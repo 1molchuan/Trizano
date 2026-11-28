@@ -1,0 +1,77 @@
+syntax = "proto3";
+
+package molchuan.node.v1;
+
+import "molchuan/node/v1/item.proto";
+import "molchuan/node/v1/session.proto";
+import "molchuan/node/v1/workspace.proto";
+
+// EventService streams every change on the node.
+service EventService {
+  rpc Watch(WatchRequest) returns (stream WatchResponse);
+}
+
+message WatchRequest {
+  // Seq of the last event the caller applied. 0 to start from now.
+  uint64 since = 1;
+}
+
+message WatchResponse {
+  Event event = 1;
+}
+
+message Event {
+  // Strictly increasing. A restarted node starts above any seq it issued before.
+  uint64 seq = 1;
+  oneof kind {
+    Hello hello = 10;
+    WorkspaceChanged workspace = 11;
+    WorkspaceRemoved workspace_removed = 12;
+    SessionChanged session = 13;
+    SessionRemoved session_removed = 14;
+    ItemsChanged items = 15;
+    ItemDelta delta = 16;
+  }
+}
+
+// Hello is the first event of every Watch. Its seq is where the caller
+// stands: watch again with since set to it to resume.
+message Hello {
+  // True when the events after `since` follow. False when they could not be
+  // replayed: the caller reloads its state and applies events from here on.
+  bool resumed = 1;
+}
+
+message WorkspaceChanged {
+  Workspace workspace = 1;
+}
+
+message WorkspaceRemoved {
+  string name = 1;
+}
+
+message SessionChanged {
+  Session session = 1;
+}
+
+message SessionRemoved {
+  string name = 1;
+}
+
+// ItemsChanged moves the session to rev. Callers holding rev-1 apply it;
+// callers holding an older rev reload the session view.
+message ItemsChanged {
+  string session = 1;
+  uint64 rev = 2;
+  // Inserted items go after the last item; known ids are replaced in place.
+  repeated Item upsert = 3;
+  repeated string remove = 4;
+}
+
+// ItemDelta streams text into an item, see the item types for which field.
+message ItemDelta {
+  string session = 1;
+  uint64 rev = 2;
+  string item = 3;
+  string text = 4;
+}

@@ -1,0 +1,187 @@
+package claude
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"google.golang.org/protobuf/types/known/structpb"
+
+	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+	"github.com/1molchuan/1molchuan-code/server/node/driver/diff"
+)
+
+// toolInput is the union of the tool inputs this driver presents specially.
+type toolInput struct {
+	Command     string `json:"command"`
+	Description string `json:"description"`
+	FilePath    string `json:"file_path"`
+	OldString   string `json:"old_string"`
+	NewString   string `json:"new_string"`
+	Content     string `json:"content"`
+	Edits       []struct {
+		OldString string `json:"old_string"`
+		NewString string `json:"new_string"`
+	} `json:"edits"`
+	Pattern string `json:"pattern"`
+	Path    string `json:"path"`
+	URL     string `json:"url"`
+	Query   string `json:"query"`
+	Prompt  string `json:"prompt"`
+	Plan    string `json:"plan"`
+	Todos   []struct {
+		Content string `json:"content"`
+		Status  string `json:"status"`
+	} `json:"todos"`
+}
+
+// toolItem renders a tool_use block. TodoWrite becomes a todo list.
+func toolItem(id, name string, raw json.RawMessage) *nodev1.Item {
+	var in toolInput
+	json.Unmarshal(raw, &in)
+	if name == "TodoWrite" {
+		return &nodev1.Item{Id: id, Body: &nodev1.Item_Todos{Todos: todoList(in)}}
+	}
+	call := &nodev1.ToolCall{
+		Name:   name,
+		Status: nodev1.ToolStatus_TOOL_STATUS_RUNNING,
+		Input:  structInput(raw),
+	}
+	switch name {
+	case "Bash":
+		call.Kind = nodev1.ToolKind_TOOL_KIND_SHELL
+		call.Title = in.Command
+		call.Detail = &nodev1.ToolCall_Shell{Shell: &nodev1.ShellDetail{Command: in.Command}}
+	case "Read", "NotebookRead":
+		call.Kind = nodev1.ToolKind_TOOL_KIND_READ
+		call.Title = in.FilePath
+	case "Edit", "MultiEdit", "Write", "NotebookEdit":
+		call.Kind = nodev1.ToolKind_TOOL_KIND_EDIT
+		call.Title = in.FilePath
+		call.Detail = &nodev1.ToolCall_FileChanges{FileChanges: fileChanges(name, in)}
+	case "Grep", "Glob":
+		call.Kind = nodev1.ToolKind_TOOL_KIND_SEARCH
+		call.Title = strings.TrimSpace(in.Pattern + " " + in.Path)
+	case "WebFetch":
+		call.Kind = nodev1.ToolKind_TOOL_KIND_FETCH
+		call.Title = in.URL
+	case "WebSearch":
+		call.Kind = nodev1.ToolKind_TOOL_KIND_FETCH
+		call.Title = in.Query
+	case "Task", "Agent":
+		call.Kind = nodev1.ToolKind_TOOL_KIND_TASK
+		call.Title = in.Description
+	default:
+		call.Kind = nodev1.ToolKind_TOOL_KIND_OTHER
+		call.Title = name
+	}
+	return &nodev1.Item{Id: id, Body: &nodev1.Item_Tool{Tool: call}}
+}
+
+func fileChanges(name string, in toolInput) *nodev1.FileChangesDetail {
+	change := &nodev1.FileChange{Path: in.FilePath, Kind: nodev1.FileChangeKind_FILE_CHANGE_KIND_UPDATE}
+	switch name {
+	case "Write":
+		change.Kind = nodev1.FileChangeKind_FILE_CHANGE_KIND_ADD
+		change.UnifiedDiff = diff.Unified(in.FilePath, "", in.Content)
+	case "Edit":
+		change.UnifiedDiff = diff.Unified(in.FilePath, in.OldString, in.NewString)
+	case "MultiEdit":
+		var hunks []string
+		for _, e := range in.Edits {
+			hunks = append(hunks, diff.Unified(in.FilePath, e.OldString, e.NewString))
+		}
+		change.UnifiedDiff = strings.Join(hunks, "")
+	}
+	return &nodev1.FileChangesDetail{Changes: []*nodev1.FileChange{change}}
+}
+
+func todoList(in toolInput) *nodev1.TodoList {
+	list := &nodev1.TodoList{}
+	for _, t := range in.Todos {
+		state := nodev1.TodoState_TODO_STATE_PENDING
+		switch t.Status {
+		case "in_progress":
+			state = nodev1.TodoState_TODO_STATE_IN_PROGRESS
+		case "completed":
+			state = nodev1.TodoState_TODO_STATE_COMPLETED
+		}
+		list.Todos = append(list.Todos, &nodev1.Todo{Text: t.Content, State: state})
+	}
+	return list
+}
+
+// structInput converts a tool input, always a JSON object, for display.
+func structInput(raw json.RawMessage) *structpb.Struct {
+	var m map[string]any
+	json.Unmarshal(raw, &m)
+	s, _ := structpb.NewStruct(m)
+	return s
+}
+
+// permissionPrompt renders a can_use_tool request as a prompt item.
+func permissionPrompt(requestID string, req *controlRequest) *nodev1.Item {
+	var in toolInput
+	json.Unmarshal(req.Input, &in)
+	prompt := &nodev1.Prompt{
+		Kind:     nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL,
+		State:    nodev1.PromptState_PROMPT_STATE_PENDING,
+		Title:    firstNonEmpty(req.Title, "允许使用 "+req.ToolName+"？"),
+		ToolItem: req.ToolUseID,
+	}
+	switch req.ToolName {
+	case "ExitPlanMode":
+		prompt.Kind = nodev1.PromptKind_PROMPT_KIND_PLAN
+		prompt.Title = "按这个计划执行？"
+		prompt.Body = in.Plan
+		prompt.Options = []*nodev1.PromptOption{
+			{Id: optionAllow, Label: "执行", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE},
+			{Id: optionDeny, Label: "继续规划", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_DENY},
+		}
+		return promptItem(requestID, prompt)
+	case "Bash":
+		prompt.Body = fmt.Sprintf("```sh\n%s\n```", in.Command)
+	default:
+		pretty, _ := json.MarshalIndent(json.RawMessage(req.Input), "", "  ")
+		prompt.Body = fmt.Sprintf("```json\n%s\n```", pretty)
+	}
+	if d := firstNonEmpty(req.Description, in.Description); d != "" {
+		prompt.Body = d + "\n\n" + prompt.Body
+	}
+	prompt.Options = []*nodev1.PromptOption{
+		{Id: optionAllow, Label: "允许", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE},
+	}
+	if hasSuggestions(req.Suggestions) {
+		prompt.Options = append(prompt.Options, &nodev1.PromptOption{
+			Id: optionAllowAlways, Label: "本会话内总是允许", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ALWAYS,
+		})
+	}
+	prompt.Options = append(prompt.Options, &nodev1.PromptOption{
+		Id: optionDeny, Label: "拒绝", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_DENY,
+	})
+	return promptItem(requestID, prompt)
+}
+
+const (
+	optionAllow       = "allow"
+	optionAllowAlways = "allow-always"
+	optionDeny        = "deny"
+)
+
+func promptItem(requestID string, p *nodev1.Prompt) *nodev1.Item {
+	return &nodev1.Item{Id: "perm-" + requestID, Body: &nodev1.Item_Prompt{Prompt: p}}
+}
+
+func hasSuggestions(raw json.RawMessage) bool {
+	var list []json.RawMessage
+	return json.Unmarshal(raw, &list) == nil && len(list) > 0
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}

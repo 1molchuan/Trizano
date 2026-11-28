@@ -1,0 +1,41 @@
+syntax = "proto3";
+
+package molchuan.node.v1;
+
+// AgentService lists the agent CLIs this node can drive.
+service AgentService {
+  rpc ListAgents(ListAgentsRequest) returns (ListAgentsResponse);
+}
+
+message ListAgentsRequest {}
+
+message ListAgentsResponse {
+  repeated Agent agents = 1;
+}
+
+message Agent {
+  // Stable id that sessions refer to, e.g. "claude" or "codex".
+  string id = 1;
+  string title = 2;
+  // Version reported by the CLI. Empty when the CLI is not installed.
+  string version = 3;
+  // Why sessions cannot be started with this agent. Empty when they can.
+  string unavailable_reason = 4;
+  repeated AgentModel models = 5;
+  repeated AgentMode modes = 6;
+  string default_model = 7;
+  string default_mode = 8;
+}
+
+message AgentModel {
+  string id = 1;
+  string title = 2;
+  string description = 3;
+}
+
+// AgentMode is how much the agent may do without asking, e.g. "default", "plan" or "full-access".
+message AgentMode {
+  string id = 1;
+  string title = 2;
+  string description = 3;
+}

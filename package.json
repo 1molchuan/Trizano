@@ -1,0 +1,8 @@
+{
+  "name": "1molchuan-code",
+  "private": true,
+  "packageManager": "pnpm@12.23.0",
+  "scripts": {
+    "gen": "buf lint && buf generate"
+  }
+}

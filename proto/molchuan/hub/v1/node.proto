@@ -1,0 +1,40 @@
+syntax = "proto3";
+
+package molchuan.hub.v1;
+
+import "molchuan/node/v1/system.proto";
+
+// NodeService manages the machines the hub drives.
+//
+// Each node's own API (molchuan.node.v1) is served by the hub under the
+// path prefix "/nodes/{node}/", e.g.
+// "/nodes/local/molchuan.node.v1.SessionService/SendMessage".
+service NodeService {
+  rpc ListNodes(ListNodesRequest) returns (ListNodesResponse);
+}
+
+message Node {
+  // Resource name: "nodes/{node}".
+  string name = 1;
+  string title = 2;
+  // How the hub reaches the node, e.g. "local" or "ssh vps-hk".
+  string transport = 3;
+  NodeState state = 4;
+  // Why the last connection attempt failed. Set while state is NODE_STATE_OFFLINE.
+  string error = 5;
+  // Set while state is NODE_STATE_ONLINE.
+  molchuan.node.v1.NodeInfo info = 6;
+}
+
+enum NodeState {
+  NODE_STATE_UNSPECIFIED = 0;
+  NODE_STATE_CONNECTING = 1;
+  NODE_STATE_ONLINE = 2;
+  NODE_STATE_OFFLINE = 3;
+}
+
+message ListNodesRequest {}
+
+message ListNodesResponse {
+  repeated Node nodes = 1;
+}

@@ -6,3 +6,4 @@ build/
 *.log
 .env
 .env.*
+server/hub/webui/dist/

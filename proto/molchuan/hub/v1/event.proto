@@ -1,0 +1,56 @@
+syntax = "proto3";
+
+package molchuan.hub.v1;
+
+import "molchuan/hub/v1/node.proto";
+import "molchuan/node/v1/event.proto";
+
+// EventService merges every node's event stream into one, so a client
+// needs a single long-lived stream however many nodes there are.
+service EventService {
+  rpc Watch(WatchRequest) returns (stream WatchResponse);
+}
+
+message WatchRequest {
+  // Seq of the last event the caller applied. 0 to start from now.
+  uint64 since = 1;
+}
+
+message WatchResponse {
+  Event event = 1;
+}
+
+message Event {
+  // Strictly increasing. A restarted hub starts above any seq it issued before.
+  uint64 seq = 1;
+  oneof kind {
+    Hello hello = 10;
+    NodeChanged node = 11;
+    NodeEvent node_event = 12;
+    Heartbeat heartbeat = 13;
+  }
+}
+
+// Heartbeat keeps idle streams alive through proxies. It is not replayed and
+// its seq is that of the last event sent, so callers only use it for liveness.
+message Heartbeat {}
+
+// Hello is the first event of every Watch. Its seq is where the caller
+// stands: watch again with since set to it to resume.
+message Hello {
+  // True when the events after `since` follow. False when the caller must
+  // reload all state and apply events from here on.
+  bool resumed = 1;
+}
+
+message NodeChanged {
+  Node node = 1;
+}
+
+// NodeEvent relays an event of one node. A relayed node Hello with
+// resumed=false means the caller reloads that node's state.
+message NodeEvent {
+  // Resource name of the node.
+  string node = 1;
+  molchuan.node.v1.Event event = 2;
+}

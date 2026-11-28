@@ -1,0 +1,103 @@
+// Package node is the per-machine daemon: it runs agent sessions and serves
+// the molchuan.node.v1 API to the hub.
+package node
+
+import (
+	"context"
+	"net/http"
+	"os"
+	"runtime"
+	"time"
+
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1/nodev1connect"
+	"github.com/1molchuan/1molchuan-code/server/internal/eventlog"
+	"github.com/1molchuan/1molchuan-code/server/internal/version"
+	"github.com/1molchuan/1molchuan-code/server/node/driver"
+	"github.com/1molchuan/1molchuan-code/server/node/driver/claude"
+	"github.com/1molchuan/1molchuan-code/server/node/driver/codex"
+	"github.com/1molchuan/1molchuan-code/server/node/session"
+	"github.com/1molchuan/1molchuan-code/server/node/store"
+)
+
+const (
+	eventLimit  = 10_000
+	eventMaxAge = 10 * time.Minute
+)
+
+type Node struct {
+	info       *nodev1.NodeInfo
+	store      *store.Store
+	events     *eventlog.Log[*nodev1.Event]
+	workspaces *workspaces
+	sessions   *session.Manager
+}
+
+// Open loads the node's state from dir.
+func Open(ctx context.Context, layout Layout) (*Node, error) {
+	st, err := store.Open(layout.DB())
+	if err != nil {
+		return nil, err
+	}
+	n := &Node{
+		info:   nodeInfo(),
+		store:  st,
+		events: eventlog.New[*nodev1.Event](eventLimit, eventMaxAge),
+	}
+	if n.workspaces, err = loadWorkspaces(st, n.publish); err != nil {
+		st.Close()
+		return nil, err
+	}
+	drivers := map[string]driver.Driver{
+		"claude": claude.New(),
+		"codex":  codex.New(),
+	}
+	if n.sessions, err = session.NewManager(ctx, st, n.publish, n.workspaces, drivers, []string{"claude", "codex"}); err != nil {
+		st.Close()
+		return nil, err
+	}
+	return n, nil
+}
+
+func (n *Node) publish(ev *nodev1.Event) {
+	n.events.Append(func(seq uint64) *nodev1.Event {
+		ev.Seq = seq
+		return ev
+	})
+}
+
+// Handler serves the node API.
+func (n *Node) Handler() http.Handler {
+	server := connect.NewServer()
+	nodev1connect.RegisterSystemServiceHandler(server, systemService{n})
+	nodev1connect.RegisterAgentServiceHandler(server, agentService{n})
+	nodev1connect.RegisterWorkspaceServiceHandler(server, workspaceService{n})
+	nodev1connect.RegisterSessionServiceHandler(server, sessionService{n})
+	nodev1connect.RegisterEventServiceHandler(server, eventService{n})
+	mux := http.NewServeMux()
+	connecthttp.Mount(mux, server)
+	return mux
+}
+
+// Close stops every agent process and closes the store.
+func (n *Node) Close() error {
+	n.sessions.Close()
+	return n.store.Close()
+}
+
+func nodeInfo() *nodev1.NodeInfo {
+	hostname, _ := os.Hostname()
+	home, _ := os.UserHomeDir()
+	return &nodev1.NodeInfo{
+		Version:   version.Version,
+		Hostname:  hostname,
+		Os:        runtime.GOOS,
+		Arch:      runtime.GOARCH,
+		HomeDir:   home,
+		StartTime: timestamppb.Now(),
+	}
+}

@@ -1,0 +1,187 @@
+package node
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"golang.org/x/net/http2"
+)
+
+// Layout is where a node keeps its files.
+type Layout struct{ Root string }
+
+// DefaultLayout is ~/.1molchuan/node.
+func DefaultLayout() (Layout, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return Layout{}, err
+	}
+	return Layout{Root: filepath.Join(home, ".1molchuan", "node")}, nil
+}
+
+func (l Layout) Socket() string { return filepath.Join(l.Root, "run", "node.sock") }
+func (l Layout) lock() string   { return filepath.Join(l.Root, "run", "node.lock") }
+func (l Layout) DB() string     { return filepath.Join(l.Root, "state.db") }
+func (l Layout) Log() string    { return filepath.Join(l.Root, "node.log") }
+
+// ErrRunning is returned by Serve when another node daemon holds the layout.
+var ErrRunning = errors.New("a node daemon is already running")
+
+// Serve runs the node daemon on the layout's unix socket until ctx ends.
+// Every connection carries HTTP/2 without TLS (prior knowledge).
+func Serve(ctx context.Context, layout Layout) error {
+	if err := os.MkdirAll(filepath.Dir(layout.Socket()), 0o700); err != nil {
+		return err
+	}
+	lock, err := os.OpenFile(layout.lock(), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return ErrRunning
+		}
+		return err
+	}
+	if err := writePID(lock); err != nil {
+		return err
+	}
+	// The lock makes any socket file left behind stale.
+	if err := os.Remove(layout.Socket()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	ln, err := net.Listen("unix", layout.Socket())
+	if err != nil {
+		return err
+	}
+	if err := os.Chmod(layout.Socket(), 0o600); err != nil {
+		ln.Close()
+		return err
+	}
+	n, err := Open(ctx, layout)
+	if err != nil {
+		ln.Close()
+		return err
+	}
+	defer n.Close()
+
+	h2 := &http2.Server{}
+	opts := &http2.ServeConnOpts{Context: ctx, Handler: n.Handler(), BaseConfig: &http.Server{}}
+	go func() {
+		<-ctx.Done()
+		ln.Close()
+	}()
+	slog.Info("node serving", "socket", layout.Socket())
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return err
+		}
+		go h2.ServeConn(conn, opts)
+	}
+}
+
+// writePID records the daemon's pid in its lock file.
+func writePID(lock *os.File) error {
+	if err := lock.Truncate(0); err != nil {
+		return err
+	}
+	_, err := lock.WriteAt([]byte(strconv.Itoa(os.Getpid())+"\n"), 0)
+	return err
+}
+
+// PID reads the pid of the daemon holding the layout's lock.
+func (l Layout) PID() (int, error) {
+	b, err := os.ReadFile(l.lock())
+	if err != nil {
+		return 0, err
+	}
+	return strconv.Atoi(strings.TrimSpace(string(b)))
+}
+
+const daemonStartTimeout = 15 * time.Second
+
+// Attach connects stdin and stdout to the node daemon, starting the daemon
+// first when none is running. The hub reaches a node by running attach,
+// locally or over ssh.
+func Attach(ctx context.Context, layout Layout, stdin io.Reader, stdout io.Writer) error {
+	conn, err := dialDaemon(ctx, layout)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	go func() {
+		io.Copy(conn, stdin)
+		conn.CloseWrite()
+	}()
+	_, err = io.Copy(stdout, conn)
+	return err
+}
+
+func dialDaemon(ctx context.Context, layout Layout) (*net.UnixConn, error) {
+	if conn, err := dial(layout); err == nil {
+		return conn, nil
+	}
+	if err := startDaemon(layout); err != nil {
+		return nil, err
+	}
+	deadline := time.Now().Add(daemonStartTimeout)
+	for {
+		conn, err := dial(layout)
+		if err == nil {
+			return conn, nil
+		}
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("node daemon did not start within %s, see %s: %w", daemonStartTimeout, layout.Log(), err)
+		}
+		select {
+		case <-time.After(50 * time.Millisecond):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+
+func dial(layout Layout) (*net.UnixConn, error) {
+	return net.DialUnix("unix", nil, &net.UnixAddr{Name: layout.Socket(), Net: "unix"})
+}
+
+// startDaemon runs `molchuan-node serve` detached from the caller's session,
+// logging to the layout's log file.
+func startDaemon(layout Layout) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(layout.Root, 0o700); err != nil {
+		return err
+	}
+	logFile, err := os.OpenFile(layout.Log(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	defer logFile.Close()
+	cmd := exec.Command(exe, "serve", "--root", layout.Root)
+	cmd.Stdout, cmd.Stderr = logFile, logFile
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
+}

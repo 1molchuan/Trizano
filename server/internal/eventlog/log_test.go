@@ -1,0 +1,82 @@
+package eventlog
+
+import (
+	"testing"
+	"time"
+)
+
+type ev struct{ seq uint64 }
+
+func appendN(l *Log[ev], n int) []uint64 {
+	var seqs []uint64
+	for range n {
+		seqs = append(seqs, l.Append(func(seq uint64) ev { return ev{seq} }).seq)
+	}
+	return seqs
+}
+
+func TestResumeReplaysBacklog(t *testing.T) {
+	l := New[ev](100, time.Hour)
+	seqs := appendN(l, 5)
+
+	sub := l.Subscribe(seqs[1])
+	defer sub.Close()
+	if !sub.Resumed || len(sub.Backlog) != 3 || sub.Backlog[0].seq != seqs[2] || sub.Head != seqs[4] {
+		t.Fatalf("sub %+v", sub)
+	}
+	next := appendN(l, 1)[0]
+	if got := <-sub.C(); got.seq != next {
+		t.Fatalf("live event seq %d, want %d", got.seq, next)
+	}
+}
+
+func TestResumeAtHeadHasEmptyBacklog(t *testing.T) {
+	l := New[ev](100, time.Hour)
+	appendN(l, 3)
+	sub := l.Subscribe(l.Head())
+	defer sub.Close()
+	if !sub.Resumed || len(sub.Backlog) != 0 {
+		t.Fatalf("sub %+v", sub)
+	}
+}
+
+func TestPrunedSinceIsNotResumed(t *testing.T) {
+	l := New[ev](2, time.Hour)
+	seqs := appendN(l, 5)
+	sub := l.Subscribe(seqs[0])
+	defer sub.Close()
+	if sub.Resumed {
+		t.Fatal("resumed past pruned events")
+	}
+	sub2 := l.Subscribe(seqs[2])
+	defer sub2.Close()
+	if !sub2.Resumed {
+		t.Fatal("not resumed although the next event is kept")
+	}
+}
+
+func TestZeroAndForeignSinceAreNotResumed(t *testing.T) {
+	l := New[ev](100, time.Hour)
+	appendN(l, 2)
+	for _, since := range []uint64{0, l.Head() + 10} {
+		sub := l.Subscribe(since)
+		sub.Close()
+		if sub.Resumed {
+			t.Fatalf("since %d resumed", since)
+		}
+	}
+}
+
+func TestSlowSubscriberOverflows(t *testing.T) {
+	l := New[ev](10, time.Hour)
+	sub := l.Subscribe(0)
+	appendN(l, subscriberBuffer+1)
+	select {
+	case <-sub.Done():
+	default:
+		t.Fatal("subscription still open")
+	}
+	if sub.Err() != ErrOverflow {
+		t.Fatalf("err %v", sub.Err())
+	}
+}

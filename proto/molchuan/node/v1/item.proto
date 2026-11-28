@@ -1,0 +1,172 @@
+syntax = "proto3";
+
+package molchuan.node.v1;
+
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+// Item is one entry of a session's timeline. Nodes normalize every agent's
+// output into items so clients only render them.
+message Item {
+  // Unique within the session.
+  string id = 1;
+  // Id of the turn that produced the item.
+  string turn = 2;
+  google.protobuf.Timestamp create_time = 3;
+  oneof body {
+    UserMessage user = 10;
+    AssistantText text = 11;
+    Reasoning reasoning = 12;
+    ToolCall tool = 13;
+    Prompt prompt = 14;
+    TodoList todos = 15;
+    Notice notice = 16;
+  }
+}
+
+message UserMessage {
+  string text = 1;
+}
+
+// ItemDelta.text appends to text.
+message AssistantText {
+  string text = 1;
+  bool streaming = 2;
+}
+
+// ItemDelta.text appends to text.
+message Reasoning {
+  string text = 1;
+  bool streaming = 2;
+}
+
+// ItemDelta.text appends to output.
+message ToolCall {
+  // Tool name as the agent reports it, e.g. "Bash" or "commandExecution".
+  string name = 1;
+  ToolKind kind = 2;
+  // One-line summary, e.g. the command or the file path.
+  string title = 3;
+  ToolStatus status = 4;
+  google.protobuf.Struct input = 5;
+  string output = 6;
+  oneof detail {
+    ShellDetail shell = 10;
+    FileChangesDetail file_changes = 11;
+  }
+}
+
+enum ToolKind {
+  TOOL_KIND_UNSPECIFIED = 0;
+  TOOL_KIND_SHELL = 1;
+  TOOL_KIND_READ = 2;
+  TOOL_KIND_EDIT = 3;
+  TOOL_KIND_SEARCH = 4;
+  TOOL_KIND_FETCH = 5;
+  TOOL_KIND_TASK = 6;
+  TOOL_KIND_OTHER = 7;
+}
+
+enum ToolStatus {
+  TOOL_STATUS_UNSPECIFIED = 0;
+  TOOL_STATUS_RUNNING = 1;
+  TOOL_STATUS_COMPLETED = 2;
+  TOOL_STATUS_FAILED = 3;
+  TOOL_STATUS_CANCELED = 4;
+}
+
+message ShellDetail {
+  string command = 1;
+  string cwd = 2;
+  optional int32 exit_code = 3;
+}
+
+message FileChangesDetail {
+  repeated FileChange changes = 1;
+}
+
+message FileChange {
+  string path = 1;
+  FileChangeKind kind = 2;
+  string unified_diff = 3;
+}
+
+enum FileChangeKind {
+  FILE_CHANGE_KIND_UNSPECIFIED = 0;
+  FILE_CHANGE_KIND_ADD = 1;
+  FILE_CHANGE_KIND_UPDATE = 2;
+  FILE_CHANGE_KIND_DELETE = 3;
+}
+
+// Prompt is a decision the agent waits on. Answering it from any client
+// resolves it for every client.
+message Prompt {
+  PromptKind kind = 1;
+  PromptState state = 2;
+  string title = 3;
+  // Markdown: the command to approve, the plan to accept, the question to answer.
+  string body = 4;
+  // Id of the tool item this prompt gates, if any.
+  string tool_item = 5;
+  repeated PromptOption options = 6;
+  // Set once the prompt is answered.
+  string answer_option = 7;
+  string answer_text = 8;
+}
+
+enum PromptKind {
+  PROMPT_KIND_UNSPECIFIED = 0;
+  PROMPT_KIND_TOOL_APPROVAL = 1;
+  PROMPT_KIND_QUESTION = 2;
+  PROMPT_KIND_PLAN = 3;
+}
+
+enum PromptState {
+  PROMPT_STATE_UNSPECIFIED = 0;
+  PROMPT_STATE_PENDING = 1;
+  PROMPT_STATE_ANSWERED = 2;
+  // The turn ended before anyone answered.
+  PROMPT_STATE_CANCELED = 3;
+}
+
+message PromptOption {
+  string id = 1;
+  string label = 2;
+  PromptOptionKind kind = 3;
+}
+
+enum PromptOptionKind {
+  PROMPT_OPTION_KIND_UNSPECIFIED = 0;
+  PROMPT_OPTION_KIND_ALLOW_ONCE = 1;
+  PROMPT_OPTION_KIND_ALLOW_ALWAYS = 2;
+  PROMPT_OPTION_KIND_DENY = 3;
+  PROMPT_OPTION_KIND_CHOICE = 4;
+}
+
+message TodoList {
+  repeated Todo todos = 1;
+}
+
+message Todo {
+  string text = 1;
+  TodoState state = 2;
+}
+
+enum TodoState {
+  TODO_STATE_UNSPECIFIED = 0;
+  TODO_STATE_PENDING = 1;
+  TODO_STATE_IN_PROGRESS = 2;
+  TODO_STATE_COMPLETED = 3;
+}
+
+message Notice {
+  NoticeLevel level = 1;
+  string text = 2;
+}
+
+enum NoticeLevel {
+  NOTICE_LEVEL_UNSPECIFIED = 0;
+  NOTICE_LEVEL_INFO = 1;
+  NOTICE_LEVEL_WARNING = 2;
+  NOTICE_LEVEL_ERROR = 3;
+}

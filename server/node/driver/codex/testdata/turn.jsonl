@@ -1,0 +1,14 @@
+{"method":"turn/started","params":{"threadId":"th_1","turn":{"id":"turn_1","items":[],"status":"inProgress"}}}
+{"method":"item/started","params":{"threadId":"th_1","turnId":"turn_1","startedAtMs":1,"item":{"type":"userMessage","id":"u1","content":[{"type":"text","text":"hi"}]}}}
+{"method":"item/started","params":{"threadId":"th_1","turnId":"turn_1","startedAtMs":1,"item":{"type":"reasoning","id":"r1","summary":[],"content":[]}}}
+{"method":"item/reasoning/summaryTextDelta","params":{"threadId":"th_1","turnId":"turn_1","itemId":"r1","summaryIndex":0,"delta":"Checking files"}}
+{"method":"item/completed","params":{"threadId":"th_1","turnId":"turn_1","completedAtMs":2,"item":{"type":"reasoning","id":"r1","summary":["Checking files"],"content":[]}}}
+{"method":"item/started","params":{"threadId":"th_1","turnId":"turn_1","startedAtMs":3,"item":{"type":"commandExecution","id":"c1","command":"ls","cwd":"/work","commandActions":[],"status":"inProgress"}}}
+{"id":0,"method":"item/commandExecution/requestApproval","params":{"threadId":"th_1","turnId":"turn_1","itemId":"c1","command":"ls","cwd":"/work","reason":"needs to list","startedAtMs":3}}
+{"method":"item/commandExecution/outputDelta","params":{"threadId":"th_1","turnId":"turn_1","itemId":"c1","delta":"file.txt\n"}}
+{"method":"item/completed","params":{"threadId":"th_1","turnId":"turn_1","completedAtMs":4,"item":{"type":"commandExecution","id":"c1","command":"ls","cwd":"/work","commandActions":[],"status":"completed","aggregatedOutput":"file.txt\n","exitCode":0}}}
+{"method":"item/started","params":{"threadId":"th_1","turnId":"turn_1","startedAtMs":5,"item":{"type":"agentMessage","id":"m1","text":""}}}
+{"method":"item/agentMessage/delta","params":{"threadId":"th_1","turnId":"turn_1","itemId":"m1","delta":"Done."}}
+{"method":"item/completed","params":{"threadId":"th_1","turnId":"turn_1","completedAtMs":6,"item":{"type":"agentMessage","id":"m1","text":"Done."}}}
+{"method":"turn/completed","params":{"threadId":"th_1","turn":{"id":"turn_1","items":[],"status":"completed"}}}
+{"method":"turn/completed","params":{"threadId":"th_1","turn":{"id":"turn_2","items":[],"status":"failed","error":{"message":"usage limit reached"}}}}

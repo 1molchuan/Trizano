@@ -1,0 +1,65 @@
+syntax = "proto3";
+
+package molchuan.node.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// WorkspaceService manages the directories sessions run in.
+service WorkspaceService {
+  rpc ListWorkspaces(ListWorkspacesRequest) returns (ListWorkspacesResponse);
+  // Returns the existing workspace when one already has the path.
+  rpc CreateWorkspace(CreateWorkspaceRequest) returns (CreateWorkspaceResponse);
+  // Fails with FAILED_PRECONDITION while the workspace still has sessions.
+  rpc DeleteWorkspace(DeleteWorkspaceRequest) returns (DeleteWorkspaceResponse);
+  rpc BrowseDirectory(BrowseDirectoryRequest) returns (BrowseDirectoryResponse);
+}
+
+message Workspace {
+  // Resource name: "workspaces/{workspace}".
+  string name = 1;
+  // Absolute directory on the node.
+  string path = 2;
+  string title = 3;
+  google.protobuf.Timestamp create_time = 4;
+}
+
+message ListWorkspacesRequest {}
+
+message ListWorkspacesResponse {
+  repeated Workspace workspaces = 1;
+}
+
+message CreateWorkspaceRequest {
+  // Absolute path of an existing directory.
+  string path = 1;
+  // Display title. The directory's base name when empty.
+  string title = 2;
+}
+
+message CreateWorkspaceResponse {
+  Workspace workspace = 1;
+}
+
+message DeleteWorkspaceRequest {
+  string name = 1;
+}
+
+message DeleteWorkspaceResponse {}
+
+message BrowseDirectoryRequest {
+  // Absolute path. The node user's home directory when empty.
+  string path = 1;
+}
+
+message BrowseDirectoryResponse {
+  string path = 1;
+  // Empty at the filesystem root.
+  string parent = 2;
+  repeated DirectoryEntry entries = 3;
+}
+
+message DirectoryEntry {
+  string name = 1;
+  bool directory = 2;
+  bool git_repository = 3;
+}

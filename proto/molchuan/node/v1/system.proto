@@ -1,0 +1,25 @@
+syntax = "proto3";
+
+package molchuan.node.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// SystemService describes the node process itself.
+service SystemService {
+  rpc GetInfo(GetInfoRequest) returns (GetInfoResponse);
+}
+
+message GetInfoRequest {}
+
+message GetInfoResponse {
+  NodeInfo info = 1;
+}
+
+message NodeInfo {
+  string version = 1;
+  string hostname = 2;
+  string os = 3;
+  string arch = 4;
+  string home_dir = 5;
+  google.protobuf.Timestamp start_time = 6;
+}

@@ -1,0 +1,60 @@
+// Command molchuan-node is the per-machine daemon of 1molchuan-code.
+//
+//	molchuan-node serve   run the daemon in the foreground
+//	molchuan-node attach  bridge stdio to the daemon, starting it if needed
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/1molchuan/1molchuan-code/server/node"
+)
+
+func main() {
+	if len(os.Args) < 2 {
+		usage()
+	}
+	cmd, args := os.Args[1], os.Args[2:]
+	flags := flag.NewFlagSet(cmd, flag.ExitOnError)
+	root := flags.String("root", "", "state directory (default ~/.1molchuan/node)")
+	flags.Parse(args)
+
+	layout, err := node.DefaultLayout()
+	if err != nil {
+		fail(err)
+	}
+	if *root != "" {
+		layout.Root = *root
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	switch cmd {
+	case "serve":
+		err = node.Serve(ctx, layout)
+	case "attach":
+		slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
+		err = node.Attach(ctx, layout, os.Stdin, os.Stdout)
+	default:
+		usage()
+	}
+	if err != nil {
+		fail(err)
+	}
+}
+
+func usage() {
+	fmt.Fprintln(os.Stderr, "usage: molchuan-node serve|attach [--root DIR]")
+	os.Exit(2)
+}
+
+func fail(err error) {
+	fmt.Fprintln(os.Stderr, "molchuan-node:", err)
+	os.Exit(1)
+}
