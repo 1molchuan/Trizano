@@ -6,6 +6,7 @@ import {
   PlusIcon,
   ServerIcon,
   ServerCogIcon,
+  ShieldCheckIcon,
   SquarePenIcon,
   Trash2Icon,
 } from "lucide-react";
@@ -16,6 +17,7 @@ import type { Session } from "@molchuan/proto/node/v1/session";
 import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
 import { AddNodeDialog } from "~/components/AddNodeDialog";
+import { DevicesDialog } from "~/components/DevicesDialog";
 import { AgentGlyph, SessionIndicator } from "~/components/SessionBits";
 import { WorkspaceDialog } from "~/components/WorkspaceDialog";
 import { Button } from "~/components/ui/button";
@@ -44,6 +46,7 @@ export function AppSidebar() {
   const nodeOrder = useAppStore((s) => s.nodeOrder);
   const stream = useAppStore((s) => s.stream);
   const [addingNode, setAddingNode] = useState(false);
+  const [showingDevices, setShowingDevices] = useState(false);
   return (
     <>
       <SidebarHeader className="flex-row items-center justify-between gap-2 px-3 py-3">
@@ -68,6 +71,11 @@ export function AppSidebar() {
           添加机器
         </Button>
         <AddNodeDialog open={addingNode} onOpenChange={setAddingNode} />
+        <Button variant="ghost" size="sm" className="justify-start px-1.5 text-muted-foreground" onClick={() => setShowingDevices(true)}>
+          <ShieldCheckIcon />
+          设备与登录
+        </Button>
+        <DevicesDialog open={showingDevices} onOpenChange={setShowingDevices} />
         <p className="flex items-center gap-2 px-1.5 text-muted-foreground text-xs">
           <span
             className={cn(

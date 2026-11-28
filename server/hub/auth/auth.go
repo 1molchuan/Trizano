@@ -16,6 +16,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -284,7 +285,8 @@ func clientAddr(r *http.Request) string {
 			return strings.TrimSpace(first)
 		}
 	}
-	return r.RemoteAddr
+	host, _, _ := net.SplitHostPort(r.RemoteAddr)
+	return host
 }
 
 // writeError answers in the Connect protocol's error format.

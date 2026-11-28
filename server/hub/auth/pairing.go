@@ -431,13 +431,22 @@ func (a *Auth) finishPasskeyLogin(l *login, assertion string) (*hubv1.SignIn, er
 		return nil, err
 	}
 	var device store.Device
+	unknown := false
 	user, cred, err := party.ValidatePasskeyLogin(func(_, userHandle []byte) (webauthn.User, error) {
+		var err error
 		device, err = a.store.Device(string(userHandle))
-		if err != nil || hubv1.DeviceKind(device.Kind) != hubv1.DeviceKind_DEVICE_KIND_PASSKEY {
+		if errors.Is(err, sql.ErrNoRows) || hubv1.DeviceKind(device.Kind) != hubv1.DeviceKind_DEVICE_KIND_PASSKEY {
+			unknown = true
 			return nil, fmt.Errorf("unknown passkey")
+		}
+		if err != nil {
+			return nil, err
 		}
 		return passkeyUserOf(device)
 	}, *l.session, parsed)
+	if unknown {
+		return nil, connect.NewError(connect.CodeNotFound, "这个 passkey 不能登录：设备已被移除或没有配对，请重新配对")
+	}
 	if err != nil {
 		return nil, connect.Errorf(connect.CodePermissionDenied, "passkey 验证失败：%v", err)
 	}

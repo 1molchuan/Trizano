@@ -31,9 +31,10 @@ test:
 	cd server && go vet ./... && MOLCHUAN_TEST_SSHD=1 go test -race ./...
 	pnpm --filter @molchuan/web typecheck
 
-# Run the hub on 127.0.0.1:47900 with a local node; pair with `make dev-web`.
+# Run the hub on 127.0.0.1:47900 with a local node; pair with `make dev-web`,
+# whose origin may use passkeys too.
 dev: dist
-	cd server && go build -o ../bin/ ./cmd/molchuan-node && go run ./cmd/molchuan --node-bin ../bin/molchuan-node --node-dist ../bin/dist
+	cd server && go build -o ../bin/ ./cmd/molchuan-node && go run ./cmd/molchuan --node-bin ../bin/molchuan-node --node-dist ../bin/dist --origin http://localhost:5733
 
 # Vite on 127.0.0.1:5733, proxying the API to the hub.
 dev-web:

@@ -2,7 +2,7 @@
 
 多设备、多会话、多智能体的统一管理面板。常开的 Mac mini 作为中枢，经 SSH 管理各台 VPS 上的 Claude Code、Codex、Antigravity 等智能体；用户通过浏览器或 Kotlin 原生安卓客户端远程操作，各端实时同步。
 
-当前状态：M1 已完成。本机节点、Claude 和 Codex 驱动、Web 面板已可用。多机（M2）、授权（M3）、更多智能体（M4）、安卓（M5）尚未开始。
+当前状态：本机与 SSH 多机节点、Claude / Codex / ACP（Antigravity、Gemini CLI、OpenCode、Copilot）驱动、Web 面板、设备配对与 passkey 登录已可用。终端、`tui` 驱动、安卓客户端尚未开始，进度见[里程碑](docs/tech-route.md#12-里程碑)。
 
 ![会话界面](docs/screenshots/m1-session.png)
 
@@ -19,7 +19,8 @@
 | `proto/` | Protobuf | 唯一的契约来源，`make gen` 生成 Go 和 TS 代码 |
 | `server/cmd/molchuan` | Go | hub：Web 界面、hub API、把 `/nodes/{node}/` 代理到节点、合并各节点事件流 |
 | `server/cmd/molchuan-node` | Go | node：每台机器一个守护进程，监听 unix socket；`attach` 子命令把 stdio 接到守护进程，没在运行就先拉起 |
-| `server/node/driver/*` | Go | 智能体驱动：`claude`（stream-json 控制协议）、`codex`（app-server JSON-RPC） |
+| `server/node/driver/*` | Go | 智能体驱动：`claude`（stream-json 控制协议）、`codex`（app-server JSON-RPC）、`acp`（Agent Client Protocol） |
+| `server/hub/auth` | Go | 授权：hub 身份密钥、设备配对审批、passkey 与设备密钥登录、token、吊销 |
 | `web/` | TypeScript / React | Web 客户端，fork 自 t3code `v0.0.22`，保留其设计系统 |
 | `packages/proto-ts` | TypeScript | 生成的 TS 契约代码 |
 
@@ -35,7 +36,7 @@ pnpm install
 make test
 ```
 
-开发时开两个终端：一个跑 hub（`127.0.0.1:47900`，自动拉起本机节点），一个跑 Vite（`127.0.0.1:5733`，API 代理到 hub）。
+开发时开两个终端：一个跑 hub（`127.0.0.1:47900`，自动拉起本机节点），一个跑 Vite（`http://localhost:5733`，API 代理到 hub）。
 
 ```bash
 make dev
@@ -55,7 +56,21 @@ make build
 bin/molchuan
 ```
 
-然后打开 `http://127.0.0.1:47900`。智能体用的是机器上已安装、已登录的 `claude` 和 `codex` 命令。
+然后打开 `http://localhost:47900`（passkey 不能绑在 IP 上，所以不要用 `127.0.0.1`）。第一次打开时点「配对这台设备」，浏览器会创建 passkey 并显示一个 6 位码，在 hub 所在的机器上批准它：
+
+```bash
+bin/molchuan approve 123456
+```
+
+之后新设备可以在已登录的浏览器里直接批准。`bin/molchuan devices` 列出已配对的设备，`bin/molchuan revoke <设备>` 移除设备并立即断开它的连接。
+
+从其他电脑访问时，用 Cloudflare Tunnel、Tailscale Serve 或反向代理给 `127.0.0.1:47900` 套上 HTTPS，并把对外地址告诉 hub：
+
+```bash
+bin/molchuan --origin https://code.example.com
+```
+
+智能体用的是各台机器上已安装、已登录的 `claude`、`codex`、`agy`、`gemini`、`opencode`、`copilot` 命令。
 
 ## 参考仓库
 

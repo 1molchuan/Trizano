@@ -1,16 +1,35 @@
-import { createClient, type Client } from "@connectrpc/connect";
+import { Code, ConnectError, createClient, type Client, type Interceptor } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
 import type { DescService } from "@bufbuild/protobuf";
 
+import { AuthService, DeviceService } from "@molchuan/proto/hub/v1/auth";
 import { EventService as HubEventService } from "@molchuan/proto/hub/v1/event";
 import { NodeService } from "@molchuan/proto/hub/v1/node";
 import { AgentService } from "@molchuan/proto/node/v1/agent";
 import { SessionService } from "@molchuan/proto/node/v1/session";
 import { WorkspaceService } from "@molchuan/proto/node/v1/workspace";
 
-const hubTransport = createConnectTransport({ baseUrl: window.location.origin });
+import { useAuth } from "~/state/auth";
+
+/** Any call the hub refuses for want of a sign-in signs the client out. */
+const signOutWhenRefused: Interceptor = (next) => async (req) => {
+  try {
+    return await next(req);
+  } catch (err) {
+    if (ConnectError.from(err).code === Code.Unauthenticated) useAuth.setState({ me: null });
+    throw err;
+  }
+};
+
+function transport(baseUrl: string) {
+  return createConnectTransport({ baseUrl, interceptors: [signOutWhenRefused] });
+}
+
+const hubTransport = transport(window.location.origin);
 
 export const hub = {
+  auth: createClient(AuthService, hubTransport),
+  devices: createClient(DeviceService, hubTransport),
   nodes: createClient(NodeService, hubTransport),
   events: createClient(HubEventService, hubTransport),
 };
@@ -28,8 +47,8 @@ const nodeClients = new Map<string, NodeClients>();
 export function nodeApi(nodeId: string): NodeClients {
   let clients = nodeClients.get(nodeId);
   if (!clients) {
-    const transport = createConnectTransport({ baseUrl: `${window.location.origin}/nodes/${nodeId}` });
-    const make = <S extends DescService>(service: S) => createClient(service, transport);
+    const nodeTransport = transport(`${window.location.origin}/nodes/${nodeId}`);
+    const make = <S extends DescService>(service: S) => createClient(service, nodeTransport);
     clients = {
       agents: make(AgentService),
       workspaces: make(WorkspaceService),

@@ -5,14 +5,19 @@ import {
   createRoute,
   createRouter,
 } from "@tanstack/react-router";
-import { StrictMode } from "react";
+import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 
 import { AppSidebar } from "~/components/AppSidebar";
 import { NewSession } from "~/components/NewSession";
+import { PairingRequests } from "~/components/PairingRequests";
+import { SignIn } from "~/components/SignIn";
 import { SessionView } from "~/components/session/SessionView";
 import { Toaster } from "~/components/Toaster";
+import { Button } from "~/components/ui/button";
 import { Sidebar, SidebarInset, SidebarProvider, SidebarRail } from "~/components/ui/sidebar";
+import { checkSignIn, useAuth } from "~/state/auth";
+import { resetAppStore } from "~/state/store";
 import { runSync } from "~/state/sync";
 
 import "~/hooks/useTheme";
@@ -41,7 +46,7 @@ const rootRoute = createRootRoute({
       <SidebarInset className="min-h-0">
         <Outlet />
       </SidebarInset>
-      <Toaster />
+      <PairingRequests />
     </SidebarProvider>
   ),
 });
@@ -82,10 +87,38 @@ declare module "@tanstack/react-router" {
   }
 }
 
-void runSync();
+/** Shows the app to a signed-in device, kept in sync while it stays signed in. */
+function AuthGate() {
+  const me = useAuth((s) => s.me);
+  const error = useAuth((s) => s.error);
+  const signedIn = me?.name;
+  useEffect(() => void checkSignIn(), []);
+  useEffect(() => {
+    if (!signedIn) return;
+    const abort = new AbortController();
+    void runSync(abort.signal);
+    return () => {
+      abort.abort();
+      resetAppStore();
+    };
+  }, [signedIn]);
+
+  if (me === undefined) {
+    return error ? (
+      <main className="flex min-h-dvh flex-col items-center justify-center gap-3 p-4 text-sm">
+        <p>无法连接 hub：{error}</p>
+        <Button variant="outline" onClick={() => void checkSignIn()}>
+          重试
+        </Button>
+      </main>
+    ) : null;
+  }
+  return me ? <RouterProvider router={router} /> : <SignIn />;
+}
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <RouterProvider router={router} />
+    <AuthGate />
+    <Toaster />
   </StrictMode>,
 );

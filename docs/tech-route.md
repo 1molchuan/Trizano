@@ -28,7 +28,7 @@
  安卓 Kotlin 端 ──┘          │
                              ▼
  ┌──────────────────── Mac mini（常开）─────────────────────┐
- │ molchuan（hub）  127.0.0.1:47900 公共口 / :47909 管理口  │
+ │ molchuan（hub）  127.0.0.1:47900 · 管理 socket           │
  │  ├ Web UI（go:embed 静态资源）                           │
  │  ├ API v1：Connect（unary + server-stream）+ WS 终端     │
  │  ├ 授权：身份密钥 · 配对审批 · passkey · 设备密钥        │
@@ -154,9 +154,9 @@ hub 和 node 都是 Go 写的静态二进制（`CGO_ENABLED=0`）。
 | `hub/events` | 汇总各 node 的事件流，分配全局 `seq`；回放缓冲（时间窗加条数加字节上限）；客户端 `Watch(since)`，接不上就发 `resync` |
 | `hub/webui` | 用 `go:embed` 提供 `web/dist`，`/assets/*` 设 `private, immutable` |
 | `hub/store` | SQLite（`modernc.org/sqlite`，无 CGO）：设备、token 哈希、配对、节点、会话索引缓存 |
-| 管理口 | `127.0.0.1:47909`，只供本机使用：`/busy`、吊销、诊断、配对审批 CLI 的后端 |
+| 管理 socket | `<data>/admin.sock`，数据目录是 0700，所以只有 hub 所在的用户能连。`molchuan pairings / approve / deny / devices / revoke` 走它，不需要另外的管理令牌 |
 
-端口选 47900/47909，避开 ccd bridge 在同一台 Mac mini 上已占用的 47800/47809。
+端口选 47900，避开 ccd bridge 在同一台 Mac mini 上已占用的 47800/47809。
 
 ### 4.2 node（`server/cmd/molchuan-node`）
 
@@ -312,14 +312,17 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 
 | 环节 | 设计 |
 |---|---|
-| hub 身份 | P-256 密钥，存在 `hub/identity.json`（0600）。`instanceId = sha256(spki)[:16]`。客户端配对时钉住公钥，此后每次连接先做 `Hello`：hub 签 `molchuan-hello-v1\n{nonce}\n{ts}`，客户端验签通过才发送 token。所以地址和域名可以随便换，不用重新配对 |
-| 配对 | 客户端生成密钥，调 `PairStart{name, kind, publicKey}`，hub 返回 6 位码；主人在已登录设备或 hub CLI（`molchuan pair approve <code>`）上核对码后批准；客户端轮询拿到 challenge，用签名换 token。限制：配对 3 分钟有效；同时只允许一个待处理配对；每个 IP 限速 |
-| 首台设备 | 在 Mac mini 终端执行 `molchuan pair --bootstrap`，打印一次性码，免审批 |
-| 浏览器 | WebAuthn passkey，要求 user verification 和 resident key，由平台认证器完成指纹、Touch ID、Windows Hello 验证。rpId 取对外域名 |
-| 安卓 | Keystore secp256r1 密钥，`setUserAuthenticationParameters(0, BIOMETRIC_STRONG or DEVICE_CREDENTIAL)`，每次登录签名都走 BiometricPrompt 的 CryptoObject |
-| token | 32 字节随机数，库里只存其 sha256。30 天滑动续期，最多每小时续一次。用 `Authorization: Bearer` 或 `HttpOnly; SameSite=Strict` cookie 携带 |
-| 吊销 | 吊销设备时同时关闭它的所有事件流和终端 WS |
-| 设备类型 | `passkey`、`devicekey`、`admin`（仅管理口），以后加 `agent`，按方法级 scope 校验 |
+| hub 身份 | P-256 密钥，存在 `<data>/identity.pem`（PKCS#8，0600）。`instanceId = sha256(spki)` 的前 16 个十六进制位。客户端配对时钉住公钥，此后每次连接先做 `Hello`：hub 签 `molchuan-hello-v1\n{base64url nonce}\n{ts}`，客户端验签通过才发送 token。所以地址和域名可以随便换，不用重新配对 |
+| 配对 | `StartPairing{title, passkey 或 device_key}` 返回配对 id、6 位码和证明要求（passkey 的创建参数，或设备密钥要签的 challenge）；`FinishPairing` 交上证明；主人在已登录设备的批准卡片或 hub 上的 `molchuan approve <code>` 核对码后批准；客户端用 `AwaitPairing` 长轮询（每次最多 25 秒），批准后直接拿到 token。只有交过证明的配对能被批准。限制：3 分钟有效，同时最多 3 个待处理，10 分钟内最多发起 10 次 |
+| 首台设备 | 和其他设备一样配对，由主人在 Mac mini 上运行 `molchuan approve <code>` 批准。hub 日志会打印待批准的码和这条命令。不设免审批的引导码 |
+| 浏览器 | WebAuthn passkey，要求 user verification 和 resident key，由平台认证器完成指纹、Touch ID、Windows Hello 验证。每个 passkey 单独算一台设备，user handle 就是设备 id，登录用可发现凭据，不需要先输入用户名。rpId 取 origin 的主机名；允许的 origin 由 `--origin` 配置，默认只有 `http://localhost:<port>`。IP 地址不能做 rpId，所以本机要用 localhost 打开 |
+| 安卓 | Keystore secp256r1 密钥，`setUserAuthenticationParameters(0, BIOMETRIC_STRONG or DEVICE_CREDENTIAL)`，每次登录签名都走 BiometricPrompt 的 CryptoObject。配对签 `molchuan-pair-v1\n{pairing}\n{base64url challenge}`，登录签 `molchuan-login-v1\n{login}\n{base64url challenge}` |
+| token | 32 字节随机数，库里只存其 sha256。30 天滑动续期，最多每小时续一次。用 `Authorization: Bearer` 或 `HttpOnly; SameSite=Strict` cookie 携带；登录和配对的响应会设置 cookie，安卓忽略它 |
+| 吊销 | 吊销设备时删除它的全部 token，并取消它所有进行中的请求，事件流立即断开（以后的终端 WS 同样处理） |
+| 设备类型 | `passkey`、`device key`。管理身份不是设备，而是能打开管理 socket 的本机用户 |
+| 公开路径 | 只有 `AuthService` 和 Web 静态资源不需要登录；hub API 和 `/nodes/` 下的节点 API 都要。转发头（`CF-Connecting-IP`、`X-Forwarded-For` 等）只用来显示配对请求的来源，不参与任何授权判断 |
+
+远程访问：hub 仍只监听 `127.0.0.1:47900`，由 Cloudflare Tunnel、Tailscale Serve 或反向代理提供 HTTPS，并在启动 hub 时加上对外地址，例如 `molchuan --origin https://code.example.com`。
 
 ## 9. 仓库布局（规划）
 
@@ -368,7 +371,7 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 | M0 立项 ✅ | 需求、技术路线、参考调研、git 库 | `d8e6bd0` |
 | M1 骨架与契约 ✅ | buf 和 proto v1；Go 的 hub 与 node；本机 node 走 `attach` 加 unix socket；`claude`、`codex` 驱动；导入 t3code web 并重写业务组件 | 端到端测试和无头浏览器演练（用模拟 `claude` CLI）通过：新建会话、流式输出、批准工具调用、多轮对话。真实智能体需要目标机器上 CLI 已登录 |
 | M2 多机（终端未做） | SSH 探测、安装、attach，节点监督与升级，多节点侧栏，添加/移除机器；终端（PTY bidi 加 WS）留待后续 | 已通过：用临时 sshd 的端到端测试和浏览器演练，覆盖添加机器、自动安装、远端会话、换构建后自动替换守护进程且会话保留 |
-| M3 授权与远程访问 | 身份密钥、配对审批、passkey、token、吊销、管理口；隧道接入文档 | 主力电脑经 HTTPS 隧道用 passkey 登录；吊销后立即断流 |
+| M3 授权 ✅（隧道实测待做） | 身份密钥与 Hello 签名，配对审批（Web 卡片和 CLI），passkey 与设备密钥登录，token 与 cookie，吊销断流，管理 socket，Web 登录/配对/设备管理界面 | 已通过：Go 端到端测试走完设备密钥的整套流程（验签 Hello、CLI 批准、再次登录、cookie、吊销断流、退出）；无头 Chromium 用虚拟认证器演练两个浏览器的 passkey 配对、浏览器内批准、吊销与重新登录。经真实 HTTPS 隧道登录还没实测 |
 | M4 多智能体（ACP 已完成） | `acp` 通用驱动（Antigravity、Gemini CLI、OpenCode、Copilot），智能体探测，按会话协商的模型/模式；`tui` 驱动和提问卡片待做 | ACP 的 fixture 测试通过；用本机 OpenCode 的免费模型实测过一轮完整对话 |
 | M5 Android | Kotlin Compose 客户端，设备密钥加指纹，前台服务，通知内批准/拒绝 | 手机配对后看到全部设备和会话，与浏览器实时同步 |
 | M6 打磨 | observe 模式、worktree、Diff 面板、git 操作、桌面壳（可选）、版本回收 | 按需排期 |

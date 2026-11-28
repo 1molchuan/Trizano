@@ -14,26 +14,27 @@ const MIN_BACKOFF_MS = 1_000;
 const MAX_BACKOFF_MS = 10_000;
 
 /**
- * Keeps the store in step with the hub: one Watch stream for every node,
- * resumed from the last seq after a reconnect, reloading whatever the hub
- * or a node says it could not replay.
+ * Keeps the store in step with the hub until signal aborts: one Watch stream
+ * for every node, resumed from the last seq after a reconnect, reloading
+ * whatever the hub or a node says it could not replay.
  */
-export async function runSync(): Promise<never> {
+export async function runSync(signal: AbortSignal) {
   let since = 0n;
   let backoff = MIN_BACKOFF_MS;
-  for (;;) {
-    const abort = new AbortController();
-    let stall = setTimeout(() => abort.abort(), STALL_TIMEOUT_MS);
+  while (!signal.aborted) {
+    const stalled = new AbortController();
+    let stall = setTimeout(() => stalled.abort(), STALL_TIMEOUT_MS);
     try {
-      for await (const res of hub.events.watch({ since }, { signal: abort.signal })) {
+      for await (const res of hub.events.watch({ since }, { signal: AbortSignal.any([signal, stalled.signal]) })) {
         clearTimeout(stall);
-        stall = setTimeout(() => abort.abort(), STALL_TIMEOUT_MS);
+        stall = setTimeout(() => stalled.abort(), STALL_TIMEOUT_MS);
         const ev = res.event!;
         await applyHubEvent(ev);
         since = ev.seq;
         backoff = MIN_BACKOFF_MS;
       }
     } catch (err) {
+      if (signal.aborted) return;
       console.warn("event stream ended", ConnectError.from(err).message);
     } finally {
       clearTimeout(stall);
@@ -59,14 +60,18 @@ async function applyHubEvent(ev: HubEvent) {
     case "nodeRemoved":
       nodeRemoved(nodeIdOf(ev.kind.value.name));
       return;
+    case "pairings":
+      useAppStore.setState({ pairings: ev.kind.value.pairings });
+      return;
     case "heartbeat":
       return;
   }
 }
 
 async function reloadAll() {
-  const { nodes } = await hub.nodes.listNodes({});
+  const [{ nodes }, { pairings }] = await Promise.all([hub.nodes.listNodes({}), hub.devices.listPairings({})]);
   useAppStore.setState((s) => ({
+    pairings,
     nodeOrder: nodes.map((n) => nodeIdOf(n.name)),
     nodes: Object.fromEntries(
       nodes.map((n) => {

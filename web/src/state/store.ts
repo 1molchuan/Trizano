@@ -1,5 +1,6 @@
 import { create } from "zustand";
 
+import type { Pairing } from "@molchuan/proto/hub/v1/auth";
 import type { Node } from "@molchuan/proto/hub/v1/node";
 import type { Agent } from "@molchuan/proto/node/v1/agent";
 import type { Item } from "@molchuan/proto/node/v1/item";
@@ -29,14 +30,24 @@ export interface AppState {
   nodeOrder: string[];
   /** Timelines of opened sessions, by timelineKey. */
   timelines: Record<string, SessionTimeline>;
+  /** Devices waiting for the owner to let them in. */
+  pairings: Pairing[];
 }
 
-export const useAppStore = create<AppState>(() => ({
+const initialState: AppState = {
   stream: "connecting",
   nodes: {},
   nodeOrder: [],
   timelines: {},
-}));
+  pairings: [],
+};
+
+export const useAppStore = create<AppState>(() => initialState);
+
+/** Forgets everything the signed-out device was shown. */
+export function resetAppStore() {
+  useAppStore.setState(initialState);
+}
 
 export function nodeIdOf(nodeName: string): string {
   return nodeName.slice("nodes/".length);
