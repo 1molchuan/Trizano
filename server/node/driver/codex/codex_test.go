@@ -15,7 +15,7 @@ func TestTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	c := newConn(nil, driver.Spec{Mode: "default"})
+	c := newConn(nil, nil, driver.Spec{Mode: "default"})
 	scanner := bufio.NewScanner(f)
 	for scanner.Scan() {
 		if err := c.handle(scanner.Bytes()); err != nil {

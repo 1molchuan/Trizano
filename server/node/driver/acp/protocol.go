@@ -1,0 +1,203 @@
+package acp
+
+import "encoding/json"
+
+// Message types of the Agent Client Protocol (protocol version 1), as far as
+// this client uses them. Field names follow the ACP schema.
+
+const protocolVersion = 1
+
+type implementation struct {
+	Name    string `json:"name"`
+	Title   string `json:"title"`
+	Version string `json:"version"`
+}
+
+type fsCapabilities struct {
+	ReadTextFile  bool `json:"readTextFile"`
+	WriteTextFile bool `json:"writeTextFile"`
+}
+
+// The client offers no file system or terminal of its own: agents use their
+// own tools, and ask permission through session/request_permission.
+type clientCapabilities struct {
+	FS       fsCapabilities `json:"fs"`
+	Terminal bool           `json:"terminal"`
+}
+
+type initializeParams struct {
+	ProtocolVersion    int                `json:"protocolVersion"`
+	ClientCapabilities clientCapabilities `json:"clientCapabilities"`
+	ClientInfo         implementation     `json:"clientInfo"`
+}
+
+type initializeResult struct {
+	AgentCapabilities struct {
+		LoadSession bool `json:"loadSession"`
+	} `json:"agentCapabilities"`
+}
+
+type newSessionParams struct {
+	Cwd        string `json:"cwd"`
+	McpServers []any  `json:"mcpServers"`
+}
+
+type loadSessionParams struct {
+	SessionID  string `json:"sessionId"`
+	Cwd        string `json:"cwd"`
+	McpServers []any  `json:"mcpServers"`
+}
+
+// sessionSetup is what session/new and session/load answer.
+type sessionSetup struct {
+	SessionID     string         `json:"sessionId"`
+	Modes         *modeState     `json:"modes"`
+	ConfigOptions []configOption `json:"configOptions"`
+	// Models is the older, unstable form of the model choice.
+	Models *modelState `json:"models"`
+}
+
+type modeState struct {
+	CurrentModeID  string `json:"currentModeId"`
+	AvailableModes []struct {
+		ID          string `json:"id"`
+		Name        string `json:"name"`
+		Description string `json:"description"`
+	} `json:"availableModes"`
+}
+
+type modelState struct {
+	CurrentModelID  string `json:"currentModelId"`
+	AvailableModels []struct {
+		ModelID     string `json:"modelId"`
+		Name        string `json:"name"`
+		Description string `json:"description"`
+	} `json:"availableModels"`
+}
+
+type configOption struct {
+	ID           string          `json:"id"`
+	Name         string          `json:"name"`
+	Category     string          `json:"category"`
+	Type         string          `json:"type"`
+	CurrentValue json.RawMessage `json:"currentValue"`
+	// Options is a list of selectOption, or of groups holding them.
+	Options json.RawMessage `json:"options"`
+}
+
+type selectOption struct {
+	Value       string         `json:"value"`
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	Group       string         `json:"group"`
+	Options     []selectOption `json:"options"`
+}
+
+type textBlock struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+}
+
+type promptParams struct {
+	SessionID string      `json:"sessionId"`
+	Prompt    []textBlock `json:"prompt"`
+}
+
+type promptResult struct {
+	StopReason string `json:"stopReason"`
+}
+
+type sessionParams struct {
+	SessionID string `json:"sessionId"`
+}
+
+type setModeParams struct {
+	SessionID string `json:"sessionId"`
+	ModeID    string `json:"modeId"`
+}
+
+type setModelParams struct {
+	SessionID string `json:"sessionId"`
+	ModelID   string `json:"modelId"`
+}
+
+type setConfigOptionParams struct {
+	SessionID string `json:"sessionId"`
+	ConfigID  string `json:"configId"`
+	Value     string `json:"value"`
+}
+
+type sessionNotification struct {
+	SessionID string          `json:"sessionId"`
+	Update    json.RawMessage `json:"update"`
+}
+
+// session/update carries one of several variants, told apart by sessionUpdate.
+type updateKind struct {
+	SessionUpdate string `json:"sessionUpdate"`
+}
+
+// contentChunk is agent_message_chunk or agent_thought_chunk.
+type contentChunk struct {
+	Content   textBlock `json:"content"`
+	MessageID string    `json:"messageId"`
+}
+
+// toolCallUpdate is tool_call, tool_call_update, and the tool call of a
+// permission request. In an update every field but the id is optional.
+type toolCallUpdate struct {
+	ToolCallID string  `json:"toolCallId"`
+	Title      *string `json:"title"`
+	Name       *string `json:"name"`
+	Kind       *string `json:"kind"`
+	Status     *string `json:"status"`
+	// Content replaces the call's content when present.
+	Content   *[]toolContent  `json:"content"`
+	RawInput  json.RawMessage `json:"rawInput"`
+	RawOutput json.RawMessage `json:"rawOutput"`
+}
+
+type planUpdate struct {
+	Entries []struct {
+		Content string `json:"content"`
+		Status  string `json:"status"`
+	} `json:"entries"`
+}
+
+type modeUpdate struct {
+	CurrentModeID string `json:"currentModeId"`
+}
+
+type configOptionUpdate struct {
+	ConfigOptions []configOption `json:"configOptions"`
+}
+
+type toolContent struct {
+	Type string `json:"type"`
+	// content
+	Content *textBlock `json:"content"`
+	// diff
+	Path    string  `json:"path"`
+	OldText *string `json:"oldText"`
+	NewText string  `json:"newText"`
+}
+
+type permissionParams struct {
+	SessionID string         `json:"sessionId"`
+	ToolCall  toolCallUpdate `json:"toolCall"`
+	Options   []struct {
+		OptionID string `json:"optionId"`
+		Name     string `json:"name"`
+		Kind     string `json:"kind"`
+	} `json:"options"`
+}
+
+type permissionOutcome struct {
+	Outcome string `json:"outcome"`
+	// Set when Outcome is "selected".
+	OptionID string `json:"optionId,omitempty"`
+}
+
+type permissionResult struct {
+	Outcome permissionOutcome `json:"outcome"`
+}

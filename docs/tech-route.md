@@ -255,6 +255,13 @@ type Session interface {
 | `acp` | 通用 ACP 客户端，类型从 ACP 官方 schema 生成。智能体由配置注册：`{id, command, args, env, dialect}` | orca `src/main/acp/`（含 `acp-dialects/*`）、paseo HEAD `acp-agent.ts`（Apache-2.0） |
 | `tui` | 在 tmux 里开 PTY 跑原生 TUI。配置注册 `{detect, launch, promptInjection}`，提示词注入方式有 argv、flag 和启动后写 stdin 三种 | orca `src/shared/agent-launch/catalog/tui-agent-config.ts` |
 
+`acp` 驱动的实现要点：
+
+- Codex 和 ACP 共用 `node/driver/rpc`：JSON-RPC 请求与应答配对、通知分发，Codex 不带 `"jsonrpc"` 字段，ACP 带 `"2.0"`。
+- 客户端不声明文件系统和终端能力，智能体用自己的工具，需要授权时走 `session/request_permission`，映射成提示卡片；中断时按协议把未决的授权回复为 cancelled。
+- 恢复会话用 `session/load`；它会重放历史，这期间的 `session/update` 全部忽略，因为节点已经存着这些 item。
+- 模型和模式按会话协商（`configOptions` 里 category 为 model 的选项，或旧的 `models`），驱动发出 `Options` 事件；节点记住每个智能体最近一次的目录，用 `AgentsChanged` 推给客户端，之后新建会话就能直接选模型。
+
 `acp` 预置的注册项：
 
 | 智能体 | 命令 |
@@ -362,7 +369,7 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 | M1 骨架与契约 ✅ | buf 和 proto v1；Go 的 hub 与 node；本机 node 走 `attach` 加 unix socket；`claude`、`codex` 驱动；导入 t3code web 并重写业务组件 | 端到端测试和无头浏览器演练（用模拟 `claude` CLI）通过：新建会话、流式输出、批准工具调用、多轮对话。真实智能体需要目标机器上 CLI 已登录 |
 | M2 多机（终端未做） | SSH 探测、安装、attach，节点监督与升级，多节点侧栏，添加/移除机器；终端（PTY bidi 加 WS）留待后续 | 已通过：用临时 sshd 的端到端测试和浏览器演练，覆盖添加机器、自动安装、远端会话、换构建后自动替换守护进程且会话保留 |
 | M3 授权与远程访问 | 身份密钥、配对审批、passkey、token、吊销、管理口；隧道接入文档 | 主力电脑经 HTTPS 隧道用 passkey 登录；吊销后立即断流 |
-| M4 多智能体 | `acp` 通用驱动（agy、gemini、opencode…），`tui` 驱动，智能体探测，模式/模型选择，计划与提问卡片 | 同一工作区里能分别启动 Claude、Codex、Antigravity 会话 |
+| M4 多智能体（ACP 已完成） | `acp` 通用驱动（Antigravity、Gemini CLI、OpenCode、Copilot），智能体探测，按会话协商的模型/模式；`tui` 驱动和提问卡片待做 | ACP 的 fixture 测试通过；用本机 OpenCode 的免费模型实测过一轮完整对话 |
 | M5 Android | Kotlin Compose 客户端，设备密钥加指纹，前台服务，通知内批准/拒绝 | 手机配对后看到全部设备和会话，与浏览器实时同步 |
 | M6 打磨 | observe 模式、worktree、Diff 面板、git 操作、桌面壳（可选）、版本回收 | 按需排期 |
 

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,6 +19,7 @@ import (
 	"github.com/1molchuan/1molchuan-code/server/internal/version"
 	"github.com/1molchuan/1molchuan-code/server/node/driver"
 	"github.com/1molchuan/1molchuan-code/server/node/driver/proc"
+	"github.com/1molchuan/1molchuan-code/server/node/driver/rpc"
 )
 
 type Driver struct {
@@ -64,23 +64,19 @@ func (d *Driver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, erro
 	if err != nil {
 		return nil, err
 	}
-	c := newConn(p, spec)
+	c := newConn(p, p.Exited(), spec)
+	c.p = p
 	go c.run()
 	c.goEmit(c.handshake)
 	return c, nil
 }
 
-type rpcResult struct {
-	result json.RawMessage
-	err    error
-}
-
 type conn struct {
 	p      *proc.Process
+	peer   *rpc.Peer
 	spec   driver.Spec
 	events chan driver.Event
 	err    error
-	nextID atomic.Int64
 
 	// emitters counts the goroutines besides run that may emit; run closes
 	// events only after they are done.
@@ -91,7 +87,6 @@ type conn struct {
 	failed    atomic.Pointer[error]
 	threadID  string // written before ready is closed
 	mu        sync.Mutex
-	calls     map[int64]chan rpcResult
 	approvals map[string]json.RawMessage // prompt item id → JSON-RPC request id
 	turnID    string
 	model     string
@@ -101,13 +96,12 @@ type conn struct {
 	items map[string]*nodev1.Item
 }
 
-func newConn(p *proc.Process, spec driver.Spec) *conn {
+func newConn(w rpc.Writer, exited <-chan struct{}, spec driver.Spec) *conn {
 	return &conn{
-		p:         p,
+		peer:      rpc.New(w, exited, ""),
 		spec:      spec,
 		events:    make(chan driver.Event, 256),
 		ready:     make(chan struct{}),
-		calls:     make(map[int64]chan rpcResult),
 		approvals: make(map[string]json.RawMessage),
 		model:     spec.Model,
 		mode:      spec.Mode,
@@ -161,7 +155,7 @@ func (c *conn) startThread() error {
 	}); err != nil {
 		return fmt.Errorf("codex initialize: %w", err)
 	}
-	if err := c.p.WriteJSON(outgoingNotification{Method: "initialized"}); err != nil {
+	if err := c.peer.Notify("initialized", nil); err != nil {
 		return err
 	}
 	pol := policies[c.spec.Mode]
@@ -187,22 +181,8 @@ func (c *conn) startThread() error {
 	return nil
 }
 
-// call sends a request and waits for its response or the process to exit.
 func (c *conn) call(method string, params any) (json.RawMessage, error) {
-	id := c.nextID.Add(1)
-	reply := make(chan rpcResult, 1)
-	c.mu.Lock()
-	c.calls[id] = reply
-	c.mu.Unlock()
-	if err := c.p.WriteJSON(outgoingRequest{ID: id, Method: method, Params: params}); err != nil {
-		return nil, err
-	}
-	select {
-	case r := <-reply:
-		return r.result, r.err
-	case <-c.p.Exited():
-		return nil, fmt.Errorf("codex exited before answering %s", method)
-	}
+	return c.peer.Call(method, params)
 }
 
 func (c *conn) Send(text string) error {
@@ -270,7 +250,7 @@ func (c *conn) Answer(prompt *nodev1.Item, option, text string) error {
 	if !ok {
 		return fmt.Errorf("prompt %s is no longer pending", prompt.Id)
 	}
-	return c.p.WriteJSON(outgoingResult{ID: requestID, Result: approvalResult{Decision: option}})
+	return c.peer.Reply(requestID, approvalResult{Decision: option})
 }
 
 func (c *conn) setTurn(id string) {
@@ -285,42 +265,10 @@ func (c *conn) emitItem(it *nodev1.Item) {
 	c.emit(driver.Upsert{Item: proto.Clone(it).(*nodev1.Item)})
 }
 
-func (c *conn) handle(line []byte) error {
-	var m rpcMessage
-	if err := json.Unmarshal(line, &m); err != nil {
-		return fmt.Errorf("codex wrote invalid JSON: %w", err)
-	}
-	switch {
-	case m.Method != "" && m.ID != nil:
-		return c.serverRequest(m.ID, m.Method, m.Params)
-	case m.Method != "":
-		return c.notification(m.Method, m.Params)
-	default:
-		return c.response(&m)
-	}
-}
+func (c *conn) handle(line []byte) error { return c.peer.Dispatch(line, c) }
 
-func (c *conn) response(m *rpcMessage) error {
-	id, err := strconv.ParseInt(string(m.ID), 10, 64)
-	if err != nil {
-		return fmt.Errorf("codex answered unknown request %s", m.ID)
-	}
-	c.mu.Lock()
-	reply, ok := c.calls[id]
-	delete(c.calls, id)
-	c.mu.Unlock()
-	if !ok {
-		return fmt.Errorf("codex answered unknown request %d", id)
-	}
-	if m.Error != nil {
-		reply <- rpcResult{err: m.Error}
-	} else {
-		reply <- rpcResult{result: m.Result}
-	}
-	return nil
-}
-
-func (c *conn) notification(method string, params json.RawMessage) error {
+// Notification handles what Codex reports about the thread.
+func (c *conn) Notification(method string, params json.RawMessage) error {
 	switch method {
 	case "turn/started":
 		var n turnNotification
@@ -384,7 +332,8 @@ func (c *conn) notification(method string, params json.RawMessage) error {
 	return nil
 }
 
-func (c *conn) serverRequest(id json.RawMessage, method string, params json.RawMessage) error {
+// Request handles Codex asking the client: approvals become prompts.
+func (c *conn) Request(id json.RawMessage, method string, params json.RawMessage) error {
 	var prompt *nodev1.Prompt
 	switch method {
 	case "item/commandExecution/requestApproval":
@@ -400,9 +349,9 @@ func (c *conn) serverRequest(id json.RawMessage, method string, params json.RawM
 		}
 		prompt = approvalPrompt("允许这些文件改动？", p.ItemID, joinParagraphs(p.Reason, c.changedPaths(p.ItemID)))
 	default:
-		return c.p.WriteJSON(outgoingError{ID: id, Error: rpcError{Code: -32601, Message: "1molchuan-code does not handle " + method}})
+		return c.peer.ReplyError(id, rpc.MethodNotFound, "1molchuan-code does not handle "+method)
 	}
-	it := &nodev1.Item{Id: "approval-" + strings.Trim(string(id), `"`), Body: &nodev1.Item_Prompt{Prompt: prompt}}
+	it := &nodev1.Item{Id: "approval-" + rpc.Key(id), Body: &nodev1.Item_Prompt{Prompt: prompt}}
 	c.items[it.Id] = it
 	c.mu.Lock()
 	c.approvals[it.Id] = id
@@ -413,7 +362,7 @@ func (c *conn) serverRequest(id json.RawMessage, method string, params json.RawM
 
 // resolved cancels a prompt Codex settled without us, e.g. at turn end.
 func (c *conn) resolved(requestID json.RawMessage) {
-	promptID := "approval-" + strings.Trim(string(requestID), `"`)
+	promptID := "approval-" + rpc.Key(requestID)
 	c.mu.Lock()
 	_, pending := c.approvals[promptID]
 	delete(c.approvals, promptID)

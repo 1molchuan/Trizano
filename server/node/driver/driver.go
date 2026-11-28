@@ -59,7 +59,18 @@ type Handle struct{ Value string }
 // TurnEnded closes the turn Send started. Err is nil when it completed.
 type TurnEnded struct{ Err error }
 
+// Options reports what the agent offers for this conversation and what is
+// selected. Agents that negotiate these per conversation (ACP) send it once
+// the conversation exists and whenever it changes.
+type Options struct {
+	Models []*nodev1.AgentModel
+	Modes  []*nodev1.AgentMode
+	Model  string
+	Mode   string
+}
+
 func (Upsert) event()    {}
 func (Delta) event()     {}
 func (Handle) event()    {}
 func (TurnEnded) event() {}
+func (Options) event()   {}

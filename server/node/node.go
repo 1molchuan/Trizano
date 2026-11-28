@@ -19,6 +19,7 @@ import (
 	"github.com/1molchuan/1molchuan-code/server/internal/eventlog"
 	"github.com/1molchuan/1molchuan-code/server/internal/version"
 	"github.com/1molchuan/1molchuan-code/server/node/driver"
+	"github.com/1molchuan/1molchuan-code/server/node/driver/acp"
 	"github.com/1molchuan/1molchuan-code/server/node/driver/claude"
 	"github.com/1molchuan/1molchuan-code/server/node/driver/codex"
 	"github.com/1molchuan/1molchuan-code/server/node/session"
@@ -64,7 +65,12 @@ func Open(ctx context.Context, layout Layout, stop func()) (*Node, error) {
 		"claude": claude.New(),
 		"codex":  codex.New(),
 	}
-	if n.sessions, err = session.NewManager(ctx, st, n.publish, n.workspaces, drivers, []string{"claude", "codex"}); err != nil {
+	order := []string{"claude", "codex"}
+	for _, a := range acp.Agents {
+		drivers[a.ID] = acp.New(a)
+		order = append(order, a.ID)
+	}
+	if n.sessions, err = session.NewManager(ctx, st, n.publish, n.workspaces, drivers, order); err != nil {
 		st.Close()
 		return nil, err
 	}

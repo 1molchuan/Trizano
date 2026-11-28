@@ -261,6 +261,13 @@ func (s *Session) apply(ev driver.Event) {
 		s.mgr.persistSession(s.id, s.data, s.handle)
 	case driver.TurnEnded:
 		s.turnEnded(ev.Err)
+	case driver.Options:
+		s.mgr.learn(s.data.Agent, ev.Models, ev.Modes)
+		if (ev.Model != "" && ev.Model != s.data.Model) || (ev.Mode != "" && ev.Mode != s.data.Mode) {
+			s.data.Model = firstNonEmpty(ev.Model, s.data.Model)
+			s.data.Mode = firstNonEmpty(ev.Mode, s.data.Mode)
+			s.changed()
+		}
 	}
 }
 

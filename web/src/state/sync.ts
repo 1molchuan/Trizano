@@ -173,6 +173,9 @@ async function applyNodeEvent(nodeId: string, ev: NodeEvent) {
         return { timelines, nodes: { ...s.nodes, [nodeId]: { ...held, sessions } } };
       });
       return;
+    case "agents":
+      updateNode(nodeId, (n) => ({ ...n, agents: kind.value.agents }));
+      return;
     case "items":
       await stepTimeline(nodeId, kind.value.session, (t) => applyItems(t, kind.value));
       return;

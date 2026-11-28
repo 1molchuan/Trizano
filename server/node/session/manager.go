@@ -34,6 +34,14 @@ type Manager struct {
 	mu       sync.Mutex
 	agents   map[string]*nodev1.Agent
 	sessions map[string]*Session
+	// learned holds the models and modes agents reported in conversations,
+	// for agents that only tell them per conversation.
+	learned map[string]catalog
+}
+
+type catalog struct {
+	models []*nodev1.AgentModel
+	modes  []*nodev1.AgentMode
 }
 
 // NewManager loads the stored sessions. publish receives every change;
@@ -46,6 +54,7 @@ func NewManager(ctx context.Context, st *store.Store, publish func(*nodev1.Event
 		drivers:    drivers,
 		order:      order,
 		sessions:   make(map[string]*Session),
+		learned:    make(map[string]catalog),
 	}
 	m.RefreshAgents(ctx)
 	stored, err := st.Sessions()
@@ -73,14 +82,39 @@ func (m *Manager) RefreshAgents(ctx context.Context) []*nodev1.Agent {
 		wg.Go(func() { probed[i] = m.drivers[id].Agent(ctx) })
 	}
 	wg.Wait()
-	agents := make(map[string]*nodev1.Agent, len(probed))
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.agents = make(map[string]*nodev1.Agent, len(probed))
 	for _, a := range probed {
-		agents[a.Id] = a
+		if known, ok := m.learned[a.Id]; ok && len(a.Models) == 0 && len(a.Modes) == 0 {
+			a.Models, a.Modes = known.models, known.modes
+		}
+		m.agents[a.Id] = a
+	}
+	return probed
+}
+
+// learn records the models and modes an agent offered in a conversation.
+func (m *Manager) learn(agentID string, models []*nodev1.AgentModel, modes []*nodev1.AgentMode) {
+	if len(models) == 0 && len(modes) == 0 {
+		return
 	}
 	m.mu.Lock()
-	m.agents = agents
-	m.mu.Unlock()
-	return probed
+	defer m.mu.Unlock()
+	m.learned[agentID] = catalog{models: models, modes: modes}
+	a, ok := m.agents[agentID]
+	if !ok || (proto.Equal(&nodev1.Agent{Models: a.Models, Modes: a.Modes}, &nodev1.Agent{Models: models, Modes: modes})) {
+		return
+	}
+	// Agents in the map may be read by a response being sent; replace, not change.
+	updated := proto.Clone(a).(*nodev1.Agent)
+	updated.Models, updated.Modes = models, modes
+	m.agents[agentID] = updated
+	list := make([]*nodev1.Agent, 0, len(m.order))
+	for _, id := range m.order {
+		list = append(list, m.agents[id])
+	}
+	m.publish(&nodev1.Event{Kind: &nodev1.Event_Agents{Agents: &nodev1.AgentsChanged{Agents: list}}})
 }
 
 func (m *Manager) agent(id string) (*nodev1.Agent, error) {
@@ -221,11 +255,14 @@ func (m *Manager) persistSession(id string, data *nodev1.Session, handle string)
 	}
 }
 
+// validate checks a model and mode against what the agent is known to offer.
+// Empty means the agent's own default, and an agent that has not told its
+// choices yet accepts any.
 func validate(agent *nodev1.Agent, model, mode string) error {
-	if len(agent.Models) > 0 && !hasID(agent.Models, model, (*nodev1.AgentModel).GetId) {
+	if model != "" && len(agent.Models) > 0 && !hasID(agent.Models, model, (*nodev1.AgentModel).GetId) {
 		return connect.Errorf(connect.CodeInvalidArgument, "%s has no model %q", agent.Title, model)
 	}
-	if !hasID(agent.Modes, mode, (*nodev1.AgentMode).GetId) {
+	if mode != "" && len(agent.Modes) > 0 && !hasID(agent.Modes, mode, (*nodev1.AgentMode).GetId) {
 		return connect.Errorf(connect.CodeInvalidArgument, "%s has no mode %q", agent.Title, mode)
 	}
 	return nil

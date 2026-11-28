@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package molchuan.node.v1;
 
+import "molchuan/node/v1/agent.proto";
 import "molchuan/node/v1/item.proto";
 import "molchuan/node/v1/session.proto";
 import "molchuan/node/v1/workspace.proto";
@@ -31,6 +32,7 @@ message Event {
     SessionRemoved session_removed = 14;
     ItemsChanged items = 15;
     ItemDelta delta = 16;
+    AgentsChanged agents = 17;
   }
 }
 
@@ -40,6 +42,12 @@ message Hello {
   // True when the events after `since` follow. False when they could not be
   // replayed: the caller reloads its state and applies events from here on.
   bool resumed = 1;
+}
+
+// AgentsChanged carries the node's agents after what one offers changed,
+// e.g. once a conversation told the models an ACP agent has.
+message AgentsChanged {
+  repeated Agent agents = 1;
 }
 
 message WorkspaceChanged {

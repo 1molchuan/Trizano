@@ -2,45 +2,10 @@ package codex
 
 import "encoding/json"
 
-// Wire types of `codex app-server`: JSON-RPC 2.0 without the "jsonrpc" member,
-// one message per line. Declared from the JSON schema `codex app-server
+// Message types of `codex app-server`, which speaks JSON-RPC 2.0 without the
+// "jsonrpc" member, one message per line. Declared from the JSON schema `codex app-server
 // generate-json-schema` prints (codex-cli 0.172.0); only fields this driver
 // uses are present.
-
-type rpcMessage struct {
-	ID     json.RawMessage `json:"id,omitempty"`
-	Method string          `json:"method,omitempty"`
-	Params json.RawMessage `json:"params,omitempty"`
-	Result json.RawMessage `json:"result,omitempty"`
-	Error  *rpcError       `json:"error,omitempty"`
-}
-
-type rpcError struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-}
-
-func (e *rpcError) Error() string { return e.Message }
-
-type outgoingRequest struct {
-	ID     int64  `json:"id"`
-	Method string `json:"method"`
-	Params any    `json:"params,omitempty"`
-}
-
-type outgoingNotification struct {
-	Method string `json:"method"`
-}
-
-type outgoingResult struct {
-	ID     json.RawMessage `json:"id"`
-	Result any             `json:"result"`
-}
-
-type outgoingError struct {
-	ID    json.RawMessage `json:"id"`
-	Error rpcError        `json:"error"`
-}
 
 type clientInfo struct {
 	Name    string `json:"name"`
