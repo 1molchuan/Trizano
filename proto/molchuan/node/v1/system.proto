@@ -7,6 +7,9 @@ import "google/protobuf/timestamp.proto";
 // SystemService describes the node process itself.
 service SystemService {
   rpc GetInfo(GetInfoRequest) returns (GetInfoResponse);
+  // Stops the daemon after stopping every agent process. The hub uses it to
+  // replace the daemon with another build; sessions resume on their next message.
+  rpc Shutdown(ShutdownRequest) returns (ShutdownResponse);
 }
 
 message GetInfoRequest {}
@@ -22,4 +25,10 @@ message NodeInfo {
   string arch = 4;
   string home_dir = 5;
   google.protobuf.Timestamp start_time = 6;
+  // First 12 hex digits of the sha256 of the node executable.
+  string build = 7;
 }
+
+message ShutdownRequest {}
+
+message ShutdownResponse {}

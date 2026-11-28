@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file molchuan/node/v1/system.proto.
  */
 export const file_molchuan_node_v1_system: GenFile = /*@__PURE__*/
-  fileDesc("Ch1tb2xjaHVhbi9ub2RlL3YxL3N5c3RlbS5wcm90bxIQbW9sY2h1YW4ubm9kZS52MSIQCg5HZXRJbmZvUmVxdWVzdCI7Cg9HZXRJbmZvUmVzcG9uc2USKAoEaW5mbxgBIAEoCzIaLm1vbGNodWFuLm5vZGUudjEuTm9kZUluZm8iiQEKCE5vZGVJbmZvEg8KB3ZlcnNpb24YASABKAkSEAoIaG9zdG5hbWUYAiABKAkSCgoCb3MYAyABKAkSDAoEYXJjaBgEIAEoCRIQCghob21lX2RpchgFIAEoCRIuCgpzdGFydF90aW1lGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcDJfCg1TeXN0ZW1TZXJ2aWNlEk4KB0dldEluZm8SIC5tb2xjaHVhbi5ub2RlLnYxLkdldEluZm9SZXF1ZXN0GiEubW9sY2h1YW4ubm9kZS52MS5HZXRJbmZvUmVzcG9uc2VCzQEKFGNvbS5tb2xjaHVhbi5ub2RlLnYxQgtTeXN0ZW1Qcm90b1ABWkZnaXRodWIuY29tLzFtb2xjaHVhbi8xbW9sY2h1YW4tY29kZS9zZXJ2ZXIvZ2VuL21vbGNodWFuL25vZGUvdjE7bm9kZXYxogIDTU5YqgIQTW9sY2h1YW4uTm9kZS5WMcoCEE1vbGNodWFuXE5vZGVcVjHiAhxNb2xjaHVhblxOb2RlXFYxXEdQQk1ldGFkYXRh6gISTW9sY2h1YW46Ok5vZGU6OlYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
+  fileDesc("Ch1tb2xjaHVhbi9ub2RlL3YxL3N5c3RlbS5wcm90bxIQbW9sY2h1YW4ubm9kZS52MSIQCg5HZXRJbmZvUmVxdWVzdCI7Cg9HZXRJbmZvUmVzcG9uc2USKAoEaW5mbxgBIAEoCzIaLm1vbGNodWFuLm5vZGUudjEuTm9kZUluZm8imAEKCE5vZGVJbmZvEg8KB3ZlcnNpb24YASABKAkSEAoIaG9zdG5hbWUYAiABKAkSCgoCb3MYAyABKAkSDAoEYXJjaBgEIAEoCRIQCghob21lX2RpchgFIAEoCRIuCgpzdGFydF90aW1lGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVidWlsZBgHIAEoCSIRCg9TaHV0ZG93blJlcXVlc3QiEgoQU2h1dGRvd25SZXNwb25zZTKyAQoNU3lzdGVtU2VydmljZRJOCgdHZXRJbmZvEiAubW9sY2h1YW4ubm9kZS52MS5HZXRJbmZvUmVxdWVzdBohLm1vbGNodWFuLm5vZGUudjEuR2V0SW5mb1Jlc3BvbnNlElEKCFNodXRkb3duEiEubW9sY2h1YW4ubm9kZS52MS5TaHV0ZG93blJlcXVlc3QaIi5tb2xjaHVhbi5ub2RlLnYxLlNodXRkb3duUmVzcG9uc2VCzQEKFGNvbS5tb2xjaHVhbi5ub2RlLnYxQgtTeXN0ZW1Qcm90b1ABWkZnaXRodWIuY29tLzFtb2xjaHVhbi8xbW9sY2h1YW4tY29kZS9zZXJ2ZXIvZ2VuL21vbGNodWFuL25vZGUvdjE7bm9kZXYxogIDTU5YqgIQTW9sY2h1YW4uTm9kZS5WMcoCEE1vbGNodWFuXE5vZGVcVjHiAhxNb2xjaHVhblxOb2RlXFYxXEdQQk1ldGFkYXRh6gISTW9sY2h1YW46Ok5vZGU6OlYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message molchuan.node.v1.GetInfoRequest
@@ -77,6 +77,13 @@ export type NodeInfo = Message<"molchuan.node.v1.NodeInfo"> & {
    * @generated from field: google.protobuf.Timestamp start_time = 6;
    */
   startTime?: Timestamp | undefined;
+
+  /**
+   * First 12 hex digits of the sha256 of the node executable.
+   *
+   * @generated from field: string build = 7;
+   */
+  build: string;
 };
 
 /**
@@ -85,6 +92,32 @@ export type NodeInfo = Message<"molchuan.node.v1.NodeInfo"> & {
  */
 export const NodeInfoSchema: GenMessage<NodeInfo> = /*@__PURE__*/
   messageDesc(file_molchuan_node_v1_system, 2);
+
+/**
+ * @generated from message molchuan.node.v1.ShutdownRequest
+ */
+export type ShutdownRequest = Message<"molchuan.node.v1.ShutdownRequest"> & {
+};
+
+/**
+ * Describes the message molchuan.node.v1.ShutdownRequest.
+ * Use `create(ShutdownRequestSchema)` to create a new message.
+ */
+export const ShutdownRequestSchema: GenMessage<ShutdownRequest> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_system, 3);
+
+/**
+ * @generated from message molchuan.node.v1.ShutdownResponse
+ */
+export type ShutdownResponse = Message<"molchuan.node.v1.ShutdownResponse"> & {
+};
+
+/**
+ * Describes the message molchuan.node.v1.ShutdownResponse.
+ * Use `create(ShutdownResponseSchema)` to create a new message.
+ */
+export const ShutdownResponseSchema: GenMessage<ShutdownResponse> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_system, 4);
 
 /**
  * SystemService describes the node process itself.
@@ -99,6 +132,17 @@ export const SystemService: GenService<{
     methodKind: "unary";
     input: typeof GetInfoRequestSchema;
     output: typeof GetInfoResponseSchema;
+  },
+  /**
+   * Stops the daemon after stopping every agent process. The hub uses it to
+   * replace the daemon with another build; sessions resume on their next message.
+   *
+   * @generated from rpc molchuan.node.v1.SystemService.Shutdown
+   */
+  shutdown: {
+    methodKind: "unary";
+    input: typeof ShutdownRequestSchema;
+    output: typeof ShutdownResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_molchuan_node_v1_system, 0);

@@ -9,26 +9,54 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/1molchuan/1molchuan-code/server/internal/buildid"
 )
 
-// Dialer opens a byte stream to a node daemon.
+// Link is a byte stream to a node daemon, attached by a program of a known build.
+type Link struct {
+	net.Conn
+	// Build of the node program that attached; the daemon may run an older one.
+	Build string
+}
+
+// Dialer reaches a node daemon, installing or starting it as needed.
 type Dialer interface {
-	Dial(ctx context.Context) (net.Conn, error)
+	// Dial reports what it is doing through phase.
+	Dial(ctx context.Context, phase func(string)) (*Link, error)
 	// Transport describes the route for people, e.g. "local" or "ssh vps-hk".
 	Transport() string
 }
 
-// CommandDialer reaches a node through a command whose stdio is attached to
-// the daemon: `molchuan-node attach` locally, or the same over ssh.
-type CommandDialer struct {
-	Name        string
-	Args        []string
-	Description string
+// LocalDialer runs the node program on the hub's own machine.
+type LocalDialer struct {
+	Bin string
+	// Root is the node's state directory; the program's default when empty.
+	Root string
 }
 
-func (d CommandDialer) Transport() string { return d.Description }
+func (d LocalDialer) Transport() string { return "local" }
 
-func (d CommandDialer) Dial(ctx context.Context) (net.Conn, error) {
+func (d LocalDialer) Dial(ctx context.Context, phase func(string)) (*Link, error) {
+	build, err := buildid.Of(d.Bin)
+	if err != nil {
+		return nil, err
+	}
+	args := []string{"attach"}
+	if d.Root != "" {
+		args = append(args, "--root", d.Root)
+	}
+	phase("启动节点")
+	conn, err := attachCommand(d.Bin, args...)
+	if err != nil {
+		return nil, err
+	}
+	return &Link{Conn: conn, Build: build}, nil
+}
+
+// attachCommand starts a command whose stdio is attached to a node daemon:
+// `molchuan-node attach`, locally or over ssh.
+func attachCommand(name string, args ...string) (net.Conn, error) {
 	stdinR, stdinW, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -39,7 +67,7 @@ func (d CommandDialer) Dial(ctx context.Context) (net.Conn, error) {
 		stdinW.Close()
 		return nil, err
 	}
-	cmd := exec.Command(d.Name, d.Args...)
+	cmd := exec.Command(name, args...)
 	cmd.Stdin, cmd.Stdout = stdinR, stdoutW
 	stderr := &strings.Builder{}
 	cmd.Stderr = stderr
@@ -104,9 +132,11 @@ func (c *stdioConn) Close() error {
 	return nil
 }
 
-func (c *stdioConn) LocalAddr() net.Addr                { return stdioAddr{} }
-func (c *stdioConn) RemoteAddr() net.Addr               { return stdioAddr{} }
-func (c *stdioConn) SetDeadline(t time.Time) error      { return errors.Join(c.r.SetDeadline(t), c.w.SetDeadline(t)) }
+func (c *stdioConn) LocalAddr() net.Addr  { return stdioAddr{} }
+func (c *stdioConn) RemoteAddr() net.Addr { return stdioAddr{} }
+func (c *stdioConn) SetDeadline(t time.Time) error {
+	return errors.Join(c.r.SetDeadline(t), c.w.SetDeadline(t))
+}
 func (c *stdioConn) SetReadDeadline(t time.Time) error  { return c.r.SetReadDeadline(t) }
 func (c *stdioConn) SetWriteDeadline(t time.Time) error { return c.w.SetWriteDeadline(t) }
 

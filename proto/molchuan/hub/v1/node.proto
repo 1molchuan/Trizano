@@ -11,6 +11,13 @@ import "molchuan/node/v1/system.proto";
 // "/nodes/local/molchuan.node.v1.SessionService/SendMessage".
 service NodeService {
   rpc ListNodes(ListNodesRequest) returns (ListNodesResponse);
+  // Hosts of the hub's ~/.ssh/config, the machines a node can be added on.
+  rpc ListSshHosts(ListSshHostsRequest) returns (ListSshHostsResponse);
+  // Adds a machine reached over ssh. The hub installs the node daemon there
+  // on first connect and keeps it at the hub's build.
+  rpc AddNode(AddNodeRequest) returns (AddNodeResponse);
+  // Forgets a node. The daemon and its sessions stay on the machine.
+  rpc RemoveNode(RemoveNodeRequest) returns (RemoveNodeResponse);
 }
 
 message Node {
@@ -24,6 +31,9 @@ message Node {
   string error = 5;
   // Set while state is NODE_STATE_ONLINE.
   molchuan.node.v1.NodeInfo info = 6;
+  // What connecting is doing, e.g. installing the daemon. Set while state is
+  // NODE_STATE_CONNECTING.
+  string phase = 7;
 }
 
 enum NodeState {
@@ -38,3 +48,35 @@ message ListNodesRequest {}
 message ListNodesResponse {
   repeated Node nodes = 1;
 }
+
+message ListSshHostsRequest {}
+
+message ListSshHostsResponse {
+  repeated SshHost hosts = 1;
+}
+
+message SshHost {
+  // Host alias as written in the ssh config.
+  string alias = 1;
+  // HostName, User and Port when the config sets them.
+  string hostname = 2;
+  string user = 3;
+  string port = 4;
+}
+
+message AddNodeRequest {
+  // An ssh destination: a config alias or user@host.
+  string ssh_host = 1;
+  // Display title. The destination when empty.
+  string title = 2;
+}
+
+message AddNodeResponse {
+  Node node = 1;
+}
+
+message RemoveNodeRequest {
+  string name = 1;
+}
+
+message RemoveNodeResponse {}

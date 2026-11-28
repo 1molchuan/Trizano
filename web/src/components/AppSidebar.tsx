@@ -1,14 +1,26 @@
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
-import { FolderIcon, FolderPlusIcon, PlusIcon, ServerIcon, SquarePenIcon } from "lucide-react";
+import {
+  EllipsisIcon,
+  FolderIcon,
+  FolderPlusIcon,
+  PlusIcon,
+  ServerIcon,
+  ServerCogIcon,
+  SquarePenIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { NodeState } from "@molchuan/proto/hub/v1/node";
 import type { Session } from "@molchuan/proto/node/v1/session";
 import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
+import { AddNodeDialog } from "~/components/AddNodeDialog";
 import { AgentGlyph, SessionIndicator } from "~/components/SessionBits";
 import { WorkspaceDialog } from "~/components/WorkspaceDialog";
 import { Button } from "~/components/ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
+import { Spinner } from "~/components/ui/spinner";
 import {
   SidebarContent,
   SidebarFooter,
@@ -24,11 +36,14 @@ import {
   SidebarMenuSubItem,
 } from "~/components/ui/sidebar";
 import { cn } from "~/lib/utils";
+import { hub } from "~/rpc/client";
 import { sessionIdOf, useAppStore, type NodeData } from "~/state/store";
+import { attempt } from "~/state/toast";
 
 export function AppSidebar() {
   const nodeOrder = useAppStore((s) => s.nodeOrder);
   const stream = useAppStore((s) => s.stream);
+  const [addingNode, setAddingNode] = useState(false);
   return (
     <>
       <SidebarHeader className="flex-row items-center justify-between gap-2 px-3 py-3">
@@ -47,8 +62,13 @@ export function AppSidebar() {
           <NodeGroup key={id} nodeId={id} />
         ))}
       </SidebarContent>
-      <SidebarFooter className="px-3 py-2">
-        <p className="flex items-center gap-2 text-muted-foreground text-xs">
+      <SidebarFooter className="gap-1 px-3 py-2">
+        <Button variant="ghost" size="sm" className="justify-start px-1.5 text-muted-foreground" onClick={() => setAddingNode(true)}>
+          <ServerCogIcon />
+          添加机器
+        </Button>
+        <AddNodeDialog open={addingNode} onOpenChange={setAddingNode} />
+        <p className="flex items-center gap-2 px-1.5 text-muted-foreground text-xs">
           <span
             className={cn(
               "size-1.5 rounded-full",
@@ -67,29 +87,39 @@ function NodeGroup({ nodeId }: { nodeId: string }) {
   const [adding, setAdding] = useState(false);
   const navigate = useNavigate();
   const online = data.node.state === NodeState.ONLINE;
+  const connecting = data.node.state === NodeState.CONNECTING;
   const workspaces = useMemo(() => sortedWorkspaces(data), [data.workspaces]);
   const sessionsByWorkspace = useMemo(() => groupSessions(data), [data.sessions]);
 
   return (
     <SidebarGroup>
-      <SidebarGroupLabel className="gap-2 pr-8">
+      <SidebarGroupLabel className="gap-2 pr-14">
         <ServerIcon />
-        <span className="truncate">{data.node.title}</span>
-        <span
-          className={cn("size-1.5 shrink-0 rounded-full", online ? "bg-success" : "bg-muted-foreground/40")}
-          title={online ? "在线" : data.node.error || "离线"}
-        />
+        <span className="truncate" title={data.node.transport}>
+          {data.node.title}
+        </span>
+        {connecting ? (
+          <Spinner className="size-3 shrink-0" />
+        ) : (
+          <span
+            className={cn("size-1.5 shrink-0 rounded-full", online ? "bg-success" : "bg-muted-foreground/40")}
+            title={online ? "在线" : data.node.error || "离线"}
+          />
+        )}
       </SidebarGroupLabel>
-      <button
-        type="button"
-        className="absolute top-3.5 right-3 flex size-5 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
-        onClick={() => setAdding(true)}
-        disabled={!online}
-        aria-label="添加工作区"
-        title="添加工作区"
-      >
-        <FolderPlusIcon className="size-3.5" />
-      </button>
+      <div className="absolute top-3.5 right-3 flex items-center gap-0.5">
+        <button
+          type="button"
+          className="flex size-5 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
+          onClick={() => setAdding(true)}
+          disabled={!online}
+          aria-label="添加工作区"
+          title="添加工作区"
+        >
+          <FolderPlusIcon className="size-3.5" />
+        </button>
+        {nodeId !== "local" && <NodeMenu nodeId={nodeId} title={data.node.title} />}
+      </div>
       <SidebarMenu>
         {workspaces.map((ws) => (
           <WorkspaceItem key={ws.name} nodeId={nodeId} workspace={ws} sessions={sessionsByWorkspace.get(ws.name) ?? []} />
@@ -97,7 +127,10 @@ function NodeGroup({ nodeId }: { nodeId: string }) {
         {online && workspaces.length === 0 && (
           <li className="px-2 py-1.5 text-muted-foreground text-xs">还没有工作区，点右上角添加一个目录。</li>
         )}
-        {!online && <li className="px-2 py-1.5 text-muted-foreground text-xs">{data.node.error || "离线"}</li>}
+        {connecting && <li className="px-2 py-1.5 text-muted-foreground text-xs">{data.node.phase}…</li>}
+        {data.node.state === NodeState.OFFLINE && (
+          <li className="break-words px-2 py-1.5 text-destructive-foreground text-xs">{data.node.error || "离线"}</li>
+        )}
       </SidebarMenu>
       <WorkspaceDialog
         nodeId={nodeId}
@@ -107,6 +140,32 @@ function NodeGroup({ nodeId }: { nodeId: string }) {
         onCreated={(workspace) => void navigate({ to: "/", search: { node: nodeId, workspace } })}
       />
     </SidebarGroup>
+  );
+}
+
+function NodeMenu({ nodeId, title }: { nodeId: string; title: string }) {
+  return (
+    <Menu>
+      <MenuTrigger
+        className="flex size-5 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+        aria-label="机器操作"
+      >
+        <EllipsisIcon className="size-3.5" />
+      </MenuTrigger>
+      <MenuPopup align="end">
+        <MenuItem
+          variant="destructive"
+          onClick={() => {
+            if (window.confirm(`移除「${title}」？机器上的节点程序和会话会保留，之后可以重新添加。`)) {
+              void attempt("无法移除机器", () => hub.nodes.removeNode({ name: `nodes/${nodeId}` }));
+            }
+          }}
+        >
+          <Trash2Icon />
+          移除机器
+        </MenuItem>
+      </MenuPopup>
+    </Menu>
   );
 }
 

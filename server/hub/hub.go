@@ -3,8 +3,14 @@
 package hub
 
 import (
+	"cmp"
 	"context"
+	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -13,6 +19,8 @@ import (
 	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
 	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1/hubv1connect"
 	"github.com/1molchuan/1molchuan-code/server/hub/nodes"
+	"github.com/1molchuan/1molchuan-code/server/hub/sshx"
+	"github.com/1molchuan/1molchuan-code/server/hub/store"
 	"github.com/1molchuan/1molchuan-code/server/hub/webui"
 	"github.com/1molchuan/1molchuan-code/server/internal/eventlog"
 )
@@ -21,22 +29,79 @@ const (
 	eventLimit        = 20_000
 	eventMaxAge       = 10 * time.Minute
 	heartbeatInterval = 15 * time.Second
+	localNodeID       = "local"
 )
 
+type Config struct {
+	// DataDir holds the hub's database and ssh control sockets.
+	DataDir string
+	// Local is how the hub runs the node on its own machine.
+	Local nodes.LocalDialer
+	// Dist holds the node program for the platforms of ssh nodes.
+	Dist nodes.Dist
+	// RemoteDir is where ssh nodes keep the node program and state.
+	RemoteDir string
+	// SSHConfig replaces ~/.ssh/config when set.
+	SSHConfig string
+}
+
 type Hub struct {
+	cfg    Config
+	ctx    context.Context
+	store  *store.Store
+	ssh    *sshx.Client
 	events *eventlog.Log[*hubv1.Event]
 	nodes  *nodes.Registry
 }
 
-func New() *Hub {
-	h := &Hub{events: eventlog.New[*hubv1.Event](eventLimit, eventMaxAge)}
+// New opens the hub's state and connects to every node until ctx ends.
+func New(ctx context.Context, cfg Config) (*Hub, error) {
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		return nil, err
+	}
+	st, err := store.Open(filepath.Join(cfg.DataDir, "hub.db"))
+	if err != nil {
+		return nil, err
+	}
+	h := &Hub{
+		cfg:    cfg,
+		ctx:    ctx,
+		store:  st,
+		ssh:    &sshx.Client{ConfigFile: cfg.SSHConfig, ControlDir: filepath.Join(cfg.DataDir, "ssh")},
+		events: eventlog.New[*hubv1.Event](eventLimit, eventMaxAge),
+	}
 	h.nodes = nodes.NewRegistry(h.publish)
-	return h
+	hostname, err := os.Hostname()
+	if err != nil {
+		return nil, err
+	}
+	h.nodes.Add(ctx, localNodeID, hostname, cfg.Local)
+	saved, err := st.SSHNodes()
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range saved {
+		h.nodes.Add(ctx, n.ID, n.Title, h.sshDialer(n.SSHHost))
+	}
+	return h, nil
 }
 
-// AddNode registers a node and keeps it connected until ctx ends.
-func (h *Hub) AddNode(ctx context.Context, id, title string, d nodes.Dialer) {
-	h.nodes.Add(ctx, id, title, d)
+// Close disconnects every node, ends the ssh master connections and closes
+// the store. Node daemons keep running on their machines.
+func (h *Hub) Close() error {
+	h.nodes.Close()
+	saved, err := h.store.SSHNodes()
+	if err != nil {
+		return err
+	}
+	for _, n := range saved {
+		h.ssh.CloseMaster(n.SSHHost)
+	}
+	return h.store.Close()
+}
+
+func (h *Hub) sshDialer(host string) *nodes.SSHDialer {
+	return &nodes.SSHDialer{SSH: h.ssh, Host: host, RemoteDir: h.cfg.RemoteDir, Dist: h.cfg.Dist}
 }
 
 func (h *Hub) publish(ev *hubv1.Event) {
@@ -63,6 +128,73 @@ type nodeService struct{ h *Hub }
 
 func (s nodeService) ListNodes(ctx context.Context, _ *hubv1.ListNodesRequest) (*hubv1.ListNodesResponse, error) {
 	return &hubv1.ListNodesResponse{Nodes: s.h.nodes.List()}, nil
+}
+
+func (s nodeService) ListSshHosts(ctx context.Context, _ *hubv1.ListSshHostsRequest) (*hubv1.ListSshHostsResponse, error) {
+	path := s.h.cfg.SSHConfig
+	if path == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil, err
+		}
+		path = filepath.Join(home, ".ssh", "config")
+	}
+	hosts, err := sshx.ConfigHosts(path)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	res := &hubv1.ListSshHostsResponse{}
+	for _, host := range hosts {
+		res.Hosts = append(res.Hosts, &hubv1.SshHost{Alias: host.Alias, Hostname: host.HostName, User: host.User, Port: host.Port})
+	}
+	return res, nil
+}
+
+// sshHost accepts config aliases and [user@]host destinations; anything
+// starting with "-" would reach ssh as an option.
+var sshHost = regexp.MustCompile(`^[A-Za-z0-9_.][A-Za-z0-9_.@:\-]*$`)
+
+func (s nodeService) AddNode(ctx context.Context, req *hubv1.AddNodeRequest) (*hubv1.AddNodeResponse, error) {
+	if !sshHost.MatchString(req.SshHost) {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "%q is not an ssh destination", req.SshHost)
+	}
+	n := store.SSHNode{ID: s.h.freeID(req.SshHost), Title: cmp.Or(strings.TrimSpace(req.Title), req.SshHost), SSHHost: req.SshHost}
+	if err := s.h.store.AddSSHNode(n); err != nil {
+		return nil, err
+	}
+	return &hubv1.AddNodeResponse{Node: s.h.nodes.Add(s.h.ctx, n.ID, n.Title, s.h.sshDialer(n.SSHHost))}, nil
+}
+
+func (s nodeService) RemoveNode(ctx context.Context, req *hubv1.RemoveNodeRequest) (*hubv1.RemoveNodeResponse, error) {
+	id, ok := strings.CutPrefix(req.Name, "nodes/")
+	if !ok {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "%q is not a node name", req.Name)
+	}
+	if id == localNodeID {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "本机节点不能移除")
+	}
+	if err := s.h.nodes.Remove(id); err != nil {
+		return nil, err
+	}
+	return &hubv1.RemoveNodeResponse{}, s.h.store.DeleteSSHNode(id)
+}
+
+var slugUnsafe = regexp.MustCompile(`[^a-z0-9]+`)
+
+// freeID derives a node id from an ssh destination, e.g. "root@vps-hk" → "vps-hk".
+func (h *Hub) freeID(host string) string {
+	if _, after, ok := strings.Cut(host, "@"); ok {
+		host = after
+	}
+	base := strings.Trim(slugUnsafe.ReplaceAllString(strings.ToLower(host), "-"), "-")
+	if base == "" || base == localNodeID {
+		base = "node"
+	}
+	id := base
+	for i := 2; h.nodes.Has(id); i++ {
+		id = fmt.Sprintf("%s-%d", base, i)
+	}
+	return id
 }
 
 type eventService struct{ h *Hub }

@@ -85,7 +85,10 @@ type Node struct {
 	// Why the last connection attempt failed. Set while state is NODE_STATE_OFFLINE.
 	Error string `protobuf:"bytes,5,opt,name=error,proto3" json:"error,omitempty"`
 	// Set while state is NODE_STATE_ONLINE.
-	Info          *v1.NodeInfo `protobuf:"bytes,6,opt,name=info,proto3" json:"info,omitempty"`
+	Info *v1.NodeInfo `protobuf:"bytes,6,opt,name=info,proto3" json:"info,omitempty"`
+	// What connecting is doing, e.g. installing the daemon. Set while state is
+	// NODE_STATE_CONNECTING.
+	Phase         string `protobuf:"bytes,7,opt,name=phase,proto3" json:"phase,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -160,6 +163,13 @@ func (x *Node) GetInfo() *v1.NodeInfo {
 		return x.Info
 	}
 	return nil
+}
+
+func (x *Node) GetPhase() string {
+	if x != nil {
+		return x.Phase
+	}
+	return ""
 }
 
 type ListNodesRequest struct {
@@ -242,28 +252,377 @@ func (x *ListNodesResponse) GetNodes() []*Node {
 	return nil
 }
 
+type ListSshHostsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListSshHostsRequest) Reset() {
+	*x = ListSshHostsRequest{}
+	mi := &file_molchuan_hub_v1_node_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSshHostsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSshHostsRequest) ProtoMessage() {}
+
+func (x *ListSshHostsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_hub_v1_node_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSshHostsRequest.ProtoReflect.Descriptor instead.
+func (*ListSshHostsRequest) Descriptor() ([]byte, []int) {
+	return file_molchuan_hub_v1_node_proto_rawDescGZIP(), []int{3}
+}
+
+type ListSshHostsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Hosts         []*SshHost             `protobuf:"bytes,1,rep,name=hosts,proto3" json:"hosts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListSshHostsResponse) Reset() {
+	*x = ListSshHostsResponse{}
+	mi := &file_molchuan_hub_v1_node_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSshHostsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSshHostsResponse) ProtoMessage() {}
+
+func (x *ListSshHostsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_hub_v1_node_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSshHostsResponse.ProtoReflect.Descriptor instead.
+func (*ListSshHostsResponse) Descriptor() ([]byte, []int) {
+	return file_molchuan_hub_v1_node_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *ListSshHostsResponse) GetHosts() []*SshHost {
+	if x != nil {
+		return x.Hosts
+	}
+	return nil
+}
+
+type SshHost struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Host alias as written in the ssh config.
+	Alias string `protobuf:"bytes,1,opt,name=alias,proto3" json:"alias,omitempty"`
+	// HostName, User and Port when the config sets them.
+	Hostname      string `protobuf:"bytes,2,opt,name=hostname,proto3" json:"hostname,omitempty"`
+	User          string `protobuf:"bytes,3,opt,name=user,proto3" json:"user,omitempty"`
+	Port          string `protobuf:"bytes,4,opt,name=port,proto3" json:"port,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SshHost) Reset() {
+	*x = SshHost{}
+	mi := &file_molchuan_hub_v1_node_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SshHost) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SshHost) ProtoMessage() {}
+
+func (x *SshHost) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_hub_v1_node_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SshHost.ProtoReflect.Descriptor instead.
+func (*SshHost) Descriptor() ([]byte, []int) {
+	return file_molchuan_hub_v1_node_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *SshHost) GetAlias() string {
+	if x != nil {
+		return x.Alias
+	}
+	return ""
+}
+
+func (x *SshHost) GetHostname() string {
+	if x != nil {
+		return x.Hostname
+	}
+	return ""
+}
+
+func (x *SshHost) GetUser() string {
+	if x != nil {
+		return x.User
+	}
+	return ""
+}
+
+func (x *SshHost) GetPort() string {
+	if x != nil {
+		return x.Port
+	}
+	return ""
+}
+
+type AddNodeRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// An ssh destination: a config alias or user@host.
+	SshHost string `protobuf:"bytes,1,opt,name=ssh_host,json=sshHost,proto3" json:"ssh_host,omitempty"`
+	// Display title. The destination when empty.
+	Title         string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AddNodeRequest) Reset() {
+	*x = AddNodeRequest{}
+	mi := &file_molchuan_hub_v1_node_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AddNodeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AddNodeRequest) ProtoMessage() {}
+
+func (x *AddNodeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_hub_v1_node_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AddNodeRequest.ProtoReflect.Descriptor instead.
+func (*AddNodeRequest) Descriptor() ([]byte, []int) {
+	return file_molchuan_hub_v1_node_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *AddNodeRequest) GetSshHost() string {
+	if x != nil {
+		return x.SshHost
+	}
+	return ""
+}
+
+func (x *AddNodeRequest) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+type AddNodeResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Node          *Node                  `protobuf:"bytes,1,opt,name=node,proto3" json:"node,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AddNodeResponse) Reset() {
+	*x = AddNodeResponse{}
+	mi := &file_molchuan_hub_v1_node_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AddNodeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AddNodeResponse) ProtoMessage() {}
+
+func (x *AddNodeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_hub_v1_node_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AddNodeResponse.ProtoReflect.Descriptor instead.
+func (*AddNodeResponse) Descriptor() ([]byte, []int) {
+	return file_molchuan_hub_v1_node_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *AddNodeResponse) GetNode() *Node {
+	if x != nil {
+		return x.Node
+	}
+	return nil
+}
+
+type RemoveNodeRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoveNodeRequest) Reset() {
+	*x = RemoveNodeRequest{}
+	mi := &file_molchuan_hub_v1_node_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoveNodeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoveNodeRequest) ProtoMessage() {}
+
+func (x *RemoveNodeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_hub_v1_node_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoveNodeRequest.ProtoReflect.Descriptor instead.
+func (*RemoveNodeRequest) Descriptor() ([]byte, []int) {
+	return file_molchuan_hub_v1_node_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *RemoveNodeRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+type RemoveNodeResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoveNodeResponse) Reset() {
+	*x = RemoveNodeResponse{}
+	mi := &file_molchuan_hub_v1_node_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoveNodeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoveNodeResponse) ProtoMessage() {}
+
+func (x *RemoveNodeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_hub_v1_node_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoveNodeResponse.ProtoReflect.Descriptor instead.
+func (*RemoveNodeResponse) Descriptor() ([]byte, []int) {
+	return file_molchuan_hub_v1_node_proto_rawDescGZIP(), []int{9}
+}
+
 var File_molchuan_hub_v1_node_proto protoreflect.FileDescriptor
 
 const file_molchuan_hub_v1_node_proto_rawDesc = "" +
 	"\n" +
-	"\x1amolchuan/hub/v1/node.proto\x12\x0fmolchuan.hub.v1\x1a\x1dmolchuan/node/v1/system.proto\"\xc6\x01\n" +
+	"\x1amolchuan/hub/v1/node.proto\x12\x0fmolchuan.hub.v1\x1a\x1dmolchuan/node/v1/system.proto\"\xdc\x01\n" +
 	"\x04Node\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1c\n" +
 	"\ttransport\x18\x03 \x01(\tR\ttransport\x120\n" +
 	"\x05state\x18\x04 \x01(\x0e2\x1a.molchuan.hub.v1.NodeStateR\x05state\x12\x14\n" +
 	"\x05error\x18\x05 \x01(\tR\x05error\x12.\n" +
-	"\x04info\x18\x06 \x01(\v2\x1a.molchuan.node.v1.NodeInfoR\x04info\"\x12\n" +
+	"\x04info\x18\x06 \x01(\v2\x1a.molchuan.node.v1.NodeInfoR\x04info\x12\x14\n" +
+	"\x05phase\x18\a \x01(\tR\x05phase\"\x12\n" +
 	"\x10ListNodesRequest\"@\n" +
 	"\x11ListNodesResponse\x12+\n" +
-	"\x05nodes\x18\x01 \x03(\v2\x15.molchuan.hub.v1.NodeR\x05nodes*q\n" +
+	"\x05nodes\x18\x01 \x03(\v2\x15.molchuan.hub.v1.NodeR\x05nodes\"\x15\n" +
+	"\x13ListSshHostsRequest\"F\n" +
+	"\x14ListSshHostsResponse\x12.\n" +
+	"\x05hosts\x18\x01 \x03(\v2\x18.molchuan.hub.v1.SshHostR\x05hosts\"c\n" +
+	"\aSshHost\x12\x14\n" +
+	"\x05alias\x18\x01 \x01(\tR\x05alias\x12\x1a\n" +
+	"\bhostname\x18\x02 \x01(\tR\bhostname\x12\x12\n" +
+	"\x04user\x18\x03 \x01(\tR\x04user\x12\x12\n" +
+	"\x04port\x18\x04 \x01(\tR\x04port\"A\n" +
+	"\x0eAddNodeRequest\x12\x19\n" +
+	"\bssh_host\x18\x01 \x01(\tR\asshHost\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\"<\n" +
+	"\x0fAddNodeResponse\x12)\n" +
+	"\x04node\x18\x01 \x01(\v2\x15.molchuan.hub.v1.NodeR\x04node\"'\n" +
+	"\x11RemoveNodeRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\"\x14\n" +
+	"\x12RemoveNodeResponse*q\n" +
 	"\tNodeState\x12\x1a\n" +
 	"\x16NODE_STATE_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15NODE_STATE_CONNECTING\x10\x01\x12\x15\n" +
 	"\x11NODE_STATE_ONLINE\x10\x02\x12\x16\n" +
-	"\x12NODE_STATE_OFFLINE\x10\x032a\n" +
+	"\x12NODE_STATE_OFFLINE\x10\x032\xe3\x02\n" +
 	"\vNodeService\x12R\n" +
-	"\tListNodes\x12!.molchuan.hub.v1.ListNodesRequest\x1a\".molchuan.hub.v1.ListNodesResponseB\xc4\x01\n" +
+	"\tListNodes\x12!.molchuan.hub.v1.ListNodesRequest\x1a\".molchuan.hub.v1.ListNodesResponse\x12[\n" +
+	"\fListSshHosts\x12$.molchuan.hub.v1.ListSshHostsRequest\x1a%.molchuan.hub.v1.ListSshHostsResponse\x12L\n" +
+	"\aAddNode\x12\x1f.molchuan.hub.v1.AddNodeRequest\x1a .molchuan.hub.v1.AddNodeResponse\x12U\n" +
+	"\n" +
+	"RemoveNode\x12\".molchuan.hub.v1.RemoveNodeRequest\x1a#.molchuan.hub.v1.RemoveNodeResponseB\xc4\x01\n" +
 	"\x13com.molchuan.hub.v1B\tNodeProtoP\x01ZDgithub.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1;hubv1\xa2\x02\x03MHX\xaa\x02\x0fMolchuan.Hub.V1\xca\x02\x0fMolchuan\\Hub\\V1\xe2\x02\x1bMolchuan\\Hub\\V1\\GPBMetadata\xea\x02\x11Molchuan::Hub::V1b\x06proto3"
 
 var (
@@ -279,25 +638,40 @@ func file_molchuan_hub_v1_node_proto_rawDescGZIP() []byte {
 }
 
 var file_molchuan_hub_v1_node_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_molchuan_hub_v1_node_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_molchuan_hub_v1_node_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_molchuan_hub_v1_node_proto_goTypes = []any{
-	(NodeState)(0),            // 0: molchuan.hub.v1.NodeState
-	(*Node)(nil),              // 1: molchuan.hub.v1.Node
-	(*ListNodesRequest)(nil),  // 2: molchuan.hub.v1.ListNodesRequest
-	(*ListNodesResponse)(nil), // 3: molchuan.hub.v1.ListNodesResponse
-	(*v1.NodeInfo)(nil),       // 4: molchuan.node.v1.NodeInfo
+	(NodeState)(0),               // 0: molchuan.hub.v1.NodeState
+	(*Node)(nil),                 // 1: molchuan.hub.v1.Node
+	(*ListNodesRequest)(nil),     // 2: molchuan.hub.v1.ListNodesRequest
+	(*ListNodesResponse)(nil),    // 3: molchuan.hub.v1.ListNodesResponse
+	(*ListSshHostsRequest)(nil),  // 4: molchuan.hub.v1.ListSshHostsRequest
+	(*ListSshHostsResponse)(nil), // 5: molchuan.hub.v1.ListSshHostsResponse
+	(*SshHost)(nil),              // 6: molchuan.hub.v1.SshHost
+	(*AddNodeRequest)(nil),       // 7: molchuan.hub.v1.AddNodeRequest
+	(*AddNodeResponse)(nil),      // 8: molchuan.hub.v1.AddNodeResponse
+	(*RemoveNodeRequest)(nil),    // 9: molchuan.hub.v1.RemoveNodeRequest
+	(*RemoveNodeResponse)(nil),   // 10: molchuan.hub.v1.RemoveNodeResponse
+	(*v1.NodeInfo)(nil),          // 11: molchuan.node.v1.NodeInfo
 }
 var file_molchuan_hub_v1_node_proto_depIdxs = []int32{
-	0, // 0: molchuan.hub.v1.Node.state:type_name -> molchuan.hub.v1.NodeState
-	4, // 1: molchuan.hub.v1.Node.info:type_name -> molchuan.node.v1.NodeInfo
-	1, // 2: molchuan.hub.v1.ListNodesResponse.nodes:type_name -> molchuan.hub.v1.Node
-	2, // 3: molchuan.hub.v1.NodeService.ListNodes:input_type -> molchuan.hub.v1.ListNodesRequest
-	3, // 4: molchuan.hub.v1.NodeService.ListNodes:output_type -> molchuan.hub.v1.ListNodesResponse
-	4, // [4:5] is the sub-list for method output_type
-	3, // [3:4] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	0,  // 0: molchuan.hub.v1.Node.state:type_name -> molchuan.hub.v1.NodeState
+	11, // 1: molchuan.hub.v1.Node.info:type_name -> molchuan.node.v1.NodeInfo
+	1,  // 2: molchuan.hub.v1.ListNodesResponse.nodes:type_name -> molchuan.hub.v1.Node
+	6,  // 3: molchuan.hub.v1.ListSshHostsResponse.hosts:type_name -> molchuan.hub.v1.SshHost
+	1,  // 4: molchuan.hub.v1.AddNodeResponse.node:type_name -> molchuan.hub.v1.Node
+	2,  // 5: molchuan.hub.v1.NodeService.ListNodes:input_type -> molchuan.hub.v1.ListNodesRequest
+	4,  // 6: molchuan.hub.v1.NodeService.ListSshHosts:input_type -> molchuan.hub.v1.ListSshHostsRequest
+	7,  // 7: molchuan.hub.v1.NodeService.AddNode:input_type -> molchuan.hub.v1.AddNodeRequest
+	9,  // 8: molchuan.hub.v1.NodeService.RemoveNode:input_type -> molchuan.hub.v1.RemoveNodeRequest
+	3,  // 9: molchuan.hub.v1.NodeService.ListNodes:output_type -> molchuan.hub.v1.ListNodesResponse
+	5,  // 10: molchuan.hub.v1.NodeService.ListSshHosts:output_type -> molchuan.hub.v1.ListSshHostsResponse
+	8,  // 11: molchuan.hub.v1.NodeService.AddNode:output_type -> molchuan.hub.v1.AddNodeResponse
+	10, // 12: molchuan.hub.v1.NodeService.RemoveNode:output_type -> molchuan.hub.v1.RemoveNodeResponse
+	9,  // [9:13] is the sub-list for method output_type
+	5,  // [5:9] is the sub-list for method input_type
+	5,  // [5:5] is the sub-list for extension type_name
+	5,  // [5:5] is the sub-list for extension extendee
+	0,  // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_molchuan_hub_v1_node_proto_init() }
@@ -311,7 +685,7 @@ func file_molchuan_hub_v1_node_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_molchuan_hub_v1_node_proto_rawDesc), len(file_molchuan_hub_v1_node_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   3,
+			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

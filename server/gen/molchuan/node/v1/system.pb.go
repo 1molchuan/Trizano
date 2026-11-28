@@ -103,13 +103,15 @@ func (x *GetInfoResponse) GetInfo() *NodeInfo {
 }
 
 type NodeInfo struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Version       string                 `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
-	Hostname      string                 `protobuf:"bytes,2,opt,name=hostname,proto3" json:"hostname,omitempty"`
-	Os            string                 `protobuf:"bytes,3,opt,name=os,proto3" json:"os,omitempty"`
-	Arch          string                 `protobuf:"bytes,4,opt,name=arch,proto3" json:"arch,omitempty"`
-	HomeDir       string                 `protobuf:"bytes,5,opt,name=home_dir,json=homeDir,proto3" json:"home_dir,omitempty"`
-	StartTime     *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=start_time,json=startTime,proto3" json:"start_time,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Version   string                 `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
+	Hostname  string                 `protobuf:"bytes,2,opt,name=hostname,proto3" json:"hostname,omitempty"`
+	Os        string                 `protobuf:"bytes,3,opt,name=os,proto3" json:"os,omitempty"`
+	Arch      string                 `protobuf:"bytes,4,opt,name=arch,proto3" json:"arch,omitempty"`
+	HomeDir   string                 `protobuf:"bytes,5,opt,name=home_dir,json=homeDir,proto3" json:"home_dir,omitempty"`
+	StartTime *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=start_time,json=startTime,proto3" json:"start_time,omitempty"`
+	// First 12 hex digits of the sha256 of the node executable.
+	Build         string `protobuf:"bytes,7,opt,name=build,proto3" json:"build,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -186,6 +188,85 @@ func (x *NodeInfo) GetStartTime() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *NodeInfo) GetBuild() string {
+	if x != nil {
+		return x.Build
+	}
+	return ""
+}
+
+type ShutdownRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ShutdownRequest) Reset() {
+	*x = ShutdownRequest{}
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ShutdownRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ShutdownRequest) ProtoMessage() {}
+
+func (x *ShutdownRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ShutdownRequest.ProtoReflect.Descriptor instead.
+func (*ShutdownRequest) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{3}
+}
+
+type ShutdownResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ShutdownResponse) Reset() {
+	*x = ShutdownResponse{}
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ShutdownResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ShutdownResponse) ProtoMessage() {}
+
+func (x *ShutdownResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ShutdownResponse.ProtoReflect.Descriptor instead.
+func (*ShutdownResponse) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{4}
+}
+
 var File_molchuan_node_v1_system_proto protoreflect.FileDescriptor
 
 const file_molchuan_node_v1_system_proto_rawDesc = "" +
@@ -193,7 +274,7 @@ const file_molchuan_node_v1_system_proto_rawDesc = "" +
 	"\x1dmolchuan/node/v1/system.proto\x12\x10molchuan.node.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x10\n" +
 	"\x0eGetInfoRequest\"A\n" +
 	"\x0fGetInfoResponse\x12.\n" +
-	"\x04info\x18\x01 \x01(\v2\x1a.molchuan.node.v1.NodeInfoR\x04info\"\xba\x01\n" +
+	"\x04info\x18\x01 \x01(\v2\x1a.molchuan.node.v1.NodeInfoR\x04info\"\xd0\x01\n" +
 	"\bNodeInfo\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x1a\n" +
 	"\bhostname\x18\x02 \x01(\tR\bhostname\x12\x0e\n" +
@@ -201,9 +282,13 @@ const file_molchuan_node_v1_system_proto_rawDesc = "" +
 	"\x04arch\x18\x04 \x01(\tR\x04arch\x12\x19\n" +
 	"\bhome_dir\x18\x05 \x01(\tR\ahomeDir\x129\n" +
 	"\n" +
-	"start_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tstartTime2_\n" +
+	"start_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tstartTime\x12\x14\n" +
+	"\x05build\x18\a \x01(\tR\x05build\"\x11\n" +
+	"\x0fShutdownRequest\"\x12\n" +
+	"\x10ShutdownResponse2\xb2\x01\n" +
 	"\rSystemService\x12N\n" +
-	"\aGetInfo\x12 .molchuan.node.v1.GetInfoRequest\x1a!.molchuan.node.v1.GetInfoResponseB\xcd\x01\n" +
+	"\aGetInfo\x12 .molchuan.node.v1.GetInfoRequest\x1a!.molchuan.node.v1.GetInfoResponse\x12Q\n" +
+	"\bShutdown\x12!.molchuan.node.v1.ShutdownRequest\x1a\".molchuan.node.v1.ShutdownResponseB\xcd\x01\n" +
 	"\x14com.molchuan.node.v1B\vSystemProtoP\x01ZFgithub.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1;nodev1\xa2\x02\x03MNX\xaa\x02\x10Molchuan.Node.V1\xca\x02\x10Molchuan\\Node\\V1\xe2\x02\x1cMolchuan\\Node\\V1\\GPBMetadata\xea\x02\x12Molchuan::Node::V1b\x06proto3"
 
 var (
@@ -218,20 +303,24 @@ func file_molchuan_node_v1_system_proto_rawDescGZIP() []byte {
 	return file_molchuan_node_v1_system_proto_rawDescData
 }
 
-var file_molchuan_node_v1_system_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_molchuan_node_v1_system_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_molchuan_node_v1_system_proto_goTypes = []any{
 	(*GetInfoRequest)(nil),        // 0: molchuan.node.v1.GetInfoRequest
 	(*GetInfoResponse)(nil),       // 1: molchuan.node.v1.GetInfoResponse
 	(*NodeInfo)(nil),              // 2: molchuan.node.v1.NodeInfo
-	(*timestamppb.Timestamp)(nil), // 3: google.protobuf.Timestamp
+	(*ShutdownRequest)(nil),       // 3: molchuan.node.v1.ShutdownRequest
+	(*ShutdownResponse)(nil),      // 4: molchuan.node.v1.ShutdownResponse
+	(*timestamppb.Timestamp)(nil), // 5: google.protobuf.Timestamp
 }
 var file_molchuan_node_v1_system_proto_depIdxs = []int32{
 	2, // 0: molchuan.node.v1.GetInfoResponse.info:type_name -> molchuan.node.v1.NodeInfo
-	3, // 1: molchuan.node.v1.NodeInfo.start_time:type_name -> google.protobuf.Timestamp
+	5, // 1: molchuan.node.v1.NodeInfo.start_time:type_name -> google.protobuf.Timestamp
 	0, // 2: molchuan.node.v1.SystemService.GetInfo:input_type -> molchuan.node.v1.GetInfoRequest
-	1, // 3: molchuan.node.v1.SystemService.GetInfo:output_type -> molchuan.node.v1.GetInfoResponse
-	3, // [3:4] is the sub-list for method output_type
-	2, // [2:3] is the sub-list for method input_type
+	3, // 3: molchuan.node.v1.SystemService.Shutdown:input_type -> molchuan.node.v1.ShutdownRequest
+	1, // 4: molchuan.node.v1.SystemService.GetInfo:output_type -> molchuan.node.v1.GetInfoResponse
+	4, // 5: molchuan.node.v1.SystemService.Shutdown:output_type -> molchuan.node.v1.ShutdownResponse
+	4, // [4:6] is the sub-list for method output_type
+	2, // [2:4] is the sub-list for method input_type
 	2, // [2:2] is the sub-list for extension type_name
 	2, // [2:2] is the sub-list for extension extendee
 	0, // [0:2] is the sub-list for field type_name
@@ -248,7 +337,7 @@ func file_molchuan_node_v1_system_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_molchuan_node_v1_system_proto_rawDesc), len(file_molchuan_node_v1_system_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   3,
+			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

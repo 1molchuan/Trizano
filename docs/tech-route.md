@@ -106,13 +106,14 @@ hub 和 node 都是 Go 写的静态二进制（`CGO_ENABLED=0`）。
 
 ### D6 不可变的版本化安装
 
-- 每个版本装进 `~/.1molchuan/node/<semver>+<sha12>/molchuan-node`。
+- 每个构建装进 `~/.1molchuan/bin/<sha12>/molchuan-node`（目录名是可执行文件 sha256 的前 12 位，也就是"构建指纹"）；守护进程的状态在 `~/.1molchuan/node/`。
 - 流程：
   1. 流式上传到 `.partial`。
   2. 校验 sha256。
   3. 写 `.ok` 标记。
   4. 原子 `mv`。
-- 旧版本在不被运行中进程引用时回收，拒绝降级。
+- 连上后比较守护进程上报的构建指纹（`NodeInfo.build`）和 hub 带的版本：不一致且没有正在进行的对话时，调 `SystemService.Shutdown` 让旧守护进程退出，再用新构建 `attach` 拉起；有对话在进行就先沿用旧的，下次连接再换。
+- 旧构建目录的回收还没做。
 - 这是 orca orcad 安装模型的精简版，去掉了它的 activation journal 和 fence 层。
 
 ### D7 会话存活与恢复
@@ -359,7 +360,7 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 |---|---|---|
 | M0 立项 ✅ | 需求、技术路线、参考调研、git 库 | `d8e6bd0` |
 | M1 骨架与契约 ✅ | buf 和 proto v1；Go 的 hub 与 node；本机 node 走 `attach` 加 unix socket；`claude`、`codex` 驱动；导入 t3code web 并重写业务组件 | 端到端测试和无头浏览器演练（用模拟 `claude` CLI）通过：新建会话、流式输出、批准工具调用、多轮对话。真实智能体需要目标机器上 CLI 已登录 |
-| M2 多机 | SSH 探测、安装、attach，节点监督与升级，终端（PTY bidi 加 WS），多节点侧栏 | 从面板添加一台 VPS，自动装好 node，在上面跑会话和终端 |
+| M2 多机（终端未做） | SSH 探测、安装、attach，节点监督与升级，多节点侧栏，添加/移除机器；终端（PTY bidi 加 WS）留待后续 | 已通过：用临时 sshd 的端到端测试和浏览器演练，覆盖添加机器、自动安装、远端会话、换构建后自动替换守护进程且会话保留 |
 | M3 授权与远程访问 | 身份密钥、配对审批、passkey、token、吊销、管理口；隧道接入文档 | 主力电脑经 HTTPS 隧道用 passkey 登录；吊销后立即断流 |
 | M4 多智能体 | `acp` 通用驱动（agy、gemini、opencode…），`tui` 驱动，智能体探测，模式/模型选择，计划与提问卡片 | 同一工作区里能分别启动 Claude、Codex、Antigravity 会话 |
 | M5 Android | Kotlin Compose 客户端，设备密钥加指纹，前台服务，通知内批准/拒绝 | 手机配对后看到全部设备和会话，与浏览器实时同步 |

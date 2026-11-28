@@ -1,0 +1,171 @@
+// Package sshx runs commands on other machines with the system's OpenSSH
+// client, so the user's ssh config, agent and keys apply unchanged.
+package sshx
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+// Client builds ssh invocations that share one master connection per host.
+type Client struct {
+	// ConfigFile replaces ~/.ssh/config when set (ssh -F).
+	ConfigFile string
+	// ControlDir holds the master connections' sockets.
+	ControlDir string
+}
+
+// Args returns the ssh arguments that run remoteCommand on host. ssh hands
+// remoteCommand to the remote user's shell.
+func (c *Client) Args(host, remoteCommand string) []string {
+	var args []string
+	if c.ConfigFile != "" {
+		args = append(args, "-F", c.ConfigFile)
+	}
+	args = append(args,
+		"-o", "BatchMode=yes",
+		"-o", "ConnectTimeout=15",
+		"-o", "ServerAliveInterval=15",
+		"-o", "ServerAliveCountMax=3",
+		"-o", "ControlMaster=auto",
+		"-o", "ControlPath="+filepath.Join(c.ControlDir, "%C"),
+		"-o", "ControlPersist=10m",
+		host, "--", remoteCommand,
+	)
+	return args
+}
+
+// Run runs remoteCommand on host with stdin and returns its stdout. A failure
+// carries what the command or ssh wrote to stderr.
+func (c *Client) Run(ctx context.Context, host, remoteCommand string, stdin io.Reader) ([]byte, error) {
+	if err := os.MkdirAll(c.ControlDir, 0o700); err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, "ssh", c.Args(host, remoteCommand)...)
+	cmd.Stdin = stdin
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			return nil, fmt.Errorf("ssh %s: %s", host, msg)
+		}
+		return nil, fmt.Errorf("ssh %s: %w", host, err)
+	}
+	return out, nil
+}
+
+// CloseMaster ends the master connection to host, if there is one.
+func (c *Client) CloseMaster(host string) {
+	args := []string{}
+	if c.ConfigFile != "" {
+		args = append(args, "-F", c.ConfigFile)
+	}
+	args = append(args, "-o", "ControlPath="+filepath.Join(c.ControlDir, "%C"), "-O", "exit", host)
+	// Fails when no master is running, which leaves nothing to close.
+	exec.Command("ssh", args...).Run()
+}
+
+// Quote makes s one word for a POSIX shell. A leading "~/" stays unquoted so
+// the remote shell expands it.
+func Quote(s string) string {
+	if rest, ok := strings.CutPrefix(s, "~/"); ok {
+		return "~/" + Quote(rest)
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// Host is an entry of an ssh config.
+type Host struct {
+	Alias    string
+	HostName string
+	User     string
+	Port     string
+}
+
+// ConfigHosts lists the concrete Host entries of an ssh config file and the
+// files it includes; patterns with wildcards or negations are left out.
+func ConfigHosts(path string) ([]Host, error) {
+	var hosts []Host
+	if err := readConfig(path, filepath.Dir(path), &hosts); err != nil {
+		return nil, err
+	}
+	return hosts, nil
+}
+
+func readConfig(path, sshDir string, hosts *[]Host) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	var current []int // indexes into hosts of the block being read
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		key, value, ok := configLine(scanner.Text())
+		if !ok {
+			continue
+		}
+		switch key {
+		case "include":
+			for _, pattern := range strings.Fields(value) {
+				if !filepath.IsAbs(pattern) {
+					pattern = filepath.Join(sshDir, strings.TrimPrefix(pattern, "~/.ssh/"))
+				}
+				matches, _ := filepath.Glob(pattern)
+				for _, m := range matches {
+					if err := readConfig(m, sshDir, hosts); err != nil {
+						return err
+					}
+				}
+			}
+		case "host":
+			current = current[:0]
+			for _, alias := range strings.Fields(value) {
+				if strings.ContainsAny(alias, "*?!") || slices.ContainsFunc(*hosts, func(h Host) bool { return h.Alias == alias }) {
+					continue
+				}
+				*hosts = append(*hosts, Host{Alias: alias})
+				current = append(current, len(*hosts)-1)
+			}
+		case "match":
+			current = current[:0]
+		case "hostname", "user", "port":
+			for _, i := range current {
+				h := &(*hosts)[i]
+				switch key {
+				case "hostname":
+					h.HostName = value
+				case "user":
+					h.User = value
+				case "port":
+					h.Port = value
+				}
+			}
+		}
+	}
+	return scanner.Err()
+}
+
+// configLine splits "Key value" or "Key=value", lowercasing the key.
+func configLine(line string) (key, value string, ok bool) {
+	line = strings.TrimSpace(line)
+	if line == "" || strings.HasPrefix(line, "#") {
+		return "", "", false
+	}
+	i := strings.IndexAny(line, " \t=")
+	if i < 0 {
+		return "", "", false
+	}
+	key = strings.ToLower(line[:i])
+	value = strings.Trim(strings.TrimSpace(line[i:]), "= \t\"")
+	return key, value, true
+}

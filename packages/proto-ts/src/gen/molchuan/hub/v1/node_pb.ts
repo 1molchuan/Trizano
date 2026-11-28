@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file molchuan/hub/v1/node.proto.
  */
 export const file_molchuan_hub_v1_node: GenFile = /*@__PURE__*/
-  fileDesc("Chptb2xjaHVhbi9odWIvdjEvbm9kZS5wcm90bxIPbW9sY2h1YW4uaHViLnYxIpoBCgROb2RlEgwKBG5hbWUYASABKAkSDQoFdGl0bGUYAiABKAkSEQoJdHJhbnNwb3J0GAMgASgJEikKBXN0YXRlGAQgASgOMhoubW9sY2h1YW4uaHViLnYxLk5vZGVTdGF0ZRINCgVlcnJvchgFIAEoCRIoCgRpbmZvGAYgASgLMhoubW9sY2h1YW4ubm9kZS52MS5Ob2RlSW5mbyISChBMaXN0Tm9kZXNSZXF1ZXN0IjkKEUxpc3ROb2Rlc1Jlc3BvbnNlEiQKBW5vZGVzGAEgAygLMhUubW9sY2h1YW4uaHViLnYxLk5vZGUqcQoJTm9kZVN0YXRlEhoKFk5PREVfU1RBVEVfVU5TUEVDSUZJRUQQABIZChVOT0RFX1NUQVRFX0NPTk5FQ1RJTkcQARIVChFOT0RFX1NUQVRFX09OTElORRACEhYKEk5PREVfU1RBVEVfT0ZGTElORRADMmEKC05vZGVTZXJ2aWNlElIKCUxpc3ROb2RlcxIhLm1vbGNodWFuLmh1Yi52MS5MaXN0Tm9kZXNSZXF1ZXN0GiIubW9sY2h1YW4uaHViLnYxLkxpc3ROb2Rlc1Jlc3BvbnNlQsQBChNjb20ubW9sY2h1YW4uaHViLnYxQglOb2RlUHJvdG9QAVpEZ2l0aHViLmNvbS8xbW9sY2h1YW4vMW1vbGNodWFuLWNvZGUvc2VydmVyL2dlbi9tb2xjaHVhbi9odWIvdjE7aHVidjGiAgNNSFiqAg9Nb2xjaHVhbi5IdWIuVjHKAg9Nb2xjaHVhblxIdWJcVjHiAhtNb2xjaHVhblxIdWJcVjFcR1BCTWV0YWRhdGHqAhFNb2xjaHVhbjo6SHViOjpWMWIGcHJvdG8z", [file_molchuan_node_v1_system]);
+  fileDesc("Chptb2xjaHVhbi9odWIvdjEvbm9kZS5wcm90bxIPbW9sY2h1YW4uaHViLnYxIqkBCgROb2RlEgwKBG5hbWUYASABKAkSDQoFdGl0bGUYAiABKAkSEQoJdHJhbnNwb3J0GAMgASgJEikKBXN0YXRlGAQgASgOMhoubW9sY2h1YW4uaHViLnYxLk5vZGVTdGF0ZRINCgVlcnJvchgFIAEoCRIoCgRpbmZvGAYgASgLMhoubW9sY2h1YW4ubm9kZS52MS5Ob2RlSW5mbxINCgVwaGFzZRgHIAEoCSISChBMaXN0Tm9kZXNSZXF1ZXN0IjkKEUxpc3ROb2Rlc1Jlc3BvbnNlEiQKBW5vZGVzGAEgAygLMhUubW9sY2h1YW4uaHViLnYxLk5vZGUiFQoTTGlzdFNzaEhvc3RzUmVxdWVzdCI/ChRMaXN0U3NoSG9zdHNSZXNwb25zZRInCgVob3N0cxgBIAMoCzIYLm1vbGNodWFuLmh1Yi52MS5Tc2hIb3N0IkYKB1NzaEhvc3QSDQoFYWxpYXMYASABKAkSEAoIaG9zdG5hbWUYAiABKAkSDAoEdXNlchgDIAEoCRIMCgRwb3J0GAQgASgJIjEKDkFkZE5vZGVSZXF1ZXN0EhAKCHNzaF9ob3N0GAEgASgJEg0KBXRpdGxlGAIgASgJIjYKD0FkZE5vZGVSZXNwb25zZRIjCgRub2RlGAEgASgLMhUubW9sY2h1YW4uaHViLnYxLk5vZGUiIQoRUmVtb3ZlTm9kZVJlcXVlc3QSDAoEbmFtZRgBIAEoCSIUChJSZW1vdmVOb2RlUmVzcG9uc2UqcQoJTm9kZVN0YXRlEhoKFk5PREVfU1RBVEVfVU5TUEVDSUZJRUQQABIZChVOT0RFX1NUQVRFX0NPTk5FQ1RJTkcQARIVChFOT0RFX1NUQVRFX09OTElORRACEhYKEk5PREVfU1RBVEVfT0ZGTElORRADMuMCCgtOb2RlU2VydmljZRJSCglMaXN0Tm9kZXMSIS5tb2xjaHVhbi5odWIudjEuTGlzdE5vZGVzUmVxdWVzdBoiLm1vbGNodWFuLmh1Yi52MS5MaXN0Tm9kZXNSZXNwb25zZRJbCgxMaXN0U3NoSG9zdHMSJC5tb2xjaHVhbi5odWIudjEuTGlzdFNzaEhvc3RzUmVxdWVzdBolLm1vbGNodWFuLmh1Yi52MS5MaXN0U3NoSG9zdHNSZXNwb25zZRJMCgdBZGROb2RlEh8ubW9sY2h1YW4uaHViLnYxLkFkZE5vZGVSZXF1ZXN0GiAubW9sY2h1YW4uaHViLnYxLkFkZE5vZGVSZXNwb25zZRJVCgpSZW1vdmVOb2RlEiIubW9sY2h1YW4uaHViLnYxLlJlbW92ZU5vZGVSZXF1ZXN0GiMubW9sY2h1YW4uaHViLnYxLlJlbW92ZU5vZGVSZXNwb25zZULEAQoTY29tLm1vbGNodWFuLmh1Yi52MUIJTm9kZVByb3RvUAFaRGdpdGh1Yi5jb20vMW1vbGNodWFuLzFtb2xjaHVhbi1jb2RlL3NlcnZlci9nZW4vbW9sY2h1YW4vaHViL3YxO2h1YnYxogIDTUhYqgIPTW9sY2h1YW4uSHViLlYxygIPTW9sY2h1YW5cSHViXFYx4gIbTW9sY2h1YW5cSHViXFYxXEdQQk1ldGFkYXRh6gIRTW9sY2h1YW46Okh1Yjo6VjFiBnByb3RvMw", [file_molchuan_node_v1_system]);
 
 /**
  * @generated from message molchuan.hub.v1.Node
@@ -55,6 +55,14 @@ export type Node = Message<"molchuan.hub.v1.Node"> & {
    * @generated from field: molchuan.node.v1.NodeInfo info = 6;
    */
   info?: NodeInfo | undefined;
+
+  /**
+   * What connecting is doing, e.g. installing the daemon. Set while state is
+   * NODE_STATE_CONNECTING.
+   *
+   * @generated from field: string phase = 7;
+   */
+  phase: string;
 };
 
 /**
@@ -93,6 +101,145 @@ export type ListNodesResponse = Message<"molchuan.hub.v1.ListNodesResponse"> & {
  */
 export const ListNodesResponseSchema: GenMessage<ListNodesResponse> = /*@__PURE__*/
   messageDesc(file_molchuan_hub_v1_node, 2);
+
+/**
+ * @generated from message molchuan.hub.v1.ListSshHostsRequest
+ */
+export type ListSshHostsRequest = Message<"molchuan.hub.v1.ListSshHostsRequest"> & {
+};
+
+/**
+ * Describes the message molchuan.hub.v1.ListSshHostsRequest.
+ * Use `create(ListSshHostsRequestSchema)` to create a new message.
+ */
+export const ListSshHostsRequestSchema: GenMessage<ListSshHostsRequest> = /*@__PURE__*/
+  messageDesc(file_molchuan_hub_v1_node, 3);
+
+/**
+ * @generated from message molchuan.hub.v1.ListSshHostsResponse
+ */
+export type ListSshHostsResponse = Message<"molchuan.hub.v1.ListSshHostsResponse"> & {
+  /**
+   * @generated from field: repeated molchuan.hub.v1.SshHost hosts = 1;
+   */
+  hosts: SshHost[];
+};
+
+/**
+ * Describes the message molchuan.hub.v1.ListSshHostsResponse.
+ * Use `create(ListSshHostsResponseSchema)` to create a new message.
+ */
+export const ListSshHostsResponseSchema: GenMessage<ListSshHostsResponse> = /*@__PURE__*/
+  messageDesc(file_molchuan_hub_v1_node, 4);
+
+/**
+ * @generated from message molchuan.hub.v1.SshHost
+ */
+export type SshHost = Message<"molchuan.hub.v1.SshHost"> & {
+  /**
+   * Host alias as written in the ssh config.
+   *
+   * @generated from field: string alias = 1;
+   */
+  alias: string;
+
+  /**
+   * HostName, User and Port when the config sets them.
+   *
+   * @generated from field: string hostname = 2;
+   */
+  hostname: string;
+
+  /**
+   * @generated from field: string user = 3;
+   */
+  user: string;
+
+  /**
+   * @generated from field: string port = 4;
+   */
+  port: string;
+};
+
+/**
+ * Describes the message molchuan.hub.v1.SshHost.
+ * Use `create(SshHostSchema)` to create a new message.
+ */
+export const SshHostSchema: GenMessage<SshHost> = /*@__PURE__*/
+  messageDesc(file_molchuan_hub_v1_node, 5);
+
+/**
+ * @generated from message molchuan.hub.v1.AddNodeRequest
+ */
+export type AddNodeRequest = Message<"molchuan.hub.v1.AddNodeRequest"> & {
+  /**
+   * An ssh destination: a config alias or user@host.
+   *
+   * @generated from field: string ssh_host = 1;
+   */
+  sshHost: string;
+
+  /**
+   * Display title. The destination when empty.
+   *
+   * @generated from field: string title = 2;
+   */
+  title: string;
+};
+
+/**
+ * Describes the message molchuan.hub.v1.AddNodeRequest.
+ * Use `create(AddNodeRequestSchema)` to create a new message.
+ */
+export const AddNodeRequestSchema: GenMessage<AddNodeRequest> = /*@__PURE__*/
+  messageDesc(file_molchuan_hub_v1_node, 6);
+
+/**
+ * @generated from message molchuan.hub.v1.AddNodeResponse
+ */
+export type AddNodeResponse = Message<"molchuan.hub.v1.AddNodeResponse"> & {
+  /**
+   * @generated from field: molchuan.hub.v1.Node node = 1;
+   */
+  node?: Node | undefined;
+};
+
+/**
+ * Describes the message molchuan.hub.v1.AddNodeResponse.
+ * Use `create(AddNodeResponseSchema)` to create a new message.
+ */
+export const AddNodeResponseSchema: GenMessage<AddNodeResponse> = /*@__PURE__*/
+  messageDesc(file_molchuan_hub_v1_node, 7);
+
+/**
+ * @generated from message molchuan.hub.v1.RemoveNodeRequest
+ */
+export type RemoveNodeRequest = Message<"molchuan.hub.v1.RemoveNodeRequest"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message molchuan.hub.v1.RemoveNodeRequest.
+ * Use `create(RemoveNodeRequestSchema)` to create a new message.
+ */
+export const RemoveNodeRequestSchema: GenMessage<RemoveNodeRequest> = /*@__PURE__*/
+  messageDesc(file_molchuan_hub_v1_node, 8);
+
+/**
+ * @generated from message molchuan.hub.v1.RemoveNodeResponse
+ */
+export type RemoveNodeResponse = Message<"molchuan.hub.v1.RemoveNodeResponse"> & {
+};
+
+/**
+ * Describes the message molchuan.hub.v1.RemoveNodeResponse.
+ * Use `create(RemoveNodeResponseSchema)` to create a new message.
+ */
+export const RemoveNodeResponseSchema: GenMessage<RemoveNodeResponse> = /*@__PURE__*/
+  messageDesc(file_molchuan_hub_v1_node, 9);
 
 /**
  * @generated from enum molchuan.hub.v1.NodeState
@@ -142,6 +289,37 @@ export const NodeService: GenService<{
     methodKind: "unary";
     input: typeof ListNodesRequestSchema;
     output: typeof ListNodesResponseSchema;
+  },
+  /**
+   * Hosts of the hub's ~/.ssh/config, the machines a node can be added on.
+   *
+   * @generated from rpc molchuan.hub.v1.NodeService.ListSshHosts
+   */
+  listSshHosts: {
+    methodKind: "unary";
+    input: typeof ListSshHostsRequestSchema;
+    output: typeof ListSshHostsResponseSchema;
+  },
+  /**
+   * Adds a machine reached over ssh. The hub installs the node daemon there
+   * on first connect and keeps it at the hub's build.
+   *
+   * @generated from rpc molchuan.hub.v1.NodeService.AddNode
+   */
+  addNode: {
+    methodKind: "unary";
+    input: typeof AddNodeRequestSchema;
+    output: typeof AddNodeResponseSchema;
+  },
+  /**
+   * Forgets a node. The daemon and its sessions stay on the machine.
+   *
+   * @generated from rpc molchuan.hub.v1.NodeService.RemoveNode
+   */
+  removeNode: {
+    methodKind: "unary";
+    input: typeof RemoveNodeRequestSchema;
+    output: typeof RemoveNodeResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_molchuan_hub_v1_node, 0);

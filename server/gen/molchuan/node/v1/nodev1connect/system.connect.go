@@ -26,6 +26,8 @@ const (
 const (
 	// SystemServiceGetInfoProcedure is the procedure name of the SystemService's GetInfo RPC.
 	SystemServiceGetInfoProcedure = "/molchuan.node.v1.SystemService/GetInfo"
+	// SystemServiceShutdownProcedure is the procedure name of the SystemService's Shutdown RPC.
+	SystemServiceShutdownProcedure = "/molchuan.node.v1.SystemService/Shutdown"
 )
 
 var (
@@ -36,11 +38,21 @@ var (
 			Procedure:  SystemServiceGetInfoProcedure,
 		}
 	})
+	systemServiceShutdownSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_system_proto.Services().ByName("SystemService").Methods().ByName("Shutdown"),
+			Procedure:  SystemServiceShutdownProcedure,
+		}
+	})
 )
 
 // SystemServiceClient is a client for the molchuan.node.v1.SystemService service.
 type SystemServiceClient interface {
 	GetInfo(context.Context, *v1.GetInfoRequest) (*v1.GetInfoResponse, error)
+	// Stops the daemon after stopping every agent process. The hub uses it to
+	// replace the daemon with another build; sessions resume on their next message.
+	Shutdown(context.Context, *v1.ShutdownRequest) (*v1.ShutdownResponse, error)
 }
 
 // NewSystemServiceClient constructs a client for the molchuan.node.v1.SystemService service.
@@ -52,6 +64,9 @@ func NewSystemServiceClient(client *connect.Client) SystemServiceClient {
 // SystemServiceHandler is an implementation of the molchuan.node.v1.SystemService service.
 type SystemServiceHandler interface {
 	GetInfo(context.Context, *v1.GetInfoRequest) (*v1.GetInfoResponse, error)
+	// Stops the daemon after stopping every agent process. The hub uses it to
+	// replace the daemon with another build; sessions resume on their next message.
+	Shutdown(context.Context, *v1.ShutdownRequest) (*v1.ShutdownResponse, error)
 }
 
 // RegisterSystemServiceHandler registers svc as the molchuan.node.v1.SystemService implementation
@@ -60,6 +75,7 @@ func RegisterSystemServiceHandler(server *connect.Server, svc SystemServiceHandl
 	adapter := systemServiceHandler{svc: svc}
 	server.Register(
 		connect.Method{Spec: systemServiceGetInfoSpec(), Handler: adapter.getInfo},
+		connect.Method{Spec: systemServiceShutdownSpec(), Handler: adapter.shutdown},
 	)
 }
 
@@ -68,6 +84,10 @@ type UnimplementedSystemServiceHandler struct{}
 
 func (UnimplementedSystemServiceHandler) GetInfo(context.Context, *v1.GetInfoRequest) (*v1.GetInfoResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SystemService.GetInfo is not implemented")
+}
+
+func (UnimplementedSystemServiceHandler) Shutdown(context.Context, *v1.ShutdownRequest) (*v1.ShutdownResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SystemService.Shutdown is not implemented")
 }
 
 type systemServiceClient struct {
@@ -82,6 +102,14 @@ func (c *systemServiceClient) GetInfo(ctx context.Context, req *v1.GetInfoReques
 	return &res, nil
 }
 
+func (c *systemServiceClient) Shutdown(ctx context.Context, req *v1.ShutdownRequest) (*v1.ShutdownResponse, error) {
+	var res v1.ShutdownResponse
+	if err := c.client.CallUnary(ctx, systemServiceShutdownSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
 type systemServiceHandler struct{ svc SystemServiceHandler }
 
 func (h systemServiceHandler) getInfo(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
@@ -90,6 +118,18 @@ func (h systemServiceHandler) getInfo(ctx context.Context, _ connect.Spec, strea
 		return err
 	}
 	res, err := h.svc.GetInfo(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h systemServiceHandler) shutdown(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ShutdownRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Shutdown(ctx, &req)
 	if err != nil {
 		return err
 	}

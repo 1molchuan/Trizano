@@ -27,8 +27,13 @@ const (
 	stableAfter = time.Minute
 )
 
-// ErrOffline is returned for requests to a node the hub is not connected to.
-var ErrOffline = errors.New("node is offline")
+var (
+	// ErrOffline is returned for requests to a node the hub is not connected to.
+	ErrOffline = errors.New("node is offline")
+	// errReplaced ends a connection to a daemon that was told to exit so the
+	// current build can take its place.
+	errReplaced = errors.New("daemon replaced by the current build")
+)
 
 // Node is the hub's side of one node: a supervised connection, the API
 // requests are proxied over and the node's event stream.
@@ -38,9 +43,12 @@ type Node struct {
 	dialer  Dialer
 	publish func(*hubv1.Event)
 	proxy   *httputil.ReverseProxy
+	cancel  context.CancelFunc
+	done    chan struct{}
 
 	mu      sync.Mutex
 	state   hubv1.NodeState
+	phase   string
 	err     string
 	info    *nodev1.NodeInfo
 	cc      *http2.ClientConn
@@ -57,30 +65,43 @@ func (n *Node) proto() *hubv1.Node {
 		Title:     n.title,
 		Transport: n.dialer.Transport(),
 		State:     n.state,
+		Phase:     n.phase,
 		Error:     n.err,
 		Info:      proto.Clone(n.info).(*nodev1.NodeInfo),
 	}
 }
 
-func (n *Node) set(state hubv1.NodeState, err string, info *nodev1.NodeInfo, cc *http2.ClientConn) {
+func (n *Node) update(f func()) {
 	n.mu.Lock()
-	n.state, n.err, n.info, n.cc = state, err, info, cc
+	f()
 	n.mu.Unlock()
 	n.publish(&hubv1.Event{Kind: &hubv1.Event_Node{Node: &hubv1.NodeChanged{Node: n.proto()}}})
 }
 
+func (n *Node) connecting(phase string) {
+	n.update(func() {
+		n.state, n.phase, n.err, n.info, n.cc = hubv1.NodeState_NODE_STATE_CONNECTING, phase, "", nil, nil
+	})
+}
+
 // run keeps the node connected until ctx ends.
 func (n *Node) run(ctx context.Context) {
+	defer close(n.done)
 	backoff := minBackoff
 	for ctx.Err() == nil {
-		n.set(hubv1.NodeState_NODE_STATE_CONNECTING, "", nil, nil)
 		start := time.Now()
 		err := n.connect(ctx)
 		if ctx.Err() != nil {
 			return
 		}
+		if errors.Is(err, errReplaced) {
+			slog.Info("node daemon replaced", "node", n.id)
+			continue
+		}
 		slog.Warn("node disconnected", "node", n.id, "err", err)
-		n.set(hubv1.NodeState_NODE_STATE_OFFLINE, err.Error(), nil, nil)
+		n.update(func() {
+			n.state, n.phase, n.err, n.info, n.cc = hubv1.NodeState_NODE_STATE_OFFLINE, "", err.Error(), nil, nil
+		})
 		if time.Since(start) > stableAfter {
 			backoff = minBackoff
 		}
@@ -95,22 +116,34 @@ func (n *Node) run(ctx context.Context) {
 
 // connect dials the node and relays its events until the connection fails.
 func (n *Node) connect(ctx context.Context) error {
-	conn, err := n.dialer.Dial(ctx)
+	n.connecting("连接中")
+	link, err := n.dialer.Dial(ctx, n.connecting)
 	if err != nil {
 		return err
 	}
-	defer conn.Close()
-	cc, err := (&http2.Transport{AllowHTTP: true}).NewClientConn(conn)
+	defer link.Close()
+	cc, err := (&http2.Transport{AllowHTTP: true}).NewClientConn(link)
 	if err != nil {
 		return err
 	}
 	defer cc.Close()
 	client := connect.NewClient(connecthttp.NewTransport(&http.Client{Transport: cc}, "http://node"))
+	system := nodev1connect.NewSystemServiceClient(client)
 
-	res, err := nodev1connect.NewSystemServiceClient(client).GetInfo(ctx, &nodev1.GetInfoRequest{})
+	res, err := system.GetInfo(ctx, &nodev1.GetInfoRequest{})
 	if err != nil {
 		return err
 	}
+	if res.Info.Build != link.Build {
+		replaced, err := n.replace(ctx, client, res.Info.Build, link.Build)
+		if err != nil {
+			return err
+		}
+		if replaced {
+			return errReplaced
+		}
+	}
+
 	n.mu.Lock()
 	since := n.lastSeq
 	n.mu.Unlock()
@@ -119,7 +152,9 @@ func (n *Node) connect(ctx context.Context) error {
 		return err
 	}
 	defer stream.Close()
-	n.set(hubv1.NodeState_NODE_STATE_ONLINE, "", res.Info, cc)
+	n.update(func() {
+		n.state, n.phase, n.err, n.info, n.cc = hubv1.NodeState_NODE_STATE_ONLINE, "", "", res.Info, cc
+	})
 	for {
 		msg, err := stream.Receive()
 		if err != nil {
@@ -132,6 +167,38 @@ func (n *Node) connect(ctx context.Context) error {
 	}
 }
 
+// replace asks a daemon of another build to exit so the next dial starts the
+// current one. A daemon with a running turn is kept until a later connect,
+// rather than cutting the turn off.
+func (n *Node) replace(ctx context.Context, client *connect.Client, running, current string) (bool, error) {
+	list, err := nodev1connect.NewSessionServiceClient(client).ListSessions(ctx, &nodev1.ListSessionsRequest{})
+	if err != nil {
+		return false, err
+	}
+	for _, s := range list.Sessions {
+		if s.State == nodev1.SessionState_SESSION_STATE_RUNNING {
+			slog.Info("node runs another build; replacing it after its turns end", "node", n.id, "running", running, "current", current)
+			return false, nil
+		}
+	}
+	n.connecting("更新节点程序 " + current)
+	// The watch ends when the daemon exits, which is when the next dial can
+	// start the current build.
+	gone, err := nodev1connect.NewEventServiceClient(client).Watch(ctx, &nodev1.WatchRequest{})
+	if err != nil {
+		return false, err
+	}
+	defer gone.Close()
+	if _, err := nodev1connect.NewSystemServiceClient(client).Shutdown(ctx, &nodev1.ShutdownRequest{}); err != nil {
+		return false, err
+	}
+	for {
+		if _, err := gone.Receive(); err != nil {
+			return true, nil
+		}
+	}
+}
+
 // RoundTrip sends a proxied API request over the node's connection.
 func (n *Node) RoundTrip(req *http.Request) (*http.Response, error) {
 	n.mu.Lock()
@@ -141,4 +208,10 @@ func (n *Node) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, ErrOffline
 	}
 	return cc.RoundTrip(req)
+}
+
+// stop ends the supervision and the connection.
+func (n *Node) stop() {
+	n.cancel()
+	<-n.done
 }

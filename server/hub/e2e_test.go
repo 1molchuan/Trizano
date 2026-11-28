@@ -24,51 +24,58 @@ import (
 	"github.com/1molchuan/1molchuan-code/server/node"
 )
 
-// TestSessionThroughHub drives a session the way the web client does: JSON
-// over HTTP/1.1 to the hub, proxied to a real node daemon running a fake
-// claude CLI.
-func TestSessionThroughHub(t *testing.T) {
+// testHub runs a hub whose local node uses a throwaway state directory and a
+// fake claude CLI, served over HTTP/1.1 like a browser sees it.
+type testHub struct {
+	url    string
+	events <-chan *hubv1.Event
+	ctx    context.Context
+}
+
+// tools builds the node program and the fake claude CLI into a directory
+// that it puts first on PATH, and returns the directory.
+func tools(t *testing.T) string {
+	t.Helper()
 	bin := t.TempDir()
 	build(t, filepath.Join(bin, "molchuan-node"), "../cmd/molchuan-node")
 	build(t, filepath.Join(bin, "claude"), "./testdata/fakeclaude")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return bin
+}
 
-	layout := node.Layout{Root: t.TempDir()}
-	t.Cleanup(func() { stopDaemon(t, layout) })
+func startHub(t *testing.T, bin string, cfg hub.Config) *testHub {
+	t.Helper()
+	local := node.Layout{Root: t.TempDir()}
+	t.Cleanup(func() { stopDaemon(t, local) })
+	cfg.DataDir = t.TempDir()
+	cfg.Local = nodes.LocalDialer{Bin: filepath.Join(bin, "molchuan-node"), Root: local.Root}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	h := hub.New()
-	h.AddNode(ctx, "local", "test", nodes.CommandDialer{
-		Name: filepath.Join(bin, "molchuan-node"), Args: []string{"attach", "--root", layout.Root}, Description: "local",
-	})
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	h, err := hub.New(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
 	srv := httptest.NewServer(h.Handler())
-	// Cleanups run after defers, so cancel ends the event stream first.
+	// Cleanups run last-in first-out: cancel ends the event stream before the
+	// server closes, and the hub closes last.
+	t.Cleanup(func() { h.Close() })
 	t.Cleanup(srv.Close)
+	t.Cleanup(cancel)
+	return &testHub{url: srv.URL, events: watch(t, ctx, hubv1connect.NewEventServiceClient(client(srv.URL))), ctx: ctx}
+}
 
-	hubClient := client(srv.URL)
-	events := watch(t, ctx, hubv1connect.NewEventServiceClient(hubClient))
-	waitFor(t, events, "node online", func(ev *hubv1.Event) bool {
-		return ev.GetNode().GetNode().GetState() == hubv1.NodeState_NODE_STATE_ONLINE
-	})
+// TestSessionThroughHub drives a session the way the web client does: JSON
+// over HTTP/1.1 to the hub, proxied to a real node daemon running a fake
+// claude CLI.
+func TestSessionThroughHub(t *testing.T) {
+	th := startHub(t, tools(t), hub.Config{})
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
 
-	nodeClient := client(srv.URL + "/nodes/local")
-	work := t.TempDir()
-	ws, err := nodev1connect.NewWorkspaceServiceClient(nodeClient).CreateWorkspace(ctx, &nodev1.CreateWorkspaceRequest{Path: work})
-	if err != nil {
-		t.Fatal(err)
-	}
-	sessions := nodev1connect.NewSessionServiceClient(nodeClient)
-	created, err := sessions.CreateSession(ctx, &nodev1.CreateSessionRequest{
-		Workspace: ws.Workspace.Name, Agent: "claude", Text: "please run it",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	name := created.Session.Name
+	sessions := nodev1connect.NewSessionServiceClient(client(th.url + "/nodes/local"))
+	name := createSession(t, th, "local", "please run it")
 
 	var promptID string
-	waitFor(t, events, "pending prompt", func(ev *hubv1.Event) bool {
+	waitFor(t, th.events, "pending prompt", func(ev *hubv1.Event) bool {
 		for _, it := range ev.GetNodeEvent().GetEvent().GetItems().GetUpsert() {
 			if it.GetPrompt().GetState() == nodev1.PromptState_PROMPT_STATE_PENDING {
 				promptID = it.Id
@@ -77,15 +84,12 @@ func TestSessionThroughHub(t *testing.T) {
 		}
 		return false
 	})
-	if _, err := sessions.AnswerPrompt(ctx, &nodev1.AnswerPromptRequest{Session: name, Item: promptID, Option: "allow"}); err != nil {
+	if _, err := sessions.AnswerPrompt(th.ctx, &nodev1.AnswerPromptRequest{Session: name, Item: promptID, Option: "allow"}); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, events, "idle session", func(ev *hubv1.Event) bool {
-		s := ev.GetNodeEvent().GetEvent().GetSession().GetSession()
-		return s.GetName() == name && s.GetState() == nodev1.SessionState_SESSION_STATE_IDLE
-	})
+	waitFor(t, th.events, "idle session", sessionIdle(name))
 
-	view, err := sessions.GetSessionView(ctx, &nodev1.GetSessionViewRequest{Name: name})
+	view, err := sessions.GetSessionView(th.ctx, &nodev1.GetSessionViewRequest{Name: name})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,17 +123,52 @@ func TestSessionThroughHub(t *testing.T) {
 	}
 
 	// A second turn reuses the running agent process.
-	if _, err := sessions.SendMessage(ctx, &nodev1.SendMessageRequest{Session: name, Text: "again"}); err != nil {
+	if _, err := sessions.SendMessage(th.ctx, &nodev1.SendMessageRequest{Session: name, Text: "again"}); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, events, "second turn text", func(ev *hubv1.Event) bool {
+	waitFor(t, th.events, "second turn text", itemText("echo: again"))
+}
+
+// createSession opens a workspace on the node and starts a session in it.
+func createSession(t *testing.T, th *testHub, nodeID, text string) string {
+	t.Helper()
+	api := client(th.url + "/nodes/" + nodeID)
+	ws, err := nodev1connect.NewWorkspaceServiceClient(api).CreateWorkspace(th.ctx, &nodev1.CreateWorkspaceRequest{Path: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := nodev1connect.NewSessionServiceClient(api).CreateSession(th.ctx, &nodev1.CreateSessionRequest{
+		Workspace: ws.Workspace.Name, Agent: "claude", Text: text,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return created.Session.Name
+}
+
+func nodeOnline(name string) func(*hubv1.Event) bool {
+	return func(ev *hubv1.Event) bool {
+		n := ev.GetNode().GetNode()
+		return n.GetName() == name && n.GetState() == hubv1.NodeState_NODE_STATE_ONLINE
+	}
+}
+
+func sessionIdle(name string) func(*hubv1.Event) bool {
+	return func(ev *hubv1.Event) bool {
+		s := ev.GetNodeEvent().GetEvent().GetSession().GetSession()
+		return s.GetName() == name && s.GetState() == nodev1.SessionState_SESSION_STATE_IDLE
+	}
+}
+
+func itemText(text string) func(*hubv1.Event) bool {
+	return func(ev *hubv1.Event) bool {
 		for _, it := range ev.GetNodeEvent().GetEvent().GetItems().GetUpsert() {
-			if it.GetText().GetText() == "echo: again" {
+			if it.GetText().GetText() == text {
 				return true
 			}
 		}
 		return false
-	})
+	}
 }
 
 // client speaks JSON, as the web client does.
@@ -143,7 +182,7 @@ func watch(t *testing.T, ctx context.Context, c hubv1connect.EventServiceClient)
 	if err != nil {
 		t.Fatal(err)
 	}
-	events := make(chan *hubv1.Event, 1024)
+	events := make(chan *hubv1.Event, 4096)
 	go func() {
 		defer close(events)
 		for {
@@ -157,19 +196,20 @@ func watch(t *testing.T, ctx context.Context, c hubv1connect.EventServiceClient)
 	return events
 }
 
-func waitFor(t *testing.T, events <-chan *hubv1.Event, what string, match func(*hubv1.Event) bool) {
+func waitFor(t *testing.T, events <-chan *hubv1.Event, what string, match func(*hubv1.Event) bool) *hubv1.Event {
 	t.Helper()
 	for ev := range events {
 		if match(ev) {
-			return
+			return ev
 		}
 	}
 	t.Fatalf("event stream ended before %s", what)
+	return nil
 }
 
-func build(t *testing.T, out, pkg string) {
+func build(t *testing.T, out, pkg string, flags ...string) {
 	t.Helper()
-	cmd := exec.Command("go", "build", "-o", out, pkg)
+	cmd := exec.Command("go", append(append([]string{"build"}, flags...), "-o", out, pkg)...)
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("build %s: %v", pkg, err)

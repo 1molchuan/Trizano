@@ -26,6 +26,12 @@ const (
 const (
 	// NodeServiceListNodesProcedure is the procedure name of the NodeService's ListNodes RPC.
 	NodeServiceListNodesProcedure = "/molchuan.hub.v1.NodeService/ListNodes"
+	// NodeServiceListSshHostsProcedure is the procedure name of the NodeService's ListSshHosts RPC.
+	NodeServiceListSshHostsProcedure = "/molchuan.hub.v1.NodeService/ListSshHosts"
+	// NodeServiceAddNodeProcedure is the procedure name of the NodeService's AddNode RPC.
+	NodeServiceAddNodeProcedure = "/molchuan.hub.v1.NodeService/AddNode"
+	// NodeServiceRemoveNodeProcedure is the procedure name of the NodeService's RemoveNode RPC.
+	NodeServiceRemoveNodeProcedure = "/molchuan.hub.v1.NodeService/RemoveNode"
 )
 
 var (
@@ -36,11 +42,39 @@ var (
 			Procedure:  NodeServiceListNodesProcedure,
 		}
 	})
+	nodeServiceListSshHostsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_hub_v1_node_proto.Services().ByName("NodeService").Methods().ByName("ListSshHosts"),
+			Procedure:  NodeServiceListSshHostsProcedure,
+		}
+	})
+	nodeServiceAddNodeSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_hub_v1_node_proto.Services().ByName("NodeService").Methods().ByName("AddNode"),
+			Procedure:  NodeServiceAddNodeProcedure,
+		}
+	})
+	nodeServiceRemoveNodeSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_hub_v1_node_proto.Services().ByName("NodeService").Methods().ByName("RemoveNode"),
+			Procedure:  NodeServiceRemoveNodeProcedure,
+		}
+	})
 )
 
 // NodeServiceClient is a client for the molchuan.hub.v1.NodeService service.
 type NodeServiceClient interface {
 	ListNodes(context.Context, *v1.ListNodesRequest) (*v1.ListNodesResponse, error)
+	// Hosts of the hub's ~/.ssh/config, the machines a node can be added on.
+	ListSshHosts(context.Context, *v1.ListSshHostsRequest) (*v1.ListSshHostsResponse, error)
+	// Adds a machine reached over ssh. The hub installs the node daemon there
+	// on first connect and keeps it at the hub's build.
+	AddNode(context.Context, *v1.AddNodeRequest) (*v1.AddNodeResponse, error)
+	// Forgets a node. The daemon and its sessions stay on the machine.
+	RemoveNode(context.Context, *v1.RemoveNodeRequest) (*v1.RemoveNodeResponse, error)
 }
 
 // NewNodeServiceClient constructs a client for the molchuan.hub.v1.NodeService service. Multiple
@@ -52,6 +86,13 @@ func NewNodeServiceClient(client *connect.Client) NodeServiceClient {
 // NodeServiceHandler is an implementation of the molchuan.hub.v1.NodeService service.
 type NodeServiceHandler interface {
 	ListNodes(context.Context, *v1.ListNodesRequest) (*v1.ListNodesResponse, error)
+	// Hosts of the hub's ~/.ssh/config, the machines a node can be added on.
+	ListSshHosts(context.Context, *v1.ListSshHostsRequest) (*v1.ListSshHostsResponse, error)
+	// Adds a machine reached over ssh. The hub installs the node daemon there
+	// on first connect and keeps it at the hub's build.
+	AddNode(context.Context, *v1.AddNodeRequest) (*v1.AddNodeResponse, error)
+	// Forgets a node. The daemon and its sessions stay on the machine.
+	RemoveNode(context.Context, *v1.RemoveNodeRequest) (*v1.RemoveNodeResponse, error)
 }
 
 // RegisterNodeServiceHandler registers svc as the molchuan.hub.v1.NodeService implementation on
@@ -60,6 +101,9 @@ func RegisterNodeServiceHandler(server *connect.Server, svc NodeServiceHandler) 
 	adapter := nodeServiceHandler{svc: svc}
 	server.Register(
 		connect.Method{Spec: nodeServiceListNodesSpec(), Handler: adapter.listNodes},
+		connect.Method{Spec: nodeServiceListSshHostsSpec(), Handler: adapter.listSshHosts},
+		connect.Method{Spec: nodeServiceAddNodeSpec(), Handler: adapter.addNode},
+		connect.Method{Spec: nodeServiceRemoveNodeSpec(), Handler: adapter.removeNode},
 	)
 }
 
@@ -68,6 +112,18 @@ type UnimplementedNodeServiceHandler struct{}
 
 func (UnimplementedNodeServiceHandler) ListNodes(context.Context, *v1.ListNodesRequest) (*v1.ListNodesResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.hub.v1.NodeService.ListNodes is not implemented")
+}
+
+func (UnimplementedNodeServiceHandler) ListSshHosts(context.Context, *v1.ListSshHostsRequest) (*v1.ListSshHostsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.hub.v1.NodeService.ListSshHosts is not implemented")
+}
+
+func (UnimplementedNodeServiceHandler) AddNode(context.Context, *v1.AddNodeRequest) (*v1.AddNodeResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.hub.v1.NodeService.AddNode is not implemented")
+}
+
+func (UnimplementedNodeServiceHandler) RemoveNode(context.Context, *v1.RemoveNodeRequest) (*v1.RemoveNodeResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.hub.v1.NodeService.RemoveNode is not implemented")
 }
 
 type nodeServiceClient struct {
@@ -82,6 +138,30 @@ func (c *nodeServiceClient) ListNodes(ctx context.Context, req *v1.ListNodesRequ
 	return &res, nil
 }
 
+func (c *nodeServiceClient) ListSshHosts(ctx context.Context, req *v1.ListSshHostsRequest) (*v1.ListSshHostsResponse, error) {
+	var res v1.ListSshHostsResponse
+	if err := c.client.CallUnary(ctx, nodeServiceListSshHostsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *nodeServiceClient) AddNode(ctx context.Context, req *v1.AddNodeRequest) (*v1.AddNodeResponse, error) {
+	var res v1.AddNodeResponse
+	if err := c.client.CallUnary(ctx, nodeServiceAddNodeSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *nodeServiceClient) RemoveNode(ctx context.Context, req *v1.RemoveNodeRequest) (*v1.RemoveNodeResponse, error) {
+	var res v1.RemoveNodeResponse
+	if err := c.client.CallUnary(ctx, nodeServiceRemoveNodeSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
 type nodeServiceHandler struct{ svc NodeServiceHandler }
 
 func (h nodeServiceHandler) listNodes(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
@@ -90,6 +170,42 @@ func (h nodeServiceHandler) listNodes(ctx context.Context, _ connect.Spec, strea
 		return err
 	}
 	res, err := h.svc.ListNodes(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h nodeServiceHandler) listSshHosts(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListSshHostsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListSshHosts(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h nodeServiceHandler) addNode(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.AddNodeRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.AddNode(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h nodeServiceHandler) removeNode(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RemoveNodeRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RemoveNode(ctx, &req)
 	if err != nil {
 		return err
 	}

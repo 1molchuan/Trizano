@@ -1,6 +1,6 @@
 export PATH := /usr/local/go/bin:$(HOME)/go/bin:/opt/node24/bin:$(PATH)
 
-.PHONY: gen web build test dev dev-web clean
+.PHONY: gen web dist build test dev dev-web clean
 
 # Regenerate Go and TS code from proto/.
 gen:
@@ -11,18 +11,29 @@ gen:
 web:
 	pnpm --filter @molchuan/web build
 
-# Build the hub with the web client embedded, and the node daemon, into bin/.
-build: web
+# Build the node program for one platform into bin/dist, where the hub finds
+# the programs it installs on ssh nodes.
+node-dist = cd server && CGO_ENABLED=0 GOOS=$(1) GOARCH=$(2) go build -trimpath -o ../bin/dist/molchuan-node_$(1)_$(2) ./cmd/molchuan-node
+
+dist:
+	$(call node-dist,linux,amd64)
+	$(call node-dist,linux,arm64)
+	$(call node-dist,darwin,amd64)
+	$(call node-dist,darwin,arm64)
+
+# Build into bin/: the hub with the web client embedded, the node program for
+# this machine, and the node programs for ssh nodes.
+build: web dist
 	cd server && go build -tags embedweb -o ../bin/ ./cmd/molchuan
 	cd server && go build -o ../bin/ ./cmd/molchuan-node
 
 test:
-	cd server && go vet ./... && go test -race ./...
+	cd server && go vet ./... && MOLCHUAN_TEST_SSHD=1 go test -race ./...
 	pnpm --filter @molchuan/web typecheck
 
 # Run the hub on 127.0.0.1:47900 with a local node; pair with `make dev-web`.
-dev:
-	cd server && go build -o ../bin/ ./cmd/molchuan-node && go run ./cmd/molchuan --node-bin ../bin/molchuan-node
+dev: dist
+	cd server && go build -o ../bin/ ./cmd/molchuan-node && go run ./cmd/molchuan --node-bin ../bin/molchuan-node --node-dist ../bin/dist
 
 # Vite on 127.0.0.1:5733, proxying the API to the hub.
 dev-web:

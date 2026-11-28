@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file molchuan/hub/v1/event.proto.
  */
 export const file_molchuan_hub_v1_event: GenFile = /*@__PURE__*/
-  fileDesc("Chttb2xjaHVhbi9odWIvdjEvZXZlbnQucHJvdG8SD21vbGNodWFuLmh1Yi52MSIdCgxXYXRjaFJlcXVlc3QSDQoFc2luY2UYASABKAQiNgoNV2F0Y2hSZXNwb25zZRIlCgVldmVudBgBIAEoCzIWLm1vbGNodWFuLmh1Yi52MS5FdmVudCLWAQoFRXZlbnQSCwoDc2VxGAEgASgEEicKBWhlbGxvGAogASgLMhYubW9sY2h1YW4uaHViLnYxLkhlbGxvSAASLAoEbm9kZRgLIAEoCzIcLm1vbGNodWFuLmh1Yi52MS5Ob2RlQ2hhbmdlZEgAEjAKCm5vZGVfZXZlbnQYDCABKAsyGi5tb2xjaHVhbi5odWIudjEuTm9kZUV2ZW50SAASLwoJaGVhcnRiZWF0GA0gASgLMhoubW9sY2h1YW4uaHViLnYxLkhlYXJ0YmVhdEgAQgYKBGtpbmQiCwoJSGVhcnRiZWF0IhgKBUhlbGxvEg8KB3Jlc3VtZWQYASABKAgiMgoLTm9kZUNoYW5nZWQSIwoEbm9kZRgBIAEoCzIVLm1vbGNodWFuLmh1Yi52MS5Ob2RlIkEKCU5vZGVFdmVudBIMCgRub2RlGAEgASgJEiYKBWV2ZW50GAIgASgLMhcubW9sY2h1YW4ubm9kZS52MS5FdmVudDJYCgxFdmVudFNlcnZpY2USSAoFV2F0Y2gSHS5tb2xjaHVhbi5odWIudjEuV2F0Y2hSZXF1ZXN0Gh4ubW9sY2h1YW4uaHViLnYxLldhdGNoUmVzcG9uc2UwAULFAQoTY29tLm1vbGNodWFuLmh1Yi52MUIKRXZlbnRQcm90b1ABWkRnaXRodWIuY29tLzFtb2xjaHVhbi8xbW9sY2h1YW4tY29kZS9zZXJ2ZXIvZ2VuL21vbGNodWFuL2h1Yi92MTtodWJ2MaICA01IWKoCD01vbGNodWFuLkh1Yi5WMcoCD01vbGNodWFuXEh1YlxWMeICG01vbGNodWFuXEh1YlxWMVxHUEJNZXRhZGF0YeoCEU1vbGNodWFuOjpIdWI6OlYxYgZwcm90bzM", [file_molchuan_hub_v1_node, file_molchuan_node_v1_event]);
+  fileDesc("Chttb2xjaHVhbi9odWIvdjEvZXZlbnQucHJvdG8SD21vbGNodWFuLmh1Yi52MSIdCgxXYXRjaFJlcXVlc3QSDQoFc2luY2UYASABKAQiNgoNV2F0Y2hSZXNwb25zZRIlCgVldmVudBgBIAEoCzIWLm1vbGNodWFuLmh1Yi52MS5FdmVudCKMAgoFRXZlbnQSCwoDc2VxGAEgASgEEicKBWhlbGxvGAogASgLMhYubW9sY2h1YW4uaHViLnYxLkhlbGxvSAASLAoEbm9kZRgLIAEoCzIcLm1vbGNodWFuLmh1Yi52MS5Ob2RlQ2hhbmdlZEgAEjAKCm5vZGVfZXZlbnQYDCABKAsyGi5tb2xjaHVhbi5odWIudjEuTm9kZUV2ZW50SAASLwoJaGVhcnRiZWF0GA0gASgLMhoubW9sY2h1YW4uaHViLnYxLkhlYXJ0YmVhdEgAEjQKDG5vZGVfcmVtb3ZlZBgOIAEoCzIcLm1vbGNodWFuLmh1Yi52MS5Ob2RlUmVtb3ZlZEgAQgYKBGtpbmQiCwoJSGVhcnRiZWF0IhgKBUhlbGxvEg8KB3Jlc3VtZWQYASABKAgiMgoLTm9kZUNoYW5nZWQSIwoEbm9kZRgBIAEoCzIVLm1vbGNodWFuLmh1Yi52MS5Ob2RlIhsKC05vZGVSZW1vdmVkEgwKBG5hbWUYASABKAkiQQoJTm9kZUV2ZW50EgwKBG5vZGUYASABKAkSJgoFZXZlbnQYAiABKAsyFy5tb2xjaHVhbi5ub2RlLnYxLkV2ZW50MlgKDEV2ZW50U2VydmljZRJICgVXYXRjaBIdLm1vbGNodWFuLmh1Yi52MS5XYXRjaFJlcXVlc3QaHi5tb2xjaHVhbi5odWIudjEuV2F0Y2hSZXNwb25zZTABQsUBChNjb20ubW9sY2h1YW4uaHViLnYxQgpFdmVudFByb3RvUAFaRGdpdGh1Yi5jb20vMW1vbGNodWFuLzFtb2xjaHVhbi1jb2RlL3NlcnZlci9nZW4vbW9sY2h1YW4vaHViL3YxO2h1YnYxogIDTUhYqgIPTW9sY2h1YW4uSHViLlYxygIPTW9sY2h1YW5cSHViXFYx4gIbTW9sY2h1YW5cSHViXFYxXEdQQk1ldGFkYXRh6gIRTW9sY2h1YW46Okh1Yjo6VjFiBnByb3RvMw", [file_molchuan_hub_v1_node, file_molchuan_node_v1_event]);
 
 /**
  * @generated from message molchuan.hub.v1.WatchRequest
@@ -90,6 +90,12 @@ export type Event = Message<"molchuan.hub.v1.Event"> & {
      */
     value: Heartbeat;
     case: "heartbeat";
+  } | {
+    /**
+     * @generated from field: molchuan.hub.v1.NodeRemoved node_removed = 14;
+     */
+    value: NodeRemoved;
+    case: "nodeRemoved";
   } | { case: undefined; value?: undefined };
 };
 
@@ -157,6 +163,23 @@ export const NodeChangedSchema: GenMessage<NodeChanged> = /*@__PURE__*/
   messageDesc(file_molchuan_hub_v1_event, 5);
 
 /**
+ * @generated from message molchuan.hub.v1.NodeRemoved
+ */
+export type NodeRemoved = Message<"molchuan.hub.v1.NodeRemoved"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message molchuan.hub.v1.NodeRemoved.
+ * Use `create(NodeRemovedSchema)` to create a new message.
+ */
+export const NodeRemovedSchema: GenMessage<NodeRemoved> = /*@__PURE__*/
+  messageDesc(file_molchuan_hub_v1_event, 6);
+
+/**
  * NodeEvent relays an event of one node. A relayed node Hello with
  * resumed=false means the caller reloads that node's state.
  *
@@ -181,7 +204,7 @@ export type NodeEvent = Message<"molchuan.hub.v1.NodeEvent"> & {
  * Use `create(NodeEventSchema)` to create a new message.
  */
 export const NodeEventSchema: GenMessage<NodeEvent> = /*@__PURE__*/
-  messageDesc(file_molchuan_hub_v1_event, 6);
+  messageDesc(file_molchuan_hub_v1_event, 7);
 
 /**
  * EventService merges every node's event stream into one, so a client

@@ -6,7 +6,7 @@ import type { Event as NodeEvent } from "@molchuan/proto/node/v1/event";
 
 import { hub, nodeApi } from "~/rpc/client";
 
-import { nodeIdOf, timelineKey, useAppStore, type NodeData } from "./store";
+import { nodeIdOf, timelineKey, useAppStore, type NodeData, type SessionTimeline } from "./store";
 import { applyDelta, applyItems, newerSession, type TimelineStep } from "./timeline";
 
 const STALL_TIMEOUT_MS = 40_000;
@@ -51,10 +51,13 @@ async function applyHubEvent(ev: HubEvent) {
       useAppStore.setState({ stream: "live" });
       return;
     case "node":
-      await nodeChanged(ev.kind.value.node!);
+      nodeChanged(ev.kind.value.node!);
       return;
     case "nodeEvent":
       await applyNodeEvent(nodeIdOf(ev.kind.value.node), ev.kind.value.event!);
+      return;
+    case "nodeRemoved":
+      nodeRemoved(nodeIdOf(ev.kind.value.name));
       return;
     case "heartbeat":
       return;
@@ -81,12 +84,20 @@ function emptyNodeData(node: Node): NodeData {
   return { node, agents: [], workspaces: {}, sessions: {} };
 }
 
-async function nodeChanged(node: Node) {
+function nodeChanged(node: Node) {
   const id = nodeIdOf(node.name);
   useAppStore.setState((s) => ({
     nodeOrder: s.nodeOrder.includes(id) ? s.nodeOrder : [...s.nodeOrder, id],
     nodes: { ...s.nodes, [id]: { ...(s.nodes[id] ?? emptyNodeData(node)), node } },
   }));
+}
+
+function nodeRemoved(id: string) {
+  useAppStore.setState((s) => {
+    const { [id]: _, ...nodes } = s.nodes;
+    const timelines = Object.fromEntries(Object.entries(s.timelines).filter(([k]) => !k.startsWith(`${id}/`)));
+    return { nodes, timelines, nodeOrder: s.nodeOrder.filter((n) => n !== id) };
+  });
 }
 
 /** Replaces everything known about a node and its opened timelines. */
@@ -179,7 +190,7 @@ function updateNode(nodeId: string, f: (n: NodeData) => NodeData) {
 }
 
 /** Applies a timeline event to an opened timeline; unopened sessions have none to update. */
-async function stepTimeline(nodeId: string, sessionName: string, step: (t: NonNullable<ReturnType<typeof current>>) => TimelineStep) {
+async function stepTimeline(nodeId: string, sessionName: string, step: (t: SessionTimeline) => TimelineStep) {
   const key = timelineKey(nodeId, sessionName);
   const timeline = current(key);
   if (!timeline) return;

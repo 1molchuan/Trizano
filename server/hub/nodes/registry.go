@@ -6,8 +6,11 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httputil"
+	"slices"
 	"strings"
 	"sync"
+
+	"connectrpc.com/connect/v2"
 
 	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
 )
@@ -25,15 +28,65 @@ func NewRegistry(publish func(*hubv1.Event)) *Registry {
 	return &Registry{publish: publish, nodes: make(map[string]*Node)}
 }
 
-// Add registers a node and keeps it connected until ctx ends.
-func (r *Registry) Add(ctx context.Context, id, title string, d Dialer) {
-	n := &Node{id: id, title: title, dialer: d, publish: r.publish, state: hubv1.NodeState_NODE_STATE_CONNECTING}
+// Add registers a node and keeps it connected until ctx ends or the node is removed.
+func (r *Registry) Add(ctx context.Context, id, title string, d Dialer) *hubv1.Node {
+	ctx, cancel := context.WithCancel(ctx)
+	n := &Node{
+		id:      id,
+		title:   title,
+		dialer:  d,
+		publish: r.publish,
+		cancel:  cancel,
+		done:    make(chan struct{}),
+		state:   hubv1.NodeState_NODE_STATE_CONNECTING,
+	}
 	n.proxy = newProxy(n)
 	r.mu.Lock()
 	r.nodes[id] = n
 	r.order = append(r.order, id)
 	r.mu.Unlock()
 	go n.run(ctx)
+	return n.proto()
+}
+
+// Has tells whether a node has the id.
+func (r *Registry) Has(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	_, ok := r.nodes[id]
+	return ok
+}
+
+// Remove disconnects a node and forgets it.
+func (r *Registry) Remove(id string) error {
+	r.mu.Lock()
+	n, ok := r.nodes[id]
+	if ok {
+		delete(r.nodes, id)
+		r.order = slices.DeleteFunc(r.order, func(o string) bool { return o == id })
+	}
+	r.mu.Unlock()
+	if !ok {
+		return connect.Errorf(connect.CodeNotFound, "nodes/%s not found", id)
+	}
+	n.stop()
+	r.publish(&hubv1.Event{Kind: &hubv1.Event_NodeRemoved{NodeRemoved: &hubv1.NodeRemoved{Name: n.Name()}}})
+	return nil
+}
+
+// Close disconnects every node.
+func (r *Registry) Close() {
+	r.mu.Lock()
+	all := make([]*Node, 0, len(r.nodes))
+	for _, n := range r.nodes {
+		all = append(all, n)
+	}
+	r.mu.Unlock()
+	var wg sync.WaitGroup
+	for _, n := range all {
+		wg.Go(n.stop)
+	}
+	wg.Wait()
 }
 
 func (r *Registry) List() []*hubv1.Node {

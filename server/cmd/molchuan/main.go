@@ -21,40 +21,46 @@ import (
 )
 
 func main() {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		fail(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		fail(err)
+	}
+	exeDir := filepath.Dir(exe)
+
 	listen := flag.String("listen", "127.0.0.1:47900", "address of the web UI and API")
-	nodeBin := flag.String("node-bin", "", "molchuan-node executable for the local node (default: next to this executable)")
-	nodeRoot := flag.String("node-root", "", "state directory of the local node (default ~/.1molchuan/node)")
+	dataDir := flag.String("data", filepath.Join(home, ".1molchuan", "hub"), "the hub's state directory")
+	nodeBin := flag.String("node-bin", filepath.Join(exeDir, "molchuan-node"), "node program for this machine")
+	nodeRoot := flag.String("node-root", "", "state directory of this machine's node (default ~/.1molchuan/node)")
+	dist := flag.String("node-dist", filepath.Join(exeDir, "dist"), "directory of molchuan-node_<os>_<arch> programs for ssh nodes")
+	remoteDir := flag.String("remote-dir", ".1molchuan", "where ssh nodes keep the node program and state, relative to the remote home")
+	sshConfig := flag.String("ssh-config", "", "ssh config file (default ~/.ssh/config)")
 	flag.Parse()
 
-	if err := run(*listen, *nodeBin, *nodeRoot); err != nil {
-		fmt.Fprintln(os.Stderr, "molchuan:", err)
-		os.Exit(1)
+	err = run(*listen, hub.Config{
+		DataDir:   *dataDir,
+		Local:     nodes.LocalDialer{Bin: *nodeBin, Root: *nodeRoot},
+		Dist:      nodes.Dist{Dir: *dist},
+		RemoteDir: *remoteDir,
+		SSHConfig: *sshConfig,
+	})
+	if err != nil {
+		fail(err)
 	}
 }
 
-func run(listen, nodeBin, nodeRoot string) error {
-	if nodeBin == "" {
-		exe, err := os.Executable()
-		if err != nil {
-			return err
-		}
-		nodeBin = filepath.Join(filepath.Dir(exe), "molchuan-node")
-	}
-	attach := []string{"attach"}
-	if nodeRoot != "" {
-		attach = append(attach, "--root", nodeRoot)
-	}
-	hostname, err := os.Hostname()
-	if err != nil {
-		return err
-	}
-
+func run(listen string, cfg hub.Config) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	h := hub.New()
-	h.AddNode(ctx, "local", hostname, nodes.CommandDialer{Name: nodeBin, Args: attach, Description: "local"})
-
+	h, err := hub.New(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer h.Close()
 	ln, err := net.Listen("tcp", listen)
 	if err != nil {
 		return err
@@ -74,4 +80,9 @@ func run(listen, nodeBin, nodeRoot string) error {
 		return err
 	}
 	return nil
+}
+
+func fail(err error) {
+	fmt.Fprintln(os.Stderr, "molchuan:", err)
+	os.Exit(1)
 }

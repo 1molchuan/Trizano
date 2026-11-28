@@ -71,7 +71,10 @@ func Serve(ctx context.Context, layout Layout) error {
 		ln.Close()
 		return err
 	}
-	n, err := Open(ctx, layout)
+	adoptLoginPath()
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	n, err := Open(ctx, layout, stop)
 	if err != nil {
 		ln.Close()
 		return err

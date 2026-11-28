@@ -121,6 +121,7 @@ type Event struct {
 	//	*Event_Node
 	//	*Event_NodeEvent
 	//	*Event_Heartbeat
+	//	*Event_NodeRemoved
 	Kind          isEvent_Kind `protobuf_oneof:"kind"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -206,6 +207,15 @@ func (x *Event) GetHeartbeat() *Heartbeat {
 	return nil
 }
 
+func (x *Event) GetNodeRemoved() *NodeRemoved {
+	if x != nil {
+		if x, ok := x.Kind.(*Event_NodeRemoved); ok {
+			return x.NodeRemoved
+		}
+	}
+	return nil
+}
+
 type isEvent_Kind interface {
 	isEvent_Kind()
 }
@@ -226,6 +236,10 @@ type Event_Heartbeat struct {
 	Heartbeat *Heartbeat `protobuf:"bytes,13,opt,name=heartbeat,proto3,oneof"`
 }
 
+type Event_NodeRemoved struct {
+	NodeRemoved *NodeRemoved `protobuf:"bytes,14,opt,name=node_removed,json=nodeRemoved,proto3,oneof"`
+}
+
 func (*Event_Hello) isEvent_Kind() {}
 
 func (*Event_Node) isEvent_Kind() {}
@@ -233,6 +247,8 @@ func (*Event_Node) isEvent_Kind() {}
 func (*Event_NodeEvent) isEvent_Kind() {}
 
 func (*Event_Heartbeat) isEvent_Kind() {}
+
+func (*Event_NodeRemoved) isEvent_Kind() {}
 
 // Heartbeat keeps idle streams alive through proxies. It is not replayed and
 // its seq is that of the last event sent, so callers only use it for liveness.
@@ -364,6 +380,50 @@ func (x *NodeChanged) GetNode() *Node {
 	return nil
 }
 
+type NodeRemoved struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NodeRemoved) Reset() {
+	*x = NodeRemoved{}
+	mi := &file_molchuan_hub_v1_event_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NodeRemoved) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NodeRemoved) ProtoMessage() {}
+
+func (x *NodeRemoved) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_hub_v1_event_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NodeRemoved.ProtoReflect.Descriptor instead.
+func (*NodeRemoved) Descriptor() ([]byte, []int) {
+	return file_molchuan_hub_v1_event_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *NodeRemoved) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
 // NodeEvent relays an event of one node. A relayed node Hello with
 // resumed=false means the caller reloads that node's state.
 type NodeEvent struct {
@@ -377,7 +437,7 @@ type NodeEvent struct {
 
 func (x *NodeEvent) Reset() {
 	*x = NodeEvent{}
-	mi := &file_molchuan_hub_v1_event_proto_msgTypes[6]
+	mi := &file_molchuan_hub_v1_event_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -389,7 +449,7 @@ func (x *NodeEvent) String() string {
 func (*NodeEvent) ProtoMessage() {}
 
 func (x *NodeEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_hub_v1_event_proto_msgTypes[6]
+	mi := &file_molchuan_hub_v1_event_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -402,7 +462,7 @@ func (x *NodeEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeEvent.ProtoReflect.Descriptor instead.
 func (*NodeEvent) Descriptor() ([]byte, []int) {
-	return file_molchuan_hub_v1_event_proto_rawDescGZIP(), []int{6}
+	return file_molchuan_hub_v1_event_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *NodeEvent) GetNode() string {
@@ -427,7 +487,7 @@ const file_molchuan_hub_v1_event_proto_rawDesc = "" +
 	"\fWatchRequest\x12\x14\n" +
 	"\x05since\x18\x01 \x01(\x04R\x05since\"=\n" +
 	"\rWatchResponse\x12,\n" +
-	"\x05event\x18\x01 \x01(\v2\x16.molchuan.hub.v1.EventR\x05event\"\xfe\x01\n" +
+	"\x05event\x18\x01 \x01(\v2\x16.molchuan.hub.v1.EventR\x05event\"\xc1\x02\n" +
 	"\x05Event\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x04R\x03seq\x12.\n" +
 	"\x05hello\x18\n" +
@@ -435,13 +495,16 @@ const file_molchuan_hub_v1_event_proto_rawDesc = "" +
 	"\x04node\x18\v \x01(\v2\x1c.molchuan.hub.v1.NodeChangedH\x00R\x04node\x12;\n" +
 	"\n" +
 	"node_event\x18\f \x01(\v2\x1a.molchuan.hub.v1.NodeEventH\x00R\tnodeEvent\x12:\n" +
-	"\theartbeat\x18\r \x01(\v2\x1a.molchuan.hub.v1.HeartbeatH\x00R\theartbeatB\x06\n" +
+	"\theartbeat\x18\r \x01(\v2\x1a.molchuan.hub.v1.HeartbeatH\x00R\theartbeat\x12A\n" +
+	"\fnode_removed\x18\x0e \x01(\v2\x1c.molchuan.hub.v1.NodeRemovedH\x00R\vnodeRemovedB\x06\n" +
 	"\x04kind\"\v\n" +
 	"\tHeartbeat\"!\n" +
 	"\x05Hello\x12\x18\n" +
 	"\aresumed\x18\x01 \x01(\bR\aresumed\"8\n" +
 	"\vNodeChanged\x12)\n" +
-	"\x04node\x18\x01 \x01(\v2\x15.molchuan.hub.v1.NodeR\x04node\"N\n" +
+	"\x04node\x18\x01 \x01(\v2\x15.molchuan.hub.v1.NodeR\x04node\"!\n" +
+	"\vNodeRemoved\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\"N\n" +
 	"\tNodeEvent\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12-\n" +
 	"\x05event\x18\x02 \x01(\v2\x17.molchuan.node.v1.EventR\x05event2X\n" +
@@ -462,7 +525,7 @@ func file_molchuan_hub_v1_event_proto_rawDescGZIP() []byte {
 	return file_molchuan_hub_v1_event_proto_rawDescData
 }
 
-var file_molchuan_hub_v1_event_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_molchuan_hub_v1_event_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_molchuan_hub_v1_event_proto_goTypes = []any{
 	(*WatchRequest)(nil),  // 0: molchuan.hub.v1.WatchRequest
 	(*WatchResponse)(nil), // 1: molchuan.hub.v1.WatchResponse
@@ -470,25 +533,27 @@ var file_molchuan_hub_v1_event_proto_goTypes = []any{
 	(*Heartbeat)(nil),     // 3: molchuan.hub.v1.Heartbeat
 	(*Hello)(nil),         // 4: molchuan.hub.v1.Hello
 	(*NodeChanged)(nil),   // 5: molchuan.hub.v1.NodeChanged
-	(*NodeEvent)(nil),     // 6: molchuan.hub.v1.NodeEvent
-	(*Node)(nil),          // 7: molchuan.hub.v1.Node
-	(*v1.Event)(nil),      // 8: molchuan.node.v1.Event
+	(*NodeRemoved)(nil),   // 6: molchuan.hub.v1.NodeRemoved
+	(*NodeEvent)(nil),     // 7: molchuan.hub.v1.NodeEvent
+	(*Node)(nil),          // 8: molchuan.hub.v1.Node
+	(*v1.Event)(nil),      // 9: molchuan.node.v1.Event
 }
 var file_molchuan_hub_v1_event_proto_depIdxs = []int32{
 	2, // 0: molchuan.hub.v1.WatchResponse.event:type_name -> molchuan.hub.v1.Event
 	4, // 1: molchuan.hub.v1.Event.hello:type_name -> molchuan.hub.v1.Hello
 	5, // 2: molchuan.hub.v1.Event.node:type_name -> molchuan.hub.v1.NodeChanged
-	6, // 3: molchuan.hub.v1.Event.node_event:type_name -> molchuan.hub.v1.NodeEvent
+	7, // 3: molchuan.hub.v1.Event.node_event:type_name -> molchuan.hub.v1.NodeEvent
 	3, // 4: molchuan.hub.v1.Event.heartbeat:type_name -> molchuan.hub.v1.Heartbeat
-	7, // 5: molchuan.hub.v1.NodeChanged.node:type_name -> molchuan.hub.v1.Node
-	8, // 6: molchuan.hub.v1.NodeEvent.event:type_name -> molchuan.node.v1.Event
-	0, // 7: molchuan.hub.v1.EventService.Watch:input_type -> molchuan.hub.v1.WatchRequest
-	1, // 8: molchuan.hub.v1.EventService.Watch:output_type -> molchuan.hub.v1.WatchResponse
-	8, // [8:9] is the sub-list for method output_type
-	7, // [7:8] is the sub-list for method input_type
-	7, // [7:7] is the sub-list for extension type_name
-	7, // [7:7] is the sub-list for extension extendee
-	0, // [0:7] is the sub-list for field type_name
+	6, // 5: molchuan.hub.v1.Event.node_removed:type_name -> molchuan.hub.v1.NodeRemoved
+	8, // 6: molchuan.hub.v1.NodeChanged.node:type_name -> molchuan.hub.v1.Node
+	9, // 7: molchuan.hub.v1.NodeEvent.event:type_name -> molchuan.node.v1.Event
+	0, // 8: molchuan.hub.v1.EventService.Watch:input_type -> molchuan.hub.v1.WatchRequest
+	1, // 9: molchuan.hub.v1.EventService.Watch:output_type -> molchuan.hub.v1.WatchResponse
+	9, // [9:10] is the sub-list for method output_type
+	8, // [8:9] is the sub-list for method input_type
+	8, // [8:8] is the sub-list for extension type_name
+	8, // [8:8] is the sub-list for extension extendee
+	0, // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_molchuan_hub_v1_event_proto_init() }
@@ -502,6 +567,7 @@ func file_molchuan_hub_v1_event_proto_init() {
 		(*Event_Node)(nil),
 		(*Event_NodeEvent)(nil),
 		(*Event_Heartbeat)(nil),
+		(*Event_NodeRemoved)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -509,7 +575,7 @@ func file_molchuan_hub_v1_event_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_molchuan_hub_v1_event_proto_rawDesc), len(file_molchuan_hub_v1_event_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   7,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

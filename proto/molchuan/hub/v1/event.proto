@@ -28,6 +28,7 @@ message Event {
     NodeChanged node = 11;
     NodeEvent node_event = 12;
     Heartbeat heartbeat = 13;
+    NodeRemoved node_removed = 14;
   }
 }
 
@@ -45,6 +46,10 @@ message Hello {
 
 message NodeChanged {
   Node node = 1;
+}
+
+message NodeRemoved {
+  string name = 1;
 }
 
 // NodeEvent relays an event of one node. A relayed node Hello with

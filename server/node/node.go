@@ -15,6 +15,7 @@ import (
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1/nodev1connect"
+	"github.com/1molchuan/1molchuan-code/server/internal/buildid"
 	"github.com/1molchuan/1molchuan-code/server/internal/eventlog"
 	"github.com/1molchuan/1molchuan-code/server/internal/version"
 	"github.com/1molchuan/1molchuan-code/server/node/driver"
@@ -30,6 +31,7 @@ const (
 )
 
 type Node struct {
+	stop       func()
 	info       *nodev1.NodeInfo
 	store      *store.Store
 	events     *eventlog.Log[*nodev1.Event]
@@ -37,14 +39,20 @@ type Node struct {
 	sessions   *session.Manager
 }
 
-// Open loads the node's state from dir.
-func Open(ctx context.Context, layout Layout) (*Node, error) {
+// Open loads the node's state from the layout. stop ends the daemon; the
+// Shutdown RPC calls it.
+func Open(ctx context.Context, layout Layout, stop func()) (*Node, error) {
+	info, err := nodeInfo()
+	if err != nil {
+		return nil, err
+	}
 	st, err := store.Open(layout.DB())
 	if err != nil {
 		return nil, err
 	}
 	n := &Node{
-		info:   nodeInfo(),
+		stop:   stop,
+		info:   info,
 		store:  st,
 		events: eventlog.New[*nodev1.Event](eventLimit, eventMaxAge),
 	}
@@ -89,7 +97,15 @@ func (n *Node) Close() error {
 	return n.store.Close()
 }
 
-func nodeInfo() *nodev1.NodeInfo {
+func nodeInfo() (*nodev1.NodeInfo, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	build, err := buildid.Of(exe)
+	if err != nil {
+		return nil, err
+	}
 	hostname, _ := os.Hostname()
 	home, _ := os.UserHomeDir()
 	return &nodev1.NodeInfo{
@@ -99,5 +115,6 @@ func nodeInfo() *nodev1.NodeInfo {
 		Arch:      runtime.GOARCH,
 		HomeDir:   home,
 		StartTime: timestamppb.Now(),
-	}
+		Build:     build,
+	}, nil
 }
