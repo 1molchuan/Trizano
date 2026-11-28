@@ -1,6 +1,6 @@
 # 1molchuan-code 技术路线
 
-> 状态：规划稿 v0.1（2026-11-28）。原始需求见 [demand.txt](demand.txt)，参考仓库调研见 [references.md](references.md)。
+> 状态：v0.2（2026-11-28），M1 已完成，按实现修订了 D2、D3、D9。原始需求见 [demand.txt](demand.txt)，参考仓库调研见 [references.md](references.md)。
 
 ## 1. 目标
 
@@ -71,15 +71,20 @@ hub 和 node 都是 Go 写的静态二进制（`CGO_ENABLED=0`）。
 
 ### D2 Protobuf 作为单一契约，用 Connect 承载
 
-- `proto/` 用 buf 管理，生成三端代码：Go（`connectrpc.com/connect`）、TS（`@connectrpc/connect-web` + `@bufbuild/protobuf`）、Kotlin（`connect-kotlin` + protobuf-kotlin）。
+- `proto/` 用 buf 管理，生成三端代码：Go（`connectrpc.com/connect/v2`，handler 直接收发 proto 消息）、TS（`@connectrpc/connect-web` + `@bufbuild/protobuf`）、Kotlin（`connect-kotlin` + protobuf-kotlin）。
 - 对外 API 用 Connect 协议：unary 加 server-streaming 在 HTTP/1.1 上也能跑，对浏览器和隧道友好。默认 JSON 编码，抓包可读；安卓可以切 binary。
 - 终端 I/O 走 WebSocket 二进制帧（`/v1/terminals/{id}/io`），因为浏览器不支持 Connect 双向流。帧格式借鉴 paseo：opcode 为 Output、Input、Resize、Snapshot。
 - hub 到 node 走 HTTP/2（h2c 跑在 ssh stdio 上），双向流可用，终端在这一段直接用 bidi stream。
 - 生成代码不手改。契约要变，只改 proto，并遵守 buf 的 breaking 检查。
 
-### D3 资源名路由
+### D3 按 URL 路径前缀路由到节点
 
-所有对象都用层级资源名：`nodes/{node}/workspaces/{ws}/sessions/{session}`、`nodes/{node}/terminals/{term}`。hub 的会话、工作区、终端、文件、git 服务按 `nodes/{node}` 前缀，把请求转给对应节点的 node API。hub 自己只实现授权、设备、节点管理和事件聚合，路由层是通用的，不为每个方法手写转发。
+- 契约分两层：
+  - `molchuan.node.v1`：节点自己的 API，资源名在节点内部，如 `sessions/{id}`、`workspaces/{id}`。
+  - `molchuan.hub.v1`：hub 自己的 API，包括节点列表、合并后的事件流，以及后续的授权和设备。
+- hub 把 `/nodes/{node}/<procedure>` 原样反向代理到该节点，只去掉路径前缀，不解码消息体，所以 unary、server-stream 和以后的接口都自动可用，路由层不随方法增加。
+- 客户端为每个节点建一个 base URL 为 `/nodes/{node}` 的 Connect transport。全局唯一的键是 (节点 id, 资源名)。
+- hub 的事件流用 `NodeEvent{node, event}` 包装节点事件，客户端由此知道每条事件属于哪个节点。
 
 ### D4 显示模型在 node 端归一化，客户端是薄渲染器
 
@@ -119,15 +124,17 @@ hub 和 node 都是 Go 写的静态二进制（`CGO_ENABLED=0`）。
 
 详见 §8。远程浏览器访问必须走 HTTPS 源，因为 WebAuthn 和 WebCrypto 只在 secure context 下可用。纯 IP 加端口映射的 http 不在支持范围内。
 
-### D9 Web UI fork t3code `v0.0.22`
+### D9 Web UI fork t3code `v0.0.22`，保留设计系统，重写业务组件
 
-- 基点：t3code `v0.0.22` = `f4c9418d40`（2026-05-04，1088 个文件，MIT）。它已经有多 provider 的驱动 UI、环境（environment）模型、配对 UI、ChatView、Sidebar、DiffPanel、终端抽屉，而移动端、relay、HttpApi 重构、orchestration v2 这些膨胀还没开始。
-- 导入方式：用 `git filter-repo` 只保留 `apps/web`，重命名到 `web/`，带历史并入本仓库（`--allow-unrelated-histories`）。这样保留了"从早期提交分支扩充"的能力，以后可以按路径 cherry-pick 上游修复。
-- 改造：
-  - 数据层换成生成的 Connect 客户端，加一层 store 适配。
-  - 组件骨架、布局、交互保持不变。
-  - 环境概念改造成"设备"。
-  - 删掉 marketing、托管配对、Clerk、桌面专属代码。
+- 基点：t3code `v0.0.22` = `f4c9418d40`（2026-05-04，MIT）。
+- 导入方式：`git subtree split --prefix=apps/web` 拆出 `apps/web` 的 824 个提交，再用 `git subtree add --prefix=web` 带历史并入（合并提交 `a6ebdf8`）。以后可以按路径从上游 cherry-pick。
+- 原计划是换掉数据层、保留业务组件。实际看过代码后改了策略：t3code 的业务组件直接依赖它自己的 orchestration 读模型（`ChatView.tsx` 138KB、`Sidebar.tsx` 125KB、`store.ts` 68KB，处处引用 `@t3tools/contracts` 的类型），给它们写适配层等于在前端重建一遍 t3code 的服务端模型。
+- 现在的做法：
+  - 保留：`components/ui/*` 原语（Base UI + shadcn 风格）、`index.css` 主题 token、侧栏布局与可拖拽宽度、主题切换。
+  - 重写：侧栏、新建会话页、会话时间线、Composer、权限卡片、工作区目录选择，按 t3code 的结构与样式实现，直接用我们的契约。
+  - 删除：t3code 的其余业务代码和品牌资源，都留在历史里可以找回。
+  - 换品牌：名称、图标、主色（青色 `oklch(0.52 0.1 200)`）、字体栈都换掉，不用 T3 的资源。
+- `web/LICENSE-t3code` 按 MIT 要求保留 t3code 的版权与许可声明。
 
 ### D10 桌面壳可选，放后期
 
@@ -350,8 +357,8 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 
 | 阶段 | 交付 | 验收 |
 |---|---|---|
-| M0 立项 | 需求、技术路线、参考调研、git 库 | 本提交 |
-| M1 骨架与契约 | buf 和 proto v1；Go 的 hub 与 node 骨架；本机 node 走 unix socket；`claude`、`codex` 驱动；导入 t3code web 并接上 Connect 数据层 | 在 Mac mini 浏览器里能对本机 node 新建 Claude/Codex 会话、对话、批准工具调用 |
+| M0 立项 ✅ | 需求、技术路线、参考调研、git 库 | `d8e6bd0` |
+| M1 骨架与契约 ✅ | buf 和 proto v1；Go 的 hub 与 node；本机 node 走 `attach` 加 unix socket；`claude`、`codex` 驱动；导入 t3code web 并重写业务组件 | 端到端测试和无头浏览器演练（用模拟 `claude` CLI）通过：新建会话、流式输出、批准工具调用、多轮对话。真实智能体需要目标机器上 CLI 已登录 |
 | M2 多机 | SSH 探测、安装、attach，节点监督与升级，终端（PTY bidi 加 WS），多节点侧栏 | 从面板添加一台 VPS，自动装好 node，在上面跑会话和终端 |
 | M3 授权与远程访问 | 身份密钥、配对审批、passkey、token、吊销、管理口；隧道接入文档 | 主力电脑经 HTTPS 隧道用 passkey 登录；吊销后立即断流 |
 | M4 多智能体 | `acp` 通用驱动（agy、gemini、opencode…），`tui` 驱动，智能体探测，模式/模型选择，计划与提问卡片 | 同一工作区里能分别启动 Claude、Codex、Antigravity 会话 |
