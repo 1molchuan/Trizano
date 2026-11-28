@@ -1,0 +1,42 @@
+# The versions ccd-android builds with, so the toolchain and most libraries
+# come from the same Gradle cache; connect-kotlin 0.9 is the last release on
+# Kotlin 2.2.
+[versions]
+agp = "8.13.2"
+kotlin = "2.2.21"
+coroutines = "1.10.2"
+compose = "1.9.4"
+material3 = "1.4.0"
+activityCompose = "1.11.0"
+biometric = "1.1.0"
+fragment = "1.8.9"
+coreKtx = "1.17.0"
+connect = "0.9.0"
+protobuf = "4.35.1"
+protobufPlugin = "0.9.6"
+markdown = "0.37.0"
+
+[libraries]
+kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
+compose-ui = { module = "androidx.compose.ui:ui", version.ref = "compose" }
+compose-foundation = { module = "androidx.compose.foundation:foundation", version.ref = "compose" }
+compose-material3 = { module = "androidx.compose.material3:material3", version.ref = "material3" }
+compose-icons = { module = "androidx.compose.material:material-icons-core", version = "1.7.8" }
+compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview", version.ref = "compose" }
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
+androidx-biometric = { module = "androidx.biometric:biometric", version.ref = "biometric" }
+androidx-fragment = { module = "androidx.fragment:fragment-ktx", version.ref = "fragment" }
+androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
+connect-okhttp = { module = "com.connectrpc:connect-kotlin-okhttp", version.ref = "connect" }
+connect-codegen = { module = "com.connectrpc:protoc-gen-connect-kotlin", version.ref = "connect" }
+connect-javalite = { module = "com.connectrpc:connect-kotlin-google-javalite-ext", version.ref = "connect" }
+protobuf-kotlin-lite = { module = "com.google.protobuf:protobuf-kotlin-lite", version.ref = "protobuf" }
+markdown-m3 = { module = "com.mikepenz:multiplatform-markdown-renderer-m3", version.ref = "markdown" }
+junit = { module = "junit:junit", version = "4.13.2" }
+
+[plugins]
+androidApplication = { id = "com.android.application", version.ref = "agp" }
+kotlinAndroid = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+composeCompiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+protobuf = { id = "com.google.protobuf", version.ref = "protobufPlugin" }

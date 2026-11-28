@@ -1,0 +1,163 @@
+package top.onemolchuan.code
+
+import com.connectrpc.getOrThrow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import molchuan.hub.v1.NodeState
+import molchuan.node.v1.Item
+import molchuan.node.v1.PromptState
+import molchuan.node.v1.SessionState
+import molchuan.node.v1.answerPromptRequest
+import molchuan.node.v1.createSessionRequest
+import molchuan.node.v1.createWorkspaceRequest
+import molchuan.hub.v1.listNodesRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import top.onemolchuan.code.auth.Account
+import top.onemolchuan.code.auth.Settings
+import top.onemolchuan.code.auth.Signer
+import top.onemolchuan.code.auth.Standing
+import top.onemolchuan.code.state.Store
+import top.onemolchuan.code.state.Stream
+import top.onemolchuan.code.state.timelineKey
+import java.io.File
+import java.net.ServerSocket
+import java.net.Socket
+import java.nio.file.Files
+import java.security.KeyPairGenerator
+import java.security.Signature
+import java.security.spec.ECGenParameterSpec
+
+/**
+ * Drives a real hub, built by `make build`, the way the app does: pairs a
+ * device key approved from the hub's command line, syncs, runs a session on
+ * the local node with a fake claude CLI, signs in again and is cut off when
+ * revoked.
+ */
+class HubContractTest {
+    private val repo = File("../..").canonicalFile
+    private val work = Files.createTempDirectory("molchuan-android").toFile()
+    private val port = ServerSocket(0).use { it.localPort }
+    private val url = "http://127.0.0.1:$port"
+    private lateinit var hub: Process
+
+    @Before
+    fun startHub() {
+        val fake = File(work, "fake").apply { mkdirs() }
+        run(File(repo, "server"), "/usr/local/go/bin/go", "build", "-o", File(fake, "claude").path, "./hub/testdata/fakeclaude")
+        hub = ProcessBuilder(
+            File(repo, "bin/molchuan").path, "--listen", "127.0.0.1:$port", "--data", File(work, "hub").path,
+            "--node-bin", File(repo, "bin/molchuan-node").path, "--node-root", File(work, "node").path,
+        ).apply {
+            environment()["PATH"] = "${fake.path}:${System.getenv("PATH")}"
+            environment()["SHELL"] = "/bin/sh"
+            redirectErrorStream(true)
+            redirectOutput(File(work, "hub.log"))
+        }.start()
+        repeat(100) {
+            if (runCatching { Socket("127.0.0.1", port).close() }.isSuccess) return
+            Thread.sleep(100)
+        }
+        error("hub did not start:\n${File(work, "hub.log").readText()}")
+    }
+
+    @After
+    fun stopHub() {
+        hub.destroy()
+        hub.waitFor()
+        // The node daemon outlives the hub, as it does on a real machine.
+        File(work, "node/run/node.lock").takeIf { it.exists() }?.readLines()?.firstOrNull()?.let { ProcessBuilder("kill", it.trim()).start().waitFor() }
+        work.deleteRecursively()
+    }
+
+    @Test
+    fun pairSyncRunSignInAgainAndRevoke() = runBlocking {
+        withTimeout(60_000) {
+            val account = Account(MemorySettings(), SoftwareKey())
+            var code = ""
+            account.pair(url, "JVM test", onCode = { code = it }, onProven = { molchuan("approve", code) })
+            val signedIn = account.standing.value as Standing.SignedIn
+            assertTrue(molchuan("devices").contains("JVM test"))
+
+            val store = Store(signedIn.hub)
+            val sync = launch { store.sync { account.refused(it) } }
+            store.state.first { it.stream == Stream.LIVE && it.nodes["local"]?.node?.state == NodeState.NODE_STATE_ONLINE }
+
+            val api = signedIn.hub.node("local")
+            val workspace = api.workspaces.createWorkspace(createWorkspaceRequest { path = File(work, "ws").apply { mkdirs() }.path }).getOrThrow().workspace
+            val session = api.sessions.createSession(createSessionRequest {
+                this.workspace = workspace.name
+                agent = "claude"
+                text = "please run it"
+            }).getOrThrow().session
+            store.loadTimeline("local", session.name)
+            val key = timelineKey("local", session.name)
+            val prompt = store.state.first { s ->
+                s.timelines[key]?.items.orEmpty().any { it.bodyCase == Item.BodyCase.PROMPT && it.prompt.state == PromptState.PROMPT_STATE_PENDING }
+            }.timelines[key]!!.items.first { it.bodyCase == Item.BodyCase.PROMPT }
+            api.sessions.answerPrompt(answerPromptRequest {
+                this.session = session.name
+                item = prompt.id
+                option = "allow"
+            }).getOrThrow()
+            val done = store.state.first { s ->
+                s.nodes["local"]?.sessions?.get(session.name)?.state == SessionState.SESSION_STATE_IDLE &&
+                    s.timelines[key]?.items.orEmpty().any { it.bodyCase == Item.BodyCase.TEXT && it.text.text == "echo: please run it" && !it.text.streaming }
+            }
+            assertEquals("please run it", done.timelines[key]!!.items.first { it.bodyCase == Item.BodyCase.USER }.user.text)
+
+            account.logout()
+            assertTrue(account.standing.value is Standing.Locked)
+            account.login()
+            val again = account.standing.value as Standing.SignedIn
+            assertEquals(1, again.hub.nodes.listNodes(listNodesRequest {}).getOrThrow().nodesList.size)
+
+            // The old store's token is gone; a fresh one syncs, and stops for good once the device is revoked.
+            sync.cancel()
+            val fresh = Store(again.hub)
+            val resync = launch { fresh.sync { account.refused(it) } }
+            fresh.state.first { it.stream == Stream.LIVE }
+            molchuan("revoke", again.device.removePrefix("devices/"))
+            resync.join()
+            assertTrue(account.standing.value is Standing.Locked)
+        }
+    }
+
+    private fun molchuan(vararg args: String): String {
+        val cmd = args.first()
+        return run(repo, File(repo, "bin/molchuan").path, cmd, "--data", File(work, "hub").path, *args.drop(1).toTypedArray())
+    }
+
+    private fun run(dir: File, vararg cmd: String): String {
+        val p = ProcessBuilder(*cmd).directory(dir).redirectErrorStream(true).start()
+        val out = p.inputStream.bufferedReader().readText()
+        check(p.waitFor() == 0) { "${cmd.joinToString(" ")}: $out" }
+        return out
+    }
+}
+
+private class MemorySettings : Settings {
+    private val values = mutableMapOf<String, String>()
+    override fun get(name: String) = values[name]
+    override fun set(name: String, value: String?) {
+        if (value == null) values.remove(name) else values[name] = value
+    }
+}
+
+/** A device key in memory, standing in for the Keystore's. */
+private class SoftwareKey : Signer {
+    private val pair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+    override fun publicKey(): ByteArray = pair.public.encoded
+    override suspend fun sign(message: ByteArray, reason: String): ByteArray =
+        Signature.getInstance("SHA256withECDSA").apply {
+            initSign(pair.private)
+            update(message)
+        }.sign()
+
+    override fun delete() {}
+}

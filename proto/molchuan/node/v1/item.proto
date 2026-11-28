@@ -5,6 +5,8 @@ package molchuan.node.v1;
 import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 
+option java_multiple_files = true;
+
 // Item is one entry of a session's timeline. Nodes normalize every agent's
 // output into items so clients only render them.
 message Item {

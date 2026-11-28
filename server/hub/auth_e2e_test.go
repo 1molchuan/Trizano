@@ -93,6 +93,24 @@ func TestDeviceAuth(t *testing.T) {
 		}
 	})
 
+	t.Run("an approval the device never collects leaves no device", func(t *testing.T) {
+		key := newKey(t)
+		start := startPairing(t, ctx, anon, key, "abandoned")
+		finishPairing(t, ctx, anon, key, start)
+		if _, err := th.admin.DecidePairing(ctx, &hubv1.DecidePairingRequest{Pairing: start.Code, Approve: true}); err != nil {
+			t.Fatal(err)
+		}
+		list, err := th.admin.ListDevices(ctx, &hubv1.ListDevicesRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range list.Devices {
+			if d.Title == "abandoned" {
+				t.Errorf("device %s joined before collecting its sign-in", d.Name)
+			}
+		}
+	})
+
 	key := newKey(t)
 	var phone *hubv1.Device
 	t.Run("the owner approves from the command line while the device waits", func(t *testing.T) {

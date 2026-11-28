@@ -8,6 +8,8 @@ import "molchuan/node/v1/session.proto";
 import "molchuan/node/v1/terminal.proto";
 import "molchuan/node/v1/workspace.proto";
 
+option java_multiple_files = true;
+
 // EventService streams every change on the node.
 service EventService {
   rpc Watch(WatchRequest) returns (stream WatchResponse);

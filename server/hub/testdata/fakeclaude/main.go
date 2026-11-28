@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 )
 
 var out = json.NewEncoder(os.Stdout)
@@ -37,8 +38,12 @@ func main() {
 	}
 }
 
+// run tells this process's ids apart from an earlier one's, as the real
+// CLI's are unique across runs of a resumed session.
+var run = time.Now().UnixNano()
+
 func reply(in *bufio.Scanner, turn int, text string) {
-	msgID := fmt.Sprintf("msg_%d", turn)
+	msgID := fmt.Sprintf("msg_%d_%d", run, turn)
 	emit(map[string]any{"type": "system", "subtype": "init", "session_id": "fake-session"})
 	stream := func(ev map[string]any) {
 		emit(map[string]any{"type": "stream_event", "parent_tool_use_id": nil, "event": ev})
@@ -50,10 +55,10 @@ func reply(in *bufio.Scanner, turn int, text string) {
 	assistant(msgID, map[string]any{"type": "text", "text": "echo: " + text})
 
 	if strings.Contains(text, "run") {
-		toolID := fmt.Sprintf("toolu_%d", turn)
+		toolID := fmt.Sprintf("toolu_%d_%d", run, turn)
 		input := map[string]any{"command": "echo hi"}
 		assistant(msgID, map[string]any{"type": "tool_use", "id": toolID, "name": "Bash", "input": input})
-		reqID := fmt.Sprintf("req_%d", turn)
+		reqID := fmt.Sprintf("req_%d_%d", run, turn)
 		emit(map[string]any{"type": "control_request", "request_id": reqID, "request": map[string]any{
 			"subtype": "can_use_tool", "tool_name": "Bash", "input": input, "tool_use_id": toolID,
 		}})

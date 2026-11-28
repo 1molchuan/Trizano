@@ -4,6 +4,8 @@ package molchuan.node.v1;
 
 import "google/protobuf/timestamp.proto";
 
+option java_multiple_files = true;
+
 // SystemService describes the node process itself.
 service SystemService {
   rpc GetInfo(GetInfoRequest) returns (GetInfoResponse);

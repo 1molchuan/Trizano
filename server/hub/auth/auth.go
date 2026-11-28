@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/go-webauthn/webauthn/webauthn"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -228,7 +229,7 @@ func (a *Auth) Wrap(next http.Handler, public func(path string) bool) http.Handl
 		}
 		device, err := a.device(info.token)
 		if err != nil {
-			writeError(w, err)
+			writeError(w, r, err)
 			return
 		}
 		ctx, cancel := context.WithCancel(context.WithValue(ctx, deviceKey{}, device))
@@ -289,16 +290,21 @@ func clientAddr(r *http.Request) string {
 	return host
 }
 
-// writeError answers in the Connect protocol's error format.
-func writeError(w http.ResponseWriter, err error) {
-	var ce *connect.Error
-	status, code, msg := http.StatusInternalServerError, "internal", err.Error()
-	if errors.As(err, &ce) && ce.Code() == connect.CodeUnauthenticated {
-		status, code, msg = http.StatusUnauthorized, "unauthenticated", ce.Message()
+var rpcErrors = connecthttp.NewErrorWriter()
+
+// writeError answers an RPC in its protocol's error format, so a streaming
+// call ends with an end-stream message a client reads as such, and anything
+// else with a plain status.
+func writeError(w http.ResponseWriter, r *http.Request, err error) {
+	if rpcErrors.IsSupported(r) {
+		rpcErrors.Write(w, r, err)
+		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	fmt.Fprintf(w, `{"code":%q,"message":%q}`, code, msg)
+	status := http.StatusInternalServerError
+	if connect.CodeOf(err) == connect.CodeUnauthenticated {
+		status = http.StatusUnauthorized
+	}
+	http.Error(w, err.Error(), status)
 }
 
 // SessionCookie keeps a token in the browser; an empty token clears it.

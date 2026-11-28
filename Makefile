@@ -1,6 +1,6 @@
 export PATH := /usr/local/go/bin:$(HOME)/go/bin:/opt/node24/bin:$(PATH)
 
-.PHONY: gen web dist build test dev dev-web clean
+.PHONY: gen web dist build test dev dev-web android android-test clean
 
 # Regenerate Go and TS code from proto/.
 gen:
@@ -39,6 +39,15 @@ dev: dist
 # Vite on 127.0.0.1:5733, proxying the API to the hub.
 dev-web:
 	pnpm --filter @molchuan/web dev
+
+# The Android client, shrunk like a release; needs ANDROID_HOME or
+# android/local.properties.
+android:
+	cd android && ./gradlew :app:assembleRelease
+
+# Drives the hub that `make build` made from the Android client's code.
+android-test: build
+	cd android && ./gradlew :app:testDebugUnitTest
 
 clean:
 	rm -rf bin server/hub/webui/dist

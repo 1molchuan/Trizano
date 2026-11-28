@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The hub is reached over https. Plain http is allowed for a hub on the
+     local network, a tailnet (already encrypted) or the emulator's host. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

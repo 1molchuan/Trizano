@@ -1,0 +1,208 @@
+package top.onemolchuan.code.state
+
+import com.connectrpc.Code
+import com.connectrpc.ConnectException
+import com.connectrpc.getOrThrow
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import molchuan.hub.v1.Event as HubEvent
+import molchuan.hub.v1.Node
+import molchuan.hub.v1.NodeState
+import molchuan.hub.v1.Pairing
+import molchuan.hub.v1.listNodesRequest
+import molchuan.hub.v1.listPairingsRequest
+import molchuan.hub.v1.watchRequest
+import molchuan.node.v1.Agent
+import molchuan.node.v1.Event as NodeEvent
+import molchuan.node.v1.Session
+import molchuan.node.v1.Workspace
+import molchuan.node.v1.getSessionViewRequest
+import molchuan.node.v1.listAgentsRequest
+import molchuan.node.v1.listSessionsRequest
+import molchuan.node.v1.listWorkspacesRequest
+import top.onemolchuan.code.net.Hub
+
+/** What the app knows about one node, all derived from the hub's API and event stream. */
+data class NodeData(
+    val node: Node,
+    val agents: List<Agent> = emptyList(),
+    val workspaces: Map<String, Workspace> = emptyMap(),
+    val sessions: Map<String, Session> = emptyMap(),
+)
+
+enum class Stream { CONNECTING, LIVE, RECONNECTING }
+
+data class AppState(
+    val stream: Stream = Stream.CONNECTING,
+    /** By node id, the last segment of the node's name, in the hub's order. */
+    val nodes: Map<String, NodeData> = emptyMap(),
+    /** Timelines of opened sessions, by timelineKey. */
+    val timelines: Map<String, Timeline> = emptyMap(),
+    /** Devices waiting for the owner to let them in. */
+    val pairings: List<Pairing> = emptyList(),
+)
+
+fun nodeIdOf(nodeName: String) = nodeName.removePrefix("nodes/")
+
+fun timelineKey(nodeId: String, sessionName: String) = "$nodeId/$sessionName"
+
+/**
+ * Keeps an AppState in step with the hub: one Watch stream for every node,
+ * resumed from the last seq after a reconnect, reloading whatever the hub or
+ * a node says it could not replay.
+ */
+class Store(private val hub: Hub) {
+    private val _state = MutableStateFlow(AppState())
+    val state: StateFlow<AppState> = _state.asStateFlow()
+
+    /** Syncs until cancelled; returns when the hub refuses the token. */
+    suspend fun sync(refused: (ConnectException) -> Unit) {
+        var since = 0L
+        var backoff = MIN_BACKOFF_MS
+        while (true) {
+            try {
+                val stream = hub.events.watch()
+                stream.sendAndClose(watchRequest { this.since = since }).getOrThrow()
+                for (res in stream.responseChannel()) {
+                    apply(res.event)
+                    since = res.event.seq
+                    backoff = MIN_BACKOFF_MS
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ConnectException) {
+                if (e.code == Code.UNAUTHENTICATED) return refused(e)
+            } catch (e: Exception) {
+                // A dropped connection: reconnect below.
+            }
+            _state.update { it.copy(stream = Stream.RECONNECTING) }
+            delay(backoff)
+            backoff = minOf(backoff * 2, MAX_BACKOFF_MS)
+        }
+    }
+
+    private suspend fun apply(ev: HubEvent) {
+        when (ev.kindCase) {
+            HubEvent.KindCase.HELLO -> {
+                if (!ev.hello.resumed) reloadAll()
+                _state.update { it.copy(stream = Stream.LIVE) }
+            }
+            HubEvent.KindCase.NODE -> nodeChanged(ev.node.node)
+            HubEvent.KindCase.NODE_EVENT -> applyNodeEvent(nodeIdOf(ev.nodeEvent.node), ev.nodeEvent.event)
+            HubEvent.KindCase.NODE_REMOVED -> nodeRemoved(nodeIdOf(ev.nodeRemoved.name))
+            HubEvent.KindCase.PAIRINGS -> _state.update { it.copy(pairings = ev.pairings.pairingsList) }
+            else -> {}
+        }
+    }
+
+    private suspend fun reloadAll() = coroutineScope {
+        val nodes = hub.nodes.listNodes(listNodesRequest {}).getOrThrow().nodesList
+        val pairings = hub.devices.listPairings(listPairingsRequest {}).getOrThrow().pairingsList
+        _state.update { s ->
+            s.copy(
+                pairings = pairings,
+                nodes = nodes.associate { n ->
+                    val id = nodeIdOf(n.name)
+                    id to (s.nodes[id]?.copy(node = n) ?: NodeData(n))
+                },
+            )
+        }
+        nodes.filter { it.state == NodeState.NODE_STATE_ONLINE }.forEach { launch { reloadNode(nodeIdOf(it.name)) } }
+    }
+
+    private fun nodeChanged(node: Node) {
+        val id = nodeIdOf(node.name)
+        _state.update { s -> s.copy(nodes = s.nodes + (id to (s.nodes[id]?.copy(node = node) ?: NodeData(node)))) }
+    }
+
+    private fun nodeRemoved(id: String) {
+        _state.update { s ->
+            s.copy(nodes = s.nodes - id, timelines = s.timelines.filterKeys { !it.startsWith("$id/") })
+        }
+    }
+
+    /** Replaces everything known about a node and its opened timelines. */
+    private suspend fun reloadNode(nodeId: String) {
+        val api = hub.node(nodeId)
+        val agents = api.agents.listAgents(listAgentsRequest {}).getOrThrow().agentsList
+        val workspaces = api.workspaces.listWorkspaces(listWorkspacesRequest {}).getOrThrow().workspacesList
+        val sessions = api.sessions.listSessions(listSessionsRequest {}).getOrThrow().sessionsList
+        updateNode(nodeId) {
+            it.copy(
+                agents = agents,
+                workspaces = workspaces.associateBy { w -> w.name },
+                sessions = sessions.associateBy { x -> x.name },
+            )
+        }
+        val prefix = "$nodeId/"
+        _state.value.timelines.keys.filter { it.startsWith(prefix) }.forEach { loadTimeline(nodeId, it.removePrefix(prefix)) }
+    }
+
+    /** Fetches a session's whole timeline, which the event stream then keeps current. */
+    suspend fun loadTimeline(nodeId: String, sessionName: String) {
+        val view = hub.node(nodeId).sessions.getSessionView(getSessionViewRequest { name = sessionName }).getOrThrow()
+        _state.update { s ->
+            s.copy(
+                timelines = s.timelines + (timelineKey(nodeId, sessionName) to Timeline(view.session.rev, view.itemsList)),
+                nodes = s.nodes.withSession(nodeId, view.session),
+            )
+        }
+    }
+
+    /** Stops keeping a timeline current. */
+    fun closeTimeline(nodeId: String, sessionName: String) {
+        _state.update { s -> s.copy(timelines = s.timelines - timelineKey(nodeId, sessionName)) }
+    }
+
+    private suspend fun applyNodeEvent(nodeId: String, ev: NodeEvent) {
+        when (ev.kindCase) {
+            NodeEvent.KindCase.HELLO -> if (!ev.hello.resumed) reloadNode(nodeId)
+            NodeEvent.KindCase.WORKSPACE -> updateNode(nodeId) { it.copy(workspaces = it.workspaces + (ev.workspace.workspace.name to ev.workspace.workspace)) }
+            NodeEvent.KindCase.WORKSPACE_REMOVED -> updateNode(nodeId) { it.copy(workspaces = it.workspaces - ev.workspaceRemoved.name) }
+            NodeEvent.KindCase.SESSION -> _state.update { s -> s.copy(nodes = s.nodes.withSession(nodeId, ev.session.session)) }
+            NodeEvent.KindCase.SESSION_REMOVED -> _state.update { s ->
+                val held = s.nodes[nodeId]
+                s.copy(
+                    timelines = s.timelines - timelineKey(nodeId, ev.sessionRemoved.name),
+                    nodes = if (held == null) s.nodes else s.nodes + (nodeId to held.copy(sessions = held.sessions - ev.sessionRemoved.name)),
+                )
+            }
+            NodeEvent.KindCase.AGENTS -> updateNode(nodeId) { it.copy(agents = ev.agents.agentsList) }
+            NodeEvent.KindCase.ITEMS -> stepTimeline(nodeId, ev.items.session) { it.apply(ev.items) }
+            NodeEvent.KindCase.DELTA -> stepTimeline(nodeId, ev.delta.session) { it.apply(ev.delta) }
+            else -> {}
+        }
+    }
+
+    private fun updateNode(nodeId: String, f: (NodeData) -> NodeData) {
+        _state.update { s -> s.nodes[nodeId]?.let { s.copy(nodes = s.nodes + (nodeId to f(it))) } ?: s }
+    }
+
+    /** Applies a timeline event to an opened timeline; unopened sessions have none to update. */
+    private suspend fun stepTimeline(nodeId: String, sessionName: String, step: (Timeline) -> Step) {
+        val key = timelineKey(nodeId, sessionName)
+        val timeline = _state.value.timelines[key] ?: return
+        when (val next = step(timeline)) {
+            Step.Stale -> {}
+            Step.Gap -> loadTimeline(nodeId, sessionName)
+            is Step.Next -> _state.update { it.copy(timelines = it.timelines + (key to next.timeline)) }
+        }
+    }
+
+    private fun Map<String, NodeData>.withSession(nodeId: String, session: Session): Map<String, NodeData> {
+        val held = this[nodeId] ?: return this
+        if (!newer(held.sessions[session.name], session)) return this
+        return this + (nodeId to held.copy(sessions = held.sessions + (session.name to session)))
+    }
+
+    private companion object {
+        const val MIN_BACKOFF_MS = 1_000L
+        const val MAX_BACKOFF_MS = 10_000L
+    }
+}

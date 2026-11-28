@@ -4,6 +4,8 @@ package molchuan.node.v1;
 
 import "google/protobuf/timestamp.proto";
 
+option java_multiple_files = true;
+
 // TerminalService runs shells in workspaces. A terminal lives in the node
 // daemon until it is killed, its shell exits or the daemon stops; any number
 // of clients can attach to it at once.

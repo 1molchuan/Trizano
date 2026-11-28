@@ -4,6 +4,8 @@ package molchuan.hub.v1;
 
 import "molchuan/node/v1/system.proto";
 
+option java_multiple_files = true;
+
 // NodeService manages the machines the hub drives.
 //
 // Each node's own API (molchuan.node.v1) is served by the hub under the

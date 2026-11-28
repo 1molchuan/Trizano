@@ -204,13 +204,26 @@ hub 公共 API（v1）的核心方法：
 
 ### 4.5 Android（`android/`）
 
-- Kotlin 加 Jetpack Compose，不用 WebView。工程结构参考 ccd-android 的 `app/`：
-  - `shared` 放 AppModel、网络层、Parts/Prompts/Streaming 等渲染组件。
-  - `androidApp` 放平台层、前台服务、通知里的批准/拒绝。
-  - 保留 JVM target，用于无头截图测试。
-- 网络层用 `connect-kotlin`（OkHttp）调用生成的客户端。事件流用 server-stream，处理与 Web 相同的 `seq`/`rev`。
-- 授权用 Keystore 的 P-256 设备密钥，每次签名过 BiometricPrompt（`BIOMETRIC_STRONG | DEVICE_CREDENTIAL`），token 用 Keystore 的 AES-GCM 加密存储。
-- 用户的华为机没有 GMS，所以不依赖 FCM 和 passkey。后台通知靠前台服务保持事件流。
+- Kotlin 加 Jetpack Compose，不用 WebView。单个 `app` 模块，包 `top.onemolchuan.code`，minSdk 31（主人的 HarmonyOS 4.3 等于 Android 12）。
+  - AGP、Kotlin、Compose 的版本和 ccd-android 一致，构建时尽量复用同一份 Gradle 缓存。
+- 契约：Gradle 的 protobuf 插件直接从仓库的 `proto/` 生成 java-lite、kotlin-lite 和 connect-kotlin 客户端，与 Go、TS 同源。生成器 `protoc-gen-connect-kotlin` 是一个自带依赖的 jar，经单独的 Gradle 配置解析后按路径交给插件。connect-kotlin 用 0.9.0，这是基于 Kotlin 2.2 的最后一个版本。
+- 网络层（`net/Hub`）：OkHttp 加 protobuf 二进制编码，token 由拦截器加在 `Authorization` 上。
+  - 普通调用读超时 40 秒，容得下 25 秒的配对长轮询；事件流读超时 45 秒，hub 每 15 秒有心跳，超时就说明连接已死。
+  - connect-kotlin 默认给每次调用 10 秒期限，已关掉，否则事件流和长轮询都会被它截断。
+- 账户（`auth/Account`）：
+  - Hello 验签，并钉住配对时 hub 的公钥。
+  - 设备密钥配对，签名前要过指纹或锁屏；token 失效后用设备密钥重新登录。
+  - hub 拒绝 token 时退回"需要登录"。
+  - 签名和存储都是接口：`DeviceKey`（Keystore，BiometricPrompt）和 `SecureStore`（Keystore AES-GCM 加密的 SharedPreferences）是手机上的实现。
+- 同步（`state/Store`）：Web 端 `sync.ts` 和 `timeline.ts` 的直接移植。只在 App 处于前台（`STARTED`）时保持事件流，按 `seq` 续传，按 `rev` 合并时间线，有缺口就重载。
+- 界面：
+  - 首页：机器、工作区、会话，以及待批准的配对卡片。
+  - 会话页：Markdown 回复、可展开的工具调用和 diff、批准卡片、待办、输入框、模型和模式切换。
+  - 新建会话页、设备与登录页。
+  - 配色与 Web 一致，跟随系统深浅色。
+- release 构建开启 R8 缩减，约 5MB。connect-kotlin 通过反射调用消息类的 `getDefaultInstance`，所以 `proguard-rules.pro` 要保留它，否则事件流一条也解不出来。
+- 尚未做：前台服务与通知（含通知里的批准/拒绝）、终端、添加工作区。
+- 用户的华为机没有 GMS，所以不依赖 FCM 和 passkey。后台通知将来靠前台服务保持事件流。
 
 ### 4.6 关于"暴露 Electron 前端到 web 端口"
 
@@ -313,7 +326,7 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 | 环节 | 设计 |
 |---|---|
 | hub 身份 | P-256 密钥，存在 `<data>/identity.pem`（PKCS#8，0600）。`instanceId = sha256(spki)` 的前 16 个十六进制位。客户端配对时钉住公钥，此后每次连接先做 `Hello`：hub 签 `molchuan-hello-v1\n{base64url nonce}\n{ts}`，客户端验签通过才发送 token。所以地址和域名可以随便换，不用重新配对 |
-| 配对 | `StartPairing{title, passkey 或 device_key}` 返回配对 id、6 位码和证明要求（passkey 的创建参数，或设备密钥要签的 challenge）；`FinishPairing` 交上证明；主人在已登录设备的批准卡片或 hub 上的 `molchuan approve <code>` 核对码后批准；客户端用 `AwaitPairing` 长轮询（每次最多 25 秒），批准后直接拿到 token。只有交过证明的配对能被批准。限制：3 分钟有效，同时最多 3 个待处理，10 分钟内最多发起 10 次 |
+| 配对 | `StartPairing{title, passkey 或 device_key}` 返回配对 id、6 位码和证明要求（passkey 的创建参数，或设备密钥要签的 challenge）；`FinishPairing` 交上证明；主人在已登录设备的批准卡片或 hub 上的 `molchuan approve <code>` 核对码后批准；客户端用 `AwaitPairing` 长轮询（每次最多 25 秒），批准后直接拿到 token。只有交过证明的配对能被批准。设备在取走登录的那一刻才入库，批准了却没取走的配对不留痕迹。限制：3 分钟有效，同时最多 3 个待处理，10 分钟内最多发起 10 次 |
 | 首台设备 | 和其他设备一样配对，由主人在 Mac mini 上运行 `molchuan approve <code>` 批准。hub 日志会打印待批准的码和这条命令。不设免审批的引导码 |
 | 浏览器 | WebAuthn passkey，要求 user verification 和 resident key，由平台认证器完成指纹、Touch ID、Windows Hello 验证。每个 passkey 单独算一台设备，user handle 就是设备 id，登录用可发现凭据，不需要先输入用户名。rpId 取 origin 的主机名；允许的 origin 由 `--origin` 配置，默认只有 `http://localhost:<port>`。IP 地址不能做 rpId，所以本机要用 localhost 打开 |
 | 安卓 | Keystore secp256r1 密钥，`setUserAuthenticationParameters(0, BIOMETRIC_STRONG or DEVICE_CREDENTIAL)`，每次登录签名都走 BiometricPrompt 的 CryptoObject。配对签 `molchuan-pair-v1\n{pairing}\n{base64url challenge}`，登录签 `molchuan-login-v1\n{login}\n{base64url challenge}` |
@@ -373,7 +386,7 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 | M2 多机 ✅ | SSH 探测、安装、attach，节点监督与升级，多节点侧栏，添加/移除机器；终端（node 上的 PTY，hub 把 WS 桥接到 bidi 流，Web 端 xterm 抽屉） | 已通过：用临时 sshd 的端到端测试和浏览器演练，覆盖添加机器、自动安装、远端会话、换构建后自动替换守护进程且会话保留。终端的端到端测试经 hub 的 WS 驱动真实 shell，覆盖命令执行、resize、第二个客户端的快照、退出码、关闭，以及未登录和跨站 Origin 被拒；浏览器演练覆盖多标签、切换恢复、收起再打开、shell 退出 |
 | M3 授权 ✅（隧道实测待做） | 身份密钥与 Hello 签名，配对审批（Web 卡片和 CLI），passkey 与设备密钥登录，token 与 cookie，吊销断流，管理 socket，Web 登录/配对/设备管理界面 | 已通过：Go 端到端测试走完设备密钥的整套流程（验签 Hello、CLI 批准、再次登录、cookie、吊销断流、退出）；无头 Chromium 用虚拟认证器演练两个浏览器的 passkey 配对、浏览器内批准、吊销与重新登录。经真实 HTTPS 隧道登录还没实测 |
 | M4 多智能体（ACP 已完成） | `acp` 通用驱动（Antigravity、Gemini CLI、OpenCode、Copilot），智能体探测，按会话协商的模型/模式；`tui` 驱动和提问卡片待做 | ACP 的 fixture 测试通过；用本机 OpenCode 的免费模型实测过一轮完整对话 |
-| M5 Android | Kotlin Compose 客户端，设备密钥加指纹，前台服务，通知内批准/拒绝 | 手机配对后看到全部设备和会话，与浏览器实时同步 |
+| M5 Android（通知未做） | Kotlin Compose 客户端：设备密钥加指纹配对与登录，Hello 钉住 hub 公钥，事件流同步，会话浏览与对话，批准工具调用，新建会话，批准其他设备的配对，设备管理；前台服务和通知内批准/拒绝待做 | 已通过：JVM 契约测试用 Kotlin 客户端驱动真实 hub（软件密钥配对后由 CLI 批准、同步、会话与批准、退出再登录、吊销后停止同步）；模拟器实测 debug 和 R8 缩减后的 release 包，覆盖指纹/锁屏配对、长轮询超过 25 秒后批准、浏览与回应、发消息、新建会话、批准另一台设备、深色模式 |
 | M6 打磨 | observe 模式、worktree、Diff 面板、git 操作、桌面壳（可选）、版本回收 | 按需排期 |
 
 ## 13. 风险

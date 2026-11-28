@@ -2,7 +2,7 @@
 
 多设备、多会话、多智能体的统一管理面板。常开的 Mac mini 作为中枢，经 SSH 管理各台 VPS 上的 Claude Code、Codex、Antigravity 等智能体；用户通过浏览器或 Kotlin 原生安卓客户端远程操作，各端实时同步。
 
-当前状态：本机与 SSH 多机节点、Claude / Codex / ACP（Antigravity、Gemini CLI、OpenCode、Copilot）驱动、Web 面板与终端、设备配对与 passkey 登录已可用。`tui` 驱动和安卓客户端尚未开始，进度见[里程碑](docs/tech-route.md#12-里程碑)。
+当前状态：本机与 SSH 多机节点、Claude / Codex / ACP（Antigravity、Gemini CLI、OpenCode、Copilot）驱动、Web 面板与终端、设备配对与 passkey 登录、Kotlin 原生安卓客户端已可用。安卓通知和 `tui` 驱动尚未开始，进度见[里程碑](docs/tech-route.md#12-里程碑)。
 
 ![会话界面](docs/screenshots/m1-session.png)
 
@@ -22,6 +22,7 @@
 | `server/node/driver/*` | Go | 智能体驱动：`claude`（stream-json 控制协议）、`codex`（app-server JSON-RPC）、`acp`（Agent Client Protocol） |
 | `server/node/terminal` | Go | 终端：PTY 上的登录 shell，快照加实时输出，多客户端同时接入 |
 | `server/hub/auth` | Go | 授权：hub 身份密钥、设备配对审批、passkey 与设备密钥登录、token、吊销 |
+| `android/` | Kotlin / Compose | 安卓原生客户端：设备密钥加指纹登录，同步、会话、批准、设备管理 |
 | `web/` | TypeScript / React | Web 客户端，fork 自 t3code `v0.0.22`，保留其设计系统 |
 | `packages/proto-ts` | TypeScript | 生成的 TS 契约代码 |
 
@@ -72,6 +73,26 @@ bin/molchuan --origin https://code.example.com
 ```
 
 智能体用的是各台机器上已安装、已登录的 `claude`、`codex`、`agy`、`gemini`、`opencode`、`copilot` 命令。
+
+## 安卓客户端
+
+依赖：JDK 17、Android SDK（设置 `ANDROID_HOME`，或在 `android/local.properties` 写 `sdk.dir`）。构建开启 R8 缩减的安装包，输出 `android/app/build/outputs/apk/release/app-release.apk`：
+
+```bash
+make android
+```
+
+App 里填 hub 的对外地址（如 `https://code.example.com`），用指纹或锁屏确认后会显示 6 位码，在 hub 上批准：
+
+```bash
+bin/molchuan approve 123456
+```
+
+用 Kotlin 客户端驱动真实 hub 的契约测试（先 `make build`）：
+
+```bash
+make android-test
+```
 
 ## 参考仓库
 

@@ -6,6 +6,8 @@ import "molchuan/hub/v1/auth.proto";
 import "molchuan/hub/v1/node.proto";
 import "molchuan/node/v1/event.proto";
 
+option java_multiple_files = true;
+
 // EventService merges every node's event stream into one, so a client
 // needs a single long-lived stream however many nodes there are.
 service EventService {

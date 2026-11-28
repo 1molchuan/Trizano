@@ -185,6 +185,7 @@ func (a *Auth) FinishPairing(req *hubv1.FinishPairingRequest, info requestInfo) 
 }
 
 // DecidePairing lets the owner approve or deny a pairing, named by id or code.
+// An approved device joins once it collects its sign-in with AwaitPairing.
 func (a *Auth) DecidePairing(ref string, approve bool) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -218,9 +219,6 @@ func (a *Auth) DecidePairing(ref string, approve bool) error {
 			return err
 		}
 		p.device.Credential = cred
-	}
-	if err := a.store.AddDevice(p.device); err != nil {
-		return err
 	}
 	p.state = hubv1.PairingState_PAIRING_STATE_APPROVED
 	p.expires = now.Add(pairingTTL)
@@ -256,6 +254,11 @@ func (a *Auth) AwaitPairing(done <-chan struct{}, id string) (*hubv1.AwaitPairin
 	res := &hubv1.AwaitPairingResponse{State: p.state}
 	switch p.state {
 	case hubv1.PairingState_PAIRING_STATE_APPROVED:
+		// The device joins when it collects its sign-in, so an approval it
+		// never collects leaves nothing behind.
+		if err := a.store.AddDevice(p.device); err != nil {
+			return nil, err
+		}
 		signIn, err := a.issue(p.device)
 		if err != nil {
 			return nil, err
