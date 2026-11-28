@@ -18,14 +18,17 @@ import (
 // Registry holds the hub's nodes and proxies their APIs.
 type Registry struct {
 	publish func(*hubv1.Event)
+	// originPatterns are the hosts, besides the request's own, that browsers
+	// may open terminal WebSockets from.
+	originPatterns []string
 
 	mu    sync.Mutex
 	nodes map[string]*Node
 	order []string
 }
 
-func NewRegistry(publish func(*hubv1.Event)) *Registry {
-	return &Registry{publish: publish, nodes: make(map[string]*Node)}
+func NewRegistry(publish func(*hubv1.Event), originPatterns []string) *Registry {
+	return &Registry{publish: publish, originPatterns: originPatterns, nodes: make(map[string]*Node)}
 }
 
 // Add registers a node and keeps it connected until ctx ends or the node is removed.
@@ -106,14 +109,18 @@ func (r *Registry) List() []*hubv1.Node {
 const proxyPrefix = "/nodes/"
 
 // ServeHTTP proxies /nodes/{node}/{procedure} to that node's API, unchanged
-// but for the path. Mount it at "/nodes/".
+// but for the path, and bridges terminal WebSockets. Mount it at "/nodes/".
 func (r *Registry) ServeHTTP(w http.ResponseWriter, req *http.Request) {
-	id, _, _ := strings.Cut(strings.TrimPrefix(req.URL.Path, proxyPrefix), "/")
+	id, procedure, _ := strings.Cut(strings.TrimPrefix(req.URL.Path, proxyPrefix), "/")
 	r.mu.Lock()
 	n, ok := r.nodes[id]
 	r.mu.Unlock()
 	if !ok {
 		writeError(w, http.StatusNotFound, "not_found", "no node "+id)
+		return
+	}
+	if "/"+procedure == attachProcedure && strings.EqualFold(req.Header.Get("Upgrade"), "websocket") {
+		n.attachTerminal(w, req, r.originPatterns)
 		return
 	}
 	n.proxy.ServeHTTP(w, req)

@@ -24,6 +24,7 @@ import (
 	"github.com/1molchuan/1molchuan-code/server/node/driver/codex"
 	"github.com/1molchuan/1molchuan-code/server/node/session"
 	"github.com/1molchuan/1molchuan-code/server/node/store"
+	"github.com/1molchuan/1molchuan-code/server/node/terminal"
 )
 
 const (
@@ -38,6 +39,7 @@ type Node struct {
 	events     *eventlog.Log[*nodev1.Event]
 	workspaces *workspaces
 	sessions   *session.Manager
+	terminals  *terminal.Manager
 }
 
 // Open loads the node's state from the layout. stop ends the daemon; the
@@ -57,6 +59,7 @@ func Open(ctx context.Context, layout Layout, stop func()) (*Node, error) {
 		store:  st,
 		events: eventlog.New[*nodev1.Event](eventLimit, eventMaxAge),
 	}
+	n.terminals = terminal.NewManager(n.publish)
 	if n.workspaces, err = loadWorkspaces(st, n.publish); err != nil {
 		st.Close()
 		return nil, err
@@ -91,14 +94,16 @@ func (n *Node) Handler() http.Handler {
 	nodev1connect.RegisterAgentServiceHandler(server, agentService{n})
 	nodev1connect.RegisterWorkspaceServiceHandler(server, workspaceService{n})
 	nodev1connect.RegisterSessionServiceHandler(server, sessionService{n})
+	nodev1connect.RegisterTerminalServiceHandler(server, terminalService{n})
 	nodev1connect.RegisterEventServiceHandler(server, eventService{n})
 	mux := http.NewServeMux()
 	connecthttp.Mount(mux, server)
 	return mux
 }
 
-// Close stops every agent process and closes the store.
+// Close stops every agent process and terminal and closes the store.
 func (n *Node) Close() error {
+	n.terminals.Close()
 	n.sessions.Close()
 	return n.store.Close()
 }

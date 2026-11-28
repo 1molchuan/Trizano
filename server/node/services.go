@@ -11,7 +11,7 @@ import (
 )
 
 // The Connect handlers of the node API. They only translate requests; the
-// behavior lives in workspaces and session.Manager.
+// behavior lives in workspaces, session.Manager and terminal.Manager.
 
 type systemService struct{ n *Node }
 
@@ -51,6 +51,9 @@ func (s workspaceService) CreateWorkspace(ctx context.Context, req *nodev1.Creat
 func (s workspaceService) DeleteWorkspace(ctx context.Context, req *nodev1.DeleteWorkspaceRequest) (*nodev1.DeleteWorkspaceResponse, error) {
 	if s.n.sessions.InWorkspace(req.Name) {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, "工作区里还有会话")
+	}
+	if s.n.terminals.InWorkspace(req.Name) {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "工作区里还有终端")
 	}
 	return &nodev1.DeleteWorkspaceResponse{}, s.n.workspaces.delete(req.Name)
 }
@@ -147,6 +150,82 @@ func (s eventService) Watch(ctx context.Context, req *nodev1.WatchRequest, strea
 			}
 		case <-sub.Done():
 			return connect.NewError(connect.CodeUnavailable, sub.Err().Error())
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+type terminalService struct{ n *Node }
+
+func (s terminalService) ListTerminals(ctx context.Context, _ *nodev1.ListTerminalsRequest) (*nodev1.ListTerminalsResponse, error) {
+	return &nodev1.ListTerminalsResponse{Terminals: s.n.terminals.List()}, nil
+}
+
+func (s terminalService) CreateTerminal(ctx context.Context, req *nodev1.CreateTerminalRequest) (*nodev1.CreateTerminalResponse, error) {
+	dir, err := s.n.workspaces.Path(req.Workspace)
+	if err != nil {
+		return nil, err
+	}
+	t, err := s.n.terminals.Create(req.Workspace, dir, req.Size)
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.CreateTerminalResponse{Terminal: t}, nil
+}
+
+func (s terminalService) KillTerminal(ctx context.Context, req *nodev1.KillTerminalRequest) (*nodev1.KillTerminalResponse, error) {
+	return &nodev1.KillTerminalResponse{}, s.n.terminals.Kill(req.Name)
+}
+
+func (s terminalService) AttachTerminal(ctx context.Context, stream nodev1connect.TerminalServiceAttachTerminalServerStream) error {
+	first, err := stream.Receive()
+	if err != nil {
+		return err
+	}
+	start := first.GetStart()
+	if start == nil {
+		return connect.NewError(connect.CodeInvalidArgument, "the first request must name the terminal")
+	}
+	t, err := s.n.terminals.Get(start.Name)
+	if err != nil {
+		return err
+	}
+	if start.Size != nil {
+		t.Resize(start.Size)
+	}
+	snapshot, out, detach := t.Attach()
+	defer detach()
+	if err := stream.Send(&nodev1.AttachTerminalResponse{Kind: &nodev1.AttachTerminalResponse_Snapshot{Snapshot: snapshot}}); err != nil {
+		return err
+	}
+	go func() {
+		for {
+			req, err := stream.Receive()
+			if err != nil {
+				return
+			}
+			switch kind := req.Kind.(type) {
+			case *nodev1.AttachTerminalRequest_Input:
+				t.Write(kind.Input)
+			case *nodev1.AttachTerminalRequest_Resize:
+				t.Resize(kind.Resize)
+			}
+		}
+	}()
+	for {
+		select {
+		case chunk, ok := <-out:
+			if !ok {
+				exited, code := t.Exited()
+				if !exited {
+					return connect.NewError(connect.CodeResourceExhausted, "the client fell behind the terminal's output")
+				}
+				return stream.Send(&nodev1.AttachTerminalResponse{Kind: &nodev1.AttachTerminalResponse_Exited{Exited: &nodev1.TerminalExited{ExitCode: code}}})
+			}
+			if err := stream.Send(&nodev1.AttachTerminalResponse{Kind: &nodev1.AttachTerminalResponse_Output{Output: chunk}}); err != nil {
+				return err
+			}
 		case <-ctx.Done():
 			return ctx.Err()
 		}

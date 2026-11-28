@@ -86,7 +86,7 @@ async function reloadAll() {
 }
 
 function emptyNodeData(node: Node): NodeData {
-  return { node, agents: [], workspaces: {}, sessions: {} };
+  return { node, agents: [], workspaces: {}, sessions: {}, terminals: {} };
 }
 
 function nodeChanged(node: Node) {
@@ -108,10 +108,11 @@ function nodeRemoved(id: string) {
 /** Replaces everything known about a node and its opened timelines. */
 export async function reloadNode(nodeId: string) {
   const api = nodeApi(nodeId);
-  const [agents, workspaces, sessions] = await Promise.all([
+  const [agents, workspaces, sessions, terminals] = await Promise.all([
     api.agents.listAgents({}),
     api.workspaces.listWorkspaces({}),
     api.sessions.listSessions({}),
+    api.terminals.listTerminals({}),
   ]);
   useAppStore.setState((s) => {
     const held = s.nodes[nodeId]!;
@@ -123,6 +124,7 @@ export async function reloadNode(nodeId: string) {
           agents: agents.agents,
           workspaces: Object.fromEntries(workspaces.workspaces.map((w) => [w.name, w])),
           sessions: Object.fromEntries(sessions.sessions.map((x) => [x.name, x])),
+          terminals: Object.fromEntries(terminals.terminals.map((t) => [t.name, t])),
         },
       },
     };
@@ -180,6 +182,18 @@ async function applyNodeEvent(nodeId: string, ev: NodeEvent) {
       return;
     case "agents":
       updateNode(nodeId, (n) => ({ ...n, agents: kind.value.agents }));
+      return;
+    case "terminal":
+      updateNode(nodeId, (n) => ({
+        ...n,
+        terminals: { ...n.terminals, [kind.value.terminal!.name]: kind.value.terminal! },
+      }));
+      return;
+    case "terminalRemoved":
+      updateNode(nodeId, (n) => {
+        const { [kind.value.name]: _, ...terminals } = n.terminals;
+        return { ...n, terminals };
+      });
       return;
     case "items":
       await stepTimeline(nodeId, kind.value.session, (t) => applyItems(t, kind.value));

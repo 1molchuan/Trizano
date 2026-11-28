@@ -1,0 +1,95 @@
+syntax = "proto3";
+
+package molchuan.node.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// TerminalService runs shells in workspaces. A terminal lives in the node
+// daemon until it is killed, its shell exits or the daemon stops; any number
+// of clients can attach to it at once.
+service TerminalService {
+  rpc ListTerminals(ListTerminalsRequest) returns (ListTerminalsResponse);
+  rpc CreateTerminal(CreateTerminalRequest) returns (CreateTerminalResponse);
+  // Ends the terminal's shell and forgets the terminal.
+  rpc KillTerminal(KillTerminalRequest) returns (KillTerminalResponse);
+  // Streams a terminal's output and takes its input. The first request names
+  // the terminal; the first response is its recent output. Browsers reach it
+  // through the hub as a WebSocket at the same path, carrying each request
+  // and response as one binary message in the protobuf encoding.
+  rpc AttachTerminal(stream AttachTerminalRequest) returns (stream AttachTerminalResponse);
+}
+
+message Terminal {
+  // Resource name: "terminals/{terminal}".
+  string name = 1;
+  string workspace = 2;
+  // The shell, e.g. "zsh".
+  string title = 3;
+  TerminalState state = 4;
+  // Set once state is TERMINAL_STATE_EXITED.
+  int32 exit_code = 5;
+  google.protobuf.Timestamp create_time = 6;
+}
+
+enum TerminalState {
+  TERMINAL_STATE_UNSPECIFIED = 0;
+  TERMINAL_STATE_RUNNING = 1;
+  // The shell exited; the terminal keeps its output until it is killed.
+  TERMINAL_STATE_EXITED = 2;
+}
+
+message TerminalSize {
+  uint32 cols = 1;
+  uint32 rows = 2;
+}
+
+message ListTerminalsRequest {}
+
+message ListTerminalsResponse {
+  repeated Terminal terminals = 1;
+}
+
+message CreateTerminalRequest {
+  string workspace = 1;
+  TerminalSize size = 2;
+}
+
+message CreateTerminalResponse {
+  Terminal terminal = 1;
+}
+
+message KillTerminalRequest {
+  string name = 1;
+}
+
+message KillTerminalResponse {}
+
+message AttachTerminalRequest {
+  oneof kind {
+    // The first request.
+    AttachTerminalStart start = 1;
+    bytes input = 2;
+    // The terminal takes the size of the client that resized it last.
+    TerminalSize resize = 3;
+  }
+}
+
+message AttachTerminalStart {
+  string name = 1;
+  TerminalSize size = 2;
+}
+
+message AttachTerminalResponse {
+  oneof kind {
+    // The first response: the terminal's recent output, to write into an
+    // empty screen.
+    bytes snapshot = 1;
+    bytes output = 2;
+    // The last response, once the shell exited.
+    TerminalExited exited = 3;
+  }
+}
+
+message TerminalExited {
+  int32 exit_code = 1;
+}

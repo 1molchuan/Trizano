@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -92,7 +93,15 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	if h.auth, err = auth.New(filepath.Join(cfg.DataDir, "identity.pem"), st, cfg.Origins, h.publish); err != nil {
 		return nil, err
 	}
-	h.nodes = nodes.NewRegistry(h.publish)
+	var originHosts []string
+	for _, origin := range cfg.Origins {
+		u, err := url.Parse(origin)
+		if err != nil {
+			return nil, err
+		}
+		originHosts = append(originHosts, u.Host)
+	}
+	h.nodes = nodes.NewRegistry(h.publish, originHosts)
 	hostname, err := os.Hostname()
 	if err != nil {
 		return nil, err

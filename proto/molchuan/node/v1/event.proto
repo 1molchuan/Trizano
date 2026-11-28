@@ -5,6 +5,7 @@ package molchuan.node.v1;
 import "molchuan/node/v1/agent.proto";
 import "molchuan/node/v1/item.proto";
 import "molchuan/node/v1/session.proto";
+import "molchuan/node/v1/terminal.proto";
 import "molchuan/node/v1/workspace.proto";
 
 // EventService streams every change on the node.
@@ -33,6 +34,8 @@ message Event {
     ItemsChanged items = 15;
     ItemDelta delta = 16;
     AgentsChanged agents = 17;
+    TerminalChanged terminal = 18;
+    TerminalRemoved terminal_removed = 19;
   }
 }
 
@@ -55,6 +58,14 @@ message WorkspaceChanged {
 }
 
 message WorkspaceRemoved {
+  string name = 1;
+}
+
+message TerminalChanged {
+  Terminal terminal = 1;
+}
+
+message TerminalRemoved {
   string name = 1;
 }
 

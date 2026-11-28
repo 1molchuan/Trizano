@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
-import { FolderIcon, ServerIcon, Trash2Icon } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { FolderIcon, ServerIcon, SquareTerminalIcon, Trash2Icon } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { Item } from "@molchuan/proto/node/v1/item";
 import { SessionState, type Session } from "@molchuan/proto/node/v1/session";
@@ -9,6 +9,7 @@ import { OptionPicker } from "~/components/OptionPicker";
 import { AgentGlyph, SessionIndicator } from "~/components/SessionBits";
 import { Composer } from "~/components/session/Composer";
 import { TimelineItem, type ItemActions } from "~/components/session/TimelineItem";
+import { TerminalDrawer } from "~/components/terminal/TerminalDrawer";
 import { Button } from "~/components/ui/button";
 import { SidebarTrigger } from "~/components/ui/sidebar";
 import { Spinner } from "~/components/ui/spinner";
@@ -22,10 +23,22 @@ export function SessionView({ nodeId, sessionName }: { nodeId: string; sessionNa
   const session = useSession(nodeId, sessionName);
   const timeline = useTimeline(nodeId, sessionName);
   const live = useAppStore((s) => s.stream === "live");
+  const [terminalOpen, setTerminalOpen] = useState(false);
 
   useEffect(() => {
     if (live && node) void attempt("无法打开会话", () => loadTimeline(nodeId, sessionName));
   }, [live, nodeId, sessionName, node !== undefined]);
+
+  useEffect(() => {
+    const toggle = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.key === "`") {
+        e.preventDefault();
+        setTerminalOpen((open) => !open);
+      }
+    };
+    window.addEventListener("keydown", toggle);
+    return () => window.removeEventListener("keydown", toggle);
+  }, []);
 
   if (!node || !session) {
     return (
@@ -60,6 +73,16 @@ export function SessionView({ nodeId, sessionName }: { nodeId: string; sessionNa
           </span>
         </span>
         <div className="flex-1" />
+        <Button
+          variant={terminalOpen ? "secondary" : "ghost"}
+          size="icon-sm"
+          onClick={() => setTerminalOpen((open) => !open)}
+          aria-label="终端"
+          aria-pressed={terminalOpen}
+          title="终端（Ctrl+`）"
+        >
+          <SquareTerminalIcon />
+        </Button>
         <DeleteButton nodeId={nodeId} session={session} />
       </header>
       <Timeline items={timeline?.items} actions={actions} />
@@ -98,6 +121,14 @@ export function SessionView({ nodeId, sessionName }: { nodeId: string; sessionNa
           }
         />
       </div>
+      {terminalOpen && (
+        <TerminalDrawer
+          key={`${nodeId}/${session.workspace}`}
+          nodeId={nodeId}
+          workspace={session.workspace}
+          onClose={() => setTerminalOpen(false)}
+        />
+      )}
     </div>
   );
 }

@@ -5,6 +5,7 @@ import type { Node } from "@molchuan/proto/hub/v1/node";
 import type { Agent } from "@molchuan/proto/node/v1/agent";
 import type { Item } from "@molchuan/proto/node/v1/item";
 import type { Session } from "@molchuan/proto/node/v1/session";
+import type { Terminal } from "@molchuan/proto/node/v1/terminal";
 import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
 /** What the client knows about one node, all derived from the hub's API and event stream. */
@@ -13,6 +14,7 @@ export interface NodeData {
   agents: Agent[];
   workspaces: Record<string, Workspace>;
   sessions: Record<string, Session>;
+  terminals: Record<string, Terminal>;
 }
 
 /** An opened session's timeline at revision rev. */

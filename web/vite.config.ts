@@ -17,7 +17,7 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       "/molchuan.hub.v1.": hub,
-      "/nodes/": hub,
+      "/nodes/": { target: hub, ws: true },
     },
   },
   build: {

@@ -2,7 +2,7 @@
 
 多设备、多会话、多智能体的统一管理面板。常开的 Mac mini 作为中枢，经 SSH 管理各台 VPS 上的 Claude Code、Codex、Antigravity 等智能体；用户通过浏览器或 Kotlin 原生安卓客户端远程操作，各端实时同步。
 
-当前状态：本机与 SSH 多机节点、Claude / Codex / ACP（Antigravity、Gemini CLI、OpenCode、Copilot）驱动、Web 面板、设备配对与 passkey 登录已可用。终端、`tui` 驱动、安卓客户端尚未开始，进度见[里程碑](docs/tech-route.md#12-里程碑)。
+当前状态：本机与 SSH 多机节点、Claude / Codex / ACP（Antigravity、Gemini CLI、OpenCode、Copilot）驱动、Web 面板与终端、设备配对与 passkey 登录已可用。`tui` 驱动和安卓客户端尚未开始，进度见[里程碑](docs/tech-route.md#12-里程碑)。
 
 ![会话界面](docs/screenshots/m1-session.png)
 
@@ -20,6 +20,7 @@
 | `server/cmd/molchuan` | Go | hub：Web 界面、hub API、把 `/nodes/{node}/` 代理到节点、合并各节点事件流 |
 | `server/cmd/molchuan-node` | Go | node：每台机器一个守护进程，监听 unix socket；`attach` 子命令把 stdio 接到守护进程，没在运行就先拉起 |
 | `server/node/driver/*` | Go | 智能体驱动：`claude`（stream-json 控制协议）、`codex`（app-server JSON-RPC）、`acp`（Agent Client Protocol） |
+| `server/node/terminal` | Go | 终端：PTY 上的登录 shell，快照加实时输出，多客户端同时接入 |
 | `server/hub/auth` | Go | 授权：hub 身份密钥、设备配对审批、passkey 与设备密钥登录、token、吊销 |
 | `web/` | TypeScript / React | Web 客户端，fork 自 t3code `v0.0.22`，保留其设计系统 |
 | `packages/proto-ts` | TypeScript | 生成的 TS 契约代码 |

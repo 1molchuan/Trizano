@@ -73,7 +73,7 @@ hub 和 node 都是 Go 写的静态二进制（`CGO_ENABLED=0`）。
 
 - `proto/` 用 buf 管理，生成三端代码：Go（`connectrpc.com/connect/v2`，handler 直接收发 proto 消息）、TS（`@connectrpc/connect-web` + `@bufbuild/protobuf`）、Kotlin（`connect-kotlin` + protobuf-kotlin）。
 - 对外 API 用 Connect 协议：unary 加 server-streaming 在 HTTP/1.1 上也能跑，对浏览器和隧道友好。默认 JSON 编码，抓包可读；安卓可以切 binary。
-- 终端 I/O 走 WebSocket 二进制帧（`/v1/terminals/{id}/io`），因为浏览器不支持 Connect 双向流。帧格式借鉴 paseo：opcode 为 Output、Input、Resize、Snapshot。
+- 终端 I/O：浏览器不支持 Connect 双向流，所以 hub 在 `/nodes/{node}/molchuan.node.v1.TerminalService/AttachTerminal` 这个过程路径上接受 WebSocket 升级。每条二进制消息就是一个 protobuf 编码的 `AttachTerminalRequest` 或 `AttachTerminalResponse`（start、input、resize / snapshot、output、exited）。这样不用另定帧格式，浏览器和安卓也共用同一套契约。hub 校验 `Origin`：要么与请求的 Host 相同，要么在 `--origin` 列表里。
 - hub 到 node 走 HTTP/2（h2c 跑在 ssh stdio 上），双向流可用，终端在这一段直接用 bidi stream。
 - 生成代码不手改。契约要变，只改 proto，并遵守 buf 的 breaking 检查。
 
@@ -186,7 +186,7 @@ hub 公共 API（v1）的核心方法：
 - **WorkspaceService**：`ListWorkspaces`、`CreateWorkspace`（已有目录、clone 或 worktree）、`BrowseDir`
 - **SessionService**：`ListSessions`、`CreateSession`（参数：智能体、模型、模式）、`GetSessionView`（分页）、`SendMessage`、`Interrupt`、`RespondPermission`、`SetMode`、`SetModel`、`CloseSession`
 - **AgentService**：`ListAgents`（节点上可用的智能体及其能力）
-- **TerminalService**：`CreateTerminal`、`ListTerminals`、`KillTerminal`；I/O 走 WS
+- **TerminalService**：`CreateTerminal`、`ListTerminals`、`KillTerminal`、`AttachTerminal`（双向流；浏览器经 hub 走 WS）。终端是 node 守护进程里的 PTY，跑用户的登录 shell，保留最近 256KB 输出。新接入的客户端先收到这段输出作为快照；跟不上输出的客户端会被断开，重连后从快照重新开始。多个客户端可以同时接入，尺寸以最后一次 resize 为准。守护进程退出（包括升级替换）时终端随之结束，以后用 tmux 做持久化
 - **FileService / GitService**：`ReadFile`、`Status`、`Diff`
 - **EventService**：`Watch(since_seq)` server-stream。事件类型有 `hello{seq, resumed}`、`node`、`session`、`session_removed`、`items`、`delta`、`turn`、`attention`、`resync`
 
@@ -318,7 +318,7 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 | 浏览器 | WebAuthn passkey，要求 user verification 和 resident key，由平台认证器完成指纹、Touch ID、Windows Hello 验证。每个 passkey 单独算一台设备，user handle 就是设备 id，登录用可发现凭据，不需要先输入用户名。rpId 取 origin 的主机名；允许的 origin 由 `--origin` 配置，默认只有 `http://localhost:<port>`。IP 地址不能做 rpId，所以本机要用 localhost 打开 |
 | 安卓 | Keystore secp256r1 密钥，`setUserAuthenticationParameters(0, BIOMETRIC_STRONG or DEVICE_CREDENTIAL)`，每次登录签名都走 BiometricPrompt 的 CryptoObject。配对签 `molchuan-pair-v1\n{pairing}\n{base64url challenge}`，登录签 `molchuan-login-v1\n{login}\n{base64url challenge}` |
 | token | 32 字节随机数，库里只存其 sha256。30 天滑动续期，最多每小时续一次。用 `Authorization: Bearer` 或 `HttpOnly; SameSite=Strict` cookie 携带；登录和配对的响应会设置 cookie，安卓忽略它 |
-| 吊销 | 吊销设备时删除它的全部 token，并取消它所有进行中的请求，事件流立即断开（以后的终端 WS 同样处理） |
+| 吊销 | 吊销设备时删除它的全部 token，并取消它所有进行中的请求，事件流和终端 WS 立即断开 |
 | 设备类型 | `passkey`、`device key`。管理身份不是设备，而是能打开管理 socket 的本机用户 |
 | 公开路径 | 只有 `AuthService` 和 Web 静态资源不需要登录；hub API 和 `/nodes/` 下的节点 API 都要。转发头（`CF-Connecting-IP`、`X-Forwarded-For` 等）只用来显示配对请求的来源，不参与任何授权判断 |
 
@@ -370,7 +370,7 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 |---|---|---|
 | M0 立项 ✅ | 需求、技术路线、参考调研、git 库 | `d8e6bd0` |
 | M1 骨架与契约 ✅ | buf 和 proto v1；Go 的 hub 与 node；本机 node 走 `attach` 加 unix socket；`claude`、`codex` 驱动；导入 t3code web 并重写业务组件 | 端到端测试和无头浏览器演练（用模拟 `claude` CLI）通过：新建会话、流式输出、批准工具调用、多轮对话。真实智能体需要目标机器上 CLI 已登录 |
-| M2 多机（终端未做） | SSH 探测、安装、attach，节点监督与升级，多节点侧栏，添加/移除机器；终端（PTY bidi 加 WS）留待后续 | 已通过：用临时 sshd 的端到端测试和浏览器演练，覆盖添加机器、自动安装、远端会话、换构建后自动替换守护进程且会话保留 |
+| M2 多机 ✅ | SSH 探测、安装、attach，节点监督与升级，多节点侧栏，添加/移除机器；终端（node 上的 PTY，hub 把 WS 桥接到 bidi 流，Web 端 xterm 抽屉） | 已通过：用临时 sshd 的端到端测试和浏览器演练，覆盖添加机器、自动安装、远端会话、换构建后自动替换守护进程且会话保留。终端的端到端测试经 hub 的 WS 驱动真实 shell，覆盖命令执行、resize、第二个客户端的快照、退出码、关闭，以及未登录和跨站 Origin 被拒；浏览器演练覆盖多标签、切换恢复、收起再打开、shell 退出 |
 | M3 授权 ✅（隧道实测待做） | 身份密钥与 Hello 签名，配对审批（Web 卡片和 CLI），passkey 与设备密钥登录，token 与 cookie，吊销断流，管理 socket，Web 登录/配对/设备管理界面 | 已通过：Go 端到端测试走完设备密钥的整套流程（验签 Hello、CLI 批准、再次登录、cookie、吊销断流、退出）；无头 Chromium 用虚拟认证器演练两个浏览器的 passkey 配对、浏览器内批准、吊销与重新登录。经真实 HTTPS 隧道登录还没实测 |
 | M4 多智能体（ACP 已完成） | `acp` 通用驱动（Antigravity、Gemini CLI、OpenCode、Copilot），智能体探测，按会话协商的模型/模式；`tui` 驱动和提问卡片待做 | ACP 的 fixture 测试通过；用本机 OpenCode 的免费模型实测过一轮完整对话 |
 | M5 Android | Kotlin Compose 客户端，设备密钥加指纹，前台服务，通知内批准/拒绝 | 手机配对后看到全部设备和会话，与浏览器实时同步 |
