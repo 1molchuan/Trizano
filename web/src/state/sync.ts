@@ -1,0 +1,197 @@
+import { ConnectError } from "@connectrpc/connect";
+
+import type { Event as HubEvent } from "@molchuan/proto/hub/v1/event";
+import { NodeState, type Node } from "@molchuan/proto/hub/v1/node";
+import type { Event as NodeEvent } from "@molchuan/proto/node/v1/event";
+
+import { hub, nodeApi } from "~/rpc/client";
+
+import { nodeIdOf, timelineKey, useAppStore, type NodeData } from "./store";
+import { applyDelta, applyItems, newerSession, type TimelineStep } from "./timeline";
+
+const STALL_TIMEOUT_MS = 40_000;
+const MIN_BACKOFF_MS = 1_000;
+const MAX_BACKOFF_MS = 10_000;
+
+/**
+ * Keeps the store in step with the hub: one Watch stream for every node,
+ * resumed from the last seq after a reconnect, reloading whatever the hub
+ * or a node says it could not replay.
+ */
+export async function runSync(): Promise<never> {
+  let since = 0n;
+  let backoff = MIN_BACKOFF_MS;
+  for (;;) {
+    const abort = new AbortController();
+    let stall = setTimeout(() => abort.abort(), STALL_TIMEOUT_MS);
+    try {
+      for await (const res of hub.events.watch({ since }, { signal: abort.signal })) {
+        clearTimeout(stall);
+        stall = setTimeout(() => abort.abort(), STALL_TIMEOUT_MS);
+        const ev = res.event!;
+        await applyHubEvent(ev);
+        since = ev.seq;
+        backoff = MIN_BACKOFF_MS;
+      }
+    } catch (err) {
+      console.warn("event stream ended", ConnectError.from(err).message);
+    } finally {
+      clearTimeout(stall);
+    }
+    useAppStore.setState({ stream: "reconnecting" });
+    await new Promise((resolve) => setTimeout(resolve, backoff));
+    backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
+  }
+}
+
+async function applyHubEvent(ev: HubEvent) {
+  switch (ev.kind.case) {
+    case "hello":
+      if (!ev.kind.value.resumed) await reloadAll();
+      useAppStore.setState({ stream: "live" });
+      return;
+    case "node":
+      await nodeChanged(ev.kind.value.node!);
+      return;
+    case "nodeEvent":
+      await applyNodeEvent(nodeIdOf(ev.kind.value.node), ev.kind.value.event!);
+      return;
+    case "heartbeat":
+      return;
+  }
+}
+
+async function reloadAll() {
+  const { nodes } = await hub.nodes.listNodes({});
+  useAppStore.setState((s) => ({
+    nodeOrder: nodes.map((n) => nodeIdOf(n.name)),
+    nodes: Object.fromEntries(
+      nodes.map((n) => {
+        const id = nodeIdOf(n.name);
+        return [id, { ...emptyNodeData(n), ...s.nodes[id], node: n }];
+      }),
+    ),
+  }));
+  await Promise.all(
+    nodes.filter((n) => n.state === NodeState.ONLINE).map((n) => reloadNode(nodeIdOf(n.name))),
+  );
+}
+
+function emptyNodeData(node: Node): NodeData {
+  return { node, agents: [], workspaces: {}, sessions: {} };
+}
+
+async function nodeChanged(node: Node) {
+  const id = nodeIdOf(node.name);
+  useAppStore.setState((s) => ({
+    nodeOrder: s.nodeOrder.includes(id) ? s.nodeOrder : [...s.nodeOrder, id],
+    nodes: { ...s.nodes, [id]: { ...(s.nodes[id] ?? emptyNodeData(node)), node } },
+  }));
+}
+
+/** Replaces everything known about a node and its opened timelines. */
+export async function reloadNode(nodeId: string) {
+  const api = nodeApi(nodeId);
+  const [agents, workspaces, sessions] = await Promise.all([
+    api.agents.listAgents({}),
+    api.workspaces.listWorkspaces({}),
+    api.sessions.listSessions({}),
+  ]);
+  useAppStore.setState((s) => {
+    const held = s.nodes[nodeId]!;
+    return {
+      nodes: {
+        ...s.nodes,
+        [nodeId]: {
+          ...held,
+          agents: agents.agents,
+          workspaces: Object.fromEntries(workspaces.workspaces.map((w) => [w.name, w])),
+          sessions: Object.fromEntries(sessions.sessions.map((x) => [x.name, x])),
+        },
+      },
+    };
+  });
+  const prefix = `${nodeId}/`;
+  const opened = Object.keys(useAppStore.getState().timelines).filter((k) => k.startsWith(prefix));
+  await Promise.all(opened.map((k) => loadTimeline(nodeId, k.slice(prefix.length))));
+}
+
+/** Fetches a session's whole timeline, which the event stream then keeps current. */
+export async function loadTimeline(nodeId: string, sessionName: string) {
+  const view = await nodeApi(nodeId).sessions.getSessionView({ name: sessionName });
+  const session = view.session!;
+  useAppStore.setState((s) => ({
+    timelines: { ...s.timelines, [timelineKey(nodeId, sessionName)]: { rev: session.rev, items: view.items } },
+    nodes: withSession(s.nodes, nodeId, session),
+  }));
+}
+
+function withSession(nodes: Record<string, NodeData>, nodeId: string, session: NodeData["sessions"][string]) {
+  const held = nodes[nodeId];
+  if (!held || !newerSession(held.sessions[session.name], session)) return nodes;
+  return { ...nodes, [nodeId]: { ...held, sessions: { ...held.sessions, [session.name]: session } } };
+}
+
+async function applyNodeEvent(nodeId: string, ev: NodeEvent) {
+  const kind = ev.kind;
+  switch (kind.case) {
+    case "hello":
+      if (!kind.value.resumed) await reloadNode(nodeId);
+      return;
+    case "workspace":
+      updateNode(nodeId, (n) => ({
+        ...n,
+        workspaces: { ...n.workspaces, [kind.value.workspace!.name]: kind.value.workspace! },
+      }));
+      return;
+    case "workspaceRemoved":
+      updateNode(nodeId, (n) => {
+        const { [kind.value.name]: _, ...workspaces } = n.workspaces;
+        return { ...n, workspaces };
+      });
+      return;
+    case "session":
+      useAppStore.setState((s) => ({ nodes: withSession(s.nodes, nodeId, kind.value.session!) }));
+      return;
+    case "sessionRemoved":
+      useAppStore.setState((s) => {
+        const held = s.nodes[nodeId];
+        const { [timelineKey(nodeId, kind.value.name)]: _, ...timelines } = s.timelines;
+        if (!held) return { timelines };
+        const { [kind.value.name]: __, ...sessions } = held.sessions;
+        return { timelines, nodes: { ...s.nodes, [nodeId]: { ...held, sessions } } };
+      });
+      return;
+    case "items":
+      await stepTimeline(nodeId, kind.value.session, (t) => applyItems(t, kind.value));
+      return;
+    case "delta":
+      await stepTimeline(nodeId, kind.value.session, (t) => applyDelta(t, kind.value));
+      return;
+  }
+}
+
+function updateNode(nodeId: string, f: (n: NodeData) => NodeData) {
+  useAppStore.setState((s) => {
+    const held = s.nodes[nodeId];
+    return held ? { nodes: { ...s.nodes, [nodeId]: f(held) } } : {};
+  });
+}
+
+/** Applies a timeline event to an opened timeline; unopened sessions have none to update. */
+async function stepTimeline(nodeId: string, sessionName: string, step: (t: NonNullable<ReturnType<typeof current>>) => TimelineStep) {
+  const key = timelineKey(nodeId, sessionName);
+  const timeline = current(key);
+  if (!timeline) return;
+  const next = step(timeline);
+  if (next === "stale") return;
+  if (next === "gap") {
+    await loadTimeline(nodeId, sessionName);
+    return;
+  }
+  useAppStore.setState((s) => ({ timelines: { ...s.timelines, [key]: next.timeline } }));
+}
+
+function current(key: string) {
+  return useAppStore.getState().timelines[key];
+}

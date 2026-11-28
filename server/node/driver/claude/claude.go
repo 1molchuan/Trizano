@@ -28,13 +28,13 @@ func New() *Driver { return &Driver{Bin: "claude"} }
 
 var (
 	models = []*nodev1.AgentModel{
-		{Id: "default", Title: "默认", Description: "Claude Code 当前的默认模型"},
+		{Id: "default", Title: "默认模型", Description: "Claude Code 当前的默认模型"},
 		{Id: "opus", Title: "Opus"},
 		{Id: "sonnet", Title: "Sonnet"},
 		{Id: "haiku", Title: "Haiku"},
 	}
 	modes = []*nodev1.AgentMode{
-		{Id: "default", Title: "默认", Description: "改文件和执行命令前询问"},
+		{Id: "default", Title: "逐项询问", Description: "改文件和执行命令前询问"},
 		{Id: "acceptEdits", Title: "自动改文件", Description: "直接改文件，执行命令前询问"},
 		{Id: "plan", Title: "计划", Description: "只读分析，先给出计划"},
 		{Id: "bypassPermissions", Title: "完全放行", Description: "不再询问"},

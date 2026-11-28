@@ -43,7 +43,7 @@ var policies = map[string]policy{
 }
 
 var modes = []*nodev1.AgentMode{
-	{Id: "default", Title: "默认", Description: "在工作区沙箱内执行，越界时询问"},
+	{Id: "default", Title: "沙箱内自动", Description: "在工作区沙箱内执行，越界时询问"},
 	{Id: "read-only", Title: "只读", Description: "只读沙箱，写操作前询问"},
 	{Id: "full-access", Title: "完全放行", Description: "无沙箱，不再询问"},
 }
