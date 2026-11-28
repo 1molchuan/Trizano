@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package molchuan.hub.v1;
 
+import "molchuan/hub/v1/auth.proto";
 import "molchuan/hub/v1/node.proto";
 import "molchuan/node/v1/event.proto";
 
@@ -29,7 +30,14 @@ message Event {
     NodeEvent node_event = 12;
     Heartbeat heartbeat = 13;
     NodeRemoved node_removed = 14;
+    PairingsChanged pairings = 15;
   }
+}
+
+// PairingsChanged carries the pairings waiting for the owner, so a signed-in
+// client can show the request with its code.
+message PairingsChanged {
+  repeated Pairing pairings = 1;
 }
 
 // Heartbeat keeps idle streams alive through proxies. It is not replayed and

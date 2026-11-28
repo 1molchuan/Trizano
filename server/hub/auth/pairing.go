@@ -1,0 +1,519 @@
+package auth
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math/big"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect/v2"
+	"github.com/go-webauthn/webauthn/protocol"
+	"github.com/go-webauthn/webauthn/webauthn"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
+	"github.com/1molchuan/1molchuan-code/server/hub/store"
+	"github.com/1molchuan/1molchuan-code/server/internal/ids"
+)
+
+const (
+	pairingTTL   = 3 * time.Minute
+	loginTTL     = 2 * time.Minute
+	awaitTimeout = 25 * time.Second
+	maxPending   = 3
+	startWindow  = 10 * time.Minute
+	maxStarts    = 10
+)
+
+// pairing is a device waiting to be let in. It is proven once the device
+// showed it holds its credential, and decided by the owner.
+type pairing struct {
+	id         string
+	code       string
+	title      string
+	kind       hubv1.DeviceKind
+	remoteAddr string
+	expires    time.Time
+
+	// device keys
+	publicKey *ecdsa.PublicKey
+	spki      []byte
+	challenge []byte
+	// passkeys
+	origin     string
+	user       *passkeyUser
+	session    *webauthn.SessionData
+	credential *webauthn.Credential
+
+	proven  bool
+	state   hubv1.PairingState
+	device  store.Device
+	decided chan struct{}
+}
+
+func (p *pairing) proto() *hubv1.Pairing {
+	return &hubv1.Pairing{
+		Pairing:    p.id,
+		Title:      p.title,
+		Kind:       p.kind,
+		Code:       p.code,
+		RemoteAddr: p.remoteAddr,
+		Proven:     p.proven,
+		ExpireTime: timestamppb.New(p.expires),
+	}
+}
+
+// StartPairing opens a pairing and asks the device to prove its credential.
+func (a *Auth) StartPairing(req *hubv1.StartPairingRequest, info requestInfo) (*hubv1.StartPairingResponse, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	now := time.Now()
+	a.pruneLocked(now)
+	a.starts = slices.DeleteFunc(a.starts, func(t time.Time) bool { return now.Sub(t) > startWindow })
+	if len(a.starts) >= maxStarts || len(a.pendingLocked()) >= maxPending {
+		return nil, connect.NewError(connect.CodeResourceExhausted, "配对请求太多，请稍后再试")
+	}
+	a.starts = append(a.starts, now)
+
+	p := &pairing{
+		id:         ids.New(),
+		code:       sixDigits(),
+		title:      req.Title,
+		remoteAddr: info.remoteAddr,
+		expires:    now.Add(pairingTTL),
+		state:      hubv1.PairingState_PAIRING_STATE_PENDING,
+		decided:    make(chan struct{}),
+	}
+	res := &hubv1.StartPairingResponse{Pairing: p.id, Code: p.code, ExpireTime: timestamppb.New(p.expires)}
+	switch cred := req.Credential.(type) {
+	case *hubv1.StartPairingRequest_DeviceKey:
+		pub, err := parseDeviceKey(cred.DeviceKey)
+		if err != nil {
+			return nil, err
+		}
+		p.kind, p.publicKey, p.spki = hubv1.DeviceKind_DEVICE_KIND_DEVICE_KEY, pub, cred.DeviceKey
+		p.challenge = randomBytes(32)
+		res.ProofRequest = &hubv1.StartPairingResponse_Challenge{Challenge: p.challenge}
+	case *hubv1.StartPairingRequest_Passkey:
+		party, err := a.party(info.origin)
+		if err != nil {
+			return nil, err
+		}
+		p.kind, p.origin = hubv1.DeviceKind_DEVICE_KIND_PASSKEY, info.origin
+		p.device.ID = ids.New()
+		p.user = &passkeyUser{id: p.device.ID, title: req.Title}
+		creation, session, err := party.BeginRegistration(p.user,
+			webauthn.WithResidentKeyRequirement(protocol.ResidentKeyRequirementRequired),
+			webauthn.WithAuthenticatorSelection(protocol.AuthenticatorSelection{
+				ResidentKey:      protocol.ResidentKeyRequirementRequired,
+				UserVerification: protocol.VerificationRequired,
+			}),
+		)
+		if err != nil {
+			return nil, err
+		}
+		options, err := json.Marshal(creation.Response)
+		if err != nil {
+			return nil, err
+		}
+		p.session = session
+		res.ProofRequest = &hubv1.StartPairingResponse_PasskeyCreationOptions{PasskeyCreationOptions: string(options)}
+	default:
+		return nil, connect.NewError(connect.CodeInvalidArgument, "a pairing needs a credential")
+	}
+	a.pairings[p.id] = p
+	a.publishPairingsLocked()
+	return res, nil
+}
+
+// FinishPairing checks the device's proof of its credential.
+func (a *Auth) FinishPairing(req *hubv1.FinishPairingRequest, info requestInfo) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	p, err := a.pendingPairingLocked(req.Pairing)
+	if err != nil {
+		return err
+	}
+	switch proof := req.Proof.(type) {
+	case *hubv1.FinishPairingRequest_Signature:
+		if p.kind != hubv1.DeviceKind_DEVICE_KIND_DEVICE_KEY {
+			return connect.NewError(connect.CodeInvalidArgument, "this pairing expects a passkey")
+		}
+		msg := fmt.Sprintf("molchuan-pair-v1\n%s\n%s", p.id, b64(p.challenge))
+		if !verify(p.publicKey, msg, proof.Signature) {
+			return connect.NewError(connect.CodePermissionDenied, "签名不对")
+		}
+	case *hubv1.FinishPairingRequest_PasskeyCredential:
+		if p.kind != hubv1.DeviceKind_DEVICE_KIND_PASSKEY {
+			return connect.NewError(connect.CodeInvalidArgument, "this pairing expects a device key")
+		}
+		if info.origin != p.origin {
+			return connect.NewError(connect.CodePermissionDenied, "passkey 来自另一个网址")
+		}
+		parsed, err := protocol.ParseCredentialCreationResponseBytes([]byte(proof.PasskeyCredential))
+		if err != nil {
+			return connect.Errorf(connect.CodeInvalidArgument, "passkey: %v", err)
+		}
+		party, err := a.party(p.origin)
+		if err != nil {
+			return err
+		}
+		cred, err := party.CreateCredential(p.user, *p.session, parsed)
+		if err != nil {
+			return connect.Errorf(connect.CodePermissionDenied, "passkey: %v", err)
+		}
+		p.credential = cred
+	default:
+		return connect.NewError(connect.CodeInvalidArgument, "a pairing needs a proof")
+	}
+	p.proven = true
+	slog.Info("a device waits for approval", "title", p.title, "from", p.remoteAddr, "code", p.code,
+		"approve", "molchuan approve "+p.code)
+	a.publishPairingsLocked()
+	return nil
+}
+
+// DecidePairing lets the owner approve or deny a pairing, named by id or code.
+func (a *Auth) DecidePairing(ref string, approve bool) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.pruneLocked(time.Now())
+	var p *pairing
+	for _, candidate := range a.pendingLocked() {
+		if candidate.id == ref || candidate.code == ref {
+			p = candidate
+		}
+	}
+	if p == nil {
+		return connect.NewError(connect.CodeNotFound, "没有这个配对请求，可能已经过期")
+	}
+	if !approve {
+		p.state = hubv1.PairingState_PAIRING_STATE_DENIED
+		close(p.decided)
+		a.publishPairingsLocked()
+		return nil
+	}
+	if !p.proven {
+		return connect.NewError(connect.CodeFailedPrecondition, "这台设备还没有完成验证，不能批准")
+	}
+	now := time.Now()
+	p.device.Title, p.device.Kind, p.device.Created, p.device.LastSeen = p.title, int32(p.kind), now, now
+	switch p.kind {
+	case hubv1.DeviceKind_DEVICE_KIND_DEVICE_KEY:
+		p.device.ID, p.device.PublicKey = ids.New(), p.spki
+	case hubv1.DeviceKind_DEVICE_KIND_PASSKEY:
+		cred, err := json.Marshal(p.credential)
+		if err != nil {
+			return err
+		}
+		p.device.Credential = cred
+	}
+	if err := a.store.AddDevice(p.device); err != nil {
+		return err
+	}
+	p.state = hubv1.PairingState_PAIRING_STATE_APPROVED
+	p.expires = now.Add(pairingTTL)
+	close(p.decided)
+	a.publishPairingsLocked()
+	return nil
+}
+
+// AwaitPairing waits for the owner's decision; the first call after approval
+// signs the device in.
+func (a *Auth) AwaitPairing(done <-chan struct{}, id string) (*hubv1.AwaitPairingResponse, error) {
+	a.mu.Lock()
+	p, ok := a.pairings[id]
+	var expires time.Time
+	if ok {
+		expires = p.expires
+	}
+	a.mu.Unlock()
+	if !ok {
+		return &hubv1.AwaitPairingResponse{State: hubv1.PairingState_PAIRING_STATE_EXPIRED}, nil
+	}
+	select {
+	case <-p.decided:
+	case <-time.After(min(awaitTimeout, time.Until(expires))):
+	case <-done:
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.pruneLocked(time.Now())
+	if a.pairings[id] != p { // expired, or finished by another call
+		return &hubv1.AwaitPairingResponse{State: hubv1.PairingState_PAIRING_STATE_EXPIRED}, nil
+	}
+	res := &hubv1.AwaitPairingResponse{State: p.state}
+	switch p.state {
+	case hubv1.PairingState_PAIRING_STATE_APPROVED:
+		signIn, err := a.issue(p.device)
+		if err != nil {
+			return nil, err
+		}
+		delete(a.pairings, id)
+		res.SignIn = signIn
+	case hubv1.PairingState_PAIRING_STATE_DENIED:
+		delete(a.pairings, id)
+	}
+	return res, nil
+}
+
+// Pairings lists the pairings waiting for the owner.
+func (a *Auth) Pairings() []*hubv1.Pairing {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.pruneLocked(time.Now())
+	var out []*hubv1.Pairing
+	for _, p := range a.pendingLocked() {
+		out = append(out, p.proto())
+	}
+	return out
+}
+
+func (a *Auth) pendingLocked() []*pairing {
+	var out []*pairing
+	for _, p := range a.pairings {
+		if p.state == hubv1.PairingState_PAIRING_STATE_PENDING {
+			out = append(out, p)
+		}
+	}
+	slices.SortFunc(out, func(x, y *pairing) int { return x.expires.Compare(y.expires) })
+	return out
+}
+
+func (a *Auth) pendingPairingLocked(id string) (*pairing, error) {
+	a.pruneLocked(time.Now())
+	p, ok := a.pairings[id]
+	if !ok || p.state != hubv1.PairingState_PAIRING_STATE_PENDING {
+		return nil, connect.NewError(connect.CodeNotFound, "配对已过期，请重新开始")
+	}
+	return p, nil
+}
+
+// pruneLocked drops expired pairings and logins; a pending pairing that
+// expires wakes its waiter.
+func (a *Auth) pruneLocked(now time.Time) {
+	changed := false
+	for id, p := range a.pairings {
+		if now.After(p.expires) {
+			if p.state == hubv1.PairingState_PAIRING_STATE_PENDING {
+				p.state = hubv1.PairingState_PAIRING_STATE_EXPIRED
+				close(p.decided)
+				changed = true
+			}
+			delete(a.pairings, id)
+		}
+	}
+	for id, l := range a.logins {
+		if now.After(l.expires) {
+			delete(a.logins, id)
+		}
+	}
+	if changed {
+		a.publishPairingsLocked()
+	}
+}
+
+func (a *Auth) publishPairingsLocked() {
+	var list []*hubv1.Pairing
+	for _, p := range a.pendingLocked() {
+		list = append(list, p.proto())
+	}
+	a.publish(&hubv1.Event{Kind: &hubv1.Event_Pairings{Pairings: &hubv1.PairingsChanged{Pairings: list}}})
+}
+
+// login is a sign-in waiting for the device's proof.
+type login struct {
+	expires time.Time
+	// device keys
+	device    store.Device
+	challenge []byte
+	// passkeys
+	origin  string
+	session *webauthn.SessionData
+}
+
+func (a *Auth) StartLogin(req *hubv1.StartLoginRequest, info requestInfo) (*hubv1.StartLoginResponse, error) {
+	l := &login{expires: time.Now().Add(loginTTL)}
+	res := &hubv1.StartLoginResponse{Login: ids.New()}
+	switch cred := req.Credential.(type) {
+	case *hubv1.StartLoginRequest_Device:
+		id, ok := strings.CutPrefix(cred.Device, "devices/")
+		if !ok {
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "%q is not a device name", cred.Device)
+		}
+		device, err := a.store.Device(id)
+		if errors.Is(err, sql.ErrNoRows) || hubv1.DeviceKind(device.Kind) != hubv1.DeviceKind_DEVICE_KIND_DEVICE_KEY {
+			return nil, connect.NewError(connect.CodeNotFound, "这台设备没有配对，或已被移除")
+		}
+		if err != nil {
+			return nil, err
+		}
+		l.device, l.challenge = device, randomBytes(32)
+		res.ProofRequest = &hubv1.StartLoginResponse_Challenge{Challenge: l.challenge}
+	case *hubv1.StartLoginRequest_Passkey:
+		party, err := a.party(info.origin)
+		if err != nil {
+			return nil, err
+		}
+		assertion, session, err := party.BeginDiscoverableLogin(webauthn.WithUserVerification(protocol.VerificationRequired))
+		if err != nil {
+			return nil, err
+		}
+		options, err := json.Marshal(assertion.Response)
+		if err != nil {
+			return nil, err
+		}
+		l.origin, l.session = info.origin, session
+		res.ProofRequest = &hubv1.StartLoginResponse_PasskeyRequestOptions{PasskeyRequestOptions: string(options)}
+	default:
+		return nil, connect.NewError(connect.CodeInvalidArgument, "a login needs a credential")
+	}
+	a.mu.Lock()
+	a.pruneLocked(time.Now())
+	a.logins[res.Login] = l
+	a.mu.Unlock()
+	return res, nil
+}
+
+func (a *Auth) FinishLogin(req *hubv1.FinishLoginRequest, info requestInfo) (*hubv1.SignIn, error) {
+	a.mu.Lock()
+	a.pruneLocked(time.Now())
+	l, ok := a.logins[req.Login]
+	delete(a.logins, req.Login)
+	a.mu.Unlock()
+	if !ok {
+		return nil, connect.NewError(connect.CodeNotFound, "登录已过期，请重试")
+	}
+	switch proof := req.Proof.(type) {
+	case *hubv1.FinishLoginRequest_Signature:
+		if l.challenge == nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, "this login expects a passkey")
+		}
+		pub, err := parseDeviceKey(l.device.PublicKey)
+		if err != nil {
+			return nil, err
+		}
+		if !verify(pub, fmt.Sprintf("molchuan-login-v1\n%s\n%s", req.Login, b64(l.challenge)), proof.Signature) {
+			return nil, connect.NewError(connect.CodePermissionDenied, "签名不对")
+		}
+		return a.issue(l.device)
+	case *hubv1.FinishLoginRequest_PasskeyAssertion:
+		if l.session == nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, "this login expects a device key")
+		}
+		if info.origin != l.origin {
+			return nil, connect.NewError(connect.CodePermissionDenied, "passkey 来自另一个网址")
+		}
+		return a.finishPasskeyLogin(l, proof.PasskeyAssertion)
+	default:
+		return nil, connect.NewError(connect.CodeInvalidArgument, "a login needs a proof")
+	}
+}
+
+func (a *Auth) finishPasskeyLogin(l *login, assertion string) (*hubv1.SignIn, error) {
+	parsed, err := protocol.ParseCredentialRequestResponseBytes([]byte(assertion))
+	if err != nil {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "passkey: %v", err)
+	}
+	party, err := a.party(l.origin)
+	if err != nil {
+		return nil, err
+	}
+	var device store.Device
+	user, cred, err := party.ValidatePasskeyLogin(func(_, userHandle []byte) (webauthn.User, error) {
+		device, err = a.store.Device(string(userHandle))
+		if err != nil || hubv1.DeviceKind(device.Kind) != hubv1.DeviceKind_DEVICE_KIND_PASSKEY {
+			return nil, fmt.Errorf("unknown passkey")
+		}
+		return passkeyUserOf(device)
+	}, *l.session, parsed)
+	if err != nil {
+		return nil, connect.Errorf(connect.CodePermissionDenied, "passkey 验证失败：%v", err)
+	}
+	updated, err := json.Marshal(cred)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.store.SetCredential(user.(*passkeyUser).id, updated); err != nil {
+		return nil, err
+	}
+	return a.issue(device)
+}
+
+// party is the WebAuthn relying party for a web origin the hub serves.
+func (a *Auth) party(origin string) (*webauthn.WebAuthn, error) {
+	party, ok := a.parties[origin]
+	if !ok {
+		return nil, connect.Errorf(connect.CodeFailedPrecondition,
+			"passkey 只能在配置过的网址上使用，%q 不在 hub 的 --origin 里", origin)
+	}
+	return party, nil
+}
+
+func newParty(origin string) (*webauthn.WebAuthn, error) {
+	u, err := url.Parse(origin)
+	if err != nil {
+		return nil, err
+	}
+	return webauthn.New(&webauthn.Config{RPID: u.Hostname(), RPDisplayName: "1molchuan code", RPOrigins: []string{origin}})
+}
+
+// passkeyUser is a passkey device as WebAuthn sees it: a user of its own,
+// whose handle is the device id.
+type passkeyUser struct {
+	id          string
+	title       string
+	credentials []webauthn.Credential
+}
+
+func passkeyUserOf(d store.Device) (*passkeyUser, error) {
+	var cred webauthn.Credential
+	if err := json.Unmarshal(d.Credential, &cred); err != nil {
+		return nil, err
+	}
+	return &passkeyUser{id: d.ID, title: d.Title, credentials: []webauthn.Credential{cred}}, nil
+}
+
+func (u *passkeyUser) WebAuthnID() []byte                         { return []byte(u.id) }
+func (u *passkeyUser) WebAuthnName() string                       { return u.title }
+func (u *passkeyUser) WebAuthnDisplayName() string                { return u.title }
+func (u *passkeyUser) WebAuthnCredentials() []webauthn.Credential { return u.credentials }
+
+func parseDeviceKey(spki []byte) (*ecdsa.PublicKey, error) {
+	parsed, err := x509.ParsePKIXPublicKey(spki)
+	if err != nil {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "device key: %v", err)
+	}
+	pub, ok := parsed.(*ecdsa.PublicKey)
+	if !ok || pub.Curve != elliptic.P256() {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "device key must be P-256")
+	}
+	return pub, nil
+}
+
+func verify(pub *ecdsa.PublicKey, msg string, sig []byte) bool {
+	digest := sha256.Sum256([]byte(msg))
+	return ecdsa.VerifyASN1(pub, digest[:], sig)
+}
+
+func randomBytes(n int) []byte {
+	b := make([]byte, n)
+	rand.Read(b)
+	return b
+}
+
+func sixDigits() string {
+	n, _ := rand.Int(rand.Reader, big.NewInt(1_000_000))
+	return fmt.Sprintf("%06d", n.Int64())
+}

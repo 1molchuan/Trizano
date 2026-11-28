@@ -1,5 +1,6 @@
 // Command molchuan is the 1molchuan-code hub: it serves the web UI and API
-// and drives the nodes.
+// and drives the nodes. Its subcommands let the owner, on the hub's machine,
+// approve devices and sign them out.
 package main
 
 import (
@@ -20,19 +21,44 @@ import (
 	"github.com/1molchuan/1molchuan-code/server/hub/nodes"
 )
 
+const usage = `usage:
+  molchuan [flags]            run the hub
+  molchuan pairings           list devices waiting for approval
+  molchuan approve CODE       let the device showing CODE in
+  molchuan deny CODE          turn the device showing CODE away
+  molchuan devices            list the devices that may sign in
+  molchuan revoke DEVICE      sign DEVICE out everywhere and remove it
+
+Every command takes --data to name the hub's state directory.
+`
+
 func main() {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		fail(err)
 	}
+	defaultData := filepath.Join(home, ".1molchuan", "hub")
+	if len(os.Args) > 1 && os.Args[1][0] != '-' {
+		if err := admin(defaultData, os.Args[1], os.Args[2:]); err != nil {
+			fail(err)
+		}
+		return
+	}
+
 	exe, err := os.Executable()
 	if err != nil {
 		fail(err)
 	}
 	exeDir := filepath.Dir(exe)
-
+	flag.Usage = func() {
+		fmt.Fprint(flag.CommandLine.Output(), usage, "\nflags:\n")
+		flag.PrintDefaults()
+	}
 	listen := flag.String("listen", "127.0.0.1:47900", "address of the web UI and API")
-	dataDir := flag.String("data", filepath.Join(home, ".1molchuan", "hub"), "the hub's state directory")
+	var origins []string
+	flag.Func("origin", "a web origin browsers reach the hub at, like https://code.example.com; repeatable (http://localhost:<port> of --listen is always allowed)",
+		func(s string) error { origins = append(origins, s); return nil })
+	dataDir := flag.String("data", defaultData, "the hub's state directory")
 	nodeBin := flag.String("node-bin", filepath.Join(exeDir, "molchuan-node"), "node program for this machine")
 	nodeRoot := flag.String("node-root", "", "state directory of this machine's node (default ~/.1molchuan/node)")
 	dist := flag.String("node-dist", filepath.Join(exeDir, "dist"), "directory of molchuan-node_<os>_<arch> programs for ssh nodes")
@@ -40,8 +66,13 @@ func main() {
 	sshConfig := flag.String("ssh-config", "", "ssh config file (default ~/.ssh/config)")
 	flag.Parse()
 
+	_, port, err := net.SplitHostPort(*listen)
+	if err != nil {
+		fail(err)
+	}
 	err = run(*listen, hub.Config{
 		DataDir:   *dataDir,
+		Origins:   append([]string{"http://localhost:" + port}, origins...),
 		Local:     nodes.LocalDialer{Bin: *nodeBin, Root: *nodeRoot},
 		Dist:      nodes.Dist{Dir: *dist},
 		RemoteDir: *remoteDir,
@@ -65,17 +96,24 @@ func run(listen string, cfg hub.Config) error {
 	if err != nil {
 		return err
 	}
+	adminLn, err := h.ListenAdmin()
+	if err != nil {
+		return err
+	}
 	protocols := new(http.Protocols)
 	protocols.SetHTTP1(true)
 	protocols.SetUnencryptedHTTP2(true)
 	srv := &http.Server{Handler: h.Handler(), Protocols: protocols, ReadHeaderTimeout: 10 * time.Second}
+	adminSrv := &http.Server{Handler: h.AdminHandler(), ReadHeaderTimeout: 10 * time.Second}
+	go adminSrv.Serve(adminLn)
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
+		adminSrv.Shutdown(shutdown)
 		srv.Shutdown(shutdown)
 	}()
-	slog.Info("hub listening", "addr", "http://"+ln.Addr().String())
+	slog.Info("hub listening", "addr", "http://"+ln.Addr().String(), "origins", cfg.Origins)
 	if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

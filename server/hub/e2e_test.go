@@ -27,10 +27,17 @@ import (
 // testHub runs a hub whose local node uses a throwaway state directory and a
 // fake claude CLI, served over HTTP/1.1 like a browser sees it.
 type testHub struct {
-	url    string
+	url     string
+	dataDir string
+	// token signs in the device startHub paired.
+	token  string
+	admin  hubv1connect.DeviceServiceClient
 	events <-chan *hubv1.Event
 	ctx    context.Context
 }
+
+// client calls the hub API under path as the paired device.
+func (th *testHub) client(path string) *connect.Client { return client(th.url+path, th.token) }
 
 // tools builds the node program and the fake claude CLI into a directory
 // that it puts first on PATH, and returns the directory.
@@ -56,12 +63,28 @@ func startHub(t *testing.T, bin string, cfg hub.Config) *testHub {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(h.Handler())
+	adminLn, err := h.ListenAdmin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminSrv := &http.Server{Handler: h.AdminHandler()}
+	go adminSrv.Serve(adminLn)
 	// Cleanups run last-in first-out: cancel ends the event stream before the
-	// server closes, and the hub closes last.
+	// servers close, and the hub closes last.
 	t.Cleanup(func() { h.Close() })
 	t.Cleanup(srv.Close)
+	t.Cleanup(func() { adminSrv.Close() })
 	t.Cleanup(cancel)
-	return &testHub{url: srv.URL, events: watch(t, ctx, hubv1connect.NewEventServiceClient(client(srv.URL))), ctx: ctx}
+	th := &testHub{
+		url:     srv.URL,
+		dataDir: cfg.DataDir,
+		admin:   adminClient(hub.AdminSocket(cfg.DataDir)),
+		ctx:     ctx,
+	}
+	_, signIn := pairDevice(t, th, "test runner")
+	th.token = signIn.Token
+	th.events = watch(t, ctx, hubv1connect.NewEventServiceClient(th.client("")))
+	return th
 }
 
 // TestSessionThroughHub drives a session the way the web client does: JSON
@@ -71,7 +94,7 @@ func TestSessionThroughHub(t *testing.T) {
 	th := startHub(t, tools(t), hub.Config{})
 	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
 
-	sessions := nodev1connect.NewSessionServiceClient(client(th.url + "/nodes/local"))
+	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/local"))
 	name := createSession(t, th, "local", "please run it")
 
 	var promptID string
@@ -132,7 +155,7 @@ func TestSessionThroughHub(t *testing.T) {
 // createSession opens a workspace on the node and starts a session in it.
 func createSession(t *testing.T, th *testHub, nodeID, text string) string {
 	t.Helper()
-	api := client(th.url + "/nodes/" + nodeID)
+	api := th.client("/nodes/" + nodeID)
 	ws, err := nodev1connect.NewWorkspaceServiceClient(api).CreateWorkspace(th.ctx, &nodev1.CreateWorkspaceRequest{Path: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
@@ -171,10 +194,21 @@ func itemText(text string) func(*hubv1.Event) bool {
 	}
 }
 
-// client speaks JSON, as the web client does.
-func client(baseURL string) *connect.Client {
-	return connect.NewClient(connecthttp.NewTransport(http.DefaultClient, baseURL,
+// client speaks JSON, as the web client does, signed in with token unless
+// it is empty.
+func client(baseURL, token string) *connect.Client {
+	return connect.NewClient(connecthttp.NewTransport(&http.Client{Transport: bearer(token)}, baseURL,
 		connecthttp.WithCodecs(connectproto.NewJSONCodec(), connectproto.NewBinaryCodec())))
+}
+
+type bearer string
+
+func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
+	if b != "" {
+		r = r.Clone(r.Context())
+		r.Header.Set("Authorization", "Bearer "+string(b))
+	}
+	return http.DefaultTransport.RoundTrip(r)
 }
 
 func watch(t *testing.T, ctx context.Context, c hubv1connect.EventServiceClient) <-chan *hubv1.Event {

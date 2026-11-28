@@ -40,7 +40,7 @@ func TestSSHNode(t *testing.T) {
 	remoteDir := filepath.Join(dir, "remote")
 	t.Cleanup(func() { stopDaemon(t, node.Layout{Root: filepath.Join(remoteDir, "node")}) })
 	sshHub := startHub(t, bin, hub.Config{Dist: nodes.Dist{Dir: dist}, RemoteDir: remoteDir, SSHConfig: sshConfig})
-	nodesAPI := hubv1connect.NewNodeServiceClient(client(sshHub.url))
+	nodesAPI := hubv1connect.NewNodeServiceClient(sshHub.client(""))
 
 	hosts, err := nodesAPI.ListSshHosts(sshHub.ctx, &hubv1.ListSshHostsRequest{})
 	if err != nil || len(hosts.Hosts) != 1 || hosts.Hosts[0].Alias != "test-vps" {
@@ -95,7 +95,7 @@ func TestSSHNode(t *testing.T) {
 	if !replaced || info.GetBuild() != nextBuild || info.GetVersion() != "0.1.0-next" {
 		t.Fatalf("replaced=%v info %v, want build %s", replaced, info, nextBuild)
 	}
-	list, err := nodev1connect.NewSessionServiceClient(client(sshHub.url+"/nodes/test-vps")).ListSessions(sshHub.ctx, &nodev1.ListSessionsRequest{})
+	list, err := nodev1connect.NewSessionServiceClient(sshHub.client("/nodes/test-vps")).ListSessions(sshHub.ctx, &nodev1.ListSessionsRequest{})
 	if err != nil || len(list.Sessions) != 1 || list.Sessions[0].Name != name {
 		t.Fatalf("sessions after upgrade %v, %v", list, err)
 	}

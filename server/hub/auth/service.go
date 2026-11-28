@@ -1,0 +1,110 @@
+package auth
+
+import (
+	"context"
+	"strings"
+
+	"connectrpc.com/connect/v2"
+
+	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
+	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1/hubv1connect"
+)
+
+// AuthService answers the hub's public AuthService.
+func (a *Auth) AuthService() hubv1connect.AuthServiceHandler { return authService{a} }
+
+// DeviceService answers DeviceService for whoever reached it: a signed-in
+// device, or the owner on the admin socket.
+func (a *Auth) DeviceService() hubv1connect.DeviceServiceHandler { return deviceService{a} }
+
+type authService struct{ a *Auth }
+
+func (s authService) Hello(ctx context.Context, req *hubv1.HelloRequest) (*hubv1.HelloResponse, error) {
+	return s.a.Hello(req.Nonce)
+}
+
+func (s authService) Me(ctx context.Context, _ *hubv1.MeRequest) (*hubv1.MeResponse, error) {
+	device, err := s.a.device(infoOf(ctx).token)
+	if err != nil {
+		return nil, err
+	}
+	return &hubv1.MeResponse{Device: deviceProto(device)}, nil
+}
+
+func (s authService) StartPairing(ctx context.Context, req *hubv1.StartPairingRequest) (*hubv1.StartPairingResponse, error) {
+	return s.a.StartPairing(req, infoOf(ctx))
+}
+
+func (s authService) FinishPairing(ctx context.Context, req *hubv1.FinishPairingRequest) (*hubv1.FinishPairingResponse, error) {
+	return &hubv1.FinishPairingResponse{}, s.a.FinishPairing(req, infoOf(ctx))
+}
+
+func (s authService) AwaitPairing(ctx context.Context, req *hubv1.AwaitPairingRequest) (*hubv1.AwaitPairingResponse, error) {
+	res, err := s.a.AwaitPairing(ctx.Done(), req.Pairing)
+	if err != nil {
+		return nil, err
+	}
+	if res.SignIn != nil {
+		setCookie(ctx, res.SignIn.Token)
+	}
+	return res, nil
+}
+
+func (s authService) StartLogin(ctx context.Context, req *hubv1.StartLoginRequest) (*hubv1.StartLoginResponse, error) {
+	return s.a.StartLogin(req, infoOf(ctx))
+}
+
+func (s authService) FinishLogin(ctx context.Context, req *hubv1.FinishLoginRequest) (*hubv1.FinishLoginResponse, error) {
+	signIn, err := s.a.FinishLogin(req, infoOf(ctx))
+	if err != nil {
+		return nil, err
+	}
+	setCookie(ctx, signIn.Token)
+	return &hubv1.FinishLoginResponse{SignIn: signIn}, nil
+}
+
+func (s authService) Logout(ctx context.Context, _ *hubv1.LogoutRequest) (*hubv1.LogoutResponse, error) {
+	if token := infoOf(ctx).token; token != "" {
+		if err := s.a.store.DeleteToken(hashToken(token)); err != nil {
+			return nil, err
+		}
+	}
+	setCookie(ctx, "")
+	return &hubv1.LogoutResponse{}, nil
+}
+
+// setCookie keeps the token in a browser; apps read it from the response.
+func setCookie(ctx context.Context, token string) {
+	call, _ := connect.CallInfoForServerContext(ctx)
+	call.ResponseHeader().Add("Set-Cookie", SessionCookie(token, infoOf(ctx).secure))
+}
+
+type deviceService struct{ a *Auth }
+
+func (s deviceService) ListDevices(ctx context.Context, _ *hubv1.ListDevicesRequest) (*hubv1.ListDevicesResponse, error) {
+	devices, err := s.a.store.Devices()
+	if err != nil {
+		return nil, err
+	}
+	res := &hubv1.ListDevicesResponse{}
+	for _, d := range devices {
+		res.Devices = append(res.Devices, deviceProto(d))
+	}
+	return res, nil
+}
+
+func (s deviceService) RevokeDevice(ctx context.Context, req *hubv1.RevokeDeviceRequest) (*hubv1.RevokeDeviceResponse, error) {
+	id, ok := strings.CutPrefix(req.Name, "devices/")
+	if !ok {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "%q is not a device name", req.Name)
+	}
+	return &hubv1.RevokeDeviceResponse{}, s.a.Revoke(id)
+}
+
+func (s deviceService) ListPairings(ctx context.Context, _ *hubv1.ListPairingsRequest) (*hubv1.ListPairingsResponse, error) {
+	return &hubv1.ListPairingsResponse{Pairings: s.a.Pairings()}, nil
+}
+
+func (s deviceService) DecidePairing(ctx context.Context, req *hubv1.DecidePairingRequest) (*hubv1.DecidePairingResponse, error) {
+	return &hubv1.DecidePairingResponse{}, s.a.DecidePairing(req.Pairing, req.Approve)
+}

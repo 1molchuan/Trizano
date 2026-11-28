@@ -5,12 +5,15 @@ package hub
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -18,6 +21,7 @@ import (
 
 	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
 	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1/hubv1connect"
+	"github.com/1molchuan/1molchuan-code/server/hub/auth"
 	"github.com/1molchuan/1molchuan-code/server/hub/nodes"
 	"github.com/1molchuan/1molchuan-code/server/hub/sshx"
 	"github.com/1molchuan/1molchuan-code/server/hub/store"
@@ -33,8 +37,12 @@ const (
 )
 
 type Config struct {
-	// DataDir holds the hub's database and ssh control sockets.
+	// DataDir holds the hub's database, identity key, admin socket and ssh
+	// control sockets. One hub at a time owns it.
 	DataDir string
+	// Origins are the web origins, like "https://code.example.com", that
+	// browsers may use passkeys from.
+	Origins []string
 	// Local is how the hub runs the node on its own machine.
 	Local nodes.LocalDialer
 	// Dist holds the node program for the platforms of ssh nodes.
@@ -48,7 +56,9 @@ type Config struct {
 type Hub struct {
 	cfg    Config
 	ctx    context.Context
+	lock   *os.File
 	store  *store.Store
+	auth   *auth.Auth
 	ssh    *sshx.Client
 	events *eventlog.Log[*hubv1.Event]
 	nodes  *nodes.Registry
@@ -59,6 +69,14 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return nil, err
 	}
+	lock, err := os.OpenFile(filepath.Join(cfg.DataDir, "hub.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		lock.Close()
+		return nil, fmt.Errorf("another hub uses %s", cfg.DataDir)
+	}
 	st, err := store.Open(filepath.Join(cfg.DataDir, "hub.db"))
 	if err != nil {
 		return nil, err
@@ -66,9 +84,13 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	h := &Hub{
 		cfg:    cfg,
 		ctx:    ctx,
+		lock:   lock,
 		store:  st,
 		ssh:    &sshx.Client{ConfigFile: cfg.SSHConfig, ControlDir: filepath.Join(cfg.DataDir, "ssh")},
 		events: eventlog.New[*hubv1.Event](eventLimit, eventMaxAge),
+	}
+	if h.auth, err = auth.New(filepath.Join(cfg.DataDir, "identity.pem"), st, cfg.Origins, h.publish); err != nil {
+		return nil, err
 	}
 	h.nodes = nodes.NewRegistry(h.publish)
 	hostname, err := os.Hostname()
@@ -97,7 +119,22 @@ func (h *Hub) Close() error {
 	for _, n := range saved {
 		h.ssh.CloseMaster(n.SSHHost)
 	}
+	defer h.lock.Close()
 	return h.store.Close()
+}
+
+// AdminSocket is the path of the owner's socket: whoever can open it, which
+// the data directory's permissions limit to the hub's user, manages devices.
+func AdminSocket(dataDir string) string { return filepath.Join(dataDir, "admin.sock") }
+
+// ListenAdmin listens on the admin socket.
+func (h *Hub) ListenAdmin() (net.Listener, error) {
+	path := AdminSocket(h.cfg.DataDir)
+	// The data directory's lock makes a socket file left behind stale.
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	return net.Listen("unix", path)
 }
 
 func (h *Hub) sshDialer(host string) *nodes.SSHDialer {
@@ -112,15 +149,34 @@ func (h *Hub) publish(ev *hubv1.Event) {
 }
 
 // Handler serves the hub API, every node's API under /nodes/{node}/ and
-// the web UI.
+// the web UI. Everything but AuthService and the web UI needs a signed-in
+// device.
 func (h *Hub) Handler() http.Handler {
 	server := connect.NewServer()
+	hubv1connect.RegisterAuthServiceHandler(server, h.auth.AuthService())
+	hubv1connect.RegisterDeviceServiceHandler(server, h.auth.DeviceService())
 	hubv1connect.RegisterNodeServiceHandler(server, nodeService{h})
 	hubv1connect.RegisterEventServiceHandler(server, eventService{h})
 	mux := http.NewServeMux()
 	connecthttp.Mount(mux, server)
 	mux.Handle("/nodes/", h.nodes)
 	mux.Handle("/", webui.Handler())
+	return h.auth.Wrap(mux, public)
+}
+
+func public(path string) bool {
+	if strings.HasPrefix(path, "/"+hubv1connect.AuthServiceName+"/") {
+		return true
+	}
+	return !strings.HasPrefix(path, "/molchuan.") && !strings.HasPrefix(path, "/nodes/")
+}
+
+// AdminHandler serves DeviceService to the owner on the admin socket.
+func (h *Hub) AdminHandler() http.Handler {
+	server := connect.NewServer()
+	hubv1connect.RegisterDeviceServiceHandler(server, h.auth.DeviceService())
+	mux := http.NewServeMux()
+	connecthttp.Mount(mux, server)
 	return mux
 }
 

@@ -4,6 +4,8 @@
 
 import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import type { Pairing } from "./auth_pb";
+import { file_molchuan_hub_v1_auth } from "./auth_pb";
 import type { Node } from "./node_pb";
 import { file_molchuan_hub_v1_node } from "./node_pb";
 import type { Event as Event$1 } from "../../node/v1/event_pb";
@@ -14,7 +16,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file molchuan/hub/v1/event.proto.
  */
 export const file_molchuan_hub_v1_event: GenFile = /*@__PURE__*/
-  fileDesc("Chttb2xjaHVhbi9odWIvdjEvZXZlbnQucHJvdG8SD21vbGNodWFuLmh1Yi52MSIdCgxXYXRjaFJlcXVlc3QSDQoFc2luY2UYASABKAQiNgoNV2F0Y2hSZXNwb25zZRIlCgVldmVudBgBIAEoCzIWLm1vbGNodWFuLmh1Yi52MS5FdmVudCKMAgoFRXZlbnQSCwoDc2VxGAEgASgEEicKBWhlbGxvGAogASgLMhYubW9sY2h1YW4uaHViLnYxLkhlbGxvSAASLAoEbm9kZRgLIAEoCzIcLm1vbGNodWFuLmh1Yi52MS5Ob2RlQ2hhbmdlZEgAEjAKCm5vZGVfZXZlbnQYDCABKAsyGi5tb2xjaHVhbi5odWIudjEuTm9kZUV2ZW50SAASLwoJaGVhcnRiZWF0GA0gASgLMhoubW9sY2h1YW4uaHViLnYxLkhlYXJ0YmVhdEgAEjQKDG5vZGVfcmVtb3ZlZBgOIAEoCzIcLm1vbGNodWFuLmh1Yi52MS5Ob2RlUmVtb3ZlZEgAQgYKBGtpbmQiCwoJSGVhcnRiZWF0IhgKBUhlbGxvEg8KB3Jlc3VtZWQYASABKAgiMgoLTm9kZUNoYW5nZWQSIwoEbm9kZRgBIAEoCzIVLm1vbGNodWFuLmh1Yi52MS5Ob2RlIhsKC05vZGVSZW1vdmVkEgwKBG5hbWUYASABKAkiQQoJTm9kZUV2ZW50EgwKBG5vZGUYASABKAkSJgoFZXZlbnQYAiABKAsyFy5tb2xjaHVhbi5ub2RlLnYxLkV2ZW50MlgKDEV2ZW50U2VydmljZRJICgVXYXRjaBIdLm1vbGNodWFuLmh1Yi52MS5XYXRjaFJlcXVlc3QaHi5tb2xjaHVhbi5odWIudjEuV2F0Y2hSZXNwb25zZTABQsUBChNjb20ubW9sY2h1YW4uaHViLnYxQgpFdmVudFByb3RvUAFaRGdpdGh1Yi5jb20vMW1vbGNodWFuLzFtb2xjaHVhbi1jb2RlL3NlcnZlci9nZW4vbW9sY2h1YW4vaHViL3YxO2h1YnYxogIDTUhYqgIPTW9sY2h1YW4uSHViLlYxygIPTW9sY2h1YW5cSHViXFYx4gIbTW9sY2h1YW5cSHViXFYxXEdQQk1ldGFkYXRh6gIRTW9sY2h1YW46Okh1Yjo6VjFiBnByb3RvMw", [file_molchuan_hub_v1_node, file_molchuan_node_v1_event]);
+  fileDesc("Chttb2xjaHVhbi9odWIvdjEvZXZlbnQucHJvdG8SD21vbGNodWFuLmh1Yi52MSIdCgxXYXRjaFJlcXVlc3QSDQoFc2luY2UYASABKAQiNgoNV2F0Y2hSZXNwb25zZRIlCgVldmVudBgBIAEoCzIWLm1vbGNodWFuLmh1Yi52MS5FdmVudCLCAgoFRXZlbnQSCwoDc2VxGAEgASgEEicKBWhlbGxvGAogASgLMhYubW9sY2h1YW4uaHViLnYxLkhlbGxvSAASLAoEbm9kZRgLIAEoCzIcLm1vbGNodWFuLmh1Yi52MS5Ob2RlQ2hhbmdlZEgAEjAKCm5vZGVfZXZlbnQYDCABKAsyGi5tb2xjaHVhbi5odWIudjEuTm9kZUV2ZW50SAASLwoJaGVhcnRiZWF0GA0gASgLMhoubW9sY2h1YW4uaHViLnYxLkhlYXJ0YmVhdEgAEjQKDG5vZGVfcmVtb3ZlZBgOIAEoCzIcLm1vbGNodWFuLmh1Yi52MS5Ob2RlUmVtb3ZlZEgAEjQKCHBhaXJpbmdzGA8gASgLMiAubW9sY2h1YW4uaHViLnYxLlBhaXJpbmdzQ2hhbmdlZEgAQgYKBGtpbmQiPQoPUGFpcmluZ3NDaGFuZ2VkEioKCHBhaXJpbmdzGAEgAygLMhgubW9sY2h1YW4uaHViLnYxLlBhaXJpbmciCwoJSGVhcnRiZWF0IhgKBUhlbGxvEg8KB3Jlc3VtZWQYASABKAgiMgoLTm9kZUNoYW5nZWQSIwoEbm9kZRgBIAEoCzIVLm1vbGNodWFuLmh1Yi52MS5Ob2RlIhsKC05vZGVSZW1vdmVkEgwKBG5hbWUYASABKAkiQQoJTm9kZUV2ZW50EgwKBG5vZGUYASABKAkSJgoFZXZlbnQYAiABKAsyFy5tb2xjaHVhbi5ub2RlLnYxLkV2ZW50MlgKDEV2ZW50U2VydmljZRJICgVXYXRjaBIdLm1vbGNodWFuLmh1Yi52MS5XYXRjaFJlcXVlc3QaHi5tb2xjaHVhbi5odWIudjEuV2F0Y2hSZXNwb25zZTABQsUBChNjb20ubW9sY2h1YW4uaHViLnYxQgpFdmVudFByb3RvUAFaRGdpdGh1Yi5jb20vMW1vbGNodWFuLzFtb2xjaHVhbi1jb2RlL3NlcnZlci9nZW4vbW9sY2h1YW4vaHViL3YxO2h1YnYxogIDTUhYqgIPTW9sY2h1YW4uSHViLlYxygIPTW9sY2h1YW5cSHViXFYx4gIbTW9sY2h1YW5cSHViXFYxXEdQQk1ldGFkYXRh6gIRTW9sY2h1YW46Okh1Yjo6VjFiBnByb3RvMw", [file_molchuan_hub_v1_auth, file_molchuan_hub_v1_node, file_molchuan_node_v1_event]);
 
 /**
  * @generated from message molchuan.hub.v1.WatchRequest
@@ -96,6 +98,12 @@ export type Event = Message<"molchuan.hub.v1.Event"> & {
      */
     value: NodeRemoved;
     case: "nodeRemoved";
+  } | {
+    /**
+     * @generated from field: molchuan.hub.v1.PairingsChanged pairings = 15;
+     */
+    value: PairingsChanged;
+    case: "pairings";
   } | { case: undefined; value?: undefined };
 };
 
@@ -105,6 +113,26 @@ export type Event = Message<"molchuan.hub.v1.Event"> & {
  */
 export const EventSchema: GenMessage<Event> = /*@__PURE__*/
   messageDesc(file_molchuan_hub_v1_event, 2);
+
+/**
+ * PairingsChanged carries the pairings waiting for the owner, so a signed-in
+ * client can show the request with its code.
+ *
+ * @generated from message molchuan.hub.v1.PairingsChanged
+ */
+export type PairingsChanged = Message<"molchuan.hub.v1.PairingsChanged"> & {
+  /**
+   * @generated from field: repeated molchuan.hub.v1.Pairing pairings = 1;
+   */
+  pairings: Pairing[];
+};
+
+/**
+ * Describes the message molchuan.hub.v1.PairingsChanged.
+ * Use `create(PairingsChangedSchema)` to create a new message.
+ */
+export const PairingsChangedSchema: GenMessage<PairingsChanged> = /*@__PURE__*/
+  messageDesc(file_molchuan_hub_v1_event, 3);
 
 /**
  * Heartbeat keeps idle streams alive through proxies. It is not replayed and
@@ -120,7 +148,7 @@ export type Heartbeat = Message<"molchuan.hub.v1.Heartbeat"> & {
  * Use `create(HeartbeatSchema)` to create a new message.
  */
 export const HeartbeatSchema: GenMessage<Heartbeat> = /*@__PURE__*/
-  messageDesc(file_molchuan_hub_v1_event, 3);
+  messageDesc(file_molchuan_hub_v1_event, 4);
 
 /**
  * Hello is the first event of every Watch. Its seq is where the caller
@@ -143,7 +171,7 @@ export type Hello = Message<"molchuan.hub.v1.Hello"> & {
  * Use `create(HelloSchema)` to create a new message.
  */
 export const HelloSchema: GenMessage<Hello> = /*@__PURE__*/
-  messageDesc(file_molchuan_hub_v1_event, 4);
+  messageDesc(file_molchuan_hub_v1_event, 5);
 
 /**
  * @generated from message molchuan.hub.v1.NodeChanged
@@ -160,7 +188,7 @@ export type NodeChanged = Message<"molchuan.hub.v1.NodeChanged"> & {
  * Use `create(NodeChangedSchema)` to create a new message.
  */
 export const NodeChangedSchema: GenMessage<NodeChanged> = /*@__PURE__*/
-  messageDesc(file_molchuan_hub_v1_event, 5);
+  messageDesc(file_molchuan_hub_v1_event, 6);
 
 /**
  * @generated from message molchuan.hub.v1.NodeRemoved
@@ -177,7 +205,7 @@ export type NodeRemoved = Message<"molchuan.hub.v1.NodeRemoved"> & {
  * Use `create(NodeRemovedSchema)` to create a new message.
  */
 export const NodeRemovedSchema: GenMessage<NodeRemoved> = /*@__PURE__*/
-  messageDesc(file_molchuan_hub_v1_event, 6);
+  messageDesc(file_molchuan_hub_v1_event, 7);
 
 /**
  * NodeEvent relays an event of one node. A relayed node Hello with
@@ -204,7 +232,7 @@ export type NodeEvent = Message<"molchuan.hub.v1.NodeEvent"> & {
  * Use `create(NodeEventSchema)` to create a new message.
  */
 export const NodeEventSchema: GenMessage<NodeEvent> = /*@__PURE__*/
-  messageDesc(file_molchuan_hub_v1_event, 7);
+  messageDesc(file_molchuan_hub_v1_event, 8);
 
 /**
  * EventService merges every node's event stream into one, so a client

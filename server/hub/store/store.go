@@ -4,25 +4,44 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
 
-const schema = `
-CREATE TABLE nodes (
-	id       TEXT PRIMARY KEY,
-	title    TEXT NOT NULL,
-	ssh_host TEXT NOT NULL,
-	added    INTEGER NOT NULL
-);
-`
+// migrations[i] moves the database from user_version i to i+1.
+var migrations = []string{
+	`CREATE TABLE nodes (
+		id       TEXT PRIMARY KEY,
+		title    TEXT NOT NULL,
+		ssh_host TEXT NOT NULL,
+		added    INTEGER NOT NULL
+	);`,
+	`CREATE TABLE devices (
+		id         TEXT PRIMARY KEY,
+		title      TEXT NOT NULL,
+		kind       INTEGER NOT NULL,
+		-- SubjectPublicKeyInfo DER of a device key; NULL for passkeys.
+		public_key BLOB,
+		-- go-webauthn Credential as JSON for passkeys; NULL for device keys.
+		credential BLOB,
+		created    INTEGER NOT NULL,
+		last_seen  INTEGER NOT NULL
+	);
+	CREATE TABLE tokens (
+		hash      BLOB PRIMARY KEY,
+		device_id TEXT NOT NULL REFERENCES devices (id) ON DELETE CASCADE,
+		expires   INTEGER NOT NULL,
+		renewed   INTEGER NOT NULL
+	);`,
+}
 
 type Store struct {
 	db *sql.DB
 }
 
 func Open(path string) (*Store, error) {
-	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(on)")
 	if err != nil {
 		return nil, err
 	}
@@ -40,21 +59,24 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	if version == 1 {
-		return nil
+	for ; version < len(migrations); version++ {
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(migrations[version]); err != nil {
+			tx.Rollback()
+			return err
+		}
+		if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, version+1)); err != nil {
+			tx.Rollback()
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
 	}
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.Exec(schema); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`PRAGMA user_version = 1`); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -91,5 +113,96 @@ func (s *Store) AddSSHNode(n SSHNode) error {
 
 func (s *Store) DeleteSSHNode(id string) error {
 	_, err := s.db.Exec(`DELETE FROM nodes WHERE id = ?`, id)
+	return err
+}
+
+// Device is a browser or app that may sign in.
+type Device struct {
+	ID         string
+	Title      string
+	Kind       int32
+	PublicKey  []byte
+	Credential []byte
+	Created    time.Time
+	LastSeen   time.Time
+}
+
+const deviceColumns = `id, title, kind, public_key, credential, created, last_seen`
+
+func scanDevice(row interface{ Scan(...any) error }) (Device, error) {
+	var d Device
+	var created, lastSeen int64
+	err := row.Scan(&d.ID, &d.Title, &d.Kind, &d.PublicKey, &d.Credential, &created, &lastSeen)
+	d.Created, d.LastSeen = time.UnixMilli(created), time.UnixMilli(lastSeen)
+	return d, err
+}
+
+func (s *Store) Devices() ([]Device, error) {
+	rows, err := s.db.Query(`SELECT ` + deviceColumns + ` FROM devices ORDER BY created`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Device
+	for rows.Next() {
+		d, err := scanDevice(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+// Device returns the device with the id, or sql.ErrNoRows.
+func (s *Store) Device(id string) (Device, error) {
+	return scanDevice(s.db.QueryRow(`SELECT `+deviceColumns+` FROM devices WHERE id = ?`, id))
+}
+
+func (s *Store) AddDevice(d Device) error {
+	_, err := s.db.Exec(`INSERT INTO devices (`+deviceColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		d.ID, d.Title, d.Kind, d.PublicKey, d.Credential, d.Created.UnixMilli(), d.LastSeen.UnixMilli())
+	return err
+}
+
+// SetCredential replaces a passkey device's stored credential, whose sign
+// count moves with every login.
+func (s *Store) SetCredential(id string, credential []byte) error {
+	_, err := s.db.Exec(`UPDATE devices SET credential = ? WHERE id = ?`, credential, id)
+	return err
+}
+
+// DeleteDevice removes the device and its tokens.
+func (s *Store) DeleteDevice(id string) error {
+	_, err := s.db.Exec(`DELETE FROM devices WHERE id = ?`, id)
+	return err
+}
+
+func (s *Store) AddToken(hash []byte, deviceID string, expires time.Time) error {
+	now := time.Now().UnixMilli()
+	_, err := s.db.Exec(`INSERT INTO tokens (hash, device_id, expires, renewed) VALUES (?, ?, ?, ?)`, hash, deviceID, expires.UnixMilli(), now)
+	return err
+}
+
+// Token returns the device and expiry of an unexpired token, or sql.ErrNoRows.
+func (s *Store) Token(hash []byte) (deviceID string, expires, renewed time.Time, err error) {
+	var exp, ren int64
+	err = s.db.QueryRow(`SELECT device_id, expires, renewed FROM tokens WHERE hash = ? AND expires > ?`, hash, time.Now().UnixMilli()).
+		Scan(&deviceID, &exp, &ren)
+	return deviceID, time.UnixMilli(exp), time.UnixMilli(ren), err
+}
+
+// RenewToken moves a token's expiry and records the device as seen.
+func (s *Store) RenewToken(hash []byte, deviceID string, expires time.Time) error {
+	now := time.Now().UnixMilli()
+	if _, err := s.db.Exec(`UPDATE tokens SET expires = ?, renewed = ? WHERE hash = ?`, expires.UnixMilli(), now, hash); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`UPDATE devices SET last_seen = ? WHERE id = ?`, now, deviceID)
+	return err
+}
+
+func (s *Store) DeleteToken(hash []byte) error {
+	_, err := s.db.Exec(`DELETE FROM tokens WHERE hash = ?`, hash)
 	return err
 }
