@@ -105,7 +105,7 @@ func (s sessionService) AnswerPrompt(ctx context.Context, req *nodev1.AnswerProm
 	if err != nil {
 		return nil, err
 	}
-	return &nodev1.AnswerPromptResponse{}, sess.Answer(ctx, req.Item, req.Option, req.Text)
+	return &nodev1.AnswerPromptResponse{}, sess.Answer(ctx, req.Item, req.Option, req.Text, req.Answers)
 }
 
 func (s sessionService) UpdateSession(ctx context.Context, req *nodev1.UpdateSessionRequest) (*nodev1.UpdateSessionResponse, error) {

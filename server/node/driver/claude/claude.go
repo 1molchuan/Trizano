@@ -165,7 +165,14 @@ func (c *conn) Answer(prompt *nodev1.Item, option, text string) error {
 	var decision any
 	switch option {
 	case optionAllow:
-		decision = permissionAllow{Behavior: "allow", UpdatedInput: perm.input}
+		input := perm.input
+		if questions := prompt.GetPrompt().GetQuestions(); len(questions) > 0 {
+			var err error
+			if input, err = withAnswers(input, questions); err != nil {
+				return err
+			}
+		}
+		decision = permissionAllow{Behavior: "allow", UpdatedInput: input}
 	case optionAllowAlways:
 		decision = permissionAllow{Behavior: "allow", UpdatedInput: perm.input, UpdatedPermissions: perm.suggestions}
 	case optionDeny:

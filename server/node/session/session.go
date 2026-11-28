@@ -185,7 +185,9 @@ func (s *Session) Interrupt(ctx context.Context) error {
 	})
 }
 
-func (s *Session) Answer(ctx context.Context, itemID, option, text string) error {
+// Answer settles a pending prompt. Questions are answered together, one
+// answer each, with the prompt's ALLOW_ONCE option.
+func (s *Session) Answer(ctx context.Context, itemID, option, text string, answers []*nodev1.QuestionAnswer) error {
 	return s.do(ctx, func() error {
 		i, ok := s.index[itemID]
 		if !ok {
@@ -200,15 +202,33 @@ func (s *Session) Answer(ctx context.Context, itemID, option, text string) error
 		case !hasID(prompt.Options, option, (*nodev1.PromptOption).GetId):
 			return connect.Errorf(connect.CodeInvalidArgument, "prompt has no option %q", option)
 		}
-		if err := s.conn.Answer(s.items[i], option, text); err != nil {
-			return err
-		}
 		answered := proto.Clone(s.items[i]).(*nodev1.Item)
 		p := answered.GetPrompt()
+		if answering(p, option) {
+			if len(answers) != len(p.Questions) {
+				return connect.Errorf(connect.CodeInvalidArgument, "%d questions need %d answers", len(p.Questions), len(answers))
+			}
+			for i, q := range p.Questions {
+				q.Answer = answers[i].Answer
+			}
+		}
+		if err := s.conn.Answer(answered, option, text); err != nil {
+			return err
+		}
 		p.State, p.AnswerOption, p.AnswerText = nodev1.PromptState_PROMPT_STATE_ANSWERED, option, text
 		s.upsert(answered)
 		return nil
 	})
+}
+
+// answering tells whether option answers the prompt's questions.
+func answering(p *nodev1.Prompt, option string) bool {
+	for _, o := range p.Options {
+		if o.Id == option {
+			return len(p.Questions) > 0 && o.Kind == nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE
+		}
+	}
+	return false
 }
 
 // Update changes the fields that are set.

@@ -26,6 +26,8 @@ import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -33,7 +35,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,9 +57,12 @@ import molchuan.node.v1.TodoState
 import molchuan.node.v1.ToolCall
 import molchuan.node.v1.ToolStatus
 
-/** One entry of a session's timeline. answer replies to a pending prompt. */
+/**
+ * One entry of a session's timeline. answer replies to a pending prompt,
+ * with one answer per question for prompts that ask questions.
+ */
 @Composable
-fun TimelineItem(item: Item, answer: (Item, PromptOption) -> Unit) {
+fun TimelineItem(item: Item, answer: (Item, PromptOption, List<List<String>>) -> Unit) {
     when (item.bodyCase) {
         Item.BodyCase.USER -> UserBubble(item.user.text)
         Item.BodyCase.TEXT -> Markdown(item.text.text, modifier = Modifier.fillMaxWidth())
@@ -63,7 +70,7 @@ fun TimelineItem(item: Item, answer: (Item, PromptOption) -> Unit) {
             Text(item.reasoning.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Item.BodyCase.TOOL -> ToolCard(item.tool)
-        Item.BodyCase.PROMPT -> PromptCard(item.prompt) { answer(item, it) }
+        Item.BodyCase.PROMPT -> PromptCard(item.prompt) { option, answers -> answer(item, option, answers) }
         Item.BodyCase.TODOS -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             for (todo in item.todos.todosList) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -173,7 +180,7 @@ private fun Diff(diff: String) {
 }
 
 @Composable
-private fun PromptCard(prompt: Prompt, answer: (PromptOption) -> Unit) {
+private fun PromptCard(prompt: Prompt, answer: (PromptOption, List<List<String>>) -> Unit) {
     val pending = prompt.state == PromptState.PROMPT_STATE_PENDING
     Column(
         Modifier.fillMaxWidth()
@@ -183,19 +190,71 @@ private fun PromptCard(prompt: Prompt, answer: (PromptOption) -> Unit) {
     ) {
         Text(prompt.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         if (prompt.body.isNotBlank()) Markdown(prompt.body, modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp))
-        if (pending) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        when {
+            pending && prompt.questionsCount > 0 -> QuestionForm(prompt, answer)
+            pending -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (option in prompt.optionsList) {
                     when (option.kind) {
-                        PromptOptionKind.PROMPT_OPTION_KIND_ALLOW_ONCE -> Button(onClick = { answer(option) }) { Text(option.label) }
-                        PromptOptionKind.PROMPT_OPTION_KIND_DENY -> OutlinedButton(onClick = { answer(option) }) { Text(option.label) }
-                        else -> FilledTonalButton(onClick = { answer(option) }) { Text(option.label) }
+                        PromptOptionKind.PROMPT_OPTION_KIND_ALLOW_ONCE -> Button(onClick = { answer(option, emptyList()) }) { Text(option.label) }
+                        PromptOptionKind.PROMPT_OPTION_KIND_DENY -> OutlinedButton(onClick = { answer(option, emptyList()) }) { Text(option.label) }
+                        else -> FilledTonalButton(onClick = { answer(option, emptyList()) }) { Text(option.label) }
                     }
                 }
             }
-        } else {
-            val chosen = prompt.optionsList.firstOrNull { it.id == prompt.answerOption }?.label ?: prompt.answerText
-            Muted(if (prompt.state == PromptState.PROMPT_STATE_CANCELED) "已取消" else "已回应：$chosen")
+            else -> {
+                val chosen = prompt.optionsList.firstOrNull { it.id == prompt.answerOption }?.label ?: prompt.answerText
+                Muted(if (prompt.state == PromptState.PROMPT_STATE_CANCELED) "已取消" else "已回应：$chosen")
+                for (q in prompt.questionsList.filter { it.answerCount > 0 }) Muted("${q.question}  ${q.answerList.joinToString("、")}")
+            }
         }
+    }
+}
+
+/** The agent's questions, each answered by its choices or in the person's own words. */
+@Composable
+private fun QuestionForm(prompt: Prompt, answer: (PromptOption, List<List<String>>) -> Unit) {
+    val chosen = remember(prompt) { prompt.questionsList.map { mutableStateListOf<String>() } }
+    val own = remember(prompt) { prompt.questionsList.map { mutableStateOf("") } }
+    val answers = prompt.questionsList.indices.map { i -> own[i].value.trim().let { if (it.isNotEmpty()) listOf(it) else chosen[i].toList() } }
+    for ((i, q) in prompt.questionsList.withIndex()) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                buildString {
+                    if (q.header.isNotBlank()) append("${q.header} · ")
+                    append(q.question)
+                    if (q.multiSelect) append("（可多选）")
+                },
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (choice in q.choicesList) {
+                    FilterChip(
+                        selected = choice.label in chosen[i] && own[i].value.isBlank(),
+                        onClick = {
+                            val labels = chosen[i]
+                            when {
+                                !q.multiSelect -> { labels.clear(); labels += choice.label }
+                                choice.label in labels -> labels -= choice.label
+                                else -> labels += choice.label
+                            }
+                        },
+                        label = { Text(choice.label) },
+                    )
+                }
+            }
+            OutlinedTextField(
+                value = own[i].value,
+                onValueChange = { own[i].value = it },
+                placeholder = { Text("或者用自己的话回答") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+    val submit = prompt.optionsList.first { it.kind == PromptOptionKind.PROMPT_OPTION_KIND_ALLOW_ONCE }
+    val decline = prompt.optionsList.first { it.kind == PromptOptionKind.PROMPT_OPTION_KIND_DENY }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = { answer(submit, answers) }, enabled = answers.none { it.isEmpty() }) { Text(submit.label) }
+        OutlinedButton(onClick = { answer(decline, emptyList()) }) { Text(decline.label) }
     }
 }

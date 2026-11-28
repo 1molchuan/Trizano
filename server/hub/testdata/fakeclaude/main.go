@@ -69,7 +69,51 @@ func reply(in *bufio.Scanner, turn int, text string) {
 		}
 		emit(map[string]any{"type": "user", "parent_tool_use_id": nil, "message": map[string]any{"role": "user", "content": []any{result}}})
 	}
+	if strings.Contains(text, "ask") {
+		toolID := fmt.Sprintf("toolu_ask_%d_%d", run, turn)
+		input := map[string]any{"questions": []any{
+			map[string]any{"question": "Which color?", "header": "Color", "multiSelect": false, "options": []any{
+				map[string]any{"label": "Red", "description": "warm"},
+				map[string]any{"label": "Blue", "description": "cool"},
+			}},
+			map[string]any{"question": "Which sizes?", "header": "Size", "multiSelect": true, "options": []any{
+				map[string]any{"label": "S"}, map[string]any{"label": "M"}, map[string]any{"label": "L"},
+			}},
+		}}
+		assistant(msgID, map[string]any{"type": "tool_use", "id": toolID, "name": "AskUserQuestion", "input": input})
+		reqID := fmt.Sprintf("req_ask_%d_%d", run, turn)
+		emit(map[string]any{"type": "control_request", "request_id": reqID, "request": map[string]any{
+			"subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": input, "tool_use_id": toolID,
+		}})
+		answers := awaitAnswers(in, reqID)
+		assistant(fmt.Sprintf("%s_answers", msgID), map[string]any{"type": "text", "text": "answers: " + answers})
+	}
 	emit(map[string]any{"type": "result", "subtype": "success", "is_error": false, "result": "echo: " + text, "session_id": "fake-session"})
+}
+
+// awaitAnswers returns AskUserQuestion's answers as the response carried
+// them, in JSON with sorted keys.
+func awaitAnswers(in *bufio.Scanner, reqID string) string {
+	for in.Scan() {
+		var msg struct {
+			Type     string `json:"type"`
+			Response struct {
+				RequestID string `json:"request_id"`
+				Response  struct {
+					UpdatedInput struct {
+						Answers map[string]string `json:"answers"`
+					} `json:"updatedInput"`
+				} `json:"response"`
+			} `json:"response"`
+		}
+		json.Unmarshal(in.Bytes(), &msg)
+		if msg.Type == "control_response" && msg.Response.RequestID == reqID {
+			out, _ := json.Marshal(msg.Response.Response.UpdatedInput.Answers)
+			return string(out)
+		}
+	}
+	os.Exit(1)
+	return ""
 }
 
 func assistant(msgID string, block map[string]any) {

@@ -56,6 +56,7 @@ import molchuan.node.v1.SessionState
 import molchuan.node.v1.answerPromptRequest
 import molchuan.node.v1.deleteSessionRequest
 import molchuan.node.v1.interruptRequest
+import molchuan.node.v1.questionAnswer
 import molchuan.node.v1.sendMessageRequest
 import molchuan.node.v1.updateSessionRequest
 import top.onemolchuan.code.net.Hub
@@ -124,12 +125,13 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     items(items, key = { it.id }) { item ->
-                        TimelineItem(item) { prompt, option ->
+                        TimelineItem(item) { prompt, option, answers ->
                             attempt("无法回应") {
                                 api.answerPrompt(answerPromptRequest {
                                     this.session = session.name
                                     this.item = prompt.id
                                     this.option = option.id
+                                    this.answers += answers.map { questionAnswer { answer += it } }
                                 }).getOrThrow()
                             }
                         }

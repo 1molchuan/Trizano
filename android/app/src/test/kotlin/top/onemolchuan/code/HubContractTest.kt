@@ -12,6 +12,7 @@ import molchuan.node.v1.SessionState
 import molchuan.node.v1.answerPromptRequest
 import molchuan.node.v1.createSessionRequest
 import molchuan.node.v1.createWorkspaceRequest
+import molchuan.node.v1.questionAnswer
 import molchuan.hub.v1.listNodesRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -36,8 +37,8 @@ import java.security.spec.ECGenParameterSpec
 /**
  * Drives a real hub, built by `make build`, the way the app does: pairs a
  * device key approved from the hub's command line, syncs, runs a session on
- * the local node with a fake claude CLI, signs in again and is cut off when
- * revoked.
+ * the local node with a fake claude CLI, answers its questions, signs in
+ * again and is cut off when revoked.
  */
 class HubContractTest {
     private val repo = File("../..").canonicalFile
@@ -110,6 +111,27 @@ class HubContractTest {
                     s.timelines[key]?.items.orEmpty().any { it.bodyCase == Item.BodyCase.TEXT && it.text.text == "echo: please run it" && !it.text.streaming }
             }
             assertEquals("please run it", done.timelines[key]!!.items.first { it.bodyCase == Item.BodyCase.USER }.user.text)
+
+            // Claude's questions, answered from the app.
+            val asked = api.sessions.createSession(createSessionRequest {
+                this.workspace = workspace.name
+                agent = "claude"
+                text = "ask me"
+            }).getOrThrow().session
+            store.loadTimeline("local", asked.name)
+            val askedKey = timelineKey("local", asked.name)
+            val question = store.state.first { s ->
+                s.timelines[askedKey]?.items.orEmpty().any { it.bodyCase == Item.BodyCase.PROMPT && it.prompt.questionsCount == 2 }
+            }.timelines[askedKey]!!.items.first { it.bodyCase == Item.BodyCase.PROMPT }
+            api.sessions.answerPrompt(answerPromptRequest {
+                this.session = asked.name
+                item = question.id
+                option = "allow"
+                answers += listOf(listOf("Red"), listOf("M", "L")).map { questionAnswer { answer += it } }
+            }).getOrThrow()
+            store.state.first { s ->
+                s.timelines[askedKey]?.items.orEmpty().any { it.text.text == """answers: {"Which color?":"Red","Which sizes?":"M, L"}""" }
+            }
 
             account.logout()
             assertTrue(account.standing.value is Standing.Locked)

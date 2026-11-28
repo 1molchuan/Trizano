@@ -53,8 +53,10 @@ export function SessionView({ nodeId, sessionName }: { nodeId: string; sessionNa
   const api = nodeApi(nodeId).sessions;
   const running = session.state === SessionState.RUNNING;
   const actions: ItemActions = {
-    answer: (item, option) =>
-      void attempt("无法回应", () => api.answerPrompt({ session: session.name, item: item.id, option })),
+    answer: (item, option, answers) =>
+      void attempt("无法回应", () =>
+        api.answerPrompt({ session: session.name, item: item.id, option, answers: answers?.map((answer) => ({ answer })) }),
+      ),
   };
 
   return (

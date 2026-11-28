@@ -689,7 +689,9 @@ type AnswerPromptRequest struct {
 	// PromptOption.id.
 	Option string `protobuf:"bytes,3,opt,name=option,proto3" json:"option,omitempty"`
 	// Free-form answer, for questions.
-	Text          string `protobuf:"bytes,4,opt,name=text,proto3" json:"text,omitempty"`
+	Text string `protobuf:"bytes,4,opt,name=text,proto3" json:"text,omitempty"`
+	// One per question of the prompt, in order, when answering them.
+	Answers       []*QuestionAnswer `protobuf:"bytes,5,rep,name=answers,proto3" json:"answers,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -752,6 +754,58 @@ func (x *AnswerPromptRequest) GetText() string {
 	return ""
 }
 
+func (x *AnswerPromptRequest) GetAnswers() []*QuestionAnswer {
+	if x != nil {
+		return x.Answers
+	}
+	return nil
+}
+
+type QuestionAnswer struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Labels of the chosen choices, or a free-form answer.
+	Answer        []string `protobuf:"bytes,1,rep,name=answer,proto3" json:"answer,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *QuestionAnswer) Reset() {
+	*x = QuestionAnswer{}
+	mi := &file_molchuan_node_v1_session_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QuestionAnswer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QuestionAnswer) ProtoMessage() {}
+
+func (x *QuestionAnswer) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_session_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QuestionAnswer.ProtoReflect.Descriptor instead.
+func (*QuestionAnswer) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_session_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *QuestionAnswer) GetAnswer() []string {
+	if x != nil {
+		return x.Answer
+	}
+	return nil
+}
+
 type AnswerPromptResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -760,7 +814,7 @@ type AnswerPromptResponse struct {
 
 func (x *AnswerPromptResponse) Reset() {
 	*x = AnswerPromptResponse{}
-	mi := &file_molchuan_node_v1_session_proto_msgTypes[12]
+	mi := &file_molchuan_node_v1_session_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -772,7 +826,7 @@ func (x *AnswerPromptResponse) String() string {
 func (*AnswerPromptResponse) ProtoMessage() {}
 
 func (x *AnswerPromptResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_session_proto_msgTypes[12]
+	mi := &file_molchuan_node_v1_session_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -785,7 +839,7 @@ func (x *AnswerPromptResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnswerPromptResponse.ProtoReflect.Descriptor instead.
 func (*AnswerPromptResponse) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_session_proto_rawDescGZIP(), []int{12}
+	return file_molchuan_node_v1_session_proto_rawDescGZIP(), []int{13}
 }
 
 type UpdateSessionRequest struct {
@@ -800,7 +854,7 @@ type UpdateSessionRequest struct {
 
 func (x *UpdateSessionRequest) Reset() {
 	*x = UpdateSessionRequest{}
-	mi := &file_molchuan_node_v1_session_proto_msgTypes[13]
+	mi := &file_molchuan_node_v1_session_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -812,7 +866,7 @@ func (x *UpdateSessionRequest) String() string {
 func (*UpdateSessionRequest) ProtoMessage() {}
 
 func (x *UpdateSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_session_proto_msgTypes[13]
+	mi := &file_molchuan_node_v1_session_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -825,7 +879,7 @@ func (x *UpdateSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateSessionRequest.ProtoReflect.Descriptor instead.
 func (*UpdateSessionRequest) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_session_proto_rawDescGZIP(), []int{13}
+	return file_molchuan_node_v1_session_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *UpdateSessionRequest) GetName() string {
@@ -865,7 +919,7 @@ type UpdateSessionResponse struct {
 
 func (x *UpdateSessionResponse) Reset() {
 	*x = UpdateSessionResponse{}
-	mi := &file_molchuan_node_v1_session_proto_msgTypes[14]
+	mi := &file_molchuan_node_v1_session_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -877,7 +931,7 @@ func (x *UpdateSessionResponse) String() string {
 func (*UpdateSessionResponse) ProtoMessage() {}
 
 func (x *UpdateSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_session_proto_msgTypes[14]
+	mi := &file_molchuan_node_v1_session_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -890,7 +944,7 @@ func (x *UpdateSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateSessionResponse.ProtoReflect.Descriptor instead.
 func (*UpdateSessionResponse) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_session_proto_rawDescGZIP(), []int{14}
+	return file_molchuan_node_v1_session_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *UpdateSessionResponse) GetSession() *Session {
@@ -909,7 +963,7 @@ type DeleteSessionRequest struct {
 
 func (x *DeleteSessionRequest) Reset() {
 	*x = DeleteSessionRequest{}
-	mi := &file_molchuan_node_v1_session_proto_msgTypes[15]
+	mi := &file_molchuan_node_v1_session_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -921,7 +975,7 @@ func (x *DeleteSessionRequest) String() string {
 func (*DeleteSessionRequest) ProtoMessage() {}
 
 func (x *DeleteSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_session_proto_msgTypes[15]
+	mi := &file_molchuan_node_v1_session_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -934,7 +988,7 @@ func (x *DeleteSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteSessionRequest.ProtoReflect.Descriptor instead.
 func (*DeleteSessionRequest) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_session_proto_rawDescGZIP(), []int{15}
+	return file_molchuan_node_v1_session_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *DeleteSessionRequest) GetName() string {
@@ -952,7 +1006,7 @@ type DeleteSessionResponse struct {
 
 func (x *DeleteSessionResponse) Reset() {
 	*x = DeleteSessionResponse{}
-	mi := &file_molchuan_node_v1_session_proto_msgTypes[16]
+	mi := &file_molchuan_node_v1_session_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -964,7 +1018,7 @@ func (x *DeleteSessionResponse) String() string {
 func (*DeleteSessionResponse) ProtoMessage() {}
 
 func (x *DeleteSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_session_proto_msgTypes[16]
+	mi := &file_molchuan_node_v1_session_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -977,7 +1031,7 @@ func (x *DeleteSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteSessionResponse.ProtoReflect.Descriptor instead.
 func (*DeleteSessionResponse) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_session_proto_rawDescGZIP(), []int{16}
+	return file_molchuan_node_v1_session_proto_rawDescGZIP(), []int{17}
 }
 
 var File_molchuan_node_v1_session_proto protoreflect.FileDescriptor
@@ -1023,12 +1077,15 @@ const file_molchuan_node_v1_session_proto_rawDesc = "" +
 	"\x13SendMessageResponse\",\n" +
 	"\x10InterruptRequest\x12\x18\n" +
 	"\asession\x18\x01 \x01(\tR\asession\"\x13\n" +
-	"\x11InterruptResponse\"o\n" +
+	"\x11InterruptResponse\"\xab\x01\n" +
 	"\x13AnswerPromptRequest\x12\x18\n" +
 	"\asession\x18\x01 \x01(\tR\asession\x12\x12\n" +
 	"\x04item\x18\x02 \x01(\tR\x04item\x12\x16\n" +
 	"\x06option\x18\x03 \x01(\tR\x06option\x12\x12\n" +
-	"\x04text\x18\x04 \x01(\tR\x04text\"\x16\n" +
+	"\x04text\x18\x04 \x01(\tR\x04text\x12:\n" +
+	"\aanswers\x18\x05 \x03(\v2 .molchuan.node.v1.QuestionAnswerR\aanswers\"(\n" +
+	"\x0eQuestionAnswer\x12\x16\n" +
+	"\x06answer\x18\x01 \x03(\tR\x06answer\"\x16\n" +
 	"\x14AnswerPromptResponse\"\x96\x01\n" +
 	"\x14UpdateSessionRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x19\n" +
@@ -1072,7 +1129,7 @@ func file_molchuan_node_v1_session_proto_rawDescGZIP() []byte {
 }
 
 var file_molchuan_node_v1_session_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_molchuan_node_v1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_molchuan_node_v1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_molchuan_node_v1_session_proto_goTypes = []any{
 	(SessionState)(0),              // 0: molchuan.node.v1.SessionState
 	(*Session)(nil),                // 1: molchuan.node.v1.Session
@@ -1087,44 +1144,46 @@ var file_molchuan_node_v1_session_proto_goTypes = []any{
 	(*InterruptRequest)(nil),       // 10: molchuan.node.v1.InterruptRequest
 	(*InterruptResponse)(nil),      // 11: molchuan.node.v1.InterruptResponse
 	(*AnswerPromptRequest)(nil),    // 12: molchuan.node.v1.AnswerPromptRequest
-	(*AnswerPromptResponse)(nil),   // 13: molchuan.node.v1.AnswerPromptResponse
-	(*UpdateSessionRequest)(nil),   // 14: molchuan.node.v1.UpdateSessionRequest
-	(*UpdateSessionResponse)(nil),  // 15: molchuan.node.v1.UpdateSessionResponse
-	(*DeleteSessionRequest)(nil),   // 16: molchuan.node.v1.DeleteSessionRequest
-	(*DeleteSessionResponse)(nil),  // 17: molchuan.node.v1.DeleteSessionResponse
-	(*timestamppb.Timestamp)(nil),  // 18: google.protobuf.Timestamp
-	(*Item)(nil),                   // 19: molchuan.node.v1.Item
+	(*QuestionAnswer)(nil),         // 13: molchuan.node.v1.QuestionAnswer
+	(*AnswerPromptResponse)(nil),   // 14: molchuan.node.v1.AnswerPromptResponse
+	(*UpdateSessionRequest)(nil),   // 15: molchuan.node.v1.UpdateSessionRequest
+	(*UpdateSessionResponse)(nil),  // 16: molchuan.node.v1.UpdateSessionResponse
+	(*DeleteSessionRequest)(nil),   // 17: molchuan.node.v1.DeleteSessionRequest
+	(*DeleteSessionResponse)(nil),  // 18: molchuan.node.v1.DeleteSessionResponse
+	(*timestamppb.Timestamp)(nil),  // 19: google.protobuf.Timestamp
+	(*Item)(nil),                   // 20: molchuan.node.v1.Item
 }
 var file_molchuan_node_v1_session_proto_depIdxs = []int32{
 	0,  // 0: molchuan.node.v1.Session.state:type_name -> molchuan.node.v1.SessionState
-	18, // 1: molchuan.node.v1.Session.create_time:type_name -> google.protobuf.Timestamp
-	18, // 2: molchuan.node.v1.Session.update_time:type_name -> google.protobuf.Timestamp
+	19, // 1: molchuan.node.v1.Session.create_time:type_name -> google.protobuf.Timestamp
+	19, // 2: molchuan.node.v1.Session.update_time:type_name -> google.protobuf.Timestamp
 	1,  // 3: molchuan.node.v1.ListSessionsResponse.sessions:type_name -> molchuan.node.v1.Session
 	1,  // 4: molchuan.node.v1.CreateSessionResponse.session:type_name -> molchuan.node.v1.Session
 	1,  // 5: molchuan.node.v1.GetSessionViewResponse.session:type_name -> molchuan.node.v1.Session
-	19, // 6: molchuan.node.v1.GetSessionViewResponse.items:type_name -> molchuan.node.v1.Item
-	1,  // 7: molchuan.node.v1.UpdateSessionResponse.session:type_name -> molchuan.node.v1.Session
-	2,  // 8: molchuan.node.v1.SessionService.ListSessions:input_type -> molchuan.node.v1.ListSessionsRequest
-	4,  // 9: molchuan.node.v1.SessionService.CreateSession:input_type -> molchuan.node.v1.CreateSessionRequest
-	6,  // 10: molchuan.node.v1.SessionService.GetSessionView:input_type -> molchuan.node.v1.GetSessionViewRequest
-	8,  // 11: molchuan.node.v1.SessionService.SendMessage:input_type -> molchuan.node.v1.SendMessageRequest
-	10, // 12: molchuan.node.v1.SessionService.Interrupt:input_type -> molchuan.node.v1.InterruptRequest
-	12, // 13: molchuan.node.v1.SessionService.AnswerPrompt:input_type -> molchuan.node.v1.AnswerPromptRequest
-	14, // 14: molchuan.node.v1.SessionService.UpdateSession:input_type -> molchuan.node.v1.UpdateSessionRequest
-	16, // 15: molchuan.node.v1.SessionService.DeleteSession:input_type -> molchuan.node.v1.DeleteSessionRequest
-	3,  // 16: molchuan.node.v1.SessionService.ListSessions:output_type -> molchuan.node.v1.ListSessionsResponse
-	5,  // 17: molchuan.node.v1.SessionService.CreateSession:output_type -> molchuan.node.v1.CreateSessionResponse
-	7,  // 18: molchuan.node.v1.SessionService.GetSessionView:output_type -> molchuan.node.v1.GetSessionViewResponse
-	9,  // 19: molchuan.node.v1.SessionService.SendMessage:output_type -> molchuan.node.v1.SendMessageResponse
-	11, // 20: molchuan.node.v1.SessionService.Interrupt:output_type -> molchuan.node.v1.InterruptResponse
-	13, // 21: molchuan.node.v1.SessionService.AnswerPrompt:output_type -> molchuan.node.v1.AnswerPromptResponse
-	15, // 22: molchuan.node.v1.SessionService.UpdateSession:output_type -> molchuan.node.v1.UpdateSessionResponse
-	17, // 23: molchuan.node.v1.SessionService.DeleteSession:output_type -> molchuan.node.v1.DeleteSessionResponse
-	16, // [16:24] is the sub-list for method output_type
-	8,  // [8:16] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	20, // 6: molchuan.node.v1.GetSessionViewResponse.items:type_name -> molchuan.node.v1.Item
+	13, // 7: molchuan.node.v1.AnswerPromptRequest.answers:type_name -> molchuan.node.v1.QuestionAnswer
+	1,  // 8: molchuan.node.v1.UpdateSessionResponse.session:type_name -> molchuan.node.v1.Session
+	2,  // 9: molchuan.node.v1.SessionService.ListSessions:input_type -> molchuan.node.v1.ListSessionsRequest
+	4,  // 10: molchuan.node.v1.SessionService.CreateSession:input_type -> molchuan.node.v1.CreateSessionRequest
+	6,  // 11: molchuan.node.v1.SessionService.GetSessionView:input_type -> molchuan.node.v1.GetSessionViewRequest
+	8,  // 12: molchuan.node.v1.SessionService.SendMessage:input_type -> molchuan.node.v1.SendMessageRequest
+	10, // 13: molchuan.node.v1.SessionService.Interrupt:input_type -> molchuan.node.v1.InterruptRequest
+	12, // 14: molchuan.node.v1.SessionService.AnswerPrompt:input_type -> molchuan.node.v1.AnswerPromptRequest
+	15, // 15: molchuan.node.v1.SessionService.UpdateSession:input_type -> molchuan.node.v1.UpdateSessionRequest
+	17, // 16: molchuan.node.v1.SessionService.DeleteSession:input_type -> molchuan.node.v1.DeleteSessionRequest
+	3,  // 17: molchuan.node.v1.SessionService.ListSessions:output_type -> molchuan.node.v1.ListSessionsResponse
+	5,  // 18: molchuan.node.v1.SessionService.CreateSession:output_type -> molchuan.node.v1.CreateSessionResponse
+	7,  // 19: molchuan.node.v1.SessionService.GetSessionView:output_type -> molchuan.node.v1.GetSessionViewResponse
+	9,  // 20: molchuan.node.v1.SessionService.SendMessage:output_type -> molchuan.node.v1.SendMessageResponse
+	11, // 21: molchuan.node.v1.SessionService.Interrupt:output_type -> molchuan.node.v1.InterruptResponse
+	14, // 22: molchuan.node.v1.SessionService.AnswerPrompt:output_type -> molchuan.node.v1.AnswerPromptResponse
+	16, // 23: molchuan.node.v1.SessionService.UpdateSession:output_type -> molchuan.node.v1.UpdateSessionResponse
+	18, // 24: molchuan.node.v1.SessionService.DeleteSession:output_type -> molchuan.node.v1.DeleteSessionResponse
+	17, // [17:25] is the sub-list for method output_type
+	9,  // [9:17] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_molchuan_node_v1_session_proto_init() }
@@ -1133,14 +1192,14 @@ func file_molchuan_node_v1_session_proto_init() {
 		return
 	}
 	file_molchuan_node_v1_item_proto_init()
-	file_molchuan_node_v1_session_proto_msgTypes[13].OneofWrappers = []any{}
+	file_molchuan_node_v1_session_proto_msgTypes[14].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_molchuan_node_v1_session_proto_rawDesc), len(file_molchuan_node_v1_session_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   17,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

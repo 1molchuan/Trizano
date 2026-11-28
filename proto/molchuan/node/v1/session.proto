@@ -101,6 +101,13 @@ message AnswerPromptRequest {
   string option = 3;
   // Free-form answer, for questions.
   string text = 4;
+  // One per question of the prompt, in order, when answering them.
+  repeated QuestionAnswer answers = 5;
+}
+
+message QuestionAnswer {
+  // Labels of the chosen choices, or a free-form answer.
+  repeated string answer = 1;
 }
 
 message AnswerPromptResponse {}

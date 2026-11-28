@@ -33,11 +33,13 @@ import {
 
 import { Markdown } from "~/components/Markdown";
 import { Button } from "~/components/ui/button";
+import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
 
 export interface ItemActions {
-  answer: (item: Item, option: string) => void;
+  /** answers holds one answer per question, for prompts that ask questions. */
+  answer: (item: Item, option: string, answers?: string[][]) => void;
 }
 
 export function TimelineItem({ item, actions }: { item: Item; actions: ItemActions }) {
@@ -222,13 +224,21 @@ function DiffBlock({ change }: { change: FileChange }) {
 function PromptCard({ item, prompt, actions }: { item: Item; prompt: Prompt; actions: ItemActions }) {
   if (prompt.state !== PromptState.PENDING) {
     const chosen = prompt.options.find((o) => o.id === prompt.answerOption);
+    const answered = prompt.questions.filter((q) => q.answer.length > 0);
     return (
-      <p className="flex items-center gap-1.5 px-1 text-muted-foreground text-xs">
-        <ShieldQuestionIcon className="size-3.5" />
-        <span className="truncate">{prompt.title}</span>
-        <span>·</span>
-        <span>{prompt.state === PromptState.CANCELED ? "已取消" : (chosen?.label ?? prompt.answerOption)}</span>
-      </p>
+      <div className="px-1 text-muted-foreground text-xs">
+        <p className="flex items-center gap-1.5">
+          <ShieldQuestionIcon className="size-3.5" />
+          <span className="truncate">{prompt.title}</span>
+          <span>·</span>
+          <span>{prompt.state === PromptState.CANCELED ? "已取消" : (chosen?.label ?? prompt.answerOption)}</span>
+        </p>
+        {answered.map((q) => (
+          <p key={q.question} className="mt-1 pl-5">
+            {q.question} <span className="text-foreground">{q.answer.join("、")}</span>
+          </p>
+        ))}
+      </div>
     );
   }
   return (
@@ -238,17 +248,81 @@ function PromptCard({ item, prompt, actions }: { item: Item; prompt: Prompt; act
         {prompt.title}
       </p>
       {prompt.body && <Markdown text={prompt.body} className="mb-3 text-xs" />}
-      <div className="flex flex-wrap gap-2">
-        {prompt.options.map((o) => (
-          <Button
-            key={o.id}
+      {prompt.questions.length > 0 ? (
+        <QuestionForm prompt={prompt} onAnswer={(option, answers) => actions.answer(item, option, answers)} />
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          {prompt.options.map((o) => (
+            <Button
+              key={o.id}
+              size="sm"
+              variant={o.kind === PromptOptionKind.DENY ? "outline" : o.kind === PromptOptionKind.ALLOW_ONCE ? "default" : "secondary"}
+              onClick={() => actions.answer(item, o.id)}
+            >
+              {o.label}
+            </Button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The agent's questions, each answered by its choices or in the person's own words. */
+function QuestionForm({ prompt, onAnswer }: { prompt: Prompt; onAnswer: (option: string, answers?: string[][]) => void }) {
+  const [chosen, setChosen] = useState<string[][]>(() => prompt.questions.map(() => []));
+  const [own, setOwn] = useState<string[]>(() => prompt.questions.map(() => ""));
+  const answers = prompt.questions.map((_, i) => (own[i]!.trim() ? [own[i]!.trim()] : chosen[i]!));
+  const submit = prompt.options.find((o) => o.kind === PromptOptionKind.ALLOW_ONCE)!;
+  const decline = prompt.options.find((o) => o.kind === PromptOptionKind.DENY)!;
+
+  const choose = (i: number, label: string, multi: boolean) =>
+    setChosen((c) =>
+      c.map((labels, j) => {
+        if (j !== i) return labels;
+        if (!multi) return [label];
+        return labels.includes(label) ? labels.filter((l) => l !== label) : [...labels, label];
+      }),
+    );
+
+  return (
+    <div className="flex flex-col gap-3">
+      {prompt.questions.map((q, i) => (
+        <div key={q.question} className="flex flex-col gap-1.5">
+          <p className="text-sm">
+            {q.header && <span className="mr-1.5 rounded bg-muted px-1.5 py-0.5 text-muted-foreground text-xs">{q.header}</span>}
+            {q.question}
+            {q.multiSelect && <span className="ml-1.5 text-muted-foreground text-xs">（可多选）</span>}
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {q.choices.map((c) => (
+              <Button
+                key={c.label}
+                size="sm"
+                variant={chosen[i]!.includes(c.label) && !own[i]!.trim() ? "default" : "outline"}
+                title={c.description}
+                onClick={() => choose(i, c.label, q.multiSelect)}
+              >
+                {c.label}
+              </Button>
+            ))}
+          </div>
+          <Input
             size="sm"
-            variant={o.kind === PromptOptionKind.DENY ? "outline" : o.kind === PromptOptionKind.ALLOW_ONCE ? "default" : "secondary"}
-            onClick={() => actions.answer(item, o.id)}
-          >
-            {o.label}
-          </Button>
-        ))}
+            value={own[i]}
+            onChange={(e) => setOwn((o) => o.map((v, j) => (j === i ? e.target.value : v)))}
+            placeholder="或者用自己的话回答"
+            aria-label={`${q.question} 的其他回答`}
+          />
+        </div>
+      ))}
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" disabled={answers.some((a) => a.length === 0)} onClick={() => onAnswer(submit.id, answers)}>
+          {submit.label}
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => onAnswer(decline.id)}>
+          {decline.label}
+        </Button>
       </div>
     </div>
   );

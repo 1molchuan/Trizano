@@ -130,6 +130,8 @@ func permissionPrompt(requestID string, req *controlRequest) *nodev1.Item {
 		ToolItem: req.ToolUseID,
 	}
 	switch req.ToolName {
+	case "AskUserQuestion":
+		return promptItem(requestID, questionPrompt(req))
 	case "ExitPlanMode":
 		prompt.Kind = nodev1.PromptKind_PROMPT_KIND_PLAN
 		prompt.Title = "按这个计划执行？"
@@ -160,6 +162,56 @@ func permissionPrompt(requestID string, req *controlRequest) *nodev1.Item {
 		Id: optionDeny, Label: "拒绝", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_DENY,
 	})
 	return promptItem(requestID, prompt)
+}
+
+// questionPrompt renders AskUserQuestion: the person answers every question
+// and submits, or declines to answer.
+func questionPrompt(req *controlRequest) *nodev1.Prompt {
+	var in struct {
+		Questions []struct {
+			Question    string `json:"question"`
+			Header      string `json:"header"`
+			MultiSelect bool   `json:"multiSelect"`
+			Options     []struct {
+				Label       string `json:"label"`
+				Description string `json:"description"`
+			} `json:"options"`
+		} `json:"questions"`
+	}
+	json.Unmarshal(req.Input, &in)
+	prompt := &nodev1.Prompt{
+		Kind:     nodev1.PromptKind_PROMPT_KIND_QUESTION,
+		State:    nodev1.PromptState_PROMPT_STATE_PENDING,
+		Title:    "Claude 想问你",
+		ToolItem: req.ToolUseID,
+		Options: []*nodev1.PromptOption{
+			{Id: optionAllow, Label: "提交回答", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE},
+			{Id: optionDeny, Label: "不回答", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_DENY},
+		},
+	}
+	for _, q := range in.Questions {
+		question := &nodev1.PromptQuestion{Header: q.Header, Question: q.Question, MultiSelect: q.MultiSelect}
+		for _, o := range q.Options {
+			question.Choices = append(question.Choices, &nodev1.PromptChoice{Label: o.Label, Description: o.Description})
+		}
+		prompt.Questions = append(prompt.Questions, question)
+	}
+	return prompt
+}
+
+// withAnswers adds the answers to AskUserQuestion's input, keyed by question
+// text with the chosen labels joined, as the tool reads them.
+func withAnswers(input json.RawMessage, questions []*nodev1.PromptQuestion) (json.RawMessage, error) {
+	var fields map[string]any
+	if err := json.Unmarshal(input, &fields); err != nil {
+		return nil, err
+	}
+	answers := make(map[string]string, len(questions))
+	for _, q := range questions {
+		answers[q.Question] = strings.Join(q.Answer, ", ")
+	}
+	fields["answers"] = answers
+	return json.Marshal(fields)
 }
 
 const (

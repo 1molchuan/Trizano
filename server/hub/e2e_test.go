@@ -258,3 +258,50 @@ func stopDaemon(t *testing.T, layout node.Layout) {
 	}
 	syscall.Kill(pid, syscall.SIGTERM)
 }
+
+// TestQuestionThroughHub answers Claude's AskUserQuestion: two questions,
+// one with several choices, carried to the CLI as the tool's answers.
+func TestQuestionThroughHub(t *testing.T) {
+	th := startHub(t, tools(t), hub.Config{})
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/local"))
+	name := createSession(t, th, "local", "ask me")
+
+	var prompt *nodev1.Item
+	waitFor(t, th.events, "pending question", func(ev *hubv1.Event) bool {
+		for _, it := range ev.GetNodeEvent().GetEvent().GetItems().GetUpsert() {
+			if p := it.GetPrompt(); p.GetKind() == nodev1.PromptKind_PROMPT_KIND_QUESTION && p.GetState() == nodev1.PromptState_PROMPT_STATE_PENDING {
+				prompt = it
+				return true
+			}
+		}
+		return false
+	})
+	questions := prompt.GetPrompt().Questions
+	if len(questions) != 2 || questions[0].Header != "Color" || len(questions[0].Choices) != 2 || !questions[1].MultiSelect {
+		t.Fatalf("questions %v", questions)
+	}
+	_, err := sessions.AnswerPrompt(th.ctx, &nodev1.AnswerPromptRequest{Session: name, Item: prompt.Id, Option: "allow", Answers: []*nodev1.QuestionAnswer{{Answer: []string{"Blue"}}}})
+	if connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Errorf("one answer for two questions: %v", err)
+	}
+	_, err = sessions.AnswerPrompt(th.ctx, &nodev1.AnswerPromptRequest{Session: name, Item: prompt.Id, Option: "allow", Answers: []*nodev1.QuestionAnswer{
+		{Answer: []string{"Blue"}}, {Answer: []string{"S", "L"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, th.events, "answers reach the CLI", itemText(`answers: {"Which color?":"Blue","Which sizes?":"S, L"}`))
+	view, err := sessions.GetSessionView(th.ctx, &nodev1.GetSessionViewRequest{Name: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range view.Items {
+		if it.Id == prompt.Id {
+			p := it.GetPrompt()
+			if p.State != nodev1.PromptState_PROMPT_STATE_ANSWERED || len(p.Questions[1].Answer) != 2 {
+				t.Errorf("answered prompt %v", p)
+			}
+		}
+	}
+}

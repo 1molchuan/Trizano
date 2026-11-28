@@ -114,6 +114,24 @@ message Prompt {
   // Set once the prompt is answered.
   string answer_option = 7;
   string answer_text = 8;
+  // Questions answered together with the option of kind ALLOW_ONCE, as the
+  // agent asked them; the DENY option declines to answer.
+  repeated PromptQuestion questions = 9;
+}
+
+message PromptQuestion {
+  // A short label, e.g. "Auth method".
+  string header = 1;
+  string question = 2;
+  repeated PromptChoice choices = 3;
+  bool multi_select = 4;
+  // The labels chosen, or a free-form answer; set once answered.
+  repeated string answer = 5;
+}
+
+message PromptChoice {
+  string label = 1;
+  string description = 2;
 }
 
 enum PromptKind {
