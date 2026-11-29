@@ -3,25 +3,39 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { PaneArea } from "~/components/panes/PaneArea";
+import { toggleMaximized } from "~/components/panes/PaneToolbar";
 import { ChatHeader } from "~/components/session/ChatHeader";
 import { SessionComposer } from "~/components/session/composer/Composer";
 import type { AnswerFn } from "~/components/session/composer/PendingPromptPanel";
 import { Timeline } from "~/components/session/timeline/Timeline";
-import { TerminalDrawer } from "~/components/terminal/TerminalDrawer";
 import { Spinner } from "~/components/ui/spinner";
+import { useWidth } from "~/hooks/useWidth";
+import { useCommand } from "~/lib/keybindings";
+import { openIn, useCanOpenIn } from "~/lib/openIn";
 import { markSeen } from "~/lib/seen";
+import { getSetting } from "~/lib/settings";
+import { cn } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
-import { useAppStore, useNode, useSession, useTimeline } from "~/state/store";
+import { panes, useLayout } from "~/state/panes";
+import { timelineKey, useAppStore, useNode, useSession, useTimeline } from "~/state/store";
 import { loadTimeline } from "~/state/sync";
 import { attempt } from "~/state/toast";
+
 
 export function SessionView({ nodeId, sessionName }: { nodeId: string; sessionName: string }) {
   const node = useNode(nodeId);
   const session = useSession(nodeId, sessionName);
   const timeline = useTimeline(nodeId, sessionName);
   const live = useAppStore((s) => s.stream === "live");
-  const [terminalOpen, setTerminalOpen] = useState(false);
   const [composerHeight, setComposerHeight] = useState(0);
+  const [main, setMain] = useState<HTMLDivElement | null>(null);
+  const mainWidth = useWidth(main);
+  const scope = timelineKey(nodeId, sessionName);
+  const layout = useLayout(scope);
+  const workspace = session && node?.workspaces[session.workspace];
+  const canOpenIn = useCanOpenIn();
+  const covered = layout.maximized !== null;
 
   useEffect(() => {
     if (live && node) void attempt("无法打开会话", () => loadTimeline(nodeId, sessionName));
@@ -33,16 +47,13 @@ export function SessionView({ nodeId, sessionName }: { nodeId: string; sessionNa
     if (rev !== undefined) markSeen(nodeId, sessionName, rev);
   }, [nodeId, sessionName, rev]);
 
-  useEffect(() => {
-    const toggle = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.key === "`") {
-        e.preventDefault();
-        setTerminalOpen((open) => !open);
-      }
-    };
-    window.addEventListener("keydown", toggle);
-    return () => window.removeEventListener("keydown", toggle);
-  }, []);
+  useCommand("pane.terminal", () => panes.toggle(scope, "terminal"));
+  useCommand("pane.files", () => panes.toggle(scope, "files"));
+  useCommand("pane.diff", () => panes.toggle(scope, "diff"));
+  useCommand("pane.tasks", () => panes.toggle(scope, "tasks"));
+  useCommand("pane.closeAll", () => panes.closeAll(scope));
+  useCommand("pane.maximize", () => toggleMaximized(scope));
+  useCommand("editor.open", () => openIn(getSetting("editor"), node!.node, workspace!.path, { directory: true }), canOpenIn && !!workspace);
 
   const onAnswer: AnswerFn = useCallback(
     async (item, option, answers, text) =>
@@ -58,56 +69,45 @@ export function SessionView({ nodeId, sessionName }: { nodeId: string; sessionNa
     [nodeId, sessionName],
   );
 
-  if (!node || !session) {
+  if (!node || !session || !workspace) {
     return (
-      <div className="flex flex-1 items-center justify-center text-muted-foreground text-sm">
-        {live ? "找不到这个会话" : <Spinner />}
-      </div>
+      <div className="flex flex-1 items-center justify-center text-muted-foreground text-sm">{live ? "找不到这个会话" : <Spinner />}</div>
     );
   }
 
   const agent = node.agents.find((a) => a.id === session.agent);
   return (
     <div className="relative flex min-h-0 flex-1 flex-col bg-background">
-      <ChatHeader
-        nodeId={nodeId}
-        node={node}
-        session={session}
-        agent={agent}
-        terminalOpen={terminalOpen}
-        onTerminalOpenChange={setTerminalOpen}
-      />
-      <div className="relative flex min-h-0 flex-1">
-        <Timeline
-          nodeId={nodeId}
-          session={session}
-          agent={agent}
-          items={timeline?.items}
-          onAnswer={onAnswer}
-          bottomInset={composerHeight}
-        />
-        {/* The page shows through above the composer and is covered from its middle down, so nothing scrolls by beneath it. */}
-        <div className="chat-lane pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-linear-to-t from-50% from-background to-transparent pb-3">
-          <div className="chat-content pointer-events-auto">
-            <SessionComposer
-              nodeId={nodeId}
-              session={session}
-              agent={agent}
-              items={timeline?.items}
-              onAnswer={onAnswer}
-              onHeightChange={setComposerHeight}
-            />
+      <ChatHeader nodeId={nodeId} node={node} session={session} workspace={workspace} agent={agent} scope={scope} />
+      <div ref={setMain} className="relative flex min-h-0 flex-1">
+        {/* Under a maximized pane the chat keeps its place and scroll, out of sight and reach. */}
+        <div className={cn("relative flex min-w-0 flex-1", covered && "invisible")} inert={covered}>
+          <Timeline
+            nodeId={nodeId}
+            session={session}
+            agent={agent}
+            items={timeline?.items}
+            onAnswer={onAnswer}
+            bottomInset={composerHeight}
+          />
+          {/* The page shows through above the composer and is covered from its middle down, so nothing scrolls by beneath it. */}
+          <div className="chat-lane pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-linear-to-t from-50% from-background to-transparent pb-3">
+            <div className="chat-content pointer-events-auto">
+              <SessionComposer
+                nodeId={nodeId}
+                session={session}
+                agent={agent}
+                items={timeline?.items}
+                onAnswer={onAnswer}
+                onHeightChange={setComposerHeight}
+              />
+            </div>
           </div>
         </div>
+        {mainWidth > 0 && (
+          <PaneArea scope={scope} nodeId={nodeId} session={session} workspace={workspace} agent={agent} width={mainWidth} />
+        )}
       </div>
-      {terminalOpen && (
-        <TerminalDrawer
-          key={`${nodeId}/${session.workspace}`}
-          nodeId={nodeId}
-          workspace={session.workspace}
-          onClose={() => setTerminalOpen(false)}
-        />
-      )}
     </div>
   );
 }

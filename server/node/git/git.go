@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"math"
 	"os"
 	"os/exec"
 	"strings"
@@ -22,16 +23,41 @@ const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 // makes an agent's own git command fail on index.lock. Pathspecs are
 // literal: a path is a path, never a pattern.
 func run(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	return runCapped(ctx, dir, math.MaxInt, args...)
+}
+
+// runCapped is run keeping at most n bytes of git's output: git is stopped
+// past them, which is no failure.
+func runCapped(ctx context.Context, dir string, n int, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.quotepath=false", "-c", "color.ui=false"}, args...)...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_LITERAL_PATHSPECS=1", "LC_ALL=C")
+	out := &capped{n: n}
+	cmd.Stdout = out
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		return out, connect.NewError(connect.CodeFailedPrecondition, cmp.Or(strings.TrimSpace(stderr.String()), err.Error())).WithCause(err)
+	if err := cmd.Run(); err != nil && !out.full {
+		return out.Bytes(), connect.NewError(connect.CodeFailedPrecondition, cmp.Or(strings.TrimSpace(stderr.String()), err.Error())).WithCause(err)
 	}
-	return out, nil
+	return out.Bytes(), nil
+}
+
+// capped keeps the first n bytes written to it and fails past them.
+type capped struct {
+	bytes.Buffer
+	n    int
+	full bool
+}
+
+var errFull = errors.New("git 的输出过长")
+
+func (c *capped) Write(b []byte) (int, error) {
+	if room := c.n - c.Len(); len(b) > room {
+		c.full = true
+		c.Buffer.Write(b[:room])
+		return room, errFull
+	}
+	return c.Buffer.Write(b)
 }
 
 // exitCode is the exit status of the git that failed with err, or -1.
@@ -58,6 +84,15 @@ func (t workTree) base() string {
 		return emptyTree
 	}
 	return "HEAD"
+}
+
+// Root is the top of the work tree dir lies in.
+func Root(ctx context.Context, dir string) (string, error) {
+	t, ok, err := find(ctx, dir)
+	if err == nil && !ok {
+		err = connect.Errorf(connect.CodeFailedPrecondition, "%s 不在 git 工作树内", dir)
+	}
+	return t.root, err
 }
 
 // find finds the work tree dir lies in; ok is false when there is none.

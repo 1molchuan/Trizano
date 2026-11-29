@@ -12,7 +12,7 @@ import (
 )
 
 // maxDiff is how long a patch gets; it is cut after the last whole file
-// that fits.
+// that fits. Git is stopped once it printed more.
 const maxDiff = 4 << 20
 
 // Diff makes a patch of the work tree dir lies in: the changes in scope, or
@@ -25,7 +25,9 @@ func Diff(ctx context.Context, dir string, req *nodev1.GetGitDiffRequest) (*node
 	if err != nil {
 		return nil, err
 	}
-	flags := []string{"--no-ext-diff", "--no-color", "-M"}
+	// The patch reads the same whatever the user configured: a/ and b/
+	// prefixes, the files' own bytes.
+	flags := []string{"--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "-M"}
 	if req.IgnoreWhitespace {
 		flags = append(flags, "-w")
 	}
@@ -35,7 +37,7 @@ func Diff(ctx context.Context, dir string, req *nodev1.GetGitDiffRequest) (*node
 	}
 	var p patch
 	if req.Commit != "" {
-		out, err := run(ctx, t.root, slices.Concat([]string{"show", "--format=", "--patch"}, flags, []string{"--end-of-options", req.Commit}, paths)...)
+		out, err := runCapped(ctx, t.root, maxDiff+1, slices.Concat([]string{"show", "--format=", "--patch"}, flags, []string{"--end-of-options", req.Commit}, paths)...)
 		if err != nil {
 			return nil, err
 		}
@@ -49,7 +51,7 @@ func Diff(ctx context.Context, dir string, req *nodev1.GetGitDiffRequest) (*node
 	case nodev1.GitDiffScope_GIT_DIFF_SCOPE_STAGED:
 		args = append(args, "--cached")
 	}
-	out, err := run(ctx, t.root, append(args, paths...)...)
+	out, err := runCapped(ctx, t.root, maxDiff+1, append(args, paths...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +68,7 @@ func Diff(ctx context.Context, dir string, req *nodev1.GetGitDiffRequest) (*node
 			break
 		}
 		// Exit status 1 means the files differ, which they do.
-		out, err := run(ctx, t.root, slices.Concat([]string{"diff", "--no-index"}, flags, []string{"--", "/dev/null", f})...)
+		out, err := runCapped(ctx, t.root, maxDiff+1, slices.Concat([]string{"diff", "--no-index"}, flags, []string{"--", "/dev/null", f})...)
 		if err != nil && exitCode(err) != 1 {
 			return nil, err
 		}

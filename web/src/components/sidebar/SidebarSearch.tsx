@@ -33,7 +33,7 @@ export function SidebarSearch({ value, onChange }: { value: string; onChange: (v
         aria-label="搜索会话"
         className="min-w-0 flex-1 bg-transparent text-sidebar-foreground outline-none placeholder:text-sidebar-muted-foreground [&::-webkit-search-cancel-button]:hidden"
       />
-      {value === "" && <Kbd className="bg-transparent">/</Kbd>}
+      {value === "" && <Kbd className="bg-transparent pointer-coarse:hidden">/</Kbd>}
     </label>
   );
 }

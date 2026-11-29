@@ -22,6 +22,7 @@ import {
   valueOf,
   type OptionValues,
 } from "~/lib/agentOptions";
+import { useCommand } from "~/lib/keybindings";
 import { isComposing } from "~/lib/utils";
 import { refreshAgents } from "~/state/sync";
 import { attempt } from "~/state/toast";
@@ -70,15 +71,14 @@ export function ModelPicker({
   const [open, setOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const agent = agents.find((a) => a.id === value.agent);
+  const onOpenChange = (next: boolean) => {
+    setOpen(next);
+    if (next && stale(agents)) void attempt("无法刷新智能体目录", () => refreshAgents(nodeId));
+  };
+  useCommand("composer.model", () => onOpenChange(!open));
 
   return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (next && stale(agents)) void attempt("无法刷新智能体目录", () => refreshAgents(nodeId));
-      }}
-    >
+    <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger render={<Button variant="ghost" size="chip" className="min-w-0 max-w-64 shrink sm:max-w-80" />}>
         <AgentIcon agent={value.agent} className="size-4" />
         {agent ? <TriggerLabel agent={agent} value={value} /> : <span className="truncate">{value.model || "默认模型"}</span>}
@@ -203,7 +203,8 @@ function PickerBody({
     <div className="flex max-h-(--available-height) w-[min(35rem,calc(100vw-1rem))] flex-col">
       {/* A phone stacks the levels under the list, so model names keep their width; both give up height to fit the screen. */}
       <div className="flex h-86.5 min-h-0 max-sm:h-auto max-sm:flex-col">
-        <div className="flex min-h-24 min-w-0 flex-1 max-sm:flex-[0_1_14rem]">
+        {/* On a phone the rail keeps room for six agents; the levels below give way first. */}
+        <div className="flex min-h-24 min-w-0 flex-1 max-sm:min-h-[15.5rem] max-sm:flex-[0_1_18rem]">
           <ModelPickerSidebar agents={agents} lockedAgent={lockedAgent} selected={agent.id} onSelect={selectAgent} />
           <ModelPickerList
             rows={rows}

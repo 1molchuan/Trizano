@@ -5,18 +5,20 @@ import { useMemo, useState } from "react";
 import { NodeState } from "@molchuan/proto/hub/v1/node";
 import type { Session } from "@molchuan/proto/node/v1/session";
 import type { Terminal } from "@molchuan/proto/node/v1/terminal";
-import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
 import { WorkspaceDialog } from "~/components/WorkspaceDialog";
 import { Hint } from "~/components/ui/hint";
 import { Button } from "~/components/ui/button";
+import { confirm } from "~/components/ui/confirm";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { Spinner } from "~/components/ui/spinner";
+import { getSetting, useSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
 import { hub } from "~/rpc/client";
-import { useAppStore, type NodeData } from "~/state/store";
+import { useAppStore } from "~/state/store";
 import { attempt } from "~/state/toast";
 
+import { byWorkspace, groupByWorkspace, matchesQuery, sortedWorkspaces } from "./model";
 import { WorkspaceFolder } from "./WorkspaceFolder";
 
 /** A machine with its workspaces; with a query, only the workspaces holding matching sessions. */
@@ -26,10 +28,11 @@ export function NodeFolder({ nodeId, query }: { nodeId: string; query: string })
   const navigate = useNavigate();
   const online = data.node.state === NodeState.ONLINE;
   const connecting = data.node.state === NodeState.CONNECTING;
+  const sort = useSetting("sessionSort");
   const workspaces = useMemo(() => sortedWorkspaces(data), [data.workspaces]);
-  const sessions = useMemo(() => groupByWorkspace(recentFirst(Object.values(data.sessions)), query), [data.sessions, query]);
+  const sessions = useMemo(() => matching(byWorkspace(data, sort), query), [data.sessions, sort, query]);
   const terminals = useMemo(
-    () => groupByWorkspace(Object.values(data.terminals).filter((t) => t.agent !== ""), query),
+    () => matching(groupByWorkspace(Object.values(data.terminals).filter((t) => t.agent !== "")), query),
     [data.terminals, query],
   );
   const shown = query ? workspaces.filter((ws) => sessions.has(ws.name) || terminals.has(ws.name)) : workspaces;
@@ -95,10 +98,16 @@ function NodeMenu({ nodeId, title }: { nodeId: string; title: string }) {
       <MenuPopup align="end">
         <MenuItem
           variant="destructive"
-          onClick={() => {
-            if (window.confirm(`移除「${title}」？机器上的节点程序和会话会保留，之后可以重新添加。`)) {
-              void attempt("无法移除机器", () => hub.nodes.removeNode({ name: `nodes/${nodeId}` }));
-            }
+          onClick={async () => {
+            const yes =
+              !getSetting("confirmDelete") ||
+              (await confirm({
+                title: `移除「${title}」？`,
+                description: "机器上的节点程序和会话会保留，之后可以重新添加。",
+                action: "移除",
+                destructive: true,
+              }));
+            if (yes) void attempt("无法移除机器", () => hub.nodes.removeNode({ name: `nodes/${nodeId}` }));
           }}
         >
           <Trash2Icon />
@@ -109,21 +118,12 @@ function NodeMenu({ nodeId, title }: { nodeId: string; title: string }) {
   );
 }
 
-function sortedWorkspaces(data: NodeData): Workspace[] {
-  return Object.values(data.workspaces).sort((a, b) => Number((a.createTime?.seconds ?? 0n) - (b.createTime?.seconds ?? 0n)));
-}
-
-function recentFirst(sessions: Session[]): Session[] {
-  return sessions.sort((a, b) => Number((b.updateTime?.seconds ?? 0n) - (a.updateTime?.seconds ?? 0n)));
-}
-
-/** Sessions or terminals by workspace, keeping their order; only those whose title holds query. */
-function groupByWorkspace<T extends Session | Terminal>(list: T[], query: string): Map<string, T[]> {
-  const needle = query.toLowerCase();
-  const groups = new Map<string, T[]>();
-  for (const x of list) {
-    if (!x.title.toLowerCase().includes(needle)) continue;
-    groups.set(x.workspace, [...(groups.get(x.workspace) ?? []), x]);
-  }
-  return groups;
+/** The lists whose items' titles hold query; the others go. */
+function matching<T extends Session | Terminal>(groups: Map<string, T[]>, query: string): Map<string, T[]> {
+  if (!query) return groups;
+  return new Map(
+    [...groups]
+      .map(([ws, list]) => [ws, list.filter((x) => matchesQuery(x.title, query))] as const)
+      .filter(([, list]) => list.length > 0),
+  );
 }

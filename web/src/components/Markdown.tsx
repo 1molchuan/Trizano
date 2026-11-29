@@ -4,15 +4,17 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
+import { useHighlightedLines } from "~/lib/highlight";
 import { cn } from "~/lib/utils";
 
 type CodeElement = ReactElement<{ className?: string; children?: string }>;
 
-/** Fenced block: language label and copy button over the scrolling code. */
+/** Fenced block: language label and copy button over the scrolling, highlighted code. */
 function CodeBlock({ children }: ComponentProps<"pre">) {
   const code = children as CodeElement;
   const language = /language-(\S+)/.exec(code.props.className ?? "")?.[1];
   const text = String(code.props.children ?? "").replace(/\n$/, "");
+  const lines = useHighlightedLines(text, language);
   const { copyToClipboard, isCopied } = useCopyToClipboard();
   const Icon = isCopied ? CheckIcon : CopyIcon;
 
@@ -29,7 +31,9 @@ function CodeBlock({ children }: ComponentProps<"pre">) {
           <Icon className="size-3" />
         </button>
       </div>
-      <pre>{children}</pre>
+      <pre className="code-surface">
+        <code className={cn("shiki", code.props.className)} dangerouslySetInnerHTML={{ __html: lines.join("\n") }} />
+      </pre>
     </div>
   );
 }

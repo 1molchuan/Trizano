@@ -1,10 +1,10 @@
-import { FolderIcon, ServerIcon, XIcon } from "lucide-react";
+import { FolderIcon, ServerIcon, SquareTerminalIcon, XIcon } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 
 import { TerminalState } from "@molchuan/proto/node/v1/terminal";
 
 import { AgentIcon } from "~/components/AgentIcon";
-import { TerminalPane } from "~/components/terminal/TerminalPane";
+import { XtermView } from "~/components/panes/terminal/XtermView";
 import { Button } from "~/components/ui/button";
 import { SidebarTrigger } from "~/components/ui/sidebar";
 import { Spinner } from "~/components/ui/spinner";
@@ -34,7 +34,7 @@ export function TerminalPage({ nodeId, name }: { nodeId: string; name: string })
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-divider border-b px-3">
         <SidebarTrigger className="md:hidden" />
-        <AgentIcon agent={terminal.agent} />
+        {terminal.agent ? <AgentIcon agent={terminal.agent} /> : <SquareTerminalIcon className="size-4 shrink-0 text-muted-foreground" />}
         <h1 className="min-w-0 truncate font-medium text-sm">{terminal.title}</h1>
         {terminal.state === TerminalState.EXITED && <span className="text-muted-foreground text-xs">已退出</span>}
         <span className="ml-1 hidden min-w-0 items-center gap-1.5 truncate text-muted-foreground text-xs sm:flex">
@@ -50,8 +50,8 @@ export function TerminalPage({ nodeId, name }: { nodeId: string; name: string })
           <XIcon />
         </Button>
       </header>
-      <div className="min-h-0 flex-1 bg-card px-3 py-2">
-        <TerminalPane key={name} nodeId={nodeId} name={name} />
+      <div className="min-h-0 flex-1 bg-background">
+        <XtermView key={name} nodeId={nodeId} name={name} autoFocus />
       </div>
     </div>
   );

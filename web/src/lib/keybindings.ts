@@ -33,7 +33,8 @@ export interface Binding {
   when: "always" | "notTerminal" | "terminal";
 }
 
-// The browser keeps Ctrl+N/T/W, Ctrl+Shift+N/T/W and Ctrl+Tab to itself, so none is used.
+// The browser keeps Ctrl+N/T/W, Ctrl+Shift+N/T/W and Ctrl+Tab to itself, and on a Mac ⌘⇧[ and ⌘⇧],
+// which switch its tabs: none is used.
 export const BINDINGS: Binding[] = [
   { command: "palette.toggle", keys: "mod+k", title: "命令面板", group: "通用", when: "notTerminal" },
   { command: "file.picker", keys: "mod+p", title: "跳转到文件", group: "通用", when: "notTerminal" },
@@ -42,8 +43,8 @@ export const BINDINGS: Binding[] = [
   { command: "sidebar.toggle", keys: "mod+b", title: "显示/隐藏侧栏", group: "通用", when: "notTerminal" },
   { command: "editor.open", keys: "mod+o", title: "在首选编辑器中打开工作区", group: "通用", when: "notTerminal" },
   { command: "session.new", keys: "mod+shift+o", title: "新会话", group: "会话", when: "notTerminal" },
-  { command: "session.prev", keys: "mod+shift+[", title: "上一个会话", group: "会话", when: "notTerminal" },
-  { command: "session.next", keys: "mod+shift+]", title: "下一个会话", group: "会话", when: "notTerminal" },
+  { command: "session.prev", keys: "mod+alt+[", title: "上一个会话", group: "会话", when: "notTerminal" },
+  { command: "session.next", keys: "mod+alt+]", title: "下一个会话", group: "会话", when: "notTerminal" },
   { command: "pane.terminal", keys: "ctrl+`", title: "终端窗格", group: "窗格", when: "always" },
   { command: "pane.files", keys: "mod+shift+e", title: "文件窗格", group: "窗格", when: "notTerminal" },
   { command: "pane.diff", keys: "mod+shift+g", title: "差异窗格", group: "窗格", when: "notTerminal" },
@@ -120,6 +121,11 @@ export function register(command: CommandId, run: () => void): () => void {
     else handlers.delete(command);
     if (handlers.size === 0) window.removeEventListener("keydown", onKeydown, { capture: true });
   };
+}
+
+/** Does what the command's shortcut does, through whichever component registered it last. */
+export function run(command: CommandId) {
+  handlers.get(command)?.at(-1)?.();
 }
 
 /** Runs run on the command's shortcut while the component is mounted and enabled. */

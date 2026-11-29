@@ -5,6 +5,8 @@ import (
 	"context"
 	"net/http"
 
+	"connectrpc.com/connect/v2"
+
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/node/files"
 )
@@ -38,11 +40,23 @@ func (s fileService) SearchFiles(ctx context.Context, req *nodev1.SearchFilesReq
 	if err != nil {
 		return nil, err
 	}
-	matches, err := fileIndex.Search(ctx, dir, req.Query, cmp.Or(int(req.Limit), 50))
+	n, err := limit(req.Limit, 50)
+	if err != nil {
+		return nil, err
+	}
+	matches, err := fileIndex.Search(ctx, dir, req.Query, n)
 	if err != nil {
 		return nil, err
 	}
 	return &nodev1.SearchFilesResponse{Matches: matches}, nil
+}
+
+// limit is a request's limit on how many it lists, def when 0.
+func limit(n int32, def int) (int, error) {
+	if n < 0 {
+		return 0, connect.Errorf(connect.CodeInvalidArgument, "limit 不能是负数：%d", n)
+	}
+	return cmp.Or(int(n), def), nil
 }
 
 // rawHandler serves the bytes of a workspace's file at

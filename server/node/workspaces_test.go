@@ -1,6 +1,7 @@
 package node
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -9,6 +10,38 @@ import (
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/node/store"
 )
+
+// A workspace is at its real path: a link to it names the same workspace.
+func TestWorkspaceRealPath(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	w, err := loadWorkspaces(st, func(*nodev1.Event) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Fatal(err)
+	}
+	ws, err := w.create(link, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := w.create(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ws.Path != dir || again.Name != ws.Name {
+		t.Errorf("created %v, then %v", ws, again)
+	}
+}
 
 func TestUpdateWorkspace(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "state.db"))

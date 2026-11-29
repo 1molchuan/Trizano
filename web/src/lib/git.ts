@@ -1,0 +1,170 @@
+// The git status of workspaces, one shared copy per workspace. The node
+// pushes no git changes (spec §2.2), so the status is fetched when it likely
+// changed: when someone starts watching, when the window comes back, when a
+// session of the workspace ends a turn or edits during one, after a branch
+// switch, and every 10 s while the diff pane is visible.
+
+import { equals } from "@bufbuild/protobuf";
+import { ConnectError } from "@connectrpc/connect";
+import { useCallback, useEffect } from "react";
+import { create } from "zustand";
+
+import { GitStatusSchema, type GitStatus } from "@molchuan/proto/node/v1/git";
+import { SessionState } from "@molchuan/proto/node/v1/session";
+
+import { nodeApi } from "~/rpc/client";
+import { wsKey } from "~/state/panes";
+import { useAppStore, type AppState } from "~/state/store";
+import { attempt } from "~/state/toast";
+
+interface Entry {
+  status?: GitStatus;
+  error?: string;
+}
+
+const useGit = create<Record<string, Entry>>(() => ({}));
+const NONE: Entry = {};
+
+const POLL_MS = 10_000;
+/** While a turn runs, how long its edits settle before the status is fetched. */
+const SETTLE_MS = 1_500;
+
+interface Watched {
+  nodeId: string;
+  workspace: string;
+  watchers: number;
+  loading: boolean;
+  again: boolean;
+  settle?: ReturnType<typeof setTimeout>;
+}
+
+/** The workspaces someone shows, by wsKey. Only these are kept fresh. */
+const watched = new Map<string, Watched>();
+
+async function load(w: Watched) {
+  if (w.loading) {
+    w.again = true;
+    return;
+  }
+  w.loading = true;
+  const key = wsKey(w.nodeId, w.workspace);
+  try {
+    const { status } = await nodeApi(w.nodeId).git.getGitStatus({ workspace: w.workspace });
+    put(key, { status });
+  } catch (err) {
+    put(key, { ...useGit.getState()[key], error: ConnectError.from(err).rawMessage });
+  }
+  w.loading = false;
+  if (w.again) {
+    w.again = false;
+    void load(w);
+  }
+}
+
+/** An unchanged status keeps its identity, so whoever fetches more on a change (the diff pane) does not. */
+function put(key: string, next: Entry) {
+  const held = useGit.getState()[key]?.status;
+  const status = held && next.status && equals(GitStatusSchema, held, next.status) ? held : next.status;
+  useGit.setState({ [key]: { status, error: next.error } });
+}
+
+function loadAll() {
+  for (const w of watched.values()) void load(w);
+}
+
+/** A session of a watched workspace ended its turn: fetch now; it changed something during one: fetch once that settles. */
+function onSessions(s: AppState, prev: AppState) {
+  for (const w of watched.values()) {
+    const sessions = s.nodes[w.nodeId]?.sessions;
+    const before = prev.nodes[w.nodeId]?.sessions;
+    if (!sessions || sessions === before) continue;
+    for (const session of Object.values(sessions)) {
+      const old = before?.[session.name];
+      if (session.workspace !== w.workspace || old === session) continue;
+      if (old?.state === SessionState.RUNNING && session.state !== SessionState.RUNNING) {
+        clearTimeout(w.settle);
+        void load(w);
+        break;
+      }
+      if (session.state === SessionState.RUNNING && old?.rev !== session.rev) {
+        clearTimeout(w.settle);
+        w.settle = setTimeout(() => void load(w), SETTLE_MS);
+      }
+    }
+  }
+}
+
+let listening = false;
+
+function listen() {
+  listening = true;
+  window.addEventListener("focus", loadAll);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") loadAll();
+  });
+  useAppStore.subscribe(onSessions);
+}
+
+/** Keeps a workspace's status fresh until the returned function is called; the first watcher fetches it. */
+export function watchGit(nodeId: string, workspace: string): () => void {
+  if (!listening) listen();
+  const key = wsKey(nodeId, workspace);
+  const w = watched.get(key) ?? { nodeId, workspace, watchers: 0, loading: false, again: false };
+  if (w.watchers++ === 0) {
+    watched.set(key, w);
+    void load(w);
+  }
+  return () => {
+    if (--w.watchers > 0) return;
+    clearTimeout(w.settle);
+    watched.delete(key);
+  };
+}
+
+/** The status last fetched for whoever watches the workspace, fetching none of its own. */
+export function useCachedGitStatus(nodeId: string, workspace: string): GitStatus | undefined {
+  return useGit((s) => s[wsKey(nodeId, workspace)]?.status);
+}
+
+export function useGitStatus(
+  nodeId: string,
+  workspace: string,
+  opts?: { poll?: boolean },
+): { status: GitStatus | undefined; error: string | undefined; refresh(): void } {
+  const key = wsKey(nodeId, workspace);
+  const { status, error } = useGit((s) => s[key] ?? NONE);
+  const poll = opts?.poll ?? false;
+
+  useEffect(() => watchGit(nodeId, workspace), [nodeId, workspace]);
+
+  const refresh = useCallback(() => void load(watched.get(key)!), [key]);
+
+  useEffect(() => {
+    if (!poll) return;
+    const id = setInterval(refresh, POLL_MS);
+    return () => clearInterval(id);
+  }, [poll, refresh]);
+
+  return { status, error, refresh };
+}
+
+/** Checks out branch, or creates it from HEAD; the node answers with the new status. Undefined when it failed, which a toast says. */
+export async function switchBranch(nodeId: string, workspace: string, branch: string, create?: boolean): Promise<GitStatus | undefined> {
+  const res = await attempt(create ? "无法创建分支" : "无法切换分支", () =>
+    nodeApi(nodeId).git.switchBranch({ workspace, branch, create }),
+  );
+  if (!res) return undefined;
+  put(wsKey(nodeId, workspace), { status: res.status });
+  return res.status;
+}
+
+/** A path as the files pane takes it: relative to dir when inside it, else as given. */
+export function relativeTo(dir: string, path: string): string {
+  return path.startsWith(`${dir}/`) ? path.slice(dir.length + 1) : path;
+}
+
+/** A GitService path (relative to the work tree's top) as absolute and as the files pane takes it, which is relative to the workspace when inside it. */
+export function gitPath(status: GitStatus, path: string): { absolute: string; relative: string } {
+  const absolute = `${status.root}/${path}`;
+  return { absolute, relative: path.startsWith(status.prefix) ? path.slice(status.prefix.length) : absolute };
+}

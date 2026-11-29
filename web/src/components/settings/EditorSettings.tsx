@@ -1,0 +1,58 @@
+import { keysLabel } from "~/lib/keybindings";
+import { defaultEditorHost, EDITORS } from "~/lib/openIn";
+import { setSetting, useSetting } from "~/lib/settings";
+import { useAppStore } from "~/state/store";
+
+import { SettingSelect, TextField } from "./controls";
+import { useOnlineNodes } from "./nodes";
+import { SettingsEmpty, SettingsRow, SettingsSection } from "./SettingsSection";
+
+export function EditorSettings() {
+  const online = useOnlineNodes();
+  return (
+    <>
+      <SettingsSection title="编辑器">
+        <SettingsRow
+          id="editor"
+          title="首选编辑器"
+          description={`标题栏的“在 … 中打开”、${keysLabel("mod+o")} 和各处菜单默认用它。`}
+          setting="editor"
+          control={
+            <SettingSelect
+              setting="editor"
+              options={EDITORS.map((e) => ({
+                value: e.id,
+                label: (
+                  <span className="flex items-center gap-2">
+                    <e.icon className="size-4" />
+                    {e.title}
+                  </span>
+                ),
+              }))}
+            />
+          }
+        />
+      </SettingsSection>
+      <SettingsSection id="editor-hosts" title="SSH 主机">
+        {online.length === 0 ? <SettingsEmpty>没有在线的机器</SettingsEmpty> : online.map((id) => <HostRow key={id} nodeId={id} />)}
+      </SettingsSection>
+    </>
+  );
+}
+
+function HostRow({ nodeId }: { nodeId: string }) {
+  const node = useAppStore((s) => s.nodes[nodeId]!.node);
+  const hosts = useSetting("editorHosts");
+  const save = (host: string) => {
+    const { [nodeId]: _, ...rest } = hosts;
+    setSetting("editorHosts", host ? { ...rest, [nodeId]: host } : rest);
+  };
+  return (
+    <SettingsRow
+      id={`editor-host-${nodeId}`}
+      title={node.title}
+      description={`这台设备的 SSH 配置里连到 ${node.title} 的主机名或 user@host。VS Code 需要装 Remote-SSH 扩展。`}
+      control={<TextField value={hosts[nodeId] ?? ""} onCommit={save} placeholder={defaultEditorHost(node) ?? "本机"} aria-label={`${node.title} 的 SSH 主机`} />}
+    />
+  );
+}

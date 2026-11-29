@@ -37,6 +37,9 @@ func newManager(t *testing.T) (*Manager, *events) {
 
 func TestScriptTerminal(t *testing.T) {
 	m, _ := newManager(t)
+	// Bash's line editor shows the line it reads, so the tty must not have
+	// echoed it already.
+	t.Setenv("SHELL", "/bin/bash")
 	script := &nodev1.ProjectScript{Id: "s1", Name: "回答", Command: "echo molchuan-$((6*7))"}
 	created, err := m.Create(Spec{Workspace: "workspaces/w", Dir: t.TempDir(), Script: script})
 	if err != nil {
@@ -61,6 +64,9 @@ func TestScriptTerminal(t *testing.T) {
 		case <-deadline:
 			t.Fatalf("no script output in %q", seen)
 		}
+	}
+	if n := bytes.Count(seen, []byte("echo molchuan-")); n != 1 {
+		t.Errorf("the command shows %d times in %q", n, seen)
 	}
 	if exited, _ := term.Exited(); exited {
 		t.Error("the shell exited with its script")

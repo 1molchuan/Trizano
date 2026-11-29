@@ -109,6 +109,7 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
             running={false}
             disabled={!ready}
             onSend={start}
+            menu={nodeId && ready ? { nodeId, workspace: workspace.name, commands: agent.commands } : undefined}
             footer={
               nodeId &&
               choice &&

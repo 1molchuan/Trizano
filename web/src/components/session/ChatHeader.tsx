@@ -1,38 +1,39 @@
 // Layout follows t3code (MIT License, see web/LICENSE-t3code):
 // apps/web/src/components/chat/ChatHeader.tsx.
 
-import { Link, useNavigate } from "@tanstack/react-router";
-import { ChevronDownIcon, PanelBottomIcon, PencilIcon, ServerIcon, SquareTerminalIcon, Trash2Icon } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { ChevronDownIcon, ServerIcon } from "lucide-react";
 import { useState } from "react";
 
 import type { Agent } from "@molchuan/proto/node/v1/agent";
 import type { Session } from "@molchuan/proto/node/v1/session";
+import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
 import { AgentIcon } from "~/components/AgentIcon";
+import { PaneToolbar } from "~/components/panes/PaneToolbar";
 import { StatusPill, useSessionStatus } from "~/components/SessionBits";
+import { OpenInButton } from "~/components/session/OpenInButton";
+import { renameSession, SessionActionItems, useSessionActions } from "~/components/session/SessionActions";
 import { Hint } from "~/components/ui/hint";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
+import { Menu, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { SidebarTrigger } from "~/components/ui/sidebar";
-import { Toggle } from "~/components/ui/toggle";
-import { modelOf } from "~/lib/agentOptions";
+import { modelOf, shortModelTitle } from "~/lib/agentOptions";
 import { isComposing } from "~/lib/utils";
-import { nodeApi } from "~/rpc/client";
 import { type NodeData } from "~/state/store";
-import { putSession } from "~/state/sync";
-import { attempt } from "~/state/toast";
 
 export function ChatHeader(props: {
   nodeId: string;
   node: NodeData;
   session: Session;
+  workspace: Workspace;
   agent: Agent | undefined;
-  terminalOpen: boolean;
-  onTerminalOpenChange: (open: boolean) => void;
+  scope: string;
 }) {
-  const { nodeId, node, session, agent } = props;
-  const workspace = node.workspaces[session.workspace];
+  const { nodeId, node, session, workspace, agent, scope } = props;
   const status = useSessionStatus(nodeId, session);
-  const model = session.resolvedModel || (agent && modelOf(agent, session.model)?.title) || session.model;
+  // Named as the composer names it: the catalog's title of the model the agent runs, else of the one chosen, else its id.
+  const listed = agent && (modelOf(agent, session.resolvedModel) ?? modelOf(agent, session.model));
+  const model = listed ? shortModelTitle(listed) : session.resolvedModel || session.model;
 
   return (
     <header className="flex h-(--workspace-topbar-height) shrink-0 items-center gap-3 border-divider border-b px-3 sm:px-4">
@@ -52,7 +53,7 @@ export function ChatHeader(props: {
               search={{ node: nodeId, workspace: session.workspace }}
               className="truncate rounded-sm text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
-              {workspace?.title ?? session.workspace}
+              {workspace.title}
             </Link>
           </Hint>
         </li>
@@ -60,45 +61,30 @@ export function ChatHeader(props: {
           /
         </li>
         <li className="flex min-w-10 flex-1">
-          <TitleMenu nodeId={nodeId} session={session} agent={agent} />
+          <TitleMenu nodeId={nodeId} session={session} />
         </li>
       </ol>
       <div className="flex shrink-0 items-center gap-2">
         {status && <StatusPill status={status} />}
-        <span className="hidden max-w-48 items-center gap-1.5 text-muted-foreground text-xs sm:flex" title={model}>
+        <span className="hidden max-w-48 items-center gap-1.5 text-muted-foreground text-xs xl:flex" title={model}>
           <AgentIcon agent={session.agent} className="size-3.5" />
           <span className="truncate">{model}</span>
         </span>
-        <Hint label="终端 (Ctrl+`)" side="bottom">
-          <Toggle size="sm" pressed={props.terminalOpen} onPressedChange={props.onTerminalOpenChange} aria-label="终端">
-            <PanelBottomIcon className="size-4" />
-          </Toggle>
-        </Hint>
+        <OpenInButton nodeId={nodeId} node={node} workspace={workspace} scope={scope} />
+        <PaneToolbar scope={scope} nodeId={nodeId} session={session} />
       </div>
     </header>
   );
 }
 
 /** The session's title, opening its actions; renaming edits it in place. */
-function TitleMenu({ nodeId, session, agent }: { nodeId: string; session: Session; agent: Agent | undefined }) {
+function TitleMenu({ nodeId, session }: { nodeId: string; session: Session }) {
   const [renaming, setRenaming] = useState(false);
-  const navigate = useNavigate();
-  const api = nodeApi(nodeId);
+  const actions = useSessionActions(nodeId, session, { onRename: () => setRenaming(true) });
 
-  const rename = async (title: string) => {
+  const rename = (title: string) => {
     setRenaming(false);
-    if (!title || title === session.title) return;
-    const res = await attempt("无法重命名", () => api.sessions.updateSession({ name: session.name, title }));
-    if (res) putSession(nodeId, res.session!);
-  };
-  const openNative = async () => {
-    const res = await attempt("无法打开终端", () => api.terminals.createTerminal({ workspace: session.workspace, agent: session.agent }));
-    if (res) void navigate({ to: "/t/$node/$terminal", params: { node: nodeId, terminal: res.terminal!.name.slice("terminals/".length) } });
-  };
-  const remove = async () => {
-    if (!window.confirm(`删除会话「${session.title}」？对话记录会一起删除。`)) return;
-    const done = await attempt("无法删除会话", () => api.sessions.deleteSession({ name: session.name }));
-    if (done) void navigate({ to: "/" });
+    renameSession(nodeId, session, title);
   };
 
   if (renaming) {
@@ -108,7 +94,7 @@ function TitleMenu({ nodeId, session, agent }: { nodeId: string; session: Sessio
         aria-label="会话标题"
         defaultValue={session.title}
         onFocus={(e) => e.currentTarget.select()}
-        onBlur={(e) => void rename(e.currentTarget.value.trim())}
+        onBlur={(e) => rename(e.currentTarget.value.trim())}
         onKeyDown={(e) => {
           if (isComposing(e.nativeEvent) || (e.key !== "Enter" && e.key !== "Escape")) return;
           if (e.key === "Escape") e.currentTarget.value = session.title;
@@ -129,19 +115,7 @@ function TitleMenu({ nodeId, session, agent }: { nodeId: string; session: Sessio
       </MenuTrigger>
       {/* Focus stays where the menu leaves it, on the rename field. */}
       <MenuPopup align="start" finalFocus={false}>
-        <MenuItem onClick={() => setRenaming(true)}>
-          <PencilIcon />
-          重命名
-        </MenuItem>
-        <MenuItem disabled={!agent || agent.unavailableReason !== ""} onClick={() => void openNative()}>
-          <SquareTerminalIcon />
-          在终端打开原生界面
-        </MenuItem>
-        <MenuSeparator />
-        <MenuItem variant="destructive" onClick={() => void remove()}>
-          <Trash2Icon />
-          删除会话
-        </MenuItem>
+        <SessionActionItems actions={actions} />
       </MenuPopup>
     </Menu>
   );

@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
-	"strings"
 	"sync"
 	"time"
 
@@ -39,7 +38,7 @@ func (d *Driver) Agent(ctx context.Context) *nodev1.Agent {
 		agent.Version, err = proc.Version(ctx, path)
 	}
 	if err != nil {
-		agent.UnavailableReason = fmt.Sprintf("无法运行 %s：%v", d.Bin, err)
+		agent.UnavailableReason = proc.Unavailable(d.Bin, err)
 	}
 	return agent
 }
@@ -87,9 +86,9 @@ type conn struct {
 	settings driver.Settings
 	pending  map[string]pending // prompt item id → request
 	turnID   string
-	skills   map[string]string           // skill name → path
-	tasks    map[string]*nodev1.Task     // by the agent's id, see tasks.go
-	outputs  map[string]*strings.Builder // command item id → output, of running commands and tasks
+	skills   map[string]string       // skill name → path
+	tasks    map[string]*nodev1.Task // by the agent's id, see tasks.go
+	outputs  map[string]*tail        // command item id → output, of running commands and tasks
 
 	// Owned by the run goroutine.
 	items   map[string]*nodev1.Item
@@ -113,7 +112,7 @@ func newConn(p process, spec driver.Spec) *conn {
 		settings: spec.Settings,
 		pending:  make(map[string]pending),
 		tasks:    make(map[string]*nodev1.Task),
-		outputs:  make(map[string]*strings.Builder),
+		outputs:  make(map[string]*tail),
 		items:    make(map[string]*nodev1.Item),
 	}
 }

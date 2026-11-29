@@ -83,7 +83,11 @@ func (w *workspaces) create(path, title string) (*nodev1.Workspace, error) {
 	if !filepath.IsAbs(path) {
 		return nil, connect.Errorf(connect.CodeInvalidArgument, "%q is not an absolute path", path)
 	}
-	path = filepath.Clean(path)
+	// The real path, as the agents working in it and git tell theirs.
+	path, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "%v", err)
+	}
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, connect.Errorf(connect.CodeInvalidArgument, "%v", err)

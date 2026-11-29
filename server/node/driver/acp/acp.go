@@ -67,7 +67,7 @@ func (d *Driver) Agent(ctx context.Context) *nodev1.Agent {
 		agent.Version, err = proc.Version(ctx, path)
 	}
 	if err != nil {
-		agent.UnavailableReason = fmt.Sprintf("无法运行 %s：%v", d.agent.Command, err)
+		agent.UnavailableReason = proc.Unavailable(d.agent.Command, err)
 	}
 	return agent
 }

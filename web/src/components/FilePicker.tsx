@@ -1,0 +1,167 @@
+// Go to a file of the open session's workspace by name (mod+p), after t3code's
+// ProjectFilePicker (MIT License, see web/LICENSE-t3code):
+// apps/web/src/components/files/ProjectFilePicker.tsx.
+
+import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
+import { useParams } from "@tanstack/react-router";
+import { SearchIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+
+import type { Session } from "@molchuan/proto/node/v1/session";
+
+import { absolutePath, baseName, charPositions, dirName } from "~/components/panes/files/files";
+import { fileIcon } from "~/lib/fileIcon";
+import { useCommand } from "~/lib/keybindings";
+import { openIn } from "~/lib/openIn";
+import { isMac } from "~/lib/platform";
+import { getSetting } from "~/lib/settings";
+import { isComposing } from "~/lib/utils";
+import { nodeApi } from "~/rpc/client";
+import { panes, useFiles, wsKey } from "~/state/panes";
+import { timelineKey, useAppStore } from "~/state/store";
+import { attempt, toast } from "~/state/toast";
+
+const DEBOUNCE_MS = 80;
+const LIMIT = 50;
+
+interface Hit {
+  path: string;
+  /** Matched characters of path, counted in code points. */
+  positions: number[];
+}
+
+export function FilePicker() {
+  const [open, setOpen] = useState(false);
+  const params = useParams({ strict: false });
+  const nodeId = params.node;
+  const session = useAppStore((s) => (nodeId && params.session ? s.nodes[nodeId]?.sessions[`sessions/${params.session}`] : undefined));
+  useCommand("file.picker", () => (session ? setOpen((o) => !o) : toast("先打开一个会话")));
+
+  return (
+    <DialogPrimitive.Root open={open && session !== undefined} onOpenChange={setOpen}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-black/16 transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0 dark:bg-black/32" />
+        <DialogPrimitive.Popup
+          aria-label="跳转到文件"
+          className="fixed top-[14vh] left-1/2 z-50 flex w-[min(560px,92vw)] -translate-x-1/2 flex-col overflow-hidden rounded-2xl bg-popover text-popover-foreground shadow-panel outline-none transition-[opacity,scale] duration-150 data-ending-style:scale-98 data-ending-style:opacity-0 data-starting-style:scale-98 data-starting-style:opacity-0"
+        >
+          {nodeId && session && <Picker nodeId={nodeId} session={session} onDone={() => setOpen(false)} />}
+        </DialogPrimitive.Popup>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
+  );
+}
+
+function Picker({ nodeId, session, onDone }: { nodeId: string; session: Session; onDone: () => void }) {
+  const node = useAppStore((s) => s.nodes[nodeId]!);
+  const workspace = node.workspaces[session.workspace]!;
+  const key = wsKey(nodeId, session.workspace);
+  const tabs = useFiles(key).tabs;
+  const [query, setQuery] = useState("");
+  const [found, setFound] = useState<Hit[]>([]);
+  const [active, setActive] = useState(0);
+  const list = useRef<HTMLDivElement>(null);
+  const q = query.trim();
+
+  useEffect(() => {
+    if (q === "") return;
+    let live = true;
+    const timer = setTimeout(async () => {
+      const res = await attempt("无法查找文件", () => nodeApi(nodeId).files.searchFiles({ workspace: session.workspace, query: q, limit: LIMIT }));
+      if (!live || !res) return;
+      setFound(res.matches.filter((m) => !m.directory).map((m) => ({ path: m.path, positions: charPositions(m.path, m.positions) })));
+      setActive(0);
+    }, DEBOUNCE_MS);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [nodeId, session.workspace, q]);
+
+  const hits: Hit[] = q === "" ? tabs.map((path) => ({ path, positions: [] })) : found;
+  const current = Math.min(active, hits.length - 1);
+
+  useEffect(() => {
+    list.current?.querySelector("[data-active]")?.scrollIntoView({ block: "nearest" });
+  }, [current, hits]);
+
+  const pick = (hit: Hit, inEditor: boolean) => {
+    onDone();
+    if (inEditor) openIn(getSetting("editor"), node.node, absolutePath(workspace, hit.path), {});
+    else panes.openFile(timelineKey(nodeId, session.name), key, hit.path);
+  };
+
+  return (
+    <>
+      <label className="flex h-12 shrink-0 items-center gap-2.5 border-divider border-b px-4 text-[15px]">
+        <SearchIcon className="size-4 shrink-0 text-muted-foreground" />
+        <input
+          autoFocus
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setActive(0);
+          }}
+          onKeyDown={(e) => {
+            if (isComposing(e.nativeEvent) || hits.length === 0) return;
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault();
+              setActive((current + (e.key === "ArrowDown" ? 1 : hits.length - 1)) % hits.length);
+            } else if (e.key === "Enter") {
+              e.preventDefault();
+              pick(hits[current]!, isMac ? e.metaKey : e.ctrlKey);
+            }
+          }}
+          placeholder="按名称查找文件…"
+          aria-label="按名称查找文件"
+          role="combobox"
+          aria-expanded
+          aria-controls="file-picker-list"
+          aria-activedescendant={hits.length > 0 ? `file-picker-${current}` : undefined}
+          className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground"
+        />
+      </label>
+      <div ref={list} id="file-picker-list" role="listbox" className="pane-scroll max-h-[50vh] overflow-y-auto p-1.5">
+        {hits.length === 0 && (
+          <p className="py-8 text-center text-muted-foreground text-sm">{q === "" ? "输入文件名查找" : "没有匹配的文件"}</p>
+        )}
+        {hits.map((hit, i) => (
+          <Row key={hit.path} id={`file-picker-${i}`} hit={hit} active={i === current} onHover={() => setActive(i)} onPick={() => pick(hit, false)} />
+        ))}
+      </div>
+    </>
+  );
+}
+
+function Row({ id, hit, active, onHover, onPick }: { id: string; hit: Hit; active: boolean; onHover: () => void; onPick: () => void }) {
+  const Icon = fileIcon(hit.path);
+  const name = [...baseName(hit.path)];
+  const start = [...hit.path].length - name.length;
+  const matched = new Set(hit.positions.filter((p) => p >= start).map((p) => p - start));
+  return (
+    <div
+      id={id}
+      role="option"
+      aria-selected={active}
+      data-active={active || undefined}
+      title={hit.path}
+      onMouseMove={active ? undefined : onHover}
+      onClick={onPick}
+      className="flex h-8 cursor-default select-none items-center gap-2 rounded-lg px-2.5 text-sm data-[active]:bg-accent"
+    >
+      <Icon className="size-4 shrink-0 text-subtle" />
+      <span className="shrink-0">
+        {name.map((c, i) =>
+          matched.has(i) ? (
+            <span key={i} className="font-semibold text-foreground">
+              {c}
+            </span>
+          ) : (
+            c
+          ),
+        )}
+      </span>
+      <span className="min-w-0 truncate text-muted-foreground text-xs">{dirName(hit.path)}</span>
+    </div>
+  );
+}

@@ -29,7 +29,7 @@ func Status(ctx context.Context, dir string) (*nodev1.GitStatus, error) {
 		return nil, err
 	}
 	parseStatus(out, st)
-	out, err = run(ctx, t.root, "diff", "--numstat", "-z", "-M", t.base())
+	out, err = run(ctx, t.root, "diff", "--numstat", "-z", "--no-textconv", "-M", t.base(), "--")
 	if err != nil {
 		return nil, err
 	}

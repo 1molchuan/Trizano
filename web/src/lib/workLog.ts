@@ -21,6 +21,8 @@ import {
 } from "@molchuan/proto/node/v1/item";
 import { SessionState, type Session } from "@molchuan/proto/node/v1/session";
 
+import { formatElapsed } from "./format";
+
 export type Row =
   | { kind: "user"; item: Item }
   | { kind: "assistant"; item: Item; final: boolean }
@@ -374,18 +376,7 @@ export function seconds(d: Duration | undefined): number {
   return Number(d?.seconds ?? 0n) + (d?.nanos ?? 0) / 1e9;
 }
 
-/** "42 秒", "1 分 23 秒", "2 小时 5 分"; a blink counts as 1 秒, not 0. */
+/** Like `formatElapsed`, but a blink counts as 1 秒, not 0. */
 export function formatDuration(totalSeconds: number): string {
-  const s = Math.max(1, Math.floor(totalSeconds));
-  const m = Math.floor(s / 60);
-  const h = Math.floor(m / 60);
-  if (h > 0) return `${h} 小时 ${m % 60} 分`;
-  if (m > 0) return `${m} 分 ${s % 60} 秒`;
-  return `${s} 秒`;
-}
-
-/** "14:05" today, "11月28日 14:05" earlier. */
-export function formatTime(date: Date, now = new Date()): string {
-  const hm = `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
-  return date.toDateString() === now.toDateString() ? hm : `${date.getMonth() + 1}月${date.getDate()}日 ${hm}`;
+  return formatElapsed(Math.max(1, totalSeconds));
 }

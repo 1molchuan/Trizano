@@ -4,19 +4,28 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  redirect,
 } from "@tanstack/react-router";
 import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 
-import { AppSidebar } from "~/components/AppSidebar";
+import { AppSidebar, SidebarCommands } from "~/components/AppSidebar";
+import { CommandPalette } from "~/components/CommandPalette";
+import { FilePicker } from "~/components/FilePicker";
 import { NewSession } from "~/components/NewSession";
+import { NotificationCoordinator } from "~/components/NotificationCoordinator";
 import { PairingRequests } from "~/components/PairingRequests";
 import { SignIn } from "~/components/SignIn";
 import { SessionView } from "~/components/session/SessionView";
+import { useOpenSettings } from "~/components/settings/navigation";
+import { SettingsModal } from "~/components/settings/SettingsModal";
 import { TerminalPage } from "~/components/terminal/TerminalPage";
 import { Toaster } from "~/components/Toaster";
 import { Button } from "~/components/ui/button";
+import { ConfirmHost } from "~/components/ui/confirm";
 import { Sidebar, SidebarInset, SidebarProvider, SidebarRail } from "~/components/ui/sidebar";
+import { useSettingsEffects } from "~/hooks/useSettingsEffects";
+import { useCommand } from "~/lib/keybindings";
 import { checkSignIn, useAuth } from "~/state/auth";
 import { resetAppStore } from "~/state/store";
 import { runSync } from "~/state/sync";
@@ -28,28 +37,46 @@ const SIDEBAR_WIDTH_KEY = "molchuan:sidebar-width";
 const SIDEBAR_MIN_WIDTH = 13 * 16;
 const MAIN_MIN_WIDTH = 40 * 16;
 
+interface RootSearch {
+  /** The settings page shown over the current page. */
+  settings?: string;
+}
+
 const rootRoute = createRootRoute({
-  component: () => (
-    <SidebarProvider className="h-dvh! min-h-0!" defaultOpen>
-      <Sidebar
-        side="left"
-        collapsible="offcanvas"
-        className="border-sidebar-border border-r bg-sidebar text-sidebar-foreground"
-        resizable={{
-          minWidth: SIDEBAR_MIN_WIDTH,
-          shouldAcceptWidth: ({ nextWidth, wrapper }) => wrapper.clientWidth - nextWidth >= MAIN_MIN_WIDTH,
-          storageKey: SIDEBAR_WIDTH_KEY,
-        }}
-      >
-        <AppSidebar />
-        <SidebarRail />
-      </Sidebar>
-      <SidebarInset className="min-h-0">
-        <Outlet />
-      </SidebarInset>
-      <PairingRequests />
-    </SidebarProvider>
-  ),
+  validateSearch: (search: Record<string, unknown>): RootSearch =>
+    typeof search.settings === "string" ? { settings: search.settings } : {},
+  component: function Root() {
+    const { settings } = rootRoute.useSearch();
+    const openSettings = useOpenSettings();
+    useCommand("settings.open", () => openSettings("general"));
+    useCommand("shortcuts.show", () => openSettings("keybindings"));
+    return (
+      <SidebarProvider className="h-dvh! min-h-0!" defaultOpen>
+        <Sidebar
+          side="left"
+          collapsible="offcanvas"
+          className="border-sidebar-border border-r bg-sidebar text-sidebar-foreground"
+          resizable={{
+            minWidth: SIDEBAR_MIN_WIDTH,
+            shouldAcceptWidth: ({ nextWidth, wrapper }) => wrapper.clientWidth - nextWidth >= MAIN_MIN_WIDTH,
+            storageKey: SIDEBAR_WIDTH_KEY,
+          }}
+        >
+          <AppSidebar />
+          <SidebarRail />
+        </Sidebar>
+        <SidebarInset className="min-h-0">
+          <Outlet />
+        </SidebarInset>
+        <SidebarCommands />
+        <PairingRequests />
+        <CommandPalette />
+        <FilePicker />
+        <NotificationCoordinator />
+        {settings !== undefined && <SettingsModal section={settings} />}
+      </SidebarProvider>
+    );
+  },
 });
 
 interface NewSessionSearch {
@@ -90,7 +117,26 @@ const terminalRoute = createRoute({
   },
 });
 
-const router = createRouter({ routeTree: rootRoute.addChildren([indexRoute, sessionRoute, terminalRoute]) });
+// Settings live over whatever page is open; their old paths open them over the new-session page.
+const settingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/settings",
+  beforeLoad: () => {
+    throw redirect({ to: "/", search: { settings: "general" } });
+  },
+});
+
+const settingsSectionRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/settings/$section",
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: "/", search: { settings: params.section } });
+  },
+});
+
+const router = createRouter({
+  routeTree: rootRoute.addChildren([indexRoute, sessionRoute, terminalRoute, settingsRoute, settingsSectionRoute]),
+});
 
 declare module "@tanstack/react-router" {
   interface Register {
@@ -103,6 +149,7 @@ function AuthGate() {
   const me = useAuth((s) => s.me);
   const error = useAuth((s) => s.error);
   const signedIn = me?.name;
+  useSettingsEffects();
   useEffect(() => void checkSignIn(), []);
   useEffect(() => {
     if (!signedIn) return;
@@ -131,5 +178,6 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <AuthGate />
     <Toaster />
+    <ConfirmHost />
   </StrictMode>,
 );

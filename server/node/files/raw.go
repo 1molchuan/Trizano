@@ -37,9 +37,9 @@ func Raw(ws Workspaces) http.Handler {
 			return
 		}
 		defer root.Close()
-		f, err := root.Open(rel)
+		f, err := open(root, rel)
 		if err != nil {
-			rawError(w, fileError(err))
+			rawError(w, err)
 			return
 		}
 		defer f.Close()

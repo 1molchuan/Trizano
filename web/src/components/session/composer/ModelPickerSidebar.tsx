@@ -37,7 +37,8 @@ export function ModelPickerSidebar({
         const blocked = blockedReason(agent, lockedAgent);
         const pressed = agent.id === selected;
         return (
-          <Hint key={agent.id} side="left" label={blocked || agent.warning || agent.title}>
+          // Over the list, not out past the picker.
+          <Hint key={agent.id} side="right" label={<AgentHint agent={agent} blocked={blocked} />}>
             <button
               type="button"
               aria-pressed={pressed}
@@ -45,11 +46,10 @@ export function ModelPickerSidebar({
               aria-label={agent.title}
               onClick={() => !blocked && onSelect(agent)}
               className={cn(
-                "relative flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-md outline-none transition-colors hover:bg-foreground/10 focus-visible:bg-foreground/10",
+                "relative flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-md outline-none transition-colors hover:bg-foreground/10 focus-visible:bg-foreground/10 aria-pressed:bg-foreground/10",
                 blocked && "cursor-not-allowed opacity-40 hover:bg-transparent",
               )}
             >
-              {pressed && <span className="-translate-y-1/2 absolute top-1/2 right-[-0.25rem] h-5 w-0.75 rounded-full bg-primary" />}
               <AgentIcon agent={agent.id} className="size-5" />
               {agent.warning && !blocked && (
                 <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-warning ring-2 ring-popover" />
@@ -59,5 +59,18 @@ export function ModelPickerSidebar({
         );
       })}
     </div>
+  );
+}
+
+/** The agent's name, or that it cannot run, on a line of its own; why under it. */
+function AgentHint({ agent, blocked }: { agent: Agent; blocked: string }) {
+  const title = agent.unavailableReason ? `${agent.title} 不可用` : agent.title;
+  const detail = agent.unavailableReason || blocked || agent.warning;
+  if (!detail) return title;
+  return (
+    <span className="block space-y-0.5">
+      <span className="block font-medium">{title}</span>
+      <span className="block break-words text-muted-foreground">{detail}</span>
+    </span>
   );
 }

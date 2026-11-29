@@ -1,21 +1,30 @@
 // Folder header follows t3code (MIT License, see web/LICENSE-t3code):
 // apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx.
 
-import { Link } from "@tanstack/react-router";
-import { ChevronDownIcon, FolderIcon, PlusIcon } from "lucide-react";
-import { useState } from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { ChevronDownIcon, CodeXmlIcon, CopyIcon, FolderIcon, ListChecksIcon, PlusIcon, SquarePenIcon, Trash2Icon } from "lucide-react";
+import { useState, type ReactElement } from "react";
 
 import type { Session } from "@molchuan/proto/node/v1/session";
 import type { Terminal } from "@molchuan/proto/node/v1/terminal";
 import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
-import { Hint } from "~/components/ui/hint";
+import { copyText } from "~/components/session/SessionActions";
+import { ScriptDialog } from "~/components/session/ScriptDialog";
 import { Button } from "~/components/ui/button";
+import { confirm } from "~/components/ui/confirm";
+import { ContextMenu, ContextMenuItem, ContextMenuPopup, ContextMenuSeparator, ContextMenuTrigger } from "~/components/ui/context-menu";
+import { Hint } from "~/components/ui/hint";
+import { editorOf, openIn, useCanOpenIn } from "~/lib/openIn";
+import { getSetting, useSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
+import { nodeApi } from "~/rpc/client";
+import { useNode } from "~/state/store";
+import { attempt } from "~/state/toast";
 
+import { SHOWN } from "./model";
 import { SessionRow, TerminalRow } from "./SessionRow";
-
-const SHOWN = 6;
+import { folderKey, sidebarView, useSidebarView } from "./view";
 
 /** A workspace with its sessions and the agents running their own CLI in it. */
 export function WorkspaceFolder(props: {
@@ -27,27 +36,30 @@ export function WorkspaceFolder(props: {
   searching: boolean;
 }) {
   const { nodeId, workspace, sessions, terminals, searching } = props;
-  const [collapsed, setCollapsed] = useState(false);
-  const [all, setAll] = useState(false);
+  const key = folderKey(nodeId, workspace.name);
+  const collapsed = useSidebarView((s) => s.folded[key] ?? false);
+  const all = useSidebarView((s) => s.more[key] ?? false);
   const shown = searching || all ? sessions : sessions.slice(0, SHOWN);
   const open = searching || !collapsed;
 
   return (
     <li className="group/workspace-folder relative list-none">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setCollapsed((c) => !c)}
-        title={workspace.path}
-        className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-      >
-        <FolderIcon className="size-4 shrink-0 text-sidebar-muted-foreground" />
-        <span className="min-w-0 flex-1 truncate font-medium text-sidebar-foreground/90 text-sm">{workspace.title}</span>
-        <span className="text-sidebar-muted-foreground text-xs tabular-nums group-focus-within/workspace-folder:invisible group-hover/workspace-folder:invisible pointer-coarse:invisible">
-          {sessions.length || ""}
-        </span>
-        <ChevronDownIcon className={cn("size-3 shrink-0 text-sidebar-muted-foreground transition-transform", !open && "-rotate-90")} />
-      </button>
+      <WorkspaceMenu nodeId={nodeId} workspace={workspace}>
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => sidebarView.toggleFolded(key)}
+          title={workspace.path}
+          className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        >
+          <FolderIcon className="size-4 shrink-0 text-sidebar-muted-foreground" />
+          <span className="min-w-0 flex-1 truncate font-medium text-sidebar-foreground/90 text-sm">{workspace.title}</span>
+          <span className="text-sidebar-muted-foreground text-xs tabular-nums group-focus-within/workspace-folder:invisible group-hover/workspace-folder:invisible pointer-coarse:invisible">
+            {sessions.length || ""}
+          </span>
+          <ChevronDownIcon className={cn("size-3 shrink-0 text-sidebar-muted-foreground transition-transform", !open && "-rotate-90")} />
+        </button>
+      </WorkspaceMenu>
       <span className="absolute top-1 right-6 opacity-0 focus-within:opacity-100 group-hover/workspace-folder:opacity-100 pointer-coarse:opacity-100">
         <Hint label="新会话">
           <Button
@@ -72,7 +84,7 @@ export function WorkspaceFolder(props: {
             <li className="list-none">
               <button
                 type="button"
-                onClick={() => setAll(true)}
+                onClick={() => sidebarView.showMore(key)}
                 className="flex h-7 w-full items-center rounded-md ps-9 text-sidebar-muted-foreground text-xs hover:bg-sidebar-accent hover:text-sidebar-foreground"
               >
                 显示更多（{sessions.length - shown.length}）
@@ -82,5 +94,59 @@ export function WorkspaceFolder(props: {
         </ul>
       )}
     </li>
+  );
+}
+
+/** The workspace header's context menu. */
+function WorkspaceMenu({ nodeId, workspace, children }: { nodeId: string; workspace: Workspace; children: ReactElement }) {
+  const node = useNode(nodeId)!;
+  const editor = useSetting("editor");
+  const canOpenIn = useCanOpenIn();
+  const navigate = useNavigate();
+  const [scripts, setScripts] = useState(false);
+
+  const remove = async () => {
+    const yes =
+      !getSetting("confirmDelete") ||
+      (await confirm({
+        title: `移除工作区「${workspace.title}」？`,
+        description: "只从列表里移除，目录和其中的文件不受影响。工作区里还有会话或终端时不能移除。",
+        action: "移除",
+        destructive: true,
+      }));
+    if (yes) void attempt("无法移除工作区", () => nodeApi(nodeId).workspaces.deleteWorkspace({ name: workspace.name }));
+  };
+
+  return (
+    <>
+      <ContextMenu>
+        <ContextMenuTrigger render={children} />
+        <ContextMenuPopup className="w-52">
+          <ContextMenuItem onClick={() => void navigate({ to: "/", search: { node: nodeId, workspace: workspace.name } })}>
+            <SquarePenIcon />
+            在此新建会话
+          </ContextMenuItem>
+          {canOpenIn && (
+            <ContextMenuItem onClick={() => openIn(editor, node.node, workspace.path, { directory: true })}>
+              <CodeXmlIcon />在 {editorOf(editor).title} 中打开
+            </ContextMenuItem>
+          )}
+          <ContextMenuItem onClick={() => void copyText(workspace.path, "已复制路径")}>
+            <CopyIcon />
+            复制路径
+          </ContextMenuItem>
+          <ContextMenuItem onClick={() => setScripts(true)}>
+            <ListChecksIcon />
+            项目脚本…
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem variant="destructive" onClick={() => void remove()}>
+            <Trash2Icon />
+            移除工作区
+          </ContextMenuItem>
+        </ContextMenuPopup>
+      </ContextMenu>
+      <ScriptDialog nodeId={nodeId} workspace={workspace} open={scripts} onOpenChange={setScripts} />
+    </>
   );
 }

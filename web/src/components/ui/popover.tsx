@@ -26,6 +26,7 @@ function PopoverPopup({
   tooltipStyle = false,
   anchor,
   collisionPadding,
+  collisionAvoidance,
   ...props
 }: PopoverPrimitive.Popup.Props & {
   side?: PopoverPrimitive.Positioner.Props["side"];
@@ -35,6 +36,7 @@ function PopoverPopup({
   tooltipStyle?: boolean;
   anchor?: PopoverPrimitive.Positioner.Props["anchor"];
   collisionPadding?: PopoverPrimitive.Positioner.Props["collisionPadding"];
+  collisionAvoidance?: PopoverPrimitive.Positioner.Props["collisionAvoidance"];
 }) {
   return (
     <PopoverPrimitive.Portal>
@@ -42,6 +44,7 @@ function PopoverPopup({
         align={align}
         alignOffset={alignOffset}
         anchor={anchor}
+        collisionAvoidance={collisionAvoidance}
         collisionPadding={collisionPadding}
         className="z-50 h-(--positioner-height) w-(--positioner-width) max-w-(--available-width) transition-[top,left,right,bottom,transform] data-instant:transition-none"
         data-slot="popover-positioner"

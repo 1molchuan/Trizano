@@ -58,6 +58,16 @@ func TestBranchesAndSwitch(t *testing.T) {
 	if st.Branch != "topic" || st.Upstream != "origin/topic" {
 		t.Errorf("after switching to origin/topic: %v", st)
 	}
+	// A remote branch whose local one is there switches to the local one.
+	if err := Switch(ctx, clone, "origin/main", false); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := Status(ctx, clone); st.Branch != "main" {
+		t.Errorf("after switching to origin/main: on %q", st.Branch)
+	}
+	if err := Switch(ctx, clone, "topic", false); err != nil {
+		t.Fatal(err)
+	}
 	if err := Switch(ctx, clone, "missing", false); err == nil {
 		t.Error("switched to a missing branch")
 	}

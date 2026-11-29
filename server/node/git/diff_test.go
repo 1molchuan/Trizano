@@ -101,3 +101,36 @@ func TestDiffNotRepository(t *testing.T) {
 		t.Error("a diff outside a work tree")
 	}
 }
+
+// The user's git settings change nothing in the patch: its prefixes are a/
+// and b/ and it shows the files' bytes.
+func TestDiffIgnoresUserSettings(t *testing.T) {
+	dir := repo(t)
+	commit(t, dir, "first", map[string]string{"f.txt": "a\n", ".gitattributes": "*.txt diff=upper\n"})
+	write(t, dir, "f.txt", "b\n")
+	write(t, dir, "n.txt", "n\n")
+	for _, setting := range []string{"diff.mnemonicPrefix", "diff.noprefix"} {
+		t.Setenv("GIT_CONFIG_COUNT", "2")
+		t.Setenv("GIT_CONFIG_KEY_0", setting)
+		t.Setenv("GIT_CONFIG_VALUE_0", "true")
+		t.Setenv("GIT_CONFIG_KEY_1", "diff.upper.textconv")
+		t.Setenv("GIT_CONFIG_VALUE_1", "tr a-z A-Z <")
+		res := diff(t, dir, &nodev1.GetGitDiffRequest{})
+		if got := diffFiles(res.UnifiedDiff); !slices.Equal(got, []string{"f.txt", "n.txt"}) ||
+			!strings.Contains(res.UnifiedDiff, "--- a/f.txt\n+++ b/f.txt\n") || !strings.Contains(res.UnifiedDiff, "+b\n") {
+			t.Errorf("with %s:\n%s", setting, res.UnifiedDiff)
+		}
+	}
+}
+
+// Git is stopped once a file's patch outgrows the limit.
+func TestDiffStopsLongPatch(t *testing.T) {
+	dir := repo(t)
+	commit(t, dir, "first", map[string]string{"keep": "x\n"})
+	write(t, dir, "keep", "y\n")
+	write(t, dir, "huge.log", strings.Repeat("a line of a long log\n", 2*maxDiff/21))
+	res := diff(t, dir, &nodev1.GetGitDiffRequest{})
+	if got := diffFiles(res.UnifiedDiff); !slices.Equal(got, []string{"keep"}) || !res.Truncated {
+		t.Errorf("files %v, truncated %v", got, res.Truncated)
+	}
+}

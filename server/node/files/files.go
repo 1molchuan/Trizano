@@ -59,6 +59,23 @@ func openRoot(dir, path string) (*os.Root, string, error) {
 	return root, rel, nil
 }
 
+// open opens rel, a file or a directory. Anything else is refused before
+// it is opened, as opening a FIFO waits for its writer.
+func open(root *os.Root, rel string) (*os.File, error) {
+	info, err := root.Stat(rel)
+	if err != nil {
+		return nil, fileError(err)
+	}
+	if !info.Mode().IsRegular() && !info.IsDir() {
+		return nil, connect.Errorf(connect.CodeFailedPrecondition, "%s 不是文件或目录", slash(rel))
+	}
+	f, err := root.Open(rel)
+	if err != nil {
+		return nil, fileError(err)
+	}
+	return f, nil
+}
+
 // fileError makes an error of the file system a Connect error.
 func fileError(err error) error {
 	code := connect.CodeInvalidArgument
@@ -98,9 +115,9 @@ func List(dir, path string) (*nodev1.ListDirectoryResponse, error) {
 		return nil, err
 	}
 	defer root.Close()
-	f, err := root.Open(rel)
+	f, err := open(root, rel)
 	if err != nil {
-		return nil, fileError(err)
+		return nil, err
 	}
 	defer f.Close()
 	l, err := root.Lstat(rel)
@@ -174,9 +191,9 @@ func Read(dir, path string) (*nodev1.ReadFileResponse, error) {
 		return nil, err
 	}
 	defer root.Close()
-	f, err := root.Open(rel)
+	f, err := open(root, rel)
 	if err != nil {
-		return nil, fileError(err)
+		return nil, err
 	}
 	defer f.Close()
 	l, err := root.Lstat(rel)

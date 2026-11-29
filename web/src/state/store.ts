@@ -102,7 +102,3 @@ export function useCommands(nodeId: string, session: Session, agent: Agent | und
   const told = useAppStore((s) => s.commands[timelineKey(nodeId, session.name)]);
   return told?.length ? told : (agent?.commands ?? NONE);
 }
-
-export function useNodeSettings(nodeId: string): NodeSettings | undefined {
-  return useAppStore((s) => s.nodes[nodeId]?.settings);
-}

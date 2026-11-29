@@ -5,7 +5,8 @@ import { timestampDate, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { ChevronRightIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import { formatTime } from "~/lib/workLog";
+import { formatClock } from "~/lib/format";
+import { useSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
 
 export interface LineProps {
@@ -72,6 +73,8 @@ export function WorkDetails({ children, className }: { children: ReactNode; clas
 
 /** The row's time, shown while the row is hovered or focused. */
 export function RowTime({ time, className }: { time: Timestamp | undefined; className?: string }) {
+  // formatClock reads the time format; the rows stay on screen when it changes.
+  useSetting("timeFormat");
   if (!time) return null;
   const date = timestampDate(time);
   return (
@@ -83,7 +86,7 @@ export function RowTime({ time, className }: { time: Timestamp | undefined; clas
         className,
       )}
     >
-      {formatTime(date)}
+      {formatClock(date)}
     </time>
   );
 }

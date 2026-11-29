@@ -74,6 +74,21 @@ func TestStatus(t *testing.T) {
 	}
 }
 
+// A file named HEAD is a file, not the commit.
+func TestStatusFileNamedHead(t *testing.T) {
+	dir := repo(t)
+	commit(t, dir, "first", map[string]string{"a.txt": "1\n"})
+	write(t, dir, "a.txt", "2\n")
+	write(t, dir, "HEAD", "x\n")
+	st, err := Status(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := byPath(st.Files); len(got) != 2 || got["a.txt"].Insertions != 1 || got["HEAD"].Unstaged != untracked {
+		t.Errorf("files %v", st.Files)
+	}
+}
+
 func TestStatusBinaryNumstat(t *testing.T) {
 	dir := repo(t)
 	commit(t, dir, "first", map[string]string{"img.bin": "a\x00b"})

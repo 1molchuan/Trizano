@@ -1,43 +1,93 @@
-import type { ContextUsage } from "@molchuan/proto/node/v1/session";
+import { useEffect, useRef } from "react";
 
+import type { SlashCommand } from "@molchuan/proto/node/v1/agent";
+import type { Item } from "@molchuan/proto/node/v1/item";
+import type { Session } from "@molchuan/proto/node/v1/session";
+
+import { ContextPopover, setContextOpen, useContextPopover } from "~/components/session/context/ContextPopover";
+import { Popover, PopoverTrigger } from "~/components/ui/popover";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { formatPercent, formatTokens } from "~/lib/format";
 import { cn } from "~/lib/utils";
-
-import { Hint } from "~/components/ui/hint";
 
 const RADIUS = 2.75; // the pie's stroke runs from the center out to 5.5
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
+/** The least slice drawn once anything is used: a thinner one reads as a line, the dial as a power button. */
+const MIN_SLICE = 0.1;
 
-/** 13600 → "13.6k", 800000 → "800k". */
-function tokens(n: number): string {
-  if (n < 1000) return String(n);
-  if (n < 1_000_000) return `${+(n / 1000).toFixed(1)}k`;
-  return `${+(n / 1_000_000).toFixed(1)}M`;
-}
+/**
+ * How full the context window is, as a dial that opens the environment and
+ * context popover. It shows, hollow, before the agent says how big the window is.
+ */
+export function ContextRing({
+  nodeId,
+  session,
+  items,
+  commands,
+  onSend,
+  className,
+}: {
+  nodeId: string;
+  session: Session;
+  items: Item[] | undefined;
+  commands: SlashCommand[];
+  onSend: (text: string) => void;
+  className?: string;
+}) {
+  const open = useContextPopover((s) => s.open);
+  const trigger = useRef<HTMLButtonElement>(null);
+  // Left open, it would pop up again over the next session's composer.
+  useEffect(() => () => setContextOpen(false), []);
+  const context = session.context;
+  const size = Number(context?.windowTokens ?? 0n);
+  const used = Number(context?.usedTokens ?? 0n);
+  const share = size > 0 ? Math.min(1, used / size) : 0;
+  const label = size > 0 ? `上下文 ${formatTokens(used)} / ${formatTokens(size)}（${formatPercent(share)}）` : "上下文";
 
-/** How full the context window is, once the agent has said how big it is. */
-export function ContextRing({ context, className }: { context: ContextUsage | undefined; className?: string }) {
-  if (!context?.windowTokens) return null;
-  const size = Number(context.windowTokens);
-  const used = Number(context.usedTokens);
-  const share = Math.min(1, used / size);
-  const cost = context.costUsd > 0 ? ` · 本会话 $${context.costUsd.toFixed(2)}` : "";
   return (
-    <Hint label={`上下文 ${tokens(used)} / ${tokens(size)}（${Math.round(share * 100)}%）${cost}`}>
-      <span
-        role="img"
-        aria-label="上下文用量"
-        className={cn(
-          "inline-flex size-7 shrink-0 items-center justify-center text-muted-foreground",
-          share >= 0.9 ? "text-destructive" : share >= 0.75 && "text-warning",
-          className,
-        )}
-      >
-        {/* A gauge filling like a pie, so a little use reads as an empty dial rather than a spinner. */}
-        <svg viewBox="0 0 16 16" className="-rotate-90 size-4" fill="none" stroke="currentColor">
-          <circle cx="8" cy="8" r="7" strokeWidth="1.25" opacity="0.45" />
-          <circle cx="8" cy="8" r={RADIUS} strokeWidth={2 * RADIUS} strokeDasharray={CIRCUMFERENCE} strokeDashoffset={CIRCUMFERENCE * (1 - share)} />
-        </svg>
-      </span>
-    </Hint>
+    <Popover open={open} onOpenChange={setContextOpen}>
+      {/* Off rather than unwrapped while open, so the popover keeps the same trigger element. */}
+      <Tooltip disabled={open}>
+        <TooltipTrigger
+          render={
+            <PopoverTrigger
+              ref={trigger}
+              aria-label="上下文"
+              className={cn(
+                "inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
+                share >= 0.9 ? "text-destructive" : share >= 0.75 && "text-warning",
+                className,
+              )}
+            />
+          }
+        >
+          {/* A dial filling like a pie, so a little use reads as a slice rather than a spinner's arc. */}
+          <svg viewBox="0 0 16 16" className="-rotate-90 size-4" fill="none" stroke="currentColor" aria-hidden>
+            <circle cx="8" cy="8" r="7" strokeWidth="1.25" opacity="0.45" />
+            {share > 0 && (
+              <circle
+                cx="8"
+                cy="8"
+                r={RADIUS}
+                strokeWidth={2 * RADIUS}
+                strokeDasharray={CIRCUMFERENCE}
+                strokeDashoffset={CIRCUMFERENCE * (1 - Math.max(share, MIN_SLICE))}
+              />
+            )}
+          </svg>
+        </TooltipTrigger>
+        <TooltipPopup side="top" className="max-w-64">
+          {label}
+        </TooltipPopup>
+      </Tooltip>
+      <ContextPopover
+        nodeId={nodeId}
+        session={session}
+        items={items}
+        commands={commands}
+        onSend={onSend}
+        composer={() => trigger.current!.closest("[data-composer]")}
+      />
+    </Popover>
   );
 }

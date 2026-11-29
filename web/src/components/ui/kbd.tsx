@@ -4,7 +4,7 @@ import { keyCaps, keysLabel } from "~/lib/keybindings";
 import { cn } from "~/lib/utils";
 
 const cap =
-  "pointer-events-none inline-flex h-5 min-w-5 select-none items-center justify-center gap-1 rounded border border-border bg-muted px-1 font-mono text-[11px] text-muted-foreground [&_svg:not([class*='size-'])]:size-3";
+  "pointer-events-none inline-flex h-5 min-w-5 select-none items-center justify-center gap-1 rounded-md border border-border bg-muted px-1.5 font-medium font-sans text-foreground/75 text-xs [&_svg:not([class*='size-'])]:size-3";
 
 /** A key cap; with keys ("mod+k") the shortcut as one cap per key, in this platform's names. */
 function Kbd({ keys, className, children, ...props }: React.ComponentProps<"kbd"> & { keys?: string }) {

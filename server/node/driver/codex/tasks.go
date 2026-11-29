@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -68,6 +69,12 @@ func setState(t *nodev1.Task, state nodev1.TaskState) bool {
 	return true
 }
 
+// advance moves the task to state, unless it ended already: an ended task
+// only runs again, it never ends another way.
+func advance(t *nodev1.Task, state nodev1.TaskState) bool {
+	return (t.State == running || state == running) && setState(t, state)
+}
+
 // collab follows a collab tool call: spawnAgent starts a task per agent it
 // spawned, and every call tells the states of the agents it addressed.
 func (c *conn) collab(it *threadItem) {
@@ -95,7 +102,7 @@ func (c *conn) collab(it *threadItem) {
 			if summarized {
 				t.Summary = *s.Message
 			}
-			if setState(t, agentStates[s.Status]) || summarized {
+			if advance(t, agentStates[s.Status]) || summarized {
 				changed = appendNew(changed, t)
 			}
 		}
@@ -115,7 +122,7 @@ func appendNew(list []*nodev1.Task, t *nodev1.Task) []*nodev1.Task {
 func (c *conn) agentTurn(threadID, status string) {
 	c.changeTasks(func() []*nodev1.Task {
 		t, ok := c.tasks[threadID]
-		if ok && setState(t, turnStates[status]) {
+		if ok && advance(t, turnStates[status]) {
 			return []*nodev1.Task{t}
 		}
 		return nil
@@ -153,7 +160,7 @@ func (c *conn) listTerminals() {
 			}
 		}
 		for id, t := range c.tasks {
-			if t.Kind == nodev1.TaskKind_TASK_KIND_SHELL && !listed[id] && setState(t, completed) {
+			if t.Kind == nodev1.TaskKind_TASK_KIND_SHELL && !listed[id] && advance(t, completed) {
 				changed = append(changed, t)
 			}
 		}
@@ -161,16 +168,38 @@ func (c *conn) listTerminals() {
 	})
 }
 
+// maxOutput is how much of a command's output is kept: its end.
+const maxOutput = 64 << 10
+
+// tail is the end of a command's output, at most maxOutput bytes of it.
+type tail []byte
+
+func (t *tail) WriteString(s string) {
+	*t = append(*t, s...)
+	if cut := len(*t) - maxOutput; cut > 0 {
+		// Cut at the start of a character, so the text stays UTF-8.
+		for cut < len(*t) && !utf8.RuneStart((*t)[cut]) {
+			cut++
+		}
+		*t = (*t)[cut:]
+	}
+}
+
+// outputOf is a tail holding the output a command item reports.
+func outputOf(it *threadItem) *tail {
+	out := &tail{}
+	if it.AggregatedOutput != nil {
+		out.WriteString(*it.AggregatedOutput)
+	}
+	return out
+}
+
 // commandStarted keeps what a command prints while it runs, as it may
 // become a background task.
 func (c *conn) commandStarted(it *threadItem) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	out := &strings.Builder{}
-	if it.AggregatedOutput != nil {
-		out.WriteString(*it.AggregatedOutput)
-	}
-	c.outputs[it.ID] = out
+	c.outputs[it.ID] = outputOf(it)
 }
 
 func (c *conn) commandOutput(itemID, text string) {
@@ -187,7 +216,7 @@ func (c *conn) output(itemID string) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if out, ok := c.outputs[itemID]; ok {
-		return out.String()
+		return string(*out)
 	}
 	return ""
 }
@@ -202,11 +231,9 @@ func (c *conn) commandCompleted(it *threadItem) {
 			return nil
 		}
 		if it.AggregatedOutput != nil {
-			out := &strings.Builder{}
-			out.WriteString(*it.AggregatedOutput)
-			c.outputs[it.ID] = out
+			c.outputs[it.ID] = outputOf(it)
 		}
-		if t.State == running && setState(t, commandState(it)) {
+		if advance(t, commandState(it)) {
 			return []*nodev1.Task{t}
 		}
 		return nil

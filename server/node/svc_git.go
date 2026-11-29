@@ -3,6 +3,7 @@ package node
 import (
 	"cmp"
 	"context"
+	"path/filepath"
 	"slices"
 
 	"connectrpc.com/connect/v2"
@@ -41,7 +42,11 @@ func (s gitService) ListCommits(ctx context.Context, req *nodev1.ListCommitsRequ
 	if err != nil {
 		return nil, err
 	}
-	commits, err := git.Commits(ctx, dir, cmp.Or(req.Ref, "HEAD"), cmp.Or(int(req.Limit), 50))
+	n, err := limit(req.Limit, 50)
+	if err != nil {
+		return nil, err
+	}
+	commits, err := git.Commits(ctx, dir, cmp.Or(req.Ref, "HEAD"), n)
 	if err != nil {
 		return nil, err
 	}
@@ -60,15 +65,24 @@ func (s gitService) ListBranches(ctx context.Context, req *nodev1.ListBranchesRe
 	return &nodev1.ListBranchesResponse{Branches: branches}, nil
 }
 
-// SwitchBranch refuses while an agent works in the workspace: its changes
-// would land on the other branch.
+// SwitchBranch refuses while an agent works anywhere in the work tree: its
+// changes would land on the other branch.
 func (s gitService) SwitchBranch(ctx context.Context, req *nodev1.SwitchBranchRequest) (*nodev1.SwitchBranchResponse, error) {
 	dir, err := s.n.workspaces.Path(req.Workspace)
 	if err != nil {
 		return nil, err
 	}
+	root, err := git.Root(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
 	if slices.ContainsFunc(s.n.sessions.List(), func(sess *nodev1.Session) bool {
-		return sess.Workspace == req.Workspace && sess.State == nodev1.SessionState_SESSION_STATE_RUNNING
+		if sess.State != nodev1.SessionState_SESSION_STATE_RUNNING {
+			return false
+		}
+		path, _ := s.n.workspaces.Path(sess.Workspace)
+		rel, err := filepath.Rel(root, path)
+		return err == nil && filepath.IsLocal(rel)
 	}) {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, "有会话正在工作，等它结束再切换分支")
 	}

@@ -234,3 +234,37 @@ func TestBackgroundCommandExits(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// An ended task keeps how it ended: a later list that lacks the terminal,
+// or a collab call telling of an agent shut down, changes nothing.
+func TestEndedTaskStaysEnded(t *testing.T) {
+	gone := make(chan struct{})
+	c, p := openThread(t, background(gone))
+	push(p, bgStarted, bgOutput, turnDone)
+	until(t, c, 2)
+	push(p, bgCompleted)
+	until(t, c, 1)
+	close(gone)
+	push(p,
+		turnDone,
+		`{"method":"item/completed","params":{"threadId":"th","turnId":"t2","item":{"type":"collabAgentToolCall","id":"s1","tool":"spawnAgent","prompt":"Explore","status":"completed","senderThreadId":"th","receiverThreadIds":["a1"],"agentsStates":{"a1":{"status":"completed"}}}}}`,
+		`{"method":"item/completed","params":{"threadId":"th","turnId":"t2","item":{"type":"collabAgentToolCall","id":"x1","tool":"closeAgent","status":"completed","senderThreadId":"th","receiverThreadIds":["a1"],"agentsStates":{"a1":{"status":"shutdown"}}}}}`,
+		turnDone,
+	)
+	if got := until(t, c, 3); strings.Join(got, "|") != "end|task a1 AGENT COMPLETED|end" {
+		t.Fatalf("got %q", got)
+	}
+	if task := c.task("p1"); task.State != nodev1.TaskState_TASK_STATE_FAILED {
+		t.Errorf("task %v", task)
+	}
+}
+
+// Only the end of a long output is kept, cut at a character.
+func TestOutputTail(t *testing.T) {
+	var out tail
+	out.WriteString("é" + strings.Repeat("x", maxOutput-2))
+	out.WriteString("y")
+	if len(out) != maxOutput-1 || out[0] != 'x' || out[len(out)-1] != 'y' {
+		t.Errorf("tail of %d bytes, %q…", len(out), out[:4])
+	}
+}

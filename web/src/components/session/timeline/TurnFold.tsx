@@ -2,16 +2,26 @@
 
 import { useState, type ReactNode } from "react";
 
-import type { TurnEnd } from "@molchuan/proto/node/v1/item";
+import type { Item, TurnEnd } from "@molchuan/proto/node/v1/item";
 
-import { formatDuration, seconds } from "~/lib/workLog";
+import { changesOf, formatDuration, seconds, sumStats } from "~/lib/workLog";
+import { panes, wsKey } from "~/state/panes";
+import { timelineKey } from "~/state/store";
 
+import { useTimelineCtx } from "./context";
+import { DiffStat } from "./DiffView";
 import { Chevron } from "./WorkLog";
 
 /** "已工作 1 分 23 秒 ›": a finished turn's work, folded. Its hairline separates turns. */
 export function TurnFold({ end, empty, children }: { end: TurnEnd; empty: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const tokens = Number(end.inputTokens + end.outputTokens);
+  const { nodeId, session, byId } = useTimelineCtx();
+  const stat = turnStat(byId, end);
+  const showChanges = () => {
+    panes.setDiffScope(wsKey(nodeId, session.workspace), "session");
+    panes.open(timelineKey(nodeId, session.name), "diff");
+  };
   return (
     <div>
       <div className="group/timeline-row flex items-center gap-1 border-divider border-b pt-1 pb-2">
@@ -25,11 +35,23 @@ export function TurnFold({ end, empty, children }: { end: TurnEnd; empty: boolea
           已工作 {formatDuration(seconds(end.duration))}
           {!empty && <Chevron open={open} className="text-current" />}
         </button>
-        {end.costUsd > 0 && (
-          <span className="ms-auto text-muted-foreground text-xs tabular-nums opacity-0 transition-opacity group-hover/timeline-row:opacity-100">
-            ${end.costUsd.toFixed(2)} · {compactCount(tokens)} tokens
-          </span>
-        )}
+        <span className="ms-auto flex items-center gap-3">
+          {end.costUsd > 0 && (
+            <span className="text-muted-foreground text-xs tabular-nums opacity-0 transition-opacity group-hover/timeline-row:opacity-100">
+              ${end.costUsd.toFixed(2)} · {compactCount(tokens)} tokens
+            </span>
+          )}
+          {stat && (
+            <button
+              type="button"
+              title="在差异窗格中查看本会话的改动"
+              onClick={showChanges}
+              className="cursor-pointer rounded-md px-1 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
+            >
+              <DiffStat adds={stat.adds} dels={stat.dels} />
+            </button>
+          )}
+        </span>
       </div>
       {open && <div className="flex flex-col pt-4">{children}</div>}
     </div>
@@ -38,6 +60,29 @@ export function TurnFold({ end, empty, children }: { end: TurnEnd; empty: boolea
 
 export function StoppedRow({ end }: { end: TurnEnd }) {
   return <p className="px-1 text-muted-foreground text-sm">你在 {formatDuration(seconds(end.duration))}后停止了</p>;
+}
+
+/** Each completed turn's file changes summed, worked out once per timeline over all its items. */
+const turnStats = new WeakMap<Map<string, Item>, Map<TurnEnd, { adds: number; dels: number }>>();
+
+function turnStat(byId: Map<string, Item>, end: TurnEnd): { adds: number; dels: number } | undefined {
+  let stats = turnStats.get(byId);
+  if (!stats) {
+    stats = new Map();
+    let turn: string | undefined;
+    let sum = { adds: 0, dels: 0 };
+    for (const it of byId.values()) {
+      if (it.turn !== turn) [turn, sum] = [it.turn, { adds: 0, dels: 0 }];
+      if (it.body.case === "tool") {
+        const { adds, dels } = sumStats(changesOf(it.body.value));
+        sum = { adds: sum.adds + adds, dels: sum.dels + dels };
+      } else if (it.body.case === "turnEnd" && sum.adds + sum.dels > 0) {
+        stats.set(it.body.value, sum);
+      }
+    }
+    turnStats.set(byId, stats);
+  }
+  return stats.get(end);
 }
 
 function compactCount(n: number): string {

@@ -51,7 +51,9 @@ type Terminal struct {
 	created   time.Time
 	cmd       *exec.Cmd
 	pty       *os.File
-	done      chan struct{}
+	// spoke closes once the shell first prints, done once it is gone.
+	spoke chan struct{}
+	done  chan struct{}
 
 	mu       sync.Mutex
 	title    string
@@ -100,6 +102,7 @@ func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
 		created:   time.Now(),
 		cmd:       cmd,
 		pty:       f,
+		spoke:     make(chan struct{}),
 		done:      make(chan struct{}),
 		viewers:   make(map[chan []byte]struct{}),
 	}
@@ -108,10 +111,17 @@ func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
 	m.mu.Unlock()
 	go m.run(t)
 	if spec.Script != nil {
-		// The tty buffers the line until the shell reads it; the shell then
-		// runs it and stays when it ends. A write fails only once the
-		// terminal is gone, which run reports.
-		t.Write([]byte(spec.Script.Command + "\n"))
+		// Typed before the shell's prompt, the line would be echoed by the
+		// tty and again by the shell's line editor. The shell runs it and
+		// stays when it ends. A write fails only once the terminal is gone,
+		// which run reports.
+		go func() {
+			select {
+			case <-t.spoke:
+				t.Write([]byte(spec.Script.Command + "\n"))
+			case <-t.done:
+			}
+		}()
 	}
 	snapshot := t.proto()
 	m.publish(&nodev1.Event{Kind: &nodev1.Event_Terminal{Terminal: &nodev1.TerminalChanged{Terminal: snapshot}}})
@@ -139,10 +149,15 @@ func (m *Manager) Rename(name, title string) (*nodev1.Terminal, error) {
 // process holding the terminal are gone.
 func (m *Manager) run(t *Terminal) {
 	buf := make([]byte, 32<<10)
+	spoke := t.spoke
 	for {
 		n, err := t.pty.Read(buf)
 		if n > 0 {
 			t.emit(bytes.Clone(buf[:n]))
+			if spoke != nil {
+				close(spoke)
+				spoke = nil
+			}
 		}
 		if err != nil {
 			break

@@ -1,7 +1,7 @@
 // The OpenAI, Claude and Antigravity marks are from t3code (MIT License, see
 // web/LICENSE-t3code): apps/web/src/components/Icons.tsx.
 
-import { BotIcon, CircleIcon, SparkleIcon, SquareCodeIcon } from "lucide-react";
+import { BotIcon, CircleIcon, SquareCodeIcon } from "lucide-react";
 import type { ComponentType, JSX, SVGProps } from "react";
 
 import { cn } from "~/lib/utils";
@@ -43,11 +43,24 @@ const AntigravityIcon: Icon = (props) => (
   </svg>
 );
 
+/** Gemini's four-pointed star, in its blue to violet. */
+const GeminiIcon: Icon = (props) => (
+  <svg {...props} viewBox="0 0 24 24">
+    <defs>
+      <linearGradient id="gemini-mark" x1="4" y1="20" x2="20" y2="4" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#1c7df0" />
+        <stop offset="1" stopColor="#a77cf0" />
+      </linearGradient>
+    </defs>
+    <path fill="url(#gemini-mark)" d="M12 1.5C12.6 7.2 16.8 11.4 22.5 12 16.8 12.6 12.6 16.8 12 22.5 11.4 16.8 7.2 12.6 1.5 12 7.2 11.4 11.4 7.2 12 1.5Z" />
+  </svg>
+);
+
 const icons: Record<string, ComponentType<{ className?: string }>> = {
   claude: ClaudeAI,
   codex: OpenAI,
   antigravity: AntigravityIcon,
-  gemini: SparkleIcon,
+  gemini: GeminiIcon,
   opencode: SquareCodeIcon,
   copilot: BotIcon,
 };

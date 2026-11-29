@@ -1,5 +1,6 @@
 import { ToolKind, type ToolCall } from "@molchuan/proto/node/v1/item";
 
+import { FileLink } from "~/components/panes/files/FileLink";
 import { changesOf } from "~/lib/workLog";
 import { cn } from "~/lib/utils";
 
@@ -7,6 +8,15 @@ import { DiffView } from "./DiffView";
 
 const blockClass =
   "overflow-auto whitespace-pre-wrap break-all rounded-lg bg-code px-3 py-2 font-mono text-code-foreground text-xs leading-5";
+
+/** The file a read or edit works on, and the line a read starts at. */
+function fileOf(call: ToolCall): { path: string; line?: number } | undefined {
+  if (call.kind !== ToolKind.READ && call.kind !== ToolKind.EDIT) return undefined;
+  const input = call.input ?? {};
+  const path = input.file_path ?? input.notebook_path ?? input.path;
+  if (typeof path !== "string") return undefined;
+  return { path, line: typeof input.offset === "number" ? input.offset : undefined };
+}
 
 /** One tool call, expanded: the command and its output, the diffs, or input and output. */
 export function ToolDetail({ call }: { call: ToolCall }) {
@@ -31,8 +41,15 @@ export function ToolDetail({ call }: { call: ToolCall }) {
       </div>
     );
   }
+  const file = fileOf(call);
   return (
     <div className="ms-7 flex max-h-96 flex-col gap-1.5 overflow-auto py-1 select-text">
+      {file && (
+        <div className="flex min-w-0 items-baseline gap-2 text-xs">
+          <span className="shrink-0 text-muted-foreground">文件</span>
+          <FileLink path={file.path} line={file.line} className="font-mono text-subtle" />
+        </div>
+      )}
       {call.input && Object.keys(call.input).length > 0 && (
         <>
           <span className="text-muted-foreground text-xs">输入</span>

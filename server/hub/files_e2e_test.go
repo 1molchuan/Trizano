@@ -144,6 +144,15 @@ func TestFilesThroughHub(t *testing.T) {
 		if connect.CodeOf(err) != connect.CodeFailedPrecondition {
 			t.Errorf("switching while the agent works: %v", err)
 		}
+		// Nor from another workspace in the same work tree.
+		docs, err := nodev1connect.NewWorkspaceServiceClient(api).CreateWorkspace(th.ctx, &nodev1.CreateWorkspaceRequest{Path: filepath.Join(dir, "docs")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = gitClient.SwitchBranch(th.ctx, &nodev1.SwitchBranchRequest{Workspace: docs.Workspace.Name, Branch: "feature", Create: true})
+		if connect.CodeOf(err) != connect.CodeFailedPrecondition {
+			t.Errorf("switching another workspace of the work tree while the agent works: %v", err)
+		}
 		if _, err := sessions.AnswerPrompt(th.ctx, &nodev1.AnswerPromptRequest{Session: name, Item: promptID, Option: "allow"}); err != nil {
 			t.Fatal(err)
 		}

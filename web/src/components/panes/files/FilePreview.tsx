@@ -1,0 +1,157 @@
+// The open file, drawn by kind (research2/desktop-panes.md §6.5): images and
+// media from /raw, Markdown rendered, other text as numbered, highlighted
+// lines; binary files offer a download.
+
+import { Code, ConnectError } from "@connectrpc/connect";
+import { FileQuestionIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+
+import type { ReadFileResponse } from "@molchuan/proto/node/v1/file";
+import type { Workspace } from "@molchuan/proto/node/v1/workspace";
+
+import { Markdown } from "~/components/Markdown";
+import { PaneEmpty } from "~/components/panes/PaneEmpty";
+import { baseName, download, rawUrl } from "~/components/panes/files/files";
+import { Dialog, DialogPopup } from "~/components/ui/dialog";
+import { Skeleton } from "~/components/ui/skeleton";
+import { isMarkdown, langOf } from "~/lib/fileIcon";
+import { useHighlightedLines } from "~/lib/highlight";
+import { useSetting } from "~/lib/settings";
+import { cn } from "~/lib/utils";
+import { nodeApi } from "~/rpc/client";
+
+/** Larger texts are shown plain: highlighting them would hold the page up. */
+const HIGHLIGHT_MAX = 200_000;
+
+type Read = { path: string; file: ReadFileResponse } | { path: string; error: ConnectError };
+
+export function FilePreview(props: {
+  nodeId: string;
+  workspace: Workspace;
+  path: string;
+  line?: number;
+  /** Bumped by every refresh, which reads the file again. */
+  version: number;
+  /** Markdown as source rather than rendered. */
+  source: boolean;
+}) {
+  const { nodeId, workspace, path } = props;
+  const [read, setRead] = useState<Read>();
+  const url = (opts?: { download?: boolean }) => rawUrl(nodeId, workspace.name, path, opts);
+
+  useEffect(() => {
+    let live = true;
+    nodeApi(nodeId)
+      .files.readFile({ workspace: workspace.name, path })
+      .then(
+        (file) => live && setRead({ path, file }),
+        (err) => live && setRead({ path, error: ConnectError.from(err) }),
+      );
+    return () => {
+      live = false;
+    };
+  }, [nodeId, workspace.name, path, props.version]);
+
+  // The previous file stays up while a refresh reads this one again; another file starts from the skeleton.
+  if (read?.path !== path) {
+    return (
+      <div className="flex flex-col gap-2.5 p-4">
+        <Skeleton className="h-4 w-3/5" />
+        <Skeleton className="h-4 w-4/5" />
+        <Skeleton className="h-4 w-2/5" />
+      </div>
+    );
+  }
+  if ("error" in read) {
+    return <PaneEmpty icon={FileQuestionIcon}>{read.error.code === Code.NotFound ? "文件不存在或已被删除。" : read.error.rawMessage}</PaneEmpty>;
+  }
+
+  const { file } = read;
+  const mime = file.mimeType;
+  if (mime.startsWith("image/")) return <ImagePreview src={url()} name={baseName(path)} />;
+  if (file.binary && mime.startsWith("video/")) return <video controls src={url()} className="size-full bg-background object-contain p-3" />;
+  if (file.binary && mime.startsWith("audio/")) {
+    return (
+      <div className="flex h-full items-center justify-center p-6">
+        <audio controls src={url()} className="w-full max-w-md" />
+      </div>
+    );
+  }
+  if (file.binary) {
+    return <PaneEmpty action={{ label: "下载", run: () => download(url({ download: true })) }}>无法预览此文件。</PaneEmpty>;
+  }
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="relative min-h-0 flex-1">
+        {isMarkdown(path) && !props.source ? (
+          <div className="pane-scroll h-full overflow-auto">
+            <Markdown text={file.text} className="mx-auto max-w-[720px] px-4 py-4" />
+          </div>
+        ) : (
+          <CodePreview key={path} path={path} text={file.text} line={props.line} />
+        )}
+      </div>
+      {file.truncated && (
+        <div className="shrink-0 border-divider border-t px-3 py-2 text-muted-foreground text-xs">
+          文件超过 1 MiB，只显示了开头。
+          <a href={url({ download: true })} download className="ms-1 text-foreground underline underline-offset-4">
+            下载
+          </a>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Fitted into the pane; a click shows it at full size. */
+function ImagePreview({ src, name }: { src: string; name: string }) {
+  const [full, setFull] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        aria-label="全尺寸预览"
+        onClick={() => setFull(true)}
+        className="flex size-full cursor-zoom-in items-center justify-center p-3 outline-none"
+      >
+        <img src={src} alt={name} className="max-h-full max-w-full object-contain" />
+      </button>
+      <Dialog open={full} onOpenChange={setFull}>
+        <DialogPopup className="w-auto max-w-[min(92vw,1600px)] p-3" bottomStickOnMobile={false}>
+          <img src={src} alt={name} className="max-h-[85vh] max-w-full object-contain" />
+        </DialogPopup>
+      </Dialog>
+    </>
+  );
+}
+
+/** Numbered lines, highlighted once Shiki is ready; the line asked for is centered and marked. */
+function CodePreview({ path, text, line }: { path: string; text: string; line?: number }) {
+  // The newline that ends the last line starts no line of its own.
+  const lines = useHighlightedLines(text.replace(/\n$/, ""), text.length <= HIGHLIGHT_MAX ? langOf(path) : undefined);
+  const wrap = useSetting("codeWrap");
+  const target = useRef<HTMLDivElement>(null);
+
+  // Chromium's scrollIntoView returns a promise, which an effect must not.
+  useEffect(() => {
+    target.current?.scrollIntoView({ block: "center" });
+  }, [line]);
+
+  return (
+    <div className="pane-scroll h-full overflow-auto">
+      <div className={cn("code-surface grid grid-cols-[auto_1fr] py-2", wrap ? "w-full" : "w-max min-w-full")}>
+        {lines.map((html, i) => (
+          <div
+            key={i}
+            ref={i + 1 === line ? target : undefined}
+            className={cn("col-span-2 grid grid-cols-subgrid", i + 1 === line && "bg-info-surface")}
+          >
+            <span className="select-none ps-3 pe-4 text-end text-muted-foreground tabular-nums">{i + 1}</span>
+            <span className="shiki pe-4" dangerouslySetInnerHTML={{ __html: html }} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

@@ -8,18 +8,21 @@ const ROUND = "inline-flex size-8 shrink-0 cursor-pointer items-center justify-c
 
 /**
  * Send, or stop while the agent works and nothing is typed. Typing during a
- * turn leaves send disabled until the turn ends.
+ * turn queues the message when the composer keeps a queue, else leaves send
+ * disabled until the turn ends.
  */
 export function SendButton({
   running,
   empty,
   disabled,
+  queues,
   onSend,
   onStop,
 }: {
   running: boolean;
   empty: boolean;
   disabled: boolean;
+  queues?: boolean;
   onSend: () => void;
   onStop?: (() => void) | undefined;
 }) {
@@ -34,9 +37,9 @@ export function SendButton({
       </Hint>
     );
   }
-  const off = disabled || empty || running;
+  const off = disabled || empty || (running && !queues);
   return (
-    <Hint label={running && !empty ? "等这一轮结束再发送" : ""}>
+    <Hint label={running && !empty ? (queues ? "加入队列，回合结束后自动发送" : "等这一轮结束再发送") : ""}>
       <button
         type="button"
         aria-label="发送"

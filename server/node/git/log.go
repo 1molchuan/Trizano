@@ -13,7 +13,7 @@ import (
 
 // Commits lists at most limit commits reachable from ref, newest first.
 func Commits(ctx context.Context, dir, ref string, limit int) ([]*nodev1.Commit, error) {
-	out, err := run(ctx, dir, "log", "-n", strconv.Itoa(limit), "--format=%H%x1f%h%x1f%s%x1f%an%x1f%at%x1f%D%x1e", "--end-of-options", ref, "--")
+	out, err := run(ctx, dir, "log", "--no-show-signature", "-n", strconv.Itoa(limit), "--format=%H%x1f%h%x1f%s%x1f%an%x1f%at%x1f%D%x1e", "--end-of-options", ref, "--")
 	if err != nil {
 		return nil, err
 	}
@@ -58,15 +58,19 @@ func Branches(ctx context.Context, dir string) ([]*nodev1.Branch, error) {
 }
 
 // Switch switches the work tree to a branch: a local one, a remote one,
-// which becomes a local branch tracking it, or a new one from HEAD.
+// which becomes a local branch tracking it unless a local branch of its name
+// is there to switch to, or a new one from HEAD.
 func Switch(ctx context.Context, dir, branch string, create bool) error {
 	var args []string
 	switch {
 	case create:
 		// Attached to the flag, a name cannot be taken for an option.
 		args = []string{"switch", "--create=" + branch}
-	case remote(ctx, dir, branch):
+	case exists(ctx, dir, "refs/remotes/"+branch):
 		args = []string{"switch", "--track", "--end-of-options", branch}
+		if _, local, _ := strings.Cut(branch, "/"); exists(ctx, dir, "refs/heads/"+local) {
+			args = []string{"switch", "--end-of-options", local}
+		}
 	default:
 		args = []string{"switch", "--end-of-options", branch}
 	}
@@ -74,9 +78,9 @@ func Switch(ctx context.Context, dir, branch string, create bool) error {
 	return err
 }
 
-// remote reports whether branch names a remote branch, such as origin/main.
-func remote(ctx context.Context, dir, branch string) bool {
-	_, err := run(ctx, dir, "show-ref", "--verify", "--quiet", "refs/remotes/"+branch)
+// exists reports whether the ref is there, such as refs/remotes/origin/main.
+func exists(ctx context.Context, dir, ref string) bool {
+	_, err := run(ctx, dir, "show-ref", "--verify", "--quiet", ref)
 	return err == nil
 }
 

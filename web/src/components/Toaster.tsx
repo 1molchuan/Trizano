@@ -11,10 +11,11 @@ const DOT: Record<ToastTone, string> = {
   error: "bg-destructive",
 };
 
+/** Under the header's right end, as t3code places them: over the composer they would hide the send button. */
 export function Toaster() {
   const toasts = useToastStore((s) => s.toasts);
   return (
-    <div className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-80 flex-col gap-2">
+    <div className="pointer-events-none fixed inset-x-4 top-[calc(var(--workspace-topbar-height)+--spacing(2))] z-50 mx-auto flex max-w-90 flex-col gap-2 sm:left-auto sm:w-80">
       {toasts.map((t) => (
         <div
           key={t.id}

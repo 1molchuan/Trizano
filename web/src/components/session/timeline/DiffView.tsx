@@ -5,8 +5,13 @@ import { CheckIcon, CopyIcon } from "lucide-react";
 import type { FileChange } from "@molchuan/proto/node/v1/item";
 
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
-import { diffStat } from "~/lib/workLog";
+import { relativeTo } from "~/lib/git";
 import { cn } from "~/lib/utils";
+import { diffStat } from "~/lib/workLog";
+import { panes, wsKey } from "~/state/panes";
+import { timelineKey, useAppStore } from "~/state/store";
+
+import { useTimelineCtx } from "./context";
 
 export function DiffStat({ adds, dels, aligned, className }: { adds: number; dels: number; aligned?: boolean; className?: string }) {
   return (
@@ -28,11 +33,21 @@ export function DiffView({ change }: { change: FileChange }) {
   const { adds, dels } = diffStat(change.unifiedDiff);
   const { copyToClipboard, isCopied } = useCopyToClipboard();
   const CopyMark = isCopied ? CheckIcon : CopyIcon;
+  const { nodeId, session } = useTimelineCtx();
+  const root = useAppStore((s) => s.nodes[nodeId]!.workspaces[session.workspace]!.path);
+  const openFile = () => panes.openFile(timelineKey(nodeId, session.name), wsKey(nodeId, session.workspace), relativeTo(root, change.path));
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-card">
       <div className="flex h-8 items-center gap-3 border-border border-b ps-3 pe-1.5">
-        <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground text-xs" title={change.path}>
-          {change.path}
+        <span className="min-w-0 flex-1 truncate">
+          <button
+            type="button"
+            title={`在文件窗格中打开 ${change.path}`}
+            onClick={openFile}
+            className="max-w-full cursor-pointer truncate font-mono text-muted-foreground text-xs underline decoration-dotted underline-offset-4 hover:text-foreground"
+          >
+            {change.path}
+          </button>
         </span>
         <DiffStat adds={adds} dels={dels} aligned />
         <button
@@ -45,7 +60,7 @@ export function DiffView({ change }: { change: FileChange }) {
         </button>
       </div>
       <div className="max-h-96 overflow-auto py-1">
-        <div className="w-max min-w-full font-mono text-xs leading-5">
+        <div className="code-surface w-max min-w-full">
           {change.unifiedDiff.split("\n").map((line, i) => (
             <DiffLine key={i} line={line} />
           ))}

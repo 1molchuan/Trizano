@@ -1,0 +1,150 @@
+// The one list of what can be done to a session: the title menu, the
+// sidebar row's context menu and the command palette all show it. The list
+// follows t3code (MIT License, see web/LICENSE-t3code):
+// apps/web/src/components/threadActionMenu.logic.ts.
+
+import { useNavigate, useParams } from "@tanstack/react-router";
+import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
+  CodeXmlIcon,
+  CopyIcon,
+  FolderIcon,
+  PencilIcon,
+  PinIcon,
+  PinOffIcon,
+  SquareTerminalIcon,
+  Trash2Icon,
+  type LucideIcon,
+} from "lucide-react";
+import { Fragment } from "react";
+
+import type { Session } from "@molchuan/proto/node/v1/session";
+
+import { confirm } from "~/components/ui/confirm";
+import { MenuItem, MenuSeparator } from "~/components/ui/menu";
+import { editorOf, openIn, useCanOpenIn } from "~/lib/openIn";
+import { getSetting, useSetting } from "~/lib/settings";
+import { nodeApi } from "~/rpc/client";
+import { sessionIdOf, useNode } from "~/state/store";
+import { putSession } from "~/state/sync";
+import { attempt, toast } from "~/state/toast";
+
+export interface SessionAction {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+  destructive?: boolean;
+  disabled?: boolean;
+  run(): void;
+}
+
+async function update(nodeId: string, title: string, req: { name: string; title?: string; pinned?: boolean; archived?: boolean }) {
+  const res = await attempt(title, () => nodeApi(nodeId).sessions.updateSession(req));
+  if (res) putSession(nodeId, res.session!);
+  return res !== undefined;
+}
+
+export function renameSession(nodeId: string, session: Session, title: string) {
+  if (!title || title === session.title) return;
+  void update(nodeId, "无法重命名", { name: session.name, title });
+}
+
+export function setPinned(nodeId: string, session: Session, pinned: boolean) {
+  void update(nodeId, pinned ? "无法置顶" : "无法取消置顶", { name: session.name, pinned });
+}
+
+/** Archives the session or brings it back; archiving offers to undo. */
+export async function setArchived(nodeId: string, session: Session, archived: boolean) {
+  const done = await update(nodeId, archived ? "无法归档" : "无法取回", { name: session.name, archived });
+  if (done && archived) {
+    toast(`已归档「${session.title}」`, undefined, {
+      tone: "success",
+      action: { label: "撤销", run: () => void setArchived(nodeId, session, false) },
+    });
+  }
+}
+
+/** Deletes the session once the person confirmed, when the settings ask to; true when it is gone. */
+export async function removeSession(nodeId: string, session: Session): Promise<boolean> {
+  const yes =
+    !getSetting("confirmDelete") ||
+    (await confirm({
+      title: `删除会话「${session.title}」？`,
+      description: "对话记录会一起删除，无法恢复。",
+      action: "删除",
+      destructive: true,
+    }));
+  if (!yes) return false;
+  return (await attempt("无法删除会话", () => nodeApi(nodeId).sessions.deleteSession({ name: session.name }))) !== undefined;
+}
+
+export async function copyText(text: string, done: string) {
+  const copied = await attempt("无法复制", async () => {
+    await navigator.clipboard.writeText(text);
+    return true;
+  });
+  if (copied) toast(done, text, { tone: "success", duration: 2500 });
+}
+
+export function useSessionActions(nodeId: string, session: Session, opts?: { onRename?: () => void }): SessionAction[] {
+  const node = useNode(nodeId)!;
+  const editor = useSetting("editor");
+  const canOpenIn = useCanOpenIn();
+  const navigate = useNavigate();
+  const params = useParams({ strict: false });
+  const workspace = node.workspaces[session.workspace]!;
+  const agent = node.agents.find((a) => a.id === session.agent);
+  const id = sessionIdOf(session.name);
+  const archived = session.archiveTime !== undefined;
+
+  const openNative = async () => {
+    const res = await attempt("无法打开终端", () =>
+      nodeApi(nodeId).terminals.createTerminal({ workspace: session.workspace, agent: session.agent }),
+    );
+    if (res) void navigate({ to: "/t/$node/$terminal", params: { node: nodeId, terminal: res.terminal!.name.slice("terminals/".length) } });
+  };
+  const remove = async () => {
+    if ((await removeSession(nodeId, session)) && params.node === nodeId && params.session === id) void navigate({ to: "/" });
+  };
+
+  const actions: (SessionAction | false)[] = [
+    opts?.onRename !== undefined && { id: "rename", label: "重命名", icon: PencilIcon, run: opts.onRename },
+    session.pinned
+      ? { id: "unpin", label: "取消置顶", icon: PinOffIcon, run: () => setPinned(nodeId, session, false) }
+      : { id: "pin", label: "置顶", icon: PinIcon, run: () => setPinned(nodeId, session, true) },
+    archived
+      ? { id: "unarchive", label: "取回", icon: ArchiveRestoreIcon, run: () => void setArchived(nodeId, session, false) }
+      : { id: "archive", label: "归档", icon: ArchiveIcon, run: () => void setArchived(nodeId, session, true) },
+    { id: "copy-id", label: "复制会话 ID", icon: CopyIcon, run: () => void copyText(id, "已复制会话 ID") },
+    { id: "copy-path", label: "复制工作目录", icon: FolderIcon, run: () => void copyText(workspace.path, "已复制工作目录") },
+    canOpenIn && {
+      id: "open-in",
+      label: `在 ${editorOf(editor).title} 中打开`,
+      icon: CodeXmlIcon,
+      run: () => openIn(editor, node.node, workspace.path, { directory: true }),
+    },
+    {
+      id: "native",
+      label: "在终端打开原生界面",
+      icon: SquareTerminalIcon,
+      disabled: !agent || agent.unavailableReason !== "",
+      run: () => void openNative(),
+    },
+    { id: "delete", label: "删除会话", icon: Trash2Icon, destructive: true, run: () => void remove() },
+  ];
+  return actions.filter((a) => a !== false);
+}
+
+/** The actions as menu items, the destructive ones set apart; for a Menu or a ContextMenu popup. */
+export function SessionActionItems({ actions }: { actions: SessionAction[] }) {
+  return actions.map((a) => (
+    <Fragment key={a.id}>
+      {a.destructive && <MenuSeparator />}
+      <MenuItem variant={a.destructive ? "destructive" : "default"} disabled={a.disabled} onClick={a.run}>
+        <a.icon />
+        {a.label}
+      </MenuItem>
+    </Fragment>
+  ));
+}

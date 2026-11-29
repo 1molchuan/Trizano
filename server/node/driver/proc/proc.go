@@ -142,6 +142,14 @@ func Version(ctx context.Context, name string) (string, error) {
 	return first, nil
 }
 
+// Unavailable says, for people, why the CLI name cannot run.
+func Unavailable(name string, err error) string {
+	if errors.Is(err, exec.ErrNotFound) {
+		return fmt.Sprintf("没有安装 %s（PATH 里找不到）", name)
+	}
+	return fmt.Sprintf("无法运行 %s：%v", name, err)
+}
+
 // tail keeps the last max bytes written to it.
 type tail struct {
 	max int

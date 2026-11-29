@@ -1,0 +1,26 @@
+import { relativePath } from "~/components/panes/files/files";
+import { useTimelineCtx } from "~/components/session/timeline/context";
+import { cn } from "~/lib/utils";
+import { panes, wsKey } from "~/state/panes";
+import { timelineKey, useAppStore } from "~/state/store";
+
+/**
+ * A file path in the timeline that opens the file in the files pane, at line
+ * when given. A path outside the session's workspace stays plain text.
+ */
+export function FileLink({ path, line, className }: { path: string; line?: number; className?: string }) {
+  const { nodeId, session } = useTimelineCtx();
+  const workspace = useAppStore((s) => s.nodes[nodeId]?.workspaces[session.workspace]);
+  const rel = workspace && relativePath(workspace, path);
+  if (!rel) return <span className={className}>{path}</span>;
+  return (
+    <button
+      type="button"
+      title="在文件窗格中打开"
+      onClick={() => panes.openFile(timelineKey(nodeId, session.name), wsKey(nodeId, session.workspace), rel, line)}
+      className={cn("min-w-0 cursor-pointer truncate text-start underline decoration-dotted underline-offset-4 hover:text-foreground", className)}
+    >
+      {path}
+    </button>
+  );
+}
