@@ -17,7 +17,9 @@ import (
 const (
 	// updateGrace is how long Probe waits for an agent that tells its models
 	// only after the session is open.
-	updateGrace = 1500 * time.Millisecond
+	updateGrace = 3 * time.Second
+	// commandsGrace briefly waits for async available_commands_update after opening.
+	commandsGrace = 400 * time.Millisecond
 	// learnBudget bounds opening each model to read its options.
 	learnBudget = 30 * time.Second
 	// cleanupTimeout bounds putting the probe session back and removing it.
@@ -34,11 +36,16 @@ func (d *Driver) Probe(ctx context.Context) (*nodev1.Agent, error) {
 	if err := os.MkdirAll(d.probeDir, 0o700); err != nil {
 		return nil, err
 	}
-	p, err := proc.Start(d.probeDir, d.agent.Command, d.agent.Args...)
+	env := append(append([]string(nil), d.agent.Env...), d.agent.ProbeEnv...)
+	p, err := proc.StartWithEnv(d.probeDir, env, d.agent.Command, d.agent.Args...)
 	if err != nil {
 		return nil, err
 	}
-	pr := &probe{peer: rpc.New(p, p.Exited(), "2.0"), updated: make(chan struct{}, 1)}
+	pr := &probe{
+		peer:        rpc.New(p, p.Exited(), "2.0"),
+		updated:     make(chan struct{}, 1),
+		commandsGot: make(chan struct{}, 1),
+	}
 	read := make(chan struct{})
 	go func() {
 		p.ReadLines(func(line []byte) error { return pr.peer.Dispatch(line, pr) })
@@ -49,7 +56,11 @@ func (d *Driver) Probe(ctx context.Context) (*nodev1.Agent, error) {
 		<-read
 	}()
 
-	init, err := initialize(ctx, pr.peer, clientCapabilities{})
+	init, err := initialize(ctx, pr.peer, clientCapabilities{
+		Session: &sessionClientCapabilities{
+			ConfigOptions: &configOptionsCapabilities{Boolean: &struct{}{}},
+		},
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -80,6 +91,12 @@ func (d *Driver) Probe(ctx context.Context) (*nodev1.Agent, error) {
 	if o.modelConfig != "" {
 		pr.learnModels(ctx, setup.SessionID, o)
 	}
+	if len(pr.commandList()) == 0 {
+		select {
+		case <-pr.commandsGot:
+		case <-time.After(commandsGrace):
+		}
+	}
 	agent.Models, agent.Modes, agent.Options = o.catalog.Models, o.catalog.Modes, o.catalog.Options
 	agent.DefaultModel, agent.DefaultMode = o.selection.Model, o.selection.Mode
 	agent.Commands = pr.commandList()
@@ -88,8 +105,9 @@ func (d *Driver) Probe(ctx context.Context) (*nodev1.Agent, error) {
 
 // probe is the client of a session opened only to read what the agent offers.
 type probe struct {
-	peer    *rpc.Peer
-	updated chan struct{} // signalled on each config_option_update
+	peer        *rpc.Peer
+	updated     chan struct{} // signalled on each config_option_update
+	commandsGot chan struct{} // signalled on available_commands_update
 
 	mu       sync.Mutex
 	config   []configOption // the option set as the agent last told it
@@ -139,7 +157,7 @@ func (pr *probe) learnModels(ctx context.Context, sessionID string, o offer) {
 			m.Options = learned.model(m.Id).GetOptions()
 		}
 	}
-	if switched {
+	if switched && o.selection.Model != "" {
 		// Some agents keep the last model chosen as the user's default.
 		restore, cancel := context.WithTimeout(context.Background(), cleanupTimeout)
 		defer cancel()
@@ -193,7 +211,7 @@ func (pr *probe) Notification(method string, params json.RawMessage) error {
 		} `json:"update"`
 	}
 	if err := json.Unmarshal(params, &n); err != nil {
-		return err
+		return nil
 	}
 	switch n.Update.SessionUpdate {
 	case "config_option_update":
@@ -206,6 +224,10 @@ func (pr *probe) Notification(method string, params json.RawMessage) error {
 		pr.mu.Lock()
 		pr.commands = slashCommands(&n.Update.commandsUpdate)
 		pr.mu.Unlock()
+		select {
+		case pr.commandsGot <- struct{}{}:
+		default:
+		}
 	}
 	return nil
 }

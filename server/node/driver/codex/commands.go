@@ -102,8 +102,8 @@ var codexImageTypes = map[string]bool{
 
 // turnRequest is the request that starts the turn the user's input asks for.
 func (c *conn) turnRequest(in driver.Input, s driver.Settings) (method string, params any) {
+	name, args, ok := slashCommand(in.Text)
 	if len(in.Attachments) == 0 {
-		name, args, ok := slashCommand(in.Text)
 		switch {
 		case ok && name == "compact":
 			return "thread/compact/start", threadRef{ThreadID: c.threadID}
@@ -114,17 +114,23 @@ func (c *conn) turnRequest(in driver.Input, s driver.Settings) (method string, p
 			}
 			return "review/start", reviewStartParams{ThreadID: c.threadID, Target: target}
 		}
-		c.mu.Lock()
-		path, isSkill := c.skills[name]
-		c.mu.Unlock()
-		if ok && isSkill {
-			input := []userInput{{Type: "skill", Name: name, Path: path}}
-			if args != "" {
-				input = append(input, textInput(args)...)
-			}
-			return "turn/start", turnParams(c.threadID, input, s, c.threadModel, c.summary)
+	}
+	c.mu.Lock()
+	skillPath, isSkill := c.skills[name]
+	c.mu.Unlock()
+
+	var input []userInput
+	textBody := in.Text
+	if ok && isSkill {
+		input = append(input, userInput{Type: "skill", Name: name, Path: skillPath})
+		textBody = args
+	}
+
+	if len(in.Attachments) == 0 {
+		if textBody != "" || len(input) == 0 {
+			input = append(input, textInput(textBody)...)
 		}
-		return "turn/start", turnParams(c.threadID, textInput(in.Text), s, c.threadModel, c.summary)
+		return "turn/start", turnParams(c.threadID, input, s, c.threadModel, c.summary)
 	}
 
 	var images []userInput
@@ -136,8 +142,7 @@ func (c *conn) turnRequest(in driver.Input, s driver.Settings) (method string, p
 			pathOnly = append(pathOnly, a)
 		}
 	}
-	var input []userInput
-	if text := driver.TextWithFiles(in.Text, pathOnly); text != "" {
+	if text := driver.TextWithFiles(textBody, pathOnly); text != "" {
 		input = append(input, userInput{Type: "text", Text: text})
 	}
 	input = append(input, images...)

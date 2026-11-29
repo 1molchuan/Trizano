@@ -22,10 +22,16 @@ var probeArgs = []string{
 	"--verbose",
 	"--permission-prompt-tool=stdio",
 	"--no-session-persistence",
+	"--strict-mcp-config",
 	"--settings", `{"disableAllHooks":true}`,
 	// Not the settings' defaultMode: bypassPermissions there makes the CLI
 	// exit when run by root.
 	"--permission-mode", "default",
+}
+
+var probeEnv = []string{
+	"ENABLE_CLAUDEAI_MCP_SERVERS=false",
+	"CLAUDE_CODE_AUTO_CONNECT_IDE=0",
 }
 
 // Probe reads the models from initialize and their effort defaults from
@@ -48,7 +54,7 @@ func (d *Driver) probe(ctx context.Context) (*initializeResponse, *settingsRespo
 		return nil, nil, err
 	}
 	defer os.RemoveAll(dir)
-	p, err := proc.Start(dir, d.Bin, probeArgs...)
+	p, err := proc.StartWithEnv(dir, probeEnv, d.Bin, probeArgs...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -72,14 +78,18 @@ func (d *Driver) probe(ctx context.Context) (*initializeResponse, *settingsRespo
 		if err := json.Unmarshal(line, &m); err != nil {
 			return fmt.Errorf("claude wrote invalid JSON: %w", err)
 		}
-		if m.Type != "control_response" {
+		if m.Type != "control_response" || m.Response == nil {
 			return nil // hook and other system messages
 		}
 		r := m.Response
+		target, ok := replies[r.RequestID]
+		if !ok {
+			return nil
+		}
 		if r.Subtype == "error" {
 			return fmt.Errorf("%s: %s", r.RequestID, r.Error)
 		}
-		if err := json.Unmarshal(r.Response, replies[r.RequestID]); err != nil {
+		if err := json.Unmarshal(r.Response, target); err != nil {
 			return err
 		}
 		delete(replies, r.RequestID)

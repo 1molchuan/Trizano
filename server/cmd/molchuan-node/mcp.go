@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/1molchuan/1molchuan-code/server/internal/orch"
@@ -57,6 +58,23 @@ func runMCPServer(ctx context.Context, r io.Reader, w io.Writer, invoke orchInvo
 	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
+	var writeMu sync.Mutex
+	var writeErr error
+	writeResp := func(resp rpcResponse) error {
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		if writeErr != nil {
+			return writeErr
+		}
+		if err := enc.Encode(resp); err != nil {
+			writeErr = err
+			return err
+		}
+		return nil
+	}
+
+	var wg sync.WaitGroup
+	defer wg.Wait()
 
 	for scanner.Scan() {
 		if ctx.Err() != nil {
@@ -68,21 +86,36 @@ func runMCPServer(ctx context.Context, r io.Reader, w io.Writer, invoke orchInvo
 		}
 		var req rpcRequest
 		if err := json.Unmarshal([]byte(line), &req); err != nil {
-			_ = enc.Encode(rpcResponse{
+			if err := writeResp(rpcResponse{
 				JSONRPC: "2.0",
 				ID:      json.RawMessage("null"),
 				Error:   &rpcError{Code: -32700, Message: "parse error: " + err.Error()},
-			})
+			}); err != nil {
+				return err
+			}
 			continue
 		}
 		// Notifications have no id and expect no response.
-		if len(req.ID) == 0 {
+		if len(req.ID) == 0 || strings.TrimSpace(string(req.ID)) == "null" {
 			continue
 		}
-		resp := handleMCPRequest(ctx, req, invoke)
-		if err := enc.Encode(resp); err != nil {
+		// Dispatch tools/call concurrently so long-running waits (molchuan_thread_wait)
+		// never head-of-line block ping or parallel tool calls.
+		if req.Method == "tools/call" {
+			wg.Add(1)
+			go func(r rpcRequest) {
+				defer wg.Done()
+				_ = writeResp(handleMCPRequest(ctx, r, invoke))
+			}(req)
+			continue
+		}
+		if err := writeResp(handleMCPRequest(ctx, req, invoke)); err != nil {
 			return err
 		}
+	}
+	wg.Wait()
+	if writeErr != nil {
+		return writeErr
 	}
 	return scanner.Err()
 }
@@ -403,7 +436,7 @@ func mcpTools() []mcpTool {
 			Description: "Wait for a delegated session to reach idle/failed/needs-input state.",
 			InputSchema: obj(map[string]any{
 				"ref":        str("Session reference (sessions/<id> or <node>/sessions/<id>)."),
-				"timeoutSec": intProp("Maximum seconds to wait (default 60)."),
+				"timeoutSec": intProp("Maximum seconds to wait (default 300)."),
 			}, "ref"),
 		},
 		{
@@ -413,17 +446,27 @@ func mcpTools() []mcpTool {
 				"ref":       str("Session reference."),
 				"text":      str("Follow-up instructions."),
 				"interrupt": boolProp("Interrupt an active turn before sending."),
+				"watch":     boolProp("Register a one-shot watch so the caller wakes up when this turn ends or needs input."),
+				"note":      str("Optional note included in the watch callback."),
 			}, "ref", "text"),
 		},
 		{
 			Name:        "molchuan_thread_answer",
-			Description: "Answer a pending approval or question prompt on a delegated session.",
+			Description: "Answer a pending approval, plan, or question prompt on a delegated session.",
 			InputSchema: obj(map[string]any{
 				"ref":    str("Session reference."),
 				"item":   str("Pending prompt item id."),
-				"option": str("Chosen option id (e.g. allow, deny)."),
-				"text":   str("Optional free-form answer text."),
-			}, "ref", "item", "option"),
+				"option": str("Optional chosen option id; omit to select the primary allow/submit option automatically."),
+				"text":   str("Optional free-form answer or rejection reason text."),
+				"answers": map[string]any{
+					"type":        "array",
+					"description": "Structured answers for question prompts (one array of chosen labels/strings per question).",
+					"items": map[string]any{
+						"type":  "array",
+						"items": map[string]any{"type": "string"},
+					},
+				},
+			}, "ref", "item"),
 		},
 		{
 			Name:        "molchuan_thread_cancel",

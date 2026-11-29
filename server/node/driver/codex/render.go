@@ -10,6 +10,7 @@ import (
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/internal/ids"
+	"github.com/1molchuan/1molchuan-code/server/node/driver/diff"
 )
 
 // renderItem maps a ThreadItem to a timeline item, or nil for kinds the
@@ -42,7 +43,20 @@ func renderItem(t *threadItem, completed bool) *nodev1.Item {
 	case "fileChange":
 		detail := &nodev1.FileChangesDetail{}
 		for _, ch := range t.Changes {
-			detail.Changes = append(detail.Changes, &nodev1.FileChange{Path: ch.Path, Kind: changeKind(ch.Kind.Type), UnifiedDiff: ch.Diff})
+			path := ch.Path
+			if ch.Kind.MovePath != "" && ch.Kind.MovePath != path {
+				path = path + " → " + ch.Kind.MovePath
+			}
+			unified := ch.Diff
+			if unified != "" && !strings.HasPrefix(unified, "@@") && !strings.HasPrefix(unified, "---") && !strings.HasPrefix(unified, "diff ") {
+				switch ch.Kind.Type {
+				case "add":
+					unified = diff.Unified(ch.Path, "", unified)
+				case "delete":
+					unified = diff.Unified(ch.Path, unified, "")
+				}
+			}
+			detail.Changes = append(detail.Changes, &nodev1.FileChange{Path: path, Kind: changeKind(ch.Kind.Type), UnifiedDiff: unified})
 		}
 		title := ""
 		if len(t.Changes) > 0 {
@@ -62,8 +76,8 @@ func renderItem(t *threadItem, completed bool) *nodev1.Item {
 		}
 		if t.Error != nil {
 			call.Output = t.Error.Message
-		} else if len(t.Result) > 0 {
-			call.Output = string(t.Result)
+		} else if len(t.Result) > 0 && strings.TrimSpace(string(t.Result)) != "null" {
+			call.Output = mcpResultText(t.Result)
 		}
 		it.Body = &nodev1.Item_Tool{Tool: call}
 	case "collabAgentToolCall":
@@ -145,6 +159,27 @@ func joinParagraphs(parts ...string) string {
 		}
 	}
 	return strings.Join(kept, "\n\n")
+}
+
+func mcpResultText(raw json.RawMessage) string {
+	var parsed struct {
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+	}
+	if json.Unmarshal(raw, &parsed) == nil && len(parsed.Content) > 0 {
+		var parts []string
+		for _, c := range parsed.Content {
+			if c.Text != "" {
+				parts = append(parts, c.Text)
+			}
+		}
+		if len(parts) > 0 {
+			return strings.Join(parts, "\n")
+		}
+	}
+	return string(raw)
 }
 
 func notice(level nodev1.NoticeLevel, text string) *nodev1.Item {

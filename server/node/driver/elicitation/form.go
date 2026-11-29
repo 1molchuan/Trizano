@@ -54,10 +54,12 @@ type schemaProperty struct {
 	Description string         `json:"description"`
 	Format      string         `json:"format"`
 	Enum        []string       `json:"enum"`
+	EnumNames   []string       `json:"enumNames"`
 	OneOf       []schemaChoice `json:"oneOf"`
 	Items       *struct {
-		Enum  []string       `json:"enum"`
-		AnyOf []schemaChoice `json:"anyOf"`
+		Enum      []string       `json:"enum"`
+		EnumNames []string       `json:"enumNames"`
+		AnyOf     []schemaChoice `json:"anyOf"`
 	} `json:"items"`
 }
 
@@ -92,6 +94,7 @@ type Form struct {
 type Result struct {
 	Action  string         `json:"action"`
 	Content map[string]any `json:"content,omitempty"`
+	Meta    map[string]any `json:"_meta,omitempty"`
 }
 
 // Cancel returns the cancellation payload used when a turn is interrupted.
@@ -103,7 +106,9 @@ func Parse(raw json.RawMessage, title string) (*Form, error) {
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrUnsupported, err)
 	}
-	if in.Mode != "" && in.Mode != "form" {
+	switch in.Mode {
+	case "", "form", "openai/form", "openaiForm":
+	default:
 		return nil, fmt.Errorf("%w: mode %q", ErrUnsupported, in.Mode)
 	}
 	props, err := parseOrderedProperties(in.RequestedSchema.Properties)
@@ -211,6 +216,9 @@ func Parse(raw json.RawMessage, title string) (*Form, error) {
 func (f *Form) Reply(prompt *nodev1.Prompt, option string) (Result, error) {
 	if option != OptionAllow {
 		return Result{Action: "decline"}, nil
+	}
+	if prompt == nil || len(prompt.Questions) != len(f.fields) {
+		return Result{}, fmt.Errorf("回答数量不匹配（期望 %d，收到 %d）", len(f.fields), len(prompt.GetQuestions()))
 	}
 	content := make(map[string]any, len(f.fields))
 	for i, fld := range f.fields {
@@ -364,14 +372,20 @@ func buildChoices(p schemaProperty, hasOther, dropOtherChoice bool) ([]choice, e
 			}
 		} else {
 			enum := p.Enum
+			enumNames := p.EnumNames
 			if p.Type == "array" && p.Items != nil {
 				enum = p.Items.Enum
+				enumNames = p.Items.EnumNames
 			}
-			for _, v := range enum {
+			for i, v := range enum {
 				if dropOtherChoice && v == "other" {
 					continue
 				}
-				out = append(out, choice{value: v, label: v})
+				label := v
+				if i < len(enumNames) && strings.TrimSpace(enumNames[i]) != "" {
+					label = enumNames[i]
+				}
+				out = append(out, choice{value: v, label: label})
 			}
 		}
 		if p.Type == "array" && len(out) == 0 && !hasOther {

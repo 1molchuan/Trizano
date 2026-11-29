@@ -31,6 +31,7 @@ func (c *Client) Args(host, remoteCommand string) []string {
 		args = append(args, "-F", c.ConfigFile)
 	}
 	args = append(args,
+		"-T",
 		"-o", "BatchMode=yes",
 		"-o", "ConnectTimeout=15",
 		"-o", "ServerAliveInterval=15",
@@ -38,7 +39,7 @@ func (c *Client) Args(host, remoteCommand string) []string {
 		"-o", "ControlMaster=auto",
 		"-o", "ControlPath="+filepath.Join(c.ControlDir, "%C"),
 		"-o", "ControlPersist=10m",
-		host, "--", remoteCommand,
+		"--", host, remoteCommand,
 	)
 	return args
 }
@@ -46,6 +47,9 @@ func (c *Client) Args(host, remoteCommand string) []string {
 // Run runs remoteCommand on host with stdin and returns its stdout. A failure
 // carries what the command or ssh wrote to stderr.
 func (c *Client) Run(ctx context.Context, host, remoteCommand string, stdin io.Reader) ([]byte, error) {
+	if strings.HasPrefix(strings.TrimSpace(host), "-") {
+		return nil, fmt.Errorf("invalid ssh host %q", host)
+	}
 	if err := os.MkdirAll(c.ControlDir, 0o700); err != nil {
 		return nil, err
 	}
@@ -69,7 +73,7 @@ func (c *Client) CloseMaster(host string) {
 	if c.ConfigFile != "" {
 		args = append(args, "-F", c.ConfigFile)
 	}
-	args = append(args, "-o", "ControlPath="+filepath.Join(c.ControlDir, "%C"), "-O", "exit", host)
+	args = append(args, "-o", "ControlPath="+filepath.Join(c.ControlDir, "%C"), "-O", "exit", "--", host)
 	// Fails when no master is running, which leaves nothing to close.
 	exec.Command("ssh", args...).Run()
 }

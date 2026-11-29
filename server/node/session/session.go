@@ -40,6 +40,7 @@ type Session struct {
 	turn           string
 	turnStart      time.Time
 	genStart       time.Time
+	genElapsed     time.Duration
 	interrupting   bool
 	// restart tells Send to start the agent again before the next turn, as
 	// settings it took need.
@@ -209,7 +210,7 @@ func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []d
 			return connect.NewError(connect.CodeFailedPrecondition, err.Error())
 		}
 	}
-	s.turn, s.turnStart, s.genStart = ids.New(), time.Now(), time.Time{}
+	s.turn, s.turnStart, s.genStart, s.genElapsed = ids.New(), time.Now(), time.Time{}, 0
 	s.interrupting = false
 	var pbAttachments []*nodev1.Attachment
 	for _, a := range resolved {
@@ -234,21 +235,25 @@ func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []d
 	}
 	// Lazily prepend handoff context on the first non-slash user message;
 	// UserMessage above keeps only the clean user text for UI replay.
-	if s.pendingContext != "" && !strings.HasPrefix(strings.TrimSpace(text), "/") {
+	// Only clear pendingContext after Send succeeds so a failed turn never loses it.
+	consumePending := s.pendingContext != "" && !strings.HasPrefix(strings.TrimSpace(text), "/")
+	if consumePending {
 		if promptText != "" {
 			promptText = s.pendingContext + "\n\n" + promptText
 		} else {
 			promptText = s.pendingContext
-		}
-		s.pendingContext = ""
-		if err := s.mgr.store.PutPendingContext(s.id, ""); err != nil {
-			slog.Error("clear pending handoff context", "session", s.id, "err", err)
 		}
 	}
 
 	if err := s.conn.Send(driver.Input{Text: promptText, Attachments: resolved}); err != nil {
 		s.setState(nodev1.SessionState_SESSION_STATE_FAILED, err.Error())
 		return err
+	}
+	if consumePending {
+		s.pendingContext = ""
+		if err := s.mgr.store.PutPendingContext(s.id, ""); err != nil {
+			slog.Error("clear pending handoff context", "session", s.id, "err", err)
+		}
 	}
 	s.setState(nodev1.SessionState_SESSION_STATE_RUNNING, "")
 	return nil
@@ -271,7 +276,7 @@ func (s *Session) Summary(ctx context.Context, req *nodev1.ReadSessionSummaryReq
 		}
 		for _, it := range s.items {
 			p := it.GetPrompt()
-			if p != nil && p.State == nodev1.PromptState_PROMPT_STATE_PENDING && p.Kind == nodev1.PromptKind_PROMPT_KIND_QUESTION {
+			if p != nil && p.State == nodev1.PromptState_PROMPT_STATE_PENDING {
 				cp := proto.Clone(p).(*nodev1.Prompt)
 				out.PendingQuestions = append(out.PendingQuestions, &nodev1.PendingQuestionSummary{
 					ItemId:    it.Id,
@@ -380,7 +385,11 @@ func (s *Session) Answer(ctx context.Context, itemID, option, text string, answe
 			return connect.Errorf(connect.CodeInvalidArgument, "item %s is not a prompt", itemID)
 		case prompt.State != nodev1.PromptState_PROMPT_STATE_PENDING:
 			return connect.NewError(connect.CodeFailedPrecondition, "这个请求已经处理过了")
-		case !hasID(prompt.Options, option, (*nodev1.PromptOption).GetId):
+		}
+		if option == "" {
+			option = defaultAllowOption(prompt)
+		}
+		if !hasID(prompt.Options, option, (*nodev1.PromptOption).GetId) {
 			return connect.Errorf(connect.CodeInvalidArgument, "prompt has no option %q", option)
 		}
 		answered := proto.Clone(s.items[i]).(*nodev1.Item)
@@ -400,6 +409,20 @@ func (s *Session) Answer(ctx context.Context, itemID, option, text string, answe
 		s.upsert(answered)
 		return nil
 	})
+}
+
+// defaultAllowOption resolves the prompt's primary ALLOW_ONCE option id (e.g.
+// "allow" on Claude, "answer"/"accept" on Codex, agent-specific IDs on ACP).
+func defaultAllowOption(p *nodev1.Prompt) string {
+	for _, o := range p.Options {
+		if o.Kind == nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE {
+			return o.Id
+		}
+	}
+	if len(p.Options) > 0 {
+		return p.Options[0].Id
+	}
+	return ""
 }
 
 // answering tells whether option answers the prompt's questions.
@@ -532,16 +555,30 @@ func await[T any](ctx context.Context, reply <-chan T, what string) (T, error) {
 	}
 }
 
+func (s *Session) flushGenBurst() {
+	if !s.genStart.IsZero() {
+		s.genElapsed += time.Since(s.genStart)
+		s.genStart = time.Time{}
+	}
+}
+
 func (s *Session) apply(ev driver.Event) {
 	switch ev := ev.(type) {
 	case driver.Upsert:
-		if s.genStart.IsZero() && (ev.Item.GetText() != nil || ev.Item.GetReasoning() != nil) {
-			s.genStart = time.Now()
+		switch {
+		case ev.Item.GetText().GetStreaming() || ev.Item.GetReasoning().GetStreaming():
+			if s.genStart.IsZero() {
+				s.genStart = time.Now()
+			}
+		case ev.Item.GetText() != nil || ev.Item.GetReasoning() != nil || ev.Item.GetTool() != nil || ev.Item.GetPrompt() != nil:
+			s.flushGenBurst()
 		}
 		s.upsert(ev.Item)
 	case driver.Delta:
-		if s.genStart.IsZero() {
-			s.genStart = time.Now()
+		if i, ok := s.index[ev.Item]; ok && (s.items[i].GetText() != nil || s.items[i].GetReasoning() != nil) {
+			if s.genStart.IsZero() {
+				s.genStart = time.Now()
+			}
 		}
 		s.delta(ev.Item, ev.Text)
 	case driver.Handle:
@@ -605,9 +642,10 @@ func (s *Session) turnEnded(err error, usage driver.Usage) {
 	if cost == 0 && (usage.InputTokens > 0 || usage.OutputTokens > 0) {
 		cost = pricing.EstimateUSD(model, usage.InputTokens, usage.OutputTokens, usage.CacheReadTokens, usage.CacheWriteTokens, nil)
 	}
+	s.flushGenBurst()
 	genDur := usage.GenerationDuration
-	if genDur <= 0 && !s.genStart.IsZero() {
-		genDur = time.Since(s.genStart)
+	if genDur <= 0 && s.genElapsed > 0 {
+		genDur = s.genElapsed
 	}
 	if genDur <= 0 {
 		genDur = elapsed
@@ -669,6 +707,7 @@ func (s *Session) turnEnded(err error, usage driver.Usage) {
 	s.setState(state, errMsg)
 	s.interrupting = false
 	s.genStart = time.Time{}
+	s.genElapsed = 0
 	if s.mgr.watches != nil {
 		s.mgr.watches.OnTurnEnded(s.data.Name, end.Outcome)
 	}
@@ -727,7 +766,7 @@ func (s *Session) upsert(it *nodev1.Item) {
 		s.data.Attention = attention
 		s.changed()
 	}
-	if p := it.GetPrompt(); p != nil && p.State == nodev1.PromptState_PROMPT_STATE_PENDING && p.Kind == nodev1.PromptKind_PROMPT_KIND_QUESTION && s.mgr.watches != nil {
+	if p := it.GetPrompt(); p != nil && p.State == nodev1.PromptState_PROMPT_STATE_PENDING && s.mgr.watches != nil {
 		s.mgr.watches.OnQuestionPending(s.data.Name)
 	}
 }

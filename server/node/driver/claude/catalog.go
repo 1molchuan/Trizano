@@ -37,6 +37,9 @@ func catalog(init *initializeResponse, s *settingsResponse) *nodev1.Agent {
 	}
 	auto := false
 	for _, m := range init.Models {
+		if m.Disabled {
+			continue
+		}
 		agent.Models = append(agent.Models, agentModel(m, s))
 		auto = auto || m.SupportsAutoMode
 	}

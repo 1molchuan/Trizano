@@ -39,26 +39,29 @@ You are running inside 1molchuan-code. The environment already provides:
    - ` + "`--model <id>`" + ` / ` + "`--mode <id>`" + ` to override the default model or permission mode
    - ` + "`--worktree <branch>`" + ` (and optional ` + "`--base <ref>`" + `) to isolate parallel code edits in ` + "`<repo>.worktrees/<branch>`" + `
 
-3. **Inspect results or earlier turns** (` + "`<ref>`" + ` is ` + "`sessions/<id>`" + ` or ` + "`<node>/sessions/<id>`" + `)
+3. **List and inspect sessions or earlier turns** (` + "`<ref>`" + ` is ` + "`sessions/<id>`" + ` or ` + "`<node>/sessions/<id>`" + `)
    ` + "```bash" + `
+   "$MOLCHUAN_CLI" thread list [--node <node-id>] [--parent <sessions/...>]
    "$MOLCHUAN_CLI" thread read <ref>
    "$MOLCHUAN_CLI" thread read <ref> --messages --from 1 --to 5
    ` + "```" + `
 
-4. **Follow up, answer a child's question, wait, or cancel**
+4. **Follow up, answer a child's approval/question, wait, or cancel**
    ` + "```bash" + `
-   "$MOLCHUAN_CLI" thread send <ref> --watch --text "Please also add a regression test."
-   "$MOLCHUAN_CLI" thread answer <ref> --item <item-id> --answers-json '[["Option A"]]'
-   "$MOLCHUAN_CLI" thread wait <ref>
+   "$MOLCHUAN_CLI" thread send <ref> --watch [--interrupt] [--note "..."] --text "Please also add a regression test."
+   "$MOLCHUAN_CLI" thread answer <ref> --item <item-id> [--option <option-id>] [--text "..."] [--answers-json '[["Option A"]]']
+   "$MOLCHUAN_CLI" thread wait <ref> [--timeout 300s]
    "$MOLCHUAN_CLI" thread cancel <ref>
-   "$MOLCHUAN_CLI" thread watch <ref>
+   "$MOLCHUAN_CLI" thread watch <ref> [--note "..."]
    "$MOLCHUAN_CLI" thread watches
    ` + "```" + `
+
+   (For MCP-native tools, ` + "`\"$MOLCHUAN_CLI\" mcp`" + ` also exposes the same orchestration commands over stdio JSON-RPC.)
 
 ## Recommended Workflow
 - For parallel tasks, launch all child sessions with ` + "`--watch`" + ` and finish your turn concisely; 1molchuan will coalesce completed child reports into one follow-up turn once they finish.
 - Use ` + "`--worktree <branch>`" + ` only when multiple agents will edit files concurrently in the same Git repository; read-only reviews should share the current workspace directly.
-- If a child reports ` + "`needs_input`" + `, call ` + "`thread read <ref>`" + ` to inspect ` + "`pendingQuestions`" + `, then either answer via ` + "`thread answer`" + ` or ask the user.
+- If a child reports ` + "`needs_input`" + `, call ` + "`thread read <ref>`" + ` to inspect ` + "`pendingQuestions`" + ` (which includes pending approvals, plans, and questions with their option IDs), then either answer via ` + "`thread answer`" + ` (omitting ` + "`--option`" + ` selects the primary allow/submit option automatically) or ask the user.
 `
 
 const managedSkillMarker = ".molchuan-sha256"

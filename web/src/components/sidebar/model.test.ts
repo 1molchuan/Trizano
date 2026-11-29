@@ -107,6 +107,23 @@ describe("sidebar model", () => {
     expect(subtreeStats("mac/sessions/parent", index)).toEqual({ total: 2, running: 1, waiting: 1 });
   });
 
+  it("walks unpinned children nested under a pinned parent", () => {
+    const pinnedParentNodes = {
+      mac: node("mac", ["workspaces/w1"], [
+        session("parent", "workspaces/w1", 10, { pinned: true }),
+        session("child", "workspaces/w1", 9, { parent: { nodeId: "mac", session: "sessions/parent", hopCount: 0 } }),
+      ]),
+    };
+    expect(
+      ids(
+        sidebarOrder(pinnedParentNodes, ["mac"], "activity", false, {
+          ...view,
+          expandedParents: { "mac/sessions/parent": true },
+        }),
+      ),
+    ).toEqual(["parent", "child"]);
+  });
+
   it("ranks activity sessions by waiting > running > unread", () => {
     const act = activitySessions(nodes, order, "", (_n, s) => s.name === "sessions/new");
     expect(ids(act)).toEqual(["ask", "wait", "busy", "new"]);

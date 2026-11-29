@@ -142,7 +142,7 @@ func TestPrettyModel(t *testing.T) {
 }
 
 func TestArgs(t *testing.T) {
-	const base = "--output-format stream-json --verbose --input-format stream-json --permission-prompt-tool=stdio --include-partial-messages " +
+	const base = "-p --output-format stream-json --verbose --input-format stream-json --permission-prompt-tool=stdio --include-partial-messages " +
 		"--thinking-display summarized --allow-dangerously-skip-permissions "
 	for _, tc := range []struct {
 		name string
@@ -152,12 +152,12 @@ func TestArgs(t *testing.T) {
 		{
 			name: "default model, effort follows the settings",
 			spec: driver.Spec{Settings: driver.Settings{Model: "default", Mode: "default", Options: map[string]string{optEffort: "default", optFast: "false"}}},
-			want: "--model default --fast-mode off --permission-mode default --session-id S",
+			want: `--model default --settings {"fastMode":false} --permission-mode default --session-id S`,
 		},
 		{
 			name: "plan with effort and fast",
 			spec: driver.Spec{Settings: driver.Settings{Model: "claude-opus-5-5[1m]", Mode: "acceptEdits", Plan: true, Options: map[string]string{optEffort: "high", optFast: "true", optUltracode: "false"}}},
-			want: "--model claude-opus-5-5[1m] --effort high --fast-mode on --permission-mode plan --session-id S",
+			want: `--model claude-opus-5-5[1m] --effort high --settings {"fastMode":true} --permission-mode plan --session-id S`,
 		},
 		{
 			name: "no fast option, thinking off, resumed",

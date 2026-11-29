@@ -1,7 +1,7 @@
 // After t3code apps/web/src/components/chat/MessagesTimeline.tsx TurnFoldTimelineRow (MIT, see web/LICENSE-t3code).
 
 import { ArrowRightLeftIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import type { Item, TurnEnd } from "@molchuan/proto/node/v1/item";
 
@@ -18,14 +18,19 @@ export function TurnFold({
   end,
   empty,
   turnIndex,
+  forceOpen = false,
   children,
 }: {
   end: TurnEnd;
   empty: boolean;
   turnIndex?: number;
+  forceOpen?: boolean;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(forceOpen);
+  useEffect(() => {
+    if (forceOpen) setOpen(true);
+  }, [forceOpen]);
   const tokens = Number(end.inputTokens + end.outputTokens);
   const { nodeId, session, byId, onHandoff } = useTimelineCtx();
   const stat = turnStat(byId, end);
@@ -49,7 +54,7 @@ export function TurnFold({
         <span className="ms-auto flex items-center gap-2.5">
           {end.costUsd > 0 && (
             <span className="text-muted-foreground text-xs tabular-nums opacity-0 transition-opacity group-hover/timeline-row:opacity-100">
-              ${end.costUsd.toFixed(2)} · {compactCount(tokens)} tokens
+              ${end.costUsd < 0.01 ? end.costUsd.toFixed(4) : end.costUsd.toFixed(2)} · {compactCount(tokens)} tokens
             </span>
           )}
           {onHandoff && turnIndex !== undefined && (

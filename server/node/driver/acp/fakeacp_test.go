@@ -135,7 +135,7 @@ func TestStart(t *testing.T) {
 		t.Errorf("selection %+v", last)
 	}
 	if got := methods(t, log); !slices.Equal(got, []string{
-		"initialize", "session/new", "session/set_config_option", "session/set_config_option", "session/set_config_option", "session/prompt",
+		"initialize", "session/new", "session/set_config_option", "session/set_config_option", "session/set_config_option", "session/prompt", "session/close",
 	}) {
 		t.Errorf("methods %v", got)
 	}

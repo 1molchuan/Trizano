@@ -44,12 +44,33 @@ func Start(dir, name string, args ...string) (*Process, error) {
 }
 
 // StartWithEnv is Start with extra KEY=VALUE environment entries appended to
-// the current process environment.
+// the current process environment. An entry prefixed with "-" (e.g. "-FOO")
+// removes that variable from the child environment.
 func StartWithEnv(dir string, extraEnv []string, name string, args ...string) (*Process, error) {
 	cmd := exec.Command(name, args...)
 	cmd.Dir = dir
 	if len(extraEnv) > 0 {
-		cmd.Env = append(os.Environ(), extraEnv...)
+		scrub := make(map[string]bool)
+		var add []string
+		for _, kv := range extraEnv {
+			if k, ok := strings.CutPrefix(kv, "-"); ok && k != "" {
+				scrub[k] = true
+				continue
+			}
+			if k, _, ok := strings.Cut(kv, "="); ok {
+				scrub[k] = true
+			}
+			add = append(add, kv)
+		}
+		base := os.Environ()
+		env := make([]string, 0, len(base)+len(add))
+		for _, kv := range base {
+			if k, _, ok := strings.Cut(kv, "="); ok && scrub[k] {
+				continue
+			}
+			env = append(env, kv)
+		}
+		cmd.Env = append(env, add...)
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stdin, err := cmd.StdinPipe()

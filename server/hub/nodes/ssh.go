@@ -67,6 +67,7 @@ func (d *SSHDialer) Dial(ctx context.Context, phase func(string)) (*Link, error)
 		if err := d.install(ctx, bin, sum, dir, remoteBin); err != nil {
 			return nil, fmt.Errorf("install node program on %s: %w", d.Host, err)
 		}
+		d.gcOldBuilds(ctx, build)
 	}
 
 	phase("启动节点")
@@ -99,6 +100,18 @@ func (d *SSHDialer) install(ctx context.Context, bin, sum, dir, remoteBin string
 	}
 	_, err = d.SSH.Run(ctx, d.Host, "mv "+partial+" "+sshx.Quote(remoteBin), nil)
 	return err
+}
+
+// gcOldBuilds removes stale build directories under RemoteDir/bin while always
+// keeping the current build and the most recent prior build for rollback.
+func (d *SSHDialer) gcOldBuilds(ctx context.Context, keepBuild string) {
+	binRoot := sshx.Quote(d.RemoteDir + "/bin")
+	keep := sshx.Quote(keepBuild)
+	script := fmt.Sprintf(
+		`cd %s 2>/dev/null || exit 0; kept=0; for d in $(ls -1t 2>/dev/null); do [ "$d" = %s ] && continue; case "$d" in *[!0-9a-f]*) continue;; esac; kept=$((kept+1)); [ "$kept" -le 1 ] && continue; rm -rf -- "$d"; done`,
+		binRoot, keep,
+	)
+	_, _ = d.SSH.Run(ctx, d.Host, script, nil)
 }
 
 // platform maps `uname -sm` to Go's names.

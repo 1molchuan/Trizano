@@ -9,9 +9,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.connectrpc.getOrThrow
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collectLatest
@@ -68,6 +70,11 @@ class ConnectionService : Service() {
         }
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Log.w("ConnectionService", "Foreground service timeout (type=$fgsType); stopping cleanly")
+        stopSelf(startId)
+    }
+
     override fun onDestroy() {
         job?.cancel()
         super.onDestroy()
@@ -95,7 +102,14 @@ class ConnectionService : Service() {
 
     private suspend fun notifyPrompt(store: Store, nodeId: String, session: Session) {
         val hub = (app.account.standing.value as? Standing.SignedIn)?.hub ?: return
-        val view = hub.node(nodeId).sessions.getSessionView(getSessionViewRequest { name = session.name }).getOrThrow()
+        val view = try {
+            hub.node(nodeId).sessions.getSessionView(getSessionViewRequest { name = session.name }).getOrThrow()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("ConnectionService", "Failed to load prompt for $nodeId/${session.name}", e)
+            return
+        }
         val item = view.itemsList.lastOrNull { it.bodyCase == Item.BodyCase.PROMPT && it.prompt.state == PromptState.PROMPT_STATE_PENDING } ?: return
         val prompt = item.prompt
         val key = timelineKey(nodeId, session.name)
@@ -143,7 +157,7 @@ class ConnectionService : Service() {
         const val EXTRA_OPTION = "option"
         private const val ONGOING_ID = 1
         private const val CHANNEL_CONNECTION = "connection"
-        private const val CHANNEL_WAITING = "waiting"
+        internal const val CHANNEL_WAITING = "waiting"
         private const val CHANNEL_DONE = "done"
 
         fun channels(context: Context) {
@@ -160,16 +174,43 @@ class PromptActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext as MolchuanApp
         val hub = (app.account.standing.value as? Standing.SignedIn)?.hub ?: return
-        val node = intent.getStringExtra(ConnectionService.EXTRA_NODE)!!
-        val session = intent.getStringExtra(ConnectionService.EXTRA_SESSION)!!
+        val node = intent.getStringExtra(ConnectionService.EXTRA_NODE) ?: return
+        val session = intent.getStringExtra(ConnectionService.EXTRA_SESSION) ?: return
+        val itemId = intent.getStringExtra(ConnectionService.EXTRA_ITEM) ?: return
+        val optionId = intent.getStringExtra(ConnectionService.EXTRA_OPTION) ?: return
         val pending = goAsync()
         app.scope.launch {
             try {
                 hub.node(node).sessions.answerPrompt(answerPromptRequest {
                     this.session = session
-                    item = intent.getStringExtra(ConnectionService.EXTRA_ITEM)!!
-                    option = intent.getStringExtra(ConnectionService.EXTRA_OPTION)!!
+                    item = itemId
+                    option = optionId
                 }).getOrThrow()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("PromptActionReceiver", "Failed to answer prompt $itemId on $node/$session", e)
+                val key = timelineKey(node, session)
+                val open = PendingIntent.getActivity(
+                    context,
+                    key.hashCode(),
+                    Intent(context, MainActivity::class.java)
+                        .putExtra(ConnectionService.EXTRA_NODE, node)
+                        .putExtra(ConnectionService.EXTRA_SESSION, session)
+                        .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                )
+                val failed = NotificationCompat.Builder(context, ConnectionService.CHANNEL_WAITING)
+                    .setSmallIcon(R.drawable.ic_launcher_foreground)
+                    .setContentTitle("无法直接回应审批")
+                    .setContentText(e.message ?: "请点此打开会话处理")
+                    .setContentIntent(open)
+                    .setAutoCancel(true)
+                    .build()
+                if (NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+                    @Suppress("MissingPermission")
+                    NotificationManagerCompat.from(context).notify(key.hashCode(), failed)
+                }
             } finally {
                 pending.finish()
             }

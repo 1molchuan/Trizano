@@ -27,6 +27,7 @@ export function extractMinimapTurns(items: Item[]): MinimapTurn[] {
   const byTurn = new Map<string, MinimapTurn>();
   const order: MinimapTurn[] = [];
   for (const it of items) {
+    if (!it.turn && it.body.case === "notice") continue;
     const tid = it.turn || it.id;
     let entry = byTurn.get(tid);
     if (!entry) {
@@ -81,13 +82,16 @@ export function TurnMinimap({
   const railRef = useRef<HTMLDivElement>(null);
   const [hovered, setHovered] = useState<number | null>(null);
   const dragging = useRef(false);
+  const lastJumped = useRef<number | null>(null);
 
   if (turns.length < 2) return null;
 
   const indexFromClientY = (clientY: number): number => {
     const rect = railRef.current?.getBoundingClientRect();
     if (!rect || rect.height <= 0) return 0;
-    const ratio = Math.min(1, Math.max(0, (clientY - rect.top) / rect.height));
+    const pad = 10; // matches py-2.5
+    const innerH = Math.max(1, rect.height - pad * 2);
+    const ratio = Math.min(1, Math.max(0, (clientY - rect.top - pad) / innerH));
     return Math.min(turns.length - 1, Math.floor(ratio * turns.length));
   };
 
@@ -111,22 +115,29 @@ export function TurnMinimap({
           e.currentTarget.setPointerCapture(e.pointerId);
           const idx = indexFromClientY(e.clientY);
           setHovered(idx);
+          lastJumped.current = idx;
           const t = turns[idx];
           if (t) onJump(t.anchorItemId, idx);
         }}
         onPointerMove={(e) => {
           const idx = indexFromClientY(e.clientY);
           setHovered(idx);
-          if (dragging.current) {
+          if (dragging.current && idx !== lastJumped.current) {
+            lastJumped.current = idx;
             const t = turns[idx];
             if (t) onJump(t.anchorItemId, idx);
           }
         }}
         onPointerUp={(e) => {
           dragging.current = false;
+          lastJumped.current = null;
           if (e.currentTarget.hasPointerCapture(e.pointerId)) {
             e.currentTarget.releasePointerCapture(e.pointerId);
           }
+        }}
+        onPointerCancel={() => {
+          dragging.current = false;
+          lastJumped.current = null;
         }}
         onPointerLeave={() => {
           if (!dragging.current) setHovered(null);
@@ -148,12 +159,9 @@ export function TurnMinimap({
           const isActive = idx === activeIndex;
           const isHover = idx === hovered;
           return (
-            <button
+            <span
               key={t.turnId}
-              type="button"
-              tabIndex={-1}
-              aria-label={`第 ${t.index} 轮`}
-              onClick={() => onJump(t.anchorItemId, idx)}
+              aria-hidden
               className="flex h-2 w-5 items-center py-0.5"
             >
               <span
@@ -167,7 +175,7 @@ export function TurnMinimap({
                   isHover ? "w-5" : isActive ? "w-4" : "w-2.5",
                 )}
               />
-            </button>
+            </span>
           );
         })}
       </div>

@@ -71,6 +71,26 @@ func CreateWorktree(ctx context.Context, repoDir, branch, baseRef string) (Workt
 	}, nil
 }
 
+// CheckWorktreeClean verifies that an existing linked git worktree has no
+// uncommitted or untracked changes before stopping its session and removing it.
+func CheckWorktreeClean(ctx context.Context, worktreePath string) error {
+	worktreePath = strings.TrimSpace(worktreePath)
+	if worktreePath == "" {
+		return nil
+	}
+	if _, err := os.Lstat(worktreePath); os.IsNotExist(err) {
+		return nil
+	}
+	out, err := run(ctx, worktreePath, "-c", "core.fsmonitor=false", "status", "--porcelain")
+	if err != nil {
+		return connect.Errorf(connect.CodeFailedPrecondition, "无法检查 Worktree 状态，已保留目录 %s：%v", worktreePath, err)
+	}
+	if len(bytes.TrimSpace(out)) > 0 {
+		return connect.Errorf(connect.CodeFailedPrecondition, "Worktree 存在未提交改动，已保留目录 %s", worktreePath)
+	}
+	return nil
+}
+
 // RemoveWorktree safely removes a previously created linked git worktree.
 // If the worktree directory is already absent it prunes stale metadata; if it
 // has uncommitted or untracked changes it refuses without destroying data.

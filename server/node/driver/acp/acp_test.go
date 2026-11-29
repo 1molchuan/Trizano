@@ -248,3 +248,63 @@ func TestBuildPromptAttachments(t *testing.T) {
 		t.Errorf("fallback text %q", fallback[0].(textBlock).Text)
 	}
 }
+
+func TestACPProtocolHardening(t *testing.T) {
+	w := &captureWriter{}
+	c := newConn(w, nil, driver.Spec{})
+	c.sessionID = "s-main"
+
+	// 1. Non-JSON stdout noise does not kill Dispatch.
+	if err := c.peer.Dispatch([]byte("WARN: some node warning\n"), c); err != nil {
+		t.Fatalf("non-JSON line failed: %v", err)
+	}
+
+	// 2. Plan notification before first Send() must not panic on nil planID.
+	planLine := `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-main","update":{"sessionUpdate":"plan","entries":[{"content":"Step 1","status":"in_progress"}]}}}`
+	if err := c.peer.Dispatch([]byte(planLine), c); err != nil {
+		t.Fatalf("early plan failed: %v", err)
+	}
+	if ev := (<-c.events).(driver.Upsert); ev.Item.GetTodos() == nil || len(ev.Item.GetTodos().Todos) != 1 {
+		t.Fatalf("early plan event: %v", ev)
+	}
+
+	// 3. Notifications from another sessionId are ignored.
+	otherLine := `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-child","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"noise"}}}}`
+	if err := c.peer.Dispatch([]byte(otherLine), c); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case ev := <-c.events:
+		t.Fatalf("child session leaked event: %#v", ev)
+	default:
+	}
+
+	// 4. Cancelled tool status maps to TOOL_STATUS_CANCELED, and diff update preserves prior output.
+	t1 := `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-main","update":{"sessionUpdate":"tool_call","toolCallId":"tc1","kind":"execute","name":"Bash","title":"run","rawInput":{"CommandLine":"echo hi","WorkingDirectory":"/tmp"},"rawOutput":{"combinedOutput":"hi\n","exitCode":0}}}}`
+	t2 := `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-main","update":{"sessionUpdate":"tool_call_update","toolCallId":"tc1","kind":"execute","status":"cancelled"}}}`
+	_ = c.peer.Dispatch([]byte(t1), c)
+	_ = c.peer.Dispatch([]byte(t2), c)
+	ev1 := (<-c.events).(driver.Upsert).Item.GetTool()
+	ev2 := (<-c.events).(driver.Upsert).Item.GetTool()
+	if ev1.GetShell().GetCommand() != "echo hi" || ev1.GetShell().GetCwd() != "/tmp" || ev1.GetShell().GetExitCode() != 0 || ev1.Output != "hi\n" {
+		t.Fatalf("vendor shell fields: %v", ev1)
+	}
+	if ev2.Name != "Bash" || ev2.Status != nodev1.ToolStatus_TOOL_STATUS_CANCELED {
+		t.Fatalf("cancelled tool / preserved name: %v", ev2)
+	}
+
+	// 5. $/cancel_request marks pending permission card canceled.
+	permLine := `{"jsonrpc":"2.0","id":77,"method":"session/request_permission","params":{"sessionId":"s-main","toolCall":{"toolCallId":"tc2","title":"Edit"},"options":[{"optionId":"ok","name":"Allow","kind":"allow_session"}]}}`
+	cancelLine := `{"jsonrpc":"2.0","method":"$/cancel_request","params":{"requestId":77}}`
+	_ = c.peer.Dispatch([]byte(permLine), c)
+	<-c.events // tool upsert
+	permEv := (<-c.events).(driver.Upsert).Item.GetPrompt()
+	if permEv.Options[0].Kind != nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ALWAYS {
+		t.Fatalf("allow_session option kind: %v", permEv.Options[0])
+	}
+	_ = c.peer.Dispatch([]byte(cancelLine), c)
+	canceledEv := (<-c.events).(driver.Upsert).Item.GetPrompt()
+	if canceledEv.State != nodev1.PromptState_PROMPT_STATE_CANCELED {
+		t.Fatalf("canceled prompt state: %v", canceledEv)
+	}
+}

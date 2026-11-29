@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -132,9 +133,15 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
     var confirmDelete by remember { mutableStateOf(false) }
     var showHandoff by remember { mutableStateOf(false) }
 
-    val openOtherSession: (String, String) -> Unit = { targetNode, targetSession ->
+    val snackbar = LocalSnackbar.current
+    val replaceSession: (String, String) -> Unit = { targetNode, targetSession ->
         if (targetNode != nodeId || targetSession != session.name) {
             nav.replace(Route.Session(targetNode, targetSession))
+        }
+    }
+    val pushSession: (String, String) -> Unit = { targetNode, targetSession ->
+        if (targetNode != nodeId || targetSession != session.name) {
+            nav.push(Route.Session(targetNode, targetSession))
         }
     }
 
@@ -169,7 +176,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
         },
     ) { insets ->
         Column(Modifier.fillMaxSize().padding(insets).imePadding()) {
-            QuickSessionStrip(state, nodeId, session, openOtherSession)
+            QuickSessionStrip(state, nodeId, session, replaceSession)
             val items = timeline?.items
             if (items == null) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) }
@@ -186,11 +193,11 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                 ) {
                     if (session.hasHandoff()) {
                         item(key = "handoff-banner") {
-                            HandoffBannerCard(nodeId, session.handoff, openOtherSession)
+                            HandoffBannerCard(nodeId, session.handoff, pushSession)
                         }
                     }
                     items(items, key = { it.id }) { item ->
-                        TimelineItem(hub, nodeId, item, onOpenSession = openOtherSession) { prompt, option, answers ->
+                        TimelineItem(hub, nodeId, item, onOpenSession = pushSession) { prompt, option, answers ->
                             attempt("无法回应") {
                                 api.answerPrompt(answerPromptRequest {
                                     this.session = session.name
@@ -215,12 +222,18 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                 hub = hub,
                 nodeId = nodeId,
                 onSend = { text, attachments ->
-                    attempt("发送失败") {
+                    try {
                         api.sendMessage(sendMessageRequest {
                             this.session = session.name
                             this.text = text
                             this.attachments += attachments
                         }).getOrThrow()
+                        true
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        snackbar.showSnackbar("发送失败：${reason(e)}")
+                        false
                     }
                 },
                 onStop = { attempt("无法中断") { api.interrupt(interruptRequest { this.session = session.name }).getOrThrow() } },
@@ -243,6 +256,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
 
     if (showHandoff) {
         HandoffBottomSheet(
+            store = store,
             hub = hub,
             state = state,
             sourceNodeId = nodeId,
@@ -377,6 +391,7 @@ private fun SessionTelemetryLine(ctx: ContextUsage) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HandoffBottomSheet(
+    store: Store,
     hub: Hub,
     state: AppState,
     sourceNodeId: String,
@@ -400,14 +415,17 @@ private fun HandoffBottomSheet(
         )
     }
     val chosenAgent = targetAgents.firstOrNull { it.id == targetAgentId } ?: targetAgents.firstOrNull()
-    var targetModel by remember(chosenAgent?.id) { mutableStateOf(chosenAgent?.defaultModel ?: "") }
+    var targetModel by remember(targetNodeId, chosenAgent?.id) { mutableStateOf(chosenAgent?.defaultModel ?: "") }
     var submitting by remember { mutableStateOf(false) }
     val attempt = rememberAttempt()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("上下文交接（Context Handoff）", style = MaterialTheme.typography.titleMedium)
@@ -431,7 +449,7 @@ private fun HandoffBottomSheet(
                 }
             }
 
-            if (targetWorkspaces.size > 1 && targetNodeId != sourceNodeId) {
+            if (targetWorkspaces.size > 1) {
                 OptionPicker(
                     value = targetWorkspace,
                     options = targetWorkspaces.map { it.name to it.title },
@@ -482,6 +500,7 @@ private fun HandoffBottomSheet(
                                     targetAgent = chosenAgent!!.id
                                     this.targetModel = targetModel
                                 }).getOrThrow()
+                                store.putSession(res.targetNode, res.session)
                                 onHandedOff(res.targetNode, res.session.name)
                             } finally {
                                 submitting = false
@@ -510,7 +529,7 @@ private data class DraftAttachment(
 fun Composer(
     placeholder: String,
     running: Boolean,
-    onSend: (text: String, attachments: List<String>) -> Unit,
+    onSend: suspend (text: String, attachments: List<String>) -> Boolean,
     onStop: () -> Unit,
     enabled: Boolean = true,
     hub: Hub? = null,
@@ -518,6 +537,7 @@ fun Composer(
     options: @Composable () -> Unit,
 ) {
     var text by rememberSaveable { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
     val drafts = remember(nodeId) { mutableStateListOf<DraftAttachment>() }
     var nextKey by remember { mutableStateOf(0L) }
     val context = LocalContext.current
@@ -605,16 +625,27 @@ fun Composer(
                 Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) { options() }
-            if (running && !hasContent && !uploading) {
+            if (running) {
                 FilledIconButton(onClick = onStop) { Icon(Icons.Filled.Close, contentDescription = "停止") }
             } else {
                 FilledIconButton(
                     onClick = {
-                        onSend(text.trim(), readyIds)
-                        text = ""
-                        drafts.clear()
+                        val trimmed = text.trim()
+                        val ids = readyIds.toList()
+                        sending = true
+                        scope.launch {
+                            val ok = try {
+                                onSend(trimmed, ids)
+                            } finally {
+                                sending = false
+                            }
+                            if (ok) {
+                                text = ""
+                                drafts.clear()
+                            }
+                        }
                     },
-                    enabled = enabled && !uploading && hasContent,
+                    enabled = enabled && !sending && !uploading && hasContent,
                 ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "发送") }
             }
         }

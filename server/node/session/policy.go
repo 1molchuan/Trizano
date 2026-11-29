@@ -27,22 +27,37 @@ func ClassifyMode(mode string) PermissionPosture {
 		return PostureUnknown
 	case strings.Contains(m, "bypass"), strings.Contains(m, "yolo"),
 		strings.Contains(m, "danger"), strings.Contains(m, "full-auto"),
-		strings.Contains(m, "full_auto"), strings.Contains(m, "dontask"),
-		strings.Contains(m, "dont_ask"), strings.Contains(m, "never"),
-		strings.Contains(m, "allow_all"), strings.Contains(m, "unattended"):
+		strings.Contains(m, "full_auto"), strings.Contains(m, "full-access"),
+		strings.Contains(m, "full_access"), strings.Contains(m, "never"),
+		strings.Contains(m, "allow_all"), strings.Contains(m, "allow-all"),
+		strings.Contains(m, "autopilot"), strings.Contains(m, "unattended"):
 		return PostureFullAuto
 	case strings.Contains(m, "accept"), strings.Contains(m, "auto-edit"),
 		strings.Contains(m, "auto_edit"), strings.Contains(m, "workspace-write"),
 		strings.Contains(m, "workspace_write"), m == "auto", m == "edit", m == "code":
 		return PostureAutoEdit
-	case strings.Contains(m, "default"), strings.Contains(m, "read-only"),
+	case strings.Contains(m, "dontask"), strings.Contains(m, "dont_ask"),
+		strings.Contains(m, "default"), strings.Contains(m, "read-only"),
 		strings.Contains(m, "read_only"), strings.Contains(m, "on-request"),
 		strings.Contains(m, "ask"), strings.Contains(m, "plan"),
-		strings.Contains(m, "suggest"), strings.Contains(m, "cautious"):
+		strings.Contains(m, "manual"), strings.Contains(m, "suggest"),
+		strings.Contains(m, "cautious"):
 		return PostureCautious
 	default:
 		return PostureUnknown
 	}
+}
+
+func modePosture(m *nodev1.AgentMode) PermissionPosture {
+	switch m.Level {
+	case nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS:
+		return PostureFullAuto
+	case nodev1.ModeLevel_MODE_LEVEL_AUTO, nodev1.ModeLevel_MODE_LEVEL_ACCEPT_EDITS:
+		return PostureAutoEdit
+	case nodev1.ModeLevel_MODE_LEVEL_READ_ONLY, nodev1.ModeLevel_MODE_LEVEL_ASK:
+		return PostureCautious
+	}
+	return ClassifyMode(m.Id)
 }
 
 // ResolveDelegationMode selects the child session's permission mode with
@@ -60,14 +75,14 @@ func ResolveDelegationMode(target *nodev1.Agent, explicitMode, settingsDefault, 
 	want := ClassifyMode(parentMode)
 	if want != PostureUnknown {
 		for _, m := range target.Modes {
-			if ClassifyMode(m.Id) == want {
+			if modePosture(m) == want {
 				return m.Id
 			}
 		}
 		// If full-auto was requested and target only has auto-edit, step down rather than failing.
 		if want == PostureFullAuto {
 			for _, m := range target.Modes {
-				if ClassifyMode(m.Id) == PostureAutoEdit {
+				if modePosture(m) == PostureAutoEdit {
 					return m.Id
 				}
 			}
@@ -152,20 +167,18 @@ func RewriteDelegationMentions(text string, knownAgents map[string]bool) string 
 		return fmt.Sprintf("%s (%s)", label, ref)
 	})
 
-	if len(knownAgents) > 0 {
-		matches := plainAgentRe.FindAllStringSubmatch(out, -1)
-		for _, m := range matches {
-			token := m[2]
-			var nodeID, agentID string
-			if strings.Contains(token, "/") {
-				nodeID, agentID, _ = strings.Cut(token, "/")
-			} else {
-				agentID = token
-			}
-			canonical := canonicalAgentAlias(agentID, knownAgents)
-			if canonical != "" {
-				addDelegate(DelegationMention{NodeID: nodeID, AgentID: canonical})
-			}
+	matches := plainAgentRe.FindAllStringSubmatch(out, -1)
+	for _, m := range matches {
+		token := m[2]
+		var nodeID, agentID string
+		if strings.Contains(token, "/") {
+			nodeID, agentID, _ = strings.Cut(token, "/")
+		} else {
+			agentID = token
+		}
+		canonical := canonicalAgentAlias(agentID, knownAgents, nodeID != "")
+		if canonical != "" {
+			addDelegate(DelegationMention{NodeID: nodeID, AgentID: canonical})
 		}
 	}
 
@@ -198,11 +211,17 @@ func RewriteDelegationMentions(text string, knownAgents map[string]bool) string 
 	return b.String()
 }
 
-func canonicalAgentAlias(raw string, known map[string]bool) string {
+var builtinAgentIDs = map[string]bool{
+	"claude":      true,
+	"codex":       true,
+	"antigravity": true,
+	"gemini":      true,
+	"opencode":    true,
+	"copilot":     true,
+}
+
+func canonicalAgentAlias(raw string, known map[string]bool, remote bool) string {
 	id := strings.ToLower(strings.TrimSpace(raw))
-	if known[id] {
-		return id
-	}
 	aliases := map[string]string{
 		"claude-code": "claude",
 		"claudecode":  "claude",
@@ -210,8 +229,11 @@ func canonicalAgentAlias(raw string, known map[string]bool) string {
 		"antigravity": "antigravity",
 		"gemini-cli":  "gemini",
 	}
-	if mapped, ok := aliases[id]; ok && known[mapped] {
-		return mapped
+	if mapped, ok := aliases[id]; ok {
+		id = mapped
+	}
+	if known[id] || (remote && builtinAgentIDs[id]) {
+		return id
 	}
 	return ""
 }

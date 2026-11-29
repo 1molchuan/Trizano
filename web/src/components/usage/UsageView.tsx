@@ -1,6 +1,6 @@
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { BarChart3Icon, CoinsIcon, DownloadIcon, PlusIcon, RefreshCwIcon, SlidersHorizontalIcon, Trash2Icon } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { GetUsageSummaryResponse, ModelPrice, UsageBucket } from "@molchuan/proto/hub/v1/usage";
 
@@ -88,6 +88,7 @@ export function UsageView() {
   const [summary, setSummary] = useState<GetUsageSummaryResponse>();
   const [loading, setLoading] = useState(true);
   const [pricingOpen, setPricingOpen] = useState(false);
+  const reqSeqRef = useRef(0);
 
   const knownAgents = useMemo(() => {
     const map = new Map<string, string>();
@@ -100,6 +101,7 @@ export function UsageView() {
   }, [nodes, nodeOrder]);
 
   const load = useCallback(async () => {
+    const seq = ++reqSeqRef.current;
     setLoading(true);
     const chosen = RANGES.find((r) => r.key === range);
     const since = chosen?.ms ? timestampFromMs(Date.now() - chosen.ms) : undefined;
@@ -110,6 +112,7 @@ export function UsageView() {
         agent: agentFilter,
       }),
     );
+    if (seq !== reqSeqRef.current) return;
     if (res) setSummary(res);
     setLoading(false);
   }, [range, nodeFilter, agentFilter]);
@@ -430,16 +433,27 @@ function PricingDialog({
 
   const save = async () => {
     setSaving(true);
-    const customPrices = rows
-      .filter((r) => r.modelPattern.trim() !== "")
-      .map((r) => ({
-        modelPattern: r.modelPattern.trim(),
+    const dedup = new Map<string, {
+      modelPattern: string;
+      inputPerMillion: number;
+      outputPerMillion: number;
+      cacheReadPerMillion: number;
+      cacheWritePerMillion: number;
+      custom: boolean;
+    }>();
+    for (const r of rows) {
+      const pattern = r.modelPattern.trim();
+      if (!pattern) continue;
+      dedup.set(pattern.toLowerCase(), {
+        modelPattern: pattern,
         inputPerMillion: Number(r.inputPerMillion) || 0,
         outputPerMillion: Number(r.outputPerMillion) || 0,
         cacheReadPerMillion: Number(r.cacheReadPerMillion) || 0,
         cacheWritePerMillion: Number(r.cacheWritePerMillion) || 0,
         custom: true,
-      }));
+      });
+    }
+    const customPrices = [...dedup.values()];
     const res = await attempt("无法保存自定义价格", () => hub.usage.setPricing({ customPrices }));
     setSaving(false);
     if (!res) return;
@@ -472,53 +486,81 @@ function PricingDialog({
               </p>
             ) : (
               <div className="flex flex-col gap-2">
+                <div className="hidden grid-cols-[1.6fr_1fr_1fr_1fr_1fr_auto] items-center gap-1.5 px-0.5 text-[11px] text-muted-foreground sm:grid">
+                  <span>模型前缀</span>
+                  <span>输入 ($/1M)</span>
+                  <span>输出 ($/1M)</span>
+                  <span>缓存读</span>
+                  <span>缓存写</span>
+                  <span className="w-7" />
+                </div>
                 {rows.map((r, i) => (
-                  <div key={i} className="grid grid-cols-[1.6fr_1fr_1fr_1fr_1fr_auto] items-center gap-1.5">
-                    <input
-                      value={r.modelPattern}
-                      onChange={(e) => updateRow(i, "modelPattern", e.target.value)}
-                      placeholder="模型前缀，如 gpt-5"
-                      className="h-8 rounded-md border border-input bg-background px-2 font-mono text-xs outline-none focus:border-ring"
-                    />
-                    <input
-                      type="number"
-                      step="0.01"
-                      value={r.inputPerMillion}
-                      onChange={(e) => updateRow(i, "inputPerMillion", e.target.value)}
-                      placeholder="输入"
-                      title="输入单价 ($/1M)"
-                      className="h-8 rounded-md border border-input bg-background px-2 text-xs tabular-nums outline-none focus:border-ring"
-                    />
-                    <input
-                      type="number"
-                      step="0.01"
-                      value={r.outputPerMillion}
-                      onChange={(e) => updateRow(i, "outputPerMillion", e.target.value)}
-                      placeholder="输出"
-                      title="输出单价 ($/1M)"
-                      className="h-8 rounded-md border border-input bg-background px-2 text-xs tabular-nums outline-none focus:border-ring"
-                    />
-                    <input
-                      type="number"
-                      step="0.01"
-                      value={r.cacheReadPerMillion}
-                      onChange={(e) => updateRow(i, "cacheReadPerMillion", e.target.value)}
-                      placeholder="缓存读"
-                      title="缓存读取单价 ($/1M)"
-                      className="h-8 rounded-md border border-input bg-background px-2 text-xs tabular-nums outline-none focus:border-ring"
-                    />
-                    <input
-                      type="number"
-                      step="0.01"
-                      value={r.cacheWritePerMillion}
-                      onChange={(e) => updateRow(i, "cacheWritePerMillion", e.target.value)}
-                      placeholder="缓存写"
-                      title="缓存写入单价 ($/1M)"
-                      className="h-8 rounded-md border border-input bg-background px-2 text-xs tabular-nums outline-none focus:border-ring"
-                    />
-                    <Button variant="ghost" size="icon-xs" aria-label="删除规则" onClick={() => setRows((p) => p.filter((_, idx) => idx !== i))}>
-                      <Trash2Icon className="size-3.5 text-muted-foreground" />
-                    </Button>
+                  <div
+                    key={i}
+                    className="grid grid-cols-2 items-center gap-1.5 rounded-lg border border-border/70 bg-muted/20 p-2 sm:grid-cols-[1.6fr_1fr_1fr_1fr_1fr_auto] sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0"
+                  >
+                    <label className="col-span-2 flex flex-col gap-0.5 sm:col-span-1">
+                      <span className="text-[10px] text-muted-foreground sm:hidden">模型前缀</span>
+                      <input
+                        value={r.modelPattern}
+                        onChange={(e) => updateRow(i, "modelPattern", e.target.value)}
+                        placeholder="模型前缀，如 gpt-5"
+                        className="h-8 rounded-md border border-input bg-background px-2 font-mono text-xs outline-none focus:border-ring"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-0.5">
+                      <span className="text-[10px] text-muted-foreground sm:hidden">输入 ($/1M)</span>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={r.inputPerMillion}
+                        onChange={(e) => updateRow(i, "inputPerMillion", e.target.value)}
+                        placeholder="输入"
+                        title="输入单价 ($/1M)"
+                        className="h-8 rounded-md border border-input bg-background px-2 text-xs tabular-nums outline-none focus:border-ring"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-0.5">
+                      <span className="text-[10px] text-muted-foreground sm:hidden">输出 ($/1M)</span>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={r.outputPerMillion}
+                        onChange={(e) => updateRow(i, "outputPerMillion", e.target.value)}
+                        placeholder="输出"
+                        title="输出单价 ($/1M)"
+                        className="h-8 rounded-md border border-input bg-background px-2 text-xs tabular-nums outline-none focus:border-ring"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-0.5">
+                      <span className="text-[10px] text-muted-foreground sm:hidden">缓存读 ($/1M)</span>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={r.cacheReadPerMillion}
+                        onChange={(e) => updateRow(i, "cacheReadPerMillion", e.target.value)}
+                        placeholder="缓存读"
+                        title="缓存读取单价 ($/1M)"
+                        className="h-8 rounded-md border border-input bg-background px-2 text-xs tabular-nums outline-none focus:border-ring"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-0.5">
+                      <span className="text-[10px] text-muted-foreground sm:hidden">缓存写 ($/1M)</span>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={r.cacheWritePerMillion}
+                        onChange={(e) => updateRow(i, "cacheWritePerMillion", e.target.value)}
+                        placeholder="缓存写"
+                        title="缓存写入单价 ($/1M)"
+                        className="h-8 rounded-md border border-input bg-background px-2 text-xs tabular-nums outline-none focus:border-ring"
+                      />
+                    </label>
+                    <div className="col-span-2 flex justify-end sm:col-span-1">
+                      <Button variant="ghost" size="icon-xs" aria-label="删除规则" onClick={() => setRows((p) => p.filter((_, idx) => idx !== i))}>
+                        <Trash2Icon className="size-3.5 text-muted-foreground" />
+                      </Button>
+                    </div>
                   </div>
                 ))}
               </div>

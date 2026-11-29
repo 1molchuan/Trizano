@@ -121,7 +121,7 @@ export function MobileSessionTabs({ nodeId, session }: { nodeId: string; session
   return (
     <nav
       aria-label="近期与关联会话"
-      className="glass-surface hairline-b flex h-11 shrink-0 items-center gap-1.5 overflow-x-auto border-divider border-b px-2.5 sm:hidden [scrollbar-width:none]"
+      className="glass-surface hairline-b flex h-11 shrink-0 items-center gap-1.5 overflow-x-auto border-divider border-b px-2.5 md:hidden [scrollbar-width:none]"
     >
       {tabs.map(({ ref, session: s, relation }) => {
         const k = keyOf(ref);

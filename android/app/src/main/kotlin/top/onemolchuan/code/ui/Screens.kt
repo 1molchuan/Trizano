@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.connectrpc.getOrThrow
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import molchuan.hub.v1.Device
 import molchuan.hub.v1.DeviceKind
@@ -50,11 +51,12 @@ import top.onemolchuan.code.auth.Account
 import top.onemolchuan.code.auth.Standing
 import top.onemolchuan.code.net.Hub
 import top.onemolchuan.code.state.AppState
+import top.onemolchuan.code.state.Store
 
 /** Picks a machine, a workspace and an agent, and starts a session with a first message. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NewSessionScreen(hub: Hub, state: AppState, route: Route.NewSession, nav: Nav) {
+fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSession, nav: Nav) {
     val online = state.nodes.filterValues { it.node.state == NodeState.NODE_STATE_ONLINE }
     var nodeId by rememberSaveable { mutableStateOf(route.nodeId ?: online.keys.firstOrNull()) }
     val node = nodeId?.let { state.nodes[it] }
@@ -66,7 +68,7 @@ fun NewSessionScreen(hub: Hub, state: AppState, route: Route.NewSession, nav: Na
     val agent = agents.firstOrNull { it.id == agentId } ?: agents.firstOrNull { it.unavailableReason.isEmpty() }
     var model by rememberSaveable { mutableStateOf("") }
     var mode by rememberSaveable { mutableStateOf("") }
-    val attempt = rememberAttempt()
+    val snackbar = LocalSnackbar.current
 
     Scaffold(
         topBar = {
@@ -120,8 +122,9 @@ fun NewSessionScreen(hub: Hub, state: AppState, route: Route.NewSession, nav: Na
                 hub = hub,
                 nodeId = nodeId,
                 onSend = { text, attachments ->
-                    attempt("无法开始会话") {
-                        val created = hub.node(nodeId!!).sessions.createSession(createSessionRequest {
+                    try {
+                        val targetNode = nodeId!!
+                        val created = hub.node(targetNode).sessions.createSession(createSessionRequest {
                             this.workspace = chosenWorkspace!!
                             this.agent = agent!!.id
                             this.model = model
@@ -129,7 +132,14 @@ fun NewSessionScreen(hub: Hub, state: AppState, route: Route.NewSession, nav: Na
                             this.text = text
                             this.attachments += attachments
                         }).getOrThrow().session
-                        nav.replace(Route.Session(nodeId!!, created.name))
+                        store.putSession(targetNode, created)
+                        nav.replace(Route.Session(targetNode, created.name))
+                        true
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        snackbar.showSnackbar("无法开始会话：${reason(e)}")
+                        false
                     }
                 },
                 onStop = {},

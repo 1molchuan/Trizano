@@ -16,9 +16,15 @@ import (
 
 var taskKinds = map[string]nodev1.TaskKind{
 	"local_bash":          nodev1.TaskKind_TASK_KIND_SHELL,
+	"shell":               nodev1.TaskKind_TASK_KIND_SHELL,
+	"background_shell":    nodev1.TaskKind_TASK_KIND_SHELL,
+	"monitor":             nodev1.TaskKind_TASK_KIND_SHELL,
 	"local_agent":         nodev1.TaskKind_TASK_KIND_AGENT,
+	"local_subagent":      nodev1.TaskKind_TASK_KIND_AGENT,
+	"subagent":            nodev1.TaskKind_TASK_KIND_AGENT,
 	"remote_agent":        nodev1.TaskKind_TASK_KIND_AGENT,
 	"in_process_teammate": nodev1.TaskKind_TASK_KIND_AGENT,
+	"teammate":            nodev1.TaskKind_TASK_KIND_AGENT,
 }
 
 // taskStates maps task_updated's and task_notification's statuses.
@@ -34,6 +40,9 @@ var taskStates = map[string]nodev1.TaskState{
 
 // task applies a task_* message to the task it names and reports the task.
 func (c *conn) task(subtype string, ev *taskEvent) {
+	if subtype == "task_started" && (ev.Ambient || ev.SkipTranscript) {
+		return
+	}
 	t := c.taskOf(ev.TaskID)
 	switch subtype {
 	case "task_started":

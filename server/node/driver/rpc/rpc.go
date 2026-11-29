@@ -3,10 +3,13 @@
 package rpc
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 )
@@ -40,11 +43,41 @@ func New(w Writer, exited <-chan struct{}, version string) *Peer {
 
 // Error is an error response from the other side.
 type Error struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
+	Code    int             `json:"code"`
+	Message string          `json:"message"`
+	Data    json.RawMessage `json:"data,omitempty"`
 }
 
-func (e *Error) Error() string { return e.Message }
+func (e *Error) Error() string {
+	detail := errorDataSummary(e.Data)
+	if detail != "" && !strings.Contains(e.Message, detail) {
+		if e.Message == "" {
+			return detail
+		}
+		return e.Message + ": " + detail
+	}
+	return e.Message
+}
+
+func errorDataSummary(raw json.RawMessage) string {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return ""
+	}
+	var s string
+	if json.Unmarshal(trimmed, &s) == nil {
+		return strings.TrimSpace(s)
+	}
+	var obj map[string]any
+	if json.Unmarshal(trimmed, &obj) == nil {
+		for _, k := range []string{"details", "message", "error", "reason"} {
+			if v, ok := obj[k].(string); ok && strings.TrimSpace(v) != "" {
+				return strings.TrimSpace(v)
+			}
+		}
+	}
+	return ""
+}
 
 // Method not found, the answer to requests a client does not handle.
 const MethodNotFound = -32601
@@ -72,6 +105,9 @@ func (p *Peer) CallContext(ctx context.Context, method string, params any) (json
 	p.calls[id] = reply
 	p.mu.Unlock()
 	if err := p.w.WriteJSON(message{Version: p.version, ID: json.RawMessage(strconv.FormatInt(id, 10)), Method: method, Params: params}); err != nil {
+		p.mu.Lock()
+		delete(p.calls, id)
+		p.mu.Unlock()
 		return nil, err
 	}
 	select {
@@ -109,7 +145,8 @@ type Handler interface {
 }
 
 // Dispatch handles one incoming line: responses complete calls, requests and
-// notifications go to h.
+// notifications go to h. Non-JSON stdout noise and late/unknown responses are
+// logged and skipped rather than terminating live agent processes.
 func (p *Peer) Dispatch(line []byte, h Handler) error {
 	var m struct {
 		ID     json.RawMessage `json:"id"`
@@ -119,24 +156,32 @@ func (p *Peer) Dispatch(line []byte, h Handler) error {
 		Error  *Error          `json:"error"`
 	}
 	if err := json.Unmarshal(line, &m); err != nil {
-		return fmt.Errorf("agent wrote invalid JSON: %w", err)
+		slog.Debug("rpc ignoring non-JSON stdout line", "err", err)
+		return nil
 	}
+	hasID := len(bytes.TrimSpace(m.ID)) > 0 && !bytes.Equal(bytes.TrimSpace(m.ID), []byte("null"))
 	switch {
-	case m.Method != "" && m.ID != nil:
+	case m.Method != "" && hasID:
 		return h.Request(m.ID, m.Method, m.Params)
 	case m.Method != "":
 		return h.Notification(m.Method, m.Params)
 	}
-	id, err := strconv.ParseInt(string(m.ID), 10, 64)
+	if !hasID {
+		slog.Debug("rpc ignoring response without id")
+		return nil
+	}
+	id, err := parseCallID(m.ID)
 	if err != nil {
-		return fmt.Errorf("agent answered unknown request %s", m.ID)
+		slog.Debug("rpc ignoring response with non-numeric id", "id", string(m.ID))
+		return nil
 	}
 	p.mu.Lock()
 	reply, ok := p.calls[id]
 	delete(p.calls, id)
 	p.mu.Unlock()
 	if !ok {
-		return fmt.Errorf("agent answered unknown request %d", id)
+		slog.Debug("rpc ignoring unknown or late response", "id", id)
+		return nil
 	}
 	if m.Error != nil {
 		reply <- result{err: m.Error}
@@ -144,6 +189,18 @@ func (p *Peer) Dispatch(line []byte, h Handler) error {
 		reply <- result{value: m.Result}
 	}
 	return nil
+}
+
+func parseCallID(raw json.RawMessage) (int64, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if id, err := strconv.ParseInt(string(trimmed), 10, 64); err == nil {
+		return id, nil
+	}
+	var s string
+	if err := json.Unmarshal(trimmed, &s); err == nil {
+		return strconv.ParseInt(strings.TrimSpace(s), 10, 64)
+	}
+	return 0, fmt.Errorf("invalid call id %s", trimmed)
 }
 
 // Key turns a request id into a string usable in item ids.

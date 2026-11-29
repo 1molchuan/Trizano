@@ -176,34 +176,38 @@ export function HandoffDialog({
             </div>
           )}
 
-          {onlineNodeIds.length > 1 && (
+          {(onlineNodeIds.length > 1 || targetWorkspaces.length > 1) && (
             <Collapsible>
               <CollapsibleTrigger className="flex cursor-pointer items-center gap-1 text-muted-foreground text-xs hover:text-foreground [&[data-panel-open]>svg]:rotate-90">
                 <ChevronRightIcon className="size-3.5 transition-transform" />
-                高级选项：切换目标机器与工作区（当前：{targetNode?.node.title ?? targetNodeId}）
+                {onlineNodeIds.length > 1
+                  ? `高级选项：切换目标机器与工作区（当前：${targetNode?.node.title ?? targetNodeId}）`
+                  : "高级选项：切换目标工作区"}
               </CollapsibleTrigger>
               <CollapsiblePanel>
                 <div className="mt-2.5 flex flex-col gap-2.5 rounded-lg border border-border bg-muted/25 p-3">
-                  <div className="flex flex-wrap gap-1.5">
-                    {onlineNodeIds.map((nid) => {
-                      const n = nodes[nid]!;
-                      const selected = nid === targetNodeId;
-                      return (
-                        <button
-                          key={nid}
-                          type="button"
-                          onClick={() => selectNode(nid)}
-                          className={cn(
-                            "inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition-colors",
-                            selected ? "border-primary bg-primary/10 text-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground",
-                          )}
-                        >
-                          <ServerIcon className="size-3" />
-                          {n.node.title}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  {onlineNodeIds.length > 1 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {onlineNodeIds.map((nid) => {
+                        const n = nodes[nid]!;
+                        const selected = nid === targetNodeId;
+                        return (
+                          <button
+                            key={nid}
+                            type="button"
+                            onClick={() => selectNode(nid)}
+                            className={cn(
+                              "inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition-colors",
+                              selected ? "border-primary bg-primary/10 text-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground",
+                            )}
+                          >
+                            <ServerIcon className="size-3" />
+                            {n.node.title}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                   <label className="flex flex-col gap-1">
                     <span className="text-muted-foreground text-xs">目标工作区</span>
                     <select

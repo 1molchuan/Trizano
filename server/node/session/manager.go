@@ -729,10 +729,17 @@ func (m *Manager) Create(ctx context.Context, req *nodev1.CreateSessionRequest) 
 	}
 	s := newSession(m, data, "", req.PendingContext, nil, nil)
 	if err := m.store.PutSession(s.id, data, ""); err != nil {
+		if wtPath != "" {
+			_ = git.RemoveWorktree(ctx, wsPath, wtPath)
+		}
 		return nil, err
 	}
 	if req.PendingContext != "" {
 		if err := m.store.PutPendingContext(s.id, req.PendingContext); err != nil {
+			_ = m.store.DeleteSession(s.id)
+			if wtPath != "" {
+				_ = git.RemoveWorktree(ctx, wsPath, wtPath)
+			}
 			return nil, err
 		}
 	}
@@ -803,6 +810,9 @@ func (m *Manager) Handoff(ctx context.Context, req *nodev1.HandoffSessionRequest
 		return nil, err
 	}
 	snap := src.snapshot()
+	if snap == nil {
+		return nil, connect.NewError(connect.CodeNotFound, "源会话已不存在")
+	}
 	ws := firstNonEmpty(req.TargetWorkspace, built.SourceWorkspace)
 	title := snap.Title
 	if title == "" {
@@ -830,6 +840,14 @@ func (m *Manager) ReadSummary(ctx context.Context, req *nodev1.ReadSessionSummar
 
 func (m *Manager) Watch(ctx context.Context, req *nodev1.WatchSessionRequest) (*nodev1.WatchSessionResponse, error) {
 	return m.watches.Register(ctx, req)
+}
+
+func (m *Manager) WatchBeforeSend(ctx context.Context, req *nodev1.WatchSessionRequest) (*nodev1.WatchSessionResponse, error) {
+	return m.watches.RegisterBeforeSend(ctx, req)
+}
+
+func (m *Manager) CancelWatch(watchID string) {
+	m.watches.Cancel(watchID)
 }
 
 func (m *Manager) ListWatches(notifySession string) []*nodev1.SessionWatch {
@@ -865,20 +883,31 @@ func (m *Manager) Delete(ctx context.Context, name string, removeWorktree bool) 
 		return err
 	}
 	snap := s.snapshot()
+	if snap == nil {
+		return connect.NewError(connect.CodeNotFound, "session not found")
+	}
+	var repoDir string
 	if removeWorktree && snap.WorktreePath != "" {
-		repoDir, err := m.workspaces.Path(snap.Workspace)
+		repoDir, err = m.workspaces.Path(snap.Workspace)
 		if err != nil {
 			return err
 		}
-		if err := git.RemoveWorktree(ctx, repoDir, snap.WorktreePath); err != nil {
+		// Pre-check cleanly before stopping/deleting so a dirty worktree leaves the session intact.
+		if err := git.CheckWorktreeClean(ctx, snap.WorktreePath); err != nil {
 			return err
 		}
 	}
-	// Out of the map first, so Close cannot stop it a second time.
+	// Out of the map first, so Close cannot stop it a second time, then stop
+	// the agent subprocess BEFORE removing its worktree directory.
 	m.mu.Lock()
 	delete(m.sessions, s.id)
 	m.mu.Unlock()
 	s.stop()
+	if removeWorktree && snap.WorktreePath != "" {
+		if err := git.RemoveWorktree(ctx, repoDir, snap.WorktreePath); err != nil {
+			return err
+		}
+	}
 	m.watches.OnSessionDeleted(name)
 	if err := m.store.DeleteSession(s.id); err != nil {
 		return err

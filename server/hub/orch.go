@@ -239,10 +239,11 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 				NotifySession: req.CallerSession,
 				Note:          req.Note,
 			})
-			if werr == nil {
-				out.WatchID = wres.WatchId
-				out.WatchState = orch.WatchStateString(wres.State)
+			if werr != nil {
+				return nil, werr
 			}
+			out.WatchID = wres.WatchId
+			out.WatchState = orch.WatchStateString(wres.State)
 			if _, err := sessionsAPI.SendMessage(ctx, &nodev1.SendMessageRequest{
 				Session: created.Session.Name,
 				Text:    req.Task,
@@ -318,15 +319,24 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 		if req.Interrupt {
 			_, _ = api.Interrupt(ctx, &nodev1.InterruptRequest{Session: req.Session})
 			deadline := time.Now().Add(30 * time.Second)
+			idle := false
 			for time.Now().Before(deadline) {
 				v, verr := api.GetSessionView(ctx, &nodev1.GetSessionViewRequest{Name: req.Session})
 				if verr != nil {
 					return nil, verr
 				}
 				if v.Session.State != nodev1.SessionState_SESSION_STATE_RUNNING {
+					idle = true
 					break
 				}
-				time.Sleep(80 * time.Millisecond)
+				select {
+				case <-time.After(80 * time.Millisecond):
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			}
+			if !idle {
+				return nil, connect.NewError(connect.CodeDeadlineExceeded, "等待远端会话中断超时")
 			}
 		}
 		if _, err := api.SendMessage(ctx, &nodev1.SendMessageRequest{Session: req.Session, Text: req.Text}); err != nil {
@@ -340,10 +350,11 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 				NotifySession: req.CallerSession,
 				Note:          req.Note,
 			})
-			if werr == nil {
-				out.WatchID = wres.WatchId
-				out.WatchState = orch.WatchStateString(wres.State)
+			if werr != nil {
+				return nil, werr
 			}
+			out.WatchID = wres.WatchId
+			out.WatchState = orch.WatchStateString(wres.State)
 		}
 		return json.Marshal(out)
 
@@ -356,10 +367,6 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 		if err != nil {
 			return nil, err
 		}
-		opt := req.Option
-		if opt == "" {
-			opt = "allow"
-		}
 		var answers []*nodev1.QuestionAnswer
 		for _, a := range req.Answers {
 			answers = append(answers, &nodev1.QuestionAnswer{Answer: a})
@@ -367,7 +374,7 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 		if _, err := nodev1connect.NewSessionServiceClient(c).AnswerPrompt(ctx, &nodev1.AnswerPromptRequest{
 			Session: req.Session,
 			Item:    req.ItemID,
-			Option:  opt,
+			Option:  req.Option,
 			Text:    req.Text,
 			Answers: answers,
 		}); err != nil {
@@ -413,6 +420,56 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 			Outcome:          orch.WatchOutcomeString(wres.Outcome),
 			PendingQuestions: orch.ConvertPendingQuestions(wres.PendingQuestions),
 		})
+
+	case orch.MethodThreadWatches:
+		var req orch.ThreadWatchesRequest
+		_ = json.Unmarshal(payload, &req)
+		all := h.nodes.List()
+		var (
+			mu  sync.Mutex
+			wg  sync.WaitGroup
+			out orch.ThreadWatchesResponse
+		)
+		for _, n := range all {
+			if n.State != hubv1.NodeState_NODE_STATE_ONLINE {
+				continue
+			}
+			nodeID := strings.TrimPrefix(n.Name, "nodes/")
+			wg.Add(1)
+			go func(id string) {
+				defer wg.Done()
+				c, err := h.nodes.Client(id)
+				if err != nil {
+					return
+				}
+				res, err := nodev1connect.NewSessionServiceClient(c).ListWatches(ctx, &nodev1.ListWatchesRequest{
+					NotifySession: req.CallerSession,
+				})
+				if err != nil {
+					return
+				}
+				mu.Lock()
+				for _, w := range res.Watches {
+					if w.NotifyNodeId != "" && w.NotifyNodeId != fromNodeID {
+						continue
+					}
+					out.Watches = append(out.Watches, orch.WatchRecord{
+						ID:            w.Id,
+						NodeID:        id,
+						Session:       w.Session,
+						NotifyNodeID:  w.NotifyNodeId,
+						NotifySession: w.NotifySession,
+						Status:        w.Status,
+						Outcome:       orch.WatchOutcomeString(w.Outcome),
+						Note:          w.Note,
+						LastError:     w.LastError,
+					})
+				}
+				mu.Unlock()
+			}(nodeID)
+		}
+		wg.Wait()
+		return json.Marshal(out)
 
 	case orch.MethodWatchDeliver:
 		var req orch.WatchDeliverRequest

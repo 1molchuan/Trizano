@@ -1,7 +1,7 @@
 // Frame follows t3code (MIT License, see web/LICENSE-t3code):
 // apps/web/src/components/ChatView.tsx.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { PaneArea } from "~/components/panes/PaneArea";
 import { toggleMaximized } from "~/components/panes/PaneToolbar";
@@ -41,7 +41,7 @@ export function SessionView({ nodeId, sessionName }: { nodeId: string; sessionNa
   const [highlightedItemId, setHighlightedItemId] = useState<string>();
   const [scrollTarget, setScrollTarget] = useState<{ itemId: string; nonce: number }>();
   const [main, setMain] = useState<HTMLDivElement | null>(null);
-  const swipeRef = useRef<HTMLDivElement>(null);
+  const [swipeEl, setSwipeEl] = useState<HTMLDivElement | null>(null);
   const mainWidth = useWidth(main);
   const scope = timelineKey(nodeId, sessionName);
   const layout = useLayout(scope);
@@ -54,7 +54,7 @@ export function SessionView({ nodeId, sessionName }: { nodeId: string; sessionNa
     const kind = currentPane(scope) ?? "files";
     panes.open(scope, kind);
   }, [scope]);
-  const swipePreview = useSwipeDrawers(swipeRef, {
+  const swipePreview = useSwipeDrawers(swipeEl, {
     enabled: !covered,
     onOpenLeft: openLeftDrawer,
     onOpenRight: openRightDrawer,
@@ -126,12 +126,12 @@ export function SessionView({ nodeId, sessionName }: { nodeId: string; sessionNa
       <MobileSessionTabs nodeId={nodeId} session={session} />
       <div ref={setMain} className="relative flex min-h-0 flex-1">
         {/* Under a maximized pane the chat keeps its place and scroll, out of sight and reach. */}
-        <div ref={swipeRef} className={cn("relative flex min-w-0 flex-1", covered && "invisible")} inert={covered}>
+        <div ref={setSwipeEl} className={cn("relative flex min-w-0 flex-1", covered && "invisible")} inert={covered}>
           {swipePreview && (
             <div
               aria-hidden
               className={cn(
-                "pointer-events-none fixed top-1/2 z-40 -translate-y-1/2 rounded-full bg-foreground/15 backdrop-blur-md transition-transform sm:hidden",
+                "pointer-events-none fixed top-1/2 z-40 -translate-y-1/2 rounded-full bg-foreground/15 backdrop-blur-md transition-transform md:hidden",
                 swipePreview.side === "left" ? "left-1.5" : "right-1.5",
               )}
               style={{

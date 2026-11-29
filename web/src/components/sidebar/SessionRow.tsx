@@ -42,6 +42,7 @@ export function SessionRow({
   place = false,
   depth = 0,
   isLastChild = false,
+  ancestorsLast = [],
   childStats,
   childrenOpen = false,
   onToggleChildren,
@@ -53,6 +54,7 @@ export function SessionRow({
   place?: boolean;
   depth?: number;
   isLastChild?: boolean;
+  ancestorsLast?: boolean[];
   childStats?: ChildStats;
   childrenOpen?: boolean;
   onToggleChildren?: () => void;
@@ -116,6 +118,7 @@ export function SessionRow({
               active={params.node === nodeId && params.session === id}
               depth={depth}
               isLastChild={isLastChild}
+              ancestorsLast={ancestorsLast}
               prefix={
                 hasChildren && onToggleChildren ? (
                   <button
@@ -206,26 +209,42 @@ function ChildRingIcon({ agent, stats, dimmed }: { agent: string; stats: ChildSt
   );
 }
 
-/** Single-paint SVG curved elbow connector (no double-painted alpha joints). */
-function TreeConnector({ depth, isLast }: { depth: number; isLast: boolean }) {
+/** Single-paint SVG curved elbow connector (no double-painted alpha joints), plus ancestor continuation guides for depth >= 2. */
+function TreeConnector({ depth, isLast, ancestorsLast }: { depth: number; isLast: boolean; ancestorsLast: boolean[] }) {
   const left = 18 + (depth - 1) * 18;
   return (
-    <svg
-      aria-hidden
-      className="pointer-events-none absolute top-0 bottom-0 h-full w-5 text-sidebar-border"
-      style={{ insetInlineStart: `${left}px` }}
-      viewBox="0 0 20 36"
-      preserveAspectRatio="none"
-    >
-      <path
-        d={isLast ? "M 6 0 L 6 12 Q 6 18 12 18 L 18 18" : "M 6 0 L 6 36 M 6 12 Q 6 18 12 18 L 18 18"}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.25"
-        strokeLinecap="round"
-        vectorEffect="non-scaling-stroke"
-      />
-    </svg>
+    <>
+      {ancestorsLast.map((ancestorEnded, idx) =>
+        ancestorEnded ? null : (
+          <svg
+            key={idx}
+            aria-hidden
+            className="pointer-events-none absolute top-0 bottom-0 h-full w-3 text-sidebar-border"
+            style={{ insetInlineStart: `${18 + idx * 18}px` }}
+            viewBox="0 0 12 36"
+            preserveAspectRatio="none"
+          >
+            <path d="M 6 0 L 6 36" fill="none" stroke="currentColor" strokeWidth="1.25" vectorEffect="non-scaling-stroke" />
+          </svg>
+        ),
+      )}
+      <svg
+        aria-hidden
+        className="pointer-events-none absolute top-0 bottom-0 h-full w-5 text-sidebar-border"
+        style={{ insetInlineStart: `${left}px` }}
+        viewBox="0 0 20 36"
+        preserveAspectRatio="none"
+      >
+        <path
+          d={isLast ? "M 6 0 L 6 12 Q 6 18 12 18 L 18 18" : "M 6 0 L 6 36 M 6 12 Q 6 18 12 18 L 18 18"}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.25"
+          strokeLinecap="round"
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+    </>
   );
 }
 
@@ -258,6 +277,7 @@ function Row({
   active,
   depth = 0,
   isLastChild = false,
+  ancestorsLast = [],
   prefix,
   icon,
   title,
@@ -272,6 +292,7 @@ function Row({
   active: boolean;
   depth?: number;
   isLastChild?: boolean;
+  ancestorsLast?: boolean[];
   prefix?: ReactNode;
   icon: ReactNode;
   title: string;
@@ -299,7 +320,7 @@ function Row({
       )}
       {...props}
     >
-      {depth > 0 && <TreeConnector depth={depth} isLast={isLastChild} />}
+      {depth > 0 && <TreeConnector depth={depth} isLast={isLastChild} ancestorsLast={ancestorsLast} />}
       {cloneElement(
         link,
         { className: linkClass, style: { paddingInlineStart: `${inset}px` } },

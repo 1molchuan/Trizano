@@ -54,7 +54,7 @@ func (c *conn) started(init *initializeResponse, settings *controlResponse) {
 	if mode := permissionMode(s); init.CurrentPermissionMode != mode {
 		c.control(map[string]any{"subtype": "set_permission_mode", "mode": mode}, c.report)
 	}
-	if s.Options[optUltracode] == "true" {
+	if s.Options[optUltracode] == "true" || s.Options[optFast] == "true" {
 		c.control(flagSettings(s), c.report)
 	}
 	c.checkFast(init.FastModeState, init.FastModeDisabledReason)
@@ -134,16 +134,29 @@ func flagOptions(s driver.Settings) map[string]string {
 	return out
 }
 
-// flagSettings sets all three keys at once: effort alone would turn
-// ultracode off. A null effort is the model's default.
+// flagSettings emits only the configured flag keys so untouched user settings
+// (such as fastMode in settings.json) are not overwritten on unrelated changes.
+// Enabling ultracode without an explicit effort pins effortLevel to "xhigh".
 func flagSettings(s driver.Settings) map[string]any {
-	var effort any
-	if e := s.Options[optEffort]; e != "" && e != "default" {
-		effort = e
+	settings := map[string]any{}
+	if e, ok := s.Options[optEffort]; ok {
+		if e != "" && e != "default" {
+			settings["effortLevel"] = e
+		} else {
+			settings["effortLevel"] = nil
+		}
 	}
-	return map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{
-		"effortLevel": effort,
-		"fastMode":    s.Options[optFast] == "true",
-		"ultracode":   s.Options[optUltracode] == "true",
-	}}
+	if fast, ok := s.Options[optFast]; ok {
+		settings["fastMode"] = fast == "true"
+	}
+	if uc, ok := s.Options[optUltracode]; ok {
+		on := uc == "true"
+		settings["ultracode"] = on
+		if on {
+			if e := s.Options[optEffort]; e == "" || e == "default" {
+				settings["effortLevel"] = "xhigh"
+			}
+		}
+	}
+	return map[string]any{"subtype": "apply_flag_settings", "settings": settings}
 }

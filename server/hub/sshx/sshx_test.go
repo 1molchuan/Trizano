@@ -66,3 +66,12 @@ func TestQuote(t *testing.T) {
 		}
 	}
 }
+
+func TestArgsDoubleDashBeforeHost(t *testing.T) {
+	c := &Client{ControlDir: "/tmp/c"}
+	args := c.Args("vps-1", "uname -sm")
+	n := len(args)
+	if n < 3 || args[n-3] != "--" || args[n-2] != "vps-1" || args[n-1] != "uname -sm" {
+		t.Fatalf("expected '-- host cmd' at tail, got %v", args)
+	}
+}

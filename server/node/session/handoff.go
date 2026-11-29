@@ -174,7 +174,7 @@ func BuildHandoff(in HandoffInput) (string, *nodev1.SessionHandoff, error) {
 	if in.SourceCwd != "" {
 		fmt.Fprintf(&header, "cwd: %s\n", in.SourceCwd)
 	}
-	fmt.Fprintf(&header, "turns: %d/%d\n", cutoff, len(completed))
+	fmt.Fprintf(&header, "turns: %d/%d\n", cutoff, len(all))
 	fmt.Fprintf(&header, "read_more: \"$MOLCHUAN_CLI\" thread read %s --messages --from <n> --to <m>\n", ref)
 	if latestPlan != "" {
 		header.WriteString("\n## Active Plan\n")
@@ -182,8 +182,9 @@ func BuildHandoff(in HandoffInput) (string, *nodev1.SessionHandoff, error) {
 		header.WriteString("\n")
 	}
 
+	const recentTurnsHeading = "\n## Recent Turns\n"
 	footer := "</handoff_context>"
-	budget := maxHandoffBytes - len(header.String()) - len(footer) - 2
+	budget := maxHandoffBytes - len(header.String()) - len(recentTurnsHeading) - len(footer) - 2
 	if budget < 256 {
 		budget = 256
 	}
@@ -257,7 +258,7 @@ func BuildHandoff(in HandoffInput) (string, *nodev1.SessionHandoff, error) {
 	if tocBlock != "" {
 		out.WriteString(tocBlock)
 	}
-	out.WriteString("\n## Recent Turns\n")
+	out.WriteString(recentTurnsHeading)
 	for _, blk := range packed {
 		out.WriteString(blk)
 	}
@@ -275,7 +276,7 @@ func BuildHandoff(in HandoffInput) (string, *nodev1.SessionHandoff, error) {
 		SourceModel:      in.SourceModel,
 		TargetAgent:      in.TargetAgent,
 		TargetModel:      in.TargetModel,
-		SourceTotalTurns: int32(len(completed)),
+		SourceTotalTurns: int32(len(all)),
 		CutoffTurn:       int32(cutoff),
 		IncludedTurns:    int32(len(packed)),
 		OmittedTurns:     int32(len(omitted)),

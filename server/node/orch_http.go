@@ -154,12 +154,14 @@ func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, 
 				NotifySession: claims.Session,
 				Note:          req.Note,
 			})
-			if werr == nil {
-				out.WatchID = wres.WatchId
-				out.WatchState = orch.WatchStateString(wres.State)
+			if werr != nil {
+				return nil, werr
 			}
+			out.WatchID = wres.WatchId
+			out.WatchState = orch.WatchStateString(wres.State)
 			if s, serr := h.n.sessions.Get(created.Name); serr == nil {
 				if err := s.Send(ctx, req.Task, nil); err != nil {
+					h.n.sessions.CancelWatch(wres.WatchId)
 					return nil, err
 				}
 			}
@@ -244,21 +246,25 @@ func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, 
 				return nil, err
 			}
 		}
-		if err := s.Send(ctx, req.Text, nil); err != nil {
-			return nil, err
-		}
 		out := orch.ThreadSendResponse{NodeID: localID, Session: req.Session}
+		var watchID string
 		if req.Watch {
-			wres, werr := h.n.sessions.Watch(ctx, &nodev1.WatchSessionRequest{
+			wres, werr := h.n.sessions.WatchBeforeSend(ctx, &nodev1.WatchSessionRequest{
 				Session:       req.Session,
 				NotifyNodeId:  localID,
 				NotifySession: claims.Session,
 				Note:          req.Note,
 			})
-			if werr == nil {
-				out.WatchID = wres.WatchId
-				out.WatchState = orch.WatchStateString(wres.State)
+			if werr != nil {
+				return nil, werr
 			}
+			watchID = wres.WatchId
+			out.WatchID = wres.WatchId
+			out.WatchState = orch.WatchStateString(wres.State)
+		}
+		if err := s.Send(ctx, req.Text, nil); err != nil {
+			h.n.sessions.CancelWatch(watchID)
+			return nil, err
 		}
 		return out, nil
 
@@ -278,15 +284,11 @@ func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, 
 		if err != nil {
 			return nil, err
 		}
-		opt := req.Option
-		if opt == "" {
-			opt = "allow"
-		}
 		var answers []*nodev1.QuestionAnswer
 		for _, a := range req.Answers {
 			answers = append(answers, &nodev1.QuestionAnswer{Answer: a})
 		}
-		if err := s.Answer(ctx, req.ItemID, opt, req.Text, answers); err != nil {
+		if err := s.Answer(ctx, req.ItemID, req.Option, req.Text, answers); err != nil {
 			return nil, err
 		}
 		return orch.ThreadAnswerResponse{OK: true}, nil
@@ -343,9 +345,25 @@ func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, 
 		}, nil
 
 	case orch.MethodThreadWatches:
-		localWatches := h.n.sessions.ListWatches(claims.Session)
 		out := orch.ThreadWatchesResponse{}
-		for _, w := range localWatches {
+		seen := make(map[string]bool)
+		var remote orch.ThreadWatchesResponse
+		if err := h.n.bridge.Call(ctx, method, orch.ThreadWatchesRequest{
+			CallerNodeID:  localID,
+			CallerSession: claims.Session,
+		}, &remote); err == nil {
+			for _, w := range remote.Watches {
+				if !seen[w.ID] {
+					seen[w.ID] = true
+					out.Watches = append(out.Watches, w)
+				}
+			}
+		}
+		for _, w := range h.n.sessions.ListWatches(claims.Session) {
+			if seen[w.Id] {
+				continue
+			}
+			seen[w.Id] = true
 			out.Watches = append(out.Watches, orch.WatchRecord{
 				ID:            w.Id,
 				NodeID:        localID,

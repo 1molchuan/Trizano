@@ -22,31 +22,96 @@ func (c *conn) Request(id json.RawMessage, method string, params json.RawMessage
 	case "item/commandExecution/requestApproval":
 		var p commandApprovalParams
 		if err := json.Unmarshal(params, &p); err != nil {
-			return err
+			return c.peer.ReplyError(id, -32602, err.Error())
 		}
-		prompt = approvalPrompt("允许执行这条命令？", p.ItemID, joinParagraphs(p.Reason, fmt.Sprintf("```sh\n%s\n```", p.Command)), p.AvailableDecisions)
+		title := "允许执行这条命令？"
+		detail := ""
+		if p.Command != "" {
+			detail = fmt.Sprintf("```sh\n%s\n```", p.Command)
+		} else if p.NetworkApprovalContext != nil {
+			title = "允许网络访问？"
+			detail = fmt.Sprintf("访问 `%s`（%s）", p.NetworkApprovalContext.Host, cmpOr(p.NetworkApprovalContext.Protocol, "network"))
+		}
+		decisions := p.AvailableDecisions
+		if decisions == nil && (len(p.ProposedExecpolicyAmendment) > 0 || len(p.ProposedNetworkPolicyAmendments) > 0) {
+			decisions = append([]json.RawMessage{}, defaultDecisions[:2]...)
+			if len(p.ProposedExecpolicyAmendment) > 0 {
+				if raw, err := json.Marshal(map[string]any{"acceptWithExecpolicyAmendment": map[string]any{"execpolicy_amendment": p.ProposedExecpolicyAmendment}}); err == nil {
+					decisions = append(decisions, raw)
+				}
+			}
+			for _, na := range p.ProposedNetworkPolicyAmendments {
+				if raw, err := json.Marshal(map[string]any{"applyNetworkPolicyAmendment": map[string]any{"network_policy_amendment": na}}); err == nil {
+					decisions = append(decisions, raw)
+				}
+			}
+			decisions = append(decisions, json.RawMessage(`"decline"`), json.RawMessage(`"cancel"`))
+		}
+		prompt = approvalPrompt(title, p.ItemID, joinParagraphs(p.Reason, detail), decisions)
 	case "item/fileChange/requestApproval":
 		var p fileChangeApprovalParams
 		if err := json.Unmarshal(params, &p); err != nil {
-			return err
+			return c.peer.ReplyError(id, -32602, err.Error())
 		}
-		prompt = approvalPrompt("允许这些文件改动？", p.ItemID, joinParagraphs(p.Reason, c.changedPaths(p.ItemID)), nil)
+		grant := ""
+		if p.GrantRoot != "" {
+			grant = "目录授权：`" + p.GrantRoot + "`"
+		}
+		prompt = approvalPrompt("允许这些文件改动？", p.ItemID, joinParagraphs(p.Reason, grant, c.changedPaths(p.ItemID)), nil)
+	case "item/permissions/requestApproval":
+		var p permissionsApprovalParams
+		if err := json.Unmarshal(params, &p); err != nil {
+			return c.peer.ReplyError(id, -32602, err.Error())
+		}
+		detail := ""
+		if len(p.Permissions) > 0 && string(p.Permissions) != "null" {
+			var pretty bytes.Buffer
+			if json.Indent(&pretty, p.Permissions, "", "  ") == nil {
+				detail = "```json\n" + pretty.String() + "\n```"
+			}
+		}
+		prompt = approvalPrompt("允许授予这些权限？", p.ItemID, joinParagraphs(p.Reason, detail), defaultDecisions)
+		granted := p.Permissions
+		reply = func(_ *nodev1.Prompt, option string) (any, error) {
+			switch option {
+			case "accept":
+				return map[string]any{"permissions": granted, "scope": "turn"}, nil
+			case "acceptForSession":
+				return map[string]any{"permissions": granted, "scope": "session"}, nil
+			default:
+				return map[string]any{"permissions": map[string]any{}}, nil
+			}
+		}
 	case "item/tool/requestUserInput":
 		var p userInputParams
 		if err := json.Unmarshal(params, &p); err != nil {
-			return err
+			return c.peer.ReplyError(id, -32602, err.Error())
 		}
 		var questionIDs []string
 		prompt, questionIDs = questionPrompt(&p)
 		reply = answerWith(questionIDs)
 	case "mcpServer/elicitation/request":
-		form, err := elicitation.Parse(params, "Codex 想问你")
-		if err != nil {
-			return c.peer.Reply(id, elicitation.Result{Action: "decline"})
-		}
-		prompt = form.Prompt
-		reply = func(p *nodev1.Prompt, option string) (any, error) {
-			return form.Reply(p, option)
+		if form, err := elicitation.Parse(params, "Codex 想问你"); err == nil {
+			prompt = form.Prompt
+			reply = func(p *nodev1.Prompt, option string) (any, error) {
+				return form.Reply(p, option)
+			}
+		} else if approval := parseMcpApproval(params); approval != nil {
+			prompt = approval
+			reply = func(_ *nodev1.Prompt, option string) (any, error) {
+				switch option {
+				case "accept":
+					return elicitation.Result{Action: "accept"}, nil
+				case "acceptForSession":
+					return elicitation.Result{Action: "accept", Meta: map[string]any{"persist": "session"}}, nil
+				default:
+					return elicitation.Result{Action: "decline"}, nil
+				}
+			}
+		} else {
+			// Unsupported (e.g. URL elicitation): cancel instead of decline so
+			// connector/browser plugins do not persist a thread-wide site denial.
+			return c.peer.Reply(id, elicitation.Cancel())
 		}
 	default:
 		return c.peer.ReplyError(id, rpc.MethodNotFound, "1molchuan-code does not handle "+method)
@@ -197,9 +262,45 @@ func answerWith(questionIDs []string) func(*nodev1.Prompt, string) (any, error) 
 		if option != optionAnswer {
 			return res, nil
 		}
+		if prompt == nil || len(prompt.Questions) != len(questionIDs) {
+			return nil, fmt.Errorf("回答数量不匹配（期望 %d，收到 %d）", len(questionIDs), len(prompt.GetQuestions()))
+		}
 		for i, q := range prompt.Questions {
 			res.Answers[questionIDs[i]] = userInputAnswer{Answers: append([]string{}, q.Answer...)}
 		}
 		return res, nil
 	}
+}
+
+func parseMcpApproval(params json.RawMessage) *nodev1.Prompt {
+	var in struct {
+		Mode       string `json:"mode"`
+		Message    string `json:"message"`
+		ServerName string `json:"serverName"`
+		ToolCallID string `json:"toolCallId"`
+		Meta       struct {
+			ApprovalKind string `json:"codex_approval_kind"`
+		} `json:"_meta"`
+	}
+	if json.Unmarshal(params, &in) != nil {
+		return nil
+	}
+	if in.Mode != "" && in.Mode != "form" && in.Mode != "openai/form" && in.Mode != "openaiForm" {
+		return nil
+	}
+	if in.Meta.ApprovalKind != "mcp_tool_call" && strings.TrimSpace(in.Message) == "" {
+		return nil
+	}
+	title := "允许调用 MCP 工具？"
+	if in.ServerName != "" {
+		title = "允许调用 " + in.ServerName + "？"
+	}
+	return approvalPrompt(title, in.ToolCallID, strings.TrimSpace(in.Message), defaultDecisions)
+}
+
+func cmpOr(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }

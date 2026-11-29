@@ -43,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
@@ -109,8 +110,12 @@ fun SignedInApp(app: MolchuanApp, standing: Standing.SignedIn, store: Store) {
         Box(Modifier.fillMaxSize()) {
             when (val route = nav.current) {
                 Route.Home -> HomeScreen(state, standing, nav)
-                is Route.Session -> SessionScreen(store, standing.hub, state, route.nodeId, route.name, nav)
-                is Route.NewSession -> NewSessionScreen(standing.hub, state, route, nav)
+                is Route.Session -> key(route.nodeId, route.name) {
+                    SessionScreen(store, standing.hub, state, route.nodeId, route.name, nav)
+                }
+                is Route.NewSession -> key(route.nodeId, route.workspace) {
+                    NewSessionScreen(store, standing.hub, state, route, nav)
+                }
                 Route.Devices -> DevicesScreen(account, standing, nav)
                 Route.Usage -> UsageScreen(standing.hub, nav)
             }
@@ -156,7 +161,7 @@ private fun HomeScreen(state: AppState, standing: Standing.SignedIn, nav: Nav) {
                 val workspaces = data.workspaces.values.sortedBy { it.createTime.seconds }
                 val roots = data.sessions.values
                     .filter { !it.hasArchiveTime() && "$id/${it.name}" !in tree.nested }
-                    .sortedByDescending { it.updateTime.seconds }
+                    .sortedWith(compareByDescending<Session> { it.pinned }.thenByDescending { it.updateTime.seconds })
                     .groupBy { it.workspace }
                 for (ws in workspaces) {
                     item(key = "ws:$id:${ws.name}") {
@@ -165,14 +170,15 @@ private fun HomeScreen(state: AppState, standing: Standing.SignedIn, nav: Nav) {
                     val rows = flattenWorkspaceTree(id, roots[ws.name].orEmpty(), tree, expanded)
                     items(rows, key = { "s:${it.nodeId}:${it.session.name}:d${it.depth}" }) { row ->
                         val nodeTitle = if (row.nodeId != id) state.nodes[row.nodeId]?.node?.title ?: row.nodeId else null
+                        val isOpen = isParentExpanded(row.key, row.childStats, expanded)
                         SessionRow(
                             session = row.session,
                             depth = row.depth,
                             remoteNodeTitle = nodeTitle,
                             childStats = row.childStats,
-                            expanded = expanded[row.key] == true,
+                            expanded = isOpen,
                             onToggleExpand = if (row.childStats != null) {
-                                { expanded[row.key] = expanded[row.key] != true }
+                                { expanded[row.key] = !isOpen }
                             } else {
                                 null
                             },
@@ -244,7 +250,7 @@ private fun collectChildStats(parentKey: String, tree: SessionTree, visited: Mut
         if (!visited.add(k.key)) continue
         total++
         if (k.session.attention) waiting++
-        if (k.session.state == SessionState.SESSION_STATE_RUNNING) running++
+        else if (k.session.state == SessionState.SESSION_STATE_RUNNING) running++
         collectChildStats(k.key, tree, visited)?.let { sub ->
             total += sub.total
             running += sub.running
@@ -253,6 +259,9 @@ private fun collectChildStats(parentKey: String, tree: SessionTree, visited: Mut
     }
     return ChildStats(total, running, waiting)
 }
+
+private fun isParentExpanded(key: String, stats: ChildStats?, expanded: Map<String, Boolean>): Boolean =
+    expanded[key] ?: (stats != null && (stats.waiting > 0 || stats.running > 0))
 
 private fun flattenWorkspaceTree(
     nodeId: String,
@@ -265,7 +274,7 @@ private fun flattenWorkspaceTree(
         val key = "$nid/${s.name}"
         val stats = if (depth < 3) collectChildStats(key, tree) else null
         out.add(TreeRow(nid, s, depth, stats))
-        if (stats != null && expanded[key] == true && depth < 3) {
+        if (stats != null && isParentExpanded(key, stats, expanded) && depth < 3) {
             for (kid in tree.childrenByParent[key].orEmpty()) {
                 walk(kid.nodeId, kid.session, depth + 1)
             }

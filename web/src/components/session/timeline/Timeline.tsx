@@ -75,7 +75,7 @@ export function Timeline(props: {
     [nodeId, session, onAnswer, onHandoff, items, runnablePlan],
   );
 
-  const jumpToItem = useCallback((itemId: string, turnIdx?: number) => {
+  const jumpToItem = useCallback((itemId: string, turnIdx?: number): boolean => {
     const el = scroller.current?.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(itemId)}"]`);
     if (el) {
       pinned.current = false;
@@ -84,14 +84,29 @@ export function Timeline(props: {
       setTimeout(() => setFlashItemId((cur) => (cur === itemId ? undefined : cur)), 1500);
     }
     if (turnIdx !== undefined) setActiveTurn(turnIdx);
+    return el !== null;
   }, []);
 
   useEffect(() => {
-    if (scrollTarget) jumpToItem(scrollTarget.itemId);
+    if (!scrollTarget) return;
+    if (jumpToItem(scrollTarget.itemId)) return;
+    // Target may live inside a TurnFold that just expanded via forceOpenItemId.
+    const raf = requestAnimationFrame(() => {
+      jumpToItem(scrollTarget.itemId);
+    });
+    return () => cancelAnimationFrame(raf);
   }, [scrollTarget, jumpToItem]);
 
   const scrollKey = `${nodeId}/${session.name}`;
   const restored = useRef(false);
+  const scrollRaf = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (scrollRaf.current !== null) cancelAnimationFrame(scrollRaf.current);
+    },
+    [],
+  );
 
   // Where the view sits against the end: following it, or far enough off for the pill.
   const measure = (el: HTMLElement) => {
@@ -109,6 +124,14 @@ export function Timeline(props: {
       }
       setActiveTurn(current);
     }
+  };
+
+  const handleScroll = (el: HTMLElement) => {
+    if (scrollRaf.current !== null) return;
+    scrollRaf.current = requestAnimationFrame(() => {
+      scrollRaf.current = null;
+      measure(el);
+    });
   };
 
   useLayoutEffect(() => {
@@ -142,11 +165,17 @@ export function Timeline(props: {
           ref={scroller}
           className="chat-lane min-h-0 flex-1 overflow-y-auto overscroll-y-contain [mask-image:linear-gradient(to_bottom,transparent,black_1.5rem)] [overflow-anchor:none]"
           style={{ paddingBottom: bottomInset + 16 }}
-          onScroll={(e) => measure(e.currentTarget)}
+          onScroll={(e) => handleScroll(e.currentTarget)}
         >
           <div className="chat-content flex min-w-0 flex-col pt-6">
             {session.handoff && <HandoffBanner nodeId={nodeId} handoff={session.handoff} />}
-            <RowList rows={rows} turnIndices={turnIndices} highlightedItemId={highlightedItemId} flashItemId={flashItemId} />
+            <RowList
+              rows={rows}
+              turnIndices={turnIndices}
+              highlightedItemId={highlightedItemId}
+              flashItemId={flashItemId}
+              forceOpenItemId={scrollTarget?.itemId}
+            />
           </div>
         </div>
         <TurnMinimap turns={minimapTurns} activeIndex={activeTurn} onJump={jumpToItem} />
@@ -178,11 +207,13 @@ function RowList({
   turnIndices,
   highlightedItemId,
   flashItemId,
+  forceOpenItemId,
 }: {
   rows: Row[];
   turnIndices: Map<string, number>;
   highlightedItemId?: string;
   flashItemId?: string;
+  forceOpenItemId?: string;
 }) {
   return rows.map((row, i) => {
     const id = itemIdOf(row);
@@ -192,7 +223,13 @@ function RowList({
         className={cn(spacing[row.kind], id && id === flashItemId && "animate-quote-flash")}
         data-item-id={id}
       >
-        <RowView row={row} turnIndices={turnIndices} highlightedItemId={highlightedItemId} flashItemId={flashItemId} />
+        <RowView
+          row={row}
+          turnIndices={turnIndices}
+          highlightedItemId={highlightedItemId}
+          flashItemId={flashItemId}
+          forceOpenItemId={forceOpenItemId}
+        />
       </div>
     );
   });
@@ -203,11 +240,13 @@ function RowView({
   turnIndices,
   highlightedItemId,
   flashItemId,
+  forceOpenItemId,
 }: {
   row: Row;
   turnIndices: Map<string, number>;
   highlightedItemId?: string;
   flashItemId?: string;
+  forceOpenItemId?: string;
 }) {
   const ctx = useTimelineCtx();
   switch (row.kind) {
@@ -254,8 +293,19 @@ function RowView({
       return row.item.body.case === "notice" && <NoticeRow notice={row.item.body.value} />;
     case "turn-fold":
       return (
-        <TurnFold end={row.end} empty={row.rows.length === 0} turnIndex={turnIndices.get(row.turn)}>
-          <RowList rows={row.rows} turnIndices={turnIndices} highlightedItemId={highlightedItemId} flashItemId={flashItemId} />
+        <TurnFold
+          end={row.end}
+          empty={row.rows.length === 0}
+          turnIndex={turnIndices.get(row.turn)}
+          forceOpen={forceOpenItemId !== undefined && rowContainsItem(row, forceOpenItemId)}
+        >
+          <RowList
+            rows={row.rows}
+            turnIndices={turnIndices}
+            highlightedItemId={highlightedItemId}
+            flashItemId={flashItemId}
+            forceOpenItemId={forceOpenItemId}
+          />
         </TurnFold>
       );
     case "stopped":
@@ -310,5 +360,19 @@ function itemIdOf(row: Row): string | undefined {
 
 function isPlan(it: Item): boolean {
   return it.body.case === "text" && it.body.value.plan;
+}
+
+function rowContainsItem(row: Row, itemId: string): boolean {
+  switch (row.kind) {
+    case "work":
+      return row.entries.some((e) => e.id === itemId);
+    case "turn-fold":
+      return row.rows.some((r) => rowContainsItem(r, itemId));
+    case "stopped":
+    case "working":
+      return false;
+    default:
+      return row.item.id === itemId;
+  }
 }
 

@@ -157,12 +157,19 @@ func (n *Node) connect(ctx context.Context) error {
 		return err
 	}
 	defer stream.Close()
+	bridgeCtx, cancelBridge := context.WithCancel(ctx)
+	defer cancelBridge()
+	bridgeReady := make(chan struct{})
+	go n.runBridge(bridgeCtx, system, bridgeReady)
+	select {
+	case <-bridgeReady:
+	case <-time.After(2 * time.Second):
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 	n.update(func() {
 		n.state, n.phase, n.err, n.info, n.cc = hubv1.NodeState_NODE_STATE_ONLINE, "", "", res.Info, cc
 	})
-	bridgeCtx, cancelBridge := context.WithCancel(ctx)
-	defer cancelBridge()
-	go n.runBridge(bridgeCtx, system)
 	for {
 		msg, err := stream.Receive()
 		if err != nil {
@@ -214,18 +221,46 @@ func (n *Node) online() bool {
 }
 
 // runBridge maintains the bidirectional control stream so sessions running on
-// this node can invoke cross-node orchestration through the hub.
-func (n *Node) runBridge(ctx context.Context, system nodev1connect.SystemServiceClient) {
+// this node can invoke cross-node orchestration through the hub, retrying with
+// bounded backoff if the stream drops while the node connection stays alive.
+func (n *Node) runBridge(ctx context.Context, system nodev1connect.SystemServiceClient, ready chan struct{}) {
+	var once sync.Once
+	signalReady := func() { once.Do(func() { close(ready) }) }
+	defer signalReady()
+
+	backoff := time.Second
+	for ctx.Err() == nil {
+		started := time.Now()
+		n.serveBridgeOnce(ctx, system, signalReady)
+		if ctx.Err() != nil {
+			return
+		}
+		if time.Since(started) > stableAfter {
+			backoff = time.Second
+		}
+		select {
+		case <-time.After(backoff):
+		case <-ctx.Done():
+			return
+		}
+		backoff = min(backoff*2, 10*time.Second)
+	}
+}
+
+func (n *Node) serveBridgeOnce(ctx context.Context, system nodev1connect.SystemServiceClient, onHello func()) {
 	stream, err := system.OpenControlBridge(ctx)
 	if err != nil {
+		onHello()
 		return
 	}
 	defer stream.Close()
 	if err := stream.Send(&nodev1.OpenControlBridgeRequest{
 		Kind: &nodev1.OpenControlBridgeRequest_Hello{Hello: &nodev1.BridgeHello{NodeId: n.id}},
 	}); err != nil {
+		onHello()
 		return
 	}
+	onHello()
 	var sendMu sync.Mutex
 	reply := func(r *nodev1.BridgeReply) {
 		sendMu.Lock()

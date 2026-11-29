@@ -242,5 +242,6 @@ export function sidebarOrder(
       return shown.flatMap((session) => (query ? (shelved.has(sessionKey(nodeId, session.name)) ? [] : [{ nodeId, session }]) : walkTree({ nodeId, session }, 0)));
     });
   });
-  return [...pinned, ...running, ...rest];
+  const pinnedWalk = query ? pinned : pinned.flatMap((p) => walkTree(p, 0));
+  return [...pinnedWalk, ...running, ...rest];
 }

@@ -82,18 +82,24 @@ type conn struct {
 	threadModel string // what thread/start chose when the settings name no model
 	summary     string
 
-	mu       sync.Mutex
-	settings driver.Settings
-	pending  map[string]pending // prompt item id → request
-	turnID   string
-	skills   map[string]string       // skill name → path
-	tasks    map[string]*nodev1.Task // by the agent's id, see tasks.go
-	outputs  map[string]*tail        // command item id → output, of running commands and tasks
+	mu         sync.Mutex
+	settings   driver.Settings
+	pending    map[string]pending // prompt item id → request
+	turnID     string
+	turnActive bool
+	skills     map[string]string       // skill name → path
+	tasks      map[string]*nodev1.Task // by the agent's id, see tasks.go
+	outputs    map[string]*tail        // command item id → output, of running commands and tasks
 
 	// Owned by the run goroutine.
-	items   map[string]*nodev1.Item
-	usage   tokenUsage // of the last model call in this turn
-	failure string     // the error Codex reported for this turn, given up on
+	items            map[string]*nodev1.Item
+	reasoningSummary map[string]bool // reasoning item ids that received summaryTextDelta
+	usage            tokenUsage      // of the last model call in this turn
+	usageTotal   tokenUsage // cumulative thread totals
+	turnBaseline tokenUsage // cumulative totals at the start of the current turn
+	hasTotal     bool
+	hasBaseline  bool
+	failure      string // the error Codex reported for this turn, given up on
 }
 
 // pending is a request of Codex that waits for the person.
@@ -168,7 +174,7 @@ func (c *conn) startThread(ctx context.Context) (*threadResponse, error) {
 		return nil, err
 	}
 	var cfg configReadResponse
-	if err := callInto(ctx, c.peer, "config/read", configReadParams{}, &cfg); err != nil {
+	if err := callInto(ctx, c.peer, "config/read", configReadParams{Cwd: c.spec.Cwd}, &cfg); err != nil {
 		return nil, err
 	}
 	method := "thread/start"
@@ -245,7 +251,10 @@ func (c *conn) Interrupt() error {
 		return c.p.Close()
 	}
 	c.mu.Lock()
-	turnID := c.turnID
+	turnID := ""
+	if c.turnActive {
+		turnID = c.turnID
+	}
 	c.mu.Unlock()
 	c.goEmit(func() {
 		if _, err := c.peer.Call("turn/interrupt", turnInterruptParams{ThreadID: c.threadID, TurnID: turnID}); err != nil {
@@ -257,7 +266,8 @@ func (c *conn) Interrupt() error {
 
 // Apply changes the open thread right away and, once Codex took s, keeps it
 // for the turns to come, which carry all of it. Before the thread is open
-// the first turn carries s.
+// the first turn carries s. On older app-server builds that do not implement
+// thread/settings/update (-32601), settings are kept for the next turn/start.
 func (c *conn) Apply(s driver.Settings) <-chan error {
 	done := make(chan error, 1)
 	if !c.handshaken() {
@@ -266,7 +276,16 @@ func (c *conn) Apply(s driver.Settings) <-chan error {
 		return done
 	}
 	go func() {
-		if _, err := c.peer.Call("thread/settings/update", settingsParams(c.threadID, s, c.threadModel)); err != nil {
+		c.mu.Lock()
+		threadModel := c.threadModel
+		c.mu.Unlock()
+		if _, err := c.peer.Call("thread/settings/update", settingsParams(c.threadID, s, threadModel)); err != nil {
+			var rpcErr *rpc.Error
+			if errors.As(err, &rpcErr) && rpcErr.Code == rpc.MethodNotFound {
+				c.keep(s)
+				done <- nil
+				return
+			}
 			done <- fmt.Errorf("codex thread/settings/update: %w", err)
 			return
 		}
@@ -304,6 +323,13 @@ func (c *conn) Answer(prompt *nodev1.Item, option, text string) error {
 func (c *conn) setTurn(id string) {
 	c.mu.Lock()
 	c.turnID = id
+	c.turnActive = id != ""
+	c.mu.Unlock()
+}
+
+func (c *conn) endTurn() {
+	c.mu.Lock()
+	c.turnActive = false
 	c.mu.Unlock()
 }
 
@@ -318,6 +344,15 @@ func (c *conn) handle(line []byte) error { return c.peer.Dispatch(line, c) }
 // Notification handles what Codex reports about the thread. Subagents run
 // in threads of their own, whose turns only tell how their tasks fare.
 func (c *conn) Notification(method string, params json.RawMessage) error {
+	// serverRequest/resolved may belong to a subagent thread's approval request.
+	if method == "serverRequest/resolved" {
+		var n resolvedNotification
+		if err := json.Unmarshal(params, &n); err != nil {
+			return nil
+		}
+		c.resolved(n.RequestID)
+		return nil
+	}
 	var ref threadRef
 	json.Unmarshal(params, &ref) // some notifications carry no params
 	if ref.ThreadID != "" && c.handshaken() && ref.ThreadID != c.threadID {
@@ -335,11 +370,9 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 		if err := json.Unmarshal(params, &n); err != nil {
 			return err
 		}
-		c.emit(driver.TurnEnded{Err: turnErr(n.Turn, c.failure), Usage: driver.Usage{
-			InputTokens:     c.usage.InputTokens,
-			OutputTokens:    c.usage.OutputTokens,
-			CacheReadTokens: c.usage.CachedInputTokens,
-		}})
+		c.endTurn()
+		turnUsage := c.finishTurnUsage()
+		c.emit(driver.TurnEnded{Err: turnErr(n.Turn, c.failure), Usage: turnUsage})
 		c.usage, c.failure = tokenUsage{}, ""
 		c.goEmit(c.listTerminals)
 	case "item/started", "item/completed":
@@ -351,13 +384,27 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 			c.items[it.Id] = it
 			c.emitItem(it)
 		}
+		if method == "item/completed" {
+			delete(c.reasoningSummary, n.Item.ID)
+		}
 		c.follow(&n.Item, method == "item/completed")
 	case "item/agentMessage/delta", "item/plan/delta", "item/reasoning/summaryTextDelta", "item/reasoning/textDelta", "item/commandExecution/outputDelta":
 		var n deltaNotification
 		if err := json.Unmarshal(params, &n); err != nil {
 			return err
 		}
-		if method == "item/commandExecution/outputDelta" {
+		switch method {
+		case "item/reasoning/summaryTextDelta":
+			if c.reasoningSummary == nil {
+				c.reasoningSummary = map[string]bool{}
+			}
+			c.reasoningSummary[n.ItemID] = true
+		case "item/reasoning/textDelta":
+			// Match renderItem: prefer concise summary stream whenever summary deltas are active.
+			if c.reasoningSummary[n.ItemID] {
+				return nil
+			}
+		case "item/commandExecution/outputDelta":
 			c.commandOutput(n.ItemID, n.Delta)
 		}
 		c.delta(n.ItemID, n.Delta)
@@ -366,6 +413,10 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 		if err := json.Unmarshal(params, &n); err != nil {
 			return err
 		}
+		if c.reasoningSummary == nil {
+			c.reasoningSummary = map[string]bool{}
+		}
+		c.reasoningSummary[n.ItemID] = true
 		if n.SummaryIndex > 0 {
 			c.delta(n.ItemID, "\n\n")
 		}
@@ -381,14 +432,33 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 			return err
 		}
 		last := n.TokenUsage.Last
+		total := n.TokenUsage.Total
 		c.usage = last
-		c.emit(driver.Context{UsedTokens: cmp.Or(last.TotalTokens, last.InputTokens+last.OutputTokens), WindowTokens: n.TokenUsage.ModelContextWindow})
+		if total.InputTokens > 0 || total.OutputTokens > 0 || total.TotalTokens > 0 {
+			if !c.hasBaseline && c.spec.Resume != "" {
+				c.mu.Lock()
+				active := c.turnActive
+				c.mu.Unlock()
+				if !active {
+					c.turnBaseline = total
+					c.hasBaseline = true
+				}
+			}
+			c.usageTotal = total
+			c.hasTotal = true
+		}
+		used := cmp.Or(last.TotalTokens, last.InputTokens+last.OutputTokens)
+		if used > 0 && n.TokenUsage.ModelContextWindow > 0 {
+			c.emit(driver.Context{UsedTokens: used, WindowTokens: n.TokenUsage.ModelContextWindow})
+		}
 	case "thread/settings/updated":
 		var n threadSettingsNotification
 		if err := json.Unmarshal(params, &n); err != nil {
 			return err
 		}
-		c.emit(settingsSelection(&n))
+		sel := settingsSelection(&n)
+		c.syncSettings(sel)
+		c.emit(sel)
 	case "model/rerouted", "warning", "configWarning", "deprecationNotice":
 		var n warningNotification
 		if err := json.Unmarshal(params, &n); err != nil {
@@ -411,14 +481,59 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 		c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, n.Error.Message+"（重试中）"))
 	case "skills/changed":
 		c.goEmit(c.loadSkills)
-	case "serverRequest/resolved":
-		var n resolvedNotification
-		if err := json.Unmarshal(params, &n); err != nil {
-			return err
-		}
-		c.resolved(n.RequestID)
 	}
 	return nil
+}
+
+// finishTurnUsage computes this turn's full token usage across all LLM calls
+// in a multi-step turn by taking the delta of cumulative thread totals,
+// falling back to the last call when totals were not reported.
+func (c *conn) finishTurnUsage() driver.Usage {
+	if c.hasTotal {
+		in := max(c.usageTotal.InputTokens-c.turnBaseline.InputTokens, 0)
+		out := max(c.usageTotal.OutputTokens-c.turnBaseline.OutputTokens, 0)
+		cacheRead := max(c.usageTotal.CachedInputTokens-c.turnBaseline.CachedInputTokens, 0)
+		cacheWrite := max(c.usageTotal.CacheWriteInputTokens-c.turnBaseline.CacheWriteInputTokens, 0)
+		c.turnBaseline = c.usageTotal
+		c.hasBaseline = true
+		if in > 0 || out > 0 {
+			return driver.Usage{
+				InputTokens:      in,
+				OutputTokens:     out,
+				CacheReadTokens:  cacheRead,
+				CacheWriteTokens: cacheWrite,
+			}
+		}
+	}
+	return driver.Usage{
+		InputTokens:      c.usage.InputTokens,
+		OutputTokens:     c.usage.OutputTokens,
+		CacheReadTokens:  c.usage.CachedInputTokens,
+		CacheWriteTokens: c.usage.CacheWriteInputTokens,
+	}
+}
+
+func (c *conn) syncSettings(sel driver.Selection) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if sel.Model != "" {
+		c.settings.Model = sel.Model
+		c.threadModel = sel.Model
+	}
+	if sel.Mode != "" {
+		c.settings.Mode = sel.Mode
+	}
+	if sel.Plan != nil {
+		c.settings.Plan = *sel.Plan
+	}
+	if len(sel.Options) > 0 {
+		if c.settings.Options == nil {
+			c.settings.Options = map[string]string{}
+		}
+		for k, v := range sel.Options {
+			c.settings.Options[k] = v
+		}
+	}
 }
 
 // follow updates the tasks an item tells of.

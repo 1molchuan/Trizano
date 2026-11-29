@@ -155,6 +155,11 @@ class Store(private val hub: Hub) {
         }
     }
 
+    /** Seeds a newly created or handed-off session into the store before the event stream echoes it. */
+    fun putSession(nodeId: String, session: Session) {
+        _state.update { s -> s.copy(nodes = s.nodes.withSession(nodeId, session)) }
+    }
+
     /** Stops keeping a timeline current. */
     fun closeTimeline(nodeId: String, sessionName: String) {
         _state.update { s -> s.copy(timelines = s.timelines - timelineKey(nodeId, sessionName)) }

@@ -2,6 +2,7 @@ package codex
 
 import (
 	"cmp"
+	"encoding/json"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/node/driver"
@@ -48,6 +49,13 @@ var modes = []*nodev1.AgentMode{
 	{Id: "full-access", Title: "完全放行", Description: "无沙箱，不再询问", Level: nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS},
 }
 
+func policyOf(mode string) policy {
+	if p, ok := policies[mode]; ok {
+		return p
+	}
+	return policies["default"]
+}
+
 // modeOf is the mode whose policy Codex reports, or "" for none of ours.
 func modeOf(sandbox, reviewer string) string {
 	switch {
@@ -55,7 +63,7 @@ func modeOf(sandbox, reviewer string) string {
 		return "read-only"
 	case sandbox == "dangerFullAccess":
 		return "full-access"
-	case sandbox == "workspaceWrite" && reviewer == "auto_review":
+	case sandbox == "workspaceWrite" && (reviewer == "auto_review" || reviewer == "guardian_subagent"):
 		return "auto"
 	case sandbox == "workspaceWrite":
 		return "default"
@@ -64,7 +72,7 @@ func modeOf(sandbox, reviewer string) string {
 }
 
 func threadParams(cwd, resume string, s driver.Settings) threadStartParams {
-	pol := policies[s.Mode]
+	pol := policyOf(s.Mode)
 	return threadStartParams{
 		ThreadID:          resume,
 		Cwd:               cwd,
@@ -73,13 +81,14 @@ func threadParams(cwd, resume string, s driver.Settings) threadStartParams {
 		ApprovalsReviewer: pol.reviewer,
 		Sandbox:           pol.sandbox,
 		ServiceTier:       fastTier(s),
+		ExcludeTurns:      resume != "",
 	}
 }
 
 // turnParams carries all of s, as Codex keeps a turn's overrides for the
 // turns after it. threadModel stands in when s names no model.
 func turnParams(threadID string, input []userInput, s driver.Settings, threadModel, summary string) turnStartParams {
-	pol := policies[s.Mode]
+	pol := policyOf(s.Mode)
 	p := turnStartParams{
 		ThreadID:          threadID,
 		Input:             input,
@@ -99,7 +108,7 @@ func turnParams(threadID string, input []userInput, s driver.Settings, threadMod
 }
 
 func settingsParams(threadID string, s driver.Settings, threadModel string) threadSettingsUpdateParams {
-	pol := policies[s.Mode]
+	pol := policyOf(s.Mode)
 	p := threadSettingsUpdateParams{
 		ThreadID:          threadID,
 		Model:             s.Model,
@@ -109,8 +118,12 @@ func settingsParams(threadID string, s driver.Settings, threadModel string) thre
 		SandboxPolicy:     pol.sandboxTurn,
 		CollaborationMode: collaboration(s, threadModel),
 	}
-	if tier := fastTier(s); tier != "" {
-		p.ServiceTier = &tier
+	if rawTier, set := s.Options[optServiceTier]; set {
+		if rawTier == standardTier {
+			p.ServiceTier = json.RawMessage("null")
+		} else if rawTier != "" {
+			p.ServiceTier = rawTier
+		}
 	}
 	return p
 }

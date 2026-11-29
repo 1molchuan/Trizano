@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/1molchuan/1molchuan-code/server/internal/orch"
@@ -21,9 +22,14 @@ func TestMCPServerRoundTrip(t *testing.T) {
 		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"molchuan_thread_cancel","arguments":{"ref":"vps-89/sessions/s9"}}}`,
 	}, "\n") + "\n"
 
-	var called []string
+	var (
+		mu     sync.Mutex
+		called []string
+	)
 	invoke := func(ctx context.Context, method string, body any, out any) error {
+		mu.Lock()
 		called = append(called, method)
+		mu.Unlock()
 		switch method {
 		case orch.MethodNodesList:
 			*(out.(*orch.NodesListResponse)) = orch.NodesListResponse{
@@ -34,7 +40,7 @@ func TestMCPServerRoundTrip(t *testing.T) {
 		case orch.MethodDelegateStart:
 			req := body.(orch.DelegateStartRequest)
 			if req.Agent != "codex" || req.Task != "run tests" || !req.Watch {
-				t.Fatalf("unexpected delegate req: %+v", req)
+				t.Errorf("unexpected delegate req: %+v", req)
 			}
 			*(out.(*orch.DelegateStartResponse)) = orch.DelegateStartResponse{
 				NodeID: "local", Session: "sessions/c1", Agent: "codex", WatchState: "watching",
@@ -43,7 +49,7 @@ func TestMCPServerRoundTrip(t *testing.T) {
 		case orch.MethodThreadCancel:
 			return errors.New("session not running")
 		default:
-			t.Fatalf("unexpected method %s", method)
+			t.Errorf("unexpected method %s", method)
 			return nil
 		}
 	}
@@ -59,13 +65,23 @@ func TestMCPServerRoundTrip(t *testing.T) {
 	if len(called) != 3 {
 		t.Fatalf("called = %v", called)
 	}
+	byID := map[string]string{}
+	for _, line := range lines {
+		var env struct {
+			ID json.RawMessage `json:"id"`
+		}
+		if err := json.Unmarshal([]byte(line), &env); err != nil {
+			t.Fatal(err)
+		}
+		byID[string(env.ID)] = line
+	}
 	// Verify tools/list returns all 10 tools.
 	var listResp struct {
 		Result struct {
 			Tools []mcpTool `json:"tools"`
 		} `json:"result"`
 	}
-	if err := json.Unmarshal([]byte(lines[1]), &listResp); err != nil {
+	if err := json.Unmarshal([]byte(byID["2"]), &listResp); err != nil {
 		t.Fatal(err)
 	}
 	if len(listResp.Result.Tools) != 10 {
@@ -75,7 +91,7 @@ func TestMCPServerRoundTrip(t *testing.T) {
 	var errResp struct {
 		Result mcpCallResult `json:"result"`
 	}
-	if err := json.Unmarshal([]byte(lines[4]), &errResp); err != nil {
+	if err := json.Unmarshal([]byte(byID["5"]), &errResp); err != nil {
 		t.Fatal(err)
 	}
 	if !errResp.Result.IsError || !strings.Contains(errResp.Result.Content[0].Text, "session not running") {

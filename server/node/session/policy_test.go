@@ -47,6 +47,14 @@ func TestResolveDelegationMode(t *testing.T) {
 	if got := ResolveDelegationMode(codex, "workspace-write", "read-only", "claude", "bypassPermissions"); got != "workspace-write" {
 		t.Fatalf("explicit = %q, want workspace-write", got)
 	}
+	// Safety regression: Claude dontAsk (deny-unapproved) must map to cautious, NOT full-auto.
+	if got := ResolveDelegationMode(codex, "", "", "claude", "dontAsk"); got != "read-only" {
+		t.Fatalf("dontAsk = %q, want read-only", got)
+	}
+	// Codex full-access maps to Claude bypassPermissions.
+	if got := ResolveDelegationMode(claude, "", "", "codex", "full-access"); got != "bypassPermissions" {
+		t.Fatalf("full-access = %q, want bypassPermissions", got)
+	}
 }
 
 func TestRewriteDelegationMentions(t *testing.T) {
@@ -67,5 +75,11 @@ func TestRewriteDelegationMentions(t *testing.T) {
 	}
 	if strings.Contains(got, "molchuan-delegate://") {
 		t.Fatalf("raw chip URL should be stripped: %q", got)
+	}
+
+	// Cross-node #node/agent works even when target agent is not installed on the local node.
+	remoteGot := RewriteDelegationMentions("让 #gpu-box/codex 跑一下基准测试", map[string]bool{"claude": true})
+	if !strings.Contains(remoteGot, "agent=codex --node gpu-box") {
+		t.Fatalf("remote plain mention missed: %q", remoteGot)
 	}
 }

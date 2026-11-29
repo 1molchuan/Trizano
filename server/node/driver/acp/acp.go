@@ -3,17 +3,20 @@
 package acp
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"net/url"
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -35,18 +38,44 @@ import (
 
 // Agent is how to launch one ACP agent.
 type Agent struct {
-	ID      string
-	Title   string
-	Command string
-	Args    []string
+	ID       string
+	Title    string
+	Command  string
+	Args     []string
+	Env      []string // extra KEY=VALUE or -KEY (scrub) entries for live sessions & probes
+	ProbeEnv []string // extra KEY=VALUE entries used only during background probes
 }
 
 // Agents are the ACP agents a node offers when their CLI is installed.
 var Agents = []Agent{
-	{ID: "antigravity", Title: "Antigravity", Command: "agy", Args: []string{"acp"}},
-	{ID: "gemini", Title: "Gemini CLI", Command: "gemini", Args: []string{"--acp"}},
-	{ID: "opencode", Title: "OpenCode", Command: "opencode", Args: []string{"acp"}},
-	{ID: "copilot", Title: "GitHub Copilot", Command: "copilot", Args: []string{"--acp"}},
+	{
+		ID:      "antigravity",
+		Title:   "Antigravity",
+		Command: "agy",
+		Args:    []string{"acp"},
+		Env:     []string{"AGY_CLI_DISABLE_AUTO_UPDATE=true"},
+	},
+	{
+		ID:       "gemini",
+		Title:    "Gemini CLI",
+		Command:  "gemini",
+		Args:     []string{"--acp"},
+		ProbeEnv: []string{"NO_BROWSER=true"},
+	},
+	{
+		ID:      "opencode",
+		Title:   "OpenCode",
+		Command: "opencode",
+		Args:    []string{"acp"},
+		Env:     []string{"OPENCODE_CLIENT=acp", "OPENCODE_ENABLE_QUESTION_TOOL=false"},
+	},
+	{
+		ID:      "copilot",
+		Title:   "GitHub Copilot",
+		Command: "copilot",
+		Args:    []string{"--acp"},
+		Env:     []string{"-COPILOT_ALLOW_ALL"},
+	},
 }
 
 type Driver struct {
@@ -80,11 +109,13 @@ func (d *Driver) Agent(ctx context.Context) *nodev1.Agent {
 func (d *Driver) Interactive() []string { return []string{d.agent.Command} }
 
 func (d *Driver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, error) {
-	p, err := proc.StartWithEnv(spec.Cwd, spec.Env, d.agent.Command, d.agent.Args...)
+	env := append(append([]string(nil), d.agent.Env...), spec.Env...)
+	p, err := proc.StartWithEnv(spec.Cwd, env, d.agent.Command, d.agent.Args...)
 	if err != nil {
 		return nil, err
 	}
 	c := newConn(p, p.Exited(), spec)
+	c.agentID = d.agent.ID
 	c.agentTitle = d.agent.Title
 	c.p = p
 	go c.run()
@@ -98,11 +129,13 @@ const handshakeTimeout = 60 * time.Second
 
 type pendingRequest struct {
 	id     json.RawMessage
+	item   *nodev1.Item
 	reply  func(prompt *nodev1.Prompt, option string) (any, error)
 	cancel func() any
 }
 
 type conn struct {
+	agentID    string
 	agentTitle string
 	p          *proc.Process
 	peer       *rpc.Peer
@@ -117,21 +150,24 @@ type conn struct {
 	readyErr error
 	failed   atomic.Pointer[error]
 	// loading is set while session/load replays history the session already has.
-	loading    atomic.Bool
-	sessionID  string             // written before ready is closed
-	promptCaps promptCapabilities // written before ready is closed
+	loading         atomic.Bool
+	sessionID       string             // written before ready is closed
+	promptCaps      promptCapabilities // written before ready is closed
+	hasSessionClose bool               // written before ready is closed
+	resumed         bool               // written before ready is closed
 
-	mu       sync.Mutex
-	pending  map[string]pendingRequest // prompt item id → pending request
-	stream   *stream
+	mu      sync.Mutex
+	pending map[string]pendingRequest // prompt item id → pending request
+	stream  *stream
 	// What the conversation runs with, as the agent last told.
-	modelConfig string // id of the config option choosing the model, if the agent has one
-	modeConfig  string // id of the config option choosing the mode, if the agent has one
-	booleans    map[string]bool
-	model       string
-	mode        string
-	values      map[string]string // config option id → current value
-	cost        float64           // US dollars the session has cost so far
+	modelConfig     string // id of the config option choosing the model, if the agent has one
+	modeConfig      string // id of the config option choosing the mode, if the agent has one
+	booleans        map[string]bool
+	model           string
+	mode            string
+	values          map[string]string // config option id → current value
+	cost            float64           // US dollars the session has cost so far
+	costInitialized bool
 
 	// planID names the plan item of the current turn.
 	planID atomic.Pointer[string]
@@ -226,19 +262,40 @@ func initialize(ctx context.Context, peer *rpc.Peer, caps clientCapabilities) (i
 func (c *conn) openSession(ctx context.Context) error {
 	init, err := initialize(ctx, c.peer, clientCapabilities{
 		Elicitation: &elicitationCapabilities{Form: &struct{}{}},
+		Session: &sessionClientCapabilities{
+			ConfigOptions: &configOptionsCapabilities{Boolean: &struct{}{}},
+		},
 	})
 	if err != nil {
 		return err
 	}
 	c.promptCaps = init.AgentCapabilities.PromptCapabilities
+	c.hasSessionClose = init.AgentCapabilities.SessionCapabilities.Close != nil
 	var setup sessionSetup
 	var raw json.RawMessage
 	switch {
+	case c.spec.Resume != "" && init.AgentCapabilities.SessionCapabilities.Resume != nil:
+		raw, err = c.peer.CallContext(ctx, "session/resume", loadSessionParams{SessionID: c.spec.Resume, Cwd: c.spec.Cwd, McpServers: []any{}})
+		if err != nil {
+			slog.Warn("acp session/resume failed, falling back to session/new", "agent", c.agentID, "err", err)
+			c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, "无法恢复之前的对话，已开始新的对话："+err.Error()))
+			raw, err = c.peer.CallContext(ctx, "session/new", newSessionParams{Cwd: c.spec.Cwd, McpServers: []any{}})
+		} else {
+			setup.SessionID = c.spec.Resume
+			c.resumed = true
+		}
 	case c.spec.Resume != "" && init.AgentCapabilities.LoadSession:
 		c.loading.Store(true)
 		raw, err = c.peer.CallContext(ctx, "session/load", loadSessionParams{SessionID: c.spec.Resume, Cwd: c.spec.Cwd, McpServers: []any{}})
 		c.loading.Store(false)
-		setup.SessionID = c.spec.Resume
+		if err != nil {
+			slog.Warn("acp session/load failed, falling back to session/new", "agent", c.agentID, "err", err)
+			c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, "无法恢复之前的对话，已开始新的对话："+err.Error()))
+			raw, err = c.peer.CallContext(ctx, "session/new", newSessionParams{Cwd: c.spec.Cwd, McpServers: []any{}})
+		} else {
+			setup.SessionID = c.spec.Resume
+			c.resumed = true
+		}
 	default:
 		if c.spec.Resume != "" {
 			c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, "这个智能体不能恢复之前的对话，已开始新的对话"))
@@ -254,15 +311,34 @@ func (c *conn) openSession(ctx context.Context) error {
 	if setup.SessionID == "" {
 		setup.SessionID = c.spec.Resume
 	}
+	if setup.SessionID == "" {
+		return errors.New("open session: agent returned empty sessionId")
+	}
+	c.mu.Lock()
 	c.sessionID = setup.SessionID
+	c.mu.Unlock()
 	c.updateConfig(setup.ConfigOptions, setup.Modes, setup.Models)
-	return c.apply(ctx, c.spec.Settings)
+	if err := c.apply(ctx, c.spec.Settings); err != nil {
+		slog.Warn("acp initial apply partial failure", "agent", c.agentID, "err", err)
+	}
+	return nil
 }
 
 // learnConfig records what the agent offers and runs with; c.mu is held.
 func (c *conn) learnConfig(config []configOption, legacyModes *modeState, legacyModels *modelState) (driver.Catalog, driver.Selection) {
 	o := parseOffer(config, legacyModes, legacyModels)
-	c.modelConfig, c.modeConfig, c.booleans, c.values = o.modelConfig, o.modeConfig, o.booleans, o.selection.Options
+	if o.modelConfig != "" || legacyModels != nil {
+		c.modelConfig = o.modelConfig
+	}
+	if o.modeConfig != "" || legacyModes != nil {
+		c.modeConfig = o.modeConfig
+	}
+	if len(o.booleans) > 0 || len(config) > 0 {
+		c.booleans = o.booleans
+	}
+	if len(o.selection.Options) > 0 || len(config) > 0 {
+		c.values = o.selection.Options
+	}
 	if o.selection.Model != "" {
 		c.model = o.selection.Model
 	}
@@ -363,7 +439,10 @@ func (c *conn) setConfig(ctx context.Context, id, value string) error {
 	if err := json.Unmarshal(raw, &res); err != nil {
 		return err
 	}
-	c.updateConfig(res.ConfigOptions, nil, nil)
+	// Some agents reply {} and push the updated options via config_option_update.
+	if res.ConfigOptions != nil {
+		c.updateConfig(res.ConfigOptions, nil, nil)
+	}
 	return nil
 }
 
@@ -375,17 +454,28 @@ var acpImageTypes = map[string]bool{
 	"image/bmp":  true,
 }
 
+var agyImageTypes = map[string]bool{
+	"image/png":  true,
+	"image/jpeg": true,
+	"image/webp": true,
+	"image/bmp":  true,
+}
+
 const maxEmbeddedTextBytes = 256 << 10
 
 func (c *conn) buildPrompt(in driver.Input) []any {
 	if len(in.Attachments) == 0 {
 		return []any{textBlock{Type: "text", Text: in.Text}}
 	}
+	allowedImages := acpImageTypes
+	if c.agentID == "antigravity" {
+		allowedImages = agyImageTypes
+	}
 	var media []any
 	var pathOnly []driver.Attachment
 	for _, a := range in.Attachments {
 		if c.promptCaps.Image {
-			if mime, data, ok := driver.ReadImageBase64(a, acpImageTypes); ok {
+			if mime, data, ok := driver.ReadImageBase64(a, allowedImages); ok {
 				media = append(media, imageBlock{Type: "image", Data: data, MimeType: mime})
 				continue
 			}
@@ -412,7 +502,7 @@ func (c *conn) buildPrompt(in driver.Input) []any {
 }
 
 func readSmallText(a driver.Attachment) (string, bool) {
-	if a.Size <= 0 || a.Size > maxEmbeddedTextBytes {
+	if a.Size > maxEmbeddedTextBytes {
 		return "", false
 	}
 	f, err := os.Open(a.Path)
@@ -421,14 +511,10 @@ func readSmallText(a driver.Attachment) (string, bool) {
 	}
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, maxEmbeddedTextBytes+1))
-	if err != nil || int64(len(data)) > maxEmbeddedTextBytes || bytesHasNul(data) || !utf8.Valid(data) {
+	if err != nil || len(data) == 0 || int64(len(data)) > maxEmbeddedTextBytes || bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) {
 		return "", false
 	}
 	return string(data), true
-}
-
-func bytesHasNul(b []byte) bool {
-	return strings.IndexByte(string(b), 0) >= 0
 }
 
 func (c *conn) Send(in driver.Input) error {
@@ -441,18 +527,32 @@ func (c *conn) Send(in driver.Input) error {
 		c.planID.Store(&planID)
 		c.mu.Lock()
 		spent := c.cost
+		hadCost := c.costInitialized
 		c.mu.Unlock()
 		raw, err := c.peer.Call("session/prompt", promptParams{SessionID: c.sessionID, Prompt: c.buildPrompt(in)})
 		c.endStream()
+		c.cancelAllPending(false)
 		c.mu.Lock()
-		usage := driver.Usage{CostUSD: c.cost - spent}
+		var costDelta float64
+		if c.costInitialized {
+			if !hadCost && c.resumed {
+				// First cost sample on a resumed session includes prior history; seed baseline only.
+				costDelta = 0
+			} else {
+				costDelta = max(c.cost-spent, 0)
+			}
+		}
+		usage := driver.Usage{CostUSD: costDelta}
 		c.mu.Unlock()
 		if err != nil {
 			c.emit(driver.TurnEnded{Err: err, Usage: usage})
 			return
 		}
 		var res promptResult
-		json.Unmarshal(raw, &res)
+		if uerr := json.Unmarshal(raw, &res); uerr != nil {
+			c.emit(driver.TurnEnded{Err: fmt.Errorf("invalid prompt result: %w", uerr), Usage: usage})
+			return
+		}
 		if res.Usage != nil {
 			usage.InputTokens = res.Usage.InputTokens
 			usage.OutputTokens = res.Usage.OutputTokens
@@ -479,6 +579,28 @@ func stopError(reason string) error {
 	}
 }
 
+// cancelAllPending settles every still-pending permission/elicitation request as cancelled.
+func (c *conn) cancelAllPending(emitCanceled bool) error {
+	c.mu.Lock()
+	pending := c.pending
+	c.pending = make(map[string]pendingRequest)
+	c.mu.Unlock()
+	var firstErr error
+	for _, req := range pending {
+		if err := c.peer.Reply(req.id, req.cancel()); err != nil && firstErr == nil {
+			firstErr = err
+		}
+		if emitCanceled && req.item != nil {
+			cp := proto.Clone(req.item).(*nodev1.Item)
+			if p := cp.GetPrompt(); p != nil {
+				p.State = nodev1.PromptState_PROMPT_STATE_CANCELED
+			}
+			c.emitItem(cp)
+		}
+	}
+	return firstErr
+}
+
 // Interrupt cancels the turn; ACP has the client settle any open permission
 // or elicitation requests as cancelled. Before the session is open there is
 // no turn to cancel, so it ends the agent instead.
@@ -486,16 +608,9 @@ func (c *conn) Interrupt() error {
 	if !c.opened() {
 		return c.p.Close()
 	}
-	c.mu.Lock()
-	pending := c.pending
-	c.pending = make(map[string]pendingRequest)
-	c.mu.Unlock()
-	for _, req := range pending {
-		if err := c.peer.Reply(req.id, req.cancel()); err != nil {
-			return err
-		}
-	}
-	return c.peer.Notify("session/cancel", sessionParams{SessionID: c.sessionID})
+	replyErr := c.cancelAllPending(false)
+	notifyErr := c.peer.Notify("session/cancel", sessionParams{SessionID: c.sessionID})
+	return errors.Join(replyErr, notifyErr)
 }
 
 func (c *conn) Apply(s driver.Settings) <-chan error {
@@ -511,7 +626,17 @@ func (c *conn) Apply(s driver.Settings) <-chan error {
 	return done
 }
 
-func (c *conn) Close() error { return c.p.Close() }
+func (c *conn) Close() error {
+	if c.opened() {
+		_ = c.cancelAllPending(false)
+		if c.hasSessionClose && c.sessionID != "" {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			_, _ = c.peer.CallContext(ctx, "session/close", sessionParams{SessionID: c.sessionID})
+			cancel()
+		}
+	}
+	return c.p.Close()
+}
 
 func (c *conn) Answer(prompt *nodev1.Item, option, text string) error {
 	c.mu.Lock()
@@ -524,7 +649,12 @@ func (c *conn) Answer(prompt *nodev1.Item, option, text string) error {
 	if err != nil {
 		return err
 	}
+	// Re-check under lock so a concurrent Interrupt() never causes a double JSON-RPC reply.
 	c.mu.Lock()
+	if _, stillPending := c.pending[prompt.Id]; !stillPending {
+		c.mu.Unlock()
+		return fmt.Errorf("prompt %s is no longer pending", prompt.Id)
+	}
 	delete(c.pending, prompt.Id)
 	c.mu.Unlock()
 	return c.peer.Reply(req.id, res)
@@ -542,7 +672,7 @@ func (c *conn) Request(id json.RawMessage, method string, params json.RawMessage
 	switch method {
 	case "session/request_permission":
 		return c.handlePermission(id, params)
-	case "elicitation/create", "session/elicitation":
+	case "elicitation/create", "session/elicitation", "_session/elicitation":
 		return c.handleElicitation(id, method, params)
 	default:
 		return c.peer.ReplyError(id, rpc.MethodNotFound, "1molchuan-code does not handle "+method)
@@ -552,13 +682,18 @@ func (c *conn) Request(id json.RawMessage, method string, params json.RawMessage
 func (c *conn) handlePermission(id json.RawMessage, params json.RawMessage) error {
 	var p permissionParams
 	if err := json.Unmarshal(params, &p); err != nil {
-		return err
+		return c.peer.ReplyError(id, -32602, err.Error())
 	}
 	c.endStream()
 	if strings.HasPrefix(p.ToolCall.ToolCallID, "interaction_") {
 		return c.handleInteractionQuestion(id, &p)
 	}
 	call := c.updateTool(&p.ToolCall)
+	if p.ToolCall.ToolCallID != "" {
+		if toolIt, ok := c.tools[p.ToolCall.ToolCallID]; ok {
+			c.emitItem(toolIt)
+		}
+	}
 	prompt := &nodev1.Prompt{
 		Kind:     nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL,
 		State:    nodev1.PromptState_PROMPT_STATE_PENDING,
@@ -572,7 +707,8 @@ func (c *conn) handlePermission(id json.RawMessage, params json.RawMessage) erro
 	it := &nodev1.Item{Id: "perm-" + rpc.Key(id), Body: &nodev1.Item_Prompt{Prompt: prompt}}
 	c.mu.Lock()
 	c.pending[it.Id] = pendingRequest{
-		id: id,
+		id:   id,
+		item: it,
 		reply: func(_ *nodev1.Prompt, option string) (any, error) {
 			return permissionResult{Outcome: permissionOutcome{Outcome: "selected", OptionID: option}}, nil
 		},
@@ -590,9 +726,14 @@ func (c *conn) handlePermission(id json.RawMessage, params json.RawMessage) erro
 func (c *conn) handleInteractionQuestion(id json.RawMessage, p *permissionParams) error {
 	q := &nodev1.PromptQuestion{Question: firstNonEmpty(deref(p.ToolCall.Title), "请选择")}
 	optionByLabel := make(map[string]string, len(p.Options))
+	optionByID := make(map[string]bool, len(p.Options))
 	for _, o := range p.Options {
-		q.Choices = append(q.Choices, &nodev1.PromptChoice{Label: o.Name})
-		optionByLabel[o.Name] = o.OptionID
+		label := firstNonEmpty(o.Name, o.OptionID)
+		q.Choices = append(q.Choices, &nodev1.PromptChoice{Label: label})
+		if _, dup := optionByLabel[label]; !dup {
+			optionByLabel[label] = o.OptionID
+		}
+		optionByID[o.OptionID] = true
 	}
 	prompt := &nodev1.Prompt{
 		Kind:     nodev1.PromptKind_PROMPT_KIND_QUESTION,
@@ -608,7 +749,8 @@ func (c *conn) handleInteractionQuestion(id json.RawMessage, p *permissionParams
 	it := &nodev1.Item{Id: "perm-" + rpc.Key(id), Body: &nodev1.Item_Prompt{Prompt: prompt}}
 	c.mu.Lock()
 	c.pending[it.Id] = pendingRequest{
-		id: id,
+		id:   id,
+		item: it,
 		reply: func(answered *nodev1.Prompt, option string) (any, error) {
 			if option != elicitation.OptionAllow {
 				return permissionResult{Outcome: permissionOutcome{Outcome: "cancelled"}}, nil
@@ -618,6 +760,9 @@ func (c *conn) handleInteractionQuestion(id json.RawMessage, p *permissionParams
 				return nil, errors.New("请选择一个选项")
 			}
 			oid, ok := optionByLabel[ans[0]]
+			if !ok && optionByID[ans[0]] {
+				oid, ok = ans[0], true
+			}
 			if !ok {
 				return nil, errors.New("这个问题只能从给出的选项中选择")
 			}
@@ -639,7 +784,7 @@ func (c *conn) handleElicitation(id json.RawMessage, method string, params json.
 	}
 	c.endStream()
 	wrap := func(res elicitation.Result) any {
-		if method == "session/elicitation" {
+		if method == "session/elicitation" || method == "_session/elicitation" {
 			return legacyElicitationResult{Action: res}
 		}
 		return res
@@ -647,7 +792,8 @@ func (c *conn) handleElicitation(id json.RawMessage, method string, params json.
 	it := &nodev1.Item{Id: "elicit-" + rpc.Key(id), Body: &nodev1.Item_Prompt{Prompt: form.Prompt}}
 	c.mu.Lock()
 	c.pending[it.Id] = pendingRequest{
-		id: id,
+		id:   id,
+		item: it,
 		reply: func(answered *nodev1.Prompt, option string) (any, error) {
 			res, err := form.Reply(answered, option)
 			if err != nil {
@@ -669,36 +815,57 @@ func deref(s *string) string {
 	return *s
 }
 
-// Notification handles session/update, the agent reporting on a turn. Of
-// what session/load replays only the commands count.
+// Notification handles session/update and $/cancel_request. Decode errors are
+// logged and skipped so unexpected agent payloads never kill a live session.
 func (c *conn) Notification(method string, params json.RawMessage) error {
+	if method == "$/cancel_request" {
+		var n cancelRequestNotification
+		if json.Unmarshal(params, &n) == nil && len(n.RequestID) > 0 {
+			c.cancelRequestByID(n.RequestID)
+		}
+		return nil
+	}
 	if method != "session/update" {
 		return nil
 	}
 	var n sessionNotification
 	if err := json.Unmarshal(params, &n); err != nil {
-		return err
+		slog.Debug("acp ignoring malformed session/update", "err", err)
+		return nil
+	}
+	c.mu.Lock()
+	sid := c.sessionID
+	c.mu.Unlock()
+	if n.SessionID != "" && sid != "" && n.SessionID != sid {
+		return nil
 	}
 	var kind updateKind
 	if err := json.Unmarshal(n.Update, &kind); err != nil {
-		return err
-	}
-	if c.loading.Load() && kind.SessionUpdate != "available_commands_update" {
+		slog.Debug("acp ignoring malformed update kind", "err", err)
 		return nil
+	}
+	if c.loading.Load() {
+		switch kind.SessionUpdate {
+		case "available_commands_update", "config_option_update", "current_mode_update", "usage_update":
+		default:
+			return nil
+		}
 	}
 	switch kind.SessionUpdate {
 	case "agent_message_chunk", "agent_thought_chunk":
 		var chunk contentChunk
 		if err := json.Unmarshal(n.Update, &chunk); err != nil {
-			return err
+			slog.Debug("acp ignoring malformed content chunk", "err", err)
+			return nil
 		}
-		if chunk.Content.Type == "text" {
+		if chunk.Content.Type == "text" && chunk.Content.Text != "" {
 			c.appendStream(strings.TrimSuffix(strings.TrimPrefix(kind.SessionUpdate, "agent_"), "_chunk"), chunk.MessageID, chunk.Content.Text)
 		}
 	case "tool_call", "tool_call_update":
 		var u toolCallUpdate
 		if err := json.Unmarshal(n.Update, &u); err != nil {
-			return err
+			slog.Debug("acp ignoring malformed tool_call", "err", err)
+			return nil
 		}
 		c.endStream()
 		c.updateTool(&u)
@@ -706,14 +873,21 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 	case "plan":
 		var u planUpdate
 		if err := json.Unmarshal(n.Update, &u); err != nil {
-			return err
+			slog.Debug("acp ignoring malformed plan", "err", err)
+			return nil
 		}
 		c.endStream()
-		c.emitItem(planItem(*c.planID.Load(), &u))
+		pid := c.planID.Load()
+		if pid == nil {
+			fresh := "plan-" + ids.New()
+			c.planID.CompareAndSwap(nil, &fresh)
+			pid = c.planID.Load()
+		}
+		c.emitItem(planItem(*pid, &u))
 	case "current_mode_update":
 		var u modeUpdate
-		if err := json.Unmarshal(n.Update, &u); err != nil {
-			return err
+		if err := json.Unmarshal(n.Update, &u); err != nil || u.CurrentModeID == "" {
+			return nil
 		}
 		c.mu.Lock()
 		c.mode = u.CurrentModeID
@@ -722,28 +896,52 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 	case "config_option_update":
 		var u configOptionUpdate
 		if err := json.Unmarshal(n.Update, &u); err != nil {
-			return err
+			return nil
 		}
 		c.updateConfig(u.ConfigOptions, nil, nil)
 	case "available_commands_update":
 		var u commandsUpdate
 		if err := json.Unmarshal(n.Update, &u); err != nil {
-			return err
+			return nil
 		}
 		c.emit(driver.Commands{List: slashCommands(&u)})
 	case "usage_update":
 		var u usageUpdate
 		if err := json.Unmarshal(n.Update, &u); err != nil {
-			return err
+			return nil
 		}
-		if u.Cost != nil && u.Cost.Currency == "USD" {
+		if u.Cost != nil && strings.EqualFold(u.Cost.Currency, "USD") {
 			c.mu.Lock()
 			c.cost = u.Cost.Amount
+			c.costInitialized = true
 			c.mu.Unlock()
 		}
-		c.emit(driver.Context{UsedTokens: u.Used, WindowTokens: u.Size})
+		if u.Size > 0 {
+			c.emit(driver.Context{UsedTokens: u.Used, WindowTokens: u.Size})
+		}
 	}
 	return nil
+}
+
+func (c *conn) cancelRequestByID(reqID json.RawMessage) {
+	key := rpc.Key(reqID)
+	var item *nodev1.Item
+	c.mu.Lock()
+	for _, id := range []string{"perm-" + key, "elicit-" + key} {
+		if req, ok := c.pending[id]; ok {
+			delete(c.pending, id)
+			item = req.item
+			break
+		}
+	}
+	c.mu.Unlock()
+	if item != nil {
+		cp := proto.Clone(item).(*nodev1.Item)
+		if p := cp.GetPrompt(); p != nil {
+			p.State = nodev1.PromptState_PROMPT_STATE_CANCELED
+		}
+		c.emitItem(cp)
+	}
 }
 
 // slashCommands maps the commands an agent offers; a client calls one by
@@ -818,37 +1016,131 @@ func (c *conn) updateTool(u *toolCallUpdate) *nodev1.ToolCall {
 	call := it.GetTool()
 	if u.Kind != nil {
 		call.Kind = toolKind(*u.Kind)
-		call.Name = *u.Kind
+		if call.Name == "" {
+			call.Name = *u.Kind
+		}
 	}
-	if u.Name != nil {
+	if u.Name != nil && *u.Name != "" {
 		call.Name = *u.Name
 	}
-	if u.Title != nil {
+	if u.Title != nil && *u.Title != "" {
 		call.Title = *u.Title
+	}
+	if call.Title == "" && len(u.Locations) > 0 && u.Locations[0].Path != "" {
+		call.Title = u.Locations[0].Path
 	}
 	if u.Status != nil {
 		call.Status = toolStatus(*u.Status)
 	}
-	if len(u.RawInput) > 0 {
+	if len(u.RawInput) > 0 && !bytes.Equal(bytes.TrimSpace(u.RawInput), []byte("null")) {
 		call.Input = structOf(u.RawInput)
 		if call.Kind == nodev1.ToolKind_TOOL_KIND_SHELL {
-			var in struct {
-				Command any `json:"command"`
+			var in map[string]any
+			if json.Unmarshal(u.RawInput, &in) == nil {
+				cmd := firstPresent(in, "command", "CommandLine", "command_line", "commandLine")
+				cwd, _ := firstPresent(in, "cwd", "Cwd", "WorkingDirectory", "working_dir").(string)
+				sh := call.GetShell()
+				if sh == nil {
+					sh = &nodev1.ShellDetail{}
+					call.Detail = &nodev1.ToolCall_Shell{Shell: sh}
+				}
+				sh.Command = commandText(cmd, call.Title)
+				if cwd != "" {
+					sh.Cwd = cwd
+				}
 			}
-			json.Unmarshal(u.RawInput, &in)
-			call.Detail = &nodev1.ToolCall_Shell{Shell: &nodev1.ShellDetail{Command: commandText(in.Command, call.Title)}}
 		}
 	}
 	if u.Content != nil {
 		applyContent(call, *u.Content)
 	}
-	if call.Output == "" && len(u.RawOutput) > 0 && string(u.RawOutput) != "null" {
-		call.Output = rawText(u.RawOutput)
+	if len(u.RawOutput) > 0 && !bytes.Equal(bytes.TrimSpace(u.RawOutput), []byte("null")) {
+		applyRawOutput(call, u.RawOutput, u.Content != nil)
 	}
 	return call
 }
 
-// applyContent replaces the call's output and file changes with content.
+func firstPresent(m map[string]any, keys ...string) any {
+	for _, k := range keys {
+		if v, ok := m[k]; ok && v != nil {
+			if s, isStr := v.(string); isStr && s == "" {
+				continue
+			}
+			return v
+		}
+	}
+	return nil
+}
+
+func applyRawOutput(call *nodev1.ToolCall, raw json.RawMessage, hadContent bool) {
+	var obj map[string]any
+	if json.Unmarshal(raw, &obj) == nil {
+		if call.Kind == nodev1.ToolKind_TOOL_KIND_SHELL {
+			if code, ok := extractExitCode(obj); ok {
+				sh := call.GetShell()
+				if sh == nil {
+					sh = &nodev1.ShellDetail{Command: call.Title}
+					call.Detail = &nodev1.ToolCall_Shell{Shell: sh}
+				}
+				sh.ExitCode = &code
+			}
+		}
+		if !hadContent {
+			if text := extractStructuredOutput(obj); text != "" {
+				call.Output = text
+				return
+			}
+		}
+	}
+	if !hadContent && call.Output == "" {
+		call.Output = rawText(raw)
+	}
+}
+
+func extractExitCode(obj map[string]any) (int32, bool) {
+	for _, k := range []string{"exitCode", "exit_code", "exit"} {
+		if n, ok := asInt32(obj[k]); ok {
+			return n, true
+		}
+	}
+	if meta, ok := obj["metadata"].(map[string]any); ok {
+		for _, k := range []string{"exit", "exitCode", "exit_code"} {
+			if n, ok := asInt32(meta[k]); ok {
+				return n, true
+			}
+		}
+	}
+	return 0, false
+}
+
+func extractStructuredOutput(obj map[string]any) string {
+	for _, k := range []string{"combinedOutput", "combined_output", "output", "stdout"} {
+		if s, ok := obj[k].(string); ok && s != "" {
+			return s
+		}
+	}
+	if meta, ok := obj["metadata"].(map[string]any); ok {
+		if s, ok := meta["output"].(string); ok && s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+func asInt32(v any) (int32, bool) {
+	switch n := v.(type) {
+	case float64:
+		return int32(n), true
+	case string:
+		i, err := strconv.ParseInt(strings.TrimSpace(n), 10, 32)
+		if err == nil {
+			return int32(i), true
+		}
+	}
+	return 0, false
+}
+
+// applyContent merges the call's output and file changes with content.
 func applyContent(call *nodev1.ToolCall, content []toolContent) {
 	var out []string
 	var changes []*nodev1.FileChange
@@ -870,7 +1162,9 @@ func applyContent(call *nodev1.ToolCall, content []toolContent) {
 			changes = append(changes, change)
 		}
 	}
-	call.Output = strings.Join(out, "\n")
+	if len(out) > 0 {
+		call.Output = strings.Join(out, "\n")
+	}
 	if len(changes) > 0 {
 		call.Detail = &nodev1.ToolCall_FileChanges{FileChanges: &nodev1.FileChangesDetail{Changes: changes}}
 	}
@@ -932,6 +1226,8 @@ func toolStatus(status string) nodev1.ToolStatus {
 		return nodev1.ToolStatus_TOOL_STATUS_COMPLETED
 	case "failed":
 		return nodev1.ToolStatus_TOOL_STATUS_FAILED
+	case "cancelled", "canceled":
+		return nodev1.ToolStatus_TOOL_STATUS_CANCELED
 	default:
 		return nodev1.ToolStatus_TOOL_STATUS_RUNNING
 	}
@@ -941,7 +1237,7 @@ func optionKind(kind string) nodev1.PromptOptionKind {
 	switch kind {
 	case "allow_once":
 		return nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE
-	case "allow_always":
+	case "allow_always", "allow_session":
 		return nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ALWAYS
 	case "reject_once", "reject_always":
 		return nodev1.PromptOptionKind_PROMPT_OPTION_KIND_DENY

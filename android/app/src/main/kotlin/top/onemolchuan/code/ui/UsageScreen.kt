@@ -2,6 +2,7 @@ package top.onemolchuan.code.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -42,10 +44,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.connectrpc.getOrThrow
 import com.google.protobuf.Timestamp
+import kotlinx.coroutines.CancellationException
+import molchuan.hub.v1.DailyUsage
 import molchuan.hub.v1.GetUsageSummaryResponse
 import molchuan.hub.v1.UsageBucket
 import molchuan.hub.v1.getUsageSummaryRequest
 import top.onemolchuan.code.net.Hub
+import kotlin.math.roundToInt
 
 private enum class UsageRange(val label: String, val durationMs: Long?) {
     DAY("24小时", 24L * 3600_000L),
@@ -61,11 +66,11 @@ fun UsageScreen(hub: Hub, nav: Nav) {
     var summary by remember { mutableStateOf<GetUsageSummaryResponse?>(null) }
     var loading by remember { mutableStateOf(true) }
     var reloadNonce by remember { mutableStateOf(0) }
-    val attempt = rememberAttempt()
+    val snackbar = LocalSnackbar.current
 
     LaunchedEffect(range, reloadNonce) {
         loading = true
-        attempt("无法加载用量统计") {
+        try {
             val sinceTs = range.durationMs?.let { dur ->
                 val ms = System.currentTimeMillis() - dur
                 Timestamp.newBuilder().setSeconds(ms / 1000L).setNanos(((ms % 1000L) * 1_000_000L).toInt()).build()
@@ -73,8 +78,13 @@ fun UsageScreen(hub: Hub, nav: Nav) {
             summary = hub.usage.getUsageSummary(getUsageSummaryRequest {
                 if (sinceTs != null) since = sinceTs
             }).getOrThrow()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            snackbar.showSnackbar("无法加载用量统计：${reason(e)}")
+        } finally {
+            loading = false
         }
-        loading = false
     }
 
     Scaffold(
@@ -100,7 +110,10 @@ fun UsageScreen(hub: Hub, nav: Nav) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "ranges") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     for (r in UsageRange.entries) {
                         FilterChip(
                             selected = r == range,
@@ -151,7 +164,7 @@ fun UsageScreen(hub: Hub, nav: Nav) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             UsageKpiCard(
                                 "缓存命中",
-                                "${(data.cacheHitRate * 100).toInt()}%",
+                                "${(data.cacheHitRate * 100.0).roundToInt()}%",
                                 "命中 ${formatUsageTokens(data.totalCacheReadTokens)}",
                                 Modifier.weight(1f),
                             )
@@ -162,6 +175,12 @@ fun UsageScreen(hub: Hub, nav: Nav) {
                                 Modifier.weight(1f),
                             )
                         }
+                    }
+                }
+
+                if (data.byDayList.isNotEmpty()) {
+                    item(key = "days") {
+                        UsageDailyCard(data.byDayList, data.totalCostUsd > 0)
                     }
                 }
 
@@ -237,6 +256,33 @@ private fun UsageSectionCard(title: String, content: @Composable () -> Unit) {
     ) {
         Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         content()
+    }
+}
+
+@Composable
+private fun UsageDailyCard(days: List<DailyUsage>, byCost: Boolean) {
+    UsageSectionCard("每日趋势") {
+        val recent = days.takeLast(14)
+        val maxVal = recent.maxOf {
+            if (byCost) it.costUsd else (it.inputTokens + it.outputTokens).toDouble()
+        }.coerceAtLeast(0.0001)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (d in recent.asReversed()) {
+                val basis = if (byCost) d.costUsd else (d.inputTokens + d.outputTokens).toDouble()
+                val frac = (basis / maxVal).toFloat().coerceIn(0.04f, 1f)
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(d.date.removePrefix(d.date.substringBefore('-') + "-"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
+                        Muted("${d.turns} 轮 · ${formatUsageTokens(d.inputTokens + d.outputTokens)}", Modifier.weight(1f))
+                        Text(formatUsageUsd(d.costUsd), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                    }
+                    LinearProgressIndicator(
+                        progress = { frac },
+                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+                    )
+                }
+            }
+        }
     }
 }
 

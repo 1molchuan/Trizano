@@ -3,11 +3,12 @@ import { useMemo } from "react";
 import { useSetting } from "~/lib/settings";
 import { useAppStore } from "~/state/store";
 
-import { allSessions, matchesQuery, shelves, type Placed } from "./model";
+import { allSessions, matchesQuery, shelves, type DelegationIndex, type Placed } from "./model";
 import { SessionRow } from "./SessionRow";
+import { SessionTreeBranch } from "./WorkspaceFolder";
 
 /** The groups above the machines: pinned sessions, then those working or waiting, from every machine. */
-export function SessionShelves({ query }: { query: string }) {
+export function SessionShelves({ query, delegation }: { query: string; delegation: DelegationIndex }) {
   const nodes = useAppStore((s) => s.nodes);
   const nodeOrder = useAppStore((s) => s.nodeOrder);
   const sort = useSetting("sessionSort");
@@ -18,13 +19,23 @@ export function SessionShelves({ query }: { query: string }) {
   }, [nodes, nodeOrder, sort, runningShelf, query]);
   return (
     <>
-      <Shelf title="置顶" sessions={pinned} />
+      <Shelf title="置顶" sessions={pinned} delegation={delegation} searching={query !== ""} />
       <Shelf title="进行中" sessions={running} />
     </>
   );
 }
 
-function Shelf({ title, sessions }: { title: string; sessions: Placed[] }) {
+function Shelf({
+  title,
+  sessions,
+  delegation,
+  searching = false,
+}: {
+  title: string;
+  sessions: Placed[];
+  delegation?: DelegationIndex;
+  searching?: boolean;
+}) {
   if (sessions.length === 0) return null;
   return (
     <section className="flex flex-col gap-0.5" aria-label={title}>
@@ -32,9 +43,22 @@ function Shelf({ title, sessions }: { title: string; sessions: Placed[] }) {
         {title}
       </h2>
       <ul className="flex flex-col gap-px">
-        {sessions.map((p) => (
-          <SessionRow key={`${p.nodeId}/${p.session.name}`} nodeId={p.nodeId} session={p.session} place />
-        ))}
+        {sessions.map((p) =>
+          delegation ? (
+            <SessionTreeBranch
+              key={`${p.nodeId}/${p.session.name}`}
+              placed={p}
+              parentNodeId={p.nodeId}
+              delegation={delegation}
+              depth={0}
+              isLastChild={false}
+              searching={searching}
+              place
+            />
+          ) : (
+            <SessionRow key={`${p.nodeId}/${p.session.name}`} nodeId={p.nodeId} session={p.session} place />
+          ),
+        )}
       </ul>
     </section>
   );

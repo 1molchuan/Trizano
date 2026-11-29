@@ -61,6 +61,7 @@ import kotlinx.coroutines.withContext
 import molchuan.node.v1.Attachment
 import molchuan.node.v1.FileChangeKind
 import molchuan.node.v1.Item
+import molchuan.node.v1.NoticeLevel
 import molchuan.node.v1.Prompt
 import molchuan.node.v1.PromptOption
 import molchuan.node.v1.PromptOptionKind
@@ -69,6 +70,8 @@ import molchuan.node.v1.SessionHandoff
 import molchuan.node.v1.TodoState
 import molchuan.node.v1.ToolCall
 import molchuan.node.v1.ToolStatus
+import molchuan.node.v1.TurnEnd
+import molchuan.node.v1.TurnOutcome
 import molchuan.node.v1.UserMessage
 import molchuan.node.v1.WatchCallback
 import molchuan.node.v1.WatchOutcome
@@ -106,7 +109,15 @@ fun TimelineItem(
                 }
             }
         }
-        Item.BodyCase.NOTICE -> Muted(item.notice.text)
+        Item.BodyCase.NOTICE -> {
+            val color = when (item.notice.level) {
+                NoticeLevel.NOTICE_LEVEL_ERROR -> MaterialTheme.colorScheme.error
+                NoticeLevel.NOTICE_LEVEL_WARNING -> LocalExtra.current.warning
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            Text(item.notice.text, style = MaterialTheme.typography.bodySmall, color = color)
+        }
+        Item.BodyCase.TURN_END -> TurnEndLine(item.turnEnd)
         else -> {}
     }
 }
@@ -200,7 +211,7 @@ private fun UserBubble(
         }
         if (user.text.isNotBlank()) {
             Text(
-                user.text,
+                formatDelegationText(user.text),
                 Modifier.widthIn(max = 320.dp)
                     .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(18.dp))
                     .padding(horizontal = 14.dp, vertical = 9.dp),
@@ -502,11 +513,51 @@ private fun QuestionForm(prompt: Prompt, answer: (PromptOption, List<List<String
             )
         }
     }
-    val submit = prompt.optionsList.first { it.kind == PromptOptionKind.PROMPT_OPTION_KIND_ALLOW_ONCE }
-    val decline = prompt.optionsList.first { it.kind == PromptOptionKind.PROMPT_OPTION_KIND_DENY }
+    val submit = prompt.optionsList.firstOrNull { it.kind == PromptOptionKind.PROMPT_OPTION_KIND_ALLOW_ONCE }
+        ?: prompt.optionsList.firstOrNull { it.kind != PromptOptionKind.PROMPT_OPTION_KIND_DENY }
+    val decline = prompt.optionsList.firstOrNull { it.kind == PromptOptionKind.PROMPT_OPTION_KIND_DENY }
     val ready = prompt.questionsList.indices.all { i -> prompt.questionsList[i].optional || answers[i].isNotEmpty() }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = { answer(submit, answers) }, enabled = ready) { Text(submit.label) }
-        OutlinedButton(onClick = { answer(decline, emptyList()) }) { Text(decline.label) }
+        if (submit != null) {
+            Button(onClick = { answer(submit, answers) }, enabled = ready) { Text(submit.label) }
+        }
+        if (decline != null) {
+            OutlinedButton(onClick = { answer(decline, emptyList()) }) { Text(decline.label) }
+        }
     }
+}
+
+private val DELEGATE_LINK_RE = Regex("""\[([^\]]+)]\(molchuan-delegate://[^)]+\)""")
+private val SESSION_LINK_RE = Regex("""\[([^\]]+)]\(molchuan-session://[^)]+\)""")
+
+private fun formatDelegationText(raw: String): String = raw
+    .replace(DELEGATE_LINK_RE) { m ->
+        val label = m.groupValues[1]
+        if (label.startsWith("#")) label else "#$label"
+    }
+    .replace(SESSION_LINK_RE) { m ->
+        val label = m.groupValues[1]
+        if (label.startsWith("@")) label else "@$label"
+    }
+
+@Composable
+private fun TurnEndLine(end: TurnEnd) {
+    val secs = if (end.hasDuration()) end.duration.seconds else 0L
+    val durText = when {
+        secs >= 3600 -> "${secs / 3600}小时${(secs % 3600) / 60}分"
+        secs >= 60 -> "${secs / 60}分${secs % 60}秒"
+        secs > 0 -> "${secs}秒"
+        else -> ""
+    }
+    val parts = buildList {
+        when (end.outcome) {
+            TurnOutcome.TURN_OUTCOME_INTERRUPTED -> add(if (durText.isNotEmpty()) "已在 $durText 后停止" else "已停止")
+            TurnOutcome.TURN_OUTCOME_FAILED -> add(if (durText.isNotEmpty()) "失败（$durText）" else "失败")
+            else -> if (durText.isNotEmpty()) add("已工作 $durText")
+        }
+        if (end.outputTokensPerSec > 0) add("%.1f tok/s".format(end.outputTokensPerSec))
+        if (end.costUsd > 0) add(if (end.costUsd < 0.01) "$%.4f".format(end.costUsd) else "$%.2f".format(end.costUsd))
+    }
+    if (parts.isEmpty()) return
+    Muted(parts.joinToString(" · "), Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
 }

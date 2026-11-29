@@ -1,7 +1,9 @@
 package top.onemolchuan.code
 
 import android.app.Application
+import android.util.Log
 import androidx.fragment.app.FragmentActivity
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,7 +28,11 @@ class MolchuanApp : Application() {
     /** A session a notification asked to open, as node id and session name. */
     val opening = MutableStateFlow<Pair<String, String>?>(null)
 
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val uncaughtHandler = CoroutineExceptionHandler { _, throwable ->
+        Log.e("MolchuanApp", "Uncaught coroutine exception", throwable)
+    }
+
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + uncaughtHandler)
 
     val account by lazy { Account(SecureStore(this), DeviceKey { activity }) }
 

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
@@ -158,15 +159,14 @@ func aggregateUsage(batches []nodeUsageBatch, custom []pricing.Price) *hubv1.Get
 		}
 		for _, rec := range batch.records {
 			cost := rec.CostUsd
+			customApplied := false
 			if len(custom) > 0 {
-				if est := pricing.EstimateUSD(rec.Model, rec.InputTokens, rec.OutputTokens, rec.CacheReadTokens, rec.CacheWriteTokens, custom); est > 0 {
-					// Apply custom price overrides when a custom rule matches the model.
-					if p, ok := pricing.Lookup(rec.Model, custom); ok && p.Custom {
-						cost = est
-					}
+				if p, ok := pricing.Lookup(rec.Model, custom); ok && p.Custom {
+					cost = pricing.EstimateUSD(rec.Model, rec.InputTokens, rec.OutputTokens, rec.CacheReadTokens, rec.CacheWriteTokens, custom)
+					customApplied = true
 				}
 			}
-			if cost == 0 && (rec.InputTokens > 0 || rec.OutputTokens > 0) {
+			if !customApplied && cost == 0 && (rec.InputTokens > 0 || rec.OutputTokens > 0) {
 				cost = pricing.EstimateUSD(rec.Model, rec.InputTokens, rec.OutputTokens, rec.CacheReadTokens, rec.CacheWriteTokens, custom)
 			}
 
@@ -188,7 +188,7 @@ func aggregateUsage(batches []nodeUsageBatch, custom []pricing.Price) *hubv1.Get
 			addBucket(byNode, batch.nodeID, batch.nodeTitle, rec, cost)
 
 			if rec.CreateTime != nil {
-				day := rec.CreateTime.AsTime().Format("2006-01-02")
+				day := rec.CreateTime.AsTime().In(time.Local).Format("2006-01-02")
 				d, ok := byDay[day]
 				if !ok {
 					d = &hubv1.DailyUsage{Date: day}

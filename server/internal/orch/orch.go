@@ -225,6 +225,11 @@ type WatchRecord struct {
 	LastError     string `json:"lastError,omitempty"`
 }
 
+type ThreadWatchesRequest struct {
+	CallerNodeID  string `json:"callerNodeId,omitempty"`
+	CallerSession string `json:"callerSession,omitempty"`
+}
+
 type ThreadWatchesResponse struct {
 	Watches []WatchRecord `json:"watches"`
 }

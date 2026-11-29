@@ -44,6 +44,14 @@ func main() {
 	state.model = firstNonEmpty(flag("--model"), "default")
 	state.mode = firstNonEmpty(flag("--permission-mode"), "default")
 	state.fast = flag("--fast-mode") == "on"
+	if raw := flag("--settings"); raw != "" {
+		var s struct {
+			FastMode *bool `json:"fastMode"`
+		}
+		if json.Unmarshal([]byte(raw), &s) == nil && s.FastMode != nil {
+			state.fast = *s.FastMode
+		}
+	}
 	state.bypass = slices.Contains(os.Args, "--allow-dangerously-skip-permissions")
 
 	in := bufio.NewScanner(os.Stdin)

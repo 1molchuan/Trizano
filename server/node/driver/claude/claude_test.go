@@ -592,3 +592,61 @@ func TestSendWithAttachments(t *testing.T) {
 		t.Errorf("text block %#v", txt)
 	}
 }
+
+func TestProtocolHardening(t *testing.T) {
+	f := newFake()
+	c := newConn(f, driver.Settings{Model: "default", Mode: "default"})
+	c.resumed = true
+
+	// 1. Subagent result (parent_tool_use_id != nil) must not end the root turn.
+	events := feed(t, c,
+		[]byte(`{"type":"result","subtype":"success","parent_tool_use_id":"toolu_sub","total_cost_usd":9.99}`),
+		[]byte(`{"type":"result","subtype":"success","origin":{"kind":"task-notification"},"total_cost_usd":9.99}`),
+	)
+	if len(events) != 0 {
+		t.Fatalf("subagent/task-notification result emitted %#v", events)
+	}
+
+	// 2. Resumed turn 1 seeds cumulative total_cost_usd instead of billing history.
+	events = feed(t, c,
+		[]byte(`{"type":"result","subtype":"success","total_cost_usd":4.50,"usage":{"input_tokens":100,"output_tokens":50}}`),
+		[]byte(`{"type":"result","subtype":"success","total_cost_usd":4.75,"usage":{"input_tokens":120,"output_tokens":60}}`),
+	)
+	if got := events[0].(driver.TurnEnded).Usage.CostUSD; got != 0 {
+		t.Fatalf("resumed turn 1 cost = %v, want 0", got)
+	}
+	if got := events[1].(driver.TurnEnded).Usage.CostUSD; got < 0.249 || got > 0.251 {
+		t.Fatalf("resumed turn 2 cost = %v, want 0.25", got)
+	}
+	f.request(t, "get_context_usage")
+	f.request(t, "get_context_usage")
+
+	// 3. can_use_tool allow-always includes toolUseID and rewrites destination to session.
+	events = feed(t, c, []byte(`{"type":"control_request","request_id":"req_p","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"toolu_9","input":{"command":"ls"},"permission_suggestions":[{"type":"addRules","destination":"userSettings","behavior":"allow"}]}}`))
+	promptItem := events[0].(driver.Upsert).Item
+	if err := c.Answer(promptItem, optionAllowAlways, ""); err != nil {
+		t.Fatal(err)
+	}
+	raw := <-f.written
+	if !strings.Contains(string(raw), `"toolUseID":"toolu_9"`) || !strings.Contains(string(raw), `"destination":"session"`) || strings.Contains(string(raw), `"userSettings"`) {
+		t.Fatalf("allow-always reply: %s", raw)
+	}
+
+	// 4. Inbound request_user_dialog and unsupported elicitation respond cleanly (not error).
+	feed(t, c,
+		[]byte(`{"type":"control_request","request_id":"req_d","request":{"subtype":"request_user_dialog","dialog_kind":"resume_return"}}`),
+		[]byte(`{"type":"control_request","request_id":"req_e","request":{"subtype":"elicitation","mode":"url","message":"Sign in"}}`),
+	)
+	if r1 := string(<-f.written); !strings.Contains(r1, `"subtype":"success"`) || !strings.Contains(r1, `"behavior":"cancelled"`) {
+		t.Fatalf("dialog reply: %s", r1)
+	}
+	if r2 := string(<-f.written); !strings.Contains(r2, `"subtype":"success"`) || !strings.Contains(r2, `"action":"cancel"`) {
+		t.Fatalf("elicitation reply: %s", r2)
+	}
+
+	// 5. NotebookRead / NotebookEdit read notebook_path.
+	nb := toolItem("t1", "NotebookEdit", json.RawMessage(`{"notebook_path":"analysis.ipynb","new_source":"print(1)"}`))
+	if nb.GetTool().Title != "analysis.ipynb" || nb.GetTool().GetFileChanges().GetChanges()[0].Path != "analysis.ipynb" {
+		t.Fatalf("notebook tool: %v", nb)
+	}
+}

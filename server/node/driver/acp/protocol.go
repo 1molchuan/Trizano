@@ -22,14 +22,23 @@ type elicitationCapabilities struct {
 	Form *struct{} `json:"form,omitempty"`
 }
 
+type configOptionsCapabilities struct {
+	Boolean *struct{} `json:"boolean,omitempty"`
+}
+
+type sessionClientCapabilities struct {
+	ConfigOptions *configOptionsCapabilities `json:"configOptions,omitempty"`
+}
+
 // The client offers no file system or terminal of its own: agents use their
 // own tools, and ask permission through session/request_permission. Form
 // elicitation is advertised on live sessions so agents ask questions as
 // interactive cards instead of falling back to plain text.
 type clientCapabilities struct {
-	FS          fsCapabilities           `json:"fs"`
-	Terminal    bool                     `json:"terminal"`
-	Elicitation *elicitationCapabilities `json:"elicitation,omitempty"`
+	FS          fsCapabilities             `json:"fs"`
+	Terminal    bool                       `json:"terminal"`
+	Elicitation *elicitationCapabilities   `json:"elicitation,omitempty"`
+	Session     *sessionClientCapabilities `json:"session,omitempty"`
 }
 
 type initializeParams struct {
@@ -44,14 +53,25 @@ type promptCapabilities struct {
 	EmbeddedContext bool `json:"embeddedContext"`
 }
 
+type authMethod struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Type        string `json:"type"`
+}
+
 type initializeResult struct {
+	ProtocolVersion   int          `json:"protocolVersion"`
+	AuthMethods       []authMethod `json:"authMethods"`
 	AgentCapabilities struct {
 		LoadSession         bool               `json:"loadSession"`
 		PromptCapabilities  promptCapabilities `json:"promptCapabilities"`
 		SessionCapabilities struct {
-			// Present when the agent takes session/delete or session/close.
+			// Present when the agent takes session/delete, session/close, session/resume or session/fork.
 			Delete *struct{} `json:"delete"`
 			Close  *struct{} `json:"close"`
+			Resume *struct{} `json:"resume"`
+			Fork   *struct{} `json:"fork"`
 		} `json:"sessionCapabilities"`
 	} `json:"agentCapabilities"`
 }
@@ -111,6 +131,7 @@ type selectOption struct {
 	Name        string         `json:"name"`
 	Description string         `json:"description"`
 	Group       string         `json:"group"`
+	GroupID     string         `json:"groupId"`
 	Options     []selectOption `json:"options"`
 }
 
@@ -144,9 +165,11 @@ type promptParams struct {
 type promptResult struct {
 	StopReason string `json:"stopReason"`
 	Usage      *struct {
-		InputTokens      int64 `json:"inputTokens"`
-		OutputTokens     int64 `json:"outputTokens"`
-		CachedReadTokens int64 `json:"cachedReadTokens"`
+		InputTokens       int64 `json:"inputTokens"`
+		OutputTokens      int64 `json:"outputTokens"`
+		ThoughtTokens     int64 `json:"thoughtTokens"`
+		TotalTokens       int64 `json:"totalTokens"`
+		CachedReadTokens  int64 `json:"cachedReadTokens"`
 		CachedWriteTokens int64 `json:"cachedWriteTokens"`
 	} `json:"usage"`
 }
@@ -189,6 +212,11 @@ type contentChunk struct {
 	MessageID string    `json:"messageId"`
 }
 
+type toolLocation struct {
+	Path string `json:"path"`
+	Line *int   `json:"line,omitempty"`
+}
+
 // toolCallUpdate is tool_call, tool_call_update, and the tool call of a
 // permission request. In an update every field but the id is optional.
 type toolCallUpdate struct {
@@ -199,8 +227,13 @@ type toolCallUpdate struct {
 	Status     *string `json:"status"`
 	// Content replaces the call's content when present.
 	Content   *[]toolContent  `json:"content"`
+	Locations []toolLocation  `json:"locations"`
 	RawInput  json.RawMessage `json:"rawInput"`
 	RawOutput json.RawMessage `json:"rawOutput"`
+}
+
+type cancelRequestNotification struct {
+	RequestID json.RawMessage `json:"requestId"`
 }
 
 type planUpdate struct {

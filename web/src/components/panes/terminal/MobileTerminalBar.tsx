@@ -2,7 +2,7 @@ import { CornerDownLeftIcon, SendHorizontalIcon } from "lucide-react";
 import { useState } from "react";
 
 import type { XtermApi } from "~/components/panes/terminal/XtermView";
-import { cn } from "~/lib/utils";
+import { cn, isComposing } from "~/lib/utils";
 
 const KEYS: { label: string; seq: string; aria: string }[] = [
   { label: "Esc", seq: "\x1b", aria: "Escape" },
@@ -77,6 +77,7 @@ export function MobileTerminalBar({ api }: { api: XtermApi | undefined }) {
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
+            if (isComposing(e.nativeEvent)) return;
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               submit();

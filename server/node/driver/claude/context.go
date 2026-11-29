@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"cmp"
 	"encoding/json"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
@@ -28,12 +29,16 @@ func (c *conn) askContext() {
 // context breaks the window down in the CLI's categories, counting what the
 // MCP tools, memory files and skills rows hold.
 func (u *contextUsage) context() driver.Context {
-	out := driver.Context{UsedTokens: u.TotalTokens, WindowTokens: u.MaxTokens}
+	out := driver.Context{UsedTokens: u.TotalTokens, WindowTokens: cmp.Or(u.RawMaxTokens, u.MaxTokens)}
 	if u.IsAutoCompactEnabled {
 		out.CompactThreshold = u.AutoCompactThreshold
 	}
 	for _, cat := range u.Categories {
-		category := &nodev1.ContextCategory{Id: cat.ID, Name: cat.Name, Tokens: cat.Tokens, Kind: contextKinds[cat.Kind]}
+		kind := contextKinds[cat.Kind]
+		if cat.IsDeferred && cat.Kind == "" {
+			kind = nodev1.ContextCategoryKind_CONTEXT_CATEGORY_KIND_DEFERRED
+		}
+		category := &nodev1.ContextCategory{Id: cat.ID, Name: cat.Name, Tokens: cat.Tokens, Kind: kind}
 		switch cat.ID {
 		case "mcp_tools":
 			for _, tool := range u.MCPTools {

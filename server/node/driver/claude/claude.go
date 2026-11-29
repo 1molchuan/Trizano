@@ -20,6 +20,7 @@ import (
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/internal/ids"
 	"github.com/1molchuan/1molchuan-code/server/node/driver"
+	"github.com/1molchuan/1molchuan-code/server/node/driver/elicitation"
 	"github.com/1molchuan/1molchuan-code/server/node/driver/proc"
 )
 
@@ -62,6 +63,7 @@ func (d *Driver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, erro
 		return nil, err
 	}
 	c := newConn(p, spec.Settings)
+	c.resumed = spec.Resume != ""
 	c.emit(driver.Handle{Value: session})
 	if err := c.initialize(); err != nil {
 		p.Close()
@@ -76,6 +78,7 @@ func (d *Driver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, erro
 func args(spec driver.Spec, session string) []string {
 	s := spec.Settings
 	out := []string{
+		"-p",
 		"--output-format", "stream-json",
 		"--verbose",
 		"--input-format", "stream-json",
@@ -88,14 +91,18 @@ func args(spec driver.Spec, session string) []string {
 		// Lets the conversation switch to bypassPermissions later.
 		out = append(out, "--allow-dangerously-skip-permissions")
 	}
-	out = append(out, "--model", s.Model)
+	if s.Model != "" {
+		out = append(out, "--model", s.Model)
+	}
 	if effort := s.Options[optEffort]; effort != "" && effort != "default" {
 		out = append(out, "--effort", effort)
 	}
 	if fast, ok := s.Options[optFast]; ok {
-		out = append(out, "--fast-mode", onOff(fast == "true"))
+		out = append(out, "--settings", fmt.Sprintf(`{"fastMode":%t}`, fast == "true"))
 	}
-	out = append(out, "--permission-mode", permissionMode(s))
+	if pm := permissionMode(s); pm != "" {
+		out = append(out, "--permission-mode", pm)
+	}
 	if thinkingOff(s) {
 		out = append(out, "--thinking", "disabled")
 	}
@@ -111,13 +118,6 @@ func permissionMode(s driver.Settings) string {
 		return "plan"
 	}
 	return s.Mode
-}
-
-func onOff(on bool) string {
-	if on {
-		return "on"
-	}
-	return "off"
 }
 
 func newUUID() string {
@@ -138,16 +138,19 @@ type process interface {
 
 type pendingPermission struct {
 	item        *nodev1.Item
+	toolUseID   string
 	input       json.RawMessage
 	suggestions json.RawMessage
+	form        *elicitation.Form
 }
 
 type conn struct {
-	p      process
-	events chan driver.Event
-	err    error
-	exited chan struct{}
-	nextID atomic.Int64
+	p       process
+	events  chan driver.Event
+	err     error
+	exited  chan struct{}
+	nextID  atomic.Int64
+	resumed bool
 
 	mu      sync.Mutex
 	pending map[string]pendingPermission
@@ -163,13 +166,14 @@ type conn struct {
 	held   []driver.Input
 
 	// Owned by the run goroutine.
-	msgID       string
-	blocks      map[int]string      // stream block index → item id
-	queued      map[string][]string // message id + block type → streamed item ids awaiting the final block
-	tools       map[string]*nodev1.Item
-	tasks       map[string]*nodev1.Task
-	cost        float64 // the CLI's running total of the conversation's cost
-	fastWarning string  // the fast mode warning shown last
+	msgID           string
+	blocks          map[int]string      // stream block index → item id
+	queued          map[string][]string // message id + block type → streamed item ids awaiting the final block
+	tools           map[string]*nodev1.Item
+	tasks           map[string]*nodev1.Task
+	cost            float64 // the CLI's running total of the conversation's cost
+	costInitialized bool
+	fastWarning     string // the fast mode warning shown last
 }
 
 func newConn(p process, s driver.Settings) *conn {
@@ -200,6 +204,9 @@ func (c *conn) run() {
 	close(c.events)
 }
 
+// maxClaudeImageBytes matches Anthropic Messages API's 5 MiB per-image limit.
+const maxClaudeImageBytes = 5 << 20
+
 var claudeImageTypes = map[string]bool{
 	"image/png":  true,
 	"image/jpeg": true,
@@ -223,7 +230,7 @@ func (c *conn) send(in driver.Input) error {
 		var blocks []any
 		var pathOnly []driver.Attachment
 		for _, a := range in.Attachments {
-			if mime, data, ok := driver.ReadImageBase64(a, claudeImageTypes); ok {
+			if mime, data, ok := driver.ReadImageBase64Limit(a, claudeImageTypes, maxClaudeImageBytes); ok {
 				blocks = append(blocks, imageContentBlock{
 					Type:   "image",
 					Source: imageSource{Type: "base64", MediaType: mime, Data: data},
@@ -270,6 +277,16 @@ func (c *conn) Answer(prompt *nodev1.Item, option, text string) error {
 	if !ok {
 		return fmt.Errorf("prompt %s is no longer pending", prompt.Id)
 	}
+	if perm.form != nil {
+		res, err := perm.form.Reply(prompt.GetPrompt(), option)
+		if err != nil {
+			c.mu.Lock()
+			c.pending[requestID] = perm
+			c.mu.Unlock()
+			return err
+		}
+		return c.respond(requestID, res)
+	}
 	var decision any
 	switch option {
 	case optionAllow:
@@ -277,18 +294,48 @@ func (c *conn) Answer(prompt *nodev1.Item, option, text string) error {
 		if questions := prompt.GetPrompt().GetQuestions(); len(questions) > 0 {
 			var err error
 			if input, err = withAnswers(input, questions); err != nil {
+				c.mu.Lock()
+				c.pending[requestID] = perm
+				c.mu.Unlock()
 				return err
 			}
 		}
-		decision = permissionAllow{Behavior: "allow", UpdatedInput: input}
+		decision = permissionAllow{Behavior: "allow", UpdatedInput: input, ToolUseID: perm.toolUseID}
 	case optionAllowAlways:
-		decision = permissionAllow{Behavior: "allow", UpdatedInput: perm.input, UpdatedPermissions: perm.suggestions}
+		decision = permissionAllow{
+			Behavior:           "allow",
+			UpdatedInput:       perm.input,
+			UpdatedPermissions: scopeSuggestionsToSession(perm.suggestions),
+			ToolUseID:          perm.toolUseID,
+		}
 	case optionDeny:
-		decision = permissionDeny{Behavior: "deny", Message: firstNonEmpty(text, "用户拒绝了这次操作")}
+		decision = permissionDeny{Behavior: "deny", Message: firstNonEmpty(text, "用户拒绝了这次操作"), ToolUseID: perm.toolUseID}
 	default:
+		c.mu.Lock()
+		c.pending[requestID] = perm
+		c.mu.Unlock()
 		return fmt.Errorf("unknown option %q", option)
 	}
 	return c.respond(requestID, decision)
+}
+
+// scopeSuggestionsToSession rewrites destination on every permission suggestion
+// to "session" so "本会话内总是允许" never persists rules to user/project disk settings.
+func scopeSuggestionsToSession(raw json.RawMessage) json.RawMessage {
+	var list []map[string]any
+	if err := json.Unmarshal(raw, &list); err != nil || len(list) == 0 {
+		return raw
+	}
+	for _, entry := range list {
+		if entry != nil {
+			entry["destination"] = "session"
+		}
+	}
+	out, err := json.Marshal(list)
+	if err != nil {
+		return raw
+	}
+	return out
 }
 
 // control sends a control request. then, when not nil, gets its response.
@@ -299,7 +346,15 @@ func (c *conn) control(request any, then func(*controlResponse)) error {
 		c.waiters[id] = then
 		c.mu.Unlock()
 	}
-	return c.p.WriteJSON(outgoingControlRequest{Type: "control_request", RequestID: id, Request: request})
+	if err := c.p.WriteJSON(outgoingControlRequest{Type: "control_request", RequestID: id, Request: request}); err != nil {
+		if then != nil {
+			c.mu.Lock()
+			delete(c.waiters, id)
+			c.mu.Unlock()
+		}
+		return err
+	}
+	return nil
 }
 
 // call sends a control request and waits for its response. then, when not
@@ -369,12 +424,17 @@ func (c *conn) handle(line []byte) error {
 	case "user":
 		c.toolResults(m.api())
 	case "result":
-		c.result(&m)
+		if m.ParentToolUseID == nil && (m.Origin == nil || m.Origin.Kind != "task-notification") {
+			c.result(&m)
+		}
 	case "control_request":
 		return c.controlRequest(m.RequestID, m.Request)
 	case "control_cancel_request":
 		c.cancelRequest(m.RequestID)
 	case "control_response":
+		if m.Response == nil {
+			return nil
+		}
 		c.mu.Lock()
 		then, ok := c.waiters[m.Response.RequestID]
 		delete(c.waiters, m.Response.RequestID)
@@ -390,12 +450,17 @@ func (c *conn) system(m *message, line []byte) {
 	switch m.Subtype {
 	case "init":
 		c.emit(driver.Handle{Value: m.SessionID})
-		c.permissionModeIs(m.PermissionMode, m.Model)
+		if m.PermissionMode != "" {
+			c.permissionModeIs(m.PermissionMode, m.Model)
+		} else if m.Model != "" {
+			c.emit(driver.Selection{ResolvedModel: m.Model})
+		}
 		c.checkFast(m.FastModeState, m.FastModeDisabledReason)
 	case "status":
 		if m.PermissionMode != "" {
 			c.permissionModeIs(m.PermissionMode, "")
 		}
+		c.checkFast(m.FastModeState, m.FastModeDisabledReason)
 	case "compact_boundary":
 		c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_INFO, "上下文已压缩"))
 		c.askContext()
@@ -443,6 +508,9 @@ func (c *conn) system(m *message, line []byte) {
 // permissionModeIs reports the mode the CLI says it runs in, and the model
 // when it tells.
 func (c *conn) permissionModeIs(mode, resolvedModel string) {
+	if mode == "manual" {
+		mode = "default"
+	}
 	plan := mode == "plan"
 	sel := driver.Selection{ResolvedModel: resolvedModel, Plan: &plan}
 	c.mu.Lock()
@@ -468,23 +536,42 @@ func (c *conn) checkFast(state, reason string) {
 }
 
 func (c *conn) result(m *message) {
+	clear(c.queued)
 	var err error
 	if m.IsError {
 		err = errors.New(firstNonEmpty(strings.Join(m.Errors, "\n"), m.Result, m.Subtype))
 	}
 	// total_cost_usd is the conversation's so far, the turn's is the growth.
-	// Zero is unknown; a smaller total follows a /clear.
+	// On a resumed conversation, the first result carries the historical total,
+	// so seed c.cost as baseline rather than billing historical spend to turn 1.
 	var cost float64
 	if m.TotalCostUSD > 0 {
-		cost = max(m.TotalCostUSD-c.cost, 0)
-		c.cost = m.TotalCostUSD
+		if c.resumed && !c.costInitialized {
+			c.cost = m.TotalCostUSD
+		} else {
+			cost = max(m.TotalCostUSD-c.cost, 0)
+			c.cost = m.TotalCostUSD
+		}
+		c.costInitialized = true
 	}
 	u := m.Usage
+	inTok := u.InputTokens + u.CacheCreationInputTokens + u.CacheReadInputTokens
+	outTok := u.OutputTokens
+	cacheRead := u.CacheReadInputTokens
+	cacheWrite := u.CacheCreationInputTokens
+	if inTok == 0 && outTok == 0 && len(m.ModelUsage) > 0 {
+		for _, mu := range m.ModelUsage {
+			inTok += mu.InputTokens + mu.CacheCreationInputTokens + mu.CacheReadInputTokens
+			outTok += mu.OutputTokens
+			cacheRead += mu.CacheReadInputTokens
+			cacheWrite += mu.CacheCreationInputTokens
+		}
+	}
 	c.emit(driver.TurnEnded{Err: err, Usage: driver.Usage{
-		InputTokens:        u.InputTokens + u.CacheCreationInputTokens + u.CacheReadInputTokens,
-		OutputTokens:       u.OutputTokens,
-		CacheReadTokens:    u.CacheReadInputTokens,
-		CacheWriteTokens:   u.CacheCreationInputTokens,
+		InputTokens:        inTok,
+		OutputTokens:       outTok,
+		CacheReadTokens:    cacheRead,
+		CacheWriteTokens:   cacheWrite,
 		CostUSD:            cost,
 		GenerationDuration: time.Duration(m.DurationAPIMs) * time.Millisecond,
 	}})
@@ -492,11 +579,19 @@ func (c *conn) result(m *message) {
 }
 
 func (c *conn) streamEvent(ev *streamEvent) {
+	if ev == nil {
+		return
+	}
 	switch ev.Type {
 	case "message_start":
-		c.msgID = ev.Message.ID
+		if ev.Message != nil {
+			c.msgID = ev.Message.ID
+		}
 		clear(c.blocks)
 	case "content_block_start":
+		if ev.ContentBlock == nil {
+			return
+		}
 		kind := ev.ContentBlock.Type
 		if kind != "text" && kind != "thinking" {
 			return
@@ -507,6 +602,9 @@ func (c *conn) streamEvent(ev *streamEvent) {
 		c.queued[key] = append(c.queued[key], id)
 		c.emitItem(textItem(id, kind, "", true))
 	case "content_block_delta":
+		if ev.Delta == nil {
+			return
+		}
 		id, ok := c.blocks[ev.Index]
 		if !ok {
 			return
@@ -568,19 +666,43 @@ func (c *conn) toolResults(msg *apiMessage) {
 	}
 }
 
-func (c *conn) controlRequest(id string, req *controlRequest) error {
-	if req.Subtype != "can_use_tool" {
+func (c *conn) controlRequest(id string, raw json.RawMessage) error {
+	var req controlRequest
+	if err := json.Unmarshal(raw, &req); err != nil {
+		return c.p.WriteJSON(outgoingControlResponse{
+			Type:     "control_response",
+			Response: controlError{Subtype: "error", RequestID: id, Error: "invalid control_request: " + err.Error()},
+		})
+	}
+	switch req.Subtype {
+	case "can_use_tool":
+		it := permissionPrompt(id, &req)
+		c.mu.Lock()
+		c.pending[id] = pendingPermission{item: it, toolUseID: req.ToolUseID, input: req.Input, suggestions: req.Suggestions}
+		c.mu.Unlock()
+		c.emitItem(it)
+		return nil
+	case "elicitation":
+		form, err := elicitation.Parse(raw, "Claude 想问你")
+		if err != nil {
+			return c.respond(id, elicitation.Cancel())
+		}
+		it := promptItem(id, form.Prompt)
+		c.mu.Lock()
+		c.pending[id] = pendingPermission{item: it, form: form}
+		c.mu.Unlock()
+		c.emitItem(it)
+		return nil
+	case "request_user_dialog":
+		return c.respond(id, map[string]any{"behavior": "cancelled"})
+	case "remote_tool_call", "remote_plumbing_call", "remote_tools_probe", "remote_tools_reannounce":
+		return nil
+	default:
 		return c.p.WriteJSON(outgoingControlResponse{
 			Type:     "control_response",
 			Response: controlError{Subtype: "error", RequestID: id, Error: "1molchuan-code does not handle " + req.Subtype},
 		})
 	}
-	it := permissionPrompt(id, req)
-	c.mu.Lock()
-	c.pending[id] = pendingPermission{item: it, input: req.Input, suggestions: req.Suggestions}
-	c.mu.Unlock()
-	c.emitItem(it)
-	return nil
 }
 
 func (c *conn) cancelRequest(id string) {

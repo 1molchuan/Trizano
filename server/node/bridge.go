@@ -17,26 +17,25 @@ import (
 // controlBridge manages the active bidirectional stream from the hub so local
 // sessions can route cross-node orchestration requests through the hub.
 type controlBridge struct {
-	mu      sync.Mutex
-	active  *bridgeLink
-	pending map[string]chan *nodev1.BridgeReply
+	mu     sync.Mutex
+	active *bridgeLink
 }
 
 type bridgeLink struct {
-	mu     sync.Mutex
-	stream nodev1connect.SystemServiceOpenControlBridgeServerStream
+	sendMu  sync.Mutex
+	stream  nodev1connect.SystemServiceOpenControlBridgeServerStream
+	pendMu  sync.Mutex
+	pending map[string]chan *nodev1.BridgeReply
 }
 
 func (l *bridgeLink) send(msg *nodev1.OpenControlBridgeResponse) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	l.sendMu.Lock()
+	defer l.sendMu.Unlock()
 	return l.stream.Send(msg)
 }
 
 func newControlBridge() *controlBridge {
-	return &controlBridge{
-		pending: make(map[string]chan *nodev1.BridgeReply),
-	}
+	return &controlBridge{}
 }
 
 // Serve runs the lifetime of one hub control bridge stream.
@@ -52,7 +51,10 @@ func (b *controlBridge) Serve(ctx context.Context, stream nodev1connect.SystemSe
 		onNodeID(hello.NodeId)
 	}
 
-	link := &bridgeLink{stream: stream}
+	link := &bridgeLink{
+		stream:  stream,
+		pending: make(map[string]chan *nodev1.BridgeReply),
+	}
 	b.mu.Lock()
 	b.active = link
 	b.mu.Unlock()
@@ -61,11 +63,14 @@ func (b *controlBridge) Serve(ctx context.Context, stream nodev1connect.SystemSe
 		if b.active == link {
 			b.active = nil
 		}
-		for id, ch := range b.pending {
-			ch <- &nodev1.BridgeReply{CallId: id, ErrorCode: "unavailable", ErrorMessage: "hub 控制桥已断开"}
-			delete(b.pending, id)
-		}
 		b.mu.Unlock()
+		// Only fail calls sent over THIS link; never touch a newer replacement link.
+		link.pendMu.Lock()
+		for id, ch := range link.pending {
+			ch <- &nodev1.BridgeReply{CallId: id, ErrorCode: "unavailable", ErrorMessage: "hub 控制桥已断开"}
+			delete(link.pending, id)
+		}
+		link.pendMu.Unlock()
 	}()
 
 	for {
@@ -77,10 +82,10 @@ func (b *controlBridge) Serve(ctx context.Context, stream nodev1connect.SystemSe
 			return err
 		}
 		if reply := msg.GetReply(); reply != nil {
-			b.mu.Lock()
-			ch := b.pending[reply.CallId]
-			delete(b.pending, reply.CallId)
-			b.mu.Unlock()
+			link.pendMu.Lock()
+			ch := link.pending[reply.CallId]
+			delete(link.pending, reply.CallId)
+			link.pendMu.Unlock()
 			if ch != nil {
 				ch <- reply
 			}
@@ -99,21 +104,23 @@ func (b *controlBridge) Call(ctx context.Context, method string, req any, resp a
 
 	b.mu.Lock()
 	link := b.active
+	b.mu.Unlock()
 	if link == nil {
-		b.mu.Unlock()
 		return connect.NewError(connect.CodeUnavailable, "节点尚未连接到 hub，无法执行跨节点操作")
 	}
-	b.pending[callID] = ch
-	b.mu.Unlock()
+
+	link.pendMu.Lock()
+	link.pending[callID] = ch
+	link.pendMu.Unlock()
 
 	if sendErr := link.send(&nodev1.OpenControlBridgeResponse{
 		CallId:  callID,
 		Method:  method,
 		Payload: payload,
 	}); sendErr != nil {
-		b.mu.Lock()
-		delete(b.pending, callID)
-		b.mu.Unlock()
+		link.pendMu.Lock()
+		delete(link.pending, callID)
+		link.pendMu.Unlock()
 		return connect.NewError(connect.CodeUnavailable, sendErr.Error())
 	}
 
@@ -129,27 +136,35 @@ func (b *controlBridge) Call(ctx context.Context, method string, req any, resp a
 		}
 		return nil
 	case <-ctx.Done():
-		b.mu.Lock()
-		delete(b.pending, callID)
-		b.mu.Unlock()
+		link.pendMu.Lock()
+		delete(link.pending, callID)
+		link.pendMu.Unlock()
 		return ctx.Err()
 	}
 }
 
 func codeFromString(code string) connect.Code {
 	switch code {
+	case "canceled":
+		return connect.CodeCanceled
 	case "invalid_argument":
 		return connect.CodeInvalidArgument
+	case "deadline_exceeded":
+		return connect.CodeDeadlineExceeded
 	case "not_found":
 		return connect.CodeNotFound
 	case "already_exists":
 		return connect.CodeAlreadyExists
 	case "permission_denied":
 		return connect.CodePermissionDenied
+	case "resource_exhausted":
+		return connect.CodeResourceExhausted
 	case "failed_precondition":
 		return connect.CodeFailedPrecondition
 	case "unavailable":
 		return connect.CodeUnavailable
+	case "unauthenticated":
+		return connect.CodeUnauthenticated
 	default:
 		return connect.CodeInternal
 	}

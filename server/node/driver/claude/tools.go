@@ -13,12 +13,14 @@ import (
 
 // toolInput is the union of the tool inputs this driver presents specially.
 type toolInput struct {
-	Command     string `json:"command"`
-	Description string `json:"description"`
-	FilePath    string `json:"file_path"`
-	OldString   string `json:"old_string"`
-	NewString   string `json:"new_string"`
-	Content     string `json:"content"`
+	Command      string `json:"command"`
+	Description  string `json:"description"`
+	FilePath     string `json:"file_path"`
+	NotebookPath string `json:"notebook_path"`
+	OldString    string `json:"old_string"`
+	NewString    string `json:"new_string"`
+	NewSource    string `json:"new_source"`
+	Content      string `json:"content"`
 	Edits       []struct {
 		OldString string `json:"old_string"`
 		NewString string `json:"new_string"`
@@ -54,10 +56,10 @@ func toolItem(id, name string, raw json.RawMessage) *nodev1.Item {
 		call.Detail = &nodev1.ToolCall_Shell{Shell: &nodev1.ShellDetail{Command: in.Command}}
 	case "Read", "NotebookRead":
 		call.Kind = nodev1.ToolKind_TOOL_KIND_READ
-		call.Title = in.FilePath
+		call.Title = firstNonEmpty(in.FilePath, in.NotebookPath)
 	case "Edit", "MultiEdit", "Write", "NotebookEdit":
 		call.Kind = nodev1.ToolKind_TOOL_KIND_EDIT
-		call.Title = in.FilePath
+		call.Title = firstNonEmpty(in.FilePath, in.NotebookPath)
 		call.Detail = &nodev1.ToolCall_FileChanges{FileChanges: fileChanges(name, in)}
 	case "Grep", "Glob":
 		call.Kind = nodev1.ToolKind_TOOL_KIND_SEARCH
@@ -79,17 +81,22 @@ func toolItem(id, name string, raw json.RawMessage) *nodev1.Item {
 }
 
 func fileChanges(name string, in toolInput) *nodev1.FileChangesDetail {
-	change := &nodev1.FileChange{Path: in.FilePath, Kind: nodev1.FileChangeKind_FILE_CHANGE_KIND_UPDATE}
+	path := firstNonEmpty(in.FilePath, in.NotebookPath)
+	change := &nodev1.FileChange{Path: path, Kind: nodev1.FileChangeKind_FILE_CHANGE_KIND_UPDATE}
 	switch name {
 	case "Write":
 		change.Kind = nodev1.FileChangeKind_FILE_CHANGE_KIND_ADD
-		change.UnifiedDiff = diff.Unified(in.FilePath, "", in.Content)
+		change.UnifiedDiff = diff.Unified(path, "", in.Content)
 	case "Edit":
-		change.UnifiedDiff = diff.Unified(in.FilePath, in.OldString, in.NewString)
+		change.UnifiedDiff = diff.Unified(path, in.OldString, in.NewString)
+	case "NotebookEdit":
+		if in.NewSource != "" {
+			change.UnifiedDiff = diff.Unified(path, "", in.NewSource)
+		}
 	case "MultiEdit":
 		var hunks []string
 		for _, e := range in.Edits {
-			hunks = append(hunks, diff.Unified(in.FilePath, e.OldString, e.NewString))
+			hunks = append(hunks, diff.Unified(path, e.OldString, e.NewString))
 		}
 		change.UnifiedDiff = strings.Join(hunks, "")
 	}
@@ -208,7 +215,7 @@ func questionPrompt(req *controlRequest) *nodev1.Prompt {
 }
 
 // withAnswers adds the answers to AskUserQuestion's input, keyed by question
-// text with the chosen labels joined, as the tool reads them.
+// text with the chosen labels joined, omitting unanswered questions.
 func withAnswers(input json.RawMessage, questions []*nodev1.PromptQuestion) (json.RawMessage, error) {
 	var fields map[string]any
 	if err := json.Unmarshal(input, &fields); err != nil {
@@ -216,7 +223,9 @@ func withAnswers(input json.RawMessage, questions []*nodev1.PromptQuestion) (jso
 	}
 	answers := make(map[string]string, len(questions))
 	for _, q := range questions {
-		answers[q.Question] = strings.Join(q.Answer, ", ")
+		if joined := strings.TrimSpace(strings.Join(q.Answer, ", ")); joined != "" {
+			answers[q.Question] = joined
+		}
 	}
 	fields["answers"] = answers
 	return json.Marshal(fields)

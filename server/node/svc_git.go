@@ -80,7 +80,10 @@ func (s gitService) SwitchBranch(ctx context.Context, req *nodev1.SwitchBranchRe
 		if sess.State != nodev1.SessionState_SESSION_STATE_RUNNING {
 			return false
 		}
-		path, _ := s.n.workspaces.Path(sess.Workspace)
+		path := sess.WorktreePath
+		if path == "" {
+			path, _ = s.n.workspaces.Path(sess.Workspace)
+		}
 		rel, err := filepath.Rel(root, path)
 		return err == nil && filepath.IsLocal(rel)
 	}) {

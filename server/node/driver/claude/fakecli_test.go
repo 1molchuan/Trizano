@@ -106,8 +106,11 @@ func TestStart(t *testing.T) {
 
 	records := logRecords(t, log)
 	argv := records[0]["argv"].([]any)
+	if !slices.Contains(argv, "-p") || slices.Contains(argv, "--fast-mode") {
+		t.Fatalf("argv %v", argv)
+	}
 	if i := slices.Index(argv, "--model"); i < 0 || argv[i+1] != "claude-opus-5-5[1m]" || argv[i+2] != "--effort" || argv[i+3] != "high" ||
-		argv[i+4] != "--fast-mode" || argv[i+5] != "on" || argv[i+6] != "--permission-mode" || argv[i+7] != "plan" {
+		argv[i+4] != "--settings" || argv[i+5] != `{"fastMode":true}` || argv[i+6] != "--permission-mode" || argv[i+7] != "plan" {
 		t.Fatalf("argv %v", argv)
 	}
 	var subtypes []string

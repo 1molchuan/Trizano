@@ -406,7 +406,7 @@ func TestSessionSettingsThroughHub(t *testing.T) {
 	for flag, value := range map[string]string{
 		"--model":           "claude-opus-5-5[1m]",
 		"--effort":          "high",
-		"--fast-mode":       "on",
+		"--settings":        `{"fastMode":true}`,
 		"--permission-mode": "plan",
 	} {
 		if i := slices.Index(argv, flag); i < 0 || i+1 == len(argv) || argv[i+1] != value {

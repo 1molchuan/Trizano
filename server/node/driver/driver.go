@@ -90,7 +90,13 @@ func SniffImageMime(path string, allowed map[string]bool) (string, bool) {
 // ReadImageBase64 reads a's file as base64 when its sniffed MIME type is in
 // allowed and its size does not exceed MaxInlineImageBytes.
 func ReadImageBase64(a Attachment, allowed map[string]bool) (mimeType, b64 string, ok bool) {
-	if a.Size <= 0 || a.Size > MaxInlineImageBytes {
+	return ReadImageBase64Limit(a, allowed, MaxInlineImageBytes)
+}
+
+// ReadImageBase64Limit is ReadImageBase64 with a driver-specific byte cap
+// (e.g. Anthropic's 5 MiB Messages API image limit).
+func ReadImageBase64Limit(a Attachment, allowed map[string]bool, maxBytes int64) (mimeType, b64 string, ok bool) {
+	if maxBytes <= 0 || a.Size > maxBytes {
 		return "", "", false
 	}
 	f, err := os.Open(a.Path)
@@ -98,8 +104,8 @@ func ReadImageBase64(a Attachment, allowed map[string]bool) (mimeType, b64 strin
 		return "", "", false
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, MaxInlineImageBytes+1))
-	if err != nil || len(data) == 0 || int64(len(data)) > MaxInlineImageBytes {
+	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	if err != nil || len(data) == 0 || int64(len(data)) > maxBytes {
 		return "", "", false
 	}
 	mime := http.DetectContentType(data)

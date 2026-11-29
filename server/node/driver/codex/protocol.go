@@ -35,6 +35,7 @@ type modelListResponse struct {
 
 type model struct {
 	ID                        string  `json:"id"`
+	Model                     string  `json:"model"`
 	DisplayName               string  `json:"displayName"`
 	Description               string  `json:"description"`
 	Hidden                    bool    `json:"hidden"`
@@ -50,11 +51,13 @@ type model struct {
 		Name        string `json:"name"`
 		Description string `json:"description"`
 	} `json:"serviceTiers"`
-	DefaultServiceTier *string `json:"defaultServiceTier"`
+	AdditionalSpeedTiers []string `json:"additionalSpeedTiers"`
+	DefaultServiceTier   *string  `json:"defaultServiceTier"`
 }
 
 type configReadParams struct {
-	IncludeLayers bool `json:"includeLayers"`
+	Cwd           string `json:"cwd,omitempty"`
+	IncludeLayers bool   `json:"includeLayers"`
 }
 
 type configReadResponse struct {
@@ -86,10 +89,11 @@ type threadStartParams struct {
 	ThreadID          string `json:"threadId,omitempty"`
 	Cwd               string `json:"cwd"`
 	Model             string `json:"model,omitempty"`
-	ApprovalPolicy    any    `json:"approvalPolicy"` // a string or {granular:{…}}
-	ApprovalsReviewer string `json:"approvalsReviewer"`
-	Sandbox           string `json:"sandbox"`
+	ApprovalPolicy    any    `json:"approvalPolicy,omitempty"` // a string or {granular:{…}}
+	ApprovalsReviewer string `json:"approvalsReviewer,omitempty"`
+	Sandbox           string `json:"sandbox,omitempty"`
 	ServiceTier       string `json:"serviceTier,omitempty"`
+	ExcludeTurns      bool   `json:"excludeTurns,omitempty"`
 }
 
 type threadResponse struct {
@@ -127,10 +131,10 @@ type threadSettingsUpdateParams struct {
 	ThreadID          string             `json:"threadId"`
 	Model             string             `json:"model,omitempty"`
 	Effort            string             `json:"effort,omitempty"`
-	ServiceTier       *string            `json:"serviceTier"` // null clears it
-	ApprovalPolicy    any                `json:"approvalPolicy"`
-	ApprovalsReviewer string             `json:"approvalsReviewer"`
-	SandboxPolicy     map[string]any     `json:"sandboxPolicy"`
+	ServiceTier       any                `json:"serviceTier,omitempty"` // string, or json.RawMessage("null") to clear
+	ApprovalPolicy    any                `json:"approvalPolicy,omitempty"`
+	ApprovalsReviewer string             `json:"approvalsReviewer,omitempty"`
+	SandboxPolicy     map[string]any     `json:"sandboxPolicy,omitempty"`
 	CollaborationMode *collaborationMode `json:"collaborationMode"`
 }
 
@@ -193,17 +197,21 @@ type resolvedNotification struct {
 }
 
 type tokenUsageNotification struct {
+	TurnID     string `json:"turnId"`
 	TokenUsage struct {
 		Last               tokenUsage `json:"last"`
+		Total              tokenUsage `json:"total"`
 		ModelContextWindow int64      `json:"modelContextWindow"`
 	} `json:"tokenUsage"`
 }
 
 type tokenUsage struct {
-	TotalTokens       int64 `json:"totalTokens"`
-	InputTokens       int64 `json:"inputTokens"`
-	CachedInputTokens int64 `json:"cachedInputTokens"`
-	OutputTokens      int64 `json:"outputTokens"`
+	TotalTokens           int64 `json:"totalTokens"`
+	InputTokens           int64 `json:"inputTokens"`
+	CachedInputTokens     int64 `json:"cachedInputTokens"`
+	CacheWriteInputTokens int64 `json:"cacheWriteInputTokens"`
+	OutputTokens          int64 `json:"outputTokens"`
+	ReasoningOutputTokens int64 `json:"reasoningOutputTokens"`
 }
 
 type threadSettingsNotification struct {
@@ -257,7 +265,8 @@ type threadItem struct {
 		Path string `json:"path"`
 		Diff string `json:"diff"`
 		Kind struct {
-			Type string `json:"type"`
+			Type     string `json:"type"`
+			MovePath string `json:"move_path"`
 		} `json:"kind"`
 	} `json:"changes"`
 
@@ -352,16 +361,33 @@ type terminateResponse struct {
 }
 
 type commandApprovalParams struct {
-	ItemID             string            `json:"itemId"`
-	Command            string            `json:"command"`
-	Cwd                string            `json:"cwd"`
-	Reason             string            `json:"reason"`
-	AvailableDecisions []json.RawMessage `json:"availableDecisions"`
+	ItemID                 string            `json:"itemId"`
+	Command                string            `json:"command"`
+	Kind                   string            `json:"kind"`
+	Cwd                    string            `json:"cwd"`
+	Reason                 string            `json:"reason"`
+	AvailableDecisions     []json.RawMessage `json:"availableDecisions"`
+	NetworkApprovalContext *struct {
+		Host     string `json:"host"`
+		Protocol string `json:"protocol"`
+	} `json:"networkApprovalContext"`
+	ProposedExecpolicyAmendment     []string `json:"proposedExecpolicyAmendment"`
+	ProposedNetworkPolicyAmendments []struct {
+		Host   string `json:"host"`
+		Action string `json:"action"`
+	} `json:"proposedNetworkPolicyAmendments"`
 }
 
 type fileChangeApprovalParams struct {
-	ItemID string `json:"itemId"`
-	Reason string `json:"reason"`
+	ItemID    string `json:"itemId"`
+	Reason    string `json:"reason"`
+	GrantRoot string `json:"grantRoot"`
+}
+
+type permissionsApprovalParams struct {
+	ItemID      string          `json:"itemId"`
+	Reason      string          `json:"reason"`
+	Permissions json.RawMessage `json:"permissions"`
 }
 
 type approvalResult struct {

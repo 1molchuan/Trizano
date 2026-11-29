@@ -31,19 +31,32 @@ type message struct {
 	Event json.RawMessage `json:"event"`
 
 	// type "result"
-	IsError      bool     `json:"is_error"`
-	Result       string   `json:"result"`
-	Errors       []string `json:"errors"`
-	Usage         usage    `json:"usage"`
-	TotalCostUSD  float64  `json:"total_cost_usd"`
-	DurationAPIMs int64    `json:"duration_api_ms"`
+	IsError       bool                  `json:"is_error"`
+	Result        string                `json:"result"`
+	Errors        []string              `json:"errors"`
+	Usage         usage                 `json:"usage"`
+	ModelUsage    map[string]modelUsage `json:"modelUsage"`
+	TotalCostUSD  float64               `json:"total_cost_usd"`
+	DurationAPIMs int64                 `json:"duration_api_ms"`
+	Origin        *struct {
+		Kind string `json:"kind"`
+	} `json:"origin"`
 
 	// type "control_request" and "control_cancel_request"
 	RequestID string          `json:"request_id"`
-	Request   *controlRequest `json:"request"`
+	Request   json.RawMessage `json:"request"`
 
 	// type "control_response"
 	Response *controlResponse `json:"response"`
+}
+
+type modelUsage struct {
+	InputTokens              int64   `json:"inputTokens"`
+	OutputTokens             int64   `json:"outputTokens"`
+	CacheReadInputTokens     int64   `json:"cacheReadInputTokens"`
+	CacheCreationInputTokens int64   `json:"cacheCreationInputTokens"`
+	ContextWindow            int64   `json:"contextWindow"`
+	CostUSD                  float64 `json:"costUSD"`
 }
 
 // api decodes Message as an API message.
@@ -104,6 +117,8 @@ type taskEvent struct {
 	Description string `json:"description"`
 	// task_started
 	IsBackgrounded bool `json:"is_backgrounded"`
+	Ambient        bool `json:"ambient"`
+	SkipTranscript bool `json:"skip_transcript"`
 	// task_progress and task_notification
 	Summary string     `json:"summary"`
 	Usage   *taskUsage `json:"usage"`
@@ -235,13 +250,15 @@ type slashCommand struct {
 // contextUsage is the part of get_context_usage this driver reads.
 type contextUsage struct {
 	Categories []struct {
-		ID     string `json:"id"`
-		Name   string `json:"name"`
-		Tokens int64  `json:"tokens"`
-		Kind   string `json:"kind"` // used|free|buffer|deferred
+		ID         string `json:"id"`
+		Name       string `json:"name"`
+		Tokens     int64  `json:"tokens"`
+		Kind       string `json:"kind"` // used|free|buffer|deferred
+		IsDeferred bool   `json:"isDeferred"`
 	} `json:"categories"`
 	TotalTokens          int64 `json:"totalTokens"`
 	MaxTokens            int64 `json:"maxTokens"`
+	RawMaxTokens         int64 `json:"rawMaxTokens"`
 	AutoCompactThreshold int64 `json:"autoCompactThreshold"`
 	IsAutoCompactEnabled bool  `json:"isAutoCompactEnabled"`
 	MemoryFiles          []struct {
@@ -261,6 +278,7 @@ type modelInfo struct {
 	ResolvedModel         string   `json:"resolvedModel"`
 	DisplayName           string   `json:"displayName"`
 	Description           string   `json:"description"`
+	Disabled              bool     `json:"disabled"`
 	SupportsEffort        bool     `json:"supportsEffort"`
 	SupportedEffortLevels []string `json:"supportedEffortLevels"`
 	SupportsFastMode      bool     `json:"supportsFastMode"`
@@ -286,7 +304,7 @@ type userInput struct {
 	Type            string      `json:"type"`
 	Message         userMessage `json:"message"`
 	ParentToolUseID *string     `json:"parent_tool_use_id"`
-	SessionID       string      `json:"session_id"`
+	SessionID       string      `json:"session_id,omitempty"`
 }
 
 type userMessage struct {
@@ -337,9 +355,11 @@ type permissionAllow struct {
 	Behavior           string          `json:"behavior"`
 	UpdatedInput       json.RawMessage `json:"updatedInput"`
 	UpdatedPermissions json.RawMessage `json:"updatedPermissions,omitempty"`
+	ToolUseID          string          `json:"toolUseID,omitempty"`
 }
 
 type permissionDeny struct {
-	Behavior string `json:"behavior"`
-	Message  string `json:"message"`
+	Behavior  string `json:"behavior"`
+	Message   string `json:"message"`
+	ToolUseID string `json:"toolUseID,omitempty"`
 }

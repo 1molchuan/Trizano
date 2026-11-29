@@ -209,7 +209,10 @@ func TestNotifications(t *testing.T) {
 		`{"method":"item/reasoning/summaryPartAdded","params":{"itemId":"r1","summaryIndex":0}}`,
 		`{"method":"item/reasoning/summaryTextDelta","params":{"itemId":"r1","summaryIndex":0,"delta":"a"}}`,
 		`{"method":"item/reasoning/summaryPartAdded","params":{"itemId":"r1","summaryIndex":1}}`,
-		`{"method":"item/reasoning/textDelta","params":{"itemId":"r1","contentIndex":0,"delta":"b"}}`,
+		`{"method":"item/reasoning/textDelta","params":{"itemId":"r1","contentIndex":0,"delta":"ignored-while-summary-active"}}`,
+		`{"method":"item/reasoning/summaryTextDelta","params":{"itemId":"r1","summaryIndex":1,"delta":"b"}}`,
+		`{"method":"item/started","params":{"turnId":"t1","item":{"type":"reasoning","id":"r2","summary":[],"content":[]}}}`,
+		`{"method":"item/reasoning/textDelta","params":{"itemId":"r2","contentIndex":0,"delta":"raw"}}`,
 		`{"method":"item/started","params":{"turnId":"t1","item":{"type":"collabAgentToolCall","id":"a1","tool":"spawnAgent","prompt":"Review the diff\nthoroughly","status":"inProgress","agentsStates":{},"receiverThreadIds":[],"senderThreadId":"th"}}}`,
 		`{"method":"thread/tokenUsage/updated","params":{"turnId":"t1","tokenUsage":{"last":{"totalTokens":0,"inputTokens":900,"cachedInputTokens":0,"outputTokens":100,"reasoningOutputTokens":0},"total":{"totalTokens":1000,"inputTokens":900,"cachedInputTokens":0,"outputTokens":100,"reasoningOutputTokens":0},"modelContextWindow":272000}}}`,
 		`{"method":"thread/settings/updated","params":{"threadId":"th","threadSettings":{"model":"gpt-5.5","effort":"high","serviceTier":"priority","approvalPolicy":"on-request","approvalsReviewer":"auto_review","sandboxPolicy":{"type":"workspaceWrite"},"collaborationMode":{"mode":"plan","settings":{"model":"gpt-5.5"}},"cwd":"/w","modelProvider":"openai"}}}`,
@@ -218,7 +221,7 @@ func TestNotifications(t *testing.T) {
 		`{"method":"turn/completed","params":{"threadId":"th","turn":{"id":"t1","items":[],"status":"completed"}}}`,
 	)
 	want := []string{
-		"upsert p1", "delta p1 1. 读代码", "upsert r1", "delta r1 a", "delta r1 \n\n", "delta r1 b", "upsert a1",
+		"upsert p1", "delta p1 1. 读代码", "upsert r1", "delta r1 a", "delta r1 \n\n", "delta r1 b", "upsert r2", "delta r2 raw", "upsert a1",
 		"context", "selection", "selection", "upsert ?", "upsert ?", "end",
 	}
 	if len(events) != len(want) {
@@ -236,26 +239,26 @@ func TestNotifications(t *testing.T) {
 	if text := events[0].(driver.Upsert).Item.GetText(); !text.Plan || !text.Streaming {
 		t.Errorf("plan item %v", text)
 	}
-	if tool := events[6].(driver.Upsert).Item.GetTool(); tool.Kind != nodev1.ToolKind_TOOL_KIND_TASK || tool.Title != "Review the diff" {
+	if tool := events[8].(driver.Upsert).Item.GetTool(); tool.Kind != nodev1.ToolKind_TOOL_KIND_TASK || tool.Title != "Review the diff" {
 		t.Errorf("collab tool %v", tool)
 	}
-	if ctx := events[7].(driver.Context); ctx.UsedTokens != 1000 || ctx.WindowTokens != 272000 {
+	if ctx := events[9].(driver.Context); ctx.UsedTokens != 1000 || ctx.WindowTokens != 272000 {
 		t.Errorf("context %+v", ctx)
 	}
-	sel := events[8].(driver.Selection)
+	sel := events[10].(driver.Selection)
 	if sel.Model != "gpt-5.5" || sel.Mode != "auto" || !*sel.Plan || sel.Options[optEffort] != "high" || sel.Options[optServiceTier] != "priority" {
 		t.Errorf("settings selection %+v", sel)
 	}
-	if sel := events[9].(driver.Selection); sel.ResolvedModel != "gpt-6-sol" || sel.Model != "" {
+	if sel := events[11].(driver.Selection); sel.ResolvedModel != "gpt-6-sol" || sel.Model != "" {
 		t.Errorf("reroute selection %+v", sel)
 	}
-	for i, wantText := range map[int]string{10: "Codex 把模型从 gpt-6.2-sol 换成了 gpt-6-sol", 11: "bad key\n\nline 3"} {
+	for i, wantText := range map[int]string{12: "Codex 把模型从 gpt-6.2-sol 换成了 gpt-6-sol", 13: "bad key\n\nline 3"} {
 		n := events[i].(driver.Upsert).Item.GetNotice()
 		if n.Level != nodev1.NoticeLevel_NOTICE_LEVEL_WARNING || n.Text != wantText {
 			t.Errorf("notice %d %v", i, n)
 		}
 	}
-	if end := events[12].(driver.TurnEnded); end.Usage.InputTokens != 900 || end.Usage.OutputTokens != 100 {
+	if end := events[len(events)-1].(driver.TurnEnded); end.Usage.InputTokens != 900 || end.Usage.OutputTokens != 100 {
 		t.Errorf("turn usage %+v", end.Usage)
 	}
 }
@@ -488,5 +491,99 @@ func TestSendWithAttachmentsAndMcpElicitation(t *testing.T) {
 	}
 	if !strings.Contains(string(p.sent[len(p.sent)-1].Result), `"action":"accept"`) {
 		t.Errorf("elicitation reply %+v", p.sent[len(p.sent)-1])
+	}
+}
+
+func TestCodexProtocolHardening(t *testing.T) {
+	p := newFakeProcess(silent)
+	c := newConn(p, driver.Spec{})
+	defer func() {
+		p.Close()
+		c.emitters.Wait()
+	}()
+	lastReply := func(id string) string {
+		t.Helper()
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		for i := len(p.sent) - 1; i >= 0; i-- {
+			if string(p.sent[i].ID) == id && len(p.sent[i].Result) > 0 {
+				return string(p.sent[i].Result)
+			}
+		}
+		t.Fatalf("no reply for id %s", id)
+		return ""
+	}
+
+	// 1. Multi-step turn sums cumulative totals delta instead of only last call.
+	c.threadID = "th"
+	close(c.ready)
+	events := feed(t, c,
+		`{"method":"turn/started","params":{"threadId":"th","turn":{"id":"t1","status":"inProgress"}}}`,
+		`{"method":"thread/tokenUsage/updated","params":{"turnId":"t1","tokenUsage":{"last":{"totalTokens":500,"inputTokens":400,"cachedInputTokens":100,"cacheWriteInputTokens":50,"outputTokens":100},"total":{"totalTokens":500,"inputTokens":400,"cachedInputTokens":100,"cacheWriteInputTokens":50,"outputTokens":100},"modelContextWindow":200000}}}`,
+		`{"method":"thread/tokenUsage/updated","params":{"turnId":"t1","tokenUsage":{"last":{"totalTokens":600,"inputTokens":500,"cachedInputTokens":300,"cacheWriteInputTokens":25,"outputTokens":100},"total":{"totalTokens":1100,"inputTokens":900,"cachedInputTokens":400,"cacheWriteInputTokens":75,"outputTokens":200},"modelContextWindow":200000}}}`,
+		`{"method":"turn/completed","params":{"threadId":"th","turn":{"id":"t1","items":[],"status":"completed"}}}`,
+	)
+	end := events[len(events)-1].(driver.TurnEnded)
+	if end.Usage.InputTokens != 900 || end.Usage.OutputTokens != 200 || end.Usage.CacheReadTokens != 400 || end.Usage.CacheWriteTokens != 75 {
+		t.Fatalf("multi-step usage = %+v", end.Usage)
+	}
+
+	// 2. MCP tool-call elicitation (empty schema) renders approval card instead of auto-declining.
+	events = feed(t, c, `{"id":51,"method":"mcpServer/elicitation/request","params":{"threadId":"th","mode":"form","serverName":"github","message":"Allow creating issue?","_meta":{"codex_approval_kind":"mcp_tool_call"}}}`)
+	if len(events) != 1 || events[0].(driver.Upsert).Item.GetPrompt().GetKind() != nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL {
+		t.Fatalf("mcp approval events = %#v", events)
+	}
+	if err := c.Answer(events[0].(driver.Upsert).Item, "acceptForSession", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := lastReply("51"); !strings.Contains(got, `"action":"accept"`) || !strings.Contains(got, `"persist":"session"`) {
+		t.Fatalf("mcp approval reply = %s", got)
+	}
+
+	// 3. Unsupported URL elicitation responds with action: cancel (not decline).
+	feed(t, c, `{"id":52,"method":"mcpServer/elicitation/request","params":{"threadId":"th","mode":"url","message":"Sign in","url":"https://example.com"}}`)
+	if got := lastReply("52"); !strings.Contains(got, `"action":"cancel"`) {
+		t.Fatalf("url elicitation reply = %s", got)
+	}
+
+	// 4. item/permissions/requestApproval renders approval prompt and returns scope.
+	events = feed(t, c, `{"id":53,"method":"item/permissions/requestApproval","params":{"itemId":"p1","reason":"Read SSH config","permissions":{"fs":["~/.ssh"]}}}`)
+	if len(events) != 1 || events[0].(driver.Upsert).Item.GetPrompt().GetKind() != nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL {
+		t.Fatalf("permissions approval = %#v", events)
+	}
+	if err := c.Answer(events[0].(driver.Upsert).Item, "acceptForSession", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := lastReply("53"); !strings.Contains(got, `"scope":"session"`) {
+		t.Fatalf("permissions reply = %s", got)
+	}
+
+	// 5. Subagent serverRequest/resolved clears pending approval even when threadId != main thread.
+	events = feed(t, c,
+		`{"id":54,"method":"item/commandExecution/requestApproval","params":{"threadId":"sub-th","itemId":"c9","command":"ls"}}`,
+		`{"method":"serverRequest/resolved","params":{"threadId":"sub-th","requestId":54}}`,
+	)
+	if len(events) != 2 || events[1].(driver.Upsert).Item.GetPrompt().GetState() != nodev1.PromptState_PROMPT_STATE_CANCELED {
+		t.Fatalf("subagent resolved = %#v", events)
+	}
+
+	// 6. fileChange add converts raw content to unified diff; mcpToolCall null result stays empty.
+	fc := renderItem(&threadItem{Type: "fileChange", ID: "f1", Status: "completed", Changes: []struct {
+		Path string `json:"path"`
+		Diff string `json:"diff"`
+		Kind struct {
+			Type     string `json:"type"`
+			MovePath string `json:"move_path"`
+		} `json:"kind"`
+	}{{Path: "new.txt", Diff: "hello\n", Kind: struct {
+		Type     string `json:"type"`
+		MovePath string `json:"move_path"`
+	}{Type: "add"}}}}, true)
+	if !strings.Contains(fc.GetTool().GetFileChanges().GetChanges()[0].UnifiedDiff, "+hello") {
+		t.Fatalf("fileChange add diff = %q", fc.GetTool().GetFileChanges().GetChanges()[0].UnifiedDiff)
+	}
+	mcpNull := renderItem(&threadItem{Type: "mcpToolCall", ID: "m1", Server: "s", Tool: "t", Status: "inProgress", Result: json.RawMessage("null")}, false)
+	if mcpNull.GetTool().Output != "" {
+		t.Fatalf("mcp null output = %q", mcpNull.GetTool().Output)
 	}
 }

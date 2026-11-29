@@ -79,7 +79,13 @@ export function SelectionMenu({
       const sel = window.getSelection();
       if ((!sel || sel.isCollapsed) && !annotating) setTarget(null);
     };
-    const onMouseDown = (e: MouseEvent) => {
+    const onPointerDown = (e: PointerEvent) => {
+      if (menuRef.current?.contains(e.target as Node)) return;
+      setAnnotating(false);
+      setNote("");
+      setTarget(null);
+    };
+    const onScroll = (e: Event) => {
       if (menuRef.current?.contains(e.target as Node)) return;
       setAnnotating(false);
       setNote("");
@@ -88,11 +94,13 @@ export function SelectionMenu({
 
     document.addEventListener("pointerup", onPointerUp);
     document.addEventListener("selectionchange", onSelectionChange);
-    document.addEventListener("mousedown", onMouseDown);
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("scroll", onScroll, true);
     return () => {
       document.removeEventListener("pointerup", onPointerUp);
       document.removeEventListener("selectionchange", onSelectionChange);
-      document.removeEventListener("mousedown", onMouseDown);
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("scroll", onScroll, true);
     };
   }, [containerRef, onAdd, annotating]);
 
@@ -110,17 +118,23 @@ export function SelectionMenu({
     setTarget(null);
   };
 
+  const half = annotating ? 168 : 116;
+  const clampedX =
+    window.innerWidth <= half * 2 + 24
+      ? window.innerWidth / 2
+      : Math.min(window.innerWidth - half - 12, Math.max(half + 12, target.x));
+
   return (
     <div
       ref={menuRef}
       role="toolbar"
       aria-label="划词操作"
-      style={{ left: target.x, top: target.y }}
-      onMouseDown={(e) => {
+      style={{ left: clampedX, top: target.y }}
+      onPointerDown={(e) => {
         // Keep selection intact when clicking buttons inside the toolbar.
         if ((e.target as HTMLElement).tagName !== "INPUT") e.preventDefault();
       }}
-      className="glass-surface fixed z-40 flex -translate-x-1/2 items-center gap-1 rounded-full border border-border/80 p-1 shadow-panel"
+      className="glass-surface fixed z-40 flex max-w-[calc(100vw-24px)] -translate-x-1/2 items-center gap-1 rounded-full border border-border/80 p-1 shadow-panel"
     >
       {annotating ? (
         <form

@@ -41,7 +41,7 @@ func parseOffer(config []configOption, legacyModes *modeState, legacyModels *mod
 				o.catalog.Models = append(o.catalog.Models, &nodev1.AgentModel{Id: c.Value, Title: c.Name, Description: c.Description})
 			}
 			json.Unmarshal(opt.CurrentValue, &o.selection.Model)
-		case opt.Type == "select" && opt.Category == "mode":
+		case opt.Type == "select" && (opt.Category == "mode" || opt.ID == "mode"):
 			o.modeConfig = opt.ID
 			o.catalog.Modes = []*nodev1.AgentMode{}
 			for _, c := range choices(opt.Options) {
@@ -106,7 +106,7 @@ func choices(raw json.RawMessage) []selectOption {
 	json.Unmarshal(raw, &options)
 	var leaves []selectOption
 	for _, o := range options {
-		if o.Group != "" {
+		if len(o.Options) > 0 || o.Group != "" || o.GroupID != "" {
 			leaves = append(leaves, o.Options...)
 		} else {
 			leaves = append(leaves, o)
@@ -148,13 +148,16 @@ func wireValue(boolean bool, value string) any {
 // agents are known to use.
 func modeLevel(id string) nodev1.ModeLevel {
 	switch id {
+	case "read-only", "read_only":
+		return nodev1.ModeLevel_MODE_LEVEL_READ_ONLY
 	case "default":
 		return nodev1.ModeLevel_MODE_LEVEL_ASK
-	case "accept-edits", "acceptEdits", "auto_edit":
+	case "accept-edits", "acceptEdits", "auto_edit", "auto-edit":
 		return nodev1.ModeLevel_MODE_LEVEL_ACCEPT_EDITS
 	case "auto":
 		return nodev1.ModeLevel_MODE_LEVEL_AUTO
-	case "yolo", "bypassPermissions":
+	case "yolo", "bypassPermissions", "allow_all", "allow-all",
+		"https://agentclientprotocol.com/protocol/session-modes#autopilot":
 		return nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS
 	}
 	return nodev1.ModeLevel_MODE_LEVEL_UNSPECIFIED

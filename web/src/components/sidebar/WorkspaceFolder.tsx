@@ -107,20 +107,24 @@ export function WorkspaceFolder(props: {
 }
 
 /** Renders a session and any delegated children recursively up to MAX_TREE_DEPTH. */
-function SessionTreeBranch({
+export function SessionTreeBranch({
   placed,
   parentNodeId,
   delegation,
   depth,
   isLastChild,
+  ancestorsLast = [],
   searching,
+  place = false,
 }: {
   placed: Placed;
   parentNodeId: string;
   delegation: DelegationIndex;
   depth: number;
   isLastChild: boolean;
+  ancestorsLast?: boolean[];
   searching: boolean;
+  place?: boolean;
 }) {
   const key = sessionKey(placed.nodeId, placed.session.name);
   const expanded = useSidebarView((s) => s.expandedParents[key]);
@@ -130,14 +134,17 @@ function SessionTreeBranch({
   const stats = kids.length > 0 ? subtreeStats(key, delegation, depth) : undefined;
   const open = expanded ?? (stats !== undefined && (stats.running > 0 || stats.waiting > 0));
   const remoteTitle = depth > 0 && placed.nodeId !== parentNodeId ? (nodes[placed.nodeId]?.node.title ?? placed.nodeId) : undefined;
+  const childAncestorsLast = depth > 0 ? [...ancestorsLast, isLastChild] : ancestorsLast;
 
   return (
     <>
       <SessionRow
         nodeId={placed.nodeId}
         session={placed.session}
+        place={place && depth === 0}
         depth={depth}
         isLastChild={isLastChild}
+        ancestorsLast={ancestorsLast}
         childStats={stats}
         childrenOpen={open}
         onToggleChildren={kids.length > 0 ? () => sidebarView.setParentExpanded(key, !open) : undefined}
@@ -153,6 +160,7 @@ function SessionTreeBranch({
             delegation={delegation}
             depth={depth + 1}
             isLastChild={i === kids.length - 1}
+            ancestorsLast={childAncestorsLast}
             searching={searching}
           />
         ))}

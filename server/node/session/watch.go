@@ -104,6 +104,30 @@ func (wm *watchManager) reconcileAfterStartup() {
 }
 
 func (wm *watchManager) Register(ctx context.Context, req *nodev1.WatchSessionRequest) (*nodev1.WatchSessionResponse, error) {
+	return wm.register(ctx, req, false)
+}
+
+// RegisterBeforeSend inserts a watching record before starting a new turn on
+// an existing (possibly already-idle) session, avoiding the race where a fast
+// turn finishes before WatchSession is called.
+func (wm *watchManager) RegisterBeforeSend(ctx context.Context, req *nodev1.WatchSessionRequest) (*nodev1.WatchSessionResponse, error) {
+	return wm.register(ctx, req, true)
+}
+
+// Cancel removes a still-watching registration (e.g. if Send failed after RegisterBeforeSend).
+func (wm *watchManager) Cancel(watchID string) {
+	if watchID == "" {
+		return
+	}
+	wm.mu.Lock()
+	defer wm.mu.Unlock()
+	if w, ok := wm.watches[watchID]; ok && w.Status == watchStatusWatching {
+		delete(wm.watches, watchID)
+		_ = wm.mgr.store.DeleteWatch(watchID)
+	}
+}
+
+func (wm *watchManager) register(ctx context.Context, req *nodev1.WatchSessionRequest, expectNewTurn bool) (*nodev1.WatchSessionResponse, error) {
 	if req.Session == "" || req.NotifySession == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, "session 与 notify_session 不能为空")
 	}
@@ -115,11 +139,68 @@ func (wm *watchManager) Register(ctx context.Context, req *nodev1.WatchSessionRe
 	if err != nil {
 		return nil, err
 	}
-	sum, err := sess.Summary(ctx, &nodev1.ReadSessionSummaryRequest{Session: req.Session})
+
+	// Register under wm.mu BEFORE reading session summary so a turn ending or
+	// prompt arriving concurrently can never slip through a TOCTOU gap.
+	var watchID string
+	isNew := false
+	wm.mu.Lock()
+	for _, existing := range wm.watches {
+		if existing.Status == watchStatusWatching &&
+			existing.Session == req.Session &&
+			existing.NotifyNodeId == req.NotifyNodeId &&
+			existing.NotifySession == req.NotifySession {
+			watchID = existing.Id
+			break
+		}
+	}
+	if watchID == "" {
+		now := timestamppb.Now()
+		w := &nodev1.SessionWatch{
+			Id:            ids.New(),
+			Session:       req.Session,
+			NotifyNodeId:  req.NotifyNodeId,
+			NotifySession: req.NotifySession,
+			Note:          req.Note,
+			Status:        watchStatusWatching,
+			CreateTime:    now,
+			UpdateTime:    now,
+		}
+		if err := wm.mgr.store.PutWatch(w.Id, idOf(w.Session), w); err != nil {
+			wm.mu.Unlock()
+			return nil, err
+		}
+		wm.watches[w.Id] = w
+		watchID = w.Id
+		isNew = true
+	}
+	wm.mu.Unlock()
+
+	if expectNewTurn {
+		return &nodev1.WatchSessionResponse{
+			WatchId: watchID,
+			State:   nodev1.WatchRegistrationState_WATCH_REGISTRATION_STATE_WATCHING,
+		}, nil
+	}
+
+	// Include the single latest turn so terminalOutcome accurately distinguishes
+	// COMPLETED vs INTERRUPTED vs FAILED.
+	sum, err := sess.Summary(ctx, &nodev1.ReadSessionSummaryRequest{
+		Session:         req.Session,
+		IncludeMessages: true,
+		FromTurn:        1 << 30,
+		ToTurn:          1 << 30,
+	})
 	if err != nil {
+		if isNew {
+			wm.Cancel(watchID)
+		}
 		return nil, err
 	}
 	if len(sum.PendingQuestions) > 0 {
+		if isNew {
+			wm.Cancel(watchID)
+		}
 		return &nodev1.WatchSessionResponse{
 			State:            nodev1.WatchRegistrationState_WATCH_REGISTRATION_STATE_ALREADY_NEEDS_INPUT,
 			Outcome:          nodev1.WatchOutcome_WATCH_OUTCOME_NEEDS_INPUT,
@@ -127,43 +208,16 @@ func (wm *watchManager) Register(ctx context.Context, req *nodev1.WatchSessionRe
 		}, nil
 	}
 	if sum.Session.State != nodev1.SessionState_SESSION_STATE_RUNNING && (sum.TotalTurns > 0 || sum.Session.State == nodev1.SessionState_SESSION_STATE_FAILED) {
+		if isNew {
+			wm.Cancel(watchID)
+		}
 		return &nodev1.WatchSessionResponse{
 			State:   nodev1.WatchRegistrationState_WATCH_REGISTRATION_STATE_ALREADY_TERMINAL,
 			Outcome: terminalOutcome(sum),
 		}, nil
 	}
-
-	wm.mu.Lock()
-	defer wm.mu.Unlock()
-	for _, existing := range wm.watches {
-		if existing.Status == watchStatusWatching &&
-			existing.Session == req.Session &&
-			existing.NotifyNodeId == req.NotifyNodeId &&
-			existing.NotifySession == req.NotifySession {
-			return &nodev1.WatchSessionResponse{
-				WatchId: existing.Id,
-				State:   nodev1.WatchRegistrationState_WATCH_REGISTRATION_STATE_WATCHING,
-			}, nil
-		}
-	}
-
-	now := timestamppb.Now()
-	w := &nodev1.SessionWatch{
-		Id:            ids.New(),
-		Session:       req.Session,
-		NotifyNodeId:  req.NotifyNodeId,
-		NotifySession: req.NotifySession,
-		Note:          req.Note,
-		Status:        watchStatusWatching,
-		CreateTime:    now,
-		UpdateTime:    now,
-	}
-	if err := wm.mgr.store.PutWatch(w.Id, idOf(w.Session), w); err != nil {
-		return nil, err
-	}
-	wm.watches[w.Id] = w
 	return &nodev1.WatchSessionResponse{
-		WatchId: w.Id,
+		WatchId: watchID,
 		State:   nodev1.WatchRegistrationState_WATCH_REGISTRATION_STATE_WATCHING,
 	}, nil
 }
@@ -194,7 +248,7 @@ func (wm *watchManager) OnTurnEnded(sessionName string, outcome nodev1.TurnOutco
 }
 
 func (wm *watchManager) OnQuestionPending(sessionName string) {
-	if wm.transitionWatching(sessionName, nodev1.WatchOutcome_WATCH_OUTCOME_NEEDS_INPUT, "子会话正在等待提问回答") {
+	if wm.transitionWatching(sessionName, nodev1.WatchOutcome_WATCH_OUTCOME_NEEDS_INPUT, "子会话正在等待批准或提问回答") {
 		wm.trigger()
 	}
 }

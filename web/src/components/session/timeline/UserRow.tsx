@@ -50,6 +50,9 @@ export function UserRow({
   const images = attachments.filter((a) => isImageMime(a.mimeType));
   const files = attachments.filter((a) => !isImageMime(a.mimeType));
   const segments = text ? parseDelegationSegments(text) : [];
+  const plainCopyText = segments
+    .map((seg) => (seg.kind === "text" ? seg.text : seg.kind === "delegate" ? `#${seg.label}` : `@${seg.label}`))
+    .join("");
 
   return (
     <div tabIndex={-1} className="group/timeline-row flex flex-col items-end gap-1.5 outline-none">
@@ -132,7 +135,7 @@ export function UserRow({
       )}
       <div className={cn(hoverReveal, "pe-1")}>
         <RowTime time={time} className="opacity-100" />
-        {text && <CopyButton text={text} />}
+        {plainCopyText && <CopyButton text={plainCopyText} />}
       </div>
       <Dialog open={preview !== undefined} onOpenChange={(open) => !open && setPreview(undefined)}>
         <DialogPopup className="max-w-[min(92vw,56rem)] gap-3 p-4">

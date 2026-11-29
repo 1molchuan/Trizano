@@ -189,11 +189,11 @@ func runThreadCLI(ctx context.Context, sub string, args []string) error {
 	case "answer":
 		ref, rest, err := popRef(args)
 		if err != nil {
-			return errors.New("usage: molchuan-node thread answer <ref> --item <id> [--option allow] [--text ...] [--answers-json ...]")
+			return errors.New("usage: molchuan-node thread answer <ref> --item <id> [--option <id>] [--text ...] [--answers-json ...]")
 		}
 		fs := flag.NewFlagSet("thread answer", flag.ContinueOnError)
 		itemID := fs.String("item", "", "prompt item id")
-		option := fs.String("option", "allow", "prompt option id")
+		option := fs.String("option", "", "prompt option id (defaults to the primary allow/submit option)")
 		text := fs.String("text", "", "free-form answer text")
 		answersJSON := fs.String("answers-json", "", "JSON array of string arrays, one per question")
 		if err := fs.Parse(rest); err != nil {

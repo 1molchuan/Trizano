@@ -1,6 +1,6 @@
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useState } from "react";
 
-const MOBILE_MAX_PX = 640;
+const MOBILE_MAX_PX = 768;
 const LOCK_DX_PX = 14;
 const OPEN_DX_PX = 68;
 const OPEN_VELOCITY = 0.45; // px/ms
@@ -29,12 +29,12 @@ export interface SwipePreview {
 }
 
 /**
- * 1:1 horizontal swipe gesture for mobile viewports (<640px):
+ * 1:1 horizontal swipe gesture for mobile viewports (<768px):
  * right-swipe opens the left sidebar drawer; left-swipe opens the right pane sheet.
  * Automatically yields to horizontally scrollable code blocks and active text selection.
  */
 export function useSwipeDrawers(
-  ref: RefObject<HTMLElement | null>,
+  el: HTMLElement | null,
   opts: {
     enabled: boolean;
     onOpenLeft: () => void;
@@ -44,7 +44,6 @@ export function useSwipeDrawers(
   const [preview, setPreview] = useState<SwipePreview | null>(null);
 
   useEffect(() => {
-    const el = ref.current;
     if (!el || !opts.enabled) return;
 
     let startX = 0;
@@ -121,7 +120,7 @@ export function useSwipeDrawers(
       el.removeEventListener("touchend", onEnd);
       el.removeEventListener("touchcancel", onCancel);
     };
-  }, [ref, opts.enabled, opts.onOpenLeft, opts.onOpenRight]);
+  }, [el, opts.enabled, opts.onOpenLeft, opts.onOpenRight]);
 
   return preview;
 }

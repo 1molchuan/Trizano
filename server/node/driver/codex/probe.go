@@ -70,12 +70,9 @@ func (d *Driver) probe(ctx context.Context) (*probed, error) {
 	if err := callInto(ctx, peer, "account/read", struct{}{}, &r.account); err != nil {
 		return nil, err
 	}
-	if err := callInto(ctx, peer, "collaborationMode/list", struct{}{}, &r.collab); err != nil {
-		return nil, err
-	}
-	if r.skills, err = listSkills(ctx, peer, dir); err != nil {
-		return nil, err
-	}
+	// Optional endpoints on older or restricted app-server builds.
+	_ = callInto(ctx, peer, "collaborationMode/list", struct{}{}, &r.collab)
+	r.skills, _ = listSkills(ctx, peer, dir)
 	return &r, nil
 }
 
@@ -122,29 +119,37 @@ var effortTitles = map[string]string{
 func catalog(r *probed) *nodev1.Agent {
 	agent := &nodev1.Agent{Commands: commands(r.skills)}
 	for _, m := range r.models {
+		mid := modelID(m)
 		if m.IsDefault && agent.DefaultModel == "" {
-			agent.DefaultModel = m.ID
+			agent.DefaultModel = mid
 		}
 	}
 	if r.config.Model != nil {
 		agent.DefaultModel = *r.config.Model
 	}
 	for _, m := range r.models {
-		agent.Models = append(agent.Models, catalogModel(m, r.config, m.ID == agent.DefaultModel))
+		agent.Models = append(agent.Models, catalogModel(m, r.config, modelID(m) == agent.DefaultModel))
 	}
 	for _, m := range r.collab.Data {
 		agent.SupportsPlan = agent.SupportsPlan || m.Mode == "plan"
 	}
-	if r.account.RequiresOpenaiAuth && string(r.account.Account) == "null" {
+	if r.account.RequiresOpenaiAuth && (len(r.account.Account) == 0 || string(r.account.Account) == "null") {
 		agent.Warning = "Codex 未登录：在终端运行 codex login"
 	}
 	return agent
 }
 
+func modelID(m model) string {
+	if m.Model != "" {
+		return m.Model
+	}
+	return m.ID
+}
+
 // catalogModel maps a model. config.toml's effort is the default model's,
 // which Codex runs with it; its service tier is every model's.
 func catalogModel(m model, cfg config, isDefault bool) *nodev1.AgentModel {
-	out := &nodev1.AgentModel{Id: m.ID, Title: m.DisplayName, Description: m.Description, Hidden: m.Hidden}
+	out := &nodev1.AgentModel{Id: modelID(m), Title: m.DisplayName, Description: m.Description, Hidden: m.Hidden}
 	if m.Upgrade != nil {
 		out.Upgrade = *m.Upgrade
 	}
@@ -160,13 +165,21 @@ func catalogModel(m model, cfg config, isDefault bool) *nodev1.AgentModel {
 		}
 		out.Options = append(out.Options, effort)
 	}
-	if len(m.ServiceTiers) > 0 {
+	if len(m.ServiceTiers) > 0 || len(m.AdditionalSpeedTiers) > 0 {
 		tier := &nodev1.AgentOption{
 			Id: optServiceTier, Title: "速度", Role: nodev1.OptionRole_OPTION_ROLE_SPEED, DefaultValue: standardTier,
 			Choices: []*nodev1.OptionChoice{{Id: standardTier, Title: "Standard"}},
 		}
-		for _, t := range m.ServiceTiers {
-			tier.Choices = append(tier.Choices, &nodev1.OptionChoice{Id: t.ID, Title: t.Name, Description: t.Description})
+		if len(m.ServiceTiers) > 0 {
+			for _, t := range m.ServiceTiers {
+				tier.Choices = append(tier.Choices, &nodev1.OptionChoice{Id: t.ID, Title: t.Name, Description: t.Description})
+			}
+		} else {
+			for _, id := range m.AdditionalSpeedTiers {
+				if id != "" && id != standardTier {
+					tier.Choices = append(tier.Choices, &nodev1.OptionChoice{Id: id, Title: id})
+				}
+			}
 		}
 		for _, id := range []*string{m.DefaultServiceTier, configuredTier(cfg)} {
 			if id != nil && hasChoice(tier, *id) {

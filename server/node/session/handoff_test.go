@@ -112,4 +112,20 @@ func TestBuildHandoffCutoffTurn(t *testing.T) {
 	if !strings.Contains(text, "done 2") {
 		t.Fatalf("turn 2 missing")
 	}
+
+	// Failed earlier turn must not yield an impossible cutoff/total ratio like 2/1.
+	mixed := []*nodev1.Item{
+		{Id: "u1", Turn: "t1", Body: &nodev1.Item_User{User: &nodev1.UserMessage{Text: "fail"}}},
+		{Id: "e1", Turn: "t1", Body: &nodev1.Item_TurnEnd{TurnEnd: &nodev1.TurnEnd{Outcome: nodev1.TurnOutcome_TURN_OUTCOME_FAILED}}},
+	}
+	mixed = append(mixed, makeCompletedTurn(2, "retry", "ok")...)
+	mixedText, mixedMeta, err := BuildHandoff(HandoffInput{
+		SourceSession: "sessions/s2", SourceAgent: "claude", TargetAgent: "codex", Items: mixed,
+	})
+	if err != nil {
+		t.Fatalf("mixed BuildHandoff: %v", err)
+	}
+	if mixedMeta.CutoffTurn != 2 || mixedMeta.SourceTotalTurns != 2 || !strings.Contains(mixedText, "turns: 2/2") {
+		t.Fatalf("mixed meta = %+v, text = %s", mixedMeta, mixedText)
+	}
 }

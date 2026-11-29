@@ -145,6 +145,7 @@ function PickerBody({
   const selectedKey = rowKey(value.agent, value.model);
   const [highlight, setHighlight] = useState<string | undefined>(selectedKey);
   const usable = agents.filter((a) => !blockedReason(a, lockedAgent));
+  const railAgents = agents.filter((a) => !blockedReason(a, lockedAgent, onHandoffAgent !== undefined));
   const agent = agents.find((a) => a.id === value.agent) ?? usable[0];
   const [showHidden, setShowHidden] = useState(() => agent !== undefined && (modelOf(agent, value.model)?.hidden ?? false));
   if (!agent) return <p className="w-72 p-4 text-muted-foreground text-sm">这台机器上没有可用的智能体</p>;
@@ -182,8 +183,8 @@ function PickerBody({
     if (isComposing(e.nativeEvent)) return;
     const mod = e.metaKey || e.ctrlKey;
     if (mod && e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
-      const i = usable.indexOf(agent);
-      const next = usable[(i + (e.key === "ArrowDown" ? 1 : usable.length - 1)) % usable.length];
+      const i = railAgents.indexOf(agent);
+      const next = railAgents[(i + (e.key === "ArrowDown" ? 1 : railAgents.length - 1)) % railAgents.length];
       e.preventDefault();
       if (next) selectAgent(next);
       return;

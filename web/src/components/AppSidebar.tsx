@@ -11,7 +11,7 @@ import { activitySessions, buildDelegationIndex, sidebarOrder } from "~/componen
 import { sidebarView, useSidebarView } from "~/components/sidebar/view";
 import { SidebarContent, useSidebar } from "~/components/ui/sidebar";
 import { useCommand } from "~/lib/keybindings";
-import { isUnseenCompletion } from "~/lib/seen";
+import { isUnseenCompletion, useSeenRevision } from "~/lib/seen";
 import { getSetting, useSetting } from "~/lib/settings";
 import { sessionIdOf, useAppStore } from "~/state/store";
 
@@ -21,10 +21,14 @@ export function AppSidebar() {
   const sort = useSetting("sessionSort");
   const query = useSidebarView((s) => s.query);
   const activityOnly = useSidebarView((s) => s.activityOnly);
+  const seenRev = useSeenRevision();
   const trimmed = query.trim();
 
   const delegation = useMemo(() => buildDelegationIndex(nodes, nodeOrder, sort), [nodes, nodeOrder, sort]);
-  const active = useMemo(() => activitySessions(nodes, nodeOrder, trimmed, isUnseenCompletion), [nodes, nodeOrder, trimmed]);
+  const active = useMemo(() => {
+    void seenRev;
+    return activitySessions(nodes, nodeOrder, trimmed, isUnseenCompletion);
+  }, [nodes, nodeOrder, trimmed, seenRev]);
 
   useAwayOnNavigate();
   return (
@@ -50,7 +54,7 @@ export function AppSidebar() {
           </section>
         ) : (
           <>
-            <SessionShelves query={trimmed} />
+            <SessionShelves query={trimmed} delegation={delegation} />
             {nodeOrder.map((id) => (
               <NodeFolder key={id} nodeId={id} query={trimmed} delegation={delegation} />
             ))}
