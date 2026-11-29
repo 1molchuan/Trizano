@@ -1,10 +1,13 @@
 package top.onemolchuan.code
 
+import android.Manifest
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -16,16 +19,20 @@ import androidx.compose.ui.Modifier
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import top.onemolchuan.code.auth.Standing
+import top.onemolchuan.code.notify.ConnectionService
 import top.onemolchuan.code.ui.LockedScreen
 import top.onemolchuan.code.ui.MolchuanTheme
 import top.onemolchuan.code.ui.SetupScreen
 import top.onemolchuan.code.ui.SignedInApp
 
 class MainActivity : FragmentActivity() {
+    private val app get() = application as MolchuanApp
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val app = application as MolchuanApp
         app.activity = this
+        opened(intent)
         setContent {
             // The activity handles theme changes itself, so the system bars follow the theme here.
             val dark = isSystemInDarkTheme()
@@ -36,18 +43,45 @@ class MainActivity : FragmentActivity() {
             MolchuanTheme {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     val standing by app.account.standing.collectAsStateWithLifecycle()
+                    val store by app.store.collectAsStateWithLifecycle()
                     when (val s = standing) {
                         Standing.Unpaired -> SetupScreen(app.account)
                         is Standing.Locked -> LockedScreen(app.account, s.hubUrl)
-                        is Standing.SignedIn -> SignedInApp(app.account, s)
+                        is Standing.SignedIn -> store?.let { SignedInApp(app, s, it) }
+                    }
+                    if (standing is Standing.SignedIn) {
+                        LaunchedEffect(Unit) {
+                            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            startForegroundService(Intent(this@MainActivity, ConnectionService::class.java))
+                        }
                     }
                 }
             }
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        opened(intent)
+    }
+
+    /** A notification's session to open, if the intent came from one. */
+    private fun opened(intent: Intent) {
+        val node = intent.getStringExtra(ConnectionService.EXTRA_NODE) ?: return
+        app.opening.value = node to intent.getStringExtra(ConnectionService.EXTRA_SESSION)!!
+    }
+
+    override fun onStart() {
+        super.onStart()
+        app.foreground.value = true
+    }
+
+    override fun onStop() {
+        app.foreground.value = false
+        super.onStop()
+    }
+
     override fun onDestroy() {
-        val app = application as MolchuanApp
         if (app.activity === this) app.activity = null
         super.onDestroy()
     }

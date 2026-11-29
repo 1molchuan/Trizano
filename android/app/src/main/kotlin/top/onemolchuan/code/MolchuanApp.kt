@@ -2,13 +2,39 @@ package top.onemolchuan.code
 
 import android.app.Application
 import androidx.fragment.app.FragmentActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import top.onemolchuan.code.auth.Account
 import top.onemolchuan.code.auth.DeviceKey
 import top.onemolchuan.code.auth.SecureStore
+import top.onemolchuan.code.auth.Standing
+import top.onemolchuan.code.state.Store
 
 class MolchuanApp : Application() {
     /** The activity on screen, which the fingerprint prompt needs. */
     var activity: FragmentActivity? = null
 
+    /** Whether the person is looking at the app, so nothing needs a notification. */
+    val foreground = MutableStateFlow(false)
+
+    /** A session a notification asked to open, as node id and session name. */
+    val opening = MutableStateFlow<Pair<String, String>?>(null)
+
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
     val account by lazy { Account(SecureStore(this), DeviceKey { activity }) }
+
+    /**
+     * The signed-in hub's state, one store per sign-in, shared by the screens
+     * and the ConnectionService that keeps it in sync.
+     */
+    val store: StateFlow<Store?> by lazy {
+        account.standing.map { (it as? Standing.SignedIn)?.let { s -> Store(s.hub) } }.stateIn(scope, SharingStarted.Eagerly, null)
+    }
 }

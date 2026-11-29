@@ -51,16 +51,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import com.connectrpc.getOrThrow
 import molchuan.hub.v1.NodeState
 import molchuan.hub.v1.Pairing
 import molchuan.hub.v1.decidePairingRequest
 import molchuan.node.v1.Session
-import top.onemolchuan.code.auth.Account
+import top.onemolchuan.code.MolchuanApp
 import top.onemolchuan.code.auth.Standing
 import top.onemolchuan.code.state.AppState
 import top.onemolchuan.code.state.NodeData
@@ -85,17 +82,20 @@ class Nav(private val stack: MutableList<Route>) {
     }
 }
 
-/** The signed-in app, kept in step with the hub while it is on screen. */
+/** The signed-in app, on the store the ConnectionService keeps in step with the hub. */
 @Composable
-fun SignedInApp(account: Account, standing: Standing.SignedIn) {
-    val store = remember(standing.hub) { Store(standing.hub) }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(store) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { store.sync(account::refused) }
-    }
+fun SignedInApp(app: MolchuanApp, standing: Standing.SignedIn, store: Store) {
+    val account = app.account
     val state by store.state.collectAsStateWithLifecycle()
     val stack = remember { mutableStateListOf<Route>(Route.Home) }
     val nav = remember(stack) { Nav(stack) }
+    val opening by app.opening.collectAsStateWithLifecycle()
+    LaunchedEffect(opening) {
+        opening?.let { (nodeId, session) ->
+            if (nav.current != Route.Session(nodeId, session)) nav.push(Route.Session(nodeId, session))
+            app.opening.value = null
+        }
+    }
     val snackbar = remember { SnackbarHostState() }
     BackHandler(nav.canGoBack) { nav.back() }
 
