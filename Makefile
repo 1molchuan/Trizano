@@ -1,6 +1,6 @@
 export PATH := /usr/local/go/bin:$(HOME)/go/bin:/opt/node24/bin:$(PATH)
 
-.PHONY: gen web dist build test dev dev-web android android-test clean
+.PHONY: gen web dist build release test dev dev-web android android-test clean
 
 # Regenerate Go and TS code from proto/.
 gen:
@@ -26,6 +26,24 @@ dist:
 build: web dist
 	cd server && go build -tags embedweb -o ../bin/ ./cmd/molchuan
 	cd server && go build -o ../bin/ ./cmd/molchuan-node
+
+VERSION ?= 0.1.0
+LDFLAGS = -X github.com/1molchuan/1molchuan-code/server/internal/version.Version=$(VERSION)
+
+# One archive per hub platform, holding the hub with the web client, this
+# machine's node program and the node programs for ssh nodes.
+hub-archive = rm -rf bin/pkg/molchuan_$(1)_$(2) && mkdir -p bin/pkg/molchuan_$(1)_$(2) \
+	&& cd server && CGO_ENABLED=0 GOOS=$(1) GOARCH=$(2) go build -trimpath -tags embedweb -ldflags '$(LDFLAGS)' -o ../bin/pkg/molchuan_$(1)_$(2)/ ./cmd/molchuan ./cmd/molchuan-node \
+	&& cd .. && cp -r bin/dist bin/pkg/molchuan_$(1)_$(2)/dist \
+	&& tar -C bin/pkg -czf bin/release/molchuan_$(VERSION)_$(1)_$(2).tar.gz molchuan_$(1)_$(2)
+
+# Archives for macOS and Linux hubs and the Android app, in bin/release.
+release: web dist android
+	rm -rf bin/release && mkdir -p bin/release
+	$(call hub-archive,darwin,arm64)
+	$(call hub-archive,linux,amd64)
+	cp android/app/build/outputs/apk/release/app-release.apk bin/release/molchuan_$(VERSION)_android.apk
+	cd bin/release && sha256sum * > SHA256SUMS
 
 test:
 	cd server && go vet ./... && MOLCHUAN_TEST_SSHD=1 go test -race ./...
