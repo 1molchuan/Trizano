@@ -6,8 +6,11 @@ import (
 	"errors"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+
+	"google.golang.org/protobuf/proto"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/node/driver"
@@ -246,9 +249,77 @@ func TestContextUsage(t *testing.T) {
 	f := newFake()
 	c := newConn(f, driver.Settings{})
 	feed(t, c, []byte(`{"type":"result","subtype":"success","is_error":false,"result":"ok"}`))
-	answer(t, c, f.request(t, "get_context_usage"), replies(t)["get_context_usage"])
-	if events := drain(c); len(events) != 1 || events[0] != (driver.Context{UsedTokens: 13654, WindowTokens: 800000}) {
+	req := f.request(t, "get_context_usage")
+	if req.Request["detail"] != "summary" {
+		t.Fatalf("request %v", req.Request)
+	}
+	answer(t, c, req, replies(t)["get_context_usage"])
+	events := drain(c)
+	if len(events) != 1 {
 		t.Fatalf("events %#v", events)
+	}
+	got := events[0].(driver.Context)
+	if got.UsedTokens != 13654 || got.WindowTokens != 800000 || got.CompactThreshold != 767000 {
+		t.Fatalf("context %#v", got)
+	}
+	used, deferred := nodev1.ContextCategoryKind_CONTEXT_CATEGORY_KIND_USED, nodev1.ContextCategoryKind_CONTEXT_CATEGORY_KIND_DEFERRED
+	want := []*nodev1.ContextCategory{
+		{Id: "system_prompt", Name: "System prompt", Tokens: 1929, Kind: used},
+		{Id: "system_tools", Name: "System tools", Tokens: 8860, Kind: used},
+		// isLoaded false is not loaded; absent is.
+		{Id: "mcp_tools", Name: "MCP tools", Tokens: 2410, Kind: used, Count: 2},
+		{Id: "mcp_tools_deferred", Name: "MCP tools (deferred)", Tokens: 21325, Kind: deferred},
+		{Id: "system_tools_deferred", Name: "System tools (deferred)", Tokens: 15579, Kind: deferred},
+		{Id: "memory_files", Name: "Memory files", Tokens: 114, Kind: used, Count: 2, Files: []*nodev1.ContextFile{
+			{Path: "/home/u/.claude/CLAUDE.md", Tokens: 40},
+			{Path: "/work/CLAUDE.md", Tokens: 74},
+		}},
+		{Id: "skills", Name: "Skills", Tokens: 2865, Kind: used, Count: 4},
+		{Id: "autocompact_buffer", Name: "Autocompact buffer", Tokens: 33000, Kind: nodev1.ContextCategoryKind_CONTEXT_CATEGORY_KIND_BUFFER},
+		{Id: "free_space", Name: "Free space", Tokens: 753346, Kind: nodev1.ContextCategoryKind_CONTEXT_CATEGORY_KIND_FREE},
+	}
+	if !slices.EqualFunc(got.Categories, want, func(a, b *nodev1.ContextCategory) bool { return proto.Equal(a, b) }) {
+		t.Fatalf("categories %v", got.Categories)
+	}
+
+	// Off, the CLI does not compact on its own.
+	reply := replies(t)["get_context_usage"]
+	reply["response"].(map[string]any)["response"].(map[string]any)["isAutoCompactEnabled"] = false
+	feed(t, c, []byte(`{"type":"result","subtype":"success","is_error":false,"result":"ok"}`))
+	answer(t, c, f.request(t, "get_context_usage"), reply)
+	if got := drain(c)[0].(driver.Context); got.CompactThreshold != 0 {
+		t.Fatalf("threshold %d", got.CompactThreshold)
+	}
+}
+
+// A compaction asks again how full the context is.
+func TestCompactBoundary(t *testing.T) {
+	f := newFake()
+	c := newConn(f, driver.Settings{})
+	events := feed(t, c, []byte(`{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual","pre_tokens":13654}}`))
+	if len(events) != 1 || events[0].(driver.Upsert).Item.GetNotice().Text != "上下文已压缩" {
+		t.Fatalf("events %#v", events)
+	}
+	f.request(t, "get_context_usage")
+	f.quiet(t)
+}
+
+func TestCommands(t *testing.T) {
+	c := newConn(newFake(), driver.Settings{})
+	events := feed(t, c,
+		[]byte(`{"type":"system","subtype":"commands_changed","commands":[{"name":"review","description":"Review a pull request","argumentHint":"<pr>","aliases":["pr"]}],"uuid":"u","session_id":"s"}`),
+		[]byte(`{"type":"system","subtype":"local_command_output","content":"| Category | Tokens |\n|---|---|","uuid":"u","session_id":"s"}`),
+	)
+	if len(events) != 2 {
+		t.Fatalf("events %#v", events)
+	}
+	want := []*nodev1.SlashCommand{{Name: "review", Description: "Review a pull request", ArgumentHint: "<pr>", Aliases: []string{"pr"}}}
+	if got := events[0].(driver.Commands).List; !slices.EqualFunc(got, want, func(a, b *nodev1.SlashCommand) bool { return proto.Equal(a, b) }) {
+		t.Fatalf("commands %v", got)
+	}
+	it := events[1].(driver.Upsert).Item
+	if !strings.HasPrefix(it.Id, "local-") || it.GetText().Text != "| Category | Tokens |\n|---|---|" || it.GetText().Streaming {
+		t.Fatalf("local command output %v", it)
 	}
 }
 
@@ -263,7 +334,7 @@ func TestSystemMessages(t *testing.T) {
 		[]byte(`{"type":"system","subtype":"permission_denied","tool_name":"Bash","tool_use_id":"toolu_1","decision_reason":"destructive command","message":"Permission denied"}`),
 		[]byte(`{"type":"system","subtype":"task_started","task_id":"t"}`),
 	)
-	if len(events) != 5 {
+	if len(events) != 6 {
 		t.Fatalf("events %#v", events)
 	}
 	if sel := events[0].(driver.Selection); sel.Mode != "" || !*sel.Plan {
@@ -308,7 +379,7 @@ func TestInitialize(t *testing.T) {
 		t.Fatal(err)
 	}
 	init := f.request(t, "initialize")
-	if init.Request["promptSuggestions"] != false {
+	if r := init.Request; r["promptSuggestions"] != false || r["agentProgressSummaries"] != true || r["perTaskStopAffordance"] != true {
 		t.Fatalf("initialize %v", init.Request)
 	}
 	settingsReq := f.request(t, "get_settings")
@@ -336,18 +407,24 @@ func TestInitialize(t *testing.T) {
 	if want := map[string]any{"effortLevel": "high", "fastMode": true, "ultracode": true}; !reflect.DeepEqual(flags, want) {
 		t.Fatalf("flags %v", flags)
 	}
+	// A resumed conversation shows how full it is before its first turn.
+	f.request(t, "get_context_usage")
 	if w := f.next(t); w.Type != "user" || w.Message.Content != "hello" {
 		t.Fatalf("held message %#v", w)
 	}
 
 	events := drain(c)
-	if len(events) != 2 {
+	if len(events) != 3 {
 		t.Fatalf("events %#v", events)
 	}
 	if cat := events[0].(driver.Catalog); len(cat.Models) != 10 || len(cat.Modes) != 5 {
 		t.Fatalf("catalog %d models %d modes", len(cat.Models), len(cat.Modes))
 	}
-	if n := events[1].(driver.Upsert).Item.GetNotice(); n.Text != "Fast 未生效：sdk_opt_in_required" {
+	commands := events[1].(driver.Commands).List
+	if len(commands) != 3 || commands[0].ArgumentHint != "<optional custom summarization instructions>" || !slices.Equal(commands[1].Aliases, []string{"cost", "stats"}) {
+		t.Fatalf("commands %v", commands)
+	}
+	if n := events[2].(driver.Upsert).Item.GetNotice(); n.Text != "Fast 未生效：sdk_opt_in_required" {
 		t.Fatalf("fast notice %v", n)
 	}
 	if err := c.Send("again"); err != nil {
@@ -371,6 +448,8 @@ func TestApply(t *testing.T) {
 	} else {
 		answer(t, c, model, r["set_model"])
 	}
+	// Another model may have another window.
+	f.request(t, "get_context_usage")
 	flags := f.request(t, "apply_flag_settings")
 	if want := map[string]any{"effortLevel": "max", "fastMode": true, "ultracode": false}; !reflect.DeepEqual(flags.Request["settings"], want) {
 		t.Fatalf("flags %v", flags.Request)
@@ -452,6 +531,7 @@ func TestApplyThinkingUnchanged(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
+	f.request(t, "get_context_usage")
 	f.quiet(t)
 }
 

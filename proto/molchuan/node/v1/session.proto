@@ -3,6 +3,7 @@ syntax = "proto3";
 package molchuan.node.v1;
 
 import "google/protobuf/timestamp.proto";
+import "molchuan/node/v1/agent.proto";
 import "molchuan/node/v1/item.proto";
 
 option java_multiple_files = true;
@@ -18,6 +19,13 @@ service SessionService {
   rpc AnswerPrompt(AnswerPromptRequest) returns (AnswerPromptResponse);
   rpc UpdateSession(UpdateSessionRequest) returns (UpdateSessionResponse);
   rpc DeleteSession(DeleteSessionRequest) returns (DeleteSessionResponse);
+  // Tasks of one session, or of every session when session is empty.
+  rpc ListTasks(ListTasksRequest) returns (ListTasksResponse);
+  // Fails with FAILED_PRECONDITION when the agent process is not running or
+  // its agent cannot stop tasks.
+  rpc StopTask(StopTaskRequest) returns (StopTaskResponse);
+  // The end of a task's output, as the agent keeps it.
+  rpc GetTaskOutput(GetTaskOutputRequest) returns (GetTaskOutputResponse);
 }
 
 message Session {
@@ -47,6 +55,10 @@ message Session {
   // The concrete model the agent says it runs, e.g. "claude-opus-5-5". Empty until it told.
   string resolved_model = 15;
   ContextUsage context = 16;
+  // Listed above the other sessions.
+  bool pinned = 17;
+  // Set while the session is archived: kept, but out of the session lists.
+  google.protobuf.Timestamp archive_time = 18;
 }
 
 message ContextUsage {
@@ -55,6 +67,42 @@ message ContextUsage {
   int64 window_tokens = 2;
   // Spent in this session so far, in US dollars; 0 when unknown.
   double cost_usd = 3;
+  // How the window is spent, as the agent breaks it down, in the agent's
+  // order. Empty when it does not (Codex, ACP agents).
+  repeated ContextCategory categories = 4;
+  // The agent compacts the conversation on its own at this many tokens; 0
+  // when unknown or off.
+  int64 compact_threshold = 5;
+}
+
+message ContextCategory {
+  // The agent's stable id, e.g. "messages" or "mcp_tools"; clients title the
+  // ids they know.
+  string id = 1;
+  // The agent's own name for it, for ids a client does not know.
+  string name = 2;
+  int64 tokens = 3;
+  ContextCategoryKind kind = 4;
+  // How many things it holds: MCP tools, memory files, skills. 0 when not told.
+  int32 count = 5;
+  // Its files, for memory_files.
+  repeated ContextFile files = 6;
+}
+
+enum ContextCategoryKind {
+  CONTEXT_CATEGORY_KIND_UNSPECIFIED = 0;
+  CONTEXT_CATEGORY_KIND_USED = 1;
+  // Tool schemas kept out of the window until used.
+  CONTEXT_CATEGORY_KIND_DEFERRED = 2;
+  // Reserved for compaction.
+  CONTEXT_CATEGORY_KIND_BUFFER = 3;
+  CONTEXT_CATEGORY_KIND_FREE = 4;
+}
+
+message ContextFile {
+  // Absolute on the node.
+  string path = 1;
+  int64 tokens = 2;
 }
 
 enum SessionState {
@@ -98,6 +146,9 @@ message GetSessionViewResponse {
   // session.rev is the revision the items reflect.
   Session session = 1;
   repeated Item items = 2;
+  // The conversation's slash commands; empty until its agent told them,
+  // clients then offer Agent.commands.
+  repeated SlashCommand commands = 3;
 }
 
 message SendMessageRequest {
@@ -140,6 +191,9 @@ message UpdateSessionRequest {
   // Sets each option; an empty value clears it back to the default.
   map<string, string> options = 5;
   optional bool plan = 6;
+  optional bool pinned = 7;
+  // True archives the session, false brings it back.
+  optional bool archived = 8;
 }
 
 message UpdateSessionResponse {
@@ -151,3 +205,63 @@ message DeleteSessionRequest {
 }
 
 message DeleteSessionResponse {}
+
+// Task is work an agent runs beside its turn: a shell command left running,
+// a subagent, a workflow. Ending the agent process stops its tasks.
+message Task {
+  // Resource name: "sessions/{session}/tasks/{task}", {task} the agent's own id.
+  string name = 1;
+  TaskKind kind = 2;
+  // What the agent says it does, e.g. the Bash call's description.
+  string title = 3;
+  TaskState state = 4;
+  // Id of the tool item that started it, if any.
+  string tool_item = 5;
+  // It runs in the background; false while the turn waits on it.
+  bool background = 6;
+  // The latest progress line or, once ended, the agent's summary. Markdown.
+  string summary = 7;
+  // Of a subagent: tokens spent and tool calls made so far.
+  int64 tokens = 8;
+  int32 tool_uses = 9;
+  google.protobuf.Timestamp create_time = 10;
+  // Set once state is no longer RUNNING.
+  google.protobuf.Timestamp end_time = 11;
+}
+
+enum TaskKind {
+  TASK_KIND_UNSPECIFIED = 0; // a workflow, an MCP task, a monitor...
+  TASK_KIND_SHELL = 1;
+  TASK_KIND_AGENT = 2;
+}
+
+enum TaskState {
+  TASK_STATE_UNSPECIFIED = 0;
+  TASK_STATE_RUNNING = 1;
+  TASK_STATE_COMPLETED = 2;
+  TASK_STATE_FAILED = 3;
+  TASK_STATE_STOPPED = 4;
+}
+
+message ListTasksRequest {
+  string session = 1;
+}
+
+message ListTasksResponse {
+  repeated Task tasks = 1;
+}
+
+message StopTaskRequest {
+  string name = 1;
+}
+
+message StopTaskResponse {}
+
+message GetTaskOutputRequest {
+  string name = 1;
+}
+
+message GetTaskOutputResponse {
+  // Escape sequences included; clients show it as terminal output.
+  string text = 1;
+}

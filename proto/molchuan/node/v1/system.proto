@@ -12,6 +12,10 @@ service SystemService {
   // Stops the daemon after stopping every agent process. The hub uses it to
   // replace the daemon with another build; sessions resume on their next message.
   rpc Shutdown(ShutdownRequest) returns (ShutdownResponse);
+  rpc GetSettings(GetSettingsRequest) returns (GetSettingsResponse);
+  // Replaces the settings. Agents whose command changed are probed again;
+  // sessions already running keep their process until it restarts.
+  rpc UpdateSettings(UpdateSettingsRequest) returns (UpdateSettingsResponse);
 }
 
 message GetInfoRequest {}
@@ -29,8 +33,38 @@ message NodeInfo {
   google.protobuf.Timestamp start_time = 6;
   // First 12 hex digits of the sha256 of the node executable.
   string build = 7;
+  // Login name of the user the node runs as.
+  string user = 8;
 }
 
 message ShutdownRequest {}
 
 message ShutdownResponse {}
+
+// NodeSettings is what the node does on its own, whichever client is open.
+message NodeSettings {
+  // By Agent.id.
+  map<string, AgentSettings> agents = 1;
+}
+
+message AgentSettings {
+  // The agent is not offered, nor probed.
+  bool disabled = 1;
+  // The executable to run instead of the agent's usual command, e.g.
+  // "/opt/homebrew/bin/claude" past a wrapper script. Empty for the usual one.
+  string command = 2;
+}
+
+message GetSettingsRequest {}
+
+message GetSettingsResponse {
+  NodeSettings settings = 1;
+}
+
+message UpdateSettingsRequest {
+  NodeSettings settings = 1;
+}
+
+message UpdateSettingsResponse {
+  NodeSettings settings = 1;
+}

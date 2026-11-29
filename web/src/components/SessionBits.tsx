@@ -1,5 +1,8 @@
 // Status colors follow t3code (MIT License, see web/LICENSE-t3code):
 // apps/web/src/components/Sidebar.logic.ts resolveThreadStatusPill.
+// They are the app's one set of state colors: whatever shows a session or a
+// task working, waiting or done takes them from STATUS. Which agent it is
+// shows only in AgentIcon.
 
 import { PromptKind, PromptState, type Item } from "@molchuan/proto/node/v1/item";
 import { SessionState, type Session } from "@molchuan/proto/node/v1/session";
@@ -10,7 +13,7 @@ import { timelineKey, useAppStore } from "~/state/store";
 
 export type SessionStatus = "waiting" | "approval" | "question" | "plan" | "working" | "failed" | "completed";
 
-const STATUS: Record<SessionStatus, { label: string; text: string; dot: string; pulse?: boolean }> = {
+export const STATUS: Record<SessionStatus, { label: string; text: string; dot: string; pulse?: boolean }> = {
   waiting: { label: "待处理", text: "text-amber-600 dark:text-amber-300/90", dot: "bg-amber-500 dark:bg-amber-300/90" },
   approval: { label: "待批准", text: "text-amber-600 dark:text-amber-300/90", dot: "bg-amber-500 dark:bg-amber-300/90" },
   question: { label: "待回答", text: "text-indigo-600 dark:text-indigo-300/90", dot: "bg-indigo-500 dark:bg-indigo-300/90" },
@@ -39,11 +42,17 @@ function waitingOn(items: Item[] | undefined): SessionStatus {
 }
 
 export function StatusPill({ status, className }: { status: SessionStatus; className?: string }) {
-  const { label, text, dot, pulse } = STATUS[status];
+  const { label, text } = STATUS[status];
   return (
     <span className={cn("inline-flex shrink-0 items-center gap-1 text-xs", text, className)}>
-      <span className={cn("size-1.5 rounded-full", dot, pulse && "status-pulse")} />
+      <StatusDot status={status} />
       {label}
     </span>
   );
+}
+
+/** The status's dot alone, for places that show the label elsewhere or not at all. */
+export function StatusDot({ status, className }: { status: SessionStatus; className?: string }) {
+  const { dot, pulse } = STATUS[status];
+  return <span className={cn("size-1.5 shrink-0 rounded-full", dot, pulse && "status-pulse", className)} />;
 }

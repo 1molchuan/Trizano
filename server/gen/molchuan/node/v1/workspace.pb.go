@@ -22,14 +22,74 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type ScriptIcon int32
+
+const (
+	ScriptIcon_SCRIPT_ICON_UNSPECIFIED ScriptIcon = 0 // play
+	ScriptIcon_SCRIPT_ICON_TEST        ScriptIcon = 1
+	ScriptIcon_SCRIPT_ICON_LINT        ScriptIcon = 2
+	ScriptIcon_SCRIPT_ICON_BUILD       ScriptIcon = 3
+	ScriptIcon_SCRIPT_ICON_DEBUG       ScriptIcon = 4
+	ScriptIcon_SCRIPT_ICON_CONFIGURE   ScriptIcon = 5
+)
+
+// Enum value maps for ScriptIcon.
+var (
+	ScriptIcon_name = map[int32]string{
+		0: "SCRIPT_ICON_UNSPECIFIED",
+		1: "SCRIPT_ICON_TEST",
+		2: "SCRIPT_ICON_LINT",
+		3: "SCRIPT_ICON_BUILD",
+		4: "SCRIPT_ICON_DEBUG",
+		5: "SCRIPT_ICON_CONFIGURE",
+	}
+	ScriptIcon_value = map[string]int32{
+		"SCRIPT_ICON_UNSPECIFIED": 0,
+		"SCRIPT_ICON_TEST":        1,
+		"SCRIPT_ICON_LINT":        2,
+		"SCRIPT_ICON_BUILD":       3,
+		"SCRIPT_ICON_DEBUG":       4,
+		"SCRIPT_ICON_CONFIGURE":   5,
+	}
+)
+
+func (x ScriptIcon) Enum() *ScriptIcon {
+	p := new(ScriptIcon)
+	*p = x
+	return p
+}
+
+func (x ScriptIcon) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ScriptIcon) Descriptor() protoreflect.EnumDescriptor {
+	return file_molchuan_node_v1_workspace_proto_enumTypes[0].Descriptor()
+}
+
+func (ScriptIcon) Type() protoreflect.EnumType {
+	return &file_molchuan_node_v1_workspace_proto_enumTypes[0]
+}
+
+func (x ScriptIcon) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ScriptIcon.Descriptor instead.
+func (ScriptIcon) EnumDescriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_workspace_proto_rawDescGZIP(), []int{0}
+}
+
 type Workspace struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Resource name: "workspaces/{workspace}".
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// Absolute directory on the node.
-	Path          string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
-	Title         string                 `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
-	CreateTime    *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	Path       string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	Title      string                 `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
+	CreateTime *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	// Commands the person runs in a terminal of the workspace with one click.
+	Scripts       []*ProjectScript `protobuf:"bytes,5,rep,name=scripts,proto3" json:"scripts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -92,6 +152,129 @@ func (x *Workspace) GetCreateTime() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *Workspace) GetScripts() []*ProjectScript {
+	if x != nil {
+		return x.Scripts
+	}
+	return nil
+}
+
+type ProjectScript struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Given by the node to a new script; keep it when updating one.
+	Id   string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// A shell command line, run in the workspace's directory.
+	Command       string     `protobuf:"bytes,3,opt,name=command,proto3" json:"command,omitempty"`
+	Icon          ScriptIcon `protobuf:"varint,4,opt,name=icon,proto3,enum=molchuan.node.v1.ScriptIcon" json:"icon,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProjectScript) Reset() {
+	*x = ProjectScript{}
+	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProjectScript) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProjectScript) ProtoMessage() {}
+
+func (x *ProjectScript) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProjectScript.ProtoReflect.Descriptor instead.
+func (*ProjectScript) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_workspace_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *ProjectScript) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ProjectScript) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ProjectScript) GetCommand() string {
+	if x != nil {
+		return x.Command
+	}
+	return ""
+}
+
+func (x *ProjectScript) GetIcon() ScriptIcon {
+	if x != nil {
+		return x.Icon
+	}
+	return ScriptIcon_SCRIPT_ICON_UNSPECIFIED
+}
+
+// ProjectScripts wraps a list so that a request can tell "replace with this"
+// from "leave as is".
+type ProjectScripts struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Scripts       []*ProjectScript       `protobuf:"bytes,1,rep,name=scripts,proto3" json:"scripts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProjectScripts) Reset() {
+	*x = ProjectScripts{}
+	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProjectScripts) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProjectScripts) ProtoMessage() {}
+
+func (x *ProjectScripts) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProjectScripts.ProtoReflect.Descriptor instead.
+func (*ProjectScripts) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_workspace_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *ProjectScripts) GetScripts() []*ProjectScript {
+	if x != nil {
+		return x.Scripts
+	}
+	return nil
+}
+
 type ListWorkspacesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -100,7 +283,7 @@ type ListWorkspacesRequest struct {
 
 func (x *ListWorkspacesRequest) Reset() {
 	*x = ListWorkspacesRequest{}
-	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[1]
+	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -112,7 +295,7 @@ func (x *ListWorkspacesRequest) String() string {
 func (*ListWorkspacesRequest) ProtoMessage() {}
 
 func (x *ListWorkspacesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[1]
+	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -125,7 +308,7 @@ func (x *ListWorkspacesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWorkspacesRequest.ProtoReflect.Descriptor instead.
 func (*ListWorkspacesRequest) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_workspace_proto_rawDescGZIP(), []int{1}
+	return file_molchuan_node_v1_workspace_proto_rawDescGZIP(), []int{3}
 }
 
 type ListWorkspacesResponse struct {
@@ -137,7 +320,7 @@ type ListWorkspacesResponse struct {
 
 func (x *ListWorkspacesResponse) Reset() {
 	*x = ListWorkspacesResponse{}
-	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[2]
+	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -149,7 +332,7 @@ func (x *ListWorkspacesResponse) String() string {
 func (*ListWorkspacesResponse) ProtoMessage() {}
 
 func (x *ListWorkspacesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[2]
+	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -162,7 +345,7 @@ func (x *ListWorkspacesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWorkspacesResponse.ProtoReflect.Descriptor instead.
 func (*ListWorkspacesResponse) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_workspace_proto_rawDescGZIP(), []int{2}
+	return file_molchuan_node_v1_workspace_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ListWorkspacesResponse) GetWorkspaces() []*Workspace {
@@ -184,7 +367,7 @@ type CreateWorkspaceRequest struct {
 
 func (x *CreateWorkspaceRequest) Reset() {
 	*x = CreateWorkspaceRequest{}
-	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[3]
+	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -196,7 +379,7 @@ func (x *CreateWorkspaceRequest) String() string {
 func (*CreateWorkspaceRequest) ProtoMessage() {}
 
 func (x *CreateWorkspaceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[3]
+	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -209,7 +392,7 @@ func (x *CreateWorkspaceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateWorkspaceRequest.ProtoReflect.Descriptor instead.
 func (*CreateWorkspaceRequest) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_workspace_proto_rawDescGZIP(), []int{3}
+	return file_molchuan_node_v1_workspace_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *CreateWorkspaceRequest) GetPath() string {
@@ -235,7 +418,7 @@ type CreateWorkspaceResponse struct {
 
 func (x *CreateWorkspaceResponse) Reset() {
 	*x = CreateWorkspaceResponse{}
-	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[4]
+	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -247,7 +430,7 @@ func (x *CreateWorkspaceResponse) String() string {
 func (*CreateWorkspaceResponse) ProtoMessage() {}
 
 func (x *CreateWorkspaceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[4]
+	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -260,7 +443,7 @@ func (x *CreateWorkspaceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateWorkspaceResponse.ProtoReflect.Descriptor instead.
 func (*CreateWorkspaceResponse) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_workspace_proto_rawDescGZIP(), []int{4}
+	return file_molchuan_node_v1_workspace_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *CreateWorkspaceResponse) GetWorkspace() *Workspace {
@@ -279,7 +462,7 @@ type DeleteWorkspaceRequest struct {
 
 func (x *DeleteWorkspaceRequest) Reset() {
 	*x = DeleteWorkspaceRequest{}
-	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[5]
+	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -291,7 +474,7 @@ func (x *DeleteWorkspaceRequest) String() string {
 func (*DeleteWorkspaceRequest) ProtoMessage() {}
 
 func (x *DeleteWorkspaceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[5]
+	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -304,7 +487,7 @@ func (x *DeleteWorkspaceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteWorkspaceRequest.ProtoReflect.Descriptor instead.
 func (*DeleteWorkspaceRequest) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_workspace_proto_rawDescGZIP(), []int{5}
+	return file_molchuan_node_v1_workspace_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *DeleteWorkspaceRequest) GetName() string {
@@ -322,7 +505,7 @@ type DeleteWorkspaceResponse struct {
 
 func (x *DeleteWorkspaceResponse) Reset() {
 	*x = DeleteWorkspaceResponse{}
-	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[6]
+	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -334,7 +517,7 @@ func (x *DeleteWorkspaceResponse) String() string {
 func (*DeleteWorkspaceResponse) ProtoMessage() {}
 
 func (x *DeleteWorkspaceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[6]
+	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -347,7 +530,7 @@ func (x *DeleteWorkspaceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteWorkspaceResponse.ProtoReflect.Descriptor instead.
 func (*DeleteWorkspaceResponse) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_workspace_proto_rawDescGZIP(), []int{6}
+	return file_molchuan_node_v1_workspace_proto_rawDescGZIP(), []int{8}
 }
 
 type BrowseDirectoryRequest struct {
@@ -360,7 +543,7 @@ type BrowseDirectoryRequest struct {
 
 func (x *BrowseDirectoryRequest) Reset() {
 	*x = BrowseDirectoryRequest{}
-	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[7]
+	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -372,7 +555,7 @@ func (x *BrowseDirectoryRequest) String() string {
 func (*BrowseDirectoryRequest) ProtoMessage() {}
 
 func (x *BrowseDirectoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[7]
+	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -385,7 +568,7 @@ func (x *BrowseDirectoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowseDirectoryRequest.ProtoReflect.Descriptor instead.
 func (*BrowseDirectoryRequest) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_workspace_proto_rawDescGZIP(), []int{7}
+	return file_molchuan_node_v1_workspace_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *BrowseDirectoryRequest) GetPath() string {
@@ -407,7 +590,7 @@ type BrowseDirectoryResponse struct {
 
 func (x *BrowseDirectoryResponse) Reset() {
 	*x = BrowseDirectoryResponse{}
-	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[8]
+	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -419,7 +602,7 @@ func (x *BrowseDirectoryResponse) String() string {
 func (*BrowseDirectoryResponse) ProtoMessage() {}
 
 func (x *BrowseDirectoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[8]
+	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -432,7 +615,7 @@ func (x *BrowseDirectoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowseDirectoryResponse.ProtoReflect.Descriptor instead.
 func (*BrowseDirectoryResponse) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_workspace_proto_rawDescGZIP(), []int{8}
+	return file_molchuan_node_v1_workspace_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *BrowseDirectoryResponse) GetPath() string {
@@ -467,7 +650,7 @@ type DirectoryEntry struct {
 
 func (x *DirectoryEntry) Reset() {
 	*x = DirectoryEntry{}
-	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[9]
+	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -479,7 +662,7 @@ func (x *DirectoryEntry) String() string {
 func (*DirectoryEntry) ProtoMessage() {}
 
 func (x *DirectoryEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[9]
+	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -492,7 +675,7 @@ func (x *DirectoryEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DirectoryEntry.ProtoReflect.Descriptor instead.
 func (*DirectoryEntry) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_workspace_proto_rawDescGZIP(), []int{9}
+	return file_molchuan_node_v1_workspace_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *DirectoryEntry) GetName() string {
@@ -516,17 +699,130 @@ func (x *DirectoryEntry) GetGitRepository() bool {
 	return false
 }
 
+type UpdateWorkspaceRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Title *string                `protobuf:"bytes,2,opt,name=title,proto3,oneof" json:"title,omitempty"`
+	// Replaces the scripts when set.
+	Scripts       *ProjectScripts `protobuf:"bytes,3,opt,name=scripts,proto3" json:"scripts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateWorkspaceRequest) Reset() {
+	*x = UpdateWorkspaceRequest{}
+	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateWorkspaceRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateWorkspaceRequest) ProtoMessage() {}
+
+func (x *UpdateWorkspaceRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateWorkspaceRequest.ProtoReflect.Descriptor instead.
+func (*UpdateWorkspaceRequest) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_workspace_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *UpdateWorkspaceRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *UpdateWorkspaceRequest) GetTitle() string {
+	if x != nil && x.Title != nil {
+		return *x.Title
+	}
+	return ""
+}
+
+func (x *UpdateWorkspaceRequest) GetScripts() *ProjectScripts {
+	if x != nil {
+		return x.Scripts
+	}
+	return nil
+}
+
+type UpdateWorkspaceResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Workspace     *Workspace             `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateWorkspaceResponse) Reset() {
+	*x = UpdateWorkspaceResponse{}
+	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateWorkspaceResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateWorkspaceResponse) ProtoMessage() {}
+
+func (x *UpdateWorkspaceResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_workspace_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateWorkspaceResponse.ProtoReflect.Descriptor instead.
+func (*UpdateWorkspaceResponse) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_workspace_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *UpdateWorkspaceResponse) GetWorkspace() *Workspace {
+	if x != nil {
+		return x.Workspace
+	}
+	return nil
+}
+
 var File_molchuan_node_v1_workspace_proto protoreflect.FileDescriptor
 
 const file_molchuan_node_v1_workspace_proto_rawDesc = "" +
 	"\n" +
-	" molchuan/node/v1/workspace.proto\x12\x10molchuan.node.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x86\x01\n" +
+	" molchuan/node/v1/workspace.proto\x12\x10molchuan.node.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc1\x01\n" +
 	"\tWorkspace\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x14\n" +
 	"\x05title\x18\x03 \x01(\tR\x05title\x12;\n" +
 	"\vcreate_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"createTime\"\x17\n" +
+	"createTime\x129\n" +
+	"\ascripts\x18\x05 \x03(\v2\x1f.molchuan.node.v1.ProjectScriptR\ascripts\"\x7f\n" +
+	"\rProjectScript\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x18\n" +
+	"\acommand\x18\x03 \x01(\tR\acommand\x120\n" +
+	"\x04icon\x18\x04 \x01(\x0e2\x1c.molchuan.node.v1.ScriptIconR\x04icon\"K\n" +
+	"\x0eProjectScripts\x129\n" +
+	"\ascripts\x18\x01 \x03(\v2\x1f.molchuan.node.v1.ProjectScriptR\ascripts\"\x17\n" +
 	"\x15ListWorkspacesRequest\"U\n" +
 	"\x16ListWorkspacesResponse\x12;\n" +
 	"\n" +
@@ -549,12 +845,28 @@ const file_molchuan_node_v1_workspace_proto_rawDesc = "" +
 	"\x0eDirectoryEntry\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
 	"\tdirectory\x18\x02 \x01(\bR\tdirectory\x12%\n" +
-	"\x0egit_repository\x18\x03 \x01(\bR\rgitRepository2\xaf\x03\n" +
+	"\x0egit_repository\x18\x03 \x01(\bR\rgitRepository\"\x8d\x01\n" +
+	"\x16UpdateWorkspaceRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x19\n" +
+	"\x05title\x18\x02 \x01(\tH\x00R\x05title\x88\x01\x01\x12:\n" +
+	"\ascripts\x18\x03 \x01(\v2 .molchuan.node.v1.ProjectScriptsR\ascriptsB\b\n" +
+	"\x06_title\"T\n" +
+	"\x17UpdateWorkspaceResponse\x129\n" +
+	"\tworkspace\x18\x01 \x01(\v2\x1b.molchuan.node.v1.WorkspaceR\tworkspace*\x9e\x01\n" +
+	"\n" +
+	"ScriptIcon\x12\x1b\n" +
+	"\x17SCRIPT_ICON_UNSPECIFIED\x10\x00\x12\x14\n" +
+	"\x10SCRIPT_ICON_TEST\x10\x01\x12\x14\n" +
+	"\x10SCRIPT_ICON_LINT\x10\x02\x12\x15\n" +
+	"\x11SCRIPT_ICON_BUILD\x10\x03\x12\x15\n" +
+	"\x11SCRIPT_ICON_DEBUG\x10\x04\x12\x19\n" +
+	"\x15SCRIPT_ICON_CONFIGURE\x10\x052\x97\x04\n" +
 	"\x10WorkspaceService\x12c\n" +
 	"\x0eListWorkspaces\x12'.molchuan.node.v1.ListWorkspacesRequest\x1a(.molchuan.node.v1.ListWorkspacesResponse\x12f\n" +
 	"\x0fCreateWorkspace\x12(.molchuan.node.v1.CreateWorkspaceRequest\x1a).molchuan.node.v1.CreateWorkspaceResponse\x12f\n" +
 	"\x0fDeleteWorkspace\x12(.molchuan.node.v1.DeleteWorkspaceRequest\x1a).molchuan.node.v1.DeleteWorkspaceResponse\x12f\n" +
-	"\x0fBrowseDirectory\x12(.molchuan.node.v1.BrowseDirectoryRequest\x1a).molchuan.node.v1.BrowseDirectoryResponseB\xd0\x01\n" +
+	"\x0fBrowseDirectory\x12(.molchuan.node.v1.BrowseDirectoryRequest\x1a).molchuan.node.v1.BrowseDirectoryResponse\x12f\n" +
+	"\x0fUpdateWorkspace\x12(.molchuan.node.v1.UpdateWorkspaceRequest\x1a).molchuan.node.v1.UpdateWorkspaceResponseB\xd0\x01\n" +
 	"\x14com.molchuan.node.v1B\x0eWorkspaceProtoP\x01ZFgithub.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1;nodev1\xa2\x02\x03MNX\xaa\x02\x10Molchuan.Node.V1\xca\x02\x10Molchuan\\Node\\V1\xe2\x02\x1cMolchuan\\Node\\V1\\GPBMetadata\xea\x02\x12Molchuan::Node::V1b\x06proto3"
 
 var (
@@ -569,38 +881,51 @@ func file_molchuan_node_v1_workspace_proto_rawDescGZIP() []byte {
 	return file_molchuan_node_v1_workspace_proto_rawDescData
 }
 
-var file_molchuan_node_v1_workspace_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_molchuan_node_v1_workspace_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_molchuan_node_v1_workspace_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_molchuan_node_v1_workspace_proto_goTypes = []any{
-	(*Workspace)(nil),               // 0: molchuan.node.v1.Workspace
-	(*ListWorkspacesRequest)(nil),   // 1: molchuan.node.v1.ListWorkspacesRequest
-	(*ListWorkspacesResponse)(nil),  // 2: molchuan.node.v1.ListWorkspacesResponse
-	(*CreateWorkspaceRequest)(nil),  // 3: molchuan.node.v1.CreateWorkspaceRequest
-	(*CreateWorkspaceResponse)(nil), // 4: molchuan.node.v1.CreateWorkspaceResponse
-	(*DeleteWorkspaceRequest)(nil),  // 5: molchuan.node.v1.DeleteWorkspaceRequest
-	(*DeleteWorkspaceResponse)(nil), // 6: molchuan.node.v1.DeleteWorkspaceResponse
-	(*BrowseDirectoryRequest)(nil),  // 7: molchuan.node.v1.BrowseDirectoryRequest
-	(*BrowseDirectoryResponse)(nil), // 8: molchuan.node.v1.BrowseDirectoryResponse
-	(*DirectoryEntry)(nil),          // 9: molchuan.node.v1.DirectoryEntry
-	(*timestamppb.Timestamp)(nil),   // 10: google.protobuf.Timestamp
+	(ScriptIcon)(0),                 // 0: molchuan.node.v1.ScriptIcon
+	(*Workspace)(nil),               // 1: molchuan.node.v1.Workspace
+	(*ProjectScript)(nil),           // 2: molchuan.node.v1.ProjectScript
+	(*ProjectScripts)(nil),          // 3: molchuan.node.v1.ProjectScripts
+	(*ListWorkspacesRequest)(nil),   // 4: molchuan.node.v1.ListWorkspacesRequest
+	(*ListWorkspacesResponse)(nil),  // 5: molchuan.node.v1.ListWorkspacesResponse
+	(*CreateWorkspaceRequest)(nil),  // 6: molchuan.node.v1.CreateWorkspaceRequest
+	(*CreateWorkspaceResponse)(nil), // 7: molchuan.node.v1.CreateWorkspaceResponse
+	(*DeleteWorkspaceRequest)(nil),  // 8: molchuan.node.v1.DeleteWorkspaceRequest
+	(*DeleteWorkspaceResponse)(nil), // 9: molchuan.node.v1.DeleteWorkspaceResponse
+	(*BrowseDirectoryRequest)(nil),  // 10: molchuan.node.v1.BrowseDirectoryRequest
+	(*BrowseDirectoryResponse)(nil), // 11: molchuan.node.v1.BrowseDirectoryResponse
+	(*DirectoryEntry)(nil),          // 12: molchuan.node.v1.DirectoryEntry
+	(*UpdateWorkspaceRequest)(nil),  // 13: molchuan.node.v1.UpdateWorkspaceRequest
+	(*UpdateWorkspaceResponse)(nil), // 14: molchuan.node.v1.UpdateWorkspaceResponse
+	(*timestamppb.Timestamp)(nil),   // 15: google.protobuf.Timestamp
 }
 var file_molchuan_node_v1_workspace_proto_depIdxs = []int32{
-	10, // 0: molchuan.node.v1.Workspace.create_time:type_name -> google.protobuf.Timestamp
-	0,  // 1: molchuan.node.v1.ListWorkspacesResponse.workspaces:type_name -> molchuan.node.v1.Workspace
-	0,  // 2: molchuan.node.v1.CreateWorkspaceResponse.workspace:type_name -> molchuan.node.v1.Workspace
-	9,  // 3: molchuan.node.v1.BrowseDirectoryResponse.entries:type_name -> molchuan.node.v1.DirectoryEntry
-	1,  // 4: molchuan.node.v1.WorkspaceService.ListWorkspaces:input_type -> molchuan.node.v1.ListWorkspacesRequest
-	3,  // 5: molchuan.node.v1.WorkspaceService.CreateWorkspace:input_type -> molchuan.node.v1.CreateWorkspaceRequest
-	5,  // 6: molchuan.node.v1.WorkspaceService.DeleteWorkspace:input_type -> molchuan.node.v1.DeleteWorkspaceRequest
-	7,  // 7: molchuan.node.v1.WorkspaceService.BrowseDirectory:input_type -> molchuan.node.v1.BrowseDirectoryRequest
-	2,  // 8: molchuan.node.v1.WorkspaceService.ListWorkspaces:output_type -> molchuan.node.v1.ListWorkspacesResponse
-	4,  // 9: molchuan.node.v1.WorkspaceService.CreateWorkspace:output_type -> molchuan.node.v1.CreateWorkspaceResponse
-	6,  // 10: molchuan.node.v1.WorkspaceService.DeleteWorkspace:output_type -> molchuan.node.v1.DeleteWorkspaceResponse
-	8,  // 11: molchuan.node.v1.WorkspaceService.BrowseDirectory:output_type -> molchuan.node.v1.BrowseDirectoryResponse
-	8,  // [8:12] is the sub-list for method output_type
-	4,  // [4:8] is the sub-list for method input_type
-	4,  // [4:4] is the sub-list for extension type_name
-	4,  // [4:4] is the sub-list for extension extendee
-	0,  // [0:4] is the sub-list for field type_name
+	15, // 0: molchuan.node.v1.Workspace.create_time:type_name -> google.protobuf.Timestamp
+	2,  // 1: molchuan.node.v1.Workspace.scripts:type_name -> molchuan.node.v1.ProjectScript
+	0,  // 2: molchuan.node.v1.ProjectScript.icon:type_name -> molchuan.node.v1.ScriptIcon
+	2,  // 3: molchuan.node.v1.ProjectScripts.scripts:type_name -> molchuan.node.v1.ProjectScript
+	1,  // 4: molchuan.node.v1.ListWorkspacesResponse.workspaces:type_name -> molchuan.node.v1.Workspace
+	1,  // 5: molchuan.node.v1.CreateWorkspaceResponse.workspace:type_name -> molchuan.node.v1.Workspace
+	12, // 6: molchuan.node.v1.BrowseDirectoryResponse.entries:type_name -> molchuan.node.v1.DirectoryEntry
+	3,  // 7: molchuan.node.v1.UpdateWorkspaceRequest.scripts:type_name -> molchuan.node.v1.ProjectScripts
+	1,  // 8: molchuan.node.v1.UpdateWorkspaceResponse.workspace:type_name -> molchuan.node.v1.Workspace
+	4,  // 9: molchuan.node.v1.WorkspaceService.ListWorkspaces:input_type -> molchuan.node.v1.ListWorkspacesRequest
+	6,  // 10: molchuan.node.v1.WorkspaceService.CreateWorkspace:input_type -> molchuan.node.v1.CreateWorkspaceRequest
+	8,  // 11: molchuan.node.v1.WorkspaceService.DeleteWorkspace:input_type -> molchuan.node.v1.DeleteWorkspaceRequest
+	10, // 12: molchuan.node.v1.WorkspaceService.BrowseDirectory:input_type -> molchuan.node.v1.BrowseDirectoryRequest
+	13, // 13: molchuan.node.v1.WorkspaceService.UpdateWorkspace:input_type -> molchuan.node.v1.UpdateWorkspaceRequest
+	5,  // 14: molchuan.node.v1.WorkspaceService.ListWorkspaces:output_type -> molchuan.node.v1.ListWorkspacesResponse
+	7,  // 15: molchuan.node.v1.WorkspaceService.CreateWorkspace:output_type -> molchuan.node.v1.CreateWorkspaceResponse
+	9,  // 16: molchuan.node.v1.WorkspaceService.DeleteWorkspace:output_type -> molchuan.node.v1.DeleteWorkspaceResponse
+	11, // 17: molchuan.node.v1.WorkspaceService.BrowseDirectory:output_type -> molchuan.node.v1.BrowseDirectoryResponse
+	14, // 18: molchuan.node.v1.WorkspaceService.UpdateWorkspace:output_type -> molchuan.node.v1.UpdateWorkspaceResponse
+	14, // [14:19] is the sub-list for method output_type
+	9,  // [9:14] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_molchuan_node_v1_workspace_proto_init() }
@@ -608,18 +933,20 @@ func file_molchuan_node_v1_workspace_proto_init() {
 	if File_molchuan_node_v1_workspace_proto != nil {
 		return
 	}
+	file_molchuan_node_v1_workspace_proto_msgTypes[12].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_molchuan_node_v1_workspace_proto_rawDesc), len(file_molchuan_node_v1_workspace_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   10,
+			NumEnums:      1,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
 		GoTypes:           file_molchuan_node_v1_workspace_proto_goTypes,
 		DependencyIndexes: file_molchuan_node_v1_workspace_proto_depIdxs,
+		EnumInfos:         file_molchuan_node_v1_workspace_proto_enumTypes,
 		MessageInfos:      file_molchuan_node_v1_workspace_proto_msgTypes,
 	}.Build()
 	File_molchuan_node_v1_workspace_proto = out.File

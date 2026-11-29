@@ -6,6 +6,8 @@ import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobu
 import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
+import type { SlashCommand } from "./agent_pb";
+import { file_molchuan_node_v1_agent } from "./agent_pb";
 import type { Item } from "./item_pb";
 import { file_molchuan_node_v1_item } from "./item_pb";
 import type { Message } from "@bufbuild/protobuf";
@@ -14,7 +16,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file molchuan/node/v1/session.proto.
  */
 export const file_molchuan_node_v1_session: GenFile = /*@__PURE__*/
-  fileDesc("Ch5tb2xjaHVhbi9ub2RlL3YxL3Nlc3Npb24ucHJvdG8SEG1vbGNodWFuLm5vZGUudjEi5QMKB1Nlc3Npb24SDAoEbmFtZRgBIAEoCRIRCgl3b3Jrc3BhY2UYAiABKAkSDQoFYWdlbnQYAyABKAkSDQoFbW9kZWwYBCABKAkSDAoEbW9kZRgFIAEoCRINCgV0aXRsZRgGIAEoCRItCgVzdGF0ZRgHIAEoDjIeLm1vbGNodWFuLm5vZGUudjEuU2Vzc2lvblN0YXRlEg0KBWVycm9yGAggASgJEgsKA3JldhgJIAEoBBIRCglhdHRlbnRpb24YCiABKAgSLwoLY3JlYXRlX3RpbWUYCyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi8KC3VwZGF0ZV90aW1lGAwgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBI3CgdvcHRpb25zGA0gAygLMiYubW9sY2h1YW4ubm9kZS52MS5TZXNzaW9uLk9wdGlvbnNFbnRyeRIMCgRwbGFuGA4gASgIEhYKDnJlc29sdmVkX21vZGVsGA8gASgJEi8KB2NvbnRleHQYECABKAsyHi5tb2xjaHVhbi5ub2RlLnYxLkNvbnRleHRVc2FnZRouCgxPcHRpb25zRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASJMCgxDb250ZXh0VXNhZ2USEwoLdXNlZF90b2tlbnMYASABKAMSFQoNd2luZG93X3Rva2VucxgCIAEoAxIQCghjb3N0X3VzZBgDIAEoASIVChNMaXN0U2Vzc2lvbnNSZXF1ZXN0IkMKFExpc3RTZXNzaW9uc1Jlc3BvbnNlEisKCHNlc3Npb25zGAEgAygLMhkubW9sY2h1YW4ubm9kZS52MS5TZXNzaW9uIucBChRDcmVhdGVTZXNzaW9uUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDQoFYWdlbnQYAiABKAkSDQoFbW9kZWwYAyABKAkSDAoEbW9kZRgEIAEoCRIMCgR0ZXh0GAUgASgJEkQKB29wdGlvbnMYBiADKAsyMy5tb2xjaHVhbi5ub2RlLnYxLkNyZWF0ZVNlc3Npb25SZXF1ZXN0Lk9wdGlvbnNFbnRyeRIMCgRwbGFuGAcgASgIGi4KDE9wdGlvbnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIkMKFUNyZWF0ZVNlc3Npb25SZXNwb25zZRIqCgdzZXNzaW9uGAEgASgLMhkubW9sY2h1YW4ubm9kZS52MS5TZXNzaW9uIiUKFUdldFNlc3Npb25WaWV3UmVxdWVzdBIMCgRuYW1lGAEgASgJImsKFkdldFNlc3Npb25WaWV3UmVzcG9uc2USKgoHc2Vzc2lvbhgBIAEoCzIZLm1vbGNodWFuLm5vZGUudjEuU2Vzc2lvbhIlCgVpdGVtcxgCIAMoCzIWLm1vbGNodWFuLm5vZGUudjEuSXRlbSIzChJTZW5kTWVzc2FnZVJlcXVlc3QSDwoHc2Vzc2lvbhgBIAEoCRIMCgR0ZXh0GAIgASgJIhUKE1NlbmRNZXNzYWdlUmVzcG9uc2UiIwoQSW50ZXJydXB0UmVxdWVzdBIPCgdzZXNzaW9uGAEgASgJIhMKEUludGVycnVwdFJlc3BvbnNlIoUBChNBbnN3ZXJQcm9tcHRSZXF1ZXN0Eg8KB3Nlc3Npb24YASABKAkSDAoEaXRlbRgCIAEoCRIOCgZvcHRpb24YAyABKAkSDAoEdGV4dBgEIAEoCRIxCgdhbnN3ZXJzGAUgAygLMiAubW9sY2h1YW4ubm9kZS52MS5RdWVzdGlvbkFuc3dlciIgCg5RdWVzdGlvbkFuc3dlchIOCgZhbnN3ZXIYASADKAkiFgoUQW5zd2VyUHJvbXB0UmVzcG9uc2UijgIKFFVwZGF0ZVNlc3Npb25SZXF1ZXN0EgwKBG5hbWUYASABKAkSEgoFdGl0bGUYAiABKAlIAIgBARISCgVtb2RlbBgDIAEoCUgBiAEBEhEKBG1vZGUYBCABKAlIAogBARJECgdvcHRpb25zGAUgAygLMjMubW9sY2h1YW4ubm9kZS52MS5VcGRhdGVTZXNzaW9uUmVxdWVzdC5PcHRpb25zRW50cnkSEQoEcGxhbhgGIAEoCEgDiAEBGi4KDE9wdGlvbnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBQggKBl90aXRsZUIICgZfbW9kZWxCBwoFX21vZGVCBwoFX3BsYW4iQwoVVXBkYXRlU2Vzc2lvblJlc3BvbnNlEioKB3Nlc3Npb24YASABKAsyGS5tb2xjaHVhbi5ub2RlLnYxLlNlc3Npb24iJAoURGVsZXRlU2Vzc2lvblJlcXVlc3QSDAoEbmFtZRgBIAEoCSIXChVEZWxldGVTZXNzaW9uUmVzcG9uc2UqegoMU2Vzc2lvblN0YXRlEh0KGVNFU1NJT05fU1RBVEVfVU5TUEVDSUZJRUQQABIWChJTRVNTSU9OX1NUQVRFX0lETEUQARIZChVTRVNTSU9OX1NUQVRFX1JVTk5JTkcQAhIYChRTRVNTSU9OX1NUQVRFX0ZBSUxFRBADMosGCg5TZXNzaW9uU2VydmljZRJdCgxMaXN0U2Vzc2lvbnMSJS5tb2xjaHVhbi5ub2RlLnYxLkxpc3RTZXNzaW9uc1JlcXVlc3QaJi5tb2xjaHVhbi5ub2RlLnYxLkxpc3RTZXNzaW9uc1Jlc3BvbnNlEmAKDUNyZWF0ZVNlc3Npb24SJi5tb2xjaHVhbi5ub2RlLnYxLkNyZWF0ZVNlc3Npb25SZXF1ZXN0GicubW9sY2h1YW4ubm9kZS52MS5DcmVhdGVTZXNzaW9uUmVzcG9uc2USYwoOR2V0U2Vzc2lvblZpZXcSJy5tb2xjaHVhbi5ub2RlLnYxLkdldFNlc3Npb25WaWV3UmVxdWVzdBooLm1vbGNodWFuLm5vZGUudjEuR2V0U2Vzc2lvblZpZXdSZXNwb25zZRJaCgtTZW5kTWVzc2FnZRIkLm1vbGNodWFuLm5vZGUudjEuU2VuZE1lc3NhZ2VSZXF1ZXN0GiUubW9sY2h1YW4ubm9kZS52MS5TZW5kTWVzc2FnZVJlc3BvbnNlElQKCUludGVycnVwdBIiLm1vbGNodWFuLm5vZGUudjEuSW50ZXJydXB0UmVxdWVzdBojLm1vbGNodWFuLm5vZGUudjEuSW50ZXJydXB0UmVzcG9uc2USXQoMQW5zd2VyUHJvbXB0EiUubW9sY2h1YW4ubm9kZS52MS5BbnN3ZXJQcm9tcHRSZXF1ZXN0GiYubW9sY2h1YW4ubm9kZS52MS5BbnN3ZXJQcm9tcHRSZXNwb25zZRJgCg1VcGRhdGVTZXNzaW9uEiYubW9sY2h1YW4ubm9kZS52MS5VcGRhdGVTZXNzaW9uUmVxdWVzdBonLm1vbGNodWFuLm5vZGUudjEuVXBkYXRlU2Vzc2lvblJlc3BvbnNlEmAKDURlbGV0ZVNlc3Npb24SJi5tb2xjaHVhbi5ub2RlLnYxLkRlbGV0ZVNlc3Npb25SZXF1ZXN0GicubW9sY2h1YW4ubm9kZS52MS5EZWxldGVTZXNzaW9uUmVzcG9uc2VCzgEKFGNvbS5tb2xjaHVhbi5ub2RlLnYxQgxTZXNzaW9uUHJvdG9QAVpGZ2l0aHViLmNvbS8xbW9sY2h1YW4vMW1vbGNodWFuLWNvZGUvc2VydmVyL2dlbi9tb2xjaHVhbi9ub2RlL3YxO25vZGV2MaICA01OWKoCEE1vbGNodWFuLk5vZGUuVjHKAhBNb2xjaHVhblxOb2RlXFYx4gIcTW9sY2h1YW5cTm9kZVxWMVxHUEJNZXRhZGF0YeoCEk1vbGNodWFuOjpOb2RlOjpWMWIGcHJvdG8z", [file_google_protobuf_timestamp, file_molchuan_node_v1_item]);
+  fileDesc("Ch5tb2xjaHVhbi9ub2RlL3YxL3Nlc3Npb24ucHJvdG8SEG1vbGNodWFuLm5vZGUudjEipwQKB1Nlc3Npb24SDAoEbmFtZRgBIAEoCRIRCgl3b3Jrc3BhY2UYAiABKAkSDQoFYWdlbnQYAyABKAkSDQoFbW9kZWwYBCABKAkSDAoEbW9kZRgFIAEoCRINCgV0aXRsZRgGIAEoCRItCgVzdGF0ZRgHIAEoDjIeLm1vbGNodWFuLm5vZGUudjEuU2Vzc2lvblN0YXRlEg0KBWVycm9yGAggASgJEgsKA3JldhgJIAEoBBIRCglhdHRlbnRpb24YCiABKAgSLwoLY3JlYXRlX3RpbWUYCyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi8KC3VwZGF0ZV90aW1lGAwgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBI3CgdvcHRpb25zGA0gAygLMiYubW9sY2h1YW4ubm9kZS52MS5TZXNzaW9uLk9wdGlvbnNFbnRyeRIMCgRwbGFuGA4gASgIEhYKDnJlc29sdmVkX21vZGVsGA8gASgJEi8KB2NvbnRleHQYECABKAsyHi5tb2xjaHVhbi5ub2RlLnYxLkNvbnRleHRVc2FnZRIOCgZwaW5uZWQYESABKAgSMAoMYXJjaGl2ZV90aW1lGBIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBouCgxPcHRpb25zRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASKeAQoMQ29udGV4dFVzYWdlEhMKC3VzZWRfdG9rZW5zGAEgASgDEhUKDXdpbmRvd190b2tlbnMYAiABKAMSEAoIY29zdF91c2QYAyABKAESNQoKY2F0ZWdvcmllcxgEIAMoCzIhLm1vbGNodWFuLm5vZGUudjEuQ29udGV4dENhdGVnb3J5EhkKEWNvbXBhY3RfdGhyZXNob2xkGAUgASgDIq0BCg9Db250ZXh0Q2F0ZWdvcnkSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIOCgZ0b2tlbnMYAyABKAMSMwoEa2luZBgEIAEoDjIlLm1vbGNodWFuLm5vZGUudjEuQ29udGV4dENhdGVnb3J5S2luZBINCgVjb3VudBgFIAEoBRIsCgVmaWxlcxgGIAMoCzIdLm1vbGNodWFuLm5vZGUudjEuQ29udGV4dEZpbGUiKwoLQ29udGV4dEZpbGUSDAoEcGF0aBgBIAEoCRIOCgZ0b2tlbnMYAiABKAMiFQoTTGlzdFNlc3Npb25zUmVxdWVzdCJDChRMaXN0U2Vzc2lvbnNSZXNwb25zZRIrCghzZXNzaW9ucxgBIAMoCzIZLm1vbGNodWFuLm5vZGUudjEuU2Vzc2lvbiLnAQoUQ3JlYXRlU2Vzc2lvblJlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEg0KBWFnZW50GAIgASgJEg0KBW1vZGVsGAMgASgJEgwKBG1vZGUYBCABKAkSDAoEdGV4dBgFIAEoCRJECgdvcHRpb25zGAYgAygLMjMubW9sY2h1YW4ubm9kZS52MS5DcmVhdGVTZXNzaW9uUmVxdWVzdC5PcHRpb25zRW50cnkSDAoEcGxhbhgHIAEoCBouCgxPcHRpb25zRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASJDChVDcmVhdGVTZXNzaW9uUmVzcG9uc2USKgoHc2Vzc2lvbhgBIAEoCzIZLm1vbGNodWFuLm5vZGUudjEuU2Vzc2lvbiIlChVHZXRTZXNzaW9uVmlld1JlcXVlc3QSDAoEbmFtZRgBIAEoCSKdAQoWR2V0U2Vzc2lvblZpZXdSZXNwb25zZRIqCgdzZXNzaW9uGAEgASgLMhkubW9sY2h1YW4ubm9kZS52MS5TZXNzaW9uEiUKBWl0ZW1zGAIgAygLMhYubW9sY2h1YW4ubm9kZS52MS5JdGVtEjAKCGNvbW1hbmRzGAMgAygLMh4ubW9sY2h1YW4ubm9kZS52MS5TbGFzaENvbW1hbmQiMwoSU2VuZE1lc3NhZ2VSZXF1ZXN0Eg8KB3Nlc3Npb24YASABKAkSDAoEdGV4dBgCIAEoCSIVChNTZW5kTWVzc2FnZVJlc3BvbnNlIiMKEEludGVycnVwdFJlcXVlc3QSDwoHc2Vzc2lvbhgBIAEoCSITChFJbnRlcnJ1cHRSZXNwb25zZSKFAQoTQW5zd2VyUHJvbXB0UmVxdWVzdBIPCgdzZXNzaW9uGAEgASgJEgwKBGl0ZW0YAiABKAkSDgoGb3B0aW9uGAMgASgJEgwKBHRleHQYBCABKAkSMQoHYW5zd2VycxgFIAMoCzIgLm1vbGNodWFuLm5vZGUudjEuUXVlc3Rpb25BbnN3ZXIiIAoOUXVlc3Rpb25BbnN3ZXISDgoGYW5zd2VyGAEgAygJIhYKFEFuc3dlclByb21wdFJlc3BvbnNlItICChRVcGRhdGVTZXNzaW9uUmVxdWVzdBIMCgRuYW1lGAEgASgJEhIKBXRpdGxlGAIgASgJSACIAQESEgoFbW9kZWwYAyABKAlIAYgBARIRCgRtb2RlGAQgASgJSAKIAQESRAoHb3B0aW9ucxgFIAMoCzIzLm1vbGNodWFuLm5vZGUudjEuVXBkYXRlU2Vzc2lvblJlcXVlc3QuT3B0aW9uc0VudHJ5EhEKBHBsYW4YBiABKAhIA4gBARITCgZwaW5uZWQYByABKAhIBIgBARIVCghhcmNoaXZlZBgIIAEoCEgFiAEBGi4KDE9wdGlvbnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBQggKBl90aXRsZUIICgZfbW9kZWxCBwoFX21vZGVCBwoFX3BsYW5CCQoHX3Bpbm5lZEILCglfYXJjaGl2ZWQiQwoVVXBkYXRlU2Vzc2lvblJlc3BvbnNlEioKB3Nlc3Npb24YASABKAsyGS5tb2xjaHVhbi5ub2RlLnYxLlNlc3Npb24iJAoURGVsZXRlU2Vzc2lvblJlcXVlc3QSDAoEbmFtZRgBIAEoCSIXChVEZWxldGVTZXNzaW9uUmVzcG9uc2UiswIKBFRhc2sSDAoEbmFtZRgBIAEoCRIoCgRraW5kGAIgASgOMhoubW9sY2h1YW4ubm9kZS52MS5UYXNrS2luZBINCgV0aXRsZRgDIAEoCRIqCgVzdGF0ZRgEIAEoDjIbLm1vbGNodWFuLm5vZGUudjEuVGFza1N0YXRlEhEKCXRvb2xfaXRlbRgFIAEoCRISCgpiYWNrZ3JvdW5kGAYgASgIEg8KB3N1bW1hcnkYByABKAkSDgoGdG9rZW5zGAggASgDEhEKCXRvb2xfdXNlcxgJIAEoBRIvCgtjcmVhdGVfdGltZRgKIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLAoIZW5kX3RpbWUYCyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIiMKEExpc3RUYXNrc1JlcXVlc3QSDwoHc2Vzc2lvbhgBIAEoCSI6ChFMaXN0VGFza3NSZXNwb25zZRIlCgV0YXNrcxgBIAMoCzIWLm1vbGNodWFuLm5vZGUudjEuVGFzayIfCg9TdG9wVGFza1JlcXVlc3QSDAoEbmFtZRgBIAEoCSISChBTdG9wVGFza1Jlc3BvbnNlIiQKFEdldFRhc2tPdXRwdXRSZXF1ZXN0EgwKBG5hbWUYASABKAkiJQoVR2V0VGFza091dHB1dFJlc3BvbnNlEgwKBHRleHQYASABKAkqwgEKE0NvbnRleHRDYXRlZ29yeUtpbmQSJQohQ09OVEVYVF9DQVRFR09SWV9LSU5EX1VOU1BFQ0lGSUVEEAASHgoaQ09OVEVYVF9DQVRFR09SWV9LSU5EX1VTRUQQARIiCh5DT05URVhUX0NBVEVHT1JZX0tJTkRfREVGRVJSRUQQAhIgChxDT05URVhUX0NBVEVHT1JZX0tJTkRfQlVGRkVSEAMSHgoaQ09OVEVYVF9DQVRFR09SWV9LSU5EX0ZSRUUQBCp6CgxTZXNzaW9uU3RhdGUSHQoZU0VTU0lPTl9TVEFURV9VTlNQRUNJRklFRBAAEhYKElNFU1NJT05fU1RBVEVfSURMRRABEhkKFVNFU1NJT05fU1RBVEVfUlVOTklORxACEhgKFFNFU1NJT05fU1RBVEVfRkFJTEVEEAMqTwoIVGFza0tpbmQSGQoVVEFTS19LSU5EX1VOU1BFQ0lGSUVEEAASEwoPVEFTS19LSU5EX1NIRUxMEAESEwoPVEFTS19LSU5EX0FHRU5UEAIqiAEKCVRhc2tTdGF0ZRIaChZUQVNLX1NUQVRFX1VOU1BFQ0lGSUVEEAASFgoSVEFTS19TVEFURV9SVU5OSU5HEAESGAoUVEFTS19TVEFURV9DT01QTEVURUQQAhIVChFUQVNLX1NUQVRFX0ZBSUxFRBADEhYKElRBU0tfU1RBVEVfU1RPUFBFRBAEMpYICg5TZXNzaW9uU2VydmljZRJdCgxMaXN0U2Vzc2lvbnMSJS5tb2xjaHVhbi5ub2RlLnYxLkxpc3RTZXNzaW9uc1JlcXVlc3QaJi5tb2xjaHVhbi5ub2RlLnYxLkxpc3RTZXNzaW9uc1Jlc3BvbnNlEmAKDUNyZWF0ZVNlc3Npb24SJi5tb2xjaHVhbi5ub2RlLnYxLkNyZWF0ZVNlc3Npb25SZXF1ZXN0GicubW9sY2h1YW4ubm9kZS52MS5DcmVhdGVTZXNzaW9uUmVzcG9uc2USYwoOR2V0U2Vzc2lvblZpZXcSJy5tb2xjaHVhbi5ub2RlLnYxLkdldFNlc3Npb25WaWV3UmVxdWVzdBooLm1vbGNodWFuLm5vZGUudjEuR2V0U2Vzc2lvblZpZXdSZXNwb25zZRJaCgtTZW5kTWVzc2FnZRIkLm1vbGNodWFuLm5vZGUudjEuU2VuZE1lc3NhZ2VSZXF1ZXN0GiUubW9sY2h1YW4ubm9kZS52MS5TZW5kTWVzc2FnZVJlc3BvbnNlElQKCUludGVycnVwdBIiLm1vbGNodWFuLm5vZGUudjEuSW50ZXJydXB0UmVxdWVzdBojLm1vbGNodWFuLm5vZGUudjEuSW50ZXJydXB0UmVzcG9uc2USXQoMQW5zd2VyUHJvbXB0EiUubW9sY2h1YW4ubm9kZS52MS5BbnN3ZXJQcm9tcHRSZXF1ZXN0GiYubW9sY2h1YW4ubm9kZS52MS5BbnN3ZXJQcm9tcHRSZXNwb25zZRJgCg1VcGRhdGVTZXNzaW9uEiYubW9sY2h1YW4ubm9kZS52MS5VcGRhdGVTZXNzaW9uUmVxdWVzdBonLm1vbGNodWFuLm5vZGUudjEuVXBkYXRlU2Vzc2lvblJlc3BvbnNlEmAKDURlbGV0ZVNlc3Npb24SJi5tb2xjaHVhbi5ub2RlLnYxLkRlbGV0ZVNlc3Npb25SZXF1ZXN0GicubW9sY2h1YW4ubm9kZS52MS5EZWxldGVTZXNzaW9uUmVzcG9uc2USVAoJTGlzdFRhc2tzEiIubW9sY2h1YW4ubm9kZS52MS5MaXN0VGFza3NSZXF1ZXN0GiMubW9sY2h1YW4ubm9kZS52MS5MaXN0VGFza3NSZXNwb25zZRJRCghTdG9wVGFzaxIhLm1vbGNodWFuLm5vZGUudjEuU3RvcFRhc2tSZXF1ZXN0GiIubW9sY2h1YW4ubm9kZS52MS5TdG9wVGFza1Jlc3BvbnNlEmAKDUdldFRhc2tPdXRwdXQSJi5tb2xjaHVhbi5ub2RlLnYxLkdldFRhc2tPdXRwdXRSZXF1ZXN0GicubW9sY2h1YW4ubm9kZS52MS5HZXRUYXNrT3V0cHV0UmVzcG9uc2VCzgEKFGNvbS5tb2xjaHVhbi5ub2RlLnYxQgxTZXNzaW9uUHJvdG9QAVpGZ2l0aHViLmNvbS8xbW9sY2h1YW4vMW1vbGNodWFuLWNvZGUvc2VydmVyL2dlbi9tb2xjaHVhbi9ub2RlL3YxO25vZGV2MaICA01OWKoCEE1vbGNodWFuLk5vZGUuVjHKAhBNb2xjaHVhblxOb2RlXFYx4gIcTW9sY2h1YW5cTm9kZVxWMVxHUEJNZXRhZGF0YeoCEk1vbGNodWFuOjpOb2RlOjpWMWIGcHJvdG8z", [file_google_protobuf_timestamp, file_molchuan_node_v1_agent, file_molchuan_node_v1_item]);
 
 /**
  * @generated from message molchuan.node.v1.Session
@@ -118,6 +120,20 @@ export type Session = Message<"molchuan.node.v1.Session"> & {
    * @generated from field: molchuan.node.v1.ContextUsage context = 16;
    */
   context?: ContextUsage | undefined;
+
+  /**
+   * Listed above the other sessions.
+   *
+   * @generated from field: bool pinned = 17;
+   */
+  pinned: boolean;
+
+  /**
+   * Set while the session is archived: kept, but out of the session lists.
+   *
+   * @generated from field: google.protobuf.Timestamp archive_time = 18;
+   */
+  archiveTime?: Timestamp | undefined;
 };
 
 /**
@@ -149,6 +165,22 @@ export type ContextUsage = Message<"molchuan.node.v1.ContextUsage"> & {
    * @generated from field: double cost_usd = 3;
    */
   costUsd: number;
+
+  /**
+   * How the window is spent, as the agent breaks it down, in the agent's
+   * order. Empty when it does not (Codex, ACP agents).
+   *
+   * @generated from field: repeated molchuan.node.v1.ContextCategory categories = 4;
+   */
+  categories: ContextCategory[];
+
+  /**
+   * The agent compacts the conversation on its own at this many tokens; 0
+   * when unknown or off.
+   *
+   * @generated from field: int64 compact_threshold = 5;
+   */
+  compactThreshold: bigint;
 };
 
 /**
@@ -157,6 +189,81 @@ export type ContextUsage = Message<"molchuan.node.v1.ContextUsage"> & {
  */
 export const ContextUsageSchema: GenMessage<ContextUsage> = /*@__PURE__*/
   messageDesc(file_molchuan_node_v1_session, 1);
+
+/**
+ * @generated from message molchuan.node.v1.ContextCategory
+ */
+export type ContextCategory = Message<"molchuan.node.v1.ContextCategory"> & {
+  /**
+   * The agent's stable id, e.g. "messages" or "mcp_tools"; clients title the
+   * ids they know.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The agent's own name for it, for ids a client does not know.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: int64 tokens = 3;
+   */
+  tokens: bigint;
+
+  /**
+   * @generated from field: molchuan.node.v1.ContextCategoryKind kind = 4;
+   */
+  kind: ContextCategoryKind;
+
+  /**
+   * How many things it holds: MCP tools, memory files, skills. 0 when not told.
+   *
+   * @generated from field: int32 count = 5;
+   */
+  count: number;
+
+  /**
+   * Its files, for memory_files.
+   *
+   * @generated from field: repeated molchuan.node.v1.ContextFile files = 6;
+   */
+  files: ContextFile[];
+};
+
+/**
+ * Describes the message molchuan.node.v1.ContextCategory.
+ * Use `create(ContextCategorySchema)` to create a new message.
+ */
+export const ContextCategorySchema: GenMessage<ContextCategory> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_session, 2);
+
+/**
+ * @generated from message molchuan.node.v1.ContextFile
+ */
+export type ContextFile = Message<"molchuan.node.v1.ContextFile"> & {
+  /**
+   * Absolute on the node.
+   *
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * @generated from field: int64 tokens = 2;
+   */
+  tokens: bigint;
+};
+
+/**
+ * Describes the message molchuan.node.v1.ContextFile.
+ * Use `create(ContextFileSchema)` to create a new message.
+ */
+export const ContextFileSchema: GenMessage<ContextFile> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_session, 3);
 
 /**
  * @generated from message molchuan.node.v1.ListSessionsRequest
@@ -169,7 +276,7 @@ export type ListSessionsRequest = Message<"molchuan.node.v1.ListSessionsRequest"
  * Use `create(ListSessionsRequestSchema)` to create a new message.
  */
 export const ListSessionsRequestSchema: GenMessage<ListSessionsRequest> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_session, 2);
+  messageDesc(file_molchuan_node_v1_session, 4);
 
 /**
  * @generated from message molchuan.node.v1.ListSessionsResponse
@@ -186,7 +293,7 @@ export type ListSessionsResponse = Message<"molchuan.node.v1.ListSessionsRespons
  * Use `create(ListSessionsResponseSchema)` to create a new message.
  */
 export const ListSessionsResponseSchema: GenMessage<ListSessionsResponse> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_session, 3);
+  messageDesc(file_molchuan_node_v1_session, 5);
 
 /**
  * @generated from message molchuan.node.v1.CreateSessionRequest
@@ -243,7 +350,7 @@ export type CreateSessionRequest = Message<"molchuan.node.v1.CreateSessionReques
  * Use `create(CreateSessionRequestSchema)` to create a new message.
  */
 export const CreateSessionRequestSchema: GenMessage<CreateSessionRequest> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_session, 4);
+  messageDesc(file_molchuan_node_v1_session, 6);
 
 /**
  * @generated from message molchuan.node.v1.CreateSessionResponse
@@ -260,7 +367,7 @@ export type CreateSessionResponse = Message<"molchuan.node.v1.CreateSessionRespo
  * Use `create(CreateSessionResponseSchema)` to create a new message.
  */
 export const CreateSessionResponseSchema: GenMessage<CreateSessionResponse> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_session, 5);
+  messageDesc(file_molchuan_node_v1_session, 7);
 
 /**
  * @generated from message molchuan.node.v1.GetSessionViewRequest
@@ -277,7 +384,7 @@ export type GetSessionViewRequest = Message<"molchuan.node.v1.GetSessionViewRequ
  * Use `create(GetSessionViewRequestSchema)` to create a new message.
  */
 export const GetSessionViewRequestSchema: GenMessage<GetSessionViewRequest> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_session, 6);
+  messageDesc(file_molchuan_node_v1_session, 8);
 
 /**
  * @generated from message molchuan.node.v1.GetSessionViewResponse
@@ -294,6 +401,14 @@ export type GetSessionViewResponse = Message<"molchuan.node.v1.GetSessionViewRes
    * @generated from field: repeated molchuan.node.v1.Item items = 2;
    */
   items: Item[];
+
+  /**
+   * The conversation's slash commands; empty until its agent told them,
+   * clients then offer Agent.commands.
+   *
+   * @generated from field: repeated molchuan.node.v1.SlashCommand commands = 3;
+   */
+  commands: SlashCommand[];
 };
 
 /**
@@ -301,7 +416,7 @@ export type GetSessionViewResponse = Message<"molchuan.node.v1.GetSessionViewRes
  * Use `create(GetSessionViewResponseSchema)` to create a new message.
  */
 export const GetSessionViewResponseSchema: GenMessage<GetSessionViewResponse> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_session, 7);
+  messageDesc(file_molchuan_node_v1_session, 9);
 
 /**
  * @generated from message molchuan.node.v1.SendMessageRequest
@@ -323,7 +438,7 @@ export type SendMessageRequest = Message<"molchuan.node.v1.SendMessageRequest"> 
  * Use `create(SendMessageRequestSchema)` to create a new message.
  */
 export const SendMessageRequestSchema: GenMessage<SendMessageRequest> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_session, 8);
+  messageDesc(file_molchuan_node_v1_session, 10);
 
 /**
  * @generated from message molchuan.node.v1.SendMessageResponse
@@ -336,7 +451,7 @@ export type SendMessageResponse = Message<"molchuan.node.v1.SendMessageResponse"
  * Use `create(SendMessageResponseSchema)` to create a new message.
  */
 export const SendMessageResponseSchema: GenMessage<SendMessageResponse> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_session, 9);
+  messageDesc(file_molchuan_node_v1_session, 11);
 
 /**
  * @generated from message molchuan.node.v1.InterruptRequest
@@ -353,7 +468,7 @@ export type InterruptRequest = Message<"molchuan.node.v1.InterruptRequest"> & {
  * Use `create(InterruptRequestSchema)` to create a new message.
  */
 export const InterruptRequestSchema: GenMessage<InterruptRequest> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_session, 10);
+  messageDesc(file_molchuan_node_v1_session, 12);
 
 /**
  * @generated from message molchuan.node.v1.InterruptResponse
@@ -366,7 +481,7 @@ export type InterruptResponse = Message<"molchuan.node.v1.InterruptResponse"> & 
  * Use `create(InterruptResponseSchema)` to create a new message.
  */
 export const InterruptResponseSchema: GenMessage<InterruptResponse> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_session, 11);
+  messageDesc(file_molchuan_node_v1_session, 13);
 
 /**
  * @generated from message molchuan.node.v1.AnswerPromptRequest
@@ -411,7 +526,7 @@ export type AnswerPromptRequest = Message<"molchuan.node.v1.AnswerPromptRequest"
  * Use `create(AnswerPromptRequestSchema)` to create a new message.
  */
 export const AnswerPromptRequestSchema: GenMessage<AnswerPromptRequest> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_session, 12);
+  messageDesc(file_molchuan_node_v1_session, 14);
 
 /**
  * @generated from message molchuan.node.v1.QuestionAnswer
@@ -430,7 +545,7 @@ export type QuestionAnswer = Message<"molchuan.node.v1.QuestionAnswer"> & {
  * Use `create(QuestionAnswerSchema)` to create a new message.
  */
 export const QuestionAnswerSchema: GenMessage<QuestionAnswer> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_session, 13);
+  messageDesc(file_molchuan_node_v1_session, 15);
 
 /**
  * @generated from message molchuan.node.v1.AnswerPromptResponse
@@ -443,7 +558,7 @@ export type AnswerPromptResponse = Message<"molchuan.node.v1.AnswerPromptRespons
  * Use `create(AnswerPromptResponseSchema)` to create a new message.
  */
 export const AnswerPromptResponseSchema: GenMessage<AnswerPromptResponse> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_session, 14);
+  messageDesc(file_molchuan_node_v1_session, 16);
 
 /**
  * @generated from message molchuan.node.v1.UpdateSessionRequest
@@ -480,6 +595,18 @@ export type UpdateSessionRequest = Message<"molchuan.node.v1.UpdateSessionReques
    * @generated from field: optional bool plan = 6;
    */
   plan?: boolean | undefined;
+
+  /**
+   * @generated from field: optional bool pinned = 7;
+   */
+  pinned?: boolean | undefined;
+
+  /**
+   * True archives the session, false brings it back.
+   *
+   * @generated from field: optional bool archived = 8;
+   */
+  archived?: boolean | undefined;
 };
 
 /**
@@ -487,7 +614,7 @@ export type UpdateSessionRequest = Message<"molchuan.node.v1.UpdateSessionReques
  * Use `create(UpdateSessionRequestSchema)` to create a new message.
  */
 export const UpdateSessionRequestSchema: GenMessage<UpdateSessionRequest> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_session, 15);
+  messageDesc(file_molchuan_node_v1_session, 17);
 
 /**
  * @generated from message molchuan.node.v1.UpdateSessionResponse
@@ -504,7 +631,7 @@ export type UpdateSessionResponse = Message<"molchuan.node.v1.UpdateSessionRespo
  * Use `create(UpdateSessionResponseSchema)` to create a new message.
  */
 export const UpdateSessionResponseSchema: GenMessage<UpdateSessionResponse> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_session, 16);
+  messageDesc(file_molchuan_node_v1_session, 18);
 
 /**
  * @generated from message molchuan.node.v1.DeleteSessionRequest
@@ -521,7 +648,7 @@ export type DeleteSessionRequest = Message<"molchuan.node.v1.DeleteSessionReques
  * Use `create(DeleteSessionRequestSchema)` to create a new message.
  */
 export const DeleteSessionRequestSchema: GenMessage<DeleteSessionRequest> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_session, 17);
+  messageDesc(file_molchuan_node_v1_session, 19);
 
 /**
  * @generated from message molchuan.node.v1.DeleteSessionResponse
@@ -534,7 +661,231 @@ export type DeleteSessionResponse = Message<"molchuan.node.v1.DeleteSessionRespo
  * Use `create(DeleteSessionResponseSchema)` to create a new message.
  */
 export const DeleteSessionResponseSchema: GenMessage<DeleteSessionResponse> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_session, 18);
+  messageDesc(file_molchuan_node_v1_session, 20);
+
+/**
+ * Task is work an agent runs beside its turn: a shell command left running,
+ * a subagent, a workflow. Ending the agent process stops its tasks.
+ *
+ * @generated from message molchuan.node.v1.Task
+ */
+export type Task = Message<"molchuan.node.v1.Task"> & {
+  /**
+   * Resource name: "sessions/{session}/tasks/{task}", {task} the agent's own id.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: molchuan.node.v1.TaskKind kind = 2;
+   */
+  kind: TaskKind;
+
+  /**
+   * What the agent says it does, e.g. the Bash call's description.
+   *
+   * @generated from field: string title = 3;
+   */
+  title: string;
+
+  /**
+   * @generated from field: molchuan.node.v1.TaskState state = 4;
+   */
+  state: TaskState;
+
+  /**
+   * Id of the tool item that started it, if any.
+   *
+   * @generated from field: string tool_item = 5;
+   */
+  toolItem: string;
+
+  /**
+   * It runs in the background; false while the turn waits on it.
+   *
+   * @generated from field: bool background = 6;
+   */
+  background: boolean;
+
+  /**
+   * The latest progress line or, once ended, the agent's summary. Markdown.
+   *
+   * @generated from field: string summary = 7;
+   */
+  summary: string;
+
+  /**
+   * Of a subagent: tokens spent and tool calls made so far.
+   *
+   * @generated from field: int64 tokens = 8;
+   */
+  tokens: bigint;
+
+  /**
+   * @generated from field: int32 tool_uses = 9;
+   */
+  toolUses: number;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp create_time = 10;
+   */
+  createTime?: Timestamp | undefined;
+
+  /**
+   * Set once state is no longer RUNNING.
+   *
+   * @generated from field: google.protobuf.Timestamp end_time = 11;
+   */
+  endTime?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message molchuan.node.v1.Task.
+ * Use `create(TaskSchema)` to create a new message.
+ */
+export const TaskSchema: GenMessage<Task> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_session, 21);
+
+/**
+ * @generated from message molchuan.node.v1.ListTasksRequest
+ */
+export type ListTasksRequest = Message<"molchuan.node.v1.ListTasksRequest"> & {
+  /**
+   * @generated from field: string session = 1;
+   */
+  session: string;
+};
+
+/**
+ * Describes the message molchuan.node.v1.ListTasksRequest.
+ * Use `create(ListTasksRequestSchema)` to create a new message.
+ */
+export const ListTasksRequestSchema: GenMessage<ListTasksRequest> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_session, 22);
+
+/**
+ * @generated from message molchuan.node.v1.ListTasksResponse
+ */
+export type ListTasksResponse = Message<"molchuan.node.v1.ListTasksResponse"> & {
+  /**
+   * @generated from field: repeated molchuan.node.v1.Task tasks = 1;
+   */
+  tasks: Task[];
+};
+
+/**
+ * Describes the message molchuan.node.v1.ListTasksResponse.
+ * Use `create(ListTasksResponseSchema)` to create a new message.
+ */
+export const ListTasksResponseSchema: GenMessage<ListTasksResponse> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_session, 23);
+
+/**
+ * @generated from message molchuan.node.v1.StopTaskRequest
+ */
+export type StopTaskRequest = Message<"molchuan.node.v1.StopTaskRequest"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message molchuan.node.v1.StopTaskRequest.
+ * Use `create(StopTaskRequestSchema)` to create a new message.
+ */
+export const StopTaskRequestSchema: GenMessage<StopTaskRequest> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_session, 24);
+
+/**
+ * @generated from message molchuan.node.v1.StopTaskResponse
+ */
+export type StopTaskResponse = Message<"molchuan.node.v1.StopTaskResponse"> & {
+};
+
+/**
+ * Describes the message molchuan.node.v1.StopTaskResponse.
+ * Use `create(StopTaskResponseSchema)` to create a new message.
+ */
+export const StopTaskResponseSchema: GenMessage<StopTaskResponse> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_session, 25);
+
+/**
+ * @generated from message molchuan.node.v1.GetTaskOutputRequest
+ */
+export type GetTaskOutputRequest = Message<"molchuan.node.v1.GetTaskOutputRequest"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message molchuan.node.v1.GetTaskOutputRequest.
+ * Use `create(GetTaskOutputRequestSchema)` to create a new message.
+ */
+export const GetTaskOutputRequestSchema: GenMessage<GetTaskOutputRequest> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_session, 26);
+
+/**
+ * @generated from message molchuan.node.v1.GetTaskOutputResponse
+ */
+export type GetTaskOutputResponse = Message<"molchuan.node.v1.GetTaskOutputResponse"> & {
+  /**
+   * Escape sequences included; clients show it as terminal output.
+   *
+   * @generated from field: string text = 1;
+   */
+  text: string;
+};
+
+/**
+ * Describes the message molchuan.node.v1.GetTaskOutputResponse.
+ * Use `create(GetTaskOutputResponseSchema)` to create a new message.
+ */
+export const GetTaskOutputResponseSchema: GenMessage<GetTaskOutputResponse> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_session, 27);
+
+/**
+ * @generated from enum molchuan.node.v1.ContextCategoryKind
+ */
+export enum ContextCategoryKind {
+  /**
+   * @generated from enum value: CONTEXT_CATEGORY_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: CONTEXT_CATEGORY_KIND_USED = 1;
+   */
+  USED = 1,
+
+  /**
+   * Tool schemas kept out of the window until used.
+   *
+   * @generated from enum value: CONTEXT_CATEGORY_KIND_DEFERRED = 2;
+   */
+  DEFERRED = 2,
+
+  /**
+   * Reserved for compaction.
+   *
+   * @generated from enum value: CONTEXT_CATEGORY_KIND_BUFFER = 3;
+   */
+  BUFFER = 3,
+
+  /**
+   * @generated from enum value: CONTEXT_CATEGORY_KIND_FREE = 4;
+   */
+  FREE = 4,
+}
+
+/**
+ * Describes the enum molchuan.node.v1.ContextCategoryKind.
+ */
+export const ContextCategoryKindSchema: GenEnum<ContextCategoryKind> = /*@__PURE__*/
+  enumDesc(file_molchuan_node_v1_session, 0);
 
 /**
  * @generated from enum molchuan.node.v1.SessionState
@@ -567,7 +918,71 @@ export enum SessionState {
  * Describes the enum molchuan.node.v1.SessionState.
  */
 export const SessionStateSchema: GenEnum<SessionState> = /*@__PURE__*/
-  enumDesc(file_molchuan_node_v1_session, 0);
+  enumDesc(file_molchuan_node_v1_session, 1);
+
+/**
+ * @generated from enum molchuan.node.v1.TaskKind
+ */
+export enum TaskKind {
+  /**
+   * a workflow, an MCP task, a monitor...
+   *
+   * @generated from enum value: TASK_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: TASK_KIND_SHELL = 1;
+   */
+  SHELL = 1,
+
+  /**
+   * @generated from enum value: TASK_KIND_AGENT = 2;
+   */
+  AGENT = 2,
+}
+
+/**
+ * Describes the enum molchuan.node.v1.TaskKind.
+ */
+export const TaskKindSchema: GenEnum<TaskKind> = /*@__PURE__*/
+  enumDesc(file_molchuan_node_v1_session, 2);
+
+/**
+ * @generated from enum molchuan.node.v1.TaskState
+ */
+export enum TaskState {
+  /**
+   * @generated from enum value: TASK_STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: TASK_STATE_RUNNING = 1;
+   */
+  RUNNING = 1,
+
+  /**
+   * @generated from enum value: TASK_STATE_COMPLETED = 2;
+   */
+  COMPLETED = 2,
+
+  /**
+   * @generated from enum value: TASK_STATE_FAILED = 3;
+   */
+  FAILED = 3,
+
+  /**
+   * @generated from enum value: TASK_STATE_STOPPED = 4;
+   */
+  STOPPED = 4,
+}
+
+/**
+ * Describes the enum molchuan.node.v1.TaskState.
+ */
+export const TaskStateSchema: GenEnum<TaskState> = /*@__PURE__*/
+  enumDesc(file_molchuan_node_v1_session, 3);
 
 /**
  * SessionService runs agent conversations. Every state change is also
@@ -639,6 +1054,37 @@ export const SessionService: GenService<{
     methodKind: "unary";
     input: typeof DeleteSessionRequestSchema;
     output: typeof DeleteSessionResponseSchema;
+  },
+  /**
+   * Tasks of one session, or of every session when session is empty.
+   *
+   * @generated from rpc molchuan.node.v1.SessionService.ListTasks
+   */
+  listTasks: {
+    methodKind: "unary";
+    input: typeof ListTasksRequestSchema;
+    output: typeof ListTasksResponseSchema;
+  },
+  /**
+   * Fails with FAILED_PRECONDITION when the agent process is not running or
+   * its agent cannot stop tasks.
+   *
+   * @generated from rpc molchuan.node.v1.SessionService.StopTask
+   */
+  stopTask: {
+    methodKind: "unary";
+    input: typeof StopTaskRequestSchema;
+    output: typeof StopTaskResponseSchema;
+  },
+  /**
+   * The end of a task's output, as the agent keeps it.
+   *
+   * @generated from rpc molchuan.node.v1.SessionService.GetTaskOutput
+   */
+  getTaskOutput: {
+    methodKind: "unary";
+    input: typeof GetTaskOutputRequestSchema;
+    output: typeof GetTaskOutputResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_molchuan_node_v1_session, 0);

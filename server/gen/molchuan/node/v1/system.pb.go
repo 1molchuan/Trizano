@@ -111,7 +111,9 @@ type NodeInfo struct {
 	HomeDir   string                 `protobuf:"bytes,5,opt,name=home_dir,json=homeDir,proto3" json:"home_dir,omitempty"`
 	StartTime *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=start_time,json=startTime,proto3" json:"start_time,omitempty"`
 	// First 12 hex digits of the sha256 of the node executable.
-	Build         string `protobuf:"bytes,7,opt,name=build,proto3" json:"build,omitempty"`
+	Build string `protobuf:"bytes,7,opt,name=build,proto3" json:"build,omitempty"`
+	// Login name of the user the node runs as.
+	User          string `protobuf:"bytes,8,opt,name=user,proto3" json:"user,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -195,6 +197,13 @@ func (x *NodeInfo) GetBuild() string {
 	return ""
 }
 
+func (x *NodeInfo) GetUser() string {
+	if x != nil {
+		return x.User
+	}
+	return ""
+}
+
 type ShutdownRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -267,6 +276,275 @@ func (*ShutdownResponse) Descriptor() ([]byte, []int) {
 	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{4}
 }
 
+// NodeSettings is what the node does on its own, whichever client is open.
+type NodeSettings struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// By Agent.id.
+	Agents        map[string]*AgentSettings `protobuf:"bytes,1,rep,name=agents,proto3" json:"agents,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NodeSettings) Reset() {
+	*x = NodeSettings{}
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NodeSettings) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NodeSettings) ProtoMessage() {}
+
+func (x *NodeSettings) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NodeSettings.ProtoReflect.Descriptor instead.
+func (*NodeSettings) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *NodeSettings) GetAgents() map[string]*AgentSettings {
+	if x != nil {
+		return x.Agents
+	}
+	return nil
+}
+
+type AgentSettings struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The agent is not offered, nor probed.
+	Disabled bool `protobuf:"varint,1,opt,name=disabled,proto3" json:"disabled,omitempty"`
+	// The executable to run instead of the agent's usual command, e.g.
+	// "/opt/homebrew/bin/claude" past a wrapper script. Empty for the usual one.
+	Command       string `protobuf:"bytes,2,opt,name=command,proto3" json:"command,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AgentSettings) Reset() {
+	*x = AgentSettings{}
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AgentSettings) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AgentSettings) ProtoMessage() {}
+
+func (x *AgentSettings) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AgentSettings.ProtoReflect.Descriptor instead.
+func (*AgentSettings) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *AgentSettings) GetDisabled() bool {
+	if x != nil {
+		return x.Disabled
+	}
+	return false
+}
+
+func (x *AgentSettings) GetCommand() string {
+	if x != nil {
+		return x.Command
+	}
+	return ""
+}
+
+type GetSettingsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetSettingsRequest) Reset() {
+	*x = GetSettingsRequest{}
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetSettingsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetSettingsRequest) ProtoMessage() {}
+
+func (x *GetSettingsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetSettingsRequest.ProtoReflect.Descriptor instead.
+func (*GetSettingsRequest) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{7}
+}
+
+type GetSettingsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Settings      *NodeSettings          `protobuf:"bytes,1,opt,name=settings,proto3" json:"settings,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetSettingsResponse) Reset() {
+	*x = GetSettingsResponse{}
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetSettingsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetSettingsResponse) ProtoMessage() {}
+
+func (x *GetSettingsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetSettingsResponse.ProtoReflect.Descriptor instead.
+func (*GetSettingsResponse) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *GetSettingsResponse) GetSettings() *NodeSettings {
+	if x != nil {
+		return x.Settings
+	}
+	return nil
+}
+
+type UpdateSettingsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Settings      *NodeSettings          `protobuf:"bytes,1,opt,name=settings,proto3" json:"settings,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateSettingsRequest) Reset() {
+	*x = UpdateSettingsRequest{}
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateSettingsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateSettingsRequest) ProtoMessage() {}
+
+func (x *UpdateSettingsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateSettingsRequest.ProtoReflect.Descriptor instead.
+func (*UpdateSettingsRequest) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *UpdateSettingsRequest) GetSettings() *NodeSettings {
+	if x != nil {
+		return x.Settings
+	}
+	return nil
+}
+
+type UpdateSettingsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Settings      *NodeSettings          `protobuf:"bytes,1,opt,name=settings,proto3" json:"settings,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateSettingsResponse) Reset() {
+	*x = UpdateSettingsResponse{}
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateSettingsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateSettingsResponse) ProtoMessage() {}
+
+func (x *UpdateSettingsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateSettingsResponse.ProtoReflect.Descriptor instead.
+func (*UpdateSettingsResponse) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *UpdateSettingsResponse) GetSettings() *NodeSettings {
+	if x != nil {
+		return x.Settings
+	}
+	return nil
+}
+
 var File_molchuan_node_v1_system_proto protoreflect.FileDescriptor
 
 const file_molchuan_node_v1_system_proto_rawDesc = "" +
@@ -274,7 +552,7 @@ const file_molchuan_node_v1_system_proto_rawDesc = "" +
 	"\x1dmolchuan/node/v1/system.proto\x12\x10molchuan.node.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x10\n" +
 	"\x0eGetInfoRequest\"A\n" +
 	"\x0fGetInfoResponse\x12.\n" +
-	"\x04info\x18\x01 \x01(\v2\x1a.molchuan.node.v1.NodeInfoR\x04info\"\xd0\x01\n" +
+	"\x04info\x18\x01 \x01(\v2\x1a.molchuan.node.v1.NodeInfoR\x04info\"\xe4\x01\n" +
 	"\bNodeInfo\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x1a\n" +
 	"\bhostname\x18\x02 \x01(\tR\bhostname\x12\x0e\n" +
@@ -283,12 +561,30 @@ const file_molchuan_node_v1_system_proto_rawDesc = "" +
 	"\bhome_dir\x18\x05 \x01(\tR\ahomeDir\x129\n" +
 	"\n" +
 	"start_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tstartTime\x12\x14\n" +
-	"\x05build\x18\a \x01(\tR\x05build\"\x11\n" +
+	"\x05build\x18\a \x01(\tR\x05build\x12\x12\n" +
+	"\x04user\x18\b \x01(\tR\x04user\"\x11\n" +
 	"\x0fShutdownRequest\"\x12\n" +
-	"\x10ShutdownResponse2\xb2\x01\n" +
+	"\x10ShutdownResponse\"\xae\x01\n" +
+	"\fNodeSettings\x12B\n" +
+	"\x06agents\x18\x01 \x03(\v2*.molchuan.node.v1.NodeSettings.AgentsEntryR\x06agents\x1aZ\n" +
+	"\vAgentsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x125\n" +
+	"\x05value\x18\x02 \x01(\v2\x1f.molchuan.node.v1.AgentSettingsR\x05value:\x028\x01\"E\n" +
+	"\rAgentSettings\x12\x1a\n" +
+	"\bdisabled\x18\x01 \x01(\bR\bdisabled\x12\x18\n" +
+	"\acommand\x18\x02 \x01(\tR\acommand\"\x14\n" +
+	"\x12GetSettingsRequest\"Q\n" +
+	"\x13GetSettingsResponse\x12:\n" +
+	"\bsettings\x18\x01 \x01(\v2\x1e.molchuan.node.v1.NodeSettingsR\bsettings\"S\n" +
+	"\x15UpdateSettingsRequest\x12:\n" +
+	"\bsettings\x18\x01 \x01(\v2\x1e.molchuan.node.v1.NodeSettingsR\bsettings\"T\n" +
+	"\x16UpdateSettingsResponse\x12:\n" +
+	"\bsettings\x18\x01 \x01(\v2\x1e.molchuan.node.v1.NodeSettingsR\bsettings2\xf3\x02\n" +
 	"\rSystemService\x12N\n" +
 	"\aGetInfo\x12 .molchuan.node.v1.GetInfoRequest\x1a!.molchuan.node.v1.GetInfoResponse\x12Q\n" +
-	"\bShutdown\x12!.molchuan.node.v1.ShutdownRequest\x1a\".molchuan.node.v1.ShutdownResponseB\xcd\x01\n" +
+	"\bShutdown\x12!.molchuan.node.v1.ShutdownRequest\x1a\".molchuan.node.v1.ShutdownResponse\x12Z\n" +
+	"\vGetSettings\x12$.molchuan.node.v1.GetSettingsRequest\x1a%.molchuan.node.v1.GetSettingsResponse\x12c\n" +
+	"\x0eUpdateSettings\x12'.molchuan.node.v1.UpdateSettingsRequest\x1a(.molchuan.node.v1.UpdateSettingsResponseB\xcd\x01\n" +
 	"\x14com.molchuan.node.v1B\vSystemProtoP\x01ZFgithub.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1;nodev1\xa2\x02\x03MNX\xaa\x02\x10Molchuan.Node.V1\xca\x02\x10Molchuan\\Node\\V1\xe2\x02\x1cMolchuan\\Node\\V1\\GPBMetadata\xea\x02\x12Molchuan::Node::V1b\x06proto3"
 
 var (
@@ -303,27 +599,43 @@ func file_molchuan_node_v1_system_proto_rawDescGZIP() []byte {
 	return file_molchuan_node_v1_system_proto_rawDescData
 }
 
-var file_molchuan_node_v1_system_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_molchuan_node_v1_system_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_molchuan_node_v1_system_proto_goTypes = []any{
-	(*GetInfoRequest)(nil),        // 0: molchuan.node.v1.GetInfoRequest
-	(*GetInfoResponse)(nil),       // 1: molchuan.node.v1.GetInfoResponse
-	(*NodeInfo)(nil),              // 2: molchuan.node.v1.NodeInfo
-	(*ShutdownRequest)(nil),       // 3: molchuan.node.v1.ShutdownRequest
-	(*ShutdownResponse)(nil),      // 4: molchuan.node.v1.ShutdownResponse
-	(*timestamppb.Timestamp)(nil), // 5: google.protobuf.Timestamp
+	(*GetInfoRequest)(nil),         // 0: molchuan.node.v1.GetInfoRequest
+	(*GetInfoResponse)(nil),        // 1: molchuan.node.v1.GetInfoResponse
+	(*NodeInfo)(nil),               // 2: molchuan.node.v1.NodeInfo
+	(*ShutdownRequest)(nil),        // 3: molchuan.node.v1.ShutdownRequest
+	(*ShutdownResponse)(nil),       // 4: molchuan.node.v1.ShutdownResponse
+	(*NodeSettings)(nil),           // 5: molchuan.node.v1.NodeSettings
+	(*AgentSettings)(nil),          // 6: molchuan.node.v1.AgentSettings
+	(*GetSettingsRequest)(nil),     // 7: molchuan.node.v1.GetSettingsRequest
+	(*GetSettingsResponse)(nil),    // 8: molchuan.node.v1.GetSettingsResponse
+	(*UpdateSettingsRequest)(nil),  // 9: molchuan.node.v1.UpdateSettingsRequest
+	(*UpdateSettingsResponse)(nil), // 10: molchuan.node.v1.UpdateSettingsResponse
+	nil,                            // 11: molchuan.node.v1.NodeSettings.AgentsEntry
+	(*timestamppb.Timestamp)(nil),  // 12: google.protobuf.Timestamp
 }
 var file_molchuan_node_v1_system_proto_depIdxs = []int32{
-	2, // 0: molchuan.node.v1.GetInfoResponse.info:type_name -> molchuan.node.v1.NodeInfo
-	5, // 1: molchuan.node.v1.NodeInfo.start_time:type_name -> google.protobuf.Timestamp
-	0, // 2: molchuan.node.v1.SystemService.GetInfo:input_type -> molchuan.node.v1.GetInfoRequest
-	3, // 3: molchuan.node.v1.SystemService.Shutdown:input_type -> molchuan.node.v1.ShutdownRequest
-	1, // 4: molchuan.node.v1.SystemService.GetInfo:output_type -> molchuan.node.v1.GetInfoResponse
-	4, // 5: molchuan.node.v1.SystemService.Shutdown:output_type -> molchuan.node.v1.ShutdownResponse
-	4, // [4:6] is the sub-list for method output_type
-	2, // [2:4] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	2,  // 0: molchuan.node.v1.GetInfoResponse.info:type_name -> molchuan.node.v1.NodeInfo
+	12, // 1: molchuan.node.v1.NodeInfo.start_time:type_name -> google.protobuf.Timestamp
+	11, // 2: molchuan.node.v1.NodeSettings.agents:type_name -> molchuan.node.v1.NodeSettings.AgentsEntry
+	5,  // 3: molchuan.node.v1.GetSettingsResponse.settings:type_name -> molchuan.node.v1.NodeSettings
+	5,  // 4: molchuan.node.v1.UpdateSettingsRequest.settings:type_name -> molchuan.node.v1.NodeSettings
+	5,  // 5: molchuan.node.v1.UpdateSettingsResponse.settings:type_name -> molchuan.node.v1.NodeSettings
+	6,  // 6: molchuan.node.v1.NodeSettings.AgentsEntry.value:type_name -> molchuan.node.v1.AgentSettings
+	0,  // 7: molchuan.node.v1.SystemService.GetInfo:input_type -> molchuan.node.v1.GetInfoRequest
+	3,  // 8: molchuan.node.v1.SystemService.Shutdown:input_type -> molchuan.node.v1.ShutdownRequest
+	7,  // 9: molchuan.node.v1.SystemService.GetSettings:input_type -> molchuan.node.v1.GetSettingsRequest
+	9,  // 10: molchuan.node.v1.SystemService.UpdateSettings:input_type -> molchuan.node.v1.UpdateSettingsRequest
+	1,  // 11: molchuan.node.v1.SystemService.GetInfo:output_type -> molchuan.node.v1.GetInfoResponse
+	4,  // 12: molchuan.node.v1.SystemService.Shutdown:output_type -> molchuan.node.v1.ShutdownResponse
+	8,  // 13: molchuan.node.v1.SystemService.GetSettings:output_type -> molchuan.node.v1.GetSettingsResponse
+	10, // 14: molchuan.node.v1.SystemService.UpdateSettings:output_type -> molchuan.node.v1.UpdateSettingsResponse
+	11, // [11:15] is the sub-list for method output_type
+	7,  // [7:11] is the sub-list for method input_type
+	7,  // [7:7] is the sub-list for extension type_name
+	7,  // [7:7] is the sub-list for extension extendee
+	0,  // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_molchuan_node_v1_system_proto_init() }
@@ -337,7 +649,7 @@ func file_molchuan_node_v1_system_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_molchuan_node_v1_system_proto_rawDesc), len(file_molchuan_node_v1_system_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   5,
+			NumMessages:   12,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

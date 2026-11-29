@@ -33,17 +33,23 @@ type Manager struct {
 	store      *store.Store
 	publish    func(*nodev1.Event)
 	workspaces Workspaces
-	drivers    map[string]driver.Driver
 	order      []string
 
 	// probeCtx ends the probes in flight when the manager closes.
 	probeCtx   context.Context
 	stopProbes context.CancelFunc
 	probes     sync.WaitGroup
-	probing    sync.Map // agent id → struct{} while its Probe runs
+	probing    sync.Map // driver.Driver → struct{} while its Probe runs
 	closeOnce  sync.Once
 
-	mu       sync.Mutex
+	mu      sync.Mutex
+	drivers map[string]driver.Driver
+	// disabled holds the agents the settings turned off, by id.
+	disabled map[string]bool
+	// installed holds each agent as its driver's Agent describes it, by id.
+	installed map[string]*nodev1.Agent
+	// agents are what clients are offered: installed, with the catalog and
+	// the settings.
 	agents   map[string]*nodev1.Agent
 	sessions map[string]*Session
 	// catalogs holds what each agent offered, as probed or told in a
@@ -62,11 +68,18 @@ var probeTimeouts = map[string]time.Duration{
 
 const acpProbeTimeout = 45 * time.Second
 
-// NewManager loads the stored catalogs and sessions and starts probing the
-// agents. publish receives every change; order lists the drivers by agent
-// id in the order agents are presented.
+// disabledReason is the unavailable_reason of an agent the settings turned off.
+const disabledReason = "已在设置中停用"
+
+// NewManager loads the stored catalogs, settings, sessions and tasks and
+// starts probing the agents. publish receives every change; order lists the
+// drivers by agent id in the order agents are presented.
 func NewManager(ctx context.Context, st *store.Store, publish func(*nodev1.Event), ws Workspaces, drivers map[string]driver.Driver, order []string) (*Manager, error) {
 	catalogs, err := st.Catalogs()
+	if err != nil {
+		return nil, err
+	}
+	settings, err := st.NodeSettings()
 	if err != nil {
 		return nil, err
 	}
@@ -75,32 +88,59 @@ func NewManager(ctx context.Context, st *store.Store, publish func(*nodev1.Event
 		store:      st,
 		publish:    publish,
 		workspaces: ws,
-		drivers:    drivers,
 		order:      order,
 		probeCtx:   probeCtx,
 		stopProbes: stopProbes,
+		drivers:    maps.Clone(drivers),
+		disabled:   disabledOf(settings),
+		installed:  make(map[string]*nodev1.Agent),
+		agents:     make(map[string]*nodev1.Agent),
 		sessions:   make(map[string]*Session),
 		catalogs:   catalogs,
 	}
 	m.RefreshAgents(ctx, false)
-	stored, err := st.Sessions()
-	if err != nil {
+	if err := m.load(); err != nil {
 		m.Close()
 		return nil, err
 	}
+	return m, nil
+}
+
+func disabledOf(settings *nodev1.NodeSettings) map[string]bool {
+	disabled := make(map[string]bool)
+	for id, a := range settings.Agents {
+		disabled[id] = a.Disabled
+	}
+	return disabled
+}
+
+// load starts the stored sessions with their timelines and tasks.
+func (m *Manager) load() error {
+	stored, err := m.store.Sessions()
+	if err != nil {
+		return err
+	}
+	storedTasks, err := m.store.Tasks()
+	if err != nil {
+		return err
+	}
+	tasks := make(map[string][]*nodev1.Task)
+	for _, t := range storedTasks {
+		tasks[t.SessionID] = append(tasks[t.SessionID], t.Task)
+	}
 	for _, s := range stored {
-		items, err := st.Items(idOf(s.Session.Name))
+		id := idOf(s.Session.Name)
+		items, err := m.store.Items(id)
 		if err != nil {
-			m.Close()
-			return nil, err
+			return err
 		}
 		upgrade(s.Session)
-		sess := newSession(m, s.Session, s.Handle, items)
+		sess := newSession(m, s.Session, s.Handle, items, tasks[id])
 		sess.recover()
 		m.sessions[sess.id] = sess
 		go sess.run()
 	}
-	return m, nil
+	return nil
 }
 
 // upgrade carries a session an older node stored to the current fields.
@@ -120,27 +160,94 @@ func upgrade(data *nodev1.Session) {
 // stale, of another version or, with force, any, are probed again in the
 // background; each new one is published as AgentsChanged.
 func (m *Manager) RefreshAgents(ctx context.Context, force bool) []*nodev1.Agent {
-	list := make([]*nodev1.Agent, len(m.order))
+	m.mu.Lock()
+	drivers := maps.Clone(m.drivers)
+	m.mu.Unlock()
+	installed := make([]*nodev1.Agent, len(m.order))
 	var wg sync.WaitGroup
 	for i, id := range m.order {
-		wg.Go(func() { list[i] = m.drivers[id].Agent(ctx) })
+		wg.Go(func() { installed[i] = drivers[id].Agent(ctx) })
 	}
 	wg.Wait()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.agents = make(map[string]*nodev1.Agent, len(list))
-	for i, a := range list {
-		c, known := m.catalogs[a.Id]
-		if known {
-			a = withCatalog(a, c.Agent)
-			list[i] = a
+	for i, id := range m.order {
+		// A driver set meanwhile describes itself in its Reprobe.
+		if m.drivers[id] == drivers[id] {
+			m.installed[id] = installed[i]
 		}
-		m.agents[a.Id] = a
-		if a.UnavailableReason == "" && (force || !fresh(c, a.Version)) {
-			m.probe(a.Id, a.Version)
-		}
+		m.offer(id, force)
+	}
+	return m.agentList()
+}
+
+// offer makes the agent clients are offered from the installed one, its
+// catalog and the settings, and probes it when it is enabled and its
+// catalog is missing, stale, of another version or, with force, any.
+// m.mu is held.
+func (m *Manager) offer(id string, force bool) {
+	a := m.installed[id]
+	c, known := m.catalogs[id]
+	if known {
+		a = withCatalog(a, c.Agent)
+	}
+	if m.disabled[id] {
+		a = proto.Clone(a).(*nodev1.Agent)
+		a.UnavailableReason = disabledReason
+	}
+	m.agents[id] = a
+	if a.UnavailableReason == "" && (force || !fresh(c, a.Version)) {
+		m.probe(id, a.Version)
+	}
+}
+
+// agentList returns the offered agents in order. m.mu is held.
+func (m *Manager) agentList() []*nodev1.Agent {
+	list := make([]*nodev1.Agent, 0, len(m.order))
+	for _, id := range m.order {
+		list = append(list, m.agents[id])
 	}
 	return list
+}
+
+// SetDriver makes d the agent's driver. Sessions with a running agent
+// process keep it; the next process starts with d.
+func (m *Manager) SetDriver(id string, d driver.Driver) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.drivers[id] = d
+}
+
+// SetDisabled turns off the agents in disabled and on the others, and
+// publishes the agents. Agents turned off are not probed; those turned on
+// are, when their catalog needs it.
+func (m *Manager) SetDisabled(disabled map[string]bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.disabled = disabled
+	for _, id := range m.order {
+		m.offer(id, false)
+	}
+	m.publishAgents()
+}
+
+// Reprobe asks the agent's CLI again, in the background, what it is and
+// what it offers, as after its driver changed.
+func (m *Manager) Reprobe(id string) {
+	m.mu.Lock()
+	d := m.drivers[id]
+	m.mu.Unlock()
+	m.probes.Go(func() {
+		a := d.Agent(m.probeCtx)
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if m.drivers[id] != d {
+			return
+		}
+		m.installed[id] = a
+		m.offer(id, true)
+		m.publishAgents()
+	})
 }
 
 func fresh(c store.StoredCatalog, version string) bool {
@@ -152,16 +259,21 @@ func fresh(c store.StoredCatalog, version string) bool {
 // A failed probe keeps the catalog and tells why in its warning, without
 // storing it. m.mu is held.
 func (m *Manager) probe(id, version string) {
-	if _, running := m.probing.LoadOrStore(id, struct{}{}); running {
+	d := m.drivers[id]
+	if _, running := m.probing.LoadOrStore(d, struct{}{}); running {
 		return
 	}
 	m.probes.Go(func() {
-		defer m.probing.Delete(id)
+		defer m.probing.Delete(d)
 		ctx, cancel := context.WithTimeout(m.probeCtx, cmp.Or(probeTimeouts[id], acpProbeTimeout))
 		defer cancel()
-		probed, err := m.drivers[id].Probe(ctx)
+		probed, err := d.Probe(ctx)
 		m.mu.Lock()
 		defer m.mu.Unlock()
+		// What a replaced driver's CLI offers is not the agent's any more.
+		if m.drivers[id] != d {
+			return
+		}
 		a := m.agents[id]
 		if err != nil {
 			c := catalogOf(a)
@@ -214,11 +326,12 @@ func (m *Manager) putCatalog(id, version string, c *nodev1.Agent) {
 func (m *Manager) setCatalog(id string, c *nodev1.Agent) {
 	// Agents in the map may be read by a response being sent; replace, not change.
 	m.agents[id] = withCatalog(m.agents[id], c)
-	list := make([]*nodev1.Agent, 0, len(m.order))
-	for _, id := range m.order {
-		list = append(list, m.agents[id])
-	}
-	m.publish(&nodev1.Event{Kind: &nodev1.Event_Agents{Agents: &nodev1.AgentsChanged{Agents: list}}})
+	m.publishAgents()
+}
+
+// publishAgents publishes the offered agents. m.mu is held.
+func (m *Manager) publishAgents() {
+	m.publish(&nodev1.Event{Kind: &nodev1.Event_Agents{Agents: &nodev1.AgentsChanged{Agents: m.agentList()}}})
 }
 
 // catalogOf keeps the fields of a that probing and conversations decide.
@@ -231,6 +344,7 @@ func catalogOf(a *nodev1.Agent) *nodev1.Agent {
 		DefaultMode:  a.DefaultMode,
 		SupportsPlan: a.SupportsPlan,
 		CustomModels: a.CustomModels,
+		Commands:     a.Commands,
 		Warning:      a.Warning,
 		CatalogTime:  a.CatalogTime,
 	}
@@ -242,7 +356,7 @@ func withCatalog(installed, c *nodev1.Agent) *nodev1.Agent {
 	a.Models, a.Modes, a.Options = c.Models, c.Modes, c.Options
 	a.DefaultModel, a.DefaultMode = c.DefaultModel, c.DefaultMode
 	a.SupportsPlan, a.CustomModels = c.SupportsPlan, c.CustomModels
-	a.Warning, a.CatalogTime = c.Warning, c.CatalogTime
+	a.Commands, a.Warning, a.CatalogTime = c.Commands, c.Warning, c.CatalogTime
 	return a
 }
 
@@ -284,7 +398,13 @@ func (m *Manager) Interactive(id string) (*nodev1.Agent, []string, error) {
 	if agent.UnavailableReason != "" {
 		return nil, nil, connect.NewError(connect.CodeFailedPrecondition, agent.UnavailableReason)
 	}
-	return agent, m.drivers[id].Interactive(), nil
+	return agent, m.driver(id).Interactive(), nil
+}
+
+func (m *Manager) driver(id string) driver.Driver {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.drivers[id]
 }
 
 func (m *Manager) agent(id string) (*nodev1.Agent, error) {
@@ -297,13 +417,15 @@ func (m *Manager) agent(id string) (*nodev1.Agent, error) {
 	return a, nil
 }
 
-func (m *Manager) List() []*nodev1.Session {
+// all returns the sessions; one may be deleted by the time it is asked.
+func (m *Manager) all() []*Session {
 	m.mu.Lock()
-	sessions := make([]*Session, 0, len(m.sessions))
-	for _, s := range m.sessions {
-		sessions = append(sessions, s)
-	}
-	m.mu.Unlock()
+	defer m.mu.Unlock()
+	return slices.Collect(maps.Values(m.sessions))
+}
+
+func (m *Manager) List() []*nodev1.Session {
+	sessions := m.all()
 	out := make([]*nodev1.Session, 0, len(sessions))
 	for _, s := range sessions {
 		// A session deleted since the lock was released has no snapshot.
@@ -372,7 +494,7 @@ func (m *Manager) Create(ctx context.Context, req *nodev1.CreateSessionRequest) 
 		CreateTime: now,
 		UpdateTime: now,
 	}
-	s := newSession(m, data, "", nil)
+	s := newSession(m, data, "", nil, nil)
 	if err := m.store.PutSession(s.id, data, ""); err != nil {
 		return nil, err
 	}
@@ -412,14 +534,8 @@ func (m *Manager) Close() {
 	m.closeOnce.Do(func() {
 		m.stopProbes()
 		m.probes.Wait()
-		m.mu.Lock()
-		sessions := make([]*Session, 0, len(m.sessions))
-		for _, s := range m.sessions {
-			sessions = append(sessions, s)
-		}
-		m.mu.Unlock()
 		var wg sync.WaitGroup
-		for _, s := range sessions {
+		for _, s := range m.all() {
 			wg.Go(s.stop)
 		}
 		wg.Wait()

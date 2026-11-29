@@ -88,7 +88,11 @@ type Node struct {
 	Info *v1.NodeInfo `protobuf:"bytes,6,opt,name=info,proto3" json:"info,omitempty"`
 	// What connecting is doing, e.g. installing the daemon. Set while state is
 	// NODE_STATE_CONNECTING.
-	Phase         string `protobuf:"bytes,7,opt,name=phase,proto3" json:"phase,omitempty"`
+	Phase string `protobuf:"bytes,7,opt,name=phase,proto3" json:"phase,omitempty"`
+	// The ssh destination the hub reaches the node at, e.g. "vps-hk" or
+	// "root@1.2.3.4"; empty for the hub's own machine. Clients offer it as the
+	// host editors open the node's folders at over ssh.
+	SshHost       string `protobuf:"bytes,8,opt,name=ssh_host,json=sshHost,proto3" json:"ssh_host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -168,6 +172,13 @@ func (x *Node) GetInfo() *v1.NodeInfo {
 func (x *Node) GetPhase() string {
 	if x != nil {
 		return x.Phase
+	}
+	return ""
+}
+
+func (x *Node) GetSshHost() string {
+	if x != nil {
+		return x.SshHost
 	}
 	return ""
 }
@@ -584,7 +595,7 @@ var File_molchuan_hub_v1_node_proto protoreflect.FileDescriptor
 
 const file_molchuan_hub_v1_node_proto_rawDesc = "" +
 	"\n" +
-	"\x1amolchuan/hub/v1/node.proto\x12\x0fmolchuan.hub.v1\x1a\x1dmolchuan/node/v1/system.proto\"\xdc\x01\n" +
+	"\x1amolchuan/hub/v1/node.proto\x12\x0fmolchuan.hub.v1\x1a\x1dmolchuan/node/v1/system.proto\"\xf7\x01\n" +
 	"\x04Node\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1c\n" +
@@ -592,7 +603,8 @@ const file_molchuan_hub_v1_node_proto_rawDesc = "" +
 	"\x05state\x18\x04 \x01(\x0e2\x1a.molchuan.hub.v1.NodeStateR\x05state\x12\x14\n" +
 	"\x05error\x18\x05 \x01(\tR\x05error\x12.\n" +
 	"\x04info\x18\x06 \x01(\v2\x1a.molchuan.node.v1.NodeInfoR\x04info\x12\x14\n" +
-	"\x05phase\x18\a \x01(\tR\x05phase\"\x12\n" +
+	"\x05phase\x18\a \x01(\tR\x05phase\x12\x19\n" +
+	"\bssh_host\x18\b \x01(\tR\asshHost\"\x12\n" +
 	"\x10ListNodesRequest\"@\n" +
 	"\x11ListNodesResponse\x12+\n" +
 	"\x05nodes\x18\x01 \x03(\v2\x15.molchuan.hub.v1.NodeR\x05nodes\"\x15\n" +

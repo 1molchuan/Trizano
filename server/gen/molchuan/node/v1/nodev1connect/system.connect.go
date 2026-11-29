@@ -28,6 +28,11 @@ const (
 	SystemServiceGetInfoProcedure = "/molchuan.node.v1.SystemService/GetInfo"
 	// SystemServiceShutdownProcedure is the procedure name of the SystemService's Shutdown RPC.
 	SystemServiceShutdownProcedure = "/molchuan.node.v1.SystemService/Shutdown"
+	// SystemServiceGetSettingsProcedure is the procedure name of the SystemService's GetSettings RPC.
+	SystemServiceGetSettingsProcedure = "/molchuan.node.v1.SystemService/GetSettings"
+	// SystemServiceUpdateSettingsProcedure is the procedure name of the SystemService's UpdateSettings
+	// RPC.
+	SystemServiceUpdateSettingsProcedure = "/molchuan.node.v1.SystemService/UpdateSettings"
 )
 
 var (
@@ -45,6 +50,20 @@ var (
 			Procedure:  SystemServiceShutdownProcedure,
 		}
 	})
+	systemServiceGetSettingsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_system_proto.Services().ByName("SystemService").Methods().ByName("GetSettings"),
+			Procedure:  SystemServiceGetSettingsProcedure,
+		}
+	})
+	systemServiceUpdateSettingsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_system_proto.Services().ByName("SystemService").Methods().ByName("UpdateSettings"),
+			Procedure:  SystemServiceUpdateSettingsProcedure,
+		}
+	})
 )
 
 // SystemServiceClient is a client for the molchuan.node.v1.SystemService service.
@@ -53,6 +72,10 @@ type SystemServiceClient interface {
 	// Stops the daemon after stopping every agent process. The hub uses it to
 	// replace the daemon with another build; sessions resume on their next message.
 	Shutdown(context.Context, *v1.ShutdownRequest) (*v1.ShutdownResponse, error)
+	GetSettings(context.Context, *v1.GetSettingsRequest) (*v1.GetSettingsResponse, error)
+	// Replaces the settings. Agents whose command changed are probed again;
+	// sessions already running keep their process until it restarts.
+	UpdateSettings(context.Context, *v1.UpdateSettingsRequest) (*v1.UpdateSettingsResponse, error)
 }
 
 // NewSystemServiceClient constructs a client for the molchuan.node.v1.SystemService service.
@@ -67,6 +90,10 @@ type SystemServiceHandler interface {
 	// Stops the daemon after stopping every agent process. The hub uses it to
 	// replace the daemon with another build; sessions resume on their next message.
 	Shutdown(context.Context, *v1.ShutdownRequest) (*v1.ShutdownResponse, error)
+	GetSettings(context.Context, *v1.GetSettingsRequest) (*v1.GetSettingsResponse, error)
+	// Replaces the settings. Agents whose command changed are probed again;
+	// sessions already running keep their process until it restarts.
+	UpdateSettings(context.Context, *v1.UpdateSettingsRequest) (*v1.UpdateSettingsResponse, error)
 }
 
 // RegisterSystemServiceHandler registers svc as the molchuan.node.v1.SystemService implementation
@@ -76,6 +103,8 @@ func RegisterSystemServiceHandler(server *connect.Server, svc SystemServiceHandl
 	server.Register(
 		connect.Method{Spec: systemServiceGetInfoSpec(), Handler: adapter.getInfo},
 		connect.Method{Spec: systemServiceShutdownSpec(), Handler: adapter.shutdown},
+		connect.Method{Spec: systemServiceGetSettingsSpec(), Handler: adapter.getSettings},
+		connect.Method{Spec: systemServiceUpdateSettingsSpec(), Handler: adapter.updateSettings},
 	)
 }
 
@@ -88,6 +117,14 @@ func (UnimplementedSystemServiceHandler) GetInfo(context.Context, *v1.GetInfoReq
 
 func (UnimplementedSystemServiceHandler) Shutdown(context.Context, *v1.ShutdownRequest) (*v1.ShutdownResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SystemService.Shutdown is not implemented")
+}
+
+func (UnimplementedSystemServiceHandler) GetSettings(context.Context, *v1.GetSettingsRequest) (*v1.GetSettingsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SystemService.GetSettings is not implemented")
+}
+
+func (UnimplementedSystemServiceHandler) UpdateSettings(context.Context, *v1.UpdateSettingsRequest) (*v1.UpdateSettingsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SystemService.UpdateSettings is not implemented")
 }
 
 type systemServiceClient struct {
@@ -105,6 +142,22 @@ func (c *systemServiceClient) GetInfo(ctx context.Context, req *v1.GetInfoReques
 func (c *systemServiceClient) Shutdown(ctx context.Context, req *v1.ShutdownRequest) (*v1.ShutdownResponse, error) {
 	var res v1.ShutdownResponse
 	if err := c.client.CallUnary(ctx, systemServiceShutdownSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *systemServiceClient) GetSettings(ctx context.Context, req *v1.GetSettingsRequest) (*v1.GetSettingsResponse, error) {
+	var res v1.GetSettingsResponse
+	if err := c.client.CallUnary(ctx, systemServiceGetSettingsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *systemServiceClient) UpdateSettings(ctx context.Context, req *v1.UpdateSettingsRequest) (*v1.UpdateSettingsResponse, error) {
+	var res v1.UpdateSettingsResponse
+	if err := c.client.CallUnary(ctx, systemServiceUpdateSettingsSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -130,6 +183,30 @@ func (h systemServiceHandler) shutdown(ctx context.Context, _ connect.Spec, stre
 		return err
 	}
 	res, err := h.svc.Shutdown(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h systemServiceHandler) getSettings(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetSettingsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetSettings(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h systemServiceHandler) updateSettings(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdateSettingsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdateSettings(ctx, &req)
 	if err != nil {
 		return err
 	}

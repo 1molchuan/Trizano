@@ -87,7 +87,7 @@ async function reloadAll() {
 }
 
 function emptyNodeData(node: Node): NodeData {
-  return { node, agents: [], workspaces: {}, sessions: {}, terminals: {} };
+  return { node, agents: [], workspaces: {}, sessions: {}, terminals: {}, tasks: {}, settings: undefined };
 }
 
 function nodeChanged(node: Node) {
@@ -101,19 +101,26 @@ function nodeChanged(node: Node) {
 function nodeRemoved(id: string) {
   useAppStore.setState((s) => {
     const { [id]: _, ...nodes } = s.nodes;
-    const timelines = Object.fromEntries(Object.entries(s.timelines).filter(([k]) => !k.startsWith(`${id}/`)));
-    return { nodes, timelines, nodeOrder: s.nodeOrder.filter((n) => n !== id) };
+    const kept = ([k]: [string, unknown]) => !k.startsWith(`${id}/`);
+    return {
+      nodes,
+      timelines: Object.fromEntries(Object.entries(s.timelines).filter(kept)),
+      commands: Object.fromEntries(Object.entries(s.commands).filter(kept)),
+      nodeOrder: s.nodeOrder.filter((n) => n !== id),
+    };
   });
 }
 
 /** Replaces everything known about a node and its opened timelines. */
 export async function reloadNode(nodeId: string) {
   const api = nodeApi(nodeId);
-  const [agents, workspaces, sessions, terminals] = await Promise.all([
+  const [agents, workspaces, sessions, terminals, tasks, settings] = await Promise.all([
     api.agents.listAgents({}),
     api.workspaces.listWorkspaces({}),
     api.sessions.listSessions({}),
     api.terminals.listTerminals({}),
+    api.sessions.listTasks({}),
+    api.system.getSettings({}),
   ]);
   useAppStore.setState((s) => {
     const held = s.nodes[nodeId]!;
@@ -126,6 +133,8 @@ export async function reloadNode(nodeId: string) {
           workspaces: Object.fromEntries(workspaces.workspaces.map((w) => [w.name, w])),
           sessions: Object.fromEntries(sessions.sessions.map((x) => [x.name, x])),
           terminals: Object.fromEntries(terminals.terminals.map((t) => [t.name, t])),
+          tasks: Object.fromEntries(tasks.tasks.map((t) => [t.name, t])),
+          settings: settings.settings,
         },
       },
     };
@@ -172,6 +181,7 @@ export async function loadTimeline(nodeId: string, sessionName: string) {
   }
   useAppStore.setState((s) => ({
     timelines: { ...s.timelines, [key]: timeline },
+    commands: { ...s.commands, [key]: view.commands },
     nodes: withSession(s.nodes, nodeId, session),
   }));
 }
@@ -204,13 +214,7 @@ async function applyNodeEvent(nodeId: string, ev: NodeEvent) {
       putSession(nodeId, kind.value.session!);
       return;
     case "sessionRemoved":
-      useAppStore.setState((s) => {
-        const held = s.nodes[nodeId];
-        const { [timelineKey(nodeId, kind.value.name)]: _, ...timelines } = s.timelines;
-        if (!held) return { timelines };
-        const { [kind.value.name]: __, ...sessions } = held.sessions;
-        return { timelines, nodes: { ...s.nodes, [nodeId]: { ...held, sessions } } };
-      });
+      sessionRemoved(nodeId, kind.value.name);
       return;
     case "agents":
       updateNode(nodeId, (n) => ({ ...n, agents: kind.value.agents }));
@@ -233,7 +237,32 @@ async function applyNodeEvent(nodeId: string, ev: NodeEvent) {
     case "delta":
       await stepTimeline(nodeId, kind.value.session, (t) => applyDelta(t, kind.value));
       return;
+    case "task":
+      updateNode(nodeId, (n) => ({ ...n, tasks: { ...n.tasks, [kind.value.task!.name]: kind.value.task! } }));
+      return;
+    case "commands":
+      useAppStore.setState((s) => ({
+        commands: { ...s.commands, [timelineKey(nodeId, kind.value.session)]: kind.value.commands },
+      }));
+      return;
+    case "settings":
+      updateNode(nodeId, (n) => ({ ...n, settings: kind.value.settings }));
+      return;
   }
+}
+
+/** A session goes with its timeline, commands and tasks. */
+function sessionRemoved(nodeId: string, name: string) {
+  useAppStore.setState((s) => {
+    const key = timelineKey(nodeId, name);
+    const { [key]: _, ...timelines } = s.timelines;
+    const { [key]: __, ...commands } = s.commands;
+    const held = s.nodes[nodeId];
+    if (!held) return { timelines, commands };
+    const { [name]: ___, ...sessions } = held.sessions;
+    const tasks = Object.fromEntries(Object.entries(held.tasks).filter(([t]) => !t.startsWith(`${name}/tasks/`)));
+    return { timelines, commands, nodes: { ...s.nodes, [nodeId]: { ...held, sessions, tasks } } };
+  });
 }
 
 function updateNode(nodeId: string, f: (n: NodeData) => NodeData) {

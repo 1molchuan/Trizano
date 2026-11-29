@@ -1,0 +1,16 @@
+package node
+
+import (
+	"context"
+
+	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+)
+
+// The Connect handlers of AgentService. They only translate requests; the
+// behavior lives in session.Manager.
+
+type agentService struct{ n *Node }
+
+func (s agentService) ListAgents(ctx context.Context, req *nodev1.ListAgentsRequest) (*nodev1.ListAgentsResponse, error) {
+	return &nodev1.ListAgentsResponse{Agents: s.n.sessions.RefreshAgents(ctx, req.Refresh)}, nil
+}

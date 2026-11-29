@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os/exec"
+	"strings"
 	"sync"
 	"time"
 
@@ -24,18 +26,21 @@ type Driver struct {
 	Bin string
 }
 
-func New() *Driver { return &Driver{Bin: "codex"} }
+// New runs command, or codex when it is empty.
+func New(command string) *Driver { return &Driver{Bin: cmp.Or(command, "codex")} }
 
 func (d *Driver) Interactive() []string { return []string{d.Bin} }
 
 func (d *Driver) Agent(ctx context.Context) *nodev1.Agent {
 	agent := &nodev1.Agent{Id: "codex", Title: "Codex", Modes: modes, DefaultMode: "default"}
-	v, err := proc.Version(ctx, d.Bin)
+	path, err := exec.LookPath(d.Bin)
+	if err == nil {
+		agent.Path = path
+		agent.Version, err = proc.Version(ctx, path)
+	}
 	if err != nil {
 		agent.UnavailableReason = fmt.Sprintf("无法运行 %s：%v", d.Bin, err)
-		return agent
 	}
-	agent.Version = v
 	return agent
 }
 
@@ -82,6 +87,9 @@ type conn struct {
 	settings driver.Settings
 	pending  map[string]pending // prompt item id → request
 	turnID   string
+	skills   map[string]string           // skill name → path
+	tasks    map[string]*nodev1.Task     // by the agent's id, see tasks.go
+	outputs  map[string]*strings.Builder // command item id → output, of running commands and tasks
 
 	// Owned by the run goroutine.
 	items   map[string]*nodev1.Item
@@ -104,6 +112,8 @@ func newConn(p process, spec driver.Spec) *conn {
 		ready:    make(chan struct{}),
 		settings: spec.Settings,
 		pending:  make(map[string]pending),
+		tasks:    make(map[string]*nodev1.Task),
+		outputs:  make(map[string]*strings.Builder),
 		items:    make(map[string]*nodev1.Item),
 	}
 }
@@ -151,6 +161,7 @@ func (c *conn) handshake() {
 	close(c.ready)
 	c.emit(driver.Handle{Value: c.threadID})
 	c.emit(c.selection(res))
+	c.loadSkills()
 }
 
 func (c *conn) startThread(ctx context.Context) (*threadResponse, error) {
@@ -213,14 +224,18 @@ func (c *conn) Send(text string) error {
 		c.mu.Lock()
 		s := c.settings
 		c.mu.Unlock()
-		raw, err := c.peer.Call("turn/start", turnParams(c.threadID, text, s, c.threadModel, c.summary))
+		method, params := c.turnRequest(text, s)
+		raw, err := c.peer.Call(method, params)
 		if err != nil {
-			c.emit(driver.TurnEnded{Err: fmt.Errorf("codex turn/start: %w", err)})
+			c.emit(driver.TurnEnded{Err: fmt.Errorf("codex %s: %w", method, err)})
 			return
 		}
+		// thread/compact/start answers no turn; turn/started tells it.
 		var res turnNotification
 		json.Unmarshal(raw, &res)
-		c.setTurn(res.Turn.ID)
+		if res.Turn.ID != "" {
+			c.setTurn(res.Turn.ID)
+		}
 	})
 	return nil
 }
@@ -295,8 +310,14 @@ func (c *conn) emitItem(it *nodev1.Item) {
 
 func (c *conn) handle(line []byte) error { return c.peer.Dispatch(line, c) }
 
-// Notification handles what Codex reports about the thread.
+// Notification handles what Codex reports about the thread. Subagents run
+// in threads of their own, whose turns only tell how their tasks fare.
 func (c *conn) Notification(method string, params json.RawMessage) error {
+	var ref threadRef
+	json.Unmarshal(params, &ref) // some notifications carry no params
+	if ref.ThreadID != "" && c.handshaken() && ref.ThreadID != c.threadID {
+		return c.agentNotification(ref.ThreadID, method, params)
+	}
 	switch method {
 	case "turn/started":
 		var n turnNotification
@@ -311,6 +332,7 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 		}
 		c.emit(driver.TurnEnded{Err: turnErr(n.Turn, c.failure), Usage: driver.Usage{InputTokens: c.usage.InputTokens, OutputTokens: c.usage.OutputTokens}})
 		c.usage, c.failure = tokenUsage{}, ""
+		c.goEmit(c.listTerminals)
 	case "item/started", "item/completed":
 		var n itemNotification
 		if err := json.Unmarshal(params, &n); err != nil {
@@ -320,10 +342,14 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 			c.items[it.Id] = it
 			c.emitItem(it)
 		}
+		c.follow(&n.Item, method == "item/completed")
 	case "item/agentMessage/delta", "item/plan/delta", "item/reasoning/summaryTextDelta", "item/reasoning/textDelta", "item/commandExecution/outputDelta":
 		var n deltaNotification
 		if err := json.Unmarshal(params, &n); err != nil {
 			return err
+		}
+		if method == "item/commandExecution/outputDelta" {
+			c.commandOutput(n.ItemID, n.Delta)
 		}
 		c.delta(n.ItemID, n.Delta)
 	case "item/reasoning/summaryPartAdded":
@@ -374,6 +400,8 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 			return nil
 		}
 		c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, n.Error.Message+"（重试中）"))
+	case "skills/changed":
+		c.goEmit(c.loadSkills)
 	case "serverRequest/resolved":
 		var n resolvedNotification
 		if err := json.Unmarshal(params, &n); err != nil {
@@ -381,6 +409,30 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 		}
 		c.resolved(n.RequestID)
 	}
+	return nil
+}
+
+// follow updates the tasks an item tells of.
+func (c *conn) follow(it *threadItem, completed bool) {
+	switch {
+	case it.Type == "collabAgentToolCall":
+		c.collab(it)
+	case it.Type == "commandExecution" && completed:
+		c.commandCompleted(it)
+	case it.Type == "commandExecution":
+		c.commandStarted(it)
+	}
+}
+
+func (c *conn) agentNotification(threadID, method string, params json.RawMessage) error {
+	if method != "turn/started" && method != "turn/completed" {
+		return nil
+	}
+	var n turnNotification
+	if err := json.Unmarshal(params, &n); err != nil {
+		return err
+	}
+	c.agentTurn(threadID, n.Turn.Status)
 	return nil
 }
 

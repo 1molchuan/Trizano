@@ -77,6 +77,10 @@ func renderItem(t *threadItem, completed bool) *nodev1.Item {
 			status = nodev1.ToolStatus_TOOL_STATUS_COMPLETED
 		}
 		it.Body = &nodev1.Item_Tool{Tool: &nodev1.ToolCall{Name: t.Type, Kind: nodev1.ToolKind_TOOL_KIND_FETCH, Title: t.Query, Status: status}}
+	case "enteredReviewMode":
+		it.Body = &nodev1.Item_Notice{Notice: &nodev1.Notice{Level: nodev1.NoticeLevel_NOTICE_LEVEL_INFO, Text: "正在审阅：" + t.Review}}
+	case "exitedReviewMode":
+		it.Body = &nodev1.Item_Text{Text: &nodev1.AssistantText{Text: t.Review}}
 	case "contextCompaction":
 		it.Body = &nodev1.Item_Notice{Notice: &nodev1.Notice{Level: nodev1.NoticeLevel_NOTICE_LEVEL_INFO, Text: "上下文已压缩"}}
 	default:

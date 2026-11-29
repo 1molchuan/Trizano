@@ -1,0 +1,83 @@
+syntax = "proto3";
+
+package molchuan.node.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+
+// FileService reads the files of workspaces. A path is relative to the
+// workspace's directory, slash-separated, or absolute inside it; no path may
+// leave the workspace, also not through a symlink. Responses give paths
+// relative to the workspace. The bytes of a file, for images and downloads,
+// are served beside this API at GET /raw?workspace={workspace}&path={path},
+// with &download=1 to always download.
+service FileService {
+  rpc ListDirectory(ListDirectoryRequest) returns (ListDirectoryResponse);
+  rpc ReadFile(ReadFileRequest) returns (ReadFileResponse);
+  // Fuzzy-matches the paths of a workspace's files and directories, as for an
+  // @ mention or a file picker. Files git ignores are left out.
+  rpc SearchFiles(SearchFilesRequest) returns (SearchFilesResponse);
+}
+
+message FileInfo {
+  // Relative to the workspace, slash-separated; "" for the workspace itself.
+  string path = 1;
+  bool directory = 2;
+  int64 size = 3;
+  google.protobuf.Timestamp modify_time = 4;
+  // A symlink. One pointing out of the workspace is listed but cannot be read.
+  bool symlink = 5;
+  // Git ignores it; clients dim it, e.g. node_modules.
+  bool ignored = 6;
+}
+
+message ListDirectoryRequest {
+  string workspace = 1;
+  // The workspace itself when empty.
+  string path = 2;
+}
+
+message ListDirectoryResponse {
+  FileInfo directory = 1;
+  // Directories first, then files, each by name ignoring case.
+  repeated FileInfo entries = 2;
+  // The directory holds more than 5000 entries; the rest are left out.
+  bool truncated = 3;
+}
+
+message ReadFileRequest {
+  string workspace = 1;
+  string path = 2;
+}
+
+message ReadFileResponse {
+  FileInfo file = 1;
+  // e.g. "text/x-go; charset=utf-8" or "image/png".
+  string mime_type = 2;
+  // The file's text, at most 1 MiB of it. Empty for a binary file, which
+  // clients show or download through /raw.
+  string text = 3;
+  bool binary = 4;
+  // The file is longer than text.
+  bool truncated = 5;
+}
+
+message SearchFilesRequest {
+  string workspace = 1;
+  string query = 2;
+  // 50 when 0.
+  int32 limit = 3;
+}
+
+message SearchFilesResponse {
+  // Best match first.
+  repeated FileMatch matches = 1;
+}
+
+message FileMatch {
+  string path = 1;
+  bool directory = 2;
+  // Byte offsets into path of the characters that matched, for highlighting.
+  repeated int32 positions = 3;
+}

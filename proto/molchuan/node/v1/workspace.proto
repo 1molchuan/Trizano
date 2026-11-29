@@ -14,6 +14,7 @@ service WorkspaceService {
   // Fails with FAILED_PRECONDITION while the workspace still has sessions.
   rpc DeleteWorkspace(DeleteWorkspaceRequest) returns (DeleteWorkspaceResponse);
   rpc BrowseDirectory(BrowseDirectoryRequest) returns (BrowseDirectoryResponse);
+  rpc UpdateWorkspace(UpdateWorkspaceRequest) returns (UpdateWorkspaceResponse);
 }
 
 message Workspace {
@@ -23,6 +24,32 @@ message Workspace {
   string path = 2;
   string title = 3;
   google.protobuf.Timestamp create_time = 4;
+  // Commands the person runs in a terminal of the workspace with one click.
+  repeated ProjectScript scripts = 5;
+}
+
+message ProjectScript {
+  // Given by the node to a new script; keep it when updating one.
+  string id = 1;
+  string name = 2;
+  // A shell command line, run in the workspace's directory.
+  string command = 3;
+  ScriptIcon icon = 4;
+}
+
+enum ScriptIcon {
+  SCRIPT_ICON_UNSPECIFIED = 0; // play
+  SCRIPT_ICON_TEST = 1;
+  SCRIPT_ICON_LINT = 2;
+  SCRIPT_ICON_BUILD = 3;
+  SCRIPT_ICON_DEBUG = 4;
+  SCRIPT_ICON_CONFIGURE = 5;
+}
+
+// ProjectScripts wraps a list so that a request can tell "replace with this"
+// from "leave as is".
+message ProjectScripts {
+  repeated ProjectScript scripts = 1;
 }
 
 message ListWorkspacesRequest {}
@@ -64,4 +91,15 @@ message DirectoryEntry {
   string name = 1;
   bool directory = 2;
   bool git_repository = 3;
+}
+
+message UpdateWorkspaceRequest {
+  string name = 1;
+  optional string title = 2;
+  // Replaces the scripts when set.
+  ProjectScripts scripts = 3;
+}
+
+message UpdateWorkspaceResponse {
+  Workspace workspace = 1;
 }

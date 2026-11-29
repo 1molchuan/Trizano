@@ -33,6 +33,7 @@ func catalog(init *initializeResponse, s *settingsResponse) *nodev1.Agent {
 		SupportsPlan: true,
 		// set_model asks the server about ids the CLI does not list.
 		CustomModels: true,
+		Commands:     slashCommands(init.Commands),
 	}
 	auto := false
 	for _, m := range init.Models {
@@ -121,6 +122,14 @@ func modes(auto bool) []*nodev1.AgentMode {
 		return out
 	}
 	return append(out, &nodev1.AgentMode{Id: "bypassPermissions", Title: "完全放行", Description: "不再询问", Level: nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS})
+}
+
+func slashCommands(in []slashCommand) []*nodev1.SlashCommand {
+	out := make([]*nodev1.SlashCommand, len(in))
+	for i, c := range in {
+		out[i] = &nodev1.SlashCommand{Name: c.Name, Description: c.Description, ArgumentHint: c.ArgumentHint, Aliases: c.Aliases}
+	}
+	return out
 }
 
 // asRoot tells whether the node runs as root, for whom Claude Code refuses

@@ -2,7 +2,12 @@
 // browser walk-throughs. It answers the catalog requests from the driver's
 // probe fixture, opens threads, and answers each turn with a short message.
 // A turn whose text is "run ls" first asks to approve the command, and one
-// whose text is "ask" first asks a question.
+// whose text is "ask" first asks a question. A turn whose text contains
+// "agent" spawns a subagent, which completes; one containing "bg" leaves
+// `npm run dev` running in a background terminal, which prints once more
+// after the turn and stops on thread/backgroundTerminals/terminate.
+// thread/compact/start and review/start run turns of their own, and
+// skills/list offers one skill, lint-fix.
 //
 // With $FAKECODEX_LOG set it appends every message it receives to that file,
 // one JSON object per line.
@@ -16,6 +21,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -56,12 +62,13 @@ var (
 	outMu sync.Mutex
 	out   = json.NewEncoder(os.Stdout)
 
-	// mu guards pending and stopped, which turn goroutines share with the
-	// read loop.
-	mu      sync.Mutex
-	pending = map[string]request{} // our requests to the client by id
-	stopped = map[string]bool{}    // interrupted turns
-	nextID  int
+	// mu guards pending, stopped and terminals, which turn goroutines share
+	// with the read loop.
+	mu        sync.Mutex
+	pending   = map[string]request{}        // our requests to the client by id
+	stopped   = map[string]bool{}           // interrupted turns
+	terminals = map[string]map[string]any{} // background terminals by process id
+	nextID    int
 
 	// Owned by the read loop.
 	thread  = map[string]any{}
@@ -175,11 +182,41 @@ func handle(m message) {
 		respond(m.ID, map[string]any{})
 		notify("thread/settings/updated", map[string]any{"threadId": thread["id"], "threadSettings": thread})
 	case "turn/start":
-		turns++
-		id := fmt.Sprintf("turn_%d", turns)
-		respond(m.ID, map[string]any{"turn": map[string]any{"id": id, "items": []any{}, "status": "inProgress"}})
-		text := params["input"].([]any)[0].(map[string]any)["text"].(string)
-		go turn{id: id, threadID: thread["id"], cwd: thread["cwd"]}.run(text)
+		t := newTurn()
+		respond(m.ID, map[string]any{"turn": t.object("inProgress")})
+		go t.run(inputText(params["input"].([]any)))
+	case "thread/compact/start":
+		respond(m.ID, map[string]any{})
+		go newTurn().compact()
+	case "review/start":
+		t := newTurn()
+		respond(m.ID, map[string]any{"turn": t.object("inProgress"), "reviewThreadId": t.threadID})
+		go t.review(params["target"].(map[string]any))
+	case "skills/list":
+		respond(m.ID, map[string]any{"data": []any{map[string]any{"cwd": params["cwds"].([]any)[0], "errors": []any{}, "skills": []any{map[string]any{
+			"name": "lint-fix", "description": "Fix the lint errors of the changed files", "path": "/home/u/.codex/skills/lint-fix/SKILL.md",
+			"enabled": true, "scope": "user", "interface": map[string]any{"shortDescription": "修复 lint 错误"},
+		}}}}})
+	case "thread/backgroundTerminals/list":
+		mu.Lock()
+		data := []any{}
+		for _, term := range terminals {
+			data = append(data, term)
+		}
+		mu.Unlock()
+		respond(m.ID, map[string]any{"data": data, "nextCursor": nil})
+	case "thread/backgroundTerminals/terminate":
+		mu.Lock()
+		term, ok := terminals[params["processId"].(string)]
+		delete(terminals, params["processId"].(string))
+		mu.Unlock()
+		respond(m.ID, map[string]any{"terminated": ok})
+		if ok {
+			notify("item/completed", map[string]any{"threadId": thread["id"], "turnId": term["turnId"], "item": map[string]any{
+				"type": "commandExecution", "id": term["itemId"], "command": term["command"], "cwd": term["cwd"], "commandActions": []any{},
+				"status": "failed", "exitCode": 143, "aggregatedOutput": devOutput,
+			}})
+		}
 	case "turn/interrupt":
 		respond(m.ID, map[string]any{})
 		interrupt(turn{id: params["turnId"].(string), threadID: thread["id"]})
@@ -252,6 +289,29 @@ type turn struct {
 	cwd      any
 }
 
+func newTurn() turn {
+	turns++
+	return turn{id: fmt.Sprintf("turn_%d", turns), threadID: thread["id"], cwd: thread["cwd"]}
+}
+
+func (t turn) object(status string) map[string]any {
+	return map[string]any{"id": t.id, "items": []any{}, "status": status}
+}
+
+// inputText is what the user typed; a skill input reads as "$name".
+func inputText(input []any) string {
+	var parts []string
+	for _, in := range input {
+		in := in.(map[string]any)
+		if in["type"] == "skill" {
+			parts = append(parts, "$"+in["name"].(string))
+		} else {
+			parts = append(parts, in["text"].(string))
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
 func (t turn) notify(method string, params map[string]any) {
 	params["threadId"] = t.threadID
 	notify(method, params)
@@ -283,6 +343,13 @@ func (t turn) run(text string) {
 		})
 		reply = "你的回答：" + string(result)
 	}
+	if strings.Contains(text, "agent") {
+		t.spawnAgent()
+	}
+	if strings.Contains(text, "bg") {
+		t.background()
+		defer t.backgroundOutput()
+	}
 	item := t.id + "-msg"
 	t.item("item/started", map[string]any{"type": "agentMessage", "id": item, "text": ""})
 	for _, r := range reply {
@@ -296,6 +363,77 @@ func (t turn) run(text string) {
 	usage := map[string]any{"totalTokens": 1500, "inputTokens": 1200, "cachedInputTokens": 0, "outputTokens": 300, "reasoningOutputTokens": 0}
 	t.notify("thread/tokenUsage/updated", map[string]any{"turnId": t.id, "tokenUsage": map[string]any{"last": usage, "total": usage, "modelContextWindow": 272000}})
 	t.notify("turn/completed", map[string]any{"turn": map[string]any{"id": t.id, "items": []any{}, "status": "completed"}})
+}
+
+// compact runs the turn thread/compact/start starts.
+func (t turn) compact() {
+	t.notify("turn/started", map[string]any{"turn": t.object("inProgress")})
+	item := map[string]any{"type": "contextCompaction", "id": t.id + "-compact"}
+	t.item("item/started", item)
+	t.item("item/completed", item)
+	t.notify("turn/completed", map[string]any{"turn": t.object("completed")})
+}
+
+// review runs the turn review/start starts, inline.
+func (t turn) review(target map[string]any) {
+	hint := "未提交的改动"
+	if target["type"] == "custom" {
+		hint = target["instructions"].(string)
+	}
+	t.notify("turn/started", map[string]any{"turn": t.object("inProgress")})
+	t.item("item/started", map[string]any{"type": "enteredReviewMode", "id": t.id + "-enter", "review": hint})
+	t.item("item/completed", map[string]any{"type": "enteredReviewMode", "id": t.id + "-enter", "review": hint})
+	exited := map[string]any{"type": "exitedReviewMode", "id": t.id + "-exit", "review": "没有发现问题。"}
+	t.item("item/started", exited)
+	t.item("item/completed", exited)
+	t.notify("turn/completed", map[string]any{"turn": t.object("completed")})
+}
+
+// spawnAgent spawns a subagent, whose thread runs one turn, then waits for
+// it.
+func (t turn) spawnAgent() {
+	agent := "fake-agent-1"
+	spawn := map[string]any{
+		"type": "collabAgentToolCall", "id": t.id + "-spawn", "tool": "spawnAgent", "status": "inProgress",
+		"prompt": "Explore the session store\nand list its callers", "senderThreadId": t.threadID,
+		"receiverThreadIds": []any{agent}, "agentsStates": map[string]any{agent: map[string]any{"status": "pendingInit"}},
+	}
+	t.item("item/started", spawn)
+	spawn["status"], spawn["agentsStates"] = "completed", map[string]any{agent: map[string]any{"status": "running"}}
+	t.item("item/completed", spawn)
+	sub := turn{id: t.id + "-agent", threadID: agent}
+	sub.notify("turn/started", map[string]any{"turn": sub.object("inProgress")})
+	sub.notify("turn/completed", map[string]any{"turn": sub.object("completed")})
+	wait := map[string]any{
+		"type": "collabAgentToolCall", "id": t.id + "-wait", "tool": "wait", "status": "completed", "senderThreadId": t.threadID,
+		"receiverThreadIds": []any{agent}, "agentsStates": map[string]any{agent: map[string]any{"status": "completed", "message": "Found 3 call sites"}},
+	}
+	t.item("item/completed", wait)
+}
+
+const devOutput = "> dev\n\x1b[32mready\x1b[0m on http://localhost:5173\n"
+
+// background starts npm run dev, which outlives the turn.
+func (t turn) background() {
+	item := t.id + "-bg"
+	cmd := map[string]any{"type": "commandExecution", "id": item, "command": "npm run dev", "cwd": t.cwd, "commandActions": []any{}, "status": "inProgress", "processId": "p1"}
+	t.item("item/started", cmd)
+	t.notify("item/commandExecution/outputDelta", map[string]any{"turnId": t.id, "itemId": item, "delta": "> dev\n"})
+	mu.Lock()
+	terminals["p1"] = map[string]any{"processId": "p1", "itemId": item, "command": "npm run dev", "cwd": t.cwd, "turnId": t.id}
+	mu.Unlock()
+}
+
+// backgroundOutput prints once more after the turn ended.
+func (t turn) backgroundOutput() {
+	time.Sleep(50 * time.Millisecond)
+	mu.Lock()
+	_, alive := terminals["p1"]
+	mu.Unlock()
+	if !alive {
+		return
+	}
+	t.notify("item/commandExecution/outputDelta", map[string]any{"turnId": t.id, "itemId": t.id + "-bg", "delta": devOutput[len("> dev\n"):]})
 }
 
 // runCommand asks to run ls and tells whether the turn goes on.

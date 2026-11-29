@@ -36,6 +36,9 @@ const (
 	// WorkspaceServiceBrowseDirectoryProcedure is the procedure name of the WorkspaceService's
 	// BrowseDirectory RPC.
 	WorkspaceServiceBrowseDirectoryProcedure = "/molchuan.node.v1.WorkspaceService/BrowseDirectory"
+	// WorkspaceServiceUpdateWorkspaceProcedure is the procedure name of the WorkspaceService's
+	// UpdateWorkspace RPC.
+	WorkspaceServiceUpdateWorkspaceProcedure = "/molchuan.node.v1.WorkspaceService/UpdateWorkspace"
 )
 
 var (
@@ -67,6 +70,13 @@ var (
 			Procedure:  WorkspaceServiceBrowseDirectoryProcedure,
 		}
 	})
+	workspaceServiceUpdateWorkspaceSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_workspace_proto.Services().ByName("WorkspaceService").Methods().ByName("UpdateWorkspace"),
+			Procedure:  WorkspaceServiceUpdateWorkspaceProcedure,
+		}
+	})
 )
 
 // WorkspaceServiceClient is a client for the molchuan.node.v1.WorkspaceService service.
@@ -77,6 +87,7 @@ type WorkspaceServiceClient interface {
 	// Fails with FAILED_PRECONDITION while the workspace still has sessions.
 	DeleteWorkspace(context.Context, *v1.DeleteWorkspaceRequest) (*v1.DeleteWorkspaceResponse, error)
 	BrowseDirectory(context.Context, *v1.BrowseDirectoryRequest) (*v1.BrowseDirectoryResponse, error)
+	UpdateWorkspace(context.Context, *v1.UpdateWorkspaceRequest) (*v1.UpdateWorkspaceResponse, error)
 }
 
 // NewWorkspaceServiceClient constructs a client for the molchuan.node.v1.WorkspaceService service.
@@ -93,6 +104,7 @@ type WorkspaceServiceHandler interface {
 	// Fails with FAILED_PRECONDITION while the workspace still has sessions.
 	DeleteWorkspace(context.Context, *v1.DeleteWorkspaceRequest) (*v1.DeleteWorkspaceResponse, error)
 	BrowseDirectory(context.Context, *v1.BrowseDirectoryRequest) (*v1.BrowseDirectoryResponse, error)
+	UpdateWorkspace(context.Context, *v1.UpdateWorkspaceRequest) (*v1.UpdateWorkspaceResponse, error)
 }
 
 // RegisterWorkspaceServiceHandler registers svc as the molchuan.node.v1.WorkspaceService
@@ -104,6 +116,7 @@ func RegisterWorkspaceServiceHandler(server *connect.Server, svc WorkspaceServic
 		connect.Method{Spec: workspaceServiceCreateWorkspaceSpec(), Handler: adapter.createWorkspace},
 		connect.Method{Spec: workspaceServiceDeleteWorkspaceSpec(), Handler: adapter.deleteWorkspace},
 		connect.Method{Spec: workspaceServiceBrowseDirectorySpec(), Handler: adapter.browseDirectory},
+		connect.Method{Spec: workspaceServiceUpdateWorkspaceSpec(), Handler: adapter.updateWorkspace},
 	)
 }
 
@@ -124,6 +137,10 @@ func (UnimplementedWorkspaceServiceHandler) DeleteWorkspace(context.Context, *v1
 
 func (UnimplementedWorkspaceServiceHandler) BrowseDirectory(context.Context, *v1.BrowseDirectoryRequest) (*v1.BrowseDirectoryResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.WorkspaceService.BrowseDirectory is not implemented")
+}
+
+func (UnimplementedWorkspaceServiceHandler) UpdateWorkspace(context.Context, *v1.UpdateWorkspaceRequest) (*v1.UpdateWorkspaceResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.WorkspaceService.UpdateWorkspace is not implemented")
 }
 
 type workspaceServiceClient struct {
@@ -157,6 +174,14 @@ func (c *workspaceServiceClient) DeleteWorkspace(ctx context.Context, req *v1.De
 func (c *workspaceServiceClient) BrowseDirectory(ctx context.Context, req *v1.BrowseDirectoryRequest) (*v1.BrowseDirectoryResponse, error) {
 	var res v1.BrowseDirectoryResponse
 	if err := c.client.CallUnary(ctx, workspaceServiceBrowseDirectorySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *workspaceServiceClient) UpdateWorkspace(ctx context.Context, req *v1.UpdateWorkspaceRequest) (*v1.UpdateWorkspaceResponse, error) {
+	var res v1.UpdateWorkspaceResponse
+	if err := c.client.CallUnary(ctx, workspaceServiceUpdateWorkspaceSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -206,6 +231,18 @@ func (h workspaceServiceHandler) browseDirectory(ctx context.Context, _ connect.
 		return err
 	}
 	res, err := h.svc.BrowseDirectory(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h workspaceServiceHandler) updateWorkspace(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdateWorkspaceRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdateWorkspace(ctx, &req)
 	if err != nil {
 		return err
 	}

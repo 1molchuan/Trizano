@@ -47,39 +47,55 @@ type Terminal struct {
 	id        string
 	workspace string
 	agent     string
-	title     string
+	script    string
 	created   time.Time
 	cmd       *exec.Cmd
 	pty       *os.File
 	done      chan struct{}
 
 	mu       sync.Mutex
+	title    string
 	output   []byte
 	viewers  map[chan []byte]struct{}
 	exited   bool
 	exitCode int32
 }
 
-// Create starts the user's login shell in dir, or with an agent and its
-// interactive command line, that agent's own CLI.
-func (m *Manager) Create(workspace, dir string, size *nodev1.TerminalSize, agent *nodev1.Agent, argv []string) (*nodev1.Terminal, error) {
+// Spec is what a terminal runs.
+type Spec struct {
+	Workspace, Dir string
+	Size           *nodev1.TerminalSize
+	// Agent, when set, runs Argv: that agent's own interactive CLI.
+	Agent *nodev1.Agent
+	Argv  []string
+	// Script, when set, is typed into the login shell as if the person did.
+	Script *nodev1.ProjectScript
+}
+
+// Create starts the user's login shell in spec.Dir, or the agent's CLI, and
+// types the script into the shell.
+func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
 	shell := cmp.Or(os.Getenv("SHELL"), "/bin/sh")
 	title := filepath.Base(shell)
 	cmd := exec.Command(shell, "-l")
-	if agent != nil {
-		title = agent.Title
-		cmd = exec.Command(argv[0], argv[1:]...)
+	if spec.Agent != nil {
+		title = spec.Agent.Title
+		cmd = exec.Command(spec.Argv[0], spec.Argv[1:]...)
 	}
-	cmd.Dir = dir
+	if spec.Script != nil {
+		title = spec.Script.Name
+	}
+	cmd.Dir = spec.Dir
 	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor")
-	f, err := pty.StartWithSize(cmd, winsize(size))
+	f, err := pty.StartWithSize(cmd, winsize(spec.Size))
 	if err != nil {
 		return nil, err
 	}
 	t := &Terminal{
 		id:        ids.New(),
-		workspace: workspace,
-		agent:     agent.GetId(),
+		workspace: spec.Workspace,
+		agent:     spec.Agent.GetId(),
+		script:    spec.Script.GetId(),
 		title:     title,
 		created:   time.Now(),
 		cmd:       cmd,
@@ -91,6 +107,29 @@ func (m *Manager) Create(workspace, dir string, size *nodev1.TerminalSize, agent
 	m.terms[t.id] = t
 	m.mu.Unlock()
 	go m.run(t)
+	if spec.Script != nil {
+		// The tty buffers the line until the shell reads it; the shell then
+		// runs it and stays when it ends. A write fails only once the
+		// terminal is gone, which run reports.
+		t.Write([]byte(spec.Script.Command + "\n"))
+	}
+	snapshot := t.proto()
+	m.publish(&nodev1.Event{Kind: &nodev1.Event_Terminal{Terminal: &nodev1.TerminalChanged{Terminal: snapshot}}})
+	return snapshot, nil
+}
+
+// Rename gives the terminal a title.
+func (m *Manager) Rename(name, title string) (*nodev1.Terminal, error) {
+	if title == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "终端名不能为空")
+	}
+	t, err := m.Get(name)
+	if err != nil {
+		return nil, err
+	}
+	t.mu.Lock()
+	t.title = title
+	t.mu.Unlock()
 	snapshot := t.proto()
 	m.publish(&nodev1.Event{Kind: &nodev1.Event_Terminal{Terminal: &nodev1.TerminalChanged{Terminal: snapshot}}})
 	return snapshot, nil
@@ -201,6 +240,7 @@ func (t *Terminal) proto() *nodev1.Terminal {
 		State:      state,
 		ExitCode:   t.exitCode,
 		CreateTime: timestamppb.New(t.created),
+		Script:     t.script,
 	}
 }
 

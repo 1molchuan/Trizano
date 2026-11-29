@@ -36,6 +36,10 @@ message Node {
   // What connecting is doing, e.g. installing the daemon. Set while state is
   // NODE_STATE_CONNECTING.
   string phase = 7;
+  // The ssh destination the hub reaches the node at, e.g. "vps-hk" or
+  // "root@1.2.3.4"; empty for the hub's own machine. Clients offer it as the
+  // host editors open the node's folders at over ssh.
+  string ssh_host = 8;
 }
 
 enum NodeState {

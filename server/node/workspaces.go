@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"connectrpc.com/connect/v2"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
@@ -38,17 +39,23 @@ func loadWorkspaces(st *store.Store, publish func(*nodev1.Event)) (*workspaces, 
 }
 
 func (w *workspaces) get(name string) (*nodev1.Workspace, error) {
-	id, ok := ids.ID("workspaces", name)
-	if !ok {
-		return nil, connect.Errorf(connect.CodeInvalidArgument, "%q is not a workspace name", name)
-	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	_, ws, err := w.lookup(name)
+	return ws, err
+}
+
+// lookup returns the workspace's id and the workspace. w.mu is held.
+func (w *workspaces) lookup(name string) (string, *nodev1.Workspace, error) {
+	id, ok := ids.ID("workspaces", name)
+	if !ok {
+		return "", nil, connect.Errorf(connect.CodeInvalidArgument, "%q is not a workspace name", name)
+	}
 	ws, ok := w.byID[id]
 	if !ok {
-		return nil, connect.Errorf(connect.CodeNotFound, "%s not found", name)
+		return "", nil, connect.Errorf(connect.CodeNotFound, "%s not found", name)
 	}
-	return ws, nil
+	return id, ws, nil
 }
 
 func (w *workspaces) Path(name string) (string, error) {
@@ -104,6 +111,52 @@ func (w *workspaces) create(path, title string) (*nodev1.Workspace, error) {
 	w.byID[id] = ws
 	w.publish(&nodev1.Event{Kind: &nodev1.Event_Workspace{Workspace: &nodev1.WorkspaceChanged{Workspace: ws}}})
 	return ws, nil
+}
+
+// update retitles the workspace and, when scripts is set, replaces its
+// scripts, giving new ones an id.
+func (w *workspaces) update(name string, title *string, scripts *nodev1.ProjectScripts) (*nodev1.Workspace, error) {
+	for _, sc := range scripts.GetScripts() {
+		if sc.Name == "" || sc.Command == "" {
+			return nil, connect.NewError(connect.CodeInvalidArgument, "脚本的名称和命令都不能为空")
+		}
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	id, prev, err := w.lookup(name)
+	if err != nil {
+		return nil, err
+	}
+	// Workspaces in the map may be read by a response being sent; replace, not change.
+	ws := proto.Clone(prev).(*nodev1.Workspace)
+	if title != nil {
+		ws.Title = cmp.Or(*title, filepath.Base(ws.Path))
+	}
+	if scripts != nil {
+		ws.Scripts = scripts.Scripts
+		for _, sc := range ws.Scripts {
+			sc.Id = cmp.Or(sc.Id, ids.New())
+		}
+	}
+	if err := w.store.PutWorkspace(id, ws); err != nil {
+		return nil, err
+	}
+	w.byID[id] = ws
+	w.publish(&nodev1.Event{Kind: &nodev1.Event_Workspace{Workspace: &nodev1.WorkspaceChanged{Workspace: ws}}})
+	return ws, nil
+}
+
+// script returns the workspace's script with the id.
+func (w *workspaces) script(name, id string) (*nodev1.ProjectScript, error) {
+	ws, err := w.get(name)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(ws.Scripts, func(sc *nodev1.ProjectScript) bool { return sc.Id == id })
+	if i < 0 {
+		return nil, connect.Errorf(connect.CodeNotFound, "%s has no script %q", name, id)
+	}
+	return ws.Scripts[i], nil
 }
 
 func (w *workspaces) delete(name string) error {

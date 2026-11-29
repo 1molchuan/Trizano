@@ -6,8 +6,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 )
@@ -44,8 +46,8 @@ func TestMigrateV1(t *testing.T) {
 	defer st.Close()
 	var version int
 	st.db.QueryRow(`PRAGMA user_version`).Scan(&version)
-	if version != 2 {
-		t.Errorf("user_version %d, want 2", version)
+	if version != len(migrations) {
+		t.Errorf("user_version %d, want %d", version, len(migrations))
 	}
 	sessions, err := st.Sessions()
 	if err != nil || len(sessions) != 1 || !proto.Equal(sessions[0].Session, sess) || sessions[0].Handle != "h1" {
@@ -63,6 +65,124 @@ func TestMigrateV1(t *testing.T) {
 	catalogs, err := st.Catalogs()
 	if err != nil || catalogs["claude"].Version != "2.1.0" || !proto.Equal(catalogs["claude"].Agent, catalog) {
 		t.Errorf("catalogs %v, %v", catalogs, err)
+	}
+}
+
+// TestMigrateV2 opens a database a node of schema version 2 left: its
+// sessions and catalogs survive, and tasks and settings can be stored.
+func TestMigrateV2(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "node.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess := &nodev1.Session{Name: "sessions/s1", Agent: "claude", Title: "old"}
+	sessData, _ := proto.Marshal(sess)
+	catalog := &nodev1.Agent{DefaultModel: "default"}
+	catalogData, _ := proto.Marshal(catalog)
+	for _, stmt := range []string{migrations[0], migrations[1], `PRAGMA user_version = 2`} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO sessions (id, data, handle) VALUES ('s1', ?, 'h1')`, sessData); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO agent_catalogs (agent_id, version, data) VALUES ('claude', '2.1', ?)`, catalogData); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	sessions, err := st.Sessions()
+	if err != nil || len(sessions) != 1 || !proto.Equal(sessions[0].Session, sess) {
+		t.Errorf("sessions %v, %v", sessions, err)
+	}
+	catalogs, err := st.Catalogs()
+	if err != nil || !proto.Equal(catalogs["claude"].Agent, catalog) {
+		t.Errorf("catalogs %v, %v", catalogs, err)
+	}
+	task := &nodev1.Task{Name: "sessions/s1/tasks/b1", Title: "dev server"}
+	if err := st.PutTask("s1", task); err != nil {
+		t.Fatal(err)
+	}
+	tasks, err := st.Tasks()
+	if err != nil || len(tasks) != 1 || tasks[0].SessionID != "s1" || !proto.Equal(tasks[0].Task, task) {
+		t.Errorf("tasks %v, %v", tasks, err)
+	}
+}
+
+// PutTask keeps the KeptTasks latest ended tasks of a session, every
+// running one and the other sessions' tasks; DeleteSession drops them all.
+func TestTasks(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "node.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	put := func(session, id string, end int64) {
+		t.Helper()
+		task := &nodev1.Task{Name: "sessions/" + session + "/tasks/" + id}
+		if end > 0 {
+			task.EndTime = timestamppb.New(time.Unix(end, 0))
+		}
+		if err := st.PutTask(session, task); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("s1", "running", 0)
+	put("s2", "other", 1)
+	for i := range KeptTasks + 2 {
+		put("s1", fmt.Sprint("t", i), int64(i+1))
+	}
+	count := func() map[string]int {
+		tasks, err := st.Tasks()
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := make(map[string]int)
+		for _, task := range tasks {
+			n[task.SessionID]++
+			if strings.HasSuffix(task.Task.Name, "/t0") || strings.HasSuffix(task.Task.Name, "/t1") {
+				t.Errorf("kept the oldest %s", task.Task.Name)
+			}
+		}
+		return n
+	}
+	if n := count(); n["s1"] != KeptTasks+1 || n["s2"] != 1 {
+		t.Errorf("kept %v", n)
+	}
+	if err := st.DeleteSession("s1"); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(); n["s1"] != 0 || n["s2"] != 1 {
+		t.Errorf("after deleting s1: %v", n)
+	}
+}
+
+func TestNodeSettings(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "node.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if ns, err := st.NodeSettings(); err != nil || !proto.Equal(ns, &nodev1.NodeSettings{}) {
+		t.Errorf("before any: %v, %v", ns, err)
+	}
+	for _, want := range []*nodev1.NodeSettings{
+		{Agents: map[string]*nodev1.AgentSettings{"codex": {Disabled: true}}},
+		{Agents: map[string]*nodev1.AgentSettings{"claude": {Command: "/opt/claude"}}},
+	} {
+		if err := st.PutNodeSettings(want); err != nil {
+			t.Fatal(err)
+		}
+		if ns, err := st.NodeSettings(); err != nil || !proto.Equal(ns, want) {
+			t.Errorf("settings %v, %v; want %v", ns, err, want)
+		}
 	}
 }
 

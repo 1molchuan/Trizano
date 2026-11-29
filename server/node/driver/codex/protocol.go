@@ -101,9 +101,12 @@ type threadResponse struct {
 	ServiceTier     string `json:"serviceTier"`
 }
 
+// userInput is a text or, for a skill the user invokes, its name and path.
 type userInput struct {
 	Type string `json:"type"`
-	Text string `json:"text"`
+	Text string `json:"text,omitempty"`
+	Name string `json:"name,omitempty"`
+	Path string `json:"path,omitempty"`
 }
 
 type turnStartParams struct {
@@ -269,10 +272,82 @@ type threadItem struct {
 	} `json:"error"`
 
 	// collabAgentToolCall
-	Prompt string `json:"prompt"`
+	Prompt            string                `json:"prompt"`
+	ReceiverThreadIDs []string              `json:"receiverThreadIds"`
+	AgentsStates      map[string]agentState `json:"agentsStates"`
+
+	// enteredReviewMode, exitedReviewMode
+	Review string `json:"review"`
 
 	// webSearch
 	Query string `json:"query"`
+}
+
+type agentState struct {
+	Status  string  `json:"status"`
+	Message *string `json:"message"`
+}
+
+// threadRef names the thread of thread/compact/start, and of any
+// notification.
+type threadRef struct {
+	ThreadID string `json:"threadId"`
+}
+
+type reviewStartParams struct {
+	ThreadID string       `json:"threadId"`
+	Target   reviewTarget `json:"target"`
+}
+
+type reviewTarget struct {
+	Type         string `json:"type"`
+	Instructions string `json:"instructions,omitempty"`
+}
+
+type skillsListParams struct {
+	Cwds []string `json:"cwds"`
+}
+
+type skillsListResponse struct {
+	Data []struct {
+		Skills []skill `json:"skills"`
+	} `json:"data"`
+}
+
+type skill struct {
+	Name             string  `json:"name"`
+	Description      string  `json:"description"`
+	ShortDescription *string `json:"shortDescription"`
+	Interface        *struct {
+		ShortDescription *string `json:"shortDescription"`
+	} `json:"interface"`
+	Path    string `json:"path"`
+	Enabled bool   `json:"enabled"`
+}
+
+type backgroundTerminalsParams struct {
+	ThreadID string  `json:"threadId"`
+	Cursor   *string `json:"cursor,omitempty"`
+}
+
+type backgroundTerminalsResponse struct {
+	Data       []backgroundTerminal `json:"data"`
+	NextCursor *string              `json:"nextCursor"`
+}
+
+type backgroundTerminal struct {
+	ProcessID string `json:"processId"`
+	ItemID    string `json:"itemId"`
+	Command   string `json:"command"`
+}
+
+type terminateParams struct {
+	ThreadID  string `json:"threadId"`
+	ProcessID string `json:"processId"`
+}
+
+type terminateResponse struct {
+	Terminated bool `json:"terminated"`
 }
 
 type commandApprovalParams struct {

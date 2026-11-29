@@ -6,7 +6,10 @@ import { AuthService, DeviceService } from "@molchuan/proto/hub/v1/auth";
 import { EventService as HubEventService } from "@molchuan/proto/hub/v1/event";
 import { NodeService } from "@molchuan/proto/hub/v1/node";
 import { AgentService } from "@molchuan/proto/node/v1/agent";
+import { FileService } from "@molchuan/proto/node/v1/file";
+import { GitService } from "@molchuan/proto/node/v1/git";
 import { SessionService } from "@molchuan/proto/node/v1/session";
+import { SystemService } from "@molchuan/proto/node/v1/system";
 import { TerminalService } from "@molchuan/proto/node/v1/terminal";
 import { WorkspaceService } from "@molchuan/proto/node/v1/workspace";
 
@@ -41,6 +44,9 @@ export interface NodeClients {
   workspaces: Client<typeof WorkspaceService>;
   sessions: Client<typeof SessionService>;
   terminals: Client<typeof TerminalService>;
+  system: Client<typeof SystemService>;
+  files: Client<typeof FileService>;
+  git: Client<typeof GitService>;
 }
 
 const nodeClients = new Map<string, NodeClients>();
@@ -56,6 +62,9 @@ export function nodeApi(nodeId: string): NodeClients {
       workspaces: make(WorkspaceService),
       sessions: make(SessionService),
       terminals: make(TerminalService),
+      system: make(SystemService),
+      files: make(FileService),
+      git: make(GitService),
     };
     nodeClients.set(nodeId, clients);
   }

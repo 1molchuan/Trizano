@@ -40,9 +40,12 @@ type Session struct {
 	// restart tells Send to start the agent again before the next turn, as
 	// settings it took need.
 	restart bool
+	// tasks are by the agent's own id.
+	tasks    map[string]*nodev1.Task
+	commands []*nodev1.SlashCommand
 }
 
-func newSession(m *Manager, data *nodev1.Session, handle string, items []*nodev1.Item) *Session {
+func newSession(m *Manager, data *nodev1.Session, handle string, items []*nodev1.Item, tasks []*nodev1.Task) *Session {
 	s := &Session{
 		mgr:     m,
 		id:      idOf(data.Name),
@@ -53,9 +56,13 @@ func newSession(m *Manager, data *nodev1.Session, handle string, items []*nodev1
 		handle:  handle,
 		items:   items,
 		index:   make(map[string]int, len(items)),
+		tasks:   make(map[string]*nodev1.Task, len(tasks)),
 	}
 	for i, it := range items {
 		s.index[it.Id] = i
+	}
+	for _, t := range tasks {
+		s.tasks[taskID(t.Name)] = t
 	}
 	return s
 }
@@ -63,6 +70,7 @@ func newSession(m *Manager, data *nodev1.Session, handle string, items []*nodev1
 // recover settles what a previous node process left running. It runs
 // before the session's goroutine starts.
 func (s *Session) recover() {
+	s.endTasks()
 	if s.data.State != nodev1.SessionState_SESSION_STATE_RUNNING {
 		return
 	}
@@ -132,7 +140,10 @@ func (s *Session) snapshot() *nodev1.Session {
 func (s *Session) View(ctx context.Context) (*nodev1.GetSessionViewResponse, error) {
 	var view *nodev1.GetSessionViewResponse
 	err := s.do(ctx, func() error {
-		view = &nodev1.GetSessionViewResponse{Session: proto.Clone(s.data).(*nodev1.Session)}
+		view = &nodev1.GetSessionViewResponse{
+			Session:  proto.Clone(s.data).(*nodev1.Session),
+			Commands: cloneCommands(s.commands),
+		}
 		for _, it := range s.items {
 			view.Items = append(view.Items, proto.Clone(it).(*nodev1.Item))
 		}
@@ -159,6 +170,8 @@ func (s *Session) Send(ctx context.Context, text string) error {
 		s.turn, s.turnStart = ids.New(), time.Now()
 		s.interrupting = false
 		s.upsert(&nodev1.Item{Id: "user-" + ids.New(), Body: &nodev1.Item_User{User: &nodev1.UserMessage{Text: text}}})
+		// Talking on brings an archived session back.
+		s.data.ArchiveTime = nil
 		if err := s.conn.Send(text); err != nil {
 			s.setState(nodev1.SessionState_SESSION_STATE_FAILED, err.Error())
 			return err
@@ -177,7 +190,7 @@ func (s *Session) startConn(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	conn, err := s.mgr.drivers[s.data.Agent].Start(ctx, driver.Spec{
+	conn, err := s.mgr.driver(s.data.Agent).Start(ctx, driver.Spec{
 		Cwd:      cwd,
 		Resume:   s.handle,
 		Settings: effective(agent, settings(s.data)),
@@ -195,6 +208,7 @@ func (s *Session) closeConn() {
 	for range s.conn.Events() {
 	}
 	s.conn = nil
+	s.endTasks()
 }
 
 func settings(d *nodev1.Session) driver.Settings {
@@ -261,14 +275,16 @@ func answering(p *nodev1.Prompt, option string) bool {
 	return false
 }
 
-// applyTimeout bounds how long Update waits for the agent to take settings.
-const applyTimeout = 15 * time.Second
+// replyTimeout bounds how long the session waits for the agent to answer a
+// request: to take settings, to stop a task, to tell its output.
+const replyTimeout = 15 * time.Second
 
 // Update changes the fields that are set; an empty option value clears the
 // option. A running agent must take the new settings first, which Update
 // waits for off the session's goroutine so that the agent's events keep
-// flowing meanwhile.
-func (s *Session) Update(ctx context.Context, title, model, mode *string, plan *bool, options map[string]string) (*nodev1.Session, error) {
+// flowing meanwhile. Pinning and archiving are the node's alone and leave
+// the conversation's update time.
+func (s *Session) Update(ctx context.Context, req *nodev1.UpdateSessionRequest) (*nodev1.Session, error) {
 	agent, err := s.mgr.agent(s.data.Agent)
 	if err != nil {
 		return nil, err
@@ -278,7 +294,7 @@ func (s *Session) Update(ctx context.Context, title, model, mode *string, plan *
 	var applied <-chan error
 	err = s.do(ctx, func() error {
 		from = s.data.Model
-		next = withChanges(s.data, agent, from, title, model, mode, plan, options)
+		next = withChanges(s.data, agent, from, req)
 		if err := validate(agent, settings(s.data), settings(next)); err != nil {
 			return err
 		}
@@ -292,9 +308,12 @@ func (s *Session) Update(ctx context.Context, title, model, mode *string, plan *
 	}
 	var restart bool
 	if applied != nil {
-		err := await(ctx, applied)
-		if restart = errors.Is(err, driver.ErrRestart); err != nil && !restart {
+		refused, err := await(ctx, applied, "智能体没有确认新设置")
+		if err != nil {
 			return nil, err
+		}
+		if restart = errors.Is(refused, driver.ErrRestart); refused != nil && !restart {
+			return nil, refused
 		}
 	}
 	var out *nodev1.Session
@@ -302,34 +321,54 @@ func (s *Session) Update(ctx context.Context, title, model, mode *string, plan *
 		s.restart = s.restart || restart
 		// Applied again on top of what the agent reported while it applied,
 		// which may already be the new model.
-		next = withChanges(s.data, agent, from, title, model, mode, plan, options)
+		next = withChanges(s.data, agent, from, req)
 		s.data.Title, s.data.Model, s.data.Mode = next.Title, next.Model, next.Mode
 		s.data.Plan, s.data.Options = next.Plan, next.Options
-		s.changed()
+		s.data.Pinned, s.data.ArchiveTime = next.Pinned, next.ArchiveTime
+		if talks(req) {
+			s.changed()
+		} else {
+			s.publish()
+		}
 		out = proto.Clone(s.data).(*nodev1.Session)
 		return nil
 	})
 	return out, err
 }
 
+// talks tells whether the request changes the conversation, not only where
+// clients list it.
+func talks(req *nodev1.UpdateSessionRequest) bool {
+	return req.Title != nil || req.Model != nil || req.Mode != nil || req.Plan != nil || len(req.Options) > 0
+}
+
 // withChanges returns a copy of data with the fields that are set. A model
 // other than from keeps only the options it has too.
-func withChanges(data *nodev1.Session, agent *nodev1.Agent, from string, title, model, mode *string, plan *bool, options map[string]string) *nodev1.Session {
+func withChanges(data *nodev1.Session, agent *nodev1.Agent, from string, req *nodev1.UpdateSessionRequest) *nodev1.Session {
 	next := proto.Clone(data).(*nodev1.Session)
-	if title != nil {
-		next.Title = *title
+	if req.Title != nil {
+		next.Title = *req.Title
 	}
-	if model != nil && *model != from {
-		next.Model = *model
+	if req.Model != nil && *req.Model != from {
+		next.Model = *req.Model
 		next.Options = prune(agent, next.Model, next.Options)
 	}
-	if mode != nil {
-		next.Mode = *mode
+	if req.Mode != nil {
+		next.Mode = *req.Mode
 	}
-	if plan != nil {
-		next.Plan = *plan
+	if req.Plan != nil {
+		next.Plan = *req.Plan
 	}
-	for id, v := range options {
+	if req.Pinned != nil {
+		next.Pinned = *req.Pinned
+	}
+	if req.Archived != nil {
+		next.ArchiveTime = nil
+		if *req.Archived {
+			next.ArchiveTime = timestamppb.Now()
+		}
+	}
+	for id, v := range req.Options {
 		if v == "" {
 			delete(next.Options, id)
 			continue
@@ -342,15 +381,17 @@ func withChanges(data *nodev1.Session, agent *nodev1.Agent, from string, title, 
 	return next
 }
 
-// await waits for the agent to take settings, at most applyTimeout.
-func await(ctx context.Context, applied <-chan error) error {
-	ctx, cancel := context.WithTimeout(ctx, applyTimeout)
+// await waits for the agent's reply, at most replyTimeout; what says what
+// is missing when it does not come.
+func await[T any](ctx context.Context, reply <-chan T, what string) (T, error) {
+	ctx, cancel := context.WithTimeout(ctx, replyTimeout)
 	defer cancel()
 	select {
-	case err := <-applied:
-		return err
+	case v := <-reply:
+		return v, nil
 	case <-ctx.Done():
-		return fmt.Errorf("智能体没有确认新设置：%w", ctx.Err())
+		var none T
+		return none, fmt.Errorf("%s：%w", what, ctx.Err())
 	}
 }
 
@@ -374,7 +415,12 @@ func (s *Session) apply(ev driver.Event) {
 	case driver.Context:
 		usage := s.usage()
 		usage.UsedTokens, usage.WindowTokens = ev.UsedTokens, ev.WindowTokens
+		usage.Categories, usage.CompactThreshold = ev.Categories, ev.CompactThreshold
 		s.changed()
+	case driver.TaskUpdate:
+		s.taskUpdated(ev.Task)
+	case driver.Commands:
+		s.commandsChanged(ev.List)
 	}
 }
 
@@ -437,6 +483,7 @@ func (s *Session) turnEnded(err error, usage driver.Usage) {
 func (s *Session) connExited() {
 	err := s.conn.Err()
 	s.conn = nil
+	s.endTasks()
 	if s.data.State != nodev1.SessionState_SESSION_STATE_RUNNING {
 		if err != nil {
 			slog.Warn("agent exited", "session", s.id, "err", err)
@@ -523,9 +570,15 @@ func (s *Session) setState(state nodev1.SessionState, errMsg string) {
 	s.changed()
 }
 
-// changed persists the session and publishes it.
+// changed records activity in the conversation, then persists and
+// publishes the session.
 func (s *Session) changed() {
 	s.data.UpdateTime = timestamppb.Now()
+	s.publish()
+}
+
+// publish persists the session and publishes it.
+func (s *Session) publish() {
 	s.mgr.persistSession(s.id, s.data, s.handle)
 	s.mgr.publish(&nodev1.Event{Kind: &nodev1.Event_Session{Session: &nodev1.SessionChanged{
 		Session: proto.Clone(s.data).(*nodev1.Session),

@@ -1,10 +1,13 @@
+import { timestampMs } from "@bufbuild/protobuf/wkt";
+import { useMemo } from "react";
 import { create } from "zustand";
 
 import type { Pairing } from "@molchuan/proto/hub/v1/auth";
 import type { Node } from "@molchuan/proto/hub/v1/node";
-import type { Agent } from "@molchuan/proto/node/v1/agent";
+import type { Agent, SlashCommand } from "@molchuan/proto/node/v1/agent";
 import type { Item } from "@molchuan/proto/node/v1/item";
-import type { Session } from "@molchuan/proto/node/v1/session";
+import type { Session, Task } from "@molchuan/proto/node/v1/session";
+import type { NodeSettings } from "@molchuan/proto/node/v1/system";
 import type { Terminal } from "@molchuan/proto/node/v1/terminal";
 import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
@@ -15,6 +18,9 @@ export interface NodeData {
   workspaces: Record<string, Workspace>;
   sessions: Record<string, Session>;
   terminals: Record<string, Terminal>;
+  /** Tasks of every session, by Task.name. */
+  tasks: Record<string, Task>;
+  settings: NodeSettings | undefined;
 }
 
 /** An opened session's timeline at revision rev. */
@@ -32,6 +38,8 @@ export interface AppState {
   nodeOrder: string[];
   /** Timelines of opened sessions, by timelineKey. */
   timelines: Record<string, SessionTimeline>;
+  /** Slash commands of opened sessions, by timelineKey, as their agents last told. */
+  commands: Record<string, SlashCommand[]>;
   /** Devices waiting for the owner to let them in. */
   pairings: Pairing[];
 }
@@ -41,6 +49,7 @@ const initialState: AppState = {
   nodes: {},
   nodeOrder: [],
   timelines: {},
+  commands: {},
   pairings: [],
 };
 
@@ -73,4 +82,27 @@ export function useSession(nodeId: string, sessionName: string): Session | undef
 
 export function useTimeline(nodeId: string, sessionName: string): SessionTimeline | undefined {
   return useAppStore((s) => s.timelines[timelineKey(nodeId, sessionName)]);
+}
+
+const NONE: never[] = [];
+
+/** A session's tasks, newest first. */
+export function useTasks(nodeId: string, sessionName: string): Task[] {
+  const tasks = useAppStore((s) => s.nodes[nodeId]?.tasks);
+  return useMemo(() => {
+    const prefix = `${sessionName}/tasks/`;
+    return Object.values(tasks ?? {})
+      .filter((t) => t.name.startsWith(prefix))
+      .sort((a, b) => timestampMs(b.createTime!) - timestampMs(a.createTime!));
+  }, [tasks, sessionName]);
+}
+
+/** The conversation's slash commands, or its agent's until the agent told them. */
+export function useCommands(nodeId: string, session: Session, agent: Agent | undefined): SlashCommand[] {
+  const told = useAppStore((s) => s.commands[timelineKey(nodeId, session.name)]);
+  return told?.length ? told : (agent?.commands ?? NONE);
+}
+
+export function useNodeSettings(nodeId: string): NodeSettings | undefined {
+  return useAppStore((s) => s.nodes[nodeId]?.settings);
 }

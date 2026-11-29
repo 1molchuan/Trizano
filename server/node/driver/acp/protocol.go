@@ -191,6 +191,16 @@ type configOptionUpdate struct {
 	ConfigOptions []configOption `json:"configOptions"`
 }
 
+type commandsUpdate struct {
+	AvailableCommands []struct {
+		Name        string `json:"name"`
+		Description string `json:"description"`
+		Input       *struct {
+			Hint string `json:"hint"`
+		} `json:"input"`
+	} `json:"availableCommands"`
+}
+
 type toolContent struct {
 	Type string `json:"type"`
 	// content

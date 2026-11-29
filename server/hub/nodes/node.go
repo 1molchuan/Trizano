@@ -60,7 +60,7 @@ func (n *Node) Name() string { return "nodes/" + n.id }
 func (n *Node) proto() *hubv1.Node {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	return &hubv1.Node{
+	node := &hubv1.Node{
 		Name:      n.Name(),
 		Title:     n.title,
 		Transport: n.dialer.Transport(),
@@ -69,6 +69,10 @@ func (n *Node) proto() *hubv1.Node {
 		Error:     n.err,
 		Info:      proto.Clone(n.info).(*nodev1.NodeInfo),
 	}
+	if d, ok := n.dialer.(*SSHDialer); ok {
+		node.SshHost = d.Host
+	}
+	return node
 }
 
 func (n *Node) update(f func()) {

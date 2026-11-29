@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -38,8 +39,11 @@ func TestProbe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if agent.Id != "claude" || agent.Warning != "" || len(agent.Models) != 3 || len(agent.Modes) != 5 {
+	if agent.Id != "claude" || agent.Path != bin || agent.Warning != "" || len(agent.Models) != 3 || len(agent.Modes) != 5 {
 		t.Fatalf("agent %v", agent)
+	}
+	if c := agent.Commands; len(c) != 5 || c[4].Name != "deploy" || c[4].ArgumentHint != "<env>" {
+		t.Fatalf("commands %v", c)
 	}
 	if effort := optionsOf(agent.Models[1])[optEffort]; effort.DefaultValue != "high" {
 		t.Fatalf("opus effort %v", effort)
@@ -126,6 +130,78 @@ func TestStart(t *testing.T) {
 		}
 	}
 	t.Fatal("no selection of acceptEdits")
+}
+
+// TestFakeTasks runs a subagent, leaves a dev server running, edits a file,
+// and then reads and stops the dev server.
+func TestFakeTasks(t *testing.T) {
+	bin, log := fakeClaude(t)
+	dir := t.TempDir()
+	conn, err := (&Driver{Bin: bin}).Start(context.Background(), driver.Spec{Cwd: dir, Settings: driver.Settings{Model: "default", Mode: "default"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := conn.Send("bg agent edit"); err != nil {
+		t.Fatal(err)
+	}
+	tasks := map[string]*nodev1.Task{}
+	var commands []*nodev1.SlashCommand
+	var context driver.Context
+	var wrote, ended bool
+events:
+	for ev := range conn.Events() {
+		switch ev := ev.(type) {
+		case driver.TaskUpdate:
+			tasks[ev.Task.Name] = ev.Task
+		case driver.Commands:
+			commands = ev.List
+		case driver.Upsert:
+			wrote = wrote || ev.Item.GetTool().GetName() == "Write"
+		case driver.TurnEnded:
+			ended = true
+		case driver.Context:
+			context = ev
+			if ended {
+				break events
+			}
+		}
+	}
+	if a1 := tasks["a1"]; a1.State != nodev1.TaskState_TASK_STATE_COMPLETED || a1.Tokens != 9500 || a1.Kind != nodev1.TaskKind_TASK_KIND_AGENT {
+		t.Fatalf("a1 %v", a1)
+	}
+	if b1 := tasks["b1"]; b1.State != nodev1.TaskState_TASK_STATE_RUNNING || !b1.Background || b1.ToolItem == "" {
+		t.Fatalf("b1 %v", b1)
+	}
+	if len(commands) != 5 || len(context.Categories) != 9 || context.CompactThreshold != 767000 {
+		t.Fatalf("commands %v, context %#v", commands, context)
+	}
+	if notes, err := os.ReadFile(filepath.Join(dir, "notes.md")); err != nil || !wrote || len(notes) == 0 {
+		t.Fatalf("notes.md %q, %v; Write shown %v", notes, err, wrote)
+	}
+
+	tc := conn.(driver.Tasks)
+	if out := <-tc.TaskOutput("b1"); out.Err != nil || !strings.Contains(out.Text, "ready") {
+		t.Fatalf("output %#v", out)
+	}
+	if err := <-tc.StopTask("b1"); err != nil {
+		t.Fatal(err)
+	}
+	for ev := range conn.Events() {
+		if up, ok := ev.(driver.TaskUpdate); ok && up.Task.Name == "b1" && up.Task.State == nodev1.TaskState_TASK_STATE_STOPPED {
+			var stops int
+			for _, r := range logRecords(t, log)[1:] {
+				if r["request"].(map[string]any)["subtype"] == "stop_task" {
+					stops++
+				}
+			}
+			if stops != 1 {
+				t.Fatalf("%d stop_task requests", stops)
+			}
+			return
+		}
+	}
+	t.Fatal("b1 never stopped")
 }
 
 func logRecords(t *testing.T, path string) []map[string]any {

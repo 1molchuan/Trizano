@@ -3,11 +3,13 @@
 package claude
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os/exec"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -25,7 +27,8 @@ type Driver struct {
 	Bin string
 }
 
-func New() *Driver { return &Driver{Bin: "claude"} }
+// New runs command, or claude when it is empty.
+func New(command string) *Driver { return &Driver{Bin: cmp.Or(command, "claude")} }
 
 func (d *Driver) Interactive() []string { return []string{d.Bin} }
 
@@ -37,12 +40,14 @@ func (d *Driver) Agent(ctx context.Context) *nodev1.Agent {
 		DefaultModel: "default",
 		DefaultMode:  "default",
 	}
-	version, err := proc.Version(ctx, d.Bin)
+	path, err := exec.LookPath(d.Bin)
+	if err == nil {
+		agent.Path = path
+		agent.Version, err = proc.Version(ctx, path)
+	}
 	if err != nil {
 		agent.UnavailableReason = fmt.Sprintf("无法运行 %s：%v", d.Bin, err)
-		return agent
 	}
-	agent.Version = version
 	return agent
 }
 
@@ -161,6 +166,7 @@ type conn struct {
 	blocks      map[int]string      // stream block index → item id
 	queued      map[string][]string // message id + block type → streamed item ids awaiting the final block
 	tools       map[string]*nodev1.Item
+	tasks       map[string]*nodev1.Task
 	cost        float64 // the CLI's running total of the conversation's cost
 	fastWarning string  // the fast mode warning shown last
 }
@@ -176,6 +182,7 @@ func newConn(p process, s driver.Settings) *conn {
 		blocks:   make(map[int]string),
 		queued:   make(map[string][]string),
 		tools:    make(map[string]*nodev1.Item),
+		tasks:    make(map[string]*nodev1.Task),
 	}
 }
 
@@ -267,8 +274,8 @@ func (c *conn) control(request any, then func(*controlResponse)) error {
 	return c.p.WriteJSON(outgoingControlRequest{Type: "control_request", RequestID: id, Request: request})
 }
 
-// call sends a control request and waits for its response. then gets a
-// successful response on the run goroutine before call returns.
+// call sends a control request and waits for its response. then, when not
+// nil, gets a successful response on the run goroutine before call returns.
 func (c *conn) call(request any, then func(json.RawMessage)) error {
 	done := make(chan error, 1)
 	err := c.control(request, func(r *controlResponse) {
@@ -276,7 +283,9 @@ func (c *conn) call(request any, then func(json.RawMessage)) error {
 			done <- errors.New(r.Error)
 			return
 		}
-		then(r.Response)
+		if then != nil {
+			then(r.Response)
+		}
 		done <- nil
 	})
 	if err != nil {
@@ -361,6 +370,23 @@ func (c *conn) system(m *message, line []byte) {
 		}
 	case "compact_boundary":
 		c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_INFO, "上下文已压缩"))
+		c.askContext()
+	case "local_command_output":
+		var out localCommandOutput
+		json.Unmarshal(line, &out)
+		c.emitItem(textItem("local-"+ids.New(), "text", out.Content, false))
+	case "commands_changed":
+		var changed commandsChanged
+		json.Unmarshal(line, &changed)
+		c.emit(driver.Commands{List: slashCommands(changed.Commands)})
+	case "task_started", "task_progress", "task_updated", "task_notification":
+		var ev taskEvent
+		json.Unmarshal(line, &ev)
+		c.task(m.Subtype, &ev)
+	case "background_tasks_changed":
+		var set backgroundTasks
+		json.Unmarshal(line, &set)
+		c.backgroundTasks(&set)
 	case "api_retry":
 		var r apiRetry
 		json.Unmarshal(line, &r)
@@ -431,16 +457,7 @@ func (c *conn) result(m *message) {
 		OutputTokens: u.OutputTokens,
 		CostUSD:      cost,
 	}})
-	// The summary answers from the last response, without calling the API.
-	c.control(map[string]any{"subtype": "get_context_usage", "detail": "summary"}, func(r *controlResponse) {
-		var usage struct {
-			TotalTokens int64 `json:"totalTokens"`
-			MaxTokens   int64 `json:"maxTokens"`
-		}
-		if r.Subtype == "success" && json.Unmarshal(r.Response, &usage) == nil {
-			c.emit(driver.Context{UsedTokens: usage.TotalTokens, WindowTokens: usage.MaxTokens})
-		}
-	})
+	c.askContext()
 }
 
 func (c *conn) streamEvent(ev *streamEvent) {

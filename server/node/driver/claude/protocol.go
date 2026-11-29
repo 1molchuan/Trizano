@@ -86,6 +86,49 @@ type permissionDenied struct {
 	Message        string `json:"message"`
 }
 
+type localCommandOutput struct {
+	Content string `json:"content"`
+}
+
+type commandsChanged struct {
+	Commands []slashCommand `json:"commands"`
+}
+
+// taskEvent is the union of task_started, task_progress, task_updated and
+// task_notification.
+type taskEvent struct {
+	TaskID      string `json:"task_id"`
+	ToolUseID   string `json:"tool_use_id"`
+	TaskType    string `json:"task_type"`
+	Description string `json:"description"`
+	// task_started
+	IsBackgrounded bool `json:"is_backgrounded"`
+	// task_progress and task_notification
+	Summary string     `json:"summary"`
+	Usage   *taskUsage `json:"usage"`
+	// task_notification: completed|failed|stopped
+	Status string `json:"status"`
+	// task_updated: what changed
+	Patch struct {
+		Status         string `json:"status"` // pending|running|paused|completed|failed|killed
+		Description    string `json:"description"`
+		Error          string `json:"error"`
+		IsBackgrounded *bool  `json:"is_backgrounded"`
+	} `json:"patch"`
+}
+
+type taskUsage struct {
+	TotalTokens int64 `json:"total_tokens"`
+	ToolUses    int32 `json:"tool_uses"`
+}
+
+// backgroundTasks is the set of live background tasks after a change.
+type backgroundTasks struct {
+	Tasks []struct {
+		TaskID string `json:"task_id"`
+	} `json:"tasks"`
+}
+
 type apiMessage struct {
 	ID      string          `json:"id"`
 	Content json.RawMessage `json:"content"`
@@ -174,10 +217,42 @@ type controlResponse struct {
 
 // initializeResponse is what the CLI offers, as initialize answers.
 type initializeResponse struct {
-	Models                 []modelInfo `json:"models"`
-	CurrentPermissionMode  string      `json:"current_permission_mode"`
-	FastModeState          string      `json:"fast_mode_state"`           // off|cooldown|on
-	FastModeDisabledReason string      `json:"fast_mode_disabled_reason"` // sdk_opt_in_required, …
+	Commands               []slashCommand `json:"commands"`
+	Models                 []modelInfo    `json:"models"`
+	CurrentPermissionMode  string         `json:"current_permission_mode"`
+	FastModeState          string         `json:"fast_mode_state"`           // off|cooldown|on
+	FastModeDisabledReason string         `json:"fast_mode_disabled_reason"` // sdk_opt_in_required, …
+}
+
+type slashCommand struct {
+	Name         string   `json:"name"`
+	Description  string   `json:"description"`
+	ArgumentHint string   `json:"argumentHint"`
+	Aliases      []string `json:"aliases"`
+}
+
+// contextUsage is the part of get_context_usage this driver reads.
+type contextUsage struct {
+	Categories []struct {
+		ID     string `json:"id"`
+		Name   string `json:"name"`
+		Tokens int64  `json:"tokens"`
+		Kind   string `json:"kind"` // used|free|buffer|deferred
+	} `json:"categories"`
+	TotalTokens          int64 `json:"totalTokens"`
+	MaxTokens            int64 `json:"maxTokens"`
+	AutoCompactThreshold int64 `json:"autoCompactThreshold"`
+	IsAutoCompactEnabled bool  `json:"isAutoCompactEnabled"`
+	MemoryFiles          []struct {
+		Path   string `json:"path"`
+		Tokens int64  `json:"tokens"`
+	} `json:"memoryFiles"`
+	MCPTools []struct {
+		IsLoaded *bool `json:"isLoaded"`
+	} `json:"mcpTools"`
+	Skills struct {
+		IncludedSkills int32 `json:"includedSkills"`
+	} `json:"skills"`
 }
 
 type modelInfo struct {

@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file molchuan/node/v1/terminal.proto.
  */
 export const file_molchuan_node_v1_terminal: GenFile = /*@__PURE__*/
-  fileDesc("Ch9tb2xjaHVhbi9ub2RlL3YxL3Rlcm1pbmFsLnByb3RvEhBtb2xjaHVhbi5ub2RlLnYxIr0BCghUZXJtaW5hbBIMCgRuYW1lGAEgASgJEhEKCXdvcmtzcGFjZRgCIAEoCRINCgV0aXRsZRgDIAEoCRIuCgVzdGF0ZRgEIAEoDjIfLm1vbGNodWFuLm5vZGUudjEuVGVybWluYWxTdGF0ZRIRCglleGl0X2NvZGUYBSABKAUSLwoLY3JlYXRlX3RpbWUYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWFnZW50GAcgASgJIioKDFRlcm1pbmFsU2l6ZRIMCgRjb2xzGAEgASgNEgwKBHJvd3MYAiABKA0iFgoUTGlzdFRlcm1pbmFsc1JlcXVlc3QiRgoVTGlzdFRlcm1pbmFsc1Jlc3BvbnNlEi0KCXRlcm1pbmFscxgBIAMoCzIaLm1vbGNodWFuLm5vZGUudjEuVGVybWluYWwiZwoVQ3JlYXRlVGVybWluYWxSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIsCgRzaXplGAIgASgLMh4ubW9sY2h1YW4ubm9kZS52MS5UZXJtaW5hbFNpemUSDQoFYWdlbnQYAyABKAkiRgoWQ3JlYXRlVGVybWluYWxSZXNwb25zZRIsCgh0ZXJtaW5hbBgBIAEoCzIaLm1vbGNodWFuLm5vZGUudjEuVGVybWluYWwiIwoTS2lsbFRlcm1pbmFsUmVxdWVzdBIMCgRuYW1lGAEgASgJIhYKFEtpbGxUZXJtaW5hbFJlc3BvbnNlIpoBChVBdHRhY2hUZXJtaW5hbFJlcXVlc3QSNgoFc3RhcnQYASABKAsyJS5tb2xjaHVhbi5ub2RlLnYxLkF0dGFjaFRlcm1pbmFsU3RhcnRIABIPCgVpbnB1dBgCIAEoDEgAEjAKBnJlc2l6ZRgDIAEoCzIeLm1vbGNodWFuLm5vZGUudjEuVGVybWluYWxTaXplSABCBgoEa2luZCJRChNBdHRhY2hUZXJtaW5hbFN0YXJ0EgwKBG5hbWUYASABKAkSLAoEc2l6ZRgCIAEoCzIeLm1vbGNodWFuLm5vZGUudjEuVGVybWluYWxTaXplInoKFkF0dGFjaFRlcm1pbmFsUmVzcG9uc2USEgoIc25hcHNob3QYASABKAxIABIQCgZvdXRwdXQYAiABKAxIABIyCgZleGl0ZWQYAyABKAsyIC5tb2xjaHVhbi5ub2RlLnYxLlRlcm1pbmFsRXhpdGVkSABCBgoEa2luZCIjCg5UZXJtaW5hbEV4aXRlZBIRCglleGl0X2NvZGUYASABKAUqZgoNVGVybWluYWxTdGF0ZRIeChpURVJNSU5BTF9TVEFURV9VTlNQRUNJRklFRBAAEhoKFlRFUk1JTkFMX1NUQVRFX1JVTk5JTkcQARIZChVURVJNSU5BTF9TVEFURV9FWElURUQQAjKgAwoPVGVybWluYWxTZXJ2aWNlEmAKDUxpc3RUZXJtaW5hbHMSJi5tb2xjaHVhbi5ub2RlLnYxLkxpc3RUZXJtaW5hbHNSZXF1ZXN0GicubW9sY2h1YW4ubm9kZS52MS5MaXN0VGVybWluYWxzUmVzcG9uc2USYwoOQ3JlYXRlVGVybWluYWwSJy5tb2xjaHVhbi5ub2RlLnYxLkNyZWF0ZVRlcm1pbmFsUmVxdWVzdBooLm1vbGNodWFuLm5vZGUudjEuQ3JlYXRlVGVybWluYWxSZXNwb25zZRJdCgxLaWxsVGVybWluYWwSJS5tb2xjaHVhbi5ub2RlLnYxLktpbGxUZXJtaW5hbFJlcXVlc3QaJi5tb2xjaHVhbi5ub2RlLnYxLktpbGxUZXJtaW5hbFJlc3BvbnNlEmcKDkF0dGFjaFRlcm1pbmFsEicubW9sY2h1YW4ubm9kZS52MS5BdHRhY2hUZXJtaW5hbFJlcXVlc3QaKC5tb2xjaHVhbi5ub2RlLnYxLkF0dGFjaFRlcm1pbmFsUmVzcG9uc2UoATABQs8BChRjb20ubW9sY2h1YW4ubm9kZS52MUINVGVybWluYWxQcm90b1ABWkZnaXRodWIuY29tLzFtb2xjaHVhbi8xbW9sY2h1YW4tY29kZS9zZXJ2ZXIvZ2VuL21vbGNodWFuL25vZGUvdjE7bm9kZXYxogIDTU5YqgIQTW9sY2h1YW4uTm9kZS5WMcoCEE1vbGNodWFuXE5vZGVcVjHiAhxNb2xjaHVhblxOb2RlXFYxXEdQQk1ldGFkYXRh6gISTW9sY2h1YW46Ok5vZGU6OlYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
+  fileDesc("Ch9tb2xjaHVhbi9ub2RlL3YxL3Rlcm1pbmFsLnByb3RvEhBtb2xjaHVhbi5ub2RlLnYxIs0BCghUZXJtaW5hbBIMCgRuYW1lGAEgASgJEhEKCXdvcmtzcGFjZRgCIAEoCRINCgV0aXRsZRgDIAEoCRIuCgVzdGF0ZRgEIAEoDjIfLm1vbGNodWFuLm5vZGUudjEuVGVybWluYWxTdGF0ZRIRCglleGl0X2NvZGUYBSABKAUSLwoLY3JlYXRlX3RpbWUYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWFnZW50GAcgASgJEg4KBnNjcmlwdBgIIAEoCSIqCgxUZXJtaW5hbFNpemUSDAoEY29scxgBIAEoDRIMCgRyb3dzGAIgASgNIhYKFExpc3RUZXJtaW5hbHNSZXF1ZXN0IkYKFUxpc3RUZXJtaW5hbHNSZXNwb25zZRItCgl0ZXJtaW5hbHMYASADKAsyGi5tb2xjaHVhbi5ub2RlLnYxLlRlcm1pbmFsIncKFUNyZWF0ZVRlcm1pbmFsUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSLAoEc2l6ZRgCIAEoCzIeLm1vbGNodWFuLm5vZGUudjEuVGVybWluYWxTaXplEg0KBWFnZW50GAMgASgJEg4KBnNjcmlwdBgEIAEoCSJGChZDcmVhdGVUZXJtaW5hbFJlc3BvbnNlEiwKCHRlcm1pbmFsGAEgASgLMhoubW9sY2h1YW4ubm9kZS52MS5UZXJtaW5hbCIjChNLaWxsVGVybWluYWxSZXF1ZXN0EgwKBG5hbWUYASABKAkiFgoUS2lsbFRlcm1pbmFsUmVzcG9uc2UiNAoVVXBkYXRlVGVybWluYWxSZXF1ZXN0EgwKBG5hbWUYASABKAkSDQoFdGl0bGUYAiABKAkiRgoWVXBkYXRlVGVybWluYWxSZXNwb25zZRIsCgh0ZXJtaW5hbBgBIAEoCzIaLm1vbGNodWFuLm5vZGUudjEuVGVybWluYWwimgEKFUF0dGFjaFRlcm1pbmFsUmVxdWVzdBI2CgVzdGFydBgBIAEoCzIlLm1vbGNodWFuLm5vZGUudjEuQXR0YWNoVGVybWluYWxTdGFydEgAEg8KBWlucHV0GAIgASgMSAASMAoGcmVzaXplGAMgASgLMh4ubW9sY2h1YW4ubm9kZS52MS5UZXJtaW5hbFNpemVIAEIGCgRraW5kIlEKE0F0dGFjaFRlcm1pbmFsU3RhcnQSDAoEbmFtZRgBIAEoCRIsCgRzaXplGAIgASgLMh4ubW9sY2h1YW4ubm9kZS52MS5UZXJtaW5hbFNpemUiegoWQXR0YWNoVGVybWluYWxSZXNwb25zZRISCghzbmFwc2hvdBgBIAEoDEgAEhAKBm91dHB1dBgCIAEoDEgAEjIKBmV4aXRlZBgDIAEoCzIgLm1vbGNodWFuLm5vZGUudjEuVGVybWluYWxFeGl0ZWRIAEIGCgRraW5kIiMKDlRlcm1pbmFsRXhpdGVkEhEKCWV4aXRfY29kZRgBIAEoBSpmCg1UZXJtaW5hbFN0YXRlEh4KGlRFUk1JTkFMX1NUQVRFX1VOU1BFQ0lGSUVEEAASGgoWVEVSTUlOQUxfU1RBVEVfUlVOTklORxABEhkKFVRFUk1JTkFMX1NUQVRFX0VYSVRFRBACMoUECg9UZXJtaW5hbFNlcnZpY2USYAoNTGlzdFRlcm1pbmFscxImLm1vbGNodWFuLm5vZGUudjEuTGlzdFRlcm1pbmFsc1JlcXVlc3QaJy5tb2xjaHVhbi5ub2RlLnYxLkxpc3RUZXJtaW5hbHNSZXNwb25zZRJjCg5DcmVhdGVUZXJtaW5hbBInLm1vbGNodWFuLm5vZGUudjEuQ3JlYXRlVGVybWluYWxSZXF1ZXN0GigubW9sY2h1YW4ubm9kZS52MS5DcmVhdGVUZXJtaW5hbFJlc3BvbnNlEl0KDEtpbGxUZXJtaW5hbBIlLm1vbGNodWFuLm5vZGUudjEuS2lsbFRlcm1pbmFsUmVxdWVzdBomLm1vbGNodWFuLm5vZGUudjEuS2lsbFRlcm1pbmFsUmVzcG9uc2USZwoOQXR0YWNoVGVybWluYWwSJy5tb2xjaHVhbi5ub2RlLnYxLkF0dGFjaFRlcm1pbmFsUmVxdWVzdBooLm1vbGNodWFuLm5vZGUudjEuQXR0YWNoVGVybWluYWxSZXNwb25zZSgBMAESYwoOVXBkYXRlVGVybWluYWwSJy5tb2xjaHVhbi5ub2RlLnYxLlVwZGF0ZVRlcm1pbmFsUmVxdWVzdBooLm1vbGNodWFuLm5vZGUudjEuVXBkYXRlVGVybWluYWxSZXNwb25zZULPAQoUY29tLm1vbGNodWFuLm5vZGUudjFCDVRlcm1pbmFsUHJvdG9QAVpGZ2l0aHViLmNvbS8xbW9sY2h1YW4vMW1vbGNodWFuLWNvZGUvc2VydmVyL2dlbi9tb2xjaHVhbi9ub2RlL3YxO25vZGV2MaICA01OWKoCEE1vbGNodWFuLk5vZGUuVjHKAhBNb2xjaHVhblxOb2RlXFYx4gIcTW9sY2h1YW5cTm9kZVxWMVxHUEJNZXRhZGF0YeoCEk1vbGNodWFuOjpOb2RlOjpWMWIGcHJvdG8z", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message molchuan.node.v1.Terminal
@@ -31,7 +31,7 @@ export type Terminal = Message<"molchuan.node.v1.Terminal"> & {
   workspace: string;
 
   /**
-   * The shell, e.g. "zsh".
+   * The shell, e.g. "zsh", until renamed.
    *
    * @generated from field: string title = 3;
    */
@@ -60,6 +60,13 @@ export type Terminal = Message<"molchuan.node.v1.Terminal"> & {
    * @generated from field: string agent = 7;
    */
   agent: string;
+
+  /**
+   * ProjectScript.id of the script the terminal was opened to run, if any.
+   *
+   * @generated from field: string script = 8;
+   */
+  script: string;
 };
 
 /**
@@ -142,6 +149,14 @@ export type CreateTerminalRequest = Message<"molchuan.node.v1.CreateTerminalRequ
    * @generated from field: string agent = 3;
    */
   agent: string;
+
+  /**
+   * Types this script of the workspace into the login shell, as if the
+   * person did: ProjectScript.id. The shell stays when the command ends.
+   *
+   * @generated from field: string script = 4;
+   */
+  script: string;
 };
 
 /**
@@ -199,6 +214,45 @@ export const KillTerminalResponseSchema: GenMessage<KillTerminalResponse> = /*@_
   messageDesc(file_molchuan_node_v1_terminal, 7);
 
 /**
+ * @generated from message molchuan.node.v1.UpdateTerminalRequest
+ */
+export type UpdateTerminalRequest = Message<"molchuan.node.v1.UpdateTerminalRequest"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string title = 2;
+   */
+  title: string;
+};
+
+/**
+ * Describes the message molchuan.node.v1.UpdateTerminalRequest.
+ * Use `create(UpdateTerminalRequestSchema)` to create a new message.
+ */
+export const UpdateTerminalRequestSchema: GenMessage<UpdateTerminalRequest> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_terminal, 8);
+
+/**
+ * @generated from message molchuan.node.v1.UpdateTerminalResponse
+ */
+export type UpdateTerminalResponse = Message<"molchuan.node.v1.UpdateTerminalResponse"> & {
+  /**
+   * @generated from field: molchuan.node.v1.Terminal terminal = 1;
+   */
+  terminal?: Terminal | undefined;
+};
+
+/**
+ * Describes the message molchuan.node.v1.UpdateTerminalResponse.
+ * Use `create(UpdateTerminalResponseSchema)` to create a new message.
+ */
+export const UpdateTerminalResponseSchema: GenMessage<UpdateTerminalResponse> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_terminal, 9);
+
+/**
  * @generated from message molchuan.node.v1.AttachTerminalRequest
  */
 export type AttachTerminalRequest = Message<"molchuan.node.v1.AttachTerminalRequest"> & {
@@ -235,7 +289,7 @@ export type AttachTerminalRequest = Message<"molchuan.node.v1.AttachTerminalRequ
  * Use `create(AttachTerminalRequestSchema)` to create a new message.
  */
 export const AttachTerminalRequestSchema: GenMessage<AttachTerminalRequest> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_terminal, 8);
+  messageDesc(file_molchuan_node_v1_terminal, 10);
 
 /**
  * @generated from message molchuan.node.v1.AttachTerminalStart
@@ -257,7 +311,7 @@ export type AttachTerminalStart = Message<"molchuan.node.v1.AttachTerminalStart"
  * Use `create(AttachTerminalStartSchema)` to create a new message.
  */
 export const AttachTerminalStartSchema: GenMessage<AttachTerminalStart> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_terminal, 9);
+  messageDesc(file_molchuan_node_v1_terminal, 11);
 
 /**
  * @generated from message molchuan.node.v1.AttachTerminalResponse
@@ -297,7 +351,7 @@ export type AttachTerminalResponse = Message<"molchuan.node.v1.AttachTerminalRes
  * Use `create(AttachTerminalResponseSchema)` to create a new message.
  */
 export const AttachTerminalResponseSchema: GenMessage<AttachTerminalResponse> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_terminal, 10);
+  messageDesc(file_molchuan_node_v1_terminal, 12);
 
 /**
  * @generated from message molchuan.node.v1.TerminalExited
@@ -314,7 +368,7 @@ export type TerminalExited = Message<"molchuan.node.v1.TerminalExited"> & {
  * Use `create(TerminalExitedSchema)` to create a new message.
  */
 export const TerminalExitedSchema: GenMessage<TerminalExited> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_terminal, 11);
+  messageDesc(file_molchuan_node_v1_terminal, 13);
 
 /**
  * @generated from enum molchuan.node.v1.TerminalState
@@ -390,6 +444,16 @@ export const TerminalService: GenService<{
     methodKind: "bidi_streaming";
     input: typeof AttachTerminalRequestSchema;
     output: typeof AttachTerminalResponseSchema;
+  },
+  /**
+   * Renames a terminal.
+   *
+   * @generated from rpc molchuan.node.v1.TerminalService.UpdateTerminal
+   */
+  updateTerminal: {
+    methodKind: "unary";
+    input: typeof UpdateTerminalRequestSchema;
+    output: typeof UpdateTerminalResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_molchuan_node_v1_terminal, 0);

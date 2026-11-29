@@ -8,7 +8,10 @@ import type { Agent } from "@molchuan/proto/node/v1/agent";
 import type { Item } from "@molchuan/proto/node/v1/item";
 import { SessionState, type Session } from "@molchuan/proto/node/v1/session";
 
+import { STATUS } from "~/components/SessionBits";
 import { Spinner } from "~/components/ui/spinner";
+import { useSetting } from "~/lib/settings";
+import { cn } from "~/lib/utils";
 import { deriveRows, type Row } from "~/lib/workLog";
 
 import { AnsweredRow } from "./AnsweredRow";
@@ -40,7 +43,11 @@ export function Timeline(props: {
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const [far, setFar] = useState(false);
-  const rows = useMemo(() => items && deriveRows(items, session), [items, session]);
+  const showReasoning = useSetting("showReasoning");
+  const rows = useMemo(
+    () => items && deriveRows(showReasoning ? items : items.filter((it) => it.body.case !== "reasoning"), session),
+    [items, session, showReasoning],
+  );
   const runnablePlan = session.plan && session.state !== SessionState.RUNNING ? items?.findLast(isPlan)?.id : undefined;
   const ctx = useMemo(
     () => ({ nodeId, session, onAnswer, byId: new Map(items?.map((it) => [it.id, it])), runnablePlan }),
@@ -90,7 +97,7 @@ export function Timeline(props: {
           >
             {session.attention && (
               <>
-                <span className="size-1.5 rounded-full bg-info" />
+                <span className={cn("size-1.5 rounded-full", STATUS.waiting.dot)} />
                 需要你的决定 ·
               </>
             )}
@@ -105,7 +112,7 @@ export function Timeline(props: {
 
 function RowList({ rows }: { rows: Row[] }) {
   return rows.map((row, i) => (
-    <div key={keyOf(row, i)} className={spacing[row.kind]}>
+    <div key={keyOf(row, i)} className={spacing[row.kind]} data-item-id={itemIdOf(row)}>
       <RowView row={row} />
     </div>
   ));
@@ -152,7 +159,7 @@ function RowView({ row }: { row: Row }) {
     case "stopped":
       return <StoppedRow end={row.end} />;
     case "working":
-      return <WorkingRow since={row.since} />;
+      return <WorkingRow since={row.since} waiting={ctx.session.attention} />;
   }
 }
 
@@ -180,6 +187,20 @@ function keyOf(row: Row, i: number): string {
     case "stopped":
     case "working":
       return `${row.kind}:${i}`;
+    default:
+      return row.item.id;
+  }
+}
+
+/** The item a row stands for, so a view elsewhere can scroll it into sight; a work group goes by its first entry. */
+function itemIdOf(row: Row): string | undefined {
+  switch (row.kind) {
+    case "work":
+      return row.entries[0]!.id;
+    case "turn-fold":
+    case "stopped":
+    case "working":
+      return undefined;
     default:
       return row.item.id;
   }

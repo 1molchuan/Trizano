@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 export type Theme = "light" | "dark" | "system";
 /** Palette family: warm Claude Desktop (default) or the neutral Claude Code page. */
@@ -171,26 +171,36 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
+export function setTheme(next: Theme) {
+  if (!hasThemeStorage()) return;
+  localStorage.setItem(STORAGE_KEY, next);
+  applyTheme(next, true);
+  emitChange();
+}
+
+export function setVariant(next: ThemeVariant) {
+  if (!hasThemeStorage()) return;
+  localStorage.setItem(VARIANT_STORAGE_KEY, next);
+  applyTheme(getStored(), true);
+  emitChange();
+}
+
+/** Back to following the system with the warm palette. */
+export function resetTheme() {
+  setVariant(DEFAULT_THEME_SNAPSHOT.variant);
+  setTheme(DEFAULT_THEME_SNAPSHOT.theme);
+}
+
+export function isDefaultTheme(): boolean {
+  return getStored() === DEFAULT_THEME_SNAPSHOT.theme && getStoredVariant() === DEFAULT_THEME_SNAPSHOT.variant;
+}
+
 export function useTheme() {
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   const { theme, variant } = snapshot;
 
   const resolvedTheme: "light" | "dark" =
     theme === "system" ? (snapshot.systemDark ? "dark" : "light") : theme;
-
-  const setTheme = useCallback((next: Theme) => {
-    if (!hasThemeStorage()) return;
-    localStorage.setItem(STORAGE_KEY, next);
-    applyTheme(next, true);
-    emitChange();
-  }, []);
-
-  const setVariant = useCallback((next: ThemeVariant) => {
-    if (!hasThemeStorage()) return;
-    localStorage.setItem(VARIANT_STORAGE_KEY, next);
-    applyTheme(getStored(), true);
-    emitChange();
-  }, []);
 
   // Keep DOM in sync on mount/change
   useEffect(() => {

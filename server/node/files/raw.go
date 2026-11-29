@@ -1,0 +1,81 @@
+package files
+
+import (
+	"fmt"
+	"net/http"
+	"net/url"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"connectrpc.com/connect/v2"
+)
+
+// Workspaces finds the directory of a workspace by its name.
+type Workspaces interface {
+	Path(name string) (string, error)
+}
+
+// inline are the types shown in the browser rather than downloaded.
+var inline = []string{"image/", "video/", "audio/", "application/pdf", "text/plain"}
+
+// Raw serves a workspace file's bytes at
+// ?workspace={workspace}&path={path}[&download=1]. Files are served from the
+// app's own origin, so only media and plain text are shown inline, and even
+// those in a sandbox.
+func Raw(ws Workspaces) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		dir, err := ws.Path(q.Get("workspace"))
+		if err != nil {
+			rawError(w, err)
+			return
+		}
+		root, rel, err := openRoot(dir, q.Get("path"))
+		if err != nil {
+			rawError(w, err)
+			return
+		}
+		defer root.Close()
+		f, err := root.Open(rel)
+		if err != nil {
+			rawError(w, fileError(err))
+			return
+		}
+		defer f.Close()
+		info, err := f.Stat()
+		if err != nil {
+			rawError(w, fileError(err))
+			return
+		}
+		if info.IsDir() {
+			http.Error(w, rel+" 是目录", http.StatusBadRequest)
+			return
+		}
+		head := make([]byte, 512)
+		n, _ := f.ReadAt(head, 0)
+		ctype := mimeType(rel, head[:n])
+		disposition := "attachment"
+		if q.Get("download") != "1" && slices.ContainsFunc(inline, func(prefix string) bool { return strings.HasPrefix(ctype, prefix) }) {
+			disposition = "inline"
+		}
+		h := w.Header()
+		h.Set("Content-Type", ctype)
+		h.Set("Content-Disposition", disposition+"; filename*=UTF-8''"+strings.ReplaceAll(url.QueryEscape(filepath.Base(rel)), "+", "%20"))
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'")
+		h.Set("Cross-Origin-Resource-Policy", "same-origin")
+		h.Set("Cache-Control", "private, no-cache")
+		h.Set("ETag", fmt.Sprintf(`W/"%d-%d"`, info.Size(), info.ModTime().UnixNano()))
+		http.ServeContent(w, r, rel, info.ModTime(), f)
+	})
+}
+
+// rawError answers with the HTTP status of a Connect error.
+func rawError(w http.ResponseWriter, err error) {
+	status := http.StatusBadRequest
+	if connect.CodeOf(err) == connect.CodeNotFound {
+		status = http.StatusNotFound
+	}
+	http.Error(w, err.Error(), status)
+}

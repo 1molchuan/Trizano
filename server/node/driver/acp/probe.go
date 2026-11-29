@@ -82,6 +82,7 @@ func (d *Driver) Probe(ctx context.Context) (*nodev1.Agent, error) {
 	}
 	agent.Models, agent.Modes, agent.Options = o.catalog.Models, o.catalog.Modes, o.catalog.Options
 	agent.DefaultModel, agent.DefaultMode = o.selection.Model, o.selection.Mode
+	agent.Commands = pr.commandList()
 	return agent, nil
 }
 
@@ -90,8 +91,9 @@ type probe struct {
 	peer    *rpc.Peer
 	updated chan struct{} // signalled on each config_option_update
 
-	mu     sync.Mutex
-	config []configOption // the option set as the agent last told it
+	mu       sync.Mutex
+	config   []configOption // the option set as the agent last told it
+	commands []*nodev1.SlashCommand
 }
 
 func (pr *probe) set(config []configOption) {
@@ -104,6 +106,14 @@ func (pr *probe) latest() []configOption {
 	pr.mu.Lock()
 	defer pr.mu.Unlock()
 	return pr.config
+}
+
+// commandList is the commands the agent told by now: agents tell them
+// after opening the session, mostly before Probe is done with the models.
+func (pr *probe) commandList() []*nodev1.SlashCommand {
+	pr.mu.Lock()
+	defer pr.mu.Unlock()
+	return pr.commands
 }
 
 // learnModels opens each model in the probe session to read its options,
@@ -179,17 +189,23 @@ func (pr *probe) Notification(method string, params json.RawMessage) error {
 		Update struct {
 			updateKind
 			configOptionUpdate
+			commandsUpdate
 		} `json:"update"`
 	}
 	if err := json.Unmarshal(params, &n); err != nil {
 		return err
 	}
-	if n.Update.SessionUpdate == "config_option_update" {
+	switch n.Update.SessionUpdate {
+	case "config_option_update":
 		pr.set(n.Update.ConfigOptions)
 		select {
 		case pr.updated <- struct{}{}:
 		default:
 		}
+	case "available_commands_update":
+		pr.mu.Lock()
+		pr.commands = slashCommands(&n.Update.commandsUpdate)
+		pr.mu.Unlock()
 	}
 	return nil
 }

@@ -3,7 +3,11 @@ package acp
 import (
 	"bufio"
 	"os"
+	"reflect"
+	"slices"
 	"testing"
+
+	"google.golang.org/protobuf/proto"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/node/driver"
@@ -88,7 +92,33 @@ func TestTurn(t *testing.T) {
 	if len(catalogs) != 1 || len(catalogs[0].Models) != 2 || catalogs[0].Modes != nil {
 		t.Errorf("catalogs %+v", catalogs)
 	}
-	if len(contexts) != 1 || contexts[0] != (driver.Context{UsedTokens: 5300, WindowTokens: 1048576}) || c.cost != 0.25 {
+	if len(contexts) != 1 || !reflect.DeepEqual(contexts[0], driver.Context{UsedTokens: 5300, WindowTokens: 1048576}) || c.cost != 0.25 {
 		t.Errorf("contexts %+v, cost %v", contexts, c.cost)
+	}
+}
+
+// The commands count even while session/load replays the conversation.
+func TestCommandsUpdate(t *testing.T) {
+	c := newConn(nil, nil, driver.Spec{})
+	c.loading.Store(true)
+	for _, line := range []string{
+		`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"old"}}}}`,
+		`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"web","description":"Search the web","input":{"hint":"<query>"}},{"name":"init","description":"Write AGENTS.md","input":null}]}}}`,
+	} {
+		if err := c.peer.Dispatch([]byte(line), c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	close(c.events)
+	var events []driver.Event
+	for ev := range c.events {
+		events = append(events, ev)
+	}
+	want := []*nodev1.SlashCommand{{Name: "web", Description: "Search the web", ArgumentHint: "<query>"}, {Name: "init", Description: "Write AGENTS.md"}}
+	if len(events) != 1 {
+		t.Fatalf("events %v", events)
+	}
+	if got := events[0].(driver.Commands).List; !slices.EqualFunc(got, want, func(a, b *nodev1.SlashCommand) bool { return proto.Equal(a, b) }) {
+		t.Errorf("commands %v", got)
 	}
 }

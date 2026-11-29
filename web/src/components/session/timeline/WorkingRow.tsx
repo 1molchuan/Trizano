@@ -1,22 +1,23 @@
-// After t3code apps/web/src/components/chat/AgentElapsed.tsx (MIT, see web/LICENSE-t3code).
+// After t3code apps/web/src/components/chat/TimelineWorkGroupRows.tsx and
+// AgentElapsed.tsx (MIT, see web/LICENSE-t3code).
 
 import { timestampMs, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { useEffect, useState } from "react";
 
-import { WorkingMark } from "~/components/ui/working-mark";
-import { formatDuration } from "~/lib/workLog";
+import { formatElapsed } from "~/lib/format";
 
-/** The elapsed time shows once a turn has run this long. */
-const SHOW_AFTER_S = 5;
-
-/** The end of a running turn. */
-export function WorkingRow({ since }: { since: Timestamp }) {
+/** The end of a running turn: plain gray text with the time so far, the same for every agent. */
+export function WorkingRow({ since, waiting }: { since: Timestamp; waiting: boolean }) {
   const elapsed = useElapsedSeconds(since);
   return (
-    <div role="status" className="flex h-6 items-center gap-2 text-[15px]">
-      <WorkingMark />
-      <span className="shimmer-text">正在工作…</span>
-      {elapsed >= SHOW_AFTER_S && <span className="text-muted-foreground text-xs tabular-nums">{formatDuration(elapsed)}</span>}
+    <div role="status" className="border-border/60 border-b pt-1 pb-2">
+      <div className="flex h-6 min-w-0 items-baseline gap-2 px-1 text-muted-foreground text-sm tabular-nums leading-relaxed">
+        {waiting ? (
+          <span className="text-warning-foreground">等待你的确认</span>
+        ) : (
+          <span className="shrink-0 whitespace-nowrap">正在工作 {formatElapsed(elapsed)}</span>
+        )}
+      </div>
     </div>
   );
 }
@@ -28,5 +29,5 @@ function useElapsedSeconds(since: Timestamp): number {
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
-  return (now - start) / 1000;
+  return Math.max(0, (now - start) / 1000);
 }

@@ -315,10 +315,10 @@ func TestModelChangePrunesOptions(t *testing.T) {
 	s, _ := create(t, m, &nodev1.CreateSessionRequest{Options: map[string]string{"effort": "max", "fast": "true"}})
 
 	sonnet := "sonnet"
-	if _, err := s.Update(t.Context(), nil, &sonnet, nil, nil, map[string]string{"fast": "true"}); connect.CodeOf(err) != connect.CodeInvalidArgument {
+	if _, err := s.Update(t.Context(), &nodev1.UpdateSessionRequest{Model: &sonnet, Options: map[string]string{"fast": "true"}}); connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Errorf("fast for sonnet: %v", err)
 	}
-	updated, err := s.Update(t.Context(), nil, &sonnet, nil, nil, nil)
+	updated, err := s.Update(t.Context(), &nodev1.UpdateSessionRequest{Model: &sonnet})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +345,7 @@ func TestLiveModelChangePrunesOptions(t *testing.T) {
 	waitState(t, s, nodev1.SessionState_SESSION_STATE_IDLE)
 
 	sonnet := "sonnet"
-	updated, err := s.Update(t.Context(), nil, &sonnet, nil, nil, nil)
+	updated, err := s.Update(t.Context(), &nodev1.UpdateSessionRequest{Model: &sonnet})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -367,7 +367,7 @@ func TestUpdateWaitsForApply(t *testing.T) {
 	d.applyErr = errors.New("refused")
 	d.mu.Unlock()
 	sonnet := "sonnet"
-	if _, err := s.Update(t.Context(), nil, &sonnet, nil, nil, nil); err == nil || err.Error() != "refused" {
+	if _, err := s.Update(t.Context(), &nodev1.UpdateSessionRequest{Model: &sonnet}); err == nil || err.Error() != "refused" {
 		t.Errorf("refused update: %v", err)
 	}
 	if snap := s.snapshot(); snap.Model != "opus" {
@@ -377,7 +377,7 @@ func TestUpdateWaitsForApply(t *testing.T) {
 	d.mu.Lock()
 	d.applyErr = driver.ErrRestart
 	d.mu.Unlock()
-	updated, err := s.Update(t.Context(), nil, nil, nil, nil, map[string]string{"effort": "low"})
+	updated, err := s.Update(t.Context(), &nodev1.UpdateSessionRequest{Options: map[string]string{"effort": "low"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -391,7 +391,7 @@ func TestUpdateWaitsForApply(t *testing.T) {
 
 	// Only the title changes: the agent is not asked.
 	title := "renamed"
-	if _, err := s.Update(t.Context(), &title, nil, nil, nil, nil); err != nil {
+	if _, err := s.Update(t.Context(), &nodev1.UpdateSessionRequest{Title: &title}); err != nil {
 		t.Fatal(err)
 	}
 	if applied, _ := d.conn(0).state(); len(applied) != 2 {
@@ -584,7 +584,7 @@ func TestStoredSessions(t *testing.T) {
 	// A model the catalog no longer has does not stop a rename.
 	b, _ := m.Get("sessions/b")
 	title := "renamed"
-	if _, err := b.Update(t.Context(), &title, nil, nil, nil, nil); err != nil {
+	if _, err := b.Update(t.Context(), &nodev1.UpdateSessionRequest{Title: &title}); err != nil {
 		t.Errorf("rename: %v", err)
 	}
 }

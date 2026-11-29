@@ -1,10 +1,19 @@
 import { ConnectError } from "@connectrpc/connect";
 import { create } from "zustand";
 
+export type ToastTone = "info" | "success" | "warning" | "error";
+
+export interface ToastAction {
+  label: string;
+  run: () => void;
+}
+
 export interface Toast {
   id: number;
   title: string;
   description?: string;
+  tone: ToastTone;
+  action?: ToastAction;
 }
 
 interface ToastState {
@@ -16,10 +25,15 @@ export const useToastStore = create<ToastState>(() => ({ toasts: [] }));
 const TOAST_MS = 6_000;
 let nextId = 1;
 
-export function toast(title: string, description?: string) {
+export function toast(
+  title: string,
+  description?: string,
+  opts: { tone?: ToastTone; action?: ToastAction; duration?: number } = {},
+) {
   const id = nextId++;
-  useToastStore.setState((s) => ({ toasts: [...s.toasts, { id, title, ...(description ? { description } : {}) }] }));
-  setTimeout(() => dismissToast(id), TOAST_MS);
+  const { tone = "info", action, duration = TOAST_MS } = opts;
+  useToastStore.setState((s) => ({ toasts: [...s.toasts, { id, title, description, tone, action }] }));
+  setTimeout(() => dismissToast(id), duration);
 }
 
 export function dismissToast(id: number) {
@@ -34,7 +48,7 @@ export async function attempt<T>(title: string, action: () => Promise<T>): Promi
   try {
     return await action();
   } catch (err) {
-    toast(title, ConnectError.from(err).rawMessage);
+    toast(title, ConnectError.from(err).rawMessage, { tone: "error" });
     return undefined;
   }
 }

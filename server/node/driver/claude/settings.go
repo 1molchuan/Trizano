@@ -9,7 +9,11 @@ import (
 )
 
 var (
-	initializeRequest  = map[string]any{"subtype": "initialize", "hooks": nil, "promptSuggestions": false}
+	// The host shows each task's progress and a stop control for it.
+	initializeRequest = map[string]any{
+		"subtype": "initialize", "hooks": nil, "promptSuggestions": false,
+		"agentProgressSummaries": true, "perTaskStopAffordance": true,
+	}
 	getSettingsRequest = map[string]any{"subtype": "get_settings"}
 )
 
@@ -35,9 +39,9 @@ func (c *conn) initialize() error {
 	)
 }
 
-// started reports the catalog the CLI offers and corrects what it was not
-// launched with: a wrapper script may force bypassPermissions, and
-// ultracode has no flag.
+// started reports the catalog and commands the CLI offers, corrects what it
+// was not launched with (a wrapper script may force bypassPermissions, and
+// ultracode has no flag), and asks how full a resumed conversation is.
 func (c *conn) started(init *initializeResponse, settings *controlResponse) {
 	if settings.Subtype == "success" {
 		var s settingsResponse
@@ -45,6 +49,7 @@ func (c *conn) started(init *initializeResponse, settings *controlResponse) {
 		agent := catalog(init, &s)
 		c.emit(driver.Catalog{Models: agent.Models, Modes: agent.Modes})
 	}
+	c.emit(driver.Commands{List: slashCommands(init.Commands)})
 	s := c.current()
 	if mode := permissionMode(s); init.CurrentPermissionMode != mode {
 		c.control(map[string]any{"subtype": "set_permission_mode", "mode": mode}, c.report)
@@ -53,6 +58,7 @@ func (c *conn) started(init *initializeResponse, settings *controlResponse) {
 		c.control(flagSettings(s), c.report)
 	}
 	c.checkFast(init.FastModeState, init.FastModeDisabledReason)
+	c.askContext()
 }
 
 func (c *conn) current() driver.Settings {
@@ -81,6 +87,7 @@ func (c *conn) apply(next driver.Settings) error {
 			}
 			json.Unmarshal(resp, &r)
 			c.emit(driver.Selection{Model: next.Model, ResolvedModel: r.Model})
+			c.askContext() // the window may differ
 		})
 		if err != nil {
 			return err

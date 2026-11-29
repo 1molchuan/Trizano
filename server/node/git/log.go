@@ -1,0 +1,86 @@
+package git
+
+import (
+	"context"
+	"strconv"
+	"strings"
+	"time"
+
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+)
+
+// Commits lists at most limit commits reachable from ref, newest first.
+func Commits(ctx context.Context, dir, ref string, limit int) ([]*nodev1.Commit, error) {
+	out, err := run(ctx, dir, "log", "-n", strconv.Itoa(limit), "--format=%H%x1f%h%x1f%s%x1f%an%x1f%at%x1f%D%x1e", "--end-of-options", ref, "--")
+	if err != nil {
+		return nil, err
+	}
+	var commits []*nodev1.Commit
+	for rec := range strings.SplitSeq(string(out), "\x1e") {
+		// git ends each record with a newline after the separator.
+		if rec = strings.TrimPrefix(rec, "\n"); rec == "" {
+			continue
+		}
+		f := strings.Split(rec, "\x1f")
+		c := &nodev1.Commit{Sha: f[0], ShortSha: f[1], Subject: f[2], Author: f[3], Time: unix(f[4])}
+		if f[5] != "" {
+			c.Refs = strings.Split(f[5], ", ")
+		}
+		commits = append(commits, c)
+	}
+	return commits, nil
+}
+
+// Branches lists the local branches, then the remote ones, each most
+// recently committed first.
+func Branches(ctx context.Context, dir string) ([]*nodev1.Branch, error) {
+	out, err := run(ctx, dir, "for-each-ref", "--sort=-committerdate",
+		"--format=%(refname)%1f%(refname:short)%1f%(upstream:short)%1f%(committerdate:unix)%1f%(HEAD)", "refs/heads", "refs/remotes")
+	if err != nil {
+		return nil, err
+	}
+	var locals, remotes []*nodev1.Branch
+	for line := range strings.Lines(string(out)) {
+		f := strings.Split(strings.TrimSuffix(line, "\n"), "\x1f")
+		if strings.HasSuffix(f[0], "/HEAD") {
+			continue
+		}
+		b := &nodev1.Branch{Name: f[1], Upstream: f[2], CommitTime: unix(f[3]), Current: f[4] == "*"}
+		if b.Remote = strings.HasPrefix(f[0], "refs/remotes/"); b.Remote {
+			remotes = append(remotes, b)
+		} else {
+			locals = append(locals, b)
+		}
+	}
+	return append(locals, remotes...), nil
+}
+
+// Switch switches the work tree to a branch: a local one, a remote one,
+// which becomes a local branch tracking it, or a new one from HEAD.
+func Switch(ctx context.Context, dir, branch string, create bool) error {
+	var args []string
+	switch {
+	case create:
+		// Attached to the flag, a name cannot be taken for an option.
+		args = []string{"switch", "--create=" + branch}
+	case remote(ctx, dir, branch):
+		args = []string{"switch", "--track", "--end-of-options", branch}
+	default:
+		args = []string{"switch", "--end-of-options", branch}
+	}
+	_, err := run(ctx, dir, args...)
+	return err
+}
+
+// remote reports whether branch names a remote branch, such as origin/main.
+func remote(ctx context.Context, dir, branch string) bool {
+	_, err := run(ctx, dir, "show-ref", "--verify", "--quiet", "refs/remotes/"+branch)
+	return err == nil
+}
+
+func unix(s string) *timestamppb.Timestamp {
+	sec, _ := strconv.ParseInt(s, 10, 64)
+	return timestamppb.New(time.Unix(sec, 0))
+}

@@ -96,8 +96,13 @@ type Selection struct {
 	Options       map[string]string
 }
 
-// Context reports how full the conversation's context window is.
-type Context struct{ UsedTokens, WindowTokens int64 }
+// Context reports how full the conversation's context window is and, when
+// the agent breaks it down, how it is spent.
+type Context struct {
+	UsedTokens, WindowTokens int64
+	Categories               []*nodev1.ContextCategory
+	CompactThreshold         int64
+}
 
 type Usage struct {
 	InputTokens, OutputTokens int64
@@ -110,10 +115,33 @@ type TurnEnded struct {
 	Usage Usage
 }
 
-func (Upsert) event()    {}
-func (Delta) event()     {}
-func (Handle) event()    {}
-func (Catalog) event()   {}
-func (Selection) event() {}
-func (Context) event()   {}
-func (TurnEnded) event() {}
+// TaskUpdate creates or replaces one of the conversation's tasks, whole.
+// Task.Name holds the agent's task id alone; the session makes it a
+// resource name.
+type TaskUpdate struct{ Task *nodev1.Task }
+
+// Commands replaces the conversation's slash commands.
+type Commands struct{ List []*nodev1.SlashCommand }
+
+func (Upsert) event()     {}
+func (Delta) event()      {}
+func (Handle) event()     {}
+func (Catalog) event()    {}
+func (Selection) event()  {}
+func (Context) event()    {}
+func (TurnEnded) event()  {}
+func (TaskUpdate) event() {}
+func (Commands) event()   {}
+
+// Tasks is a Conn whose agent runs tasks that can be stopped and read. Its
+// methods are called from the session's goroutine like Conn's; each channel
+// yields once.
+type Tasks interface {
+	StopTask(id string) <-chan error
+	TaskOutput(id string) <-chan TaskOutput
+}
+
+type TaskOutput struct {
+	Text string
+	Err  error
+}

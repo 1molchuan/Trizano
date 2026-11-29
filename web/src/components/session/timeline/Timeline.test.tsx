@@ -14,7 +14,10 @@ import {
 } from "@molchuan/proto/node/v1/item";
 import { SessionSchema, SessionState } from "@molchuan/proto/node/v1/session";
 
+import { resetSettings, setSetting } from "~/lib/settings";
+
 import { Timeline } from "./Timeline";
+import { WorkingRow } from "./WorkingRow";
 
 vi.mock("~/rpc/client", () => ({ nodeApi: () => ({ sessions: {} }) }));
 
@@ -75,7 +78,33 @@ describe("Timeline", () => {
     expect(html).toContain("需要批准：");
     expect(html).toContain("等待你的决定");
     expect(html).toContain("更多");
-    expect(html).toContain("正在工作…");
+    expect(html).toMatch(/正在工作 \d+ /);
+    expect(html).not.toContain("working-mark");
+  });
+
+  it("shows the working row in plain text, or what it waits on", () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 10, 29, 8, 0, 12) });
+    const since = timestampFromMs(Date.UTC(2026, 10, 29, 8, 0, 0));
+    expect(renderToStaticMarkup(<WorkingRow since={since} waiting={false} />)).toContain("正在工作 12 秒");
+    expect(renderToStaticMarkup(<WorkingRow since={since} waiting />)).toContain("等待你的确认");
+    vi.useRealTimers();
+  });
+
+  it("leaves thoughts out when the settings say so", () => {
+    const held = new Map<string, string>();
+    vi.stubGlobal("window", {
+      localStorage: { getItem: (k: string) => held.get(k) ?? null, setItem: (k: string, v: string) => void held.set(k, v), removeItem: () => {} },
+    });
+    const items = [
+      item("t1", { case: "user", value: { text: "想一想" } }),
+      item("t1", { case: "reasoning", value: { text: "先看目录结构" } }),
+      item("t1", { case: "tool", value: { name: "Bash", kind: ToolKind.SHELL, title: "ls", status: ToolStatus.RUNNING } }),
+    ];
+    expect(render(SessionState.RUNNING, items)).toContain("先看目录结构");
+    setSetting("showReasoning", false);
+    expect(render(SessionState.RUNNING, items)).not.toContain("先看目录结构");
+    resetSettings();
+    vi.unstubAllGlobals();
   });
 
   it("offers to carry out the latest plan once a plan-mode turn rests", () => {

@@ -78,11 +78,11 @@ func threadParams(cwd, resume string, s driver.Settings) threadStartParams {
 
 // turnParams carries all of s, as Codex keeps a turn's overrides for the
 // turns after it. threadModel stands in when s names no model.
-func turnParams(threadID, text string, s driver.Settings, threadModel, summary string) turnStartParams {
+func turnParams(threadID string, input []userInput, s driver.Settings, threadModel, summary string) turnStartParams {
 	pol := policies[s.Mode]
 	p := turnStartParams{
 		ThreadID:          threadID,
-		Input:             []userInput{{Type: "text", Text: text}},
+		Input:             input,
 		Model:             s.Model,
 		Effort:            s.Options[optEffort],
 		Summary:           summary,

@@ -1,0 +1,155 @@
+syntax = "proto3";
+
+package molchuan.node.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+
+// GitService reads the git work tree a workspace lies in, through the git CLI
+// on the node. Paths are relative to the work tree's top, GitStatus.root.
+service GitService {
+  rpc GetGitStatus(GetGitStatusRequest) returns (GetGitStatusResponse);
+  rpc GetGitDiff(GetGitDiffRequest) returns (GetGitDiffResponse);
+  rpc ListCommits(ListCommitsRequest) returns (ListCommitsResponse);
+  rpc ListBranches(ListBranchesRequest) returns (ListBranchesResponse);
+  // Fails with FAILED_PRECONDITION while a session of the workspace runs a
+  // turn, and with git's own message when git refuses.
+  rpc SwitchBranch(SwitchBranchRequest) returns (SwitchBranchResponse);
+}
+
+message GitStatus {
+  // The workspace lies in a git work tree. The other fields are unset when not.
+  bool repository = 1;
+  // Absolute top of the work tree.
+  string root = 2;
+  // The workspace's directory relative to root, "" when they are the same,
+  // else ending in "/".
+  string prefix = 3;
+  // Empty when HEAD is detached.
+  string branch = 4;
+  // Abbreviated commit of HEAD; empty before the first commit.
+  string head = 5;
+  // e.g. "origin/main"; empty without an upstream.
+  string upstream = 6;
+  int32 ahead = 7;
+  int32 behind = 8;
+  repeated GitFile files = 9;
+  // Sums over files.
+  int32 insertions = 10;
+  int32 deletions = 11;
+}
+
+message GitFile {
+  string path = 1;
+  // The path before a rename or copy.
+  string from_path = 2;
+  // The index against HEAD.
+  GitChange staged = 3;
+  // The work tree against the index.
+  GitChange unstaged = 4;
+  // Lines against HEAD, staged and unstaged together; 0 for binary files.
+  int32 insertions = 5;
+  int32 deletions = 6;
+  bool binary = 7;
+}
+
+enum GitChange {
+  GIT_CHANGE_UNSPECIFIED = 0; // unchanged on this side
+  GIT_CHANGE_MODIFIED = 1;
+  GIT_CHANGE_ADDED = 2;
+  GIT_CHANGE_DELETED = 3;
+  GIT_CHANGE_RENAMED = 4;
+  GIT_CHANGE_COPIED = 5;
+  GIT_CHANGE_TYPE_CHANGED = 6;
+  GIT_CHANGE_UNTRACKED = 7;
+  GIT_CHANGE_CONFLICTED = 8;
+}
+
+message GetGitStatusRequest {
+  string workspace = 1;
+}
+
+message GetGitStatusResponse {
+  GitStatus status = 1;
+}
+
+enum GitDiffScope {
+  // The work tree against HEAD, untracked files included.
+  GIT_DIFF_SCOPE_UNSPECIFIED = 0;
+  // The index against HEAD.
+  GIT_DIFF_SCOPE_STAGED = 1;
+  // The work tree against the index, untracked files included.
+  GIT_DIFF_SCOPE_UNSTAGED = 2;
+}
+
+message GetGitDiffRequest {
+  string workspace = 1;
+  // One file, relative to the work tree's top; the whole tree when empty.
+  string path = 2;
+  GitDiffScope scope = 3;
+  // The change this commit made instead; scope is then ignored.
+  string commit = 4;
+  // Leave out changes in whitespace alone (git diff -w).
+  bool ignore_whitespace = 5;
+}
+
+message GetGitDiffResponse {
+  // A git patch: "diff --git" sections, one per file.
+  string unified_diff = 1;
+  // The patch was cut after the last whole file that fit in 4 MiB.
+  bool truncated = 2;
+}
+
+message Commit {
+  string sha = 1;
+  string short_sha = 2;
+  string subject = 3;
+  string author = 4;
+  google.protobuf.Timestamp time = 5;
+  // Branches and tags pointing at it, e.g. "HEAD -> main", "origin/main".
+  repeated string refs = 6;
+}
+
+message ListCommitsRequest {
+  string workspace = 1;
+  // HEAD when empty.
+  string ref = 2;
+  // 50 when 0.
+  int32 limit = 3;
+}
+
+message ListCommitsResponse {
+  repeated Commit commits = 1;
+}
+
+message Branch {
+  // e.g. "main" or "origin/feature".
+  string name = 1;
+  bool remote = 2;
+  bool current = 3;
+  string upstream = 4;
+  google.protobuf.Timestamp commit_time = 5;
+}
+
+message ListBranchesRequest {
+  string workspace = 1;
+}
+
+message ListBranchesResponse {
+  // Local branches, then remote ones, each most recently committed first.
+  repeated Branch branches = 1;
+}
+
+message SwitchBranchRequest {
+  string workspace = 1;
+  // A local branch, or a remote one ("origin/x"), which git checks out as a
+  // new local branch tracking it.
+  string branch = 2;
+  // Create the branch from HEAD.
+  bool create = 3;
+}
+
+message SwitchBranchResponse {
+  GitStatus status = 1;
+}

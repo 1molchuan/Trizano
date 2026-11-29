@@ -36,6 +36,9 @@ const (
 	// TerminalServiceAttachTerminalProcedure is the procedure name of the TerminalService's
 	// AttachTerminal RPC.
 	TerminalServiceAttachTerminalProcedure = "/molchuan.node.v1.TerminalService/AttachTerminal"
+	// TerminalServiceUpdateTerminalProcedure is the procedure name of the TerminalService's
+	// UpdateTerminal RPC.
+	TerminalServiceUpdateTerminalProcedure = "/molchuan.node.v1.TerminalService/UpdateTerminal"
 )
 
 var (
@@ -67,6 +70,13 @@ var (
 			Procedure:  TerminalServiceAttachTerminalProcedure,
 		}
 	})
+	terminalServiceUpdateTerminalSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_terminal_proto.Services().ByName("TerminalService").Methods().ByName("UpdateTerminal"),
+			Procedure:  TerminalServiceUpdateTerminalProcedure,
+		}
+	})
 )
 
 // TerminalServiceClient is a client for the molchuan.node.v1.TerminalService service.
@@ -80,6 +90,8 @@ type TerminalServiceClient interface {
 	// through the hub as a WebSocket at the same path, carrying each request
 	// and response as one binary message in the protobuf encoding.
 	AttachTerminal(context.Context) (TerminalServiceAttachTerminalClientStream, error)
+	// Renames a terminal.
+	UpdateTerminal(context.Context, *v1.UpdateTerminalRequest) (*v1.UpdateTerminalResponse, error)
 }
 
 // NewTerminalServiceClient constructs a client for the molchuan.node.v1.TerminalService service.
@@ -136,6 +148,8 @@ type TerminalServiceHandler interface {
 	// through the hub as a WebSocket at the same path, carrying each request
 	// and response as one binary message in the protobuf encoding.
 	AttachTerminal(context.Context, TerminalServiceAttachTerminalServerStream) error
+	// Renames a terminal.
+	UpdateTerminal(context.Context, *v1.UpdateTerminalRequest) (*v1.UpdateTerminalResponse, error)
 }
 
 // RegisterTerminalServiceHandler registers svc as the molchuan.node.v1.TerminalService
@@ -147,6 +161,7 @@ func RegisterTerminalServiceHandler(server *connect.Server, svc TerminalServiceH
 		connect.Method{Spec: terminalServiceCreateTerminalSpec(), Handler: adapter.createTerminal},
 		connect.Method{Spec: terminalServiceKillTerminalSpec(), Handler: adapter.killTerminal},
 		connect.Method{Spec: terminalServiceAttachTerminalSpec(), Handler: adapter.attachTerminal},
+		connect.Method{Spec: terminalServiceUpdateTerminalSpec(), Handler: adapter.updateTerminal},
 	)
 }
 
@@ -194,6 +209,10 @@ func (UnimplementedTerminalServiceHandler) AttachTerminal(context.Context, Termi
 	return connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.TerminalService.AttachTerminal is not implemented")
 }
 
+func (UnimplementedTerminalServiceHandler) UpdateTerminal(context.Context, *v1.UpdateTerminalRequest) (*v1.UpdateTerminalResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.TerminalService.UpdateTerminal is not implemented")
+}
+
 type terminalServiceClient struct {
 	client *connect.Client
 }
@@ -228,6 +247,14 @@ func (c *terminalServiceClient) AttachTerminal(ctx context.Context) (TerminalSer
 		return TerminalServiceAttachTerminalClientStream{}, err
 	}
 	return TerminalServiceAttachTerminalClientStream{stream: stream}, nil
+}
+
+func (c *terminalServiceClient) UpdateTerminal(ctx context.Context, req *v1.UpdateTerminalRequest) (*v1.UpdateTerminalResponse, error) {
+	var res v1.UpdateTerminalResponse
+	if err := c.client.CallUnary(ctx, terminalServiceUpdateTerminalSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
 }
 
 type terminalServiceHandler struct{ svc TerminalServiceHandler }
@@ -270,4 +297,16 @@ func (h terminalServiceHandler) killTerminal(ctx context.Context, _ connect.Spec
 
 func (h terminalServiceHandler) attachTerminal(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
 	return h.svc.AttachTerminal(ctx, TerminalServiceAttachTerminalServerStream{stream: stream})
+}
+
+func (h terminalServiceHandler) updateTerminal(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdateTerminalRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdateTerminal(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

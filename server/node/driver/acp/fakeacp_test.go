@@ -28,7 +28,7 @@ func fakeOpenCode(t *testing.T) (*Driver, string) {
 	}
 	log := filepath.Join(dir, "log.jsonl")
 	t.Setenv("FAKEACP_LOG", log)
-	return New(Agent{ID: "opencode", Title: "OpenCode", Command: bin, Args: []string{"acp"}}, filepath.Join(dir, "probe")), log
+	return New(Agent{ID: "opencode", Title: "OpenCode", Command: bin, Args: []string{"acp"}}, filepath.Join(dir, "probe"), ""), log
 }
 
 // methods lists the methods of the messages the fake received.
@@ -67,6 +67,12 @@ func TestProbe(t *testing.T) {
 			t.Errorf("model %s options %v", m.Id, m.Options)
 		}
 	}
+	if len(agent.Commands) != 2 || agent.Commands[0].Name != "plan" || agent.Commands[0].ArgumentHint != "<what to plan>" || agent.Commands[1].Name != "summarize" {
+		t.Errorf("commands %v", agent.Commands)
+	}
+	if agent.Path != d.agent.Command {
+		t.Errorf("path %q", agent.Path)
+	}
 	got := methods(t, log)
 	want := append([]string{"initialize", "session/new"}, slices.Repeat([]string{"session/set_config_option"}, 11)...)
 	if !slices.Equal(got, append(want, "session/delete")) {
@@ -98,8 +104,13 @@ func TestStart(t *testing.T) {
 	var text string
 	var used int64
 	var last driver.Selection
+	var commands []string
 	for ev := range conn.Events() {
 		switch ev := ev.(type) {
+		case driver.Commands:
+			for _, c := range ev.List {
+				commands = append(commands, c.Name)
+			}
 		case driver.Handle:
 			handle = ev.Value
 		case driver.Selection:
@@ -117,8 +128,8 @@ func TestStart(t *testing.T) {
 			conn.Close()
 		}
 	}
-	if handle != "fake-session-1" || text != "收到：hi" || used != 1500 {
-		t.Errorf("handle %q, text %q, used %d", handle, text, used)
+	if handle != "fake-session-1" || text != "收到：hi" || used != 1500 || !slices.Equal(commands, []string{"plan", "summarize"}) {
+		t.Errorf("handle %q, text %q, used %d, commands %v", handle, text, used, commands)
 	}
 	if last.Model != "opencode/beam-free" || last.Mode != "plan" || last.Options["effort"] != "high" {
 		t.Errorf("selection %+v", last)

@@ -1,11 +1,13 @@
-// Package store persists a node's workspaces, sessions, timeline items and
-// agent catalogs.
+// Package store persists a node's workspaces, sessions, timeline items,
+// tasks, agent catalogs and settings.
 // Rows hold protobuf-encoded messages so the schema does not track fields.
 package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
+	"strings"
 
 	"google.golang.org/protobuf/proto"
 	_ "modernc.org/sqlite"
@@ -37,6 +39,18 @@ CREATE TABLE agent_catalogs (
 	agent_id TEXT PRIMARY KEY,
 	version  TEXT NOT NULL,
 	data     BLOB NOT NULL
+);
+`, `
+CREATE TABLE tasks (
+	session_id TEXT NOT NULL,
+	id         TEXT NOT NULL,
+	end_time   INTEGER NOT NULL, -- unix nanoseconds, 0 while running; for pruning
+	data       BLOB NOT NULL,
+	PRIMARY KEY (session_id, id)
+);
+CREATE TABLE settings (
+	key  TEXT PRIMARY KEY,
+	data BLOB NOT NULL
 );
 `}
 
@@ -149,18 +163,21 @@ func (s *Store) PutSession(id string, sess *nodev1.Session, handle string) error
 	return err
 }
 
-// DeleteSession removes the session and its items.
+// DeleteSession removes the session, its items and its tasks.
 func (s *Store) DeleteSession(id string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`DELETE FROM items WHERE session_id = ?`, id); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`DELETE FROM sessions WHERE id = ?`, id); err != nil {
-		return err
+	for _, stmt := range []string{
+		`DELETE FROM items WHERE session_id = ?`,
+		`DELETE FROM tasks WHERE session_id = ?`,
+		`DELETE FROM sessions WHERE id = ?`,
+	} {
+		if _, err := tx.Exec(stmt, id); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
@@ -221,6 +238,91 @@ func (s *Store) PutCatalog(agentID, version string, a *nodev1.Agent) error {
 	}
 	_, err = s.db.Exec(`INSERT INTO agent_catalogs (agent_id, version, data) VALUES (?, ?, ?)
 		ON CONFLICT (agent_id) DO UPDATE SET version = excluded.version, data = excluded.data`, agentID, version, data)
+	return err
+}
+
+// StoredTask is a task with the id of its session.
+type StoredTask struct {
+	SessionID string
+	Task      *nodev1.Task
+}
+
+func (s *Store) Tasks() ([]StoredTask, error) {
+	rows, err := s.db.Query(`SELECT session_id, data FROM tasks`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []StoredTask
+	for rows.Next() {
+		var id string
+		var data []byte
+		if err := rows.Scan(&id, &data); err != nil {
+			return nil, err
+		}
+		t := new(nodev1.Task)
+		if err := proto.Unmarshal(data, t); err != nil {
+			return nil, err
+		}
+		out = append(out, StoredTask{SessionID: id, Task: t})
+	}
+	return out, rows.Err()
+}
+
+// KeptTasks is how many ended tasks of a session PutTask keeps.
+const KeptTasks = 200
+
+// PutTask stores the task, named "sessions/{s}/tasks/{t}", and drops the
+// session's ended tasks past the KeptTasks latest.
+func (s *Store) PutTask(sessionID string, t *nodev1.Task) error {
+	data, err := proto.Marshal(t)
+	if err != nil {
+		return err
+	}
+	_, id, _ := strings.Cut(t.Name, "/tasks/")
+	var end int64
+	if t.EndTime != nil {
+		end = t.EndTime.AsTime().UnixNano()
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`INSERT INTO tasks (session_id, id, end_time, data) VALUES (?, ?, ?, ?)
+		ON CONFLICT (session_id, id) DO UPDATE SET end_time = excluded.end_time, data = excluded.data`, sessionID, id, end, data); err != nil {
+		return err
+	}
+	if end > 0 {
+		if _, err := tx.Exec(`DELETE FROM tasks WHERE session_id = ?1 AND end_time > 0 AND id NOT IN (
+			SELECT id FROM tasks WHERE session_id = ?1 AND end_time > 0 ORDER BY end_time DESC LIMIT ?2)`, sessionID, KeptTasks); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// NodeSettings returns the stored settings, empty when none are.
+func (s *Store) NodeSettings() (*nodev1.NodeSettings, error) {
+	var data []byte
+	err := s.db.QueryRow(`SELECT data FROM settings WHERE key = 'node'`).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return new(nodev1.NodeSettings), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	ns := new(nodev1.NodeSettings)
+	return ns, proto.Unmarshal(data, ns)
+}
+
+func (s *Store) PutNodeSettings(ns *nodev1.NodeSettings) error {
+	data, err := proto.Marshal(ns)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`INSERT INTO settings (key, data) VALUES ('node', ?)
+		ON CONFLICT (key) DO UPDATE SET data = excluded.data`, data)
 	return err
 }
 

@@ -1,0 +1,11 @@
+{"type":"system","subtype":"task_started","task_id":"a1","tool_use_id":"toolu_a","description":"Explore the store","subagent_type":"Explore","is_backgrounded":false,"spawn_depth":1,"task_type":"local_agent","prompt":"Find where sessions are stored.","uuid":"u-1","session_id":"s"}
+{"type":"system","subtype":"task_progress","task_id":"a1","tool_use_id":"toolu_a","description":"Explore the store","usage":{"total_tokens":1200,"tool_uses":2,"duration_ms":900},"last_tool_name":"Grep","summary":"Searching for callers","uuid":"u-2","session_id":"s"}
+{"type":"system","subtype":"task_updated","task_id":"a1","patch":{"is_backgrounded":true},"uuid":"u-3","session_id":"s"}
+{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"a1","task_type":"local_agent","subagent_type":"Explore","description":"Explore the store"}],"uuid":"u-4","session_id":"s"}
+{"type":"system","subtype":"task_progress","task_id":"a1","tool_use_id":"toolu_a","description":"Explore the store","usage":{"total_tokens":3100,"tool_uses":4,"duration_ms":2500},"last_tool_name":"Read","uuid":"u-5","session_id":"s"}
+{"type":"system","subtype":"task_notification","task_id":"a1","tool_use_id":"toolu_a","status":"completed","output_file":"/tmp/tasks/a1.output","summary":"Found 3 call sites","usage":{"total_tokens":5000,"tool_uses":6,"duration_ms":4000},"uuid":"u-6","session_id":"s"}
+{"type":"system","subtype":"task_started","task_id":"b1","tool_use_id":"toolu_b","description":"Run the dev server","is_backgrounded":true,"task_type":"local_bash","uuid":"u-7","session_id":"s"}
+{"type":"system","subtype":"task_updated","task_id":"b1","patch":{"status":"killed","end_time":1764400000000},"uuid":"u-8","session_id":"s"}
+{"type":"system","subtype":"task_notification","task_id":"b1","tool_use_id":"toolu_b","status":"stopped","output_file":"/tmp/tasks/b1.output","summary":"Run the dev server was stopped","uuid":"u-9","session_id":"s"}
+{"type":"system","subtype":"task_started","task_id":"w1","description":"spec","task_type":"local_workflow","workflow_name":"spec","uuid":"u-10","session_id":"s"}
+{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"w1","task_type":"local_workflow","description":"spec"},{"task_id":"x9","task_type":"local_bash","description":"not started yet"}],"uuid":"u-11","session_id":"s"}

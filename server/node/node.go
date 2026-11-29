@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"os/user"
 	"runtime"
 	"time"
 
@@ -18,10 +19,6 @@ import (
 	"github.com/1molchuan/1molchuan-code/server/internal/buildid"
 	"github.com/1molchuan/1molchuan-code/server/internal/eventlog"
 	"github.com/1molchuan/1molchuan-code/server/internal/version"
-	"github.com/1molchuan/1molchuan-code/server/node/driver"
-	"github.com/1molchuan/1molchuan-code/server/node/driver/acp"
-	"github.com/1molchuan/1molchuan-code/server/node/driver/claude"
-	"github.com/1molchuan/1molchuan-code/server/node/driver/codex"
 	"github.com/1molchuan/1molchuan-code/server/node/session"
 	"github.com/1molchuan/1molchuan-code/server/node/store"
 	"github.com/1molchuan/1molchuan-code/server/node/terminal"
@@ -40,11 +37,20 @@ type Node struct {
 	workspaces *workspaces
 	sessions   *session.Manager
 	terminals  *terminal.Manager
+	factories  map[string]factory
+	settings   nodeSettings
 }
 
 // Open loads the node's state from the layout. stop ends the daemon; the
 // Shutdown RPC calls it.
 func Open(ctx context.Context, layout Layout, stop func()) (*Node, error) {
+	fs, order := factories(layout)
+	return open(ctx, layout, stop, fs, order)
+}
+
+// open is Open with the agents' driver factories, in the order agents are
+// presented.
+func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory, order []string) (*Node, error) {
 	info, err := nodeInfo()
 	if err != nil {
 		return nil, err
@@ -54,26 +60,23 @@ func Open(ctx context.Context, layout Layout, stop func()) (*Node, error) {
 		return nil, err
 	}
 	n := &Node{
-		stop:   stop,
-		info:   info,
-		store:  st,
-		events: eventlog.New[*nodev1.Event](eventLimit, eventMaxAge),
+		stop:      stop,
+		info:      info,
+		store:     st,
+		events:    eventlog.New[*nodev1.Event](eventLimit, eventMaxAge),
+		factories: fs,
 	}
 	n.terminals = terminal.NewManager(n.publish)
 	if n.workspaces, err = loadWorkspaces(st, n.publish); err != nil {
 		st.Close()
 		return nil, err
 	}
-	drivers := map[string]driver.Driver{
-		"claude": claude.New(),
-		"codex":  codex.New(),
+	if n.settings.current, err = st.NodeSettings(); err != nil {
+		st.Close()
+		return nil, err
 	}
-	order := []string{"claude", "codex"}
-	for _, a := range acp.Agents {
-		drivers[a.ID] = acp.New(a, layout.Probe())
-		order = append(order, a.ID)
-	}
-	if n.sessions, err = session.NewManager(ctx, st, n.publish, n.workspaces, drivers, order); err != nil {
+	// The manager reads which agents are off from the store itself.
+	if n.sessions, err = session.NewManager(ctx, st, n.publish, n.workspaces, drivers(fs, n.settings.current), order); err != nil {
 		st.Close()
 		return nil, err
 	}
@@ -90,14 +93,17 @@ func (n *Node) publish(ev *nodev1.Event) {
 // Handler serves the node API.
 func (n *Node) Handler() http.Handler {
 	server := connect.NewServer()
-	nodev1connect.RegisterSystemServiceHandler(server, systemService{n})
+	nodev1connect.RegisterSystemServiceHandler(server, systemService{n: n})
 	nodev1connect.RegisterAgentServiceHandler(server, agentService{n})
-	nodev1connect.RegisterWorkspaceServiceHandler(server, workspaceService{n})
-	nodev1connect.RegisterSessionServiceHandler(server, sessionService{n})
-	nodev1connect.RegisterTerminalServiceHandler(server, terminalService{n})
+	nodev1connect.RegisterWorkspaceServiceHandler(server, workspaceService{n: n})
+	nodev1connect.RegisterSessionServiceHandler(server, sessionService{n: n})
+	nodev1connect.RegisterTerminalServiceHandler(server, terminalService{n: n})
 	nodev1connect.RegisterEventServiceHandler(server, eventService{n})
+	nodev1connect.RegisterFileServiceHandler(server, fileService{n: n})
+	nodev1connect.RegisterGitServiceHandler(server, gitService{n: n})
 	mux := http.NewServeMux()
 	connecthttp.Mount(mux, server)
+	mux.Handle("GET /raw", rawHandler{n})
 	return mux
 }
 
@@ -117,6 +123,10 @@ func nodeInfo() (*nodev1.NodeInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	u, err := user.Current()
+	if err != nil {
+		return nil, err
+	}
 	hostname, _ := os.Hostname()
 	home, _ := os.UserHomeDir()
 	return &nodev1.NodeInfo{
@@ -127,5 +137,6 @@ func nodeInfo() (*nodev1.NodeInfo, error) {
 		HomeDir:   home,
 		StartTime: timestamppb.Now(),
 		Build:     build,
+		User:      u.Username,
 	}, nil
 }

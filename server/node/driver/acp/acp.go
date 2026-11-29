@@ -3,11 +3,13 @@
 package acp
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
+	"os/exec"
 	"slices"
 	"strings"
 	"sync"
@@ -49,18 +51,24 @@ type Driver struct {
 	probeDir string
 }
 
-func New(a Agent, probeDir string) *Driver { return &Driver{agent: a, probeDir: probeDir} }
+// New runs command instead of a.Command when it is not empty.
+func New(a Agent, probeDir, command string) *Driver {
+	a.Command = cmp.Or(command, a.Command)
+	return &Driver{agent: a, probeDir: probeDir}
+}
 
 // Agent reports the CLI's version. Probe learns what it offers, and a
 // conversation reports changes to that as driver.Catalog.
 func (d *Driver) Agent(ctx context.Context) *nodev1.Agent {
 	agent := &nodev1.Agent{Id: d.agent.ID, Title: d.agent.Title}
-	v, err := proc.Version(ctx, d.agent.Command)
+	path, err := exec.LookPath(d.agent.Command)
+	if err == nil {
+		agent.Path = path
+		agent.Version, err = proc.Version(ctx, path)
+	}
 	if err != nil {
 		agent.UnavailableReason = fmt.Sprintf("无法运行 %s：%v", d.agent.Command, err)
-		return agent
 	}
-	agent.Version = v
 	return agent
 }
 
@@ -464,9 +472,10 @@ func (c *conn) Request(id json.RawMessage, method string, params json.RawMessage
 	return nil
 }
 
-// Notification handles session/update, the agent reporting on a turn.
+// Notification handles session/update, the agent reporting on a turn. Of
+// what session/load replays only the commands count.
 func (c *conn) Notification(method string, params json.RawMessage) error {
-	if method != "session/update" || c.loading.Load() {
+	if method != "session/update" {
 		return nil
 	}
 	var n sessionNotification
@@ -476,6 +485,9 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 	var kind updateKind
 	if err := json.Unmarshal(n.Update, &kind); err != nil {
 		return err
+	}
+	if c.loading.Load() && kind.SessionUpdate != "available_commands_update" {
+		return nil
 	}
 	switch kind.SessionUpdate {
 	case "agent_message_chunk", "agent_thought_chunk":
@@ -516,6 +528,12 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 			return err
 		}
 		c.updateConfig(u.ConfigOptions, nil, nil)
+	case "available_commands_update":
+		var u commandsUpdate
+		if err := json.Unmarshal(n.Update, &u); err != nil {
+			return err
+		}
+		c.emit(driver.Commands{List: slashCommands(&u)})
 	case "usage_update":
 		var u usageUpdate
 		if err := json.Unmarshal(n.Update, &u); err != nil {
@@ -529,6 +547,20 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 		c.emit(driver.Context{UsedTokens: u.Used, WindowTokens: u.Size})
 	}
 	return nil
+}
+
+// slashCommands maps the commands an agent offers; a client calls one by
+// sending "/name args" as the prompt.
+func slashCommands(u *commandsUpdate) []*nodev1.SlashCommand {
+	list := make([]*nodev1.SlashCommand, 0, len(u.AvailableCommands))
+	for _, ac := range u.AvailableCommands {
+		cmd := &nodev1.SlashCommand{Name: ac.Name, Description: ac.Description}
+		if ac.Input != nil {
+			cmd.ArgumentHint = ac.Input.Hint
+		}
+		list = append(list, cmd)
+	}
+	return list
 }
 
 // appendStream adds a chunk to the open text or thought item, opening a new

@@ -2,7 +2,8 @@
 // Protocol, for tests and browser walk-throughs. It opens sessions with the
 // config options of the driver's OpenCode fixture, sets them, and answers each
 // prompt with a short streamed message. The model opencode/big-pickle has no
-// effort option, as OpenCode shows one only for models with variants.
+// effort option, as OpenCode shows one only for models with variants. Once a
+// session is open it offers two commands, plan and summarize.
 //
 // With $FAKEACP_LOG set it appends every message it receives to that file,
 // one JSON object per line. With FAKEACP_HANG=1 it never answers session/new.
@@ -122,7 +123,12 @@ func handle(m message, params map[string]any) {
 			return
 		}
 		sessions++
-		respond(m.ID, map[string]any{"sessionId": fmt.Sprintf("fake-session-%d", sessions), "configOptions": configOptions()})
+		id := fmt.Sprintf("fake-session-%d", sessions)
+		respond(m.ID, map[string]any{"sessionId": id, "configOptions": configOptions()})
+		update(id, map[string]any{"sessionUpdate": "available_commands_update", "availableCommands": []any{
+			map[string]any{"name": "plan", "description": "Plan before changing code", "input": map[string]any{"hint": "<what to plan>"}},
+			map[string]any{"name": "summarize", "description": "Summarize the conversation"},
+		}})
 	case "session/load":
 		respond(m.ID, map[string]any{"configOptions": configOptions()})
 	case "session/set_config_option":

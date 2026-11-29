@@ -46,6 +46,13 @@ const (
 	// SessionServiceDeleteSessionProcedure is the procedure name of the SessionService's DeleteSession
 	// RPC.
 	SessionServiceDeleteSessionProcedure = "/molchuan.node.v1.SessionService/DeleteSession"
+	// SessionServiceListTasksProcedure is the procedure name of the SessionService's ListTasks RPC.
+	SessionServiceListTasksProcedure = "/molchuan.node.v1.SessionService/ListTasks"
+	// SessionServiceStopTaskProcedure is the procedure name of the SessionService's StopTask RPC.
+	SessionServiceStopTaskProcedure = "/molchuan.node.v1.SessionService/StopTask"
+	// SessionServiceGetTaskOutputProcedure is the procedure name of the SessionService's GetTaskOutput
+	// RPC.
+	SessionServiceGetTaskOutputProcedure = "/molchuan.node.v1.SessionService/GetTaskOutput"
 )
 
 var (
@@ -105,6 +112,27 @@ var (
 			Procedure:  SessionServiceDeleteSessionProcedure,
 		}
 	})
+	sessionServiceListTasksSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_session_proto.Services().ByName("SessionService").Methods().ByName("ListTasks"),
+			Procedure:  SessionServiceListTasksProcedure,
+		}
+	})
+	sessionServiceStopTaskSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_session_proto.Services().ByName("SessionService").Methods().ByName("StopTask"),
+			Procedure:  SessionServiceStopTaskProcedure,
+		}
+	})
+	sessionServiceGetTaskOutputSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_session_proto.Services().ByName("SessionService").Methods().ByName("GetTaskOutput"),
+			Procedure:  SessionServiceGetTaskOutputProcedure,
+		}
+	})
 )
 
 // SessionServiceClient is a client for the molchuan.node.v1.SessionService service.
@@ -117,6 +145,13 @@ type SessionServiceClient interface {
 	AnswerPrompt(context.Context, *v1.AnswerPromptRequest) (*v1.AnswerPromptResponse, error)
 	UpdateSession(context.Context, *v1.UpdateSessionRequest) (*v1.UpdateSessionResponse, error)
 	DeleteSession(context.Context, *v1.DeleteSessionRequest) (*v1.DeleteSessionResponse, error)
+	// Tasks of one session, or of every session when session is empty.
+	ListTasks(context.Context, *v1.ListTasksRequest) (*v1.ListTasksResponse, error)
+	// Fails with FAILED_PRECONDITION when the agent process is not running or
+	// its agent cannot stop tasks.
+	StopTask(context.Context, *v1.StopTaskRequest) (*v1.StopTaskResponse, error)
+	// The end of a task's output, as the agent keeps it.
+	GetTaskOutput(context.Context, *v1.GetTaskOutputRequest) (*v1.GetTaskOutputResponse, error)
 }
 
 // NewSessionServiceClient constructs a client for the molchuan.node.v1.SessionService service.
@@ -135,6 +170,13 @@ type SessionServiceHandler interface {
 	AnswerPrompt(context.Context, *v1.AnswerPromptRequest) (*v1.AnswerPromptResponse, error)
 	UpdateSession(context.Context, *v1.UpdateSessionRequest) (*v1.UpdateSessionResponse, error)
 	DeleteSession(context.Context, *v1.DeleteSessionRequest) (*v1.DeleteSessionResponse, error)
+	// Tasks of one session, or of every session when session is empty.
+	ListTasks(context.Context, *v1.ListTasksRequest) (*v1.ListTasksResponse, error)
+	// Fails with FAILED_PRECONDITION when the agent process is not running or
+	// its agent cannot stop tasks.
+	StopTask(context.Context, *v1.StopTaskRequest) (*v1.StopTaskResponse, error)
+	// The end of a task's output, as the agent keeps it.
+	GetTaskOutput(context.Context, *v1.GetTaskOutputRequest) (*v1.GetTaskOutputResponse, error)
 }
 
 // RegisterSessionServiceHandler registers svc as the molchuan.node.v1.SessionService implementation
@@ -150,6 +192,9 @@ func RegisterSessionServiceHandler(server *connect.Server, svc SessionServiceHan
 		connect.Method{Spec: sessionServiceAnswerPromptSpec(), Handler: adapter.answerPrompt},
 		connect.Method{Spec: sessionServiceUpdateSessionSpec(), Handler: adapter.updateSession},
 		connect.Method{Spec: sessionServiceDeleteSessionSpec(), Handler: adapter.deleteSession},
+		connect.Method{Spec: sessionServiceListTasksSpec(), Handler: adapter.listTasks},
+		connect.Method{Spec: sessionServiceStopTaskSpec(), Handler: adapter.stopTask},
+		connect.Method{Spec: sessionServiceGetTaskOutputSpec(), Handler: adapter.getTaskOutput},
 	)
 }
 
@@ -186,6 +231,18 @@ func (UnimplementedSessionServiceHandler) UpdateSession(context.Context, *v1.Upd
 
 func (UnimplementedSessionServiceHandler) DeleteSession(context.Context, *v1.DeleteSessionRequest) (*v1.DeleteSessionResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SessionService.DeleteSession is not implemented")
+}
+
+func (UnimplementedSessionServiceHandler) ListTasks(context.Context, *v1.ListTasksRequest) (*v1.ListTasksResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SessionService.ListTasks is not implemented")
+}
+
+func (UnimplementedSessionServiceHandler) StopTask(context.Context, *v1.StopTaskRequest) (*v1.StopTaskResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SessionService.StopTask is not implemented")
+}
+
+func (UnimplementedSessionServiceHandler) GetTaskOutput(context.Context, *v1.GetTaskOutputRequest) (*v1.GetTaskOutputResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SessionService.GetTaskOutput is not implemented")
 }
 
 type sessionServiceClient struct {
@@ -251,6 +308,30 @@ func (c *sessionServiceClient) UpdateSession(ctx context.Context, req *v1.Update
 func (c *sessionServiceClient) DeleteSession(ctx context.Context, req *v1.DeleteSessionRequest) (*v1.DeleteSessionResponse, error) {
 	var res v1.DeleteSessionResponse
 	if err := c.client.CallUnary(ctx, sessionServiceDeleteSessionSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sessionServiceClient) ListTasks(ctx context.Context, req *v1.ListTasksRequest) (*v1.ListTasksResponse, error) {
+	var res v1.ListTasksResponse
+	if err := c.client.CallUnary(ctx, sessionServiceListTasksSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sessionServiceClient) StopTask(ctx context.Context, req *v1.StopTaskRequest) (*v1.StopTaskResponse, error) {
+	var res v1.StopTaskResponse
+	if err := c.client.CallUnary(ctx, sessionServiceStopTaskSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sessionServiceClient) GetTaskOutput(ctx context.Context, req *v1.GetTaskOutputRequest) (*v1.GetTaskOutputResponse, error) {
+	var res v1.GetTaskOutputResponse
+	if err := c.client.CallUnary(ctx, sessionServiceGetTaskOutputSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -348,6 +429,42 @@ func (h sessionServiceHandler) deleteSession(ctx context.Context, _ connect.Spec
 		return err
 	}
 	res, err := h.svc.DeleteSession(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sessionServiceHandler) listTasks(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListTasksRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListTasks(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sessionServiceHandler) stopTask(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.StopTaskRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.StopTask(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sessionServiceHandler) getTaskOutput(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetTaskOutputRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetTaskOutput(ctx, &req)
 	if err != nil {
 		return err
 	}

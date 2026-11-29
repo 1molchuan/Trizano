@@ -1,0 +1,48 @@
+package node
+
+import (
+	"context"
+
+	"connectrpc.com/connect/v2"
+
+	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+)
+
+// The Connect handlers of WorkspaceService. They only translate requests;
+// the behavior lives in workspaces.
+
+type workspaceService struct{ n *Node }
+
+func (s workspaceService) ListWorkspaces(ctx context.Context, _ *nodev1.ListWorkspacesRequest) (*nodev1.ListWorkspacesResponse, error) {
+	return &nodev1.ListWorkspacesResponse{Workspaces: s.n.workspaces.list()}, nil
+}
+
+func (s workspaceService) CreateWorkspace(ctx context.Context, req *nodev1.CreateWorkspaceRequest) (*nodev1.CreateWorkspaceResponse, error) {
+	ws, err := s.n.workspaces.create(req.Path, req.Title)
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.CreateWorkspaceResponse{Workspace: ws}, nil
+}
+
+func (s workspaceService) UpdateWorkspace(ctx context.Context, req *nodev1.UpdateWorkspaceRequest) (*nodev1.UpdateWorkspaceResponse, error) {
+	ws, err := s.n.workspaces.update(req.Name, req.Title, req.Scripts)
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.UpdateWorkspaceResponse{Workspace: ws}, nil
+}
+
+func (s workspaceService) DeleteWorkspace(ctx context.Context, req *nodev1.DeleteWorkspaceRequest) (*nodev1.DeleteWorkspaceResponse, error) {
+	if s.n.sessions.InWorkspace(req.Name) {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "工作区里还有会话")
+	}
+	if s.n.terminals.InWorkspace(req.Name) {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "工作区里还有终端")
+	}
+	return &nodev1.DeleteWorkspaceResponse{}, s.n.workspaces.delete(req.Name)
+}
+
+func (s workspaceService) BrowseDirectory(ctx context.Context, req *nodev1.BrowseDirectoryRequest) (*nodev1.BrowseDirectoryResponse, error) {
+	return browse(req.Path)
+}

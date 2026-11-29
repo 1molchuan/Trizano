@@ -1,7 +1,12 @@
 // Command fakeclaude imitates the claude CLI's stream-json protocol for the
 // end-to-end test. It echoes each message; a message containing "run" also
 // asks to run a Bash command and waits for the permission answer, "ask"
-// asks questions, and one starting with "plan:" proposes a plan.
+// asks questions, and one starting with "plan:" proposes a plan. "bg"
+// leaves a dev server running as background task b1, which stop_task stops
+// and get_task_output reads; "agent" runs subagent task a1 to completion;
+// "edit" appends a line to notes.md in its directory. The messages /context
+// and /compact answer as those local commands do. Its context usage is made
+// up.
 //
 // With $FAKECLAUDE_LOG set it appends its arguments and then every control
 // request it receives to that file, one JSON object per line.
@@ -12,6 +17,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -90,7 +96,7 @@ func control(msg map[string]any) {
 	case "initialize":
 		// Claude Code 2.1.321 asks its UI to render before it answers.
 		emit(map[string]any{"type": "system", "subtype": "ui_invalidate", "event": "ui.render", "session_id": state.session})
-		init := map[string]any{"models": models, "current_permission_mode": state.mode, "fast_mode_state": onOff(state.fast)}
+		init := map[string]any{"commands": commands, "models": models, "current_permission_mode": state.mode, "fast_mode_state": onOff(state.fast)}
 		if !state.fast {
 			init["fast_mode_disabled_reason"] = "sdk_opt_in_required"
 		}
@@ -121,7 +127,22 @@ func control(msg map[string]any) {
 		success(map[string]any{"mode": mode})
 		status()
 	case "get_context_usage":
-		success(map[string]any{"totalTokens": 1200, "maxTokens": 200000})
+		success(contextUsage())
+	case "stop_task":
+		id := req["task_id"].(string)
+		task, ok := tasks[id]
+		if !ok {
+			respond(map[string]any{"subtype": "error", "error": "No task found with ID: " + id})
+			return
+		}
+		delete(tasks, id)
+		success(map[string]any{})
+		emit(map[string]any{"type": "system", "subtype": "task_notification", "task_id": id, "tool_use_id": task.toolUseID,
+			"status": "stopped", "output_file": "", "summary": task.description + " was stopped", "session_id": state.session})
+		emit(map[string]any{"type": "system", "subtype": "background_tasks_changed", "tasks": []any{}, "session_id": state.session})
+	case "get_task_output":
+		output := "> dev\n\x1b[32mready\x1b[0m on http://localhost:5173\n"
+		success(map[string]any{"output": output, "total_bytes": len(output), "truncated": false})
 	case "interrupt":
 		success(map[string]any{"still_queued": []any{}})
 		emit(map[string]any{"type": "result", "subtype": "error_during_execution", "is_error": true, "errors": []string{"interrupted"}})
@@ -132,6 +153,53 @@ func control(msg map[string]any) {
 
 func status() {
 	emit(map[string]any{"type": "system", "subtype": "status", "status": nil, "permissionMode": state.mode, "session_id": state.session})
+}
+
+// tasks are the background tasks left running, by id.
+var tasks = map[string]bgTask{}
+
+type bgTask struct{ toolUseID, description string }
+
+var commands = []map[string]any{
+	{"name": "compact", "description": "Clear conversation history but keep a summary in context", "argumentHint": "<optional custom summarization instructions>"},
+	{"name": "context", "description": "Show current context usage", "argumentHint": ""},
+	{"name": "review", "description": "Review a pull request", "argumentHint": ""},
+	{"name": "init", "description": "Initialize a new CLAUDE.md file with codebase documentation", "argumentHint": ""},
+	{"name": "deploy", "description": "Deploy to staging", "argumentHint": "<env>"},
+}
+
+// contextUsage answers get_context_usage with made-up numbers.
+func contextUsage() map[string]any {
+	cwd, _ := os.Getwd()
+	category := func(id, name string, tokens int, kind string) map[string]any {
+		return map[string]any{"id": id, "name": name, "tokens": tokens, "color": "promptBorder", "kind": kind, "isDeferred": kind == "deferred"}
+	}
+	return map[string]any{
+		"categories": []any{
+			category("system_prompt", "System prompt", 1929, "used"),
+			category("system_tools", "System tools", 8860, "used"),
+			category("mcp_tools", "MCP tools", 3120, "used"),
+			category("mcp_tools_deferred", "MCP tools (deferred)", 21325, "deferred"),
+			category("memory_files", "Memory files", 114, "used"),
+			category("skills", "Skills", 2865, "used"),
+			category("messages", "Messages", 9200, "used"),
+			category("autocompact_buffer", "Autocompact buffer", 33000, "buffer"),
+			category("free_space", "Free space", 740000, "free"),
+		},
+		"totalTokens": 26088, "maxTokens": 800000, "rawMaxTokens": 800000, "percentage": 3,
+		"model": resolve(state.model),
+		"memoryFiles": []any{
+			map[string]any{"path": "/home/u/.claude/CLAUDE.md", "type": "User", "tokens": 40},
+			map[string]any{"path": filepath.Join(cwd, "CLAUDE.md"), "type": "Project", "tokens": 74},
+		},
+		"mcpTools": []any{
+			map[string]any{"name": "mcp__docs__search", "serverName": "docs", "tokens": 1200, "isLoaded": true},
+			map[string]any{"name": "mcp__docs__fetch", "serverName": "docs", "tokens": 1020, "isLoaded": true},
+			map[string]any{"name": "mcp__tracker__issues", "serverName": "tracker", "tokens": 900},
+		},
+		"skills":               map[string]any{"totalSkills": 6, "includedSkills": 4, "tokens": 2865, "skillFrontmatter": []any{}},
+		"autoCompactThreshold": 767000, "isAutoCompactEnabled": true,
+	}
 }
 
 var efforts = []string{"low", "medium", "high", "xhigh", "max"}
@@ -200,6 +268,16 @@ func reply(in *bufio.Scanner, turn int, text string) {
 		"type": "system", "subtype": "init", "session_id": state.session, "model": resolve(state.model),
 		"permissionMode": state.mode, "fast_mode_state": onOff(state.fast),
 	})
+	switch text {
+	case "/context":
+		system("local_command_output", map[string]any{"content": "| 类别 | tokens |\n|---|---|\n| 消息 | 9,200 |"})
+		result(turn, "")
+		return
+	case "/compact":
+		system("compact_boundary", map[string]any{"compact_metadata": map[string]any{"trigger": "manual", "pre_tokens": 26088}})
+		result(turn, "")
+		return
+	}
 	stream := func(ev map[string]any) {
 		emit(map[string]any{"type": "stream_event", "parent_tool_use_id": nil, "event": ev})
 	}
@@ -247,11 +325,86 @@ func reply(in *bufio.Scanner, turn int, text string) {
 		answers, _ := json.Marshal(awaitResponse(in, reqID).UpdatedInput.Answers)
 		assistant(fmt.Sprintf("%s_answers", msgID), map[string]any{"type": "text", "text": "answers: " + string(answers)})
 	}
+	if strings.Contains(text, "bg") {
+		background(msgID, turn)
+	}
+	if strings.Contains(text, "agent") {
+		subagent(msgID, turn)
+	}
+	if strings.Contains(text, "edit") {
+		edit(msgID, turn)
+	}
+	result(turn, "echo: "+text)
+}
+
+func result(turn int, text string) {
 	emit(map[string]any{
-		"type": "result", "subtype": "success", "is_error": false, "result": "echo: " + text, "session_id": state.session,
+		"type": "result", "subtype": "success", "is_error": false, "result": text, "session_id": state.session,
 		"usage":          map[string]any{"input_tokens": 10, "cache_read_input_tokens": 90, "output_tokens": 5},
 		"total_cost_usd": 0.01 * float64(turn),
 	})
+}
+
+func system(subtype string, fields map[string]any) {
+	fields["type"], fields["subtype"], fields["session_id"] = "system", subtype, state.session
+	emit(fields)
+}
+
+func toolResult(toolID, content string) {
+	emit(map[string]any{"type": "user", "parent_tool_use_id": nil, "message": map[string]any{"role": "user", "content": []any{
+		map[string]any{"type": "tool_result", "tool_use_id": toolID, "content": content, "is_error": false},
+	}}})
+}
+
+// background starts a dev server as background task b1 and leaves it running.
+func background(msgID string, turn int) {
+	toolID := fmt.Sprintf("toolu_bg_%d_%d", run, turn)
+	description := "Run the dev server in the background"
+	assistant(msgID, map[string]any{"type": "tool_use", "id": toolID, "name": "Bash", "input": map[string]any{
+		"command": "npm run dev", "run_in_background": true, "description": description,
+	}})
+	toolResult(toolID, "Command running in background with ID: b1")
+	tasks["b1"] = bgTask{toolID, description}
+	system("background_tasks_changed", map[string]any{"tasks": []any{
+		map[string]any{"task_id": "b1", "task_type": "local_bash", "description": description},
+	}})
+	system("task_started", map[string]any{"task_id": "b1", "task_type": "local_bash", "is_backgrounded": true, "tool_use_id": toolID, "description": description})
+	system("task_progress", map[string]any{"task_id": "b1", "tool_use_id": toolID, "description": description,
+		"usage": map[string]any{"total_tokens": 0, "tool_uses": 0, "duration_ms": 1200}})
+}
+
+// subagent runs task a1 to completion inside a Task tool call.
+func subagent(msgID string, turn int) {
+	toolID := fmt.Sprintf("toolu_agent_%d_%d", run, turn)
+	description := "Explore the session store"
+	assistant(msgID, map[string]any{"type": "tool_use", "id": toolID, "name": "Task", "input": map[string]any{
+		"description": description, "prompt": "Find where sessions are stored.", "subagent_type": "Explore",
+	}})
+	system("task_started", map[string]any{"task_id": "a1", "task_type": "local_agent", "is_backgrounded": false, "tool_use_id": toolID,
+		"description": description, "subagent_type": "Explore"})
+	for i, summary := range []string{"Reading store.go", "Searching for callers"} {
+		system("task_progress", map[string]any{"task_id": "a1", "tool_use_id": toolID, "description": description, "summary": summary,
+			"usage": map[string]any{"total_tokens": 4000 * (i + 1), "tool_uses": 3 * (i + 1), "duration_ms": 2000 * (i + 1)}})
+	}
+	found := "Found 3 call sites of Store.PutSession."
+	system("task_notification", map[string]any{"task_id": "a1", "tool_use_id": toolID, "status": "completed", "output_file": "",
+		"summary": found, "usage": map[string]any{"total_tokens": 9500, "tool_uses": 7, "duration_ms": 5100}})
+	toolResult(toolID, found)
+}
+
+// edit really appends a line to notes.md, so the workspace has a change.
+func edit(msgID string, turn int) {
+	path, _ := filepath.Abs("notes.md")
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Fprintf(f, "- note %d\n", turn)
+	f.Close()
+	content, _ := os.ReadFile(path)
+	toolID := fmt.Sprintf("toolu_edit_%d_%d", run, turn)
+	assistant(msgID, map[string]any{"type": "tool_use", "id": toolID, "name": "Write", "input": map[string]any{"file_path": path, "content": string(content)}})
+	toolResult(toolID, "The file "+path+" has been updated successfully.")
 }
 
 // proposePlan calls ExitPlanMode. Accepting the plan leaves plan mode, for

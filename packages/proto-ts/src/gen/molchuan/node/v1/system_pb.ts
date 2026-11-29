@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file molchuan/node/v1/system.proto.
  */
 export const file_molchuan_node_v1_system: GenFile = /*@__PURE__*/
-  fileDesc("Ch1tb2xjaHVhbi9ub2RlL3YxL3N5c3RlbS5wcm90bxIQbW9sY2h1YW4ubm9kZS52MSIQCg5HZXRJbmZvUmVxdWVzdCI7Cg9HZXRJbmZvUmVzcG9uc2USKAoEaW5mbxgBIAEoCzIaLm1vbGNodWFuLm5vZGUudjEuTm9kZUluZm8imAEKCE5vZGVJbmZvEg8KB3ZlcnNpb24YASABKAkSEAoIaG9zdG5hbWUYAiABKAkSCgoCb3MYAyABKAkSDAoEYXJjaBgEIAEoCRIQCghob21lX2RpchgFIAEoCRIuCgpzdGFydF90aW1lGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVidWlsZBgHIAEoCSIRCg9TaHV0ZG93blJlcXVlc3QiEgoQU2h1dGRvd25SZXNwb25zZTKyAQoNU3lzdGVtU2VydmljZRJOCgdHZXRJbmZvEiAubW9sY2h1YW4ubm9kZS52MS5HZXRJbmZvUmVxdWVzdBohLm1vbGNodWFuLm5vZGUudjEuR2V0SW5mb1Jlc3BvbnNlElEKCFNodXRkb3duEiEubW9sY2h1YW4ubm9kZS52MS5TaHV0ZG93blJlcXVlc3QaIi5tb2xjaHVhbi5ub2RlLnYxLlNodXRkb3duUmVzcG9uc2VCzQEKFGNvbS5tb2xjaHVhbi5ub2RlLnYxQgtTeXN0ZW1Qcm90b1ABWkZnaXRodWIuY29tLzFtb2xjaHVhbi8xbW9sY2h1YW4tY29kZS9zZXJ2ZXIvZ2VuL21vbGNodWFuL25vZGUvdjE7bm9kZXYxogIDTU5YqgIQTW9sY2h1YW4uTm9kZS5WMcoCEE1vbGNodWFuXE5vZGVcVjHiAhxNb2xjaHVhblxOb2RlXFYxXEdQQk1ldGFkYXRh6gISTW9sY2h1YW46Ok5vZGU6OlYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
+  fileDesc("Ch1tb2xjaHVhbi9ub2RlL3YxL3N5c3RlbS5wcm90bxIQbW9sY2h1YW4ubm9kZS52MSIQCg5HZXRJbmZvUmVxdWVzdCI7Cg9HZXRJbmZvUmVzcG9uc2USKAoEaW5mbxgBIAEoCzIaLm1vbGNodWFuLm5vZGUudjEuTm9kZUluZm8ipgEKCE5vZGVJbmZvEg8KB3ZlcnNpb24YASABKAkSEAoIaG9zdG5hbWUYAiABKAkSCgoCb3MYAyABKAkSDAoEYXJjaBgEIAEoCRIQCghob21lX2RpchgFIAEoCRIuCgpzdGFydF90aW1lGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVidWlsZBgHIAEoCRIMCgR1c2VyGAggASgJIhEKD1NodXRkb3duUmVxdWVzdCISChBTaHV0ZG93blJlc3BvbnNlIpoBCgxOb2RlU2V0dGluZ3MSOgoGYWdlbnRzGAEgAygLMioubW9sY2h1YW4ubm9kZS52MS5Ob2RlU2V0dGluZ3MuQWdlbnRzRW50cnkaTgoLQWdlbnRzRW50cnkSCwoDa2V5GAEgASgJEi4KBXZhbHVlGAIgASgLMh8ubW9sY2h1YW4ubm9kZS52MS5BZ2VudFNldHRpbmdzOgI4ASIyCg1BZ2VudFNldHRpbmdzEhAKCGRpc2FibGVkGAEgASgIEg8KB2NvbW1hbmQYAiABKAkiFAoSR2V0U2V0dGluZ3NSZXF1ZXN0IkcKE0dldFNldHRpbmdzUmVzcG9uc2USMAoIc2V0dGluZ3MYASABKAsyHi5tb2xjaHVhbi5ub2RlLnYxLk5vZGVTZXR0aW5ncyJJChVVcGRhdGVTZXR0aW5nc1JlcXVlc3QSMAoIc2V0dGluZ3MYASABKAsyHi5tb2xjaHVhbi5ub2RlLnYxLk5vZGVTZXR0aW5ncyJKChZVcGRhdGVTZXR0aW5nc1Jlc3BvbnNlEjAKCHNldHRpbmdzGAEgASgLMh4ubW9sY2h1YW4ubm9kZS52MS5Ob2RlU2V0dGluZ3My8wIKDVN5c3RlbVNlcnZpY2USTgoHR2V0SW5mbxIgLm1vbGNodWFuLm5vZGUudjEuR2V0SW5mb1JlcXVlc3QaIS5tb2xjaHVhbi5ub2RlLnYxLkdldEluZm9SZXNwb25zZRJRCghTaHV0ZG93bhIhLm1vbGNodWFuLm5vZGUudjEuU2h1dGRvd25SZXF1ZXN0GiIubW9sY2h1YW4ubm9kZS52MS5TaHV0ZG93blJlc3BvbnNlEloKC0dldFNldHRpbmdzEiQubW9sY2h1YW4ubm9kZS52MS5HZXRTZXR0aW5nc1JlcXVlc3QaJS5tb2xjaHVhbi5ub2RlLnYxLkdldFNldHRpbmdzUmVzcG9uc2USYwoOVXBkYXRlU2V0dGluZ3MSJy5tb2xjaHVhbi5ub2RlLnYxLlVwZGF0ZVNldHRpbmdzUmVxdWVzdBooLm1vbGNodWFuLm5vZGUudjEuVXBkYXRlU2V0dGluZ3NSZXNwb25zZULNAQoUY29tLm1vbGNodWFuLm5vZGUudjFCC1N5c3RlbVByb3RvUAFaRmdpdGh1Yi5jb20vMW1vbGNodWFuLzFtb2xjaHVhbi1jb2RlL3NlcnZlci9nZW4vbW9sY2h1YW4vbm9kZS92MTtub2RldjGiAgNNTliqAhBNb2xjaHVhbi5Ob2RlLlYxygIQTW9sY2h1YW5cTm9kZVxWMeICHE1vbGNodWFuXE5vZGVcVjFcR1BCTWV0YWRhdGHqAhJNb2xjaHVhbjo6Tm9kZTo6VjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message molchuan.node.v1.GetInfoRequest
@@ -84,6 +84,13 @@ export type NodeInfo = Message<"molchuan.node.v1.NodeInfo"> & {
    * @generated from field: string build = 7;
    */
   build: string;
+
+  /**
+   * Login name of the user the node runs as.
+   *
+   * @generated from field: string user = 8;
+   */
+  user: string;
 };
 
 /**
@@ -120,6 +127,118 @@ export const ShutdownResponseSchema: GenMessage<ShutdownResponse> = /*@__PURE__*
   messageDesc(file_molchuan_node_v1_system, 4);
 
 /**
+ * NodeSettings is what the node does on its own, whichever client is open.
+ *
+ * @generated from message molchuan.node.v1.NodeSettings
+ */
+export type NodeSettings = Message<"molchuan.node.v1.NodeSettings"> & {
+  /**
+   * By Agent.id.
+   *
+   * @generated from field: map<string, molchuan.node.v1.AgentSettings> agents = 1;
+   */
+  agents: { [key: string]: AgentSettings };
+};
+
+/**
+ * Describes the message molchuan.node.v1.NodeSettings.
+ * Use `create(NodeSettingsSchema)` to create a new message.
+ */
+export const NodeSettingsSchema: GenMessage<NodeSettings> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_system, 5);
+
+/**
+ * @generated from message molchuan.node.v1.AgentSettings
+ */
+export type AgentSettings = Message<"molchuan.node.v1.AgentSettings"> & {
+  /**
+   * The agent is not offered, nor probed.
+   *
+   * @generated from field: bool disabled = 1;
+   */
+  disabled: boolean;
+
+  /**
+   * The executable to run instead of the agent's usual command, e.g.
+   * "/opt/homebrew/bin/claude" past a wrapper script. Empty for the usual one.
+   *
+   * @generated from field: string command = 2;
+   */
+  command: string;
+};
+
+/**
+ * Describes the message molchuan.node.v1.AgentSettings.
+ * Use `create(AgentSettingsSchema)` to create a new message.
+ */
+export const AgentSettingsSchema: GenMessage<AgentSettings> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_system, 6);
+
+/**
+ * @generated from message molchuan.node.v1.GetSettingsRequest
+ */
+export type GetSettingsRequest = Message<"molchuan.node.v1.GetSettingsRequest"> & {
+};
+
+/**
+ * Describes the message molchuan.node.v1.GetSettingsRequest.
+ * Use `create(GetSettingsRequestSchema)` to create a new message.
+ */
+export const GetSettingsRequestSchema: GenMessage<GetSettingsRequest> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_system, 7);
+
+/**
+ * @generated from message molchuan.node.v1.GetSettingsResponse
+ */
+export type GetSettingsResponse = Message<"molchuan.node.v1.GetSettingsResponse"> & {
+  /**
+   * @generated from field: molchuan.node.v1.NodeSettings settings = 1;
+   */
+  settings?: NodeSettings | undefined;
+};
+
+/**
+ * Describes the message molchuan.node.v1.GetSettingsResponse.
+ * Use `create(GetSettingsResponseSchema)` to create a new message.
+ */
+export const GetSettingsResponseSchema: GenMessage<GetSettingsResponse> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_system, 8);
+
+/**
+ * @generated from message molchuan.node.v1.UpdateSettingsRequest
+ */
+export type UpdateSettingsRequest = Message<"molchuan.node.v1.UpdateSettingsRequest"> & {
+  /**
+   * @generated from field: molchuan.node.v1.NodeSettings settings = 1;
+   */
+  settings?: NodeSettings | undefined;
+};
+
+/**
+ * Describes the message molchuan.node.v1.UpdateSettingsRequest.
+ * Use `create(UpdateSettingsRequestSchema)` to create a new message.
+ */
+export const UpdateSettingsRequestSchema: GenMessage<UpdateSettingsRequest> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_system, 9);
+
+/**
+ * @generated from message molchuan.node.v1.UpdateSettingsResponse
+ */
+export type UpdateSettingsResponse = Message<"molchuan.node.v1.UpdateSettingsResponse"> & {
+  /**
+   * @generated from field: molchuan.node.v1.NodeSettings settings = 1;
+   */
+  settings?: NodeSettings | undefined;
+};
+
+/**
+ * Describes the message molchuan.node.v1.UpdateSettingsResponse.
+ * Use `create(UpdateSettingsResponseSchema)` to create a new message.
+ */
+export const UpdateSettingsResponseSchema: GenMessage<UpdateSettingsResponse> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_system, 10);
+
+/**
  * SystemService describes the node process itself.
  *
  * @generated from service molchuan.node.v1.SystemService
@@ -143,6 +262,25 @@ export const SystemService: GenService<{
     methodKind: "unary";
     input: typeof ShutdownRequestSchema;
     output: typeof ShutdownResponseSchema;
+  },
+  /**
+   * @generated from rpc molchuan.node.v1.SystemService.GetSettings
+   */
+  getSettings: {
+    methodKind: "unary";
+    input: typeof GetSettingsRequestSchema;
+    output: typeof GetSettingsResponseSchema;
+  },
+  /**
+   * Replaces the settings. Agents whose command changed are probed again;
+   * sessions already running keep their process until it restarts.
+   *
+   * @generated from rpc molchuan.node.v1.SystemService.UpdateSettings
+   */
+  updateSettings: {
+    methodKind: "unary";
+    input: typeof UpdateSettingsRequestSchema;
+    output: typeof UpdateSettingsResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_molchuan_node_v1_system, 0);

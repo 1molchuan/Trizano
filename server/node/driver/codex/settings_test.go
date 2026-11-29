@@ -21,7 +21,7 @@ func TestTurnParams(t *testing.T) {
 		for _, plan := range []bool{false, true} {
 			for _, tier := range []string{standardTier, "priority"} {
 				s := driver.Settings{Model: "gpt-6.2-sol", Mode: mode, Plan: plan, Options: map[string]string{optEffort: "high", optServiceTier: tier}}
-				line, err := json.Marshal(turnParams("th", "hi", s, "gpt-6.2-sol", "auto"))
+				line, err := json.Marshal(turnParams("th", textInput("hi"), s, "gpt-6.2-sol", "auto"))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -30,7 +30,7 @@ func TestTurnParams(t *testing.T) {
 		}
 	}
 	// No model chosen: collaborationMode needs the thread's.
-	line, _ := json.Marshal(turnParams("th", "hi", driver.Settings{Mode: "default"}, "gpt-6-sol", "auto"))
+	line, _ := json.Marshal(turnParams("th", textInput("hi"), driver.Settings{Mode: "default"}, "gpt-6-sol", "auto"))
 	fmt.Fprintf(&got, "no model, no options\n%s\n", line)
 
 	const golden = "testdata/turn_start.golden"

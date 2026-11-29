@@ -243,7 +243,14 @@ type Agent struct {
 	// What the person should know although the agent is usable, e.g. "Codex 未登录".
 	Warning string `protobuf:"bytes,12,opt,name=warning,proto3" json:"warning,omitempty"`
 	// When models, modes and options were last probed; unset until they were.
-	CatalogTime   *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=catalog_time,json=catalogTime,proto3" json:"catalog_time,omitempty"`
+	CatalogTime *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=catalog_time,json=catalogTime,proto3" json:"catalog_time,omitempty"`
+	// Slash commands of a conversation outside any workspace, as probed. A
+	// session's own list (GetSessionViewResponse.commands), which adds the
+	// workspace's commands, replaces it once the session told it.
+	Commands []*SlashCommand `protobuf:"bytes,14,rep,name=commands,proto3" json:"commands,omitempty"`
+	// Absolute path of the executable the node runs for this agent; empty when
+	// it is not installed.
+	Path          string `protobuf:"bytes,15,opt,name=path,proto3" json:"path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -369,6 +376,90 @@ func (x *Agent) GetCatalogTime() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *Agent) GetCommands() []*SlashCommand {
+	if x != nil {
+		return x.Commands
+	}
+	return nil
+}
+
+func (x *Agent) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+type SlashCommand struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Without the slash, e.g. "compact".
+	Name        string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Description string `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
+	// What may follow the name, e.g. "<optional custom summarization instructions>".
+	ArgumentHint  string   `protobuf:"bytes,3,opt,name=argument_hint,json=argumentHint,proto3" json:"argument_hint,omitempty"`
+	Aliases       []string `protobuf:"bytes,4,rep,name=aliases,proto3" json:"aliases,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SlashCommand) Reset() {
+	*x = SlashCommand{}
+	mi := &file_molchuan_node_v1_agent_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SlashCommand) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SlashCommand) ProtoMessage() {}
+
+func (x *SlashCommand) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_agent_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SlashCommand.ProtoReflect.Descriptor instead.
+func (*SlashCommand) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_agent_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *SlashCommand) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *SlashCommand) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *SlashCommand) GetArgumentHint() string {
+	if x != nil {
+		return x.ArgumentHint
+	}
+	return ""
+}
+
+func (x *SlashCommand) GetAliases() []string {
+	if x != nil {
+		return x.Aliases
+	}
+	return nil
+}
+
 type AgentModel struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
 	Id          string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -389,7 +480,7 @@ type AgentModel struct {
 
 func (x *AgentModel) Reset() {
 	*x = AgentModel{}
-	mi := &file_molchuan_node_v1_agent_proto_msgTypes[3]
+	mi := &file_molchuan_node_v1_agent_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -401,7 +492,7 @@ func (x *AgentModel) String() string {
 func (*AgentModel) ProtoMessage() {}
 
 func (x *AgentModel) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_agent_proto_msgTypes[3]
+	mi := &file_molchuan_node_v1_agent_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -414,7 +505,7 @@ func (x *AgentModel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentModel.ProtoReflect.Descriptor instead.
 func (*AgentModel) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_agent_proto_rawDescGZIP(), []int{3}
+	return file_molchuan_node_v1_agent_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *AgentModel) GetId() string {
@@ -480,7 +571,7 @@ type AgentMode struct {
 
 func (x *AgentMode) Reset() {
 	*x = AgentMode{}
-	mi := &file_molchuan_node_v1_agent_proto_msgTypes[4]
+	mi := &file_molchuan_node_v1_agent_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -492,7 +583,7 @@ func (x *AgentMode) String() string {
 func (*AgentMode) ProtoMessage() {}
 
 func (x *AgentMode) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_agent_proto_msgTypes[4]
+	mi := &file_molchuan_node_v1_agent_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -505,7 +596,7 @@ func (x *AgentMode) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentMode.ProtoReflect.Descriptor instead.
 func (*AgentMode) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_agent_proto_rawDescGZIP(), []int{4}
+	return file_molchuan_node_v1_agent_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *AgentMode) GetId() string {
@@ -557,7 +648,7 @@ type AgentOption struct {
 
 func (x *AgentOption) Reset() {
 	*x = AgentOption{}
-	mi := &file_molchuan_node_v1_agent_proto_msgTypes[5]
+	mi := &file_molchuan_node_v1_agent_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -569,7 +660,7 @@ func (x *AgentOption) String() string {
 func (*AgentOption) ProtoMessage() {}
 
 func (x *AgentOption) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_agent_proto_msgTypes[5]
+	mi := &file_molchuan_node_v1_agent_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -582,7 +673,7 @@ func (x *AgentOption) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentOption.ProtoReflect.Descriptor instead.
 func (*AgentOption) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_agent_proto_rawDescGZIP(), []int{5}
+	return file_molchuan_node_v1_agent_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *AgentOption) GetId() string {
@@ -645,7 +736,7 @@ type OptionChoice struct {
 
 func (x *OptionChoice) Reset() {
 	*x = OptionChoice{}
-	mi := &file_molchuan_node_v1_agent_proto_msgTypes[6]
+	mi := &file_molchuan_node_v1_agent_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -657,7 +748,7 @@ func (x *OptionChoice) String() string {
 func (*OptionChoice) ProtoMessage() {}
 
 func (x *OptionChoice) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_agent_proto_msgTypes[6]
+	mi := &file_molchuan_node_v1_agent_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -670,7 +761,7 @@ func (x *OptionChoice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OptionChoice.ProtoReflect.Descriptor instead.
 func (*OptionChoice) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_agent_proto_rawDescGZIP(), []int{6}
+	return file_molchuan_node_v1_agent_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *OptionChoice) GetId() string {
@@ -702,7 +793,7 @@ const file_molchuan_node_v1_agent_proto_rawDesc = "" +
 	"\x11ListAgentsRequest\x12\x18\n" +
 	"\arefresh\x18\x01 \x01(\bR\arefresh\"E\n" +
 	"\x12ListAgentsResponse\x12/\n" +
-	"\x06agents\x18\x01 \x03(\v2\x17.molchuan.node.v1.AgentR\x06agents\"\x83\x04\n" +
+	"\x06agents\x18\x01 \x03(\v2\x17.molchuan.node.v1.AgentR\x06agents\"\xd3\x04\n" +
 	"\x05Agent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x18\n" +
@@ -717,7 +808,14 @@ const file_molchuan_node_v1_agent_proto_rawDesc = "" +
 	" \x01(\bR\fsupportsPlan\x12#\n" +
 	"\rcustom_models\x18\v \x01(\bR\fcustomModels\x12\x18\n" +
 	"\awarning\x18\f \x01(\tR\awarning\x12=\n" +
-	"\fcatalog_time\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\vcatalogTime\"\xdb\x01\n" +
+	"\fcatalog_time\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\vcatalogTime\x12:\n" +
+	"\bcommands\x18\x0e \x03(\v2\x1e.molchuan.node.v1.SlashCommandR\bcommands\x12\x12\n" +
+	"\x04path\x18\x0f \x01(\tR\x04path\"\x83\x01\n" +
+	"\fSlashCommand\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
+	"\vdescription\x18\x02 \x01(\tR\vdescription\x12#\n" +
+	"\rargument_hint\x18\x03 \x01(\tR\fargumentHint\x12\x18\n" +
+	"\aaliases\x18\x04 \x03(\tR\aaliases\"\xdb\x01\n" +
 	"\n" +
 	"AgentModel\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
@@ -776,36 +874,38 @@ func file_molchuan_node_v1_agent_proto_rawDescGZIP() []byte {
 }
 
 var file_molchuan_node_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_molchuan_node_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_molchuan_node_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_molchuan_node_v1_agent_proto_goTypes = []any{
 	(ModeLevel)(0),                // 0: molchuan.node.v1.ModeLevel
 	(OptionRole)(0),               // 1: molchuan.node.v1.OptionRole
 	(*ListAgentsRequest)(nil),     // 2: molchuan.node.v1.ListAgentsRequest
 	(*ListAgentsResponse)(nil),    // 3: molchuan.node.v1.ListAgentsResponse
 	(*Agent)(nil),                 // 4: molchuan.node.v1.Agent
-	(*AgentModel)(nil),            // 5: molchuan.node.v1.AgentModel
-	(*AgentMode)(nil),             // 6: molchuan.node.v1.AgentMode
-	(*AgentOption)(nil),           // 7: molchuan.node.v1.AgentOption
-	(*OptionChoice)(nil),          // 8: molchuan.node.v1.OptionChoice
-	(*timestamppb.Timestamp)(nil), // 9: google.protobuf.Timestamp
+	(*SlashCommand)(nil),          // 5: molchuan.node.v1.SlashCommand
+	(*AgentModel)(nil),            // 6: molchuan.node.v1.AgentModel
+	(*AgentMode)(nil),             // 7: molchuan.node.v1.AgentMode
+	(*AgentOption)(nil),           // 8: molchuan.node.v1.AgentOption
+	(*OptionChoice)(nil),          // 9: molchuan.node.v1.OptionChoice
+	(*timestamppb.Timestamp)(nil), // 10: google.protobuf.Timestamp
 }
 var file_molchuan_node_v1_agent_proto_depIdxs = []int32{
 	4,  // 0: molchuan.node.v1.ListAgentsResponse.agents:type_name -> molchuan.node.v1.Agent
-	5,  // 1: molchuan.node.v1.Agent.models:type_name -> molchuan.node.v1.AgentModel
-	6,  // 2: molchuan.node.v1.Agent.modes:type_name -> molchuan.node.v1.AgentMode
-	7,  // 3: molchuan.node.v1.Agent.options:type_name -> molchuan.node.v1.AgentOption
-	9,  // 4: molchuan.node.v1.Agent.catalog_time:type_name -> google.protobuf.Timestamp
-	7,  // 5: molchuan.node.v1.AgentModel.options:type_name -> molchuan.node.v1.AgentOption
-	0,  // 6: molchuan.node.v1.AgentMode.level:type_name -> molchuan.node.v1.ModeLevel
-	1,  // 7: molchuan.node.v1.AgentOption.role:type_name -> molchuan.node.v1.OptionRole
-	8,  // 8: molchuan.node.v1.AgentOption.choices:type_name -> molchuan.node.v1.OptionChoice
-	2,  // 9: molchuan.node.v1.AgentService.ListAgents:input_type -> molchuan.node.v1.ListAgentsRequest
-	3,  // 10: molchuan.node.v1.AgentService.ListAgents:output_type -> molchuan.node.v1.ListAgentsResponse
-	10, // [10:11] is the sub-list for method output_type
-	9,  // [9:10] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	6,  // 1: molchuan.node.v1.Agent.models:type_name -> molchuan.node.v1.AgentModel
+	7,  // 2: molchuan.node.v1.Agent.modes:type_name -> molchuan.node.v1.AgentMode
+	8,  // 3: molchuan.node.v1.Agent.options:type_name -> molchuan.node.v1.AgentOption
+	10, // 4: molchuan.node.v1.Agent.catalog_time:type_name -> google.protobuf.Timestamp
+	5,  // 5: molchuan.node.v1.Agent.commands:type_name -> molchuan.node.v1.SlashCommand
+	8,  // 6: molchuan.node.v1.AgentModel.options:type_name -> molchuan.node.v1.AgentOption
+	0,  // 7: molchuan.node.v1.AgentMode.level:type_name -> molchuan.node.v1.ModeLevel
+	1,  // 8: molchuan.node.v1.AgentOption.role:type_name -> molchuan.node.v1.OptionRole
+	9,  // 9: molchuan.node.v1.AgentOption.choices:type_name -> molchuan.node.v1.OptionChoice
+	2,  // 10: molchuan.node.v1.AgentService.ListAgents:input_type -> molchuan.node.v1.ListAgentsRequest
+	3,  // 11: molchuan.node.v1.AgentService.ListAgents:output_type -> molchuan.node.v1.ListAgentsResponse
+	11, // [11:12] is the sub-list for method output_type
+	10, // [10:11] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_molchuan_node_v1_agent_proto_init() }
@@ -819,7 +919,7 @@ func file_molchuan_node_v1_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_molchuan_node_v1_agent_proto_rawDesc), len(file_molchuan_node_v1_agent_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   7,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

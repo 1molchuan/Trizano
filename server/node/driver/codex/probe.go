@@ -21,6 +21,7 @@ type probed struct {
 	config  config
 	account accountResponse
 	collab  collaborationModeListResponse
+	skills  []skill // the user's, as no repository holds the probe
 }
 
 func (d *Driver) Probe(ctx context.Context) (*nodev1.Agent, error) {
@@ -72,6 +73,9 @@ func (d *Driver) probe(ctx context.Context) (*probed, error) {
 	if err := callInto(ctx, peer, "collaborationMode/list", struct{}{}, &r.collab); err != nil {
 		return nil, err
 	}
+	if r.skills, err = listSkills(ctx, peer, dir); err != nil {
+		return nil, err
+	}
 	return &r, nil
 }
 
@@ -116,7 +120,7 @@ var effortTitles = map[string]string{
 // catalog maps what app-server told to the agent's models and defaults, as
 // t3code's mapCodexModelCapabilities does. The modes are Agent's.
 func catalog(r *probed) *nodev1.Agent {
-	agent := &nodev1.Agent{}
+	agent := &nodev1.Agent{Commands: commands(r.skills)}
 	for _, m := range r.models {
 		if m.IsDefault && agent.DefaultModel == "" {
 			agent.DefaultModel = m.ID

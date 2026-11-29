@@ -42,6 +42,22 @@ message Agent {
   string warning = 12;
   // When models, modes and options were last probed; unset until they were.
   google.protobuf.Timestamp catalog_time = 13;
+  // Slash commands of a conversation outside any workspace, as probed. A
+  // session's own list (GetSessionViewResponse.commands), which adds the
+  // workspace's commands, replaces it once the session told it.
+  repeated SlashCommand commands = 14;
+  // Absolute path of the executable the node runs for this agent; empty when
+  // it is not installed.
+  string path = 15;
+}
+
+message SlashCommand {
+  // Without the slash, e.g. "compact".
+  string name = 1;
+  string description = 2;
+  // What may follow the name, e.g. "<optional custom summarization instructions>".
+  string argument_hint = 3;
+  repeated string aliases = 4;
 }
 
 message AgentModel {

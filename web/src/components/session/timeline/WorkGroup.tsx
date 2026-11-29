@@ -20,6 +20,7 @@ import { useState, type ReactNode } from "react";
 import { ToolStatus, type Item } from "@molchuan/proto/node/v1/item";
 
 import { Markdown } from "~/components/Markdown";
+import { useSetting } from "~/lib/settings";
 import {
   categoryOf,
   changesOf,
@@ -54,26 +55,30 @@ export function WorkGroup({ row }: { row: WorkRow }) {
   return row.live ? <LiveGroup row={row} /> : <GroupHeader row={row} />;
 }
 
+/** A finished group: its summary, opening to its entries; open from the start when the settings say so. */
 function GroupHeader({ row }: { row: WorkRow }) {
+  const expand = useSetting("expandWorkGroups");
+  const [open, setOpen] = useState(expand);
   const Icon = icons[primaryCategory(row.entries)];
   return (
-    <LogRow
-      icon={<Icon />}
-      label={
-        <>
-          {row.summary}
-          {row.failed > 0 && <span className="text-destructive-foreground">（{row.failed} 个失败）</span>}
-        </>
-      }
-      trailing={
-        <>
-          {row.adds + row.dels > 0 && <DiffStat adds={row.adds} dels={row.dels} />}
-          <RowTime time={row.entries[0]!.createTime} />
-        </>
-      }
-      chevron
-      details={<EntryList entries={row.entries} />}
-    />
+    <Foldable open={open} onToggle={() => setOpen(!open)} entries={row.entries}>
+      <WorkLine
+        icon={<Icon />}
+        label={
+          <>
+            {row.summary}
+            {row.failed > 0 && <span className="text-destructive-foreground">（{row.failed} 个失败）</span>}
+          </>
+        }
+        trailing={
+          <>
+            {row.adds + row.dels > 0 && <DiffStat adds={row.adds} dels={row.dels} />}
+            <RowTime time={row.entries[0]!.createTime} />
+            <Chevron open={open} />
+          </>
+        }
+      />
+    </Foldable>
   );
 }
 
@@ -84,27 +89,36 @@ function LiveGroup({ row }: { row: WorkRow }) {
   const thought = row.entries.findLast((it) => it.body.case === "reasoning");
   const thoughtText = thought?.body.case === "reasoning" ? thought.body.value.text : "";
   return (
-    <div className="group/timeline-row px-0.5 py-0.5">
+    <Foldable open={open} onToggle={() => setOpen(!open)} entries={row.entries}>
+      {thoughtText && (
+        <WorkLine
+          icon={<BrainIcon />}
+          wrap
+          label={<span className="line-clamp-3 text-muted-foreground">思考：{thoughtText}</span>}
+        />
+      )}
+      <WorkLine
+        icon={<EntryIcon item={latest} />}
+        label={<EntryText label={entryLabel(latest)} active={isActive(latest)} />}
+        trailing={<Chevron open={open} />}
+      />
+    </Foldable>
+  );
+}
+
+/** A group's lines as one button over its entries. */
+function Foldable(props: { open: boolean; onToggle: () => void; entries: Item[]; children: ReactNode }) {
+  return (
+    <div className="group/timeline-row relative w-full min-w-0 rounded-md px-0.5 py-0.5 text-left">
       <button
         type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        aria-expanded={props.open}
+        onClick={props.onToggle}
         className="flex w-full cursor-pointer flex-col rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
       >
-        {thoughtText && (
-          <WorkLine
-            icon={<BrainIcon />}
-            wrap
-            label={<span className="line-clamp-3 text-muted-foreground">思考：{thoughtText}</span>}
-          />
-        )}
-        <WorkLine
-          icon={<EntryIcon item={latest} />}
-          label={<EntryText label={entryLabel(latest)} active={isActive(latest)} />}
-          trailing={<Chevron open={open} />}
-        />
+        {props.children}
       </button>
-      {open && <EntryList entries={row.entries} />}
+      {props.open && <EntryList entries={props.entries} />}
     </div>
   );
 }

@@ -1,0 +1,121 @@
+package codex
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"strings"
+	"unicode"
+
+	"google.golang.org/protobuf/proto"
+
+	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+	"github.com/1molchuan/1molchuan-code/server/node/driver"
+	"github.com/1molchuan/1molchuan-code/server/node/driver/rpc"
+)
+
+// app-server has no slash commands. Clients send "/name args" to every
+// agent; the driver turns Codex's own two into their requests and a skill's
+// name into a skill input.
+
+var builtins = []*nodev1.SlashCommand{
+	{Name: "compact", Description: "压缩对话上下文"},
+	{Name: "review", Description: "审阅未提交的改动", ArgumentHint: "<可选的审阅要求>"},
+}
+
+func listSkills(ctx context.Context, peer *rpc.Peer, cwd string) ([]skill, error) {
+	var res skillsListResponse
+	if err := callInto(ctx, peer, "skills/list", skillsListParams{Cwds: []string{cwd}}, &res); err != nil {
+		return nil, err
+	}
+	var out []skill
+	for _, entry := range res.Data {
+		for _, s := range entry.Skills {
+			if s.Enabled && !slices.ContainsFunc(builtins, func(b *nodev1.SlashCommand) bool { return b.Name == s.Name }) {
+				out = append(out, s)
+			}
+		}
+	}
+	return out, nil
+}
+
+// commands lists the builtins, then the skills.
+func commands(skills []skill) []*nodev1.SlashCommand {
+	var list []*nodev1.SlashCommand
+	for _, b := range builtins {
+		list = append(list, proto.Clone(b).(*nodev1.SlashCommand))
+	}
+	for _, s := range skills {
+		list = append(list, &nodev1.SlashCommand{Name: s.Name, Description: skillDescription(s)})
+	}
+	return list
+}
+
+func skillDescription(s skill) string {
+	var short string
+	switch {
+	case s.Interface != nil && s.Interface.ShortDescription != nil:
+		short = *s.Interface.ShortDescription
+	case s.ShortDescription != nil:
+		short = *s.ShortDescription
+	}
+	return cmp.Or(short, s.Description)
+}
+
+// loadSkills learns the skills of the conversation's directory and reports
+// the commands. Without skills/list the client offers Agent.commands.
+func (c *conn) loadSkills() {
+	skills, err := listSkills(context.Background(), c.peer, c.spec.Cwd)
+	if err != nil {
+		return
+	}
+	paths := make(map[string]string, len(skills))
+	for _, s := range skills {
+		paths[s.Name] = s.Path
+	}
+	c.mu.Lock()
+	c.skills = paths
+	c.mu.Unlock()
+	c.emit(driver.Commands{List: commands(skills)})
+}
+
+// slashCommand splits "/name args" into the name and the trimmed args.
+func slashCommand(text string) (name, args string, ok bool) {
+	rest, ok := strings.CutPrefix(text, "/")
+	if !ok {
+		return "", "", false
+	}
+	name, args = rest, ""
+	if i := strings.IndexFunc(rest, unicode.IsSpace); i >= 0 {
+		name, args = rest[:i], strings.TrimSpace(rest[i:])
+	}
+	return name, args, name != ""
+}
+
+// turnRequest is the request that starts the turn the user's text asks for.
+func (c *conn) turnRequest(text string, s driver.Settings) (method string, params any) {
+	name, args, ok := slashCommand(text)
+	switch {
+	case ok && name == "compact":
+		return "thread/compact/start", threadRef{ThreadID: c.threadID}
+	case ok && name == "review":
+		target := reviewTarget{Type: "uncommittedChanges"}
+		if args != "" {
+			target = reviewTarget{Type: "custom", Instructions: args}
+		}
+		return "review/start", reviewStartParams{ThreadID: c.threadID, Target: target}
+	}
+	c.mu.Lock()
+	path, isSkill := c.skills[name]
+	c.mu.Unlock()
+	input := textInput(text)
+	if ok && isSkill {
+		input = []userInput{{Type: "skill", Name: name, Path: path}}
+		if args != "" {
+			input = append(input, textInput(args)...)
+		}
+	}
+	return "turn/start", turnParams(c.threadID, input, s, c.threadModel, c.summary)
+}
+
+func textInput(text string) []userInput { return []userInput{{Type: "text", Text: text}} }

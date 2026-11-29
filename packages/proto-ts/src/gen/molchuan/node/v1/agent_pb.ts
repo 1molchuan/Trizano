@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file molchuan/node/v1/agent.proto.
  */
 export const file_molchuan_node_v1_agent: GenFile = /*@__PURE__*/
-  fileDesc("Chxtb2xjaHVhbi9ub2RlL3YxL2FnZW50LnByb3RvEhBtb2xjaHVhbi5ub2RlLnYxIiQKEUxpc3RBZ2VudHNSZXF1ZXN0Eg8KB3JlZnJlc2gYASABKAgiPQoSTGlzdEFnZW50c1Jlc3BvbnNlEicKBmFnZW50cxgBIAMoCzIXLm1vbGNodWFuLm5vZGUudjEuQWdlbnQi9wIKBUFnZW50EgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEg8KB3ZlcnNpb24YAyABKAkSGgoSdW5hdmFpbGFibGVfcmVhc29uGAQgASgJEiwKBm1vZGVscxgFIAMoCzIcLm1vbGNodWFuLm5vZGUudjEuQWdlbnRNb2RlbBIqCgVtb2RlcxgGIAMoCzIbLm1vbGNodWFuLm5vZGUudjEuQWdlbnRNb2RlEhUKDWRlZmF1bHRfbW9kZWwYByABKAkSFAoMZGVmYXVsdF9tb2RlGAggASgJEi4KB29wdGlvbnMYCSADKAsyHS5tb2xjaHVhbi5ub2RlLnYxLkFnZW50T3B0aW9uEhUKDXN1cHBvcnRzX3BsYW4YCiABKAgSFQoNY3VzdG9tX21vZGVscxgLIAEoCBIPCgd3YXJuaW5nGAwgASgJEjAKDGNhdGFsb2dfdGltZRgNIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAinwEKCkFnZW50TW9kZWwSCgoCaWQYASABKAkSDQoFdGl0bGUYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSEAoIcmVzb2x2ZWQYBCABKAkSLgoHb3B0aW9ucxgFIAMoCzIdLm1vbGNodWFuLm5vZGUudjEuQWdlbnRPcHRpb24SDgoGaGlkZGVuGAYgASgIEg8KB3VwZ3JhZGUYByABKAkiZwoJQWdlbnRNb2RlEgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEhMKC2Rlc2NyaXB0aW9uGAMgASgJEioKBWxldmVsGAQgASgOMhsubW9sY2h1YW4ubm9kZS52MS5Nb2RlTGV2ZWwiwwEKC0FnZW50T3B0aW9uEgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEhMKC2Rlc2NyaXB0aW9uGAMgASgJEioKBHJvbGUYBCABKA4yHC5tb2xjaHVhbi5ub2RlLnYxLk9wdGlvblJvbGUSLwoHY2hvaWNlcxgFIAMoCzIeLm1vbGNodWFuLm5vZGUudjEuT3B0aW9uQ2hvaWNlEhUKDWRlZmF1bHRfdmFsdWUYBiABKAkSEAoIcmVzdGFydHMYByABKAgiPgoMT3B0aW9uQ2hvaWNlEgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEhMKC2Rlc2NyaXB0aW9uGAMgASgJKqMBCglNb2RlTGV2ZWwSGgoWTU9ERV9MRVZFTF9VTlNQRUNJRklFRBAAEhgKFE1PREVfTEVWRUxfUkVBRF9PTkxZEAESEgoOTU9ERV9MRVZFTF9BU0sQAhIbChdNT0RFX0xFVkVMX0FDQ0VQVF9FRElUUxADEhMKD01PREVfTEVWRUxfQVVUTxAEEhoKFk1PREVfTEVWRUxfRlVMTF9BQ0NFU1MQBSp1CgpPcHRpb25Sb2xlEhsKF09QVElPTl9ST0xFX1VOU1BFQ0lGSUVEEAASGQoVT1BUSU9OX1JPTEVfUkVBU09OSU5HEAESFQoRT1BUSU9OX1JPTEVfU1BFRUQQAhIYChRPUFRJT05fUk9MRV9USElOS0lORxADMmcKDEFnZW50U2VydmljZRJXCgpMaXN0QWdlbnRzEiMubW9sY2h1YW4ubm9kZS52MS5MaXN0QWdlbnRzUmVxdWVzdBokLm1vbGNodWFuLm5vZGUudjEuTGlzdEFnZW50c1Jlc3BvbnNlQswBChRjb20ubW9sY2h1YW4ubm9kZS52MUIKQWdlbnRQcm90b1ABWkZnaXRodWIuY29tLzFtb2xjaHVhbi8xbW9sY2h1YW4tY29kZS9zZXJ2ZXIvZ2VuL21vbGNodWFuL25vZGUvdjE7bm9kZXYxogIDTU5YqgIQTW9sY2h1YW4uTm9kZS5WMcoCEE1vbGNodWFuXE5vZGVcVjHiAhxNb2xjaHVhblxOb2RlXFYxXEdQQk1ldGFkYXRh6gISTW9sY2h1YW46Ok5vZGU6OlYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
+  fileDesc("Chxtb2xjaHVhbi9ub2RlL3YxL2FnZW50LnByb3RvEhBtb2xjaHVhbi5ub2RlLnYxIiQKEUxpc3RBZ2VudHNSZXF1ZXN0Eg8KB3JlZnJlc2gYASABKAgiPQoSTGlzdEFnZW50c1Jlc3BvbnNlEicKBmFnZW50cxgBIAMoCzIXLm1vbGNodWFuLm5vZGUudjEuQWdlbnQitwMKBUFnZW50EgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEg8KB3ZlcnNpb24YAyABKAkSGgoSdW5hdmFpbGFibGVfcmVhc29uGAQgASgJEiwKBm1vZGVscxgFIAMoCzIcLm1vbGNodWFuLm5vZGUudjEuQWdlbnRNb2RlbBIqCgVtb2RlcxgGIAMoCzIbLm1vbGNodWFuLm5vZGUudjEuQWdlbnRNb2RlEhUKDWRlZmF1bHRfbW9kZWwYByABKAkSFAoMZGVmYXVsdF9tb2RlGAggASgJEi4KB29wdGlvbnMYCSADKAsyHS5tb2xjaHVhbi5ub2RlLnYxLkFnZW50T3B0aW9uEhUKDXN1cHBvcnRzX3BsYW4YCiABKAgSFQoNY3VzdG9tX21vZGVscxgLIAEoCBIPCgd3YXJuaW5nGAwgASgJEjAKDGNhdGFsb2dfdGltZRgNIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMAoIY29tbWFuZHMYDiADKAsyHi5tb2xjaHVhbi5ub2RlLnYxLlNsYXNoQ29tbWFuZBIMCgRwYXRoGA8gASgJIlkKDFNsYXNoQ29tbWFuZBIMCgRuYW1lGAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJEhUKDWFyZ3VtZW50X2hpbnQYAyABKAkSDwoHYWxpYXNlcxgEIAMoCSKfAQoKQWdlbnRNb2RlbBIKCgJpZBgBIAEoCRINCgV0aXRsZRgCIAEoCRITCgtkZXNjcmlwdGlvbhgDIAEoCRIQCghyZXNvbHZlZBgEIAEoCRIuCgdvcHRpb25zGAUgAygLMh0ubW9sY2h1YW4ubm9kZS52MS5BZ2VudE9wdGlvbhIOCgZoaWRkZW4YBiABKAgSDwoHdXBncmFkZRgHIAEoCSJnCglBZ2VudE1vZGUSCgoCaWQYASABKAkSDQoFdGl0bGUYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSKgoFbGV2ZWwYBCABKA4yGy5tb2xjaHVhbi5ub2RlLnYxLk1vZGVMZXZlbCLDAQoLQWdlbnRPcHRpb24SCgoCaWQYASABKAkSDQoFdGl0bGUYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSKgoEcm9sZRgEIAEoDjIcLm1vbGNodWFuLm5vZGUudjEuT3B0aW9uUm9sZRIvCgdjaG9pY2VzGAUgAygLMh4ubW9sY2h1YW4ubm9kZS52MS5PcHRpb25DaG9pY2USFQoNZGVmYXVsdF92YWx1ZRgGIAEoCRIQCghyZXN0YXJ0cxgHIAEoCCI+CgxPcHRpb25DaG9pY2USCgoCaWQYASABKAkSDQoFdGl0bGUYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkqowEKCU1vZGVMZXZlbBIaChZNT0RFX0xFVkVMX1VOU1BFQ0lGSUVEEAASGAoUTU9ERV9MRVZFTF9SRUFEX09OTFkQARISCg5NT0RFX0xFVkVMX0FTSxACEhsKF01PREVfTEVWRUxfQUNDRVBUX0VESVRTEAMSEwoPTU9ERV9MRVZFTF9BVVRPEAQSGgoWTU9ERV9MRVZFTF9GVUxMX0FDQ0VTUxAFKnUKCk9wdGlvblJvbGUSGwoXT1BUSU9OX1JPTEVfVU5TUEVDSUZJRUQQABIZChVPUFRJT05fUk9MRV9SRUFTT05JTkcQARIVChFPUFRJT05fUk9MRV9TUEVFRBACEhgKFE9QVElPTl9ST0xFX1RISU5LSU5HEAMyZwoMQWdlbnRTZXJ2aWNlElcKCkxpc3RBZ2VudHMSIy5tb2xjaHVhbi5ub2RlLnYxLkxpc3RBZ2VudHNSZXF1ZXN0GiQubW9sY2h1YW4ubm9kZS52MS5MaXN0QWdlbnRzUmVzcG9uc2VCzAEKFGNvbS5tb2xjaHVhbi5ub2RlLnYxQgpBZ2VudFByb3RvUAFaRmdpdGh1Yi5jb20vMW1vbGNodWFuLzFtb2xjaHVhbi1jb2RlL3NlcnZlci9nZW4vbW9sY2h1YW4vbm9kZS92MTtub2RldjGiAgNNTliqAhBNb2xjaHVhbi5Ob2RlLlYxygIQTW9sY2h1YW5cTm9kZVxWMeICHE1vbGNodWFuXE5vZGVcVjFcR1BCTWV0YWRhdGHqAhJNb2xjaHVhbjo6Tm9kZTo6VjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message molchuan.node.v1.ListAgentsRequest
@@ -134,6 +134,23 @@ export type Agent = Message<"molchuan.node.v1.Agent"> & {
    * @generated from field: google.protobuf.Timestamp catalog_time = 13;
    */
   catalogTime?: Timestamp | undefined;
+
+  /**
+   * Slash commands of a conversation outside any workspace, as probed. A
+   * session's own list (GetSessionViewResponse.commands), which adds the
+   * workspace's commands, replaces it once the session told it.
+   *
+   * @generated from field: repeated molchuan.node.v1.SlashCommand commands = 14;
+   */
+  commands: SlashCommand[];
+
+  /**
+   * Absolute path of the executable the node runs for this agent; empty when
+   * it is not installed.
+   *
+   * @generated from field: string path = 15;
+   */
+  path: string;
 };
 
 /**
@@ -142,6 +159,42 @@ export type Agent = Message<"molchuan.node.v1.Agent"> & {
  */
 export const AgentSchema: GenMessage<Agent> = /*@__PURE__*/
   messageDesc(file_molchuan_node_v1_agent, 2);
+
+/**
+ * @generated from message molchuan.node.v1.SlashCommand
+ */
+export type SlashCommand = Message<"molchuan.node.v1.SlashCommand"> & {
+  /**
+   * Without the slash, e.g. "compact".
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string description = 2;
+   */
+  description: string;
+
+  /**
+   * What may follow the name, e.g. "<optional custom summarization instructions>".
+   *
+   * @generated from field: string argument_hint = 3;
+   */
+  argumentHint: string;
+
+  /**
+   * @generated from field: repeated string aliases = 4;
+   */
+  aliases: string[];
+};
+
+/**
+ * Describes the message molchuan.node.v1.SlashCommand.
+ * Use `create(SlashCommandSchema)` to create a new message.
+ */
+export const SlashCommandSchema: GenMessage<SlashCommand> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_agent, 3);
 
 /**
  * @generated from message molchuan.node.v1.AgentModel
@@ -197,7 +250,7 @@ export type AgentModel = Message<"molchuan.node.v1.AgentModel"> & {
  * Use `create(AgentModelSchema)` to create a new message.
  */
 export const AgentModelSchema: GenMessage<AgentModel> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_agent, 3);
+  messageDesc(file_molchuan_node_v1_agent, 4);
 
 /**
  * AgentMode is how much the agent may do without asking, e.g. "default" or "full-access".
@@ -233,7 +286,7 @@ export type AgentMode = Message<"molchuan.node.v1.AgentMode"> & {
  * Use `create(AgentModeSchema)` to create a new message.
  */
 export const AgentModeSchema: GenMessage<AgentMode> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_agent, 4);
+  messageDesc(file_molchuan_node_v1_agent, 5);
 
 /**
  * AgentOption is one setting a session may choose besides model and mode.
@@ -291,7 +344,7 @@ export type AgentOption = Message<"molchuan.node.v1.AgentOption"> & {
  * Use `create(AgentOptionSchema)` to create a new message.
  */
 export const AgentOptionSchema: GenMessage<AgentOption> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_agent, 5);
+  messageDesc(file_molchuan_node_v1_agent, 6);
 
 /**
  * @generated from message molchuan.node.v1.OptionChoice
@@ -318,7 +371,7 @@ export type OptionChoice = Message<"molchuan.node.v1.OptionChoice"> & {
  * Use `create(OptionChoiceSchema)` to create a new message.
  */
 export const OptionChoiceSchema: GenMessage<OptionChoice> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_agent, 6);
+  messageDesc(file_molchuan_node_v1_agent, 7);
 
 /**
  * @generated from enum molchuan.node.v1.ModeLevel

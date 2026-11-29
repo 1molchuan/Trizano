@@ -5,6 +5,7 @@ package molchuan.node.v1;
 import "molchuan/node/v1/agent.proto";
 import "molchuan/node/v1/item.proto";
 import "molchuan/node/v1/session.proto";
+import "molchuan/node/v1/system.proto";
 import "molchuan/node/v1/terminal.proto";
 import "molchuan/node/v1/workspace.proto";
 
@@ -38,6 +39,9 @@ message Event {
     AgentsChanged agents = 17;
     TerminalChanged terminal = 18;
     TerminalRemoved terminal_removed = 19;
+    TaskChanged task = 20;
+    SessionCommandsChanged commands = 21;
+    SettingsChanged settings = 22;
   }
 }
 
@@ -95,4 +99,21 @@ message ItemDelta {
   uint64 rev = 2;
   string item = 3;
   string text = 4;
+}
+
+// TaskChanged carries a task after it started or changed. Tasks go with
+// their session: SessionRemoved removes them too.
+message TaskChanged {
+  Task task = 1;
+}
+
+// SessionCommandsChanged carries a conversation's slash commands once its
+// agent told them or they changed.
+message SessionCommandsChanged {
+  string session = 1;
+  repeated SlashCommand commands = 2;
+}
+
+message SettingsChanged {
+  NodeSettings settings = 1;
 }
