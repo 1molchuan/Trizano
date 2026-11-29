@@ -394,13 +394,14 @@ func (m *Manager) Delete(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
+	// Out of the map first, so Close cannot stop it a second time.
+	m.mu.Lock()
+	delete(m.sessions, s.id)
+	m.mu.Unlock()
 	s.stop()
 	if err := m.store.DeleteSession(s.id); err != nil {
 		return err
 	}
-	m.mu.Lock()
-	delete(m.sessions, s.id)
-	m.mu.Unlock()
 	m.publish(&nodev1.Event{Kind: &nodev1.Event_SessionRemoved{SessionRemoved: &nodev1.SessionRemoved{Name: name}}})
 	return nil
 }
