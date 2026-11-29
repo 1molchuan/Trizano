@@ -46,9 +46,11 @@ export function PickerFooter({
         </Hint>
       ))}
       {warning && (
-        <span className="ms-auto flex min-w-0 items-center gap-1 text-warning-foreground text-xs">
-          <TriangleAlertIcon className="size-3.5 shrink-0" />
-          <span className="truncate">{warning}</span>
+        <span className="ms-auto flex min-w-0 items-start gap-1 text-warning-foreground text-xs">
+          <TriangleAlertIcon className="mt-px size-3.5 shrink-0" />
+          <span className="line-clamp-3 select-text break-words" title={warning}>
+            {warning}
+          </span>
         </span>
       )}
     </div>

@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 
 	"github.com/1molchuan/1molchuan-code/server/node"
@@ -30,7 +31,11 @@ func main() {
 		fail(err)
 	}
 	if *root != "" {
-		layout.Root = *root
+		// Absolute, since agents are given paths under it and the hub passes
+		// one relative to the ssh login's home.
+		if layout.Root, err = filepath.Abs(*root); err != nil {
+			fail(err)
+		}
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()

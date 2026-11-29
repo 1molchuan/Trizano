@@ -217,7 +217,7 @@ function PickerBody({
             onPick={pick}
             onKeyDown={onSearchKey}
             searchRef={searchRef}
-            empty={agent.models.length === 0 ? "这个智能体还没报告模型（正在探测…）" : "没有匹配的模型"}
+            empty={agent.models.length > 0 ? "没有匹配的模型" : agent.warning ? "没能读到模型列表，原因见下方" : "这个智能体还没报告模型（正在探测…）"}
           />
         </div>
         <div

@@ -182,3 +182,17 @@ func TestNewUUID(t *testing.T) {
 		t.Fatalf("uuid %s", id)
 	}
 }
+
+func TestRoot(t *testing.T) {
+	defer func(was bool) { asRoot = was }(asRoot)
+	asRoot = true
+	spec := driver.Spec{Settings: driver.Settings{Model: "default", Mode: "default"}}
+	if got := strings.Join(args(spec, "S"), " "); strings.Contains(got, "skip-permissions") {
+		t.Errorf("root args %s", got)
+	}
+	for _, m := range modes(true) {
+		if m.Id == "bypassPermissions" {
+			t.Error("root offers bypassPermissions")
+		}
+	}
+}

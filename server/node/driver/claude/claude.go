@@ -77,10 +77,12 @@ func args(spec driver.Spec, session string) []string {
 		"--include-partial-messages",
 		// -p hides thinking unless a display is asked for.
 		"--thinking-display", "summarized",
-		// Lets the conversation switch to bypassPermissions later.
-		"--allow-dangerously-skip-permissions",
-		"--model", s.Model,
 	}
+	if !asRoot {
+		// Lets the conversation switch to bypassPermissions later.
+		out = append(out, "--allow-dangerously-skip-permissions")
+	}
+	out = append(out, "--model", s.Model)
 	if effort := s.Options[optEffort]; effort != "" && effort != "default" {
 		out = append(out, "--effort", effort)
 	}

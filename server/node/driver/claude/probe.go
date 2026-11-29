@@ -23,6 +23,9 @@ var probeArgs = []string{
 	"--permission-prompt-tool=stdio",
 	"--no-session-persistence",
 	"--settings", `{"disableAllHooks":true}`,
+	// Not the settings' defaultMode: bypassPermissions there makes the CLI
+	// exit when run by root.
+	"--permission-mode", "default",
 }
 
 // Probe reads the models from initialize and their effort defaults from

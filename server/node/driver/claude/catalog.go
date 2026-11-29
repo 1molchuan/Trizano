@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"os"
 	"slices"
 	"strings"
 
@@ -115,11 +116,16 @@ func modes(auto bool) []*nodev1.AgentMode {
 	if auto {
 		out = append(out, &nodev1.AgentMode{Id: "auto", Title: "自动审批", Description: "由分类器判断是否放行", Level: nodev1.ModeLevel_MODE_LEVEL_AUTO})
 	}
-	return append(out,
-		&nodev1.AgentMode{Id: "dontAsk", Title: "不询问（未授权即拒绝）", Description: "没有预先允许的操作一律拒绝", Level: nodev1.ModeLevel_MODE_LEVEL_READ_ONLY},
-		&nodev1.AgentMode{Id: "bypassPermissions", Title: "完全放行", Description: "不再询问", Level: nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS},
-	)
+	out = append(out, &nodev1.AgentMode{Id: "dontAsk", Title: "不询问（未授权即拒绝）", Description: "没有预先允许的操作一律拒绝", Level: nodev1.ModeLevel_MODE_LEVEL_READ_ONLY})
+	if asRoot {
+		return out
+	}
+	return append(out, &nodev1.AgentMode{Id: "bypassPermissions", Title: "完全放行", Description: "不再询问", Level: nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS})
 }
+
+// asRoot tells whether the node runs as root, for whom Claude Code refuses
+// to skip permission checks: the flag that allows it makes the CLI exit.
+var asRoot = os.Geteuid() == 0
 
 // prettyModel names a model id as Claude's own picker does:
 // claude-opus-5-5 is Opus 5.5, claude-haiku-4-5-20251001 is Haiku 4.5.
