@@ -1,5 +1,6 @@
 package top.onemolchuan.code.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -10,17 +11,25 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -29,15 +38,20 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,7 +69,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.mikepenz.markdown.m3.Markdown
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import molchuan.node.v1.Attachment
@@ -63,6 +76,7 @@ import molchuan.node.v1.FileChangeKind
 import molchuan.node.v1.Item
 import molchuan.node.v1.NoticeLevel
 import molchuan.node.v1.Prompt
+import molchuan.node.v1.PromptKind
 import molchuan.node.v1.PromptOption
 import molchuan.node.v1.PromptOptionKind
 import molchuan.node.v1.PromptState
@@ -77,9 +91,43 @@ import molchuan.node.v1.WatchCallback
 import molchuan.node.v1.WatchOutcome
 import top.onemolchuan.code.net.Hub
 
+/** Groups consecutive tool calls into one collapsible block while keeping other items individual. */
+sealed interface TimelineEntry {
+    val key: String
+
+    data class Single(val item: Item) : TimelineEntry {
+        override val key: String get() = item.id
+    }
+
+    data class Tools(val items: List<Item>) : TimelineEntry {
+        override val key: String get() = "tools:${items.first().id}"
+    }
+}
+
+fun groupTimelineEntries(items: List<Item>): List<TimelineEntry> {
+    val out = ArrayList<TimelineEntry>(items.size)
+    val toolBuf = ArrayList<Item>()
+    fun flush() {
+        if (toolBuf.isNotEmpty()) {
+            out += TimelineEntry.Tools(toolBuf.toList())
+            toolBuf.clear()
+        }
+    }
+    for (it in items) {
+        if (it.bodyCase == Item.BodyCase.TOOL) {
+            toolBuf += it
+        } else {
+            flush()
+            out += TimelineEntry.Single(it)
+        }
+    }
+    flush()
+    return out
+}
+
 /**
- * One entry of a session's timeline. answer replies to a pending prompt,
- * with one answer per question for prompts that ask questions.
+ * One entry of a session's timeline. [answer] replies to a pending prompt,
+ * with per-question answers and optional freeform feedback text (e.g. plan revision notes).
  */
 @Composable
 fun TimelineItem(
@@ -87,16 +135,21 @@ fun TimelineItem(
     nodeId: String,
     item: Item,
     onOpenSession: ((targetNodeId: String, targetSession: String) -> Unit)? = null,
-    answer: (Item, PromptOption, List<List<String>>) -> Unit,
+    onInspectTool: ((ToolCall) -> Unit)? = null,
+    answer: (Item, PromptOption, List<List<String>>, String) -> Unit,
 ) {
     when (item.bodyCase) {
         Item.BodyCase.USER -> UserBubble(hub, nodeId, item.user, onOpenSession)
-        Item.BodyCase.TEXT -> Markdown(item.text.text, modifier = Modifier.fillMaxWidth())
+        Item.BodyCase.TEXT -> StreamingMd(
+            text = item.text.text,
+            streaming = item.text.streaming,
+            modifier = Modifier.fillMaxWidth(),
+        )
         Item.BodyCase.REASONING -> Disclosure("思考", item.reasoning.streaming) {
             Text(item.reasoning.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Item.BodyCase.TOOL -> ToolCard(item.tool)
-        Item.BodyCase.PROMPT -> PromptCard(item.prompt) { option, answers -> answer(item, option, answers) }
+        Item.BodyCase.TOOL -> ToolGroupCard(listOf(item.tool), onInspect = onInspectTool ?: {})
+        Item.BodyCase.PROMPT -> PromptCard(item.prompt) { option, answers, feedback -> answer(item, option, answers, feedback) }
         Item.BodyCase.TODOS -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             for (todo in item.todos.todosList) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -119,6 +172,211 @@ fun TimelineItem(
         }
         Item.BodyCase.TURN_END -> TurnEndLine(item.turnEnd)
         else -> {}
+    }
+}
+
+/**
+ * Collapsible card for 1 or more consecutive tool calls; auto-expands while any tool is running,
+ * and opens a full bottom-sheet detail inspector on tap.
+ */
+@Composable
+fun ToolGroupCard(tools: List<ToolCall>, onInspect: (ToolCall) -> Unit) {
+    if (tools.isEmpty()) return
+    if (tools.size == 1) {
+        SingleToolRow(tools.first(), onClick = { onInspect(tools.first()) })
+        return
+    }
+    val hasRunning = tools.any { it.status == ToolStatus.TOOL_STATUS_RUNNING }
+    val hasFailed = tools.any { it.status == ToolStatus.TOOL_STATUS_FAILED }
+    var open by rememberSaveable(tools.first().name, tools.size) { mutableStateOf(hasRunning) }
+    LaunchedEffect(hasRunning) {
+        if (hasRunning) open = true
+    }
+    val (adds, dels) = remember(tools) { sumToolDiffStats(tools) }
+    val extra = LocalExtra.current
+    val shape = RoundedCornerShape(12.dp)
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .animateContentSize(),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable { open = !open }
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            when {
+                hasRunning -> CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
+                hasFailed -> Icon(Icons.Filled.Close, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.error)
+                else -> Icon(Icons.Filled.Check, null, Modifier.size(14.dp), tint = extra.success)
+            }
+            Text(
+                "${tools.size} 次工具调用",
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+            )
+            if (adds > 0 || dels > 0) {
+                DiffStatBadge(adds, dels)
+            }
+            Icon(
+                if (open) Icons.Filled.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (open) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Column(Modifier.padding(vertical = 4.dp)) {
+                for (tool in tools) {
+                    CompactToolRow(tool, onClick = { onInspect(tool) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SingleToolRow(tool: ToolCall, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .background(MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        CompactToolRow(tool, onClick = onClick)
+    }
+}
+
+@Composable
+private fun CompactToolRow(tool: ToolCall, onClick: () -> Unit) {
+    val extra = LocalExtra.current
+    val (adds, dels) = remember(tool) { sumToolDiffStats(listOf(tool)) }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        when (tool.status) {
+            ToolStatus.TOOL_STATUS_RUNNING -> CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
+            ToolStatus.TOOL_STATUS_COMPLETED -> Icon(Icons.Filled.Check, null, Modifier.size(14.dp), tint = extra.success)
+            ToolStatus.TOOL_STATUS_FAILED -> Icon(Icons.Filled.Close, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.error)
+            else -> Icon(Icons.Filled.Warning, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text(
+            tool.title.ifBlank { tool.name },
+            Modifier.weight(1f),
+            style = Mono,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (adds > 0 || dels > 0) {
+            DiffStatBadge(adds, dels)
+        }
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = "查看详情",
+            modifier = Modifier.size(15.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun DiffStatBadge(adds: Int, dels: Int) {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (adds > 0) Text("+$adds", style = MaterialTheme.typography.labelSmall, color = LocalExtra.current.success)
+        if (dels > 0) Text("-$dels", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+    }
+}
+
+private fun sumToolDiffStats(tools: List<ToolCall>): Pair<Int, Int> {
+    var adds = 0
+    var dels = 0
+    for (tool in tools) {
+        for (change in tool.fileChanges.changesList) {
+            for (line in change.unifiedDiff.lineSequence()) {
+                when {
+                    line.startsWith("+") && !line.startsWith("+++") -> adds++
+                    line.startsWith("-") && !line.startsWith("---") -> dels++
+                }
+            }
+        }
+    }
+    return adds to dels
+}
+
+/** Lazy bottom sheet showing full shell command, colored diffs, input, and output for a tool call. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ToolDetailSheet(tool: ToolCall, onDismiss: () -> Unit) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    tool.title.ifBlank { tool.name },
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (tool.hasShell() && tool.shell.command.isNotBlank()) {
+                CodeBlockCard(language = "bash", code = tool.shell.command, wrap = true)
+            }
+            for (change in tool.fileChanges.changesList) {
+                val label = when (change.kind) {
+                    FileChangeKind.FILE_CHANGE_KIND_ADD -> "新增"
+                    FileChangeKind.FILE_CHANGE_KIND_DELETE -> "删除"
+                    else -> "修改"
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("$label ${change.path}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    if (change.unifiedDiff.isNotBlank()) {
+                        Diff(change.unifiedDiff)
+                    }
+                }
+            }
+            if (tool.hasInput() && tool.input.fieldsCount > 0 && !tool.hasShell() && tool.fileChanges.changesCount == 0) {
+                val inputText = tool.input.fieldsMap.entries.joinToString("\n") { (k, v) ->
+                    val rendered = when (v.kindCase) {
+                        com.google.protobuf.Value.KindCase.STRING_VALUE -> v.stringValue
+                        com.google.protobuf.Value.KindCase.NUMBER_VALUE -> v.numberValue.toString()
+                        com.google.protobuf.Value.KindCase.BOOL_VALUE -> v.boolValue.toString()
+                        com.google.protobuf.Value.KindCase.NULL_VALUE -> "null"
+                        else -> v.toString().trim()
+                    }
+                    "$k: $rendered"
+                }
+                CodeBlockCard(language = "input", code = inputText.take(6_000), wrap = true)
+            }
+            if (tool.output.isNotEmpty()) {
+                Text("输出", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                CodeBlockCard(language = "output", code = tool.output.takeLast(12_000))
+            }
+            Spacer(Modifier.height(12.dp))
+        }
     }
 }
 
@@ -356,58 +614,16 @@ private fun Disclosure(label: String, busy: Boolean, content: @Composable () -> 
 }
 
 @Composable
-private fun ToolCard(tool: ToolCall) {
-    var open by rememberSaveable { mutableStateOf(false) }
-    val extra = LocalExtra.current
-    Column(
-        Modifier.fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
-            .animateContentSize(),
-    ) {
-        Row(
-            Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 12.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            when (tool.status) {
-                ToolStatus.TOOL_STATUS_RUNNING -> CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
-                ToolStatus.TOOL_STATUS_COMPLETED -> Icon(Icons.Filled.Check, null, Modifier.size(14.dp), tint = extra.success)
-                ToolStatus.TOOL_STATUS_FAILED -> Icon(Icons.Filled.Close, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.error)
-                else -> Icon(Icons.Filled.Warning, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Text(tool.title.ifBlank { tool.name }, Modifier.weight(1f), style = Mono, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Icon(if (open) Icons.Filled.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (open) {
-            Column(
-                Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp)).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (tool.hasShell()) Text("$ ${tool.shell.command}", style = Mono)
-                for (change in tool.fileChanges.changesList) {
-                    Text(
-                        "${mapOf(FileChangeKind.FILE_CHANGE_KIND_ADD to "新增", FileChangeKind.FILE_CHANGE_KIND_DELETE to "删除").getOrDefault(change.kind, "修改")} ${change.path}",
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                    Diff(change.unifiedDiff)
-                }
-                if (tool.output.isNotEmpty()) {
-                    Text(
-                        tool.output.takeLast(8_000),
-                        Modifier.heightIn(max = 320.dp).horizontalScroll(rememberScrollState()),
-                        style = Mono,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun Diff(diff: String) {
     val extra = LocalExtra.current
-    Column(Modifier.horizontalScroll(rememberScrollState())) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .horizontalScroll(rememberScrollState())
+            .padding(8.dp),
+    ) {
         for (line in diff.lines().take(400)) {
             val bg = when {
                 line.startsWith("+") && !line.startsWith("+++") -> extra.diffAdd
@@ -420,31 +636,201 @@ private fun Diff(diff: String) {
 }
 
 @Composable
-private fun PromptCard(prompt: Prompt, answer: (PromptOption, List<List<String>>) -> Unit) {
+private fun PromptCard(prompt: Prompt, answer: (PromptOption, List<List<String>>, String) -> Unit) {
     val pending = prompt.state == PromptState.PROMPT_STATE_PENDING
+    val shape = RoundedCornerShape(14.dp)
     Column(
         Modifier.fillMaxWidth()
-            .border(1.dp, if (pending) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .border(1.dp, if (pending) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, shape)
+            .background(MaterialTheme.colorScheme.surfaceContainer, shape)
+            .padding(14.dp)
+            .animateContentSize(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(prompt.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        if (prompt.body.isNotBlank()) Markdown(prompt.body, modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp))
-        when {
-            pending && prompt.questionsCount > 0 -> QuestionForm(prompt, answer)
-            pending -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (option in prompt.optionsList) {
-                    when (option.kind) {
-                        PromptOptionKind.PROMPT_OPTION_KIND_ALLOW_ONCE -> Button(onClick = { answer(option, emptyList()) }) { Text(option.label) }
-                        PromptOptionKind.PROMPT_OPTION_KIND_DENY -> OutlinedButton(onClick = { answer(option, emptyList()) }) { Text(option.label) }
-                        else -> FilledTonalButton(onClick = { answer(option, emptyList()) }) { Text(option.label) }
-                    }
-                }
+        if (prompt.body.isNotBlank()) {
+            Box(Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
+                StreamingMd(prompt.body, streaming = false, modifier = Modifier.fillMaxWidth())
             }
+        }
+        when {
+            pending && prompt.questionsCount > 0 -> QuestionForm(prompt) { opt, ans -> answer(opt, ans, "") }
+            pending && prompt.kind == PromptKind.PROMPT_KIND_PLAN -> PlanApprovalForm(prompt, answer)
+            pending -> ApprovalActions(prompt) { opt -> answer(opt, emptyList(), "") }
             else -> {
                 val chosen = prompt.optionsList.firstOrNull { it.id == prompt.answerOption }?.label ?: prompt.answerText
                 Muted(if (prompt.state == PromptState.PROMPT_STATE_CANCELED) "已取消" else "已回应：$chosen")
+                if (prompt.answerText.isNotBlank() && prompt.answerText != chosen) {
+                    Muted("反馈：${prompt.answerText}")
+                }
                 for (q in prompt.questionsList.filter { it.answerCount > 0 }) Muted("${q.question}  ${q.answerList.joinToString("、")}")
+            }
+        }
+    }
+}
+
+/**
+ * Plan approval card with a feedback input field: typing revision notes dynamically switches
+ * the secondary button to "要求修改…" and submits the note into AnswerPromptRequest.text.
+ */
+@Composable
+private fun PlanApprovalForm(
+    prompt: Prompt,
+    answer: (PromptOption, List<List<String>>, String) -> Unit,
+) {
+    var feedback by remember(prompt.title, prompt.body) { mutableStateOf("") }
+    var moreOpen by remember { mutableStateOf(false) }
+    val allowOnce = prompt.optionsList.firstOrNull { it.kind == PromptOptionKind.PROMPT_OPTION_KIND_ALLOW_ONCE }
+        ?: prompt.optionsList.firstOrNull { it.kind != PromptOptionKind.PROMPT_OPTION_KIND_DENY }
+    val deny = prompt.optionsList.firstOrNull { it.kind == PromptOptionKind.PROMPT_OPTION_KIND_DENY }
+    val extraAllows = prompt.optionsList.filter { it != allowOnce && it != deny }
+
+    OutlinedTextField(
+        value = feedback,
+        onValueChange = { feedback = it },
+        placeholder = { Text("计划反馈（选填，填写后可要求智能体按意见修改）") },
+        minLines = 1,
+        maxLines = 3,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (deny != null) {
+            OutlinedButton(
+                onClick = { answer(deny, emptyList(), feedback.trim()) },
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(if (feedback.isNotBlank()) "要求修改…" else deny.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (allowOnce != null) {
+            SplitPrimaryButton(
+                label = allowOnce.label,
+                hasMore = extraAllows.isNotEmpty(),
+                moreOpen = moreOpen,
+                onPrimary = { answer(allowOnce, emptyList(), feedback.trim()) },
+                onToggleMore = { moreOpen = !moreOpen },
+                modifier = Modifier.weight(1.2f),
+            )
+        }
+    }
+    AnimatedVisibility(visible = moreOpen && extraAllows.isNotEmpty()) {
+        MoreChoicesCard(extraAllows) { opt -> answer(opt, emptyList(), feedback.trim()) }
+    }
+}
+
+/**
+ * Split approval controls keeping lasting "always allow" grants off the primary mistap path:
+ * [Deny]  [Allow Once | ▾]  -> expands [MoreChoicesCard] below.
+ */
+@Composable
+private fun ApprovalActions(prompt: Prompt, onPick: (PromptOption) -> Unit) {
+    val allowOnce = prompt.optionsList.firstOrNull { it.kind == PromptOptionKind.PROMPT_OPTION_KIND_ALLOW_ONCE }
+    val deny = prompt.optionsList.firstOrNull { it.kind == PromptOptionKind.PROMPT_OPTION_KIND_DENY }
+    val more = prompt.optionsList.filter { it != allowOnce && it != deny }
+    var moreOpen by remember { mutableStateOf(false) }
+
+    if (allowOnce != null && (deny != null || more.isNotEmpty())) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (deny != null) {
+                OutlinedButton(
+                    onClick = { onPick(deny) },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(deny.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            SplitPrimaryButton(
+                label = allowOnce.label,
+                hasMore = more.isNotEmpty(),
+                moreOpen = moreOpen,
+                onPrimary = { onPick(allowOnce) },
+                onToggleMore = { moreOpen = !moreOpen },
+                modifier = Modifier.weight(1.25f),
+            )
+        }
+        AnimatedVisibility(visible = moreOpen && more.isNotEmpty()) {
+            MoreChoicesCard(more, onPick)
+        }
+        return
+    }
+
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (option in prompt.optionsList) {
+            when (option.kind) {
+                PromptOptionKind.PROMPT_OPTION_KIND_ALLOW_ONCE -> Button(onClick = { onPick(option) }) { Text(option.label) }
+                PromptOptionKind.PROMPT_OPTION_KIND_DENY -> OutlinedButton(onClick = { onPick(option) }) { Text(option.label) }
+                else -> FilledTonalButton(onClick = { onPick(option) }) { Text(option.label) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SplitPrimaryButton(
+    label: String,
+    hasMore: Boolean,
+    moreOpen: Boolean,
+    onPrimary: () -> Unit,
+    onToggleMore: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (!hasMore) {
+        Button(onClick = onPrimary, modifier = modifier) {
+            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        return
+    }
+    Row(modifier = modifier.height(40.dp)) {
+        Button(
+            onClick = onPrimary,
+            shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 2.dp, bottomEnd = 2.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+        ) {
+            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.width(1.5.dp))
+        Button(
+            onClick = onToggleMore,
+            shape = RoundedCornerShape(topStart = 2.dp, bottomStart = 2.dp, topEnd = 20.dp, bottomEnd = 20.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (moreOpen) MaterialTheme.colorScheme.primary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.primary,
+            ),
+            modifier = Modifier.width(38.dp).fillMaxHeight(),
+        ) {
+            Icon(Icons.Filled.ArrowDropDown, contentDescription = "更多选项", modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+@Composable
+private fun MoreChoicesCard(options: List<PromptOption>, onPick: (PromptOption) -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text("持久授权或更多方式", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        for (option in options) {
+            FilledTonalButton(
+                onClick = { onPick(option) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(option.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

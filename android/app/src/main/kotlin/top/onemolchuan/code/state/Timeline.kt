@@ -5,9 +5,10 @@ import molchuan.node.v1.Item
 import molchuan.node.v1.ItemDelta
 import molchuan.node.v1.ItemsChanged
 import molchuan.node.v1.Session
+import molchuan.node.v1.SlashCommand
 
-/** An opened session's items at revision rev. */
-data class Timeline(val rev: Long, val items: List<Item>)
+/** An opened session's items and reported slash commands at revision rev. */
+data class Timeline(val rev: Long, val items: List<Item>, val commands: List<SlashCommand> = emptyList())
 
 /** The outcome of applying a timeline event: the next timeline, or what to do instead. */
 sealed interface Step {
@@ -27,11 +28,11 @@ fun Timeline.apply(ev: ItemsChanged): Step = position(ev.rev) ?: run {
         val i = items.indexOfFirst { it.id == item.id }
         if (i == -1) items += item else items[i] = item
     }
-    Step.Next(Timeline(ev.rev, items))
+    Step.Next(Timeline(ev.rev, items, commands))
 }
 
 fun Timeline.apply(ev: ItemDelta): Step = position(ev.rev)
-    ?: Step.Next(Timeline(ev.rev, items.map { if (it.id == ev.item) it.appended(ev.text) else it }))
+    ?: Step.Next(Timeline(ev.rev, items.map { if (it.id == ev.item) it.appended(ev.text) else it }, commands))
 
 private fun Timeline.position(rev: Long): Step? = when {
     rev <= this.rev -> Step.Stale

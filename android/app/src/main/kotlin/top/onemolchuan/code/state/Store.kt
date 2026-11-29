@@ -149,7 +149,7 @@ class Store(private val hub: Hub) {
         val view = hub.node(nodeId).sessions.getSessionView(getSessionViewRequest { name = sessionName }).getOrThrow()
         _state.update { s ->
             s.copy(
-                timelines = s.timelines + (timelineKey(nodeId, sessionName) to Timeline(view.session.rev, view.itemsList)),
+                timelines = s.timelines + (timelineKey(nodeId, sessionName) to Timeline(view.session.rev, view.itemsList, view.commandsList)),
                 nodes = s.nodes.withSession(nodeId, view.session),
             )
         }

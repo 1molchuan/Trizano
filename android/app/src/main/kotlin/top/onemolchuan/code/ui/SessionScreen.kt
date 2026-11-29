@@ -5,10 +5,12 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -30,6 +33,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -40,6 +44,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -50,12 +56,14 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -77,8 +85,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.connectrpc.getOrThrow
@@ -89,13 +100,22 @@ import kotlinx.coroutines.withContext
 import molchuan.hub.v1.NodeState
 import molchuan.hub.v1.handoffSessionRequest
 import molchuan.node.v1.ContextUsage
+import molchuan.node.v1.QueuedMessage
+import molchuan.node.v1.SendMode
 import molchuan.node.v1.Session
 import molchuan.node.v1.SessionState
+import molchuan.node.v1.Skill
+import molchuan.node.v1.SlashCommand
+import molchuan.node.v1.ToolCall
 import molchuan.node.v1.answerPromptRequest
+import molchuan.node.v1.deleteQueuedMessageRequest
 import molchuan.node.v1.deleteSessionRequest
+import molchuan.node.v1.forkSessionRequest
 import molchuan.node.v1.interruptRequest
+import molchuan.node.v1.listSkillsRequest
 import molchuan.node.v1.questionAnswer
 import molchuan.node.v1.sendMessageRequest
+import molchuan.node.v1.updateQueuedMessageRequest
 import molchuan.node.v1.updateSessionRequest
 import top.onemolchuan.code.net.Hub
 import top.onemolchuan.code.net.UploadedAttachment
@@ -106,6 +126,44 @@ import top.onemolchuan.code.state.timelineKey
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 
+/** One slash command or discovered cross-agent SKILL.md entry for the Composer `/` menu. */
+data class SlashMenuItem(
+    val name: String,
+    val description: String = "",
+    val argumentHint: String = "",
+)
+
+/** Extracts the active `/prefix` query when the draft starts with `/` and has no whitespace yet. */
+internal fun slashQueryOf(text: String): String? {
+    if (!text.startsWith("/")) return null
+    if (text.any { it.isWhitespace() }) return null
+    return text.substring(1)
+}
+
+internal fun mergeSlashMenuItems(
+    sessionCommands: List<SlashCommand>,
+    agentCommands: List<SlashCommand>,
+    skills: List<Skill>,
+): List<SlashMenuItem> {
+    val seen = HashSet<String>()
+    val out = ArrayList<SlashMenuItem>()
+    fun addCmd(c: SlashCommand) {
+        if (seen.add(c.name.lowercase())) {
+            out += SlashMenuItem(c.name, c.description, c.argumentHint)
+        }
+    }
+    sessionCommands.forEach(::addCmd)
+    agentCommands.forEach(::addCmd)
+    for (sk in skills) {
+        if (seen.add(sk.name.lowercase())) {
+            val tag = if (sk.source == "workspace") "[工作区 Skill]" else "[全局 Skill]"
+            val desc = if (sk.description.isNotBlank()) "$tag ${sk.description}" else tag
+            out += SlashMenuItem(sk.name, desc, sk.argumentHint)
+        }
+    }
+    return out
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessionName: String, nav: Nav) {
@@ -114,6 +172,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
     val timeline = state.timelines[timelineKey(nodeId, sessionName)]
     val live = state.stream == Stream.LIVE
     val attempt = rememberAttempt()
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(live, nodeId, sessionName, node != null) {
         if (live && node != null) attempt("无法打开会话") { store.loadTimeline(nodeId, sessionName) }
@@ -132,6 +191,19 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
     val running = session.state == SessionState.SESSION_STATE_RUNNING
     var confirmDelete by remember { mutableStateOf(false) }
     var showHandoff by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var inspectingTool by remember { mutableStateOf<ToolCall?>(null) }
+    var skills by remember(nodeId, session.workspace) { mutableStateOf<List<Skill>>(emptyList()) }
+
+    LaunchedEffect(nodeId, session.workspace) {
+        skills = runCatching {
+            api.listSkills(listSkillsRequest { this.workspace = session.workspace }).getOrThrow().skillsList
+        }.getOrDefault(emptyList())
+    }
+
+    val slashMenuItems = remember(timeline?.commands, agent?.commandsList, skills) {
+        mergeSlashMenuItems(timeline?.commands.orEmpty(), agent?.commandsList.orEmpty(), skills)
+    }
 
     val snackbar = LocalSnackbar.current
     val replaceSession: (String, String) -> Unit = { targetNode, targetSession ->
@@ -143,6 +215,21 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
         if (targetNode != nodeId || targetSession != session.name) {
             nav.push(Route.Session(targetNode, targetSession))
         }
+    }
+
+    suspend fun sendWithMode(text: String, attachments: List<String>, mode: SendMode): Boolean = try {
+        api.sendMessage(sendMessageRequest {
+            this.session = session.name
+            this.text = text
+            this.attachments += attachments
+            this.mode = mode
+        }).getOrThrow()
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        snackbar.showSnackbar("发送失败：${reason(e)}")
+        false
     }
 
     Scaffold(
@@ -168,8 +255,34 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                     IconButton(onClick = { showHandoff = true }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "交接上下文")
                     }
-                    IconButton(onClick = { confirmDelete = true }) {
-                        Icon(Icons.Filled.Delete, contentDescription = "删除会话")
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "更多操作")
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("分叉当前会话") },
+                                onClick = {
+                                    menuOpen = false
+                                    attempt("分叉会话失败") {
+                                        val res = api.forkSession(forkSessionRequest {
+                                            this.session = session.name
+                                            cutoffTurn = 0
+                                        }).getOrThrow()
+                                        store.putSession(nodeId, res.session)
+                                        nav.push(Route.Session(nodeId, res.session.name))
+                                    }
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("删除会话", color = MaterialTheme.colorScheme.error) },
+                                leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                onClick = {
+                                    menuOpen = false
+                                    confirmDelete = true
+                                },
+                            )
+                        }
                     }
                 },
             )
@@ -181,30 +294,67 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
             if (items == null) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) }
             } else {
+                val entries = remember(items) { groupTimelineEntries(items) }
                 val list = rememberLazyListState()
-                // Follow new output while the reader is at the bottom; leave them be once they scroll up.
                 val atBottom = !list.canScrollForward
-                LaunchedEffect(items) { if (atBottom && items.isNotEmpty()) list.scrollToItem(items.lastIndex, Int.MAX_VALUE) }
-                LazyColumn(
-                    Modifier.weight(1f).fillMaxWidth(),
-                    state = list,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    if (session.hasHandoff()) {
-                        item(key = "handoff-banner") {
-                            HandoffBannerCard(nodeId, session.handoff, pushSession)
+                LaunchedEffect(entries.size, items.lastOrNull()) {
+                    if (atBottom && entries.isNotEmpty()) list.scrollToItem(entries.lastIndex, Int.MAX_VALUE)
+                }
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    LazyColumn(
+                        Modifier.fillMaxSize(),
+                        state = list,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        if (session.hasHandoff()) {
+                            item(key = "handoff-banner") {
+                                HandoffBannerCard(nodeId, session.handoff, pushSession)
+                            }
+                        }
+                        items(entries, key = { it.key }) { entry ->
+                            when (entry) {
+                                is TimelineEntry.Tools -> ToolGroupCard(
+                                    tools = entry.items.map { it.tool },
+                                    onInspect = { inspectingTool = it },
+                                )
+                                is TimelineEntry.Single -> TimelineItem(
+                                    hub = hub,
+                                    nodeId = nodeId,
+                                    item = entry.item,
+                                    onOpenSession = pushSession,
+                                    onInspectTool = { inspectingTool = it },
+                                ) { prompt, option, answers, feedback ->
+                                    attempt("无法回应") {
+                                        api.answerPrompt(answerPromptRequest {
+                                            this.session = session.name
+                                            this.item = prompt.id
+                                            this.option = option.id
+                                            this.answers += answers.map { questionAnswer { answer += it } }
+                                            if (feedback.isNotBlank()) this.text = feedback
+                                        }).getOrThrow()
+                                    }
+                                }
+                            }
                         }
                     }
-                    items(items, key = { it.id }) { item ->
-                        TimelineItem(hub, nodeId, item, onOpenSession = pushSession) { prompt, option, answers ->
-                            attempt("无法回应") {
-                                api.answerPrompt(answerPromptRequest {
-                                    this.session = session.name
-                                    this.item = prompt.id
-                                    this.option = option.id
-                                    this.answers += answers.map { questionAnswer { answer += it } }
-                                }).getOrThrow()
+                    if (!atBottom && entries.isNotEmpty()) {
+                        Surface(
+                            onClick = {
+                                scope.launch { list.animateScrollToItem(entries.lastIndex) }
+                            },
+                            shape = RoundedCornerShape(20.dp),
+                            tonalElevation = 4.dp,
+                            shadowElevation = 3.dp,
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp),
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Text("回到底部", style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
@@ -216,25 +366,42 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
             if (session.hasContext()) {
                 SessionTelemetryLine(session.context)
             }
+            if (session.queuedMessagesCount > 0) {
+                QueuedMessagesStrip(
+                    queued = session.queuedMessagesList,
+                    onSteer = { q ->
+                        attempt("立即插话失败") {
+                            val res = api.updateQueuedMessage(updateQueuedMessageRequest {
+                                this.session = session.name
+                                this.id = q.id
+                                this.mode = SendMode.SEND_MODE_STEER
+                            }).getOrThrow()
+                            if (res.hasSession()) store.putSession(nodeId, res.session)
+                        }
+                    },
+                    onDelete = { q ->
+                        attempt("移除排队消息失败") {
+                            val res = api.deleteQueuedMessage(deleteQueuedMessageRequest {
+                                this.session = session.name
+                                this.id = q.id
+                            }).getOrThrow()
+                            if (res.hasSession()) store.putSession(nodeId, res.session)
+                        }
+                    },
+                )
+            }
             Composer(
-                placeholder = if (running) "${agent?.title ?: session.agent} 正在工作…" else "继续对话",
+                placeholder = if (running) "发送将排队 · 长按发送立即插话" else "继续对话（输入 / 调用命令或 Skill）",
                 running = running,
+                allowQueueWhileRunning = true,
+                commands = slashMenuItems,
                 hub = hub,
                 nodeId = nodeId,
                 onSend = { text, attachments ->
-                    try {
-                        api.sendMessage(sendMessageRequest {
-                            this.session = session.name
-                            this.text = text
-                            this.attachments += attachments
-                        }).getOrThrow()
-                        true
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        snackbar.showSnackbar("发送失败：${reason(e)}")
-                        false
-                    }
+                    sendWithMode(text, attachments, if (running) SendMode.SEND_MODE_QUEUE else SendMode.SEND_MODE_UNSPECIFIED)
+                },
+                onSteer = { text, attachments ->
+                    sendWithMode(text, attachments, SendMode.SEND_MODE_STEER)
                 },
                 onStop = { attempt("无法中断") { api.interrupt(interruptRequest { this.session = session.name }).getOrThrow() } },
             ) {
@@ -252,6 +419,10 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                 }
             }
         }
+    }
+
+    inspectingTool?.let { tool ->
+        ToolDetailSheet(tool = tool, onDismiss = { inspectingTool = null })
     }
 
     if (showHandoff) {
@@ -305,6 +476,51 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("取消") } },
         )
+    }
+}
+
+/** Server-backed pending follow-up queue rendered above the Composer, synced across Web & Android. */
+@Composable
+private fun QueuedMessagesStrip(
+    queued: List<QueuedMessage>,
+    onSteer: (QueuedMessage) -> Unit,
+    onDelete: (QueuedMessage) -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        for (q in queued) {
+            val shape = RoundedCornerShape(12.dp)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text("排队中", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Text(
+                    q.text.ifBlank { "${q.attachmentsCount} 个附件" },
+                    Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                TextButton(
+                    onClick = { onSteer(q) },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                ) {
+                    Text("立即插话", style = MaterialTheme.typography.labelSmall)
+                }
+                IconButton(onClick = { onDelete(q) }, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.Filled.Close, contentDescription = "移出队列", modifier = Modifier.size(15.dp))
+                }
+            }
+        }
     }
 }
 
@@ -524,13 +740,20 @@ private data class DraftAttachment(
     val preview: ImageBitmap? = null,
 )
 
-/** The message box under a conversation, with attachments and the agent's options. */
+/**
+ * The message box under a conversation, with attachments, `/` slash command & skill menu,
+ * server-side queueing during running turns, and long-press / pill steering.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Composer(
     placeholder: String,
     running: Boolean,
     onSend: suspend (text: String, attachments: List<String>) -> Boolean,
     onStop: () -> Unit,
+    onSteer: (suspend (text: String, attachments: List<String>) -> Boolean)? = null,
+    allowQueueWhileRunning: Boolean = false,
+    commands: List<SlashMenuItem> = emptyList(),
     enabled: Boolean = true,
     hub: Hub? = null,
     nodeId: String? = null,
@@ -543,6 +766,7 @@ fun Composer(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = LocalSnackbar.current
+    val haptic = LocalHapticFeedback.current
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val targetHub = hub ?: return@rememberLauncherForActivityResult
@@ -583,70 +807,158 @@ fun Composer(
     val uploading = drafts.any { it.uploaded == null }
     val readyIds = drafts.mapNotNull { it.uploaded?.id }
     val hasContent = text.isNotBlank() || readyIds.isNotEmpty()
+    val canSubmit = enabled && !sending && !uploading && hasContent
 
-    Column(
-        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
-            .padding(start = 4.dp, end = 8.dp, top = 2.dp, bottom = 6.dp),
-    ) {
-        if (drafts.isNotEmpty()) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+    val slashQuery = slashQueryOf(text)
+    val matchedCommands = remember(slashQuery, commands) {
+        if (slashQuery == null) emptyList()
+        else commands.filter {
+            slashQuery.isEmpty() ||
+                it.name.contains(slashQuery, ignoreCase = true) ||
+                it.description.contains(slashQuery, ignoreCase = true)
+        }.take(8)
+    }
+
+    fun dispatch(action: suspend (String, List<String>) -> Boolean) {
+        if (!canSubmit) return
+        val trimmed = text.trim()
+        val ids = readyIds.toList()
+        sending = true
+        scope.launch {
+            val ok = try {
+                action(trimmed, ids)
+            } finally {
+                sending = false
+            }
+            if (ok) {
+                text = ""
+                drafts.clear()
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+        if (matchedCommands.isNotEmpty()) {
+            val shape = RoundedCornerShape(14.dp)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .clip(shape)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .heightIn(max = 220.dp)
+                    .verticalScroll(rememberScrollState()),
             ) {
-                items(drafts, key = { it.key }) { draft ->
-                    DraftAttachmentChip(draft) { drafts.removeAll { it.key == draft.key } }
+                matchedCommands.forEachIndexed { idx, cmd ->
+                    if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { text = "/${cmd.name} " }
+                            .padding(horizontal = 14.dp, vertical = 9.dp),
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("/${cmd.name}", style = Mono, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                            if (cmd.argumentHint.isNotBlank()) {
+                                Text(cmd.argumentHint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        if (cmd.description.isNotBlank()) {
+                            Text(
+                                cmd.description,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
             }
         }
-        TextField(
-            value = text,
-            onValueChange = { text = it },
-            placeholder = { Text(placeholder) },
-            enabled = enabled,
-            maxLines = 6,
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = Color.Transparent,
-                unfocusedContainerColor = Color.Transparent,
-                disabledContainerColor = Color.Transparent,
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-                disabledIndicatorColor = Color.Transparent,
-            ),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (hub != null && nodeId != null) {
-                IconButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = enabled) {
-                    Icon(Icons.Filled.Add, contentDescription = "添加图片或文件")
+
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
+                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
+                .padding(start = 4.dp, end = 8.dp, top = 2.dp, bottom = 6.dp),
+        ) {
+            if (drafts.isNotEmpty()) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(drafts, key = { it.key }) { draft ->
+                        DraftAttachmentChip(draft) { drafts.removeAll { it.key == draft.key } }
+                    }
                 }
             }
-            Row(
-                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) { options() }
-            if (running) {
-                FilledIconButton(onClick = onStop) { Icon(Icons.Filled.Close, contentDescription = "停止") }
-            } else {
-                FilledIconButton(
-                    onClick = {
-                        val trimmed = text.trim()
-                        val ids = readyIds.toList()
-                        sending = true
-                        scope.launch {
-                            val ok = try {
-                                onSend(trimmed, ids)
-                            } finally {
-                                sending = false
-                            }
-                            if (ok) {
-                                text = ""
-                                drafts.clear()
-                            }
-                        }
-                    },
-                    enabled = enabled && !sending && !uploading && hasContent,
-                ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "发送") }
+            TextField(
+                value = text,
+                onValueChange = { text = it },
+                placeholder = { Text(placeholder) },
+                enabled = enabled,
+                maxLines = 6,
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    disabledContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    disabledIndicatorColor = Color.Transparent,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (hub != null && nodeId != null) {
+                    IconButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = enabled) {
+                        Icon(Icons.Filled.Add, contentDescription = "添加图片或文件")
+                    }
+                }
+                Row(
+                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) { options() }
+
+                if (running && allowQueueWhileRunning && hasContent && onSteer != null) {
+                    TextButton(
+                        onClick = { dispatch(onSteer) },
+                        enabled = canSubmit,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    ) {
+                        Text("插话", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+
+                if (running && (!allowQueueWhileRunning || !hasContent)) {
+                    FilledIconButton(onClick = onStop) { Icon(Icons.Filled.Close, contentDescription = "停止") }
+                } else if (running && allowQueueWhileRunning && onSteer != null) {
+                    // Tap queues follow-up; long-press steers immediately with haptic confirmation.
+                    val bg = if (canSubmit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+                    val fg = if (canSubmit) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                    Box(
+                        Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(bg)
+                            .combinedClickable(
+                                enabled = canSubmit,
+                                onClick = { dispatch(onSend) },
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    dispatch(onSteer)
+                                },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "排队发送（长按立即插话）", tint = fg, modifier = Modifier.size(18.dp))
+                    }
+                } else {
+                    FilledIconButton(
+                        onClick = { dispatch(onSend) },
+                        enabled = canSubmit,
+                    ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "发送") }
+                }
             }
         }
     }
