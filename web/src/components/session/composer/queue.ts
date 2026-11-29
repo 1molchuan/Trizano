@@ -6,21 +6,33 @@ import { useSyncExternalStore } from "react";
 
 import { SessionState } from "@molchuan/proto/node/v1/session";
 
-const queues = new Map<string, string[]>();
+import type { UploadedAttachment } from "~/lib/uploads";
+
+export interface QueuedMessage {
+  text: string;
+  attachments?: UploadedAttachment[];
+}
+
+const queues = new Map<string, QueuedMessage[]>();
 const listeners = new Set<() => void>();
 
 const storageKey = (scope: string) => `molchuan:queue:${scope}`;
 
-export function queueOf(scope: string): string[] {
+function normalize(raw: unknown): QueuedMessage[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((item) => (typeof item === "string" ? { text: item } : (item as QueuedMessage)));
+}
+
+export function queueOf(scope: string): QueuedMessage[] {
   let items = queues.get(scope);
   if (!items) {
-    items = JSON.parse(sessionStorage.getItem(storageKey(scope)) ?? "[]") as string[];
+    items = normalize(JSON.parse(sessionStorage.getItem(storageKey(scope)) ?? "[]"));
     queues.set(scope, items);
   }
   return items;
 }
 
-export function setQueue(scope: string, items: string[]) {
+export function setQueue(scope: string, items: QueuedMessage[]) {
   queues.set(scope, items);
   if (items.length > 0) sessionStorage.setItem(storageKey(scope), JSON.stringify(items));
   else sessionStorage.removeItem(storageKey(scope));
@@ -32,7 +44,7 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
-export function useQueue(scope: string): string[] {
+export function useQueue(scope: string): QueuedMessage[] {
   const get = () => queueOf(scope);
   return useSyncExternalStore(subscribe, get, get);
 }

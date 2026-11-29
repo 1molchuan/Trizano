@@ -1,4 +1,4 @@
-import { ClipboardCopyIcon, CopyIcon, DownloadIcon } from "lucide-react";
+import { ClipboardCopyIcon, CopyIcon, DownloadIcon, UploadIcon } from "lucide-react";
 
 import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
@@ -9,15 +9,28 @@ import { editorOf, openIn, useCanOpenIn } from "~/lib/openIn";
 import { useSetting } from "~/lib/settings";
 import { useNode } from "~/state/store";
 
-/** What can be done with a file or folder from its menus: open it in the editor, copy its path, download it. */
-export function FileMenuItems(props: { nodeId: string; workspace: Workspace; path: string; directory?: boolean; line?: number }) {
-  const { nodeId, workspace, path, directory = false } = props;
+/** What can be done with a file or folder from its menus: open it in the editor, copy its path, download or upload. */
+export function FileMenuItems(props: {
+  nodeId: string;
+  workspace: Workspace;
+  path: string;
+  directory?: boolean;
+  line?: number;
+  onUpload?: () => void;
+}) {
+  const { nodeId, workspace, path, directory = false, onUpload } = props;
   const node = useNode(nodeId)!.node;
   const editor = editorOf(useSetting("editor"));
   const canOpenIn = useCanOpenIn();
   const absolute = absolutePath(workspace, path);
   return (
     <>
+      {directory && onUpload && (
+        <MenuItem onClick={onUpload}>
+          <UploadIcon />
+          上传文件到此目录
+        </MenuItem>
+      )}
       {canOpenIn && (
         <MenuItem onClick={() => openIn(editor.id, node, absolute, { line: props.line, directory })}>
           <editor.icon className="size-4" />在 {editor.title} 中打开

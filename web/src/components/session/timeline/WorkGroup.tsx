@@ -52,7 +52,16 @@ const icons: Record<Category | "reasoning", LucideIcon> = {
 
 export function WorkGroup({ row }: { row: WorkRow }) {
   if (row.entries.length === 1) return <EntryRow item={row.entries[0]!} active={row.live} />;
-  return row.live ? <LiveGroup row={row} /> : <GroupHeader row={row} />;
+  if (row.live) {
+    return (
+      <div className="flex flex-col gap-0.5">
+        {row.entries.map((it) => (
+          <EntryRow key={it.id} item={it} active />
+        ))}
+      </div>
+    );
+  }
+  return <GroupHeader row={row} />;
 }
 
 /** A finished group: its summary, opening to its entries; open from the start when the settings say so. */
@@ -82,30 +91,6 @@ function GroupHeader({ row }: { row: WorkRow }) {
   );
 }
 
-/** A running group shows its latest thought and latest activity; clicking opens all of it. */
-function LiveGroup({ row }: { row: WorkRow }) {
-  const [open, setOpen] = useState(false);
-  const latest = row.entries.findLast(isActive) ?? row.entries.at(-1)!;
-  const thought = row.entries.findLast((it) => it.body.case === "reasoning");
-  const thoughtText = thought?.body.case === "reasoning" ? thought.body.value.text : "";
-  return (
-    <Foldable open={open} onToggle={() => setOpen(!open)} entries={row.entries}>
-      {thoughtText && (
-        <WorkLine
-          icon={<BrainIcon />}
-          wrap
-          label={<span className="line-clamp-3 text-muted-foreground">思考：{thoughtText}</span>}
-        />
-      )}
-      <WorkLine
-        icon={<EntryIcon item={latest} />}
-        label={<EntryText label={entryLabel(latest)} active={isActive(latest)} />}
-        trailing={<Chevron open={open} />}
-      />
-    </Foldable>
-  );
-}
-
 /** A group's lines as one button over its entries. */
 function Foldable(props: { open: boolean; onToggle: () => void; entries: Item[]; children: ReactNode }) {
   return (
@@ -125,7 +110,7 @@ function Foldable(props: { open: boolean; onToggle: () => void; entries: Item[];
 
 function EntryList({ entries }: { entries: Item[] }) {
   return (
-    <div className="ms-7 flex max-h-[min(18rem,50dvh)] flex-col gap-0.5 overflow-y-auto py-1 [mask-image:linear-gradient(to_bottom,transparent,black_0.5rem,black_calc(100%-0.5rem),transparent)]">
+    <div className="ms-3 flex flex-col gap-0.5 border-divider border-s py-1 ps-3">
       {entries.map((it) => (
         <EntryRow key={it.id} item={it} />
       ))}

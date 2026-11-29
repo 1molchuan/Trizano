@@ -12,9 +12,10 @@ import {
   ListTreeIcon,
   PanelsLeftRightIcon,
   RefreshCwIcon,
+  UploadIcon,
   WrapTextIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
 
 import { useWidth } from "~/hooks/useWidth";
 
@@ -30,7 +31,7 @@ import { FileBreadcrumb } from "~/components/panes/files/FileBreadcrumb";
 import { FileMenuItems } from "~/components/panes/files/FileMenuItems";
 import { FilePreview } from "~/components/panes/files/FilePreview";
 import { FileTree } from "~/components/panes/files/FileTree";
-import { baseName, filesView, rawUrl, useVersion } from "~/components/panes/files/files";
+import { baseName, dirName, filesView, rawUrl, useFilesView, useVersion } from "~/components/panes/files/files";
 import {
   Menu,
   MenuCheckboxItem,
@@ -46,6 +47,7 @@ import {
 } from "~/components/ui/menu";
 import { fileIcon, isMarkdown } from "~/lib/fileIcon";
 import { setSetting, useSetting } from "~/lib/settings";
+import { transferFiles } from "~/lib/uploads";
 import { cn } from "~/lib/utils";
 import { DEFAULT_FILES, panes, useFiles, usePanes, wsKey, type FilesState } from "~/state/panes";
 import { useAppStore } from "~/state/store";
@@ -81,8 +83,30 @@ export function FilesPane({ scope, nodeId, workspace }: PaneProps) {
   const files = useFiles(key);
   const version = useVersion(key);
   const [source, setSource] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const dragDepth = useRef(0);
+  const uploadInput = useRef<HTMLInputElement>(null);
+  const uploadDir = useRef("");
   const set = (patch: Partial<FilesState>) => panes.setFiles(key, patch);
   useRefreshes(nodeId, workspace.name, key);
+
+  const defaultUploadDir = () => {
+    const cursor = useFilesView.getState().cursor[key];
+    if (cursor) {
+      const parent = dirName(cursor);
+      const listing = useFilesView.getState().listings[`${key}:${parent}`];
+      const entry = listing?.entries.find((e) => e.path === cursor);
+      if (entry) return entry.directory ? entry.path : parent;
+    }
+    return files.active ? dirName(files.active) : "";
+  };
+
+  const pickUpload = (dir: string) => {
+    uploadDir.current = dir;
+    uploadInput.current?.click();
+  };
+
+  const hasDraggedFiles = (e: DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
 
   // The tree goes beside the preview, as Claude Desktop has it, unless the pane is too narrow (a phone): there the
   // preview shows alone, or the tree when no file is open; the tree button floats it over the preview, and opening
@@ -126,6 +150,18 @@ export function FilesPane({ scope, nodeId, workspace }: PaneProps) {
     <div className="flex h-11 shrink-0 items-center gap-1 border-divider border-b ps-2 pe-2">
       <FileBreadcrumb path={files.active} workspaceTitle={workspace.title} onPick={showInTree} />
       <div className="ms-auto flex shrink-0 items-center gap-1">
+        <input
+          ref={uploadInput}
+          type="file"
+          multiple
+          className="hidden"
+          onChange={(e) => {
+            const list = Array.from(e.target.files ?? []);
+            e.target.value = "";
+            void filesView.upload(nodeId, key, workspace.name, uploadDir.current, list);
+          }}
+        />
+        <PaneButton icon={UploadIcon} label="上传文件到工作区" onClick={() => pickUpload(defaultUploadDir())} />
         {files.active && (
           <PaneButton
             icon={DownloadIcon}
@@ -149,7 +185,38 @@ export function FilesPane({ scope, nodeId, workspace }: PaneProps) {
 
   return (
     <PaneFrame scope={scope} kind="files" tabs={tabs} toolbar={toolbar}>
-      <div ref={setBody} className={cn("relative flex h-full min-h-0", files.treeSide === "left" && "flex-row-reverse")}>
+      <div
+        ref={setBody}
+        onDragEnter={(e) => {
+          if (!hasDraggedFiles(e)) return;
+          e.preventDefault();
+          dragDepth.current++;
+          setDragging(true);
+        }}
+        onDragOver={(e) => {
+          if (!hasDraggedFiles(e)) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "copy";
+        }}
+        onDragLeave={(e) => {
+          if (!hasDraggedFiles(e)) return;
+          dragDepth.current = Math.max(0, dragDepth.current - 1);
+          if (dragDepth.current === 0) setDragging(false);
+        }}
+        onDrop={(e) => {
+          if (!hasDraggedFiles(e)) return;
+          e.preventDefault();
+          dragDepth.current = 0;
+          setDragging(false);
+          void filesView.upload(nodeId, key, workspace.name, defaultUploadDir(), transferFiles(e.dataTransfer));
+        }}
+        className={cn("relative flex h-full min-h-0", files.treeSide === "left" && "flex-row-reverse")}
+      >
+        {dragging && (
+          <div className="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-xl border-2 border-primary/60 border-dashed bg-background/85 text-foreground text-sm font-medium backdrop-blur-[1px]">
+            松开上传到 {defaultUploadDir() || workspace.title}
+          </div>
+        )}
         {(files.active || !narrow) && (
           <div className="relative min-w-0 flex-1" onPointerDown={() => setFloating(false)}>
             {files.active ? (
@@ -184,7 +251,7 @@ export function FilesPane({ scope, nodeId, workspace }: PaneProps) {
             )}
             style={{ width: { beside: `${files.treeWidth}px`, over: `min(${files.treeWidth}px, 85%)`, alone: undefined }[place] }}
           >
-            <FileTree nodeId={nodeId} wsKey={key} workspace={workspace} active={files.active} onOpen={open} />
+            <FileTree nodeId={nodeId} wsKey={key} workspace={workspace} active={files.active} onOpen={open} onPickUpload={pickUpload} />
           </div>
         )}
       </div>

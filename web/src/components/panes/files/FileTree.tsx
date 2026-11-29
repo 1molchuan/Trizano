@@ -12,6 +12,7 @@ import { FileMenuItems } from "~/components/panes/files/FileMenuItems";
 import { baseName, dirName, filesView, listingKey, useExpanded, useFilesView, useVersion } from "~/components/panes/files/files";
 import { ContextMenu, ContextMenuPopup, ContextMenuTrigger } from "~/components/ui/context-menu";
 import { fileIcon } from "~/lib/fileIcon";
+import { transferFiles } from "~/lib/uploads";
 import { cn } from "~/lib/utils";
 
 type Row = { kind: "entry"; entry: FileInfo; depth: number } | { kind: "more"; dir: string; depth: number };
@@ -38,8 +39,9 @@ export function FileTree(props: {
   workspace: Workspace;
   active: string | null;
   onOpen: (path: string) => void;
+  onPickUpload?: (dir: string) => void;
 }) {
-  const { nodeId, wsKey: key, workspace, active } = props;
+  const { nodeId, wsKey: key, workspace, active, onPickUpload } = props;
   const expanded = useExpanded(key);
   const version = useVersion(key);
   const listings = useFilesView((s) => s.listings);
@@ -48,6 +50,7 @@ export function FileTree(props: {
   const tree = useRef<HTMLDivElement>(null);
   const scrollPending = useRef(true);
   const [menuFor, setMenuFor] = useState<FileInfo>();
+  const [dropDir, setDropDir] = useState<string | null>(null);
 
   const open = useMemo(() => new Set(expanded), [expanded]);
   const rows = useMemo(() => visibleRows(listings, key, open), [listings, key, open]);
@@ -156,13 +159,30 @@ export function FileTree(props: {
               data-path={entry.path}
               data-cursor={entry.path === cursor || undefined}
               title={entry.path}
-              onClick={() => activate(entry)}
-              style={{ paddingInlineStart: 8 + depth * 12 }}
-              className={cn(
-                "mx-1 flex h-7 cursor-default select-none items-center gap-1.5 rounded-md pe-2 text-[14px] hover:bg-accent group-focus-visible/tree:data-cursor:ring-1 group-focus-visible/tree:data-cursor:ring-ring group-focus-visible/tree:data-cursor:ring-inset",
-                entry.ignored && "text-subtle",
-                entry.path === active && "bg-foreground/10",
-              )}
+            onClick={() => activate(entry)}
+            onDragOver={(e) => {
+              if (!Array.from(e.dataTransfer.types).includes("Files")) return;
+              e.preventDefault();
+              e.stopPropagation();
+              e.dataTransfer.dropEffect = "copy";
+              setDropDir(entry.directory ? entry.path : dirName(entry.path));
+            }}
+            onDragLeave={() => setDropDir((prev) => (prev === (entry.directory ? entry.path : dirName(entry.path)) ? null : prev))}
+            onDrop={(e) => {
+              if (!Array.from(e.dataTransfer.types).includes("Files")) return;
+              e.preventDefault();
+              e.stopPropagation();
+              const dir = entry.directory ? entry.path : dirName(entry.path);
+              setDropDir(null);
+              void filesView.upload(nodeId, key, workspace.name, dir, transferFiles(e.dataTransfer));
+            }}
+            style={{ paddingInlineStart: 8 + depth * 12 }}
+            className={cn(
+              "mx-1 flex h-7 cursor-default select-none items-center gap-1.5 rounded-md pe-2 text-[14px] hover:bg-accent group-focus-visible/tree:data-cursor:ring-1 group-focus-visible/tree:data-cursor:ring-ring group-focus-visible/tree:data-cursor:ring-inset",
+              entry.ignored && "text-subtle",
+              entry.path === active && "bg-foreground/10",
+              entry.directory && dropDir === entry.path && "bg-primary/15 ring-1 ring-primary/60",
+            )}
             >
               <span className="flex size-4 shrink-0 items-center justify-center text-subtle">
                 <Icon className={cn(entry.directory ? "size-3.5 transition-transform" : "size-4", open.has(entry.path) && "rotate-90")} />
@@ -173,7 +193,13 @@ export function FileTree(props: {
         })}
       </ContextMenuTrigger>
       <ContextMenuPopup>
-        <FileMenuItems nodeId={nodeId} workspace={workspace} path={menuFor?.path ?? ""} directory={menuFor?.directory ?? true} />
+        <FileMenuItems
+          nodeId={nodeId}
+          workspace={workspace}
+          path={menuFor?.path ?? ""}
+          directory={menuFor?.directory ?? true}
+          onUpload={onPickUpload ? () => onPickUpload(menuFor?.directory ? menuFor.path : dirName(menuFor?.path ?? "")) : undefined}
+        />
       </ContextMenuPopup>
     </ContextMenu>
   );

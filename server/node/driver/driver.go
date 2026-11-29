@@ -4,7 +4,13 @@ package driver
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strings"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 )
@@ -43,6 +49,81 @@ type Spec struct {
 // ErrRestart tells that the agent takes the settings only in a new process.
 var ErrRestart = errors.New("the agent must restart to apply these settings")
 
+// Attachment is a file uploaded by the user and attached to a message.
+type Attachment struct {
+	ID       string
+	Name     string
+	MimeType string
+	Size     int64
+	Path     string // absolute path on the node
+}
+
+// Input is one user message sent to an agent.
+type Input struct {
+	Text        string
+	Attachments []Attachment
+}
+
+// MaxInlineImageBytes bounds images embedded as base64 in a prompt.
+const MaxInlineImageBytes = 10 << 20
+
+// SniffImageMime reads the leading bytes of path and reports its detected
+// image MIME type when it is in allowed.
+func SniffImageMime(path string, allowed map[string]bool) (string, bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", false
+	}
+	defer f.Close()
+	var head [512]byte
+	n, _ := f.Read(head[:])
+	if n == 0 {
+		return "", false
+	}
+	mime := http.DetectContentType(head[:n])
+	return mime, allowed[mime]
+}
+
+// ReadImageBase64 reads a's file as base64 when its sniffed MIME type is in
+// allowed and its size does not exceed MaxInlineImageBytes.
+func ReadImageBase64(a Attachment, allowed map[string]bool) (mimeType, b64 string, ok bool) {
+	if a.Size <= 0 || a.Size > MaxInlineImageBytes {
+		return "", "", false
+	}
+	f, err := os.Open(a.Path)
+	if err != nil {
+		return "", "", false
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, MaxInlineImageBytes+1))
+	if err != nil || len(data) == 0 || int64(len(data)) > MaxInlineImageBytes {
+		return "", "", false
+	}
+	mime := http.DetectContentType(data)
+	if !allowed[mime] {
+		return "", "", false
+	}
+	return mime, base64.StdEncoding.EncodeToString(data), true
+}
+
+// TextWithFiles appends paths of attachments that are passed by file path
+// rather than embedded inline, so every agent can read them with its tools.
+func TextWithFiles(text string, files []Attachment) string {
+	if len(files) == 0 {
+		return text
+	}
+	var b strings.Builder
+	if text != "" {
+		b.WriteString(text)
+		b.WriteString("\n\n")
+	}
+	b.WriteString("Attached files:\n")
+	for _, f := range files {
+		fmt.Fprintf(&b, "- %s: %s\n", f.Name, f.Path)
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
 // Conn is a running agent process. Its methods are called from one goroutine.
 type Conn interface {
 	// Events delivers what the agent does. It is closed once the process has
@@ -50,7 +131,7 @@ type Conn interface {
 	Events() <-chan Event
 	Err() error
 	// Send starts a turn with the user's message.
-	Send(text string) error
+	Send(in Input) error
 	Interrupt() error
 	// Answer settles a pending prompt item the driver emitted.
 	Answer(prompt *nodev1.Item, option string, text string) error

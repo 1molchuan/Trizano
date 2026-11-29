@@ -9,11 +9,12 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+	"github.com/1molchuan/1molchuan-code/server/node/driver/elicitation"
 	"github.com/1molchuan/1molchuan-code/server/node/driver/rpc"
 )
 
-// Request handles Codex asking the client: approvals and questions become
-// prompts.
+// Request handles Codex asking the client: approvals, questions and MCP
+// form elicitations become prompts.
 func (c *conn) Request(id json.RawMessage, method string, params json.RawMessage) error {
 	var prompt *nodev1.Prompt
 	reply := decide
@@ -38,6 +39,15 @@ func (c *conn) Request(id json.RawMessage, method string, params json.RawMessage
 		var questionIDs []string
 		prompt, questionIDs = questionPrompt(&p)
 		reply = answerWith(questionIDs)
+	case "mcpServer/elicitation/request":
+		form, err := elicitation.Parse(params, "Codex 想问你")
+		if err != nil {
+			return c.peer.Reply(id, elicitation.Result{Action: "decline"})
+		}
+		prompt = form.Prompt
+		reply = func(p *nodev1.Prompt, option string) (any, error) {
+			return form.Reply(p, option)
+		}
 	default:
 		return c.peer.ReplyError(id, rpc.MethodNotFound, "1molchuan-code does not handle "+method)
 	}
@@ -142,11 +152,11 @@ func decisionOption(raw json.RawMessage) *nodev1.PromptOption {
 }
 
 // decide answers an approval with the decision the option stands for.
-func decide(_ *nodev1.Prompt, option string) any {
+func decide(_ *nodev1.Prompt, option string) (any, error) {
 	if strings.HasPrefix(option, "{") {
-		return approvalResult{Decision: json.RawMessage(option)}
+		return approvalResult{Decision: json.RawMessage(option)}, nil
 	}
-	return approvalResult{Decision: option}
+	return approvalResult{Decision: option}, nil
 }
 
 const (
@@ -158,9 +168,10 @@ const (
 // and returns the ids of its questions in order.
 func questionPrompt(p *userInputParams) (*nodev1.Prompt, []string) {
 	prompt := &nodev1.Prompt{
-		Kind:  nodev1.PromptKind_PROMPT_KIND_QUESTION,
-		State: nodev1.PromptState_PROMPT_STATE_PENDING,
-		Title: "Codex 想问你",
+		Kind:     nodev1.PromptKind_PROMPT_KIND_QUESTION,
+		State:    nodev1.PromptState_PROMPT_STATE_PENDING,
+		Title:    "Codex 想问你",
+		ToolItem: p.ItemID,
 		Options: []*nodev1.PromptOption{
 			{Id: optionAnswer, Label: "提交回答", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE},
 			{Id: optionDecline, Label: "不回答", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_DENY},
@@ -180,15 +191,15 @@ func questionPrompt(p *userInputParams) (*nodev1.Prompt, []string) {
 
 // answerWith answers request_user_input: every question when the person
 // answered, none when they declined.
-func answerWith(questionIDs []string) func(*nodev1.Prompt, string) any {
-	return func(prompt *nodev1.Prompt, option string) any {
+func answerWith(questionIDs []string) func(*nodev1.Prompt, string) (any, error) {
+	return func(prompt *nodev1.Prompt, option string) (any, error) {
 		res := userInputResult{Answers: map[string]userInputAnswer{}}
 		if option != optionAnswer {
-			return res
+			return res, nil
 		}
 		for i, q := range prompt.Questions {
 			res.Answers[questionIDs[i]] = userInputAnswer{Answers: append([]string{}, q.Answer...)}
 		}
-		return res
+		return res, nil
 	}
 }

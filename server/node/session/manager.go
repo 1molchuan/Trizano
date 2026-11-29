@@ -29,11 +29,17 @@ type Workspaces interface {
 	Path(name string) (string, error)
 }
 
+// Attachments resolves uploaded attachment ids to files on disk.
+type Attachments interface {
+	Resolve(id string) (driver.Attachment, error)
+}
+
 type Manager struct {
-	store      *store.Store
-	publish    func(*nodev1.Event)
-	workspaces Workspaces
-	order      []string
+	store       *store.Store
+	publish     func(*nodev1.Event)
+	workspaces  Workspaces
+	attachments Attachments
+	order       []string
 
 	// probeCtx ends the probes in flight when the manager closes.
 	probeCtx   context.Context
@@ -74,7 +80,7 @@ const disabledReason = "已在设置中停用"
 // NewManager loads the stored catalogs, settings, sessions and tasks and
 // starts probing the agents. publish receives every change; order lists the
 // drivers by agent id in the order agents are presented.
-func NewManager(ctx context.Context, st *store.Store, publish func(*nodev1.Event), ws Workspaces, drivers map[string]driver.Driver, order []string) (*Manager, error) {
+func NewManager(ctx context.Context, st *store.Store, publish func(*nodev1.Event), ws Workspaces, att Attachments, drivers map[string]driver.Driver, order []string) (*Manager, error) {
 	catalogs, err := st.Catalogs()
 	if err != nil {
 		return nil, err
@@ -85,10 +91,11 @@ func NewManager(ctx context.Context, st *store.Store, publish func(*nodev1.Event
 	}
 	probeCtx, stopProbes := context.WithCancel(context.Background())
 	m := &Manager{
-		store:      st,
-		publish:    publish,
-		workspaces: ws,
-		order:      order,
+		store:       st,
+		publish:     publish,
+		workspaces:  ws,
+		attachments: att,
+		order:       order,
 		probeCtx:   probeCtx,
 		stopProbes: stopProbes,
 		drivers:    maps.Clone(drivers),
@@ -480,6 +487,10 @@ func (m *Manager) Create(ctx context.Context, req *nodev1.CreateSessionRequest) 
 	if err := validate(agent, driver.Settings{}, want); err != nil {
 		return nil, err
 	}
+	resolved, err := m.resolveAttachments(req.Attachments)
+	if err != nil {
+		return nil, err
+	}
 	now := timestamppb.Now()
 	data := &nodev1.Session{
 		Name:       ids.Name("sessions", ids.New()),
@@ -489,7 +500,7 @@ func (m *Manager) Create(ctx context.Context, req *nodev1.CreateSessionRequest) 
 		Mode:       want.Mode,
 		Plan:       want.Plan,
 		Options:    want.Options,
-		Title:      titleFrom(req.Text),
+		Title:      titleFrom(req.Text, resolved),
 		State:      nodev1.SessionState_SESSION_STATE_IDLE,
 		CreateTime: now,
 		UpdateTime: now,
@@ -503,12 +514,27 @@ func (m *Manager) Create(ctx context.Context, req *nodev1.CreateSessionRequest) 
 	m.mu.Unlock()
 	go s.run()
 	m.publish(&nodev1.Event{Kind: &nodev1.Event_Session{Session: &nodev1.SessionChanged{Session: proto.Clone(data).(*nodev1.Session)}}})
-	if req.Text != "" {
+	if req.Text != "" || len(resolved) > 0 {
 		// A first message that fails leaves the session FAILED with the
 		// error, which the client opens it to show.
-		s.Send(ctx, req.Text)
+		s.sendResolved(ctx, req.Text, resolved)
 	}
 	return s.snapshot(), nil
+}
+
+func (m *Manager) resolveAttachments(ids []string) ([]driver.Attachment, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	out := make([]driver.Attachment, len(ids))
+	for i, id := range ids {
+		att, err := m.attachments.Resolve(id)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = att
+	}
+	return out, nil
 }
 
 func (m *Manager) Delete(ctx context.Context, name string) error {
@@ -649,9 +675,13 @@ func hasID[T any](list []T, id string, idOf func(T) string) bool {
 
 const titleRunes = 48
 
-// titleFrom names a session after the first line of its first message.
-func titleFrom(text string) string {
+// titleFrom names a session after the first line of its first message, or its
+// first attachment when the message carries no text.
+func titleFrom(text string, attachments []driver.Attachment) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+	if line == "" && len(attachments) > 0 {
+		line = attachments[0].Name
+	}
 	if line == "" {
 		return "新会话"
 	}

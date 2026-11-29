@@ -10,6 +10,7 @@ import type { FileInfo } from "@molchuan/proto/node/v1/file";
 import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
 import { nodeApi } from "~/rpc/client";
+import { uploadWorkspaceFile } from "~/lib/uploads";
 import { toast } from "~/state/toast";
 
 export interface Listing {
@@ -157,5 +158,26 @@ export const filesView = {
   /** Lists the open directories and reads the open file again. */
   refresh(wsKey: string) {
     useFilesView.setState((s) => ({ version: { ...s.version, [wsKey]: (s.version[wsKey] ?? 0) + 1 } }));
+  },
+  /** Uploads local files into dir of the workspace, then reveals and refreshes it. */
+  async upload(nodeId: string, wsKey: string, workspace: string, dir: string, files: File[]) {
+    if (files.length === 0) return;
+    let uploaded = 0;
+    let lastPath = "";
+    for (const file of files) {
+      try {
+        const res = await uploadWorkspaceFile(nodeId, workspace, dir, file);
+        uploaded++;
+        lastPath = res.path;
+      } catch (err) {
+        toast(`上传 ${file.name} 失败`, err instanceof Error ? err.message : String(err), { tone: "error" });
+      }
+    }
+    if (uploaded > 0) {
+      if (dir !== "") filesView.reveal(wsKey, dir, true);
+      if (lastPath) filesView.setCursor(wsKey, lastPath);
+      filesView.refresh(wsKey);
+      toast(uploaded === 1 ? `已上传 ${baseName(lastPath)}` : `已上传 ${uploaded} 个文件`, dir ? `目录：${dir}` : undefined);
+    }
   },
 };

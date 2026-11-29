@@ -8,13 +8,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
+	"net/url"
+	"os"
 	"os/exec"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -24,6 +28,7 @@ import (
 	"github.com/1molchuan/1molchuan-code/server/internal/version"
 	"github.com/1molchuan/1molchuan-code/server/node/driver"
 	"github.com/1molchuan/1molchuan-code/server/node/driver/diff"
+	"github.com/1molchuan/1molchuan-code/server/node/driver/elicitation"
 	"github.com/1molchuan/1molchuan-code/server/node/driver/proc"
 	"github.com/1molchuan/1molchuan-code/server/node/driver/rpc"
 )
@@ -80,6 +85,7 @@ func (d *Driver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, erro
 		return nil, err
 	}
 	c := newConn(p, p.Exited(), spec)
+	c.agentTitle = d.agent.Title
 	c.p = p
 	go c.run()
 	c.goEmit(c.handshake)
@@ -90,12 +96,19 @@ func (d *Driver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, erro
 // keep the conversation running forever.
 const handshakeTimeout = 60 * time.Second
 
+type pendingRequest struct {
+	id     json.RawMessage
+	reply  func(prompt *nodev1.Prompt, option string) (any, error)
+	cancel func() any
+}
+
 type conn struct {
-	p      *proc.Process
-	peer   *rpc.Peer
-	spec   driver.Spec
-	events chan driver.Event
-	err    error
+	agentTitle string
+	p          *proc.Process
+	peer       *rpc.Peer
+	spec       driver.Spec
+	events     chan driver.Event
+	err        error
 
 	// emitters counts the goroutines besides run that may emit; run closes
 	// events only after they are done.
@@ -104,12 +117,13 @@ type conn struct {
 	readyErr error
 	failed   atomic.Pointer[error]
 	// loading is set while session/load replays history the session already has.
-	loading   atomic.Bool
-	sessionID string // written before ready is closed
+	loading    atomic.Bool
+	sessionID  string             // written before ready is closed
+	promptCaps promptCapabilities // written before ready is closed
 
-	mu        sync.Mutex
-	approvals map[string]json.RawMessage // prompt item id → JSON-RPC request id
-	stream    *stream
+	mu       sync.Mutex
+	pending  map[string]pendingRequest // prompt item id → pending request
+	stream   *stream
 	// What the conversation runs with, as the agent last told.
 	modelConfig string // id of the config option choosing the model, if the agent has one
 	modeConfig  string // id of the config option choosing the mode, if the agent has one
@@ -136,12 +150,12 @@ type stream struct {
 
 func newConn(w rpc.Writer, exited <-chan struct{}, spec driver.Spec) *conn {
 	return &conn{
-		peer:      rpc.New(w, exited, "2.0"),
-		spec:      spec,
-		events:    make(chan driver.Event, 256),
-		ready:     make(chan struct{}),
-		approvals: make(map[string]json.RawMessage),
-		tools:     make(map[string]*nodev1.Item),
+		peer:    rpc.New(w, exited, "2.0"),
+		spec:    spec,
+		events:  make(chan driver.Event, 256),
+		ready:   make(chan struct{}),
+		pending: make(map[string]pendingRequest),
+		tools:   make(map[string]*nodev1.Item),
 	}
 }
 
@@ -196,11 +210,12 @@ func (c *conn) opened() bool {
 	}
 }
 
-func initialize(ctx context.Context, peer *rpc.Peer) (initializeResult, error) {
+func initialize(ctx context.Context, peer *rpc.Peer, caps clientCapabilities) (initializeResult, error) {
 	var init initializeResult
 	raw, err := peer.CallContext(ctx, "initialize", initializeParams{
-		ProtocolVersion: protocolVersion,
-		ClientInfo:      implementation{Name: "molchuan", Title: "1molchuan-code", Version: version.Version},
+		ProtocolVersion:    protocolVersion,
+		ClientCapabilities: caps,
+		ClientInfo:         implementation{Name: "molchuan", Title: "1molchuan-code", Version: version.Version},
 	})
 	if err != nil {
 		return init, fmt.Errorf("initialize: %w", err)
@@ -209,10 +224,13 @@ func initialize(ctx context.Context, peer *rpc.Peer) (initializeResult, error) {
 }
 
 func (c *conn) openSession(ctx context.Context) error {
-	init, err := initialize(ctx, c.peer)
+	init, err := initialize(ctx, c.peer, clientCapabilities{
+		Elicitation: &elicitationCapabilities{Form: &struct{}{}},
+	})
 	if err != nil {
 		return err
 	}
+	c.promptCaps = init.AgentCapabilities.PromptCapabilities
 	var setup sessionSetup
 	var raw json.RawMessage
 	switch {
@@ -349,7 +367,71 @@ func (c *conn) setConfig(ctx context.Context, id, value string) error {
 	return nil
 }
 
-func (c *conn) Send(text string) error {
+var acpImageTypes = map[string]bool{
+	"image/png":  true,
+	"image/jpeg": true,
+	"image/gif":  true,
+	"image/webp": true,
+	"image/bmp":  true,
+}
+
+const maxEmbeddedTextBytes = 256 << 10
+
+func (c *conn) buildPrompt(in driver.Input) []any {
+	if len(in.Attachments) == 0 {
+		return []any{textBlock{Type: "text", Text: in.Text}}
+	}
+	var media []any
+	var pathOnly []driver.Attachment
+	for _, a := range in.Attachments {
+		if c.promptCaps.Image {
+			if mime, data, ok := driver.ReadImageBase64(a, acpImageTypes); ok {
+				media = append(media, imageBlock{Type: "image", Data: data, MimeType: mime})
+				continue
+			}
+		}
+		pathOnly = append(pathOnly, a)
+		if c.promptCaps.EmbeddedContext {
+			if text, ok := readSmallText(a); ok {
+				media = append(media, resourceBlock{
+					Type: "resource",
+					Resource: embeddedResource{
+						URI:      "file://" + (&url.URL{Path: a.Path}).EscapedPath(),
+						MimeType: a.MimeType,
+						Text:     text,
+					},
+				})
+			}
+		}
+	}
+	var blocks []any
+	if text := driver.TextWithFiles(in.Text, pathOnly); text != "" {
+		blocks = append(blocks, textBlock{Type: "text", Text: text})
+	}
+	return append(blocks, media...)
+}
+
+func readSmallText(a driver.Attachment) (string, bool) {
+	if a.Size <= 0 || a.Size > maxEmbeddedTextBytes {
+		return "", false
+	}
+	f, err := os.Open(a.Path)
+	if err != nil {
+		return "", false
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxEmbeddedTextBytes+1))
+	if err != nil || int64(len(data)) > maxEmbeddedTextBytes || bytesHasNul(data) || !utf8.Valid(data) {
+		return "", false
+	}
+	return string(data), true
+}
+
+func bytesHasNul(b []byte) bool {
+	return strings.IndexByte(string(b), 0) >= 0
+}
+
+func (c *conn) Send(in driver.Input) error {
 	c.goEmit(func() {
 		<-c.ready
 		if c.readyErr != nil {
@@ -360,7 +442,7 @@ func (c *conn) Send(text string) error {
 		c.mu.Lock()
 		spent := c.cost
 		c.mu.Unlock()
-		raw, err := c.peer.Call("session/prompt", promptParams{SessionID: c.sessionID, Prompt: []textBlock{{Type: "text", Text: text}}})
+		raw, err := c.peer.Call("session/prompt", promptParams{SessionID: c.sessionID, Prompt: c.buildPrompt(in)})
 		c.endStream()
 		c.mu.Lock()
 		usage := driver.Usage{CostUSD: c.cost - spent}
@@ -391,19 +473,19 @@ func stopError(reason string) error {
 	}
 }
 
-// Interrupt cancels the turn; ACP has the client settle the permission
-// requests still open as cancelled. Before the session is open there is no
-// turn to cancel, so it ends the agent instead.
+// Interrupt cancels the turn; ACP has the client settle any open permission
+// or elicitation requests as cancelled. Before the session is open there is
+// no turn to cancel, so it ends the agent instead.
 func (c *conn) Interrupt() error {
 	if !c.opened() {
 		return c.p.Close()
 	}
 	c.mu.Lock()
-	pending := c.approvals
-	c.approvals = make(map[string]json.RawMessage)
+	pending := c.pending
+	c.pending = make(map[string]pendingRequest)
 	c.mu.Unlock()
-	for _, id := range pending {
-		if err := c.peer.Reply(id, permissionResult{Outcome: permissionOutcome{Outcome: "cancelled"}}); err != nil {
+	for _, req := range pending {
+		if err := c.peer.Reply(req.id, req.cancel()); err != nil {
 			return err
 		}
 	}
@@ -427,13 +509,19 @@ func (c *conn) Close() error { return c.p.Close() }
 
 func (c *conn) Answer(prompt *nodev1.Item, option, text string) error {
 	c.mu.Lock()
-	requestID, ok := c.approvals[prompt.Id]
-	delete(c.approvals, prompt.Id)
+	req, ok := c.pending[prompt.Id]
 	c.mu.Unlock()
 	if !ok {
 		return fmt.Errorf("prompt %s is no longer pending", prompt.Id)
 	}
-	return c.peer.Reply(requestID, permissionResult{Outcome: permissionOutcome{Outcome: "selected", OptionID: option}})
+	res, err := req.reply(prompt.GetPrompt(), option)
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	delete(c.pending, prompt.Id)
+	c.mu.Unlock()
+	return c.peer.Reply(req.id, res)
 }
 
 func (c *conn) emit(ev driver.Event) { c.events <- ev }
@@ -442,17 +530,28 @@ func (c *conn) emitItem(it *nodev1.Item) {
 	c.emit(driver.Upsert{Item: proto.Clone(it).(*nodev1.Item)})
 }
 
-// Request handles the agent asking the client. Only permission is handled;
-// the client advertised no file system or terminal.
+// Request handles the agent asking the client: permissions and form
+// elicitations (ask_question). The client advertises no file system or terminal.
 func (c *conn) Request(id json.RawMessage, method string, params json.RawMessage) error {
-	if method != "session/request_permission" {
+	switch method {
+	case "session/request_permission":
+		return c.handlePermission(id, params)
+	case "elicitation/create", "session/elicitation":
+		return c.handleElicitation(id, method, params)
+	default:
 		return c.peer.ReplyError(id, rpc.MethodNotFound, "1molchuan-code does not handle "+method)
 	}
+}
+
+func (c *conn) handlePermission(id json.RawMessage, params json.RawMessage) error {
 	var p permissionParams
 	if err := json.Unmarshal(params, &p); err != nil {
 		return err
 	}
 	c.endStream()
+	if strings.HasPrefix(p.ToolCall.ToolCallID, "interaction_") {
+		return c.handleInteractionQuestion(id, &p)
+	}
 	call := c.updateTool(&p.ToolCall)
 	prompt := &nodev1.Prompt{
 		Kind:     nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL,
@@ -466,10 +565,102 @@ func (c *conn) Request(id json.RawMessage, method string, params json.RawMessage
 	}
 	it := &nodev1.Item{Id: "perm-" + rpc.Key(id), Body: &nodev1.Item_Prompt{Prompt: prompt}}
 	c.mu.Lock()
-	c.approvals[it.Id] = id
+	c.pending[it.Id] = pendingRequest{
+		id: id,
+		reply: func(_ *nodev1.Prompt, option string) (any, error) {
+			return permissionResult{Outcome: permissionOutcome{Outcome: "selected", OptionID: option}}, nil
+		},
+		cancel: func() any {
+			return permissionResult{Outcome: permissionOutcome{Outcome: "cancelled"}}
+		},
+	}
 	c.mu.Unlock()
 	c.emitItem(it)
 	return nil
+}
+
+// handleInteractionQuestion renders formless Antigravity interaction_ permission
+// requests as interactive question cards.
+func (c *conn) handleInteractionQuestion(id json.RawMessage, p *permissionParams) error {
+	q := &nodev1.PromptQuestion{Question: firstNonEmpty(deref(p.ToolCall.Title), "请选择")}
+	optionByLabel := make(map[string]string, len(p.Options))
+	for _, o := range p.Options {
+		q.Choices = append(q.Choices, &nodev1.PromptChoice{Label: o.Name})
+		optionByLabel[o.Name] = o.OptionID
+	}
+	prompt := &nodev1.Prompt{
+		Kind:     nodev1.PromptKind_PROMPT_KIND_QUESTION,
+		State:    nodev1.PromptState_PROMPT_STATE_PENDING,
+		Title:    firstNonEmpty(c.agentTitle, "智能体") + " 想问你",
+		ToolItem: p.ToolCall.ToolCallID,
+		Options: []*nodev1.PromptOption{
+			{Id: elicitation.OptionAllow, Label: "提交回答", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE},
+			{Id: elicitation.OptionDeny, Label: "不回答", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_DENY},
+		},
+		Questions: []*nodev1.PromptQuestion{q},
+	}
+	it := &nodev1.Item{Id: "perm-" + rpc.Key(id), Body: &nodev1.Item_Prompt{Prompt: prompt}}
+	c.mu.Lock()
+	c.pending[it.Id] = pendingRequest{
+		id: id,
+		reply: func(answered *nodev1.Prompt, option string) (any, error) {
+			if option != elicitation.OptionAllow {
+				return permissionResult{Outcome: permissionOutcome{Outcome: "cancelled"}}, nil
+			}
+			ans := answered.Questions[0].Answer
+			if len(ans) != 1 {
+				return nil, errors.New("请选择一个选项")
+			}
+			oid, ok := optionByLabel[ans[0]]
+			if !ok {
+				return nil, errors.New("这个问题只能从给出的选项中选择")
+			}
+			return permissionResult{Outcome: permissionOutcome{Outcome: "selected", OptionID: oid}}, nil
+		},
+		cancel: func() any {
+			return permissionResult{Outcome: permissionOutcome{Outcome: "cancelled"}}
+		},
+	}
+	c.mu.Unlock()
+	c.emitItem(it)
+	return nil
+}
+
+func (c *conn) handleElicitation(id json.RawMessage, method string, params json.RawMessage) error {
+	form, err := elicitation.Parse(params, firstNonEmpty(c.agentTitle, "智能体")+" 想问你")
+	if err != nil {
+		return c.peer.ReplyError(id, -32602, err.Error())
+	}
+	c.endStream()
+	wrap := func(res elicitation.Result) any {
+		if method == "session/elicitation" {
+			return legacyElicitationResult{Action: res}
+		}
+		return res
+	}
+	it := &nodev1.Item{Id: "elicit-" + rpc.Key(id), Body: &nodev1.Item_Prompt{Prompt: form.Prompt}}
+	c.mu.Lock()
+	c.pending[it.Id] = pendingRequest{
+		id: id,
+		reply: func(answered *nodev1.Prompt, option string) (any, error) {
+			res, err := form.Reply(answered, option)
+			if err != nil {
+				return nil, err
+			}
+			return wrap(res), nil
+		},
+		cancel: func() any { return wrap(elicitation.Cancel()) },
+	}
+	c.mu.Unlock()
+	c.emitItem(it)
+	return nil
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }
 
 // Notification handles session/update, the agent reporting on a turn. Of

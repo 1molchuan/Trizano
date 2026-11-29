@@ -1,6 +1,15 @@
 package top.onemolchuan.code.ui
 
+import android.content.ContentResolver
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,13 +21,17 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -42,16 +55,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.connectrpc.getOrThrow
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import molchuan.node.v1.SessionState
 import molchuan.node.v1.answerPromptRequest
 import molchuan.node.v1.deleteSessionRequest
@@ -60,10 +83,13 @@ import molchuan.node.v1.questionAnswer
 import molchuan.node.v1.sendMessageRequest
 import molchuan.node.v1.updateSessionRequest
 import top.onemolchuan.code.net.Hub
+import top.onemolchuan.code.net.UploadedAttachment
 import top.onemolchuan.code.state.AppState
 import top.onemolchuan.code.state.Store
 import top.onemolchuan.code.state.Stream
 import top.onemolchuan.code.state.timelineKey
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -125,7 +151,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     items(items, key = { it.id }) { item ->
-                        TimelineItem(item) { prompt, option, answers ->
+                        TimelineItem(hub, nodeId, item) { prompt, option, answers ->
                             attempt("无法回应") {
                                 api.answerPrompt(answerPromptRequest {
                                     this.session = session.name
@@ -144,8 +170,16 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
             Composer(
                 placeholder = if (running) "${agent?.title ?: session.agent} 正在工作…" else "继续对话",
                 running = running,
-                onSend = { text ->
-                    attempt("发送失败") { api.sendMessage(sendMessageRequest { this.session = session.name; this.text = text }).getOrThrow() }
+                hub = hub,
+                nodeId = nodeId,
+                onSend = { text, attachments ->
+                    attempt("发送失败") {
+                        api.sendMessage(sendMessageRequest {
+                            this.session = session.name
+                            this.text = text
+                            this.attachments += attachments
+                        }).getOrThrow()
+                    }
                 },
                 onStop = { attempt("无法中断") { api.interrupt(interruptRequest { this.session = session.name }).getOrThrow() } },
             ) {
@@ -184,22 +218,88 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
     }
 }
 
-/** The message box under a conversation, with the agent's options below it. */
+private data class DraftAttachment(
+    val key: Long,
+    val name: String,
+    val size: Long = 0L,
+    val uploaded: UploadedAttachment? = null,
+    val preview: ImageBitmap? = null,
+)
+
+/** The message box under a conversation, with attachments and the agent's options. */
 @Composable
 fun Composer(
     placeholder: String,
     running: Boolean,
-    onSend: (String) -> Unit,
+    onSend: (text: String, attachments: List<String>) -> Unit,
     onStop: () -> Unit,
     enabled: Boolean = true,
+    hub: Hub? = null,
+    nodeId: String? = null,
     options: @Composable () -> Unit,
 ) {
     var text by rememberSaveable { mutableStateOf("") }
+    val drafts = remember(nodeId) { mutableStateListOf<DraftAttachment>() }
+    var nextKey by remember { mutableStateOf(0L) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbar = LocalSnackbar.current
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val targetHub = hub ?: return@rememberLauncherForActivityResult
+        val targetNode = nodeId ?: return@rememberLauncherForActivityResult
+        for (uri in uris) {
+            val key = ++nextKey
+            val (name, size) = queryFileMeta(context.contentResolver, uri)
+            val mime = context.contentResolver.getType(uri)
+            drafts += DraftAttachment(key = key, name = name, size = size)
+            scope.launch {
+                try {
+                    val bytes = withContext(Dispatchers.IO) { readUriBytes(context.contentResolver, uri) }
+                    val uploaded = targetHub.uploadAttachment(targetNode, name, mime, bytes)
+                    val preview = if (uploaded.mimeType.startsWith("image/")) {
+                        withContext(Dispatchers.Default) { decodeSampledBitmap(bytes, 256) }
+                    } else {
+                        null
+                    }
+                    val idx = drafts.indexOfFirst { it.key == key }
+                    if (idx >= 0) {
+                        drafts[idx] = drafts[idx].copy(
+                            name = uploaded.name,
+                            size = uploaded.size,
+                            uploaded = uploaded,
+                            preview = preview,
+                        )
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    drafts.removeAll { it.key == key }
+                    snackbar.showSnackbar("上传 $name 失败：${reason(e)}")
+                }
+            }
+        }
+    }
+
+    val uploading = drafts.any { it.uploaded == null }
+    val readyIds = drafts.mapNotNull { it.uploaded?.id }
+    val hasContent = text.isNotBlank() || readyIds.isNotEmpty()
+
     Column(
         Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)
             .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
             .padding(start = 4.dp, end = 8.dp, top = 2.dp, bottom = 6.dp),
     ) {
+        if (drafts.isNotEmpty()) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(drafts, key = { it.key }) { draft ->
+                    DraftAttachmentChip(draft) { drafts.removeAll { it.key == draft.key } }
+                }
+            }
+        }
         TextField(
             value = text,
             onValueChange = { text = it },
@@ -217,19 +317,98 @@ fun Composer(
             modifier = Modifier.fillMaxWidth(),
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) { options() }
-            if (running && text.isBlank()) {
+            if (hub != null && nodeId != null) {
+                IconButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = enabled) {
+                    Icon(Icons.Filled.Add, contentDescription = "添加图片或文件")
+                }
+            }
+            Row(
+                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) { options() }
+            if (running && !hasContent && !uploading) {
                 FilledIconButton(onClick = onStop) { Icon(Icons.Filled.Close, contentDescription = "停止") }
             } else {
                 FilledIconButton(
                     onClick = {
-                        onSend(text.trim())
+                        onSend(text.trim(), readyIds)
                         text = ""
+                        drafts.clear()
                     },
-                    enabled = enabled && text.isNotBlank(),
+                    enabled = enabled && !uploading && hasContent,
                 ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "发送") }
             }
         }
+    }
+}
+
+@Composable
+private fun DraftAttachmentChip(draft: DraftAttachment, onRemove: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        Modifier
+            .widthIn(max = 220.dp)
+            .clip(shape)
+            .border(1.dp, MaterialTheme.colorScheme.outline, shape)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(start = 6.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        when {
+            draft.preview != null -> Image(
+                bitmap = draft.preview,
+                contentDescription = draft.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(32.dp).clip(RoundedCornerShape(6.dp)),
+            )
+            draft.uploaded == null -> CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp)
+        }
+        Column(Modifier.weight(1f, fill = false)) {
+            Text(draft.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+            if (draft.size > 0) {
+                Text(formatBytes(draft.size), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Icon(
+            Icons.Filled.Close,
+            contentDescription = "移除 ${draft.name}",
+            modifier = Modifier.size(18.dp).clickable(onClick = onRemove).padding(2.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+private const val MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024
+
+private fun queryFileMeta(resolver: ContentResolver, uri: Uri): Pair<String, Long> {
+    var name: String? = null
+    var size = 0L
+    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+        if (c.moveToFirst()) {
+            val nameIdx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (nameIdx >= 0 && !c.isNull(nameIdx)) name = c.getString(nameIdx)
+            val sizeIdx = c.getColumnIndex(OpenableColumns.SIZE)
+            if (sizeIdx >= 0 && !c.isNull(sizeIdx)) size = c.getLong(sizeIdx)
+        }
+    }
+    return (name?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file") to size
+}
+
+private fun readUriBytes(resolver: ContentResolver, uri: Uri): ByteArray {
+    val stream = resolver.openInputStream(uri) ?: throw IOException("无法打开文件")
+    stream.use { input ->
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        var total = 0
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            total += n
+            if (total > MAX_ATTACHMENT_BYTES) throw IOException("文件超过 50 MB 上限")
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
     }
 }
 

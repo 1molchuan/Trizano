@@ -159,7 +159,7 @@ type conn struct {
 	// with the settings.
 	sendMu sync.Mutex
 	ready  bool
-	held   []string
+	held   []driver.Input
 
 	// Owned by the run goroutine.
 	msgID       string
@@ -199,20 +199,47 @@ func (c *conn) run() {
 	close(c.events)
 }
 
-func (c *conn) Send(text string) error {
+var claudeImageTypes = map[string]bool{
+	"image/png":  true,
+	"image/jpeg": true,
+	"image/gif":  true,
+	"image/webp": true,
+}
+
+func (c *conn) Send(in driver.Input) error {
 	c.sendMu.Lock()
 	defer c.sendMu.Unlock()
 	if !c.ready {
-		c.held = append(c.held, text)
+		c.held = append(c.held, in)
 		return nil
 	}
-	return c.send(text)
+	return c.send(in)
 }
 
-func (c *conn) send(text string) error {
+func (c *conn) send(in driver.Input) error {
+	var content any = in.Text
+	if len(in.Attachments) > 0 {
+		var blocks []any
+		var pathOnly []driver.Attachment
+		for _, a := range in.Attachments {
+			if mime, data, ok := driver.ReadImageBase64(a, claudeImageTypes); ok {
+				blocks = append(blocks, imageContentBlock{
+					Type:   "image",
+					Source: imageSource{Type: "base64", MediaType: mime, Data: data},
+				})
+			} else {
+				pathOnly = append(pathOnly, a)
+			}
+		}
+		// Claude reads the trailing text block for slash commands, so text goes last.
+		if text := driver.TextWithFiles(in.Text, pathOnly); text != "" {
+			blocks = append(blocks, textContentBlock{Type: "text", Text: text})
+		}
+		content = blocks
+	}
 	return c.p.WriteJSON(userInput{
 		Type:    "user",
-		Message: userMessage{Role: "user", Content: text},
+		Message: userMessage{Role: "user", Content: content},
 	})
 }
 
@@ -221,8 +248,8 @@ func (c *conn) release() {
 	c.sendMu.Lock()
 	defer c.sendMu.Unlock()
 	c.ready = true
-	for _, text := range c.held {
-		c.send(text)
+	for _, in := range c.held {
+		c.send(in)
 	}
 	c.held = nil
 }

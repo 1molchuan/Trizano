@@ -303,8 +303,10 @@ export function entryLabel(it: Item, tool?: ToolCall): EntryLabel {
   switch (b.case) {
     case "tool":
       return toolLabel(b.value);
-    case "reasoning":
-      return { verb: b.value.streaming ? "思考中…" : "思考" };
+    case "reasoning": {
+      const preview = thoughtPreview(b.value.text);
+      return { verb: b.value.streaming ? "思考中…" : "思考", ...(preview ? { target: preview } : {}) };
+    }
     case "notice":
       return { verb: b.value.text };
     case "todos": {
@@ -342,6 +344,22 @@ function toolLabel(call: ToolCall): EntryLabel {
 
 function basename(path: string): string {
   return path.split(/[/\\]/).findLast(Boolean) ?? path;
+}
+
+/** First non-empty line of a reasoning trace, stripped of simple markdown markers, for a single-line row preview. */
+export function thoughtPreview(text: string): string | undefined {
+  for (const raw of text.split("\n")) {
+    const line = raw
+      .trim()
+      .replace(/^#+\s*/, "")
+      .replace(/^[-*>]\s+/, "")
+      .replace(/\*\*(.*?)\*\*/g, "$1")
+      .replace(/__(.*?)__/g, "$1")
+      .replace(/`([^`]+)`/g, "$1")
+      .trim();
+    if (line) return line;
+  }
+  return undefined;
 }
 
 /** How an answered prompt was resolved, e.g. "已允许", "已回答问题", "已取消". */

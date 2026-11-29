@@ -36,7 +36,7 @@ func (s sessionService) SendMessage(ctx context.Context, req *nodev1.SendMessage
 	if err != nil {
 		return nil, err
 	}
-	return &nodev1.SendMessageResponse{}, sess.Send(ctx, req.Text)
+	return &nodev1.SendMessageResponse{}, sess.Send(ctx, req.Text, req.Attachments)
 }
 
 func (s sessionService) Interrupt(ctx context.Context, req *nodev1.InterruptRequest) (*nodev1.InterruptResponse, error) {

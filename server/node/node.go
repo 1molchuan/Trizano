@@ -19,6 +19,7 @@ import (
 	"github.com/1molchuan/1molchuan-code/server/internal/buildid"
 	"github.com/1molchuan/1molchuan-code/server/internal/eventlog"
 	"github.com/1molchuan/1molchuan-code/server/internal/version"
+	"github.com/1molchuan/1molchuan-code/server/node/files"
 	"github.com/1molchuan/1molchuan-code/server/node/session"
 	"github.com/1molchuan/1molchuan-code/server/node/store"
 	"github.com/1molchuan/1molchuan-code/server/node/terminal"
@@ -30,15 +31,16 @@ const (
 )
 
 type Node struct {
-	stop       func()
-	info       *nodev1.NodeInfo
-	store      *store.Store
-	events     *eventlog.Log[*nodev1.Event]
-	workspaces *workspaces
-	sessions   *session.Manager
-	terminals  *terminal.Manager
-	factories  map[string]factory
-	settings   nodeSettings
+	stop        func()
+	info        *nodev1.NodeInfo
+	store       *store.Store
+	events      *eventlog.Log[*nodev1.Event]
+	workspaces  *workspaces
+	attachments *files.Attachments
+	sessions    *session.Manager
+	terminals   *terminal.Manager
+	factories   map[string]factory
+	settings    nodeSettings
 }
 
 // Open loads the node's state from the layout. stop ends the daemon; the
@@ -60,11 +62,12 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 		return nil, err
 	}
 	n := &Node{
-		stop:      stop,
-		info:      info,
-		store:     st,
-		events:    eventlog.New[*nodev1.Event](eventLimit, eventMaxAge),
-		factories: fs,
+		stop:        stop,
+		info:        info,
+		store:       st,
+		events:      eventlog.New[*nodev1.Event](eventLimit, eventMaxAge),
+		attachments: files.NewAttachments(layout.Attachments()),
+		factories:   fs,
 	}
 	n.terminals = terminal.NewManager(n.publish)
 	if n.workspaces, err = loadWorkspaces(st, n.publish); err != nil {
@@ -76,7 +79,7 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 		return nil, err
 	}
 	// The manager reads which agents are off from the store itself.
-	if n.sessions, err = session.NewManager(ctx, st, n.publish, n.workspaces, drivers(fs, n.settings.current), order); err != nil {
+	if n.sessions, err = session.NewManager(ctx, st, n.publish, n.workspaces, n.attachments, drivers(fs, n.settings.current), order); err != nil {
 		st.Close()
 		return nil, err
 	}
@@ -104,6 +107,9 @@ func (n *Node) Handler() http.Handler {
 	mux := http.NewServeMux()
 	connecthttp.Mount(mux, server)
 	mux.Handle("GET /raw", rawHandler{n})
+	mux.Handle("POST /raw", uploadRawHandler{n})
+	mux.Handle("POST /attachments", n.attachments.UploadHandler())
+	mux.Handle("GET /attachments/{id}", n.attachments.ServeHandler())
 	return mux
 }
 

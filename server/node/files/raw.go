@@ -2,8 +2,10 @@ package files
 
 import (
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -52,23 +54,29 @@ func Raw(ws Workspaces) http.Handler {
 			http.Error(w, rel+" 是目录", http.StatusBadRequest)
 			return
 		}
-		head := make([]byte, 512)
-		n, _ := f.ReadAt(head, 0)
-		ctype := mimeType(rel, head[:n])
-		disposition := "attachment"
-		if q.Get("download") != "1" && slices.ContainsFunc(inline, func(prefix string) bool { return strings.HasPrefix(ctype, prefix) }) {
-			disposition = "inline"
-		}
-		h := w.Header()
-		h.Set("Content-Type", ctype)
-		h.Set("Content-Disposition", disposition+"; filename*=UTF-8''"+strings.ReplaceAll(url.QueryEscape(filepath.Base(rel)), "+", "%20"))
-		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'")
-		h.Set("Cross-Origin-Resource-Policy", "same-origin")
-		h.Set("Cache-Control", "private, no-cache")
-		h.Set("ETag", fmt.Sprintf(`W/"%d-%d"`, info.Size(), info.ModTime().UnixNano()))
-		http.ServeContent(w, r, rel, info.ModTime(), f)
+		serveFile(w, r, f, info, filepath.Base(rel), q.Get("download") == "1", "private, no-cache")
 	})
+}
+
+// serveFile writes a regular file's bytes with headers safe to serve from the
+// app's own origin: only media and plain text inline, and inside a sandbox.
+func serveFile(w http.ResponseWriter, r *http.Request, f *os.File, info fs.FileInfo, name string, download bool, cacheControl string) {
+	head := make([]byte, 512)
+	n, _ := f.ReadAt(head, 0)
+	ctype := mimeType(name, head[:n])
+	disposition := "attachment"
+	if !download && slices.ContainsFunc(inline, func(prefix string) bool { return strings.HasPrefix(ctype, prefix) }) {
+		disposition = "inline"
+	}
+	h := w.Header()
+	h.Set("Content-Type", ctype)
+	h.Set("Content-Disposition", disposition+"; filename*=UTF-8''"+strings.ReplaceAll(url.QueryEscape(name), "+", "%20"))
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'")
+	h.Set("Cross-Origin-Resource-Policy", "same-origin")
+	h.Set("Cache-Control", cacheControl)
+	h.Set("ETag", fmt.Sprintf(`W/"%d-%d"`, info.Size(), info.ModTime().UnixNano()))
+	http.ServeContent(w, r, name, info.ModTime(), f)
 }
 
 // rawError answers with the HTTP status of a Connect error.

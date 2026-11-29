@@ -132,6 +132,8 @@ message CreateSessionRequest {
   map<string, string> options = 6;
   // Ignored unless the agent supports_plan.
   bool plan = 7;
+  // Attachment ids uploaded through POST /attachments, sent with text.
+  repeated string attachments = 8;
 }
 
 message CreateSessionResponse {
@@ -154,6 +156,8 @@ message GetSessionViewResponse {
 message SendMessageRequest {
   string session = 1;
   string text = 2;
+  // Attachment ids uploaded through POST /attachments.
+  repeated string attachments = 3;
 }
 
 message SendMessageResponse {}

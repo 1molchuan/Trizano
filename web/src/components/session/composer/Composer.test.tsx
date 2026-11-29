@@ -167,11 +167,37 @@ describe("Composer", () => {
         footer={null}
         text="下一步"
         onTextChange={() => undefined}
-        queued={{ items: ["先跑测试"], onEdit: () => undefined, onRemove: () => undefined }}
+        queued={{ items: [{ text: "先跑测试" }], onEdit: () => undefined, onRemove: () => undefined }}
       />,
     );
     expect(html).toContain("排队中");
     expect(html).toContain("先跑测试");
+    expect(html).toMatch(/aria-label="发送" aria-disabled="false"/);
+  });
+
+  it("shows the attach button and allows sending attachment-only drafts", () => {
+    const html = renderToStaticMarkup(
+      <Composer
+        placeholder=""
+        running={false}
+        uploadNodeId="n1"
+        onSend={async () => true}
+        footer={null}
+        text=""
+        onTextChange={() => undefined}
+        attachments={[
+          {
+            key: "a1",
+            name: "shot.png",
+            mimeType: "image/png",
+            size: 1024,
+            uploaded: { id: "att1", name: "shot.png", mimeType: "image/png", size: 1024 },
+          },
+        ]}
+      />,
+    );
+    expect(html).toContain('aria-label="添加图片或文件"');
+    expect(html).toContain("/nodes/n1/attachments/att1");
     expect(html).toMatch(/aria-label="发送" aria-disabled="false"/);
   });
 
@@ -193,17 +219,18 @@ describe("queue", () => {
   });
 
   it("keeps each session's queue in sessionStorage", () => {
-    setQueue("n1/sessions/a", ["一", "二"]);
-    expect(stored.get("molchuan:queue:n1/sessions/a")).toBe('["一","二"]');
-    expect(queueOf("n1/sessions/a")).toEqual(["一", "二"]);
+    setQueue("n1/sessions/a", [{ text: "一" }, { text: "二" }]);
+    expect(stored.get("molchuan:queue:n1/sessions/a")).toBe('[{"text":"一"},{"text":"二"}]');
+    expect(queueOf("n1/sessions/a")).toEqual([{ text: "一" }, { text: "二" }]);
     setQueue("n1/sessions/a", []);
     expect(stored.has("molchuan:queue:n1/sessions/a")).toBe(false);
+    // Legacy string[] format in sessionStorage still upgrades cleanly.
     stored.set("molchuan:queue:n1/sessions/b", '["刷新前写的"]');
-    expect(queueOf("n1/sessions/b")).toEqual(["刷新前写的"]);
+    expect(queueOf("n1/sessions/b")).toEqual([{ text: "刷新前写的" }]);
   });
 
   it("shows the session's queue over its composer", () => {
-    setQueue("n1/sessions/s1", ["跑一下测试"]);
+    setQueue("n1/sessions/s1", [{ text: "跑一下测试" }]);
     const html = renderComposer([]);
     expect(html).toContain("跑一下测试");
     expect(html).toContain("继续输入，回合结束后自动发送");

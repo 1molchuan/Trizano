@@ -152,7 +152,18 @@ func (s *Session) View(ctx context.Context) (*nodev1.GetSessionViewResponse, err
 	return view, err
 }
 
-func (s *Session) Send(ctx context.Context, text string) error {
+func (s *Session) Send(ctx context.Context, text string, attachmentIDs []string) error {
+	if text == "" && len(attachmentIDs) == 0 {
+		return connect.NewError(connect.CodeInvalidArgument, "消息不能为空")
+	}
+	resolved, err := s.mgr.resolveAttachments(attachmentIDs)
+	if err != nil {
+		return err
+	}
+	return s.sendResolved(ctx, text, resolved)
+}
+
+func (s *Session) sendResolved(ctx context.Context, text string, resolved []driver.Attachment) error {
 	return s.do(ctx, func() error {
 		if s.data.State == nodev1.SessionState_SESSION_STATE_RUNNING {
 			return connect.NewError(connect.CodeFailedPrecondition, "上一轮对话还没有结束")
@@ -169,10 +180,19 @@ func (s *Session) Send(ctx context.Context, text string) error {
 		}
 		s.turn, s.turnStart = ids.New(), time.Now()
 		s.interrupting = false
-		s.upsert(&nodev1.Item{Id: "user-" + ids.New(), Body: &nodev1.Item_User{User: &nodev1.UserMessage{Text: text}}})
+		var pbAttachments []*nodev1.Attachment
+		for _, a := range resolved {
+			pbAttachments = append(pbAttachments, &nodev1.Attachment{
+				Id:       a.ID,
+				Name:     a.Name,
+				MimeType: a.MimeType,
+				Size:     a.Size,
+			})
+		}
+		s.upsert(&nodev1.Item{Id: "user-" + ids.New(), Body: &nodev1.Item_User{User: &nodev1.UserMessage{Text: text, Attachments: pbAttachments}}})
 		// Talking on brings an archived session back.
 		s.data.ArchiveTime = nil
-		if err := s.conn.Send(text); err != nil {
+		if err := s.conn.Send(driver.Input{Text: text, Attachments: resolved}); err != nil {
 			s.setState(nodev1.SessionState_SESSION_STATE_FAILED, err.Error())
 			return err
 		}

@@ -13,6 +13,7 @@ import molchuan.node.v1.answerPromptRequest
 import molchuan.node.v1.createSessionRequest
 import molchuan.node.v1.createWorkspaceRequest
 import molchuan.node.v1.questionAnswer
+import molchuan.node.v1.sendMessageRequest
 import molchuan.hub.v1.listNodesRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -111,6 +112,34 @@ class HubContractTest {
                     s.timelines[key]?.items.orEmpty().any { it.bodyCase == Item.BodyCase.TEXT && it.text.text == "echo: please run it" && !it.text.streaming }
             }
             assertEquals("please run it", done.timelines[key]!!.items.first { it.bodyCase == Item.BodyCase.USER }.user.text)
+
+            // Upload an image attachment, fetch it back, and send it in the session.
+            val png = java.util.Base64.getDecoder().decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=",
+            )
+            val uploaded = signedIn.hub.uploadAttachment("local", "dot.png", "image/png", png)
+            assertTrue(uploaded.id.isNotBlank())
+            assertEquals("dot.png", uploaded.name)
+            assertEquals("image/png", uploaded.mimeType)
+            assertEquals(png.size.toLong(), uploaded.size)
+            assertTrue(signedIn.hub.fetchAttachmentBytes("local", uploaded.id).contentEquals(png))
+            api.sessions.sendMessage(sendMessageRequest {
+                this.session = session.name
+                text = "see attached"
+                attachments += uploaded.id
+            }).getOrThrow()
+            val withAttachment = store.state.first { s ->
+                s.timelines[key]?.items.orEmpty().any {
+                    it.bodyCase == Item.BodyCase.USER && it.user.attachmentsCount == 1
+                }
+            }.timelines[key]!!.items.first { it.bodyCase == Item.BodyCase.USER && it.user.attachmentsCount == 1 }
+            assertEquals(uploaded.id, withAttachment.user.attachmentsList.first().id)
+            assertEquals("dot.png", withAttachment.user.attachmentsList.first().name)
+            assertEquals("image/png", withAttachment.user.attachmentsList.first().mimeType)
+            store.state.first { s ->
+                s.nodes["local"]?.sessions?.get(session.name)?.state == SessionState.SESSION_STATE_IDLE &&
+                    s.timelines[key]?.items.orEmpty().any { it.bodyCase == Item.BodyCase.TEXT && it.text.text == "echo: [image]\nsee attached" && !it.text.streaming }
+            }
 
             // Claude's questions, answered from the app.
             val asked = api.sessions.createSession(createSessionRequest {

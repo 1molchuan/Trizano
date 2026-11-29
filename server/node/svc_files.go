@@ -66,3 +66,11 @@ type rawHandler struct{ n *Node }
 func (h rawHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	files.Raw(h.n.workspaces).ServeHTTP(w, r)
 }
+
+// uploadRawHandler writes a file into a workspace directory at
+// POST /raw?workspace={workspace}&dir={dir}&name={name}.
+type uploadRawHandler struct{ n *Node }
+
+func (h uploadRawHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	files.Upload(h.n.workspaces, fileIndex.Invalidate).ServeHTTP(w, r)
+}

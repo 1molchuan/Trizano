@@ -30,6 +30,16 @@ message Item {
 
 message UserMessage {
   string text = 1;
+  repeated Attachment attachments = 2;
+}
+
+// Attachment is a file uploaded by the user to the node and sent with a
+// message. Its bytes are served at GET /attachments/{id}.
+message Attachment {
+  string id = 1;
+  string name = 2;
+  string mime_type = 3;
+  int64 size = 4;
 }
 
 // ItemDelta.text appends to text.
@@ -131,6 +141,8 @@ message PromptQuestion {
   bool multi_select = 4;
   // The labels chosen, or a free-form answer; set once answered.
   repeated string answer = 5;
+  // May be left empty when submitting.
+  bool optional = 6;
 }
 
 message PromptChoice {

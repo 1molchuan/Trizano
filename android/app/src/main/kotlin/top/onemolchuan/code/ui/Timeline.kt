@@ -1,6 +1,7 @@
 package top.onemolchuan.code.ui
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,6 +26,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -33,7 +36,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -42,11 +47,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mikepenz.markdown.m3.Markdown
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import molchuan.node.v1.Attachment
 import molchuan.node.v1.FileChangeKind
 import molchuan.node.v1.Item
 import molchuan.node.v1.Prompt
@@ -56,15 +67,17 @@ import molchuan.node.v1.PromptState
 import molchuan.node.v1.TodoState
 import molchuan.node.v1.ToolCall
 import molchuan.node.v1.ToolStatus
+import molchuan.node.v1.UserMessage
+import top.onemolchuan.code.net.Hub
 
 /**
  * One entry of a session's timeline. answer replies to a pending prompt,
  * with one answer per question for prompts that ask questions.
  */
 @Composable
-fun TimelineItem(item: Item, answer: (Item, PromptOption, List<List<String>>) -> Unit) {
+fun TimelineItem(hub: Hub, nodeId: String, item: Item, answer: (Item, PromptOption, List<List<String>>) -> Unit) {
     when (item.bodyCase) {
-        Item.BodyCase.USER -> UserBubble(item.user.text)
+        Item.BodyCase.USER -> UserBubble(hub, nodeId, item.user)
         Item.BodyCase.TEXT -> Markdown(item.text.text, modifier = Modifier.fillMaxWidth())
         Item.BodyCase.REASONING -> Disclosure("思考", item.reasoning.streaming) {
             Text(item.reasoning.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -89,14 +102,116 @@ fun TimelineItem(item: Item, answer: (Item, PromptOption, List<List<String>>) ->
 }
 
 @Composable
-private fun UserBubble(text: String) {
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+private fun UserBubble(hub: Hub, nodeId: String, user: UserMessage) {
+    Column(
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (user.attachmentsCount > 0) {
+            FlowRow(
+                Modifier.widthIn(max = 320.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                for (att in user.attachmentsList) {
+                    if (att.mimeType.startsWith("image/")) {
+                        AttachmentImage(hub, nodeId, att)
+                    } else {
+                        AttachmentChip(att)
+                    }
+                }
+            }
+        }
+        if (user.text.isNotBlank()) {
+            Text(
+                user.text,
+                Modifier.widthIn(max = 320.dp)
+                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(18.dp))
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AttachmentChip(att: Attachment) {
+    Row(
+        Modifier
+            .widthIn(max = 260.dp)
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(12.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
-            text,
-            Modifier.widthIn(max = 320.dp)
-                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(18.dp))
-                .padding(horizontal = 14.dp, vertical = 9.dp),
-            style = MaterialTheme.typography.bodyLarge,
+            att.name,
+            Modifier.weight(1f, fill = false),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodySmall,
+        )
+        if (att.size > 0) {
+            Text(
+                formatBytes(att.size),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AttachmentImage(hub: Hub, nodeId: String, att: Attachment) {
+    var bitmap by remember(nodeId, att.id) { mutableStateOf<ImageBitmap?>(null) }
+    var failed by remember(nodeId, att.id) { mutableStateOf(false) }
+    var preview by remember { mutableStateOf(false) }
+
+    LaunchedEffect(nodeId, att.id) {
+        val decoded = runCatching {
+            val bytes = hub.fetchAttachmentBytes(nodeId, att.id)
+            withContext(Dispatchers.Default) { decodeSampledBitmap(bytes, 1600) }
+        }.getOrNull()
+        if (decoded != null) bitmap = decoded else failed = true
+    }
+
+    if (failed) {
+        AttachmentChip(att)
+        return
+    }
+    val shape = RoundedCornerShape(12.dp)
+    if (bitmap == null) {
+        Box(
+            Modifier.size(88.dp).clip(shape).border(1.dp, MaterialTheme.colorScheme.outline, shape),
+            contentAlignment = Alignment.Center,
+        ) { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 1.5.dp) }
+    } else {
+        Image(
+            bitmap = bitmap!!,
+            contentDescription = att.name,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .sizeIn(maxWidth = 220.dp, maxHeight = 180.dp)
+                .clip(shape)
+                .border(1.dp, MaterialTheme.colorScheme.outline, shape)
+                .clickable { preview = true },
+        )
+    }
+    if (preview && bitmap != null) {
+        AlertDialog(
+            onDismissRequest = { preview = false },
+            title = { Text(att.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            text = {
+                Image(
+                    bitmap = bitmap!!,
+                    contentDescription = att.name,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+                )
+            },
+            confirmButton = { TextButton(onClick = { preview = false }) { Text("关闭") } },
         )
     }
 }
@@ -215,7 +330,17 @@ private fun PromptCard(prompt: Prompt, answer: (PromptOption, List<List<String>>
 private fun QuestionForm(prompt: Prompt, answer: (PromptOption, List<List<String>>) -> Unit) {
     val chosen = remember(prompt) { prompt.questionsList.map { mutableStateListOf<String>() } }
     val own = remember(prompt) { prompt.questionsList.map { mutableStateOf("") } }
-    val answers = prompt.questionsList.indices.map { i -> own[i].value.trim().let { if (it.isNotEmpty()) listOf(it) else chosen[i].toList() } }
+    val answers = prompt.questionsList.indices.map { i ->
+        val typed = own[i].value.trim()
+        when {
+            prompt.questionsList[i].multiSelect -> buildList {
+                addAll(chosen[i])
+                if (typed.isNotEmpty()) add(typed)
+            }
+            typed.isNotEmpty() -> listOf(typed)
+            else -> chosen[i].toList()
+        }
+    }
     for ((i, q) in prompt.questionsList.withIndex()) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
@@ -223,29 +348,41 @@ private fun QuestionForm(prompt: Prompt, answer: (PromptOption, List<List<String
                     if (q.header.isNotBlank()) append("${q.header} · ")
                     append(q.question)
                     if (q.multiSelect) append("（可多选）")
+                    if (q.optional) append("（选填）")
                 },
                 style = MaterialTheme.typography.bodyMedium,
             )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (choice in q.choicesList) {
-                    FilterChip(
-                        selected = choice.label in chosen[i] && own[i].value.isBlank(),
-                        onClick = {
-                            val labels = chosen[i]
-                            when {
-                                !q.multiSelect -> { labels.clear(); labels += choice.label }
-                                choice.label in labels -> labels -= choice.label
-                                else -> labels += choice.label
-                            }
-                        },
-                        label = { Text(choice.label) },
-                    )
+            if (q.choicesCount > 0) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (choice in q.choicesList) {
+                        val isSelected = if (q.multiSelect) {
+                            choice.label in chosen[i]
+                        } else {
+                            choice.label in chosen[i] && own[i].value.isBlank()
+                        }
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = {
+                                val labels = chosen[i]
+                                when {
+                                    !q.multiSelect -> {
+                                        labels.clear()
+                                        labels += choice.label
+                                        own[i].value = ""
+                                    }
+                                    choice.label in labels -> labels -= choice.label
+                                    else -> labels += choice.label
+                                }
+                            },
+                            label = { Text(choice.label) },
+                        )
+                    }
                 }
             }
             OutlinedTextField(
                 value = own[i].value,
                 onValueChange = { own[i].value = it },
-                placeholder = { Text("或者用自己的话回答") },
+                placeholder = { Text(if (q.choicesCount > 0) "或者用自己的话回答" else "输入回答") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -253,8 +390,9 @@ private fun QuestionForm(prompt: Prompt, answer: (PromptOption, List<List<String
     }
     val submit = prompt.optionsList.first { it.kind == PromptOptionKind.PROMPT_OPTION_KIND_ALLOW_ONCE }
     val decline = prompt.optionsList.first { it.kind == PromptOptionKind.PROMPT_OPTION_KIND_DENY }
+    val ready = prompt.questionsList.indices.all { i -> prompt.questionsList[i].optional || answers[i].isNotEmpty() }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = { answer(submit, answers) }, enabled = answers.none { it.isEmpty() }) { Text(submit.label) }
+        Button(onClick = { answer(submit, answers) }, enabled = ready) { Text(submit.label) }
         OutlinedButton(onClick = { answer(decline, emptyList()) }) { Text(decline.label) }
     }
 }

@@ -126,7 +126,12 @@ function questionSlots({ item, prompt, draft, update, text, setText, busy, onAns
   const question = prompt.questions[index]!;
   const last = index === prompt.questions.length - 1;
   const ownAt = (i: number) => (i === index ? text : own[i]!).trim();
-  const answerAt = (i: number) => (ownAt(i) ? [ownAt(i)] : chosen[i]!);
+  const answerAt = (i: number) => {
+    const typed = ownAt(i);
+    if (!typed) return chosen[i]!;
+    return prompt.questions[i]!.multiSelect ? [...chosen[i]!, typed] : [typed];
+  };
+  const canAdvance = question.optional || answerAt(index).length > 0;
   const submit = prompt.options.find((o) => o.kind === PromptOptionKind.ALLOW_ONCE)!;
   const decline = prompt.options.find((o) => o.kind === PromptOptionKind.DENY)!;
 
@@ -135,7 +140,7 @@ function questionSlots({ item, prompt, draft, update, text, setText, busy, onAns
     setText(own[to]!);
   };
   const advance = () => {
-    if (answerAt(index).length === 0) return;
+    if (!canAdvance) return;
     if (!last) return go(index + 1);
     void onAnswer(item, submit.id, prompt.questions.map((_, i) => answerAt(i)));
   };
@@ -145,15 +150,15 @@ function questionSlots({ item, prompt, draft, update, text, setText, busy, onAns
     const labels = chosen[index]!;
     const next = !question.multiSelect ? [label] : labels.includes(label) ? labels.filter((l) => l !== label) : [...labels, label];
     update((d) => ({ ...d, chosen: d.chosen.with(index, next) }));
-    // A picked choice answers instead of the typed text.
-    setText("");
+    // For single-select, a picked choice answers instead of the typed text.
+    if (!question.multiSelect) setText("");
     if (!question.multiSelect && !last) setTimeout(() => go(index + 1, ""), 200);
   };
-  const picked = (label: string) => !text.trim() && chosen[index]!.includes(label);
+  const picked = (label: string) => (question.multiSelect || !text.trim()) && chosen[index]!.includes(label);
 
   return {
     choose,
-    placeholder: "选一个，或者直接写你的回答",
+    placeholder: question.choices.length > 0 ? "选一个，或者直接写你的回答" : question.optional ? "选填，留空可直接继续" : "写下你的回答",
     onSubmit: advance,
     primary: (
       <div className="flex shrink-0 items-center gap-1">
@@ -167,7 +172,7 @@ function questionSlots({ item, prompt, draft, update, text, setText, busy, onAns
         )}
         <button
           type="button"
-          disabled={busy || answerAt(index).length === 0}
+          disabled={busy || !canAdvance}
           onClick={advance}
           className="h-7 cursor-pointer rounded-full bg-primary px-4 font-medium text-primary-foreground text-sm transition-opacity hover:bg-primary/90 disabled:cursor-default disabled:opacity-40"
         >
@@ -194,34 +199,36 @@ function questionSlots({ item, prompt, draft, update, text, setText, busy, onAns
           <div className="max-h-[40dvh] overflow-y-auto ps-4 pe-3 pb-1">
             <Markdown text={question.question} className="text-foreground/85" />
             {question.multiSelect && <p className="mt-0.5 text-muted-foreground text-xs">可多选</p>}
-            <div className="-ms-2 mt-1.5">
-              {question.choices.map((c, i) => (
-                <button
-                  key={c.label}
-                  type="button"
-                  aria-pressed={picked(c.label)}
-                  disabled={busy}
-                  onClick={() => choose(i)}
-                  className={cn(
-                    "flex w-full cursor-pointer items-start gap-2.5 rounded-md py-1.5 ps-2 text-left outline-none transition-colors focus-visible:ring-1 focus-visible:ring-primary/25 focus-visible:ring-inset",
-                    picked(c.label) ? "text-foreground" : "text-foreground/70 hover:bg-foreground/[0.04]",
-                  )}
-                >
-                  <span className="flex h-5 shrink-0 items-center">
-                    <Mark multi={question.multiSelect} checked={picked(c.label)} />
-                  </span>
-                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="font-medium text-sm">{c.label}</span>
-                    {c.description && c.description !== c.label && <span className="text-2xs text-subtle">{c.description}</span>}
-                  </span>
-                  {i < 9 && (
-                    <span className="flex h-5 w-7 shrink-0 items-center justify-center">
-                      <Kbd>{i + 1}</Kbd>
+            {question.choices.length > 0 && (
+              <div className="-ms-2 mt-1.5">
+                {question.choices.map((c, i) => (
+                  <button
+                    key={`${i}-${c.label}`}
+                    type="button"
+                    aria-pressed={picked(c.label)}
+                    disabled={busy}
+                    onClick={() => choose(i)}
+                    className={cn(
+                      "flex w-full cursor-pointer items-start gap-2.5 rounded-md py-1.5 ps-2 text-left outline-none transition-colors focus-visible:ring-1 focus-visible:ring-primary/25 focus-visible:ring-inset",
+                      picked(c.label) ? "text-foreground" : "text-foreground/70 hover:bg-foreground/[0.04]",
+                    )}
+                  >
+                    <span className="flex h-5 shrink-0 items-center">
+                      <Mark multi={question.multiSelect} checked={picked(c.label)} />
                     </span>
-                  )}
-                </button>
-              ))}
-            </div>
+                    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span className="font-medium text-sm">{c.label}</span>
+                      {c.description && c.description !== c.label && <span className="text-2xs text-subtle">{c.description}</span>}
+                    </span>
+                    {i < 9 && (
+                      <span className="flex h-5 w-7 shrink-0 items-center justify-center">
+                        <Kbd>{i + 1}</Kbd>
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>

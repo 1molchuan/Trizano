@@ -70,7 +70,7 @@ func TestFakeTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	conn.Send("run ls")
+	conn.Send(driver.Input{Text: "run ls"})
 	var text strings.Builder
 	for ev := range conn.Events() {
 		switch ev := ev.(type) {
@@ -106,7 +106,7 @@ func TestFakeTurn(t *testing.T) {
 // updates, by id, as they last were.
 func collect(t *testing.T, conn driver.Conn, text string) (map[string]*nodev1.Item, map[string]*nodev1.Task) {
 	t.Helper()
-	conn.Send(text)
+	conn.Send(driver.Input{Text: text})
 	items, tasks := map[string]*nodev1.Item{}, map[string]*nodev1.Task{}
 	for ev := range conn.Events() {
 		switch ev := ev.(type) {

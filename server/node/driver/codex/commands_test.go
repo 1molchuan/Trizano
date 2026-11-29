@@ -57,7 +57,7 @@ func TestSlashCommands(t *testing.T) {
 		{"/old please", "turn/start", `"input":[{"type":"text","text":"/old please"}]`},
 	} {
 		sent := p.sentCount()
-		c.Send(tc.text)
+		c.Send(driver.Input{Text: tc.text})
 		got := p.awaitRequest(t, sent, tc.method)
 		if !strings.Contains(string(got.Params), tc.params) {
 			t.Errorf("%q sent %s %s", tc.text, tc.method, got.Params)

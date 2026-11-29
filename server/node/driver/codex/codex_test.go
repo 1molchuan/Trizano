@@ -364,7 +364,7 @@ func TestHandshake(t *testing.T) {
 		t.Errorf("thread/settings/update %s", update.Params)
 	}
 
-	c.Send("hi")
+	c.Send(driver.Input{Text: "hi"})
 	c.Close()
 	for range c.events {
 	}
@@ -390,7 +390,7 @@ func TestApplyRefused(t *testing.T) {
 	if err := <-c.Apply(next); err == nil || !strings.Contains(err.Error(), "unsupported effort") {
 		t.Fatalf("apply %v", err)
 	}
-	c.Send("hi")
+	c.Send(driver.Input{Text: "hi"})
 	c.Close()
 	for range c.events {
 	}
@@ -439,5 +439,54 @@ func TestInterruptBeforeHandshake(t *testing.T) {
 	}
 	if c.Err() == nil {
 		t.Fatal("no error after the handshake was cut off")
+	}
+}
+
+func TestSendWithAttachmentsAndMcpElicitation(t *testing.T) {
+	dir := t.TempDir()
+	imgPath := dir + "/shot.png"
+	docPath := dir + "/data.csv"
+	os.WriteFile(imgPath, []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"), 0o644)
+	os.WriteFile(docPath, []byte("a,b\n1,2\n"), 0o644)
+
+	p := newFakeProcess(thread)
+	c := start(p, driver.Spec{Settings: driver.Settings{Model: "gpt-5", Mode: "default"}})
+	<-c.events // handle
+	<-c.events // selection
+
+	c.Send(driver.Input{
+		Text: "分析一下",
+		Attachments: []driver.Attachment{
+			{ID: "i1", Name: "shot.png", MimeType: "image/png", Size: 16, Path: imgPath},
+			{ID: "i2", Name: "data.csv", MimeType: "text/csv", Size: 8, Path: docPath},
+		},
+	})
+	// Wait until turn/start is recorded.
+	turn := p.awaitRequest(t, 0, "turn/start")
+	if !strings.Contains(string(turn.Params), `"type":"localImage"`) || !strings.Contains(string(turn.Params), docPath) {
+		t.Errorf("turn/start %s", turn.Params)
+	}
+
+	// MCP form elicitation arrives as a question prompt and replies with action: accept.
+	elicit := `{"id":99,"method":"mcpServer/elicitation/request","params":{"threadId":"th","turnId":"t1","mode":"form","message":"Pick env","requestedSchema":{"type":"object","properties":{"env":{"type":"string","title":"Env","enum":["dev","prod"]}},"required":["env"]}}}`
+	if err := c.handle([]byte(elicit)); err != nil {
+		t.Fatal(err)
+	}
+	var promptItem *nodev1.Item
+	for ev := range c.events {
+		if u, ok := ev.(driver.Upsert); ok && u.Item.GetPrompt() != nil {
+			promptItem = u.Item
+			break
+		}
+	}
+	promptItem.GetPrompt().Questions[0].Answer = []string{"prod"}
+	if err := c.Answer(promptItem, "allow", ""); err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+	for range c.events {
+	}
+	if !strings.Contains(string(p.sent[len(p.sent)-1].Result), `"action":"accept"`) {
+		t.Errorf("elicitation reply %+v", p.sent[len(p.sent)-1])
 	}
 }

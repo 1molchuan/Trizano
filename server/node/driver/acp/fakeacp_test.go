@@ -99,7 +99,7 @@ func TestStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	conn.Send("hi")
+	conn.Send(driver.Input{Text: "hi"})
 	var handle string
 	var text string
 	var used int64

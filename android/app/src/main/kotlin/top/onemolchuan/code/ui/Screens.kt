@@ -117,7 +117,9 @@ fun NewSessionScreen(hub: Hub, state: AppState, route: Route.NewSession, nav: Na
                 placeholder = "要做什么？",
                 running = false,
                 enabled = agent != null && chosenWorkspace != null,
-                onSend = { text ->
+                hub = hub,
+                nodeId = nodeId,
+                onSend = { text, attachments ->
                     attempt("无法开始会话") {
                         val created = hub.node(nodeId!!).sessions.createSession(createSessionRequest {
                             this.workspace = chosenWorkspace!!
@@ -125,6 +127,7 @@ fun NewSessionScreen(hub: Hub, state: AppState, route: Route.NewSession, nav: Na
                             this.model = model
                             this.mode = mode
                             this.text = text
+                            this.attachments += attachments
                         }).getOrThrow().session
                         nav.replace(Route.Session(nodeId!!, created.name))
                     }

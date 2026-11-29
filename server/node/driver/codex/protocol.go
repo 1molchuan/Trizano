@@ -368,6 +368,7 @@ type approvalResult struct {
 }
 
 type userInputParams struct {
+	ItemID    string `json:"itemId"`
 	Questions []struct {
 		ID       string `json:"id"`
 		Header   string `json:"header"`

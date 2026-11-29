@@ -124,14 +124,14 @@ func (c *fakeConn) emit(evs ...driver.Event) {
 	})
 }
 
-func (c *fakeConn) Send(text string) error {
+func (c *fakeConn) Send(in driver.Input) error {
 	c.d.mu.Lock()
 	err := c.d.sendErr
 	c.d.mu.Unlock()
 	if err != nil {
 		return err
 	}
-	if text == "long" {
+	if in.Text == "long" {
 		c.emit(driver.Handle{Value: "h1"})
 	} else {
 		c.emit(driver.Handle{Value: "h1"}, driver.TurnEnded{Usage: driver.Usage{InputTokens: 1, OutputTokens: 2, CostUSD: 0.5}})
@@ -233,10 +233,20 @@ func openStore(t *testing.T) *store.Store {
 	return st
 }
 
+type fakeAttachments map[string]driver.Attachment
+
+func (a fakeAttachments) Resolve(id string) (driver.Attachment, error) {
+	att, ok := a[id]
+	if !ok {
+		return driver.Attachment{}, connect.Errorf(connect.CodeNotFound, "attachment %s not found", id)
+	}
+	return att, nil
+}
+
 func startManager(t *testing.T, st *store.Store, d *fakeDriver) (*Manager, *published) {
 	t.Helper()
 	p := new(published)
-	m, err := NewManager(t.Context(), st, p.publish, dirs(t.TempDir()), map[string]driver.Driver{"fake": d}, []string{"fake"})
+	m, err := NewManager(t.Context(), st, p.publish, dirs(t.TempDir()), fakeAttachments{}, map[string]driver.Driver{"fake": d}, []string{"fake"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,7 +337,7 @@ func TestModelChangePrunesOptions(t *testing.T) {
 	}
 
 	// The agent starts with every option filled in.
-	if err := s.Send(t.Context(), "hi"); err != nil {
+	if err := s.Send(t.Context(), "hi", nil); err != nil {
 		t.Fatal(err)
 	}
 	want := driver.Settings{Model: "sonnet", Mode: "default", Options: map[string]string{"effort": "max", "web": "false"}}
@@ -398,7 +408,7 @@ func TestUpdateWaitsForApply(t *testing.T) {
 		t.Errorf("a title change applied %+v", applied[2:])
 	}
 
-	if err := s.Send(t.Context(), "again"); err != nil {
+	if err := s.Send(t.Context(), "again", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, closed := d.conn(0).state(); !closed {
@@ -433,7 +443,7 @@ func TestTurnEnd(t *testing.T) {
 		t.Errorf("context %v", snap.Context)
 	}
 
-	if err := s.Send(t.Context(), "long"); err != nil {
+	if err := s.Send(t.Context(), "long", nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Interrupt(t.Context()); err != nil {

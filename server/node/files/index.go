@@ -34,6 +34,14 @@ type listing struct {
 	cands []candidate
 }
 
+// Invalidate drops the cached listing of dir, so the next search sees newly
+// uploaded files right away.
+func (x *Index) Invalidate(dir string) {
+	x.mu.Lock()
+	delete(x.listings, dir)
+	x.mu.Unlock()
+}
+
 // Search fuzzy-matches the paths of the files and directories in the
 // workspace at dir, best match first.
 func (x *Index) Search(ctx context.Context, dir, query string, limit int) ([]*nodev1.FileMatch, error) {

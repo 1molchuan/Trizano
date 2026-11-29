@@ -122,7 +122,16 @@ function RowView({ row }: { row: Row }) {
   const ctx = useTimelineCtx();
   switch (row.kind) {
     case "user":
-      return row.item.body.case === "user" && <UserRow text={row.item.body.value.text} time={row.item.createTime} />;
+      return (
+        row.item.body.case === "user" && (
+          <UserRow
+            nodeId={ctx.nodeId}
+            text={row.item.body.value.text}
+            attachments={row.item.body.value.attachments}
+            time={row.item.createTime}
+          />
+        )
+      );
     case "assistant":
       return (
         row.item.body.case === "text" && (

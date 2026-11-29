@@ -11,7 +11,8 @@ option java_multiple_files = true;
 // leave the workspace, also not through a symlink. Responses give paths
 // relative to the workspace. The bytes of a file, for images and downloads,
 // are served beside this API at GET /raw?workspace={workspace}&path={path},
-// with &download=1 to always download.
+// with &download=1 to always download, and uploaded with
+// POST /raw?workspace={workspace}&dir={dir}&name={name}.
 service FileService {
   rpc ListDirectory(ListDirectoryRequest) returns (ListDirectoryResponse);
   rpc ReadFile(ReadFileRequest) returns (ReadFileResponse);

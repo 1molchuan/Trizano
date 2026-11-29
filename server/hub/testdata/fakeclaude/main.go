@@ -56,10 +56,28 @@ func main() {
 			control(msg)
 		case "user":
 			turn++
-			text := msg["message"].(map[string]any)["content"].(string)
+			text := contentText(msg["message"].(map[string]any)["content"])
 			reply(in, turn, text)
 		}
 	}
+}
+
+func contentText(v any) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	blocks, _ := v.([]any)
+	var parts []string
+	for _, b := range blocks {
+		m, _ := b.(map[string]any)
+		switch m["type"] {
+		case "text":
+			parts = append(parts, m["text"].(string))
+		case "image":
+			parts = append(parts, "[image]")
+		}
+	}
+	return strings.Join(parts, "\n")
 }
 
 // flag is the value after name on the command line.

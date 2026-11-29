@@ -92,29 +92,55 @@ func slashCommand(text string) (name, args string, ok bool) {
 	return name, args, name != ""
 }
 
-// turnRequest is the request that starts the turn the user's text asks for.
-func (c *conn) turnRequest(text string, s driver.Settings) (method string, params any) {
-	name, args, ok := slashCommand(text)
-	switch {
-	case ok && name == "compact":
-		return "thread/compact/start", threadRef{ThreadID: c.threadID}
-	case ok && name == "review":
-		target := reviewTarget{Type: "uncommittedChanges"}
-		if args != "" {
-			target = reviewTarget{Type: "custom", Instructions: args}
+var codexImageTypes = map[string]bool{
+	"image/png":  true,
+	"image/jpeg": true,
+	"image/gif":  true,
+	"image/webp": true,
+	"image/bmp":  true,
+}
+
+// turnRequest is the request that starts the turn the user's input asks for.
+func (c *conn) turnRequest(in driver.Input, s driver.Settings) (method string, params any) {
+	if len(in.Attachments) == 0 {
+		name, args, ok := slashCommand(in.Text)
+		switch {
+		case ok && name == "compact":
+			return "thread/compact/start", threadRef{ThreadID: c.threadID}
+		case ok && name == "review":
+			target := reviewTarget{Type: "uncommittedChanges"}
+			if args != "" {
+				target = reviewTarget{Type: "custom", Instructions: args}
+			}
+			return "review/start", reviewStartParams{ThreadID: c.threadID, Target: target}
 		}
-		return "review/start", reviewStartParams{ThreadID: c.threadID, Target: target}
+		c.mu.Lock()
+		path, isSkill := c.skills[name]
+		c.mu.Unlock()
+		if ok && isSkill {
+			input := []userInput{{Type: "skill", Name: name, Path: path}}
+			if args != "" {
+				input = append(input, textInput(args)...)
+			}
+			return "turn/start", turnParams(c.threadID, input, s, c.threadModel, c.summary)
+		}
+		return "turn/start", turnParams(c.threadID, textInput(in.Text), s, c.threadModel, c.summary)
 	}
-	c.mu.Lock()
-	path, isSkill := c.skills[name]
-	c.mu.Unlock()
-	input := textInput(text)
-	if ok && isSkill {
-		input = []userInput{{Type: "skill", Name: name, Path: path}}
-		if args != "" {
-			input = append(input, textInput(args)...)
+
+	var images []userInput
+	var pathOnly []driver.Attachment
+	for _, a := range in.Attachments {
+		if _, ok := driver.SniffImageMime(a.Path, codexImageTypes); ok {
+			images = append(images, userInput{Type: "localImage", Path: a.Path})
+		} else {
+			pathOnly = append(pathOnly, a)
 		}
 	}
+	var input []userInput
+	if text := driver.TextWithFiles(in.Text, pathOnly); text != "" {
+		input = append(input, userInput{Type: "text", Text: text})
+	}
+	input = append(input, images...)
 	return "turn/start", turnParams(c.threadID, input, s, c.threadModel, c.summary)
 }
 

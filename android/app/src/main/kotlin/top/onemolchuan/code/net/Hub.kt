@@ -5,6 +5,8 @@ import com.connectrpc.extensions.GoogleJavaLiteProtobufStrategy
 import com.connectrpc.impl.ProtocolClient
 import com.connectrpc.okhttp.ConnectOkHttpClient
 import com.connectrpc.protocols.NetworkProtocol
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import molchuan.hub.v1.AuthServiceClient
 import molchuan.hub.v1.DeviceServiceClient
 import molchuan.hub.v1.EventServiceClient
@@ -12,7 +14,12 @@ import molchuan.hub.v1.NodeServiceClient
 import molchuan.node.v1.AgentServiceClient
 import molchuan.node.v1.SessionServiceClient
 import molchuan.node.v1.WorkspaceServiceClient
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -31,6 +38,7 @@ class Hub(val baseUrl: String, token: () -> String?) {
         .build()
     // The hub sends a heartbeat every 15 seconds, so a silent stream is dead.
     private val streaming = unary.newBuilder().readTimeout(45, TimeUnit.SECONDS).build()
+    private val transfers = unary.newBuilder().writeTimeout(120, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).build()
     private val http = ConnectOkHttpClient(unary, streaming)
 
     private fun client(base: String) = ProtocolClient(
@@ -58,10 +66,121 @@ class Hub(val baseUrl: String, token: () -> String?) {
         val node = client("$baseUrl/nodes/$id")
         NodeApi(AgentServiceClient(node), WorkspaceServiceClient(node), SessionServiceClient(node))
     }
+
+    /** Uploads a chat attachment to the node and returns its stored metadata. */
+    suspend fun uploadAttachment(nodeId: String, name: String, mimeType: String?, bytes: ByteArray): UploadedAttachment =
+        withContext(Dispatchers.IO) {
+            val url = baseUrl.toHttpUrl().newBuilder()
+                .addPathSegment("nodes")
+                .addPathSegment(nodeId)
+                .addPathSegment("attachments")
+                .addQueryParameter("name", name)
+                .build()
+            val body = bytes.toRequestBody((mimeType ?: "application/octet-stream").toMediaTypeOrNull())
+            val req = Request.Builder().url(url).post(body).build()
+            transfers.newCall(req).execute().use { res ->
+                val text = res.body?.string().orEmpty()
+                if (!res.isSuccessful) throw IOException(text.trim().ifEmpty { "HTTP ${res.code}" })
+                parseUploadedAttachment(text)
+            }
+        }
+
+    /** Downloads a stored chat attachment's bytes from the node. */
+    suspend fun fetchAttachmentBytes(nodeId: String, id: String): ByteArray =
+        withContext(Dispatchers.IO) {
+            val url = baseUrl.toHttpUrl().newBuilder()
+                .addPathSegment("nodes")
+                .addPathSegment(nodeId)
+                .addPathSegment("attachments")
+                .addPathSegment(id)
+                .build()
+            val req = Request.Builder().url(url).get().build()
+            transfers.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) throw IOException("HTTP ${res.code}")
+                res.body?.bytes() ?: ByteArray(0)
+            }
+        }
 }
+
+data class UploadedAttachment(
+    val id: String,
+    val name: String,
+    val mimeType: String,
+    val size: Long,
+)
 
 class NodeApi(
     val agents: AgentServiceClient,
     val workspaces: WorkspaceServiceClient,
     val sessions: SessionServiceClient,
 )
+
+private fun parseUploadedAttachment(json: String): UploadedAttachment {
+    val fields = parseFlatJsonObject(json)
+    return UploadedAttachment(
+        id = fields["id"] ?: throw IOException("服务器返回的附件信息缺少 id"),
+        name = fields["name"] ?: "file",
+        mimeType = fields["mimeType"] ?: "application/octet-stream",
+        size = fields["size"]?.toLongOrNull() ?: 0L,
+    )
+}
+
+/** Parses a flat JSON object into stringified key/value pairs without Android stub dependencies. */
+private fun parseFlatJsonObject(s: String): Map<String, String> {
+    var i = 0
+    fun skipWs() {
+        while (i < s.length && s[i].isWhitespace()) i++
+    }
+    fun readString(): String {
+        if (i >= s.length || s[i] != '"') throw IOException("无效的 JSON 字符串")
+        i++
+        val sb = StringBuilder()
+        while (i < s.length) {
+            val c = s[i++]
+            if (c == '"') return sb.toString()
+            if (c != '\\') {
+                sb.append(c)
+                continue
+            }
+            if (i >= s.length) throw IOException("未结束的 JSON 转义")
+            when (val esc = s[i++]) {
+                '"', '\\', '/' -> sb.append(esc)
+                'b' -> sb.append('\b')
+                'f' -> sb.append('\u000C')
+                'n' -> sb.append('\n')
+                'r' -> sb.append('\r')
+                't' -> sb.append('\t')
+                'u' -> {
+                    if (i + 4 > s.length) throw IOException("无效的 Unicode 转义")
+                    sb.append(s.substring(i, i + 4).toInt(16).toChar())
+                    i += 4
+                }
+                else -> sb.append(esc)
+            }
+        }
+        throw IOException("未结束的 JSON 字符串")
+    }
+
+    val out = LinkedHashMap<String, String>()
+    skipWs()
+    if (i >= s.length || s[i++] != '{') throw IOException("无效的 JSON 对象")
+    while (i < s.length) {
+        skipWs()
+        if (i < s.length && s[i] == '}') break
+        val key = readString()
+        skipWs()
+        if (i >= s.length || s[i++] != ':') throw IOException("无效的 JSON 键值")
+        skipWs()
+        val value = if (i < s.length && s[i] == '"') {
+            readString()
+        } else {
+            val start = i
+            while (i < s.length && s[i] != ',' && s[i] != '}') i++
+            s.substring(start, i).trim()
+        }
+        out[key] = value
+        skipWs()
+        if (i < s.length && s[i] == ',') i++
+    }
+    return out
+}

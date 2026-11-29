@@ -49,7 +49,7 @@ func (d *Driver) Probe(ctx context.Context) (*nodev1.Agent, error) {
 		<-read
 	}()
 
-	init, err := initialize(ctx, pr.peer)
+	init, err := initialize(ctx, pr.peer, clientCapabilities{})
 	if err != nil {
 		return nil, err
 	}

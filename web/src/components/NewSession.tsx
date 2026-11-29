@@ -14,6 +14,7 @@ import { Button } from "~/components/ui/button";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
 import { SidebarTrigger } from "~/components/ui/sidebar";
 import { resolvePrefs, usePrefs, writePrefs, type NewSessionPrefs } from "~/lib/prefs";
+import type { UploadedAttachment } from "~/lib/uploads";
 import { nodeApi } from "~/rpc/client";
 import { sessionIdOf, useAppStore } from "~/state/store";
 import { attempt } from "~/state/toast";
@@ -44,10 +45,10 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
 
   const [adding, setAdding] = useState(false);
 
-  const start = async (text: string) => {
+  const start = async (text: string, attachments: UploadedAttachment[]) => {
     if (!nodeId || !workspace || !choice) return false;
     const res = await attempt("无法创建会话", () =>
-      nodeApi(nodeId).sessions.createSession({ workspace: workspace.name, ...choice, text }),
+      nodeApi(nodeId).sessions.createSession({ workspace: workspace.name, ...choice, text, attachments: attachments.map((a) => a.id) }),
     );
     if (!res) return false;
     // A session whose first turn failed is opened all the same: its timeline says why.
@@ -105,9 +106,11 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
             )}
           </div>
           <Composer
+            key={nodeId ?? "none"}
             placeholder={hint}
             running={false}
             disabled={!ready}
+            uploadNodeId={ready ? nodeId : undefined}
             onSend={start}
             menu={nodeId && ready ? { nodeId, workspace: workspace.name, commands: agent.commands } : undefined}
             footer={

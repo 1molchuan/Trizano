@@ -178,7 +178,7 @@ func TestStoredTasks(t *testing.T) {
 func TestStopTask(t *testing.T) {
 	d := &tasksDriver{fakeDriver: &fakeDriver{catalog: testCatalog()}}
 	p := new(published)
-	m, err := NewManager(t.Context(), openStore(t), p.publish, dirs(t.TempDir()), map[string]driver.Driver{"fake": d}, []string{"fake"})
+	m, err := NewManager(t.Context(), openStore(t), p.publish, dirs(t.TempDir()), fakeAttachments{}, map[string]driver.Driver{"fake": d}, []string{"fake"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,7 +298,7 @@ func TestPinAndArchive(t *testing.T) {
 	if _, err := s.Update(t.Context(), &nodev1.UpdateSessionRequest{Name: data.Name, Archived: &yes}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Send(t.Context(), "hi"); err != nil {
+	if err := s.Send(t.Context(), "hi", nil); err != nil {
 		t.Fatal(err)
 	}
 	if snap := waitState(t, s, nodev1.SessionState_SESSION_STATE_IDLE); snap.ArchiveTime != nil || proto.Equal(snap.UpdateTime, data.UpdateTime) {
@@ -368,7 +368,7 @@ func TestSetDriver(t *testing.T) {
 		t.Errorf("%d probes of the new driver", n)
 	}
 
-	if err := busy.Send(t.Context(), "again"); err != nil {
+	if err := busy.Send(t.Context(), "again", nil); err != nil {
 		t.Fatal(err)
 	}
 	create(t, m, &nodev1.CreateSessionRequest{Text: "hi"})

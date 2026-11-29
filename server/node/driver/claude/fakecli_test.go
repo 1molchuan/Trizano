@@ -76,7 +76,7 @@ func TestStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	if err := conn.Send("hello"); err != nil {
+	if err := conn.Send(driver.Input{Text: "hello"}); err != nil {
 		t.Fatal(err)
 	}
 	var handle string
@@ -142,7 +142,7 @@ func TestFakeTasks(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	if err := conn.Send("bg agent edit"); err != nil {
+	if err := conn.Send(driver.Input{Text: "bg agent edit"}); err != nil {
 		t.Fatal(err)
 	}
 	tasks := map[string]*nodev1.Task{}
@@ -233,7 +233,7 @@ func TestPlanApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	if err := conn.Send("plan: edit the file"); err != nil {
+	if err := conn.Send(driver.Input{Text: "plan: edit the file"}); err != nil {
 		t.Fatal(err)
 	}
 	var left bool

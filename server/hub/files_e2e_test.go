@@ -1,6 +1,8 @@
 package hub_test
 
 import (
+	"bytes"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
@@ -120,6 +122,88 @@ func TestFilesThroughHub(t *testing.T) {
 				res.Header.Get("X-Content-Type-Options") != "nosniff" || res.Header.Get("ETag") == "" {
 				t.Errorf("%s: %d %v", name, res.StatusCode, res.Header)
 			}
+		}
+	})
+
+	t.Run("upload workspace file and chat attachment", func(t *testing.T) {
+		// 1. Upload into workspace directory through POST /nodes/local/raw.
+		uploadURL := th.url + "/nodes/local/raw?" + url.Values{"workspace": {workspace}, "dir": {"docs"}, "name": {"uploaded.txt"}}.Encode()
+		req, _ := http.NewRequest("POST", uploadURL, bytes.NewBufferString("uploaded content"))
+		req.Header.Set("Authorization", "Bearer "+th.token)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("workspace upload: %d", res.StatusCode)
+		}
+		readUp, err := fileClient.ReadFile(th.ctx, &nodev1.ReadFileRequest{Workspace: workspace, Path: "docs/uploaded.txt"})
+		if err != nil || readUp.Text != "uploaded content" {
+			t.Fatalf("read uploaded: %v, %v", readUp, err)
+		}
+
+		// 2. Upload a chat attachment through POST /nodes/local/attachments and fetch it back.
+		png := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+		attReq, _ := http.NewRequest("POST", th.url+"/nodes/local/attachments?name=shot.png", bytes.NewReader(png))
+		attReq.Header.Set("Authorization", "Bearer "+th.token)
+		attRes, err := http.DefaultClient.Do(attReq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var uploaded struct {
+			ID       string `json:"id"`
+			Name     string `json:"name"`
+			MimeType string `json:"mimeType"`
+			Size     int64  `json:"size"`
+		}
+		json.NewDecoder(attRes.Body).Decode(&uploaded)
+		attRes.Body.Close()
+		if attRes.StatusCode != http.StatusOK || uploaded.ID == "" || uploaded.MimeType != "image/png" {
+			t.Fatalf("attachment upload: %d %+v", attRes.StatusCode, uploaded)
+		}
+
+		// Signed-out fetch is rejected; signed-in fetch returns the bytes.
+		unauth, err := http.Get(th.url + "/nodes/local/attachments/" + uploaded.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		unauth.Body.Close()
+		if unauth.StatusCode != http.StatusUnauthorized {
+			t.Errorf("unauth attachment fetch: %d", unauth.StatusCode)
+		}
+		getReq, _ := http.NewRequest("GET", th.url+"/nodes/local/attachments/"+uploaded.ID, nil)
+		getReq.Header.Set("Authorization", "Bearer "+th.token)
+		getRes, err := http.DefaultClient.Do(getReq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gotBytes, _ := io.ReadAll(getRes.Body)
+		getRes.Body.Close()
+		if getRes.StatusCode != http.StatusOK || !bytes.Equal(gotBytes, png) {
+			t.Errorf("attachment fetch: %d %d bytes", getRes.StatusCode, len(gotBytes))
+		}
+
+		// 3. Create session with attachment-only message; UserMessage stores attachment metadata.
+		sessions := nodev1connect.NewSessionServiceClient(api)
+		sess, err := sessions.CreateSession(th.ctx, &nodev1.CreateSessionRequest{
+			Workspace:   workspace,
+			Agent:       "claude",
+			Attachments: []string{uploaded.ID},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sess.Session.Title != "shot.png" {
+			t.Errorf("attachment-only session title %q", sess.Session.Title)
+		}
+		waitFor(t, th.events, "turn end", turnEnded(sess.Session.Name))
+		view, err := sessions.GetSessionView(th.ctx, &nodev1.GetSessionViewRequest{Name: sess.Session.Name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if u := view.Items[0].GetUser(); u == nil || len(u.Attachments) != 1 || u.Attachments[0].Id != uploaded.ID {
+			t.Errorf("user item %v", view.Items[0])
 		}
 	})
 

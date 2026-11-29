@@ -1,22 +1,27 @@
 // Adapted from t3code (MIT License, see web/LICENSE-t3code): apps/web/src/components/chat/ComposerSurface.tsx.
 
-import { ClockIcon, XIcon } from "lucide-react";
-import { useEffect, useLayoutEffect, useOptimistic, useRef, useState, useTransition, type ReactNode } from "react";
+import { ClockIcon, PaperclipIcon, XIcon } from "lucide-react";
+import { useEffect, useLayoutEffect, useOptimistic, useRef, useState, useTransition, type DragEvent, type ReactNode } from "react";
 
 import type { Agent } from "@molchuan/proto/node/v1/agent";
 import type { Item } from "@molchuan/proto/node/v1/item";
 import { SessionState, type Session, type UpdateSessionRequest } from "@molchuan/proto/node/v1/session";
 
 import { Button } from "~/components/ui/button";
+import { Hint } from "~/components/ui/hint";
+import { Spinner } from "~/components/ui/spinner";
 import { optionChanges } from "~/lib/agentOptions";
+import { fileIcon } from "~/lib/fileIcon";
+import { formatBytes } from "~/lib/format";
 import { markInterrupted } from "~/lib/notifications";
 import { isMac } from "~/lib/platform";
 import { useSetting, type DeviceSettings } from "~/lib/settings";
+import { attachmentUrl, isImageMime, transferFiles, uploadAttachment, type UploadedAttachment } from "~/lib/uploads";
 import { cn, isComposing } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { timelineKey, useCommands, useNode } from "~/state/store";
 import { putSession } from "~/state/sync";
-import { attempt } from "~/state/toast";
+import { attempt, toast } from "~/state/toast";
 
 import { useCommandMenu, type MenuSource } from "./CommandMenu";
 import { ContextRing } from "./ContextRing";
@@ -24,8 +29,19 @@ import { ModelPicker, type ModelChoice } from "./ModelPicker";
 import { ModeMenu } from "./ModeMenu";
 import { pendingPrompt, usePromptSlots, type AnswerFn } from "./PendingPromptPanel";
 import { PlanToggle } from "./PlanToggle";
-import { queueOf, releases, setQueue, useQueue } from "./queue";
+import { queueOf, releases, setQueue, useQueue, type QueuedMessage } from "./queue";
 import { SendButton } from "./SendButton";
+
+export interface DraftAttachment {
+  key: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  previewUrl?: string;
+  uploaded?: UploadedAttachment;
+}
+
+let draftSeq = 0;
 
 /** Whether a key sends: Enter, or with "mod-enter" only ⌘/Ctrl+Enter; Shift+Enter always breaks the line. */
 export function isSendKey(e: Pick<KeyboardEvent, "key" | "shiftKey" | "metaKey" | "ctrlKey">, shortcut: DeviceSettings["sendShortcut"]): boolean {
@@ -50,6 +66,9 @@ export function Composer({
   onHeightChange,
   text: heldText,
   onTextChange,
+  attachments: heldAttachments,
+  onAttachmentsChange,
+  uploadNodeId,
   primary,
   onSubmit,
   menu,
@@ -58,28 +77,43 @@ export function Composer({
   placeholder: string;
   running: boolean;
   disabled?: boolean;
-  onSend: (text: string) => Promise<boolean>;
+  onSend: (text: string, attachments: UploadedAttachment[]) => Promise<boolean>;
   onStop?: () => void;
   footer: ReactNode;
   attached?: ReactNode; // a panel over the input, such as a pending question
   onHeightChange?: (px: number) => void;
   text?: string;
   onTextChange?: (text: string) => void;
+  attachments?: DraftAttachment[];
+  onAttachmentsChange?: (next: DraftAttachment[] | ((prev: DraftAttachment[]) => DraftAttachment[])) => void;
+  /** Node to upload pasted, dropped or picked files to. */
+  uploadNodeId?: string;
   primary?: ReactNode; // replaces the send button
   onSubmit?: (() => void) | undefined;
   menu?: MenuSource; // the / and @ menus draw from it
-  queued?: { items: string[]; onEdit(i: number): void; onRemove(i: number): void };
+  queued?: { items: QueuedMessage[]; onEdit(i: number): void; onRemove(i: number): void };
 }) {
   const [ownText, setOwnText] = useState("");
   const text = heldText ?? ownText;
   const setText = onTextChange ?? setOwnText;
+  const [ownAttachments, setOwnAttachments] = useState<DraftAttachment[]>([]);
+  const attachments = heldAttachments ?? ownAttachments;
+  const setAttachments = onAttachmentsChange ?? setOwnAttachments;
+  const [dragging, setDragging] = useState(false);
+  const dragDepth = useRef(0);
   const [caret, setCaret] = useState(text.length);
   const [sending, setSending] = useState(false);
   const sendShortcut = useSetting("sendShortcut");
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const movedCaret = useRef<number | null>(null);
-  const canSend = text.trim() !== "" && (!running || queued !== undefined) && !sending && !disabled;
+
+  const uploading = attachments.some((a) => !a.uploaded);
+  const readyAttachments = attachments.flatMap((a) => (a.uploaded ? [a.uploaded] : []));
+  const hasContent = text.trim() !== "" || readyAttachments.length > 0;
+  const canAttach = !!uploadNodeId && !disabled && !onSubmit;
+  const canSend = hasContent && !uploading && (!running || queued !== undefined) && !sending && !disabled;
 
   const commandMenu = useCommandMenu(menu, text, caret, (next) => {
     setText(next.text);
@@ -113,17 +147,65 @@ export function Composer({
     return () => window.removeEventListener("keydown", stop);
   }, [running, onStop]);
 
+  // Revoke any local preview URLs when the composer unmounts.
+  const latestAttachments = useRef(attachments);
+  latestAttachments.current = attachments;
+  useEffect(
+    () => () => {
+      for (const a of latestAttachments.current) if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
+    },
+    [],
+  );
+
+  const addFiles = (files: File[]) => {
+    if (!uploadNodeId || files.length === 0) return;
+    const targetNode = uploadNodeId;
+    for (const file of files) {
+      const key = `draft-${++draftSeq}`;
+      const previewUrl = isImageMime(file.type) ? URL.createObjectURL(file) : undefined;
+      setAttachments((prev) => [...prev, { key, name: file.name, mimeType: file.type, size: file.size, previewUrl }]);
+      void uploadAttachment(targetNode, file)
+        .then((uploaded) => {
+          setAttachments((prev) =>
+            prev.map((item) =>
+              item.key === key
+                ? { ...item, name: uploaded.name, mimeType: uploaded.mimeType, size: uploaded.size, uploaded }
+                : item,
+            ),
+          );
+        })
+        .catch((err) => {
+          if (previewUrl) URL.revokeObjectURL(previewUrl);
+          setAttachments((prev) => prev.filter((item) => item.key !== key));
+          toast("上传失败", err instanceof Error ? err.message : String(err), { tone: "error" });
+        });
+    }
+  };
+
+  const removeAttachment = (key: string) => {
+    setAttachments((prev) => {
+      const target = prev.find((item) => item.key === key);
+      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((item) => item.key !== key);
+    });
+  };
+
   const submit = () => (onSubmit ? onSubmit() : void send());
   const send = async () => {
     if (!canSend) return;
     setSending(true);
-    const sent = await onSend(text.trim());
+    const snapshot = attachments;
+    const sent = await onSend(text.trim(), readyAttachments);
     setSending(false);
     if (sent) {
+      for (const a of snapshot) if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
       setText("");
+      setAttachments([]);
       inputRef.current?.focus();
     }
   };
+
+  const hasDraggedFiles = (e: DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
 
   return (
     <div ref={rootRef} data-composer className={cn("relative", disabled && "opacity-60")}>
@@ -140,11 +222,47 @@ export function Composer({
       {/* A card over the input continues into it: one surface, the input's top edge the line between. */}
       {attached && <div className="rounded-t-composer border border-input border-b-0 bg-card pb-2">{attached}</div>}
       <div
+        onDragEnter={(e) => {
+          if (!canAttach || !hasDraggedFiles(e)) return;
+          e.preventDefault();
+          dragDepth.current++;
+          setDragging(true);
+        }}
+        onDragOver={(e) => {
+          if (!canAttach || !hasDraggedFiles(e)) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "copy";
+        }}
+        onDragLeave={(e) => {
+          if (!canAttach || !hasDraggedFiles(e)) return;
+          dragDepth.current = Math.max(0, dragDepth.current - 1);
+          if (dragDepth.current === 0) setDragging(false);
+        }}
+        onDrop={(e) => {
+          if (!canAttach || !hasDraggedFiles(e)) return;
+          e.preventDefault();
+          dragDepth.current = 0;
+          setDragging(false);
+          addFiles(transferFiles(e.dataTransfer));
+        }}
         className={cn(
           "relative rounded-composer bg-card shadow-composer transition-shadow focus-within:shadow-composer-focus",
           attached && "rounded-t-none",
+          dragging && "ring-2 ring-primary/60",
         )}
       >
+        {dragging && (
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-composer bg-background/85 text-foreground text-sm font-medium backdrop-blur-[1px]">
+            松开以添加图片或文件
+          </div>
+        )}
+        {attachments.length > 0 && (
+          <div className="flex flex-wrap gap-2 px-4 pt-3">
+            {attachments.map((a) => (
+              <AttachmentChip key={a.key} item={a} nodeId={uploadNodeId} onRemove={() => removeAttachment(a.key)} />
+            ))}
+          </div>
+        )}
         <div className="px-4 pt-3.5 pb-2">
           <textarea
             ref={inputRef}
@@ -154,6 +272,13 @@ export function Composer({
               setCaret(e.target.selectionStart);
             }}
             onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+            onPaste={(e) => {
+              if (!canAttach) return;
+              const files = transferFiles(e.clipboardData);
+              if (files.length === 0) return;
+              if (!e.clipboardData.getData("text/plain")) e.preventDefault();
+              addFiles(files);
+            }}
             onKeyDown={(e) => {
               if (isComposing(e.nativeEvent) || commandMenu.onKeyDown(e) || !isSendKey(e, sendShortcut)) return;
               e.preventDefault();
@@ -166,11 +291,38 @@ export function Composer({
           />
         </div>
         <div className="flex items-center gap-1 px-2 pb-2">
+          {canAttach && (
+            <>
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                className="hidden"
+                onChange={(e) => {
+                  const list = Array.from(e.target.files ?? []);
+                  e.target.value = "";
+                  addFiles(list);
+                }}
+              />
+              <Hint label="添加图片或文件">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="添加图片或文件"
+                  className="text-muted-foreground hover:text-foreground"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <PaperclipIcon className="size-4" />
+                </Button>
+              </Hint>
+            </>
+          )}
           <div className="flex min-w-0 flex-1 items-center gap-0.5">{footer}</div>
           {primary ?? (
             <SendButton
               running={running && !onSubmit}
-              empty={text.trim() === ""}
+              empty={!hasContent}
               disabled={onSubmit ? !!disabled : !canSend}
               queues={queued !== undefined}
               onSend={submit}
@@ -183,15 +335,59 @@ export function Composer({
   );
 }
 
+function AttachmentChip({ item, nodeId, onRemove }: { item: DraftAttachment; nodeId: string | undefined; onRemove: () => void }) {
+  const image = isImageMime(item.mimeType);
+  const src = item.previewUrl ?? (item.uploaded && nodeId ? attachmentUrl(nodeId, item.uploaded.id) : undefined);
+  const Icon = fileIcon(item.name);
+  if (image && src) {
+    return (
+      <div className="group relative size-14 shrink-0 overflow-hidden rounded-lg border border-border bg-accent/40" title={item.name}>
+        <img src={src} alt={item.name} className={cn("size-full object-cover", !item.uploaded && "opacity-50")} />
+        {!item.uploaded && (
+          <span className="absolute inset-0 flex items-center justify-center bg-background/40">
+            <Spinner className="size-4" />
+          </span>
+        )}
+        <button
+          type="button"
+          aria-label={`移除 ${item.name}`}
+          onClick={onRemove}
+          className="absolute top-0.5 right-0.5 flex size-5 cursor-pointer items-center justify-center rounded-full bg-background/85 text-foreground shadow-xs transition-opacity hover:bg-background"
+        >
+          <XIcon className="size-3" />
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="flex h-9 max-w-56 items-center gap-1.5 rounded-lg border border-border bg-accent/40 ps-2 pe-1 text-xs" title={item.name}>
+      {item.uploaded ? <Icon className="size-3.5 shrink-0 text-subtle" /> : <Spinner className="size-3.5 shrink-0" />}
+      <span className="min-w-0 truncate text-foreground">{item.name}</span>
+      <span className="shrink-0 text-muted-foreground tabular-nums">{formatBytes(item.size)}</span>
+      <button
+        type="button"
+        aria-label={`移除 ${item.name}`}
+        onClick={onRemove}
+        className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+      >
+        <XIcon className="size-3" />
+      </button>
+    </div>
+  );
+}
+
 /** Messages waiting for the turn to end, oldest first, each to take back into the input or drop. */
-function QueuedList({ items, onEdit, onRemove }: { items: string[]; onEdit(i: number): void; onRemove(i: number): void }) {
+function QueuedList({ items, onEdit, onRemove }: { items: QueuedMessage[]; onEdit(i: number): void; onRemove(i: number): void }) {
   return (
     <ul aria-label="排队的消息" className="mb-2 flex flex-col gap-1">
       {items.map((item, i) => (
         <li key={i} className="flex items-center gap-2 rounded-lg bg-accent px-3 py-1.5 text-sm">
           <ClockIcon className="size-3.5 shrink-0 text-muted-foreground" />
           <span className="shrink-0 text-muted-foreground text-xs">排队中</span>
-          <span className="min-w-0 flex-1 truncate">{item}</span>
+          <span className="min-w-0 flex-1 truncate">
+            {item.text || item.attachments?.map((a) => a.name).join("、")}
+            {item.text && item.attachments?.length ? `（+${item.attachments.length} 个附件）` : ""}
+          </span>
           <Button variant="ghost" size="xs" onClick={() => onEdit(i)}>
             编辑
           </Button>
@@ -242,6 +438,7 @@ export function SessionComposer({
   const scope = timelineKey(nodeId, session.name);
   const queue = useQueue(scope);
   const [text, setText] = useState("");
+  const [attachments, setAttachments] = useState<DraftAttachment[]>([]);
   const running = session.state === SessionState.RUNNING;
 
   const update = async (title: string, req: Partial<Omit<UpdateSessionRequest, "name" | "$typeName">>) => {
@@ -259,7 +456,8 @@ export function SessionComposer({
   const [mode, setMode, modeBusy] = useOptimisticSetting(session.mode, (next) => update("无法切换模式", { mode: next }));
   const [plan, setPlan, planBusy] = useOptimisticSetting(session.plan, (next) => update("无法切换计划模式", { plan: next }));
 
-  const send = async (t: string) => (await attempt("发送失败", () => api.sendMessage({ session: session.name, text: t }))) !== undefined;
+  const send = async (t: string, atts: UploadedAttachment[] = []) =>
+    (await attempt("发送失败", () => api.sendMessage({ session: session.name, text: t, attachments: atts.map((a) => a.id) }))) !== undefined;
 
   // The node takes no message during a turn: the first queued one goes when a turn ends well.
   // Messages are queued only during a turn, so a session first seen with a queue was running
@@ -274,7 +472,7 @@ export function SessionComposer({
     const [first, ...rest] = queueOf(scope);
     if (!releases(prev, session.state, stoppedHere) || first === undefined) return;
     setQueue(scope, rest);
-    void send(first).then((sent) => {
+    void send(first.text, first.attachments).then((sent) => {
       if (!sent) setQueue(scope, [first, ...queueOf(scope)]);
     });
   }, [scope, session.state]);
@@ -293,9 +491,12 @@ export function SessionComposer({
       running={running}
       text={text}
       onTextChange={setText}
-      onSend={async (t) => {
-        if (!running) return send(t);
-        setQueue(scope, [...queue, t]);
+      attachments={attachments}
+      onAttachmentsChange={setAttachments}
+      uploadNodeId={nodeId}
+      onSend={async (t, atts) => {
+        if (!running) return send(t, atts);
+        setQueue(scope, [...queue, { text: t, ...(atts.length ? { attachments: atts } : {}) }]);
         return true;
       }}
       onStop={() => {
@@ -311,7 +512,14 @@ export function SessionComposer({
       queued={{
         items: queue,
         onEdit: (i) => {
-          setText(text ? `${queue[i]}\n${text}` : queue[i]!);
+          const item = queue[i]!;
+          setText(text ? `${item.text}\n${text}` : item.text);
+          if (item.attachments?.length) {
+            setAttachments((prev) => [
+              ...prev,
+              ...item.attachments!.map((a) => ({ key: `restored-${++draftSeq}`, name: a.name, mimeType: a.mimeType, size: a.size, uploaded: a })),
+            ]);
+          }
           setQueue(scope, queue.toSpliced(i, 1));
         },
         onRemove: (i) => setQueue(scope, queue.toSpliced(i, 1)),

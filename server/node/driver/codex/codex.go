@@ -99,7 +99,7 @@ type conn struct {
 // pending is a request of Codex that waits for the person.
 type pending struct {
 	request json.RawMessage
-	reply   func(prompt *nodev1.Prompt, option string) any
+	reply   func(prompt *nodev1.Prompt, option string) (any, error)
 }
 
 func newConn(p process, spec driver.Spec) *conn {
@@ -214,7 +214,7 @@ func (c *conn) handshaken() bool {
 	}
 }
 
-func (c *conn) Send(text string) error {
+func (c *conn) Send(in driver.Input) error {
 	c.goEmit(func() {
 		<-c.ready
 		if c.readyErr != nil {
@@ -223,7 +223,7 @@ func (c *conn) Send(text string) error {
 		c.mu.Lock()
 		s := c.settings
 		c.mu.Unlock()
-		method, params := c.turnRequest(text, s)
+		method, params := c.turnRequest(in, s)
 		raw, err := c.peer.Call(method, params)
 		if err != nil {
 			c.emit(driver.TurnEnded{Err: fmt.Errorf("codex %s: %w", method, err)})
@@ -287,12 +287,18 @@ func (c *conn) Close() error { return c.p.Close() }
 func (c *conn) Answer(prompt *nodev1.Item, option, text string) error {
 	c.mu.Lock()
 	req, ok := c.pending[prompt.Id]
-	delete(c.pending, prompt.Id)
 	c.mu.Unlock()
 	if !ok {
 		return fmt.Errorf("prompt %s is no longer pending", prompt.Id)
 	}
-	return c.peer.Reply(req.request, req.reply(prompt.GetPrompt(), option))
+	res, err := req.reply(prompt.GetPrompt(), option)
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	delete(c.pending, prompt.Id)
+	c.mu.Unlock()
+	return c.peer.Reply(req.request, res)
 }
 
 func (c *conn) setTurn(id string) {

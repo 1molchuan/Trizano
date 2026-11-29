@@ -383,7 +383,7 @@ func TestInitialize(t *testing.T) {
 		t.Fatalf("initialize %v", init.Request)
 	}
 	settingsReq := f.request(t, "get_settings")
-	if err := c.Send("hello"); err != nil {
+	if err := c.Send(driver.Input{Text: "hello"}); err != nil {
 		t.Fatal(err)
 	}
 	f.quiet(t) // held until the CLI is set up
@@ -427,7 +427,7 @@ func TestInitialize(t *testing.T) {
 	if n := events[2].(driver.Upsert).Item.GetNotice(); n.Text != "Fast 未生效：sdk_opt_in_required" {
 		t.Fatalf("fast notice %v", n)
 	}
-	if err := c.Send("again"); err != nil {
+	if err := c.Send(driver.Input{Text: "again"}); err != nil {
 		t.Fatal(err)
 	}
 	if w := f.next(t); w.Message.Content != "again" {
@@ -555,5 +555,40 @@ func TestPlanPrompt(t *testing.T) {
 	req.Suggestions = nil
 	if ids := optionIDs(permissionPrompt("r", req).GetPrompt()); !reflect.DeepEqual(ids, []string{optionAllow, optionDeny}) {
 		t.Fatalf("options without suggestions %v", ids)
+	}
+}
+
+func TestSendWithAttachments(t *testing.T) {
+	dir := t.TempDir()
+	imgPath := dir + "/shot.png"
+	docPath := dir + "/report.pdf"
+	os.WriteFile(imgPath, []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"), 0o644)
+	os.WriteFile(docPath, []byte("%PDF-1.7"), 0o644)
+
+	f := newFake()
+	c := newConn(f, driver.Settings{Model: "default", Mode: "default"})
+	c.ready = true
+	err := c.Send(driver.Input{
+		Text: "看看这两个",
+		Attachments: []driver.Attachment{
+			{ID: "i1", Name: "shot.png", MimeType: "image/png", Size: 16, Path: imgPath},
+			{ID: "i2", Name: "report.pdf", MimeType: "application/pdf", Size: 8, Path: docPath},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := f.next(t)
+	blocks, ok := w.Message.Content.([]any)
+	if !ok || len(blocks) != 2 {
+		t.Fatalf("content %#v", w.Message.Content)
+	}
+	img := blocks[0].(map[string]any)
+	if img["type"] != "image" || img["source"].(map[string]any)["media_type"] != "image/png" {
+		t.Errorf("image block %#v", img)
+	}
+	txt := blocks[1].(map[string]any)
+	if txt["type"] != "text" || !strings.Contains(txt["text"].(string), "看看这两个") || !strings.Contains(txt["text"].(string), docPath) {
+		t.Errorf("text block %#v", txt)
 	}
 }

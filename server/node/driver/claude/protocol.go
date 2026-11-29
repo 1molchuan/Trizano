@@ -290,7 +290,23 @@ type userInput struct {
 
 type userMessage struct {
 	Role    string `json:"role"`
-	Content string `json:"content"`
+	Content any    `json:"content"`
+}
+
+type imageContentBlock struct {
+	Type   string      `json:"type"`
+	Source imageSource `json:"source"`
+}
+
+type imageSource struct {
+	Type      string `json:"type"`
+	MediaType string `json:"media_type"`
+	Data      string `json:"data"`
+}
+
+type textContentBlock struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
 }
 
 type outgoingControlRequest struct {

@@ -18,11 +18,18 @@ type fsCapabilities struct {
 	WriteTextFile bool `json:"writeTextFile"`
 }
 
+type elicitationCapabilities struct {
+	Form *struct{} `json:"form,omitempty"`
+}
+
 // The client offers no file system or terminal of its own: agents use their
-// own tools, and ask permission through session/request_permission.
+// own tools, and ask permission through session/request_permission. Form
+// elicitation is advertised on live sessions so agents ask questions as
+// interactive cards instead of falling back to plain text.
 type clientCapabilities struct {
-	FS       fsCapabilities `json:"fs"`
-	Terminal bool           `json:"terminal"`
+	FS          fsCapabilities           `json:"fs"`
+	Terminal    bool                     `json:"terminal"`
+	Elicitation *elicitationCapabilities `json:"elicitation,omitempty"`
 }
 
 type initializeParams struct {
@@ -31,9 +38,16 @@ type initializeParams struct {
 	ClientInfo         implementation     `json:"clientInfo"`
 }
 
+type promptCapabilities struct {
+	Image           bool `json:"image"`
+	Audio           bool `json:"audio"`
+	EmbeddedContext bool `json:"embeddedContext"`
+}
+
 type initializeResult struct {
 	AgentCapabilities struct {
-		LoadSession         bool `json:"loadSession"`
+		LoadSession         bool               `json:"loadSession"`
+		PromptCapabilities  promptCapabilities `json:"promptCapabilities"`
 		SessionCapabilities struct {
 			// Present when the agent takes session/delete or session/close.
 			Delete *struct{} `json:"delete"`
@@ -105,9 +119,26 @@ type textBlock struct {
 	Text string `json:"text"`
 }
 
+type imageBlock struct {
+	Type     string `json:"type"`
+	Data     string `json:"data"`
+	MimeType string `json:"mimeType"`
+}
+
+type resourceBlock struct {
+	Type     string           `json:"type"`
+	Resource embeddedResource `json:"resource"`
+}
+
+type embeddedResource struct {
+	URI      string `json:"uri"`
+	MimeType string `json:"mimeType,omitempty"`
+	Text     string `json:"text"`
+}
+
 type promptParams struct {
-	SessionID string      `json:"sessionId"`
-	Prompt    []textBlock `json:"prompt"`
+	SessionID string `json:"sessionId"`
+	Prompt    []any  `json:"prompt"`
 }
 
 type promptResult struct {
@@ -229,4 +260,8 @@ type permissionOutcome struct {
 
 type permissionResult struct {
 	Outcome permissionOutcome `json:"outcome"`
+}
+
+type legacyElicitationResult struct {
+	Action any `json:"action"`
 }

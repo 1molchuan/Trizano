@@ -2,15 +2,19 @@ package acp
 
 import (
 	"bufio"
+	"encoding/json"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/node/driver"
+	"github.com/1molchuan/1molchuan-code/server/node/driver/elicitation"
 )
 
 func TestTurn(t *testing.T) {
@@ -120,5 +124,127 @@ func TestCommandsUpdate(t *testing.T) {
 	}
 	if got := events[0].(driver.Commands).List; !slices.EqualFunc(got, want, func(a, b *nodev1.SlashCommand) bool { return proto.Equal(a, b) }) {
 		t.Errorf("commands %v", got)
+	}
+}
+
+type captureWriter struct{ lines []map[string]any }
+
+func (w *captureWriter) WriteJSON(v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		return err
+	}
+	w.lines = append(w.lines, m)
+	return nil
+}
+
+func TestElicitationAndInteractionQuestions(t *testing.T) {
+	w := &captureWriter{}
+	c := newConn(w, nil, driver.Spec{})
+	c.agentTitle = "Antigravity"
+
+	// 1. Standard ACP elicitation/create (form mode).
+	elicitLine := `{"jsonrpc":"2.0","id":42,"method":"elicitation/create","params":{"sessionId":"s","mode":"form","message":"The agent has a question.","requestedSchema":{"type":"object","properties":{"q_0":{"type":"string","title":"选择方案","oneOf":[{"const":"a","title":"方案 A"},{"const":"b","title":"方案 B"}]},"q_0_other":{"type":"string"}}}}}`
+	if err := c.peer.Dispatch([]byte(elicitLine), c); err != nil {
+		t.Fatal(err)
+	}
+	ev := (<-c.events).(driver.Upsert)
+	p := ev.Item.GetPrompt()
+	if p == nil || p.Kind != nodev1.PromptKind_PROMPT_KIND_QUESTION || len(p.Questions) != 1 || p.Questions[0].Question != "选择方案" {
+		t.Fatalf("elicitation prompt %v", ev.Item)
+	}
+	p.Questions[0].Answer = []string{"方案 B"}
+	if err := c.Answer(ev.Item, elicitation.OptionAllow, ""); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.lines) != 1 {
+		t.Fatalf("replies %v", w.lines)
+	}
+	res := w.lines[0]["result"].(map[string]any)
+	if res["action"] != "accept" || res["content"].(map[string]any)["q_0"] != "b" {
+		t.Errorf("elicitation reply %v", res)
+	}
+
+	// 2. Formless Antigravity interaction_ permission becomes a question prompt.
+	interLine := `{"jsonrpc":"2.0","id":43,"method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"interaction_1","title":"继续吗？"},"options":[{"optionId":"opt_yes","name":"继续","kind":"allow_once"},{"optionId":"opt_no","name":"取消","kind":"reject_once"}]}}`
+	if err := c.peer.Dispatch([]byte(interLine), c); err != nil {
+		t.Fatal(err)
+	}
+	ev2 := (<-c.events).(driver.Upsert)
+	p2 := ev2.Item.GetPrompt()
+	if p2 == nil || p2.Kind != nodev1.PromptKind_PROMPT_KIND_QUESTION || len(p2.Questions) != 1 || len(p2.Questions[0].Choices) != 2 {
+		t.Fatalf("interaction prompt %v", ev2.Item)
+	}
+	p2.Questions[0].Answer = []string{"继续"}
+	if err := c.Answer(ev2.Item, elicitation.OptionAllow, ""); err != nil {
+		t.Fatal(err)
+	}
+	outcome := w.lines[1]["result"].(map[string]any)["outcome"].(map[string]any)
+	if outcome["outcome"] != "selected" || outcome["optionId"] != "opt_yes" {
+		t.Errorf("interaction reply %v", outcome)
+	}
+
+	// 3. Interrupt cancels open elicitations with {action: "cancel"}.
+	close(c.ready)
+	if err := c.peer.Dispatch([]byte(elicitLine), c); err != nil {
+		t.Fatal(err)
+	}
+	<-c.events
+	if err := c.Interrupt(); err != nil {
+		t.Fatal(err)
+	}
+	cancelRes := w.lines[2]["result"].(map[string]any)
+	if cancelRes["action"] != "cancel" {
+		t.Errorf("interrupt cancel reply %v", cancelRes)
+	}
+}
+
+func TestBuildPromptAttachments(t *testing.T) {
+	dir := t.TempDir()
+	pngPath := filepath.Join(dir, "shot.png")
+	txtPath := filepath.Join(dir, "notes.txt")
+	os.WriteFile(pngPath, []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"), 0o644)
+	os.WriteFile(txtPath, []byte("hello world"), 0o644)
+
+	in := driver.Input{
+		Text: "看一下",
+		Attachments: []driver.Attachment{
+			{ID: "a1", Name: "shot.png", MimeType: "image/png", Size: 16, Path: pngPath},
+			{ID: "a2", Name: "notes.txt", MimeType: "text/plain", Size: 11, Path: txtPath},
+		},
+	}
+
+	// With image + embeddedContext capabilities: native image block + embedded text resource + path in text.
+	c := newConn(nil, nil, driver.Spec{})
+	c.promptCaps = promptCapabilities{Image: true, EmbeddedContext: true}
+	blocks := c.buildPrompt(in)
+	if len(blocks) != 3 {
+		t.Fatalf("got %d blocks: %#v", len(blocks), blocks)
+	}
+	tb := blocks[0].(textBlock)
+	if !strings.Contains(tb.Text, "看一下") || !strings.Contains(tb.Text, txtPath) || strings.Contains(tb.Text, pngPath) {
+		t.Errorf("text block %q", tb.Text)
+	}
+	ib := blocks[1].(imageBlock)
+	if ib.Type != "image" || ib.MimeType != "image/png" || ib.Data == "" {
+		t.Errorf("image block %#v", ib)
+	}
+	rb := blocks[2].(resourceBlock)
+	if rb.Type != "resource" || rb.Resource.Text != "hello world" {
+		t.Errorf("resource block %#v", rb)
+	}
+
+	// Without image capability: falls back to path references only.
+	c.promptCaps = promptCapabilities{}
+	fallback := c.buildPrompt(in)
+	if len(fallback) != 1 {
+		t.Fatalf("fallback blocks %#v", fallback)
+	}
+	if !strings.Contains(fallback[0].(textBlock).Text, pngPath) || !strings.Contains(fallback[0].(textBlock).Text, txtPath) {
+		t.Errorf("fallback text %q", fallback[0].(textBlock).Text)
 	}
 }

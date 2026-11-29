@@ -745,7 +745,9 @@ type CreateSessionRequest struct {
 	// AgentOption values by id; options not set run with their default_value.
 	Options map[string]string `protobuf:"bytes,6,rep,name=options,proto3" json:"options,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// Ignored unless the agent supports_plan.
-	Plan          bool `protobuf:"varint,7,opt,name=plan,proto3" json:"plan,omitempty"`
+	Plan bool `protobuf:"varint,7,opt,name=plan,proto3" json:"plan,omitempty"`
+	// Attachment ids uploaded through POST /attachments, sent with text.
+	Attachments   []string `protobuf:"bytes,8,rep,name=attachments,proto3" json:"attachments,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -827,6 +829,13 @@ func (x *CreateSessionRequest) GetPlan() bool {
 		return x.Plan
 	}
 	return false
+}
+
+func (x *CreateSessionRequest) GetAttachments() []string {
+	if x != nil {
+		return x.Attachments
+	}
+	return nil
 }
 
 type CreateSessionResponse struct {
@@ -981,9 +990,11 @@ func (x *GetSessionViewResponse) GetCommands() []*SlashCommand {
 }
 
 type SendMessageRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Session       string                 `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
-	Text          string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Session string                 `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
+	Text    string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	// Attachment ids uploaded through POST /attachments.
+	Attachments   []string `protobuf:"bytes,3,rep,name=attachments,proto3" json:"attachments,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1030,6 +1041,13 @@ func (x *SendMessageRequest) GetText() string {
 		return x.Text
 	}
 	return ""
+}
+
+func (x *SendMessageRequest) GetAttachments() []string {
+	if x != nil {
+		return x.Attachments
+	}
+	return nil
 }
 
 type SendMessageResponse struct {
@@ -1976,7 +1994,7 @@ const file_molchuan_node_v1_session_proto_rawDesc = "" +
 	"\x06tokens\x18\x02 \x01(\x03R\x06tokens\"\x15\n" +
 	"\x13ListSessionsRequest\"M\n" +
 	"\x14ListSessionsResponse\x125\n" +
-	"\bsessions\x18\x01 \x03(\v2\x19.molchuan.node.v1.SessionR\bsessions\"\xa7\x02\n" +
+	"\bsessions\x18\x01 \x03(\v2\x19.molchuan.node.v1.SessionR\bsessions\"\xc9\x02\n" +
 	"\x14CreateSessionRequest\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x14\n" +
 	"\x05agent\x18\x02 \x01(\tR\x05agent\x12\x14\n" +
@@ -1984,7 +2002,8 @@ const file_molchuan_node_v1_session_proto_rawDesc = "" +
 	"\x04mode\x18\x04 \x01(\tR\x04mode\x12\x12\n" +
 	"\x04text\x18\x05 \x01(\tR\x04text\x12M\n" +
 	"\aoptions\x18\x06 \x03(\v23.molchuan.node.v1.CreateSessionRequest.OptionsEntryR\aoptions\x12\x12\n" +
-	"\x04plan\x18\a \x01(\bR\x04plan\x1a:\n" +
+	"\x04plan\x18\a \x01(\bR\x04plan\x12 \n" +
+	"\vattachments\x18\b \x03(\tR\vattachments\x1a:\n" +
 	"\fOptionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"L\n" +
@@ -1995,10 +2014,11 @@ const file_molchuan_node_v1_session_proto_rawDesc = "" +
 	"\x16GetSessionViewResponse\x123\n" +
 	"\asession\x18\x01 \x01(\v2\x19.molchuan.node.v1.SessionR\asession\x12,\n" +
 	"\x05items\x18\x02 \x03(\v2\x16.molchuan.node.v1.ItemR\x05items\x12:\n" +
-	"\bcommands\x18\x03 \x03(\v2\x1e.molchuan.node.v1.SlashCommandR\bcommands\"B\n" +
+	"\bcommands\x18\x03 \x03(\v2\x1e.molchuan.node.v1.SlashCommandR\bcommands\"d\n" +
 	"\x12SendMessageRequest\x12\x18\n" +
 	"\asession\x18\x01 \x01(\tR\asession\x12\x12\n" +
-	"\x04text\x18\x02 \x01(\tR\x04text\"\x15\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\x12 \n" +
+	"\vattachments\x18\x03 \x03(\tR\vattachments\"\x15\n" +
 	"\x13SendMessageResponse\",\n" +
 	"\x10InterruptRequest\x12\x18\n" +
 	"\asession\x18\x01 \x01(\tR\asession\"\x13\n" +

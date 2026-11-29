@@ -266,7 +266,8 @@ export const FileMatchSchema: GenMessage<FileMatch> = /*@__PURE__*/
  * leave the workspace, also not through a symlink. Responses give paths
  * relative to the workspace. The bytes of a file, for images and downloads,
  * are served beside this API at GET /raw?workspace={workspace}&path={path},
- * with &download=1 to always download.
+ * with &download=1 to always download, and uploaded with
+ * POST /raw?workspace={workspace}&dir={dir}&name={name}.
  *
  * @generated from service molchuan.node.v1.FileService
  */

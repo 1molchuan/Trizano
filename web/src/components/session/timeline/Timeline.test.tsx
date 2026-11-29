@@ -107,6 +107,20 @@ describe("Timeline", () => {
     vi.unstubAllGlobals();
   });
 
+  it("shows every running step in order instead of collapsing intermediate steps", () => {
+    const html = render(SessionState.RUNNING, [
+      item("t1", { case: "user", value: { text: "检查代码" } }),
+      item("t1", { case: "reasoning", value: { text: "**先看前端组件**\n检查 Composer 和 FilesPane" } }),
+      item("t1", { case: "tool", value: { name: "Read", kind: ToolKind.READ, title: "Composer.tsx", status: ToolStatus.COMPLETED } }),
+      item("t1", { case: "tool", value: { name: "Read", kind: ToolKind.READ, title: "FilesPane.tsx", status: ToolStatus.COMPLETED } }),
+      item("t1", { case: "tool", value: { name: "Read", kind: ToolKind.READ, title: "raw.go", status: ToolStatus.RUNNING } }),
+    ]);
+    expect(html).toContain("先看前端组件");
+    expect(html).toContain("Composer.tsx");
+    expect(html).toContain("FilesPane.tsx");
+    expect(html).toContain("raw.go");
+  });
+
   it("offers to carry out the latest plan once a plan-mode turn rests", () => {
     const items = [
       item("t1", { case: "user", value: { text: "先规划" } }),
