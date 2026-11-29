@@ -15,6 +15,9 @@ type Driver interface {
 	// Start launches the agent process. A non-empty spec.Resume continues the
 	// conversation the agent knows by that handle.
 	Start(ctx context.Context, spec Spec) (Conn, error)
+	// Interactive is the command line of the agent's own interactive CLI,
+	// which a terminal runs to show its native interface.
+	Interactive() []string
 }
 
 type Spec struct {

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect/v2"
 	"github.com/coder/websocket"
 	"google.golang.org/protobuf/proto"
 
@@ -165,5 +166,45 @@ func (c *terminalConn) outputUntilExit() *nodev1.TerminalExited {
 			return exited
 		}
 		c.output = append(c.output, res.GetOutput()...)
+	}
+}
+
+// TestAgentTerminal runs an agent's own CLI in a terminal: its native
+// interface, driven over the same WebSocket as a shell.
+func TestAgentTerminal(t *testing.T) {
+	th := startHub(t, tools(t), hub.Config{})
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+	api := th.client("/nodes/local")
+	ws, err := nodev1connect.NewWorkspaceServiceClient(api).CreateWorkspace(th.ctx, &nodev1.CreateWorkspaceRequest{Path: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	terminals := nodev1connect.NewTerminalServiceClient(api)
+	if _, err := terminals.CreateTerminal(th.ctx, &nodev1.CreateTerminalRequest{Workspace: ws.Workspace.Name, Agent: "nobody"}); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Errorf("unknown agent: %v", err)
+	}
+	created, err := terminals.CreateTerminal(th.ctx, &nodev1.CreateTerminalRequest{Workspace: ws.Workspace.Name, Agent: "claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.Terminal.Agent != "claude" || created.Terminal.Title != "Claude Code" {
+		t.Errorf("terminal %v", created.Terminal)
+	}
+
+	wsURL := "ws" + strings.TrimPrefix(th.url, "http") + "/nodes/local/molchuan.node.v1.TerminalService/AttachTerminal"
+	conn, _, err := websocket.Dial(th.ctx, wsURL, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + th.token}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	tc := &terminalConn{t: t, ctx: th.ctx, conn: conn}
+	tc.send(&nodev1.AttachTerminalRequest{Kind: &nodev1.AttachTerminalRequest_Start{Start: &nodev1.AttachTerminalStart{Name: created.Terminal.Name}}})
+	tc.output = append(tc.output, tc.receive().GetSnapshot()...)
+	tc.outputUntil("fake claude interactive")
+	tc.input("hello\r")
+	tc.outputUntil("you said: HELLO")
+	tc.input("/exit\r")
+	if exited := tc.outputUntilExit(); exited.ExitCode != 0 {
+		t.Errorf("exit code %d", exited.ExitCode)
 	}
 }

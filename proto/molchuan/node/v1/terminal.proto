@@ -31,6 +31,8 @@ message Terminal {
   // Set once state is TERMINAL_STATE_EXITED.
   int32 exit_code = 5;
   google.protobuf.Timestamp create_time = 6;
+  // The agent whose own interactive CLI runs in the terminal, if any.
+  string agent = 7;
 }
 
 enum TerminalState {
@@ -54,6 +56,9 @@ message ListTerminalsResponse {
 message CreateTerminalRequest {
   string workspace = 1;
   TerminalSize size = 2;
+  // Runs this agent's own interactive CLI, its native interface, instead of
+  // the login shell: an id from ListAgents.
+  string agent = 3;
 }
 
 message CreateTerminalResponse {

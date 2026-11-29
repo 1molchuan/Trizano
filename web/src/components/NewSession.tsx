@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import { FolderPlusIcon } from "lucide-react";
+import { FolderPlusIcon, SquareTerminalIcon } from "lucide-react";
 import { useState } from "react";
 
 import { NodeState } from "@molchuan/proto/hub/v1/node";
@@ -51,6 +51,13 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
     if (!res) return false;
     void navigate({ to: "/s/$node/$session", params: { node: nodeId, session: sessionIdOf(res.session!.name) } });
     return true;
+  };
+
+  /** Runs the agent's own CLI in a terminal instead of a structured session. */
+  const openNative = async () => {
+    if (!nodeId || !workspace || !agent) return;
+    const res = await attempt("无法打开终端", () => nodeApi(nodeId).terminals.createTerminal({ workspace: workspace.name, agent: agent.id }));
+    if (res) void navigate({ to: "/t/$node/$terminal", params: { node: nodeId, terminal: res.terminal!.name.slice("terminals/".length) } });
   };
 
   const ready = node && workspace && agent;
@@ -120,6 +127,12 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
               )
             }
           />
+          {ready && (
+            <Button variant="ghost" size="sm" className="mt-2 text-muted-foreground" onClick={() => void openNative()}>
+              <SquareTerminalIcon />
+              在终端里打开 {agent.title} 的原生界面
+            </Button>
+          )}
           {node && node.agents.some((a) => a.unavailableReason !== "") && (
             <ul className="mt-3 space-y-0.5 text-muted-foreground text-xs">
               {node.agents

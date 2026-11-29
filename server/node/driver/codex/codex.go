@@ -29,6 +29,8 @@ type Driver struct {
 
 func New() *Driver { return &Driver{Bin: "codex"} }
 
+func (d *Driver) Interactive() []string { return []string{d.Bin} }
+
 // policy is what a mode lets Codex do without asking.
 type policy struct {
 	approval    string

@@ -270,7 +270,7 @@ type Session interface {
 | `claude` | 直接启动 `claude` CLI，走 stream-json 输入输出，加 `control_request`/`control_response` 控制协议（`initialize`、`can_use_tool`、`set_permission_mode`、`set_model`、`interrupt`…）。这正是 Claude Agent SDK 在底层做的事 | orca `src/main/claude/claude-stream-json-connection.ts`、paseo `providers/claude/agent.ts`、t3code `ClaudeAdapter` |
 | `codex` | 启动 `codex app-server`，走 stdio 上的 JSONL JSON-RPC。类型从 openai/codex 的 `codex-rs/app-server-protocol` JSON schema 生成 Go 代码，和 t3code 的 `effect-codex-app-server/scripts/generate.ts` 同一思路 | paseo `codex-app-server-agent.ts`、t3code `CodexAdapter`、orca `src/main/codex/app-server/` |
 | `acp` | 通用 ACP 客户端，类型从 ACP 官方 schema 生成。智能体由配置注册：`{id, command, args, env, dialect}` | orca `src/main/acp/`（含 `acp-dialects/*`）、paseo HEAD `acp-agent.ts`（Apache-2.0） |
-| `tui` | 在 tmux 里开 PTY 跑原生 TUI。配置注册 `{detect, launch, promptInjection}`，提示词注入方式有 argv、flag 和启动后写 stdin 三种 | orca `src/shared/agent-launch/catalog/tui-agent-config.ts` |
+| `tui`（原生界面） | 已实现为"智能体终端"：每个驱动用 `Interactive()` 声明自己的交互式 CLI（`claude`、`codex`、`agy`、`gemini`、`opencode`、`copilot`），`CreateTerminal{agent}` 在工作区的 PTY 里启动它，多个客户端可同时接入，和 shell 终端共用快照与 WS 桥。尚未做：放进 tmux 以便节点重启后存活，以及启动时注入提示词 | orca `src/shared/agent-launch/catalog/tui-agent-config.ts` |
 
 `acp` 驱动的实现要点：
 
@@ -389,7 +389,7 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 | M1 骨架与契约 ✅ | buf 和 proto v1；Go 的 hub 与 node；本机 node 走 `attach` 加 unix socket；`claude`、`codex` 驱动；导入 t3code web 并重写业务组件 | 端到端测试和无头浏览器演练（用模拟 `claude` CLI）通过：新建会话、流式输出、批准工具调用、多轮对话。真实智能体需要目标机器上 CLI 已登录 |
 | M2 多机 ✅ | SSH 探测、安装、attach，节点监督与升级，多节点侧栏，添加/移除机器；终端（node 上的 PTY，hub 把 WS 桥接到 bidi 流，Web 端 xterm 抽屉） | 已通过：用临时 sshd 的端到端测试和浏览器演练，覆盖添加机器、自动安装、远端会话、换构建后自动替换守护进程且会话保留。终端的端到端测试经 hub 的 WS 驱动真实 shell，覆盖命令执行、resize、第二个客户端的快照、退出码、关闭，以及未登录和跨站 Origin 被拒；浏览器演练覆盖多标签、切换恢复、收起再打开、shell 退出 |
 | M3 授权 ✅（隧道实测待做） | 身份密钥与 Hello 签名，配对审批（Web 卡片和 CLI），passkey 与设备密钥登录，token 与 cookie，吊销断流，管理 socket，Web 登录/配对/设备管理界面 | 已通过：Go 端到端测试走完设备密钥的整套流程（验签 Hello、CLI 批准、再次登录、cookie、吊销断流、退出）；无头 Chromium 用虚拟认证器演练两个浏览器的 passkey 配对、浏览器内批准、吊销与重新登录。经真实 HTTPS 隧道登录还没实测 |
-| M4 多智能体（`tui` 驱动未做） | `acp` 通用驱动（Antigravity、Gemini CLI、OpenCode、Copilot），智能体探测，按会话协商的模型/模式；提问卡片：Claude 的 AskUserQuestion 渲染成可多题、可多选、可自由作答的卡片，答案按工具约定放进 `updatedInput.answers`，Web 与安卓都能回答；`tui` 驱动待做 | ACP 的 fixture 测试通过；用本机 OpenCode 的免费模型实测过一轮完整对话。提问卡片：端到端测试从 hub 回答两道题（含多选），确认答案以正确格式到达 CLI，答案数不符时被拒；Kotlin 契约测试和浏览器、模拟器演练也各答过一次 |
+| M4 多智能体 ✅（tmux 持久化未做） | `acp` 通用驱动（Antigravity、Gemini CLI、OpenCode、Copilot），智能体探测，按会话协商的模型/模式；提问卡片：Claude 的 AskUserQuestion 渲染成可多题、可多选、可自由作答的卡片，答案按工具约定放进 `updatedInput.answers`，Web 与安卓都能回答；原生界面：任一智能体的交互式 CLI 可以直接跑在终端里（每个驱动声明自己的 `Interactive()` 命令，`CreateTerminal{agent}` 启动），侧栏与会话并列，有全屏终端页 | ACP 的 fixture 测试通过；用本机 OpenCode 的免费模型实测过一轮完整对话。提问卡片：端到端测试从 hub 回答两道题（含多选），确认答案以正确格式到达 CLI，答案数不符时被拒；Kotlin 契约测试和浏览器、模拟器演练也各答过一次。原生界面：端到端测试经 hub 的 WS 与假 claude 的交互模式往返并正常退出，未知智能体被拒；浏览器演练从新建页打开、交互、关闭 |
 | M5 Android ✅ | Kotlin Compose 客户端：设备密钥加指纹配对与登录，Hello 钉住 hub 公钥，事件流同步，会话浏览与对话，批准工具调用与回答提问，新建会话，批准其他设备的配对，设备管理；前台服务保持连接，待批准与完成通知，通知内允许/拒绝，点通知打开会话 | 已通过：JVM 契约测试用 Kotlin 客户端驱动真实 hub（软件密钥配对后由 CLI 批准、同步、会话与批准、退出再登录、吊销后停止同步）；模拟器实测 debug 和 R8 缩减后的 release 包，覆盖指纹/锁屏配对、长轮询超过 25 秒后批准、浏览与回应、发消息、新建会话、批准另一台设备、深色模式；后台时新会话等待批准会弹出带按钮的通知，通知里"拒绝"直接生效并换成"已完成"通知，点通知打开对应会话 |
 | M6 打磨 | observe 模式、worktree、Diff 面板、git 操作、桌面壳（可选）、版本回收 | 按需排期 |
 

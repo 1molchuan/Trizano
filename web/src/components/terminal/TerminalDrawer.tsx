@@ -20,7 +20,7 @@ export function TerminalDrawer({ nodeId, workspace, onClose }: { nodeId: string;
   const terminals = useMemo(
     () =>
       Object.values(node.terminals)
-        .filter((t) => t.workspace === workspace)
+        .filter((t) => t.workspace === workspace && t.agent === "")
         .sort((a, b) => Number((a.createTime?.seconds ?? 0n) - (b.createTime?.seconds ?? 0n))),
     [node.terminals, workspace],
   );

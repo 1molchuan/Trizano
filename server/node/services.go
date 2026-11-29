@@ -167,7 +167,14 @@ func (s terminalService) CreateTerminal(ctx context.Context, req *nodev1.CreateT
 	if err != nil {
 		return nil, err
 	}
-	t, err := s.n.terminals.Create(req.Workspace, dir, req.Size)
+	var agent *nodev1.Agent
+	var argv []string
+	if req.Agent != "" {
+		if agent, argv, err = s.n.sessions.Interactive(req.Agent); err != nil {
+			return nil, err
+		}
+	}
+	t, err := s.n.terminals.Create(req.Workspace, dir, req.Size, agent, argv)
 	if err != nil {
 		return nil, err
 	}

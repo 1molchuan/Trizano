@@ -81,8 +81,10 @@ type Terminal struct {
 	Title string        `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
 	State TerminalState `protobuf:"varint,4,opt,name=state,proto3,enum=molchuan.node.v1.TerminalState" json:"state,omitempty"`
 	// Set once state is TERMINAL_STATE_EXITED.
-	ExitCode      int32                  `protobuf:"varint,5,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
-	CreateTime    *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	ExitCode   int32                  `protobuf:"varint,5,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
+	CreateTime *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	// The agent whose own interactive CLI runs in the terminal, if any.
+	Agent         string `protobuf:"bytes,7,opt,name=agent,proto3" json:"agent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -157,6 +159,13 @@ func (x *Terminal) GetCreateTime() *timestamppb.Timestamp {
 		return x.CreateTime
 	}
 	return nil
+}
+
+func (x *Terminal) GetAgent() string {
+	if x != nil {
+		return x.Agent
+	}
+	return ""
 }
 
 type TerminalSize struct {
@@ -292,9 +301,12 @@ func (x *ListTerminalsResponse) GetTerminals() []*Terminal {
 }
 
 type CreateTerminalRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Workspace     string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
-	Size          *TerminalSize          `protobuf:"bytes,2,opt,name=size,proto3" json:"size,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Workspace string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	Size      *TerminalSize          `protobuf:"bytes,2,opt,name=size,proto3" json:"size,omitempty"`
+	// Runs this agent's own interactive CLI, its native interface, instead of
+	// the login shell: an id from ListAgents.
+	Agent         string `protobuf:"bytes,3,opt,name=agent,proto3" json:"agent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -341,6 +353,13 @@ func (x *CreateTerminalRequest) GetSize() *TerminalSize {
 		return x.Size
 	}
 	return nil
+}
+
+func (x *CreateTerminalRequest) GetAgent() string {
+	if x != nil {
+		return x.Agent
+	}
+	return ""
 }
 
 type CreateTerminalResponse struct {
@@ -768,7 +787,7 @@ var File_molchuan_node_v1_terminal_proto protoreflect.FileDescriptor
 
 const file_molchuan_node_v1_terminal_proto_rawDesc = "" +
 	"\n" +
-	"\x1fmolchuan/node/v1/terminal.proto\x12\x10molchuan.node.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xe3\x01\n" +
+	"\x1fmolchuan/node/v1/terminal.proto\x12\x10molchuan.node.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf9\x01\n" +
 	"\bTerminal\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
 	"\tworkspace\x18\x02 \x01(\tR\tworkspace\x12\x14\n" +
@@ -776,16 +795,18 @@ const file_molchuan_node_v1_terminal_proto_rawDesc = "" +
 	"\x05state\x18\x04 \x01(\x0e2\x1f.molchuan.node.v1.TerminalStateR\x05state\x12\x1b\n" +
 	"\texit_code\x18\x05 \x01(\x05R\bexitCode\x12;\n" +
 	"\vcreate_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"createTime\"6\n" +
+	"createTime\x12\x14\n" +
+	"\x05agent\x18\a \x01(\tR\x05agent\"6\n" +
 	"\fTerminalSize\x12\x12\n" +
 	"\x04cols\x18\x01 \x01(\rR\x04cols\x12\x12\n" +
 	"\x04rows\x18\x02 \x01(\rR\x04rows\"\x16\n" +
 	"\x14ListTerminalsRequest\"Q\n" +
 	"\x15ListTerminalsResponse\x128\n" +
-	"\tterminals\x18\x01 \x03(\v2\x1a.molchuan.node.v1.TerminalR\tterminals\"i\n" +
+	"\tterminals\x18\x01 \x03(\v2\x1a.molchuan.node.v1.TerminalR\tterminals\"\x7f\n" +
 	"\x15CreateTerminalRequest\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x122\n" +
-	"\x04size\x18\x02 \x01(\v2\x1e.molchuan.node.v1.TerminalSizeR\x04size\"P\n" +
+	"\x04size\x18\x02 \x01(\v2\x1e.molchuan.node.v1.TerminalSizeR\x04size\x12\x14\n" +
+	"\x05agent\x18\x03 \x01(\tR\x05agent\"P\n" +
 	"\x16CreateTerminalResponse\x126\n" +
 	"\bterminal\x18\x01 \x01(\v2\x1a.molchuan.node.v1.TerminalR\bterminal\")\n" +
 	"\x13KillTerminalRequest\x12\x12\n" +

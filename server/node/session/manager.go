@@ -117,6 +117,18 @@ func (m *Manager) learn(agentID string, models []*nodev1.AgentModel, modes []*no
 	m.publish(&nodev1.Event{Kind: &nodev1.Event_Agents{Agents: &nodev1.AgentsChanged{Agents: list}}})
 }
 
+// Interactive returns an agent and the command line of its own interactive CLI.
+func (m *Manager) Interactive(id string) (*nodev1.Agent, []string, error) {
+	agent, err := m.agent(id)
+	if err != nil {
+		return nil, nil, err
+	}
+	if agent.UnavailableReason != "" {
+		return nil, nil, connect.NewError(connect.CodeFailedPrecondition, agent.UnavailableReason)
+	}
+	return agent, m.drivers[id].Interactive(), nil
+}
+
 func (m *Manager) agent(id string) (*nodev1.Agent, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

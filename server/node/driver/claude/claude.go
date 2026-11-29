@@ -26,6 +26,8 @@ type Driver struct {
 
 func New() *Driver { return &Driver{Bin: "claude"} }
 
+func (d *Driver) Interactive() []string { return []string{d.Bin} }
+
 var (
 	models = []*nodev1.AgentModel{
 		{Id: "default", Title: "默认模型", Description: "Claude Code 当前的默认模型"},

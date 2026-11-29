@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 )
@@ -17,6 +18,10 @@ var out = json.NewEncoder(os.Stdout)
 func emit(v any) { out.Encode(v) }
 
 func main() {
+	if !slices.Contains(os.Args, "--output-format") {
+		interactive()
+		return
+	}
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(make([]byte, 1<<20), 1<<20)
 	turn := 0
@@ -35,6 +40,19 @@ func main() {
 			text := msg["message"].(map[string]any)["content"].(string)
 			reply(in, turn, text)
 		}
+	}
+}
+
+// interactive stands in for the CLI's own interface: it greets and echoes
+// each line typed until exit.
+func interactive() {
+	fmt.Println("fake claude interactive")
+	in := bufio.NewScanner(os.Stdin)
+	for in.Scan() {
+		if in.Text() == "/exit" {
+			return
+		}
+		fmt.Println("you said: " + strings.ToUpper(in.Text()))
 	}
 }
 

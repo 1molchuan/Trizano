@@ -13,6 +13,7 @@ import { NewSession } from "~/components/NewSession";
 import { PairingRequests } from "~/components/PairingRequests";
 import { SignIn } from "~/components/SignIn";
 import { SessionView } from "~/components/session/SessionView";
+import { TerminalPage } from "~/components/terminal/TerminalPage";
 import { Toaster } from "~/components/Toaster";
 import { Button } from "~/components/ui/button";
 import { Sidebar, SidebarInset, SidebarProvider, SidebarRail } from "~/components/ui/sidebar";
@@ -79,7 +80,16 @@ const sessionRoute = createRoute({
   },
 });
 
-const router = createRouter({ routeTree: rootRoute.addChildren([indexRoute, sessionRoute]) });
+const terminalRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/t/$node/$terminal",
+  component: function TerminalRoute() {
+    const { node, terminal } = terminalRoute.useParams();
+    return <TerminalPage nodeId={node} name={`terminals/${terminal}`} />;
+  },
+});
+
+const router = createRouter({ routeTree: rootRoute.addChildren([indexRoute, sessionRoute, terminalRoute]) });
 
 declare module "@tanstack/react-router" {
   interface Register {

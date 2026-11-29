@@ -46,6 +46,7 @@ func NewManager(publish func(*nodev1.Event)) *Manager {
 type Terminal struct {
 	id        string
 	workspace string
+	agent     string
 	title     string
 	created   time.Time
 	cmd       *exec.Cmd
@@ -59,10 +60,16 @@ type Terminal struct {
 	exitCode int32
 }
 
-// Create starts the user's login shell in dir.
-func (m *Manager) Create(workspace, dir string, size *nodev1.TerminalSize) (*nodev1.Terminal, error) {
+// Create starts the user's login shell in dir, or with an agent and its
+// interactive command line, that agent's own CLI.
+func (m *Manager) Create(workspace, dir string, size *nodev1.TerminalSize, agent *nodev1.Agent, argv []string) (*nodev1.Terminal, error) {
 	shell := cmp.Or(os.Getenv("SHELL"), "/bin/sh")
+	title := filepath.Base(shell)
 	cmd := exec.Command(shell, "-l")
+	if agent != nil {
+		title = agent.Title
+		cmd = exec.Command(argv[0], argv[1:]...)
+	}
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor")
 	f, err := pty.StartWithSize(cmd, winsize(size))
@@ -72,7 +79,8 @@ func (m *Manager) Create(workspace, dir string, size *nodev1.TerminalSize) (*nod
 	t := &Terminal{
 		id:        ids.New(),
 		workspace: workspace,
-		title:     filepath.Base(shell),
+		agent:     agent.GetId(),
+		title:     title,
 		created:   time.Now(),
 		cmd:       cmd,
 		pty:       f,
@@ -188,6 +196,7 @@ func (t *Terminal) proto() *nodev1.Terminal {
 	return &nodev1.Terminal{
 		Name:       "terminals/" + t.id,
 		Workspace:  t.workspace,
+		Agent:      t.agent,
 		Title:      t.title,
 		State:      state,
 		ExitCode:   t.exitCode,

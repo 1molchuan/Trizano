@@ -8,12 +8,14 @@ import {
   ServerCogIcon,
   ShieldCheckIcon,
   SquarePenIcon,
+  SquareTerminalIcon,
   Trash2Icon,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { NodeState } from "@molchuan/proto/hub/v1/node";
 import type { Session } from "@molchuan/proto/node/v1/session";
+import type { Terminal } from "@molchuan/proto/node/v1/terminal";
 import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
 import { AddNodeDialog } from "~/components/AddNodeDialog";
@@ -130,7 +132,13 @@ function NodeGroup({ nodeId }: { nodeId: string }) {
       </div>
       <SidebarMenu>
         {workspaces.map((ws) => (
-          <WorkspaceItem key={ws.name} nodeId={nodeId} workspace={ws} sessions={sessionsByWorkspace.get(ws.name) ?? []} />
+          <WorkspaceItem
+            key={ws.name}
+            nodeId={nodeId}
+            workspace={ws}
+            sessions={sessionsByWorkspace.get(ws.name) ?? []}
+            terminals={Object.values(data.terminals).filter((t) => t.agent !== "" && t.workspace === ws.name)}
+          />
         ))}
         {online && workspaces.length === 0 && (
           <li className="px-2 py-1.5 text-muted-foreground text-xs">还没有工作区，点右上角添加一个目录。</li>
@@ -177,7 +185,9 @@ function NodeMenu({ nodeId, title }: { nodeId: string; title: string }) {
   );
 }
 
-function WorkspaceItem({ nodeId, workspace, sessions }: { nodeId: string; workspace: Workspace; sessions: Session[] }) {
+/** A workspace with its sessions and the agents running their own CLI in it. */
+function WorkspaceItem(props: { nodeId: string; workspace: Workspace; sessions: Session[]; terminals: Terminal[] }) {
+  const { nodeId, workspace, sessions, terminals } = props;
   const params = useParams({ strict: false });
   return (
     <SidebarMenuItem>
@@ -194,8 +204,23 @@ function WorkspaceItem({ nodeId, workspace, sessions }: { nodeId: string; worksp
       >
         <PlusIcon />
       </SidebarMenuAction>
-      {sessions.length > 0 && (
+      {sessions.length + terminals.length > 0 && (
         <SidebarMenuSub>
+          {terminals.map((t) => {
+            const id = t.name.slice("terminals/".length);
+            return (
+              <SidebarMenuSubItem key={t.name}>
+                <SidebarMenuSubButton
+                  render={<Link to="/t/$node/$terminal" params={{ node: nodeId, terminal: id }} />}
+                  isActive={params.node === nodeId && params.terminal === id}
+                >
+                  <AgentGlyph agent={t.agent} />
+                  <span className="min-w-0 flex-1 truncate">{t.title}</span>
+                  <SquareTerminalIcon className="size-3 text-muted-foreground" />
+                </SidebarMenuSubButton>
+              </SidebarMenuSubItem>
+            );
+          })}
           {sessions.map((s) => {
             const id = sessionIdOf(s.name);
             return (

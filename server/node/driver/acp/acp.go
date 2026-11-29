@@ -56,6 +56,8 @@ func (d *Driver) Agent(ctx context.Context) *nodev1.Agent {
 	return agent
 }
 
+func (d *Driver) Interactive() []string { return []string{d.agent.Command} }
+
 func (d *Driver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, error) {
 	p, err := proc.Start(spec.Cwd, d.agent.Command, d.agent.Args...)
 	if err != nil {
