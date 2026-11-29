@@ -2,13 +2,14 @@
 // apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx.
 
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ChevronDownIcon, CodeXmlIcon, CopyIcon, FolderIcon, ListChecksIcon, PlusIcon, SquarePenIcon, Trash2Icon } from "lucide-react";
+import { ChevronDownIcon, CodeXmlIcon, CopyIcon, DownloadIcon, FolderIcon, ListChecksIcon, PlusIcon, SquarePenIcon, Trash2Icon } from "lucide-react";
 import { useState, type ReactElement } from "react";
 
 import type { Session } from "@molchuan/proto/node/v1/session";
 import type { Terminal } from "@molchuan/proto/node/v1/terminal";
 import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
+import { ImportNativeDialog } from "~/components/session/ImportNativeDialog";
 import { copyText } from "~/components/session/SessionActions";
 import { ScriptDialog } from "~/components/session/ScriptDialog";
 import { Button } from "~/components/ui/button";
@@ -175,6 +176,7 @@ function WorkspaceMenu({ nodeId, workspace, children }: { nodeId: string; worksp
   const canOpenIn = useCanOpenIn();
   const navigate = useNavigate();
   const [scripts, setScripts] = useState(false);
+  const [importing, setImporting] = useState(false);
 
   const remove = async () => {
     const yes =
@@ -206,6 +208,10 @@ function WorkspaceMenu({ nodeId, workspace, children }: { nodeId: string; worksp
             <CopyIcon />
             复制路径
           </ContextMenuItem>
+          <ContextMenuItem onClick={() => setImporting(true)}>
+            <DownloadIcon />
+            导入本机 CLI 会话…
+          </ContextMenuItem>
           <ContextMenuItem onClick={() => setScripts(true)}>
             <ListChecksIcon />
             项目脚本…
@@ -218,6 +224,13 @@ function WorkspaceMenu({ nodeId, workspace, children }: { nodeId: string; worksp
         </ContextMenuPopup>
       </ContextMenu>
       <ScriptDialog nodeId={nodeId} workspace={workspace} open={scripts} onOpenChange={setScripts} />
+      <ImportNativeDialog
+        open={importing}
+        onOpenChange={setImporting}
+        nodeId={nodeId}
+        workspaceName={workspace.name}
+        workspaceTitle={workspace.title}
+      />
     </>
   );
 }

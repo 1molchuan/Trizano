@@ -1,9 +1,10 @@
 // After t3code apps/web/src/components/chat/MessagesTimeline.tsx TurnFoldTimelineRow (MIT, see web/LICENSE-t3code).
 
-import { ArrowRightLeftIcon } from "lucide-react";
+import { ArrowRightLeftIcon, GitForkIcon, Undo2Icon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
 import type { Item, TurnEnd } from "@molchuan/proto/node/v1/item";
+import { SessionState } from "@molchuan/proto/node/v1/session";
 
 import { changesOf, formatDuration, seconds, sumStats } from "~/lib/workLog";
 import { panes, wsKey } from "~/state/panes";
@@ -32,7 +33,8 @@ export function TurnFold({
     if (forceOpen) setOpen(true);
   }, [forceOpen]);
   const tokens = Number(end.inputTokens + end.outputTokens);
-  const { nodeId, session, byId, onHandoff } = useTimelineCtx();
+  const { nodeId, session, byId, onHandoff, onFork, onRewind } = useTimelineCtx();
+  const running = session.state === SessionState.RUNNING;
   const stat = turnStat(byId, end);
   const showChanges = () => {
     panes.setDiffScope(wsKey(nodeId, session.workspace), "session");
@@ -56,6 +58,31 @@ export function TurnFold({
             <span className="text-muted-foreground text-xs tabular-nums opacity-0 transition-opacity group-hover/timeline-row:opacity-100">
               ${end.costUsd < 0.01 ? end.costUsd.toFixed(4) : end.costUsd.toFixed(2)} · {compactCount(tokens)} tokens
             </span>
+          )}
+          {onFork && turnIndex !== undefined && (
+            <button
+              type="button"
+              title={`从第 ${turnIndex} 轮分叉出新会话`}
+              aria-label={`从第 ${turnIndex} 轮分叉出新会话`}
+              onClick={() => onFork(turnIndex)}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-muted-foreground text-xs opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70 group-hover/timeline-row:opacity-100"
+            >
+              <GitForkIcon className="size-3" />
+              <span>分叉</span>
+            </button>
+          )}
+          {onRewind && turnIndex !== undefined && (
+            <button
+              type="button"
+              disabled={running}
+              title={running ? "回合运行中不可回滚" : `回滚到第 ${turnIndex} 轮（丢弃后续轮次）`}
+              aria-label={`回滚到第 ${turnIndex} 轮`}
+              onClick={() => onRewind(turnIndex)}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-muted-foreground text-xs opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70 disabled:cursor-not-allowed disabled:opacity-40 group-hover/timeline-row:opacity-100"
+            >
+              <Undo2Icon className="size-3" />
+              <span>回滚</span>
+            </button>
           )}
           {onHandoff && turnIndex !== undefined && (
             <button

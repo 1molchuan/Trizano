@@ -1,17 +1,26 @@
 // One file of the diff pane: a sticky header, then its hunks unified or side
-// by side. After t3code apps/web/src/components/DiffPanel.tsx (MIT, see
-// web/LICENSE-t3code), drawn the Claude Desktop way.
+// by side, with optional per-file/per-hunk Git staging controls and per-line
+// code review comments wired to AnnotationDock.
 
-import { ChevronRightIcon, FileTextIcon, SquareArrowOutUpRightIcon } from "lucide-react";
-import { Fragment, useMemo } from "react";
+import {
+  ChevronRightIcon,
+  FileTextIcon,
+  MessageSquarePlusIcon,
+  MinusIcon,
+  PlusIcon,
+  RotateCcwIcon,
+  SquareArrowOutUpRightIcon,
+} from "lucide-react";
+import { Fragment, useMemo, useState } from "react";
 
 import { PaneButton } from "~/components/panes/PaneFrame";
 import { DiffStat } from "~/components/session/timeline/DiffView";
-import { splitRows, type DiffFile, type DiffLine } from "~/lib/diff";
+import { Button } from "~/components/ui/button";
+import { splitRows, type DiffFile, type DiffHunk, type DiffLine } from "~/lib/diff";
 import { fileIcon, langOf } from "~/lib/fileIcon";
 import { useHighlightedLines } from "~/lib/highlight";
 import { useSetting } from "~/lib/settings";
-import { cn } from "~/lib/utils";
+import { cn, isComposing } from "~/lib/utils";
 
 /** Past this many changed lines a file is shown plain. */
 const HIGHLIGHT_MAX = 2000;
@@ -41,6 +50,12 @@ export interface DiffFileProps {
   /** Absent for a deleted file. */
   onOpenFile?: () => void;
   onOpenEditor?: () => void;
+  onStageFile?: () => void;
+  onUnstageFile?: () => void;
+  onDiscardFile?: () => void;
+  onStageHunk?: (hunk: DiffHunk) => void;
+  onUnstageHunk?: (hunk: DiffHunk) => void;
+  onAnnotateLine?: (lineNo: number, text: string, note: string) => void;
 }
 
 export function DiffFileView(p: DiffFileProps) {
@@ -50,8 +65,8 @@ export function DiffFileView(p: DiffFileProps) {
   const [letter, color, title] = BADGE[p.untracked ? "untracked" : file.change];
 
   return (
-    <section className="border-divider border-b">
-      <header className="sticky top-0 z-10 flex h-8 items-center gap-2 border-divider border-b bg-background ps-2 pe-1.5 text-[13px]">
+    <section data-diff-file={file.path} className="border-divider border-b">
+      <header className="sticky top-0 z-10 flex h-8 items-center gap-1.5 border-divider border-b bg-background ps-2 pe-1.5 text-[13px]">
         <button
           type="button"
           aria-expanded={!p.collapsed}
@@ -69,29 +84,51 @@ export function DiffFileView(p: DiffFileProps) {
           </span>
           {!file.binary && <DiffStat adds={file.adds} dels={file.dels} className="ms-auto shrink-0 ps-2" />}
         </button>
+        {p.onStageFile && <PaneButton icon={PlusIcon} label="暂存此文件" onClick={p.onStageFile} />}
+        {p.onUnstageFile && <PaneButton icon={MinusIcon} label="取消暂存此文件" onClick={p.onUnstageFile} />}
+        {p.onDiscardFile && <PaneButton icon={RotateCcwIcon} label="放弃此文件改动" onClick={p.onDiscardFile} />}
         {p.onOpenFile && <PaneButton icon={FileTextIcon} label="在文件窗格中打开" onClick={p.onOpenFile} />}
         {p.onOpenEditor && <PaneButton icon={SquareArrowOutUpRightIcon} label={`在 ${p.editorTitle} 中打开`} onClick={p.onOpenEditor} />}
       </header>
-      {!p.collapsed && <FileBody file={file} split={p.split} />}
+      {!p.collapsed && (
+        <FileBody
+          file={file}
+          split={p.split}
+          onStageHunk={p.onStageHunk}
+          onUnstageHunk={p.onUnstageHunk}
+          onAnnotateLine={p.onAnnotateLine}
+        />
+      )}
     </section>
   );
 }
 
-function FileBody({ file, split }: { file: DiffFile; split: boolean }) {
+function FileBody({
+  file,
+  split,
+  onStageHunk,
+  onUnstageHunk,
+  onAnnotateLine,
+}: {
+  file: DiffFile;
+  split: boolean;
+  onStageHunk?: (hunk: DiffHunk) => void;
+  onUnstageHunk?: (hunk: DiffHunk) => void;
+  onAnnotateLine?: (lineNo: number, text: string, note: string) => void;
+}) {
   if (file.binary) return <Note>二进制文件，无法显示差异</Note>;
   if (file.hunks.length === 0) return <Note>{file.change === "renamed" ? "只是重命名，内容没有变化" : "内容没有变化"}</Note>;
-  return split ? <SplitHunks file={file} /> : <UnifiedHunks file={file} />;
+  return split ? (
+    <SplitHunks file={file} onStageHunk={onStageHunk} onUnstageHunk={onUnstageHunk} onAnnotateLine={onAnnotateLine} />
+  ) : (
+    <UnifiedHunks file={file} onStageHunk={onStageHunk} onUnstageHunk={onUnstageHunk} onAnnotateLine={onAnnotateLine} />
+  );
 }
 
 function Note({ children }: { children: string }) {
   return <p className="px-3 py-2 text-muted-foreground text-xs">{children}</p>;
 }
 
-/**
- * Each line's HTML, highlighted for the file's language in one pass over all
- * its lines. It goes in a .shiki span: index.css colors the spans under one
- * and clears their backgrounds, so the line's own cells stay outside it.
- */
 function useLineHtml(file: DiffFile): Map<DiffLine, string> {
   const lines = useMemo(() => file.hunks.flatMap((h) => h.lines), [file]);
   const code = useMemo(() => lines.map((l) => l.text).join("\n"), [lines]);
@@ -99,29 +136,154 @@ function useLineHtml(file: DiffFile): Map<DiffLine, string> {
   return useMemo(() => new Map(lines.map((l, i) => [l, html[i]!])), [lines, html]);
 }
 
-function HunkHeader({ text, span }: { text: string; span: string }) {
-  return <div className={cn(span, "truncate bg-info-surface/40 px-3 text-muted-foreground")}>{text}</div>;
+function HunkHeader({
+  hunk,
+  span,
+  onStageHunk,
+  onUnstageHunk,
+}: {
+  hunk: DiffHunk;
+  span: string;
+  onStageHunk?: (hunk: DiffHunk) => void;
+  onUnstageHunk?: (hunk: DiffHunk) => void;
+}) {
+  return (
+    <div className={cn(span, "flex items-center justify-between gap-2 bg-info-surface/40 px-3 py-0.5 text-muted-foreground")}>
+      <span className="min-w-0 truncate">{hunk.header}</span>
+      {(onStageHunk || onUnstageHunk) && (
+        <span className="flex shrink-0 items-center gap-1 font-sans">
+          {onStageHunk && (
+            <button
+              type="button"
+              onClick={() => onStageHunk(hunk)}
+              className="cursor-pointer rounded px-1.5 py-0.5 text-[11px] text-foreground/80 hover:bg-accent hover:text-foreground"
+            >
+              + 暂存此块
+            </button>
+          )}
+          {onUnstageHunk && (
+            <button
+              type="button"
+              onClick={() => onUnstageHunk(hunk)}
+              className="cursor-pointer rounded px-1.5 py-0.5 text-[11px] text-foreground/80 hover:bg-accent hover:text-foreground"
+            >
+              − 取消暂存
+            </button>
+          )}
+        </span>
+      )}
+    </div>
+  );
 }
 
-function UnifiedHunks({ file }: { file: DiffFile }) {
+function InlineCommentRow({
+  span,
+  lineNo,
+  onSubmit,
+  onCancel,
+}: {
+  span: string;
+  lineNo: number;
+  onSubmit: (note: string) => void;
+  onCancel: () => void;
+}) {
+  const [note, setNote] = useState("");
+  const submit = () => {
+    const trimmed = note.trim();
+    if (!trimmed) return;
+    onSubmit(trimmed);
+  };
+  return (
+    <div className={cn(span, "flex items-center gap-2 border-divider border-y bg-card px-3 py-2 font-sans")}>
+      <span className="shrink-0 font-mono text-[11px] text-muted-foreground">L{lineNo}</span>
+      <input
+        autoFocus
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        onKeyDown={(e) => {
+          if (isComposing(e.nativeEvent)) return;
+          if (e.key === "Enter") {
+            e.preventDefault();
+            submit();
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            onCancel();
+          }
+        }}
+        placeholder="输入代码审阅意见，回车加入会话批注栏…"
+        className="h-7 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-xs outline-none focus:border-ring"
+      />
+      <Button size="xs" disabled={!note.trim()} onClick={submit}>
+        加入批注
+      </Button>
+      <Button size="xs" variant="ghost" onClick={onCancel}>
+        取消
+      </Button>
+    </div>
+  );
+}
+
+function UnifiedHunks({
+  file,
+  onStageHunk,
+  onUnstageHunk,
+  onAnnotateLine,
+}: {
+  file: DiffFile;
+  onStageHunk?: (hunk: DiffHunk) => void;
+  onUnstageHunk?: (hunk: DiffHunk) => void;
+  onAnnotateLine?: (lineNo: number, text: string, note: string) => void;
+}) {
   const html = useLineHtml(file);
   const wrap = useSetting("codeWrap");
+  const [commentKey, setCommentKey] = useState<string | null>(null);
+
   return (
     <div className="overflow-x-auto pane-scroll">
       <div className={cn("code-surface grid grid-cols-[auto_auto_1fr]", wrap ? "w-full" : "w-max min-w-full")}>
         {file.hunks.map((h, i) => (
           <Fragment key={i}>
-            <HunkHeader text={h.header} span="col-span-3" />
-            {h.lines.map((l, j) => (
-              <div key={j} className={cn("col-span-3 grid grid-cols-subgrid", LINE_BG[l.kind])}>
-                <div className={NUMBER}>{l.old}</div>
-                <div className={NUMBER}>{l.new}</div>
-                <div className="min-w-0 pe-3">
-                  <span className={cn("inline-block w-4 select-none text-center", SIGN_COLOR[l.kind])}>{SIGN[l.kind]}</span>
-                  <span className="shiki" dangerouslySetInnerHTML={{ __html: html.get(l)! }} />
-                </div>
-              </div>
-            ))}
+            <HunkHeader hunk={h} span="col-span-3" onStageHunk={onStageHunk} onUnstageHunk={onUnstageHunk} />
+            {h.lines.map((l, j) => {
+              const key = `${i}:${j}`;
+              const lineNo = l.new ?? l.old ?? 0;
+              return (
+                <Fragment key={key}>
+                  <div className={cn("group/dline col-span-3 grid grid-cols-subgrid", LINE_BG[l.kind])}>
+                    <div className={cn(NUMBER, "relative flex items-center justify-end gap-0.5 ps-1")}>
+                      {onAnnotateLine && lineNo > 0 && (
+                        <button
+                          type="button"
+                          aria-label={`批注第 ${lineNo} 行`}
+                          title="添加审阅批注到输入框"
+                          onClick={() => setCommentKey((cur) => (cur === key ? null : key))}
+                          className="flex size-4 shrink-0 cursor-pointer items-center justify-center rounded bg-clay/15 text-clay opacity-0 transition-opacity hover:bg-clay hover:text-white group-hover/dline:opacity-100 focus-visible:opacity-100"
+                        >
+                          <MessageSquarePlusIcon className="size-2.5" />
+                        </button>
+                      )}
+                      <span>{l.old}</span>
+                    </div>
+                    <div className={NUMBER}>{l.new}</div>
+                    <div className="min-w-0 pe-3">
+                      <span className={cn("inline-block w-4 select-none text-center", SIGN_COLOR[l.kind])}>{SIGN[l.kind]}</span>
+                      <span className="shiki" dangerouslySetInnerHTML={{ __html: html.get(l)! }} />
+                    </div>
+                  </div>
+                  {commentKey === key && onAnnotateLine && (
+                    <InlineCommentRow
+                      span="col-span-3"
+                      lineNo={lineNo}
+                      onSubmit={(note) => {
+                        onAnnotateLine(lineNo, l.text, note);
+                        setCommentKey(null);
+                      }}
+                      onCancel={() => setCommentKey(null)}
+                    />
+                  )}
+                </Fragment>
+              );
+            })}
           </Fragment>
         ))}
       </div>
@@ -129,19 +291,66 @@ function UnifiedHunks({ file }: { file: DiffFile }) {
   );
 }
 
-function SplitHunks({ file }: { file: DiffFile }) {
+function SplitHunks({
+  file,
+  onStageHunk,
+  onUnstageHunk,
+  onAnnotateLine,
+}: {
+  file: DiffFile;
+  onStageHunk?: (hunk: DiffHunk) => void;
+  onUnstageHunk?: (hunk: DiffHunk) => void;
+  onAnnotateLine?: (lineNo: number, text: string, note: string) => void;
+}) {
   const html = useLineHtml(file);
+  const [commentTarget, setCommentTarget] = useState<{ key: string; lineNo: number; text: string } | null>(null);
+
   return (
     <div className="code-surface grid grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)]">
       {file.hunks.map((h, i) => (
         <Fragment key={i}>
-          <HunkHeader text={h.header} span="col-span-4" />
-          {splitRows(h).map((row, j) => (
-            <div key={j} className="col-span-4 grid grid-cols-subgrid">
-              <Side line={row.left} number={row.left?.old} html={html} />
-              <Side line={row.right} number={row.right?.new} html={html} divided />
-            </div>
-          ))}
+          <HunkHeader hunk={h} span="col-span-4" onStageHunk={onStageHunk} onUnstageHunk={onUnstageHunk} />
+          {splitRows(h).map((row, j) => {
+            const key = `${i}:${j}`;
+            return (
+              <Fragment key={key}>
+                <div className="group/dline col-span-4 grid grid-cols-subgrid">
+                  <Side
+                    line={row.left}
+                    number={row.left?.old}
+                    html={html}
+                    onComment={
+                      onAnnotateLine && row.left?.old
+                        ? () => setCommentTarget({ key, lineNo: row.left!.old!, text: row.left!.text })
+                        : undefined
+                    }
+                  />
+                  <Side
+                    line={row.right}
+                    number={row.right?.new}
+                    html={html}
+                    divided
+                    onComment={
+                      onAnnotateLine && row.right?.new
+                        ? () => setCommentTarget({ key, lineNo: row.right!.new!, text: row.right!.text })
+                        : undefined
+                    }
+                  />
+                </div>
+                {commentTarget?.key === key && onAnnotateLine && (
+                  <InlineCommentRow
+                    span="col-span-4"
+                    lineNo={commentTarget.lineNo}
+                    onSubmit={(note) => {
+                      onAnnotateLine(commentTarget.lineNo, commentTarget.text, note);
+                      setCommentTarget(null);
+                    }}
+                    onCancel={() => setCommentTarget(null)}
+                  />
+                )}
+              </Fragment>
+            );
+          })}
         </Fragment>
       ))}
     </div>
@@ -149,11 +358,36 @@ function SplitHunks({ file }: { file: DiffFile }) {
 }
 
 /** One half of a side-by-side row; long lines wrap, as both halves share the width. */
-function Side({ line, number, html, divided }: { line?: DiffLine; number?: number; html: Map<DiffLine, string>; divided?: boolean }) {
+function Side({
+  line,
+  number,
+  html,
+  divided,
+  onComment,
+}: {
+  line?: DiffLine;
+  number?: number;
+  html: Map<DiffLine, string>;
+  divided?: boolean;
+  onComment?: () => void;
+}) {
   const bg = line ? LINE_BG[line.kind] : "bg-muted/40";
   return (
     <>
-      <div className={cn(NUMBER, bg, divided && "border-divider border-s")}>{number}</div>
+      <div className={cn(NUMBER, bg, divided && "border-divider border-s", "flex items-center justify-end gap-0.5 ps-1")}>
+        {onComment && (
+          <button
+            type="button"
+            aria-label={`批注第 ${number} 行`}
+            title="添加审阅批注到输入框"
+            onClick={onComment}
+            className="flex size-4 shrink-0 cursor-pointer items-center justify-center rounded bg-clay/15 text-clay opacity-0 transition-opacity hover:bg-clay hover:text-white group-hover/dline:opacity-100 focus-visible:opacity-100"
+          >
+            <MessageSquarePlusIcon className="size-2.5" />
+          </button>
+        )}
+        <span>{number}</span>
+      </div>
       <div className={cn("min-w-0 whitespace-pre-wrap break-all pe-3", bg)}>
         {line && (
           <>

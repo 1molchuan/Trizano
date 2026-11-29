@@ -9,6 +9,7 @@ import {
   ArchiveRestoreIcon,
   ArrowRightLeftIcon,
   CodeXmlIcon,
+  Columns2Icon,
   CopyIcon,
   FolderIcon,
   PencilIcon,
@@ -27,6 +28,7 @@ import { MenuItem, MenuSeparator } from "~/components/ui/menu";
 import { editorOf, openIn, useCanOpenIn } from "~/lib/openIn";
 import { getSetting, useSetting } from "~/lib/settings";
 import { nodeApi } from "~/rpc/client";
+import { splitSession } from "~/state/split";
 import { sessionIdOf, useNode } from "~/state/store";
 import { putSession } from "~/state/sync";
 import { attempt, toast } from "~/state/toast";
@@ -132,6 +134,12 @@ export function useSessionActions(
   const actions: (SessionAction | false)[] = [
     opts?.onRename !== undefined && { id: "rename", label: "重命名", icon: PencilIcon, run: opts.onRename },
     opts?.onHandoff !== undefined && { id: "handoff", label: "交接上下文…", icon: ArrowRightLeftIcon, run: opts.onHandoff },
+    {
+      id: "split-open",
+      label: "在右侧分屏打开",
+      icon: Columns2Icon,
+      run: () => splitSession.open(nodeId, session.name),
+    },
     session.pinned
       ? { id: "unpin", label: "取消置顶", icon: PinOffIcon, run: () => setPinned(nodeId, session, false) }
       : { id: "pin", label: "置顶", icon: PinIcon, run: () => setPinned(nodeId, session, true) },

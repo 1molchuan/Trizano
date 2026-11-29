@@ -116,6 +116,15 @@ export function SessionRow({
             <Row
               link={<Link to="/s/$node/$session" params={{ node: nodeId, session: id }} />}
               active={params.node === nodeId && params.session === id}
+              draggable
+              onDragStart={(e) => {
+                e.dataTransfer.setData(
+                  "application/x-molchuan-session",
+                  JSON.stringify({ nodeId, sessionName: session.name, title: session.title }),
+                );
+                e.dataTransfer.setData("text/plain", session.title);
+                e.dataTransfer.effectAllowed = "copy";
+              }}
               depth={depth}
               isLastChild={isLastChild}
               ancestorsLast={ancestorsLast}
@@ -258,7 +267,29 @@ export function TerminalRow({ nodeId, terminal }: { nodeId: string; terminal: Te
       active={params.node === nodeId && params.terminal === id}
       icon={<AgentIcon agent={terminal.agent} />}
       title={terminal.title}
-      meta={<SquareTerminalIcon className="size-3.5 shrink-0 text-muted-foreground" aria-label="原生界面" />}
+      meta={
+        <span className="flex items-center gap-1.5">
+          {terminal.attention ? (
+            <span
+              title={terminal.attentionReason || "终端需要关注"}
+              className="size-2 shrink-0 rounded-full bg-warning status-pulse"
+              aria-label="终端需要关注"
+            />
+          ) : terminal.busy ? (
+            <span
+              title="命令执行中"
+              className="size-1.5 shrink-0 rounded-full bg-clay status-pulse"
+              aria-label="命令执行中"
+            />
+          ) : null}
+          <span title={terminal.persistent ? "持久化 tmux 原生界面" : "原生界面"}>
+            <SquareTerminalIcon
+              className={cn("size-3.5 shrink-0", terminal.persistent ? "text-clay/80" : "text-muted-foreground")}
+              aria-label="原生界面"
+            />
+          </span>
+        </span>
+      }
     />
   );
 }

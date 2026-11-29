@@ -40,7 +40,7 @@ import {
 import { keysLabel, useCommand } from "~/lib/keybindings";
 import { getSetting, setSetting, useSetting } from "~/lib/settings";
 import { nodeApi } from "~/rpc/client";
-import { panes, usePaneViewOf, useTerminal, wsKey } from "~/state/panes";
+import { panes, usePaneViewOf, usePendingTerminalCommand, useTerminal, wsKey } from "~/state/panes";
 import { useAppStore } from "~/state/store";
 import { attempt, toast } from "~/state/toast";
 
@@ -89,9 +89,14 @@ export function TerminalsPane({ scope, nodeId, workspace }: PaneProps) {
     setPicked(true);
   };
 
-  const create = async (from?: Terminal) => {
+  const create = async (from?: Terminal, command?: string) => {
     const res = await attempt("无法新建终端", () =>
-      rpc.createTerminal({ workspace: workspace.name, size: api?.size(), script: from?.script ?? "" }),
+      rpc.createTerminal({
+        workspace: workspace.name,
+        size: api?.size(),
+        script: from?.script ?? "",
+        command: command ?? "",
+      }),
     );
     if (!res) return;
     const made = res.terminal!;
@@ -100,8 +105,9 @@ export function TerminalsPane({ scope, nodeId, workspace }: PaneProps) {
   };
 
   // Opening the pane on a workspace without terminals starts one; switching workspaces counts as opening.
+  const pendingCmd = usePendingTerminalCommand(key);
   useEffect(() => {
-    if (terminals.length > 0 || autoCreating.has(key)) return;
+    if (terminals.length > 0 || autoCreating.has(key) || pendingCmd) return;
     autoCreating.add(key);
     setStarting(true);
     void create().finally(() => {
@@ -109,6 +115,22 @@ export function TerminalsPane({ scope, nodeId, workspace }: PaneProps) {
       setStarting(false);
     });
   }, [key]);
+
+  // Runs a command sent from Markdown code block "在终端运行".
+  useEffect(() => {
+    if (!pendingCmd) return;
+    const cmd = pendingCmd.command;
+    if (current && current.state === TerminalState.RUNNING && api) {
+      panes.consumeTerminalCommand(key);
+      api.send(`${cmd}\r`);
+      api.focus();
+      return;
+    }
+    if ((!current || current.state !== TerminalState.RUNNING) && !autoCreating.has(key)) {
+      panes.consumeTerminalCommand(key);
+      void create(undefined, cmd);
+    }
+  }, [pendingCmd, current, api, key]);
 
   useCommand("terminal.new", () => void create());
 

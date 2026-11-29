@@ -1,7 +1,8 @@
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
-import { BarChart3Icon, CoinsIcon, DownloadIcon, PlusIcon, RefreshCwIcon, SlidersHorizontalIcon, Trash2Icon } from "lucide-react";
+import { ActivityIcon, BarChart3Icon, CoinsIcon, DownloadIcon, PlusIcon, RefreshCwIcon, SlidersHorizontalIcon, Trash2Icon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { NodeState } from "@molchuan/proto/hub/v1/node";
 import type { GetUsageSummaryResponse, ModelPrice, UsageBucket } from "@molchuan/proto/hub/v1/usage";
 
 import { AgentIcon } from "~/components/AgentIcon";
@@ -9,6 +10,8 @@ import { Button } from "~/components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 import { SidebarTrigger } from "~/components/ui/sidebar";
 import { Spinner } from "~/components/ui/spinner";
+import { formatBytes } from "~/lib/format";
+import { formatUptime, percentOf, useNodeHealth } from "~/lib/health";
 import { cn } from "~/lib/utils";
 import { hub } from "~/rpc/client";
 import { useAppStore } from "~/state/store";
@@ -322,6 +325,22 @@ export function UsageView() {
                 <BucketTable title="按模型明细" buckets={summary?.byModel ?? []} />
                 <BucketTable title="按机器节点明细" buckets={summary?.byNode ?? []} />
               </div>
+
+              {/* Multi-node live health telemetry */}
+              {nodeOrder.length > 0 && (
+                <section className="rounded-card border border-border bg-card p-4">
+                  <div className="mb-3 flex items-center gap-2">
+                    <ActivityIcon className="size-4 text-clay" />
+                    <h2 className="font-medium text-sm">多节点健康遥测</h2>
+                    <span className="ms-auto text-muted-foreground text-xs">每 30 秒自动刷新</span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    {nodeOrder.map((id) => (
+                      <NodeHealthCard key={id} nodeId={id} />
+                    ))}
+                  </div>
+                </section>
+              )}
             </>
           )}
         </div>
@@ -332,6 +351,65 @@ export function UsageView() {
         onOpenChange={setPricingOpen}
         onSaved={() => void load()}
       />
+    </div>
+  );
+}
+
+function NodeHealthCard({ nodeId }: { nodeId: string }) {
+  const data = useAppStore((s) => s.nodes[nodeId]);
+  const online = data?.node.state === NodeState.ONLINE;
+  const health = useNodeHealth(nodeId, !!online);
+  if (!data) return null;
+
+  const cpuPct = Math.min(100, Math.max(0, Math.round(health?.cpuPercent ?? 0)));
+  const memPct = health ? percentOf(health.memUsedBytes, health.memTotalBytes) : 0;
+  const diskPct = health ? percentOf(health.diskUsedBytes, health.diskTotalBytes) : 0;
+
+  return (
+    <div className="rounded-xl border border-border/80 bg-background/60 p-3 text-xs">
+      <div className="mb-2.5 flex items-center gap-2">
+        <span className={cn("size-2 shrink-0 rounded-full", online ? "bg-success" : "bg-muted-foreground/40")} />
+        <span className="min-w-0 flex-1 truncate font-medium text-foreground">{data.node.title}</span>
+        {health && health.uptimeSeconds > 0n && (
+          <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">运行 {formatUptime(health.uptimeSeconds)}</span>
+        )}
+      </div>
+      {!online ? (
+        <p className="text-muted-foreground">节点离线</p>
+      ) : !health || health.memTotalBytes === 0n ? (
+        <p className="text-muted-foreground">正在采集系统遥测…</p>
+      ) : (
+        <div className="flex flex-col gap-2 tabular-nums">
+          <MeterBar label="CPU" pct={cpuPct} detail={`${cpuPct}% · 负载 ${health.load1m.toFixed(2)}`} />
+          <MeterBar
+            label="内存"
+            pct={memPct}
+            detail={`${formatBytes(Number(health.memUsedBytes))} / ${formatBytes(Number(health.memTotalBytes))} (${memPct}%)`}
+          />
+          {health.diskTotalBytes > 0n && (
+            <MeterBar
+              label="磁盘"
+              pct={diskPct}
+              detail={`${formatBytes(Number(health.diskUsedBytes))} / ${formatBytes(Number(health.diskTotalBytes))} (${diskPct}%)`}
+            />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MeterBar({ label, pct, detail }: { label: string; pct: number; detail: string }) {
+  const tone = pct >= 90 ? "bg-destructive" : pct >= 75 ? "bg-warning" : "bg-clay/80";
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center justify-between text-[11px]">
+        <span className="text-muted-foreground">{label}</span>
+        <span className="text-foreground/90">{detail}</span>
+      </div>
+      <div className="h-1.5 overflow-hidden rounded-full bg-accent">
+        <div style={{ width: `${Math.max(2, pct)}%` }} className={cn("h-full rounded-full transition-all", tone)} />
+      </div>
     </div>
   );
 }

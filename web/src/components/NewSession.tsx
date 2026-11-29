@@ -1,6 +1,6 @@
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowUpRightIcon, ChevronDownIcon, FolderIcon, PlusIcon, ServerIcon, SquareTerminalIcon } from "lucide-react";
+import { ArrowUpRightIcon, ChevronDownIcon, DownloadIcon, FolderIcon, PlusIcon, ServerIcon, SquareTerminalIcon } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 
 import { NodeState } from "@molchuan/proto/hub/v1/node";
@@ -11,12 +11,14 @@ import { Composer } from "~/components/session/composer/Composer";
 import { ModelPicker } from "~/components/session/composer/ModelPicker";
 import { ModeMenu } from "~/components/session/composer/ModeMenu";
 import { PlanToggle } from "~/components/session/composer/PlanToggle";
+import { ImportNativeDialog } from "~/components/session/ImportNativeDialog";
 import { WorkspaceDialog } from "~/components/WorkspaceDialog";
 import { Button } from "~/components/ui/button";
 import { Hint } from "~/components/ui/hint";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
 import { SidebarTrigger } from "~/components/ui/sidebar";
 import { resolvePrefs, usePrefs, writePrefs, type NewSessionPrefs } from "~/lib/prefs";
+import { mergeSkillCommands, useWorkspaceSkills } from "~/lib/skills";
 import type { UploadedAttachment } from "~/lib/uploads";
 import { cn } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
@@ -56,6 +58,9 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
   const choose = (next: Partial<NewSessionPrefs>) => writePrefs(nodeId!, { ...choice!, ...next });
 
   const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const skills = useWorkspaceSkills(nodeId, workspace?.name);
+  const mergedCommands = useMemo(() => mergeSkillCommands(agent?.commands ?? [], skills), [agent?.commands, skills]);
 
   const recentSessions = useMemo(() => {
     const all: { nodeId: string; nodeTitle: string; wsTitle: string; session: Session }[] = [];
@@ -165,12 +170,20 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
               )}
             </div>
             {ready && (
-              <Hint label="在独立终端直接启动原版 CLI">
-                <Button variant="ghost" size="chip" className="text-muted-foreground hover:text-foreground" onClick={() => void openNative()}>
-                  <SquareTerminalIcon />
-                  <span>原生终端</span>
-                </Button>
-              </Hint>
+              <div className="flex items-center gap-1">
+                <Hint label="只读扫描并导入 ~/.claude 与 ~/.codex 下的原生 CLI 会话">
+                  <Button variant="ghost" size="chip" className="text-muted-foreground hover:text-foreground" onClick={() => setImporting(true)}>
+                    <DownloadIcon />
+                    <span>导入本机会话</span>
+                  </Button>
+                </Hint>
+                <Hint label="在独立终端直接启动原版 CLI">
+                  <Button variant="ghost" size="chip" className="text-muted-foreground hover:text-foreground" onClick={() => void openNative()}>
+                    <SquareTerminalIcon />
+                    <span>原生终端</span>
+                  </Button>
+                </Hint>
+              </div>
             )}
           </div>
 
@@ -181,7 +194,7 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
             disabled={!ready}
             uploadNodeId={ready ? nodeId : undefined}
             onSend={start}
-            menu={nodeId && ready ? { nodeId, workspace: workspace.name, commands: agent.commands } : undefined}
+            menu={nodeId && ready ? { nodeId, workspace: workspace.name, commands: mergedCommands } : undefined}
             footer={
               nodeId &&
               choice &&
@@ -255,6 +268,15 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
           open={adding}
           onOpenChange={setAdding}
           onCreated={setWorkspaceChoice}
+        />
+      )}
+      {node && nodeId && workspace && (
+        <ImportNativeDialog
+          open={importing}
+          onOpenChange={setImporting}
+          nodeId={nodeId}
+          workspaceName={workspace.name}
+          workspaceTitle={workspace.title}
         />
       )}
     </div>

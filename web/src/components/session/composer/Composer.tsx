@@ -1,24 +1,28 @@
 // Adapted from t3code (MIT License, see web/LICENSE-t3code): apps/web/src/components/chat/ComposerSurface.tsx.
 
-import { ClockIcon, MessageSquareIcon, PaperclipIcon, XIcon } from "lucide-react";
-import { useEffect, useLayoutEffect, useOptimistic, useRef, useState, useTransition, type DragEvent, type ReactNode } from "react";
+import { BookmarkIcon, ClockIcon, MessageSquareIcon, PaperclipIcon, Trash2Icon, XIcon, ZapIcon } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useOptimistic, useRef, useState, useTransition, type DragEvent, type ReactNode } from "react";
 
 import type { Agent } from "@molchuan/proto/node/v1/agent";
 import type { Item } from "@molchuan/proto/node/v1/item";
-import { SessionState, type Session, type UpdateSessionRequest } from "@molchuan/proto/node/v1/session";
+import { SendMode, SessionState, type Session, type UpdateSessionRequest } from "@molchuan/proto/node/v1/session";
 
 import { AgentIcon } from "~/components/AgentIcon";
 import { Button } from "~/components/ui/button";
 import { Hint } from "~/components/ui/hint";
+import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Spinner } from "~/components/ui/spinner";
 import { optionChanges } from "~/lib/agentOptions";
 import { formatAnnotationsForPrompt, type TextAnnotation } from "~/lib/annotations";
 import { extractDelegationTokens, removeDelegationToken } from "~/lib/delegationTokens";
 import { fileIcon } from "~/lib/fileIcon";
 import { formatBytes } from "~/lib/format";
+import { useCommand } from "~/lib/keybindings";
 import { markInterrupted } from "~/lib/notifications";
 import { isMac } from "~/lib/platform";
 import { useSetting, type DeviceSettings } from "~/lib/settings";
+import { mergeSkillCommands, useWorkspaceSkills } from "~/lib/skills";
+import { clearStashedPrompts, removeStashedPrompt, stashPrompt, usePromptStash } from "~/lib/stash";
 import { attachmentUrl, isImageMime, transferFiles, uploadAttachment, type UploadedAttachment } from "~/lib/uploads";
 import { cn, isComposing } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
@@ -35,7 +39,7 @@ import { ModelPicker, type ModelChoice } from "./ModelPicker";
 import { ModeMenu } from "./ModeMenu";
 import { pendingPrompt, usePromptSlots, type AnswerFn } from "./PendingPromptPanel";
 import { PlanToggle } from "./PlanToggle";
-import { queueOf, releases, setQueue, useQueue, type QueuedMessage } from "./queue";
+import type { QueuedMessage } from "./queue";
 import { SendButton } from "./SendButton";
 import { TelemetryBar } from "./TelemetryBar";
 
@@ -67,6 +71,7 @@ export function Composer({
   running,
   disabled,
   onSend,
+  onSteer,
   onStop,
   footer,
   above,
@@ -88,6 +93,7 @@ export function Composer({
   running: boolean;
   disabled?: boolean;
   onSend: (text: string, attachments: UploadedAttachment[]) => Promise<boolean>;
+  onSteer?: (text: string, attachments: UploadedAttachment[]) => Promise<boolean>;
   onStop?: () => void;
   footer: ReactNode;
   above?: ReactNode;
@@ -104,7 +110,7 @@ export function Composer({
   primary?: ReactNode; // replaces the send button
   onSubmit?: (() => void) | undefined;
   menu?: MenuSource; // the / and @ menus draw from it
-  queued?: { items: QueuedMessage[]; onEdit(i: number): void; onRemove(i: number): void };
+  queued?: { items: QueuedMessage[]; onEdit(i: number): void; onRemove(i: number): void; onSteer?(i: number): void };
 }) {
   const [ownText, setOwnText] = useState("");
   const text = heldText ?? ownText;
@@ -112,10 +118,12 @@ export function Composer({
   const [ownAttachments, setOwnAttachments] = useState<DraftAttachment[]>([]);
   const attachments = heldAttachments ?? ownAttachments;
   const setAttachments = onAttachmentsChange ?? setOwnAttachments;
-  const [dragging, setDragging] = useState(false);
+  const [dragging, setDragging] = useState<false | "files" | "ref">(false);
   const dragDepth = useRef(0);
   const [caret, setCaret] = useState(text.length);
   const [sending, setSending] = useState(false);
+  const [stashOpen, setStashOpen] = useState(false);
+  const stashes = usePromptStash();
   const sendShortcut = useSetting("sendShortcut");
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -128,6 +136,20 @@ export function Composer({
   const hasContent = text.trim() !== "" || readyAttachments.length > 0 || hasExtraContent;
   const canAttach = !!uploadNodeId && !disabled && !onSubmit;
   const canSend = hasContent && !uploading && (!running || queued !== undefined) && !sending && !disabled;
+  const canSteer = running && hasContent && !uploading && !sending && !disabled && !onSubmit && !!onSteer;
+
+  const stashCurrent = () => {
+    const trimmed = text.trim();
+    if (!trimmed) {
+      setStashOpen((o) => !o);
+      return;
+    }
+    if (stashPrompt(trimmed)) {
+      setText("");
+      toast("草稿已暂存", "可在输入框左下角书签图标中随时取回", { tone: "success", duration: 2200 });
+    }
+  };
+  useCommand("composer.stash", stashCurrent, !disabled && !onSubmit);
 
   const commandMenu = useCommandMenu(menu, text, caret, (next) => {
     setText(next.text);
@@ -218,8 +240,39 @@ export function Composer({
       inputRef.current?.focus();
     }
   };
+  const steerNow = async () => {
+    if (!canSteer || !onSteer) return;
+    setSending(true);
+    const snapshot = attachments;
+    const sent = await onSteer(text.trim(), readyAttachments);
+    setSending(false);
+    if (sent) {
+      for (const a of snapshot) if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
+      setText("");
+      setAttachments([]);
+      inputRef.current?.focus();
+    }
+  };
 
-  const hasDraggedFiles = (e: DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
+  const dragKind = (e: DragEvent): false | "files" | "ref" => {
+    const types = Array.from(e.dataTransfer.types);
+    if (types.includes("application/x-molchuan-session") || types.includes("application/x-molchuan-file")) return "ref";
+    if (canAttach && types.includes("Files")) return "files";
+    return false;
+  };
+
+  const insertAtCaret = (snippet: string) => {
+    const pos = Math.min(caret, text.length);
+    const prefix = text.slice(0, pos);
+    const suffix = text.slice(pos);
+    const sep = prefix && !/\s$/.test(prefix) ? " " : "";
+    const nextText = `${prefix}${sep}${snippet}${suffix && !/^\s/.test(suffix) ? " " : ""}${suffix}`;
+    const nextPos = pos + sep.length + snippet.length;
+    setText(nextText);
+    setCaret(nextPos);
+    movedCaret.current = nextPos;
+    inputRef.current?.focus();
+  };
 
   return (
     <div ref={rootRef} data-composer className={cn("relative", disabled && "opacity-60")}>
@@ -238,27 +291,49 @@ export function Composer({
       {attached && <div className="rounded-t-composer border border-input border-b-0 bg-card pb-2">{attached}</div>}
       <div
         onDragEnter={(e) => {
-          if (!canAttach || !hasDraggedFiles(e)) return;
+          const kind = dragKind(e);
+          if (!kind || disabled) return;
           e.preventDefault();
           dragDepth.current++;
-          setDragging(true);
+          setDragging(kind);
         }}
         onDragOver={(e) => {
-          if (!canAttach || !hasDraggedFiles(e)) return;
+          const kind = dragKind(e);
+          if (!kind || disabled) return;
           e.preventDefault();
           e.dataTransfer.dropEffect = "copy";
         }}
         onDragLeave={(e) => {
-          if (!canAttach || !hasDraggedFiles(e)) return;
+          const kind = dragKind(e);
+          if (!kind) return;
           dragDepth.current = Math.max(0, dragDepth.current - 1);
           if (dragDepth.current === 0) setDragging(false);
         }}
         onDrop={(e) => {
-          if (!canAttach || !hasDraggedFiles(e)) return;
+          const kind = dragKind(e);
+          if (!kind || disabled) return;
           e.preventDefault();
           dragDepth.current = 0;
           setDragging(false);
-          addFiles(transferFiles(e.dataTransfer));
+          if (kind === "ref") {
+            const rawSession = e.dataTransfer.getData("application/x-molchuan-session");
+            if (rawSession) {
+              try {
+                const parsed = JSON.parse(rawSession) as { nodeId: string; sessionName: string; title: string };
+                const cleanTitle = (parsed.title || parsed.sessionName).replace(/[\[\]()]/g, "");
+                insertAtCaret(`[@${cleanTitle}](molchuan-session://${parsed.nodeId}/${parsed.sessionName}) `);
+                return;
+              } catch {
+                // ignore malformed drag payload
+              }
+            }
+            const filePath = e.dataTransfer.getData("application/x-molchuan-file");
+            if (filePath) {
+              insertAtCaret(`@${filePath} `);
+              return;
+            }
+          }
+          if (canAttach) addFiles(transferFiles(e.dataTransfer));
         }}
         className={cn(
           "relative rounded-composer bg-card shadow-composer transition-shadow focus-within:shadow-composer-focus",
@@ -268,7 +343,7 @@ export function Composer({
       >
         {dragging && (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-composer bg-background/85 text-foreground text-sm font-medium backdrop-blur-[1px]">
-            松开以添加图片或文件
+            {dragging === "ref" ? "松开以引用到输入框" : "松开以添加图片或文件"}
           </div>
         )}
         {attachments.length > 0 && (
@@ -322,7 +397,13 @@ export function Composer({
               addFiles(files);
             }}
             onKeyDown={(e) => {
-              if (isComposing(e.nativeEvent) || commandMenu.onKeyDown(e) || !isSendKey(e, sendShortcut)) return;
+              if (isComposing(e.nativeEvent) || commandMenu.onKeyDown(e)) return;
+              if (e.key === "Enter" && e.altKey && !e.shiftKey && canSteer) {
+                e.preventDefault();
+                void steerNow();
+                return;
+              }
+              if (!isSendKey(e, sendShortcut)) return;
               e.preventDefault();
               submit();
             }}
@@ -360,7 +441,101 @@ export function Composer({
               </Hint>
             </>
           )}
+          {!disabled && !onSubmit && (
+            <Popover open={stashOpen} onOpenChange={setStashOpen}>
+              <Hint label={text.trim() ? "草稿暂存箱 (⌘⇧S 暂存当前)" : `草稿暂存箱 (${stashes.length})`}>
+                <PopoverTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label="草稿暂存箱"
+                      className="relative text-muted-foreground hover:text-foreground"
+                    />
+                  }
+                >
+                  <BookmarkIcon className="size-3.5" />
+                  {stashes.length > 0 && (
+                    <span className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-clay" aria-hidden />
+                  )}
+                </PopoverTrigger>
+              </Hint>
+              <PopoverPopup side="top" align="start" className="w-72 p-0">
+                <div className="flex items-center justify-between border-divider border-b px-3 py-2">
+                  <span className="font-medium text-xs">草稿暂存箱</span>
+                  <div className="flex items-center gap-1">
+                    {text.trim() && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        onClick={() => {
+                          stashCurrent();
+                          setStashOpen(false);
+                        }}
+                      >
+                        暂存当前
+                      </Button>
+                    )}
+                    {stashes.length > 0 && (
+                      <Button type="button" variant="ghost" size="xs" onClick={() => clearStashedPrompts()}>
+                        清空
+                      </Button>
+                    )}
+                  </div>
+                </div>
+                {stashes.length === 0 ? (
+                  <p className="px-3 py-4 text-center text-muted-foreground text-xs">
+                    暂无暂存草稿，按 {isMac ? "⌘⇧S" : "Ctrl+Shift+S"} 可随时暂存。
+                  </p>
+                ) : (
+                  <ul className="max-h-56 divide-y divide-divider overflow-y-auto">
+                    {stashes.map((item) => (
+                      <li key={item.id} className="group flex items-start gap-2 px-3 py-2 hover:bg-accent/50">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setText(text.trim() ? `${text}\n${item.text}` : item.text);
+                            removeStashedPrompt(item.id);
+                            setStashOpen(false);
+                            inputRef.current?.focus();
+                          }}
+                          className="min-w-0 flex-1 cursor-pointer text-left text-xs leading-relaxed line-clamp-2 text-foreground"
+                        >
+                          {item.text}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="删除暂存草稿"
+                          onClick={() => removeStashedPrompt(item.id)}
+                          className="mt-0.5 flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground opacity-70 hover:bg-accent hover:text-foreground hover:opacity-100"
+                        >
+                          <Trash2Icon className="size-3" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </PopoverPopup>
+            </Popover>
+          )}
           <div className="flex min-w-0 flex-1 items-center gap-0.5">{footer}</div>
+          {canSteer && (
+            <Hint label="立即插话介入当前回合 (Alt+Enter)">
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                aria-label="立即插话"
+                className="shrink-0 gap-1 border-clay/40 text-clay hover:bg-clay/10 hover:text-clay"
+                onClick={() => void steerNow()}
+              >
+                <ZapIcon className="size-3" />
+                <span>插话</span>
+              </Button>
+            </Hint>
+          )}
           {primary ?? (
             <SendButton
               running={running && !onSubmit}
@@ -419,8 +594,18 @@ function AttachmentChip({ item, nodeId, onRemove }: { item: DraftAttachment; nod
   );
 }
 
-/** Messages waiting for the turn to end, oldest first, each to take back into the input or drop. */
-function QueuedList({ items, onEdit, onRemove }: { items: QueuedMessage[]; onEdit(i: number): void; onRemove(i: number): void }) {
+/** Messages waiting for the turn to end, oldest first, each to steer immediately, take back into the input, or drop. */
+function QueuedList({
+  items,
+  onEdit,
+  onRemove,
+  onSteer,
+}: {
+  items: QueuedMessage[];
+  onEdit(i: number): void;
+  onRemove(i: number): void;
+  onSteer?(i: number): void;
+}) {
   return (
     <ul aria-label="排队的消息" className="mb-2 flex flex-col gap-1">
       {items.map((item, i) => (
@@ -431,6 +616,14 @@ function QueuedList({ items, onEdit, onRemove }: { items: QueuedMessage[]; onEdi
             {item.text || item.attachments?.map((a) => a.name).join("、")}
             {item.text && item.attachments?.length ? `（+${item.attachments.length} 个附件）` : ""}
           </span>
+          {onSteer && (
+            <Hint label="立即插话介入当前回合">
+              <Button variant="ghost" size="xs" className="gap-1 text-clay hover:text-clay" onClick={() => onSteer(i)}>
+                <ZapIcon className="size-3" />
+                立即插话
+              </Button>
+            </Hint>
+          )}
           <Button variant="ghost" size="xs" onClick={() => onEdit(i)}>
             编辑
           </Button>
@@ -488,10 +681,29 @@ export function SessionComposer({
   onHeightChange?: (px: number) => void;
 }) {
   const agents = useNode(nodeId)?.agents ?? [];
-  const commands = useCommands(nodeId, session, agent);
+  const baseCommands = useCommands(nodeId, session, agent);
+  const skills = useWorkspaceSkills(nodeId, session.workspace);
+  const commands = useMemo(() => mergeSkillCommands(baseCommands, skills), [baseCommands, skills]);
   const api = nodeApi(nodeId).sessions;
   const scope = timelineKey(nodeId, session.name);
-  const queue = useQueue(scope);
+  const serverQueue = session.queuedMessages ?? [];
+  const queuedItems = useMemo<QueuedMessage[]>(
+    () =>
+      serverQueue.map((q) => ({
+        text: q.text,
+        ...(q.attachments.length > 0
+          ? {
+              attachments: q.attachments.map((a) => ({
+                id: a.id,
+                name: a.name,
+                mimeType: a.mimeType,
+                size: Number(a.size),
+              })),
+            }
+          : {}),
+      })),
+    [serverQueue],
+  );
   const [text, setText] = useState("");
   const [attachments, setAttachments] = useState<DraftAttachment[]>([]);
   const running = session.state === SessionState.RUNNING;
@@ -511,26 +723,10 @@ export function SessionComposer({
   const [mode, setMode, modeBusy] = useOptimisticSetting(session.mode, (next) => update("无法切换模式", { mode: next }));
   const [plan, setPlan, planBusy] = useOptimisticSetting(session.plan, (next) => update("无法切换计划模式", { plan: next }));
 
-  const send = async (t: string, atts: UploadedAttachment[] = []) =>
-    (await attempt("发送失败", () => api.sendMessage({ session: session.name, text: t, attachments: atts.map((a) => a.id) }))) !== undefined;
-
-  // The node takes no message during a turn: the first queued one goes when a turn ends well.
-  // Messages are queued only during a turn, so a session first seen with a queue was running
-  // when they were: a turn that ended while another session was open, or before a reload, releases too.
-  const seen = useRef<{ scope: string; state: SessionState }>(undefined);
-  const stopped = useRef(false);
-  useEffect(() => {
-    const prev = seen.current?.scope === scope ? seen.current.state : SessionState.RUNNING;
-    seen.current = { scope, state: session.state };
-    const stoppedHere = stopped.current;
-    if (session.state !== SessionState.RUNNING) stopped.current = false;
-    const [first, ...rest] = queueOf(scope);
-    if (!releases(prev, session.state, stoppedHere) || first === undefined) return;
-    setQueue(scope, rest);
-    void send(first.text, first.attachments).then((sent) => {
-      if (!sent) setQueue(scope, [first, ...queueOf(scope)]);
-    });
-  }, [scope, session.state]);
+  const send = async (t: string, atts: UploadedAttachment[] = [], sendMode: SendMode = SendMode.UNSPECIFIED) =>
+    (await attempt("发送失败", () =>
+      api.sendMessage({ session: session.name, text: t, attachments: atts.map((a) => a.id), mode: sendMode }),
+    )) !== undefined;
 
   const slots = usePromptSlots({
     item: pendingPrompt(items),
@@ -542,7 +738,7 @@ export function SessionComposer({
 
   return (
     <Composer
-      placeholder={slots.placeholder ?? (running ? "继续输入，回合结束后自动发送" : "继续对话")}
+      placeholder={slots.placeholder ?? (running ? "继续输入（回车排队，Alt+Enter 立即插话）" : "继续对话")}
       running={running}
       text={text}
       onTextChange={setText}
@@ -572,17 +768,17 @@ export function SessionComposer({
       below={<TelemetryBar context={session.context} />}
       onSend={async (t, atts) => {
         const outgoing = formatAnnotationsForPrompt(annotations, t);
-        if (!running) {
-          const ok = await send(outgoing, atts);
-          if (ok && annotations.length > 0) onClearAnnotations?.();
-          return ok;
-        }
-        setQueue(scope, [...queue, { text: outgoing, ...(atts.length ? { attachments: atts } : {}) }]);
-        if (annotations.length > 0) onClearAnnotations?.();
-        return true;
+        const ok = await send(outgoing, atts, running ? SendMode.QUEUE : SendMode.UNSPECIFIED);
+        if (ok && annotations.length > 0) onClearAnnotations?.();
+        return ok;
+      }}
+      onSteer={async (t, atts) => {
+        const outgoing = formatAnnotationsForPrompt(annotations, t);
+        const ok = await send(outgoing, atts, SendMode.STEER);
+        if (ok && annotations.length > 0) onClearAnnotations?.();
+        return ok;
       }}
       onStop={() => {
-        stopped.current = true;
         markInterrupted(scope);
         void attempt("无法中断", () => api.interrupt({ session: session.name }));
       }}
@@ -592,9 +788,11 @@ export function SessionComposer({
       onHeightChange={onHeightChange}
       menu={{ nodeId, workspace: session.workspace, commands }}
       queued={{
-        items: queue,
+        items: queuedItems,
         onEdit: (i) => {
-          const item = queue[i]!;
+          const raw = serverQueue[i];
+          const item = queuedItems[i];
+          if (!raw || !item) return;
           setText(text ? `${item.text}\n${text}` : item.text);
           if (item.attachments?.length) {
             setAttachments((prev) => [
@@ -602,9 +800,26 @@ export function SessionComposer({
               ...item.attachments!.map((a) => ({ key: `restored-${++draftSeq}`, name: a.name, mimeType: a.mimeType, size: a.size, uploaded: a })),
             ]);
           }
-          setQueue(scope, queue.toSpliced(i, 1));
+          void attempt("无法取出排队消息", () => api.deleteQueuedMessage({ session: session.name, id: raw.id })).then((res) => {
+            if (res?.session) putSession(nodeId, res.session);
+          });
         },
-        onRemove: (i) => setQueue(scope, queue.toSpliced(i, 1)),
+        onSteer: (i) => {
+          const raw = serverQueue[i];
+          if (!raw) return;
+          void attempt("无法立即插话", () =>
+            api.updateQueuedMessage({ session: session.name, id: raw.id, mode: SendMode.STEER }),
+          ).then((res) => {
+            if (res?.session) putSession(nodeId, res.session);
+          });
+        },
+        onRemove: (i) => {
+          const raw = serverQueue[i];
+          if (!raw) return;
+          void attempt("无法移除排队消息", () => api.deleteQueuedMessage({ session: session.name, id: raw.id })).then((res) => {
+            if (res?.session) putSession(nodeId, res.session);
+          });
+        },
       }}
       footer={
         <>

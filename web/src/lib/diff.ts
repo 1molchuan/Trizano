@@ -173,6 +173,15 @@ export function splitRows(h: DiffHunk): { left?: DiffLine; right?: DiffLine }[] 
 
 const SIGN = { add: "+", del: "-", ctx: " " } as const;
 
+/** Builds a single-hunk unified patch suitable for `git apply --cached` (or `-R`). */
+export function hunkPatch(file: DiffFile, hunk: DiffHunk): string {
+  const fromPath = file.fromPath ?? file.path;
+  const from = file.change === "added" ? "/dev/null" : `a/${fromPath}`;
+  const to = file.change === "deleted" ? "/dev/null" : `b/${file.path}`;
+  const body = [hunk.header, ...hunk.lines.map((l) => SIGN[l.kind] + l.text)].join("\n");
+  return `diff --git a/${fromPath} b/${file.path}\n--- ${from}\n+++ ${to}\n${body}\n`;
+}
+
 /**
  * The session's own changes as one patch, one section per path holding the
  * hunks of all its FileChanges in order. A path the session created counts

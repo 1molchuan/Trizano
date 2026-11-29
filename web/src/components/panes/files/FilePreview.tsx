@@ -30,6 +30,7 @@ export function FilePreview(props: {
   workspace: Workspace;
   path: string;
   line?: number;
+  lineNonce?: number;
   /** Bumped by every refresh, which reads the file again. */
   version: number;
   /** Markdown as source rather than rendered. */
@@ -84,12 +85,12 @@ export function FilePreview(props: {
   return (
     <div className="flex h-full flex-col">
       <div className="relative min-h-0 flex-1">
-        {isMarkdown(path) && !props.source ? (
+        {isMarkdown(path) && !props.source && props.line === undefined ? (
           <div className="pane-scroll h-full overflow-auto">
             <Markdown text={file.text} className="mx-auto max-w-[720px] px-4 py-4" />
           </div>
         ) : (
-          <CodePreview key={path} path={path} text={file.text} line={props.line} />
+          <CodePreview key={path} path={path} text={file.text} line={props.line} lineNonce={props.lineNonce} />
         )}
       </div>
       {file.truncated && (
@@ -127,7 +128,7 @@ function ImagePreview({ src, name }: { src: string; name: string }) {
 }
 
 /** Numbered lines, highlighted once Shiki is ready; the line asked for is centered and marked. */
-function CodePreview({ path, text, line }: { path: string; text: string; line?: number }) {
+function CodePreview({ path, text, line, lineNonce }: { path: string; text: string; line?: number; lineNonce?: number }) {
   // The newline that ends the last line starts no line of its own.
   const lines = useHighlightedLines(text.replace(/\n$/, ""), text.length <= HIGHLIGHT_MAX ? langOf(path) : undefined);
   const wrap = useSetting("codeWrap");
@@ -136,7 +137,7 @@ function CodePreview({ path, text, line }: { path: string; text: string; line?: 
   // Chromium's scrollIntoView returns a promise, which an effect must not.
   useEffect(() => {
     target.current?.scrollIntoView({ block: "center" });
-  }, [line]);
+  }, [line, lineNonce]);
 
   return (
     <div className="pane-scroll h-full overflow-auto">

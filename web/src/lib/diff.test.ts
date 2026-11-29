@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { FileChangeKind, FileChangeSchema, ItemSchema, ToolCallSchema } from "@molchuan/proto/node/v1/item";
 
-import { parsePatch, sessionPatch, splitRows, type DiffLine } from "./diff";
+import { hunkPatch, parsePatch, sessionPatch, splitRows, type DiffLine } from "./diff";
 
 const modified = `diff --git a/src/main.go b/src/main.go
 index 3b18e51..a2f9c3d 100644
@@ -184,5 +184,18 @@ describe("sessionPatch", () => {
       ["d.ts", "added", 2, 0],
       ["e.ts", "deleted", 0, 1],
     ]);
+  });
+});
+
+describe("hunkPatch", () => {
+  it("builds a valid single-hunk unified patch for git apply --cached", () => {
+    const [f] = parsePatch(modified);
+    const patch = hunkPatch(f!, f!.hunks[1]!);
+    expect(patch).toContain("diff --git a/src/main.go b/src/main.go");
+    expect(patch).toContain("--- a/src/main.go\n+++ b/src/main.go\n@@ -10,3 +11,2 @@ func main() {");
+    const reparsed = parsePatch(patch);
+    expect(reparsed).toHaveLength(1);
+    expect(reparsed[0]!.hunks).toHaveLength(1);
+    expect(reparsed[0]!.dels).toBe(1);
   });
 });

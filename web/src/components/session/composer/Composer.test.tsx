@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { SlashCommandSchema } from "@molchuan/proto/node/v1/agent";
 import { ItemSchema, PromptKind, PromptOptionKind, PromptState } from "@molchuan/proto/node/v1/item";
-import { SessionSchema, SessionState } from "@molchuan/proto/node/v1/session";
+import { QueuedMessageSchema, SessionSchema, SessionState } from "@molchuan/proto/node/v1/session";
 
 import { claude, codex } from "~/lib/__fixtures__/agents";
 
@@ -244,11 +244,16 @@ describe("queue", () => {
     expect(queueOf("n1/sessions/b")).toEqual([{ text: "刷新前写的" }]);
   });
 
-  it("shows the session's queue over its composer", () => {
-    setQueue("n1/sessions/s1", [{ text: "跑一下测试" }]);
-    const html = renderComposer([]);
+  it("shows the session's server-side queue over its composer with steer action", () => {
+    const withQueue = create(SessionSchema, {
+      ...session,
+      queuedMessages: [create(QueuedMessageSchema, { id: "q1", text: "跑一下测试" })],
+    });
+    const html = renderToStaticMarkup(
+      <SessionComposer nodeId="n1" session={withQueue} agent={claude} items={[]} onAnswer={async () => true} />,
+    );
     expect(html).toContain("跑一下测试");
-    expect(html).toContain("继续输入，回合结束后自动发送");
-    setQueue("n1/sessions/s1", []);
+    expect(html).toContain("立即插话");
+    expect(html).toContain("继续输入（回车排队，Alt+Enter 立即插话）");
   });
 });

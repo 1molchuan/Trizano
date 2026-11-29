@@ -43,12 +43,30 @@ export function Timeline(props: {
   items: Item[] | undefined;
   onAnswer: TimelineCtx["onAnswer"];
   onHandoff?: (cutoffTurn?: number) => void;
+  onFork?: (cutoffTurn: number) => void;
+  onRewind?: (toTurn: number) => void;
+  onOpenFile?: (path: string, line?: number) => void;
+  onRunCommand?: (command: string) => void;
   highlightedItemId?: string;
   scrollTarget?: { itemId: string; nonce: number };
   onAddAnnotation?: (itemId: string, quote: string, note: string) => void;
   bottomInset: number;
 }) {
-  const { nodeId, session, items, onAnswer, onHandoff, highlightedItemId, scrollTarget, onAddAnnotation, bottomInset } = props;
+  const {
+    nodeId,
+    session,
+    items,
+    onAnswer,
+    onHandoff,
+    onFork,
+    onRewind,
+    onOpenFile,
+    onRunCommand,
+    highlightedItemId,
+    scrollTarget,
+    onAddAnnotation,
+    bottomInset,
+  } = props;
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const [far, setFar] = useState(false);
@@ -71,8 +89,19 @@ export function Timeline(props: {
   }, [items]);
   const runnablePlan = session.plan && session.state !== SessionState.RUNNING ? items?.findLast(isPlan)?.id : undefined;
   const ctx = useMemo(
-    () => ({ nodeId, session, onAnswer, onHandoff, byId: new Map(items?.map((it) => [it.id, it])), runnablePlan }),
-    [nodeId, session, onAnswer, onHandoff, items, runnablePlan],
+    () => ({
+      nodeId,
+      session,
+      onAnswer,
+      onHandoff,
+      onFork,
+      onRewind,
+      onOpenFile,
+      onRunCommand,
+      byId: new Map(items?.map((it) => [it.id, it])),
+      runnablePlan,
+    }),
+    [nodeId, session, onAnswer, onHandoff, onFork, onRewind, onOpenFile, onRunCommand, items, runnablePlan],
   );
 
   const jumpToItem = useCallback((itemId: string, turnIdx?: number): boolean => {

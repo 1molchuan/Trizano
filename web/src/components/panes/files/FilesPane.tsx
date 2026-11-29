@@ -225,6 +225,7 @@ export function FilesPane({ scope, nodeId, workspace }: PaneProps) {
                 workspace={workspace}
                 path={files.active}
                 line={files.line}
+                lineNonce={files.lineNonce}
                 version={version}
                 source={source}
               />

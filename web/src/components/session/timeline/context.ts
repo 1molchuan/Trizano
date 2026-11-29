@@ -16,6 +16,14 @@ export interface TimelineCtx {
   onAnswer: AnswerFn;
   /** Opens the Context Handoff modal, optionally cutting off at a 1-based turn index. */
   onHandoff?: (cutoffTurn?: number) => void;
+  /** Forks the session from a 1-based completed turn index (0 = latest). */
+  onFork?: (cutoffTurn: number) => void;
+  /** Rewinds the session back to a 1-based completed turn index. */
+  onRewind?: (toTurn: number) => void;
+  /** Opens a workspace file in the Files pane at an optional 1-based line number. */
+  onOpenFile?: (path: string, line?: number) => void;
+  /** Runs a shell command in the workspace terminal pane. */
+  onRunCommand?: (command: string) => void;
   /** The plan item "按计划执行" applies to: the latest plan of a plan-mode session at rest. */
   runnablePlan: string | undefined;
 }

@@ -18,10 +18,13 @@ export type CommandId =
   | "pane.files"
   | "pane.diff"
   | "pane.tasks"
+  | "pane.sidechat"
   | "pane.closeAll"
   | "pane.maximize"
   | "editor.open"
+  | "session.search"
   | "composer.model"
+  | "composer.stash"
   | "terminal.new";
 
 export interface Binding {
@@ -45,13 +48,16 @@ export const BINDINGS: Binding[] = [
   { command: "session.new", keys: "mod+shift+o", title: "新会话", group: "会话", when: "notTerminal" },
   { command: "session.prev", keys: "mod+alt+[", title: "上一个会话", group: "会话", when: "notTerminal" },
   { command: "session.next", keys: "mod+alt+]", title: "下一个会话", group: "会话", when: "notTerminal" },
+  { command: "session.search", keys: "mod+f", title: "会话内搜索", group: "会话", when: "notTerminal" },
   { command: "pane.terminal", keys: "ctrl+`", title: "终端窗格", group: "窗格", when: "always" },
   { command: "pane.files", keys: "mod+shift+e", title: "文件窗格", group: "窗格", when: "notTerminal" },
   { command: "pane.diff", keys: "mod+shift+g", title: "差异窗格", group: "窗格", when: "notTerminal" },
   { command: "pane.tasks", keys: "mod+shift+b", title: "后台任务窗格", group: "窗格", when: "notTerminal" },
+  { command: "pane.sidechat", keys: "mod+shift+k", title: "侧栏对话窗格", group: "窗格", when: "notTerminal" },
   { command: "pane.closeAll", keys: "mod+alt+b", title: "关闭所有窗格", group: "窗格", when: "always" },
   { command: "pane.maximize", keys: "mod+alt+e", title: "最大化/还原当前窗格", group: "窗格", when: "always" },
   { command: "composer.model", keys: "mod+shift+m", title: "模型选择器", group: "输入框", when: "notTerminal" },
+  { command: "composer.stash", keys: "mod+shift+s", title: "暂存草稿", group: "输入框", when: "notTerminal" },
   { command: "terminal.new", keys: "ctrl+shift+`", title: "新终端", group: "终端", when: "always" },
 ];
 

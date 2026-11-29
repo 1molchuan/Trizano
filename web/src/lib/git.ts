@@ -158,6 +158,85 @@ export async function switchBranch(nodeId: string, workspace: string, branch: st
   return res.status;
 }
 
+export async function stageFiles(
+  nodeId: string,
+  workspace: string,
+  opts: { paths?: string[]; all?: boolean; patch?: string },
+): Promise<GitStatus | undefined> {
+  const res = await attempt("暂存失败", () =>
+    nodeApi(nodeId).git.stageFiles({
+      workspace,
+      paths: opts.paths ?? [],
+      all: opts.all ?? false,
+      patch: opts.patch ?? "",
+    }),
+  );
+  if (!res) return undefined;
+  put(wsKey(nodeId, workspace), { status: res.status });
+  return res.status;
+}
+
+export async function unstageFiles(
+  nodeId: string,
+  workspace: string,
+  opts: { paths?: string[]; all?: boolean; patch?: string },
+): Promise<GitStatus | undefined> {
+  const res = await attempt("取消暂存失败", () =>
+    nodeApi(nodeId).git.unstageFiles({
+      workspace,
+      paths: opts.paths ?? [],
+      all: opts.all ?? false,
+      patch: opts.patch ?? "",
+    }),
+  );
+  if (!res) return undefined;
+  put(wsKey(nodeId, workspace), { status: res.status });
+  return res.status;
+}
+
+export async function discardFiles(
+  nodeId: string,
+  workspace: string,
+  opts: { paths: string[] },
+): Promise<GitStatus | undefined> {
+  const res = await attempt("放弃改动失败", () =>
+    nodeApi(nodeId).git.discardFiles({
+      workspace,
+      paths: opts.paths,
+    }),
+  );
+  if (!res) return undefined;
+  put(wsKey(nodeId, workspace), { status: res.status });
+  return res.status;
+}
+
+export async function commitChanges(
+  nodeId: string,
+  workspace: string,
+  message: string,
+  amend = false,
+): Promise<{ sha?: string; status?: GitStatus } | undefined> {
+  const res = await attempt("提交失败", () =>
+    nodeApi(nodeId).git.commitChanges({ workspace, message, amend }),
+  );
+  if (!res) return undefined;
+  put(wsKey(nodeId, workspace), { status: res.status });
+  return { sha: res.commit?.shortSha, status: res.status };
+}
+
+export async function pushBranch(
+  nodeId: string,
+  workspace: string,
+  setUpstream = false,
+): Promise<{ output: string; status?: GitStatus } | undefined> {
+  const res = await attempt("推送失败", () =>
+    nodeApi(nodeId).git.pushBranch({ workspace, setUpstream }),
+  );
+  if (!res) return undefined;
+  put(wsKey(nodeId, workspace), { status: res.status });
+  return { output: res.output, status: res.status };
+}
+
 /** A path as the files pane takes it: relative to dir when inside it, else as given. */
 export function relativeTo(dir: string, path: string): string {
   return path.startsWith(`${dir}/`) ? path.slice(dir.length + 1) : path;

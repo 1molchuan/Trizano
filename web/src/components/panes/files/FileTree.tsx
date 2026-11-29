@@ -159,6 +159,16 @@ export function FileTree(props: {
               data-path={entry.path}
               data-cursor={entry.path === cursor || undefined}
               title={entry.path}
+              draggable={!entry.directory}
+              onDragStart={
+                entry.directory
+                  ? undefined
+                  : (e) => {
+                      e.dataTransfer.setData("application/x-molchuan-file", entry.path);
+                      e.dataTransfer.setData("text/plain", `@${entry.path}`);
+                      e.dataTransfer.effectAllowed = "copy";
+                    }
+              }
             onClick={() => activate(entry)}
             onDragOver={(e) => {
               if (!Array.from(e.dataTransfer.types).includes("Files")) return;

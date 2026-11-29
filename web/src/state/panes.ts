@@ -5,7 +5,7 @@
 
 import { create } from "zustand";
 
-export type PaneKind = "tasks" | "terminal" | "diff" | "files";
+export type PaneKind = "tasks" | "terminal" | "diff" | "files" | "sidechat";
 /**
  * heights are fractions summing to 1; width is px, 0 until the column is
  * resized (the default is derived from the room); id tells the columns apart
@@ -30,6 +30,7 @@ export interface FilesState {
   treeSide: "left" | "right";
   treeWidth: number;
   line?: number;
+  lineNonce?: number;
 }
 
 export interface PanesState {
@@ -325,7 +326,12 @@ export const panes = {
   },
   openFile(scope: string, wsKey: string, path: string, line?: number) {
     panes.open(scope, "files");
-    setFilesOf(wsKey, (f) => ({ tabs: f.tabs.includes(path) ? f.tabs : [...f.tabs, path], active: path, line }));
+    setFilesOf(wsKey, (f) => ({
+      tabs: f.tabs.includes(path) ? f.tabs : [...f.tabs, path],
+      active: path,
+      line,
+      lineNonce: line !== undefined ? (f.lineNonce ?? 0) + 1 : f.lineNonce,
+    }));
   },
   closeFile(wsKey: string, path: string) {
     setFilesOf(wsKey, (f) => {
@@ -350,4 +356,22 @@ export const panes = {
   clearCompletedTasks(scope: string) {
     usePanes.setState((s) => ({ tasksClearedAt: { ...s.tasksClearedAt, [scope]: Date.now() } }));
   },
+  runTerminalCommand(scope: string, wsKey: string, command: string) {
+    panes.open(scope, "terminal");
+    usePendingTerminalCmd.setState((s) => ({ [wsKey]: { command, nonce: (s[wsKey]?.nonce ?? 0) + 1 } }));
+  },
+  consumeTerminalCommand(wsKey: string) {
+    usePendingTerminalCmd.setState({ [wsKey]: null });
+  },
 };
+
+export interface PendingTerminalCommand {
+  command: string;
+  nonce: number;
+}
+
+export const usePendingTerminalCmd = create<Record<string, PendingTerminalCommand | null>>(() => ({}));
+
+export function usePendingTerminalCommand(wsKey: string): PendingTerminalCommand | null {
+  return usePendingTerminalCmd((s) => s[wsKey] ?? null);
+}

@@ -6,6 +6,7 @@ import { Markdown } from "~/components/Markdown";
 import { cn } from "~/lib/utils";
 
 import { CopyButton } from "./CopyButton";
+import { useTimelineCtx } from "./context";
 import { hoverReveal, RowTime } from "./WorkLog";
 
 export function AssistantRow({
@@ -23,6 +24,7 @@ export function AssistantRow({
   highlighted?: boolean;
   time: Timestamp | undefined;
 }) {
+  const { onOpenFile, onRunCommand } = useTimelineCtx();
   return (
     <div
       tabIndex={-1}
@@ -34,7 +36,13 @@ export function AssistantRow({
       data-streaming={streaming || undefined}
     >
       {/* Blocks fade in as they stream. */}
-      <Markdown text={text} className={cn(streaming && "*:transition-opacity *:duration-600 *:starting:opacity-0")} />
+      <Markdown
+        text={text}
+        streaming={streaming}
+        onOpenFile={onOpenFile}
+        onRunCommand={onRunCommand}
+        className={cn(streaming && "*:transition-opacity *:duration-600 *:starting:opacity-0")}
+      />
       {final && !streaming && (
         <div className={cn(hoverReveal, "-ms-1 mt-1")}>
           <CopyButton text={text} />

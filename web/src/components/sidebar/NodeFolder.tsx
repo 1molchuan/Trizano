@@ -12,6 +12,8 @@ import { Button } from "~/components/ui/button";
 import { confirm } from "~/components/ui/confirm";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { Spinner } from "~/components/ui/spinner";
+import { formatBytes } from "~/lib/format";
+import { formatUptime, percentOf, useNodeHealth } from "~/lib/health";
 import { getSetting, useSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
 import { hub } from "~/rpc/client";
@@ -28,6 +30,11 @@ export function NodeFolder({ nodeId, query, delegation }: { nodeId: string; quer
   const navigate = useNavigate();
   const online = data.node.state === NodeState.ONLINE;
   const connecting = data.node.state === NodeState.CONNECTING;
+  const health = useNodeHealth(nodeId, online);
+  const memPct = health ? percentOf(health.memUsedBytes, health.memTotalBytes) : 0;
+  const healthTooltip = health
+    ? `CPU ${Math.round(health.cpuPercent)}% · 内存 ${memPct}% (${formatBytes(Number(health.memUsedBytes))}/${formatBytes(Number(health.memTotalBytes))}) · 磁盘 ${percentOf(health.diskUsedBytes, health.diskTotalBytes)}% · 负载 ${health.load1m.toFixed(2)} · 运行 ${formatUptime(health.uptimeSeconds)}`
+    : undefined;
   const sort = useSetting("sessionSort");
   const workspaces = useMemo(() => sortedWorkspaces(data), [data.workspaces]);
   const sessions = useMemo(() => {
@@ -51,9 +58,17 @@ export function NodeFolder({ nodeId, query, delegation }: { nodeId: string; quer
         ) : (
           <span className={cn("size-1.5 shrink-0 rounded-full", online ? "bg-success" : "bg-muted-foreground/40")} />
         )}
-        <span className="min-w-0 flex-1 truncate" title={online ? data.node.transport : data.node.error || "离线"}>
+        <span className="min-w-0 flex-1 truncate" title={healthTooltip || (online ? data.node.transport : data.node.error || "离线")}>
           {data.node.title}
         </span>
+        {online && health && health.memTotalBytes > 0n && (
+          <span
+            title={healthTooltip}
+            className="shrink-0 font-mono text-[10px] font-normal tracking-normal text-muted-foreground/75 tabular-nums group-focus-within/node-folder:hidden group-hover/node-folder:hidden pointer-coarse:hidden"
+          >
+            {Math.round(health.cpuPercent)}%·{memPct}%
+          </span>
+        )}
         <span className="flex items-center gap-0.5 opacity-0 focus-within:opacity-100 group-hover/node-folder:opacity-100 pointer-coarse:opacity-100">
           <Hint label="添加工作区">
             <Button variant="ghost" size="icon-xs" onClick={() => setAdding(true)} disabled={!online} aria-label="添加工作区">

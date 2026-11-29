@@ -1,11 +1,21 @@
 // The diff pane: the workspace's uncommitted, staged or unstaged changes, a
-// commit's, or this session's own, one file at a time. After t3code
-// apps/web/src/components/DiffPanel.tsx (MIT, see web/LICENSE-t3code); the
-// look is Claude Desktop's (research2/desktop-panes.md §8).
+// commit's, or this session's own, with a collapsible DiffFileTree, Git write
+// operations (stage/unstage/discard/commit/push), hunk-level staging, and code
+// line annotations wired straight into AnnotationDock.
 
 import { ConnectError } from "@connectrpc/connect";
-import { DiffIcon, EllipsisIcon, GitBranchIcon, RefreshCwIcon } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import {
+  ArrowUpIcon,
+  CheckIcon,
+  DiffIcon,
+  EllipsisIcon,
+  GitBranchIcon,
+  ListTreeIcon,
+  MinusIcon,
+  PlusIcon,
+  RefreshCwIcon,
+} from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { GitChange, GitDiffScope, type Commit, type GitStatus } from "@molchuan/proto/node/v1/git";
 
@@ -14,6 +24,8 @@ import { PaneEmpty } from "~/components/panes/PaneEmpty";
 import { PaneButton, PaneFrame } from "~/components/panes/PaneFrame";
 import type { PaneProps } from "~/components/panes/registry";
 import { DiffStat } from "~/components/session/timeline/DiffView";
+import { Button } from "~/components/ui/button";
+import { confirm } from "~/components/ui/confirm";
 import {
   Menu,
   MenuCheckboxItem,
@@ -27,17 +39,31 @@ import {
 import { Select, SelectGroup, SelectGroupLabel, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Spinner } from "~/components/ui/spinner";
 import { useWidth } from "~/hooks/useWidth";
-import { parsePatch, sessionPatch, type DiffFile } from "~/lib/diff";
-import { gitPath, relativeTo, useGitStatus } from "~/lib/git";
+import { hunkPatch, parsePatch, sessionPatch, type DiffFile, type DiffHunk } from "~/lib/diff";
+import { fileIcon } from "~/lib/fileIcon";
+import {
+  commitChanges,
+  discardFiles,
+  gitPath,
+  pushBranch,
+  relativeTo,
+  stageFiles,
+  unstageFiles,
+  useGitStatus,
+} from "~/lib/git";
 import { editorOf, openIn, useCanOpenIn } from "~/lib/openIn";
 import { setSetting, useSetting } from "~/lib/settings";
+import { isComposing } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
+import { annotationsStore } from "~/state/annotations";
 import { panes, useDiffScope, wsKey, type DiffScope } from "~/state/panes";
 import { useNode, useTimeline } from "~/state/store";
-import { attempt } from "~/state/toast";
+import { attempt, toast } from "~/state/toast";
 
 /** Below this width side by side would leave too little of each line. */
 const SPLIT_MIN_PX = 768;
+/** Above this width the collapsible diff file tree shows beside the hunks by default. */
+const TREE_DEFAULT_MIN_PX = 660;
 
 const SCOPES: { value: DiffScope; label: string; empty: string }[] = [
   { value: "all", label: "未提交的全部改动", empty: "没有未提交的改动" },
@@ -70,13 +96,25 @@ export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
     });
 
   const [body, setBody] = useState<HTMLDivElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const width = useWidth(body);
   const split = useSetting("diffLayout") === "split" && width >= SPLIT_MIN_PX;
+  const [treePref, setTreePref] = useState<boolean | null>(null);
+  const showTree = treePref ?? width >= TREE_DEFAULT_MIN_PX;
   const editor = useSetting("editor");
   const canOpenIn = useCanOpenIn();
-  const untracked = new Set(git.status?.files.filter((f) => f.unstaged === GitChange.UNTRACKED).map((f) => f.path));
+  const [commitMsg, setCommitMsg] = useState("");
+  const [gitBusy, setGitBusy] = useState(false);
 
-  /** Where a file of this diff is: shown and opened relative to the workspace when inside it. */
+  const statusByPath = useMemo(() => new Map((git.status?.files ?? []).map((f) => [f.path, f])), [git.status]);
+  const stagedFiles = useMemo(() => (git.status?.files ?? []).filter((f) => f.staged !== GitChange.UNSPECIFIED), [git.status]);
+  const unstagedFiles = useMemo(() => (git.status?.files ?? []).filter((f) => f.unstaged !== GitChange.UNSPECIFIED), [git.status]);
+  const untracked = useMemo(
+    () => new Set((git.status?.files ?? []).filter((f) => f.unstaged === GitChange.UNTRACKED).map((f) => f.path)),
+    [git.status],
+  );
+  const writableGit = !outsideGit && !!git.status?.repository && diffScope !== "session" && !diffScope.startsWith("commit:");
+
   const locate = (path: string) => {
     if (diffScope === "session") {
       const absolute = path.startsWith("/") ? path : `${workspace.path}/${path}`;
@@ -85,6 +123,73 @@ export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
     }
     const at = gitPath(git.status!, path);
     return { ...at, shown: at.relative === at.absolute ? path : at.relative };
+  };
+
+  const runGitAction = async (fn: () => Promise<unknown>) => {
+    setGitBusy(true);
+    try {
+      await fn();
+      setTick((t) => t + 1);
+    } finally {
+      setGitBusy(false);
+    }
+  };
+
+  const handleStage = (paths?: string[], all = false) =>
+    void runGitAction(() => stageFiles(nodeId, workspace.name, { paths, all }));
+
+  const handleUnstage = (paths?: string[], all = false) =>
+    void runGitAction(() => unstageFiles(nodeId, workspace.name, { paths, all }));
+
+  const handleDiscard = async (path: string, isUntracked: boolean) => {
+    const ok = await confirm({
+      title: `放弃「${path}」的未暂存改动？`,
+      description: isUntracked ? "该未跟踪文件将被永久删除，无法恢复。" : "该文件未暂存的修改将被还原为索引内容，无法恢复。",
+      action: "放弃改动",
+      destructive: true,
+    });
+    if (!ok) return;
+    await runGitAction(() => discardFiles(nodeId, workspace.name, { paths: [path] }));
+  };
+
+  const handleStageHunk = (file: DiffFile, hunk: DiffHunk) =>
+    void runGitAction(() => stageFiles(nodeId, workspace.name, { patch: hunkPatch(file, hunk) }));
+
+  const handleUnstageHunk = (file: DiffFile, hunk: DiffHunk) =>
+    void runGitAction(() => unstageFiles(nodeId, workspace.name, { patch: hunkPatch(file, hunk) }));
+
+  const handleCommit = async () => {
+    const msg = commitMsg.trim();
+    if (!msg) return;
+    await runGitAction(async () => {
+      if (stagedFiles.length === 0 && unstagedFiles.length > 0) {
+        const st = await stageFiles(nodeId, workspace.name, { all: true });
+        if (!st) return;
+      }
+      const res = await commitChanges(nodeId, workspace.name, msg);
+      if (res) {
+        setCommitMsg("");
+        toast("已创建提交", res.sha ? `${res.sha} · ${msg}` : msg, { tone: "success", duration: 2500 });
+      }
+    });
+  };
+
+  const handlePush = async () => {
+    await runGitAction(async () => {
+      const setUpstream = !git.status?.upstream;
+      const res = await pushBranch(nodeId, workspace.name, setUpstream);
+      if (res) toast("推送成功", res.output || git.status?.branch || "已推送到远端", { tone: "success", duration: 2500 });
+    });
+  };
+
+  const jumpToFile = (path: string) => {
+    if (collapsed(path)) toggle(path);
+    requestAnimationFrame(() => {
+      scrollRef.current?.querySelector<HTMLElement>(`[data-diff-file="${CSS.escape(path)}"]`)?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    });
   };
 
   const adds = files?.reduce((n, f) => n + f.adds, 0) ?? 0;
@@ -105,6 +210,13 @@ export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
             onChange={(s) => panes.setDiffScope(key, s)}
           />
           <PaneButton
+            icon={ListTreeIcon}
+            label={showTree ? "隐藏文件列表" : "显示文件列表"}
+            aria-pressed={showTree}
+            className="aria-pressed:bg-accent aria-pressed:text-foreground"
+            onClick={() => setTreePref(!showTree)}
+          />
+          <PaneButton
             icon={RefreshCwIcon}
             label="刷新"
             onClick={() => {
@@ -116,54 +228,211 @@ export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
         </>
       }
       toolbar={
-        <div className="flex h-9 shrink-0 items-center gap-2 border-divider border-b px-3 text-[13px] text-subtle">
-          <Branch status={git.status} />
-          {files && files.length > 0 && (
-            <span className="ms-auto flex shrink-0 items-center gap-2 tabular-nums">
-              {files.length} 个文件
-              <DiffStat adds={adds} dels={dels} className="text-[13px]" />
-            </span>
+        <div className="flex flex-col border-divider border-b">
+          <div className="flex h-9 shrink-0 items-center gap-2 px-3 text-[13px] text-subtle">
+            <Branch status={git.status} />
+            {writableGit && (
+              <div className="ms-auto flex shrink-0 items-center gap-1">
+                {unstagedFiles.length > 0 && (
+                  <Button variant="ghost" size="xs" disabled={gitBusy} onClick={() => handleStage(undefined, true)}>
+                    <PlusIcon className="size-3" />
+                    全部暂存
+                  </Button>
+                )}
+                {stagedFiles.length > 0 && (
+                  <Button variant="ghost" size="xs" disabled={gitBusy} onClick={() => handleUnstage(undefined, true)}>
+                    <MinusIcon className="size-3" />
+                    全部取消
+                  </Button>
+                )}
+                <Button
+                  variant="outline"
+                  size="xs"
+                  disabled={gitBusy || !git.status?.branch}
+                  onClick={() => void handlePush()}
+                >
+                  <ArrowUpIcon className="size-3" />
+                  {git.status?.upstream
+                    ? git.status.ahead > 0
+                      ? `推送 ↑${git.status.ahead}`
+                      : "推送"
+                    : "发布分支"}
+                </Button>
+              </div>
+            )}
+            {!writableGit && files && files.length > 0 && (
+              <span className="ms-auto flex shrink-0 items-center gap-2 tabular-nums">
+                {files.length} 个文件
+                <DiffStat adds={adds} dels={dels} className="text-[13px]" />
+              </span>
+            )}
+          </div>
+          {writableGit && (stagedFiles.length > 0 || unstagedFiles.length > 0) && (
+            <div className="flex items-center gap-1.5 border-divider border-t bg-card/45 px-2.5 py-1.5">
+              <input
+                value={commitMsg}
+                onChange={(e) => setCommitMsg(e.target.value)}
+                onKeyDown={(e) => {
+                  if (isComposing(e.nativeEvent)) return;
+                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && commitMsg.trim() && !gitBusy) {
+                    e.preventDefault();
+                    void handleCommit();
+                  }
+                }}
+                placeholder={
+                  stagedFiles.length > 0
+                    ? `提交已暂存的 ${stagedFiles.length} 个文件（⌘/Ctrl+Enter）…`
+                    : `输入提交信息（将自动暂存 ${unstagedFiles.length} 个改动）…`
+                }
+                className="h-7 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-xs outline-none focus:border-ring"
+              />
+              <Button
+                size="xs"
+                disabled={gitBusy || !commitMsg.trim()}
+                onClick={() => void handleCommit()}
+              >
+                <CheckIcon className="size-3" />
+                提交
+              </Button>
+            </div>
           )}
         </div>
       }
     >
-      <div ref={setBody} className="absolute inset-0 overflow-y-auto pane-scroll">
-        {git.error && !git.status ? (
-          <PaneEmpty icon={DiffIcon}>{git.error}</PaneEmpty>
-        ) : !result ? (
-          <div className="flex h-full items-center justify-center">
-            <Spinner />
-          </div>
-        ) : "error" in result ? (
-          <PaneEmpty icon={DiffIcon}>{result.error}</PaneEmpty>
-        ) : result.files.length === 0 ? (
-          <PaneEmpty icon={DiffIcon}>{emptyText(diffScope, outsideGit)}</PaneEmpty>
-        ) : (
-          <>
-            {result.files.map((file) => {
-              const at = locate(file.path);
-              return (
-                <DiffFileView
-                  key={file.path}
-                  file={file}
-                  shown={at.shown}
-                  untracked={diffScope !== "session" && untracked.has(file.path)}
-                  collapsed={collapsed(file.path)}
-                  split={split}
-                  editorTitle={editorOf(editor).title}
-                  onToggle={() => toggle(file.path)}
-                  onOpenFile={file.change === "deleted" ? undefined : () => panes.openFile(scope, key, at.relative, firstLine(file))}
-                  onOpenEditor={
-                    file.change === "deleted" || !canOpenIn ? undefined : () => openIn(editor, node, at.absolute, { line: firstLine(file) })
-                  }
-                />
-              );
-            })}
-            {result.truncated && <p className="px-3 py-3 text-muted-foreground text-xs">差异超过 4 MiB，只显示了前面的文件</p>}
-          </>
+      <div ref={setBody} className="absolute inset-0 flex min-h-0">
+        {showTree && files && files.length > 0 && (
+          <aside className="pane-scroll flex w-52 shrink-0 flex-col overflow-y-auto border-divider border-r bg-card/30 py-1.5">
+            {writableGit && (stagedFiles.length > 0 || unstagedFiles.length > 0) ? (
+              <>
+                {stagedFiles.length > 0 && (
+                  <FileTreeGroup
+                    title={`已暂存 (${stagedFiles.length})`}
+                    paths={stagedFiles.map((f) => f.path)}
+                    onSelect={jumpToFile}
+                    actionIcon="unstage"
+                    onAction={(p) => handleUnstage([p])}
+                  />
+                )}
+                {unstagedFiles.length > 0 && (
+                  <FileTreeGroup
+                    title={`未暂存 (${unstagedFiles.length})`}
+                    paths={unstagedFiles.map((f) => f.path)}
+                    onSelect={jumpToFile}
+                    actionIcon="stage"
+                    onAction={(p) => handleStage([p])}
+                  />
+                )}
+              </>
+            ) : (
+              <FileTreeGroup title={`变更文件 (${files.length})`} paths={files.map((f) => f.path)} onSelect={jumpToFile} />
+            )}
+          </aside>
         )}
+        <div ref={scrollRef} className="pane-scroll min-w-0 flex-1 overflow-y-auto">
+          {git.error && !git.status ? (
+            <PaneEmpty icon={DiffIcon}>{git.error}</PaneEmpty>
+          ) : !result ? (
+            <div className="flex h-full items-center justify-center">
+              <Spinner />
+            </div>
+          ) : "error" in result ? (
+            <PaneEmpty icon={DiffIcon}>{result.error}</PaneEmpty>
+          ) : result.files.length === 0 ? (
+            <PaneEmpty icon={DiffIcon}>{emptyText(diffScope, outsideGit)}</PaneEmpty>
+          ) : (
+            <>
+              {result.files.map((file) => {
+                const at = locate(file.path);
+                const st = statusByPath.get(file.path);
+                const isUntracked = diffScope !== "session" && untracked.has(file.path);
+                const canStageFile = writableGit && (st ? st.unstaged !== GitChange.UNSPECIFIED : diffScope !== "staged");
+                const canUnstageFile = writableGit && (st ? st.staged !== GitChange.UNSPECIFIED : diffScope === "staged");
+                const canDiscardFile = writableGit && !!st && st.unstaged !== GitChange.UNSPECIFIED;
+                const canStageHunk = writableGit && !isUntracked && diffScope === "unstaged";
+                const canUnstageHunk = writableGit && !isUntracked && diffScope === "staged";
+                return (
+                  <DiffFileView
+                    key={file.path}
+                    file={file}
+                    shown={at.shown}
+                    untracked={isUntracked}
+                    collapsed={collapsed(file.path)}
+                    split={split}
+                    editorTitle={editorOf(editor).title}
+                    onToggle={() => toggle(file.path)}
+                    onStageFile={canStageFile ? () => handleStage([file.path]) : undefined}
+                    onUnstageFile={canUnstageFile ? () => handleUnstage([file.path]) : undefined}
+                    onDiscardFile={canDiscardFile ? () => void handleDiscard(file.path, isUntracked) : undefined}
+                    onStageHunk={canStageHunk ? (h) => handleStageHunk(file, h) : undefined}
+                    onUnstageHunk={canUnstageHunk ? (h) => handleUnstageHunk(file, h) : undefined}
+                    onAnnotateLine={(lineNo, lineText, note) => {
+                      const snippet = lineText.trim() ? `${at.shown}:${lineNo}\n${lineText.trim()}` : `${at.shown}:${lineNo}`;
+                      annotationsStore.add(scope, `diff:${at.shown}:${lineNo}`, snippet, note);
+                      toast("已加入批注栏", `${at.shown}:${lineNo}`, { tone: "success", duration: 2000 });
+                    }}
+                    onOpenFile={file.change === "deleted" ? undefined : () => panes.openFile(scope, key, at.relative, firstLine(file))}
+                    onOpenEditor={
+                      file.change === "deleted" || !canOpenIn ? undefined : () => openIn(editor, node, at.absolute, { line: firstLine(file) })
+                    }
+                  />
+                );
+              })}
+              {result.truncated && <p className="px-3 py-3 text-muted-foreground text-xs">差异超过 4 MiB，只显示了前面的文件</p>}
+            </>
+          )}
+        </div>
       </div>
     </PaneFrame>
+  );
+}
+
+function FileTreeGroup({
+  title,
+  paths,
+  onSelect,
+  actionIcon,
+  onAction,
+}: {
+  title: string;
+  paths: string[];
+  onSelect: (path: string) => void;
+  actionIcon?: "stage" | "unstage";
+  onAction?: (path: string) => void;
+}) {
+  return (
+    <div className="mb-2">
+      <div className="px-2.5 py-1 font-medium text-[11px] text-muted-foreground">{title}</div>
+      <ul className="flex flex-col gap-0.5 px-1">
+        {paths.map((p) => {
+          const Icon = fileIcon(p);
+          const name = p.split("/").pop() ?? p;
+          return (
+            <li key={p} className="group/ft flex items-center gap-1 rounded-md px-1.5 py-1 text-xs hover:bg-accent">
+              <button
+                type="button"
+                title={p}
+                onClick={() => onSelect(p)}
+                className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
+              >
+                <Icon className="size-3.5 shrink-0 text-subtle" />
+                <span className="min-w-0 truncate text-foreground/90">{name}</span>
+              </button>
+              {actionIcon && onAction && (
+                <button
+                  type="button"
+                  aria-label={actionIcon === "stage" ? `暂存 ${p}` : `取消暂存 ${p}`}
+                  title={actionIcon === "stage" ? "暂存" : "取消暂存"}
+                  onClick={() => onAction(p)}
+                  className="flex size-4 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground opacity-0 hover:bg-background hover:text-foreground group-hover/ft:opacity-100"
+                >
+                  {actionIcon === "stage" ? <PlusIcon className="size-3" /> : <MinusIcon className="size-3" />}
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 
@@ -172,16 +441,10 @@ function emptyText(scope: DiffScope, outsideGit: boolean): string {
   return SCOPES.find((s) => s.value === scope)?.empty ?? "这个提交没有改动文件";
 }
 
-/** The first line a file's changes touch on its new side. */
 function firstLine(file: DiffFile): number | undefined {
   return file.hunks[0]?.lines.find((l) => l.kind !== "ctx")?.new ?? file.hunks[0]?.lines[0]?.new;
 }
 
-/**
- * The files of the diff in scope. Git's come from the node, fetched again
- * whenever the status changes (it keeps its identity while unchanged) or
- * tick moves; the session's are its own FileChanges.
- */
 function useDiff(
   nodeId: string,
   workspace: string,
@@ -288,7 +551,6 @@ function DiffMenu({ onFoldAll }: { onFoldAll: (collapsed: boolean) => void }) {
   );
 }
 
-/** "main ↑1 ↓2", or the commit when HEAD is detached. */
 function Branch({ status }: { status: GitStatus | undefined }) {
   if (!status) return null;
   if (!status.repository) return <span>不在 git 仓库</span>;
