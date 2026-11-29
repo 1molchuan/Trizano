@@ -1,18 +1,15 @@
-import { Link } from "@tanstack/react-router";
-import { FolderIcon, ServerIcon, SquareTerminalIcon, Trash2Icon } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+// Frame follows t3code (MIT License, see web/LICENSE-t3code):
+// apps/web/src/components/ChatView.tsx.
 
-import type { Item } from "@molchuan/proto/node/v1/item";
-import { SessionState, type Session } from "@molchuan/proto/node/v1/session";
+import { useCallback, useEffect, useState } from "react";
 
-import { OptionPicker } from "~/components/OptionPicker";
-import { AgentGlyph, SessionIndicator } from "~/components/SessionBits";
-import { Composer } from "~/components/session/Composer";
-import { TimelineItem, type ItemActions } from "~/components/session/TimelineItem";
+import { ChatHeader } from "~/components/session/ChatHeader";
+import { SessionComposer } from "~/components/session/composer/Composer";
+import type { AnswerFn } from "~/components/session/composer/PendingPromptPanel";
+import { Timeline } from "~/components/session/timeline/Timeline";
 import { TerminalDrawer } from "~/components/terminal/TerminalDrawer";
-import { Button } from "~/components/ui/button";
-import { SidebarTrigger } from "~/components/ui/sidebar";
 import { Spinner } from "~/components/ui/spinner";
+import { markSeen } from "~/lib/seen";
 import { nodeApi } from "~/rpc/client";
 import { useAppStore, useNode, useSession, useTimeline } from "~/state/store";
 import { loadTimeline } from "~/state/sync";
@@ -24,10 +21,17 @@ export function SessionView({ nodeId, sessionName }: { nodeId: string; sessionNa
   const timeline = useTimeline(nodeId, sessionName);
   const live = useAppStore((s) => s.stream === "live");
   const [terminalOpen, setTerminalOpen] = useState(false);
+  const [composerHeight, setComposerHeight] = useState(0);
 
   useEffect(() => {
     if (live && node) void attempt("无法打开会话", () => loadTimeline(nodeId, sessionName));
   }, [live, nodeId, sessionName, node !== undefined]);
+
+  // What is on screen counts as seen, including what arrives while it stays open.
+  const rev = session?.rev;
+  useEffect(() => {
+    if (rev !== undefined) markSeen(nodeId, sessionName, rev);
+  }, [nodeId, sessionName, rev]);
 
   useEffect(() => {
     const toggle = (e: KeyboardEvent) => {
@@ -40,6 +44,20 @@ export function SessionView({ nodeId, sessionName }: { nodeId: string; sessionNa
     return () => window.removeEventListener("keydown", toggle);
   }, []);
 
+  const onAnswer: AnswerFn = useCallback(
+    async (item, option, answers, text) =>
+      (await attempt("无法回应", () =>
+        nodeApi(nodeId).sessions.answerPrompt({
+          session: sessionName,
+          item: item.id,
+          option,
+          answers: answers?.map((answer) => ({ answer })),
+          text,
+        }),
+      )) !== undefined,
+    [nodeId, sessionName],
+  );
+
   if (!node || !session) {
     return (
       <div className="flex flex-1 items-center justify-center text-muted-foreground text-sm">
@@ -48,80 +66,39 @@ export function SessionView({ nodeId, sessionName }: { nodeId: string; sessionNa
     );
   }
 
-  const workspace = node.workspaces[session.workspace];
   const agent = node.agents.find((a) => a.id === session.agent);
-  const api = nodeApi(nodeId).sessions;
-  const running = session.state === SessionState.RUNNING;
-  const actions: ItemActions = {
-    answer: (item, option, answers) =>
-      void attempt("无法回应", () =>
-        api.answerPrompt({ session: session.name, item: item.id, option, answers: answers?.map((answer) => ({ answer })) }),
-      ),
-  };
-
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex h-[52px] shrink-0 items-center gap-2 border-border border-b px-3">
-        <SidebarTrigger className="md:hidden" />
-        <AgentGlyph agent={session.agent} />
-        <h1 className="min-w-0 truncate font-medium text-sm">{session.title}</h1>
-        <SessionIndicator session={session} />
-        <span className="ml-1 hidden min-w-0 items-center gap-1.5 truncate text-muted-foreground text-xs sm:flex">
-          <ServerIcon className="size-3" />
-          {node.node.title}
-          <FolderIcon className="ml-1 size-3" />
-          <span className="truncate" title={workspace?.path}>
-            {workspace?.title}
-          </span>
-        </span>
-        <div className="flex-1" />
-        <Button
-          variant={terminalOpen ? "secondary" : "ghost"}
-          size="icon-sm"
-          onClick={() => setTerminalOpen((open) => !open)}
-          aria-label="终端"
-          aria-pressed={terminalOpen}
-          title="终端（Ctrl+`）"
-        >
-          <SquareTerminalIcon />
-        </Button>
-        <DeleteButton nodeId={nodeId} session={session} />
-      </header>
-      <Timeline items={timeline?.items} actions={actions} />
-      <div className="mx-auto w-full max-w-3xl shrink-0 px-3 pb-3 sm:px-5">
-        {session.state === SessionState.FAILED && session.error && (
-          <p className="mb-2 rounded-lg border border-destructive/30 bg-destructive/6 px-3 py-2 text-destructive-foreground text-xs">
-            {session.error}
-          </p>
-        )}
-        <Composer
-          placeholder={running ? `${agent?.title ?? session.agent} 正在工作…` : "继续对话"}
-          running={running}
-          onSend={async (text) =>
-            (await attempt("发送失败", () => api.sendMessage({ session: session.name, text }))) !== undefined
-          }
-          onStop={() => void attempt("无法中断", () => api.interrupt({ session: session.name }))}
-          footer={
-            agent && (
-              <>
-                {agent.models.length > 0 && (
-                  <OptionPicker
-                    kind="model"
-                    value={session.model}
-                    options={agent.models}
-                    onChange={(model) => void attempt("无法切换模型", () => api.updateSession({ name: session.name, model }))}
-                  />
-                )}
-                <OptionPicker
-                  kind="mode"
-                  value={session.mode}
-                  options={agent.modes}
-                  onChange={(mode) => void attempt("无法切换模式", () => api.updateSession({ name: session.name, mode }))}
-                />
-              </>
-            )
-          }
+    <div className="relative flex min-h-0 flex-1 flex-col bg-background">
+      <ChatHeader
+        nodeId={nodeId}
+        node={node}
+        session={session}
+        agent={agent}
+        terminalOpen={terminalOpen}
+        onTerminalOpenChange={setTerminalOpen}
+      />
+      <div className="relative flex min-h-0 flex-1">
+        <Timeline
+          nodeId={nodeId}
+          session={session}
+          agent={agent}
+          items={timeline?.items}
+          onAnswer={onAnswer}
+          bottomInset={composerHeight}
         />
+        {/* The page shows through above the composer and is covered from its middle down, so nothing scrolls by beneath it. */}
+        <div className="chat-lane pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-linear-to-t from-50% from-background to-transparent pb-3">
+          <div className="chat-content pointer-events-auto">
+            <SessionComposer
+              nodeId={nodeId}
+              session={session}
+              agent={agent}
+              items={timeline?.items}
+              onAnswer={onAnswer}
+              onHeightChange={setComposerHeight}
+            />
+          </div>
+        </div>
       </div>
       {terminalOpen && (
         <TerminalDrawer
@@ -132,61 +109,5 @@ export function SessionView({ nodeId, sessionName }: { nodeId: string; sessionNa
         />
       )}
     </div>
-  );
-}
-
-function Timeline({ items, actions }: { items: Item[] | undefined; actions: ItemActions }) {
-  const scroller = useRef<HTMLDivElement>(null);
-  const pinned = useRef(true);
-
-  // Follow new output while the reader is at the bottom; leave them be once they scroll up.
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    if (el && pinned.current) el.scrollTop = el.scrollHeight;
-  }, [items]);
-
-  if (!items) {
-    return (
-      <div className="flex flex-1 items-center justify-center">
-        <Spinner />
-      </div>
-    );
-  }
-  return (
-    <div
-      ref={scroller}
-      className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-3 sm:px-5"
-      onScroll={(e) => {
-        const el = e.currentTarget;
-        pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
-      }}
-    >
-      <div className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-3 py-4">
-        {items.map((it) => (
-          <TimelineItem key={it.id} item={it} actions={actions} />
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function DeleteButton({ nodeId, session }: { nodeId: string; session: Session }) {
-  return (
-    <Button
-      variant="ghost"
-      size="icon-sm"
-      aria-label="删除会话"
-      title="删除会话"
-      render={<Link to="/" />}
-      onClick={(e) => {
-        if (!window.confirm(`删除会话「${session.title}」？对话记录会一起删除。`)) {
-          e.preventDefault();
-          return;
-        }
-        void attempt("无法删除会话", () => nodeApi(nodeId).sessions.deleteSession({ name: session.name }));
-      }}
-    >
-      <Trash2Icon />
-    </Button>
   );
 }

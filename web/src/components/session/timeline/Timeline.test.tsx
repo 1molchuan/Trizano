@@ -1,0 +1,90 @@
+import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import { durationFromMs, timestampFromMs } from "@bufbuild/protobuf/wkt";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  ItemSchema,
+  PromptKind,
+  PromptOptionKind,
+  PromptState,
+  ToolKind,
+  ToolStatus,
+  TurnOutcome,
+} from "@molchuan/proto/node/v1/item";
+import { SessionSchema, SessionState } from "@molchuan/proto/node/v1/session";
+
+import { Timeline } from "./Timeline";
+
+vi.mock("~/rpc/client", () => ({ nodeApi: () => ({ sessions: {} }) }));
+
+type Body = MessageInitShape<typeof ItemSchema>["body"];
+let seq = 0;
+const item = (turn: string, body: Body) =>
+  create(ItemSchema, { id: `i${++seq}`, turn, createTime: timestampFromMs(Date.UTC(2026, 10, 29, 8, 0, seq)), body });
+
+const render = (state: SessionState, items: ReturnType<typeof item>[], plan = false) =>
+  renderToStaticMarkup(
+    <Timeline
+      nodeId="n1"
+      session={create(SessionSchema, { name: "sessions/s1", state, plan })}
+      agent={undefined}
+      items={items}
+      onAnswer={async () => true}
+      bottomInset={120}
+    />,
+  );
+
+describe("Timeline", () => {
+  it("folds a finished turn behind its duration and keeps the answer", () => {
+    const html = render(SessionState.IDLE, [
+      item("t1", { case: "user", value: { text: "列出文件" } }),
+      item("t1", { case: "tool", value: { name: "Bash", kind: ToolKind.SHELL, title: "ls", status: ToolStatus.COMPLETED } }),
+      item("t1", { case: "text", value: { text: "有三个文件" } }),
+      item("t1", { case: "turnEnd", value: { outcome: TurnOutcome.COMPLETED, duration: durationFromMs(83_000) } }),
+    ]);
+    expect(html).toContain("列出文件");
+    expect(html).toContain("已工作 1 分 23 秒");
+    expect(html).toContain("有三个文件");
+    expect(html).not.toContain("运行了");
+  });
+
+  it("asks for approval inline and shows the working row", () => {
+    const html = render(SessionState.RUNNING, [
+      item("t1", { case: "user", value: { text: "装依赖" } }),
+      item("t1", {
+        case: "tool",
+        value: { name: "Bash", kind: ToolKind.SHELL, title: "pnpm i", status: ToolStatus.RUNNING, detail: { case: "shell", value: { command: "pnpm i" } } },
+      }),
+      item("t1", {
+        case: "prompt",
+        value: {
+          kind: PromptKind.TOOL_APPROVAL,
+          state: PromptState.PENDING,
+          title: "允许使用 Bash？",
+          body: "```sh\npnpm i\n```",
+          options: [
+            { id: "allow", label: "允许", kind: PromptOptionKind.ALLOW_ONCE },
+            { id: "always", label: "本会话内总是允许", kind: PromptOptionKind.ALLOW_ALWAYS },
+            { id: "deny", label: "拒绝", kind: PromptOptionKind.DENY },
+          ],
+        },
+      }),
+    ]);
+    expect(html).toContain("正在运行");
+    expect(html).toContain("需要批准：");
+    expect(html).toContain("等待你的决定");
+    expect(html).toContain("更多");
+    expect(html).toContain("正在工作…");
+  });
+
+  it("offers to carry out the latest plan once a plan-mode turn rests", () => {
+    const items = [
+      item("t1", { case: "user", value: { text: "先规划" } }),
+      item("t1", { case: "text", value: { text: "1. 改 a.ts", plan: true } }),
+      item("t1", { case: "turnEnd", value: { outcome: TurnOutcome.COMPLETED } }),
+    ];
+    expect(render(SessionState.IDLE, items, true)).toContain("按计划执行");
+    expect(render(SessionState.IDLE, items, false)).not.toContain("按计划执行");
+  });
+});

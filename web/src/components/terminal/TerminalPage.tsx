@@ -3,7 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 
 import { TerminalState } from "@molchuan/proto/node/v1/terminal";
 
-import { AgentGlyph } from "~/components/SessionBits";
+import { AgentIcon } from "~/components/AgentIcon";
 import { TerminalPane } from "~/components/terminal/TerminalPane";
 import { Button } from "~/components/ui/button";
 import { SidebarTrigger } from "~/components/ui/sidebar";
@@ -32,9 +32,9 @@ export function TerminalPage({ nodeId, name }: { nodeId: string; name: string })
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex h-[52px] shrink-0 items-center gap-2 border-border border-b px-3">
+      <header className="flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-divider border-b px-3">
         <SidebarTrigger className="md:hidden" />
-        <AgentGlyph agent={terminal.agent} />
+        <AgentIcon agent={terminal.agent} />
         <h1 className="min-w-0 truncate font-medium text-sm">{terminal.title}</h1>
         {terminal.state === TerminalState.EXITED && <span className="text-muted-foreground text-xs">已退出</span>}
         <span className="ml-1 hidden min-w-0 items-center gap-1.5 truncate text-muted-foreground text-xs sm:flex">

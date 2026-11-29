@@ -34,7 +34,7 @@ const rootRoute = createRootRoute({
       <Sidebar
         side="left"
         collapsible="offcanvas"
-        className="border-border border-r bg-card text-foreground"
+        className="border-sidebar-border border-r bg-sidebar text-sidebar-foreground"
         resizable={{
           minWidth: SIDEBAR_MIN_WIDTH,
           shouldAcceptWidth: ({ nextWidth, wrapper }) => wrapper.clientWidth - nextWidth >= MAIN_MIN_WIDTH,
@@ -76,7 +76,8 @@ const sessionRoute = createRoute({
   path: "/s/$node/$session",
   component: function SessionPage() {
     const { node, session } = sessionRoute.useParams();
-    return <SessionView nodeId={node} sessionName={`sessions/${session}`} />;
+    // Remount per session, so scroll position and draft stay with the session they belong to.
+    return <SessionView key={`${node}/${session}`} nodeId={node} sessionName={`sessions/${session}`} />;
   },
 });
 

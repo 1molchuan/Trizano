@@ -3,6 +3,7 @@ import { ConnectError } from "@connectrpc/connect";
 import type { Event as HubEvent } from "@molchuan/proto/hub/v1/event";
 import { NodeState, type Node } from "@molchuan/proto/hub/v1/node";
 import type { Event as NodeEvent } from "@molchuan/proto/node/v1/event";
+import type { Session } from "@molchuan/proto/node/v1/session";
 
 import { hub, nodeApi } from "~/rpc/client";
 
@@ -134,17 +135,48 @@ export async function reloadNode(nodeId: string) {
   await Promise.all(opened.map((k) => loadTimeline(nodeId, k.slice(prefix.length))));
 }
 
-/** Fetches a session's whole timeline, which the event stream then keeps current. */
+/** Asks the node to probe its agents' catalogs again; the answer and later changes land in the store. */
+export async function refreshAgents(nodeId: string) {
+  const { agents } = await nodeApi(nodeId).agents.listAgents({ refresh: true });
+  updateNode(nodeId, (n) => ({ ...n, agents }));
+}
+
+/** Takes a session snapshot an RPC answered with, unless the event stream already brought a newer one. */
+export function putSession(nodeId: string, session: Session) {
+  useAppStore.setState((s) => ({ nodes: withSession(s.nodes, nodeId, session) }));
+}
+
+type Step = (t: SessionTimeline) => TimelineStep;
+
+/** Timeline events that arrived while their timeline was being fetched, by timelineKey. */
+const fetching = new Map<string, Step[]>();
+
+/**
+ * Fetches a session's whole timeline, which the event stream then keeps
+ * current. Events that arrive meanwhile are applied on top of the answer.
+ */
 export async function loadTimeline(nodeId: string, sessionName: string) {
-  const view = await nodeApi(nodeId).sessions.getSessionView({ name: sessionName });
+  const key = timelineKey(nodeId, sessionName);
+  if (fetching.has(key)) return;
+  const missed: Step[] = [];
+  fetching.set(key, missed);
+  const view = await nodeApi(nodeId)
+    .sessions.getSessionView({ name: sessionName })
+    .finally(() => fetching.delete(key));
   const session = view.session!;
+  let timeline: SessionTimeline = { rev: session.rev, items: view.items };
+  for (const step of missed) {
+    const next = step(timeline);
+    if (next === "gap") return loadTimeline(nodeId, sessionName);
+    if (next !== "stale") timeline = next.timeline;
+  }
   useAppStore.setState((s) => ({
-    timelines: { ...s.timelines, [timelineKey(nodeId, sessionName)]: { rev: session.rev, items: view.items } },
+    timelines: { ...s.timelines, [key]: timeline },
     nodes: withSession(s.nodes, nodeId, session),
   }));
 }
 
-function withSession(nodes: Record<string, NodeData>, nodeId: string, session: NodeData["sessions"][string]) {
+function withSession(nodes: Record<string, NodeData>, nodeId: string, session: Session) {
   const held = nodes[nodeId];
   if (!held || !newerSession(held.sessions[session.name], session)) return nodes;
   return { ...nodes, [nodeId]: { ...held, sessions: { ...held.sessions, [session.name]: session } } };
@@ -169,7 +201,7 @@ async function applyNodeEvent(nodeId: string, ev: NodeEvent) {
       });
       return;
     case "session":
-      useAppStore.setState((s) => ({ nodes: withSession(s.nodes, nodeId, kind.value.session!) }));
+      putSession(nodeId, kind.value.session!);
       return;
     case "sessionRemoved":
       useAppStore.setState((s) => {
@@ -211,9 +243,14 @@ function updateNode(nodeId: string, f: (n: NodeData) => NodeData) {
   });
 }
 
-/** Applies a timeline event to an opened timeline; unopened sessions have none to update. */
-async function stepTimeline(nodeId: string, sessionName: string, step: (t: SessionTimeline) => TimelineStep) {
+/** Applies a timeline event to an opened timeline, or holds it for one being fetched; unopened sessions have none to update. */
+async function stepTimeline(nodeId: string, sessionName: string, step: Step) {
   const key = timelineKey(nodeId, sessionName);
+  const missed = fetching.get(key);
+  if (missed) {
+    missed.push(step);
+    return;
+  }
   const timeline = current(key);
   if (!timeline) return;
   const next = step(timeline);

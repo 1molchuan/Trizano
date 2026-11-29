@@ -1,0 +1,269 @@
+import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import { durationFromMs, timestampFromMs } from "@bufbuild/protobuf/wkt";
+import { describe, expect, it } from "vitest";
+
+import {
+  ItemSchema,
+  NoticeLevel,
+  PromptKind,
+  PromptOptionKind,
+  PromptState,
+  TodoState,
+  ToolKind,
+  ToolStatus,
+  TurnOutcome,
+  type Item,
+} from "@molchuan/proto/node/v1/item";
+import { SessionSchema, SessionState } from "@molchuan/proto/node/v1/session";
+
+import { COMPACTED, deriveRows, entryLabel, formatDuration, summarize, type Row } from "./workLog";
+
+type Body = MessageInitShape<typeof ItemSchema>["body"];
+
+let seq = 0;
+function item(turn: string, body: Body): Item {
+  seq++;
+  return create(ItemSchema, { id: `i${seq}`, turn, createTime: timestampFromMs(seq * 1000), body });
+}
+
+const user = (turn: string, text = "做点事") => item(turn, { case: "user", value: { text } });
+const text = (turn: string, t = "好的", plan = false) => item(turn, { case: "text", value: { text: t, plan } });
+const thought = (turn: string) => item(turn, { case: "reasoning", value: { text: "想想" } });
+const notice = (turn: string, level: NoticeLevel, t = "提示") => item(turn, { case: "notice", value: { level, text: t } });
+const todos = (turn: string, done: number, total: number) =>
+  item(turn, {
+    case: "todos",
+    value: {
+      todos: Array.from({ length: total }, (_, i) => ({
+        text: `第 ${i + 1} 步`,
+        state: i < done ? TodoState.COMPLETED : TodoState.PENDING,
+      })),
+    },
+  });
+const end = (turn: string, outcome: TurnOutcome, ms = 83_000) =>
+  item(turn, { case: "turnEnd", value: { outcome, duration: durationFromMs(ms) } });
+
+function tool(turn: string, kind: ToolKind, title: string, status = ToolStatus.COMPLETED): Item {
+  return item(turn, { case: "tool", value: { name: ToolKind[kind], kind, title, status } });
+}
+
+function edit(turn: string, path: string, diff: string): Item {
+  return item(turn, {
+    case: "tool",
+    value: {
+      name: "Edit",
+      kind: ToolKind.EDIT,
+      title: path,
+      status: ToolStatus.COMPLETED,
+      detail: { case: "fileChanges", value: { changes: [{ path, unifiedDiff: diff }] } },
+    },
+  });
+}
+
+function approval(turn: string, state: PromptState, answer = ""): Item {
+  return item(turn, {
+    case: "prompt",
+    value: {
+      kind: PromptKind.TOOL_APPROVAL,
+      state,
+      title: "允许使用 Bash？",
+      options: [
+        { id: "allow", label: "允许", kind: PromptOptionKind.ALLOW_ONCE },
+        { id: "deny", label: "拒绝", kind: PromptOptionKind.DENY },
+      ],
+      answerOption: answer,
+    },
+  });
+}
+
+const idle = create(SessionSchema, { state: SessionState.IDLE });
+const running = create(SessionSchema, { state: SessionState.RUNNING });
+
+const kinds = (rows: Row[]) => rows.map((r) => r.kind);
+
+describe("deriveRows", () => {
+  it("groups consecutive work entries and breaks on text, todos and pending prompts", () => {
+    const rows = deriveRows(
+      [
+        user("t1"),
+        thought("t1"),
+        tool("t1", ToolKind.READ, "a.ts"),
+        text("t1", "先看看"),
+        tool("t1", ToolKind.SHELL, "ls"),
+        notice("t1", NoticeLevel.INFO),
+        todos("t1", 1, 3),
+        tool("t1", ToolKind.SHELL, "pwd"),
+        approval("t1", PromptState.PENDING),
+      ],
+      running,
+    );
+    expect(kinds(rows)).toEqual(["user", "work", "assistant", "work", "todos", "work", "approval", "working"]);
+    const groups = rows.filter((r) => r.kind === "work");
+    expect(groups.map((g) => g.entries.length)).toEqual([2, 2, 1]);
+  });
+
+  it("breaks groups on warnings, errors and the compaction divider", () => {
+    const rows = deriveRows(
+      [
+        user("t1"),
+        tool("t1", ToolKind.READ, "a.ts"),
+        notice("t1", NoticeLevel.WARNING),
+        tool("t1", ToolKind.READ, "b.ts"),
+        notice("t1", NoticeLevel.INFO, COMPACTED),
+        tool("t1", ToolKind.READ, "c.ts"),
+      ],
+      idle,
+    );
+    expect(kinds(rows)).toEqual(["user", "work", "notice", "work", "notice", "work"]);
+  });
+
+  it("keeps answered approvals inside the work group", () => {
+    const rows = deriveRows(
+      [user("t1"), approval("t1", PromptState.ANSWERED, "allow"), tool("t1", ToolKind.SHELL, "ls")],
+      idle,
+    );
+    expect(kinds(rows)).toEqual(["user", "work"]);
+    expect(rows[1]).toMatchObject({ kind: "work", entries: { length: 2 } });
+  });
+
+  it("marks only a last text with no work after it as final", () => {
+    const finished = deriveRows([user("t1"), text("t1", "一"), tool("t1", ToolKind.READ, "a.ts"), text("t1", "二")], idle);
+    expect(finished.filter((r) => r.kind === "assistant").map((r) => r.final)).toEqual([false, true]);
+
+    const trailingWork = deriveRows([user("t1"), text("t1", "一"), tool("t1", ToolKind.READ, "a.ts")], idle);
+    expect(trailingWork.filter((r) => r.kind === "assistant").map((r) => r.final)).toEqual([false]);
+  });
+
+  it("keeps the last answer of an ended turn in view even when work followed it", () => {
+    const rows = deriveRows(
+      [user("t1"), text("t1", "echo: run ls"), tool("t1", ToolKind.SHELL, "ls"), approval("t1", PromptState.ANSWERED, "allow"), end("t1", TurnOutcome.COMPLETED)],
+      idle,
+    );
+    expect(kinds(rows)).toEqual(["user", "turn-fold", "assistant"]);
+    expect(rows[2]).toMatchObject({ kind: "assistant", final: true });
+  });
+
+  it("folds a completed turn but keeps the prompt, final answer, errors and last todos in view", () => {
+    const rows = deriveRows(
+      [
+        user("t1"),
+        thought("t1"),
+        text("t1", "中间"),
+        todos("t1", 2, 2),
+        notice("t1", NoticeLevel.ERROR, "出错了"),
+        tool("t1", ToolKind.SHELL, "ls"),
+        text("t1", "完成"),
+        end("t1", TurnOutcome.COMPLETED),
+      ],
+      idle,
+    );
+    expect(kinds(rows)).toEqual(["user", "turn-fold", "todos", "notice", "assistant"]);
+    const fold = rows[1] as Extract<Row, { kind: "turn-fold" }>;
+    expect(fold.turn).toBe("t1");
+    expect(kinds(fold.rows)).toEqual(["work", "assistant", "work"]);
+  });
+
+  it("does not fold interrupted or failed turns", () => {
+    const stopped = deriveRows(
+      [user("t1"), tool("t1", ToolKind.SHELL, "sleep 60", ToolStatus.CANCELED), end("t1", TurnOutcome.INTERRUPTED, 42_000)],
+      idle,
+    );
+    expect(kinds(stopped)).toEqual(["user", "work", "stopped"]);
+
+    const failed = deriveRows([user("t1"), text("t1"), end("t1", TurnOutcome.FAILED)], idle);
+    expect(kinds(failed)).toEqual(["user", "assistant"]);
+  });
+
+  it("keeps a plan in view after the turn folds", () => {
+    const rows = deriveRows([user("t1"), thought("t1"), text("t1", "1. 改", true), end("t1", TurnOutcome.COMPLETED)], idle);
+    expect(kinds(rows)).toEqual(["user", "turn-fold", "plan"]);
+
+    const asked = tool("t1", ToolKind.OTHER, "ExitPlanMode");
+    const approved = item("t1", {
+      case: "prompt",
+      value: { kind: PromptKind.PLAN, state: PromptState.ANSWERED, toolItem: asked.id, body: "1. 改", answerOption: "allow" },
+    });
+    const accepted = deriveRows([user("t1"), text("t1"), asked, approved, end("t1", TurnOutcome.COMPLETED)], idle);
+    expect(kinds(accepted)).toEqual(["user", "turn-fold", "assistant", "answered"]);
+  });
+
+  it("drops the tool call a pending question or plan stands for", () => {
+    const asked = tool("t1", ToolKind.OTHER, "AskUserQuestion", ToolStatus.RUNNING);
+    const question = item("t1", {
+      case: "prompt",
+      value: { kind: PromptKind.QUESTION, state: PromptState.PENDING, toolItem: asked.id },
+    });
+    const rows = deriveRows([user("t1"), text("t1"), asked, question], create(SessionSchema, { state: SessionState.RUNNING, attention: true }));
+    expect(kinds(rows)).toEqual(["user", "assistant"]);
+  });
+
+  it("shows only the last todo list; earlier ones become work entries", () => {
+    const rows = deriveRows([user("t1"), todos("t1", 0, 5), tool("t1", ToolKind.READ, "a.ts"), todos("t1", 3, 5)], idle);
+    expect(kinds(rows)).toEqual(["user", "work", "todos"]);
+    const work = rows[1] as Extract<Row, { kind: "work" }>;
+    expect(entryLabel(work.entries[0]!).verb).toBe("更新了待办（0/5）");
+  });
+
+  it("ends a running turn with a live group and the working row", () => {
+    const first = user("t1");
+    const session = create(SessionSchema, { state: SessionState.RUNNING });
+    const rows = deriveRows(
+      [user("t0"), text("t0"), end("t0", TurnOutcome.COMPLETED), first, tool("t1", ToolKind.READ, "a.ts"), thought("t1")],
+      session,
+    );
+    expect(kinds(rows)).toEqual(["user", "turn-fold", "assistant", "user", "work", "working"]);
+    expect(rows[4]).toMatchObject({ kind: "work", live: true });
+    expect(rows[5]).toEqual({ kind: "working", since: first.createTime });
+  });
+
+  it("marks a group live while one of its tools runs", () => {
+    const rows = deriveRows([user("t1"), tool("t1", ToolKind.SHELL, "make", ToolStatus.RUNNING), text("t1")], running);
+    expect(rows[1]).toMatchObject({ kind: "work", live: true });
+
+    const done = deriveRows([user("t1"), tool("t1", ToolKind.SHELL, "make"), text("t1")], running);
+    expect(done[1]).toMatchObject({ kind: "work", live: false });
+  });
+});
+
+describe("summarize", () => {
+  it("names the top two kinds by priority and counts the rest", () => {
+    const entries = [
+      tool("t", ToolKind.READ, "a.ts"),
+      tool("t", ToolKind.READ, "b.ts"),
+      tool("t", ToolKind.READ, "c.ts"),
+      tool("t", ToolKind.SHELL, "ls"),
+      tool("t", ToolKind.SHELL, "pwd"),
+      tool("t", ToolKind.OTHER, "mcp"),
+    ];
+    expect(summarize(entries).summary).toBe("运行了 2 条命令，读取了 3 个文件，等 1 个其他操作");
+  });
+
+  it("counts an answered approval with the tool it let through", () => {
+    const entries = [tool("t", ToolKind.SHELL, "echo hi"), approval("t", PromptState.ANSWERED, "allow")];
+    expect(summarize(entries).summary).toBe("运行了 1 条命令");
+  });
+
+  it("never says a turn took 0 seconds", () => {
+    expect(formatDuration(0.3)).toBe("1 秒");
+    expect(formatDuration(83)).toBe("1 分 23 秒");
+  });
+
+  it("counts reads by distinct path", () => {
+    const entries = [tool("t", ToolKind.READ, "a.ts"), tool("t", ToolKind.READ, "a.ts"), tool("t", ToolKind.READ, "b.ts")];
+    expect(summarize(entries).summary).toBe("读取了 2 个文件");
+  });
+
+  it("calls a reasoning-only group thinking", () => {
+    expect(summarize([thought("t")]).summary).toBe("思考");
+    expect(summarize([thought("t"), thought("t"), thought("t")]).summary).toBe("思考（×3）");
+  });
+
+  it("sums diff lines and failures", () => {
+    const entries = [
+      edit("t", "a.ts", "--- a/a.ts\n+++ b/a.ts\n@@ -1,2 +1,3 @@\n-old\n+new\n+more\n ctx"),
+      edit("t", "b.ts", "+x"),
+      tool("t", ToolKind.SHELL, "false", ToolStatus.FAILED),
+    ];
+    expect(summarize(entries)).toEqual({ summary: "运行了 1 条命令，修改了 2 个文件", failed: 1, adds: 3, dels: 1 });
+  });
+});

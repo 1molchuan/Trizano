@@ -6,8 +6,8 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
     />
-    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#141616" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#faf9f5" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#262624" media="(prefers-color-scheme: dark)" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <script>
       (() => {
@@ -15,7 +15,10 @@
         const theme = stored === "light" || stored === "dark" ? stored : "system";
         const dark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
         document.documentElement.classList.toggle("dark", dark);
-        document.documentElement.style.backgroundColor = dark ? "#141616" : "#ffffff";
+        const variant = window.localStorage.getItem("molchuan:theme-variant") === "claude-code" ? "claude-code" : "claude";
+        const canvas = { claude: ["#faf9f5", "#262624"], "claude-code": ["#ffffff", "#191919"] }[variant];
+        document.documentElement.dataset.theme = variant;
+        document.documentElement.style.backgroundColor = canvas[dark ? 1 : 0];
       })();
     </script>
     <title>1molchuan code</title>

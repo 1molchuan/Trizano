@@ -1,0 +1,50 @@
+import { MessageCircleQuestionIcon, ShieldCheckIcon, ShieldXIcon } from "lucide-react";
+
+import { PromptKind, type Item, type Prompt } from "@molchuan/proto/node/v1/item";
+
+import { entryLabel, refused } from "~/lib/workLog";
+
+import { useGatedTool } from "./context";
+import { PlanCard } from "./PlanCard";
+import { LogRow, RowTime, WorkDetails } from "./WorkLog";
+
+/** A prompt someone answered, or the turn canceled: what was decided, and for questions the answers. */
+export function AnsweredRow({ item, prompt }: { item: Item; prompt: Prompt }) {
+  const label = entryLabel(item, useGatedTool(prompt.toolItem));
+  const plan = prompt.kind === PromptKind.PLAN;
+  const Icon = refused(prompt) ? ShieldXIcon : prompt.kind === PromptKind.QUESTION ? MessageCircleQuestionIcon : ShieldCheckIcon;
+  const line = (
+    <LogRow
+      icon={<Icon />}
+      label={
+        <>
+          {label.verb}
+          {label.target && <span className="text-foreground/80"> {label.target}</span>}
+        </>
+      }
+      trailing={<RowTime time={item.createTime} />}
+      chevron={plan}
+      details={
+        plan ? (
+          <WorkDetails className="max-h-none">
+            <PlanCard text={prompt.body} />
+          </WorkDetails>
+        ) : undefined
+      }
+    />
+  );
+  if (prompt.kind !== PromptKind.QUESTION) return line;
+  return (
+    <div>
+      {line}
+      <dl className="ms-7 flex flex-col gap-1 pb-1 text-xs">
+        {prompt.questions.map((q) => (
+          <div key={q.question}>
+            <dt className="text-muted-foreground">{q.question}</dt>
+            <dd className="text-foreground">{q.answer.length > 0 ? q.answer.join("、") : "—"}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}

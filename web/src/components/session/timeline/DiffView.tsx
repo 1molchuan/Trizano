@@ -1,0 +1,85 @@
+// Diff stat after t3code apps/web/src/components/chat/DiffStatLabel.tsx (MIT, see web/LICENSE-t3code).
+
+import { CheckIcon, CopyIcon } from "lucide-react";
+
+import type { FileChange } from "@molchuan/proto/node/v1/item";
+
+import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
+import { diffStat } from "~/lib/workLog";
+import { cn } from "~/lib/utils";
+
+export function DiffStat({ adds, dels, aligned, className }: { adds: number; dels: number; aligned?: boolean; className?: string }) {
+  return (
+    <span
+      aria-label={`增加 ${adds} 行，删除 ${dels} 行`}
+      className={cn(
+        "font-mono text-xs tabular-nums",
+        aligned ? "inline-grid grid-cols-[4ch_4ch] gap-2 text-right" : "inline-flex gap-1",
+        className,
+      )}
+    >
+      <span className="text-diff-addition-foreground">+{adds}</span>
+      <span className="text-diff-deletion-foreground">−{dels}</span>
+    </span>
+  );
+}
+
+export function DiffView({ change }: { change: FileChange }) {
+  const { adds, dels } = diffStat(change.unifiedDiff);
+  const { copyToClipboard, isCopied } = useCopyToClipboard();
+  const CopyMark = isCopied ? CheckIcon : CopyIcon;
+  return (
+    <div className="overflow-hidden rounded-lg border border-border bg-card">
+      <div className="flex h-8 items-center gap-3 border-border border-b ps-3 pe-1.5">
+        <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground text-xs" title={change.path}>
+          {change.path}
+        </span>
+        <DiffStat adds={adds} dels={dels} aligned />
+        <button
+          type="button"
+          aria-label={isCopied ? "已复制" : "复制补丁"}
+          onClick={() => copyToClipboard(change.unifiedDiff)}
+          className="inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+        >
+          <CopyMark className="size-3" />
+        </button>
+      </div>
+      <div className="max-h-96 overflow-auto py-1">
+        <div className="w-max min-w-full font-mono text-xs leading-5">
+          {change.unifiedDiff.split("\n").map((line, i) => (
+            <DiffLine key={i} line={line} />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DiffLine({ line }: { line: string }) {
+  if (line.startsWith("+++") || line.startsWith("---") || line.startsWith("@@")) {
+    return <div className="whitespace-pre px-3 text-muted-foreground">{line}</div>;
+  }
+  const sign = line[0];
+  const added = sign === "+";
+  const removed = sign === "-";
+  return (
+    <div
+      className={cn(
+        "flex min-h-5 whitespace-pre border-transparent border-s-2 pe-3",
+        added && "border-diff-addition-foreground bg-diff-addition",
+        removed && "border-diff-deletion-foreground bg-diff-deletion",
+      )}
+    >
+      <span
+        className={cn(
+          "w-5 shrink-0 select-none text-center font-semibold",
+          added && "text-(--diff-addition-sign)",
+          removed && "text-(--diff-deletion-sign)",
+        )}
+      >
+        {added ? "+" : removed ? "−" : ""}
+      </span>
+      <span className="text-foreground/85">{added || removed || sign === " " ? line.slice(1) : line}</span>
+    </div>
+  );
+}

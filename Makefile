@@ -27,7 +27,7 @@ build: web dist
 	cd server && go build -tags embedweb -o ../bin/ ./cmd/molchuan
 	cd server && go build -o ../bin/ ./cmd/molchuan-node
 
-VERSION ?= 0.1.0
+VERSION ?= 0.2.0
 LDFLAGS = -X github.com/1molchuan/1molchuan-code/server/internal/version.Version=$(VERSION)
 
 # One archive per hub platform, holding the hub with the web client, this

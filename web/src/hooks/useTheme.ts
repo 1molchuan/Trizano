@@ -1,15 +1,20 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 
-type Theme = "light" | "dark" | "system";
+export type Theme = "light" | "dark" | "system";
+/** Palette family: warm Claude Desktop (default) or the neutral Claude Code page. */
+export type ThemeVariant = "claude" | "claude-code";
 type ThemeSnapshot = {
   theme: Theme;
+  variant: ThemeVariant;
   systemDark: boolean;
 };
 
 const STORAGE_KEY = "molchuan:theme";
+const VARIANT_STORAGE_KEY = "molchuan:theme-variant";
 const MEDIA_QUERY = "(prefers-color-scheme: dark)";
 const DEFAULT_THEME_SNAPSHOT: ThemeSnapshot = {
   theme: "system",
+  variant: "claude",
   systemDark: false,
 };
 const THEME_COLOR_META_NAME = "theme-color";
@@ -35,6 +40,11 @@ function getStored(): Theme {
   const raw = localStorage.getItem(STORAGE_KEY);
   if (raw === "light" || raw === "dark" || raw === "system") return raw;
   return DEFAULT_THEME_SNAPSHOT.theme;
+}
+
+function getStoredVariant(): ThemeVariant {
+  if (!hasThemeStorage()) return DEFAULT_THEME_SNAPSHOT.variant;
+  return localStorage.getItem(VARIANT_STORAGE_KEY) === "claude-code" ? "claude-code" : "claude";
 }
 
 function ensureThemeColorMetaTag(): HTMLMetaElement {
@@ -93,6 +103,7 @@ function applyTheme(theme: Theme, suppressTransitions = false) {
   }
   const isDark = theme === "dark" || (theme === "system" && getSystemDark());
   document.documentElement.classList.toggle("dark", isDark);
+  document.documentElement.dataset.theme = getStoredVariant();
   syncBrowserChromeTheme();
   if (suppressTransitions) {
     // Force a reflow so the no-transitions class takes effect before removal
@@ -112,13 +123,19 @@ if (typeof document !== "undefined" && hasThemeStorage()) {
 function getSnapshot(): ThemeSnapshot {
   if (!hasThemeStorage()) return DEFAULT_THEME_SNAPSHOT;
   const theme = getStored();
+  const variant = getStoredVariant();
   const systemDark = theme === "system" ? getSystemDark() : false;
 
-  if (lastSnapshot && lastSnapshot.theme === theme && lastSnapshot.systemDark === systemDark) {
+  if (
+    lastSnapshot &&
+    lastSnapshot.theme === theme &&
+    lastSnapshot.variant === variant &&
+    lastSnapshot.systemDark === systemDark
+  ) {
     return lastSnapshot;
   }
 
-  lastSnapshot = { theme, systemDark };
+  lastSnapshot = { theme, variant, systemDark };
   return lastSnapshot;
 }
 
@@ -140,7 +157,7 @@ function subscribe(listener: () => void): () => void {
 
   // Listen for storage changes from other tabs
   const handleStorage = (e: StorageEvent) => {
-    if (e.key === STORAGE_KEY) {
+    if (e.key === STORAGE_KEY || e.key === VARIANT_STORAGE_KEY) {
       applyTheme(getStored(), true);
       emitChange();
     }
@@ -156,7 +173,7 @@ function subscribe(listener: () => void): () => void {
 
 export function useTheme() {
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
-  const theme = snapshot.theme;
+  const { theme, variant } = snapshot;
 
   const resolvedTheme: "light" | "dark" =
     theme === "system" ? (snapshot.systemDark ? "dark" : "light") : theme;
@@ -168,10 +185,17 @@ export function useTheme() {
     emitChange();
   }, []);
 
+  const setVariant = useCallback((next: ThemeVariant) => {
+    if (!hasThemeStorage()) return;
+    localStorage.setItem(VARIANT_STORAGE_KEY, next);
+    applyTheme(getStored(), true);
+    emitChange();
+  }, []);
+
   // Keep DOM in sync on mount/change
   useEffect(() => {
     applyTheme(theme);
-  }, [theme]);
+  }, [theme, variant]);
 
-  return { theme, setTheme, resolvedTheme } as const;
+  return { theme, setTheme, resolvedTheme, variant, setVariant } as const;
 }

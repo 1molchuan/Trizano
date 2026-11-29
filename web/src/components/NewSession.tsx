@@ -1,23 +1,27 @@
 import { useNavigate } from "@tanstack/react-router";
-import { FolderPlusIcon, SquareTerminalIcon } from "lucide-react";
-import { useState } from "react";
+import { ChevronDownIcon, FolderIcon, PlusIcon, ServerIcon, SquareTerminalIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
 
 import { NodeState } from "@molchuan/proto/hub/v1/node";
 
-import { OptionPicker } from "~/components/OptionPicker";
-import { AgentGlyph } from "~/components/SessionBits";
-import { Composer } from "~/components/session/Composer";
+import { Composer } from "~/components/session/composer/Composer";
+import { Hint } from "~/components/ui/hint";
+import { ModelPicker } from "~/components/session/composer/ModelPicker";
+import { ModeMenu } from "~/components/session/composer/ModeMenu";
+import { PlanToggle } from "~/components/session/composer/PlanToggle";
 import { WorkspaceDialog } from "~/components/WorkspaceDialog";
 import { Button } from "~/components/ui/button";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
+import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
 import { SidebarTrigger } from "~/components/ui/sidebar";
+import { resolvePrefs, usePrefs, writePrefs, type NewSessionPrefs } from "~/lib/prefs";
 import { nodeApi } from "~/rpc/client";
 import { sessionIdOf, useAppStore } from "~/state/store";
 import { attempt } from "~/state/toast";
 
 /**
  * Starts a conversation: pick where (node and workspace) and with whom
- * (agent, model, mode), then write the first message.
+ * (agent, model and its options, mode, plan), then write the first message.
+ * The choices are remembered per node.
  */
 export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; workspaceHint?: string }) {
   const nodes = useAppStore((s) => s.nodes);
@@ -26,29 +30,27 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
   const onlineIds = nodeOrder.filter((id) => nodes[id]!.node.state === NodeState.ONLINE);
 
   const [nodeChoice, setNodeChoice] = useState<string | undefined>(nodeHint);
-  const nodeId = nodeChoice && nodes[nodeChoice] ? nodeChoice : onlineIds[0];
+  const nodeId = nodeChoice && onlineIds.includes(nodeChoice) ? nodeChoice : onlineIds[0];
   const node = nodeId ? nodes[nodeId] : undefined;
 
   const workspaces = node ? Object.values(node.workspaces) : [];
   const [workspaceChoice, setWorkspaceChoice] = useState<string | undefined>(workspaceHint);
   const workspace = workspaces.find((w) => w.name === workspaceChoice) ?? workspaces[0];
 
-  const agents = node?.agents.filter((a) => a.unavailableReason === "") ?? [];
-  const [agentChoice, setAgentChoice] = useState<string | undefined>();
-  const agent = agents.find((a) => a.id === agentChoice) ?? agents[0];
-  const [modelChoice, setModelChoice] = useState<string | undefined>();
-  const [modeChoice, setModeChoice] = useState<string | undefined>();
-  const model = agent?.models.some((m) => m.id === modelChoice) ? modelChoice! : (agent?.defaultModel ?? "");
-  const mode = agent?.modes.some((m) => m.id === modeChoice) ? modeChoice! : (agent?.defaultMode ?? "");
+  const agents = node?.agents ?? [];
+  const choice = resolvePrefs(usePrefs(nodeId ?? ""), agents);
+  const agent = agents.find((a) => a.id === choice?.agent);
+  const choose = (next: Partial<NewSessionPrefs>) => writePrefs(nodeId!, { ...choice!, ...next });
 
   const [adding, setAdding] = useState(false);
 
   const start = async (text: string) => {
-    if (!nodeId || !workspace || !agent) return false;
+    if (!nodeId || !workspace || !choice) return false;
     const res = await attempt("无法创建会话", () =>
-      nodeApi(nodeId).sessions.createSession({ workspace: workspace.name, agent: agent.id, model, mode, text }),
+      nodeApi(nodeId).sessions.createSession({ workspace: workspace.name, ...choice, text }),
     );
     if (!res) return false;
+    // A session whose first turn failed is opened all the same: its timeline says why.
     void navigate({ to: "/s/$node/$session", params: { node: nodeId, session: sessionIdOf(res.session!.name) } });
     return true;
   };
@@ -62,23 +64,24 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
 
   const ready = node && workspace && agent;
   const hint = !node
-    ? "等待节点上线…"
+    ? "等待机器上线…"
     : workspaces.length === 0
       ? "先给这台机器添加一个工作区"
-      : agents.length === 0
+      : !agent
         ? "这台机器上没有可用的智能体"
-        : `让 ${agent!.title} 在 ${workspace!.title} 里做点什么`;
+        : `让 ${agent.title} 在 ${workspace!.title} 里做点什么`;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex h-[52px] shrink-0 items-center gap-2 px-3 md:hidden">
+    <div className="flex min-h-0 flex-1 flex-col bg-background">
+      <header className="flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 px-3 md:hidden">
         <SidebarTrigger />
       </header>
-      <div className="flex flex-1 flex-col items-center justify-center px-3 pb-[12vh] sm:px-5">
-        <div className="w-full max-w-2xl">
-          <h1 className="mb-6 text-center font-medium text-2xl tracking-tight">今天要做什么？</h1>
-          <div className="mb-2 flex flex-wrap items-center gap-1.5">
-            <Choice
+      <div className="chat-lane flex min-h-0 flex-1 flex-col overflow-y-auto pb-6 before:block before:shrink-0 before:basis-[max(0px,calc(50%-5rem))] before:content-['']">
+        <div className="chat-content">
+          <h1 className="mb-6 text-center font-normal text-2xl tracking-tight sm:text-3xl">今天要做什么？</h1>
+          <div className="mb-2 flex flex-wrap items-center gap-1 text-muted-foreground">
+            <Chip
+              icon={<ServerIcon />}
               label="机器"
               value={nodeId}
               options={onlineIds.map((id) => ({ id, title: nodes[id]!.node.title }))}
@@ -87,15 +90,16 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
                 setWorkspaceChoice(undefined);
               }}
             />
-            <Choice
+            <Chip
+              icon={<FolderIcon />}
               label="工作区"
               value={workspace?.name}
               options={workspaces.map((w) => ({ id: w.name, title: w.title }))}
               onChange={setWorkspaceChoice}
             />
             {node && (
-              <Button variant="ghost" size="xs" onClick={() => setAdding(true)}>
-                <FolderPlusIcon />
+              <Button variant="ghost" size="chip" className="text-muted-foreground" onClick={() => setAdding(true)}>
+                <PlusIcon />
                 添加工作区
               </Button>
             )}
@@ -106,43 +110,32 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
             disabled={!ready}
             onSend={start}
             footer={
+              nodeId &&
+              choice &&
               agent && (
                 <>
-                  <Choice
-                    label="智能体"
-                    value={agent.id}
-                    options={agents.map((a) => ({ id: a.id, title: a.title }))}
-                    onChange={(id) => {
-                      setAgentChoice(id);
-                      setModelChoice(undefined);
-                      setModeChoice(undefined);
+                  <ModelPicker
+                    nodeId={nodeId}
+                    agents={agents}
+                    value={choice}
+                    onChange={(next) => {
+                      const switched = agents.find((a) => a.id === next.agent)!;
+                      choose(next.agent === choice.agent ? next : { ...next, mode: switched.defaultMode, plan: false });
                     }}
-                    icon={<AgentGlyph agent={agent.id} />}
                   />
-                  {agent.models.length > 0 && (
-                    <OptionPicker kind="model" value={model} options={agent.models} onChange={setModelChoice} />
-                  )}
-                  <OptionPicker kind="mode" value={mode} options={agent.modes} onChange={setModeChoice} />
+                  <ModeMenu agent={agent} value={choice.mode} onChange={(mode) => choose({ mode })} />
+                  <PlanToggle agent={agent} value={choice.plan} onChange={(plan) => choose({ plan })} />
                 </>
               )
             }
           />
           {ready && (
-            <Button variant="ghost" size="sm" className="mt-2 text-muted-foreground" onClick={() => void openNative()}>
-              <SquareTerminalIcon />
-              在终端里打开 {agent.title} 的原生界面
-            </Button>
-          )}
-          {node && node.agents.some((a) => a.unavailableReason !== "") && (
-            <ul className="mt-3 space-y-0.5 text-muted-foreground text-xs">
-              {node.agents
-                .filter((a) => a.unavailableReason !== "")
-                .map((a) => (
-                  <li key={a.id}>
-                    {a.title} 不可用：{a.unavailableReason}
-                  </li>
-                ))}
-            </ul>
+            <Hint label="不带所选模型和模式">
+              <Button variant="ghost" size="sm" className="mt-2 text-muted-foreground" onClick={() => void openNative()}>
+                <SquareTerminalIcon />
+                在终端里打开 {agent.title} 的原生界面
+              </Button>
+            </Hint>
           )}
         </div>
       </div>
@@ -159,37 +152,39 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
   );
 }
 
-function Choice({
+/** A place chip over the composer: names the current machine or workspace and lists the others. */
+function Chip({
+  icon,
   label,
   value,
   options,
   onChange,
-  icon,
 }: {
+  icon: ReactNode;
   label: string;
   value: string | undefined;
   options: { id: string; title: string }[];
   onChange: (id: string) => void;
-  icon?: React.ReactNode;
 }) {
+  const current = options.find((o) => o.id === value);
   return (
-    <Select
-      value={value ?? null}
-      onValueChange={(v) => onChange(v as string)}
-      items={options.map((o) => ({ value: o.id, label: o.title }))}
-      disabled={options.length === 0}
-    >
-      <SelectTrigger variant="ghost" size="xs" aria-label={label} className="w-auto min-w-0">
+    <Menu>
+      <MenuTrigger
+        render={<Button variant="ghost" size="chip" className="min-w-0 text-muted-foreground" disabled={options.length === 0} aria-label={label} />}
+      >
         {icon}
-        <SelectValue placeholder={label} />
-      </SelectTrigger>
-      <SelectPopup>
-        {options.map((o) => (
-          <SelectItem key={o.id} value={o.id}>
-            {o.title}
-          </SelectItem>
-        ))}
-      </SelectPopup>
-    </Select>
+        <span className="truncate">{current?.title ?? label}</span>
+        <ChevronDownIcon className="size-3.5" />
+      </MenuTrigger>
+      <MenuPopup align="start">
+        <MenuRadioGroup value={value ?? ""} onValueChange={(id: string) => onChange(id)}>
+          {options.map((o) => (
+            <MenuRadioItem key={o.id} value={o.id}>
+              {o.title}
+            </MenuRadioItem>
+          ))}
+        </MenuRadioGroup>
+      </MenuPopup>
+    </Menu>
   );
 }

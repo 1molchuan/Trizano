@@ -113,5 +113,5 @@ export function TerminalPane({ nodeId, name }: { nodeId: string; name: string })
     };
   }, [nodeId, name]);
 
-  return <div ref={host} className="h-full min-h-0 w-full bg-card" data-terminal={name} />;
+  return <div ref={host} className="h-full min-h-0 w-full bg-background" data-terminal={name} />;
 }

@@ -1,0 +1,43 @@
+import { createContext, use } from "react";
+
+import type { Item } from "@molchuan/proto/node/v1/item";
+import type { Session } from "@molchuan/proto/node/v1/session";
+
+import type { AnswerFn } from "~/components/session/composer/PendingPromptPanel";
+import { nodeApi } from "~/rpc/client";
+import { putSession } from "~/state/sync";
+import { attempt } from "~/state/toast";
+
+export interface TimelineCtx {
+  nodeId: string;
+  session: Session;
+  /** Items by id, to name the tool a prompt gated. */
+  byId: Map<string, Item>;
+  onAnswer: AnswerFn;
+  /** The plan item "按计划执行" applies to: the latest plan of a plan-mode session at rest. */
+  runnablePlan: string | undefined;
+}
+
+export const TimelineContext = createContext({} as TimelineCtx);
+
+export function useTimelineCtx(): TimelineCtx {
+  return use(TimelineContext);
+}
+
+/**
+ * Leaves plan mode, then asks the agent to carry the plan out. The session
+ * out of plan mode no longer offers the plan to run, so it runs once.
+ */
+export async function runPlan({ nodeId, session }: TimelineCtx) {
+  await attempt("无法按计划执行", async () => {
+    const api = nodeApi(nodeId).sessions;
+    putSession(nodeId, (await api.updateSession({ name: session.name, plan: false })).session!);
+    await api.sendMessage({ session: session.name, text: "按这个计划执行" });
+  });
+}
+
+/** The tool call a prompt gated, if the timeline still holds it. */
+export function useGatedTool(toolItem: string) {
+  const tool = useTimelineCtx().byId.get(toolItem)?.body;
+  return tool?.case === "tool" ? tool.value : undefined;
+}

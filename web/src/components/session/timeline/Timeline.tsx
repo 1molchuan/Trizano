@@ -1,0 +1,191 @@
+// After t3code apps/web/src/components/chat/MessagesTimeline.tsx and TimelineOverlays.tsx
+// (MIT, see web/LICENSE-t3code).
+
+import { ArrowDownIcon } from "lucide-react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+
+import type { Agent } from "@molchuan/proto/node/v1/agent";
+import type { Item } from "@molchuan/proto/node/v1/item";
+import { SessionState, type Session } from "@molchuan/proto/node/v1/session";
+
+import { Spinner } from "~/components/ui/spinner";
+import { deriveRows, type Row } from "~/lib/workLog";
+
+import { AnsweredRow } from "./AnsweredRow";
+import { ApprovalRow } from "./ApprovalRow";
+import { AssistantRow } from "./AssistantRow";
+import { runPlan, TimelineContext, useTimelineCtx, type TimelineCtx } from "./context";
+import { NoticeRow } from "./NoticeRow";
+import { PlanCard } from "./PlanCard";
+import { TodosCard } from "./TodosCard";
+import { StoppedRow, TurnFold } from "./TurnFold";
+import { UserRow } from "./UserRow";
+import { WorkGroup } from "./WorkGroup";
+import { WorkingRow } from "./WorkingRow";
+
+/** Within this distance of the end the timeline follows new output. */
+const FOLLOW_PX = 48;
+/** Beyond this distance from the end the "back to bottom" pill shows. */
+const FAR_PX = 200;
+
+export function Timeline(props: {
+  nodeId: string;
+  session: Session;
+  agent: Agent | undefined;
+  items: Item[] | undefined;
+  onAnswer: TimelineCtx["onAnswer"];
+  bottomInset: number;
+}) {
+  const { nodeId, session, items, onAnswer, bottomInset } = props;
+  const scroller = useRef<HTMLDivElement>(null);
+  const pinned = useRef(true);
+  const [far, setFar] = useState(false);
+  const rows = useMemo(() => items && deriveRows(items, session), [items, session]);
+  const runnablePlan = session.plan && session.state !== SessionState.RUNNING ? items?.findLast(isPlan)?.id : undefined;
+  const ctx = useMemo(
+    () => ({ nodeId, session, onAnswer, byId: new Map(items?.map((it) => [it.id, it])), runnablePlan }),
+    [nodeId, session, onAnswer, items, runnablePlan],
+  );
+
+  // Where the view sits against the end: following it, or far enough off for the pill.
+  const measure = (el: HTMLElement) => {
+    const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
+    pinned.current = gap < FOLLOW_PX;
+    setFar(gap > FAR_PX);
+  };
+
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    if (pinned.current) el.scrollTop = el.scrollHeight;
+    measure(el);
+  }, [rows, bottomInset]);
+
+  if (!rows) {
+    return (
+      <div className="flex flex-1 items-center justify-center">
+        <Spinner />
+      </div>
+    );
+  }
+  return (
+    <TimelineContext value={ctx}>
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        <div
+          ref={scroller}
+          className="chat-lane min-h-0 flex-1 overflow-y-auto overscroll-y-contain [mask-image:linear-gradient(to_bottom,transparent,black_1.5rem)] [overflow-anchor:none]"
+          style={{ paddingBottom: bottomInset + 16 }}
+          onScroll={(e) => measure(e.currentTarget)}
+        >
+          <div className="chat-content flex min-w-0 flex-col pt-6">
+            <RowList rows={rows} />
+          </div>
+        </div>
+        {far && (
+          <button
+            type="button"
+            onClick={() => scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" })}
+            className="absolute left-1/2 z-10 inline-flex h-6 -translate-x-1/2 cursor-pointer items-center gap-1.5 rounded-full bg-card px-2.5 text-subtle text-xs shadow-panel-sm"
+            style={{ bottom: bottomInset + 12 }}
+          >
+            {session.attention && (
+              <>
+                <span className="size-1.5 rounded-full bg-info" />
+                需要你的决定 ·
+              </>
+            )}
+            <ArrowDownIcon className="size-3" />
+            回到底部
+          </button>
+        )}
+      </div>
+    </TimelineContext>
+  );
+}
+
+function RowList({ rows }: { rows: Row[] }) {
+  return rows.map((row, i) => (
+    <div key={keyOf(row, i)} className={spacing[row.kind]}>
+      <RowView row={row} />
+    </div>
+  ));
+}
+
+function RowView({ row }: { row: Row }) {
+  const ctx = useTimelineCtx();
+  switch (row.kind) {
+    case "user":
+      return row.item.body.case === "user" && <UserRow text={row.item.body.value.text} time={row.item.createTime} />;
+    case "assistant":
+      return (
+        row.item.body.case === "text" && (
+          <AssistantRow
+            text={row.item.body.value.text}
+            streaming={row.item.body.value.streaming}
+            final={row.final}
+            time={row.item.createTime}
+          />
+        )
+      );
+    case "plan":
+      return (
+        row.item.body.case === "text" && (
+          <PlanCard text={row.item.body.value.text} onRun={row.item.id === ctx.runnablePlan ? () => runPlan(ctx) : undefined} />
+        )
+      );
+    case "work":
+      return <WorkGroup row={row} />;
+    case "approval":
+      return row.item.body.case === "prompt" && <ApprovalRow item={row.item} prompt={row.item.body.value} />;
+    case "answered":
+      return row.item.body.case === "prompt" && <AnsweredRow item={row.item} prompt={row.item.body.value} />;
+    case "todos":
+      return row.item.body.case === "todos" && <TodosCard todos={row.item.body.value.todos} />;
+    case "notice":
+      return row.item.body.case === "notice" && <NoticeRow notice={row.item.body.value} />;
+    case "turn-fold":
+      return (
+        <TurnFold end={row.end} empty={row.rows.length === 0}>
+          <RowList rows={row.rows} />
+        </TurnFold>
+      );
+    case "stopped":
+      return <StoppedRow end={row.end} />;
+    case "working":
+      return <WorkingRow since={row.since} />;
+  }
+}
+
+// A message's hover chrome (time, copy) sits in the flow under it and counts as part of its gap.
+const spacing: Record<Row["kind"], string> = {
+  user: "pb-3",
+  assistant: "pb-4",
+  plan: "pb-4",
+  work: "pb-2",
+  approval: "pb-4",
+  answered: "pb-4",
+  todos: "pb-4",
+  notice: "pb-4",
+  "turn-fold": "pb-5",
+  stopped: "pb-4",
+  working: "pb-1.5",
+};
+
+function keyOf(row: Row, i: number): string {
+  switch (row.kind) {
+    case "work":
+      return `work:${row.id}`;
+    case "turn-fold":
+      return `fold:${row.turn}`;
+    case "stopped":
+    case "working":
+      return `${row.kind}:${i}`;
+    default:
+      return row.item.id;
+  }
+}
+
+function isPlan(it: Item): boolean {
+  return it.body.case === "text" && it.body.value.plan;
+}
+
