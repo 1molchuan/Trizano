@@ -10,6 +10,7 @@
 | [pingdotgg/t3code](https://github.com/pingdotgg/t3code) | `66c4b889e2` | MIT（`LICENSE` 自 `4916dad78e` / 2026-03-05 起）；`TRADEMARK.md` 自 2026-11-23 起 | fork `apps/web`（`v0.0.22`）；provider 抽象、Codex 类型生成思路 | Effect 后端、移动端、relay、Clerk、T3 品牌 |
 | [getpaseo/paseo](https://github.com/getpaseo/paseo) | `6916ceee4` | 许可证有过变更，见下文 | 智能体接口与归一化事件模型、终端二进制帧、持久化思路 | AGPL 窗口内的代码、Expo 客户端 |
 | [stablyai/orca](https://github.com/stablyai/orca) | `aa7691f73aa` | MIT（自 2026-03-28 起） | SSH 引导与不可变安装、stdio bridge、协议版本协商、TUI 智能体配置、ACP dialects | activation journal、fence、迁移层 |
+| [BytePioneer-AI/codex-host](https://github.com/BytePioneer-AI/codex-host) | `695f8c4`（2026-11-29） | 根仓库 **LGPL-3.0**；`apps/web-ui` 基础（DSH）为 MIT | 只借鉴设计：CLI+SKILL 并行编排、`thread watch` 合并唤醒、按需 worktree、零 LLM 16 KB Context Handoff、侧边栏会话树与移动端手势/标签条/终端输入条 | 任何 LGPL 代码、官方 Codex Desktop CDP 劫持、DSH `remote.mux` 胶水层、Android 纯 WebView 壳 |
 | Moshi Go 0.5.50（getmoshi.app） | 二进制 vcs `3d583e5f`（2026-11-27） | 闭源专有 | 只借鉴设计：transcript reducer、mux drivers、网关 API 划分 | 任何代码 |
 
 ## ccd-android（用户的 Claude Desktop 补丁）
@@ -170,6 +171,17 @@
   - `observe` 模式：读 transcript，加每种智能体各自的 reducer。
   - 给 tmux pane 注入提示词。
   - 回答 question 和 plan 的 API 单独成组。
+
+## CodexHost（仅借鉴设计，不取 LGPL-3.0 代码）
+
+- **结构**：Rust 原生启动器（`crates/`）+ Node 共享 Host（`packages/host-runtime`、`protocol-core`、`mapping-store`、`web-server`、`remote-relay`）+ Tauri v2 桌面壳（`apps/desktop-shell`）+ Kotlin 加固 WebView 安卓壳（`apps/android-shell`）+ 源自 DeepSeek Harness 的 React Web UI（`apps/web-ui`，MIT）。
+- **许可证边界**：根仓库为 **LGPL-3.0**（自研编排、Tauri/Android 壳、Web 网关等均在 LGPL 下），仅上游导入的 DSH Web UI 基础为 MIT。本项目坚持只借鉴其架构与交互设计，不复制代码。
+- **核心值得借鉴的设计**：
+  - **多智能体编排**：把子任务跑成真实的一等公民会话，通过向子进程注入 CLI 路径 + 按会话签发的不可伪造 HMAC Token + 托管 `SKILL.md`（不污染各家 MCP 配置、不膨胀每轮上下文），配合显式一次性 `thread watch` 持久化合并唤醒与按需 `--worktree <branch>` 隔离（`<repo>.worktrees/<branch>`，禁用 hooks，失败保留现场）。
+  - **零 LLM 跨智能体 Context Handoff**：16 KB 确定性打包（防注入头 + 原会话回查命令 + 最新 Plan + 第 1 轮锚点 + 倒序最近轮次非对称截断 + 中间省略目录），懒注入并在 UI 回放时按 SHA-256 剥离。
+  - **UI 与移动端工艺**：超椭圆圆角 + 0.5px 细线、单层 SVG `mask` 父子会话树 + 折叠摘要/22px 状态环、左侧悬浮 Turn 刻度导览条、运行中 `ChangesDock` 变更胶囊、划词批注、手机端顶部多会话标签条 + 1:1 跟手左右抽屉 + 移动端终端专用输入条。
+  - **统一用量计量与统计**：区分预填充与纯生成 TPS，离线读取各智能体日志聚合全局 Token / 缓存命中率 / 费用并支持 CSV 导出。
+- **明确不取的部分**：非侵入劫持官方 Codex Desktop 的 CDP/DOM/React Fiber 注入体系、DSH `remote.mux` 8,600+ 行翻译胶水、以及用无后台通知/无指纹的 WebView 壳替代原生 Android 客户端。
 
 ## ACP 生态（截至 2026-11）
 
