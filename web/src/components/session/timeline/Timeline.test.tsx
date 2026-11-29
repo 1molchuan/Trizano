@@ -11,6 +11,7 @@ import {
   ToolKind,
   ToolStatus,
   TurnOutcome,
+  WatchOutcome,
 } from "@molchuan/proto/node/v1/item";
 import { SessionSchema, SessionState } from "@molchuan/proto/node/v1/session";
 
@@ -19,6 +20,13 @@ import { resetSettings, setSetting } from "~/lib/settings";
 import { Timeline } from "./Timeline";
 import { WorkingRow } from "./WorkingRow";
 
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ children, to, params, className }: { children: React.ReactNode; to: string; params?: Record<string, string>; className?: string }) => (
+    <a href={params ? `${to}:${params.node}/${params.session}` : to} className={className}>
+      {children}
+    </a>
+  ),
+}));
 vi.mock("~/rpc/client", () => ({ nodeApi: () => ({ sessions: {} }) }));
 
 type Body = MessageInitShape<typeof ItemSchema>["body"];
@@ -129,5 +137,59 @@ describe("Timeline", () => {
     ];
     expect(render(SessionState.IDLE, items, true)).toContain("按计划执行");
     expect(render(SessionState.IDLE, items, false)).not.toContain("按计划执行");
+  });
+
+  it("renders watch callback pill cards, handoff banner, and turn handoff action", () => {
+    const html = renderToStaticMarkup(
+      <Timeline
+        nodeId="n1"
+        session={create(SessionSchema, {
+          name: "sessions/s2",
+          state: SessionState.IDLE,
+          handoff: {
+            sourceNodeId: "mac",
+            sourceSession: "sessions/s1",
+            sourceAgent: "claude",
+            targetAgent: "codex",
+            cutoffTurn: 3,
+            sourceTotalTurns: 5,
+            includedTurns: 3,
+            omittedTurns: 0,
+            preview: "handoff preview",
+          },
+        })}
+        agent={undefined}
+        items={[
+          item("t1", {
+            case: "user",
+            value: {
+              text: "[molchuan watch] child done",
+              watchCallbacks: [
+                {
+                  nodeId: "vps-89",
+                  session: "sessions/c1",
+                  title: "修复后端接口",
+                  agent: "codex",
+                  outcome: WatchOutcome.COMPLETED,
+                  note: "tests passed",
+                },
+              ],
+            },
+          }),
+          item("t1", { case: "text", value: { text: "已收到回调" } }),
+          item("t1", { case: "turnEnd", value: { outcome: TurnOutcome.COMPLETED, duration: durationFromMs(5_000) } }),
+        ]}
+        onAnswer={async () => true}
+        onHandoff={() => undefined}
+        bottomInset={120}
+      />,
+    );
+    expect(html).toContain("已交接第 3/5 轮上下文");
+    expect(html).toContain("源会话");
+    expect(html).toContain("修复后端接口");
+    expect(html).toContain("已完成");
+    expect(html).toContain("tests passed");
+    expect(html).toContain("打开会话");
+    expect(html).toContain("从第 1 轮交接上下文");
   });
 });

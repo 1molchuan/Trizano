@@ -5,15 +5,19 @@
 import type { SlashCommand } from "@molchuan/proto/node/v1/agent";
 
 /** start is the trigger character's index; end is where its word ends, which may be past the caret. */
-export type Trigger = { kind: "slash" | "mention"; query: string; start: number; end: number };
+export type Trigger = { kind: "slash" | "mention" | "delegate"; query: string; start: number; end: number };
 
 export function detectTrigger(text: string, caret: number): Trigger | null {
   const before = text.slice(0, caret);
   const end = caret + /^\S*/.exec(text.slice(caret))![0].length;
   if (/^\/\S*$/.test(before)) return { kind: "slash", query: before.slice(1), start: 0, end };
-  const word = /(^|\s)@(\S*)$/.exec(before);
-  if (!word) return null;
-  return { kind: "mention", query: word[2]!, start: caret - word[2]!.length - 1, end };
+  const mention = /(^|\s)@(\S*)$/.exec(before);
+  if (mention) return { kind: "mention", query: mention[2]!, start: caret - mention[2]!.length - 1, end };
+  // # or full-width ＃ summons agents & sessions — works directly after CJK characters without a space,
+  // while avoiding URL/identifier fragments like foo#bar or http://x#y.
+  const delegate = /(^|[^a-zA-Z0-9_/.:])[#＃]([^\s]*)$/.exec(before);
+  if (delegate) return { kind: "delegate", query: delegate[2]!, start: caret - delegate[2]!.length - 1, end };
+  return null;
 }
 
 /** Puts insert in place of the trigger's word; a space already after it is not doubled. */

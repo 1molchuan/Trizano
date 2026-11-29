@@ -26,6 +26,18 @@ service SessionService {
   rpc StopTask(StopTaskRequest) returns (StopTaskResponse);
   // The end of a task's output, as the agent keeps it.
   rpc GetTaskOutput(GetTaskOutputRequest) returns (GetTaskOutputResponse);
+  // Packages a session's completed turns deterministically (16 KB cap) for handoff.
+  rpc BuildHandoffContext(BuildHandoffContextRequest) returns (BuildHandoffContextResponse);
+  // Hands off a session's context into a new session on this node.
+  rpc HandoffSession(HandoffSessionRequest) returns (HandoffSessionResponse);
+  // Reads structured turns, latest result, and pending questions for orchestration.
+  rpc ReadSessionSummary(ReadSessionSummaryRequest) returns (ReadSessionSummaryResponse);
+  // Registers a one-shot watch on a session to notify a parent once it ends or needs input.
+  rpc WatchSession(WatchSessionRequest) returns (WatchSessionResponse);
+  // Lists active and recently undeliverable watches on this node.
+  rpc ListWatches(ListWatchesRequest) returns (ListWatchesResponse);
+  // Delivers a watch callback into a local session once idle.
+  rpc DeliverWatchNotice(DeliverWatchNoticeRequest) returns (DeliverWatchNoticeResponse);
 }
 
 message Session {
@@ -59,6 +71,37 @@ message Session {
   bool pinned = 17;
   // Set while the session is archived: kept, but out of the session lists.
   google.protobuf.Timestamp archive_time = 18;
+  // Set when this session was delegated by another session.
+  SessionParent parent = 19;
+  // Absolute path on the node when isolated in a git worktree.
+  string worktree_path = 20;
+  // Branch name of the git worktree, if any.
+  string worktree_branch = 21;
+  // Set when this session was created by handing off context from another session.
+  SessionHandoff handoff = 22;
+}
+
+message SessionParent {
+  string node_id = 1;
+  // Resource name of the parent session ("sessions/{id}").
+  string session = 2;
+  // Cross-node hop count from the root session (0 = same node, 1 = remote peer).
+  int32 hop_count = 3;
+}
+
+message SessionHandoff {
+  string source_node_id = 1;
+  string source_session = 2;
+  string source_agent = 3;
+  string source_model = 4;
+  string target_agent = 5;
+  string target_model = 6;
+  int32 source_total_turns = 7;
+  int32 cutoff_turn = 8;
+  int32 included_turns = 9;
+  int32 omitted_turns = 10;
+  string preview = 11;
+  google.protobuf.Timestamp create_time = 12;
 }
 
 message ContextUsage {
@@ -134,6 +177,18 @@ message CreateSessionRequest {
   bool plan = 7;
   // Attachment ids uploaded through POST /attachments, sent with text.
   repeated string attachments = 8;
+  // Explicit session title (overrides first-message title).
+  string title = 9;
+  // Parent linkage when delegated from another session.
+  SessionParent parent = 10;
+  // Optional git worktree branch to isolate this session in <repo>.worktrees/<branch>.
+  string worktree_branch = 11;
+  // Optional git ref to base the worktree branch on (defaults to HEAD).
+  string worktree_base = 12;
+  // Handoff metadata when created from another session.
+  SessionHandoff handoff = 13;
+  // Context lazily prepended to the first non-slash user message (stripped on replay).
+  string pending_context = 14;
 }
 
 message CreateSessionResponse {
@@ -268,4 +323,124 @@ message GetTaskOutputRequest {
 message GetTaskOutputResponse {
   // Escape sequences included; clients show it as terminal output.
   string text = 1;
+}
+
+message BuildHandoffContextRequest {
+  string session = 1;
+  // Optional 1-based completed turn cutoff; 0 uses the latest completed turn.
+  int32 cutoff_turn = 2;
+  // Node id of this source node (for back-reference commands).
+  string source_node_id = 3;
+  string target_agent = 4;
+  string target_model = 5;
+}
+
+message BuildHandoffContextResponse {
+  string context_text = 1;
+  SessionHandoff handoff = 2;
+  string source_workspace = 3;
+}
+
+message HandoffSessionRequest {
+  string source_session = 1;
+  int32 cutoff_turn = 2;
+  string target_workspace = 3;
+  string target_agent = 4;
+  string target_model = 5;
+  string target_mode = 6;
+  map<string, string> target_options = 7;
+}
+
+message HandoffSessionResponse {
+  Session session = 1;
+}
+
+message ReadSessionSummaryRequest {
+  string session = 1;
+  // 1-based inclusive turn range for messages view; 0 defaults to latest 10 turns.
+  int32 from_turn = 2;
+  int32 to_turn = 3;
+  // When true, return turns in messages view; when false, return latest result only.
+  bool include_messages = 4;
+}
+
+message ReadSessionSummaryResponse {
+  Session session = 1;
+  int32 total_turns = 2;
+  string latest_result = 3;
+  repeated TurnSummary turns = 4;
+  repeated PendingQuestionSummary pending_questions = 5;
+}
+
+message TurnSummary {
+  int32 index = 1;
+  string turn_id = 2;
+  TurnOutcome outcome = 3;
+  string user_text = 4;
+  string assistant_text = 5;
+  repeated string activities = 6;
+}
+
+message PendingQuestionSummary {
+  string item_id = 1;
+  string title = 2;
+  string body = 3;
+  repeated PromptQuestion questions = 4;
+  repeated PromptOption options = 5;
+}
+
+message WatchSessionRequest {
+  // Session on this node to watch ("sessions/{id}").
+  string session = 1;
+  // Target session to notify when the watched session finishes or needs input.
+  string notify_node_id = 2;
+  string notify_session = 3;
+  // Optional note included in the watch callback.
+  string note = 4;
+}
+
+enum WatchRegistrationState {
+  WATCH_REGISTRATION_STATE_UNSPECIFIED = 0;
+  WATCH_REGISTRATION_STATE_WATCHING = 1;
+  WATCH_REGISTRATION_STATE_ALREADY_TERMINAL = 2;
+  WATCH_REGISTRATION_STATE_ALREADY_NEEDS_INPUT = 3;
+}
+
+message WatchSessionResponse {
+  string watch_id = 1;
+  WatchRegistrationState state = 2;
+  WatchOutcome outcome = 3;
+  repeated PendingQuestionSummary pending_questions = 4;
+}
+
+message SessionWatch {
+  string id = 1;
+  string session = 2;
+  string notify_node_id = 3;
+  string notify_session = 4;
+  string note = 5;
+  string status = 6;
+  WatchOutcome outcome = 7;
+  string last_error = 8;
+  google.protobuf.Timestamp create_time = 9;
+  google.protobuf.Timestamp update_time = 10;
+}
+
+message ListWatchesRequest {
+  // Optional filter by notify_session.
+  string notify_session = 1;
+}
+
+message ListWatchesResponse {
+  repeated SessionWatch watches = 1;
+}
+
+message DeliverWatchNoticeRequest {
+  string session = 1;
+  repeated WatchCallback callbacks = 2;
+}
+
+message DeliverWatchNoticeResponse {
+  // True if queued/busy and caller should retry later.
+  bool busy = 1;
 }

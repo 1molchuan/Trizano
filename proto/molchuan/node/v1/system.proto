@@ -16,6 +16,10 @@ service SystemService {
   // Replaces the settings. Agents whose command changed are probed again;
   // sessions already running keep their process until it restarts.
   rpc UpdateSettings(UpdateSettingsRequest) returns (UpdateSettingsResponse);
+  // Opens a persistent bidirectional control bridge from the hub to the node.
+  // The hub sends an initial hello announcing the node's hub id, and replies to
+  // cross-node orchestration calls initiated by sessions running on this node.
+  rpc OpenControlBridge(stream OpenControlBridgeRequest) returns (stream OpenControlBridgeResponse);
 }
 
 message GetInfoRequest {}
@@ -53,6 +57,10 @@ message AgentSettings {
   // The executable to run instead of the agent's usual command, e.g.
   // "/opt/homebrew/bin/claude" past a wrapper script. Empty for the usual one.
   string command = 2;
+  // Default model when delegated a child session. Empty uses the agent's default.
+  string delegation_model = 3;
+  // Default permission mode when delegated. Empty maps from the parent session's posture.
+  string delegation_mode = 4;
 }
 
 message GetSettingsRequest {}
@@ -67,4 +75,30 @@ message UpdateSettingsRequest {
 
 message UpdateSettingsResponse {
   NodeSettings settings = 1;
+}
+
+message OpenControlBridgeRequest {
+  oneof kind {
+    // First message from the hub identifying this node's id on the hub.
+    BridgeHello hello = 1;
+    // Reply to a node-initiated cross-node call.
+    BridgeReply reply = 2;
+  }
+}
+
+message BridgeHello {
+  string node_id = 1;
+}
+
+message BridgeReply {
+  string call_id = 1;
+  bytes payload = 2;
+  string error_code = 3;
+  string error_message = 4;
+}
+
+message OpenControlBridgeResponse {
+  string call_id = 1;
+  string method = 2;
+  bytes payload = 3;
 }

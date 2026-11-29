@@ -1,31 +1,61 @@
 import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 import { NodeFolder } from "~/components/sidebar/NodeFolder";
+import { SessionRow } from "~/components/sidebar/SessionRow";
 import { SessionShelves } from "~/components/sidebar/SessionShelves";
 import { SidebarFooter } from "~/components/sidebar/SidebarFooter";
 import { SidebarHeader } from "~/components/sidebar/SidebarHeader";
 import { SidebarSearch } from "~/components/sidebar/SidebarSearch";
-import { sidebarOrder } from "~/components/sidebar/model";
+import { activitySessions, buildDelegationIndex, sidebarOrder } from "~/components/sidebar/model";
 import { sidebarView, useSidebarView } from "~/components/sidebar/view";
 import { SidebarContent, useSidebar } from "~/components/ui/sidebar";
 import { useCommand } from "~/lib/keybindings";
-import { getSetting } from "~/lib/settings";
+import { isUnseenCompletion } from "~/lib/seen";
+import { getSetting, useSetting } from "~/lib/settings";
 import { sessionIdOf, useAppStore } from "~/state/store";
 
 export function AppSidebar() {
+  const nodes = useAppStore((s) => s.nodes);
   const nodeOrder = useAppStore((s) => s.nodeOrder);
+  const sort = useSetting("sessionSort");
   const query = useSidebarView((s) => s.query);
+  const activityOnly = useSidebarView((s) => s.activityOnly);
+  const trimmed = query.trim();
+
+  const delegation = useMemo(() => buildDelegationIndex(nodes, nodeOrder, sort), [nodes, nodeOrder, sort]);
+  const active = useMemo(() => activitySessions(nodes, nodeOrder, trimmed, isUnseenCompletion), [nodes, nodeOrder, trimmed]);
+
   useAwayOnNavigate();
   return (
     <>
       <SidebarHeader />
-      <SidebarSearch value={query} onChange={sidebarView.search} />
+      <SidebarSearch value={query} onChange={sidebarView.search} activityCount={active.length} hasTree={delegation.nested.size > 0} />
       <SidebarContent className="gap-4 px-2 pt-1 pb-2">
-        <SessionShelves query={query.trim()} />
-        {nodeOrder.map((id) => (
-          <NodeFolder key={id} nodeId={id} query={query.trim()} />
-        ))}
+        {activityOnly ? (
+          <section className="flex flex-col gap-0.5" aria-label="活跃与待处理会话">
+            <h2 className="flex h-8 items-center justify-between px-(--sidebar-row-content-inset) font-medium text-muted-foreground text-xs uppercase tracking-wide">
+              <span>活跃与待处理</span>
+              <span className="tabular-nums">{active.length}</span>
+            </h2>
+            {active.length === 0 ? (
+              <p className="px-(--sidebar-row-content-inset) py-4 text-center text-muted-foreground text-xs">暂无运行中或待处理的会话</p>
+            ) : (
+              <ul className="flex flex-col gap-px">
+                {active.map((p) => (
+                  <SessionRow key={`${p.nodeId}/${p.session.name}`} nodeId={p.nodeId} session={p.session} place />
+                ))}
+              </ul>
+            )}
+          </section>
+        ) : (
+          <>
+            <SessionShelves query={trimmed} />
+            {nodeOrder.map((id) => (
+              <NodeFolder key={id} nodeId={id} query={trimmed} delegation={delegation} />
+            ))}
+          </>
+        )}
       </SidebarContent>
       <SidebarFooter />
     </>

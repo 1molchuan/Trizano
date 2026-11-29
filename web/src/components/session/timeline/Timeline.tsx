@@ -18,6 +18,7 @@ import { AnsweredRow } from "./AnsweredRow";
 import { ApprovalRow } from "./ApprovalRow";
 import { AssistantRow } from "./AssistantRow";
 import { runPlan, TimelineContext, useTimelineCtx, type TimelineCtx } from "./context";
+import { HandoffBanner } from "./HandoffBanner";
 import { NoticeRow } from "./NoticeRow";
 import { PlanCard } from "./PlanCard";
 import { TodosCard } from "./TodosCard";
@@ -37,9 +38,10 @@ export function Timeline(props: {
   agent: Agent | undefined;
   items: Item[] | undefined;
   onAnswer: TimelineCtx["onAnswer"];
+  onHandoff?: (cutoffTurn?: number) => void;
   bottomInset: number;
 }) {
-  const { nodeId, session, items, onAnswer, bottomInset } = props;
+  const { nodeId, session, items, onAnswer, onHandoff, bottomInset } = props;
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const [far, setFar] = useState(false);
@@ -48,10 +50,19 @@ export function Timeline(props: {
     () => items && deriveRows(showReasoning ? items : items.filter((it) => it.body.case !== "reasoning"), session),
     [items, session, showReasoning],
   );
+  const turnIndices = useMemo(() => {
+    const map = new Map<string, number>();
+    let n = 0;
+    for (const it of items ?? []) {
+      const tid = it.turn || it.id;
+      if (!map.has(tid)) map.set(tid, ++n);
+    }
+    return map;
+  }, [items]);
   const runnablePlan = session.plan && session.state !== SessionState.RUNNING ? items?.findLast(isPlan)?.id : undefined;
   const ctx = useMemo(
-    () => ({ nodeId, session, onAnswer, byId: new Map(items?.map((it) => [it.id, it])), runnablePlan }),
-    [nodeId, session, onAnswer, items, runnablePlan],
+    () => ({ nodeId, session, onAnswer, onHandoff, byId: new Map(items?.map((it) => [it.id, it])), runnablePlan }),
+    [nodeId, session, onAnswer, onHandoff, items, runnablePlan],
   );
 
   // Where the view sits against the end: following it, or far enough off for the pill.
@@ -85,7 +96,8 @@ export function Timeline(props: {
           onScroll={(e) => measure(e.currentTarget)}
         >
           <div className="chat-content flex min-w-0 flex-col pt-6">
-            <RowList rows={rows} />
+            {session.handoff && <HandoffBanner nodeId={nodeId} handoff={session.handoff} />}
+            <RowList rows={rows} turnIndices={turnIndices} />
           </div>
         </div>
         {far && (
@@ -110,15 +122,15 @@ export function Timeline(props: {
   );
 }
 
-function RowList({ rows }: { rows: Row[] }) {
+function RowList({ rows, turnIndices }: { rows: Row[]; turnIndices: Map<string, number> }) {
   return rows.map((row, i) => (
     <div key={keyOf(row, i)} className={spacing[row.kind]} data-item-id={itemIdOf(row)}>
-      <RowView row={row} />
+      <RowView row={row} turnIndices={turnIndices} />
     </div>
   ));
 }
 
-function RowView({ row }: { row: Row }) {
+function RowView({ row, turnIndices }: { row: Row; turnIndices: Map<string, number> }) {
   const ctx = useTimelineCtx();
   switch (row.kind) {
     case "user":
@@ -128,6 +140,7 @@ function RowView({ row }: { row: Row }) {
             nodeId={ctx.nodeId}
             text={row.item.body.value.text}
             attachments={row.item.body.value.attachments}
+            watchCallbacks={row.item.body.value.watchCallbacks}
             time={row.item.createTime}
           />
         )
@@ -161,8 +174,8 @@ function RowView({ row }: { row: Row }) {
       return row.item.body.case === "notice" && <NoticeRow notice={row.item.body.value} />;
     case "turn-fold":
       return (
-        <TurnFold end={row.end} empty={row.rows.length === 0}>
-          <RowList rows={row.rows} />
+        <TurnFold end={row.end} empty={row.rows.length === 0} turnIndex={turnIndices.get(row.turn)}>
+          <RowList rows={row.rows} turnIndices={turnIndices} />
         </TurnFold>
       );
     case "stopped":

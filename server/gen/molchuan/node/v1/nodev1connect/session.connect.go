@@ -53,6 +53,23 @@ const (
 	// SessionServiceGetTaskOutputProcedure is the procedure name of the SessionService's GetTaskOutput
 	// RPC.
 	SessionServiceGetTaskOutputProcedure = "/molchuan.node.v1.SessionService/GetTaskOutput"
+	// SessionServiceBuildHandoffContextProcedure is the procedure name of the SessionService's
+	// BuildHandoffContext RPC.
+	SessionServiceBuildHandoffContextProcedure = "/molchuan.node.v1.SessionService/BuildHandoffContext"
+	// SessionServiceHandoffSessionProcedure is the procedure name of the SessionService's
+	// HandoffSession RPC.
+	SessionServiceHandoffSessionProcedure = "/molchuan.node.v1.SessionService/HandoffSession"
+	// SessionServiceReadSessionSummaryProcedure is the procedure name of the SessionService's
+	// ReadSessionSummary RPC.
+	SessionServiceReadSessionSummaryProcedure = "/molchuan.node.v1.SessionService/ReadSessionSummary"
+	// SessionServiceWatchSessionProcedure is the procedure name of the SessionService's WatchSession
+	// RPC.
+	SessionServiceWatchSessionProcedure = "/molchuan.node.v1.SessionService/WatchSession"
+	// SessionServiceListWatchesProcedure is the procedure name of the SessionService's ListWatches RPC.
+	SessionServiceListWatchesProcedure = "/molchuan.node.v1.SessionService/ListWatches"
+	// SessionServiceDeliverWatchNoticeProcedure is the procedure name of the SessionService's
+	// DeliverWatchNotice RPC.
+	SessionServiceDeliverWatchNoticeProcedure = "/molchuan.node.v1.SessionService/DeliverWatchNotice"
 )
 
 var (
@@ -133,6 +150,48 @@ var (
 			Procedure:  SessionServiceGetTaskOutputProcedure,
 		}
 	})
+	sessionServiceBuildHandoffContextSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_session_proto.Services().ByName("SessionService").Methods().ByName("BuildHandoffContext"),
+			Procedure:  SessionServiceBuildHandoffContextProcedure,
+		}
+	})
+	sessionServiceHandoffSessionSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_session_proto.Services().ByName("SessionService").Methods().ByName("HandoffSession"),
+			Procedure:  SessionServiceHandoffSessionProcedure,
+		}
+	})
+	sessionServiceReadSessionSummarySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_session_proto.Services().ByName("SessionService").Methods().ByName("ReadSessionSummary"),
+			Procedure:  SessionServiceReadSessionSummaryProcedure,
+		}
+	})
+	sessionServiceWatchSessionSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_session_proto.Services().ByName("SessionService").Methods().ByName("WatchSession"),
+			Procedure:  SessionServiceWatchSessionProcedure,
+		}
+	})
+	sessionServiceListWatchesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_session_proto.Services().ByName("SessionService").Methods().ByName("ListWatches"),
+			Procedure:  SessionServiceListWatchesProcedure,
+		}
+	})
+	sessionServiceDeliverWatchNoticeSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_session_proto.Services().ByName("SessionService").Methods().ByName("DeliverWatchNotice"),
+			Procedure:  SessionServiceDeliverWatchNoticeProcedure,
+		}
+	})
 )
 
 // SessionServiceClient is a client for the molchuan.node.v1.SessionService service.
@@ -152,6 +211,18 @@ type SessionServiceClient interface {
 	StopTask(context.Context, *v1.StopTaskRequest) (*v1.StopTaskResponse, error)
 	// The end of a task's output, as the agent keeps it.
 	GetTaskOutput(context.Context, *v1.GetTaskOutputRequest) (*v1.GetTaskOutputResponse, error)
+	// Packages a session's completed turns deterministically (16 KB cap) for handoff.
+	BuildHandoffContext(context.Context, *v1.BuildHandoffContextRequest) (*v1.BuildHandoffContextResponse, error)
+	// Hands off a session's context into a new session on this node.
+	HandoffSession(context.Context, *v1.HandoffSessionRequest) (*v1.HandoffSessionResponse, error)
+	// Reads structured turns, latest result, and pending questions for orchestration.
+	ReadSessionSummary(context.Context, *v1.ReadSessionSummaryRequest) (*v1.ReadSessionSummaryResponse, error)
+	// Registers a one-shot watch on a session to notify a parent once it ends or needs input.
+	WatchSession(context.Context, *v1.WatchSessionRequest) (*v1.WatchSessionResponse, error)
+	// Lists active and recently undeliverable watches on this node.
+	ListWatches(context.Context, *v1.ListWatchesRequest) (*v1.ListWatchesResponse, error)
+	// Delivers a watch callback into a local session once idle.
+	DeliverWatchNotice(context.Context, *v1.DeliverWatchNoticeRequest) (*v1.DeliverWatchNoticeResponse, error)
 }
 
 // NewSessionServiceClient constructs a client for the molchuan.node.v1.SessionService service.
@@ -177,6 +248,18 @@ type SessionServiceHandler interface {
 	StopTask(context.Context, *v1.StopTaskRequest) (*v1.StopTaskResponse, error)
 	// The end of a task's output, as the agent keeps it.
 	GetTaskOutput(context.Context, *v1.GetTaskOutputRequest) (*v1.GetTaskOutputResponse, error)
+	// Packages a session's completed turns deterministically (16 KB cap) for handoff.
+	BuildHandoffContext(context.Context, *v1.BuildHandoffContextRequest) (*v1.BuildHandoffContextResponse, error)
+	// Hands off a session's context into a new session on this node.
+	HandoffSession(context.Context, *v1.HandoffSessionRequest) (*v1.HandoffSessionResponse, error)
+	// Reads structured turns, latest result, and pending questions for orchestration.
+	ReadSessionSummary(context.Context, *v1.ReadSessionSummaryRequest) (*v1.ReadSessionSummaryResponse, error)
+	// Registers a one-shot watch on a session to notify a parent once it ends or needs input.
+	WatchSession(context.Context, *v1.WatchSessionRequest) (*v1.WatchSessionResponse, error)
+	// Lists active and recently undeliverable watches on this node.
+	ListWatches(context.Context, *v1.ListWatchesRequest) (*v1.ListWatchesResponse, error)
+	// Delivers a watch callback into a local session once idle.
+	DeliverWatchNotice(context.Context, *v1.DeliverWatchNoticeRequest) (*v1.DeliverWatchNoticeResponse, error)
 }
 
 // RegisterSessionServiceHandler registers svc as the molchuan.node.v1.SessionService implementation
@@ -195,6 +278,12 @@ func RegisterSessionServiceHandler(server *connect.Server, svc SessionServiceHan
 		connect.Method{Spec: sessionServiceListTasksSpec(), Handler: adapter.listTasks},
 		connect.Method{Spec: sessionServiceStopTaskSpec(), Handler: adapter.stopTask},
 		connect.Method{Spec: sessionServiceGetTaskOutputSpec(), Handler: adapter.getTaskOutput},
+		connect.Method{Spec: sessionServiceBuildHandoffContextSpec(), Handler: adapter.buildHandoffContext},
+		connect.Method{Spec: sessionServiceHandoffSessionSpec(), Handler: adapter.handoffSession},
+		connect.Method{Spec: sessionServiceReadSessionSummarySpec(), Handler: adapter.readSessionSummary},
+		connect.Method{Spec: sessionServiceWatchSessionSpec(), Handler: adapter.watchSession},
+		connect.Method{Spec: sessionServiceListWatchesSpec(), Handler: adapter.listWatches},
+		connect.Method{Spec: sessionServiceDeliverWatchNoticeSpec(), Handler: adapter.deliverWatchNotice},
 	)
 }
 
@@ -243,6 +332,30 @@ func (UnimplementedSessionServiceHandler) StopTask(context.Context, *v1.StopTask
 
 func (UnimplementedSessionServiceHandler) GetTaskOutput(context.Context, *v1.GetTaskOutputRequest) (*v1.GetTaskOutputResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SessionService.GetTaskOutput is not implemented")
+}
+
+func (UnimplementedSessionServiceHandler) BuildHandoffContext(context.Context, *v1.BuildHandoffContextRequest) (*v1.BuildHandoffContextResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SessionService.BuildHandoffContext is not implemented")
+}
+
+func (UnimplementedSessionServiceHandler) HandoffSession(context.Context, *v1.HandoffSessionRequest) (*v1.HandoffSessionResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SessionService.HandoffSession is not implemented")
+}
+
+func (UnimplementedSessionServiceHandler) ReadSessionSummary(context.Context, *v1.ReadSessionSummaryRequest) (*v1.ReadSessionSummaryResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SessionService.ReadSessionSummary is not implemented")
+}
+
+func (UnimplementedSessionServiceHandler) WatchSession(context.Context, *v1.WatchSessionRequest) (*v1.WatchSessionResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SessionService.WatchSession is not implemented")
+}
+
+func (UnimplementedSessionServiceHandler) ListWatches(context.Context, *v1.ListWatchesRequest) (*v1.ListWatchesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SessionService.ListWatches is not implemented")
+}
+
+func (UnimplementedSessionServiceHandler) DeliverWatchNotice(context.Context, *v1.DeliverWatchNoticeRequest) (*v1.DeliverWatchNoticeResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SessionService.DeliverWatchNotice is not implemented")
 }
 
 type sessionServiceClient struct {
@@ -332,6 +445,54 @@ func (c *sessionServiceClient) StopTask(ctx context.Context, req *v1.StopTaskReq
 func (c *sessionServiceClient) GetTaskOutput(ctx context.Context, req *v1.GetTaskOutputRequest) (*v1.GetTaskOutputResponse, error) {
 	var res v1.GetTaskOutputResponse
 	if err := c.client.CallUnary(ctx, sessionServiceGetTaskOutputSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sessionServiceClient) BuildHandoffContext(ctx context.Context, req *v1.BuildHandoffContextRequest) (*v1.BuildHandoffContextResponse, error) {
+	var res v1.BuildHandoffContextResponse
+	if err := c.client.CallUnary(ctx, sessionServiceBuildHandoffContextSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sessionServiceClient) HandoffSession(ctx context.Context, req *v1.HandoffSessionRequest) (*v1.HandoffSessionResponse, error) {
+	var res v1.HandoffSessionResponse
+	if err := c.client.CallUnary(ctx, sessionServiceHandoffSessionSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sessionServiceClient) ReadSessionSummary(ctx context.Context, req *v1.ReadSessionSummaryRequest) (*v1.ReadSessionSummaryResponse, error) {
+	var res v1.ReadSessionSummaryResponse
+	if err := c.client.CallUnary(ctx, sessionServiceReadSessionSummarySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sessionServiceClient) WatchSession(ctx context.Context, req *v1.WatchSessionRequest) (*v1.WatchSessionResponse, error) {
+	var res v1.WatchSessionResponse
+	if err := c.client.CallUnary(ctx, sessionServiceWatchSessionSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sessionServiceClient) ListWatches(ctx context.Context, req *v1.ListWatchesRequest) (*v1.ListWatchesResponse, error) {
+	var res v1.ListWatchesResponse
+	if err := c.client.CallUnary(ctx, sessionServiceListWatchesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sessionServiceClient) DeliverWatchNotice(ctx context.Context, req *v1.DeliverWatchNoticeRequest) (*v1.DeliverWatchNoticeResponse, error) {
+	var res v1.DeliverWatchNoticeResponse
+	if err := c.client.CallUnary(ctx, sessionServiceDeliverWatchNoticeSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -465,6 +626,78 @@ func (h sessionServiceHandler) getTaskOutput(ctx context.Context, _ connect.Spec
 		return err
 	}
 	res, err := h.svc.GetTaskOutput(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sessionServiceHandler) buildHandoffContext(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.BuildHandoffContextRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.BuildHandoffContext(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sessionServiceHandler) handoffSession(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.HandoffSessionRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.HandoffSession(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sessionServiceHandler) readSessionSummary(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ReadSessionSummaryRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ReadSessionSummary(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sessionServiceHandler) watchSession(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.WatchSessionRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.WatchSession(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sessionServiceHandler) listWatches(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListWatchesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListWatches(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sessionServiceHandler) deliverWatchNotice(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DeliverWatchNoticeRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DeliverWatchNotice(ctx, &req)
 	if err != nil {
 		return err
 	}

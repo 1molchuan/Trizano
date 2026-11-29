@@ -21,6 +21,7 @@ import (
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/internal/ids"
 	"github.com/1molchuan/1molchuan-code/server/node/driver"
+	"github.com/1molchuan/1molchuan-code/server/node/git"
 	"github.com/1molchuan/1molchuan-code/server/node/store"
 )
 
@@ -34,12 +35,19 @@ type Attachments interface {
 	Resolve(id string) (driver.Attachment, error)
 }
 
+type delegationDefault struct {
+	model string
+	mode  string
+}
+
 type Manager struct {
 	store       *store.Store
 	publish     func(*nodev1.Event)
 	workspaces  Workspaces
 	attachments Attachments
 	order       []string
+	tokens      *TokenIssuer
+	watches     *watchManager
 
 	// probeCtx ends the probes in flight when the manager closes.
 	probeCtx   context.Context
@@ -52,6 +60,8 @@ type Manager struct {
 	drivers map[string]driver.Driver
 	// disabled holds the agents the settings turned off, by id.
 	disabled map[string]bool
+	// delegationDefaults holds per-agent default model/mode overrides for delegated sessions.
+	delegationDefaults map[string]delegationDefault
 	// installed holds each agent as its driver's Agent describes it, by id.
 	installed map[string]*nodev1.Agent
 	// agents are what clients are offered: installed, with the catalog and
@@ -61,6 +71,12 @@ type Manager struct {
 	// catalogs holds what each agent offered, as probed or told in a
 	// conversation, by agent id.
 	catalogs map[string]store.StoredCatalog
+
+	// Orchestration wiring set by the node daemon & hub control bridge.
+	localNodeID string
+	cliPath     string
+	socketPath  string
+	remoteWatch WatchDeliverer
 }
 
 const catalogMaxAge = time.Hour
@@ -91,20 +107,23 @@ func NewManager(ctx context.Context, st *store.Store, publish func(*nodev1.Event
 	}
 	probeCtx, stopProbes := context.WithCancel(context.Background())
 	m := &Manager{
-		store:       st,
-		publish:     publish,
-		workspaces:  ws,
-		attachments: att,
-		order:       order,
-		probeCtx:   probeCtx,
-		stopProbes: stopProbes,
-		drivers:    maps.Clone(drivers),
-		disabled:   disabledOf(settings),
-		installed:  make(map[string]*nodev1.Agent),
-		agents:     make(map[string]*nodev1.Agent),
-		sessions:   make(map[string]*Session),
-		catalogs:   catalogs,
+		store:              st,
+		publish:            publish,
+		workspaces:         ws,
+		attachments:        att,
+		order:              order,
+		tokens:             NewTokenIssuer(),
+		probeCtx:           probeCtx,
+		stopProbes:         stopProbes,
+		drivers:            maps.Clone(drivers),
+		disabled:           disabledOf(settings),
+		delegationDefaults: delegationDefaultsOf(settings),
+		installed:          make(map[string]*nodev1.Agent),
+		agents:             make(map[string]*nodev1.Agent),
+		sessions:           make(map[string]*Session),
+		catalogs:           catalogs,
 	}
+	m.watches = newWatchManager(m)
 	m.RefreshAgents(ctx, false)
 	if err := m.load(); err != nil {
 		m.Close()
@@ -121,13 +140,27 @@ func disabledOf(settings *nodev1.NodeSettings) map[string]bool {
 	return disabled
 }
 
-// load starts the stored sessions with their timelines and tasks.
+func delegationDefaultsOf(settings *nodev1.NodeSettings) map[string]delegationDefault {
+	out := make(map[string]delegationDefault)
+	for id, a := range settings.Agents {
+		if a.DelegationModel != "" || a.DelegationMode != "" {
+			out[id] = delegationDefault{model: a.DelegationModel, mode: a.DelegationMode}
+		}
+	}
+	return out
+}
+
+// load starts the stored sessions with their timelines, tasks and watches.
 func (m *Manager) load() error {
 	stored, err := m.store.Sessions()
 	if err != nil {
 		return err
 	}
 	storedTasks, err := m.store.Tasks()
+	if err != nil {
+		return err
+	}
+	storedWatches, err := m.store.Watches()
 	if err != nil {
 		return err
 	}
@@ -142,11 +175,12 @@ func (m *Manager) load() error {
 			return err
 		}
 		upgrade(s.Session)
-		sess := newSession(m, s.Session, s.Handle, items, tasks[id])
+		sess := newSession(m, s.Session, s.Handle, s.PendingContext, items, tasks[id])
 		sess.recover()
 		m.sessions[sess.id] = sess
 		go sess.run()
 	}
+	m.watches.start(storedWatches)
 	return nil
 }
 
@@ -236,6 +270,101 @@ func (m *Manager) SetDisabled(disabled map[string]bool) {
 		m.offer(id, false)
 	}
 	m.publishAgents()
+}
+
+// ApplySettings updates disabled agents and per-agent delegation defaults.
+func (m *Manager) ApplySettings(settings *nodev1.NodeSettings) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.disabled = disabledOf(settings)
+	m.delegationDefaults = delegationDefaultsOf(settings)
+	for _, id := range m.order {
+		m.offer(id, false)
+	}
+	m.publishAgents()
+}
+
+// SetLocalNodeID records this node's hub id once the hub connects.
+func (m *Manager) SetLocalNodeID(id string) {
+	m.mu.Lock()
+	m.localNodeID = id
+	m.mu.Unlock()
+}
+
+func (m *Manager) LocalNodeID() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.localNodeID
+}
+
+// SetCLIEnv configures the environment variables injected into agent
+// subprocesses so they can invoke `molchuan-node delegate/thread`.
+func (m *Manager) SetCLIEnv(cliPath, socketPath string) {
+	m.mu.Lock()
+	m.cliPath, m.socketPath = cliPath, socketPath
+	m.mu.Unlock()
+}
+
+// SetRemoteWatchDeliverer sets the hub bridge callback for cross-node watch delivery.
+func (m *Manager) SetRemoteWatchDeliverer(fn WatchDeliverer) {
+	m.mu.Lock()
+	m.remoteWatch = fn
+	m.mu.Unlock()
+}
+
+func (m *Manager) deliverRemoteWatch(ctx context.Context, nodeID, sessionName string, callbacks []*nodev1.WatchCallback) (bool, error) {
+	m.mu.Lock()
+	fn := m.remoteWatch
+	m.mu.Unlock()
+	if fn == nil {
+		return true, connect.NewError(connect.CodeUnavailable, "节点尚未连上 hub 控制桥")
+	}
+	return fn(ctx, nodeID, sessionName, callbacks)
+}
+
+func (m *Manager) sessionEnv(sessionName string, hopCount int) []string {
+	m.mu.Lock()
+	cliPath, socketPath, localID := m.cliPath, m.socketPath, m.localNodeID
+	m.mu.Unlock()
+	if cliPath == "" || socketPath == "" {
+		return nil
+	}
+	env := []string{
+		"MOLCHUAN_CLI=" + cliPath,
+		"MOLCHUAN_SOCKET=" + socketPath,
+		"MOLCHUAN_SESSION=" + sessionName,
+		"MOLCHUAN_SESSION_TOKEN=" + m.tokens.Issue(sessionName, hopCount),
+	}
+	if localID != "" {
+		env = append(env, "MOLCHUAN_NODE="+localID)
+	}
+	return env
+}
+
+// VerifyToken verifies a session-scoped orchestration token.
+func (m *Manager) VerifyToken(token string) (CallerClaims, bool) {
+	return m.tokens.Verify(token)
+}
+
+// KnownAgents returns the ids of enabled agents on this node.
+func (m *Manager) KnownAgents() map[string]bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make(map[string]bool, len(m.agents))
+	for id, a := range m.agents {
+		if a.UnavailableReason == "" {
+			out[id] = true
+		}
+	}
+	return out
+}
+
+// DelegationDefault returns the configured delegation default model and mode for agentID.
+func (m *Manager) DelegationDefault(agentID string) (model, mode string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d := m.delegationDefaults[agentID]
+	return d.model, d.mode
 }
 
 // Reprobe asks the agent's CLI again, in the background, what it is and
@@ -468,7 +597,8 @@ func (m *Manager) Get(name string) (*Session, error) {
 }
 
 func (m *Manager) Create(ctx context.Context, req *nodev1.CreateSessionRequest) (*nodev1.Session, error) {
-	if _, err := m.workspaces.Path(req.Workspace); err != nil {
+	wsPath, err := m.workspaces.Path(req.Workspace)
+	if err != nil {
 		return nil, err
 	}
 	agent, err := m.agent(req.Agent)
@@ -478,9 +608,28 @@ func (m *Manager) Create(ctx context.Context, req *nodev1.CreateSessionRequest) 
 	if agent.UnavailableReason != "" {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, agent.UnavailableReason)
 	}
+
+	// Resolve model and mode: delegated sessions apply settings overrides and
+	// inherit/map parent permission posture when explicit values are omitted.
+	model := req.Model
+	mode := req.Mode
+	if req.Parent != nil {
+		defModel, defMode := m.DelegationDefault(agent.Id)
+		var parentAgent, parentMode string
+		if req.Parent.NodeId == "" || req.Parent.NodeId == m.LocalNodeID() {
+			if ps, err := m.Get(req.Parent.Session); err == nil {
+				if snap := ps.snapshot(); snap != nil {
+					parentAgent, parentMode = snap.Agent, snap.Mode
+				}
+			}
+		}
+		model = ResolveDelegationModel(agent, model, defModel)
+		mode = ResolveDelegationMode(agent, mode, defMode, parentAgent, parentMode)
+	}
+
 	want := driver.Settings{
-		Model:   firstNonEmpty(req.Model, agent.DefaultModel),
-		Mode:    firstNonEmpty(req.Mode, agent.DefaultMode),
+		Model:   firstNonEmpty(model, agent.DefaultModel),
+		Mode:    firstNonEmpty(mode, agent.DefaultMode),
 		Plan:    req.Plan && agent.SupportsPlan,
 		Options: req.Options,
 	}
@@ -491,23 +640,46 @@ func (m *Manager) Create(ctx context.Context, req *nodev1.CreateSessionRequest) 
 	if err != nil {
 		return nil, err
 	}
+
+	var wtPath, wtBranch string
+	if strings.TrimSpace(req.WorktreeBranch) != "" {
+		wt, err := git.CreateWorktree(ctx, wsPath, req.WorktreeBranch, req.WorktreeBase)
+		if err != nil {
+			return nil, err
+		}
+		wtPath, wtBranch = wt.Path, wt.Branch
+	}
+
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		title = titleFrom(req.Text, resolved)
+	}
 	now := timestamppb.Now()
 	data := &nodev1.Session{
-		Name:       ids.Name("sessions", ids.New()),
-		Workspace:  req.Workspace,
-		Agent:      agent.Id,
-		Model:      want.Model,
-		Mode:       want.Mode,
-		Plan:       want.Plan,
-		Options:    want.Options,
-		Title:      titleFrom(req.Text, resolved),
-		State:      nodev1.SessionState_SESSION_STATE_IDLE,
-		CreateTime: now,
-		UpdateTime: now,
+		Name:           ids.Name("sessions", ids.New()),
+		Workspace:      req.Workspace,
+		Agent:          agent.Id,
+		Model:          want.Model,
+		Mode:           want.Mode,
+		Plan:           want.Plan,
+		Options:        want.Options,
+		Title:          title,
+		State:          nodev1.SessionState_SESSION_STATE_IDLE,
+		CreateTime:     now,
+		UpdateTime:     now,
+		Parent:         proto.Clone(req.Parent).(*nodev1.SessionParent),
+		WorktreePath:   wtPath,
+		WorktreeBranch: wtBranch,
+		Handoff:        proto.Clone(req.Handoff).(*nodev1.SessionHandoff),
 	}
-	s := newSession(m, data, "", nil, nil)
+	s := newSession(m, data, "", req.PendingContext, nil, nil)
 	if err := m.store.PutSession(s.id, data, ""); err != nil {
 		return nil, err
+	}
+	if req.PendingContext != "" {
+		if err := m.store.PutPendingContext(s.id, req.PendingContext); err != nil {
+			return nil, err
+		}
 	}
 	m.mu.Lock()
 	m.sessions[s.id] = s
@@ -520,6 +692,101 @@ func (m *Manager) Create(ctx context.Context, req *nodev1.CreateSessionRequest) 
 		s.sendResolved(ctx, req.Text, resolved)
 	}
 	return s.snapshot(), nil
+}
+
+// BuildHandoffContext deterministically packages a session's completed turns
+// into a 16 KB handoff context block without invoking any LLM.
+func (m *Manager) BuildHandoffContext(ctx context.Context, req *nodev1.BuildHandoffContextRequest) (*nodev1.BuildHandoffContextResponse, error) {
+	s, err := m.Get(req.Session)
+	if err != nil {
+		return nil, err
+	}
+	view, err := s.View(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cwd := view.Session.WorktreePath
+	if cwd == "" {
+		cwd, _ = m.workspaces.Path(view.Session.Workspace)
+	}
+	srcNode := firstNonEmpty(req.SourceNodeId, m.LocalNodeID())
+	text, meta, err := BuildHandoff(HandoffInput{
+		SourceNodeID:  srcNode,
+		SourceSession: view.Session.Name,
+		SourceAgent:   view.Session.Agent,
+		SourceModel:   firstNonEmpty(view.Session.ResolvedModel, view.Session.Model),
+		SourceCwd:     cwd,
+		TargetAgent:   req.TargetAgent,
+		TargetModel:   req.TargetModel,
+		CutoffTurn:    int(req.CutoffTurn),
+		Items:         view.Items,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.BuildHandoffContextResponse{
+		ContextText:     text,
+		Handoff:         meta,
+		SourceWorkspace: view.Session.Workspace,
+	}, nil
+}
+
+// Handoff creates a new session on this node seeded with the deterministic
+// handoff context packaged from source_session.
+func (m *Manager) Handoff(ctx context.Context, req *nodev1.HandoffSessionRequest) (*nodev1.Session, error) {
+	built, err := m.BuildHandoffContext(ctx, &nodev1.BuildHandoffContextRequest{
+		Session:     req.SourceSession,
+		CutoffTurn:  req.CutoffTurn,
+		TargetAgent: req.TargetAgent,
+		TargetModel: req.TargetModel,
+	})
+	if err != nil {
+		return nil, err
+	}
+	src, err := m.Get(req.SourceSession)
+	if err != nil {
+		return nil, err
+	}
+	snap := src.snapshot()
+	ws := firstNonEmpty(req.TargetWorkspace, built.SourceWorkspace)
+	title := snap.Title
+	if title == "" {
+		title = "交接会话"
+	}
+	return m.Create(ctx, &nodev1.CreateSessionRequest{
+		Workspace:      ws,
+		Agent:          req.TargetAgent,
+		Model:          req.TargetModel,
+		Mode:           req.TargetMode,
+		Options:        req.TargetOptions,
+		Title:          title,
+		Handoff:        built.Handoff,
+		PendingContext: built.ContextText,
+	})
+}
+
+func (m *Manager) ReadSummary(ctx context.Context, req *nodev1.ReadSessionSummaryRequest) (*nodev1.ReadSessionSummaryResponse, error) {
+	s, err := m.Get(req.Session)
+	if err != nil {
+		return nil, err
+	}
+	return s.Summary(ctx, req)
+}
+
+func (m *Manager) Watch(ctx context.Context, req *nodev1.WatchSessionRequest) (*nodev1.WatchSessionResponse, error) {
+	return m.watches.Register(ctx, req)
+}
+
+func (m *Manager) ListWatches(notifySession string) []*nodev1.SessionWatch {
+	return m.watches.List(notifySession)
+}
+
+func (m *Manager) DeliverWatchNotice(ctx context.Context, sessionName string, callbacks []*nodev1.WatchCallback) (bool, error) {
+	s, err := m.Get(sessionName)
+	if err != nil {
+		return false, err
+	}
+	return s.SendWatchNotice(ctx, callbacks)
 }
 
 func (m *Manager) resolveAttachments(ids []string) ([]driver.Attachment, error) {
@@ -547,6 +814,7 @@ func (m *Manager) Delete(ctx context.Context, name string) error {
 	delete(m.sessions, s.id)
 	m.mu.Unlock()
 	s.stop()
+	m.watches.OnSessionDeleted(name)
 	if err := m.store.DeleteSession(s.id); err != nil {
 		return err
 	}
@@ -554,12 +822,15 @@ func (m *Manager) Delete(ctx context.Context, name string) error {
 	return nil
 }
 
-// Close stops the probes and every session's agent process. The Shutdown
-// RPC and the daemon's exit both call it.
+// Close stops the probes, watch manager and every session's agent process.
+// The Shutdown RPC and the daemon's exit both call it.
 func (m *Manager) Close() {
 	m.closeOnce.Do(func() {
 		m.stopProbes()
 		m.probes.Wait()
+		if m.watches != nil {
+			m.watches.close()
+		}
 		var wg sync.WaitGroup
 		for _, s := range m.all() {
 			wg.Go(s.stop)

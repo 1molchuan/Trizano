@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -39,8 +40,17 @@ type Process struct {
 // Start launches name with args in dir, in its own process group so Close
 // also stops the tools the agent spawned.
 func Start(dir, name string, args ...string) (*Process, error) {
+	return StartWithEnv(dir, nil, name, args...)
+}
+
+// StartWithEnv is Start with extra KEY=VALUE environment entries appended to
+// the current process environment.
+func StartWithEnv(dir string, extraEnv []string, name string, args ...string) (*Process, error) {
 	cmd := exec.Command(name, args...)
 	cmd.Dir = dir
+	if len(extraEnv) > 0 {
+		cmd.Env = append(os.Environ(), extraEnv...)
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

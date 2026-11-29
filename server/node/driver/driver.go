@@ -44,6 +44,8 @@ type Spec struct {
 	Cwd      string
 	Resume   string
 	Settings Settings
+	// Extra KEY=VALUE environment variables injected into the agent subprocess.
+	Env []string
 }
 
 // ErrRestart tells that the agent takes the settings only in a new process.

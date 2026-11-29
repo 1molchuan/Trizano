@@ -31,6 +31,26 @@ message Item {
 message UserMessage {
   string text = 1;
   repeated Attachment attachments = 2;
+  // Populated when this turn was auto-resumed by delegation watch callbacks.
+  repeated WatchCallback watch_callbacks = 3;
+}
+
+message WatchCallback {
+  string node_id = 1;
+  string session = 2;
+  string title = 3;
+  string agent = 4;
+  WatchOutcome outcome = 5;
+  string note = 6;
+}
+
+enum WatchOutcome {
+  WATCH_OUTCOME_UNSPECIFIED = 0;
+  WATCH_OUTCOME_COMPLETED = 1;
+  WATCH_OUTCOME_FAILED = 2;
+  WATCH_OUTCOME_INTERRUPTED = 3;
+  WATCH_OUTCOME_NEEDS_INPUT = 4;
+  WATCH_OUTCOME_TIMED_OUT = 5;
 }
 
 // Attachment is a file uploaded by the user to the node and sent with a

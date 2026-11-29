@@ -1,16 +1,20 @@
 // Adapted from t3code (MIT License, see web/LICENSE-t3code): apps/web/src/components/chat/ComposerCommandMenu.tsx.
 
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { MessageSquareIcon, ServerIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
+import { NodeState } from "@molchuan/proto/hub/v1/node";
 import type { SlashCommand } from "@molchuan/proto/node/v1/agent";
 import type { FileMatch } from "@molchuan/proto/node/v1/file";
 
+import { AgentIcon } from "~/components/AgentIcon";
 import { applyCompletion, charPositions, detectTrigger, rankCommands, type Trigger } from "~/lib/composerTriggers";
 import { fileIcon } from "~/lib/fileIcon";
 import { nodeApi } from "~/rpc/client";
+import { useAppStore } from "~/state/store";
 import { attempt } from "~/state/toast";
 
-/** What the composer's / and @ menus draw from: the session's commands and its workspace's files. */
+/** What the composer's /, @ and # menus draw from. */
 export interface MenuSource {
   nodeId: string;
   workspace: string;
@@ -25,12 +29,11 @@ interface Option {
 
 const SEARCH_DELAY_MS = 80;
 
-/** Files of the workspace matching an @ word, best first; none while the word is not one. A trigger implies a source. */
+/** Files of the workspace matching an @ word, best first; none while the word is not one. */
 function useMatches(source: MenuSource | undefined, trigger: Trigger | null): FileMatch[] {
   const [matches, setMatches] = useState<FileMatch[]>([]);
   const query = trigger?.kind === "mention" ? trigger.query : null;
   useEffect(() => {
-    // Forgotten between words, so the next @ does not show the last one's files.
     if (query === null) return setMatches([]);
     const { nodeId, workspace } = source!;
     let current = true;
@@ -44,6 +47,90 @@ function useMatches(source: MenuSource | undefined, trigger: Trigger | null): Fi
     };
   }, [source?.nodeId, source?.workspace, query]);
   return matches;
+}
+
+/** Local agents, remote online nodes' agents, and recent sessions matching a # query. */
+function useDelegateOptions(source: MenuSource | undefined, trigger: Trigger | null): Option[] {
+  const nodes = useAppStore((s) => s.nodes);
+  const nodeOrder = useAppStore((s) => s.nodeOrder);
+  const query = trigger?.kind === "delegate" ? trigger.query.toLowerCase() : null;
+
+  return useMemo(() => {
+    if (query === null || !source) return [];
+    const options: Option[] = [];
+    const local = nodes[source.nodeId];
+
+    // 1. Local enabled agents.
+    for (const a of local?.agents ?? []) {
+      if (a.unavailableReason !== "") continue;
+      if (query && !`${a.id} ${a.title}`.toLowerCase().includes(query)) continue;
+      options.push({
+        key: `agent:local:${a.id}`,
+        insert: `[#${a.title}](molchuan-delegate://local-self/${a.id}) `,
+        row: (
+          <>
+            <AgentIcon agent={a.id} className="size-4 shrink-0" />
+            <span className="min-w-0 flex-1 truncate font-medium">{a.title}</span>
+            <span className="shrink-0 text-muted-foreground text-xs">本机委派</span>
+          </>
+        ),
+      });
+    }
+
+    // 2. Remote online machines' enabled agents.
+    for (const nid of nodeOrder) {
+      if (nid === source.nodeId) continue;
+      const n = nodes[nid];
+      if (!n || n.node.state !== NodeState.ONLINE) continue;
+      for (const a of n.agents) {
+        if (a.unavailableReason !== "") continue;
+        const hay = `${nid} ${n.node.title} ${a.id} ${a.title}`.toLowerCase();
+        if (query && !hay.includes(query)) continue;
+        options.push({
+          key: `agent:${nid}:${a.id}`,
+          insert: `[#${a.title} · ${n.node.title}](molchuan-delegate://${nid}/${a.id}) `,
+          row: (
+            <>
+              <AgentIcon agent={a.id} className="size-4 shrink-0" />
+              <span className="min-w-0 flex-1 truncate">{a.title}</span>
+              <span className="inline-flex shrink-0 items-center gap-1 rounded bg-accent px-1.5 py-0.5 text-muted-foreground text-xs">
+                <ServerIcon className="size-3" />
+                {n.node.title}
+              </span>
+            </>
+          ),
+        });
+      }
+    }
+
+    // 3. Matching sessions across machines (up to 6) for referencing context.
+    let sessionCount = 0;
+    for (const nid of [source.nodeId, ...nodeOrder.filter((id) => id !== source.nodeId)]) {
+      const n = nodes[nid];
+      if (!n) continue;
+      for (const s of Object.values(n.sessions)) {
+        if (s.archiveTime !== undefined) continue;
+        if (query && !`${s.title} ${s.agent} ${n.node.title}`.toLowerCase().includes(query)) continue;
+        options.push({
+          key: `session:${nid}/${s.name}`,
+          insert: `[@${s.title.replace(/[[\]()]/g, "")}](molchuan-session://${nid}/${s.name}) `,
+          row: (
+            <>
+              <MessageSquareIcon className="size-3.5 shrink-0 text-muted-foreground" />
+              <AgentIcon agent={s.agent} className="size-3.5 shrink-0" />
+              <span className="min-w-0 flex-1 truncate">{s.title}</span>
+              <span className="shrink-0 text-muted-foreground text-xs">{nid === source.nodeId ? "引用会话" : n.node.title}</span>
+            </>
+          ),
+        });
+        sessionCount++;
+        if (sessionCount >= 6) break;
+      }
+      if (sessionCount >= 6) break;
+    }
+
+    return options.slice(0, 24);
+  }, [nodes, nodeOrder, source?.nodeId, query]);
 }
 
 function commandOption(c: SlashCommand): Option {
@@ -95,7 +182,7 @@ export function menuKey(key: string, active: number, count: number): number | "p
 }
 
 /**
- * The / and @ menus over the composer. onKeyDown takes the keys the open
+ * The /, @, and # menus over the composer. onKeyDown takes the keys the open
  * menu answers to and says whether it did; complete puts the chosen option
  * into the text.
  */
@@ -111,8 +198,15 @@ export function useCommandMenu(
   if (dismissed !== null && trigger?.start !== dismissed) setDismissed(null);
   const shown = trigger && trigger.start !== dismissed ? trigger : null;
   const matches = useMatches(source, shown);
+  const delegateOptions = useDelegateOptions(source, shown);
   const options =
-    shown?.kind === "slash" ? rankCommands(source!.commands, shown.query).map(commandOption) : shown ? matches.map(fileOption) : [];
+    shown?.kind === "slash"
+      ? rankCommands(source!.commands, shown.query).map(commandOption)
+      : shown?.kind === "delegate"
+        ? delegateOptions
+        : shown
+          ? matches.map(fileOption)
+          : [];
 
   // The first option is active for each new query; fewer search results than before keep it in range.
   const [chosen, setActive] = useState(0);
@@ -136,10 +230,11 @@ export function useCommandMenu(
     return true;
   };
 
+  const label = shown?.kind === "slash" ? "命令" : shown?.kind === "delegate" ? "委派智能体与引用会话" : "文件";
   return {
     open,
     onKeyDown,
-    popup: open && <CommandMenuList label={shown!.kind === "slash" ? "命令" : "文件"} options={options} active={active} onActive={setActive} onPick={pick} />,
+    popup: open && <CommandMenuList label={label} options={options} active={active} onActive={setActive} onPick={pick} />,
   };
 }
 
@@ -166,6 +261,7 @@ function CommandMenuList({
       aria-label={label}
       className="pane-scroll absolute inset-x-0 bottom-full z-30 mb-2 max-h-72 overflow-y-auto rounded-menu bg-popover p-1 shadow-panel"
     >
+      <div className="px-2.5 pt-1 pb-1.5 font-medium text-[11px] text-muted-foreground">{label}</div>
       {options.map((o, i) => (
         <div
           key={o.key}
@@ -173,11 +269,10 @@ function CommandMenuList({
           role="option"
           aria-selected={i === active}
           data-active={i === active ? "" : undefined}
-          // The textarea keeps focus, so typing goes on after a click.
           onMouseDown={(e) => e.preventDefault()}
           onMouseEnter={() => onActive(i)}
           onClick={() => onPick(o)}
-          className="flex cursor-default items-center gap-3 rounded-lg px-2.5 py-1.5 text-sm data-[active]:bg-accent"
+          className="flex cursor-default items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm data-[active]:bg-accent"
         >
           {o.row}
         </div>

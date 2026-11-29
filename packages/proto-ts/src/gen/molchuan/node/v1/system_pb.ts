@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file molchuan/node/v1/system.proto.
  */
 export const file_molchuan_node_v1_system: GenFile = /*@__PURE__*/
-  fileDesc("Ch1tb2xjaHVhbi9ub2RlL3YxL3N5c3RlbS5wcm90bxIQbW9sY2h1YW4ubm9kZS52MSIQCg5HZXRJbmZvUmVxdWVzdCI7Cg9HZXRJbmZvUmVzcG9uc2USKAoEaW5mbxgBIAEoCzIaLm1vbGNodWFuLm5vZGUudjEuTm9kZUluZm8ipgEKCE5vZGVJbmZvEg8KB3ZlcnNpb24YASABKAkSEAoIaG9zdG5hbWUYAiABKAkSCgoCb3MYAyABKAkSDAoEYXJjaBgEIAEoCRIQCghob21lX2RpchgFIAEoCRIuCgpzdGFydF90aW1lGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVidWlsZBgHIAEoCRIMCgR1c2VyGAggASgJIhEKD1NodXRkb3duUmVxdWVzdCISChBTaHV0ZG93blJlc3BvbnNlIpoBCgxOb2RlU2V0dGluZ3MSOgoGYWdlbnRzGAEgAygLMioubW9sY2h1YW4ubm9kZS52MS5Ob2RlU2V0dGluZ3MuQWdlbnRzRW50cnkaTgoLQWdlbnRzRW50cnkSCwoDa2V5GAEgASgJEi4KBXZhbHVlGAIgASgLMh8ubW9sY2h1YW4ubm9kZS52MS5BZ2VudFNldHRpbmdzOgI4ASIyCg1BZ2VudFNldHRpbmdzEhAKCGRpc2FibGVkGAEgASgIEg8KB2NvbW1hbmQYAiABKAkiFAoSR2V0U2V0dGluZ3NSZXF1ZXN0IkcKE0dldFNldHRpbmdzUmVzcG9uc2USMAoIc2V0dGluZ3MYASABKAsyHi5tb2xjaHVhbi5ub2RlLnYxLk5vZGVTZXR0aW5ncyJJChVVcGRhdGVTZXR0aW5nc1JlcXVlc3QSMAoIc2V0dGluZ3MYASABKAsyHi5tb2xjaHVhbi5ub2RlLnYxLk5vZGVTZXR0aW5ncyJKChZVcGRhdGVTZXR0aW5nc1Jlc3BvbnNlEjAKCHNldHRpbmdzGAEgASgLMh4ubW9sY2h1YW4ubm9kZS52MS5Ob2RlU2V0dGluZ3My8wIKDVN5c3RlbVNlcnZpY2USTgoHR2V0SW5mbxIgLm1vbGNodWFuLm5vZGUudjEuR2V0SW5mb1JlcXVlc3QaIS5tb2xjaHVhbi5ub2RlLnYxLkdldEluZm9SZXNwb25zZRJRCghTaHV0ZG93bhIhLm1vbGNodWFuLm5vZGUudjEuU2h1dGRvd25SZXF1ZXN0GiIubW9sY2h1YW4ubm9kZS52MS5TaHV0ZG93blJlc3BvbnNlEloKC0dldFNldHRpbmdzEiQubW9sY2h1YW4ubm9kZS52MS5HZXRTZXR0aW5nc1JlcXVlc3QaJS5tb2xjaHVhbi5ub2RlLnYxLkdldFNldHRpbmdzUmVzcG9uc2USYwoOVXBkYXRlU2V0dGluZ3MSJy5tb2xjaHVhbi5ub2RlLnYxLlVwZGF0ZVNldHRpbmdzUmVxdWVzdBooLm1vbGNodWFuLm5vZGUudjEuVXBkYXRlU2V0dGluZ3NSZXNwb25zZULNAQoUY29tLm1vbGNodWFuLm5vZGUudjFCC1N5c3RlbVByb3RvUAFaRmdpdGh1Yi5jb20vMW1vbGNodWFuLzFtb2xjaHVhbi1jb2RlL3NlcnZlci9nZW4vbW9sY2h1YW4vbm9kZS92MTtub2RldjGiAgNNTliqAhBNb2xjaHVhbi5Ob2RlLlYxygIQTW9sY2h1YW5cTm9kZVxWMeICHE1vbGNodWFuXE5vZGVcVjFcR1BCTWV0YWRhdGHqAhJNb2xjaHVhbjo6Tm9kZTo6VjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
+  fileDesc("Ch1tb2xjaHVhbi9ub2RlL3YxL3N5c3RlbS5wcm90bxIQbW9sY2h1YW4ubm9kZS52MSIQCg5HZXRJbmZvUmVxdWVzdCI7Cg9HZXRJbmZvUmVzcG9uc2USKAoEaW5mbxgBIAEoCzIaLm1vbGNodWFuLm5vZGUudjEuTm9kZUluZm8ipgEKCE5vZGVJbmZvEg8KB3ZlcnNpb24YASABKAkSEAoIaG9zdG5hbWUYAiABKAkSCgoCb3MYAyABKAkSDAoEYXJjaBgEIAEoCRIQCghob21lX2RpchgFIAEoCRIuCgpzdGFydF90aW1lGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVidWlsZBgHIAEoCRIMCgR1c2VyGAggASgJIhEKD1NodXRkb3duUmVxdWVzdCISChBTaHV0ZG93blJlc3BvbnNlIpoBCgxOb2RlU2V0dGluZ3MSOgoGYWdlbnRzGAEgAygLMioubW9sY2h1YW4ubm9kZS52MS5Ob2RlU2V0dGluZ3MuQWdlbnRzRW50cnkaTgoLQWdlbnRzRW50cnkSCwoDa2V5GAEgASgJEi4KBXZhbHVlGAIgASgLMh8ubW9sY2h1YW4ubm9kZS52MS5BZ2VudFNldHRpbmdzOgI4ASJlCg1BZ2VudFNldHRpbmdzEhAKCGRpc2FibGVkGAEgASgIEg8KB2NvbW1hbmQYAiABKAkSGAoQZGVsZWdhdGlvbl9tb2RlbBgDIAEoCRIXCg9kZWxlZ2F0aW9uX21vZGUYBCABKAkiFAoSR2V0U2V0dGluZ3NSZXF1ZXN0IkcKE0dldFNldHRpbmdzUmVzcG9uc2USMAoIc2V0dGluZ3MYASABKAsyHi5tb2xjaHVhbi5ub2RlLnYxLk5vZGVTZXR0aW5ncyJJChVVcGRhdGVTZXR0aW5nc1JlcXVlc3QSMAoIc2V0dGluZ3MYASABKAsyHi5tb2xjaHVhbi5ub2RlLnYxLk5vZGVTZXR0aW5ncyJKChZVcGRhdGVTZXR0aW5nc1Jlc3BvbnNlEjAKCHNldHRpbmdzGAEgASgLMh4ubW9sY2h1YW4ubm9kZS52MS5Ob2RlU2V0dGluZ3MiggEKGE9wZW5Db250cm9sQnJpZGdlUmVxdWVzdBIuCgVoZWxsbxgBIAEoCzIdLm1vbGNodWFuLm5vZGUudjEuQnJpZGdlSGVsbG9IABIuCgVyZXBseRgCIAEoCzIdLm1vbGNodWFuLm5vZGUudjEuQnJpZGdlUmVwbHlIAEIGCgRraW5kIh4KC0JyaWRnZUhlbGxvEg8KB25vZGVfaWQYASABKAkiWgoLQnJpZGdlUmVwbHkSDwoHY2FsbF9pZBgBIAEoCRIPCgdwYXlsb2FkGAIgASgMEhIKCmVycm9yX2NvZGUYAyABKAkSFQoNZXJyb3JfbWVzc2FnZRgEIAEoCSJNChlPcGVuQ29udHJvbEJyaWRnZVJlc3BvbnNlEg8KB2NhbGxfaWQYASABKAkSDgoGbWV0aG9kGAIgASgJEg8KB3BheWxvYWQYAyABKAwy5QMKDVN5c3RlbVNlcnZpY2USTgoHR2V0SW5mbxIgLm1vbGNodWFuLm5vZGUudjEuR2V0SW5mb1JlcXVlc3QaIS5tb2xjaHVhbi5ub2RlLnYxLkdldEluZm9SZXNwb25zZRJRCghTaHV0ZG93bhIhLm1vbGNodWFuLm5vZGUudjEuU2h1dGRvd25SZXF1ZXN0GiIubW9sY2h1YW4ubm9kZS52MS5TaHV0ZG93blJlc3BvbnNlEloKC0dldFNldHRpbmdzEiQubW9sY2h1YW4ubm9kZS52MS5HZXRTZXR0aW5nc1JlcXVlc3QaJS5tb2xjaHVhbi5ub2RlLnYxLkdldFNldHRpbmdzUmVzcG9uc2USYwoOVXBkYXRlU2V0dGluZ3MSJy5tb2xjaHVhbi5ub2RlLnYxLlVwZGF0ZVNldHRpbmdzUmVxdWVzdBooLm1vbGNodWFuLm5vZGUudjEuVXBkYXRlU2V0dGluZ3NSZXNwb25zZRJwChFPcGVuQ29udHJvbEJyaWRnZRIqLm1vbGNodWFuLm5vZGUudjEuT3BlbkNvbnRyb2xCcmlkZ2VSZXF1ZXN0GisubW9sY2h1YW4ubm9kZS52MS5PcGVuQ29udHJvbEJyaWRnZVJlc3BvbnNlKAEwAULNAQoUY29tLm1vbGNodWFuLm5vZGUudjFCC1N5c3RlbVByb3RvUAFaRmdpdGh1Yi5jb20vMW1vbGNodWFuLzFtb2xjaHVhbi1jb2RlL3NlcnZlci9nZW4vbW9sY2h1YW4vbm9kZS92MTtub2RldjGiAgNNTliqAhBNb2xjaHVhbi5Ob2RlLlYxygIQTW9sY2h1YW5cTm9kZVxWMeICHE1vbGNodWFuXE5vZGVcVjFcR1BCTWV0YWRhdGHqAhJNb2xjaHVhbjo6Tm9kZTo6VjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message molchuan.node.v1.GetInfoRequest
@@ -165,6 +165,20 @@ export type AgentSettings = Message<"molchuan.node.v1.AgentSettings"> & {
    * @generated from field: string command = 2;
    */
   command: string;
+
+  /**
+   * Default model when delegated a child session. Empty uses the agent's default.
+   *
+   * @generated from field: string delegation_model = 3;
+   */
+  delegationModel: string;
+
+  /**
+   * Default permission mode when delegated. Empty maps from the parent session's posture.
+   *
+   * @generated from field: string delegation_mode = 4;
+   */
+  delegationMode: string;
 };
 
 /**
@@ -239,6 +253,115 @@ export const UpdateSettingsResponseSchema: GenMessage<UpdateSettingsResponse> = 
   messageDesc(file_molchuan_node_v1_system, 10);
 
 /**
+ * @generated from message molchuan.node.v1.OpenControlBridgeRequest
+ */
+export type OpenControlBridgeRequest = Message<"molchuan.node.v1.OpenControlBridgeRequest"> & {
+  /**
+   * @generated from oneof molchuan.node.v1.OpenControlBridgeRequest.kind
+   */
+  kind: {
+    /**
+     * First message from the hub identifying this node's id on the hub.
+     *
+     * @generated from field: molchuan.node.v1.BridgeHello hello = 1;
+     */
+    value: BridgeHello;
+    case: "hello";
+  } | {
+    /**
+     * Reply to a node-initiated cross-node call.
+     *
+     * @generated from field: molchuan.node.v1.BridgeReply reply = 2;
+     */
+    value: BridgeReply;
+    case: "reply";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message molchuan.node.v1.OpenControlBridgeRequest.
+ * Use `create(OpenControlBridgeRequestSchema)` to create a new message.
+ */
+export const OpenControlBridgeRequestSchema: GenMessage<OpenControlBridgeRequest> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_system, 11);
+
+/**
+ * @generated from message molchuan.node.v1.BridgeHello
+ */
+export type BridgeHello = Message<"molchuan.node.v1.BridgeHello"> & {
+  /**
+   * @generated from field: string node_id = 1;
+   */
+  nodeId: string;
+};
+
+/**
+ * Describes the message molchuan.node.v1.BridgeHello.
+ * Use `create(BridgeHelloSchema)` to create a new message.
+ */
+export const BridgeHelloSchema: GenMessage<BridgeHello> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_system, 12);
+
+/**
+ * @generated from message molchuan.node.v1.BridgeReply
+ */
+export type BridgeReply = Message<"molchuan.node.v1.BridgeReply"> & {
+  /**
+   * @generated from field: string call_id = 1;
+   */
+  callId: string;
+
+  /**
+   * @generated from field: bytes payload = 2;
+   */
+  payload: Uint8Array;
+
+  /**
+   * @generated from field: string error_code = 3;
+   */
+  errorCode: string;
+
+  /**
+   * @generated from field: string error_message = 4;
+   */
+  errorMessage: string;
+};
+
+/**
+ * Describes the message molchuan.node.v1.BridgeReply.
+ * Use `create(BridgeReplySchema)` to create a new message.
+ */
+export const BridgeReplySchema: GenMessage<BridgeReply> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_system, 13);
+
+/**
+ * @generated from message molchuan.node.v1.OpenControlBridgeResponse
+ */
+export type OpenControlBridgeResponse = Message<"molchuan.node.v1.OpenControlBridgeResponse"> & {
+  /**
+   * @generated from field: string call_id = 1;
+   */
+  callId: string;
+
+  /**
+   * @generated from field: string method = 2;
+   */
+  method: string;
+
+  /**
+   * @generated from field: bytes payload = 3;
+   */
+  payload: Uint8Array;
+};
+
+/**
+ * Describes the message molchuan.node.v1.OpenControlBridgeResponse.
+ * Use `create(OpenControlBridgeResponseSchema)` to create a new message.
+ */
+export const OpenControlBridgeResponseSchema: GenMessage<OpenControlBridgeResponse> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_system, 14);
+
+/**
  * SystemService describes the node process itself.
  *
  * @generated from service molchuan.node.v1.SystemService
@@ -281,6 +404,18 @@ export const SystemService: GenService<{
     methodKind: "unary";
     input: typeof UpdateSettingsRequestSchema;
     output: typeof UpdateSettingsResponseSchema;
+  },
+  /**
+   * Opens a persistent bidirectional control bridge from the hub to the node.
+   * The hub sends an initial hello announcing the node's hub id, and replies to
+   * cross-node orchestration calls initiated by sessions running on this node.
+   *
+   * @generated from rpc molchuan.node.v1.SystemService.OpenControlBridge
+   */
+  openControlBridge: {
+    methodKind: "bidi_streaming";
+    input: typeof OpenControlBridgeRequestSchema;
+    output: typeof OpenControlBridgeResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_molchuan_node_v1_system, 0);

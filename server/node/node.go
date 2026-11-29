@@ -18,6 +18,7 @@ import (
 	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1/nodev1connect"
 	"github.com/1molchuan/1molchuan-code/server/internal/buildid"
 	"github.com/1molchuan/1molchuan-code/server/internal/eventlog"
+	"github.com/1molchuan/1molchuan-code/server/internal/orch"
 	"github.com/1molchuan/1molchuan-code/server/internal/version"
 	"github.com/1molchuan/1molchuan-code/server/node/files"
 	"github.com/1molchuan/1molchuan-code/server/node/session"
@@ -39,6 +40,7 @@ type Node struct {
 	attachments *files.Attachments
 	sessions    *session.Manager
 	terminals   *terminal.Manager
+	bridge      *controlBridge
 	factories   map[string]factory
 	settings    nodeSettings
 }
@@ -67,6 +69,7 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 		store:       st,
 		events:      eventlog.New[*nodev1.Event](eventLimit, eventMaxAge),
 		attachments: files.NewAttachments(layout.Attachments()),
+		bridge:      newControlBridge(),
 		factories:   fs,
 	}
 	n.terminals = terminal.NewManager(n.publish)
@@ -83,6 +86,27 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 		st.Close()
 		return nil, err
 	}
+	if exe, err := os.Executable(); err == nil {
+		n.sessions.SetCLIEnv(exe, layout.Socket())
+	}
+	n.sessions.SetRemoteWatchDeliverer(func(ctx context.Context, targetNodeID, targetSession string, callbacks []*nodev1.WatchCallback) (bool, error) {
+		req := orch.WatchDeliverRequest{TargetNode: targetNodeID, TargetSession: targetSession}
+		for _, cb := range callbacks {
+			req.Callbacks = append(req.Callbacks, orch.WatchCallback{
+				NodeID:  cb.NodeId,
+				Session: cb.Session,
+				Title:   cb.Title,
+				Agent:   cb.Agent,
+				Outcome: int32(cb.Outcome),
+				Note:    cb.Note,
+			})
+		}
+		var res orch.WatchDeliverResponse
+		if err := n.bridge.Call(ctx, orch.MethodWatchDeliver, req, &res); err != nil {
+			return true, err
+		}
+		return res.Busy, nil
+	})
 	return n, nil
 }
 
@@ -110,6 +134,7 @@ func (n *Node) Handler() http.Handler {
 	mux.Handle("POST /raw", uploadRawHandler{n})
 	mux.Handle("POST /attachments", n.attachments.UploadHandler())
 	mux.Handle("GET /attachments/{id}", n.attachments.ServeHandler())
+	mux.Handle("POST /internal/orch/{method}", orchHandler{n})
 	return mux
 }
 

@@ -31,6 +31,14 @@ describe("detectTrigger", () => {
     expect(detectTrigger("看 @src/main.go 吧", 6)).toEqual({ kind: "mention", query: "src", start: 2, end: 14 });
     expect(detectTrigger("/compact", 3)).toEqual({ kind: "slash", query: "co", start: 0, end: 8 });
   });
+
+  it("offers agents and sessions on # and full-width ＃, including right after CJK", () => {
+    expect(detectTrigger("#", 1)).toEqual({ kind: "delegate", query: "", start: 0, end: 1 });
+    expect(detectTrigger("请让＃agy", 6)).toEqual({ kind: "delegate", query: "agy", start: 2, end: 6 });
+    expect(detectTrigger("让#claude 检查", 8)).toEqual({ kind: "delegate", query: "claude", start: 1, end: 8 });
+    expect(detectTrigger("foo#bar", 7)).toBeNull();
+    expect(detectTrigger("http://example.com#top", 22)).toBeNull();
+  });
 });
 
 describe("applyCompletion", () => {

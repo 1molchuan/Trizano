@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -305,6 +306,22 @@ func reply(in *bufio.Scanner, turn int, text string) {
 	stream(map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "text_delta", "text": text}})
 	assistant(msgID, map[string]any{"type": "text", "text": "echo: " + text})
 
+	if cmdArgs, ok := strings.CutPrefix(text, "molchuan-cli:"); ok {
+		cli := os.Getenv("MOLCHUAN_CLI")
+		fields := strings.Fields(cmdArgs)
+		out, err := exec.Command(cli, fields...).CombinedOutput()
+		replyText := "cli-ok: " + strings.TrimSpace(string(out))
+		if err != nil {
+			replyText = "cli-err: " + err.Error() + " | " + strings.TrimSpace(string(out))
+		}
+		assistant(fmt.Sprintf("%s_cli", msgID), map[string]any{"type": "text", "text": replyText})
+		result(turn, replyText)
+		return
+	}
+	if strings.HasPrefix(text, "<handoff_context>") {
+		result(turn, "echo: "+text)
+		return
+	}
 	if plan, ok := strings.CutPrefix(text, "plan:"); ok {
 		proposePlan(in, msgID, turn, strings.TrimSpace(plan))
 	}

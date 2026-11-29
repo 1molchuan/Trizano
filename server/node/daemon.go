@@ -78,6 +78,9 @@ func Serve(ctx context.Context, layout Layout) error {
 		return err
 	}
 	adoptLoginPath()
+	if home, err := os.UserHomeDir(); err == nil {
+		ensureDelegationSkills(home)
+	}
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	n, err := Open(ctx, layout, stop)

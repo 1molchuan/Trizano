@@ -19,23 +19,24 @@ import { editorOf, openIn, useCanOpenIn } from "~/lib/openIn";
 import { getSetting, useSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
-import { useNode } from "~/state/store";
+import { useAppStore, useNode } from "~/state/store";
 import { attempt } from "~/state/toast";
 
-import { SHOWN } from "./model";
+import { MAX_TREE_DEPTH, SHOWN, sessionKey, subtreeStats, type DelegationIndex, type Placed } from "./model";
 import { SessionRow, TerminalRow } from "./SessionRow";
 import { folderKey, sidebarView, useSidebarView } from "./view";
 
-/** A workspace with its sessions and the agents running their own CLI in it. */
+/** A workspace with its sessions (nested delegation trees) and agent terminals. */
 export function WorkspaceFolder(props: {
   nodeId: string;
   workspace: Workspace;
   sessions: Session[];
   terminals: Terminal[];
+  delegation: DelegationIndex;
   /** Sessions are filtered by a search: show every one. */
   searching: boolean;
 }) {
-  const { nodeId, workspace, sessions, terminals, searching } = props;
+  const { nodeId, workspace, sessions, terminals, delegation, searching } = props;
   const key = folderKey(nodeId, workspace.name);
   const collapsed = useSidebarView((s) => s.folded[key] ?? false);
   const all = useSidebarView((s) => s.more[key] ?? false);
@@ -78,7 +79,15 @@ export function WorkspaceFolder(props: {
             <TerminalRow key={t.name} nodeId={nodeId} terminal={t} />
           ))}
           {shown.map((s) => (
-            <SessionRow key={s.name} nodeId={nodeId} session={s} />
+            <SessionTreeBranch
+              key={s.name}
+              placed={{ nodeId, session: s }}
+              parentNodeId={nodeId}
+              delegation={delegation}
+              depth={0}
+              isLastChild={false}
+              searching={searching}
+            />
           ))}
           {shown.length < sessions.length && (
             <li className="list-none">
@@ -94,6 +103,60 @@ export function WorkspaceFolder(props: {
         </ul>
       )}
     </li>
+  );
+}
+
+/** Renders a session and any delegated children recursively up to MAX_TREE_DEPTH. */
+function SessionTreeBranch({
+  placed,
+  parentNodeId,
+  delegation,
+  depth,
+  isLastChild,
+  searching,
+}: {
+  placed: Placed;
+  parentNodeId: string;
+  delegation: DelegationIndex;
+  depth: number;
+  isLastChild: boolean;
+  searching: boolean;
+}) {
+  const key = sessionKey(placed.nodeId, placed.session.name);
+  const expanded = useSidebarView((s) => s.expandedParents[key]);
+  const treeStyle = useSidebarView((s) => s.treeStyle);
+  const nodes = useAppStore((s) => s.nodes);
+  const kids = searching || depth >= MAX_TREE_DEPTH ? [] : (delegation.childrenByParent.get(key) ?? []);
+  const stats = kids.length > 0 ? subtreeStats(key, delegation, depth) : undefined;
+  const open = expanded ?? (stats !== undefined && (stats.running > 0 || stats.waiting > 0));
+  const remoteTitle = depth > 0 && placed.nodeId !== parentNodeId ? (nodes[placed.nodeId]?.node.title ?? placed.nodeId) : undefined;
+
+  return (
+    <>
+      <SessionRow
+        nodeId={placed.nodeId}
+        session={placed.session}
+        depth={depth}
+        isLastChild={isLastChild}
+        childStats={stats}
+        childrenOpen={open}
+        onToggleChildren={kids.length > 0 ? () => sidebarView.setParentExpanded(key, !open) : undefined}
+        treeStyle={treeStyle}
+        remoteNodeTitle={remoteTitle}
+      />
+      {open &&
+        kids.map((child, i) => (
+          <SessionTreeBranch
+            key={sessionKey(child.nodeId, child.session.name)}
+            placed={child}
+            parentNodeId={placed.nodeId}
+            delegation={delegation}
+            depth={depth + 1}
+            isLastChild={i === kids.length - 1}
+            searching={searching}
+          />
+        ))}
+    </>
   );
 }
 

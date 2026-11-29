@@ -14,6 +14,8 @@ export interface TimelineCtx {
   /** Items by id, to name the tool a prompt gated. */
   byId: Map<string, Item>;
   onAnswer: AnswerFn;
+  /** Opens the Context Handoff modal, optionally cutting off at a 1-based turn index. */
+  onHandoff?: (cutoffTurn?: number) => void;
   /** The plan item "按计划执行" applies to: the latest plan of a plan-mode session at rest. */
   runnablePlan: string | undefined;
 }

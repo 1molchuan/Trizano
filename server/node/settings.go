@@ -74,7 +74,7 @@ func (n *Node) UpdateSettings(ctx context.Context, next *nodev1.NodeSettings) (*
 			changed = append(changed, id)
 		}
 	}
-	n.sessions.SetDisabled(disabled(next))
+	n.sessions.ApplySettings(next)
 	for _, id := range changed {
 		n.sessions.Reprobe(id)
 	}

@@ -1,5 +1,6 @@
 // After t3code apps/web/src/components/chat/MessagesTimeline.tsx TurnFoldTimelineRow (MIT, see web/LICENSE-t3code).
 
+import { ArrowRightLeftIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import type { Item, TurnEnd } from "@molchuan/proto/node/v1/item";
@@ -13,10 +14,20 @@ import { DiffStat } from "./DiffView";
 import { Chevron } from "./WorkLog";
 
 /** "已工作 1 分 23 秒 ›": a finished turn's work, folded. Its hairline separates turns. */
-export function TurnFold({ end, empty, children }: { end: TurnEnd; empty: boolean; children: ReactNode }) {
+export function TurnFold({
+  end,
+  empty,
+  turnIndex,
+  children,
+}: {
+  end: TurnEnd;
+  empty: boolean;
+  turnIndex?: number;
+  children: ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   const tokens = Number(end.inputTokens + end.outputTokens);
-  const { nodeId, session, byId } = useTimelineCtx();
+  const { nodeId, session, byId, onHandoff } = useTimelineCtx();
   const stat = turnStat(byId, end);
   const showChanges = () => {
     panes.setDiffScope(wsKey(nodeId, session.workspace), "session");
@@ -35,11 +46,23 @@ export function TurnFold({ end, empty, children }: { end: TurnEnd; empty: boolea
           已工作 {formatDuration(seconds(end.duration))}
           {!empty && <Chevron open={open} className="text-current" />}
         </button>
-        <span className="ms-auto flex items-center gap-3">
+        <span className="ms-auto flex items-center gap-2.5">
           {end.costUsd > 0 && (
             <span className="text-muted-foreground text-xs tabular-nums opacity-0 transition-opacity group-hover/timeline-row:opacity-100">
               ${end.costUsd.toFixed(2)} · {compactCount(tokens)} tokens
             </span>
+          )}
+          {onHandoff && turnIndex !== undefined && (
+            <button
+              type="button"
+              title={`从第 ${turnIndex} 轮交接上下文`}
+              aria-label={`从第 ${turnIndex} 轮交接上下文`}
+              onClick={() => onHandoff(turnIndex)}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-muted-foreground text-xs opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70 group-hover/timeline-row:opacity-100"
+            >
+              <ArrowRightLeftIcon className="size-3" />
+              <span>交接</span>
+            </button>
           )}
           {stat && (
             <button

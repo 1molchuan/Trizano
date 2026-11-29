@@ -56,7 +56,7 @@ func (d *Driver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, erro
 	if session == "" {
 		session = newUUID()
 	}
-	p, err := proc.Start(spec.Cwd, d.Bin, args(spec, session)...)
+	p, err := proc.StartWithEnv(spec.Cwd, spec.Env, d.Bin, args(spec, session)...)
 	if err != nil {
 		return nil, err
 	}

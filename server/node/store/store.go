@@ -52,6 +52,14 @@ CREATE TABLE settings (
 	key  TEXT PRIMARY KEY,
 	data BLOB NOT NULL
 );
+`, `
+ALTER TABLE sessions ADD COLUMN pending_context TEXT NOT NULL DEFAULT '';
+CREATE TABLE watches (
+	id         TEXT PRIMARY KEY,
+	session_id TEXT NOT NULL,
+	data       BLOB NOT NULL
+);
+CREATE INDEX watches_by_session ON watches (session_id);
 `}
 
 type Store struct {
@@ -127,12 +135,13 @@ func (s *Store) DeleteWorkspace(id string) error {
 
 // StoredSession is a session with the agent's own handle for resuming it.
 type StoredSession struct {
-	Session *nodev1.Session
-	Handle  string
+	Session        *nodev1.Session
+	Handle         string
+	PendingContext string
 }
 
 func (s *Store) Sessions() ([]StoredSession, error) {
-	rows, err := s.db.Query(`SELECT data, handle FROM sessions`)
+	rows, err := s.db.Query(`SELECT data, handle, pending_context FROM sessions`)
 	if err != nil {
 		return nil, err
 	}
@@ -140,15 +149,15 @@ func (s *Store) Sessions() ([]StoredSession, error) {
 	var out []StoredSession
 	for rows.Next() {
 		var data []byte
-		var handle string
-		if err := rows.Scan(&data, &handle); err != nil {
+		var handle, pending string
+		if err := rows.Scan(&data, &handle, &pending); err != nil {
 			return nil, err
 		}
 		sess := new(nodev1.Session)
 		if err := proto.Unmarshal(data, sess); err != nil {
 			return nil, err
 		}
-		out = append(out, StoredSession{Session: sess, Handle: handle})
+		out = append(out, StoredSession{Session: sess, Handle: handle, PendingContext: pending})
 	}
 	return out, rows.Err()
 }
@@ -163,7 +172,14 @@ func (s *Store) PutSession(id string, sess *nodev1.Session, handle string) error
 	return err
 }
 
-// DeleteSession removes the session, its items and its tasks.
+// PutPendingContext saves or clears the handoff context lazily prepended to a
+// session's first non-slash user message.
+func (s *Store) PutPendingContext(id, text string) error {
+	_, err := s.db.Exec(`UPDATE sessions SET pending_context = ? WHERE id = ?`, text, id)
+	return err
+}
+
+// DeleteSession removes the session, its items, its tasks and its watches.
 func (s *Store) DeleteSession(id string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -173,6 +189,7 @@ func (s *Store) DeleteSession(id string) error {
 	for _, stmt := range []string{
 		`DELETE FROM items WHERE session_id = ?`,
 		`DELETE FROM tasks WHERE session_id = ?`,
+		`DELETE FROM watches WHERE session_id = ?`,
 		`DELETE FROM sessions WHERE id = ?`,
 	} {
 		if _, err := tx.Exec(stmt, id); err != nil {
@@ -323,6 +340,30 @@ func (s *Store) PutNodeSettings(ns *nodev1.NodeSettings) error {
 	}
 	_, err = s.db.Exec(`INSERT INTO settings (key, data) VALUES ('node', ?)
 		ON CONFLICT (key) DO UPDATE SET data = excluded.data`, data)
+	return err
+}
+
+// Watches returns every persisted delegation watch on this node.
+func (s *Store) Watches() ([]*nodev1.SessionWatch, error) {
+	rows, err := s.db.Query(`SELECT data FROM watches`)
+	if err != nil {
+		return nil, err
+	}
+	return collect(rows, func() *nodev1.SessionWatch { return new(nodev1.SessionWatch) })
+}
+
+func (s *Store) PutWatch(id, sessionID string, w *nodev1.SessionWatch) error {
+	data, err := proto.Marshal(w)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`INSERT INTO watches (id, session_id, data) VALUES (?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET session_id = excluded.session_id, data = excluded.data`, id, sessionID, data)
+	return err
+}
+
+func (s *Store) DeleteWatch(id string) error {
+	_, err := s.db.Exec(`DELETE FROM watches WHERE id = ?`, id)
 	return err
 }
 

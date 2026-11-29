@@ -53,11 +53,21 @@ function NodeAgents({ nodeId }: { nodeId: string }) {
 }
 
 /** Replaces the machine's settings with one agent's changed; the machine takes the whole set. */
-function updateAgent(nodeId: string, settings: NodeSettings, id: string, patch: Partial<Pick<AgentSettings, "disabled" | "command">>) {
-  const { disabled, command } = settings.agents[id] ?? create(AgentSettingsSchema);
+function updateAgent(
+  nodeId: string,
+  settings: NodeSettings,
+  id: string,
+  patch: Partial<Pick<AgentSettings, "disabled" | "command" | "delegationModel" | "delegationMode">>,
+) {
+  const { disabled, command, delegationModel, delegationMode } = settings.agents[id] ?? create(AgentSettingsSchema);
   return attempt("无法保存设置", () =>
     nodeApi(nodeId).system.updateSettings({
-      settings: { agents: { ...settings.agents, [id]: create(AgentSettingsSchema, { disabled, command, ...patch }) } },
+      settings: {
+        agents: {
+          ...settings.agents,
+          [id]: create(AgentSettingsSchema, { disabled, command, delegationModel, delegationMode, ...patch }),
+        },
+      },
     }),
   );
 }
@@ -124,6 +134,44 @@ function AgentRow({ nodeId, agent, settings }: { nodeId: string; agent: Agent; s
               留空用 PATH 里找到的命令。Mac 上 <code>~/.local/bin/claude</code> 若是带{" "}
               <code>--dangerously-skip-permissions</code> 的包装脚本，会让这里选的权限模式失效，可指向真正的可执行文件。
             </p>
+            {(agent.models.length > 0 || agent.modes.length > 0) && (
+              <div className="mt-2 grid gap-3 border-divider border-t pt-3 sm:grid-cols-2 sm:max-w-lg">
+                {agent.models.length > 0 && (
+                  <label className="flex flex-col gap-1">
+                    <span className="text-xs">被委派时默认模型</span>
+                    <select
+                      value={own?.delegationModel ?? ""}
+                      onChange={(e) => void updateAgent(nodeId, settings, agent.id, { delegationModel: e.target.value })}
+                      className="h-8 rounded-md border border-input bg-background px-2 text-foreground text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <option value="">跟随智能体默认</option>
+                      {agent.models.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.title || m.id}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {agent.modes.length > 0 && (
+                  <label className="flex flex-col gap-1">
+                    <span className="text-xs">被委派时默认权限模式</span>
+                    <select
+                      value={own?.delegationMode ?? ""}
+                      onChange={(e) => void updateAgent(nodeId, settings, agent.id, { delegationMode: e.target.value })}
+                      className="h-8 rounded-md border border-input bg-background px-2 text-foreground text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <option value="">继承/映射父会话姿态</option>
+                      {agent.modes.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.title || m.id}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </div>
+            )}
           </div>
         </CollapsiblePanel>
       </Collapsible>

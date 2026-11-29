@@ -57,13 +57,15 @@ export function ModelPicker({
   nodeId,
   agents,
   lockedAgent,
+  onHandoffAgent,
   value,
   onChange,
   busy,
 }: {
   nodeId: string;
   agents: Agent[]; // every agent of the node, unavailable ones too
-  lockedAgent?: string; // a session cannot change its agent
+  lockedAgent?: string; // a session switches agent via Context Handoff when onHandoffAgent is passed
+  onHandoffAgent?: (agentId: string) => void;
   value: ModelChoice;
   onChange: (next: ModelChoice) => void;
   busy?: boolean;
@@ -95,6 +97,7 @@ export function ModelPicker({
         <PickerBody
           agents={agents}
           lockedAgent={lockedAgent}
+          onHandoffAgent={onHandoffAgent}
           value={value}
           onChange={onChange}
           onClose={() => setOpen(false)}
@@ -123,6 +126,7 @@ function TriggerLabel({ agent, value }: { agent: Agent; value: ModelChoice }) {
 function PickerBody({
   agents,
   lockedAgent,
+  onHandoffAgent,
   value,
   onChange,
   onClose,
@@ -130,6 +134,7 @@ function PickerBody({
 }: {
   agents: Agent[];
   lockedAgent: string | undefined;
+  onHandoffAgent?: (agentId: string) => void;
   value: ModelChoice;
   onChange: (next: ModelChoice) => void;
   onClose: () => void;
@@ -156,6 +161,11 @@ function PickerBody({
 
   const selectAgent = (a: Agent) => {
     if (a.id === value.agent) return;
+    if (lockedAgent && a.id !== lockedAgent && onHandoffAgent) {
+      onClose();
+      onHandoffAgent(a.id);
+      return;
+    }
     onChange({ agent: a.id, model: a.defaultModel, options: {} });
     setHighlight(rowKey(a.id, a.defaultModel));
     setShowHidden(false);
@@ -205,7 +215,13 @@ function PickerBody({
       <div className="flex h-86.5 min-h-0 max-sm:h-auto max-sm:flex-col">
         {/* On a phone the rail keeps room for six agents; the levels below give way first. */}
         <div className="flex min-h-24 min-w-0 flex-1 max-sm:min-h-[15.5rem] max-sm:flex-[0_1_18rem]">
-          <ModelPickerSidebar agents={agents} lockedAgent={lockedAgent} selected={agent.id} onSelect={selectAgent} />
+          <ModelPickerSidebar
+            agents={agents}
+            lockedAgent={lockedAgent}
+            canHandoff={onHandoffAgent !== undefined}
+            selected={agent.id}
+            onSelect={selectAgent}
+          />
           <ModelPickerList
             rows={rows}
             query={query}

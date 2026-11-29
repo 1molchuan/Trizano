@@ -22,6 +22,16 @@ func main() {
 		usage()
 	}
 	cmd, args := os.Args[1], os.Args[2:]
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	if cmd == "nodes" || cmd == "delegate" || cmd == "thread" {
+		if err := runOrchCLI(ctx, cmd, args); err != nil {
+			fail(err)
+		}
+		return
+	}
+
 	flags := flag.NewFlagSet(cmd, flag.ExitOnError)
 	root := flags.String("root", "", "state directory (default ~/.1molchuan/node)")
 	flags.Parse(args)
@@ -37,8 +47,6 @@ func main() {
 			fail(err)
 		}
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 
 	switch cmd {
 	case "serve":
@@ -55,7 +63,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: molchuan-node serve|attach [--root DIR]")
+	fmt.Fprintln(os.Stderr, "usage: molchuan-node serve|attach|nodes|delegate|thread ...")
 	os.Exit(2)
 }
 

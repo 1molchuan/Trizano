@@ -18,11 +18,11 @@ import { hub } from "~/rpc/client";
 import { useAppStore } from "~/state/store";
 import { attempt } from "~/state/toast";
 
-import { byWorkspace, groupByWorkspace, matchesQuery, sortedWorkspaces } from "./model";
+import { byWorkspace, groupByWorkspace, matchesQuery, sessionKey, sortedWorkspaces, type DelegationIndex } from "./model";
 import { WorkspaceFolder } from "./WorkspaceFolder";
 
 /** A machine with its workspaces; with a query, only the workspaces holding matching sessions. */
-export function NodeFolder({ nodeId, query }: { nodeId: string; query: string }) {
+export function NodeFolder({ nodeId, query, delegation }: { nodeId: string; query: string; delegation: DelegationIndex }) {
   const data = useAppStore((s) => s.nodes[nodeId]!);
   const [adding, setAdding] = useState(false);
   const navigate = useNavigate();
@@ -30,7 +30,13 @@ export function NodeFolder({ nodeId, query }: { nodeId: string; query: string })
   const connecting = data.node.state === NodeState.CONNECTING;
   const sort = useSetting("sessionSort");
   const workspaces = useMemo(() => sortedWorkspaces(data), [data.workspaces]);
-  const sessions = useMemo(() => matching(byWorkspace(data, sort), query), [data.sessions, sort, query]);
+  const sessions = useMemo(() => {
+    const grouped = byWorkspace(data, sort);
+    if (query) return matching(grouped, query);
+    return new Map(
+      [...grouped].map(([ws, list]) => [ws, list.filter((s) => !delegation.nested.has(sessionKey(nodeId, s.name)))] as const),
+    );
+  }, [data.sessions, sort, query, delegation, nodeId]);
   const terminals = useMemo(
     () => matching(groupByWorkspace(Object.values(data.terminals).filter((t) => t.agent !== "")), query),
     [data.terminals, query],
@@ -65,6 +71,7 @@ export function NodeFolder({ nodeId, query }: { nodeId: string; query: string })
             workspace={ws}
             sessions={sessions.get(ws.name) ?? []}
             terminals={terminals.get(ws.name) ?? []}
+            delegation={delegation}
             searching={query !== ""}
           />
         ))}

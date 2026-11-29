@@ -33,6 +33,9 @@ const (
 	// SystemServiceUpdateSettingsProcedure is the procedure name of the SystemService's UpdateSettings
 	// RPC.
 	SystemServiceUpdateSettingsProcedure = "/molchuan.node.v1.SystemService/UpdateSettings"
+	// SystemServiceOpenControlBridgeProcedure is the procedure name of the SystemService's
+	// OpenControlBridge RPC.
+	SystemServiceOpenControlBridgeProcedure = "/molchuan.node.v1.SystemService/OpenControlBridge"
 )
 
 var (
@@ -64,6 +67,13 @@ var (
 			Procedure:  SystemServiceUpdateSettingsProcedure,
 		}
 	})
+	systemServiceOpenControlBridgeSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeBidi,
+			Schema:     v1.File_molchuan_node_v1_system_proto.Services().ByName("SystemService").Methods().ByName("OpenControlBridge"),
+			Procedure:  SystemServiceOpenControlBridgeProcedure,
+		}
+	})
 )
 
 // SystemServiceClient is a client for the molchuan.node.v1.SystemService service.
@@ -76,12 +86,53 @@ type SystemServiceClient interface {
 	// Replaces the settings. Agents whose command changed are probed again;
 	// sessions already running keep their process until it restarts.
 	UpdateSettings(context.Context, *v1.UpdateSettingsRequest) (*v1.UpdateSettingsResponse, error)
+	// Opens a persistent bidirectional control bridge from the hub to the node.
+	// The hub sends an initial hello announcing the node's hub id, and replies to
+	// cross-node orchestration calls initiated by sessions running on this node.
+	OpenControlBridge(context.Context) (SystemServiceOpenControlBridgeClientStream, error)
 }
 
 // NewSystemServiceClient constructs a client for the molchuan.node.v1.SystemService service.
 // Multiple service clients may share a single connect.Client.
 func NewSystemServiceClient(client *connect.Client) SystemServiceClient {
 	return &systemServiceClient{client: client}
+}
+
+// SystemServiceOpenControlBridgeClientStream is the client stream for the SystemService's
+// OpenControlBridge RPC.
+type SystemServiceOpenControlBridgeClientStream struct {
+	stream connect.ClientStream
+}
+
+// SendHeaders opens the stream and flushes the request headers without a message. The first Send or
+// Receive does this implicitly.
+func (s SystemServiceOpenControlBridgeClientStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a request message to the server.
+func (s SystemServiceOpenControlBridgeClientStream) Send(req *v1.OpenControlBridgeRequest) error {
+	return s.stream.Send(req)
+}
+
+// CloseSend closes the request side of the stream.
+func (s SystemServiceOpenControlBridgeClientStream) CloseSend() error {
+	return s.stream.CloseSend()
+}
+
+// Receive returns the next response message from the server.
+func (s SystemServiceOpenControlBridgeClientStream) Receive() (*v1.OpenControlBridgeResponse, error) {
+	var res v1.OpenControlBridgeResponse
+	if err := s.stream.Receive(&res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+// Close releases the stream's resources. It is idempotent and is typically deferred to clean up a
+// stream abandoned before io.EOF.
+func (s SystemServiceOpenControlBridgeClientStream) Close() error {
+	return s.stream.Close()
 }
 
 // SystemServiceHandler is an implementation of the molchuan.node.v1.SystemService service.
@@ -94,6 +145,10 @@ type SystemServiceHandler interface {
 	// Replaces the settings. Agents whose command changed are probed again;
 	// sessions already running keep their process until it restarts.
 	UpdateSettings(context.Context, *v1.UpdateSettingsRequest) (*v1.UpdateSettingsResponse, error)
+	// Opens a persistent bidirectional control bridge from the hub to the node.
+	// The hub sends an initial hello announcing the node's hub id, and replies to
+	// cross-node orchestration calls initiated by sessions running on this node.
+	OpenControlBridge(context.Context, SystemServiceOpenControlBridgeServerStream) error
 }
 
 // RegisterSystemServiceHandler registers svc as the molchuan.node.v1.SystemService implementation
@@ -105,7 +160,33 @@ func RegisterSystemServiceHandler(server *connect.Server, svc SystemServiceHandl
 		connect.Method{Spec: systemServiceShutdownSpec(), Handler: adapter.shutdown},
 		connect.Method{Spec: systemServiceGetSettingsSpec(), Handler: adapter.getSettings},
 		connect.Method{Spec: systemServiceUpdateSettingsSpec(), Handler: adapter.updateSettings},
+		connect.Method{Spec: systemServiceOpenControlBridgeSpec(), Handler: adapter.openControlBridge},
 	)
+}
+
+// SystemServiceOpenControlBridgeServerStream is the server stream for the SystemService's
+// OpenControlBridge RPC.
+type SystemServiceOpenControlBridgeServerStream struct {
+	stream connect.ServerStream
+}
+
+// Receive returns the next request message from the client.
+func (s SystemServiceOpenControlBridgeServerStream) Receive() (*v1.OpenControlBridgeRequest, error) {
+	var req v1.OpenControlBridgeRequest
+	if err := s.stream.Receive(&req); err != nil {
+		return nil, err
+	}
+	return &req, nil
+}
+
+// SendHeaders flushes the response headers without a message. The first Send does this implicitly.
+func (s SystemServiceOpenControlBridgeServerStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a response message to the client.
+func (s SystemServiceOpenControlBridgeServerStream) Send(res *v1.OpenControlBridgeResponse) error {
+	return s.stream.Send(res)
 }
 
 // UnimplementedSystemServiceHandler returns CodeUnimplemented from all methods.
@@ -125,6 +206,10 @@ func (UnimplementedSystemServiceHandler) GetSettings(context.Context, *v1.GetSet
 
 func (UnimplementedSystemServiceHandler) UpdateSettings(context.Context, *v1.UpdateSettingsRequest) (*v1.UpdateSettingsResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SystemService.UpdateSettings is not implemented")
+}
+
+func (UnimplementedSystemServiceHandler) OpenControlBridge(context.Context, SystemServiceOpenControlBridgeServerStream) error {
+	return connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SystemService.OpenControlBridge is not implemented")
 }
 
 type systemServiceClient struct {
@@ -161,6 +246,14 @@ func (c *systemServiceClient) UpdateSettings(ctx context.Context, req *v1.Update
 		return nil, err
 	}
 	return &res, nil
+}
+
+func (c *systemServiceClient) OpenControlBridge(ctx context.Context) (SystemServiceOpenControlBridgeClientStream, error) {
+	stream, err := c.client.CallClientStream(ctx, systemServiceOpenControlBridgeSpec())
+	if err != nil {
+		return SystemServiceOpenControlBridgeClientStream{}, err
+	}
+	return SystemServiceOpenControlBridgeClientStream{stream: stream}, nil
 }
 
 type systemServiceHandler struct{ svc SystemServiceHandler }
@@ -211,4 +304,8 @@ func (h systemServiceHandler) updateSettings(ctx context.Context, _ connect.Spec
 		return err
 	}
 	return stream.Send(res)
+}
+
+func (h systemServiceHandler) openControlBridge(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	return h.svc.OpenControlBridge(ctx, SystemServiceOpenControlBridgeServerStream{stream: stream})
 }

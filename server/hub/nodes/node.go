@@ -38,13 +38,14 @@ var (
 // Node is the hub's side of one node: a supervised connection, the API
 // requests are proxied over and the node's event stream.
 type Node struct {
-	id      string
-	title   string
-	dialer  Dialer
-	publish func(*hubv1.Event)
-	proxy   *httputil.ReverseProxy
-	cancel  context.CancelFunc
-	done    chan struct{}
+	id       string
+	title    string
+	dialer   Dialer
+	publish  func(*hubv1.Event)
+	onBridge func() BridgeHandler
+	proxy    *httputil.ReverseProxy
+	cancel   context.CancelFunc
+	done     chan struct{}
 
 	mu      sync.Mutex
 	state   hubv1.NodeState
@@ -159,6 +160,9 @@ func (n *Node) connect(ctx context.Context) error {
 	n.update(func() {
 		n.state, n.phase, n.err, n.info, n.cc = hubv1.NodeState_NODE_STATE_ONLINE, "", "", res.Info, cc
 	})
+	bridgeCtx, cancelBridge := context.WithCancel(ctx)
+	defer cancelBridge()
+	go n.runBridge(bridgeCtx, system)
 	for {
 		msg, err := stream.Receive()
 		if err != nil {
@@ -200,6 +204,56 @@ func (n *Node) replace(ctx context.Context, client *connect.Client, running, cur
 		if _, err := gone.Receive(); err != nil {
 			return true, nil
 		}
+	}
+}
+
+func (n *Node) online() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.cc != nil
+}
+
+// runBridge maintains the bidirectional control stream so sessions running on
+// this node can invoke cross-node orchestration through the hub.
+func (n *Node) runBridge(ctx context.Context, system nodev1connect.SystemServiceClient) {
+	stream, err := system.OpenControlBridge(ctx)
+	if err != nil {
+		return
+	}
+	defer stream.Close()
+	if err := stream.Send(&nodev1.OpenControlBridgeRequest{
+		Kind: &nodev1.OpenControlBridgeRequest_Hello{Hello: &nodev1.BridgeHello{NodeId: n.id}},
+	}); err != nil {
+		return
+	}
+	var sendMu sync.Mutex
+	reply := func(r *nodev1.BridgeReply) {
+		sendMu.Lock()
+		_ = stream.Send(&nodev1.OpenControlBridgeRequest{
+			Kind: &nodev1.OpenControlBridgeRequest_Reply{Reply: r},
+		})
+		sendMu.Unlock()
+	}
+	for {
+		call, err := stream.Receive()
+		if err != nil {
+			return
+		}
+		go func(call *nodev1.OpenControlBridgeResponse) {
+			handler := n.onBridge()
+			if handler == nil {
+				reply(&nodev1.BridgeReply{CallId: call.CallId, ErrorCode: "unavailable", ErrorMessage: "hub 未启用编排桥"})
+				return
+			}
+			callCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+			defer cancel()
+			out, err := handler(callCtx, n.id, call.Method, call.Payload)
+			if err != nil {
+				reply(&nodev1.BridgeReply{CallId: call.CallId, ErrorCode: connect.CodeOf(err).String(), ErrorMessage: err.Error()})
+				return
+			}
+			reply(&nodev1.BridgeReply{CallId: call.CallId, Payload: out})
+		}(call)
 	}
 }
 

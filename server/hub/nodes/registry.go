@@ -11,9 +11,14 @@ import (
 	"sync"
 
 	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 
 	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
 )
+
+// BridgeHandler handles a cross-node orchestration call sent by a node over
+// its OpenControlBridge stream.
+type BridgeHandler func(ctx context.Context, fromNodeID, method string, payload []byte) ([]byte, error)
 
 // Registry holds the hub's nodes and proxies their APIs.
 type Registry struct {
@@ -22,26 +27,56 @@ type Registry struct {
 	// may open terminal WebSockets from.
 	originPatterns []string
 
-	mu    sync.Mutex
-	nodes map[string]*Node
-	order []string
+	mu     sync.Mutex
+	bridge BridgeHandler
+	nodes  map[string]*Node
+	order  []string
 }
 
 func NewRegistry(publish func(*hubv1.Event), originPatterns []string) *Registry {
 	return &Registry{publish: publish, originPatterns: originPatterns, nodes: make(map[string]*Node)}
 }
 
+// SetBridgeHandler installs the callback that handles cross-node control calls
+// initiated by connected nodes.
+func (r *Registry) SetBridgeHandler(fn BridgeHandler) {
+	r.mu.Lock()
+	r.bridge = fn
+	r.mu.Unlock()
+}
+
+func (r *Registry) bridgeHandler() BridgeHandler {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.bridge
+}
+
+// Client returns a Connect client talking to node id over its active h2c link.
+func (r *Registry) Client(id string) (*connect.Client, error) {
+	r.mu.Lock()
+	n, ok := r.nodes[id]
+	r.mu.Unlock()
+	if !ok {
+		return nil, connect.Errorf(connect.CodeNotFound, "找不到节点 %q", id)
+	}
+	if !n.online() {
+		return nil, connect.Errorf(connect.CodeUnavailable, "%s 不在线", n.title)
+	}
+	return connect.NewClient(connecthttp.NewTransport(&http.Client{Transport: n}, "http://node")), nil
+}
+
 // Add registers a node and keeps it connected until ctx ends or the node is removed.
 func (r *Registry) Add(ctx context.Context, id, title string, d Dialer) *hubv1.Node {
 	ctx, cancel := context.WithCancel(ctx)
 	n := &Node{
-		id:      id,
-		title:   title,
-		dialer:  d,
-		publish: r.publish,
-		cancel:  cancel,
-		done:    make(chan struct{}),
-		state:   hubv1.NodeState_NODE_STATE_CONNECTING,
+		id:       id,
+		title:    title,
+		dialer:   d,
+		publish:  r.publish,
+		onBridge: r.bridgeHandler,
+		cancel:   cancel,
+		done:     make(chan struct{}),
+		state:    hubv1.NodeState_NODE_STATE_CONNECTING,
 	}
 	n.proxy = newProxy(n)
 	r.mu.Lock()
@@ -117,6 +152,10 @@ func (r *Registry) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	r.mu.Unlock()
 	if !ok {
 		writeError(w, http.StatusNotFound, "not_found", "no node "+id)
+		return
+	}
+	if strings.HasPrefix(procedure, "internal/") {
+		writeError(w, http.StatusForbidden, "permission_denied", "forbidden")
 		return
 	}
 	if "/"+procedure == attachProcedure && strings.EqualFold(req.Header.Get("Upgrade"), "websocket") {

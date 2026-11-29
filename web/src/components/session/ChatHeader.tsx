@@ -2,7 +2,7 @@
 // apps/web/src/components/chat/ChatHeader.tsx.
 
 import { Link } from "@tanstack/react-router";
-import { ChevronDownIcon, ServerIcon } from "lucide-react";
+import { ArrowRightLeftIcon, ChevronDownIcon, CornerUpLeftIcon, GitBranchIcon, ServerIcon } from "lucide-react";
 import { useState } from "react";
 
 import type { Agent } from "@molchuan/proto/node/v1/agent";
@@ -14,12 +14,13 @@ import { PaneToolbar } from "~/components/panes/PaneToolbar";
 import { StatusPill, useSessionStatus } from "~/components/SessionBits";
 import { OpenInButton } from "~/components/session/OpenInButton";
 import { renameSession, SessionActionItems, useSessionActions } from "~/components/session/SessionActions";
+import { Button } from "~/components/ui/button";
 import { Hint } from "~/components/ui/hint";
 import { Menu, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { SidebarTrigger } from "~/components/ui/sidebar";
 import { modelOf, shortModelTitle } from "~/lib/agentOptions";
 import { isComposing } from "~/lib/utils";
-import { type NodeData } from "~/state/store";
+import { sessionIdOf, type NodeData } from "~/state/store";
 
 export function ChatHeader(props: {
   nodeId: string;
@@ -28,12 +29,15 @@ export function ChatHeader(props: {
   workspace: Workspace;
   agent: Agent | undefined;
   scope: string;
+  onHandoff?: () => void;
 }) {
-  const { nodeId, node, session, workspace, agent, scope } = props;
+  const { nodeId, node, session, workspace, agent, scope, onHandoff } = props;
   const status = useSessionStatus(nodeId, session);
   // Named as the composer names it: the catalog's title of the model the agent runs, else of the one chosen, else its id.
   const listed = agent && (modelOf(agent, session.resolvedModel) ?? modelOf(agent, session.model));
   const model = listed ? shortModelTitle(listed) : session.resolvedModel || session.model;
+  const parentSessionId = session.parent?.session ? sessionIdOf(session.parent.session) : "";
+  const parentNodeId = session.parent?.nodeId || nodeId;
 
   return (
     <header className="flex h-(--workspace-topbar-height) shrink-0 items-center gap-3 border-divider border-b px-3 sm:px-4">
@@ -60,8 +64,31 @@ export function ChatHeader(props: {
         <li className="hidden text-muted-foreground/60 sm:block" aria-hidden>
           /
         </li>
-        <li className="flex min-w-10 flex-1">
-          <TitleMenu nodeId={nodeId} session={session} />
+        {parentSessionId && (
+          <li className="flex shrink-0 items-center">
+            <Hint label="返回父会话" side="bottom">
+              <Link
+                to="/s/$node/$session"
+                params={{ node: parentNodeId, session: parentSessionId }}
+                className="inline-flex items-center gap-1 rounded-md border border-border/70 bg-card px-1.5 py-0.5 text-muted-foreground text-xs transition-colors hover:bg-accent hover:text-foreground"
+              >
+                <CornerUpLeftIcon className="size-3 shrink-0" />
+                <span>父会话</span>
+              </Link>
+            </Hint>
+          </li>
+        )}
+        <li className="flex min-w-10 flex-1 items-center gap-2">
+          <TitleMenu nodeId={nodeId} session={session} onHandoff={onHandoff} />
+          {session.worktreeBranch && (
+            <span
+              title={session.worktreePath ? `Git Worktree: ${session.worktreePath}` : session.worktreeBranch}
+              className="hidden max-w-44 shrink-0 items-center gap-1 rounded-md border border-border/70 bg-accent/50 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground lg:inline-flex"
+            >
+              <GitBranchIcon className="size-3 shrink-0" />
+              <span className="truncate">{session.worktreeBranch}</span>
+            </span>
+          )}
         </li>
       </ol>
       <div className="flex shrink-0 items-center gap-2">
@@ -70,6 +97,13 @@ export function ChatHeader(props: {
           <AgentIcon agent={session.agent} className="size-3.5" />
           <span className="truncate">{model}</span>
         </span>
+        {onHandoff && (
+          <Hint label="交接上下文（切换智能体或机器）" side="bottom">
+            <Button variant="ghost" size="icon-xs" aria-label="交接上下文" onClick={onHandoff}>
+              <ArrowRightLeftIcon className="size-3.5" />
+            </Button>
+          </Hint>
+        )}
         <OpenInButton nodeId={nodeId} node={node} workspace={workspace} scope={scope} />
         <PaneToolbar scope={scope} nodeId={nodeId} session={session} />
       </div>
@@ -78,9 +112,9 @@ export function ChatHeader(props: {
 }
 
 /** The session's title, opening its actions; renaming edits it in place. */
-function TitleMenu({ nodeId, session }: { nodeId: string; session: Session }) {
+function TitleMenu({ nodeId, session, onHandoff }: { nodeId: string; session: Session; onHandoff?: () => void }) {
   const [renaming, setRenaming] = useState(false);
-  const actions = useSessionActions(nodeId, session, { onRename: () => setRenaming(true) });
+  const actions = useSessionActions(nodeId, session, { onRename: () => setRenaming(true), onHandoff });
 
   const rename = (title: string) => {
     setRenaming(false);

@@ -7,6 +7,7 @@ import { useNavigate, useParams } from "@tanstack/react-router";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
+  ArrowRightLeftIcon,
   CodeXmlIcon,
   CopyIcon,
   FolderIcon,
@@ -87,7 +88,11 @@ export async function copyText(text: string, done: string) {
   if (copied) toast(done, text, { tone: "success", duration: 2500 });
 }
 
-export function useSessionActions(nodeId: string, session: Session, opts?: { onRename?: () => void }): SessionAction[] {
+export function useSessionActions(
+  nodeId: string,
+  session: Session,
+  opts?: { onRename?: () => void; onHandoff?: () => void },
+): SessionAction[] {
   const node = useNode(nodeId)!;
   const editor = useSetting("editor");
   const canOpenIn = useCanOpenIn();
@@ -110,6 +115,7 @@ export function useSessionActions(nodeId: string, session: Session, opts?: { onR
 
   const actions: (SessionAction | false)[] = [
     opts?.onRename !== undefined && { id: "rename", label: "重命名", icon: PencilIcon, run: opts.onRename },
+    opts?.onHandoff !== undefined && { id: "handoff", label: "交接上下文…", icon: ArrowRightLeftIcon, run: opts.onHandoff },
     session.pinned
       ? { id: "unpin", label: "取消置顶", icon: PinOffIcon, run: () => setPinned(nodeId, session, false) }
       : { id: "pin", label: "置顶", icon: PinIcon, run: () => setPinned(nodeId, session, true) },

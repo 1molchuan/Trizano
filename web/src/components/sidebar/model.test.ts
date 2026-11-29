@@ -8,7 +8,7 @@ import { WorkspaceSchema } from "@molchuan/proto/node/v1/workspace";
 
 import type { NodeData } from "~/state/store";
 
-import { byWorkspace, shelves, allSessions, sidebarOrder } from "./model";
+import { activitySessions, allSessions, buildDelegationIndex, byWorkspace, shelves, sidebarOrder, subtreeStats } from "./model";
 
 function session(id: string, workspace: string, updated: number, more: MessageInitShape<typeof SessionSchema> = {}): Session {
   return create(SessionSchema, {
@@ -88,5 +88,27 @@ describe("sidebar model", () => {
     ]);
     const folded = { "c/workspaces/w": true };
     expect(ids(sidebarOrder(many, ["c"], "activity", true, { query: " S7 ", folded, more: {} }))).toEqual(["s7"]);
+  });
+
+  it("nests same-node and cross-node delegated children under their parent while lifting pinned children", () => {
+    const treeNodes = {
+      mac: node("mac", ["workspaces/w1"], [
+        session("parent", "workspaces/w1", 10),
+        session("localChild", "workspaces/w1", 9, { parent: { nodeId: "mac", session: "sessions/parent", hopCount: 0 }, state: SessionState.RUNNING }),
+        session("pinnedChild", "workspaces/w1", 8, { parent: { nodeId: "mac", session: "sessions/parent", hopCount: 0 }, pinned: true }),
+      ]),
+      vps: node("vps", ["workspaces/w2"], [
+        session("remoteChild", "workspaces/w2", 7, { parent: { nodeId: "mac", session: "sessions/parent", hopCount: 1 }, attention: true }),
+      ]),
+    };
+    const index = buildDelegationIndex(treeNodes, ["mac", "vps"], "activity");
+    expect(ids(index.childrenByParent.get("mac/sessions/parent") ?? [])).toEqual(["localChild", "remoteChild"]);
+    expect(index.nested.has("mac/sessions/pinnedChild")).toBe(false);
+    expect(subtreeStats("mac/sessions/parent", index)).toEqual({ total: 2, running: 1, waiting: 1 });
+  });
+
+  it("ranks activity sessions by waiting > running > unread", () => {
+    const act = activitySessions(nodes, order, "", (_n, s) => s.name === "sessions/new");
+    expect(ids(act)).toEqual(["ask", "wait", "busy", "new"]);
   });
 });

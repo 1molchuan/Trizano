@@ -70,3 +70,35 @@ func (s sessionService) UpdateSession(ctx context.Context, req *nodev1.UpdateSes
 func (s sessionService) DeleteSession(ctx context.Context, req *nodev1.DeleteSessionRequest) (*nodev1.DeleteSessionResponse, error) {
 	return &nodev1.DeleteSessionResponse{}, s.n.sessions.Delete(ctx, req.Name)
 }
+
+func (s sessionService) BuildHandoffContext(ctx context.Context, req *nodev1.BuildHandoffContextRequest) (*nodev1.BuildHandoffContextResponse, error) {
+	return s.n.sessions.BuildHandoffContext(ctx, req)
+}
+
+func (s sessionService) HandoffSession(ctx context.Context, req *nodev1.HandoffSessionRequest) (*nodev1.HandoffSessionResponse, error) {
+	sess, err := s.n.sessions.Handoff(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.HandoffSessionResponse{Session: sess}, nil
+}
+
+func (s sessionService) ReadSessionSummary(ctx context.Context, req *nodev1.ReadSessionSummaryRequest) (*nodev1.ReadSessionSummaryResponse, error) {
+	return s.n.sessions.ReadSummary(ctx, req)
+}
+
+func (s sessionService) WatchSession(ctx context.Context, req *nodev1.WatchSessionRequest) (*nodev1.WatchSessionResponse, error) {
+	return s.n.sessions.Watch(ctx, req)
+}
+
+func (s sessionService) ListWatches(ctx context.Context, req *nodev1.ListWatchesRequest) (*nodev1.ListWatchesResponse, error) {
+	return &nodev1.ListWatchesResponse{Watches: s.n.sessions.ListWatches(req.NotifySession)}, nil
+}
+
+func (s sessionService) DeliverWatchNotice(ctx context.Context, req *nodev1.DeliverWatchNoticeRequest) (*nodev1.DeliverWatchNoticeResponse, error) {
+	busy, err := s.n.sessions.DeliverWatchNotice(ctx, req.Session, req.Callbacks)
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.DeliverWatchNoticeResponse{Busy: busy}, nil
+}

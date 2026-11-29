@@ -1,16 +1,18 @@
 // Adapted from t3code (MIT License, see web/LICENSE-t3code): apps/web/src/components/chat/ComposerSurface.tsx.
 
-import { ClockIcon, PaperclipIcon, XIcon } from "lucide-react";
+import { ClockIcon, MessageSquareIcon, PaperclipIcon, XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useOptimistic, useRef, useState, useTransition, type DragEvent, type ReactNode } from "react";
 
 import type { Agent } from "@molchuan/proto/node/v1/agent";
 import type { Item } from "@molchuan/proto/node/v1/item";
 import { SessionState, type Session, type UpdateSessionRequest } from "@molchuan/proto/node/v1/session";
 
+import { AgentIcon } from "~/components/AgentIcon";
 import { Button } from "~/components/ui/button";
 import { Hint } from "~/components/ui/hint";
 import { Spinner } from "~/components/ui/spinner";
 import { optionChanges } from "~/lib/agentOptions";
+import { extractDelegationTokens, removeDelegationToken } from "~/lib/delegationTokens";
 import { fileIcon } from "~/lib/fileIcon";
 import { formatBytes } from "~/lib/format";
 import { markInterrupted } from "~/lib/notifications";
@@ -111,6 +113,7 @@ export function Composer({
 
   const uploading = attachments.some((a) => !a.uploaded);
   const readyAttachments = attachments.flatMap((a) => (a.uploaded ? [a.uploaded] : []));
+  const delegationTokens = extractDelegationTokens(text);
   const hasContent = text.trim() !== "" || readyAttachments.length > 0;
   const canAttach = !!uploadNodeId && !disabled && !onSubmit;
   const canSend = hasContent && !uploading && (!running || queued !== undefined) && !sending && !disabled;
@@ -260,6 +263,33 @@ export function Composer({
           <div className="flex flex-wrap gap-2 px-4 pt-3">
             {attachments.map((a) => (
               <AttachmentChip key={a.key} item={a} nodeId={uploadNodeId} onRemove={() => removeAttachment(a.key)} />
+            ))}
+          </div>
+        )}
+        {delegationTokens.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 px-4 pt-2.5">
+            {delegationTokens.map((tok, i) => (
+              <span
+                key={`${tok.kind}:${tok.start}:${i}`}
+                className="inline-flex h-6 max-w-64 items-center gap-1 rounded-md border border-border bg-accent/55 ps-2 pe-1 text-foreground text-xs"
+              >
+                {tok.kind === "delegate" ? (
+                  <AgentIcon agent={tok.agentId} className="size-3.5 shrink-0" />
+                ) : (
+                  <MessageSquareIcon className="size-3 shrink-0 text-muted-foreground" />
+                )}
+                <span className="min-w-0 truncate">
+                  {tok.kind === "delegate" ? `#${tok.label}` : `@${tok.label}`}
+                </span>
+                <button
+                  type="button"
+                  aria-label={`移除 ${tok.label}`}
+                  onClick={() => setText(removeDelegationToken(text, tok))}
+                  className="flex size-4 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
+                >
+                  <XIcon className="size-2.5" />
+                </button>
+              </span>
             ))}
           </div>
         )}
@@ -423,6 +453,7 @@ export function SessionComposer({
   agent,
   items,
   onAnswer,
+  onHandoffAgent,
   onHeightChange,
 }: {
   nodeId: string;
@@ -430,6 +461,7 @@ export function SessionComposer({
   agent: Agent | undefined;
   items: Item[] | undefined;
   onAnswer: AnswerFn;
+  onHandoffAgent?: (agentId: string) => void;
   onHeightChange?: (px: number) => void;
 }) {
   const agents = useNode(nodeId)?.agents ?? [];
@@ -526,7 +558,15 @@ export function SessionComposer({
       }}
       footer={
         <>
-          <ModelPicker nodeId={nodeId} agents={agents} lockedAgent={session.agent} value={choice} onChange={setChoice} busy={choiceBusy} />
+          <ModelPicker
+            nodeId={nodeId}
+            agents={agents}
+            lockedAgent={session.agent}
+            onHandoffAgent={onHandoffAgent}
+            value={choice}
+            onChange={setChoice}
+            busy={choiceBusy}
+          />
           {agent && (
             <>
               <ModeMenu agent={agent} value={mode} onChange={setMode} busy={modeBusy} />

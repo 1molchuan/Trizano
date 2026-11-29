@@ -207,6 +207,21 @@ describe("Composer", () => {
     );
     expect(html).toMatch(/aria-label="发送" aria-disabled="true"/);
   });
+
+  it("shows parsed delegation chips above the textarea", () => {
+    const html = renderToStaticMarkup(
+      <Composer
+        placeholder=""
+        running={false}
+        onSend={async () => true}
+        footer={null}
+        text="请让 [#Codex · Mac](molchuan-delegate://mac/codex) 跑一下测试"
+        onTextChange={() => undefined}
+      />,
+    );
+    expect(html).toContain("#Codex · Mac");
+    expect(html).toContain('aria-label="移除 Codex · Mac"');
+  });
 });
 
 describe("queue", () => {

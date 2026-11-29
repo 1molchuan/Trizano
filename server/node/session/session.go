@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -29,14 +30,15 @@ type Session struct {
 	quit    chan struct{}
 	stopped chan struct{}
 
-	data         *nodev1.Session
-	handle       string
-	items        []*nodev1.Item
-	index        map[string]int
-	conn         driver.Conn
-	turn         string
-	turnStart    time.Time
-	interrupting bool
+	data           *nodev1.Session
+	handle         string
+	pendingContext string
+	items          []*nodev1.Item
+	index          map[string]int
+	conn           driver.Conn
+	turn           string
+	turnStart      time.Time
+	interrupting   bool
 	// restart tells Send to start the agent again before the next turn, as
 	// settings it took need.
 	restart bool
@@ -45,18 +47,19 @@ type Session struct {
 	commands []*nodev1.SlashCommand
 }
 
-func newSession(m *Manager, data *nodev1.Session, handle string, items []*nodev1.Item, tasks []*nodev1.Task) *Session {
+func newSession(m *Manager, data *nodev1.Session, handle, pendingContext string, items []*nodev1.Item, tasks []*nodev1.Task) *Session {
 	s := &Session{
-		mgr:     m,
-		id:      idOf(data.Name),
-		cmds:    make(chan func()),
-		quit:    make(chan struct{}),
-		stopped: make(chan struct{}),
-		data:    data,
-		handle:  handle,
-		items:   items,
-		index:   make(map[string]int, len(items)),
-		tasks:   make(map[string]*nodev1.Task, len(tasks)),
+		mgr:            m,
+		id:             idOf(data.Name),
+		cmds:           make(chan func()),
+		quit:           make(chan struct{}),
+		stopped:        make(chan struct{}),
+		data:           data,
+		handle:         handle,
+		pendingContext: pendingContext,
+		items:          items,
+		index:          make(map[string]int, len(items)),
+		tasks:          make(map[string]*nodev1.Task, len(tasks)),
 	}
 	for i, it := range items {
 		s.index[it.Id] = i
@@ -164,47 +167,158 @@ func (s *Session) Send(ctx context.Context, text string, attachmentIDs []string)
 }
 
 func (s *Session) sendResolved(ctx context.Context, text string, resolved []driver.Attachment) error {
+	return s.sendTurn(ctx, text, resolved, nil)
+}
+
+// SendWatchNotice starts a new turn carrying coalesced watch callbacks when
+// the session is idle, or returns busy=true so the watcher retries later.
+func (s *Session) SendWatchNotice(ctx context.Context, callbacks []*nodev1.WatchCallback) (bool, error) {
+	if len(callbacks) == 0 {
+		return false, nil
+	}
+	var busy bool
+	err := s.do(ctx, func() error {
+		if s.data.State == nodev1.SessionState_SESSION_STATE_RUNNING || s.pendingPrompt() {
+			busy = true
+			return nil
+		}
+		return s.beginTurnLocked(ctx, FormatWatchNotice(callbacks), nil, callbacks)
+	})
+	return busy, err
+}
+
+func (s *Session) sendTurn(ctx context.Context, text string, resolved []driver.Attachment, callbacks []*nodev1.WatchCallback) error {
 	return s.do(ctx, func() error {
 		if s.data.State == nodev1.SessionState_SESSION_STATE_RUNNING {
 			return connect.NewError(connect.CodeFailedPrecondition, "上一轮对话还没有结束")
 		}
-		if s.restart && s.conn != nil {
-			s.closeConn()
-		}
-		s.restart = false
-		if s.conn == nil {
-			if err := s.startConn(ctx); err != nil {
-				s.setState(nodev1.SessionState_SESSION_STATE_FAILED, err.Error())
-				return connect.NewError(connect.CodeFailedPrecondition, err.Error())
-			}
-		}
-		s.turn, s.turnStart = ids.New(), time.Now()
-		s.interrupting = false
-		var pbAttachments []*nodev1.Attachment
-		for _, a := range resolved {
-			pbAttachments = append(pbAttachments, &nodev1.Attachment{
-				Id:       a.ID,
-				Name:     a.Name,
-				MimeType: a.MimeType,
-				Size:     a.Size,
-			})
-		}
-		s.upsert(&nodev1.Item{Id: "user-" + ids.New(), Body: &nodev1.Item_User{User: &nodev1.UserMessage{Text: text, Attachments: pbAttachments}}})
-		// Talking on brings an archived session back.
-		s.data.ArchiveTime = nil
-		if err := s.conn.Send(driver.Input{Text: text, Attachments: resolved}); err != nil {
-			s.setState(nodev1.SessionState_SESSION_STATE_FAILED, err.Error())
-			return err
-		}
-		s.setState(nodev1.SessionState_SESSION_STATE_RUNNING, "")
-		return nil
+		return s.beginTurnLocked(ctx, text, resolved, callbacks)
 	})
 }
 
-func (s *Session) startConn(ctx context.Context) error {
-	cwd, err := s.mgr.workspaces.Path(s.data.Workspace)
-	if err != nil {
+func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []driver.Attachment, callbacks []*nodev1.WatchCallback) error {
+	if s.restart && s.conn != nil {
+		s.closeConn()
+	}
+	s.restart = false
+	if s.conn == nil {
+		if err := s.startConn(ctx); err != nil {
+			s.setState(nodev1.SessionState_SESSION_STATE_FAILED, err.Error())
+			return connect.NewError(connect.CodeFailedPrecondition, err.Error())
+		}
+	}
+	s.turn, s.turnStart = ids.New(), time.Now()
+	s.interrupting = false
+	var pbAttachments []*nodev1.Attachment
+	for _, a := range resolved {
+		pbAttachments = append(pbAttachments, &nodev1.Attachment{
+			Id:       a.ID,
+			Name:     a.Name,
+			MimeType: a.MimeType,
+			Size:     a.Size,
+		})
+	}
+	s.upsert(&nodev1.Item{Id: "user-" + ids.New(), Body: &nodev1.Item_User{User: &nodev1.UserMessage{
+		Text:           text,
+		Attachments:    pbAttachments,
+		WatchCallbacks: callbacks,
+	}}})
+	// Talking on brings an archived session back.
+	s.data.ArchiveTime = nil
+
+	promptText := text
+	if len(callbacks) == 0 {
+		promptText = RewriteDelegationMentions(promptText, s.mgr.KnownAgents())
+	}
+	// Lazily prepend handoff context on the first non-slash user message;
+	// UserMessage above keeps only the clean user text for UI replay.
+	if s.pendingContext != "" && !strings.HasPrefix(strings.TrimSpace(text), "/") {
+		if promptText != "" {
+			promptText = s.pendingContext + "\n\n" + promptText
+		} else {
+			promptText = s.pendingContext
+		}
+		s.pendingContext = ""
+		if err := s.mgr.store.PutPendingContext(s.id, ""); err != nil {
+			slog.Error("clear pending handoff context", "session", s.id, "err", err)
+		}
+	}
+
+	if err := s.conn.Send(driver.Input{Text: promptText, Attachments: resolved}); err != nil {
+		s.setState(nodev1.SessionState_SESSION_STATE_FAILED, err.Error())
 		return err
+	}
+	s.setState(nodev1.SessionState_SESSION_STATE_RUNNING, "")
+	return nil
+}
+
+// Summary returns structured turn summaries, latest result, and pending questions.
+func (s *Session) Summary(ctx context.Context, req *nodev1.ReadSessionSummaryRequest) (*nodev1.ReadSessionSummaryResponse, error) {
+	var out *nodev1.ReadSessionSummaryResponse
+	err := s.do(ctx, func() error {
+		turns := ExtractTurns(s.items)
+		out = &nodev1.ReadSessionSummaryResponse{
+			Session:    proto.Clone(s.data).(*nodev1.Session),
+			TotalTurns: int32(len(turns)),
+		}
+		for i := len(turns) - 1; i >= 0; i-- {
+			if strings.TrimSpace(turns[i].AssistantText) != "" {
+				out.LatestResult = turns[i].AssistantText
+				break
+			}
+		}
+		for _, it := range s.items {
+			p := it.GetPrompt()
+			if p != nil && p.State == nodev1.PromptState_PROMPT_STATE_PENDING && p.Kind == nodev1.PromptKind_PROMPT_KIND_QUESTION {
+				cp := proto.Clone(p).(*nodev1.Prompt)
+				out.PendingQuestions = append(out.PendingQuestions, &nodev1.PendingQuestionSummary{
+					ItemId:    it.Id,
+					Title:     cp.Title,
+					Body:      cp.Body,
+					Questions: cp.Questions,
+					Options:   cp.Options,
+				})
+			}
+		}
+		if req.IncludeMessages && len(turns) > 0 {
+			from := int(req.FromTurn)
+			to := int(req.ToTurn)
+			if to <= 0 || to > len(turns) {
+				to = len(turns)
+			}
+			if from <= 0 {
+				from = max(1, to-9)
+			}
+			if from > to {
+				from = to
+			}
+			if to-from+1 > 50 {
+				from = to - 49
+			}
+			for _, t := range turns[from-1 : to] {
+				out.Turns = append(out.Turns, &nodev1.TurnSummary{
+					Index:         int32(t.Index),
+					TurnId:        t.TurnID,
+					Outcome:       t.Outcome,
+					UserText:      t.UserText,
+					AssistantText: t.AssistantText,
+					Activities:    t.Activities,
+				})
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
+func (s *Session) startConn(ctx context.Context) error {
+	cwd := s.data.WorktreePath
+	if cwd == "" {
+		var err error
+		cwd, err = s.mgr.workspaces.Path(s.data.Workspace)
+		if err != nil {
+			return err
+		}
 	}
 	agent, err := s.mgr.agent(s.data.Agent)
 	if err != nil {
@@ -214,6 +328,7 @@ func (s *Session) startConn(ctx context.Context) error {
 		Cwd:      cwd,
 		Resume:   s.handle,
 		Settings: effective(agent, settings(s.data)),
+		Env:      s.mgr.sessionEnv(s.data.Name, int(s.data.GetParent().GetHopCount())),
 	})
 	if err != nil {
 		return err
@@ -496,6 +611,9 @@ func (s *Session) turnEnded(err error, usage driver.Usage) {
 	s.usage().CostUsd += usage.CostUSD
 	s.setState(state, errMsg)
 	s.interrupting = false
+	if s.mgr.watches != nil {
+		s.mgr.watches.OnTurnEnded(s.data.Name, end.Outcome)
+	}
 }
 
 // connExited handles the agent process ending. It is started again on the
@@ -550,6 +668,9 @@ func (s *Session) upsert(it *nodev1.Item) {
 	if attention := s.pendingPrompt(); attention != s.data.Attention {
 		s.data.Attention = attention
 		s.changed()
+	}
+	if p := it.GetPrompt(); p != nil && p.State == nodev1.PromptState_PROMPT_STATE_PENDING && p.Kind == nodev1.PromptKind_PROMPT_KIND_QUESTION && s.mgr.watches != nil {
+		s.mgr.watches.OnQuestionPending(s.data.Name)
 	}
 }
 

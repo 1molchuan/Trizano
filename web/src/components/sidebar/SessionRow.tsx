@@ -3,7 +3,7 @@
 
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { Link, useParams } from "@tanstack/react-router";
-import { ArchiveIcon, SquareTerminalIcon } from "lucide-react";
+import { ArchiveIcon, ChevronDownIcon, GitBranchIcon, SquareTerminalIcon } from "lucide-react";
 import {
   cloneElement,
   useEffect,
@@ -27,21 +27,52 @@ import { useSetting } from "~/lib/settings";
 import { cn, isComposing } from "~/lib/utils";
 import { sessionIdOf, useNode } from "~/state/store";
 
+import type { ChildStats } from "./model";
+import { sidebarView, type TreeCollapseStyle } from "./view";
+
 /**
  * A session in the sidebar: right click for its actions, double click its
- * title to rename it, hover for the archive button. place adds the machine
- * and workspace under the title, for the shelves that mix them.
+ * title to rename it, hover for the archive button. Supports nested delegation
+ * tree rows with single-paint curved SVG connectors and summary/ring collapsed
+ * child indicators.
  */
-export function SessionRow({ nodeId, session, place = false }: { nodeId: string; session: Session; place?: boolean }) {
+export function SessionRow({
+  nodeId,
+  session,
+  place = false,
+  depth = 0,
+  isLastChild = false,
+  childStats,
+  childrenOpen = false,
+  onToggleChildren,
+  treeStyle = "summary",
+  remoteNodeTitle,
+}: {
+  nodeId: string;
+  session: Session;
+  place?: boolean;
+  depth?: number;
+  isLastChild?: boolean;
+  childStats?: ChildStats;
+  childrenOpen?: boolean;
+  onToggleChildren?: () => void;
+  treeStyle?: TreeCollapseStyle;
+  remoteNodeTitle?: string;
+}) {
   const params = useParams({ strict: false });
   const id = sessionIdOf(session.name);
   const status = useSessionStatus(nodeId, session);
   const [renaming, setRenaming] = useState(false);
   const actions = useSessionActions(nodeId, session, { onRename: () => setRenaming(true) });
+  const hasChildren = (childStats?.total ?? 0) > 0;
+  const indentPx = depth > 0 ? depth * 18 : 0;
 
   if (renaming) {
     return (
-      <li className={cn("flex list-none items-center pe-2", place ? "h-11 ps-2.5" : "h-9 ps-9")}>
+      <li
+        className={cn("flex list-none items-center pe-2", place ? "h-11 ps-2.5" : "h-9 ps-9")}
+        style={indentPx ? { paddingInlineStart: `${36 + indentPx}px` } : undefined}
+      >
         <RenameInput
           title={session.title}
           onDone={(title) => {
@@ -52,27 +83,149 @@ export function SessionRow({ nodeId, session, place = false }: { nodeId: string;
       </li>
     );
   }
+
+  const icon =
+    hasChildren && !childrenOpen && treeStyle === "ring" ? (
+      <ChildRingIcon agent={session.agent} stats={childStats!} dimmed={!status} />
+    ) : (
+      <AgentIcon agent={session.agent} className={cn(!status && "opacity-60")} />
+    );
+
+  const metaBadges =
+    remoteNodeTitle || session.worktreeBranch ? (
+      <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground leading-none">
+        {remoteNodeTitle && (
+          <span className="truncate rounded bg-accent px-1 py-0.5 text-[10px] text-foreground/80">{remoteNodeTitle}</span>
+        )}
+        {session.worktreeBranch && (
+          <span className="inline-flex min-w-0 items-center gap-0.5 truncate" title={session.worktreePath || session.worktreeBranch}>
+            <GitBranchIcon className="size-2.5 shrink-0" />
+            <span className="truncate">{session.worktreeBranch}</span>
+          </span>
+        )}
+      </span>
+    ) : undefined;
+
   return (
-    <ContextMenu>
-      <ContextMenuTrigger
-        render={
-          <Row
-            link={<Link to="/s/$node/$session" params={{ node: nodeId, session: id }} />}
-            active={params.node === nodeId && params.session === id}
-            icon={<AgentIcon agent={session.agent} className={cn(!status && "opacity-60")} />}
-            title={session.title}
-            subtitle={place ? <Place nodeId={nodeId} session={session} /> : undefined}
-            onTitleDoubleClick={() => setRenaming(true)}
-            meta={status ? <StatusPill status={status} /> : <Ago time={session.updateTime} />}
-            action={<ArchiveButton onArchive={() => void setArchived(nodeId, session, true)} />}
-          />
-        }
+    <>
+      <ContextMenu>
+        <ContextMenuTrigger
+          render={
+            <Row
+              link={<Link to="/s/$node/$session" params={{ node: nodeId, session: id }} />}
+              active={params.node === nodeId && params.session === id}
+              depth={depth}
+              isLastChild={isLastChild}
+              prefix={
+                hasChildren && onToggleChildren ? (
+                  <button
+                    type="button"
+                    aria-label={childrenOpen ? "折叠子会话" : "展开子会话"}
+                    aria-expanded={childrenOpen}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onToggleChildren();
+                    }}
+                    className="flex size-4 shrink-0 cursor-pointer items-center justify-center rounded text-sidebar-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground"
+                  >
+                    <ChevronDownIcon className={cn("size-3 transition-transform", !childrenOpen && "-rotate-90")} />
+                  </button>
+                ) : undefined
+              }
+              icon={icon}
+              title={session.title}
+              subtitle={place ? <Place nodeId={nodeId} session={session} /> : metaBadges}
+              onTitleDoubleClick={() => setRenaming(true)}
+              meta={status ? <StatusPill status={status} /> : <Ago time={session.updateTime} />}
+              action={<ArchiveButton onArchive={() => void setArchived(nodeId, session, true)} />}
+            />
+          }
+        />
+        {/* Focus stays where the menu leaves it, on the rename field. */}
+        <ContextMenuPopup className="w-52" finalFocus={false}>
+          <SessionActionItems actions={actions} />
+        </ContextMenuPopup>
+      </ContextMenu>
+      {hasChildren && !childrenOpen && treeStyle === "summary" && onToggleChildren && (
+        <li
+          className="group/summary flex list-none items-center gap-1 pe-2"
+          style={{ paddingInlineStart: `${40 + indentPx}px` }}
+        >
+          <button
+            type="button"
+            onClick={onToggleChildren}
+            className="flex h-5 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded px-1.5 text-[11px] text-sidebar-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
+          >
+            <span>{childStats!.total} 个子会话</span>
+            {childStats!.waiting > 0 && <span className="text-warning-foreground">· {childStats!.waiting} 待处理</span>}
+            {childStats!.running > 0 && <span className="text-primary">· {childStats!.running} 运行中</span>}
+          </button>
+          <button
+            type="button"
+            title="切换为图标状态环样式"
+            onClick={() => sidebarView.toggleTreeStyle()}
+            className="shrink-0 cursor-pointer rounded px-1 text-[10px] text-muted-foreground opacity-0 transition-opacity hover:bg-sidebar-accent hover:text-foreground group-hover/summary:opacity-100 pointer-coarse:opacity-100"
+          >
+            环状
+          </button>
+        </li>
+      )}
+    </>
+  );
+}
+
+/** 22px priority SVG status ring wrapping a collapsed parent's 14px agent icon. */
+function ChildRingIcon({ agent, stats, dimmed }: { agent: string; stats: ChildStats; dimmed: boolean }) {
+  const ringClass =
+    stats.waiting > 0
+      ? "stroke-warning"
+      : stats.running > 0
+        ? "stroke-primary"
+        : "stroke-muted-foreground/45";
+  const dashed = stats.waiting === 0 && stats.running === 0;
+  return (
+    <span
+      className="relative inline-flex size-[22px] shrink-0 items-center justify-center"
+      title={`${stats.total} 个子会话${stats.waiting ? ` · ${stats.waiting} 待处理` : ""}${stats.running ? ` · ${stats.running} 运行中` : ""}`}
+    >
+      <svg className={cn("pointer-events-none absolute inset-0 size-[22px]", stats.running > 0 && "animate-spin [animation-duration:4s]")} viewBox="0 0 22 22">
+        <circle
+          cx="11"
+          cy="11"
+          r="9.5"
+          fill="none"
+          strokeWidth="1.5"
+          strokeDasharray={dashed ? "2.5 2.5" : stats.running > 0 ? "38 22" : undefined}
+          strokeLinecap="round"
+          className={ringClass}
+        />
+      </svg>
+      <AgentIcon agent={agent} className={cn("size-3.5", dimmed && "opacity-75")} />
+    </span>
+  );
+}
+
+/** Single-paint SVG curved elbow connector (no double-painted alpha joints). */
+function TreeConnector({ depth, isLast }: { depth: number; isLast: boolean }) {
+  const left = 18 + (depth - 1) * 18;
+  return (
+    <svg
+      aria-hidden
+      className="pointer-events-none absolute top-0 bottom-0 h-full w-5 text-sidebar-border"
+      style={{ insetInlineStart: `${left}px` }}
+      viewBox="0 0 20 36"
+      preserveAspectRatio="none"
+    >
+      <path
+        d={isLast ? "M 6 0 L 6 12 Q 6 18 12 18 L 18 18" : "M 6 0 L 6 36 M 6 12 Q 6 18 12 18 L 18 18"}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.25"
+        strokeLinecap="round"
+        vectorEffect="non-scaling-stroke"
       />
-      {/* Focus stays where the menu leaves it, on the rename field. */}
-      <ContextMenuPopup className="w-52" finalFocus={false}>
-        <SessionActionItems actions={actions} />
-      </ContextMenuPopup>
-    </ContextMenu>
+    </svg>
   );
 }
 
@@ -103,6 +256,9 @@ function Place({ nodeId, session }: { nodeId: string; session: Session }) {
 function Row({
   link,
   active,
+  depth = 0,
+  isLastChild = false,
+  prefix,
   icon,
   title,
   subtitle,
@@ -112,8 +268,11 @@ function Row({
   className,
   ...props
 }: {
-  link: ReactElement<{ className?: string; children?: ReactNode }>;
+  link: ReactElement<{ className?: string; style?: React.CSSProperties; children?: ReactNode }>;
   active: boolean;
+  depth?: number;
+  isLastChild?: boolean;
+  prefix?: ReactNode;
   icon: ReactNode;
   title: string;
   subtitle?: ReactNode;
@@ -121,10 +280,12 @@ function Row({
   meta: ReactNode;
   /** Shown over meta while the row is hovered. */
   action?: ReactNode;
-} & ComponentProps<"li">) {
+} & Omit<ComponentProps<"li">, "prefix">) {
+  const baseInset = subtitle ? 10 : prefix ? 18 : 36;
+  const inset = depth > 0 ? 36 + depth * 18 - (prefix ? 18 : 0) : baseInset;
   const linkClass = cn(
-    "flex items-center gap-2.5 rounded-md pe-2 text-sm outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-    subtitle ? "h-11 ps-2.5" : "h-9 ps-9",
+    "flex items-center gap-2 rounded-md pe-2 text-sm outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+    subtitle ? "min-h-11 py-1" : "h-9",
     active
       ? "bg-sidebar-selected text-sidebar-foreground not-dark:ring-1 not-dark:ring-sidebar-border/70 not-dark:ring-inset hover:bg-sidebar-selected"
       : "text-sidebar-foreground/90",
@@ -138,9 +299,11 @@ function Row({
       )}
       {...props}
     >
+      {depth > 0 && <TreeConnector depth={depth} isLast={isLastChild} />}
       {cloneElement(
         link,
-        { className: linkClass },
+        { className: linkClass, style: { paddingInlineStart: `${inset}px` } },
+        prefix,
         icon,
         <span className="min-w-0 flex-1" onDoubleClick={onTitleDoubleClick}>
           <span className="block truncate" title={title}>

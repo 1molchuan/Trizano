@@ -102,6 +102,7 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 		originHosts = append(originHosts, u.Host)
 	}
 	h.nodes = nodes.NewRegistry(h.publish, originHosts)
+	h.nodes.SetBridgeHandler(h.handleBridgeCall)
 	hostname, err := os.Hostname()
 	if err != nil {
 		return nil, err
@@ -166,6 +167,7 @@ func (h *Hub) Handler() http.Handler {
 	hubv1connect.RegisterDeviceServiceHandler(server, h.auth.DeviceService())
 	hubv1connect.RegisterNodeServiceHandler(server, nodeService{h})
 	hubv1connect.RegisterEventServiceHandler(server, eventService{h})
+	hubv1connect.RegisterOrchestrationServiceHandler(server, orchService{h})
 	mux := http.NewServeMux()
 	connecthttp.Mount(mux, server)
 	mux.Handle("/nodes/", h.nodes)

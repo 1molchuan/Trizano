@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { PaneArea } from "~/components/panes/PaneArea";
 import { toggleMaximized } from "~/components/panes/PaneToolbar";
 import { ChatHeader } from "~/components/session/ChatHeader";
+import { HandoffDialog } from "~/components/session/HandoffDialog";
 import { SessionComposer } from "~/components/session/composer/Composer";
 import type { AnswerFn } from "~/components/session/composer/PendingPromptPanel";
 import { Timeline } from "~/components/session/timeline/Timeline";
@@ -29,6 +30,7 @@ export function SessionView({ nodeId, sessionName }: { nodeId: string; sessionNa
   const timeline = useTimeline(nodeId, sessionName);
   const live = useAppStore((s) => s.stream === "live");
   const [composerHeight, setComposerHeight] = useState(0);
+  const [handoff, setHandoff] = useState<{ open: boolean; cutoffTurn: number; agentId?: string }>({ open: false, cutoffTurn: 0 });
   const [main, setMain] = useState<HTMLDivElement | null>(null);
   const mainWidth = useWidth(main);
   const scope = timelineKey(nodeId, sessionName);
@@ -69,6 +71,10 @@ export function SessionView({ nodeId, sessionName }: { nodeId: string; sessionNa
     [nodeId, sessionName],
   );
 
+  const openHandoff = useCallback((cutoffTurn = 0, agentId?: string) => {
+    setHandoff({ open: true, cutoffTurn, ...(agentId ? { agentId } : {}) });
+  }, []);
+
   if (!node || !session || !workspace) {
     return (
       <div className="flex flex-1 items-center justify-center text-muted-foreground text-sm">{live ? "找不到这个会话" : <Spinner />}</div>
@@ -76,9 +82,18 @@ export function SessionView({ nodeId, sessionName }: { nodeId: string; sessionNa
   }
 
   const agent = node.agents.find((a) => a.id === session.agent);
+
   return (
     <div className="relative flex min-h-0 flex-1 flex-col bg-background">
-      <ChatHeader nodeId={nodeId} node={node} session={session} workspace={workspace} agent={agent} scope={scope} />
+      <ChatHeader
+        nodeId={nodeId}
+        node={node}
+        session={session}
+        workspace={workspace}
+        agent={agent}
+        scope={scope}
+        onHandoff={() => openHandoff(0)}
+      />
       <div ref={setMain} className="relative flex min-h-0 flex-1">
         {/* Under a maximized pane the chat keeps its place and scroll, out of sight and reach. */}
         <div className={cn("relative flex min-w-0 flex-1", covered && "invisible")} inert={covered}>
@@ -88,6 +103,7 @@ export function SessionView({ nodeId, sessionName }: { nodeId: string; sessionNa
             agent={agent}
             items={timeline?.items}
             onAnswer={onAnswer}
+            onHandoff={(cutoffTurn = 0) => openHandoff(cutoffTurn)}
             bottomInset={composerHeight}
           />
           {/* The page shows through above the composer and is covered from its middle down, so nothing scrolls by beneath it. */}
@@ -99,6 +115,7 @@ export function SessionView({ nodeId, sessionName }: { nodeId: string; sessionNa
                 agent={agent}
                 items={timeline?.items}
                 onAnswer={onAnswer}
+                onHandoffAgent={(agentId) => openHandoff(0, agentId)}
                 onHeightChange={setComposerHeight}
               />
             </div>
@@ -108,6 +125,14 @@ export function SessionView({ nodeId, sessionName }: { nodeId: string; sessionNa
           <PaneArea scope={scope} nodeId={nodeId} session={session} workspace={workspace} agent={agent} width={mainWidth} />
         )}
       </div>
+      <HandoffDialog
+        open={handoff.open}
+        onOpenChange={(open) => setHandoff((h) => ({ ...h, open }))}
+        sourceNodeId={nodeId}
+        session={session}
+        cutoffTurn={handoff.cutoffTurn}
+        initialAgentId={handoff.agentId}
+      />
     </div>
   );
 }

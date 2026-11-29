@@ -105,6 +105,7 @@ type fakeConn struct {
 
 	// Guarded by d.mu.
 	applied []driver.Settings
+	sent    []driver.Input
 	closed  bool
 }
 
@@ -127,6 +128,9 @@ func (c *fakeConn) emit(evs ...driver.Event) {
 func (c *fakeConn) Send(in driver.Input) error {
 	c.d.mu.Lock()
 	err := c.d.sendErr
+	if err == nil {
+		c.sent = append(c.sent, in)
+	}
 	c.d.mu.Unlock()
 	if err != nil {
 		return err
@@ -134,7 +138,11 @@ func (c *fakeConn) Send(in driver.Input) error {
 	if in.Text == "long" {
 		c.emit(driver.Handle{Value: "h1"})
 	} else {
-		c.emit(driver.Handle{Value: "h1"}, driver.TurnEnded{Usage: driver.Usage{InputTokens: 1, OutputTokens: 2, CostUSD: 0.5}})
+		c.emit(
+			driver.Handle{Value: "h1"},
+			driver.Upsert{Item: &nodev1.Item{Id: "txt-" + time.Now().Format("150405.000000000"), Body: &nodev1.Item_Text{Text: &nodev1.AssistantText{Text: "done: " + in.Text}}}},
+			driver.TurnEnded{Usage: driver.Usage{InputTokens: 1, OutputTokens: 2, CostUSD: 0.5}},
+		)
 	}
 	return nil
 }

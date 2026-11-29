@@ -5,6 +5,7 @@ import (
 	"time"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1/nodev1connect"
 )
 
 // The Connect handlers of SystemService. They only translate requests.
@@ -22,4 +23,8 @@ func (s systemService) Shutdown(ctx context.Context, _ *nodev1.ShutdownRequest) 
 	s.n.sessions.Close()
 	time.AfterFunc(shutdownDelay, s.n.stop)
 	return &nodev1.ShutdownResponse{}, nil
+}
+
+func (s systemService) OpenControlBridge(ctx context.Context, stream nodev1connect.SystemServiceOpenControlBridgeServerStream) error {
+	return s.n.bridge.Serve(ctx, stream, s.n.sessions.SetLocalNodeID)
 }

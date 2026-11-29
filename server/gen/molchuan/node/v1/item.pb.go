@@ -24,6 +24,64 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type WatchOutcome int32
+
+const (
+	WatchOutcome_WATCH_OUTCOME_UNSPECIFIED WatchOutcome = 0
+	WatchOutcome_WATCH_OUTCOME_COMPLETED   WatchOutcome = 1
+	WatchOutcome_WATCH_OUTCOME_FAILED      WatchOutcome = 2
+	WatchOutcome_WATCH_OUTCOME_INTERRUPTED WatchOutcome = 3
+	WatchOutcome_WATCH_OUTCOME_NEEDS_INPUT WatchOutcome = 4
+	WatchOutcome_WATCH_OUTCOME_TIMED_OUT   WatchOutcome = 5
+)
+
+// Enum value maps for WatchOutcome.
+var (
+	WatchOutcome_name = map[int32]string{
+		0: "WATCH_OUTCOME_UNSPECIFIED",
+		1: "WATCH_OUTCOME_COMPLETED",
+		2: "WATCH_OUTCOME_FAILED",
+		3: "WATCH_OUTCOME_INTERRUPTED",
+		4: "WATCH_OUTCOME_NEEDS_INPUT",
+		5: "WATCH_OUTCOME_TIMED_OUT",
+	}
+	WatchOutcome_value = map[string]int32{
+		"WATCH_OUTCOME_UNSPECIFIED": 0,
+		"WATCH_OUTCOME_COMPLETED":   1,
+		"WATCH_OUTCOME_FAILED":      2,
+		"WATCH_OUTCOME_INTERRUPTED": 3,
+		"WATCH_OUTCOME_NEEDS_INPUT": 4,
+		"WATCH_OUTCOME_TIMED_OUT":   5,
+	}
+)
+
+func (x WatchOutcome) Enum() *WatchOutcome {
+	p := new(WatchOutcome)
+	*p = x
+	return p
+}
+
+func (x WatchOutcome) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (WatchOutcome) Descriptor() protoreflect.EnumDescriptor {
+	return file_molchuan_node_v1_item_proto_enumTypes[0].Descriptor()
+}
+
+func (WatchOutcome) Type() protoreflect.EnumType {
+	return &file_molchuan_node_v1_item_proto_enumTypes[0]
+}
+
+func (x WatchOutcome) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use WatchOutcome.Descriptor instead.
+func (WatchOutcome) EnumDescriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{0}
+}
+
 type ToolKind int32
 
 const (
@@ -72,11 +130,11 @@ func (x ToolKind) String() string {
 }
 
 func (ToolKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_molchuan_node_v1_item_proto_enumTypes[0].Descriptor()
+	return file_molchuan_node_v1_item_proto_enumTypes[1].Descriptor()
 }
 
 func (ToolKind) Type() protoreflect.EnumType {
-	return &file_molchuan_node_v1_item_proto_enumTypes[0]
+	return &file_molchuan_node_v1_item_proto_enumTypes[1]
 }
 
 func (x ToolKind) Number() protoreflect.EnumNumber {
@@ -85,7 +143,7 @@ func (x ToolKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ToolKind.Descriptor instead.
 func (ToolKind) EnumDescriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{0}
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{1}
 }
 
 type ToolStatus int32
@@ -127,11 +185,11 @@ func (x ToolStatus) String() string {
 }
 
 func (ToolStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_molchuan_node_v1_item_proto_enumTypes[1].Descriptor()
+	return file_molchuan_node_v1_item_proto_enumTypes[2].Descriptor()
 }
 
 func (ToolStatus) Type() protoreflect.EnumType {
-	return &file_molchuan_node_v1_item_proto_enumTypes[1]
+	return &file_molchuan_node_v1_item_proto_enumTypes[2]
 }
 
 func (x ToolStatus) Number() protoreflect.EnumNumber {
@@ -140,7 +198,7 @@ func (x ToolStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ToolStatus.Descriptor instead.
 func (ToolStatus) EnumDescriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{1}
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{2}
 }
 
 type FileChangeKind int32
@@ -179,11 +237,11 @@ func (x FileChangeKind) String() string {
 }
 
 func (FileChangeKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_molchuan_node_v1_item_proto_enumTypes[2].Descriptor()
+	return file_molchuan_node_v1_item_proto_enumTypes[3].Descriptor()
 }
 
 func (FileChangeKind) Type() protoreflect.EnumType {
-	return &file_molchuan_node_v1_item_proto_enumTypes[2]
+	return &file_molchuan_node_v1_item_proto_enumTypes[3]
 }
 
 func (x FileChangeKind) Number() protoreflect.EnumNumber {
@@ -192,7 +250,7 @@ func (x FileChangeKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use FileChangeKind.Descriptor instead.
 func (FileChangeKind) EnumDescriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{2}
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{3}
 }
 
 type PromptKind int32
@@ -231,11 +289,11 @@ func (x PromptKind) String() string {
 }
 
 func (PromptKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_molchuan_node_v1_item_proto_enumTypes[3].Descriptor()
+	return file_molchuan_node_v1_item_proto_enumTypes[4].Descriptor()
 }
 
 func (PromptKind) Type() protoreflect.EnumType {
-	return &file_molchuan_node_v1_item_proto_enumTypes[3]
+	return &file_molchuan_node_v1_item_proto_enumTypes[4]
 }
 
 func (x PromptKind) Number() protoreflect.EnumNumber {
@@ -244,7 +302,7 @@ func (x PromptKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use PromptKind.Descriptor instead.
 func (PromptKind) EnumDescriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{3}
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{4}
 }
 
 type PromptState int32
@@ -284,11 +342,11 @@ func (x PromptState) String() string {
 }
 
 func (PromptState) Descriptor() protoreflect.EnumDescriptor {
-	return file_molchuan_node_v1_item_proto_enumTypes[4].Descriptor()
+	return file_molchuan_node_v1_item_proto_enumTypes[5].Descriptor()
 }
 
 func (PromptState) Type() protoreflect.EnumType {
-	return &file_molchuan_node_v1_item_proto_enumTypes[4]
+	return &file_molchuan_node_v1_item_proto_enumTypes[5]
 }
 
 func (x PromptState) Number() protoreflect.EnumNumber {
@@ -297,7 +355,7 @@ func (x PromptState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use PromptState.Descriptor instead.
 func (PromptState) EnumDescriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{4}
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{5}
 }
 
 type PromptOptionKind int32
@@ -339,11 +397,11 @@ func (x PromptOptionKind) String() string {
 }
 
 func (PromptOptionKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_molchuan_node_v1_item_proto_enumTypes[5].Descriptor()
+	return file_molchuan_node_v1_item_proto_enumTypes[6].Descriptor()
 }
 
 func (PromptOptionKind) Type() protoreflect.EnumType {
-	return &file_molchuan_node_v1_item_proto_enumTypes[5]
+	return &file_molchuan_node_v1_item_proto_enumTypes[6]
 }
 
 func (x PromptOptionKind) Number() protoreflect.EnumNumber {
@@ -352,7 +410,7 @@ func (x PromptOptionKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use PromptOptionKind.Descriptor instead.
 func (PromptOptionKind) EnumDescriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{5}
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{6}
 }
 
 type TodoState int32
@@ -391,11 +449,11 @@ func (x TodoState) String() string {
 }
 
 func (TodoState) Descriptor() protoreflect.EnumDescriptor {
-	return file_molchuan_node_v1_item_proto_enumTypes[6].Descriptor()
+	return file_molchuan_node_v1_item_proto_enumTypes[7].Descriptor()
 }
 
 func (TodoState) Type() protoreflect.EnumType {
-	return &file_molchuan_node_v1_item_proto_enumTypes[6]
+	return &file_molchuan_node_v1_item_proto_enumTypes[7]
 }
 
 func (x TodoState) Number() protoreflect.EnumNumber {
@@ -404,7 +462,7 @@ func (x TodoState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use TodoState.Descriptor instead.
 func (TodoState) EnumDescriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{6}
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{7}
 }
 
 type NoticeLevel int32
@@ -443,11 +501,11 @@ func (x NoticeLevel) String() string {
 }
 
 func (NoticeLevel) Descriptor() protoreflect.EnumDescriptor {
-	return file_molchuan_node_v1_item_proto_enumTypes[7].Descriptor()
+	return file_molchuan_node_v1_item_proto_enumTypes[8].Descriptor()
 }
 
 func (NoticeLevel) Type() protoreflect.EnumType {
-	return &file_molchuan_node_v1_item_proto_enumTypes[7]
+	return &file_molchuan_node_v1_item_proto_enumTypes[8]
 }
 
 func (x NoticeLevel) Number() protoreflect.EnumNumber {
@@ -456,7 +514,7 @@ func (x NoticeLevel) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use NoticeLevel.Descriptor instead.
 func (NoticeLevel) EnumDescriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{7}
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{8}
 }
 
 type TurnOutcome int32
@@ -495,11 +553,11 @@ func (x TurnOutcome) String() string {
 }
 
 func (TurnOutcome) Descriptor() protoreflect.EnumDescriptor {
-	return file_molchuan_node_v1_item_proto_enumTypes[8].Descriptor()
+	return file_molchuan_node_v1_item_proto_enumTypes[9].Descriptor()
 }
 
 func (TurnOutcome) Type() protoreflect.EnumType {
-	return &file_molchuan_node_v1_item_proto_enumTypes[8]
+	return &file_molchuan_node_v1_item_proto_enumTypes[9]
 }
 
 func (x TurnOutcome) Number() protoreflect.EnumNumber {
@@ -508,7 +566,7 @@ func (x TurnOutcome) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use TurnOutcome.Descriptor instead.
 func (TurnOutcome) EnumDescriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{8}
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{9}
 }
 
 // Item is one entry of a session's timeline. Nodes normalize every agent's
@@ -718,11 +776,13 @@ func (*Item_Notice) isItem_Body() {}
 func (*Item_TurnEnd) isItem_Body() {}
 
 type UserMessage struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Text          string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
-	Attachments   []*Attachment          `protobuf:"bytes,2,rep,name=attachments,proto3" json:"attachments,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Text        string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	Attachments []*Attachment          `protobuf:"bytes,2,rep,name=attachments,proto3" json:"attachments,omitempty"`
+	// Populated when this turn was auto-resumed by delegation watch callbacks.
+	WatchCallbacks []*WatchCallback `protobuf:"bytes,3,rep,name=watch_callbacks,json=watchCallbacks,proto3" json:"watch_callbacks,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *UserMessage) Reset() {
@@ -769,6 +829,97 @@ func (x *UserMessage) GetAttachments() []*Attachment {
 	return nil
 }
 
+func (x *UserMessage) GetWatchCallbacks() []*WatchCallback {
+	if x != nil {
+		return x.WatchCallbacks
+	}
+	return nil
+}
+
+type WatchCallback struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	NodeId        string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	Session       string                 `protobuf:"bytes,2,opt,name=session,proto3" json:"session,omitempty"`
+	Title         string                 `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
+	Agent         string                 `protobuf:"bytes,4,opt,name=agent,proto3" json:"agent,omitempty"`
+	Outcome       WatchOutcome           `protobuf:"varint,5,opt,name=outcome,proto3,enum=molchuan.node.v1.WatchOutcome" json:"outcome,omitempty"`
+	Note          string                 `protobuf:"bytes,6,opt,name=note,proto3" json:"note,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WatchCallback) Reset() {
+	*x = WatchCallback{}
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WatchCallback) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WatchCallback) ProtoMessage() {}
+
+func (x *WatchCallback) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WatchCallback.ProtoReflect.Descriptor instead.
+func (*WatchCallback) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *WatchCallback) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *WatchCallback) GetSession() string {
+	if x != nil {
+		return x.Session
+	}
+	return ""
+}
+
+func (x *WatchCallback) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *WatchCallback) GetAgent() string {
+	if x != nil {
+		return x.Agent
+	}
+	return ""
+}
+
+func (x *WatchCallback) GetOutcome() WatchOutcome {
+	if x != nil {
+		return x.Outcome
+	}
+	return WatchOutcome_WATCH_OUTCOME_UNSPECIFIED
+}
+
+func (x *WatchCallback) GetNote() string {
+	if x != nil {
+		return x.Note
+	}
+	return ""
+}
+
 // Attachment is a file uploaded by the user to the node and sent with a
 // message. Its bytes are served at GET /attachments/{id}.
 type Attachment struct {
@@ -783,7 +934,7 @@ type Attachment struct {
 
 func (x *Attachment) Reset() {
 	*x = Attachment{}
-	mi := &file_molchuan_node_v1_item_proto_msgTypes[2]
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -795,7 +946,7 @@ func (x *Attachment) String() string {
 func (*Attachment) ProtoMessage() {}
 
 func (x *Attachment) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_item_proto_msgTypes[2]
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -808,7 +959,7 @@ func (x *Attachment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Attachment.ProtoReflect.Descriptor instead.
 func (*Attachment) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{2}
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Attachment) GetId() string {
@@ -852,7 +1003,7 @@ type AssistantText struct {
 
 func (x *AssistantText) Reset() {
 	*x = AssistantText{}
-	mi := &file_molchuan_node_v1_item_proto_msgTypes[3]
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -864,7 +1015,7 @@ func (x *AssistantText) String() string {
 func (*AssistantText) ProtoMessage() {}
 
 func (x *AssistantText) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_item_proto_msgTypes[3]
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -877,7 +1028,7 @@ func (x *AssistantText) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AssistantText.ProtoReflect.Descriptor instead.
 func (*AssistantText) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{3}
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *AssistantText) GetText() string {
@@ -912,7 +1063,7 @@ type Reasoning struct {
 
 func (x *Reasoning) Reset() {
 	*x = Reasoning{}
-	mi := &file_molchuan_node_v1_item_proto_msgTypes[4]
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -924,7 +1075,7 @@ func (x *Reasoning) String() string {
 func (*Reasoning) ProtoMessage() {}
 
 func (x *Reasoning) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_item_proto_msgTypes[4]
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -937,7 +1088,7 @@ func (x *Reasoning) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Reasoning.ProtoReflect.Descriptor instead.
 func (*Reasoning) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{4}
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *Reasoning) GetText() string {
@@ -976,7 +1127,7 @@ type ToolCall struct {
 
 func (x *ToolCall) Reset() {
 	*x = ToolCall{}
-	mi := &file_molchuan_node_v1_item_proto_msgTypes[5]
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -988,7 +1139,7 @@ func (x *ToolCall) String() string {
 func (*ToolCall) ProtoMessage() {}
 
 func (x *ToolCall) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_item_proto_msgTypes[5]
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1001,7 +1152,7 @@ func (x *ToolCall) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolCall.ProtoReflect.Descriptor instead.
 func (*ToolCall) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{5}
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ToolCall) GetName() string {
@@ -1098,7 +1249,7 @@ type ShellDetail struct {
 
 func (x *ShellDetail) Reset() {
 	*x = ShellDetail{}
-	mi := &file_molchuan_node_v1_item_proto_msgTypes[6]
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1110,7 +1261,7 @@ func (x *ShellDetail) String() string {
 func (*ShellDetail) ProtoMessage() {}
 
 func (x *ShellDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_item_proto_msgTypes[6]
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1123,7 +1274,7 @@ func (x *ShellDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShellDetail.ProtoReflect.Descriptor instead.
 func (*ShellDetail) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{6}
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ShellDetail) GetCommand() string {
@@ -1156,7 +1307,7 @@ type FileChangesDetail struct {
 
 func (x *FileChangesDetail) Reset() {
 	*x = FileChangesDetail{}
-	mi := &file_molchuan_node_v1_item_proto_msgTypes[7]
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1168,7 +1319,7 @@ func (x *FileChangesDetail) String() string {
 func (*FileChangesDetail) ProtoMessage() {}
 
 func (x *FileChangesDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_item_proto_msgTypes[7]
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1181,7 +1332,7 @@ func (x *FileChangesDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileChangesDetail.ProtoReflect.Descriptor instead.
 func (*FileChangesDetail) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{7}
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *FileChangesDetail) GetChanges() []*FileChange {
@@ -1202,7 +1353,7 @@ type FileChange struct {
 
 func (x *FileChange) Reset() {
 	*x = FileChange{}
-	mi := &file_molchuan_node_v1_item_proto_msgTypes[8]
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1214,7 +1365,7 @@ func (x *FileChange) String() string {
 func (*FileChange) ProtoMessage() {}
 
 func (x *FileChange) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_item_proto_msgTypes[8]
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1227,7 +1378,7 @@ func (x *FileChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileChange.ProtoReflect.Descriptor instead.
 func (*FileChange) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{8}
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *FileChange) GetPath() string {
@@ -1275,7 +1426,7 @@ type Prompt struct {
 
 func (x *Prompt) Reset() {
 	*x = Prompt{}
-	mi := &file_molchuan_node_v1_item_proto_msgTypes[9]
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1287,7 +1438,7 @@ func (x *Prompt) String() string {
 func (*Prompt) ProtoMessage() {}
 
 func (x *Prompt) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_item_proto_msgTypes[9]
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1300,7 +1451,7 @@ func (x *Prompt) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Prompt.ProtoReflect.Descriptor instead.
 func (*Prompt) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{9}
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Prompt) GetKind() PromptKind {
@@ -1383,7 +1534,7 @@ type PromptQuestion struct {
 
 func (x *PromptQuestion) Reset() {
 	*x = PromptQuestion{}
-	mi := &file_molchuan_node_v1_item_proto_msgTypes[10]
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1395,7 +1546,7 @@ func (x *PromptQuestion) String() string {
 func (*PromptQuestion) ProtoMessage() {}
 
 func (x *PromptQuestion) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_item_proto_msgTypes[10]
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1408,7 +1559,7 @@ func (x *PromptQuestion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PromptQuestion.ProtoReflect.Descriptor instead.
 func (*PromptQuestion) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{10}
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *PromptQuestion) GetHeader() string {
@@ -1463,7 +1614,7 @@ type PromptChoice struct {
 
 func (x *PromptChoice) Reset() {
 	*x = PromptChoice{}
-	mi := &file_molchuan_node_v1_item_proto_msgTypes[11]
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1475,7 +1626,7 @@ func (x *PromptChoice) String() string {
 func (*PromptChoice) ProtoMessage() {}
 
 func (x *PromptChoice) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_item_proto_msgTypes[11]
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1488,7 +1639,7 @@ func (x *PromptChoice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PromptChoice.ProtoReflect.Descriptor instead.
 func (*PromptChoice) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{11}
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *PromptChoice) GetLabel() string {
@@ -1516,7 +1667,7 @@ type PromptOption struct {
 
 func (x *PromptOption) Reset() {
 	*x = PromptOption{}
-	mi := &file_molchuan_node_v1_item_proto_msgTypes[12]
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1528,7 +1679,7 @@ func (x *PromptOption) String() string {
 func (*PromptOption) ProtoMessage() {}
 
 func (x *PromptOption) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_item_proto_msgTypes[12]
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1541,7 +1692,7 @@ func (x *PromptOption) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PromptOption.ProtoReflect.Descriptor instead.
 func (*PromptOption) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{12}
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *PromptOption) GetId() string {
@@ -1574,7 +1725,7 @@ type TodoList struct {
 
 func (x *TodoList) Reset() {
 	*x = TodoList{}
-	mi := &file_molchuan_node_v1_item_proto_msgTypes[13]
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1586,7 +1737,7 @@ func (x *TodoList) String() string {
 func (*TodoList) ProtoMessage() {}
 
 func (x *TodoList) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_item_proto_msgTypes[13]
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1599,7 +1750,7 @@ func (x *TodoList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TodoList.ProtoReflect.Descriptor instead.
 func (*TodoList) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{13}
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *TodoList) GetTodos() []*Todo {
@@ -1619,7 +1770,7 @@ type Todo struct {
 
 func (x *Todo) Reset() {
 	*x = Todo{}
-	mi := &file_molchuan_node_v1_item_proto_msgTypes[14]
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1631,7 +1782,7 @@ func (x *Todo) String() string {
 func (*Todo) ProtoMessage() {}
 
 func (x *Todo) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_item_proto_msgTypes[14]
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1644,7 +1795,7 @@ func (x *Todo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Todo.ProtoReflect.Descriptor instead.
 func (*Todo) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{14}
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *Todo) GetText() string {
@@ -1671,7 +1822,7 @@ type Notice struct {
 
 func (x *Notice) Reset() {
 	*x = Notice{}
-	mi := &file_molchuan_node_v1_item_proto_msgTypes[15]
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1683,7 +1834,7 @@ func (x *Notice) String() string {
 func (*Notice) ProtoMessage() {}
 
 func (x *Notice) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_item_proto_msgTypes[15]
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1696,7 +1847,7 @@ func (x *Notice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Notice.ProtoReflect.Descriptor instead.
 func (*Notice) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{15}
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *Notice) GetLevel() NoticeLevel {
@@ -1728,7 +1879,7 @@ type TurnEnd struct {
 
 func (x *TurnEnd) Reset() {
 	*x = TurnEnd{}
-	mi := &file_molchuan_node_v1_item_proto_msgTypes[16]
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1740,7 +1891,7 @@ func (x *TurnEnd) String() string {
 func (*TurnEnd) ProtoMessage() {}
 
 func (x *TurnEnd) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_item_proto_msgTypes[16]
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1753,7 +1904,7 @@ func (x *TurnEnd) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TurnEnd.ProtoReflect.Descriptor instead.
 func (*TurnEnd) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{16}
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *TurnEnd) GetOutcome() TurnOutcome {
@@ -1810,10 +1961,18 @@ const file_molchuan_node_v1_item_proto_rawDesc = "" +
 	"\x05todos\x18\x0f \x01(\v2\x1a.molchuan.node.v1.TodoListH\x00R\x05todos\x122\n" +
 	"\x06notice\x18\x10 \x01(\v2\x18.molchuan.node.v1.NoticeH\x00R\x06notice\x126\n" +
 	"\bturn_end\x18\x11 \x01(\v2\x19.molchuan.node.v1.TurnEndH\x00R\aturnEndB\x06\n" +
-	"\x04body\"a\n" +
+	"\x04body\"\xab\x01\n" +
 	"\vUserMessage\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12>\n" +
-	"\vattachments\x18\x02 \x03(\v2\x1c.molchuan.node.v1.AttachmentR\vattachments\"a\n" +
+	"\vattachments\x18\x02 \x03(\v2\x1c.molchuan.node.v1.AttachmentR\vattachments\x12H\n" +
+	"\x0fwatch_callbacks\x18\x03 \x03(\v2\x1f.molchuan.node.v1.WatchCallbackR\x0ewatchCallbacks\"\xbc\x01\n" +
+	"\rWatchCallback\x12\x17\n" +
+	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x18\n" +
+	"\asession\x18\x02 \x01(\tR\asession\x12\x14\n" +
+	"\x05title\x18\x03 \x01(\tR\x05title\x12\x14\n" +
+	"\x05agent\x18\x04 \x01(\tR\x05agent\x128\n" +
+	"\aoutcome\x18\x05 \x01(\x0e2\x1e.molchuan.node.v1.WatchOutcomeR\aoutcome\x12\x12\n" +
+	"\x04note\x18\x06 \x01(\tR\x04note\"a\n" +
 	"\n" +
 	"Attachment\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
@@ -1889,7 +2048,14 @@ const file_molchuan_node_v1_item_proto_rawDesc = "" +
 	"\bduration\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\bduration\x12!\n" +
 	"\finput_tokens\x18\x03 \x01(\x03R\vinputTokens\x12#\n" +
 	"\routput_tokens\x18\x04 \x01(\x03R\foutputTokens\x12\x19\n" +
-	"\bcost_usd\x18\x05 \x01(\x01R\acostUsd*\xb6\x01\n" +
+	"\bcost_usd\x18\x05 \x01(\x01R\acostUsd*\xbf\x01\n" +
+	"\fWatchOutcome\x12\x1d\n" +
+	"\x19WATCH_OUTCOME_UNSPECIFIED\x10\x00\x12\x1b\n" +
+	"\x17WATCH_OUTCOME_COMPLETED\x10\x01\x12\x18\n" +
+	"\x14WATCH_OUTCOME_FAILED\x10\x02\x12\x1d\n" +
+	"\x19WATCH_OUTCOME_INTERRUPTED\x10\x03\x12\x1d\n" +
+	"\x19WATCH_OUTCOME_NEEDS_INPUT\x10\x04\x12\x1b\n" +
+	"\x17WATCH_OUTCOME_TIMED_OUT\x10\x05*\xb6\x01\n" +
 	"\bToolKind\x12\x19\n" +
 	"\x15TOOL_KIND_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fTOOL_KIND_SHELL\x10\x01\x12\x12\n" +
@@ -1957,73 +2123,77 @@ func file_molchuan_node_v1_item_proto_rawDescGZIP() []byte {
 	return file_molchuan_node_v1_item_proto_rawDescData
 }
 
-var file_molchuan_node_v1_item_proto_enumTypes = make([]protoimpl.EnumInfo, 9)
-var file_molchuan_node_v1_item_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_molchuan_node_v1_item_proto_enumTypes = make([]protoimpl.EnumInfo, 10)
+var file_molchuan_node_v1_item_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_molchuan_node_v1_item_proto_goTypes = []any{
-	(ToolKind)(0),                 // 0: molchuan.node.v1.ToolKind
-	(ToolStatus)(0),               // 1: molchuan.node.v1.ToolStatus
-	(FileChangeKind)(0),           // 2: molchuan.node.v1.FileChangeKind
-	(PromptKind)(0),               // 3: molchuan.node.v1.PromptKind
-	(PromptState)(0),              // 4: molchuan.node.v1.PromptState
-	(PromptOptionKind)(0),         // 5: molchuan.node.v1.PromptOptionKind
-	(TodoState)(0),                // 6: molchuan.node.v1.TodoState
-	(NoticeLevel)(0),              // 7: molchuan.node.v1.NoticeLevel
-	(TurnOutcome)(0),              // 8: molchuan.node.v1.TurnOutcome
-	(*Item)(nil),                  // 9: molchuan.node.v1.Item
-	(*UserMessage)(nil),           // 10: molchuan.node.v1.UserMessage
-	(*Attachment)(nil),            // 11: molchuan.node.v1.Attachment
-	(*AssistantText)(nil),         // 12: molchuan.node.v1.AssistantText
-	(*Reasoning)(nil),             // 13: molchuan.node.v1.Reasoning
-	(*ToolCall)(nil),              // 14: molchuan.node.v1.ToolCall
-	(*ShellDetail)(nil),           // 15: molchuan.node.v1.ShellDetail
-	(*FileChangesDetail)(nil),     // 16: molchuan.node.v1.FileChangesDetail
-	(*FileChange)(nil),            // 17: molchuan.node.v1.FileChange
-	(*Prompt)(nil),                // 18: molchuan.node.v1.Prompt
-	(*PromptQuestion)(nil),        // 19: molchuan.node.v1.PromptQuestion
-	(*PromptChoice)(nil),          // 20: molchuan.node.v1.PromptChoice
-	(*PromptOption)(nil),          // 21: molchuan.node.v1.PromptOption
-	(*TodoList)(nil),              // 22: molchuan.node.v1.TodoList
-	(*Todo)(nil),                  // 23: molchuan.node.v1.Todo
-	(*Notice)(nil),                // 24: molchuan.node.v1.Notice
-	(*TurnEnd)(nil),               // 25: molchuan.node.v1.TurnEnd
-	(*timestamppb.Timestamp)(nil), // 26: google.protobuf.Timestamp
-	(*structpb.Struct)(nil),       // 27: google.protobuf.Struct
-	(*durationpb.Duration)(nil),   // 28: google.protobuf.Duration
+	(WatchOutcome)(0),             // 0: molchuan.node.v1.WatchOutcome
+	(ToolKind)(0),                 // 1: molchuan.node.v1.ToolKind
+	(ToolStatus)(0),               // 2: molchuan.node.v1.ToolStatus
+	(FileChangeKind)(0),           // 3: molchuan.node.v1.FileChangeKind
+	(PromptKind)(0),               // 4: molchuan.node.v1.PromptKind
+	(PromptState)(0),              // 5: molchuan.node.v1.PromptState
+	(PromptOptionKind)(0),         // 6: molchuan.node.v1.PromptOptionKind
+	(TodoState)(0),                // 7: molchuan.node.v1.TodoState
+	(NoticeLevel)(0),              // 8: molchuan.node.v1.NoticeLevel
+	(TurnOutcome)(0),              // 9: molchuan.node.v1.TurnOutcome
+	(*Item)(nil),                  // 10: molchuan.node.v1.Item
+	(*UserMessage)(nil),           // 11: molchuan.node.v1.UserMessage
+	(*WatchCallback)(nil),         // 12: molchuan.node.v1.WatchCallback
+	(*Attachment)(nil),            // 13: molchuan.node.v1.Attachment
+	(*AssistantText)(nil),         // 14: molchuan.node.v1.AssistantText
+	(*Reasoning)(nil),             // 15: molchuan.node.v1.Reasoning
+	(*ToolCall)(nil),              // 16: molchuan.node.v1.ToolCall
+	(*ShellDetail)(nil),           // 17: molchuan.node.v1.ShellDetail
+	(*FileChangesDetail)(nil),     // 18: molchuan.node.v1.FileChangesDetail
+	(*FileChange)(nil),            // 19: molchuan.node.v1.FileChange
+	(*Prompt)(nil),                // 20: molchuan.node.v1.Prompt
+	(*PromptQuestion)(nil),        // 21: molchuan.node.v1.PromptQuestion
+	(*PromptChoice)(nil),          // 22: molchuan.node.v1.PromptChoice
+	(*PromptOption)(nil),          // 23: molchuan.node.v1.PromptOption
+	(*TodoList)(nil),              // 24: molchuan.node.v1.TodoList
+	(*Todo)(nil),                  // 25: molchuan.node.v1.Todo
+	(*Notice)(nil),                // 26: molchuan.node.v1.Notice
+	(*TurnEnd)(nil),               // 27: molchuan.node.v1.TurnEnd
+	(*timestamppb.Timestamp)(nil), // 28: google.protobuf.Timestamp
+	(*structpb.Struct)(nil),       // 29: google.protobuf.Struct
+	(*durationpb.Duration)(nil),   // 30: google.protobuf.Duration
 }
 var file_molchuan_node_v1_item_proto_depIdxs = []int32{
-	26, // 0: molchuan.node.v1.Item.create_time:type_name -> google.protobuf.Timestamp
-	10, // 1: molchuan.node.v1.Item.user:type_name -> molchuan.node.v1.UserMessage
-	12, // 2: molchuan.node.v1.Item.text:type_name -> molchuan.node.v1.AssistantText
-	13, // 3: molchuan.node.v1.Item.reasoning:type_name -> molchuan.node.v1.Reasoning
-	14, // 4: molchuan.node.v1.Item.tool:type_name -> molchuan.node.v1.ToolCall
-	18, // 5: molchuan.node.v1.Item.prompt:type_name -> molchuan.node.v1.Prompt
-	22, // 6: molchuan.node.v1.Item.todos:type_name -> molchuan.node.v1.TodoList
-	24, // 7: molchuan.node.v1.Item.notice:type_name -> molchuan.node.v1.Notice
-	25, // 8: molchuan.node.v1.Item.turn_end:type_name -> molchuan.node.v1.TurnEnd
-	11, // 9: molchuan.node.v1.UserMessage.attachments:type_name -> molchuan.node.v1.Attachment
-	0,  // 10: molchuan.node.v1.ToolCall.kind:type_name -> molchuan.node.v1.ToolKind
-	1,  // 11: molchuan.node.v1.ToolCall.status:type_name -> molchuan.node.v1.ToolStatus
-	27, // 12: molchuan.node.v1.ToolCall.input:type_name -> google.protobuf.Struct
-	15, // 13: molchuan.node.v1.ToolCall.shell:type_name -> molchuan.node.v1.ShellDetail
-	16, // 14: molchuan.node.v1.ToolCall.file_changes:type_name -> molchuan.node.v1.FileChangesDetail
-	17, // 15: molchuan.node.v1.FileChangesDetail.changes:type_name -> molchuan.node.v1.FileChange
-	2,  // 16: molchuan.node.v1.FileChange.kind:type_name -> molchuan.node.v1.FileChangeKind
-	3,  // 17: molchuan.node.v1.Prompt.kind:type_name -> molchuan.node.v1.PromptKind
-	4,  // 18: molchuan.node.v1.Prompt.state:type_name -> molchuan.node.v1.PromptState
-	21, // 19: molchuan.node.v1.Prompt.options:type_name -> molchuan.node.v1.PromptOption
-	19, // 20: molchuan.node.v1.Prompt.questions:type_name -> molchuan.node.v1.PromptQuestion
-	20, // 21: molchuan.node.v1.PromptQuestion.choices:type_name -> molchuan.node.v1.PromptChoice
-	5,  // 22: molchuan.node.v1.PromptOption.kind:type_name -> molchuan.node.v1.PromptOptionKind
-	23, // 23: molchuan.node.v1.TodoList.todos:type_name -> molchuan.node.v1.Todo
-	6,  // 24: molchuan.node.v1.Todo.state:type_name -> molchuan.node.v1.TodoState
-	7,  // 25: molchuan.node.v1.Notice.level:type_name -> molchuan.node.v1.NoticeLevel
-	8,  // 26: molchuan.node.v1.TurnEnd.outcome:type_name -> molchuan.node.v1.TurnOutcome
-	28, // 27: molchuan.node.v1.TurnEnd.duration:type_name -> google.protobuf.Duration
-	28, // [28:28] is the sub-list for method output_type
-	28, // [28:28] is the sub-list for method input_type
-	28, // [28:28] is the sub-list for extension type_name
-	28, // [28:28] is the sub-list for extension extendee
-	0,  // [0:28] is the sub-list for field type_name
+	28, // 0: molchuan.node.v1.Item.create_time:type_name -> google.protobuf.Timestamp
+	11, // 1: molchuan.node.v1.Item.user:type_name -> molchuan.node.v1.UserMessage
+	14, // 2: molchuan.node.v1.Item.text:type_name -> molchuan.node.v1.AssistantText
+	15, // 3: molchuan.node.v1.Item.reasoning:type_name -> molchuan.node.v1.Reasoning
+	16, // 4: molchuan.node.v1.Item.tool:type_name -> molchuan.node.v1.ToolCall
+	20, // 5: molchuan.node.v1.Item.prompt:type_name -> molchuan.node.v1.Prompt
+	24, // 6: molchuan.node.v1.Item.todos:type_name -> molchuan.node.v1.TodoList
+	26, // 7: molchuan.node.v1.Item.notice:type_name -> molchuan.node.v1.Notice
+	27, // 8: molchuan.node.v1.Item.turn_end:type_name -> molchuan.node.v1.TurnEnd
+	13, // 9: molchuan.node.v1.UserMessage.attachments:type_name -> molchuan.node.v1.Attachment
+	12, // 10: molchuan.node.v1.UserMessage.watch_callbacks:type_name -> molchuan.node.v1.WatchCallback
+	0,  // 11: molchuan.node.v1.WatchCallback.outcome:type_name -> molchuan.node.v1.WatchOutcome
+	1,  // 12: molchuan.node.v1.ToolCall.kind:type_name -> molchuan.node.v1.ToolKind
+	2,  // 13: molchuan.node.v1.ToolCall.status:type_name -> molchuan.node.v1.ToolStatus
+	29, // 14: molchuan.node.v1.ToolCall.input:type_name -> google.protobuf.Struct
+	17, // 15: molchuan.node.v1.ToolCall.shell:type_name -> molchuan.node.v1.ShellDetail
+	18, // 16: molchuan.node.v1.ToolCall.file_changes:type_name -> molchuan.node.v1.FileChangesDetail
+	19, // 17: molchuan.node.v1.FileChangesDetail.changes:type_name -> molchuan.node.v1.FileChange
+	3,  // 18: molchuan.node.v1.FileChange.kind:type_name -> molchuan.node.v1.FileChangeKind
+	4,  // 19: molchuan.node.v1.Prompt.kind:type_name -> molchuan.node.v1.PromptKind
+	5,  // 20: molchuan.node.v1.Prompt.state:type_name -> molchuan.node.v1.PromptState
+	23, // 21: molchuan.node.v1.Prompt.options:type_name -> molchuan.node.v1.PromptOption
+	21, // 22: molchuan.node.v1.Prompt.questions:type_name -> molchuan.node.v1.PromptQuestion
+	22, // 23: molchuan.node.v1.PromptQuestion.choices:type_name -> molchuan.node.v1.PromptChoice
+	6,  // 24: molchuan.node.v1.PromptOption.kind:type_name -> molchuan.node.v1.PromptOptionKind
+	25, // 25: molchuan.node.v1.TodoList.todos:type_name -> molchuan.node.v1.Todo
+	7,  // 26: molchuan.node.v1.Todo.state:type_name -> molchuan.node.v1.TodoState
+	8,  // 27: molchuan.node.v1.Notice.level:type_name -> molchuan.node.v1.NoticeLevel
+	9,  // 28: molchuan.node.v1.TurnEnd.outcome:type_name -> molchuan.node.v1.TurnOutcome
+	30, // 29: molchuan.node.v1.TurnEnd.duration:type_name -> google.protobuf.Duration
+	30, // [30:30] is the sub-list for method output_type
+	30, // [30:30] is the sub-list for method input_type
+	30, // [30:30] is the sub-list for extension type_name
+	30, // [30:30] is the sub-list for extension extendee
+	0,  // [0:30] is the sub-list for field type_name
 }
 
 func init() { file_molchuan_node_v1_item_proto_init() }
@@ -2041,18 +2211,18 @@ func file_molchuan_node_v1_item_proto_init() {
 		(*Item_Notice)(nil),
 		(*Item_TurnEnd)(nil),
 	}
-	file_molchuan_node_v1_item_proto_msgTypes[5].OneofWrappers = []any{
+	file_molchuan_node_v1_item_proto_msgTypes[6].OneofWrappers = []any{
 		(*ToolCall_Shell)(nil),
 		(*ToolCall_FileChanges)(nil),
 	}
-	file_molchuan_node_v1_item_proto_msgTypes[6].OneofWrappers = []any{}
+	file_molchuan_node_v1_item_proto_msgTypes[7].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_molchuan_node_v1_item_proto_rawDesc), len(file_molchuan_node_v1_item_proto_rawDesc)),
-			NumEnums:      9,
-			NumMessages:   17,
+			NumEnums:      10,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

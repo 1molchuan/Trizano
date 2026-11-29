@@ -1,0 +1,434 @@
+package node
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect/v2"
+
+	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+	"github.com/1molchuan/1molchuan-code/server/internal/orch"
+	"github.com/1molchuan/1molchuan-code/server/node/session"
+)
+
+const maxOrchBodyBytes = 2 << 20
+
+// orchHandler serves POST /internal/orch/{method} on the node's unix socket
+// for agent subprocesses running `molchuan-node delegate|thread ...`.
+// Every request is authenticated with a session-bound HMAC token.
+type orchHandler struct{ n *Node }
+
+func (h orchHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeOrchError(w, connect.NewError(connect.CodeInvalidArgument, "method not allowed"))
+		return
+	}
+	tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok {
+		writeOrchError(w, connect.NewError(connect.CodeUnauthenticated, "缺少会话编排令牌"))
+		return
+	}
+	claims, ok := h.n.sessions.VerifyToken(tok)
+	if !ok {
+		writeOrchError(w, connect.NewError(connect.CodeUnauthenticated, "无效的会话编排令牌"))
+		return
+	}
+
+	method := r.PathValue("method")
+	body := http.MaxBytesReader(w, r.Body, maxOrchBodyBytes)
+	defer body.Close()
+
+	resp, err := h.dispatch(r.Context(), claims, method, body)
+	if err != nil {
+		writeOrchError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(resp)
+}
+
+func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, method string, body interface{ Read([]byte) (int, error) }) (any, error) {
+	localID := h.n.sessions.LocalNodeID()
+	isRemote := func(target string) bool {
+		return target != "" && target != localID
+	}
+
+	switch method {
+	case orch.MethodNodesList:
+		var res orch.NodesListResponse
+		if err := h.n.bridge.Call(ctx, method, struct{}{}, &res); err == nil {
+			res.LocalNodeID = localID
+			return res, nil
+		}
+		// Fallback when node runs standalone without a hub bridge.
+		return orch.NodesListResponse{
+			LocalNodeID: localID,
+			Nodes:       []orch.NodeSummary{h.localNodeSummary(localID)},
+		}, nil
+
+	case orch.MethodDelegateStart:
+		var req orch.DelegateStartRequest
+		if err := json.NewDecoder(body).Decode(&req); err != nil {
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "无效请求：%v", err)
+		}
+		if strings.TrimSpace(req.Agent) == "" || strings.TrimSpace(req.Task) == "" {
+			return nil, connect.NewError(connect.CodeInvalidArgument, "agent 和 task 不能为空")
+		}
+		parentSess, err := h.n.sessions.Get(claims.Session)
+		if err != nil {
+			return nil, err
+		}
+		parentView, err := parentSess.View(ctx)
+		if err != nil {
+			return nil, err
+		}
+		parent := parentView.Session
+
+		if isRemote(req.TargetNode) {
+			if claims.HopCount >= orch.MaxCrossNodeHops {
+				return nil, connect.NewError(connect.CodePermissionDenied, "跨节点委派最多允许 1 跳，禁止远程子会话继续跨机委派")
+			}
+			req.CallerNodeID = localID
+			req.CallerSession = claims.Session
+			req.CallerHop = claims.HopCount
+			req.ParentAgent = parent.Agent
+			req.ParentMode = parent.Mode
+			var res orch.DelegateStartResponse
+			if err := h.n.bridge.Call(ctx, method, req, &res); err != nil {
+				return nil, err
+			}
+			return res, nil
+		}
+
+		ws := req.TargetWorkspace
+		if ws == "" {
+			ws = parent.Workspace
+		}
+		title := strings.TrimSpace(req.Title)
+		if title == "" {
+			title = firstLineOf(req.Task)
+		}
+		// When --watch is set, create the session idle first, register the
+		// watch before starting the first turn, then send the task so fast
+		// turns can never race past watch registration.
+		initialText := req.Task
+		if req.Watch {
+			initialText = ""
+		}
+		created, err := h.n.sessions.Create(ctx, &nodev1.CreateSessionRequest{
+			Workspace: ws,
+			Agent:     req.Agent,
+			Model:     req.Model,
+			Mode:      req.Mode,
+			Title:     title,
+			Text:      initialText,
+			Parent: &nodev1.SessionParent{
+				NodeId:   localID,
+				Session:  claims.Session,
+				HopCount: int32(claims.HopCount),
+			},
+			WorktreeBranch: req.WorktreeBranch,
+			WorktreeBase:   req.WorktreeBase,
+		})
+		if err != nil {
+			return nil, err
+		}
+		out := orch.DelegateStartResponse{
+			NodeID:         localID,
+			Session:        created.Name,
+			Title:          created.Title,
+			Agent:          created.Agent,
+			Model:          created.Model,
+			Mode:           created.Mode,
+			Workspace:      created.Workspace,
+			WorktreePath:   created.WorktreePath,
+			WorktreeBranch: created.WorktreeBranch,
+		}
+		if req.Watch {
+			wres, werr := h.n.sessions.Watch(ctx, &nodev1.WatchSessionRequest{
+				Session:       created.Name,
+				NotifyNodeId:  localID,
+				NotifySession: claims.Session,
+				Note:          req.Note,
+			})
+			if werr == nil {
+				out.WatchID = wres.WatchId
+				out.WatchState = orch.WatchStateString(wres.State)
+			}
+			if s, serr := h.n.sessions.Get(created.Name); serr == nil {
+				if err := s.Send(ctx, req.Task, nil); err != nil {
+					return nil, err
+				}
+			}
+		}
+		return out, nil
+
+	case orch.MethodThreadList:
+		var req orch.ThreadListRequest
+		_ = json.NewDecoder(body).Decode(&req)
+		if isRemote(req.TargetNode) {
+			var res orch.ThreadListResponse
+			if err := h.n.bridge.Call(ctx, method, req, &res); err != nil {
+				return nil, err
+			}
+			return res, nil
+		}
+		list := h.n.sessions.List()
+		out := orch.ThreadListResponse{}
+		for _, s := range list {
+			if req.ParentSession != "" && s.GetParent().GetSession() != req.ParentSession {
+				continue
+			}
+			out.Threads = append(out.Threads, orch.ThreadListItem{
+				NodeID:         localID,
+				Session:        s.Name,
+				Title:          s.Title,
+				Agent:          s.Agent,
+				Workspace:      s.Workspace,
+				State:          orch.SessionStateString(s.State),
+				Attention:      s.Attention,
+				ParentNodeID:   s.GetParent().GetNodeId(),
+				ParentSession:  s.GetParent().GetSession(),
+				WorktreeBranch: s.WorktreeBranch,
+			})
+		}
+		return out, nil
+
+	case orch.MethodThreadRead:
+		var req orch.ThreadReadRequest
+		if err := json.NewDecoder(body).Decode(&req); err != nil {
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "无效请求：%v", err)
+		}
+		if isRemote(req.TargetNode) {
+			var res orch.ThreadReadResponse
+			if err := h.n.bridge.Call(ctx, method, req, &res); err != nil {
+				return nil, err
+			}
+			return res, nil
+		}
+		sum, err := h.n.sessions.ReadSummary(ctx, &nodev1.ReadSessionSummaryRequest{
+			Session:         req.Session,
+			IncludeMessages: req.IncludeMessages,
+			FromTurn:        req.FromTurn,
+			ToTurn:          req.ToTurn,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return orch.ConvertSummary(localID, sum), nil
+
+	case orch.MethodThreadSend:
+		var req orch.ThreadSendRequest
+		if err := json.NewDecoder(body).Decode(&req); err != nil {
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "无效请求：%v", err)
+		}
+		if isRemote(req.TargetNode) {
+			req.CallerNodeID = localID
+			req.CallerSession = claims.Session
+			var res orch.ThreadSendResponse
+			if err := h.n.bridge.Call(ctx, method, req, &res); err != nil {
+				return nil, err
+			}
+			return res, nil
+		}
+		s, err := h.n.sessions.Get(req.Session)
+		if err != nil {
+			return nil, err
+		}
+		if req.Interrupt {
+			_ = s.Interrupt(ctx)
+			if err := waitSessionIdle(ctx, s, 30*time.Second); err != nil {
+				return nil, err
+			}
+		}
+		if err := s.Send(ctx, req.Text, nil); err != nil {
+			return nil, err
+		}
+		out := orch.ThreadSendResponse{NodeID: localID, Session: req.Session}
+		if req.Watch {
+			wres, werr := h.n.sessions.Watch(ctx, &nodev1.WatchSessionRequest{
+				Session:       req.Session,
+				NotifyNodeId:  localID,
+				NotifySession: claims.Session,
+				Note:          req.Note,
+			})
+			if werr == nil {
+				out.WatchID = wres.WatchId
+				out.WatchState = orch.WatchStateString(wres.State)
+			}
+		}
+		return out, nil
+
+	case orch.MethodThreadAnswer:
+		var req orch.ThreadAnswerRequest
+		if err := json.NewDecoder(body).Decode(&req); err != nil {
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "无效请求：%v", err)
+		}
+		if isRemote(req.TargetNode) {
+			var res orch.ThreadAnswerResponse
+			if err := h.n.bridge.Call(ctx, method, req, &res); err != nil {
+				return nil, err
+			}
+			return res, nil
+		}
+		s, err := h.n.sessions.Get(req.Session)
+		if err != nil {
+			return nil, err
+		}
+		opt := req.Option
+		if opt == "" {
+			opt = "allow"
+		}
+		var answers []*nodev1.QuestionAnswer
+		for _, a := range req.Answers {
+			answers = append(answers, &nodev1.QuestionAnswer{Answer: a})
+		}
+		if err := s.Answer(ctx, req.ItemID, opt, req.Text, answers); err != nil {
+			return nil, err
+		}
+		return orch.ThreadAnswerResponse{OK: true}, nil
+
+	case orch.MethodThreadCancel:
+		var req orch.ThreadCancelRequest
+		if err := json.NewDecoder(body).Decode(&req); err != nil {
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "无效请求：%v", err)
+		}
+		if isRemote(req.TargetNode) {
+			var res orch.ThreadCancelResponse
+			if err := h.n.bridge.Call(ctx, method, req, &res); err != nil {
+				return nil, err
+			}
+			return res, nil
+		}
+		s, err := h.n.sessions.Get(req.Session)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.Interrupt(ctx); err != nil {
+			return nil, err
+		}
+		return orch.ThreadCancelResponse{OK: true}, nil
+
+	case orch.MethodThreadWatch:
+		var req orch.ThreadWatchRequest
+		if err := json.NewDecoder(body).Decode(&req); err != nil {
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "无效请求：%v", err)
+		}
+		if isRemote(req.TargetNode) {
+			req.CallerNodeID = localID
+			req.CallerSession = claims.Session
+			var res orch.ThreadWatchResponse
+			if err := h.n.bridge.Call(ctx, method, req, &res); err != nil {
+				return nil, err
+			}
+			return res, nil
+		}
+		wres, err := h.n.sessions.Watch(ctx, &nodev1.WatchSessionRequest{
+			Session:       req.Session,
+			NotifyNodeId:  localID,
+			NotifySession: claims.Session,
+			Note:          req.Note,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return orch.ThreadWatchResponse{
+			WatchID:          wres.WatchId,
+			State:            orch.WatchStateString(wres.State),
+			Outcome:          orch.WatchOutcomeString(wres.Outcome),
+			PendingQuestions: orch.ConvertPendingQuestions(wres.PendingQuestions),
+		}, nil
+
+	case orch.MethodThreadWatches:
+		localWatches := h.n.sessions.ListWatches(claims.Session)
+		out := orch.ThreadWatchesResponse{}
+		for _, w := range localWatches {
+			out.Watches = append(out.Watches, orch.WatchRecord{
+				ID:            w.Id,
+				NodeID:        localID,
+				Session:       w.Session,
+				NotifyNodeID:  w.NotifyNodeId,
+				NotifySession: w.NotifySession,
+				Status:        w.Status,
+				Outcome:       orch.WatchOutcomeString(w.Outcome),
+				Note:          w.Note,
+				LastError:     w.LastError,
+			})
+		}
+		return out, nil
+
+	default:
+		return nil, connect.Errorf(connect.CodeNotFound, "unknown orchestration method %q", method)
+	}
+}
+
+func (h orchHandler) localNodeSummary(localID string) orch.NodeSummary {
+	sum := orch.NodeSummary{ID: localID, Title: h.n.info.Hostname, Online: true}
+	for _, ws := range h.n.workspaces.list() {
+		sum.Workspaces = append(sum.Workspaces, orch.WorkspaceSummary{Name: ws.Name, Title: ws.Title, Path: ws.Path})
+	}
+	for _, a := range h.n.sessions.RefreshAgents(context.Background(), false) {
+		if a.UnavailableReason == "" {
+			sum.Agents = append(sum.Agents, orch.AgentSummary{
+				ID: a.Id, Title: a.Title, DefaultModel: a.DefaultModel, DefaultMode: a.DefaultMode,
+			})
+		}
+	}
+	return sum
+}
+
+func firstLineOf(text string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+	if r := []rune(line); len(r) > 48 {
+		return string(r[:48]) + "…"
+	}
+	return line
+}
+
+func waitSessionIdle(ctx context.Context, s *session.Session, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for {
+		view, err := s.View(ctx)
+		if err != nil {
+			return err
+		}
+		if view.Session.State != nodev1.SessionState_SESSION_STATE_RUNNING {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return connect.NewError(connect.CodeDeadlineExceeded, "等待子会话中断超时")
+		}
+		select {
+		case <-time.After(50 * time.Millisecond):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+func writeOrchError(w http.ResponseWriter, err error) {
+	status := http.StatusInternalServerError
+	code := "internal"
+	switch connect.CodeOf(err) {
+	case connect.CodeInvalidArgument:
+		status, code = http.StatusBadRequest, "invalid_argument"
+	case connect.CodeUnauthenticated:
+		status, code = http.StatusUnauthorized, "unauthenticated"
+	case connect.CodePermissionDenied:
+		status, code = http.StatusForbidden, "permission_denied"
+	case connect.CodeNotFound:
+		status, code = http.StatusNotFound, "not_found"
+	case connect.CodeAlreadyExists:
+		status, code = http.StatusConflict, "already_exists"
+	case connect.CodeFailedPrecondition:
+		status, code = http.StatusPreconditionFailed, "failed_precondition"
+	case connect.CodeUnavailable:
+		status, code = http.StatusServiceUnavailable, "unavailable"
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(map[string]string{"code": code, "message": err.Error()})
+}

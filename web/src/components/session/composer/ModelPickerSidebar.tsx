@@ -8,9 +8,9 @@ import { cn } from "~/lib/utils";
 import { Hint } from "~/components/ui/hint";
 
 /** Why an agent in the rail cannot be picked, if it cannot. */
-export function blockedReason(agent: Agent, lockedAgent: string | undefined): string {
+export function blockedReason(agent: Agent, lockedAgent: string | undefined, canHandoff = false): string {
   if (agent.unavailableReason) return `${agent.title} 不可用：${agent.unavailableReason}`;
-  if (lockedAgent && agent.id !== lockedAgent) return "会话创建后不能更换智能体";
+  if (lockedAgent && agent.id !== lockedAgent && !canHandoff) return "会话创建后不能更换智能体";
   return "";
 }
 
@@ -18,11 +18,13 @@ export function blockedReason(agent: Agent, lockedAgent: string | undefined): st
 export function ModelPickerSidebar({
   agents,
   lockedAgent,
+  canHandoff = false,
   selected,
   onSelect,
 }: {
   agents: Agent[];
   lockedAgent: string | undefined;
+  canHandoff?: boolean;
   selected: string;
   onSelect: (agent: Agent) => void;
 }) {
@@ -34,16 +36,21 @@ export function ModelPickerSidebar({
       className="flex w-11 shrink-0 flex-col gap-1 overflow-y-auto bg-foreground/[0.03] p-1 [scrollbar-width:none]"
     >
       {agents.map((agent) => {
-        const blocked = blockedReason(agent, lockedAgent);
+        const blocked = blockedReason(agent, lockedAgent, canHandoff);
+        const isHandoffTarget = canHandoff && lockedAgent !== undefined && agent.id !== lockedAgent && !blocked;
         const pressed = agent.id === selected;
         return (
           // Over the list, not out past the picker.
-          <Hint key={agent.id} side="right" label={<AgentHint agent={agent} blocked={blocked} />}>
+          <Hint
+            key={agent.id}
+            side="right"
+            label={<AgentHint agent={agent} blocked={blocked} handoff={isHandoffTarget} />}
+          >
             <button
               type="button"
               aria-pressed={pressed}
               aria-disabled={blocked !== ""}
-              aria-label={agent.title}
+              aria-label={isHandoffTarget ? `交接上下文到 ${agent.title}` : agent.title}
               onClick={() => !blocked && onSelect(agent)}
               className={cn(
                 "relative flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-md outline-none transition-colors hover:bg-foreground/10 focus-visible:bg-foreground/10 aria-pressed:bg-foreground/10",
@@ -63,9 +70,9 @@ export function ModelPickerSidebar({
 }
 
 /** The agent's name, or that it cannot run, on a line of its own; why under it. */
-function AgentHint({ agent, blocked }: { agent: Agent; blocked: string }) {
+function AgentHint({ agent, blocked, handoff }: { agent: Agent; blocked: string; handoff: boolean }) {
   const title = agent.unavailableReason ? `${agent.title} 不可用` : agent.title;
-  const detail = agent.unavailableReason || blocked || agent.warning;
+  const detail = agent.unavailableReason || blocked || (handoff ? "点击无损交接上下文到此智能体" : agent.warning);
   if (!detail) return title;
   return (
     <span className="block space-y-0.5">

@@ -44,7 +44,7 @@ func (d *Driver) Agent(ctx context.Context) *nodev1.Agent {
 }
 
 func (d *Driver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, error) {
-	p, err := proc.Start(spec.Cwd, d.Bin, "app-server")
+	p, err := proc.StartWithEnv(spec.Cwd, spec.Env, d.Bin, "app-server")
 	if err != nil {
 		return nil, err
 	}
