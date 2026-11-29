@@ -22,7 +22,7 @@ import { Fragment } from "react";
 
 import type { Session } from "@molchuan/proto/node/v1/session";
 
-import { confirm } from "~/components/ui/confirm";
+import { confirmWithOption } from "~/components/ui/confirm";
 import { MenuItem, MenuSeparator } from "~/components/ui/menu";
 import { editorOf, openIn, useCanOpenIn } from "~/lib/openIn";
 import { getSetting, useSetting } from "~/lib/settings";
@@ -68,16 +68,32 @@ export async function setArchived(nodeId: string, session: Session, archived: bo
 
 /** Deletes the session once the person confirmed, when the settings ask to; true when it is gone. */
 export async function removeSession(nodeId: string, session: Session): Promise<boolean> {
-  const yes =
-    !getSetting("confirmDelete") ||
-    (await confirm({
+  const hasWorktree = session.worktreePath !== "";
+  let removeWorktree = false;
+  if (getSetting("confirmDelete") || hasWorktree) {
+    const res = await confirmWithOption({
       title: `删除会话「${session.title}」？`,
       description: "对话记录会一起删除，无法恢复。",
       action: "删除",
       destructive: true,
-    }));
-  if (!yes) return false;
-  return (await attempt("无法删除会话", () => nodeApi(nodeId).sessions.deleteSession({ name: session.name }))) !== undefined;
+      ...(hasWorktree
+        ? {
+            option: {
+              label: "同时清理 Git Worktree 目录",
+              description: `仅在无未提交改动时安全移除（${session.worktreeBranch || session.worktreePath}）`,
+              defaultChecked: false,
+            },
+          }
+        : {}),
+    });
+    if (!res.confirmed) return false;
+    removeWorktree = res.checked;
+  }
+  return (
+    (await attempt("无法删除会话", () =>
+      nodeApi(nodeId).sessions.deleteSession({ name: session.name, removeWorktree }),
+    )) !== undefined
+  );
 }
 
 export async function copyText(text: string, done: string) {

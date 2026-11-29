@@ -136,7 +136,7 @@ func TestTasks(t *testing.T) {
 		}
 	}
 
-	if err := m.Delete(t.Context(), data.Name); err != nil {
+	if err := m.Delete(t.Context(), data.Name, false); err != nil {
 		t.Fatal(err)
 	}
 	if stored := storedTasks(t, st); len(stored) != 0 {

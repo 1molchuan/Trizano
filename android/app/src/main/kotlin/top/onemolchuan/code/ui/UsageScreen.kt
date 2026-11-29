@@ -1,0 +1,268 @@
+package top.onemolchuan.code.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.connectrpc.getOrThrow
+import com.google.protobuf.Timestamp
+import molchuan.hub.v1.GetUsageSummaryResponse
+import molchuan.hub.v1.UsageBucket
+import molchuan.hub.v1.getUsageSummaryRequest
+import top.onemolchuan.code.net.Hub
+
+private enum class UsageRange(val label: String, val durationMs: Long?) {
+    DAY("24小时", 24L * 3600_000L),
+    WEEK("7天", 7L * 24L * 3600_000L),
+    MONTH("30天", 30L * 24L * 3600_000L),
+    ALL("全部", null),
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun UsageScreen(hub: Hub, nav: Nav) {
+    var range by remember { mutableStateOf(UsageRange.WEEK) }
+    var summary by remember { mutableStateOf<GetUsageSummaryResponse?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var reloadNonce by remember { mutableStateOf(0) }
+    val attempt = rememberAttempt()
+
+    LaunchedEffect(range, reloadNonce) {
+        loading = true
+        attempt("无法加载用量统计") {
+            val sinceTs = range.durationMs?.let { dur ->
+                val ms = System.currentTimeMillis() - dur
+                Timestamp.newBuilder().setSeconds(ms / 1000L).setNanos(((ms % 1000L) * 1_000_000L).toInt()).build()
+            }
+            summary = hub.usage.getUsageSummary(getUsageSummaryRequest {
+                if (sinceTs != null) since = sinceTs
+            }).getOrThrow()
+        }
+        loading = false
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                navigationIcon = {
+                    IconButton(onClick = nav::back) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
+                title = { Text("多智能体用量统计", style = MaterialTheme.typography.titleMedium) },
+                actions = {
+                    IconButton(onClick = { reloadNonce++ }) {
+                        Icon(Icons.Filled.Refresh, contentDescription = "刷新")
+                    }
+                },
+            )
+        },
+    ) { insets ->
+        LazyColumn(
+            Modifier.fillMaxSize().padding(insets),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item(key = "ranges") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (r in UsageRange.entries) {
+                        FilterChip(
+                            selected = r == range,
+                            onClick = { range = r },
+                            label = { Text(r.label) },
+                        )
+                    }
+                }
+            }
+
+            val data = summary
+            if (loading && data == null) {
+                item(key = "loading") {
+                    Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(24.dp))
+                    }
+                }
+                return@LazyColumn
+            }
+
+            if (data != null && data.unavailableNodesCount > 0) {
+                item(key = "offline") {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                    ) {
+                        Text(
+                            "离线节点暂未计入：${data.unavailableNodesList.joinToString("、")}",
+                            Modifier.fillMaxWidth().padding(12.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+
+            if (data != null) {
+                item(key = "kpi") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            UsageKpiCard("总花费", formatUsageUsd(data.totalCostUsd), "共 ${data.totalTurns} 轮", Modifier.weight(1f))
+                            UsageKpiCard(
+                                "总 Token",
+                                formatUsageTokens(data.totalInputTokens + data.totalOutputTokens),
+                                "入 ${formatUsageTokens(data.totalInputTokens)} · 出 ${formatUsageTokens(data.totalOutputTokens)}",
+                                Modifier.weight(1f),
+                            )
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            UsageKpiCard(
+                                "缓存命中",
+                                "${(data.cacheHitRate * 100).toInt()}%",
+                                "命中 ${formatUsageTokens(data.totalCacheReadTokens)}",
+                                Modifier.weight(1f),
+                            )
+                            UsageKpiCard(
+                                "平均速度",
+                                if (data.avgTokensPerSec > 0) "%.1f tok/s".format(data.avgTokensPerSec) else "—",
+                                "纯输出阶段吞吐",
+                                Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+
+                item(key = "agents") {
+                    UsageSectionCard("各智能体占比") {
+                        if (data.byAgentList.isEmpty()) {
+                            Muted("所选范围内暂无用量记录")
+                        } else {
+                            val maxVal = data.byAgentList.maxOf {
+                                if (data.totalCostUsd > 0) it.costUsd else (it.inputTokens + it.outputTokens).toDouble()
+                            }.coerceAtLeast(0.0001)
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                for (b in data.byAgentList) {
+                                    val basis = if (data.totalCostUsd > 0) b.costUsd else (b.inputTokens + b.outputTokens).toDouble()
+                                    val frac = (basis / maxVal).toFloat().coerceIn(0.04f, 1f)
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            AgentGlyph(b.key)
+                                            Text(b.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                            Muted("${b.turns} 轮 · ${formatUsageTokens(b.inputTokens + b.outputTokens)}")
+                                            Text(formatUsageUsd(b.costUsd), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                        }
+                                        LinearProgressIndicator(
+                                            progress = { frac },
+                                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (data.byModelList.isNotEmpty()) {
+                    item(key = "models") {
+                        UsageBucketCard("按模型明细", data.byModelList)
+                    }
+                }
+
+                if (data.byNodeList.isNotEmpty()) {
+                    item(key = "nodes") {
+                        UsageBucketCard("按机器节点明细", data.byNodeList)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UsageKpiCard(title: String, value: String, subtitle: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(14.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Muted(title)
+        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun UsageSectionCard(title: String, content: @Composable () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(14.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        content()
+    }
+}
+
+@Composable
+private fun UsageBucketCard(title: String, buckets: List<UsageBucket>) {
+    UsageSectionCard(title) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (b in buckets) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(b.label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                    Muted("${b.turns} 轮 · ${formatUsageTokens(b.inputTokens + b.outputTokens)}")
+                    Text(formatUsageUsd(b.costUsd), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+    }
+}
+
+private fun formatUsageTokens(n: Long): String = when {
+    n >= 1_000_000L -> "%.2fM".format(n / 1_000_000.0)
+    n >= 1_000L -> "%.1fk".format(n / 1_000.0)
+    else -> n.toString()
+}
+
+private fun formatUsageUsd(v: Double): String = when {
+    v <= 0.0 -> "$0.00"
+    v < 0.01 -> "$%.4f".format(v)
+    else -> "$%.2f".format(v)
+}

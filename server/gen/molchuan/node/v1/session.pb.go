@@ -1852,10 +1852,13 @@ func (x *UpdateSessionResponse) GetSession() *Session {
 }
 
 type DeleteSessionRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// When true and the session ran in an isolated git worktree, remove the
+	// worktree directory if it has no uncommitted changes.
+	RemoveWorktree bool `protobuf:"varint,2,opt,name=remove_worktree,json=removeWorktree,proto3" json:"remove_worktree,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *DeleteSessionRequest) Reset() {
@@ -1893,6 +1896,13 @@ func (x *DeleteSessionRequest) GetName() string {
 		return x.Name
 	}
 	return ""
+}
+
+func (x *DeleteSessionRequest) GetRemoveWorktree() bool {
+	if x != nil {
+		return x.RemoveWorktree
+	}
+	return false
 }
 
 type DeleteSessionResponse struct {
@@ -3487,9 +3497,10 @@ const file_molchuan_node_v1_session_proto_rawDesc = "" +
 	"\a_pinnedB\v\n" +
 	"\t_archived\"L\n" +
 	"\x15UpdateSessionResponse\x123\n" +
-	"\asession\x18\x01 \x01(\v2\x19.molchuan.node.v1.SessionR\asession\"*\n" +
+	"\asession\x18\x01 \x01(\v2\x19.molchuan.node.v1.SessionR\asession\"S\n" +
 	"\x14DeleteSessionRequest\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\"\x17\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12'\n" +
+	"\x0fremove_worktree\x18\x02 \x01(\bR\x0eremoveWorktree\"\x17\n" +
 	"\x15DeleteSessionResponse\"\x93\x03\n" +
 	"\x04Task\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12.\n" +

@@ -1,23 +1,35 @@
-import { useNavigate } from "@tanstack/react-router";
-import { ChevronDownIcon, FolderIcon, PlusIcon, ServerIcon, SquareTerminalIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { timestampMs } from "@bufbuild/protobuf/wkt";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { ArrowUpRightIcon, ChevronDownIcon, FolderIcon, PlusIcon, ServerIcon, SquareTerminalIcon } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
 
 import { NodeState } from "@molchuan/proto/hub/v1/node";
+import { SessionState, type Session } from "@molchuan/proto/node/v1/session";
 
+import { AgentIcon } from "~/components/AgentIcon";
 import { Composer } from "~/components/session/composer/Composer";
-import { Hint } from "~/components/ui/hint";
 import { ModelPicker } from "~/components/session/composer/ModelPicker";
 import { ModeMenu } from "~/components/session/composer/ModeMenu";
 import { PlanToggle } from "~/components/session/composer/PlanToggle";
 import { WorkspaceDialog } from "~/components/WorkspaceDialog";
 import { Button } from "~/components/ui/button";
+import { Hint } from "~/components/ui/hint";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
 import { SidebarTrigger } from "~/components/ui/sidebar";
 import { resolvePrefs, usePrefs, writePrefs, type NewSessionPrefs } from "~/lib/prefs";
 import type { UploadedAttachment } from "~/lib/uploads";
+import { cn } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { sessionIdOf, useAppStore } from "~/state/store";
 import { attempt } from "~/state/toast";
+
+function greeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 6) return "夜深了，今天要做什么？";
+  if (hour < 12) return "早上好，今天要做什么？";
+  if (hour < 18) return "下午好，今天要做什么？";
+  return "晚上好，今天要做什么？";
+}
 
 /**
  * Starts a conversation: pick where (node and workspace) and with whom
@@ -45,6 +57,32 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
 
   const [adding, setAdding] = useState(false);
 
+  const recentSessions = useMemo(() => {
+    const all: { nodeId: string; nodeTitle: string; wsTitle: string; session: Session }[] = [];
+    for (const id of nodeOrder) {
+      const n = nodes[id];
+      if (!n) continue;
+      for (const s of Object.values(n.sessions)) {
+        if (s.archiveTime !== undefined) continue;
+        all.push({
+          nodeId: id,
+          nodeTitle: n.node.title,
+          wsTitle: n.workspaces[s.workspace]?.title ?? "",
+          session: s,
+        });
+      }
+    }
+    all.sort((a, b) => {
+      const aBusy = a.session.state === SessionState.RUNNING || a.session.attention ? 1 : 0;
+      const bBusy = b.session.state === SessionState.RUNNING || b.session.attention ? 1 : 0;
+      if (aBusy !== bBusy) return bBusy - aBusy;
+      const ta = a.session.updateTime ? timestampMs(a.session.updateTime) : 0;
+      const tb = b.session.updateTime ? timestampMs(b.session.updateTime) : 0;
+      return tb - ta;
+    });
+    return all.slice(0, 3);
+  }, [nodes, nodeOrder]);
+
   const start = async (text: string, attachments: UploadedAttachment[]) => {
     if (!nodeId || !workspace || !choice) return false;
     const res = await attempt("无法创建会话", () =>
@@ -70,41 +108,72 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
       ? "先给这台机器添加一个工作区"
       : !agent
         ? "这台机器上没有可用的智能体"
-        : `让 ${agent.title} 在 ${workspace!.title} 里做点什么`;
+        : `让 ${agent.title} 在 ${workspace!.title} 里做点什么…（输入 # 跨机委派，@ 引用文件）`;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-background">
-      <header className="flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 px-3 md:hidden">
+      <header className="glass-header hairline-b flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-divider border-b px-3 md:hidden">
         <SidebarTrigger />
+        <span className="font-medium text-sm">新会话</span>
       </header>
-      <div className="chat-lane flex min-h-0 flex-1 flex-col overflow-y-auto pb-6 before:block before:shrink-0 before:basis-[max(0px,calc(50%-5rem))] before:content-['']">
+      <div className="chat-lane flex min-h-0 flex-1 flex-col overflow-y-auto pb-8 before:block before:shrink-0 before:basis-[max(1.5rem,calc(42%-6rem))] before:content-['']">
         <div className="chat-content">
-          <h1 className="mb-6 text-center font-normal text-2xl tracking-tight sm:text-3xl">今天要做什么？</h1>
-          <div className="mb-2 flex flex-wrap items-center gap-1 text-muted-foreground">
-            <Chip
-              icon={<ServerIcon />}
-              label="机器"
-              value={nodeId}
-              options={onlineIds.map((id) => ({ id, title: nodes[id]!.node.title }))}
-              onChange={(id) => {
-                setNodeChoice(id);
-                setWorkspaceChoice(undefined);
-              }}
-            />
-            <Chip
-              icon={<FolderIcon />}
-              label="工作区"
-              value={workspace?.name}
-              options={workspaces.map((w) => ({ id: w.name, title: w.title }))}
-              onChange={setWorkspaceChoice}
-            />
-            {node && (
-              <Button variant="ghost" size="chip" className="text-muted-foreground" onClick={() => setAdding(true)}>
-                <PlusIcon />
-                添加工作区
-              </Button>
+          {/* Editorial warm header */}
+          <div className="mb-7 flex flex-col items-center gap-2.5 text-center">
+            <div className="inline-flex items-center gap-2 rounded-full border border-border/80 bg-card/80 px-3 py-1 text-muted-foreground text-xs shadow-2xs">
+              <span className={cn("size-1.5 rounded-full", onlineIds.length > 0 ? "bg-success" : "bg-muted-foreground")} />
+              <span>{onlineIds.length > 0 ? `${onlineIds.length} 台机器在线` : "等待节点连接"}</span>
+            </div>
+            <h1 className="font-normal text-2xl text-foreground tracking-tight sm:text-[1.95rem] sm:leading-tight">
+              {greeting()}
+            </h1>
+          </div>
+
+          {/* Crisp place capsule row above composer */}
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-xl border border-border/80 bg-card/85 p-0.5 shadow-2xs">
+              <Chip
+                icon={<ServerIcon />}
+                label="机器"
+                value={nodeId}
+                options={onlineIds.map((id) => ({ id, title: nodes[id]!.node.title }))}
+                onChange={(id) => {
+                  setNodeChoice(id);
+                  setWorkspaceChoice(undefined);
+                }}
+              />
+              <span aria-hidden className="text-muted-foreground/35 text-xs">/</span>
+              <Chip
+                icon={<FolderIcon />}
+                label="工作区"
+                value={workspace?.name}
+                options={workspaces.map((w) => ({ id: w.name, title: w.title }))}
+                onChange={setWorkspaceChoice}
+              />
+              {node && (
+                <Hint label="添加新的工作区目录">
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label="添加工作区"
+                    className="ms-0.5 text-muted-foreground hover:text-foreground"
+                    onClick={() => setAdding(true)}
+                  >
+                    <PlusIcon className="size-3.5" />
+                  </Button>
+                </Hint>
+              )}
+            </div>
+            {ready && (
+              <Hint label="在独立终端直接启动原版 CLI">
+                <Button variant="ghost" size="chip" className="text-muted-foreground hover:text-foreground" onClick={() => void openNative()}>
+                  <SquareTerminalIcon />
+                  <span>原生终端</span>
+                </Button>
+              </Hint>
             )}
           </div>
+
           <Composer
             key={nodeId ?? "none"}
             placeholder={hint}
@@ -133,13 +202,49 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
               )
             }
           />
-          {ready && (
-            <Hint label="不带所选模型和模式">
-              <Button variant="ghost" size="sm" className="mt-2 text-muted-foreground" onClick={() => void openNative()}>
-                <SquareTerminalIcon />
-                在终端里打开 {agent.title} 的原生界面
-              </Button>
-            </Hint>
+
+          <p className="mt-2.5 text-center text-[11px] text-muted-foreground/75">
+            输入 <kbd className="rounded bg-accent px-1 py-0.5 font-mono text-[10px]">#</kbd> 跨节点委派或引用会话 ·{" "}
+            <kbd className="rounded bg-accent px-1 py-0.5 font-mono text-[10px]">@</kbd> 提及文件 ·{" "}
+            <kbd className="rounded bg-accent px-1 py-0.5 font-mono text-[10px]">/</kbd> 斜杠命令
+          </p>
+
+          {/* Recent / active quick-resume strip */}
+          {recentSessions.length > 0 && (
+            <div className="mt-8">
+              <div className="mb-2 flex items-center justify-between px-1">
+                <span className="font-medium text-[11px] text-muted-foreground uppercase tracking-wider">继续最近会话</span>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                {recentSessions.map(({ nodeId: nid, nodeTitle, wsTitle, session: s }) => {
+                  const busy = s.state === SessionState.RUNNING;
+                  return (
+                    <Link
+                      key={`${nid}/${s.name}`}
+                      to="/s/$node/$session"
+                      params={{ node: nid, session: sessionIdOf(s.name) }}
+                      className="surface-card group flex flex-col gap-1.5 rounded-card p-3 transition-all hover:border-border-strong hover:bg-card"
+                    >
+                      <div className="flex items-center gap-2">
+                        <AgentIcon agent={s.agent} className="size-4 shrink-0" />
+                        <span className="min-w-0 flex-1 truncate font-medium text-foreground text-xs">{s.title}</span>
+                        {s.attention ? (
+                          <span className="size-1.5 shrink-0 rounded-full bg-warning" />
+                        ) : busy ? (
+                          <span className="size-1.5 shrink-0 rounded-full bg-clay status-pulse" />
+                        ) : (
+                          <ArrowUpRightIcon className="size-3.5 shrink-0 text-muted-foreground/50 opacity-0 transition-opacity group-hover:opacity-100" />
+                        )}
+                      </div>
+                      <span className="truncate text-[11px] text-muted-foreground">
+                        {nodeTitle}
+                        {wsTitle ? ` / ${wsTitle}` : ""}
+                      </span>
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
           )}
         </div>
       </div>
@@ -174,11 +279,19 @@ function Chip({
   return (
     <Menu>
       <MenuTrigger
-        render={<Button variant="ghost" size="chip" className="min-w-0 text-muted-foreground" disabled={options.length === 0} aria-label={label} />}
+        render={
+          <Button
+            variant="ghost"
+            size="chip"
+            className="min-w-0 rounded-lg text-foreground/85 hover:text-foreground"
+            disabled={options.length === 0}
+            aria-label={label}
+          />
+        }
       >
         {icon}
         <span className="truncate">{current?.title ?? label}</span>
-        <ChevronDownIcon className="size-3.5" />
+        <ChevronDownIcon className="size-3.5 text-muted-foreground" />
       </MenuTrigger>
       <MenuPopup align="start">
         <MenuRadioGroup value={value ?? ""} onValueChange={(id: string) => onChange(id)}>

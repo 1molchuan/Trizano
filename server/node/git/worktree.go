@@ -71,6 +71,25 @@ func CreateWorktree(ctx context.Context, repoDir, branch, baseRef string) (Workt
 	}, nil
 }
 
+// RemoveWorktree safely removes a previously created linked git worktree.
+// If the worktree directory is already absent it prunes stale metadata; if it
+// has uncommitted or untracked changes it refuses without destroying data.
+func RemoveWorktree(ctx context.Context, repoDir, worktreePath string) error {
+	worktreePath = strings.TrimSpace(worktreePath)
+	if worktreePath == "" {
+		return nil
+	}
+	if _, err := os.Lstat(worktreePath); os.IsNotExist(err) {
+		_, _ = run(ctx, repoDir, "-c", "core.fsmonitor=false", "worktree", "prune")
+		return nil
+	}
+	if _, err := run(ctx, repoDir, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
+		"worktree", "remove", worktreePath); err != nil {
+		return connect.Errorf(connect.CodeFailedPrecondition, "Worktree 存在未提交改动或无法清理，已保留目录 %s：%v", worktreePath, err)
+	}
+	return nil
+}
+
 // mainWorktreeRoot returns the main repository root even when dir is a
 // subdirectory or a linked worktree.
 func mainWorktreeRoot(ctx context.Context, dir string) (string, error) {

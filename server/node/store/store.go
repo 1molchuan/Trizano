@@ -386,6 +386,18 @@ func (s *Store) PutUsage(id, sessionID, agent string, createTimeMs int64, rec *n
 	return err
 }
 
+// PutUsageIfAbsent inserts a historical backfilled usage record without
+// overwriting an existing live record of the same turn.
+func (s *Store) PutUsageIfAbsent(id, sessionID, agent string, createTimeMs int64, rec *nodev1.UsageRecord) error {
+	data, err := proto.Marshal(rec)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`INSERT OR IGNORE INTO usage_records (id, session_id, agent, create_time, data) VALUES (?, ?, ?, ?, ?)`,
+		id, sessionID, agent, createTimeMs, data)
+	return err
+}
+
 // QueryUsage returns usage records matching optional [sinceMs, untilMs] bounds and agent id.
 func (s *Store) QueryUsage(sinceMs, untilMs int64, agent string) ([]*nodev1.UsageRecord, error) {
 	var conds []string

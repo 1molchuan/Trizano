@@ -100,3 +100,33 @@ func TestCreateWorktreeRejectsMergeInProgress(t *testing.T) {
 		t.Fatalf("merge in progress err = %v", err)
 	}
 }
+
+func TestRemoveWorktree(t *testing.T) {
+	ctx := context.Background()
+	repo := initTestRepo(t)
+	wt, err := CreateWorktree(ctx, repo, "cleanup/test", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Dirty worktree must NOT be deleted.
+	dirty := filepath.Join(wt.Path, "untracked.txt")
+	if err := os.WriteFile(dirty, []byte("keep me"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveWorktree(ctx, repo, wt.Path); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("dirty remove err = %v, want FailedPrecondition", err)
+	}
+	if _, err := os.Stat(dirty); err != nil {
+		t.Fatalf("dirty file was removed: %v", err)
+	}
+	// Once clean, RemoveWorktree succeeds cleanly.
+	if err := os.Remove(dirty); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveWorktree(ctx, repo, wt.Path); err != nil {
+		t.Fatalf("clean RemoveWorktree: %v", err)
+	}
+	if _, err := os.Stat(wt.Path); !os.IsNotExist(err) {
+		t.Fatalf("worktree directory still exists after removal")
+	}
+}

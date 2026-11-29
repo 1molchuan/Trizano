@@ -34,9 +34,9 @@ export function SidebarSearch({
   }, []);
 
   return (
-    <div className="mx-2 mb-1 flex shrink-0 items-center gap-1">
-      <label className="flex h-8 min-w-0 flex-1 cursor-text items-center gap-2 rounded-md px-2 text-sidebar-muted-foreground text-sm focus-within:ring-1 focus-within:ring-ring/70 focus-within:ring-inset hover:bg-sidebar-accent">
-        <SearchIcon className="size-4 shrink-0" />
+    <div className="mx-2 mt-2 mb-1 flex shrink-0 items-center gap-1.5">
+      <label className="flex h-8 min-w-0 flex-1 cursor-text items-center gap-2 rounded-lg border border-sidebar-border/80 bg-background/60 px-2.5 text-sidebar-muted-foreground text-xs transition-colors focus-within:border-ring/60 focus-within:bg-background focus-within:ring-1 focus-within:ring-ring/40 hover:bg-background/85">
+        <SearchIcon className="size-3.5 shrink-0" />
         <input
           ref={input}
           type="search"
@@ -49,7 +49,7 @@ export function SidebarSearch({
           }}
           placeholder="搜索会话"
           aria-label="搜索会话"
-          className="min-w-0 flex-1 bg-transparent text-sidebar-foreground outline-none placeholder:text-sidebar-muted-foreground [&::-webkit-search-cancel-button]:hidden"
+          className="min-w-0 flex-1 bg-transparent text-sidebar-foreground text-xs outline-none placeholder:text-sidebar-muted-foreground [&::-webkit-search-cancel-button]:hidden"
         />
         {value === "" && <Kbd className="bg-transparent pointer-coarse:hidden">/</Kbd>}
       </label>
@@ -60,15 +60,15 @@ export function SidebarSearch({
           aria-label="切换活跃会话视图"
           onClick={() => sidebarView.toggleActivity()}
           className={cn(
-            "relative flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors",
+            "relative flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border transition-colors",
             activityOnly
-              ? "bg-sidebar-selected text-sidebar-foreground ring-1 ring-sidebar-border/80 ring-inset"
-              : "text-sidebar-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
+              ? "border-sidebar-border bg-card text-sidebar-foreground shadow-2xs"
+              : "border-transparent text-sidebar-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
           )}
         >
-          <ActivityIcon className="size-4" />
+          <ActivityIcon className="size-3.5" />
           {activityCount > 0 && (
-            <span className="absolute top-1 right-1 flex size-3.5 items-center justify-center rounded-full bg-primary font-medium text-[9px] text-primary-foreground tabular-nums">
+            <span className="absolute -top-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full bg-clay font-semibold text-[9px] text-white tabular-nums shadow-2xs">
               {activityCount > 9 ? "9+" : activityCount}
             </span>
           )}
@@ -80,9 +80,9 @@ export function SidebarSearch({
             type="button"
             aria-label="切换子会话折叠样式"
             onClick={() => sidebarView.toggleTreeStyle()}
-            className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
+            className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-sidebar-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
           >
-            <CircleDotIcon className={cn("size-3.5", treeStyle === "ring" && "text-primary")} />
+            <CircleDotIcon className={cn("size-3.5", treeStyle === "ring" && "text-clay")} />
           </button>
         </Hint>
       )}

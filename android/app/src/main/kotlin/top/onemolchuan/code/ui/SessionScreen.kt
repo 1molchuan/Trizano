@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -255,15 +256,35 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
     }
 
     if (confirmDelete) {
+        var removeWorktree by remember(session.name) { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("删除会话？") },
-            text = { Text("「${session.title}」的记录会从节点上删除。") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("「${session.title}」的记录会从节点上删除。")
+                    if (session.worktreePath.isNotBlank()) {
+                        Row(
+                            Modifier.fillMaxWidth().clickable { removeWorktree = !removeWorktree },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(checked = removeWorktree, onCheckedChange = { removeWorktree = it })
+                            Column {
+                                Text("同时清理 Git Worktree 目录", style = MaterialTheme.typography.bodySmall)
+                                Muted("仅在无未提交改动时安全移除：${session.worktreeBranch.ifBlank { session.worktreePath }}")
+                            }
+                        }
+                    }
+                }
+            },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
                     attempt("无法删除会话") {
-                        api.deleteSession(deleteSessionRequest { name = session.name }).getOrThrow()
+                        api.deleteSession(deleteSessionRequest {
+                            name = session.name
+                            this.removeWorktree = removeWorktree
+                        }).getOrThrow()
                         nav.back()
                     }
                 }) { Text("删除", color = MaterialTheme.colorScheme.error) }

@@ -37,6 +37,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -73,6 +74,7 @@ sealed interface Route {
     data class Session(val nodeId: String, val name: String) : Route
     data class NewSession(val nodeId: String?, val workspace: String?) : Route
     data object Devices : Route
+    data object Usage : Route
 }
 
 /** Moves between screens; back returns to the previous one. */
@@ -110,6 +112,7 @@ fun SignedInApp(app: MolchuanApp, standing: Standing.SignedIn, store: Store) {
                 is Route.Session -> SessionScreen(store, standing.hub, state, route.nodeId, route.name, nav)
                 is Route.NewSession -> NewSessionScreen(standing.hub, state, route, nav)
                 Route.Devices -> DevicesScreen(account, standing, nav)
+                Route.Usage -> UsageScreen(standing.hub, nav)
             }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding())
         }
@@ -131,6 +134,7 @@ private fun HomeScreen(state: AppState, standing: Standing.SignedIn, nav: Nav) {
                     }
                 },
                 actions = {
+                    TextButton(onClick = { nav.push(Route.Usage) }) { Text("用量") }
                     IconButton(onClick = { nav.push(Route.Devices) }) { Icon(Icons.Filled.Lock, contentDescription = "设备与登录") }
                 },
             )

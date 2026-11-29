@@ -20,6 +20,7 @@ import (
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/internal/ids"
+	"github.com/1molchuan/1molchuan-code/server/internal/pricing"
 	"github.com/1molchuan/1molchuan-code/server/node/driver"
 	"github.com/1molchuan/1molchuan-code/server/node/git"
 	"github.com/1molchuan/1molchuan-code/server/node/store"
@@ -175,6 +176,7 @@ func (m *Manager) load() error {
 			return err
 		}
 		upgrade(s.Session)
+		m.backfillSessionUsage(id, s.Session, items)
 		sess := newSession(m, s.Session, s.Handle, s.PendingContext, items, tasks[id])
 		sess.recover()
 		m.sessions[sess.id] = sess
@@ -182,6 +184,59 @@ func (m *Manager) load() error {
 	}
 	m.watches.start(storedWatches)
 	return nil
+}
+
+// backfillSessionUsage idempotently populates usage_records from historical
+// TurnEnd timeline items created prior to usage_records persistence.
+func (m *Manager) backfillSessionUsage(sessionID string, sess *nodev1.Session, items []*nodev1.Item) {
+	model := firstNonEmpty(sess.ResolvedModel, sess.Model)
+	for _, it := range items {
+		end := it.GetTurnEnd()
+		if end == nil || (end.InputTokens == 0 && end.OutputTokens == 0 && end.CostUsd == 0) {
+			continue
+		}
+		turnID := it.Turn
+		if turnID == "" {
+			turnID = strings.TrimPrefix(it.Id, "end-")
+		}
+		recID := sessionID + "-" + turnID
+		cost := end.CostUsd
+		if cost == 0 {
+			cost = pricing.EstimateUSD(model, end.InputTokens, end.OutputTokens, end.CacheReadTokens, end.CacheWriteTokens, nil)
+		}
+		ts := it.CreateTime
+		if ts == nil {
+			ts = sess.UpdateTime
+		}
+		if ts == nil {
+			ts = sess.CreateTime
+		}
+		var ms int64
+		if ts != nil {
+			ms = ts.AsTime().UnixMilli()
+		}
+		var durMs int64
+		if end.Duration != nil {
+			durMs = end.Duration.AsDuration().Milliseconds()
+		}
+		rec := &nodev1.UsageRecord{
+			Id:                 recID,
+			Session:            sess.Name,
+			Agent:              sess.Agent,
+			Model:              model,
+			InputTokens:        end.InputTokens,
+			OutputTokens:       end.OutputTokens,
+			CacheReadTokens:    end.CacheReadTokens,
+			CacheWriteTokens:   end.CacheWriteTokens,
+			CostUsd:            cost,
+			DurationMs:         durMs,
+			OutputTokensPerSec: end.OutputTokensPerSec,
+			CreateTime:         ts,
+		}
+		if err := m.store.PutUsageIfAbsent(recID, sessionID, sess.Agent, ms, rec); err != nil {
+			slog.Error("backfill usage record", "session", sessionID, "turn", turnID, "err", err)
+		}
+	}
 }
 
 // upgrade carries a session an older node stored to the current fields.
@@ -804,10 +859,20 @@ func (m *Manager) resolveAttachments(ids []string) ([]driver.Attachment, error) 
 	return out, nil
 }
 
-func (m *Manager) Delete(ctx context.Context, name string) error {
+func (m *Manager) Delete(ctx context.Context, name string, removeWorktree bool) error {
 	s, err := m.Get(name)
 	if err != nil {
 		return err
+	}
+	snap := s.snapshot()
+	if removeWorktree && snap.WorktreePath != "" {
+		repoDir, err := m.workspaces.Path(snap.Workspace)
+		if err != nil {
+			return err
+		}
+		if err := git.RemoveWorktree(ctx, repoDir, snap.WorktreePath); err != nil {
+			return err
+		}
 	}
 	// Out of the map first, so Close cannot stop it a second time.
 	m.mu.Lock()

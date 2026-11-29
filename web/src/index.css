@@ -101,9 +101,9 @@
   --radius-menu: 0.875rem;
   --shadow-card-ring: inset 0 0 0 var(--ring-inner) var(--border), 0 0 0 var(--ring-outer) var(--border);
   --shadow-composer:
-    0 0.25rem 1.25rem rgb(0 0 0 / 3.5%), inset 0 0 0 var(--ring-inner) var(--input), 0 0 0 var(--ring-outer) var(--input);
+    0 2px 6px rgb(0 0 0 / 3%), 0 10px 28px -8px rgb(0 0 0 / 7%), inset 0 0 0 var(--ring-inner) var(--input), 0 0 0 var(--ring-outer) var(--input);
   --shadow-composer-focus:
-    0 0.25rem 1.25rem rgb(0 0 0 / 7.5%), inset 0 0 0 var(--ring-inner) var(--input), 0 0 0 var(--ring-outer) var(--input);
+    0 2px 8px rgb(0 0 0 / 4%), 0 14px 34px -8px rgb(0 0 0 / 11%), inset 0 0 0 var(--ring-inner) var(--border-strong), 0 0 0 var(--ring-outer) var(--border-strong);
   --shadow-panel:
     inset 0 0 0 var(--ring-inner) var(--border), 0 0 0 var(--ring-outer) var(--border), var(--popover-drop);
   --shadow-panel-sm:
@@ -199,7 +199,7 @@
 
   --workspace-topbar-height: 52px;
   --pane-header-height: 44px;
-  --chat-content-max-width: 46rem;
+  --chat-content-max-width: 48rem;
   --font-mono-stack: "SF Mono", ui-monospace, Menlo, Consolas, "Liberation Mono", monospace;
   --code-font-size: 13px;
   --control-radius: 0.5rem;
@@ -820,6 +820,19 @@ html.dark .shiki span {
   background-color: color-mix(in srgb, var(--card) 82%, transparent);
   backdrop-filter: blur(18px) saturate(1.35);
   -webkit-backdrop-filter: blur(18px) saturate(1.35);
+}
+
+/* Frosted header chrome matching Claude Desktop / Codex Host depth. */
+.glass-header {
+  background-color: color-mix(in srgb, var(--background) 86%, transparent);
+  backdrop-filter: blur(16px) saturate(1.25);
+  -webkit-backdrop-filter: blur(16px) saturate(1.25);
+}
+
+.surface-card {
+  background-color: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 4%);
 }
 
 /* Highlight pulse when jumping from an annotation chip back to its source message. */

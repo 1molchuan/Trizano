@@ -31,6 +31,12 @@ func main() {
 		}
 		return
 	}
+	if cmd == "mcp" {
+		if err := runMCPServer(ctx, os.Stdin, os.Stdout, callOrch); err != nil {
+			fail(err)
+		}
+		return
+	}
 
 	flags := flag.NewFlagSet(cmd, flag.ExitOnError)
 	root := flags.String("root", "", "state directory (default ~/.1molchuan/node)")
@@ -63,7 +69,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: molchuan-node serve|attach|nodes|delegate|thread ...")
+	fmt.Fprintln(os.Stderr, "usage: molchuan-node serve|attach|nodes|delegate|thread|mcp ...")
 	os.Exit(2)
 }
 

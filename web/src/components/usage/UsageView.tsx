@@ -140,7 +140,7 @@ export function UsageView() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-background">
-      <header className="hairline-b flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-divider border-b px-3 sm:px-4">
+      <header className="glass-header hairline-b flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-divider border-b px-3 sm:px-4">
         <SidebarTrigger className="md:hidden" />
         <BarChart3Icon className="size-4 shrink-0 text-clay" />
         <h1 className="font-medium text-sm">多智能体用量统计</h1>
@@ -335,7 +335,7 @@ export function UsageView() {
 
 function KpiCard({ label, value, sub }: { label: string; value: string; sub: string }) {
   return (
-    <div className="rounded-card border border-border bg-card px-4 py-3.5">
+    <div className="surface-card rounded-card px-4 py-3.5">
       <div className="text-muted-foreground text-xs">{label}</div>
       <div className="mt-1 font-semibold text-foreground text-xl tabular-nums">{value}</div>
       <div className="mt-1 truncate text-[11px] text-muted-foreground tabular-nums">{sub}</div>
@@ -345,7 +345,7 @@ function KpiCard({ label, value, sub }: { label: string; value: string; sub: str
 
 function BucketTable({ title, buckets }: { title: string; buckets: UsageBucket[] }) {
   return (
-    <section className="rounded-card border border-border bg-card p-4">
+    <section className="surface-card rounded-card p-4">
       <h2 className="mb-3 font-medium text-sm">{title}</h2>
       {buckets.length === 0 ? (
         <p className="py-4 text-center text-muted-foreground text-xs">暂无数据</p>

@@ -1,0 +1,449 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/1molchuan/1molchuan-code/server/internal/orch"
+	"github.com/1molchuan/1molchuan-code/server/internal/version"
+)
+
+const mcpProtocolVersion = "2024-11-05"
+
+type orchInvoker func(ctx context.Context, method string, body any, out any) error
+
+type rpcRequest struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params,omitempty"`
+}
+
+type rpcResponse struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Result  any             `json:"result,omitempty"`
+	Error   *rpcError       `json:"error,omitempty"`
+}
+
+type rpcError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+type mcpTool struct {
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	InputSchema map[string]any `json:"inputSchema"`
+}
+
+type mcpTextContent struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+}
+
+type mcpCallResult struct {
+	Content []mcpTextContent `json:"content"`
+	IsError bool             `json:"isError,omitempty"`
+}
+
+func runMCPServer(ctx context.Context, r io.Reader, w io.Writer, invoke orchInvoker) error {
+	scanner := bufio.NewScanner(r)
+	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+
+	for scanner.Scan() {
+		if ctx.Err() != nil {
+			return nil
+		}
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		var req rpcRequest
+		if err := json.Unmarshal([]byte(line), &req); err != nil {
+			_ = enc.Encode(rpcResponse{
+				JSONRPC: "2.0",
+				ID:      json.RawMessage("null"),
+				Error:   &rpcError{Code: -32700, Message: "parse error: " + err.Error()},
+			})
+			continue
+		}
+		// Notifications have no id and expect no response.
+		if len(req.ID) == 0 {
+			continue
+		}
+		resp := handleMCPRequest(ctx, req, invoke)
+		if err := enc.Encode(resp); err != nil {
+			return err
+		}
+	}
+	return scanner.Err()
+}
+
+func handleMCPRequest(ctx context.Context, req rpcRequest, invoke orchInvoker) rpcResponse {
+	switch req.Method {
+	case "initialize":
+		return rpcResponse{
+			JSONRPC: "2.0",
+			ID:      req.ID,
+			Result: map[string]any{
+				"protocolVersion": mcpProtocolVersion,
+				"capabilities": map[string]any{
+					"tools": map[string]any{},
+				},
+				"serverInfo": map[string]any{
+					"name":    "molchuan-orchestration",
+					"version": version.Version,
+				},
+			},
+		}
+	case "ping":
+		return rpcResponse{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{}}
+	case "tools/list":
+		return rpcResponse{
+			JSONRPC: "2.0",
+			ID:      req.ID,
+			Result:  map[string]any{"tools": mcpTools()},
+		}
+	case "tools/call":
+		var params struct {
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
+		}
+		if err := json.Unmarshal(req.Params, &params); err != nil {
+			return rpcResponse{
+				JSONRPC: "2.0",
+				ID:      req.ID,
+				Error:   &rpcError{Code: -32602, Message: "invalid params: " + err.Error()},
+			}
+		}
+		res, err := dispatchMCPTool(ctx, params.Name, params.Arguments, invoke)
+		if err != nil {
+			return rpcResponse{
+				JSONRPC: "2.0",
+				ID:      req.ID,
+				Result: mcpCallResult{
+					Content: []mcpTextContent{{Type: "text", Text: err.Error()}},
+					IsError: true,
+				},
+			}
+		}
+		raw, _ := json.MarshalIndent(res, "", "  ")
+		return rpcResponse{
+			JSONRPC: "2.0",
+			ID:      req.ID,
+			Result: mcpCallResult{
+				Content: []mcpTextContent{{Type: "text", Text: string(raw)}},
+			},
+		}
+	default:
+		return rpcResponse{
+			JSONRPC: "2.0",
+			ID:      req.ID,
+			Error:   &rpcError{Code: -32601, Message: "method not found: " + req.Method},
+		}
+	}
+}
+
+func dispatchMCPTool(ctx context.Context, name string, rawArgs json.RawMessage, invoke orchInvoker) (any, error) {
+	if len(rawArgs) == 0 {
+		rawArgs = json.RawMessage("{}")
+	}
+	switch name {
+	case "molchuan_nodes":
+		var res orch.NodesListResponse
+		return res, invoke(ctx, orch.MethodNodesList, struct{}{}, &res)
+
+	case "molchuan_delegate_start":
+		var args struct {
+			Agent          string `json:"agent"`
+			Task           string `json:"task"`
+			Node           string `json:"node"`
+			Workspace      string `json:"workspace"`
+			Model          string `json:"model"`
+			Mode           string `json:"mode"`
+			TaskName       string `json:"taskName"`
+			WorktreeBranch string `json:"worktreeBranch"`
+			WorktreeBase   string `json:"worktreeBase"`
+			Watch          bool   `json:"watch"`
+			Note           string `json:"note"`
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return nil, err
+		}
+		var res orch.DelegateStartResponse
+		return res, invoke(ctx, orch.MethodDelegateStart, orch.DelegateStartRequest{
+			TargetNode:      args.Node,
+			TargetWorkspace: args.Workspace,
+			Agent:           args.Agent,
+			Model:           args.Model,
+			Mode:            args.Mode,
+			Title:           args.TaskName,
+			Task:            args.Task,
+			WorktreeBranch:  args.WorktreeBranch,
+			WorktreeBase:    args.WorktreeBase,
+			Watch:           args.Watch,
+			Note:            args.Note,
+		}, &res)
+
+	case "molchuan_thread_list":
+		var args struct {
+			Node          string `json:"node"`
+			ParentSession string `json:"parentSession"`
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return nil, err
+		}
+		var res orch.ThreadListResponse
+		return res, invoke(ctx, orch.MethodThreadList, orch.ThreadListRequest{
+			TargetNode:    args.Node,
+			ParentSession: args.ParentSession,
+		}, &res)
+
+	case "molchuan_thread_read":
+		var args struct {
+			Ref             string `json:"ref"`
+			IncludeMessages bool   `json:"includeMessages"`
+			FromTurn        int32  `json:"fromTurn"`
+			ToTurn          int32  `json:"toTurn"`
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return nil, err
+		}
+		nodeID, sess := splitSessionRef(args.Ref)
+		var res orch.ThreadReadResponse
+		return res, invoke(ctx, orch.MethodThreadRead, orch.ThreadReadRequest{
+			TargetNode:      nodeID,
+			Session:         sess,
+			IncludeMessages: args.IncludeMessages,
+			FromTurn:        args.FromTurn,
+			ToTurn:          args.ToTurn,
+		}, &res)
+
+	case "molchuan_thread_wait":
+		var args struct {
+			Ref        string `json:"ref"`
+			TimeoutSec int    `json:"timeoutSec"`
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return nil, err
+		}
+		timeout := 300 * time.Second
+		if args.TimeoutSec > 0 {
+			timeout = time.Duration(args.TimeoutSec) * time.Second
+		}
+		nodeID, sess := splitSessionRef(args.Ref)
+		deadline := time.Now().Add(timeout)
+		for {
+			var res orch.ThreadReadResponse
+			if err := invoke(ctx, orch.MethodThreadRead, orch.ThreadReadRequest{
+				TargetNode: nodeID,
+				Session:    sess,
+			}, &res); err != nil {
+				return nil, err
+			}
+			if res.State != "running" || len(res.PendingQuestions) > 0 {
+				return res, nil
+			}
+			if time.Now().After(deadline) {
+				return map[string]any{"timedOut": true, "session": res}, nil
+			}
+			select {
+			case <-time.After(250 * time.Millisecond):
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+
+	case "molchuan_thread_send":
+		var args struct {
+			Ref       string `json:"ref"`
+			Text      string `json:"text"`
+			Interrupt bool   `json:"interrupt"`
+			Watch     bool   `json:"watch"`
+			Note      string `json:"note"`
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return nil, err
+		}
+		nodeID, sess := splitSessionRef(args.Ref)
+		var res orch.ThreadSendResponse
+		return res, invoke(ctx, orch.MethodThreadSend, orch.ThreadSendRequest{
+			TargetNode: nodeID,
+			Session:    sess,
+			Text:       args.Text,
+			Interrupt:  args.Interrupt,
+			Watch:      args.Watch,
+			Note:       args.Note,
+		}, &res)
+
+	case "molchuan_thread_answer":
+		var args struct {
+			Ref     string     `json:"ref"`
+			Item    string     `json:"item"`
+			Option  string     `json:"option"`
+			Text    string     `json:"text"`
+			Answers [][]string `json:"answers"`
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return nil, err
+		}
+		nodeID, sess := splitSessionRef(args.Ref)
+		var res orch.ThreadAnswerResponse
+		return res, invoke(ctx, orch.MethodThreadAnswer, orch.ThreadAnswerRequest{
+			TargetNode: nodeID,
+			Session:    sess,
+			ItemID:     args.Item,
+			Option:     args.Option,
+			Text:       args.Text,
+			Answers:    args.Answers,
+		}, &res)
+
+	case "molchuan_thread_cancel":
+		var args struct {
+			Ref string `json:"ref"`
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return nil, err
+		}
+		nodeID, sess := splitSessionRef(args.Ref)
+		var res orch.ThreadCancelResponse
+		return res, invoke(ctx, orch.MethodThreadCancel, orch.ThreadCancelRequest{
+			TargetNode: nodeID,
+			Session:    sess,
+		}, &res)
+
+	case "molchuan_thread_watch":
+		var args struct {
+			Ref  string `json:"ref"`
+			Note string `json:"note"`
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return nil, err
+		}
+		nodeID, sess := splitSessionRef(args.Ref)
+		var res orch.ThreadWatchResponse
+		return res, invoke(ctx, orch.MethodThreadWatch, orch.ThreadWatchRequest{
+			TargetNode: nodeID,
+			Session:    sess,
+			Note:       args.Note,
+		}, &res)
+
+	case "molchuan_thread_watches":
+		var res orch.ThreadWatchesResponse
+		return res, invoke(ctx, orch.MethodThreadWatches, struct{}{}, &res)
+
+	default:
+		return nil, fmt.Errorf("unknown tool %q", name)
+	}
+}
+
+func mcpTools() []mcpTool {
+	obj := func(props map[string]any, req ...string) map[string]any {
+		m := map[string]any{"type": "object", "properties": props}
+		if len(req) > 0 {
+			m["required"] = req
+		}
+		return m
+	}
+	str := func(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
+	boolProp := func(desc string) map[string]any { return map[string]any{"type": "boolean", "description": desc} }
+	intProp := func(desc string) map[string]any { return map[string]any{"type": "integer", "description": desc} }
+
+	return []mcpTool{
+		{
+			Name:        "molchuan_nodes",
+			Description: "List online machines, workspaces, and available coding agents connected to the 1molchuan hub.",
+			InputSchema: obj(map[string]any{}),
+		},
+		{
+			Name:        "molchuan_delegate_start",
+			Description: "Delegate a sub-task to a coding agent on the current node or a remote node (1-hop max), optionally in an isolated git worktree and with automatic completion watch.",
+			InputSchema: obj(map[string]any{
+				"agent":          str("Target agent id (e.g. claude, codex, antigravity, opencode, gemini, copilot)."),
+				"task":           str("Self-contained task prompt for the delegated session."),
+				"node":           str("Optional target node id from molchuan_nodes (defaults to current node)."),
+				"workspace":      str("Optional target workspace resource name."),
+				"model":          str("Optional model override."),
+				"mode":           str("Optional permission mode override."),
+				"taskName":       str("Short human-readable child session title."),
+				"worktreeBranch": str("Optional git branch name to run the child inside an isolated worktree."),
+				"worktreeBase":   str("Optional git base ref for the worktree (defaults to HEAD)."),
+				"watch":          boolProp("Register a one-shot watch so the caller session wakes up on completion or question."),
+				"note":           str("Optional note included in the watch callback."),
+			}, "agent", "task"),
+		},
+		{
+			Name:        "molchuan_thread_list",
+			Description: "List sessions on this node or a target node, optionally filtered by parent session.",
+			InputSchema: obj(map[string]any{
+				"node":          str("Optional target node id."),
+				"parentSession": str("Optional parent session resource name."),
+			}),
+		},
+		{
+			Name:        "molchuan_thread_read",
+			Description: "Read a session's latest result, pending questions, or a 1-based turn range.",
+			InputSchema: obj(map[string]any{
+				"ref":             str("Session reference (sessions/<id> or <node>/sessions/<id>)."),
+				"includeMessages": boolProp("When true, include turn-by-turn messages."),
+				"fromTurn":        intProp("Optional 1-based start turn."),
+				"toTurn":          intProp("Optional 1-based end turn."),
+			}, "ref"),
+		},
+		{
+			Name:        "molchuan_thread_wait",
+			Description: "Wait for a delegated session to reach idle/failed/needs-input state.",
+			InputSchema: obj(map[string]any{
+				"ref":        str("Session reference (sessions/<id> or <node>/sessions/<id>)."),
+				"timeoutSec": intProp("Maximum seconds to wait (default 60)."),
+			}, "ref"),
+		},
+		{
+			Name:        "molchuan_thread_send",
+			Description: "Send a follow-up message to a delegated session.",
+			InputSchema: obj(map[string]any{
+				"ref":       str("Session reference."),
+				"text":      str("Follow-up instructions."),
+				"interrupt": boolProp("Interrupt an active turn before sending."),
+			}, "ref", "text"),
+		},
+		{
+			Name:        "molchuan_thread_answer",
+			Description: "Answer a pending approval or question prompt on a delegated session.",
+			InputSchema: obj(map[string]any{
+				"ref":    str("Session reference."),
+				"item":   str("Pending prompt item id."),
+				"option": str("Chosen option id (e.g. allow, deny)."),
+				"text":   str("Optional free-form answer text."),
+			}, "ref", "item", "option"),
+		},
+		{
+			Name:        "molchuan_thread_cancel",
+			Description: "Interrupt a running turn on a delegated session.",
+			InputSchema: obj(map[string]any{
+				"ref": str("Session reference."),
+			}, "ref"),
+		},
+		{
+			Name:        "molchuan_thread_watch",
+			Description: "Register a one-shot completion/needs-input watch on a session.",
+			InputSchema: obj(map[string]any{
+				"ref":  str("Session reference."),
+				"note": str("Optional callback note."),
+			}, "ref"),
+		},
+		{
+			Name:        "molchuan_thread_watches",
+			Description: "List active delegation watches registered by this session.",
+			InputSchema: obj(map[string]any{}),
+		},
+	}
+}

@@ -68,7 +68,7 @@ func (s sessionService) UpdateSession(ctx context.Context, req *nodev1.UpdateSes
 }
 
 func (s sessionService) DeleteSession(ctx context.Context, req *nodev1.DeleteSessionRequest) (*nodev1.DeleteSessionResponse, error) {
-	return &nodev1.DeleteSessionResponse{}, s.n.sessions.Delete(ctx, req.Name)
+	return &nodev1.DeleteSessionResponse{}, s.n.sessions.Delete(ctx, req.Name, req.RemoveWorktree)
 }
 
 func (s sessionService) BuildHandoffContext(ctx context.Context, req *nodev1.BuildHandoffContextRequest) (*nodev1.BuildHandoffContextResponse, error) {

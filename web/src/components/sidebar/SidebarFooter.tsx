@@ -19,7 +19,7 @@ export function SidebarFooter() {
   const stream = STREAM[useAppStore((s) => s.stream)];
   const openSettings = useOpenSettings();
   return (
-    <SidebarFooterSlot className="flex-row items-center gap-0.5 px-2 py-2">
+    <SidebarFooterSlot className="hairline-t flex-row items-center gap-1 border-sidebar-border/80 border-t px-2 py-2">
       <Hint
         label={
           <span className="flex items-center gap-2">
