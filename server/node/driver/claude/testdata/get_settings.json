@@ -1,0 +1,31 @@
+{
+  "applied": {
+    "model": "gemini-4-carbon",
+    "effort": "xhigh",
+    "advisor": null,
+    "ultracode": false,
+    "ultracodeRequested": false,
+    "ultracodeAvailable": true,
+    "ultrathinkAvailable": false
+  },
+  "effective": {
+    "effortLevel": "xhigh",
+    "modelSettings": {
+      "claude-opus-5-5": {
+        "effortLevel": "xhigh"
+      },
+      "gpt-6-luna": {
+        "effortLevel": "xhigh"
+      },
+      "z-ai/glm-5.3": {
+        "effortLevel": "high"
+      },
+      "claude-opus-5-5[1m]": {
+        "effortLevel": "xhigh"
+      },
+      "deepseek-flash": {
+        "effortLevel": "xhigh"
+      }
+    }
+  }
+}

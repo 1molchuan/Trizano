@@ -9,6 +9,7 @@ package nodev1
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -21,8 +22,120 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type ModeLevel int32
+
+const (
+	ModeLevel_MODE_LEVEL_UNSPECIFIED  ModeLevel = 0 // an agent's own mode of unknown reach
+	ModeLevel_MODE_LEVEL_READ_ONLY    ModeLevel = 1 // refuses what is not pre-approved
+	ModeLevel_MODE_LEVEL_ASK          ModeLevel = 2 // asks before edits and commands
+	ModeLevel_MODE_LEVEL_ACCEPT_EDITS ModeLevel = 3 // edits freely, asks before other actions
+	ModeLevel_MODE_LEVEL_AUTO         ModeLevel = 4 // a reviewer or classifier decides
+	ModeLevel_MODE_LEVEL_FULL_ACCESS  ModeLevel = 5 // never asks
+)
+
+// Enum value maps for ModeLevel.
+var (
+	ModeLevel_name = map[int32]string{
+		0: "MODE_LEVEL_UNSPECIFIED",
+		1: "MODE_LEVEL_READ_ONLY",
+		2: "MODE_LEVEL_ASK",
+		3: "MODE_LEVEL_ACCEPT_EDITS",
+		4: "MODE_LEVEL_AUTO",
+		5: "MODE_LEVEL_FULL_ACCESS",
+	}
+	ModeLevel_value = map[string]int32{
+		"MODE_LEVEL_UNSPECIFIED":  0,
+		"MODE_LEVEL_READ_ONLY":    1,
+		"MODE_LEVEL_ASK":          2,
+		"MODE_LEVEL_ACCEPT_EDITS": 3,
+		"MODE_LEVEL_AUTO":         4,
+		"MODE_LEVEL_FULL_ACCESS":  5,
+	}
+)
+
+func (x ModeLevel) Enum() *ModeLevel {
+	p := new(ModeLevel)
+	*p = x
+	return p
+}
+
+func (x ModeLevel) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ModeLevel) Descriptor() protoreflect.EnumDescriptor {
+	return file_molchuan_node_v1_agent_proto_enumTypes[0].Descriptor()
+}
+
+func (ModeLevel) Type() protoreflect.EnumType {
+	return &file_molchuan_node_v1_agent_proto_enumTypes[0]
+}
+
+func (x ModeLevel) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ModeLevel.Descriptor instead.
+func (ModeLevel) EnumDescriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_agent_proto_rawDescGZIP(), []int{0}
+}
+
+type OptionRole int32
+
+const (
+	OptionRole_OPTION_ROLE_UNSPECIFIED OptionRole = 0 // a generic select or switch
+	OptionRole_OPTION_ROLE_REASONING   OptionRole = 1 // reasoning effort, thinking level
+	OptionRole_OPTION_ROLE_SPEED       OptionRole = 2 // fast mode, service tier
+	OptionRole_OPTION_ROLE_THINKING    OptionRole = 3 // extended thinking on or off
+)
+
+// Enum value maps for OptionRole.
+var (
+	OptionRole_name = map[int32]string{
+		0: "OPTION_ROLE_UNSPECIFIED",
+		1: "OPTION_ROLE_REASONING",
+		2: "OPTION_ROLE_SPEED",
+		3: "OPTION_ROLE_THINKING",
+	}
+	OptionRole_value = map[string]int32{
+		"OPTION_ROLE_UNSPECIFIED": 0,
+		"OPTION_ROLE_REASONING":   1,
+		"OPTION_ROLE_SPEED":       2,
+		"OPTION_ROLE_THINKING":    3,
+	}
+)
+
+func (x OptionRole) Enum() *OptionRole {
+	p := new(OptionRole)
+	*p = x
+	return p
+}
+
+func (x OptionRole) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (OptionRole) Descriptor() protoreflect.EnumDescriptor {
+	return file_molchuan_node_v1_agent_proto_enumTypes[1].Descriptor()
+}
+
+func (OptionRole) Type() protoreflect.EnumType {
+	return &file_molchuan_node_v1_agent_proto_enumTypes[1]
+}
+
+func (x OptionRole) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use OptionRole.Descriptor instead.
+func (OptionRole) EnumDescriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_agent_proto_rawDescGZIP(), []int{1}
+}
+
 type ListAgentsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Probe every CLI's catalog again instead of answering from the node's cache.
+	Refresh       bool `protobuf:"varint,1,opt,name=refresh,proto3" json:"refresh,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -55,6 +168,13 @@ func (x *ListAgentsRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ListAgentsRequest.ProtoReflect.Descriptor instead.
 func (*ListAgentsRequest) Descriptor() ([]byte, []int) {
 	return file_molchuan_node_v1_agent_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *ListAgentsRequest) GetRefresh() bool {
+	if x != nil {
+		return x.Refresh
+	}
+	return false
 }
 
 type ListAgentsResponse struct {
@@ -114,8 +234,18 @@ type Agent struct {
 	Modes             []*AgentMode  `protobuf:"bytes,6,rep,name=modes,proto3" json:"modes,omitempty"`
 	DefaultModel      string        `protobuf:"bytes,7,opt,name=default_model,json=defaultModel,proto3" json:"default_model,omitempty"`
 	DefaultMode       string        `protobuf:"bytes,8,opt,name=default_mode,json=defaultMode,proto3" json:"default_mode,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Options that do not depend on the model, e.g. an ACP agent's switches.
+	Options []*AgentOption `protobuf:"bytes,9,rep,name=options,proto3" json:"options,omitempty"`
+	// Sessions have a plan toggle (Session.plan) besides the modes.
+	SupportsPlan bool `protobuf:"varint,10,opt,name=supports_plan,json=supportsPlan,proto3" json:"supports_plan,omitempty"`
+	// A model id outside `models` may be asked for; the agent itself checks it.
+	CustomModels bool `protobuf:"varint,11,opt,name=custom_models,json=customModels,proto3" json:"custom_models,omitempty"`
+	// What the person should know although the agent is usable, e.g. "Codex 未登录".
+	Warning string `protobuf:"bytes,12,opt,name=warning,proto3" json:"warning,omitempty"`
+	// When models, modes and options were last probed; unset until they were.
+	CatalogTime   *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=catalog_time,json=catalogTime,proto3" json:"catalog_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Agent) Reset() {
@@ -204,11 +334,55 @@ func (x *Agent) GetDefaultMode() string {
 	return ""
 }
 
+func (x *Agent) GetOptions() []*AgentOption {
+	if x != nil {
+		return x.Options
+	}
+	return nil
+}
+
+func (x *Agent) GetSupportsPlan() bool {
+	if x != nil {
+		return x.SupportsPlan
+	}
+	return false
+}
+
+func (x *Agent) GetCustomModels() bool {
+	if x != nil {
+		return x.CustomModels
+	}
+	return false
+}
+
+func (x *Agent) GetWarning() string {
+	if x != nil {
+		return x.Warning
+	}
+	return ""
+}
+
+func (x *Agent) GetCatalogTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CatalogTime
+	}
+	return nil
+}
+
 type AgentModel struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
-	Description   string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Id          string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Title       string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Description string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	// The concrete model the id stands for, e.g. "claude-opus-5-5" for
+	// "claude-opus-5-5[1m]" or "default". Empty when the same as id.
+	Resolved string `protobuf:"bytes,4,opt,name=resolved,proto3" json:"resolved,omitempty"`
+	// Options of this model: reasoning effort, speed, ultracode, thinking...
+	Options []*AgentOption `protobuf:"bytes,5,rep,name=options,proto3" json:"options,omitempty"`
+	// Listed only behind "more models": hidden or legacy.
+	Hidden bool `protobuf:"varint,6,opt,name=hidden,proto3" json:"hidden,omitempty"`
+	// Id of the model that supersedes this one, if any.
+	Upgrade       string `protobuf:"bytes,7,opt,name=upgrade,proto3" json:"upgrade,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -264,12 +438,42 @@ func (x *AgentModel) GetDescription() string {
 	return ""
 }
 
-// AgentMode is how much the agent may do without asking, e.g. "default", "plan" or "full-access".
+func (x *AgentModel) GetResolved() string {
+	if x != nil {
+		return x.Resolved
+	}
+	return ""
+}
+
+func (x *AgentModel) GetOptions() []*AgentOption {
+	if x != nil {
+		return x.Options
+	}
+	return nil
+}
+
+func (x *AgentModel) GetHidden() bool {
+	if x != nil {
+		return x.Hidden
+	}
+	return false
+}
+
+func (x *AgentModel) GetUpgrade() string {
+	if x != nil {
+		return x.Upgrade
+	}
+	return ""
+}
+
+// AgentMode is how much the agent may do without asking, e.g. "default" or "full-access".
 type AgentMode struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
-	Description   string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Id          string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Title       string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Description string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	// How much the mode lets the agent do unasked; clients pick icon and color by it.
+	Level         ModeLevel `protobuf:"varint,4,opt,name=level,proto3,enum=molchuan.node.v1.ModeLevel" json:"level,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -325,14 +529,180 @@ func (x *AgentMode) GetDescription() string {
 	return ""
 }
 
+func (x *AgentMode) GetLevel() ModeLevel {
+	if x != nil {
+		return x.Level
+	}
+	return ModeLevel_MODE_LEVEL_UNSPECIFIED
+}
+
+// AgentOption is one setting a session may choose besides model and mode.
+type AgentOption struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Key in Session.options, as the agent names it: "effort", "fast",
+	// "reasoningEffort", an ACP configId...
+	Id          string     `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Title       string     `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Description string     `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	Role        OptionRole `protobuf:"varint,4,opt,name=role,proto3,enum=molchuan.node.v1.OptionRole" json:"role,omitempty"`
+	// Choices of a select option. Empty for a boolean, valued "true" or "false".
+	Choices []*OptionChoice `protobuf:"bytes,5,rep,name=choices,proto3" json:"choices,omitempty"`
+	// Value a session runs with when it sets none.
+	DefaultValue string `protobuf:"bytes,6,opt,name=default_value,json=defaultValue,proto3" json:"default_value,omitempty"`
+	// Changing it restarts the agent process, resuming the conversation, before the next turn.
+	Restarts      bool `protobuf:"varint,7,opt,name=restarts,proto3" json:"restarts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AgentOption) Reset() {
+	*x = AgentOption{}
+	mi := &file_molchuan_node_v1_agent_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AgentOption) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AgentOption) ProtoMessage() {}
+
+func (x *AgentOption) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_agent_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AgentOption.ProtoReflect.Descriptor instead.
+func (*AgentOption) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_agent_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *AgentOption) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *AgentOption) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *AgentOption) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *AgentOption) GetRole() OptionRole {
+	if x != nil {
+		return x.Role
+	}
+	return OptionRole_OPTION_ROLE_UNSPECIFIED
+}
+
+func (x *AgentOption) GetChoices() []*OptionChoice {
+	if x != nil {
+		return x.Choices
+	}
+	return nil
+}
+
+func (x *AgentOption) GetDefaultValue() string {
+	if x != nil {
+		return x.DefaultValue
+	}
+	return ""
+}
+
+func (x *AgentOption) GetRestarts() bool {
+	if x != nil {
+		return x.Restarts
+	}
+	return false
+}
+
+type OptionChoice struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Description   string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OptionChoice) Reset() {
+	*x = OptionChoice{}
+	mi := &file_molchuan_node_v1_agent_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OptionChoice) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OptionChoice) ProtoMessage() {}
+
+func (x *OptionChoice) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_agent_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OptionChoice.ProtoReflect.Descriptor instead.
+func (*OptionChoice) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_agent_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *OptionChoice) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *OptionChoice) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *OptionChoice) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
 var File_molchuan_node_v1_agent_proto protoreflect.FileDescriptor
 
 const file_molchuan_node_v1_agent_proto_rawDesc = "" +
 	"\n" +
-	"\x1cmolchuan/node/v1/agent.proto\x12\x10molchuan.node.v1\"\x13\n" +
-	"\x11ListAgentsRequest\"E\n" +
+	"\x1cmolchuan/node/v1/agent.proto\x12\x10molchuan.node.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"-\n" +
+	"\x11ListAgentsRequest\x12\x18\n" +
+	"\arefresh\x18\x01 \x01(\bR\arefresh\"E\n" +
 	"\x12ListAgentsResponse\x12/\n" +
-	"\x06agents\x18\x01 \x03(\v2\x17.molchuan.node.v1.AgentR\x06agents\"\xa7\x02\n" +
+	"\x06agents\x18\x01 \x03(\v2\x17.molchuan.node.v1.AgentR\x06agents\"\x83\x04\n" +
 	"\x05Agent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x18\n" +
@@ -341,16 +711,52 @@ const file_molchuan_node_v1_agent_proto_rawDesc = "" +
 	"\x06models\x18\x05 \x03(\v2\x1c.molchuan.node.v1.AgentModelR\x06models\x121\n" +
 	"\x05modes\x18\x06 \x03(\v2\x1b.molchuan.node.v1.AgentModeR\x05modes\x12#\n" +
 	"\rdefault_model\x18\a \x01(\tR\fdefaultModel\x12!\n" +
-	"\fdefault_mode\x18\b \x01(\tR\vdefaultMode\"T\n" +
+	"\fdefault_mode\x18\b \x01(\tR\vdefaultMode\x127\n" +
+	"\aoptions\x18\t \x03(\v2\x1d.molchuan.node.v1.AgentOptionR\aoptions\x12#\n" +
+	"\rsupports_plan\x18\n" +
+	" \x01(\bR\fsupportsPlan\x12#\n" +
+	"\rcustom_models\x18\v \x01(\bR\fcustomModels\x12\x18\n" +
+	"\awarning\x18\f \x01(\tR\awarning\x12=\n" +
+	"\fcatalog_time\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\vcatalogTime\"\xdb\x01\n" +
 	"\n" +
 	"AgentModel\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
-	"\vdescription\x18\x03 \x01(\tR\vdescription\"S\n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\x12\x1a\n" +
+	"\bresolved\x18\x04 \x01(\tR\bresolved\x127\n" +
+	"\aoptions\x18\x05 \x03(\v2\x1d.molchuan.node.v1.AgentOptionR\aoptions\x12\x16\n" +
+	"\x06hidden\x18\x06 \x01(\bR\x06hidden\x12\x18\n" +
+	"\aupgrade\x18\a \x01(\tR\aupgrade\"\x86\x01\n" +
 	"\tAgentMode\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
-	"\vdescription\x18\x03 \x01(\tR\vdescription2g\n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\x121\n" +
+	"\x05level\x18\x04 \x01(\x0e2\x1b.molchuan.node.v1.ModeLevelR\x05level\"\x82\x02\n" +
+	"\vAgentOption\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\x120\n" +
+	"\x04role\x18\x04 \x01(\x0e2\x1c.molchuan.node.v1.OptionRoleR\x04role\x128\n" +
+	"\achoices\x18\x05 \x03(\v2\x1e.molchuan.node.v1.OptionChoiceR\achoices\x12#\n" +
+	"\rdefault_value\x18\x06 \x01(\tR\fdefaultValue\x12\x1a\n" +
+	"\brestarts\x18\a \x01(\bR\brestarts\"V\n" +
+	"\fOptionChoice\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription*\xa3\x01\n" +
+	"\tModeLevel\x12\x1a\n" +
+	"\x16MODE_LEVEL_UNSPECIFIED\x10\x00\x12\x18\n" +
+	"\x14MODE_LEVEL_READ_ONLY\x10\x01\x12\x12\n" +
+	"\x0eMODE_LEVEL_ASK\x10\x02\x12\x1b\n" +
+	"\x17MODE_LEVEL_ACCEPT_EDITS\x10\x03\x12\x13\n" +
+	"\x0fMODE_LEVEL_AUTO\x10\x04\x12\x1a\n" +
+	"\x16MODE_LEVEL_FULL_ACCESS\x10\x05*u\n" +
+	"\n" +
+	"OptionRole\x12\x1b\n" +
+	"\x17OPTION_ROLE_UNSPECIFIED\x10\x00\x12\x19\n" +
+	"\x15OPTION_ROLE_REASONING\x10\x01\x12\x15\n" +
+	"\x11OPTION_ROLE_SPEED\x10\x02\x12\x18\n" +
+	"\x14OPTION_ROLE_THINKING\x10\x032g\n" +
 	"\fAgentService\x12W\n" +
 	"\n" +
 	"ListAgents\x12#.molchuan.node.v1.ListAgentsRequest\x1a$.molchuan.node.v1.ListAgentsResponseB\xcc\x01\n" +
@@ -369,25 +775,37 @@ func file_molchuan_node_v1_agent_proto_rawDescGZIP() []byte {
 	return file_molchuan_node_v1_agent_proto_rawDescData
 }
 
-var file_molchuan_node_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_molchuan_node_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_molchuan_node_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_molchuan_node_v1_agent_proto_goTypes = []any{
-	(*ListAgentsRequest)(nil),  // 0: molchuan.node.v1.ListAgentsRequest
-	(*ListAgentsResponse)(nil), // 1: molchuan.node.v1.ListAgentsResponse
-	(*Agent)(nil),              // 2: molchuan.node.v1.Agent
-	(*AgentModel)(nil),         // 3: molchuan.node.v1.AgentModel
-	(*AgentMode)(nil),          // 4: molchuan.node.v1.AgentMode
+	(ModeLevel)(0),                // 0: molchuan.node.v1.ModeLevel
+	(OptionRole)(0),               // 1: molchuan.node.v1.OptionRole
+	(*ListAgentsRequest)(nil),     // 2: molchuan.node.v1.ListAgentsRequest
+	(*ListAgentsResponse)(nil),    // 3: molchuan.node.v1.ListAgentsResponse
+	(*Agent)(nil),                 // 4: molchuan.node.v1.Agent
+	(*AgentModel)(nil),            // 5: molchuan.node.v1.AgentModel
+	(*AgentMode)(nil),             // 6: molchuan.node.v1.AgentMode
+	(*AgentOption)(nil),           // 7: molchuan.node.v1.AgentOption
+	(*OptionChoice)(nil),          // 8: molchuan.node.v1.OptionChoice
+	(*timestamppb.Timestamp)(nil), // 9: google.protobuf.Timestamp
 }
 var file_molchuan_node_v1_agent_proto_depIdxs = []int32{
-	2, // 0: molchuan.node.v1.ListAgentsResponse.agents:type_name -> molchuan.node.v1.Agent
-	3, // 1: molchuan.node.v1.Agent.models:type_name -> molchuan.node.v1.AgentModel
-	4, // 2: molchuan.node.v1.Agent.modes:type_name -> molchuan.node.v1.AgentMode
-	0, // 3: molchuan.node.v1.AgentService.ListAgents:input_type -> molchuan.node.v1.ListAgentsRequest
-	1, // 4: molchuan.node.v1.AgentService.ListAgents:output_type -> molchuan.node.v1.ListAgentsResponse
-	4, // [4:5] is the sub-list for method output_type
-	3, // [3:4] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	4,  // 0: molchuan.node.v1.ListAgentsResponse.agents:type_name -> molchuan.node.v1.Agent
+	5,  // 1: molchuan.node.v1.Agent.models:type_name -> molchuan.node.v1.AgentModel
+	6,  // 2: molchuan.node.v1.Agent.modes:type_name -> molchuan.node.v1.AgentMode
+	7,  // 3: molchuan.node.v1.Agent.options:type_name -> molchuan.node.v1.AgentOption
+	9,  // 4: molchuan.node.v1.Agent.catalog_time:type_name -> google.protobuf.Timestamp
+	7,  // 5: molchuan.node.v1.AgentModel.options:type_name -> molchuan.node.v1.AgentOption
+	0,  // 6: molchuan.node.v1.AgentMode.level:type_name -> molchuan.node.v1.ModeLevel
+	1,  // 7: molchuan.node.v1.AgentOption.role:type_name -> molchuan.node.v1.OptionRole
+	8,  // 8: molchuan.node.v1.AgentOption.choices:type_name -> molchuan.node.v1.OptionChoice
+	2,  // 9: molchuan.node.v1.AgentService.ListAgents:input_type -> molchuan.node.v1.ListAgentsRequest
+	3,  // 10: molchuan.node.v1.AgentService.ListAgents:output_type -> molchuan.node.v1.ListAgentsResponse
+	10, // [10:11] is the sub-list for method output_type
+	9,  // [9:10] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_molchuan_node_v1_agent_proto_init() }
@@ -400,13 +818,14 @@ func file_molchuan_node_v1_agent_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_molchuan_node_v1_agent_proto_rawDesc), len(file_molchuan_node_v1_agent_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   5,
+			NumEnums:      2,
+			NumMessages:   7,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
 		GoTypes:           file_molchuan_node_v1_agent_proto_goTypes,
 		DependencyIndexes: file_molchuan_node_v1_agent_proto_depIdxs,
+		EnumInfos:         file_molchuan_node_v1_agent_proto_enumTypes,
 		MessageInfos:      file_molchuan_node_v1_agent_proto_msgTypes,
 	}.Build()
 	File_molchuan_node_v1_agent_proto = out.File

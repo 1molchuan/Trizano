@@ -14,15 +14,28 @@ type message struct {
 	// Set on messages of a subagent, to the Task tool call that runs it.
 	ParentToolUseID *string `json:"parent_tool_use_id"`
 
-	// type "assistant" and "user"
-	Message *apiMessage `json:"message"`
+	// type "assistant" and "user" an API message, see api; system
+	// "permission_denied" the rejection text.
+	Message json.RawMessage `json:"message"`
+	// type "assistant": the text is the CLI's report of a failed API call.
+	IsAPIErrorMessage bool `json:"is_api_error_message"`
 
-	// type "stream_event"
-	Event *streamEvent `json:"event"`
+	// system "init" and "status"
+	Model                  string `json:"model"`
+	PermissionMode         string `json:"permissionMode"`
+	FastModeState          string `json:"fast_mode_state"`
+	FastModeDisabledReason string `json:"fast_mode_disabled_reason"`
+
+	// type "stream_event" an API stream event, see streamEvent; system
+	// "ui_invalidate" a string.
+	Event json.RawMessage `json:"event"`
 
 	// type "result"
-	IsError bool   `json:"is_error"`
-	Result  string `json:"result"`
+	IsError      bool     `json:"is_error"`
+	Result       string   `json:"result"`
+	Errors       []string `json:"errors"`
+	Usage        usage    `json:"usage"`
+	TotalCostUSD float64  `json:"total_cost_usd"`
 
 	// type "control_request" and "control_cancel_request"
 	RequestID string          `json:"request_id"`
@@ -30,6 +43,47 @@ type message struct {
 
 	// type "control_response"
 	Response *controlResponse `json:"response"`
+}
+
+// api decodes Message as an API message.
+func (m *message) api() *apiMessage {
+	var msg apiMessage
+	json.Unmarshal(m.Message, &msg)
+	return &msg
+}
+
+// streamEvent decodes Event as an API stream event.
+func (m *message) streamEvent() *streamEvent {
+	var ev streamEvent
+	json.Unmarshal(m.Event, &ev)
+	return &ev
+}
+
+// usage counts the tokens of the turn a result ends.
+type usage struct {
+	InputTokens              int64 `json:"input_tokens"`
+	CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
+	CacheReadInputTokens     int64 `json:"cache_read_input_tokens"`
+	OutputTokens             int64 `json:"output_tokens"`
+}
+
+// Payloads of system messages whose fields would clash with message's.
+
+type apiRetry struct {
+	Attempt    int    `json:"attempt"`
+	MaxRetries int    `json:"max_retries"`
+	Error      string `json:"error"`
+}
+
+type informational struct {
+	Content string `json:"content"`
+	Level   string `json:"level"`
+}
+
+type permissionDenied struct {
+	ToolUseID      string `json:"tool_use_id"`
+	DecisionReason string `json:"decision_reason"`
+	Message        string `json:"message"`
 }
 
 type apiMessage struct {
@@ -111,9 +165,43 @@ type controlRequest struct {
 }
 
 type controlResponse struct {
-	Subtype   string `json:"subtype"`
-	RequestID string `json:"request_id"`
-	Error     string `json:"error"`
+	Subtype   string          `json:"subtype"`
+	RequestID string          `json:"request_id"`
+	Response  json.RawMessage `json:"response"`
+	Error     string          `json:"error"`
+	ErrorCode string          `json:"error_code"`
+}
+
+// initializeResponse is what the CLI offers, as initialize answers.
+type initializeResponse struct {
+	Models                 []modelInfo `json:"models"`
+	CurrentPermissionMode  string      `json:"current_permission_mode"`
+	FastModeState          string      `json:"fast_mode_state"`           // off|cooldown|on
+	FastModeDisabledReason string      `json:"fast_mode_disabled_reason"` // sdk_opt_in_required, …
+}
+
+type modelInfo struct {
+	Value                 string   `json:"value"`
+	ResolvedModel         string   `json:"resolvedModel"`
+	DisplayName           string   `json:"displayName"`
+	Description           string   `json:"description"`
+	SupportsEffort        bool     `json:"supportsEffort"`
+	SupportedEffortLevels []string `json:"supportedEffortLevels"`
+	SupportsFastMode      bool     `json:"supportsFastMode"`
+	SupportsAutoMode      bool     `json:"supportsAutoMode"`
+	SupportsThinkingOff   bool     `json:"supportsThinkingOff"`
+}
+
+// settingsResponse is the part of get_settings this driver reads. The rest,
+// env included, holds secrets and is never decoded.
+type settingsResponse struct {
+	Effective struct {
+		EffortLevel   string `json:"effortLevel"`
+		FastMode      bool   `json:"fastMode"`
+		ModelSettings map[string]struct {
+			EffortLevel string `json:"effortLevel"`
+		} `json:"modelSettings"`
+	} `json:"effective"`
 }
 
 // Messages this driver writes.

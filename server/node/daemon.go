@@ -36,6 +36,9 @@ func (l Layout) lock() string   { return filepath.Join(l.Root, "run", "node.lock
 func (l Layout) DB() string     { return filepath.Join(l.Root, "state.db") }
 func (l Layout) Log() string    { return filepath.Join(l.Root, "node.log") }
 
+// Probe is the directory agents are probed in.
+func (l Layout) Probe() string { return filepath.Join(l.Root, "probe") }
+
 // ErrRunning is returned by Serve when another node daemon holds the layout.
 var ErrRunning = errors.New("a node daemon is already running")
 

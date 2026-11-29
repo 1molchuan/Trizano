@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package molchuan.node.v1;
 
+import "google/protobuf/duration.proto";
 import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 
@@ -23,6 +24,7 @@ message Item {
     Prompt prompt = 14;
     TodoList todos = 15;
     Notice notice = 16;
+    TurnEnd turn_end = 17;
   }
 }
 
@@ -34,6 +36,8 @@ message UserMessage {
 message AssistantText {
   string text = 1;
   bool streaming = 2;
+  // The agent proposes this text as its plan (Codex plan mode).
+  bool plan = 3;
 }
 
 // ItemDelta.text appends to text.
@@ -189,4 +193,21 @@ enum NoticeLevel {
   NOTICE_LEVEL_INFO = 1;
   NOTICE_LEVEL_WARNING = 2;
   NOTICE_LEVEL_ERROR = 3;
+}
+
+// TurnEnd closes a turn. The session adds it when the agent finishes, fails or is stopped.
+message TurnEnd {
+  TurnOutcome outcome = 1;
+  google.protobuf.Duration duration = 2;
+  // As the agent reported; 0 when it did not.
+  int64 input_tokens = 3;
+  int64 output_tokens = 4;
+  double cost_usd = 5;
+}
+
+enum TurnOutcome {
+  TURN_OUTCOME_UNSPECIFIED = 0;
+  TURN_OUTCOME_COMPLETED = 1;
+  TURN_OUTCOME_FAILED = 2;
+  TURN_OUTCOME_INTERRUPTED = 3;
 }

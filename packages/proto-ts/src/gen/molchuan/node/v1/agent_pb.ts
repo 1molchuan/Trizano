@@ -2,20 +2,28 @@
 // @generated from file molchuan/node/v1/agent.proto (package molchuan.node.v1, syntax proto3)
 /* eslint-disable */
 
-import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
-import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
+import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file molchuan/node/v1/agent.proto.
  */
 export const file_molchuan_node_v1_agent: GenFile = /*@__PURE__*/
-  fileDesc("Chxtb2xjaHVhbi9ub2RlL3YxL2FnZW50LnByb3RvEhBtb2xjaHVhbi5ub2RlLnYxIhMKEUxpc3RBZ2VudHNSZXF1ZXN0Ij0KEkxpc3RBZ2VudHNSZXNwb25zZRInCgZhZ2VudHMYASADKAsyFy5tb2xjaHVhbi5ub2RlLnYxLkFnZW50ItYBCgVBZ2VudBIKCgJpZBgBIAEoCRINCgV0aXRsZRgCIAEoCRIPCgd2ZXJzaW9uGAMgASgJEhoKEnVuYXZhaWxhYmxlX3JlYXNvbhgEIAEoCRIsCgZtb2RlbHMYBSADKAsyHC5tb2xjaHVhbi5ub2RlLnYxLkFnZW50TW9kZWwSKgoFbW9kZXMYBiADKAsyGy5tb2xjaHVhbi5ub2RlLnYxLkFnZW50TW9kZRIVCg1kZWZhdWx0X21vZGVsGAcgASgJEhQKDGRlZmF1bHRfbW9kZRgIIAEoCSI8CgpBZ2VudE1vZGVsEgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEhMKC2Rlc2NyaXB0aW9uGAMgASgJIjsKCUFnZW50TW9kZRIKCgJpZBgBIAEoCRINCgV0aXRsZRgCIAEoCRITCgtkZXNjcmlwdGlvbhgDIAEoCTJnCgxBZ2VudFNlcnZpY2USVwoKTGlzdEFnZW50cxIjLm1vbGNodWFuLm5vZGUudjEuTGlzdEFnZW50c1JlcXVlc3QaJC5tb2xjaHVhbi5ub2RlLnYxLkxpc3RBZ2VudHNSZXNwb25zZULMAQoUY29tLm1vbGNodWFuLm5vZGUudjFCCkFnZW50UHJvdG9QAVpGZ2l0aHViLmNvbS8xbW9sY2h1YW4vMW1vbGNodWFuLWNvZGUvc2VydmVyL2dlbi9tb2xjaHVhbi9ub2RlL3YxO25vZGV2MaICA01OWKoCEE1vbGNodWFuLk5vZGUuVjHKAhBNb2xjaHVhblxOb2RlXFYx4gIcTW9sY2h1YW5cTm9kZVxWMVxHUEJNZXRhZGF0YeoCEk1vbGNodWFuOjpOb2RlOjpWMWIGcHJvdG8z");
+  fileDesc("Chxtb2xjaHVhbi9ub2RlL3YxL2FnZW50LnByb3RvEhBtb2xjaHVhbi5ub2RlLnYxIiQKEUxpc3RBZ2VudHNSZXF1ZXN0Eg8KB3JlZnJlc2gYASABKAgiPQoSTGlzdEFnZW50c1Jlc3BvbnNlEicKBmFnZW50cxgBIAMoCzIXLm1vbGNodWFuLm5vZGUudjEuQWdlbnQi9wIKBUFnZW50EgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEg8KB3ZlcnNpb24YAyABKAkSGgoSdW5hdmFpbGFibGVfcmVhc29uGAQgASgJEiwKBm1vZGVscxgFIAMoCzIcLm1vbGNodWFuLm5vZGUudjEuQWdlbnRNb2RlbBIqCgVtb2RlcxgGIAMoCzIbLm1vbGNodWFuLm5vZGUudjEuQWdlbnRNb2RlEhUKDWRlZmF1bHRfbW9kZWwYByABKAkSFAoMZGVmYXVsdF9tb2RlGAggASgJEi4KB29wdGlvbnMYCSADKAsyHS5tb2xjaHVhbi5ub2RlLnYxLkFnZW50T3B0aW9uEhUKDXN1cHBvcnRzX3BsYW4YCiABKAgSFQoNY3VzdG9tX21vZGVscxgLIAEoCBIPCgd3YXJuaW5nGAwgASgJEjAKDGNhdGFsb2dfdGltZRgNIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAinwEKCkFnZW50TW9kZWwSCgoCaWQYASABKAkSDQoFdGl0bGUYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSEAoIcmVzb2x2ZWQYBCABKAkSLgoHb3B0aW9ucxgFIAMoCzIdLm1vbGNodWFuLm5vZGUudjEuQWdlbnRPcHRpb24SDgoGaGlkZGVuGAYgASgIEg8KB3VwZ3JhZGUYByABKAkiZwoJQWdlbnRNb2RlEgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEhMKC2Rlc2NyaXB0aW9uGAMgASgJEioKBWxldmVsGAQgASgOMhsubW9sY2h1YW4ubm9kZS52MS5Nb2RlTGV2ZWwiwwEKC0FnZW50T3B0aW9uEgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEhMKC2Rlc2NyaXB0aW9uGAMgASgJEioKBHJvbGUYBCABKA4yHC5tb2xjaHVhbi5ub2RlLnYxLk9wdGlvblJvbGUSLwoHY2hvaWNlcxgFIAMoCzIeLm1vbGNodWFuLm5vZGUudjEuT3B0aW9uQ2hvaWNlEhUKDWRlZmF1bHRfdmFsdWUYBiABKAkSEAoIcmVzdGFydHMYByABKAgiPgoMT3B0aW9uQ2hvaWNlEgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEhMKC2Rlc2NyaXB0aW9uGAMgASgJKqMBCglNb2RlTGV2ZWwSGgoWTU9ERV9MRVZFTF9VTlNQRUNJRklFRBAAEhgKFE1PREVfTEVWRUxfUkVBRF9PTkxZEAESEgoOTU9ERV9MRVZFTF9BU0sQAhIbChdNT0RFX0xFVkVMX0FDQ0VQVF9FRElUUxADEhMKD01PREVfTEVWRUxfQVVUTxAEEhoKFk1PREVfTEVWRUxfRlVMTF9BQ0NFU1MQBSp1CgpPcHRpb25Sb2xlEhsKF09QVElPTl9ST0xFX1VOU1BFQ0lGSUVEEAASGQoVT1BUSU9OX1JPTEVfUkVBU09OSU5HEAESFQoRT1BUSU9OX1JPTEVfU1BFRUQQAhIYChRPUFRJT05fUk9MRV9USElOS0lORxADMmcKDEFnZW50U2VydmljZRJXCgpMaXN0QWdlbnRzEiMubW9sY2h1YW4ubm9kZS52MS5MaXN0QWdlbnRzUmVxdWVzdBokLm1vbGNodWFuLm5vZGUudjEuTGlzdEFnZW50c1Jlc3BvbnNlQswBChRjb20ubW9sY2h1YW4ubm9kZS52MUIKQWdlbnRQcm90b1ABWkZnaXRodWIuY29tLzFtb2xjaHVhbi8xbW9sY2h1YW4tY29kZS9zZXJ2ZXIvZ2VuL21vbGNodWFuL25vZGUvdjE7bm9kZXYxogIDTU5YqgIQTW9sY2h1YW4uTm9kZS5WMcoCEE1vbGNodWFuXE5vZGVcVjHiAhxNb2xjaHVhblxOb2RlXFYxXEdQQk1ldGFkYXRh6gISTW9sY2h1YW46Ok5vZGU6OlYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message molchuan.node.v1.ListAgentsRequest
  */
 export type ListAgentsRequest = Message<"molchuan.node.v1.ListAgentsRequest"> & {
+  /**
+   * Probe every CLI's catalog again instead of answering from the node's cache.
+   *
+   * @generated from field: bool refresh = 1;
+   */
+  refresh: boolean;
 };
 
 /**
@@ -91,6 +99,41 @@ export type Agent = Message<"molchuan.node.v1.Agent"> & {
    * @generated from field: string default_mode = 8;
    */
   defaultMode: string;
+
+  /**
+   * Options that do not depend on the model, e.g. an ACP agent's switches.
+   *
+   * @generated from field: repeated molchuan.node.v1.AgentOption options = 9;
+   */
+  options: AgentOption[];
+
+  /**
+   * Sessions have a plan toggle (Session.plan) besides the modes.
+   *
+   * @generated from field: bool supports_plan = 10;
+   */
+  supportsPlan: boolean;
+
+  /**
+   * A model id outside `models` may be asked for; the agent itself checks it.
+   *
+   * @generated from field: bool custom_models = 11;
+   */
+  customModels: boolean;
+
+  /**
+   * What the person should know although the agent is usable, e.g. "Codex 未登录".
+   *
+   * @generated from field: string warning = 12;
+   */
+  warning: string;
+
+  /**
+   * When models, modes and options were last probed; unset until they were.
+   *
+   * @generated from field: google.protobuf.Timestamp catalog_time = 13;
+   */
+  catalogTime?: Timestamp | undefined;
 };
 
 /**
@@ -118,6 +161,35 @@ export type AgentModel = Message<"molchuan.node.v1.AgentModel"> & {
    * @generated from field: string description = 3;
    */
   description: string;
+
+  /**
+   * The concrete model the id stands for, e.g. "claude-opus-5-5" for
+   * "claude-opus-5-5[1m]" or "default". Empty when the same as id.
+   *
+   * @generated from field: string resolved = 4;
+   */
+  resolved: string;
+
+  /**
+   * Options of this model: reasoning effort, speed, ultracode, thinking...
+   *
+   * @generated from field: repeated molchuan.node.v1.AgentOption options = 5;
+   */
+  options: AgentOption[];
+
+  /**
+   * Listed only behind "more models": hidden or legacy.
+   *
+   * @generated from field: bool hidden = 6;
+   */
+  hidden: boolean;
+
+  /**
+   * Id of the model that supersedes this one, if any.
+   *
+   * @generated from field: string upgrade = 7;
+   */
+  upgrade: string;
 };
 
 /**
@@ -128,7 +200,7 @@ export const AgentModelSchema: GenMessage<AgentModel> = /*@__PURE__*/
   messageDesc(file_molchuan_node_v1_agent, 3);
 
 /**
- * AgentMode is how much the agent may do without asking, e.g. "default", "plan" or "full-access".
+ * AgentMode is how much the agent may do without asking, e.g. "default" or "full-access".
  *
  * @generated from message molchuan.node.v1.AgentMode
  */
@@ -147,6 +219,13 @@ export type AgentMode = Message<"molchuan.node.v1.AgentMode"> & {
    * @generated from field: string description = 3;
    */
   description: string;
+
+  /**
+   * How much the mode lets the agent do unasked; clients pick icon and color by it.
+   *
+   * @generated from field: molchuan.node.v1.ModeLevel level = 4;
+   */
+  level: ModeLevel;
 };
 
 /**
@@ -155,6 +234,183 @@ export type AgentMode = Message<"molchuan.node.v1.AgentMode"> & {
  */
 export const AgentModeSchema: GenMessage<AgentMode> = /*@__PURE__*/
   messageDesc(file_molchuan_node_v1_agent, 4);
+
+/**
+ * AgentOption is one setting a session may choose besides model and mode.
+ *
+ * @generated from message molchuan.node.v1.AgentOption
+ */
+export type AgentOption = Message<"molchuan.node.v1.AgentOption"> & {
+  /**
+   * Key in Session.options, as the agent names it: "effort", "fast",
+   * "reasoningEffort", an ACP configId...
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string title = 2;
+   */
+  title: string;
+
+  /**
+   * @generated from field: string description = 3;
+   */
+  description: string;
+
+  /**
+   * @generated from field: molchuan.node.v1.OptionRole role = 4;
+   */
+  role: OptionRole;
+
+  /**
+   * Choices of a select option. Empty for a boolean, valued "true" or "false".
+   *
+   * @generated from field: repeated molchuan.node.v1.OptionChoice choices = 5;
+   */
+  choices: OptionChoice[];
+
+  /**
+   * Value a session runs with when it sets none.
+   *
+   * @generated from field: string default_value = 6;
+   */
+  defaultValue: string;
+
+  /**
+   * Changing it restarts the agent process, resuming the conversation, before the next turn.
+   *
+   * @generated from field: bool restarts = 7;
+   */
+  restarts: boolean;
+};
+
+/**
+ * Describes the message molchuan.node.v1.AgentOption.
+ * Use `create(AgentOptionSchema)` to create a new message.
+ */
+export const AgentOptionSchema: GenMessage<AgentOption> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_agent, 5);
+
+/**
+ * @generated from message molchuan.node.v1.OptionChoice
+ */
+export type OptionChoice = Message<"molchuan.node.v1.OptionChoice"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string title = 2;
+   */
+  title: string;
+
+  /**
+   * @generated from field: string description = 3;
+   */
+  description: string;
+};
+
+/**
+ * Describes the message molchuan.node.v1.OptionChoice.
+ * Use `create(OptionChoiceSchema)` to create a new message.
+ */
+export const OptionChoiceSchema: GenMessage<OptionChoice> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_agent, 6);
+
+/**
+ * @generated from enum molchuan.node.v1.ModeLevel
+ */
+export enum ModeLevel {
+  /**
+   * an agent's own mode of unknown reach
+   *
+   * @generated from enum value: MODE_LEVEL_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * refuses what is not pre-approved
+   *
+   * @generated from enum value: MODE_LEVEL_READ_ONLY = 1;
+   */
+  READ_ONLY = 1,
+
+  /**
+   * asks before edits and commands
+   *
+   * @generated from enum value: MODE_LEVEL_ASK = 2;
+   */
+  ASK = 2,
+
+  /**
+   * edits freely, asks before other actions
+   *
+   * @generated from enum value: MODE_LEVEL_ACCEPT_EDITS = 3;
+   */
+  ACCEPT_EDITS = 3,
+
+  /**
+   * a reviewer or classifier decides
+   *
+   * @generated from enum value: MODE_LEVEL_AUTO = 4;
+   */
+  AUTO = 4,
+
+  /**
+   * never asks
+   *
+   * @generated from enum value: MODE_LEVEL_FULL_ACCESS = 5;
+   */
+  FULL_ACCESS = 5,
+}
+
+/**
+ * Describes the enum molchuan.node.v1.ModeLevel.
+ */
+export const ModeLevelSchema: GenEnum<ModeLevel> = /*@__PURE__*/
+  enumDesc(file_molchuan_node_v1_agent, 0);
+
+/**
+ * @generated from enum molchuan.node.v1.OptionRole
+ */
+export enum OptionRole {
+  /**
+   * a generic select or switch
+   *
+   * @generated from enum value: OPTION_ROLE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * reasoning effort, thinking level
+   *
+   * @generated from enum value: OPTION_ROLE_REASONING = 1;
+   */
+  REASONING = 1,
+
+  /**
+   * fast mode, service tier
+   *
+   * @generated from enum value: OPTION_ROLE_SPEED = 2;
+   */
+  SPEED = 2,
+
+  /**
+   * extended thinking on or off
+   *
+   * @generated from enum value: OPTION_ROLE_THINKING = 3;
+   */
+  THINKING = 3,
+}
+
+/**
+ * Describes the enum molchuan.node.v1.OptionRole.
+ */
+export const OptionRoleSchema: GenEnum<OptionRole> = /*@__PURE__*/
+  enumDesc(file_molchuan_node_v1_agent, 1);
 
 /**
  * AgentService lists the agent CLIs this node can drive.

@@ -3,6 +3,7 @@
 package rpc
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -59,6 +60,12 @@ type message struct {
 
 // Call sends a request and waits for its response.
 func (p *Peer) Call(method string, params any) (json.RawMessage, error) {
+	return p.CallContext(context.Background(), method, params)
+}
+
+// CallContext is Call that gives up once ctx is done. The call stays
+// registered so that a late response is still taken, and dropped.
+func (p *Peer) CallContext(ctx context.Context, method string, params any) (json.RawMessage, error) {
 	id := p.nextID.Add(1)
 	reply := make(chan result, 1)
 	p.mu.Lock()
@@ -72,6 +79,8 @@ func (p *Peer) Call(method string, params any) (json.RawMessage, error) {
 		return r.value, r.err
 	case <-p.exited:
 		return nil, fmt.Errorf("agent exited before answering %s", method)
+	case <-ctx.Done():
+		return nil, fmt.Errorf("%s: %w", method, ctx.Err())
 	}
 }
 

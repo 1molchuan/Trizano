@@ -70,7 +70,7 @@ func Open(ctx context.Context, layout Layout, stop func()) (*Node, error) {
 	}
 	order := []string{"claude", "codex"}
 	for _, a := range acp.Agents {
-		drivers[a.ID] = acp.New(a)
+		drivers[a.ID] = acp.New(a, layout.Probe())
 		order = append(order, a.ID)
 	}
 	if n.sessions, err = session.NewManager(ctx, st, n.publish, n.workspaces, drivers, order); err != nil {

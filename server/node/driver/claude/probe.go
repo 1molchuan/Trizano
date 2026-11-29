@@ -1,0 +1,98 @@
+package claude
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+
+	"google.golang.org/protobuf/proto"
+
+	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+	"github.com/1molchuan/1molchuan-code/server/node/driver/proc"
+)
+
+// probeArgs start a CLI that answers control requests without hooks, a
+// transcript or a turn.
+var probeArgs = []string{
+	"-p",
+	"--output-format", "stream-json",
+	"--input-format", "stream-json",
+	"--verbose",
+	"--permission-prompt-tool=stdio",
+	"--no-session-persistence",
+	"--settings", `{"disableAllHooks":true}`,
+}
+
+// Probe reads the models from initialize and their effort defaults from
+// get_settings.
+func (d *Driver) Probe(ctx context.Context) (*nodev1.Agent, error) {
+	agent := d.Agent(ctx)
+	init, settings, err := d.probe(ctx)
+	if err != nil {
+		return nil, err
+	}
+	proto.Merge(agent, catalog(init, settings))
+	return agent, nil
+}
+
+var errAnswered = errors.New("both requests answered")
+
+func (d *Driver) probe(ctx context.Context) (*initializeResponse, *settingsResponse, error) {
+	dir, err := os.MkdirTemp("", "molchuan-probe-")
+	if err != nil {
+		return nil, nil, err
+	}
+	defer os.RemoveAll(dir)
+	p, err := proc.Start(dir, d.Bin, probeArgs...)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer p.Close()
+	defer context.AfterFunc(ctx, func() { p.Close() })()
+
+	var (
+		init     initializeResponse
+		settings settingsResponse
+	)
+	replies := map[string]any{"probe-init": &init, "probe-settings": &settings}
+	err = errors.Join(
+		p.WriteJSON(outgoingControlRequest{Type: "control_request", RequestID: "probe-init", Request: initializeRequest}),
+		p.WriteJSON(outgoingControlRequest{Type: "control_request", RequestID: "probe-settings", Request: getSettingsRequest}),
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+	err = p.ReadLines(func(line []byte) error {
+		var m message
+		if err := json.Unmarshal(line, &m); err != nil {
+			return fmt.Errorf("claude wrote invalid JSON: %w", err)
+		}
+		if m.Type != "control_response" {
+			return nil // hook and other system messages
+		}
+		r := m.Response
+		if r.Subtype == "error" {
+			return fmt.Errorf("%s: %s", r.RequestID, r.Error)
+		}
+		if err := json.Unmarshal(r.Response, replies[r.RequestID]); err != nil {
+			return err
+		}
+		delete(replies, r.RequestID)
+		if len(replies) == 0 {
+			return errAnswered
+		}
+		return nil
+	})
+	switch {
+	case errors.Is(err, errAnswered):
+		return &init, &settings, nil
+	case ctx.Err() != nil:
+		return nil, nil, ctx.Err()
+	case err != nil:
+		return nil, nil, err
+	}
+	p.Close()
+	return nil, nil, errors.Join(errors.New("claude exited without answering"), p.Wait())
+}

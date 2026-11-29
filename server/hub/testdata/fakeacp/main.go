@@ -1,0 +1,228 @@
+// Command fakeacp imitates `opencode acp`, an agent speaking the Agent Client
+// Protocol, for tests and browser walk-throughs. It opens sessions with the
+// config options of the driver's OpenCode fixture, sets them, and answers each
+// prompt with a short streamed message. The model opencode/big-pickle has no
+// effort option, as OpenCode shows one only for models with variants.
+//
+// With $FAKEACP_LOG set it appends every message it receives to that file,
+// one JSON object per line. With FAKEACP_HANG=1 it never answers session/new.
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"sync"
+	"time"
+)
+
+func main() {
+	switch {
+	case len(os.Args) > 1 && os.Args[1] == "--version":
+		fmt.Println("2.0.20")
+	case len(os.Args) > 1 && os.Args[1] == "acp":
+		serve()
+	default:
+		interactive()
+	}
+}
+
+// fixture is acp/testdata/opencode_new.json: what a real opencode answered.
+var fixture struct {
+	Initialize json.RawMessage `json:"initialize"`
+	New        struct {
+		ConfigOptions []map[string]any `json:"configOptions"`
+	} `json:"session/new"`
+}
+
+func loadFixture() {
+	_, file, _, _ := runtime.Caller(0)
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(file), "../../../node/driver/acp/testdata/opencode_new.json"))
+	if err != nil {
+		panic(err)
+	}
+	if err := json.Unmarshal(data, &fixture); err != nil {
+		panic(err)
+	}
+}
+
+type message struct {
+	ID     json.RawMessage `json:"id,omitempty"`
+	Method string          `json:"method,omitempty"`
+	Params json.RawMessage `json:"params,omitempty"`
+}
+
+var (
+	outMu sync.Mutex
+	out   = json.NewEncoder(os.Stdout)
+
+	// mu guards cancelled, which prompt goroutines share with the read loop.
+	mu        sync.Mutex
+	cancelled = map[string]bool{} // sessions whose prompt was cancelled
+
+	// Owned by the read loop: what each config option is set to.
+	values   = map[string]string{}
+	sessions int
+	turns    int
+)
+
+func emit(v any) {
+	outMu.Lock()
+	defer outMu.Unlock()
+	out.Encode(v)
+}
+
+func respond(id json.RawMessage, result any) {
+	emit(map[string]any{"jsonrpc": "2.0", "id": id, "result": result})
+}
+
+func fail(id json.RawMessage, code int, msg string) {
+	emit(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": code, "message": msg}})
+}
+
+func update(sessionID string, u map[string]any) {
+	emit(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"sessionId": sessionID, "update": u}})
+}
+
+func serve() {
+	loadFixture()
+	for _, opt := range fixture.New.ConfigOptions {
+		values[opt["id"].(string)] = opt["currentValue"].(string)
+	}
+	in := bufio.NewScanner(os.Stdin)
+	in.Buffer(make([]byte, 1<<20), 1<<20)
+	for in.Scan() {
+		logLine(in.Bytes())
+		var m message
+		json.Unmarshal(in.Bytes(), &m)
+		var params map[string]any
+		json.Unmarshal(m.Params, &params)
+		switch {
+		case m.Method == "session/cancel":
+			mu.Lock()
+			cancelled[params["sessionId"].(string)] = true
+			mu.Unlock()
+		case m.Method != "" && m.ID != nil:
+			handle(m, params)
+		}
+	}
+}
+
+func handle(m message, params map[string]any) {
+	switch m.Method {
+	case "initialize":
+		respond(m.ID, fixture.Initialize)
+	case "session/new":
+		if os.Getenv("FAKEACP_HANG") == "1" {
+			return
+		}
+		sessions++
+		respond(m.ID, map[string]any{"sessionId": fmt.Sprintf("fake-session-%d", sessions), "configOptions": configOptions()})
+	case "session/load":
+		respond(m.ID, map[string]any{"configOptions": configOptions()})
+	case "session/set_config_option":
+		id, value := params["configId"].(string), fmt.Sprint(params["value"])
+		if !slices.Contains(choices(id), value) {
+			fail(m.ID, -32602, fmt.Sprintf("%s has no choice %q", id, value))
+			return
+		}
+		values[id] = value
+		if id == "model" {
+			values["effort"] = "default"
+		}
+		respond(m.ID, map[string]any{"configOptions": configOptions()})
+	case "session/set_mode":
+		values["mode"] = params["modeId"].(string)
+		respond(m.ID, map[string]any{})
+		update(params["sessionId"].(string), map[string]any{"sessionUpdate": "current_mode_update", "currentModeId": values["mode"]})
+	case "session/prompt":
+		turns++
+		sessionID := params["sessionId"].(string)
+		mu.Lock()
+		delete(cancelled, sessionID)
+		mu.Unlock()
+		text := params["prompt"].([]any)[0].(map[string]any)["text"].(string)
+		go prompt(m.ID, sessionID, text, turns)
+	case "session/delete", "session/close":
+		respond(m.ID, map[string]any{})
+	default:
+		fail(m.ID, -32601, "fakeacp does not handle "+m.Method)
+	}
+}
+
+// configOptions is the fixture's option set as currently set. Only models
+// with variants have an effort option.
+func configOptions() []map[string]any {
+	var opts []map[string]any
+	for _, opt := range fixture.New.ConfigOptions {
+		id := opt["id"].(string)
+		if id == "effort" && values["model"] == "opencode/big-pickle" {
+			continue
+		}
+		opt := maps.Clone(opt)
+		opt["currentValue"] = values[id]
+		opts = append(opts, opt)
+	}
+	return opts
+}
+
+// choices lists the values the config option id takes.
+func choices(id string) []string {
+	var values []string
+	for _, opt := range configOptions() {
+		if opt["id"] == id {
+			for _, c := range opt["options"].([]any) {
+				values = append(values, c.(map[string]any)["value"].(string))
+			}
+		}
+	}
+	return values
+}
+
+// prompt streams the reply on its own goroutine and ends the turn.
+func prompt(id json.RawMessage, sessionID, text string, turn int) {
+	for _, r := range "收到：" + text {
+		mu.Lock()
+		stop := cancelled[sessionID]
+		mu.Unlock()
+		if stop {
+			respond(id, map[string]any{"stopReason": "cancelled"})
+			return
+		}
+		update(sessionID, map[string]any{"sessionUpdate": "agent_message_chunk", "messageId": fmt.Sprintf("msg-%d", turn), "content": map[string]any{"type": "text", "text": string(r)}})
+		time.Sleep(10 * time.Millisecond)
+	}
+	update(sessionID, map[string]any{"sessionUpdate": "usage_update", "used": 1500 * turn, "size": 200000, "cost": map[string]any{"amount": 0.01 * float64(turn), "currency": "USD"}})
+	respond(id, map[string]any{"stopReason": "end_turn"})
+}
+
+func logLine(line []byte) {
+	path := os.Getenv("FAKEACP_LOG")
+	if path == "" {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		panic(err)
+	}
+	defer f.Close()
+	f.Write(append(append([]byte{}, line...), '\n'))
+}
+
+// interactive stands in for the CLI's own interface: it greets and echoes
+// each line typed until exit.
+func interactive() {
+	fmt.Println("fake opencode interactive")
+	in := bufio.NewScanner(os.Stdin)
+	for in.Scan() {
+		if in.Text() == "/exit" {
+			return
+		}
+		fmt.Println("you said: " + in.Text())
+	}
+}

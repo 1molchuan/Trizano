@@ -9,6 +9,7 @@ package nodev1
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	durationpb "google.golang.org/protobuf/types/known/durationpb"
 	structpb "google.golang.org/protobuf/types/known/structpb"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
@@ -458,6 +459,58 @@ func (NoticeLevel) EnumDescriptor() ([]byte, []int) {
 	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{7}
 }
 
+type TurnOutcome int32
+
+const (
+	TurnOutcome_TURN_OUTCOME_UNSPECIFIED TurnOutcome = 0
+	TurnOutcome_TURN_OUTCOME_COMPLETED   TurnOutcome = 1
+	TurnOutcome_TURN_OUTCOME_FAILED      TurnOutcome = 2
+	TurnOutcome_TURN_OUTCOME_INTERRUPTED TurnOutcome = 3
+)
+
+// Enum value maps for TurnOutcome.
+var (
+	TurnOutcome_name = map[int32]string{
+		0: "TURN_OUTCOME_UNSPECIFIED",
+		1: "TURN_OUTCOME_COMPLETED",
+		2: "TURN_OUTCOME_FAILED",
+		3: "TURN_OUTCOME_INTERRUPTED",
+	}
+	TurnOutcome_value = map[string]int32{
+		"TURN_OUTCOME_UNSPECIFIED": 0,
+		"TURN_OUTCOME_COMPLETED":   1,
+		"TURN_OUTCOME_FAILED":      2,
+		"TURN_OUTCOME_INTERRUPTED": 3,
+	}
+)
+
+func (x TurnOutcome) Enum() *TurnOutcome {
+	p := new(TurnOutcome)
+	*p = x
+	return p
+}
+
+func (x TurnOutcome) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (TurnOutcome) Descriptor() protoreflect.EnumDescriptor {
+	return file_molchuan_node_v1_item_proto_enumTypes[8].Descriptor()
+}
+
+func (TurnOutcome) Type() protoreflect.EnumType {
+	return &file_molchuan_node_v1_item_proto_enumTypes[8]
+}
+
+func (x TurnOutcome) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use TurnOutcome.Descriptor instead.
+func (TurnOutcome) EnumDescriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{8}
+}
+
 // Item is one entry of a session's timeline. Nodes normalize every agent's
 // output into items so clients only render them.
 type Item struct {
@@ -476,6 +529,7 @@ type Item struct {
 	//	*Item_Prompt
 	//	*Item_Todos
 	//	*Item_Notice
+	//	*Item_TurnEnd
 	Body          isItem_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -602,6 +656,15 @@ func (x *Item) GetNotice() *Notice {
 	return nil
 }
 
+func (x *Item) GetTurnEnd() *TurnEnd {
+	if x != nil {
+		if x, ok := x.Body.(*Item_TurnEnd); ok {
+			return x.TurnEnd
+		}
+	}
+	return nil
+}
+
 type isItem_Body interface {
 	isItem_Body()
 }
@@ -634,6 +697,10 @@ type Item_Notice struct {
 	Notice *Notice `protobuf:"bytes,16,opt,name=notice,proto3,oneof"`
 }
 
+type Item_TurnEnd struct {
+	TurnEnd *TurnEnd `protobuf:"bytes,17,opt,name=turn_end,json=turnEnd,proto3,oneof"`
+}
+
 func (*Item_User) isItem_Body() {}
 
 func (*Item_Text) isItem_Body() {}
@@ -647,6 +714,8 @@ func (*Item_Prompt) isItem_Body() {}
 func (*Item_Todos) isItem_Body() {}
 
 func (*Item_Notice) isItem_Body() {}
+
+func (*Item_TurnEnd) isItem_Body() {}
 
 type UserMessage struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -694,9 +763,11 @@ func (x *UserMessage) GetText() string {
 
 // ItemDelta.text appends to text.
 type AssistantText struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Text          string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
-	Streaming     bool                   `protobuf:"varint,2,opt,name=streaming,proto3" json:"streaming,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Text      string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	Streaming bool                   `protobuf:"varint,2,opt,name=streaming,proto3" json:"streaming,omitempty"`
+	// The agent proposes this text as its plan (Codex plan mode).
+	Plan          bool `protobuf:"varint,3,opt,name=plan,proto3" json:"plan,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -741,6 +812,13 @@ func (x *AssistantText) GetText() string {
 func (x *AssistantText) GetStreaming() bool {
 	if x != nil {
 		return x.Streaming
+	}
+	return false
+}
+
+func (x *AssistantText) GetPlan() bool {
+	if x != nil {
+		return x.Plan
 	}
 	return false
 }
@@ -1548,11 +1626,89 @@ func (x *Notice) GetText() string {
 	return ""
 }
 
+// TurnEnd closes a turn. The session adds it when the agent finishes, fails or is stopped.
+type TurnEnd struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Outcome  TurnOutcome            `protobuf:"varint,1,opt,name=outcome,proto3,enum=molchuan.node.v1.TurnOutcome" json:"outcome,omitempty"`
+	Duration *durationpb.Duration   `protobuf:"bytes,2,opt,name=duration,proto3" json:"duration,omitempty"`
+	// As the agent reported; 0 when it did not.
+	InputTokens   int64   `protobuf:"varint,3,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
+	OutputTokens  int64   `protobuf:"varint,4,opt,name=output_tokens,json=outputTokens,proto3" json:"output_tokens,omitempty"`
+	CostUsd       float64 `protobuf:"fixed64,5,opt,name=cost_usd,json=costUsd,proto3" json:"cost_usd,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TurnEnd) Reset() {
+	*x = TurnEnd{}
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TurnEnd) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TurnEnd) ProtoMessage() {}
+
+func (x *TurnEnd) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TurnEnd.ProtoReflect.Descriptor instead.
+func (*TurnEnd) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *TurnEnd) GetOutcome() TurnOutcome {
+	if x != nil {
+		return x.Outcome
+	}
+	return TurnOutcome_TURN_OUTCOME_UNSPECIFIED
+}
+
+func (x *TurnEnd) GetDuration() *durationpb.Duration {
+	if x != nil {
+		return x.Duration
+	}
+	return nil
+}
+
+func (x *TurnEnd) GetInputTokens() int64 {
+	if x != nil {
+		return x.InputTokens
+	}
+	return 0
+}
+
+func (x *TurnEnd) GetOutputTokens() int64 {
+	if x != nil {
+		return x.OutputTokens
+	}
+	return 0
+}
+
+func (x *TurnEnd) GetCostUsd() float64 {
+	if x != nil {
+		return x.CostUsd
+	}
+	return 0
+}
+
 var File_molchuan_node_v1_item_proto protoreflect.FileDescriptor
 
 const file_molchuan_node_v1_item_proto_rawDesc = "" +
 	"\n" +
-	"\x1bmolchuan/node/v1/item.proto\x12\x10molchuan.node.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xe6\x03\n" +
+	"\x1bmolchuan/node/v1/item.proto\x12\x10molchuan.node.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x9e\x04\n" +
 	"\x04Item\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04turn\x18\x02 \x01(\tR\x04turn\x12;\n" +
@@ -1565,13 +1721,15 @@ const file_molchuan_node_v1_item_proto_rawDesc = "" +
 	"\x04tool\x18\r \x01(\v2\x1a.molchuan.node.v1.ToolCallH\x00R\x04tool\x122\n" +
 	"\x06prompt\x18\x0e \x01(\v2\x18.molchuan.node.v1.PromptH\x00R\x06prompt\x122\n" +
 	"\x05todos\x18\x0f \x01(\v2\x1a.molchuan.node.v1.TodoListH\x00R\x05todos\x122\n" +
-	"\x06notice\x18\x10 \x01(\v2\x18.molchuan.node.v1.NoticeH\x00R\x06noticeB\x06\n" +
+	"\x06notice\x18\x10 \x01(\v2\x18.molchuan.node.v1.NoticeH\x00R\x06notice\x126\n" +
+	"\bturn_end\x18\x11 \x01(\v2\x19.molchuan.node.v1.TurnEndH\x00R\aturnEndB\x06\n" +
 	"\x04body\"!\n" +
 	"\vUserMessage\x12\x12\n" +
-	"\x04text\x18\x01 \x01(\tR\x04text\"A\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\"U\n" +
 	"\rAssistantText\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12\x1c\n" +
-	"\tstreaming\x18\x02 \x01(\bR\tstreaming\"=\n" +
+	"\tstreaming\x18\x02 \x01(\bR\tstreaming\x12\x12\n" +
+	"\x04plan\x18\x03 \x01(\bR\x04plan\"=\n" +
 	"\tReasoning\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12\x1c\n" +
 	"\tstreaming\x18\x02 \x01(\bR\tstreaming\"\xec\x02\n" +
@@ -1630,7 +1788,13 @@ const file_molchuan_node_v1_item_proto_rawDesc = "" +
 	"\x05state\x18\x02 \x01(\x0e2\x1b.molchuan.node.v1.TodoStateR\x05state\"Q\n" +
 	"\x06Notice\x123\n" +
 	"\x05level\x18\x01 \x01(\x0e2\x1d.molchuan.node.v1.NoticeLevelR\x05level\x12\x12\n" +
-	"\x04text\x18\x02 \x01(\tR\x04text*\xb6\x01\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\"\xdc\x01\n" +
+	"\aTurnEnd\x127\n" +
+	"\aoutcome\x18\x01 \x01(\x0e2\x1d.molchuan.node.v1.TurnOutcomeR\aoutcome\x125\n" +
+	"\bduration\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\bduration\x12!\n" +
+	"\finput_tokens\x18\x03 \x01(\x03R\vinputTokens\x12#\n" +
+	"\routput_tokens\x18\x04 \x01(\x03R\foutputTokens\x12\x19\n" +
+	"\bcost_usd\x18\x05 \x01(\x01R\acostUsd*\xb6\x01\n" +
 	"\bToolKind\x12\x19\n" +
 	"\x15TOOL_KIND_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fTOOL_KIND_SHELL\x10\x01\x12\x12\n" +
@@ -1678,7 +1842,12 @@ const file_molchuan_node_v1_item_proto_rawDesc = "" +
 	"\x18NOTICE_LEVEL_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11NOTICE_LEVEL_INFO\x10\x01\x12\x18\n" +
 	"\x14NOTICE_LEVEL_WARNING\x10\x02\x12\x16\n" +
-	"\x12NOTICE_LEVEL_ERROR\x10\x03B\xcb\x01\n" +
+	"\x12NOTICE_LEVEL_ERROR\x10\x03*~\n" +
+	"\vTurnOutcome\x12\x1c\n" +
+	"\x18TURN_OUTCOME_UNSPECIFIED\x10\x00\x12\x1a\n" +
+	"\x16TURN_OUTCOME_COMPLETED\x10\x01\x12\x17\n" +
+	"\x13TURN_OUTCOME_FAILED\x10\x02\x12\x1c\n" +
+	"\x18TURN_OUTCOME_INTERRUPTED\x10\x03B\xcb\x01\n" +
 	"\x14com.molchuan.node.v1B\tItemProtoP\x01ZFgithub.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1;nodev1\xa2\x02\x03MNX\xaa\x02\x10Molchuan.Node.V1\xca\x02\x10Molchuan\\Node\\V1\xe2\x02\x1cMolchuan\\Node\\V1\\GPBMetadata\xea\x02\x12Molchuan::Node::V1b\x06proto3"
 
 var (
@@ -1693,8 +1862,8 @@ func file_molchuan_node_v1_item_proto_rawDescGZIP() []byte {
 	return file_molchuan_node_v1_item_proto_rawDescData
 }
 
-var file_molchuan_node_v1_item_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
-var file_molchuan_node_v1_item_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
+var file_molchuan_node_v1_item_proto_enumTypes = make([]protoimpl.EnumInfo, 9)
+var file_molchuan_node_v1_item_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_molchuan_node_v1_item_proto_goTypes = []any{
 	(ToolKind)(0),                 // 0: molchuan.node.v1.ToolKind
 	(ToolStatus)(0),               // 1: molchuan.node.v1.ToolStatus
@@ -1704,54 +1873,60 @@ var file_molchuan_node_v1_item_proto_goTypes = []any{
 	(PromptOptionKind)(0),         // 5: molchuan.node.v1.PromptOptionKind
 	(TodoState)(0),                // 6: molchuan.node.v1.TodoState
 	(NoticeLevel)(0),              // 7: molchuan.node.v1.NoticeLevel
-	(*Item)(nil),                  // 8: molchuan.node.v1.Item
-	(*UserMessage)(nil),           // 9: molchuan.node.v1.UserMessage
-	(*AssistantText)(nil),         // 10: molchuan.node.v1.AssistantText
-	(*Reasoning)(nil),             // 11: molchuan.node.v1.Reasoning
-	(*ToolCall)(nil),              // 12: molchuan.node.v1.ToolCall
-	(*ShellDetail)(nil),           // 13: molchuan.node.v1.ShellDetail
-	(*FileChangesDetail)(nil),     // 14: molchuan.node.v1.FileChangesDetail
-	(*FileChange)(nil),            // 15: molchuan.node.v1.FileChange
-	(*Prompt)(nil),                // 16: molchuan.node.v1.Prompt
-	(*PromptQuestion)(nil),        // 17: molchuan.node.v1.PromptQuestion
-	(*PromptChoice)(nil),          // 18: molchuan.node.v1.PromptChoice
-	(*PromptOption)(nil),          // 19: molchuan.node.v1.PromptOption
-	(*TodoList)(nil),              // 20: molchuan.node.v1.TodoList
-	(*Todo)(nil),                  // 21: molchuan.node.v1.Todo
-	(*Notice)(nil),                // 22: molchuan.node.v1.Notice
-	(*timestamppb.Timestamp)(nil), // 23: google.protobuf.Timestamp
-	(*structpb.Struct)(nil),       // 24: google.protobuf.Struct
+	(TurnOutcome)(0),              // 8: molchuan.node.v1.TurnOutcome
+	(*Item)(nil),                  // 9: molchuan.node.v1.Item
+	(*UserMessage)(nil),           // 10: molchuan.node.v1.UserMessage
+	(*AssistantText)(nil),         // 11: molchuan.node.v1.AssistantText
+	(*Reasoning)(nil),             // 12: molchuan.node.v1.Reasoning
+	(*ToolCall)(nil),              // 13: molchuan.node.v1.ToolCall
+	(*ShellDetail)(nil),           // 14: molchuan.node.v1.ShellDetail
+	(*FileChangesDetail)(nil),     // 15: molchuan.node.v1.FileChangesDetail
+	(*FileChange)(nil),            // 16: molchuan.node.v1.FileChange
+	(*Prompt)(nil),                // 17: molchuan.node.v1.Prompt
+	(*PromptQuestion)(nil),        // 18: molchuan.node.v1.PromptQuestion
+	(*PromptChoice)(nil),          // 19: molchuan.node.v1.PromptChoice
+	(*PromptOption)(nil),          // 20: molchuan.node.v1.PromptOption
+	(*TodoList)(nil),              // 21: molchuan.node.v1.TodoList
+	(*Todo)(nil),                  // 22: molchuan.node.v1.Todo
+	(*Notice)(nil),                // 23: molchuan.node.v1.Notice
+	(*TurnEnd)(nil),               // 24: molchuan.node.v1.TurnEnd
+	(*timestamppb.Timestamp)(nil), // 25: google.protobuf.Timestamp
+	(*structpb.Struct)(nil),       // 26: google.protobuf.Struct
+	(*durationpb.Duration)(nil),   // 27: google.protobuf.Duration
 }
 var file_molchuan_node_v1_item_proto_depIdxs = []int32{
-	23, // 0: molchuan.node.v1.Item.create_time:type_name -> google.protobuf.Timestamp
-	9,  // 1: molchuan.node.v1.Item.user:type_name -> molchuan.node.v1.UserMessage
-	10, // 2: molchuan.node.v1.Item.text:type_name -> molchuan.node.v1.AssistantText
-	11, // 3: molchuan.node.v1.Item.reasoning:type_name -> molchuan.node.v1.Reasoning
-	12, // 4: molchuan.node.v1.Item.tool:type_name -> molchuan.node.v1.ToolCall
-	16, // 5: molchuan.node.v1.Item.prompt:type_name -> molchuan.node.v1.Prompt
-	20, // 6: molchuan.node.v1.Item.todos:type_name -> molchuan.node.v1.TodoList
-	22, // 7: molchuan.node.v1.Item.notice:type_name -> molchuan.node.v1.Notice
-	0,  // 8: molchuan.node.v1.ToolCall.kind:type_name -> molchuan.node.v1.ToolKind
-	1,  // 9: molchuan.node.v1.ToolCall.status:type_name -> molchuan.node.v1.ToolStatus
-	24, // 10: molchuan.node.v1.ToolCall.input:type_name -> google.protobuf.Struct
-	13, // 11: molchuan.node.v1.ToolCall.shell:type_name -> molchuan.node.v1.ShellDetail
-	14, // 12: molchuan.node.v1.ToolCall.file_changes:type_name -> molchuan.node.v1.FileChangesDetail
-	15, // 13: molchuan.node.v1.FileChangesDetail.changes:type_name -> molchuan.node.v1.FileChange
-	2,  // 14: molchuan.node.v1.FileChange.kind:type_name -> molchuan.node.v1.FileChangeKind
-	3,  // 15: molchuan.node.v1.Prompt.kind:type_name -> molchuan.node.v1.PromptKind
-	4,  // 16: molchuan.node.v1.Prompt.state:type_name -> molchuan.node.v1.PromptState
-	19, // 17: molchuan.node.v1.Prompt.options:type_name -> molchuan.node.v1.PromptOption
-	17, // 18: molchuan.node.v1.Prompt.questions:type_name -> molchuan.node.v1.PromptQuestion
-	18, // 19: molchuan.node.v1.PromptQuestion.choices:type_name -> molchuan.node.v1.PromptChoice
-	5,  // 20: molchuan.node.v1.PromptOption.kind:type_name -> molchuan.node.v1.PromptOptionKind
-	21, // 21: molchuan.node.v1.TodoList.todos:type_name -> molchuan.node.v1.Todo
-	6,  // 22: molchuan.node.v1.Todo.state:type_name -> molchuan.node.v1.TodoState
-	7,  // 23: molchuan.node.v1.Notice.level:type_name -> molchuan.node.v1.NoticeLevel
-	24, // [24:24] is the sub-list for method output_type
-	24, // [24:24] is the sub-list for method input_type
-	24, // [24:24] is the sub-list for extension type_name
-	24, // [24:24] is the sub-list for extension extendee
-	0,  // [0:24] is the sub-list for field type_name
+	25, // 0: molchuan.node.v1.Item.create_time:type_name -> google.protobuf.Timestamp
+	10, // 1: molchuan.node.v1.Item.user:type_name -> molchuan.node.v1.UserMessage
+	11, // 2: molchuan.node.v1.Item.text:type_name -> molchuan.node.v1.AssistantText
+	12, // 3: molchuan.node.v1.Item.reasoning:type_name -> molchuan.node.v1.Reasoning
+	13, // 4: molchuan.node.v1.Item.tool:type_name -> molchuan.node.v1.ToolCall
+	17, // 5: molchuan.node.v1.Item.prompt:type_name -> molchuan.node.v1.Prompt
+	21, // 6: molchuan.node.v1.Item.todos:type_name -> molchuan.node.v1.TodoList
+	23, // 7: molchuan.node.v1.Item.notice:type_name -> molchuan.node.v1.Notice
+	24, // 8: molchuan.node.v1.Item.turn_end:type_name -> molchuan.node.v1.TurnEnd
+	0,  // 9: molchuan.node.v1.ToolCall.kind:type_name -> molchuan.node.v1.ToolKind
+	1,  // 10: molchuan.node.v1.ToolCall.status:type_name -> molchuan.node.v1.ToolStatus
+	26, // 11: molchuan.node.v1.ToolCall.input:type_name -> google.protobuf.Struct
+	14, // 12: molchuan.node.v1.ToolCall.shell:type_name -> molchuan.node.v1.ShellDetail
+	15, // 13: molchuan.node.v1.ToolCall.file_changes:type_name -> molchuan.node.v1.FileChangesDetail
+	16, // 14: molchuan.node.v1.FileChangesDetail.changes:type_name -> molchuan.node.v1.FileChange
+	2,  // 15: molchuan.node.v1.FileChange.kind:type_name -> molchuan.node.v1.FileChangeKind
+	3,  // 16: molchuan.node.v1.Prompt.kind:type_name -> molchuan.node.v1.PromptKind
+	4,  // 17: molchuan.node.v1.Prompt.state:type_name -> molchuan.node.v1.PromptState
+	20, // 18: molchuan.node.v1.Prompt.options:type_name -> molchuan.node.v1.PromptOption
+	18, // 19: molchuan.node.v1.Prompt.questions:type_name -> molchuan.node.v1.PromptQuestion
+	19, // 20: molchuan.node.v1.PromptQuestion.choices:type_name -> molchuan.node.v1.PromptChoice
+	5,  // 21: molchuan.node.v1.PromptOption.kind:type_name -> molchuan.node.v1.PromptOptionKind
+	22, // 22: molchuan.node.v1.TodoList.todos:type_name -> molchuan.node.v1.Todo
+	6,  // 23: molchuan.node.v1.Todo.state:type_name -> molchuan.node.v1.TodoState
+	7,  // 24: molchuan.node.v1.Notice.level:type_name -> molchuan.node.v1.NoticeLevel
+	8,  // 25: molchuan.node.v1.TurnEnd.outcome:type_name -> molchuan.node.v1.TurnOutcome
+	27, // 26: molchuan.node.v1.TurnEnd.duration:type_name -> google.protobuf.Duration
+	27, // [27:27] is the sub-list for method output_type
+	27, // [27:27] is the sub-list for method input_type
+	27, // [27:27] is the sub-list for extension type_name
+	27, // [27:27] is the sub-list for extension extendee
+	0,  // [0:27] is the sub-list for field type_name
 }
 
 func init() { file_molchuan_node_v1_item_proto_init() }
@@ -1767,6 +1942,7 @@ func file_molchuan_node_v1_item_proto_init() {
 		(*Item_Prompt)(nil),
 		(*Item_Todos)(nil),
 		(*Item_Notice)(nil),
+		(*Item_TurnEnd)(nil),
 	}
 	file_molchuan_node_v1_item_proto_msgTypes[4].OneofWrappers = []any{
 		(*ToolCall_Shell)(nil),
@@ -1778,8 +1954,8 @@ func file_molchuan_node_v1_item_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_molchuan_node_v1_item_proto_rawDesc), len(file_molchuan_node_v1_item_proto_rawDesc)),
-			NumEnums:      8,
-			NumMessages:   15,
+			NumEnums:      9,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

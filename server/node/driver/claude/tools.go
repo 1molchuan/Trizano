@@ -138,8 +138,16 @@ func permissionPrompt(requestID string, req *controlRequest) *nodev1.Item {
 		prompt.Body = in.Plan
 		prompt.Options = []*nodev1.PromptOption{
 			{Id: optionAllow, Label: "执行", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE},
-			{Id: optionDeny, Label: "继续规划", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_DENY},
 		}
+		// The suggestions switch to acceptEdits.
+		if hasSuggestions(req.Suggestions) {
+			prompt.Options = append(prompt.Options, &nodev1.PromptOption{
+				Id: optionAllowAlways, Label: "执行并自动接受编辑", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ALWAYS,
+			})
+		}
+		prompt.Options = append(prompt.Options, &nodev1.PromptOption{
+			Id: optionDeny, Label: "继续规划", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_DENY,
+		})
 		return promptItem(requestID, prompt)
 	case "Bash":
 		prompt.Body = fmt.Sprintf("```sh\n%s\n```", in.Command)

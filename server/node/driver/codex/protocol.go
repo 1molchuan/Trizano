@@ -4,7 +4,7 @@ import "encoding/json"
 
 // Message types of `codex app-server`, which speaks JSON-RPC 2.0 without the
 // "jsonrpc" member, one message per line. Declared from the JSON schema `codex app-server
-// generate-json-schema` prints (codex-cli 0.172.0); only fields this driver
+// generate-json-schema --experimental` prints (codex-cli 0.172.0); only fields this driver
 // uses are present.
 
 type clientInfo struct {
@@ -14,28 +14,91 @@ type clientInfo struct {
 }
 
 type initializeParams struct {
-	ClientInfo clientInfo `json:"clientInfo"`
+	ClientInfo   clientInfo   `json:"clientInfo"`
+	Capabilities capabilities `json:"capabilities"`
 }
 
+type capabilities struct {
+	ExperimentalAPI           bool     `json:"experimentalApi"`
+	OptOutNotificationMethods []string `json:"optOutNotificationMethods,omitempty"`
+}
+
+type modelListParams struct {
+	IncludeHidden bool    `json:"includeHidden"`
+	Cursor        *string `json:"cursor,omitempty"`
+}
+
+type modelListResponse struct {
+	Data       []model `json:"data"`
+	NextCursor *string `json:"nextCursor"`
+}
+
+type model struct {
+	ID                        string  `json:"id"`
+	DisplayName               string  `json:"displayName"`
+	Description               string  `json:"description"`
+	Hidden                    bool    `json:"hidden"`
+	IsDefault                 bool    `json:"isDefault"`
+	Upgrade                   *string `json:"upgrade"`
+	DefaultReasoningEffort    string  `json:"defaultReasoningEffort"`
+	SupportedReasoningEfforts []struct {
+		ReasoningEffort string `json:"reasoningEffort"`
+		Description     string `json:"description"`
+	} `json:"supportedReasoningEfforts"`
+	ServiceTiers []struct {
+		ID          string `json:"id"`
+		Name        string `json:"name"`
+		Description string `json:"description"`
+	} `json:"serviceTiers"`
+	DefaultServiceTier *string `json:"defaultServiceTier"`
+}
+
+type configReadParams struct {
+	IncludeLayers bool `json:"includeLayers"`
+}
+
+type configReadResponse struct {
+	Config config `json:"config"`
+}
+
+// config is the part of the user's config.toml that sets defaults.
+type config struct {
+	Model                 *string `json:"model"`
+	ModelReasoningEffort  *string `json:"model_reasoning_effort"`
+	ModelReasoningSummary *string `json:"model_reasoning_summary"`
+	ServiceTier           *string `json:"service_tier"`
+}
+
+type accountResponse struct {
+	Account            json.RawMessage `json:"account"`
+	RequiresOpenaiAuth bool            `json:"requiresOpenaiAuth"`
+}
+
+type collaborationModeListResponse struct {
+	Data []struct {
+		Name string `json:"name"`
+		Mode string `json:"mode"`
+	} `json:"data"`
+}
+
+// threadStartParams also serves thread/resume, which adds ThreadID.
 type threadStartParams struct {
-	Cwd            string `json:"cwd"`
-	Model          string `json:"model,omitempty"`
-	ApprovalPolicy string `json:"approvalPolicy"`
-	Sandbox        string `json:"sandbox"`
-}
-
-type threadResumeParams struct {
-	ThreadID       string `json:"threadId"`
-	Cwd            string `json:"cwd"`
-	Model          string `json:"model,omitempty"`
-	ApprovalPolicy string `json:"approvalPolicy"`
-	Sandbox        string `json:"sandbox"`
+	ThreadID          string `json:"threadId,omitempty"`
+	Cwd               string `json:"cwd"`
+	Model             string `json:"model,omitempty"`
+	ApprovalPolicy    any    `json:"approvalPolicy"` // a string or {granular:{…}}
+	ApprovalsReviewer string `json:"approvalsReviewer"`
+	Sandbox           string `json:"sandbox"`
+	ServiceTier       string `json:"serviceTier,omitempty"`
 }
 
 type threadResponse struct {
 	Thread struct {
 		ID string `json:"id"`
 	} `json:"thread"`
+	Model           string `json:"model"`
+	ReasoningEffort string `json:"reasoningEffort"`
+	ServiceTier     string `json:"serviceTier"`
 }
 
 type userInput struct {
@@ -44,11 +107,39 @@ type userInput struct {
 }
 
 type turnStartParams struct {
-	ThreadID       string         `json:"threadId"`
-	Input          []userInput    `json:"input"`
-	Model          string         `json:"model,omitempty"`
-	ApprovalPolicy string         `json:"approvalPolicy"`
-	SandboxPolicy  map[string]any `json:"sandboxPolicy"`
+	ThreadID           string             `json:"threadId"`
+	Input              []userInput        `json:"input"`
+	Model              string             `json:"model,omitempty"`
+	Effort             string             `json:"effort,omitempty"`
+	Summary            string             `json:"summary"`
+	ServiceTier        string             `json:"serviceTier,omitempty"`
+	ServiceTierForTurn string             `json:"serviceTierForTurn,omitempty"`
+	ApprovalPolicy     any                `json:"approvalPolicy"`
+	ApprovalsReviewer  string             `json:"approvalsReviewer"`
+	SandboxPolicy      map[string]any     `json:"sandboxPolicy"`
+	CollaborationMode  *collaborationMode `json:"collaborationMode"`
+}
+
+type threadSettingsUpdateParams struct {
+	ThreadID          string             `json:"threadId"`
+	Model             string             `json:"model,omitempty"`
+	Effort            string             `json:"effort,omitempty"`
+	ServiceTier       *string            `json:"serviceTier"` // null clears it
+	ApprovalPolicy    any                `json:"approvalPolicy"`
+	ApprovalsReviewer string             `json:"approvalsReviewer"`
+	SandboxPolicy     map[string]any     `json:"sandboxPolicy"`
+	CollaborationMode *collaborationMode `json:"collaborationMode"`
+}
+
+// collaborationMode goes with every turn: only sending "default" ends Plan.
+type collaborationMode struct {
+	Mode     string                    `json:"mode"`
+	Settings collaborationModeSettings `json:"settings"`
+}
+
+type collaborationModeSettings struct {
+	Model           string `json:"model"`
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 }
 
 type turnInterruptParams struct {
@@ -74,8 +165,9 @@ type itemNotification struct {
 }
 
 type deltaNotification struct {
-	ItemID string `json:"itemId"`
-	Delta  string `json:"delta"`
+	ItemID       string `json:"itemId"`
+	Delta        string `json:"delta"`
+	SummaryIndex int    `json:"summaryIndex"`
 }
 
 type planNotification struct {
@@ -97,6 +189,44 @@ type resolvedNotification struct {
 	RequestID json.RawMessage `json:"requestId"`
 }
 
+type tokenUsageNotification struct {
+	TokenUsage struct {
+		Last               tokenUsage `json:"last"`
+		ModelContextWindow int64      `json:"modelContextWindow"`
+	} `json:"tokenUsage"`
+}
+
+type tokenUsage struct {
+	TotalTokens  int64 `json:"totalTokens"`
+	InputTokens  int64 `json:"inputTokens"`
+	OutputTokens int64 `json:"outputTokens"`
+}
+
+type threadSettingsNotification struct {
+	ThreadSettings struct {
+		Model             string  `json:"model"`
+		Effort            *string `json:"effort"`
+		ServiceTier       *string `json:"serviceTier"`
+		ApprovalsReviewer string  `json:"approvalsReviewer"`
+		SandboxPolicy     struct {
+			Type string `json:"type"`
+		} `json:"sandboxPolicy"`
+		CollaborationMode struct {
+			Mode string `json:"mode"`
+		} `json:"collaborationMode"`
+	} `json:"threadSettings"`
+}
+
+// warningNotification is the union of model/rerouted, warning, configWarning
+// and deprecationNotice.
+type warningNotification struct {
+	Message   string `json:"message"`
+	Summary   string `json:"summary"`
+	Details   string `json:"details"`
+	FromModel string `json:"fromModel"`
+	ToModel   string `json:"toModel"`
+}
+
 // threadItem is the union of the ThreadItem variants this driver renders.
 type threadItem struct {
 	Type string `json:"type"`
@@ -115,7 +245,7 @@ type threadItem struct {
 	AggregatedOutput *string `json:"aggregatedOutput"`
 	ExitCode         *int32  `json:"exitCode"`
 
-	// commandExecution, fileChange, mcpToolCall
+	// commandExecution, fileChange, mcpToolCall, collabAgentToolCall
 	Status string `json:"status"`
 
 	// fileChange
@@ -127,24 +257,30 @@ type threadItem struct {
 		} `json:"kind"`
 	} `json:"changes"`
 
+	// mcpToolCall, collabAgentToolCall
+	Tool string `json:"tool"`
+
 	// mcpToolCall
 	Server    string          `json:"server"`
-	Tool      string          `json:"tool"`
 	Arguments json.RawMessage `json:"arguments"`
 	Result    json.RawMessage `json:"result"`
 	Error     *struct {
 		Message string `json:"message"`
 	} `json:"error"`
 
+	// collabAgentToolCall
+	Prompt string `json:"prompt"`
+
 	// webSearch
 	Query string `json:"query"`
 }
 
 type commandApprovalParams struct {
-	ItemID  string `json:"itemId"`
-	Command string `json:"command"`
-	Cwd     string `json:"cwd"`
-	Reason  string `json:"reason"`
+	ItemID             string            `json:"itemId"`
+	Command            string            `json:"command"`
+	Cwd                string            `json:"cwd"`
+	Reason             string            `json:"reason"`
+	AvailableDecisions []json.RawMessage `json:"availableDecisions"`
 }
 
 type fileChangeApprovalParams struct {
@@ -153,5 +289,25 @@ type fileChangeApprovalParams struct {
 }
 
 type approvalResult struct {
-	Decision string `json:"decision"`
+	Decision any `json:"decision"`
+}
+
+type userInputParams struct {
+	Questions []struct {
+		ID       string `json:"id"`
+		Header   string `json:"header"`
+		Question string `json:"question"`
+		Options  []struct {
+			Label       string `json:"label"`
+			Description string `json:"description"`
+		} `json:"options"`
+	} `json:"questions"`
+}
+
+type userInputResult struct {
+	Answers map[string]userInputAnswer `json:"answers"`
+}
+
+type userInputAnswer struct {
+	Answers []string `json:"answers"`
 }

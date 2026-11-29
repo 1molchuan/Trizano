@@ -2,38 +2,142 @@ package claude
 
 import (
 	"bufio"
+	"encoding/json"
+	"errors"
 	"os"
+	"reflect"
+	"strings"
 	"testing"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/node/driver"
 )
 
-// replay feeds a recorded stdout through the conn and returns what it emitted.
-func replay(t *testing.T, path string) []driver.Event {
+// fakeProcess hands what a conn writes to the test.
+type fakeProcess struct{ written chan []byte }
+
+func newFake() *fakeProcess { return &fakeProcess{written: make(chan []byte, 64)} }
+
+func (f *fakeProcess) WriteJSON(v any) error {
+	line, err := json.Marshal(v)
+	f.written <- line
+	return err
+}
+func (f *fakeProcess) ReadLines(func([]byte) error) error { return nil }
+func (f *fakeProcess) Wait() error                        { return nil }
+func (f *fakeProcess) Close() error                       { return nil }
+
+type written struct {
+	Type      string         `json:"type"`
+	RequestID string         `json:"request_id"`
+	Request   map[string]any `json:"request"`
+	Message   userMessage    `json:"message"`
+}
+
+// next is the next line the conn wrote.
+func (f *fakeProcess) next(t *testing.T) written {
+	t.Helper()
+	select {
+	case line := <-f.written:
+		var w written
+		if err := json.Unmarshal(line, &w); err != nil {
+			t.Fatal(err)
+		}
+		return w
+	default:
+		t.Fatal("the conn wrote nothing")
+		return written{}
+	}
+}
+
+// request is the next control request, which must be of subtype.
+func (f *fakeProcess) request(t *testing.T, subtype string) written {
+	t.Helper()
+	w := <-f.written
+	var req written
+	json.Unmarshal(w, &req)
+	if req.Type != "control_request" || req.Request["subtype"] != subtype {
+		t.Fatalf("wrote %s, want a %s request", w, subtype)
+	}
+	return req
+}
+
+func (f *fakeProcess) quiet(t *testing.T) {
+	t.Helper()
+	select {
+	case line := <-f.written:
+		t.Fatalf("unexpected write %s", line)
+	default:
+	}
+}
+
+// replies are the CLI's answers in testdata/control_replies.jsonl by their
+// label, the request_id they carry there.
+func replies(t *testing.T) map[string]map[string]any {
+	t.Helper()
+	out := make(map[string]map[string]any)
+	for _, line := range lines(t, "testdata/control_replies.jsonl") {
+		var m map[string]any
+		if err := json.Unmarshal(line, &m); err != nil {
+			t.Fatal(err)
+		}
+		out[m["response"].(map[string]any)["request_id"].(string)] = m
+	}
+	return out
+}
+
+// answer feeds the reply labeled label to c as the response to req.
+func answer(t *testing.T, c *conn, req written, reply map[string]any) {
+	t.Helper()
+	reply["response"].(map[string]any)["request_id"] = req.RequestID
+	line, _ := json.Marshal(reply)
+	if err := c.handle(line); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func lines(t *testing.T, path string) [][]byte {
 	t.Helper()
 	f, err := os.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	c := newConn(nil)
+	var out [][]byte
 	scanner := bufio.NewScanner(f)
+	scanner.Buffer(nil, 1<<20)
 	for scanner.Scan() {
-		if err := c.handle(scanner.Bytes()); err != nil {
-			t.Fatal(err)
-		}
-	}
-	close(c.events)
-	var out []driver.Event
-	for ev := range c.events {
-		out = append(out, ev)
+		out = append(out, append([]byte(nil), scanner.Bytes()...))
 	}
 	return out
 }
 
+// feed hands the lines to c and returns what it emitted.
+func feed(t *testing.T, c *conn, input ...[]byte) []driver.Event {
+	t.Helper()
+	for _, line := range input {
+		if err := c.handle(line); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return drain(c)
+}
+
+func drain(c *conn) []driver.Event {
+	var out []driver.Event
+	for {
+		select {
+		case ev := <-c.events:
+			out = append(out, ev)
+		default:
+			return out
+		}
+	}
+}
+
 func TestTurn(t *testing.T) {
-	events := replay(t, "testdata/turn.jsonl")
+	f := newFake()
+	events := feed(t, newConn(f, driver.Settings{}), lines(t, "testdata/turn.jsonl")...)
 	var i int
 	next := func() driver.Event {
 		t.Helper()
@@ -58,10 +162,17 @@ func TestTurn(t *testing.T) {
 			t.Fatalf("event %d is %#v, want Delta{%s %q}", i-1, events[i-1], item, text)
 		}
 	}
+	selection := func(want driver.Selection) {
+		t.Helper()
+		if ev, ok := next().(driver.Selection); !ok || !reflect.DeepEqual(ev, want) {
+			t.Fatalf("event %d is %#v, want %#v", i-1, events[i-1], want)
+		}
+	}
 
 	if h, ok := next().(driver.Handle); !ok || h.Value != "sess-1" {
 		t.Fatalf("first event %#v", events[0])
 	}
+	selection(driver.Selection{ResolvedModel: "claude-haiku", Mode: "default", Plan: new(false)})
 
 	if it := upsert(); it.Id != "msg_1-0" || !it.GetReasoning().Streaming {
 		t.Fatalf("reasoning placeholder %v", it)
@@ -90,12 +201,8 @@ func TestTurn(t *testing.T) {
 	if promptItem.Id != "perm-req_1" || prompt.ToolItem != "toolu_1" || prompt.State != nodev1.PromptState_PROMPT_STATE_PENDING {
 		t.Fatalf("prompt %v", promptItem)
 	}
-	var optionIDs []string
-	for _, o := range prompt.Options {
-		optionIDs = append(optionIDs, o.Id)
-	}
-	if len(optionIDs) != 3 || optionIDs[1] != optionAllowAlways {
-		t.Fatalf("options %v", optionIDs)
+	if ids := optionIDs(prompt); len(ids) != 3 || ids[1] != optionAllowAlways {
+		t.Fatalf("options %v", ids)
 	}
 
 	done := upsert().GetTool()
@@ -103,17 +210,270 @@ func TestTurn(t *testing.T) {
 		t.Fatalf("tool result %v", done)
 	}
 
-	if ev, ok := next().(driver.TurnEnded); !ok || ev.Err != nil {
+	wantUsage := driver.Usage{InputTokens: 2103, OutputTokens: 40, CostUSD: 0.25}
+	if ev, ok := next().(driver.TurnEnded); !ok || ev.Err != nil || ev.Usage != wantUsage {
 		t.Fatalf("turn end %#v", events[i-1])
 	}
 
-	if it := upsert(); it.GetText().Text != "Not logged in · Please run /login" {
-		t.Fatalf("api error text %v", it)
-	}
+	// The API error's text is not shown as the agent's: the result carries it.
 	if ev, ok := next().(driver.TurnEnded); !ok || ev.Err == nil || ev.Err.Error() != "Not logged in · Please run /login" {
 		t.Fatalf("failed turn end %#v", events[i-1])
 	}
+	selection(driver.Selection{Mode: "default", Plan: new(false)})
+	if ev, ok := next().(driver.TurnEnded); !ok || ev.Err == nil || ev.Err.Error() != "API Error: 500 upstream failed\nRetries exhausted" || ev.Usage.CostUSD != 0 {
+		t.Fatalf("errors[] turn end %#v", events[i-1])
+	}
 	if i != len(events) {
 		t.Fatalf("%d unexpected trailing events: %#v", len(events)-i, events[i:])
+	}
+
+	// Each result asks how full the context is.
+	for range 3 {
+		f.request(t, "get_context_usage")
+	}
+	f.quiet(t)
+}
+
+func optionIDs(p *nodev1.Prompt) []string {
+	var out []string
+	for _, o := range p.Options {
+		out = append(out, o.Id)
+	}
+	return out
+}
+
+func TestContextUsage(t *testing.T) {
+	f := newFake()
+	c := newConn(f, driver.Settings{})
+	feed(t, c, []byte(`{"type":"result","subtype":"success","is_error":false,"result":"ok"}`))
+	answer(t, c, f.request(t, "get_context_usage"), replies(t)["get_context_usage"])
+	if events := drain(c); len(events) != 1 || events[0] != (driver.Context{UsedTokens: 13654, WindowTokens: 800000}) {
+		t.Fatalf("events %#v", events)
+	}
+}
+
+func TestSystemMessages(t *testing.T) {
+	c := newConn(newFake(), driver.Settings{Mode: "auto"})
+	events := feed(t, c,
+		[]byte(`{"type":"system","subtype":"status","status":null,"permissionMode":"plan"}`),
+		[]byte(`{"type":"system","subtype":"status","status":"compacting"}`),
+		[]byte(`{"type":"system","subtype":"api_retry","attempt":1,"max_retries":10,"retry_delay_ms":500,"error_status":529,"error":"overloaded"}`),
+		[]byte(`{"type":"system","subtype":"informational","content":"Stop hook blocked continuation","level":"warning"}`),
+		[]byte(`{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m","content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"rm -rf /"}}]}}`),
+		[]byte(`{"type":"system","subtype":"permission_denied","tool_name":"Bash","tool_use_id":"toolu_1","decision_reason":"destructive command","message":"Permission denied"}`),
+		[]byte(`{"type":"system","subtype":"task_started","task_id":"t"}`),
+	)
+	if len(events) != 5 {
+		t.Fatalf("events %#v", events)
+	}
+	if sel := events[0].(driver.Selection); sel.Mode != "" || !*sel.Plan {
+		t.Fatalf("plan selection %#v", sel)
+	}
+	if c.settings.Mode != "auto" || !c.settings.Plan {
+		t.Fatalf("settings %#v", c.settings)
+	}
+	if n := events[1].(driver.Upsert).Item.GetNotice(); n.Level != nodev1.NoticeLevel_NOTICE_LEVEL_WARNING || !strings.Contains(n.Text, "overloaded") || !strings.Contains(n.Text, "1/10") {
+		t.Fatalf("retry notice %v", n)
+	}
+	if n := events[2].(driver.Upsert).Item.GetNotice(); n.Level != nodev1.NoticeLevel_NOTICE_LEVEL_WARNING || n.Text != "Stop hook blocked continuation" {
+		t.Fatalf("informational notice %v", n)
+	}
+	if tool := events[4].(driver.Upsert).Item.GetTool(); tool.Status != nodev1.ToolStatus_TOOL_STATUS_FAILED || tool.Output != "destructive command" {
+		t.Fatalf("denied tool %v", tool)
+	}
+}
+
+func TestFastWarning(t *testing.T) {
+	c := newConn(newFake(), driver.Settings{Options: map[string]string{optFast: "true"}})
+	init := []byte(`{"type":"system","subtype":"init","session_id":"s","model":"claude-opus-5-5","permissionMode":"default","fast_mode_state":"off","fast_mode_disabled_reason":"network_error"}`)
+	events := feed(t, c, init, init)
+	var warnings []string
+	for _, ev := range events {
+		if up, ok := ev.(driver.Upsert); ok {
+			warnings = append(warnings, up.Item.GetNotice().Text)
+		}
+	}
+	if len(warnings) != 1 || warnings[0] != "Fast 未生效：network_error" {
+		t.Fatalf("warnings %q", warnings)
+	}
+}
+
+func TestInitialize(t *testing.T) {
+	f := newFake()
+	c := newConn(f, driver.Settings{
+		Model: "default", Mode: "default",
+		Options: map[string]string{optEffort: "high", optFast: "true", optUltracode: "true"},
+	})
+	if err := c.initialize(); err != nil {
+		t.Fatal(err)
+	}
+	init := f.request(t, "initialize")
+	if init.Request["promptSuggestions"] != false {
+		t.Fatalf("initialize %v", init.Request)
+	}
+	settingsReq := f.request(t, "get_settings")
+	if err := c.Send("hello"); err != nil {
+		t.Fatal(err)
+	}
+	f.quiet(t) // held until the CLI is set up
+
+	var reply map[string]any
+	json.Unmarshal(lines(t, "testdata/initialize.jsonl")[0], &reply)
+	answer(t, c, init, reply)
+	settings, err := os.ReadFile("testdata/get_settings.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s any
+	json.Unmarshal(settings, &s)
+	answer(t, c, settingsReq, map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "response": s}})
+
+	// The wrapper script launched it in bypassPermissions.
+	if mode := f.request(t, "set_permission_mode").Request["mode"]; mode != "default" {
+		t.Fatalf("mode %v", mode)
+	}
+	flags := f.request(t, "apply_flag_settings").Request["settings"]
+	if want := map[string]any{"effortLevel": "high", "fastMode": true, "ultracode": true}; !reflect.DeepEqual(flags, want) {
+		t.Fatalf("flags %v", flags)
+	}
+	if w := f.next(t); w.Type != "user" || w.Message.Content != "hello" {
+		t.Fatalf("held message %#v", w)
+	}
+
+	events := drain(c)
+	if len(events) != 2 {
+		t.Fatalf("events %#v", events)
+	}
+	if cat := events[0].(driver.Catalog); len(cat.Models) != 10 || len(cat.Modes) != 5 {
+		t.Fatalf("catalog %d models %d modes", len(cat.Models), len(cat.Modes))
+	}
+	if n := events[1].(driver.Upsert).Item.GetNotice(); n.Text != "Fast 未生效：sdk_opt_in_required" {
+		t.Fatalf("fast notice %v", n)
+	}
+	if err := c.Send("again"); err != nil {
+		t.Fatal(err)
+	}
+	if w := f.next(t); w.Message.Content != "again" {
+		t.Fatalf("message %#v", w)
+	}
+}
+
+func TestApply(t *testing.T) {
+	f := newFake()
+	r := replies(t)
+	prev := driver.Settings{Model: "default", Mode: "default", Options: map[string]string{optEffort: "xhigh", optFast: "false", optUltracode: "false"}}
+	c := newConn(f, prev)
+
+	next := driver.Settings{Model: "claude-opus-5-5[1m]", Mode: "default", Plan: true, Options: map[string]string{optEffort: "max", optFast: "true", optUltracode: "false"}}
+	done := c.Apply(next)
+	if model := f.request(t, "set_model"); model.Request["model"] != "claude-opus-5-5[1m]" {
+		t.Fatalf("set_model %v", model.Request)
+	} else {
+		answer(t, c, model, r["set_model"])
+	}
+	flags := f.request(t, "apply_flag_settings")
+	if want := map[string]any{"effortLevel": "max", "fastMode": true, "ultracode": false}; !reflect.DeepEqual(flags.Request["settings"], want) {
+		t.Fatalf("flags %v", flags.Request)
+	}
+	answer(t, c, flags, r["apply_flag_settings"])
+	mode := f.request(t, "set_permission_mode")
+	if mode.Request["mode"] != "plan" {
+		t.Fatalf("mode %v", mode.Request)
+	}
+	answer(t, c, mode, r["set_permission_mode"])
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	want := []driver.Event{
+		driver.Selection{Model: "claude-opus-5-5[1m]", ResolvedModel: "claude-opus-5-5"},
+		driver.Selection{Options: map[string]string{optEffort: "max", optFast: "true", optUltracode: "false"}},
+		driver.Selection{Plan: new(true)},
+	}
+	if events := drain(c); !reflect.DeepEqual(events, want) {
+		t.Fatalf("events %#v", events)
+	}
+
+	// The CLI refuses bypassPermissions; nothing changes.
+	bypass := next
+	bypass.Plan, bypass.Mode = false, "bypassPermissions"
+	done = c.Apply(bypass)
+	answer(t, c, f.request(t, "set_permission_mode"), r["set_permission_mode/bypass_not_launched"])
+	if err := <-done; err == nil || !strings.Contains(err.Error(), "bypassPermissions") {
+		t.Fatalf("bypass error %v", err)
+	}
+	if !reflect.DeepEqual(c.current(), next) {
+		t.Fatalf("settings %#v", c.current())
+	}
+
+	// A refused model stops the rest.
+	other := next
+	other.Model, other.Plan = "no-such-model-xyz", false
+	done = c.Apply(other)
+	answer(t, c, f.request(t, "set_model"), r["set_model/check_rejected"])
+	if err := <-done; err == nil || !strings.Contains(err.Error(), "model not changed") {
+		t.Fatalf("set_model error %v", err)
+	}
+	f.quiet(t)
+
+	// Thinking takes a new process.
+	thinking := next
+	thinking.Options = map[string]string{optThinking: "false"}
+	if err := <-c.Apply(thinking); !errors.Is(err, driver.ErrRestart) {
+		t.Fatalf("thinking %v", err)
+	}
+	f.quiet(t)
+}
+
+func TestApplyUnchangedFlags(t *testing.T) {
+	f := newFake()
+	s := driver.Settings{Model: "default", Mode: "default", Options: map[string]string{optEffort: "high"}}
+	c := newConn(f, s)
+	next := s
+	next.Mode = "acceptEdits"
+	done := c.Apply(next)
+	answer(t, c, f.request(t, "set_permission_mode"), map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "response": map[string]any{"mode": "acceptEdits"}}})
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	f.quiet(t)
+	if events := drain(c); len(events) != 1 || events[0].(driver.Selection).Mode != "acceptEdits" {
+		t.Fatalf("events %#v", events)
+	}
+}
+
+// A model without the thinking option thinks as one with it on, so the
+// switch between them needs no new process.
+func TestApplyThinkingUnchanged(t *testing.T) {
+	f := newFake()
+	r := replies(t)
+	c := newConn(f, driver.Settings{Model: "claude-opus-5[1m]", Mode: "default", Options: map[string]string{optThinking: "true"}})
+	done := c.Apply(driver.Settings{Model: "claude-opus-5-5[1m]", Mode: "default", Options: map[string]string{}})
+	answer(t, c, f.request(t, "set_model"), r["set_model"])
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	f.quiet(t)
+}
+
+func TestPlanPrompt(t *testing.T) {
+	req := &controlRequest{
+		Subtype: "can_use_tool", ToolName: "ExitPlanMode", ToolUseID: "toolu_p",
+		Input:       json.RawMessage(`{"plan":"1. edit"}`),
+		Suggestions: json.RawMessage(`[{"type":"setMode","mode":"acceptEdits","destination":"session"}]`),
+	}
+	prompt := permissionPrompt("r", req).GetPrompt()
+	if prompt.Kind != nodev1.PromptKind_PROMPT_KIND_PLAN || prompt.Body != "1. edit" {
+		t.Fatalf("prompt %v", prompt)
+	}
+	var labels []string
+	for _, o := range prompt.Options {
+		labels = append(labels, o.Id+":"+o.Label)
+	}
+	if want := []string{"allow:执行", "allow-always:执行并自动接受编辑", "deny:继续规划"}; !reflect.DeepEqual(labels, want) {
+		t.Fatalf("options %v", labels)
+	}
+	req.Suggestions = nil
+	if ids := optionIDs(permissionPrompt("r", req).GetPrompt()); !reflect.DeepEqual(ids, []string{optionAllow, optionDeny}) {
+		t.Fatalf("options without suggestions %v", ids)
 	}
 }

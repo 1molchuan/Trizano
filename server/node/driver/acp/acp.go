@@ -7,9 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -39,12 +42,17 @@ var Agents = []Agent{
 	{ID: "copilot", Title: "GitHub Copilot", Command: "copilot", Args: []string{"--acp"}},
 }
 
-type Driver struct{ agent Agent }
+type Driver struct {
+	agent Agent
+	// probeDir is where Probe opens its session. It lasts, as agents that
+	// keep a project per directory (OpenCode) keep the probe's.
+	probeDir string
+}
 
-func New(a Agent) *Driver { return &Driver{agent: a} }
+func New(a Agent, probeDir string) *Driver { return &Driver{agent: a, probeDir: probeDir} }
 
-// Agent reports the CLI's version. Models and modes are negotiated per
-// conversation, so they arrive as driver.Options once one starts.
+// Agent reports the CLI's version. Probe learns what it offers, and a
+// conversation reports changes to that as driver.Catalog.
 func (d *Driver) Agent(ctx context.Context) *nodev1.Agent {
 	agent := &nodev1.Agent{Id: d.agent.ID, Title: d.agent.Title}
 	v, err := proc.Version(ctx, d.agent.Command)
@@ -70,6 +78,10 @@ func (d *Driver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, erro
 	return c, nil
 }
 
+// handshakeTimeout bounds opening the session; an agent stuck there would
+// keep the conversation running forever.
+const handshakeTimeout = 60 * time.Second
+
 type conn struct {
 	p      *proc.Process
 	peer   *rpc.Peer
@@ -87,11 +99,17 @@ type conn struct {
 	loading   atomic.Bool
 	sessionID string // written before ready is closed
 
-	mu          sync.Mutex
-	approvals   map[string]json.RawMessage // prompt item id → JSON-RPC request id
-	options     driver.Options
+	mu        sync.Mutex
+	approvals map[string]json.RawMessage // prompt item id → JSON-RPC request id
+	stream    *stream
+	// What the conversation runs with, as the agent last told.
 	modelConfig string // id of the config option choosing the model, if the agent has one
-	stream      *stream
+	modeConfig  string // id of the config option choosing the mode, if the agent has one
+	booleans    map[string]bool
+	model       string
+	mode        string
+	values      map[string]string // config option id → current value
+	cost        float64           // US dollars the session has cost so far
 
 	// planID names the plan item of the current turn.
 	planID atomic.Pointer[string]
@@ -147,7 +165,9 @@ func (c *conn) goEmit(f func()) {
 }
 
 func (c *conn) handshake() {
-	if err := c.openSession(); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), handshakeTimeout)
+	defer cancel()
+	if err := c.openSession(ctx); err != nil {
 		c.failed.Store(&err)
 		c.readyErr = err
 		close(c.ready)
@@ -156,36 +176,48 @@ func (c *conn) handshake() {
 	}
 	close(c.ready)
 	c.emit(driver.Handle{Value: c.sessionID})
-	c.mu.Lock()
-	opts := c.options
-	c.mu.Unlock()
-	c.emit(opts)
 }
 
-func (c *conn) openSession() error {
-	raw, err := c.peer.Call("initialize", initializeParams{
+// opened tells whether the session is open.
+func (c *conn) opened() bool {
+	select {
+	case <-c.ready:
+		return c.readyErr == nil
+	default:
+		return false
+	}
+}
+
+func initialize(ctx context.Context, peer *rpc.Peer) (initializeResult, error) {
+	var init initializeResult
+	raw, err := peer.CallContext(ctx, "initialize", initializeParams{
 		ProtocolVersion: protocolVersion,
 		ClientInfo:      implementation{Name: "molchuan", Title: "1molchuan-code", Version: version.Version},
 	})
 	if err != nil {
-		return fmt.Errorf("initialize: %w", err)
+		return init, fmt.Errorf("initialize: %w", err)
 	}
-	var init initializeResult
-	if err := json.Unmarshal(raw, &init); err != nil {
+	return init, json.Unmarshal(raw, &init)
+}
+
+func (c *conn) openSession(ctx context.Context) error {
+	init, err := initialize(ctx, c.peer)
+	if err != nil {
 		return err
 	}
 	var setup sessionSetup
+	var raw json.RawMessage
 	switch {
 	case c.spec.Resume != "" && init.AgentCapabilities.LoadSession:
 		c.loading.Store(true)
-		raw, err = c.peer.Call("session/load", loadSessionParams{SessionID: c.spec.Resume, Cwd: c.spec.Cwd, McpServers: []any{}})
+		raw, err = c.peer.CallContext(ctx, "session/load", loadSessionParams{SessionID: c.spec.Resume, Cwd: c.spec.Cwd, McpServers: []any{}})
 		c.loading.Store(false)
 		setup.SessionID = c.spec.Resume
 	default:
 		if c.spec.Resume != "" {
 			c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, "这个智能体不能恢复之前的对话，已开始新的对话"))
 		}
-		raw, err = c.peer.Call("session/new", newSessionParams{Cwd: c.spec.Cwd, McpServers: []any{}})
+		raw, err = c.peer.CallContext(ctx, "session/new", newSessionParams{Cwd: c.spec.Cwd, McpServers: []any{}})
 	}
 	if err != nil {
 		return fmt.Errorf("open session: %w", err)
@@ -197,97 +229,115 @@ func (c *conn) openSession() error {
 		setup.SessionID = c.spec.Resume
 	}
 	c.sessionID = setup.SessionID
+	c.updateConfig(setup.ConfigOptions, setup.Modes, setup.Models)
+	return c.apply(ctx, c.spec.Settings)
+}
+
+// learnConfig records what the agent offers and runs with; c.mu is held.
+func (c *conn) learnConfig(config []configOption, legacyModes *modeState, legacyModels *modelState) (driver.Catalog, driver.Selection) {
+	o := parseOffer(config, legacyModes, legacyModels)
+	c.modelConfig, c.modeConfig, c.booleans, c.values = o.modelConfig, o.modeConfig, o.booleans, o.selection.Options
+	if o.selection.Model != "" {
+		c.model = o.selection.Model
+	}
+	if o.selection.Mode != "" {
+		c.mode = o.selection.Mode
+	}
+	return o.catalog, o.selection
+}
+
+// updateConfig learns a new option set and reports it.
+func (c *conn) updateConfig(config []configOption, legacyModes *modeState, legacyModels *modelState) {
 	c.mu.Lock()
-	c.learnModes(setup.Modes)
-	c.learnModels(setup.ConfigOptions, setup.Models)
-	model, mode := c.options.Model, c.options.Mode
+	catalog, selection := c.learnConfig(config, legacyModes, legacyModels)
 	c.mu.Unlock()
-	if c.spec.Model != "" && c.spec.Model != model {
-		if err := c.selectModel(c.spec.Model); err != nil {
+	c.emit(catalog)
+	c.emit(selection)
+}
+
+// apply selects what s asks for and the agent does not run with yet: the
+// model first, since the options may depend on it, then options and mode.
+func (c *conn) apply(ctx context.Context, s driver.Settings) error {
+	c.mu.Lock()
+	model := c.model
+	c.mu.Unlock()
+	if s.Model != "" && s.Model != model {
+		if err := c.selectModel(ctx, s.Model); err != nil {
 			return err
 		}
 	}
-	if c.spec.Mode != "" && c.spec.Mode != mode {
-		if err := c.selectMode(c.spec.Mode); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// learnModes and learnModels record what the agent offers; c.mu is held.
-func (c *conn) learnModes(m *modeState) {
-	if m == nil {
-		return
-	}
-	c.options.Modes = nil
-	for _, mode := range m.AvailableModes {
-		c.options.Modes = append(c.options.Modes, &nodev1.AgentMode{Id: mode.ID, Title: mode.Name, Description: mode.Description})
-	}
-	c.options.Mode = m.CurrentModeID
-}
-
-func (c *conn) learnModels(config []configOption, legacy *modelState) {
-	for _, opt := range config {
-		if opt.Type != "select" || (opt.Category != "model" && opt.ID != "model") {
-			continue
-		}
-		c.modelConfig = opt.ID
-		c.options.Models = nil
-		var options []selectOption
-		json.Unmarshal(opt.Options, &options)
-		for _, o := range options {
-			for _, leaf := range append([]selectOption{o}, o.Options...) {
-				if leaf.Value != "" {
-					c.options.Models = append(c.options.Models, &nodev1.AgentModel{Id: leaf.Value, Title: leaf.Name, Description: leaf.Description})
-				}
+	for _, id := range slices.Sorted(maps.Keys(s.Options)) {
+		c.mu.Lock()
+		value, offered := c.values[id]
+		c.mu.Unlock()
+		if offered && value != s.Options[id] {
+			if err := c.setConfig(ctx, id, s.Options[id]); err != nil {
+				return err
 			}
 		}
-		json.Unmarshal(opt.CurrentValue, &c.options.Model)
-		return
 	}
-	if legacy != nil && c.modelConfig == "" {
-		c.options.Models = nil
-		for _, m := range legacy.AvailableModels {
-			c.options.Models = append(c.options.Models, &nodev1.AgentModel{Id: m.ModelID, Title: m.Name, Description: m.Description})
-		}
-		c.options.Model = legacy.CurrentModelID
-	}
-}
-
-func (c *conn) selectModel(model string) error {
-	var err error
-	if c.modelConfig != "" {
-		var raw json.RawMessage
-		raw, err = c.peer.Call("session/set_config_option", setConfigOptionParams{SessionID: c.sessionID, ConfigID: c.modelConfig, Value: model})
-		if err == nil {
-			var res configOptionUpdate
-			json.Unmarshal(raw, &res)
-			c.mu.Lock()
-			c.learnModels(res.ConfigOptions, nil)
-			c.mu.Unlock()
-		}
-	} else {
-		_, err = c.peer.Call("session/set_model", setModelParams{SessionID: c.sessionID, ModelID: model})
-		if err == nil {
-			c.mu.Lock()
-			c.options.Model = model
-			c.mu.Unlock()
-		}
-	}
-	if err != nil {
-		return fmt.Errorf("select model %s: %w", model, err)
+	c.mu.Lock()
+	mode := c.mode
+	c.mu.Unlock()
+	if s.Mode != "" && s.Mode != mode {
+		return c.selectMode(ctx, s.Mode)
 	}
 	return nil
 }
 
-func (c *conn) selectMode(mode string) error {
-	if _, err := c.peer.Call("session/set_mode", setModeParams{SessionID: c.sessionID, ModeID: mode}); err != nil {
+func (c *conn) selectModel(ctx context.Context, model string) error {
+	c.mu.Lock()
+	config := c.modelConfig
+	c.mu.Unlock()
+	if config != "" {
+		return c.setConfig(ctx, config, model)
+	}
+	if _, err := c.peer.CallContext(ctx, "session/set_model", setModelParams{SessionID: c.sessionID, ModelID: model}); err != nil {
+		return fmt.Errorf("select model %s: %w", model, err)
+	}
+	c.mu.Lock()
+	c.model = model
+	c.mu.Unlock()
+	c.emit(driver.Selection{Model: model})
+	return nil
+}
+
+func (c *conn) selectMode(ctx context.Context, mode string) error {
+	c.mu.Lock()
+	config := c.modeConfig
+	c.mu.Unlock()
+	if config != "" {
+		return c.setConfig(ctx, config, mode)
+	}
+	if _, err := c.peer.CallContext(ctx, "session/set_mode", setModeParams{SessionID: c.sessionID, ModeID: mode}); err != nil {
 		return fmt.Errorf("select mode %s: %w", mode, err)
 	}
 	c.mu.Lock()
-	c.options.Mode = mode
+	c.mode = mode
 	c.mu.Unlock()
+	c.emit(driver.Selection{Mode: mode})
+	return nil
+}
+
+// setConfig sets a config option and learns the option set the agent
+// answers with, which for a new model carries that model's options.
+func (c *conn) setConfig(ctx context.Context, id, value string) error {
+	c.mu.Lock()
+	boolean := c.booleans[id]
+	c.mu.Unlock()
+	params := setConfigOptionParams{SessionID: c.sessionID, ConfigID: id, Value: wireValue(boolean, value)}
+	if boolean {
+		params.Type = "boolean"
+	}
+	raw, err := c.peer.CallContext(ctx, "session/set_config_option", params)
+	if err != nil {
+		return fmt.Errorf("set %s to %s: %w", id, value, err)
+	}
+	var res configOptionUpdate
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return err
+	}
+	c.updateConfig(res.ConfigOptions, nil, nil)
 	return nil
 }
 
@@ -299,15 +349,21 @@ func (c *conn) Send(text string) error {
 		}
 		planID := "plan-" + ids.New()
 		c.planID.Store(&planID)
+		c.mu.Lock()
+		spent := c.cost
+		c.mu.Unlock()
 		raw, err := c.peer.Call("session/prompt", promptParams{SessionID: c.sessionID, Prompt: []textBlock{{Type: "text", Text: text}}})
 		c.endStream()
+		c.mu.Lock()
+		usage := driver.Usage{CostUSD: c.cost - spent}
+		c.mu.Unlock()
 		if err != nil {
-			c.emit(driver.TurnEnded{Err: err})
+			c.emit(driver.TurnEnded{Err: err, Usage: usage})
 			return
 		}
 		var res promptResult
 		json.Unmarshal(raw, &res)
-		c.emit(driver.TurnEnded{Err: stopError(res.StopReason)})
+		c.emit(driver.TurnEnded{Err: stopError(res.StopReason), Usage: usage})
 	})
 	return nil
 }
@@ -328,8 +384,12 @@ func stopError(reason string) error {
 }
 
 // Interrupt cancels the turn; ACP has the client settle the permission
-// requests still open as cancelled.
+// requests still open as cancelled. Before the session is open there is no
+// turn to cancel, so it ends the agent instead.
 func (c *conn) Interrupt() error {
+	if !c.opened() {
+		return c.p.Close()
+	}
 	c.mu.Lock()
 	pending := c.approvals
 	c.approvals = make(map[string]json.RawMessage)
@@ -342,26 +402,17 @@ func (c *conn) Interrupt() error {
 	return c.peer.Notify("session/cancel", sessionParams{SessionID: c.sessionID})
 }
 
-func (c *conn) SetModel(model string) error {
+func (c *conn) Apply(s driver.Settings) <-chan error {
+	done := make(chan error, 1)
 	c.goEmit(func() {
 		<-c.ready
-		if err := c.selectModel(model); err != nil {
-			c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_ERROR, err.Error()))
+		if c.readyErr != nil {
+			done <- c.readyErr
+			return
 		}
-		c.emitOptions()
+		done <- c.apply(context.Background(), s)
 	})
-	return nil
-}
-
-func (c *conn) SetMode(mode string) error {
-	c.goEmit(func() {
-		<-c.ready
-		if err := c.selectMode(mode); err != nil {
-			c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_ERROR, err.Error()))
-		}
-		c.emitOptions()
-	})
-	return nil
+	return done
 }
 
 func (c *conn) Close() error { return c.p.Close() }
@@ -381,13 +432,6 @@ func (c *conn) emit(ev driver.Event) { c.events <- ev }
 
 func (c *conn) emitItem(it *nodev1.Item) {
 	c.emit(driver.Upsert{Item: proto.Clone(it).(*nodev1.Item)})
-}
-
-func (c *conn) emitOptions() {
-	c.mu.Lock()
-	opts := c.options
-	c.mu.Unlock()
-	c.emit(opts)
 }
 
 // Request handles the agent asking the client. Only permission is handled;
@@ -463,18 +507,26 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 			return err
 		}
 		c.mu.Lock()
-		c.options.Mode = u.CurrentModeID
+		c.mode = u.CurrentModeID
 		c.mu.Unlock()
-		c.emitOptions()
+		c.emit(driver.Selection{Mode: u.CurrentModeID})
 	case "config_option_update":
 		var u configOptionUpdate
 		if err := json.Unmarshal(n.Update, &u); err != nil {
 			return err
 		}
-		c.mu.Lock()
-		c.learnModels(u.ConfigOptions, nil)
-		c.mu.Unlock()
-		c.emitOptions()
+		c.updateConfig(u.ConfigOptions, nil, nil)
+	case "usage_update":
+		var u usageUpdate
+		if err := json.Unmarshal(n.Update, &u); err != nil {
+			return err
+		}
+		if u.Cost != nil && u.Cost.Currency == "USD" {
+			c.mu.Lock()
+			c.cost = u.Cost.Amount
+			c.mu.Unlock()
+		}
+		c.emit(driver.Context{UsedTokens: u.Used, WindowTokens: u.Size})
 	}
 	return nil
 }

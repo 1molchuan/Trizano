@@ -1,0 +1,194 @@
+package codex
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+
+	"google.golang.org/protobuf/proto"
+
+	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+	"github.com/1molchuan/1molchuan-code/server/internal/version"
+	"github.com/1molchuan/1molchuan-code/server/node/driver/proc"
+	"github.com/1molchuan/1molchuan-code/server/node/driver/rpc"
+)
+
+// probed is what app-server tells about its catalog, the user's config and
+// login, without a thread.
+type probed struct {
+	models  []model
+	config  config
+	account accountResponse
+	collab  collaborationModeListResponse
+}
+
+func (d *Driver) Probe(ctx context.Context) (*nodev1.Agent, error) {
+	agent := d.Agent(ctx)
+	r, err := d.probe(ctx)
+	if err != nil {
+		return nil, err
+	}
+	proto.Merge(agent, catalog(r))
+	return agent, nil
+}
+
+func (d *Driver) probe(ctx context.Context) (*probed, error) {
+	dir, err := os.MkdirTemp("", "molchuan-probe-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	p, err := proc.Start(dir, d.Bin, "app-server")
+	if err != nil {
+		return nil, err
+	}
+	defer p.Close()
+	peer := rpc.New(p, p.Exited(), "")
+	go p.ReadLines(func(line []byte) error { return peer.Dispatch(line, refuser{peer}) })
+
+	if err := initialize(ctx, peer); err != nil {
+		return nil, err
+	}
+	var r probed
+	for cursor := (*string)(nil); ; {
+		var page modelListResponse
+		if err := callInto(ctx, peer, "model/list", modelListParams{IncludeHidden: true, Cursor: cursor}, &page); err != nil {
+			return nil, err
+		}
+		r.models = append(r.models, page.Data...)
+		if cursor = page.NextCursor; cursor == nil {
+			break
+		}
+	}
+	var cfg configReadResponse
+	if err := callInto(ctx, peer, "config/read", configReadParams{}, &cfg); err != nil {
+		return nil, err
+	}
+	r.config = cfg.Config
+	if err := callInto(ctx, peer, "account/read", struct{}{}, &r.account); err != nil {
+		return nil, err
+	}
+	if err := callInto(ctx, peer, "collaborationMode/list", struct{}{}, &r.collab); err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+func initialize(ctx context.Context, peer *rpc.Peer) error {
+	if _, err := peer.CallContext(ctx, "initialize", initializeParams{
+		ClientInfo:   clientInfo{Name: "molchuan", Title: "1molchuan-code", Version: version.Version},
+		Capabilities: capabilities{ExperimentalAPI: true, OptOutNotificationMethods: []string{"turn/diff/updated"}},
+	}); err != nil {
+		return fmt.Errorf("codex initialize: %w", err)
+	}
+	return peer.Notify("initialized", nil)
+}
+
+func callInto(ctx context.Context, peer *rpc.Peer, method string, params, out any) error {
+	raw, err := peer.CallContext(ctx, method, params)
+	if err != nil {
+		return fmt.Errorf("codex %s: %w", method, err)
+	}
+	return json.Unmarshal(raw, out)
+}
+
+// refuser ignores what app-server reports and declines what it asks.
+type refuser struct{ peer *rpc.Peer }
+
+func (r refuser) Notification(string, json.RawMessage) error { return nil }
+
+func (r refuser) Request(id json.RawMessage, method string, _ json.RawMessage) error {
+	return r.peer.ReplyError(id, rpc.MethodNotFound, "1molchuan-code does not handle "+method)
+}
+
+var effortTitles = map[string]string{
+	"none":    "None",
+	"minimal": "Minimal",
+	"low":     "Low",
+	"medium":  "Medium",
+	"high":    "High",
+	"xhigh":   "Extra high",
+	"max":     "Max",
+	"ultra":   "Ultra",
+}
+
+// catalog maps what app-server told to the agent's models and defaults, as
+// t3code's mapCodexModelCapabilities does. The modes are Agent's.
+func catalog(r *probed) *nodev1.Agent {
+	agent := &nodev1.Agent{}
+	for _, m := range r.models {
+		if m.IsDefault && agent.DefaultModel == "" {
+			agent.DefaultModel = m.ID
+		}
+	}
+	if r.config.Model != nil {
+		agent.DefaultModel = *r.config.Model
+	}
+	for _, m := range r.models {
+		agent.Models = append(agent.Models, catalogModel(m, r.config, m.ID == agent.DefaultModel))
+	}
+	for _, m := range r.collab.Data {
+		agent.SupportsPlan = agent.SupportsPlan || m.Mode == "plan"
+	}
+	if r.account.RequiresOpenaiAuth && string(r.account.Account) == "null" {
+		agent.Warning = "Codex 未登录：在终端运行 codex login"
+	}
+	return agent
+}
+
+// catalogModel maps a model. config.toml's effort is the default model's,
+// which Codex runs with it; its service tier is every model's.
+func catalogModel(m model, cfg config, isDefault bool) *nodev1.AgentModel {
+	out := &nodev1.AgentModel{Id: m.ID, Title: m.DisplayName, Description: m.Description, Hidden: m.Hidden}
+	if m.Upgrade != nil {
+		out.Upgrade = *m.Upgrade
+	}
+	if len(m.SupportedReasoningEfforts) > 0 {
+		effort := &nodev1.AgentOption{
+			Id: optEffort, Title: "思考力度", Role: nodev1.OptionRole_OPTION_ROLE_REASONING, DefaultValue: m.DefaultReasoningEffort,
+		}
+		for _, e := range m.SupportedReasoningEfforts {
+			effort.Choices = append(effort.Choices, &nodev1.OptionChoice{Id: e.ReasoningEffort, Title: effortTitles[e.ReasoningEffort], Description: e.Description})
+		}
+		if isDefault && cfg.ModelReasoningEffort != nil && hasChoice(effort, *cfg.ModelReasoningEffort) {
+			effort.DefaultValue = *cfg.ModelReasoningEffort
+		}
+		out.Options = append(out.Options, effort)
+	}
+	if len(m.ServiceTiers) > 0 {
+		tier := &nodev1.AgentOption{
+			Id: optServiceTier, Title: "速度", Role: nodev1.OptionRole_OPTION_ROLE_SPEED, DefaultValue: standardTier,
+			Choices: []*nodev1.OptionChoice{{Id: standardTier, Title: "Standard"}},
+		}
+		for _, t := range m.ServiceTiers {
+			tier.Choices = append(tier.Choices, &nodev1.OptionChoice{Id: t.ID, Title: t.Name, Description: t.Description})
+		}
+		for _, id := range []*string{m.DefaultServiceTier, configuredTier(cfg)} {
+			if id != nil && hasChoice(tier, *id) {
+				tier.DefaultValue = *id
+			}
+		}
+		out.Options = append(out.Options, tier)
+	}
+	return out
+}
+
+// configuredTier is config's service_tier, where "fast" is the legacy name
+// of "priority".
+func configuredTier(cfg config) *string {
+	if cfg.ServiceTier != nil && *cfg.ServiceTier == "fast" {
+		priority := "priority"
+		return &priority
+	}
+	return cfg.ServiceTier
+}
+
+func hasChoice(opt *nodev1.AgentOption, id string) bool {
+	for _, c := range opt.Choices {
+		if c.Id == id {
+			return true
+		}
+	}
+	return false
+}

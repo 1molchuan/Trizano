@@ -1,0 +1,143 @@
+package claude
+
+import (
+	"slices"
+	"strings"
+
+	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+)
+
+// Option ids, see Session.options.
+const (
+	optEffort    = "effort"
+	optFast      = "fast"
+	optUltracode = "ultracode"
+	optThinking  = "thinking"
+)
+
+var effortTitles = map[string]string{
+	"low":    "Low",
+	"medium": "Medium",
+	"high":   "High",
+	"xhigh":  "Extra high",
+	"max":    "Max",
+}
+
+// catalog maps what initialize and get_settings report to the models and
+// modes a session may choose.
+func catalog(init *initializeResponse, s *settingsResponse) *nodev1.Agent {
+	agent := &nodev1.Agent{
+		DefaultModel: "default",
+		DefaultMode:  "default",
+		SupportsPlan: true,
+		// set_model asks the server about ids the CLI does not list.
+		CustomModels: true,
+	}
+	auto := false
+	for _, m := range init.Models {
+		agent.Models = append(agent.Models, agentModel(m, s))
+		auto = auto || m.SupportsAutoMode
+	}
+	agent.Modes = modes(auto)
+	return agent
+}
+
+func agentModel(m modelInfo, s *settingsResponse) *nodev1.AgentModel {
+	model := &nodev1.AgentModel{Id: m.Value, Title: m.DisplayName, Description: m.Description}
+	if m.ResolvedModel != m.Value {
+		model.Resolved = m.ResolvedModel
+	}
+	if m.Value == "default" {
+		model.Title = "Default · " + prettyModel(m.ResolvedModel)
+	}
+	if m.SupportsEffort {
+		model.Options = append(model.Options, effortOption(m, s))
+	}
+	if m.SupportsFastMode {
+		model.Options = append(model.Options, &nodev1.AgentOption{
+			Id:           optFast,
+			Title:        "Fast",
+			Description:  "更快的输出速度",
+			Role:         nodev1.OptionRole_OPTION_ROLE_SPEED,
+			DefaultValue: boolValue(s.Effective.FastMode),
+		})
+	}
+	if slices.Contains(m.SupportedEffortLevels, "xhigh") {
+		model.Options = append(model.Options, &nodev1.AgentOption{
+			Id:           optUltracode,
+			Title:        "Ultracode",
+			Description:  "xhigh 力度 + 多智能体工作流编排",
+			DefaultValue: "false",
+		})
+	}
+	if m.SupportsThinkingOff {
+		model.Options = append(model.Options, &nodev1.AgentOption{
+			Id:           optThinking,
+			Title:        "扩展思考",
+			Role:         nodev1.OptionRole_OPTION_ROLE_THINKING,
+			DefaultValue: "true",
+			Restarts:     true,
+		})
+	}
+	return model
+}
+
+// effortOption offers the model's effort levels. Its default is the one the
+// person's settings give, or "default" that sends none when they give none.
+func effortOption(m modelInfo, s *settingsResponse) *nodev1.AgentOption {
+	opt := &nodev1.AgentOption{Id: optEffort, Title: "思考力度", Role: nodev1.OptionRole_OPTION_ROLE_REASONING}
+	for _, level := range m.SupportedEffortLevels {
+		opt.Choices = append(opt.Choices, &nodev1.OptionChoice{Id: level, Title: effortTitles[level]})
+	}
+	configured := []string{
+		s.Effective.ModelSettings[m.Value].EffortLevel,
+		s.Effective.ModelSettings[m.ResolvedModel].EffortLevel,
+		s.Effective.EffortLevel,
+	}
+	for _, level := range configured {
+		if slices.Contains(m.SupportedEffortLevels, level) {
+			opt.DefaultValue = level
+			return opt
+		}
+	}
+	opt.Choices = append(opt.Choices, &nodev1.OptionChoice{Id: "default", Title: "Default", Description: "跟随 Claude Code 设置"})
+	opt.DefaultValue = "default"
+	return opt
+}
+
+// modes are Claude's permission modes but plan, which is Session.plan.
+// auto needs a model that supports it.
+func modes(auto bool) []*nodev1.AgentMode {
+	out := []*nodev1.AgentMode{
+		{Id: "default", Title: "逐项询问", Description: "改文件和执行命令前询问", Level: nodev1.ModeLevel_MODE_LEVEL_ASK},
+		{Id: "acceptEdits", Title: "自动接受编辑", Description: "直接改文件，执行命令前询问", Level: nodev1.ModeLevel_MODE_LEVEL_ACCEPT_EDITS},
+	}
+	if auto {
+		out = append(out, &nodev1.AgentMode{Id: "auto", Title: "自动审批", Description: "由分类器判断是否放行", Level: nodev1.ModeLevel_MODE_LEVEL_AUTO})
+	}
+	return append(out,
+		&nodev1.AgentMode{Id: "dontAsk", Title: "不询问（未授权即拒绝）", Description: "没有预先允许的操作一律拒绝", Level: nodev1.ModeLevel_MODE_LEVEL_READ_ONLY},
+		&nodev1.AgentMode{Id: "bypassPermissions", Title: "完全放行", Description: "不再询问", Level: nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS},
+	)
+}
+
+// prettyModel names a model id as Claude's own picker does:
+// claude-opus-5-5 is Opus 5.5, claude-haiku-4-5-20251001 is Haiku 4.5.
+func prettyModel(id string) string {
+	name, ok := strings.CutPrefix(strings.TrimSuffix(id, "[1m]"), "claude-")
+	if !ok {
+		return id
+	}
+	parts := strings.Split(name, "-")
+	if last := parts[len(parts)-1]; len(parts) > 2 && len(last) == 8 {
+		parts = parts[:len(parts)-1] // a release date
+	}
+	return strings.ToUpper(parts[0][:1]) + parts[0][1:] + " " + strings.Join(parts[1:], ".")
+}
+
+func boolValue(b bool) string {
+	if b {
+		return "true"
+	}
+	return "false"
+}

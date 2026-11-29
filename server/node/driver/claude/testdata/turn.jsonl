@@ -1,4 +1,5 @@
 {"type":"system","subtype":"init","cwd":"/work","session_id":"sess-1","model":"claude-haiku","permissionMode":"default"}
+{"type":"system","subtype":"ui_invalidate","event":"ui.render","prompts_screened":0,"session_id":"sess-1","uuid":"u-1"}
 {"type":"stream_event","session_id":"sess-1","parent_tool_use_id":null,"event":{"type":"message_start","message":{"id":"msg_1"}}}
 {"type":"stream_event","session_id":"sess-1","parent_tool_use_id":null,"event":{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}}
 {"type":"stream_event","session_id":"sess-1","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"List the "}}}
@@ -15,6 +16,8 @@
 {"type":"control_request","request_id":"req_1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls","description":"List files"},"permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"ls"}],"behavior":"allow","destination":"session"}],"tool_use_id":"toolu_1"}}
 {"type":"user","session_id":"sess-1","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"file.txt","is_error":false}]}}
 {"type":"assistant","session_id":"sess-1","parent_tool_use_id":"toolu_9","message":{"id":"msg_sub","role":"assistant","content":[{"type":"text","text":"subagent text is not shown"}]}}
-{"type":"result","subtype":"success","is_error":false,"result":"Listing.","session_id":"sess-1"}
+{"type":"result","subtype":"success","is_error":false,"result":"Listing.","session_id":"sess-1","usage":{"input_tokens":3,"cache_creation_input_tokens":100,"cache_read_input_tokens":2000,"output_tokens":40},"total_cost_usd":0.25}
 {"type":"assistant","session_id":"sess-1","parent_tool_use_id":null,"message":{"id":"msg_2","role":"assistant","content":[{"type":"text","text":"Not logged in · Please run /login"}]},"error":"authentication_failed","is_api_error_message":true}
 {"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login","session_id":"sess-1"}
+{"type":"system","subtype":"status","status":null,"permissionMode":"default","session_id":"sess-1"}
+{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["API Error: 500 upstream failed","Retries exhausted"],"session_id":"sess-1","total_cost_usd":0.25}

@@ -39,6 +39,22 @@ message Session {
   bool attention = 10;
   google.protobuf.Timestamp create_time = 11;
   google.protobuf.Timestamp update_time = 12;
+  // Values of AgentOption by id. Options not set run with their default_value.
+  map<string, string> options = 13;
+  // The agent plans first and changes nothing until the plan is accepted.
+  // Only for agents with supports_plan.
+  bool plan = 14;
+  // The concrete model the agent says it runs, e.g. "claude-opus-5-5". Empty until it told.
+  string resolved_model = 15;
+  ContextUsage context = 16;
+}
+
+message ContextUsage {
+  int64 used_tokens = 1;
+  // 0 when unknown.
+  int64 window_tokens = 2;
+  // Spent in this session so far, in US dollars; 0 when unknown.
+  double cost_usd = 3;
 }
 
 enum SessionState {
@@ -64,6 +80,10 @@ message CreateSessionRequest {
   string mode = 4;
   // First message. The session starts idle when empty.
   string text = 5;
+  // AgentOption values by id; options not set run with their default_value.
+  map<string, string> options = 6;
+  // Ignored unless the agent supports_plan.
+  bool plan = 7;
 }
 
 message CreateSessionResponse {
@@ -117,6 +137,9 @@ message UpdateSessionRequest {
   optional string title = 2;
   optional string model = 3;
   optional string mode = 4;
+  // Sets each option; an empty value clears it back to the default.
+  map<string, string> options = 5;
+  optional bool plan = 6;
 }
 
 message UpdateSessionResponse {

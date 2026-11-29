@@ -33,7 +33,12 @@ type initializeParams struct {
 
 type initializeResult struct {
 	AgentCapabilities struct {
-		LoadSession bool `json:"loadSession"`
+		LoadSession         bool `json:"loadSession"`
+		SessionCapabilities struct {
+			// Present when the agent takes session/delete or session/close.
+			Delete *struct{} `json:"delete"`
+			Close  *struct{} `json:"close"`
+		} `json:"sessionCapabilities"`
 	} `json:"agentCapabilities"`
 }
 
@@ -76,10 +81,12 @@ type modelState struct {
 }
 
 type configOption struct {
-	ID           string          `json:"id"`
-	Name         string          `json:"name"`
-	Category     string          `json:"category"`
-	Type         string          `json:"type"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Category    string `json:"category"`
+	Type        string `json:"type"`
+	// CurrentValue is a string for a select, a bool for a boolean.
 	CurrentValue json.RawMessage `json:"currentValue"`
 	// Options is a list of selectOption, or of groups holding them.
 	Options json.RawMessage `json:"options"`
@@ -124,7 +131,9 @@ type setModelParams struct {
 type setConfigOptionParams struct {
 	SessionID string `json:"sessionId"`
 	ConfigID  string `json:"configId"`
-	Value     string `json:"value"`
+	// Type is "boolean" for a boolean option, whose Value is a bool.
+	Type  string `json:"type,omitempty"`
+	Value any    `json:"value"`
 }
 
 type sessionNotification struct {
@@ -166,6 +175,16 @@ type planUpdate struct {
 
 type modeUpdate struct {
 	CurrentModeID string `json:"currentModeId"`
+}
+
+type usageUpdate struct {
+	Used int64 `json:"used"`
+	Size int64 `json:"size"`
+	// Cost is what the session has cost so far.
+	Cost *struct {
+		Amount   float64 `json:"amount"`
+		Currency string  `json:"currency"`
+	} `json:"cost"`
 }
 
 type configOptionUpdate struct {

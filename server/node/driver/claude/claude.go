@@ -4,6 +4,7 @@ package claude
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,27 +29,11 @@ func New() *Driver { return &Driver{Bin: "claude"} }
 
 func (d *Driver) Interactive() []string { return []string{d.Bin} }
 
-var (
-	models = []*nodev1.AgentModel{
-		{Id: "default", Title: "默认模型", Description: "Claude Code 当前的默认模型"},
-		{Id: "opus", Title: "Opus"},
-		{Id: "sonnet", Title: "Sonnet"},
-		{Id: "haiku", Title: "Haiku"},
-	}
-	modes = []*nodev1.AgentMode{
-		{Id: "default", Title: "逐项询问", Description: "改文件和执行命令前询问"},
-		{Id: "acceptEdits", Title: "自动改文件", Description: "直接改文件，执行命令前询问"},
-		{Id: "plan", Title: "计划", Description: "只读分析，先给出计划"},
-		{Id: "bypassPermissions", Title: "完全放行", Description: "不再询问"},
-	}
-)
-
+// Agent leaves models and modes to Probe.
 func (d *Driver) Agent(ctx context.Context) *nodev1.Agent {
 	agent := &nodev1.Agent{
 		Id:           "claude",
 		Title:        "Claude Code",
-		Models:       models,
-		Modes:        modes,
 		DefaultModel: "default",
 		DefaultMode:  "default",
 	}
@@ -62,31 +47,85 @@ func (d *Driver) Agent(ctx context.Context) *nodev1.Agent {
 }
 
 func (d *Driver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, error) {
-	args := []string{
-		"--output-format", "stream-json",
-		"--verbose",
-		"--input-format", "stream-json",
-		"--permission-prompt-tool=stdio",
-		"--include-partial-messages",
-		"--permission-mode", spec.Mode,
+	session := spec.Resume
+	if session == "" {
+		session = newUUID()
 	}
-	if spec.Model != "default" {
-		args = append(args, "--model", spec.Model)
-	}
-	if spec.Resume != "" {
-		args = append(args, "--resume", spec.Resume)
-	}
-	p, err := proc.Start(spec.Cwd, d.Bin, args...)
+	p, err := proc.Start(spec.Cwd, d.Bin, args(spec, session)...)
 	if err != nil {
 		return nil, err
 	}
-	c := newConn(p)
-	if err := c.control(map[string]any{"subtype": "initialize", "hooks": nil}); err != nil {
+	c := newConn(p, spec.Settings)
+	c.emit(driver.Handle{Value: session})
+	if err := c.initialize(); err != nil {
 		p.Close()
 		return nil, err
 	}
 	go c.run()
 	return c, nil
+}
+
+// args is the command line of a conversation; session is its id, new or
+// the one spec.Resume continues.
+func args(spec driver.Spec, session string) []string {
+	s := spec.Settings
+	out := []string{
+		"--output-format", "stream-json",
+		"--verbose",
+		"--input-format", "stream-json",
+		"--permission-prompt-tool=stdio",
+		"--include-partial-messages",
+		// -p hides thinking unless a display is asked for.
+		"--thinking-display", "summarized",
+		// Lets the conversation switch to bypassPermissions later.
+		"--allow-dangerously-skip-permissions",
+		"--model", s.Model,
+	}
+	if effort := s.Options[optEffort]; effort != "" && effort != "default" {
+		out = append(out, "--effort", effort)
+	}
+	if fast, ok := s.Options[optFast]; ok {
+		out = append(out, "--fast-mode", onOff(fast == "true"))
+	}
+	out = append(out, "--permission-mode", permissionMode(s))
+	if thinkingOff(s) {
+		out = append(out, "--thinking", "disabled")
+	}
+	if spec.Resume != "" {
+		return append(out, "--resume", session)
+	}
+	return append(out, "--session-id", session)
+}
+
+// permissionMode is the CLI's mode for s: plan is a mode there.
+func permissionMode(s driver.Settings) string {
+	if s.Plan {
+		return "plan"
+	}
+	return s.Mode
+}
+
+func onOff(on bool) string {
+	if on {
+		return "on"
+	}
+	return "off"
+}
+
+func newUUID() string {
+	var b [16]byte
+	rand.Read(b[:])
+	b[6] = b[6]&0x0f | 0x40 // version 4
+	b[8] = b[8]&0x3f | 0x80 // RFC 4122 variant
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
+// process is what a conn needs of proc.Process.
+type process interface {
+	WriteJSON(v any) error
+	ReadLines(fn func(line []byte) error) error
+	Wait() error
+	Close() error
 }
 
 type pendingPermission struct {
@@ -96,29 +135,45 @@ type pendingPermission struct {
 }
 
 type conn struct {
-	p      *proc.Process
+	p      process
 	events chan driver.Event
 	err    error
+	exited chan struct{}
 	nextID atomic.Int64
 
 	mu      sync.Mutex
 	pending map[string]pendingPermission
+	// Called on the run goroutine with the response to the request of that id.
+	waiters map[string]func(*controlResponse)
+	// What the CLI runs with as far as this conn knows.
+	settings driver.Settings
+
+	// Send holds messages until the CLI is set up, so the first turn runs
+	// with the settings.
+	sendMu sync.Mutex
+	ready  bool
+	held   []string
 
 	// Owned by the run goroutine.
-	msgID  string
-	blocks map[int]string      // stream block index → item id
-	queued map[string][]string // message id + block type → streamed item ids awaiting the final block
-	tools  map[string]*nodev1.Item
+	msgID       string
+	blocks      map[int]string      // stream block index → item id
+	queued      map[string][]string // message id + block type → streamed item ids awaiting the final block
+	tools       map[string]*nodev1.Item
+	cost        float64 // the CLI's running total of the conversation's cost
+	fastWarning string  // the fast mode warning shown last
 }
 
-func newConn(p *proc.Process) *conn {
+func newConn(p process, s driver.Settings) *conn {
 	return &conn{
-		p:       p,
-		events:  make(chan driver.Event, 256),
-		pending: make(map[string]pendingPermission),
-		blocks:  make(map[int]string),
-		queued:  make(map[string][]string),
-		tools:   make(map[string]*nodev1.Item),
+		p:        p,
+		events:   make(chan driver.Event, 256),
+		exited:   make(chan struct{}),
+		pending:  make(map[string]pendingPermission),
+		waiters:  make(map[string]func(*controlResponse)),
+		settings: s,
+		blocks:   make(map[int]string),
+		queued:   make(map[string][]string),
+		tools:    make(map[string]*nodev1.Item),
 	}
 }
 
@@ -131,26 +186,40 @@ func (c *conn) run() {
 		c.p.Close()
 	}
 	c.err = errors.Join(readErr, c.p.Wait())
+	close(c.exited)
 	close(c.events)
 }
 
 func (c *conn) Send(text string) error {
+	c.sendMu.Lock()
+	defer c.sendMu.Unlock()
+	if !c.ready {
+		c.held = append(c.held, text)
+		return nil
+	}
+	return c.send(text)
+}
+
+func (c *conn) send(text string) error {
 	return c.p.WriteJSON(userInput{
 		Type:    "user",
 		Message: userMessage{Role: "user", Content: text},
 	})
 }
 
+// release sends the messages Send held; it runs once the CLI is set up.
+func (c *conn) release() {
+	c.sendMu.Lock()
+	defer c.sendMu.Unlock()
+	c.ready = true
+	for _, text := range c.held {
+		c.send(text)
+	}
+	c.held = nil
+}
+
 func (c *conn) Interrupt() error {
-	return c.control(map[string]any{"subtype": "interrupt"})
-}
-
-func (c *conn) SetModel(model string) error {
-	return c.control(map[string]any{"subtype": "set_model", "model": model})
-}
-
-func (c *conn) SetMode(mode string) error {
-	return c.control(map[string]any{"subtype": "set_permission_mode", "mode": mode})
+	return c.control(map[string]any{"subtype": "interrupt"}, c.report)
 }
 
 func (c *conn) Close() error { return c.p.Close() }
@@ -185,12 +254,45 @@ func (c *conn) Answer(prompt *nodev1.Item, option, text string) error {
 	return c.respond(requestID, decision)
 }
 
-func (c *conn) control(request any) error {
-	return c.p.WriteJSON(outgoingControlRequest{
-		Type:      "control_request",
-		RequestID: fmt.Sprintf("molchuan-%d", c.nextID.Add(1)),
-		Request:   request,
+// control sends a control request. then, when not nil, gets its response.
+func (c *conn) control(request any, then func(*controlResponse)) error {
+	id := fmt.Sprintf("molchuan-%d", c.nextID.Add(1))
+	if then != nil {
+		c.mu.Lock()
+		c.waiters[id] = then
+		c.mu.Unlock()
+	}
+	return c.p.WriteJSON(outgoingControlRequest{Type: "control_request", RequestID: id, Request: request})
+}
+
+// call sends a control request and waits for its response. then gets a
+// successful response on the run goroutine before call returns.
+func (c *conn) call(request any, then func(json.RawMessage)) error {
+	done := make(chan error, 1)
+	err := c.control(request, func(r *controlResponse) {
+		if r.Subtype == "error" {
+			done <- errors.New(r.Error)
+			return
+		}
+		then(r.Response)
+		done <- nil
 	})
+	if err != nil {
+		return err
+	}
+	select {
+	case err := <-done:
+		return err
+	case <-c.exited:
+		return errors.New("claude 已退出")
+	}
+}
+
+// report shows why the CLI refused a request nobody waits for.
+func (c *conn) report(r *controlResponse) {
+	if r.Subtype == "error" {
+		c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_ERROR, r.Error))
+	}
 }
 
 func (c *conn) respond(requestID string, response any) error {
@@ -215,42 +317,128 @@ func (c *conn) handle(line []byte) error {
 	}
 	switch m.Type {
 	case "system":
-		c.system(&m)
+		c.system(&m, line)
 	case "stream_event":
 		if m.ParentToolUseID == nil {
-			c.streamEvent(m.Event)
+			c.streamEvent(m.streamEvent())
 		}
 	case "assistant":
-		if m.ParentToolUseID == nil {
-			c.assistant(m.Message)
+		// An API error's text is the result's error too.
+		if m.ParentToolUseID == nil && !m.IsAPIErrorMessage {
+			c.assistant(m.api())
 		}
 	case "user":
-		c.toolResults(m.Message)
+		c.toolResults(m.api())
 	case "result":
-		var err error
-		if m.IsError {
-			err = errors.New(firstNonEmpty(m.Result, m.Subtype))
-		}
-		c.emit(driver.TurnEnded{Err: err})
+		c.result(&m)
 	case "control_request":
 		return c.controlRequest(m.RequestID, m.Request)
 	case "control_cancel_request":
 		c.cancelRequest(m.RequestID)
 	case "control_response":
-		if m.Response.Subtype == "error" {
-			c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_ERROR, m.Response.Error))
+		c.mu.Lock()
+		then, ok := c.waiters[m.Response.RequestID]
+		delete(c.waiters, m.Response.RequestID)
+		c.mu.Unlock()
+		if ok {
+			then(m.Response)
 		}
 	}
 	return nil
 }
 
-func (c *conn) system(m *message) {
+func (c *conn) system(m *message, line []byte) {
 	switch m.Subtype {
 	case "init":
 		c.emit(driver.Handle{Value: m.SessionID})
+		c.permissionModeIs(m.PermissionMode, m.Model)
+		c.checkFast(m.FastModeState, m.FastModeDisabledReason)
+	case "status":
+		if m.PermissionMode != "" {
+			c.permissionModeIs(m.PermissionMode, "")
+		}
 	case "compact_boundary":
 		c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_INFO, "上下文已压缩"))
+	case "api_retry":
+		var r apiRetry
+		json.Unmarshal(line, &r)
+		c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING,
+			fmt.Sprintf("API 请求失败（%s），正在重试 %d/%d", r.Error, r.Attempt, r.MaxRetries)))
+	case "informational":
+		var info informational
+		json.Unmarshal(line, &info)
+		level := nodev1.NoticeLevel_NOTICE_LEVEL_INFO
+		if info.Level == "warning" {
+			level = nodev1.NoticeLevel_NOTICE_LEVEL_WARNING
+		}
+		c.emitItem(notice(level, info.Content))
+	case "permission_denied":
+		var denied permissionDenied
+		json.Unmarshal(line, &denied)
+		it := c.tools[denied.ToolUseID]
+		if call := it.GetTool(); call != nil {
+			call.Status = nodev1.ToolStatus_TOOL_STATUS_FAILED
+			call.Output = firstNonEmpty(denied.DecisionReason, denied.Message)
+			c.emitItem(it)
+		}
 	}
+}
+
+// permissionModeIs reports the mode the CLI says it runs in, and the model
+// when it tells.
+func (c *conn) permissionModeIs(mode, resolvedModel string) {
+	plan := mode == "plan"
+	sel := driver.Selection{ResolvedModel: resolvedModel, Plan: &plan}
+	c.mu.Lock()
+	c.settings.Plan = plan
+	if !plan {
+		sel.Mode = mode
+		c.settings.Mode = mode
+	}
+	c.mu.Unlock()
+	c.emit(sel)
+}
+
+// checkFast warns once per reason when fast mode is asked for but off.
+func (c *conn) checkFast(state, reason string) {
+	warning := ""
+	if c.current().Options[optFast] == "true" && state != "" && state != "on" {
+		warning = "Fast 未生效：" + firstNonEmpty(reason, state)
+	}
+	if warning != "" && warning != c.fastWarning {
+		c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, warning))
+	}
+	c.fastWarning = warning
+}
+
+func (c *conn) result(m *message) {
+	var err error
+	if m.IsError {
+		err = errors.New(firstNonEmpty(strings.Join(m.Errors, "\n"), m.Result, m.Subtype))
+	}
+	// total_cost_usd is the conversation's so far, the turn's is the growth.
+	// Zero is unknown; a smaller total follows a /clear.
+	var cost float64
+	if m.TotalCostUSD > 0 {
+		cost = max(m.TotalCostUSD-c.cost, 0)
+		c.cost = m.TotalCostUSD
+	}
+	u := m.Usage
+	c.emit(driver.TurnEnded{Err: err, Usage: driver.Usage{
+		InputTokens:  u.InputTokens + u.CacheCreationInputTokens + u.CacheReadInputTokens,
+		OutputTokens: u.OutputTokens,
+		CostUSD:      cost,
+	}})
+	// The summary answers from the last response, without calling the API.
+	c.control(map[string]any{"subtype": "get_context_usage", "detail": "summary"}, func(r *controlResponse) {
+		var usage struct {
+			TotalTokens int64 `json:"totalTokens"`
+			MaxTokens   int64 `json:"maxTokens"`
+		}
+		if r.Subtype == "success" && json.Unmarshal(r.Response, &usage) == nil {
+			c.emit(driver.Context{UsedTokens: usage.TotalTokens, WindowTokens: usage.MaxTokens})
+		}
+	})
 }
 
 func (c *conn) streamEvent(ev *streamEvent) {

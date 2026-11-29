@@ -3,20 +3,17 @@
 package codex
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
-	"sync/atomic"
+	"time"
 
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/structpb"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
-	"github.com/1molchuan/1molchuan-code/server/internal/ids"
-	"github.com/1molchuan/1molchuan-code/server/internal/version"
 	"github.com/1molchuan/1molchuan-code/server/node/driver"
 	"github.com/1molchuan/1molchuan-code/server/node/driver/proc"
 	"github.com/1molchuan/1molchuan-code/server/node/driver/rpc"
@@ -30,25 +27,6 @@ type Driver struct {
 func New() *Driver { return &Driver{Bin: "codex"} }
 
 func (d *Driver) Interactive() []string { return []string{d.Bin} }
-
-// policy is what a mode lets Codex do without asking.
-type policy struct {
-	approval    string
-	sandbox     string
-	sandboxTurn map[string]any
-}
-
-var policies = map[string]policy{
-	"default":     {"on-request", "workspace-write", map[string]any{"type": "workspaceWrite"}},
-	"read-only":   {"on-request", "read-only", map[string]any{"type": "readOnly"}},
-	"full-access": {"never", "danger-full-access", map[string]any{"type": "dangerFullAccess"}},
-}
-
-var modes = []*nodev1.AgentMode{
-	{Id: "default", Title: "沙箱内自动", Description: "在工作区沙箱内执行，越界时询问"},
-	{Id: "read-only", Title: "只读", Description: "只读沙箱，写操作前询问"},
-	{Id: "full-access", Title: "完全放行", Description: "无沙箱，不再询问"},
-}
 
 func (d *Driver) Agent(ctx context.Context) *nodev1.Agent {
 	agent := &nodev1.Agent{Id: "codex", Title: "Codex", Modes: modes, DefaultMode: "default"}
@@ -66,15 +44,24 @@ func (d *Driver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, erro
 	if err != nil {
 		return nil, err
 	}
-	c := newConn(p, p.Exited(), spec)
-	c.p = p
-	go c.run()
-	c.goEmit(c.handshake)
-	return c, nil
+	return start(p, spec), nil
+}
+
+// handshakeTimeout bounds initialize and thread/start, which hang when
+// app-server cannot reach its backend.
+var handshakeTimeout = 60 * time.Second
+
+// process is the part of proc.Process a conn uses.
+type process interface {
+	rpc.Writer
+	ReadLines(fn func(line []byte) error) error
+	Wait() error
+	Exited() <-chan struct{}
+	Close() error
 }
 
 type conn struct {
-	p      *proc.Process
+	p      process
 	peer   *rpc.Peer
 	spec   driver.Spec
 	events chan driver.Event
@@ -84,31 +71,48 @@ type conn struct {
 	// events only after they are done.
 	emitters sync.WaitGroup
 
-	ready     chan struct{}
-	readyErr  error
-	failed    atomic.Pointer[error]
-	threadID  string // written before ready is closed
-	mu        sync.Mutex
-	approvals map[string]json.RawMessage // prompt item id → JSON-RPC request id
-	turnID    string
-	model     string
-	mode      string
+	ready    chan struct{}
+	readyErr error
+	// Written before ready is closed.
+	threadID    string
+	threadModel string // what thread/start chose when the settings name no model
+	summary     string
+
+	mu       sync.Mutex
+	settings driver.Settings
+	pending  map[string]pending // prompt item id → request
+	turnID   string
 
 	// Owned by the run goroutine.
-	items map[string]*nodev1.Item
+	items   map[string]*nodev1.Item
+	usage   tokenUsage // of the last model call in this turn
+	failure string     // the error Codex reported for this turn, given up on
 }
 
-func newConn(w rpc.Writer, exited <-chan struct{}, spec driver.Spec) *conn {
+// pending is a request of Codex that waits for the person.
+type pending struct {
+	request json.RawMessage
+	reply   func(prompt *nodev1.Prompt, option string) any
+}
+
+func newConn(p process, spec driver.Spec) *conn {
 	return &conn{
-		peer:      rpc.New(w, exited, ""),
-		spec:      spec,
-		events:    make(chan driver.Event, 256),
-		ready:     make(chan struct{}),
-		approvals: make(map[string]json.RawMessage),
-		model:     spec.Model,
-		mode:      spec.Mode,
-		items:     make(map[string]*nodev1.Item),
+		p:        p,
+		peer:     rpc.New(p, p.Exited(), ""),
+		spec:     spec,
+		events:   make(chan driver.Event, 256),
+		ready:    make(chan struct{}),
+		settings: spec.Settings,
+		pending:  make(map[string]pending),
+		items:    make(map[string]*nodev1.Item),
 	}
+}
+
+func start(p process, spec driver.Spec) *conn {
+	c := newConn(p, spec)
+	go c.run()
+	c.goEmit(c.handshake)
+	return c
 }
 
 func (c *conn) Events() <-chan driver.Event { return c.events }
@@ -121,11 +125,7 @@ func (c *conn) run() {
 	}
 	waitErr := c.p.Wait()
 	c.emitters.Wait()
-	var handshakeErr error
-	if e := c.failed.Load(); e != nil {
-		handshakeErr = *e
-	}
-	c.err = errors.Join(handshakeErr, readErr, waitErr)
+	c.err = errors.Join(c.readyErr, readErr, waitErr)
 	close(c.events)
 }
 
@@ -139,9 +139,10 @@ func (c *conn) goEmit(f func()) {
 }
 
 func (c *conn) handshake() {
-	err := c.startThread()
+	ctx, cancel := context.WithTimeout(context.Background(), handshakeTimeout)
+	defer cancel()
+	res, err := c.startThread(ctx)
 	if err != nil {
-		c.failed.Store(&err)
 		c.readyErr = err
 		close(c.ready)
 		c.p.Close()
@@ -149,42 +150,58 @@ func (c *conn) handshake() {
 	}
 	close(c.ready)
 	c.emit(driver.Handle{Value: c.threadID})
+	c.emit(c.selection(res))
 }
 
-func (c *conn) startThread() error {
-	if _, err := c.call("initialize", initializeParams{
-		ClientInfo: clientInfo{Name: "molchuan", Title: "1molchuan-code", Version: version.Version},
-	}); err != nil {
-		return fmt.Errorf("codex initialize: %w", err)
+func (c *conn) startThread(ctx context.Context) (*threadResponse, error) {
+	if err := initialize(ctx, c.peer); err != nil {
+		return nil, err
 	}
-	if err := c.peer.Notify("initialized", nil); err != nil {
-		return err
+	var cfg configReadResponse
+	if err := callInto(ctx, c.peer, "config/read", configReadParams{}, &cfg); err != nil {
+		return nil, err
 	}
-	pol := policies[c.spec.Mode]
-	var raw json.RawMessage
-	var err error
+	method := "thread/start"
 	if c.spec.Resume != "" {
-		raw, err = c.call("thread/resume", threadResumeParams{
-			ThreadID: c.spec.Resume, Cwd: c.spec.Cwd, Model: c.spec.Model, ApprovalPolicy: pol.approval, Sandbox: pol.sandbox,
-		})
-	} else {
-		raw, err = c.call("thread/start", threadStartParams{
-			Cwd: c.spec.Cwd, Model: c.spec.Model, ApprovalPolicy: pol.approval, Sandbox: pol.sandbox,
-		})
-	}
-	if err != nil {
-		return fmt.Errorf("codex thread: %w", err)
+		method = "thread/resume"
 	}
 	var res threadResponse
-	if err := json.Unmarshal(raw, &res); err != nil {
-		return err
+	if err := callInto(ctx, c.peer, method, threadParams(c.spec.Cwd, c.spec.Resume, c.spec.Settings), &res); err != nil {
+		return nil, err
 	}
-	c.threadID = res.Thread.ID
-	return nil
+	c.threadID, c.threadModel = res.Thread.ID, res.Model
+	c.summary = "auto"
+	if cfg.Config.ModelReasoningSummary != nil {
+		c.summary = *cfg.Config.ModelReasoningSummary
+	}
+	return &res, nil
 }
 
-func (c *conn) call(method string, params any) (json.RawMessage, error) {
-	return c.peer.Call(method, params)
+// selection reports what Codex chose where the settings chose nothing; the
+// settings themselves take effect with the first turn.
+func (c *conn) selection(res *threadResponse) driver.Selection {
+	s := c.spec.Settings
+	sel := driver.Selection{ResolvedModel: res.Model, Options: map[string]string{}}
+	if s.Model == "" {
+		sel.Model = res.Model
+	}
+	if _, set := s.Options[optEffort]; !set && res.ReasoningEffort != "" {
+		sel.Options[optEffort] = res.ReasoningEffort
+	}
+	if _, set := s.Options[optServiceTier]; !set && res.ServiceTier != "" {
+		sel.Options[optServiceTier] = res.ServiceTier
+	}
+	return sel
+}
+
+// handshaken tells, without waiting, whether the thread is open.
+func (c *conn) handshaken() bool {
+	select {
+	case <-c.ready:
+		return c.readyErr == nil
+	default:
+		return false
+	}
 }
 
 func (c *conn) Send(text string) error {
@@ -194,15 +211,9 @@ func (c *conn) Send(text string) error {
 			return
 		}
 		c.mu.Lock()
-		model, pol := c.model, policies[c.mode]
+		s := c.settings
 		c.mu.Unlock()
-		raw, err := c.call("turn/start", turnStartParams{
-			ThreadID:       c.threadID,
-			Input:          []userInput{{Type: "text", Text: text}},
-			Model:          model,
-			ApprovalPolicy: pol.approval,
-			SandboxPolicy:  pol.sandboxTurn,
-		})
+		raw, err := c.peer.Call("turn/start", turnParams(c.threadID, text, s, c.threadModel, c.summary))
 		if err != nil {
 			c.emit(driver.TurnEnded{Err: fmt.Errorf("codex turn/start: %w", err)})
 			return
@@ -214,45 +225,60 @@ func (c *conn) Send(text string) error {
 	return nil
 }
 
+// Interrupt stops the turn, or the process while the thread is not open yet.
 func (c *conn) Interrupt() error {
+	if !c.handshaken() {
+		return c.p.Close()
+	}
 	c.mu.Lock()
 	turnID := c.turnID
 	c.mu.Unlock()
 	c.goEmit(func() {
-		<-c.ready
-		if _, err := c.call("turn/interrupt", turnInterruptParams{ThreadID: c.threadID, TurnID: turnID}); err != nil {
+		if _, err := c.peer.Call("turn/interrupt", turnInterruptParams{ThreadID: c.threadID, TurnID: turnID}); err != nil {
 			c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_ERROR, "中断失败："+err.Error()))
 		}
 	})
 	return nil
 }
 
-// SetModel and SetMode apply from the next turn on.
-func (c *conn) SetModel(model string) error {
-	c.mu.Lock()
-	c.model = model
-	c.mu.Unlock()
-	return nil
+// Apply changes the open thread right away and, once Codex took s, keeps it
+// for the turns to come, which carry all of it. Before the thread is open
+// the first turn carries s.
+func (c *conn) Apply(s driver.Settings) <-chan error {
+	done := make(chan error, 1)
+	if !c.handshaken() {
+		c.keep(s)
+		done <- nil
+		return done
+	}
+	go func() {
+		if _, err := c.peer.Call("thread/settings/update", settingsParams(c.threadID, s, c.threadModel)); err != nil {
+			done <- fmt.Errorf("codex thread/settings/update: %w", err)
+			return
+		}
+		c.keep(s)
+		done <- nil
+	}()
+	return done
 }
 
-func (c *conn) SetMode(mode string) error {
+func (c *conn) keep(s driver.Settings) {
 	c.mu.Lock()
-	c.mode = mode
+	c.settings = s
 	c.mu.Unlock()
-	return nil
 }
 
 func (c *conn) Close() error { return c.p.Close() }
 
 func (c *conn) Answer(prompt *nodev1.Item, option, text string) error {
 	c.mu.Lock()
-	requestID, ok := c.approvals[prompt.Id]
-	delete(c.approvals, prompt.Id)
+	req, ok := c.pending[prompt.Id]
+	delete(c.pending, prompt.Id)
 	c.mu.Unlock()
 	if !ok {
 		return fmt.Errorf("prompt %s is no longer pending", prompt.Id)
 	}
-	return c.peer.Reply(requestID, approvalResult{Decision: option})
+	return c.peer.Reply(req.request, req.reply(prompt.GetPrompt(), option))
 }
 
 func (c *conn) setTurn(id string) {
@@ -283,14 +309,8 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 		if err := json.Unmarshal(params, &n); err != nil {
 			return err
 		}
-		var err error
-		if n.Turn.Status == "failed" {
-			err = errors.New("codex turn failed")
-			if n.Turn.Error != nil {
-				err = errors.New(n.Turn.Error.Message)
-			}
-		}
-		c.emit(driver.TurnEnded{Err: err})
+		c.emit(driver.TurnEnded{Err: turnErr(n.Turn, c.failure), Usage: driver.Usage{InputTokens: c.usage.InputTokens, OutputTokens: c.usage.OutputTokens}})
+		c.usage, c.failure = tokenUsage{}, ""
 	case "item/started", "item/completed":
 		var n itemNotification
 		if err := json.Unmarshal(params, &n); err != nil {
@@ -300,13 +320,19 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 			c.items[it.Id] = it
 			c.emitItem(it)
 		}
-	case "item/agentMessage/delta", "item/reasoning/summaryTextDelta", "item/commandExecution/outputDelta":
+	case "item/agentMessage/delta", "item/plan/delta", "item/reasoning/summaryTextDelta", "item/reasoning/textDelta", "item/commandExecution/outputDelta":
 		var n deltaNotification
 		if err := json.Unmarshal(params, &n); err != nil {
 			return err
 		}
-		if _, ok := c.items[n.ItemID]; ok {
-			c.emit(driver.Delta{Item: n.ItemID, Text: n.Delta})
+		c.delta(n.ItemID, n.Delta)
+	case "item/reasoning/summaryPartAdded":
+		var n deltaNotification
+		if err := json.Unmarshal(params, &n); err != nil {
+			return err
+		}
+		if n.SummaryIndex > 0 {
+			c.delta(n.ItemID, "\n\n")
 		}
 	case "turn/plan/updated":
 		var n planNotification
@@ -314,16 +340,40 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 			return err
 		}
 		c.emitItem(planItem(&n))
+	case "thread/tokenUsage/updated":
+		var n tokenUsageNotification
+		if err := json.Unmarshal(params, &n); err != nil {
+			return err
+		}
+		last := n.TokenUsage.Last
+		c.usage = last
+		c.emit(driver.Context{UsedTokens: cmp.Or(last.TotalTokens, last.InputTokens+last.OutputTokens), WindowTokens: n.TokenUsage.ModelContextWindow})
+	case "thread/settings/updated":
+		var n threadSettingsNotification
+		if err := json.Unmarshal(params, &n); err != nil {
+			return err
+		}
+		c.emit(settingsSelection(&n))
+	case "model/rerouted", "warning", "configWarning", "deprecationNotice":
+		var n warningNotification
+		if err := json.Unmarshal(params, &n); err != nil {
+			return err
+		}
+		if n.ToModel != "" {
+			c.emit(driver.Selection{ResolvedModel: n.ToModel})
+		}
+		c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, warningText(&n)))
 	case "error":
 		var n errorNotification
 		if err := json.Unmarshal(params, &n); err != nil {
 			return err
 		}
-		level, text := nodev1.NoticeLevel_NOTICE_LEVEL_ERROR, n.Error.Message
-		if n.WillRetry {
-			level, text = nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, n.Error.Message+"（重试中）"
+		// An error Codex gives up on fails the turn, which shows it once.
+		if !n.WillRetry {
+			c.failure = n.Error.Message
+			return nil
 		}
-		c.emitItem(notice(level, text))
+		c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, n.Error.Message+"（重试中）"))
 	case "serverRequest/resolved":
 		var n resolvedNotification
 		if err := json.Unmarshal(params, &n); err != nil {
@@ -334,205 +384,46 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 	return nil
 }
 
-// Request handles Codex asking the client: approvals become prompts.
-func (c *conn) Request(id json.RawMessage, method string, params json.RawMessage) error {
-	var prompt *nodev1.Prompt
-	switch method {
-	case "item/commandExecution/requestApproval":
-		var p commandApprovalParams
-		if err := json.Unmarshal(params, &p); err != nil {
-			return err
-		}
-		prompt = approvalPrompt("允许执行这条命令？", p.ItemID, joinParagraphs(p.Reason, fmt.Sprintf("```sh\n%s\n```", p.Command)))
-	case "item/fileChange/requestApproval":
-		var p fileChangeApprovalParams
-		if err := json.Unmarshal(params, &p); err != nil {
-			return err
-		}
-		prompt = approvalPrompt("允许这些文件改动？", p.ItemID, joinParagraphs(p.Reason, c.changedPaths(p.ItemID)))
-	default:
-		return c.peer.ReplyError(id, rpc.MethodNotFound, "1molchuan-code does not handle "+method)
-	}
-	it := &nodev1.Item{Id: "approval-" + rpc.Key(id), Body: &nodev1.Item_Prompt{Prompt: prompt}}
-	c.items[it.Id] = it
-	c.mu.Lock()
-	c.approvals[it.Id] = id
-	c.mu.Unlock()
-	c.emitItem(it)
-	return nil
-}
-
-// resolved cancels a prompt Codex settled without us, e.g. at turn end.
-func (c *conn) resolved(requestID json.RawMessage) {
-	promptID := "approval-" + rpc.Key(requestID)
-	c.mu.Lock()
-	_, pending := c.approvals[promptID]
-	delete(c.approvals, promptID)
-	c.mu.Unlock()
-	if !pending {
-		return
-	}
-	it := c.items[promptID]
-	it.GetPrompt().State = nodev1.PromptState_PROMPT_STATE_CANCELED
-	c.emitItem(it)
-}
-
-func (c *conn) changedPaths(itemID string) string {
-	it, ok := c.items[itemID]
-	if !ok {
-		return ""
-	}
-	var paths []string
-	for _, ch := range it.GetTool().GetFileChanges().GetChanges() {
-		paths = append(paths, "- `"+ch.Path+"`")
-	}
-	return strings.Join(paths, "\n")
-}
-
-func approvalPrompt(title, toolItem, body string) *nodev1.Prompt {
-	return &nodev1.Prompt{
-		Kind:     nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL,
-		State:    nodev1.PromptState_PROMPT_STATE_PENDING,
-		Title:    title,
-		Body:     body,
-		ToolItem: toolItem,
-		Options: []*nodev1.PromptOption{
-			{Id: "accept", Label: "允许", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE},
-			{Id: "acceptForSession", Label: "本会话内总是允许", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ALWAYS},
-			{Id: "decline", Label: "拒绝", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_DENY},
-		},
+func (c *conn) delta(itemID, text string) {
+	if _, ok := c.items[itemID]; ok {
+		c.emit(driver.Delta{Item: itemID, Text: text})
 	}
 }
 
-// renderItem maps a ThreadItem to a timeline item, or nil for kinds the
-// timeline does not show. User messages are added by the session itself.
-func renderItem(t *threadItem, completed bool) *nodev1.Item {
-	it := &nodev1.Item{Id: t.ID}
-	switch t.Type {
-	case "agentMessage", "plan":
-		it.Body = &nodev1.Item_Text{Text: &nodev1.AssistantText{Text: t.Text, Streaming: !completed}}
-	case "reasoning":
-		text := strings.Join(t.Summary, "\n\n")
-		if text == "" {
-			var content []string
-			json.Unmarshal(t.Content, &content)
-			text = strings.Join(content, "\n\n")
-		}
-		it.Body = &nodev1.Item_Reasoning{Reasoning: &nodev1.Reasoning{Text: text, Streaming: !completed}}
-	case "commandExecution":
-		call := &nodev1.ToolCall{
-			Name:   t.Type,
-			Kind:   nodev1.ToolKind_TOOL_KIND_SHELL,
-			Title:  t.Command,
-			Status: toolStatus(t.Status),
-			Detail: &nodev1.ToolCall_Shell{Shell: &nodev1.ShellDetail{Command: t.Command, Cwd: t.Cwd, ExitCode: t.ExitCode}},
-		}
-		if t.AggregatedOutput != nil {
-			call.Output = *t.AggregatedOutput
-		}
-		it.Body = &nodev1.Item_Tool{Tool: call}
-	case "fileChange":
-		detail := &nodev1.FileChangesDetail{}
-		for _, ch := range t.Changes {
-			detail.Changes = append(detail.Changes, &nodev1.FileChange{Path: ch.Path, Kind: changeKind(ch.Kind.Type), UnifiedDiff: ch.Diff})
-		}
-		title := ""
-		if len(t.Changes) > 0 {
-			title = t.Changes[0].Path
-			if n := len(t.Changes) - 1; n > 0 {
-				title += fmt.Sprintf(" 等 %d 个文件", n+1)
-			}
-		}
-		it.Body = &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
-			Name: t.Type, Kind: nodev1.ToolKind_TOOL_KIND_EDIT, Title: title, Status: toolStatus(t.Status),
-			Detail: &nodev1.ToolCall_FileChanges{FileChanges: detail},
-		}}
-	case "mcpToolCall":
-		call := &nodev1.ToolCall{
-			Name: t.Server + "/" + t.Tool, Kind: nodev1.ToolKind_TOOL_KIND_OTHER, Title: t.Server + " · " + t.Tool,
-			Status: toolStatus(t.Status), Input: structOf(t.Arguments),
-		}
-		if t.Error != nil {
-			call.Output = t.Error.Message
-		} else if len(t.Result) > 0 {
-			call.Output = string(t.Result)
-		}
-		it.Body = &nodev1.Item_Tool{Tool: call}
-	case "webSearch":
-		status := nodev1.ToolStatus_TOOL_STATUS_RUNNING
-		if completed {
-			status = nodev1.ToolStatus_TOOL_STATUS_COMPLETED
-		}
-		it.Body = &nodev1.Item_Tool{Tool: &nodev1.ToolCall{Name: t.Type, Kind: nodev1.ToolKind_TOOL_KIND_FETCH, Title: t.Query, Status: status}}
-	case "contextCompaction":
-		it.Body = &nodev1.Item_Notice{Notice: &nodev1.Notice{Level: nodev1.NoticeLevel_NOTICE_LEVEL_INFO, Text: "上下文已压缩"}}
-	default:
+func turnErr(t turn, failure string) error {
+	switch {
+	case t.Status != "failed":
 		return nil
+	case t.Error != nil:
+		return errors.New(t.Error.Message)
+	case failure != "":
+		return errors.New(failure)
 	}
-	return it
+	return errors.New("codex turn failed")
 }
 
-func planItem(n *planNotification) *nodev1.Item {
-	list := &nodev1.TodoList{}
-	for _, s := range n.Plan {
-		state := nodev1.TodoState_TODO_STATE_PENDING
-		switch s.Status {
-		case "inProgress":
-			state = nodev1.TodoState_TODO_STATE_IN_PROGRESS
-		case "completed":
-			state = nodev1.TodoState_TODO_STATE_COMPLETED
-		}
-		list.Todos = append(list.Todos, &nodev1.Todo{Text: s.Step, State: state})
+func settingsSelection(n *threadSettingsNotification) driver.Selection {
+	t := n.ThreadSettings
+	plan := t.CollaborationMode.Mode == "plan"
+	sel := driver.Selection{
+		Model:         t.Model,
+		ResolvedModel: t.Model,
+		Mode:          modeOf(t.SandboxPolicy.Type, t.ApprovalsReviewer),
+		Plan:          &plan,
+		Options:       map[string]string{},
 	}
-	return &nodev1.Item{Id: "plan-" + n.TurnID, Body: &nodev1.Item_Todos{Todos: list}}
+	if t.Effort != nil {
+		sel.Options[optEffort] = *t.Effort
+	}
+	if t.ServiceTier != nil {
+		sel.Options[optServiceTier] = *t.ServiceTier
+	}
+	return sel
 }
 
-func toolStatus(s string) nodev1.ToolStatus {
-	switch s {
-	case "completed":
-		return nodev1.ToolStatus_TOOL_STATUS_COMPLETED
-	case "failed":
-		return nodev1.ToolStatus_TOOL_STATUS_FAILED
-	case "declined":
-		return nodev1.ToolStatus_TOOL_STATUS_CANCELED
-	default:
-		return nodev1.ToolStatus_TOOL_STATUS_RUNNING
+func warningText(n *warningNotification) string {
+	if n.ToModel != "" {
+		return fmt.Sprintf("Codex 把模型从 %s 换成了 %s", n.FromModel, n.ToModel)
 	}
-}
-
-func changeKind(kind string) nodev1.FileChangeKind {
-	switch kind {
-	case "add":
-		return nodev1.FileChangeKind_FILE_CHANGE_KIND_ADD
-	case "delete":
-		return nodev1.FileChangeKind_FILE_CHANGE_KIND_DELETE
-	default:
-		return nodev1.FileChangeKind_FILE_CHANGE_KIND_UPDATE
-	}
-}
-
-func structOf(raw json.RawMessage) *structpb.Struct {
-	var m map[string]any
-	if json.Unmarshal(raw, &m) != nil {
-		return nil
-	}
-	s, _ := structpb.NewStruct(m)
-	return s
-}
-
-func joinParagraphs(parts ...string) string {
-	var kept []string
-	for _, p := range parts {
-		if p != "" {
-			kept = append(kept, p)
-		}
-	}
-	return strings.Join(kept, "\n\n")
-}
-
-func notice(level nodev1.NoticeLevel, text string) *nodev1.Item {
-	return &nodev1.Item{
-		Id:   "notice-" + ids.New(),
-		Body: &nodev1.Item_Notice{Notice: &nodev1.Notice{Level: level, Text: text}},
-	}
+	return cmp.Or(n.Message, joinParagraphs(n.Summary, n.Details))
 }

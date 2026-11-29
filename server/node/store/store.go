@@ -1,4 +1,5 @@
-// Package store persists a node's workspaces, sessions and timeline items.
+// Package store persists a node's workspaces, sessions, timeline items and
+// agent catalogs.
 // Rows hold protobuf-encoded messages so the schema does not track fields.
 package store
 
@@ -12,7 +13,8 @@ import (
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 )
 
-const schema = `
+// migrations[v] brings a database from user_version v to v+1.
+var migrations = []string{`
 CREATE TABLE workspaces (
 	id   TEXT PRIMARY KEY,
 	data BLOB NOT NULL
@@ -30,7 +32,13 @@ CREATE TABLE items (
 	PRIMARY KEY (session_id, id)
 );
 CREATE INDEX items_by_order ON items (session_id, ord);
-`
+`, `
+CREATE TABLE agent_catalogs (
+	agent_id TEXT PRIMARY KEY,
+	version  TEXT NOT NULL,
+	data     BLOB NOT NULL
+);
+`}
 
 type Store struct {
 	db *sql.DB
@@ -56,18 +64,23 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	if version == 1 {
+	switch {
+	case version == len(migrations):
 		return nil
+	case version > len(migrations):
+		return fmt.Errorf("the database is of schema %d, newer than this node's %d", version, len(migrations))
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(schema); err != nil {
-		return err
+	for _, step := range migrations[version:] {
+		if _, err := tx.Exec(step); err != nil {
+			return err
+		}
 	}
-	if _, err := tx.Exec(`PRAGMA user_version = 1`); err != nil {
+	if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, len(migrations))); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -169,6 +182,45 @@ func (s *Store) PutItem(sessionID string, ord int, it *nodev1.Item) error {
 	}
 	_, err = s.db.Exec(`INSERT INTO items (session_id, id, ord, data) VALUES (?, ?, ?, ?)
 		ON CONFLICT (session_id, id) DO UPDATE SET data = excluded.data`, sessionID, it.Id, ord, data)
+	return err
+}
+
+// StoredCatalog is what an agent's CLI offered when it was probed at Version.
+type StoredCatalog struct {
+	Version string
+	Agent   *nodev1.Agent
+}
+
+// Catalogs returns the stored catalogs by agent id.
+func (s *Store) Catalogs() (map[string]StoredCatalog, error) {
+	rows, err := s.db.Query(`SELECT agent_id, version, data FROM agent_catalogs`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[string]StoredCatalog)
+	for rows.Next() {
+		var id, version string
+		var data []byte
+		if err := rows.Scan(&id, &version, &data); err != nil {
+			return nil, err
+		}
+		a := new(nodev1.Agent)
+		if err := proto.Unmarshal(data, a); err != nil {
+			return nil, err
+		}
+		out[id] = StoredCatalog{Version: version, Agent: a}
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) PutCatalog(agentID, version string, a *nodev1.Agent) error {
+	data, err := proto.Marshal(a)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`INSERT INTO agent_catalogs (agent_id, version, data) VALUES (?, ?, ?)
+		ON CONFLICT (agent_id) DO UPDATE SET version = excluded.version, data = excluded.data`, agentID, version, data)
 	return err
 }
 

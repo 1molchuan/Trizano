@@ -1,0 +1,151 @@
+package codex
+
+import (
+	"cmp"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"google.golang.org/protobuf/types/known/structpb"
+
+	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+	"github.com/1molchuan/1molchuan-code/server/internal/ids"
+)
+
+// renderItem maps a ThreadItem to a timeline item, or nil for kinds the
+// timeline does not show. User messages are added by the session itself.
+func renderItem(t *threadItem, completed bool) *nodev1.Item {
+	it := &nodev1.Item{Id: t.ID}
+	switch t.Type {
+	case "agentMessage", "plan":
+		it.Body = &nodev1.Item_Text{Text: &nodev1.AssistantText{Text: t.Text, Streaming: !completed, Plan: t.Type == "plan"}}
+	case "reasoning":
+		text := strings.Join(t.Summary, "\n\n")
+		if text == "" {
+			var content []string
+			json.Unmarshal(t.Content, &content)
+			text = strings.Join(content, "\n\n")
+		}
+		it.Body = &nodev1.Item_Reasoning{Reasoning: &nodev1.Reasoning{Text: text, Streaming: !completed}}
+	case "commandExecution":
+		call := &nodev1.ToolCall{
+			Name:   t.Type,
+			Kind:   nodev1.ToolKind_TOOL_KIND_SHELL,
+			Title:  t.Command,
+			Status: toolStatus(t.Status),
+			Detail: &nodev1.ToolCall_Shell{Shell: &nodev1.ShellDetail{Command: t.Command, Cwd: t.Cwd, ExitCode: t.ExitCode}},
+		}
+		if t.AggregatedOutput != nil {
+			call.Output = *t.AggregatedOutput
+		}
+		it.Body = &nodev1.Item_Tool{Tool: call}
+	case "fileChange":
+		detail := &nodev1.FileChangesDetail{}
+		for _, ch := range t.Changes {
+			detail.Changes = append(detail.Changes, &nodev1.FileChange{Path: ch.Path, Kind: changeKind(ch.Kind.Type), UnifiedDiff: ch.Diff})
+		}
+		title := ""
+		if len(t.Changes) > 0 {
+			title = t.Changes[0].Path
+			if n := len(t.Changes) - 1; n > 0 {
+				title += fmt.Sprintf(" 等 %d 个文件", n+1)
+			}
+		}
+		it.Body = &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
+			Name: t.Type, Kind: nodev1.ToolKind_TOOL_KIND_EDIT, Title: title, Status: toolStatus(t.Status),
+			Detail: &nodev1.ToolCall_FileChanges{FileChanges: detail},
+		}}
+	case "mcpToolCall":
+		call := &nodev1.ToolCall{
+			Name: t.Server + "/" + t.Tool, Kind: nodev1.ToolKind_TOOL_KIND_OTHER, Title: t.Server + " · " + t.Tool,
+			Status: toolStatus(t.Status), Input: structOf(t.Arguments),
+		}
+		if t.Error != nil {
+			call.Output = t.Error.Message
+		} else if len(t.Result) > 0 {
+			call.Output = string(t.Result)
+		}
+		it.Body = &nodev1.Item_Tool{Tool: call}
+	case "collabAgentToolCall":
+		first, _, _ := strings.Cut(strings.TrimSpace(t.Prompt), "\n")
+		it.Body = &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
+			Name: t.Tool, Kind: nodev1.ToolKind_TOOL_KIND_TASK, Title: cmp.Or(first, t.Tool), Status: toolStatus(t.Status),
+		}}
+	case "webSearch":
+		status := nodev1.ToolStatus_TOOL_STATUS_RUNNING
+		if completed {
+			status = nodev1.ToolStatus_TOOL_STATUS_COMPLETED
+		}
+		it.Body = &nodev1.Item_Tool{Tool: &nodev1.ToolCall{Name: t.Type, Kind: nodev1.ToolKind_TOOL_KIND_FETCH, Title: t.Query, Status: status}}
+	case "contextCompaction":
+		it.Body = &nodev1.Item_Notice{Notice: &nodev1.Notice{Level: nodev1.NoticeLevel_NOTICE_LEVEL_INFO, Text: "上下文已压缩"}}
+	default:
+		return nil
+	}
+	return it
+}
+
+func planItem(n *planNotification) *nodev1.Item {
+	list := &nodev1.TodoList{}
+	for _, s := range n.Plan {
+		state := nodev1.TodoState_TODO_STATE_PENDING
+		switch s.Status {
+		case "inProgress":
+			state = nodev1.TodoState_TODO_STATE_IN_PROGRESS
+		case "completed":
+			state = nodev1.TodoState_TODO_STATE_COMPLETED
+		}
+		list.Todos = append(list.Todos, &nodev1.Todo{Text: s.Step, State: state})
+	}
+	return &nodev1.Item{Id: "plan-" + n.TurnID, Body: &nodev1.Item_Todos{Todos: list}}
+}
+
+func toolStatus(s string) nodev1.ToolStatus {
+	switch s {
+	case "completed":
+		return nodev1.ToolStatus_TOOL_STATUS_COMPLETED
+	case "failed":
+		return nodev1.ToolStatus_TOOL_STATUS_FAILED
+	case "declined", "interrupted":
+		return nodev1.ToolStatus_TOOL_STATUS_CANCELED
+	default:
+		return nodev1.ToolStatus_TOOL_STATUS_RUNNING
+	}
+}
+
+func changeKind(kind string) nodev1.FileChangeKind {
+	switch kind {
+	case "add":
+		return nodev1.FileChangeKind_FILE_CHANGE_KIND_ADD
+	case "delete":
+		return nodev1.FileChangeKind_FILE_CHANGE_KIND_DELETE
+	default:
+		return nodev1.FileChangeKind_FILE_CHANGE_KIND_UPDATE
+	}
+}
+
+func structOf(raw json.RawMessage) *structpb.Struct {
+	var m map[string]any
+	if json.Unmarshal(raw, &m) != nil {
+		return nil
+	}
+	s, _ := structpb.NewStruct(m)
+	return s
+}
+
+func joinParagraphs(parts ...string) string {
+	var kept []string
+	for _, p := range parts {
+		if p != "" {
+			kept = append(kept, p)
+		}
+	}
+	return strings.Join(kept, "\n\n")
+}
+
+func notice(level nodev1.NoticeLevel, text string) *nodev1.Item {
+	return &nodev1.Item{
+		Id:   "notice-" + ids.New(),
+		Body: &nodev1.Item_Notice{Notice: &nodev1.Notice{Level: level, Text: text}},
+	}
+}

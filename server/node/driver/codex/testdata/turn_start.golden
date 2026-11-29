@@ -1,0 +1,34 @@
+read-only plan=false default
+{"threadId":"th","input":[{"type":"text","text":"hi"}],"model":"gpt-6.2-sol","effort":"high","summary":"auto","serviceTierForTurn":"default","approvalPolicy":"untrusted","approvalsReviewer":"user","sandboxPolicy":{"type":"readOnly"},"collaborationMode":{"mode":"default","settings":{"model":"gpt-6.2-sol","reasoning_effort":"high"}}}
+read-only plan=false priority
+{"threadId":"th","input":[{"type":"text","text":"hi"}],"model":"gpt-6.2-sol","effort":"high","summary":"auto","serviceTier":"priority","approvalPolicy":"untrusted","approvalsReviewer":"user","sandboxPolicy":{"type":"readOnly"},"collaborationMode":{"mode":"default","settings":{"model":"gpt-6.2-sol","reasoning_effort":"high"}}}
+read-only plan=true default
+{"threadId":"th","input":[{"type":"text","text":"hi"}],"model":"gpt-6.2-sol","effort":"high","summary":"auto","serviceTierForTurn":"default","approvalPolicy":"untrusted","approvalsReviewer":"user","sandboxPolicy":{"type":"readOnly"},"collaborationMode":{"mode":"plan","settings":{"model":"gpt-6.2-sol","reasoning_effort":"high"}}}
+read-only plan=true priority
+{"threadId":"th","input":[{"type":"text","text":"hi"}],"model":"gpt-6.2-sol","effort":"high","summary":"auto","serviceTier":"priority","approvalPolicy":"untrusted","approvalsReviewer":"user","sandboxPolicy":{"type":"readOnly"},"collaborationMode":{"mode":"plan","settings":{"model":"gpt-6.2-sol","reasoning_effort":"high"}}}
+default plan=false default
+{"threadId":"th","input":[{"type":"text","text":"hi"}],"model":"gpt-6.2-sol","effort":"high","summary":"auto","serviceTierForTurn":"default","approvalPolicy":"on-request","approvalsReviewer":"user","sandboxPolicy":{"type":"workspaceWrite"},"collaborationMode":{"mode":"default","settings":{"model":"gpt-6.2-sol","reasoning_effort":"high"}}}
+default plan=false priority
+{"threadId":"th","input":[{"type":"text","text":"hi"}],"model":"gpt-6.2-sol","effort":"high","summary":"auto","serviceTier":"priority","approvalPolicy":"on-request","approvalsReviewer":"user","sandboxPolicy":{"type":"workspaceWrite"},"collaborationMode":{"mode":"default","settings":{"model":"gpt-6.2-sol","reasoning_effort":"high"}}}
+default plan=true default
+{"threadId":"th","input":[{"type":"text","text":"hi"}],"model":"gpt-6.2-sol","effort":"high","summary":"auto","serviceTierForTurn":"default","approvalPolicy":"on-request","approvalsReviewer":"user","sandboxPolicy":{"type":"workspaceWrite"},"collaborationMode":{"mode":"plan","settings":{"model":"gpt-6.2-sol","reasoning_effort":"high"}}}
+default plan=true priority
+{"threadId":"th","input":[{"type":"text","text":"hi"}],"model":"gpt-6.2-sol","effort":"high","summary":"auto","serviceTier":"priority","approvalPolicy":"on-request","approvalsReviewer":"user","sandboxPolicy":{"type":"workspaceWrite"},"collaborationMode":{"mode":"plan","settings":{"model":"gpt-6.2-sol","reasoning_effort":"high"}}}
+auto plan=false default
+{"threadId":"th","input":[{"type":"text","text":"hi"}],"model":"gpt-6.2-sol","effort":"high","summary":"auto","serviceTierForTurn":"default","approvalPolicy":"on-request","approvalsReviewer":"auto_review","sandboxPolicy":{"type":"workspaceWrite"},"collaborationMode":{"mode":"default","settings":{"model":"gpt-6.2-sol","reasoning_effort":"high"}}}
+auto plan=false priority
+{"threadId":"th","input":[{"type":"text","text":"hi"}],"model":"gpt-6.2-sol","effort":"high","summary":"auto","serviceTier":"priority","approvalPolicy":"on-request","approvalsReviewer":"auto_review","sandboxPolicy":{"type":"workspaceWrite"},"collaborationMode":{"mode":"default","settings":{"model":"gpt-6.2-sol","reasoning_effort":"high"}}}
+auto plan=true default
+{"threadId":"th","input":[{"type":"text","text":"hi"}],"model":"gpt-6.2-sol","effort":"high","summary":"auto","serviceTierForTurn":"default","approvalPolicy":"on-request","approvalsReviewer":"auto_review","sandboxPolicy":{"type":"workspaceWrite"},"collaborationMode":{"mode":"plan","settings":{"model":"gpt-6.2-sol","reasoning_effort":"high"}}}
+auto plan=true priority
+{"threadId":"th","input":[{"type":"text","text":"hi"}],"model":"gpt-6.2-sol","effort":"high","summary":"auto","serviceTier":"priority","approvalPolicy":"on-request","approvalsReviewer":"auto_review","sandboxPolicy":{"type":"workspaceWrite"},"collaborationMode":{"mode":"plan","settings":{"model":"gpt-6.2-sol","reasoning_effort":"high"}}}
+full-access plan=false default
+{"threadId":"th","input":[{"type":"text","text":"hi"}],"model":"gpt-6.2-sol","effort":"high","summary":"auto","serviceTierForTurn":"default","approvalPolicy":{"granular":{"mcp_elicitations":true,"request_permissions":false,"rules":false,"sandbox_approval":false,"skill_approval":false}},"approvalsReviewer":"user","sandboxPolicy":{"type":"dangerFullAccess"},"collaborationMode":{"mode":"default","settings":{"model":"gpt-6.2-sol","reasoning_effort":"high"}}}
+full-access plan=false priority
+{"threadId":"th","input":[{"type":"text","text":"hi"}],"model":"gpt-6.2-sol","effort":"high","summary":"auto","serviceTier":"priority","approvalPolicy":{"granular":{"mcp_elicitations":true,"request_permissions":false,"rules":false,"sandbox_approval":false,"skill_approval":false}},"approvalsReviewer":"user","sandboxPolicy":{"type":"dangerFullAccess"},"collaborationMode":{"mode":"default","settings":{"model":"gpt-6.2-sol","reasoning_effort":"high"}}}
+full-access plan=true default
+{"threadId":"th","input":[{"type":"text","text":"hi"}],"model":"gpt-6.2-sol","effort":"high","summary":"auto","serviceTierForTurn":"default","approvalPolicy":{"granular":{"mcp_elicitations":true,"request_permissions":false,"rules":false,"sandbox_approval":false,"skill_approval":false}},"approvalsReviewer":"user","sandboxPolicy":{"type":"dangerFullAccess"},"collaborationMode":{"mode":"plan","settings":{"model":"gpt-6.2-sol","reasoning_effort":"high"}}}
+full-access plan=true priority
+{"threadId":"th","input":[{"type":"text","text":"hi"}],"model":"gpt-6.2-sol","effort":"high","summary":"auto","serviceTier":"priority","approvalPolicy":{"granular":{"mcp_elicitations":true,"request_permissions":false,"rules":false,"sandbox_approval":false,"skill_approval":false}},"approvalsReviewer":"user","sandboxPolicy":{"type":"dangerFullAccess"},"collaborationMode":{"mode":"plan","settings":{"model":"gpt-6.2-sol","reasoning_effort":"high"}}}
+no model, no options
+{"threadId":"th","input":[{"type":"text","text":"hi"}],"summary":"auto","approvalPolicy":"on-request","approvalsReviewer":"user","sandboxPolicy":{"type":"workspaceWrite"},"collaborationMode":{"mode":"default","settings":{"model":"gpt-6-sol"}}}

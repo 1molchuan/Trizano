@@ -2,11 +2,15 @@ package hub_test
 
 import (
 	"context"
+	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -183,6 +187,16 @@ func sessionIdle(name string) func(*hubv1.Event) bool {
 	}
 }
 
+// turnEnded matches the TurnEnd item closing a turn of the session. The
+// session's creation is IDLE too, so a test waiting for a turn waits for this,
+// then for sessionIdle.
+func turnEnded(name string) func(*hubv1.Event) bool {
+	return func(ev *hubv1.Event) bool {
+		items := ev.GetNodeEvent().GetEvent().GetItems()
+		return items.GetSession() == name && slices.ContainsFunc(items.GetUpsert(), func(it *nodev1.Item) bool { return it.GetTurnEnd() != nil })
+	}
+}
+
 func itemText(text string) func(*hubv1.Event) bool {
 	return func(ev *hubv1.Event) bool {
 		for _, it := range ev.GetNodeEvent().GetEvent().GetItems().GetUpsert() {
@@ -257,6 +271,14 @@ func stopDaemon(t *testing.T, layout node.Layout) {
 		return
 	}
 	syscall.Kill(pid, syscall.SIGTERM)
+	// The daemon writes to the layout until it exited, which the test's
+	// temporary directory must wait for.
+	for deadline := time.Now().Add(10 * time.Second); syscall.Kill(pid, 0) == nil; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Errorf("node daemon %d still running", pid)
+			return
+		}
+	}
 }
 
 // TestQuestionThroughHub answers Claude's AskUserQuestion: two questions,
@@ -304,4 +326,131 @@ func TestQuestionThroughHub(t *testing.T) {
 			}
 		}
 	}
+}
+
+// claudeAgent returns the local node's claude once its catalog is probed:
+// the fake CLI offers three models.
+func claudeAgent(t *testing.T, th *testHub) *nodev1.Agent {
+	t.Helper()
+	find := func(list []*nodev1.Agent) *nodev1.Agent {
+		for _, a := range list {
+			if a.Id == "claude" && len(a.Models) == 3 {
+				return a
+			}
+		}
+		return nil
+	}
+	res, err := nodev1connect.NewAgentServiceClient(th.client("/nodes/local")).ListAgents(th.ctx, &nodev1.ListAgentsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := find(res.Agents); a != nil {
+		return a
+	}
+	ev := waitFor(t, th.events, "claude's catalog", func(ev *hubv1.Event) bool {
+		return find(ev.GetNodeEvent().GetEvent().GetAgents().GetAgents()) != nil
+	})
+	return find(ev.GetNodeEvent().GetEvent().GetAgents().GetAgents())
+}
+
+// TestAgentCatalogThroughHub lists the models the fake claude CLI reports
+// in its initialize response.
+func TestAgentCatalogThroughHub(t *testing.T) {
+	th := startHub(t, tools(t), hub.Config{})
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+	a := claudeAgent(t, th)
+	var models []string
+	for _, m := range a.Models {
+		models = append(models, m.Id)
+	}
+	if want := []string{"default", "claude-opus-5-5[1m]", "claude-haiku-4-5-20251001"}; !slices.Equal(models, want) {
+		t.Errorf("models %v, want %v", models, want)
+	}
+	if a.CatalogTime == nil {
+		t.Error("no catalog time")
+	}
+}
+
+// TestSessionSettingsThroughHub starts a session with a model, options and
+// plan, then changes an option while the agent runs, and checks what reached
+// the CLI.
+func TestSessionSettingsThroughHub(t *testing.T) {
+	logPath := filepath.Join(t.TempDir(), "fakeclaude.jsonl")
+	t.Setenv("FAKECLAUDE_LOG", logPath)
+	th := startHub(t, tools(t), hub.Config{})
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+	claudeAgent(t, th)
+
+	api := th.client("/nodes/local")
+	ws, err := nodev1connect.NewWorkspaceServiceClient(api).CreateWorkspace(th.ctx, &nodev1.CreateWorkspaceRequest{Path: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions := nodev1connect.NewSessionServiceClient(api)
+	created, err := sessions.CreateSession(th.ctx, &nodev1.CreateSessionRequest{
+		Workspace: ws.Workspace.Name,
+		Agent:     "claude",
+		Model:     "claude-opus-5-5[1m]",
+		Options:   map[string]string{"effort": "high", "fast": "true"},
+		Plan:      true,
+		Text:      "hello",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := created.Session.Name
+	waitFor(t, th.events, "turn end", turnEnded(name))
+	waitFor(t, th.events, "idle session", sessionIdle(name))
+
+	argv, _ := fakeLog(t, logPath)
+	for flag, value := range map[string]string{
+		"--model":           "claude-opus-5-5[1m]",
+		"--effort":          "high",
+		"--fast-mode":       "on",
+		"--permission-mode": "plan",
+	} {
+		if i := slices.Index(argv, flag); i < 0 || i+1 == len(argv) || argv[i+1] != value {
+			t.Errorf("argv %v lacks %s %s", argv, flag, value)
+		}
+	}
+
+	if _, err := sessions.UpdateSession(th.ctx, &nodev1.UpdateSessionRequest{Name: name, Options: map[string]string{"effort": "max"}}); err != nil {
+		t.Fatal(err)
+	}
+	_, requests := fakeLog(t, logPath)
+	want := map[string]any{"effortLevel": "max", "fastMode": true, "ultracode": false}
+	if !slices.ContainsFunc(requests, func(r map[string]any) bool {
+		settings, _ := r["settings"].(map[string]any)
+		return r["subtype"] == "apply_flag_settings" && maps.Equal(settings, want)
+	}) {
+		t.Errorf("no apply_flag_settings %v in %v", want, requests)
+	}
+}
+
+// fakeLog reads what the fake claude CLI logged: the argv of the session's
+// process, which runs with --permission-mode unlike the catalog probe, and
+// the requests of every control_request it got.
+func fakeLog(t *testing.T, path string) (argv []string, requests []map[string]any) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(string(data)) {
+		var entry struct {
+			Argv    []string       `json:"argv"`
+			Type    string         `json:"type"`
+			Request map[string]any `json:"request"`
+		}
+		if err := json.Unmarshal([]byte(line), &entry); err != nil {
+			t.Fatalf("log line %q: %v", line, err)
+		}
+		switch {
+		case slices.Contains(entry.Argv, "--permission-mode"):
+			argv = entry.Argv
+		case entry.Type == "control_request":
+			requests = append(requests, entry.Request)
+		}
+	}
+	return argv, requests
 }

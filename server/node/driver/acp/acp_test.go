@@ -30,7 +30,9 @@ func TestTurn(t *testing.T) {
 	var items []*nodev1.Item
 	byID := map[string]*nodev1.Item{}
 	var deltas []string
-	var opts []driver.Options
+	var catalogs []driver.Catalog
+	var selections []driver.Selection
+	var contexts []driver.Context
 	for ev := range c.events {
 		switch ev := ev.(type) {
 		case driver.Upsert:
@@ -40,8 +42,12 @@ func TestTurn(t *testing.T) {
 			byID[ev.Item.Id] = ev.Item
 		case driver.Delta:
 			deltas = append(deltas, ev.Text)
-		case driver.Options:
-			opts = append(opts, ev)
+		case driver.Catalog:
+			catalogs = append(catalogs, ev)
+		case driver.Selection:
+			selections = append(selections, ev)
+		case driver.Context:
+			contexts = append(contexts, ev)
 		}
 	}
 	final := func(i int) *nodev1.Item { return byID[items[i].Id] }
@@ -76,7 +82,13 @@ func TestTurn(t *testing.T) {
 	if len(deltas) != 5 {
 		t.Errorf("deltas %v", deltas)
 	}
-	if len(opts) != 2 || opts[0].Mode != "plan" || opts[1].Model != "b" || len(opts[1].Models) != 2 {
-		t.Errorf("options %+v", opts)
+	if len(selections) != 2 || selections[0].Mode != "plan" || selections[1].Model != "b" {
+		t.Errorf("selections %+v", selections)
+	}
+	if len(catalogs) != 1 || len(catalogs[0].Models) != 2 || catalogs[0].Modes != nil {
+		t.Errorf("catalogs %+v", catalogs)
+	}
+	if len(contexts) != 1 || contexts[0] != (driver.Context{UsedTokens: 5300, WindowTokens: 1048576}) || c.cost != 0.25 {
+		t.Errorf("contexts %+v, cost %v", contexts, c.cost)
 	}
 }

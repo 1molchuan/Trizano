@@ -3,10 +3,15 @@
 package session
 
 import (
+	"cmp"
 	"context"
+	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"connectrpc.com/connect/v2"
@@ -31,41 +36,65 @@ type Manager struct {
 	drivers    map[string]driver.Driver
 	order      []string
 
+	// probeCtx ends the probes in flight when the manager closes.
+	probeCtx   context.Context
+	stopProbes context.CancelFunc
+	probes     sync.WaitGroup
+	probing    sync.Map // agent id → struct{} while its Probe runs
+	closeOnce  sync.Once
+
 	mu       sync.Mutex
 	agents   map[string]*nodev1.Agent
 	sessions map[string]*Session
-	// learned holds the models and modes agents reported in conversations,
-	// for agents that only tell them per conversation.
-	learned map[string]catalog
+	// catalogs holds what each agent offered, as probed or told in a
+	// conversation, by agent id.
+	catalogs map[string]store.StoredCatalog
 }
 
-type catalog struct {
-	models []*nodev1.AgentModel
-	modes  []*nodev1.AgentMode
+const catalogMaxAge = time.Hour
+
+// probeTimeouts bound each agent's Probe. The ACP agents, which open a
+// session and walk its models, get acpProbeTimeout.
+var probeTimeouts = map[string]time.Duration{
+	"claude": 20 * time.Second,
+	"codex":  15 * time.Second,
 }
 
-// NewManager loads the stored sessions. publish receives every change;
-// order lists the drivers by agent id in the order agents are presented.
+const acpProbeTimeout = 45 * time.Second
+
+// NewManager loads the stored catalogs and sessions and starts probing the
+// agents. publish receives every change; order lists the drivers by agent
+// id in the order agents are presented.
 func NewManager(ctx context.Context, st *store.Store, publish func(*nodev1.Event), ws Workspaces, drivers map[string]driver.Driver, order []string) (*Manager, error) {
+	catalogs, err := st.Catalogs()
+	if err != nil {
+		return nil, err
+	}
+	probeCtx, stopProbes := context.WithCancel(context.Background())
 	m := &Manager{
 		store:      st,
 		publish:    publish,
 		workspaces: ws,
 		drivers:    drivers,
 		order:      order,
+		probeCtx:   probeCtx,
+		stopProbes: stopProbes,
 		sessions:   make(map[string]*Session),
-		learned:    make(map[string]catalog),
+		catalogs:   catalogs,
 	}
-	m.RefreshAgents(ctx)
+	m.RefreshAgents(ctx, false)
 	stored, err := st.Sessions()
 	if err != nil {
+		m.Close()
 		return nil, err
 	}
 	for _, s := range stored {
 		items, err := st.Items(idOf(s.Session.Name))
 		if err != nil {
+			m.Close()
 			return nil, err
 		}
+		upgrade(s.Session)
 		sess := newSession(m, s.Session, s.Handle, items)
 		sess.recover()
 		m.sessions[sess.id] = sess
@@ -74,47 +103,176 @@ func NewManager(ctx context.Context, st *store.Store, publish func(*nodev1.Event
 	return m, nil
 }
 
-// RefreshAgents probes every driver's CLI and returns the agents in order.
-func (m *Manager) RefreshAgents(ctx context.Context) []*nodev1.Agent {
-	probed := make([]*nodev1.Agent, len(m.order))
+// upgrade carries a session an older node stored to the current fields.
+func upgrade(data *nodev1.Session) {
+	// Claude's plan was a mode before it became Session.plan.
+	if data.Agent == "claude" && data.Mode == "plan" {
+		data.Mode, data.Plan = "default", true
+	}
+	// Claude's default model was no --model; now it is --model default.
+	if data.Agent == "claude" && data.Model == "" {
+		data.Model = "default"
+	}
+}
+
+// RefreshAgents asks every driver's CLI for its version and returns the
+// agents in order with their cached catalogs. Catalogs that are missing,
+// stale, of another version or, with force, any, are probed again in the
+// background; each new one is published as AgentsChanged.
+func (m *Manager) RefreshAgents(ctx context.Context, force bool) []*nodev1.Agent {
+	list := make([]*nodev1.Agent, len(m.order))
 	var wg sync.WaitGroup
 	for i, id := range m.order {
-		wg.Go(func() { probed[i] = m.drivers[id].Agent(ctx) })
+		wg.Go(func() { list[i] = m.drivers[id].Agent(ctx) })
 	}
 	wg.Wait()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.agents = make(map[string]*nodev1.Agent, len(probed))
-	for _, a := range probed {
-		if known, ok := m.learned[a.Id]; ok && len(a.Models) == 0 && len(a.Modes) == 0 {
-			a.Models, a.Modes = known.models, known.modes
+	m.agents = make(map[string]*nodev1.Agent, len(list))
+	for i, a := range list {
+		c, known := m.catalogs[a.Id]
+		if known {
+			a = withCatalog(a, c.Agent)
+			list[i] = a
 		}
 		m.agents[a.Id] = a
+		if a.UnavailableReason == "" && (force || !fresh(c, a.Version)) {
+			m.probe(a.Id, a.Version)
+		}
 	}
-	return probed
+	return list
 }
 
-// learn records the models and modes an agent offered in a conversation.
-func (m *Manager) learn(agentID string, models []*nodev1.AgentModel, modes []*nodev1.AgentMode) {
-	if len(models) == 0 && len(modes) == 0 {
+func fresh(c store.StoredCatalog, version string) bool {
+	probed := c.Agent.GetCatalogTime()
+	return c.Version == version && probed != nil && time.Since(probed.AsTime()) < catalogMaxAge
+}
+
+// probe runs the agent's Probe in the background unless one already runs.
+// A failed probe keeps the catalog and tells why in its warning, without
+// storing it. m.mu is held.
+func (m *Manager) probe(id, version string) {
+	if _, running := m.probing.LoadOrStore(id, struct{}{}); running {
 		return
 	}
+	m.probes.Go(func() {
+		defer m.probing.Delete(id)
+		ctx, cancel := context.WithTimeout(m.probeCtx, cmp.Or(probeTimeouts[id], acpProbeTimeout))
+		defer cancel()
+		probed, err := m.drivers[id].Probe(ctx)
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		a := m.agents[id]
+		if err != nil {
+			c := catalogOf(a)
+			c.Warning = fmt.Sprintf("无法读取 %s 的模型列表：%v", a.Title, err)
+			m.catalogs[id] = store.StoredCatalog{Version: m.catalogs[id].Version, Agent: c}
+			m.setCatalog(id, c)
+			return
+		}
+		c := catalogOf(probed)
+		c.CatalogTime = timestamppb.Now()
+		m.putCatalog(id, version, c)
+	})
+}
+
+// learn records what an agent offered in a conversation. Models that come
+// without options keep the options known for them. Known options keep their
+// defaults: a conversation tells the values it runs with, which are its own
+// choices, not what every other session starts with.
+func (m *Manager) learn(agentID string, cat driver.Catalog) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.learned[agentID] = catalog{models: models, modes: modes}
-	a, ok := m.agents[agentID]
-	if !ok || (proto.Equal(&nodev1.Agent{Models: a.Models, Modes: a.Modes}, &nodev1.Agent{Models: models, Modes: modes})) {
+	a := m.agents[agentID]
+	known := catalogOf(a)
+	c := catalogOf(a)
+	if cat.Models != nil {
+		c.Models = keepKnown(cat.Models, known.Models)
+	}
+	if cat.Modes != nil {
+		c.Modes = cat.Modes
+	}
+	if cat.Options != nil {
+		c.Options = keepDefaults(cat.Options, known.Options)
+	}
+	if proto.Equal(c, known) {
 		return
 	}
+	m.putCatalog(agentID, a.Version, c)
+}
+
+// putCatalog stores the agent's catalog and publishes it. m.mu is held.
+func (m *Manager) putCatalog(id, version string, c *nodev1.Agent) {
+	if err := m.store.PutCatalog(id, version, c); err != nil {
+		slog.Error("persist catalog", "agent", id, "err", err)
+	}
+	m.catalogs[id] = store.StoredCatalog{Version: version, Agent: c}
+	m.setCatalog(id, c)
+}
+
+// setCatalog gives the agent the catalog and publishes the agents. m.mu is held.
+func (m *Manager) setCatalog(id string, c *nodev1.Agent) {
 	// Agents in the map may be read by a response being sent; replace, not change.
-	updated := proto.Clone(a).(*nodev1.Agent)
-	updated.Models, updated.Modes = models, modes
-	m.agents[agentID] = updated
+	m.agents[id] = withCatalog(m.agents[id], c)
 	list := make([]*nodev1.Agent, 0, len(m.order))
 	for _, id := range m.order {
 		list = append(list, m.agents[id])
 	}
 	m.publish(&nodev1.Event{Kind: &nodev1.Event_Agents{Agents: &nodev1.AgentsChanged{Agents: list}}})
+}
+
+// catalogOf keeps the fields of a that probing and conversations decide.
+func catalogOf(a *nodev1.Agent) *nodev1.Agent {
+	return &nodev1.Agent{
+		Models:       a.Models,
+		Modes:        a.Modes,
+		Options:      a.Options,
+		DefaultModel: a.DefaultModel,
+		DefaultMode:  a.DefaultMode,
+		SupportsPlan: a.SupportsPlan,
+		CustomModels: a.CustomModels,
+		Warning:      a.Warning,
+		CatalogTime:  a.CatalogTime,
+	}
+}
+
+// withCatalog returns a copy of the installed agent with the catalog's fields.
+func withCatalog(installed, c *nodev1.Agent) *nodev1.Agent {
+	a := proto.Clone(installed).(*nodev1.Agent)
+	a.Models, a.Modes, a.Options = c.Models, c.Modes, c.Options
+	a.DefaultModel, a.DefaultMode = c.DefaultModel, c.DefaultMode
+	a.SupportsPlan, a.CustomModels = c.SupportsPlan, c.CustomModels
+	a.Warning, a.CatalogTime = c.Warning, c.CatalogTime
+	return a
+}
+
+// keepKnown gives the models the options, or the defaults, known for them.
+func keepKnown(models, known []*nodev1.AgentModel) []*nodev1.AgentModel {
+	out := make([]*nodev1.AgentModel, len(models))
+	for i, model := range models {
+		k := find(known, model.Id).GetOptions()
+		model = proto.Clone(model).(*nodev1.AgentModel)
+		if len(model.Options) == 0 {
+			model.Options = k
+		}
+		model.Options = keepDefaults(model.Options, k)
+		out[i] = model
+	}
+	return out
+}
+
+// keepDefaults gives the options the defaults known for them, where they
+// still allow those.
+func keepDefaults(options, known []*nodev1.AgentOption) []*nodev1.AgentOption {
+	out := make([]*nodev1.AgentOption, len(options))
+	for i, o := range options {
+		if k := find(known, o.Id); k != nil && k.DefaultValue != o.DefaultValue && allows(o, k.DefaultValue) {
+			o = proto.Clone(o).(*nodev1.AgentOption)
+			o.DefaultValue = k.DefaultValue
+		}
+		out[i] = o
+	}
+	return out
 }
 
 // Interactive returns an agent and the command line of its own interactive CLI.
@@ -191,8 +349,13 @@ func (m *Manager) Create(ctx context.Context, req *nodev1.CreateSessionRequest) 
 	if agent.UnavailableReason != "" {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, agent.UnavailableReason)
 	}
-	model, mode := firstNonEmpty(req.Model, agent.DefaultModel), firstNonEmpty(req.Mode, agent.DefaultMode)
-	if err := validate(agent, model, mode); err != nil {
+	want := driver.Settings{
+		Model:   firstNonEmpty(req.Model, agent.DefaultModel),
+		Mode:    firstNonEmpty(req.Mode, agent.DefaultMode),
+		Plan:    req.Plan && agent.SupportsPlan,
+		Options: req.Options,
+	}
+	if err := validate(agent, driver.Settings{}, want); err != nil {
 		return nil, err
 	}
 	now := timestamppb.Now()
@@ -200,8 +363,10 @@ func (m *Manager) Create(ctx context.Context, req *nodev1.CreateSessionRequest) 
 		Name:       ids.Name("sessions", ids.New()),
 		Workspace:  req.Workspace,
 		Agent:      agent.Id,
-		Model:      model,
-		Mode:       mode,
+		Model:      want.Model,
+		Mode:       want.Mode,
+		Plan:       want.Plan,
+		Options:    want.Options,
 		Title:      titleFrom(req.Text),
 		State:      nodev1.SessionState_SESSION_STATE_IDLE,
 		CreateTime: now,
@@ -217,9 +382,9 @@ func (m *Manager) Create(ctx context.Context, req *nodev1.CreateSessionRequest) 
 	go s.run()
 	m.publish(&nodev1.Event{Kind: &nodev1.Event_Session{Session: &nodev1.SessionChanged{Session: proto.Clone(data).(*nodev1.Session)}}})
 	if req.Text != "" {
-		if err := s.Send(ctx, req.Text); err != nil {
-			return nil, err
-		}
+		// A first message that fails leaves the session FAILED with the
+		// error, which the client opens it to show.
+		s.Send(ctx, req.Text)
 	}
 	return s.snapshot(), nil
 }
@@ -240,19 +405,24 @@ func (m *Manager) Delete(ctx context.Context, name string) error {
 	return nil
 }
 
-// Close stops every session's agent process.
+// Close stops the probes and every session's agent process. The Shutdown
+// RPC and the daemon's exit both call it.
 func (m *Manager) Close() {
-	m.mu.Lock()
-	sessions := make([]*Session, 0, len(m.sessions))
-	for _, s := range m.sessions {
-		sessions = append(sessions, s)
-	}
-	m.mu.Unlock()
-	var wg sync.WaitGroup
-	for _, s := range sessions {
-		wg.Go(s.stop)
-	}
-	wg.Wait()
+	m.closeOnce.Do(func() {
+		m.stopProbes()
+		m.probes.Wait()
+		m.mu.Lock()
+		sessions := make([]*Session, 0, len(m.sessions))
+		for _, s := range m.sessions {
+			sessions = append(sessions, s)
+		}
+		m.mu.Unlock()
+		var wg sync.WaitGroup
+		for _, s := range sessions {
+			wg.Go(s.stop)
+		}
+		wg.Wait()
+	})
 }
 
 func (m *Manager) persistItem(sessionID string, ord int, it *nodev1.Item) {
@@ -267,17 +437,88 @@ func (m *Manager) persistSession(id string, data *nodev1.Session, handle string)
 	}
 }
 
-// validate checks a model and mode against what the agent is known to offer.
-// Empty means the agent's own default, and an agent that has not told its
-// choices yet accepts any.
-func validate(agent *nodev1.Agent, model, mode string) error {
-	if model != "" && len(agent.Models) > 0 && !hasID(agent.Models, model, (*nodev1.AgentModel).GetId) {
-		return connect.Errorf(connect.CodeInvalidArgument, "%s has no model %q", agent.Title, model)
+// validate checks the settings that change from prev to next against what
+// the agent is known to offer; an agent that has not told its choices yet
+// accepts any. Settings that stay are not checked again, so a session keeps
+// working after its agent stopped offering them.
+func validate(agent *nodev1.Agent, prev, next driver.Settings) error {
+	if len(agent.Models) == 0 && len(agent.Modes) == 0 {
+		return nil
 	}
-	if mode != "" && len(agent.Modes) > 0 && !hasID(agent.Modes, mode, (*nodev1.AgentMode).GetId) {
-		return connect.Errorf(connect.CodeInvalidArgument, "%s has no mode %q", agent.Title, mode)
+	if next.Model != prev.Model && len(agent.Models) > 0 && !agent.CustomModels && find(agent.Models, next.Model) == nil {
+		return connect.Errorf(connect.CodeInvalidArgument, "%s has no model %q", agent.Title, next.Model)
+	}
+	if next.Mode != prev.Mode && len(agent.Modes) > 0 && find(agent.Modes, next.Mode) == nil {
+		return connect.Errorf(connect.CodeInvalidArgument, "%s has no mode %q", agent.Title, next.Mode)
+	}
+	if next.Plan && !prev.Plan && !agent.SupportsPlan {
+		return connect.Errorf(connect.CodeInvalidArgument, "%s has no plan mode", agent.Title)
+	}
+	options := optionsOf(agent, next.Model)
+	for id, v := range next.Options {
+		if next.Model == prev.Model && prev.Options[id] == v {
+			continue
+		}
+		o := find(options, id)
+		if o == nil {
+			return connect.Errorf(connect.CodeInvalidArgument, "%s has no option %q for model %q", agent.Title, id, next.Model)
+		}
+		if !allows(o, v) {
+			return connect.Errorf(connect.CodeInvalidArgument, "option %q has no value %q", id, v)
+		}
 	}
 	return nil
+}
+
+// effective completes the settings with the default of every option the
+// model and the agent have, as drivers expect them.
+func effective(agent *nodev1.Agent, s driver.Settings) driver.Settings {
+	options := make(map[string]string)
+	for _, o := range optionsOf(agent, s.Model) {
+		options[o.Id] = o.DefaultValue
+	}
+	maps.Copy(options, s.Options)
+	s.Options = options
+	return s
+}
+
+// prune keeps the options the model has too, with a value it allows, as
+// a session switching to it does.
+func prune(agent *nodev1.Agent, model string, options map[string]string) map[string]string {
+	if len(agent.Models) == 0 {
+		return options
+	}
+	defined := optionsOf(agent, model)
+	kept := make(map[string]string)
+	for id, v := range options {
+		if o := find(defined, id); o != nil && allows(o, v) {
+			kept[id] = v
+		}
+	}
+	return kept
+}
+
+// optionsOf returns the options of the model and those of the agent.
+func optionsOf(agent *nodev1.Agent, model string) []*nodev1.AgentOption {
+	return slices.Concat(find(agent.Models, model).GetOptions(), agent.Options)
+}
+
+func allows(o *nodev1.AgentOption, v string) bool {
+	if len(o.Choices) == 0 {
+		return v == "true" || v == "false"
+	}
+	return find(o.Choices, v) != nil
+}
+
+// find returns the element of list with the id, or nil.
+func find[T interface{ GetId() string }](list []T, id string) T {
+	var none T
+	for _, v := range list {
+		if v.GetId() == id {
+			return v
+		}
+	}
+	return none
 }
 
 func hasID[T any](list []T, id string, idOf func(T) string) bool {

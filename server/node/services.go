@@ -30,8 +30,8 @@ func (s systemService) Shutdown(ctx context.Context, _ *nodev1.ShutdownRequest) 
 
 type agentService struct{ n *Node }
 
-func (s agentService) ListAgents(ctx context.Context, _ *nodev1.ListAgentsRequest) (*nodev1.ListAgentsResponse, error) {
-	return &nodev1.ListAgentsResponse{Agents: s.n.sessions.RefreshAgents(ctx)}, nil
+func (s agentService) ListAgents(ctx context.Context, req *nodev1.ListAgentsRequest) (*nodev1.ListAgentsResponse, error) {
+	return &nodev1.ListAgentsResponse{Agents: s.n.sessions.RefreshAgents(ctx, req.Refresh)}, nil
 }
 
 type workspaceService struct{ n *Node }
@@ -113,7 +113,7 @@ func (s sessionService) UpdateSession(ctx context.Context, req *nodev1.UpdateSes
 	if err != nil {
 		return nil, err
 	}
-	updated, err := sess.Update(ctx, req.Title, req.Model, req.Mode)
+	updated, err := sess.Update(ctx, req.Title, req.Model, req.Mode, req.Plan, req.Options)
 	if err != nil {
 		return nil, err
 	}
