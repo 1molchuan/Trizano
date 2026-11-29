@@ -105,6 +105,21 @@ type threadResponse struct {
 	ServiceTier     string `json:"serviceTier"`
 }
 
+type turnSteerParams struct {
+	ThreadID       string      `json:"threadId"`
+	ExpectedTurnID string      `json:"expectedTurnId"`
+	Input          []userInput `json:"input"`
+}
+
+type threadForkParams struct {
+	ThreadID string `json:"threadId"`
+}
+
+type threadRollbackParams struct {
+	ThreadID string `json:"threadId"`
+	NumTurns int    `json:"numTurns"`
+}
+
 // userInput is a text or, for a skill the user invokes, its name and path.
 type userInput struct {
 	Type string `json:"type"`

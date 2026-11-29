@@ -16,6 +16,11 @@ service GitService {
   // Fails with FAILED_PRECONDITION while a session of the workspace runs a
   // turn, and with git's own message when git refuses.
   rpc SwitchBranch(SwitchBranchRequest) returns (SwitchBranchResponse);
+  rpc StageFiles(StageFilesRequest) returns (StageFilesResponse);
+  rpc UnstageFiles(UnstageFilesRequest) returns (UnstageFilesResponse);
+  rpc DiscardFiles(DiscardFilesRequest) returns (DiscardFilesResponse);
+  rpc CommitChanges(CommitChangesRequest) returns (CommitChangesResponse);
+  rpc PushBranch(PushBranchRequest) returns (PushBranchResponse);
 }
 
 message GitStatus {
@@ -152,4 +157,60 @@ message SwitchBranchRequest {
 
 message SwitchBranchResponse {
   GitStatus status = 1;
+}
+
+message StageFilesRequest {
+  string workspace = 1;
+  // Paths relative to GitStatus.root.
+  repeated string paths = 2;
+  // Stage all modified, deleted, and untracked changes.
+  bool all = 3;
+  // Optional unified diff patch to apply to the index (hunk-level staging).
+  string patch = 4;
+}
+
+message StageFilesResponse {
+  GitStatus status = 1;
+}
+
+message UnstageFilesRequest {
+  string workspace = 1;
+  repeated string paths = 2;
+  bool all = 3;
+  // Optional unified diff patch to reverse-apply from the index.
+  string patch = 4;
+}
+
+message UnstageFilesResponse {
+  GitStatus status = 1;
+}
+
+message DiscardFilesRequest {
+  string workspace = 1;
+  repeated string paths = 2;
+}
+
+message DiscardFilesResponse {
+  GitStatus status = 1;
+}
+
+message CommitChangesRequest {
+  string workspace = 1;
+  string message = 2;
+  bool amend = 3;
+}
+
+message CommitChangesResponse {
+  Commit commit = 1;
+  GitStatus status = 2;
+}
+
+message PushBranchRequest {
+  string workspace = 1;
+  bool set_upstream = 2;
+}
+
+message PushBranchResponse {
+  string output = 1;
+  GitStatus status = 2;
 }

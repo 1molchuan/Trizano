@@ -37,6 +37,14 @@ message Terminal {
   string agent = 7;
   // ProjectScript.id of the script the terminal was opened to run, if any.
   string script = 8;
+  // True when backed by tmux and survives node daemon restarts/upgrades.
+  bool persistent = 9;
+  // True when a TUI agent or shell signaled attention via OSC 7501/9/777/BEL.
+  bool attention = 10;
+  // Optional notification/status message from OSC 7501/9/777.
+  string attention_reason = 11;
+  // True while a foreground command is running (OSC 133;C..D).
+  bool busy = 12;
 }
 
 enum TerminalState {
@@ -66,6 +74,8 @@ message CreateTerminalRequest {
   // Types this script of the workspace into the login shell, as if the
   // person did: ProjectScript.id. The shell stays when the command ends.
   string script = 4;
+  // Optional raw command line typed into the login shell once it prompts.
+  string command = 5;
 }
 
 message CreateTerminalResponse {

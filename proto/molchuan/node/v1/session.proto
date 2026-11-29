@@ -38,6 +38,20 @@ service SessionService {
   rpc ListWatches(ListWatchesRequest) returns (ListWatchesResponse);
   // Delivers a watch callback into a local session once idle.
   rpc DeliverWatchNotice(DeliverWatchNoticeRequest) returns (DeliverWatchNoticeResponse);
+  // Edits or promotes a server-side queued message (e.g. to steer immediately).
+  rpc UpdateQueuedMessage(UpdateQueuedMessageRequest) returns (UpdateQueuedMessageResponse);
+  // Removes a pending server-side queued message.
+  rpc DeleteQueuedMessage(DeleteQueuedMessageRequest) returns (DeleteQueuedMessageResponse);
+  // Read-only scan of native CLI session transcripts (Claude/Codex) for a workspace.
+  rpc DiscoverNativeSessions(DiscoverNativeSessionsRequest) returns (DiscoverNativeSessionsResponse);
+  // Imports (or refreshes) a discovered native CLI session into a resumable session.
+  rpc ImportNativeSession(ImportNativeSessionRequest) returns (ImportNativeSessionResponse);
+  // Forks a session from a specific completed turn (or latest when cutoff_turn == 0).
+  rpc ForkSession(ForkSessionRequest) returns (ForkSessionResponse);
+  // Rewinds an idle session back to a specific completed turn.
+  rpc RewindSession(RewindSessionRequest) returns (RewindSessionResponse);
+  // Lists discovered cross-agent SKILL.md skills (global and workspace-scoped).
+  rpc ListSkills(ListSkillsRequest) returns (ListSkillsResponse);
 }
 
 message Session {
@@ -79,6 +93,12 @@ message Session {
   string worktree_branch = 21;
   // Set when this session was created by handing off context from another session.
   SessionHandoff handoff = 22;
+  // Server-side queued follow-up messages synced across all connected clients.
+  repeated QueuedMessage queued_messages = 23;
+  // Source session resource name when created via ForkSession.
+  string forked_from = 24;
+  // 1-based source turn index this session was forked from, if any.
+  int32 forked_at_turn = 25;
 }
 
 message SessionParent {
@@ -220,6 +240,24 @@ message SendMessageRequest {
   string text = 2;
   // Attachment ids uploaded through POST /attachments.
   repeated string attachments = 3;
+  // How to handle the message when a turn is already running.
+  SendMode mode = 4;
+}
+
+enum SendMode {
+  SEND_MODE_UNSPECIFIED = 0;
+  // Queue until the current turn finishes cleanly.
+  SEND_MODE_QUEUE = 1;
+  // Steer the running turn mid-flight (native steer or interrupt-and-resend).
+  SEND_MODE_STEER = 2;
+}
+
+message QueuedMessage {
+  string id = 1;
+  string text = 2;
+  repeated Attachment attachments = 3;
+  SendMode mode = 4;
+  google.protobuf.Timestamp create_time = 5;
 }
 
 message SendMessageResponse {}
@@ -453,4 +491,100 @@ message DeliverWatchNoticeRequest {
 message DeliverWatchNoticeResponse {
   // True if queued/busy and caller should retry later.
   bool busy = 1;
+}
+
+message UpdateQueuedMessageRequest {
+  string session = 1;
+  string id = 2;
+  optional string text = 3;
+  // Setting SEND_MODE_STEER promotes the queued message to steer immediately.
+  SendMode mode = 4;
+}
+
+message UpdateQueuedMessageResponse {
+  Session session = 1;
+}
+
+message DeleteQueuedMessageRequest {
+  string session = 1;
+  string id = 2;
+}
+
+message DeleteQueuedMessageResponse {
+  Session session = 1;
+}
+
+message NativeSession {
+  string agent = 1;
+  string native_id = 2;
+  string workspace_path = 3;
+  string title = 4;
+  int32 turn_count = 5;
+  int64 size_bytes = 6;
+  google.protobuf.Timestamp update_time = 7;
+  bool already_imported = 8;
+  string imported_session = 9;
+  // True when the transcript file was modified within the last few seconds.
+  bool active_write = 10;
+  string file_path = 11;
+}
+
+message DiscoverNativeSessionsRequest {
+  string workspace = 1;
+}
+
+message DiscoverNativeSessionsResponse {
+  repeated NativeSession sessions = 1;
+}
+
+message ImportNativeSessionRequest {
+  string workspace = 1;
+  string agent = 2;
+  string native_id = 3;
+  // When true and already imported, re-reads new turns from disk into the idle session.
+  bool refresh = 4;
+}
+
+message ImportNativeSessionResponse {
+  Session session = 1;
+  int32 imported_items = 2;
+}
+
+message ForkSessionRequest {
+  string session = 1;
+  // 1-based completed turn cutoff; 0 forks from the latest turn.
+  int32 cutoff_turn = 2;
+  string title = 3;
+}
+
+message ForkSessionResponse {
+  Session session = 1;
+}
+
+message RewindSessionRequest {
+  string session = 1;
+  // 1-based completed turn to keep (all turns after to_turn are removed).
+  int32 to_turn = 2;
+}
+
+message RewindSessionResponse {
+  Session session = 1;
+  int32 dropped_turns = 2;
+}
+
+message Skill {
+  string name = 1;
+  string description = 2;
+  string argument_hint = 3;
+  // "workspace" or "global".
+  string source = 4;
+  string path = 5;
+}
+
+message ListSkillsRequest {
+  string workspace = 1;
+}
+
+message ListSkillsResponse {
+  repeated Skill skills = 1;
 }

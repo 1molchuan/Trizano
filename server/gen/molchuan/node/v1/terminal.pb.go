@@ -86,7 +86,15 @@ type Terminal struct {
 	// The agent whose own interactive CLI runs in the terminal, if any.
 	Agent string `protobuf:"bytes,7,opt,name=agent,proto3" json:"agent,omitempty"`
 	// ProjectScript.id of the script the terminal was opened to run, if any.
-	Script        string `protobuf:"bytes,8,opt,name=script,proto3" json:"script,omitempty"`
+	Script string `protobuf:"bytes,8,opt,name=script,proto3" json:"script,omitempty"`
+	// True when backed by tmux and survives node daemon restarts/upgrades.
+	Persistent bool `protobuf:"varint,9,opt,name=persistent,proto3" json:"persistent,omitempty"`
+	// True when a TUI agent or shell signaled attention via OSC 7501/9/777/BEL.
+	Attention bool `protobuf:"varint,10,opt,name=attention,proto3" json:"attention,omitempty"`
+	// Optional notification/status message from OSC 7501/9/777.
+	AttentionReason string `protobuf:"bytes,11,opt,name=attention_reason,json=attentionReason,proto3" json:"attention_reason,omitempty"`
+	// True while a foreground command is running (OSC 133;C..D).
+	Busy          bool `protobuf:"varint,12,opt,name=busy,proto3" json:"busy,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -175,6 +183,34 @@ func (x *Terminal) GetScript() string {
 		return x.Script
 	}
 	return ""
+}
+
+func (x *Terminal) GetPersistent() bool {
+	if x != nil {
+		return x.Persistent
+	}
+	return false
+}
+
+func (x *Terminal) GetAttention() bool {
+	if x != nil {
+		return x.Attention
+	}
+	return false
+}
+
+func (x *Terminal) GetAttentionReason() string {
+	if x != nil {
+		return x.AttentionReason
+	}
+	return ""
+}
+
+func (x *Terminal) GetBusy() bool {
+	if x != nil {
+		return x.Busy
+	}
+	return false
 }
 
 type TerminalSize struct {
@@ -318,7 +354,9 @@ type CreateTerminalRequest struct {
 	Agent string `protobuf:"bytes,3,opt,name=agent,proto3" json:"agent,omitempty"`
 	// Types this script of the workspace into the login shell, as if the
 	// person did: ProjectScript.id. The shell stays when the command ends.
-	Script        string `protobuf:"bytes,4,opt,name=script,proto3" json:"script,omitempty"`
+	Script string `protobuf:"bytes,4,opt,name=script,proto3" json:"script,omitempty"`
+	// Optional raw command line typed into the login shell once it prompts.
+	Command       string `protobuf:"bytes,5,opt,name=command,proto3" json:"command,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -377,6 +415,13 @@ func (x *CreateTerminalRequest) GetAgent() string {
 func (x *CreateTerminalRequest) GetScript() string {
 	if x != nil {
 		return x.Script
+	}
+	return ""
+}
+
+func (x *CreateTerminalRequest) GetCommand() string {
+	if x != nil {
+		return x.Command
 	}
 	return ""
 }
@@ -902,7 +947,7 @@ var File_molchuan_node_v1_terminal_proto protoreflect.FileDescriptor
 
 const file_molchuan_node_v1_terminal_proto_rawDesc = "" +
 	"\n" +
-	"\x1fmolchuan/node/v1/terminal.proto\x12\x10molchuan.node.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x91\x02\n" +
+	"\x1fmolchuan/node/v1/terminal.proto\x12\x10molchuan.node.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x8e\x03\n" +
 	"\bTerminal\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
 	"\tworkspace\x18\x02 \x01(\tR\tworkspace\x12\x14\n" +
@@ -912,18 +957,26 @@ const file_molchuan_node_v1_terminal_proto_rawDesc = "" +
 	"\vcreate_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"createTime\x12\x14\n" +
 	"\x05agent\x18\a \x01(\tR\x05agent\x12\x16\n" +
-	"\x06script\x18\b \x01(\tR\x06script\"6\n" +
+	"\x06script\x18\b \x01(\tR\x06script\x12\x1e\n" +
+	"\n" +
+	"persistent\x18\t \x01(\bR\n" +
+	"persistent\x12\x1c\n" +
+	"\tattention\x18\n" +
+	" \x01(\bR\tattention\x12)\n" +
+	"\x10attention_reason\x18\v \x01(\tR\x0fattentionReason\x12\x12\n" +
+	"\x04busy\x18\f \x01(\bR\x04busy\"6\n" +
 	"\fTerminalSize\x12\x12\n" +
 	"\x04cols\x18\x01 \x01(\rR\x04cols\x12\x12\n" +
 	"\x04rows\x18\x02 \x01(\rR\x04rows\"\x16\n" +
 	"\x14ListTerminalsRequest\"Q\n" +
 	"\x15ListTerminalsResponse\x128\n" +
-	"\tterminals\x18\x01 \x03(\v2\x1a.molchuan.node.v1.TerminalR\tterminals\"\x97\x01\n" +
+	"\tterminals\x18\x01 \x03(\v2\x1a.molchuan.node.v1.TerminalR\tterminals\"\xb1\x01\n" +
 	"\x15CreateTerminalRequest\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x122\n" +
 	"\x04size\x18\x02 \x01(\v2\x1e.molchuan.node.v1.TerminalSizeR\x04size\x12\x14\n" +
 	"\x05agent\x18\x03 \x01(\tR\x05agent\x12\x16\n" +
-	"\x06script\x18\x04 \x01(\tR\x06script\"P\n" +
+	"\x06script\x18\x04 \x01(\tR\x06script\x12\x18\n" +
+	"\acommand\x18\x05 \x01(\tR\acommand\"P\n" +
 	"\x16CreateTerminalResponse\x126\n" +
 	"\bterminal\x18\x01 \x01(\v2\x1a.molchuan.node.v1.TerminalR\bterminal\")\n" +
 	"\x13KillTerminalRequest\x12\x12\n" +

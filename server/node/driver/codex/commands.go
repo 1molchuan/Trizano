@@ -115,6 +115,11 @@ func (c *conn) turnRequest(in driver.Input, s driver.Settings) (method string, p
 			return "review/start", reviewStartParams{ThreadID: c.threadID, Target: target}
 		}
 	}
+	return "turn/start", turnParams(c.threadID, c.buildUserInputs(in), s, c.threadModel, c.summary)
+}
+
+func (c *conn) buildUserInputs(in driver.Input) []userInput {
+	name, args, ok := slashCommand(in.Text)
 	c.mu.Lock()
 	skillPath, isSkill := c.skills[name]
 	c.mu.Unlock()
@@ -130,7 +135,7 @@ func (c *conn) turnRequest(in driver.Input, s driver.Settings) (method string, p
 		if textBody != "" || len(input) == 0 {
 			input = append(input, textInput(textBody)...)
 		}
-		return "turn/start", turnParams(c.threadID, input, s, c.threadModel, c.summary)
+		return input
 	}
 
 	var images []userInput
@@ -146,7 +151,7 @@ func (c *conn) turnRequest(in driver.Input, s driver.Settings) (method string, p
 		input = append(input, userInput{Type: "text", Text: text})
 	}
 	input = append(input, images...)
-	return "turn/start", turnParams(c.threadID, input, s, c.threadModel, c.summary)
+	return input
 }
 
 func textInput(text string) []userInput { return []userInput{{Type: "text", Text: text}} }

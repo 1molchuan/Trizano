@@ -64,7 +64,9 @@ func (d *Driver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, erro
 	}
 	c := newConn(p, spec.Settings)
 	c.resumed = spec.Resume != ""
-	c.emit(driver.Handle{Value: session})
+	if !spec.Fork {
+		c.emit(driver.Handle{Value: session})
+	}
 	if err := c.initialize(); err != nil {
 		p.Close()
 		return nil, err
@@ -107,7 +109,11 @@ func args(spec driver.Spec, session string) []string {
 		out = append(out, "--thinking", "disabled")
 	}
 	if spec.Resume != "" {
-		return append(out, "--resume", session)
+		out = append(out, "--resume", session)
+		if spec.Fork {
+			out = append(out, "--fork-session")
+		}
+		return out
 	}
 	return append(out, "--session-id", session)
 }
@@ -221,10 +227,23 @@ func (c *conn) Send(in driver.Input) error {
 		c.held = append(c.held, in)
 		return nil
 	}
-	return c.send(in)
+	return c.sendWithPriority(in, "")
 }
 
-func (c *conn) send(in driver.Input) error {
+// Steer injects a mid-turn follow-up message with priority="now" into Claude's
+// stream-json stdin so it is processed without canceling the active turn.
+func (c *conn) Steer(in driver.Input) error {
+	c.sendMu.Lock()
+	defer c.sendMu.Unlock()
+	if !c.ready {
+		return errors.New("claude is still initializing")
+	}
+	return c.sendWithPriority(in, "now")
+}
+
+func (c *conn) send(in driver.Input) error { return c.sendWithPriority(in, "") }
+
+func (c *conn) sendWithPriority(in driver.Input, priority string) error {
 	var content any = in.Text
 	if len(in.Attachments) > 0 {
 		var blocks []any
@@ -246,8 +265,9 @@ func (c *conn) send(in driver.Input) error {
 		content = blocks
 	}
 	return c.p.WriteJSON(userInput{
-		Type:    "user",
-		Message: userMessage{Role: "user", Content: content},
+		Type:     "user",
+		Message:  userMessage{Role: "user", Content: content},
+		Priority: priority,
 	})
 }
 

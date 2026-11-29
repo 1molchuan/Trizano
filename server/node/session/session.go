@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,6 +23,12 @@ import (
 
 var errStopped = connect.NewError(connect.CodeNotFound, "session was deleted")
 
+type pendingSteerMsg struct {
+	turnID   string
+	text     string
+	resolved []driver.Attachment
+}
+
 // Session is one conversation. Its fields after mgr are owned by the run
 // goroutine; every other goroutine goes through do.
 type Session struct {
@@ -34,6 +41,8 @@ type Session struct {
 	data           *nodev1.Session
 	handle         string
 	pendingContext string
+	forkOnStart    bool
+	pendingSteer   *pendingSteerMsg
 	items          []*nodev1.Item
 	index          map[string]int
 	conn           driver.Conn
@@ -159,6 +168,10 @@ func (s *Session) View(ctx context.Context) (*nodev1.GetSessionViewResponse, err
 }
 
 func (s *Session) Send(ctx context.Context, text string, attachmentIDs []string) error {
+	return s.SendWithMode(ctx, text, attachmentIDs, nodev1.SendMode_SEND_MODE_UNSPECIFIED)
+}
+
+func (s *Session) SendWithMode(ctx context.Context, text string, attachmentIDs []string, mode nodev1.SendMode) error {
 	if text == "" && len(attachmentIDs) == 0 {
 		return connect.NewError(connect.CodeInvalidArgument, "消息不能为空")
 	}
@@ -166,11 +179,11 @@ func (s *Session) Send(ctx context.Context, text string, attachmentIDs []string)
 	if err != nil {
 		return err
 	}
-	return s.sendResolved(ctx, text, resolved)
+	return s.sendTurnWithMode(ctx, text, resolved, nil, mode)
 }
 
 func (s *Session) sendResolved(ctx context.Context, text string, resolved []driver.Attachment) error {
-	return s.sendTurn(ctx, text, resolved, nil)
+	return s.sendTurnWithMode(ctx, text, resolved, nil, nodev1.SendMode_SEND_MODE_UNSPECIFIED)
 }
 
 // SendWatchNotice starts a new turn carrying coalesced watch callbacks when
@@ -181,7 +194,7 @@ func (s *Session) SendWatchNotice(ctx context.Context, callbacks []*nodev1.Watch
 	}
 	var busy bool
 	err := s.do(ctx, func() error {
-		if s.data.State == nodev1.SessionState_SESSION_STATE_RUNNING || s.pendingPrompt() {
+		if s.data.State == nodev1.SessionState_SESSION_STATE_RUNNING || s.pendingPrompt() || len(s.data.QueuedMessages) > 0 || s.pendingSteer != nil {
 			busy = true
 			return nil
 		}
@@ -190,13 +203,139 @@ func (s *Session) SendWatchNotice(ctx context.Context, callbacks []*nodev1.Watch
 	return busy, err
 }
 
-func (s *Session) sendTurn(ctx context.Context, text string, resolved []driver.Attachment, callbacks []*nodev1.WatchCallback) error {
+func (s *Session) sendTurnWithMode(ctx context.Context, text string, resolved []driver.Attachment, callbacks []*nodev1.WatchCallback, mode nodev1.SendMode) error {
 	return s.do(ctx, func() error {
-		if s.data.State == nodev1.SessionState_SESSION_STATE_RUNNING {
-			return connect.NewError(connect.CodeFailedPrecondition, "上一轮对话还没有结束")
+		if s.data.State != nodev1.SessionState_SESSION_STATE_RUNNING {
+			return s.beginTurnLocked(ctx, text, resolved, callbacks)
 		}
-		return s.beginTurnLocked(ctx, text, resolved, callbacks)
+		if mode == nodev1.SendMode_SEND_MODE_STEER {
+			return s.steerLocked(text, resolved)
+		}
+		// Enqueue on the server so all connected Web & Android clients stay synced.
+		s.data.QueuedMessages = append(s.data.QueuedMessages, &nodev1.QueuedMessage{
+			Id:          ids.New(),
+			Text:        text,
+			Attachments: protoAttachments(resolved),
+			Mode:        nodev1.SendMode_SEND_MODE_QUEUE,
+			CreateTime:  timestamppb.Now(),
+		})
+		s.publish()
+		return nil
 	})
+}
+
+// UpdateQueued edits a queued message's text or promotes it to SEND_MODE_STEER.
+func (s *Session) UpdateQueued(ctx context.Context, id string, text *string, mode nodev1.SendMode) (*nodev1.Session, error) {
+	if id == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "排队消息 ID 不能为空")
+	}
+	var out *nodev1.Session
+	err := s.do(ctx, func() error {
+		idx := slices.IndexFunc(s.data.QueuedMessages, func(q *nodev1.QueuedMessage) bool { return q.Id == id })
+		if idx < 0 {
+			return connect.Errorf(connect.CodeNotFound, "queued message %s not found", id)
+		}
+		q := s.data.QueuedMessages[idx]
+		if text != nil {
+			if strings.TrimSpace(*text) == "" && len(q.Attachments) == 0 {
+				return connect.NewError(connect.CodeInvalidArgument, "消息不能为空")
+			}
+			q.Text = *text
+		}
+		if mode == nodev1.SendMode_SEND_MODE_STEER {
+			var attIDs []string
+			for _, a := range q.Attachments {
+				attIDs = append(attIDs, a.Id)
+			}
+			resolved, rerr := s.mgr.resolveAttachments(attIDs)
+			if rerr != nil {
+				return rerr
+			}
+			s.data.QueuedMessages = slices.Delete(s.data.QueuedMessages, idx, idx+1)
+			s.publish()
+			var serr error
+			if s.data.State == nodev1.SessionState_SESSION_STATE_RUNNING {
+				serr = s.steerLocked(q.Text, resolved)
+			} else {
+				serr = s.beginTurnLocked(ctx, q.Text, resolved, nil)
+			}
+			if serr != nil {
+				s.data.QueuedMessages = slices.Insert(s.data.QueuedMessages, idx, q)
+				s.publish()
+				return serr
+			}
+		} else {
+			s.publish()
+		}
+		out = proto.Clone(s.data).(*nodev1.Session)
+		return nil
+	})
+	return out, err
+}
+
+// DeleteQueued removes a pending server-side queued message.
+func (s *Session) DeleteQueued(ctx context.Context, id string) (*nodev1.Session, error) {
+	if id == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "排队消息 ID 不能为空")
+	}
+	var out *nodev1.Session
+	err := s.do(ctx, func() error {
+		idx := slices.IndexFunc(s.data.QueuedMessages, func(q *nodev1.QueuedMessage) bool { return q.Id == id })
+		if idx < 0 {
+			return connect.Errorf(connect.CodeNotFound, "queued message %s not found", id)
+		}
+		s.data.QueuedMessages = slices.Delete(s.data.QueuedMessages, idx, idx+1)
+		s.publish()
+		out = proto.Clone(s.data).(*nodev1.Session)
+		return nil
+	})
+	return out, err
+}
+
+// steerLocked performs 2-level mid-turn steering:
+// 1. Native driver steering (Codex turn/steer, Claude priority="now") when supported.
+// 2. Strict turnID-validated interrupt-and-resend fallback for drivers without native steering.
+func (s *Session) steerLocked(text string, resolved []driver.Attachment) error {
+	promptText := RewriteDelegationMentions(text, s.mgr.KnownAgents())
+	if steerer, ok := s.conn.(driver.Steerer); ok {
+		if err := steerer.Steer(driver.Input{Text: promptText, Attachments: resolved}); err == nil {
+			s.upsert(&nodev1.Item{Id: "user-" + ids.New(), Body: &nodev1.Item_User{User: &nodev1.UserMessage{
+				Text:        text,
+				Attachments: protoAttachments(resolved),
+			}}})
+			s.data.ArchiveTime = nil
+			s.changed()
+			return nil
+		} else {
+			slog.Warn("native steer unavailable, falling back to interrupt-and-resend", "session", s.id, "err", err)
+		}
+	}
+	if s.conn == nil {
+		return connect.NewError(connect.CodeFailedPrecondition, "智能体进程未运行")
+	}
+	s.pendingSteer = &pendingSteerMsg{
+		turnID:   s.turn,
+		text:     text,
+		resolved: resolved,
+	}
+	s.interrupting = true
+	return s.conn.Interrupt()
+}
+
+func protoAttachments(resolved []driver.Attachment) []*nodev1.Attachment {
+	if len(resolved) == 0 {
+		return nil
+	}
+	out := make([]*nodev1.Attachment, 0, len(resolved))
+	for _, a := range resolved {
+		out = append(out, &nodev1.Attachment{
+			Id:       a.ID,
+			Name:     a.Name,
+			MimeType: a.MimeType,
+			Size:     a.Size,
+		})
+	}
+	return out
 }
 
 func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []driver.Attachment, callbacks []*nodev1.WatchCallback) error {
@@ -334,12 +473,14 @@ func (s *Session) startConn(ctx context.Context) error {
 	conn, err := s.mgr.driver(s.data.Agent).Start(ctx, driver.Spec{
 		Cwd:      cwd,
 		Resume:   s.handle,
+		Fork:     s.forkOnStart,
 		Settings: effective(agent, settings(s.data)),
 		Env:      s.mgr.sessionEnv(s.data.Name, int(s.data.GetParent().GetHopCount())),
 	})
 	if err != nil {
 		return err
 	}
+	s.forkOnStart = false
 	s.conn = conn
 	return nil
 }
@@ -366,6 +507,7 @@ func (s *Session) Interrupt(ctx context.Context) error {
 		if s.data.State != nodev1.SessionState_SESSION_STATE_RUNNING {
 			return connect.NewError(connect.CodeFailedPrecondition, "没有正在进行的对话")
 		}
+		s.pendingSteer = nil
 		s.interrupting = true
 		return s.conn.Interrupt()
 	})
@@ -704,10 +846,47 @@ func (s *Session) turnEnded(err error, usage driver.Usage) {
 			slog.Error("persist usage record", "session", s.id, "err", perr)
 		}
 	}
+	endedTurn := s.turn
 	s.setState(state, errMsg)
 	s.interrupting = false
 	s.genStart = time.Time{}
 	s.genElapsed = 0
+
+	// Priority 1: strict turnID-checked fallback steer queued by Interrupt-and-Resend.
+	if ps := s.pendingSteer; ps != nil && ps.turnID == endedTurn {
+		s.pendingSteer = nil
+		if serr := s.beginTurnLocked(context.Background(), ps.text, ps.resolved, nil); serr != nil {
+			slog.Warn("launch steered turn after interrupt", "session", s.id, "err", serr)
+		} else {
+			return
+		}
+	} else if s.pendingSteer != nil {
+		s.pendingSteer = nil
+	}
+
+	// Priority 2: auto-drain server-side queue after a clean COMPLETED turn.
+	if end.Outcome == nodev1.TurnOutcome_TURN_OUTCOME_COMPLETED && len(s.data.QueuedMessages) > 0 {
+		q := s.data.QueuedMessages[0]
+		s.data.QueuedMessages = s.data.QueuedMessages[1:]
+		s.publish()
+		var attIDs []string
+		for _, a := range q.Attachments {
+			attIDs = append(attIDs, a.Id)
+		}
+		resolved, rerr := s.mgr.resolveAttachments(attIDs)
+		if rerr != nil {
+			s.data.QueuedMessages = append([]*nodev1.QueuedMessage{q}, s.data.QueuedMessages...)
+			s.publish()
+			slog.Warn("resolve queued attachments", "session", s.id, "err", rerr)
+		} else if serr := s.beginTurnLocked(context.Background(), q.Text, resolved, nil); serr != nil {
+			s.data.QueuedMessages = append([]*nodev1.QueuedMessage{q}, s.data.QueuedMessages...)
+			s.publish()
+			slog.Warn("send queued message", "session", s.id, "err", serr)
+		} else {
+			return
+		}
+	}
+
 	if s.mgr.watches != nil {
 		s.mgr.watches.OnTurnEnded(s.data.Name, end.Outcome)
 	}

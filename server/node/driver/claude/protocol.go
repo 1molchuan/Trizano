@@ -305,6 +305,7 @@ type userInput struct {
 	Message         userMessage `json:"message"`
 	ParentToolUseID *string     `json:"parent_tool_use_id"`
 	SessionID       string      `json:"session_id,omitempty"`
+	Priority        string      `json:"priority,omitempty"`
 }
 
 type userMessage struct {

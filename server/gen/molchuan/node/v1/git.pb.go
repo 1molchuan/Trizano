@@ -1054,6 +1054,546 @@ func (x *SwitchBranchResponse) GetStatus() *GitStatus {
 	return nil
 }
 
+type StageFilesRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Workspace string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	// Paths relative to GitStatus.root.
+	Paths []string `protobuf:"bytes,2,rep,name=paths,proto3" json:"paths,omitempty"`
+	// Stage all modified, deleted, and untracked changes.
+	All bool `protobuf:"varint,3,opt,name=all,proto3" json:"all,omitempty"`
+	// Optional unified diff patch to apply to the index (hunk-level staging).
+	Patch         string `protobuf:"bytes,4,opt,name=patch,proto3" json:"patch,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StageFilesRequest) Reset() {
+	*x = StageFilesRequest{}
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StageFilesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StageFilesRequest) ProtoMessage() {}
+
+func (x *StageFilesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StageFilesRequest.ProtoReflect.Descriptor instead.
+func (*StageFilesRequest) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_git_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *StageFilesRequest) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+func (x *StageFilesRequest) GetPaths() []string {
+	if x != nil {
+		return x.Paths
+	}
+	return nil
+}
+
+func (x *StageFilesRequest) GetAll() bool {
+	if x != nil {
+		return x.All
+	}
+	return false
+}
+
+func (x *StageFilesRequest) GetPatch() string {
+	if x != nil {
+		return x.Patch
+	}
+	return ""
+}
+
+type StageFilesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Status        *GitStatus             `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StageFilesResponse) Reset() {
+	*x = StageFilesResponse{}
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StageFilesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StageFilesResponse) ProtoMessage() {}
+
+func (x *StageFilesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StageFilesResponse.ProtoReflect.Descriptor instead.
+func (*StageFilesResponse) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_git_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *StageFilesResponse) GetStatus() *GitStatus {
+	if x != nil {
+		return x.Status
+	}
+	return nil
+}
+
+type UnstageFilesRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Workspace string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	Paths     []string               `protobuf:"bytes,2,rep,name=paths,proto3" json:"paths,omitempty"`
+	All       bool                   `protobuf:"varint,3,opt,name=all,proto3" json:"all,omitempty"`
+	// Optional unified diff patch to reverse-apply from the index.
+	Patch         string `protobuf:"bytes,4,opt,name=patch,proto3" json:"patch,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UnstageFilesRequest) Reset() {
+	*x = UnstageFilesRequest{}
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UnstageFilesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UnstageFilesRequest) ProtoMessage() {}
+
+func (x *UnstageFilesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UnstageFilesRequest.ProtoReflect.Descriptor instead.
+func (*UnstageFilesRequest) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_git_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *UnstageFilesRequest) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+func (x *UnstageFilesRequest) GetPaths() []string {
+	if x != nil {
+		return x.Paths
+	}
+	return nil
+}
+
+func (x *UnstageFilesRequest) GetAll() bool {
+	if x != nil {
+		return x.All
+	}
+	return false
+}
+
+func (x *UnstageFilesRequest) GetPatch() string {
+	if x != nil {
+		return x.Patch
+	}
+	return ""
+}
+
+type UnstageFilesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Status        *GitStatus             `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UnstageFilesResponse) Reset() {
+	*x = UnstageFilesResponse{}
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UnstageFilesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UnstageFilesResponse) ProtoMessage() {}
+
+func (x *UnstageFilesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UnstageFilesResponse.ProtoReflect.Descriptor instead.
+func (*UnstageFilesResponse) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_git_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *UnstageFilesResponse) GetStatus() *GitStatus {
+	if x != nil {
+		return x.Status
+	}
+	return nil
+}
+
+type DiscardFilesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Workspace     string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	Paths         []string               `protobuf:"bytes,2,rep,name=paths,proto3" json:"paths,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiscardFilesRequest) Reset() {
+	*x = DiscardFilesRequest{}
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiscardFilesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiscardFilesRequest) ProtoMessage() {}
+
+func (x *DiscardFilesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiscardFilesRequest.ProtoReflect.Descriptor instead.
+func (*DiscardFilesRequest) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_git_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *DiscardFilesRequest) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+func (x *DiscardFilesRequest) GetPaths() []string {
+	if x != nil {
+		return x.Paths
+	}
+	return nil
+}
+
+type DiscardFilesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Status        *GitStatus             `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiscardFilesResponse) Reset() {
+	*x = DiscardFilesResponse{}
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiscardFilesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiscardFilesResponse) ProtoMessage() {}
+
+func (x *DiscardFilesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiscardFilesResponse.ProtoReflect.Descriptor instead.
+func (*DiscardFilesResponse) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_git_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *DiscardFilesResponse) GetStatus() *GitStatus {
+	if x != nil {
+		return x.Status
+	}
+	return nil
+}
+
+type CommitChangesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Workspace     string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	Message       string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	Amend         bool                   `protobuf:"varint,3,opt,name=amend,proto3" json:"amend,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CommitChangesRequest) Reset() {
+	*x = CommitChangesRequest{}
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CommitChangesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CommitChangesRequest) ProtoMessage() {}
+
+func (x *CommitChangesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CommitChangesRequest.ProtoReflect.Descriptor instead.
+func (*CommitChangesRequest) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_git_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *CommitChangesRequest) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+func (x *CommitChangesRequest) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *CommitChangesRequest) GetAmend() bool {
+	if x != nil {
+		return x.Amend
+	}
+	return false
+}
+
+type CommitChangesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Commit        *Commit                `protobuf:"bytes,1,opt,name=commit,proto3" json:"commit,omitempty"`
+	Status        *GitStatus             `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CommitChangesResponse) Reset() {
+	*x = CommitChangesResponse{}
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CommitChangesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CommitChangesResponse) ProtoMessage() {}
+
+func (x *CommitChangesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CommitChangesResponse.ProtoReflect.Descriptor instead.
+func (*CommitChangesResponse) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_git_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *CommitChangesResponse) GetCommit() *Commit {
+	if x != nil {
+		return x.Commit
+	}
+	return nil
+}
+
+func (x *CommitChangesResponse) GetStatus() *GitStatus {
+	if x != nil {
+		return x.Status
+	}
+	return nil
+}
+
+type PushBranchRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Workspace     string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	SetUpstream   bool                   `protobuf:"varint,2,opt,name=set_upstream,json=setUpstream,proto3" json:"set_upstream,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PushBranchRequest) Reset() {
+	*x = PushBranchRequest{}
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PushBranchRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PushBranchRequest) ProtoMessage() {}
+
+func (x *PushBranchRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PushBranchRequest.ProtoReflect.Descriptor instead.
+func (*PushBranchRequest) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_git_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *PushBranchRequest) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+func (x *PushBranchRequest) GetSetUpstream() bool {
+	if x != nil {
+		return x.SetUpstream
+	}
+	return false
+}
+
+type PushBranchResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Output        string                 `protobuf:"bytes,1,opt,name=output,proto3" json:"output,omitempty"`
+	Status        *GitStatus             `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PushBranchResponse) Reset() {
+	*x = PushBranchResponse{}
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PushBranchResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PushBranchResponse) ProtoMessage() {}
+
+func (x *PushBranchResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PushBranchResponse.ProtoReflect.Descriptor instead.
+func (*PushBranchResponse) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_git_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *PushBranchResponse) GetOutput() string {
+	if x != nil {
+		return x.Output
+	}
+	return ""
+}
+
+func (x *PushBranchResponse) GetStatus() *GitStatus {
+	if x != nil {
+		return x.Status
+	}
+	return nil
+}
+
 var File_molchuan_node_v1_git_proto protoreflect.FileDescriptor
 
 const file_molchuan_node_v1_git_proto_rawDesc = "" +
@@ -1128,7 +1668,39 @@ const file_molchuan_node_v1_git_proto_rawDesc = "" +
 	"\x06branch\x18\x02 \x01(\tR\x06branch\x12\x16\n" +
 	"\x06create\x18\x03 \x01(\bR\x06create\"K\n" +
 	"\x14SwitchBranchResponse\x123\n" +
-	"\x06status\x18\x01 \x01(\v2\x1b.molchuan.node.v1.GitStatusR\x06status*\xef\x01\n" +
+	"\x06status\x18\x01 \x01(\v2\x1b.molchuan.node.v1.GitStatusR\x06status\"o\n" +
+	"\x11StageFilesRequest\x12\x1c\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x14\n" +
+	"\x05paths\x18\x02 \x03(\tR\x05paths\x12\x10\n" +
+	"\x03all\x18\x03 \x01(\bR\x03all\x12\x14\n" +
+	"\x05patch\x18\x04 \x01(\tR\x05patch\"I\n" +
+	"\x12StageFilesResponse\x123\n" +
+	"\x06status\x18\x01 \x01(\v2\x1b.molchuan.node.v1.GitStatusR\x06status\"q\n" +
+	"\x13UnstageFilesRequest\x12\x1c\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x14\n" +
+	"\x05paths\x18\x02 \x03(\tR\x05paths\x12\x10\n" +
+	"\x03all\x18\x03 \x01(\bR\x03all\x12\x14\n" +
+	"\x05patch\x18\x04 \x01(\tR\x05patch\"K\n" +
+	"\x14UnstageFilesResponse\x123\n" +
+	"\x06status\x18\x01 \x01(\v2\x1b.molchuan.node.v1.GitStatusR\x06status\"I\n" +
+	"\x13DiscardFilesRequest\x12\x1c\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x14\n" +
+	"\x05paths\x18\x02 \x03(\tR\x05paths\"K\n" +
+	"\x14DiscardFilesResponse\x123\n" +
+	"\x06status\x18\x01 \x01(\v2\x1b.molchuan.node.v1.GitStatusR\x06status\"d\n" +
+	"\x14CommitChangesRequest\x12\x1c\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x18\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\x12\x14\n" +
+	"\x05amend\x18\x03 \x01(\bR\x05amend\"~\n" +
+	"\x15CommitChangesResponse\x120\n" +
+	"\x06commit\x18\x01 \x01(\v2\x18.molchuan.node.v1.CommitR\x06commit\x123\n" +
+	"\x06status\x18\x02 \x01(\v2\x1b.molchuan.node.v1.GitStatusR\x06status\"T\n" +
+	"\x11PushBranchRequest\x12\x1c\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12!\n" +
+	"\fset_upstream\x18\x02 \x01(\bR\vsetUpstream\"a\n" +
+	"\x12PushBranchResponse\x12\x16\n" +
+	"\x06output\x18\x01 \x01(\tR\x06output\x123\n" +
+	"\x06status\x18\x02 \x01(\v2\x1b.molchuan.node.v1.GitStatusR\x06status*\xef\x01\n" +
 	"\tGitChange\x12\x1a\n" +
 	"\x16GIT_CHANGE_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13GIT_CHANGE_MODIFIED\x10\x01\x12\x14\n" +
@@ -1142,7 +1714,7 @@ const file_molchuan_node_v1_git_proto_rawDesc = "" +
 	"\fGitDiffScope\x12\x1e\n" +
 	"\x1aGIT_DIFF_SCOPE_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15GIT_DIFF_SCOPE_STAGED\x10\x01\x12\x1b\n" +
-	"\x17GIT_DIFF_SCOPE_UNSTAGED\x10\x022\xde\x03\n" +
+	"\x17GIT_DIFF_SCOPE_UNSTAGED\x10\x022\xb0\a\n" +
 	"\n" +
 	"GitService\x12]\n" +
 	"\fGetGitStatus\x12%.molchuan.node.v1.GetGitStatusRequest\x1a&.molchuan.node.v1.GetGitStatusResponse\x12W\n" +
@@ -1150,7 +1722,14 @@ const file_molchuan_node_v1_git_proto_rawDesc = "" +
 	"GetGitDiff\x12#.molchuan.node.v1.GetGitDiffRequest\x1a$.molchuan.node.v1.GetGitDiffResponse\x12Z\n" +
 	"\vListCommits\x12$.molchuan.node.v1.ListCommitsRequest\x1a%.molchuan.node.v1.ListCommitsResponse\x12]\n" +
 	"\fListBranches\x12%.molchuan.node.v1.ListBranchesRequest\x1a&.molchuan.node.v1.ListBranchesResponse\x12]\n" +
-	"\fSwitchBranch\x12%.molchuan.node.v1.SwitchBranchRequest\x1a&.molchuan.node.v1.SwitchBranchResponseB\xca\x01\n" +
+	"\fSwitchBranch\x12%.molchuan.node.v1.SwitchBranchRequest\x1a&.molchuan.node.v1.SwitchBranchResponse\x12W\n" +
+	"\n" +
+	"StageFiles\x12#.molchuan.node.v1.StageFilesRequest\x1a$.molchuan.node.v1.StageFilesResponse\x12]\n" +
+	"\fUnstageFiles\x12%.molchuan.node.v1.UnstageFilesRequest\x1a&.molchuan.node.v1.UnstageFilesResponse\x12]\n" +
+	"\fDiscardFiles\x12%.molchuan.node.v1.DiscardFilesRequest\x1a&.molchuan.node.v1.DiscardFilesResponse\x12`\n" +
+	"\rCommitChanges\x12&.molchuan.node.v1.CommitChangesRequest\x1a'.molchuan.node.v1.CommitChangesResponse\x12W\n" +
+	"\n" +
+	"PushBranch\x12#.molchuan.node.v1.PushBranchRequest\x1a$.molchuan.node.v1.PushBranchResponseB\xca\x01\n" +
 	"\x14com.molchuan.node.v1B\bGitProtoP\x01ZFgithub.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1;nodev1\xa2\x02\x03MNX\xaa\x02\x10Molchuan.Node.V1\xca\x02\x10Molchuan\\Node\\V1\xe2\x02\x1cMolchuan\\Node\\V1\\GPBMetadata\xea\x02\x12Molchuan::Node::V1b\x06proto3"
 
 var (
@@ -1166,7 +1745,7 @@ func file_molchuan_node_v1_git_proto_rawDescGZIP() []byte {
 }
 
 var file_molchuan_node_v1_git_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_molchuan_node_v1_git_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_molchuan_node_v1_git_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
 var file_molchuan_node_v1_git_proto_goTypes = []any{
 	(GitChange)(0),                // 0: molchuan.node.v1.GitChange
 	(GitDiffScope)(0),             // 1: molchuan.node.v1.GitDiffScope
@@ -1184,7 +1763,17 @@ var file_molchuan_node_v1_git_proto_goTypes = []any{
 	(*ListBranchesResponse)(nil),  // 13: molchuan.node.v1.ListBranchesResponse
 	(*SwitchBranchRequest)(nil),   // 14: molchuan.node.v1.SwitchBranchRequest
 	(*SwitchBranchResponse)(nil),  // 15: molchuan.node.v1.SwitchBranchResponse
-	(*timestamppb.Timestamp)(nil), // 16: google.protobuf.Timestamp
+	(*StageFilesRequest)(nil),     // 16: molchuan.node.v1.StageFilesRequest
+	(*StageFilesResponse)(nil),    // 17: molchuan.node.v1.StageFilesResponse
+	(*UnstageFilesRequest)(nil),   // 18: molchuan.node.v1.UnstageFilesRequest
+	(*UnstageFilesResponse)(nil),  // 19: molchuan.node.v1.UnstageFilesResponse
+	(*DiscardFilesRequest)(nil),   // 20: molchuan.node.v1.DiscardFilesRequest
+	(*DiscardFilesResponse)(nil),  // 21: molchuan.node.v1.DiscardFilesResponse
+	(*CommitChangesRequest)(nil),  // 22: molchuan.node.v1.CommitChangesRequest
+	(*CommitChangesResponse)(nil), // 23: molchuan.node.v1.CommitChangesResponse
+	(*PushBranchRequest)(nil),     // 24: molchuan.node.v1.PushBranchRequest
+	(*PushBranchResponse)(nil),    // 25: molchuan.node.v1.PushBranchResponse
+	(*timestamppb.Timestamp)(nil), // 26: google.protobuf.Timestamp
 }
 var file_molchuan_node_v1_git_proto_depIdxs = []int32{
 	3,  // 0: molchuan.node.v1.GitStatus.files:type_name -> molchuan.node.v1.GitFile
@@ -1192,26 +1781,42 @@ var file_molchuan_node_v1_git_proto_depIdxs = []int32{
 	0,  // 2: molchuan.node.v1.GitFile.unstaged:type_name -> molchuan.node.v1.GitChange
 	2,  // 3: molchuan.node.v1.GetGitStatusResponse.status:type_name -> molchuan.node.v1.GitStatus
 	1,  // 4: molchuan.node.v1.GetGitDiffRequest.scope:type_name -> molchuan.node.v1.GitDiffScope
-	16, // 5: molchuan.node.v1.Commit.time:type_name -> google.protobuf.Timestamp
+	26, // 5: molchuan.node.v1.Commit.time:type_name -> google.protobuf.Timestamp
 	8,  // 6: molchuan.node.v1.ListCommitsResponse.commits:type_name -> molchuan.node.v1.Commit
-	16, // 7: molchuan.node.v1.Branch.commit_time:type_name -> google.protobuf.Timestamp
+	26, // 7: molchuan.node.v1.Branch.commit_time:type_name -> google.protobuf.Timestamp
 	11, // 8: molchuan.node.v1.ListBranchesResponse.branches:type_name -> molchuan.node.v1.Branch
 	2,  // 9: molchuan.node.v1.SwitchBranchResponse.status:type_name -> molchuan.node.v1.GitStatus
-	4,  // 10: molchuan.node.v1.GitService.GetGitStatus:input_type -> molchuan.node.v1.GetGitStatusRequest
-	6,  // 11: molchuan.node.v1.GitService.GetGitDiff:input_type -> molchuan.node.v1.GetGitDiffRequest
-	9,  // 12: molchuan.node.v1.GitService.ListCommits:input_type -> molchuan.node.v1.ListCommitsRequest
-	12, // 13: molchuan.node.v1.GitService.ListBranches:input_type -> molchuan.node.v1.ListBranchesRequest
-	14, // 14: molchuan.node.v1.GitService.SwitchBranch:input_type -> molchuan.node.v1.SwitchBranchRequest
-	5,  // 15: molchuan.node.v1.GitService.GetGitStatus:output_type -> molchuan.node.v1.GetGitStatusResponse
-	7,  // 16: molchuan.node.v1.GitService.GetGitDiff:output_type -> molchuan.node.v1.GetGitDiffResponse
-	10, // 17: molchuan.node.v1.GitService.ListCommits:output_type -> molchuan.node.v1.ListCommitsResponse
-	13, // 18: molchuan.node.v1.GitService.ListBranches:output_type -> molchuan.node.v1.ListBranchesResponse
-	15, // 19: molchuan.node.v1.GitService.SwitchBranch:output_type -> molchuan.node.v1.SwitchBranchResponse
-	15, // [15:20] is the sub-list for method output_type
-	10, // [10:15] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	2,  // 10: molchuan.node.v1.StageFilesResponse.status:type_name -> molchuan.node.v1.GitStatus
+	2,  // 11: molchuan.node.v1.UnstageFilesResponse.status:type_name -> molchuan.node.v1.GitStatus
+	2,  // 12: molchuan.node.v1.DiscardFilesResponse.status:type_name -> molchuan.node.v1.GitStatus
+	8,  // 13: molchuan.node.v1.CommitChangesResponse.commit:type_name -> molchuan.node.v1.Commit
+	2,  // 14: molchuan.node.v1.CommitChangesResponse.status:type_name -> molchuan.node.v1.GitStatus
+	2,  // 15: molchuan.node.v1.PushBranchResponse.status:type_name -> molchuan.node.v1.GitStatus
+	4,  // 16: molchuan.node.v1.GitService.GetGitStatus:input_type -> molchuan.node.v1.GetGitStatusRequest
+	6,  // 17: molchuan.node.v1.GitService.GetGitDiff:input_type -> molchuan.node.v1.GetGitDiffRequest
+	9,  // 18: molchuan.node.v1.GitService.ListCommits:input_type -> molchuan.node.v1.ListCommitsRequest
+	12, // 19: molchuan.node.v1.GitService.ListBranches:input_type -> molchuan.node.v1.ListBranchesRequest
+	14, // 20: molchuan.node.v1.GitService.SwitchBranch:input_type -> molchuan.node.v1.SwitchBranchRequest
+	16, // 21: molchuan.node.v1.GitService.StageFiles:input_type -> molchuan.node.v1.StageFilesRequest
+	18, // 22: molchuan.node.v1.GitService.UnstageFiles:input_type -> molchuan.node.v1.UnstageFilesRequest
+	20, // 23: molchuan.node.v1.GitService.DiscardFiles:input_type -> molchuan.node.v1.DiscardFilesRequest
+	22, // 24: molchuan.node.v1.GitService.CommitChanges:input_type -> molchuan.node.v1.CommitChangesRequest
+	24, // 25: molchuan.node.v1.GitService.PushBranch:input_type -> molchuan.node.v1.PushBranchRequest
+	5,  // 26: molchuan.node.v1.GitService.GetGitStatus:output_type -> molchuan.node.v1.GetGitStatusResponse
+	7,  // 27: molchuan.node.v1.GitService.GetGitDiff:output_type -> molchuan.node.v1.GetGitDiffResponse
+	10, // 28: molchuan.node.v1.GitService.ListCommits:output_type -> molchuan.node.v1.ListCommitsResponse
+	13, // 29: molchuan.node.v1.GitService.ListBranches:output_type -> molchuan.node.v1.ListBranchesResponse
+	15, // 30: molchuan.node.v1.GitService.SwitchBranch:output_type -> molchuan.node.v1.SwitchBranchResponse
+	17, // 31: molchuan.node.v1.GitService.StageFiles:output_type -> molchuan.node.v1.StageFilesResponse
+	19, // 32: molchuan.node.v1.GitService.UnstageFiles:output_type -> molchuan.node.v1.UnstageFilesResponse
+	21, // 33: molchuan.node.v1.GitService.DiscardFiles:output_type -> molchuan.node.v1.DiscardFilesResponse
+	23, // 34: molchuan.node.v1.GitService.CommitChanges:output_type -> molchuan.node.v1.CommitChangesResponse
+	25, // 35: molchuan.node.v1.GitService.PushBranch:output_type -> molchuan.node.v1.PushBranchResponse
+	26, // [26:36] is the sub-list for method output_type
+	16, // [16:26] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_molchuan_node_v1_git_proto_init() }
@@ -1225,7 +1830,7 @@ func file_molchuan_node_v1_git_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_molchuan_node_v1_git_proto_rawDesc), len(file_molchuan_node_v1_git_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   14,
+			NumMessages:   24,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

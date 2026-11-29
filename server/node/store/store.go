@@ -69,6 +69,17 @@ CREATE TABLE usage_records (
 	data        BLOB NOT NULL
 );
 CREATE INDEX usage_by_time ON usage_records (create_time);
+`, `
+CREATE TABLE terminals (
+	id           TEXT PRIMARY KEY,
+	workspace    TEXT NOT NULL,
+	dir          TEXT NOT NULL,
+	title        TEXT NOT NULL,
+	agent        TEXT NOT NULL,
+	script       TEXT NOT NULL,
+	tmux_session TEXT NOT NULL,
+	create_time  INTEGER NOT NULL
+);
 `}
 
 type Store struct {
@@ -225,6 +236,99 @@ func (s *Store) PutItem(sessionID string, ord int, it *nodev1.Item) error {
 	}
 	_, err = s.db.Exec(`INSERT INTO items (session_id, id, ord, data) VALUES (?, ?, ?, ?)
 		ON CONFLICT (session_id, id) DO UPDATE SET data = excluded.data`, sessionID, it.Id, ord, data)
+	return err
+}
+
+// PutItems stores a whole slice of timeline items in one transaction.
+func (s *Store) PutItems(sessionID string, items []*nodev1.Item) error {
+	if len(items) == 0 {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stmt, err := tx.Prepare(`INSERT INTO items (session_id, id, ord, data) VALUES (?, ?, ?, ?)
+		ON CONFLICT (session_id, id) DO UPDATE SET ord = excluded.ord, data = excluded.data`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for i, it := range items {
+		data, err := proto.Marshal(it)
+		if err != nil {
+			return err
+		}
+		if _, err := stmt.Exec(sessionID, it.Id, i, data); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// DeleteItems removes specific timeline item ids belonging to sessionID.
+func (s *Store) DeleteItems(sessionID string, itemIDs []string) error {
+	if len(itemIDs) == 0 {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stmt, err := tx.Prepare(`DELETE FROM items WHERE session_id = ? AND id = ?`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for _, id := range itemIDs {
+		if _, err := stmt.Exec(sessionID, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// StoredTerminal holds persistent tmux-backed terminal metadata across daemon upgrades.
+type StoredTerminal struct {
+	ID          string
+	Workspace   string
+	Dir         string
+	Title       string
+	Agent       string
+	Script      string
+	TmuxSession string
+	CreateTime  int64 // unix nanos
+}
+
+func (s *Store) Terminals() ([]StoredTerminal, error) {
+	rows, err := s.db.Query(`SELECT id, workspace, dir, title, agent, script, tmux_session, create_time FROM terminals ORDER BY create_time`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []StoredTerminal
+	for rows.Next() {
+		var t StoredTerminal
+		if err := rows.Scan(&t.ID, &t.Workspace, &t.Dir, &t.Title, &t.Agent, &t.Script, &t.TmuxSession, &t.CreateTime); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) PutTerminal(t StoredTerminal) error {
+	_, err := s.db.Exec(`INSERT INTO terminals (id, workspace, dir, title, agent, script, tmux_session, create_time)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET title = excluded.title, tmux_session = excluded.tmux_session`,
+		t.ID, t.Workspace, t.Dir, t.Title, t.Agent, t.Script, t.TmuxSession, t.CreateTime)
+	return err
+}
+
+func (s *Store) DeleteTerminal(id string) error {
+	_, err := s.db.Exec(`DELETE FROM terminals WHERE id = ?`, id)
 	return err
 }
 

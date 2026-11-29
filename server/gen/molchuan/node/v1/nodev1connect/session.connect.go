@@ -70,6 +70,25 @@ const (
 	// SessionServiceDeliverWatchNoticeProcedure is the procedure name of the SessionService's
 	// DeliverWatchNotice RPC.
 	SessionServiceDeliverWatchNoticeProcedure = "/molchuan.node.v1.SessionService/DeliverWatchNotice"
+	// SessionServiceUpdateQueuedMessageProcedure is the procedure name of the SessionService's
+	// UpdateQueuedMessage RPC.
+	SessionServiceUpdateQueuedMessageProcedure = "/molchuan.node.v1.SessionService/UpdateQueuedMessage"
+	// SessionServiceDeleteQueuedMessageProcedure is the procedure name of the SessionService's
+	// DeleteQueuedMessage RPC.
+	SessionServiceDeleteQueuedMessageProcedure = "/molchuan.node.v1.SessionService/DeleteQueuedMessage"
+	// SessionServiceDiscoverNativeSessionsProcedure is the procedure name of the SessionService's
+	// DiscoverNativeSessions RPC.
+	SessionServiceDiscoverNativeSessionsProcedure = "/molchuan.node.v1.SessionService/DiscoverNativeSessions"
+	// SessionServiceImportNativeSessionProcedure is the procedure name of the SessionService's
+	// ImportNativeSession RPC.
+	SessionServiceImportNativeSessionProcedure = "/molchuan.node.v1.SessionService/ImportNativeSession"
+	// SessionServiceForkSessionProcedure is the procedure name of the SessionService's ForkSession RPC.
+	SessionServiceForkSessionProcedure = "/molchuan.node.v1.SessionService/ForkSession"
+	// SessionServiceRewindSessionProcedure is the procedure name of the SessionService's RewindSession
+	// RPC.
+	SessionServiceRewindSessionProcedure = "/molchuan.node.v1.SessionService/RewindSession"
+	// SessionServiceListSkillsProcedure is the procedure name of the SessionService's ListSkills RPC.
+	SessionServiceListSkillsProcedure = "/molchuan.node.v1.SessionService/ListSkills"
 )
 
 var (
@@ -192,6 +211,55 @@ var (
 			Procedure:  SessionServiceDeliverWatchNoticeProcedure,
 		}
 	})
+	sessionServiceUpdateQueuedMessageSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_session_proto.Services().ByName("SessionService").Methods().ByName("UpdateQueuedMessage"),
+			Procedure:  SessionServiceUpdateQueuedMessageProcedure,
+		}
+	})
+	sessionServiceDeleteQueuedMessageSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_session_proto.Services().ByName("SessionService").Methods().ByName("DeleteQueuedMessage"),
+			Procedure:  SessionServiceDeleteQueuedMessageProcedure,
+		}
+	})
+	sessionServiceDiscoverNativeSessionsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_session_proto.Services().ByName("SessionService").Methods().ByName("DiscoverNativeSessions"),
+			Procedure:  SessionServiceDiscoverNativeSessionsProcedure,
+		}
+	})
+	sessionServiceImportNativeSessionSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_session_proto.Services().ByName("SessionService").Methods().ByName("ImportNativeSession"),
+			Procedure:  SessionServiceImportNativeSessionProcedure,
+		}
+	})
+	sessionServiceForkSessionSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_session_proto.Services().ByName("SessionService").Methods().ByName("ForkSession"),
+			Procedure:  SessionServiceForkSessionProcedure,
+		}
+	})
+	sessionServiceRewindSessionSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_session_proto.Services().ByName("SessionService").Methods().ByName("RewindSession"),
+			Procedure:  SessionServiceRewindSessionProcedure,
+		}
+	})
+	sessionServiceListSkillsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_session_proto.Services().ByName("SessionService").Methods().ByName("ListSkills"),
+			Procedure:  SessionServiceListSkillsProcedure,
+		}
+	})
 )
 
 // SessionServiceClient is a client for the molchuan.node.v1.SessionService service.
@@ -223,6 +291,20 @@ type SessionServiceClient interface {
 	ListWatches(context.Context, *v1.ListWatchesRequest) (*v1.ListWatchesResponse, error)
 	// Delivers a watch callback into a local session once idle.
 	DeliverWatchNotice(context.Context, *v1.DeliverWatchNoticeRequest) (*v1.DeliverWatchNoticeResponse, error)
+	// Edits or promotes a server-side queued message (e.g. to steer immediately).
+	UpdateQueuedMessage(context.Context, *v1.UpdateQueuedMessageRequest) (*v1.UpdateQueuedMessageResponse, error)
+	// Removes a pending server-side queued message.
+	DeleteQueuedMessage(context.Context, *v1.DeleteQueuedMessageRequest) (*v1.DeleteQueuedMessageResponse, error)
+	// Read-only scan of native CLI session transcripts (Claude/Codex) for a workspace.
+	DiscoverNativeSessions(context.Context, *v1.DiscoverNativeSessionsRequest) (*v1.DiscoverNativeSessionsResponse, error)
+	// Imports (or refreshes) a discovered native CLI session into a resumable session.
+	ImportNativeSession(context.Context, *v1.ImportNativeSessionRequest) (*v1.ImportNativeSessionResponse, error)
+	// Forks a session from a specific completed turn (or latest when cutoff_turn == 0).
+	ForkSession(context.Context, *v1.ForkSessionRequest) (*v1.ForkSessionResponse, error)
+	// Rewinds an idle session back to a specific completed turn.
+	RewindSession(context.Context, *v1.RewindSessionRequest) (*v1.RewindSessionResponse, error)
+	// Lists discovered cross-agent SKILL.md skills (global and workspace-scoped).
+	ListSkills(context.Context, *v1.ListSkillsRequest) (*v1.ListSkillsResponse, error)
 }
 
 // NewSessionServiceClient constructs a client for the molchuan.node.v1.SessionService service.
@@ -260,6 +342,20 @@ type SessionServiceHandler interface {
 	ListWatches(context.Context, *v1.ListWatchesRequest) (*v1.ListWatchesResponse, error)
 	// Delivers a watch callback into a local session once idle.
 	DeliverWatchNotice(context.Context, *v1.DeliverWatchNoticeRequest) (*v1.DeliverWatchNoticeResponse, error)
+	// Edits or promotes a server-side queued message (e.g. to steer immediately).
+	UpdateQueuedMessage(context.Context, *v1.UpdateQueuedMessageRequest) (*v1.UpdateQueuedMessageResponse, error)
+	// Removes a pending server-side queued message.
+	DeleteQueuedMessage(context.Context, *v1.DeleteQueuedMessageRequest) (*v1.DeleteQueuedMessageResponse, error)
+	// Read-only scan of native CLI session transcripts (Claude/Codex) for a workspace.
+	DiscoverNativeSessions(context.Context, *v1.DiscoverNativeSessionsRequest) (*v1.DiscoverNativeSessionsResponse, error)
+	// Imports (or refreshes) a discovered native CLI session into a resumable session.
+	ImportNativeSession(context.Context, *v1.ImportNativeSessionRequest) (*v1.ImportNativeSessionResponse, error)
+	// Forks a session from a specific completed turn (or latest when cutoff_turn == 0).
+	ForkSession(context.Context, *v1.ForkSessionRequest) (*v1.ForkSessionResponse, error)
+	// Rewinds an idle session back to a specific completed turn.
+	RewindSession(context.Context, *v1.RewindSessionRequest) (*v1.RewindSessionResponse, error)
+	// Lists discovered cross-agent SKILL.md skills (global and workspace-scoped).
+	ListSkills(context.Context, *v1.ListSkillsRequest) (*v1.ListSkillsResponse, error)
 }
 
 // RegisterSessionServiceHandler registers svc as the molchuan.node.v1.SessionService implementation
@@ -284,6 +380,13 @@ func RegisterSessionServiceHandler(server *connect.Server, svc SessionServiceHan
 		connect.Method{Spec: sessionServiceWatchSessionSpec(), Handler: adapter.watchSession},
 		connect.Method{Spec: sessionServiceListWatchesSpec(), Handler: adapter.listWatches},
 		connect.Method{Spec: sessionServiceDeliverWatchNoticeSpec(), Handler: adapter.deliverWatchNotice},
+		connect.Method{Spec: sessionServiceUpdateQueuedMessageSpec(), Handler: adapter.updateQueuedMessage},
+		connect.Method{Spec: sessionServiceDeleteQueuedMessageSpec(), Handler: adapter.deleteQueuedMessage},
+		connect.Method{Spec: sessionServiceDiscoverNativeSessionsSpec(), Handler: adapter.discoverNativeSessions},
+		connect.Method{Spec: sessionServiceImportNativeSessionSpec(), Handler: adapter.importNativeSession},
+		connect.Method{Spec: sessionServiceForkSessionSpec(), Handler: adapter.forkSession},
+		connect.Method{Spec: sessionServiceRewindSessionSpec(), Handler: adapter.rewindSession},
+		connect.Method{Spec: sessionServiceListSkillsSpec(), Handler: adapter.listSkills},
 	)
 }
 
@@ -356,6 +459,34 @@ func (UnimplementedSessionServiceHandler) ListWatches(context.Context, *v1.ListW
 
 func (UnimplementedSessionServiceHandler) DeliverWatchNotice(context.Context, *v1.DeliverWatchNoticeRequest) (*v1.DeliverWatchNoticeResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SessionService.DeliverWatchNotice is not implemented")
+}
+
+func (UnimplementedSessionServiceHandler) UpdateQueuedMessage(context.Context, *v1.UpdateQueuedMessageRequest) (*v1.UpdateQueuedMessageResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SessionService.UpdateQueuedMessage is not implemented")
+}
+
+func (UnimplementedSessionServiceHandler) DeleteQueuedMessage(context.Context, *v1.DeleteQueuedMessageRequest) (*v1.DeleteQueuedMessageResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SessionService.DeleteQueuedMessage is not implemented")
+}
+
+func (UnimplementedSessionServiceHandler) DiscoverNativeSessions(context.Context, *v1.DiscoverNativeSessionsRequest) (*v1.DiscoverNativeSessionsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SessionService.DiscoverNativeSessions is not implemented")
+}
+
+func (UnimplementedSessionServiceHandler) ImportNativeSession(context.Context, *v1.ImportNativeSessionRequest) (*v1.ImportNativeSessionResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SessionService.ImportNativeSession is not implemented")
+}
+
+func (UnimplementedSessionServiceHandler) ForkSession(context.Context, *v1.ForkSessionRequest) (*v1.ForkSessionResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SessionService.ForkSession is not implemented")
+}
+
+func (UnimplementedSessionServiceHandler) RewindSession(context.Context, *v1.RewindSessionRequest) (*v1.RewindSessionResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SessionService.RewindSession is not implemented")
+}
+
+func (UnimplementedSessionServiceHandler) ListSkills(context.Context, *v1.ListSkillsRequest) (*v1.ListSkillsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SessionService.ListSkills is not implemented")
 }
 
 type sessionServiceClient struct {
@@ -493,6 +624,62 @@ func (c *sessionServiceClient) ListWatches(ctx context.Context, req *v1.ListWatc
 func (c *sessionServiceClient) DeliverWatchNotice(ctx context.Context, req *v1.DeliverWatchNoticeRequest) (*v1.DeliverWatchNoticeResponse, error) {
 	var res v1.DeliverWatchNoticeResponse
 	if err := c.client.CallUnary(ctx, sessionServiceDeliverWatchNoticeSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sessionServiceClient) UpdateQueuedMessage(ctx context.Context, req *v1.UpdateQueuedMessageRequest) (*v1.UpdateQueuedMessageResponse, error) {
+	var res v1.UpdateQueuedMessageResponse
+	if err := c.client.CallUnary(ctx, sessionServiceUpdateQueuedMessageSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sessionServiceClient) DeleteQueuedMessage(ctx context.Context, req *v1.DeleteQueuedMessageRequest) (*v1.DeleteQueuedMessageResponse, error) {
+	var res v1.DeleteQueuedMessageResponse
+	if err := c.client.CallUnary(ctx, sessionServiceDeleteQueuedMessageSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sessionServiceClient) DiscoverNativeSessions(ctx context.Context, req *v1.DiscoverNativeSessionsRequest) (*v1.DiscoverNativeSessionsResponse, error) {
+	var res v1.DiscoverNativeSessionsResponse
+	if err := c.client.CallUnary(ctx, sessionServiceDiscoverNativeSessionsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sessionServiceClient) ImportNativeSession(ctx context.Context, req *v1.ImportNativeSessionRequest) (*v1.ImportNativeSessionResponse, error) {
+	var res v1.ImportNativeSessionResponse
+	if err := c.client.CallUnary(ctx, sessionServiceImportNativeSessionSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sessionServiceClient) ForkSession(ctx context.Context, req *v1.ForkSessionRequest) (*v1.ForkSessionResponse, error) {
+	var res v1.ForkSessionResponse
+	if err := c.client.CallUnary(ctx, sessionServiceForkSessionSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sessionServiceClient) RewindSession(ctx context.Context, req *v1.RewindSessionRequest) (*v1.RewindSessionResponse, error) {
+	var res v1.RewindSessionResponse
+	if err := c.client.CallUnary(ctx, sessionServiceRewindSessionSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sessionServiceClient) ListSkills(ctx context.Context, req *v1.ListSkillsRequest) (*v1.ListSkillsResponse, error) {
+	var res v1.ListSkillsResponse
+	if err := c.client.CallUnary(ctx, sessionServiceListSkillsSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -698,6 +885,90 @@ func (h sessionServiceHandler) deliverWatchNotice(ctx context.Context, _ connect
 		return err
 	}
 	res, err := h.svc.DeliverWatchNotice(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sessionServiceHandler) updateQueuedMessage(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdateQueuedMessageRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdateQueuedMessage(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sessionServiceHandler) deleteQueuedMessage(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DeleteQueuedMessageRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DeleteQueuedMessage(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sessionServiceHandler) discoverNativeSessions(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DiscoverNativeSessionsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DiscoverNativeSessions(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sessionServiceHandler) importNativeSession(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ImportNativeSessionRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ImportNativeSession(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sessionServiceHandler) forkSession(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ForkSessionRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ForkSession(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sessionServiceHandler) rewindSession(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RewindSessionRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RewindSession(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sessionServiceHandler) listSkills(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListSkillsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListSkills(ctx, &req)
 	if err != nil {
 		return err
 	}

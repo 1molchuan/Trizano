@@ -264,6 +264,60 @@ func (c *conn) Interrupt() error {
 	return nil
 }
 
+// Steer injects follow-up input into the currently running turn via turn/steer.
+func (c *conn) Steer(in driver.Input) error {
+	if !c.handshaken() {
+		return errors.New("codex thread is not open yet")
+	}
+	c.mu.Lock()
+	turnID := ""
+	if c.turnActive {
+		turnID = c.turnID
+	}
+	c.mu.Unlock()
+	if turnID == "" {
+		return errors.New("no active codex turn to steer")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	_, err := c.peer.CallContext(ctx, "turn/steer", turnSteerParams{
+		ThreadID:       c.threadID,
+		ExpectedTurnID: turnID,
+		Input:          c.buildUserInputs(in),
+	})
+	return err
+}
+
+// Fork creates a native Codex branch of the current thread via thread/fork.
+func (c *conn) Fork(ctx context.Context) (string, error) {
+	if !c.handshaken() || c.threadID == "" {
+		return "", errors.New("codex thread is not open")
+	}
+	var res threadResponse
+	if err := callInto(ctx, c.peer, "thread/fork", threadForkParams{ThreadID: c.threadID}, &res); err != nil {
+		return "", err
+	}
+	if res.Thread.ID == "" {
+		return "", errors.New("codex thread/fork returned empty thread id")
+	}
+	return res.Thread.ID, nil
+}
+
+// Rollback drops the last numTurns turns from the active Codex thread.
+func (c *conn) Rollback(ctx context.Context, numTurns int) error {
+	if !c.handshaken() || c.threadID == "" {
+		return errors.New("codex thread is not open")
+	}
+	if numTurns <= 0 {
+		return nil
+	}
+	_, err := c.peer.CallContext(ctx, "thread/rollback", threadRollbackParams{
+		ThreadID: c.threadID,
+		NumTurns: numTurns,
+	})
+	return err
+}
+
 // Apply changes the open thread right away and, once Codex took s, keeps it
 // for the turns to come, which carry all of it. Before the thread is open
 // the first turn carries s. On older app-server builds that do not implement

@@ -20,6 +20,8 @@ service SystemService {
   // The hub sends an initial hello announcing the node's hub id, and replies to
   // cross-node orchestration calls initiated by sessions running on this node.
   rpc OpenControlBridge(stream OpenControlBridgeRequest) returns (stream OpenControlBridgeResponse);
+  // Samples CPU, memory, disk, load average, and uptime on this node.
+  rpc GetHealth(GetHealthRequest) returns (GetHealthResponse);
 }
 
 message GetInfoRequest {}
@@ -39,6 +41,25 @@ message NodeInfo {
   string build = 7;
   // Login name of the user the node runs as.
   string user = 8;
+  // Latest sampled host health metrics, when available.
+  NodeHealth health = 9;
+}
+
+message NodeHealth {
+  double cpu_percent = 1;
+  uint64 mem_used_bytes = 2;
+  uint64 mem_total_bytes = 3;
+  uint64 disk_used_bytes = 4;
+  uint64 disk_total_bytes = 5;
+  double load_1m = 6;
+  uint64 uptime_seconds = 7;
+  google.protobuf.Timestamp sample_time = 8;
+}
+
+message GetHealthRequest {}
+
+message GetHealthResponse {
+  NodeHealth health = 1;
 }
 
 message ShutdownRequest {}

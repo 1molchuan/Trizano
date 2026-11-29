@@ -98,3 +98,63 @@ func (s gitService) SwitchBranch(ctx context.Context, req *nodev1.SwitchBranchRe
 	}
 	return &nodev1.SwitchBranchResponse{Status: st}, nil
 }
+
+func (s gitService) StageFiles(ctx context.Context, req *nodev1.StageFilesRequest) (*nodev1.StageFilesResponse, error) {
+	dir, err := s.n.workspaces.Path(req.Workspace)
+	if err != nil {
+		return nil, err
+	}
+	st, err := git.Stage(ctx, dir, req.Paths, req.All, req.Patch)
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.StageFilesResponse{Status: st}, nil
+}
+
+func (s gitService) UnstageFiles(ctx context.Context, req *nodev1.UnstageFilesRequest) (*nodev1.UnstageFilesResponse, error) {
+	dir, err := s.n.workspaces.Path(req.Workspace)
+	if err != nil {
+		return nil, err
+	}
+	st, err := git.Unstage(ctx, dir, req.Paths, req.All, req.Patch)
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.UnstageFilesResponse{Status: st}, nil
+}
+
+func (s gitService) DiscardFiles(ctx context.Context, req *nodev1.DiscardFilesRequest) (*nodev1.DiscardFilesResponse, error) {
+	dir, err := s.n.workspaces.Path(req.Workspace)
+	if err != nil {
+		return nil, err
+	}
+	st, err := git.Discard(ctx, dir, req.Paths)
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.DiscardFilesResponse{Status: st}, nil
+}
+
+func (s gitService) CommitChanges(ctx context.Context, req *nodev1.CommitChangesRequest) (*nodev1.CommitChangesResponse, error) {
+	dir, err := s.n.workspaces.Path(req.Workspace)
+	if err != nil {
+		return nil, err
+	}
+	c, st, err := git.Commit(ctx, dir, req.Message, req.Amend)
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.CommitChangesResponse{Commit: c, Status: st}, nil
+}
+
+func (s gitService) PushBranch(ctx context.Context, req *nodev1.PushBranchRequest) (*nodev1.PushBranchResponse, error) {
+	dir, err := s.n.workspaces.Path(req.Workspace)
+	if err != nil {
+		return nil, err
+	}
+	out, st, err := git.Push(ctx, dir, req.SetUpstream)
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.PushBranchResponse{Output: out, Status: st}, nil
+}

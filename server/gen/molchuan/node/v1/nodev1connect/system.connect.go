@@ -36,6 +36,8 @@ const (
 	// SystemServiceOpenControlBridgeProcedure is the procedure name of the SystemService's
 	// OpenControlBridge RPC.
 	SystemServiceOpenControlBridgeProcedure = "/molchuan.node.v1.SystemService/OpenControlBridge"
+	// SystemServiceGetHealthProcedure is the procedure name of the SystemService's GetHealth RPC.
+	SystemServiceGetHealthProcedure = "/molchuan.node.v1.SystemService/GetHealth"
 )
 
 var (
@@ -74,6 +76,13 @@ var (
 			Procedure:  SystemServiceOpenControlBridgeProcedure,
 		}
 	})
+	systemServiceGetHealthSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_system_proto.Services().ByName("SystemService").Methods().ByName("GetHealth"),
+			Procedure:  SystemServiceGetHealthProcedure,
+		}
+	})
 )
 
 // SystemServiceClient is a client for the molchuan.node.v1.SystemService service.
@@ -90,6 +99,8 @@ type SystemServiceClient interface {
 	// The hub sends an initial hello announcing the node's hub id, and replies to
 	// cross-node orchestration calls initiated by sessions running on this node.
 	OpenControlBridge(context.Context) (SystemServiceOpenControlBridgeClientStream, error)
+	// Samples CPU, memory, disk, load average, and uptime on this node.
+	GetHealth(context.Context, *v1.GetHealthRequest) (*v1.GetHealthResponse, error)
 }
 
 // NewSystemServiceClient constructs a client for the molchuan.node.v1.SystemService service.
@@ -149,6 +160,8 @@ type SystemServiceHandler interface {
 	// The hub sends an initial hello announcing the node's hub id, and replies to
 	// cross-node orchestration calls initiated by sessions running on this node.
 	OpenControlBridge(context.Context, SystemServiceOpenControlBridgeServerStream) error
+	// Samples CPU, memory, disk, load average, and uptime on this node.
+	GetHealth(context.Context, *v1.GetHealthRequest) (*v1.GetHealthResponse, error)
 }
 
 // RegisterSystemServiceHandler registers svc as the molchuan.node.v1.SystemService implementation
@@ -161,6 +174,7 @@ func RegisterSystemServiceHandler(server *connect.Server, svc SystemServiceHandl
 		connect.Method{Spec: systemServiceGetSettingsSpec(), Handler: adapter.getSettings},
 		connect.Method{Spec: systemServiceUpdateSettingsSpec(), Handler: adapter.updateSettings},
 		connect.Method{Spec: systemServiceOpenControlBridgeSpec(), Handler: adapter.openControlBridge},
+		connect.Method{Spec: systemServiceGetHealthSpec(), Handler: adapter.getHealth},
 	)
 }
 
@@ -212,6 +226,10 @@ func (UnimplementedSystemServiceHandler) OpenControlBridge(context.Context, Syst
 	return connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SystemService.OpenControlBridge is not implemented")
 }
 
+func (UnimplementedSystemServiceHandler) GetHealth(context.Context, *v1.GetHealthRequest) (*v1.GetHealthResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SystemService.GetHealth is not implemented")
+}
+
 type systemServiceClient struct {
 	client *connect.Client
 }
@@ -254,6 +272,14 @@ func (c *systemServiceClient) OpenControlBridge(ctx context.Context) (SystemServ
 		return SystemServiceOpenControlBridgeClientStream{}, err
 	}
 	return SystemServiceOpenControlBridgeClientStream{stream: stream}, nil
+}
+
+func (c *systemServiceClient) GetHealth(ctx context.Context, req *v1.GetHealthRequest) (*v1.GetHealthResponse, error) {
+	var res v1.GetHealthResponse
+	if err := c.client.CallUnary(ctx, systemServiceGetHealthSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
 }
 
 type systemServiceHandler struct{ svc SystemServiceHandler }
@@ -308,4 +334,16 @@ func (h systemServiceHandler) updateSettings(ctx context.Context, _ connect.Spec
 
 func (h systemServiceHandler) openControlBridge(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
 	return h.svc.OpenControlBridge(ctx, SystemServiceOpenControlBridgeServerStream{stream: stream})
+}
+
+func (h systemServiceHandler) getHealth(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetHealthRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetHealth(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file molchuan/node/v1/git.proto.
  */
 export const file_molchuan_node_v1_git: GenFile = /*@__PURE__*/
-  fileDesc("Chptb2xjaHVhbi9ub2RlL3YxL2dpdC5wcm90bxIQbW9sY2h1YW4ubm9kZS52MSLdAQoJR2l0U3RhdHVzEhIKCnJlcG9zaXRvcnkYASABKAgSDAoEcm9vdBgCIAEoCRIOCgZwcmVmaXgYAyABKAkSDgoGYnJhbmNoGAQgASgJEgwKBGhlYWQYBSABKAkSEAoIdXBzdHJlYW0YBiABKAkSDQoFYWhlYWQYByABKAUSDgoGYmVoaW5kGAggASgFEigKBWZpbGVzGAkgAygLMhkubW9sY2h1YW4ubm9kZS52MS5HaXRGaWxlEhIKCmluc2VydGlvbnMYCiABKAUSEQoJZGVsZXRpb25zGAsgASgFIr0BCgdHaXRGaWxlEgwKBHBhdGgYASABKAkSEQoJZnJvbV9wYXRoGAIgASgJEisKBnN0YWdlZBgDIAEoDjIbLm1vbGNodWFuLm5vZGUudjEuR2l0Q2hhbmdlEi0KCHVuc3RhZ2VkGAQgASgOMhsubW9sY2h1YW4ubm9kZS52MS5HaXRDaGFuZ2USEgoKaW5zZXJ0aW9ucxgFIAEoBRIRCglkZWxldGlvbnMYBiABKAUSDgoGYmluYXJ5GAcgASgIIigKE0dldEdpdFN0YXR1c1JlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJIkMKFEdldEdpdFN0YXR1c1Jlc3BvbnNlEisKBnN0YXR1cxgBIAEoCzIbLm1vbGNodWFuLm5vZGUudjEuR2l0U3RhdHVzIo4BChFHZXRHaXREaWZmUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDAoEcGF0aBgCIAEoCRItCgVzY29wZRgDIAEoDjIeLm1vbGNodWFuLm5vZGUudjEuR2l0RGlmZlNjb3BlEg4KBmNvbW1pdBgEIAEoCRIZChFpZ25vcmVfd2hpdGVzcGFjZRgFIAEoCCI9ChJHZXRHaXREaWZmUmVzcG9uc2USFAoMdW5pZmllZF9kaWZmGAEgASgJEhEKCXRydW5jYXRlZBgCIAEoCCKBAQoGQ29tbWl0EgsKA3NoYRgBIAEoCRIRCglzaG9ydF9zaGEYAiABKAkSDwoHc3ViamVjdBgDIAEoCRIOCgZhdXRob3IYBCABKAkSKAoEdGltZRgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDAoEcmVmcxgGIAMoCSJDChJMaXN0Q29tbWl0c1JlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEgsKA3JlZhgCIAEoCRINCgVsaW1pdBgDIAEoBSJAChNMaXN0Q29tbWl0c1Jlc3BvbnNlEikKB2NvbW1pdHMYASADKAsyGC5tb2xjaHVhbi5ub2RlLnYxLkNvbW1pdCJ6CgZCcmFuY2gSDAoEbmFtZRgBIAEoCRIOCgZyZW1vdGUYAiABKAgSDwoHY3VycmVudBgDIAEoCBIQCgh1cHN0cmVhbRgEIAEoCRIvCgtjb21taXRfdGltZRgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiKAoTTGlzdEJyYW5jaGVzUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkiQgoUTGlzdEJyYW5jaGVzUmVzcG9uc2USKgoIYnJhbmNoZXMYASADKAsyGC5tb2xjaHVhbi5ub2RlLnYxLkJyYW5jaCJIChNTd2l0Y2hCcmFuY2hSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIOCgZicmFuY2gYAiABKAkSDgoGY3JlYXRlGAMgASgIIkMKFFN3aXRjaEJyYW5jaFJlc3BvbnNlEisKBnN0YXR1cxgBIAEoCzIbLm1vbGNodWFuLm5vZGUudjEuR2l0U3RhdHVzKu8BCglHaXRDaGFuZ2USGgoWR0lUX0NIQU5HRV9VTlNQRUNJRklFRBAAEhcKE0dJVF9DSEFOR0VfTU9ESUZJRUQQARIUChBHSVRfQ0hBTkdFX0FEREVEEAISFgoSR0lUX0NIQU5HRV9ERUxFVEVEEAMSFgoSR0lUX0NIQU5HRV9SRU5BTUVEEAQSFQoRR0lUX0NIQU5HRV9DT1BJRUQQBRIbChdHSVRfQ0hBTkdFX1RZUEVfQ0hBTkdFRBAGEhgKFEdJVF9DSEFOR0VfVU5UUkFDS0VEEAcSGQoVR0lUX0NIQU5HRV9DT05GTElDVEVEEAgqZgoMR2l0RGlmZlNjb3BlEh4KGkdJVF9ESUZGX1NDT1BFX1VOU1BFQ0lGSUVEEAASGQoVR0lUX0RJRkZfU0NPUEVfU1RBR0VEEAESGwoXR0lUX0RJRkZfU0NPUEVfVU5TVEFHRUQQAjLeAwoKR2l0U2VydmljZRJdCgxHZXRHaXRTdGF0dXMSJS5tb2xjaHVhbi5ub2RlLnYxLkdldEdpdFN0YXR1c1JlcXVlc3QaJi5tb2xjaHVhbi5ub2RlLnYxLkdldEdpdFN0YXR1c1Jlc3BvbnNlElcKCkdldEdpdERpZmYSIy5tb2xjaHVhbi5ub2RlLnYxLkdldEdpdERpZmZSZXF1ZXN0GiQubW9sY2h1YW4ubm9kZS52MS5HZXRHaXREaWZmUmVzcG9uc2USWgoLTGlzdENvbW1pdHMSJC5tb2xjaHVhbi5ub2RlLnYxLkxpc3RDb21taXRzUmVxdWVzdBolLm1vbGNodWFuLm5vZGUudjEuTGlzdENvbW1pdHNSZXNwb25zZRJdCgxMaXN0QnJhbmNoZXMSJS5tb2xjaHVhbi5ub2RlLnYxLkxpc3RCcmFuY2hlc1JlcXVlc3QaJi5tb2xjaHVhbi5ub2RlLnYxLkxpc3RCcmFuY2hlc1Jlc3BvbnNlEl0KDFN3aXRjaEJyYW5jaBIlLm1vbGNodWFuLm5vZGUudjEuU3dpdGNoQnJhbmNoUmVxdWVzdBomLm1vbGNodWFuLm5vZGUudjEuU3dpdGNoQnJhbmNoUmVzcG9uc2VCygEKFGNvbS5tb2xjaHVhbi5ub2RlLnYxQghHaXRQcm90b1ABWkZnaXRodWIuY29tLzFtb2xjaHVhbi8xbW9sY2h1YW4tY29kZS9zZXJ2ZXIvZ2VuL21vbGNodWFuL25vZGUvdjE7bm9kZXYxogIDTU5YqgIQTW9sY2h1YW4uTm9kZS5WMcoCEE1vbGNodWFuXE5vZGVcVjHiAhxNb2xjaHVhblxOb2RlXFYxXEdQQk1ldGFkYXRh6gISTW9sY2h1YW46Ok5vZGU6OlYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
+  fileDesc("Chptb2xjaHVhbi9ub2RlL3YxL2dpdC5wcm90bxIQbW9sY2h1YW4ubm9kZS52MSLdAQoJR2l0U3RhdHVzEhIKCnJlcG9zaXRvcnkYASABKAgSDAoEcm9vdBgCIAEoCRIOCgZwcmVmaXgYAyABKAkSDgoGYnJhbmNoGAQgASgJEgwKBGhlYWQYBSABKAkSEAoIdXBzdHJlYW0YBiABKAkSDQoFYWhlYWQYByABKAUSDgoGYmVoaW5kGAggASgFEigKBWZpbGVzGAkgAygLMhkubW9sY2h1YW4ubm9kZS52MS5HaXRGaWxlEhIKCmluc2VydGlvbnMYCiABKAUSEQoJZGVsZXRpb25zGAsgASgFIr0BCgdHaXRGaWxlEgwKBHBhdGgYASABKAkSEQoJZnJvbV9wYXRoGAIgASgJEisKBnN0YWdlZBgDIAEoDjIbLm1vbGNodWFuLm5vZGUudjEuR2l0Q2hhbmdlEi0KCHVuc3RhZ2VkGAQgASgOMhsubW9sY2h1YW4ubm9kZS52MS5HaXRDaGFuZ2USEgoKaW5zZXJ0aW9ucxgFIAEoBRIRCglkZWxldGlvbnMYBiABKAUSDgoGYmluYXJ5GAcgASgIIigKE0dldEdpdFN0YXR1c1JlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJIkMKFEdldEdpdFN0YXR1c1Jlc3BvbnNlEisKBnN0YXR1cxgBIAEoCzIbLm1vbGNodWFuLm5vZGUudjEuR2l0U3RhdHVzIo4BChFHZXRHaXREaWZmUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDAoEcGF0aBgCIAEoCRItCgVzY29wZRgDIAEoDjIeLm1vbGNodWFuLm5vZGUudjEuR2l0RGlmZlNjb3BlEg4KBmNvbW1pdBgEIAEoCRIZChFpZ25vcmVfd2hpdGVzcGFjZRgFIAEoCCI9ChJHZXRHaXREaWZmUmVzcG9uc2USFAoMdW5pZmllZF9kaWZmGAEgASgJEhEKCXRydW5jYXRlZBgCIAEoCCKBAQoGQ29tbWl0EgsKA3NoYRgBIAEoCRIRCglzaG9ydF9zaGEYAiABKAkSDwoHc3ViamVjdBgDIAEoCRIOCgZhdXRob3IYBCABKAkSKAoEdGltZRgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDAoEcmVmcxgGIAMoCSJDChJMaXN0Q29tbWl0c1JlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEgsKA3JlZhgCIAEoCRINCgVsaW1pdBgDIAEoBSJAChNMaXN0Q29tbWl0c1Jlc3BvbnNlEikKB2NvbW1pdHMYASADKAsyGC5tb2xjaHVhbi5ub2RlLnYxLkNvbW1pdCJ6CgZCcmFuY2gSDAoEbmFtZRgBIAEoCRIOCgZyZW1vdGUYAiABKAgSDwoHY3VycmVudBgDIAEoCBIQCgh1cHN0cmVhbRgEIAEoCRIvCgtjb21taXRfdGltZRgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiKAoTTGlzdEJyYW5jaGVzUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkiQgoUTGlzdEJyYW5jaGVzUmVzcG9uc2USKgoIYnJhbmNoZXMYASADKAsyGC5tb2xjaHVhbi5ub2RlLnYxLkJyYW5jaCJIChNTd2l0Y2hCcmFuY2hSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIOCgZicmFuY2gYAiABKAkSDgoGY3JlYXRlGAMgASgIIkMKFFN3aXRjaEJyYW5jaFJlc3BvbnNlEisKBnN0YXR1cxgBIAEoCzIbLm1vbGNodWFuLm5vZGUudjEuR2l0U3RhdHVzIlEKEVN0YWdlRmlsZXNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRINCgVwYXRocxgCIAMoCRILCgNhbGwYAyABKAgSDQoFcGF0Y2gYBCABKAkiQQoSU3RhZ2VGaWxlc1Jlc3BvbnNlEisKBnN0YXR1cxgBIAEoCzIbLm1vbGNodWFuLm5vZGUudjEuR2l0U3RhdHVzIlMKE1Vuc3RhZ2VGaWxlc1JlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEg0KBXBhdGhzGAIgAygJEgsKA2FsbBgDIAEoCBINCgVwYXRjaBgEIAEoCSJDChRVbnN0YWdlRmlsZXNSZXNwb25zZRIrCgZzdGF0dXMYASABKAsyGy5tb2xjaHVhbi5ub2RlLnYxLkdpdFN0YXR1cyI3ChNEaXNjYXJkRmlsZXNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRINCgVwYXRocxgCIAMoCSJDChREaXNjYXJkRmlsZXNSZXNwb25zZRIrCgZzdGF0dXMYASABKAsyGy5tb2xjaHVhbi5ub2RlLnYxLkdpdFN0YXR1cyJJChRDb21taXRDaGFuZ2VzUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDwoHbWVzc2FnZRgCIAEoCRINCgVhbWVuZBgDIAEoCCJuChVDb21taXRDaGFuZ2VzUmVzcG9uc2USKAoGY29tbWl0GAEgASgLMhgubW9sY2h1YW4ubm9kZS52MS5Db21taXQSKwoGc3RhdHVzGAIgASgLMhsubW9sY2h1YW4ubm9kZS52MS5HaXRTdGF0dXMiPAoRUHVzaEJyYW5jaFJlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEhQKDHNldF91cHN0cmVhbRgCIAEoCCJRChJQdXNoQnJhbmNoUmVzcG9uc2USDgoGb3V0cHV0GAEgASgJEisKBnN0YXR1cxgCIAEoCzIbLm1vbGNodWFuLm5vZGUudjEuR2l0U3RhdHVzKu8BCglHaXRDaGFuZ2USGgoWR0lUX0NIQU5HRV9VTlNQRUNJRklFRBAAEhcKE0dJVF9DSEFOR0VfTU9ESUZJRUQQARIUChBHSVRfQ0hBTkdFX0FEREVEEAISFgoSR0lUX0NIQU5HRV9ERUxFVEVEEAMSFgoSR0lUX0NIQU5HRV9SRU5BTUVEEAQSFQoRR0lUX0NIQU5HRV9DT1BJRUQQBRIbChdHSVRfQ0hBTkdFX1RZUEVfQ0hBTkdFRBAGEhgKFEdJVF9DSEFOR0VfVU5UUkFDS0VEEAcSGQoVR0lUX0NIQU5HRV9DT05GTElDVEVEEAgqZgoMR2l0RGlmZlNjb3BlEh4KGkdJVF9ESUZGX1NDT1BFX1VOU1BFQ0lGSUVEEAASGQoVR0lUX0RJRkZfU0NPUEVfU1RBR0VEEAESGwoXR0lUX0RJRkZfU0NPUEVfVU5TVEFHRUQQAjKwBwoKR2l0U2VydmljZRJdCgxHZXRHaXRTdGF0dXMSJS5tb2xjaHVhbi5ub2RlLnYxLkdldEdpdFN0YXR1c1JlcXVlc3QaJi5tb2xjaHVhbi5ub2RlLnYxLkdldEdpdFN0YXR1c1Jlc3BvbnNlElcKCkdldEdpdERpZmYSIy5tb2xjaHVhbi5ub2RlLnYxLkdldEdpdERpZmZSZXF1ZXN0GiQubW9sY2h1YW4ubm9kZS52MS5HZXRHaXREaWZmUmVzcG9uc2USWgoLTGlzdENvbW1pdHMSJC5tb2xjaHVhbi5ub2RlLnYxLkxpc3RDb21taXRzUmVxdWVzdBolLm1vbGNodWFuLm5vZGUudjEuTGlzdENvbW1pdHNSZXNwb25zZRJdCgxMaXN0QnJhbmNoZXMSJS5tb2xjaHVhbi5ub2RlLnYxLkxpc3RCcmFuY2hlc1JlcXVlc3QaJi5tb2xjaHVhbi5ub2RlLnYxLkxpc3RCcmFuY2hlc1Jlc3BvbnNlEl0KDFN3aXRjaEJyYW5jaBIlLm1vbGNodWFuLm5vZGUudjEuU3dpdGNoQnJhbmNoUmVxdWVzdBomLm1vbGNodWFuLm5vZGUudjEuU3dpdGNoQnJhbmNoUmVzcG9uc2USVwoKU3RhZ2VGaWxlcxIjLm1vbGNodWFuLm5vZGUudjEuU3RhZ2VGaWxlc1JlcXVlc3QaJC5tb2xjaHVhbi5ub2RlLnYxLlN0YWdlRmlsZXNSZXNwb25zZRJdCgxVbnN0YWdlRmlsZXMSJS5tb2xjaHVhbi5ub2RlLnYxLlVuc3RhZ2VGaWxlc1JlcXVlc3QaJi5tb2xjaHVhbi5ub2RlLnYxLlVuc3RhZ2VGaWxlc1Jlc3BvbnNlEl0KDERpc2NhcmRGaWxlcxIlLm1vbGNodWFuLm5vZGUudjEuRGlzY2FyZEZpbGVzUmVxdWVzdBomLm1vbGNodWFuLm5vZGUudjEuRGlzY2FyZEZpbGVzUmVzcG9uc2USYAoNQ29tbWl0Q2hhbmdlcxImLm1vbGNodWFuLm5vZGUudjEuQ29tbWl0Q2hhbmdlc1JlcXVlc3QaJy5tb2xjaHVhbi5ub2RlLnYxLkNvbW1pdENoYW5nZXNSZXNwb25zZRJXCgpQdXNoQnJhbmNoEiMubW9sY2h1YW4ubm9kZS52MS5QdXNoQnJhbmNoUmVxdWVzdBokLm1vbGNodWFuLm5vZGUudjEuUHVzaEJyYW5jaFJlc3BvbnNlQsoBChRjb20ubW9sY2h1YW4ubm9kZS52MUIIR2l0UHJvdG9QAVpGZ2l0aHViLmNvbS8xbW9sY2h1YW4vMW1vbGNodWFuLWNvZGUvc2VydmVyL2dlbi9tb2xjaHVhbi9ub2RlL3YxO25vZGV2MaICA01OWKoCEE1vbGNodWFuLk5vZGUuVjHKAhBNb2xjaHVhblxOb2RlXFYx4gIcTW9sY2h1YW5cTm9kZVxWMVxHUEJNZXRhZGF0YeoCEk1vbGNodWFuOjpOb2RlOjpWMWIGcHJvdG8z", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message molchuan.node.v1.GitStatus
@@ -471,6 +471,244 @@ export const SwitchBranchResponseSchema: GenMessage<SwitchBranchResponse> = /*@_
   messageDesc(file_molchuan_node_v1_git, 13);
 
 /**
+ * @generated from message molchuan.node.v1.StageFilesRequest
+ */
+export type StageFilesRequest = Message<"molchuan.node.v1.StageFilesRequest"> & {
+  /**
+   * @generated from field: string workspace = 1;
+   */
+  workspace: string;
+
+  /**
+   * Paths relative to GitStatus.root.
+   *
+   * @generated from field: repeated string paths = 2;
+   */
+  paths: string[];
+
+  /**
+   * Stage all modified, deleted, and untracked changes.
+   *
+   * @generated from field: bool all = 3;
+   */
+  all: boolean;
+
+  /**
+   * Optional unified diff patch to apply to the index (hunk-level staging).
+   *
+   * @generated from field: string patch = 4;
+   */
+  patch: string;
+};
+
+/**
+ * Describes the message molchuan.node.v1.StageFilesRequest.
+ * Use `create(StageFilesRequestSchema)` to create a new message.
+ */
+export const StageFilesRequestSchema: GenMessage<StageFilesRequest> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_git, 14);
+
+/**
+ * @generated from message molchuan.node.v1.StageFilesResponse
+ */
+export type StageFilesResponse = Message<"molchuan.node.v1.StageFilesResponse"> & {
+  /**
+   * @generated from field: molchuan.node.v1.GitStatus status = 1;
+   */
+  status?: GitStatus | undefined;
+};
+
+/**
+ * Describes the message molchuan.node.v1.StageFilesResponse.
+ * Use `create(StageFilesResponseSchema)` to create a new message.
+ */
+export const StageFilesResponseSchema: GenMessage<StageFilesResponse> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_git, 15);
+
+/**
+ * @generated from message molchuan.node.v1.UnstageFilesRequest
+ */
+export type UnstageFilesRequest = Message<"molchuan.node.v1.UnstageFilesRequest"> & {
+  /**
+   * @generated from field: string workspace = 1;
+   */
+  workspace: string;
+
+  /**
+   * @generated from field: repeated string paths = 2;
+   */
+  paths: string[];
+
+  /**
+   * @generated from field: bool all = 3;
+   */
+  all: boolean;
+
+  /**
+   * Optional unified diff patch to reverse-apply from the index.
+   *
+   * @generated from field: string patch = 4;
+   */
+  patch: string;
+};
+
+/**
+ * Describes the message molchuan.node.v1.UnstageFilesRequest.
+ * Use `create(UnstageFilesRequestSchema)` to create a new message.
+ */
+export const UnstageFilesRequestSchema: GenMessage<UnstageFilesRequest> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_git, 16);
+
+/**
+ * @generated from message molchuan.node.v1.UnstageFilesResponse
+ */
+export type UnstageFilesResponse = Message<"molchuan.node.v1.UnstageFilesResponse"> & {
+  /**
+   * @generated from field: molchuan.node.v1.GitStatus status = 1;
+   */
+  status?: GitStatus | undefined;
+};
+
+/**
+ * Describes the message molchuan.node.v1.UnstageFilesResponse.
+ * Use `create(UnstageFilesResponseSchema)` to create a new message.
+ */
+export const UnstageFilesResponseSchema: GenMessage<UnstageFilesResponse> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_git, 17);
+
+/**
+ * @generated from message molchuan.node.v1.DiscardFilesRequest
+ */
+export type DiscardFilesRequest = Message<"molchuan.node.v1.DiscardFilesRequest"> & {
+  /**
+   * @generated from field: string workspace = 1;
+   */
+  workspace: string;
+
+  /**
+   * @generated from field: repeated string paths = 2;
+   */
+  paths: string[];
+};
+
+/**
+ * Describes the message molchuan.node.v1.DiscardFilesRequest.
+ * Use `create(DiscardFilesRequestSchema)` to create a new message.
+ */
+export const DiscardFilesRequestSchema: GenMessage<DiscardFilesRequest> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_git, 18);
+
+/**
+ * @generated from message molchuan.node.v1.DiscardFilesResponse
+ */
+export type DiscardFilesResponse = Message<"molchuan.node.v1.DiscardFilesResponse"> & {
+  /**
+   * @generated from field: molchuan.node.v1.GitStatus status = 1;
+   */
+  status?: GitStatus | undefined;
+};
+
+/**
+ * Describes the message molchuan.node.v1.DiscardFilesResponse.
+ * Use `create(DiscardFilesResponseSchema)` to create a new message.
+ */
+export const DiscardFilesResponseSchema: GenMessage<DiscardFilesResponse> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_git, 19);
+
+/**
+ * @generated from message molchuan.node.v1.CommitChangesRequest
+ */
+export type CommitChangesRequest = Message<"molchuan.node.v1.CommitChangesRequest"> & {
+  /**
+   * @generated from field: string workspace = 1;
+   */
+  workspace: string;
+
+  /**
+   * @generated from field: string message = 2;
+   */
+  message: string;
+
+  /**
+   * @generated from field: bool amend = 3;
+   */
+  amend: boolean;
+};
+
+/**
+ * Describes the message molchuan.node.v1.CommitChangesRequest.
+ * Use `create(CommitChangesRequestSchema)` to create a new message.
+ */
+export const CommitChangesRequestSchema: GenMessage<CommitChangesRequest> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_git, 20);
+
+/**
+ * @generated from message molchuan.node.v1.CommitChangesResponse
+ */
+export type CommitChangesResponse = Message<"molchuan.node.v1.CommitChangesResponse"> & {
+  /**
+   * @generated from field: molchuan.node.v1.Commit commit = 1;
+   */
+  commit?: Commit | undefined;
+
+  /**
+   * @generated from field: molchuan.node.v1.GitStatus status = 2;
+   */
+  status?: GitStatus | undefined;
+};
+
+/**
+ * Describes the message molchuan.node.v1.CommitChangesResponse.
+ * Use `create(CommitChangesResponseSchema)` to create a new message.
+ */
+export const CommitChangesResponseSchema: GenMessage<CommitChangesResponse> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_git, 21);
+
+/**
+ * @generated from message molchuan.node.v1.PushBranchRequest
+ */
+export type PushBranchRequest = Message<"molchuan.node.v1.PushBranchRequest"> & {
+  /**
+   * @generated from field: string workspace = 1;
+   */
+  workspace: string;
+
+  /**
+   * @generated from field: bool set_upstream = 2;
+   */
+  setUpstream: boolean;
+};
+
+/**
+ * Describes the message molchuan.node.v1.PushBranchRequest.
+ * Use `create(PushBranchRequestSchema)` to create a new message.
+ */
+export const PushBranchRequestSchema: GenMessage<PushBranchRequest> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_git, 22);
+
+/**
+ * @generated from message molchuan.node.v1.PushBranchResponse
+ */
+export type PushBranchResponse = Message<"molchuan.node.v1.PushBranchResponse"> & {
+  /**
+   * @generated from field: string output = 1;
+   */
+  output: string;
+
+  /**
+   * @generated from field: molchuan.node.v1.GitStatus status = 2;
+   */
+  status?: GitStatus | undefined;
+};
+
+/**
+ * Describes the message molchuan.node.v1.PushBranchResponse.
+ * Use `create(PushBranchResponseSchema)` to create a new message.
+ */
+export const PushBranchResponseSchema: GenMessage<PushBranchResponse> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_git, 23);
+
+/**
  * @generated from enum molchuan.node.v1.GitChange
  */
 export enum GitChange {
@@ -609,6 +847,46 @@ export const GitService: GenService<{
     methodKind: "unary";
     input: typeof SwitchBranchRequestSchema;
     output: typeof SwitchBranchResponseSchema;
+  },
+  /**
+   * @generated from rpc molchuan.node.v1.GitService.StageFiles
+   */
+  stageFiles: {
+    methodKind: "unary";
+    input: typeof StageFilesRequestSchema;
+    output: typeof StageFilesResponseSchema;
+  },
+  /**
+   * @generated from rpc molchuan.node.v1.GitService.UnstageFiles
+   */
+  unstageFiles: {
+    methodKind: "unary";
+    input: typeof UnstageFilesRequestSchema;
+    output: typeof UnstageFilesResponseSchema;
+  },
+  /**
+   * @generated from rpc molchuan.node.v1.GitService.DiscardFiles
+   */
+  discardFiles: {
+    methodKind: "unary";
+    input: typeof DiscardFilesRequestSchema;
+    output: typeof DiscardFilesResponseSchema;
+  },
+  /**
+   * @generated from rpc molchuan.node.v1.GitService.CommitChanges
+   */
+  commitChanges: {
+    methodKind: "unary";
+    input: typeof CommitChangesRequestSchema;
+    output: typeof CommitChangesResponseSchema;
+  },
+  /**
+   * @generated from rpc molchuan.node.v1.GitService.PushBranch
+   */
+  pushBranch: {
+    methodKind: "unary";
+    input: typeof PushBranchRequestSchema;
+    output: typeof PushBranchResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_molchuan_node_v1_git, 0);

@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1/nodev1connect"
 )
@@ -13,7 +15,13 @@ import (
 type systemService struct{ n *Node }
 
 func (s systemService) GetInfo(ctx context.Context, _ *nodev1.GetInfoRequest) (*nodev1.GetInfoResponse, error) {
-	return &nodev1.GetInfoResponse{Info: s.n.info}, nil
+	info := proto.Clone(s.n.info).(*nodev1.NodeInfo)
+	info.Health = sampleHealth(info.HomeDir)
+	return &nodev1.GetInfoResponse{Info: info}, nil
+}
+
+func (s systemService) GetHealth(ctx context.Context, _ *nodev1.GetHealthRequest) (*nodev1.GetHealthResponse, error) {
+	return &nodev1.GetHealthResponse{Health: sampleHealth(s.n.info.HomeDir)}, nil
 }
 
 // shutdownDelay lets the Shutdown response reach the hub before the daemon exits.

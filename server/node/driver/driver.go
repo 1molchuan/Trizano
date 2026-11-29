@@ -44,6 +44,10 @@ type Settings struct {
 type Spec struct {
 	Cwd      string
 	Resume   string
+	// Fork, when true alongside Resume, instructs drivers that support native
+	// CLI session forking (e.g. Claude --fork-session) to branch into a new
+	// conversation handle instead of mutating the resumed conversation.
+	Fork     bool
 	Settings Settings
 	// Extra KEY=VALUE environment variables injected into the agent subprocess.
 	Env []string
@@ -237,4 +241,22 @@ type Tasks interface {
 type TaskOutput struct {
 	Text string
 	Err  error
+}
+
+// Steerer is a Conn that can inject a follow-up user message mid-turn without
+// interrupting the active turn (e.g. Codex turn/steer, Claude priority="now").
+type Steerer interface {
+	Steer(in Input) error
+}
+
+// Forker is a Conn that can natively fork the active thread and return the
+// forked conversation handle (e.g. Codex thread/fork).
+type Forker interface {
+	Fork(ctx context.Context) (string, error)
+}
+
+// Rollbacker is a Conn that can natively roll back the last numTurns turns
+// on the active thread (e.g. Codex thread/rollback).
+type Rollbacker interface {
+	Rollback(ctx context.Context, numTurns int) error
 }

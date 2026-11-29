@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/user"
+	"path/filepath"
 	"runtime"
 	"time"
 
@@ -73,6 +74,7 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 		factories:   fs,
 	}
 	n.terminals = terminal.NewManager(n.publish)
+	n.terminals.EnablePersistence(st, filepath.Join(filepath.Dir(layout.Socket()), "tmux.sock"))
 	if n.workspaces, err = loadWorkspaces(st, n.publish); err != nil {
 		st.Close()
 		return nil, err

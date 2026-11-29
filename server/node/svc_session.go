@@ -4,6 +4,7 @@ import (
 	"context"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+	"github.com/1molchuan/1molchuan-code/server/node/session"
 )
 
 // The Connect handlers of SessionService. They only translate requests; the
@@ -36,7 +37,7 @@ func (s sessionService) SendMessage(ctx context.Context, req *nodev1.SendMessage
 	if err != nil {
 		return nil, err
 	}
-	return &nodev1.SendMessageResponse{}, sess.Send(ctx, req.Text, req.Attachments)
+	return &nodev1.SendMessageResponse{}, sess.SendWithMode(ctx, req.Text, req.Attachments, req.Mode)
 }
 
 func (s sessionService) Interrupt(ctx context.Context, req *nodev1.InterruptRequest) (*nodev1.InterruptResponse, error) {
@@ -101,4 +102,76 @@ func (s sessionService) DeliverWatchNotice(ctx context.Context, req *nodev1.Deli
 		return nil, err
 	}
 	return &nodev1.DeliverWatchNoticeResponse{Busy: busy}, nil
+}
+
+func (s sessionService) UpdateQueuedMessage(ctx context.Context, req *nodev1.UpdateQueuedMessageRequest) (*nodev1.UpdateQueuedMessageResponse, error) {
+	sess, err := s.n.sessions.Get(req.Session)
+	if err != nil {
+		return nil, err
+	}
+	updated, err := sess.UpdateQueued(ctx, req.Id, req.Text, req.Mode)
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.UpdateQueuedMessageResponse{Session: updated}, nil
+}
+
+func (s sessionService) DeleteQueuedMessage(ctx context.Context, req *nodev1.DeleteQueuedMessageRequest) (*nodev1.DeleteQueuedMessageResponse, error) {
+	sess, err := s.n.sessions.Get(req.Session)
+	if err != nil {
+		return nil, err
+	}
+	updated, err := sess.DeleteQueued(ctx, req.Id)
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.DeleteQueuedMessageResponse{Session: updated}, nil
+}
+
+func (s sessionService) DiscoverNativeSessions(ctx context.Context, req *nodev1.DiscoverNativeSessionsRequest) (*nodev1.DiscoverNativeSessionsResponse, error) {
+	list, err := s.n.sessions.DiscoverNative(ctx, req.Workspace)
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.DiscoverNativeSessionsResponse{Sessions: list}, nil
+}
+
+func (s sessionService) ImportNativeSession(ctx context.Context, req *nodev1.ImportNativeSessionRequest) (*nodev1.ImportNativeSessionResponse, error) {
+	sess, count, err := s.n.sessions.ImportNative(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.ImportNativeSessionResponse{Session: sess, ImportedItems: count}, nil
+}
+
+func (s sessionService) ForkSession(ctx context.Context, req *nodev1.ForkSessionRequest) (*nodev1.ForkSessionResponse, error) {
+	sess, err := s.n.sessions.Fork(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.ForkSessionResponse{Session: sess}, nil
+}
+
+func (s sessionService) RewindSession(ctx context.Context, req *nodev1.RewindSessionRequest) (*nodev1.RewindSessionResponse, error) {
+	sess, err := s.n.sessions.Get(req.Session)
+	if err != nil {
+		return nil, err
+	}
+	updated, dropped, err := sess.Rewind(ctx, req.ToTurn)
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.RewindSessionResponse{Session: updated, DroppedTurns: dropped}, nil
+}
+
+func (s sessionService) ListSkills(ctx context.Context, req *nodev1.ListSkillsRequest) (*nodev1.ListSkillsResponse, error) {
+	var wsDir string
+	if req.Workspace != "" {
+		dir, err := s.n.workspaces.Path(req.Workspace)
+		if err != nil {
+			return nil, err
+		}
+		wsDir = dir
+	}
+	return &nodev1.ListSkillsResponse{Skills: session.DiscoverSkills(s.n.info.HomeDir, wsDir)}, nil
 }

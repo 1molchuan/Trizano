@@ -34,6 +34,16 @@ const (
 	GitServiceListBranchesProcedure = "/molchuan.node.v1.GitService/ListBranches"
 	// GitServiceSwitchBranchProcedure is the procedure name of the GitService's SwitchBranch RPC.
 	GitServiceSwitchBranchProcedure = "/molchuan.node.v1.GitService/SwitchBranch"
+	// GitServiceStageFilesProcedure is the procedure name of the GitService's StageFiles RPC.
+	GitServiceStageFilesProcedure = "/molchuan.node.v1.GitService/StageFiles"
+	// GitServiceUnstageFilesProcedure is the procedure name of the GitService's UnstageFiles RPC.
+	GitServiceUnstageFilesProcedure = "/molchuan.node.v1.GitService/UnstageFiles"
+	// GitServiceDiscardFilesProcedure is the procedure name of the GitService's DiscardFiles RPC.
+	GitServiceDiscardFilesProcedure = "/molchuan.node.v1.GitService/DiscardFiles"
+	// GitServiceCommitChangesProcedure is the procedure name of the GitService's CommitChanges RPC.
+	GitServiceCommitChangesProcedure = "/molchuan.node.v1.GitService/CommitChanges"
+	// GitServicePushBranchProcedure is the procedure name of the GitService's PushBranch RPC.
+	GitServicePushBranchProcedure = "/molchuan.node.v1.GitService/PushBranch"
 )
 
 var (
@@ -72,6 +82,41 @@ var (
 			Procedure:  GitServiceSwitchBranchProcedure,
 		}
 	})
+	gitServiceStageFilesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_git_proto.Services().ByName("GitService").Methods().ByName("StageFiles"),
+			Procedure:  GitServiceStageFilesProcedure,
+		}
+	})
+	gitServiceUnstageFilesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_git_proto.Services().ByName("GitService").Methods().ByName("UnstageFiles"),
+			Procedure:  GitServiceUnstageFilesProcedure,
+		}
+	})
+	gitServiceDiscardFilesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_git_proto.Services().ByName("GitService").Methods().ByName("DiscardFiles"),
+			Procedure:  GitServiceDiscardFilesProcedure,
+		}
+	})
+	gitServiceCommitChangesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_git_proto.Services().ByName("GitService").Methods().ByName("CommitChanges"),
+			Procedure:  GitServiceCommitChangesProcedure,
+		}
+	})
+	gitServicePushBranchSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_git_proto.Services().ByName("GitService").Methods().ByName("PushBranch"),
+			Procedure:  GitServicePushBranchProcedure,
+		}
+	})
 )
 
 // GitServiceClient is a client for the molchuan.node.v1.GitService service.
@@ -83,6 +128,11 @@ type GitServiceClient interface {
 	// Fails with FAILED_PRECONDITION while a session of the workspace runs a
 	// turn, and with git's own message when git refuses.
 	SwitchBranch(context.Context, *v1.SwitchBranchRequest) (*v1.SwitchBranchResponse, error)
+	StageFiles(context.Context, *v1.StageFilesRequest) (*v1.StageFilesResponse, error)
+	UnstageFiles(context.Context, *v1.UnstageFilesRequest) (*v1.UnstageFilesResponse, error)
+	DiscardFiles(context.Context, *v1.DiscardFilesRequest) (*v1.DiscardFilesResponse, error)
+	CommitChanges(context.Context, *v1.CommitChangesRequest) (*v1.CommitChangesResponse, error)
+	PushBranch(context.Context, *v1.PushBranchRequest) (*v1.PushBranchResponse, error)
 }
 
 // NewGitServiceClient constructs a client for the molchuan.node.v1.GitService service. Multiple
@@ -100,6 +150,11 @@ type GitServiceHandler interface {
 	// Fails with FAILED_PRECONDITION while a session of the workspace runs a
 	// turn, and with git's own message when git refuses.
 	SwitchBranch(context.Context, *v1.SwitchBranchRequest) (*v1.SwitchBranchResponse, error)
+	StageFiles(context.Context, *v1.StageFilesRequest) (*v1.StageFilesResponse, error)
+	UnstageFiles(context.Context, *v1.UnstageFilesRequest) (*v1.UnstageFilesResponse, error)
+	DiscardFiles(context.Context, *v1.DiscardFilesRequest) (*v1.DiscardFilesResponse, error)
+	CommitChanges(context.Context, *v1.CommitChangesRequest) (*v1.CommitChangesResponse, error)
+	PushBranch(context.Context, *v1.PushBranchRequest) (*v1.PushBranchResponse, error)
 }
 
 // RegisterGitServiceHandler registers svc as the molchuan.node.v1.GitService implementation on
@@ -112,6 +167,11 @@ func RegisterGitServiceHandler(server *connect.Server, svc GitServiceHandler) {
 		connect.Method{Spec: gitServiceListCommitsSpec(), Handler: adapter.listCommits},
 		connect.Method{Spec: gitServiceListBranchesSpec(), Handler: adapter.listBranches},
 		connect.Method{Spec: gitServiceSwitchBranchSpec(), Handler: adapter.switchBranch},
+		connect.Method{Spec: gitServiceStageFilesSpec(), Handler: adapter.stageFiles},
+		connect.Method{Spec: gitServiceUnstageFilesSpec(), Handler: adapter.unstageFiles},
+		connect.Method{Spec: gitServiceDiscardFilesSpec(), Handler: adapter.discardFiles},
+		connect.Method{Spec: gitServiceCommitChangesSpec(), Handler: adapter.commitChanges},
+		connect.Method{Spec: gitServicePushBranchSpec(), Handler: adapter.pushBranch},
 	)
 }
 
@@ -136,6 +196,26 @@ func (UnimplementedGitServiceHandler) ListBranches(context.Context, *v1.ListBran
 
 func (UnimplementedGitServiceHandler) SwitchBranch(context.Context, *v1.SwitchBranchRequest) (*v1.SwitchBranchResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.GitService.SwitchBranch is not implemented")
+}
+
+func (UnimplementedGitServiceHandler) StageFiles(context.Context, *v1.StageFilesRequest) (*v1.StageFilesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.GitService.StageFiles is not implemented")
+}
+
+func (UnimplementedGitServiceHandler) UnstageFiles(context.Context, *v1.UnstageFilesRequest) (*v1.UnstageFilesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.GitService.UnstageFiles is not implemented")
+}
+
+func (UnimplementedGitServiceHandler) DiscardFiles(context.Context, *v1.DiscardFilesRequest) (*v1.DiscardFilesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.GitService.DiscardFiles is not implemented")
+}
+
+func (UnimplementedGitServiceHandler) CommitChanges(context.Context, *v1.CommitChangesRequest) (*v1.CommitChangesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.GitService.CommitChanges is not implemented")
+}
+
+func (UnimplementedGitServiceHandler) PushBranch(context.Context, *v1.PushBranchRequest) (*v1.PushBranchResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.GitService.PushBranch is not implemented")
 }
 
 type gitServiceClient struct {
@@ -177,6 +257,46 @@ func (c *gitServiceClient) ListBranches(ctx context.Context, req *v1.ListBranche
 func (c *gitServiceClient) SwitchBranch(ctx context.Context, req *v1.SwitchBranchRequest) (*v1.SwitchBranchResponse, error) {
 	var res v1.SwitchBranchResponse
 	if err := c.client.CallUnary(ctx, gitServiceSwitchBranchSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *gitServiceClient) StageFiles(ctx context.Context, req *v1.StageFilesRequest) (*v1.StageFilesResponse, error) {
+	var res v1.StageFilesResponse
+	if err := c.client.CallUnary(ctx, gitServiceStageFilesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *gitServiceClient) UnstageFiles(ctx context.Context, req *v1.UnstageFilesRequest) (*v1.UnstageFilesResponse, error) {
+	var res v1.UnstageFilesResponse
+	if err := c.client.CallUnary(ctx, gitServiceUnstageFilesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *gitServiceClient) DiscardFiles(ctx context.Context, req *v1.DiscardFilesRequest) (*v1.DiscardFilesResponse, error) {
+	var res v1.DiscardFilesResponse
+	if err := c.client.CallUnary(ctx, gitServiceDiscardFilesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *gitServiceClient) CommitChanges(ctx context.Context, req *v1.CommitChangesRequest) (*v1.CommitChangesResponse, error) {
+	var res v1.CommitChangesResponse
+	if err := c.client.CallUnary(ctx, gitServiceCommitChangesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *gitServiceClient) PushBranch(ctx context.Context, req *v1.PushBranchRequest) (*v1.PushBranchResponse, error) {
+	var res v1.PushBranchResponse
+	if err := c.client.CallUnary(ctx, gitServicePushBranchSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -238,6 +358,66 @@ func (h gitServiceHandler) switchBranch(ctx context.Context, _ connect.Spec, str
 		return err
 	}
 	res, err := h.svc.SwitchBranch(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h gitServiceHandler) stageFiles(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.StageFilesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.StageFiles(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h gitServiceHandler) unstageFiles(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UnstageFilesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UnstageFiles(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h gitServiceHandler) discardFiles(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DiscardFilesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DiscardFiles(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h gitServiceHandler) commitChanges(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CommitChangesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CommitChanges(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h gitServiceHandler) pushBranch(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.PushBranchRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.PushBranch(ctx, &req)
 	if err != nil {
 		return err
 	}

@@ -5,10 +5,14 @@ import (
 	"bytes"
 	"cmp"
 	"errors"
+	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -19,7 +23,15 @@ import (
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/internal/ids"
+	"github.com/1molchuan/1molchuan-code/server/node/store"
 )
+
+// Store persists tmux-backed terminals across node daemon hot-upgrades.
+type Store interface {
+	Terminals() ([]store.StoredTerminal, error)
+	PutTerminal(t store.StoredTerminal) error
+	DeleteTerminal(id string) error
+}
 
 const (
 	// scrollback is how much recent output a newly attached client gets.
@@ -32,7 +44,10 @@ const (
 
 // Manager holds the node's terminals.
 type Manager struct {
-	publish func(*nodev1.Event)
+	publish    func(*nodev1.Event)
+	store      Store
+	tmuxBin    string
+	tmuxSocket string
 
 	mu    sync.Mutex
 	terms map[string]*Terminal
@@ -42,25 +57,126 @@ func NewManager(publish func(*nodev1.Event)) *Manager {
 	return &Manager{publish: publish, terms: make(map[string]*Terminal)}
 }
 
+// EnablePersistence activates tmux-backed persistent terminals on an isolated
+// tmux socket (when tmux is available on the host) and re-attaches any
+// surviving sessions from st.
+func (m *Manager) EnablePersistence(st Store, tmuxSocket string) {
+	m.store = st
+	m.tmuxSocket = tmuxSocket
+	if path, err := exec.LookPath("tmux"); err == nil && tmuxSocket != "" {
+		m.tmuxBin = path
+	}
+	if m.tmuxBin == "" || m.store == nil {
+		return
+	}
+	saved, err := m.store.Terminals()
+	if err != nil {
+		slog.Warn("load persisted terminals", "err", err)
+		return
+	}
+	for _, rec := range saved {
+		if rec.TmuxSession == "" || !m.tmuxHasSession(rec.TmuxSession) {
+			_ = m.store.DeleteTerminal(rec.ID)
+			continue
+		}
+		if err := m.reattachTmux(rec); err != nil {
+			slog.Warn("reattach persisted tmux terminal", "id", rec.ID, "session", rec.TmuxSession, "err", err)
+			_ = m.store.DeleteTerminal(rec.ID)
+		}
+	}
+}
+
+func (m *Manager) tmuxCmd(args ...string) *exec.Cmd {
+	full := append([]string{"-f", "/dev/null", "-S", m.tmuxSocket}, args...)
+	return exec.Command(m.tmuxBin, full...)
+}
+
+func (m *Manager) tmuxExitFile(id string) string {
+	return filepath.Join(filepath.Dir(m.tmuxSocket), "tmux-exit-"+id)
+}
+
+func (m *Manager) tmuxHasSession(name string) bool {
+	return m.tmuxCmd("has-session", "-t", name).Run() == nil
+}
+
+func (m *Manager) reattachTmux(rec store.StoredTerminal) error {
+	cmd := m.tmuxCmd("attach-session", "-t", rec.TmuxSession)
+	cmd.Dir = rec.Dir
+	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor")
+	f, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: 80, Rows: 24})
+	if err != nil {
+		return err
+	}
+	var initial []byte
+	if capOut, err := m.tmuxCmd("capture-pane", "-t", rec.TmuxSession, "-p", "-e", "-S", "-500").Output(); err == nil {
+		initial = capOut
+	}
+	t := &Terminal{
+		id:           rec.ID,
+		workspace:    rec.Workspace,
+		agent:        rec.Agent,
+		script:       rec.Script,
+		tmuxSession:  rec.TmuxSession,
+		tmuxExitFile: m.tmuxExitFile(rec.ID),
+		resizeTmux:   m.resizeTmuxWindow,
+		title:        rec.Title,
+		created:      time.Unix(0, rec.CreateTime),
+		cmd:          cmd,
+		pty:          f,
+		spoke:        make(chan struct{}),
+		done:         make(chan struct{}),
+		viewers:      make(map[chan []byte]struct{}),
+		output:       initial,
+		osc:          newOSCScanner(),
+		onStatus:     m.publishTerminal,
+	}
+	m.mu.Lock()
+	m.terms[t.id] = t
+	m.mu.Unlock()
+	go m.run(t)
+	return nil
+}
+
+func (m *Manager) resizeTmuxWindow(session string, ws *pty.Winsize) {
+	if m.tmuxBin == "" || session == "" {
+		return
+	}
+	_ = m.tmuxCmd("resize-window", "-t", session, "-x", strconv.Itoa(int(ws.Cols)), "-y", strconv.Itoa(int(ws.Rows))).Run()
+	// tmux defers applying TIOCSWINSZ to the inner pane PTY via a 100ms resize
+	// coalesce timer on back-to-back resizes; wait past that timer so subsequent
+	// writes immediately observe the new dimensions.
+	time.Sleep(120 * time.Millisecond)
+}
+
 // Terminal is a shell on a pseudo-terminal.
 type Terminal struct {
-	id        string
-	workspace string
-	agent     string
-	script    string
-	created   time.Time
-	cmd       *exec.Cmd
-	pty       *os.File
+	id           string
+	workspace    string
+	agent        string
+	script       string
+	tmuxSession  string // non-empty when backed by a persistent tmux session
+	tmuxExitFile string
+	resizeTmux   func(session string, ws *pty.Winsize)
+	created      time.Time
+	cmd          *exec.Cmd
+	pty          *os.File
 	// spoke closes once the shell first prints, done once it is gone.
-	spoke chan struct{}
-	done  chan struct{}
+	spoke    chan struct{}
+	done     chan struct{}
+	osc      *oscScanner
+	onStatus func(*Terminal)
 
-	mu       sync.Mutex
-	title    string
-	output   []byte
-	viewers  map[chan []byte]struct{}
-	exited   bool
-	exitCode int32
+	mu              sync.Mutex
+	title           string
+	output          []byte
+	viewers         map[chan []byte]struct{}
+	exited          bool
+	exitCode        int32
+	attention       bool
+	attentionReason string
+	busy            bool
+	lastCols        uint16
+	lastRows        uint16
 }
 
 // Spec is what a terminal runs.
@@ -72,45 +188,128 @@ type Spec struct {
 	Argv  []string
 	// Script, when set, is typed into the login shell as if the person did.
 	Script *nodev1.ProjectScript
+	// Command, when set, is typed into the login shell once it prompts.
+	Command string
 }
 
 // Create starts the user's login shell in spec.Dir, or the agent's CLI, and
-// types the script into the shell.
+// types the script or command into the shell. When tmux persistence is enabled,
+// the session runs inside a detached tmux session that survives node restarts.
 func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
 	shell := cmp.Or(os.Getenv("SHELL"), "/bin/sh")
 	title := filepath.Base(shell)
-	cmd := exec.Command(shell, "-l")
+	argv := []string{shell, "-l"}
 	if spec.Agent != nil {
 		title = spec.Agent.Title
-		cmd = exec.Command(spec.Argv[0], spec.Argv[1:]...)
+		argv = spec.Argv
 	}
 	if spec.Script != nil {
 		title = spec.Script.Name
 	}
-	cmd.Dir = spec.Dir
-	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor")
-	f, err := pty.StartWithSize(cmd, winsize(spec.Size))
-	if err != nil {
-		return nil, err
+
+	id := ids.New()
+	ws := winsize(spec.Size)
+	env := append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor")
+	var (
+		cmd          *exec.Cmd
+		f            *os.File
+		err          error
+		tmuxSession  string
+		tmuxExitFile string
+	)
+
+	if m.tmuxBin != "" && m.store != nil {
+		candidate := "molchuan-" + id
+		exitFile := m.tmuxExitFile(id)
+		_ = os.Remove(exitFile)
+		_ = os.MkdirAll(filepath.Dir(m.tmuxSocket), 0o700)
+		// Configure global defaults on our isolated tmux server before creating
+		// the session so window-size and remain-on-exit apply from frame 0.
+		tmuxArgs := []string{
+			"new-session", "-d", "-s", candidate,
+			"-x", fmt.Sprintf("%d", ws.Cols),
+			"-y", fmt.Sprintf("%d", ws.Rows),
+			"-c", spec.Dir,
+			"--",
+		}
+		tmuxArgs = append(tmuxArgs, argv...)
+		createCmd := m.tmuxCmd(tmuxArgs...)
+		createCmd.Env = env
+		if cerr := createCmd.Run(); cerr == nil {
+			hook := fmt.Sprintf("run-shell \"printf %%s #{pane_dead_status} > %s\" ; kill-session -t %s", shellQuoteSingle(exitFile), candidate)
+			_ = m.tmuxCmd(
+				"set-option", "-t", candidate, "status", "off",
+				";", "set-option", "-w", "-t", candidate, "window-size", "latest",
+				";", "set-option", "-w", "-t", candidate, "remain-on-exit", "on",
+				";", "set-option", "-t", candidate, "history-limit", "20000",
+				";", "set-option", "-t", candidate, "allow-passthrough", "on",
+				";", "set-hook", "-t", candidate, "pane-died", hook,
+			).Run()
+			attachCmd := m.tmuxCmd("attach-session", "-t", candidate)
+			attachCmd.Dir = spec.Dir
+			attachCmd.Env = env
+			if af, aerr := pty.StartWithSize(attachCmd, ws); aerr == nil {
+				cmd, f, tmuxSession, tmuxExitFile = attachCmd, af, candidate, exitFile
+			} else {
+				_ = m.tmuxCmd("kill-session", "-t", candidate).Run()
+			}
+		}
 	}
+
+	if cmd == nil {
+		cmd = exec.Command(argv[0], argv[1:]...)
+		cmd.Dir = spec.Dir
+		cmd.Env = env
+		f, err = pty.StartWithSize(cmd, ws)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	now := time.Now()
 	t := &Terminal{
-		id:        ids.New(),
-		workspace: spec.Workspace,
-		agent:     spec.Agent.GetId(),
-		script:    spec.Script.GetId(),
-		title:     title,
-		created:   time.Now(),
-		cmd:       cmd,
-		pty:       f,
-		spoke:     make(chan struct{}),
-		done:      make(chan struct{}),
-		viewers:   make(map[chan []byte]struct{}),
+		id:           id,
+		workspace:    spec.Workspace,
+		agent:        spec.Agent.GetId(),
+		script:       spec.Script.GetId(),
+		tmuxSession:  tmuxSession,
+		tmuxExitFile: tmuxExitFile,
+		resizeTmux:   m.resizeTmuxWindow,
+		title:        title,
+		created:      now,
+		cmd:          cmd,
+		pty:          f,
+		spoke:        make(chan struct{}),
+		done:         make(chan struct{}),
+		viewers:      make(map[chan []byte]struct{}),
+		osc:          newOSCScanner(),
+		onStatus:     m.publishTerminal,
 	}
+	if tmuxSession != "" && m.store != nil {
+		if perr := m.store.PutTerminal(store.StoredTerminal{
+			ID:          id,
+			Workspace:   spec.Workspace,
+			Dir:         spec.Dir,
+			Title:       title,
+			Agent:       t.agent,
+			Script:      t.script,
+			TmuxSession: tmuxSession,
+			CreateTime:  now.UnixNano(),
+		}); perr != nil {
+			slog.Warn("persist tmux terminal metadata", "id", id, "err", perr)
+		}
+	}
+
 	m.mu.Lock()
 	m.terms[t.id] = t
 	m.mu.Unlock()
 	go m.run(t)
+
+	initialCmd := strings.TrimSpace(spec.Command)
 	if spec.Script != nil {
+		initialCmd = spec.Script.Command
+	}
+	if initialCmd != "" {
 		// Typed before the shell's prompt, the line would be echoed by the
 		// tty and again by the shell's line editor. The shell runs it and
 		// stays when it ends. A write fails only once the terminal is gone,
@@ -118,7 +317,7 @@ func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
 		go func() {
 			select {
 			case <-t.spoke:
-				t.Write([]byte(spec.Script.Command + "\n"))
+				t.Write([]byte(initialCmd + "\n"))
 			case <-t.done:
 			}
 		}()
@@ -126,6 +325,15 @@ func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
 	snapshot := t.proto()
 	m.publish(&nodev1.Event{Kind: &nodev1.Event_Terminal{Terminal: &nodev1.TerminalChanged{Terminal: snapshot}}})
 	return snapshot, nil
+}
+
+func (m *Manager) publishTerminal(t *Terminal) {
+	m.mu.Lock()
+	_, listed := m.terms[t.id]
+	m.mu.Unlock()
+	if listed {
+		m.publish(&nodev1.Event{Kind: &nodev1.Event_Terminal{Terminal: &nodev1.TerminalChanged{Terminal: t.proto()}}})
+	}
 }
 
 // Rename gives the terminal a title.
@@ -139,7 +347,20 @@ func (m *Manager) Rename(name, title string) (*nodev1.Terminal, error) {
 	}
 	t.mu.Lock()
 	t.title = title
+	tmux := t.tmuxSession
 	t.mu.Unlock()
+	if tmux != "" && m.store != nil {
+		_ = m.store.PutTerminal(store.StoredTerminal{
+			ID:          t.id,
+			Workspace:   t.workspace,
+			Dir:         t.cmd.Dir,
+			Title:       title,
+			Agent:       t.agent,
+			Script:      t.script,
+			TmuxSession: tmux,
+			CreateTime:  t.created.UnixNano(),
+		})
+	}
 	snapshot := t.proto()
 	m.publish(&nodev1.Event{Kind: &nodev1.Event_Terminal{Terminal: &nodev1.TerminalChanged{Terminal: snapshot}}})
 	return snapshot, nil
@@ -165,25 +386,40 @@ func (m *Manager) run(t *Terminal) {
 	}
 	t.cmd.Wait()
 	t.pty.Close()
+	exitCode := int32(t.cmd.ProcessState.ExitCode())
+	if t.tmuxExitFile != "" {
+		if raw, err := os.ReadFile(t.tmuxExitFile); err == nil {
+			if code, perr := strconv.Atoi(strings.TrimSpace(string(raw))); perr == nil {
+				exitCode = int32(code)
+			}
+			_ = os.Remove(t.tmuxExitFile)
+		}
+	}
 	t.mu.Lock()
-	t.exited, t.exitCode = true, int32(t.cmd.ProcessState.ExitCode())
+	t.exited, t.exitCode = true, exitCode
+	t.busy = false
 	for v := range t.viewers {
 		close(v)
 	}
 	clear(t.viewers)
+	tmux := t.tmuxSession
 	t.mu.Unlock()
 	close(t.done)
 	m.mu.Lock()
 	_, listed := m.terms[t.id]
 	m.mu.Unlock()
 	if listed {
+		// If the tmux session itself ended naturally, prune it from persistence.
+		if tmux != "" && m.store != nil && !m.tmuxHasSession(tmux) {
+			_ = m.store.DeleteTerminal(t.id)
+		}
 		m.publish(&nodev1.Event{Kind: &nodev1.Event_Terminal{Terminal: &nodev1.TerminalChanged{Terminal: t.proto()}}})
 	}
 }
 
 func (t *Terminal) emit(chunk []byte) {
+	statusChanged := false
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	t.output = append(t.output, chunk...)
 	if over := len(t.output) - scrollback; over > 0 {
 		// Start the kept output on a line, not inside an escape sequence.
@@ -192,6 +428,18 @@ func (t *Terminal) emit(chunk []byte) {
 		}
 		t.output = t.output[over:]
 	}
+	if t.osc != nil {
+		upd := t.osc.Feed(chunk)
+		if upd.hasAttention && (t.attention != upd.attention || t.attentionReason != upd.reason) {
+			t.attention = upd.attention
+			t.attentionReason = upd.reason
+			statusChanged = true
+		}
+		if upd.hasBusy && t.busy != upd.busy {
+			t.busy = upd.busy
+			statusChanged = true
+		}
+	}
 	for v := range t.viewers {
 		select {
 		case v <- chunk:
@@ -199,6 +447,10 @@ func (t *Terminal) emit(chunk []byte) {
 			close(v)
 			delete(t.viewers, v)
 		}
+	}
+	t.mu.Unlock()
+	if statusChanged && t.onStatus != nil {
+		t.onStatus(t)
 	}
 }
 
@@ -232,12 +484,33 @@ func (t *Terminal) Exited() (bool, int32) {
 }
 
 func (t *Terminal) Write(input []byte) error {
+	if len(input) > 0 {
+		t.mu.Lock()
+		clearAttention := t.attention
+		if clearAttention {
+			t.attention = false
+			t.attentionReason = ""
+		}
+		t.mu.Unlock()
+		if clearAttention && t.onStatus != nil {
+			t.onStatus(t)
+		}
+	}
 	_, err := t.pty.Write(input)
 	return err
 }
 
 func (t *Terminal) Resize(size *nodev1.TerminalSize) error {
-	return pty.Setsize(t.pty, winsize(size))
+	ws := winsize(size)
+	t.mu.Lock()
+	same := t.lastCols == ws.Cols && t.lastRows == ws.Rows
+	t.lastCols, t.lastRows = ws.Cols, ws.Rows
+	t.mu.Unlock()
+	err := pty.Setsize(t.pty, ws)
+	if !same && t.tmuxSession != "" && t.resizeTmux != nil {
+		t.resizeTmux(t.tmuxSession, ws)
+	}
+	return err
 }
 
 func (t *Terminal) proto() *nodev1.Terminal {
@@ -248,14 +521,18 @@ func (t *Terminal) proto() *nodev1.Terminal {
 		state = nodev1.TerminalState_TERMINAL_STATE_EXITED
 	}
 	return &nodev1.Terminal{
-		Name:       "terminals/" + t.id,
-		Workspace:  t.workspace,
-		Agent:      t.agent,
-		Title:      t.title,
-		State:      state,
-		ExitCode:   t.exitCode,
-		CreateTime: timestamppb.New(t.created),
-		Script:     t.script,
+		Name:            "terminals/" + t.id,
+		Workspace:       t.workspace,
+		Agent:           t.agent,
+		Title:           t.title,
+		State:           state,
+		ExitCode:        t.exitCode,
+		CreateTime:      timestamppb.New(t.created),
+		Script:          t.script,
+		Persistent:      t.tmuxSession != "",
+		Attention:       t.attention,
+		AttentionReason: t.attentionReason,
+		Busy:            t.busy,
 	}
 }
 
@@ -301,8 +578,8 @@ func (m *Manager) InWorkspace(workspace string) bool {
 	return false
 }
 
-// Kill hangs up the terminal's processes, kills those that linger, and
-// forgets the terminal.
+// Kill hangs up the terminal's processes (including any persistent tmux
+// session), kills those that linger, and forgets the terminal.
 func (m *Manager) Kill(name string) error {
 	t, err := m.Get(name)
 	if err != nil {
@@ -311,6 +588,15 @@ func (m *Manager) Kill(name string) error {
 	m.mu.Lock()
 	delete(m.terms, t.id)
 	m.mu.Unlock()
+	if t.tmuxSession != "" && m.tmuxBin != "" {
+		_ = m.tmuxCmd("kill-session", "-t", t.tmuxSession).Run()
+	}
+	if t.tmuxExitFile != "" {
+		_ = os.Remove(t.tmuxExitFile)
+	}
+	if m.store != nil {
+		_ = m.store.DeleteTerminal(t.id)
+	}
 	t.hangUp()
 	m.publish(&nodev1.Event{Kind: &nodev1.Event_TerminalRemoved{TerminalRemoved: &nodev1.TerminalRemoved{Name: name}}})
 	return nil
@@ -332,7 +618,21 @@ func (t *Terminal) hangUp() {
 	}
 }
 
-// Close kills every terminal.
+// detachTmux disconnects the attach-session client PTY without killing the
+// underlying tmux session so persistent shells survive daemon hot-upgrades.
+func (m *Manager) detachTmux(t *Terminal) {
+	if m.tmuxBin != "" && t.tmuxSession != "" {
+		_ = m.tmuxCmd("detach-client", "-s", t.tmuxSession).Run()
+	}
+	t.hangUp()
+}
+
+func shellQuoteSingle(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'"
+}
+
+// Close detaches persistent tmux terminals (keeping them alive across upgrades)
+// and kills non-persistent direct-PTY terminals.
 func (m *Manager) Close() {
 	m.mu.Lock()
 	terms := make([]*Terminal, 0, len(m.terms))
@@ -343,7 +643,11 @@ func (m *Manager) Close() {
 	m.mu.Unlock()
 	var wg sync.WaitGroup
 	for _, t := range terms {
-		wg.Go(t.hangUp)
+		if t.tmuxSession != "" {
+			wg.Go(func() { m.detachTmux(t) })
+		} else {
+			wg.Go(t.hangUp)
+		}
 	}
 	wg.Wait()
 }
