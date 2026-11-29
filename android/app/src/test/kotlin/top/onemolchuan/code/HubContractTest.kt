@@ -6,6 +6,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import molchuan.hub.v1.NodeState
+import molchuan.hub.v1.getUsageSummaryRequest
+import molchuan.hub.v1.handoffSessionRequest
+import molchuan.hub.v1.listNodesRequest
 import molchuan.node.v1.Item
 import molchuan.node.v1.PromptState
 import molchuan.node.v1.SessionState
@@ -14,7 +17,6 @@ import molchuan.node.v1.createSessionRequest
 import molchuan.node.v1.createWorkspaceRequest
 import molchuan.node.v1.questionAnswer
 import molchuan.node.v1.sendMessageRequest
-import molchuan.hub.v1.listNodesRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -161,6 +163,21 @@ class HubContractTest {
             store.state.first { s ->
                 s.timelines[askedKey]?.items.orEmpty().any { it.text.text == """answers: {"Which color?":"Red","Which sizes?":"M, L"}""" }
             }
+
+            // Context Handoff and Hub Usage aggregation work end-to-end from Android.
+            val handed = signedIn.hub.orchestration.handoffSession(handoffSessionRequest {
+                sourceNode = "local"
+                sourceSession = session.name
+                targetNode = "local"
+                targetAgent = "claude"
+            }).getOrThrow()
+            assertEquals("local", handed.targetNode)
+            assertEquals(session.name, handed.session.handoff.sourceSession)
+            assertTrue(handed.session.handoff.preview.contains("<handoff_context>"))
+
+            val usage = signedIn.hub.usage.getUsageSummary(getUsageSummaryRequest {}).getOrThrow()
+            assertTrue(usage.totalTurns >= 2L)
+            assertTrue(usage.byAgentList.any { it.key == "claude" })
 
             account.logout()
             assertTrue(account.standing.value is Standing.Locked)

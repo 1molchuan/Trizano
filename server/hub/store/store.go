@@ -34,6 +34,13 @@ var migrations = []string{
 		expires   INTEGER NOT NULL,
 		renewed   INTEGER NOT NULL
 	);`,
+	`CREATE TABLE model_prices (
+		model_pattern  TEXT PRIMARY KEY,
+		input_pm       REAL NOT NULL,
+		output_pm      REAL NOT NULL,
+		cache_read_pm  REAL NOT NULL,
+		cache_write_pm REAL NOT NULL
+	);`,
 }
 
 type Store struct {
@@ -205,4 +212,50 @@ func (s *Store) RenewToken(hash []byte, deviceID string, expires time.Time) erro
 func (s *Store) DeleteToken(hash []byte) error {
 	_, err := s.db.Exec(`DELETE FROM tokens WHERE hash = ?`, hash)
 	return err
+}
+
+// ModelPriceRow is a user-defined per-million-token USD override stored on the hub.
+type ModelPriceRow struct {
+	ModelPattern         string
+	InputPerMillion      float64
+	OutputPerMillion     float64
+	CacheReadPerMillion  float64
+	CacheWritePerMillion float64
+}
+
+func (s *Store) CustomPrices() ([]ModelPriceRow, error) {
+	rows, err := s.db.Query(`SELECT model_pattern, input_pm, output_pm, cache_read_pm, cache_write_pm FROM model_prices ORDER BY model_pattern`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ModelPriceRow
+	for rows.Next() {
+		var r ModelPriceRow
+		if err := rows.Scan(&r.ModelPattern, &r.InputPerMillion, &r.OutputPerMillion, &r.CacheReadPerMillion, &r.CacheWritePerMillion); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) ReplaceCustomPrices(prices []ModelPriceRow) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM model_prices`); err != nil {
+		return err
+	}
+	for _, p := range prices {
+		if _, err := tx.Exec(
+			`INSERT INTO model_prices (model_pattern, input_pm, output_pm, cache_read_pm, cache_write_pm) VALUES (?, ?, ?, ?, ?)`,
+			p.ModelPattern, p.InputPerMillion, p.OutputPerMillion, p.CacheReadPerMillion, p.CacheWritePerMillion,
+		); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }

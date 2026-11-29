@@ -128,6 +128,7 @@ func (n *Node) Handler() http.Handler {
 	nodev1connect.RegisterEventServiceHandler(server, eventService{n})
 	nodev1connect.RegisterFileServiceHandler(server, fileService{n: n})
 	nodev1connect.RegisterGitServiceHandler(server, gitService{n: n})
+	nodev1connect.RegisterUsageServiceHandler(server, usageService{n: n})
 	mux := http.NewServeMux()
 	connecthttp.Mount(mux, server)
 	mux.Handle("GET /raw", rawHandler{n})

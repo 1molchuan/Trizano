@@ -1,10 +1,12 @@
 import { FolderIcon, ServerIcon, SquareTerminalIcon, XIcon } from "lucide-react";
+import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 
 import { TerminalState } from "@molchuan/proto/node/v1/terminal";
 
 import { AgentIcon } from "~/components/AgentIcon";
-import { XtermView } from "~/components/panes/terminal/XtermView";
+import { MobileTerminalBar } from "~/components/panes/terminal/MobileTerminalBar";
+import { XtermView, type XtermApi } from "~/components/panes/terminal/XtermView";
 import { Button } from "~/components/ui/button";
 import { SidebarTrigger } from "~/components/ui/sidebar";
 import { Spinner } from "~/components/ui/spinner";
@@ -18,6 +20,7 @@ export function TerminalPage({ nodeId, name }: { nodeId: string; name: string })
   const terminal = node?.terminals[name];
   const live = useAppStore((s) => s.stream === "live");
   const navigate = useNavigate();
+  const [api, setApi] = useState<XtermApi>();
 
   if (!node || !terminal) {
     return (
@@ -51,8 +54,9 @@ export function TerminalPage({ nodeId, name }: { nodeId: string; name: string })
         </Button>
       </header>
       <div className="min-h-0 flex-1 bg-background">
-        <XtermView key={name} nodeId={nodeId} name={name} autoFocus />
+        <XtermView key={name} nodeId={nodeId} name={name} autoFocus onApi={setApi} />
       </div>
+      <MobileTerminalBar api={api} />
     </div>
   );
 }

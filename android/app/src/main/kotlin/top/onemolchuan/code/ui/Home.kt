@@ -19,7 +19,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,6 +43,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +60,7 @@ import molchuan.hub.v1.NodeState
 import molchuan.hub.v1.Pairing
 import molchuan.hub.v1.decidePairingRequest
 import molchuan.node.v1.Session
+import molchuan.node.v1.SessionState
 import top.onemolchuan.code.MolchuanApp
 import top.onemolchuan.code.auth.Standing
 import top.onemolchuan.code.state.AppState
@@ -139,18 +143,36 @@ private fun HomeScreen(state: AppState, standing: Standing.SignedIn, nav: Nav) {
             )
         },
     ) { insets ->
+        val expanded = remember { mutableStateMapOf<String, Boolean>() }
+        val tree = remember(state.nodes) { buildSessionTree(state.nodes) }
         LazyColumn(Modifier.fillMaxSize().padding(insets), contentPadding = PaddingValues(bottom = 96.dp)) {
             items(state.pairings, key = { it.pairing }) { PairingCard(standing, it) }
             for ((id, data) in state.nodes) {
                 item(key = "node:$id") { NodeHeader(data) }
                 val workspaces = data.workspaces.values.sortedBy { it.createTime.seconds }
-                val sessions = data.sessions.values.sortedByDescending { it.updateTime.seconds }.groupBy { it.workspace }
+                val roots = data.sessions.values
+                    .filter { !it.hasArchiveTime() && "$id/${it.name}" !in tree.nested }
+                    .sortedByDescending { it.updateTime.seconds }
+                    .groupBy { it.workspace }
                 for (ws in workspaces) {
                     item(key = "ws:$id:${ws.name}") {
                         WorkspaceHeader(ws.title, ws.path) { nav.push(Route.NewSession(id, ws.name)) }
                     }
-                    items(sessions[ws.name].orEmpty(), key = { "s:$id:${it.name}" }) { s ->
-                        SessionRow(s) { nav.push(Route.Session(id, s.name)) }
+                    val rows = flattenWorkspaceTree(id, roots[ws.name].orEmpty(), tree, expanded)
+                    items(rows, key = { "s:${it.nodeId}:${it.session.name}:d${it.depth}" }) { row ->
+                        val nodeTitle = if (row.nodeId != id) state.nodes[row.nodeId]?.node?.title ?: row.nodeId else null
+                        SessionRow(
+                            session = row.session,
+                            depth = row.depth,
+                            remoteNodeTitle = nodeTitle,
+                            childStats = row.childStats,
+                            expanded = expanded[row.key] == true,
+                            onToggleExpand = if (row.childStats != null) {
+                                { expanded[row.key] = expanded[row.key] != true }
+                            } else {
+                                null
+                            },
+                        ) { nav.push(Route.Session(row.nodeId, row.session.name)) }
                     }
                 }
                 if (data.node.state == NodeState.NODE_STATE_ONLINE && workspaces.isEmpty()) {
@@ -162,6 +184,91 @@ private fun HomeScreen(state: AppState, standing: Standing.SignedIn, nav: Nav) {
             }
         }
     }
+}
+
+private data class SessionRef(val nodeId: String, val session: Session) {
+    val key: String get() = "$nodeId/${session.name}"
+}
+
+private data class ChildStats(val total: Int, val running: Int, val waiting: Int)
+
+private data class SessionTree(
+    val childrenByParent: Map<String, List<SessionRef>>,
+    val nested: Set<String>,
+)
+
+private data class TreeRow(
+    val nodeId: String,
+    val session: Session,
+    val depth: Int,
+    val childStats: ChildStats?,
+) {
+    val key: String get() = "$nodeId/${session.name}"
+}
+
+private fun buildSessionTree(nodes: Map<String, NodeData>): SessionTree {
+    val all = HashMap<String, SessionRef>()
+    for ((nid, data) in nodes) {
+        for (s in data.sessions.values) {
+            if (!s.hasArchiveTime()) all["$nid/${s.name}"] = SessionRef(nid, s)
+        }
+    }
+    val children = HashMap<String, MutableList<SessionRef>>()
+    val nested = HashSet<String>()
+    for (ref in all.values) {
+        val parent = if (ref.session.hasParent()) ref.session.parent else null
+        if (parent == null || parent.session.isBlank()) continue
+        val pKey = "${parent.nodeId.ifBlank { ref.nodeId }}/${parent.session}"
+        if (pKey == ref.key || pKey !in all) continue
+        if (ref.session.pinned) continue
+        children.getOrPut(pKey) { mutableListOf() }.add(ref)
+        nested.add(ref.key)
+    }
+    for (list in children.values) {
+        list.sortByDescending { it.session.updateTime.seconds }
+    }
+    return SessionTree(children, nested)
+}
+
+private fun collectChildStats(parentKey: String, tree: SessionTree, visited: MutableSet<String> = HashSet()): ChildStats? {
+    val kids = tree.childrenByParent[parentKey].orEmpty()
+    if (kids.isEmpty()) return null
+    var total = 0
+    var running = 0
+    var waiting = 0
+    for (k in kids) {
+        if (!visited.add(k.key)) continue
+        total++
+        if (k.session.attention) waiting++
+        if (k.session.state == SessionState.SESSION_STATE_RUNNING) running++
+        collectChildStats(k.key, tree, visited)?.let { sub ->
+            total += sub.total
+            running += sub.running
+            waiting += sub.waiting
+        }
+    }
+    return ChildStats(total, running, waiting)
+}
+
+private fun flattenWorkspaceTree(
+    nodeId: String,
+    roots: List<Session>,
+    tree: SessionTree,
+    expanded: Map<String, Boolean>,
+): List<TreeRow> {
+    val out = ArrayList<TreeRow>()
+    fun walk(nid: String, s: Session, depth: Int) {
+        val key = "$nid/${s.name}"
+        val stats = if (depth < 3) collectChildStats(key, tree) else null
+        out.add(TreeRow(nid, s, depth, stats))
+        if (stats != null && expanded[key] == true && depth < 3) {
+            for (kid in tree.childrenByParent[key].orEmpty()) {
+                walk(kid.nodeId, kid.session, depth + 1)
+            }
+        }
+    }
+    for (r in roots) walk(nodeId, r, 0)
+    return out
 }
 
 @Composable
@@ -208,14 +315,61 @@ private fun WorkspaceHeader(title: String, path: String, onNew: () -> Unit) {
 }
 
 @Composable
-private fun SessionRow(session: Session, onClick: () -> Unit) {
+private fun SessionRow(
+    session: Session,
+    depth: Int = 0,
+    remoteNodeTitle: String? = null,
+    childStats: ChildStats? = null,
+    expanded: Boolean = false,
+    onToggleExpand: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    val startPad = (20 + depth * 18).dp
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 28.dp, end = 20.dp, top = 10.dp, bottom = 10.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = startPad, end = 16.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        if (onToggleExpand != null) {
+            Box(
+                Modifier.size(24.dp).clickable(onClick = onToggleExpand),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (expanded) Icons.Filled.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = if (expanded) "折叠子会话" else "展开子会话",
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else if (depth > 0) {
+            Text("└", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.outline)
+        }
         AgentGlyph(session.agent)
-        Text(session.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+        Column(Modifier.weight(1f)) {
+            Text(session.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+            val meta = buildList {
+                if (remoteNodeTitle != null) add(remoteNodeTitle)
+                if (session.worktreeBranch.isNotBlank()) add("⎇ ${session.worktreeBranch}")
+                if (childStats != null && !expanded) {
+                    val detail = buildString {
+                        append("${childStats.total} 子会话")
+                        if (childStats.waiting > 0) append(" · ${childStats.waiting} 待处理")
+                        if (childStats.running > 0) append(" · ${childStats.running} 运行中")
+                    }
+                    add(detail)
+                }
+            }
+            if (meta.isNotEmpty()) {
+                Text(
+                    meta.joinToString(" · "),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (childStats != null && childStats.waiting > 0) LocalExtra.current.warning else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         SessionIndicator(session)
         Text(ago(session.updateTime), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

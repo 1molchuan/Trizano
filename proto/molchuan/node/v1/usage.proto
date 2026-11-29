@@ -1,0 +1,37 @@
+syntax = "proto3";
+
+package molchuan.node.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+
+// UsageService exposes persisted per-turn token and cost usage recorded by this node.
+service UsageService {
+  rpc QueryUsage(QueryUsageRequest) returns (QueryUsageResponse);
+}
+
+message UsageRecord {
+  string id = 1;
+  string session = 2;
+  string agent = 3;
+  string model = 4;
+  int64 input_tokens = 5;
+  int64 output_tokens = 6;
+  int64 cache_read_tokens = 7;
+  int64 cache_write_tokens = 8;
+  double cost_usd = 9;
+  int64 duration_ms = 10;
+  double output_tokens_per_sec = 11;
+  google.protobuf.Timestamp create_time = 12;
+}
+
+message QueryUsageRequest {
+  google.protobuf.Timestamp since = 1;
+  google.protobuf.Timestamp until = 2;
+  string agent = 3;
+}
+
+message QueryUsageResponse {
+  repeated UsageRecord records = 1;
+}

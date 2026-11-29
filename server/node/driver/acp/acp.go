@@ -453,6 +453,12 @@ func (c *conn) Send(in driver.Input) error {
 		}
 		var res promptResult
 		json.Unmarshal(raw, &res)
+		if res.Usage != nil {
+			usage.InputTokens = res.Usage.InputTokens
+			usage.OutputTokens = res.Usage.OutputTokens
+			usage.CacheReadTokens = res.Usage.CachedReadTokens
+			usage.CacheWriteTokens = res.Usage.CachedWriteTokens
+		}
 		c.emit(driver.TurnEnded{Err: stopError(res.StopReason), Usage: usage})
 	})
 	return nil

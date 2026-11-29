@@ -786,3 +786,55 @@ html.dark .shiki span {
     animation: none;
   }
 }
+
+/* Progressive squircle corners on supporting Chromium/WebKit engines, with
+   graceful border-radius fallback elsewhere. */
+@supports (corner-shape: superellipse(1.5)) {
+  .rounded-card,
+  .rounded-composer,
+  .rounded-menu,
+  .rounded-2xl,
+  .rounded-xl {
+    corner-shape: superellipse(1.5);
+  }
+}
+
+/* High-DPI hairline dividers (0.5px physical on >= 2dppx screens). */
+@media (min-resolution: 2dppx) {
+  .hairline-b {
+    border-bottom-width: 0.5px;
+  }
+  .hairline-t {
+    border-top-width: 0.5px;
+  }
+  .hairline-r {
+    border-right-width: 0.5px;
+  }
+  .hairline-l {
+    border-left-width: 0.5px;
+  }
+}
+
+/* Translucent frosted glass surface for mobile tab bar, selection bar, and sheets. */
+.glass-surface {
+  background-color: color-mix(in srgb, var(--card) 82%, transparent);
+  backdrop-filter: blur(18px) saturate(1.35);
+  -webkit-backdrop-filter: blur(18px) saturate(1.35);
+}
+
+/* Highlight pulse when jumping from an annotation chip back to its source message. */
+@keyframes quote-flash {
+  0% {
+    box-shadow: 0 0 0 2px var(--ring);
+    background-color: color-mix(in srgb, var(--info-surface) 70%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+    background-color: transparent;
+  }
+}
+
+.animate-quote-flash {
+  border-radius: 0.75rem;
+  animation: quote-flash 1.4s ease-out;
+}

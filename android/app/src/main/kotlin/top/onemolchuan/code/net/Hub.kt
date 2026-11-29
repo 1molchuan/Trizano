@@ -11,6 +11,8 @@ import molchuan.hub.v1.AuthServiceClient
 import molchuan.hub.v1.DeviceServiceClient
 import molchuan.hub.v1.EventServiceClient
 import molchuan.hub.v1.NodeServiceClient
+import molchuan.hub.v1.OrchestrationServiceClient
+import molchuan.hub.v1.UsageServiceClient
 import molchuan.node.v1.AgentServiceClient
 import molchuan.node.v1.SessionServiceClient
 import molchuan.node.v1.WorkspaceServiceClient
@@ -58,6 +60,8 @@ class Hub(val baseUrl: String, token: () -> String?) {
     val devices = DeviceServiceClient(hub)
     val nodes = NodeServiceClient(hub)
     val events = EventServiceClient(hub)
+    val orchestration = OrchestrationServiceClient(hub)
+    val usage = UsageServiceClient(hub)
 
     private val nodeClients = ConcurrentHashMap<String, NodeApi>()
 

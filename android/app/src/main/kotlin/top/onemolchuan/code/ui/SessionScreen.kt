@@ -13,10 +13,13 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -30,6 +33,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -37,20 +41,25 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -75,6 +84,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import molchuan.hub.v1.NodeState
+import molchuan.hub.v1.handoffSessionRequest
+import molchuan.node.v1.ContextUsage
+import molchuan.node.v1.Session
 import molchuan.node.v1.SessionState
 import molchuan.node.v1.answerPromptRequest
 import molchuan.node.v1.deleteSessionRequest
@@ -116,6 +129,13 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
     val workspace = node.workspaces[session.workspace]
     val running = session.state == SessionState.SESSION_STATE_RUNNING
     var confirmDelete by remember { mutableStateOf(false) }
+    var showHandoff by remember { mutableStateOf(false) }
+
+    val openOtherSession: (String, String) -> Unit = { targetNode, targetSession ->
+        if (targetNode != nodeId || targetSession != session.name) {
+            nav.replace(Route.Session(targetNode, targetSession))
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -128,14 +148,27 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                             Text(session.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
                             SessionIndicator(session)
                         }
-                        Muted("${node.node.title} · ${workspace?.title ?: ""}")
+                        val sub = buildList {
+                            add(node.node.title)
+                            workspace?.title?.takeIf { it.isNotBlank() }?.let { add(it) }
+                            session.worktreeBranch.takeIf { it.isNotBlank() }?.let { add("⎇ $it") }
+                        }.joinToString(" · ")
+                        Muted(sub)
                     }
                 },
-                actions = { IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, contentDescription = "删除会话") } },
+                actions = {
+                    IconButton(onClick = { showHandoff = true }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "交接上下文")
+                    }
+                    IconButton(onClick = { confirmDelete = true }) {
+                        Icon(Icons.Filled.Delete, contentDescription = "删除会话")
+                    }
+                },
             )
         },
     ) { insets ->
         Column(Modifier.fillMaxSize().padding(insets).imePadding()) {
+            QuickSessionStrip(state, nodeId, session, openOtherSession)
             val items = timeline?.items
             if (items == null) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) }
@@ -150,8 +183,13 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    if (session.hasHandoff()) {
+                        item(key = "handoff-banner") {
+                            HandoffBannerCard(nodeId, session.handoff, openOtherSession)
+                        }
+                    }
                     items(items, key = { it.id }) { item ->
-                        TimelineItem(hub, nodeId, item) { prompt, option, answers ->
+                        TimelineItem(hub, nodeId, item, onOpenSession = openOtherSession) { prompt, option, answers ->
                             attempt("无法回应") {
                                 api.answerPrompt(answerPromptRequest {
                                     this.session = session.name
@@ -166,6 +204,9 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
             }
             if (session.state == SessionState.SESSION_STATE_FAILED && session.error.isNotBlank()) {
                 Text(session.error, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            if (session.hasContext()) {
+                SessionTelemetryLine(session.context)
             }
             Composer(
                 placeholder = if (running) "${agent?.title ?: session.agent} 正在工作…" else "继续对话",
@@ -199,6 +240,20 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
         }
     }
 
+    if (showHandoff) {
+        HandoffBottomSheet(
+            hub = hub,
+            state = state,
+            sourceNodeId = nodeId,
+            session = session,
+            onDismiss = { showHandoff = false },
+            onHandedOff = { targetNode, createdName ->
+                showHandoff = false
+                nav.push(Route.Session(targetNode, createdName))
+            },
+        )
+    }
+
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
@@ -215,6 +270,209 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("取消") } },
         )
+    }
+}
+
+private data class QuickTab(val nodeId: String, val session: Session, val tag: String?)
+
+@Composable
+private fun QuickSessionStrip(
+    state: AppState,
+    nodeId: String,
+    session: Session,
+    onSelect: (String, String) -> Unit,
+) {
+    val tabs = remember(state.nodes, nodeId, session.name) {
+        val seen = HashSet<String>()
+        val out = ArrayList<QuickTab>()
+        fun add(nid: String, s: Session?, tag: String?) {
+            if (s == null || s.hasArchiveTime()) return
+            val key = "$nid/${s.name}"
+            if (seen.add(key)) out.add(QuickTab(nid, s, tag))
+        }
+        if (session.hasParent() && session.parent.session.isNotBlank()) {
+            val pn = session.parent.nodeId.ifBlank { nodeId }
+            add(pn, state.nodes[pn]?.sessions?.get(session.parent.session), "父")
+        }
+        add(nodeId, session, null)
+        for ((nid, data) in state.nodes) {
+            for (s in data.sessions.values.sortedByDescending { it.updateTime.seconds }) {
+                if (s.hasParent() && s.parent.session == session.name && s.parent.nodeId.ifBlank { nid } == nodeId) {
+                    add(nid, s, "子")
+                }
+            }
+        }
+        val sameWs = state.nodes[nodeId]?.sessions?.values
+            ?.filter { it.workspace == session.workspace && !it.hasArchiveTime() }
+            ?.sortedByDescending { it.updateTime.seconds }
+            .orEmpty()
+        for (s in sameWs) {
+            if (out.size >= 8) break
+            add(nodeId, s, null)
+        }
+        out
+    }
+    if (tabs.size < 2) return
+    LazyRow(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(tabs, key = { "${it.nodeId}/${it.session.name}" }) { tab ->
+            val selected = tab.nodeId == nodeId && tab.session.name == session.name
+            FilterChip(
+                selected = selected,
+                onClick = { onSelect(tab.nodeId, tab.session.name) },
+                leadingIcon = { AgentGlyph(tab.session.agent) },
+                label = {
+                    val prefix = tab.tag?.let { "$it · " } ?: ""
+                    Text("$prefix${tab.session.title}", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp))
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SessionTelemetryLine(ctx: ContextUsage) {
+    val parts = buildList {
+        if (ctx.windowTokens > 0 && ctx.usedTokens > 0) {
+            add("上下文 ${((ctx.usedTokens * 100) / ctx.windowTokens).coerceIn(0, 100)}%")
+        }
+        if (ctx.totalInputTokens > 0 && ctx.cacheReadTokens > 0) {
+            add("缓存 ${((ctx.cacheReadTokens * 100) / ctx.totalInputTokens).coerceIn(0, 100)}%")
+        }
+        if (ctx.lastTokensPerSec > 0) {
+            add("%.1f tok/s".format(ctx.lastTokensPerSec))
+        }
+        if (ctx.costUsd > 0) {
+            add(if (ctx.costUsd < 0.01) "$%.4f".format(ctx.costUsd) else "$%.2f".format(ctx.costUsd))
+        }
+    }
+    if (parts.isEmpty()) return
+    Muted(parts.joinToString(" · "), Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HandoffBottomSheet(
+    hub: Hub,
+    state: AppState,
+    sourceNodeId: String,
+    session: Session,
+    onDismiss: () -> Unit,
+    onHandedOff: (targetNodeId: String, sessionName: String) -> Unit,
+) {
+    val onlineNodes = remember(state.nodes) {
+        state.nodes.entries.filter { it.value.node.state == NodeState.NODE_STATE_ONLINE }.map { it.key to it.value }
+    }
+    var targetNodeId by remember { mutableStateOf(sourceNodeId) }
+    val targetNode = state.nodes[targetNodeId]
+    val targetAgents = remember(targetNode) { targetNode?.agents.orEmpty().filter { it.unavailableReason.isBlank() } }
+    val targetWorkspaces = remember(targetNode) { targetNode?.workspaces?.values?.sortedBy { it.createTime.seconds }.orEmpty() }
+    var targetWorkspace by remember { mutableStateOf(session.workspace) }
+    var targetAgentId by remember {
+        mutableStateOf(
+            targetAgents.firstOrNull { it.id != session.agent }?.id
+                ?: targetAgents.firstOrNull()?.id
+                ?: session.agent,
+        )
+    }
+    val chosenAgent = targetAgents.firstOrNull { it.id == targetAgentId } ?: targetAgents.firstOrNull()
+    var targetModel by remember(chosenAgent?.id) { mutableStateOf(chosenAgent?.defaultModel ?: "") }
+    var submitting by remember { mutableStateOf(false) }
+    val attempt = rememberAttempt()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("上下文交接（Context Handoff）", style = MaterialTheme.typography.titleMedium)
+            Muted("零额外 Token 确定性打包当前会话上下文，在新会话中继续执行，原会话不受影响。")
+
+            if (onlineNodes.size > 1) {
+                Text("目标机器", style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for ((nid, data) in onlineNodes) {
+                        FilterChip(
+                            selected = nid == targetNodeId,
+                            onClick = {
+                                targetNodeId = nid
+                                targetWorkspace = if (nid == sourceNodeId) session.workspace else data.workspaces.keys.firstOrNull().orEmpty()
+                                val agents = data.agents.filter { it.unavailableReason.isBlank() }
+                                targetAgentId = agents.firstOrNull { it.id == targetAgentId }?.id ?: agents.firstOrNull()?.id.orEmpty()
+                            },
+                            label = { Text(data.node.title) },
+                        )
+                    }
+                }
+            }
+
+            if (targetWorkspaces.size > 1 && targetNodeId != sourceNodeId) {
+                OptionPicker(
+                    value = targetWorkspace,
+                    options = targetWorkspaces.map { it.name to it.title },
+                    label = "工作区",
+                ) { targetWorkspace = it }
+            }
+
+            Text("目标智能体", style = MaterialTheme.typography.labelMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (a in targetAgents) {
+                    FilterChip(
+                        selected = a.id == chosenAgent?.id,
+                        onClick = {
+                            targetAgentId = a.id
+                            targetModel = a.defaultModel
+                        },
+                        leadingIcon = { AgentGlyph(a.id) },
+                        label = { Text(a.title) },
+                    )
+                }
+            }
+
+            if (chosenAgent != null && chosenAgent.modelsCount > 0) {
+                val visibleModels = chosenAgent.modelsList.filter { !it.hidden }
+                if (visibleModels.isNotEmpty()) {
+                    OptionPicker(
+                        value = targetModel.ifBlank { chosenAgent.defaultModel },
+                        options = visibleModels.map { it.id to it.title },
+                        label = "模型",
+                    ) { targetModel = it }
+                }
+            }
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                OutlinedButton(onClick = onDismiss) { Text("取消") }
+                Spacer(Modifier.size(8.dp))
+                Button(
+                    enabled = chosenAgent != null && targetWorkspace.isNotBlank() && !submitting,
+                    onClick = {
+                        submitting = true
+                        attempt("无法交接上下文") {
+                            try {
+                                val res = hub.orchestration.handoffSession(handoffSessionRequest {
+                                    sourceNode = sourceNodeId
+                                    sourceSession = session.name
+                                    this.targetNode = targetNodeId
+                                    this.targetWorkspace = targetWorkspace
+                                    targetAgent = chosenAgent!!.id
+                                    this.targetModel = targetModel
+                                }).getOrThrow()
+                                onHandedOff(res.targetNode, res.session.name)
+                            } finally {
+                                submitting = false
+                            }
+                        }
+                    },
+                ) {
+                    Text(if (submitting) "正在交接…" else "开始交接")
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
     }
 }
 

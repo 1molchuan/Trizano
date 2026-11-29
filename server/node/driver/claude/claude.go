@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -480,9 +481,12 @@ func (c *conn) result(m *message) {
 	}
 	u := m.Usage
 	c.emit(driver.TurnEnded{Err: err, Usage: driver.Usage{
-		InputTokens:  u.InputTokens + u.CacheCreationInputTokens + u.CacheReadInputTokens,
-		OutputTokens: u.OutputTokens,
-		CostUSD:      cost,
+		InputTokens:        u.InputTokens + u.CacheCreationInputTokens + u.CacheReadInputTokens,
+		OutputTokens:       u.OutputTokens,
+		CacheReadTokens:    u.CacheReadInputTokens,
+		CacheWriteTokens:   u.CacheCreationInputTokens,
+		CostUSD:            cost,
+		GenerationDuration: time.Duration(m.DurationAPIMs) * time.Millisecond,
 	}})
 	c.askContext()
 }

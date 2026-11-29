@@ -9,18 +9,30 @@ import { CopyButton } from "./CopyButton";
 import { hoverReveal, RowTime } from "./WorkLog";
 
 export function AssistantRow({
+  itemId,
   text,
   streaming,
   final,
+  highlighted = false,
   time,
 }: {
+  itemId?: string;
   text: string;
   streaming: boolean;
   final: boolean;
+  highlighted?: boolean;
   time: Timestamp | undefined;
 }) {
   return (
-    <div tabIndex={-1} className="group/timeline-row min-w-0 px-1 outline-none" data-streaming={streaming || undefined}>
+    <div
+      tabIndex={-1}
+      data-assistant-item-id={itemId}
+      className={cn(
+        "group/timeline-row min-w-0 rounded-lg px-1 outline-none transition-colors",
+        highlighted && "bg-info-surface/55 ring-1 ring-ring/50",
+      )}
+      data-streaming={streaming || undefined}
+    >
       {/* Blocks fade in as they stream. */}
       <Markdown text={text} className={cn(streaming && "*:transition-opacity *:duration-600 *:starting:opacity-0")} />
       {final && !streaming && (

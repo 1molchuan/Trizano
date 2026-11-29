@@ -20,11 +20,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -64,10 +65,13 @@ import molchuan.node.v1.Prompt
 import molchuan.node.v1.PromptOption
 import molchuan.node.v1.PromptOptionKind
 import molchuan.node.v1.PromptState
+import molchuan.node.v1.SessionHandoff
 import molchuan.node.v1.TodoState
 import molchuan.node.v1.ToolCall
 import molchuan.node.v1.ToolStatus
 import molchuan.node.v1.UserMessage
+import molchuan.node.v1.WatchCallback
+import molchuan.node.v1.WatchOutcome
 import top.onemolchuan.code.net.Hub
 
 /**
@@ -75,9 +79,15 @@ import top.onemolchuan.code.net.Hub
  * with one answer per question for prompts that ask questions.
  */
 @Composable
-fun TimelineItem(hub: Hub, nodeId: String, item: Item, answer: (Item, PromptOption, List<List<String>>) -> Unit) {
+fun TimelineItem(
+    hub: Hub,
+    nodeId: String,
+    item: Item,
+    onOpenSession: ((targetNodeId: String, targetSession: String) -> Unit)? = null,
+    answer: (Item, PromptOption, List<List<String>>) -> Unit,
+) {
     when (item.bodyCase) {
-        Item.BodyCase.USER -> UserBubble(hub, nodeId, item.user)
+        Item.BodyCase.USER -> UserBubble(hub, nodeId, item.user, onOpenSession)
         Item.BodyCase.TEXT -> Markdown(item.text.text, modifier = Modifier.fillMaxWidth())
         Item.BodyCase.REASONING -> Disclosure("思考", item.reasoning.streaming) {
             Text(item.reasoning.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -101,8 +111,73 @@ fun TimelineItem(hub: Hub, nodeId: String, item: Item, answer: (Item, PromptOpti
     }
 }
 
+/** Collapsible Context Handoff banner shown at the top of a handed-off session. */
 @Composable
-private fun UserBubble(hub: Hub, nodeId: String, user: UserMessage) {
+fun HandoffBannerCard(
+    nodeId: String,
+    handoff: SessionHandoff,
+    onOpenSource: ((targetNodeId: String, targetSession: String) -> Unit)? = null,
+) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val srcNode = handoff.sourceNodeId.ifBlank { nodeId }
+    Column(
+        Modifier.fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(14.dp))
+            .padding(12.dp)
+            .animateContentSize(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            AgentGlyph(handoff.sourceAgent)
+            Text(handoff.sourceAgent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            Text("→", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            AgentGlyph(handoff.targetAgent)
+            Text(handoff.targetAgent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+        }
+        Muted(
+            buildString {
+                append("已交接第 ${handoff.cutoffTurn}/${handoff.sourceTotalTurns} 轮上下文（携带 ${handoff.includedTurns} 轮")
+                if (handoff.omittedTurns > 0) append("，索引省略 ${handoff.omittedTurns} 轮")
+                append("）")
+            },
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (handoff.sourceSession.isNotBlank() && onOpenSource != null) {
+                TextButton(onClick = { onOpenSource(srcNode, handoff.sourceSession) }) { Text("打开源会话") }
+            }
+            if (handoff.preview.isNotBlank()) {
+                TextButton(onClick = { open = !open }) { Text(if (open) "收起预览" else "预览上下文") }
+            }
+        }
+        if (open && handoff.preview.isNotBlank()) {
+            Text(
+                handoff.preview.take(4000),
+                Modifier.fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(10.dp))
+                    .padding(10.dp),
+                style = Mono,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun UserBubble(
+    hub: Hub,
+    nodeId: String,
+    user: UserMessage,
+    onOpenSession: ((String, String) -> Unit)?,
+) {
+    if (user.watchCallbacksCount > 0) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (cb in user.watchCallbacksList) {
+                WatchCallbackCard(nodeId, cb, onOpenSession)
+            }
+        }
+        return
+    }
     Column(
         Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.End,
@@ -131,6 +206,45 @@ private fun UserBubble(hub: Hub, nodeId: String, user: UserMessage) {
                     .padding(horizontal = 14.dp, vertical = 9.dp),
                 style = MaterialTheme.typography.bodyLarge,
             )
+        }
+    }
+}
+
+@Composable
+private fun WatchCallbackCard(
+    nodeId: String,
+    cb: WatchCallback,
+    onOpenSession: ((String, String) -> Unit)?,
+) {
+    val targetNode = cb.nodeId.ifBlank { nodeId }
+    val statusLabel = when (cb.outcome) {
+        WatchOutcome.WATCH_OUTCOME_COMPLETED -> "已完成"
+        WatchOutcome.WATCH_OUTCOME_FAILED -> "失败"
+        WatchOutcome.WATCH_OUTCOME_INTERRUPTED -> "已中断"
+        WatchOutcome.WATCH_OUTCOME_NEEDS_INPUT -> "等待回答"
+        WatchOutcome.WATCH_OUTCOME_TIMED_OUT -> "超时"
+        else -> "已更新"
+    }
+    Row(
+        Modifier.fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(14.dp))
+            .clickable(enabled = cb.session.isNotBlank() && onOpenSession != null) {
+                onOpenSession?.invoke(targetNode, cb.session)
+            }
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(Icons.Filled.Notifications, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+        if (cb.agent.isNotBlank()) AgentGlyph(cb.agent)
+        Column(Modifier.weight(1f)) {
+            Text(cb.title.ifBlank { cb.session }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+            val sub = if (cb.note.isNotBlank()) "$statusLabel · ${cb.note}" else statusLabel
+            Muted(sub)
+        }
+        if (cb.session.isNotBlank() && onOpenSession != null) {
+            Text("打开", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         }
     }
 }
@@ -222,7 +336,7 @@ private fun Disclosure(label: String, busy: Boolean, content: @Composable () -> 
     var open by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.animateContentSize()) {
         Row(Modifier.clickable { open = !open }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Icon(if (open) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(if (open) Icons.Filled.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (busy) CircularProgressIndicator(Modifier.size(10.dp), strokeWidth = 1.5.dp)
         }
@@ -251,7 +365,7 @@ private fun ToolCard(tool: ToolCall) {
                 else -> Icon(Icons.Filled.Warning, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(tool.title.ifBlank { tool.name }, Modifier.weight(1f), style = Mono, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Icon(if (open) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(if (open) Icons.Filled.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (open) {
             Column(

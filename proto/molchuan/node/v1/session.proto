@@ -116,6 +116,13 @@ message ContextUsage {
   // The agent compacts the conversation on its own at this many tokens; 0
   // when unknown or off.
   int64 compact_threshold = 5;
+  // Cumulative session totals across turns for telemetry display.
+  int64 cache_read_tokens = 6;
+  int64 cache_write_tokens = 7;
+  int64 total_input_tokens = 8;
+  int64 total_output_tokens = 9;
+  // Latest turn pure generation speed (tok/s); 0 when unknown.
+  double last_tokens_per_sec = 10;
 }
 
 message ContextCategory {

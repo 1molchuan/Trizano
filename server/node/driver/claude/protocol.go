@@ -34,8 +34,9 @@ type message struct {
 	IsError      bool     `json:"is_error"`
 	Result       string   `json:"result"`
 	Errors       []string `json:"errors"`
-	Usage        usage    `json:"usage"`
-	TotalCostUSD float64  `json:"total_cost_usd"`
+	Usage         usage    `json:"usage"`
+	TotalCostUSD  float64  `json:"total_cost_usd"`
+	DurationAPIMs int64    `json:"duration_api_ms"`
 
 	// type "control_request" and "control_cancel_request"
 	RequestID string          `json:"request_id"`

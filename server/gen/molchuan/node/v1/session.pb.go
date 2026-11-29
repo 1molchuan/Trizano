@@ -723,6 +723,13 @@ type ContextUsage struct {
 	// The agent compacts the conversation on its own at this many tokens; 0
 	// when unknown or off.
 	CompactThreshold int64 `protobuf:"varint,5,opt,name=compact_threshold,json=compactThreshold,proto3" json:"compact_threshold,omitempty"`
+	// Cumulative session totals across turns for telemetry display.
+	CacheReadTokens   int64 `protobuf:"varint,6,opt,name=cache_read_tokens,json=cacheReadTokens,proto3" json:"cache_read_tokens,omitempty"`
+	CacheWriteTokens  int64 `protobuf:"varint,7,opt,name=cache_write_tokens,json=cacheWriteTokens,proto3" json:"cache_write_tokens,omitempty"`
+	TotalInputTokens  int64 `protobuf:"varint,8,opt,name=total_input_tokens,json=totalInputTokens,proto3" json:"total_input_tokens,omitempty"`
+	TotalOutputTokens int64 `protobuf:"varint,9,opt,name=total_output_tokens,json=totalOutputTokens,proto3" json:"total_output_tokens,omitempty"`
+	// Latest turn pure generation speed (tok/s); 0 when unknown.
+	LastTokensPerSec float64 `protobuf:"fixed64,10,opt,name=last_tokens_per_sec,json=lastTokensPerSec,proto3" json:"last_tokens_per_sec,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -788,6 +795,41 @@ func (x *ContextUsage) GetCategories() []*ContextCategory {
 func (x *ContextUsage) GetCompactThreshold() int64 {
 	if x != nil {
 		return x.CompactThreshold
+	}
+	return 0
+}
+
+func (x *ContextUsage) GetCacheReadTokens() int64 {
+	if x != nil {
+		return x.CacheReadTokens
+	}
+	return 0
+}
+
+func (x *ContextUsage) GetCacheWriteTokens() int64 {
+	if x != nil {
+		return x.CacheWriteTokens
+	}
+	return 0
+}
+
+func (x *ContextUsage) GetTotalInputTokens() int64 {
+	if x != nil {
+		return x.TotalInputTokens
+	}
+	return 0
+}
+
+func (x *ContextUsage) GetTotalOutputTokens() int64 {
+	if x != nil {
+		return x.TotalOutputTokens
+	}
+	return 0
+}
+
+func (x *ContextUsage) GetLastTokensPerSec() float64 {
+	if x != nil {
+		return x.LastTokensPerSec
 	}
 	return 0
 }
@@ -3353,7 +3395,7 @@ const file_molchuan_node_v1_session_proto_rawDesc = "" +
 	" \x01(\x05R\fomittedTurns\x12\x18\n" +
 	"\apreview\x18\v \x01(\tR\apreview\x12;\n" +
 	"\vcreate_time\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"createTime\"\xdf\x01\n" +
+	"createTime\"\xc6\x03\n" +
 	"\fContextUsage\x12\x1f\n" +
 	"\vused_tokens\x18\x01 \x01(\x03R\n" +
 	"usedTokens\x12#\n" +
@@ -3362,7 +3404,13 @@ const file_molchuan_node_v1_session_proto_rawDesc = "" +
 	"\n" +
 	"categories\x18\x04 \x03(\v2!.molchuan.node.v1.ContextCategoryR\n" +
 	"categories\x12+\n" +
-	"\x11compact_threshold\x18\x05 \x01(\x03R\x10compactThreshold\"\xd3\x01\n" +
+	"\x11compact_threshold\x18\x05 \x01(\x03R\x10compactThreshold\x12*\n" +
+	"\x11cache_read_tokens\x18\x06 \x01(\x03R\x0fcacheReadTokens\x12,\n" +
+	"\x12cache_write_tokens\x18\a \x01(\x03R\x10cacheWriteTokens\x12,\n" +
+	"\x12total_input_tokens\x18\b \x01(\x03R\x10totalInputTokens\x12.\n" +
+	"\x13total_output_tokens\x18\t \x01(\x03R\x11totalOutputTokens\x12-\n" +
+	"\x13last_tokens_per_sec\x18\n" +
+	" \x01(\x01R\x10lastTokensPerSec\"\xd3\x01\n" +
 	"\x0fContextCategory\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +

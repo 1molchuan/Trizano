@@ -16,6 +16,7 @@ import (
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/internal/ids"
+	"github.com/1molchuan/1molchuan-code/server/internal/pricing"
 	"github.com/1molchuan/1molchuan-code/server/node/driver"
 )
 
@@ -38,6 +39,7 @@ type Session struct {
 	conn           driver.Conn
 	turn           string
 	turnStart      time.Time
+	genStart       time.Time
 	interrupting   bool
 	// restart tells Send to start the agent again before the next turn, as
 	// settings it took need.
@@ -207,7 +209,7 @@ func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []d
 			return connect.NewError(connect.CodeFailedPrecondition, err.Error())
 		}
 	}
-	s.turn, s.turnStart = ids.New(), time.Now()
+	s.turn, s.turnStart, s.genStart = ids.New(), time.Now(), time.Time{}
 	s.interrupting = false
 	var pbAttachments []*nodev1.Attachment
 	for _, a := range resolved {
@@ -533,8 +535,14 @@ func await[T any](ctx context.Context, reply <-chan T, what string) (T, error) {
 func (s *Session) apply(ev driver.Event) {
 	switch ev := ev.(type) {
 	case driver.Upsert:
+		if s.genStart.IsZero() && (ev.Item.GetText() != nil || ev.Item.GetReasoning() != nil) {
+			s.genStart = time.Now()
+		}
 		s.upsert(ev.Item)
 	case driver.Delta:
+		if s.genStart.IsZero() {
+			s.genStart = time.Now()
+		}
 		s.delta(ev.Item, ev.Text)
 	case driver.Handle:
 		s.handle = ev.Value
@@ -591,12 +599,33 @@ func (s *Session) usage() *nodev1.ContextUsage {
 // notice that carries the error.
 func (s *Session) turnEnded(err error, usage driver.Usage) {
 	s.cancelPrompts()
+	elapsed := time.Since(s.turnStart)
+	model := firstNonEmpty(s.data.ResolvedModel, s.data.Model)
+	cost := usage.CostUSD
+	if cost == 0 && (usage.InputTokens > 0 || usage.OutputTokens > 0) {
+		cost = pricing.EstimateUSD(model, usage.InputTokens, usage.OutputTokens, usage.CacheReadTokens, usage.CacheWriteTokens, nil)
+	}
+	genDur := usage.GenerationDuration
+	if genDur <= 0 && !s.genStart.IsZero() {
+		genDur = time.Since(s.genStart)
+	}
+	if genDur <= 0 {
+		genDur = elapsed
+	}
+	var tps float64
+	if usage.OutputTokens > 0 && genDur >= 50*time.Millisecond {
+		tps = float64(usage.OutputTokens) / genDur.Seconds()
+	}
+
 	end := &nodev1.TurnEnd{
-		Outcome:      nodev1.TurnOutcome_TURN_OUTCOME_COMPLETED,
-		Duration:     durationpb.New(time.Since(s.turnStart)),
-		InputTokens:  usage.InputTokens,
-		OutputTokens: usage.OutputTokens,
-		CostUsd:      usage.CostUSD,
+		Outcome:            nodev1.TurnOutcome_TURN_OUTCOME_COMPLETED,
+		Duration:           durationpb.New(elapsed),
+		InputTokens:        usage.InputTokens,
+		OutputTokens:       usage.OutputTokens,
+		CostUsd:            cost,
+		CacheReadTokens:    usage.CacheReadTokens,
+		CacheWriteTokens:   usage.CacheWriteTokens,
+		OutputTokensPerSec: tps,
 	}
 	state, errMsg := nodev1.SessionState_SESSION_STATE_IDLE, ""
 	switch {
@@ -608,9 +637,38 @@ func (s *Session) turnEnded(err error, usage driver.Usage) {
 		s.upsert(notice(nodev1.NoticeLevel_NOTICE_LEVEL_ERROR, errMsg))
 	}
 	s.upsert(&nodev1.Item{Id: "end-" + s.turn, Body: &nodev1.Item_TurnEnd{TurnEnd: end}})
-	s.usage().CostUsd += usage.CostUSD
+	ctxUsage := s.usage()
+	ctxUsage.CostUsd += cost
+	ctxUsage.CacheReadTokens += usage.CacheReadTokens
+	ctxUsage.CacheWriteTokens += usage.CacheWriteTokens
+	ctxUsage.TotalInputTokens += usage.InputTokens
+	ctxUsage.TotalOutputTokens += usage.OutputTokens
+	if tps > 0 {
+		ctxUsage.LastTokensPerSec = tps
+	}
+	if usage.InputTokens > 0 || usage.OutputTokens > 0 || cost > 0 {
+		now := time.Now()
+		rec := &nodev1.UsageRecord{
+			Id:                 s.id + "-" + s.turn,
+			Session:            s.data.Name,
+			Agent:              s.data.Agent,
+			Model:              model,
+			InputTokens:        usage.InputTokens,
+			OutputTokens:       usage.OutputTokens,
+			CacheReadTokens:    usage.CacheReadTokens,
+			CacheWriteTokens:   usage.CacheWriteTokens,
+			CostUsd:            cost,
+			DurationMs:         elapsed.Milliseconds(),
+			OutputTokensPerSec: tps,
+			CreateTime:         timestamppb.New(now),
+		}
+		if perr := s.mgr.store.PutUsage(rec.Id, s.id, rec.Agent, now.UnixMilli(), rec); perr != nil {
+			slog.Error("persist usage record", "session", s.id, "err", perr)
+		}
+	}
 	s.setState(state, errMsg)
 	s.interrupting = false
+	s.genStart = time.Time{}
 	if s.mgr.watches != nil {
 		s.mgr.watches.OnTurnEnded(s.data.Name, end.Outcome)
 	}

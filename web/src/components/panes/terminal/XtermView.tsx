@@ -23,6 +23,7 @@ export interface XtermApi {
   selectAll(): void;
   selection(): string;
   paste(text: string): void;
+  send(data: string): void;
   search: SearchAddon;
 }
 
@@ -144,6 +145,7 @@ export function XtermView(p: {
       selectAll: () => t.selectAll(),
       selection: () => t.getSelection(),
       paste: (text) => t.paste(text),
+      send: (data) => socket.input(encoder.encode(data)),
       search,
     });
 

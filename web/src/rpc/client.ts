@@ -6,6 +6,7 @@ import { AuthService, DeviceService } from "@molchuan/proto/hub/v1/auth";
 import { EventService as HubEventService } from "@molchuan/proto/hub/v1/event";
 import { NodeService } from "@molchuan/proto/hub/v1/node";
 import { OrchestrationService } from "@molchuan/proto/hub/v1/orchestration";
+import { UsageService as HubUsageService } from "@molchuan/proto/hub/v1/usage";
 import { AgentService } from "@molchuan/proto/node/v1/agent";
 import { FileService } from "@molchuan/proto/node/v1/file";
 import { GitService } from "@molchuan/proto/node/v1/git";
@@ -38,6 +39,7 @@ export const hub = {
   nodes: createClient(NodeService, hubTransport),
   events: createClient(HubEventService, hubTransport),
   orchestration: createClient(OrchestrationService, hubTransport),
+  usage: createClient(HubUsageService, hubTransport),
 };
 
 /** Clients of one node's API, which the hub serves under /nodes/{node}/. */

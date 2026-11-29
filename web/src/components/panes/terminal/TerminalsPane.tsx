@@ -20,6 +20,7 @@ import { PaneEmpty } from "~/components/panes/PaneEmpty";
 import { PaneButton, PaneFrame, PanePlacementContext } from "~/components/panes/PaneFrame";
 import { PaneTabs } from "~/components/panes/PaneTabs";
 import type { PaneProps } from "~/components/panes/registry";
+import { MobileTerminalBar } from "~/components/panes/terminal/MobileTerminalBar";
 import { XtermView, type XtermApi } from "~/components/panes/terminal/XtermView";
 import { searchDecorations } from "~/components/panes/terminal/xtermTheme";
 import { confirm } from "~/components/ui/confirm";
@@ -226,19 +227,24 @@ export function TerminalsPane({ scope, nodeId, workspace }: PaneProps) {
       toolbar={finding && api && <FindBar api={api} onClose={() => setFinding(false)} />}
     >
       {current ? (
-        <XtermView
-          key={current.name}
-          nodeId={nodeId}
-          name={current.name}
-          autoFocus={asked || picked}
-          onFocused={() => {
-            if (asked) panes.focused(scope);
-            setPicked(false);
-          }}
-          onApi={setApi}
-          onOpenPath={openPath}
-          onFind={() => setFinding(true)}
-        />
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div className="min-h-0 flex-1">
+            <XtermView
+              key={current.name}
+              nodeId={nodeId}
+              name={current.name}
+              autoFocus={asked || picked}
+              onFocused={() => {
+                if (asked) panes.focused(scope);
+                setPicked(false);
+              }}
+              onApi={setApi}
+              onOpenPath={openPath}
+              onFind={() => setFinding(true)}
+            />
+          </div>
+          <MobileTerminalBar api={api} />
+        </div>
       ) : (
         !starting && (
           <PaneEmpty action={{ label: "新建终端", run: () => void create() }}>这个工作区还没有终端。</PaneEmpty>

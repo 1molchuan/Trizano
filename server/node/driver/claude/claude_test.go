@@ -213,7 +213,7 @@ func TestTurn(t *testing.T) {
 		t.Fatalf("tool result %v", done)
 	}
 
-	wantUsage := driver.Usage{InputTokens: 2103, OutputTokens: 40, CostUSD: 0.25}
+	wantUsage := driver.Usage{InputTokens: 2103, OutputTokens: 40, CacheReadTokens: 2000, CacheWriteTokens: 100, CostUSD: 0.25}
 	if ev, ok := next().(driver.TurnEnded); !ok || ev.Err != nil || ev.Usage != wantUsage {
 		t.Fatalf("turn end %#v", events[i-1])
 	}

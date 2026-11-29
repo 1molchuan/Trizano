@@ -143,6 +143,12 @@ type promptParams struct {
 
 type promptResult struct {
 	StopReason string `json:"stopReason"`
+	Usage      *struct {
+		InputTokens      int64 `json:"inputTokens"`
+		OutputTokens     int64 `json:"outputTokens"`
+		CachedReadTokens int64 `json:"cachedReadTokens"`
+		CachedWriteTokens int64 `json:"cachedWriteTokens"`
+	} `json:"usage"`
 }
 
 type sessionParams struct {

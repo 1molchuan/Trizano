@@ -335,7 +335,11 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 		if err := json.Unmarshal(params, &n); err != nil {
 			return err
 		}
-		c.emit(driver.TurnEnded{Err: turnErr(n.Turn, c.failure), Usage: driver.Usage{InputTokens: c.usage.InputTokens, OutputTokens: c.usage.OutputTokens}})
+		c.emit(driver.TurnEnded{Err: turnErr(n.Turn, c.failure), Usage: driver.Usage{
+			InputTokens:     c.usage.InputTokens,
+			OutputTokens:    c.usage.OutputTokens,
+			CacheReadTokens: c.usage.CachedInputTokens,
+		}})
 		c.usage, c.failure = tokenUsage{}, ""
 		c.goEmit(c.listTerminals)
 	case "item/started", "item/completed":

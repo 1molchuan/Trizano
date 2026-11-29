@@ -20,6 +20,7 @@ import { SessionView } from "~/components/session/SessionView";
 import { useOpenSettings } from "~/components/settings/navigation";
 import { SettingsModal } from "~/components/settings/SettingsModal";
 import { TerminalPage } from "~/components/terminal/TerminalPage";
+import { UsageView } from "~/components/usage/UsageView";
 import { Toaster } from "~/components/Toaster";
 import { Button } from "~/components/ui/button";
 import { ConfirmHost } from "~/components/ui/confirm";
@@ -117,6 +118,12 @@ const terminalRoute = createRoute({
   },
 });
 
+const usageRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/usage",
+  component: UsageView,
+});
+
 // Settings live over whatever page is open; their old paths open them over the new-session page.
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -135,7 +142,7 @@ const settingsSectionRoute = createRoute({
 });
 
 const router = createRouter({
-  routeTree: rootRoute.addChildren([indexRoute, sessionRoute, terminalRoute, settingsRoute, settingsSectionRoute]),
+  routeTree: rootRoute.addChildren([indexRoute, sessionRoute, terminalRoute, usageRoute, settingsRoute, settingsSectionRoute]),
 });
 
 declare module "@tanstack/react-router" {

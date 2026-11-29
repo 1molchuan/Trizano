@@ -235,6 +235,10 @@ message TurnEnd {
   int64 input_tokens = 3;
   int64 output_tokens = 4;
   double cost_usd = 5;
+  int64 cache_read_tokens = 6;
+  int64 cache_write_tokens = 7;
+  // Pure generation throughput (output tokens / generation seconds); 0 when unknown.
+  double output_tokens_per_sec = 8;
 }
 
 enum TurnOutcome {

@@ -168,6 +168,7 @@ func (h *Hub) Handler() http.Handler {
 	hubv1connect.RegisterNodeServiceHandler(server, nodeService{h})
 	hubv1connect.RegisterEventServiceHandler(server, eventService{h})
 	hubv1connect.RegisterOrchestrationServiceHandler(server, orchService{h})
+	hubv1connect.RegisterUsageServiceHandler(server, usageService{h})
 	mux := http.NewServeMux()
 	connecthttp.Mount(mux, server)
 	mux.Handle("/nodes/", h.nodes)

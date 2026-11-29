@@ -1870,11 +1870,15 @@ type TurnEnd struct {
 	Outcome  TurnOutcome            `protobuf:"varint,1,opt,name=outcome,proto3,enum=molchuan.node.v1.TurnOutcome" json:"outcome,omitempty"`
 	Duration *durationpb.Duration   `protobuf:"bytes,2,opt,name=duration,proto3" json:"duration,omitempty"`
 	// As the agent reported; 0 when it did not.
-	InputTokens   int64   `protobuf:"varint,3,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
-	OutputTokens  int64   `protobuf:"varint,4,opt,name=output_tokens,json=outputTokens,proto3" json:"output_tokens,omitempty"`
-	CostUsd       float64 `protobuf:"fixed64,5,opt,name=cost_usd,json=costUsd,proto3" json:"cost_usd,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	InputTokens      int64   `protobuf:"varint,3,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
+	OutputTokens     int64   `protobuf:"varint,4,opt,name=output_tokens,json=outputTokens,proto3" json:"output_tokens,omitempty"`
+	CostUsd          float64 `protobuf:"fixed64,5,opt,name=cost_usd,json=costUsd,proto3" json:"cost_usd,omitempty"`
+	CacheReadTokens  int64   `protobuf:"varint,6,opt,name=cache_read_tokens,json=cacheReadTokens,proto3" json:"cache_read_tokens,omitempty"`
+	CacheWriteTokens int64   `protobuf:"varint,7,opt,name=cache_write_tokens,json=cacheWriteTokens,proto3" json:"cache_write_tokens,omitempty"`
+	// Pure generation throughput (output tokens / generation seconds); 0 when unknown.
+	OutputTokensPerSec float64 `protobuf:"fixed64,8,opt,name=output_tokens_per_sec,json=outputTokensPerSec,proto3" json:"output_tokens_per_sec,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *TurnEnd) Reset() {
@@ -1938,6 +1942,27 @@ func (x *TurnEnd) GetOutputTokens() int64 {
 func (x *TurnEnd) GetCostUsd() float64 {
 	if x != nil {
 		return x.CostUsd
+	}
+	return 0
+}
+
+func (x *TurnEnd) GetCacheReadTokens() int64 {
+	if x != nil {
+		return x.CacheReadTokens
+	}
+	return 0
+}
+
+func (x *TurnEnd) GetCacheWriteTokens() int64 {
+	if x != nil {
+		return x.CacheWriteTokens
+	}
+	return 0
+}
+
+func (x *TurnEnd) GetOutputTokensPerSec() float64 {
+	if x != nil {
+		return x.OutputTokensPerSec
 	}
 	return 0
 }
@@ -2042,13 +2067,16 @@ const file_molchuan_node_v1_item_proto_rawDesc = "" +
 	"\x05state\x18\x02 \x01(\x0e2\x1b.molchuan.node.v1.TodoStateR\x05state\"Q\n" +
 	"\x06Notice\x123\n" +
 	"\x05level\x18\x01 \x01(\x0e2\x1d.molchuan.node.v1.NoticeLevelR\x05level\x12\x12\n" +
-	"\x04text\x18\x02 \x01(\tR\x04text\"\xdc\x01\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\"\xe9\x02\n" +
 	"\aTurnEnd\x127\n" +
 	"\aoutcome\x18\x01 \x01(\x0e2\x1d.molchuan.node.v1.TurnOutcomeR\aoutcome\x125\n" +
 	"\bduration\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\bduration\x12!\n" +
 	"\finput_tokens\x18\x03 \x01(\x03R\vinputTokens\x12#\n" +
 	"\routput_tokens\x18\x04 \x01(\x03R\foutputTokens\x12\x19\n" +
-	"\bcost_usd\x18\x05 \x01(\x01R\acostUsd*\xbf\x01\n" +
+	"\bcost_usd\x18\x05 \x01(\x01R\acostUsd\x12*\n" +
+	"\x11cache_read_tokens\x18\x06 \x01(\x03R\x0fcacheReadTokens\x12,\n" +
+	"\x12cache_write_tokens\x18\a \x01(\x03R\x10cacheWriteTokens\x121\n" +
+	"\x15output_tokens_per_sec\x18\b \x01(\x01R\x12outputTokensPerSec*\xbf\x01\n" +
 	"\fWatchOutcome\x12\x1d\n" +
 	"\x19WATCH_OUTCOME_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17WATCH_OUTCOME_COMPLETED\x10\x01\x12\x18\n" +

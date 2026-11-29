@@ -12,6 +12,7 @@ import { Button } from "~/components/ui/button";
 import { Hint } from "~/components/ui/hint";
 import { Spinner } from "~/components/ui/spinner";
 import { optionChanges } from "~/lib/agentOptions";
+import { formatAnnotationsForPrompt, type TextAnnotation } from "~/lib/annotations";
 import { extractDelegationTokens, removeDelegationToken } from "~/lib/delegationTokens";
 import { fileIcon } from "~/lib/fileIcon";
 import { formatBytes } from "~/lib/format";
@@ -21,10 +22,13 @@ import { useSetting, type DeviceSettings } from "~/lib/settings";
 import { attachmentUrl, isImageMime, transferFiles, uploadAttachment, type UploadedAttachment } from "~/lib/uploads";
 import { cn, isComposing } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
+import { panes, wsKey } from "~/state/panes";
 import { timelineKey, useCommands, useNode } from "~/state/store";
 import { putSession } from "~/state/sync";
 import { attempt, toast } from "~/state/toast";
 
+import { AnnotationDock } from "./AnnotationDock";
+import { ChangesDock } from "./ChangesDock";
 import { useCommandMenu, type MenuSource } from "./CommandMenu";
 import { ContextRing } from "./ContextRing";
 import { ModelPicker, type ModelChoice } from "./ModelPicker";
@@ -33,6 +37,7 @@ import { pendingPrompt, usePromptSlots, type AnswerFn } from "./PendingPromptPan
 import { PlanToggle } from "./PlanToggle";
 import { queueOf, releases, setQueue, useQueue, type QueuedMessage } from "./queue";
 import { SendButton } from "./SendButton";
+import { TelemetryBar } from "./TelemetryBar";
 
 export interface DraftAttachment {
   key: string;
@@ -64,6 +69,9 @@ export function Composer({
   onSend,
   onStop,
   footer,
+  above,
+  below,
+  hasExtraContent = false,
   attached,
   onHeightChange,
   text: heldText,
@@ -82,6 +90,9 @@ export function Composer({
   onSend: (text: string, attachments: UploadedAttachment[]) => Promise<boolean>;
   onStop?: () => void;
   footer: ReactNode;
+  above?: ReactNode;
+  below?: ReactNode;
+  hasExtraContent?: boolean;
   attached?: ReactNode; // a panel over the input, such as a pending question
   onHeightChange?: (px: number) => void;
   text?: string;
@@ -114,7 +125,7 @@ export function Composer({
   const uploading = attachments.some((a) => !a.uploaded);
   const readyAttachments = attachments.flatMap((a) => (a.uploaded ? [a.uploaded] : []));
   const delegationTokens = extractDelegationTokens(text);
-  const hasContent = text.trim() !== "" || readyAttachments.length > 0;
+  const hasContent = text.trim() !== "" || readyAttachments.length > 0 || hasExtraContent;
   const canAttach = !!uploadNodeId && !disabled && !onSubmit;
   const canSend = hasContent && !uploading && (!running || queued !== undefined) && !sending && !disabled;
 
@@ -213,6 +224,7 @@ export function Composer({
   return (
     <div ref={rootRef} data-composer className={cn("relative", disabled && "opacity-60")}>
       {commandMenu.popup}
+      {above}
       {queued && queued.items.length > 0 && (
         <QueuedList
           {...queued}
@@ -361,6 +373,7 @@ export function Composer({
           )}
         </div>
       </div>
+      {below}
     </div>
   );
 }
@@ -454,6 +467,11 @@ export function SessionComposer({
   items,
   onAnswer,
   onHandoffAgent,
+  annotations = [],
+  onJumpAnnotation,
+  onHoverAnnotation,
+  onRemoveAnnotation,
+  onClearAnnotations,
   onHeightChange,
 }: {
   nodeId: string;
@@ -462,6 +480,11 @@ export function SessionComposer({
   items: Item[] | undefined;
   onAnswer: AnswerFn;
   onHandoffAgent?: (agentId: string) => void;
+  annotations?: TextAnnotation[];
+  onJumpAnnotation?: (itemId: string) => void;
+  onHoverAnnotation?: (itemId: string | undefined) => void;
+  onRemoveAnnotation?: (id: string) => void;
+  onClearAnnotations?: () => void;
   onHeightChange?: (px: number) => void;
 }) {
   const agents = useNode(nodeId)?.agents ?? [];
@@ -526,9 +549,36 @@ export function SessionComposer({
       attachments={attachments}
       onAttachmentsChange={setAttachments}
       uploadNodeId={nodeId}
+      hasExtraContent={annotations.length > 0}
+      above={
+        <>
+          <ChangesDock
+            items={items}
+            running={running}
+            onOpenDiff={() => {
+              panes.setDiffScope(wsKey(nodeId, session.workspace), "session");
+              panes.open(scope, "diff");
+            }}
+          />
+          <AnnotationDock
+            annotations={annotations}
+            onJump={(id) => onJumpAnnotation?.(id)}
+            onHover={(id) => onHoverAnnotation?.(id)}
+            onRemove={(id) => onRemoveAnnotation?.(id)}
+            onClear={() => onClearAnnotations?.()}
+          />
+        </>
+      }
+      below={<TelemetryBar context={session.context} />}
       onSend={async (t, atts) => {
-        if (!running) return send(t, atts);
-        setQueue(scope, [...queue, { text: t, ...(atts.length ? { attachments: atts } : {}) }]);
+        const outgoing = formatAnnotationsForPrompt(annotations, t);
+        if (!running) {
+          const ok = await send(outgoing, atts);
+          if (ok && annotations.length > 0) onClearAnnotations?.();
+          return ok;
+        }
+        setQueue(scope, [...queue, { text: outgoing, ...(atts.length ? { attachments: atts } : {}) }]);
+        if (annotations.length > 0) onClearAnnotations?.();
         return true;
       }}
       onStop={() => {

@@ -60,6 +60,15 @@ CREATE TABLE watches (
 	data       BLOB NOT NULL
 );
 CREATE INDEX watches_by_session ON watches (session_id);
+`, `
+CREATE TABLE usage_records (
+	id          TEXT PRIMARY KEY,
+	session_id  TEXT NOT NULL,
+	agent       TEXT NOT NULL,
+	create_time INTEGER NOT NULL,
+	data        BLOB NOT NULL
+);
+CREATE INDEX usage_by_time ON usage_records (create_time);
 `}
 
 type Store struct {
@@ -365,6 +374,44 @@ func (s *Store) PutWatch(id, sessionID string, w *nodev1.SessionWatch) error {
 func (s *Store) DeleteWatch(id string) error {
 	_, err := s.db.Exec(`DELETE FROM watches WHERE id = ?`, id)
 	return err
+}
+
+func (s *Store) PutUsage(id, sessionID, agent string, createTimeMs int64, rec *nodev1.UsageRecord) error {
+	data, err := proto.Marshal(rec)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`INSERT INTO usage_records (id, session_id, agent, create_time, data) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET data = excluded.data`, id, sessionID, agent, createTimeMs, data)
+	return err
+}
+
+// QueryUsage returns usage records matching optional [sinceMs, untilMs] bounds and agent id.
+func (s *Store) QueryUsage(sinceMs, untilMs int64, agent string) ([]*nodev1.UsageRecord, error) {
+	var conds []string
+	var args []any
+	if sinceMs > 0 {
+		conds = append(conds, `create_time >= ?`)
+		args = append(args, sinceMs)
+	}
+	if untilMs > 0 {
+		conds = append(conds, `create_time <= ?`)
+		args = append(args, untilMs)
+	}
+	if agent != "" {
+		conds = append(conds, `agent = ?`)
+		args = append(args, agent)
+	}
+	q := `SELECT data FROM usage_records`
+	if len(conds) > 0 {
+		q += ` WHERE ` + strings.Join(conds, ` AND `)
+	}
+	q += ` ORDER BY create_time ASC`
+	rows, err := s.db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	return collect(rows, func() *nodev1.UsageRecord { return new(nodev1.UsageRecord) })
 }
 
 func collect[M proto.Message](rows *sql.Rows, alloc func() M) ([]M, error) {

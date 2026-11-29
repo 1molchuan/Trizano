@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 )
@@ -188,8 +189,11 @@ type Context struct {
 }
 
 type Usage struct {
-	InputTokens, OutputTokens int64
-	CostUSD                   float64
+	InputTokens, OutputTokens         int64
+	CacheReadTokens, CacheWriteTokens int64
+	CostUSD                           float64
+	// Pure API/generation elapsed time when reported by the driver; 0 lets the session measure from streaming.
+	GenerationDuration time.Duration
 }
 
 // TurnEnded closes the turn Send started. Err is nil when it completed.

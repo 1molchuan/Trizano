@@ -1,4 +1,5 @@
-import { Settings2Icon } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { BarChart3Icon, Settings2Icon } from "lucide-react";
 
 import { useOpenSettings } from "~/components/settings/navigation";
 import { Button } from "~/components/ui/button";
@@ -29,6 +30,12 @@ export function SidebarFooter() {
         <Button variant="ghost" size="sm" className="text-sidebar-foreground/80" onClick={() => openSettings("general")}>
           <Settings2Icon />
           设置
+        </Button>
+      </Hint>
+      <Hint label="多智能体用量与费用统计">
+        <Button variant="ghost" size="sm" className="text-sidebar-foreground/80" render={<Link to="/usage" />}>
+          <BarChart3Icon />
+          用量
         </Button>
       </Hint>
       <Hint label={stream.label}>

@@ -200,9 +200,10 @@ type tokenUsageNotification struct {
 }
 
 type tokenUsage struct {
-	TotalTokens  int64 `json:"totalTokens"`
-	InputTokens  int64 `json:"inputTokens"`
-	OutputTokens int64 `json:"outputTokens"`
+	TotalTokens       int64 `json:"totalTokens"`
+	InputTokens       int64 `json:"inputTokens"`
+	CachedInputTokens int64 `json:"cachedInputTokens"`
+	OutputTokens      int64 `json:"outputTokens"`
 }
 
 type threadSettingsNotification struct {
