@@ -27,6 +27,16 @@ const (
 	stableAfter = time.Minute
 )
 
+// A link can go silent without closing, as when the network under ssh goes
+// away, and ssh notices only after its keepalives fail for most of a minute.
+// A link idle for linkIdle is pinged; one that does not answer the ping, or
+// accept a write, within linkTimeout is closed, which fails its requests and
+// has the hub dial again.
+var (
+	linkIdle    = 10 * time.Second
+	linkTimeout = 5 * time.Second
+)
+
 var (
 	// ErrOffline is returned for requests to a node the hub is not connected to.
 	ErrOffline = errors.New("node is offline")
@@ -104,6 +114,7 @@ func (n *Node) run(ctx context.Context) {
 			continue
 		}
 		slog.Warn("node disconnected", "node", n.id, "err", err)
+		n.dialer.Reset()
 		n.update(func() {
 			n.state, n.phase, n.err, n.info, n.cc = hubv1.NodeState_NODE_STATE_OFFLINE, "", err.Error(), nil, nil
 		})
@@ -127,7 +138,12 @@ func (n *Node) connect(ctx context.Context) error {
 		return err
 	}
 	defer link.Close()
-	cc, err := (&http2.Transport{AllowHTTP: true}).NewClientConn(link)
+	cc, err := (&http2.Transport{
+		AllowHTTP:        true,
+		ReadIdleTimeout:  linkIdle,
+		PingTimeout:      linkTimeout,
+		WriteByteTimeout: linkTimeout,
+	}).NewClientConn(link)
 	if err != nil {
 		return err
 	}

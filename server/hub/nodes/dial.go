@@ -26,6 +26,9 @@ type Dialer interface {
 	Dial(ctx context.Context, phase func(string)) (*Link, error)
 	// Transport describes the route for people, e.g. "local" or "ssh vps-hk".
 	Transport() string
+	// Reset drops what the dialer keeps between links, like ssh's master
+	// connection, so the Dial after a link broke starts afresh.
+	Reset()
 }
 
 // LocalDialer runs the node program on the hub's own machine.
@@ -36,6 +39,9 @@ type LocalDialer struct {
 }
 
 func (d LocalDialer) Transport() string { return "local" }
+
+// Reset does nothing: a local link keeps nothing that could go stale.
+func (d LocalDialer) Reset() {}
 
 func (d LocalDialer) Dial(ctx context.Context, phase func(string)) (*Link, error) {
 	build, err := buildid.Of(d.Bin)

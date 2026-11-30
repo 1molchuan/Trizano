@@ -36,6 +36,11 @@ type SSHDialer struct {
 
 func (d *SSHDialer) Transport() string { return "ssh " + d.Host }
 
+// Reset ends the master connection: after a network failure it may hold a
+// TCP connection that no longer goes anywhere, which every later ssh to the
+// host would wait on until ssh's keepalives give up.
+func (d *SSHDialer) Reset() { d.SSH.CloseMaster(d.Host) }
+
 func (d *SSHDialer) Dial(ctx context.Context, phase func(string)) (*Link, error) {
 	phase("探测 " + d.Host)
 	out, err := d.SSH.Run(ctx, d.Host, "uname -sm", nil)
