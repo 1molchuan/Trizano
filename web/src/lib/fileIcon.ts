@@ -3,7 +3,7 @@
 
 import { CodeXmlIcon, FileIcon, FileImageIcon, FilePenLineIcon, type LucideIcon } from "lucide-react";
 
-const IMAGE = new Set(["png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "ico", "bmp", "tif", "tiff", "heic"]);
+const IMAGE = new Set(["png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "ico", "bmp", "tif", "tiff", "heic", "heif"]);
 const MARKDOWN = new Set(["md", "markdown", "mdx"]);
 const CODE = new Set(
   (
@@ -53,6 +53,11 @@ function extOf(path: string): string {
 
 export function isMarkdown(path: string): boolean {
   return MARKDOWN.has(extOf(path));
+}
+
+export function isImagePath(path: string): boolean {
+  const clean = (path.split(/[?#]/, 1)[0] ?? "").replace(/\\/g, "/");
+  return IMAGE.has(extOf(clean));
 }
 
 export function fileIcon(path: string): LucideIcon {

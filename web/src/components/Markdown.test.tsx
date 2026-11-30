@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { Markdown, splitSettledBlocks } from "./Markdown";
+import { Markdown, parseLocalLinkHref, splitSettledBlocks } from "./Markdown";
 
 describe("Markdown", () => {
   it("wraps fenced code with a language header and copy button", () => {
@@ -48,5 +48,40 @@ describe("Markdown", () => {
   it("splits settled blocks without splitting inside fenced code blocks", () => {
     const blocks = splitSettledBlocks("First paragraph\n\n```ts\nconst a = 1;\n\nconst b = 2;\n```\n\nLast");
     expect(blocks).toEqual(["First paragraph", "```ts\nconst a = 1;\n\nconst b = 2;\n```", "Last"]);
+  });
+
+  it("preserves file:// image links and resolves them to node media preview URLs", () => {
+    const md = "- 源文件：[trizano_icon_modern_v2_1795943547118.jpg](file:///root/.gemini/antigravity/brain/abc/trizano_icon_modern_v2_1795943547118.jpg)";
+    const html = renderToStaticMarkup(
+      <Markdown
+        text={md}
+        resolveMediaUrl={(p) => `/nodes/local/media?path=${encodeURIComponent(p)}`}
+      />,
+    );
+    expect(html).toContain('title="点击预览图片"');
+    expect(html).toContain("/nodes/local/media?path=%2Froot%2F.gemini%2Fantigravity%2Fbrain%2Fabc%2Ftrizano_icon_modern_v2_1795943547118.jpg");
+  });
+
+  it("parses file:// URLs with line anchors, percent-encoding, and Windows drive paths", () => {
+    expect(parseLocalLinkHref("file:///Users/a/my%20app/main.go#L12-L30")).toEqual({
+      path: "/Users/a/my app/main.go",
+      line: 12,
+    });
+    expect(parseLocalLinkHref("file:///C:/Users/24300/Desktop/trizano-icon.jpg")).toEqual({
+      path: "C:/Users/24300/Desktop/trizano-icon.jpg",
+      line: undefined,
+    });
+    expect(parseLocalLinkHref("https://example.com/a.png")).toBeNull();
+  });
+
+  it("resolves inline file:// markdown images through resolveMediaUrl", () => {
+    const html = renderToStaticMarkup(
+      <Markdown
+        text="![Trizano](file:///tmp/trizano.png)"
+        resolveMediaUrl={(p) => `/nodes/local/media?path=${encodeURIComponent(p)}`}
+      />,
+    );
+    expect(html).toContain('src="/nodes/local/media?path=%2Ftmp%2Ftrizano.png"');
+    expect(html).toContain('title="点击放大预览"');
   });
 });

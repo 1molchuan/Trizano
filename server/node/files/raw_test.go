@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"testing"
 
 	"connectrpc.com/connect/v2"
@@ -105,5 +106,54 @@ func TestRaw(t *testing.T) {
 		if res, _ := get(tc.path, query, http.Header{}); res.StatusCode != tc.status {
 			t.Errorf("%s in %q: %d, want %d", tc.path, tc.workspace, res.StatusCode, tc.status)
 		}
+	}
+}
+
+func TestMedia(t *testing.T) {
+	dir := workspace(t, map[string]string{
+		"pic.png":    "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR",
+		"secret.txt": "top-secret-password",
+		"sub/a.jpg":  "\xff\xd8\xff\xe0\x00\x10JFIF",
+	})
+	srv := httptest.NewServer(Media())
+	defer srv.Close()
+
+	get := func(path string, extra url.Values) (*http.Response, string) {
+		t.Helper()
+		q := url.Values{"path": {path}}
+		for k, v := range extra {
+			q[k] = v
+		}
+		res, err := http.Get(srv.URL + "?" + q.Encode())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, err := io.ReadAll(res.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res, string(b)
+	}
+
+	res, body := get(filepath.Join(dir, "pic.png"), nil)
+	if res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "image/png" || len(body) != 16 {
+		t.Errorf("pic.png: %d %q %d", res.StatusCode, res.Header.Get("Content-Type"), len(body))
+	}
+	if res, _ := get(filepath.Join(dir, "sub/a.jpg"), url.Values{"download": {"1"}}); res.StatusCode != http.StatusOK ||
+		res.Header.Get("Content-Disposition") != "attachment; filename*=UTF-8''a.jpg" {
+		t.Errorf("download jpg: %d %s", res.StatusCode, res.Header.Get("Content-Disposition"))
+	}
+	if res, _ := get(filepath.Join(dir, "secret.txt"), nil); res.StatusCode != http.StatusForbidden {
+		t.Errorf("secret.txt: %d, want 403", res.StatusCode)
+	}
+	if res, _ := get("relative/pic.png", nil); res.StatusCode != http.StatusBadRequest {
+		t.Errorf("relative path: %d, want 400", res.StatusCode)
+	}
+	if res, _ := get(filepath.Join(dir, "sub"), nil); res.StatusCode != http.StatusBadRequest {
+		t.Errorf("directory: %d, want 400", res.StatusCode)
+	}
+	if res, _ := get(filepath.Join(dir, "missing.png"), nil); res.StatusCode != http.StatusNotFound {
+		t.Errorf("missing: %d, want 404", res.StatusCode)
 	}
 }

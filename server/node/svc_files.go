@@ -74,3 +74,11 @@ type uploadRawHandler struct{ n *Node }
 func (h uploadRawHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	files.Upload(h.n.workspaces, fileIndex.Invalidate).ServeHTTP(w, r)
 }
+
+// mediaHandler serves media files (images, video, audio, PDF) at an absolute
+// path on the node: GET /media?path={absPath}[&download=1].
+type mediaHandler struct{}
+
+func (mediaHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	files.Media().ServeHTTP(w, r)
+}

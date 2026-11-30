@@ -21,6 +21,9 @@ type Workspaces interface {
 // inline are the types shown in the browser rather than downloaded.
 var inline = []string{"image/", "video/", "audio/", "application/pdf", "text/plain"}
 
+// mediaAllowed restricts GET /media (outside-workspace preview) strictly to safe media types.
+var mediaAllowed = []string{"image/", "video/", "audio/", "application/pdf"}
+
 // Raw serves a workspace file's bytes at
 // ?workspace={workspace}&path={path}[&download=1]. Files are served from the
 // app's own origin, so only media and plain text are shown inline, and even
@@ -55,6 +58,60 @@ func Raw(ws Workspaces) http.Handler {
 			return
 		}
 		serveFile(w, r, f, info, filepath.Base(rel), q.Get("download") == "1", "private, no-cache")
+	})
+}
+
+// Media serves an absolute media file on the node at
+// ?path={absPath}[&download=1] so clients can preview images/videos/PDFs
+// referenced by agents outside the active workspace (e.g. ~/.gemini/... or /tmp/...).
+// Only regular files with a media MIME type (image/*, video/*, audio/*, application/pdf)
+// are served; arbitrary text or secret files are rejected with 403.
+func Media() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		rawPath := strings.TrimSpace(q.Get("path"))
+		if rawPath == "" {
+			http.Error(w, "缺少 path 参数", http.StatusBadRequest)
+			return
+		}
+		if strings.HasPrefix(rawPath, "~/") || rawPath == "~" {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				http.Error(w, "无法解析用户目录", http.StatusBadRequest)
+				return
+			}
+			rawPath = filepath.Join(home, strings.TrimPrefix(rawPath, "~"))
+		}
+		cleaned := filepath.Clean(filepath.FromSlash(rawPath))
+		if !filepath.IsAbs(cleaned) {
+			http.Error(w, "path 必须是绝对路径", http.StatusBadRequest)
+			return
+		}
+		info, err := os.Stat(cleaned)
+		if err != nil {
+			rawError(w, fileError(err))
+			return
+		}
+		if !info.Mode().IsRegular() {
+			http.Error(w, "只能预览普通文件", http.StatusBadRequest)
+			return
+		}
+		f, err := os.Open(cleaned)
+		if err != nil {
+			rawError(w, fileError(err))
+			return
+		}
+		defer f.Close()
+
+		name := filepath.Base(cleaned)
+		head := make([]byte, 512)
+		n, _ := f.ReadAt(head, 0)
+		ctype := mimeType(name, head[:n])
+		if !slices.ContainsFunc(mediaAllowed, func(prefix string) bool { return strings.HasPrefix(ctype, prefix) }) {
+			http.Error(w, "仅支持预览图片或媒体文件", http.StatusForbidden)
+			return
+		}
+		serveFile(w, r, f, info, name, q.Get("download") == "1", "private, no-cache")
 	})
 }
 

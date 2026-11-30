@@ -131,6 +131,22 @@ class Hub(val baseUrl: String, token: () -> String?) {
             }
         }
 
+    /** Downloads raw bytes of an outside-workspace media file from GET /nodes/{node}/media. */
+    suspend fun fetchMediaFileBytes(nodeId: String, absPath: String): ByteArray =
+        withContext(Dispatchers.IO) {
+            val url = baseUrl.toHttpUrl().newBuilder()
+                .addPathSegment("nodes")
+                .addPathSegment(nodeId)
+                .addPathSegment("media")
+                .addQueryParameter("path", absPath)
+                .build()
+            val req = Request.Builder().url(url).get().build()
+            transfers.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) throw IOException("HTTP ${res.code}")
+                res.body?.bytes() ?: ByteArray(0)
+            }
+        }
+
     /**
      * Fetches image/media bytes by URL or hub-relative path. Sends the Hub Bearer token ONLY for
      * same-origin hub URLs so credentials never leak to external hosts.

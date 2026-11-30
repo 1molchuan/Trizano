@@ -15,7 +15,7 @@ import { WorkLine } from "./WorkLog";
 
 /** A tool approval the agent waits on, answered in place. */
 export function ApprovalRow({ item, prompt }: { item: Item; prompt: Prompt }) {
-  const { onAnswer } = useTimelineCtx();
+  const { onAnswer, onOpenFile, resolveMediaUrl } = useTimelineCtx();
   const [chosen, setChosen] = useState<string>();
   if (chosen !== undefined) {
     return <AnsweredRow item={item} prompt={{ ...prompt, state: PromptState.ANSWERED, answerOption: chosen }} />;
@@ -43,7 +43,7 @@ export function ApprovalRow({ item, prompt }: { item: Item; prompt: Prompt }) {
       <div className="ms-7.5 flex min-w-0 flex-col gap-2 pb-1">
         {prompt.body && (
           <div className="max-h-[200px] overflow-auto">
-            <Markdown text={prompt.body} className="text-sm" />
+            <Markdown text={prompt.body} onOpenFile={onOpenFile} resolveMediaUrl={resolveMediaUrl} className="text-sm" />
           </div>
         )}
         <div className="flex flex-wrap items-center gap-2">

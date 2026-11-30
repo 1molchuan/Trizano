@@ -91,6 +91,40 @@ export function rawUrl(nodeId: string, workspace: string, path: string, opts: { 
   return `/nodes/${nodeId}/raw?${query}${opts.download ? "&download=1" : ""}`;
 }
 
+export function mediaUrl(nodeId: string, absPath: string, opts: { download?: boolean } = {}): string {
+  const query = `path=${encodeURIComponent(absPath)}`;
+  return `/nodes/${nodeId}/media?${query}${opts.download ? "&download=1" : ""}`;
+}
+
+/**
+ * Resolves any image/media reference (remote URL, workspace-relative path, or
+ * absolute node path outside the workspace such as ~/.gemini/... or /tmp/...)
+ * into an authenticated browser-loadable URL on the target node.
+ */
+export function resolveNodeMediaUrl(
+  nodeId: string,
+  workspace: Workspace | undefined,
+  filePath: string,
+  opts: { download?: boolean } = {},
+): string | null {
+  const trimmed = filePath.trim();
+  if (!trimmed) return null;
+  if (/^(https?:|data:image\/|blob:)/i.test(trimmed) || trimmed.startsWith("/nodes/")) {
+    return trimmed;
+  }
+  const isAbs = trimmed.startsWith("/") || trimmed.startsWith("~/") || /^[A-Za-z]:[\\/]/.test(trimmed);
+  if (workspace) {
+    const rel = relativePath(workspace, trimmed);
+    if (rel !== null && rel !== "") {
+      return rawUrl(nodeId, workspace.name, rel, opts);
+    }
+  }
+  if (isAbs) {
+    return mediaUrl(nodeId, trimmed, opts);
+  }
+  return workspace ? rawUrl(nodeId, workspace.name, trimmed.replace(/^\.\//, ""), opts) : null;
+}
+
 export function download(url: string) {
   const a = document.createElement("a");
   a.href = url;

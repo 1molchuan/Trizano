@@ -9,11 +9,13 @@ import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
 
 import { CopyButton } from "./CopyButton";
+import { useTimelineCtx } from "./context";
 
 const COLLAPSE_CHARS = 900;
 
 /** A proposed plan; onRun, when given, starts carrying it out. */
 export function PlanCard({ text, onRun }: { text: string; onRun?: (() => Promise<void>) | undefined }) {
+  const { onOpenFile, onRunCommand, resolveMediaUrl } = useTimelineCtx();
   const [expanded, setExpanded] = useState(false);
   const [starting, startTransition] = useTransition();
   const long = text.length > COLLAPSE_CHARS;
@@ -25,7 +27,7 @@ export function PlanCard({ text, onRun }: { text: string; onRun?: (() => Promise
         <CopyButton text={text} label="复制计划" />
       </div>
       <div className={cn("relative mt-3", collapsed && "max-h-104 overflow-hidden")}>
-        <Markdown text={text} />
+        <Markdown text={text} onOpenFile={onOpenFile} onRunCommand={onRunCommand} resolveMediaUrl={resolveMediaUrl} />
         {collapsed && (
           <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-linear-to-t from-card via-card/80 to-transparent" />
         )}

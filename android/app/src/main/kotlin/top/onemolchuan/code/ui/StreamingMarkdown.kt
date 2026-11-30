@@ -20,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -30,6 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -275,27 +278,57 @@ private fun RichMarkdown(
     val segments = remember(text) { splitMarkdownSegments(text) }
     val cs = MaterialTheme.colorScheme
     val extra = LocalExtra.current
+    val baseUriHandler = LocalUriHandler.current
+    var previewImageSrc by remember { mutableStateOf<String?>(null) }
+    val interceptUriHandler = remember(baseUriHandler, hub, nodeId, workspace) {
+        object : UriHandler {
+            override fun openUri(uri: String) {
+                val trimmed = uri.trim()
+                val isLocalFile = trimmed.startsWith("file://", ignoreCase = true) ||
+                    trimmed.startsWith("/") ||
+                    trimmed.startsWith("~/") ||
+                    trimmed.startsWith("./") ||
+                    trimmed.startsWith("/nodes/")
+                if (hub != null && isLocalFile && isImagePathOrMime(normalizeLocalImagePath(trimmed))) {
+                    previewImageSrc = trimmed
+                    return
+                }
+                runCatching { baseUriHandler.openUri(trimmed) }
+            }
+        }
+    }
     val mdColors = markdownColor(
         text = cs.onBackground,
         codeBackground = cs.surfaceContainer,
         inlineCodeBackground = extra.chip,
         dividerColor = cs.outlineVariant,
     )
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (seg in segments) {
-            when (seg) {
-                is MdSegment.Prose -> Markdown(seg.text, colors = mdColors, modifier = Modifier.fillMaxWidth())
-                is MdSegment.Code -> CodeBlockCard(language = seg.language, code = seg.code)
-                is MdSegment.Table -> MarkdownTableCard(headers = seg.headers, rows = seg.rows)
-                is MdSegment.Image -> MarkdownImageCard(
-                    src = seg.src,
-                    alt = seg.alt,
-                    hub = hub,
-                    nodeId = nodeId,
-                    workspace = workspace,
-                )
+    CompositionLocalProvider(LocalUriHandler provides interceptUriHandler) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (seg in segments) {
+                when (seg) {
+                    is MdSegment.Prose -> Markdown(seg.text, colors = mdColors, modifier = Modifier.fillMaxWidth())
+                    is MdSegment.Code -> CodeBlockCard(language = seg.language, code = seg.code)
+                    is MdSegment.Table -> MarkdownTableCard(headers = seg.headers, rows = seg.rows)
+                    is MdSegment.Image -> MarkdownImageCard(
+                        src = seg.src,
+                        alt = seg.alt,
+                        hub = hub,
+                        nodeId = nodeId,
+                        workspace = workspace,
+                    )
+                }
             }
         }
+    }
+    previewImageSrc?.let { src ->
+        RemoteImagePreviewDialog(
+            src = src,
+            hub = hub,
+            nodeId = nodeId,
+            workspace = workspace,
+            onDismiss = { previewImageSrc = null },
+        )
     }
 }
 

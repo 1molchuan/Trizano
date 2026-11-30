@@ -3,6 +3,7 @@ import { createContext, use } from "react";
 import type { Item } from "@molchuan/proto/node/v1/item";
 import type { Session } from "@molchuan/proto/node/v1/session";
 
+import type { MediaUrlResolver } from "~/components/Markdown";
 import type { AnswerFn } from "~/components/session/composer/PendingPromptPanel";
 import { nodeApi } from "~/rpc/client";
 import { putSession } from "~/state/sync";
@@ -24,6 +25,8 @@ export interface TimelineCtx {
   onOpenFile?: (path: string, line?: number) => void;
   /** Runs a shell command in the workspace terminal pane. */
   onRunCommand?: (command: string) => void;
+  /** Resolves local/workspace/`file://` image paths to node URLs for inline preview & lightbox. */
+  resolveMediaUrl?: MediaUrlResolver;
   /** The plan item "按计划执行" applies to: the latest plan of a plan-mode session at rest. */
   runnablePlan: string | undefined;
 }

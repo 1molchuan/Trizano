@@ -135,6 +135,7 @@ func (n *Node) Handler() http.Handler {
 	connecthttp.Mount(mux, server)
 	mux.Handle("GET /raw", rawHandler{n})
 	mux.Handle("POST /raw", uploadRawHandler{n})
+	mux.Handle("GET /media", mediaHandler{})
 	mux.Handle("POST /attachments", n.attachments.UploadHandler())
 	mux.Handle("GET /attachments/{id}", n.attachments.ServeHandler())
 	mux.Handle("POST /internal/orch/{method}", orchHandler{n})

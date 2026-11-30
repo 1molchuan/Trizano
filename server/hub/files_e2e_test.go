@@ -125,6 +125,53 @@ func TestFilesThroughHub(t *testing.T) {
 		}
 	})
 
+	t.Run("media outside workspace", func(t *testing.T) {
+		outsideDir := t.TempDir()
+		imgPath := filepath.Join(outsideDir, "icon.png")
+		txtPath := filepath.Join(outsideDir, "notes.txt")
+		png := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+		if err := os.WriteFile(imgPath, png, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(txtPath, []byte("secret"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		mediaURL := th.url + "/nodes/local/media?" + url.Values{"path": {imgPath}}.Encode()
+		unauth, err := http.Get(mediaURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		unauth.Body.Close()
+		if unauth.StatusCode != http.StatusUnauthorized {
+			t.Errorf("signed out media: %d", unauth.StatusCode)
+		}
+
+		req, _ := http.NewRequest("GET", mediaURL, nil)
+		req.Header.Set("Authorization", "Bearer "+th.token)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "image/png" || !bytes.Equal(got, png) {
+			t.Errorf("media png: %d %q %d bytes", res.StatusCode, res.Header.Get("Content-Type"), len(got))
+		}
+
+		txtURL := th.url + "/nodes/local/media?" + url.Values{"path": {txtPath}}.Encode()
+		txtReq, _ := http.NewRequest("GET", txtURL, nil)
+		txtReq.Header.Set("Authorization", "Bearer "+th.token)
+		txtRes, err := http.DefaultClient.Do(txtReq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		txtRes.Body.Close()
+		if txtRes.StatusCode != http.StatusForbidden {
+			t.Errorf("media text: %d, want 403", txtRes.StatusCode)
+		}
+	})
+
 	t.Run("upload workspace file and chat attachment", func(t *testing.T) {
 		// 1. Upload into workspace directory through POST /nodes/local/raw.
 		uploadURL := th.url + "/nodes/local/raw?" + url.Values{"workspace": {workspace}, "dir": {"docs"}, "name": {"uploaded.txt"}}.Encode()

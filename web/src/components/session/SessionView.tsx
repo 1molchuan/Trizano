@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { PaneArea } from "~/components/panes/PaneArea";
 import { toggleMaximized } from "~/components/panes/PaneToolbar";
 import { ResizeHandle } from "~/components/panes/ResizeHandle";
+import { relativePath, resolveNodeMediaUrl } from "~/components/panes/files/files";
 import { ChatHeader } from "~/components/session/ChatHeader";
 import { HandoffDialog } from "~/components/session/HandoffDialog";
 import { MobileSessionTabs } from "~/components/session/MobileSessionTabs";
@@ -166,10 +167,20 @@ export function SessionView({
 
   const handleOpenFile = useCallback(
     (path: string, line?: number) => {
-      if (!session) return;
-      panes.openFile(scope, wsKey(nodeId, session.workspace), path, line);
+      if (!session || !workspace) return;
+      const rel = relativePath(workspace, path);
+      if (rel === null) {
+        toast("该文件不在当前工作区内", path, { duration: 3000 });
+        return;
+      }
+      panes.openFile(scope, wsKey(nodeId, session.workspace), rel, line);
     },
-    [nodeId, scope, session],
+    [nodeId, scope, session, workspace],
+  );
+
+  const resolveMediaUrl = useCallback(
+    (path: string, opts?: { download?: boolean }) => resolveNodeMediaUrl(nodeId, workspace, path, opts),
+    [nodeId, workspace],
   );
 
   const handleRunCommand = useCallback(
@@ -248,6 +259,7 @@ export function SessionView({
             onRewind={(toTurn) => void handleRewind(toTurn)}
             onOpenFile={handleOpenFile}
             onRunCommand={handleRunCommand}
+            resolveMediaUrl={resolveMediaUrl}
             highlightedItemId={highlightedItemId}
             scrollTarget={scrollTarget}
             onAddAnnotation={addAnnotation}

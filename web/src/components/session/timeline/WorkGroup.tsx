@@ -33,6 +33,8 @@ import {
 } from "~/lib/workLog";
 import { cn } from "~/lib/utils";
 
+import { useTimelineCtx } from "./context";
+
 import { AnsweredRow } from "./AnsweredRow";
 import { DiffStat } from "./DiffView";
 import { TodosCard } from "./TodosCard";
@@ -145,11 +147,7 @@ function detailsOf(item: Item): ReactNode {
     case "tool":
       return <ToolDetail call={b.value} />;
     case "reasoning":
-      return b.value.text ? (
-        <WorkDetails>
-          <Markdown text={b.value.text} className="text-muted-foreground text-sm" />
-        </WorkDetails>
-      ) : undefined;
+      return b.value.text ? <ReasoningDetails text={b.value.text} /> : undefined;
     case "todos":
       return (
         <WorkDetails>
@@ -159,6 +157,15 @@ function detailsOf(item: Item): ReactNode {
     default:
       return undefined;
   }
+}
+
+function ReasoningDetails({ text }: { text: string }) {
+  const { onOpenFile, resolveMediaUrl } = useTimelineCtx();
+  return (
+    <WorkDetails>
+      <Markdown text={text} onOpenFile={onOpenFile} resolveMediaUrl={resolveMediaUrl} className="text-muted-foreground text-sm" />
+    </WorkDetails>
+  );
 }
 
 function EntryIcon({ item }: { item: Item }) {

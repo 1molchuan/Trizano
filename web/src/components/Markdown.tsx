@@ -1,21 +1,28 @@
 import { CheckIcon, CodeIcon, CopyIcon, EyeIcon, Maximize2Icon, PlayIcon } from "lucide-react";
 import { createContext, memo, use, useEffect, useId, useMemo, useState, type ComponentProps, type ReactElement } from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
+import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 
 import { confirm } from "~/components/ui/confirm";
 import { Dialog, DialogPopup } from "~/components/ui/dialog";
+import { ImageLightbox, type ImageLightboxTarget } from "~/components/ui/ImageLightbox";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
+import { desktopOpenExternal, isDesktop } from "~/lib/desktop";
+import { isImagePath } from "~/lib/fileIcon";
 import { useHighlightedLines } from "~/lib/highlight";
 import { cn } from "~/lib/utils";
 
 type CodeElement = ReactElement<{ className?: string; children?: string }>;
 
+export type MediaUrlResolver = (path: string, opts?: { download?: boolean }) => string | null;
+
 interface MarkdownActions {
   onOpenFile?: (path: string, line?: number) => void;
   onRunCommand?: (command: string) => void;
+  resolveMediaUrl?: MediaUrlResolver;
+  onPreviewImage?: (target: ImageLightboxTarget) => void;
 }
 
 const MarkdownActionsContext = createContext<MarkdownActions>({});
@@ -24,6 +31,80 @@ const SHELL_LANGS = new Set(["sh", "bash", "zsh", "shell"]);
 const RISKY_SHELL = /\b(rm\s+-[^\s]*r|rm\s+-[^\s]*f|sudo\b|mkfs\b|dd\s+if=|chmod\s+777|shutdown\b|reboot\b)|\|\s*(sh|bash|zsh)\b|>\s*\/dev\//i;
 // Matches workspace-like file paths with either a slash or an explicit :line suffix (avoids plain words like `ls`).
 const FILE_REF_RE = /^((?:\.{1,2}\/)?[\w@.-]+(?:\/[\w@.-]+)+|[\w.-]+\.[a-zA-Z0-9]{1,8})(?::(\d+)(?:-\d+)?(?::\d+)?)?$/;
+const EXTERNAL_PROTO_RE = /^(https?:|mailto:|tel:|javascript:|data:|blob:|#)/i;
+
+/** Allows `file://` and `data:image/` URLs that react-markdown's default sanitizer strips to "". */
+export function markdownUrlTransform(url: string): string {
+  const trimmed = url.trim();
+  if (/^file:\/\//i.test(trimmed)) return trimmed;
+  if (/^data:image\//i.test(trimmed)) return trimmed;
+  if (/^[A-Za-z]:[\\/]/.test(trimmed)) return trimmed;
+  return defaultUrlTransform(url);
+}
+
+function safeDecode(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+function baseNameOf(path: string): string {
+  const normalized = path.replace(/\\/g, "/");
+  const idx = normalized.lastIndexOf("/");
+  return idx >= 0 ? normalized.slice(idx + 1) : normalized;
+}
+
+/**
+ * Parses `file://` URLs, absolute filesystem paths, `~/...` paths, and relative
+ * file links from Markdown anchors/images into a clean path + optional 1-based line.
+ */
+export function parseLocalLinkHref(href: string | undefined): { path: string; line?: number } | null {
+  if (!href) return null;
+  const trimmed = href.trim();
+  if (!trimmed || EXTERNAL_PROTO_RE.test(trimmed) || trimmed.startsWith("/nodes/")) return null;
+
+  let body = trimmed;
+  let line: number | undefined;
+
+  const hashIdx = body.indexOf("#");
+  if (hashIdx >= 0) {
+    const hash = body.slice(hashIdx + 1);
+    body = body.slice(0, hashIdx);
+    const lm = /^L?(\d+)(?:-L?\d+)?$/i.exec(hash);
+    if (lm) line = Number(lm[1]);
+  }
+
+  const queryIdx = body.indexOf("?");
+  if (queryIdx >= 0) {
+    body = body.slice(0, queryIdx);
+  }
+
+  if (/^file:\/\//i.test(body)) {
+    body = body.replace(/^file:\/\/localhost/i, "").replace(/^file:\/\//i, "");
+    body = safeDecode(body);
+    // Normalize `file:///C:/Users/...` -> `C:/Users/...`
+    if (/^\/[A-Za-z]:[\\/]/.test(body)) {
+      body = body.slice(1);
+    }
+  } else {
+    // Reject unknown URI schemes such as `conversation://...` or `vscode://...`,
+    // while keeping Windows drive paths (`C:/...`).
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(body)) return null;
+    body = safeDecode(body);
+  }
+
+  // Strip optional `:line` or `:line-end` suffix (preserving Windows drive `C:`).
+  const colonMatch = /^(.+?):(\d+)(?:-\d+)?(?::\d+)?$/.exec(body);
+  if (colonMatch && colonMatch[1] && !/^[A-Za-z]$/.test(colonMatch[1])) {
+    body = colonMatch[1];
+    if (line === undefined) line = Number(colonMatch[2]);
+  }
+
+  if (!body) return null;
+  return { path: body, line };
+}
 
 function parseFileRef(raw: string): { path: string; line?: number } | null {
   const trimmed = raw.trim();
@@ -217,31 +298,80 @@ function HighlightedCodeBlock({
 }
 
 function InlineCode({ node: _node, className, children, ...props }: ComponentProps<"code"> & { node?: unknown }) {
-  const { onOpenFile } = use(MarkdownActionsContext);
-  if (!className && onOpenFile && typeof children === "string") {
-    const ref = parseFileRef(children);
-    if (ref) {
-      return (
-        <code
-          {...props}
-          role="button"
-          tabIndex={0}
-          title={ref.line ? `打开 ${ref.path} 第 ${ref.line} 行` : `打开 ${ref.path}`}
-          onClick={(e) => {
-            e.preventDefault();
-            onOpenFile(ref.path, ref.line);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
+  const { onOpenFile, resolveMediaUrl, onPreviewImage } = use(MarkdownActionsContext);
+  if (!className && typeof children === "string") {
+    const trimmed = children.trim();
+    const isAbsImage =
+      resolveMediaUrl &&
+      onPreviewImage &&
+      trimmed.length <= 400 &&
+      (trimmed.startsWith("/") || trimmed.startsWith("~/")) &&
+      isImagePath(trimmed);
+    if (isAbsImage) {
+      const src = resolveMediaUrl(trimmed);
+      if (src) {
+        const downloadUrl = resolveMediaUrl(trimmed, { download: true }) ?? undefined;
+        return (
+          <code
+            {...props}
+            role="button"
+            tabIndex={0}
+            title="点击预览图片"
+            onClick={(e) => {
+              e.preventDefault();
+              onPreviewImage({
+                src,
+                title: baseNameOf(trimmed),
+                subtitle: trimmed,
+                downloadUrl,
+                onOpenInFiles: onOpenFile ? () => onOpenFile(trimmed) : undefined,
+              });
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onPreviewImage({
+                  src,
+                  title: baseNameOf(trimmed),
+                  subtitle: trimmed,
+                  downloadUrl,
+                  onOpenInFiles: onOpenFile ? () => onOpenFile(trimmed) : undefined,
+                });
+              }
+            }}
+            className="cursor-zoom-in underline decoration-clay/50 underline-offset-2 transition-colors hover:text-clay hover:decoration-clay"
+          >
+            {children}
+          </code>
+        );
+      }
+    }
+
+    if (onOpenFile) {
+      const ref = parseFileRef(children);
+      if (ref) {
+        return (
+          <code
+            {...props}
+            role="button"
+            tabIndex={0}
+            title={ref.line ? `打开 ${ref.path} 第 ${ref.line} 行` : `打开 ${ref.path}`}
+            onClick={(e) => {
               e.preventDefault();
               onOpenFile(ref.path, ref.line);
-            }
-          }}
-          className="cursor-pointer underline decoration-clay/50 underline-offset-2 transition-colors hover:text-clay hover:decoration-clay"
-        >
-          {children}
-        </code>
-      );
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onOpenFile(ref.path, ref.line);
+              }
+            }}
+            className="cursor-pointer underline decoration-clay/50 underline-offset-2 transition-colors hover:text-clay hover:decoration-clay"
+          >
+            {children}
+          </code>
+        );
+      }
     }
   }
   return (
@@ -251,7 +381,139 @@ function InlineCode({ node: _node, className, children, ...props }: ComponentPro
   );
 }
 
-const components: Components = { pre: CodeBlock, code: InlineCode };
+function MarkdownLink({ node: _node, href, children, onClick, ...props }: ComponentProps<"a"> & { node?: unknown }) {
+  const { onOpenFile, resolveMediaUrl, onPreviewImage } = use(MarkdownActionsContext);
+  const local = parseLocalLinkHref(href);
+
+  // 1. Local or `file://` image link -> open full-size ImageLightbox immediately.
+  if (local && isImagePath(local.path) && resolveMediaUrl && onPreviewImage) {
+    const src = resolveMediaUrl(local.path);
+    if (src) {
+      const downloadUrl = resolveMediaUrl(local.path, { download: true }) ?? undefined;
+      const inWorkspace = src.includes("/raw?");
+      return (
+        <a
+          {...props}
+          href={src}
+          title="点击预览图片"
+          onClick={(e) => {
+            onClick?.(e);
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+            e.preventDefault();
+            onPreviewImage({
+              src,
+              title: baseNameOf(local.path),
+              subtitle: local.path,
+              downloadUrl,
+              onOpenInFiles: inWorkspace && onOpenFile ? () => onOpenFile(local.path, local.line) : undefined,
+            });
+          }}
+        >
+          {children}
+        </a>
+      );
+    }
+  }
+
+  // 2. Local or `file://` non-image file link -> open in the workspace Files pane at line.
+  if (local && onOpenFile) {
+    return (
+      <a
+        {...props}
+        href={href}
+        title={local.line ? `打开 ${local.path} 第 ${local.line} 行` : `打开 ${local.path}`}
+        onClick={(e) => {
+          onClick?.(e);
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+          e.preventDefault();
+          onOpenFile(local.path, local.line);
+        }}
+      >
+        {children}
+      </a>
+    );
+  }
+
+  // 3. Direct `/nodes/...` image link -> open ImageLightbox.
+  if (href && href.startsWith("/nodes/") && isImagePath(href) && onPreviewImage) {
+    const downloadUrl = `${href}${href.includes("?") ? "&" : "?"}download=1`;
+    return (
+      <a
+        {...props}
+        href={href}
+        title="点击预览图片"
+        onClick={(e) => {
+          onClick?.(e);
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+          e.preventDefault();
+          onPreviewImage({
+            src: href,
+            title: baseNameOf(href.split("?", 1)[0] ?? href),
+            downloadUrl,
+          });
+        }}
+      >
+        {children}
+      </a>
+    );
+  }
+
+  // 4. External http(s) links open in a new tab (or OS default browser on Tauri desktop).
+  const isHttp = !!href && /^https?:\/\//i.test(href);
+  return (
+    <a
+      {...props}
+      href={href}
+      target={isHttp ? "_blank" : props.target}
+      rel={isHttp ? "noopener noreferrer" : props.rel}
+      onClick={(e) => {
+        onClick?.(e);
+        if (isHttp && href && isDesktop()) {
+          e.preventDefault();
+          void desktopOpenExternal(href);
+        }
+      }}
+    >
+      {children}
+    </a>
+  );
+}
+
+function MarkdownImage({ node: _node, src, alt, className, ...props }: ComponentProps<"img"> & { node?: unknown }) {
+  const { resolveMediaUrl, onPreviewImage, onOpenFile } = use(MarkdownActionsContext);
+  const local = parseLocalLinkHref(src);
+  const resolvedSrc = local && resolveMediaUrl ? (resolveMediaUrl(local.path) ?? src) : src;
+  const downloadUrl = local && resolveMediaUrl ? (resolveMediaUrl(local.path, { download: true }) ?? undefined) : resolvedSrc;
+  const title = alt || (local ? baseNameOf(local.path) : baseNameOf(resolvedSrc ?? ""));
+  const inWorkspace = !!resolvedSrc && resolvedSrc.includes("/raw?");
+
+  if (!resolvedSrc) return null;
+
+  return (
+    <img
+      {...props}
+      src={resolvedSrc}
+      alt={alt ?? ""}
+      loading="lazy"
+      title="点击放大预览"
+      onClick={() => {
+        onPreviewImage?.({
+          src: resolvedSrc,
+          title,
+          subtitle: local?.path,
+          downloadUrl,
+          onOpenInFiles: inWorkspace && local && onOpenFile ? () => onOpenFile(local.path, local.line) : undefined,
+        });
+      }}
+      className={cn(
+        "my-2 max-h-[380px] max-w-full cursor-zoom-in rounded-lg border border-border/70 bg-card/40 object-contain transition-opacity hover:opacity-95",
+        className,
+      )}
+    />
+  );
+}
+
+const components: Components = { pre: CodeBlock, code: InlineCode, a: MarkdownLink, img: MarkdownImage };
 const REMARK_PLUGINS = [remarkGfm, remarkMath];
 const REHYPE_PLUGINS = [rehypeKatex];
 
@@ -285,7 +547,12 @@ export function splitSettledBlocks(text: string): string[] {
 
 const MarkdownSegment = memo(function MarkdownSegment({ text }: { text: string }) {
   return (
-    <ReactMarkdown components={components} remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS}>
+    <ReactMarkdown
+      components={components}
+      urlTransform={markdownUrlTransform}
+      remarkPlugins={REMARK_PLUGINS}
+      rehypePlugins={REHYPE_PLUGINS}
+    >
       {text}
     </ReactMarkdown>
   );
@@ -298,14 +565,20 @@ export function Markdown({
   streaming = false,
   onOpenFile,
   onRunCommand,
+  resolveMediaUrl,
 }: {
   text: string;
   className?: string;
   streaming?: boolean;
   onOpenFile?: (path: string, line?: number) => void;
   onRunCommand?: (command: string) => void;
+  resolveMediaUrl?: MediaUrlResolver;
 }) {
-  const actions = useMemo(() => ({ onOpenFile, onRunCommand }), [onOpenFile, onRunCommand]);
+  const [preview, setPreview] = useState<ImageLightboxTarget | null>(null);
+  const actions = useMemo(
+    () => ({ onOpenFile, onRunCommand, resolveMediaUrl, onPreviewImage: setPreview }),
+    [onOpenFile, onRunCommand, resolveMediaUrl],
+  );
   const blocks = useMemo(() => (streaming && text.length > 600 ? splitSettledBlocks(text) : null), [streaming, text]);
 
   return (
@@ -313,6 +586,7 @@ export function Markdown({
       <div className={cn("chat-markdown text-foreground", className)}>
         {blocks ? blocks.map((block, i) => <MarkdownSegment key={i} text={block} />) : <MarkdownSegment text={text} />}
       </div>
+      <ImageLightbox target={preview} onClose={() => setPreview(null)} />
     </MarkdownActionsContext>
   );
 }

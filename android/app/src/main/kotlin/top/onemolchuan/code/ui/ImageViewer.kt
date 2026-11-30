@@ -49,14 +49,63 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.onemolchuan.code.net.Hub
+import java.net.URLDecoder
 
 private val IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "ico", "heic", "heif")
 
 /** True when a file path or MIME type represents a bitmap image Android can render natively. */
 fun isImagePathOrMime(path: String, mimeType: String = ""): Boolean {
     if (mimeType.lowercase().startsWith("image/") && !mimeType.lowercase().contains("svg")) return true
-    val ext = path.substringAfterLast('.', "").lowercase()
+    val clean = path.substringBefore('?').substringBefore('#')
+    val ext = clean.substringAfterLast('.', "").lowercase()
     return ext in IMAGE_EXTENSIONS
+}
+
+/** Normalizes a `file://` URL or local path into a clean decoded path string. */
+fun normalizeLocalImagePath(raw: String): String {
+    var body = raw.trim().substringBefore('#').substringBefore('?')
+    if (body.startsWith("file://", ignoreCase = true)) {
+        body = body.replaceFirst(Regex("^file://localhost", RegexOption.IGNORE_CASE), "")
+            .replaceFirst(Regex("^file://", RegexOption.IGNORE_CASE), "")
+        body = runCatching { URLDecoder.decode(body, "UTF-8") }.getOrDefault(body)
+        if (Regex("^/[A-Za-z]:[\\\\/]").containsMatchIn(body)) {
+            body = body.substring(1)
+        }
+    }
+    return body
+}
+
+/** Loads image bytes from data URI, http(s), /nodes/..., workspace /raw, or outside-workspace /media. */
+suspend fun fetchImageBytesForSource(
+    src: String,
+    hub: Hub?,
+    nodeId: String?,
+    workspace: String?,
+): ByteArray? = when {
+    src.startsWith("data:image/", ignoreCase = true) && src.contains(",") -> {
+        val b64 = src.substringAfter(",")
+        withContext(Dispatchers.Default) { Base64.decode(b64, Base64.DEFAULT) }
+    }
+    src.startsWith("http://", ignoreCase = true) ||
+        src.startsWith("https://", ignoreCase = true) ||
+        src.startsWith("/nodes/") -> {
+        hub?.fetchUrlBytes(src)
+    }
+    hub != null && !nodeId.isNullOrBlank() -> {
+        val cleanPath = normalizeLocalImagePath(src)
+        val isAbs = cleanPath.startsWith("/") || cleanPath.startsWith("~/") || Regex("^[A-Za-z]:[\\\\/]").containsMatchIn(cleanPath)
+        if (!workspace.isNullOrBlank()) {
+            runCatching { hub.fetchRawFileBytes(nodeId, workspace, cleanPath.removePrefix("./")) }
+                .getOrElse { err ->
+                    if (isAbs) hub.fetchMediaFileBytes(nodeId, cleanPath) else throw err
+                }
+        } else if (isAbs) {
+            hub.fetchMediaFileBytes(nodeId, cleanPath)
+        } else {
+            null
+        }
+    }
+    else -> null
 }
 
 /**
@@ -203,22 +252,7 @@ fun MarkdownImageCard(
         errorText = null
         bitmap = null
         try {
-            val bytes: ByteArray? = when {
-                src.startsWith("data:image/", ignoreCase = true) && src.contains(",") -> {
-                    val b64 = src.substringAfter(",")
-                    withContext(Dispatchers.Default) { Base64.decode(b64, Base64.DEFAULT) }
-                }
-                src.startsWith("http://", ignoreCase = true) ||
-                    src.startsWith("https://", ignoreCase = true) ||
-                    src.startsWith("/nodes/") -> {
-                    hub?.fetchUrlBytes(src)
-                }
-                hub != null && !nodeId.isNullOrBlank() && !workspace.isNullOrBlank() -> {
-                    val cleanPath = src.removePrefix("file://").removePrefix("./")
-                    hub.fetchRawFileBytes(nodeId, workspace, cleanPath)
-                }
-                else -> null
-            }
+            val bytes = fetchImageBytesForSource(src, hub, nodeId, workspace)
             if (bytes != null && bytes.isNotEmpty()) {
                 val decoded = withContext(Dispatchers.Default) { decodeSampledBitmap(bytes, 2048) }
                 if (decoded != null) bitmap = decoded else errorText = "无法解码图片"
@@ -317,5 +351,77 @@ fun MarkdownImageCard(
             bitmap = bitmap!!,
             onDismiss = { fullscreen = false },
         )
+    }
+}
+
+/** Modal lightbox that loads an image source on demand (used when tapping a `file://` image link in Markdown). */
+@Composable
+fun RemoteImagePreviewDialog(
+    src: String,
+    hub: Hub?,
+    nodeId: String?,
+    workspace: String?,
+    onDismiss: () -> Unit,
+) {
+    val title = remember(src) { normalizeLocalImagePath(src).replace('\\', '/').substringAfterLast('/').ifBlank { "图片预览" } }
+    var bitmap by remember(src) { mutableStateOf<ImageBitmap?>(null) }
+    var errorText by remember(src) { mutableStateOf<String?>(null) }
+    var loading by remember(src) { mutableStateOf(true) }
+
+    LaunchedEffect(src, nodeId, workspace) {
+        loading = true
+        errorText = null
+        bitmap = null
+        try {
+            val bytes = fetchImageBytesForSource(src, hub, nodeId, workspace)
+            if (bytes != null && bytes.isNotEmpty()) {
+                val decoded = withContext(Dispatchers.Default) { decodeSampledBitmap(bytes, 2048) }
+                if (decoded != null) bitmap = decoded else errorText = "无法解码图片"
+            } else {
+                errorText = "无法加载图片"
+            }
+        } catch (e: Exception) {
+            errorText = reason(e)
+        } finally {
+            loading = false
+        }
+    }
+
+    if (bitmap != null) {
+        FullscreenImageDialog(title = title, bitmap = bitmap!!, onDismiss = onDismiss)
+        return
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.9f))
+                .clickable(onClick = onDismiss),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (loading) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
+                    Text("正在加载 $title…", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                }
+            } else {
+                Column(
+                    Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("无法预览图片", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        errorText ?: normalizeLocalImagePath(src),
+                        color = Color.White.copy(alpha = 0.72f),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        }
     }
 }

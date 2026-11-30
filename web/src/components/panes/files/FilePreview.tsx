@@ -11,7 +11,7 @@ import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
 import { Markdown } from "~/components/Markdown";
 import { PaneEmpty } from "~/components/panes/PaneEmpty";
-import { baseName, download, rawUrl } from "~/components/panes/files/files";
+import { baseName, download, rawUrl, resolveNodeMediaUrl } from "~/components/panes/files/files";
 import { Dialog, DialogPopup } from "~/components/ui/dialog";
 import { Skeleton } from "~/components/ui/skeleton";
 import { isMarkdown, langOf } from "~/lib/fileIcon";
@@ -87,7 +87,11 @@ export function FilePreview(props: {
       <div className="relative min-h-0 flex-1">
         {isMarkdown(path) && !props.source && props.line === undefined ? (
           <div className="pane-scroll h-full overflow-auto">
-            <Markdown text={file.text} className="mx-auto max-w-[720px] px-4 py-4" />
+            <Markdown
+              text={file.text}
+              resolveMediaUrl={(p, opts) => resolveNodeMediaUrl(nodeId, workspace, p, opts)}
+              className="mx-auto max-w-[720px] px-4 py-4"
+            />
           </div>
         ) : (
           <CodePreview key={path} path={path} text={file.text} line={props.line} lineNonce={props.lineNonce} />

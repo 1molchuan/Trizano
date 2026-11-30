@@ -47,6 +47,7 @@ export function Timeline(props: {
   onRewind?: (toTurn: number) => void;
   onOpenFile?: (path: string, line?: number) => void;
   onRunCommand?: (command: string) => void;
+  resolveMediaUrl?: TimelineCtx["resolveMediaUrl"];
   highlightedItemId?: string;
   scrollTarget?: { itemId: string; nonce: number };
   onAddAnnotation?: (itemId: string, quote: string, note: string) => void;
@@ -62,6 +63,7 @@ export function Timeline(props: {
     onRewind,
     onOpenFile,
     onRunCommand,
+    resolveMediaUrl,
     highlightedItemId,
     scrollTarget,
     onAddAnnotation,
@@ -98,10 +100,11 @@ export function Timeline(props: {
       onRewind,
       onOpenFile,
       onRunCommand,
+      resolveMediaUrl,
       byId: new Map(items?.map((it) => [it.id, it])),
       runnablePlan,
     }),
-    [nodeId, session, onAnswer, onHandoff, onFork, onRewind, onOpenFile, onRunCommand, items, runnablePlan],
+    [nodeId, session, onAnswer, onHandoff, onFork, onRewind, onOpenFile, onRunCommand, resolveMediaUrl, items, runnablePlan],
   );
 
   const jumpToItem = useCallback((itemId: string, turnIdx?: number): boolean => {

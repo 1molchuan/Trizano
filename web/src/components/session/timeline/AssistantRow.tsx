@@ -24,7 +24,7 @@ export function AssistantRow({
   highlighted?: boolean;
   time: Timestamp | undefined;
 }) {
-  const { onOpenFile, onRunCommand } = useTimelineCtx();
+  const { onOpenFile, onRunCommand, resolveMediaUrl } = useTimelineCtx();
   return (
     <div
       tabIndex={-1}
@@ -41,6 +41,7 @@ export function AssistantRow({
         streaming={streaming}
         onOpenFile={onOpenFile}
         onRunCommand={onRunCommand}
+        resolveMediaUrl={resolveMediaUrl}
         className={cn(streaming && "*:transition-opacity *:duration-600 *:starting:opacity-0")}
       />
       {final && !streaming && (
