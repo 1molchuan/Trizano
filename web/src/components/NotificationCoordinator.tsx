@@ -6,14 +6,31 @@ import { useEffect, useRef } from "react";
 
 import { SessionState, type Session } from "@molchuan/proto/node/v1/session";
 
-import { desktopNotify, desktopSetBadge, isDesktop } from "~/lib/desktop";
-import { deliveryOf, noticeOf, noticeText, playSound, takeInterrupted, unlockSound, type NoticeKind } from "~/lib/notifications";
-import { getSetting } from "~/lib/settings";
+import {
+  desktopNotificationPermission,
+  desktopNotify,
+  desktopRequestNotificationPermission,
+  desktopSetBadge,
+  isDesktop,
+} from "~/lib/desktop";
+import {
+  deliveryOf,
+  noticeBody,
+  noticeOf,
+  noticeText,
+  playSound,
+  takeInterrupted,
+  unlockSound,
+  webNotificationPermission,
+  type NoticeKind,
+} from "~/lib/notifications";
+import { getSetting, onSettingsChange } from "~/lib/settings";
 import { sessionIdOf, timelineKey, useAppStore } from "~/state/store";
 import { toast, type ToastTone } from "~/state/toast";
 
 const TONE: Record<NoticeKind, ToastTone> = { input: "warning", completed: "success", failed: "error" };
 const TITLE = "Trizano";
+const WEB_PERMISSION_PROMPT_KEY = "molchuan:notify-permission-prompted";
 
 /**
  * Tells the person when a session on any machine finishes, fails or waits
@@ -26,6 +43,8 @@ export function NotificationCoordinator() {
   const viewing = params.node && params.session ? timelineKey(params.node, `sessions/${params.session}`) : undefined;
   const latest = useRef({ navigate, viewing });
   const shown = useRef(new Map<string, Notification>());
+  const desktopPerm = useRef<NotificationPermission>("granted");
+
   useEffect(() => {
     latest.current = { navigate, viewing };
     if (!viewing) return;
@@ -33,13 +52,67 @@ export function NotificationCoordinator() {
     shown.current.delete(viewing);
   });
 
+  // Sync native desktop notification permission and request once when enabled;
+  // on Web, offer a one-time non-intrusive toast to grant browser notification permission.
+  useEffect(() => {
+    const mode = getSetting("notifications");
+    const wantsSystem = mode === "system" || mode === "both";
+    if (isDesktop()) {
+      unlockSound();
+      const syncDesktopPermission = () => {
+        const currentMode = getSetting("notifications");
+        const wants = currentMode === "system" || currentMode === "both";
+        void desktopNotificationPermission()
+          .then(async (perm) => {
+            desktopPerm.current = perm;
+            if (wants && perm === "default") {
+              desktopPerm.current = await desktopRequestNotificationPermission();
+            }
+          })
+          .catch(() => {});
+      };
+      syncDesktopPermission();
+      return onSettingsChange(syncDesktopPermission);
+    }
+    if (!wantsSystem || webNotificationPermission() !== "default") return;
+    if (typeof sessionStorage !== "undefined" && sessionStorage.getItem(WEB_PERMISSION_PROMPT_KEY)) return;
+    if (typeof sessionStorage !== "undefined") sessionStorage.setItem(WEB_PERMISSION_PROMPT_KEY, "1");
+    toast("开启浏览器系统通知", "后台时可及时收到权限确认和对话完成提醒。", {
+      tone: "info",
+      duration: 10_000,
+      action: {
+        label: "开启通知",
+        run: () => {
+          void Notification.requestPermission().then((perm) => {
+            if (perm === "granted") toast("已开启系统通知", undefined, { tone: "success" });
+            else if (perm === "denied") toast("浏览器已拒绝通知权限", "可在浏览器地址栏网站权限中重新开启。", { tone: "warning" });
+          });
+        },
+      },
+    });
+  }, []);
+
+  // Dismiss any visible browser notification for the active session once the window regains focus.
+  useEffect(() => {
+    const onFocus = () => {
+      const key = latest.current.viewing;
+      if (!key) return;
+      shown.current.get(key)?.close();
+      shown.current.delete(key);
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, []);
+
   useEffect(() => {
     const present = (nodeId: string, session: Session, kind: NoticeKind) => {
       const { nodes, timelines } = useAppStore.getState();
       const data = nodes[nodeId]!;
       const key = timelineKey(nodeId, session.name);
-      const title = noticeText(kind, session, timelines[key]?.items);
-      const body = kind === "failed" ? session.error : `${data.node.title} / ${data.workspaces[session.workspace]?.title ?? session.workspace}`;
+      const items = timelines[key]?.items;
+      const location = `${data.node.title} / ${data.workspaces[session.workspace]?.title ?? session.workspace}`;
+      const title = noticeText(kind, session, items);
+      const body = noticeBody(kind, session, items, location);
       const open = () =>
         void latest.current.navigate({ to: "/s/$node/$session", params: { node: nodeId, session: sessionIdOf(session.name) } });
       const desktop = isDesktop();
@@ -49,21 +122,28 @@ export function NotificationCoordinator() {
         onScreen: latest.current.viewing === key,
         mode: getSetting("notifications"),
         inApp: getSetting("inAppNotifications"),
-        permission: desktop ? "granted" : typeof Notification === "undefined" ? "denied" : Notification.permission,
+        permission: desktop ? desktopPerm.current : webNotificationPermission(),
       });
       if (to.sound) playSound(kind);
       if (to.toast) toast(title, body, { tone: TONE[kind], action: { label: "打开", run: open } });
       if (to.system) {
         if (desktop) {
-          void desktopNotify(title, body, key);
+          void desktopNotify(title, body, key).catch((err) => {
+            console.warn("desktop notification failed:", err);
+          });
         } else {
           shown.current.get(key)?.close();
-          const n = new Notification(title, { body, tag: key, icon: "/favicon.svg" });
-          n.onclick = () => {
-            window.focus();
-            open();
-          };
-          shown.current.set(key, n);
+          try {
+            const n = new Notification(title, { body, tag: key, icon: "/favicon.svg" });
+            n.onclick = () => {
+              window.focus();
+              open();
+              n.close();
+            };
+            shown.current.set(key, n);
+          } catch (err) {
+            console.warn("browser notification failed:", err);
+          }
         }
       }
     };
@@ -77,9 +157,14 @@ export function NotificationCoordinator() {
         for (const session of Object.values(data.sessions)) {
           const old = before.sessions[session.name];
           if (old === session) continue;
+          const key = timelineKey(nodeId, session.name);
+          if (old?.attention && !session.attention) {
+            shown.current.get(key)?.close();
+            shown.current.delete(key);
+          }
           const kind = noticeOf(old, session);
           const stopped =
-            old?.state === SessionState.RUNNING && session.state !== SessionState.RUNNING && takeInterrupted(timelineKey(nodeId, session.name));
+            old?.state === SessionState.RUNNING && session.state !== SessionState.RUNNING && takeInterrupted(key);
           if (kind && !(stopped && kind === "completed")) present(nodeId, session, kind);
         }
       }

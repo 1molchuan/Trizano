@@ -18,13 +18,42 @@ export function noticeOf(prev: Session | undefined, next: Session): NoticeKind |
   return null;
 }
 
-/** The notice's headline; a question is told from an approval once the timeline is loaded. */
+/** The notice's headline; tells questions, plans and tool approvals apart once the timeline is loaded. */
 export function noticeText(kind: NoticeKind, session: Session, items: Item[] | undefined): string {
   if (kind === "completed") return `${session.title} 已完成`;
   if (kind === "failed") return `${session.title} 失败了`;
-  const prompt = items?.findLast((it) => it.body.case === "prompt" && it.body.value.state === PromptState.PENDING)?.body;
-  const question = prompt?.case === "prompt" && prompt.value.kind === PromptKind.QUESTION;
-  return question ? `${session.title} 有问题要问你` : `${session.title} 等待你的确认`;
+  const prompt = pendingPromptOf(items);
+  if (prompt?.kind === PromptKind.QUESTION) return `${session.title} 有问题要问你`;
+  if (prompt?.kind === PromptKind.PLAN) return `${session.title} 提出了计划，等你确认`;
+  return `${session.title} 需要权限确认`;
+}
+
+/** Detail line for a notification: includes the pending prompt title or failure message when present. */
+export function noticeBody(kind: NoticeKind, session: Session, items: Item[] | undefined, location: string): string {
+  if (kind === "failed") return session.error || location;
+  if (kind === "input") {
+    const prompt = pendingPromptOf(items);
+    const detail =
+      prompt?.kind === PromptKind.QUESTION
+        ? prompt.questions[0]?.question || prompt.title
+        : prompt?.title;
+    if (detail) return `${detail} · ${location}`;
+  }
+  return location;
+}
+
+function pendingPromptOf(items: Item[] | undefined) {
+  const body = items?.findLast((it) => it.body.case === "prompt" && it.body.value.state === PromptState.PENDING)?.body;
+  return body?.case === "prompt" ? body.value : undefined;
+}
+
+export function supportsSystemNotifications(desktop: boolean): boolean {
+  return desktop || (typeof window !== "undefined" && window.isSecureContext && "Notification" in window);
+}
+
+export function webNotificationPermission(): NotificationPermission {
+  if (typeof window === "undefined" || !window.isSecureContext || typeof Notification === "undefined") return "denied";
+  return Notification.permission;
 }
 
 export interface DeliveryContext {
@@ -68,19 +97,18 @@ export function takeInterrupted(key: string): boolean {
 
 let audio: AudioContext | undefined;
 
-/** Called from a gesture: browsers let a page play sound only after one. */
+/** Called from a gesture (or on desktop mount): browsers let a page play sound only after one. */
 export function unlockSound() {
+  if (typeof AudioContext === "undefined") return;
   audio ??= new AudioContext();
-  void audio.resume();
+  void audio.resume().catch(() => {});
 }
 
 // Finished work rises 880 → 1320 Hz; a question or a failure knocks twice at 660 Hz.
 const TONES: Record<NoticeKind, number[]> = { completed: [880, 1320], input: [660, 0, 660], failed: [660, 0, 660] };
 const TONE_S = 0.12;
 
-export function playSound(kind: NoticeKind) {
-  const ctx = audio;
-  if (ctx?.state !== "running") return;
+function scheduleTone(ctx: AudioContext, kind: NoticeKind) {
   TONES[kind].forEach((hz, i) => {
     if (hz === 0) return;
     const at = ctx.currentTime + i * TONE_S;
@@ -93,4 +121,22 @@ export function playSound(kind: NoticeKind) {
     osc.start(at);
     osc.stop(at + TONE_S);
   });
+}
+
+export function playSound(kind: NoticeKind) {
+  if (typeof AudioContext === "undefined") return;
+  audio ??= new AudioContext();
+  const ctx = audio;
+  if (ctx.state === "running") {
+    scheduleTone(ctx, kind);
+    return;
+  }
+  if (ctx.state === "suspended") {
+    void ctx
+      .resume()
+      .then(() => {
+        if (ctx.state === "running") scheduleTone(ctx, kind);
+      })
+      .catch(() => {});
+  }
 }

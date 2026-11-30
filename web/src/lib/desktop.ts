@@ -217,6 +217,18 @@ export async function desktopNotify(title: string, body: string, tag?: string): 
   await desktopRequest("/_desktop/notify", { body: { title, body, tag: tag ?? null } });
 }
 
+export async function desktopNotificationPermission(): Promise<NotificationPermission> {
+  const res = await desktopRequest<{ permission: NotificationPermission }>("/_desktop/notify/permission");
+  return res.permission;
+}
+
+export async function desktopRequestNotificationPermission(): Promise<NotificationPermission> {
+  const res = await desktopRequest<{ permission: NotificationPermission }>("/_desktop/notify/request-permission", {
+    method: "POST",
+  });
+  return res.permission;
+}
+
 export async function desktopFocusWindow(): Promise<void> {
   await desktopRequest("/_desktop/focus", { method: "POST" });
 }

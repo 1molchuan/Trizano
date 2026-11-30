@@ -1,3 +1,19 @@
+import { BellRingIcon } from "lucide-react";
+import { useEffect, useState } from "react";
+
+import { Button } from "~/components/ui/button";
+import {
+  desktopNotificationPermission,
+  desktopNotify,
+  desktopRequestNotificationPermission,
+  isDesktop,
+} from "~/lib/desktop";
+import {
+  playSound,
+  supportsSystemNotifications,
+  unlockSound,
+  webNotificationPermission,
+} from "~/lib/notifications";
 import { useSetting, setSetting, type DeviceSettings } from "~/lib/settings";
 import { toast } from "~/state/toast";
 
@@ -94,21 +110,88 @@ export function GeneralSettings() {
 }
 
 /**
- * System notifications need the browser's permission, asked in the click that
- * chose them, a secure page, and a browser that has them: iOS Safari has none
- * outside an app added to the home screen.
+ * System notifications use the native Tauri notification plugin on Desktop,
+ * or the browser Notification API on HTTPS Web pages (iOS Safari only has
+ * them once added to the home screen).
  */
 function NotificationsRow() {
   const value = useSetting("notifications");
-  const secure = window.isSecureContext;
-  const supported = secure && "Notification" in window;
+  const desktop = isDesktop();
+  const secure = desktop || window.isSecureContext;
+  const supported = supportsSystemNotifications(desktop);
+  const [permission, setPermission] = useState<NotificationPermission>(() =>
+    desktop ? "granted" : webNotificationPermission(),
+  );
+  const wantsSystem = value === "system" || value === "both";
+  const wantsSound = value === "sound" || value === "both";
+
+  useEffect(() => {
+    if (!desktop) {
+      setPermission(webNotificationPermission());
+      return;
+    }
+    let alive = true;
+    void desktopNotificationPermission()
+      .then((p) => {
+        if (alive) setPermission(p);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [desktop]);
+
+  const requestPermission = async (): Promise<NotificationPermission> => {
+    const next = desktop ? await desktopRequestNotificationPermission() : await Notification.requestPermission();
+    setPermission(next);
+    return next;
+  };
 
   const choose = async (next: DeviceSettings["notifications"]) => {
     setSetting("notifications", next);
+    if (next === "sound" || next === "both") unlockSound();
     if (!NOTIFY.find((o) => o.value === next)!.system) return;
-    if ((await Notification.requestPermission()) === "granted") return;
-    toast("浏览器拒绝了通知权限", undefined, { tone: "warning" });
-    setSetting("notifications", "off");
+    const perm = await requestPermission();
+    if (perm === "granted") return;
+    toast(
+      desktop ? "系统未允许 Trizano 发送通知" : "浏览器拒绝了通知权限",
+      desktop ? "请在系统通知设置中允许 Trizano 发送通知。" : "可在浏览器地址栏网站权限中重新开启；提示音仍可正常使用。",
+      { tone: "warning" },
+    );
+    setSetting("notifications", next === "both" ? "sound" : "off");
+  };
+
+  const sendTest = async () => {
+    if (wantsSound) {
+      unlockSound();
+      playSound("completed");
+    }
+    if (wantsSystem && supported) {
+      let perm = permission;
+      if (perm === "default") perm = await requestPermission();
+      if (perm !== "granted") {
+        toast(desktop ? "系统未允许通知权限" : "尚未授予浏览器通知权限", undefined, { tone: "warning" });
+        return;
+      }
+      if (desktop) {
+        try {
+          await desktopNotify("Trizano 测试通知", "权限审批和对话完成提醒已就绪。", "test");
+          toast("已发送系统测试通知", undefined, { tone: "success" });
+        } catch (err) {
+          toast("发送桌面通知失败", err instanceof Error ? err.message : String(err), { tone: "error" });
+        }
+      } else {
+        new Notification("Trizano 测试通知", {
+          body: "权限审批和对话完成提醒已就绪。",
+          tag: "molchuan-test",
+          icon: "/favicon.svg",
+        });
+        toast("已发送浏览器测试通知", undefined, { tone: "success" });
+      }
+      return;
+    }
+    if (wantsSound) toast("已播放测试提示音", undefined, { tone: "success" });
+    else toast("当前环境不支持系统通知", undefined, { tone: "warning" });
   };
 
   return (
@@ -117,20 +200,50 @@ function NotificationsRow() {
       title="会话通知"
       description={
         <>
-          会话完成、失败或等你确认时，在窗口不在前台时发系统通知或放提示音。
-          {!secure
+          会话需要权限确认、完成或失败时，窗口不在前台时发系统通知或放提示音。
+          {!desktop && !secure
             ? "当前页面不是 HTTPS，浏览器不允许系统通知；提示音和应用内提示不受影响。"
-            : !supported && "这个浏览器没有系统通知（iOS 上要先添加到主屏幕）；提示音和应用内提示不受影响。"}
+            : !supported
+              ? "这个浏览器没有系统通知（iOS 上要先添加到主屏幕）；提示音和应用内提示不受影响。"
+              : wantsSystem && permission === "default"
+                ? "尚未授予系统通知权限，点右侧按钮立即授权。"
+                : wantsSystem && permission === "denied"
+                  ? desktop
+                    ? "系统已关闭 Trizano 的通知权限，请在系统设置中重新允许。"
+                    : "浏览器已拒绝通知权限，请在浏览器地址栏网站权限中重新允许。"
+                  : null}
         </>
       }
       setting="notifications"
       control={
-        <ChoiceSelect
-          value={value}
-          onValueChange={(v) => void choose(v)}
-          options={NOTIFY.map((o) => ({ value: o.value, label: o.label, disabled: o.system && !supported }))}
-          aria-label="会话通知"
-        />
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {wantsSystem && supported && permission === "default" && (
+            <Button
+              variant="outline"
+              size="xs"
+              onClick={() =>
+                void requestPermission().then((perm) => {
+                  if (perm === "granted") toast("已开启系统通知", undefined, { tone: "success" });
+                  else toast(desktop ? "系统未允许通知权限" : "浏览器拒绝了通知权限", undefined, { tone: "warning" });
+                })
+              }
+            >
+              授权通知
+            </Button>
+          )}
+          {value !== "off" && (
+            <Button variant="ghost" size="xs" onClick={() => void sendTest()}>
+              <BellRingIcon className="size-3.5" />
+              测试
+            </Button>
+          )}
+          <ChoiceSelect
+            value={value}
+            onValueChange={(v) => void choose(v)}
+            options={NOTIFY.map((o) => ({ value: o.value, label: o.label, disabled: o.system && !supported }))}
+            aria-label="会话通知"
+          />
+        </div>
       }
     />
   );

@@ -37,7 +37,7 @@ export interface DeviceSettings {
 }
 
 export const DEFAULT_SETTINGS: DeviceSettings = {
-  notifications: "off",
+  notifications: "both",
   inAppNotifications: true,
   sessionSort: "activity",
   runningShelf: true,

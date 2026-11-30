@@ -12,7 +12,7 @@ use rand::RngCore;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
-use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_notification::{NotificationExt, PermissionState};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::crypto::DeviceKey;
@@ -76,14 +76,45 @@ impl NativeHooks for TauriNativeHooks {
         }
     }
 
-    fn notify(&self, title: &str, body: &str) {
-        let _ = self
-            .app
-            .notification()
+    fn notify(&self, title: &str, body: &str) -> Result<(), String> {
+        let notif = self.app.notification();
+        if let Ok(state) = notif.permission_state() {
+            match state {
+                PermissionState::Denied => {
+                    return Err("系统已关闭 Trizano 的通知权限，请在系统设置中允许通知".to_string());
+                }
+                PermissionState::Prompt | PermissionState::PromptWithRationale => {
+                    if let Ok(PermissionState::Denied) = notif.request_permission() {
+                        return Err("系统已拒绝通知权限".to_string());
+                    }
+                }
+                PermissionState::Granted => {}
+            }
+        }
+        notif
             .builder()
             .title(title)
             .body(body)
-            .show();
+            .show()
+            .map_err(|e| format!("发送系统通知失败：{e}"))
+    }
+
+    fn notification_permission(&self) -> Result<String, String> {
+        let state = self
+            .app
+            .notification()
+            .permission_state()
+            .map_err(|e| format!("读取通知权限失败：{e}"))?;
+        Ok(permission_state_str(state).to_string())
+    }
+
+    fn request_notification_permission(&self) -> Result<String, String> {
+        let state = self
+            .app
+            .notification()
+            .request_permission()
+            .map_err(|e| format!("请求通知权限失败：{e}"))?;
+        Ok(permission_state_str(state).to_string())
     }
 
     fn focus_window(&self) {
@@ -113,6 +144,14 @@ impl NativeHooks for TauriNativeHooks {
                 }
             }
         }
+    }
+}
+
+fn permission_state_str(state: PermissionState) -> &'static str {
+    match state {
+        PermissionState::Granted => "granted",
+        PermissionState::Denied => "denied",
+        PermissionState::Prompt | PermissionState::PromptWithRationale => "default",
     }
 }
 

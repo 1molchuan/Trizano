@@ -39,7 +39,9 @@ struct WebAssets;
 pub trait NativeHooks: Send + Sync {
     fn open_external(&self, url: &str) -> Result<(), String>;
     fn set_badge(&self, waiting: u32, running: u32);
-    fn notify(&self, title: &str, body: &str);
+    fn notify(&self, title: &str, body: &str) -> Result<(), String>;
+    fn notification_permission(&self) -> Result<String, String>;
+    fn request_notification_permission(&self) -> Result<String, String>;
     fn focus_window(&self);
     fn start_dragging(&self);
     fn sync_tray_web_url(&self, web_url: Option<String>);
@@ -108,6 +110,11 @@ pub async fn start(rt: DesktopRuntime) -> Result<u16, String> {
         .route("/_desktop/open-external", post(api_open_external))
         .route("/_desktop/badge", post(api_set_badge))
         .route("/_desktop/notify", post(api_notify))
+        .route("/_desktop/notify/permission", get(api_notify_permission))
+        .route(
+            "/_desktop/notify/request-permission",
+            post(api_notify_request_permission),
+        )
         .route("/_desktop/focus", post(api_focus))
         .route("/_desktop/drag", post(api_drag))
         .fallback(any(dispatch))
@@ -451,9 +458,45 @@ async fn api_notify(
         return r;
     }
     if let Some(ref hooks) = state.rt.native {
-        hooks.notify(&body.title, &body.body);
+        if let Err(e) = hooks.notify(&body.title, &body.body) {
+            return json_err(StatusCode::INTERNAL_SERVER_ERROR, e);
+        }
     }
     Json(serde_json::json!({ "ok": true })).into_response()
+}
+
+async fn api_notify_permission(
+    State(state): State<ProxyState>,
+    headers: axum::http::HeaderMap,
+) -> Response {
+    if let Err(r) = check_secret(&state, &headers) {
+        return r;
+    }
+    let permission = match state.rt.native {
+        Some(ref hooks) => match hooks.notification_permission() {
+            Ok(p) => p,
+            Err(e) => return json_err(StatusCode::INTERNAL_SERVER_ERROR, e),
+        },
+        None => "granted".to_string(),
+    };
+    Json(serde_json::json!({ "permission": permission })).into_response()
+}
+
+async fn api_notify_request_permission(
+    State(state): State<ProxyState>,
+    headers: axum::http::HeaderMap,
+) -> Response {
+    if let Err(r) = check_secret(&state, &headers) {
+        return r;
+    }
+    let permission = match state.rt.native {
+        Some(ref hooks) => match hooks.request_notification_permission() {
+            Ok(p) => p,
+            Err(e) => return json_err(StatusCode::INTERNAL_SERVER_ERROR, e),
+        },
+        None => "granted".to_string(),
+    };
+    Json(serde_json::json!({ "permission": permission })).into_response()
 }
 
 async fn api_focus(
@@ -859,6 +902,49 @@ mod tests {
         let sign_json: serde_json::Value =
             serde_json::from_slice(&sign_resp.bytes().await.unwrap()).unwrap();
         assert!(!sign_json["signatureB64"].as_str().unwrap().is_empty());
+
+        // 5. Notification permission and notify endpoints respond cleanly when authorized.
+        let perm_resp = client
+            .get(format!(
+                "http://127.0.0.1:{proxy_port}/_desktop/notify/permission"
+            ))
+            .header(DESKTOP_SECRET_HEADER, "test-secret-123")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(perm_resp.status(), 200);
+        let perm_json: serde_json::Value =
+            serde_json::from_slice(&perm_resp.bytes().await.unwrap()).unwrap();
+        assert_eq!(perm_json["permission"], "granted");
+
+        let req_perm_resp = client
+            .post(format!(
+                "http://127.0.0.1:{proxy_port}/_desktop/notify/request-permission"
+            ))
+            .header(DESKTOP_SECRET_HEADER, "test-secret-123")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(req_perm_resp.status(), 200);
+        let req_perm_json: serde_json::Value =
+            serde_json::from_slice(&req_perm_resp.bytes().await.unwrap()).unwrap();
+        assert_eq!(req_perm_json["permission"], "granted");
+
+        let notify_resp = client
+            .post(format!("http://127.0.0.1:{proxy_port}/_desktop/notify"))
+            .header(DESKTOP_SECRET_HEADER, "test-secret-123")
+            .header(CONTENT_TYPE, "application/json")
+            .body(
+                serde_json::to_vec(&serde_json::json!({
+                    "title": "Test",
+                    "body": "Notification body",
+                }))
+                .unwrap(),
+            )
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(notify_resp.status(), 200);
 
         let _ = std::fs::remove_dir_all(&dir);
     }
