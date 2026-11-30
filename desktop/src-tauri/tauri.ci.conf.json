@@ -1,0 +1,11 @@
+{
+  "build": {
+    "beforeBuildCommand": ""
+  },
+  "bundle": {
+    "externalBin": [
+      "binaries/molchuan",
+      "binaries/molchuan-node"
+    ]
+  }
+}

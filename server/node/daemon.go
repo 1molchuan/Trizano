@@ -13,10 +13,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"golang.org/x/net/http2"
+
+	"github.com/1molchuan/1molchuan-code/server/internal/sysproc"
 )
 
 // Layout is where a node keeps its files.
@@ -56,11 +57,12 @@ func Serve(ctx context.Context, layout Layout) error {
 		return err
 	}
 	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return ErrRunning
-		}
+	locked, err := sysproc.LockExclusive(lock)
+	if err != nil {
 		return err
+	}
+	if !locked {
+		return ErrRunning
 	}
 	if err := writePID(lock); err != nil {
 		return err
@@ -191,7 +193,7 @@ func startDaemon(layout Layout) error {
 	defer logFile.Close()
 	cmd := exec.Command(exe, "serve", "--root", layout.Root)
 	cmd.Stdout, cmd.Stderr = logFile, logFile
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	sysproc.SetDetached(cmd)
 	if err := cmd.Start(); err != nil {
 		return err
 	}

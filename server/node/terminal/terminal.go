@@ -4,7 +4,6 @@ package terminal
 import (
 	"bytes"
 	"cmp"
-	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -14,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -23,6 +21,7 @@ import (
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/internal/ids"
+	"github.com/1molchuan/1molchuan-code/server/internal/sysproc"
 	"github.com/1molchuan/1molchuan-code/server/node/store"
 )
 
@@ -605,15 +604,14 @@ func (m *Manager) Kill(name string) error {
 func (t *Terminal) hangUp() {
 	// The shell leads its own process group, which its jobs share unless
 	// they made their own.
-	pgid := -t.cmd.Process.Pid
-	if err := syscall.Kill(pgid, syscall.SIGHUP); errors.Is(err, syscall.ESRCH) {
+	if sysproc.HangUpGroup(t.cmd) {
 		<-t.done
 		return
 	}
 	select {
 	case <-t.done:
 	case <-time.After(killGrace):
-		syscall.Kill(pgid, syscall.SIGKILL)
+		sysproc.KillGroup(t.cmd)
 		<-t.done
 	}
 }

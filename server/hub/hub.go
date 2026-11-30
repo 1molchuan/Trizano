@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"syscall"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -28,6 +27,7 @@ import (
 	"github.com/1molchuan/1molchuan-code/server/hub/store"
 	"github.com/1molchuan/1molchuan-code/server/hub/webui"
 	"github.com/1molchuan/1molchuan-code/server/internal/eventlog"
+	"github.com/1molchuan/1molchuan-code/server/internal/sysproc"
 )
 
 const (
@@ -74,7 +74,12 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	locked, err := sysproc.LockExclusive(lock)
+	if err != nil {
+		lock.Close()
+		return nil, err
+	}
+	if !locked {
 		lock.Close()
 		return nil, fmt.Errorf("another hub uses %s", cfg.DataDir)
 	}

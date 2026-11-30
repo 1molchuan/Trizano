@@ -7,10 +7,10 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/1molchuan/1molchuan-code/server/internal/buildid"
+	"github.com/1molchuan/1molchuan-code/server/internal/sysproc"
 )
 
 // Link is a byte stream to a node daemon, attached by a program of a known build.
@@ -71,7 +71,7 @@ func attachCommand(name string, args ...string) (net.Conn, error) {
 	cmd.Stdin, cmd.Stdout = stdinR, stdoutW
 	stderr := &strings.Builder{}
 	cmd.Stderr = stderr
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	sysproc.SetProcessGroup(cmd)
 	err = cmd.Start()
 	stdinR.Close()
 	stdoutW.Close()
@@ -127,7 +127,7 @@ func (c *stdioConn) explain(err error) error {
 func (c *stdioConn) Close() error {
 	c.w.Close()
 	c.r.Close()
-	syscall.Kill(-c.cmd.Process.Pid, syscall.SIGTERM)
+	sysproc.TerminateGroup(c.cmd)
 	<-c.exited
 	return nil
 }

@@ -13,8 +13,9 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
+
+	"github.com/1molchuan/1molchuan-code/server/internal/sysproc"
 )
 
 const (
@@ -72,7 +73,7 @@ func StartWithEnv(dir string, extraEnv []string, name string, args ...string) (*
 		}
 		cmd.Env = append(env, add...)
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	sysproc.SetProcessGroup(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -155,7 +156,7 @@ func (p *Process) Close() error {
 	select {
 	case <-p.exited:
 	case <-time.After(closeTimeout):
-		syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+		sysproc.KillGroup(p.cmd)
 		<-p.exited
 	}
 	return nil

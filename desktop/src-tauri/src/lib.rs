@@ -3,6 +3,7 @@ mod proxy;
 mod standalone;
 mod store;
 
+#[cfg(target_os = "macos")]
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -306,6 +307,7 @@ pub fn run() {
                 .parse()
                 .map_err(|e| format!("invalid local url: {e}"))?;
 
+            #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
             let mut win_builder =
                 WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
                     .title("Trizano")

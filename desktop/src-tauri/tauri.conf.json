@@ -4,7 +4,7 @@
   "version": "0.5.0",
   "identifier": "top.onemolchuan.code.desktop",
   "build": {
-    "beforeBuildCommand": "pnpm --filter @molchuan/web build",
+    "beforeBuildCommand": "pnpm --dir .. --filter @molchuan/web build",
     "frontendDist": "../../server/hub/webui/dist"
   },
   "app": {

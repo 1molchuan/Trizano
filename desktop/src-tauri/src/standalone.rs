@@ -74,7 +74,7 @@ impl StandaloneManager {
                 }
             }
         }
-        if let Ok(home) = std::env::var("HOME") {
+        if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
             candidates.push(PathBuf::from(home).join(".1molchuan").join("app"));
         }
 
@@ -198,6 +198,13 @@ impl StandaloneManager {
             .stdout(stdout_cfg)
             .stderr(stderr_cfg);
 
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+
         let child = cmd
             .spawn()
             .map_err(|e| format!("启动本机 Hub 失败：{e}"))?;
@@ -273,12 +280,21 @@ impl StandaloneManager {
         let bins = Self::find_binaries().ok_or_else(|| "未找到本机 molchuan 命令".to_string())?;
         let hub_dir = self.hub_data_dir();
 
-        let output = Command::new(&bins.hub)
-            .arg("approve")
+        let mut cmd = Command::new(&bins.hub);
+        cmd.arg("approve")
             .arg("--data")
             .arg(&hub_dir)
             .arg(trimmed)
-            .env("PATH", enriched_path())
+            .env("PATH", enriched_path());
+
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+
+        let output = cmd
             .output()
             .map_err(|e| format!("自动批准本机配对失败：{e}"))?;
 
@@ -334,7 +350,7 @@ fn terminate_child(child: &mut Child) {
 fn enriched_path() -> String {
     let existing = std::env::var("PATH").unwrap_or_default();
     let mut parts: Vec<String> = Vec::new();
-    if let Ok(home) = std::env::var("HOME") {
+    if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
         let h = Path::new(&home);
         for rel in [
             ".local/bin",
