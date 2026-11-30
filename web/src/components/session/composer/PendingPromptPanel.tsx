@@ -1,6 +1,6 @@
 // Adapted from t3code (MIT License, see web/LICENSE-t3code): apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx.
 
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronUpIcon, ShieldQuestionIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { PromptKind, PromptOptionKind, PromptState, type Item, type Prompt } from "@molchuan/proto/node/v1/item";
@@ -22,13 +22,15 @@ export interface PromptSlots {
   onSubmit?: () => void; // what Enter and the send button do instead of sending
 }
 
-/** The latest question or plan the agent waits on; approvals are answered in the timeline. */
+/** The latest pending prompt the agent waits on (question, plan, or tool approval). */
 export function pendingPrompt(items: Item[] | undefined): Item | undefined {
   return items?.findLast(
     (it) =>
       it.body.case === "prompt" &&
       it.body.value.state === PromptState.PENDING &&
-      (it.body.value.kind === PromptKind.QUESTION || it.body.value.kind === PromptKind.PLAN),
+      (it.body.value.kind === PromptKind.QUESTION ||
+        it.body.value.kind === PromptKind.PLAN ||
+        it.body.value.kind === PromptKind.TOOL_APPROVAL),
   );
 }
 
@@ -84,7 +86,9 @@ export function usePromptSlots({
       return ok;
     };
     const args = { item, prompt, draft, update, text, setText, busy, onAnswer: answer };
-    return prompt.kind === PromptKind.PLAN ? planSlots({ ...args, agentTitle }) : questionSlots(args);
+    if (prompt.kind === PromptKind.PLAN) return planSlots({ ...args, agentTitle });
+    if (prompt.kind === PromptKind.TOOL_APPROVAL) return approvalSlots(args);
+    return questionSlots(args);
   })();
   useDigitShortcuts(slots?.choose);
   return slots ?? {};
@@ -292,6 +296,75 @@ function planSlots({ item, prompt, agentTitle, text, busy, onAnswer }: SlotArgs 
           )}
         </div>
       </PlanPanel>
+    ),
+  };
+}
+
+/** Docked tool-approval panel over the composer so a pending approval is always reachable regardless of scroll position. */
+function approvalSlots({ item, prompt, draft, update, busy, onAnswer }: SlotArgs): PromptSlots & { choose?: (i: number) => void } {
+  const deny = prompt.options.find((o) => o.kind === PromptOptionKind.DENY);
+  const allow = prompt.options.find((o) => o.kind === PromptOptionKind.ALLOW_ONCE) ?? prompt.options.find((o) => o !== deny);
+  const more = prompt.options.filter((o) => o !== deny && o !== allow);
+  const hasBody = prompt.body.trim().length > 0;
+  const toggleCollapse = () => update((d) => ({ ...d, collapsed: !d.collapsed }));
+
+  return {
+    attached: (
+      <div key={item.id} role="region" aria-label={prompt.title} className="flex flex-col gap-2 px-4 pt-2.5 pb-1.5">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-1.5 text-xs">
+            <ShieldQuestionIcon className="size-3.5 shrink-0 text-amber-600 dark:text-amber-300" />
+            <span className="truncate font-medium text-foreground">
+              需要批准：<span className="select-text font-normal">{prompt.title}</span>
+            </span>
+          </div>
+          {hasBody && (
+            <button
+              type="button"
+              aria-label={draft.collapsed ? "展开详情" : "收起详情"}
+              onClick={toggleCollapse}
+              className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              {draft.collapsed ? <ChevronDownIcon className="size-3.5" /> : <ChevronUpIcon className="size-3.5" />}
+            </button>
+          )}
+        </div>
+        {hasBody && !draft.collapsed && (
+          <div className="max-h-[160px] overflow-auto rounded-lg border border-divider/70 bg-background/60 px-3 py-2">
+            <Markdown text={prompt.body} className="text-xs" />
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-amber-600 text-xs dark:text-amber-300/90">等待你的批准</span>
+          <div className="ms-auto flex flex-wrap items-center gap-2">
+            {deny && (
+              <Button variant="secondary" size="xs" disabled={busy} onClick={() => void onAnswer(item, deny.id)}>
+                {deny.label}
+              </Button>
+            )}
+            {allow && (
+              <Button size="xs" disabled={busy} onClick={() => void onAnswer(item, allow.id)}>
+                {allow.label}
+              </Button>
+            )}
+            {more.length > 0 && (
+              <Menu>
+                <MenuTrigger disabled={busy} render={<Button variant="ghost" size="xs" />}>
+                  更多
+                  <ChevronDownIcon />
+                </MenuTrigger>
+                <MenuPopup side="top" align="end">
+                  {more.map((o) => (
+                    <MenuItem key={o.id} onClick={() => void onAnswer(item, o.id)}>
+                      {o.label}
+                    </MenuItem>
+                  ))}
+                </MenuPopup>
+              </Menu>
+            )}
+          </div>
+        </div>
+      </div>
     ),
   };
 }

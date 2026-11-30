@@ -168,6 +168,7 @@ function fold(turn: string, end: TurnEnd, rows: Row[]): Row[] {
 function stays(r: Row): boolean {
   switch (r.kind) {
     case "user":
+    case "approval":
     case "plan":
     case "todos":
       return true;

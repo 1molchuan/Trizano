@@ -114,6 +114,23 @@ describe("SessionComposer", () => {
     expect(html).toContain("继续规划");
     expect(html).toContain('aria-label="更多执行方式"');
   });
+
+  it("docks a pending tool approval above the composer with allow and deny actions", () => {
+    const html = renderComposer([
+      prompt(PromptKind.TOOL_APPROVAL, {
+        title: "允许运行 delegate 命令？",
+        body: "```sh\necho hi\n```",
+        options: [
+          { id: "allow", label: "允许", kind: PromptOptionKind.ALLOW_ONCE },
+          { id: "deny", label: "拒绝", kind: PromptOptionKind.DENY },
+        ],
+      }),
+    ]);
+    expect(html).toContain("需要批准");
+    expect(html).toContain("允许运行 delegate 命令？");
+    expect(html).toContain("允许");
+    expect(html).toContain("拒绝");
+  });
 });
 
 describe("Composer", () => {

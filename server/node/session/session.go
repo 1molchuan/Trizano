@@ -44,9 +44,11 @@ type Session struct {
 	pendingContext string
 	forkOnStart    bool
 	pendingSteer   *pendingSteerMsg
-	items          []*nodev1.Item
-	index          map[string]int
-	conn           driver.Conn
+	items           []*nodev1.Item
+	index           map[string]int
+	driverToSession map[string]string
+	sessionToDriver map[string]string
+	conn            driver.Conn
 	turn           string
 	turnStart      time.Time
 	genStart       time.Time
@@ -98,6 +100,12 @@ func (s *Session) recover() {
 		s.mgr.persistSession(s.id, s.data, s.handle)
 	}
 	if s.data.State != nodev1.SessionState_SESSION_STATE_RUNNING {
+		// Reconcile any stale pending prompts left behind across upgrades/restarts.
+		s.cancelPrompts()
+		if s.data.Attention {
+			s.data.Attention = false
+			s.mgr.persistSession(s.id, s.data, s.handle)
+		}
 		return
 	}
 	s.cancelPrompts()
@@ -499,6 +507,8 @@ func (s *Session) startConn(ctx context.Context) error {
 		return err
 	}
 	s.forkOnStart = false
+	s.driverToSession = nil
+	s.sessionToDriver = nil
 	s.conn = conn
 	return nil
 }
@@ -562,7 +572,11 @@ func (s *Session) Answer(ctx context.Context, itemID, option, text string, answe
 				q.Answer = answers[i].Answer
 			}
 		}
-		if err := s.conn.Answer(answered, option, text); err != nil {
+		forDriver := proto.Clone(answered).(*nodev1.Item)
+		if origID, ok := s.sessionToDriver[itemID]; ok {
+			forDriver.Id = origID
+		}
+		if err := s.conn.Answer(forDriver, option, text); err != nil {
 			return err
 		}
 		p.State, p.AnswerOption, p.AnswerText = nodev1.PromptState_PROMPT_STATE_ANSWERED, option, text
@@ -740,14 +754,18 @@ func (s *Session) apply(ev driver.Event) {
 		case ev.Item.GetText() != nil || ev.Item.GetReasoning() != nil || ev.Item.GetTool() != nil || ev.Item.GetPrompt() != nil:
 			s.flushGenBurst()
 		}
-		s.upsert(ev.Item)
+		s.upsertFromDriver(ev.Item)
 	case driver.Delta:
-		if i, ok := s.index[ev.Item]; ok && (s.items[i].GetText() != nil || s.items[i].GetReasoning() != nil) {
+		itemID := ev.Item
+		if mapped, ok := s.driverToSession[itemID]; ok {
+			itemID = mapped
+		}
+		if i, ok := s.index[itemID]; ok && (s.items[i].GetText() != nil || s.items[i].GetReasoning() != nil) {
 			if s.genStart.IsZero() {
 				s.genStart = time.Now()
 			}
 		}
-		s.delta(ev.Item, ev.Text)
+		s.delta(itemID, ev.Text)
 	case driver.Handle:
 		s.handle = ev.Value
 		s.mgr.persistSession(s.id, s.data, s.handle)
@@ -803,6 +821,8 @@ func (s *Session) usage() *nodev1.ContextUsage {
 // notice that carries the error.
 func (s *Session) turnEnded(err error, usage driver.Usage) {
 	s.cancelPrompts()
+	s.driverToSession = nil
+	s.sessionToDriver = nil
 	elapsed := time.Since(s.turnStart)
 	model := firstNonEmpty(s.data.ResolvedModel, s.data.Model)
 	cost := usage.CostUSD
@@ -952,6 +972,34 @@ func (s *Session) cancelPrompts() {
 			s.upsert(canceled)
 		}
 	}
+}
+
+// upsertFromDriver guards against a driver subprocess reusing an item ID from
+// an earlier turn (e.g. JSON-RPC request id "perm-1" after a restart). Without
+// remapping, upsert would overwrite the old turn's item in place and bury a
+// live pending approval inside an old collapsed turn.
+func (s *Session) upsertFromDriver(it *nodev1.Item) {
+	if mapped, ok := s.driverToSession[it.Id]; ok {
+		cp := proto.Clone(it).(*nodev1.Item)
+		cp.Id = mapped
+		s.upsert(cp)
+		return
+	}
+	if i, exists := s.index[it.Id]; exists && s.turn != "" && s.items[i].Turn != s.turn {
+		origID := it.Id
+		freshID := origID + "-" + ids.New()[:8]
+		if s.driverToSession == nil {
+			s.driverToSession = make(map[string]string)
+			s.sessionToDriver = make(map[string]string)
+		}
+		s.driverToSession[origID] = freshID
+		s.sessionToDriver[freshID] = origID
+		cp := proto.Clone(it).(*nodev1.Item)
+		cp.Id = freshID
+		s.upsert(cp)
+		return
+	}
+	s.upsert(it)
 }
 
 // upsert puts the item into the timeline, keeping its place and creation

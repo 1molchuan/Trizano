@@ -74,7 +74,7 @@ func TestTurn(t *testing.T) {
 		t.Errorf("shell %v", shell)
 	}
 	prompt := final(3).GetPrompt()
-	if final(3).Id != "perm-7" || prompt.ToolItem != "call_1" || len(prompt.Options) != 3 || prompt.Options[2].Kind != nodev1.PromptOptionKind_PROMPT_OPTION_KIND_DENY {
+	if !strings.HasPrefix(final(3).Id, "perm-") || !strings.HasSuffix(final(3).Id, "-7") || prompt.ToolItem != "call_1" || len(prompt.Options) != 3 || prompt.Options[2].Kind != nodev1.PromptOptionKind_PROMPT_OPTION_KIND_DENY {
 		t.Errorf("prompt %v", final(3))
 	}
 	edit := final(4).GetTool().GetFileChanges().GetChanges()

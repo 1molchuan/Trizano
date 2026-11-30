@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+	"github.com/1molchuan/1molchuan-code/server/internal/ids"
 	"github.com/1molchuan/1molchuan-code/server/node/driver"
 	"github.com/1molchuan/1molchuan-code/server/node/driver/proc"
 	"github.com/1molchuan/1molchuan-code/server/node/driver/rpc"
@@ -65,6 +66,7 @@ type process interface {
 }
 
 type conn struct {
+	connID string
 	p      process
 	peer   *rpc.Peer
 	spec   driver.Spec
@@ -110,6 +112,7 @@ type pending struct {
 
 func newConn(p process, spec driver.Spec) *conn {
 	return &conn{
+		connID:   ids.New()[:8],
 		p:        p,
 		peer:     rpc.New(p, p.Exited(), ""),
 		spec:     spec,

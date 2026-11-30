@@ -116,7 +116,7 @@ func (c *conn) Request(id json.RawMessage, method string, params json.RawMessage
 	default:
 		return c.peer.ReplyError(id, rpc.MethodNotFound, "1molchuan-code does not handle "+method)
 	}
-	it := &nodev1.Item{Id: promptID(id), Body: &nodev1.Item_Prompt{Prompt: prompt}}
+	it := &nodev1.Item{Id: c.promptID(id), Body: &nodev1.Item_Prompt{Prompt: prompt}}
 	c.items[it.Id] = it
 	c.mu.Lock()
 	c.pending[it.Id] = pending{request: id, reply: reply}
@@ -125,11 +125,13 @@ func (c *conn) Request(id json.RawMessage, method string, params json.RawMessage
 	return nil
 }
 
-func promptID(requestID json.RawMessage) string { return "approval-" + rpc.Key(requestID) }
+func (c *conn) promptID(requestID json.RawMessage) string {
+	return "approval-" + c.connID + "-" + rpc.Key(requestID)
+}
 
 // resolved cancels a prompt Codex settled without us, e.g. at turn end.
 func (c *conn) resolved(requestID json.RawMessage) {
-	id := promptID(requestID)
+	id := c.promptID(requestID)
 	c.mu.Lock()
 	_, waiting := c.pending[id]
 	delete(c.pending, id)

@@ -135,6 +135,7 @@ type pendingRequest struct {
 }
 
 type conn struct {
+	connID     string
 	agentID    string
 	agentTitle string
 	p          *proc.Process
@@ -186,6 +187,7 @@ type stream struct {
 
 func newConn(w rpc.Writer, exited <-chan struct{}, spec driver.Spec) *conn {
 	return &conn{
+		connID:  ids.New()[:8],
 		peer:    rpc.New(w, exited, "2.0"),
 		spec:    spec,
 		events:  make(chan driver.Event, 256),
@@ -194,6 +196,9 @@ func newConn(w rpc.Writer, exited <-chan struct{}, spec driver.Spec) *conn {
 		tools:   make(map[string]*nodev1.Item),
 	}
 }
+
+func (c *conn) permID(id json.RawMessage) string   { return "perm-" + c.connID + "-" + rpc.Key(id) }
+func (c *conn) elicitID(id json.RawMessage) string { return "elicit-" + c.connID + "-" + rpc.Key(id) }
 
 func (c *conn) Events() <-chan driver.Event { return c.events }
 func (c *conn) Err() error                  { return c.err }
@@ -704,7 +709,7 @@ func (c *conn) handlePermission(id json.RawMessage, params json.RawMessage) erro
 	for _, o := range p.Options {
 		prompt.Options = append(prompt.Options, &nodev1.PromptOption{Id: o.OptionID, Label: o.Name, Kind: optionKind(o.Kind)})
 	}
-	it := &nodev1.Item{Id: "perm-" + rpc.Key(id), Body: &nodev1.Item_Prompt{Prompt: prompt}}
+	it := &nodev1.Item{Id: c.permID(id), Body: &nodev1.Item_Prompt{Prompt: prompt}}
 	c.mu.Lock()
 	c.pending[it.Id] = pendingRequest{
 		id:   id,
@@ -746,7 +751,7 @@ func (c *conn) handleInteractionQuestion(id json.RawMessage, p *permissionParams
 		},
 		Questions: []*nodev1.PromptQuestion{q},
 	}
-	it := &nodev1.Item{Id: "perm-" + rpc.Key(id), Body: &nodev1.Item_Prompt{Prompt: prompt}}
+	it := &nodev1.Item{Id: c.permID(id), Body: &nodev1.Item_Prompt{Prompt: prompt}}
 	c.mu.Lock()
 	c.pending[it.Id] = pendingRequest{
 		id:   id,
@@ -789,7 +794,7 @@ func (c *conn) handleElicitation(id json.RawMessage, method string, params json.
 		}
 		return res
 	}
-	it := &nodev1.Item{Id: "elicit-" + rpc.Key(id), Body: &nodev1.Item_Prompt{Prompt: form.Prompt}}
+	it := &nodev1.Item{Id: c.elicitID(id), Body: &nodev1.Item_Prompt{Prompt: form.Prompt}}
 	c.mu.Lock()
 	c.pending[it.Id] = pendingRequest{
 		id:   id,
@@ -924,10 +929,9 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 }
 
 func (c *conn) cancelRequestByID(reqID json.RawMessage) {
-	key := rpc.Key(reqID)
 	var item *nodev1.Item
 	c.mu.Lock()
-	for _, id := range []string{"perm-" + key, "elicit-" + key} {
+	for _, id := range []string{c.permID(reqID), c.elicitID(reqID)} {
 		if req, ok := c.pending[id]; ok {
 			delete(c.pending, id)
 			item = req.item

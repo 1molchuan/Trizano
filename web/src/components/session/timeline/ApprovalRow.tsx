@@ -27,7 +27,7 @@ export function ApprovalRow({ item, prompt }: { item: Item; prompt: Prompt }) {
     if (!(await onAnswer(item, o.id))) setChosen(undefined);
   };
   const deny = prompt.options.find((o) => o.kind === PromptOptionKind.DENY);
-  const allow = prompt.options.find((o) => o.kind === PromptOptionKind.ALLOW_ONCE);
+  const allow = prompt.options.find((o) => o.kind === PromptOptionKind.ALLOW_ONCE) ?? prompt.options.find((o) => o !== deny);
   const more = prompt.options.filter((o) => o !== deny && o !== allow);
   return (
     <div role="group" aria-label={prompt.title} className="px-0.5 py-0.5">

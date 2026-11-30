@@ -135,7 +135,7 @@ func TestTurn(t *testing.T) {
 	}
 	events := feed(t, c, lines...)
 
-	want := []string{"upsert r1", "delta r1 Checking files", "upsert r1", "upsert c1", "upsert approval-0", "delta c1 file.txt\n", "upsert c1", "upsert m1", "delta m1 Done.", "upsert m1", "end", "end"}
+	want := []string{"upsert r1", "delta r1 Checking files", "upsert r1", "upsert c1", "upsert approval-" + c.connID + "-0", "delta c1 file.txt\n", "upsert c1", "upsert m1", "delta m1 Done.", "upsert m1", "end", "end"}
 	if len(events) != len(want) {
 		t.Fatalf("got %d events %#v", len(events), events)
 	}
