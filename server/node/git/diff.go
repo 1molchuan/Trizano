@@ -3,8 +3,12 @@ package git
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io/fs"
+	"math"
+	"os"
+	"path/filepath"
 	"slices"
-	"strings"
 
 	"connectrpc.com/connect/v2"
 
@@ -27,7 +31,7 @@ func Diff(ctx context.Context, dir string, req *nodev1.GetGitDiffRequest) (*node
 	}
 	// The patch reads the same whatever the user configured: a/ and b/
 	// prefixes, the files' own bytes.
-	flags := []string{"--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "-M"}
+	flags := []string{"--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/"}
 	if req.IgnoreWhitespace {
 		flags = append(flags, "-w")
 	}
@@ -35,16 +39,16 @@ func Diff(ctx context.Context, dir string, req *nodev1.GetGitDiffRequest) (*node
 	if req.Path != "" {
 		paths = append(paths, req.Path)
 	}
-	var p patch
+	p := patch{seen: make(map[string]bool)}
 	if req.Commit != "" {
-		out, err := runCapped(ctx, t.root, maxDiff+1, slices.Concat([]string{"show", "--format=", "--patch"}, flags, []string{"--end-of-options", req.Commit}, paths)...)
+		out, err := runCapped(ctx, t.root, maxDiff+1, slices.Concat([]string{"show", "--format=", "--patch", "-M"}, flags, []string{"--end-of-options", req.Commit}, paths)...)
 		if err != nil {
 			return nil, err
 		}
 		p.add(out)
 		return p.response(), nil
 	}
-	args := append([]string{"diff"}, flags...)
+	args := slices.Concat([]string{"diff", "-M"}, flags)
 	switch req.Scope {
 	case nodev1.GitDiffScope_GIT_DIFF_SCOPE_UNSPECIFIED:
 		args = append(args, t.base())
@@ -56,31 +60,55 @@ func Diff(ctx context.Context, dir string, req *nodev1.GetGitDiffRequest) (*node
 		return nil, err
 	}
 	p.add(out)
-	if req.Scope == nodev1.GitDiffScope_GIT_DIFF_SCOPE_STAGED {
+	if req.Scope == nodev1.GitDiffScope_GIT_DIFF_SCOPE_STAGED || p.truncated {
 		return p.response(), nil
 	}
-	out, err = run(ctx, t.root, append([]string{"ls-files", "-z", "--others", "--exclude-standard"}, paths...)...)
+	out, err = untrackedPatch(ctx, t, flags, paths)
 	if err != nil {
 		return nil, err
 	}
-	for f := range strings.SplitSeq(strings.TrimSuffix(string(out), "\x00"), "\x00") {
-		if f == "" || p.truncated {
-			break
-		}
-		// Exit status 1 means the files differ, which they do.
-		out, err := runCapped(ctx, t.root, maxDiff+1, slices.Concat([]string{"diff", "--no-index"}, flags, []string{"--", "/dev/null", f})...)
-		if err != nil && exitCode(err) != 1 {
-			return nil, err
-		}
-		p.add(out)
-	}
+	p.add(out)
 	return p.response(), nil
 }
 
-// patch gathers the "diff --git" sections of patches, up to maxDiff bytes.
+// untrackedPatch diffs the files git does not track as new files, in one git run
+// however many there are: a copy of the index takes them in with intent to
+// add (git add -N), and git diffs the work tree against the copy. The work
+// tree's own index stays as it was. Nested repositories are left out.
+func untrackedPatch(ctx context.Context, t workTree, flags, paths []string) ([]byte, error) {
+	tmp, err := os.MkdirTemp("", "molchuan-index-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmp)
+	index := filepath.Join(tmp, "index")
+	// A work tree that never had a file added has no index yet, which git
+	// reads as an empty one.
+	switch b, err := os.ReadFile(t.index); {
+	case err == nil:
+		if err := os.WriteFile(index, b, 0o600); err != nil {
+			return nil, err
+		}
+	case !errors.Is(err, fs.ErrNotExist):
+		return nil, err
+	}
+	env := []string{"GIT_INDEX_FILE=" + index}
+	// Exit status 1 means some files could not be taken in, like a nested
+	// repository without commits; the others are.
+	_, err = runEnv(ctx, t.root, env, math.MaxInt, "-c", "core.splitIndex=false", "add", "--intent-to-add", "--ignore-errors", "--", ".")
+	if err != nil && exitCode(err) != 1 {
+		return nil, err
+	}
+	return runEnv(ctx, t.root, env, maxDiff+1, slices.Concat([]string{"diff", "--no-renames", "--diff-filter=A", "--ignore-submodules=all"}, flags, paths)...)
+}
+
+// patch gathers the "diff --git" sections of patches, up to maxDiff bytes,
+// each once: a file the user added with intent to add is the same new file
+// in the diff of tracked files and in the one of untracked files.
 type patch struct {
 	b         bytes.Buffer
 	truncated bool
+	seen      map[string]bool
 }
 
 func (p *patch) add(out []byte) {
@@ -89,12 +117,17 @@ func (p *patch) add(out []byte) {
 		if i := bytes.Index(out[1:], []byte("\ndiff --git ")); i >= 0 {
 			end = i + 2
 		}
-		if p.b.Len()+end > maxDiff {
+		section := out[:end]
+		out = out[end:]
+		if p.seen[string(section)] {
+			continue
+		}
+		if p.b.Len()+len(section) > maxDiff {
 			p.truncated = true
 			return
 		}
-		p.b.Write(out[:end])
-		out = out[end:]
+		p.b.Write(section)
+		p.seen[string(section)] = true
 	}
 }
 

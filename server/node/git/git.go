@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"connectrpc.com/connect/v2"
@@ -29,9 +30,14 @@ func run(ctx context.Context, dir string, args ...string) ([]byte, error) {
 // runCapped is run keeping at most n bytes of git's output: git is stopped
 // past them, which is no failure.
 func runCapped(ctx context.Context, dir string, n int, args ...string) ([]byte, error) {
+	return runEnv(ctx, dir, nil, n, args...)
+}
+
+// runEnv is runCapped with more environment, like another index file.
+func runEnv(ctx context.Context, dir string, env []string, n int, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.quotepath=false", "-c", "color.ui=false"}, args...)...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_LITERAL_PATHSPECS=1", "LC_ALL=C")
+	cmd.Env = append(append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_LITERAL_PATHSPECS=1", "LC_ALL=C"), env...)
 	out := &capped{n: n}
 	cmd.Stdout = out
 	var stderr bytes.Buffer
@@ -74,6 +80,8 @@ type workTree struct {
 	// root is the top of the work tree; prefix the directory relative to it,
 	// "" or ending in "/".
 	root, prefix string
+	// index is the path of the work tree's index file.
+	index string
 	// head is HEAD's abbreviated commit, "" before the first commit.
 	head string
 }
@@ -97,7 +105,7 @@ func Root(ctx context.Context, dir string) (string, error) {
 
 // find finds the work tree dir lies in; ok is false when there is none.
 func find(ctx context.Context, dir string) (t workTree, ok bool, err error) {
-	out, err := run(ctx, dir, "rev-parse", "--show-toplevel", "--show-prefix", "--verify", "-q", "--short", "HEAD")
+	out, err := run(ctx, dir, "rev-parse", "--show-toplevel", "--show-prefix", "--git-path", "index", "--verify", "-q", "--short", "HEAD")
 	switch exitCode(err) {
 	case 128:
 		return t, false, nil
@@ -109,5 +117,10 @@ func find(ctx context.Context, dir string) (t workTree, ok bool, err error) {
 		return t, false, err
 	}
 	lines := strings.Split(string(out), "\n")
-	return workTree{root: lines[0], prefix: lines[1], head: lines[2]}, true, nil
+	// --git-path answers relative to dir unless the path lies elsewhere.
+	index := lines[2]
+	if !filepath.IsAbs(index) {
+		index = filepath.Join(dir, index)
+	}
+	return workTree{root: lines[0], prefix: lines[1], index: index, head: lines[3]}, true, nil
 }

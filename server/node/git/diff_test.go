@@ -1,6 +1,11 @@
 package git
 
 import (
+	"bytes"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -76,6 +81,89 @@ func TestDiffBeforeFirstCommit(t *testing.T) {
 	if got := diffFiles(diff(t, dir, &nodev1.GetGitDiffRequest{Scope: nodev1.GitDiffScope_GIT_DIFF_SCOPE_STAGED}).UnifiedDiff); !slices.Equal(got, []string{"a.txt"}) {
 		t.Errorf("staged files %v", got)
 	}
+}
+
+// Untracked files read as git diffs them against /dev/null, whatever kind of
+// file they are; nested repositories are left out, and the work tree's own
+// index stays as it was.
+func TestDiffUntracked(t *testing.T) {
+	dir := repo(t)
+	commit(t, dir, "first", map[string]string{"keep": "x\n"})
+	files := map[string]string{
+		"plain.txt":      "a\nb\n",
+		"no newline.txt": "a",
+		"empty":          "",
+		"bin.dat":        "\x00\x01",
+		`q"uote.txt`:     "q\n",
+		"run.sh":         "#!/bin/sh\n",
+		"sub/deep.txt":   "deep\n",
+	}
+	for name, content := range files {
+		write(t, dir, name, content)
+	}
+	if err := os.Chmod(filepath.Join(dir, "run.sh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("keep", filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	names := append(slices.Collect(maps.Keys(files)), "link")
+	slices.Sort(names)
+	write(t, dir, "fresh/f.txt", "f\n")
+	gitT(t, filepath.Join(dir, "fresh"), "init", "-q")
+	commit(t, mkdir(t, dir, "committed"), "nested", map[string]string{"c.txt": "c\n"})
+	index, err := os.ReadFile(filepath.Join(dir, ".git", "index"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var want strings.Builder
+	for _, name := range names {
+		cmd := exec.Command("git", "-c", "core.quotepath=false", "diff", "--no-index", "--src-prefix=a/", "--dst-prefix=b/", "--", "/dev/null", name)
+		cmd.Dir = dir
+		out, err := cmd.Output()
+		if exitCode(err) != 1 {
+			t.Fatalf("git diff --no-index %s: %v", name, err)
+		}
+		want.Write(out)
+	}
+	if got := diff(t, dir, &nodev1.GetGitDiffRequest{Scope: nodev1.GitDiffScope_GIT_DIFF_SCOPE_UNSTAGED}).UnifiedDiff; got != want.String() {
+		t.Errorf("patch:\n%s\nwant:\n%s", got, want.String())
+	}
+	if after, err := os.ReadFile(filepath.Join(dir, ".git", "index")); err != nil || !bytes.Equal(after, index) {
+		t.Errorf("the index changed: %v", err)
+	}
+}
+
+// A file added with intent to add is a new file once, not once as tracked
+// and once as untracked.
+func TestDiffIntentToAdd(t *testing.T) {
+	dir := repo(t)
+	commit(t, dir, "first", map[string]string{"keep": "x\n"})
+	write(t, dir, "ita.txt", "i\n")
+	write(t, dir, "new.txt", "n\n")
+	gitT(t, dir, "add", "--intent-to-add", "ita.txt")
+	for _, scope := range []nodev1.GitDiffScope{nodev1.GitDiffScope_GIT_DIFF_SCOPE_UNSPECIFIED, nodev1.GitDiffScope_GIT_DIFF_SCOPE_UNSTAGED} {
+		if got := diffFiles(diff(t, dir, &nodev1.GetGitDiffRequest{Scope: scope}).UnifiedDiff); !slices.Equal(got, []string{"ita.txt", "new.txt"}) {
+			t.Errorf("%v: files %v", scope, got)
+		}
+	}
+}
+
+// A work tree that never had a file added has no index file.
+func TestDiffWithoutIndex(t *testing.T) {
+	dir := repo(t)
+	write(t, dir, "a.txt", "a\n")
+	if got := diffFiles(diff(t, dir, &nodev1.GetGitDiffRequest{}).UnifiedDiff); !slices.Equal(got, []string{"a.txt"}) {
+		t.Errorf("files %v", got)
+	}
+}
+
+func mkdir(t *testing.T, dir, name string) string {
+	t.Helper()
+	p := filepath.Join(dir, name)
+	gitT(t, dir, "init", "-q", name)
+	return p
 }
 
 func TestDiffTruncates(t *testing.T) {
