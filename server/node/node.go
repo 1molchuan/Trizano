@@ -132,7 +132,9 @@ func (n *Node) Handler() http.Handler {
 	nodev1connect.RegisterGitServiceHandler(server, gitService{n: n})
 	nodev1connect.RegisterUsageServiceHandler(server, usageService{n: n})
 	mux := http.NewServeMux()
-	connecthttp.Mount(mux, server)
+	// Most messages, like events and terminal output, are a few bytes, which
+	// gzip would only delay.
+	connecthttp.Mount(mux, server, connecthttp.WithCompressMinBytes(1<<10))
 	mux.Handle("GET /raw", rawHandler{n})
 	mux.Handle("POST /raw", uploadRawHandler{n})
 	mux.Handle("GET /media", mediaHandler{})

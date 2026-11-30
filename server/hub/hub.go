@@ -175,7 +175,8 @@ func (h *Hub) Handler() http.Handler {
 	hubv1connect.RegisterOrchestrationServiceHandler(server, orchService{h})
 	hubv1connect.RegisterUsageServiceHandler(server, usageService{h})
 	mux := http.NewServeMux()
-	connecthttp.Mount(mux, server)
+	// Most events are a few bytes, which gzip would only delay.
+	connecthttp.Mount(mux, server, connecthttp.WithCompressMinBytes(1<<10))
 	mux.Handle("/nodes/", h.nodes)
 	mux.Handle("/", webui.Handler())
 	return h.auth.Wrap(mux, public)
