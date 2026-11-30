@@ -27,7 +27,7 @@ import { renameSession, SessionActionItems, useSessionActions } from "~/componen
 import { Button } from "~/components/ui/button";
 import { Hint } from "~/components/ui/hint";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
-import { SidebarTrigger } from "~/components/ui/sidebar";
+import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
 import { modelOf, shortModelTitle } from "~/lib/agentOptions";
 import { isComposing } from "~/lib/utils";
 import { splitSession, useSplitSession } from "~/state/split";
@@ -47,6 +47,7 @@ export function ChatHeader(props: {
 }) {
   const { nodeId, node, session, workspace, agent, scope, embedded = false, onHandoff, onSearch, onCloseSplit } = props;
   const status = useSessionStatus(nodeId, session);
+  const { open: sidebarOpen, isMobile } = useSidebar();
   const splitTarget = useSplitSession((s) => s.secondary);
   const allNodes = useAppStore((s) => s.nodes);
   const nodeOrder = useAppStore((s) => s.nodeOrder);
@@ -66,7 +67,9 @@ export function ChatHeader(props: {
 
   return (
     <header className="glass-header hairline-b flex h-(--workspace-topbar-height) shrink-0 items-center gap-3 border-divider border-b px-3 sm:px-4">
-      {!embedded && <SidebarTrigger className="md:hidden" />}
+      {!embedded && (isMobile || !sidebarOpen) && (
+        <SidebarTrigger className="size-7 text-muted-foreground hover:text-foreground" />
+      )}
       <ol className="flex min-w-0 flex-1 items-center gap-1.5 text-sm" aria-label="会话位置">
         <li className="hidden min-w-0 shrink items-center gap-1.5 text-muted-foreground sm:flex">
           <ServerIcon className="size-3.5 shrink-0 opacity-80" />

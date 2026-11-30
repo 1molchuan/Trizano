@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import { EllipsisIcon, FolderPlusIcon, Trash2Icon } from "lucide-react";
+import { ChevronDownIcon, EllipsisIcon, FolderPlusIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { NodeState } from "@molchuan/proto/hub/v1/node";
@@ -27,6 +27,7 @@ import { WorkspaceFolder } from "./WorkspaceFolder";
 export function NodeFolder({ nodeId, query, delegation }: { nodeId: string; query: string; delegation: DelegationIndex }) {
   const data = useAppStore((s) => s.nodes[nodeId]!);
   const [adding, setAdding] = useState(false);
+  const [folded, setFolded] = useState(false);
   const navigate = useNavigate();
   const online = data.node.state === NodeState.ONLINE;
   const connecting = data.node.state === NodeState.CONNECTING;
@@ -50,21 +51,32 @@ export function NodeFolder({ nodeId, query, delegation }: { nodeId: string; quer
   );
   const shown = query ? workspaces.filter((ws) => sessions.has(ws.name) || terminals.has(ws.name)) : workspaces;
 
+  const open = query !== "" || !folded;
+
   return (
     <section className="group/node-folder flex flex-col gap-0.5">
-      <div className="relative flex h-8 items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) font-medium text-muted-foreground text-xs uppercase tracking-wide">
-        {connecting ? (
-          <Spinner className="size-3 shrink-0" />
-        ) : (
-          <span className={cn("size-1.5 shrink-0 rounded-full", online ? "bg-success" : "bg-muted-foreground/40")} />
-        )}
-        <span className="min-w-0 flex-1 truncate" title={healthTooltip || (online ? data.node.transport : data.node.error || "离线")}>
-          {data.node.title}
-        </span>
+      <div className="relative flex h-7 items-center gap-1.5 rounded-lg px-(--sidebar-row-content-inset) text-sidebar-muted-foreground text-xs transition-colors hover:bg-sidebar-accent/60">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setFolded((f) => !f)}
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left outline-none"
+          title={healthTooltip || (online ? data.node.transport : data.node.error || "离线")}
+        >
+          {connecting ? (
+            <Spinner className="size-3 shrink-0" />
+          ) : (
+            <span className={cn("size-1.5 shrink-0 rounded-full", online ? "bg-success" : "bg-muted-foreground/40")} />
+          )}
+          <span className="min-w-0 flex-1 truncate font-medium text-[12px] text-sidebar-muted-foreground">
+            {data.node.title}
+          </span>
+          <ChevronDownIcon className={cn("size-3 shrink-0 opacity-50 transition-transform", !open && "-rotate-90")} />
+        </button>
         {online && health && health.memTotalBytes > 0n && (
           <span
             title={healthTooltip}
-            className="shrink-0 font-mono text-[10px] font-normal tracking-normal text-muted-foreground/75 tabular-nums group-focus-within/node-folder:hidden group-hover/node-folder:hidden pointer-coarse:hidden"
+            className="shrink-0 font-mono text-[10px] text-sidebar-muted-foreground/70 tabular-nums group-focus-within/node-folder:hidden group-hover/node-folder:hidden pointer-coarse:hidden"
           >
             {Math.round(health.cpuPercent)}%·{memPct}%
           </span>
@@ -78,25 +90,36 @@ export function NodeFolder({ nodeId, query, delegation }: { nodeId: string; quer
           {nodeId !== "local" && <NodeMenu nodeId={nodeId} title={data.node.title} />}
         </span>
       </div>
-      <ul className="flex flex-col gap-0.5">
-        {shown.map((ws) => (
-          <WorkspaceFolder
-            key={ws.name}
-            nodeId={nodeId}
-            workspace={ws}
-            sessions={sessions.get(ws.name) ?? []}
-            terminals={terminals.get(ws.name) ?? []}
-            delegation={delegation}
-            searching={query !== ""}
-          />
-        ))}
-      </ul>
-      {online && workspaces.length === 0 && (
-        <p className="px-(--sidebar-row-content-inset) py-1.5 text-muted-foreground text-xs">还没有工作区，点右上角添加一个目录。</p>
-      )}
-      {connecting && <p className="px-(--sidebar-row-content-inset) py-1.5 text-muted-foreground text-xs">{data.node.phase}…</p>}
-      {data.node.state === NodeState.OFFLINE && (
-        <p className="break-words px-(--sidebar-row-content-inset) py-1.5 text-destructive-foreground text-xs">{data.node.error || "离线"}</p>
+      {open && (
+        <>
+          <ul className="flex flex-col gap-0.5">
+            {shown.map((ws) => (
+              <WorkspaceFolder
+                key={ws.name}
+                nodeId={nodeId}
+                workspace={ws}
+                sessions={sessions.get(ws.name) ?? []}
+                terminals={terminals.get(ws.name) ?? []}
+                delegation={delegation}
+                searching={query !== ""}
+              />
+            ))}
+          </ul>
+          {online && workspaces.length === 0 && (
+            <button
+              type="button"
+              onClick={() => setAdding(true)}
+              className="mx-1 flex h-7 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-sidebar-muted-foreground/80 text-xs transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
+            >
+              <PlusIcon className="size-3.5 shrink-0" />
+              <span>添加工作区目录</span>
+            </button>
+          )}
+          {connecting && <p className="px-(--sidebar-row-content-inset) py-1 text-muted-foreground text-xs">{data.node.phase}…</p>}
+          {data.node.state === NodeState.OFFLINE && (
+            <p className="break-words px-(--sidebar-row-content-inset) py-1 text-destructive-foreground text-xs">{data.node.error || "离线"}</p>
+          )}
+        </>
       )}
       <WorkspaceDialog
         nodeId={nodeId}

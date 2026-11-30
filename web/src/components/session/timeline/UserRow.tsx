@@ -95,7 +95,7 @@ export function UserRow({
       {text && (
         <div
           className={cn(
-            "max-w-[82%] select-text whitespace-pre-wrap break-words rounded-card border border-border/60 bg-message px-4 py-3 text-[15px] text-message-foreground leading-[22px] shadow-[0_1px_2px_rgb(0_0_0/3%)]",
+            "max-w-[82%] select-text whitespace-pre-wrap break-words rounded-2xl border border-border/50 bg-message px-4 py-2.5 text-[15px] text-message-foreground leading-[22px] shadow-[0_1px_2px_rgb(0_0_0/4%)]",
             fresh && "animate-user-bubble-enter",
             collapsed && "max-h-64 overflow-hidden [mask-image:linear-gradient(to_bottom,black_calc(100%-3rem),transparent)]",
           )}

@@ -16,32 +16,40 @@ import { WorkspaceDialog } from "~/components/WorkspaceDialog";
 import { Button } from "~/components/ui/button";
 import { Hint } from "~/components/ui/hint";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
-import { SidebarTrigger } from "~/components/ui/sidebar";
+import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
 import { resolvePrefs, usePrefs, writePrefs, type NewSessionPrefs } from "~/lib/prefs";
 import { mergeSkillCommands, useWorkspaceSkills } from "~/lib/skills";
 import type { UploadedAttachment } from "~/lib/uploads";
-import { cn } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { sessionIdOf, useAppStore } from "~/state/store";
 import { attempt } from "~/state/toast";
 
 function greeting(): string {
   const hour = new Date().getHours();
-  if (hour < 6) return "夜深了，今天要做什么？";
-  if (hour < 12) return "早上好，今天要做什么？";
-  if (hour < 18) return "下午好，今天要做什么？";
-  return "晚上好，今天要做什么？";
+  if (hour < 6) return "夜深了，想构建点什么？";
+  if (hour < 12) return "早上好，想构建点什么？";
+  if (hour < 18) return "下午好，想构建点什么？";
+  return "晚上好，想构建点什么？";
+}
+
+function shortAgo(ms: number): string {
+  const mins = Math.floor((Date.now() - ms) / 60_000);
+  if (mins < 1) return "刚刚";
+  if (mins < 60) return `${mins}分前`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}时前`;
+  return `${Math.floor(hrs / 24)}天前`;
 }
 
 /**
- * Starts a conversation: pick where (node and workspace) and with whom
- * (agent, model and its options, mode, plan), then write the first message.
- * The choices are remembered per node.
+ * Codex App / CodexHost inspired New Session home: unified top bar,
+ * clean centered workspace selector + elevated composer, and recent sessions strip.
  */
 export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; workspaceHint?: string }) {
   const nodes = useAppStore((s) => s.nodes);
   const nodeOrder = useAppStore((s) => s.nodeOrder);
   const navigate = useNavigate();
+  const { open: sidebarOpen, isMobile } = useSidebar();
   const onlineIds = nodeOrder.filter((id) => nodes[id]!.node.state === NodeState.ONLINE);
 
   const [nodeChoice, setNodeChoice] = useState<string | undefined>(nodeHint);
@@ -63,7 +71,7 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
   const mergedCommands = useMemo(() => mergeSkillCommands(agent?.commands ?? [], skills), [agent?.commands, skills]);
 
   const recentSessions = useMemo(() => {
-    const all: { nodeId: string; nodeTitle: string; wsTitle: string; session: Session }[] = [];
+    const all: { nodeId: string; nodeTitle: string; wsTitle: string; session: Session; updatedMs: number }[] = [];
     for (const id of nodeOrder) {
       const n = nodes[id];
       if (!n) continue;
@@ -74,6 +82,7 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
           nodeTitle: n.node.title,
           wsTitle: n.workspaces[s.workspace]?.title ?? "",
           session: s,
+          updatedMs: s.updateTime ? timestampMs(s.updateTime) : 0,
         });
       }
     }
@@ -81,9 +90,7 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
       const aBusy = a.session.state === SessionState.RUNNING || a.session.attention ? 1 : 0;
       const bBusy = b.session.state === SessionState.RUNNING || b.session.attention ? 1 : 0;
       if (aBusy !== bBusy) return bBusy - aBusy;
-      const ta = a.session.updateTime ? timestampMs(a.session.updateTime) : 0;
-      const tb = b.session.updateTime ? timestampMs(b.session.updateTime) : 0;
-      return tb - ta;
+      return b.updatedMs - a.updatedMs;
     });
     return all.slice(0, 3);
   }, [nodes, nodeOrder]);
@@ -94,7 +101,6 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
       nodeApi(nodeId).sessions.createSession({ workspace: workspace.name, ...choice, text, attachments: attachments.map((a) => a.id) }),
     );
     if (!res) return false;
-    // A session whose first turn failed is opened all the same: its timeline says why.
     void navigate({ to: "/s/$node/$session", params: { node: nodeId, session: sessionIdOf(res.session!.name) } });
     return true;
   };
@@ -113,33 +119,53 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
       ? "先给这台机器添加一个工作区"
       : !agent
         ? "这台机器上没有可用的智能体"
-        : `让 ${agent.title} 在 ${workspace!.title} 里做点什么…（输入 # 跨机委派，@ 引用文件）`;
+        : `向 ${agent.title} 描述你的任务…（# 跨机委派 · @ 文件 · / 命令与 Skill）`;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-background">
-      <header className="glass-header hairline-b flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-divider border-b px-3 md:hidden">
-        <SidebarTrigger />
-        <span className="font-medium text-sm">新会话</span>
+      {/* Unified Codex Desktop topbar */}
+      <header className="glass-header hairline-b flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-divider border-b px-3 sm:px-4">
+        {(isMobile || !sidebarOpen) && <SidebarTrigger className="size-7 text-muted-foreground hover:text-foreground" />}
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">
+          <FolderIcon className="size-3.5 shrink-0 text-muted-foreground" />
+          <span className="truncate font-medium text-foreground">{workspace?.title ?? "新会话"}</span>
+          {node && (
+            <span className="hidden truncate text-muted-foreground text-xs sm:inline">· {node.node.title}</span>
+          )}
+        </div>
+        {ready && (
+          <div className="flex shrink-0 items-center gap-1">
+            <Hint label="只读扫描并导入 ~/.claude 与 ~/.codex 下的原生 CLI 会话" side="bottom">
+              <Button variant="ghost" size="chip" className="text-muted-foreground hover:text-foreground" onClick={() => setImporting(true)}>
+                <DownloadIcon />
+                <span className="hidden sm:inline">导入本机会话</span>
+              </Button>
+            </Hint>
+            <Hint label="在独立终端直接启动原版 CLI" side="bottom">
+              <Button variant="ghost" size="chip" className="text-muted-foreground hover:text-foreground" onClick={() => void openNative()}>
+                <SquareTerminalIcon />
+                <span className="hidden sm:inline">原生终端</span>
+              </Button>
+            </Hint>
+          </div>
+        )}
       </header>
-      <div className="chat-lane flex min-h-0 flex-1 flex-col overflow-y-auto pb-8 before:block before:shrink-0 before:basis-[max(1.5rem,calc(42%-6rem))] before:content-['']">
+
+      <div className="chat-lane flex min-h-0 flex-1 flex-col overflow-y-auto pb-10 before:block before:shrink-0 before:basis-[max(2rem,calc(38%-6rem))] before:content-['']">
         <div className="chat-content">
-          {/* Editorial warm header */}
-          <div className="mb-7 flex flex-col items-center gap-2.5 text-center">
-            <div className="inline-flex items-center gap-2 rounded-full border border-border/80 bg-card/80 px-3 py-1 text-muted-foreground text-xs shadow-2xs">
-              <span className={cn("size-1.5 rounded-full", onlineIds.length > 0 ? "bg-success" : "bg-muted-foreground")} />
-              <span>{onlineIds.length > 0 ? `${onlineIds.length} 台机器在线` : "等待节点连接"}</span>
+          {/* Clean Codex App centerpiece */}
+          <div className="mb-7 flex flex-col items-center gap-3 text-center">
+            <div className="flex size-10 items-center justify-center rounded-2xl border border-border/80 bg-card shadow-xs">
+              <img src="/favicon.svg" alt="" className="size-6" />
             </div>
-            <h1 className="font-normal text-2xl text-foreground tracking-tight sm:text-[1.95rem] sm:leading-tight">
+            <h1 className="font-medium text-[26px] text-foreground tracking-tight sm:text-[30px] sm:leading-tight">
               {greeting()}
             </h1>
-          </div>
-
-          {/* Crisp place capsule row above composer */}
-          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-xl border border-border/80 bg-card/85 p-0.5 shadow-2xs">
+            {/* Inline subtle workspace target selector */}
+            <div className="inline-flex max-w-full flex-wrap items-center justify-center gap-0.5 rounded-full border border-border/75 bg-card/70 px-1.5 py-0.5 text-xs">
               <Chip
                 icon={<ServerIcon />}
-                label="机器"
+                label="选择机器"
                 value={nodeId}
                 options={onlineIds.map((id) => ({ id, title: nodes[id]!.node.title }))}
                 onChange={(id) => {
@@ -147,10 +173,10 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
                   setWorkspaceChoice(undefined);
                 }}
               />
-              <span aria-hidden className="text-muted-foreground/35 text-xs">/</span>
+              <span aria-hidden className="text-muted-foreground/40">/</span>
               <Chip
                 icon={<FolderIcon />}
-                label="工作区"
+                label="选择工作区"
                 value={workspace?.name}
                 options={workspaces.map((w) => ({ id: w.name, title: w.title }))}
                 onChange={setWorkspaceChoice}
@@ -161,30 +187,14 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
                     variant="ghost"
                     size="icon-xs"
                     aria-label="添加工作区"
-                    className="ms-0.5 text-muted-foreground hover:text-foreground"
+                    className="size-6 rounded-full text-muted-foreground hover:text-foreground"
                     onClick={() => setAdding(true)}
                   >
-                    <PlusIcon className="size-3.5" />
+                    <PlusIcon className="size-3" />
                   </Button>
                 </Hint>
               )}
             </div>
-            {ready && (
-              <div className="flex items-center gap-1">
-                <Hint label="只读扫描并导入 ~/.claude 与 ~/.codex 下的原生 CLI 会话">
-                  <Button variant="ghost" size="chip" className="text-muted-foreground hover:text-foreground" onClick={() => setImporting(true)}>
-                    <DownloadIcon />
-                    <span>导入本机会话</span>
-                  </Button>
-                </Hint>
-                <Hint label="在独立终端直接启动原版 CLI">
-                  <Button variant="ghost" size="chip" className="text-muted-foreground hover:text-foreground" onClick={() => void openNative()}>
-                    <SquareTerminalIcon />
-                    <span>原生终端</span>
-                  </Button>
-                </Hint>
-              </div>
-            )}
           </div>
 
           <Composer
@@ -216,20 +226,21 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
             }
           />
 
-          <p className="mt-2.5 text-center text-[11px] text-muted-foreground/75">
-            输入 <kbd className="rounded bg-accent px-1 py-0.5 font-mono text-[10px]">#</kbd> 跨节点委派或引用会话 ·{" "}
-            <kbd className="rounded bg-accent px-1 py-0.5 font-mono text-[10px]">@</kbd> 提及文件 ·{" "}
-            <kbd className="rounded bg-accent px-1 py-0.5 font-mono text-[10px]">/</kbd> 斜杠命令
+          <p className="mt-3 text-center text-[11px] text-muted-foreground/70">
+            <kbd className="rounded bg-accent px-1 py-0.5 font-mono text-[10px]">#</kbd> 跨机委派 ·{" "}
+            <kbd className="rounded bg-accent px-1 py-0.5 font-mono text-[10px]">@</kbd> 文件引用 ·{" "}
+            <kbd className="rounded bg-accent px-1 py-0.5 font-mono text-[10px]">/</kbd> 命令与 Skill ·{" "}
+            <kbd className="rounded bg-accent px-1 py-0.5 font-mono text-[10px]">⌘K</kbd> 命令面板
           </p>
 
-          {/* Recent / active quick-resume strip */}
+          {/* Clean recent sessions quick-resume strip */}
           {recentSessions.length > 0 && (
-            <div className="mt-8">
+            <div className="mt-9">
               <div className="mb-2 flex items-center justify-between px-1">
-                <span className="font-medium text-[11px] text-muted-foreground uppercase tracking-wider">继续最近会话</span>
+                <span className="font-medium text-xs text-muted-foreground">最近会话</span>
               </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                {recentSessions.map(({ nodeId: nid, nodeTitle, wsTitle, session: s }) => {
+                {recentSessions.map(({ nodeId: nid, nodeTitle, wsTitle, session: s, updatedMs }) => {
                   const busy = s.state === SessionState.RUNNING;
                   return (
                     <Link
@@ -240,7 +251,7 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
                     >
                       <div className="flex items-center gap-2">
                         <AgentIcon agent={s.agent} className="size-4 shrink-0" />
-                        <span className="min-w-0 flex-1 truncate font-medium text-foreground text-xs">{s.title}</span>
+                        <span className="min-w-0 flex-1 truncate font-medium text-[13px] text-foreground">{s.title}</span>
                         {s.attention ? (
                           <span className="size-1.5 shrink-0 rounded-full bg-warning" />
                         ) : busy ? (
@@ -249,10 +260,13 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
                           <ArrowUpRightIcon className="size-3.5 shrink-0 text-muted-foreground/50 opacity-0 transition-opacity group-hover:opacity-100" />
                         )}
                       </div>
-                      <span className="truncate text-[11px] text-muted-foreground">
-                        {nodeTitle}
-                        {wsTitle ? ` / ${wsTitle}` : ""}
-                      </span>
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                        <span className="min-w-0 truncate">
+                          {wsTitle || nodeTitle}
+                          {wsTitle ? ` · ${nodeTitle}` : ""}
+                        </span>
+                        {updatedMs > 0 && <span className="shrink-0 tabular-nums opacity-75">{shortAgo(updatedMs)}</span>}
+                      </div>
                     </Link>
                   );
                 })}
@@ -283,7 +297,7 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
   );
 }
 
-/** A place chip over the composer: names the current machine or workspace and lists the others. */
+/** Subtle capsule selector for machine or workspace. */
 function Chip({
   icon,
   label,
@@ -305,15 +319,15 @@ function Chip({
           <Button
             variant="ghost"
             size="chip"
-            className="min-w-0 rounded-lg text-foreground/85 hover:text-foreground"
+            className="h-6 min-w-0 rounded-full px-2 text-foreground/85 text-xs hover:text-foreground"
             disabled={options.length === 0}
             aria-label={label}
           />
         }
       >
         {icon}
-        <span className="truncate">{current?.title ?? label}</span>
-        <ChevronDownIcon className="size-3.5 text-muted-foreground" />
+        <span className="max-w-44 truncate">{current?.title ?? label}</span>
+        <ChevronDownIcon className="size-3 text-muted-foreground" />
       </MenuTrigger>
       <MenuPopup align="start">
         <MenuRadioGroup value={value ?? ""} onValueChange={(id: string) => onChange(id)}>

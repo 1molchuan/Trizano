@@ -1,6 +1,11 @@
-import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef } from "react";
+import { Link, useLocation, useNavigate, useParams } from "@tanstack/react-router";
+import { BarChart3Icon, DownloadIcon, ServerIcon, SquarePenIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
+import { NodeState } from "@molchuan/proto/hub/v1/node";
+
+import { ImportNativeDialog } from "~/components/session/ImportNativeDialog";
+import { useOpenSettings } from "~/components/settings/navigation";
 import { NodeFolder } from "~/components/sidebar/NodeFolder";
 import { SessionRow } from "~/components/sidebar/SessionRow";
 import { SessionShelves } from "~/components/sidebar/SessionShelves";
@@ -13,6 +18,7 @@ import { SidebarContent, useSidebar } from "~/components/ui/sidebar";
 import { useCommand } from "~/lib/keybindings";
 import { isUnseenCompletion, useSeenRevision } from "~/lib/seen";
 import { getSetting, useSetting } from "~/lib/settings";
+import { cn } from "~/lib/utils";
 import { sessionIdOf, useAppStore } from "~/state/store";
 
 export function AppSidebar() {
@@ -22,6 +28,10 @@ export function AppSidebar() {
   const query = useSidebarView((s) => s.query);
   const activityOnly = useSidebarView((s) => s.activityOnly);
   const seenRev = useSeenRevision();
+  const pathname = useLocation({ select: (l) => l.pathname });
+  const params = useParams({ strict: false });
+  const openSettings = useOpenSettings();
+  const [importOpen, setImportOpen] = useState(false);
   const trimmed = query.trim();
 
   const delegation = useMemo(() => buildDelegationIndex(nodes, nodeOrder, sort), [nodes, nodeOrder, sort]);
@@ -30,18 +40,71 @@ export function AppSidebar() {
     return activitySessions(nodes, nodeOrder, trimmed, isUnseenCompletion);
   }, [nodes, nodeOrder, trimmed, seenRev]);
 
+  const onlineCount = nodeOrder.filter((id) => nodes[id]?.node.state === NodeState.ONLINE).length;
+
+  // Target node/workspace for the quick "导入会话" sidebar action: active session's workspace, or first online workspace.
+  const importTarget = useMemo(() => {
+    if (params.node && params.session) {
+      const n = nodes[params.node];
+      const s = n?.sessions[`sessions/${params.session}`];
+      const ws = s ? n?.workspaces[s.workspace] : undefined;
+      if (n && ws && n.node.state === NodeState.ONLINE) {
+        return { nodeId: params.node, workspaceName: ws.name, workspaceTitle: ws.title };
+      }
+    }
+    for (const id of nodeOrder) {
+      const n = nodes[id];
+      if (!n || n.node.state !== NodeState.ONLINE) continue;
+      const ws = Object.values(n.workspaces)[0];
+      if (ws) return { nodeId: id, workspaceName: ws.name, workspaceTitle: ws.title };
+    }
+    return undefined;
+  }, [nodes, nodeOrder, params.node, params.session]);
+
   useAwayOnNavigate();
+  const navItemClass = (isActive = false) =>
+    cn(
+      "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-lg px-(--sidebar-row-content-inset) text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+      isActive
+        ? "bg-sidebar-selected font-medium text-sidebar-foreground"
+        : "text-sidebar-foreground/85 hover:bg-sidebar-accent hover:text-sidebar-foreground",
+    );
+
   return (
     <>
       <SidebarHeader />
+      {/* Codex App / CodexHost primary vertical navigation stack */}
+      <nav aria-label="快捷导航" className="mx-2 mt-1 flex shrink-0 flex-col gap-0.5">
+        <Link to="/" className={navItemClass(pathname === "/")}>
+          <SquarePenIcon className="size-4 shrink-0 text-sidebar-muted-foreground" />
+          <span className="flex-1 truncate">新会话</span>
+        </Link>
+        {importTarget && (
+          <button type="button" onClick={() => setImportOpen(true)} className={navItemClass(false)}>
+            <DownloadIcon className="size-4 shrink-0 text-sidebar-muted-foreground" />
+            <span className="flex-1 truncate text-left">导入会话</span>
+          </button>
+        )}
+        <Link to="/usage" className={navItemClass(pathname === "/usage")}>
+          <BarChart3Icon className="size-4 shrink-0 text-sidebar-muted-foreground" />
+          <span className="flex-1 truncate">用量统计</span>
+        </Link>
+        <button type="button" onClick={() => openSettings("machines")} className={navItemClass(false)}>
+          <ServerIcon className="size-4 shrink-0 text-sidebar-muted-foreground" />
+          <span className="flex-1 truncate text-left">机器节点</span>
+          {nodeOrder.length > 0 && (
+            <span className="inline-flex items-center gap-1 text-[11px] text-sidebar-muted-foreground tabular-nums">
+              <span className={cn("size-1.5 rounded-full", onlineCount > 0 ? "bg-success" : "bg-muted-foreground/40")} />
+              {onlineCount}/{nodeOrder.length}
+            </span>
+          )}
+        </button>
+      </nav>
+      <div className="mx-3 mt-2 border-sidebar-border/80 border-t" />
       <SidebarSearch value={query} onChange={sidebarView.search} activityCount={active.length} hasTree={delegation.nested.size > 0} />
-      <SidebarContent className="gap-4 px-2 pt-1 pb-2">
+      <SidebarContent className="gap-3 px-2 pt-0.5 pb-2">
         {activityOnly ? (
           <section className="flex flex-col gap-0.5" aria-label="活跃与待处理会话">
-            <h2 className="flex h-8 items-center justify-between px-(--sidebar-row-content-inset) font-medium text-muted-foreground text-xs uppercase tracking-wide">
-              <span>活跃与待处理</span>
-              <span className="tabular-nums">{active.length}</span>
-            </h2>
             {active.length === 0 ? (
               <p className="px-(--sidebar-row-content-inset) py-4 text-center text-muted-foreground text-xs">暂无运行中或待处理的会话</p>
             ) : (
@@ -62,6 +125,15 @@ export function AppSidebar() {
         )}
       </SidebarContent>
       <SidebarFooter />
+      {importTarget && (
+        <ImportNativeDialog
+          open={importOpen}
+          onOpenChange={setImportOpen}
+          nodeId={importTarget.nodeId}
+          workspaceName={importTarget.workspaceName}
+          workspaceTitle={importTarget.workspaceTitle}
+        />
+      )}
     </>
   );
 }

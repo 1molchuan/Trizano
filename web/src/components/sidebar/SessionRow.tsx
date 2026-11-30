@@ -336,17 +336,17 @@ function Row({
   const baseInset = subtitle ? 10 : prefix ? 18 : 36;
   const inset = depth > 0 ? 36 + depth * 18 - (prefix ? 18 : 0) : baseInset;
   const linkClass = cn(
-    "flex items-center gap-2 rounded-md pe-2 text-sm outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-    subtitle ? "min-h-11 py-1" : "h-9",
+    "flex items-center gap-2 rounded-lg pe-2 text-[13px] outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+    subtitle ? "min-h-10 py-1" : "h-8",
     active
-      ? "bg-sidebar-selected text-sidebar-foreground not-dark:ring-1 not-dark:ring-sidebar-border/70 not-dark:ring-inset hover:bg-sidebar-selected"
-      : "text-sidebar-foreground/90",
+      ? "bg-sidebar-selected text-sidebar-foreground font-medium not-dark:ring-1 not-dark:ring-sidebar-border/70 not-dark:ring-inset hover:bg-sidebar-selected"
+      : "text-sidebar-foreground/85",
   );
   return (
     <li
       className={cn(
         "group/row relative list-none [content-visibility:auto]",
-        subtitle ? "[contain-intrinsic-size:auto_2.75rem]" : "[contain-intrinsic-size:auto_2.25rem]",
+        subtitle ? "[contain-intrinsic-size:auto_2.5rem]" : "[contain-intrinsic-size:auto_2rem]",
         className,
       )}
       {...props}

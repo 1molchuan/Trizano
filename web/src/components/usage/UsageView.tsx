@@ -8,7 +8,7 @@ import type { GetUsageSummaryResponse, ModelPrice, UsageBucket } from "@molchuan
 import { AgentIcon } from "~/components/AgentIcon";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog";
-import { SidebarTrigger } from "~/components/ui/sidebar";
+import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
 import { Spinner } from "~/components/ui/spinner";
 import { formatBytes } from "~/lib/format";
 import { formatUptime, percentOf, useNodeHealth } from "~/lib/health";
@@ -85,6 +85,7 @@ export function usageToCsv(summary: GetUsageSummaryResponse): string {
 export function UsageView() {
   const nodes = useAppStore((s) => s.nodes);
   const nodeOrder = useAppStore((s) => s.nodeOrder);
+  const { open: sidebarOpen, isMobile } = useSidebar();
   const [range, setRange] = useState<RangeKey>("7d");
   const [nodeFilter, setNodeFilter] = useState("");
   const [agentFilter, setAgentFilter] = useState("");
@@ -147,7 +148,7 @@ export function UsageView() {
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-background">
       <header className="glass-header hairline-b flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-divider border-b px-3 sm:px-4">
-        <SidebarTrigger className="md:hidden" />
+        {(isMobile || !sidebarOpen) && <SidebarTrigger className="size-7 text-muted-foreground hover:text-foreground" />}
         <BarChart3Icon className="size-4 shrink-0 text-clay" />
         <h1 className="font-medium text-sm">多智能体用量统计</h1>
         <div className="ms-auto flex items-center gap-1.5">

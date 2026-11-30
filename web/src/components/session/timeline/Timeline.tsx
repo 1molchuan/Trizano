@@ -212,18 +212,22 @@ export function Timeline(props: {
         {far && (
           <button
             type="button"
+            aria-label="回到底部"
+            title="回到底部"
             onClick={() => scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" })}
-            className="absolute left-1/2 z-10 inline-flex h-6 -translate-x-1/2 cursor-pointer items-center gap-1.5 rounded-full bg-card px-2.5 text-subtle text-xs shadow-panel-sm"
-            style={{ bottom: bottomInset + 12 }}
+            className={cn(
+              "absolute left-1/2 z-10 inline-flex -translate-x-1/2 cursor-pointer items-center justify-center rounded-full border border-border bg-card/95 text-foreground/80 shadow-panel-sm backdrop-blur-md transition-all hover:bg-card hover:text-foreground",
+              session.attention ? "h-7 gap-1.5 px-3 text-xs" : "size-8",
+            )}
+            style={{ bottom: bottomInset + 14 }}
           >
             {session.attention && (
               <>
                 <span className={cn("size-1.5 rounded-full", STATUS.waiting.dot)} />
-                需要你的决定 ·
+                <span>需要你的决定</span>
               </>
             )}
-            <ArrowDownIcon className="size-3" />
-            回到底部
+            <ArrowDownIcon className="size-3.5" />
           </button>
         )}
       </div>

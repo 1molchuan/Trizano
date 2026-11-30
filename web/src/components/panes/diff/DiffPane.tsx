@@ -104,6 +104,7 @@ export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
   const editor = useSetting("editor");
   const canOpenIn = useCanOpenIn();
   const [commitMsg, setCommitMsg] = useState("");
+  const [treeFilter, setTreeFilter] = useState("");
   const [gitBusy, setGitBusy] = useState(false);
 
   const statusByPath = useMemo(() => new Map((git.status?.files ?? []).map((f) => [f.path, f])), [git.status]);
@@ -300,34 +301,6 @@ export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
       }
     >
       <div ref={setBody} className="absolute inset-0 flex min-h-0">
-        {showTree && files && files.length > 0 && (
-          <aside className="pane-scroll flex w-52 shrink-0 flex-col overflow-y-auto border-divider border-r bg-card/30 py-1.5">
-            {writableGit && (stagedFiles.length > 0 || unstagedFiles.length > 0) ? (
-              <>
-                {stagedFiles.length > 0 && (
-                  <FileTreeGroup
-                    title={`已暂存 (${stagedFiles.length})`}
-                    paths={stagedFiles.map((f) => f.path)}
-                    onSelect={jumpToFile}
-                    actionIcon="unstage"
-                    onAction={(p) => handleUnstage([p])}
-                  />
-                )}
-                {unstagedFiles.length > 0 && (
-                  <FileTreeGroup
-                    title={`未暂存 (${unstagedFiles.length})`}
-                    paths={unstagedFiles.map((f) => f.path)}
-                    onSelect={jumpToFile}
-                    actionIcon="stage"
-                    onAction={(p) => handleStage([p])}
-                  />
-                )}
-              </>
-            ) : (
-              <FileTreeGroup title={`变更文件 (${files.length})`} paths={files.map((f) => f.path)} onSelect={jumpToFile} />
-            )}
-          </aside>
-        )}
         <div ref={scrollRef} className="pane-scroll min-w-0 flex-1 overflow-y-auto">
           {git.error && !git.status ? (
             <PaneEmpty icon={DiffIcon}>{git.error}</PaneEmpty>
@@ -381,6 +354,50 @@ export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
             </>
           )}
         </div>
+        {/* CodexHost-style right inspector file tree with filter */}
+        {showTree && files && files.length > 0 && (
+          <aside className="flex w-56 shrink-0 flex-col border-divider border-l bg-card/30">
+            <div className="border-divider border-b p-2">
+              <input
+                value={treeFilter}
+                onChange={(e) => setTreeFilter(e.target.value)}
+                placeholder="筛选文件…"
+                aria-label="筛选变更文件"
+                className="h-7 w-full rounded-md border border-input bg-background/80 px-2 text-xs outline-none placeholder:text-placeholder focus:border-ring"
+              />
+            </div>
+            <div className="pane-scroll min-h-0 flex-1 overflow-y-auto py-1.5">
+              {writableGit && (stagedFiles.length > 0 || unstagedFiles.length > 0) ? (
+                <>
+                  {stagedFiles.length > 0 && (
+                    <FileTreeGroup
+                      title={`已暂存 (${stagedFiles.length})`}
+                      paths={stagedFiles.map((f) => f.path).filter((p) => !treeFilter || p.toLowerCase().includes(treeFilter.toLowerCase()))}
+                      onSelect={jumpToFile}
+                      actionIcon="unstage"
+                      onAction={(p) => handleUnstage([p])}
+                    />
+                  )}
+                  {unstagedFiles.length > 0 && (
+                    <FileTreeGroup
+                      title={`未暂存 (${unstagedFiles.length})`}
+                      paths={unstagedFiles.map((f) => f.path).filter((p) => !treeFilter || p.toLowerCase().includes(treeFilter.toLowerCase()))}
+                      onSelect={jumpToFile}
+                      actionIcon="stage"
+                      onAction={(p) => handleStage([p])}
+                    />
+                  )}
+                </>
+              ) : (
+                <FileTreeGroup
+                  title={`已更改的文件 (${files.length})`}
+                  paths={files.map((f) => f.path).filter((p) => !treeFilter || p.toLowerCase().includes(treeFilter.toLowerCase()))}
+                  onSelect={jumpToFile}
+                />
+              )}
+            </div>
+          </aside>
+        )}
       </div>
     </PaneFrame>
   );

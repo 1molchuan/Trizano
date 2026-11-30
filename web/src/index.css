@@ -97,14 +97,14 @@
   --radius-2xl: calc(var(--radius) + 8px);
   --radius-3xl: calc(var(--radius) + 12px);
   --radius-4xl: calc(var(--radius) + 16px);
-  --radius-card: 0.75rem;
-  --radius-composer: 0.875rem;
+  --radius-card: 0.875rem;
+  --radius-composer: 1.125rem;
   --radius-menu: 0.875rem;
   --shadow-card-ring: inset 0 0 0 var(--ring-inner) var(--border), 0 0 0 var(--ring-outer) var(--border);
   --shadow-composer:
-    0 2px 6px rgb(0 0 0 / 3%), 0 10px 28px -8px rgb(0 0 0 / 7%), inset 0 0 0 var(--ring-inner) var(--input), 0 0 0 var(--ring-outer) var(--input);
+    0 2px 8px rgb(0 0 0 / 4%), 0 12px 32px -10px rgb(0 0 0 / 10%), inset 0 0 0 var(--ring-inner) var(--input), 0 0 0 var(--ring-outer) var(--input);
   --shadow-composer-focus:
-    0 2px 8px rgb(0 0 0 / 4%), 0 14px 34px -8px rgb(0 0 0 / 11%), inset 0 0 0 var(--ring-inner) var(--border-strong), 0 0 0 var(--ring-outer) var(--border-strong);
+    0 3px 10px rgb(0 0 0 / 6%), 0 16px 38px -10px rgb(0 0 0 / 16%), inset 0 0 0 var(--ring-inner) var(--border-strong), 0 0 0 var(--ring-outer) var(--border-strong);
   --shadow-panel:
     inset 0 0 0 var(--ring-inner) var(--border), 0 0 0 var(--ring-outer) var(--border), var(--popover-drop);
   --shadow-panel-sm:
@@ -198,8 +198,8 @@
   --ring-outer: 1px;
   --ring-inner: 0px;
 
-  --workspace-topbar-height: 52px;
-  --pane-header-height: 44px;
+  --workspace-topbar-height: 48px;
+  --pane-header-height: 42px;
   --chat-content-max-width: 48rem;
   --font-mono-stack: "SF Mono", ui-monospace, Menlo, Consolas, "Liberation Mono", monospace;
   --code-font-size: 13px;
@@ -363,6 +363,139 @@
     --popover-drop: 0 8px 24px rgb(0 0 0 / 32%), 0 2px 6px rgb(0 0 0 / 20%);
     --shadow-color: rgb(0 0 0 / 24%);
   }
+}
+
+/* Crisp Codex App / CodexHost obsidian & pure-white palette (default). */
+html[data-theme="codex"] {
+  --background: #ffffff;
+  --sidebar: #f6f7f9;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --message-surface: #eaf1ff;
+  --message-foreground: #0f172a;
+  --code-background: #f6f7f9;
+  --code-background-raised: #eef0f4;
+  --inline-code: #0f172a0f;
+
+  --foreground: #111318;
+  --text-secondary: #434956;
+  --muted-foreground: #6b7280;
+  --placeholder: #8890a0;
+
+  --primary: #111318;
+  --primary-hover: #2c313c;
+  --primary-foreground: #ffffff;
+  --secondary: #f1f3f7;
+  --muted: #f1f3f7;
+  --accent: #0f172a0d;
+  --accent-selected: #2563eb18;
+
+  --border: #0f172a14;
+  --border-line: #0f172a16;
+  --border-strong: #0f172a30;
+  --input: #0f172a1f;
+  --ring: #2563eb;
+
+  --clay: #3b82f6;
+  --clay-emphasized: #2563eb;
+  --clay-foreground: #1d4ed8;
+  --message-action: #2563eb;
+  --message-action-hover: #3b82f6;
+  --message-action-foreground: #ffffff;
+
+  --info: #2563eb;
+  --info-foreground: #1d4ed8;
+  --info-surface: #2563eb1a;
+  --destructive: #dc2626;
+  --destructive-foreground: #b91c1c;
+  --error-surface: #dc262617;
+  --success: #16a34a;
+  --success-foreground: #15803d;
+  --success-surface: #16a34a1a;
+  --warning: #d97706;
+  --warning-foreground: #92400e;
+  --warning-surface: #d977061a;
+
+  --diff-addition: #16a34a24;
+  --diff-deletion: #dc262622;
+  --diff-addition-foreground: #15803d;
+  --diff-deletion-foreground: #b91c1c;
+  --diff-addition-sign: #15803d;
+  --diff-deletion-sign: #b91c1c;
+
+  --sidebar-selected: #0f172a12;
+  --sidebar-border: #0f172a12;
+  --scrollbar-thumb: #0f172a38;
+  --popover-drop: 0 10px 28px rgb(15 23 42 / 10%), 0 2px 6px rgb(15 23 42 / 6%);
+}
+
+html.dark[data-theme="codex"] {
+  color-scheme: dark;
+  --ring-outer: 0px;
+  --ring-inner: 1px;
+
+  --background: #141518;
+  --sidebar: #0e0f12;
+  --card: #1b1d22;
+  --popover: #202329;
+  --message-surface: #21304a;
+  --message-foreground: #eef4ff;
+  --code-background: #0d0e11;
+  --code-background-raised: #17191e;
+  --inline-code: #ffffff14;
+
+  --foreground: #eceef2;
+  --text-secondary: #a8aebc;
+  --muted-foreground: #7a8191;
+  --placeholder: #686f80;
+
+  --primary: #eef0f4;
+  --primary-hover: #d8dce4;
+  --primary-foreground: #0e0f12;
+  --secondary: #ffffff14;
+  --muted: #ffffff10;
+  --accent: #ffffff0e;
+  --accent-selected: #ffffff1a;
+
+  --border: #ffffff12;
+  --border-line: #ffffff14;
+  --border-strong: #ffffff2e;
+  --input: #ffffff1b;
+  --ring: #5b8ef4;
+
+  --clay: #5b8ef4;
+  --clay-emphasized: #4a7de8;
+  --clay-foreground: #7eaaff;
+  --message-action: #4a7de8;
+  --message-action-hover: #5b8ef4;
+  --message-action-foreground: #ffffff;
+
+  --info: #5b8ef4;
+  --info-foreground: #7eaaff;
+  --info-surface: #5b8ef424;
+  --destructive: #ef4444;
+  --destructive-foreground: #f87171;
+  --error-surface: #ef444424;
+  --success: #22c55e;
+  --success-foreground: #4ade80;
+  --success-surface: #22c55e1f;
+  --warning: #f59e0b;
+  --warning-foreground: #fbbf24;
+  --warning-surface: #f59e0b1f;
+
+  --diff-addition: #22c55e28;
+  --diff-deletion: #ef44442b;
+  --diff-addition-foreground: #4ade80;
+  --diff-deletion-foreground: #f87171;
+  --diff-addition-sign: #4ade80;
+  --diff-deletion-sign: #f87171;
+
+  --sidebar-selected: #ffffff15;
+  --sidebar-border: #ffffff0f;
+  --card-fill: #ffffff07;
+  --scrollbar-thumb: #ffffff30;
+  --popover-drop: 0 12px 32px rgb(0 0 0 / 48%), 0 2px 8px rgb(0 0 0 / 28%);
+  --shadow-color: rgb(0 0 0 / 32%);
 }
 
 /* Neutral "Claude Code" variant, selected by useTheme through data-theme. */
@@ -828,6 +961,14 @@ html.dark .shiki span {
   background-color: color-mix(in srgb, var(--background) 86%, transparent);
   backdrop-filter: blur(16px) saturate(1.25);
   -webkit-backdrop-filter: blur(16px) saturate(1.25);
+}
+
+@supports (corner-shape: superellipse(1.5)) {
+  .rounded-composer,
+  .rounded-card,
+  .surface-card {
+    corner-shape: superellipse(1.5);
+  }
 }
 
 .surface-card {

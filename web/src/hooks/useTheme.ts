@@ -1,8 +1,8 @@
 import { useEffect, useSyncExternalStore } from "react";
 
 export type Theme = "light" | "dark" | "system";
-/** Palette family: warm Claude Desktop (default) or the neutral Claude Code page. */
-export type ThemeVariant = "claude" | "claude-code";
+/** Palette family: crisp Codex App / CodexHost (default), warm Claude Desktop, or neutral Claude Code. */
+export type ThemeVariant = "codex" | "claude" | "claude-code";
 type ThemeSnapshot = {
   theme: Theme;
   variant: ThemeVariant;
@@ -14,7 +14,7 @@ const VARIANT_STORAGE_KEY = "molchuan:theme-variant";
 const MEDIA_QUERY = "(prefers-color-scheme: dark)";
 const DEFAULT_THEME_SNAPSHOT: ThemeSnapshot = {
   theme: "system",
-  variant: "claude",
+  variant: "codex",
   systemDark: false,
 };
 const THEME_COLOR_META_NAME = "theme-color";
@@ -44,7 +44,9 @@ function getStored(): Theme {
 
 function getStoredVariant(): ThemeVariant {
   if (!hasThemeStorage()) return DEFAULT_THEME_SNAPSHOT.variant;
-  return localStorage.getItem(VARIANT_STORAGE_KEY) === "claude-code" ? "claude-code" : "claude";
+  const raw = localStorage.getItem(VARIANT_STORAGE_KEY);
+  if (raw === "claude" || raw === "claude-code" || raw === "codex") return raw;
+  return DEFAULT_THEME_SNAPSHOT.variant;
 }
 
 function ensureThemeColorMetaTag(): HTMLMetaElement {

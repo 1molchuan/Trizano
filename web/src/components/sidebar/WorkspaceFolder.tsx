@@ -52,10 +52,10 @@ export function WorkspaceFolder(props: {
           aria-expanded={open}
           onClick={() => sidebarView.toggleFolded(key)}
           title={workspace.path}
-          className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-(--sidebar-row-content-inset) text-left outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         >
-          <FolderIcon className="size-4 shrink-0 text-sidebar-muted-foreground" />
-          <span className="min-w-0 flex-1 truncate font-medium text-sidebar-foreground/90 text-sm">{workspace.title}</span>
+          <FolderIcon className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
+          <span className="min-w-0 flex-1 truncate font-medium text-[13px] text-sidebar-foreground/90">{workspace.title}</span>
           <span className="text-sidebar-muted-foreground text-xs tabular-nums group-focus-within/workspace-folder:invisible group-hover/workspace-folder:invisible pointer-coarse:invisible">
             {sessions.length || ""}
           </span>

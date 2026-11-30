@@ -12,21 +12,28 @@ interface Palette {
   background: string;
   sidebar: string;
   bubble: string;
+  accent: string;
 }
 
-/** Each palette as a little window, light then dark: sidebar, page, a message bubble and the clay send button. */
+/** Each palette as a little window, light then dark: sidebar, page, a message bubble and the send button. */
 const VARIANTS: { id: ThemeVariant; title: string; light: Palette; dark: Palette }[] = [
+  {
+    id: "codex",
+    title: "星曜（Codex）",
+    light: { background: "#ffffff", sidebar: "#f6f7f9", bubble: "#e9f1ff", accent: "#2563eb" },
+    dark: { background: "#141518", sidebar: "#0e0f12", bubble: "#22304a", accent: "#5b8ef4" },
+  },
   {
     id: "claude",
     title: "暖色（Claude）",
-    light: { background: "#faf9f5", sidebar: "#f0eee6", bubble: "#e8e6dc" },
-    dark: { background: "#262624", sidebar: "#1f1e1d", bubble: "#141413" },
+    light: { background: "#faf9f5", sidebar: "#f0eee6", bubble: "#e8e6dc", accent: "#d97757" },
+    dark: { background: "#262624", sidebar: "#1f1e1d", bubble: "#141413", accent: "#d97757" },
   },
   {
     id: "claude-code",
     title: "中性（Code）",
-    light: { background: "#ffffff", sidebar: "#f5f5f5", bubble: "#ececec" },
-    dark: { background: "#191919", sidebar: "#1f1f1f", bubble: "#2b2b2b" },
+    light: { background: "#ffffff", sidebar: "#f5f5f5", bubble: "#ececec", accent: "#191919" },
+    dark: { background: "#191919", sidebar: "#1f1f1f", bubble: "#2b2b2b", accent: "#efefef" },
   },
 ];
 
@@ -36,7 +43,7 @@ function Swatch({ palette }: { palette: Palette }) {
       <span className="w-1/3" style={{ background: palette.sidebar }} />
       <span className="flex flex-1 flex-col items-end justify-between p-1.5">
         <span className="h-2 w-3/5 rounded-full" style={{ background: palette.bubble }} />
-        <span className="size-2.5 rounded-full bg-[#d97757]" />
+        <span className="size-2.5 rounded-full" style={{ background: palette.accent }} />
       </span>
     </span>
   );
@@ -58,12 +65,12 @@ export function AppearanceSettings() {
           </Segmented>
         }
       />
-      <SettingsRow id="theme" title="主题" description="暖色照 Claude 桌面版，中性照 Claude Code 网页。">
+      <SettingsRow id="theme" title="主题" description="星曜对标 Codex Desktop / CodexHost，另有 Claude 暖色与中性主题。">
         <RadioGroup
           value={variant}
           onValueChange={(v) => setVariant(v as ThemeVariant)}
           aria-label="主题"
-          className="mt-3 flex gap-3"
+          className="mt-3 flex flex-wrap gap-3"
         >
           {VARIANTS.map((v) => (
             <Radio.Root

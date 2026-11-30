@@ -17,7 +17,7 @@ export function formatTelemetry(ctx: ContextUsage | undefined): TelemetryParts {
   }
   if (ctx.totalInputTokens > 0n && ctx.cacheReadTokens > 0n) {
     const hit = Math.min(100, Math.round((Number(ctx.cacheReadTokens) / Number(ctx.totalInputTokens)) * 100));
-    parts.cacheHitPct = `缓存命中 ${hit}%`;
+    parts.cacheHitPct = `CH ${hit}%`;
   }
   if (ctx.lastTokensPerSec > 0) {
     parts.tps = `${ctx.lastTokensPerSec >= 100 ? Math.round(ctx.lastTokensPerSec) : ctx.lastTokensPerSec.toFixed(1)} tok/s`;
