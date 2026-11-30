@@ -38,6 +38,7 @@ import { resetAppStore } from "~/state/store";
 import { attempt, toast } from "~/state/toast";
 
 import { SettingsRow, SettingsSection } from "./SettingsSection";
+import { SwitchToHubDialog, type HubTarget } from "./SwitchToHubDialog";
 
 /** The devices that may sign in, plus desktop dual-mode endpoint management. */
 export function DeviceSettings() {
@@ -51,6 +52,7 @@ export function DeviceSettings() {
   const [addingHub, setAddingHub] = useState(false);
   const [hubTitle, setHubTitle] = useState("");
   const [hubUrl, setHubUrl] = useState("https://");
+  const [switching, setSwitching] = useState(false);
 
   const load = () => attempt("无法读取设备", async () => setDevices((await hub.devices.listDevices({})).devices));
   useEffect(() => void load(), []);
@@ -158,6 +160,27 @@ export function DeviceSettings() {
     }
   };
 
+  /** Leaves the local endpoint for a hub at a URL, then stops the endpoint and its node. */
+  const switchFromStandalone = async (target: HubTarget) => {
+    setBusy(true);
+    try {
+      setDesktopState("id" in target ? await selectDesktopHub(target.id) : await saveDesktopHub(target));
+      setSwitching(false);
+      try {
+        setDesktopState(await stopDesktopStandalone());
+      } catch (err) {
+        toast("已切换，但本机端点没能停止", String(err));
+      }
+      resetAppStore();
+      useAuth.setState({ me: undefined, error: undefined });
+      await checkSignIn();
+    } catch (err) {
+      toast("切换失败", String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const deleteHub = async (id: string) => {
     try {
       const next = await removeDesktopHub(id);
@@ -184,8 +207,14 @@ export function DeviceSettings() {
             id="desktop-standalone"
             title="本机独立端点（T3code 模式 · 衍生本地 Web）"
             action={
-              desktopState.standalone.running ? (
-                <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5">
+                {desktopState.mode === "standalone" && (
+                  <Button size="xs" disabled={busy} onClick={() => setSwitching(true)}>
+                    <Link2Icon className="size-3.5" />
+                    切换到网址…
+                  </Button>
+                )}
+                {desktopState.standalone.running && (
                   <Button
                     size="xs"
                     variant="outline"
@@ -194,13 +223,13 @@ export function DeviceSettings() {
                     <ExternalLinkIcon className="size-3.5" />
                     打开本地 Web 端
                   </Button>
-                  {desktopState.mode !== "standalone" && (
-                    <Button size="xs" variant="ghost" disabled={busy} onClick={() => void stopStandalone()}>
-                      停止
-                    </Button>
-                  )}
-                </div>
-              ) : null
+                )}
+                {desktopState.standalone.running && desktopState.mode !== "standalone" && (
+                  <Button size="xs" variant="ghost" disabled={busy} onClick={() => void stopStandalone()}>
+                    停止
+                  </Button>
+                )}
+              </div>
             }
           >
             <SettingsRow
@@ -253,6 +282,14 @@ export function DeviceSettings() {
               </div>
             </SettingsRow>
           </SettingsSection>
+
+          <SwitchToHubDialog
+            open={switching}
+            onOpenChange={setSwitching}
+            hubs={desktopState.hubs}
+            busy={busy}
+            onSwitch={(target) => void switchFromStandalone(target)}
+          />
 
           <SettingsSection
             id="desktop-hubs"

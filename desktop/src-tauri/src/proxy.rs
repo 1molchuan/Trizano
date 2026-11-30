@@ -221,7 +221,12 @@ async fn api_standalone_stop(
         return r;
     }
     state.rt.standalone.stop();
-    Json(state.rt.snapshot()).into_response()
+    let standalone = state.rt.standalone.clone();
+    match tokio::task::spawn_blocking(move || standalone.stop_node()).await {
+        Ok(Ok(())) => Json(state.rt.snapshot()).into_response(),
+        Ok(Err(e)) => json_err(StatusCode::INTERNAL_SERVER_ERROR, e),
+        Err(e) => json_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
 }
 
 #[derive(Deserialize)]

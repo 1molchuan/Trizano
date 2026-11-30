@@ -145,6 +145,7 @@ hub 和 node 都是 Go 写的静态二进制（`CGO_ENABLED=0`）。
 
 - **standalone**：拉起安装包里附带的 `molchuan` 和 `molchuan-node`，在本机起一个独立的 hub，同时给本机浏览器提供完整的 Web 界面。
 - **remote**：连接已有的 hub（比如 Mac mini 上的那个），可以保存多个 hub 并切换。
+- standalone 模式下，设置的「设备与登录」页有「切换到网址」：选已保存的 hub 或填新网址，切过去后停止本机的 hub 和节点（节点经 `molchuan-node stop` 停掉所有智能体后退出）。这个入口只在桌面端出现。
 
 Mac mini 上的 hub 仍由 launchd 托管，不依赖桌面端。细节见 §4.6。
 
@@ -169,7 +170,7 @@ Mac mini 上的 hub 仍由 launchd 托管，不依赖桌面端。细节见 §4.6
 
 | 模块 | 职责 |
 |---|---|
-| `node`（`daemon.go`、`node.go`、`svc_*.go`） | `serve`（守护进程，监听 unix socket）和 `attach`（stdio 桥）；各 Connect 服务的实现；控制桥（`bridge.go`）和委派端点 `/internal/orch/*`（`orch_http.go`）；节点设置与健康采样（CPU、内存、磁盘、负载） |
+| `node`（`daemon.go`、`node.go`、`svc_*.go`） | `serve`（守护进程，监听 unix socket）、`attach`（stdio 桥）和 `stop`（让守护进程停掉智能体后退出）；各 Connect 服务的实现；控制桥（`bridge.go`）和委派端点 `/internal/orch/*`（`orch_http.go`）；节点设置与健康采样（CPU、内存、磁盘、负载） |
 | `node/session` | 每个会话一个 actor goroutine，是该会话状态的唯一所有者；维护显示模型（items 和 rev），持久化 native handle。会话管理器负责智能体探测（结果按 CLI 版本缓存）、排队与插话、fork 与 rewind、交接、watch、原生会话导入、标题生成和用量回填（§5.4） |
 | `node/driver/*` | 智能体驱动，见 §5 |
 | `node/terminal` | PTY（`creack/pty`）上的登录 shell 和智能体原生界面；有 tmux 时持久化（将来可加 zellij、herdr，接口参考 Moshi 的 mux drivers） |
@@ -265,7 +266,7 @@ ccd 补丁要解决的是：Claude Desktop 的前端被锁在 Electron 里。本
   - 提供 `/_desktop/*` 控制 API：模式与 hub 列表、standalone 启停、设备密钥签名、系统通知及其权限、角标、打开外部链接、窗口拖动。请求要带每次启动随机生成的 secret（请求头 `x-molchuan-desktop-secret`），Web 侧的封装在 `web/src/lib/desktop.ts`。
   - 把 `/molchuan.*` 和 `/nodes/*`（含终端 WebSocket）反向代理到当前的 hub，注入保存的 token，并把 `Origin` 换成上游 hub 的。
 - **登录**：用设备密钥。P-256 密钥存在应用数据目录的 `device_key.pem`，签名格式与安卓相同（§8）。standalone 模式下，配对码由桌面端直接调用本机的 `molchuan approve --data <dir>` 批准。
-- **standalone**：`StandaloneManager`（`standalone.rs`）选端口，拉起随包的 `molchuan` 和 `molchuan-node`，数据放在应用数据目录下各自的子目录。默认只监听 127.0.0.1，可选监听 0.0.0.0 供局域网访问。
+- **standalone**：`StandaloneManager`（`standalone.rs`）选端口，拉起随包的 `molchuan` 和 `molchuan-node`，数据放在应用数据目录下各自的子目录。默认只监听 127.0.0.1，可选监听 0.0.0.0 供局域网访问。停止 standalone 时结束 hub 进程，再用 `molchuan-node stop` 停掉它拉起的节点守护进程（守护进程本来会比 hub 活得久）；应用退出和改设置重启时只结束 hub。
 - **托盘与通知**：托盘显示待确认和运行中的会话数，有待确认时设应用角标；系统通知默认开启，由桌面端管理通知权限。
 - **构建**：推 `v*` 标签时，CI（`.github/workflows/desktop.yml`）为 macOS arm64、Windows x64、Linux x64 构建安装包，Go sidecar 一并交叉编译。
 

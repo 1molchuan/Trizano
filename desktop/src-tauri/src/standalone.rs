@@ -269,6 +269,33 @@ impl StandaloneManager {
         }
     }
 
+    /// Stops the local node daemon, which outlives the hub that started it:
+    /// `molchuan-node stop` has it stop its agents and exit, if it runs.
+    pub fn stop_node(&self) -> Result<(), String> {
+        let Some(bins) = Self::find_binaries() else {
+            return Ok(());
+        };
+        let mut cmd = Command::new(&bins.node);
+        cmd.arg("stop").arg("--root").arg(self.node_data_dir());
+
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+
+        let out = cmd.output().map_err(|e| format!("无法停止本机节点：{e}"))?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(format!(
+                "停止本机节点失败：{}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ))
+        }
+    }
+
     /// Automatically approves a DeviceKey pairing code against the desktop's OWN
     /// standalone local Hub via its local admin socket (`molchuan approve`).
     pub fn auto_approve(&self, code: &str) -> Result<(), String> {
