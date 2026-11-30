@@ -359,7 +359,7 @@ function DesktopSignIn({ connectionError }: { connectionError?: string }) {
               <p className="text-muted-foreground text-xs leading-relaxed">
                 在本机启动独立的 Trizano 端点（完全隔离，不连接外部网站），自动完成当前设备认证，同时在{" "}
                 <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-foreground">
-                  http://127.0.0.1:{portText || "47910"}
+                  http://localhost:{portText || "47910"}
                 </code>{" "}
                 提供完整 Web 端。
               </p>
@@ -386,7 +386,7 @@ function DesktopSignIn({ connectionError }: { connectionError?: string }) {
                 <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-2.5 py-2 text-xs">
                   <span className="flex min-w-0 items-center gap-1.5">
                     <span className="size-2 shrink-0 rounded-full bg-success" />
-                    <span className="truncate font-mono text-[11px]">{state.standalone.url}</span>
+                    <span className="truncate font-mono text-[11px]">{state.standalone.webUrl}</span>
                   </span>
                   <Button
                     size="xs"

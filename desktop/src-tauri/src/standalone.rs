@@ -22,7 +22,8 @@ pub struct BundledBins {
 
 /// Manages the desktop-owned standalone local `molchuan` Hub + `molchuan-node`
 /// endpoint (Mode 1 — T3code-style desktop-first mode that also exposes a full
-/// local Web UI at `http://127.0.0.1:<port>`).
+/// local Web UI at `http://localhost:<port>`, which the Hub always accepts as
+/// a passkey origin; an IP origin is not a valid WebAuthn RP ID).
 pub struct StandaloneManager {
     data_dir: PathBuf,
     inner: Mutex<Inner>,
@@ -185,9 +186,7 @@ impl StandaloneManager {
             .arg("--node-bin")
             .arg(&bins.node)
             .arg("--node-root")
-            .arg(&node_dir)
-            .arg("--origin")
-            .arg(format!("http://127.0.0.1:{port}"));
+            .arg(&node_dir);
 
         if bins.dist.is_dir() {
             cmd.arg("--node-dist").arg(&bins.dist);

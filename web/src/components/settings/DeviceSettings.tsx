@@ -217,7 +217,7 @@ export function DeviceSettings() {
                 desktopState.standalone.running ? (
                   <span className="flex flex-wrap items-center gap-2">
                     <span>本地 Web 端：</span>
-                    <code className="font-mono text-foreground">{desktopState.standalone.url}</code>
+                    <code className="font-mono text-foreground">{desktopState.standalone.webUrl}</code>
                     <button
                       type="button"
                       className="inline-flex cursor-pointer items-center gap-1 text-primary hover:underline"
