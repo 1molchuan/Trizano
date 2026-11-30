@@ -7,7 +7,7 @@ import type { Session } from "@molchuan/proto/node/v1/session";
 
 import { hub, nodeApi } from "~/rpc/client";
 
-import { nodeIdOf, timelineKey, useAppStore, type NodeData, type SessionTimeline } from "./store";
+import { nodeIdOf, timelineKey, timelineShown, useAppStore, type NodeData, type SessionTimeline } from "./store";
 import { applyDelta, applyItems, newerSession, type TimelineStep } from "./timeline";
 
 const STALL_TIMEOUT_MS = 40_000;
@@ -111,7 +111,11 @@ function nodeRemoved(id: string) {
   });
 }
 
-/** Replaces everything known about a node and its opened timelines. */
+/**
+ * Replaces everything known about a node and the timelines views show. The
+ * other opened timelines are dropped rather than fetched again, as each may
+ * be large: a view that shows one later loads it then.
+ */
 export async function reloadNode(nodeId: string) {
   const api = nodeApi(nodeId);
   const [agents, workspaces, sessions, terminals, tasks, settings] = await Promise.all([
@@ -141,7 +145,12 @@ export async function reloadNode(nodeId: string) {
   });
   const prefix = `${nodeId}/`;
   const opened = Object.keys(useAppStore.getState().timelines).filter((k) => k.startsWith(prefix));
-  await Promise.all(opened.map((k) => loadTimeline(nodeId, k.slice(prefix.length))));
+  const hidden = new Set(opened.filter((k) => !timelineShown(k)));
+  useAppStore.setState((s) => ({
+    timelines: Object.fromEntries(Object.entries(s.timelines).filter(([k]) => !hidden.has(k))),
+    commands: Object.fromEntries(Object.entries(s.commands).filter(([k]) => !hidden.has(k))),
+  }));
+  await Promise.all(opened.filter(timelineShown).map((k) => loadTimeline(nodeId, k.slice(prefix.length))));
 }
 
 /** Asks the node to probe its agents' catalogs again; the answer and later changes land in the store. */

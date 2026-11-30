@@ -94,7 +94,7 @@ hub 和 node 都是 Go 写的静态二进制（`CGO_ENABLED=0`）。
 - **归一化模型**：node 把各驱动的事件统一成一套模型，设计参考 paseo 的 `AgentStreamEvent`、`AgentTimelineItem`、`ToolCallDetail`、`AgentPermissionRequest`。
 - **事件**：
   - `items{session, rev, upsert[], remove[]}`
-  - `delta{session, rev, item, text}`：流式文本，追加到文本、思考或工具输出 item 上
+  - `delta{session, rev, item, text}`：流式文本，追加到文本、思考或工具输出 item 上。智能体一次只吐几个字符，而且常常一次吐出几十段，所以节点先攒 50 ms，每个 item 合成一条再发；期间有别的事件或请求就提前发出，保证顺序和快照一致
   - `session`：会话本身的状态（空闲、运行中、出错）和排队消息。一轮结束体现在状态变化上；"等你回应"由时间线里未决的批准或提问 item 推出，没有单独的 turn、attention 事件
   - 其他：`workspace`、`agents`、`terminal`、`task`、`commands`（斜杠命令）、`settings`，以及对应的 removed 事件
 - **rev**：每个会话一个单调递增的 `rev`。客户端发现 `rev` 断档，就重拉该会话视图。
@@ -153,7 +153,7 @@ Mac mini 上的 hub 仍由 launchd 托管，不依赖桌面端。细节见 §4.6
 
 | 模块 | 职责 |
 |---|---|
-| `hub`（`hub.go`） | 组装各服务；把 `/nodes/{node}/` 反向代理到节点；汇总各节点的事件流，分配全局 `seq`，回放缓冲用 `internal/eventlog`（条数加时间窗上限）。客户端 `Watch(since)` 接不上时，第一条 `hello` 的 `resumed` 为 false，客户端据此重拉（即下文的 resync） |
+| `hub`（`hub.go`） | 组装各服务；把 `/nodes/{node}/` 反向代理到节点；汇总各节点的事件流，分配全局 `seq`，回放缓冲用 `internal/eventlog`（字节数加时间窗上限：hub 32 MiB、1 小时，节点 16 MiB、10 分钟）。客户端 `Watch(since)` 接不上时，第一条 `hello` 的 `resumed` 为 false，客户端据此重拉（即下文的 resync） |
 | `hub/auth` | 身份密钥，hello 签名，配对，passkey（`go-webauthn/webauthn`），设备密钥登录，token 签发与吊销 |
 | `hub/nodes` | 节点注册表（来源是 `~/.ssh/config` 加手动添加）与连接监督；`Dialer`（本机 unix socket、ssh）；SSH 安装、构建替换与旧构建回收；终端 WebSocket 桥；控制桥（§5.5） |
 | `hub/sshx` | 用系统 OpenSSH 执行命令，ControlMaster 复用连接，ControlPath 放在 `<data>/ssh` |
@@ -223,7 +223,7 @@ hub 自己的服务（`molchuan.hub.v1`）：
   - 命令面板和可自定义的快捷键
   - 设置：常规、外观、对话、新会话、智能体、机器、工作区、终端、Diff、编辑器、快捷键、设备、归档、关于
 - **视觉**：沿用 t3code 的 `index.css` token 结构、布局变量（topbar 高度、`--chat-content-max-width`）和组件密度。t3code 的 `TRADEMARK.md`（2026-11-23）主张名称、logo 和 visual trade dress，所以要换品牌名、logo、主色，字体也自选，不照抄 T3 标识（现状见 D9）。
-- **状态同步**：全局只有一条 `EventService.Watch` 流，所有视图从 store 派生。断线后带 `since` 重连，`resync` 时重拉。
+- **状态同步**：全局只有一条 `EventService.Watch` 流，所有视图从 store 派生。store 每次变化都会立即通知普通订阅者（如通知），而 React 视图每个任务只收到一次通知，一批事件只渲染一次。断线后带 `since` 重连；`resync` 时只重拉正在显示的时间线，其他打开过的时间线直接丢掉，等再次显示时加载。
 - **通知**：会话等你回应、一轮完成或出错时，在页面内提示，并按设置发系统通知（浏览器用 Notification API，桌面端走 §4.6 的原生通知）。
 
 ### 4.5 Android（`android/`）
@@ -373,10 +373,10 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 
 ## 7. 事件与同步
 
-- **node**：每个会话由 actor 产生事件，带会话内 `rev`。node 级别还有一个 `node_seq`，配一个本地回放窗口。
+- **node**：每个会话由 actor 产生事件，带会话内 `rev`，流式文本按 50 ms 合批（见 D4）。node 级别还有一个 `node_seq`，配一个本地回放窗口。
 - **hub**：
   - 每个 node 连接上一个 `Watch(since=node_seq)`，收到的事件再分配全局 `seq`，放进回放缓冲。
-  - 客户端调用 `Watch(since=seq)`；能续上就回放，续不上时第一条 `hello` 的 `resumed` 为 false（即 resync），客户端重拉视图。没有事件时 hub 定期发 `heartbeat`，客户端据此判断连接是否已死。
+  - 客户端调用 `Watch(since=seq)`；能续上就回放，续不上时第一条 `hello` 的 `resumed` 为 false（即 resync），客户端重拉视图。回放窗口有 1 小时，浏览器或手机休眠这么久回来仍能续上，不必重拉可能很大的时间线。没有事件时 hub 定期发 `heartbeat`，客户端据此判断连接是否已死。
   - `seq` 起点取进程启动时的微秒时间戳（ccd 的做法，hub 和 node 都这样），所以重启后不会被误判为小断档。
 - **任意端操作，全端同步**：消息发送、排队消息、权限应答都以 node 上的状态为准，经事件流广播。一个设备上的批准会让其他设备上的同一张卡片消失。
 - **大负载**：附件和图片不进事件，经节点的 `/attachments`、`/raw`、`/media` 端点另行拉取。长工具输出目前仍完整放在 item 里，按引用拉取还没做。

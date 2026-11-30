@@ -1,6 +1,6 @@
 import { timestampMs } from "@bufbuild/protobuf/wkt";
-import { useMemo } from "react";
-import { create } from "zustand";
+import { useEffect, useMemo } from "react";
+import { createStore, useStore, type StoreApi } from "zustand";
 
 import type { Pairing } from "@molchuan/proto/hub/v1/auth";
 import type { Node } from "@molchuan/proto/hub/v1/node";
@@ -53,7 +53,44 @@ const initialState: AppState = {
   pairings: [],
 };
 
-export const useAppStore = create<AppState>(() => initialState);
+const store = createStore<AppState>(() => initialState);
+
+/**
+ * The store as views subscribe to it: they hear of changes once per task,
+ * not once per change. The event stream often brings dozens of events at a
+ * time, and each change would render every view of the store again. Plain
+ * subscribers, like notifications, still hear every change as it happens.
+ */
+export function oncePerTask<S>(store: StoreApi<S>): StoreApi<S> {
+  type Listener = (state: S, prev: S) => void;
+  const listeners = new Set<Listener>();
+  const nextTask = new MessageChannel();
+  // The state before the changes the listeners have not heard of, while there are any.
+  let unheard: { prev: S } | undefined;
+  nextTask.port1.onmessage = () => {
+    const { prev } = unheard!;
+    unheard = undefined;
+    for (const listener of listeners) listener(store.getState(), prev);
+  };
+  store.subscribe((_, prev) => {
+    if (unheard) return;
+    unheard = { prev };
+    nextTask.port2.postMessage(null);
+  });
+  return {
+    ...store,
+    subscribe(listener: Listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
+
+const views = oncePerTask(store);
+
+export const useAppStore = Object.assign(<T>(selector: (s: AppState) => T): T => useStore(views, selector), store);
 
 /** Forgets everything the signed-out device was shown. */
 export function resetAppStore() {
@@ -80,8 +117,28 @@ export function useSession(nodeId: string, sessionName: string): Session | undef
   return useAppStore((s) => s.nodes[nodeId]?.sessions[sessionName]);
 }
 
+/** How many mounted views show each timeline, by timelineKey. */
+const shown = new Map<string, number>();
+
+/** Counts the timeline as shown until the returned function is called. */
+export function showTimeline(key: string): () => void {
+  shown.set(key, (shown.get(key) ?? 0) + 1);
+  return () => {
+    const n = shown.get(key)! - 1;
+    if (n === 0) shown.delete(key);
+    else shown.set(key, n);
+  };
+}
+
+export function timelineShown(key: string): boolean {
+  return shown.has(key);
+}
+
+/** The timeline of a session the calling view shows. */
 export function useTimeline(nodeId: string, sessionName: string): SessionTimeline | undefined {
-  return useAppStore((s) => s.timelines[timelineKey(nodeId, sessionName)]);
+  const key = timelineKey(nodeId, sessionName);
+  useEffect(() => showTimeline(key), [key]);
+  return useAppStore((s) => s.timelines[key]);
 }
 
 const NONE: never[] = [];

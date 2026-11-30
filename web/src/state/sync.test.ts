@@ -7,7 +7,7 @@ import { EventSchema as NodeEventSchema } from "@molchuan/proto/node/v1/event";
 import { ItemSchema } from "@molchuan/proto/node/v1/item";
 import { GetSessionViewResponseSchema, SessionSchema, TaskSchema, TaskState } from "@molchuan/proto/node/v1/session";
 
-import { useAppStore, type NodeData } from "./store";
+import { showTimeline, useAppStore, type NodeData } from "./store";
 import { loadTimeline, runSync } from "./sync";
 
 const rpc = vi.hoisted(() => {
@@ -16,6 +16,7 @@ const rpc = vi.hoisted(() => {
     view: new Promise<unknown>((resolve) => (answer = resolve)),
     answer: (view: unknown) => answer(view),
     events: [] as unknown[],
+    viewed: [] as string[],
   };
 });
 
@@ -28,7 +29,20 @@ vi.mock("~/rpc/client", () => ({
       },
     },
   },
-  nodeApi: () => ({ sessions: { getSessionView: () => rpc.view } }),
+  nodeApi: () => ({
+    agents: { listAgents: async () => ({ agents: [] }) },
+    workspaces: { listWorkspaces: async () => ({ workspaces: [] }) },
+    sessions: {
+      getSessionView: ({ name }: { name: string }) => {
+        rpc.viewed.push(name);
+        return rpc.view;
+      },
+      listSessions: async () => ({ sessions: [] }),
+      listTasks: async () => ({ tasks: [] }),
+    },
+    terminals: { listTerminals: async () => ({ terminals: [] }) },
+    system: { getSettings: async () => ({ settings: undefined }) },
+  }),
 }));
 
 const name = "sessions/s1";
@@ -110,5 +124,28 @@ describe("applyNodeEvent", () => {
     s = useAppStore.getState();
     expect(Object.keys(s.nodes.n1!.tasks)).toEqual(["sessions/s2/tasks/b2"]);
     expect(s.commands).toEqual({});
+  });
+});
+
+describe("reloadNode", () => {
+  it("loads the timelines views show again and drops the others", async () => {
+    const shownName = "sessions/shown";
+    const hiddenName = "sessions/hidden";
+    useAppStore.setState({
+      nodes: { n1: nodeData() },
+      timelines: { [`n1/${shownName}`]: { rev: 1n, items: [] }, [`n1/${hiddenName}`]: { rev: 1n, items: [] } },
+      commands: { [`n1/${hiddenName}`]: [] },
+    });
+    const unshow = showTimeline(`n1/${shownName}`);
+    rpc.viewed = [];
+    rpc.view = Promise.resolve(create(GetSessionViewResponseSchema, { session: create(SessionSchema, { name: shownName, rev: 5n }) }));
+
+    await stream(nodeEvent(1n, { case: "hello", value: { resumed: false } }));
+    unshow();
+
+    expect(rpc.viewed).toEqual([shownName]);
+    expect(Object.keys(useAppStore.getState().timelines)).toEqual([`n1/${shownName}`]);
+    expect(useAppStore.getState().timelines[`n1/${shownName}`]!.rev).toBe(5n);
+    expect(useAppStore.getState().commands[`n1/${hiddenName}`]).toBeUndefined();
   });
 });
