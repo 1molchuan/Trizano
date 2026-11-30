@@ -59,34 +59,76 @@ fun reason(e: Exception): String = when (e) {
     else -> e.message ?: e.javaClass.simpleName
 }
 
-/** The two waves of the 1molchuan app emblem. */
+/** Trizano 3D regular tetrahedron CT4 emblem (central C + 4 surrounding Tritium T nodes). */
 @Composable
 fun Logo(size: Dp = 24.dp) {
-    val shape = RoundedCornerShape(size * 0.28f)
+    val shape = RoundedCornerShape(size * 0.24f)
     Box(
         Modifier
             .size(size)
             .clip(shape)
             .background(
                 Brush.linearGradient(
-                    colors = listOf(Color(0xFF1D4ED8), Color(0xFF3B82F6)),
+                    colors = listOf(Color(0xFF0E606E), Color(0xFF0A3042), Color(0xFF081421)),
                     start = Offset(0f, 0f),
                     end = Offset(100f, 100f),
                 ),
             ),
     ) {
         Canvas(Modifier.size(size)) {
-            val unit = this.size.width / 64f
-            fun wave(y: Float, alpha: Float) {
-                val path = Path().apply {
-                    moveTo(14 * unit, y * unit)
-                    cubicTo(20 * unit, (y - 10) * unit, 26 * unit, (y - 10) * unit, 32 * unit, y * unit)
-                    cubicTo(38 * unit, (y + 10) * unit, 44 * unit, (y + 10) * unit, 50 * unit, y * unit)
-                }
-                drawPath(path, Color.White.copy(alpha = alpha), style = Stroke(width = 5.2f * unit, cap = StrokeCap.Round))
+            val u = this.size.width / 64f
+            val c = Offset(31.0f * u, 34.2f * u)
+            val t0 = Offset(31.5f * u, 10.2f * u)
+            val t1 = Offset(11.2f * u, 43.2f * u)
+            val t2 = Offset(44.2f * u, 53.2f * u)
+            val t3 = Offset(53.2f * u, 29.0f * u)
+
+            // Subtle 3D tetrahedral wireframe edges
+            val edgeColor = Color(0xFF7DD3FC)
+            drawLine(edgeColor.copy(alpha = 0.28f), t1, t3, strokeWidth = 1.1f * u, cap = StrokeCap.Round)
+            for ((a, b) in listOf(t0 to t1, t0 to t2, t0 to t3, t1 to t2, t2 to t3)) {
+                drawLine(edgeColor.copy(alpha = 0.50f), a, b, strokeWidth = 1.3f * u, cap = StrokeCap.Round)
             }
-            wave(41f, 1f)
-            wave(25f, 0.58f)
+
+            // 4 covalent bonds radiating from center C to 4 Tritium T vertices
+            drawLine(Color(0xFF5EEAD4).copy(alpha = 0.72f), c, t3, strokeWidth = 2.0f * u, cap = StrokeCap.Round)
+            for (v in listOf(t0, t1, t2)) {
+                drawLine(Color(0xFFCCFBF1).copy(alpha = 0.92f), c, v, strokeWidth = 2.5f * u, cap = StrokeCap.Round)
+            }
+
+            // Central Carbon (C) core
+            drawCircle(Color(0xFF14B8A6), radius = 8.8f * u, center = c)
+            drawCircle(Color.White, radius = 8.8f * u, center = c, style = Stroke(width = 1.8f * u))
+            drawArc(
+                color = Color.White,
+                startAngle = 45f,
+                sweepAngle = 270f,
+                useCenter = false,
+                topLeft = Offset((31.2f - 3.9f) * u, (34.2f - 3.9f) * u),
+                size = androidx.compose.ui.geometry.Size(7.8f * u, 7.8f * u),
+                style = Stroke(width = 2.3f * u, cap = StrokeCap.Round),
+            )
+
+            // 4 surrounding Tritium (T) vertex nodes
+            fun drawTNode(center: Offset, radius: Float, ringAlpha: Float, letterScale: Float) {
+                drawCircle(Color(0xFF0A1F2D), radius = radius * u, center = center)
+                drawCircle(
+                    Color(0xFF5EEAD4).copy(alpha = ringAlpha),
+                    radius = radius * u,
+                    center = center,
+                    style = Stroke(width = 1.55f * u),
+                )
+                val hw = 2.3f * letterScale * u
+                val topY = center.y - 2.5f * letterScale * u
+                val botY = center.y + 2.7f * letterScale * u
+                drawLine(Color.White, Offset(center.x - hw, topY), Offset(center.x + hw, topY), strokeWidth = 1.6f * u, cap = StrokeCap.Round)
+                drawLine(Color.White, Offset(center.x, topY), Offset(center.x, botY), strokeWidth = 1.6f * u, cap = StrokeCap.Round)
+            }
+
+            drawTNode(t3, 5.6f, 0.78f, 0.90f)
+            drawTNode(t0, 6.0f, 0.96f, 1.00f)
+            drawTNode(t1, 6.1f, 1.00f, 1.00f)
+            drawTNode(t2, 6.2f, 1.00f, 1.00f)
         }
     }
 }

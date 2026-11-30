@@ -61,7 +61,7 @@ class DeviceKey(private val activity: () -> FragmentActivity?) : Signer {
                 }
             })
             val info = BiometricPrompt.PromptInfo.Builder()
-                .setTitle("1molchuan")
+                .setTitle("Trizano")
                 .setSubtitle(reason)
                 .setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL)
                 .build()

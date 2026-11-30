@@ -65,11 +65,11 @@ impl NativeHooks for TauriNativeHooks {
         }
         if let Some(tray) = self.app.tray_by_id("main-tray") {
             let tooltip = if waiting > 0 {
-                format!("1molchuan code（{waiting} 个待确认）")
+                format!("Trizano（{waiting} 个待确认）")
             } else if running > 0 {
-                format!("1molchuan code（{running} 个运行中）")
+                format!("Trizano（{running} 个运行中）")
             } else {
-                "1molchuan code".to_string()
+                "Trizano".to_string()
             };
             let _ = tray.set_tooltip(Some(tooltip));
         }
@@ -189,7 +189,7 @@ pub fn run() {
 
             // Build system tray menu for resident background operation.
             let show_item =
-                MenuItem::with_id(app, "show", "打开 1molchuan code", true, None::<&str>)?;
+                MenuItem::with_id(app, "show", "打开 Trizano", true, None::<&str>)?;
             let status_item = MenuItem::with_id(app, "status", "状态：空闲", false, None::<&str>)?;
             let web_item =
                 MenuItem::with_id(app, "open_web", "本地 Web 端（未启动）", false, None::<&str>)?;
@@ -197,7 +197,7 @@ pub fn run() {
             let reload_item = MenuItem::with_id(app, "reload", "重新加载界面", true, None::<&str>)?;
             let sep2 = PredefinedMenuItem::separator(app)?;
             let quit_item =
-                MenuItem::with_id(app, "quit", "退出 1molchuan code", true, None::<&str>)?;
+                MenuItem::with_id(app, "quit", "退出 Trizano", true, None::<&str>)?;
             let tray_menu = Menu::with_items(
                 app,
                 &[
@@ -221,7 +221,7 @@ pub fn run() {
 
             let mut tray_builder = TrayIconBuilder::with_id("main-tray")
                 .menu(&tray_menu)
-                .tooltip("1molchuan code")
+                .tooltip("Trizano")
                 .show_menu_on_left_click(false)
                 .on_tray_icon_event(|tray, event| {
                     if let TrayIconEvent::Click {
@@ -308,7 +308,7 @@ pub fn run() {
 
             let mut win_builder =
                 WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
-                    .title("1molchuan code")
+                    .title("Trizano")
                     .inner_size(1340.0, 860.0)
                     .min_inner_size(900.0, 620.0)
                     .center()

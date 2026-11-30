@@ -1,21 +1,110 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The two waves of the web favicon, inside the adaptive icon's 66dp safe zone. -->
+<!-- Trizano 3D regular tetrahedron CT4 mark (central C + 4 surrounding Tritium T nodes) inside the 66dp adaptive safe zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <group android:translateX="22" android:translateY="22">
+        <!-- Translucent 3D tetrahedron faces -->
         <path
-            android:pathData="M14,42c6,-10 12,-10 18,0s12,10 18,0"
-            android:strokeColor="#FFFFFF"
-            android:strokeWidth="5"
+            android:pathData="M31.5,10.2 L11.2,43.2 L44.2,53.2 Z"
+            android:fillColor="#2DD4BF"
+            android:fillAlpha="0.12" />
+        <path
+            android:pathData="M31.5,10.2 L44.2,53.2 L53.2,29.0 Z"
+            android:fillColor="#7DD3FC"
+            android:fillAlpha="0.08" />
+
+        <!-- Tetrahedron wireframe edges -->
+        <path
+            android:pathData="M31.5,10.2 L11.2,43.2 M31.5,10.2 L44.2,53.2 M31.5,10.2 L53.2,29.0 M11.2,43.2 L44.2,53.2 M44.2,53.2 L53.2,29.0"
+            android:strokeColor="#7DD3FC"
+            android:strokeAlpha="0.55"
+            android:strokeWidth="1.35"
+            android:strokeLineCap="round" />
+
+        <!-- Back edge & back covalent bond (subtle depth) -->
+        <path
+            android:pathData="M11.2,43.2 L53.2,29.0"
+            android:strokeColor="#7DD3FC"
+            android:strokeAlpha="0.28"
+            android:strokeWidth="1.1"
             android:strokeLineCap="round" />
         <path
-            android:pathData="M14,26c6,-10 12,-10 18,0s12,10 18,0"
-            android:strokeAlpha="0.55"
+            android:pathData="M31.0,34.2 L53.2,29.0"
+            android:strokeColor="#5EEAD4"
+            android:strokeAlpha="0.65"
+            android:strokeWidth="2.0"
+            android:strokeLineCap="round" />
+
+        <!-- 3 primary covalent bonds -->
+        <path
+            android:pathData="M31.0,34.2 L31.5,10.2 M31.0,34.2 L11.2,43.2 M31.0,34.2 L44.2,53.2"
+            android:strokeColor="#CCFBF1"
+            android:strokeAlpha="0.92"
+            android:strokeWidth="2.5"
+            android:strokeLineCap="round" />
+
+        <!-- Central Carbon (C) core -->
+        <path
+            android:pathData="M31.0,25.4 A8.8,8.8 0 1,0 31.0,43.0 A8.8,8.8 0 1,0 31.0,25.4 Z"
+            android:fillColor="#14B8A6"
             android:strokeColor="#FFFFFF"
-            android:strokeWidth="5"
+            android:strokeWidth="1.8" />
+        <path
+            android:pathData="M34.0,31.4 A3.9,3.9 0 1,0 34.0,37.0"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="2.3"
+            android:strokeLineCap="round" />
+
+        <!-- T3: Back-right Tritium -->
+        <path
+            android:pathData="M53.2,23.4 A5.6,5.6 0 1,0 53.2,34.6 A5.6,5.6 0 1,0 53.2,23.4 Z"
+            android:fillColor="#0A1F2D"
+            android:strokeColor="#5EEAD4"
+            android:strokeAlpha="0.80"
+            android:strokeWidth="1.5" />
+        <path
+            android:pathData="M51.0,26.7 L55.4,26.7 M53.2,26.7 L53.2,31.5"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="1.55"
+            android:strokeLineCap="round" />
+
+        <!-- T0: Top apex Tritium -->
+        <path
+            android:pathData="M31.5,4.2 A6.0,6.0 0 1,0 31.5,16.2 A6.0,6.0 0 1,0 31.5,4.2 Z"
+            android:fillColor="#0A1F2D"
+            android:strokeColor="#5EEAD4"
+            android:strokeWidth="1.55" />
+        <path
+            android:pathData="M29.1,7.6 L33.9,7.6 M31.5,7.6 L31.5,13.0"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="1.6"
+            android:strokeLineCap="round" />
+
+        <!-- T1: Front-left Tritium -->
+        <path
+            android:pathData="M11.2,37.1 A6.1,6.1 0 1,0 11.2,49.3 A6.1,6.1 0 1,0 11.2,37.1 Z"
+            android:fillColor="#0A1F2D"
+            android:strokeColor="#5EEAD4"
+            android:strokeWidth="1.55" />
+        <path
+            android:pathData="M8.8,40.6 L13.6,40.6 M11.2,40.6 L11.2,46.0"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="1.6"
+            android:strokeLineCap="round" />
+
+        <!-- T2: Front-bottom-right Tritium -->
+        <path
+            android:pathData="M44.2,47.0 A6.2,6.2 0 1,0 44.2,59.4 A6.2,6.2 0 1,0 44.2,47.0 Z"
+            android:fillColor="#0A1F2D"
+            android:strokeColor="#5EEAD4"
+            android:strokeWidth="1.6" />
+        <path
+            android:pathData="M41.8,50.6 L46.6,50.6 M44.2,50.6 L44.2,56.0"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="1.6"
             android:strokeLineCap="round" />
     </group>
 </vector>

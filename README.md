@@ -1,6 +1,6 @@
-# 1molchuan-code
+# Trizano
 
-多设备、多会话、多智能体的统一管理面板。常开的 Mac mini 作为中枢，经 SSH 管理各台 VPS 上的 Claude Code、Codex、Antigravity 等智能体；用户通过浏览器或 Kotlin 原生安卓客户端远程操作，各端实时同步。
+多设备、多会话、多智能体的统一 AI 编程工作台（Logo 取自正四面体 `CT₄` 分子构型：中心 `C` 代表人与中枢，四周 4 个氚原子 `T` 代表协同的分布式多机节点）。桌面端（Tauri v2，支持「本机独立端点衍生本地 Web」与「同步远端 Hub」双模式）、浏览器 Web 端与 Kotlin 原生安卓客户端实时同步，统一驱动 Claude Code、Codex、Antigravity、Gemini CLI、OpenCode 等智能体。
 
 当前状态：本机与 SSH 多机节点、Claude / Codex / ACP（Antigravity、Gemini CLI、OpenCode、Copilot）驱动、Web 面板与终端、设备配对与 passkey 登录、Kotlin 原生安卓客户端（含后台通知与通知内批准）已可用；任一智能体也可以直接在终端里打开它自己的原生界面，进度见[里程碑](docs/tech-route.md#12-里程碑)。
 

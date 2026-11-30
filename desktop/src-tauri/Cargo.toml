@@ -1,7 +1,7 @@
 [package]
 name = "molchuan-desktop"
-version = "0.4.6"
-description = "1molchuan code native desktop client (Tauri v2)"
+version = "0.5.0"
+description = "Trizano native desktop client (Tauri v2)"
 authors = ["1molchuan"]
 edition = "2021"
 

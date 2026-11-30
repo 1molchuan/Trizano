@@ -197,8 +197,7 @@ private fun AuthFrame(title: String, subtitle: String, content: @Composable andr
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Logo(28.dp)
-                    Text("1molchuan", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("code", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Trizano", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
                 ClawdCrab(ClawdPose.STAND, unit = ClawdSize.Mark, playing = true)
             }

@@ -478,7 +478,7 @@ func newParty(origin string) (*webauthn.WebAuthn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return webauthn.New(&webauthn.Config{RPID: u.Hostname(), RPDisplayName: "1molchuan code", RPOrigins: []string{origin}})
+	return webauthn.New(&webauthn.Config{RPID: u.Hostname(), RPDisplayName: "Trizano", RPOrigins: []string{origin}})
 }
 
 // passkeyUser is a passkey device as WebAuthn sees it: a user of its own,

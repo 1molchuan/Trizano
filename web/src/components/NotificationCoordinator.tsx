@@ -13,7 +13,7 @@ import { sessionIdOf, timelineKey, useAppStore } from "~/state/store";
 import { toast, type ToastTone } from "~/state/toast";
 
 const TONE: Record<NoticeKind, ToastTone> = { input: "warning", completed: "success", failed: "error" };
-const TITLE = "1molchuan code";
+const TITLE = "Trizano";
 
 /**
  * Tells the person when a session on any machine finishes, fails or waits

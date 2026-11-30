@@ -293,9 +293,7 @@ function DesktopSignIn({ connectionError }: { connectionError?: string }) {
         <CardHeader>
           <div className="mb-2 flex items-center gap-2">
             <img src="/favicon.svg" alt="" className="size-6" />
-            <span className="font-semibold text-sm tracking-tight">
-              1molchuan <span className="text-muted-foreground">code</span>
-            </span>
+            <span className="font-semibold text-sm tracking-tight">Trizano</span>
             <span className="ms-auto rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
               DESKTOP
             </span>
@@ -359,7 +357,7 @@ function DesktopSignIn({ connectionError }: { connectionError?: string }) {
           {tab === "standalone" && step.kind !== "pairing" && (
             <div className="flex flex-col gap-3 rounded-xl border border-border bg-muted/20 p-3">
               <p className="text-muted-foreground text-xs leading-relaxed">
-                在本机启动独立的 1molchuan 端点（完全隔离，不连接外部网站），自动完成当前设备认证，同时在{" "}
+                在本机启动独立的 Trizano 端点（完全隔离，不连接外部网站），自动完成当前设备认证，同时在{" "}
                 <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-foreground">
                   http://127.0.0.1:{portText || "47910"}
                 </code>{" "}
@@ -626,9 +624,7 @@ function BrowserSignIn() {
         <CardHeader>
           <div className="mb-2 flex items-center gap-2">
             <img src="/favicon.svg" alt="" className="size-6" />
-            <span className="font-semibold text-sm tracking-tight">
-              1molchuan <span className="text-muted-foreground">code</span>
-            </span>
+            <span className="font-semibold text-sm tracking-tight">Trizano</span>
           </div>
           <CardTitle>{step.kind === "pairing" ? "等待批准" : step.kind === "naming" ? "配对这台设备" : "登录"}</CardTitle>
           <CardDescription>

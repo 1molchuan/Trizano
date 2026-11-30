@@ -193,8 +193,7 @@ private fun HomeScreen(store: Store, state: AppState, standing: Standing.SignedI
                 Logo(26.dp)
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text("1molchuan", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text("code", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Normal)
+                        Text("Trizano", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         StreamDot(state.stream)
