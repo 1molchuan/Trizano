@@ -11,7 +11,7 @@
 | 需求 | 落点 |
 |---|---|
 | 1. 前端暴露在本地 web 端口，便于端口映射远程访问 | hub 直接在 `127.0.0.1:47900` 提供 Web UI 和 API，不需要像 ccd 那样给 Electron 打补丁。Tauri 桌面端用的也是同一份 Web 前端（§4.6） |
-| 2. 会话中可自由启动多种智能体，协议参考 Moshi / paseo | node 上的驱动层：`claude`、`codex`、`acp`（覆盖 agy、gemini、opencode 等），每个驱动还能在终端里打开智能体的原生界面；会话里的智能体可以互相委派任务（§5） |
+| 2. 会话中可自由启动多种智能体，协议参考 Moshi / paseo | node 上的驱动层：`claude`、`codex`、`acp`（覆盖 agy、opencode、copilot 等），每个驱动还能在终端里打开智能体的原生界面；会话里的智能体可以互相委派任务（§5） |
 | 3. 必须有 GUI，设备管理学 t3code | Web UI fork 自 t3code `v0.0.22` 的 `apps/web`，层级为 设备 → 工作区 → 会话（§4.4） |
 | 4. UI 风格接近 t3code | 保留 t3code 的布局、组件与交互；按其 `TRADEMARK.md` 换品牌名、logo 与主色（§4.4） |
 | 5a. 新增机器时经 SSH 上传 server 并启动 | hub 通过系统 OpenSSH 引导，把 `molchuan-node` 装进不可变的版本目录并经 `attach` 接入（§6） |
@@ -44,7 +44,7 @@
  VPS-1 molchuan-node    VPS-2 molchuan-node    …
    ├ driver/claude   stream-json 控制协议 ⇄ claude CLI
    ├ driver/codex    JSON-RPC ⇄ codex app-server
-   ├ driver/acp      ACP ⇄ agy acp / gemini --acp / opencode acp / …
+   ├ driver/acp      ACP ⇄ agy acp / opencode acp / copilot --acp / …
    ├ terminal        PTY（有 tmux 时持久化）· shell 与智能体原生界面
    └ files · git · worktree · 用量记录 · 委派端点
 ```
@@ -205,7 +205,7 @@ hub 自己的服务（`molchuan.hub.v1`）：
   - 历史：`ForkSession`、`RewindSession`、`DiscoverNativeSessions`、`ImportNativeSession`
   - 编排：`BuildHandoffContext`、`HandoffSession`、`ReadSessionSummary`、`WatchSession`、`ListWatches`、`DeliverWatchNotice`
   - 其他：`ListSkills`、`RegenerateSessionTitle`
-- **AgentService**：`ListAgents`（节点上可用的智能体及其探测到的模型、模式和选项）
+- **AgentService**：`ListAgents`（节点上可用的智能体及其探测到的模型、模式和选项）。守护进程启动时把登录环境的 PATH 并入自己的 PATH（Unix 读交互式登录 shell 的 `$PATH`，Windows 读注册表里系统和用户的 `Path`）；`refresh` 重新探测时再并一次，守护进程启动后才装的 CLI 也能找到
 - **TerminalService**：`CreateTerminal`（shell、智能体原生界面或脚本）、`ListTerminals`、`UpdateTerminal`、`KillTerminal`、`AttachTerminal`（双向流；浏览器经 hub 走 WS）。终端是 node 守护进程里的 PTY，跑用户的登录 shell，保留最近 256KB 输出。新接入的客户端先收到这段输出作为快照；跟不上输出的客户端会被断开，重连后从快照重新开始。多个客户端可以同时接入，尺寸以最后一次 resize 为准。有 tmux 时终端在守护进程升级替换后仍在，没有时随之结束
 - **FileService**：`ListDirectory`、`ReadFile`、`SearchFiles`（模糊搜索）
 - **GitService**：`GetGitStatus`、`GetGitDiff`、`ListCommits`、`ListBranches`、`SwitchBranch`、`StageFiles`、`UnstageFiles`、`DiscardFiles`、`CommitChanges`、`PushBranch`
@@ -266,7 +266,7 @@ ccd 补丁要解决的是：Claude Desktop 的前端被锁在 Electron 里。本
   - 提供 `/_desktop/*` 控制 API：模式与 hub 列表、standalone 启停、设备密钥签名、系统通知及其权限、角标、打开外部链接、窗口拖动。请求要带每次启动随机生成的 secret（请求头 `x-molchuan-desktop-secret`），Web 侧的封装在 `web/src/lib/desktop.ts`。
   - 把 `/molchuan.*` 和 `/nodes/*`（含终端 WebSocket）反向代理到当前的 hub，注入保存的 token，并把 `Origin` 换成上游 hub 的。
 - **登录**：用设备密钥。P-256 密钥存在应用数据目录的 `device_key.pem`，签名格式与安卓相同（§8）。standalone 模式下，配对码由桌面端直接调用本机的 `molchuan approve --data <dir>` 批准。
-- **standalone**：`StandaloneManager`（`standalone.rs`）选端口，拉起随包的 `molchuan` 和 `molchuan-node`，数据放在应用数据目录下各自的子目录。默认只监听 127.0.0.1，可选监听 0.0.0.0 供局域网访问。停止 standalone 时结束 hub 进程，再用 `molchuan-node stop` 停掉它拉起的节点守护进程（守护进程本来会比 hub 活得久）；应用退出和改设置重启时只结束 hub。
+- **standalone**：`StandaloneManager`（`standalone.rs`）选端口，拉起随包的 `molchuan` 和 `molchuan-node`，数据放在应用数据目录下各自的子目录。默认只监听 127.0.0.1，可选监听 0.0.0.0 供局域网访问。停止 standalone 时结束 hub 进程，再用 `molchuan-node stop` 停掉它拉起的节点守护进程（守护进程本来会比 hub 活得久）；应用退出和改设置重启时只结束 hub。hub 运行时持有数据目录里的 `hub.lock`，并把进程号写进 `hub.pid`；启动 standalone 前发现锁被占着（上次崩溃或被强杀留下的 hub），就按 `hub.pid` 结束那个进程，等锁释放后再启动。应用是单实例的（`tauri-plugin-single-instance`），窗口关到托盘后再次打开只会唤出已有的窗口。Windows 上节点守护进程用 `CREATE_NO_WINDOW` 启动，拥有一个没有窗口的控制台，它拉起的智能体及其子进程共用这个控制台，不会弹出黑框。
 - **托盘与通知**：托盘显示待确认和运行中的会话数，有待确认时设应用角标；系统通知默认开启，由桌面端管理通知权限。
 - **构建**：推 `v*` 标签时，CI（`.github/workflows/desktop.yml`）为 macOS arm64、Windows x64、Linux x64 构建安装包，Go sidecar 一并交叉编译。
 
@@ -306,7 +306,7 @@ type Conn interface {
 | `claude` | 直接启动 `claude` CLI，走 stream-json 输入输出，加 `control_request`/`control_response` 控制协议（`initialize`、`can_use_tool`、`set_permission_mode`、`set_model`、`interrupt`…）。这正是 Claude Agent SDK 在底层做的事 | orca `src/main/claude/claude-stream-json-connection.ts`、paseo `providers/claude/agent.ts`、t3code `ClaudeAdapter` |
 | `codex` | 启动 `codex app-server`，走 stdio 上的 JSONL JSON-RPC。类型照 `codex app-server generate-json-schema` 打印的 JSON schema 手写，只声明用到的字段 | paseo `codex-app-server-agent.ts`、t3code `CodexAdapter`、orca `src/main/codex/app-server/` |
 | `acp` | 通用 ACP 客户端（协议版本 1），类型照 ACP schema 手写，只含用到的部分。预置的智能体在 `acp.go` 的 `Agents` 里注册：`{ID, Title, Command, Args, Env, ProbeEnv}`，可执行文件可在节点设置里换 | orca `src/main/acp/`（含 `acp-dialects/*`）、paseo HEAD `acp-agent.ts`（Apache-2.0） |
-| 原生界面 | 不是单独的驱动，而是"智能体终端"：每个驱动用 `Interactive()` 声明自己的交互式 CLI（`claude`、`codex`、`agy`、`gemini`、`opencode`、`copilot`），`CreateTerminal{agent}` 在工作区的 PTY 里启动它，多个客户端可同时接入，和 shell 终端共用快照、WS 桥和 tmux 持久化。尚未做：启动时注入提示词 | orca `src/shared/agent-launch/catalog/tui-agent-config.ts` |
+| 原生界面 | 不是单独的驱动，而是"智能体终端"：每个驱动用 `Interactive()` 声明自己的交互式 CLI（`claude`、`codex`、`agy`、`opencode`、`copilot`），`CreateTerminal{agent}` 在工作区的 PTY 里启动它，多个客户端可同时接入，和 shell 终端共用快照、WS 桥和 tmux 持久化。尚未做：启动时注入提示词 | orca `src/shared/agent-launch/catalog/tui-agent-config.ts` |
 
 `acp` 驱动的实现要点：
 
@@ -320,7 +320,6 @@ type Conn interface {
 | 智能体 | 命令 |
 |---|---|
 | Antigravity | `agy acp`（agy ≥ 1.5 原生支持） |
-| Gemini CLI | `gemini --acp` |
 | OpenCode | `opencode acp` |
 | GitHub Copilot | `copilot --acp` |
 

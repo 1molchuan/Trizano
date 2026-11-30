@@ -1,4 +1,4 @@
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -156,8 +156,9 @@ impl StandaloneManager {
             "未找到内嵌的本机服务端（molchuan / molchuan-node），请确认使用完整安装包".to_string()
         })?;
 
-        let port = pick_available_port(requested_port, listen_all)?;
         let hub_dir = self.hub_data_dir();
+        stop_stale_hub(&hub_dir).await?;
+        let port = pick_available_port(requested_port, listen_all)?;
         let node_dir = self.node_data_dir();
         fs::create_dir_all(&hub_dir).map_err(|e| format!("无法创建本机 Hub 目录：{e}"))?;
         fs::create_dir_all(&node_dir).map_err(|e| format!("无法创建本机 Node 目录：{e}"))?;
@@ -352,6 +353,59 @@ fn pick_available_port(preferred: u16, listen_all: bool) -> Result<u16, String> 
         }
     }
     Err(format!("端口 {preferred} 附近均被占用，请换一个端口号"))
+}
+
+/// Stops the hub a previous run left holding `hub_dir` (after a crash, or a
+/// kill that skipped `stop`), so the one about to start can take it. The
+/// hub holds `hub.lock` while it runs and writes its pid to `hub.pid`.
+async fn stop_stale_hub(hub_dir: &Path) -> Result<(), String> {
+    let lock = match File::open(hub_dir.join("hub.lock")) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("无法检查本机 Hub 的数据目录：{e}")),
+    };
+    let held = |lock: &File| match lock.try_lock() {
+        Ok(()) => lock
+            .unlock()
+            .map(|()| false)
+            .map_err(|e| format!("无法检查本机 Hub 的数据目录：{e}")),
+        Err(TryLockError::WouldBlock) => Ok(true),
+        Err(TryLockError::Error(e)) => Err(format!("无法检查本机 Hub 的数据目录：{e}")),
+    };
+    if !held(&lock)? {
+        return Ok(());
+    }
+    let pid = fs::read_to_string(hub_dir.join("hub.pid")).map_err(|e| {
+        format!("上次运行的本机 Hub 还占用着数据目录，读不到它的进程号（{e}），请在任务管理器里结束 molchuan 后重试")
+    })?;
+    let pid = pid.trim();
+    kill_pid(pid);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while held(&lock)? {
+        if Instant::now() >= deadline {
+            return Err(format!(
+                "上次运行的本机 Hub（进程 {pid}）没有退出，请在任务管理器里结束它后重试"
+            ));
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    Ok(())
+}
+
+fn kill_pid(pid: &str) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let _ = Command::new("taskkill")
+            .args(["/F", "/PID", pid])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status();
+    }
+    #[cfg(unix)]
+    {
+        let _ = Command::new("kill").args(["-TERM", pid]).status();
+    }
 }
 
 fn terminate_child(child: &mut Child) {

@@ -37,11 +37,14 @@ func SetProcessGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 }
 
-// SetDetached starts cmd detached without creating a visible console window.
+// SetDetached starts cmd in a console of its own that has no window, so it
+// outlives the caller's console. Its children share that console: a process
+// without any console (DETACHED_PROCESS) would make every console program it
+// starts, and theirs, open a window.
 func SetDetached(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
-		CreationFlags: windows.DETACHED_PROCESS | windows.CREATE_NO_WINDOW,
+		CreationFlags: windows.CREATE_NO_WINDOW,
 	}
 }
 

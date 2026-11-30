@@ -12,5 +12,9 @@ import (
 type agentService struct{ n *Node }
 
 func (s agentService) ListAgents(ctx context.Context, req *nodev1.ListAgentsRequest) (*nodev1.ListAgentsResponse, error) {
+	// Probing again looks for CLIs installed since the daemon started too.
+	if req.Refresh {
+		adoptLoginPath()
+	}
 	return &nodev1.ListAgentsResponse{Agents: s.n.sessions.RefreshAgents(ctx, req.Refresh)}, nil
 }

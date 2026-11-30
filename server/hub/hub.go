@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -86,6 +87,12 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	if !locked {
 		lock.Close()
 		return nil, fmt.Errorf("another hub uses %s", cfg.DataDir)
+	}
+	// Who finds the lock held learns the holder here: on Windows the locked
+	// byte of hub.lock cannot be read.
+	if err := os.WriteFile(filepath.Join(cfg.DataDir, "hub.pid"), []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
+		lock.Close()
+		return nil, err
 	}
 	st, err := store.Open(filepath.Join(cfg.DataDir, "hub.db"))
 	if err != nil {
