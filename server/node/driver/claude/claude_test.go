@@ -215,6 +215,10 @@ func TestTurn(t *testing.T) {
 	if done.Status != nodev1.ToolStatus_TOOL_STATUS_COMPLETED || done.Output != "file.txt" {
 		t.Fatalf("tool result %v", done)
 	}
+	settled := upsert()
+	if settled.Id != "perm-req_1" || settled.GetPrompt().GetState() != nodev1.PromptState_PROMPT_STATE_ANSWERED || settled.GetPrompt().GetAnswerOption() != optionAllow {
+		t.Fatalf("settled prompt %v", settled)
+	}
 
 	wantUsage := driver.Usage{InputTokens: 2103, OutputTokens: 40, CacheReadTokens: 2000, CacheWriteTokens: 100, CostUSD: 0.25}
 	if ev, ok := next().(driver.TurnEnded); !ok || ev.Err != nil || ev.Usage != wantUsage {
@@ -651,5 +655,104 @@ func TestProtocolHardening(t *testing.T) {
 	nb := toolItem("t1", "NotebookEdit", json.RawMessage(`{"notebook_path":"analysis.ipynb","new_source":"print(1)"}`))
 	if nb.GetTool().Title != "analysis.ipynb" || nb.GetTool().GetFileChanges().GetChanges()[0].Path != "analysis.ipynb" {
 		t.Fatalf("notebook tool: %v", nb)
+	}
+
+	// 6. Failed tool_result and system/permission_denied retire still-pending prompts as CANCELED.
+	events = feed(t, c,
+		[]byte(`{"type":"control_request","request_id":"req_err","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"toolu_err","input":{"command":"false"}}}`),
+		[]byte(`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_err","is_error":true,"content":"failed"}]}}`),
+	)
+	if len(events) != 2 || events[1].(driver.Upsert).Item.GetPrompt().GetState() != nodev1.PromptState_PROMPT_STATE_CANCELED {
+		t.Fatalf("failed tool_result settlement = %#v", events)
+	}
+	events = feed(t, c,
+		[]byte(`{"type":"control_request","request_id":"req_den","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"toolu_den","input":{"command":"rm -rf /"}}}`),
+		[]byte(`{"type":"system","subtype":"permission_denied","tool_use_id":"toolu_den","decision_reason":"blocked"}`),
+	)
+	if len(events) != 2 || events[1].(driver.Upsert).Item.GetPrompt().GetState() != nodev1.PromptState_PROMPT_STATE_CANCELED {
+		t.Fatalf("permission_denied settlement = %#v", events)
+	}
+}
+
+func TestSubagentTraceAndTaskSync(t *testing.T) {
+	f := newFake()
+	c := newConn(f, driver.Settings{Model: "default", Mode: "default"})
+
+	events := feed(t, c,
+		// Root Agent tool call starts a subagent.
+		[]byte(`{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m_root","content":[{"type":"tool_use","id":"toolu_sub1","name":"Agent","input":{"description":"Inspect store","subagent_type":"Explore","model":"haiku","prompt":"Find all store callers","run_in_background":true}}]}}`),
+		// Task started for the subagent.
+		[]byte(`{"type":"system","subtype":"task_started","task_id":"task_sub1","tool_use_id":"toolu_sub1","task_type":"local_agent","description":"Inspect store"}`),
+		// Subagent streams thinking + text in parallel under parent_tool_use_id.
+		[]byte(`{"type":"stream_event","parent_tool_use_id":"toolu_sub1","event":{"type":"message_start","message":{"id":"m_sub1"}}}`),
+		[]byte(`{"type":"stream_event","parent_tool_use_id":"toolu_sub1","event":{"type":"content_block_start","index":0,"content_block":{"type":"thinking"}}}`),
+		[]byte(`{"type":"stream_event","parent_tool_use_id":"toolu_sub1","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Checking store.go first"}}}`),
+		[]byte(`{"type":"stream_event","parent_tool_use_id":"toolu_sub1","event":{"type":"content_block_stop","index":0}}`),
+		// Subagent invokes Read (captured) and TodoWrite (skipped).
+		[]byte(`{"type":"assistant","parent_tool_use_id":"toolu_sub1","message":{"id":"m_sub1","content":[{"type":"tool_use","id":"toolu_child_read","name":"Read","input":{"file_path":"/w/store.go"}},{"type":"tool_use","id":"toolu_child_todo","name":"TodoWrite","input":{"todos":[{"content":"x","status":"in_progress"}]}}]}}`),
+		// Subagent receives tool result.
+		[]byte(`{"type":"user","parent_tool_use_id":"toolu_sub1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_child_read","content":"package store"}]}}`),
+		// Progress & terminal task notification mirror onto parent SubagentDetail.
+		[]byte(`{"type":"system","subtype":"task_progress","task_id":"task_sub1","tool_use_id":"toolu_sub1","summary":"Reading store callers","usage":{"total_tokens":1850,"tool_uses":2}}`),
+		[]byte(`{"type":"system","subtype":"task_notification","task_id":"task_sub1","tool_use_id":"toolu_sub1","status":"completed","summary":"Found 3 call sites","usage":{"total_tokens":3200,"tool_uses":3}}`),
+	)
+
+	var (
+		parentItem   *nodev1.Item
+		childThinkID string
+		childDelta   string
+		childRead    *nodev1.Item
+		sawChildTodo bool
+		lastTask     *nodev1.Task
+	)
+	for _, ev := range events {
+		switch ev := ev.(type) {
+		case driver.Upsert:
+			it := ev.Item
+			switch it.Id {
+			case "toolu_sub1":
+				parentItem = it
+			case "toolu_child_read":
+				childRead = it
+			case "toolu_child_todo":
+				sawChildTodo = true
+			}
+			if it.ParentToolId == "toolu_sub1" && it.GetReasoning() != nil {
+				childThinkID = it.Id
+			}
+			if it.GetTodos() != nil {
+				sawChildTodo = true
+			}
+		case driver.Delta:
+			if ev.Item == childThinkID {
+				childDelta += ev.Text
+			}
+		case driver.TaskUpdate:
+			lastTask = ev.Task
+		}
+	}
+
+	if sawChildTodo {
+		t.Fatal("child TodoWrite should be ignored")
+	}
+	if childThinkID == "" || childDelta != "Checking store.go first" {
+		t.Fatalf("child thinking stream id=%q delta=%q", childThinkID, childDelta)
+	}
+	if childRead == nil || childRead.ParentToolId != "toolu_sub1" || childRead.GetTool().Status != nodev1.ToolStatus_TOOL_STATUS_COMPLETED || childRead.GetTool().Output != "package store" {
+		t.Fatalf("child read item = %v", childRead)
+	}
+	if parentItem == nil {
+		t.Fatal("missing parent toolu_sub1 upsert")
+	}
+	call := parentItem.GetTool()
+	sub := call.GetSubagent()
+	if call.Kind != nodev1.ToolKind_TOOL_KIND_TASK || call.Title != "Inspect store" || call.Status != nodev1.ToolStatus_TOOL_STATUS_COMPLETED {
+		t.Fatalf("parent tool = %v", call)
+	}
+	if sub == nil || sub.SubagentType != "Explore" || sub.Model != "haiku" || sub.Prompt != "Find all store callers" || !sub.Background || sub.Tokens != 3200 || sub.ToolUses != 3 || sub.Progress != "Found 3 call sites" {
+		t.Fatalf("parent subagent detail = %v", sub)
+	}
+	if lastTask == nil || lastTask.State != nodev1.TaskState_TASK_STATE_COMPLETED || lastTask.Tokens != 3200 || lastTask.ToolUses != 3 {
+		t.Fatalf("last task = %v", lastTask)
 	}
 }

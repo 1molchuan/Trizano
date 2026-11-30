@@ -106,8 +106,9 @@ type conn struct {
 
 // pending is a request of Codex that waits for the person.
 type pending struct {
-	request json.RawMessage
-	reply   func(prompt *nodev1.Prompt, option string) (any, error)
+	request  json.RawMessage
+	toolItem string
+	reply    func(prompt *nodev1.Prompt, option string) (any, error)
 }
 
 func newConn(p process, spec driver.Spec) *conn {
@@ -365,7 +366,7 @@ func (c *conn) Answer(prompt *nodev1.Item, option, text string) error {
 	req, ok := c.pending[prompt.Id]
 	c.mu.Unlock()
 	if !ok {
-		return fmt.Errorf("prompt %s is no longer pending", prompt.Id)
+		return fmt.Errorf("prompt %s: %w", prompt.Id, driver.ErrPromptNotPending)
 	}
 	res, err := req.reply(prompt.GetPrompt(), option)
 	if err != nil {
@@ -443,6 +444,7 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 		}
 		if method == "item/completed" {
 			delete(c.reasoningSummary, n.Item.ID)
+			c.settlePendingForTool(n.Item.ID, n.Item.Status != "failed" && n.Item.Status != "declined")
 		}
 		c.follow(&n.Item, method == "item/completed")
 	case "item/agentMessage/delta", "item/plan/delta", "item/reasoning/summaryTextDelta", "item/reasoning/textDelta", "item/commandExecution/outputDelta":
@@ -606,14 +608,79 @@ func (c *conn) follow(it *threadItem, completed bool) {
 }
 
 func (c *conn) agentNotification(threadID, method string, params json.RawMessage) error {
-	if method != "turn/started" && method != "turn/completed" {
+	switch method {
+	case "turn/started", "turn/completed":
+		var n turnNotification
+		if err := json.Unmarshal(params, &n); err != nil {
+			return err
+		}
+		c.agentTurn(threadID, n.Turn.Status)
+		return nil
+	case "item/started", "item/completed":
+		t := c.task(threadID)
+		if t == nil || t.Kind != nodev1.TaskKind_TASK_KIND_AGENT || t.ToolItem == "" {
+			return nil
+		}
+		var n itemNotification
+		if err := json.Unmarshal(params, &n); err != nil {
+			return err
+		}
+		completed := method == "item/completed"
+		if it := renderItem(&n.Item, completed); it != nil {
+			it.Id = "sub-" + threadID + "-" + it.Id
+			it.ParentToolId = t.ToolItem
+			c.items[it.Id] = it
+			c.emitItem(it)
+			c.noteAgentItem(threadID, it, completed)
+		}
+		if completed {
+			delete(c.reasoningSummary, "sub-"+threadID+"-"+n.Item.ID)
+			c.settlePendingForTool(n.Item.ID, n.Item.Status != "failed" && n.Item.Status != "declined")
+		}
+		return nil
+	case "item/agentMessage/delta", "item/plan/delta", "item/reasoning/summaryTextDelta", "item/reasoning/textDelta", "item/commandExecution/outputDelta":
+		var n deltaNotification
+		if err := json.Unmarshal(params, &n); err != nil {
+			return err
+		}
+		itemID := "sub-" + threadID + "-" + n.ItemID
+		switch method {
+		case "item/reasoning/summaryTextDelta":
+			if c.reasoningSummary == nil {
+				c.reasoningSummary = map[string]bool{}
+			}
+			c.reasoningSummary[itemID] = true
+		case "item/reasoning/textDelta":
+			if c.reasoningSummary[itemID] {
+				return nil
+			}
+		}
+		c.delta(itemID, n.Delta)
+		return nil
+	case "item/reasoning/summaryPartAdded":
+		var n deltaNotification
+		if err := json.Unmarshal(params, &n); err != nil {
+			return err
+		}
+		itemID := "sub-" + threadID + "-" + n.ItemID
+		if c.reasoningSummary == nil {
+			c.reasoningSummary = map[string]bool{}
+		}
+		c.reasoningSummary[itemID] = true
+		if n.SummaryIndex > 0 {
+			c.delta(itemID, "\n\n")
+		}
+		return nil
+	case "thread/tokenUsage/updated":
+		var n tokenUsageNotification
+		if err := json.Unmarshal(params, &n); err != nil {
+			return err
+		}
+		total := n.TokenUsage.Total
+		used := cmp.Or(total.TotalTokens, total.InputTokens+total.OutputTokens)
+		c.noteAgentUsage(threadID, used)
 		return nil
 	}
-	var n turnNotification
-	if err := json.Unmarshal(params, &n); err != nil {
-		return err
-	}
-	c.agentTurn(threadID, n.Turn.Status)
 	return nil
 }
 

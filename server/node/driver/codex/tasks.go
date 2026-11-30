@@ -108,6 +108,57 @@ func (c *conn) collab(it *threadItem) {
 		}
 		return changed
 	})
+	c.syncAgentTasksToTools(it.ReceiverThreadIDs)
+}
+
+func (c *conn) syncAgentTasksToTools(threadIDs []string) {
+	for _, id := range threadIDs {
+		c.syncAgentTaskToTool(id)
+	}
+}
+
+func (c *conn) syncAgentTaskToTool(threadID string) {
+	t := c.task(threadID)
+	if t == nil || t.Kind != nodev1.TaskKind_TASK_KIND_AGENT || t.ToolItem == "" {
+		return
+	}
+	pit, ok := c.items[t.ToolItem]
+	if !ok {
+		return
+	}
+	pcall := pit.GetTool()
+	if pcall == nil || pcall.Kind != nodev1.ToolKind_TOOL_KIND_TASK {
+		return
+	}
+	sub := pcall.GetSubagent()
+	if sub == nil {
+		sub = &nodev1.SubagentDetail{}
+		pcall.Detail = &nodev1.ToolCall_Subagent{Subagent: sub}
+	}
+	changed := false
+	if sub.SubagentId == "" {
+		sub.SubagentId = threadID
+		changed = true
+	}
+	if t.Tokens > sub.Tokens {
+		sub.Tokens = t.Tokens
+		changed = true
+	}
+	if t.ToolUses > sub.ToolUses {
+		sub.ToolUses = t.ToolUses
+		changed = true
+	}
+	if t.Summary != "" && sub.Progress != t.Summary {
+		sub.Progress = t.Summary
+		changed = true
+	}
+	if t.State != running && t.Summary != "" && pcall.Output == "" {
+		pcall.Output = t.Summary
+		changed = true
+	}
+	if changed {
+		c.emitItem(pit)
+	}
 }
 
 func appendNew(list []*nodev1.Task, t *nodev1.Task) []*nodev1.Task {
@@ -127,6 +178,56 @@ func (c *conn) agentTurn(threadID, status string) {
 		}
 		return nil
 	})
+	c.syncAgentTaskToTool(threadID)
+}
+
+func (c *conn) noteAgentItem(threadID string, it *nodev1.Item, completed bool) {
+	var progress string
+	isToolStart := !completed && it.GetTool() != nil
+	if call := it.GetTool(); call != nil && !completed {
+		progress = strings.TrimSpace(call.Title)
+		if progress == "" {
+			progress = call.Name
+		}
+	}
+	if !isToolStart && progress == "" {
+		return
+	}
+	c.changeTasks(func() []*nodev1.Task {
+		t, ok := c.tasks[threadID]
+		if !ok || t.Kind != nodev1.TaskKind_TASK_KIND_AGENT {
+			return nil
+		}
+		changed := false
+		if isToolStart {
+			t.ToolUses++
+			changed = true
+		}
+		if progress != "" && t.Summary != progress {
+			t.Summary = progress
+			changed = true
+		}
+		if !changed {
+			return nil
+		}
+		return []*nodev1.Task{t}
+	})
+	c.syncAgentTaskToTool(threadID)
+}
+
+func (c *conn) noteAgentUsage(threadID string, tokens int64) {
+	if tokens <= 0 {
+		return
+	}
+	c.changeTasks(func() []*nodev1.Task {
+		t, ok := c.tasks[threadID]
+		if !ok || t.Kind != nodev1.TaskKind_TASK_KIND_AGENT || tokens <= t.Tokens {
+			return nil
+		}
+		t.Tokens = tokens
+		return []*nodev1.Task{t}
+	})
+	c.syncAgentTaskToTool(threadID)
 }
 
 // listTerminals asks, once a turn ended, which commands still run in

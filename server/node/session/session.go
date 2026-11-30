@@ -576,7 +576,17 @@ func (s *Session) Answer(ctx context.Context, itemID, option, text string, answe
 		if origID, ok := s.sessionToDriver[itemID]; ok {
 			forDriver.Id = origID
 		}
+		if s.conn == nil {
+			p.State = nodev1.PromptState_PROMPT_STATE_CANCELED
+			s.upsert(answered)
+			return connect.NewError(connect.CodeFailedPrecondition, "这个请求已经处理过了")
+		}
 		if err := s.conn.Answer(forDriver, option, text); err != nil {
+			if errors.Is(err, driver.ErrPromptNotPending) {
+				p.State = nodev1.PromptState_PROMPT_STATE_CANCELED
+				s.upsert(answered)
+				return connect.NewError(connect.CodeFailedPrecondition, "这个请求已经处理过了")
+			}
 			return err
 		}
 		p.State, p.AnswerOption, p.AnswerText = nodev1.PromptState_PROMPT_STATE_ANSWERED, option, text
@@ -746,13 +756,15 @@ func (s *Session) flushGenBurst() {
 func (s *Session) apply(ev driver.Event) {
 	switch ev := ev.(type) {
 	case driver.Upsert:
-		switch {
-		case ev.Item.GetText().GetStreaming() || ev.Item.GetReasoning().GetStreaming():
-			if s.genStart.IsZero() {
-				s.genStart = time.Now()
+		if ev.Item.ParentToolId == "" {
+			switch {
+			case ev.Item.GetText().GetStreaming() || ev.Item.GetReasoning().GetStreaming():
+				if s.genStart.IsZero() {
+					s.genStart = time.Now()
+				}
+			case ev.Item.GetText() != nil || ev.Item.GetReasoning() != nil || ev.Item.GetTool() != nil || ev.Item.GetPrompt() != nil:
+				s.flushGenBurst()
 			}
-		case ev.Item.GetText() != nil || ev.Item.GetReasoning() != nil || ev.Item.GetTool() != nil || ev.Item.GetPrompt() != nil:
-			s.flushGenBurst()
 		}
 		s.upsertFromDriver(ev.Item)
 	case driver.Delta:
@@ -760,7 +772,7 @@ func (s *Session) apply(ev driver.Event) {
 		if mapped, ok := s.driverToSession[itemID]; ok {
 			itemID = mapped
 		}
-		if i, ok := s.index[itemID]; ok && (s.items[i].GetText() != nil || s.items[i].GetReasoning() != nil) {
+		if i, ok := s.index[itemID]; ok && s.items[i].ParentToolId == "" && (s.items[i].GetText() != nil || s.items[i].GetReasoning() != nil) {
 			if s.genStart.IsZero() {
 				s.genStart = time.Now()
 			}
@@ -979,6 +991,13 @@ func (s *Session) cancelPrompts() {
 // remapping, upsert would overwrite the old turn's item in place and bury a
 // live pending approval inside an old collapsed turn.
 func (s *Session) upsertFromDriver(it *nodev1.Item) {
+	if it.ParentToolId != "" {
+		if mappedParent, ok := s.driverToSession[it.ParentToolId]; ok {
+			cp := proto.Clone(it).(*nodev1.Item)
+			cp.ParentToolId = mappedParent
+			it = cp
+		}
+	}
 	if mapped, ok := s.driverToSession[it.Id]; ok {
 		cp := proto.Clone(it).(*nodev1.Item)
 		cp.Id = mapped
@@ -986,18 +1005,24 @@ func (s *Session) upsertFromDriver(it *nodev1.Item) {
 		return
 	}
 	if i, exists := s.index[it.Id]; exists && s.turn != "" && s.items[i].Turn != s.turn {
-		origID := it.Id
-		freshID := origID + "-" + ids.New()[:8]
-		if s.driverToSession == nil {
-			s.driverToSession = make(map[string]string)
-			s.sessionToDriver = make(map[string]string)
+		// Background subagent tasks and their child trace items legitimately keep
+		// updating after the spawning turn has completed, so update them in place.
+		sameSubagentChild := it.ParentToolId != "" && s.items[i].ParentToolId == it.ParentToolId
+		sameTaskTool := it.GetTool().GetKind() == nodev1.ToolKind_TOOL_KIND_TASK && s.items[i].GetTool().GetKind() == nodev1.ToolKind_TOOL_KIND_TASK
+		if !sameSubagentChild && !sameTaskTool {
+			origID := it.Id
+			freshID := origID + "-" + ids.New()[:8]
+			if s.driverToSession == nil {
+				s.driverToSession = make(map[string]string)
+				s.sessionToDriver = make(map[string]string)
+			}
+			s.driverToSession[origID] = freshID
+			s.sessionToDriver[freshID] = origID
+			cp := proto.Clone(it).(*nodev1.Item)
+			cp.Id = freshID
+			s.upsert(cp)
+			return
 		}
-		s.driverToSession[origID] = freshID
-		s.sessionToDriver[freshID] = origID
-		cp := proto.Clone(it).(*nodev1.Item)
-		cp.Id = freshID
-		s.upsert(cp)
-		return
 	}
 	s.upsert(it)
 }
@@ -1010,7 +1035,13 @@ func (s *Session) upsert(it *nodev1.Item) {
 		it.Turn, it.CreateTime = s.items[i].Turn, s.items[i].CreateTime
 		s.items[i] = it
 	} else {
-		it.Turn, it.CreateTime = s.turn, timestamppb.Now()
+		turn := s.turn
+		if it.ParentToolId != "" {
+			if pi, ok := s.index[it.ParentToolId]; ok && s.items[pi].Turn != "" {
+				turn = s.items[pi].Turn
+			}
+		}
+		it.Turn, it.CreateTime = turn, timestamppb.Now()
 		i = len(s.items)
 		s.index[it.Id] = i
 		s.items = append(s.items, it)

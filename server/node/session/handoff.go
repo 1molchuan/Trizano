@@ -46,6 +46,9 @@ func ExtractTurns(items []*nodev1.Item) []TurnRecord {
 		return &turns[idx]
 	}
 	for _, it := range items {
+		if it.ParentToolId != "" {
+			continue
+		}
 		if it.Turn == "" && it.GetNotice() != nil {
 			continue
 		}

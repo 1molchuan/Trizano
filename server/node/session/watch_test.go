@@ -2,10 +2,13 @@ package session
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"connectrpc.com/connect/v2"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/node/driver"
@@ -210,6 +213,134 @@ func TestHandoffLazyInjectionAndCleanTimeline(t *testing.T) {
 	for _, it := range view.Items {
 		if u := it.GetUser(); u != nil && strings.Contains(u.Text, "<handoff_context>") {
 			t.Fatalf("UI user item leaked raw handoff context: %q", u.Text)
+		}
+	}
+}
+
+func TestWatchRearmsStaleNeedsInputWhenChildResumes(t *testing.T) {
+	ctx := context.Background()
+	d := &fakeDriver{catalog: testCatalog()}
+	m := openTestMgr(t, filepath.Join(t.TempDir(), "state.db"), d)
+
+	parent, err := m.Create(ctx, &nodev1.CreateSessionRequest{Workspace: "workspaces/w1", Agent: "fake", Text: "long"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := m.Create(ctx, &nodev1.CreateSessionRequest{
+		Workspace: "workspaces/w1", Agent: "fake", Title: "UI redesign",
+		Parent: &nodev1.SessionParent{NodeId: "local", Session: parent.Name},
+		Text:   "long",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Watch(ctx, &nodev1.WatchSessionRequest{Session: child.Name, NotifyNodeId: "local", NotifySession: parent.Name}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Child pauses on an approval prompt while parent is still busy -> watch enters pending_delivery (needs_input).
+	d.conn(1).emit(driver.Upsert{Item: &nodev1.Item{
+		Id: "perm-1",
+		Body: &nodev1.Item_Prompt{Prompt: &nodev1.Prompt{
+			Kind:  nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL,
+			State: nodev1.PromptState_PROMPT_STATE_PENDING,
+			Title: "Run npm test",
+			Options: []*nodev1.PromptOption{
+				{Id: "allow", Label: "仅允许本次", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE},
+				{Id: "deny", Label: "拒绝", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_DENY},
+			},
+		}},
+	}})
+	cs, _ := m.Get(child.Name)
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		v, _ := cs.View(ctx)
+		if v.Session.Attention {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	// User approves child prompt manually while parent is still running.
+	if err := cs.Answer(ctx, "perm-1", "allow", "", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// Now parent becomes idle: watch MUST re-arm (not fire stale needs_input) because child resumed!
+	d.conn(0).emit(driver.TurnEnded{})
+	waitIdle(t, m, parent.Name)
+	time.Sleep(80 * time.Millisecond)
+	ps, _ := m.Get(parent.Name)
+	pView, _ := ps.View(ctx)
+	for _, it := range pView.Items {
+		if u := it.GetUser(); u != nil && len(u.WatchCallbacks) > 0 {
+			t.Fatalf("parent received stale needs_input callback after child resumed: %+v", u.WatchCallbacks)
+		}
+	}
+
+	// When child later completes, the re-armed watch fires with COMPLETED.
+	d.conn(1).emit(driver.TurnEnded{})
+	waitIdle(t, m, child.Name)
+	deadline = time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		v, _ := ps.View(ctx)
+		for _, it := range v.Items {
+			if u := it.GetUser(); u != nil && len(u.WatchCallbacks) == 1 {
+				if u.WatchCallbacks[0].Outcome != nodev1.WatchOutcome_WATCH_OUTCOME_COMPLETED {
+					t.Fatalf("unexpected callback outcome: %+v", u.WatchCallbacks[0])
+				}
+				return
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("re-armed watch never fired after child completed")
+}
+
+func TestSessionAnswerStalePromptCancelsAndReturnsFailedPrecondition(t *testing.T) {
+	ctx := context.Background()
+	d := &fakeDriver{catalog: testCatalog()}
+	m := openTestMgr(t, filepath.Join(t.TempDir(), "state.db"), d)
+
+	created, err := m.Create(ctx, &nodev1.CreateSessionRequest{Workspace: "workspaces/w1", Agent: "fake", Text: "long"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.conn(0).emit(driver.Upsert{Item: &nodev1.Item{
+		Id: "perm-stale",
+		Body: &nodev1.Item_Prompt{Prompt: &nodev1.Prompt{
+			Kind:  nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL,
+			State: nodev1.PromptState_PROMPT_STATE_PENDING,
+			Title: "Run command",
+			Options: []*nodev1.PromptOption{
+				{Id: "allow", Label: "仅允许本次", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE},
+			},
+		}},
+	}})
+	s, _ := m.Get(created.Name)
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		v, _ := s.View(ctx)
+		if v.Session.Attention {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+
+	d.mu.Lock()
+	d.answerErr = fmt.Errorf("prompt perm-stale: %w", driver.ErrPromptNotPending)
+	d.mu.Unlock()
+
+	err = s.Answer(ctx, "perm-stale", "allow", "", nil)
+	if connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("Answer err = %v (code %v), want CodeFailedPrecondition", err, connect.CodeOf(err))
+	}
+	v, _ := s.View(ctx)
+	if v.Session.Attention {
+		t.Fatal("Attention remained true after stale prompt Answer")
+	}
+	for _, it := range v.Items {
+		if it.Id == "perm-stale" && it.GetPrompt().GetState() != nodev1.PromptState_PROMPT_STATE_CANCELED {
+			t.Fatalf("stale prompt state = %v, want CANCELED", it.GetPrompt().GetState())
 		}
 	}
 }

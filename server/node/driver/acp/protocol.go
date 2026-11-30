@@ -67,24 +67,30 @@ type initializeResult struct {
 		LoadSession         bool               `json:"loadSession"`
 		PromptCapabilities  promptCapabilities `json:"promptCapabilities"`
 		SessionCapabilities struct {
-			// Present when the agent takes session/delete, session/close, session/resume or session/fork.
-			Delete *struct{} `json:"delete"`
-			Close  *struct{} `json:"close"`
-			Resume *struct{} `json:"resume"`
-			Fork   *struct{} `json:"fork"`
+			// Present when the agent takes session/delete, session/close, session/resume, session/fork or additionalDirectories.
+			Delete                *struct{} `json:"delete"`
+			Close                 *struct{} `json:"close"`
+			Resume                *struct{} `json:"resume"`
+			Fork                  *struct{} `json:"fork"`
+			AdditionalDirectories *struct{} `json:"additionalDirectories"`
 		} `json:"sessionCapabilities"`
+		Meta json.RawMessage `json:"_meta,omitempty"`
 	} `json:"agentCapabilities"`
 }
 
 type newSessionParams struct {
-	Cwd        string `json:"cwd"`
-	McpServers []any  `json:"mcpServers"`
+	Cwd                   string         `json:"cwd"`
+	McpServers            []any          `json:"mcpServers"`
+	AdditionalDirectories []string       `json:"additionalDirectories,omitempty"`
+	Meta                  map[string]any `json:"_meta,omitempty"`
 }
 
 type loadSessionParams struct {
-	SessionID  string `json:"sessionId"`
-	Cwd        string `json:"cwd"`
-	McpServers []any  `json:"mcpServers"`
+	SessionID             string         `json:"sessionId"`
+	Cwd                   string         `json:"cwd"`
+	McpServers            []any          `json:"mcpServers"`
+	AdditionalDirectories []string       `json:"additionalDirectories,omitempty"`
+	Meta                  map[string]any `json:"_meta,omitempty"`
 }
 
 // sessionSetup is what session/new and session/load answer.
@@ -229,7 +235,9 @@ type toolCallUpdate struct {
 	Content   *[]toolContent  `json:"content"`
 	Locations []toolLocation  `json:"locations"`
 	RawInput  json.RawMessage `json:"rawInput"`
+	Args      json.RawMessage `json:"args,omitempty"`
 	RawOutput json.RawMessage `json:"rawOutput"`
+	Meta      json.RawMessage `json:"_meta,omitempty"`
 }
 
 type cancelRequestNotification struct {

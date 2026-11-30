@@ -37,7 +37,7 @@ import { useCommandMenu, type MenuSource } from "./CommandMenu";
 import { ContextRing } from "./ContextRing";
 import { ModelPicker, type ModelChoice } from "./ModelPicker";
 import { ModeMenu } from "./ModeMenu";
-import { pendingPrompt, usePromptSlots, type AnswerFn } from "./PendingPromptPanel";
+import { pendingPrompt, pendingPromptCount, usePromptSlots, type AnswerFn } from "./PendingPromptPanel";
 import { PlanToggle } from "./PlanToggle";
 import type { QueuedMessage } from "./queue";
 import { SendButton } from "./SendButton";
@@ -730,6 +730,7 @@ export function SessionComposer({
 
   const slots = usePromptSlots({
     item: pendingPrompt(items),
+    pendingCount: pendingPromptCount(items),
     agentTitle: agent?.title ?? session.agent,
     text,
     setText,

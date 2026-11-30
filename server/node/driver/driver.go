@@ -56,6 +56,10 @@ type Spec struct {
 // ErrRestart tells that the agent takes the settings only in a new process.
 var ErrRestart = errors.New("the agent must restart to apply these settings")
 
+// ErrPromptNotPending tells that a prompt has already been resolved or canceled
+// on the driver side before the caller answered it.
+var ErrPromptNotPending = errors.New("prompt is no longer pending")
+
 // Attachment is a file uploaded by the user and attached to a message.
 type Attachment struct {
 	ID       string

@@ -111,17 +111,21 @@ type commandsChanged struct {
 // taskEvent is the union of task_started, task_progress, task_updated and
 // task_notification.
 type taskEvent struct {
-	TaskID      string `json:"task_id"`
-	ToolUseID   string `json:"tool_use_id"`
-	TaskType    string `json:"task_type"`
-	Description string `json:"description"`
+	TaskID       string `json:"task_id"`
+	ToolUseID    string `json:"tool_use_id"`
+	TaskType     string `json:"task_type"`
+	Description  string `json:"description"`
+	SubagentType string `json:"subagent_type"`
+	Prompt       string `json:"prompt"`
 	// task_started
 	IsBackgrounded bool `json:"is_backgrounded"`
 	Ambient        bool `json:"ambient"`
 	SkipTranscript bool `json:"skip_transcript"`
 	// task_progress and task_notification
-	Summary string     `json:"summary"`
-	Usage   *taskUsage `json:"usage"`
+	Summary      string     `json:"summary"`
+	LastToolName string     `json:"last_tool_name"`
+	OutputFile   string     `json:"output_file"`
+	Usage        *taskUsage `json:"usage"`
 	// task_notification: completed|failed|stopped
 	Status string `json:"status"`
 	// task_updated: what changed
@@ -136,6 +140,7 @@ type taskEvent struct {
 type taskUsage struct {
 	TotalTokens int64 `json:"total_tokens"`
 	ToolUses    int32 `json:"tool_uses"`
+	DurationMs  int64 `json:"duration_ms"`
 }
 
 // backgroundTasks is the set of live background tasks after a change.

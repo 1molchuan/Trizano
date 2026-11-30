@@ -186,6 +186,8 @@ func TestNewUUID(t *testing.T) {
 func TestRoot(t *testing.T) {
 	defer func(was bool) { asRoot = was }(asRoot)
 	asRoot = true
+	t.Setenv("IS_SANDBOX", "")
+	t.Setenv("CLAUDE_CODE_BUBBLEWRAP", "")
 	spec := driver.Spec{Settings: driver.Settings{Model: "default", Mode: "default"}}
 	if got := strings.Join(args(spec, "S"), " "); strings.Contains(got, "skip-permissions") {
 		t.Errorf("root args %s", got)
@@ -194,5 +196,18 @@ func TestRoot(t *testing.T) {
 		if m.Id == "bypassPermissions" {
 			t.Error("root offers bypassPermissions")
 		}
+	}
+
+	// Root inside an explicit sandbox (IS_SANDBOX=1) unlocks bypassPermissions.
+	specSandbox := driver.Spec{
+		Settings: driver.Settings{Model: "default", Mode: "default"},
+		Env:      []string{"IS_SANDBOX=1"},
+	}
+	if got := strings.Join(args(specSandbox, "S"), " "); !strings.Contains(got, "--allow-dangerously-skip-permissions") {
+		t.Errorf("root IS_SANDBOX=1 spec args missing skip-permissions: %s", got)
+	}
+	t.Setenv("IS_SANDBOX", "1")
+	if !slices.ContainsFunc(modes(true), func(m *nodev1.AgentMode) bool { return m.Id == "bypassPermissions" }) {
+		t.Error("root with IS_SANDBOX=1 should offer bypassPermissions")
 	}
 }

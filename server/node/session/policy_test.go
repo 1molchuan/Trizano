@@ -55,6 +55,45 @@ func TestResolveDelegationMode(t *testing.T) {
 	if got := ResolveDelegationMode(claude, "", "", "codex", "full-access"); got != "bypassPermissions" {
 		t.Fatalf("full-access = %q, want bypassPermissions", got)
 	}
+
+	// Antigravity/Codex auto maps to Claude auto (NOT downgraded to acceptEdits).
+	claudeWithAuto := &nodev1.Agent{
+		Id:          "claude",
+		DefaultMode: "default",
+		Modes: []*nodev1.AgentMode{
+			{Id: "default", Level: nodev1.ModeLevel_MODE_LEVEL_ASK},
+			{Id: "acceptEdits", Level: nodev1.ModeLevel_MODE_LEVEL_ACCEPT_EDITS},
+			{Id: "auto", Level: nodev1.ModeLevel_MODE_LEVEL_AUTO},
+			{Id: "dontAsk", Level: nodev1.ModeLevel_MODE_LEVEL_READ_ONLY},
+		},
+	}
+	if got := ResolveDelegationMode(claudeWithAuto, "", "", "antigravity", "auto"); got != "auto" {
+		t.Fatalf("antigravity auto -> claude = %q, want auto", got)
+	}
+	if got := ResolveDelegationMode(claudeWithAuto, "", "", "codex", "auto"); got != "auto" {
+		t.Fatalf("codex auto -> claude = %q, want auto", got)
+	}
+	// Full-auto steps down to auto (before acceptEdits) when target lacks bypassPermissions (e.g. root Claude).
+	if got := ResolveDelegationMode(claudeWithAuto, "", "", "codex", "full-access"); got != "auto" {
+		t.Fatalf("codex full-access -> root claude = %q, want auto", got)
+	}
+	// Auto steps down to acceptEdits when target has no auto mode.
+	if got := ResolveDelegationMode(claude, "", "", "antigravity", "auto"); got != "acceptEdits" {
+		t.Fatalf("antigravity auto -> claude without auto = %q, want acceptEdits", got)
+	}
+	// Claude bypassPermissions maps to Antigravity dangerously-skip-permissions.
+	agy := &nodev1.Agent{
+		Id:          "antigravity",
+		DefaultMode: "default",
+		Modes: []*nodev1.AgentMode{
+			{Id: "default", Level: nodev1.ModeLevel_MODE_LEVEL_ASK},
+			{Id: "auto", Level: nodev1.ModeLevel_MODE_LEVEL_AUTO},
+			{Id: "dangerously-skip-permissions", Level: nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS},
+		},
+	}
+	if got := ResolveDelegationMode(agy, "", "", "claude", "bypassPermissions"); got != "dangerously-skip-permissions" {
+		t.Fatalf("claude bypassPermissions -> antigravity = %q, want dangerously-skip-permissions", got)
+	}
 }
 
 func TestRewriteDelegationMentions(t *testing.T) {

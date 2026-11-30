@@ -300,6 +300,8 @@ type threadItem struct {
 	Prompt            string                `json:"prompt"`
 	ReceiverThreadIDs []string              `json:"receiverThreadIds"`
 	AgentsStates      map[string]agentState `json:"agentsStates"`
+	Model             string                `json:"model"`
+	ReasoningEffort   string                `json:"reasoningEffort"`
 
 	// enteredReviewMode, exitedReviewMode
 	Review string `json:"review"`

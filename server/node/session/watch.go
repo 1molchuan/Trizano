@@ -365,13 +365,25 @@ func (wm *watchManager) flush() {
 			return batch[i].CreateTime.AsTime().Before(batch[j].CreateTime.AsTime())
 		})
 		callbacks := make([]*nodev1.WatchCallback, 0, len(batch))
+		var deliverable []*nodev1.SessionWatch
+		var rearmed []*nodev1.SessionWatch
 		for _, w := range batch {
 			title, agent := w.Session, ""
 			if s, err := wm.mgr.Get(w.Session); err == nil {
 				if snap := s.snapshot(); snap != nil {
 					title, agent = snap.Title, snap.Agent
+					// If a child's pending prompt was already resolved (e.g. manually in UI)
+					// before this needs_input callback could be delivered, resume watching
+					// for its real completion instead of waking the parent with stale input.
+					if w.Outcome == nodev1.WatchOutcome_WATCH_OUTCOME_NEEDS_INPUT &&
+						snap.State == nodev1.SessionState_SESSION_STATE_RUNNING &&
+						!snap.Attention {
+						rearmed = append(rearmed, w)
+						continue
+					}
 				}
 			}
+			deliverable = append(deliverable, w)
 			callbacks = append(callbacks, &nodev1.WatchCallback{
 				NodeId:  localID,
 				Session: w.Session,
@@ -381,6 +393,24 @@ func (wm *watchManager) flush() {
 				Note:    w.Note,
 			})
 		}
+		if len(rearmed) > 0 {
+			wm.mu.Lock()
+			now := timestamppb.Now()
+			for _, w := range rearmed {
+				if cur, ok := wm.watches[w.Id]; ok && cur.Status == watchStatusPendingDelivery && cur.Outcome == nodev1.WatchOutcome_WATCH_OUTCOME_NEEDS_INPUT {
+					cur.Status = watchStatusWatching
+					cur.Outcome = nodev1.WatchOutcome_WATCH_OUTCOME_UNSPECIFIED
+					cur.Note = ""
+					cur.UpdateTime = now
+					_ = wm.mgr.store.PutWatch(cur.Id, idOf(cur.Session), cur)
+				}
+			}
+			wm.mu.Unlock()
+		}
+		if len(callbacks) == 0 {
+			continue
+		}
+		batch = deliverable
 
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		var busy bool

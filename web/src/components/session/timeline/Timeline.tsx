@@ -6,13 +6,14 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 
 import type { Agent } from "@molchuan/proto/node/v1/agent";
 import type { Item } from "@molchuan/proto/node/v1/item";
-import { SessionState, type Session } from "@molchuan/proto/node/v1/session";
+import { SessionState, type Session, type Task } from "@molchuan/proto/node/v1/session";
 
 import { STATUS } from "~/components/SessionBits";
 import { Spinner } from "~/components/ui/spinner";
 import { useSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
 import { deriveRows, type Row } from "~/lib/workLog";
+import { useTasks } from "~/state/store";
 
 import { AnsweredRow } from "./AnsweredRow";
 import { ApprovalRow } from "./ApprovalRow";
@@ -22,6 +23,7 @@ import { HandoffBanner } from "./HandoffBanner";
 import { NoticeRow } from "./NoticeRow";
 import { PlanCard } from "./PlanCard";
 import { SelectionMenu } from "./SelectionMenu";
+import { SubagentCard } from "./SubagentCard";
 import { TodosCard } from "./TodosCard";
 import { LiveFold, StoppedRow, TurnFold } from "./TurnFold";
 import { extractMinimapTurns, TurnMinimap } from "./TurnMinimap";
@@ -75,15 +77,37 @@ export function Timeline(props: {
   const [activeTurn, setActiveTurn] = useState(0);
   const [flashItemId, setFlashItemId] = useState<string>();
   const showReasoning = useSetting("showReasoning");
+  const tasks = useTasks(nodeId, session.name);
+  const { childrenByParent, tasksByToolItem } = useMemo(() => {
+    const byParent = new Map<string, Item[]>();
+    for (const it of items ?? []) {
+      if (!it.parentToolId) continue;
+      const list = byParent.get(it.parentToolId);
+      if (list) list.push(it);
+      else byParent.set(it.parentToolId, [it]);
+    }
+    const byTool = new Map<string, Task>();
+    for (const t of tasks) {
+      if (t.toolItem && !byTool.has(t.toolItem)) byTool.set(t.toolItem, t);
+    }
+    return { childrenByParent: byParent, tasksByToolItem: byTool };
+  }, [items, tasks]);
   const rows = useMemo(
-    () => items && deriveRows(showReasoning ? items : items.filter((it) => it.body.case !== "reasoning"), session),
-    [items, session, showReasoning],
+    () =>
+      items &&
+      deriveRows(
+        showReasoning ? items : items.filter((it) => it.parentToolId || it.body.case !== "reasoning"),
+        session,
+        tasks,
+      ),
+    [items, session, showReasoning, tasks],
   );
   const minimapTurns = useMemo(() => (items ? extractMinimapTurns(items) : []), [items]);
   const turnIndices = useMemo(() => {
     const map = new Map<string, number>();
     let n = 0;
     for (const it of items ?? []) {
+      if (it.parentToolId) continue;
       const tid = it.turn || it.id;
       if (!map.has(tid)) map.set(tid, ++n);
     }
@@ -102,9 +126,11 @@ export function Timeline(props: {
       onRunCommand,
       resolveMediaUrl,
       byId: new Map(items?.map((it) => [it.id, it])),
+      childrenByParent,
+      tasksByToolItem,
       runnablePlan,
     }),
-    [nodeId, session, onAnswer, onHandoff, onFork, onRewind, onOpenFile, onRunCommand, resolveMediaUrl, items, runnablePlan],
+    [nodeId, session, onAnswer, onHandoff, onFork, onRewind, onOpenFile, onRunCommand, resolveMediaUrl, items, childrenByParent, tasksByToolItem, runnablePlan],
   );
 
   const jumpToItem = useCallback((itemId: string, turnIdx?: number): boolean => {
@@ -317,6 +343,16 @@ function RowView({
           <PlanCard text={row.item.body.value.text} onRun={row.item.id === ctx.runnablePlan ? () => runPlan(ctx) : undefined} />
         )
       );
+    case "subagent":
+      return (
+        row.item.body.case === "tool" && (
+          <SubagentCard
+            item={row.item}
+            call={row.item.body.value}
+            forceOpen={forceOpenItemId !== undefined && rowContainsItem(row, forceOpenItemId, ctx.childrenByParent)}
+          />
+        )
+      );
     case "work":
       return <WorkGroup row={row} />;
     case "approval":
@@ -333,7 +369,7 @@ function RowView({
           end={row.end}
           empty={row.rows.length === 0}
           turnIndex={turnIndices.get(row.turn)}
-          forceOpen={forceOpenItemId !== undefined && rowContainsItem(row, forceOpenItemId)}
+          forceOpen={forceOpenItemId !== undefined && rowContainsItem(row, forceOpenItemId, ctx.childrenByParent)}
         >
           <RowList
             rows={row.rows}
@@ -346,7 +382,7 @@ function RowView({
       );
     case "live-fold":
       return (
-        <LiveFold row={row} forceOpen={forceOpenItemId !== undefined && rowContainsItem(row, forceOpenItemId)}>
+        <LiveFold row={row} forceOpen={forceOpenItemId !== undefined && rowContainsItem(row, forceOpenItemId, ctx.childrenByParent)}>
           <RowList
             rows={row.rows}
             turnIndices={turnIndices}
@@ -368,6 +404,7 @@ const spacing: Record<Row["kind"], string> = {
   user: "pb-3",
   assistant: "pb-4",
   plan: "pb-4",
+  subagent: "pb-3",
   work: "pb-2",
   approval: "pb-4",
   answered: "pb-4",
@@ -414,13 +451,15 @@ function isPlan(it: Item): boolean {
   return it.body.case === "text" && it.body.value.plan;
 }
 
-function rowContainsItem(row: Row, itemId: string): boolean {
+function rowContainsItem(row: Row, itemId: string, childrenByParent: Map<string, Item[]>): boolean {
   switch (row.kind) {
     case "work":
       return row.entries.some((e) => e.id === itemId);
+    case "subagent":
+      return row.item.id === itemId || (childrenByParent.get(row.item.id)?.some((c) => c.id === itemId) ?? false);
     case "turn-fold":
     case "live-fold":
-      return row.rows.some((r) => rowContainsItem(r, itemId));
+      return row.rows.some((r) => rowContainsItem(r, itemId, childrenByParent));
     case "stopped":
     case "working":
       return false;

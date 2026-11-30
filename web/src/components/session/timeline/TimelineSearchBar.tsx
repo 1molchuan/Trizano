@@ -13,8 +13,10 @@ function searchableText(it: Item): string {
       return it.body.value.text;
     case "reasoning":
       return it.body.value.text;
-    case "tool":
-      return `${it.body.value.title} ${it.body.value.name} ${it.body.value.input} ${it.body.value.output}`;
+    case "tool": {
+      const sub = it.body.value.detail.case === "subagent" ? it.body.value.detail.value : undefined;
+      return `${it.body.value.title} ${it.body.value.name} ${it.body.value.output} ${sub ? `${sub.subagentType} ${sub.prompt} ${sub.progress}` : ""}`;
+    }
     case "notice":
       return it.body.value.text;
     case "prompt":

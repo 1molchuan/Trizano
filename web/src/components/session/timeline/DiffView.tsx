@@ -34,20 +34,27 @@ export function DiffView({ change }: { change: FileChange }) {
   const { copyToClipboard, isCopied } = useCopyToClipboard();
   const CopyMark = isCopied ? CheckIcon : CopyIcon;
   const { nodeId, session } = useTimelineCtx();
-  const root = useAppStore((s) => s.nodes[nodeId]!.workspaces[session.workspace]!.path);
-  const openFile = () => panes.openFile(timelineKey(nodeId, session.name), wsKey(nodeId, session.workspace), relativeTo(root, change.path));
+  const root = useAppStore((s) => (nodeId && session ? s.nodes[nodeId]?.workspaces[session.workspace]?.path : undefined));
+  const openFile =
+    root && nodeId && session
+      ? () => panes.openFile(timelineKey(nodeId, session.name), wsKey(nodeId, session.workspace), relativeTo(root, change.path))
+      : undefined;
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-card">
       <div className="flex h-8 items-center gap-3 border-border border-b ps-3 pe-1.5">
         <span className="min-w-0 flex-1 truncate">
-          <button
-            type="button"
-            title={`在文件窗格中打开 ${change.path}`}
-            onClick={openFile}
-            className="max-w-full cursor-pointer truncate font-mono text-muted-foreground text-xs underline decoration-dotted underline-offset-4 hover:text-foreground"
-          >
-            {change.path}
-          </button>
+          {openFile ? (
+            <button
+              type="button"
+              title={`在文件窗格中打开 ${change.path}`}
+              onClick={openFile}
+              className="max-w-full cursor-pointer truncate font-mono text-muted-foreground text-xs underline decoration-dotted underline-offset-4 hover:text-foreground"
+            >
+              {change.path}
+            </button>
+          ) : (
+            <span className="max-w-full truncate font-mono text-muted-foreground text-xs">{change.path}</span>
+          )}
         </span>
         <DiffStat adds={adds} dels={dels} aligned />
         <button

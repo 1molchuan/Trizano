@@ -121,7 +121,7 @@ func modes(auto bool) []*nodev1.AgentMode {
 		out = append(out, &nodev1.AgentMode{Id: "auto", Title: "自动审批", Description: "由分类器判断是否放行", Level: nodev1.ModeLevel_MODE_LEVEL_AUTO})
 	}
 	out = append(out, &nodev1.AgentMode{Id: "dontAsk", Title: "不询问（未授权即拒绝）", Description: "没有预先允许的操作一律拒绝", Level: nodev1.ModeLevel_MODE_LEVEL_READ_ONLY})
-	if asRoot {
+	if !bypassPermissionsAvailable(nil) {
 		return out
 	}
 	return append(out, &nodev1.AgentMode{Id: "bypassPermissions", Title: "完全放行", Description: "不再询问", Level: nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS})
@@ -136,8 +136,34 @@ func slashCommands(in []slashCommand) []*nodev1.SlashCommand {
 }
 
 // asRoot tells whether the node runs as root, for whom Claude Code refuses
-// to skip permission checks: the flag that allows it makes the CLI exit.
+// to skip permission checks unless the environment declares a deliberate sandbox.
 var asRoot = os.Geteuid() == 0
+
+// bypassPermissionsAvailable mirrors Claude Code's root gate: non-root always
+// allows bypassPermissions; root requires IS_SANDBOX=1 or a truthy
+// CLAUDE_CODE_BUBBLEWRAP flag in the process or session environment.
+func bypassPermissionsAvailable(extraEnv []string) bool {
+	if !asRoot {
+		return true
+	}
+	lookup := func(key string) string {
+		prefix := key + "="
+		for i := len(extraEnv) - 1; i >= 0; i-- {
+			if val, ok := strings.CutPrefix(extraEnv[i], prefix); ok {
+				return val
+			}
+		}
+		return os.Getenv(key)
+	}
+	if lookup("IS_SANDBOX") == "1" {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(lookup("CLAUDE_CODE_BUBBLEWRAP"))) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
+}
 
 // prettyModel names a model id as Claude's own picker does:
 // claude-opus-5-5 is Opus 5.5, claude-haiku-4-5-20251001 is Haiku 4.5.

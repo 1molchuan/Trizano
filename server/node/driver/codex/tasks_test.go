@@ -268,3 +268,78 @@ func TestOutputTail(t *testing.T) {
 		t.Errorf("tail of %d bytes, %q…", len(out), out[:4])
 	}
 }
+
+func TestCollabSubagentTrace(t *testing.T) {
+	c, p := openThread(t, noTerminals)
+	push(p,
+		`{"method":"item/started","params":{"threadId":"th","turnId":"t1","item":{"type":"collabAgentToolCall","id":"s1","tool":"spawnAgent","model":"o4-mini","prompt":"Audit auth flow\ncheck middleware","status":"inProgress","senderThreadId":"th","receiverThreadIds":["a1"],"agentsStates":{"a1":{"status":"pendingInit"}}}}}`,
+		`{"method":"item/completed","params":{"threadId":"th","turnId":"t1","item":{"type":"collabAgentToolCall","id":"s1","tool":"spawnAgent","model":"o4-mini","prompt":"Audit auth flow\ncheck middleware","status":"completed","senderThreadId":"th","receiverThreadIds":["a1"],"agentsStates":{"a1":{"status":"running"}}}}}`,
+		`{"method":"turn/started","params":{"threadId":"a1","turn":{"id":"at1","items":[],"status":"inProgress"}}}`,
+		`{"method":"item/started","params":{"threadId":"a1","turnId":"at1","item":{"type":"reasoning","id":"r1","summary":[],"content":[]}}}`,
+		`{"method":"item/reasoning/summaryTextDelta","params":{"threadId":"a1","turnId":"at1","itemId":"r1","delta":"Checking middleware"}}`,
+		`{"method":"item/started","params":{"threadId":"a1","turnId":"at1","item":{"type":"commandExecution","id":"cmd1","command":"rg auth server/","cwd":"/w","status":"inProgress"}}}`,
+		`{"method":"item/commandExecution/outputDelta","params":{"threadId":"a1","turnId":"at1","itemId":"cmd1","delta":"auth.go:10\n"}}`,
+		`{"method":"item/completed","params":{"threadId":"a1","turnId":"at1","item":{"type":"commandExecution","id":"cmd1","command":"rg auth server/","cwd":"/w","status":"completed","exitCode":0,"aggregatedOutput":"auth.go:10\n"}}}`,
+		`{"method":"thread/tokenUsage/updated","params":{"threadId":"a1","turnId":"at1","tokenUsage":{"total":{"totalTokens":2400}}}}`,
+		`{"method":"item/completed","params":{"threadId":"a1","turnId":"at1","item":{"type":"agentMessage","id":"m1","text":"Found 2 auth checks"}}}`,
+		`{"method":"turn/completed","params":{"threadId":"a1","turn":{"id":"at1","items":[],"status":"completed"}}}`,
+		`{"method":"turn/completed","params":{"threadId":"th","turn":{"id":"t1","items":[],"status":"completed"}}}`,
+	)
+
+	var (
+		parentItem *nodev1.Item
+		childThink *nodev1.Item
+		childCmd   *nodev1.Item
+		childMsg   *nodev1.Item
+		thinkDelta string
+		cmdDelta   string
+		lastTask   *nodev1.Task
+	)
+	for {
+		ev := next(t, c)
+		switch ev := ev.(type) {
+		case driver.Upsert:
+			switch ev.Item.Id {
+			case "s1":
+				parentItem = ev.Item
+			case "sub-a1-r1":
+				childThink = ev.Item
+			case "sub-a1-cmd1":
+				childCmd = ev.Item
+			case "sub-a1-m1":
+				childMsg = ev.Item
+			}
+		case driver.Delta:
+			switch ev.Item {
+			case "sub-a1-r1":
+				thinkDelta += ev.Text
+			case "sub-a1-cmd1":
+				cmdDelta += ev.Text
+			}
+		case driver.TaskUpdate:
+			lastTask = ev.Task
+		case driver.TurnEnded:
+			goto done
+		}
+	}
+done:
+	if childThink == nil || childThink.ParentToolId != "s1" || thinkDelta != "Checking middleware" {
+		t.Fatalf("child reasoning item=%v delta=%q", childThink, thinkDelta)
+	}
+	if childCmd == nil || childCmd.ParentToolId != "s1" || cmdDelta != "auth.go:10\n" || childCmd.GetTool().Status != nodev1.ToolStatus_TOOL_STATUS_COMPLETED {
+		t.Fatalf("child cmd item=%v delta=%q", childCmd, cmdDelta)
+	}
+	if childMsg == nil || childMsg.ParentToolId != "s1" || childMsg.GetText().GetText() != "Found 2 auth checks" {
+		t.Fatalf("child msg = %v", childMsg)
+	}
+	if lastTask == nil || lastTask.State != nodev1.TaskState_TASK_STATE_COMPLETED || lastTask.Tokens != 2400 || lastTask.ToolUses < 1 {
+		t.Fatalf("last task = %v", lastTask)
+	}
+	if parentItem == nil {
+		t.Fatal("missing parent s1 item")
+	}
+	sub := parentItem.GetTool().GetSubagent()
+	if parentItem.GetTool().Kind != nodev1.ToolKind_TOOL_KIND_TASK || sub == nil || sub.SubagentId != "a1" || sub.Model != "o4-mini" || sub.Tokens != 2400 || sub.ToolUses < 1 || !sub.Background {
+		t.Fatalf("parent s1 = %v", parentItem)
+	}
+}

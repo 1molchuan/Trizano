@@ -129,3 +129,32 @@ func TestBuildHandoffCutoffTurn(t *testing.T) {
 		t.Fatalf("mixed meta = %+v, text = %s", mixedMeta, mixedText)
 	}
 }
+
+func TestExtractTurnsIgnoresSubagentChildren(t *testing.T) {
+	items := []*nodev1.Item{
+		{Id: "u1", Turn: "t1", Body: &nodev1.Item_User{User: &nodev1.UserMessage{Text: "Audit repo"}}},
+		{Id: "sub_parent", Turn: "t1", Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
+			Name: "Agent", Kind: nodev1.ToolKind_TOOL_KIND_TASK, Title: "Research", Status: nodev1.ToolStatus_TOOL_STATUS_COMPLETED,
+		}}},
+		{Id: "sub_child_edit", Turn: "t1", ParentToolId: "sub_parent", Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
+			Name: "Edit", Status: nodev1.ToolStatus_TOOL_STATUS_COMPLETED,
+			Detail: &nodev1.ToolCall_FileChanges{FileChanges: &nodev1.FileChangesDetail{Changes: []*nodev1.FileChange{{Path: "child_only.go"}}}},
+		}}},
+		{Id: "sub_child_text", Turn: "t1", ParentToolId: "sub_parent", Body: &nodev1.Item_Text{Text: &nodev1.AssistantText{Text: "SUBAGENT PRIVATE OUTPUT"}}},
+		{Id: "a1", Turn: "t1", Body: &nodev1.Item_Text{Text: &nodev1.AssistantText{Text: "Main answer"}}},
+		{Id: "e1", Turn: "t1", Body: &nodev1.Item_TurnEnd{TurnEnd: &nodev1.TurnEnd{Outcome: nodev1.TurnOutcome_TURN_OUTCOME_COMPLETED}}},
+	}
+
+	turns := ExtractTurns(items)
+	if len(turns) != 1 {
+		t.Fatalf("got %d turns, want 1", len(turns))
+	}
+	if turns[0].AssistantText != "Main answer" {
+		t.Fatalf("AssistantText = %q, want %q", turns[0].AssistantText, "Main answer")
+	}
+	for _, act := range turns[0].Activities {
+		if strings.Contains(act, "child_only.go") {
+			t.Fatalf("subagent child activity leaked: %v", turns[0].Activities)
+		}
+	}
+}

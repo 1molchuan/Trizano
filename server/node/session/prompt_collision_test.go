@@ -188,6 +188,132 @@ func TestCrossTurnPromptIDCollision(t *testing.T) {
 	}
 }
 
+// TestBackgroundSubagentCrossTurnUpdateInPlace verifies that a background
+// subagent's TOOL_KIND_TASK item and child trace items started in Turn 1 update
+// in place (without duplicate ID remapping) after Turn 2 begins, and that new
+// child items inherit the parent tool's original Turn.
+func TestBackgroundSubagentCrossTurnUpdateInPlace(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	drv := &collisionDriver{}
+	wsDir := t.TempDir()
+	mgr, err := NewManager(context.Background(), st, func(*nodev1.Event) {}, wsLookup{"workspaces/w": wsDir}, nil, map[string]driver.Driver{"acp-fake": drv}, []string{"acp-fake"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mgr.Close()
+
+	ctx := context.Background()
+	sess, err := mgr.Create(ctx, &nodev1.CreateSessionRequest{Workspace: "workspaces/w", Agent: "acp-fake", Text: "turn 1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := mgr.Get(sess.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitPromptCond(t, func() bool {
+		drv.mu.Lock()
+		defer drv.mu.Unlock()
+		return len(drv.conns) == 1
+	})
+	c := drv.conns[0]
+
+	// Turn 1 starts a background subagent and emits its first child step, then Turn 1 ends.
+	c.events <- driver.Upsert{Item: &nodev1.Item{
+		Id: "sub-parent-1",
+		Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
+			Name:   "invoke_subagent",
+			Kind:   nodev1.ToolKind_TOOL_KIND_TASK,
+			Title:  "Research code",
+			Status: nodev1.ToolStatus_TOOL_STATUS_RUNNING,
+			Detail: &nodev1.ToolCall_Subagent{Subagent: &nodev1.SubagentDetail{Background: true}},
+		}},
+	}}
+	c.events <- driver.Upsert{Item: &nodev1.Item{
+		Id:           "sub-child-1",
+		ParentToolId: "sub-parent-1",
+		Body:         &nodev1.Item_Reasoning{Reasoning: &nodev1.Reasoning{Text: "Step 1", Streaming: true}},
+	}}
+	c.events <- driver.TurnEnded{}
+	waitPromptCond(t, func() bool {
+		v, err := s.View(ctx)
+		return err == nil && v.Session.State == nodev1.SessionState_SESSION_STATE_IDLE
+	})
+
+	// Start Turn 2 while Turn 1's background subagent finishes and emits a second child step.
+	if err := s.Send(ctx, "turn 2", nil); err != nil {
+		t.Fatal(err)
+	}
+	c.events <- driver.Upsert{Item: &nodev1.Item{
+		Id:           "sub-child-1",
+		ParentToolId: "sub-parent-1",
+		Body:         &nodev1.Item_Reasoning{Reasoning: &nodev1.Reasoning{Text: "Step 1 done", Streaming: false}},
+	}}
+	c.events <- driver.Upsert{Item: &nodev1.Item{
+		Id:           "sub-child-2",
+		ParentToolId: "sub-parent-1",
+		Body:         &nodev1.Item_Text{Text: &nodev1.AssistantText{Text: "Child conclusion"}},
+	}}
+	c.events <- driver.Upsert{Item: &nodev1.Item{
+		Id: "sub-parent-1",
+		Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
+			Name:   "invoke_subagent",
+			Kind:   nodev1.ToolKind_TOOL_KIND_TASK,
+			Title:  "Research code",
+			Status: nodev1.ToolStatus_TOOL_STATUS_COMPLETED,
+			Output: "Child conclusion",
+			Detail: &nodev1.ToolCall_Subagent{Subagent: &nodev1.SubagentDetail{Background: true, ToolUses: 2}},
+		}},
+	}}
+
+	waitPromptCond(t, func() bool {
+		v, err := s.View(ctx)
+		if err != nil {
+			return false
+		}
+		for _, it := range v.Items {
+			if it.Id == "sub-parent-1" && it.GetTool().GetStatus() == nodev1.ToolStatus_TOOL_STATUS_COMPLETED {
+				return true
+			}
+		}
+		return false
+	})
+
+	view, err := s.View(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var turn1ID string
+	var parents, child1s, child2s []*nodev1.Item
+	for _, it := range view.Items {
+		if it.GetUser() != nil && turn1ID == "" {
+			turn1ID = it.Turn
+		}
+		switch {
+		case strings.HasPrefix(it.Id, "sub-parent-1"):
+			parents = append(parents, it)
+		case strings.HasPrefix(it.Id, "sub-child-1"):
+			child1s = append(child1s, it)
+		case strings.HasPrefix(it.Id, "sub-child-2"):
+			child2s = append(child2s, it)
+		}
+	}
+	if len(parents) != 1 || parents[0].Id != "sub-parent-1" || parents[0].Turn != turn1ID {
+		t.Fatalf("expected single in-place parent in turn1=%q, got %v", turn1ID, parents)
+	}
+	if len(child1s) != 1 || child1s[0].Id != "sub-child-1" || child1s[0].GetReasoning().GetText() != "Step 1 done" || child1s[0].Turn != turn1ID {
+		t.Fatalf("expected single in-place child1 in turn1=%q, got %v", turn1ID, child1s)
+	}
+	if len(child2s) != 1 || child2s[0].Id != "sub-child-2" || child2s[0].ParentToolId != "sub-parent-1" || child2s[0].Turn != turn1ID {
+		t.Fatalf("expected child2 to inherit parent turn1=%q, got %v", turn1ID, child2s)
+	}
+}
+
 type wsLookup map[string]string
 
 func (w wsLookup) Path(name string) (string, error) { return w[name], nil }

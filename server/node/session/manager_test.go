@@ -51,11 +51,12 @@ type fakeDriver struct {
 	gate   chan struct{}
 	probes atomic.Int32
 
-	mu       sync.Mutex
-	specs    []driver.Spec
-	conns    []*fakeConn
-	sendErr  error
-	applyErr error
+	mu        sync.Mutex
+	specs     []driver.Spec
+	conns     []*fakeConn
+	sendErr   error
+	applyErr  error
+	answerErr error
 }
 
 func (d *fakeDriver) Agent(ctx context.Context) *nodev1.Agent {
@@ -152,7 +153,12 @@ func (c *fakeConn) Interrupt() error {
 	return nil
 }
 
-func (c *fakeConn) Answer(prompt *nodev1.Item, option, text string) error { return nil }
+func (c *fakeConn) Answer(prompt *nodev1.Item, option, text string) error {
+	c.d.mu.Lock()
+	err := c.d.answerErr
+	c.d.mu.Unlock()
+	return err
+}
 
 // Apply reports events before it answers, which the session must take
 // while Update waits: the model it took, as drivers do, unless it refuses.

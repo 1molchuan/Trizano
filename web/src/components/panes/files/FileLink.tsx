@@ -10,9 +10,9 @@ import { timelineKey, useAppStore } from "~/state/store";
  */
 export function FileLink({ path, line, className }: { path: string; line?: number; className?: string }) {
   const { nodeId, session } = useTimelineCtx();
-  const workspace = useAppStore((s) => s.nodes[nodeId]?.workspaces[session.workspace]);
+  const workspace = useAppStore((s) => (nodeId && session ? s.nodes[nodeId]?.workspaces[session.workspace] : undefined));
   const rel = workspace && relativePath(workspace, path);
-  if (!rel) return <span className={className}>{path}</span>;
+  if (!rel || !nodeId || !session) return <span className={className}>{path}</span>;
   return (
     <button
       type="button"

@@ -89,7 +89,7 @@ func args(spec driver.Spec, session string) []string {
 		// -p hides thinking unless a display is asked for.
 		"--thinking-display", "summarized",
 	}
-	if !asRoot {
+	if bypassPermissionsAvailable(spec.Env) {
 		// Lets the conversation switch to bypassPermissions later.
 		out = append(out, "--allow-dangerously-skip-permissions")
 	}
@@ -150,6 +150,14 @@ type pendingPermission struct {
 	form        *elicitation.Form
 }
 
+// streamState tracks streaming block ids for either the root stream ("") or
+// one active subagent identified by its parent tool_use id.
+type streamState struct {
+	msgID  string
+	blocks map[int]string      // stream block index → item id
+	queued map[string][]string // message id + block type → streamed item ids awaiting the final block
+}
+
 type conn struct {
 	p       process
 	events  chan driver.Event
@@ -172,9 +180,7 @@ type conn struct {
 	held   []driver.Input
 
 	// Owned by the run goroutine.
-	msgID           string
-	blocks          map[int]string      // stream block index → item id
-	queued          map[string][]string // message id + block type → streamed item ids awaiting the final block
+	streams         map[string]*streamState // "" for root; parent_tool_use_id for subagents
 	tools           map[string]*nodev1.Item
 	tasks           map[string]*nodev1.Task
 	cost            float64 // the CLI's running total of the conversation's cost
@@ -190,11 +196,22 @@ func newConn(p process, s driver.Settings) *conn {
 		pending:  make(map[string]pendingPermission),
 		waiters:  make(map[string]func(*controlResponse)),
 		settings: s,
-		blocks:   make(map[int]string),
-		queued:   make(map[string][]string),
+		streams:  make(map[string]*streamState),
 		tools:    make(map[string]*nodev1.Item),
 		tasks:    make(map[string]*nodev1.Task),
 	}
+}
+
+func (c *conn) streamOf(parent string) *streamState {
+	st, ok := c.streams[parent]
+	if !ok {
+		st = &streamState{
+			blocks: make(map[int]string),
+			queued: make(map[string][]string),
+		}
+		c.streams[parent] = st
+	}
+	return st
 }
 
 func (c *conn) Events() <-chan driver.Event { return c.events }
@@ -295,7 +312,7 @@ func (c *conn) Answer(prompt *nodev1.Item, option, text string) error {
 	delete(c.pending, requestID)
 	c.mu.Unlock()
 	if !ok {
-		return fmt.Errorf("prompt %s is no longer pending", prompt.Id)
+		return fmt.Errorf("prompt %s: %w", prompt.Id, driver.ErrPromptNotPending)
 	}
 	if perm.form != nil {
 		res, err := perm.form.Reply(prompt.GetPrompt(), option)
@@ -433,13 +450,15 @@ func (c *conn) handle(line []byte) error {
 	case "system":
 		c.system(&m, line)
 	case "stream_event":
-		if m.ParentToolUseID == nil {
-			c.streamEvent(m.streamEvent())
+		if parent, ok := c.streamParent(m.ParentToolUseID); ok {
+			c.streamEvent(parent, m.streamEvent())
 		}
 	case "assistant":
 		// An API error's text is the result's error too.
-		if m.ParentToolUseID == nil && !m.IsAPIErrorMessage {
-			c.assistant(m.api())
+		if !m.IsAPIErrorMessage {
+			if parent, ok := c.streamParent(m.ParentToolUseID); ok {
+				c.assistant(parent, m.api())
+			}
 		}
 	case "user":
 		c.toolResults(m.api())
@@ -522,6 +541,7 @@ func (c *conn) system(m *message, line []byte) {
 			call.Output = firstNonEmpty(denied.DecisionReason, denied.Message)
 			c.emitItem(it)
 		}
+		c.settlePendingForTool(denied.ToolUseID, false)
 	}
 }
 
@@ -556,7 +576,9 @@ func (c *conn) checkFast(state, reason string) {
 }
 
 func (c *conn) result(m *message) {
-	clear(c.queued)
+	if root, ok := c.streams[""]; ok {
+		clear(root.queued)
+	}
 	var err error
 	if m.IsError {
 		err = errors.New(firstNonEmpty(strings.Join(m.Errors, "\n"), m.Result, m.Subtype))
@@ -598,16 +620,28 @@ func (c *conn) result(m *message) {
 	c.askContext()
 }
 
-func (c *conn) streamEvent(ev *streamEvent) {
+func (c *conn) streamParent(parent *string) (string, bool) {
+	if parent == nil || *parent == "" {
+		return "", true
+	}
+	pid := *parent
+	if _, ok := c.tools[pid]; ok {
+		return pid, true
+	}
+	return "", false
+}
+
+func (c *conn) streamEvent(parent string, ev *streamEvent) {
 	if ev == nil {
 		return
 	}
+	st := c.streamOf(parent)
 	switch ev.Type {
 	case "message_start":
 		if ev.Message != nil {
-			c.msgID = ev.Message.ID
+			st.msgID = ev.Message.ID
 		}
-		clear(c.blocks)
+		clear(st.blocks)
 	case "content_block_start":
 		if ev.ContentBlock == nil {
 			return
@@ -616,16 +650,21 @@ func (c *conn) streamEvent(ev *streamEvent) {
 		if kind != "text" && kind != "thinking" {
 			return
 		}
-		id := fmt.Sprintf("%s-%d", c.msgID, ev.Index)
-		c.blocks[ev.Index] = id
-		key := c.msgID + "/" + kind
-		c.queued[key] = append(c.queued[key], id)
-		c.emitItem(textItem(id, kind, "", true))
+		id := fmt.Sprintf("%s-%d", st.msgID, ev.Index)
+		if parent != "" {
+			id = fmt.Sprintf("sub-%s-%s-%d", parent, st.msgID, ev.Index)
+		}
+		st.blocks[ev.Index] = id
+		key := st.msgID + "/" + kind
+		st.queued[key] = append(st.queued[key], id)
+		it := textItem(id, kind, "", true)
+		it.ParentToolId = parent
+		c.emitItem(it)
 	case "content_block_delta":
 		if ev.Delta == nil {
 			return
 		}
-		id, ok := c.blocks[ev.Index]
+		id, ok := st.blocks[ev.Index]
 		if !ok {
 			return
 		}
@@ -638,28 +677,66 @@ func (c *conn) streamEvent(ev *streamEvent) {
 	}
 }
 
-func (c *conn) assistant(msg *apiMessage) {
+func (c *conn) assistant(parent string, msg *apiMessage) {
 	for i, b := range msg.blocks() {
 		switch b.Type {
 		case "text":
-			c.emitItem(textItem(c.blockID(msg.ID, b.Type, i), b.Type, b.Text, false))
+			it := textItem(c.blockID(parent, msg.ID, b.Type, i), b.Type, b.Text, false)
+			it.ParentToolId = parent
+			c.emitItem(it)
 		case "thinking":
-			c.emitItem(textItem(c.blockID(msg.ID, b.Type, i), b.Type, b.Thinking, false))
+			it := textItem(c.blockID(parent, msg.ID, b.Type, i), b.Type, b.Thinking, false)
+			it.ParentToolId = parent
+			c.emitItem(it)
 		case "tool_use":
+			// Subagent internal TodoWrite must not overwrite the root session's todo list.
+			if parent != "" && b.Name == "TodoWrite" {
+				continue
+			}
 			it := toolItem(b.ID, b.Name, b.Input)
+			it.ParentToolId = parent
 			c.tools[b.ID] = it
 			c.emitItem(it)
+			if parent != "" {
+				c.noteSubagentTool(parent, it.GetTool())
+			}
 		}
 	}
 }
 
+// noteSubagentTool keeps the parent TOOL_KIND_TASK item's live progress and tool
+// counter fresh as soon as a child tool_use arrives, even between task_progress frames.
+func (c *conn) noteSubagentTool(parentID string, child *nodev1.ToolCall) {
+	if child == nil {
+		return
+	}
+	pit, ok := c.tools[parentID]
+	if !ok {
+		return
+	}
+	pcall := pit.GetTool()
+	if pcall == nil || pcall.Kind != nodev1.ToolKind_TOOL_KIND_TASK {
+		return
+	}
+	sub := ensureSubagent(pcall)
+	sub.ToolUses++
+	if label := firstNonEmpty(child.Title, child.Name); label != "" {
+		sub.Progress = child.Name + ": " + truncateRunes(label, 80)
+	}
+	c.emitItem(pit)
+}
+
 // blockID is the id of the item a finished block belongs to: the item its
 // stream created, or a new one when it was not streamed.
-func (c *conn) blockID(msgID, kind string, index int) string {
+func (c *conn) blockID(parent, msgID, kind string, index int) string {
+	st := c.streamOf(parent)
 	key := msgID + "/" + kind
-	if q := c.queued[key]; len(q) > 0 {
-		c.queued[key] = q[1:]
+	if q := st.queued[key]; len(q) > 0 {
+		st.queued[key] = q[1:]
 		return q[0]
+	}
+	if parent != "" {
+		return fmt.Sprintf("sub-%s-%s-final-%d", parent, msgID, index)
 	}
 	return fmt.Sprintf("%s-final-%d", msgID, index)
 }
@@ -669,20 +746,17 @@ func (c *conn) toolResults(msg *apiMessage) {
 		if b.Type != "tool_result" {
 			continue
 		}
-		it, ok := c.tools[b.ToolUseID]
-		if !ok {
-			continue
+		if it, ok := c.tools[b.ToolUseID]; ok {
+			if call := it.GetTool(); call != nil {
+				call.Output = b.resultText()
+				call.Status = nodev1.ToolStatus_TOOL_STATUS_COMPLETED
+				if b.IsError {
+					call.Status = nodev1.ToolStatus_TOOL_STATUS_FAILED
+				}
+				c.emitItem(it)
+			}
 		}
-		call := it.GetTool()
-		if call == nil {
-			continue // TodoWrite: the todo list is the result.
-		}
-		call.Output = b.resultText()
-		call.Status = nodev1.ToolStatus_TOOL_STATUS_COMPLETED
-		if b.IsError {
-			call.Status = nodev1.ToolStatus_TOOL_STATUS_FAILED
-		}
-		c.emitItem(it)
+		c.settlePendingForTool(b.ToolUseID, !b.IsError)
 	}
 }
 
@@ -733,8 +807,42 @@ func (c *conn) cancelRequest(id string) {
 	if !ok {
 		return
 	}
-	perm.item.GetPrompt().State = nodev1.PromptState_PROMPT_STATE_CANCELED
-	c.emitItem(perm.item)
+	cp := proto.Clone(perm.item).(*nodev1.Item)
+	if p := cp.GetPrompt(); p != nil {
+		p.State = nodev1.PromptState_PROMPT_STATE_CANCELED
+	}
+	c.emitItem(cp)
+}
+
+// settlePendingForTool retires any still-pending prompt bound to toolUseID once
+// Claude reports that the tool has already produced a result or been denied,
+// preventing stale approval cards from remaining on the UI.
+func (c *conn) settlePendingForTool(toolUseID string, succeeded bool) {
+	if toolUseID == "" {
+		return
+	}
+	var settled []*nodev1.Item
+	c.mu.Lock()
+	for id, perm := range c.pending {
+		if perm.toolUseID != toolUseID {
+			continue
+		}
+		delete(c.pending, id)
+		cp := proto.Clone(perm.item).(*nodev1.Item)
+		if p := cp.GetPrompt(); p != nil {
+			if succeeded && p.Kind == nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL {
+				p.State = nodev1.PromptState_PROMPT_STATE_ANSWERED
+				p.AnswerOption = optionAllow
+			} else {
+				p.State = nodev1.PromptState_PROMPT_STATE_CANCELED
+			}
+		}
+		settled = append(settled, cp)
+	}
+	c.mu.Unlock()
+	for _, it := range settled {
+		c.emitItem(it)
+	}
 }
 
 func textItem(id, kind, text string, streaming bool) *nodev1.Item {

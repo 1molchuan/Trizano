@@ -1,7 +1,7 @@
 import { createContext, use } from "react";
 
 import type { Item } from "@molchuan/proto/node/v1/item";
-import type { Session } from "@molchuan/proto/node/v1/session";
+import type { Session, Task } from "@molchuan/proto/node/v1/session";
 
 import type { MediaUrlResolver } from "~/components/Markdown";
 import type { AnswerFn } from "~/components/session/composer/PendingPromptPanel";
@@ -14,6 +14,10 @@ export interface TimelineCtx {
   session: Session;
   /** Items by id, to name the tool a prompt gated. */
   byId: Map<string, Item>;
+  /** Native subagent child items grouped by their spawning parent tool item id. */
+  childrenByParent: Map<string, Item[]>;
+  /** Session tasks indexed by their spawning tool item id. */
+  tasksByToolItem: Map<string, Task>;
   onAnswer: AnswerFn;
   /** Opens the Context Handoff modal, optionally cutting off at a 1-based turn index. */
   onHandoff?: (cutoffTurn?: number) => void;

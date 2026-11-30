@@ -69,6 +69,72 @@ func (c *conn) task(subtype string, ev *taskEvent) {
 		setState(t, taskStates[ev.Status])
 	}
 	c.emitTask(t)
+	c.syncTaskToTool(t, ev)
+}
+
+// syncTaskToTool mirrors task_* progress and terminal status onto the parent
+// TOOL_KIND_TASK timeline item's SubagentDetail so the timeline card stays live.
+func (c *conn) syncTaskToTool(t *nodev1.Task, ev *taskEvent) {
+	if t.Kind != nodev1.TaskKind_TASK_KIND_AGENT || t.ToolItem == "" {
+		return
+	}
+	it, ok := c.tools[t.ToolItem]
+	if !ok {
+		return
+	}
+	call := it.GetTool()
+	if call == nil || call.Kind != nodev1.ToolKind_TOOL_KIND_TASK {
+		return
+	}
+	sub := ensureSubagent(call)
+	sub.SubagentId = cmp.Or(t.Name, sub.SubagentId)
+	sub.SubagentType = cmp.Or(ev.SubagentType, sub.SubagentType)
+	sub.Prompt = cmp.Or(ev.Prompt, sub.Prompt)
+	if t.Background {
+		sub.Background = true
+	}
+	if t.Title != "" && (call.Title == "" || call.Title == call.Name) {
+		call.Title = t.Title
+	}
+	if t.Tokens > sub.Tokens {
+		sub.Tokens = t.Tokens
+	}
+	if t.ToolUses > sub.ToolUses {
+		sub.ToolUses = t.ToolUses
+	}
+	if ev.Summary != "" {
+		sub.Progress = ev.Summary
+	} else if ev.LastToolName != "" {
+		sub.Progress = "正在使用 " + ev.LastToolName
+	} else if t.Summary != "" && sub.Progress == "" {
+		sub.Progress = t.Summary
+	}
+	switch t.State {
+	case nodev1.TaskState_TASK_STATE_COMPLETED:
+		if call.Status == nodev1.ToolStatus_TOOL_STATUS_RUNNING {
+			call.Status = nodev1.ToolStatus_TOOL_STATUS_COMPLETED
+		}
+		if call.Output == "" && t.Summary != "" {
+			call.Output = t.Summary
+		}
+	case nodev1.TaskState_TASK_STATE_FAILED:
+		call.Status = nodev1.ToolStatus_TOOL_STATUS_FAILED
+		if call.Output == "" && t.Summary != "" {
+			call.Output = t.Summary
+		}
+	case nodev1.TaskState_TASK_STATE_STOPPED:
+		call.Status = nodev1.ToolStatus_TOOL_STATUS_CANCELED
+	}
+	c.emitItem(it)
+}
+
+func ensureSubagent(call *nodev1.ToolCall) *nodev1.SubagentDetail {
+	if sub := call.GetSubagent(); sub != nil {
+		return sub
+	}
+	sub := &nodev1.SubagentDetail{}
+	call.Detail = &nodev1.ToolCall_Subagent{Subagent: sub}
+	return sub
 }
 
 // taskOf is the task of that id, new and running when the CLI did not name

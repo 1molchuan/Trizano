@@ -98,6 +98,9 @@ func (d *Driver) Probe(ctx context.Context) (*nodev1.Agent, error) {
 		}
 	}
 	agent.Models, agent.Modes, agent.Options = o.catalog.Models, o.catalog.Modes, o.catalog.Options
+	if d.agent.ID == "antigravity" && len(agent.Modes) > 0 {
+		agent.Modes = appendAntigravitySkipMode(agent.Modes)
+	}
 	agent.DefaultModel, agent.DefaultMode = o.selection.Model, o.selection.Mode
 	agent.Commands = pr.commandList()
 	return agent, nil

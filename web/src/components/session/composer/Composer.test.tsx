@@ -133,6 +133,29 @@ describe("SessionComposer", () => {
     expect(html).toContain("本会话内允许同类命令（git status …）");
     expect(html).toContain("拒绝");
     expect(html).not.toContain("更多");
+    expect(html).not.toContain("项待处理");
+  });
+
+  it("shows a queue badge when multiple tool approvals are pending simultaneously", () => {
+    const p1 = prompt(PromptKind.TOOL_APPROVAL, { title: "第一个命令" });
+    const p2 = create(ItemSchema, {
+      id: "p2",
+      body: {
+        case: "prompt",
+        value: {
+          kind: PromptKind.TOOL_APPROVAL,
+          state: PromptState.PENDING,
+          title: "第二个命令",
+          options: [
+            { id: "allow", label: "仅允许本次", kind: PromptOptionKind.ALLOW_ONCE },
+            { id: "deny", label: "拒绝", kind: PromptOptionKind.DENY },
+          ],
+        },
+      },
+    });
+    const html = renderComposer([p1, p2]);
+    expect(html).toContain("第二个命令");
+    expect(html).toContain("还有 1 项待处理");
   });
 });
 

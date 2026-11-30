@@ -16,6 +16,9 @@ message Item {
   // Id of the turn that produced the item.
   string turn = 2;
   google.protobuf.Timestamp create_time = 3;
+  // When non-empty, this item was produced inside the native subagent started
+  // by the ToolCall item with this id rather than in the root conversation.
+  string parent_tool_id = 4;
   oneof body {
     UserMessage user = 10;
     AssistantText text = 11;
@@ -89,6 +92,7 @@ message ToolCall {
   oneof detail {
     ShellDetail shell = 10;
     FileChangesDetail file_changes = 11;
+    SubagentDetail subagent = 12;
   }
 }
 
@@ -132,6 +136,29 @@ enum FileChangeKind {
   FILE_CHANGE_KIND_ADD = 1;
   FILE_CHANGE_KIND_UPDATE = 2;
   FILE_CHANGE_KIND_DELETE = 3;
+}
+
+// SubagentDetail carries live metadata for a native in-session subagent tool
+// call (Claude Agent/Task, Codex collabAgentToolCall, Antigravity
+// invoke_subagent, OpenCode task). Child steps stream as Items whose
+// parent_tool_id references this ToolCall's item id.
+message SubagentDetail {
+  // Native subagent, thread, or child-session id when reported.
+  string subagent_id = 1;
+  // Role or subagent type badge (e.g. "Explore", "research", "spawnAgent").
+  string subagent_type = 2;
+  // Model running the subagent when reported.
+  string model = 3;
+  // Prompt or brief given to the subagent.
+  string prompt = 4;
+  // Latest one-line progress summary or active step.
+  string progress = 5;
+  // Cumulative tokens used by the subagent, 0 when unknown.
+  int64 tokens = 6;
+  // Cumulative tool calls executed by the subagent, 0 when unknown.
+  int32 tool_uses = 7;
+  // True when the subagent runs asynchronously in the background.
+  bool background = 8;
 }
 
 // Prompt is a decision the agent waits on. Answering it from any client

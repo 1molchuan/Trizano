@@ -27,6 +27,7 @@ export function extractMinimapTurns(items: Item[]): MinimapTurn[] {
   const byTurn = new Map<string, MinimapTurn>();
   const order: MinimapTurn[] = [];
   for (const it of items) {
+    if (it.parentToolId) continue;
     if (!it.turn && it.body.case === "notice") continue;
     const tid = it.turn || it.id;
     let entry = byTurn.get(tid);

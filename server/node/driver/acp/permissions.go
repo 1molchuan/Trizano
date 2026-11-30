@@ -130,9 +130,61 @@ var unsafeSubcommands = map[string]map[string]bool{
 	"systemctl": {"start": true, "stop": true, "restart": true, "reload": true, "enable": true, "disable": true},
 }
 
+// molchuanOrchSubcommands are the authenticated local orchestration subcommands
+// exposed by $MOLCHUAN_CLI for multi-agent coordination.
+var molchuanOrchSubcommands = map[string]bool{
+	"nodes":    true,
+	"delegate": true,
+	"thread":   true,
+}
+
+// isMolchuanOrchInvocation reports whether cmd is a clean single invocation of
+// $MOLCHUAN_CLI (or the session's injected cliPath) calling one of the
+// orchestration subcommands, with no shell control operators, redirections,
+// subshells, or extra variable expansions in its arguments.
+func isMolchuanOrchInvocation(cmd, cliPath string) (sub string, ok bool) {
+	rest, matched := stripMolchuanCLILead(strings.TrimSpace(cmd), cliPath)
+	if !matched {
+		return "", false
+	}
+	if hasShellControl(rest) {
+		return "", false
+	}
+	args, ok := splitShellWords(rest)
+	if !ok || len(args) == 0 {
+		return "", false
+	}
+	if !molchuanOrchSubcommands[args[0]] {
+		return "", false
+	}
+	return args[0], true
+}
+
+func stripMolchuanCLILead(cmd, cliPath string) (string, bool) {
+	prefixes := []string{
+		`"$MOLCHUAN_CLI"`,
+		`"${MOLCHUAN_CLI}"`,
+		`$MOLCHUAN_CLI`,
+		`${MOLCHUAN_CLI}`,
+	}
+	if cliPath != "" {
+		prefixes = append(prefixes, `"`+cliPath+`"`, `'`+cliPath+`'`, cliPath)
+	}
+	for _, p := range prefixes {
+		if rest, ok := strings.CutPrefix(cmd, p); ok && (len(rest) > 0 && (rest[0] == ' ' || rest[0] == '\t')) {
+			return strings.TrimSpace(rest), true
+		}
+	}
+	return "", false
+}
+
 // sessionRuleFor derives a session-scoped permission rule for an ACP tool call.
 // Returning an empty Key means the operation should always be confirmed individually.
 func sessionRuleFor(call *nodev1.ToolCall, rawInput json.RawMessage) sessionAllowRule {
+	return sessionRuleForWithCLI(call, rawInput, "")
+}
+
+func sessionRuleForWithCLI(call *nodev1.ToolCall, rawInput json.RawMessage, cliPath string) sessionAllowRule {
 	if call == nil {
 		return sessionAllowRule{}
 	}
@@ -142,7 +194,7 @@ func sessionRuleFor(call *nodev1.ToolCall, rawInput json.RawMessage) sessionAllo
 		if cmd == "" {
 			return sessionAllowRule{}
 		}
-		return shellSessionRule(cmd, isBypassSandbox(call, rawInput))
+		return shellSessionRule(cmd, isBypassSandbox(call, rawInput), cliPath)
 	case nodev1.ToolKind_TOOL_KIND_EDIT:
 		return sessionAllowRule{Key: "tool:edit", Label: "本会话内允许编辑文件"}
 	case nodev1.ToolKind_TOOL_KIND_READ:
@@ -160,12 +212,19 @@ func sessionRuleFor(call *nodev1.ToolCall, rawInput json.RawMessage) sessionAllo
 	}
 }
 
-func shellSessionRule(cmd string, bypassSandbox bool) sessionAllowRule {
+func shellSessionRule(cmd string, bypassSandbox bool, cliPath string) sessionAllowRule {
 	tier := "sandbox"
 	tierNote := ""
 	if bypassSandbox {
 		tier = "unsandboxed"
 		tierNote = "无沙箱："
+	}
+
+	if sub, ok := isMolchuanOrchInvocation(cmd, cliPath); ok {
+		return sessionAllowRule{
+			Key:   "shell:prefix:" + tier + ":molchuan-node " + sub,
+			Label: "本会话内允许同类命令（" + tierNote + "molchuan-node " + sub + " …）",
+		}
 	}
 
 	// Any shell control, redirection, substitution, or expansion operator cannot

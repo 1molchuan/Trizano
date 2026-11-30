@@ -82,9 +82,42 @@ func renderItem(t *threadItem, completed bool) *nodev1.Item {
 		it.Body = &nodev1.Item_Tool{Tool: call}
 	case "collabAgentToolCall":
 		first, _, _ := strings.Cut(strings.TrimSpace(t.Prompt), "\n")
-		it.Body = &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
-			Name: t.Tool, Kind: nodev1.ToolKind_TOOL_KIND_TASK, Title: cmp.Or(first, t.Tool), Status: toolStatus(t.Status),
-		}}
+		sub := &nodev1.SubagentDetail{
+			SubagentType: t.Tool,
+			Model:        t.Model,
+			Prompt:       t.Prompt,
+			Background:   t.Tool == "spawnAgent",
+		}
+		if len(t.ReceiverThreadIDs) > 0 {
+			sub.SubagentId = t.ReceiverThreadIDs[0]
+		}
+		var msgs []string
+		for _, id := range t.ReceiverThreadIDs {
+			if st, ok := t.AgentsStates[id]; ok && st.Message != nil && strings.TrimSpace(*st.Message) != "" {
+				msgs = append(msgs, strings.TrimSpace(*st.Message))
+			}
+		}
+		if len(msgs) == 0 {
+			for _, st := range t.AgentsStates {
+				if st.Message != nil && strings.TrimSpace(*st.Message) != "" {
+					msgs = append(msgs, strings.TrimSpace(*st.Message))
+				}
+			}
+		}
+		if len(msgs) > 0 {
+			sub.Progress = msgs[len(msgs)-1]
+		}
+		call := &nodev1.ToolCall{
+			Name:   t.Tool,
+			Kind:   nodev1.ToolKind_TOOL_KIND_TASK,
+			Title:  cmp.Or(first, t.Tool),
+			Status: toolStatus(t.Status),
+			Detail: &nodev1.ToolCall_Subagent{Subagent: sub},
+		}
+		if completed && len(msgs) > 0 {
+			call.Output = strings.Join(msgs, "\n\n")
+		}
+		it.Body = &nodev1.Item_Tool{Tool: call}
 	case "webSearch":
 		status := nodev1.ToolStatus_TOOL_STATUS_RUNNING
 		if completed {

@@ -12,11 +12,13 @@ import { TaskKind, TaskState, type Task } from "@molchuan/proto/node/v1/session"
 
 import { Markdown } from "~/components/Markdown";
 import { PanePlacementContext } from "~/components/panes/PaneFrame";
+import { SubagentTrace } from "~/components/session/timeline/SubagentCard";
 import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { Spinner } from "~/components/ui/spinner";
 import { formatElapsed, formatTokens } from "~/lib/format";
 import { cn } from "~/lib/utils";
+import { liveSubagentActivity } from "~/lib/workLog";
 import { nodeApi } from "~/rpc/client";
 import { panes } from "~/state/panes";
 import { attempt } from "~/state/toast";
@@ -35,22 +37,50 @@ export function TaskRow({ task, nodeId, scope, items }: { task: Task; nodeId: st
   const running = task.state === TaskState.RUNNING;
   const seconds = useSeconds(task, running);
   const elapsed = seconds < 1 ? "不到 1 秒" : formatElapsed(seconds);
+  const isAgent = task.kind === TaskKind.AGENT;
+  const parentTool = isAgent && task.toolItem ? items?.find((it) => it.id === task.toolItem) : undefined;
+  const parentCall = parentTool?.body.case === "tool" ? parentTool.body.value : undefined;
+  const childItems = isAgent && task.toolItem ? (items?.filter((it) => it.parentToolId === task.toolItem) ?? []) : [];
+  const sub = parentCall?.detail.case === "subagent" ? parentCall.detail.value : undefined;
+  const childToolCount = childItems.reduce((n, c) => (c.body.case === "tool" ? n + 1 : n), 0);
+  const toolUses = Math.max(task.toolUses, sub?.toolUses ?? 0, childToolCount);
+  const tokens = task.tokens > (sub?.tokens ?? 0n) ? task.tokens : (sub?.tokens ?? 0n);
+  const liveActivity = isAgent ? liveSubagentActivity(childItems, parentCall, task) : undefined;
 
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="mb-3 rounded-lg bg-card-fill transition-colors hover:bg-foreground/5">
-      <CollapsibleTrigger className="flex h-10 w-full items-center gap-2.5 rounded-lg px-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        <ChevronRightIcon className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} />
-        <span className="min-w-0 flex-1 truncate text-[15px]">{task.title}</span>
-        <StateMark state={task.state} />
-        <span className="shrink-0 text-muted-foreground text-xs tabular-nums">{elapsed}</span>
+      <CollapsibleTrigger className="flex w-full flex-col gap-0.5 rounded-lg px-3 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <div className="flex min-h-6 w-full items-center gap-2.5">
+          <ChevronRightIcon className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} />
+          <span className="min-w-0 flex-1 truncate text-[15px]">{task.title}</span>
+          <StateMark state={task.state} />
+          <span className="shrink-0 text-muted-foreground text-xs tabular-nums">{elapsed}</span>
+        </div>
+        {!open && running && liveActivity && (
+          <div className="ps-6 truncate text-xs shimmer-text">{liveActivity.text}</div>
+        )}
       </CollapsibleTrigger>
       <CollapsiblePanel className="ease-cds-out">
         <div className="space-y-2 px-3 pb-3">
           <p className="text-muted-foreground text-xs">
-            {KIND[task.kind]} · {elapsed}
-            {task.kind === TaskKind.AGENT && ` · ${formatTokens(task.tokens)} tokens · ${task.toolUses} 次工具调用`}
+            {KIND[task.kind]}
+            {sub?.subagentType ? ` · ${sub.subagentType}` : ""}
+            {sub?.model ? ` · ${sub.model}` : ""}
+            {` · ${elapsed}`}
+            {isAgent && (tokens > 0n ? ` · ${formatTokens(tokens)} tokens` : "")}
+            {isAgent && toolUses > 0 ? ` · ${toolUses} 次工具调用` : ""}
           </p>
-          {task.summary && <Markdown text={task.summary} className="text-sm" />}
+          {isAgent ? (
+            <SubagentTrace
+              childrenItems={childItems}
+              running={running}
+              summary={task.summary || sub?.progress}
+              output={parentCall?.output}
+              maxHeightClass="max-h-72"
+            />
+          ) : (
+            task.summary && <Markdown text={task.summary} className="text-sm" />
+          )}
           {task.kind === TaskKind.SHELL && open && <TaskOutput nodeId={nodeId} name={task.name} running={running} />}
           <div className="flex items-center gap-2">
             {task.toolItem && items && <ShowInTimeline scope={scope} items={items} id={task.toolItem} />}

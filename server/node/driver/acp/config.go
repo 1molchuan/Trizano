@@ -144,6 +144,23 @@ func wireValue(boolean bool, value string) any {
 	return value
 }
 
+// antigravitySkipPermissionsMode launches `agy acp --dangerously-skip-permissions`.
+const antigravitySkipPermissionsMode = "dangerously-skip-permissions"
+
+func appendAntigravitySkipMode(modes []*nodev1.AgentMode) []*nodev1.AgentMode {
+	for _, m := range modes {
+		if m.Id == antigravitySkipPermissionsMode {
+			return modes
+		}
+	}
+	return append(modes, &nodev1.AgentMode{
+		Id:          antigravitySkipPermissionsMode,
+		Title:       "完全放行",
+		Description: "跳过权限检查，自动批准所有工具操作（需重启智能体进程生效）",
+		Level:       nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS,
+	})
+}
+
 // modeLevel tells how far a mode lets the agent act unasked, by the ids
 // agents are known to use.
 func modeLevel(id string) nodev1.ModeLevel {
@@ -157,6 +174,7 @@ func modeLevel(id string) nodev1.ModeLevel {
 	case "auto":
 		return nodev1.ModeLevel_MODE_LEVEL_AUTO
 	case "yolo", "bypassPermissions", "allow_all", "allow-all",
+		antigravitySkipPermissionsMode,
 		"https://agentclientprotocol.com/protocol/session-modes#autopilot":
 		return nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS
 	}

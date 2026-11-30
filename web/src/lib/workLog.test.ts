@@ -14,9 +14,9 @@ import {
   TurnOutcome,
   type Item,
 } from "@molchuan/proto/node/v1/item";
-import { SessionSchema, SessionState } from "@molchuan/proto/node/v1/session";
+import { SessionSchema, SessionState, TaskKind, TaskSchema, TaskState } from "@molchuan/proto/node/v1/session";
 
-import { COMPACTED, deriveRows, entryLabel, formatDuration, summarize, type Row } from "./workLog";
+import { COMPACTED, deriveRows, entryLabel, formatDuration, liveSubagentActivity, summarize, type Row } from "./workLog";
 
 type Body = MessageInitShape<typeof ItemSchema>["body"];
 
@@ -233,6 +233,89 @@ describe("deriveRows", () => {
 
     const done = deriveRows([user("t1"), tool("t1", ToolKind.SHELL, "make"), text("t1")], running);
     expect(done[1]).toMatchObject({ kind: "live-fold", rows: [{ kind: "work", live: false }] });
+  });
+
+  it("keeps native subagents as first-class cards, hides their children from top-level rows, and keeps running background subagents unfolded", () => {
+    const parent = create(ItemSchema, {
+      id: "sub1",
+      turn: "t1",
+      createTime: timestampFromMs(10_000),
+      body: {
+        case: "tool",
+        value: {
+          name: "Agent",
+          kind: ToolKind.TASK,
+          title: "调研子代理协议",
+          status: ToolStatus.RUNNING,
+          detail: { case: "subagent", value: { subagentType: "Explore", prompt: "检查协议", background: true } },
+        },
+      },
+    });
+    const childThink = create(ItemSchema, {
+      id: "sub1-think",
+      turn: "t1",
+      parentToolId: "sub1",
+      createTime: timestampFromMs(11_000),
+      body: { case: "reasoning", value: { text: "先查看 ACP 驱动代码", streaming: true } },
+    });
+    const childRead = create(ItemSchema, {
+      id: "sub1-read",
+      turn: "t1",
+      parentToolId: "sub1",
+      createTime: timestampFromMs(12_000),
+      body: { case: "tool", value: { name: "Read", kind: ToolKind.READ, title: "acp.go", status: ToolStatus.RUNNING } },
+    });
+
+    // While running, subagent stays outside live-fold and child items stay nested.
+    const liveRows = deriveRows([user("t1"), tool("t1", ToolKind.READ, "a.ts"), parent, childThink, childRead], running);
+    expect(kinds(liveRows)).toEqual(["user", "live-fold", "subagent", "working"]);
+
+    // Background subagent whose task is still running stays visible outside TurnFold after turn ends.
+    const bgDoneTool = create(ItemSchema, {
+      id: "sub1",
+      turn: "t1",
+      createTime: timestampFromMs(10_000),
+      body: {
+        case: "tool",
+        value: {
+          name: "Agent",
+          kind: ToolKind.TASK,
+          title: "调研子代理协议",
+          status: ToolStatus.COMPLETED,
+          detail: { case: "subagent", value: { subagentType: "Explore", prompt: "检查协议", background: true } },
+        },
+      },
+    });
+    const bgTask = create(TaskSchema, {
+      name: "t-sub1",
+      kind: TaskKind.AGENT,
+      title: "调研子代理协议",
+      toolItem: "sub1",
+      state: TaskState.RUNNING,
+      background: true,
+    });
+    const afterTurnEnd = deriveRows([user("t1"), bgDoneTool, childThink, text("t1", "已启动后台调研"), end("t1", TurnOutcome.COMPLETED)], idle, [bgTask]);
+    expect(kinds(afterTurnEnd)).toEqual(["user", "turn-fold", "subagent", "assistant"]);
+
+    // Once both tool and task complete, subagent folds into TurnFold cleanly.
+    const finishedTask = create(TaskSchema, { ...bgTask, state: TaskState.COMPLETED });
+    const folded = deriveRows([user("t1"), bgDoneTool, childThink, text("t1", "完成"), end("t1", TurnOutcome.COMPLETED)], idle, [finishedTask]);
+    expect(kinds(folded)).toEqual(["user", "turn-fold", "assistant"]);
+    const fold = folded[1] as Extract<Row, { kind: "turn-fold" }>;
+    expect(kinds(fold.rows)).toEqual(["subagent"]);
+
+    // liveSubagentActivity surfaces the most recent live step (streaming thought or running tool).
+    const parentCall = parent.body.case === "tool" ? parent.body.value : undefined;
+    expect(liveSubagentActivity([childThink], parentCall, bgTask)).toEqual({
+      kind: "thinking",
+      text: "思考中：先查看 ACP 驱动代码",
+      live: true,
+    });
+    expect(liveSubagentActivity([childThink, childRead], parentCall, bgTask)).toEqual({
+      kind: "tool",
+      text: "正在读取 acp.go",
+      live: true,
+    });
   });
 });
 

@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -110,17 +111,103 @@ func (d *Driver) Interactive() []string { return []string{d.agent.Command} }
 
 func (d *Driver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, error) {
 	env := append(append([]string(nil), d.agent.Env...), spec.Env...)
-	p, err := proc.StartWithEnv(spec.Cwd, env, d.agent.Command, d.agent.Args...)
+	cliPath := envValue(spec.Env, "MOLCHUAN_CLI")
+	socketPath := envValue(spec.Env, "MOLCHUAN_SOCKET")
+	extraDirs := orchExtraDirs(cliPath, socketPath, spec.Cwd)
+	skipPermissions := d.agent.ID == "antigravity" && spec.Settings.Mode == antigravitySkipPermissionsMode
+	launchArgs := buildLaunchArgs(d.agent, extraDirs, skipPermissions)
+
+	p, err := proc.StartWithEnv(spec.Cwd, env, d.agent.Command, launchArgs...)
 	if err != nil {
 		return nil, err
 	}
 	c := newConn(p, p.Exited(), spec)
 	c.agentID = d.agent.ID
 	c.agentTitle = d.agent.Title
+	c.skipPermissions = skipPermissions
+	c.extraDirs = extraDirs
 	c.p = p
 	go c.run()
 	c.goEmit(c.handshake)
 	return c, nil
+}
+
+func buildLaunchArgs(a Agent, extraDirs []string, skipPermissions bool) []string {
+	args := append([]string(nil), a.Args...)
+	if a.ID == "antigravity" {
+		if skipPermissions {
+			args = append(args, "--dangerously-skip-permissions")
+		}
+		for _, dir := range extraDirs {
+			args = append(args, "--add-dir", dir)
+		}
+	}
+	return args
+}
+
+func envValue(env []string, key string) string {
+	prefix := key + "="
+	for i := len(env) - 1; i >= 0; i-- {
+		if v, ok := strings.CutPrefix(env[i], prefix); ok {
+			return v
+		}
+	}
+	return ""
+}
+
+// orchExtraDirs returns the narrow runtime directories containing MOLCHUAN_CLI
+// and MOLCHUAN_SOCKET so sandboxed ACP agents (such as agy) can invoke
+// "$MOLCHUAN_CLI" on the first attempt without failing and retrying outside the
+// sandbox. Standard system directories, /, $HOME, and ancestors of cwd are
+// never added.
+func orchExtraDirs(cliPath, socketPath, cwd string) []string {
+	home, _ := os.UserHomeDir()
+	cleanHome := filepath.Clean(home)
+	cleanCwd := filepath.Clean(cwd)
+	systemDirs := map[string]bool{
+		"/": true, "/bin": true, "/sbin": true, "/usr": true,
+		"/usr/bin": true, "/usr/sbin": true, "/usr/local": true,
+		"/usr/local/bin": true, "/usr/local/sbin": true,
+		"/opt/homebrew/bin": true, "/tmp": true, "/var": true,
+	}
+	seen := make(map[string]bool)
+	var dirs []string
+	for _, p := range []string{cliPath, socketPath} {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		dir := filepath.Clean(filepath.Dir(p))
+		if dir == "" || dir == "." || seen[dir] || systemDirs[dir] {
+			continue
+		}
+		if home != "" && dir == cleanHome {
+			continue
+		}
+		if cwd != "" && (dir == cleanCwd || strings.HasPrefix(cleanCwd, dir+string(filepath.Separator))) {
+			continue
+		}
+		seen[dir] = true
+		dirs = append(dirs, dir)
+	}
+	return dirs
+}
+
+const antigravityDelegationPrompt = `This session runs inside 1molchuan-code.
+When delegating or inspecting child sessions, invoke "$MOLCHUAN_CLI" with the inherited MOLCHUAN_CLI, MOLCHUAN_SOCKET, MOLCHUAN_SESSION, and MOLCHUAN_SESSION_TOKEN environment variables (the CLI binary and runtime socket directories are mounted into the session sandbox, so run "$MOLCHUAN_CLI" directly inside the sandbox without BypassSandbox unless it fails). Never print MOLCHUAN_SESSION_TOKEN.`
+
+func antigravitySupportsSystemPromptAppend(raw json.RawMessage) bool {
+	if len(raw) == 0 {
+		return false
+	}
+	var meta struct {
+		Antigravity *struct {
+			SystemPrompt *struct {
+				Append bool `json:"append"`
+			} `json:"systemPrompt"`
+		} `json:"antigravity"`
+	}
+	return json.Unmarshal(raw, &meta) == nil && meta.Antigravity != nil && meta.Antigravity.SystemPrompt != nil && meta.Antigravity.SystemPrompt.Append
 }
 
 // handshakeTimeout bounds opening the session; an agent stuck there would
@@ -128,28 +215,37 @@ func (d *Driver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, erro
 const handshakeTimeout = 60 * time.Second
 
 type pendingRequest struct {
-	id     json.RawMessage
-	item   *nodev1.Item
-	reply  func(prompt *nodev1.Prompt, option string) (any, error)
-	cancel func() any
+	id          json.RawMessage
+	toolCallID  string
+	ruleKey     string
+	allowOnceID string
+	item        *nodev1.Item
+	reply       func(prompt *nodev1.Prompt, option string) (any, error)
+	cancel      func() any
 }
 
 type conn struct {
-	connID     string
-	agentID    string
-	agentTitle string
-	p          *proc.Process
-	peer       *rpc.Peer
-	spec       driver.Spec
-	events     chan driver.Event
-	err        error
+	connID          string
+	agentID         string
+	agentTitle      string
+	skipPermissions bool
+	cliPath         string
+	extraDirs       []string
+	p               *proc.Process
+	peer            *rpc.Peer
+	spec            driver.Spec
+	events          chan driver.Event
+	err             error
 
 	// emitters counts the goroutines besides run that may emit; run closes
 	// events only after they are done.
-	emitters sync.WaitGroup
-	ready    chan struct{}
-	readyErr error
-	failed   atomic.Pointer[error]
+	emitters        sync.WaitGroup
+	ready           chan struct{}
+	readyErr        error
+	failed          atomic.Pointer[error]
+	subagentCtx     context.Context
+	cancelSubagents context.CancelFunc
+	agyHome         string // empty uses ~/.gemini/antigravity-cli; overridable in tests
 	// loading is set while session/load replays history the session already has.
 	loading         atomic.Bool
 	sessionID       string             // written before ready is closed
@@ -157,10 +253,17 @@ type conn struct {
 	hasSessionClose bool               // written before ready is closed
 	resumed         bool               // written before ready is closed
 
-	mu            sync.Mutex
-	pending       map[string]pendingRequest // prompt item id → pending request
-	sessionAllows map[string]bool           // driver-level session allow rules (when agent lacks allow_always)
-	stream        *stream
+	mu                    sync.Mutex
+	pending               map[string]pendingRequest // prompt item id → pending request
+	sessionAllows         map[string]bool           // driver-level session allow rules (when agent lacks allow_always)
+	stream                *stream
+	supportsChildSessions bool
+	activeTaskToolID      string
+	childSessionTool      map[string]string
+	childStreams          map[string]*stream
+	subagentTasks         map[string]*nodev1.Task
+	watchedAgySubagents   map[string]bool
+	subagentParentTools   map[string]*nodev1.Item
 	// What the conversation runs with, as the agent last told.
 	modelConfig     string // id of the config option choosing the model, if the agent has one
 	modeConfig      string // id of the config option choosing the mode, if the agent has one
@@ -187,15 +290,24 @@ type stream struct {
 }
 
 func newConn(w rpc.Writer, exited <-chan struct{}, spec driver.Spec) *conn {
+	subCtx, cancelSub := context.WithCancel(context.Background())
 	return &conn{
-		connID:        ids.New()[:8],
-		peer:          rpc.New(w, exited, "2.0"),
-		spec:          spec,
-		events:        make(chan driver.Event, 256),
-		ready:         make(chan struct{}),
-		pending:       make(map[string]pendingRequest),
-		sessionAllows: make(map[string]bool),
-		tools:         make(map[string]*nodev1.Item),
+		connID:              ids.New()[:8],
+		peer:                rpc.New(w, exited, "2.0"),
+		spec:                spec,
+		cliPath:             envValue(spec.Env, "MOLCHUAN_CLI"),
+		events:              make(chan driver.Event, 256),
+		ready:               make(chan struct{}),
+		subagentCtx:         subCtx,
+		cancelSubagents:     cancelSub,
+		pending:             make(map[string]pendingRequest),
+		sessionAllows:       make(map[string]bool),
+		childSessionTool:    make(map[string]string),
+		childStreams:        make(map[string]*stream),
+		subagentTasks:       make(map[string]*nodev1.Task),
+		watchedAgySubagents: make(map[string]bool),
+		subagentParentTools: make(map[string]*nodev1.Item),
+		tools:               make(map[string]*nodev1.Item),
 	}
 }
 
@@ -211,6 +323,7 @@ func (c *conn) run() {
 		c.p.Close()
 	}
 	waitErr := c.p.Wait()
+	c.cancelSubagents()
 	c.emitters.Wait()
 	var handshakeErr error
 	if e := c.failed.Load(); e != nil {
@@ -278,27 +391,57 @@ func (c *conn) openSession(ctx context.Context) error {
 	}
 	c.promptCaps = init.AgentCapabilities.PromptCapabilities
 	c.hasSessionClose = init.AgentCapabilities.SessionCapabilities.Close != nil
+	c.mu.Lock()
+	c.supportsChildSessions = supportsOpenCodeChildSessions(init.AgentCapabilities.Meta)
+	c.mu.Unlock()
+	var addDirs []string
+	if init.AgentCapabilities.SessionCapabilities.AdditionalDirectories != nil && len(c.extraDirs) > 0 {
+		addDirs = c.extraDirs
+	}
+	var meta map[string]any
+	if c.agentID == "antigravity" && c.cliPath != "" && antigravitySupportsSystemPromptAppend(init.AgentCapabilities.Meta) {
+		meta = map[string]any{
+			"antigravity": map[string]any{
+				"systemPrompt": map[string]any{
+					"append": antigravityDelegationPrompt,
+				},
+			},
+		}
+	}
+	newParams := newSessionParams{
+		Cwd:                   c.spec.Cwd,
+		McpServers:            []any{},
+		AdditionalDirectories: addDirs,
+		Meta:                  meta,
+	}
+	loadParams := loadSessionParams{
+		SessionID:             c.spec.Resume,
+		Cwd:                   c.spec.Cwd,
+		McpServers:            []any{},
+		AdditionalDirectories: addDirs,
+		Meta:                  meta,
+	}
 	var setup sessionSetup
 	var raw json.RawMessage
 	switch {
 	case c.spec.Resume != "" && init.AgentCapabilities.SessionCapabilities.Resume != nil:
-		raw, err = c.peer.CallContext(ctx, "session/resume", loadSessionParams{SessionID: c.spec.Resume, Cwd: c.spec.Cwd, McpServers: []any{}})
+		raw, err = c.peer.CallContext(ctx, "session/resume", loadParams)
 		if err != nil {
 			slog.Warn("acp session/resume failed, falling back to session/new", "agent", c.agentID, "err", err)
 			c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, "无法恢复之前的对话，已开始新的对话："+err.Error()))
-			raw, err = c.peer.CallContext(ctx, "session/new", newSessionParams{Cwd: c.spec.Cwd, McpServers: []any{}})
+			raw, err = c.peer.CallContext(ctx, "session/new", newParams)
 		} else {
 			setup.SessionID = c.spec.Resume
 			c.resumed = true
 		}
 	case c.spec.Resume != "" && init.AgentCapabilities.LoadSession:
 		c.loading.Store(true)
-		raw, err = c.peer.CallContext(ctx, "session/load", loadSessionParams{SessionID: c.spec.Resume, Cwd: c.spec.Cwd, McpServers: []any{}})
+		raw, err = c.peer.CallContext(ctx, "session/load", loadParams)
 		c.loading.Store(false)
 		if err != nil {
 			slog.Warn("acp session/load failed, falling back to session/new", "agent", c.agentID, "err", err)
 			c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, "无法恢复之前的对话，已开始新的对话："+err.Error()))
-			raw, err = c.peer.CallContext(ctx, "session/new", newSessionParams{Cwd: c.spec.Cwd, McpServers: []any{}})
+			raw, err = c.peer.CallContext(ctx, "session/new", newParams)
 		} else {
 			setup.SessionID = c.spec.Resume
 			c.resumed = true
@@ -307,7 +450,7 @@ func (c *conn) openSession(ctx context.Context) error {
 		if c.spec.Resume != "" {
 			c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, "这个智能体不能恢复之前的对话，已开始新的对话"))
 		}
-		raw, err = c.peer.CallContext(ctx, "session/new", newSessionParams{Cwd: c.spec.Cwd, McpServers: []any{}})
+		raw, err = c.peer.CallContext(ctx, "session/new", newParams)
 	}
 	if err != nil {
 		return fmt.Errorf("open session: %w", err)
@@ -334,6 +477,9 @@ func (c *conn) openSession(ctx context.Context) error {
 // learnConfig records what the agent offers and runs with; c.mu is held.
 func (c *conn) learnConfig(config []configOption, legacyModes *modeState, legacyModels *modelState) (driver.Catalog, driver.Selection) {
 	o := parseOffer(config, legacyModes, legacyModels)
+	if c.agentID == "antigravity" && len(o.catalog.Modes) > 0 {
+		o.catalog.Modes = appendAntigravitySkipMode(o.catalog.Modes)
+	}
 	if o.modelConfig != "" || legacyModels != nil {
 		c.modelConfig = o.modelConfig
 	}
@@ -349,7 +495,10 @@ func (c *conn) learnConfig(config []configOption, legacyModes *modeState, legacy
 	if o.selection.Model != "" {
 		c.model = o.selection.Model
 	}
-	if o.selection.Mode != "" {
+	if c.skipPermissions {
+		c.mode = antigravitySkipPermissionsMode
+		o.selection.Mode = antigravitySkipPermissionsMode
+	} else if o.selection.Mode != "" {
 		c.mode = o.selection.Mode
 	}
 	return o.catalog, o.selection
@@ -389,7 +538,14 @@ func (c *conn) apply(ctx context.Context, s driver.Settings) error {
 	mode := c.mode
 	c.mu.Unlock()
 	if s.Mode != "" && s.Mode != mode {
-		return c.selectMode(ctx, s.Mode)
+		if c.agentID == "antigravity" && (s.Mode == antigravitySkipPermissionsMode) != c.skipPermissions {
+			// --dangerously-skip-permissions is a CLI startup flag; restart and
+			// seamlessly resume the session on the next turn.
+			return driver.ErrRestart
+		}
+		if !c.skipPermissions {
+			return c.selectMode(ctx, s.Mode)
+		}
 	}
 	return nil
 }
@@ -615,7 +771,7 @@ func (c *conn) Interrupt() error {
 	if !c.opened() {
 		return c.p.Close()
 	}
-	replyErr := c.cancelAllPending(false)
+	replyErr := c.cancelAllPending(true)
 	notifyErr := c.peer.Notify("session/cancel", sessionParams{SessionID: c.sessionID})
 	return errors.Join(replyErr, notifyErr)
 }
@@ -634,6 +790,7 @@ func (c *conn) Apply(s driver.Settings) <-chan error {
 }
 
 func (c *conn) Close() error {
+	c.cancelSubagents()
 	if c.opened() {
 		_ = c.cancelAllPending(false)
 		if c.hasSessionClose && c.sessionID != "" {
@@ -650,21 +807,55 @@ func (c *conn) Answer(prompt *nodev1.Item, option, text string) error {
 	req, ok := c.pending[prompt.Id]
 	c.mu.Unlock()
 	if !ok {
-		return fmt.Errorf("prompt %s is no longer pending", prompt.Id)
+		return fmt.Errorf("prompt %s: %w", prompt.Id, driver.ErrPromptNotPending)
 	}
 	res, err := req.reply(prompt.GetPrompt(), option)
 	if err != nil {
 		return err
 	}
 	// Re-check under lock so a concurrent Interrupt() never causes a double JSON-RPC reply.
+	var siblings []pendingRequest
+	ruleKey, isSessionAllow := strings.CutPrefix(option, sessionAllowPrefix)
 	c.mu.Lock()
 	if _, stillPending := c.pending[prompt.Id]; !stillPending {
 		c.mu.Unlock()
-		return fmt.Errorf("prompt %s is no longer pending", prompt.Id)
+		return fmt.Errorf("prompt %s: %w", prompt.Id, driver.ErrPromptNotPending)
 	}
 	delete(c.pending, prompt.Id)
+	if isSessionAllow && ruleKey != "" {
+		for id, other := range c.pending {
+			if other.ruleKey == ruleKey && other.allowOnceID != "" {
+				delete(c.pending, id)
+				siblings = append(siblings, other)
+			}
+		}
+	}
 	c.mu.Unlock()
-	return c.peer.Reply(req.id, res)
+	if err := c.peer.Reply(req.id, res); err != nil {
+		return err
+	}
+	if len(siblings) > 0 {
+		var settled []*nodev1.Item
+		for _, sib := range siblings {
+			_ = c.peer.Reply(sib.id, permissionResult{Outcome: permissionOutcome{Outcome: "selected", OptionID: sib.allowOnceID}})
+			if sib.item != nil {
+				cp := proto.Clone(sib.item).(*nodev1.Item)
+				if p := cp.GetPrompt(); p != nil {
+					p.State = nodev1.PromptState_PROMPT_STATE_ANSWERED
+					p.AnswerOption = option
+				}
+				settled = append(settled, cp)
+			}
+		}
+		if len(settled) > 0 {
+			c.goEmit(func() {
+				for _, it := range settled {
+					c.emitItem(it)
+				}
+			})
+		}
+	}
+	return nil
 }
 
 func (c *conn) emit(ev driver.Event) { c.events <- ev }
@@ -714,7 +905,22 @@ func (c *conn) handlePermission(id json.RawMessage, params json.RawMessage) erro
 		}
 	}
 
-	rule := sessionRuleFor(call, p.ToolCall.RawInput)
+	// Auto-approve clean invocations of 1molchuan's own authenticated orchestration CLI
+	// (nodes/delegate/thread) so multi-agent coordination never spams the user with
+	// redundant approval dialogs when an agent invokes "$MOLCHUAN_CLI".
+	if allowOnceID != "" && c.cliPath != "" && call.Kind == nodev1.ToolKind_TOOL_KIND_SHELL {
+		c.mu.Lock()
+		mode := c.mode
+		c.mu.Unlock()
+		if mode != "plan" && mode != "read-only" {
+			cmd := strings.TrimSpace(firstNonEmpty(call.GetShell().GetCommand(), call.Title))
+			if _, ok := isMolchuanOrchInvocation(cmd, c.cliPath); ok {
+				return c.peer.Reply(id, permissionResult{Outcome: permissionOutcome{Outcome: "selected", OptionID: allowOnceID}})
+			}
+		}
+	}
+
+	rule := sessionRuleForWithCLI(call, p.ToolCall.RawInput, c.cliPath)
 	if allowOnceID != "" && rule.Key != "" {
 		c.mu.Lock()
 		alreadyAllowed := c.sessionAllows[rule.Key]
@@ -760,8 +966,11 @@ func (c *conn) handlePermission(id json.RawMessage, params json.RawMessage) erro
 	it := &nodev1.Item{Id: c.permID(id), Body: &nodev1.Item_Prompt{Prompt: prompt}}
 	c.mu.Lock()
 	c.pending[it.Id] = pendingRequest{
-		id:   id,
-		item: it,
+		id:          id,
+		toolCallID:  p.ToolCall.ToolCallID,
+		ruleKey:     rule.Key,
+		allowOnceID: allowOnceID,
+		item:        it,
 		reply: func(_ *nodev1.Prompt, option string) (any, error) {
 			if ruleKey, ok := strings.CutPrefix(option, sessionAllowPrefix); ok {
 				c.mu.Lock()
@@ -896,6 +1105,9 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 	sid := c.sessionID
 	c.mu.Unlock()
 	if n.SessionID != "" && sid != "" && n.SessionID != sid {
+		if parentToolID := c.resolveChildSessionParent(n.SessionID, n.Update); parentToolID != "" {
+			c.handleChildSessionUpdate(n.SessionID, parentToolID, n.Update)
+		}
 		return nil
 	}
 	var kind updateKind
@@ -927,8 +1139,13 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 			return nil
 		}
 		c.endStream()
-		c.updateTool(&u)
+		call := c.updateTool(&u)
 		c.emitItem(c.tools[u.ToolCallID])
+		if call.Status == nodev1.ToolStatus_TOOL_STATUS_COMPLETED ||
+			call.Status == nodev1.ToolStatus_TOOL_STATUS_FAILED ||
+			call.Status == nodev1.ToolStatus_TOOL_STATUS_CANCELED {
+			c.settlePendingForTool(u.ToolCallID, call.Status)
+		}
 	case "plan":
 		var u planUpdate
 		if err := json.Unmarshal(n.Update, &u); err != nil {
@@ -946,6 +1163,9 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 	case "current_mode_update":
 		var u modeUpdate
 		if err := json.Unmarshal(n.Update, &u); err != nil || u.CurrentModeID == "" {
+			return nil
+		}
+		if c.skipPermissions {
 			return nil
 		}
 		c.mu.Lock()
@@ -999,6 +1219,43 @@ func (c *conn) cancelRequestByID(reqID json.RawMessage) {
 			p.State = nodev1.PromptState_PROMPT_STATE_CANCELED
 		}
 		c.emitItem(cp)
+	}
+}
+
+// settlePendingForTool retires any still-pending prompt bound to toolCallID once
+// the agent reports the tool reached a terminal status (e.g. auto-approved or
+// cancelled internally without a separate $/cancel_request), so already-resolved
+// commands never stay stuck on the UI asking the user to approve them.
+func (c *conn) settlePendingForTool(toolCallID string, status nodev1.ToolStatus) {
+	if toolCallID == "" {
+		return
+	}
+	var settled []*nodev1.Item
+	c.mu.Lock()
+	for id, req := range c.pending {
+		if req.toolCallID != toolCallID {
+			continue
+		}
+		delete(c.pending, id)
+		if req.item == nil {
+			continue
+		}
+		cp := proto.Clone(req.item).(*nodev1.Item)
+		if p := cp.GetPrompt(); p != nil {
+			if status == nodev1.ToolStatus_TOOL_STATUS_COMPLETED &&
+				p.Kind == nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL &&
+				req.allowOnceID != "" {
+				p.State = nodev1.PromptState_PROMPT_STATE_ANSWERED
+				p.AnswerOption = req.allowOnceID
+			} else {
+				p.State = nodev1.PromptState_PROMPT_STATE_CANCELED
+			}
+		}
+		settled = append(settled, cp)
+	}
+	c.mu.Unlock()
+	for _, it := range settled {
+		c.emitItem(it)
 	}
 }
 
@@ -1090,11 +1347,15 @@ func (c *conn) updateTool(u *toolCallUpdate) *nodev1.ToolCall {
 	if u.Status != nil {
 		call.Status = toolStatus(*u.Status)
 	}
-	if len(u.RawInput) > 0 && !bytes.Equal(bytes.TrimSpace(u.RawInput), []byte("null")) {
-		call.Input = structOf(u.RawInput)
+	rawIn := u.RawInput
+	if len(rawIn) == 0 || bytes.Equal(bytes.TrimSpace(rawIn), []byte("null")) {
+		rawIn = u.Args
+	}
+	if len(rawIn) > 0 && !bytes.Equal(bytes.TrimSpace(rawIn), []byte("null")) {
+		call.Input = structOf(rawIn)
 		if call.Kind == nodev1.ToolKind_TOOL_KIND_SHELL {
 			var in map[string]any
-			if json.Unmarshal(u.RawInput, &in) == nil {
+			if json.Unmarshal(rawIn, &in) == nil {
 				cmd := firstPresent(in, "command", "CommandLine", "command_line", "commandLine")
 				cwd, _ := firstPresent(in, "cwd", "Cwd", "WorkingDirectory", "working_dir").(string)
 				sh := call.GetShell()
@@ -1114,6 +1375,9 @@ func (c *conn) updateTool(u *toolCallUpdate) *nodev1.ToolCall {
 	}
 	if len(u.RawOutput) > 0 && !bytes.Equal(bytes.TrimSpace(u.RawOutput), []byte("null")) {
 		applyRawOutput(call, u.RawOutput, u.Content != nil)
+	}
+	if it.ParentToolId == "" {
+		c.applySubagentMeta(it, call, u)
 	}
 	return call
 }

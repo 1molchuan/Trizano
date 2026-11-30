@@ -22,16 +22,29 @@ export interface PromptSlots {
   onSubmit?: () => void; // what Enter and the send button do instead of sending
 }
 
+function isPendingPrompt(it: Item): boolean {
+  return (
+    it.body.case === "prompt" &&
+    it.body.value.state === PromptState.PENDING &&
+    (it.body.value.kind === PromptKind.QUESTION ||
+      it.body.value.kind === PromptKind.PLAN ||
+      it.body.value.kind === PromptKind.TOOL_APPROVAL)
+  );
+}
+
 /** The latest pending prompt the agent waits on (question, plan, or tool approval). */
 export function pendingPrompt(items: Item[] | undefined): Item | undefined {
-  return items?.findLast(
-    (it) =>
-      it.body.case === "prompt" &&
-      it.body.value.state === PromptState.PENDING &&
-      (it.body.value.kind === PromptKind.QUESTION ||
-        it.body.value.kind === PromptKind.PLAN ||
-        it.body.value.kind === PromptKind.TOOL_APPROVAL),
-  );
+  return items?.findLast(isPendingPrompt);
+}
+
+/** Number of currently pending prompts waiting in the timeline. */
+export function pendingPromptCount(items: Item[] | undefined): number {
+  if (!items) return 0;
+  let count = 0;
+  for (const it of items) {
+    if (isPendingPrompt(it)) count++;
+  }
+  return count;
 }
 
 interface Draft {
@@ -58,12 +71,14 @@ const freshDraft = (item: Item, prompt: Prompt): Draft => ({
  */
 export function usePromptSlots({
   item,
+  pendingCount = item ? 1 : 0,
   agentTitle,
   text,
   setText,
   onAnswer,
 }: {
   item: Item | undefined;
+  pendingCount?: number;
   agentTitle: string;
   text: string;
   setText: (text: string) => void;
@@ -85,7 +100,7 @@ export function usePromptSlots({
       else setAnswering(undefined);
       return ok;
     };
-    const args = { item, prompt, draft, update, text, setText, busy, onAnswer: answer };
+    const args = { item, prompt, draft, update, text, setText, busy, pendingCount, onAnswer: answer };
     if (prompt.kind === PromptKind.PLAN) return planSlots({ ...args, agentTitle });
     if (prompt.kind === PromptKind.TOOL_APPROVAL) return approvalSlots(args);
     return questionSlots(args);
@@ -120,6 +135,7 @@ interface SlotArgs {
   text: string;
   setText: (text: string) => void;
   busy: boolean; // an answer is on its way
+  pendingCount: number;
   onAnswer: AnswerFn;
 }
 
@@ -316,7 +332,7 @@ export function partitionApprovalOptions(options: readonly PromptOption[]) {
 }
 
 /** Docked tool-approval panel over the composer so a pending approval is always reachable regardless of scroll position. */
-function approvalSlots({ item, prompt, draft, update, busy, onAnswer }: SlotArgs): PromptSlots & { choose?: (i: number) => void } {
+function approvalSlots({ item, prompt, draft, update, busy, pendingCount, onAnswer }: SlotArgs): PromptSlots & { choose?: (i: number) => void } {
   const { deny, allowOnce, allowAlways, more } = partitionApprovalOptions(prompt.options);
   const hasBody = prompt.body.trim().length > 0;
   const toggleCollapse = () => update((d) => ({ ...d, collapsed: !d.collapsed }));
@@ -349,6 +365,11 @@ function approvalSlots({ item, prompt, draft, update, busy, onAnswer }: SlotArgs
         )}
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-amber-600 text-xs dark:text-amber-300/90">等待你的批准</span>
+          {pendingCount > 1 && (
+            <span className="rounded-full bg-amber-500/12 px-2 py-0.5 text-2xs text-amber-700 tabular-nums dark:text-amber-300">
+              还有 {pendingCount - 1} 项待处理
+            </span>
+          )}
           <div className="ms-auto flex flex-wrap items-center gap-2">
             {deny && (
               <Button variant="secondary" size="xs" disabled={busy} onClick={() => void onAnswer(item, deny.id)}>

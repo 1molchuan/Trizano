@@ -195,4 +195,72 @@ describe("Timeline", () => {
     expect(html).toContain("打开会话");
     expect(html).toContain("从第 1 轮交接上下文");
   });
+
+  it("renders native subagent card with live thinking preview and expandable trace without leaking children to top level", () => {
+    const subParent = create(ItemSchema, {
+      id: "sub-card-1",
+      turn: "t1",
+      createTime: timestampFromMs(Date.UTC(2026, 10, 29, 8, 0, 1)),
+      body: {
+        case: "tool",
+        value: {
+          name: "Agent",
+          kind: ToolKind.TASK,
+          title: "排查权限审批流",
+          status: ToolStatus.RUNNING,
+          detail: {
+            case: "subagent",
+            value: {
+              subagentType: "Explore",
+              model: "claude-haiku-4-5",
+              prompt: "检查 acp/permissions.go 与 PendingPromptPanel.tsx",
+              tokens: 3400n,
+              toolUses: 2,
+              background: true,
+            },
+          },
+        },
+      },
+    });
+    const childThink = create(ItemSchema, {
+      id: "sub-child-think",
+      turn: "t1",
+      parentToolId: "sub-card-1",
+      createTime: timestampFromMs(Date.UTC(2026, 10, 29, 8, 0, 2)),
+      body: { case: "reasoning", value: { text: "正在对比 ACP 和 Claude 的权限规则", streaming: true } },
+    });
+    const childTool = create(ItemSchema, {
+      id: "sub-child-tool",
+      turn: "t1",
+      parentToolId: "sub-card-1",
+      createTime: timestampFromMs(Date.UTC(2026, 10, 29, 8, 0, 3)),
+      body: { case: "tool", value: { name: "Read", kind: ToolKind.READ, title: "permissions.go", status: ToolStatus.COMPLETED } },
+    });
+
+    const items = [item("t1", { case: "user", value: { text: "并行分析权限系统" } }), subParent, childThink, childTool];
+
+    // Collapsed by default: shows role badge, title, tool count, tokens, and shimmering live activity preview.
+    const collapsed = render(SessionState.RUNNING, items);
+    expect(collapsed).toContain("Explore");
+    expect(collapsed).toContain("排查权限审批流");
+    expect(collapsed).toContain("2 次工具");
+    expect(collapsed).toContain("3,400");
+    expect(collapsed).toContain("正在对比 ACP 和 Claude 的权限规则");
+    expect(collapsed).not.toContain("permissions.go");
+
+    // Expanded (via expandWorkGroups): shows model badge, background badge, prompt button, and child trace steps.
+    const held = new Map<string, string>();
+    vi.stubGlobal("window", {
+      localStorage: { getItem: (k: string) => held.get(k) ?? null, setItem: (k: string, v: string) => void held.set(k, v), removeItem: () => {} },
+    });
+    setSetting("expandWorkGroups", true);
+    const expanded = render(SessionState.RUNNING, items);
+    expect(expanded).toContain("claude-haiku-4-5");
+    expect(expanded).toContain("后台运行");
+    expect(expanded).toContain("查看任务指令");
+    expect(expanded).toContain("permissions.go");
+    expect(expanded).toContain("思考中…");
+    resetSettings();
+    vi.unstubAllGlobals();
+  });
 });

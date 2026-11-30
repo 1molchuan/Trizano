@@ -135,7 +135,7 @@ func TestTurn(t *testing.T) {
 	}
 	events := feed(t, c, lines...)
 
-	want := []string{"upsert r1", "delta r1 Checking files", "upsert r1", "upsert c1", "upsert approval-" + c.connID + "-0", "delta c1 file.txt\n", "upsert c1", "upsert m1", "delta m1 Done.", "upsert m1", "end", "end"}
+	want := []string{"upsert r1", "delta r1 Checking files", "upsert r1", "upsert c1", "upsert approval-" + c.connID + "-0", "delta c1 file.txt\n", "upsert c1", "upsert approval-" + c.connID + "-0", "upsert m1", "delta m1 Done.", "upsert m1", "end", "end"}
 	if len(events) != len(want) {
 		t.Fatalf("got %d events %#v", len(events), events)
 	}
@@ -153,13 +153,17 @@ func TestTurn(t *testing.T) {
 	if shell.Status != nodev1.ToolStatus_TOOL_STATUS_COMPLETED || shell.GetShell().GetExitCode() != 0 || shell.Output != "file.txt\n" {
 		t.Fatalf("shell %v", shell)
 	}
+	settled := events[7].(driver.Upsert).Item.GetPrompt()
+	if settled.State != nodev1.PromptState_PROMPT_STATE_ANSWERED || settled.AnswerOption != "accept" {
+		t.Fatalf("settled prompt %v", settled)
+	}
 	if c.turnID != "turn_1" {
 		t.Fatalf("turn id %q", c.turnID)
 	}
-	if err := events[10].(driver.TurnEnded).Err; err != nil {
+	if err := events[11].(driver.TurnEnded).Err; err != nil {
 		t.Fatalf("completed turn ended with %v", err)
 	}
-	if err := events[11].(driver.TurnEnded).Err; err == nil || err.Error() != "usage limit reached" {
+	if err := events[12].(driver.TurnEnded).Err; err == nil || err.Error() != "usage limit reached" {
 		t.Fatalf("failed turn ended with %v", err)
 	}
 }
@@ -565,6 +569,15 @@ func TestCodexProtocolHardening(t *testing.T) {
 	)
 	if len(events) != 2 || events[1].(driver.Upsert).Item.GetPrompt().GetState() != nodev1.PromptState_PROMPT_STATE_CANCELED {
 		t.Fatalf("subagent resolved = %#v", events)
+	}
+
+	// 5b. item/completed with failed status settles still-pending approval as CANCELED.
+	events = feed(t, c,
+		`{"id":55,"method":"item/commandExecution/requestApproval","params":{"itemId":"c10","command":"false"}}`,
+		`{"method":"item/completed","params":{"item":{"id":"c10","type":"commandExecution","command":"false","status":"failed","exitCode":1}}}`,
+	)
+	if len(events) != 3 || events[2].(driver.Upsert).Item.GetPrompt().GetState() != nodev1.PromptState_PROMPT_STATE_CANCELED {
+		t.Fatalf("failed item/completed settlement = %#v", events)
 	}
 
 	// 6. fileChange add converts raw content to unified diff; mcpToolCall null result stays empty.

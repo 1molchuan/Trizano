@@ -119,7 +119,7 @@ func (c *conn) Request(id json.RawMessage, method string, params json.RawMessage
 	it := &nodev1.Item{Id: c.promptID(id), Body: &nodev1.Item_Prompt{Prompt: prompt}}
 	c.items[it.Id] = it
 	c.mu.Lock()
-	c.pending[it.Id] = pending{request: id, reply: reply}
+	c.pending[it.Id] = pending{request: id, toolItem: prompt.ToolItem, reply: reply}
 	c.mu.Unlock()
 	c.emitItem(it)
 	return nil
@@ -142,6 +142,45 @@ func (c *conn) resolved(requestID json.RawMessage) {
 	it := c.items[id]
 	it.GetPrompt().State = nodev1.PromptState_PROMPT_STATE_CANCELED
 	c.emitItem(it)
+}
+
+// settlePendingForTool retires any still-pending approval bound to toolItem
+// once Codex reports item/completed, in case serverRequest/resolved was not sent.
+func (c *conn) settlePendingForTool(toolItem string, succeeded bool) {
+	if toolItem == "" {
+		return
+	}
+	var ids []string
+	c.mu.Lock()
+	for id, req := range c.pending {
+		if req.toolItem == toolItem {
+			delete(c.pending, id)
+			ids = append(ids, id)
+		}
+	}
+	c.mu.Unlock()
+	for _, id := range ids {
+		it, ok := c.items[id]
+		if !ok {
+			continue
+		}
+		p := it.GetPrompt()
+		if p == nil {
+			continue
+		}
+		if succeeded && p.Kind == nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL {
+			p.State = nodev1.PromptState_PROMPT_STATE_ANSWERED
+			for _, o := range p.Options {
+				if o.Kind == nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE {
+					p.AnswerOption = o.Id
+					break
+				}
+			}
+		} else {
+			p.State = nodev1.PromptState_PROMPT_STATE_CANCELED
+		}
+		c.emitItem(it)
+	}
 }
 
 func (c *conn) changedPaths(itemID string) string {

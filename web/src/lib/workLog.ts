@@ -19,7 +19,7 @@ import {
   type ToolCall,
   type TurnEnd,
 } from "@molchuan/proto/node/v1/item";
-import { SessionState, type Session } from "@molchuan/proto/node/v1/session";
+import { SessionState, TaskState, type Session, type Task } from "@molchuan/proto/node/v1/session";
 
 import { formatElapsed } from "./format";
 
@@ -27,6 +27,7 @@ export type Row =
   | { kind: "user"; item: Item }
   | { kind: "assistant"; item: Item; final: boolean }
   | { kind: "plan"; item: Item }
+  | { kind: "subagent"; item: Item }
   | { kind: "work"; id: string; entries: Item[]; live: boolean; summary: string; failed: number; adds: number; dels: number }
   | { kind: "approval"; item: Item }
   | { kind: "answered"; item: Item }
@@ -43,20 +44,25 @@ export type LiveFoldRow = Extract<Row, { kind: "live-fold" }>;
 /** The notice Claude's compact_boundary becomes; drawn as a divider, never grouped. */
 export const COMPACTED = "上下文已压缩";
 
-export function deriveRows(items: Item[], session: Session): Row[] {
-  const turns = splitTurns(items);
+export function deriveRows(items: Item[], session: Session, tasks?: Task[]): Row[] {
+  const rootItems = items.filter((it) => !it.parentToolId);
+  const runningTaskTools = new Set<string>();
+  for (const t of tasks ?? []) {
+    if (t.state === TaskState.RUNNING && t.toolItem) runningTaskTools.add(t.toolItem);
+  }
+  const turns = splitTurns(rootItems);
   return turns.flatMap((turn, i) => {
     const end = endOf(turn);
     const live = !end && i === turns.length - 1 && session.state === SessionState.RUNNING;
     const rows = turnRows(turn, live, end !== undefined);
     // While the turn waits on the person, the prompt it waits on says so.
     if (live) {
-      const folded = foldLive(turn[0]!.turn, rows);
+      const folded = foldLive(turn[0]!.turn, rows, runningTaskTools);
       return session.attention ? folded : [...folded, { kind: "working", since: turn[0]!.createTime! }];
     }
     switch (end?.outcome) {
       case TurnOutcome.COMPLETED:
-        return fold(rows, (hidden) => ({ kind: "turn-fold", turn: turn[0]!.turn, end, rows: hidden }));
+        return fold(rows, runningTaskTools, (hidden) => ({ kind: "turn-fold", turn: turn[0]!.turn, end, rows: hidden }));
       case TurnOutcome.INTERRUPTED:
         return [...rows, { kind: "stopped", end }];
       default:
@@ -88,7 +94,8 @@ function turnRows(all: Item[], live: boolean, ended: boolean): Row[] {
   const lastTodos = turn.findLastIndex((it) => it.body.case === "todos");
   const work = turn.map((it, i) => isWork(it, i === lastTodos));
   const lastText = turn.findLastIndex((it) => it.body.case === "text" && !it.body.value.plan);
-  const final = ended || work.indexOf(true, lastText) === -1 ? lastText : -1;
+  const hasWorkAfterLastText = lastText !== -1 && turn.slice(lastText + 1).some((it, off) => work[lastText + 1 + off] || isSubagentItem(it));
+  const final = ended || !hasWorkAfterLastText ? lastText : -1;
 
   const rows: Row[] = [];
   let group: Item[] = [];
@@ -109,6 +116,10 @@ function turnRows(all: Item[], live: boolean, ended: boolean): Row[] {
   return rows;
 }
 
+function isSubagentItem(it: Item): boolean {
+  return it.body.case === "tool" && it.body.value.kind === ToolKind.TASK;
+}
+
 /** A question or a plan stands for the tool call that asked it. */
 function standsAlone(turn: Item[]): (it: Item) => boolean {
   const asked = new Set(
@@ -121,8 +132,9 @@ function isWork(it: Item, lastTodos: boolean): boolean {
   const b = it.body;
   switch (b.case) {
     case "reasoning":
-    case "tool":
       return true;
+    case "tool":
+      return b.value.kind !== ToolKind.TASK;
     case "notice":
       return b.value.level === NoticeLevel.INFO && b.value.text !== COMPACTED;
     case "prompt":
@@ -143,6 +155,8 @@ function rowOf(it: Item, final: boolean): Row | undefined {
       return { kind: "user", item: it };
     case "text":
       return b.value.plan ? { kind: "plan", item: it } : { kind: "assistant", item: it, final };
+    case "tool":
+      return b.value.kind === ToolKind.TASK ? { kind: "subagent", item: it } : undefined;
     case "prompt":
       if (b.value.state !== PromptState.PENDING) return { kind: "answered", item: it };
       return b.value.kind === PromptKind.TOOL_APPROVAL ? { kind: "approval", item: it } : undefined;
@@ -161,29 +175,35 @@ function workRow(entries: Item[], trailing: boolean): WorkRow {
 }
 
 /** A running turn folds its steps so far, and the texts between them, behind their sum. */
-function foldLive(turn: string, rows: Row[]): Row[] {
-  const entries = rows.flatMap((r) => (r.kind === "work" ? r.entries : []));
+function foldLive(turn: string, rows: Row[], runningTaskTools: Set<string>): Row[] {
+  const hiddenRows = rows.filter((r) => !stays(r, runningTaskTools));
+  const entries = hiddenRows.flatMap((r) => (r.kind === "work" ? r.entries : r.kind === "subagent" ? [r.item] : []));
   if (entries.length === 0) return rows;
-  return fold(rows, (hidden) => ({ kind: "live-fold", turn, rows: hidden, ...summarize(entries) }));
+  return fold(rows, runningTaskTools, (hidden) => ({ kind: "live-fold", turn, rows: hidden, ...summarize(entries) }));
 }
 
-/** A fold keeps the turn's final answer, plans, errors and todos in view; the rest goes behind it. */
-function fold(rows: Row[], behind: (hidden: Row[]) => Row): Row[] {
-  const kept = rows.filter(stays);
+/** A fold keeps the turn's final answer, active subagents, plans, errors and todos in view; the rest goes behind it. */
+function fold(rows: Row[], runningTaskTools: Set<string>, behind: (hidden: Row[]) => Row): Row[] {
+  const kept = rows.filter((r) => stays(r, runningTaskTools));
   return [
     ...kept.filter((r) => r.kind === "user"),
-    behind(rows.filter((r) => !stays(r))),
+    behind(rows.filter((r) => !stays(r, runningTaskTools))),
     ...kept.filter((r) => r.kind !== "user"),
   ];
 }
 
-function stays(r: Row): boolean {
+function stays(r: Row, runningTaskTools: Set<string>): boolean {
   switch (r.kind) {
     case "user":
     case "approval":
     case "plan":
     case "todos":
       return true;
+    case "subagent":
+      return (
+        runningTaskTools.has(r.item.id) ||
+        (r.item.body.case === "tool" && r.item.body.value.status === ToolStatus.RUNNING)
+      );
     case "assistant":
       return r.final;
     case "answered":
@@ -198,7 +218,7 @@ function stays(r: Row): boolean {
 export type Category = "shell" | "edit" | "read" | "search" | "fetch" | "task" | "other";
 
 /** Summary priority, highest first. */
-const categories: Category[] = ["shell", "edit", "read", "search", "fetch", "task", "other"];
+const categories: Category[] = ["task", "shell", "edit", "read", "search", "fetch", "other"];
 
 const groupLabels: Record<Category, (n: number) => string> = {
   shell: (n) => `运行了 ${n} 条命令`,
@@ -410,4 +430,55 @@ export function seconds(d: Duration | undefined): number {
 /** Like `formatElapsed`, but a blink counts as 1 秒, not 0. */
 export function formatDuration(totalSeconds: number): string {
   return formatElapsed(Math.max(1, totalSeconds));
+}
+
+export interface SubagentActivity {
+  kind: "thinking" | "tool" | "summary" | "text";
+  text: string;
+  live: boolean;
+}
+
+/**
+ * Picks the single most informative live or latest activity line for a subagent
+ * card header: active thinking > running tool > task/detail progress > latest child step.
+ */
+export function liveSubagentActivity(children: Item[], call?: ToolCall, task?: Task): SubagentActivity | undefined {
+  for (let i = children.length - 1; i >= 0; i--) {
+    const b = children[i]!.body;
+    if (b.case === "reasoning" && b.value.streaming) {
+      const preview = thoughtPreview(b.value.text);
+      return { kind: "thinking", text: preview ? `思考中：${preview}` : "思考中…", live: true };
+    }
+    if (b.case === "tool" && b.value.status === ToolStatus.RUNNING) {
+      const l = entryLabel(children[i]!);
+      return { kind: "tool", text: l.target ? `${l.verb} ${l.target}` : l.verb, live: true };
+    }
+  }
+  const sub = call?.detail.case === "subagent" ? call.detail.value : undefined;
+  const isRunning = task ? task.state === TaskState.RUNNING : call?.status === ToolStatus.RUNNING;
+  const progress = (isRunning ? task?.summary || sub?.progress : sub?.progress || task?.summary)?.trim();
+  if (progress) {
+    return { kind: "summary", text: thoughtPreview(progress) ?? progress, live: isRunning };
+  }
+  for (let i = children.length - 1; i >= 0; i--) {
+    const it = children[i]!;
+    const b = it.body;
+    if (b.case === "tool") {
+      const l = entryLabel(it);
+      return { kind: "tool", text: l.target ? `${l.verb} ${l.target}` : l.verb, live: false };
+    }
+    if (b.case === "reasoning") {
+      const preview = thoughtPreview(b.value.text);
+      if (preview) return { kind: "thinking", text: `思考：${preview}`, live: false };
+    }
+    if (b.case === "text") {
+      const preview = thoughtPreview(b.value.text);
+      if (preview) return { kind: "text", text: preview, live: b.value.streaming };
+    }
+  }
+  if (call?.output) {
+    const preview = thoughtPreview(call.output);
+    if (preview) return { kind: "text", text: preview, live: false };
+  }
+  return undefined;
 }

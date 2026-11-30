@@ -25,13 +25,19 @@ type toolInput struct {
 		OldString string `json:"old_string"`
 		NewString string `json:"new_string"`
 	} `json:"edits"`
-	Pattern string `json:"pattern"`
-	Path    string `json:"path"`
-	URL     string `json:"url"`
-	Query   string `json:"query"`
-	Prompt  string `json:"prompt"`
-	Plan    string `json:"plan"`
-	Todos   []struct {
+	Pattern         string `json:"pattern"`
+	Path            string `json:"path"`
+	URL             string `json:"url"`
+	Query           string `json:"query"`
+	Prompt          string `json:"prompt"`
+	Message         string `json:"message"`
+	Plan            string `json:"plan"`
+	SubagentType    string `json:"subagent_type"`
+	AgentType       string `json:"agent_type"`
+	Name            string `json:"name"`
+	Model           string `json:"model"`
+	RunInBackground bool   `json:"run_in_background"`
+	Todos           []struct {
 		Content string `json:"content"`
 		Status  string `json:"status"`
 	} `json:"todos"`
@@ -72,7 +78,15 @@ func toolItem(id, name string, raw json.RawMessage) *nodev1.Item {
 		call.Title = in.Query
 	case "Task", "Agent":
 		call.Kind = nodev1.ToolKind_TOOL_KIND_TASK
-		call.Title = in.Description
+		prompt := firstNonEmpty(in.Prompt, in.Message)
+		first, _, _ := strings.Cut(strings.TrimSpace(prompt), "\n")
+		call.Title = firstNonEmpty(in.Description, first, name)
+		call.Detail = &nodev1.ToolCall_Subagent{Subagent: &nodev1.SubagentDetail{
+			SubagentType: firstNonEmpty(in.SubagentType, in.AgentType, in.Name),
+			Model:        in.Model,
+			Prompt:       prompt,
+			Background:   in.RunInBackground,
+		}}
 	default:
 		call.Kind = nodev1.ToolKind_TOOL_KIND_OTHER
 		call.Title = name

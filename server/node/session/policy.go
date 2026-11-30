@@ -16,6 +16,7 @@ const (
 	PostureUnknown PermissionPosture = iota
 	PostureCautious
 	PostureAutoEdit
+	PostureAuto
 	PostureFullAuto
 )
 
@@ -32,9 +33,11 @@ func ClassifyMode(mode string) PermissionPosture {
 		strings.Contains(m, "allow_all"), strings.Contains(m, "allow-all"),
 		strings.Contains(m, "autopilot"), strings.Contains(m, "unattended"):
 		return PostureFullAuto
+	case m == "auto", strings.Contains(m, "auto-approve"), strings.Contains(m, "auto_approve"):
+		return PostureAuto
 	case strings.Contains(m, "accept"), strings.Contains(m, "auto-edit"),
 		strings.Contains(m, "auto_edit"), strings.Contains(m, "workspace-write"),
-		strings.Contains(m, "workspace_write"), m == "auto", m == "edit", m == "code":
+		strings.Contains(m, "workspace_write"), m == "edit", m == "code":
 		return PostureAutoEdit
 	case strings.Contains(m, "dontask"), strings.Contains(m, "dont_ask"),
 		strings.Contains(m, "default"), strings.Contains(m, "read-only"),
@@ -52,7 +55,9 @@ func modePosture(m *nodev1.AgentMode) PermissionPosture {
 	switch m.Level {
 	case nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS:
 		return PostureFullAuto
-	case nodev1.ModeLevel_MODE_LEVEL_AUTO, nodev1.ModeLevel_MODE_LEVEL_ACCEPT_EDITS:
+	case nodev1.ModeLevel_MODE_LEVEL_AUTO:
+		return PostureAuto
+	case nodev1.ModeLevel_MODE_LEVEL_ACCEPT_EDITS:
 		return PostureAutoEdit
 	case nodev1.ModeLevel_MODE_LEVEL_READ_ONLY, nodev1.ModeLevel_MODE_LEVEL_ASK:
 		return PostureCautious
@@ -74,15 +79,19 @@ func ResolveDelegationMode(target *nodev1.Agent, explicitMode, settingsDefault, 
 	}
 	want := ClassifyMode(parentMode)
 	if want != PostureUnknown {
-		for _, m := range target.Modes {
-			if modePosture(m) == want {
-				return m.Id
-			}
+		fallbacks := []PermissionPosture{want}
+		switch want {
+		case PostureFullAuto:
+			// Step down through auto -> auto-edit when the target doesn't expose full-auto
+			// (for example, Claude running as root without IS_SANDBOX=1).
+			fallbacks = append(fallbacks, PostureAuto, PostureAutoEdit)
+		case PostureAuto:
+			// Step down to auto-edit when the target has no classifier-driven auto mode.
+			fallbacks = append(fallbacks, PostureAutoEdit)
 		}
-		// If full-auto was requested and target only has auto-edit, step down rather than failing.
-		if want == PostureFullAuto {
+		for _, posture := range fallbacks {
 			for _, m := range target.Modes {
-				if modePosture(m) == PostureAutoEdit {
+				if modePosture(m) == posture {
 					return m.Id
 				}
 			}
