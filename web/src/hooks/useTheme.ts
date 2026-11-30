@@ -1,20 +1,52 @@
 import { useEffect, useSyncExternalStore } from "react";
 
+import {
+  buildCustomCssVars,
+  CUSTOM_THEME_CSS_VARS,
+  normalizeHex,
+  type CustomThemeColors,
+} from "~/lib/colorTheme";
+
 export type Theme = "light" | "dark" | "system";
-/** Palette family: crisp Codex App / CodexHost (default), warm Claude Desktop, or neutral Claude Code. */
-export type ThemeVariant = "codex" | "claude" | "claude-code";
+
+/** Built-in palette presets spanning Codex, Pure Black OLED, Claude, Neutral, and T3code families. */
+export type ThemeVariant =
+  | "codex"
+  | "oled"
+  | "claude"
+  | "claude-code"
+  | "ocean"
+  | "grove"
+  | "iris"
+  | "ember";
+
+const VALID_VARIANTS: ReadonlySet<string> = new Set<ThemeVariant>([
+  "codex",
+  "oled",
+  "claude",
+  "claude-code",
+  "ocean",
+  "grove",
+  "iris",
+  "ember",
+]);
+
 type ThemeSnapshot = {
   theme: Theme;
   variant: ThemeVariant;
+  custom: CustomThemeColors;
   systemDark: boolean;
 };
 
 const STORAGE_KEY = "molchuan:theme";
 const VARIANT_STORAGE_KEY = "molchuan:theme-variant";
+const CUSTOM_COLORS_KEY = "molchuan:custom-colors";
 const MEDIA_QUERY = "(prefers-color-scheme: dark)";
+const EMPTY_CUSTOM: CustomThemeColors = {};
 const DEFAULT_THEME_SNAPSHOT: ThemeSnapshot = {
   theme: "system",
   variant: "codex",
+  custom: EMPTY_CUSTOM,
   systemDark: false,
 };
 const THEME_COLOR_META_NAME = "theme-color";
@@ -45,8 +77,23 @@ function getStored(): Theme {
 function getStoredVariant(): ThemeVariant {
   if (!hasThemeStorage()) return DEFAULT_THEME_SNAPSHOT.variant;
   const raw = localStorage.getItem(VARIANT_STORAGE_KEY);
-  if (raw === "claude" || raw === "claude-code" || raw === "codex") return raw;
+  if (raw && VALID_VARIANTS.has(raw)) return raw as ThemeVariant;
   return DEFAULT_THEME_SNAPSHOT.variant;
+}
+
+function getStoredCustom(): CustomThemeColors {
+  if (!hasThemeStorage()) return EMPTY_CUSTOM;
+  const raw = localStorage.getItem(CUSTOM_COLORS_KEY);
+  if (!raw) return EMPTY_CUSTOM;
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const background = typeof parsed.background === "string" ? normalizeHex(parsed.background) ?? undefined : undefined;
+    const accent = typeof parsed.accent === "string" ? normalizeHex(parsed.accent) ?? undefined : undefined;
+    if (!background && !accent) return EMPTY_CUSTOM;
+    return { ...(background ? { background } : {}), ...(accent ? { accent } : {}) };
+  } catch {
+    return EMPTY_CUSTOM;
+  }
 }
 
 function ensureThemeColorMetaTag(): HTMLMetaElement {
@@ -98,14 +145,29 @@ export function syncBrowserChromeTheme() {
   ensureThemeColorMetaTag().setAttribute("content", backgroundColor);
 }
 
+function applyCustomOverrides(custom: CustomThemeColors, baseDark: boolean): boolean {
+  const root = document.documentElement;
+  for (const prop of CUSTOM_THEME_CSS_VARS) {
+    root.style.removeProperty(prop);
+  }
+  const { effectiveDark, vars } = buildCustomCssVars(custom, baseDark);
+  for (const [prop, value] of Object.entries(vars)) {
+    root.style.setProperty(prop, value);
+  }
+  return effectiveDark;
+}
+
 function applyTheme(theme: Theme, suppressTransitions = false) {
   if (typeof document === "undefined" || typeof window === "undefined") return;
   if (suppressTransitions) {
     document.documentElement.classList.add("no-transitions");
   }
-  const isDark = theme === "dark" || (theme === "system" && getSystemDark());
-  document.documentElement.classList.toggle("dark", isDark);
+  const baseDark = theme === "dark" || (theme === "system" && getSystemDark());
+  const custom = getStoredCustom();
+  const effectiveDark = applyCustomOverrides(custom, baseDark);
+  document.documentElement.classList.toggle("dark", effectiveDark);
   document.documentElement.dataset.theme = getStoredVariant();
+  document.documentElement.style.colorScheme = effectiveDark ? "dark" : "light";
   syncBrowserChromeTheme();
   if (suppressTransitions) {
     // Force a reflow so the no-transitions class takes effect before removal
@@ -126,18 +188,21 @@ function getSnapshot(): ThemeSnapshot {
   if (!hasThemeStorage()) return DEFAULT_THEME_SNAPSHOT;
   const theme = getStored();
   const variant = getStoredVariant();
+  const custom = getStoredCustom();
   const systemDark = theme === "system" ? getSystemDark() : false;
 
   if (
     lastSnapshot &&
     lastSnapshot.theme === theme &&
     lastSnapshot.variant === variant &&
-    lastSnapshot.systemDark === systemDark
+    lastSnapshot.systemDark === systemDark &&
+    lastSnapshot.custom.background === custom.background &&
+    lastSnapshot.custom.accent === custom.accent
   ) {
     return lastSnapshot;
   }
 
-  lastSnapshot = { theme, variant, systemDark };
+  lastSnapshot = { theme, variant, custom, systemDark };
   return lastSnapshot;
 }
 
@@ -149,7 +214,6 @@ function subscribe(listener: () => void): () => void {
   if (typeof window === "undefined") return () => {};
   listeners.push(listener);
 
-  // Listen for system preference changes
   const mq = window.matchMedia(MEDIA_QUERY);
   const handleChange = () => {
     if (getStored() === "system") applyTheme("system", true);
@@ -157,9 +221,8 @@ function subscribe(listener: () => void): () => void {
   };
   mq.addEventListener("change", handleChange);
 
-  // Listen for storage changes from other tabs
   const handleStorage = (e: StorageEvent) => {
-    if (e.key === STORAGE_KEY || e.key === VARIANT_STORAGE_KEY) {
+    if (e.key === STORAGE_KEY || e.key === VARIANT_STORAGE_KEY || e.key === CUSTOM_COLORS_KEY) {
       applyTheme(getStored(), true);
       emitChange();
     }
@@ -187,27 +250,66 @@ export function setVariant(next: ThemeVariant) {
   emitChange();
 }
 
-/** Back to following the system with the warm palette. */
+export function setCustomColors(patch: Partial<{ background: string | null; accent: string | null }>) {
+  if (!hasThemeStorage()) return;
+  const current = getStoredCustom();
+  const next: CustomThemeColors = { ...current };
+  if ("background" in patch) {
+    const clean = patch.background ? normalizeHex(patch.background) : null;
+    if (clean) next.background = clean;
+    else delete next.background;
+  }
+  if ("accent" in patch) {
+    const clean = patch.accent ? normalizeHex(patch.accent) : null;
+    if (clean) next.accent = clean;
+    else delete next.accent;
+  }
+  if (!next.background && !next.accent) {
+    localStorage.removeItem(CUSTOM_COLORS_KEY);
+  } else {
+    localStorage.setItem(CUSTOM_COLORS_KEY, JSON.stringify(next));
+  }
+  applyTheme(getStored(), true);
+  emitChange();
+}
+
+/** Resets theme mode, preset variant, and custom colors back to defaults. */
 export function resetTheme() {
+  if (hasThemeStorage()) localStorage.removeItem(CUSTOM_COLORS_KEY);
   setVariant(DEFAULT_THEME_SNAPSHOT.variant);
   setTheme(DEFAULT_THEME_SNAPSHOT.theme);
 }
 
 export function isDefaultTheme(): boolean {
-  return getStored() === DEFAULT_THEME_SNAPSHOT.theme && getStoredVariant() === DEFAULT_THEME_SNAPSHOT.variant;
+  const custom = getStoredCustom();
+  return (
+    getStored() === DEFAULT_THEME_SNAPSHOT.theme &&
+    getStoredVariant() === DEFAULT_THEME_SNAPSHOT.variant &&
+    !custom.background &&
+    !custom.accent
+  );
 }
 
 export function useTheme() {
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
-  const { theme, variant } = snapshot;
+  const { theme, variant, custom } = snapshot;
 
-  const resolvedTheme: "light" | "dark" =
-    theme === "system" ? (snapshot.systemDark ? "dark" : "light") : theme;
+  const baseDark = theme === "dark" || (theme === "system" && snapshot.systemDark);
+  const effectiveDark = buildCustomCssVars(custom, baseDark).effectiveDark;
+  const resolvedTheme: "light" | "dark" = effectiveDark ? "dark" : "light";
 
-  // Keep DOM in sync on mount/change
   useEffect(() => {
     applyTheme(theme);
-  }, [theme, variant]);
+  }, [theme, variant, custom.background, custom.accent]);
 
-  return { theme, setTheme, resolvedTheme, variant, setVariant } as const;
+  return {
+    theme,
+    setTheme,
+    resolvedTheme,
+    variant,
+    setVariant,
+    custom,
+    setCustomColors,
+    resetTheme,
+  } as const;
 }

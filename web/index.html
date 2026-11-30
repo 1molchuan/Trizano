@@ -13,13 +13,37 @@
       (() => {
         const stored = window.localStorage.getItem("molchuan:theme");
         const theme = stored === "light" || stored === "dark" ? stored : "system";
-        const dark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
-        document.documentElement.classList.toggle("dark", dark);
+        let dark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
         const raw = window.localStorage.getItem("molchuan:theme-variant");
-        const variant = raw === "claude" || raw === "claude-code" || raw === "codex" ? raw : "codex";
-        const canvas = { codex: ["#ffffff", "#141518"], claude: ["#faf9f5", "#262624"], "claude-code": ["#ffffff", "#191919"] }[variant];
+        const canvases = {
+          codex: ["#ffffff", "#141518"],
+          oled: ["#ffffff", "#000000"],
+          claude: ["#faf9f5", "#262624"],
+          "claude-code": ["#ffffff", "#191919"],
+          ocean: ["#f5f9ff", "#0b1220"],
+          grove: ["#f4f9f6", "#0d1612"],
+          iris: ["#f7f5fc", "#13101d"],
+          ember: ["#fdf7f3", "#18110e"],
+        };
+        const variant = raw && raw in canvases ? raw : "codex";
+        let bg = canvases[variant][dark ? 1 : 0];
+        try {
+          const customRaw = window.localStorage.getItem("molchuan:custom-colors");
+          if (customRaw) {
+            const c = JSON.parse(customRaw);
+            if (typeof c?.background === "string" && /^#[0-9a-f]{6}$/i.test(c.background)) {
+              bg = c.background;
+              const r = parseInt(bg.slice(1, 3), 16) / 255;
+              const g = parseInt(bg.slice(3, 5), 16) / 255;
+              const b = parseInt(bg.slice(5, 7), 16) / 255;
+              const lin = (x) => (x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4));
+              dark = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b) < 0.36;
+            }
+          }
+        } catch {}
+        document.documentElement.classList.toggle("dark", dark);
         document.documentElement.dataset.theme = variant;
-        document.documentElement.style.backgroundColor = canvas[dark ? 1 : 0];
+        document.documentElement.style.backgroundColor = bg;
       })();
     </script>
     <title>1molchuan code</title>

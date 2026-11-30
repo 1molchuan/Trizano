@@ -135,9 +135,14 @@ fun SignedInApp(app: MolchuanApp, standing: Standing.SignedIn, store: Store) {
         }
     }
     val snackbar = remember { SnackbarHostState() }
-    BackHandler(nav.canGoBack) { nav.back() }
+    var showAppearance by remember { mutableStateOf(false) }
+    BackHandler(nav.canGoBack && !showAppearance) { nav.back() }
+    BackHandler(showAppearance) { showAppearance = false }
 
-    CompositionLocalProvider(LocalSnackbar provides snackbar) {
+    CompositionLocalProvider(
+        LocalSnackbar provides snackbar,
+        LocalOpenAppearance provides { showAppearance = true },
+    ) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             when (val route = nav.current) {
                 Route.Home -> HomeScreen(store, state, standing, nav)
@@ -150,6 +155,7 @@ fun SignedInApp(app: MolchuanApp, standing: Standing.SignedIn, store: Store) {
                 Route.Devices -> DevicesScreen(account, standing, nav)
                 Route.Usage -> UsageScreen(standing.hub, nav)
             }
+            AppearanceSheet(visible = showAppearance, onDismiss = { showAppearance = false })
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding())
         }
     }
@@ -193,6 +199,14 @@ private fun HomeScreen(store: Store, state: AppState, standing: Standing.SignedI
                         )
                     }
                 }
+                val openAppearance = LocalOpenAppearance.current
+                PillChip(
+                    label = "外观",
+                    onClick = openAppearance,
+                    leading = { Dot(MaterialTheme.colorScheme.primary, 8.dp) },
+                    containerColor = extra.raised,
+                    borderColor = extra.ring,
+                )
                 PillChip(
                     label = "用量",
                     onClick = { nav.push(Route.Usage) },
@@ -375,20 +389,30 @@ fun SessionDrawer(
                 }
 
                 GroupDivider(0.dp)
+                val openAppearance = LocalOpenAppearance.current
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     PillChip(
-                        label = "用量统计",
+                        label = "外观",
+                        onClick = {
+                            onDismiss()
+                            openAppearance()
+                        },
+                        leading = { Dot(MaterialTheme.colorScheme.primary, 8.dp) },
+                    )
+                    PillChip(
+                        label = "用量",
                         onClick = {
                             onDismiss()
                             onOpenUsage()
                         },
                     )
+                    Spacer(Modifier.weight(1f))
                     PillChip(
                         label = "新建会话",
                         onClick = {

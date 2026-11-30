@@ -636,7 +636,7 @@ private fun Diff(diff: String) {
                 line.startsWith("-") && !line.startsWith("---") -> extra.diffRemove
                 else -> Color.Transparent
             }
-            Text(line, Modifier.background(bg), style = Mono)
+            Text(line, Modifier.background(bg), style = Mono, color = MaterialTheme.colorScheme.onSurface)
         }
     }
 }

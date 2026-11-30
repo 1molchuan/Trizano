@@ -17,6 +17,7 @@ import top.onemolchuan.code.auth.DeviceKey
 import top.onemolchuan.code.auth.SecureStore
 import top.onemolchuan.code.auth.Standing
 import top.onemolchuan.code.state.Store
+import top.onemolchuan.code.ui.AppearanceStore
 
 class MolchuanApp : Application() {
     /** The activity on screen, which the fingerprint prompt needs. */
@@ -33,6 +34,8 @@ class MolchuanApp : Application() {
     }
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + uncaughtHandler)
+
+    val appearance by lazy { AppearanceStore(this) }
 
     val account by lazy { Account(SecureStore(this), DeviceKey { activity }) }
 

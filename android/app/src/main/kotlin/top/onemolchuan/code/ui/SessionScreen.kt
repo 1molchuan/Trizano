@@ -546,10 +546,11 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                 elapsedSec = elapsedSec,
             )
 
+            val hasCustomAccent = LocalAppearanceConfig.current.customAccentHex != null
             Composer(
                 placeholder = if (running) "发送将排队 · 长按发送立即插话" else "输入 / 调用命令或 Skill…",
                 running = running,
-                accentColor = if (isClaude) extra.clayEmphasized else MaterialTheme.colorScheme.primary,
+                accentColor = if (isClaude && !hasCustomAccent) extra.clayEmphasized else MaterialTheme.colorScheme.primary,
                 allowQueueWhileRunning = true,
                 commands = slashMenuItems,
                 hub = hub,
@@ -1140,8 +1141,20 @@ private fun SessionMenuSheet(
                 }
 
                 // Group 3: Display & Session Lifecycle (exact ccd-android layout!)
-                SectionHeading("会话操作")
+                val openAppearance = LocalOpenAppearance.current
+                SectionHeading("显示与会话操作")
                 SurfaceGroup {
+                    GroupRow(
+                        title = "外观与系统颜色",
+                        note = "自由调整背景底色、纯黑模式与系统强调色",
+                        leading = { Dot(MaterialTheme.colorScheme.primary, 10.dp) },
+                        chevron = true,
+                        onClick = {
+                            onDismiss()
+                            openAppearance()
+                        },
+                    )
+                    GroupDivider(50.dp)
                     GroupRow(
                         title = "显示思考过程",
                         note = "展开或隐藏智能体的推理折叠块",
@@ -1707,7 +1720,7 @@ fun Composer(
                         }
                     } else {
                         val bg = if (canSubmit) accentColor else extra.chip
-                        val fg = if (canSubmit) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                        val fg = if (canSubmit) contrastForeground(accentColor) else MaterialTheme.colorScheme.onSurfaceVariant
                         Box(
                             Modifier
                                 .size(38.dp)

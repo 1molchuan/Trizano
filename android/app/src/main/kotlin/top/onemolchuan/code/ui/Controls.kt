@@ -48,11 +48,13 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -150,12 +152,14 @@ fun SurfaceGroup(
     color: Color = LocalExtra.current.raised,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(
-        modifier
-            .fillMaxWidth()
-            .raisedSurface(CardShape, lift = 3.dp, color = color),
-        content = content,
-    )
+    CompositionLocalProvider(LocalContentColor provides contrastForeground(color)) {
+        Column(
+            modifier
+                .fillMaxWidth()
+                .raisedSurface(CardShape, lift = 3.dp, color = color),
+            content = content,
+        )
+    }
 }
 
 /** Hairline divider inside a [SurfaceGroup]. */
@@ -561,8 +565,11 @@ fun FloatingSheet(
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 14.dp)
                         .padding(bottom = 16.dp),
-                    content = content,
-                )
+                ) {
+                    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                        content()
+                    }
+                }
             }
         }
     }

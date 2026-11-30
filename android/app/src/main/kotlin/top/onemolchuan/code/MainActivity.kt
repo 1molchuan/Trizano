@@ -8,11 +8,10 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -24,6 +23,7 @@ import top.onemolchuan.code.ui.LockedScreen
 import top.onemolchuan.code.ui.MolchuanTheme
 import top.onemolchuan.code.ui.SetupScreen
 import top.onemolchuan.code.ui.SignedInApp
+import top.onemolchuan.code.ui.resolveTheme
 
 class MainActivity : FragmentActivity() {
     private val app get() = application as MolchuanApp
@@ -34,14 +34,19 @@ class MainActivity : FragmentActivity() {
         app.activity = this
         opened(intent)
         setContent {
-            // The activity handles theme changes itself, so the system bars follow the theme here.
-            val dark = isSystemInDarkTheme()
+            val appearance by app.appearance.config.collectAsStateWithLifecycle()
+            val systemDark = isSystemInDarkTheme()
+            val dark = resolveTheme(appearance, systemDark).isDark
             LaunchedEffect(dark) {
                 val style = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
                 enableEdgeToEdge(style, style)
             }
-            MolchuanTheme {
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            MolchuanTheme(config = appearance, store = app.appearance) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background,
+                    contentColor = MaterialTheme.colorScheme.onBackground,
+                ) {
                     val standing by app.account.standing.collectAsStateWithLifecycle()
                     val store by app.store.collectAsStateWithLifecycle()
                     when (val s = standing) {

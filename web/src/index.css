@@ -587,6 +587,254 @@ html.dark[data-theme="claude-code"] {
   --scrollbar-thumb: #e0e0e059;
 }
 
+/* Pure OLED black & pure white high-contrast variant. */
+html[data-theme="oled"] {
+  --background: #ffffff;
+  --sidebar: #f5f5f7;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --message-surface: #eceef3;
+  --message-foreground: #09090b;
+  --code-background: #f5f5f7;
+  --code-background-raised: #eceef3;
+  --foreground: #09090b;
+  --text-secondary: #3f3f46;
+  --muted-foreground: #71717a;
+  --primary: #09090b;
+  --primary-hover: #27272a;
+  --primary-foreground: #ffffff;
+  --ring: #2563eb;
+  --clay: #2563eb;
+  --clay-emphasized: #1d4ed8;
+  --message-action: #1d4ed8;
+  --message-action-hover: #2563eb;
+  --message-action-foreground: #ffffff;
+}
+
+html.dark[data-theme="oled"] {
+  color-scheme: dark;
+  --ring-outer: 0px;
+  --ring-inner: 1px;
+  --background: #000000;
+  --sidebar: #070709;
+  --card: #0e1014;
+  --popover: #14171d;
+  --message-surface: #182338;
+  --message-foreground: #ffffff;
+  --code-background: #0a0b0e;
+  --code-background-raised: #12141a;
+  --inline-code: #ffffff1a;
+  --foreground: #ffffff;
+  --card-foreground: #ffffff;
+  --popover-foreground: #ffffff;
+  --code-foreground: #ffffff;
+  --sidebar-foreground: #ffffff;
+  --text-secondary: #d4d8e2;
+  --muted-foreground: #9ca3b5;
+  --placeholder: #7a8194;
+  --primary: #ffffff;
+  --primary-hover: #e4e7ef;
+  --primary-foreground: #000000;
+  --secondary: #16181f;
+  --muted: #14161c;
+  --accent: #ffffff14;
+  --accent-selected: #ffffff24;
+  --border: #ffffff1c;
+  --border-line: #ffffff20;
+  --border-strong: #ffffff3c;
+  --input: #ffffff26;
+  --ring: #60a5fa;
+  --clay: #60a5fa;
+  --clay-emphasized: #3b82f6;
+  --clay-foreground: #93c5fd;
+  --message-action: #3b82f6;
+  --message-action-hover: #60a5fa;
+  --message-action-foreground: #ffffff;
+  --sidebar-selected: #ffffff18;
+  --sidebar-border: #ffffff16;
+}
+
+/* T3code-inspired Ocean, Grove, Iris, and Ember system palettes. */
+html[data-theme="ocean"] {
+  --background: #f5f9ff;
+  --sidebar: #eaf2fd;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --message-surface: #dcebff;
+  --message-foreground: #0c1b33;
+  --foreground: #0c1b33;
+  --text-secondary: #334e70;
+  --muted-foreground: #5f7899;
+  --ring: #0284c7;
+  --clay: #0ea5e9;
+  --clay-emphasized: #0284c7;
+  --message-action: #0284c7;
+  --message-action-hover: #0ea5e9;
+  --message-action-foreground: #ffffff;
+}
+
+html.dark[data-theme="ocean"] {
+  color-scheme: dark;
+  --ring-outer: 0px;
+  --ring-inner: 1px;
+  --background: #0b1220;
+  --sidebar: #070d18;
+  --card: #121c30;
+  --popover: #17233b;
+  --message-surface: #143252;
+  --message-foreground: #ffffff;
+  --code-background: #080e1a;
+  --code-background-raised: #10192b;
+  --foreground: #ffffff;
+  --text-secondary: #c2d4ec;
+  --muted-foreground: #8aa4c7;
+  --border: #ffffff18;
+  --border-line: #ffffff1c;
+  --input: #ffffff24;
+  --ring: #38bdf8;
+  --clay: #38bdf8;
+  --clay-emphasized: #0ea5e9;
+  --clay-foreground: #7dd3fc;
+  --message-action: #0ea5e9;
+  --message-action-hover: #38bdf8;
+  --message-action-foreground: #ffffff;
+}
+
+html[data-theme="grove"] {
+  --background: #f4f9f6;
+  --sidebar: #e9f3ed;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --message-surface: #d9f2e4;
+  --message-foreground: #0c261b;
+  --foreground: #0c261b;
+  --text-secondary: #335847;
+  --muted-foreground: #5b7c6d;
+  --ring: #059669;
+  --clay: #10b981;
+  --clay-emphasized: #059669;
+  --message-action: #059669;
+  --message-action-hover: #10b981;
+  --message-action-foreground: #ffffff;
+}
+
+html.dark[data-theme="grove"] {
+  color-scheme: dark;
+  --ring-outer: 0px;
+  --ring-inner: 1px;
+  --background: #0d1612;
+  --sidebar: #08100d;
+  --card: #13211b;
+  --popover: #182922;
+  --message-surface: #143628;
+  --message-foreground: #ffffff;
+  --code-background: #09110e;
+  --code-background-raised: #111d18;
+  --foreground: #ffffff;
+  --text-secondary: #c0dbd0;
+  --muted-foreground: #84a89a;
+  --border: #ffffff18;
+  --border-line: #ffffff1c;
+  --input: #ffffff24;
+  --ring: #34d399;
+  --clay: #34d399;
+  --clay-emphasized: #10b981;
+  --clay-foreground: #6ee7b7;
+  --message-action: #10b981;
+  --message-action-hover: #34d399;
+  --message-action-foreground: #052e1e;
+}
+
+html[data-theme="iris"] {
+  --background: #f7f5fc;
+  --sidebar: #efeaf9;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --message-surface: #e8dfff;
+  --message-foreground: #1b1330;
+  --foreground: #1b1330;
+  --text-secondary: #483b69;
+  --muted-foreground: #746894;
+  --ring: #7c3aed;
+  --clay: #8b5cf6;
+  --clay-emphasized: #7c3aed;
+  --message-action: #7c3aed;
+  --message-action-hover: #8b5cf6;
+  --message-action-foreground: #ffffff;
+}
+
+html.dark[data-theme="iris"] {
+  color-scheme: dark;
+  --ring-outer: 0px;
+  --ring-inner: 1px;
+  --background: #13101d;
+  --sidebar: #0d0a15;
+  --card: #1b1729;
+  --popover: #221d33;
+  --message-surface: #2d214f;
+  --message-foreground: #ffffff;
+  --code-background: #0e0b16;
+  --code-background-raised: #171324;
+  --foreground: #ffffff;
+  --text-secondary: #cec6e3;
+  --muted-foreground: #9a8fb8;
+  --border: #ffffff18;
+  --border-line: #ffffff1c;
+  --input: #ffffff24;
+  --ring: #a78bfa;
+  --clay: #a78bfa;
+  --clay-emphasized: #8b5cf6;
+  --clay-foreground: #c4b5fd;
+  --message-action: #8b5cf6;
+  --message-action-hover: #a78bfa;
+  --message-action-foreground: #ffffff;
+}
+
+html[data-theme="ember"] {
+  --background: #fdf7f3;
+  --sidebar: #f6ebe3;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --message-surface: #fde4d4;
+  --message-foreground: #29150c;
+  --foreground: #29150c;
+  --text-secondary: #5c3a2a;
+  --muted-foreground: #8a6452;
+  --ring: #ea580c;
+  --clay: #f97316;
+  --clay-emphasized: #ea580c;
+  --message-action: #ea580c;
+  --message-action-hover: #f97316;
+  --message-action-foreground: #ffffff;
+}
+
+html.dark[data-theme="ember"] {
+  color-scheme: dark;
+  --ring-outer: 0px;
+  --ring-inner: 1px;
+  --background: #18110e;
+  --sidebar: #110c09;
+  --card: #221814;
+  --popover: #2a1e19;
+  --message-surface: #3f2214;
+  --message-foreground: #ffffff;
+  --code-background: #120d0a;
+  --code-background-raised: #1d1511;
+  --foreground: #ffffff;
+  --text-secondary: #dfcabf;
+  --muted-foreground: #ad9082;
+  --border: #ffffff18;
+  --border-line: #ffffff1c;
+  --input: #ffffff24;
+  --ring: #fb923c;
+  --clay: #fb923c;
+  --clay-emphasized: #f97316;
+  --clay-foreground: #fdba74;
+  --message-action: #ea580c;
+  --message-action-hover: #f97316;
+  --message-action-foreground: #ffffff;
+}
+
 body {
   font-family: var(--font-sans);
   font-size: 14px;

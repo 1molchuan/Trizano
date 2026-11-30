@@ -34,6 +34,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mikepenz.markdown.m3.Markdown
+import com.mikepenz.markdown.m3.markdownColor
 import kotlinx.coroutines.delay
 import kotlin.math.ceil
 
@@ -235,10 +236,18 @@ private fun parseTableRow(row: String): List<String> {
 @Composable
 private fun RichMarkdown(text: String) {
     val segments = remember(text) { splitMarkdownSegments(text) }
+    val cs = MaterialTheme.colorScheme
+    val extra = LocalExtra.current
+    val mdColors = markdownColor(
+        text = cs.onBackground,
+        codeBackground = cs.surfaceContainer,
+        inlineCodeBackground = extra.chip,
+        dividerColor = cs.outlineVariant,
+    )
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (seg in segments) {
             when (seg) {
-                is MdSegment.Prose -> Markdown(seg.text, modifier = Modifier.fillMaxWidth())
+                is MdSegment.Prose -> Markdown(seg.text, colors = mdColors, modifier = Modifier.fillMaxWidth())
                 is MdSegment.Code -> CodeBlockCard(language = seg.language, code = seg.code)
                 is MdSegment.Table -> MarkdownTableCard(headers = seg.headers, rows = seg.rows)
             }
@@ -342,6 +351,7 @@ private fun MarkdownTableCard(headers: List<String>, rows: List<List<String>>) {
                     modifier = Modifier.widthIn(min = 96.dp, max = 220.dp).padding(horizontal = 10.dp, vertical = 7.dp),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
             }
         }
@@ -357,6 +367,7 @@ private fun MarkdownTableCard(headers: List<String>, rows: List<List<String>>) {
                         text = row.getOrElse(c) { "" },
                         modifier = Modifier.widthIn(min = 96.dp, max = 220.dp).padding(horizontal = 10.dp, vertical = 7.dp),
                         style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
             }

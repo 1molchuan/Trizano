@@ -94,7 +94,8 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
     val snackbar = LocalSnackbar.current
     val extra = LocalExtra.current
     val isClaude = agent != null && isClaudeAgent(agent.id)
-    val accent = if (isClaude) extra.clayEmphasized else MaterialTheme.colorScheme.primary
+    val hasCustomAccent = LocalAppearanceConfig.current.customAccentHex != null
+    val accent = if (isClaude && !hasCustomAccent) extra.clayEmphasized else MaterialTheme.colorScheme.primary
 
     LaunchedEffect(nodeId, chosenWorkspace) {
         val nid = nodeId
