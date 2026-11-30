@@ -1,6 +1,7 @@
 import { FileDiffIcon } from "lucide-react";
 
 import type { Item } from "@molchuan/proto/node/v1/item";
+import type { FileChangeTotals } from "@molchuan/proto/node/v1/session";
 
 import { cn } from "~/lib/utils";
 import { changesOf, sumStats } from "~/lib/workLog";
@@ -12,14 +13,13 @@ export interface SessionChangeSummary {
   latestFile: string;
 }
 
-/** Sums distinct edited files and unified diff +/- counts across a session's timeline items. */
-export function summarizeSessionChanges(items: Item[] | undefined): SessionChangeSummary {
-  if (!items || items.length === 0) return { files: 0, adds: 0, dels: 0, latestFile: "" };
-  const paths = new Set<string>();
-  let adds = 0;
-  let dels = 0;
-  let latestFile = "";
-  for (const it of items) {
+/** Sums distinct edited files and unified diff +/- counts across a session's timeline items, and the earlier ones not loaded. */
+export function summarizeSessionChanges(items: Item[] | undefined, earlier?: FileChangeTotals): SessionChangeSummary {
+  const paths = new Set<string>(earlier?.paths);
+  let adds = earlier?.additions ?? 0;
+  let dels = earlier?.deletions ?? 0;
+  let latestFile = earlier?.paths.at(-1) ?? "";
+  for (const it of items ?? []) {
     if (it.body.case !== "tool") continue;
     const changes = changesOf(it.body.value);
     if (changes.length === 0) continue;
@@ -39,14 +39,16 @@ export function summarizeSessionChanges(items: Item[] | undefined): SessionChang
 /** Floating capsule docked above the composer summarizing live session edits; clicking opens Diff. */
 export function ChangesDock({
   items,
+  earlier,
   running,
   onOpenDiff,
 }: {
   items: Item[] | undefined;
+  earlier: FileChangeTotals | undefined;
   running: boolean;
   onOpenDiff: () => void;
 }) {
-  const summary = summarizeSessionChanges(items);
+  const summary = summarizeSessionChanges(items, earlier);
   if (summary.files === 0) return null;
   const base = summary.latestFile.split(/[/\\]/).findLast(Boolean) ?? summary.latestFile;
 

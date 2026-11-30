@@ -3,7 +3,7 @@
 // the files it produced.
 
 import { CodeXmlIcon } from "lucide-react";
-import { useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, type ReactNode } from "react";
 import { create } from "zustand";
 
 import type { SlashCommand } from "@molchuan/proto/node/v1/agent";
@@ -14,7 +14,9 @@ import { PopoverPopup } from "~/components/ui/popover";
 import { sessionOutputs } from "~/lib/sessionOutputs";
 import { cn } from "~/lib/utils";
 import { panes, wsKey } from "~/state/panes";
-import { timelineKey, useNode } from "~/state/store";
+import { timelineKey, useAppStore, useNode } from "~/state/store";
+import { loadTimeline } from "~/state/sync";
+import { attempt } from "~/state/toast";
 
 import { ContextSection } from "./ContextSection";
 import { EnvironmentSection } from "./EnvironmentSection";
@@ -82,6 +84,11 @@ export function ContextPopover({ composer, ...props }: Props & { composer: () =>
 
 function ContextBody({ nodeId, session, items, commands, onSend }: Props) {
   const root = useNode(nodeId)!.workspaces[session.workspace]!.path;
+  // The session's outputs are those of all its turns.
+  const earlier = useAppStore((s) => s.timelines[timelineKey(nodeId, session.name)]?.earlier ?? 0);
+  useEffect(() => {
+    if (earlier > 0) void attempt("无法加载更早的对话", () => loadTimeline(nodeId, session.name, true));
+  }, [earlier, nodeId, session.name]);
   const at: ContextScope = {
     nodeId,
     session,

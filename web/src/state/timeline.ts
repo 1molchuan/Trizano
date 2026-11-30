@@ -12,7 +12,9 @@ export type TimelineStep = { timeline: SessionTimeline } | "stale" | "gap";
 /**
  * Applies an event that moves a timeline to ev.rev. Events at or below the
  * timeline's rev are already reflected ("stale"); events beyond rev+1 mean
- * some were missed and the timeline must be reloaded ("gap").
+ * some were missed and the timeline must be reloaded ("gap"). Of a timeline
+ * without its earlier turns, an item it lacks that was created before its
+ * first item is one of those turns and stays out.
  */
 export function applyItems(timeline: SessionTimeline, ev: ItemsChanged): TimelineStep {
   const order = position(timeline, ev.rev);
@@ -21,17 +23,17 @@ export function applyItems(timeline: SessionTimeline, ev: ItemsChanged): Timelin
   const items = timeline.items.filter((it) => !removed.has(it.id));
   for (const it of ev.upsert) {
     const i = items.findIndex((existing) => existing.id === it.id);
-    if (i === -1) items.push(it);
-    else items[i] = it;
+    if (i !== -1) items[i] = it;
+    else if (!(timeline.earlier > 0 && compareTime(it.createTime, items[0]?.createTime) < 0)) items.push(it);
   }
-  return { timeline: { rev: ev.rev, items } };
+  return { timeline: { ...timeline, rev: ev.rev, items } };
 }
 
 export function applyDelta(timeline: SessionTimeline, ev: ItemDelta): TimelineStep {
   const order = position(timeline, ev.rev);
   if (order !== "next") return order;
   const items = timeline.items.map((it) => (it.id === ev.item ? appendText(it, ev.text) : it));
-  return { timeline: { rev: ev.rev, items } };
+  return { timeline: { ...timeline, rev: ev.rev, items } };
 }
 
 function position(timeline: SessionTimeline, rev: bigint): "next" | "stale" | "gap" {

@@ -43,6 +43,10 @@ export function Timeline(props: {
   session: Session;
   agent: Agent | undefined;
   items: Item[] | undefined;
+  /** Turns before the items that were not loaded. */
+  earlier: number;
+  /** Loads the earlier turns. */
+  onLoadEarlier: () => void;
   onAnswer: TimelineCtx["onAnswer"];
   onHandoff?: (cutoffTurn?: number) => void;
   onFork?: (cutoffTurn: number) => void;
@@ -59,6 +63,8 @@ export function Timeline(props: {
     nodeId,
     session,
     items,
+    earlier,
+    onLoadEarlier,
     onAnswer,
     onHandoff,
     onFork,
@@ -102,17 +108,18 @@ export function Timeline(props: {
       ),
     [items, session, showReasoning, tasks],
   );
-  const minimapTurns = useMemo(() => (items ? extractMinimapTurns(items) : []), [items]);
+  const minimapTurns = useMemo(() => (items ? extractMinimapTurns(items, earlier) : []), [items, earlier]);
+  // Numbered as the node numbers turns for rewind and fork.
   const turnIndices = useMemo(() => {
     const map = new Map<string, number>();
-    let n = 0;
+    let n = earlier;
     for (const it of items ?? []) {
-      if (it.parentToolId) continue;
+      if (it.parentToolId || (!it.turn && it.body.case === "notice")) continue;
       const tid = it.turn || it.id;
       if (!map.has(tid)) map.set(tid, ++n);
     }
     return map;
-  }, [items]);
+  }, [items, earlier]);
   const runnablePlan = session.plan && session.state !== SessionState.RUNNING ? items?.findLast(isPlan)?.id : undefined;
   const ctx = useMemo(
     () => ({
@@ -157,6 +164,9 @@ export function Timeline(props: {
 
   const scrollKey = `${nodeId}/${session.name}`;
   const restored = useRef(false);
+  // The height and earlier turns the layout last saw, to keep the view in
+  // place when earlier turns load above it.
+  const laidOut = useRef({ height: 0, earlier });
   const scrollRaf = useRef<number | null>(null);
 
   useEffect(
@@ -206,8 +216,10 @@ export function Timeline(props: {
       }
     }
     if (pinned.current) el.scrollTop = el.scrollHeight;
+    else if (earlier < laidOut.current.earlier) el.scrollTop += el.scrollHeight - laidOut.current.height;
+    laidOut.current = { height: el.scrollHeight, earlier };
     measure(el);
-  }, [rows, bottomInset, scrollKey]);
+  }, [rows, bottomInset, scrollKey, earlier]);
 
   if (!rows) {
     return (
@@ -227,6 +239,15 @@ export function Timeline(props: {
         >
           <div className="chat-content flex min-w-0 flex-col pt-6">
             {session.handoff && <HandoffBanner nodeId={nodeId} handoff={session.handoff} />}
+            {earlier > 0 && (
+              <button
+                type="button"
+                onClick={onLoadEarlier}
+                className="mx-auto mb-4 cursor-pointer rounded-full border border-border px-3 py-1 text-muted-foreground text-xs hover:bg-accent hover:text-foreground"
+              >
+                显示更早的 {earlier} 轮对话
+              </button>
+            )}
             <RowList
               rows={rows}
               turnIndices={turnIndices}

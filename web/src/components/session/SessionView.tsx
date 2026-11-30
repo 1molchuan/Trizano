@@ -34,7 +34,7 @@ import { annotationsStore, useScopeAnnotations } from "~/state/annotations";
 import { panes, useLayout, wsKey } from "~/state/panes";
 import { splitSession, useSplitSession } from "~/state/split";
 import { sessionIdOf, timelineKey, useAppStore, useNode, useSession, useTimeline } from "~/state/store";
-import { loadTimeline, putSession } from "~/state/sync";
+import { loadTimeline, openTimeline, putSession } from "~/state/sync";
 import { attempt, toast } from "~/state/toast";
 
 export function SessionView({
@@ -57,6 +57,11 @@ export function SessionView({
   const [composerHeight, setComposerHeight] = useState(0);
   const [handoff, setHandoff] = useState<{ open: boolean; cutoffTurn: number; agentId?: string }>({ open: false, cutoffTurn: 0 });
   const [searchOpen, setSearchOpen] = useState(false);
+  // Search looks through the whole conversation.
+  const earlier = timeline?.earlier ?? 0;
+  useEffect(() => {
+    if (searchOpen && earlier > 0) void attempt("无法加载更早的对话", () => loadTimeline(nodeId, sessionName, true));
+  }, [searchOpen, earlier, nodeId, sessionName]);
   const [highlightedItemId, setHighlightedItemId] = useState<string>();
   const [scrollTarget, setScrollTarget] = useState<{ itemId: string; nonce: number }>();
   const [main, setMain] = useState<HTMLDivElement | null>(null);
@@ -99,7 +104,7 @@ export function SessionView({
   });
 
   useEffect(() => {
-    if (live && node) void attempt("无法打开会话", () => loadTimeline(nodeId, sessionName));
+    if (live && node) void attempt("无法打开会话", () => openTimeline(nodeId, sessionName));
   }, [live, nodeId, sessionName, node !== undefined]);
 
   // What is on screen counts as seen, including what arrives while it stays open.
@@ -280,6 +285,8 @@ export function SessionView({
               session={session}
               agent={agent}
               items={timeline?.items}
+              earlier={earlier}
+              onLoadEarlier={() => void attempt("无法加载更早的对话", () => loadTimeline(nodeId, sessionName, true))}
               onAnswer={onAnswer}
               onHandoff={(cutoffTurn = 0) => openHandoff(cutoffTurn)}
               onFork={(cutoffTurn) => void handleFork(cutoffTurn)}

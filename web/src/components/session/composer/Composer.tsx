@@ -27,7 +27,7 @@ import { attachmentUrl, isImageMime, transferFiles, uploadAttachment, type Uploa
 import { cn, isComposing } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { panes, wsKey } from "~/state/panes";
-import { timelineKey, useCommands, useNode } from "~/state/store";
+import { timelineKey, useAppStore, useCommands, useNode } from "~/state/store";
 import { putSession } from "~/state/sync";
 import { attempt, toast } from "~/state/toast";
 
@@ -686,6 +686,7 @@ export function SessionComposer({
   const commands = useMemo(() => mergeSkillCommands(baseCommands, skills), [baseCommands, skills]);
   const api = nodeApi(nodeId).sessions;
   const scope = timelineKey(nodeId, session.name);
+  const earlierChanges = useAppStore((s) => s.timelines[scope]?.earlierChanges);
   const serverQueue = session.queuedMessages ?? [];
   const queuedItems = useMemo<QueuedMessage[]>(
     () =>
@@ -751,6 +752,7 @@ export function SessionComposer({
         <>
           <ChangesDock
             items={items}
+            earlier={earlierChanges}
             running={running}
             onOpenDiff={() => {
               panes.setDiffScope(wsKey(nodeId, session.workspace), "session");

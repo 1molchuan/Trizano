@@ -23,7 +23,8 @@ function snippetOf(text: string, maxChars = 72): string {
 }
 
 /** Extracts chronological turns from timeline items for the left floating minimap rail. */
-export function extractMinimapTurns(items: Item[]): MinimapTurn[] {
+/** The turns of the items, numbered on from the earlier turns not among them. */
+export function extractMinimapTurns(items: Item[], earlier = 0): MinimapTurn[] {
   const byTurn = new Map<string, MinimapTurn>();
   const order: MinimapTurn[] = [];
   for (const it of items) {
@@ -33,7 +34,7 @@ export function extractMinimapTurns(items: Item[]): MinimapTurn[] {
     let entry = byTurn.get(tid);
     if (!entry) {
       entry = {
-        index: order.length + 1,
+        index: earlier + order.length + 1,
         turnId: tid,
         anchorItemId: it.id,
         userSnippet: "",

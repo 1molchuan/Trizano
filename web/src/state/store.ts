@@ -6,7 +6,7 @@ import type { Pairing } from "@molchuan/proto/hub/v1/auth";
 import type { Node } from "@molchuan/proto/hub/v1/node";
 import type { Agent, SlashCommand } from "@molchuan/proto/node/v1/agent";
 import type { Item } from "@molchuan/proto/node/v1/item";
-import type { Session, Task } from "@molchuan/proto/node/v1/session";
+import type { FileChangeTotals, Session, Task } from "@molchuan/proto/node/v1/session";
 import type { NodeSettings } from "@molchuan/proto/node/v1/system";
 import type { Terminal } from "@molchuan/proto/node/v1/terminal";
 import type { Workspace } from "@molchuan/proto/node/v1/workspace";
@@ -27,6 +27,10 @@ export interface NodeData {
 export interface SessionTimeline {
   rev: bigint;
   items: Item[];
+  /** Turns before the items that were not loaded; the items start at turn earlier + 1. */
+  earlier: number;
+  /** The file changes of the items not loaded, summed. */
+  earlierChanges?: FileChangeTotals;
 }
 
 export type StreamState = "connecting" | "live" | "reconnecting";
@@ -134,10 +138,16 @@ export function timelineShown(key: string): boolean {
   return shown.has(key);
 }
 
-/** The timeline of a session the calling view shows. */
+/** The sessions of a node whose timelines views show. */
+export function shownSessions(nodeId: string): string[] {
+  const prefix = `${nodeId}/`;
+  return [...shown.keys()].filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length));
+}
+
+/** The timeline of a session the calling view shows; none for "". */
 export function useTimeline(nodeId: string, sessionName: string): SessionTimeline | undefined {
   const key = timelineKey(nodeId, sessionName);
-  useEffect(() => showTimeline(key), [key]);
+  useEffect(() => (sessionName ? showTimeline(key) : undefined), [key]);
   return useAppStore((s) => s.timelines[key]);
 }
 

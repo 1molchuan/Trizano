@@ -12,7 +12,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { cn, isComposing } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { sessionIdOf, useSession, useTimeline } from "~/state/store";
-import { loadTimeline, putSession } from "~/state/sync";
+import { openTimeline, putSession } from "~/state/sync";
 import { attempt } from "~/state/toast";
 
 const sideSessionMap = new Map<string, string>();
@@ -38,7 +38,7 @@ export function SideChatPane({ scope, nodeId, session, workspace }: PaneProps) {
   const running = sideSession?.state === SessionState.RUNNING;
 
   useEffect(() => {
-    if (sideName) void loadTimeline(nodeId, sideName);
+    if (sideName) void openTimeline(nodeId, sideName);
   }, [nodeId, sideName]);
 
   useEffect(() => {

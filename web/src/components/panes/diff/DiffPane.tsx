@@ -58,6 +58,7 @@ import { nodeApi } from "~/rpc/client";
 import { annotationsStore } from "~/state/annotations";
 import { panes, useDiffScope, wsKey, type DiffScope } from "~/state/panes";
 import { useNode, useTimeline } from "~/state/store";
+import { loadTimeline } from "~/state/sync";
 import { attempt, toast } from "~/state/toast";
 
 /** Below this width side by side would leave too little of each line. */
@@ -469,7 +470,13 @@ function useDiff(
   status: GitStatus | undefined,
   tick: number,
 ): Result | undefined {
-  const items = useTimeline(nodeId, sessionName)?.items;
+  const timeline = useTimeline(nodeId, sessionName);
+  const items = timeline?.items;
+  // The session's own changes are those of all its turns.
+  const earlier = timeline?.earlier ?? 0;
+  useEffect(() => {
+    if (scope === "session" && earlier > 0) void attempt("无法加载更早的对话", () => loadTimeline(nodeId, sessionName, true));
+  }, [scope, earlier, nodeId, sessionName]);
   const ignoreWhitespace = useSetting("diffIgnoreWhitespace");
   const own = useMemo(
     () => (scope === "session" && items ? { files: parsePatch(sessionPatch(items)), truncated: false } : undefined),

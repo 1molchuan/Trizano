@@ -8,7 +8,7 @@ import { ItemSchema } from "@molchuan/proto/node/v1/item";
 import { GetSessionViewResponseSchema, SessionSchema, TaskSchema, TaskState } from "@molchuan/proto/node/v1/session";
 
 import { showTimeline, useAppStore, type NodeData } from "./store";
-import { loadTimeline, runSync } from "./sync";
+import { loadTimeline, openTimeline, runSync } from "./sync";
 
 const rpc = vi.hoisted(() => {
   let answer: (view: unknown) => void = () => {};
@@ -17,6 +17,8 @@ const rpc = vi.hoisted(() => {
     answer: (view: unknown) => answer(view),
     events: [] as unknown[],
     viewed: [] as string[],
+    lastTurns: [] as number[],
+    sessions: [] as unknown[],
   };
 });
 
@@ -33,11 +35,12 @@ vi.mock("~/rpc/client", () => ({
     agents: { listAgents: async () => ({ agents: [] }) },
     workspaces: { listWorkspaces: async () => ({ workspaces: [] }) },
     sessions: {
-      getSessionView: ({ name }: { name: string }) => {
+      getSessionView: ({ name, lastTurns }: { name: string; lastTurns: number }) => {
         rpc.viewed.push(name);
+        rpc.lastTurns.push(lastTurns);
         return rpc.view;
       },
-      listSessions: async () => ({ sessions: [] }),
+      listSessions: async () => ({ sessions: rpc.sessions }),
       listTasks: async () => ({ tasks: [] }),
     },
     terminals: { listTerminals: async () => ({ terminals: [] }) },
@@ -128,24 +131,79 @@ describe("applyNodeEvent", () => {
 });
 
 describe("reloadNode", () => {
-  it("loads the timelines views show again and drops the others", async () => {
+  it("loads the timelines views show of the node's sessions again and drops the others", async () => {
     const shownName = "sessions/shown";
     const hiddenName = "sessions/hidden";
     useAppStore.setState({
       nodes: { n1: nodeData() },
-      timelines: { [`n1/${shownName}`]: { rev: 1n, items: [] }, [`n1/${hiddenName}`]: { rev: 1n, items: [] } },
+      timelines: { [`n1/${shownName}`]: { rev: 1n, items: [], earlier: 0 }, [`n1/${hiddenName}`]: { rev: 1n, items: [], earlier: 0 } },
       commands: { [`n1/${hiddenName}`]: [] },
     });
     const unshow = showTimeline(`n1/${shownName}`);
+    const unshowGone = showTimeline("n1/sessions/gone");
+    rpc.sessions = [create(SessionSchema, { name: shownName }), create(SessionSchema, { name: hiddenName })];
     rpc.viewed = [];
     rpc.view = Promise.resolve(create(GetSessionViewResponseSchema, { session: create(SessionSchema, { name: shownName, rev: 5n }) }));
 
     await stream(nodeEvent(1n, { case: "hello", value: { resumed: false } }));
     unshow();
+    unshowGone();
 
     expect(rpc.viewed).toEqual([shownName]);
     expect(Object.keys(useAppStore.getState().timelines)).toEqual([`n1/${shownName}`]);
     expect(useAppStore.getState().timelines[`n1/${shownName}`]!.rev).toBe(5n);
     expect(useAppStore.getState().commands[`n1/${hiddenName}`]).toBeUndefined();
+  });
+});
+
+describe("loadTimeline's turns", () => {
+  it("are the last ones for a timeline the store lacks or holds them of, all when asked or held", async () => {
+    const whole = "sessions/whole";
+    const tail = "sessions/tail";
+    useAppStore.setState({
+      nodes: { n1: nodeData() },
+      timelines: { [`n1/${whole}`]: { rev: 1n, items: [], earlier: 0 }, [`n1/${tail}`]: { rev: 1n, items: [], earlier: 3 } },
+    });
+    rpc.lastTurns = [];
+    rpc.view = Promise.resolve(create(GetSessionViewResponseSchema, { session: create(SessionSchema, { name, rev: 1n }) }));
+    await openTimeline("n1", name);
+    await loadTimeline("n1", whole);
+    await loadTimeline("n1", tail);
+    await loadTimeline("n1", tail, true);
+    expect(rpc.lastTurns).toEqual([2, 0, 2, 0]);
+  });
+});
+
+describe("openTimeline", () => {
+  it("fetches only a timeline the store lacks", async () => {
+    const held = "sessions/held";
+    useAppStore.setState({ nodes: { n1: nodeData() }, timelines: { [`n1/${held}`]: { rev: 1n, items: [], earlier: 0 } } });
+    rpc.viewed = [];
+    rpc.view = Promise.resolve(create(GetSessionViewResponseSchema, { session: create(SessionSchema, { name, rev: 1n }) }));
+    await openTimeline("n1", held);
+    await openTimeline("n1", name);
+    expect(rpc.viewed).toEqual([name]);
+  });
+});
+
+describe("a node that resumes", () => {
+  it("loads the timelines views show that failed to load meanwhile", async () => {
+    const missing = "sessions/missing";
+    const held = "sessions/held";
+    const node = nodeData();
+    node.sessions = {
+      [missing]: create(SessionSchema, { name: missing }),
+      [held]: create(SessionSchema, { name: held }),
+    };
+    useAppStore.setState({ nodes: { n1: node }, timelines: { [`n1/${held}`]: { rev: 1n, items: [], earlier: 0 } } });
+    const unshow = [showTimeline(`n1/${missing}`), showTimeline(`n1/${held}`), showTimeline("n1/sessions/gone")];
+    rpc.viewed = [];
+    rpc.view = Promise.resolve(create(GetSessionViewResponseSchema, { session: create(SessionSchema, { name: missing, rev: 4n }) }));
+
+    await stream(nodeEvent(1n, { case: "hello", value: { resumed: true } }));
+    await vi.waitFor(() => expect(useAppStore.getState().timelines[`n1/${missing}`]?.rev).toBe(4n));
+    for (const f of unshow) f();
+
+    expect(rpc.viewed).toEqual([missing]);
   });
 });

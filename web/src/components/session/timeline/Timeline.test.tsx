@@ -42,6 +42,8 @@ const render = (state: SessionState, items: ReturnType<typeof item>[], plan = fa
       agent={undefined}
       items={items}
       onAnswer={async () => true}
+      earlier={0}
+      onLoadEarlier={() => undefined}
       bottomInset={120}
     />,
   );
@@ -184,6 +186,8 @@ describe("Timeline", () => {
         ]}
         onAnswer={async () => true}
         onHandoff={() => undefined}
+        earlier={0}
+        onLoadEarlier={() => undefined}
         bottomInset={120}
       />,
     );
@@ -194,6 +198,28 @@ describe("Timeline", () => {
     expect(html).toContain("tests passed");
     expect(html).toContain("打开会话");
     expect(html).toContain("从第 1 轮交接上下文");
+  });
+
+  it("numbers turns on from the earlier turns it lacks, past notices outside turns", () => {
+    const html = renderToStaticMarkup(
+      <Timeline
+        nodeId="n1"
+        session={create(SessionSchema, { name: "sessions/s3", state: SessionState.IDLE })}
+        agent={undefined}
+        items={[
+          create(ItemSchema, { id: "restart", createTime: timestampFromMs(Date.UTC(2026, 10, 29, 8, 0, 0)), body: { case: "notice", value: { text: "节点重启，上一轮对话已中断" } } }),
+          item("t4", { case: "user", value: { text: "继续" } }),
+          item("t4", { case: "turnEnd", value: { outcome: TurnOutcome.COMPLETED, duration: durationFromMs(1_000) } }),
+        ]}
+        earlier={3}
+        onLoadEarlier={() => undefined}
+        onAnswer={async () => true}
+        onHandoff={() => undefined}
+        bottomInset={120}
+      />,
+    );
+    expect(html).toContain("显示更早的 3 轮对话");
+    expect(html).toContain("从第 4 轮交接上下文");
   });
 
   it("renders native subagent card with live thinking preview and expandable trace without leaking children to top level", () => {

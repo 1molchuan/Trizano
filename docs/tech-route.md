@@ -103,6 +103,7 @@ hub 和 node 都是 Go 写的静态二进制（`CGO_ENABLED=0`）。
 
 - 用系统 `ssh`，自动沿用用户的 `~/.ssh/config`、ProxyJump、ssh-agent、FIDO 密钥。开 ControlMaster 复用连接，ControlPath 放在 hub 的数据目录下。
 - 连接命令是 `ssh <host> ~/.1molchuan/bin/<build>/molchuan-node attach --root ~/.1molchuan/node`。`attach` 把 stdio 桥接到 node 守护进程的 unix socket，守护进程不在就先拉起再桥接。hub 把这个 ssh 子进程的 stdin/stdout 当作 `net.Conn`，在上面跑 h2c。
+- 网络断开时 ssh 的连接可能不关闭，只是不再收发数据；ssh 自己的保活要将近一分钟才放弃。所以 hub 给这条 h2c 连接开了心跳：空闲 10 秒发 ping，5 秒内没有回应或写不出数据就关闭连接，进行中的请求随之失败，hub 重新拨号。连接意外断开后，hub 先结束这台主机的 ControlMaster 再重连，免得新的 ssh 又卡在失效的 TCP 连接上。
 - 好处：远端不开端口，也不要求 sshd 允许端口转发。这是 orca 的 "stdio bridge" 思路，但由同一个 Go 二进制完成，不依赖远端有 Node。
 - Mac mini 本机的 node 直接连 unix socket，代码路径和远端一致，只换一个 `Dialer`。
 
@@ -197,7 +198,7 @@ hub 自己的服务（`molchuan.hub.v1`）：
 
 - **WorkspaceService**：`ListWorkspaces`、`CreateWorkspace`（已有目录）、`UpdateWorkspace`、`DeleteWorkspace`、`BrowseDirectory`
 - **SessionService**：
-  - 基本：`ListSessions`、`CreateSession`、`GetSessionView`、`SendMessage`（立即发送、排队或插话）、`Interrupt`、`AnswerPrompt`（批准、提问和计划卡片的回应）、`UpdateSession`（标题、模型、模式、选项、置顶、归档）、`DeleteSession`
+  - 基本：`ListSessions`、`CreateSession`、`GetSessionView`（可以只取最后几轮，并告知前面省略了几轮）、`SendMessage`（立即发送、排队或插话）、`Interrupt`、`AnswerPrompt`（批准、提问和计划卡片的回应）、`UpdateSession`（标题、模型、模式、选项、置顶、归档）、`DeleteSession`
   - 排队消息：`UpdateQueuedMessage`、`DeleteQueuedMessage`
   - 后台任务：`ListTasks`、`StopTask`、`GetTaskOutput`
   - 历史：`ForkSession`、`RewindSession`、`DiscoverNativeSessions`、`ImportNativeSession`
@@ -223,7 +224,8 @@ hub 自己的服务（`molchuan.hub.v1`）：
   - 命令面板和可自定义的快捷键
   - 设置：常规、外观、对话、新会话、智能体、机器、工作区、终端、Diff、编辑器、快捷键、设备、归档、关于
 - **视觉**：沿用 t3code 的 `index.css` token 结构、布局变量（topbar 高度、`--chat-content-max-width`）和组件密度。t3code 的 `TRADEMARK.md`（2026-11-23）主张名称、logo 和 visual trade dress，所以要换品牌名、logo、主色，字体也自选，不照抄 T3 标识（现状见 D9）。
-- **状态同步**：全局只有一条 `EventService.Watch` 流，所有视图从 store 派生。store 每次变化都会立即通知普通订阅者（如通知），而 React 视图每个任务只收到一次通知，一批事件只渲染一次。断线后带 `since` 重连；`resync` 时只重拉正在显示的时间线，其他打开过的时间线直接丢掉，等再次显示时加载。
+- **状态同步**：全局只有一条 `EventService.Watch` 流，所有视图从 store 派生。store 每次变化都会立即通知普通订阅者（如通知），而 React 视图每个任务只收到一次通知，一批事件只渲染一次。断线后带 `since` 重连；`resync` 时只重拉正在显示的时间线，其他打开过的时间线直接丢掉，等再次显示时加载。节点断线又续上后，补拉正在显示却没加载成功的时间线。
+- **时间线加载**：打开会话只拉最后 2 轮，顶部可以显示更早的轮次；时间线搜索、上下文里的产出文件和 Diff 的“本会话”范围需要全部轮次，用到时补拉；输入框上方的改动汇总用节点随视图返回的省略轮次改动合计（`earlier_changes`），不必补拉。轮次按节点编号，前面省略的轮数作为偏移，回滚、分叉用的轮次编号不受影响。store 里已有的时间线由事件流保持最新，再次打开同一个会话时不重新拉取。
 - **通知**：会话等你回应、一轮完成或出错时，在页面内提示，并按设置发系统通知（浏览器用 Notification API，桌面端走 §4.6 的原生通知）。
 
 ### 4.5 Android（`android/`）
@@ -379,7 +381,7 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
   - 客户端调用 `Watch(since=seq)`；能续上就回放，续不上时第一条 `hello` 的 `resumed` 为 false（即 resync），客户端重拉视图。回放窗口有 1 小时，浏览器或手机休眠这么久回来仍能续上，不必重拉可能很大的时间线。没有事件时 hub 定期发 `heartbeat`，客户端据此判断连接是否已死。
   - `seq` 起点取进程启动时的微秒时间戳（ccd 的做法，hub 和 node 都这样），所以重启后不会被误判为小断档。
 - **任意端操作，全端同步**：消息发送、排队消息、权限应答都以 node 上的状态为准，经事件流广播。一个设备上的批准会让其他设备上的同一张卡片消失。
-- **大负载**：附件和图片不进事件，经节点的 `/attachments`、`/raw`、`/media` 端点另行拉取。长工具输出目前仍完整放在 item 里，按引用拉取还没做。
+- **大负载**：附件和图片不进事件，经节点的 `/attachments`、`/raw`、`/media` 端点另行拉取。长工具输出目前仍完整放在 item 里，按引用拉取还没做；长会话靠只加载最后几轮来减轻首次打开的负担（§4.4）。
 
 ## 8. 授权
 

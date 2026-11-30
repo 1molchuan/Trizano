@@ -7,10 +7,13 @@ import type { Session } from "@molchuan/proto/node/v1/session";
 
 import { hub, nodeApi } from "~/rpc/client";
 
-import { nodeIdOf, timelineKey, timelineShown, useAppStore, type NodeData, type SessionTimeline } from "./store";
+import { nodeIdOf, shownSessions, timelineKey, timelineShown, useAppStore, type NodeData, type SessionTimeline } from "./store";
 import { applyDelta, applyItems, newerSession, type TimelineStep } from "./timeline";
+import { attempt } from "./toast";
 
 const STALL_TIMEOUT_MS = 40_000;
+/** How many of a session's last turns a view loads first; it loads the earlier ones when asked. */
+const TAIL_TURNS = 2;
 const MIN_BACKOFF_MS = 1_000;
 const MAX_BACKOFF_MS = 10_000;
 
@@ -112,9 +115,9 @@ function nodeRemoved(id: string) {
 }
 
 /**
- * Replaces everything known about a node and the timelines views show. The
- * other opened timelines are dropped rather than fetched again, as each may
- * be large: a view that shows one later loads it then.
+ * Replaces everything known about a node and the timelines views show of
+ * the sessions it has. The other opened timelines are dropped rather than
+ * fetched again, as each may be large: a view that shows one later loads it.
  */
 export async function reloadNode(nodeId: string) {
   const api = nodeApi(nodeId);
@@ -150,7 +153,19 @@ export async function reloadNode(nodeId: string) {
     timelines: Object.fromEntries(Object.entries(s.timelines).filter(([k]) => !hidden.has(k))),
     commands: Object.fromEntries(Object.entries(s.commands).filter(([k]) => !hidden.has(k))),
   }));
-  await Promise.all(opened.filter(timelineShown).map((k) => loadTimeline(nodeId, k.slice(prefix.length))));
+  const names = new Set(sessions.sessions.map((x) => x.name));
+  await Promise.all(shownSessions(nodeId).filter((name) => names.has(name)).map((name) => loadTimeline(nodeId, name)));
+}
+
+/**
+ * Loads the timelines views show of a node's sessions that the store lacks,
+ * like one whose loading failed while the node was away.
+ */
+function loadMissing(nodeId: string) {
+  const sessions = useAppStore.getState().nodes[nodeId]?.sessions ?? {};
+  for (const name of shownSessions(nodeId)) {
+    if (sessions[name]) void attempt("无法打开会话", () => openTimeline(nodeId, name));
+  }
 }
 
 /** Asks the node to probe its agents' catalogs again; the answer and later changes land in the store. */
@@ -170,22 +185,32 @@ type Step = (t: SessionTimeline) => TimelineStep;
 const fetching = new Map<string, Step[]>();
 
 /**
- * Fetches a session's whole timeline, which the event stream then keeps
- * current. Events that arrive meanwhile are applied on top of the answer.
+ * Loads a session's timeline for a view unless the store holds it: the
+ * event stream keeps a held timeline current.
  */
-export async function loadTimeline(nodeId: string, sessionName: string) {
+export async function openTimeline(nodeId: string, sessionName: string) {
+  if (!current(timelineKey(nodeId, sessionName))) await loadTimeline(nodeId, sessionName);
+}
+
+/**
+ * Fetches a session's timeline, which the event stream then keeps current:
+ * all of it, or only the last turns. Unless told, it fetches what the store
+ * holds, all when that is all, and the last turns when it holds none. Events
+ * that arrive meanwhile are applied on top of the answer.
+ */
+export async function loadTimeline(nodeId: string, sessionName: string, all = current(timelineKey(nodeId, sessionName))?.earlier === 0) {
   const key = timelineKey(nodeId, sessionName);
   if (fetching.has(key)) return;
   const missed: Step[] = [];
   fetching.set(key, missed);
   const view = await nodeApi(nodeId)
-    .sessions.getSessionView({ name: sessionName })
+    .sessions.getSessionView({ name: sessionName, lastTurns: all ? 0 : TAIL_TURNS })
     .finally(() => fetching.delete(key));
   const session = view.session!;
-  let timeline: SessionTimeline = { rev: session.rev, items: view.items };
+  let timeline: SessionTimeline = { rev: session.rev, items: view.items, earlier: view.earlierTurns, earlierChanges: view.earlierChanges };
   for (const step of missed) {
     const next = step(timeline);
-    if (next === "gap") return loadTimeline(nodeId, sessionName);
+    if (next === "gap") return loadTimeline(nodeId, sessionName, all);
     if (next !== "stale") timeline = next.timeline;
   }
   useAppStore.setState((s) => ({
@@ -206,6 +231,7 @@ async function applyNodeEvent(nodeId: string, ev: NodeEvent) {
   switch (kind.case) {
     case "hello":
       if (!kind.value.resumed) await reloadNode(nodeId);
+      else loadMissing(nodeId);
       return;
     case "workspace":
       updateNode(nodeId, (n) => ({
