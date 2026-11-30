@@ -131,14 +131,14 @@ func aggregateUsage(batches []nodeUsageBatch, custom []pricing.Price) *hubv1.Get
 	byNode := make(map[string]*bucketAcc)
 	byDay := make(map[string]*hubv1.DailyUsage)
 
-	addBucket := func(m map[string]*bucketAcc, key, label string, rec *nodev1.UsageRecord, cost float64) {
+	addBucket := func(m map[string]*bucketAcc, key, label string, rec *nodev1.UsageRecord, inputTokens int64, cost float64) {
 		acc, ok := m[key]
 		if !ok {
 			acc = &bucketAcc{b: &hubv1.UsageBucket{Key: key, Label: label}}
 			m[key] = acc
 		}
 		acc.b.Turns++
-		acc.b.InputTokens += rec.InputTokens
+		acc.b.InputTokens += inputTokens
 		acc.b.OutputTokens += rec.OutputTokens
 		acc.b.CacheReadTokens += rec.CacheReadTokens
 		acc.b.CacheWriteTokens += rec.CacheWriteTokens
@@ -158,20 +158,21 @@ func aggregateUsage(batches []nodeUsageBatch, custom []pricing.Price) *hubv1.Get
 			continue
 		}
 		for _, rec := range batch.records {
+			inputTokens := normalizedRecordInputTokens(rec)
 			cost := rec.CostUsd
 			customApplied := false
 			if len(custom) > 0 {
 				if p, ok := pricing.Lookup(rec.Model, custom); ok && p.Custom {
-					cost = pricing.EstimateUSD(rec.Model, rec.InputTokens, rec.OutputTokens, rec.CacheReadTokens, rec.CacheWriteTokens, custom)
+					cost = pricing.EstimateUSD(rec.Model, inputTokens, rec.OutputTokens, rec.CacheReadTokens, rec.CacheWriteTokens, custom)
 					customApplied = true
 				}
 			}
-			if !customApplied && cost == 0 && (rec.InputTokens > 0 || rec.OutputTokens > 0) {
-				cost = pricing.EstimateUSD(rec.Model, rec.InputTokens, rec.OutputTokens, rec.CacheReadTokens, rec.CacheWriteTokens, custom)
+			if !customApplied && cost == 0 && (inputTokens > 0 || rec.OutputTokens > 0) {
+				cost = pricing.EstimateUSD(rec.Model, inputTokens, rec.OutputTokens, rec.CacheReadTokens, rec.CacheWriteTokens, custom)
 			}
 
 			res.TotalTurns++
-			res.TotalInputTokens += rec.InputTokens
+			res.TotalInputTokens += inputTokens
 			res.TotalOutputTokens += rec.OutputTokens
 			res.TotalCacheReadTokens += rec.CacheReadTokens
 			res.TotalCacheWriteTokens += rec.CacheWriteTokens
@@ -182,10 +183,10 @@ func aggregateUsage(batches []nodeUsageBatch, custom []pricing.Price) *hubv1.Get
 			}
 
 			agentKey := cmp.Or(rec.Agent, "unknown")
-			addBucket(byAgent, agentKey, agentDisplayTitle(agentKey), rec, cost)
+			addBucket(byAgent, agentKey, agentDisplayTitle(agentKey), rec, inputTokens, cost)
 			modelKey := cmp.Or(rec.Model, "default")
-			addBucket(byModel, modelKey, modelKey, rec, cost)
-			addBucket(byNode, batch.nodeID, batch.nodeTitle, rec, cost)
+			addBucket(byModel, modelKey, modelKey, rec, inputTokens, cost)
+			addBucket(byNode, batch.nodeID, batch.nodeTitle, rec, inputTokens, cost)
 
 			if rec.CreateTime != nil {
 				day := rec.CreateTime.AsTime().In(time.Local).Format("2006-01-02")
@@ -195,7 +196,7 @@ func aggregateUsage(batches []nodeUsageBatch, custom []pricing.Price) *hubv1.Get
 					byDay[day] = d
 				}
 				d.Turns++
-				d.InputTokens += rec.InputTokens
+				d.InputTokens += inputTokens
 				d.OutputTokens += rec.OutputTokens
 				d.CacheReadTokens += rec.CacheReadTokens
 				d.CostUsd += cost
@@ -204,7 +205,7 @@ func aggregateUsage(batches []nodeUsageBatch, custom []pricing.Price) *hubv1.Get
 	}
 
 	if res.TotalInputTokens > 0 {
-		res.CacheHitRate = float64(res.TotalCacheReadTokens) / float64(res.TotalInputTokens)
+		res.CacheHitRate = min(float64(res.TotalCacheReadTokens)/float64(res.TotalInputTokens), 1.0)
 	}
 	if totalTPSCount > 0 {
 		res.AvgTokensPerSec = totalTPSSum / float64(totalTPSCount)
@@ -243,6 +244,19 @@ func aggregateUsage(batches []nodeUsageBatch, custom []pricing.Price) *hubv1.Get
 	})
 	res.ByDay = days
 	return res
+}
+
+// normalizedRecordInputTokens ensures inputTokens represents total prompt
+// tokens (uncached + cacheRead + cacheWrite). Historical ACP records persisted
+// before driver-side normalization stored uncached input only, leaving
+// cacheRead + cacheWrite > inputTokens and inflating cache hit rates above 100%.
+func normalizedRecordInputTokens(rec *nodev1.UsageRecord) int64 {
+	in := max(rec.InputTokens, 0)
+	cached := max(rec.CacheReadTokens, 0) + max(rec.CacheWriteTokens, 0)
+	if cached > in {
+		return in + cached
+	}
+	return in
 }
 
 func agentDisplayTitle(id string) string {

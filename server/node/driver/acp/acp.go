@@ -717,14 +717,53 @@ func (c *conn) Send(in driver.Input) error {
 			return
 		}
 		if res.Usage != nil {
-			usage.InputTokens = res.Usage.InputTokens
-			usage.OutputTokens = res.Usage.OutputTokens
-			usage.CacheReadTokens = res.Usage.CachedReadTokens
-			usage.CacheWriteTokens = res.Usage.CachedWriteTokens
+			in, out, cacheRead, cacheWrite := normalizeACPUsage(c.agentID, res.Usage)
+			usage.InputTokens = in
+			usage.OutputTokens = out
+			usage.CacheReadTokens = cacheRead
+			usage.CacheWriteTokens = cacheWrite
 		}
 		c.emit(driver.TurnEnded{Err: stopError(res.StopReason), Usage: usage})
 	})
 	return nil
+}
+
+// normalizeACPUsage converts an ACP promptResult.Usage payload to driver.Usage
+// semantics where inputTokens is total prompt tokens (uncached + cacheRead +
+// cacheWrite). Different ACP agents disagree on whether inputTokens includes
+// cachedReadTokens/cachedWriteTokens (e.g. Antigravity and Anthropic-backed
+// OpenCode report uncached-only inputTokens, whereas Gemini reports inclusive
+// promptTokenCount). When totalTokens is provided we disambiguate via the
+// arithmetic identity; otherwise we fall back to known exclusive agents and
+// the invariant that cached tokens cannot exceed total input.
+func normalizeACPUsage(agentID string, u *promptUsage) (in, out, cacheRead, cacheWrite int64) {
+	in = max(u.InputTokens, 0)
+	out = max(u.OutputTokens, 0)
+	thought := max(u.ThoughtTokens, 0)
+	cacheRead = max(u.CachedReadTokens, 0)
+	cacheWrite = max(u.CachedWriteTokens, 0)
+	tot := max(u.TotalTokens, 0)
+
+	cached := cacheRead + cacheWrite
+	if cached > 0 {
+		if tot > 0 {
+			exclDist := min(abs64(tot-(in+cached+out)), abs64(tot-(in+cached+out+thought)))
+			inclDist := min(abs64(tot-(in+out)), abs64(tot-(in+out+thought)))
+			if exclDist < inclDist || cached > in {
+				in += cached
+			}
+		} else if agentID == "antigravity" || cached > in {
+			in += cached
+		}
+	}
+	return in, out, cacheRead, cacheWrite
+}
+
+func abs64(v int64) int64 {
+	if v < 0 {
+		return -v
+	}
+	return v
 }
 
 func stopError(reason string) error {

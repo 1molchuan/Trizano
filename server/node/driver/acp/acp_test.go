@@ -308,3 +308,66 @@ func TestACPProtocolHardening(t *testing.T) {
 		t.Fatalf("canceled prompt state: %v", canceledEv)
 	}
 }
+
+func TestNormalizeACPUsage(t *testing.T) {
+	tests := []struct {
+		name      string
+		agentID   string
+		u         promptUsage
+		wantIn    int64
+		wantOut   int64
+		wantRead  int64
+		wantWrite int64
+	}{
+		{
+			name:    "antigravity exclusive without totalTokens high cache",
+			agentID: "antigravity",
+			u:       promptUsage{InputTokens: 15_775, OutputTokens: 8_206, CachedReadTokens: 771_949},
+			wantIn:  787_724, wantOut: 8_206, wantRead: 771_949,
+		},
+		{
+			name:    "antigravity exclusive without totalTokens low cache (in > cr)",
+			agentID: "antigravity",
+			u:       promptUsage{InputTokens: 119_296, OutputTokens: 4_256, CachedReadTokens: 114_842},
+			wantIn:  234_138, wantOut: 4_256, wantRead: 114_842,
+		},
+		{
+			name:    "opencode anthropic-style exclusive with totalTokens",
+			agentID: "opencode",
+			u:       promptUsage{InputTokens: 12_000, OutputTokens: 450, ThoughtTokens: 600, CachedReadTokens: 85_000, CachedWriteTokens: 1_200, TotalTokens: 99_250},
+			wantIn:  98_200, wantOut: 450, wantRead: 85_000, wantWrite: 1_200,
+		},
+		{
+			name:    "exclusive low cache hit disambiguated via totalTokens when out includes thought",
+			agentID: "opencode",
+			u:       promptUsage{InputTokens: 1_000, OutputTokens: 500, ThoughtTokens: 300, CachedReadTokens: 500, TotalTokens: 2_000},
+			wantIn:  1_500, wantOut: 500, wantRead: 500,
+		},
+		{
+			name:    "gemini inclusive stays unchanged even when cached == thought tie",
+			agentID: "gemini",
+			u:       promptUsage{InputTokens: 35_000, OutputTokens: 12_000, ThoughtTokens: 5_000, CachedReadTokens: 5_000, TotalTokens: 52_000},
+			wantIn:  35_000, wantOut: 12_000, wantRead: 5_000,
+		},
+		{
+			name:    "openai-like inclusive where output includes thought",
+			agentID: "copilot",
+			u:       promptUsage{InputTokens: 35_000, OutputTokens: 12_000, ThoughtTokens: 5_000, CachedReadTokens: 5_000, TotalTokens: 47_000},
+			wantIn:  35_000, wantOut: 12_000, wantRead: 5_000,
+		},
+		{
+			name:    "unknown agent omitting totalTokens with cached > in still normalizes",
+			agentID: "custom",
+			u:       promptUsage{InputTokens: 1_000, OutputTokens: 200, CachedReadTokens: 9_000},
+			wantIn:  10_000, wantOut: 200, wantRead: 9_000,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			in, out, cr, cw := normalizeACPUsage(tc.agentID, &tc.u)
+			if in != tc.wantIn || out != tc.wantOut || cr != tc.wantRead || cw != tc.wantWrite {
+				t.Fatalf("got (%d, %d, %d, %d), want (%d, %d, %d, %d)", in, out, cr, cw, tc.wantIn, tc.wantOut, tc.wantRead, tc.wantWrite)
+			}
+		})
+	}
+}

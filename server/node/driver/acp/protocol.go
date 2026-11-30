@@ -168,16 +168,18 @@ type promptParams struct {
 	Prompt    []any  `json:"prompt"`
 }
 
+type promptUsage struct {
+	InputTokens       int64 `json:"inputTokens"`
+	OutputTokens      int64 `json:"outputTokens"`
+	ThoughtTokens     int64 `json:"thoughtTokens"`
+	TotalTokens       int64 `json:"totalTokens"`
+	CachedReadTokens  int64 `json:"cachedReadTokens"`
+	CachedWriteTokens int64 `json:"cachedWriteTokens"`
+}
+
 type promptResult struct {
-	StopReason string `json:"stopReason"`
-	Usage      *struct {
-		InputTokens       int64 `json:"inputTokens"`
-		OutputTokens      int64 `json:"outputTokens"`
-		ThoughtTokens     int64 `json:"thoughtTokens"`
-		TotalTokens       int64 `json:"totalTokens"`
-		CachedReadTokens  int64 `json:"cachedReadTokens"`
-		CachedWriteTokens int64 `json:"cachedWriteTokens"`
-	} `json:"usage"`
+	StopReason string       `json:"stopReason"`
+	Usage      *promptUsage `json:"usage"`
 }
 
 type sessionParams struct {

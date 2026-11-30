@@ -69,3 +69,39 @@ func TestAggregateUsage(t *testing.T) {
 		t.Fatalf("custom TotalCostUsd = %.6f, want 0.6375", gotCustom.TotalCostUsd)
 	}
 }
+
+func TestAggregateUsageNormalizesLegacyExclusiveInputTokens(t *testing.T) {
+	t1 := timestamppb.New(time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC))
+	batches := []nodeUsageBatch{{
+		nodeID:    "vps-89",
+		nodeTitle: "vps-89",
+		records: []*nodev1.UsageRecord{
+			// Legacy Antigravity record where InputTokens stored uncached tokens only (3M uncached + 97M cache read).
+			{
+				Id: "agy-1", Agent: "antigravity", Model: "gemini-2.5-pro",
+				InputTokens: 3_000_000, OutputTokens: 100_000, CacheReadTokens: 97_000_000,
+				CostUsd: 0, CreateTime: t1,
+			},
+			// Already-normalized Claude record (100M total input including 95M cache read).
+			{
+				Id: "claude-1", Agent: "claude", Model: "claude-sonnet-4",
+				InputTokens: 100_000_000, OutputTokens: 100_000, CacheReadTokens: 95_000_000,
+				CostUsd: 10.0, CreateTime: t1,
+			},
+		},
+	}}
+
+	got := aggregateUsage(batches, nil)
+	// Effective total input = (3M + 97M) + 100M = 200M; cache read = 192M -> 96% hit rate.
+	if got.TotalInputTokens != 200_000_000 {
+		t.Fatalf("TotalInputTokens = %d, want 200000000", got.TotalInputTokens)
+	}
+	if math.Abs(got.CacheHitRate-0.96) > 1e-6 {
+		t.Fatalf("CacheHitRate = %v, want 0.96", got.CacheHitRate)
+	}
+	// gemini-2.5-pro cost must include the 3M uncached input ($3.75) + 97M cacheRead ($30.3125) + 100k output ($1.00) = $35.0625.
+	wantCost := 10.0 + 3.75 + 30.3125 + 1.0
+	if math.Abs(got.TotalCostUsd-wantCost) > 1e-6 {
+		t.Fatalf("TotalCostUsd = %.6f, want %.6f", got.TotalCostUsd, wantCost)
+	}
+}

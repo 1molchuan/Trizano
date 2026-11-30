@@ -295,7 +295,7 @@ export function UsageView() {
                     {summary.byAgent.map((b) => {
                       const basis = summary.totalCostUsd > 0 ? b.costUsd : Number(b.inputTokens + b.outputTokens);
                       const pct = Math.max(4, Math.round((basis / maxAgentShare) * 100));
-                      const cachePct = b.inputTokens > 0n ? Math.round((Number(b.cacheReadTokens) / Number(b.inputTokens)) * 100) : 0;
+                      const cachePct = b.inputTokens > 0n ? Math.min(100, Math.round((Number(b.cacheReadTokens) / Number(b.inputTokens)) * 100)) : 0;
                       return (
                         <div key={b.key} className="flex flex-col gap-1.5">
                           <div className="flex flex-wrap items-center gap-2 text-xs">

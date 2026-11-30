@@ -606,7 +606,7 @@ func (c *conn) pollAntigravityTranscript(toolCallID, childID, title, path string
 		if step.Model != "" {
 			st.lastModel = step.Model
 		}
-		if tok := step.InputTokens + step.OutputTokens; tok > st.lastTokens {
+		if tok := step.InputTokens + step.CacheReadTokens + step.OutputTokens; tok > st.lastTokens {
 			st.lastTokens = tok
 			changedSummary = true
 		}
