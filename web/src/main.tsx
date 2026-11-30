@@ -26,6 +26,7 @@ import { Button } from "~/components/ui/button";
 import { ConfirmHost } from "~/components/ui/confirm";
 import { Sidebar, SidebarInset, SidebarProvider, SidebarRail } from "~/components/ui/sidebar";
 import { useSettingsEffects } from "~/hooks/useSettingsEffects";
+import { isDesktop } from "~/lib/desktop";
 import { useCommand } from "~/lib/keybindings";
 import { checkSignIn, useAuth } from "~/state/auth";
 import { resetAppStore } from "~/state/store";
@@ -169,6 +170,9 @@ function AuthGate() {
   }, [signedIn]);
 
   if (me === undefined) {
+    if (error && isDesktop()) {
+      return <SignIn connectionError={error} />;
+    }
     return error ? (
       <main className="flex min-h-dvh flex-col items-center justify-center gap-3 p-4 text-sm">
         <p>无法连接 hub：{error}</p>

@@ -11,6 +11,7 @@ import type { ComponentType } from "react";
 import type { Node } from "@molchuan/proto/hub/v1/node";
 
 import { useMediaQuery } from "~/hooks/useMediaQuery";
+import { desktopOpenExternal, isDesktop } from "~/lib/desktop";
 import { getSetting, type EditorId } from "~/lib/settings";
 import { cn } from "~/lib/utils";
 import { nodeIdOf } from "~/state/store";
@@ -114,8 +115,13 @@ export function defaultEditorHost(node: Node): string | null {
 }
 
 export function openIn(editor: EditorId, node: Node, absPath: string, opts: { line?: number; directory?: boolean } = {}) {
+  const url = openInUrl(editor, { host: editorHost(node), path: absPath, line: opts.line, directory: opts.directory ?? false });
+  if (isDesktop()) {
+    void desktopOpenExternal(url);
+    return;
+  }
   const a = document.createElement("a");
-  a.href = openInUrl(editor, { host: editorHost(node), path: absPath, line: opts.line, directory: opts.directory ?? false });
+  a.href = url;
   a.click();
 }
 

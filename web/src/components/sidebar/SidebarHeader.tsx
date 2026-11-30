@@ -2,10 +2,19 @@ import { Link } from "@tanstack/react-router";
 
 import { Hint } from "~/components/ui/hint";
 import { SidebarHeader as SidebarHeaderSlot, SidebarTrigger } from "~/components/ui/sidebar";
+import { isMacDesktop } from "~/lib/desktop";
+import { cn } from "~/lib/utils";
 
 export function SidebarHeader() {
+  const macDesktop = isMacDesktop();
   return (
-    <SidebarHeaderSlot className="h-(--workspace-topbar-height) shrink-0 flex-row items-center justify-between gap-2 px-3 py-0">
+    <SidebarHeaderSlot
+      data-tauri-drag-region={macDesktop ? "" : undefined}
+      className={cn(
+        "h-(--workspace-topbar-height) shrink-0 flex-row items-center justify-between gap-2 px-3 py-0",
+        macDesktop && "ps-[78px]",
+      )}
+    >
       <Link
         to="/"
         className="flex min-w-0 items-center gap-2 rounded-lg px-1 py-1 outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring"

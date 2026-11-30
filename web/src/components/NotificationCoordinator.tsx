@@ -6,6 +6,7 @@ import { useEffect, useRef } from "react";
 
 import { SessionState, type Session } from "@molchuan/proto/node/v1/session";
 
+import { desktopNotify, desktopSetBadge, isDesktop } from "~/lib/desktop";
 import { deliveryOf, noticeOf, noticeText, playSound, takeInterrupted, unlockSound, type NoticeKind } from "~/lib/notifications";
 import { getSetting } from "~/lib/settings";
 import { sessionIdOf, timelineKey, useAppStore } from "~/state/store";
@@ -41,24 +42,29 @@ export function NotificationCoordinator() {
       const body = kind === "failed" ? session.error : `${data.node.title} / ${data.workspaces[session.workspace]?.title ?? session.workspace}`;
       const open = () =>
         void latest.current.navigate({ to: "/s/$node/$session", params: { node: nodeId, session: sessionIdOf(session.name) } });
+      const desktop = isDesktop();
       const to = deliveryOf(kind, {
         visible: document.visibilityState === "visible",
         focused: document.hasFocus(),
         onScreen: latest.current.viewing === key,
         mode: getSetting("notifications"),
         inApp: getSetting("inAppNotifications"),
-        permission: typeof Notification === "undefined" ? "denied" : Notification.permission,
+        permission: desktop ? "granted" : typeof Notification === "undefined" ? "denied" : Notification.permission,
       });
       if (to.sound) playSound(kind);
       if (to.toast) toast(title, body, { tone: TONE[kind], action: { label: "打开", run: open } });
       if (to.system) {
-        shown.current.get(key)?.close();
-        const n = new Notification(title, { body, tag: key, icon: "/favicon.svg" });
-        n.onclick = () => {
-          window.focus();
-          open();
-        };
-        shown.current.set(key, n);
+        if (desktop) {
+          void desktopNotify(title, body, key);
+        } else {
+          shown.current.get(key)?.close();
+          const n = new Notification(title, { body, tag: key, icon: "/favicon.svg" });
+          n.onclick = () => {
+            window.focus();
+            open();
+          };
+          shown.current.set(key, n);
+        }
       }
     };
 
@@ -97,9 +103,18 @@ export function NotificationCoordinator() {
   const waiting = useAppStore((s) =>
     Object.values(s.nodes).reduce((n, d) => n + Object.values(d.sessions).filter((x) => x.attention && !x.archiveTime).length, 0),
   );
+  const running = useAppStore((s) =>
+    Object.values(s.nodes).reduce(
+      (n, d) => n + Object.values(d.sessions).filter((x) => x.state === SessionState.RUNNING && !x.archiveTime).length,
+      0,
+    ),
+  );
   useEffect(() => {
     document.title = waiting > 0 ? `(${waiting}) ${TITLE}` : TITLE;
-  }, [waiting]);
+    if (isDesktop()) {
+      void desktopSetBadge(waiting, running).catch(() => {});
+    }
+  }, [waiting, running]);
 
   return null;
 }

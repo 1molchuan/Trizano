@@ -17,9 +17,11 @@ import { Button } from "~/components/ui/button";
 import { Hint } from "~/components/ui/hint";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
 import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
+import { isMacDesktop } from "~/lib/desktop";
 import { resolvePrefs, usePrefs, writePrefs, type NewSessionPrefs } from "~/lib/prefs";
 import { mergeSkillCommands, useWorkspaceSkills } from "~/lib/skills";
 import type { UploadedAttachment } from "~/lib/uploads";
+import { cn } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { sessionIdOf, useAppStore } from "~/state/store";
 import { attempt } from "~/state/toast";
@@ -121,10 +123,17 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
         ? "这台机器上没有可用的智能体"
         : `向 ${agent.title} 描述你的任务…（# 跨机委派 · @ 文件 · / 命令与 Skill）`;
 
+  const macDesktop = isMacDesktop();
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-background">
       {/* Unified Codex Desktop topbar */}
-      <header className="glass-header hairline-b flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-divider border-b px-3 sm:px-4">
+      <header
+        data-tauri-drag-region={macDesktop ? "" : undefined}
+        className={cn(
+          "glass-header hairline-b flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-divider border-b px-3 sm:px-4",
+          macDesktop && !sidebarOpen && "ps-[78px] sm:ps-[78px]",
+        )}
+      >
         {(isMobile || !sidebarOpen) && <SidebarTrigger className="size-7 text-muted-foreground hover:text-foreground" />}
         <div className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">
           <FolderIcon className="size-3.5 shrink-0 text-muted-foreground" />
