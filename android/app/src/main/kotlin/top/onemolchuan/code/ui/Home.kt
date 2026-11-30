@@ -1016,6 +1016,13 @@ private fun SessionCardRow(
 
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (session.titleGenerating) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(11.dp),
+                        strokeWidth = 1.5.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
                 Text(
                     text = session.title.ifBlank { "未命名会话" },
                     modifier = Modifier.weight(1f, fill = false),
@@ -1023,7 +1030,9 @@ private fun SessionCardRow(
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = if (session.attention || running) FontWeight.SemiBold else FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = MaterialTheme.colorScheme.onSurface.copy(
+                        alpha = if (session.titleGenerating) 0.72f else 1f,
+                    ),
                 )
                 if (session.pinned) {
                     Text(

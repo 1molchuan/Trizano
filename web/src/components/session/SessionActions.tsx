@@ -15,6 +15,7 @@ import {
   PencilIcon,
   PinIcon,
   PinOffIcon,
+  SparklesIcon,
   SquareTerminalIcon,
   Trash2Icon,
   type LucideIcon,
@@ -51,6 +52,16 @@ async function update(nodeId: string, title: string, req: { name: string; title?
 export function renameSession(nodeId: string, session: Session, title: string) {
   if (!title || title === session.title) return;
   void update(nodeId, "无法重命名", { name: session.name, title });
+}
+
+export async function regenerateSessionTitle(nodeId: string, session: Session) {
+  const res = await attempt("无法自动生成标题", () =>
+    nodeApi(nodeId).sessions.regenerateSessionTitle({ name: session.name }),
+  );
+  if (res?.session) {
+    putSession(nodeId, res.session);
+    toast("会话标题已更新", res.session.title, { tone: "success", duration: 2500 });
+  }
 }
 
 export function setPinned(nodeId: string, session: Session, pinned: boolean) {
@@ -133,6 +144,13 @@ export function useSessionActions(
 
   const actions: (SessionAction | false)[] = [
     opts?.onRename !== undefined && { id: "rename", label: "重命名", icon: PencilIcon, run: opts.onRename },
+    {
+      id: "regenerate-title",
+      label: session.titleGenerating ? "正在生成标题…" : "AI 重新生成标题",
+      icon: SparklesIcon,
+      disabled: session.titleGenerating,
+      run: () => void regenerateSessionTitle(nodeId, session),
+    },
     opts?.onHandoff !== undefined && { id: "handoff", label: "交接上下文…", icon: ArrowRightLeftIcon, run: opts.onHandoff },
     {
       id: "split-open",

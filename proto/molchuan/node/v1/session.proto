@@ -52,6 +52,8 @@ service SessionService {
   rpc RewindSession(RewindSessionRequest) returns (RewindSessionResponse);
   // Lists discovered cross-agent SKILL.md skills (global and workspace-scoped).
   rpc ListSkills(ListSkillsRequest) returns (ListSkillsResponse);
+  // Regenerates a concise session title from its conversation history.
+  rpc RegenerateSessionTitle(RegenerateSessionTitleRequest) returns (RegenerateSessionTitleResponse);
 }
 
 message Session {
@@ -99,6 +101,8 @@ message Session {
   string forked_from = 24;
   // 1-based source turn index this session was forked from, if any.
   int32 forked_at_turn = 25;
+  // True while automatic or manual AI title generation is running.
+  bool title_generating = 26;
 }
 
 message SessionParent {
@@ -587,4 +591,12 @@ message ListSkillsRequest {
 
 message ListSkillsResponse {
   repeated Skill skills = 1;
+}
+
+message RegenerateSessionTitleRequest {
+  string name = 1;
+}
+
+message RegenerateSessionTitleResponse {
+  Session session = 1;
 }

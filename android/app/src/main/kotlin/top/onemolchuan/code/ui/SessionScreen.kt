@@ -143,6 +143,7 @@ import molchuan.node.v1.forkSessionRequest
 import molchuan.node.v1.interruptRequest
 import molchuan.node.v1.listSkillsRequest
 import molchuan.node.v1.questionAnswer
+import molchuan.node.v1.regenerateSessionTitleRequest
 import molchuan.node.v1.sendMessageRequest
 import molchuan.node.v1.updateQueuedMessageRequest
 import molchuan.node.v1.updateSessionRequest
@@ -493,15 +494,30 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                     ) {
                         AgentBrandIcon(agent = session.agent, size = 20.dp)
                         Column(Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (session.titleGenerating) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(12.dp),
+                                        strokeWidth = 1.6.dp,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                                Text(
+                                    text = session.title.ifBlank { "未命名会话" },
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(
+                                        alpha = if (session.titleGenerating) 0.72f else 1f,
+                                    ),
+                                )
+                            }
                             Text(
-                                text = session.title.ifBlank { "未命名会话" },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = headerSub,
+                                text = if (session.titleGenerating) "正在自动生成标题…" else headerSub,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.labelSmall,
@@ -697,6 +713,14 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                 sheetPage = null
                 attempt("重命名失败") {
                     api.updateSession(updateSessionRequest { name = session.name; title = newTitle }).getOrThrow()
+                }
+            },
+            onRegenerateTitle = {
+                sheetPage = null
+                attempt("自动生成标题失败") {
+                    val res = api.regenerateSessionTitle(regenerateSessionTitleRequest { name = session.name }).getOrThrow()
+                    val nextTitle = res.session.title.ifBlank { "已更新" }
+                    snackbar.showSnackbar("标题已更新：$nextTitle")
                 }
             },
             onSendSlash = { cmd ->
@@ -953,6 +977,7 @@ private fun SessionMenuSheet(
     onTogglePlan: (Boolean) -> Unit,
     onTogglePinned: (Boolean) -> Unit,
     onRename: (String) -> Unit,
+    onRegenerateTitle: () -> Unit,
     onSendSlash: (String) -> Unit,
     onHandoff: () -> Unit,
     onFork: () -> Unit,
@@ -1224,6 +1249,24 @@ private fun SessionMenuSheet(
                         note = "展开或隐藏智能体的推理折叠块",
                         trailing = { GroupSwitch(checked = showThinking, onCheckedChange = { onToggleThinking() }, accent = sheetAccent) },
                         onClick = onToggleThinking,
+                    )
+                    GroupDivider(50.dp)
+                    GroupRow(
+                        title = if (session.titleGenerating) "正在生成标题…" else "AI 自动生成标题",
+                        note = "仿照 T3code 根据当前对话内容重新总结简洁标题",
+                        leading = {
+                            if (session.titleGenerating) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 1.8.dp,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            } else {
+                                Icon(Icons.Filled.Refresh, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                            }
+                        },
+                        enabled = !session.titleGenerating,
+                        onClick = onRegenerateTitle,
                     )
                     GroupDivider(50.dp)
                     GroupRow(

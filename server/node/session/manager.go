@@ -78,6 +78,11 @@ type Manager struct {
 	cliPath     string
 	socketPath  string
 	remoteWatch WatchDeliverer
+
+	// Automatic session title generation settings & backend (t3code-style).
+	disableAutoTitle  bool
+	titleInstructions string
+	titleGen          TitleGenerator
 }
 
 const catalogMaxAge = time.Hour
@@ -123,7 +128,10 @@ func NewManager(ctx context.Context, st *store.Store, publish func(*nodev1.Event
 		agents:             make(map[string]*nodev1.Agent),
 		sessions:           make(map[string]*Session),
 		catalogs:           catalogs,
+		disableAutoTitle:   settings.GetDisableAutoTitle(),
+		titleInstructions:  settings.GetTitleInstructions(),
 	}
+	m.titleGen = newCLITitleGenerator(m)
 	m.watches = newWatchManager(m)
 	m.RefreshAgents(ctx, false)
 	if err := m.load(); err != nil {
@@ -178,6 +186,7 @@ func (m *Manager) load() error {
 		upgrade(s.Session)
 		m.backfillSessionUsage(id, s.Session, items)
 		sess := newSession(m, s.Session, s.Handle, s.PendingContext, items, tasks[id])
+		sess.titleLocked = true
 		sess.recover()
 		m.sessions[sess.id] = sess
 		go sess.run()
@@ -327,16 +336,41 @@ func (m *Manager) SetDisabled(disabled map[string]bool) {
 	m.publishAgents()
 }
 
-// ApplySettings updates disabled agents and per-agent delegation defaults.
+// ApplySettings updates disabled agents, delegation defaults, and auto-title settings.
 func (m *Manager) ApplySettings(settings *nodev1.NodeSettings) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.disabled = disabledOf(settings)
 	m.delegationDefaults = delegationDefaultsOf(settings)
+	m.disableAutoTitle = settings.GetDisableAutoTitle()
+	m.titleInstructions = settings.GetTitleInstructions()
 	for _, id := range m.order {
 		m.offer(id, false)
 	}
 	m.publishAgents()
+}
+
+// SetTitleGenerator overrides the title generator (primarily for tests).
+func (m *Manager) SetTitleGenerator(gen TitleGenerator) {
+	m.mu.Lock()
+	m.titleGen = gen
+	m.mu.Unlock()
+}
+
+func (m *Manager) titleConfig() (disabled bool, instructions string, gen TitleGenerator) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.disableAutoTitle, m.titleInstructions, m.titleGen
+}
+
+func (m *Manager) availableAgentPath(id string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	a := m.agents[id]
+	if a == nil || a.UnavailableReason != "" || a.Path == "" {
+		return ""
+	}
+	return a.Path
 }
 
 // SetLocalNodeID records this node's hub id once the hub connects.
@@ -728,6 +762,7 @@ func (m *Manager) Create(ctx context.Context, req *nodev1.CreateSessionRequest) 
 		Handoff:        proto.Clone(req.Handoff).(*nodev1.SessionHandoff),
 	}
 	s := newSession(m, data, "", req.PendingContext, nil, nil)
+	s.titleLocked = strings.TrimSpace(req.Title) != ""
 	if err := m.store.PutSession(s.id, data, ""); err != nil {
 		if wtPath != "" {
 			_ = git.RemoveWorktree(ctx, wsPath, wtPath)

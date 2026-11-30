@@ -35,6 +35,9 @@ var state struct {
 }
 
 func main() {
+	if flag("--output-format") == "json" {
+		os.Exit(1)
+	}
 	if !slices.Contains(os.Args, "--output-format") {
 		interactive()
 		return

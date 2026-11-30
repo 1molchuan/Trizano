@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -57,6 +58,12 @@ type Session struct {
 	// tasks are by the agent's own id.
 	tasks    map[string]*nodev1.Task
 	commands []*nodev1.SlashCommand
+
+	// T3code-style automatic title generation state (owned by run goroutine).
+	titleLocked      bool
+	titleAutoRan     bool
+	titleNeedsRefine bool
+	titleGenSeq      uint64
 }
 
 func newSession(m *Manager, data *nodev1.Session, handle, pendingContext string, items []*nodev1.Item, tasks []*nodev1.Task) *Session {
@@ -86,6 +93,10 @@ func newSession(m *Manager, data *nodev1.Session, handle, pendingContext string,
 // before the session's goroutine starts.
 func (s *Session) recover() {
 	s.endTasks()
+	if s.data.TitleGenerating {
+		s.data.TitleGenerating = false
+		s.mgr.persistSession(s.id, s.data, s.handle)
+	}
 	if s.data.State != nodev1.SessionState_SESSION_STATE_RUNNING {
 		return
 	}
@@ -394,6 +405,13 @@ func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []d
 			slog.Error("clear pending handoff context", "session", s.id, "err", err)
 		}
 	}
+	if !s.titleLocked && !s.titleAutoRan && len(callbacks) == 0 && !isSlashOnlyMessage(text) {
+		s.titleAutoRan = true
+		if strings.TrimSpace(s.data.Title) == "" || s.data.Title == "新会话" {
+			s.data.Title = titleFrom(text, resolved)
+		}
+		s.scheduleAutoTitleLocked(false, text, resolved, false)
+	}
 	s.setState(nodev1.SessionState_SESSION_STATE_RUNNING, "")
 	return nil
 }
@@ -627,6 +645,13 @@ func (s *Session) Update(ctx context.Context, req *nodev1.UpdateSessionRequest) 
 		s.data.Title, s.data.Model, s.data.Mode = next.Title, next.Model, next.Mode
 		s.data.Plan, s.data.Options = next.Plan, next.Options
 		s.data.Pinned, s.data.ArchiveTime = next.Pinned, next.ArchiveTime
+		if req.Title != nil {
+			// Manual rename always takes precedence over in-flight or future auto-naming.
+			s.titleLocked = true
+			s.titleNeedsRefine = false
+			s.titleGenSeq++
+			s.data.TitleGenerating = false
+		}
 		if talks(req) {
 			s.changed()
 		} else {
@@ -852,6 +877,14 @@ func (s *Session) turnEnded(err error, usage driver.Usage) {
 	s.genStart = time.Time{}
 	s.genElapsed = 0
 
+	// T3code-style Turn-1 refinement pass when the opening message was too vague.
+	if end.Outcome == nodev1.TurnOutcome_TURN_OUTCOME_COMPLETED && s.titleNeedsRefine && !s.titleLocked {
+		s.titleNeedsRefine = false
+		if transcript := FormatConversationForTitle(ExtractTurns(s.items), titleInitialContextCap); transcript != "" {
+			s.scheduleAutoTitleLocked(true, transcript, nil, true)
+		}
+	}
+
 	// Priority 1: strict turnID-checked fallback steer queued by Interrupt-and-Resend.
 	if ps := s.pendingSteer; ps != nil && ps.turnID == endedTurn {
 		s.pendingSteer = nil
@@ -1007,4 +1040,178 @@ func notice(level nodev1.NoticeLevel, text string) *nodev1.Item {
 		Id:   "notice-" + ids.New(),
 		Body: &nodev1.Item_Notice{Notice: &nodev1.Notice{Level: level, Text: text}},
 	}
+}
+
+func (s *Session) sessionCwdLocked() string {
+	if s.data.WorktreePath != "" {
+		return s.data.WorktreePath
+	}
+	cwd, _ := s.mgr.workspaces.Path(s.data.Workspace)
+	return cwd
+}
+
+// scheduleAutoTitleLocked launches asynchronous title generation (initial or
+// Turn-1 refinement) off the session goroutine, guarded by titleGenSeq and
+// titleLocked so manual renames are never overwritten.
+func (s *Session) scheduleAutoTitleLocked(refinement bool, message string, attachments []driver.Attachment, publishNow bool) {
+	disabled, instructions, gen := s.mgr.titleConfig()
+	if disabled || gen == nil || !gen.Available() {
+		return
+	}
+	s.titleGenSeq++
+	seq := s.titleGenSeq
+	cwd := s.sessionCwdLocked()
+	projectTitle := ""
+	if cwd != "" {
+		projectTitle = filepath.Base(cwd)
+	}
+	req := TitleGenRequest{
+		Cwd:           cwd,
+		ProjectTitle:  projectTitle,
+		AgentID:       s.data.Agent,
+		Message:       message,
+		PreviousTitle: s.data.Title,
+		Instructions:  instructions,
+		Attachments:   slices.Clone(attachments),
+		Refinement:    refinement,
+	}
+	s.data.TitleGenerating = true
+	if publishNow {
+		s.publish()
+	}
+
+	s.mgr.probes.Go(func() {
+		genCtx, cancel := context.WithCancel(s.mgr.probeCtx)
+		defer cancel()
+		stopWatch := make(chan struct{})
+		defer close(stopWatch)
+		go func() {
+			select {
+			case <-s.quit:
+				cancel()
+			case <-stopWatch:
+			}
+		}()
+
+		res, err := gen.GenerateTitle(genCtx, req)
+		if err != nil && genCtx.Err() == nil && !refinement && !errors.Is(err, errNoTitleProvider) && !isProviderRefusal(err.Error()) {
+			// Single transient retry for initial auto-naming (matching t3code).
+			res, err = gen.GenerateTitle(genCtx, req)
+		}
+		if err != nil {
+			slog.Debug("auto session title skipped", "session", s.id, "refinement", refinement, "err", err)
+		}
+
+		applyCtx, applyCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer applyCancel()
+		_ = s.do(applyCtx, func() error {
+			if s.titleGenSeq != seq || s.titleLocked {
+				return nil
+			}
+			s.data.TitleGenerating = false
+			triggerImmediateRefine := false
+			if err == nil && res.Title != "" {
+				s.data.Title = res.Title
+				if !refinement && res.NeedsRefinement {
+					if s.data.State == nodev1.SessionState_SESSION_STATE_IDLE && len(ExtractTurns(s.items)) > 0 {
+						triggerImmediateRefine = true
+					} else {
+						s.titleNeedsRefine = true
+					}
+				}
+			}
+			s.publish()
+			if triggerImmediateRefine {
+				if transcript := FormatConversationForTitle(ExtractTurns(s.items), titleInitialContextCap); transcript != "" {
+					s.scheduleAutoTitleLocked(true, transcript, nil, true)
+				}
+			}
+			return nil
+		})
+	})
+}
+
+// RegenerateTitle generates a fresh concise title from the session's
+// conversation transcript and applies it unless manually superseded.
+func (s *Session) RegenerateTitle(ctx context.Context) (*nodev1.Session, error) {
+	_, instructions, gen := s.mgr.titleConfig()
+	if gen == nil || !gen.Available() {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errNoTitleProvider.Error())
+	}
+
+	var (
+		seq uint64
+		req TitleGenRequest
+	)
+	err := s.do(ctx, func() error {
+		transcript := FormatConversationForTitle(ExtractTurns(s.items), titleRegenContextCap)
+		if transcript == "" {
+			return connect.NewError(connect.CodeFailedPrecondition, "会话还没有可总结的对话内容")
+		}
+		cwd := s.sessionCwdLocked()
+		projectTitle := ""
+		if cwd != "" {
+			projectTitle = filepath.Base(cwd)
+		}
+		s.titleGenSeq++
+		seq = s.titleGenSeq
+		s.titleNeedsRefine = false
+		s.data.TitleGenerating = true
+		req = TitleGenRequest{
+			Cwd:           cwd,
+			ProjectTitle:  projectTitle,
+			AgentID:       s.data.Agent,
+			Message:       transcript,
+			PreviousTitle: s.data.Title,
+			Instructions:  instructions,
+			Regenerate:    true,
+		}
+		s.publish()
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	genCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stopWatch := make(chan struct{})
+	defer close(stopWatch)
+	go func() {
+		select {
+		case <-s.quit:
+			cancel()
+		case <-s.mgr.probeCtx.Done():
+			cancel()
+		case <-stopWatch:
+		}
+	}()
+
+	res, genErr := gen.GenerateTitle(genCtx, req)
+
+	var out *nodev1.Session
+	applyCtx, applyCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer applyCancel()
+	doErr := s.do(applyCtx, func() error {
+		if s.titleGenSeq == seq {
+			s.data.TitleGenerating = false
+			if genErr == nil && res.Title != "" {
+				s.data.Title = res.Title
+				s.titleLocked = true
+			}
+			s.publish()
+		}
+		out = proto.Clone(s.data).(*nodev1.Session)
+		return nil
+	})
+	if genErr != nil {
+		if errors.Is(genErr, errNoTitleProvider) {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, genErr.Error())
+		}
+		return nil, connect.Errorf(connect.CodeInternal, "自动生成标题失败：%v", genErr)
+	}
+	if doErr != nil {
+		return nil, doErr
+	}
+	return out, nil
 }

@@ -11,6 +11,7 @@ import {
   GitForkIcon,
   SearchIcon,
   ServerIcon,
+  SparklesIcon,
   XIcon,
 } from "lucide-react";
 import { useState } from "react";
@@ -29,7 +30,7 @@ import { Hint } from "~/components/ui/hint";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
 import { modelOf, shortModelTitle } from "~/lib/agentOptions";
-import { isComposing } from "~/lib/utils";
+import { cn, isComposing } from "~/lib/utils";
 import { splitSession, useSplitSession } from "~/state/split";
 import { sessionIdOf, useAppStore, type NodeData } from "~/state/store";
 
@@ -237,11 +238,16 @@ function TitleMenu({ nodeId, session, onHandoff }: { nodeId: string; session: Se
   }
   return (
     <Menu>
-      <MenuTrigger
+        <MenuTrigger
         className="group/title inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label={`${session.title} 的操作`}
       >
-        <h2 className="min-w-0 truncate font-medium text-foreground">{session.title}</h2>
+        {session.titleGenerating && (
+          <SparklesIcon className="size-3.5 shrink-0 animate-pulse text-primary" aria-label="正在自动生成标题" />
+        )}
+        <h2 className={cn("min-w-0 truncate font-medium text-foreground", session.titleGenerating && "animate-pulse opacity-80")}>
+          {session.title}
+        </h2>
         <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100 group-focus-visible/title:opacity-100 group-data-popup-open/title:opacity-100" />
       </MenuTrigger>
       {/* Focus stays where the menu leaves it, on the rename field. */}

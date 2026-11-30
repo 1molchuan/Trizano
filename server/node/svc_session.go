@@ -175,3 +175,15 @@ func (s sessionService) ListSkills(ctx context.Context, req *nodev1.ListSkillsRe
 	}
 	return &nodev1.ListSkillsResponse{Skills: session.DiscoverSkills(s.n.info.HomeDir, wsDir)}, nil
 }
+
+func (s sessionService) RegenerateSessionTitle(ctx context.Context, req *nodev1.RegenerateSessionTitleRequest) (*nodev1.RegenerateSessionTitleResponse, error) {
+	sess, err := s.n.sessions.Get(req.Name)
+	if err != nil {
+		return nil, err
+	}
+	updated, err := sess.RegenerateTitle(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.RegenerateSessionTitleResponse{Session: updated}, nil
+}

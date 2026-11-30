@@ -117,6 +117,8 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { id: "send-shortcut", title: "发送方式", section: "chat", keywords: ["发送", "回车", "Enter", "换行"] },
   { id: "show-reasoning", title: "显示思考过程", section: "chat", keywords: ["思考", "推理", "reasoning"] },
   { id: "expand-work-groups", title: "工作过程默认展开", section: "chat", keywords: ["展开", "工作过程", "工具调用"] },
+  { id: "auto-title", title: "会话自动命名", section: "chat", keywords: ["自动重命名", "自动标题", "标题", "命名", "t3code"] },
+  { id: "auto-title-instructions", title: "标题生成补充指令", section: "chat", keywords: ["自动标题", "标题提示词", "重命名", "instructions", "t3code"] },
   { id: "terminal-font-size", title: "字号", section: "terminal", keywords: ["终端", "字号", "字体大小"] },
   { id: "terminal-font-family", title: "字体", section: "terminal", keywords: ["终端", "字体"] },
   { id: "terminal-cursor-style", title: "光标样式", section: "terminal", keywords: ["终端", "光标", "块", "竖线", "下划线"] },

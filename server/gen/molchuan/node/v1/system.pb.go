@@ -469,9 +469,13 @@ func (*ShutdownResponse) Descriptor() ([]byte, []int) {
 type NodeSettings struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// By Agent.id.
-	Agents        map[string]*AgentSettings `protobuf:"bytes,1,rep,name=agents,proto3" json:"agents,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Agents map[string]*AgentSettings `protobuf:"bytes,1,rep,name=agents,proto3" json:"agents,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// Disables automatic AI title generation for new sessions when true.
+	DisableAutoTitle bool `protobuf:"varint,2,opt,name=disable_auto_title,json=disableAutoTitle,proto3" json:"disable_auto_title,omitempty"`
+	// Optional extra instructions appended to the session title generation prompt.
+	TitleInstructions string `protobuf:"bytes,3,opt,name=title_instructions,json=titleInstructions,proto3" json:"title_instructions,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *NodeSettings) Reset() {
@@ -509,6 +513,20 @@ func (x *NodeSettings) GetAgents() map[string]*AgentSettings {
 		return x.Agents
 	}
 	return nil
+}
+
+func (x *NodeSettings) GetDisableAutoTitle() bool {
+	if x != nil {
+		return x.DisableAutoTitle
+	}
+	return false
+}
+
+func (x *NodeSettings) GetTitleInstructions() string {
+	if x != nil {
+		return x.TitleInstructions
+	}
+	return ""
 }
 
 type AgentSettings struct {
@@ -1043,9 +1061,11 @@ const file_molchuan_node_v1_system_proto_rawDesc = "" +
 	"\x11GetHealthResponse\x124\n" +
 	"\x06health\x18\x01 \x01(\v2\x1c.molchuan.node.v1.NodeHealthR\x06health\"\x11\n" +
 	"\x0fShutdownRequest\"\x12\n" +
-	"\x10ShutdownResponse\"\xae\x01\n" +
+	"\x10ShutdownResponse\"\x8b\x02\n" +
 	"\fNodeSettings\x12B\n" +
-	"\x06agents\x18\x01 \x03(\v2*.molchuan.node.v1.NodeSettings.AgentsEntryR\x06agents\x1aZ\n" +
+	"\x06agents\x18\x01 \x03(\v2*.molchuan.node.v1.NodeSettings.AgentsEntryR\x06agents\x12,\n" +
+	"\x12disable_auto_title\x18\x02 \x01(\bR\x10disableAutoTitle\x12-\n" +
+	"\x12title_instructions\x18\x03 \x01(\tR\x11titleInstructions\x1aZ\n" +
 	"\vAgentsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x125\n" +
 	"\x05value\x18\x02 \x01(\v2\x1f.molchuan.node.v1.AgentSettingsR\x05value:\x028\x01\"\x99\x01\n" +

@@ -89,6 +89,9 @@ const (
 	SessionServiceRewindSessionProcedure = "/molchuan.node.v1.SessionService/RewindSession"
 	// SessionServiceListSkillsProcedure is the procedure name of the SessionService's ListSkills RPC.
 	SessionServiceListSkillsProcedure = "/molchuan.node.v1.SessionService/ListSkills"
+	// SessionServiceRegenerateSessionTitleProcedure is the procedure name of the SessionService's
+	// RegenerateSessionTitle RPC.
+	SessionServiceRegenerateSessionTitleProcedure = "/molchuan.node.v1.SessionService/RegenerateSessionTitle"
 )
 
 var (
@@ -260,6 +263,13 @@ var (
 			Procedure:  SessionServiceListSkillsProcedure,
 		}
 	})
+	sessionServiceRegenerateSessionTitleSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_session_proto.Services().ByName("SessionService").Methods().ByName("RegenerateSessionTitle"),
+			Procedure:  SessionServiceRegenerateSessionTitleProcedure,
+		}
+	})
 )
 
 // SessionServiceClient is a client for the molchuan.node.v1.SessionService service.
@@ -305,6 +315,8 @@ type SessionServiceClient interface {
 	RewindSession(context.Context, *v1.RewindSessionRequest) (*v1.RewindSessionResponse, error)
 	// Lists discovered cross-agent SKILL.md skills (global and workspace-scoped).
 	ListSkills(context.Context, *v1.ListSkillsRequest) (*v1.ListSkillsResponse, error)
+	// Regenerates a concise session title from its conversation history.
+	RegenerateSessionTitle(context.Context, *v1.RegenerateSessionTitleRequest) (*v1.RegenerateSessionTitleResponse, error)
 }
 
 // NewSessionServiceClient constructs a client for the molchuan.node.v1.SessionService service.
@@ -356,6 +368,8 @@ type SessionServiceHandler interface {
 	RewindSession(context.Context, *v1.RewindSessionRequest) (*v1.RewindSessionResponse, error)
 	// Lists discovered cross-agent SKILL.md skills (global and workspace-scoped).
 	ListSkills(context.Context, *v1.ListSkillsRequest) (*v1.ListSkillsResponse, error)
+	// Regenerates a concise session title from its conversation history.
+	RegenerateSessionTitle(context.Context, *v1.RegenerateSessionTitleRequest) (*v1.RegenerateSessionTitleResponse, error)
 }
 
 // RegisterSessionServiceHandler registers svc as the molchuan.node.v1.SessionService implementation
@@ -387,6 +401,7 @@ func RegisterSessionServiceHandler(server *connect.Server, svc SessionServiceHan
 		connect.Method{Spec: sessionServiceForkSessionSpec(), Handler: adapter.forkSession},
 		connect.Method{Spec: sessionServiceRewindSessionSpec(), Handler: adapter.rewindSession},
 		connect.Method{Spec: sessionServiceListSkillsSpec(), Handler: adapter.listSkills},
+		connect.Method{Spec: sessionServiceRegenerateSessionTitleSpec(), Handler: adapter.regenerateSessionTitle},
 	)
 }
 
@@ -487,6 +502,10 @@ func (UnimplementedSessionServiceHandler) RewindSession(context.Context, *v1.Rew
 
 func (UnimplementedSessionServiceHandler) ListSkills(context.Context, *v1.ListSkillsRequest) (*v1.ListSkillsResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SessionService.ListSkills is not implemented")
+}
+
+func (UnimplementedSessionServiceHandler) RegenerateSessionTitle(context.Context, *v1.RegenerateSessionTitleRequest) (*v1.RegenerateSessionTitleResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SessionService.RegenerateSessionTitle is not implemented")
 }
 
 type sessionServiceClient struct {
@@ -680,6 +699,14 @@ func (c *sessionServiceClient) RewindSession(ctx context.Context, req *v1.Rewind
 func (c *sessionServiceClient) ListSkills(ctx context.Context, req *v1.ListSkillsRequest) (*v1.ListSkillsResponse, error) {
 	var res v1.ListSkillsResponse
 	if err := c.client.CallUnary(ctx, sessionServiceListSkillsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sessionServiceClient) RegenerateSessionTitle(ctx context.Context, req *v1.RegenerateSessionTitleRequest) (*v1.RegenerateSessionTitleResponse, error) {
+	var res v1.RegenerateSessionTitleResponse
+	if err := c.client.CallUnary(ctx, sessionServiceRegenerateSessionTitleSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -969,6 +996,18 @@ func (h sessionServiceHandler) listSkills(ctx context.Context, _ connect.Spec, s
 		return err
 	}
 	res, err := h.svc.ListSkills(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sessionServiceHandler) regenerateSessionTitle(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RegenerateSessionTitleRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RegenerateSessionTitle(ctx, &req)
 	if err != nil {
 		return err
 	}

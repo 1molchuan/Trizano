@@ -156,6 +156,7 @@ func (m *Manager) ImportNative(ctx context.Context, req *nodev1.ImportNativeSess
 		return nil, 0, err
 	}
 	sess := newSession(m, data, nativeID, "", items, nil)
+	sess.titleLocked = true
 	m.mu.Lock()
 	m.sessions[newID] = sess
 	m.mu.Unlock()

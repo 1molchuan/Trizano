@@ -63,6 +63,8 @@ function updateAgent(
   return attempt("无法保存设置", () =>
     nodeApi(nodeId).system.updateSettings({
       settings: {
+        disableAutoTitle: settings.disableAutoTitle,
+        titleInstructions: settings.titleInstructions,
         agents: {
           ...settings.agents,
           [id]: create(AgentSettingsSchema, { disabled, command, delegationModel, delegationMode, ...patch }),

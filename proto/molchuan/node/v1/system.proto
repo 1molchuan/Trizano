@@ -70,6 +70,10 @@ message ShutdownResponse {}
 message NodeSettings {
   // By Agent.id.
   map<string, AgentSettings> agents = 1;
+  // Disables automatic AI title generation for new sessions when true.
+  bool disable_auto_title = 2;
+  // Optional extra instructions appended to the session title generation prompt.
+  string title_instructions = 3;
 }
 
 message AgentSettings {

@@ -32,6 +32,8 @@ func main() {
 		fmt.Println("codex-cli 0.172.0")
 	case len(os.Args) > 1 && os.Args[1] == "app-server":
 		serve()
+	case len(os.Args) > 1 && os.Args[1] == "exec":
+		os.Exit(1)
 	default:
 		interactive()
 	}

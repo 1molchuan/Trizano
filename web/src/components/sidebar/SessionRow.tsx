@@ -3,7 +3,7 @@
 
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { Link, useParams } from "@tanstack/react-router";
-import { ArchiveIcon, ChevronDownIcon, GitBranchIcon, SquareTerminalIcon } from "lucide-react";
+import { ArchiveIcon, ChevronDownIcon, GitBranchIcon, SparklesIcon, SquareTerminalIcon } from "lucide-react";
 import {
   cloneElement,
   useEffect,
@@ -147,6 +147,7 @@ export function SessionRow({
               }
               icon={icon}
               title={session.title}
+              titleGenerating={session.titleGenerating}
               subtitle={place ? <Place nodeId={nodeId} session={session} /> : metaBadges}
               onTitleDoubleClick={() => setRenaming(true)}
               meta={status ? <StatusPill status={status} /> : <Ago time={session.updateTime} />}
@@ -312,6 +313,7 @@ function Row({
   prefix,
   icon,
   title,
+  titleGenerating = false,
   subtitle,
   onTitleDoubleClick,
   meta,
@@ -327,6 +329,7 @@ function Row({
   prefix?: ReactNode;
   icon: ReactNode;
   title: string;
+  titleGenerating?: boolean;
   subtitle?: ReactNode;
   onTitleDoubleClick?: () => void;
   meta: ReactNode;
@@ -358,8 +361,12 @@ function Row({
         prefix,
         icon,
         <span className="min-w-0 flex-1" onDoubleClick={onTitleDoubleClick}>
-          <span className="block truncate" title={title}>
-            {title}
+          <span
+            className={cn("flex items-center gap-1 truncate", titleGenerating && "animate-pulse opacity-80")}
+            title={titleGenerating ? `${title}（正在自动生成标题…）` : title}
+          >
+            {titleGenerating && <SparklesIcon className="size-3 shrink-0 text-primary" aria-hidden />}
+            <span className="truncate">{title}</span>
           </span>
           {subtitle}
         </span>,

@@ -162,6 +162,7 @@ func (m *Manager) Fork(ctx context.Context, req *nodev1.ForkSessionRequest) (*no
 	}
 
 	sess := newSession(m, newData, forkHandle, pendingCtx, clonedItems, nil)
+	sess.titleLocked = true
 	sess.forkOnStart = forkOnStart
 	m.mu.Lock()
 	m.sessions[newID] = sess
