@@ -11,11 +11,15 @@ const DOT: Record<ToastTone, string> = {
   error: "bg-destructive",
 };
 
-/** Under the header's right end, as t3code places them: over the composer they would hide the send button. */
+/**
+ * Under the header's right end, as t3code places them: over the composer they
+ * would hide the send button. On session views (where `[data-work-rail]` is
+ * mounted) `--toaster-right` shifts them clear of the work rail from md up.
+ */
 export function Toaster() {
   const toasts = useToastStore((s) => s.toasts);
   return (
-    <div className="pointer-events-none fixed inset-x-4 top-[calc(var(--workspace-topbar-height)+--spacing(2))] z-50 mx-auto flex max-w-90 flex-col gap-2 sm:left-auto sm:w-80">
+    <div className="pointer-events-none fixed inset-x-4 top-[calc(var(--workspace-topbar-height)+--spacing(2))] z-50 mx-auto flex max-w-90 flex-col gap-2 sm:left-auto sm:w-80 md:right-(--toaster-right)">
       {toasts.map((t) => (
         <div
           key={t.id}

@@ -130,6 +130,41 @@ describe("panes", () => {
     expect(layout().columns.map((c) => c.panes)).toEqual([["files"]]);
   });
 
+  it("puts the panes away as they are from the work rail and brings them back, the files pane when none is open", async () => {
+    const { panes, usePanes, usePaneView, layoutOf, isShown } = await load();
+    const layout = () => layoutOf(usePanes.getState(), "a");
+    panes.toggleArea("a");
+    expect(layout().columns.map((c) => c.panes)).toEqual([["files"]]);
+    panes.open("a", "terminal");
+    panes.maximize("a", "terminal");
+    panes.toggleArea("a");
+    expect(usePaneView.getState().a!.away).toBe(true);
+    expect(layout()).toMatchObject({ columns: [{ panes: ["files", "terminal"] }], maximized: null });
+    expect(isShown("a", "terminal")).toBe(false);
+    // A pane's own toggle brings them back too, rather than closing it.
+    panes.toggle("a", "files");
+    expect(usePaneView.getState().a!.away).toBe(false);
+    expect(isShown("a", "files")).toBe(true);
+    panes.toggleArea("a");
+    panes.toggleArea("a");
+    expect(usePaneView.getState().a).toMatchObject({ away: false, latest: "files" });
+    expect(layout().columns.map((c) => c.panes)).toEqual([["files", "terminal"]]);
+  });
+
+  it("maximizes the pane opened last, bringing the panes back, and restores it", async () => {
+    const { panes, usePanes, usePaneView, layoutOf } = await load();
+    panes.toggleMaximized("a");
+    expect(layoutOf(usePanes.getState(), "a").maximized).toBeNull();
+    panes.open("a", "diff");
+    panes.open("a", "tasks");
+    panes.setAway("a", true);
+    panes.toggleMaximized("a");
+    expect(layoutOf(usePanes.getState(), "a").maximized).toBe("tasks");
+    expect(usePaneView.getState().a!.away).toBe(false);
+    panes.toggleMaximized("a");
+    expect(layoutOf(usePanes.getState(), "a").maximized).toBeNull();
+  });
+
   it("maximizes and forgets it when the pane closes", async () => {
     const { panes, usePanes, layoutOf } = await load();
     panes.open("a", "terminal");

@@ -4,20 +4,17 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import {
-  DiffIcon,
   FileSearchIcon,
-  FolderIcon,
   FolderPlusIcon,
   GaugeIcon,
   KeyboardIcon,
-  ListIcon,
   MoonIcon,
   PanelRightCloseIcon,
+  PanelRightIcon,
   PencilIcon,
   SearchIcon,
   Settings2Icon,
   SquarePenIcon,
-  SquareTerminalIcon,
   SunIcon,
   type LucideIcon,
 } from "lucide-react";
@@ -28,6 +25,7 @@ import type { Session } from "@molchuan/proto/node/v1/session";
 
 import { useStartSession } from "~/components/AppSidebar";
 import { AgentIcon } from "~/components/AgentIcon";
+import { PANE_KINDS, PANES } from "~/components/panes/registry";
 import { StatusPill, useSessionStatus } from "~/components/SessionBits";
 import { showContext } from "~/components/session/context/ContextPopover";
 import { renameSession, useSessionActions } from "~/components/session/SessionActions";
@@ -41,7 +39,7 @@ import { BINDINGS, run as runCommand, useCommand, type CommandId } from "~/lib/k
 import { runScript, SCRIPT_ICONS } from "~/lib/scripts";
 import { useSetting } from "~/lib/settings";
 import { cn, isComposing } from "~/lib/utils";
-import { panes, type PaneKind } from "~/state/panes";
+import { panes } from "~/state/panes";
 import { sessionIdOf, timelineKey, useAppStore, useNode } from "~/state/store";
 
 interface Item {
@@ -111,25 +109,17 @@ function Palette({ run }: { run: Run }) {
   return <Results here={[]} run={run} />;
 }
 
-const PANES: { kind: PaneKind; title: string; icon: LucideIcon; command: CommandId }[] = [
-  { kind: "terminal", title: "终端", icon: SquareTerminalIcon, command: "pane.terminal" },
-  { kind: "files", title: "文件", icon: FolderIcon, command: "pane.files" },
-  { kind: "diff", title: "差异", icon: DiffIcon, command: "pane.diff" },
-  { kind: "tasks", title: "后台任务", icon: ListIcon, command: "pane.tasks" },
-];
-
 function SessionPalette({ nodeId, session, run, onRename }: { nodeId: string; session: Session; run: Run; onRename: () => void }) {
   const actions = useSessionActions(nodeId, session, { onRename });
   const workspace = useNode(nodeId)!.workspaces[session.workspace]!;
   const scope = timelineKey(nodeId, session.name);
   const here: Item[] = [
-    ...PANES.map((p) => ({
-      id: `pane:${p.kind}`,
-      title: `显示${p.title}窗格`,
-      icon: <p.icon />,
-      keys: keysOf(p.command),
-      run: () => panes.open(scope, p.kind),
-    })),
+    commandItem("session.search", "会话内搜索", SearchIcon, ["查找"]),
+    ...PANE_KINDS.map((kind) => {
+      const { title, icon: Icon, command } = PANES[kind];
+      return { id: `pane:${kind}`, title: `显示${title}窗格`, icon: <Icon />, keys: keysOf(command), run: () => panes.open(scope, kind) };
+    }),
+    { id: "pane:area", title: "显示/收起工作区", keywords: ["工作栏", "窗格", "面板"], icon: <PanelRightIcon />, keys: keysOf("pane.toggleArea"), run: () => panes.toggleArea(scope) },
     { id: "pane:close-all", title: "关闭所有窗格", icon: <PanelRightCloseIcon />, keys: keysOf("pane.closeAll"), run: () => panes.closeAll(scope) },
     { id: "context", title: "显示上下文", keywords: ["环境", "分支", "token"], icon: <GaugeIcon />, run: showContext },
     commandItem("file.picker", "跳转到文件", FileSearchIcon),

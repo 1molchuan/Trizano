@@ -39,6 +39,15 @@ describe("matches", () => {
     expect(win.matches(key({ key: "~", code: "Backquote", ctrlKey: true, shiftKey: true }), "ctrl+`")).toBe(false);
     expect(win.matches(key({ key: "~", code: "Backquote", ctrlKey: true, shiftKey: true }), "ctrl+shift+`")).toBe(true);
   });
+
+  it("matches the backslash shortcut for toggling the work area", async () => {
+    const mac = await on("mac");
+    expect(mac.matches(key({ key: "\\", code: "Backslash", metaKey: true }), "mod+\\")).toBe(true);
+    expect(mac.keysLabel("mod+\\")).toBe("⌘\\");
+    const win = await on("windows");
+    expect(win.matches(key({ key: "\\", code: "Backslash", ctrlKey: true }), "mod+\\")).toBe(true);
+    expect(win.keysLabel("mod+\\")).toBe("Ctrl+\\");
+  });
 });
 
 describe("keysLabel", () => {

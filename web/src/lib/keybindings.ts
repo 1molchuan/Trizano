@@ -19,6 +19,7 @@ export type CommandId =
   | "pane.diff"
   | "pane.tasks"
   | "pane.sidechat"
+  | "pane.toggleArea"
   | "pane.closeAll"
   | "pane.maximize"
   | "editor.open"
@@ -54,6 +55,7 @@ export const BINDINGS: Binding[] = [
   { command: "pane.diff", keys: "mod+shift+g", title: "差异窗格", group: "窗格", when: "notTerminal" },
   { command: "pane.tasks", keys: "mod+shift+b", title: "后台任务窗格", group: "窗格", when: "notTerminal" },
   { command: "pane.sidechat", keys: "mod+shift+k", title: "侧栏对话窗格", group: "窗格", when: "notTerminal" },
+  { command: "pane.toggleArea", keys: "mod+\\", title: "显示/收起工作区", group: "窗格", when: "always" },
   { command: "pane.closeAll", keys: "mod+alt+b", title: "关闭所有窗格", group: "窗格", when: "always" },
   { command: "pane.maximize", keys: "mod+alt+e", title: "最大化/还原当前窗格", group: "窗格", when: "always" },
   { command: "composer.model", keys: "mod+shift+m", title: "模型选择器", group: "输入框", when: "notTerminal" },

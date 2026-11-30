@@ -117,8 +117,8 @@ export function useTasksClearedAt(scope: string): number {
 
 /**
  * By scope, for this page only: the pane last asked for, which is the one a
- * narrow screen shows, and whether the panes were sent away (a click on the
- * chat, Esc, Back), still open but off screen.
+ * narrow screen shows, and whether the panes were sent away (the work rail's
+ * toggle, a click on the chat, Esc, Back), still open but off screen.
  */
 export interface PaneView {
   latest: PaneKind | null;
@@ -303,11 +303,29 @@ export const panes = {
     setView(scope, { away });
     if (away && layoutOf(usePanes.getState(), scope).maximized) panes.maximize(scope, null);
   },
+  /** Brings the panes back with the one a narrow screen shows in front; with none open, opens the files pane. */
+  reveal(scope: string) {
+    panes.open(scope, currentPane(scope) ?? "files");
+  },
+  /** The work rail's toggle: sends the panes on screen away, open as they are, or brings them back. */
+  toggleArea(scope: string) {
+    const away = usePaneView.getState()[scope]?.away ?? false;
+    if (layoutOf(usePanes.getState(), scope).columns.length > 0 && !away) panes.setAway(scope, true);
+    else panes.reveal(scope);
+  },
   closeAll(scope: string) {
     setLayout(scope, () => EMPTY_LAYOUT);
   },
   maximize(scope: string, kind: PaneKind | null) {
     setLayout(scope, (l) => ({ ...l, maximized: kind }));
+  },
+  /** Maximizes the pane opened last, bringing the panes back if they were away, or restores the maximized one. */
+  toggleMaximized(scope: string) {
+    const kind = currentPane(scope);
+    if (layoutOf(usePanes.getState(), scope).maximized) return panes.maximize(scope, null);
+    if (!kind) return;
+    panes.open(scope, kind);
+    panes.maximize(scope, kind);
   },
   moveToOtherColumn(scope: string, kind: PaneKind) {
     setLayout(scope, (l) => moved(l, kind));

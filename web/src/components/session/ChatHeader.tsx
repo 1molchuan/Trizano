@@ -1,9 +1,12 @@
 // Layout follows t3code (MIT License, see web/LICENSE-t3code):
-// apps/web/src/components/chat/ChatHeader.tsx.
+// apps/web/src/components/chat/ChatHeader.tsx. The header keeps to where the
+// conversation is: its place, its title opening its menu (search, split view,
+// handoff and the session's actions, as t3code's thread menu has "Find in
+// thread"), its status and the editor. The panes live on the work rail.
 
 import { Link } from "@tanstack/react-router";
 import {
-  ArrowRightLeftIcon,
+  CheckIcon,
   ChevronDownIcon,
   Columns2Icon,
   CornerUpLeftIcon,
@@ -12,83 +15,101 @@ import {
   SearchIcon,
   ServerIcon,
   SparklesIcon,
+  SquarePenIcon,
   XIcon,
 } from "lucide-react";
 import { useState } from "react";
 
-import type { Agent } from "@molchuan/proto/node/v1/agent";
 import type { Session } from "@molchuan/proto/node/v1/session";
 import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
+import { useStartSession } from "~/components/AppSidebar";
 import { AgentIcon } from "~/components/AgentIcon";
-import { PaneToolbar } from "~/components/panes/PaneToolbar";
+import { PaneMenu } from "~/components/panes/WorkRail";
 import { StatusPill, useSessionStatus } from "~/components/SessionBits";
 import { OpenInButton } from "~/components/session/OpenInButton";
 import { renameSession, SessionActionItems, useSessionActions } from "~/components/session/SessionActions";
 import { Button } from "~/components/ui/button";
 import { Hint } from "~/components/ui/hint";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
+import { Kbd } from "~/components/ui/kbd";
+import {
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuShortcut,
+  MenuSub,
+  MenuSubPopup,
+  MenuSubTrigger,
+  MenuTrigger,
+} from "~/components/ui/menu";
 import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
-import { modelOf, shortModelTitle } from "~/lib/agentOptions";
 import { isMacDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
+import { BINDINGS, keysLabel } from "~/lib/keybindings";
 import { cn, isComposing } from "~/lib/utils";
 import { splitSession, useSplitSession } from "~/state/split";
 import { sessionIdOf, useAppStore, type NodeData } from "~/state/store";
+
+const keysOf = (command: "sidebar.toggle" | "session.new" | "session.search") => BINDINGS.find((b) => b.command === command)!.keys;
+
+const crumbChip =
+  "inline-flex shrink-0 items-center gap-1 rounded-full border border-border/80 bg-card/80 px-2 py-0.5 text-[11px] text-muted-foreground";
 
 export function ChatHeader(props: {
   nodeId: string;
   node: NodeData;
   session: Session;
   workspace: Workspace;
-  agent: Agent | undefined;
   scope: string;
   embedded?: boolean;
-  onHandoff?: () => void;
-  onSearch?: () => void;
+  canSplit?: boolean;
+  onHandoff: () => void;
+  onSearch: () => void;
   onCloseSplit?: () => void;
 }) {
-  const { nodeId, node, session, workspace, agent, scope, embedded = false, onHandoff, onSearch, onCloseSplit } = props;
+  const { nodeId, node, session, workspace, scope, embedded = false, canSplit = false, onHandoff, onSearch, onCloseSplit } = props;
   const status = useSessionStatus(nodeId, session);
   const { open: sidebarOpen, isMobile } = useSidebar();
-  const splitTarget = useSplitSession((s) => s.secondary);
-  const allNodes = useAppStore((s) => s.nodes);
-  const nodeOrder = useAppStore((s) => s.nodeOrder);
-  // Named as the composer names it: the catalog's title of the model the agent runs, else of the one chosen, else its id.
-  const listed = agent && (modelOf(agent, session.resolvedModel) ?? modelOf(agent, session.model));
-  const model = listed ? shortModelTitle(listed) : session.resolvedModel || session.model;
+  const startSession = useStartSession();
   const parentSessionId = session.parent?.session ? sessionIdOf(session.parent.session) : "";
   const parentNodeId = session.parent?.nodeId || nodeId;
+  // On a Mac the header is title bar too; with the sidebar away it starts past the traffic lights.
+  const titleBar = isMacDesktop() && !embedded;
+  // With the sidebar away its toggle and "new session" come here, as CodexHost puts them by the traffic lights.
+  const sidebarAway = !embedded && (isMobile || !sidebarOpen);
 
-  const splitCandidates = nodeOrder.flatMap((nid) => {
-    const n = allNodes[nid];
-    if (!n) return [];
-    return Object.values(n.sessions)
-      .filter((s) => s.archiveTime === undefined && !(nid === nodeId && s.name === session.name))
-      .map((s) => ({ nodeId: nid, nodeTitle: n.node.title, session: s }));
-  });
-
-  const macDesktop = isMacDesktop();
   return (
     <header
-      data-tauri-drag-region={macDesktop && !embedded ? "" : undefined}
-      onMouseDown={macDesktop && !embedded ? onDesktopDragMouseDown : undefined}
+      data-tauri-drag-region={titleBar ? "" : undefined}
+      onMouseDown={titleBar ? onDesktopDragMouseDown : undefined}
       className={cn(
-        "glass-header hairline-b flex h-(--workspace-topbar-height) shrink-0 items-center gap-3 border-divider border-b px-3 sm:px-4",
-        macDesktop && !embedded && !sidebarOpen && "ps-[78px] sm:ps-[78px]",
+        "glass-header hairline-b @container/header flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-divider border-b px-3",
+        titleBar && sidebarAway && "ps-[78px]",
       )}
     >
-      {!embedded && (isMobile || !sidebarOpen) && (
-        <SidebarTrigger className="size-7 text-muted-foreground hover:text-foreground" />
+      {sidebarAway && (
+        <div className="-ms-1 flex shrink-0 items-center">
+          <Hint label={<HintKeys text="展开侧边栏" keys={keysOf("sidebar.toggle")} />} side="bottom">
+            <SidebarTrigger className="size-7 text-muted-foreground hover:text-foreground" />
+          </Hint>
+          {!isMobile && (
+            <Hint label={<HintKeys text="新会话" keys={keysOf("session.new")} />} side="bottom">
+              <Button variant="ghost" size="icon-xs" aria-label="新会话" className="size-7 text-muted-foreground hover:text-foreground" onClick={startSession}>
+                <SquarePenIcon className="size-4" />
+              </Button>
+            </Hint>
+          )}
+        </div>
       )}
       <ol className="flex min-w-0 flex-1 items-center gap-1.5 text-sm" aria-label="会话位置">
-        <li className="hidden min-w-0 shrink items-center gap-1.5 text-muted-foreground sm:flex">
+        <li className="hidden min-w-0 shrink items-center gap-1.5 text-muted-foreground @2xl/header:flex">
           <ServerIcon className="size-3.5 shrink-0 opacity-80" />
           <span className="truncate">{node.node.title}</span>
         </li>
-        <li className="hidden text-muted-foreground/45 sm:block" aria-hidden>
+        <li className="hidden text-muted-foreground/45 @2xl/header:block" aria-hidden>
           /
         </li>
-        <li className="hidden min-w-0 shrink sm:flex">
+        <li className="hidden min-w-0 shrink @lg/header:flex">
           <Hint label="在这个工作区新建会话" side="bottom">
             <Link
               to="/"
@@ -99,7 +120,7 @@ export function ChatHeader(props: {
             </Link>
           </Hint>
         </li>
-        <li className="hidden text-muted-foreground/45 sm:block" aria-hidden>
+        <li className="hidden text-muted-foreground/45 @lg/header:block" aria-hidden>
           /
         </li>
         {parentSessionId && (
@@ -108,7 +129,7 @@ export function ChatHeader(props: {
               <Link
                 to="/s/$node/$session"
                 params={{ node: parentNodeId, session: parentSessionId }}
-                className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-card px-2 py-0.5 text-muted-foreground text-xs shadow-2xs transition-colors hover:bg-accent hover:text-foreground"
+                className={cn(crumbChip, "text-xs transition-colors hover:bg-accent hover:text-foreground")}
               >
                 <CornerUpLeftIcon className="size-3 shrink-0" />
                 <span>父会话</span>
@@ -117,13 +138,13 @@ export function ChatHeader(props: {
           </li>
         )}
         <li className="flex min-w-10 flex-1 items-center gap-2">
-          <TitleMenu nodeId={nodeId} session={session} onHandoff={onHandoff} />
+          <TitleMenu nodeId={nodeId} session={session} embedded={embedded} canSplit={canSplit} onHandoff={onHandoff} onSearch={onSearch} />
           {session.forkedFrom && (
             <Hint label={`查看分叉源会话${session.forkedAtTurn > 0 ? `（第 ${session.forkedAtTurn} 轮）` : ""}`} side="bottom">
               <Link
                 to="/s/$node/$session"
                 params={{ node: nodeId, session: sessionIdOf(session.forkedFrom) }}
-                className="hidden shrink-0 items-center gap-1 rounded-full border border-border/80 bg-card/80 px-2 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:inline-flex"
+                className={cn(crumbChip, "hidden transition-colors hover:bg-accent hover:text-foreground @3xl/header:inline-flex")}
               >
                 <GitForkIcon className="size-3 shrink-0 text-clay" />
                 <span>{session.forkedAtTurn > 0 ? `分叉自第 ${session.forkedAtTurn} 轮` : "分叉会话"}</span>
@@ -133,7 +154,7 @@ export function ChatHeader(props: {
           {session.worktreeBranch && (
             <span
               title={session.worktreePath ? `Git Worktree: ${session.worktreePath}` : session.worktreeBranch}
-              className="hidden max-w-44 shrink-0 items-center gap-1 rounded-full border border-border/80 bg-card/80 px-2 py-0.5 font-mono text-[11px] text-muted-foreground lg:inline-flex"
+              className={cn(crumbChip, "hidden max-w-44 font-mono @3xl/header:inline-flex")}
             >
               <GitBranchIcon className="size-3 shrink-0 text-clay" />
               <span className="truncate">{session.worktreeBranch}</span>
@@ -143,69 +164,8 @@ export function ChatHeader(props: {
       </ol>
       <div className="flex shrink-0 items-center gap-1.5">
         {status && <StatusPill status={status} />}
-        <span
-          className="hidden max-w-48 items-center gap-1.5 rounded-full border border-border/75 bg-card/80 px-2.5 py-1 text-muted-foreground text-xs xl:flex"
-          title={model}
-        >
-          <AgentIcon agent={session.agent} className="size-3.5" />
-          <span className="truncate">{model}</span>
-        </span>
-        {onSearch && (
-          <Hint label="会话内搜索 (⌘F)" side="bottom">
-            <Button variant="ghost" size="icon-xs" aria-label="会话内搜索" onClick={onSearch}>
-              <SearchIcon className="size-3.5" />
-            </Button>
-          </Hint>
-        )}
-        {!embedded && (
-          <Menu>
-            <Hint label={splitTarget ? "管理多会话分屏" : "与另一会话分屏对比"} side="bottom">
-              <MenuTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label="分屏对比"
-                    className={splitTarget ? "hidden bg-accent text-foreground lg:inline-flex" : "hidden lg:inline-flex"}
-                  />
-                }
-              >
-                <Columns2Icon className="size-3.5" />
-              </MenuTrigger>
-            </Hint>
-            <MenuPopup align="end" className="max-h-72 w-64 overflow-y-auto">
-              {splitTarget && (
-                <>
-                  <MenuItem onClick={() => splitSession.close()}>
-                    <XIcon />
-                    关闭右侧分屏
-                  </MenuItem>
-                  <MenuSeparator />
-                </>
-              )}
-              {splitCandidates.length === 0 ? (
-                <MenuItem disabled>没有其他可分屏的活跃会话</MenuItem>
-              ) : (
-                splitCandidates.slice(0, 15).map(({ nodeId: cid, nodeTitle, session: s }) => (
-                  <MenuItem key={`${cid}/${s.name}`} onClick={() => splitSession.open(cid, s.name)}>
-                    <AgentIcon agent={s.agent} className="size-3.5 shrink-0" />
-                    <span className="min-w-0 flex-1 truncate">{s.title}</span>
-                    <span className="shrink-0 text-[10px] text-muted-foreground">{nodeTitle}</span>
-                  </MenuItem>
-                ))
-              )}
-            </MenuPopup>
-          </Menu>
-        )}
-        {onHandoff && (
-          <Hint label="交接上下文（切换智能体或机器）" side="bottom">
-            <Button variant="ghost" size="icon-xs" aria-label="交接上下文" onClick={onHandoff}>
-              <ArrowRightLeftIcon className="size-3.5" />
-            </Button>
-          </Hint>
-        )}
         {!embedded && <OpenInButton nodeId={nodeId} node={node} workspace={workspace} scope={scope} />}
-        {!embedded && <PaneToolbar scope={scope} nodeId={nodeId} session={session} />}
+        {!embedded && <PaneMenu scope={scope} />}
         {embedded && onCloseSplit && (
           <Hint label="关闭分屏" side="bottom">
             <Button variant="ghost" size="icon-xs" aria-label="关闭分屏" onClick={onCloseSplit}>
@@ -218,10 +178,31 @@ export function ChatHeader(props: {
   );
 }
 
-/** The session's title, opening its actions; renaming edits it in place. */
-function TitleMenu({ nodeId, session, onHandoff }: { nodeId: string; session: Session; onHandoff?: () => void }) {
+function HintKeys({ text, keys }: { text: string; keys: string }) {
+  return (
+    <span className="flex items-center gap-2">
+      {text} <Kbd keys={keys} />
+    </span>
+  );
+}
+
+/**
+ * The session's title, opening its menu: what the view can do with it first
+ * (search, a split view beside another), then the session's actions; renaming
+ * edits the title in place.
+ */
+function TitleMenu(props: {
+  nodeId: string;
+  session: Session;
+  embedded: boolean;
+  canSplit: boolean;
+  onHandoff: () => void;
+  onSearch: () => void;
+}) {
+  const { nodeId, session, embedded, canSplit, onHandoff, onSearch } = props;
   const [renaming, setRenaming] = useState(false);
-  const actions = useSessionActions(nodeId, session, { onRename: () => setRenaming(true), onHandoff });
+  // Opening this session beside itself shows nothing: the split view picks another one here.
+  const actions = useSessionActions(nodeId, session, { onRename: () => setRenaming(true), onHandoff }).filter((a) => a.id !== "split-open");
 
   const rename = (title: string) => {
     setRenaming(false);
@@ -247,8 +228,8 @@ function TitleMenu({ nodeId, session, onHandoff }: { nodeId: string; session: Se
   }
   return (
     <Menu>
-        <MenuTrigger
-        className="group/title inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      <MenuTrigger
+        className="group/title inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-md px-1 py-0.5 text-left outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent"
         aria-label={`${session.title} 的操作`}
       >
         {session.titleGenerating && (
@@ -257,12 +238,68 @@ function TitleMenu({ nodeId, session, onHandoff }: { nodeId: string; session: Se
         <h2 className={cn("min-w-0 truncate font-medium text-foreground", session.titleGenerating && "animate-pulse opacity-80")}>
           {session.title}
         </h2>
-        <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100 group-focus-visible/title:opacity-100 group-data-popup-open/title:opacity-100" />
+        <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground/70 transition-colors group-hover/title:text-foreground group-data-popup-open/title:text-foreground" />
       </MenuTrigger>
       {/* Focus stays where the menu leaves it, on the rename field. */}
-      <MenuPopup align="start" finalFocus={false}>
+      <MenuPopup align="start" finalFocus={false} className="w-60">
+        <MenuItem onClick={onSearch}>
+          <SearchIcon />
+          会话内搜索
+          {!embedded && <MenuShortcut>{keysLabel(keysOf("session.search"))}</MenuShortcut>}
+        </MenuItem>
+        {canSplit && <SplitMenu nodeId={nodeId} session={session} />}
+        <MenuSeparator />
         <SessionActionItems actions={actions} />
       </MenuPopup>
     </Menu>
+  );
+}
+
+/** Another active session to show beside this one, or the split view closed. */
+function SplitMenu({ nodeId, session }: { nodeId: string; session: Session }) {
+  const splitTarget = useSplitSession((s) => s.secondary);
+  const allNodes = useAppStore((s) => s.nodes);
+  const nodeOrder = useAppStore((s) => s.nodeOrder);
+  const candidates = nodeOrder.flatMap((nid) => {
+    const n = allNodes[nid];
+    if (!n) return [];
+    return Object.values(n.sessions)
+      .filter((s) => s.archiveTime === undefined && !(nid === nodeId && s.name === session.name))
+      .map((s) => ({ nodeId: nid, nodeTitle: n.node.title, session: s }));
+  });
+
+  return (
+    <MenuSub>
+      <MenuSubTrigger>
+        <Columns2Icon />
+        {splitTarget ? "分屏对比" : "与另一会话分屏对比"}
+      </MenuSubTrigger>
+      <MenuSubPopup className="max-h-72 w-64">
+        {splitTarget && (
+          <>
+            <MenuItem onClick={() => splitSession.close()}>
+              <XIcon />
+              关闭右侧分屏
+            </MenuItem>
+            <MenuSeparator />
+          </>
+        )}
+        {candidates.length === 0 ? (
+          <MenuItem disabled>没有其他可分屏的活跃会话</MenuItem>
+        ) : (
+          candidates.slice(0, 15).map(({ nodeId: cid, nodeTitle, session: s }) => {
+            const active = splitTarget?.nodeId === cid && splitTarget?.sessionName === s.name;
+            return (
+              <MenuItem key={`${cid}/${s.name}`} onClick={() => splitSession.open(cid, s.name)}>
+                <AgentIcon agent={s.agent} className="size-3.5 shrink-0" />
+                <span className="min-w-0 flex-1 truncate">{s.title}</span>
+                {active && <CheckIcon className="size-3.5 shrink-0 text-primary" aria-label="当前分屏" />}
+                <span className="shrink-0 text-[10px] text-muted-foreground">{nodeTitle}</span>
+              </MenuItem>
+            );
+          })
+        )}
+      </MenuSubPopup>
+    </MenuSub>
   );
 }

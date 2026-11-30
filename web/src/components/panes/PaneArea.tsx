@@ -1,15 +1,19 @@
 // The panes beside the chat, laid out as Claude Desktop does
 // (research2/desktop-panes.md §1): columns of stacked panes when there is
 // room, one column floating over the chat when there is less, and one pane
-// in a full-screen sheet on a phone. The mechanics follow t3code (MIT
-// License, see web/LICENSE-t3code): apps/web/src/components/RightPanelSheet.tsx.
+// in a full-screen sheet on a phone. They run the full height, their headers
+// level with the chat's, between the chat and the work rail that opens them.
+// The mechanics follow t3code (MIT License, see web/LICENSE-t3code):
+// apps/web/src/components/RightPanelSheet.tsx.
 
 import { Fragment, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 
 import { PanePlacementContext, type PanePlacement } from "~/components/panes/PaneFrame";
 import { PANES, type PaneProps } from "~/components/panes/registry";
 import { ResizeHandle } from "~/components/panes/ResizeHandle";
+import { useSessionStatus, type SessionStatus } from "~/components/SessionBits";
 import { Sheet, SheetPopup, SheetTitle } from "~/components/ui/sheet";
+import { useIsMobile } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
 import {
   columnOf,
@@ -25,10 +29,9 @@ import {
 } from "~/state/panes";
 
 const WIDE = 1100;
-const NARROW = 768;
 const COLUMN_MIN = 280;
 const CHAT_MIN = 360;
-const PANE_MIN = 140; // a 44px header and some content
+const PANE_MIN = 140; // a 48px header and some content
 
 /** The columns' widths: as set or 2/5 of the room split evenly, at least COLUMN_MIN each, narrowed from the left to leave the chat CHAT_MIN. */
 export function columnWidths(columns: PaneColumn[], main: number): number[] {
@@ -47,10 +50,14 @@ export function PaneArea({ width, ...props }: PaneProps & { width: number }) {
   const { scope } = props;
   const layout = useLayout(scope);
   const { away } = usePaneViewOf(scope);
+  const status = useSessionStatus(props.nodeId, props.session);
   // Nothing shows before the area is laid out, so a pane never mounts in the wrong place first.
   const measured = width > 0;
-  const mode = width >= WIDE ? "columns" : width >= NARROW ? "overlay" : "sheet";
-  const shown = measured && layout.columns.length > 0 && !(away && mode !== "columns");
+  // The sheet is a phone's; a narrow area on a wider screen (a split view, the sidebar open) floats the column instead.
+  const phone = useIsMobile();
+  const mode = phone ? "sheet" : width >= WIDE ? "columns" : "overlay";
+  // Away, the panes stay open but off screen until the work rail, a shortcut or a link brings them back.
+  const shown = measured && layout.columns.length > 0 && !away;
 
   // A phone opens on the conversation: the sheet waits until a pane is asked for on this page.
   useLayoutEffect(() => {
@@ -59,10 +66,6 @@ export function PaneArea({ width, ...props }: PaneProps & { width: number }) {
     setView(scope, { mode });
   }, [measured, mode, scope]);
 
-  // Beside the chat the panes are never away.
-  useEffect(() => {
-    if (away && mode === "columns") panes.setAway(scope, false);
-  }, [away, mode, scope]);
   const escapes = shown && mode !== "sheet" && (layout.maximized !== null || mode === "overlay");
 
   // Esc restores a maximized pane, or sends the floating column away. Menus
@@ -104,7 +107,7 @@ export function PaneArea({ width, ...props }: PaneProps & { width: number }) {
   if (mode === "overlay") {
     const index = layout.maximized ? columnOf(layout, layout.maximized) : layout.lastColumn;
     return (
-      <PanePlacementContext value={{ mode }}>
+      <>
         {!layout.maximized && <div aria-hidden className="absolute inset-0 z-20" onPointerDown={() => panes.setAway(scope, true)} />}
         <div
           className={cn(
@@ -112,20 +115,16 @@ export function PaneArea({ width, ...props }: PaneProps & { width: number }) {
             layout.maximized ? "left-0" : "w-[min(480px,70%)] border-divider border-l shadow-panel",
           )}
         >
-          <Column scope={scope} index={index} column={layout.columns[index]!} maximized={layout.maximized} pane={pane} />
+          <Column scope={scope} mode={mode} index={index} column={layout.columns[index]!} maximized={layout.maximized} status={status} pane={pane} />
         </div>
-      </PanePlacementContext>
+      </>
     );
   }
 
-  return (
-    <PanePlacementContext value={{ mode }}>
-      <Columns scope={scope} layout={layout} width={width} pane={pane} />
-    </PanePlacementContext>
-  );
+  return <Columns scope={scope} layout={layout} width={width} status={status} pane={pane} />;
 }
 
-function Columns(p: { scope: string; layout: PaneLayout; width: number; pane: (kind: PaneKind) => ReactNode }) {
+function Columns(p: { scope: string; layout: PaneLayout; width: number; status?: SessionStatus; pane: (kind: PaneKind) => ReactNode }) {
   const widths = columnWidths(p.layout.columns, p.width);
   const room = p.width - CHAT_MIN - widths.length;
   return p.layout.columns.map((column, i) => (
@@ -140,7 +139,7 @@ function Columns(p: { scope: string; layout: PaneLayout; width: number; pane: (k
         }}
       />
       <div className="flex min-h-0 flex-col" style={{ width: widths[i] }}>
-        <Column scope={p.scope} index={i} column={column} maximized={p.layout.maximized} pane={p.pane} />
+        <Column scope={p.scope} mode="columns" index={i} column={column} maximized={p.layout.maximized} status={p.status} pane={p.pane} />
       </div>
     </div>
   ));
@@ -149,14 +148,16 @@ function Columns(p: { scope: string; layout: PaneLayout; width: number; pane: (k
 /**
  * A column's panes, stacked by their height fractions, with a line to drag
  * between each two. The maximized one is lifted out to cover the chat and the
- * other panes: its nearest positioned ancestor is the area beside the sidebar,
- * or the floating column.
+ * other panes: its nearest positioned ancestor is the area between the
+ * sidebar and the work rail, or the floating column.
  */
 function Column(p: {
   scope: string;
+  mode: "columns" | "overlay";
   index: number;
   column: PaneColumn;
   maximized: PaneKind | null;
+  status?: SessionStatus;
   pane: (kind: PaneKind) => ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -180,7 +181,7 @@ function Column(p: {
             className={cn("flex min-h-0 basis-0", p.maximized === kind && "absolute inset-0 z-30 bg-background")}
             style={{ flexGrow: heights[j] }}
           >
-            {p.pane(kind)}
+            <PanePlacementContext value={{ mode: p.mode, topmost: j === 0, status: p.status }}>{p.pane(kind)}</PanePlacementContext>
           </div>
         </Fragment>
       ))}

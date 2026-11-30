@@ -1,6 +1,8 @@
 // "Open in VS Code ⌄": the workspace in this device's editor, plus the
 // project's scripts (owner's image-4, after t3code's OpenInPicker and
-// ProjectScriptsControl; MIT License, see web/LICENSE-t3code).
+// ProjectScriptsControl; MIT License, see web/LICENSE-t3code). In the header
+// it is the editor's icon and a chevron, as Codex App's "Open" is; the name
+// and the shortcut are in its hint.
 
 import { CheckIcon, ChevronDownIcon, FolderIcon, MonitorIcon, PencilIcon, PlusIcon, SquareTerminalIcon } from "lucide-react";
 import { useState } from "react";
@@ -10,7 +12,9 @@ import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 import { copyText } from "~/components/session/SessionActions";
 import { ScriptDialog } from "~/components/session/ScriptDialog";
 import { Hint } from "~/components/ui/hint";
+import { Kbd } from "~/components/ui/kbd";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
+import { BINDINGS } from "~/lib/keybindings";
 import { EDITORS, editorOf, openIn, useCanOpenIn } from "~/lib/openIn";
 import { runScript, SCRIPT_ICONS } from "~/lib/scripts";
 import { setSetting, useSetting } from "~/lib/settings";
@@ -29,22 +33,29 @@ export function OpenInButton({ nodeId, node, workspace, scope }: { nodeId: strin
   const open = (id = editor.id) => openIn(id, node.node, workspace.path, { directory: true });
 
   return (
-    <div className="hidden h-7 items-center rounded-lg border border-border bg-card/40 sm:flex">
-      <Hint label={`在 ${editor.title} 中打开工作区`} side="bottom">
+    <div className="group/open hidden h-7 items-center rounded-lg border border-border/80 sm:flex">
+      <Hint
+        label={
+          <span className="flex items-center gap-2">
+            在 {editor.title} 中打开工作区 <Kbd keys={BINDINGS.find((b) => b.command === "editor.open")!.keys} />
+          </span>
+        }
+        side="bottom"
+      >
         <button
           type="button"
+          aria-label={`在 ${editor.title} 中打开工作区`}
           onClick={() => open()}
-          className="flex h-full cursor-pointer items-center gap-1.5 rounded-s-lg ps-2 pe-2.5 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex h-full w-7 cursor-pointer items-center justify-center rounded-s-lg outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
         >
           <editor.icon className="size-4" />
-          <span className="max-lg:hidden">在 {editor.title} 中打开</span>
         </button>
       </Hint>
-      <span aria-hidden className="h-4 w-px bg-border" />
+      <span aria-hidden className="h-4 w-px bg-border opacity-0 transition-opacity group-hover/open:opacity-100" />
       <Menu>
         <MenuTrigger
           aria-label="打开方式与项目脚本"
-          className="flex h-full w-6 cursor-pointer items-center justify-center rounded-e-lg outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent"
+          className="flex h-full w-5 cursor-pointer items-center justify-center rounded-e-lg text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent"
         >
           <ChevronDownIcon className="size-3.5" />
         </MenuTrigger>
