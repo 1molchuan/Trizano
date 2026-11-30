@@ -10,7 +10,7 @@ import (
 
 const managedDelegationSkill = `---
 name: molchuan-delegation
-description: Delegate parallel sub-tasks to other coding agents (Claude, Codex, Antigravity, OpenCode, Gemini, Copilot) on this machine or remote machines connected to the 1molchuan hub, read session results, and watch for completion.
+description: Delegate parallel sub-tasks to other coding agents (Claude, Codex, Antigravity, OpenCode, Copilot) on this machine or remote machines connected to the 1molchuan hub, read session results, and watch for completion.
 ---
 
 # 1molchuan Multi-Agent Orchestration

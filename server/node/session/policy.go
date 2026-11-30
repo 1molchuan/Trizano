@@ -224,7 +224,6 @@ var builtinAgentIDs = map[string]bool{
 	"claude":      true,
 	"codex":       true,
 	"antigravity": true,
-	"gemini":      true,
 	"opencode":    true,
 	"copilot":     true,
 }
@@ -236,7 +235,6 @@ func canonicalAgentAlias(raw string, known map[string]bool, remote bool) string 
 		"claudecode":  "claude",
 		"agy":         "antigravity",
 		"antigravity": "antigravity",
-		"gemini-cli":  "gemini",
 	}
 	if mapped, ok := aliases[id]; ok {
 		id = mapped

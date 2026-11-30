@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目
 
-Trizano（仓库与 Go 模块名 `1molchuan-code`，代码里的标识符多为 `molchuan`）：一台常开的 hub 统一管理多台机器上的编码智能体（Claude Code、Codex，以及走 ACP 的 agy、gemini、opencode、copilot 等），客户端有 Web、Kotlin 原生安卓和 Tauri v2 桌面端，各端实时同步。
+Trizano（仓库与 Go 模块名 `1molchuan-code`，代码里的标识符多为 `molchuan`）：一台常开的 hub 统一管理多台机器上的编码智能体（Claude Code、Codex，以及走 ACP 的 agy、opencode、copilot 等），客户端有 Web、Kotlin 原生安卓和 Tauri v2 桌面端，各端实时同步。
 
 设计文档在 `docs/tech-route.md`（按 v0.5.3 修订），包括关键决策、各服务的 RPC 列表、驱动层、多智能体编排、授权和里程碑。改了架构或加了大功能时，同步更新它。
 

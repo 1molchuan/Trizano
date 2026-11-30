@@ -1,18 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { agents, claude, gemini } from "./__fixtures__/agents";
+import { agents, claude, copilot } from "./__fixtures__/agents";
 import { resolvePrefs } from "./prefs";
 
 describe("resolvePrefs", () => {
   it("starts with the first usable agent's defaults", () => {
-    expect(resolvePrefs(undefined, [gemini, claude])).toEqual({
+    expect(resolvePrefs(undefined, [copilot, claude])).toEqual({
       agent: "claude",
       model: "default",
       mode: "default",
       plan: false,
       options: {},
     });
-    expect(resolvePrefs(undefined, [gemini])).toBeUndefined();
+    expect(resolvePrefs(undefined, [copilot])).toBeUndefined();
   });
 
   it("keeps remembered choices the agent still offers", () => {

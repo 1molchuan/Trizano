@@ -1,5 +1,5 @@
 // Package acp drives any agent that speaks the Agent Client Protocol over
-// stdio: Antigravity (agy acp), Gemini CLI, OpenCode, Copilot and others.
+// stdio: Antigravity (agy acp), OpenCode, Copilot and others.
 package acp
 
 import (
@@ -55,13 +55,6 @@ var Agents = []Agent{
 		Command: "agy",
 		Args:    []string{"acp"},
 		Env:     []string{"AGY_CLI_DISABLE_AUTO_UPDATE=true"},
-	},
-	{
-		ID:       "gemini",
-		Title:    "Gemini CLI",
-		Command:  "gemini",
-		Args:     []string{"--acp"},
-		ProbeEnv: []string{"NO_BROWSER=true"},
 	},
 	{
 		ID:      "opencode",

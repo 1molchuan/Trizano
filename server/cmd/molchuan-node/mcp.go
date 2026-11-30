@@ -400,7 +400,7 @@ func mcpTools() []mcpTool {
 			Name:        "molchuan_delegate_start",
 			Description: "Delegate a sub-task to a coding agent on the current node or a remote node (1-hop max), optionally in an isolated git worktree and with automatic completion watch.",
 			InputSchema: obj(map[string]any{
-				"agent":          str("Target agent id (e.g. claude, codex, antigravity, opencode, gemini, copilot)."),
+				"agent":          str("Target agent id (e.g. claude, codex, antigravity, opencode, copilot)."),
 				"task":           str("Self-contained task prompt for the delegated session."),
 				"node":           str("Optional target node id from molchuan_nodes (defaults to current node)."),
 				"workspace":      str("Optional target workspace resource name."),

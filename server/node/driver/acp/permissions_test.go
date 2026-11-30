@@ -407,12 +407,12 @@ func TestAntigravityLaunchArgsExtraDirsAndSkipMode(t *testing.T) {
 
 	// Non-antigravity agents do not receive agy-specific flags.
 	otherArgs := buildLaunchArgs(
-		Agent{ID: "gemini", Args: []string{"--experimental-acp"}},
+		Agent{ID: "opencode", Args: []string{"acp"}},
 		dirs,
 		true,
 	)
 	if strings.Contains(strings.Join(otherArgs, " "), "--dangerously-skip-permissions") || strings.Contains(strings.Join(otherArgs, " "), "--add-dir") {
-		t.Fatalf("gemini should not receive agy flags: %v", otherArgs)
+		t.Fatalf("opencode should not receive agy flags: %v", otherArgs)
 	}
 
 	// learnConfig appends dangerously-skip-permissions for antigravity, pins c.mode when skipPermissions=true,

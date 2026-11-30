@@ -204,10 +204,10 @@ export const opencode: Agent = create(AgentSchema, {
   ],
 });
 
-export const gemini: Agent = create(AgentSchema, {
-  id: "gemini",
-  title: "Gemini CLI",
-  unavailableReason: "没有安装 gemini（PATH 里找不到）",
+export const copilot: Agent = create(AgentSchema, {
+  id: "copilot",
+  title: "GitHub Copilot",
+  unavailableReason: "没有安装 copilot（PATH 里找不到）",
 });
 
-export const agents: Agent[] = [claude, codex, opencode, gemini];
+export const agents: Agent[] = [claude, codex, opencode, copilot];
