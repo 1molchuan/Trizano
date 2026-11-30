@@ -17,30 +17,35 @@ const subscriberBuffer = 1024
 type entry[E any] struct {
 	seq  uint64
 	at   time.Time
+	size int
 	data E
 }
 
 // Log assigns strictly increasing seqs to events, keeps the most recent ones
 // and fans every new event out to its subscribers.
 type Log[E any] struct {
-	limit  int
-	maxAge time.Duration
+	maxBytes int
+	maxAge   time.Duration
+	size     func(E) int
 
-	mu   sync.Mutex
-	next uint64
-	buf  []entry[E]
-	subs map[*Sub[E]]struct{}
+	mu    sync.Mutex
+	next  uint64
+	buf   []entry[E]
+	bytes int
+	subs  map[*Sub[E]]struct{}
 }
 
-// New returns a log that keeps at most limit events, none older than maxAge.
-// Seqs start at the current time in microseconds, so a restarted process
-// always issues seqs above those of its previous run.
-func New[E any](limit int, maxAge time.Duration) *Log[E] {
+// New returns a log that keeps the most recent events up to maxBytes in all,
+// as size measures them, and none older than maxAge. Seqs start at the
+// current time in microseconds, so a restarted process always issues seqs
+// above those of its previous run.
+func New[E any](maxBytes int, maxAge time.Duration, size func(E) int) *Log[E] {
 	return &Log[E]{
-		limit:  limit,
-		maxAge: maxAge,
-		next:   uint64(time.Now().UnixMicro()),
-		subs:   make(map[*Sub[E]]struct{}),
+		maxBytes: maxBytes,
+		maxAge:   maxAge,
+		size:     size,
+		next:     uint64(time.Now().UnixMicro()),
+		subs:     make(map[*Sub[E]]struct{}),
 	}
 }
 
@@ -53,7 +58,9 @@ func (l *Log[E]) Append(build func(seq uint64) E) E {
 	l.next++
 	data := build(seq)
 	now := time.Now()
-	l.buf = append(l.buf, entry[E]{seq: seq, at: now, data: data})
+	size := l.size(data)
+	l.buf = append(l.buf, entry[E]{seq: seq, at: now, size: size, data: data})
+	l.bytes += size
 	l.prune(now)
 	for sub := range l.subs {
 		select {
@@ -102,7 +109,8 @@ func (l *Log[E]) Subscribe(since uint64) *Sub[E] {
 
 func (l *Log[E]) prune(now time.Time) {
 	drop := 0
-	for drop < len(l.buf) && (len(l.buf)-drop > l.limit || now.Sub(l.buf[drop].at) > l.maxAge) {
+	for drop < len(l.buf) && (l.bytes > l.maxBytes || now.Sub(l.buf[drop].at) > l.maxAge) {
+		l.bytes -= l.buf[drop].size
 		drop++
 	}
 	l.buf = l.buf[drop:]

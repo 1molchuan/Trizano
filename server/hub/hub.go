@@ -18,6 +18,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
+	"google.golang.org/protobuf/proto"
 
 	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
 	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1/hubv1connect"
@@ -31,8 +32,11 @@ import (
 )
 
 const (
-	eventLimit        = 20_000
-	eventMaxAge       = 10 * time.Minute
+	// The events kept for clients that reconnect: an hour, so a browser or
+	// phone that slept that long resumes instead of reloading every timeline
+	// it shows.
+	eventMaxBytes     = 32 << 20
+	eventMaxAge       = time.Hour
 	heartbeatInterval = 15 * time.Second
 	localNodeID       = "local"
 )
@@ -93,7 +97,7 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 		lock:   lock,
 		store:  st,
 		ssh:    &sshx.Client{ConfigFile: cfg.SSHConfig, ControlDir: filepath.Join(cfg.DataDir, "ssh")},
-		events: eventlog.New[*hubv1.Event](eventLimit, eventMaxAge),
+		events: eventlog.New(eventMaxBytes, eventMaxAge, func(ev *hubv1.Event) int { return proto.Size(ev) }),
 	}
 	if h.auth, err = auth.New(filepath.Join(cfg.DataDir, "identity.pem"), st, cfg.Origins, h.publish); err != nil {
 		return nil, err

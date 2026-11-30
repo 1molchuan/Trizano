@@ -13,6 +13,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
@@ -28,8 +29,8 @@ import (
 )
 
 const (
-	eventLimit  = 10_000
-	eventMaxAge = 10 * time.Minute
+	eventMaxBytes = 16 << 20
+	eventMaxAge   = 10 * time.Minute
 )
 
 type Node struct {
@@ -68,7 +69,7 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 		stop:        stop,
 		info:        info,
 		store:       st,
-		events:      eventlog.New[*nodev1.Event](eventLimit, eventMaxAge),
+		events:      eventlog.New(eventMaxBytes, eventMaxAge, func(ev *nodev1.Event) int { return proto.Size(ev) }),
 		attachments: files.NewAttachments(layout.Attachments()),
 		bridge:      newControlBridge(),
 		factories:   fs,

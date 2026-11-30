@@ -7,6 +7,9 @@ import (
 
 type ev struct{ seq uint64 }
 
+// one counts every event as a byte, so the byte limit counts events.
+func one(ev) int { return 1 }
+
 func appendN(l *Log[ev], n int) []uint64 {
 	var seqs []uint64
 	for range n {
@@ -16,7 +19,7 @@ func appendN(l *Log[ev], n int) []uint64 {
 }
 
 func TestResumeReplaysBacklog(t *testing.T) {
-	l := New[ev](100, time.Hour)
+	l := New[ev](100, time.Hour, one)
 	seqs := appendN(l, 5)
 
 	sub := l.Subscribe(seqs[1])
@@ -31,7 +34,7 @@ func TestResumeReplaysBacklog(t *testing.T) {
 }
 
 func TestResumeAtHeadHasEmptyBacklog(t *testing.T) {
-	l := New[ev](100, time.Hour)
+	l := New[ev](100, time.Hour, one)
 	appendN(l, 3)
 	sub := l.Subscribe(l.Head())
 	defer sub.Close()
@@ -41,7 +44,7 @@ func TestResumeAtHeadHasEmptyBacklog(t *testing.T) {
 }
 
 func TestPrunedSinceIsNotResumed(t *testing.T) {
-	l := New[ev](2, time.Hour)
+	l := New[ev](2, time.Hour, one)
 	seqs := appendN(l, 5)
 	sub := l.Subscribe(seqs[0])
 	defer sub.Close()
@@ -55,8 +58,27 @@ func TestPrunedSinceIsNotResumed(t *testing.T) {
 	}
 }
 
+func TestKeepsEventsWithinBytes(t *testing.T) {
+	l := New[ev](10, time.Hour, func(e ev) int { return 4 })
+	seqs := appendN(l, 4)
+	if sub := l.Subscribe(seqs[1]); !sub.Resumed || len(sub.Backlog) != 2 {
+		t.Fatalf("after %d: %+v", seqs[1], sub)
+	}
+	if sub := l.Subscribe(seqs[0]); sub.Resumed {
+		t.Fatal("resumed past an event over the limit")
+	}
+}
+
+func TestOldEventsArePruned(t *testing.T) {
+	l := New[ev](100, 0, one)
+	seqs := appendN(l, 3)
+	if sub := l.Subscribe(seqs[1]); sub.Resumed {
+		t.Fatal("resumed past events older than the age limit")
+	}
+}
+
 func TestZeroAndForeignSinceAreNotResumed(t *testing.T) {
-	l := New[ev](100, time.Hour)
+	l := New[ev](100, time.Hour, one)
 	appendN(l, 2)
 	for _, since := range []uint64{0, l.Head() + 10} {
 		sub := l.Subscribe(since)
@@ -68,7 +90,7 @@ func TestZeroAndForeignSinceAreNotResumed(t *testing.T) {
 }
 
 func TestSlowSubscriberOverflows(t *testing.T) {
-	l := New[ev](10, time.Hour)
+	l := New[ev](10, time.Hour, one)
 	sub := l.Subscribe(0)
 	appendN(l, subscriberBuffer+1)
 	select {
