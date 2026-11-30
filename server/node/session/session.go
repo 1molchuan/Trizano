@@ -60,6 +60,11 @@ type Session struct {
 	// tasks are by the agent's own id.
 	tasks    map[string]*nodev1.Task
 	commands []*nodev1.SlashCommand
+	// streamed holds the text streamed into items and not yet applied, in
+	// the order the items were first streamed into; flushDue fires when it
+	// is to be. See delta.
+	streamed []*streamedText
+	flushDue *time.Timer
 
 	// T3code-style automatic title generation state (owned by run goroutine).
 	titleLocked      bool
@@ -120,15 +125,26 @@ func (s *Session) run() {
 		if s.conn != nil {
 			events = s.conn.Events()
 		}
+		var due <-chan time.Time
+		if s.flushDue != nil {
+			due = s.flushDue.C
+		}
 		select {
 		case f := <-s.cmds:
+			s.flushStreamed()
 			f()
 		case ev, ok := <-events:
 			if !ok {
+				s.flushStreamed()
 				s.connExited()
 				continue
 			}
+			if _, ok := ev.(driver.Delta); !ok {
+				s.flushStreamed()
+			}
 			s.apply(ev)
+		case <-due:
+			s.flushStreamed()
 		case <-s.quit:
 			if s.conn != nil {
 				s.closeConn()
@@ -1062,27 +1078,62 @@ func (s *Session) upsert(it *nodev1.Item) {
 	}
 }
 
+// streamWindow is how long text streamed into items gathers before it goes
+// out: agents print a few characters at a time, often dozens at once, and
+// each event costs every client a pass over the timeline.
+const streamWindow = 50 * time.Millisecond
+
+type streamedText struct {
+	item, text string
+}
+
+// delta streams text into an item. The text gathers for streamWindow, or
+// until anything else happens to the session, and then goes out as one
+// event per item; until then neither the item nor the rev shows it, so a
+// view taken meanwhile and the events after it agree.
 func (s *Session) delta(itemID, text string) {
-	i, ok := s.index[itemID]
-	if !ok {
+	if _, ok := s.index[itemID]; !ok {
 		slog.Error("driver streamed into an unknown item", "session", s.id, "item", itemID)
 		return
 	}
-	switch body := s.items[i].Body.(type) {
-	case *nodev1.Item_Text:
-		body.Text.Text += text
-	case *nodev1.Item_Reasoning:
-		body.Reasoning.Text += text
-	case *nodev1.Item_Tool:
-		body.Tool.Output += text
+	if s.flushDue == nil {
+		s.flushDue = time.NewTimer(streamWindow)
 	}
-	s.data.Rev++
-	s.mgr.publish(&nodev1.Event{Kind: &nodev1.Event_Delta{Delta: &nodev1.ItemDelta{
-		Session: s.data.Name,
-		Rev:     s.data.Rev,
-		Item:    itemID,
-		Text:    text,
-	}}})
+	for _, st := range s.streamed {
+		if st.item == itemID {
+			st.text += text
+			return
+		}
+	}
+	s.streamed = append(s.streamed, &streamedText{item: itemID, text: text})
+}
+
+// flushStreamed applies the text streamed since the last flush and
+// publishes it.
+func (s *Session) flushStreamed() {
+	if s.flushDue == nil {
+		return
+	}
+	s.flushDue.Stop()
+	s.flushDue = nil
+	for _, st := range s.streamed {
+		switch body := s.items[s.index[st.item]].Body.(type) {
+		case *nodev1.Item_Text:
+			body.Text.Text += st.text
+		case *nodev1.Item_Reasoning:
+			body.Reasoning.Text += st.text
+		case *nodev1.Item_Tool:
+			body.Tool.Output += st.text
+		}
+		s.data.Rev++
+		s.mgr.publish(&nodev1.Event{Kind: &nodev1.Event_Delta{Delta: &nodev1.ItemDelta{
+			Session: s.data.Name,
+			Rev:     s.data.Rev,
+			Item:    st.item,
+			Text:    st.text,
+		}}})
+	}
+	s.streamed = nil
 }
 
 func (s *Session) pendingPrompt() bool {
