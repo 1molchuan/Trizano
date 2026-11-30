@@ -134,6 +134,7 @@ fun TimelineItem(
     hub: Hub,
     nodeId: String,
     item: Item,
+    showThinking: Boolean = true,
     onOpenSession: ((targetNodeId: String, targetSession: String) -> Unit)? = null,
     onInspectTool: ((ToolCall) -> Unit)? = null,
     answer: (Item, PromptOption, List<List<String>>, String) -> Unit,
@@ -145,8 +146,10 @@ fun TimelineItem(
             streaming = item.text.streaming,
             modifier = Modifier.fillMaxWidth(),
         )
-        Item.BodyCase.REASONING -> Disclosure("思考", item.reasoning.streaming) {
-            Text(item.reasoning.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Item.BodyCase.REASONING -> if (showThinking) {
+            Disclosure("思考过程", item.reasoning.streaming) {
+                Text(item.reasoning.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         Item.BodyCase.TOOL -> ToolGroupCard(listOf(item.tool), onInspect = onInspectTool ?: {})
         Item.BodyCase.PROMPT -> PromptCard(item.prompt) { option, answers, feedback -> answer(item, option, answers, feedback) }
@@ -398,11 +401,11 @@ fun HandoffBannerCard(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            AgentGlyph(handoff.sourceAgent)
-            Text(handoff.sourceAgent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            AgentBrandIcon(handoff.sourceAgent, 16.dp)
+            Text(agentProductName(handoff.sourceAgent), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
             Text("→", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            AgentGlyph(handoff.targetAgent)
-            Text(handoff.targetAgent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            AgentBrandIcon(handoff.targetAgent, 16.dp)
+            Text(agentProductName(handoff.targetAgent), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
         }
         Muted(
             buildString {
@@ -468,12 +471,15 @@ private fun UserBubble(
             }
         }
         if (user.text.isNotBlank()) {
+            val extra = LocalExtra.current
             Text(
                 formatDelegationText(user.text),
                 Modifier.widthIn(max = 320.dp)
-                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(18.dp))
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(extra.bubble)
+                    .padding(horizontal = 15.dp, vertical = 10.dp),
                 style = MaterialTheme.typography.bodyLarge,
+                color = extra.bubbleText,
             )
         }
     }

@@ -5,13 +5,21 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +35,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -35,6 +45,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -44,17 +55,20 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -62,18 +76,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,23 +94,40 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.connectrpc.getOrThrow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import molchuan.hub.v1.NodeState
 import molchuan.hub.v1.handoffSessionRequest
+import molchuan.node.v1.Agent
+import molchuan.node.v1.AgentMode
+import molchuan.node.v1.AgentOption
 import molchuan.node.v1.ContextUsage
+import molchuan.node.v1.Item
+import molchuan.node.v1.ModeLevel
 import molchuan.node.v1.QueuedMessage
 import molchuan.node.v1.SendMode
 import molchuan.node.v1.Session
@@ -107,6 +135,7 @@ import molchuan.node.v1.SessionState
 import molchuan.node.v1.Skill
 import molchuan.node.v1.SlashCommand
 import molchuan.node.v1.ToolCall
+import molchuan.node.v1.ToolStatus
 import molchuan.node.v1.answerPromptRequest
 import molchuan.node.v1.deleteQueuedMessageRequest
 import molchuan.node.v1.deleteSessionRequest
@@ -164,6 +193,36 @@ internal fun mergeSlashMenuItems(
     return out
 }
 
+@Composable
+private fun modeLevelColor(level: ModeLevel?): Color = when (level) {
+    ModeLevel.MODE_LEVEL_ASK -> LocalExtra.current.warning
+    ModeLevel.MODE_LEVEL_FULL_ACCESS -> MaterialTheme.colorScheme.error
+    else -> MaterialTheme.colorScheme.onSurface
+}
+
+private fun currentModelTitle(agent: Agent?, session: Session): String {
+    val active = session.model.ifBlank { agent?.defaultModel.orEmpty() }
+    val matched = agent?.modelsList?.firstOrNull { it.id == active }?.title
+    return matched?.takeIf { it.isNotBlank() }
+        ?: compactModelLabel(session.resolvedModel.ifBlank { active }).ifBlank { "默认模型" }
+}
+
+private fun currentModeObj(agent: Agent?, session: Session): AgentMode? {
+    val active = session.mode.ifBlank { agent?.defaultMode.orEmpty() }
+    return agent?.modesList?.firstOrNull { it.id == active }
+}
+
+private fun activeAgentOptions(agent: Agent?, session: Session): List<AgentOption> {
+    if (agent == null) return emptyList()
+    val modelId = session.model.ifBlank { agent.defaultModel }
+    val modelObj = agent.modelsList.firstOrNull { it.id == modelId }
+    val seen = HashSet<String>()
+    val out = ArrayList<AgentOption>()
+    for (o in modelObj?.optionsList.orEmpty()) if (seen.add(o.id)) out += o
+    for (o in agent.optionsList) if (seen.add(o.id)) out += o
+    return out
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessionName: String, nav: Nav) {
@@ -173,6 +232,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
     val live = state.stream == Stream.LIVE
     val attempt = rememberAttempt()
     val scope = rememberCoroutineScope()
+    val extra = LocalExtra.current
 
     LaunchedEffect(live, nodeId, sessionName, node != null) {
         if (live && node != null) attempt("无法打开会话") { store.loadTimeline(nodeId, sessionName) }
@@ -180,7 +240,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
     DisposableEffect(nodeId, sessionName) { onDispose { store.closeTimeline(nodeId, sessionName) } }
 
     if (node == null || session == null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
             if (live) Muted("找不到这个会话") else CircularProgressIndicator(Modifier.size(24.dp))
         }
         return
@@ -189,11 +249,39 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
     val agent = node.agents.firstOrNull { it.id == session.agent }
     val workspace = node.workspaces[session.workspace]
     val running = session.state == SessionState.SESSION_STATE_RUNNING
+    val isClaude = isClaudeAgent(session.agent)
+
+    var drawerOpen by remember { mutableStateOf(false) }
+    var sheetPage by remember { mutableStateOf<String?>(null) }
+    var showThinking by rememberSaveable { mutableStateOf(true) }
     var confirmDelete by remember { mutableStateOf(false) }
     var showHandoff by remember { mutableStateOf(false) }
-    var menuOpen by remember { mutableStateOf(false) }
     var inspectingTool by remember { mutableStateOf<ToolCall?>(null) }
     var skills by remember(nodeId, session.workspace) { mutableStateOf<List<Skill>>(emptyList()) }
+
+    // Clawd animation state: tracks composer focus/typing warm-up, idle nap time & active turn elapsed time
+    var composing by remember(nodeId, sessionName) { mutableStateOf(false) }
+    var lastTouchedMs by remember(nodeId, sessionName) { mutableLongStateOf(System.currentTimeMillis()) }
+    var warmUpAtMs by remember(nodeId, sessionName) { mutableLongStateOf(0L) }
+    var runStartMs by remember(nodeId, sessionName) { mutableLongStateOf(if (running) System.currentTimeMillis() else 0L) }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(running) {
+        if (running) {
+            if (runStartMs == 0L) runStartMs = System.currentTimeMillis()
+            lastTouchedMs = System.currentTimeMillis()
+        } else {
+            runStartMs = 0L
+            lastTouchedMs = System.currentTimeMillis()
+        }
+    }
+    LaunchedEffect(running, session.attention, composing, isClaude) {
+        // Lightweight 1s heartbeat for elapsed timer and Clawd's warm-up -> stand -> snooze transitions.
+        while (true) {
+            delay(1_000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
 
     LaunchedEffect(nodeId, session.workspace) {
         skills = runCatching {
@@ -224,6 +312,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
             this.attachments += attachments
             this.mode = mode
         }).getOrThrow()
+        lastTouchedMs = System.currentTimeMillis()
         true
     } catch (e: CancellationException) {
         throw e
@@ -232,81 +321,51 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
         false
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                navigationIcon = { IconButton(onClick = nav::back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") } },
-                title = {
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            AgentGlyph(session.agent)
-                            Text(session.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-                            SessionIndicator(session)
-                        }
-                        val sub = buildList {
-                            add(node.node.title)
-                            workspace?.title?.takeIf { it.isNotBlank() }?.let { add(it) }
-                            session.worktreeBranch.takeIf { it.isNotBlank() }?.let { add("⎇ $it") }
-                        }.joinToString(" · ")
-                        Muted(sub)
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { showHandoff = true }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "交接上下文")
-                    }
-                    Box {
-                        IconButton(onClick = { menuOpen = true }) {
-                            Icon(Icons.Filled.MoreVert, contentDescription = "更多操作")
-                        }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(
-                                text = { Text("分叉当前会话") },
-                                onClick = {
-                                    menuOpen = false
-                                    attempt("分叉会话失败") {
-                                        val res = api.forkSession(forkSessionRequest {
-                                            this.session = session.name
-                                            cutoffTurn = 0
-                                        }).getOrThrow()
-                                        store.putSession(nodeId, res.session)
-                                        nav.push(Route.Session(nodeId, res.session.name))
-                                    }
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("删除会话", color = MaterialTheme.colorScheme.error) },
-                                leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                                onClick = {
-                                    menuOpen = false
-                                    confirmDelete = true
-                                },
-                            )
+    val headerSub = buildList {
+        add(agentShortName(session.agent, agent?.title.orEmpty()))
+        val loc = listOf(node.node.title, workspace?.title.orEmpty()).filter { it.isNotBlank() }.joinToString("/")
+        if (loc.isNotBlank()) add(loc)
+        if (session.hasContext() && session.context.windowTokens > 0 && session.context.usedTokens > 0) {
+            val pct = ((session.context.usedTokens * 100) / session.context.windowTokens).coerceIn(0, 100)
+            add("${pct}%")
+        }
+        session.worktreeBranch.takeIf { it.isNotBlank() }?.let { add("⎇ $it") }
+    }.joinToString(" · ")
+
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Column(Modifier.fillMaxSize().imePadding()) {
+            // Main transcript box with ccd-android floating pill header overlaid on top
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                val items = timeline?.items
+                if (items == null) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (isClaude) ClawdCrab(ClawdPose.WALK, ClawdSize.Inline)
+                            else AgentBrandIcon(session.agent, 28.dp)
+                            Muted("正在载入会话…")
                         }
                     }
-                },
-            )
-        },
-    ) { insets ->
-        Column(Modifier.fillMaxSize().padding(insets).imePadding()) {
-            QuickSessionStrip(state, nodeId, session, replaceSession)
-            val items = timeline?.items
-            if (items == null) {
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) }
-            } else {
-                val entries = remember(items) { groupTimelineEntries(items) }
-                val list = rememberLazyListState()
-                val atBottom = !list.canScrollForward
-                LaunchedEffect(entries.size, items.lastOrNull()) {
-                    if (atBottom && entries.isNotEmpty()) list.scrollToItem(entries.lastIndex, Int.MAX_VALUE)
-                }
-                Box(Modifier.weight(1f).fillMaxWidth()) {
+                } else {
+                    val entries = remember(items) { groupTimelineEntries(items) }
+                    val list = rememberLazyListState()
+                    val atBottom = !list.canScrollForward
+                    LaunchedEffect(entries.size, items.lastOrNull()) {
+                        if (atBottom && entries.isNotEmpty()) list.scrollToItem(entries.lastIndex, Int.MAX_VALUE)
+                    }
                     LazyColumn(
                         Modifier.fillMaxSize(),
                         state = list,
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 104.dp,
+                            bottom = 14.dp,
+                        ),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        item(key = "quick-strip") {
+                            QuickSessionStrip(state, nodeId, session, replaceSession)
+                        }
                         if (session.hasHandoff()) {
                             item(key = "handoff-banner") {
                                 HandoffBannerCard(nodeId, session.handoff, pushSession)
@@ -322,6 +381,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                                     hub = hub,
                                     nodeId = nodeId,
                                     item = entry.item,
+                                    showThinking = showThinking,
                                     onOpenSession = pushSession,
                                     onInspectTool = { inspectingTool = it },
                                 ) { prompt, option, answers, feedback ->
@@ -339,33 +399,113 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                         }
                     }
                     if (!atBottom && entries.isNotEmpty()) {
-                        Surface(
-                            onClick = {
-                                scope.launch { list.animateScrollToItem(entries.lastIndex) }
-                            },
-                            shape = RoundedCornerShape(20.dp),
-                            tonalElevation = 4.dp,
-                            shadowElevation = 3.dp,
-                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp),
+                        Row(
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 10.dp)
+                                .raisedSurface(CircleShape, lift = 6.dp)
+                                .clickable { scope.launch { list.animateScrollToItem(entries.lastIndex) } }
+                                .padding(horizontal = 13.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Row(
-                                Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Text("回到底部", style = MaterialTheme.typography.labelMedium)
-                            }
+                            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text("回到底部", style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
+
+                // Soft vertical fade under the floating pill header
+                val pageBg = MaterialTheme.colorScheme.background
+                Box(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(104.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                0f to pageBg,
+                                0.68f to pageBg.copy(alpha = 0.92f),
+                                1f to pageBg.copy(alpha = 0f),
+                            ),
+                        ),
+                )
+
+                // ccd-android style floating pill header: [Drawer ☰] [Agent Icon + Title + Meta Pill] [Menu ⋯]
+                Row(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    RoundIconBtn(
+                        icon = Icons.Filled.Menu,
+                        contentDescription = "打开会话列表",
+                        onClick = { drawerOpen = true },
+                        size = 42.dp,
+                        iconSize = 20.dp,
+                    )
+                    Row(
+                        Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .raisedSurface(CircleShape, lift = 8.dp)
+                            .clickable(plainInteraction(), null) { sheetPage = "menu" }
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        AgentBrandIcon(agent = session.agent, size = 20.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = session.title.ifBlank { "未命名会话" },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = headerSub,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (session.plan) {
+                            Text(
+                                "Plan",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                    RoundIconBtn(
+                        icon = Icons.Filled.MoreVert,
+                        contentDescription = "会话菜单",
+                        onClick = { sheetPage = "menu" },
+                        size = 42.dp,
+                        iconSize = 20.dp,
+                    )
+                }
             }
+
             if (session.state == SessionState.SESSION_STATE_FAILED && session.error.isNotBlank()) {
-                Text(session.error, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    session.error,
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
-            if (session.hasContext()) {
-                SessionTelemetryLine(session.context)
-            }
+
             if (session.queuedMessagesCount > 0) {
                 QueuedMessagesStrip(
                     queued = session.queuedMessagesList,
@@ -390,13 +530,45 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                     },
                 )
             }
-            Composer(
-                placeholder = if (running) "发送将排队 · 长按发送立即插话" else "继续对话（输入 / 调用命令或 Skill）",
+
+            // Clawd animated crab strip (for Claude) or Brand working strip (for Antigravity / Codex / Gemini / etc.)
+            val warming = composing && warmUpAtMs > 0L && (nowMs - warmUpAtMs) < CLAWD_WARM_UP_MS
+            val idleMs = (nowMs - lastTouchedMs).coerceAtLeast(0L)
+            val elapsedSec = if (running && runStartMs > 0L) ((nowMs - runStartMs) / 1000L).coerceAtLeast(0L) else 0L
+            AgentActivityStrip(
+                session = session,
+                agent = agent,
+                items = timeline?.items.orEmpty(),
+                online = live,
                 running = running,
+                warming = warming,
+                idleMs = idleMs,
+                elapsedSec = elapsedSec,
+            )
+
+            Composer(
+                placeholder = if (running) "发送将排队 · 长按发送立即插话" else "输入 / 调用命令或 Skill…",
+                running = running,
+                accentColor = if (isClaude) extra.clayEmphasized else MaterialTheme.colorScheme.primary,
                 allowQueueWhileRunning = true,
                 commands = slashMenuItems,
                 hub = hub,
                 nodeId = nodeId,
+                onTypingActivity = { focused, typed ->
+                    val t = System.currentTimeMillis()
+                    if (focused && !composing) {
+                        composing = true
+                        warmUpAtMs = t
+                        lastTouchedMs = t
+                    } else if (!focused) {
+                        composing = false
+                        lastTouchedMs = t
+                    }
+                    if (typed) {
+                        if (t - lastTouchedMs >= CLAWD_NAP_AFTER_MS) warmUpAtMs = t
+                        lastTouchedMs = t
+                    }
+                },
                 onSend = { text, attachments ->
                     sendWithMode(text, attachments, if (running) SendMode.SEND_MODE_QUEUE else SendMode.SEND_MODE_UNSPECIFIED)
                 },
@@ -407,18 +579,125 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
             ) {
                 if (agent != null) {
                     if (agent.modelsCount > 0) {
-                        OptionPicker(session.model.ifBlank { agent.defaultModel }, agent.modelsList.map { it.id to it.title }, "模型") { model ->
-                            attempt("无法切换模型") { api.updateSession(updateSessionRequest { name = session.name; this.model = model }).getOrThrow() }
-                        }
+                        PillChip(
+                            label = currentModelTitle(agent, session),
+                            onClick = { sheetPage = "model" },
+                            modifier = Modifier.widthIn(max = 160.dp),
+                        )
                     }
                     if (agent.modesCount > 0) {
-                        OptionPicker(session.mode.ifBlank { agent.defaultMode }, agent.modesList.map { it.id to it.title }, "模式") { mode ->
-                            attempt("无法切换模式") { api.updateSession(updateSessionRequest { name = session.name; this.mode = mode }).getOrThrow() }
-                        }
+                        val modeObj = currentModeObj(agent, session)
+                        PillChip(
+                            label = modeObj?.title ?: session.mode.ifBlank { "默认模式" },
+                            onClick = { sheetPage = "mode" },
+                            textColor = modeLevelColor(modeObj?.level),
+                        )
+                    }
+                    if (agent.supportsPlan && session.plan) {
+                        PillChip(
+                            label = "Plan",
+                            onClick = { sheetPage = "menu" },
+                            textColor = MaterialTheme.colorScheme.primary,
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            borderColor = Color.Transparent,
+                        )
                     }
                 }
             }
         }
+
+        // Slide-out left session switcher drawer (ccd-android style)
+        SessionDrawer(
+            open = drawerOpen,
+            state = state,
+            currentNodeId = nodeId,
+            currentSessionName = session.name,
+            onDismiss = { drawerOpen = false },
+            onOpenSession = replaceSession,
+            onNewSession = { nid, ws -> nav.push(Route.NewSession(nid, ws)) },
+            onGoHome = { nav.popToHome() },
+            onOpenUsage = { nav.push(Route.Usage) },
+        )
+
+        // ccd-android floating rounded Session Menu Bottom Sheet
+        SessionMenuSheet(
+            page = sheetPage,
+            session = session,
+            agent = agent,
+            nodeTitle = node.node.title,
+            workspaceTitle = workspace?.title.orEmpty(),
+            showThinking = showThinking,
+            onToggleThinking = { showThinking = !showThinking },
+            onNavigate = { sheetPage = it },
+            onDismiss = { sheetPage = null },
+            onSelectModel = { modelId ->
+                attempt("无法切换模型") {
+                    api.updateSession(updateSessionRequest { name = session.name; this.model = modelId }).getOrThrow()
+                }
+            },
+            onSelectMode = { modeId ->
+                sheetPage = null
+                attempt("无法切换模式") {
+                    api.updateSession(updateSessionRequest { name = session.name; this.mode = modeId }).getOrThrow()
+                }
+            },
+            onSetOption = { optId, optVal ->
+                attempt("无法更新参数") {
+                    api.updateSession(updateSessionRequest {
+                        name = session.name
+                        options.put(optId, optVal)
+                    }).getOrThrow()
+                }
+            },
+            onTogglePlan = { enabled ->
+                attempt("无法切换计划模式") {
+                    api.updateSession(updateSessionRequest { name = session.name; plan = enabled }).getOrThrow()
+                }
+            },
+            onTogglePinned = { pinned ->
+                attempt("无法更新置顶状态") {
+                    api.updateSession(updateSessionRequest { name = session.name; this.pinned = pinned }).getOrThrow()
+                }
+            },
+            onRename = { newTitle ->
+                sheetPage = null
+                attempt("重命名失败") {
+                    api.updateSession(updateSessionRequest { name = session.name; title = newTitle }).getOrThrow()
+                }
+            },
+            onSendSlash = { cmd ->
+                sheetPage = null
+                scope.launch {
+                    sendWithMode(cmd, emptyList(), if (running) SendMode.SEND_MODE_QUEUE else SendMode.SEND_MODE_UNSPECIFIED)
+                }
+            },
+            onHandoff = {
+                sheetPage = null
+                showHandoff = true
+            },
+            onFork = {
+                sheetPage = null
+                attempt("分叉会话失败") {
+                    val res = api.forkSession(forkSessionRequest {
+                        this.session = session.name
+                        cutoffTurn = 0
+                    }).getOrThrow()
+                    store.putSession(nodeId, res.session)
+                    nav.push(Route.Session(nodeId, res.session.name))
+                }
+            },
+            onArchive = {
+                sheetPage = null
+                attempt("归档会话失败") {
+                    api.updateSession(updateSessionRequest { name = session.name; archived = true }).getOrThrow()
+                    nav.back()
+                }
+            },
+            onDelete = {
+                sheetPage = null
+                confirmDelete = true
+            },
+        )
     }
 
     inspectingTool?.let { tool ->
@@ -479,6 +758,445 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
     }
 }
 
+/**
+ * Animated activity bar directly above the Composer:
+ * - For Claude sessions: renders the animated pixel Clawd crab (laptop / walk / stretch / snooze / stand)
+ *   plus shimmering status text & live elapsed seconds!
+ * - For other agents (Antigravity, Codex, Gemini, OpenCode, etc.): renders their real brand icon,
+ *   breathing `WorkingMark`, and product-named shimmering status line!
+ */
+@Composable
+private fun AgentActivityStrip(
+    session: Session,
+    agent: Agent?,
+    items: List<Item>,
+    online: Boolean,
+    running: Boolean,
+    warming: Boolean,
+    idleMs: Long,
+    elapsedSec: Long,
+) {
+    val extra = LocalExtra.current
+    val isClaude = isClaudeAgent(session.agent)
+    val product = agentProductName(session.agent, agent?.title.orEmpty())
+    val lastItem = items.lastOrNull()
+    val runningTool = lastItem?.takeIf { it.bodyCase == Item.BodyCase.TOOL && it.tool.status == ToolStatus.TOOL_STATUS_RUNNING }?.tool
+    val streamingReasoning = lastItem?.bodyCase == Item.BodyCase.REASONING && lastItem.reasoning.streaming
+    val telemetry = remember(session.context) { if (session.hasContext()) formatTelemetryShort(session.context) else "" }
+
+    if (!isClaude && !running && !session.attention && telemetry.isBlank()) return
+
+    val statusText = when {
+        !online -> "已离线 · 重连中"
+        session.attention -> "等待你的决定"
+        running && runningTool != null -> "正在执行 ${runningTool.title.ifBlank { runningTool.name }}"
+        running && streamingReasoning -> "$product 正在深度思考…"
+        running -> "$product 正在编写…"
+        isClaude && warming -> "热身准备中…"
+        isClaude && idleMs >= CLAWD_NAP_AFTER_MS -> "打个盹…"
+        else -> product
+    }
+
+    val activeShimmer = online && (running || session.attention)
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 18.dp, end = 18.dp, top = 2.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (isClaude) {
+            val pose = clawdPose(
+                online = online,
+                working = running,
+                waiting = session.attention,
+                warming = warming,
+                idleMs = idleMs,
+            )
+            ClawdCrab(pose = pose, unit = ClawdSize.Inline, playing = true)
+        } else {
+            Row(
+                Modifier.padding(bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                AgentBrandIcon(agent = session.agent, size = 16.dp)
+                if (running || session.attention) {
+                    WorkingMark(
+                        size = 15.dp,
+                        color = if (session.attention) extra.warning else agentBrandTint(session.agent),
+                        blocked = session.attention,
+                    )
+                }
+            }
+        }
+
+        Row(
+            Modifier
+                .weight(1f)
+                .padding(bottom = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = statusText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelMedium,
+                color = extra.shimmerInk,
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .shimmer(extra.shimmerInk, extra.shimmerPeak, on = activeShimmer),
+            )
+            if (running && elapsedSec > 0L) {
+                Text(
+                    text = "${elapsedSec}s",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        if (telemetry.isNotBlank()) {
+            Text(
+                text = telemetry,
+                maxLines = 1,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 3.dp),
+            )
+        }
+    }
+}
+
+private fun formatTelemetryShort(ctx: ContextUsage): String = buildList {
+    if (ctx.windowTokens > 0 && ctx.usedTokens > 0) {
+        add("上下文 ${((ctx.usedTokens * 100) / ctx.windowTokens).coerceIn(0, 100)}%")
+    }
+    if (ctx.lastTokensPerSec > 0) {
+        add("%.0f t/s".format(ctx.lastTokensPerSec))
+    }
+    if (ctx.costUsd > 0) {
+        add(if (ctx.costUsd < 0.01) "$%.3f".format(ctx.costUsd) else "$%.2f".format(ctx.costUsd))
+    }
+}.joinToString(" · ")
+
+/**
+ * Multi-page floating Session Menu Sheet modeled directly on ccd-android's `SessionSheet`,
+ * adding Claude quick commands (/compact, /clear), effort/thinking options, model & permission pickers,
+ * rename, pin, handoff, fork, archive, and delete.
+ */
+@Composable
+private fun SessionMenuSheet(
+    page: String?,
+    session: Session,
+    agent: Agent?,
+    nodeTitle: String,
+    workspaceTitle: String,
+    showThinking: Boolean,
+    onToggleThinking: () -> Unit,
+    onNavigate: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onSelectModel: (String) -> Unit,
+    onSelectMode: (String) -> Unit,
+    onSetOption: (String, String) -> Unit,
+    onTogglePlan: (Boolean) -> Unit,
+    onTogglePinned: (Boolean) -> Unit,
+    onRename: (String) -> Unit,
+    onSendSlash: (String) -> Unit,
+    onHandoff: () -> Unit,
+    onFork: () -> Unit,
+    onArchive: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val visible = page != null
+    val activePage = page ?: "menu"
+    val isClaude = isClaudeAgent(session.agent)
+    val product = agentProductName(session.agent, agent?.title.orEmpty())
+    val extra = LocalExtra.current
+    val sheetAccent = if (isClaude) extra.clay else MaterialTheme.colorScheme.primary
+
+    val title = when (activePage) {
+        "model" -> "模型与参数"
+        "mode" -> "权限模式"
+        "rename" -> "重命名会话"
+        else -> session.title.ifBlank { product }
+    }
+    val subtitle = when (activePage) {
+        "model" -> product
+        "mode" -> "控制 $product 在本会话中的自动执行权限"
+        "rename" -> null
+        else -> listOf(product, nodeTitle, workspaceTitle).filter { it.isNotBlank() }.joinToString(" · ")
+    }
+
+    FloatingSheet(
+        visible = visible,
+        onDismiss = {
+            if (activePage != "menu") onNavigate("menu") else onDismiss()
+        },
+        title = title,
+        subtitle = subtitle,
+        leading = if (activePage == "menu") {
+            {
+                if (isClaude) ClawdCrab(ClawdPose.STAND, unit = ClawdSize.Mark, playing = true)
+                else AgentBrandIcon(session.agent, 18.dp)
+            }
+        } else null,
+    ) {
+        when (activePage) {
+            "model" -> {
+                var showHidden by remember(session.name) { mutableStateOf(false) }
+                val allModels = agent?.modelsList.orEmpty()
+                val visibleModels = allModels.filter { !it.hidden || it.id == session.model }
+                val hiddenModels = allModels.filter { it.hidden && it.id != session.model }
+                val activeModel = session.model.ifBlank { agent?.defaultModel.orEmpty() }
+
+                if (visibleModels.isNotEmpty()) {
+                    SurfaceGroup {
+                        visibleModels.forEachIndexed { i, m ->
+                            if (i > 0) GroupDivider()
+                            GroupRow(
+                                title = m.title.ifBlank { m.id },
+                                note = m.description.takeIf { it.isNotBlank() },
+                                trailing = { TickMark(m.id == activeModel, tint = sheetAccent) },
+                                onClick = { onSelectModel(m.id) },
+                            )
+                        }
+                        if (hiddenModels.isNotEmpty()) {
+                            GroupDivider()
+                            GroupRow(
+                                title = if (showHidden) "收起更多模型" else "更多 / 旧版模型 (${hiddenModels.size})",
+                                chevron = !showHidden,
+                                onClick = { showHidden = !showHidden },
+                            )
+                            if (showHidden) {
+                                hiddenModels.forEach { m ->
+                                    GroupDivider()
+                                    GroupRow(
+                                        title = m.title.ifBlank { m.id },
+                                        note = m.description.takeIf { it.isNotBlank() },
+                                        trailing = { TickMark(m.id == activeModel, tint = sheetAccent) },
+                                        onClick = { onSelectModel(m.id) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Muted("当前智能体未公布可选模型列表。", Modifier.padding(12.dp))
+                }
+
+                // Model & agent options (Effort segments, Fast/Thinking switches — just like ccd-android!)
+                val opts = activeAgentOptions(agent, session)
+                for (opt in opts) {
+                    val cur = session.optionsMap[opt.id]?.takeIf { it.isNotBlank() } ?: opt.defaultValue
+                    if (opt.choicesCount == 0) {
+                        SectionHeading(opt.title.ifBlank { opt.id })
+                        SurfaceGroup {
+                            val checked = cur.equals("true", ignoreCase = true)
+                            GroupRow(
+                                title = opt.title.ifBlank { opt.id },
+                                note = opt.description.takeIf { it.isNotBlank() },
+                                trailing = { GroupSwitch(checked = checked, onCheckedChange = { onSetOption(opt.id, it.toString()) }, accent = sheetAccent) },
+                                onClick = { onSetOption(opt.id, (!checked).toString()) },
+                            )
+                        }
+                    } else if (opt.choicesCount <= 4) {
+                        SectionHeading(opt.title.ifBlank { opt.id })
+                        SegmentedPill(
+                            options = opt.choicesList.map { it.id to it.title.ifBlank { it.id } },
+                            selected = cur,
+                            onSelect = { onSetOption(opt.id, it) },
+                            modifier = Modifier.fillMaxWidth(),
+                            height = 40.dp,
+                        )
+                    } else {
+                        SectionHeading(opt.title.ifBlank { opt.id })
+                        SurfaceGroup {
+                            opt.choicesList.forEachIndexed { idx, ch ->
+                                if (idx > 0) GroupDivider()
+                                GroupRow(
+                                    title = ch.title.ifBlank { ch.id },
+                                    note = ch.description.takeIf { it.isNotBlank() },
+                                    trailing = { TickMark(ch.id == cur, tint = sheetAccent) },
+                                    onClick = { onSetOption(opt.id, ch.id) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            "mode" -> {
+                val modes = agent?.modesList.orEmpty()
+                val activeMode = session.mode.ifBlank { agent?.defaultMode.orEmpty() }
+                if (modes.isNotEmpty()) {
+                    SurfaceGroup {
+                        modes.forEachIndexed { i, m ->
+                            if (i > 0) GroupDivider()
+                            GroupRow(
+                                title = m.title.ifBlank { m.id },
+                                note = m.description.takeIf { it.isNotBlank() },
+                                titleColor = modeLevelColor(m.level),
+                                trailing = { TickMark(m.id == activeMode, tint = sheetAccent) },
+                                onClick = { onSelectMode(m.id) },
+                            )
+                        }
+                    }
+                } else {
+                    Muted("当前智能体未公布可选权限模式。", Modifier.padding(12.dp))
+                }
+            }
+
+            "rename" -> {
+                var draftTitle by remember(session.name, session.title) { mutableStateOf(session.title) }
+                OutlinedTextField(
+                    value = draftTitle,
+                    onValueChange = { draftTitle = it },
+                    label = { Text("会话名称") },
+                    singleLine = true,
+                    shape = ControlShape,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = { onNavigate("menu") },
+                        shape = CircleShape,
+                        modifier = Modifier.weight(1f),
+                    ) { Text("取消") }
+                    Button(
+                        onClick = { onRename(draftTitle.trim()) },
+                        enabled = draftTitle.isNotBlank(),
+                        shape = CircleShape,
+                        modifier = Modifier.weight(1f),
+                    ) { Text("保存") }
+                }
+            }
+
+            else -> {
+                // Group 1: Model, Permission Mode, Plan toggle
+                val modeObj = currentModeObj(agent, session)
+                val activeOpts = activeAgentOptions(agent, session)
+                val optSummary = activeOpts.mapNotNull { opt ->
+                    val v = session.optionsMap[opt.id]?.takeIf { it.isNotBlank() } ?: opt.defaultValue
+                    if (opt.choicesCount > 0) opt.choicesList.firstOrNull { it.id == v }?.title else null
+                }.firstOrNull()
+                val modelValue = listOfNotNull(currentModelTitle(agent, session), optSummary).joinToString(" · ")
+
+                SurfaceGroup {
+                    if (agent != null && (agent.modelsCount > 0 || activeOpts.isNotEmpty())) {
+                        GroupRow(
+                            title = "模型与参数",
+                            value = modelValue,
+                            chevron = true,
+                            leading = { Icon(Icons.Filled.Settings, null, Modifier.size(18.dp), tint = sheetAccent) },
+                            onClick = { onNavigate("model") },
+                        )
+                        GroupDivider(50.dp)
+                    }
+                    if (agent != null && agent.modesCount > 0) {
+                        GroupRow(
+                            title = "权限模式",
+                            value = modeObj?.title ?: session.mode.ifBlank { "默认" },
+                            titleColor = MaterialTheme.colorScheme.onSurface,
+                            chevron = true,
+                            leading = { Dot(modeLevelColor(modeObj?.level), 9.dp) },
+                            onClick = { onNavigate("mode") },
+                        )
+                        if (agent.supportsPlan) GroupDivider(50.dp)
+                    }
+                    if (agent?.supportsPlan == true) {
+                        GroupRow(
+                            title = "计划模式 (Plan)",
+                            note = "先产出执行方案，经你批准后再改代码",
+                            trailing = { GroupSwitch(checked = session.plan, onCheckedChange = onTogglePlan, accent = sheetAccent) },
+                            onClick = { onTogglePlan(!session.plan) },
+                        )
+                    }
+                }
+
+                // Group 2: Claude Code ccd-android style quick menu!
+                if (isClaude) {
+                    SectionHeading("Claude Code 快捷菜单")
+                    SurfaceGroup {
+                        GroupRow(
+                            title = "压缩上下文 (/compact)",
+                            note = "总结历史对话以释放上下文窗口",
+                            leading = { ClaudeSparkIcon(size = 17.dp) },
+                            onClick = { onSendSlash("/compact") },
+                        )
+                        GroupDivider(50.dp)
+                        GroupRow(
+                            title = "清空上下文 (/clear)",
+                            note = "在当前会话中重置上下文从头开始",
+                            leading = { Icon(Icons.Filled.Refresh, null, Modifier.size(18.dp), tint = extra.clay) },
+                            onClick = { onSendSlash("/clear") },
+                        )
+                    }
+                }
+
+                // Group 3: Display & Session Lifecycle (exact ccd-android layout!)
+                SectionHeading("会话操作")
+                SurfaceGroup {
+                    GroupRow(
+                        title = "显示思考过程",
+                        note = "展开或隐藏智能体的推理折叠块",
+                        trailing = { GroupSwitch(checked = showThinking, onCheckedChange = { onToggleThinking() }, accent = sheetAccent) },
+                        onClick = onToggleThinking,
+                    )
+                    GroupDivider(50.dp)
+                    GroupRow(
+                        title = "重命名会话",
+                        leading = { Icon(Icons.Filled.Edit, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                        chevron = true,
+                        onClick = { onNavigate("rename") },
+                    )
+                    GroupDivider(50.dp)
+                    GroupRow(
+                        title = "上下文交接 (Handoff)",
+                        note = "零额外 Token 切换至其它智能体或机器继续",
+                        leading = { Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary) },
+                        chevron = true,
+                        onClick = onHandoff,
+                    )
+                    GroupDivider(50.dp)
+                    GroupRow(
+                        title = "分叉当前会话 (Fork)",
+                        note = "保留当前进度并派生一条独立分支",
+                        leading = { Icon(Icons.Filled.Add, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                        onClick = onFork,
+                    )
+                    GroupDivider(50.dp)
+                    GroupRow(
+                        title = "置顶会话",
+                        leading = { Icon(Icons.Filled.Star, null, Modifier.size(18.dp), tint = if (session.pinned) extra.warning else MaterialTheme.colorScheme.onSurfaceVariant) },
+                        trailing = { GroupSwitch(checked = session.pinned, onCheckedChange = onTogglePinned, accent = sheetAccent) },
+                        onClick = { onTogglePinned(!session.pinned) },
+                    )
+                    GroupDivider(50.dp)
+                    GroupRow(
+                        title = "归档会话",
+                        note = "从首页列表隐藏，记录保留在节点上",
+                        leading = { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                        onClick = onArchive,
+                    )
+                    GroupDivider(50.dp)
+                    GroupRow(
+                        title = "删除会话",
+                        titleColor = MaterialTheme.colorScheme.error,
+                        leading = { Icon(Icons.Filled.Delete, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error) },
+                        onClick = onDelete,
+                    )
+                }
+            }
+        }
+    }
+}
+
 /** Server-backed pending follow-up queue rendered above the Composer, synced across Web & Android. */
 @Composable
 private fun QueuedMessagesStrip(
@@ -491,13 +1209,10 @@ private fun QueuedMessagesStrip(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         for (q in queued) {
-            val shape = RoundedCornerShape(12.dp)
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clip(shape)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .raisedSurface(ControlShape, lift = 2.dp)
                     .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -564,44 +1279,25 @@ private fun QuickSessionStrip(
         out
     }
     if (tabs.size < 2) return
+    val extra = LocalExtra.current
     LazyRow(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        contentPadding = PaddingValues(horizontal = 12.dp),
+        Modifier.fillMaxWidth().padding(bottom = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(tabs, key = { "${it.nodeId}/${it.session.name}" }) { tab ->
             val selected = tab.nodeId == nodeId && tab.session.name == session.name
-            FilterChip(
-                selected = selected,
+            val prefix = tab.tag?.let { "$it · " } ?: ""
+            PillChip(
+                label = "$prefix${tab.session.title}",
                 onClick = { onSelect(tab.nodeId, tab.session.name) },
-                leadingIcon = { AgentGlyph(tab.session.agent) },
-                label = {
-                    val prefix = tab.tag?.let { "$it · " } ?: ""
-                    Text("$prefix${tab.session.title}", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp))
-                },
+                leading = { AgentBrandIcon(tab.session.agent, 15.dp) },
+                textColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else extra.raised,
+                borderColor = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else extra.ring,
+                modifier = Modifier.widthIn(max = 176.dp),
             )
         }
     }
-}
-
-@Composable
-private fun SessionTelemetryLine(ctx: ContextUsage) {
-    val parts = buildList {
-        if (ctx.windowTokens > 0 && ctx.usedTokens > 0) {
-            add("上下文 ${((ctx.usedTokens * 100) / ctx.windowTokens).coerceIn(0, 100)}%")
-        }
-        if (ctx.totalInputTokens > 0 && ctx.cacheReadTokens > 0) {
-            add("缓存 ${((ctx.cacheReadTokens * 100) / ctx.totalInputTokens).coerceIn(0, 100)}%")
-        }
-        if (ctx.lastTokensPerSec > 0) {
-            add("%.1f tok/s".format(ctx.lastTokensPerSec))
-        }
-        if (ctx.costUsd > 0) {
-            add(if (ctx.costUsd < 0.01) "$%.4f".format(ctx.costUsd) else "$%.2f".format(ctx.costUsd))
-        }
-    }
-    if (parts.isEmpty()) return
-    Muted(parts.joinToString(" · "), Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -682,8 +1378,8 @@ private fun HandoffBottomSheet(
                             targetAgentId = a.id
                             targetModel = a.defaultModel
                         },
-                        leadingIcon = { AgentGlyph(a.id) },
-                        label = { Text(a.title) },
+                        leadingIcon = { AgentBrandIcon(a.id, 16.dp) },
+                        label = { Text(agentProductName(a.id, a.title)) },
                     )
                 }
             }
@@ -700,10 +1396,11 @@ private fun HandoffBottomSheet(
             }
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                OutlinedButton(onClick = onDismiss) { Text("取消") }
+                OutlinedButton(onClick = onDismiss, shape = CircleShape) { Text("取消") }
                 Spacer(Modifier.size(8.dp))
                 Button(
                     enabled = chosenAgent != null && targetWorkspace.isNotBlank() && !submitting,
+                    shape = CircleShape,
                     onClick = {
                         submitting = true
                         attempt("无法交接上下文") {
@@ -741,8 +1438,8 @@ private data class DraftAttachment(
 )
 
 /**
- * The message box under a conversation, with attachments, `/` slash command & skill menu,
- * server-side queueing during running turns, and long-press / pill steering.
+ * Floating elevated message composer matching ccd-android's tactile card styling,
+ * supporting attachments, `/` slash commands & skills, server-side queue, and long-press steering.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -755,6 +1452,8 @@ fun Composer(
     allowQueueWhileRunning: Boolean = false,
     commands: List<SlashMenuItem> = emptyList(),
     enabled: Boolean = true,
+    accentColor: Color = MaterialTheme.colorScheme.primary,
+    onTypingActivity: ((focused: Boolean, typed: Boolean) -> Unit)? = null,
     hub: Hub? = null,
     nodeId: String? = null,
     options: @Composable () -> Unit,
@@ -767,6 +1466,10 @@ fun Composer(
     val scope = rememberCoroutineScope()
     val snackbar = LocalSnackbar.current
     val haptic = LocalHapticFeedback.current
+    val extra = LocalExtra.current
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    var hadFocus by remember { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val targetHub = hub ?: return@rememberLauncherForActivityResult
@@ -839,27 +1542,24 @@ fun Composer(
 
     Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
         if (matchedCommands.isNotEmpty()) {
-            val shape = RoundedCornerShape(14.dp)
             Column(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 4.dp)
-                    .clip(shape)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .raisedSurface(CardShape, lift = 8.dp)
                     .heightIn(max = 220.dp)
                     .verticalScroll(rememberScrollState()),
             ) {
                 matchedCommands.forEachIndexed { idx, cmd ->
-                    if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    if (idx > 0) GroupDivider(14.dp)
                     Column(
                         Modifier
                             .fillMaxWidth()
                             .clickable { text = "/${cmd.name} " }
-                            .padding(horizontal = 14.dp, vertical = 9.dp),
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("/${cmd.name}", style = Mono, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                            Text("/${cmd.name}", style = Mono, fontWeight = FontWeight.SemiBold, color = accentColor)
                             if (cmd.argumentHint.isNotBlank()) {
                                 Text(cmd.argumentHint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -878,14 +1578,16 @@ fun Composer(
             }
         }
 
+        // Elevated floating composer card
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
-                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
-                .padding(start = 4.dp, end = 8.dp, top = 2.dp, bottom = 6.dp),
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 10.dp)
+                .raisedSurface(LargeShape, lift = 12.dp),
         ) {
             if (drafts.isNotEmpty()) {
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(drafts, key = { it.key }) { draft ->
@@ -893,71 +1595,146 @@ fun Composer(
                     }
                 }
             }
-            TextField(
-                value = text,
-                onValueChange = { text = it },
-                placeholder = { Text(placeholder) },
-                enabled = enabled,
-                maxLines = 6,
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent,
-                    disabledContainerColor = Color.Transparent,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    disabledIndicatorColor = Color.Transparent,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (hub != null && nodeId != null) {
-                    IconButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = enabled) {
-                        Icon(Icons.Filled.Add, contentDescription = "添加图片或文件")
+
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .pointerInput(enabled) {
+                        if (enabled) detectTapGestures { focus.requestFocus(); keyboard?.show() }
                     }
+                    .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                BasicTextField(
+                    value = text,
+                    onValueChange = {
+                        text = it
+                        onTypingActivity?.invoke(true, true)
+                    },
+                    enabled = enabled,
+                    maxLines = 6,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = SolidColor(accentColor),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focus)
+                        .onFocusChanged { f ->
+                            if (f.isFocused && !hadFocus) onTypingActivity?.invoke(true, false)
+                            else if (!f.isFocused && hadFocus) onTypingActivity?.invoke(false, false)
+                            hadFocus = f.isFocused
+                        },
+                    decorationBox = { inner ->
+                        Box {
+                            if (text.isEmpty()) {
+                                Text(
+                                    placeholder,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
+                                )
+                            }
+                            inner()
+                        }
+                    },
+                )
+            }
+
+            if (running && allowQueueWhileRunning && text.isNotBlank() && !text.startsWith("/")) {
+                Text(
+                    "发送将自动排队 · 长按发送按钮立即插话",
+                    Modifier.padding(horizontal = 16.dp).padding(bottom = 4.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (hub != null && nodeId != null) {
+                    RoundIconBtn(
+                        icon = Icons.Filled.Add,
+                        contentDescription = "添加图片或文件",
+                        onClick = { picker.launch(arrayOf("*/*")) },
+                        size = 36.dp,
+                        iconSize = 18.dp,
+                        flat = true,
+                        enabled = enabled,
+                    )
                 }
                 Row(
-                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) { options() }
 
-                if (running && allowQueueWhileRunning && hasContent && onSteer != null) {
-                    TextButton(
-                        onClick = { dispatch(onSteer) },
-                        enabled = canSubmit,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    ) {
-                        Text("插话", style = MaterialTheme.typography.labelMedium)
+                val showStop = running && (!allowQueueWhileRunning || !hasContent)
+                AnimatedContent(
+                    targetState = showStop,
+                    transitionSpec = {
+                        (fadeIn(tween(120)) + scaleIn(tween(150, easing = EaseSnap), initialScale = 0.7f)) togetherWith fadeOut(tween(80))
+                    },
+                    label = "composerKey",
+                ) { stopMode ->
+                    val src = remember { MutableInteractionSource() }
+                    if (stopMode) {
+                        Box(
+                            Modifier
+                                .size(38.dp)
+                                .pressFeel(src, HapticFeedbackType.LongPress, 0.9f)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.onSurface)
+                                .semantics {
+                                    contentDescription = "停止"
+                                    role = Role.Button
+                                }
+                                .clickable(interactionSource = src, indication = null, onClick = onStop),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(12.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(MaterialTheme.colorScheme.surface),
+                            )
+                        }
+                    } else {
+                        val bg = if (canSubmit) accentColor else extra.chip
+                        val fg = if (canSubmit) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                        Box(
+                            Modifier
+                                .size(38.dp)
+                                .pressFeel(src, if (canSubmit) HapticFeedbackType.TextHandleMove else null, 0.9f)
+                                .clip(CircleShape)
+                                .background(bg)
+                                .semantics {
+                                    contentDescription = if (running && allowQueueWhileRunning) "排队发送（长按立即插话）" else "发送"
+                                    role = Role.Button
+                                }
+                                .combinedClickable(
+                                    interactionSource = src,
+                                    indication = null,
+                                    enabled = canSubmit,
+                                    onClick = { dispatch(onSend) },
+                                    onLongClick = if (running && allowQueueWhileRunning && onSteer != null) {
+                                        {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            dispatch(onSteer)
+                                        }
+                                    } else null,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, tint = fg, modifier = Modifier.size(17.dp))
+                        }
                     }
-                }
-
-                if (running && (!allowQueueWhileRunning || !hasContent)) {
-                    FilledIconButton(onClick = onStop) { Icon(Icons.Filled.Close, contentDescription = "停止") }
-                } else if (running && allowQueueWhileRunning && onSteer != null) {
-                    // Tap queues follow-up; long-press steers immediately with haptic confirmation.
-                    val bg = if (canSubmit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
-                    val fg = if (canSubmit) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                    Box(
-                        Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(bg)
-                            .combinedClickable(
-                                enabled = canSubmit,
-                                onClick = { dispatch(onSend) },
-                                onLongClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    dispatch(onSteer)
-                                },
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "排队发送（长按立即插话）", tint = fg, modifier = Modifier.size(18.dp))
-                    }
-                } else {
-                    FilledIconButton(
-                        onClick = { dispatch(onSend) },
-                        enabled = canSubmit,
-                    ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "发送") }
                 }
             }
         }
@@ -966,13 +1743,14 @@ fun Composer(
 
 @Composable
 private fun DraftAttachmentChip(draft: DraftAttachment, onRemove: () -> Unit) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = ControlShape
+    val extra = LocalExtra.current
     Row(
         Modifier
             .widthIn(max = 220.dp)
             .clip(shape)
-            .border(1.dp, MaterialTheme.colorScheme.outline, shape)
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(1.dp, extra.rule, shape)
+            .background(extra.chip)
             .padding(start = 6.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -982,7 +1760,7 @@ private fun DraftAttachmentChip(draft: DraftAttachment, onRemove: () -> Unit) {
                 bitmap = draft.preview,
                 contentDescription = draft.name,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.size(32.dp).clip(RoundedCornerShape(6.dp)),
+                modifier = Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)),
             )
             draft.uploaded == null -> CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp)
         }
@@ -1034,22 +1812,28 @@ private fun readUriBytes(resolver: ContentResolver, uri: Uri): ByteArray {
     }
 }
 
-/** A chip that picks one of an agent's models or modes. */
+/** A clean pill dropdown chip that picks one of an agent's models or modes. */
 @Composable
 fun OptionPicker(value: String, options: List<Pair<String, String>>, label: String, onChange: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
+    val selectedTitle = options.firstOrNull { it.first == value }?.second ?: value.ifBlank { "默认$label" }
     Box {
-        AssistChip(
+        PillChip(
+            label = selectedTitle,
             onClick = { open = true },
-            label = { Text(options.firstOrNull { it.first == value }?.second ?: value.ifBlank { "默认$label" }, maxLines = 1) },
-            trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(16.dp)) },
+            leading = null,
+            modifier = Modifier.widthIn(max = 180.dp),
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             for ((id, title) in options) {
-                DropdownMenuItem(text = { Text(title) }, onClick = {
-                    open = false
-                    if (id != value) onChange(id)
-                })
+                DropdownMenuItem(
+                    text = { Text(title) },
+                    trailingIcon = { if (id == value) TickMark(true) },
+                    onClick = {
+                        open = false
+                        if (id != value) onChange(id)
+                    },
+                )
             }
         }
     }

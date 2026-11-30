@@ -2,7 +2,6 @@ package top.onemolchuan.code.ui
 
 import android.os.Build
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,7 +11,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -28,6 +27,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -82,14 +82,14 @@ fun SetupScreen(account: Account) {
     }
 
     AuthFrame(
-        title = if (pairing is Pairing.Code) "等待批准" else "连接 hub",
-        subtitle = if (pairing is Pairing.Code) "让 hub 的主人核对下面的验证码。" else "这台手机会生成只属于它的设备密钥，每次使用都要验证指纹或锁屏。",
+        title = if (pairing is Pairing.Code) "等待批准" else "连接 Hub",
+        subtitle = if (pairing is Pairing.Code) "让 Hub 的主人核对下面的验证码。" else "手机会生成专属设备密钥，每次登录需通过指纹或锁屏验证。",
     ) {
         when (val p = pairing) {
             is Pairing.Code -> {
                 Text(
                     p.code.chunked(1).joinToString(" "),
-                    style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp),
+                    style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, letterSpacing = 2.sp),
                     modifier = Modifier.align(Alignment.CenterHorizontally).semantics { contentDescription = "验证码 ${p.code}" },
                 )
                 Row(Modifier.align(Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -97,10 +97,14 @@ fun SetupScreen(account: Account) {
                     Text(if (p.proven) "等待主人批准…" else "请验证指纹或锁屏…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Column(
-                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp)).padding(10.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(ControlShape)
+                        .background(LocalExtra.current.chip)
+                        .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text("在已登录的浏览器里点「批准」，或在 hub 所在的机器上运行：", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("在已登录的浏览器里点「批准」，或在 Hub 机器上运行：", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("molchuan approve ${p.code}", style = Mono)
                 }
                 TextButton(onClick = { job?.cancel() }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("取消") }
@@ -109,25 +113,28 @@ fun SetupScreen(account: Account) {
                 OutlinedTextField(
                     value = url,
                     onValueChange = { url = it },
-                    label = { Text("hub 地址") },
+                    label = { Text("Hub 地址") },
                     placeholder = { Text("https://code.example.com") },
                     singleLine = true,
+                    shape = ControlShape,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("设备名称，主人审批时会看到") },
+                    label = { Text("设备名称（审批时显示）") },
                     singleLine = true,
+                    shape = ControlShape,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 Button(
                     onClick = ::pair,
                     enabled = pairing == Pairing.Idle && url.trim().length > "https://".length && title.isNotBlank(),
+                    shape = CircleShape,
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text(if (pairing == Pairing.Starting) "正在连接…" else "配对") }
+                ) { Text(if (pairing == Pairing.Starting) "正在连接…" else "配对设备") }
             }
         }
     }
@@ -139,7 +146,7 @@ fun LockedScreen(account: Account, hubUrl: String) {
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    AuthFrame(title = "登录", subtitle = "用这台手机的设备密钥登录 $hubUrl。") {
+    AuthFrame(title = "重新验证登录", subtitle = "使用设备密钥快速登录 $hubUrl。") {
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         Button(
             onClick = {
@@ -157,29 +164,43 @@ fun LockedScreen(account: Account, hubUrl: String) {
                 }
             },
             enabled = !busy,
+            shape = CircleShape,
             modifier = Modifier.fillMaxWidth(),
         ) { Text(if (busy) "正在登录…" else "验证指纹并登录") }
-        TextButton(onClick = account::forget, modifier = Modifier.fillMaxWidth()) { Text("忘记这个 hub，重新配对") }
+        TextButton(onClick = account::forget, modifier = Modifier.fillMaxWidth()) { Text("忘记这个 Hub，重新配对") }
     }
 }
 
 @Composable
 private fun AuthFrame(title: String, subtitle: String, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding().padding(20.dp),
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .imePadding()
+            .padding(20.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Column(
-            Modifier.widthIn(max = 420.dp).fillMaxWidth()
-                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier
+                .widthIn(max = 420.dp)
+                .fillMaxWidth()
+                .raisedSurface(LargeShape, lift = 10.dp)
+                .padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Logo(24.dp)
-                Text("1molchuan", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text("code", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Logo(28.dp)
+                    Text("1molchuan", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("code", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                ClawdCrab(ClawdPose.STAND, unit = ClawdSize.Mark, playing = true)
             }
             Text(title, style = MaterialTheme.typography.titleLarge)
             Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

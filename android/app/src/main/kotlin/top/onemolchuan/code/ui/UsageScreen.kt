@@ -1,8 +1,6 @@
 package top.onemolchuan.code.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,25 +9,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,7 +51,6 @@ private enum class UsageRange(val label: String, val durationMs: Long?) {
     ALL("全部", null),
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UsageScreen(hub: Hub, nav: Nav) {
     var range by remember { mutableStateOf(UsageRange.WEEK) }
@@ -87,48 +78,58 @@ fun UsageScreen(hub: Hub, nav: Nav) {
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                navigationIcon = {
-                    IconButton(onClick = nav::back) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-                title = { Text("多智能体用量统计", style = MaterialTheme.typography.titleMedium) },
-                actions = {
-                    IconButton(onClick = { reloadNonce++ }) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "刷新")
-                    }
-                },
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            RoundIconBtn(
+                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "返回",
+                onClick = nav::back,
+                size = 40.dp,
             )
-        },
-    ) { insets ->
+            Text("多智能体用量统计", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            RoundIconBtn(
+                icon = Icons.Filled.Refresh,
+                contentDescription = "刷新",
+                onClick = { reloadNonce++ },
+                size = 40.dp,
+            )
+        }
+
         LazyColumn(
-            Modifier.fillMaxSize().padding(insets),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            Modifier.weight(1f),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "ranges") {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    for (r in UsageRange.entries) {
-                        FilterChip(
-                            selected = r == range,
-                            onClick = { range = r },
-                            label = { Text(r.label) },
-                        )
-                    }
-                }
+                SegmentedPill(
+                    options = UsageRange.entries.map { it to it.label },
+                    selected = range,
+                    onSelect = { range = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    height = 38.dp,
+                )
             }
 
             val data = summary
             if (loading && data == null) {
                 item(key = "loading") {
                     Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(Modifier.size(24.dp))
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            ClawdCrab(ClawdPose.LAPTOP, unit = ClawdSize.Inline)
+                            Muted("正在汇总多机用量…")
+                        }
                     }
                 }
                 return@LazyColumn
@@ -136,14 +137,12 @@ fun UsageScreen(hub: Hub, nav: Nav) {
 
             if (data != null && data.unavailableNodesCount > 0) {
                 item(key = "offline") {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                    ) {
+                    SurfaceGroup(color = MaterialTheme.colorScheme.primaryContainer) {
                         Text(
                             "离线节点暂未计入：${data.unavailableNodesList.joinToString("、")}",
-                            Modifier.fillMaxWidth().padding(12.dp),
+                            Modifier.fillMaxWidth().padding(14.dp),
                             style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                     }
                 }
@@ -151,8 +150,8 @@ fun UsageScreen(hub: Hub, nav: Nav) {
 
             if (data != null) {
                 item(key = "kpi") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             UsageKpiCard("总花费", formatUsageUsd(data.totalCostUsd), "共 ${data.totalTurns} 轮", Modifier.weight(1f))
                             UsageKpiCard(
                                 "总 Token",
@@ -161,7 +160,7 @@ fun UsageScreen(hub: Hub, nav: Nav) {
                                 Modifier.weight(1f),
                             )
                         }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             UsageKpiCard(
                                 "缓存命中",
                                 "${(data.cacheHitRate * 100.0).roundToInt()}%",
@@ -192,20 +191,28 @@ fun UsageScreen(hub: Hub, nav: Nav) {
                             val maxVal = data.byAgentList.maxOf {
                                 if (data.totalCostUsd > 0) it.costUsd else (it.inputTokens + it.outputTokens).toDouble()
                             }.coerceAtLeast(0.0001)
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 for (b in data.byAgentList) {
                                     val basis = if (data.totalCostUsd > 0) b.costUsd else (b.inputTokens + b.outputTokens).toDouble()
                                     val frac = (basis / maxVal).toFloat().coerceIn(0.04f, 1f)
-                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    val tint = agentBrandTint(b.key)
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            AgentGlyph(b.key)
-                                            Text(b.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                            AgentBrandIcon(b.key, size = 19.dp)
+                                            Text(
+                                                agentProductName(b.key, b.label),
+                                                Modifier.weight(1f),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium,
+                                            )
                                             Muted("${b.turns} 轮 · ${formatUsageTokens(b.inputTokens + b.outputTokens)}")
                                             Text(formatUsageUsd(b.costUsd), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                                         }
                                         LinearProgressIndicator(
                                             progress = { frac },
-                                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                                            color = tint,
+                                            trackColor = LocalExtra.current.chip,
+                                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
                                         )
                                     }
                                 }
@@ -234,28 +241,29 @@ fun UsageScreen(hub: Hub, nav: Nav) {
 private fun UsageKpiCard(title: String, value: String, subtitle: String, modifier: Modifier = Modifier) {
     Column(
         modifier
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(14.dp))
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+            .raisedSurface(CardShape, lift = 3.dp)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         Muted(title)
-        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-        Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text(
+            subtitle,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
 @Composable
 private fun UsageSectionCard(title: String, content: @Composable () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(14.dp))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        content()
+    SurfaceGroup {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            content()
+        }
     }
 }
 
@@ -266,11 +274,11 @@ private fun UsageDailyCard(days: List<DailyUsage>, byCost: Boolean) {
         val maxVal = recent.maxOf {
             if (byCost) it.costUsd else (it.inputTokens + it.outputTokens).toDouble()
         }.coerceAtLeast(0.0001)
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
             for (d in recent.asReversed()) {
                 val basis = if (byCost) d.costUsd else (d.inputTokens + d.outputTokens).toDouble()
                 val frac = (basis / maxVal).toFloat().coerceIn(0.04f, 1f)
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(d.date.removePrefix(d.date.substringBefore('-') + "-"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
                         Muted("${d.turns} 轮 · ${formatUsageTokens(d.inputTokens + d.outputTokens)}", Modifier.weight(1f))
@@ -278,6 +286,7 @@ private fun UsageDailyCard(days: List<DailyUsage>, byCost: Boolean) {
                     }
                     LinearProgressIndicator(
                         progress = { frac },
+                        trackColor = LocalExtra.current.chip,
                         modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
                     )
                 }
@@ -289,12 +298,12 @@ private fun UsageDailyCard(days: List<DailyUsage>, byCost: Boolean) {
 @Composable
 private fun UsageBucketCard(title: String, buckets: List<UsageBucket>) {
     UsageSectionCard(title) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             for (b in buckets) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(b.label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                     Muted("${b.turns} 轮 · ${formatUsageTokens(b.inputTokens + b.outputTokens)}")
-                    Text(formatUsageUsd(b.costUsd), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                    Text(formatUsageUsd(b.costUsd), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

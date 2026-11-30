@@ -101,6 +101,11 @@ class Store(private val hub: Hub) {
         }
     }
 
+    /** Reloads all nodes, pairings, and online node data on demand (e.g. pull-to-refresh). */
+    suspend fun refresh() {
+        reloadAll()
+    }
+
     private suspend fun reloadAll() = coroutineScope {
         val nodes = hub.nodes.listNodes(listNodesRequest {}).getOrThrow().nodesList
         val pairings = hub.devices.listPairings(listPairingsRequest {}).getOrThrow().pairingsList
