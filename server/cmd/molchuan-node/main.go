@@ -2,6 +2,7 @@
 //
 //	molchuan-node serve   run the daemon in the foreground
 //	molchuan-node attach  bridge stdio to the daemon, starting it if needed
+//	molchuan-node stop    have the daemon stop its agents and exit, if it runs
 package main
 
 import (
@@ -60,6 +61,8 @@ func main() {
 	case "attach":
 		slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 		err = node.Attach(ctx, layout, os.Stdin, os.Stdout)
+	case "stop":
+		err = node.Stop(ctx, layout)
 	default:
 		usage()
 	}
@@ -69,7 +72,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: molchuan-node serve|attach|nodes|delegate|thread|mcp ...")
+	fmt.Fprintln(os.Stderr, "usage: molchuan-node serve|attach|stop|nodes|delegate|thread|mcp ...")
 	os.Exit(2)
 }
 

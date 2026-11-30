@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -15,8 +16,12 @@ import (
 	"strings"
 	"time"
 
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"golang.org/x/net/http2"
 
+	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1/nodev1connect"
 	"github.com/1molchuan/1molchuan-code/server/internal/sysproc"
 )
 
@@ -127,6 +132,52 @@ func (l Layout) PID() (int, error) {
 		return 0, err
 	}
 	return strconv.Atoi(strings.TrimSpace(string(b)))
+}
+
+// Stop has the daemon of the layout, if one runs, stop every agent process
+// and exit, and waits until it has.
+func Stop(ctx context.Context, layout Layout) error {
+	if running, err := daemonRunning(layout); err != nil || !running {
+		return err
+	}
+	conn, err := dial(layout)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	cc, err := (&http2.Transport{AllowHTTP: true}).NewClientConn(conn)
+	if err != nil {
+		return err
+	}
+	defer cc.Close()
+	client := connect.NewClient(connecthttp.NewTransport(&http.Client{Transport: cc}, "http://node"))
+	if _, err := nodev1connect.NewSystemServiceClient(client).Shutdown(ctx, &nodev1.ShutdownRequest{}); err != nil {
+		return err
+	}
+	for {
+		if running, err := daemonRunning(layout); err != nil || !running {
+			return err
+		}
+		select {
+		case <-time.After(50 * time.Millisecond):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+// daemonRunning tells whether a daemon holds the layout's lock.
+func daemonRunning(layout Layout) (bool, error) {
+	lock, err := os.OpenFile(layout.lock(), os.O_RDWR, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer lock.Close()
+	locked, err := sysproc.LockExclusive(lock)
+	return !locked, err
 }
 
 const daemonStartTimeout = 15 * time.Second
