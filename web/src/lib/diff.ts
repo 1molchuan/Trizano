@@ -109,6 +109,18 @@ export function parsePatch(patch: string): DiffFile[] {
   return files;
 }
 
+/** A git patch's "diff --git" sections, one per file. */
+export function patchSections(patch: string): string[] {
+  const sections: string[] = [];
+  let start = 0;
+  for (let end = patch.indexOf("\ndiff --git "); end >= 0; end = patch.indexOf("\ndiff --git ", start)) {
+    sections.push(patch.slice(start, end + 1));
+    start = end + 1;
+  }
+  if (start < patch.length) sections.push(patch.slice(start));
+  return sections;
+}
+
 /** "-12,3" → line 12, 3 lines; a missing count means one line. */
 function range(span: string): { start: number; count: number } {
   const [start, count] = span.slice(1).split(",");

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { FileChangeKind, FileChangeSchema, ItemSchema, ToolCallSchema } from "@molchuan/proto/node/v1/item";
 
-import { hunkPatch, parsePatch, sessionPatch, splitRows, type DiffLine } from "./diff";
+import { hunkPatch, parsePatch, patchSections, sessionPatch, splitRows, type DiffLine } from "./diff";
 
 const modified = `diff --git a/src/main.go b/src/main.go
 index 3b18e51..a2f9c3d 100644
@@ -89,6 +89,9 @@ new file mode 100644
       { path: '中"q.txt', fromPath: undefined, change: "added", binary: false, adds: 1, dels: 0 },
     ]);
     expect(files[0]!.hunks[0]!.lines).toEqual([{ kind: "add", new: 1, text: "hello" }]);
+    const sections = patchSections(patch);
+    expect(sections.join("")).toBe(patch);
+    expect(sections.map((s) => parsePatch(s))).toEqual(files.map((f) => [f]));
   });
 
   it("reads bare sections, one after another", () => {

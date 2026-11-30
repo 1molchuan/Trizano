@@ -11,7 +11,7 @@ import {
   RotateCcwIcon,
   SquareArrowOutUpRightIcon,
 } from "lucide-react";
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { PaneButton } from "~/components/panes/PaneFrame";
 import { DiffStat } from "~/components/session/timeline/DiffView";
@@ -22,8 +22,11 @@ import { useHighlightedLines } from "~/lib/highlight";
 import { useSetting } from "~/lib/settings";
 import { cn, isComposing } from "~/lib/utils";
 
-/** Past this many changed lines a file is shown plain. */
+/** Past this many changed lines a file is shown plain, and only once asked for. */
 const HIGHLIGHT_MAX = 2000;
+/** How tall a file's header and a one-line note are, to guess the height of a file not drawn yet. */
+const HEADER_PX = 34;
+const NOTE_PX = 32;
 
 const BADGE = {
   modified: ["M", "text-warning-foreground", "已修改"],
@@ -45,6 +48,8 @@ export interface DiffFileProps {
   untracked: boolean;
   collapsed: boolean;
   split: boolean;
+  /** The element the files scroll in. */
+  scroller: HTMLElement | null;
   editorTitle: string;
   onToggle(): void;
   /** Absent for a deleted file. */
@@ -63,43 +68,90 @@ export function DiffFileView(p: DiffFileProps) {
   const slash = p.shown.lastIndexOf("/");
   const Icon = fileIcon(file.path);
   const [letter, color, title] = BADGE[p.untracked ? "untracked" : file.change];
+  const [asked, setAsked] = useState(false);
+  const changed = file.adds + file.dels;
+  const large = changed > HIGHLIGHT_MAX && !asked;
+  const rows = useMemo(() => file.hunks.reduce((n, h) => n + (p.split ? splitRows(h).length : h.lines.length), 0), [file, p.split]);
+  // Code rows are 1.5 times the font size; a hunk's header is a row and its padding.
+  const row = useSetting("codeFontSize") * 1.5;
+  const body = large || rows === 0 ? NOTE_PX : rows * row + file.hunks.length * (row + 4);
 
   return (
     <section data-diff-file={file.path} className="border-divider border-b">
-      <header className="sticky top-0 z-10 flex h-8 items-center gap-1.5 border-divider border-b bg-background ps-2 pe-1.5 text-[13px]">
-        <button
-          type="button"
-          aria-expanded={!p.collapsed}
-          onClick={p.onToggle}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md text-start outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <ChevronRightIcon className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", !p.collapsed && "rotate-90")} />
-          <Icon className="size-3.5 shrink-0 text-subtle" />
-          <span className="min-w-0 truncate" title={file.fromPath ? `${file.fromPath} → ${file.path}` : file.path}>
-            <span className="text-muted-foreground">{p.shown.slice(0, slash + 1)}</span>
-            {p.shown.slice(slash + 1)}
-          </span>
-          <span title={title} className={cn("w-3 shrink-0 text-center font-mono font-semibold text-[11px]", color)}>
-            {letter}
-          </span>
-          {!file.binary && <DiffStat adds={file.adds} dels={file.dels} className="ms-auto shrink-0 ps-2" />}
-        </button>
-        {p.onStageFile && <PaneButton icon={PlusIcon} label="暂存此文件" onClick={p.onStageFile} />}
-        {p.onUnstageFile && <PaneButton icon={MinusIcon} label="取消暂存此文件" onClick={p.onUnstageFile} />}
-        {p.onDiscardFile && <PaneButton icon={RotateCcwIcon} label="放弃此文件改动" onClick={p.onDiscardFile} />}
-        {p.onOpenFile && <PaneButton icon={FileTextIcon} label="在文件窗格中打开" onClick={p.onOpenFile} />}
-        {p.onOpenEditor && <PaneButton icon={SquareArrowOutUpRightIcon} label={`在 ${p.editorTitle} 中打开`} onClick={p.onOpenEditor} />}
-      </header>
-      {!p.collapsed && (
-        <FileBody
-          file={file}
-          split={p.split}
-          onStageHunk={p.onStageHunk}
-          onUnstageHunk={p.onUnstageHunk}
-          onAnnotateLine={p.onAnnotateLine}
-        />
-      )}
+      <NearView root={p.scroller} guess={HEADER_PX + (p.collapsed ? 0 : body)}>
+        <header className="sticky top-0 z-10 flex h-8 items-center gap-1.5 border-divider border-b bg-background ps-2 pe-1.5 text-[13px]">
+          <button
+            type="button"
+            aria-expanded={!p.collapsed}
+            onClick={p.onToggle}
+            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md text-start outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ChevronRightIcon className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", !p.collapsed && "rotate-90")} />
+            <Icon className="size-3.5 shrink-0 text-subtle" />
+            <span className="min-w-0 truncate" title={file.fromPath ? `${file.fromPath} → ${file.path}` : file.path}>
+              <span className="text-muted-foreground">{p.shown.slice(0, slash + 1)}</span>
+              {p.shown.slice(slash + 1)}
+            </span>
+            <span title={title} className={cn("w-3 shrink-0 text-center font-mono font-semibold text-[11px]", color)}>
+              {letter}
+            </span>
+            {!file.binary && <DiffStat adds={file.adds} dels={file.dels} className="ms-auto shrink-0 ps-2" />}
+          </button>
+          {p.onStageFile && <PaneButton icon={PlusIcon} label="暂存此文件" onClick={p.onStageFile} />}
+          {p.onUnstageFile && <PaneButton icon={MinusIcon} label="取消暂存此文件" onClick={p.onUnstageFile} />}
+          {p.onDiscardFile && <PaneButton icon={RotateCcwIcon} label="放弃此文件改动" onClick={p.onDiscardFile} />}
+          {p.onOpenFile && <PaneButton icon={FileTextIcon} label="在文件窗格中打开" onClick={p.onOpenFile} />}
+          {p.onOpenEditor && <PaneButton icon={SquareArrowOutUpRightIcon} label={`在 ${p.editorTitle} 中打开`} onClick={p.onOpenEditor} />}
+        </header>
+        {!p.collapsed &&
+          (large ? (
+            <button
+              type="button"
+              onClick={() => setAsked(true)}
+              className="w-full cursor-pointer px-3 py-2 text-start text-muted-foreground text-xs hover:text-foreground"
+            >
+              {changed} 行改动，点击显示
+            </button>
+          ) : (
+            <FileBody
+              file={file}
+              split={p.split}
+              onStageHunk={p.onStageHunk}
+              onUnstageHunk={p.onUnstageHunk}
+              onAnnotateLine={p.onAnnotateLine}
+            />
+          ))}
+      </NearView>
     </section>
+  );
+}
+
+/**
+ * Draws its children only while they are near the visible part of root, so a
+ * diff of many files opens and refreshes without drawing all of them. Away
+ * from it an empty box stands in: as tall as the children were when last
+ * drawn, unless the guess at their height changed since, then the guess.
+ */
+function NearView({ root, guess, children }: { root: HTMLElement | null; guess: number; children: ReactNode }) {
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
+  const [near, setNear] = useState(false);
+  const [drawn, setDrawn] = useState<{ guess: number; height: number }>();
+  useEffect(() => {
+    if (!box) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (box.childElementCount > 0) setDrawn({ guess, height: box.offsetHeight });
+        setNear(entry!.isIntersecting);
+      },
+      { root, rootMargin: "100% 0px" },
+    );
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [box, root, guess]);
+  return (
+    <div ref={setBox} style={near ? undefined : { height: drawn?.guess === guess ? drawn.height : guess }}>
+      {near && children}
+    </div>
   );
 }
 

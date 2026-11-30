@@ -39,7 +39,7 @@ import {
 import { Select, SelectGroup, SelectGroupLabel, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Spinner } from "~/components/ui/spinner";
 import { useWidth } from "~/hooks/useWidth";
-import { hunkPatch, parsePatch, sessionPatch, type DiffFile, type DiffHunk } from "~/lib/diff";
+import { hunkPatch, parsePatch, patchSections, sessionPatch, type DiffFile, type DiffHunk } from "~/lib/diff";
 import { fileIcon } from "~/lib/fileIcon";
 import {
   commitChanges,
@@ -96,7 +96,7 @@ export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
     });
 
   const [body, setBody] = useState<HTMLDivElement | null>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const width = useWidth(body);
   const split = useSetting("diffLayout") === "split" && width >= SPLIT_MIN_PX;
   const [treePref, setTreePref] = useState<boolean | null>(null);
@@ -186,10 +186,8 @@ export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
   const jumpToFile = (path: string) => {
     if (collapsed(path)) toggle(path);
     requestAnimationFrame(() => {
-      scrollRef.current?.querySelector<HTMLElement>(`[data-diff-file="${CSS.escape(path)}"]`)?.scrollIntoView({
-        behavior: "smooth",
-        block: "start",
-      });
+      // At once: on the way, smooth scrolling would draw every file it passes.
+      scroller?.querySelector<HTMLElement>(`[data-diff-file="${CSS.escape(path)}"]`)?.scrollIntoView({ block: "start" });
     });
   };
 
@@ -301,7 +299,7 @@ export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
       }
     >
       <div ref={setBody} className="absolute inset-0 flex min-h-0">
-        <div ref={scrollRef} className="pane-scroll min-w-0 flex-1 overflow-y-auto">
+        <div ref={setScroller} className="pane-scroll min-w-0 flex-1 overflow-y-auto">
           {git.error && !git.status ? (
             <PaneEmpty icon={DiffIcon}>{git.error}</PaneEmpty>
           ) : !result ? (
@@ -331,6 +329,7 @@ export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
                     untracked={isUntracked}
                     collapsed={collapsed(file.path)}
                     split={split}
+                    scroller={scroller}
                     editorTitle={editorOf(editor).title}
                     onToggle={() => toggle(file.path)}
                     onStageFile={canStageFile ? () => handleStage([file.path]) : undefined}
@@ -478,6 +477,10 @@ function useDiff(
   );
   const request = `${nodeId}|${workspace}|${scope}|${ignoreWhitespace}`;
   const [fetched, setFetched] = useState<{ request: string; result: Result }>();
+  // The files of the last patch by their section: a refetch parses only the
+  // files that changed and keeps the others as they were, so their views keep
+  // what they drew.
+  const parsed = useRef(new Map<string, DiffFile>());
 
   useEffect(() => {
     if (scope === "session" || !status?.repository) return;
@@ -487,7 +490,16 @@ function useDiff(
     nodeApi(nodeId)
       .git.getGitDiff({ workspace, scope: gitScope, commit, ignoreWhitespace })
       .then(
-        (res): Result => ({ files: parsePatch(res.unifiedDiff), truncated: res.truncated }),
+        (res): Result => {
+          const next = new Map<string, DiffFile>();
+          const files = patchSections(res.unifiedDiff).map((section) => {
+            const file = parsed.current.get(section) ?? parsePatch(section)[0]!;
+            next.set(section, file);
+            return file;
+          });
+          parsed.current = next;
+          return { files, truncated: res.truncated };
+        },
         (err): Result => ({ error: ConnectError.from(err).rawMessage }),
       )
       .then((result) => live && setFetched({ request, result }));
