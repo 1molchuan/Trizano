@@ -82,7 +82,7 @@ describe("Timeline", () => {
         },
       }),
     ]);
-    expect(html).toContain("正在运行");
+    expect(html).toContain("运行了 1 条命令");
     expect(html).toContain("需要批准：");
     expect(html).toContain("等待你的决定");
     expect(html).toContain("更多");
@@ -106,16 +106,15 @@ describe("Timeline", () => {
     const items = [
       item("t1", { case: "user", value: { text: "想一想" } }),
       item("t1", { case: "reasoning", value: { text: "先看目录结构" } }),
-      item("t1", { case: "tool", value: { name: "Bash", kind: ToolKind.SHELL, title: "ls", status: ToolStatus.RUNNING } }),
     ];
-    expect(render(SessionState.RUNNING, items)).toContain("先看目录结构");
+    expect(render(SessionState.IDLE, items)).toContain("先看目录结构");
     setSetting("showReasoning", false);
-    expect(render(SessionState.RUNNING, items)).not.toContain("先看目录结构");
+    expect(render(SessionState.IDLE, items)).not.toContain("先看目录结构");
     resetSettings();
     vi.unstubAllGlobals();
   });
 
-  it("shows every running step in order instead of collapsing intermediate steps", () => {
+  it("folds a running turn behind the sum of its steps", () => {
     const html = render(SessionState.RUNNING, [
       item("t1", { case: "user", value: { text: "检查代码" } }),
       item("t1", { case: "reasoning", value: { text: "**先看前端组件**\n检查 Composer 和 FilesPane" } }),
@@ -123,10 +122,11 @@ describe("Timeline", () => {
       item("t1", { case: "tool", value: { name: "Read", kind: ToolKind.READ, title: "FilesPane.tsx", status: ToolStatus.COMPLETED } }),
       item("t1", { case: "tool", value: { name: "Read", kind: ToolKind.READ, title: "raw.go", status: ToolStatus.RUNNING } }),
     ]);
-    expect(html).toContain("先看前端组件");
-    expect(html).toContain("Composer.tsx");
-    expect(html).toContain("FilesPane.tsx");
-    expect(html).toContain("raw.go");
+    expect(html).toContain("读取了 3 个文件");
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain("先看前端组件");
+    expect(html).not.toContain("Composer.tsx");
+    expect(html).toMatch(/正在工作 \d+ /);
   });
 
   it("offers to carry out the latest plan once a plan-mode turn rests", () => {

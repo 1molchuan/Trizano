@@ -33,10 +33,12 @@ export type Row =
   | { kind: "todos"; item: Item }
   | { kind: "notice"; item: Item }
   | { kind: "turn-fold"; turn: string; end: TurnEnd; rows: Row[] }
+  | { kind: "live-fold"; turn: string; rows: Row[]; summary: string; failed: number; adds: number; dels: number }
   | { kind: "stopped"; end: TurnEnd }
   | { kind: "working"; since: Timestamp };
 
 export type WorkRow = Extract<Row, { kind: "work" }>;
+export type LiveFoldRow = Extract<Row, { kind: "live-fold" }>;
 
 /** The notice Claude's compact_boundary becomes; drawn as a divider, never grouped. */
 export const COMPACTED = "上下文已压缩";
@@ -48,10 +50,13 @@ export function deriveRows(items: Item[], session: Session): Row[] {
     const live = !end && i === turns.length - 1 && session.state === SessionState.RUNNING;
     const rows = turnRows(turn, live, end !== undefined);
     // While the turn waits on the person, the prompt it waits on says so.
-    if (live) return session.attention ? rows : [...rows, { kind: "working", since: turn[0]!.createTime! }];
+    if (live) {
+      const folded = foldLive(turn[0]!.turn, rows);
+      return session.attention ? folded : [...folded, { kind: "working", since: turn[0]!.createTime! }];
+    }
     switch (end?.outcome) {
       case TurnOutcome.COMPLETED:
-        return fold(turn[0]!.turn, end, rows);
+        return fold(rows, (hidden) => ({ kind: "turn-fold", turn: turn[0]!.turn, end, rows: hidden }));
       case TurnOutcome.INTERRUPTED:
         return [...rows, { kind: "stopped", end }];
       default:
@@ -155,12 +160,19 @@ function workRow(entries: Item[], trailing: boolean): WorkRow {
   return { kind: "work", id: entries[0]!.id, entries, live: trailing || running, ...summarize(entries) };
 }
 
-/** A completed turn keeps its final answer, plans, errors and todos in view; the rest folds. */
-function fold(turn: string, end: TurnEnd, rows: Row[]): Row[] {
+/** A running turn folds its steps so far, and the texts between them, behind their sum. */
+function foldLive(turn: string, rows: Row[]): Row[] {
+  const entries = rows.flatMap((r) => (r.kind === "work" ? r.entries : []));
+  if (entries.length === 0) return rows;
+  return fold(rows, (hidden) => ({ kind: "live-fold", turn, rows: hidden, ...summarize(entries) }));
+}
+
+/** A fold keeps the turn's final answer, plans, errors and todos in view; the rest goes behind it. */
+function fold(rows: Row[], behind: (hidden: Row[]) => Row): Row[] {
   const kept = rows.filter(stays);
   return [
     ...kept.filter((r) => r.kind === "user"),
-    { kind: "turn-fold", turn, end, rows: rows.filter((r) => !stays(r)) },
+    behind(rows.filter((r) => !stays(r))),
     ...kept.filter((r) => r.kind !== "user"),
   ];
 }

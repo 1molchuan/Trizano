@@ -6,7 +6,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { Item, TurnEnd } from "@molchuan/proto/node/v1/item";
 import { SessionState } from "@molchuan/proto/node/v1/session";
 
-import { changesOf, formatDuration, seconds, sumStats } from "~/lib/workLog";
+import { changesOf, formatDuration, seconds, sumStats, type LiveFoldRow } from "~/lib/workLog";
 import { panes, wsKey } from "~/state/panes";
 import { timelineKey } from "~/state/store";
 
@@ -28,10 +28,7 @@ export function TurnFold({
   forceOpen?: boolean;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(forceOpen);
-  useEffect(() => {
-    if (forceOpen) setOpen(true);
-  }, [forceOpen]);
+  const [open, toggle] = useFold(forceOpen);
   const tokens = Number(end.inputTokens + end.outputTokens);
   const { nodeId, session, byId, onHandoff, onFork, onRewind } = useTimelineCtx();
   const running = session.state === SessionState.RUNNING;
@@ -47,7 +44,7 @@ export function TurnFold({
           type="button"
           aria-expanded={open}
           disabled={empty}
-          onClick={() => setOpen(!open)}
+          onClick={toggle}
           className="flex cursor-pointer select-none disabled:cursor-default disabled:hover:text-muted-foreground items-center gap-1 rounded-md px-1 text-muted-foreground text-sm tabular-nums leading-relaxed transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
         >
           已工作 {formatDuration(seconds(end.duration))}
@@ -111,6 +108,43 @@ export function TurnFold({
       {open && <div className="flex flex-col pt-4">{children}</div>}
     </div>
   );
+}
+
+/**
+ * A running turn's steps so far and the texts between them, folded behind
+ * their sum. Open, each group shows its own summary, which opens to its steps.
+ */
+export function LiveFold({ row, forceOpen = false, children }: { row: LiveFoldRow; forceOpen?: boolean; children: ReactNode }) {
+  const [open, toggle] = useFold(forceOpen);
+  return (
+    <div>
+      <div className="flex min-w-0 items-center gap-1">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={toggle}
+          className="flex min-w-0 cursor-pointer select-none items-center gap-1 rounded-md px-1 text-muted-foreground text-sm leading-relaxed transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+        >
+          <span className="truncate">
+            {row.summary}
+            {row.failed > 0 && <span className="text-destructive-foreground">（{row.failed} 个失败）</span>}
+          </span>
+          <Chevron open={open} className="text-current" />
+        </button>
+        {row.adds + row.dels > 0 && <DiffStat adds={row.adds} dels={row.dels} className="ms-auto shrink-0 px-1" />}
+      </div>
+      {open && <div className="flex flex-col pt-3">{children}</div>}
+    </div>
+  );
+}
+
+/** A fold's open state, opened from outside when it holds what the reader jumps to. */
+function useFold(forceOpen: boolean): [open: boolean, toggle: () => void] {
+  const [open, setOpen] = useState(forceOpen);
+  useEffect(() => {
+    if (forceOpen) setOpen(true);
+  }, [forceOpen]);
+  return [open, () => setOpen(!open)];
 }
 
 export function StoppedRow({ end }: { end: TurnEnd }) {

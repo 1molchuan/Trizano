@@ -95,9 +95,9 @@ describe("deriveRows", () => {
         tool("t1", ToolKind.SHELL, "pwd"),
         approval("t1", PromptState.PENDING),
       ],
-      running,
+      idle,
     );
-    expect(kinds(rows)).toEqual(["user", "work", "assistant", "work", "todos", "work", "approval", "working"]);
+    expect(kinds(rows)).toEqual(["user", "work", "assistant", "work", "todos", "work", "approval"]);
     const groups = rows.filter((r) => r.kind === "work");
     expect(groups.map((g) => g.entries.length)).toEqual([2, 2, 1]);
   });
@@ -204,24 +204,35 @@ describe("deriveRows", () => {
     expect(entryLabel(work.entries[0]!).verb).toBe("更新了待办（0/5）");
   });
 
-  it("ends a running turn with a live group and the working row", () => {
+  it("folds a running turn's steps behind their sum, ending with the working row", () => {
     const first = user("t1");
-    const session = create(SessionSchema, { state: SessionState.RUNNING });
     const rows = deriveRows(
       [user("t0"), text("t0"), end("t0", TurnOutcome.COMPLETED), first, tool("t1", ToolKind.READ, "a.ts"), thought("t1")],
-      session,
+      running,
     );
-    expect(kinds(rows)).toEqual(["user", "turn-fold", "assistant", "user", "work", "working"]);
-    expect(rows[4]).toMatchObject({ kind: "work", live: true });
+    expect(kinds(rows)).toEqual(["user", "turn-fold", "assistant", "user", "live-fold", "working"]);
+    expect(rows[4]).toMatchObject({ kind: "live-fold", turn: "t1", summary: "读取了 1 个文件", rows: [{ kind: "work", live: true }] });
     expect(rows[5]).toEqual({ kind: "working", since: first.createTime });
+  });
+
+  it("folds the texts between a running turn's steps but keeps the answer being written in view", () => {
+    const rows = deriveRows([user("t1"), text("t1", "先看看"), tool("t1", ToolKind.READ, "a.ts"), text("t1", "看完了")], running);
+    expect(kinds(rows)).toEqual(["user", "live-fold", "assistant", "working"]);
+    const fold = rows[1] as Extract<Row, { kind: "live-fold" }>;
+    expect(kinds(fold.rows)).toEqual(["assistant", "work"]);
+  });
+
+  it("leaves a running turn with no steps yet unfolded", () => {
+    const rows = deriveRows([user("t1"), text("t1")], running);
+    expect(kinds(rows)).toEqual(["user", "assistant", "working"]);
   });
 
   it("marks a group live while one of its tools runs", () => {
     const rows = deriveRows([user("t1"), tool("t1", ToolKind.SHELL, "make", ToolStatus.RUNNING), text("t1")], running);
-    expect(rows[1]).toMatchObject({ kind: "work", live: true });
+    expect(rows[1]).toMatchObject({ kind: "live-fold", rows: [{ kind: "work", live: true }] });
 
     const done = deriveRows([user("t1"), tool("t1", ToolKind.SHELL, "make"), text("t1")], running);
-    expect(done[1]).toMatchObject({ kind: "work", live: false });
+    expect(done[1]).toMatchObject({ kind: "live-fold", rows: [{ kind: "work", live: false }] });
   });
 });
 

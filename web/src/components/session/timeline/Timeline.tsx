@@ -23,7 +23,7 @@ import { NoticeRow } from "./NoticeRow";
 import { PlanCard } from "./PlanCard";
 import { SelectionMenu } from "./SelectionMenu";
 import { TodosCard } from "./TodosCard";
-import { StoppedRow, TurnFold } from "./TurnFold";
+import { LiveFold, StoppedRow, TurnFold } from "./TurnFold";
 import { extractMinimapTurns, TurnMinimap } from "./TurnMinimap";
 import { UserRow } from "./UserRow";
 import { WorkGroup } from "./WorkGroup";
@@ -344,6 +344,18 @@ function RowView({
           />
         </TurnFold>
       );
+    case "live-fold":
+      return (
+        <LiveFold row={row} forceOpen={forceOpenItemId !== undefined && rowContainsItem(row, forceOpenItemId)}>
+          <RowList
+            rows={row.rows}
+            turnIndices={turnIndices}
+            highlightedItemId={highlightedItemId}
+            flashItemId={flashItemId}
+            forceOpenItemId={forceOpenItemId}
+          />
+        </LiveFold>
+      );
     case "stopped":
       return <StoppedRow end={row.end} />;
     case "working":
@@ -362,6 +374,7 @@ const spacing: Record<Row["kind"], string> = {
   todos: "pb-4",
   notice: "pb-4",
   "turn-fold": "pb-5",
+  "live-fold": "pb-3",
   stopped: "pb-4",
   working: "pb-1.5",
 };
@@ -372,6 +385,8 @@ function keyOf(row: Row, i: number): string {
       return `work:${row.id}`;
     case "turn-fold":
       return `fold:${row.turn}`;
+    case "live-fold":
+      return `live:${row.turn}`;
     case "stopped":
     case "working":
       return `${row.kind}:${i}`;
@@ -386,6 +401,7 @@ function itemIdOf(row: Row): string | undefined {
     case "work":
       return row.entries[0]!.id;
     case "turn-fold":
+    case "live-fold":
     case "stopped":
     case "working":
       return undefined;
@@ -403,6 +419,7 @@ function rowContainsItem(row: Row, itemId: string): boolean {
     case "work":
       return row.entries.some((e) => e.id === itemId);
     case "turn-fold":
+    case "live-fold":
       return row.rows.some((r) => rowContainsItem(r, itemId));
     case "stopped":
     case "working":

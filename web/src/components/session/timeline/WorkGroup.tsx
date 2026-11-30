@@ -54,25 +54,16 @@ const icons: Record<Category | "reasoning", LucideIcon> = {
 
 export function WorkGroup({ row }: { row: WorkRow }) {
   if (row.entries.length === 1) return <EntryRow item={row.entries[0]!} active={row.live} />;
-  if (row.live) {
-    return (
-      <div className="flex flex-col gap-0.5">
-        {row.entries.map((it) => (
-          <EntryRow key={it.id} item={it} active />
-        ))}
-      </div>
-    );
-  }
   return <GroupHeader row={row} />;
 }
 
-/** A finished group: its summary, opening to its entries; open from the start when the settings say so. */
+/** A group's summary, opening to its entries; open from the start when the settings say so. */
 function GroupHeader({ row }: { row: WorkRow }) {
   const expand = useSetting("expandWorkGroups");
   const [open, setOpen] = useState(expand);
   const Icon = icons[primaryCategory(row.entries)];
   return (
-    <Foldable open={open} onToggle={() => setOpen(!open)} entries={row.entries}>
+    <Foldable open={open} onToggle={() => setOpen(!open)} entries={row.entries} live={row.live}>
       <WorkLine
         icon={<Icon />}
         label={
@@ -94,7 +85,7 @@ function GroupHeader({ row }: { row: WorkRow }) {
 }
 
 /** A group's lines as one button over its entries. */
-function Foldable(props: { open: boolean; onToggle: () => void; entries: Item[]; children: ReactNode }) {
+function Foldable(props: { open: boolean; onToggle: () => void; entries: Item[]; live: boolean; children: ReactNode }) {
   return (
     <div className="group/timeline-row relative w-full min-w-0 rounded-md px-0.5 py-0.5 text-left">
       <button
@@ -105,16 +96,16 @@ function Foldable(props: { open: boolean; onToggle: () => void; entries: Item[];
       >
         {props.children}
       </button>
-      {props.open && <EntryList entries={props.entries} />}
+      {props.open && <EntryList entries={props.entries} live={props.live} />}
     </div>
   );
 }
 
-function EntryList({ entries }: { entries: Item[] }) {
+function EntryList({ entries, live }: { entries: Item[]; live: boolean }) {
   return (
     <div className="ms-3 flex flex-col gap-0.5 border-divider border-s py-1 ps-3">
       {entries.map((it) => (
-        <EntryRow key={it.id} item={it} />
+        <EntryRow key={it.id} item={it} active={live} />
       ))}
     </div>
   );
