@@ -16,8 +16,8 @@ android {
         applicationId = "top.onemolchuan.code"
         minSdk = 31 // the owner's phone: HarmonyOS 4.3 = Android 12
         targetSdk = 34
-        versionCode = 6
-        versionName = "0.5.0"
+        versionCode = 7
+        versionName = "0.5.1"
     }
     buildTypes {
         release {
