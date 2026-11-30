@@ -16,10 +16,19 @@ jobs:
       matrix:
         include:
           - platform: macos-latest
+            goos: darwin
+            goarch: arm64
+            ext: ""
             args: --target aarch64-apple-darwin
           - platform: windows-latest
+            goos: windows
+            goarch: amd64
+            ext: ".exe"
             args: ""
           - platform: ubuntu-22.04
+            goos: linux
+            goarch: amd64
+            ext: ""
             args: ""
 
     runs-on: ${{ matrix.platform }}
@@ -34,6 +43,10 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -53,6 +66,14 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm --filter @molchuan/web build
+
+      - name: Build bundled Go Hub & Node sidecars
+        shell: bash
+        run: |
+          mkdir -p bin/sidecars/dist
+          cd server
+          CGO_ENABLED=0 GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} go build -trimpath -tags embedweb -o "../bin/sidecars/molchuan${{ matrix.ext }}" ./cmd/molchuan
+          CGO_ENABLED=0 GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} go build -trimpath -o "../bin/sidecars/molchuan-node${{ matrix.ext }}" ./cmd/molchuan-node
 
       - name: Build Tauri v2 desktop bundle
         uses: tauri-apps/tauri-action@v0

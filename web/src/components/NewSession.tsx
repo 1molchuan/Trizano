@@ -17,7 +17,7 @@ import { Button } from "~/components/ui/button";
 import { Hint } from "~/components/ui/hint";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
 import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
-import { isMacDesktop } from "~/lib/desktop";
+import { isMacDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
 import { resolvePrefs, usePrefs, writePrefs, type NewSessionPrefs } from "~/lib/prefs";
 import { mergeSkillCommands, useWorkspaceSkills } from "~/lib/skills";
 import type { UploadedAttachment } from "~/lib/uploads";
@@ -129,6 +129,7 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
       {/* Unified Codex Desktop topbar */}
       <header
         data-tauri-drag-region={macDesktop ? "" : undefined}
+        onMouseDown={macDesktop ? onDesktopDragMouseDown : undefined}
         className={cn(
           "glass-header hairline-b flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-divider border-b px-3 sm:px-4",
           macDesktop && !sidebarOpen && "ps-[78px] sm:ps-[78px]",

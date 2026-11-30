@@ -8,8 +8,51 @@ use uuid::Uuid;
 
 use crate::crypto::write_private_file;
 
-const DEFAULT_HUB_ID: &str = "local-default";
-const DEFAULT_HUB_URL: &str = "http://127.0.0.1:47900";
+pub const DEFAULT_STANDALONE_PORT: u16 = 47910;
+const DEFAULT_REMOTE_HUB_ID: &str = "existing-local";
+const DEFAULT_REMOTE_HUB_URL: &str = "http://127.0.0.1:47900";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DesktopMode {
+    Unset,
+    Standalone,
+    Remote,
+}
+
+impl Default for DesktopMode {
+    fn default() -> Self {
+        DesktopMode::Unset
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StandaloneConfig {
+    #[serde(default = "default_standalone_port")]
+    pub port: u16,
+    #[serde(default)]
+    pub listen_all: bool,
+    #[serde(default)]
+    pub device_name: Option<String>,
+    #[serde(default)]
+    pub token: Option<String>,
+}
+
+fn default_standalone_port() -> u16 {
+    DEFAULT_STANDALONE_PORT
+}
+
+impl Default for StandaloneConfig {
+    fn default() -> Self {
+        Self {
+            port: DEFAULT_STANDALONE_PORT,
+            listen_all: false,
+            device_name: None,
+            token: None,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -25,9 +68,19 @@ pub struct StoredHub {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct PersistedHubs {
+struct PersistedConfig {
+    #[serde(default)]
+    mode: DesktopMode,
+    #[serde(default)]
+    standalone: StandaloneConfig,
+    #[serde(default = "default_active_id")]
     active_id: String,
+    #[serde(default)]
     hubs: Vec<StoredHub>,
+}
+
+fn default_active_id() -> String {
+    DEFAULT_REMOTE_HUB_ID.to_string()
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -42,26 +95,58 @@ pub struct PublicHub {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct DesktopStateSnapshot {
-    pub active_id: String,
-    pub hubs: Vec<PublicHub>,
-    pub device_public_key_b64: String,
-    pub hostname: String,
+pub struct StandaloneStatus {
+    pub running: bool,
+    pub port: u16,
+    pub listen_all: bool,
+    pub url: String,
+    pub web_url: String,
+    pub data_dir: String,
+    pub bundled_available: bool,
+    pub device_name: Option<String>,
+    pub has_token: bool,
+    pub last_error: Option<String>,
 }
 
-/// Thread-safe multi-Hub registry persisted in the app's data directory.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopStateSnapshot {
+    pub mode: DesktopMode,
+    pub active_id: String,
+    pub hubs: Vec<PublicHub>,
+    pub standalone: StandaloneStatus,
+    pub device_public_key_b64: String,
+    pub hostname: String,
+    pub device_title: String,
+}
+
+/// Thread-safe desktop configuration (mode, standalone endpoint, and remote hubs).
 pub struct HubStore {
     path: PathBuf,
-    inner: RwLock<PersistedHubs>,
+    inner: RwLock<PersistedConfig>,
 }
 
 impl HubStore {
     pub fn load(path: PathBuf) -> Self {
-        let initial = fs::read_to_string(&path)
+        let mut initial = fs::read_to_string(&path)
             .ok()
-            .and_then(|raw| serde_json::from_str::<PersistedHubs>(&raw).ok())
-            .filter(|p| !p.hubs.is_empty())
-            .unwrap_or_else(default_hubs);
+            .and_then(|raw| serde_json::from_str::<PersistedConfig>(&raw).ok())
+            .unwrap_or_else(default_config);
+
+        if initial.hubs.is_empty() {
+            initial.hubs = default_remote_hubs();
+            initial.active_id = DEFAULT_REMOTE_HUB_ID.to_string();
+        }
+        // Migrate legacy v0.4.5 config: if mode is Unset and a remote hub already has a token, stay Remote.
+        if initial.mode == DesktopMode::Unset
+            && initial
+                .hubs
+                .iter()
+                .any(|h| h.token.as_deref().is_some_and(|t| !t.is_empty()))
+        {
+            initial.mode = DesktopMode::Remote;
+        }
+
         let store = Self {
             path,
             inner: RwLock::new(initial),
@@ -70,17 +155,67 @@ impl HubStore {
         store
     }
 
-    pub fn active_target(&self) -> Option<(String, Option<String>)> {
-        let guard = self.inner.read().ok()?;
-        let hub = guard
-            .hubs
-            .iter()
-            .find(|h| h.id == guard.active_id)
-            .or_else(|| guard.hubs.first())?;
-        Some((hub.url.clone(), hub.token.clone()))
+    pub fn mode(&self) -> DesktopMode {
+        self.inner
+            .read()
+            .map(|g| g.mode)
+            .unwrap_or(DesktopMode::Unset)
     }
 
-    pub fn snapshot(&self, public_key_b64: String, hostname: String) -> DesktopStateSnapshot {
+    pub fn standalone_config(&self) -> StandaloneConfig {
+        self.inner
+            .read()
+            .map(|g| g.standalone.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn set_mode(&self, mode: DesktopMode) -> Result<(), String> {
+        {
+            let mut guard = self.inner.write().map_err(|_| "store lock poisoned")?;
+            guard.mode = mode;
+        }
+        self.persist()
+    }
+
+    pub fn update_standalone_settings(&self, port: u16, listen_all: bool) -> Result<(), String> {
+        if port < 1024 {
+            return Err("端口号需在 1024 - 65535 之间".to_string());
+        }
+        {
+            let mut guard = self.inner.write().map_err(|_| "store lock poisoned")?;
+            guard.standalone.port = port;
+            guard.standalone.listen_all = listen_all;
+            guard.mode = DesktopMode::Standalone;
+        }
+        self.persist()
+    }
+
+    pub fn active_target(&self) -> Option<(String, Option<String>)> {
+        let guard = self.inner.read().ok()?;
+        match guard.mode {
+            DesktopMode::Unset => None,
+            DesktopMode::Standalone => Some((
+                format!("http://127.0.0.1:{}", guard.standalone.port),
+                guard.standalone.token.clone(),
+            )),
+            DesktopMode::Remote => {
+                let hub = guard
+                    .hubs
+                    .iter()
+                    .find(|h| h.id == guard.active_id)
+                    .or_else(|| guard.hubs.first())?;
+                Some((hub.url.clone(), hub.token.clone()))
+            }
+        }
+    }
+
+    pub fn snapshot(
+        &self,
+        standalone_runtime: StandaloneStatus,
+        public_key_b64: String,
+        hostname: String,
+        device_title: String,
+    ) -> DesktopStateSnapshot {
         let guard = self.inner.read().expect("hub store lock");
         let hubs = guard
             .hubs
@@ -94,10 +229,13 @@ impl HubStore {
             })
             .collect();
         DesktopStateSnapshot {
+            mode: guard.mode,
             active_id: guard.active_id.clone(),
             hubs,
+            standalone: standalone_runtime,
             device_public_key_b64: public_key_b64,
             hostname,
+            device_title,
         }
     }
 
@@ -146,6 +284,7 @@ impl HubStore {
                 });
                 guard.active_id = new_id;
             }
+            guard.mode = DesktopMode::Remote;
         }
         self.persist()
     }
@@ -157,6 +296,7 @@ impl HubStore {
                 return Err("指定的 Hub 不存在".to_string());
             }
             guard.active_id = id.to_string();
+            guard.mode = DesktopMode::Remote;
         }
         self.persist()
     }
@@ -165,7 +305,7 @@ impl HubStore {
         {
             let mut guard = self.inner.write().map_err(|_| "store lock poisoned")?;
             if guard.hubs.len() <= 1 {
-                return Err("至少需要保留一个 Hub 配置".to_string());
+                return Err("至少需要保留一个远端 Hub 配置".to_string());
             }
             guard.hubs.retain(|h| h.id != id);
             if !guard.hubs.iter().any(|h| h.id == guard.active_id) {
@@ -185,14 +325,19 @@ impl HubStore {
     ) -> Result<(), String> {
         {
             let mut guard = self.inner.write().map_err(|_| "store lock poisoned")?;
-            let target = guard
-                .hubs
-                .iter_mut()
-                .find(|h| h.id == hub_id)
-                .ok_or_else(|| "指定的 Hub 不存在".to_string())?;
-            target.token = if token.is_empty() { None } else { Some(token) };
-            if let Some(dev) = device_name {
-                if !dev.is_empty() {
+            if hub_id == "standalone" {
+                guard.standalone.token = if token.is_empty() { None } else { Some(token) };
+                if let Some(dev) = device_name.filter(|d| !d.is_empty()) {
+                    guard.standalone.device_name = Some(dev);
+                }
+            } else {
+                let target = guard
+                    .hubs
+                    .iter_mut()
+                    .find(|h| h.id == hub_id)
+                    .ok_or_else(|| "指定的 Hub 不存在".to_string())?;
+                target.token = if token.is_empty() { None } else { Some(token) };
+                if let Some(dev) = device_name.filter(|d| !d.is_empty()) {
                     target.device_name = Some(dev);
                 }
             }
@@ -203,11 +348,17 @@ impl HubStore {
     pub fn clear_hub_token(&self, hub_id: Option<&str>) -> Result<(), String> {
         {
             let mut guard = self.inner.write().map_err(|_| "store lock poisoned")?;
-            let id = hub_id
-                .map(|s| s.to_string())
-                .unwrap_or_else(|| guard.active_id.clone());
-            if let Some(target) = guard.hubs.iter_mut().find(|h| h.id == id) {
-                target.token = None;
+            let is_standalone = hub_id == Some("standalone")
+                || (hub_id.is_none() && guard.mode == DesktopMode::Standalone);
+            if is_standalone {
+                guard.standalone.token = None;
+            } else {
+                let id = hub_id
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| guard.active_id.clone());
+                if let Some(target) = guard.hubs.iter_mut().find(|h| h.id == id) {
+                    target.token = None;
+                }
             }
         }
         self.persist()
@@ -221,16 +372,22 @@ impl HubStore {
     }
 }
 
-fn default_hubs() -> PersistedHubs {
-    PersistedHubs {
-        active_id: DEFAULT_HUB_ID.to_string(),
-        hubs: vec![StoredHub {
-            id: DEFAULT_HUB_ID.to_string(),
-            title: "本机 Hub".to_string(),
-            url: DEFAULT_HUB_URL.to_string(),
-            device_name: None,
-            token: None,
-        }],
+fn default_remote_hubs() -> Vec<StoredHub> {
+    vec![StoredHub {
+        id: DEFAULT_REMOTE_HUB_ID.to_string(),
+        title: "已有本机服务 (47900)".to_string(),
+        url: DEFAULT_REMOTE_HUB_URL.to_string(),
+        device_name: None,
+        token: None,
+    }]
+}
+
+fn default_config() -> PersistedConfig {
+    PersistedConfig {
+        mode: DesktopMode::Unset,
+        standalone: StandaloneConfig::default(),
+        active_id: DEFAULT_REMOTE_HUB_ID.to_string(),
+        hubs: default_remote_hubs(),
     }
 }
 
@@ -276,38 +433,59 @@ mod tests {
     }
 
     #[test]
-    fn hub_store_persists_and_switches() {
+    fn dual_mode_store_switches_cleanly() {
         let dir = std::env::temp_dir().join(format!("molchuan-hub-test-{}", Uuid::new_v4()));
         let path = dir.join("hubs.json");
         let store = HubStore::load(path.clone());
+        assert_eq!(store.mode(), DesktopMode::Unset);
+        assert_eq!(store.active_target(), None);
+
+        // Switch to standalone local endpoint mode.
+        store.update_standalone_settings(47912, false).unwrap();
+        assert_eq!(store.mode(), DesktopMode::Standalone);
         assert_eq!(
-            store.active_target().unwrap().0,
-            "http://127.0.0.1:47900"
+            store.active_target().unwrap(),
+            ("http://127.0.0.1:47912".into(), None)
+        );
+        store
+            .set_hub_auth("standalone", "local-tok".into(), Some("devices/d0".into()))
+            .unwrap();
+        assert_eq!(
+            store.active_target().unwrap(),
+            ("http://127.0.0.1:47912".into(), Some("local-tok".into()))
         );
 
+        // Save a remote Hub -> switches to Remote mode.
         store
             .save_hub(None, "Mac mini".into(), "https://code.1molchuan.top".into())
             .unwrap();
-        let snap = store.snapshot("pk".into(), "mac".into());
-        assert_eq!(snap.hubs.len(), 2);
-        let mac_id = snap.active_id.clone();
-
+        assert_eq!(store.mode(), DesktopMode::Remote);
+        let active_id = store
+            .inner
+            .read()
+            .unwrap()
+            .active_id
+            .clone();
         store
-            .set_hub_auth(&mac_id, "tok-123".into(), Some("devices/d1".into()))
+            .set_hub_auth(&active_id, "tok-123".into(), Some("devices/d1".into()))
             .unwrap();
         assert_eq!(
             store.active_target().unwrap(),
             ("https://code.1molchuan.top".into(), Some("tok-123".into()))
         );
 
-        // Reload from disk and confirm token persists.
+        // Reload preserves both standalone and remote auth cleanly.
         let reloaded = HubStore::load(path);
+        assert_eq!(reloaded.mode(), DesktopMode::Remote);
         assert_eq!(
             reloaded.active_target().unwrap(),
             ("https://code.1molchuan.top".into(), Some("tok-123".into()))
         );
-        reloaded.clear_hub_token(None).unwrap();
-        assert_eq!(reloaded.active_target().unwrap().1, None);
+        reloaded.set_mode(DesktopMode::Standalone).unwrap();
+        assert_eq!(
+            reloaded.active_target().unwrap(),
+            ("http://127.0.0.1:47912".into(), Some("local-tok".into()))
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

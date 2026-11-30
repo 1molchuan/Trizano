@@ -1,13 +1,18 @@
-// Native Tauri v2 desktop bridge. Zero extra npm runtime dependencies so the
-// browser bundle stays lean; all native calls invoke whitelisted Rust commands
-// exposed via Tauri's IPC bridge when running inside 1molchuan Desktop.
+// Native Tauri v2 desktop bridge over the local per-launch secret-protected
+// `/_desktop/*` control API hosted on the same loopback server as the bundled
+// Web UI. Zero extra npm dependencies and zero remote-URL ACL fragility.
+
+import type { MouseEvent } from "react";
 
 export type DesktopPlatform = "macos" | "windows" | "linux";
+export type DesktopMode = "unset" | "standalone" | "remote";
 
 export interface DesktopInfo {
   platform: DesktopPlatform;
   version: string;
   hostname?: string;
+  deviceTitle?: string;
+  secret?: string;
 }
 
 export interface DesktopHub {
@@ -18,36 +23,41 @@ export interface DesktopHub {
   hasToken: boolean;
 }
 
-export interface DesktopState {
-  activeId: string;
-  hubs: DesktopHub[];
-  devicePublicKeyB64: string;
-  hostname: string;
+export interface StandaloneStatus {
+  running: boolean;
+  port: number;
+  listenAll: boolean;
+  url: string;
+  webUrl: string;
+  dataDir: string;
+  bundledAvailable: boolean;
+  deviceName?: string;
+  hasToken: boolean;
+  lastError?: string;
 }
 
-interface TauriInternals {
-  invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T>;
+export interface DesktopState {
+  mode: DesktopMode;
+  activeId: string;
+  hubs: DesktopHub[];
+  standalone: StandaloneStatus;
+  devicePublicKeyB64: string;
+  hostname: string;
+  deviceTitle: string;
 }
 
 declare global {
   interface Window {
     __MOLCHUAN_DESKTOP_INFO__?: DesktopInfo;
-    __TAURI_INTERNALS__?: TauriInternals;
   }
 }
 
 export function isDesktop(): boolean {
-  return typeof window !== "undefined" && (window.__MOLCHUAN_DESKTOP_INFO__ !== undefined || window.__TAURI_INTERNALS__ !== undefined);
+  return typeof window !== "undefined" && window.__MOLCHUAN_DESKTOP_INFO__ !== undefined;
 }
 
 export function desktopPlatform(): DesktopPlatform | null {
-  if (typeof window === "undefined") return null;
-  if (window.__MOLCHUAN_DESKTOP_INFO__?.platform) return window.__MOLCHUAN_DESKTOP_INFO__.platform;
-  if (window.__TAURI_INTERNALS__ === undefined) return null;
-  const ua = navigator.userAgent.toLowerCase();
-  if (ua.includes("mac")) return "macos";
-  if (ua.includes("win")) return "windows";
-  return "linux";
+  return typeof window !== "undefined" ? (window.__MOLCHUAN_DESKTOP_INFO__?.platform ?? null) : null;
 }
 
 export function isMacDesktop(): boolean {
@@ -58,10 +68,46 @@ export function desktopVersion(): string | null {
   return typeof window !== "undefined" ? (window.__MOLCHUAN_DESKTOP_INFO__?.version ?? null) : null;
 }
 
-async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  const internals = window.__TAURI_INTERNALS__;
-  if (!internals) throw new Error("当前不在桌面客户端环境中");
-  return internals.invoke<T>(cmd, args);
+export function desktopDeviceTitle(): string {
+  const info = typeof window !== "undefined" ? window.__MOLCHUAN_DESKTOP_INFO__ : undefined;
+  if (info?.deviceTitle) return info.deviceTitle;
+  if (info?.hostname) return `${info.hostname} · 桌面端`;
+  return "当前桌面设备";
+}
+
+function secretHeader(): Record<string, string> {
+  const secret = typeof window !== "undefined" ? window.__MOLCHUAN_DESKTOP_INFO__?.secret : undefined;
+  return secret ? { "X-Molchuan-Desktop-Secret": secret } : {};
+}
+
+async function desktopRequest<T>(path: string, init?: { method?: "GET" | "POST"; body?: unknown }): Promise<T> {
+  if (!isDesktop()) throw new Error("当前不在桌面客户端环境中");
+  const method = init?.method ?? (init?.body !== undefined ? "POST" : "GET");
+  const res = await fetch(path, {
+    method,
+    headers: {
+      ...secretHeader(),
+      ...(init?.body !== undefined ? { "Content-Type": "application/json" } : {}),
+    },
+    body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
+  });
+  const text = await res.text();
+  let parsed: unknown = null;
+  if (text) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = null;
+    }
+  }
+  if (!res.ok) {
+    const msg =
+      parsed && typeof parsed === "object" && "error" in parsed && typeof (parsed as { error?: unknown }).error === "string"
+        ? (parsed as { error: string }).error
+        : text.trim() || `桌面端请求失败（${res.status}）`;
+    throw new Error(msg);
+  }
+  return parsed as T;
 }
 
 /** Standard base64url without padding (matches Go base64.RawURLEncoding). */
@@ -87,63 +133,97 @@ export function base64ToBytes(b64: string): Uint8Array {
 }
 
 export function getDesktopState(): Promise<DesktopState> {
-  return invoke<DesktopState>("desktop_get_state");
+  return desktopRequest<DesktopState>("/_desktop/state");
+}
+
+export function setDesktopMode(mode: DesktopMode): Promise<DesktopState> {
+  return desktopRequest<DesktopState>("/_desktop/mode", { body: { mode } });
+}
+
+export function startDesktopStandalone(opts: { port?: number; listenAll?: boolean } = {}): Promise<DesktopState> {
+  return desktopRequest<DesktopState>("/_desktop/standalone/start", {
+    body: {
+      port: opts.port ?? null,
+      listenAll: opts.listenAll ?? null,
+    },
+  });
+}
+
+export function stopDesktopStandalone(): Promise<DesktopState> {
+  return desktopRequest<DesktopState>("/_desktop/standalone/stop", { method: "POST" });
+}
+
+export async function autoApproveStandalonePairing(code: string): Promise<void> {
+  await desktopRequest("/_desktop/standalone/auto-approve", { body: { code } });
 }
 
 export function saveDesktopHub(hub: { id?: string; title: string; url: string }): Promise<DesktopState> {
-  return invoke<DesktopState>("desktop_save_hub", {
-    id: hub.id ?? null,
-    title: hub.title,
-    url: hub.url,
+  return desktopRequest<DesktopState>("/_desktop/hubs/save", {
+    body: {
+      id: hub.id ?? null,
+      title: hub.title,
+      url: hub.url,
+    },
   });
 }
 
 export function selectDesktopHub(id: string): Promise<DesktopState> {
-  return invoke<DesktopState>("desktop_select_hub", { id });
+  return desktopRequest<DesktopState>("/_desktop/hubs/select", { body: { id } });
 }
 
 export function removeDesktopHub(id: string): Promise<DesktopState> {
-  return invoke<DesktopState>("desktop_remove_hub", { id });
+  return desktopRequest<DesktopState>("/_desktop/hubs/remove", { body: { id } });
 }
 
 export function setDesktopHubAuth(hubId: string, token: string, deviceName?: string): Promise<DesktopState> {
-  return invoke<DesktopState>("desktop_set_hub_auth", {
-    hubId,
-    token,
-    deviceName: deviceName ?? null,
+  return desktopRequest<DesktopState>("/_desktop/hubs/auth", {
+    body: {
+      hubId,
+      token,
+      deviceName: deviceName ?? null,
+    },
   });
 }
 
 export function clearDesktopHubToken(hubId?: string): Promise<DesktopState> {
-  return invoke<DesktopState>("desktop_clear_hub_token", {
-    hubId: hubId ?? null,
+  return desktopRequest<DesktopState>("/_desktop/hubs/clear-token", {
+    body: {
+      hubId: hubId ?? null,
+    },
   });
 }
 
 export async function desktopPublicKeyBytes(): Promise<Uint8Array> {
-  const b64 = await invoke<string>("desktop_device_key_public");
-  return base64ToBytes(b64);
+  const res = await desktopRequest<{ publicKeyB64: string }>("/_desktop/device-key/public");
+  return base64ToBytes(res.publicKeyB64);
 }
 
 export async function desktopSignBytes(message: Uint8Array): Promise<Uint8Array> {
-  const sigB64 = await invoke<string>("desktop_device_key_sign", {
-    messageB64: bytesToBase64(message),
+  const res = await desktopRequest<{ signatureB64: string }>("/_desktop/device-key/sign", {
+    body: { messageB64: bytesToBase64(message) },
   });
-  return base64ToBytes(sigB64);
+  return base64ToBytes(res.signatureB64);
 }
 
-export function desktopOpenExternal(url: string): Promise<void> {
-  return invoke<void>("desktop_open_external", { url });
+export async function desktopOpenExternal(url: string): Promise<void> {
+  await desktopRequest("/_desktop/open-external", { body: { url } });
 }
 
-export function desktopSetBadge(waiting: number, running: number): Promise<void> {
-  return invoke<void>("desktop_set_badge", { waiting, running });
+export async function desktopSetBadge(waiting: number, running: number): Promise<void> {
+  await desktopRequest("/_desktop/badge", { body: { waiting, running } });
 }
 
-export function desktopNotify(title: string, body: string, tag?: string): Promise<void> {
-  return invoke<void>("desktop_notify", { title, body, tag: tag ?? null });
+export async function desktopNotify(title: string, body: string, tag?: string): Promise<void> {
+  await desktopRequest("/_desktop/notify", { body: { title, body, tag: tag ?? null } });
 }
 
-export function desktopFocusWindow(): Promise<void> {
-  return invoke<void>("desktop_focus_window");
+export async function desktopFocusWindow(): Promise<void> {
+  await desktopRequest("/_desktop/focus", { method: "POST" });
+}
+
+export function onDesktopDragMouseDown(e: MouseEvent<HTMLElement>) {
+  if (!isDesktop() || e.button !== 0 || e.detail >= 2) return;
+  const target = e.target as HTMLElement | null;
+  if (target?.closest("button, a, input, textarea, select, [role='button'], [role='menuitem']")) return;
+  void desktopRequest("/_desktop/drag", { method: "POST" }).catch(() => {});
 }

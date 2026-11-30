@@ -26,7 +26,8 @@ import { Button } from "~/components/ui/button";
 import { ConfirmHost } from "~/components/ui/confirm";
 import { Sidebar, SidebarInset, SidebarProvider, SidebarRail } from "~/components/ui/sidebar";
 import { useSettingsEffects } from "~/hooks/useSettingsEffects";
-import { isDesktop } from "~/lib/desktop";
+import { getDesktopState, isDesktop } from "~/lib/desktop";
+import { bootAndConnectStandalone } from "~/lib/desktopAuth";
 import { useCommand } from "~/lib/keybindings";
 import { checkSignIn, useAuth } from "~/state/auth";
 import { resetAppStore } from "~/state/store";
@@ -158,7 +159,34 @@ function AuthGate() {
   const error = useAuth((s) => s.error);
   const signedIn = me?.name;
   useSettingsEffects();
-  useEffect(() => void checkSignIn(), []);
+  useEffect(() => {
+    if (!isDesktop()) {
+      void checkSignIn();
+      return;
+    }
+    void (async () => {
+      try {
+        const st = await getDesktopState();
+        if (st.mode === "unset") {
+          // First launch: go straight to dual-mode onboarding (Standalone vs Remote Sync).
+          useAuth.setState({ me: null, error: undefined });
+          return;
+        }
+        if (st.mode === "standalone") {
+          const { device } = await bootAndConnectStandalone({
+            port: st.standalone.port,
+            listenAll: st.standalone.listenAll,
+            deviceTitle: st.deviceTitle,
+          });
+          useAuth.setState({ me: device, error: undefined });
+          return;
+        }
+        await checkSignIn();
+      } catch (err) {
+        useAuth.setState({ me: undefined, error: err instanceof Error ? err.message : String(err) });
+      }
+    })();
+  }, []);
   useEffect(() => {
     if (!signedIn) return;
     const abort = new AbortController();

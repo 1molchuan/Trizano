@@ -1,9 +1,11 @@
-import { Settings2Icon } from "lucide-react";
+import { ExternalLinkIcon, LaptopIcon, Link2Icon, Settings2Icon } from "lucide-react";
+import { useEffect, useState } from "react";
 
 import { useOpenSettings } from "~/components/settings/navigation";
 import { Hint } from "~/components/ui/hint";
 import { Kbd } from "~/components/ui/kbd";
 import { SidebarFooter as SidebarFooterSlot } from "~/components/ui/sidebar";
+import { desktopOpenExternal, getDesktopState, isDesktop, type DesktopState } from "~/lib/desktop";
 import { cn } from "~/lib/utils";
 import { useAppStore } from "~/state/store";
 
@@ -16,30 +18,93 @@ const STREAM = {
 export function SidebarFooter() {
   const stream = STREAM[useAppStore((s) => s.stream)];
   const openSettings = useOpenSettings();
+  const desktop = isDesktop();
+  const [desktopState, setDesktopState] = useState<DesktopState | null>(null);
+
+  useEffect(() => {
+    if (!desktop) return;
+    let alive = true;
+    const refresh = () => {
+      void getDesktopState()
+        .then((s) => alive && setDesktopState(s))
+        .catch(() => {});
+    };
+    refresh();
+    const timer = setInterval(refresh, 15_000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [desktop]);
+
+  const activeRemote = desktopState?.hubs.find((h) => h.id === desktopState.activeId);
+
   return (
-    <SidebarFooterSlot className="hairline-t flex-row items-center gap-1 border-sidebar-border/80 border-t px-2 py-1.5">
-      <Hint
-        label={
-          <span className="flex items-center gap-2">
-            打开设置 <Kbd keys="mod+," />
-          </span>
-        }
-      >
-        <button
-          type="button"
-          onClick={() => openSettings("general")}
-          className="flex h-8 flex-1 cursor-pointer items-center gap-2 rounded-lg px-(--sidebar-row-content-inset) text-[13px] text-sidebar-foreground/85 outline-none transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring"
+    <SidebarFooterSlot className="hairline-t flex-col gap-1 border-sidebar-border/80 border-t px-2 py-1.5">
+      {desktop && desktopState && (
+        <div className="flex items-center gap-1 rounded-lg border border-sidebar-border/70 bg-card/50 px-2 py-1 text-[11px]">
+          <button
+            type="button"
+            onClick={() => openSettings("devices")}
+            className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left text-sidebar-foreground/85 hover:text-sidebar-foreground"
+            title="切换桌面模式或管理 Hub 连接"
+          >
+            {desktopState.mode === "standalone" ? (
+              <>
+                <LaptopIcon className="size-3 shrink-0 text-primary" />
+                <span className="truncate font-mono">
+                  本机端点 :{desktopState.standalone.port}
+                </span>
+              </>
+            ) : (
+              <>
+                <Link2Icon className="size-3 shrink-0 text-primary" />
+                <span className="truncate">同步 · {activeRemote?.title ?? "远端 Hub"}</span>
+              </>
+            )}
+          </button>
+          {desktopState.mode === "standalone" && desktopState.standalone.running && (
+            <Hint label={`在浏览器打开本地 Web 端 (${desktopState.standalone.webUrl})`}>
+              <button
+                type="button"
+                onClick={() => void desktopOpenExternal(desktopState.standalone.webUrl)}
+                className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-sidebar-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground"
+                aria-label="打开本地 Web 端"
+              >
+                <ExternalLinkIcon className="size-3" />
+              </button>
+            </Hint>
+          )}
+        </div>
+      )}
+      <div className="flex items-center gap-1">
+        <Hint
+          label={
+            <span className="flex items-center gap-2">
+              打开设置 <Kbd keys="mod+," />
+            </span>
+          }
         >
-          <Settings2Icon className="size-4 shrink-0 text-sidebar-muted-foreground" />
-          <span>设置</span>
-        </button>
-      </Hint>
-      <Hint label={stream.label}>
-        <span className="flex h-8 shrink-0 items-center gap-1.5 px-2 text-[11px] text-sidebar-muted-foreground" role="status" aria-label={stream.label}>
-          <span className={cn("size-1.5 rounded-full", stream.dot)} />
-          <span className="hidden sm:inline">{stream.label}</span>
-        </span>
-      </Hint>
+          <button
+            type="button"
+            onClick={() => openSettings("general")}
+            className="flex h-8 flex-1 cursor-pointer items-center gap-2 rounded-lg px-(--sidebar-row-content-inset) text-[13px] text-sidebar-foreground/85 outline-none transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Settings2Icon className="size-4 shrink-0 text-sidebar-muted-foreground" />
+            <span>设置</span>
+          </button>
+        </Hint>
+        <Hint label={stream.label}>
+          <span
+            className="flex h-8 shrink-0 items-center gap-1.5 px-2 text-[11px] text-sidebar-muted-foreground"
+            role="status"
+            aria-label={stream.label}
+          >
+            <span className={cn("size-1.5 rounded-full", stream.dot)} />
+            <span className="hidden sm:inline">{stream.label}</span>
+          </span>
+        </Hint>
+      </div>
     </SidebarFooterSlot>
   );
 }

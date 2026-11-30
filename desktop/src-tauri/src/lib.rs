@@ -1,27 +1,118 @@
 mod crypto;
 mod proxy;
+mod standalone;
 mod store;
 
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use base64::engine::general_purpose::STANDARD;
-use base64::Engine;
+use rand::RngCore;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
 use crate::crypto::DeviceKey;
-use crate::store::{DesktopStateSnapshot, HubStore};
+use crate::proxy::{DesktopRuntime, NativeHooks};
+use crate::standalone::StandaloneManager;
+use crate::store::{DesktopMode, HubStore};
 
 struct DesktopAppState {
-    hubs: Arc<HubStore>,
-    device_key: Arc<DeviceKey>,
-    hostname: String,
+    standalone: Arc<StandaloneManager>,
     quitting: AtomicBool,
     tray_status: Mutex<Option<MenuItem<tauri::Wry>>>,
+    tray_web: Mutex<Option<MenuItem<tauri::Wry>>>,
+    tray_web_url: Mutex<Option<String>>,
+}
+
+struct TauriNativeHooks {
+    app: AppHandle,
+}
+
+impl NativeHooks for TauriNativeHooks {
+    fn open_external(&self, url: &str) -> Result<(), String> {
+        self.app
+            .opener()
+            .open_url(url, None::<&str>)
+            .map_err(|e| format!("无法打开外部链接：{e}"))
+    }
+
+    fn set_badge(&self, waiting: u32, running: u32) {
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        if let Some(window) = self.app.get_webview_window("main") {
+            let count = if waiting > 0 {
+                Some(waiting as i64)
+            } else {
+                None
+            };
+            let _ = window.set_badge_count(count);
+        }
+
+        let label = match (waiting, running) {
+            (0, 0) => "状态：空闲".to_string(),
+            (w, 0) => format!("待确认：{w}"),
+            (0, r) => format!("运行中：{r}"),
+            (w, r) => format!("待确认：{w} · 运行中：{r}"),
+        };
+        if let Some(st) = self.app.try_state::<DesktopAppState>() {
+            if let Ok(guard) = st.tray_status.lock() {
+                if let Some(item) = guard.as_ref() {
+                    let _ = item.set_text(&label);
+                }
+            }
+        }
+        if let Some(tray) = self.app.tray_by_id("main-tray") {
+            let tooltip = if waiting > 0 {
+                format!("1molchuan code（{waiting} 个待确认）")
+            } else if running > 0 {
+                format!("1molchuan code（{running} 个运行中）")
+            } else {
+                "1molchuan code".to_string()
+            };
+            let _ = tray.set_tooltip(Some(tooltip));
+        }
+    }
+
+    fn notify(&self, title: &str, body: &str) {
+        let _ = self
+            .app
+            .notification()
+            .builder()
+            .title(title)
+            .body(body)
+            .show();
+    }
+
+    fn focus_window(&self) {
+        show_main_window(&self.app);
+    }
+
+    fn start_dragging(&self) {
+        if let Some(window) = self.app.get_webview_window("main") {
+            let _ = window.start_dragging();
+        }
+    }
+
+    fn sync_tray_web_url(&self, web_url: Option<String>) {
+        if let Some(st) = self.app.try_state::<DesktopAppState>() {
+            if let Ok(mut u) = st.tray_web_url.lock() {
+                *u = web_url.clone();
+            }
+            if let Ok(guard) = st.tray_web.lock() {
+                if let Some(item) = guard.as_ref() {
+                    if let Some(url) = web_url {
+                        let _ = item.set_text(format!("打开本地 Web 端 ({url})"));
+                        let _ = item.set_enabled(true);
+                    } else {
+                        let _ = item.set_text("本地 Web 端（未启动）");
+                        let _ = item.set_enabled(false);
+                    }
+                }
+            }
+        }
+    }
 }
 
 fn current_platform() -> &'static str {
@@ -34,154 +125,49 @@ fn current_platform() -> &'static str {
     }
 }
 
+fn detect_device_names() -> (String, String) {
+    let raw_host = hostname::get()
+        .ok()
+        .and_then(|h| h.into_string().ok())
+        .map(|s| s.trim_end_matches(".local").trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Desktop".to_string());
+
+    #[cfg(target_os = "macos")]
+    let friendly = Command::new("scutil")
+        .args(["--get", "ComputerName"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| raw_host.clone());
+
+    #[cfg(not(target_os = "macos"))]
+    let friendly = raw_host.clone();
+
+    let os_tag = if cfg!(target_os = "macos") {
+        "macOS 桌面端"
+    } else if cfg!(target_os = "windows") {
+        "Windows 桌面端"
+    } else {
+        "Linux 桌面端"
+    };
+    (raw_host, format!("{friendly} · {os_tag}"))
+}
+
+fn generate_secret() -> String {
+    let mut bytes = [0u8; 32];
+    rand::rngs::OsRng.fill_bytes(&mut bytes);
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 fn show_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
     }
-}
-
-#[tauri::command]
-fn desktop_get_state(state: State<'_, DesktopAppState>) -> DesktopStateSnapshot {
-    state.hubs.snapshot(
-        state.device_key.public_key_spki_b64(),
-        state.hostname.clone(),
-    )
-}
-
-#[tauri::command]
-fn desktop_save_hub(
-    state: State<'_, DesktopAppState>,
-    id: Option<String>,
-    title: String,
-    url: String,
-) -> Result<DesktopStateSnapshot, String> {
-    state.hubs.save_hub(id, title, url)?;
-    Ok(state.hubs.snapshot(
-        state.device_key.public_key_spki_b64(),
-        state.hostname.clone(),
-    ))
-}
-
-#[tauri::command]
-fn desktop_select_hub(
-    state: State<'_, DesktopAppState>,
-    id: String,
-) -> Result<DesktopStateSnapshot, String> {
-    state.hubs.select_hub(&id)?;
-    Ok(state.hubs.snapshot(
-        state.device_key.public_key_spki_b64(),
-        state.hostname.clone(),
-    ))
-}
-
-#[tauri::command]
-fn desktop_remove_hub(
-    state: State<'_, DesktopAppState>,
-    id: String,
-) -> Result<DesktopStateSnapshot, String> {
-    state.hubs.remove_hub(&id)?;
-    Ok(state.hubs.snapshot(
-        state.device_key.public_key_spki_b64(),
-        state.hostname.clone(),
-    ))
-}
-
-#[tauri::command]
-fn desktop_set_hub_auth(
-    state: State<'_, DesktopAppState>,
-    hub_id: String,
-    token: String,
-    device_name: Option<String>,
-) -> Result<DesktopStateSnapshot, String> {
-    state.hubs.set_hub_auth(&hub_id, token, device_name)?;
-    Ok(state.hubs.snapshot(
-        state.device_key.public_key_spki_b64(),
-        state.hostname.clone(),
-    ))
-}
-
-#[tauri::command]
-fn desktop_clear_hub_token(
-    state: State<'_, DesktopAppState>,
-    hub_id: Option<String>,
-) -> Result<DesktopStateSnapshot, String> {
-    state.hubs.clear_hub_token(hub_id.as_deref())?;
-    Ok(state.hubs.snapshot(
-        state.device_key.public_key_spki_b64(),
-        state.hostname.clone(),
-    ))
-}
-
-#[tauri::command]
-fn desktop_device_key_public(state: State<'_, DesktopAppState>) -> String {
-    state.device_key.public_key_spki_b64()
-}
-
-#[tauri::command]
-fn desktop_device_key_sign(
-    state: State<'_, DesktopAppState>,
-    message_b64: String,
-) -> Result<String, String> {
-    let bytes = STANDARD
-        .decode(message_b64.as_bytes())
-        .map_err(|e| format!("invalid base64 message: {e}"))?;
-    let sig = state.device_key.sign_asn1_der(&bytes);
-    Ok(STANDARD.encode(sig))
-}
-
-#[tauri::command]
-fn desktop_open_external(app: AppHandle, url: String) -> Result<(), String> {
-    app.opener()
-        .open_url(&url, None::<&str>)
-        .map_err(|e| format!("无法打开外部链接：{e}"))
-}
-
-#[tauri::command]
-fn desktop_set_badge(
-    app: AppHandle,
-    state: State<'_, DesktopAppState>,
-    waiting: u32,
-    running: u32,
-) {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    if let Some(window) = app.get_webview_window("main") {
-        let count = if waiting > 0 { Some(waiting as i64) } else { None };
-        let _ = window.set_badge_count(count);
-    }
-
-    let label = match (waiting, running) {
-        (0, 0) => "状态：空闲".to_string(),
-        (w, 0) => format!("待确认：{w}"),
-        (0, r) => format!("运行中：{r}"),
-        (w, r) => format!("待确认：{w} · 运行中：{r}"),
-    };
-    if let Ok(guard) = state.tray_status.lock() {
-        if let Some(item) = guard.as_ref() {
-            let _ = item.set_text(&label);
-        }
-    }
-    if let Some(tray) = app.tray_by_id("main-tray") {
-        let tooltip = if waiting > 0 {
-            format!("1molchuan code（{waiting} 个待确认）")
-        } else if running > 0 {
-            format!("1molchuan code（{running} 个运行中）")
-        } else {
-            "1molchuan code".to_string()
-        };
-        let _ = tray.set_tooltip(Some(tooltip));
-    }
-}
-
-#[tauri::command]
-fn desktop_notify(app: AppHandle, title: String, body: String, _tag: Option<String>) {
-    let _ = app.notification().builder().title(&title).body(&body).show();
-}
-
-#[tauri::command]
-fn desktop_focus_window(app: AppHandle) {
-    show_main_window(&app);
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -197,31 +183,40 @@ pub fn run() {
                 .map_err(|e| format!("failed to resolve app data dir: {e}"))?;
             let device_key = Arc::new(DeviceKey::load_or_create(&data_dir.join("device_key.pem"))?);
             let hubs = Arc::new(HubStore::load(data_dir.join("hubs.json")));
-            let host = hostname::get()
-                .ok()
-                .and_then(|h| h.into_string().ok())
-                .unwrap_or_else(|| "Desktop".to_string());
-
-            let port = tauri::async_runtime::block_on(proxy::start(hubs.clone()))?;
+            let standalone = Arc::new(StandaloneManager::new(data_dir.clone()));
+            let (host, device_title) = detect_device_names();
+            let secret = generate_secret();
 
             // Build system tray menu for resident background operation.
-            let show_item = MenuItem::with_id(app, "show", "打开 1molchuan code", true, None::<&str>)?;
+            let show_item =
+                MenuItem::with_id(app, "show", "打开 1molchuan code", true, None::<&str>)?;
             let status_item = MenuItem::with_id(app, "status", "状态：空闲", false, None::<&str>)?;
+            let web_item =
+                MenuItem::with_id(app, "open_web", "本地 Web 端（未启动）", false, None::<&str>)?;
             let sep1 = PredefinedMenuItem::separator(app)?;
             let reload_item = MenuItem::with_id(app, "reload", "重新加载界面", true, None::<&str>)?;
             let sep2 = PredefinedMenuItem::separator(app)?;
-            let quit_item = MenuItem::with_id(app, "quit", "退出 1molchuan code", true, None::<&str>)?;
+            let quit_item =
+                MenuItem::with_id(app, "quit", "退出 1molchuan code", true, None::<&str>)?;
             let tray_menu = Menu::with_items(
                 app,
-                &[&show_item, &status_item, &sep1, &reload_item, &sep2, &quit_item],
+                &[
+                    &show_item,
+                    &status_item,
+                    &web_item,
+                    &sep1,
+                    &reload_item,
+                    &sep2,
+                    &quit_item,
+                ],
             )?;
 
             app.manage(DesktopAppState {
-                hubs,
-                device_key,
-                hostname: host.clone(),
+                standalone: standalone.clone(),
                 quitting: AtomicBool::new(false),
                 tray_status: Mutex::new(Some(status_item)),
+                tray_web: Mutex::new(Some(web_item)),
+                tray_web_url: Mutex::new(None),
             });
 
             let mut tray_builder = TrayIconBuilder::with_id("main-tray")
@@ -240,6 +235,15 @@ pub fn run() {
                 })
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => show_main_window(app),
+                    "open_web" => {
+                        if let Some(st) = app.try_state::<DesktopAppState>() {
+                            if let Ok(u) = st.tray_web_url.lock() {
+                                if let Some(url) = u.as_ref() {
+                                    let _ = app.opener().open_url(url, None::<&str>);
+                                }
+                            }
+                        }
+                    }
                     "reload" => {
                         if let Some(w) = app.get_webview_window("main") {
                             let _ = w.eval("window.location.reload()");
@@ -248,6 +252,7 @@ pub fn run() {
                     "quit" => {
                         if let Some(st) = app.try_state::<DesktopAppState>() {
                             st.quitting.store(true, Ordering::SeqCst);
+                            st.standalone.stop();
                         }
                         app.exit(0);
                     }
@@ -258,10 +263,42 @@ pub fn run() {
             }
             let _ = tray_builder.build(app)?;
 
+            let native: Arc<dyn NativeHooks> = Arc::new(TauriNativeHooks {
+                app: app.handle().clone(),
+            });
+
+            // Auto-start standalone local Hub if the user previously chose Mode 1.
+            if hubs.mode() == DesktopMode::Standalone {
+                let cfg = hubs.standalone_config();
+                let st_clone = standalone.clone();
+                let hubs_clone = hubs.clone();
+                let native_clone = native.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Ok(actual_port) = st_clone.start(cfg.port, cfg.listen_all).await {
+                        let _ = hubs_clone.update_standalone_settings(actual_port, cfg.listen_all);
+                        native_clone
+                            .sync_tray_web_url(Some(format!("http://localhost:{actual_port}")));
+                    }
+                });
+            }
+
+            let runtime = DesktopRuntime {
+                hubs,
+                device_key,
+                standalone,
+                hostname: host.clone(),
+                device_title: device_title.clone(),
+                secret: secret.clone(),
+                native: Some(native),
+            };
+            let port = tauri::async_runtime::block_on(proxy::start(runtime))?;
+
             let info_json = serde_json::json!({
                 "platform": current_platform(),
                 "version": env!("CARGO_PKG_VERSION"),
                 "hostname": host,
+                "deviceTitle": device_title,
+                "secret": secret,
             });
             let init_script = format!("window.__MOLCHUAN_DESKTOP_INFO__ = {info_json};");
 
@@ -269,12 +306,13 @@ pub fn run() {
                 .parse()
                 .map_err(|e| format!("invalid local url: {e}"))?;
 
-            let mut win_builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
-                .title("1molchuan code")
-                .inner_size(1340.0, 860.0)
-                .min_inner_size(900.0, 620.0)
-                .center()
-                .initialization_script(&init_script);
+            let mut win_builder =
+                WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+                    .title("1molchuan code")
+                    .inner_size(1340.0, 860.0)
+                    .min_inner_size(900.0, 620.0)
+                    .center()
+                    .initialization_script(&init_script);
 
             #[cfg(target_os = "macos")]
             {
@@ -303,20 +341,6 @@ pub fn run() {
 
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
-            desktop_get_state,
-            desktop_save_hub,
-            desktop_select_hub,
-            desktop_remove_hub,
-            desktop_set_hub_auth,
-            desktop_clear_hub_token,
-            desktop_device_key_public,
-            desktop_device_key_sign,
-            desktop_open_external,
-            desktop_set_badge,
-            desktop_notify,
-            desktop_focus_window,
-        ])
         .build(tauri::generate_context!())
         .expect("failed to build 1molchuan desktop");
 
@@ -324,6 +348,7 @@ pub fn run() {
         RunEvent::ExitRequested { .. } => {
             if let Some(st) = app_handle.try_state::<DesktopAppState>() {
                 st.quitting.store(true, Ordering::SeqCst);
+                st.standalone.stop();
             }
         }
         #[cfg(target_os = "macos")]

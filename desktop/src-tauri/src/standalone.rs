@@ -1,0 +1,372 @@
+use std::fs::{self, OpenOptions};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use crate::store::{StandaloneConfig, StandaloneStatus};
+
+struct RunningHub {
+    child: Child,
+    port: u16,
+    listen_all: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct BundledBins {
+    pub hub: PathBuf,
+    pub node: PathBuf,
+    pub dist: PathBuf,
+}
+
+/// Manages the desktop-owned standalone local `molchuan` Hub + `molchuan-node`
+/// endpoint (Mode 1 — T3code-style desktop-first mode that also exposes a full
+/// local Web UI at `http://127.0.0.1:<port>`).
+pub struct StandaloneManager {
+    data_dir: PathBuf,
+    inner: Mutex<Inner>,
+}
+
+struct Inner {
+    running: Option<RunningHub>,
+    last_error: Option<String>,
+}
+
+impl StandaloneManager {
+    pub fn new(data_dir: PathBuf) -> Self {
+        Self {
+            data_dir,
+            inner: Mutex::new(Inner {
+                running: None,
+                last_error: None,
+            }),
+        }
+    }
+
+    pub fn hub_data_dir(&self) -> PathBuf {
+        self.data_dir.join("standalone-hub")
+    }
+
+    pub fn node_data_dir(&self) -> PathBuf {
+        self.data_dir.join("standalone-node")
+    }
+
+    pub fn find_binaries() -> Option<BundledBins> {
+        let exe_name = if cfg!(windows) {
+            "molchuan.exe"
+        } else {
+            "molchuan"
+        };
+        let node_name = if cfg!(windows) {
+            "molchuan-node.exe"
+        } else {
+            "molchuan-node"
+        };
+
+        let mut candidates: Vec<PathBuf> = Vec::new();
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                candidates.push(dir.to_path_buf());
+                // macOS .app/Contents/Resources fallback
+                if let Some(contents) = dir.parent() {
+                    candidates.push(contents.join("Resources"));
+                }
+            }
+        }
+        if let Ok(home) = std::env::var("HOME") {
+            candidates.push(PathBuf::from(home).join(".1molchuan").join("app"));
+        }
+
+        for dir in candidates {
+            let hub = dir.join(exe_name);
+            let node = dir.join(node_name);
+            if hub.is_file() && node.is_file() {
+                let dist = dir.join("dist");
+                return Some(BundledBins { hub, node, dist });
+            }
+        }
+        None
+    }
+
+    pub fn status(&self, cfg: &StandaloneConfig) -> StandaloneStatus {
+        let mut guard = self.inner.lock().expect("standalone lock");
+        let is_alive = if let Some(ref mut proc) = guard.running {
+            match proc.child.try_wait() {
+                Ok(None) => true,
+                Ok(Some(code)) => {
+                    guard.last_error = Some(format!("本机端点已退出（{code}）"));
+                    guard.running = None;
+                    false
+                }
+                Err(e) => {
+                    guard.last_error = Some(format!("检测本机端点状态失败：{e}"));
+                    guard.running = None;
+                    false
+                }
+            }
+        } else {
+            false
+        };
+
+        let active_port = guard
+            .running
+            .as_ref()
+            .map(|r| r.port)
+            .unwrap_or(cfg.port);
+        let active_listen_all = guard
+            .running
+            .as_ref()
+            .map(|r| r.listen_all)
+            .unwrap_or(cfg.listen_all);
+
+        StandaloneStatus {
+            running: is_alive,
+            port: active_port,
+            listen_all: active_listen_all,
+            url: format!("http://127.0.0.1:{active_port}"),
+            web_url: format!("http://localhost:{active_port}"),
+            data_dir: self.hub_data_dir().display().to_string(),
+            bundled_available: Self::find_binaries().is_some(),
+            device_name: cfg.device_name.clone(),
+            has_token: cfg.token.as_deref().is_some_and(|t| !t.is_empty()),
+            last_error: guard.last_error.clone(),
+        }
+    }
+
+    pub async fn start(&self, requested_port: u16, listen_all: bool) -> Result<u16, String> {
+        // Fast path: already running with matching config.
+        {
+            let mut guard = self.inner.lock().map_err(|_| "standalone lock poisoned")?;
+            if let Some(ref mut proc) = guard.running {
+                if proc.child.try_wait().ok().flatten().is_none()
+                    && proc.port == requested_port
+                    && proc.listen_all == listen_all
+                {
+                    return Ok(proc.port);
+                }
+                terminate_child(&mut proc.child);
+                guard.running = None;
+            }
+            guard.last_error = None;
+        }
+
+        let bins = Self::find_binaries().ok_or_else(|| {
+            "未找到内嵌的本机服务端（molchuan / molchuan-node），请确认使用完整安装包".to_string()
+        })?;
+
+        let port = pick_available_port(requested_port, listen_all)?;
+        let hub_dir = self.hub_data_dir();
+        let node_dir = self.node_data_dir();
+        fs::create_dir_all(&hub_dir).map_err(|e| format!("无法创建本机 Hub 目录：{e}"))?;
+        fs::create_dir_all(&node_dir).map_err(|e| format!("无法创建本机 Node 目录：{e}"))?;
+
+        let log_path = self.data_dir.join("standalone-hub.log");
+        let log_file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log_path)
+            .ok();
+        let stdout_cfg = log_file
+            .as_ref()
+            .and_then(|f| f.try_clone().ok())
+            .map(Stdio::from)
+            .unwrap_or_else(Stdio::null);
+        let stderr_cfg = log_file.map(Stdio::from).unwrap_or_else(Stdio::null);
+
+        let bind_host = if listen_all { "0.0.0.0" } else { "127.0.0.1" };
+        let listen_addr = format!("{bind_host}:{port}");
+
+        let mut cmd = Command::new(&bins.hub);
+        cmd.arg("--listen")
+            .arg(&listen_addr)
+            .arg("--data")
+            .arg(&hub_dir)
+            .arg("--node-bin")
+            .arg(&bins.node)
+            .arg("--node-root")
+            .arg(&node_dir)
+            .arg("--origin")
+            .arg(format!("http://127.0.0.1:{port}"));
+
+        if bins.dist.is_dir() {
+            cmd.arg("--node-dist").arg(&bins.dist);
+        }
+
+        cmd.env("PATH", enriched_path())
+            .stdin(Stdio::null())
+            .stdout(stdout_cfg)
+            .stderr(stderr_cfg);
+
+        let child = cmd
+            .spawn()
+            .map_err(|e| format!("启动本机 Hub 失败：{e}"))?;
+
+        {
+            let mut guard = self.inner.lock().map_err(|_| "standalone lock poisoned")?;
+            guard.running = Some(RunningHub {
+                child,
+                port,
+                listen_all,
+            });
+        }
+
+        // Wait until the local Hub answers HTTP on 127.0.0.1:<port>.
+        let probe_url = format!("http://127.0.0.1:{port}/");
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(2))
+            .build()
+            .map_err(|e| format!("http client error: {e}"))?;
+        let deadline = Instant::now() + Duration::from_secs(18);
+
+        while Instant::now() < deadline {
+            // Check whether child crashed prematurely.
+            {
+                let mut guard = self.inner.lock().map_err(|_| "standalone lock poisoned")?;
+                if let Some(ref mut proc) = guard.running {
+                    if let Ok(Some(exit)) = proc.child.try_wait() {
+                        guard.running = None;
+                        let msg = format!(
+                            "本机端点启动后异常退出（{exit}），日志：{}",
+                            log_path.display()
+                        );
+                        guard.last_error = Some(msg.clone());
+                        return Err(msg);
+                    }
+                }
+            }
+            if let Ok(resp) = client.get(&probe_url).send().await {
+                if resp.status().is_success() || resp.status().as_u16() < 500 {
+                    return Ok(port);
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(150)).await;
+        }
+
+        self.stop();
+        let msg = format!(
+            "等待本机端点就绪超时（127.0.0.1:{port}），日志：{}",
+            log_path.display()
+        );
+        if let Ok(mut guard) = self.inner.lock() {
+            guard.last_error = Some(msg.clone());
+        }
+        Err(msg)
+    }
+
+    pub fn stop(&self) {
+        if let Ok(mut guard) = self.inner.lock() {
+            if let Some(ref mut proc) = guard.running {
+                terminate_child(&mut proc.child);
+            }
+            guard.running = None;
+        }
+    }
+
+    /// Automatically approves a DeviceKey pairing code against the desktop's OWN
+    /// standalone local Hub via its local admin socket (`molchuan approve`).
+    pub fn auto_approve(&self, code: &str) -> Result<(), String> {
+        let trimmed = code.trim();
+        if trimmed.is_empty() {
+            return Err("配对码不能为空".to_string());
+        }
+        let bins = Self::find_binaries().ok_or_else(|| "未找到本机 molchuan 命令".to_string())?;
+        let hub_dir = self.hub_data_dir();
+
+        let output = Command::new(&bins.hub)
+            .arg("approve")
+            .arg("--data")
+            .arg(&hub_dir)
+            .arg(trimmed)
+            .env("PATH", enriched_path())
+            .output()
+            .map_err(|e| format!("自动批准本机配对失败：{e}"))?;
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            let detail = if !stderr.is_empty() { stderr } else { stdout };
+            return Err(format!("自动批准本机配对失败：{detail}"));
+        }
+        Ok(())
+    }
+}
+
+impl Drop for StandaloneManager {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+fn pick_available_port(preferred: u16, listen_all: bool) -> Result<u16, String> {
+    let host = if listen_all { "0.0.0.0" } else { "127.0.0.1" };
+    for offset in 0..25u16 {
+        let candidate = preferred.saturating_add(offset);
+        if candidate < 1024 {
+            continue;
+        }
+        if TcpListener::bind((host, candidate)).is_ok() {
+            return Ok(candidate);
+        }
+    }
+    Err(format!("端口 {preferred} 附近均被占用，请换一个端口号"))
+}
+
+fn terminate_child(child: &mut Child) {
+    #[cfg(unix)]
+    {
+        let pid = child.id().to_string();
+        let _ = Command::new("kill").args(["-TERM", &pid]).status();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline {
+            if child.try_wait().ok().flatten().is_some() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(80));
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// macOS / Linux GUI bundles inherit a minimal PATH (/usr/bin:/bin); enrich it
+/// so the local node discovers Homebrew, Claude, Codex, Antigravity, Node, etc.
+fn enriched_path() -> String {
+    let existing = std::env::var("PATH").unwrap_or_default();
+    let mut parts: Vec<String> = Vec::new();
+    if let Ok(home) = std::env::var("HOME") {
+        let h = Path::new(&home);
+        for rel in [
+            ".local/bin",
+            ".cargo/bin",
+            "go/bin",
+            ".bun/bin",
+            ".npm-global/bin",
+            ".volta/bin",
+            ".asdf/shims",
+            ".mise/shims",
+        ] {
+            parts.push(h.join(rel).display().to_string());
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        parts.push("/opt/homebrew/bin".to_string());
+        parts.push("/opt/homebrew/sbin".to_string());
+        parts.push("/usr/local/bin".to_string());
+        parts.push("/usr/local/go/bin".to_string());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        parts.push("/usr/local/bin".to_string());
+        parts.push("/usr/local/go/bin".to_string());
+        parts.push("/opt/node24/bin".to_string());
+    }
+    let sep = if cfg!(windows) { ";" } else { ":" };
+    for seg in existing.split(sep) {
+        if !seg.is_empty() && !parts.iter().any(|p| p == seg) {
+            parts.push(seg.to_string());
+        }
+    }
+    parts.join(sep)
+}

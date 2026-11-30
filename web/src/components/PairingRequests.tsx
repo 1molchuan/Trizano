@@ -1,4 +1,4 @@
-import { KeyRoundIcon, SmartphoneIcon } from "lucide-react";
+import { KeyRoundIcon, LaptopIcon, SmartphoneIcon } from "lucide-react";
 
 import { DeviceKind, type Pairing } from "@molchuan/proto/hub/v1/auth";
 
@@ -23,7 +23,12 @@ export function PairingRequests() {
 function PairingCard({ pairing: p }: { pairing: Pairing }) {
   const decide = (approve: boolean) =>
     attempt(approve ? "无法批准" : "无法拒绝", () => hub.devices.decidePairing({ pairing: p.pairing, approve }));
-  const Icon = p.kind === DeviceKind.PASSKEY ? KeyRoundIcon : SmartphoneIcon;
+  const Icon =
+    p.kind === DeviceKind.PASSKEY
+      ? KeyRoundIcon
+      : p.title.includes("桌面") || p.title.includes("Desktop")
+        ? LaptopIcon
+        : SmartphoneIcon;
   return (
     <div
       className="pointer-events-auto rounded-xl border border-border bg-popover px-4 py-3 text-popover-foreground shadow-lg/5"

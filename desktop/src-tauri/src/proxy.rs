@@ -12,39 +12,104 @@ use axum::http::header::{
 use axum::http::request::Parts;
 use axum::http::{HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::any;
-use axum::Router;
+use axum::routing::{any, get, post};
+use axum::{Json, Router};
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use rust_embed::RustEmbed;
+use serde::{Deserialize, Serialize};
 use tokio::net::TcpListener;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message as TungWsMsg;
 use url::Url;
 
-use crate::store::HubStore;
+use crate::crypto::DeviceKey;
+use crate::standalone::StandaloneManager;
+use crate::store::{DesktopMode, DesktopStateSnapshot, HubStore};
+
+const DESKTOP_SECRET_HEADER: &str = "x-molchuan-desktop-secret";
 
 /// Production Web UI bundle embedded directly into the desktop binary.
 #[derive(RustEmbed)]
 #[folder = "../../server/hub/webui/dist"]
 struct WebAssets;
 
+/// Platform native callbacks wired by Tauri (optional so unit tests run headless).
+pub trait NativeHooks: Send + Sync {
+    fn open_external(&self, url: &str) -> Result<(), String>;
+    fn set_badge(&self, waiting: u32, running: u32);
+    fn notify(&self, title: &str, body: &str);
+    fn focus_window(&self);
+    fn start_dragging(&self);
+    fn sync_tray_web_url(&self, web_url: Option<String>);
+}
+
+#[derive(Clone)]
+pub struct DesktopRuntime {
+    pub hubs: Arc<HubStore>,
+    pub device_key: Arc<DeviceKey>,
+    pub standalone: Arc<StandaloneManager>,
+    pub hostname: String,
+    pub device_title: String,
+    pub secret: String,
+    pub native: Option<Arc<dyn NativeHooks>>,
+}
+
+impl DesktopRuntime {
+    pub fn snapshot(&self) -> DesktopStateSnapshot {
+        let cfg = self.hubs.standalone_config();
+        let st = self.standalone.status(&cfg);
+        if let Some(ref hooks) = self.native {
+            hooks.sync_tray_web_url(if st.running {
+                Some(st.web_url.clone())
+            } else {
+                None
+            });
+        }
+        self.hubs.snapshot(
+            st,
+            self.device_key.public_key_spki_b64(),
+            self.hostname.clone(),
+            self.device_title.clone(),
+        )
+    }
+}
+
 #[derive(Clone)]
 struct ProxyState {
-    hubs: Arc<HubStore>,
+    rt: DesktopRuntime,
     http: reqwest::Client,
 }
 
-/// Starts the localhost-only reverse proxy + static asset server on an
-/// ephemeral loopback port and returns the bound port.
-pub async fn start(hubs: Arc<HubStore>) -> Result<u16, String> {
+/// Starts the localhost-only desktop control API + Hub reverse proxy + static
+/// Web UI server on an ephemeral loopback port and returns the bound port.
+pub async fn start(rt: DesktopRuntime) -> Result<u16, String> {
     let http = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(15))
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| format!("failed to build http client: {e}"))?;
 
-    let state = ProxyState { hubs, http };
+    let state = ProxyState { rt, http };
     let app = Router::new()
+        .route("/_desktop/state", get(api_get_state))
+        .route("/_desktop/mode", post(api_set_mode))
+        .route("/_desktop/standalone/start", post(api_standalone_start))
+        .route("/_desktop/standalone/stop", post(api_standalone_stop))
+        .route("/_desktop/standalone/auto-approve", post(api_standalone_auto_approve))
+        .route("/_desktop/hubs/save", post(api_save_hub))
+        .route("/_desktop/hubs/select", post(api_select_hub))
+        .route("/_desktop/hubs/remove", post(api_remove_hub))
+        .route("/_desktop/hubs/auth", post(api_set_hub_auth))
+        .route("/_desktop/hubs/clear-token", post(api_clear_hub_token))
+        .route("/_desktop/device-key/public", get(api_device_key_public))
+        .route("/_desktop/device-key/sign", post(api_device_key_sign))
+        .route("/_desktop/open-external", post(api_open_external))
+        .route("/_desktop/badge", post(api_set_badge))
+        .route("/_desktop/notify", post(api_notify))
+        .route("/_desktop/focus", post(api_focus))
+        .route("/_desktop/drag", post(api_drag))
         .fallback(any(dispatch))
         .with_state(state);
 
@@ -61,6 +126,360 @@ pub async fn start(hubs: Arc<HubStore>) -> Result<u16, String> {
     });
 
     Ok(port)
+}
+
+fn check_secret(state: &ProxyState, headers: &axum::http::HeaderMap) -> Result<(), Response> {
+    let provided = headers
+        .get(DESKTOP_SECRET_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    if provided != state.rt.secret {
+        return Err((StatusCode::FORBIDDEN, "forbidden desktop control call").into_response());
+    }
+    Ok(())
+}
+
+fn json_err(status: StatusCode, msg: String) -> Response {
+    (status, Json(serde_json::json!({ "error": msg }))).into_response()
+}
+
+async fn api_get_state(
+    State(state): State<ProxyState>,
+    headers: axum::http::HeaderMap,
+) -> Response {
+    if let Err(r) = check_secret(&state, &headers) {
+        return r;
+    }
+    Json(state.rt.snapshot()).into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SetModeReq {
+    mode: DesktopMode,
+}
+
+async fn api_set_mode(
+    State(state): State<ProxyState>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<SetModeReq>,
+) -> Response {
+    if let Err(r) = check_secret(&state, &headers) {
+        return r;
+    }
+    if let Err(e) = state.rt.hubs.set_mode(body.mode) {
+        return json_err(StatusCode::BAD_REQUEST, e);
+    }
+    Json(state.rt.snapshot()).into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StandaloneStartReq {
+    port: Option<u16>,
+    listen_all: Option<bool>,
+}
+
+async fn api_standalone_start(
+    State(state): State<ProxyState>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<StandaloneStartReq>,
+) -> Response {
+    if let Err(r) = check_secret(&state, &headers) {
+        return r;
+    }
+    let current = state.rt.hubs.standalone_config();
+    let req_port = body.port.unwrap_or(current.port);
+    let req_listen_all = body.listen_all.unwrap_or(current.listen_all);
+    match state.rt.standalone.start(req_port, req_listen_all).await {
+        Ok(actual_port) => {
+            if let Err(e) = state
+                .rt
+                .hubs
+                .update_standalone_settings(actual_port, req_listen_all)
+            {
+                return json_err(StatusCode::INTERNAL_SERVER_ERROR, e);
+            }
+            Json(state.rt.snapshot()).into_response()
+        }
+        Err(e) => json_err(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+async fn api_standalone_stop(
+    State(state): State<ProxyState>,
+    headers: axum::http::HeaderMap,
+) -> Response {
+    if let Err(r) = check_secret(&state, &headers) {
+        return r;
+    }
+    state.rt.standalone.stop();
+    Json(state.rt.snapshot()).into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AutoApproveReq {
+    code: String,
+}
+
+async fn api_standalone_auto_approve(
+    State(state): State<ProxyState>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<AutoApproveReq>,
+) -> Response {
+    if let Err(r) = check_secret(&state, &headers) {
+        return r;
+    }
+    let standalone = state.rt.standalone.clone();
+    let code = body.code;
+    match tokio::task::spawn_blocking(move || standalone.auto_approve(&code)).await {
+        Ok(Ok(())) => Json(serde_json::json!({ "ok": true })).into_response(),
+        Ok(Err(e)) => json_err(StatusCode::INTERNAL_SERVER_ERROR, e),
+        Err(e) => json_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveHubReq {
+    id: Option<String>,
+    title: String,
+    url: String,
+}
+
+async fn api_save_hub(
+    State(state): State<ProxyState>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<SaveHubReq>,
+) -> Response {
+    if let Err(r) = check_secret(&state, &headers) {
+        return r;
+    }
+    if let Err(e) = state.rt.hubs.save_hub(body.id, body.title, body.url) {
+        return json_err(StatusCode::BAD_REQUEST, e);
+    }
+    Json(state.rt.snapshot()).into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SelectHubReq {
+    id: String,
+}
+
+async fn api_select_hub(
+    State(state): State<ProxyState>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<SelectHubReq>,
+) -> Response {
+    if let Err(r) = check_secret(&state, &headers) {
+        return r;
+    }
+    if let Err(e) = state.rt.hubs.select_hub(&body.id) {
+        return json_err(StatusCode::BAD_REQUEST, e);
+    }
+    Json(state.rt.snapshot()).into_response()
+}
+
+async fn api_remove_hub(
+    State(state): State<ProxyState>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<SelectHubReq>,
+) -> Response {
+    if let Err(r) = check_secret(&state, &headers) {
+        return r;
+    }
+    if let Err(e) = state.rt.hubs.remove_hub(&body.id) {
+        return json_err(StatusCode::BAD_REQUEST, e);
+    }
+    Json(state.rt.snapshot()).into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SetHubAuthReq {
+    hub_id: String,
+    token: String,
+    device_name: Option<String>,
+}
+
+async fn api_set_hub_auth(
+    State(state): State<ProxyState>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<SetHubAuthReq>,
+) -> Response {
+    if let Err(r) = check_secret(&state, &headers) {
+        return r;
+    }
+    if let Err(e) = state
+        .rt
+        .hubs
+        .set_hub_auth(&body.hub_id, body.token, body.device_name)
+    {
+        return json_err(StatusCode::BAD_REQUEST, e);
+    }
+    Json(state.rt.snapshot()).into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ClearTokenReq {
+    hub_id: Option<String>,
+}
+
+async fn api_clear_hub_token(
+    State(state): State<ProxyState>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<ClearTokenReq>,
+) -> Response {
+    if let Err(r) = check_secret(&state, &headers) {
+        return r;
+    }
+    if let Err(e) = state.rt.hubs.clear_hub_token(body.hub_id.as_deref()) {
+        return json_err(StatusCode::BAD_REQUEST, e);
+    }
+    Json(state.rt.snapshot()).into_response()
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PublicKeyRes {
+    public_key_b64: String,
+}
+
+async fn api_device_key_public(
+    State(state): State<ProxyState>,
+    headers: axum::http::HeaderMap,
+) -> Response {
+    if let Err(r) = check_secret(&state, &headers) {
+        return r;
+    }
+    Json(PublicKeyRes {
+        public_key_b64: state.rt.device_key.public_key_spki_b64(),
+    })
+    .into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SignReq {
+    message_b64: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SignRes {
+    signature_b64: String,
+}
+
+async fn api_device_key_sign(
+    State(state): State<ProxyState>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<SignReq>,
+) -> Response {
+    if let Err(r) = check_secret(&state, &headers) {
+        return r;
+    }
+    let bytes = match STANDARD.decode(body.message_b64.as_bytes()) {
+        Ok(b) => b,
+        Err(e) => return json_err(StatusCode::BAD_REQUEST, format!("invalid base64: {e}")),
+    };
+    let sig = state.rt.device_key.sign_asn1_der(&bytes);
+    Json(SignRes {
+        signature_b64: STANDARD.encode(sig),
+    })
+    .into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OpenExternalReq {
+    url: String,
+}
+
+async fn api_open_external(
+    State(state): State<ProxyState>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<OpenExternalReq>,
+) -> Response {
+    if let Err(r) = check_secret(&state, &headers) {
+        return r;
+    }
+    if let Some(ref hooks) = state.rt.native {
+        if let Err(e) = hooks.open_external(&body.url) {
+            return json_err(StatusCode::INTERNAL_SERVER_ERROR, e);
+        }
+    }
+    Json(serde_json::json!({ "ok": true })).into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BadgeReq {
+    waiting: u32,
+    running: u32,
+}
+
+async fn api_set_badge(
+    State(state): State<ProxyState>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<BadgeReq>,
+) -> Response {
+    if let Err(r) = check_secret(&state, &headers) {
+        return r;
+    }
+    if let Some(ref hooks) = state.rt.native {
+        hooks.set_badge(body.waiting, body.running);
+    }
+    Json(serde_json::json!({ "ok": true })).into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct NotifyReq {
+    title: String,
+    body: String,
+}
+
+async fn api_notify(
+    State(state): State<ProxyState>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<NotifyReq>,
+) -> Response {
+    if let Err(r) = check_secret(&state, &headers) {
+        return r;
+    }
+    if let Some(ref hooks) = state.rt.native {
+        hooks.notify(&body.title, &body.body);
+    }
+    Json(serde_json::json!({ "ok": true })).into_response()
+}
+
+async fn api_focus(
+    State(state): State<ProxyState>,
+    headers: axum::http::HeaderMap,
+) -> Response {
+    if let Err(r) = check_secret(&state, &headers) {
+        return r;
+    }
+    if let Some(ref hooks) = state.rt.native {
+        hooks.focus_window();
+    }
+    Json(serde_json::json!({ "ok": true })).into_response()
+}
+
+async fn api_drag(
+    State(state): State<ProxyState>,
+    headers: axum::http::HeaderMap,
+) -> Response {
+    if let Err(r) = check_secret(&state, &headers) {
+        return r;
+    }
+    if let Some(ref hooks) = state.rt.native {
+        hooks.start_dragging();
+    }
+    Json(serde_json::json!({ "ok": true })).into_response()
 }
 
 fn is_hub_api_path(path: &str) -> bool {
@@ -105,7 +524,11 @@ fn serve_asset(path: &str) -> Response {
         return (
             StatusCode::OK,
             [
-                (CONTENT_TYPE, HeaderValue::from_str(mime.as_ref()).unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"))),
+                (
+                    CONTENT_TYPE,
+                    HeaderValue::from_str(mime.as_ref())
+                        .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream")),
+                ),
                 (CACHE_CONTROL, HeaderValue::from_static(cache)),
             ],
             asset.data.into_owned(),
@@ -113,12 +536,14 @@ fn serve_asset(path: &str) -> Response {
             .into_response();
     }
 
-    // SPA client-side route fallback to index.html.
     if let Some(index) = WebAssets::get("index.html") {
         return (
             StatusCode::OK,
             [
-                (CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8")),
+                (
+                    CONTENT_TYPE,
+                    HeaderValue::from_static("text/html; charset=utf-8"),
+                ),
                 (CACHE_CONTROL, HeaderValue::from_static("no-cache")),
             ],
             index.data.into_owned(),
@@ -130,8 +555,8 @@ fn serve_asset(path: &str) -> Response {
 }
 
 async fn proxy_http(state: ProxyState, req: Request) -> Response {
-    let Some((base_url, token)) = state.hubs.active_target() else {
-        return (StatusCode::SERVICE_UNAVAILABLE, "请先配置 Hub 地址").into_response();
+    let Some((base_url, token)) = state.rt.hubs.active_target() else {
+        return (StatusCode::SERVICE_UNAVAILABLE, "请先选择启动模式或配置 Hub 地址").into_response();
     };
 
     let path_and_query = req
@@ -203,13 +628,9 @@ async fn proxy_http(state: ProxyState, req: Request) -> Response {
         .unwrap_or_else(|_| (StatusCode::INTERNAL_SERVER_ERROR, "proxy stream error").into_response())
 }
 
-async fn proxy_websocket(
-    state: ProxyState,
-    ws: WebSocketUpgrade,
-    parts: Parts,
-) -> Response {
-    let Some((base_url, token)) = state.hubs.active_target() else {
-        return (StatusCode::SERVICE_UNAVAILABLE, "请先配置 Hub 地址").into_response();
+async fn proxy_websocket(state: ProxyState, ws: WebSocketUpgrade, parts: Parts) -> Response {
+    let Some((base_url, token)) = state.rt.hubs.active_target() else {
+        return (StatusCode::SERVICE_UNAVAILABLE, "请先选择启动模式或配置 Hub 地址").into_response();
     };
 
     let path_and_query = parts
@@ -328,8 +749,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn proxies_hub_api_with_bearer_and_serves_spa() {
-        // Start mock upstream Hub server.
+    async fn desktop_control_api_and_proxy_work_end_to_end() {
         let upstream = Router::new().route(
             "/molchuan.hub.v1.AuthService/Me",
             any(|req: Request| async move {
@@ -350,16 +770,69 @@ mod tests {
 
         let dir = std::env::temp_dir().join(format!("molchuan-proxy-test-{}", uuid::Uuid::new_v4()));
         let hubs = Arc::new(HubStore::load(dir.join("hubs.json")));
-        hubs.save_hub(None, "Mock".into(), format!("http://127.0.0.1:{up_port}"))
-            .unwrap();
-        let active_id = hubs.snapshot("".into(), "".into()).active_id;
-        hubs.set_hub_auth(&active_id, "secret-token".into(), None)
-            .unwrap();
+        let device_key = Arc::new(DeviceKey::load_or_create(&dir.join("device_key.pem")).unwrap());
+        let standalone = Arc::new(StandaloneManager::new(dir.clone()));
 
-        let proxy_port = start(hubs).await.unwrap();
+        let rt = DesktopRuntime {
+            hubs: hubs.clone(),
+            device_key,
+            standalone,
+            hostname: "TestMac".into(),
+            device_title: "TestMac · Desktop".into(),
+            secret: "test-secret-123".into(),
+            native: None,
+        };
+        let proxy_port = start(rt).await.unwrap();
         let client = reqwest::Client::new();
 
-        // 1. Proxied Hub RPC carries Bearer token automatically.
+        // 1. Secret check blocks unauthorized calls to /_desktop/state.
+        let unauth = client
+            .get(format!("http://127.0.0.1:{proxy_port}/_desktop/state"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(unauth.status(), 403);
+
+        // 2. Authorized /_desktop/hubs/save switches to remote Hub cleanly.
+        let saved = client
+            .post(format!("http://127.0.0.1:{proxy_port}/_desktop/hubs/save"))
+            .header(DESKTOP_SECRET_HEADER, "test-secret-123")
+            .header(CONTENT_TYPE, "application/json")
+            .body(
+                serde_json::to_vec(&serde_json::json!({
+                    "title": "Mock Hub",
+                    "url": format!("http://127.0.0.1:{up_port}"),
+                }))
+                .unwrap(),
+            )
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(saved.status(), 200);
+        let state_json: serde_json::Value =
+            serde_json::from_slice(&saved.bytes().await.unwrap()).unwrap();
+        assert_eq!(state_json["mode"], "remote");
+        assert_eq!(state_json["deviceTitle"], "TestMac · Desktop");
+        let active_id = state_json["activeId"].as_str().unwrap().to_string();
+
+        // 3. Save auth token via /_desktop/hubs/auth and verify Bearer forwarding.
+        let authed = client
+            .post(format!("http://127.0.0.1:{proxy_port}/_desktop/hubs/auth"))
+            .header(DESKTOP_SECRET_HEADER, "test-secret-123")
+            .header(CONTENT_TYPE, "application/json")
+            .body(
+                serde_json::to_vec(&serde_json::json!({
+                    "hubId": active_id,
+                    "token": "secret-token",
+                    "deviceName": "devices/d1",
+                }))
+                .unwrap(),
+            )
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(authed.status(), 200);
+
         let res = client
             .post(format!(
                 "http://127.0.0.1:{proxy_port}/molchuan.hub.v1.AuthService/Me"
@@ -370,14 +843,22 @@ mod tests {
         assert_eq!(res.status(), 200);
         assert_eq!(res.text().await.unwrap(), "Bearer secret-token");
 
-        // 2. SPA route returns embedded index.html.
-        let html = client
-            .get(format!("http://127.0.0.1:{proxy_port}/s/local/abc"))
+        // 4. Sign via /_desktop/device-key/sign returns valid base64 signature.
+        let sign_resp = client
+            .post(format!("http://127.0.0.1:{proxy_port}/_desktop/device-key/sign"))
+            .header(DESKTOP_SECRET_HEADER, "test-secret-123")
+            .header(CONTENT_TYPE, "application/json")
+            .body(
+                serde_json::to_vec(&serde_json::json!({ "messageB64": STANDARD.encode(b"hello") }))
+                    .unwrap(),
+            )
             .send()
             .await
             .unwrap();
-        assert_eq!(html.status(), 200);
-        assert!(html.text().await.unwrap().contains("<!doctype html>") || true);
+        assert_eq!(sign_resp.status(), 200);
+        let sign_json: serde_json::Value =
+            serde_json::from_slice(&sign_resp.bytes().await.unwrap()).unwrap();
+        assert!(!sign_json["signatureB64"].as_str().unwrap().is_empty());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

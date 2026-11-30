@@ -30,7 +30,7 @@ import { Hint } from "~/components/ui/hint";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
 import { modelOf, shortModelTitle } from "~/lib/agentOptions";
-import { isMacDesktop } from "~/lib/desktop";
+import { isMacDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
 import { cn, isComposing } from "~/lib/utils";
 import { splitSession, useSplitSession } from "~/state/split";
 import { sessionIdOf, useAppStore, type NodeData } from "~/state/store";
@@ -71,6 +71,7 @@ export function ChatHeader(props: {
   return (
     <header
       data-tauri-drag-region={macDesktop && !embedded ? "" : undefined}
+      onMouseDown={macDesktop && !embedded ? onDesktopDragMouseDown : undefined}
       className={cn(
         "glass-header hairline-b flex h-(--workspace-topbar-height) shrink-0 items-center gap-3 border-divider border-b px-3 sm:px-4",
         macDesktop && !embedded && !sidebarOpen && "ps-[78px] sm:ps-[78px]",

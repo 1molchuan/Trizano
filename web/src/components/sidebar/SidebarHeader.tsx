@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 
 import { Hint } from "~/components/ui/hint";
 import { SidebarHeader as SidebarHeaderSlot, SidebarTrigger } from "~/components/ui/sidebar";
-import { isMacDesktop } from "~/lib/desktop";
+import { isMacDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
 import { cn } from "~/lib/utils";
 
 export function SidebarHeader() {
@@ -10,6 +10,7 @@ export function SidebarHeader() {
   return (
     <SidebarHeaderSlot
       data-tauri-drag-region={macDesktop ? "" : undefined}
+      onMouseDown={macDesktop ? onDesktopDragMouseDown : undefined}
       className={cn(
         "h-(--workspace-topbar-height) shrink-0 flex-row items-center justify-between gap-2 px-3 py-0",
         macDesktop && "ps-[78px]",
