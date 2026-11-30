@@ -44,7 +44,7 @@ func waitIdle(t *testing.T, m *Manager, name string) *nodev1.GetSessionViewRespo
 		if err != nil {
 			t.Fatal(err)
 		}
-		v, err := s.View(context.Background())
+		v, err := s.View(context.Background(), 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -105,7 +105,7 @@ func TestWatchCoalescesAndWakesParentWhenIdle(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		ps, _ := m.Get(parent.Name)
-		view, _ := ps.View(ctx)
+		view, _ := ps.View(ctx, 0)
 		for _, it := range view.Items {
 			if u := it.GetUser(); u != nil && len(u.WatchCallbacks) == 2 {
 				if u.WatchCallbacks[0].Title != "Audit auth" || u.WatchCallbacks[1].Title != "Audit db" {
@@ -209,7 +209,7 @@ func TestHandoffLazyInjectionAndCleanTimeline(t *testing.T) {
 	if !strings.Contains(secondSent, "<handoff_context>") || !strings.Contains(secondSent, "continue from here") {
 		t.Fatalf("normal message missing handoff context: %q", secondSent)
 	}
-	view, _ := ds.View(ctx)
+	view, _ := ds.View(ctx, 0)
 	for _, it := range view.Items {
 		if u := it.GetUser(); u != nil && strings.Contains(u.Text, "<handoff_context>") {
 			t.Fatalf("UI user item leaked raw handoff context: %q", u.Text)
@@ -254,7 +254,7 @@ func TestWatchRearmsStaleNeedsInputWhenChildResumes(t *testing.T) {
 	cs, _ := m.Get(child.Name)
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		v, _ := cs.View(ctx)
+		v, _ := cs.View(ctx, 0)
 		if v.Session.Attention {
 			break
 		}
@@ -270,7 +270,7 @@ func TestWatchRearmsStaleNeedsInputWhenChildResumes(t *testing.T) {
 	waitIdle(t, m, parent.Name)
 	time.Sleep(80 * time.Millisecond)
 	ps, _ := m.Get(parent.Name)
-	pView, _ := ps.View(ctx)
+	pView, _ := ps.View(ctx, 0)
 	for _, it := range pView.Items {
 		if u := it.GetUser(); u != nil && len(u.WatchCallbacks) > 0 {
 			t.Fatalf("parent received stale needs_input callback after child resumed: %+v", u.WatchCallbacks)
@@ -282,7 +282,7 @@ func TestWatchRearmsStaleNeedsInputWhenChildResumes(t *testing.T) {
 	waitIdle(t, m, child.Name)
 	deadline = time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		v, _ := ps.View(ctx)
+		v, _ := ps.View(ctx, 0)
 		for _, it := range v.Items {
 			if u := it.GetUser(); u != nil && len(u.WatchCallbacks) == 1 {
 				if u.WatchCallbacks[0].Outcome != nodev1.WatchOutcome_WATCH_OUTCOME_COMPLETED {
@@ -319,7 +319,7 @@ func TestSessionAnswerStalePromptCancelsAndReturnsFailedPrecondition(t *testing.
 	s, _ := m.Get(created.Name)
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		v, _ := s.View(ctx)
+		v, _ := s.View(ctx, 0)
 		if v.Session.Attention {
 			break
 		}
@@ -334,7 +334,7 @@ func TestSessionAnswerStalePromptCancelsAndReturnsFailedPrecondition(t *testing.
 	if connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Fatalf("Answer err = %v (code %v), want CodeFailedPrecondition", err, connect.CodeOf(err))
 	}
-	v, _ := s.View(ctx)
+	v, _ := s.View(ctx, 0)
 	if v.Session.Attention {
 		t.Fatal("Attention remained true after stale prompt Answer")
 	}

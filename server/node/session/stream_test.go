@@ -1,6 +1,7 @@
 package session
 
 import (
+	"slices"
 	"testing"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
@@ -41,7 +42,7 @@ func TestStreamedTextGathers(t *testing.T) {
 	if got[0].Item != "a" || got[0].Text != "one two three" || got[1].Item != "b" || got[1].Text != "x" || got[1].Rev != got[0].Rev+1 {
 		t.Fatalf("deltas %v", got)
 	}
-	view, err := s.View(t.Context())
+	view, err := s.View(t.Context(), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +68,7 @@ func TestStreamedTextGathers(t *testing.T) {
 	if len(order) < 2 || order[len(order)-2] != "delta !" {
 		t.Errorf("events end %v", order)
 	}
-	view, err = s.View(t.Context())
+	view, err = s.View(t.Context(), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,5 +76,81 @@ func TestStreamedTextGathers(t *testing.T) {
 		if it.Id == "a" && it.GetText().Text != "one two three!" {
 			t.Errorf("item a %q", it.GetText().Text)
 		}
+	}
+}
+
+// A view of the last turns starts at the first item of the earliest of them
+// and leaves out the later steps of earlier turns.
+func TestViewLastTurns(t *testing.T) {
+	d := &fakeDriver{catalog: testCatalog()}
+	m := newManager(t, d)
+	s, _ := create(t, m, &nodev1.CreateSessionRequest{Text: "long"})
+	c := d.conn(0)
+	has := func(id string) func() bool {
+		return func() bool {
+			v, _ := s.View(t.Context(), 0)
+			return slices.ContainsFunc(v.Items, func(it *nodev1.Item) bool { return it.Id == id })
+		}
+	}
+	edit := func(id, parent, path, diff string) *nodev1.Item {
+		return &nodev1.Item{Id: id, ParentToolId: parent, Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{Name: "Edit", Detail: &nodev1.ToolCall_FileChanges{
+			FileChanges: &nodev1.FileChangesDetail{Changes: []*nodev1.FileChange{{Path: path, UnifiedDiff: diff}}},
+		}}}}
+	}
+	c.emit(
+		driver.Upsert{Item: &nodev1.Item{Id: "agent", Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{Name: "Agent"}}}},
+		driver.Upsert{Item: edit("edit", "", "a.go", "--- a/a.go\n+++ b/a.go\n@@ -1 +1,2 @@\n-x\n+y\n+z\n")},
+	)
+	eventually(t, "the tool calls", has("edit"))
+	if err := s.Interrupt(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, s, nodev1.SessionState_SESSION_STATE_IDLE)
+	for _, text := range []string{"two", "three"} {
+		if err := s.Send(t.Context(), text, nil); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, "turn "+text, func() bool {
+			v, _ := s.View(t.Context(), 0)
+			return v.Session.State == nodev1.SessionState_SESSION_STATE_IDLE &&
+				slices.ContainsFunc(v.Items, func(it *nodev1.Item) bool { return it.GetText().GetText() == "done: "+text })
+		})
+	}
+	c.emit(driver.Upsert{Item: edit("step", "agent", "b.go", "+q\n")})
+	eventually(t, "the subagent's step", has("step"))
+
+	full, err := s.View(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if turns := ExtractTurns(full.Items); len(turns) != 3 || full.EarlierTurns != 0 {
+		t.Fatalf("%d turns, %d earlier", len(turns), full.EarlierTurns)
+	}
+	tail, err := s.View(t.Context(), 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tail.EarlierTurns != 1 {
+		t.Errorf("earlier turns %d", tail.EarlierTurns)
+	}
+	if ch := tail.EarlierChanges; !slices.Equal(ch.GetPaths(), []string{"a.go", "b.go"}) || ch.GetAdditions() != 3 || ch.GetDeletions() != 1 {
+		t.Errorf("earlier changes %v", ch)
+	}
+	second := slices.IndexFunc(full.Items, func(it *nodev1.Item) bool { return it.GetUser().GetText() == "two" })
+	var want []string
+	for _, it := range full.Items[second:] {
+		if it.Id != "step" {
+			want = append(want, it.Id)
+		}
+	}
+	var got []string
+	for _, it := range tail.Items {
+		got = append(got, it.Id)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("items %v, want %v", got, want)
+	}
+	if all, _ := s.View(t.Context(), 5); all.EarlierTurns != 0 || len(all.Items) != len(full.Items) {
+		t.Errorf("five of three turns: %d earlier, %d items", all.EarlierTurns, len(all.Items))
 	}
 }

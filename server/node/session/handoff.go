@@ -32,6 +32,19 @@ type TurnRecord struct {
 	Activities    []string
 }
 
+// turnOf is the turn an item counts toward when turns are numbered: its own,
+// or the item alone when it has none. Steps of subagents and notices outside
+// any turn count toward none.
+func turnOf(it *nodev1.Item) (string, bool) {
+	switch {
+	case it.ParentToolId != "", it.Turn == "" && it.GetNotice() != nil:
+		return "", false
+	case it.Turn == "":
+		return it.Id, true
+	}
+	return it.Turn, true
+}
+
 // ExtractTurns groups timeline items into chronological 1-based turns.
 func ExtractTurns(items []*nodev1.Item) []TurnRecord {
 	var turns []TurnRecord
@@ -46,15 +59,9 @@ func ExtractTurns(items []*nodev1.Item) []TurnRecord {
 		return &turns[idx]
 	}
 	for _, it := range items {
-		if it.ParentToolId != "" {
+		tid, ok := turnOf(it)
+		if !ok {
 			continue
-		}
-		if it.Turn == "" && it.GetNotice() != nil {
-			continue
-		}
-		tid := it.Turn
-		if tid == "" {
-			tid = it.Id
 		}
 		t := ensure(tid)
 		switch b := it.Body.(type) {

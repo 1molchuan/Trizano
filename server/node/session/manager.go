@@ -798,7 +798,7 @@ func (m *Manager) BuildHandoffContext(ctx context.Context, req *nodev1.BuildHand
 	if err != nil {
 		return nil, err
 	}
-	view, err := s.View(ctx)
+	view, err := s.View(ctx, 0)
 	if err != nil {
 		return nil, err
 	}

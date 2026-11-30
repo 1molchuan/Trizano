@@ -187,19 +187,71 @@ func (s *Session) snapshot() *nodev1.Session {
 }
 
 // View returns the session and its whole timeline at one revision.
-func (s *Session) View(ctx context.Context) (*nodev1.GetSessionViewResponse, error) {
+// View is the session's timeline: all of it, or with lastTurns > 0 the last
+// that many turns, from the first item of the earliest on, without the
+// items of earlier turns that came later (their subagents' steps).
+func (s *Session) View(ctx context.Context, lastTurns int) (*nodev1.GetSessionViewResponse, error) {
 	var view *nodev1.GetSessionViewResponse
 	err := s.do(ctx, func() error {
 		view = &nodev1.GetSessionViewResponse{
 			Session:  proto.Clone(s.data).(*nodev1.Session),
 			Commands: cloneCommands(s.commands),
 		}
-		for _, it := range s.items {
-			view.Items = append(view.Items, proto.Clone(it).(*nodev1.Item))
+		// The view leaves out the items of earlier turns: those before the
+		// first of the last turns, and their subagents' later steps.
+		items, earlier, left := s.items, map[string]bool{}, []*nodev1.Item(nil)
+		if lastTurns > 0 {
+			var turns []string
+			first := map[string]int{}
+			for i, it := range s.items {
+				if t, ok := turnOf(it); ok {
+					if _, seen := first[t]; !seen {
+						first[t] = i
+						turns = append(turns, t)
+					}
+				}
+			}
+			if cut := len(turns) - lastTurns; cut > 0 {
+				for _, t := range turns[:cut] {
+					earlier[t] = true
+				}
+				left = slices.Clone(s.items[:first[turns[cut]]])
+				items = s.items[first[turns[cut]]:]
+				view.EarlierTurns = int32(cut)
+			}
+		}
+		for _, it := range items {
+			if earlier[it.Turn] {
+				left = append(left, it)
+			} else {
+				view.Items = append(view.Items, proto.Clone(it).(*nodev1.Item))
+			}
+		}
+		if view.EarlierTurns > 0 {
+			view.EarlierChanges = changeTotals(left)
 		}
 		return nil
 	})
 	return view, err
+}
+
+// changeTotals sums the file changes of the items' tool calls.
+func changeTotals(items []*nodev1.Item) *nodev1.FileChangeTotals {
+	t := &nodev1.FileChangeTotals{}
+	for _, it := range items {
+		for _, c := range it.GetTool().GetFileChanges().GetChanges() {
+			t.Paths = append(slices.DeleteFunc(t.Paths, func(p string) bool { return p == c.Path }), c.Path)
+			for line := range strings.SplitSeq(c.UnifiedDiff, "\n") {
+				switch {
+				case strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++"):
+					t.Additions++
+				case strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---"):
+					t.Deletions++
+				}
+			}
+		}
+	}
+	return t
 }
 
 func (s *Session) Send(ctx context.Context, text string, attachmentIDs []string) error {

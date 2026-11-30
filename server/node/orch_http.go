@@ -81,7 +81,7 @@ func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, 
 		if err != nil {
 			return nil, err
 		}
-		parentView, err := parentSess.View(ctx)
+		parentView, err := parentSess.View(ctx, 0)
 		if err != nil {
 			return nil, err
 		}
@@ -409,7 +409,7 @@ func firstLineOf(text string) string {
 func waitSessionIdle(ctx context.Context, s *session.Session, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	for {
-		view, err := s.View(ctx)
+		view, err := s.View(ctx, 0)
 		if err != nil {
 			return err
 		}

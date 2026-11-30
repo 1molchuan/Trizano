@@ -29,7 +29,7 @@ func (s sessionService) GetSessionView(ctx context.Context, req *nodev1.GetSessi
 	if err != nil {
 		return nil, err
 	}
-	return sess.View(ctx)
+	return sess.View(ctx, int(req.LastTurns))
 }
 
 func (s sessionService) SendMessage(ctx context.Context, req *nodev1.SendMessageRequest) (*nodev1.SendMessageResponse, error) {

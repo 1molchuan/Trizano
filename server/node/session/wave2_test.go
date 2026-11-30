@@ -260,7 +260,7 @@ func TestForkAndRewind(t *testing.T) {
 		t.Fatalf("fork metadata = %+v", forked)
 	}
 	fSess, _ := mgr.Get(forked.Name)
-	fView, err := fSess.View(t.Context())
+	fView, err := fSess.View(t.Context(), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +282,7 @@ func TestForkAndRewind(t *testing.T) {
 	if rb != 1 {
 		t.Fatalf("native rollback calls = %d, want 1", rb)
 	}
-	view, err := sess.View(t.Context())
+	view, err := sess.View(t.Context(), 0)
 	if err != nil {
 		t.Fatal(err)
 	}

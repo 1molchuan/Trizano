@@ -236,17 +236,17 @@ func TestCommands(t *testing.T) {
 	d := &fakeDriver{catalog: testCatalog()}
 	m, p := startManager(t, openStore(t), d)
 	s, data := create(t, m, &nodev1.CreateSessionRequest{Text: "long"})
-	view, err := s.View(t.Context())
+	view, err := s.View(t.Context(), 0)
 	if err != nil || len(view.Commands) != 0 {
 		t.Errorf("commands before the agent told them %v, %v", view.GetCommands(), err)
 	}
 	list := []*nodev1.SlashCommand{{Name: "compact", ArgumentHint: "<instructions>"}, {Name: "review"}}
 	d.conn(0).emit(driver.Commands{List: list})
 	eventually(t, "the commands", func() bool {
-		view, _ := s.View(t.Context())
+		view, _ := s.View(t.Context(), 0)
 		return len(view.Commands) == 2
 	})
-	view, _ = s.View(t.Context())
+	view, _ = s.View(t.Context(), 0)
 	if !proto.Equal(view.Commands[0], list[0]) {
 		t.Errorf("view commands %v", view.Commands)
 	}

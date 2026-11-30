@@ -228,6 +228,10 @@ message CreateSessionResponse {
 
 message GetSessionViewRequest {
   string name = 1;
+  // Only the last this many turns: their items from the first on, without
+  // those of earlier turns. All of the timeline when 0. Turns are counted as
+  // RewindSession and ForkSession number them.
+  int32 last_turns = 2;
 }
 
 message GetSessionViewResponse {
@@ -237,6 +241,21 @@ message GetSessionViewResponse {
   // The conversation's slash commands; empty until its agent told them,
   // clients then offer Agent.commands.
   repeated SlashCommand commands = 3;
+  // How many turns before the items last_turns left out; the first turn of
+  // the items is turn earlier_turns + 1.
+  int32 earlier_turns = 4;
+  // The file changes of the items left out, summed, so totals over the
+  // session need not load them.
+  FileChangeTotals earlier_changes = 5;
+}
+
+// FileChangeTotals sums the file changes of tool calls.
+message FileChangeTotals {
+  // The files changed, each once, in the order they last changed.
+  repeated string paths = 1;
+  // Lines added and deleted, as the changes' unified diffs count them.
+  int32 additions = 2;
+  int32 deletions = 3;
 }
 
 message SendMessageRequest {

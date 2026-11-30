@@ -464,7 +464,7 @@ func TestTurnEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitState(t, s, nodev1.SessionState_SESSION_STATE_IDLE)
-	view, err := s.View(t.Context())
+	view, err := s.View(t.Context(), 0)
 	if err != nil {
 		t.Fatal(err)
 	}

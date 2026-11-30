@@ -110,7 +110,7 @@ func TestCrossTurnPromptIDCollision(t *testing.T) {
 	// Turn 1: emit perm-1, answer it, and complete Turn 1.
 	c.events <- driver.Upsert{Item: makePrompt("Turn 1 command")}
 	waitPromptCond(t, func() bool {
-		v, err := s.View(ctx)
+		v, err := s.View(ctx, 0)
 		return err == nil && v.Session.Attention
 	})
 	if err := s.Answer(ctx, "perm-1", "allow", "", nil); err != nil {
@@ -118,7 +118,7 @@ func TestCrossTurnPromptIDCollision(t *testing.T) {
 	}
 	c.events <- driver.TurnEnded{}
 	waitPromptCond(t, func() bool {
-		v, err := s.View(ctx)
+		v, err := s.View(ctx, 0)
 		return err == nil && v.Session.State == nodev1.SessionState_SESSION_STATE_IDLE
 	})
 
@@ -128,11 +128,11 @@ func TestCrossTurnPromptIDCollision(t *testing.T) {
 	}
 	c.events <- driver.Upsert{Item: makePrompt("Turn 2 delegate command")}
 	waitPromptCond(t, func() bool {
-		v, err := s.View(ctx)
+		v, err := s.View(ctx, 0)
 		return err == nil && v.Session.Attention
 	})
 
-	view, err := s.View(ctx)
+	view, err := s.View(ctx, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +179,7 @@ func TestCrossTurnPromptIDCollision(t *testing.T) {
 	if len(gotIDs) != 2 || gotIDs[0] != "perm-1" || gotIDs[1] != "perm-1" {
 		t.Fatalf("driver received answered IDs %v, want [perm-1 perm-1]", gotIDs)
 	}
-	view, err = s.View(ctx)
+	view, err = s.View(ctx, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func TestBackgroundSubagentCrossTurnUpdateInPlace(t *testing.T) {
 	}}
 	c.events <- driver.TurnEnded{}
 	waitPromptCond(t, func() bool {
-		v, err := s.View(ctx)
+		v, err := s.View(ctx, 0)
 		return err == nil && v.Session.State == nodev1.SessionState_SESSION_STATE_IDLE
 	})
 
@@ -272,7 +272,7 @@ func TestBackgroundSubagentCrossTurnUpdateInPlace(t *testing.T) {
 	}}
 
 	waitPromptCond(t, func() bool {
-		v, err := s.View(ctx)
+		v, err := s.View(ctx, 0)
 		if err != nil {
 			return false
 		}
@@ -284,7 +284,7 @@ func TestBackgroundSubagentCrossTurnUpdateInPlace(t *testing.T) {
 		return false
 	})
 
-	view, err := s.View(ctx)
+	view, err := s.View(ctx, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
