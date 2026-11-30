@@ -166,11 +166,11 @@ func permissionPrompt(requestID string, req *controlRequest) *nodev1.Item {
 		prompt.Body = d + "\n\n" + prompt.Body
 	}
 	prompt.Options = []*nodev1.PromptOption{
-		{Id: optionAllow, Label: "允许", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE},
+		{Id: optionAllow, Label: "仅允许本次", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE},
 	}
 	if hasSuggestions(req.Suggestions) {
 		prompt.Options = append(prompt.Options, &nodev1.PromptOption{
-			Id: optionAllowAlways, Label: "本会话内总是允许", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ALWAYS,
+			Id: optionAllowAlways, Label: sessionAllowLabel(req.Suggestions), Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ALWAYS,
 		})
 	}
 	prompt.Options = append(prompt.Options, &nodev1.PromptOption{
@@ -244,6 +244,59 @@ func promptItem(requestID string, p *nodev1.Prompt) *nodev1.Item {
 func hasSuggestions(raw json.RawMessage) bool {
 	var list []json.RawMessage
 	return json.Unmarshal(raw, &list) == nil && len(list) > 0
+}
+
+// sessionAllowLabel describes what Claude's permission_suggestions will allow
+// for the remainder of the session so the user sees the command/tool scope.
+func sessionAllowLabel(raw json.RawMessage) string {
+	var suggestions []struct {
+		Type  string `json:"type"`
+		Mode  string `json:"mode"`
+		Rules []struct {
+			ToolName    string `json:"toolName"`
+			RuleContent string `json:"ruleContent"`
+		} `json:"rules"`
+		Directories []string `json:"directories"`
+	}
+	if json.Unmarshal(raw, &suggestions) != nil || len(suggestions) == 0 {
+		return "本会话内总是允许"
+	}
+	for _, s := range suggestions {
+		switch s.Type {
+		case "addRules":
+			if len(s.Rules) == 0 {
+				continue
+			}
+			r := s.Rules[0]
+			content := strings.TrimSpace(r.RuleContent)
+			if r.ToolName == "Bash" && content != "" {
+				return "本会话内允许同类命令（" + truncateRunes(content, 36) + "）"
+			}
+			if r.ToolName != "" && content != "" {
+				return "本会话内总是允许 " + r.ToolName + "（" + truncateRunes(content, 32) + "）"
+			}
+			if r.ToolName != "" {
+				return "本会话内总是允许 " + r.ToolName
+			}
+		case "setMode":
+			if s.Mode == "acceptEdits" {
+				return "本会话内自动接受编辑"
+			}
+		case "addDirectories":
+			if len(s.Directories) > 0 {
+				return "本会话内允许访问该目录"
+			}
+		}
+	}
+	return "本会话内总是允许"
+}
+
+func truncateRunes(s string, max int) string {
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max-1]) + "…"
 }
 
 func firstNonEmpty(values ...string) string {

@@ -207,6 +207,9 @@ func TestTurn(t *testing.T) {
 	if ids := optionIDs(prompt); len(ids) != 3 || ids[1] != optionAllowAlways {
 		t.Fatalf("options %v", ids)
 	}
+	if prompt.Options[0].Label != "仅允许本次" || !strings.Contains(prompt.Options[1].Label, "ls") {
+		t.Fatalf("option labels %v", prompt.Options)
+	}
 
 	done := upsert().GetTool()
 	if done.Status != nodev1.ToolStatus_TOOL_STATUS_COMPLETED || done.Output != "file.txt" {

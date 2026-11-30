@@ -6,8 +6,10 @@ import { useState } from "react";
 import { PromptOptionKind, PromptState, type Item, type Prompt, type PromptOption } from "@molchuan/proto/node/v1/item";
 
 import { Markdown } from "~/components/Markdown";
+import { partitionApprovalOptions } from "~/components/session/composer/PendingPromptPanel";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
+import { cn } from "~/lib/utils";
 
 import { AnsweredRow } from "./AnsweredRow";
 import { useTimelineCtx } from "./context";
@@ -26,9 +28,7 @@ export function ApprovalRow({ item, prompt }: { item: Item; prompt: Prompt }) {
     setChosen(o.id);
     if (!(await onAnswer(item, o.id))) setChosen(undefined);
   };
-  const deny = prompt.options.find((o) => o.kind === PromptOptionKind.DENY);
-  const allow = prompt.options.find((o) => o.kind === PromptOptionKind.ALLOW_ONCE) ?? prompt.options.find((o) => o !== deny);
-  const more = prompt.options.filter((o) => o !== deny && o !== allow);
+  const { deny, allowOnce, allowAlways, more } = partitionApprovalOptions(prompt.options);
   return (
     <div role="group" aria-label={prompt.title} className="px-0.5 py-0.5">
       <WorkLine
@@ -56,9 +56,20 @@ export function ApprovalRow({ item, prompt }: { item: Item; prompt: Prompt }) {
               {deny.label}
             </Button>
           )}
-          {allow && (
-            <Button size="xs" onClick={() => void answer(allow)}>
-              {allow.label}
+          {allowAlways && (
+            <Button
+              variant="outline"
+              size="xs"
+              title={allowAlways.label}
+              className="max-w-64 truncate"
+              onClick={() => void answer(allowAlways)}
+            >
+              {allowAlways.label}
+            </Button>
+          )}
+          {allowOnce && (
+            <Button size="xs" onClick={() => void answer(allowOnce)}>
+              {allowOnce.label}
             </Button>
           )}
           {more.length > 0 && (
@@ -69,7 +80,11 @@ export function ApprovalRow({ item, prompt }: { item: Item; prompt: Prompt }) {
               </MenuTrigger>
               <MenuPopup align="start">
                 {more.map((o) => (
-                  <MenuItem key={o.id} onClick={() => void answer(o)}>
+                  <MenuItem
+                    key={o.id}
+                    className={cn(o.kind === PromptOptionKind.DENY && "text-destructive")}
+                    onClick={() => void answer(o)}
+                  >
                     {o.label}
                   </MenuItem>
                 ))}

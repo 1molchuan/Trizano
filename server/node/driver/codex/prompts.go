@@ -159,7 +159,7 @@ func (c *conn) changedPaths(itemID string) string {
 // decisionOptions are the plain decisions of an approval. Codex offers
 // accept, acceptForSession and decline when it does not list its own.
 var decisionOptions = map[string]*nodev1.PromptOption{
-	"accept":           {Id: "accept", Label: "允许", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE},
+	"accept":           {Id: "accept", Label: "仅允许本次", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE},
 	"acceptForSession": {Id: "acceptForSession", Label: "本会话内总是允许", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ALWAYS},
 	"decline":          {Id: "decline", Label: "拒绝", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_DENY},
 	"cancel":           {Id: "cancel", Label: "拒绝并停止", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_DENY},
@@ -199,6 +199,18 @@ func decisionOption(raw json.RawMessage) *nodev1.PromptOption {
 	var compact bytes.Buffer
 	json.Compact(&compact, raw)
 	o := &nodev1.PromptOption{Id: compact.String(), Label: "总是允许这类命令", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ALWAYS}
+	var execPolicy struct {
+		Amendment *struct {
+			Prefix []string `json:"execpolicy_amendment"`
+		} `json:"acceptWithExecpolicyAmendment"`
+	}
+	if json.Unmarshal(raw, &execPolicy) == nil && execPolicy.Amendment != nil && len(execPolicy.Amendment.Prefix) > 0 {
+		prefix := strings.Join(execPolicy.Amendment.Prefix, " ")
+		if r := []rune(prefix); len(r) > 36 {
+			prefix = string(r[:35]) + "…"
+		}
+		o.Label = "总是允许同类命令（" + prefix + " …）"
+	}
 	var network struct {
 		Amendment *struct {
 			Rule struct {

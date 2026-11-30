@@ -273,9 +273,9 @@ func TestDecisions(t *testing.T) {
 		kind      nodev1.PromptOptionKind
 	}
 	want := []option{
-		{"accept", "允许", nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE},
+		{"accept", "仅允许本次", nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE},
 		{"acceptForSession", "本会话内总是允许", nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ALWAYS},
-		{`{"acceptWithExecpolicyAmendment":{"execpolicy_amendment":["curl"]}}`, "总是允许这类命令", nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ALWAYS},
+		{`{"acceptWithExecpolicyAmendment":{"execpolicy_amendment":["curl"]}}`, "总是允许同类命令（curl …）", nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ALWAYS},
 		{`{"applyNetworkPolicyAmendment":{"network_policy_amendment":{"host":"x.dev","action":"deny"}}}`, "总是拒绝访问 x.dev", nodev1.PromptOptionKind_PROMPT_OPTION_KIND_DENY},
 		{"decline", "拒绝", nodev1.PromptOptionKind_PROMPT_OPTION_KIND_DENY},
 		{"cancel", "拒绝并停止", nodev1.PromptOptionKind_PROMPT_OPTION_KIND_DENY},

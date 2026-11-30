@@ -3,7 +3,7 @@
 import { ChevronDownIcon, ChevronUpIcon, ShieldQuestionIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
-import { PromptKind, PromptOptionKind, PromptState, type Item, type Prompt } from "@molchuan/proto/node/v1/item";
+import { PromptKind, PromptOptionKind, PromptState, type Item, type Prompt, type PromptOption } from "@molchuan/proto/node/v1/item";
 
 import { Markdown } from "~/components/Markdown";
 import { Button } from "~/components/ui/button";
@@ -300,11 +300,24 @@ function planSlots({ item, prompt, agentTitle, text, busy, onAnswer }: SlotArgs 
   };
 }
 
+/**
+ * Splits tool-approval options into directly actionable controls:
+ * primary deny, primary single-use allow, primary session/class allow,
+ * and any extra options behind the overflow menu.
+ */
+export function partitionApprovalOptions(options: readonly PromptOption[]) {
+  const deny = options.find((o) => o.kind === PromptOptionKind.DENY);
+  const allowOnce =
+    options.find((o) => o.kind === PromptOptionKind.ALLOW_ONCE) ??
+    options.find((o) => o !== deny && o.kind !== PromptOptionKind.ALLOW_ALWAYS);
+  const allowAlways = options.find((o) => o.kind === PromptOptionKind.ALLOW_ALWAYS && o !== allowOnce);
+  const more = options.filter((o) => o !== deny && o !== allowOnce && o !== allowAlways);
+  return { deny, allowOnce, allowAlways, more };
+}
+
 /** Docked tool-approval panel over the composer so a pending approval is always reachable regardless of scroll position. */
 function approvalSlots({ item, prompt, draft, update, busy, onAnswer }: SlotArgs): PromptSlots & { choose?: (i: number) => void } {
-  const deny = prompt.options.find((o) => o.kind === PromptOptionKind.DENY);
-  const allow = prompt.options.find((o) => o.kind === PromptOptionKind.ALLOW_ONCE) ?? prompt.options.find((o) => o !== deny);
-  const more = prompt.options.filter((o) => o !== deny && o !== allow);
+  const { deny, allowOnce, allowAlways, more } = partitionApprovalOptions(prompt.options);
   const hasBody = prompt.body.trim().length > 0;
   const toggleCollapse = () => update((d) => ({ ...d, collapsed: !d.collapsed }));
 
@@ -342,9 +355,21 @@ function approvalSlots({ item, prompt, draft, update, busy, onAnswer }: SlotArgs
                 {deny.label}
               </Button>
             )}
-            {allow && (
-              <Button size="xs" disabled={busy} onClick={() => void onAnswer(item, allow.id)}>
-                {allow.label}
+            {allowAlways && (
+              <Button
+                variant="outline"
+                size="xs"
+                disabled={busy}
+                title={allowAlways.label}
+                className="max-w-64 truncate"
+                onClick={() => void onAnswer(item, allowAlways.id)}
+              >
+                {allowAlways.label}
+              </Button>
+            )}
+            {allowOnce && (
+              <Button size="xs" disabled={busy} onClick={() => void onAnswer(item, allowOnce.id)}>
+                {allowOnce.label}
               </Button>
             )}
             {more.length > 0 && (
@@ -355,7 +380,11 @@ function approvalSlots({ item, prompt, draft, update, busy, onAnswer }: SlotArgs
                 </MenuTrigger>
                 <MenuPopup side="top" align="end">
                   {more.map((o) => (
-                    <MenuItem key={o.id} onClick={() => void onAnswer(item, o.id)}>
+                    <MenuItem
+                      key={o.id}
+                      className={cn(o.kind === PromptOptionKind.DENY && "text-destructive")}
+                      onClick={() => void onAnswer(item, o.id)}
+                    >
                       {o.label}
                     </MenuItem>
                   ))}

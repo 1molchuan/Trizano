@@ -75,8 +75,9 @@ describe("Timeline", () => {
           title: "允许使用 Bash？",
           body: "```sh\npnpm i\n```",
           options: [
-            { id: "allow", label: "允许", kind: PromptOptionKind.ALLOW_ONCE },
+            { id: "allow", label: "仅允许本次", kind: PromptOptionKind.ALLOW_ONCE },
             { id: "always", label: "本会话内总是允许", kind: PromptOptionKind.ALLOW_ALWAYS },
+            { id: "exec", label: "总是允许同类命令（pnpm …）", kind: PromptOptionKind.ALLOW_ALWAYS },
             { id: "deny", label: "拒绝", kind: PromptOptionKind.DENY },
           ],
         },
@@ -85,6 +86,8 @@ describe("Timeline", () => {
     expect(html).toContain("运行了 1 条命令");
     expect(html).toContain("需要批准：");
     expect(html).toContain("等待你的决定");
+    expect(html).toContain("仅允许本次");
+    expect(html).toContain("本会话内总是允许");
     expect(html).toContain("更多");
     expect(html).toMatch(/正在工作 \d+ /);
     expect(html).not.toContain("working-mark");

@@ -281,14 +281,17 @@ type toolContent struct {
 	NewText string  `json:"newText"`
 }
 
+type permissionOption struct {
+	OptionID string          `json:"optionId"`
+	Name     string          `json:"name"`
+	Kind     string          `json:"kind"`
+	Meta     json.RawMessage `json:"_meta,omitempty"`
+}
+
 type permissionParams struct {
-	SessionID string         `json:"sessionId"`
-	ToolCall  toolCallUpdate `json:"toolCall"`
-	Options   []struct {
-		OptionID string `json:"optionId"`
-		Name     string `json:"name"`
-		Kind     string `json:"kind"`
-	} `json:"options"`
+	SessionID string             `json:"sessionId"`
+	ToolCall  toolCallUpdate     `json:"toolCall"`
+	Options   []permissionOption `json:"options"`
 }
 
 type permissionOutcome struct {

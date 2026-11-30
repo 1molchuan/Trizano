@@ -157,9 +157,10 @@ type conn struct {
 	hasSessionClose bool               // written before ready is closed
 	resumed         bool               // written before ready is closed
 
-	mu      sync.Mutex
-	pending map[string]pendingRequest // prompt item id → pending request
-	stream  *stream
+	mu            sync.Mutex
+	pending       map[string]pendingRequest // prompt item id → pending request
+	sessionAllows map[string]bool           // driver-level session allow rules (when agent lacks allow_always)
+	stream        *stream
 	// What the conversation runs with, as the agent last told.
 	modelConfig     string // id of the config option choosing the model, if the agent has one
 	modeConfig      string // id of the config option choosing the mode, if the agent has one
@@ -187,13 +188,14 @@ type stream struct {
 
 func newConn(w rpc.Writer, exited <-chan struct{}, spec driver.Spec) *conn {
 	return &conn{
-		connID:  ids.New()[:8],
-		peer:    rpc.New(w, exited, "2.0"),
-		spec:    spec,
-		events:  make(chan driver.Event, 256),
-		ready:   make(chan struct{}),
-		pending: make(map[string]pendingRequest),
-		tools:   make(map[string]*nodev1.Item),
+		connID:        ids.New()[:8],
+		peer:          rpc.New(w, exited, "2.0"),
+		spec:          spec,
+		events:        make(chan driver.Event, 256),
+		ready:         make(chan struct{}),
+		pending:       make(map[string]pendingRequest),
+		sessionAllows: make(map[string]bool),
+		tools:         make(map[string]*nodev1.Item),
 	}
 }
 
@@ -699,15 +701,61 @@ func (c *conn) handlePermission(id json.RawMessage, params json.RawMessage) erro
 			c.emitItem(toolIt)
 		}
 	}
+
+	var allowOnceID string
+	var hasAllowAlways bool
+	for _, o := range p.Options {
+		kind := optionKind(o.Kind)
+		if kind == nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE && allowOnceID == "" {
+			allowOnceID = o.OptionID
+		}
+		if kind == nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ALWAYS {
+			hasAllowAlways = true
+		}
+	}
+
+	rule := sessionRuleFor(call, p.ToolCall.RawInput)
+	if allowOnceID != "" && rule.Key != "" {
+		c.mu.Lock()
+		alreadyAllowed := c.sessionAllows[rule.Key]
+		c.mu.Unlock()
+		if alreadyAllowed {
+			return c.peer.Reply(id, permissionResult{Outcome: permissionOutcome{Outcome: "selected", OptionID: allowOnceID}})
+		}
+	}
+
+	body := approvalBody(call)
+	if warning := extractSecurityWarning(p.Options); warning != "" {
+		if body != "" {
+			body = "> **安全提示**：" + warning + "\n\n" + body
+		} else {
+			body = "> **安全提示**：" + warning
+		}
+	}
+
 	prompt := &nodev1.Prompt{
 		Kind:     nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL,
 		State:    nodev1.PromptState_PROMPT_STATE_PENDING,
 		Title:    "允许" + firstNonEmpty(call.Title, call.Name, "这个操作") + "？",
 		ToolItem: p.ToolCall.ToolCallID,
-		Body:     approvalBody(call),
+		Body:     body,
 	}
+	syntheticInserted := false
 	for _, o := range p.Options {
-		prompt.Options = append(prompt.Options, &nodev1.PromptOption{Id: o.OptionID, Label: o.Name, Kind: optionKind(o.Kind)})
+		kind := optionKind(o.Kind)
+		prompt.Options = append(prompt.Options, &nodev1.PromptOption{
+			Id:    o.OptionID,
+			Label: optionLabel(o, kind),
+			Kind:  kind,
+		})
+		if !hasAllowAlways && !syntheticInserted && kind == nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE && rule.Key != "" {
+			prompt.Options = append(prompt.Options, &nodev1.PromptOption{
+				Id:    sessionAllowPrefix + rule.Key,
+				Label: rule.Label,
+				Kind:  nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ALWAYS,
+			})
+			syntheticInserted = true
+		}
 	}
 	it := &nodev1.Item{Id: c.permID(id), Body: &nodev1.Item_Prompt{Prompt: prompt}}
 	c.mu.Lock()
@@ -715,6 +763,12 @@ func (c *conn) handlePermission(id json.RawMessage, params json.RawMessage) erro
 		id:   id,
 		item: it,
 		reply: func(_ *nodev1.Prompt, option string) (any, error) {
+			if ruleKey, ok := strings.CutPrefix(option, sessionAllowPrefix); ok {
+				c.mu.Lock()
+				c.sessionAllows[ruleKey] = true
+				c.mu.Unlock()
+				return permissionResult{Outcome: permissionOutcome{Outcome: "selected", OptionID: allowOnceID}}, nil
+			}
 			return permissionResult{Outcome: permissionOutcome{Outcome: "selected", OptionID: option}}, nil
 		},
 		cancel: func() any {
@@ -1241,7 +1295,7 @@ func optionKind(kind string) nodev1.PromptOptionKind {
 	switch kind {
 	case "allow_once":
 		return nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE
-	case "allow_always", "allow_session":
+	case "allow_always", "allow_session", "allow_for_session":
 		return nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ALWAYS
 	case "reject_once", "reject_always":
 		return nodev1.PromptOptionKind_PROMPT_OPTION_KIND_DENY

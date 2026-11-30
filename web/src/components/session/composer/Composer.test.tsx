@@ -115,21 +115,24 @@ describe("SessionComposer", () => {
     expect(html).toContain('aria-label="更多执行方式"');
   });
 
-  it("docks a pending tool approval above the composer with allow and deny actions", () => {
+  it("docks a pending tool approval above the composer with single-command and session allow actions", () => {
     const html = renderComposer([
       prompt(PromptKind.TOOL_APPROVAL, {
         title: "允许运行 delegate 命令？",
         body: "```sh\necho hi\n```",
         options: [
-          { id: "allow", label: "允许", kind: PromptOptionKind.ALLOW_ONCE },
+          { id: "allow", label: "仅允许本次", kind: PromptOptionKind.ALLOW_ONCE },
+          { id: "allow-session", label: "本会话内允许同类命令（git status …）", kind: PromptOptionKind.ALLOW_ALWAYS },
           { id: "deny", label: "拒绝", kind: PromptOptionKind.DENY },
         ],
       }),
     ]);
     expect(html).toContain("需要批准");
     expect(html).toContain("允许运行 delegate 命令？");
-    expect(html).toContain("允许");
+    expect(html).toContain("仅允许本次");
+    expect(html).toContain("本会话内允许同类命令（git status …）");
     expect(html).toContain("拒绝");
+    expect(html).not.toContain("更多");
   });
 });
 
