@@ -1,0 +1,108 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## 项目
+
+Trizano（仓库与 Go 模块名 `1molchuan-code`，代码里的标识符多为 `molchuan`）：一台常开的 hub 统一管理多台机器上的编码智能体（Claude Code、Codex，以及走 ACP 的 agy、gemini、opencode、copilot 等），客户端有 Web、Kotlin 原生安卓和 Tauri v2 桌面端，各端实时同步。
+
+设计文档在 `docs/tech-route.md`（按 v0.5.3 修订），包括关键决策、各服务的 RPC 列表、驱动层、多智能体编排、授权和里程碑。改了架构或加了大功能时，同步更新它。
+
+文档、UI 文案和面向用户的错误信息用中文；代码注释和 commit message 用英文，commit 用 Conventional Commits（如 `feat(approval): ...`）。
+
+## 命令
+
+`go`、`pnpm`、`buf` 和 protoc 插件都不在默认 PATH 上。Makefile 会自己加上；直接调用时先执行：
+
+```bash
+export PATH=/usr/local/go/bin:$HOME/go/bin:/opt/node24/bin:$PATH
+```
+
+| 命令 | 作用 |
+|---|---|
+| `pnpm install` | 安装 workspace（`web`、`packages/proto-ts`）的依赖 |
+| `make gen` | `buf lint` 加 `buf generate`：从 `proto/` 生成 `server/gen`（Go + connect-go）和 `packages/proto-ts/src/gen`（TS）。生成的代码会提交，不要手改 |
+| `make test` | 依次跑 `go vet`、`MOLCHUAN_TEST_SSHD=1 go test -race ./...`（会起一个临时 sshd）和 web 的 `tsc --noEmit` |
+| `make dev` 和 `make dev-web` | 开两个终端分别跑：hub 监听 `127.0.0.1:47900` 并拉起本机 node；Vite 监听 `localhost:5733`，把 `/molchuan.hub.v1.*` 和 `/nodes/` 代理给 hub |
+| `make build` | 构建 web 并内嵌进 hub（`-tags embedweb`），另外构建本机 node 和四个平台的 `bin/dist/molchuan-node_<os>_<arch>` |
+| `make android` / `make android-test` | 构建安卓 release APK。`android-test` 先跑 `make build`，再用 Kotlin 客户端驱动 `bin/molchuan` 跑契约测试（`HubContractTest`） |
+
+单独跑一部分测试：
+
+```bash
+cd server && go test -race -run TestSessionThroughHub ./hub/          # 经 hub 的端到端测试
+cd server && go test -run TestName ./node/driver/claude/
+pnpm --filter @molchuan/web test                                       # vitest，不在 make test 里
+pnpm --filter @molchuan/web exec vitest run src/lib/diff.test.ts
+cd android && ./gradlew :app:testDebugUnitTest --tests '*AgentBrandTest'
+cd desktop/src-tauri && cargo test                                     # 需要 GTK/WebKit 开发库，开发 VPS 上没有，靠 CI 跑
+```
+
+- 测试不调用真实的智能体。`server/hub/testdata/{fakeclaude,fakecodex,fakeacp}` 是假 CLI，测试会把它们 `go build` 成 `claude`、`codex`、`opencode` 等，放到 PATH 最前面。`hub/ssh_e2e_test.go` 只在 `MOLCHUAN_TEST_SSHD=1` 时运行。
+- `node/driver/claude` 的测试默认以非 root 身份运行（`TestMain` 里设了 `asRoot = false`），root 运行 Claude Code 的分支由 `TestRoot` 覆盖。
+- 不带 `embedweb` 构建的 hub 不提供 Web 界面，只返回一句提示，开发时用 Vite 访问。
+
+## 架构
+
+### 进程、路由与同步
+
+- **hub**（`server/cmd/molchuan`、`server/hub`）：对外的唯一入口，只监听 127.0.0.1。从外网访问靠 Tailscale Serve、Cloudflare Tunnel 等提供 HTTPS，并用 `--origin` 声明对外地址。hub 负责授权、hub API（`molchuan.hub.v1`）、静态 Web、节点管理和事件聚合，自己不跑智能体。`molchuan approve|deny|pairings|devices|revoke` 这几个管理子命令通过 `<data>/admin.sock` 和正在运行的 hub 通信。
+- **node**（`server/cmd/molchuan-node`、`server/node`）：每台机器一个守护进程，只监听 `~/.1molchuan/node/run/node.sock`。它负责智能体进程、PTY 终端（可放进 tmux）、文件、git 和 worktree，状态存在 SQLite（`modernc.org/sqlite`，不需要 CGO）。`attach` 子命令把 stdio 桥接到这个 socket，守护进程没在运行就先拉起。hub 通过 `ssh <host> …/molchuan-node attach` 在 ssh 的 stdio 上跑 h2c 连接远端节点；连本机节点走同一条代码路径，只是换了 Dialer（`hub/nodes/dial.go`）。
+- **按路径前缀路由**：hub 把 `/nodes/{node}/<procedure>` 去掉前缀后原样反向代理给节点，不解码消息体，所以给 `molchuan.node.v1` 加 RPC 不用改 hub。客户端为每个节点建一个 base URL 为 `/nodes/{node}` 的 Connect transport（见 `web/src/rpc/client.ts`）。终端 I/O 是例外：浏览器通过 WebSocket 连 hub 上的 `TerminalService/AttachTerminal`，每帧是一条 protobuf 消息，hub 再把它桥接到节点的 bidi stream。
+- **构建替换**：节点的“构建”指 node 可执行文件的哈希。远端节点的程序装在 `<remote-dir>/bin/<build>/`，一个构建一个不可变目录。hub 连上节点后，如果发现它跑的是另一个构建，且没有进行中的 turn，就调用 `SystemService.Shutdown`，再用新构建 `attach` 拉起；有进行中的 turn 就先沿用旧的，下次连接再换（见 `hub/nodes/node.go`）。所以改了 node 端代码后，`bin/dist/*` 也要一起重建。
+- **事件同步**：节点上每个会话是一个 actor goroutine（`node/session/session.go`），run goroutine 以外的代码都通过 `do` 把操作投递给它。时间线 item 带会话内单调递增的 `rev`；节点有自己的 `node_seq`，hub 再分配全局 `seq` 并保留回放窗口。客户端只开一条 `EventService.Watch(since)`：续不上时第一条 `hello` 的 `resumed` 为 false，客户端全部重拉；某个会话的 `rev` 断档，就只重拉这个会话。Web 的 `web/src/state/sync.ts`、`timeline.ts` 和安卓的 `state/Store` 是同一套逻辑的两份实现，改了一边要同步另一边。
+- **显示模型在节点端归一化**：各驱动的事件统一转换成 `proto/molchuan/node/v1/item.proto` 里的 item，客户端只负责渲染。
+
+### 智能体驱动（`server/node/driver`）
+
+`driver.Driver` 接口（`Agent`、`Probe`、`Start`）有三种实现：
+
+- `claude`：stream-json，加上 `control_request`/`control_response` 控制协议。
+- `codex`：`codex app-server` 的 JSON-RPC。
+- `acp`：Agent Client Protocol，内置的智能体注册在 `acp/acp.go`。
+
+`codex` 和 `acp` 共用 `driver/rpc`。每个驱动还用 `Interactive()` 声明自己的交互式命令，用来在终端里打开智能体的原生 TUI。模型、思考力度、Fast 和模式一律通过 CLI 探测（各驱动的 `probe.go`），不要写死。
+
+### 跨节点委派
+
+节点给会话里的智能体进程注入 `MOLCHUAN_CLI`、`MOLCHUAN_SOCKET`、`MOLCHUAN_SESSION`、`MOLCHUAN_SESSION_TOKEN`（绑定该会话和跳数的 HMAC token），接入 hub 后还有 `MOLCHUAN_NODE`；同时把托管的 `molchuan-delegation` 技能写进 `~/.claude/skills` 和 `~/.agents/skills`（`node/skills.go`）。智能体用 `molchuan-node nodes|delegate|thread ...`，或通过 `molchuan-node mcp`（内置的 MCP server）派生子会话。这些请求发到节点 socket 上的 `/internal/orch/{method}`（`node/orch_http.go`），hub 的反向代理对外拒绝 `/nodes/{node}/internal/*`（403）。跨节点调用经 hub 打开的 `SystemService.OpenControlBridge` 双向流交给 hub 转发（`node/bridge.go`、`hub/orch.go`）。请求和响应的 JSON 结构定义在 `internal/orch`，跨节点跳数的上限是 `MaxCrossNodeHops`。细节见 `docs/tech-route.md` §5.5。
+
+### 授权（`server/hub/auth`）
+
+- hub 有一把 P-256 身份密钥。客户端配对时钉住它的公钥，之后每次连接先用 `Hello` 验签。
+- 设备配对时会显示一个 6 位码，由已登录的设备或在 hub 上运行 `molchuan approve` 批准。
+- 浏览器用 passkey 登录，必须在 secure context 下，所以本机访问要用 `localhost`，不能用 `127.0.0.1`。安卓和桌面端用设备密钥签名登录。
+- 只有 `AuthService` 和静态资源不需要登录。
+
+### 客户端
+
+- **Web**（`web/`）：fork 自 t3code `v0.0.22`。保留了它的 `components/ui` 原语和 `index.css` 主题 token，业务组件已经重写，直接使用本仓库的 proto 类型。技术栈是 React 19、Vite、Tailwind v4 和 zustand，路径别名 `~/` 指向 `web/src`。`vite build` 输出到 `server/hub/webui/dist`，hub 的 `embedweb` 和桌面端的 `RustEmbed` 都从这里读取。必须保留许可声明 `web/LICENSE-t3code`，不使用 T3 的品牌资源。
+- **Android**（`android/`）：Kotlin + Compose，只有一个 `app` 模块，包名 `top.onemolchuan.code`，minSdk 31。Gradle 的 protobuf 插件直接从仓库的 `proto/` 生成 java-lite、kotlin-lite 和 connect-kotlin 代码。开启 R8 时，`proguard-rules.pro` 必须保留消息类的 `getDefaultInstance`，否则事件流解析不出任何消息。目标手机没有 GMS，所以不用 FCM：App 在后台时由前台服务保持事件流并发通知。
+- **桌面端**（`desktop/`）：Tauri v2。Rust 端在一个随机的 loopback 端口上起 axum 服务（`src-tauri/src/proxy.rs`），它做三件事：
+  - 提供内嵌的 Web 资源。
+  - 提供 `/_desktop/*` 控制 API，请求要带每次启动随机生成的 secret（请求头 `x-molchuan-desktop-secret`）；Web 侧的调用在 `web/src/lib/desktop.ts`。
+  - 把 `/molchuan.*` 和 `/nodes/*` 反向代理到当前的 hub，并注入保存的 token。
+
+  桌面端有两种模式：standalone 由 `standalone.rs` 拉起安装包里附带的 `molchuan` 和 `molchuan-node` 两个 sidecar；remote 连接已有的 hub。
+
+## 工程约定
+
+- 不写防御性代码（`docs/tech-route.md` §11，那里还有“能力从 CLI 探测，不写死”等原则）：
+  - 只在信任边界（网络入口、proto 字段约束）校验一次，内部代码信任类型，不重复判空，不写“以防万一”的分支。
+  - 错误带 Connect code 一路冒泡到 UI，不吞错误，不静默降级。
+  - 每块状态只有一个 owner，只通过消息修改。
+  - 重试只放在连接层。
+- 改契约只改 `proto/`，然后运行 `make gen`；要通过 buf 的 FILE 级 breaking 检查。
+- 删功能时保留扩展接口（`Driver`、`Dialer` 等）。
+
+## 发版
+
+桌面端的版本号在 5 个地方：
+
+- `desktop/package.json`
+- `desktop/src-tauri/tauri.conf.json`
+- `desktop/src-tauri/Cargo.toml`
+- `desktop/src-tauri/Cargo.lock` 里 `molchuan-desktop` 条目
+- `desktop/scripts/bundle-macos.sh` 里的 `VERSION:-x`
+
+推送 `v*` 标签会触发 `.github/workflows/desktop.yml`，构建 macOS、Windows、Linux 的安装包，并上传到同名 Release。安卓 APK 不在 CI 里构建；只有安卓端有改动时，才改 `android/app/build.gradle.kts` 里的 `versionName` 和 `versionCode`。
