@@ -6,14 +6,18 @@ import molchuan.node.v1.slashCommand
 import molchuan.node.v1.toolCall
 import molchuan.node.v1.userMessage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import top.onemolchuan.code.ui.DiffLineKind
 import top.onemolchuan.code.ui.MdSegment
 import top.onemolchuan.code.ui.TimelineEntry
 import top.onemolchuan.code.ui.closeOpenMarkup
 import top.onemolchuan.code.ui.groupTimelineEntries
+import top.onemolchuan.code.ui.isImagePathOrMime
 import top.onemolchuan.code.ui.mergeSlashMenuItems
+import top.onemolchuan.code.ui.parseUnifiedDiff
 import top.onemolchuan.code.ui.safeCut
 import top.onemolchuan.code.ui.settledLength
 import top.onemolchuan.code.ui.slashQueryOf
@@ -100,5 +104,36 @@ class StreamingMarkdownTest {
         assertEquals("compact", merged[0].name)
         assertEquals("deploy", merged[1].name)
         assertTrue(merged[1].description.contains("[工作区 Skill]"))
+    }
+
+    @Test
+    fun splitMarkdownSegmentsExtractsImagesAndParsesDiffLines() {
+        val md = "Here is the chart:\n![Architecture](docs/arch.png)\nDone."
+        val segs = splitMarkdownSegments(md)
+        assertEquals(3, segs.size)
+        assertEquals(MdSegment.Prose("Here is the chart:"), segs[0])
+        assertEquals(MdSegment.Image("Architecture", "docs/arch.png"), segs[1])
+        assertEquals(MdSegment.Prose("Done."), segs[2])
+
+        assertTrue(isImagePathOrMime("screen.PNG"))
+        assertTrue(isImagePathOrMime("blob", "image/webp"))
+        assertFalse(isImagePathOrMime("Main.kt", "text/plain"))
+
+        val patch = """
+            diff --git a/a.kt b/a.kt
+            --- a/a.kt
+            +++ b/a.kt
+            @@ -10,3 +10,3 @@
+             val keep = 1
+            -val old = 2
+            +val next = 3
+        """.trimIndent()
+        val parsed = parseUnifiedDiff(patch)
+        val del = parsed.first { it.kind == DiffLineKind.DELETE }
+        val add = parsed.first { it.kind == DiffLineKind.ADD }
+        assertEquals(11, del.oldLine)
+        assertNull(del.newLine)
+        assertNull(add.oldLine)
+        assertEquals(11, add.newLine)
     }
 }

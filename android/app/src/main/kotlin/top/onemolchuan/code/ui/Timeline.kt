@@ -134,6 +134,7 @@ fun TimelineItem(
     hub: Hub,
     nodeId: String,
     item: Item,
+    workspace: String? = null,
     showThinking: Boolean = true,
     onOpenSession: ((targetNodeId: String, targetSession: String) -> Unit)? = null,
     onInspectTool: ((ToolCall) -> Unit)? = null,
@@ -145,6 +146,9 @@ fun TimelineItem(
             text = item.text.text,
             streaming = item.text.streaming,
             modifier = Modifier.fillMaxWidth(),
+            hub = hub,
+            nodeId = nodeId,
+            workspace = workspace,
         )
         Item.BodyCase.REASONING -> if (showThinking) {
             Disclosure("思考过程", item.reasoning.streaming) {
@@ -325,7 +329,11 @@ private fun sumToolDiffStats(tools: List<ToolCall>): Pair<Int, Int> {
 /** Lazy bottom sheet showing full shell command, colored diffs, input, and output for a tool call. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ToolDetailSheet(tool: ToolCall, onDismiss: () -> Unit) {
+fun ToolDetailSheet(
+    tool: ToolCall,
+    onPreviewFile: ((String) -> Unit)? = null,
+    onDismiss: () -> Unit,
+) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
@@ -355,9 +363,14 @@ fun ToolDetailSheet(tool: ToolCall, onDismiss: () -> Unit) {
                     else -> "修改"
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("$label ${change.path}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("$label ${change.path}", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (onPreviewFile != null && change.kind != FileChangeKind.FILE_CHANGE_KIND_DELETE) {
+                            PillChip(label = "预览文件", onClick = { onPreviewFile(change.path) })
+                        }
+                    }
                     if (change.unifiedDiff.isNotBlank()) {
-                        Diff(change.unifiedDiff)
+                        UnifiedDiffView(change.unifiedDiff)
                     }
                 }
             }
@@ -589,18 +602,10 @@ private fun AttachmentImage(hub: Hub, nodeId: String, att: Attachment) {
         )
     }
     if (preview && bitmap != null) {
-        AlertDialog(
-            onDismissRequest = { preview = false },
-            title = { Text(att.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            text = {
-                Image(
-                    bitmap = bitmap!!,
-                    contentDescription = att.name,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
-                )
-            },
-            confirmButton = { TextButton(onClick = { preview = false }) { Text("关闭") } },
+        FullscreenImageDialog(
+            title = att.name,
+            bitmap = bitmap!!,
+            onDismiss = { preview = false },
         )
     }
 }

@@ -14,6 +14,8 @@ import molchuan.hub.v1.NodeServiceClient
 import molchuan.hub.v1.OrchestrationServiceClient
 import molchuan.hub.v1.UsageServiceClient
 import molchuan.node.v1.AgentServiceClient
+import molchuan.node.v1.FileServiceClient
+import molchuan.node.v1.GitServiceClient
 import molchuan.node.v1.SessionServiceClient
 import molchuan.node.v1.WorkspaceServiceClient
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -41,6 +43,7 @@ class Hub(val baseUrl: String, token: () -> String?) {
     // The hub sends a heartbeat every 15 seconds, so a silent stream is dead.
     private val streaming = unary.newBuilder().readTimeout(45, TimeUnit.SECONDS).build()
     private val transfers = unary.newBuilder().writeTimeout(120, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).build()
+    private val publicHttp = OkHttpClient.Builder().readTimeout(30, TimeUnit.SECONDS).build()
     private val http = ConnectOkHttpClient(unary, streaming)
 
     private fun client(base: String) = ProtocolClient(
@@ -68,7 +71,13 @@ class Hub(val baseUrl: String, token: () -> String?) {
     /** The API of the node with the id, the last segment of its name. */
     fun node(id: String): NodeApi = nodeClients.getOrPut(id) {
         val node = client("$baseUrl/nodes/$id")
-        NodeApi(AgentServiceClient(node), WorkspaceServiceClient(node), SessionServiceClient(node))
+        NodeApi(
+            agents = AgentServiceClient(node),
+            workspaces = WorkspaceServiceClient(node),
+            sessions = SessionServiceClient(node),
+            files = FileServiceClient(node),
+            git = GitServiceClient(node),
+        )
     }
 
     /** Uploads a chat attachment to the node and returns its stored metadata. */
@@ -104,6 +113,41 @@ class Hub(val baseUrl: String, token: () -> String?) {
                 res.body?.bytes() ?: ByteArray(0)
             }
         }
+
+    /** Downloads raw bytes of a workspace file (images, media, downloads) from GET /nodes/{node}/raw. */
+    suspend fun fetchRawFileBytes(nodeId: String, workspace: String, path: String): ByteArray =
+        withContext(Dispatchers.IO) {
+            val url = baseUrl.toHttpUrl().newBuilder()
+                .addPathSegment("nodes")
+                .addPathSegment(nodeId)
+                .addPathSegment("raw")
+                .addQueryParameter("workspace", workspace)
+                .addQueryParameter("path", path)
+                .build()
+            val req = Request.Builder().url(url).get().build()
+            transfers.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) throw IOException("HTTP ${res.code}")
+                res.body?.bytes() ?: ByteArray(0)
+            }
+        }
+
+    /**
+     * Fetches image/media bytes by URL or hub-relative path. Sends the Hub Bearer token ONLY for
+     * same-origin hub URLs so credentials never leak to external hosts.
+     */
+    suspend fun fetchUrlBytes(urlOrPath: String): ByteArray =
+        withContext(Dispatchers.IO) {
+            val trimmed = urlOrPath.trim()
+            val isRelative = trimmed.startsWith("/")
+            val resolved = if (isRelative) "${baseUrl.trimEnd('/')}$trimmed" else trimmed
+            val sameOrigin = isRelative || resolved.startsWith(baseUrl.trimEnd('/') + "/")
+            val client = if (sameOrigin) transfers else publicHttp
+            val req = Request.Builder().url(resolved).get().build()
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) throw IOException("HTTP ${res.code}")
+                res.body?.bytes() ?: ByteArray(0)
+            }
+        }
 }
 
 data class UploadedAttachment(
@@ -117,6 +161,8 @@ class NodeApi(
     val agents: AgentServiceClient,
     val workspaces: WorkspaceServiceClient,
     val sessions: SessionServiceClient,
+    val files: FileServiceClient,
+    val git: GitServiceClient,
 )
 
 private fun parseUploadedAttachment(json: String): UploadedAttachment {

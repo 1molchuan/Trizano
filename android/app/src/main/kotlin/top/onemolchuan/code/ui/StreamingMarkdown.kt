@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.markdownColor
 import kotlinx.coroutines.delay
+import top.onemolchuan.code.net.Hub
 import kotlin.math.ceil
 
 private const val STREAM_TICK_MS = 32L
@@ -55,6 +56,9 @@ fun StreamingMd(
     text: String,
     streaming: Boolean,
     modifier: Modifier = Modifier,
+    hub: Hub? = null,
+    nodeId: String? = null,
+    workspace: String? = null,
 ) {
     var shown by remember { mutableIntStateOf(if (streaming) 0 else text.length) }
 
@@ -87,8 +91,8 @@ fun StreamingMd(
     }
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (settled.isNotBlank()) RichMarkdown(settled)
-        if (liveTail.isNotBlank()) RichMarkdown(liveTail)
+        if (settled.isNotBlank()) RichMarkdown(settled, hub = hub, nodeId = nodeId, workspace = workspace)
+        if (liveTail.isNotBlank()) RichMarkdown(liveTail, hub = hub, nodeId = nodeId, workspace = workspace)
     }
 }
 
@@ -155,9 +159,11 @@ internal sealed interface MdSegment {
     data class Prose(val text: String) : MdSegment
     data class Code(val language: String, val code: String) : MdSegment
     data class Table(val headers: List<String>, val rows: List<List<String>>) : MdSegment
+    data class Image(val alt: String, val src: String) : MdSegment
 }
 
 private val TABLE_SEP_RE = Regex("""^\|?(\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?$""")
+private val MD_IMAGE_RE = Regex("""!\[([^]]*)]\(([^)\s]+)(?:\s+"[^"]*")?\)""")
 
 /** Splits markdown into prose, fenced code blocks, and GFM tables for native Compose rendering. */
 internal fun splitMarkdownSegments(markdown: String): List<MdSegment> {
@@ -220,6 +226,32 @@ internal fun splitMarkdownSegments(markdown: String): List<MdSegment> {
             }
         }
 
+        // 3. Markdown image syntax ![alt](url-or-path) — splits inline or standalone images out for native rendering
+        val imgMatches = MD_IMAGE_RE.findAll(line).toList()
+        if (imgMatches.isNotEmpty()) {
+            var cursor = 0
+            for (m in imgMatches) {
+                val before = line.substring(cursor, m.range.first).trim()
+                if (before.isNotEmpty()) {
+                    if (prose.isNotEmpty()) prose.append('\n')
+                    prose.append(before)
+                }
+                flushProse()
+                out += MdSegment.Image(
+                    alt = m.groupValues[1].trim(),
+                    src = m.groupValues[2].trim().removePrefix("<").removeSuffix(">"),
+                )
+                cursor = m.range.last + 1
+            }
+            val after = line.substring(cursor).trim()
+            if (after.isNotEmpty()) {
+                if (prose.isNotEmpty()) prose.append('\n')
+                prose.append(after)
+            }
+            i++
+            continue
+        }
+
         if (prose.isNotEmpty()) prose.append('\n')
         prose.append(line)
         i++
@@ -234,7 +266,12 @@ private fun parseTableRow(row: String): List<String> {
 }
 
 @Composable
-private fun RichMarkdown(text: String) {
+private fun RichMarkdown(
+    text: String,
+    hub: Hub? = null,
+    nodeId: String? = null,
+    workspace: String? = null,
+) {
     val segments = remember(text) { splitMarkdownSegments(text) }
     val cs = MaterialTheme.colorScheme
     val extra = LocalExtra.current
@@ -250,6 +287,13 @@ private fun RichMarkdown(text: String) {
                 is MdSegment.Prose -> Markdown(seg.text, colors = mdColors, modifier = Modifier.fillMaxWidth())
                 is MdSegment.Code -> CodeBlockCard(language = seg.language, code = seg.code)
                 is MdSegment.Table -> MarkdownTableCard(headers = seg.headers, rows = seg.rows)
+                is MdSegment.Image -> MarkdownImageCard(
+                    src = seg.src,
+                    alt = seg.alt,
+                    hub = hub,
+                    nodeId = nodeId,
+                    workspace = workspace,
+                )
             }
         }
     }

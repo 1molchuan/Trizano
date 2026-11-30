@@ -15,9 +15,12 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import top.onemolchuan.code.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -360,21 +363,42 @@ val LocalAppearanceConfig = staticCompositionLocalOf { AppearanceConfig() }
 val LocalAppearanceStore = staticCompositionLocalOf<AppearanceStore?> { null }
 val LocalOpenAppearance = staticCompositionLocalOf<() -> Unit> { {} }
 
-private val typography = Typography().run {
-    copy(
-        titleLarge = titleLarge.copy(fontSize = 21.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp),
-        titleMedium = titleMedium.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.1).sp),
-        titleSmall = titleSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-        bodyLarge = bodyLarge.copy(fontSize = 15.sp, lineHeight = 22.5.sp),
-        bodyMedium = bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp),
-        bodySmall = bodySmall.copy(fontSize = 12.5.sp, lineHeight = 17.sp),
-        labelLarge = labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium),
-        labelMedium = labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
-        labelSmall = labelSmall.copy(fontSize = 11.sp),
+/** Maple Mono (https://github.com/subframe7536/maple-font, OFL-1.1) — default typeface across the app. */
+val MapleMonoFontFamily: FontFamily by lazy {
+    FontFamily(
+        Font(R.font.maple_mono_regular, FontWeight.Normal),
+        Font(R.font.maple_mono_medium, FontWeight.Medium),
+        Font(R.font.maple_mono_semibold, FontWeight.SemiBold),
+        Font(R.font.maple_mono_bold, FontWeight.Bold),
+        Font(R.font.maple_mono_italic, FontWeight.Normal, FontStyle.Italic),
     )
 }
 
-val Mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.5.sp, lineHeight = 18.sp)
+private val typography: Typography by lazy {
+    val base = Typography()
+    val ff = MapleMonoFontFamily
+    base.copy(
+        displayLarge = base.displayLarge.copy(fontFamily = ff),
+        displayMedium = base.displayMedium.copy(fontFamily = ff),
+        displaySmall = base.displaySmall.copy(fontFamily = ff),
+        headlineLarge = base.headlineLarge.copy(fontFamily = ff),
+        headlineMedium = base.headlineMedium.copy(fontFamily = ff),
+        headlineSmall = base.headlineSmall.copy(fontFamily = ff),
+        titleLarge = base.titleLarge.copy(fontFamily = ff, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp),
+        titleMedium = base.titleMedium.copy(fontFamily = ff, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.1).sp),
+        titleSmall = base.titleSmall.copy(fontFamily = ff, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold),
+        bodyLarge = base.bodyLarge.copy(fontFamily = ff, fontSize = 14.5.sp, lineHeight = 22.sp),
+        bodyMedium = base.bodyMedium.copy(fontFamily = ff, fontSize = 13.5.sp, lineHeight = 20.sp),
+        bodySmall = base.bodySmall.copy(fontFamily = ff, fontSize = 12.sp, lineHeight = 17.sp),
+        labelLarge = base.labelLarge.copy(fontFamily = ff, fontSize = 12.5.sp, fontWeight = FontWeight.Medium),
+        labelMedium = base.labelMedium.copy(fontFamily = ff, fontSize = 11.5.sp, fontWeight = FontWeight.Medium),
+        labelSmall = base.labelSmall.copy(fontFamily = ff, fontSize = 10.5.sp),
+    )
+}
+
+val Mono: TextStyle by lazy {
+    TextStyle(fontFamily = MapleMonoFontFamily, fontSize = 12.sp, lineHeight = 18.sp)
+}
 
 @Composable
 fun MolchuanTheme(

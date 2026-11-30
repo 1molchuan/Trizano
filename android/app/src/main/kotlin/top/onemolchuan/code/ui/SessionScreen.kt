@@ -321,6 +321,18 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
         false
     }
 
+    val openWorkspaceTools: (WorkspaceToolTab, String?) -> Unit = { tab, initialPath ->
+        nav.push(
+            Route.WorkspaceTools(
+                nodeId = nodeId,
+                workspace = session.workspace,
+                workspaceTitle = workspace?.title?.ifBlank { session.workspace } ?: session.workspace,
+                initialTab = tab,
+                initialFilePath = initialPath,
+            ),
+        )
+    }
+
     val headerSub = buildList {
         add(agentShortName(session.agent, agent?.title.orEmpty()))
         val loc = listOf(node.node.title, workspace?.title.orEmpty()).filter { it.isNotBlank() }.joinToString("/")
@@ -364,7 +376,27 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         item(key = "quick-strip") {
-                            QuickSessionStrip(state, nodeId, session, replaceSession)
+                            Row(
+                                Modifier.fillMaxWidth().padding(bottom = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                PillChip(
+                                    label = "Diff",
+                                    onClick = { openWorkspaceTools(WorkspaceToolTab.DIFF, null) },
+                                    containerColor = extra.raised,
+                                    borderColor = extra.ring,
+                                )
+                                PillChip(
+                                    label = "文件",
+                                    onClick = { openWorkspaceTools(WorkspaceToolTab.FILES, null) },
+                                    containerColor = extra.raised,
+                                    borderColor = extra.ring,
+                                )
+                                Box(Modifier.weight(1f)) {
+                                    QuickSessionStrip(state, nodeId, session, replaceSession)
+                                }
+                            }
                         }
                         if (session.hasHandoff()) {
                             item(key = "handoff-banner") {
@@ -381,6 +413,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                                     hub = hub,
                                     nodeId = nodeId,
                                     item = entry.item,
+                                    workspace = session.workspace,
                                     showThinking = showThinking,
                                     onOpenSession = pushSession,
                                     onInspectTool = { inspectingTool = it },
@@ -698,11 +731,26 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                 sheetPage = null
                 confirmDelete = true
             },
+            onOpenDiff = {
+                sheetPage = null
+                openWorkspaceTools(WorkspaceToolTab.DIFF, null)
+            },
+            onOpenFiles = {
+                sheetPage = null
+                openWorkspaceTools(WorkspaceToolTab.FILES, null)
+            },
         )
     }
 
     inspectingTool?.let { tool ->
-        ToolDetailSheet(tool = tool, onDismiss = { inspectingTool = null })
+        ToolDetailSheet(
+            tool = tool,
+            onPreviewFile = { relPath ->
+                inspectingTool = null
+                openWorkspaceTools(WorkspaceToolTab.FILES, relPath)
+            },
+            onDismiss = { inspectingTool = null },
+        )
     }
 
     if (showHandoff) {
@@ -910,6 +958,8 @@ private fun SessionMenuSheet(
     onFork: () -> Unit,
     onArchive: () -> Unit,
     onDelete: () -> Unit,
+    onOpenDiff: () -> Unit,
+    onOpenFiles: () -> Unit,
 ) {
     val visible = page != null
     val activePage = page ?: "menu"
@@ -1140,10 +1190,24 @@ private fun SessionMenuSheet(
                     }
                 }
 
-                // Group 3: Display & Session Lifecycle (exact ccd-android layout!)
+                // Group 3: Workspace Tools & Session Lifecycle (exact ccd-android layout!)
                 val openAppearance = LocalOpenAppearance.current
-                SectionHeading("显示与会话操作")
+                SectionHeading("工作区与显示")
                 SurfaceGroup {
+                    GroupRow(
+                        title = "查看 Git Diff",
+                        note = "查看未提交改动、文件差异与最近提交记录",
+                        chevron = true,
+                        onClick = onOpenDiff,
+                    )
+                    GroupDivider(16.dp)
+                    GroupRow(
+                        title = "浏览与预览文件",
+                        note = "浏览工作区目录、搜索文件、预览代码 / Markdown / 图片",
+                        chevron = true,
+                        onClick = onOpenFiles,
+                    )
+                    GroupDivider(16.dp)
                     GroupRow(
                         title = "外观与系统颜色",
                         note = "自由调整背景底色、纯黑模式与系统强调色",

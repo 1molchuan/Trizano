@@ -98,6 +98,13 @@ sealed interface Route {
     data object Home : Route
     data class Session(val nodeId: String, val name: String) : Route
     data class NewSession(val nodeId: String?, val workspace: String?) : Route
+    data class WorkspaceTools(
+        val nodeId: String,
+        val workspace: String,
+        val workspaceTitle: String,
+        val initialTab: WorkspaceToolTab = WorkspaceToolTab.DIFF,
+        val initialFilePath: String? = null,
+    ) : Route
     data object Devices : Route
     data object Usage : Route
 }
@@ -151,6 +158,9 @@ fun SignedInApp(app: MolchuanApp, standing: Standing.SignedIn, store: Store) {
                 }
                 is Route.NewSession -> key(route.nodeId, route.workspace) {
                     NewSessionScreen(store, standing.hub, state, route, nav)
+                }
+                is Route.WorkspaceTools -> key(route.nodeId, route.workspace, route.initialTab, route.initialFilePath) {
+                    WorkspaceToolsScreen(standing.hub, route, nav)
                 }
                 Route.Devices -> DevicesScreen(account, standing, nav)
                 Route.Usage -> UsageScreen(standing.hub, nav)
@@ -267,6 +277,9 @@ private fun HomeScreen(store: Store, state: AppState, standing: Standing.SignedI
                     currentSessionName = null,
                     onOpenSession = { nid, name -> nav.push(Route.Session(nid, name)) },
                     onNewSession = { nid, ws -> nav.push(Route.NewSession(nid, ws)) },
+                    onOpenWorkspace = { nid, ws, title ->
+                        nav.push(Route.WorkspaceTools(nid, ws, title, WorkspaceToolTab.FILES))
+                    },
                 )
             }
         }
@@ -444,6 +457,7 @@ private fun SessionsPane(
     currentSessionName: String?,
     onOpenSession: (nodeId: String, sessionName: String) -> Unit,
     onNewSession: (nodeId: String?, workspace: String?) -> Unit,
+    onOpenWorkspace: ((nodeId: String, workspace: String, title: String) -> Unit)? = null,
 ) {
     val extra = LocalExtra.current
     var query by rememberSaveable { mutableStateOf("") }
@@ -644,7 +658,12 @@ private fun SessionsPane(
                         val rows = flattenWorkspaceTree(id, roots[ws.name].orEmpty(), tree, expanded)
                         item(key = "ws-card:$id:${ws.name}") {
                             SurfaceGroup {
-                                WorkspaceHeaderRow(ws.title, ws.path) { onNewSession(id, ws.name) }
+                                WorkspaceHeaderRow(
+                                    title = ws.title,
+                                    path = ws.path,
+                                    onInspect = onOpenWorkspace?.let { fn -> { fn(id, ws.name, ws.title) } },
+                                    onNew = { onNewSession(id, ws.name) },
+                                )
                                 if (rows.isNotEmpty()) {
                                     GroupDivider(0.dp)
                                     rows.forEachIndexed { idx, row ->
@@ -905,9 +924,12 @@ private fun NodeHeaderCard(data: NodeData) {
 }
 
 @Composable
-private fun WorkspaceHeaderRow(title: String, path: String, onNew: () -> Unit) {
+private fun WorkspaceHeaderRow(title: String, path: String, onInspect: (() -> Unit)? = null, onNew: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+        Modifier
+            .fillMaxWidth()
+            .then(if (onInspect != null) Modifier.clickable(onClick = onInspect) else Modifier)
+            .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {

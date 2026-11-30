@@ -311,7 +311,7 @@ export function AppearanceSettings() {
         title="代码字体"
         description="这台设备上装了的等宽字体名，留空用默认。"
         setting="codeFontFamily"
-        control={<SettingInput setting="codeFontFamily" placeholder="默认（SF Mono、Menlo 等）" />}
+        control={<SettingInput setting="codeFontFamily" placeholder="默认（Maple Mono）" />}
       />
       <SettingsRow
         id="code-wrap"
