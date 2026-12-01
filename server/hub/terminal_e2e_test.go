@@ -208,3 +208,54 @@ func TestAgentTerminal(t *testing.T) {
 		t.Errorf("exit code %d", exited.ExitCode)
 	}
 }
+
+// TestLargePaste pastes 40 KiB into a terminal: a browser sends a paste as
+// one WebSocket message, however long.
+func TestLargePaste(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	th := startHub(t, tools(t), hub.Config{})
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+	api := th.client("/nodes/local")
+	ws, err := nodev1connect.NewWorkspaceServiceClient(api).CreateWorkspace(th.ctx, &nodev1.CreateWorkspaceRequest{Path: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := nodev1connect.NewTerminalServiceClient(api).CreateTerminal(th.ctx, &nodev1.CreateTerminalRequest{
+		Workspace: ws.Workspace.Name, Size: &nodev1.TerminalSize{Cols: 80, Rows: 24},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wsURL := "ws" + strings.TrimPrefix(th.url, "http") + "/nodes/local/molchuan.node.v1.TerminalService/AttachTerminal"
+	conn, _, err := websocket.Dial(th.ctx, wsURL, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + th.token}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	conn.SetReadLimit(-1)
+	send := func(req *nodev1.AttachTerminalRequest) {
+		data, _ := proto.Marshal(req)
+		if err := conn.Write(th.ctx, websocket.MessageBinary, data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send(&nodev1.AttachTerminalRequest{Kind: &nodev1.AttachTerminalRequest_Start{Start: &nodev1.AttachTerminalStart{Name: created.Terminal.Name}}})
+
+	// What xterm.js sends for one paste: a single onData call, so a single message.
+	// A comment line the shell ignores, then a marker to wait for.
+	paste := "# " + strings.Repeat("x", 40<<10) + "\necho pasted-$((6*7))\n"
+	send(&nodev1.AttachTerminalRequest{Kind: &nodev1.AttachTerminalRequest_Input{Input: []byte(paste)}})
+
+	ctx, cancel := context.WithTimeout(th.ctx, 15*time.Second)
+	defer cancel()
+	var out []byte
+	for !strings.Contains(string(out), "pasted-42") {
+		_, data, err := conn.Read(ctx)
+		if err != nil {
+			t.Fatalf("socket ended before the paste ran: %v (close status %d)", err, websocket.CloseStatus(err))
+		}
+		res := new(nodev1.AttachTerminalResponse)
+		proto.Unmarshal(data, res)
+		out = append(out, res.GetOutput()...)
+	}
+}

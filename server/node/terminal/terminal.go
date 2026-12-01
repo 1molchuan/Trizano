@@ -241,7 +241,8 @@ func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
 				";", "set-option", "-w", "-t", candidate, "window-size", "latest",
 				";", "set-option", "-w", "-t", candidate, "remain-on-exit", "on",
 				";", "set-option", "-t", candidate, "history-limit", "20000",
-				";", "set-option", "-t", candidate, "allow-passthrough", "on",
+				// tmux before 3.3 has no allow-passthrough; unasked, it would end the list here.
+				";", "set-option", "-q", "-t", candidate, "allow-passthrough", "on",
 				";", "set-hook", "-t", candidate, "pane-died", hook,
 			).Run()
 			attachCmd := m.tmuxCmd("attach-session", "-t", candidate)
@@ -604,15 +605,19 @@ func (m *Manager) Kill(name string) error {
 func (t *Terminal) hangUp() {
 	// The shell leads its own process group, which its jobs share unless
 	// they made their own.
-	if sysproc.HangUpGroup(t.cmd) {
-		<-t.done
-		return
+	if !sysproc.HangUpGroup(t.cmd) {
+		select {
+		case <-t.done:
+			return
+		case <-time.After(killGrace):
+			sysproc.KillGroup(t.cmd)
+		}
 	}
+	// A process that left the group may hold the terminal open for good, so
+	// it is waited for only so long, as exec.Cmd.WaitDelay does for pipes.
 	select {
 	case <-t.done:
 	case <-time.After(killGrace):
-		sysproc.KillGroup(t.cmd)
-		<-t.done
 	}
 }
 

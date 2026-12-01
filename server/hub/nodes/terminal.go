@@ -29,6 +29,8 @@ func (n *Node) attachTerminal(w http.ResponseWriter, r *http.Request, originPatt
 		return
 	}
 	defer ws.CloseNow()
+	// A paste is one message, however long; the default limit is 32 KiB.
+	ws.SetReadLimit(-1)
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	client := connect.NewClient(connecthttp.NewTransport(&http.Client{Transport: n}, "http://node"))

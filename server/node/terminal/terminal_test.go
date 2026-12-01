@@ -96,3 +96,41 @@ func TestRename(t *testing.T) {
 		t.Error("an empty title was taken")
 	}
 }
+
+// TestKillWithDetachedChild kills a terminal whose shell left a process
+// running outside its process group, as "(server &)" does. That process
+// holds the pty open, which Kill does not wait for beyond its grace.
+func TestKillWithDetachedChild(t *testing.T) {
+	t.Setenv("SHELL", "/bin/bash")
+	var evs events
+	m := NewManager(evs.publish) // no tmux: a shell on a pty of its own
+	created, err := m.Create(Spec{Workspace: "workspaces/w", Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	term, _ := m.Get(created.Name)
+	_, out, detach := term.Attach()
+	defer detach()
+	// A server left running in the background, as people do.
+	term.Write([]byte("(sleep 20 &) ; echo started-$((6*7))\n"))
+	var seen []byte
+	for deadline := time.After(10 * time.Second); !bytes.Contains(seen, []byte("started-42")); {
+		select {
+		case chunk := <-out:
+			seen = append(seen, chunk...)
+		case <-deadline:
+			t.Fatalf("no output: %q", seen)
+		}
+	}
+
+	killed := make(chan error, 1)
+	go func() { killed <- m.Kill(created.Name) }()
+	select {
+	case err := <-killed:
+		if err != nil || evs.last().GetTerminalRemoved().GetName() != created.Name {
+			t.Errorf("Kill: %v, then published %v", err, evs.last())
+		}
+	case <-time.After(3 * killGrace):
+		t.Errorf("Kill still waits %s later", 3*killGrace)
+	}
+}
