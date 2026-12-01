@@ -102,6 +102,36 @@ func TestFakeTurn(t *testing.T) {
 	t.Fatalf("events closed: %v", conn.Err())
 }
 
+// TestRollback drops the last three of five turns: Codex reverts to before a
+// turn it names, which the driver finds on the pages of the thread's turns.
+func TestRollback(t *testing.T) {
+	d, log := fakeCodex(t)
+	conn, err := d.Start(context.Background(), driver.Spec{Cwd: t.TempDir(), Settings: driver.Settings{Model: "gpt-5.5", Mode: "default"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	for range 5 {
+		collect(t, conn, "hello")
+	}
+	rollback := conn.(driver.Rollbacker).Rollback
+	if err := rollback(context.Background(), 3); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(log)
+	if pages := strings.Count(string(data), `"method":"thread/turns/list"`); pages != 2 {
+		t.Errorf("%d pages of turns listed", pages)
+	}
+	if !strings.Contains(string(data), `"method":"thread/revert","params":{"threadId":"fake-thread-1","beforeTurnId":"turn_3"}`) {
+		t.Errorf("log %s", data)
+	}
+	// Two turns are left, fewer than three: the session resets the agent instead.
+	err = rollback(context.Background(), 3)
+	if data, _ := os.ReadFile(log); err == nil || strings.Count(string(data), `"method":"thread/revert"`) != 1 {
+		t.Errorf("rolling back more turns than the thread has: %v", err)
+	}
+}
+
 // collect runs one turn of text and returns its timeline texts and task
 // updates, by id, as they last were.
 func collect(t *testing.T, conn driver.Conn, text string) (map[string]*nodev1.Item, map[string]*nodev1.Task) {

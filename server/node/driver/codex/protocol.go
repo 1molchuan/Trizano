@@ -115,9 +115,26 @@ type threadForkParams struct {
 	ThreadID string `json:"threadId"`
 }
 
-type threadRollbackParams struct {
-	ThreadID string `json:"threadId"`
-	NumTurns int    `json:"numTurns"`
+// threadTurnsListParams asks for a page of the thread's turns, without their items.
+type threadTurnsListParams struct {
+	ThreadID      string  `json:"threadId"`
+	Cursor        *string `json:"cursor"`
+	Limit         int     `json:"limit"`
+	SortDirection string  `json:"sortDirection"`
+	ItemsView     string  `json:"itemsView"`
+}
+
+type threadTurnsListResponse struct {
+	Data []struct {
+		ID string `json:"id"`
+	} `json:"data"`
+	NextCursor *string `json:"nextCursor"`
+}
+
+// threadRevertParams drops the turn and every later one from the thread.
+type threadRevertParams struct {
+	ThreadID     string `json:"threadId"`
+	BeforeTurnID string `json:"beforeTurnId"`
 }
 
 // userInput is a text or, for a skill the user invokes, its name and path.

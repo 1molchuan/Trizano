@@ -297,7 +297,7 @@ type Conn interface {
 }
 ```
 
-`Conn` 还可以选择实现几个能力接口，会话层用类型断言判断：`Tasks`（停止后台任务、读输出）、`Steerer`（轮次中插话，如 Codex `turn/steer`、Claude `priority="now"`）、`Forker`（如 Codex `thread/fork`）、`Rollbacker`（如 Codex `thread/rollback`）。
+`Conn` 还可以选择实现几个能力接口，会话层用类型断言判断：`Tasks`（停止后台任务、读输出）、`Steerer`（轮次中插话，如 Codex `turn/steer`、Claude `priority="now"`）、`Forker`（如 Codex `thread/fork`）、`Rollbacker`（如 Codex `thread/revert`）。
 
 ### 5.2 内置驱动
 
@@ -336,7 +336,7 @@ Qwen Code（`qwen --acp`）、Grok（`grok agent stdio`）等也说 ACP，但还
 这些功能在 `node/session` 里实现，对所有驱动一致，驱动有原生能力时优先用原生的：
 
 - **排队与插话**：会话忙时新消息排在节点上（`Session.queued_messages`），所有端同步可见，可以编辑、删除或提升为插话。插话优先用 `Steerer`；驱动不支持时，校验轮次 id 后中断当前轮次再重发。
-- **fork 与 rewind**：从某个已完成的轮次分叉出新会话，或把空闲会话退回到某一轮。Claude 用 `--fork-session`，Codex 用 `thread/fork` 和 `thread/rollback`。Web 的"侧栏对话"可以从主会话 fork 出一个旁支会话。
+- **fork 与 rewind**：从某个已完成的轮次分叉出新会话，或把空闲会话退回到某一轮。Claude 用 `--fork-session`，Codex 用 `thread/fork` 和 `thread/revert`（先用 `thread/turns/list` 数出要退到哪一轮之前）。Web 的"侧栏对话"可以从主会话 fork 出一个旁支会话。
 - **后台任务**：CLI 在后台跑的 shell、子智能体等映射成 task，可以列出、停止、读输出的末尾。
 - **标题**：新会话自动生成简短标题，可以在节点设置里关掉或追加指令，也可以手动重新生成。
 - **技能**：`ListSkills` 发现全局和工作区内的 `SKILL.md`，供 Composer 的 `/` 菜单使用。

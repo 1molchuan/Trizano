@@ -208,7 +208,7 @@ func (s *Session) Rewind(ctx context.Context, toTurn int32) (*nodev1.Session, in
 			}
 		}
 
-		// Try native driver rollback first (Codex thread/rollback).
+		// Try native driver rollback first (Codex thread/revert).
 		rolledBackNatively := false
 		if s.conn != nil {
 			if rb, ok := s.conn.(driver.Rollbacker); ok {

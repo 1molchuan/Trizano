@@ -322,7 +322,12 @@ func (c *conn) Fork(ctx context.Context) (string, error) {
 	return res.Thread.ID, nil
 }
 
+// turnsPage is how many turns Rollback asks Codex for at a time.
+const turnsPage = 100
+
 // Rollback drops the last numTurns turns from the active Codex thread.
+// Codex reverts a thread to before a turn it names, so the turns are counted
+// off its list, latest first.
 func (c *conn) Rollback(ctx context.Context, numTurns int) error {
 	if !c.handshaken() || c.threadID == "" {
 		return errors.New("codex thread is not open")
@@ -330,10 +335,28 @@ func (c *conn) Rollback(ctx context.Context, numTurns int) error {
 	if numTurns <= 0 {
 		return nil
 	}
-	_, err := c.peer.CallContext(ctx, "thread/rollback", threadRollbackParams{
-		ThreadID: c.threadID,
-		NumTurns: numTurns,
-	})
+	var before string
+	var cursor *string
+	for left := numTurns; left > 0; {
+		var page threadTurnsListResponse
+		if err := callInto(ctx, c.peer, "thread/turns/list", threadTurnsListParams{
+			ThreadID:      c.threadID,
+			Cursor:        cursor,
+			Limit:         min(left, turnsPage),
+			SortDirection: "desc",
+			ItemsView:     "notLoaded",
+		}, &page); err != nil {
+			return err
+		}
+		for _, turn := range page.Data[:min(left, len(page.Data))] {
+			before = turn.ID
+			left--
+		}
+		if cursor = page.NextCursor; left > 0 && (cursor == nil || len(page.Data) == 0) {
+			return fmt.Errorf("codex thread has %d turns fewer than the %d to drop", left, numTurns)
+		}
+	}
+	_, err := c.peer.CallContext(ctx, "thread/revert", threadRevertParams{ThreadID: c.threadID, BeforeTurnID: before})
 	return err
 }
 

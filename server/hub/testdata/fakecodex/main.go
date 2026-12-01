@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -76,6 +77,8 @@ var (
 	thread  = map[string]any{}
 	threads int
 	turns   int
+	// turnIDs are the thread's turns, oldest first, less those reverted.
+	turnIDs []string
 )
 
 // request waits for the client's answer within a turn.
@@ -222,9 +225,34 @@ func handle(m message) {
 	case "turn/interrupt":
 		respond(m.ID, map[string]any{})
 		interrupt(turn{id: params["turnId"].(string), threadID: thread["id"]})
+	case "thread/turns/list":
+		respond(m.ID, turnsPage(params))
+	case "thread/revert":
+		turnIDs = turnIDs[:slices.Index(turnIDs, params["beforeTurnId"].(string))]
+		respond(m.ID, map[string]any{"thread": thread})
+		notify("thread/reverted", map[string]any{"threadId": thread["id"]})
 	default:
 		emit(map[string]any{"id": m.ID, "error": map[string]any{"code": -32601, "message": "fakecodex does not handle " + m.Method}})
 	}
+}
+
+// turnsPage answers thread/turns/list: the turns from the latest back, at
+// most two a page however many are asked for, so that callers page.
+func turnsPage(params map[string]any) map[string]any {
+	start := 0
+	if cursor, ok := params["cursor"].(string); ok {
+		start, _ = strconv.Atoi(cursor)
+	}
+	end := min(start+min(int(params["limit"].(float64)), 2), len(turnIDs))
+	data := []any{}
+	for i := start; i < end; i++ {
+		data = append(data, map[string]any{"id": turnIDs[len(turnIDs)-1-i], "items": []any{}, "itemsView": params["itemsView"], "status": "completed"})
+	}
+	var next any
+	if end < len(turnIDs) {
+		next = strconv.Itoa(end)
+	}
+	return map[string]any{"data": data, "nextCursor": next}
 }
 
 // pageSize makes model/list page, as the real one may.
@@ -293,7 +321,8 @@ type turn struct {
 
 func newTurn() turn {
 	turns++
-	return turn{id: fmt.Sprintf("turn_%d", turns), threadID: thread["id"], cwd: thread["cwd"]}
+	turnIDs = append(turnIDs, fmt.Sprintf("turn_%d", turns))
+	return turn{id: turnIDs[len(turnIDs)-1], threadID: thread["id"], cwd: thread["cwd"]}
 }
 
 func (t turn) object(status string) map[string]any {

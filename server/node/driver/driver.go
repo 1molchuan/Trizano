@@ -260,7 +260,7 @@ type Forker interface {
 }
 
 // Rollbacker is a Conn that can natively roll back the last numTurns turns
-// on the active thread (e.g. Codex thread/rollback).
+// on the active thread (e.g. Codex thread/revert).
 type Rollbacker interface {
 	Rollback(ctx context.Context, numTurns int) error
 }
