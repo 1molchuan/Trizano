@@ -41,6 +41,9 @@ var migrations = []string{
 		cache_read_pm  REAL NOT NULL,
 		cache_write_pm REAL NOT NULL
 	);`,
+	// A node in a WSL distribution: of the Windows machine at ssh_host, or
+	// of the hub's own when ssh_host is empty.
+	`ALTER TABLE nodes ADD COLUMN wsl_distro TEXT NOT NULL DEFAULT '';`,
 }
 
 type Store struct {
@@ -88,24 +91,28 @@ func (s *Store) migrate() error {
 
 func (s *Store) Close() error { return s.db.Close() }
 
-// SSHNode is a machine the hub reaches over ssh.
-type SSHNode struct {
-	ID      string
-	Title   string
+// Node is a node the hub reaches over ssh, in a WSL distribution, or both.
+type Node struct {
+	ID    string
+	Title string
+	// SSHHost is the ssh destination; empty for the hub's own machine.
 	SSHHost string
+	// WSLDistro is the WSL distribution the node runs in; empty for the
+	// machine itself.
+	WSLDistro string
 }
 
-// SSHNodes returns the machines in the order they were added.
-func (s *Store) SSHNodes() ([]SSHNode, error) {
-	rows, err := s.db.Query(`SELECT id, title, ssh_host FROM nodes ORDER BY added`)
+// Nodes returns the nodes in the order they were added.
+func (s *Store) Nodes() ([]Node, error) {
+	rows, err := s.db.Query(`SELECT id, title, ssh_host, wsl_distro FROM nodes ORDER BY added`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []SSHNode
+	var out []Node
 	for rows.Next() {
-		var n SSHNode
-		if err := rows.Scan(&n.ID, &n.Title, &n.SSHHost); err != nil {
+		var n Node
+		if err := rows.Scan(&n.ID, &n.Title, &n.SSHHost, &n.WSLDistro); err != nil {
 			return nil, err
 		}
 		out = append(out, n)
@@ -113,12 +120,12 @@ func (s *Store) SSHNodes() ([]SSHNode, error) {
 	return out, rows.Err()
 }
 
-func (s *Store) AddSSHNode(n SSHNode) error {
-	_, err := s.db.Exec(`INSERT INTO nodes (id, title, ssh_host, added) VALUES (?, ?, ?, unixepoch('subsec') * 1000)`, n.ID, n.Title, n.SSHHost)
+func (s *Store) AddNode(n Node) error {
+	_, err := s.db.Exec(`INSERT INTO nodes (id, title, ssh_host, wsl_distro, added) VALUES (?, ?, ?, ?, unixepoch('subsec') * 1000)`, n.ID, n.Title, n.SSHHost, n.WSLDistro)
 	return err
 }
 
-func (s *Store) DeleteSSHNode(id string) error {
+func (s *Store) DeleteNode(id string) error {
 	_, err := s.db.Exec(`DELETE FROM nodes WHERE id = ?`, id)
 	return err
 }

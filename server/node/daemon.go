@@ -72,6 +72,9 @@ func Serve(ctx context.Context, layout Layout) error {
 	if err := writePID(lock); err != nil {
 		return err
 	}
+	if exe, err := os.Executable(); err == nil {
+		pruneBuilds(exe)
+	}
 	// The lock makes any socket file left behind stale.
 	if err := os.Remove(layout.Socket()); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err

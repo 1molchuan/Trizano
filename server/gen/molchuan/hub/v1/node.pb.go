@@ -92,7 +92,11 @@ type Node struct {
 	// The ssh destination the hub reaches the node at, e.g. "vps-hk" or
 	// "root@1.2.3.4"; empty for the hub's own machine. Clients offer it as the
 	// host editors open the node's folders at over ssh.
-	SshHost       string `protobuf:"bytes,8,opt,name=ssh_host,json=sshHost,proto3" json:"ssh_host,omitempty"`
+	SshHost string `protobuf:"bytes,8,opt,name=ssh_host,json=sshHost,proto3" json:"ssh_host,omitempty"`
+	// The WSL distribution the node runs in, e.g. "Ubuntu-24.04": of the
+	// Windows machine at ssh_host, or of the hub's own when ssh_host is empty.
+	// Its folders are the distribution's, not ssh_host's.
+	WslDistro     string `protobuf:"bytes,9,opt,name=wsl_distro,json=wslDistro,proto3" json:"wsl_distro,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -179,6 +183,13 @@ func (x *Node) GetPhase() string {
 func (x *Node) GetSshHost() string {
 	if x != nil {
 		return x.SshHost
+	}
+	return ""
+}
+
+func (x *Node) GetWslDistro() string {
+	if x != nil {
+		return x.WslDistro
 	}
 	return ""
 }
@@ -415,10 +426,14 @@ func (x *SshHost) GetPort() string {
 
 type AddNodeRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// An ssh destination: a config alias or user@host.
+	// An ssh destination: a config alias or user@host. Empty, with wsl_distro
+	// set, for a distribution of the hub's own machine, which must run Windows.
 	SshHost string `protobuf:"bytes,1,opt,name=ssh_host,json=sshHost,proto3" json:"ssh_host,omitempty"`
-	// Display title. The destination when empty.
-	Title         string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	// Display title. Derived from the destination and distribution when empty.
+	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	// A WSL distribution to run the node in, on the Windows machine at
+	// ssh_host; empty to run it on the machine itself.
+	WslDistro     string `protobuf:"bytes,3,opt,name=wsl_distro,json=wslDistro,proto3" json:"wsl_distro,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -463,6 +478,13 @@ func (x *AddNodeRequest) GetSshHost() string {
 func (x *AddNodeRequest) GetTitle() string {
 	if x != nil {
 		return x.Title
+	}
+	return ""
+}
+
+func (x *AddNodeRequest) GetWslDistro() string {
+	if x != nil {
+		return x.WslDistro
 	}
 	return ""
 }
@@ -595,7 +617,7 @@ var File_molchuan_hub_v1_node_proto protoreflect.FileDescriptor
 
 const file_molchuan_hub_v1_node_proto_rawDesc = "" +
 	"\n" +
-	"\x1amolchuan/hub/v1/node.proto\x12\x0fmolchuan.hub.v1\x1a\x1dmolchuan/node/v1/system.proto\"\xf7\x01\n" +
+	"\x1amolchuan/hub/v1/node.proto\x12\x0fmolchuan.hub.v1\x1a\x1dmolchuan/node/v1/system.proto\"\x96\x02\n" +
 	"\x04Node\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1c\n" +
@@ -604,7 +626,9 @@ const file_molchuan_hub_v1_node_proto_rawDesc = "" +
 	"\x05error\x18\x05 \x01(\tR\x05error\x12.\n" +
 	"\x04info\x18\x06 \x01(\v2\x1a.molchuan.node.v1.NodeInfoR\x04info\x12\x14\n" +
 	"\x05phase\x18\a \x01(\tR\x05phase\x12\x19\n" +
-	"\bssh_host\x18\b \x01(\tR\asshHost\"\x12\n" +
+	"\bssh_host\x18\b \x01(\tR\asshHost\x12\x1d\n" +
+	"\n" +
+	"wsl_distro\x18\t \x01(\tR\twslDistro\"\x12\n" +
 	"\x10ListNodesRequest\"@\n" +
 	"\x11ListNodesResponse\x12+\n" +
 	"\x05nodes\x18\x01 \x03(\v2\x15.molchuan.hub.v1.NodeR\x05nodes\"\x15\n" +
@@ -615,10 +639,12 @@ const file_molchuan_hub_v1_node_proto_rawDesc = "" +
 	"\x05alias\x18\x01 \x01(\tR\x05alias\x12\x1a\n" +
 	"\bhostname\x18\x02 \x01(\tR\bhostname\x12\x12\n" +
 	"\x04user\x18\x03 \x01(\tR\x04user\x12\x12\n" +
-	"\x04port\x18\x04 \x01(\tR\x04port\"A\n" +
+	"\x04port\x18\x04 \x01(\tR\x04port\"`\n" +
 	"\x0eAddNodeRequest\x12\x19\n" +
 	"\bssh_host\x18\x01 \x01(\tR\asshHost\x12\x14\n" +
-	"\x05title\x18\x02 \x01(\tR\x05title\"<\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1d\n" +
+	"\n" +
+	"wsl_distro\x18\x03 \x01(\tR\twslDistro\"<\n" +
 	"\x0fAddNodeResponse\x12)\n" +
 	"\x04node\x18\x01 \x01(\v2\x15.molchuan.hub.v1.NodeR\x04node\"'\n" +
 	"\x11RemoveNodeRequest\x12\x12\n" +

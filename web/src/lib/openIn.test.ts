@@ -93,6 +93,35 @@ describe("openInUrl", () => {
   });
 });
 
+describe("WSL", () => {
+  it("opens a distribution of this machine through Remote-WSL", async () => {
+    const { openInUrl } = await load();
+    expect(openInUrl("vscode", { host: null, wsl: "Ubuntu-24.04", path: "/home/u/app", directory: true })).toBe(
+      "vscode://vscode-remote/wsl+Ubuntu-24.04/home/u/app?windowId=_blank",
+    );
+    expect(openInUrl("cursor", { host: null, wsl: "Ubuntu", path: "/home/u/a.go", line: 4, directory: false })).toBe(
+      "cursor://vscode-remote/wsl+Ubuntu/home/u/a.go:4:1",
+    );
+  });
+
+  it("refuses what no editor URL reaches: WSL behind ssh, or Zed", async () => {
+    const { openInUrl } = await load();
+    expect(() => openInUrl("vscode", { host: "win-pc", wsl: "Ubuntu", path: "/home/u", directory: true })).toThrow(/WSL Ubuntu/);
+    expect(() => openInUrl("zed", { host: null, wsl: "Ubuntu", path: "/home/u", directory: true })).toThrow(/WSL Ubuntu/);
+  });
+
+  it("targets the node's distribution unless this device names an ssh host for it", async () => {
+    const { editorTarget } = await load();
+    const wsl = create(NodeSchema, { name: "nodes/wsl-ubuntu", wslDistro: "Ubuntu", info: create(NodeInfoSchema, { user: "u" }) });
+    expect(editorTarget(wsl)).toEqual({ host: null, wsl: "Ubuntu" });
+    const remote = create(NodeSchema, { name: "nodes/win-pc-ubuntu", sshHost: "win-pc", wslDistro: "Ubuntu" });
+    expect(editorTarget(remote)).toEqual({ host: "win-pc", wsl: "Ubuntu" });
+    const { setSetting } = await import("./settings");
+    setSetting("editorHosts", { "win-pc-ubuntu": "ubuntu-on-win" });
+    expect(editorTarget(remote)).toEqual({ host: "ubuntu-on-win" });
+  });
+});
+
 describe("editorHost", () => {
   const node = (sshHost: string) => create(NodeSchema, { name: "nodes/mac", sshHost, info: create(NodeInfoSchema, { user: "xc" }) });
 

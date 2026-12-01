@@ -11,11 +11,18 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 )
 
-// Client builds ssh invocations that share one master connection per host.
+// multiplex tells whether ssh shares one master connection per host.
+// Win32-OpenSSH, the ssh of a hub on Windows, cannot: ControlMaster fails
+// there.
+var multiplex = runtime.GOOS != "windows"
+
+// Client builds ssh invocations that share one master connection per host
+// where ssh can.
 type Client struct {
 	// ConfigFile replaces ~/.ssh/config when set (ssh -F).
 	ConfigFile string
@@ -36,24 +43,43 @@ func (c *Client) Args(host, remoteCommand string) []string {
 		"-o", "ConnectTimeout=15",
 		"-o", "ServerAliveInterval=15",
 		"-o", "ServerAliveCountMax=3",
-		"-o", "ControlMaster=auto",
-		"-o", "ControlPath="+filepath.Join(c.ControlDir, "%C"),
-		"-o", "ControlPersist=10m",
-		"--", host, remoteCommand,
 	)
-	return args
+	if multiplex {
+		args = append(args,
+			"-o", "ControlMaster=auto",
+			"-o", "ControlPath="+filepath.Join(c.ControlDir, "%C"),
+			"-o", "ControlPersist=10m",
+		)
+	}
+	return append(args, "--", host, remoteCommand)
+}
+
+// Command returns the ssh command that runs remoteCommand on host.
+func (c *Client) Command(ctx context.Context, host, remoteCommand string) (*exec.Cmd, error) {
+	if strings.HasPrefix(strings.TrimSpace(host), "-") {
+		return nil, fmt.Errorf("invalid ssh host %q", host)
+	}
+	if multiplex {
+		if err := os.MkdirAll(c.ControlDir, 0o700); err != nil {
+			return nil, err
+		}
+	}
+	return exec.CommandContext(ctx, "ssh", c.Args(host, remoteCommand)...), nil
 }
 
 // Run runs remoteCommand on host with stdin and returns its stdout. A failure
 // carries what the command or ssh wrote to stderr.
 func (c *Client) Run(ctx context.Context, host, remoteCommand string, stdin io.Reader) ([]byte, error) {
-	if strings.HasPrefix(strings.TrimSpace(host), "-") {
-		return nil, fmt.Errorf("invalid ssh host %q", host)
-	}
-	if err := os.MkdirAll(c.ControlDir, 0o700); err != nil {
+	cmd, err := c.Command(ctx, host, remoteCommand)
+	if err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, "ssh", c.Args(host, remoteCommand)...)
+	return Output(cmd, stdin, "ssh "+host)
+}
+
+// Output runs cmd, which reaches another machine as what says, e.g.
+// "ssh vps-hk", with stdin and returns its stdout. A failure is an *Error.
+func Output(cmd *exec.Cmd, stdin io.Reader, what string) ([]byte, error) {
 	cmd.Stdin = stdin
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -61,16 +87,36 @@ func (c *Client) Run(ctx context.Context, host, remoteCommand string, stdin io.R
 	if err != nil {
 		// Whatever the remote wrote may be in its legacy code page, like
 		// GBK on a Chinese Windows; a proto string must be UTF-8.
-		if msg := strings.ToValidUTF8(strings.TrimSpace(stderr.String()), "\uFFFD"); msg != "" {
-			return nil, fmt.Errorf("ssh %s: %s", host, msg)
-		}
-		return nil, fmt.Errorf("ssh %s: %w", host, err)
+		return nil, &Error{What: what, Stderr: strings.ToValidUTF8(strings.TrimSpace(stderr.String()), "\uFFFD"), Err: err}
 	}
 	return out, nil
 }
 
+// Error is a remote command that failed.
+type Error struct {
+	// What reached the machine, e.g. "ssh vps-hk".
+	What string
+	// Stderr is what the command, ssh or wsl.exe wrote to stderr, as UTF-8.
+	Stderr string
+	// Err is how the command ended: an *exec.ExitError with its exit
+	// status once it ran.
+	Err error
+}
+
+func (e *Error) Error() string {
+	if e.Stderr != "" {
+		return e.What + ": " + e.Stderr
+	}
+	return e.What + ": " + e.Err.Error()
+}
+
+func (e *Error) Unwrap() error { return e.Err }
+
 // CloseMaster ends the master connection to host, if there is one.
 func (c *Client) CloseMaster(host string) {
+	if !multiplex {
+		return
+	}
 	args := []string{}
 	if c.ConfigFile != "" {
 		args = append(args, "-F", c.ConfigFile)

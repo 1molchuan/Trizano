@@ -80,8 +80,8 @@ func (n *Node) proto() *hubv1.Node {
 		Error:     n.err,
 		Info:      proto.Clone(n.info).(*nodev1.NodeInfo),
 	}
-	if d, ok := n.dialer.(*SSHDialer); ok {
-		node.SshHost = d.Host
+	if d, ok := n.dialer.(*RemoteDialer); ok {
+		node.SshHost, node.WslDistro = d.Host, d.Distro
 	}
 	return node
 }

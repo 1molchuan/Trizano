@@ -1,7 +1,9 @@
 package sshx
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -78,6 +80,19 @@ func TestArgsDoubleDashBeforeHost(t *testing.T) {
 	}
 }
 
+// Win32-OpenSSH has no ControlMaster: a hub on Windows leaves it out.
+func TestArgsWithoutMultiplexing(t *testing.T) {
+	c := &Client{ControlDir: "/tmp/c"}
+	if args := strings.Join(c.Args("vps-1", "uname -sm"), " "); !strings.Contains(args, "ControlMaster=auto") {
+		t.Fatalf("args %s lack ControlMaster", args)
+	}
+	multiplex = false
+	t.Cleanup(func() { multiplex = true })
+	if args := strings.Join(c.Args("vps-1", "uname -sm"), " "); strings.Contains(args, "Control") {
+		t.Fatalf("args %s share a connection", args)
+	}
+}
+
 // gbk is "'uname' 不是内部或外部命令" as a Chinese Windows' cmd.exe writes it.
 var gbk = "'uname' \xb2\xbb\xca\xc7\xc4\xda\xb2\xbf\xbb\xf2\xcd\xe2\xb2\xbf\xc3\xfc\xc1\xee"
 
@@ -93,6 +108,10 @@ func TestRunErrorIsUTF8(t *testing.T) {
 	_, err := c.Run(t.Context(), "win-pc", "uname -sm", nil)
 	if err == nil || !utf8.ValidString(err.Error()) || !strings.Contains(err.Error(), "'uname' �") {
 		t.Fatalf("Run error %q, want it valid UTF-8", err)
+	}
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+		t.Fatalf("Run error %v carries no exit status 1", err)
 	}
 }
 

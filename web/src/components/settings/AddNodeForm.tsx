@@ -12,17 +12,29 @@ import { Spinner } from "~/components/ui/spinner";
 import { useAction } from "~/hooks/useAction";
 import { cn } from "~/lib/utils";
 import { hub } from "~/rpc/client";
+import { useAppStore } from "~/state/store";
 import { toast } from "~/state/toast";
 
+/** The title the hub gives a node when none is set. */
+function defaultTitle(destination: string, distro: string): string {
+  if (!distro) return destination;
+  return destination ? `${destination} · WSL ${distro}` : `WSL ${distro}`;
+}
+
 /**
- * Adds a machine the hub reaches over ssh, inside a dialog. The hub installs
- * the node program there on first connect, so the machine only needs ssh access.
+ * Adds a machine the hub reaches over ssh, or a WSL distribution of a Windows machine, inside a dialog.
+ * The hub installs the node program there on first connect, so the machine only needs ssh access.
  */
 export function AddNodeForm({ onDone }: { onDone: () => void }) {
   const [hosts, setHosts] = useState<SshHost[]>([]);
   const [destination, setDestination] = useState("");
+  const [distro, setDistro] = useState("");
   const [title, setTitle] = useState("");
   const [adding, run] = useAction();
+  // Only a hub on Windows has WSL distributions of its own.
+  const hubOnWindows = useAppStore((s) => s.nodes.local?.node.info?.os === "windows");
+  const target = destination.trim();
+  const wsl = distro.trim();
 
   useEffect(() => {
     const abort = new AbortController();
@@ -37,7 +49,7 @@ export function AddNodeForm({ onDone }: { onDone: () => void }) {
 
   const add = async () => {
     const res = await run("无法添加机器", (signal) =>
-      hub.nodes.addNode({ sshHost: destination.trim(), title: title.trim() }, { signal }),
+      hub.nodes.addNode({ sshHost: target, wslDistro: wsl, title: title.trim() }, { signal }),
     );
     if (res) onDone();
   };
@@ -47,7 +59,8 @@ export function AddNodeForm({ onDone }: { onDone: () => void }) {
       <DialogHeader>
         <DialogTitle>添加机器</DialogTitle>
         <DialogDescription>
-          hub 用自己机器上的 ssh 连过去，第一次连接时自动安装节点程序。需要能免密登录（密钥或 ssh-agent）。
+          hub 用自己机器上的 ssh 连过去，第一次连接时自动安装节点程序。需要能免密登录（密钥或 ssh-agent）。Windows
+          机器上，节点运行在它的 WSL 分发里。
         </DialogDescription>
       </DialogHeader>
       <DialogPanel className="flex flex-col gap-3">
@@ -76,19 +89,30 @@ export function AddNodeForm({ onDone }: { onDone: () => void }) {
           </ScrollArea>
         )}
         <label className="flex flex-col gap-1.5 text-sm">
-          <span className="text-muted-foreground text-xs">ssh 目标（配置里的别名，或 user@host）</span>
+          <span className="text-muted-foreground text-xs">
+            {hubOnWindows ? "ssh 目标（配置里的别名，或 user@host；添加 hub 这台机器的 WSL 分发时留空）" : "ssh 目标（配置里的别名，或 user@host）"}
+          </span>
           <Input value={destination} onChange={(e) => setDestination(e.target.value)} placeholder="vps-hk" className="font-mono" />
         </label>
         <label className="flex flex-col gap-1.5 text-sm">
+          <span className="text-muted-foreground text-xs">WSL 分发（可选）</span>
+          <Input value={distro} onChange={(e) => setDistro(e.target.value)} placeholder="Ubuntu-24.04" className="font-mono" />
+          <span className="text-muted-foreground text-xs">
+            {hubOnWindows
+              ? "只填分发、不填 ssh 目标：添加 hub 这台 Windows 上的分发。两者都填：添加那台 Windows 机器上的分发。"
+              : "ssh 目标是 Windows 机器时填写，节点运行在它的这个 WSL 分发里；可用的分发名用 wsl -l 查看。"}
+          </span>
+        </label>
+        <label className="flex flex-col gap-1.5 text-sm">
           <span className="text-muted-foreground text-xs">显示名称（可选）</span>
-          <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={destination || "香港 VPS"} />
+          <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={defaultTitle(target, wsl) || "香港 VPS"} />
         </label>
       </DialogPanel>
       <DialogFooter>
         <Button variant="ghost" onClick={onDone}>
           取消
         </Button>
-        <Button onClick={() => void add()} disabled={adding || destination.trim() === ""}>
+        <Button onClick={() => void add()} disabled={adding || (target === "" && !(hubOnWindows && wsl !== ""))}>
           {adding && <Spinner />}
           添加
         </Button>

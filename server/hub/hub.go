@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -51,9 +52,9 @@ type Config struct {
 	Origins []string
 	// Local is how the hub runs the node on its own machine.
 	Local nodes.LocalDialer
-	// Dist holds the node program for the platforms of ssh nodes.
+	// Dist holds the node program for the platforms of ssh and WSL nodes.
 	Dist nodes.Dist
-	// RemoteDir is where ssh nodes keep the node program and state.
+	// RemoteDir is where ssh and WSL nodes keep the node program and state.
 	RemoteDir string
 	// SSHConfig replaces ~/.ssh/config when set.
 	SSHConfig string
@@ -124,12 +125,12 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 		return nil, err
 	}
 	h.nodes.Add(ctx, localNodeID, hostname, cfg.Local)
-	saved, err := st.SSHNodes()
+	saved, err := st.Nodes()
 	if err != nil {
 		return nil, err
 	}
 	for _, n := range saved {
-		h.nodes.Add(ctx, n.ID, n.Title, h.sshDialer(n.SSHHost))
+		h.nodes.Add(ctx, n.ID, n.Title, h.remoteDialer(n))
 	}
 	return h, nil
 }
@@ -138,12 +139,14 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 // the store. Node daemons keep running on their machines.
 func (h *Hub) Close() error {
 	h.nodes.Close()
-	saved, err := h.store.SSHNodes()
+	saved, err := h.store.Nodes()
 	if err != nil {
 		return err
 	}
 	for _, n := range saved {
-		h.ssh.CloseMaster(n.SSHHost)
+		if n.SSHHost != "" {
+			h.ssh.CloseMaster(n.SSHHost)
+		}
 	}
 	defer h.lock.Close()
 	return h.store.Close()
@@ -163,8 +166,8 @@ func (h *Hub) ListenAdmin() (net.Listener, error) {
 	return net.Listen("unix", path)
 }
 
-func (h *Hub) sshDialer(host string) *nodes.SSHDialer {
-	return &nodes.SSHDialer{SSH: h.ssh, Host: host, RemoteDir: h.cfg.RemoteDir, Dist: h.cfg.Dist}
+func (h *Hub) remoteDialer(n store.Node) *nodes.RemoteDialer {
+	return &nodes.RemoteDialer{SSH: h.ssh, Host: n.SSHHost, Distro: n.WSLDistro, RemoteDir: h.cfg.RemoteDir, Dist: h.cfg.Dist}
 }
 
 func (h *Hub) publish(ev *hubv1.Event) {
@@ -239,15 +242,46 @@ func (s nodeService) ListSshHosts(ctx context.Context, _ *hubv1.ListSshHostsRequ
 // starting with "-" would reach ssh as an option.
 var sshHost = regexp.MustCompile(`^[A-Za-z0-9_.][A-Za-z0-9_.@:\-]*$`)
 
+// wslDistro is a name WSL gives a distribution. It also passes through
+// cmd.exe and PowerShell unquoted, as the command lines to ssh nodes on
+// Windows need.
+var wslDistro = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+
+// hubOS is the system the hub runs on: only one on Windows has WSL.
+var hubOS = runtime.GOOS
+
 func (s nodeService) AddNode(ctx context.Context, req *hubv1.AddNodeRequest) (*hubv1.AddNodeResponse, error) {
-	if !sshHost.MatchString(req.SshHost) {
-		return nil, connect.Errorf(connect.CodeInvalidArgument, "%q is not an ssh destination", req.SshHost)
+	switch {
+	case req.SshHost == "" && req.WslDistro == "":
+		return nil, connect.NewError(connect.CodeInvalidArgument, "需要 ssh 目标或 WSL 分发")
+	case req.SshHost != "" && !sshHost.MatchString(req.SshHost):
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "%q 不是 ssh 目标", req.SshHost)
+	case req.WslDistro != "" && !wslDistro.MatchString(req.WslDistro):
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "%q 不是 WSL 分发名，分发名只含字母、数字和 ._-", req.WslDistro)
+	case req.SshHost == "" && hubOS != "windows":
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "hub 不在 Windows 上，本机没有 WSL；要用另一台 Windows 机器的 WSL 分发，请填它的 ssh 目标")
 	}
-	n := store.SSHNode{ID: s.h.freeID(req.SshHost), Title: cmp.Or(strings.TrimSpace(req.Title), req.SshHost), SSHHost: req.SshHost}
-	if err := s.h.store.AddSSHNode(n); err != nil {
+	n := store.Node{
+		ID:        s.h.freeID(req.SshHost, req.WslDistro),
+		Title:     cmp.Or(strings.TrimSpace(req.Title), nodeTitle(req.SshHost, req.WslDistro)),
+		SSHHost:   req.SshHost,
+		WSLDistro: req.WslDistro,
+	}
+	if err := s.h.store.AddNode(n); err != nil {
 		return nil, err
 	}
-	return &hubv1.AddNodeResponse{Node: s.h.nodes.Add(s.h.ctx, n.ID, n.Title, s.h.sshDialer(n.SSHHost))}, nil
+	return &hubv1.AddNodeResponse{Node: s.h.nodes.Add(s.h.ctx, n.ID, n.Title, s.h.remoteDialer(n))}, nil
+}
+
+// nodeTitle names a node for people, e.g. "win-pc · WSL Ubuntu".
+func nodeTitle(host, distro string) string {
+	switch {
+	case distro == "":
+		return host
+	case host == "":
+		return "WSL " + distro
+	}
+	return host + " · WSL " + distro
 }
 
 func (s nodeService) RemoveNode(ctx context.Context, req *hubv1.RemoveNodeRequest) (*hubv1.RemoveNodeResponse, error) {
@@ -261,17 +295,26 @@ func (s nodeService) RemoveNode(ctx context.Context, req *hubv1.RemoveNodeReques
 	if err := s.h.nodes.Remove(id); err != nil {
 		return nil, err
 	}
-	return &hubv1.RemoveNodeResponse{}, s.h.store.DeleteSSHNode(id)
+	return &hubv1.RemoveNodeResponse{}, s.h.store.DeleteNode(id)
 }
 
 var slugUnsafe = regexp.MustCompile(`[^a-z0-9]+`)
 
-// freeID derives a node id from an ssh destination, e.g. "root@vps-hk" → "vps-hk".
-func (h *Hub) freeID(host string) string {
+// freeID derives a node id from an ssh destination and WSL distribution,
+// e.g. "root@vps-hk" → "vps-hk", "win-pc" and "Ubuntu" → "win-pc-ubuntu",
+// "" and "Ubuntu" → "wsl-ubuntu".
+func (h *Hub) freeID(host, distro string) string {
 	if _, after, ok := strings.Cut(host, "@"); ok {
 		host = after
 	}
-	base := strings.Trim(slugUnsafe.ReplaceAllString(strings.ToLower(host), "-"), "-")
+	name := host
+	switch {
+	case distro != "" && host == "":
+		name = "wsl-" + distro
+	case distro != "":
+		name = host + "-" + distro
+	}
+	base := strings.Trim(slugUnsafe.ReplaceAllString(strings.ToLower(name), "-"), "-")
 	if base == "" || base == localNodeID {
 		base = "node"
 	}

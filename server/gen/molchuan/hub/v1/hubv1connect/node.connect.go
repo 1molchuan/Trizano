@@ -70,8 +70,9 @@ type NodeServiceClient interface {
 	ListNodes(context.Context, *v1.ListNodesRequest) (*v1.ListNodesResponse, error)
 	// Hosts of the hub's ~/.ssh/config, the machines a node can be added on.
 	ListSshHosts(context.Context, *v1.ListSshHostsRequest) (*v1.ListSshHostsResponse, error)
-	// Adds a machine reached over ssh. The hub installs the node daemon there
-	// on first connect and keeps it at the hub's build.
+	// Adds a machine reached over ssh, or a WSL distribution of a Windows
+	// machine. The hub installs the node daemon there on first connect and
+	// keeps it at the hub's build.
 	AddNode(context.Context, *v1.AddNodeRequest) (*v1.AddNodeResponse, error)
 	// Forgets a node. The daemon and its sessions stay on the machine.
 	RemoveNode(context.Context, *v1.RemoveNodeRequest) (*v1.RemoveNodeResponse, error)
@@ -88,8 +89,9 @@ type NodeServiceHandler interface {
 	ListNodes(context.Context, *v1.ListNodesRequest) (*v1.ListNodesResponse, error)
 	// Hosts of the hub's ~/.ssh/config, the machines a node can be added on.
 	ListSshHosts(context.Context, *v1.ListSshHostsRequest) (*v1.ListSshHostsResponse, error)
-	// Adds a machine reached over ssh. The hub installs the node daemon there
-	// on first connect and keeps it at the hub's build.
+	// Adds a machine reached over ssh, or a WSL distribution of a Windows
+	// machine. The hub installs the node daemon there on first connect and
+	// keeps it at the hub's build.
 	AddNode(context.Context, *v1.AddNodeRequest) (*v1.AddNodeResponse, error)
 	// Forgets a node. The daemon and its sessions stay on the machine.
 	RemoveNode(context.Context, *v1.RemoveNodeRequest) (*v1.RemoveNodeResponse, error)

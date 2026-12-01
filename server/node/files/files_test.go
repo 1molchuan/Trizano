@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"unicode/utf8"
 
@@ -147,16 +146,6 @@ func TestErrors(t *testing.T) {
 	}
 	if _, err := List(dir, "missing"); connect.CodeOf(err) != connect.CodeNotFound {
 		t.Errorf("List(missing): %v", err)
-	}
-	// A FIFO is refused rather than waited on.
-	if err := syscall.Mkfifo(filepath.Join(dir, "pipe"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Read(dir, "pipe"); connect.CodeOf(err) != connect.CodeFailedPrecondition {
-		t.Errorf("Read(pipe): %v", err)
-	}
-	if _, err := List(dir, "pipe"); connect.CodeOf(err) != connect.CodeFailedPrecondition {
-		t.Errorf("List(pipe): %v", err)
 	}
 }
 

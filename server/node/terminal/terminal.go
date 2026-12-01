@@ -313,11 +313,13 @@ func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
 		// Typed before the shell's prompt, the line would be echoed by the
 		// tty and again by the shell's line editor. The shell runs it and
 		// stays when it ends. A write fails only once the terminal is gone,
-		// which run reports.
+		// which run reports. Enter is a carriage return, as a terminal
+		// sends it: a Unix tty turns it into a newline, a Windows console
+		// takes nothing else.
 		go func() {
 			select {
 			case <-t.spoke:
-				t.Write([]byte(initialCmd + "\n"))
+				t.Write([]byte(initialCmd + "\r"))
 			case <-t.done:
 			}
 		}()

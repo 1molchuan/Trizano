@@ -106,6 +106,7 @@ hub 和 node 都是 Go 写的静态二进制（`CGO_ENABLED=0`）。
 - 网络断开时 ssh 的连接可能不关闭，只是不再收发数据；ssh 自己的保活要将近一分钟才放弃。所以 hub 给这条 h2c 连接开了心跳：空闲 10 秒发 ping，5 秒内没有回应或写不出数据就关闭连接，进行中的请求随之失败，hub 重新拨号。连接意外断开后，hub 先结束这台主机的 ControlMaster 再重连，免得新的 ssh 又卡在失效的 TCP 连接上。
 - 好处：远端不开端口，也不要求 sshd 允许端口转发。这是 orca 的 "stdio bridge" 思路，但由同一个 Go 二进制完成，不依赖远端有 Node。
 - Mac mini 本机的 node 直接连 unix socket，代码路径和远端一致，只换一个 `Dialer`。
+- WSL 分发里的 node 走同一条 stdio 路径，只是 `attach` 前面换成 `wsl.exe -d <distro> --exec`（本机）或 `ssh <host> wsl.exe -d <distro> --exec`（远端 Windows），见 §6。
 
 ### D6 不可变的版本化安装
 
@@ -115,7 +116,7 @@ hub 和 node 都是 Go 写的静态二进制（`CGO_ENABLED=0`）。
   2. 校验 sha256。
   3. 原子 `mv` 到位，所以目录里要么什么都没有，要么是完整的构建。
 - 连上后比较守护进程上报的构建指纹（`NodeInfo.build`）和 hub 带的版本：不一致且没有正在进行的对话时，调 `SystemService.Shutdown` 让旧守护进程退出，再用新构建 `attach` 拉起；有对话在进行就先沿用旧的，下次连接再换。
-- 每次安装后回收旧构建目录，只保留当前构建和最近的一个旧构建，以便回退。
+- 旧构建目录由守护进程启动时自己回收，只保留当前构建和最近的一个旧构建，以便回退（hub 不再为此跑远端脚本，WSL 和 Windows 上也一样）。
 - 这是 orca orcad 安装模型的精简版，去掉了它的 activation journal 和 fence 层。
 
 ### D7 会话存活与恢复
@@ -157,9 +158,9 @@ Mac mini 上的 hub 仍由 launchd 托管，不依赖桌面端。细节见 §4.6
 |---|---|
 | `hub`（`hub.go`） | 组装各服务；把 `/nodes/{node}/` 反向代理到节点；汇总各节点的事件流，分配全局 `seq`，回放缓冲用 `internal/eventlog`（字节数加时间窗上限：hub 4 MiB、1 小时，节点 16 MiB、10 分钟；hub 的字节上限取得小，是因为积压再多时客户端重拉它正在显示的几个时间线比回放更省）。客户端 `Watch(since)` 接不上时，第一条 `hello` 的 `resumed` 为 false，客户端据此重拉（即下文的 resync） |
 | `hub/auth` | 身份密钥，hello 签名，配对，passkey（`go-webauthn/webauthn`），设备密钥登录，token 签发与吊销 |
-| `hub/nodes` | 节点注册表（来源是 `~/.ssh/config` 加手动添加）与连接监督；`Dialer`（本机 unix socket、ssh）；SSH 安装、构建替换与旧构建回收；终端 WebSocket 桥；控制桥（§5.5） |
-| `hub/sshx` | 用系统 OpenSSH 执行命令，ControlMaster 复用连接，ControlPath 放在 `<data>/ssh` |
-| `hub/store` | SQLite `hub.db`（`modernc.org/sqlite`，无 CGO）：节点、设备、token 哈希、自定义模型价格。配对只在内存里 |
+| `hub/nodes` | 节点注册表（来源是 `~/.ssh/config` 加手动添加）与连接监督；`Dialer`：`LocalDialer`（本机 unix socket）和 `RemoteDialer`（ssh、本机 WSL 分发、经 ssh 到 Windows 的 WSL 分发，§6）；安装与构建替换；终端 WebSocket 桥；控制桥（§5.5） |
+| `hub/sshx` | 用系统 OpenSSH 执行命令，ControlMaster 复用连接，ControlPath 放在 `<data>/ssh`。hub 在 Windows 上时不复用：Win32-OpenSSH 不支持 ControlMaster |
+| `hub/store` | SQLite `hub.db`（`modernc.org/sqlite`，无 CGO）：节点（ssh 目标、WSL 分发）、设备、token 哈希、自定义模型价格。配对只在内存里 |
 | `hub/webui` | 用 `go:embed`（`-tags embedweb`）提供 Web 的构建产物，`/assets/*` 设 `private, immutable` |
 | `orch.go`、`usage.go` | 跨节点交接（`OrchestrationService`）和委派转发；汇总各节点的用量与费用（`UsageService`） |
 | 管理 socket | `<data>/admin.sock`，数据目录是 0700，所以只有 hub 所在的用户能连。`molchuan pairings / approve / deny / devices / revoke` 走它，不需要另外的管理令牌 |
@@ -190,7 +191,7 @@ hub 自己的服务（`molchuan.hub.v1`）：
 
 - **AuthService**：`Hello`、`Me`、`StartPairing`、`FinishPairing`、`AwaitPairing`、`StartLogin`、`FinishLogin`、`Logout`
 - **DeviceService**：`ListDevices`、`RevokeDevice`、`ListPairings`、`DecidePairing`
-- **NodeService**：`ListNodes`、`ListSshHosts`、`AddNode`、`RemoveNode`。探测、安装和升级在连接时自动完成，没有单独的接口
+- **NodeService**：`ListNodes`、`ListSshHosts`、`AddNode`、`RemoveNode`。`AddNode` 收 ssh 目标和可选的 WSL 分发（§6）。探测、安装和升级在连接时自动完成，没有单独的接口
 - **OrchestrationService**：`HandoffSession`（跨节点交接，§5.5）
 - **UsageService**：`GetUsageSummary`（汇总各节点）、`GetPricing`、`SetPricing`（自定义模型价格）
 - **EventService**：`Watch(since)` server-stream。事件有 `hello{resumed}`、`node`、`node_removed`、`node_event`（包着节点事件）、`pairings`、`heartbeat`
@@ -269,7 +270,7 @@ ccd 补丁要解决的是：Claude Desktop 的前端被锁在 Electron 里。本
 - **登录**：用设备密钥。P-256 密钥存在应用数据目录的 `device_key.pem`，签名格式与安卓相同（§8）。standalone 模式下，配对码由桌面端直接调用本机的 `molchuan approve --data <dir>` 批准。
 - **standalone**：`StandaloneManager`（`standalone.rs`）选端口，拉起随包的 `molchuan` 和 `molchuan-node`，数据放在应用数据目录下各自的子目录。默认只监听 127.0.0.1，可选监听 0.0.0.0 供局域网访问。停止 standalone 时结束 hub 进程，再用 `molchuan-node stop` 停掉它拉起的节点守护进程（守护进程本来会比 hub 活得久）；应用退出和改设置重启时只结束 hub。hub 运行时持有数据目录里的 `hub.lock`，并把进程号写进 `hub.pid`；启动 standalone 前发现锁被占着（上次崩溃或被强杀留下的 hub），就按 `hub.pid` 结束那个进程，等锁释放后再启动。应用是单实例的（`tauri-plugin-single-instance`），窗口关到托盘后再次打开只会唤出已有的窗口。Windows 上节点守护进程用 `CREATE_NO_WINDOW` 启动，拥有一个没有窗口的控制台，它拉起的智能体及其子进程共用这个控制台，不会弹出黑框。
 - **托盘与通知**：托盘显示待确认和运行中的会话数，有待确认时设应用角标；系统通知默认开启，由桌面端管理通知权限。
-- **构建**：推 `v*` 标签时，CI（`.github/workflows/desktop.yml`）为 macOS arm64、Windows x64、Linux x64 构建安装包，Go sidecar 一并交叉编译。
+- **构建**：推 `v*` 标签时，CI（`.github/workflows/desktop.yml`）为 macOS arm64、Windows x64、Linux x64 构建安装包，Go sidecar 一并交叉编译。安装包还经 `bundle.resources` 带上 `dist/molchuan-node_linux_{amd64,arm64}`（`-s -w` 控制体积），standalone 的 hub 用它们安装 Linux 机器和 WSL 分发上的节点；`StandaloneManager` 先在 Tauri 的资源目录（Windows 是安装目录，macOS 是 `Contents/Resources`，Linux 是 `/usr/lib/Trizano`）里找 `dist/`，再找 sidecar 旁边的。
 
 托管在 Mac mini 上的 hub 只绑 127.0.0.1，对外暴露由用户自选的隧道或反代完成，推荐 Cloudflare Tunnel 或 Tailscale Serve，因为它们自带 HTTPS。ccd 的经验照用：静态资源设 `private`，避免被 CDN 边缘缓存后绕过登录；事件流设心跳和断线回放；单 host 连接数要控制，所以事件只走一条流。
 
@@ -366,21 +367,29 @@ ACP 智能体（OpenCode、Antigravity 等）不读它们的私有存储（OpenC
 
 新增机器的流程：
 
-1. `ListSshHosts` 解析 `~/.ssh/config`，用户选择或填写一个 host。
-2. 探测：执行 `ssh <host> uname -sm` 得到 os/arch，选出对应的 `molchuan-node` 并算出构建指纹，再用 `test -x` 看 `~/.1molchuan/bin/<build>/molchuan-node` 装了没有。
-3. 安装（缺这个构建时）：
-   1. 通过 `ssh <host> 'mkdir -p … && cat > ….partial && sha256sum ….partial'` 从 stdin 流式上传，不依赖 SFTP。
-   2. 校验返回的 sha256。
+1. `ListSshHosts` 解析 `~/.ssh/config`，用户选择或填写一个 host。Windows 机器上节点运行在它的 WSL 分发里，这时还要填分发名（`AddNode.wsl_distro`）；hub 在 Windows 上时，只填分发名就是 hub 这台机器的分发。
+2. 每一步都只执行一个程序加几个参数，不跑 shell 脚本，由 `RemoteDialer` 按节点的位置包一层：
+   - ssh：`ssh <host> <argv>`，参数按 POSIX shell 加引号；
+   - 本机 WSL：`wsl.exe -d <distro> --exec <argv>`（带 `WSL_UTF8=1`，wsl.exe 自己的报错才是 UTF-8）；
+   - 经 ssh 的 WSL：`ssh <host> wsl.exe -d <distro> --exec <argv>`。Windows 上 OpenSSH 先把命令行交给默认 shell（通常是 cmd.exe）再由 wsl.exe 解析，不存在对两者都成立的引号写法，所以每个词只能用字母、数字和 `._/=-`；分发名在 `AddNode` 处按同样的字符集校验。
+3. 探测（30 秒超时）：`uname -sm` 得到 os/arch，选出对应的 `molchuan-node` 并算出构建指纹。WSL 分发里再用 `printenv HOME` 取家目录，把 `--remote-dir` 变成绝对路径：wsl.exe 前面的 shell 可能把 `--cd ~` 的 `~` 展开成 Windows 的家目录。然后用 `test -x` 看 `<remote-dir>/bin/<build>/molchuan-node` 装了没有（退出码 1 表示没装）。
+4. 安装（缺这个构建时，5 分钟超时）：
+   1. `mkdir -p`，再用 `dd of=….partial bs=65536` 从 stdin 流式上传（块大小写纯数字，macOS 的 BSD dd 不认 `1M`），不依赖 SFTP。
+   2. `chmod 700`，用 `sha256sum`（macOS 是 `shasum -a 256`）校验。
    3. 原子 `mv` 到位。
-   4. 回收旧构建目录（D6）。
-4. 连接：执行 `ssh <host> ~/.1molchuan/bin/<build>/molchuan-node attach --root ~/.1molchuan/node`，在上面跑 h2c，然后：
-   1. `SystemService.GetInfo` 取守护进程的构建指纹，不一致就按第 6 步替换。
+   4. 旧构建由节点自己回收：守护进程启动时，若程序所在目录名正是自己的构建号，就删掉同级的其他构建目录，只留最新的一个以便回滚（D6）。Windows 上正在运行的程序删不掉，留到下次。
+5. 连接：`<remote-dir>/bin/<build>/molchuan-node attach --root <remote-dir>/node`（同样按上面的方式包一层），在它的 stdio 上跑 h2c，然后：
+   1. `SystemService.GetInfo` 取守护进程的构建指纹，不一致就按第 7 步替换。
    2. 订阅 `EventService.Watch(since=node_seq)`。
    3. 打开控制桥 `SystemService.OpenControlBridge`（§5.5）。
-5. 监督：断线后指数退避重连（1 秒起，最长 30 秒，连接稳定一段时间后重置），状态（connecting、online、offline）作为 `node` 事件推给客户端；替换构建时以 connecting 状态显示"更新节点程序"。
-6. 升级：hub 带的构建变化后，在连接时安装新版 node。该 node 没有运行中的 turn 时让守护进程退出，由新版 `attach` 拉起；有就先沿用旧的，下次连接再换。结构化会话按 D7 恢复，终端在有 tmux 时不受影响。
+6. 监督：断线后指数退避重连（1 秒起，最长 30 秒，连接稳定一段时间后重置），状态（connecting、online、offline）作为 `node` 事件推给客户端；替换构建时以 connecting 状态显示"更新节点程序"。
+7. 升级：hub 带的构建变化后，在连接时安装新版 node。该 node 没有运行中的 turn 时让守护进程退出，由新版 `attach` 拉起；有就先沿用旧的，下次连接再换。结构化会话按 D7 恢复，终端在有 tmux 时不受影响。
 
-hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-amd64、darwin-arm64 四个产物。
+**Windows 机器的诊断**：经 ssh 的探测或安装失败时（比如 cmd.exe 用 GBK 回答"'uname' 不是内部或外部命令"），hub 再执行一次 `powershell -NoProfile -NonInteractive -EncodedCommand <UTF-16LE 的 base64>`。脚本把输出设成 UTF-8，打出带标记的几行：架构、`HKLM\SOFTWARE\OpenSSH` 的 `DefaultShell`、注册表 `HKCU\…\Lxss` 里的 WSL 分发（读注册表不会启动分发，也没有 `wsl --list` 的 UTF-16 输出，Docker Desktop 的分发不列）。据此把错误换成中文指引：没填分发时说明节点要运行在 WSL 里并列出可用分发；分发不存在时列出可用的；默认 shell 是 PowerShell 时要求改回 cmd.exe，因为节点连接要经它传二进制数据。只在失败后探测，正常连接不多启动一次 PowerShell；ssh 以 255 退出（根本没连上）的普通 ssh 节点不再探测，免得离线机器每次重连多等一轮超时。原生 Windows 节点（ConPTY、Job Object、SFTP 上传）还没有做。
+
+**WSL 的 PATH**：WSL 给程序继承的 PATH 里带着 Windows 的目录（`/mnt/c/...`），排在登录 shell 加的目录（nvm、`~/.local/bin`）前面，Windows 上装的同名 npm shim 会抢先。节点在 WSL 里（有 `WSL_DISTRO_NAME`，或内核版本带 microsoft/WSL）时，合并完 PATH 后把 `/mnt/<盘符>` 下的目录挪到最后；其他系统仍是继承的 PATH 优先。
+
+hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-amd64、darwin-arm64 四个产物；桌面安装包只带两个 linux 产物（§4.6）。
 
 ## 7. 事件与同步
 
@@ -434,7 +443,7 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 | 扩展点 | 现有实现 | 预留 |
 |---|---|---|
 | `driver.Driver`，以及 `Conn` 的可选能力接口 | claude、codex、acp | cursor、opencode 专用驱动、pi、observe |
-| `nodes.Dialer`（node 连接） | local（unix socket）、ssh | relay、tailscale、WSL |
+| `nodes.Dialer`（node 连接） | local（unix socket）、remote（ssh、WSL、ssh 加 WSL） | relay、tailscale、原生 Windows（ssh） |
 | 登录方式 | passkey、设备密钥、管理 socket（还没抽成接口） | oidc、agent 设备 |
 | 通知 | 由事件流里的会话状态和未决 item 推出：Web 和桌面端的系统通知、安卓前台服务的通知（还没抽成接口） | FCM、ntfy、webhook |
 | 终端持久化 | tmux（还没抽成接口） | zellij、herdr |
@@ -449,7 +458,7 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 - **重试只放在连接层**：SSH 重连、事件流续传有上限，并有可见状态。业务层没有隐式重试。
 - **契约驱动**：类型从 proto 生成，生成代码不手改。
 - **能力从 CLI 探测，不写死**：模型、思考力度、Fast、模式和其他选项一律由驱动在 `Probe` 时从各 CLI 探测，按 CLI 版本缓存，客户端只渲染探测结果。代码里不写死任何模型或模式列表。
-- **按需抽象**：先做 3 个驱动和 2 种 Dialer，不为想象中的需求加层。
+- **按需抽象**：先做 3 个驱动和 2 种 Dialer（`RemoteDialer` 用同一套引导覆盖 ssh、WSL 和 ssh 加 WSL），不为想象中的需求加层。
 
 ## 12. 里程碑
 

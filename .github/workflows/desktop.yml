@@ -88,6 +88,13 @@ jobs:
             chmod +x "../desktop/src-tauri/binaries/molchuan-${{ matrix.target_triple }}" \
                      "../desktop/src-tauri/binaries/molchuan-node-${{ matrix.target_triple }}"
           fi
+          # The node programs the bundled hub installs on Linux machines and
+          # WSL distributions; bundle.resources ships them as dist/.
+          mkdir -p ../desktop/src-tauri/dist
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w" \
+              -o "../desktop/src-tauri/dist/molchuan-node_linux_$arch" ./cmd/molchuan-node
+          done
 
       - name: Run Desktop Rust unit tests
         shell: bash

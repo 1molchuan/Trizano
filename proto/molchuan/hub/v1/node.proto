@@ -15,8 +15,9 @@ service NodeService {
   rpc ListNodes(ListNodesRequest) returns (ListNodesResponse);
   // Hosts of the hub's ~/.ssh/config, the machines a node can be added on.
   rpc ListSshHosts(ListSshHostsRequest) returns (ListSshHostsResponse);
-  // Adds a machine reached over ssh. The hub installs the node daemon there
-  // on first connect and keeps it at the hub's build.
+  // Adds a machine reached over ssh, or a WSL distribution of a Windows
+  // machine. The hub installs the node daemon there on first connect and
+  // keeps it at the hub's build.
   rpc AddNode(AddNodeRequest) returns (AddNodeResponse);
   // Forgets a node. The daemon and its sessions stay on the machine.
   rpc RemoveNode(RemoveNodeRequest) returns (RemoveNodeResponse);
@@ -40,6 +41,10 @@ message Node {
   // "root@1.2.3.4"; empty for the hub's own machine. Clients offer it as the
   // host editors open the node's folders at over ssh.
   string ssh_host = 8;
+  // The WSL distribution the node runs in, e.g. "Ubuntu-24.04": of the
+  // Windows machine at ssh_host, or of the hub's own when ssh_host is empty.
+  // Its folders are the distribution's, not ssh_host's.
+  string wsl_distro = 9;
 }
 
 enum NodeState {
@@ -71,10 +76,14 @@ message SshHost {
 }
 
 message AddNodeRequest {
-  // An ssh destination: a config alias or user@host.
+  // An ssh destination: a config alias or user@host. Empty, with wsl_distro
+  // set, for a distribution of the hub's own machine, which must run Windows.
   string ssh_host = 1;
-  // Display title. The destination when empty.
+  // Display title. Derived from the destination and distribution when empty.
   string title = 2;
+  // A WSL distribution to run the node in, on the Windows machine at
+  // ssh_host; empty to run it on the machine itself.
+  string wsl_distro = 3;
 }
 
 message AddNodeResponse {

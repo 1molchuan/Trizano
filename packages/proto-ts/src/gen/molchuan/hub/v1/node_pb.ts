@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file molchuan/hub/v1/node.proto.
  */
 export const file_molchuan_hub_v1_node: GenFile = /*@__PURE__*/
-  fileDesc("Chptb2xjaHVhbi9odWIvdjEvbm9kZS5wcm90bxIPbW9sY2h1YW4uaHViLnYxIrsBCgROb2RlEgwKBG5hbWUYASABKAkSDQoFdGl0bGUYAiABKAkSEQoJdHJhbnNwb3J0GAMgASgJEikKBXN0YXRlGAQgASgOMhoubW9sY2h1YW4uaHViLnYxLk5vZGVTdGF0ZRINCgVlcnJvchgFIAEoCRIoCgRpbmZvGAYgASgLMhoubW9sY2h1YW4ubm9kZS52MS5Ob2RlSW5mbxINCgVwaGFzZRgHIAEoCRIQCghzc2hfaG9zdBgIIAEoCSISChBMaXN0Tm9kZXNSZXF1ZXN0IjkKEUxpc3ROb2Rlc1Jlc3BvbnNlEiQKBW5vZGVzGAEgAygLMhUubW9sY2h1YW4uaHViLnYxLk5vZGUiFQoTTGlzdFNzaEhvc3RzUmVxdWVzdCI/ChRMaXN0U3NoSG9zdHNSZXNwb25zZRInCgVob3N0cxgBIAMoCzIYLm1vbGNodWFuLmh1Yi52MS5Tc2hIb3N0IkYKB1NzaEhvc3QSDQoFYWxpYXMYASABKAkSEAoIaG9zdG5hbWUYAiABKAkSDAoEdXNlchgDIAEoCRIMCgRwb3J0GAQgASgJIjEKDkFkZE5vZGVSZXF1ZXN0EhAKCHNzaF9ob3N0GAEgASgJEg0KBXRpdGxlGAIgASgJIjYKD0FkZE5vZGVSZXNwb25zZRIjCgRub2RlGAEgASgLMhUubW9sY2h1YW4uaHViLnYxLk5vZGUiIQoRUmVtb3ZlTm9kZVJlcXVlc3QSDAoEbmFtZRgBIAEoCSIUChJSZW1vdmVOb2RlUmVzcG9uc2UqcQoJTm9kZVN0YXRlEhoKFk5PREVfU1RBVEVfVU5TUEVDSUZJRUQQABIZChVOT0RFX1NUQVRFX0NPTk5FQ1RJTkcQARIVChFOT0RFX1NUQVRFX09OTElORRACEhYKEk5PREVfU1RBVEVfT0ZGTElORRADMuMCCgtOb2RlU2VydmljZRJSCglMaXN0Tm9kZXMSIS5tb2xjaHVhbi5odWIudjEuTGlzdE5vZGVzUmVxdWVzdBoiLm1vbGNodWFuLmh1Yi52MS5MaXN0Tm9kZXNSZXNwb25zZRJbCgxMaXN0U3NoSG9zdHMSJC5tb2xjaHVhbi5odWIudjEuTGlzdFNzaEhvc3RzUmVxdWVzdBolLm1vbGNodWFuLmh1Yi52MS5MaXN0U3NoSG9zdHNSZXNwb25zZRJMCgdBZGROb2RlEh8ubW9sY2h1YW4uaHViLnYxLkFkZE5vZGVSZXF1ZXN0GiAubW9sY2h1YW4uaHViLnYxLkFkZE5vZGVSZXNwb25zZRJVCgpSZW1vdmVOb2RlEiIubW9sY2h1YW4uaHViLnYxLlJlbW92ZU5vZGVSZXF1ZXN0GiMubW9sY2h1YW4uaHViLnYxLlJlbW92ZU5vZGVSZXNwb25zZULEAQoTY29tLm1vbGNodWFuLmh1Yi52MUIJTm9kZVByb3RvUAFaRGdpdGh1Yi5jb20vMW1vbGNodWFuLzFtb2xjaHVhbi1jb2RlL3NlcnZlci9nZW4vbW9sY2h1YW4vaHViL3YxO2h1YnYxogIDTUhYqgIPTW9sY2h1YW4uSHViLlYxygIPTW9sY2h1YW5cSHViXFYx4gIbTW9sY2h1YW5cSHViXFYxXEdQQk1ldGFkYXRh6gIRTW9sY2h1YW46Okh1Yjo6VjFiBnByb3RvMw", [file_molchuan_node_v1_system]);
+  fileDesc("Chptb2xjaHVhbi9odWIvdjEvbm9kZS5wcm90bxIPbW9sY2h1YW4uaHViLnYxIs8BCgROb2RlEgwKBG5hbWUYASABKAkSDQoFdGl0bGUYAiABKAkSEQoJdHJhbnNwb3J0GAMgASgJEikKBXN0YXRlGAQgASgOMhoubW9sY2h1YW4uaHViLnYxLk5vZGVTdGF0ZRINCgVlcnJvchgFIAEoCRIoCgRpbmZvGAYgASgLMhoubW9sY2h1YW4ubm9kZS52MS5Ob2RlSW5mbxINCgVwaGFzZRgHIAEoCRIQCghzc2hfaG9zdBgIIAEoCRISCgp3c2xfZGlzdHJvGAkgASgJIhIKEExpc3ROb2Rlc1JlcXVlc3QiOQoRTGlzdE5vZGVzUmVzcG9uc2USJAoFbm9kZXMYASADKAsyFS5tb2xjaHVhbi5odWIudjEuTm9kZSIVChNMaXN0U3NoSG9zdHNSZXF1ZXN0Ij8KFExpc3RTc2hIb3N0c1Jlc3BvbnNlEicKBWhvc3RzGAEgAygLMhgubW9sY2h1YW4uaHViLnYxLlNzaEhvc3QiRgoHU3NoSG9zdBINCgVhbGlhcxgBIAEoCRIQCghob3N0bmFtZRgCIAEoCRIMCgR1c2VyGAMgASgJEgwKBHBvcnQYBCABKAkiRQoOQWRkTm9kZVJlcXVlc3QSEAoIc3NoX2hvc3QYASABKAkSDQoFdGl0bGUYAiABKAkSEgoKd3NsX2Rpc3RybxgDIAEoCSI2Cg9BZGROb2RlUmVzcG9uc2USIwoEbm9kZRgBIAEoCzIVLm1vbGNodWFuLmh1Yi52MS5Ob2RlIiEKEVJlbW92ZU5vZGVSZXF1ZXN0EgwKBG5hbWUYASABKAkiFAoSUmVtb3ZlTm9kZVJlc3BvbnNlKnEKCU5vZGVTdGF0ZRIaChZOT0RFX1NUQVRFX1VOU1BFQ0lGSUVEEAASGQoVTk9ERV9TVEFURV9DT05ORUNUSU5HEAESFQoRTk9ERV9TVEFURV9PTkxJTkUQAhIWChJOT0RFX1NUQVRFX09GRkxJTkUQAzLjAgoLTm9kZVNlcnZpY2USUgoJTGlzdE5vZGVzEiEubW9sY2h1YW4uaHViLnYxLkxpc3ROb2Rlc1JlcXVlc3QaIi5tb2xjaHVhbi5odWIudjEuTGlzdE5vZGVzUmVzcG9uc2USWwoMTGlzdFNzaEhvc3RzEiQubW9sY2h1YW4uaHViLnYxLkxpc3RTc2hIb3N0c1JlcXVlc3QaJS5tb2xjaHVhbi5odWIudjEuTGlzdFNzaEhvc3RzUmVzcG9uc2USTAoHQWRkTm9kZRIfLm1vbGNodWFuLmh1Yi52MS5BZGROb2RlUmVxdWVzdBogLm1vbGNodWFuLmh1Yi52MS5BZGROb2RlUmVzcG9uc2USVQoKUmVtb3ZlTm9kZRIiLm1vbGNodWFuLmh1Yi52MS5SZW1vdmVOb2RlUmVxdWVzdBojLm1vbGNodWFuLmh1Yi52MS5SZW1vdmVOb2RlUmVzcG9uc2VCxAEKE2NvbS5tb2xjaHVhbi5odWIudjFCCU5vZGVQcm90b1ABWkRnaXRodWIuY29tLzFtb2xjaHVhbi8xbW9sY2h1YW4tY29kZS9zZXJ2ZXIvZ2VuL21vbGNodWFuL2h1Yi92MTtodWJ2MaICA01IWKoCD01vbGNodWFuLkh1Yi5WMcoCD01vbGNodWFuXEh1YlxWMeICG01vbGNodWFuXEh1YlxWMVxHUEJNZXRhZGF0YeoCEU1vbGNodWFuOjpIdWI6OlYxYgZwcm90bzM", [file_molchuan_node_v1_system]);
 
 /**
  * @generated from message molchuan.hub.v1.Node
@@ -72,6 +72,15 @@ export type Node = Message<"molchuan.hub.v1.Node"> & {
    * @generated from field: string ssh_host = 8;
    */
   sshHost: string;
+
+  /**
+   * The WSL distribution the node runs in, e.g. "Ubuntu-24.04": of the
+   * Windows machine at ssh_host, or of the hub's own when ssh_host is empty.
+   * Its folders are the distribution's, not ssh_host's.
+   *
+   * @generated from field: string wsl_distro = 9;
+   */
+  wslDistro: string;
 };
 
 /**
@@ -182,18 +191,27 @@ export const SshHostSchema: GenMessage<SshHost> = /*@__PURE__*/
  */
 export type AddNodeRequest = Message<"molchuan.hub.v1.AddNodeRequest"> & {
   /**
-   * An ssh destination: a config alias or user@host.
+   * An ssh destination: a config alias or user@host. Empty, with wsl_distro
+   * set, for a distribution of the hub's own machine, which must run Windows.
    *
    * @generated from field: string ssh_host = 1;
    */
   sshHost: string;
 
   /**
-   * Display title. The destination when empty.
+   * Display title. Derived from the destination and distribution when empty.
    *
    * @generated from field: string title = 2;
    */
   title: string;
+
+  /**
+   * A WSL distribution to run the node in, on the Windows machine at
+   * ssh_host; empty to run it on the machine itself.
+   *
+   * @generated from field: string wsl_distro = 3;
+   */
+  wslDistro: string;
 };
 
 /**
@@ -310,8 +328,9 @@ export const NodeService: GenService<{
     output: typeof ListSshHostsResponseSchema;
   },
   /**
-   * Adds a machine reached over ssh. The hub installs the node daemon there
-   * on first connect and keeps it at the hub's build.
+   * Adds a machine reached over ssh, or a WSL distribution of a Windows
+   * machine. The hub installs the node daemon there on first connect and
+   * keeps it at the hub's build.
    *
    * @generated from rpc molchuan.hub.v1.NodeService.AddNode
    */

@@ -6,6 +6,9 @@
     "externalBin": [
       "binaries/molchuan",
       "binaries/molchuan-node"
-    ]
+    ],
+    "resources": {
+      "dist/*": "dist/"
+    }
   }
 }

@@ -51,8 +51,19 @@ function HostRow({ nodeId }: { nodeId: string }) {
     <SettingsRow
       id={`editor-host-${nodeId}`}
       title={node.title}
-      description={`这台设备的 SSH 配置里连到 ${node.title} 的主机名或 user@host。VS Code 需要装 Remote-SSH 扩展。`}
-      control={<TextField value={hosts[nodeId] ?? ""} onCommit={save} placeholder={defaultEditorHost(node) ?? "本机"} aria-label={`${node.title} 的 SSH 主机`} />}
+      description={
+        node.wslDistro
+          ? `${node.title} 在 WSL 分发 ${node.wslDistro} 里：在它所在的 Windows 上用 VS Code 的 WSL 扩展打开；别的设备上，填这台设备的 SSH 配置里能直接连到这个分发的主机名或 user@host。`
+          : `这台设备的 SSH 配置里连到 ${node.title} 的主机名或 user@host。VS Code 需要装 Remote-SSH 扩展。`
+      }
+      control={
+        <TextField
+          value={hosts[nodeId] ?? ""}
+          onCommit={save}
+          placeholder={node.wslDistro && !node.sshHost ? `本机 WSL ${node.wslDistro}` : (defaultEditorHost(node) ?? "本机")}
+          aria-label={`${node.title} 的 SSH 主机`}
+        />
+      }
     />
   );
 }

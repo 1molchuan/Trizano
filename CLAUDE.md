@@ -22,7 +22,7 @@ export PATH=/usr/local/go/bin:$HOME/go/bin:/opt/node24/bin:$PATH
 |---|---|
 | `pnpm install` | 安装 workspace（`web`、`packages/proto-ts`）的依赖 |
 | `make gen` | `buf lint` 加 `buf generate`：从 `proto/` 生成 `server/gen`（Go + connect-go）和 `packages/proto-ts/src/gen`（TS）。生成的代码会提交，不要手改 |
-| `make test` | 依次跑 `go vet`、`MOLCHUAN_TEST_SSHD=1 go test -race ./...`（会起一个临时 sshd）和 web 的 `tsc --noEmit` |
+| `make test` | 依次跑 `go vet`、`GOOS=windows go vet`、`MOLCHUAN_TEST_SSHD=1 go test -race ./...`（会起一个临时 sshd）和 web 的 `tsc --noEmit` |
 | `make dev` 和 `make dev-web` | 开两个终端分别跑：hub 监听 `127.0.0.1:47900` 并拉起本机 node；Vite 监听 `localhost:5733`，把 `/molchuan.hub.v1.*` 和 `/nodes/` 代理给 hub |
 | `make build` | 构建 web 并内嵌进 hub（`-tags embedweb`），另外构建本机 node 和四个平台的 `bin/dist/molchuan-node_<os>_<arch>` |
 | `make android` / `make android-test` | 构建安卓 release APK。`android-test` 先跑 `make build`，再用 Kotlin 客户端驱动 `bin/molchuan` 跑契约测试（`HubContractTest`） |
@@ -38,7 +38,8 @@ cd android && ./gradlew :app:testDebugUnitTest --tests '*AgentBrandTest'
 cd desktop/src-tauri && cargo test                                     # 需要 GTK/WebKit 开发库，开发 VPS 上没有，靠 CI 跑
 ```
 
-- 测试不调用真实的智能体。`server/hub/testdata/{fakeclaude,fakecodex,fakeacp}` 是假 CLI，测试会把它们 `go build` 成 `claude`、`codex`、`opencode` 等，放到 PATH 最前面。`hub/ssh_e2e_test.go` 只在 `MOLCHUAN_TEST_SSHD=1` 时运行。
+- 测试不调用真实的智能体。`server/hub/testdata/{fakeclaude,fakecodex,fakeacp}` 是假 CLI，测试会把它们 `go build` 成 `claude`、`codex`、`opencode` 等，放到 PATH 最前面。`fakewsl` 和 `fakepowershell` 冒充 Windows 上的 `wsl.exe` 和 PowerShell，WSL 节点的端到端测试（`hub/wsl_e2e_test.go`）靠它们在 Linux 上跑。`TestSSHNode` 和 `TestSSHWSLNode` 只在 `MOLCHUAN_TEST_SSHD=1` 时运行。
+- `make test` 还跑 `GOOS=windows go vet ./...`。只能在 Unix 上跑的测试代码放进 `*_unix_test.go`（`//go:build !windows`）。
 - `node/driver/claude` 的测试默认以非 root 身份运行（`TestMain` 里设了 `asRoot = false`），root 运行 Claude Code 的分支由 `TestRoot` 覆盖。
 - 不带 `embedweb` 构建的 hub 不提供 Web 界面，只返回一句提示，开发时用 Vite 访问。
 
@@ -47,9 +48,9 @@ cd desktop/src-tauri && cargo test                                     # 需要 
 ### 进程、路由与同步
 
 - **hub**（`server/cmd/molchuan`、`server/hub`）：对外的唯一入口，只监听 127.0.0.1。从外网访问靠 Tailscale Serve、Cloudflare Tunnel 等提供 HTTPS，并用 `--origin` 声明对外地址。hub 负责授权、hub API（`molchuan.hub.v1`）、静态 Web、节点管理和事件聚合，自己不跑智能体。`molchuan approve|deny|pairings|devices|revoke` 这几个管理子命令通过 `<data>/admin.sock` 和正在运行的 hub 通信。
-- **node**（`server/cmd/molchuan-node`、`server/node`）：每台机器一个守护进程，只监听 `~/.1molchuan/node/run/node.sock`。它负责智能体进程、PTY 终端（可放进 tmux）、文件、git 和 worktree，状态存在 SQLite（`modernc.org/sqlite`，不需要 CGO）。`attach` 子命令把 stdio 桥接到这个 socket，守护进程没在运行就先拉起。hub 通过 `ssh <host> …/molchuan-node attach` 在 ssh 的 stdio 上跑 h2c 连接远端节点；连本机节点走同一条代码路径，只是换了 Dialer（`hub/nodes/dial.go`）。
+- **node**（`server/cmd/molchuan-node`、`server/node`）：每台机器一个守护进程，只监听 `~/.1molchuan/node/run/node.sock`。它负责智能体进程、PTY 终端（可放进 tmux）、文件、git 和 worktree，状态存在 SQLite（`modernc.org/sqlite`，不需要 CGO）。`attach` 子命令把 stdio 桥接到这个 socket，守护进程没在运行就先拉起。hub 通过 `ssh <host> …/molchuan-node attach` 在 ssh 的 stdio 上跑 h2c 连接远端节点；连本机节点走同一条代码路径，只是换了 Dialer（`hub/nodes/dial.go`）。WSL 分发也是节点：`RemoteDialer`（`hub/nodes/remote.go`）在 `attach` 前面加 `wsl.exe -d <distro> --exec`（hub 在 Windows 上）或 `ssh <host> wsl.exe -d <distro> --exec`（远端 Windows），引导的每一步只跑一个程序加纯字符参数，不跑 shell 脚本；经 ssh 的探测或安装失败时，用 PowerShell 探测 Windows 机器给出中文指引（`winprobe.go`）。
 - **按路径前缀路由**：hub 把 `/nodes/{node}/<procedure>` 去掉前缀后原样反向代理给节点，不解码消息体，所以给 `molchuan.node.v1` 加 RPC 不用改 hub。客户端为每个节点建一个 base URL 为 `/nodes/{node}` 的 Connect transport（见 `web/src/rpc/client.ts`）。终端 I/O 是例外：浏览器通过 WebSocket 连 hub 上的 `TerminalService/AttachTerminal`，每帧是一条 protobuf 消息，hub 再把它桥接到节点的 bidi stream。
-- **构建替换**：节点的“构建”指 node 可执行文件的哈希。远端节点的程序装在 `<remote-dir>/bin/<build>/`，一个构建一个不可变目录。hub 连上节点后，如果发现它跑的是另一个构建，且没有进行中的 turn，就调用 `SystemService.Shutdown`，再用新构建 `attach` 拉起；有进行中的 turn 就先沿用旧的，下次连接再换（见 `hub/nodes/node.go`）。所以改了 node 端代码后，`bin/dist/*` 也要一起重建。
+- **构建替换**：节点的“构建”指 node 可执行文件的哈希。远端节点的程序装在 `<remote-dir>/bin/<build>/`，一个构建一个不可变目录，旧构建由守护进程启动时自己回收（`node/builds.go`）。hub 连上节点后，如果发现它跑的是另一个构建，且没有进行中的 turn，就调用 `SystemService.Shutdown`，再用新构建 `attach` 拉起；有进行中的 turn 就先沿用旧的，下次连接再换（见 `hub/nodes/node.go`）。所以改了 node 端代码后，`bin/dist/*` 也要一起重建。
 - **事件同步**：节点上每个会话是一个 actor goroutine（`node/session/session.go`），run goroutine 以外的代码都通过 `do` 把操作投递给它。时间线 item 带会话内单调递增的 `rev`；节点有自己的 `node_seq`，hub 再分配全局 `seq` 并保留回放窗口。客户端只开一条 `EventService.Watch(since)`：续不上时第一条 `hello` 的 `resumed` 为 false，客户端全部重拉；某个会话的 `rev` 断档，就只重拉这个会话。Web 的 `web/src/state/sync.ts`、`timeline.ts` 和安卓的 `state/Store` 是同一套逻辑的两份实现，改了一边要同步另一边。
 - **显示模型在节点端归一化**：各驱动的事件统一转换成 `proto/molchuan/node/v1/item.proto` 里的 item，客户端只负责渲染。
 

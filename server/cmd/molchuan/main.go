@@ -61,8 +61,8 @@ func main() {
 	dataDir := flag.String("data", defaultData, "the hub's state directory")
 	nodeBin := flag.String("node-bin", filepath.Join(exeDir, "molchuan-node"), "node program for this machine")
 	nodeRoot := flag.String("node-root", "", "state directory of this machine's node (default ~/.1molchuan/node)")
-	dist := flag.String("node-dist", filepath.Join(exeDir, "dist"), "directory of molchuan-node_<os>_<arch> programs for ssh nodes")
-	remoteDir := flag.String("remote-dir", ".1molchuan", "where ssh nodes keep the node program and state, relative to the remote home")
+	dist := flag.String("node-dist", filepath.Join(exeDir, "dist"), "directory of molchuan-node_<os>_<arch> programs for ssh and WSL nodes")
+	remoteDir := flag.String("remote-dir", ".1molchuan", "where ssh and WSL nodes keep the node program and state, relative to the remote home")
 	sshConfig := flag.String("ssh-config", "", "ssh config file (default ~/.ssh/config)")
 	flag.Parse()
 

@@ -46,7 +46,7 @@ release: web dist android
 	cd bin/release && sha256sum * > SHA256SUMS
 
 test:
-	cd server && go vet ./... && MOLCHUAN_TEST_SSHD=1 go test -race ./...
+	cd server && go vet ./... && GOOS=windows go vet ./... && MOLCHUAN_TEST_SSHD=1 go test -race ./...
 	pnpm --filter @molchuan/web typecheck
 
 # Run the hub on 127.0.0.1:47900 with a local node; pair with `make dev-web`,

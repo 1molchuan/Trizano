@@ -229,7 +229,8 @@ pub fn run() {
                 .map_err(|e| format!("failed to resolve app data dir: {e}"))?;
             let device_key = Arc::new(DeviceKey::load_or_create(&data_dir.join("device_key.pem"))?);
             let hubs = Arc::new(HubStore::load(data_dir.join("hubs.json")));
-            let standalone = Arc::new(StandaloneManager::new(data_dir.clone()));
+            let resource_dir = app.path().resource_dir().ok();
+            let standalone = Arc::new(StandaloneManager::new(data_dir.clone(), resource_dir));
             let (host, device_title) = detect_device_names();
             let secret = generate_secret();
 

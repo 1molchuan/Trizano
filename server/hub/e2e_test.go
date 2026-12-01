@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -261,23 +260,6 @@ func build(t *testing.T, out, pkg string, flags ...string) {
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("build %s: %v", pkg, err)
-	}
-}
-
-func stopDaemon(t *testing.T, layout node.Layout) {
-	pid, err := layout.PID()
-	if err != nil {
-		t.Logf("node daemon pid: %v", err)
-		return
-	}
-	syscall.Kill(pid, syscall.SIGTERM)
-	// The daemon writes to the layout until it exited, which the test's
-	// temporary directory must wait for.
-	for deadline := time.Now().Add(10 * time.Second); syscall.Kill(pid, 0) == nil; time.Sleep(20 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Errorf("node daemon %d still running", pid)
-			return
-		}
 	}
 }
 

@@ -65,9 +65,10 @@ export function editorOf(id: EditorId) {
   return EDITORS.find((e) => e.id === id) ?? EDITORS[0]!;
 }
 
-/** host null: the browser runs on the machine itself. */
+/** host null: the browser runs on the machine itself. wsl: the path is in that WSL distribution of the machine. */
 export interface OpenTarget {
   host: string | null;
+  wsl?: string;
   path: string;
   line?: number;
   directory: boolean;
@@ -101,6 +102,16 @@ function zedDestination(host: string): string {
 
 export function openInUrl(editor: EditorId, t: OpenTarget): string {
   const path = encodedPath(t.path);
+  if (t.wsl !== undefined) {
+    // Remote-SSH and Remote-WSL do not chain, and Zed reaches no WSL by URL.
+    if (t.host !== null || editor === "zed") {
+      throw new Error(
+        `WSL ${t.wsl} 的文件只能在它所在的 Windows 上用 VS Code 一类的编辑器打开；在别的设备上，请在「编辑器 › SSH 主机」里填一个能直接连到这个分发的 ssh 主机`,
+      );
+    }
+    const position = t.directory ? "?windowId=_blank" : `:${t.line ?? 1}:1`;
+    return `${editorOf(editor).scheme}://vscode-remote/wsl+${encodeURIComponent(t.wsl)}${path}${position}`;
+  }
   if (editor === "zed") {
     const position = t.line ? `:${t.line}:1` : "";
     if (t.host === null) return `zed://file${path}${position}`;
@@ -124,6 +135,16 @@ export function editorHost(node: Node, hubHost = location.hostname): string | nu
   return getSetting("editorHosts")[nodeIdOf(node.name)] || defaultEditorHost(node, hubHost);
 }
 
+/**
+ * Where an editor on this device opens the node's files: `editorHost`, and the node's WSL distribution
+ * unless this device's setting names an ssh host that reaches the distribution directly.
+ */
+export function editorTarget(node: Node, hubHost = location.hostname): Pick<OpenTarget, "host" | "wsl"> {
+  const own = getSetting("editorHosts")[nodeIdOf(node.name)];
+  if (own) return { host: own };
+  return { host: defaultEditorHost(node, hubHost), wsl: node.wslDistro || undefined };
+}
+
 /** The hub's ssh destination, or the hub's own host for the hub's own machine; null when that is this device. */
 export function defaultEditorHost(node: Node, hubHost = location.hostname): string | null {
   if (node.sshHost) return node.sshHost;
@@ -143,15 +164,18 @@ async function desktopHubHost(): Promise<string> {
 }
 
 export function openIn(editor: EditorId, node: Node, absPath: string, opts: { line?: number; directory?: boolean } = {}) {
+  const title = `无法在 ${editorOf(editor).title} 中打开`;
   const url = (hubHost?: string) =>
-    openInUrl(editor, { host: editorHost(node, hubHost), path: absPath, line: opts.line, directory: opts.directory ?? false });
+    openInUrl(editor, { ...editorTarget(node, hubHost), path: absPath, line: opts.line, directory: opts.directory ?? false });
   if (isDesktop()) {
-    void attempt(`无法在 ${editorOf(editor).title} 中打开`, async () => desktopOpenExternal(url(await desktopHubHost())));
+    void attempt(title, async () => desktopOpenExternal(url(await desktopHubHost())));
     return;
   }
-  const a = document.createElement("a");
-  a.href = url();
-  a.click();
+  void attempt(title, async () => {
+    const a = document.createElement("a");
+    a.href = url();
+    a.click();
+  });
 }
 
 /** Phones have no editor to take the links, so they get no such entries. */

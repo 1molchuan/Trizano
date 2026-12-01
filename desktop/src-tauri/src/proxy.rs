@@ -857,7 +857,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("molchuan-proxy-test-{}", uuid::Uuid::new_v4()));
         let hubs = Arc::new(HubStore::load(dir.join("hubs.json")));
         let device_key = Arc::new(DeviceKey::load_or_create(&dir.join("device_key.pem")).unwrap());
-        let standalone = Arc::new(StandaloneManager::new(dir.clone()));
+        let standalone = Arc::new(StandaloneManager::new(dir.clone(), None));
 
         let rt = DesktopRuntime {
             hubs: hubs.clone(),

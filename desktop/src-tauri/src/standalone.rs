@@ -26,6 +26,11 @@ pub struct BundledBins {
 /// a passkey origin; an IP origin is not a valid WebAuthn RP ID).
 pub struct StandaloneManager {
     data_dir: PathBuf,
+    /// Where the bundle keeps its resources (Tauri's `bundle.resources`),
+    /// among them `dist/`, the node programs for ssh and WSL nodes: beside
+    /// the app on Windows, `Contents/Resources` on macOS, `/usr/lib/<app>`
+    /// on Linux. None outside a bundle.
+    resource_dir: Option<PathBuf>,
     inner: Mutex<Inner>,
 }
 
@@ -35,9 +40,10 @@ struct Inner {
 }
 
 impl StandaloneManager {
-    pub fn new(data_dir: PathBuf) -> Self {
+    pub fn new(data_dir: PathBuf, resource_dir: Option<PathBuf>) -> Self {
         Self {
             data_dir,
+            resource_dir,
             inner: Mutex::new(Inner {
                 running: None,
                 last_error: None,
@@ -53,7 +59,7 @@ impl StandaloneManager {
         self.data_dir.join("standalone-node")
     }
 
-    pub fn find_binaries() -> Option<BundledBins> {
+    pub fn find_binaries(&self) -> Option<BundledBins> {
         let exe_name = if cfg!(windows) {
             "molchuan.exe"
         } else {
@@ -83,11 +89,20 @@ impl StandaloneManager {
             let hub = dir.join(exe_name);
             let node = dir.join(node_name);
             if hub.is_file() && node.is_file() {
-                let dist = dir.join("dist");
+                let dist = Self::find_dist(self.resource_dir.as_deref(), &dir);
                 return Some(BundledBins { hub, node, dist });
             }
         }
         None
+    }
+
+    /// The bundle's `dist/` among its resources, else the one beside the
+    /// programs, as in `~/.1molchuan/app`.
+    fn find_dist(resource_dir: Option<&Path>, bins_dir: &Path) -> PathBuf {
+        resource_dir
+            .map(|r| r.join("dist"))
+            .filter(|d| d.is_dir())
+            .unwrap_or_else(|| bins_dir.join("dist"))
     }
 
     pub fn status(&self, cfg: &StandaloneConfig) -> StandaloneStatus {
@@ -128,7 +143,7 @@ impl StandaloneManager {
             url: format!("http://127.0.0.1:{active_port}"),
             web_url: format!("http://localhost:{active_port}"),
             data_dir: self.hub_data_dir().display().to_string(),
-            bundled_available: Self::find_binaries().is_some(),
+            bundled_available: self.find_binaries().is_some(),
             device_name: cfg.device_name.clone(),
             has_token: cfg.token.as_deref().is_some_and(|t| !t.is_empty()),
             last_error: guard.last_error.clone(),
@@ -152,7 +167,7 @@ impl StandaloneManager {
             guard.last_error = None;
         }
 
-        let bins = Self::find_binaries().ok_or_else(|| {
+        let bins = self.find_binaries().ok_or_else(|| {
             "未找到内嵌的本机服务端（molchuan / molchuan-node），请确认使用完整安装包".to_string()
         })?;
 
@@ -273,7 +288,7 @@ impl StandaloneManager {
     /// Stops the local node daemon, which outlives the hub that started it:
     /// `molchuan-node stop` has it stop its agents and exit, if it runs.
     pub fn stop_node(&self) -> Result<(), String> {
-        let Some(bins) = Self::find_binaries() else {
+        let Some(bins) = self.find_binaries() else {
             return Ok(());
         };
         let mut cmd = Command::new(&bins.node);
@@ -304,7 +319,9 @@ impl StandaloneManager {
         if trimmed.is_empty() {
             return Err("配对码不能为空".to_string());
         }
-        let bins = Self::find_binaries().ok_or_else(|| "未找到本机 molchuan 命令".to_string())?;
+        let bins = self
+            .find_binaries()
+            .ok_or_else(|| "未找到本机 molchuan 命令".to_string())?;
         let hub_dir = self.hub_data_dir();
 
         let mut cmd = Command::new(&bins.hub);
@@ -465,4 +482,30 @@ fn enriched_path() -> String {
         }
     }
     parts.join(sep)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dist_among_resources_else_beside_programs() {
+        let base =
+            std::env::temp_dir().join(format!("molchuan-dist-test-{}", uuid::Uuid::new_v4()));
+        let resources = base.join("resources");
+        let bins = base.join("bins");
+        fs::create_dir_all(resources.join("dist")).unwrap();
+        fs::create_dir_all(&bins).unwrap();
+        assert_eq!(
+            StandaloneManager::find_dist(Some(&resources), &bins),
+            resources.join("dist")
+        );
+        // Resources without dist/, or no bundle: the directory beside the programs.
+        assert_eq!(
+            StandaloneManager::find_dist(Some(&bins), &bins),
+            bins.join("dist")
+        );
+        assert_eq!(StandaloneManager::find_dist(None, &bins), bins.join("dist"));
+        fs::remove_dir_all(&base).unwrap();
+    }
 }

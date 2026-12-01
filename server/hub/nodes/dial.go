@@ -53,16 +53,16 @@ func (d LocalDialer) Dial(ctx context.Context, phase func(string)) (*Link, error
 		args = append(args, "--root", d.Root)
 	}
 	phase("启动节点")
-	conn, err := attachCommand(d.Bin, args...)
+	conn, err := attachCommand(exec.Command(d.Bin, args...))
 	if err != nil {
 		return nil, err
 	}
 	return &Link{Conn: conn, Build: build}, nil
 }
 
-// attachCommand starts a command whose stdio is attached to a node daemon:
-// `molchuan-node attach`, locally or over ssh.
-func attachCommand(name string, args ...string) (net.Conn, error) {
+// attachCommand starts cmd, whose stdio is attached to a node daemon:
+// `molchuan-node attach`, locally, over ssh or in WSL.
+func attachCommand(cmd *exec.Cmd) (net.Conn, error) {
 	stdinR, stdinW, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -73,7 +73,6 @@ func attachCommand(name string, args ...string) (net.Conn, error) {
 		stdinW.Close()
 		return nil, err
 	}
-	cmd := exec.Command(name, args...)
 	cmd.Stdin, cmd.Stdout = stdinR, stdoutW
 	stderr := &strings.Builder{}
 	cmd.Stderr = stderr
