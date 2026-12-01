@@ -176,7 +176,7 @@ Mac mini 上的 hub 仍由 launchd 托管，不依赖桌面端。细节见 §4.6
 | `node/terminal` | PTY（`creack/pty`）上的登录 shell 和智能体原生界面；有 tmux 时持久化（将来可加 zellij、herdr，接口参考 Moshi 的 mux drivers） |
 | `node/files` | 浏览目录、读文件、模糊搜索、上传附件；所有路径经 `os.Root` 限制在工作区内，符号链接也越不出去 |
 | `node/git` | 经 git CLI 读写：status、diff、log、分支、暂存、提交、推送、worktree |
-| `node/store` | SQLite：工作区、会话、items、任务、智能体目录、设置、watch、用量记录、终端。行里存 protobuf 编码的消息，表结构不随字段变 |
+| `node/store` | SQLite：工作区、会话、items、任务、智能体目录、设置、watch、用量记录、终端。行里存 protobuf 编码的消息，表结构不随字段变。时间线每条 item 单独提交，所以用 WAL 加 `synchronous=NORMAL`：提交不等落盘，断电可能丢最后几条，节点进程崩溃不会 |
 
 ### 4.3 契约（`proto/`）
 

@@ -82,15 +82,27 @@ CREATE TABLE terminals (
 );
 `, `
 ALTER TABLE sessions ADD COLUMN fork_from TEXT NOT NULL DEFAULT '';
+`, `
+-- The attachments of a session's messages. A fork shares its source's.
+CREATE TABLE attachments (
+	id         TEXT NOT NULL,
+	session_id TEXT NOT NULL,
+	PRIMARY KEY (id, session_id)
+);
+CREATE INDEX attachments_by_session ON attachments (session_id);
 `}
 
 type Store struct {
 	db *sql.DB
 }
 
-// Open opens the database at path, creating it on first use.
+// Open opens the database at path, creating it on first use. A session
+// commits every item of its timeline on its own, so commits do not wait for
+// the disk (synchronous=NORMAL): the log is synced at checkpoints. A power
+// failure may lose the last commits, which a crash of the node cannot, and
+// neither leaves the database corrupt.
 func Open(path string) (*Store, error) {
-	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(on)")
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(on)")
 	if err != nil {
 		return nil, err
 	}
