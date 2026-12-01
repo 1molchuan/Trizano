@@ -105,4 +105,4 @@ cd desktop/src-tauri && cargo test                                     # 需要 
 - `desktop/src-tauri/Cargo.lock` 里 `molchuan-desktop` 条目
 - `desktop/scripts/bundle-macos.sh` 里的 `VERSION:-x`
 
-推送 `v*` 标签会触发 `.github/workflows/desktop.yml`，构建 macOS、Windows、Linux 的安装包，并上传到同名 Release。安卓 APK 不在 CI 里构建；只有安卓端有改动时，才改 `android/app/build.gradle.kts` 里的 `versionName` 和 `versionCode`。
+推送 `v*` 标签会触发 `.github/workflows/desktop.yml`，构建 macOS、Windows、Linux 安装包以及 Android Release APK（`trizano_<version>_android.apk`），并上传到同名 Release。发版时同步更新 `android/app/build.gradle.kts` 里的 `versionName` 和 `versionCode`；若在仓库 Secrets 中配置了 `ANDROID_KEYSTORE_BASE64`（可选配合 `ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`），CI 会用固定 keystore 签名以支持手机端无痛覆盖升级，否则回退到 debug keystore。
