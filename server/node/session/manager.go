@@ -5,6 +5,7 @@ package session
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -939,16 +940,20 @@ func (m *Manager) Delete(ctx context.Context, name string, removeWorktree bool) 
 	delete(m.sessions, s.id)
 	m.mu.Unlock()
 	s.stop()
-	if removeWorktree && snap.WorktreePath != "" {
-		if err := git.RemoveWorktree(ctx, repoDir, snap.WorktreePath); err != nil {
-			return err
-		}
-	}
 	m.watches.OnSessionDeleted(name)
 	if err := m.store.DeleteSession(s.id); err != nil {
 		return err
 	}
 	m.publish(&nodev1.Event{Kind: &nodev1.Event_SessionRemoved{SessionRemoved: &nodev1.SessionRemoved{Name: name}}})
+	// The worktree goes last: one that cannot be removed leaves its directory
+	// behind, not a session that is stopped but still listed.
+	if removeWorktree && snap.WorktreePath != "" {
+		if err := git.RemoveWorktree(ctx, repoDir, snap.WorktreePath); err != nil {
+			var kept *connect.Error // which says the directory was kept, and why
+			errors.As(err, &kept)
+			return connect.Errorf(kept.Code(), "会话已删除。%s", kept.Message())
+		}
+	}
 	return nil
 }
 

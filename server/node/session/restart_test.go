@@ -2,8 +2,14 @@ package session
 
 import (
 	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+
+	"connectrpc.com/connect/v2"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/node/driver"
@@ -155,4 +161,54 @@ func kinds(t *testing.T, s *Session, ids []string) []string {
 		}
 	}
 	return out
+}
+
+// TestDeleteWhenWorktreeStays deletes a session whose worktree git will not
+// remove: the session is gone all the same, and the error says what stayed.
+func TestDeleteWhenWorktreeStays(t *testing.T) {
+	repo := filepath.Join(t.TempDir(), "app")
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", repo, "-c", "user.name=test", "-c", "user.email=test@example.com"}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git("init", "-b", "main")
+	git("commit", "--allow-empty", "-m", "initial")
+
+	st := openStore(t)
+	p := new(published)
+	m, err := NewManager(t.Context(), st, p.publish, dirs(repo), fakeAttachments{}, map[string]driver.Driver{"fake": &fakeDriver{catalog: testCatalog()}}, []string{"fake"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(m.Close)
+	created, err := m.Create(t.Context(), &nodev1.CreateSessionRequest{Workspace: "workspaces/w", Agent: "fake", WorktreeBranch: "feature"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	git("worktree", "lock", created.WorktreePath)
+
+	err = m.Delete(t.Context(), created.Name, true)
+	if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "会话已删除") {
+		t.Errorf("Delete: %v", err)
+	}
+	if _, err := os.Stat(created.WorktreePath); err != nil {
+		t.Errorf("the worktree: %v", err)
+	}
+	if _, err := m.Get(created.Name); connect.CodeOf(err) != connect.CodeNotFound {
+		t.Errorf("the session is still there: %v", err)
+	}
+	if stored, _ := st.Sessions(); len(stored) != 0 {
+		t.Errorf("stored sessions %v", stored)
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if last := p.events[len(p.events)-1]; last.GetSessionRemoved().GetName() != created.Name {
+		t.Errorf("last event %v", last)
+	}
 }
