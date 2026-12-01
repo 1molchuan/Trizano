@@ -92,34 +92,98 @@ func TestParseWindowsProbe(t *testing.T) {
 	}
 }
 
-func TestWindowsExplain(t *testing.T) {
+func TestWindowsHostAnswers(t *testing.T) {
 	failure := errors.New("ssh win-pc: 'uname' �")
 	w := windowsHost{arch: "AMD64", distros: []string{"Ubuntu-24.04", "Debian"}}
-	for _, tc := range []struct {
-		distro, shell string
-		want          []string
-	}{
-		{"", "", []string{"win-pc 是 Windows 主机（AMD64）", "可用的 WSL 分发：Ubuntu-24.04、Debian"}},
-		{"Alpine", "", []string{"没有名为 Alpine 的 WSL 分发", "可用的 WSL 分发：Ubuntu-24.04、Debian"}},
-		{"ubuntu-24.04", `C:\Program Files\PowerShell\7\pwsh.exe`, []string{`默认 shell 是 C:\Program Files\PowerShell\7\pwsh.exe`, "DefaultShell", "'uname' �"}},
-		{"Debian", "", []string{"ssh win-pc: 'uname' �"}},
-	} {
-		w.shell = tc.shell
-		msg := w.explain("win-pc", tc.distro, failure).Error()
-		for _, want := range tc.want {
-			if !strings.Contains(msg, want) {
-				t.Errorf("distro %q shell %q: %s, want %q in it", tc.distro, tc.shell, msg, want)
-			}
+	if msg := w.explainWSL("win-pc", "Alpine", failure).Error(); !strings.Contains(msg, "没有名为 Alpine 的 WSL 分发") || !strings.Contains(msg, "可用的 WSL 分发：Ubuntu-24.04、Debian") {
+		t.Errorf("missing distribution: %s", msg)
+	}
+	if err := w.explainWSL("win-pc", "ubuntu-24.04", failure); err != failure {
+		t.Errorf("present distribution: %v", err)
+	}
+	if msg := (windowsHost{arch: "AMD64"}).explainWSL("win-pc", "Ubuntu", failure).Error(); !strings.Contains(msg, "还没有 WSL 分发") {
+		t.Errorf("no distributions: %s", msg)
+	}
+	// The CI measured binary stdio passing all of these unchanged.
+	for _, shell := range []string{"", `C:\Windows\System32\cmd.exe`, `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`, `C:\Program Files\PowerShell\7\pwsh.exe`} {
+		if err := (windowsHost{shell: shell}).nativeShell("win-pc"); err != nil {
+			t.Errorf("shell %q: %v", shell, err)
 		}
 	}
-	if msg := (windowsHost{arch: "AMD64"}).explain("win-pc", "", failure).Error(); !strings.Contains(msg, "还没有 WSL 分发") {
-		t.Errorf("no distributions: %s", msg)
+	if err := (windowsHost{shell: `C:\Program Files\Git\bin\bash.exe`}).nativeShell("win-pc"); err == nil || !strings.Contains(err.Error(), "bash.exe") {
+		t.Errorf("Git Bash: %v", err)
+	}
+	for arch, want := range map[string]string{"AMD64": "amd64", "ARM64": "arm64", "x86": ""} {
+		if got, err := (windowsHost{arch: arch}).goarch(); got != want || (err != nil) != (want == "") {
+			t.Errorf("arch %s: %q, %v", arch, got, err)
+		}
+	}
+}
+
+func TestWindowsDir(t *testing.T) {
+	for in, want := range map[string][2]string{
+		".1molchuan":         {".1molchuan", `.\.1molchuan`},
+		"~/.1molchuan":       {".1molchuan", `.\.1molchuan`},
+		"C:/Users/me/remote": {"/C:/Users/me/remote", `C:\Users\me\remote`},
+		`c:\temp\remote`:    {"/C:/temp/remote", `C:\temp\remote`},
+	} {
+		d, err := parseWindowsDir(in)
+		if err != nil || d.sftp() != want[0] || d.cmd() != want[1] {
+			t.Errorf("%q: sftp %q, cmd %q, %v; want %q", in, d.sftp(), d.cmd(), err, want)
+		}
+	}
+	for _, in := range []string{"/srv/molchuan", "my dir", "a&b", "C:/Program Files/x"} {
+		if _, err := parseWindowsDir(in); err == nil {
+			t.Errorf("took %q", in)
+		}
+	}
+}
+
+// The upload makes each directory, puts the program under a partial name and
+// names it when whole. A local path, like the desktop app's under Program
+// Files, is quoted for sftp.
+func TestUploadBatch(t *testing.T) {
+	relative, _ := parseWindowsDir(".1molchuan")
+	got := uploadBatch("/Users/me/Library/Application Support/Trizano/dist/molchuan-node_windows_amd64.exe", relative.join("bin", "0123456789ab", "molchuan-node.exe"))
+	want := `-mkdir .1molchuan
+-mkdir .1molchuan/bin
+-mkdir .1molchuan/bin/0123456789ab
+put "/Users/me/Library/Application Support/Trizano/dist/molchuan-node_windows_amd64.exe" .1molchuan/bin/0123456789ab/molchuan-node.exe.partial
+rename .1molchuan/bin/0123456789ab/molchuan-node.exe.partial .1molchuan/bin/0123456789ab/molchuan-node.exe
+`
+	if got != want {
+		t.Errorf("batch:\n%s\nwant:\n%s", got, want)
+	}
+	absolute, _ := parseWindowsDir("C:/molchuan")
+	program := absolute.join("bin", "0123456789ab", "molchuan-node.exe")
+	if got := uploadBatch("/dist/x.exe", program); !strings.HasPrefix(got, "-mkdir /C:/molchuan\n-mkdir /C:/molchuan/bin\n") || !strings.Contains(got, "rename /C:/molchuan/bin/0123456789ab/molchuan-node.exe.partial /C:/molchuan/bin/0123456789ab/molchuan-node.exe\n") {
+		t.Errorf("absolute batch:\n%s", got)
+	}
+	if program.cmd() != `C:\molchuan\bin\0123456789ab\molchuan-node.exe` {
+		t.Errorf("attach runs %s", program.cmd())
+	}
+	// On a hub on Windows the path has backslashes, which sftp unescapes.
+	if q := sshx.SFTPQuote(`C:\Program Files\Trizano\dist\molchuan-node_windows_amd64.exe`); q != `"C:\\Program Files\\Trizano\\dist\\molchuan-node_windows_amd64.exe"` {
+		t.Errorf("quoted %s", q)
+	}
+}
+
+func TestDistFor(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"molchuan-node_linux_amd64", "molchuan-node_windows_amd64.exe"} {
+		os.WriteFile(filepath.Join(dir, name), nil, 0o700)
+	}
+	if path, err := (Dist{Dir: dir}).For("windows", "amd64"); err != nil || filepath.Base(path) != "molchuan-node_windows_amd64.exe" {
+		t.Errorf("windows: %s, %v", path, err)
+	}
+	if path, err := (Dist{Dir: dir}).For("linux", "amd64"); err != nil || filepath.Base(path) != "molchuan-node_linux_amd64" {
+		t.Errorf("linux: %s, %v", path, err)
 	}
 }
 
 // A machine ssh could not reach is not asked again whether it runs Windows;
 // one whose shell failed the command is.
-func TestExplainAsksOnlyMachinesThatAnswered(t *testing.T) {
+func TestAskWindowsOnlyMachinesThatAnswered(t *testing.T) {
 	bin := t.TempDir()
 	calls := filepath.Join(bin, "calls")
 	script := "#!/bin/sh\necho \"$@\" >> " + calls + "\nexit 1\n"
@@ -133,16 +197,14 @@ func TestExplainAsksOnlyMachinesThatAnswered(t *testing.T) {
 		return fmt.Errorf("install node program on vps: %w", &sshx.Error{What: "ssh vps", Err: err})
 	}
 
-	unreachable := exitWith(255)
-	if err := d.explain(t.Context(), unreachable); err != unreachable {
-		t.Fatalf("explain = %v", err)
+	if _, ok := d.askWindows(t.Context(), exitWith(255)); ok {
+		t.Fatal("found Windows on a machine ssh could not reach")
 	}
 	if _, err := os.Stat(calls); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("asked a machine ssh could not reach")
 	}
-	failed := exitWith(1)
-	if err := d.explain(t.Context(), failed); err != failed {
-		t.Fatalf("explain = %v", err)
+	if _, ok := d.askWindows(t.Context(), exitWith(1)); ok {
+		t.Fatal("found Windows where PowerShell failed")
 	}
 	if b, _ := os.ReadFile(calls); !strings.Contains(string(b), "powershell -NoProfile") {
 		t.Fatalf("ssh calls %q, want the PowerShell probe", b)

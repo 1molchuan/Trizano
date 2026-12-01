@@ -33,12 +33,16 @@ type Client struct {
 // Args returns the ssh arguments that run remoteCommand on host. ssh hands
 // remoteCommand to the remote user's shell.
 func (c *Client) Args(host, remoteCommand string) []string {
+	return append(append([]string{"-T"}, c.options()...), "--", host, remoteCommand)
+}
+
+// options are the options ssh and sftp share.
+func (c *Client) options() []string {
 	var args []string
 	if c.ConfigFile != "" {
 		args = append(args, "-F", c.ConfigFile)
 	}
 	args = append(args,
-		"-T",
 		"-o", "BatchMode=yes",
 		"-o", "ConnectTimeout=15",
 		"-o", "ServerAliveInterval=15",
@@ -51,7 +55,7 @@ func (c *Client) Args(host, remoteCommand string) []string {
 			"-o", "ControlPersist=10m",
 		)
 	}
-	return append(args, "--", host, remoteCommand)
+	return args
 }
 
 // Command returns the ssh command that runs remoteCommand on host.
@@ -75,6 +79,28 @@ func (c *Client) Run(ctx context.Context, host, remoteCommand string, stdin io.R
 		return nil, err
 	}
 	return Output(cmd, stdin, "ssh "+host)
+}
+
+// SFTP runs the sftp commands of batch on host, stopping at the first that
+// fails, except those prefixed with "-".
+func (c *Client) SFTP(ctx context.Context, host, batch string) error {
+	if strings.HasPrefix(strings.TrimSpace(host), "-") {
+		return fmt.Errorf("invalid ssh host %q", host)
+	}
+	if multiplex {
+		if err := os.MkdirAll(c.ControlDir, 0o700); err != nil {
+			return err
+		}
+	}
+	args := append(append([]string{"-b", "-"}, c.options()...), "--", host)
+	_, err := Output(exec.CommandContext(ctx, "sftp", args...), strings.NewReader(batch), "sftp "+host)
+	return err
+}
+
+// SFTPQuote makes s one argument of an sftp command, which splits at
+// spaces and takes \\ and \" as escapes inside double quotes.
+func SFTPQuote(s string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
 }
 
 // Output runs cmd, which reaches another machine as what says, e.g.

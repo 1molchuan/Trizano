@@ -148,7 +148,8 @@ func TestLocalWSLNode(t *testing.T) {
 
 // TestSSHHostRunningWindows reaches a Windows machine through a fake ssh: its
 // cmd.exe fails every command in GBK, and its PowerShell answers the hub's
-// probe. Each node's error says what to do instead.
+// probe. Without a distribution the hub goes on to a node on Windows itself,
+// here missing its program; otherwise the error says what to do.
 func TestSSHHostRunningWindows(t *testing.T) {
 	bin := tools(t)
 	gbk := `'uname' \262\273\312\307\304\332\262\277\273\362\315\342\262\277\303\374\301\356`
@@ -174,14 +175,20 @@ esac
 		}
 	}
 	for _, tc := range []struct {
-		req  *hubv1.AddNodeRequest
-		name string
-		want []string
+		req   *hubv1.AddNodeRequest
+		name  string
+		shell string
+		want  []string
 	}{
-		{&hubv1.AddNodeRequest{SshHost: "win-pc"}, "nodes/win-pc", []string{"win-pc 是 Windows 主机（AMD64）", "可用的 WSL 分发：Ubuntu-24.04。"}},
-		{&hubv1.AddNodeRequest{SshHost: "win-pc", WslDistro: "Debian"}, "nodes/win-pc-debian", []string{"win-pc 上没有名为 Debian 的 WSL 分发"}},
-		{&hubv1.AddNodeRequest{SshHost: "win-pc", WslDistro: "Ubuntu-24.04"}, "nodes/win-pc-ubuntu-24-04", []string{"OpenSSH 默认 shell 是 C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "'uname' �"}},
+		{&hubv1.AddNodeRequest{SshHost: "win-pc"}, "nodes/win-pc", "", []string{"no node program for windows/amd64"}},
+		{&hubv1.AddNodeRequest{SshHost: "win-pc", WslDistro: "Debian"}, "nodes/win-pc-debian", "", []string{"win-pc 上没有名为 Debian 的 WSL 分发", "可用的 WSL 分发：Ubuntu-24.04。"}},
+		// PowerShell as the default shell passes a node's connection.
+		{&hubv1.AddNodeRequest{SshHost: "win-pc", WslDistro: "Ubuntu-24.04"}, "nodes/win-pc-ubuntu-24-04", "", []string{"'uname' �"}},
+		{&hubv1.AddNodeRequest{SshHost: "win-pc"}, "nodes/win-pc-2", `C:\Program Files\Git\bin\bash.exe`, []string{`默认 shell 是 C:\Program Files\Git\bin\bash.exe`}},
 	} {
+		if tc.shell != "" {
+			writeFile(t, filepath.Join(bin, "fakewsl-shell"), tc.shell)
+		}
 		if _, err := nodesAPI.AddNode(th.ctx, tc.req); err != nil {
 			t.Fatal(err)
 		}

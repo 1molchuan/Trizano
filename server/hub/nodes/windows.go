@@ -1,0 +1,152 @@
+package nodes
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"github.com/1molchuan/1molchuan-code/server/hub/sshx"
+	"github.com/1molchuan/1molchuan-code/server/internal/buildid"
+)
+
+// dialWindows reaches a node running on the Windows machine at Host
+// itself. The node program goes up over SFTP: Windows has no dd to write
+// stdin to a file. attach runs through OpenSSH's default shell, cmd.exe or
+// PowerShell, and starts the daemon breaking away from the session's job
+// (sysproc.SetDetached).
+func (d *RemoteDialer) dialWindows(ctx context.Context, phase func(string), win windowsHost) (*Link, error) {
+	if err := win.nativeShell(d.Host); err != nil {
+		return nil, err
+	}
+	goarch, err := win.goarch()
+	if err != nil {
+		return nil, err
+	}
+	root, err := parseWindowsDir(d.RemoteDir)
+	if err != nil {
+		return nil, err
+	}
+	bin, err := d.Dist.For("windows", goarch)
+	if err != nil {
+		return nil, err
+	}
+	build, err := buildid.Of(bin)
+	if err != nil {
+		return nil, err
+	}
+	program := root.join("bin", build, "molchuan-node.exe")
+
+	installed, err := d.installedOnWindows(ctx, program)
+	if err != nil {
+		return nil, err
+	}
+	if !installed {
+		phase("安装节点程序 " + build)
+		uploadCtx, cancel := context.WithTimeout(ctx, installTimeout)
+		defer cancel()
+		if err := d.SSH.SFTP(uploadCtx, d.Host, uploadBatch(bin, program)); err != nil {
+			return nil, fmt.Errorf("经 SFTP 上传节点程序失败（%s 的 sshd 需启用 sftp 子系统）：%w", d.Host, err)
+		}
+	}
+
+	phase("启动节点")
+	cmd, err := d.SSH.Command(context.Background(), d.Host, program.cmd()+" attach --root "+root.join("node").cmd())
+	if err != nil {
+		return nil, err
+	}
+	conn, err := attachCommand(cmd)
+	if err != nil {
+		return nil, err
+	}
+	d.windows = &win
+	return &Link{Conn: conn, Build: build}, nil
+}
+
+const installedMark = "__MOLCHUAN_INSTALLED__"
+
+// installedOnWindows tells whether the node program is at program.
+func (d *RemoteDialer) installedOnWindows(ctx context.Context, program windowsDir) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	script := fmt.Sprintf("if (Test-Path -LiteralPath '%s' -PathType Leaf) { '%s' }", program.cmd(), installedMark)
+	out, err := d.SSH.Run(ctx, d.Host, powerShellCommand(script), nil)
+	return strings.Contains(string(out), installedMark), err
+}
+
+// uploadBatch is the sftp batch that makes program's directory and puts the
+// local file bin there, under a partial name until it is whole.
+func uploadBatch(bin string, program windowsDir) string {
+	var b strings.Builder
+	dir := program.parts[:len(program.parts)-1]
+	for i := range dir {
+		// A directory that is there already is no failure.
+		fmt.Fprintf(&b, "-mkdir %s\n", windowsDir{drive: program.drive, parts: dir[:i+1]}.sftp())
+	}
+	partial := program.sftp() + ".partial"
+	fmt.Fprintf(&b, "put %s %s\n", sshx.SFTPQuote(filepath.ToSlash(bin)), partial)
+	fmt.Fprintf(&b, "rename %s %s\n", partial, program.sftp())
+	return b.String()
+}
+
+// windowsDir is a path on a Windows machine: relative to the home
+// directory, as .1molchuan, or absolute, as C:/molchuan.
+type windowsDir struct {
+	// drive is like "C:" for an absolute path, empty for a relative one.
+	drive string
+	parts []string
+}
+
+var (
+	// windowsWord is a name in a path that passes cmd.exe, PowerShell and
+	// sftp unquoted.
+	windowsWord = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+	driveLetter = regexp.MustCompile(`^[A-Za-z]:`)
+)
+
+// parseWindowsDir reads --remote-dir for a Windows machine, with either
+// slash.
+func parseWindowsDir(s string) (windowsDir, error) {
+	rest := strings.ReplaceAll(strings.TrimPrefix(s, "~/"), `\`, "/")
+	var d windowsDir
+	switch {
+	case driveLetter.MatchString(rest):
+		d.drive, rest = strings.ToUpper(rest[:2]), rest[2:]
+	case strings.HasPrefix(rest, "/"):
+		return windowsDir{}, fmt.Errorf("Windows 机器上的 --remote-dir %q 要么相对家目录，要么是 C:/… 这样带盘符的绝对路径", s)
+	}
+	for _, part := range strings.Split(rest, "/") {
+		if part == "" {
+			continue
+		}
+		if !windowsWord.MatchString(part) {
+			return windowsDir{}, fmt.Errorf("Windows 机器上的 --remote-dir %q 只能用字母、数字和 ._-", s)
+		}
+		d.parts = append(d.parts, part)
+	}
+	return d, nil
+}
+
+func (d windowsDir) join(elems ...string) windowsDir {
+	return windowsDir{drive: d.drive, parts: append(append([]string{}, d.parts...), elems...)}
+}
+
+// sftp is the path as Win32-OpenSSH's sftp-server takes it: relative, or
+// /C:/molchuan.
+func (d windowsDir) sftp() string {
+	if d.drive == "" {
+		return strings.Join(d.parts, "/")
+	}
+	return "/" + d.drive + "/" + strings.Join(d.parts, "/")
+}
+
+// cmd is the path as cmd.exe and PowerShell take it on a command line:
+// .\.1molchuan\... (PowerShell runs no program by a bare relative name, and
+// reads .1molchuan as a number), or C:\molchuan\... .
+func (d windowsDir) cmd() string {
+	if d.drive == "" {
+		return `.\` + strings.Join(d.parts, `\`)
+	}
+	return d.drive + `\` + strings.Join(d.parts, `\`)
+}

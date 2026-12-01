@@ -60,7 +60,7 @@ export function AddNodeForm({ onDone }: { onDone: () => void }) {
         <DialogTitle>添加机器</DialogTitle>
         <DialogDescription>
           hub 用自己机器上的 ssh 连过去，第一次连接时自动安装节点程序。需要能免密登录（密钥或 ssh-agent）。Windows
-          机器上，节点运行在它的 WSL 分发里。
+          机器上，节点直接运行在 Windows 上，或运行在它的某个 WSL 分发里；直接运行时上传要用 sshd 的 SFTP。
         </DialogDescription>
       </DialogHeader>
       <DialogPanel className="flex flex-col gap-3">
@@ -100,7 +100,7 @@ export function AddNodeForm({ onDone }: { onDone: () => void }) {
           <span className="text-muted-foreground text-xs">
             {hubOnWindows
               ? "只填分发、不填 ssh 目标：添加 hub 这台 Windows 上的分发。两者都填：添加那台 Windows 机器上的分发。"
-              : "ssh 目标是 Windows 机器时填写，节点运行在它的这个 WSL 分发里；可用的分发名用 wsl -l 查看。"}
+              : "ssh 目标是 Windows 机器时：留空则节点直接运行在 Windows 上；填写则运行在它的这个 WSL 分发里，可用的分发名用 wsl -l 查看。"}
           </span>
         </label>
         <label className="flex flex-col gap-1.5 text-sm">

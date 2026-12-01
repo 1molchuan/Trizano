@@ -272,7 +272,7 @@ ccd 补丁要解决的是：Claude Desktop 的前端被锁在 Electron 里。本
 - **登录**：用设备密钥。P-256 密钥存在应用数据目录的 `device_key.pem`，签名格式与安卓相同（§8）。standalone 模式下，配对码由桌面端直接调用本机的 `molchuan approve --data <dir>` 批准。
 - **standalone**：`StandaloneManager`（`standalone.rs`）选端口，拉起随包的 `molchuan` 和 `molchuan-node`，数据放在应用数据目录下各自的子目录。默认只监听 127.0.0.1，可选监听 0.0.0.0 供局域网访问。停止 standalone 时结束 hub 进程，再用 `molchuan-node stop` 停掉它拉起的节点守护进程（守护进程本来会比 hub 活得久）；应用退出和改设置重启时只结束 hub。hub 运行时持有数据目录里的 `hub.lock`，并把进程号写进 `hub.pid`；启动 standalone 前发现锁被占着（上次崩溃或被强杀留下的 hub），就按 `hub.pid` 结束那个进程，等锁释放后再启动。应用是单实例的（`tauri-plugin-single-instance`），窗口关到托盘后再次打开只会唤出已有的窗口。Windows 上节点守护进程用 `CREATE_NO_WINDOW` 启动，拥有一个没有窗口的控制台，它拉起的智能体及其子进程共用这个控制台，不会弹出黑框。
 - **托盘与通知**：托盘显示待确认和运行中的会话数，有待确认时设应用角标；系统通知默认开启，由桌面端管理通知权限。
-- **构建**：推 `v*` 标签时，CI（`.github/workflows/desktop.yml`）为 macOS arm64、Windows x64、Linux x64 构建安装包，Go sidecar 一并交叉编译。安装包还经 `bundle.resources` 带上 `dist/molchuan-node_linux_{amd64,arm64}`（`-s -w` 控制体积），standalone 的 hub 用它们安装 Linux 机器和 WSL 分发上的节点；`StandaloneManager` 先在 Tauri 的资源目录（Windows 是安装目录，macOS 是 `Contents/Resources`，Linux 是 `/usr/lib/Trizano`）里找 `dist/`，再找 sidecar 旁边的。
+- **构建**：推 `v*` 标签时，CI（`.github/workflows/desktop.yml`）为 macOS arm64、Windows x64、Linux x64 构建安装包，Go sidecar 一并交叉编译。安装包还经 `bundle.resources` 带上 `dist/molchuan-node_linux_{amd64,arm64}` 和 `dist/molchuan-node_windows_amd64.exe`（`-s -w` 控制体积），standalone 的 hub 用它们安装 Linux 机器、WSL 分发和 Windows 机器上的节点；`StandaloneManager` 先在 Tauri 的资源目录（Windows 是安装目录，macOS 是 `Contents/Resources`，Linux 是 `/usr/lib/Trizano`）里找 `dist/`，再找 sidecar 旁边的。
 
 托管在 Mac mini 上的 hub 只绑 127.0.0.1，对外暴露由用户自选的隧道或反代完成，推荐 Cloudflare Tunnel 或 Tailscale Serve，因为它们自带 HTTPS。ccd 的经验照用：静态资源设 `private`，避免被 CDN 边缘缓存后绕过登录；事件流设心跳和断线回放；单 host 连接数要控制，所以事件只走一条流。
 
@@ -387,11 +387,33 @@ ACP 智能体（OpenCode、Antigravity 等）不读它们的私有存储（OpenC
 6. 监督：断线后指数退避重连（1 秒起，最长 30 秒，连接稳定一段时间后重置），状态（connecting、online、offline）作为 `node` 事件推给客户端；替换构建时以 connecting 状态显示"更新节点程序"。
 7. 升级：hub 带的构建变化后，在连接时安装新版 node。该 node 没有运行中的 turn 时让守护进程退出，由新版 `attach` 拉起；有就先沿用旧的，下次连接再换。结构化会话按 D7 恢复，终端在有 tmux 时不受影响。
 
-**Windows 机器的诊断**：经 ssh 的探测或安装失败时（比如 cmd.exe 用 GBK 回答"'uname' 不是内部或外部命令"），hub 再执行一次 `powershell -NoProfile -NonInteractive -EncodedCommand <UTF-16LE 的 base64>`。脚本把输出设成 UTF-8，打出带标记的几行：架构、`HKLM\SOFTWARE\OpenSSH` 的 `DefaultShell`、注册表 `HKCU\…\Lxss` 里的 WSL 分发（读注册表不会启动分发，也没有 `wsl --list` 的 UTF-16 输出，Docker Desktop 的分发不列）。据此把错误换成中文指引：没填分发时说明节点要运行在 WSL 里并列出可用分发；分发不存在时列出可用的；默认 shell 是 PowerShell 时要求改回 cmd.exe，因为节点连接要经它传二进制数据。只在失败后探测，正常连接不多启动一次 PowerShell；ssh 以 255 退出（根本没连上）的普通 ssh 节点不再探测，免得离线机器每次重连多等一轮超时。原生 Windows 节点（ConPTY、Job Object、SFTP 上传）还没有做。
+**Windows 机器**：经 ssh 的探测失败（cmd.exe 和 PowerShell 不认识 `uname`，比如中文系统的 cmd.exe 用 GBK 回答"'uname' 不是内部或外部命令"；Git Bash 回答 `MINGW64_NT`），或 WSL 节点安装失败时，hub 再执行一次 `powershell -NoProfile -NonInteractive -EncodedCommand <UTF-16LE 的 base64>`。脚本把输出设成 UTF-8，打出带标记的几行：架构、`HKLM\SOFTWARE\OpenSSH` 的 `DefaultShell`、注册表 `HKCU\…\Lxss` 里的 WSL 分发（读注册表不会启动分发，也没有 `wsl --list` 的 UTF-16 输出，Docker Desktop 的分发不列）。只在失败后探测，正常连接不多启动一次 PowerShell；ssh 以 255 退出（根本没连上）的普通 ssh 节点不再探测，免得离线机器每次重连多等一轮超时。然后：
+
+- 填了分发：分发不存在时列出可用的分发，否则报原来的错误。
+- 没填分发：节点直接运行在 Windows 上（`hub/nodes/windows.go`）。
+  1. 默认 shell 必须是 cmd.exe、Windows PowerShell 或 PowerShell 7。CI 实测这三种下 4 MiB 随机二进制 stdio 原样往返；Git Bash 之类会按自己的规则拆命令行，明确报错。
+  2. 按架构（AMD64、ARM64）选 `molchuan-node_windows_<arch>.exe`，用 PowerShell 的 `Test-Path` 看装了没有。
+  3. 安装走 SFTP（`sftp -b -`）：`-mkdir` 各级目录，`put` 到 `.partial`，再 `rename`。Windows 没有 dd 这样把 stdin 写进文件的程序，SSH 通道本身保证完整，所以不再算 sha256。sftp 子系统没开时明确报错。sftp-server 的路径相对家目录，绝对路径写作 `/C:/…`；`--remote-dir` 只能用字母、数字和 `._-`，可以带盘符。
+  4. 连接：`.\.1molchuan\bin\<build>\molchuan-node.exe attach --root .\.1molchuan\node`（绝对路径则是 `C:\…`）。必须带 `.\`：PowerShell 不按裸相对名运行程序，还会把 `.1molchuan` 读成数字；必须用反斜杠：cmd.exe 把命令名里的 `/` 当开关。
+  5. Win32-OpenSSH 把每个会话放进 `KILL_ON_JOB_CLOSE | BREAKAWAY_OK`（`0x2800`）的作业对象，会话一结束其中的进程全被杀掉。`attach` 拉起守护进程时用 `CREATE_BREAKAWAY_FROM_JOB` 脱离（`sysproc.SetDetached`）；只有所在作业会在关闭时杀进程才脱离，不允许脱离就明确报错。GitHub Actions 的 step 也在作业里，但限制位是 0，不杀进程也不许脱离，所以不用脱离。
+  6. 连上后，连接监督协程在内存里记住这是台 Windows 机器，重连直接走这条路，不再先问 `uname`；拨号失败就忘掉，下次重新探测。
+
+**Windows 上的节点运行时**：
+
+- 每个智能体进程和 hub 拉起的 ssh、`attach` 都由 `sysproc.Start` 放进自己的作业对象：先挂起启动，进了作业再恢复，它启动的进程逃不出去；结束或进程退出后关闭作业，留下的子进程一并结束。作业允许脱离（和 Win32-OpenSSH 一样），只有明确要求脱离的进程（守护进程）能离开。
+- 批处理文件（npm 装的 `claude.cmd` 之类）由 Windows 经 cmd.exe 运行，参数会被 cmd.exe 再解析一遍（BatBadBut）：任何位置的 `%`、换行，或引号外的 `& | < > ^` 都拒绝，并提示安装原生 .exe。
+- 终端跑在 ConPTY 伪控制台上（`node/terminal/pty_windows.go`），shell 依次找 pwsh、powershell、`%ComSpec%`。伪控制台的输出要等控制台关闭才结束，所以程序退出时关闭它；挂断就是关闭控制台，关了还不退出的程序过一段宽限期后连同作业一起结束。
+- 健康数据来自 `GetSystemTimes`、`GlobalMemoryStatusEx`、`GetDiskFreeSpaceEx`；Windows 没有平均负载。
+
+**已知限制**：
+
+- Win32-OpenSSH 用公钥登录时是 S4U 登录，没有密码，DPAPI 和凭据管理器不可用。原生 Windows 节点的会话里，`git push` 走 Git Credential Manager、`gh` 读 token 会失败。Claude Code 和 Codex 的凭据是文件，不受影响。
+- Windows 上没有 tmux，终端不会跨守护进程重启保留。
+- 守护进程的 unix socket 在 `--root` 下，路径要短于 108 字节（Windows 的 AF_UNIX 限制）。
 
 **WSL 的 PATH**：WSL 给程序继承的 PATH 里带着 Windows 的目录（`/mnt/c/...`），排在登录 shell 加的目录（nvm、`~/.local/bin`）前面，Windows 上装的同名 npm shim 会抢先。节点在 WSL 里（有 `WSL_DISTRO_NAME`，或内核版本带 microsoft/WSL）时，合并完 PATH 后把 `/mnt/<盘符>` 下的目录挪到最后；其他系统仍是继承的 PATH 优先。
 
-hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-amd64、darwin-arm64 四个产物；桌面安装包只带两个 linux 产物（§4.6）。
+hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-amd64、darwin-arm64、windows-amd64、windows-arm64 六个产物（Windows 的带 `.exe`）；桌面安装包带两个 linux 产物和 windows-amd64（§4.6）。
 
 ## 7. 事件与同步
 
@@ -445,7 +467,7 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 | 扩展点 | 现有实现 | 预留 |
 |---|---|---|
 | `driver.Driver`，以及 `Conn` 的可选能力接口 | claude、codex、acp | cursor、opencode 专用驱动、pi、observe |
-| `nodes.Dialer`（node 连接） | local（unix socket）、remote（ssh、WSL、ssh 加 WSL） | relay、tailscale、原生 Windows（ssh） |
+| `nodes.Dialer`（node 连接） | local（unix socket）、remote（ssh、WSL、ssh 加 WSL、ssh 到原生 Windows） | relay、tailscale |
 | 登录方式 | passkey、设备密钥、管理 socket（还没抽成接口） | oidc、agent 设备 |
 | 通知 | 由事件流里的会话状态和未决 item 推出：Web 和桌面端的系统通知、安卓前台服务的通知（还没抽成接口） | FCM、ntfy、webhook |
 | 终端持久化 | tmux（还没抽成接口） | zellij、herdr |

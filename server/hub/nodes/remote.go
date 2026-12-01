@@ -18,11 +18,15 @@ import (
 )
 
 // Dist is a directory of the node program built for each platform, named
-// molchuan-node_<goos>_<goarch>.
+// molchuan-node_<goos>_<goarch>, with .exe for Windows.
 type Dist struct{ Dir string }
 
 func (d Dist) For(goos, goarch string) (string, error) {
-	path := filepath.Join(d.Dir, fmt.Sprintf("molchuan-node_%s_%s", goos, goarch))
+	name := fmt.Sprintf("molchuan-node_%s_%s", goos, goarch)
+	if goos == "windows" {
+		name += ".exe"
+	}
+	path := filepath.Join(d.Dir, name)
 	if _, err := os.Stat(path); err != nil {
 		return "", fmt.Errorf("no node program for %s/%s: %w", goos, goarch, err)
 	}
@@ -38,12 +42,13 @@ const (
 	installTimeout = 5 * time.Minute
 )
 
-// RemoteDialer reaches a node in a POSIX environment other than the hub's:
-// a machine over ssh, a WSL distribution of the hub's own Windows machine
-// (wsl.exe), or one of a Windows machine over ssh (ssh, then wsl.exe). It
-// installs the node program into RemoteDir/bin/<build>/, an immutable
-// directory per build, and keeps the daemon's state in RemoteDir/node. The
-// daemon removes the builds it no longer needs.
+// RemoteDialer reaches a node on a machine other than the hub's: over ssh,
+// in a WSL distribution of the hub's own Windows machine (wsl.exe), in one
+// of a Windows machine over ssh (ssh, then wsl.exe), or on a Windows machine
+// itself over ssh (dialWindows). It installs the node program into
+// RemoteDir/bin/<build>/, an immutable directory per build, and keeps the
+// daemon's state in RemoteDir/node. The daemon removes the builds it no
+// longer needs.
 //
 // Each step runs one program with plain arguments, no shell script: over
 // ssh to Windows, cmd.exe parses the command line before wsl.exe does. In a
@@ -61,6 +66,11 @@ type RemoteDialer struct {
 	// on the remote machine, so with forward slashes.
 	RemoteDir string
 	Dist      Dist
+
+	// windows is the Windows machine at Host as last probed, while dialing
+	// it works: the next dial goes straight to it rather than asking uname
+	// first. Only the node's supervision, which dials, uses it.
+	windows *windowsHost
 }
 
 func (d *RemoteDialer) Transport() string {
@@ -94,10 +104,30 @@ func (d *RemoteDialer) Reset() {
 }
 
 func (d *RemoteDialer) Dial(ctx context.Context, phase func(string)) (*Link, error) {
+	link, err := d.dial(ctx, phase)
+	if err != nil {
+		// Probe again next time.
+		d.windows = nil
+	}
+	return link, err
+}
+
+func (d *RemoteDialer) dial(ctx context.Context, phase func(string)) (*Link, error) {
 	phase("探测 " + d.where())
+	if d.windows != nil {
+		return d.dialWindows(ctx, phase, *d.windows)
+	}
 	goos, goarch, root, err := d.probe(ctx)
 	if err != nil {
-		return nil, d.explain(ctx, err)
+		// cmd.exe or PowerShell knows no uname; Git Bash answers MINGW64_NT.
+		win, ok := d.askWindows(ctx, err)
+		switch {
+		case !ok:
+			return nil, err
+		case d.Distro == "":
+			return d.dialWindows(ctx, phase, win)
+		}
+		return nil, win.explainWSL(d.Host, d.Distro, err)
 	}
 	bin, err := d.Dist.For(goos, goarch)
 	if err != nil {
@@ -118,7 +148,11 @@ func (d *RemoteDialer) Dial(ctx context.Context, phase func(string)) (*Link, err
 	if !installed {
 		phase("安装节点程序 " + build)
 		if err := d.install(ctx, goos, bin, sum, dir, remoteBin); err != nil {
-			return nil, d.explain(ctx, fmt.Errorf("install node program on %s: %w", d.where(), err))
+			err = fmt.Errorf("install node program on %s: %w", d.where(), err)
+			if win, ok := d.askWindows(ctx, err); ok {
+				return nil, win.explainWSL(d.Host, d.Distro, err)
+			}
+			return nil, err
 		}
 	}
 
@@ -211,29 +245,23 @@ func (d *RemoteDialer) install(ctx context.Context, goos, bin, sum, dir, remoteB
 	return err
 }
 
-// explain turns a failure to probe or install on a Windows machine into what
-// to do about it, which cmd.exe or wsl.exe tells in no useful way: there is
-// no native Windows node, the distribution is missing, or OpenSSH's default
-// shell is not cmd.exe. It asks only after a failure, so a working node
-// needs no PowerShell on every connect.
-func (d *RemoteDialer) explain(ctx context.Context, failure error) error {
+// askWindows asks the machine at Host, after failure, whether it runs
+// Windows, which cmd.exe and wsl.exe tell in no useful way. It asks only
+// after a failure, so a working node needs no PowerShell on every connect.
+func (d *RemoteDialer) askWindows(ctx context.Context, failure error) (windowsHost, bool) {
 	if d.Host == "" {
-		return failure
+		return windowsHost{}, false
 	}
 	// ssh exits 255 when it could not reach the machine at all, which asking
 	// again would only repeat. Through wsl.exe, which exits 255 for its own
 	// failures too, there is no telling.
 	if exit := (*exec.ExitError)(nil); d.Distro == "" && errors.As(failure, &exit) && exit.ExitCode() == 255 {
-		return failure
+		return windowsHost{}, false
 	}
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	win, err := probeWindows(ctx, d.SSH, d.Host)
-	if err != nil {
-		// No Windows machine: the failure tells what went wrong.
-		return failure
-	}
-	return win.explain(d.Host, d.Distro, failure)
+	return win, err == nil
 }
 
 // run runs argv on the machine with stdin and returns its stdout.

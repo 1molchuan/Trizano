@@ -90,19 +90,36 @@ func parseWindowsProbe(out string) (windowsHost, error) {
 	return w, nil
 }
 
-// explain says what to do about failure, a node of host's distro that could
-// not be probed or installed.
-func (w windowsHost) explain(host, distro string, failure error) error {
-	if distro == "" {
-		return fmt.Errorf("%s 是 Windows 主机（%s），节点不能直接运行在 Windows 上，要运行在它的 WSL 分发里。%s", host, w.arch, w.distroHint())
-	}
+// explainWSL says what to do about failure, a node in host's distro that
+// could not be probed or installed.
+func (w windowsHost) explainWSL(host, distro string, failure error) error {
 	if !slices.ContainsFunc(w.distros, func(d string) bool { return strings.EqualFold(d, distro) }) {
 		return fmt.Errorf("%s 上没有名为 %s 的 WSL 分发。%s", host, distro, w.distroHint())
 	}
-	if shell := strings.ToLower(w.shell[strings.LastIndexAny(w.shell, `\/`)+1:]); shell == "powershell.exe" || shell == "pwsh.exe" {
-		return fmt.Errorf("%s 的 OpenSSH 默认 shell 是 %s，节点连接要经默认的 cmd.exe 传递二进制数据：删除注册表 HKLM\\SOFTWARE\\OpenSSH 下的 DefaultShell，或改回 cmd.exe（%w）", host, w.shell, failure)
-	}
 	return failure
+}
+
+// goarch is Go's name for the machine's architecture.
+func (w windowsHost) goarch() (string, error) {
+	switch strings.ToUpper(w.arch) {
+	case "AMD64":
+		return "amd64", nil
+	case "ARM64":
+		return "arm64", nil
+	}
+	return "", fmt.Errorf("不支持 %s 架构的 Windows", w.arch)
+}
+
+// nativeShell refuses a default shell of OpenSSH that the node's
+// connection cannot run through. cmd.exe, Windows PowerShell and
+// PowerShell 7 pass its binary data unchanged, as the CI measured; others,
+// like Git Bash's, read the command line their own way.
+func (w windowsHost) nativeShell(host string) error {
+	switch strings.ToLower(w.shell[strings.LastIndexAny(w.shell, `\/`)+1:]) {
+	case "", "cmd.exe", "powershell.exe", "pwsh.exe":
+		return nil
+	}
+	return fmt.Errorf("%s 的 OpenSSH 默认 shell 是 %s；节点直接运行在 Windows 上需要默认的 cmd.exe 或 PowerShell：删除注册表 HKLM\\SOFTWARE\\OpenSSH 下的 DefaultShell，或改成其中之一", host, w.shell)
 }
 
 func (w windowsHost) distroHint() string {
