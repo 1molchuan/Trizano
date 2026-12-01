@@ -531,12 +531,14 @@ func (m *Manager) probe(id, version string) {
 		return
 	}
 	m.probes.Go(func() {
-		defer m.probing.Delete(d)
 		ctx, cancel := context.WithTimeout(m.probeCtx, cmp.Or(probeTimeouts[id], acpProbeTimeout))
 		defer cancel()
 		probed, err := d.Probe(ctx)
 		m.mu.Lock()
 		defer m.mu.Unlock()
+		// Under the lock that shows its catalog: whoever sees that a probe
+		// came in can start the next one.
+		m.probing.Delete(d)
 		// What a replaced driver's CLI offers is not the agent's any more.
 		if m.drivers[id] != d {
 			return
