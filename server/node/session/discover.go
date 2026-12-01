@@ -105,7 +105,7 @@ func (m *Manager) ImportNative(ctx context.Context, req *nodev1.ImportNativeSess
 				}
 				sess.index[it.Id] = len(sess.items)
 				sess.items = append(sess.items, it)
-				sess.mgr.persistItem(sess.id, len(sess.items)-1, it)
+				sess.mgr.persistItem(sess.id, it)
 				upserts = append(upserts, proto.Clone(it).(*nodev1.Item))
 				added++
 			}

@@ -187,6 +187,7 @@ func (m *Manager) load() error {
 		m.backfillSessionUsage(id, s.Session, items)
 		sess := newSession(m, s.Session, s.Handle, s.PendingContext, items, tasks[id])
 		sess.titleLocked = true
+		sess.forkFrom = s.ForkFrom
 		sess.recover()
 		m.sessions[sess.id] = sess
 		go sess.run()
@@ -968,8 +969,8 @@ func (m *Manager) Close() {
 	})
 }
 
-func (m *Manager) persistItem(sessionID string, ord int, it *nodev1.Item) {
-	if err := m.store.PutItem(sessionID, ord, it); err != nil {
+func (m *Manager) persistItem(sessionID string, it *nodev1.Item) {
+	if err := m.store.PutItem(sessionID, it); err != nil {
 		slog.Error("persist item", "session", sessionID, "item", it.Id, "err", err)
 	}
 }

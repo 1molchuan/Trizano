@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -42,7 +43,9 @@ type Session struct {
 	data           *nodev1.Session
 	handle         string
 	pendingContext string
-	forkOnStart    bool
+	// forkFrom is the handle of the conversation this one branches off: until
+	// the agent told a handle of its own, every start forks that one.
+	forkFrom string
 	pendingSteer   *pendingSteerMsg
 	items           []*nodev1.Item
 	index           map[string]int
@@ -566,15 +569,14 @@ func (s *Session) startConn(ctx context.Context) error {
 	}
 	conn, err := s.mgr.driver(s.data.Agent).Start(ctx, driver.Spec{
 		Cwd:      cwd,
-		Resume:   s.handle,
-		Fork:     s.forkOnStart,
+		Resume:   cmp.Or(s.handle, s.forkFrom),
+		Fork:     s.handle == "" && s.forkFrom != "",
 		Settings: effective(agent, settings(s.data)),
 		Env:      s.mgr.sessionEnv(s.data.Name, int(s.data.GetParent().GetHopCount())),
 	})
 	if err != nil {
 		return err
 	}
-	s.forkOnStart = false
 	s.driverToSession = nil
 	s.sessionToDriver = nil
 	s.conn = conn
@@ -1114,7 +1116,7 @@ func (s *Session) upsert(it *nodev1.Item) {
 		s.index[it.Id] = i
 		s.items = append(s.items, it)
 	}
-	s.mgr.persistItem(s.id, i, it)
+	s.mgr.persistItem(s.id, it)
 	s.data.Rev++
 	s.mgr.publish(&nodev1.Event{Kind: &nodev1.Event_Items{Items: &nodev1.ItemsChanged{
 		Session: s.data.Name,

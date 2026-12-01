@@ -80,6 +80,8 @@ CREATE TABLE terminals (
 	tmux_session TEXT NOT NULL,
 	create_time  INTEGER NOT NULL
 );
+`, `
+ALTER TABLE sessions ADD COLUMN fork_from TEXT NOT NULL DEFAULT '';
 `}
 
 type Store struct {
@@ -158,10 +160,13 @@ type StoredSession struct {
 	Session        *nodev1.Session
 	Handle         string
 	PendingContext string
+	// ForkFrom is the handle of the conversation the agent forks when it
+	// starts without a Handle of its own.
+	ForkFrom string
 }
 
 func (s *Store) Sessions() ([]StoredSession, error) {
-	rows, err := s.db.Query(`SELECT data, handle, pending_context FROM sessions`)
+	rows, err := s.db.Query(`SELECT data, handle, pending_context, fork_from FROM sessions`)
 	if err != nil {
 		return nil, err
 	}
@@ -169,15 +174,15 @@ func (s *Store) Sessions() ([]StoredSession, error) {
 	var out []StoredSession
 	for rows.Next() {
 		var data []byte
-		var handle, pending string
-		if err := rows.Scan(&data, &handle, &pending); err != nil {
+		var handle, pending, forkFrom string
+		if err := rows.Scan(&data, &handle, &pending, &forkFrom); err != nil {
 			return nil, err
 		}
 		sess := new(nodev1.Session)
 		if err := proto.Unmarshal(data, sess); err != nil {
 			return nil, err
 		}
-		out = append(out, StoredSession{Session: sess, Handle: handle, PendingContext: pending})
+		out = append(out, StoredSession{Session: sess, Handle: handle, PendingContext: pending, ForkFrom: forkFrom})
 	}
 	return out, rows.Err()
 }
@@ -196,6 +201,13 @@ func (s *Store) PutSession(id string, sess *nodev1.Session, handle string) error
 // session's first non-slash user message.
 func (s *Store) PutPendingContext(id, text string) error {
 	_, err := s.db.Exec(`UPDATE sessions SET pending_context = ? WHERE id = ?`, text, id)
+	return err
+}
+
+// PutForkFrom saves or clears the handle of the conversation a session forks
+// when its agent first starts.
+func (s *Store) PutForkFrom(id, handle string) error {
+	_, err := s.db.Exec(`UPDATE sessions SET fork_from = ? WHERE id = ?`, handle, id)
 	return err
 }
 
@@ -228,14 +240,16 @@ func (s *Store) Items(sessionID string) ([]*nodev1.Item, error) {
 	return collect(rows, func() *nodev1.Item { return new(nodev1.Item) })
 }
 
-// PutItem stores the item at position ord of the session's timeline.
-func (s *Store) PutItem(sessionID string, ord int, it *nodev1.Item) error {
+// PutItem replaces the item where it is in the session's timeline, or puts
+// a new one after the last.
+func (s *Store) PutItem(sessionID string, it *nodev1.Item) error {
 	data, err := proto.Marshal(it)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`INSERT INTO items (session_id, id, ord, data) VALUES (?, ?, ?, ?)
-		ON CONFLICT (session_id, id) DO UPDATE SET data = excluded.data`, sessionID, it.Id, ord, data)
+	_, err = s.db.Exec(`INSERT INTO items (session_id, id, ord, data)
+		VALUES (?1, ?2, (SELECT COALESCE(MAX(ord), -1) + 1 FROM items WHERE session_id = ?1), ?3)
+		ON CONFLICT (session_id, id) DO UPDATE SET data = excluded.data`, sessionID, it.Id, data)
 	return err
 }
 

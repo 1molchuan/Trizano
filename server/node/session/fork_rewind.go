@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -42,7 +43,7 @@ func (m *Manager) Fork(ctx context.Context, req *nodev1.ForkSessionRequest) (*no
 			return connect.NewError(connect.CodeFailedPrecondition, "会话正在运行中，请等待本轮结束后再分叉")
 		}
 		srcData = proto.Clone(src.data).(*nodev1.Session)
-		srcHandle = src.handle
+		srcHandle = cmp.Or(src.handle, src.forkFrom)
 		turns := ExtractTurns(src.items)
 		totalTurns = len(turns)
 		cutoff := int(req.CutoffTurn)
@@ -84,14 +85,12 @@ func (m *Manager) Fork(ctx context.Context, req *nodev1.ForkSessionRequest) (*no
 	}
 
 	var pendingCtx string
-	var forkHandle string
-	var forkOnStart bool
+	var forkHandle, forkFrom string
 	switch {
 	case nativeForked != "":
 		forkHandle = nativeForked
 	case claudeForkSrc:
-		forkHandle = srcHandle
-		forkOnStart = true
+		forkFrom = srcHandle
 	case actualCutoff > 0:
 		cwd := srcData.WorktreePath
 		if cwd == "" {
@@ -156,6 +155,12 @@ func (m *Manager) Fork(ctx context.Context, req *nodev1.ForkSessionRequest) (*no
 			return nil, err
 		}
 	}
+	if forkFrom != "" {
+		if err := m.store.PutForkFrom(newID, forkFrom); err != nil {
+			_ = m.store.DeleteSession(newID)
+			return nil, err
+		}
+	}
 	if err := m.store.PutItems(newID, clonedItems); err != nil {
 		_ = m.store.DeleteSession(newID)
 		return nil, err
@@ -163,7 +168,7 @@ func (m *Manager) Fork(ctx context.Context, req *nodev1.ForkSessionRequest) (*no
 
 	sess := newSession(m, newData, forkHandle, pendingCtx, clonedItems, nil)
 	sess.titleLocked = true
-	sess.forkOnStart = forkOnStart
+	sess.forkFrom = forkFrom
 	m.mu.Lock()
 	m.sessions[newID] = sess
 	m.mu.Unlock()
@@ -223,8 +228,8 @@ func (s *Session) Rewind(ctx context.Context, toTurn int32) (*nodev1.Session, in
 			if s.conn != nil {
 				s.closeConn()
 			}
-			s.handle = ""
-			s.forkOnStart = false
+			s.handle, s.forkFrom = "", ""
+			_ = s.mgr.store.PutForkFrom(s.id, "")
 			if target > 0 {
 				cwd := s.data.WorktreePath
 				if cwd == "" {
@@ -275,7 +280,7 @@ func (s *Session) Rewind(ctx context.Context, toTurn int32) (*nodev1.Session, in
 		}
 		s.index[infoItem.Id] = len(s.items)
 		s.items = append(s.items, infoItem)
-		s.mgr.persistItem(s.id, len(s.items)-1, infoItem)
+		s.mgr.persistItem(s.id, infoItem)
 
 		s.data.Rev++
 		s.mgr.publish(&nodev1.Event{Kind: &nodev1.Event_Items{Items: &nodev1.ItemsChanged{
