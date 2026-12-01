@@ -42,8 +42,8 @@ type Settings struct {
 }
 
 type Spec struct {
-	Cwd      string
-	Resume   string
+	Cwd    string
+	Resume string
 	// Fork, when true alongside Resume, instructs drivers that support native
 	// CLI session forking (e.g. Claude --fork-session) to branch into a new
 	// conversation handle instead of mutating the resumed conversation.
@@ -263,4 +263,21 @@ type Forker interface {
 // on the active thread (e.g. Codex thread/revert).
 type Rollbacker interface {
 	Rollback(ctx context.Context, numTurns int) error
+}
+
+// Importer is a Driver whose agent keeps its conversations and tells them:
+// the ones it has for a directory, and one of them read back, so that a
+// session can take it over. Read gives a conversation's items in order, as
+// a Conn's Upserts give them: without turns or times.
+type Importer interface {
+	Conversations(ctx context.Context, cwd string) ([]Conversation, error)
+	Read(ctx context.Context, cwd, handle string) ([]*nodev1.Item, error)
+}
+
+// Conversation is one an agent keeps.
+type Conversation struct {
+	Handle     string
+	Cwd        string
+	Title      string
+	UpdateTime time.Time
 }

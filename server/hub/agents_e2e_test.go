@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -95,6 +96,87 @@ func TestACPThroughHub(t *testing.T) {
 	// The probe sets each model; the session sets effort, then mode.
 	if n := len(sets); n < 2 || sets[n-2] != "effort=high" || sets[n-1] != "mode=plan" {
 		t.Errorf("set_config_option %v", sets)
+	}
+}
+
+// TestImportACPThroughHub takes over a conversation OpenCode keeps for the
+// workspace, through the hub, and goes on with it in OpenCode's own session.
+func TestImportACPThroughHub(t *testing.T) {
+	bin := tools(t)
+	build(t, filepath.Join(bin, "opencode"), "./testdata/fakeacp")
+	// The node finds no Claude Code or Codex transcripts there, and real
+	// agents on PATH are signed out.
+	t.Setenv("HOME", t.TempDir())
+	logPath := filepath.Join(t.TempDir(), "fakeacp.jsonl")
+	t.Setenv("FAKEACP_LOG", logPath)
+	dir := t.TempDir()
+	kept, err := json.Marshal([]map[string]any{{
+		"sessionId": "ses_kept", "cwd": dir, "title": "修复登录", "updatedAt": "2026-11-30T10:00:00Z",
+		"updates": []map[string]any{
+			{"sessionUpdate": "user_message_chunk", "messageId": "u1", "content": map[string]any{"type": "text", "text": "修复登录"}},
+			{"sessionUpdate": "agent_message_chunk", "messageId": "a1", "content": map[string]any{"type": "text", "text": "好了"}},
+		},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keptPath := filepath.Join(t.TempDir(), "sessions.json")
+	if err := os.WriteFile(keptPath, kept, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAKEACP_SESSIONS", keptPath)
+	th := startHub(t, bin, hub.Config{})
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+	probedAgent(t, th, "opencode", 11)
+
+	api := th.client("/nodes/local")
+	ws, err := nodev1connect.NewWorkspaceServiceClient(api).CreateWorkspace(th.ctx, &nodev1.CreateWorkspaceRequest{Path: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions := nodev1connect.NewSessionServiceClient(api)
+	found, err := sessions.DiscoverNativeSessions(th.ctx, &nodev1.DiscoverNativeSessionsRequest{Workspace: ws.Workspace.Name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found.Sessions) != 1 || found.Sessions[0].Agent != "opencode" || found.Sessions[0].NativeId != "ses_kept" {
+		t.Fatalf("discovered %v", found.Sessions)
+	}
+	imported, err := sessions.ImportNativeSession(th.ctx, &nodev1.ImportNativeSessionRequest{Workspace: ws.Workspace.Name, Agent: "opencode", NativeId: "ses_kept"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := imported.Session.Name
+	if imported.Session.Title != "修复登录" || imported.ImportedItems != 3 {
+		t.Errorf("imported %d items into %v", imported.ImportedItems, imported.Session)
+	}
+
+	if _, err := sessions.SendMessage(th.ctx, &nodev1.SendMessageRequest{Session: name, Text: "再测一遍"}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, th.events, "turn end", turnEnded(name))
+	waitFor(t, th.events, "idle session", sessionIdle(name))
+	view, err := sessions.GetSessionView(th.ctx, &nodev1.GetSessionViewRequest{Name: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	for _, it := range view.Items {
+		switch {
+		case it.GetUser() != nil:
+			said = append(said, "user: "+it.GetUser().Text)
+		case it.GetText() != nil:
+			said = append(said, "text: "+it.GetText().Text)
+		}
+	}
+	if want := []string{"user: 修复登录", "text: 好了", "user: 再测一遍", "text: 收到：再测一遍"}; !slices.Equal(said, want) {
+		t.Errorf("timeline %q", said)
+	}
+	var resumed struct {
+		SessionID string `json:"sessionId"`
+	}
+	if !requestParams(t, logPath, "session/resume", &resumed) || resumed.SessionID != "ses_kept" {
+		t.Errorf("session/resume %+v", resumed)
 	}
 }
 

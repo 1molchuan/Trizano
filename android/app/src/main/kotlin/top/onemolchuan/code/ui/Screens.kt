@@ -403,7 +403,7 @@ private fun ImportNativeBottomSheet(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f)) {
                     Text("发现并导入本机 CLI 会话", style = MaterialTheme.typography.titleMedium)
-                    Muted("只读扫描工作区「$workspaceTitle」的 Claude Code / Codex 会话记录")
+                    Muted("扫描工作区「$workspaceTitle」的 Claude Code、Codex、OpenCode 等原生会话")
                 }
                 IconButton(onClick = ::scan, enabled = !loading) {
                     Icon(Icons.Filled.Refresh, contentDescription = "重新扫描")
@@ -415,7 +415,7 @@ private fun ImportNativeBottomSheet(
                     ClawdCrab(ClawdPose.WALK, unit = ClawdSize.Inline)
                 }
             } else if (list.isEmpty()) {
-                Muted("未在该工作区发现 Claude Code 或 Codex 的原生 CLI 会话记录。", Modifier.padding(vertical = 24.dp))
+                Muted("未在该工作区发现智能体的原生会话。", Modifier.padding(vertical = 24.dp))
             } else {
                 LazyColumn(
                     Modifier.fillMaxWidth().height(360.dp),
@@ -443,7 +443,7 @@ private fun ImportNativeBottomSheet(
                                 )
                                 val meta = buildList {
                                     add(agentProductName(ns.agent))
-                                    add("${ns.turnCount} 轮")
+                                    if (ns.turnCount > 0) add("${ns.turnCount} 轮")
                                     if (ns.sizeBytes > 0) add(formatBytes(ns.sizeBytes))
                                     if (ns.activeWrite) add("正在写入")
                                     if (ns.alreadyImported) add("已导入")

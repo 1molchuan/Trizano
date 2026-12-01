@@ -7,6 +7,10 @@
 //
 // With $FAKEACP_LOG set it appends every message it receives to that file,
 // one JSON object per line. With FAKEACP_HANG=1 it never answers session/new.
+// $FAKEACP_SESSIONS names a JSON file of the conversations it keeps, each a
+// listSession with the session/update payloads session/load replays. Like
+// Antigravity, session/list lists those of the directory and of its parents,
+// two at a time; with FAKEACP_SIGNED_OUT=1 it wants a sign-in first.
 package main
 
 import (
@@ -18,6 +22,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -129,7 +135,16 @@ func handle(m message, params map[string]any) {
 			map[string]any{"name": "plan", "description": "Plan before changing code", "input": map[string]any{"hint": "<what to plan>"}},
 			map[string]any{"name": "summarize", "description": "Summarize the conversation"},
 		}})
+	case "session/list":
+		listSessions(m.ID, params)
 	case "session/load":
+		for _, s := range kept() {
+			if s.SessionID == params["sessionId"] {
+				for _, u := range s.Updates {
+					update(s.SessionID, u)
+				}
+			}
+		}
 		respond(m.ID, map[string]any{"configOptions": configOptions()})
 	case "session/set_config_option":
 		id, value := params["configId"].(string), fmt.Sprint(params["value"])
@@ -159,6 +174,58 @@ func handle(m message, params map[string]any) {
 	default:
 		fail(m.ID, -32601, "fakeacp does not handle "+m.Method)
 	}
+}
+
+// keptSession is a conversation the fake keeps, from $FAKEACP_SESSIONS.
+type keptSession struct {
+	SessionID string           `json:"sessionId"`
+	Cwd       string           `json:"cwd"`
+	Title     string           `json:"title,omitempty"`
+	UpdatedAt string           `json:"updatedAt,omitempty"`
+	Updates   []map[string]any `json:"updates,omitempty"`
+}
+
+func kept() []keptSession {
+	path := os.Getenv("FAKEACP_SESSIONS")
+	if path == "" {
+		return nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		panic(err)
+	}
+	var out []keptSession
+	if err := json.Unmarshal(data, &out); err != nil {
+		panic(err)
+	}
+	return out
+}
+
+// listSessions answers session/list two sessions at a time; the cursor is
+// where the next page starts.
+func listSessions(id json.RawMessage, params map[string]any) {
+	if os.Getenv("FAKEACP_SIGNED_OUT") == "1" {
+		fail(id, -32000, "Authentication required")
+		return
+	}
+	cwd, _ := params["cwd"].(string)
+	match := []keptSession{}
+	for _, s := range kept() {
+		if s.Cwd == cwd || strings.HasPrefix(cwd, s.Cwd+"/") {
+			s.Updates = nil
+			match = append(match, s)
+		}
+	}
+	from := 0
+	if cursor, ok := params["cursor"].(string); ok {
+		from, _ = strconv.Atoi(cursor)
+	}
+	to := min(from+2, len(match))
+	res := map[string]any{"sessions": match[from:to]}
+	if to < len(match) {
+		res["nextCursor"] = strconv.Itoa(to)
+	}
+	respond(id, res)
 }
 
 // configOptions is the fixture's option set as currently set. Only models

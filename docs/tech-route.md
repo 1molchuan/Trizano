@@ -171,7 +171,7 @@ Mac mini 上的 hub 仍由 launchd 托管，不依赖桌面端。细节见 §4.6
 | 模块 | 职责 |
 |---|---|
 | `node`（`daemon.go`、`node.go`、`svc_*.go`） | `serve`（守护进程，监听 unix socket）、`attach`（stdio 桥）和 `stop`（让守护进程停掉智能体后退出）；各 Connect 服务的实现；控制桥（`bridge.go`）和委派端点 `/internal/orch/*`（`orch_http.go`）；节点设置与健康采样（CPU、内存、磁盘、负载） |
-| `node/session` | 每个会话一个 actor goroutine，是该会话状态的唯一所有者；维护显示模型（items 和 rev），持久化 native handle。时间线只在用到时留在内存里：节点启动时只读会话行，有请求要用时间线才从库里载入；没有智能体进程的会话闲置 5 分钟后把它放掉（列出会话、置顶、归档、改名不会载入）。会话管理器负责智能体探测（结果按 CLI 版本缓存）、排队与插话、fork 与 rewind、交接、watch、原生会话导入、标题生成和用量回填（§5.4） |
+| `node/session` | 每个会话一个 actor goroutine，是该会话状态的唯一所有者；维护显示模型（items 和 rev），持久化 native handle。时间线只在用到时留在内存里：节点启动时只读会话行，有请求要用时间线才从库里载入；没有智能体进程的会话闲置 5 分钟后把它放掉（列出会话、置顶、归档、改名不会载入）。会话管理器负责智能体探测（结果按 CLI 版本缓存）、排队与插话、fork 与 rewind、交接、watch、原生会话导入（Claude Code、Codex 读 transcript，ACP 智能体经 `driver.Importer`，§5.3）、标题生成和用量回填（§5.4） |
 | `node/driver/*` | 智能体驱动，见 §5 |
 | `node/terminal` | PTY（`creack/pty`）上的登录 shell 和智能体原生界面；有 tmux 时持久化（将来可加 zellij、herdr，接口参考 Moshi 的 mux drivers） |
 | `node/files` | 浏览目录、读文件、模糊搜索、上传附件；所有路径经 `os.Root` 限制在工作区内，符号链接也越不出去。附件随会话走：消息发出或排队时在库里记下它属于哪个会话（fork 共享源会话的），删会话时删掉只有它有的附件；上传后一天还没随消息发出的，节点启动时清掉 |
@@ -296,6 +296,12 @@ type Conn interface {
     Apply(s Settings) <-chan error // 模型、模式、计划、选项；只能换进程生效时返回 ErrRestart
     Close() error
 }
+
+// 可选：智能体自己保存对话、能列出和读回时实现，用于导入面板外的会话（§5.3）
+type Importer interface {
+    Conversations(ctx context.Context, cwd string) ([]Conversation, error)
+    Read(ctx context.Context, cwd, handle string) ([]*nodev1.Item, error) // 按 Upsert 的形状给出，不带轮次和时间
+}
 ```
 
 `Conn` 还可以选择实现几个能力接口，会话层用类型断言判断：`Tasks`（停止后台任务、读输出）、`Steerer`（轮次中插话，如 Codex `turn/steer`、Claude `priority="now"`）、`Forker`（如 Codex `thread/fork`）、`Rollbacker`（如 Codex `thread/revert`）。
@@ -331,6 +337,8 @@ Qwen Code（`qwen --acp`）、Grok（`grok agent stdio`）等也说 ACP，但还
 这是 Moshi 的思路：读取在面板外启动的会话落盘的 transcript（`~/.claude/projects/**/*.jsonl`、`~/.codex/sessions/**`），按智能体各自的 reducer 归一化成同一套 items，就能在面板里旁观和接管。Moshi Go 的二进制里能看到每种智能体各有一个 `*TranscriptReducer`，说明这条路可行。它是闭源软件，只借鉴思路，不碰代码。
 
 已实现的部分：`DiscoverNativeSessions` 只读扫描这两个目录里属于该工作区的 transcript，不起子进程；`ImportNativeSession` 把选中的一个导入（或刷新）成面板里可续接的会话，之后用原生句柄 resume。尚未做：实时旁观面板外正在运行的会话。
+
+ACP 智能体（OpenCode、Antigravity 等）不读它们的私有存储（OpenCode 的 SQLite 表结构随版本变），而是走协议：驱动实现 `driver.Importer`，起一个智能体进程，用 `session/list` 列出该目录的会话（有的智能体连父目录的也列，会话层按工作区过滤），用 `session/load` 让它回放历史，回放经过和实时会话同一套转换成 items，用户消息开启一轮。智能体没声明 `list` 和 `loadSession` 就没有可导入的；要先登录的也不列（登录提示由探测给出）。回放里智能体没命名的 item 按位置命名，所以“同步最新”再读一遍时旧的 item 编号不变。导入后续聊走 `session/resume`。
 
 ### 5.4 会话层功能
 

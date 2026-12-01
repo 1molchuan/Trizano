@@ -12,7 +12,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { formatBytes } from "~/lib/format";
 import { cn } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
-import { sessionIdOf } from "~/state/store";
+import { sessionIdOf, useNode } from "~/state/store";
 import { loadTimeline, putSession } from "~/state/sync";
 import { attempt, toast } from "~/state/toast";
 
@@ -39,6 +39,7 @@ export function ImportNativeDialog({
   workspaceTitle: string;
 }) {
   const navigate = useNavigate();
+  const agents = useNode(nodeId)?.agents;
   const [list, setList] = useState<NativeSession[]>([]);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string>();
@@ -92,7 +93,7 @@ export function ImportNativeDialog({
             发现并导入本机 CLI 会话
           </DialogTitle>
           <DialogDescription>
-            只读扫描工作区「{workspaceTitle}」在 ~/.claude/projects 与 ~/.codex/sessions 下的原生会话记录（零子进程启动），导入后可直接无缝续聊。
+            扫描工作区「{workspaceTitle}」的原生会话：Claude Code 与 Codex 只读本地记录，OpenCode、Antigravity 等 ACP 智能体由它们自己列出。导入后可直接续聊。
           </DialogDescription>
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-3">
@@ -109,7 +110,7 @@ export function ImportNativeDialog({
             </div>
           ) : list.length === 0 ? (
             <div className="rounded-xl border border-border bg-muted/35 px-4 py-8 text-center text-muted-foreground text-xs">
-              未在该工作区找到 Claude Code 或 Codex 的原生终端会话记录。
+              未在该工作区找到智能体的原生会话。
             </div>
           ) : (
             <ul className="flex max-h-80 flex-col gap-2 overflow-y-auto pe-0.5">
@@ -139,9 +140,9 @@ export function ImportNativeDialog({
                           )}
                         </div>
                         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground tabular-nums">
-                          <span>{ns.agent === "claude" ? "Claude Code" : "Codex"}</span>
-                          <span>· {ns.turnCount} 轮</span>
-                          <span>· {formatBytes(Number(ns.sizeBytes))}</span>
+                          <span>{agents?.find((a) => a.id === ns.agent)?.title ?? ns.agent}</span>
+                          {ns.turnCount > 0 && <span>· {ns.turnCount} 轮</span>}
+                          {ns.sizeBytes > 0n && <span>· {formatBytes(Number(ns.sizeBytes))}</span>}
                           {updatedMs > 0 && <span>· {relativeTime(updatedMs)}</span>}
                         </div>
                       </div>

@@ -242,7 +242,12 @@ type conn struct {
 	cancelSubagents context.CancelFunc
 	agyHome         string // empty uses ~/.gemini/antigravity-cli; overridable in tests
 	// loading is set while session/load replays history the session already has.
-	loading         atomic.Bool
+	loading atomic.Bool
+	// replay is set for a conn that reads a conversation back (see Read):
+	// what the user said is part of the replay then, and items the agent
+	// does not name are named by their place in it.
+	replay          bool
+	replayed        atomic.Int64
 	sessionID       string             // written before ready is closed
 	promptCaps      promptCapabilities // written before ready is closed
 	hasSessionClose bool               // written before ready is closed
@@ -1188,6 +1193,21 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 		if chunk.Content.Type == "text" && chunk.Content.Text != "" {
 			c.appendStream(strings.TrimSuffix(strings.TrimPrefix(kind.SessionUpdate, "agent_"), "_chunk"), chunk.MessageID, chunk.Content.Text)
 		}
+	case "user_message_chunk":
+		// A live session holds what the user said already.
+		if !c.replay {
+			return nil
+		}
+		var chunk contentChunk
+		if err := json.Unmarshal(n.Update, &chunk); err != nil {
+			slog.Debug("acp ignoring malformed content chunk", "err", err)
+			return nil
+		}
+		if chunk.Content.Type == "text" && chunk.Content.Text != "" {
+			// Each message of the user opens a turn, which has a plan of its own.
+			c.planID.Store(nil)
+			c.appendStream("user", chunk.MessageID, chunk.Content.Text)
+		}
 	case "tool_call", "tool_call_update":
 		var u toolCallUpdate
 		if err := json.Unmarshal(n.Update, &u); err != nil {
@@ -1211,7 +1231,7 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 		c.endStream()
 		pid := c.planID.Load()
 		if pid == nil {
-			fresh := "plan-" + ids.New()
+			fresh := c.newItemID("plan")
 			c.planID.CompareAndSwap(nil, &fresh)
 			pid = c.planID.Load()
 		}
@@ -1341,7 +1361,7 @@ func (c *conn) appendStream(kind, messageID, text string) {
 		if s != nil {
 			events = append(events, driver.Upsert{Item: streamItem(s, false)})
 		}
-		s = &stream{id: "acp-" + ids.New(), kind: kind, messageID: messageID}
+		s = &stream{id: c.newItemID("acp"), kind: kind, messageID: messageID}
 		c.stream = s
 		events = append(events, driver.Upsert{Item: streamItem(s, true)})
 	}
@@ -1368,10 +1388,23 @@ func (c *conn) endStream() {
 }
 
 func streamItem(s *stream, streaming bool) *nodev1.Item {
-	if s.kind == "thought" {
+	switch s.kind {
+	case "thought":
 		return &nodev1.Item{Id: s.id, Body: &nodev1.Item_Reasoning{Reasoning: &nodev1.Reasoning{Text: s.text.String(), Streaming: streaming}}}
+	case "user":
+		return &nodev1.Item{Id: s.id, Body: &nodev1.Item_User{User: &nodev1.UserMessage{Text: s.text.String()}}}
 	}
 	return &nodev1.Item{Id: s.id, Body: &nodev1.Item_Text{Text: &nodev1.AssistantText{Text: s.text.String(), Streaming: streaming}}}
+}
+
+// newItemID names an item the agent does not name. The items of a replayed
+// conversation are named by their place in it, so that reading it again
+// names them the same.
+func (c *conn) newItemID(prefix string) string {
+	if c.replay {
+		return prefix + "-r" + strconv.FormatInt(c.replayed.Add(1), 10)
+	}
+	return prefix + "-" + ids.New()
 }
 
 // updateTool merges a tool call or an update of one into the tool's item.

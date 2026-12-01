@@ -1,11 +1,19 @@
 package session
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"slices"
+	"sync"
 	"testing"
+	"time"
+
+	"connectrpc.com/connect/v2"
+	"google.golang.org/protobuf/proto"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+	"github.com/1molchuan/1molchuan-code/server/node/driver"
 )
 
 func TestDiscoverAndImportNativeSessions(t *testing.T) {
@@ -107,4 +115,141 @@ func jsonQuote(s string) string {
 		b = append(b, s[i])
 	}
 	return string(append(b, '"'))
+}
+
+// keepingDriver is an agent that keeps its conversations, as OpenCode does.
+type keepingDriver struct {
+	*fakeDriver
+	mu    sync.Mutex
+	convs []driver.Conversation
+	told  map[string][]*nodev1.Item
+}
+
+func (d *keepingDriver) Conversations(ctx context.Context, cwd string) ([]driver.Conversation, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.Clone(d.convs), nil
+}
+
+func (d *keepingDriver) Read(ctx context.Context, cwd, handle string) ([]*nodev1.Item, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var out []*nodev1.Item
+	for _, it := range d.told[handle] {
+		out = append(out, proto.Clone(it).(*nodev1.Item))
+	}
+	return out, nil
+}
+
+func (d *keepingDriver) say(handle string, items ...*nodev1.Item) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.told[handle] = append(d.told[handle], items...)
+}
+
+func userSaid(id, text string) *nodev1.Item {
+	return &nodev1.Item{Id: id, Body: &nodev1.Item_User{User: &nodev1.UserMessage{Text: text}}}
+}
+
+func agentSaid(id, text string) *nodev1.Item {
+	return &nodev1.Item{Id: id, Body: &nodev1.Item_Text{Text: &nodev1.AssistantText{Text: text}}}
+}
+
+// TestImportKeptConversation takes over a conversation an agent keeps for
+// the workspace: its user messages open turns, syncing it adds what was said
+// since, and the session goes on with the agent's own conversation.
+func TestImportKeptConversation(t *testing.T) {
+	t.Setenv("HOME", t.TempDir()) // no Claude Code or Codex transcripts
+	ws := t.TempDir()
+	updated := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
+	d := &keepingDriver{
+		fakeDriver: &fakeDriver{catalog: testCatalog()},
+		convs: []driver.Conversation{
+			{Handle: "ses-a", Cwd: ws, Title: "修复登录", UpdateTime: updated},
+			{Handle: "ses-parent", Cwd: filepath.Dir(ws)},
+		},
+		told: map[string][]*nodev1.Item{},
+	}
+	d.say("ses-a", userSaid("u1", "修复登录"), agentSaid("t1", "好了"), userSaid("u2", "再测"), agentSaid("t2", "过了"))
+	m, err := NewManager(t.Context(), openStore(t), new(published).publish, dirs(ws), fakeAttachments{}, map[string]driver.Driver{"fake": d}, []string{"fake"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(m.Close)
+
+	found, err := m.DiscoverNative(t.Context(), "workspaces/w")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found) != 1 || found[0].Agent != "fake" || found[0].NativeId != "ses-a" || found[0].Title != "修复登录" ||
+		!found[0].UpdateTime.AsTime().Equal(updated) || found[0].AlreadyImported {
+		t.Fatalf("discovered %v", found)
+	}
+
+	data, n, err := m.ImportNative(t.Context(), &nodev1.ImportNativeSessionRequest{Workspace: "workspaces/w", Agent: "fake", NativeId: "ses-a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 6 || data.Title != "修复登录" || !data.UpdateTime.AsTime().Equal(updated) {
+		t.Fatalf("imported %d items into %v", n, data)
+	}
+	s, err := m.Get(data.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turns := func() []string {
+		view, err := s.View(t.Context(), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, it := range view.Items {
+			out = append(out, it.Turn+" "+it.Id)
+		}
+		return out
+	}
+	if got := turns(); !slices.Equal(got, []string{
+		"imp-u1 u1", "imp-u1 t1", "imp-u1 end-imp-u1", "imp-u2 u2", "imp-u2 t2", "imp-u2 end-imp-u2",
+	}) {
+		t.Errorf("timeline %q", got)
+	}
+	if found, _ := m.DiscoverNative(t.Context(), "workspaces/w"); !found[0].AlreadyImported || found[0].ImportedSession != data.Name {
+		t.Errorf("discovered after the import %v", found)
+	}
+
+	d.say("ses-a", userSaid("u3", "第三轮"), agentSaid("t3", "也过了"))
+	_, added, err := m.ImportNative(t.Context(), &nodev1.ImportNativeSessionRequest{Workspace: "workspaces/w", Agent: "fake", NativeId: "ses-a", Refresh: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := turns(); added != 3 || !slices.Equal(got[6:], []string{"imp-u3 u3", "imp-u3 t3", "imp-u3 end-imp-u3"}) {
+		t.Errorf("synced %d items: %q", added, got)
+	}
+
+	if err := s.Send(t.Context(), "继续", nil); err != nil {
+		t.Fatal(err)
+	}
+	if spec := d.spec(0); spec.Resume != "ses-a" || spec.Fork {
+		t.Errorf("the session starts with %+v", spec)
+	}
+}
+
+// TestImportOtherDirectory does not take over a conversation an agent keeps
+// for another directory, even one it lists with the workspace's.
+func TestImportOtherDirectory(t *testing.T) {
+	ws := t.TempDir()
+	d := &keepingDriver{
+		fakeDriver: &fakeDriver{catalog: testCatalog()},
+		convs:      []driver.Conversation{{Handle: "ses-parent", Cwd: filepath.Dir(ws)}},
+		told:       map[string][]*nodev1.Item{"ses-parent": {userSaid("u1", "hi")}},
+	}
+	m, err := NewManager(t.Context(), openStore(t), new(published).publish, dirs(ws), fakeAttachments{}, map[string]driver.Driver{"fake": d}, []string{"fake"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(m.Close)
+	_, _, err = m.ImportNative(t.Context(), &nodev1.ImportNativeSessionRequest{Workspace: "workspaces/w", Agent: "fake", NativeId: "ses-parent"})
+	if connect.CodeOf(err) != connect.CodeNotFound {
+		t.Errorf("import: %v", err)
+	}
 }

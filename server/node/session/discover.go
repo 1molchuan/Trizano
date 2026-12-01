@@ -2,6 +2,7 @@ package session
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -18,6 +20,7 @@ import (
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/internal/ids"
+	"github.com/1molchuan/1molchuan-code/server/node/driver"
 )
 
 const (
@@ -27,23 +30,31 @@ const (
 	maxNativeLineSize = 16 << 20 // 16 MiB scanner cap for large JSONL entries
 )
 
-// DiscoverNative scans ~/.claude/projects and ~/.codex/sessions read-only
-// (zero subprocesses) for native CLI transcripts belonging to workspace.
+// DiscoverNative finds the conversations agent CLIs keep for the workspace:
+// Claude Code's and Codex's transcripts, read from disk without starting
+// anything, and the conversations of agents whose drivers tell them
+// (driver.Importer), which runs those agents.
 func (m *Manager) DiscoverNative(ctx context.Context, workspace string) ([]*nodev1.NativeSession, error) {
 	wsDir, err := m.workspaces.Path(workspace)
 	if err != nil {
 		return nil, err
 	}
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return nil, nil
-	}
 	imported := m.importedHandles()
-	return discoverNativeInHome(home, wsDir, imported), nil
+	var out []*nodev1.NativeSession
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		out = discoverNativeInHome(home, wsDir, imported)
+	}
+	kept, err := m.discoverKept(ctx, wsDir, imported)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, kept...)
+	sortNative(out)
+	return out, nil
 }
 
 // ImportNative imports (or refreshes when req.Refresh is true) a discovered
-// native Claude/Codex CLI session into a resumable molchuan session.
+// native conversation into a resumable molchuan session.
 func (m *Manager) ImportNative(ctx context.Context, req *nodev1.ImportNativeSessionRequest) (*nodev1.Session, int32, error) {
 	wsDir, err := m.workspaces.Path(req.Workspace)
 	if err != nil {
@@ -51,33 +62,24 @@ func (m *Manager) ImportNative(ctx context.Context, req *nodev1.ImportNativeSess
 	}
 	agent := strings.TrimSpace(req.Agent)
 	nativeID := strings.TrimSpace(req.NativeId)
-	if (agent != "claude" && agent != "codex") || nativeID == "" {
-		return nil, 0, connect.NewError(connect.CodeInvalidArgument, "仅支持导入有效的 claude 或 codex 原生会话")
-	}
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return nil, 0, connect.NewError(connect.CodeFailedPrecondition, "无法定位用户主目录")
+	if nativeID == "" {
+		return nil, 0, connect.NewError(connect.CodeInvalidArgument, "缺少要导入的原生会话")
 	}
 
 	imported := m.importedHandles()
-	candidates := discoverNativeInHome(home, wsDir, imported)
-	var target *nodev1.NativeSession
-	for _, c := range candidates {
-		if c.Agent == agent && c.NativeId == nativeID {
-			target = c
-			break
-		}
+	var (
+		items   []*nodev1.Item
+		title   string
+		updated *timestamppb.Timestamp
+	)
+	switch agent {
+	case "claude", "codex":
+		items, title, updated, err = m.readTranscript(agent, wsDir, nativeID, imported)
+	default:
+		items, title, updated, err = m.readKept(ctx, agent, wsDir, nativeID)
 	}
-	if target == nil {
-		return nil, 0, connect.Errorf(connect.CodeNotFound, "未在该工作区找到原生 %s 会话 %s", agent, nativeID)
-	}
-
-	items, title, err := parseNativeTranscript(agent, target.FilePath)
 	if err != nil {
-		return nil, 0, connect.Errorf(connect.CodeInternal, "解析原生会话记录失败：%v", err)
-	}
-	if title == "" {
-		title = target.Title
+		return nil, 0, err
 	}
 	if title == "" {
 		title = agent + " 原生会话"
@@ -132,8 +134,8 @@ func (m *Manager) ImportNative(ctx context.Context, req *nodev1.ImportNativeSess
 		return nil, 0, err
 	}
 	now := timestamppb.Now()
-	if target.UpdateTime != nil {
-		now = target.UpdateTime
+	if updated != nil {
+		now = updated
 	}
 	newID := ids.New()
 	data := &nodev1.Session{
@@ -167,6 +169,161 @@ func (m *Manager) ImportNative(ctx context.Context, req *nodev1.ImportNativeSess
 	return snap, int32(len(items)), nil
 }
 
+// readTranscript reads a Claude Code or Codex transcript of the workspace.
+func (m *Manager) readTranscript(agent, wsDir, nativeID string, imported map[string]string) ([]*nodev1.Item, string, *timestamppb.Timestamp, error) {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return nil, "", nil, connect.NewError(connect.CodeFailedPrecondition, "无法定位用户主目录")
+	}
+	var target *nodev1.NativeSession
+	for _, c := range discoverNativeInHome(home, wsDir, imported) {
+		if c.Agent == agent && c.NativeId == nativeID {
+			target = c
+			break
+		}
+	}
+	if target == nil {
+		return nil, "", nil, connect.Errorf(connect.CodeNotFound, "未在该工作区找到原生 %s 会话 %s", agent, nativeID)
+	}
+	items, title, err := parseNativeTranscript(agent, target.FilePath)
+	if err != nil {
+		return nil, "", nil, connect.Errorf(connect.CodeInternal, "解析原生会话记录失败：%v", err)
+	}
+	return items, cmp.Or(title, target.Title), target.UpdateTime, nil
+}
+
+// importer is the driver of an agent that tells the conversations it keeps.
+type importer struct {
+	id, title string
+	driver.Importer
+}
+
+// importers are those of the agents a session can start now: installed
+// and not turned off.
+func (m *Manager) importers() []importer {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []importer
+	for _, id := range m.order {
+		imp, ok := m.drivers[id].(driver.Importer)
+		if a, known := m.agents[id]; ok && known && a.UnavailableReason == "" {
+			out = append(out, importer{id: id, title: a.Title, Importer: imp})
+		}
+	}
+	return out
+}
+
+// conversations lists what imp keeps for dir. Agents may list those of
+// other directories too, such as dir's parents.
+func (imp importer) conversations(ctx context.Context, dir string) ([]driver.Conversation, error) {
+	all, err := imp.Conversations(ctx, dir)
+	if err != nil {
+		return nil, connect.Errorf(connect.CodeUnavailable, "无法列出 %s 的会话：%v", imp.title, err)
+	}
+	return slices.DeleteFunc(all, func(c driver.Conversation) bool { return !sameWorkspace(c.Cwd, dir) }), nil
+}
+
+// discoverKept asks all importers at once for the conversations of dir.
+func (m *Manager) discoverKept(ctx context.Context, dir string, imported map[string]string) ([]*nodev1.NativeSession, error) {
+	importers := m.importers()
+	found := make([][]driver.Conversation, len(importers))
+	errs := make([]error, len(importers))
+	var wg sync.WaitGroup
+	for i, imp := range importers {
+		wg.Go(func() { found[i], errs[i] = imp.conversations(ctx, dir) })
+	}
+	wg.Wait()
+	var out []*nodev1.NativeSession
+	for i, imp := range importers {
+		if errs[i] != nil {
+			return nil, errs[i]
+		}
+		for _, c := range found[i] {
+			name, already := imported[imp.id+":"+c.Handle]
+			ns := &nodev1.NativeSession{
+				Agent:           imp.id,
+				NativeId:        c.Handle,
+				WorkspacePath:   c.Cwd,
+				Title:           trimTitle(c.Title),
+				AlreadyImported: already,
+				ImportedSession: name,
+			}
+			if !c.UpdateTime.IsZero() {
+				ns.UpdateTime = timestamppb.New(c.UpdateTime)
+			}
+			out = append(out, ns)
+		}
+	}
+	return out, nil
+}
+
+// readKept reads back a conversation an agent keeps for dir, as a timeline.
+func (m *Manager) readKept(ctx context.Context, agent, dir, handle string) ([]*nodev1.Item, string, *timestamppb.Timestamp, error) {
+	importers := m.importers()
+	i := slices.IndexFunc(importers, func(imp importer) bool { return imp.id == agent })
+	if i < 0 {
+		return nil, "", nil, connect.Errorf(connect.CodeInvalidArgument, "不能导入 %s 的会话", agent)
+	}
+	imp := importers[i]
+	convs, err := imp.conversations(ctx, dir)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	j := slices.IndexFunc(convs, func(c driver.Conversation) bool { return c.Handle == handle })
+	if j < 0 {
+		return nil, "", nil, connect.Errorf(connect.CodeNotFound, "未在该工作区找到 %s 会话 %s", imp.title, handle)
+	}
+	told, err := imp.Read(ctx, dir, handle)
+	if err != nil {
+		return nil, "", nil, connect.Errorf(connect.CodeUnavailable, "读取 %s 的会话失败：%v", imp.title, err)
+	}
+	at := timestamppb.Now()
+	if t := convs[j].UpdateTime; !t.IsZero() {
+		at = timestamppb.New(t)
+	}
+	items := conversation(told, at)
+	title := convs[j].Title
+	if title == "" {
+		if k := slices.IndexFunc(items, func(it *nodev1.Item) bool { return it.GetUser() != nil }); k >= 0 {
+			title = items[k].GetUser().Text
+		}
+	}
+	return items, title, at, nil
+}
+
+// conversation makes a timeline of the items an agent told of a
+// conversation, all at one time: each user message opens a turn, which ends
+// where the next one opens. The steps of a subagent go with its tool's turn.
+func conversation(items []*nodev1.Item, at *timestamppb.Timestamp) []*nodev1.Item {
+	var out []*nodev1.Item
+	turnOf := make(map[string]string, len(items))
+	turn := ""
+	end := func() {
+		if turn != "" {
+			out = append(out, &nodev1.Item{
+				Id:         "end-" + turn,
+				Turn:       turn,
+				CreateTime: at,
+				Body:       &nodev1.Item_TurnEnd{TurnEnd: &nodev1.TurnEnd{Outcome: nodev1.TurnOutcome_TURN_OUTCOME_COMPLETED}},
+			})
+		}
+	}
+	for _, it := range items {
+		if it.GetUser() != nil {
+			end()
+			turn = "imp-" + it.Id
+		}
+		it.Turn, it.CreateTime = turn, at
+		if t, ok := turnOf[it.ParentToolId]; ok && it.ParentToolId != "" {
+			it.Turn = t
+		}
+		turnOf[it.Id] = it.Turn
+		out = append(out, it)
+	}
+	end()
+	return out
+}
+
 func (m *Manager) importedHandles() map[string]string {
 	m.mu.Lock()
 	list := make([]*Session, 0, len(m.sessions))
@@ -193,6 +350,11 @@ func discoverNativeInHome(home, workspaceDir string, imported map[string]string)
 	var out []*nodev1.NativeSession
 	out = append(out, discoverClaudeNative(filepath.Join(home, ".claude", "projects"), wantDir, imported)...)
 	out = append(out, discoverCodexNative(filepath.Join(home, ".codex", "sessions"), wantDir, imported)...)
+	return out
+}
+
+// sortNative puts the conversations updated last first.
+func sortNative(out []*nodev1.NativeSession) {
 	slices.SortFunc(out, func(a, b *nodev1.NativeSession) int {
 		at := a.GetUpdateTime().AsTime()
 		bt := b.GetUpdateTime().AsTime()
@@ -204,7 +366,6 @@ func discoverNativeInHome(home, workspaceDir string, imported map[string]string)
 		}
 		return strings.Compare(a.NativeId, b.NativeId)
 	})
-	return out
 }
 
 func canonicalDir(p string) string {

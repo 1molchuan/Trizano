@@ -19,7 +19,6 @@ import (
 	_ "modernc.org/sqlite"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
-	"github.com/1molchuan/1molchuan-code/server/internal/ids"
 	"github.com/1molchuan/1molchuan-code/server/node/driver"
 )
 
@@ -340,7 +339,7 @@ func (c *conn) appendChildStream(childSessionID, parentToolID, kind, messageID, 
 			fin.ParentToolId = parentToolID
 			events = append(events, driver.Upsert{Item: fin})
 		}
-		s = &stream{id: "sub-" + childSessionID + "-" + ids.New(), kind: kind, messageID: messageID}
+		s = &stream{id: c.newItemID("sub-" + childSessionID), kind: kind, messageID: messageID}
 		c.childStreams[childSessionID] = s
 		start := streamItem(s, true)
 		start.ParentToolId = parentToolID

@@ -67,8 +67,9 @@ type initializeResult struct {
 		LoadSession         bool               `json:"loadSession"`
 		PromptCapabilities  promptCapabilities `json:"promptCapabilities"`
 		SessionCapabilities struct {
-			// Present when the agent takes session/delete, session/close, session/resume, session/fork or additionalDirectories.
+			// Present when the agent takes session/delete, session/close, session/resume, session/fork, session/list or additionalDirectories.
 			Delete                *struct{} `json:"delete"`
+			List                  *struct{} `json:"list"`
 			Close                 *struct{} `json:"close"`
 			Resume                *struct{} `json:"resume"`
 			Fork                  *struct{} `json:"fork"`
@@ -91,6 +92,21 @@ type loadSessionParams struct {
 	McpServers            []any          `json:"mcpServers"`
 	AdditionalDirectories []string       `json:"additionalDirectories,omitempty"`
 	Meta                  map[string]any `json:"_meta,omitempty"`
+}
+
+type listSessionsParams struct {
+	Cwd    string `json:"cwd,omitempty"`
+	Cursor string `json:"cursor,omitempty"`
+}
+
+type listSessionsResult struct {
+	Sessions []struct {
+		SessionID string `json:"sessionId"`
+		Cwd       string `json:"cwd"`
+		Title     string `json:"title"`
+		UpdatedAt string `json:"updatedAt"`
+	} `json:"sessions"`
+	NextCursor string `json:"nextCursor"`
 }
 
 // sessionSetup is what session/new and session/load answer.
