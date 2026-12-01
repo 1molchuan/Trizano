@@ -223,6 +223,60 @@ func (s *Store) PutForkFrom(id, handle string) error {
 	return err
 }
 
+// PutAttachments notes that messages of the session carry the attachments.
+func (s *Store) PutAttachments(sessionID string, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, id := range ids {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO attachments (id, session_id) VALUES (?, ?)`, id, sessionID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// ShareAttachments gives the session to the attachments of from, as a fork
+// has the messages of its source.
+func (s *Store) ShareAttachments(from, to string) error {
+	_, err := s.db.Exec(`INSERT OR IGNORE INTO attachments (id, session_id) SELECT id, ?2 FROM attachments WHERE session_id = ?1`, from, to)
+	return err
+}
+
+// OwnAttachments returns the session's attachments that no other session
+// has: those to remove with it.
+func (s *Store) OwnAttachments(sessionID string) ([]string, error) {
+	return s.strings(`SELECT id FROM attachments WHERE session_id = ?1
+		AND id NOT IN (SELECT id FROM attachments WHERE session_id <> ?1)`, sessionID)
+}
+
+// Attachments returns the attachments any session has.
+func (s *Store) Attachments() ([]string, error) {
+	return s.strings(`SELECT DISTINCT id FROM attachments`)
+}
+
+func (s *Store) strings(query string, args ...any) ([]string, error) {
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
 // DeleteSession removes the session, its items, its tasks and its watches.
 func (s *Store) DeleteSession(id string) error {
 	tx, err := s.db.Begin()
@@ -234,6 +288,7 @@ func (s *Store) DeleteSession(id string) error {
 		`DELETE FROM items WHERE session_id = ?`,
 		`DELETE FROM tasks WHERE session_id = ?`,
 		`DELETE FROM watches WHERE session_id = ?`,
+		`DELETE FROM attachments WHERE session_id = ?`,
 		`DELETE FROM sessions WHERE id = ?`,
 	} {
 		if _, err := tx.Exec(stmt, id); err != nil {

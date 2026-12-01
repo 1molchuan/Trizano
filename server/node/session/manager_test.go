@@ -257,6 +257,11 @@ func (a fakeAttachments) Resolve(id string) (driver.Attachment, error) {
 	return att, nil
 }
 
+func (a fakeAttachments) Remove(id string) error {
+	delete(a, id)
+	return nil
+}
+
 func startManager(t *testing.T, st *store.Store, d *fakeDriver) (*Manager, *published) {
 	t.Helper()
 	p := new(published)

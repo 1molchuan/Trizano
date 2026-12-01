@@ -351,6 +351,10 @@ func (s *Session) SendWithMode(ctx context.Context, text string, attachmentIDs [
 	if err != nil {
 		return err
 	}
+	// The session has them from here on, sent or queued, and they go with it.
+	if err := s.mgr.store.PutAttachments(s.id, attachmentIDs); err != nil {
+		return err
+	}
 	return s.sendTurnWithMode(ctx, text, resolved, nil, mode)
 }
 

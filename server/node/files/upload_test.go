@@ -2,6 +2,7 @@ package files
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -9,8 +10,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect/v2"
 )
@@ -127,5 +130,33 @@ func TestAttachmentsUploadResolveServe(t *testing.T) {
 	}
 	if _, err := store.Resolve("missing12345"); connect.CodeOf(err) != connect.CodeNotFound {
 		t.Errorf("missing id: %v", err)
+	}
+}
+
+// TestAttachmentsSweep removes the uploads no session has, once they are
+// old enough that their message is not being written any more.
+func TestAttachmentsSweep(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "attachments")
+	store := NewAttachments(dir)
+	if err := store.Sweep(nil, time.Now()); err != nil {
+		t.Fatalf("with no upload yet: %v", err)
+	}
+	old := time.Now().Add(-48 * time.Hour)
+	for id, at := range map[string]time.Time{"sent-0001": old, "unsent-001": old, "draft-0001": time.Now()} {
+		slot := filepath.Join(dir, id)
+		if err := cmp.Or(os.MkdirAll(slot, 0o700), os.WriteFile(filepath.Join(slot, "a.png"), []byte("png"), 0o600), os.Chtimes(slot, at, at)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.Sweep([]string{"sent-0001"}, time.Now().Add(-24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := os.ReadDir(dir)
+	var left []string
+	for _, e := range entries {
+		left = append(left, e.Name())
+	}
+	if !slices.Equal(left, []string{"draft-0001", "sent-0001"}) {
+		t.Errorf("left %v", left)
 	}
 }

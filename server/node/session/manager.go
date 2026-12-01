@@ -32,9 +32,11 @@ type Workspaces interface {
 	Path(name string) (string, error)
 }
 
-// Attachments resolves uploaded attachment ids to files on disk.
+// Attachments resolves uploaded attachment ids to files on disk, and removes
+// those of a deleted session.
 type Attachments interface {
 	Resolve(id string) (driver.Attachment, error)
+	Remove(id string) error
 }
 
 type delegationDefault struct {
@@ -192,6 +194,9 @@ func (m *Manager) load() error {
 				return err
 			}
 			m.backfillSessionUsage(id, s.Session, items)
+			if err := m.store.PutAttachments(id, attachmentsOf(s.Session, items)); err != nil {
+				return err
+			}
 		}
 		sess := newSession(m, s.Session, s.Handle, s.PendingContext, tasks[id])
 		sess.titleLocked = true
@@ -213,8 +218,24 @@ func (m *Manager) load() error {
 
 // timelinePasses counts the one-time passes load makes over the timelines
 // older nodes stored, for what the node since keeps apart from them:
-// the usage records of ended turns.
+// the usage records of ended turns, and which attachments a session has.
 const timelinePasses = 1
+
+// attachmentsOf returns the attachments of the session's messages, sent or queued.
+func attachmentsOf(data *nodev1.Session, items []*nodev1.Item) []string {
+	var ids []string
+	for _, it := range items {
+		for _, a := range it.GetUser().GetAttachments() {
+			ids = append(ids, a.Id)
+		}
+	}
+	for _, q := range data.QueuedMessages {
+		for _, a := range q.Attachments {
+			ids = append(ids, a.Id)
+		}
+	}
+	return ids
+}
 
 // backfillSessionUsage idempotently populates usage_records from historical
 // TurnEnd timeline items created prior to usage_records persistence.
@@ -790,14 +811,12 @@ func (m *Manager) Create(ctx context.Context, req *nodev1.CreateSessionRequest) 
 		}
 		return nil, err
 	}
-	if req.PendingContext != "" {
-		if err := m.store.PutPendingContext(s.id, req.PendingContext); err != nil {
-			_ = m.store.DeleteSession(s.id)
-			if wtPath != "" {
-				_ = git.RemoveWorktree(ctx, wsPath, wtPath)
-			}
-			return nil, err
+	if err := cmp.Or(m.store.PutPendingContext(s.id, req.PendingContext), m.store.PutAttachments(s.id, req.Attachments)); err != nil {
+		_ = m.store.DeleteSession(s.id)
+		if wtPath != "" {
+			_ = git.RemoveWorktree(ctx, wsPath, wtPath)
 		}
+		return nil, err
 	}
 	m.mu.Lock()
 	m.sessions[s.id] = s
@@ -960,10 +979,19 @@ func (m *Manager) Delete(ctx context.Context, name string, removeWorktree bool) 
 	m.mu.Unlock()
 	s.stop()
 	m.watches.OnSessionDeleted(name)
+	own, err := m.store.OwnAttachments(s.id)
+	if err != nil {
+		return err
+	}
 	if err := m.store.DeleteSession(s.id); err != nil {
 		return err
 	}
 	m.publish(&nodev1.Event{Kind: &nodev1.Event_SessionRemoved{SessionRemoved: &nodev1.SessionRemoved{Name: name}}})
+	for _, id := range own {
+		if err := m.attachments.Remove(id); err != nil {
+			slog.Error("remove attachment", "session", s.id, "attachment", id, "err", err)
+		}
+	}
 	// The worktree goes last: one that cannot be removed leaves its directory
 	// behind, not a session that is stopped but still listed.
 	if removeWorktree && snap.WorktreePath != "" {

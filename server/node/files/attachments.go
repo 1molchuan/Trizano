@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect/v2"
 
@@ -142,6 +143,39 @@ func (a *Attachments) Resolve(id string) (driver.Attachment, error) {
 		}, nil
 	}
 	return driver.Attachment{}, connect.Errorf(connect.CodeNotFound, "附件不存在：%s", id)
+}
+
+// Remove deletes the attachment.
+func (a *Attachments) Remove(id string) error {
+	return os.RemoveAll(filepath.Join(a.dir, id))
+}
+
+// Sweep deletes the attachments uploaded before the given time that are not
+// among kept: those of messages that were never sent.
+func (a *Attachments) Sweep(kept []string, before time.Time) error {
+	keep := make(map[string]bool, len(kept))
+	for _, id := range kept {
+		keep[id] = true
+	}
+	entries, err := os.ReadDir(a.dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		info, err := e.Info()
+		if err != nil {
+			return err
+		}
+		if !keep[e.Name()] && info.ModTime().Before(before) {
+			if err := a.Remove(e.Name()); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func sanitizeAttachmentName(raw string) string {

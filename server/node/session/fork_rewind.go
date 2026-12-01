@@ -161,6 +161,10 @@ func (m *Manager) Fork(ctx context.Context, req *nodev1.ForkSessionRequest) (*no
 			return nil, err
 		}
 	}
+	if err := m.store.ShareAttachments(src.id, newID); err != nil {
+		_ = m.store.DeleteSession(newID)
+		return nil, err
+	}
 	if err := m.store.PutItems(newID, clonedItems); err != nil {
 		_ = m.store.DeleteSession(newID)
 		return nil, err

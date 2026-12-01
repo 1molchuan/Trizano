@@ -31,6 +31,9 @@ import (
 const (
 	eventMaxBytes = 16 << 20
 	eventMaxAge   = 10 * time.Minute
+	// unsentAttachmentAge is how long an upload may wait for its message to
+	// be sent before the node, when it starts, removes it.
+	unsentAttachmentAge = 24 * time.Hour
 )
 
 type Node struct {
@@ -86,6 +89,16 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 	}
 	// The manager reads which agents are off from the store itself.
 	if n.sessions, err = session.NewManager(ctx, st, n.publish, n.workspaces, n.attachments, drivers(fs, n.settings.current), order); err != nil {
+		st.Close()
+		return nil, err
+	}
+	// What was uploaded for a message that was never sent is nobody's.
+	kept, err := st.Attachments()
+	if err == nil {
+		err = n.attachments.Sweep(kept, time.Now().Add(-unsentAttachmentAge))
+	}
+	if err != nil {
+		n.sessions.Close()
 		st.Close()
 		return nil, err
 	}

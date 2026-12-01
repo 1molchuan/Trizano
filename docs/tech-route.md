@@ -174,9 +174,9 @@ Mac mini 上的 hub 仍由 launchd 托管，不依赖桌面端。细节见 §4.6
 | `node/session` | 每个会话一个 actor goroutine，是该会话状态的唯一所有者；维护显示模型（items 和 rev），持久化 native handle。时间线只在用到时留在内存里：节点启动时只读会话行，有请求要用时间线才从库里载入；没有智能体进程的会话闲置 5 分钟后把它放掉（列出会话、置顶、归档、改名不会载入）。会话管理器负责智能体探测（结果按 CLI 版本缓存）、排队与插话、fork 与 rewind、交接、watch、原生会话导入、标题生成和用量回填（§5.4） |
 | `node/driver/*` | 智能体驱动，见 §5 |
 | `node/terminal` | PTY（`creack/pty`）上的登录 shell 和智能体原生界面；有 tmux 时持久化（将来可加 zellij、herdr，接口参考 Moshi 的 mux drivers） |
-| `node/files` | 浏览目录、读文件、模糊搜索、上传附件；所有路径经 `os.Root` 限制在工作区内，符号链接也越不出去 |
+| `node/files` | 浏览目录、读文件、模糊搜索、上传附件；所有路径经 `os.Root` 限制在工作区内，符号链接也越不出去。附件随会话走：消息发出或排队时在库里记下它属于哪个会话（fork 共享源会话的），删会话时删掉只有它有的附件；上传后一天还没随消息发出的，节点启动时清掉 |
 | `node/git` | 经 git CLI 读写：status、diff、log、分支、暂存、提交、推送、worktree |
-| `node/store` | SQLite：工作区、会话、items、任务、智能体目录、设置、watch、用量记录、终端。行里存 protobuf 编码的消息，表结构不随字段变。时间线每条 item 单独提交，所以用 WAL 加 `synchronous=NORMAL`：提交不等落盘，断电可能丢最后几条，节点进程崩溃不会 |
+| `node/store` | SQLite：工作区、会话、items、任务、智能体目录、设置、watch、用量记录、终端、附件归属。行里存 protobuf 编码的消息，表结构不随字段变。时间线每条 item 单独提交，所以用 WAL 加 `synchronous=NORMAL`：提交不等落盘，断电可能丢最后几条，节点进程崩溃不会 |
 
 ### 4.3 契约（`proto/`）
 

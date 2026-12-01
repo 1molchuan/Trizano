@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -215,6 +216,42 @@ func TestOpenNewer(t *testing.T) {
 	db.Close()
 	if _, err := Open(path); err == nil || !strings.Contains(err.Error(), "newer") {
 		t.Fatalf("open %v", err)
+	}
+}
+
+// TestAttachments keeps which sessions have an attachment: one goes with
+// its session unless another session, a fork, has it too.
+func TestAttachments(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "node.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	own := func(session string) []string {
+		ids, err := st.OwnAttachments(session)
+		if err != nil {
+			t.Fatal(err)
+		}
+		slices.Sort(ids)
+		return ids
+	}
+	if err := cmp.Or(st.PutAttachments("s1", []string{"a", "b"}), st.PutAttachments("s1", []string{"b"}), st.ShareAttachments("s1", "s2"), st.PutAttachments("s2", []string{"c"})); err != nil {
+		t.Fatal(err)
+	}
+	if ids := own("s1"); len(ids) != 0 {
+		t.Errorf("s1 alone has %v", ids)
+	}
+	if ids := own("s2"); !slices.Equal(ids, []string{"c"}) {
+		t.Errorf("s2 alone has %v", ids)
+	}
+	if err := st.DeleteSession("s1"); err != nil {
+		t.Fatal(err)
+	}
+	if ids := own("s2"); !slices.Equal(ids, []string{"a", "b", "c"}) {
+		t.Errorf("s2 alone has %v after s1 went", ids)
+	}
+	if all, err := st.Attachments(); err != nil || len(all) != 3 {
+		t.Errorf("all attachments %v, %v", all, err)
 	}
 }
 
