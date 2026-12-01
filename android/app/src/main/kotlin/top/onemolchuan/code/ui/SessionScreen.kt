@@ -362,6 +362,16 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                     val entries = remember(items) { groupTimelineEntries(items) }
                     val list = rememberLazyListState()
                     val atBottom = !list.canScrollForward
+                    // Earlier turns load above what is shown: the entry that was the
+                    // first stays where it is.
+                    val earlier = timeline.earlier
+                    val leading = if (session.hasHandoff()) 2 else 1
+                    var firstShown by remember { mutableStateOf<String?>(null) }
+                    LaunchedEffect(earlier) {
+                        val index = entries.indexOfFirst { it.key == firstShown }
+                        firstShown = null
+                        if (index > 0) list.scrollToItem(leading + index)
+                    }
                     LaunchedEffect(entries.size, items.lastOrNull()) {
                         if (atBottom && entries.isNotEmpty()) list.scrollToItem(entries.lastIndex, Int.MAX_VALUE)
                     }
@@ -402,6 +412,21 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                         if (session.hasHandoff()) {
                             item(key = "handoff-banner") {
                                 HandoffBannerCard(nodeId, session.handoff, pushSession)
+                            }
+                        }
+                        if (earlier > 0) {
+                            item(key = "earlier-turns") {
+                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                    PillChip(
+                                        label = "显示更早的 $earlier 轮对话",
+                                        onClick = {
+                                            firstShown = entries.firstOrNull()?.key
+                                            attempt("无法加载更早的对话") { store.loadTimeline(nodeId, sessionName, all = true) }
+                                        },
+                                        containerColor = extra.raised,
+                                        borderColor = extra.ring,
+                                    )
+                                }
                             }
                         }
                         items(entries, key = { it.key }) { entry ->

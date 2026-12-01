@@ -242,7 +242,7 @@ hub 自己的服务（`molchuan.hub.v1`）：
   - 设备密钥配对，签名前要过指纹或锁屏；token 失效后用设备密钥重新登录。
   - hub 拒绝 token 时退回"需要登录"。
   - 签名和存储都是接口：`DeviceKey`（Keystore，BiometricPrompt）和 `SecureStore`（Keystore AES-GCM 加密的 SharedPreferences）是手机上的实现。
-- 同步（`state/Store`）：Web 端 `sync.ts` 和 `timeline.ts` 的直接移植。只在 App 处于前台（`STARTED`）时保持事件流，按 `seq` 续传，按 `rev` 合并时间线，有缺口就重载。
+- 同步（`state/Store`）：Web 端 `sync.ts` 和 `timeline.ts` 的直接移植。只在 App 处于前台（`STARTED`）时保持事件流，按 `seq` 续传，按 `rev` 合并时间线，有缺口就重载。和 Web 一样，打开会话只拉最后 2 轮，顶部可以显示更早的轮次。
 - 界面：
   - 首页：机器、工作区、会话，以及待批准的配对卡片。
   - 会话页：Markdown 回复、可展开的工具调用和 diff、批准卡片、待办、输入框、模型和模式切换。

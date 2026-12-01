@@ -173,12 +173,23 @@ class Store(private val hub: Hub) {
         _state.value.timelines.keys.filter { it.startsWith(prefix) }.forEach { loadTimeline(nodeId, it.removePrefix(prefix)) }
     }
 
-    /** Fetches a session's whole timeline, which the event stream then keeps current. */
-    suspend fun loadTimeline(nodeId: String, sessionName: String) {
-        val view = hub.node(nodeId).sessions.getSessionView(getSessionViewRequest { name = sessionName }).getOrThrow()
+    /**
+     * Fetches a session's timeline, which the event stream then keeps current: all of it, or only
+     * the last turns. Unless told, it fetches what the state holds, all when that is all, and the
+     * last turns when it holds none: a long session's whole timeline is megabytes.
+     */
+    suspend fun loadTimeline(
+        nodeId: String,
+        sessionName: String,
+        all: Boolean = _state.value.timelines[timelineKey(nodeId, sessionName)]?.earlier == 0,
+    ) {
+        val view = hub.node(nodeId).sessions.getSessionView(getSessionViewRequest {
+            name = sessionName
+            lastTurns = if (all) 0 else TAIL_TURNS
+        }).getOrThrow()
         _state.update { s ->
             s.copy(
-                timelines = s.timelines + (timelineKey(nodeId, sessionName) to Timeline(view.session.rev, view.itemsList, view.commandsList)),
+                timelines = s.timelines + (timelineKey(nodeId, sessionName) to Timeline(view.session.rev, view.itemsList, view.commandsList, view.earlierTurns)),
                 nodes = s.nodes.withSession(nodeId, view.session),
             )
         }
@@ -236,6 +247,8 @@ class Store(private val hub: Hub) {
     }
 
     private companion object {
+        /** How many of a session's last turns a screen loads first; it loads the earlier ones when asked. */
+        const val TAIL_TURNS = 2
         const val MIN_BACKOFF_MS = 1_000L
         const val MAX_BACKOFF_MS = 10_000L
     }
