@@ -33,7 +33,7 @@ jobs:
       # The Windows tests: named TestWindows*, most in *_windows_test.go.
       - name: Test
         working-directory: server
-        run: go test -count=1 -run Windows ./...
+        run: go test -count=1 -run "^TestWindows" ./...
 
   probe:
     runs-on: windows-latest

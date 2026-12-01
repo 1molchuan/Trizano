@@ -114,12 +114,19 @@ func TestWindowsConPTYInput(t *testing.T) {
 	}
 }
 
-// Hanging up closes the console, which ends a shell waiting for input.
+// Hanging up closes the console; a shell that stays all the same ends
+// with Kill, as Terminal.hangUp does after its grace.
 func TestWindowsConPTYHangUp(t *testing.T) {
 	p := start(t, "cmd.exe")
 	r := read(p)
+	r.until(t, ">")
 	if p.HangUp() {
 		t.Fatal("a running shell reported exited")
+	}
+	select {
+	case <-r.eof:
+	case <-time.After(killGrace):
+		p.Kill()
 	}
 	r.end(t)
 	p.Wait()

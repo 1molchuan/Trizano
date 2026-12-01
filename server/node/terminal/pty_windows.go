@@ -200,8 +200,9 @@ func (p *conPTY) Resize(s size) error {
 	return windows.ResizePseudoConsole(p.console, coord(s))
 }
 
-// HangUp closes the console, as closing a console window does: Windows
-// sends its processes CTRL_CLOSE_EVENT.
+// HangUp closes the console, as closing a console window does. A program
+// may stay all the same (the CI's Windows Server 2025 kept an interactive
+// cmd.exe running), which Terminal.hangUp kills after its grace.
 func (p *conPTY) HangUp() bool {
 	select {
 	case <-p.exited:
