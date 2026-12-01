@@ -78,7 +78,7 @@ cd desktop/src-tauri && cargo test                                     # 需要 
 
 - **Web**（`web/`）：fork 自 t3code `v0.0.22`。保留了它的 `components/ui` 原语和 `index.css` 主题 token，业务组件已经重写，直接使用本仓库的 proto 类型。技术栈是 React 19、Vite、Tailwind v4 和 zustand，路径别名 `~/` 指向 `web/src`。`vite build` 输出到 `server/hub/webui/dist`，hub 的 `embedweb` 和桌面端的 `RustEmbed` 都从这里读取。必须保留许可声明 `web/LICENSE-t3code`，不使用 T3 的品牌资源。
 - **Android**（`android/`）：Kotlin + Compose，只有一个 `app` 模块，包名 `top.onemolchuan.code`，minSdk 31。Gradle 的 protobuf 插件直接从仓库的 `proto/` 生成 java-lite、kotlin-lite 和 connect-kotlin 代码。开启 R8 时，`proguard-rules.pro` 必须保留消息类的 `getDefaultInstance`，否则事件流解析不出任何消息。目标手机没有 GMS，所以不用 FCM：App 在后台时由前台服务保持事件流并发通知。
-- **桌面端**（`desktop/`）：Tauri v2。Rust 端在一个随机的 loopback 端口上起 axum 服务（`src-tauri/src/proxy.rs`），它做三件事：
+- **桌面端**（`desktop/`）：Tauri v2。Rust 端在固定的 loopback 端口 47801（被占用时退回随机端口）上起 axum 服务（`src-tauri/src/proxy.rs`），只接受窗口自己的页面发来的请求（校验 `Host` 和 `Origin`）。它做三件事：
   - 提供内嵌的 Web 资源。
   - 提供 `/_desktop/*` 控制 API，请求要带每次启动随机生成的 secret（请求头 `x-molchuan-desktop-secret`）；Web 侧的调用在 `web/src/lib/desktop.ts`。
   - 把 `/molchuan.*` 和 `/nodes/*` 反向代理到当前的 hub，并注入保存的 token。

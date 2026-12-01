@@ -11,6 +11,7 @@ use axum::http::header::{
 };
 use axum::http::request::Parts;
 use axum::http::{HeaderName, HeaderValue, StatusCode};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
 use axum::{Json, Router};
@@ -29,6 +30,11 @@ use crate::standalone::StandaloneManager;
 use crate::store::{DesktopMode, DesktopStateSnapshot, HubStore};
 
 const DESKTOP_SECRET_HEADER: &str = "x-molchuan-desktop-secret";
+
+/// Where the window loads the Web UI from. The WebView keeps what the UI
+/// stores, like this device's settings and layout, by origin, so the port
+/// stays the same from one launch to the next.
+const PREFERRED_PORT: u16 = 47801;
 
 /// Production Web UI bundle embedded directly into the desktop binary.
 #[derive(RustEmbed)]
@@ -82,10 +88,13 @@ impl DesktopRuntime {
 struct ProxyState {
     rt: DesktopRuntime,
     http: reqwest::Client,
+    /// The origin the window loads from, like "http://127.0.0.1:47801".
+    origin: String,
 }
 
 /// Starts the localhost-only desktop control API + Hub reverse proxy + static
-/// Web UI server on an ephemeral loopback port and returns the bound port.
+/// Web UI server on a loopback port and returns the bound port: PREFERRED_PORT
+/// unless something else holds it.
 pub async fn start(rt: DesktopRuntime) -> Result<u16, String> {
     let http = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(15))
@@ -93,7 +102,23 @@ pub async fn start(rt: DesktopRuntime) -> Result<u16, String> {
         .build()
         .map_err(|e| format!("failed to build http client: {e}"))?;
 
-    let state = ProxyState { rt, http };
+    let listener = match TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], PREFERRED_PORT))).await
+    {
+        Ok(listener) => listener,
+        Err(_) => TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0)))
+            .await
+            .map_err(|e| format!("failed to bind local proxy: {e}"))?,
+    };
+    let port = listener
+        .local_addr()
+        .map_err(|e| format!("failed to inspect local proxy addr: {e}"))?
+        .port();
+
+    let state = ProxyState {
+        rt,
+        http,
+        origin: format!("http://127.0.0.1:{port}"),
+    };
     let app = Router::new()
         .route("/_desktop/state", get(api_get_state))
         .route("/_desktop/mode", post(api_set_mode))
@@ -118,15 +143,11 @@ pub async fn start(rt: DesktopRuntime) -> Result<u16, String> {
         .route("/_desktop/focus", post(api_focus))
         .route("/_desktop/drag", post(api_drag))
         .fallback(any(dispatch))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            require_window,
+        ))
         .with_state(state);
-
-    let listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0)))
-        .await
-        .map_err(|e| format!("failed to bind local proxy: {e}"))?;
-    let port = listener
-        .local_addr()
-        .map_err(|e| format!("failed to inspect local proxy addr: {e}"))?
-        .port();
 
     tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
@@ -530,6 +551,23 @@ async fn api_drag(
     Json(serde_json::json!({ "ok": true })).into_response()
 }
 
+/// Lets only the window's own page through. The proxy adds the hub token to
+/// what it forwards, so it refuses a request addressed to another host name,
+/// as a page of another site that resolves its name to 127.0.0.1 would send
+/// (DNS rebinding), and one the browser says another origin sent.
+async fn require_window(State(state): State<ProxyState>, req: Request, next: Next) -> Response {
+    if !from_window(&req, &state.origin) {
+        return (StatusCode::FORBIDDEN, "not the desktop window").into_response();
+    }
+    next.run(req).await
+}
+
+fn from_window(req: &Request, origin: &str) -> bool {
+    let header = |name| req.headers().get(name).and_then(|v| v.to_str().ok());
+    header(HOST) == origin.strip_prefix("http://")
+        && header(ORIGIN).is_none_or(|sender| sender == origin)
+}
+
 fn is_hub_api_path(path: &str) -> bool {
     path.starts_with("/molchuan.") || path.starts_with("/nodes/")
 }
@@ -890,6 +928,31 @@ mod tests {
             .unwrap();
         assert_eq!(res.status(), 200);
         assert_eq!(res.text().await.unwrap(), "Bearer secret-token");
+
+        // The token is added only for the window's own page: not for a request
+        // addressed to another host name, nor for one another origin sent.
+        let me = format!("http://127.0.0.1:{proxy_port}/molchuan.hub.v1.AuthService/Me");
+        let rebound = client
+            .post(&me)
+            .header(HOST, format!("evil.example:{proxy_port}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(rebound.status(), 403);
+        let cross_site = client
+            .post(&me)
+            .header(ORIGIN, "https://evil.example")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(cross_site.status(), 403);
+        let own_page = client
+            .post(&me)
+            .header(ORIGIN, format!("http://127.0.0.1:{proxy_port}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(own_page.text().await.unwrap(), "Bearer secret-token");
 
         // 4. Sign via /_desktop/device-key/sign returns valid base64 signature.
         let sign_resp = client

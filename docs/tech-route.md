@@ -261,7 +261,7 @@ hub 自己的服务（`molchuan.hub.v1`）：
 
 ccd 补丁要解决的是：Claude Desktop 的前端被锁在 Electron 里。本项目从一开始就把前端做成 hub 托管的 Web 应用，桌面端只是同一份前端的又一个载体。
 
-- **本地代理**：Rust 端在随机的 loopback 端口上起一个 axum 服务（`src-tauri/src/proxy.rs`），窗口加载它。它做三件事：
+- **本地代理**：Rust 端在固定的 loopback 端口 47801 上起一个 axum 服务（`src-tauri/src/proxy.rs`），窗口加载它。端口固定是因为 WebView 按 origin 保存 Web 端的本机设置和布局；被占用时退回随机端口。代理会给转发的请求加上 token，所以只接受窗口自己的页面发来的请求：`Host` 不是它自己的（DNS rebinding）或 `Origin` 是别的站点的一律 403。它做三件事：
   - 提供用 `RustEmbed` 内嵌的 Web 构建产物（`server/hub/webui/dist`）。
   - 提供 `/_desktop/*` 控制 API：模式与 hub 列表、standalone 启停、设备密钥签名、系统通知及其权限、角标、打开外部链接、窗口拖动。请求要带每次启动随机生成的 secret（请求头 `x-molchuan-desktop-secret`），Web 侧的封装在 `web/src/lib/desktop.ts`。
   - 把 `/molchuan.*` 和 `/nodes/*`（含终端 WebSocket）反向代理到当前的 hub，注入保存的 token，并把 `Origin` 换成上游 hub 的。
