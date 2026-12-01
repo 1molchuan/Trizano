@@ -76,6 +76,8 @@ type conn struct {
 	// emitters counts the goroutines besides run that may emit; run closes
 	// events only after they are done.
 	emitters sync.WaitGroup
+	emitMu   sync.Mutex
+	emitDone bool
 
 	ready    chan struct{}
 	readyErr error
@@ -97,11 +99,11 @@ type conn struct {
 	items            map[string]*nodev1.Item
 	reasoningSummary map[string]bool // reasoning item ids that received summaryTextDelta
 	usage            tokenUsage      // of the last model call in this turn
-	usageTotal   tokenUsage // cumulative thread totals
-	turnBaseline tokenUsage // cumulative totals at the start of the current turn
-	hasTotal     bool
-	hasBaseline  bool
-	failure      string // the error Codex reported for this turn, given up on
+	usageTotal       tokenUsage      // cumulative thread totals
+	turnBaseline     tokenUsage      // cumulative totals at the start of the current turn
+	hasTotal         bool
+	hasBaseline      bool
+	failure          string // the error Codex reported for this turn, given up on
 }
 
 // pending is a request of Codex that waits for the person.
@@ -143,13 +145,22 @@ func (c *conn) run() {
 		c.p.Close()
 	}
 	waitErr := c.p.Wait()
+	c.emitMu.Lock()
+	c.emitDone = true
+	c.emitMu.Unlock()
 	c.emitters.Wait()
 	c.err = errors.Join(c.readyErr, readErr, waitErr)
 	close(c.events)
 }
 
-// goEmit runs f on its own goroutine, which may emit until f returns.
+// goEmit runs f on its own goroutine, which may emit until f returns. Once
+// run stopped waiting for emitters there is no one to tell, and f does not run.
 func (c *conn) goEmit(f func()) {
+	c.emitMu.Lock()
+	defer c.emitMu.Unlock()
+	if c.emitDone {
+		return
+	}
 	c.emitters.Add(1)
 	go func() {
 		defer c.emitters.Done()
@@ -235,6 +246,10 @@ func (c *conn) Send(in driver.Input) error {
 		c.mu.Unlock()
 		method, params := c.turnRequest(in, s)
 		raw, err := c.peer.Call(method, params)
+		if errors.Is(err, rpc.ErrExited) {
+			// The session ends the turn of an agent that exited, and tells why.
+			return
+		}
 		if err != nil {
 			c.emit(driver.TurnEnded{Err: fmt.Errorf("codex %s: %w", method, err)})
 			return

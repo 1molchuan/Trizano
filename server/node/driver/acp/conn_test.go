@@ -129,3 +129,27 @@ func TestHandshakeTimeout(t *testing.T) {
 		t.Fatalf("open session: %v", err)
 	}
 }
+
+// TestInterruptWithFullBuffer interrupts a turn with a permission prompt
+// open while the session is a full buffer of events behind. Interrupt runs
+// on the session's goroutine, so it must not wait for room.
+func TestInterruptWithFullBuffer(t *testing.T) {
+	c := newConn(silent{}, nil, driver.Spec{})
+	c.sessionID = "s1"
+	close(c.ready)
+	params := `{"sessionId":"s1","toolCall":{"toolCallId":"t1","title":"rm x","kind":"execute","rawInput":{"command":"rm x"}},"options":[{"optionId":"a","name":"Allow","kind":"allow_once"},{"optionId":"r","name":"Reject","kind":"reject_once"}]}`
+	if err := c.Request(json.RawMessage(`7`), "session/request_permission", json.RawMessage(params)); err != nil {
+		t.Fatal(err)
+	}
+	for len(c.events) < cap(c.events) {
+		c.events <- driver.Delta{}
+	}
+	done := make(chan error, 1)
+	go func() { done <- c.Interrupt() }()
+	select {
+	case err := <-done:
+		t.Logf("Interrupt returned: %v", err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("Interrupt waits to send events, which its caller is who takes")
+	}
+}

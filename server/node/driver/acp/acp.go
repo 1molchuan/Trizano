@@ -233,6 +233,8 @@ type conn struct {
 	// emitters counts the goroutines besides run that may emit; run closes
 	// events only after they are done.
 	emitters        sync.WaitGroup
+	emitMu          sync.Mutex
+	emitDone        bool
 	ready           chan struct{}
 	readyErr        error
 	failed          atomic.Pointer[error]
@@ -317,6 +319,9 @@ func (c *conn) run() {
 	}
 	waitErr := c.p.Wait()
 	c.cancelSubagents()
+	c.emitMu.Lock()
+	c.emitDone = true
+	c.emitMu.Unlock()
 	c.emitters.Wait()
 	var handshakeErr error
 	if e := c.failed.Load(); e != nil {
@@ -326,8 +331,14 @@ func (c *conn) run() {
 	close(c.events)
 }
 
-// goEmit runs f on its own goroutine, which may emit until f returns.
+// goEmit runs f on its own goroutine, which may emit until f returns. Once
+// run stopped waiting for emitters there is no one to tell, and f does not run.
 func (c *conn) goEmit(f func()) {
+	c.emitMu.Lock()
+	defer c.emitMu.Unlock()
+	if c.emitDone {
+		return
+	}
 	c.emitters.Add(1)
 	go func() {
 		defer c.emitters.Done()
@@ -700,6 +711,10 @@ func (c *conn) Send(in driver.Input) error {
 		}
 		usage := driver.Usage{CostUSD: costDelta}
 		c.mu.Unlock()
+		if errors.Is(err, rpc.ErrExited) {
+			// The session ends the turn of an agent that exited, and tells why.
+			return
+		}
 		if err != nil {
 			c.emit(driver.TurnEnded{Err: err, Usage: usage})
 			return
@@ -781,6 +796,7 @@ func (c *conn) cancelAllPending(emitCanceled bool) error {
 	c.pending = make(map[string]pendingRequest)
 	c.mu.Unlock()
 	var firstErr error
+	var canceled []*nodev1.Item
 	for _, req := range pending {
 		if err := c.peer.Reply(req.id, req.cancel()); err != nil && firstErr == nil {
 			firstErr = err
@@ -790,8 +806,16 @@ func (c *conn) cancelAllPending(emitCanceled bool) error {
 			if p := cp.GetPrompt(); p != nil {
 				p.State = nodev1.PromptState_PROMPT_STATE_CANCELED
 			}
-			c.emitItem(cp)
+			canceled = append(canceled, cp)
 		}
+	}
+	// The caller may be the session's goroutine, which is who takes the events.
+	if len(canceled) > 0 {
+		c.goEmit(func() {
+			for _, it := range canceled {
+				c.emitItem(it)
+			}
+		})
 	}
 	return firstErr
 }

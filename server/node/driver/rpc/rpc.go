@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -96,6 +97,9 @@ func (p *Peer) Call(method string, params any) (json.RawMessage, error) {
 	return p.CallContext(context.Background(), method, params)
 }
 
+// ErrExited fails the calls the agent process ended before answering.
+var ErrExited = errors.New("agent exited")
+
 // CallContext is Call that gives up once ctx is done. The call stays
 // registered so that a late response is still taken, and dropped.
 func (p *Peer) CallContext(ctx context.Context, method string, params any) (json.RawMessage, error) {
@@ -114,7 +118,7 @@ func (p *Peer) CallContext(ctx context.Context, method string, params any) (json
 	case r := <-reply:
 		return r.value, r.err
 	case <-p.exited:
-		return nil, fmt.Errorf("agent exited before answering %s", method)
+		return nil, fmt.Errorf("%w before answering %s", ErrExited, method)
 	case <-ctx.Done():
 		return nil, fmt.Errorf("%s: %w", method, ctx.Err())
 	}
