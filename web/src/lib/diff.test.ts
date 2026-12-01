@@ -190,7 +190,50 @@ describe("sessionPatch", () => {
   });
 });
 
+describe("patchSections", () => {
+  it("takes each conflicted file of a merge for a section", () => {
+    const conflicted = (name: string) =>
+      `diff --cc ${name}\nindex 1111111,2222222..0000000\n--- a/${name}\n+++ b/${name}\n@@@ -1,1 -1,1 +1,5 @@@\n++<<<<<<< HEAD\n +ours\n++=======\n+ theirs\n++>>>>>>> other\n`;
+    const patch = `${conflicted("a.txt")}${conflicted("b.txt")}diff --git a/c.txt b/c.txt\n--- a/c.txt\n+++ b/c.txt\n@@ -1 +1 @@\n-c\n+C\n`;
+    const sections = patchSections(patch);
+    expect(sections.join("")).toBe(patch);
+    expect(sections.map((s) => parsePatch(s)[0]!.path)).toEqual(["a.txt", "b.txt", "c.txt"]);
+  });
+});
+
 describe("hunkPatch", () => {
+  // Without "new file mode", git takes "--- /dev/null" for a file named dev/null.
+  it("keeps the header git wrote for an added file", () => {
+    const added = `diff --git a/new.txt b/new.txt
+new file mode 100644
+index 0000000..814f4a4
+--- /dev/null
++++ b/new.txt
+@@ -0,0 +1,2 @@
++one
++two
+`;
+    const [f] = parsePatch(added);
+    expect(hunkPatch(f!, f!.hunks[0]!)).toBe(added);
+  });
+
+  it("keeps that a file ends without a newline", () => {
+    const noEol = `diff --git a/a.txt b/a.txt
+index 1e2a6a5..3b1b3f4 100644
+--- a/a.txt
++++ b/a.txt
+@@ -1,2 +1,2 @@
+ a
+-b
+\\ No newline at end of file
++B
+\\ No newline at end of file
+`;
+    const [f] = parsePatch(noEol);
+    expect(f!.hunks[0]!.lines.map((l) => l.kind)).toEqual(["ctx", "del", "add"]);
+    expect(hunkPatch(f!, f!.hunks[0]!)).toBe(noEol);
+  });
+
   it("builds a valid single-hunk unified patch for git apply --cached", () => {
     const [f] = parsePatch(modified);
     const patch = hunkPatch(f!, f!.hunks[1]!);

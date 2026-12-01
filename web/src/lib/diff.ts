@@ -13,11 +13,15 @@ export interface DiffLine {
 export interface DiffHunk {
   header: string;
   lines: DiffLine[];
+  /** The hunk as the patch wrote it, with its "\ No newline at end of file" lines. */
+  raw: string;
 }
 export interface DiffFile {
   path: string;
   fromPath?: string;
   change: "modified" | "added" | "deleted" | "renamed";
+  /** The lines before the file's first hunk as the patch wrote them: names, modes, renames. */
+  header: string;
   binary: boolean;
   hunks: DiffHunk[];
   adds: number;
@@ -42,7 +46,7 @@ export function parsePatch(patch: string): DiffFile[] {
   let newLeft = 0;
 
   const start = (path: string, isCombined = false) => {
-    file = { path, change: "modified", binary: false, hunks: [], adds: 0, dels: 0 };
+    file = { path, change: "modified", header: "", binary: false, hunks: [], adds: 0, dels: 0 };
     files.push(file);
     hunk = undefined;
     combined = isCombined;
@@ -50,8 +54,10 @@ export function parsePatch(patch: string): DiffFile[] {
   const inHunk = (line: string) => (combined ? /^[ +-]{2}/.test(line) : oldLeft > 0 || newLeft > 0);
 
   for (const line of patch.split("\n")) {
-    if (hunk && inHunk(line)) {
-      if (line.startsWith("\\")) continue; // "\ No newline at end of file"
+    // "\ No newline at end of file" belongs to the line before it, which may be the hunk's last.
+    if (hunk && (inHunk(line) || line.startsWith("\\"))) {
+      hunk.raw += `${line}\n`;
+      if (line.startsWith("\\")) continue;
       const width = combined ? 2 : 1;
       const signs = line.slice(0, width);
       const text = line.slice(width);
@@ -85,7 +91,7 @@ export function parsePatch(patch: string): DiffFile[] {
       const from = range(spans.find((s) => s.startsWith("-"))!);
       const to = range(spans.findLast((s) => s.startsWith("+"))!);
       [oldLine, oldLeft, newLine, newLeft] = [from.start, from.count, to.start, to.count];
-      hunk = { header: line, lines: [] };
+      hunk = { header: line, lines: [], raw: `${line}\n` };
       file.hunks.push(hunk);
     } else if (line.startsWith("new file mode")) {
       file.change = "added";
@@ -105,20 +111,14 @@ export function parsePatch(patch: string): DiffFile[] {
     } else if (line.startsWith("+++ ") && file.change !== "renamed") {
       file.path = stripPrefix(unquote(trimTab(line.slice(4))));
     }
+    if (line && file!.hunks.length === 0) file!.header += `${line}\n`;
   }
   return files;
 }
 
-/** A git patch's "diff --git" sections, one per file. */
+/** A git patch's sections, one per file: "diff --git", or "diff --cc" and "diff --combined" of a merge. */
 export function patchSections(patch: string): string[] {
-  const sections: string[] = [];
-  let start = 0;
-  for (let end = patch.indexOf("\ndiff --git "); end >= 0; end = patch.indexOf("\ndiff --git ", start)) {
-    sections.push(patch.slice(start, end + 1));
-    start = end + 1;
-  }
-  if (start < patch.length) sections.push(patch.slice(start));
-  return sections;
+  return patch.split(/^(?=diff --(?:git|cc|combined) )/m).filter(Boolean);
 }
 
 /** "-12,3" → line 12, 3 lines; a missing count means one line. */
@@ -185,13 +185,12 @@ export function splitRows(h: DiffHunk): { left?: DiffLine; right?: DiffLine }[] 
 
 const SIGN = { add: "+", del: "-", ctx: " " } as const;
 
-/** Builds a single-hunk unified patch suitable for `git apply --cached` (or `-R`). */
+/**
+ * One hunk of a file as a patch for `git apply --cached` (or `-R`): the file's
+ * header and the hunk, both as git wrote them.
+ */
 export function hunkPatch(file: DiffFile, hunk: DiffHunk): string {
-  const fromPath = file.fromPath ?? file.path;
-  const from = file.change === "added" ? "/dev/null" : `a/${fromPath}`;
-  const to = file.change === "deleted" ? "/dev/null" : `b/${file.path}`;
-  const body = [hunk.header, ...hunk.lines.map((l) => SIGN[l.kind] + l.text)].join("\n");
-  return `diff --git a/${fromPath} b/${file.path}\n--- ${from}\n+++ ${to}\n${body}\n`;
+  return file.header + hunk.raw;
 }
 
 /**
