@@ -66,34 +66,20 @@ func modePosture(m *nodev1.AgentMode) PermissionPosture {
 }
 
 // ResolveDelegationMode selects the child session's permission mode with
-// precedence: explicitMode > settingsDefault > parent posture mapping > target default.
-func ResolveDelegationMode(target *nodev1.Agent, explicitMode, settingsDefault, parentAgent, parentMode string) string {
+// precedence: explicitMode > settingsDefault > default auto posture
+// (PostureAuto -> PostureAutoEdit -> target.DefaultMode, never silently
+// escalating to PostureFullAuto).
+func ResolveDelegationMode(target *nodev1.Agent, explicitMode, settingsDefault, _, _ string) string {
 	if explicitMode != "" {
 		return explicitMode
 	}
 	if settingsDefault != "" && agentAllowsMode(target, settingsDefault) {
 		return settingsDefault
 	}
-	if parentAgent != "" && parentAgent == target.Id && parentMode != "" && agentAllowsMode(target, parentMode) {
-		return parentMode
-	}
-	want := ClassifyMode(parentMode)
-	if want != PostureUnknown {
-		fallbacks := []PermissionPosture{want}
-		switch want {
-		case PostureFullAuto:
-			// Step down through auto -> auto-edit when the target doesn't expose full-auto
-			// (for example, Claude running as root without IS_SANDBOX=1).
-			fallbacks = append(fallbacks, PostureAuto, PostureAutoEdit)
-		case PostureAuto:
-			// Step down to auto-edit when the target has no classifier-driven auto mode.
-			fallbacks = append(fallbacks, PostureAutoEdit)
-		}
-		for _, posture := range fallbacks {
-			for _, m := range target.Modes {
-				if modePosture(m) == posture {
-					return m.Id
-				}
+	for _, posture := range []PermissionPosture{PostureAuto, PostureAutoEdit} {
+		for _, m := range target.Modes {
+			if modePosture(m) == posture {
+				return m.Id
 			}
 		}
 	}

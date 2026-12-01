@@ -167,7 +167,7 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 			}
 		}
 
-		// Map parent permission posture onto the target agent when neither
+		// Default delegated sessions to the target agent's auto posture when neither
 		// explicit mode nor target delegation default is configured.
 		mode := req.Mode
 		model := req.Model

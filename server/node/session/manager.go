@@ -743,7 +743,7 @@ func (m *Manager) Create(ctx context.Context, req *nodev1.CreateSessionRequest) 
 	}
 
 	// Resolve model and mode: delegated sessions apply settings overrides and
-	// inherit/map parent permission posture when explicit values are omitted.
+	// default to the target agent's auto posture when explicit values are omitted.
 	model := req.Model
 	mode := req.Mode
 	if req.Parent != nil {

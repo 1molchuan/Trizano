@@ -89,7 +89,8 @@ class ConnectionService : Service() {
                 val (nodeId, session) = entry
                 val before = held[key]?.second
                 val away = !app.foreground.value
-                if (session.attention && before?.attention != true && away) app.scope.launch { notifyPrompt(store, nodeId, session) }
+                val delegated = session.hasParent() && session.parent.session.isNotEmpty()
+                if (session.attention && before?.attention != true && away && !delegated) app.scope.launch { notifyPrompt(store, nodeId, session) }
                 // An answer from anywhere, the app, a browser or the notification, takes the reminder away.
                 if (!session.attention && before?.attention == true) NotificationManagerCompat.from(this).cancel(key.hashCode())
                 if (before?.state == SessionState.SESSION_STATE_RUNNING && session.state != SessionState.SESSION_STATE_RUNNING && away) {

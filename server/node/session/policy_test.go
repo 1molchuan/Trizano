@@ -8,7 +8,17 @@ import (
 )
 
 func TestResolveDelegationMode(t *testing.T) {
-	codex := &nodev1.Agent{
+	codexWithAuto := &nodev1.Agent{
+		Id:          "codex",
+		DefaultMode: "default",
+		Modes: []*nodev1.AgentMode{
+			{Id: "read-only", Level: nodev1.ModeLevel_MODE_LEVEL_ASK},
+			{Id: "default", Level: nodev1.ModeLevel_MODE_LEVEL_ACCEPT_EDITS},
+			{Id: "auto", Level: nodev1.ModeLevel_MODE_LEVEL_AUTO},
+			{Id: "full-access", Level: nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS},
+		},
+	}
+	codexLegacy := &nodev1.Agent{
 		Id:          "codex",
 		DefaultMode: "on-request",
 		Modes: []*nodev1.AgentMode{
@@ -17,46 +27,6 @@ func TestResolveDelegationMode(t *testing.T) {
 			{Id: "danger-full-access"},
 		},
 	}
-	claude := &nodev1.Agent{
-		Id:          "claude",
-		DefaultMode: "default",
-		Modes: []*nodev1.AgentMode{
-			{Id: "default"},
-			{Id: "acceptEdits"},
-			{Id: "bypassPermissions"},
-		},
-	}
-
-	// Same agent inherits parent mode directly.
-	if got := ResolveDelegationMode(claude, "", "", "claude", "acceptEdits"); got != "acceptEdits" {
-		t.Fatalf("same agent = %q, want acceptEdits", got)
-	}
-	// Cross-agent maps posture: claude bypassPermissions -> codex danger-full-access.
-	if got := ResolveDelegationMode(codex, "", "", "claude", "bypassPermissions"); got != "danger-full-access" {
-		t.Fatalf("cross agent full-auto = %q, want danger-full-access", got)
-	}
-	// Cross-agent maps posture: codex workspace-write -> claude acceptEdits.
-	if got := ResolveDelegationMode(claude, "", "", "codex", "workspace-write"); got != "acceptEdits" {
-		t.Fatalf("cross agent auto-edit = %q, want acceptEdits", got)
-	}
-	// Settings default overrides parent mapping.
-	if got := ResolveDelegationMode(codex, "", "read-only", "claude", "bypassPermissions"); got != "read-only" {
-		t.Fatalf("settings default = %q, want read-only", got)
-	}
-	// Explicit flag beats everything.
-	if got := ResolveDelegationMode(codex, "workspace-write", "read-only", "claude", "bypassPermissions"); got != "workspace-write" {
-		t.Fatalf("explicit = %q, want workspace-write", got)
-	}
-	// Safety regression: Claude dontAsk (deny-unapproved) must map to cautious, NOT full-auto.
-	if got := ResolveDelegationMode(codex, "", "", "claude", "dontAsk"); got != "read-only" {
-		t.Fatalf("dontAsk = %q, want read-only", got)
-	}
-	// Codex full-access maps to Claude bypassPermissions.
-	if got := ResolveDelegationMode(claude, "", "", "codex", "full-access"); got != "bypassPermissions" {
-		t.Fatalf("full-access = %q, want bypassPermissions", got)
-	}
-
-	// Antigravity/Codex auto maps to Claude auto (NOT downgraded to acceptEdits).
 	claudeWithAuto := &nodev1.Agent{
 		Id:          "claude",
 		DefaultMode: "default",
@@ -65,23 +35,19 @@ func TestResolveDelegationMode(t *testing.T) {
 			{Id: "acceptEdits", Level: nodev1.ModeLevel_MODE_LEVEL_ACCEPT_EDITS},
 			{Id: "auto", Level: nodev1.ModeLevel_MODE_LEVEL_AUTO},
 			{Id: "dontAsk", Level: nodev1.ModeLevel_MODE_LEVEL_READ_ONLY},
+			{Id: "bypassPermissions", Level: nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS},
 		},
 	}
-	if got := ResolveDelegationMode(claudeWithAuto, "", "", "antigravity", "auto"); got != "auto" {
-		t.Fatalf("antigravity auto -> claude = %q, want auto", got)
+	claudeWithoutAuto := &nodev1.Agent{
+		Id:          "claude",
+		DefaultMode: "default",
+		Modes: []*nodev1.AgentMode{
+			{Id: "default", Level: nodev1.ModeLevel_MODE_LEVEL_ASK},
+			{Id: "acceptEdits", Level: nodev1.ModeLevel_MODE_LEVEL_ACCEPT_EDITS},
+			{Id: "dontAsk", Level: nodev1.ModeLevel_MODE_LEVEL_READ_ONLY},
+			{Id: "bypassPermissions", Level: nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS},
+		},
 	}
-	if got := ResolveDelegationMode(claudeWithAuto, "", "", "codex", "auto"); got != "auto" {
-		t.Fatalf("codex auto -> claude = %q, want auto", got)
-	}
-	// Full-auto steps down to auto (before acceptEdits) when target lacks bypassPermissions (e.g. root Claude).
-	if got := ResolveDelegationMode(claudeWithAuto, "", "", "codex", "full-access"); got != "auto" {
-		t.Fatalf("codex full-access -> root claude = %q, want auto", got)
-	}
-	// Auto steps down to acceptEdits when target has no auto mode.
-	if got := ResolveDelegationMode(claude, "", "", "antigravity", "auto"); got != "acceptEdits" {
-		t.Fatalf("antigravity auto -> claude without auto = %q, want acceptEdits", got)
-	}
-	// Claude bypassPermissions maps to Antigravity dangerously-skip-permissions.
 	agy := &nodev1.Agent{
 		Id:          "antigravity",
 		DefaultMode: "default",
@@ -91,8 +57,77 @@ func TestResolveDelegationMode(t *testing.T) {
 			{Id: "dangerously-skip-permissions", Level: nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS},
 		},
 	}
-	if got := ResolveDelegationMode(agy, "", "", "claude", "bypassPermissions"); got != "dangerously-skip-permissions" {
-		t.Fatalf("claude bypassPermissions -> antigravity = %q, want dangerously-skip-permissions", got)
+	opencode := &nodev1.Agent{
+		Id:          "opencode",
+		DefaultMode: "build",
+		Modes: []*nodev1.AgentMode{
+			{Id: "build", Level: nodev1.ModeLevel_MODE_LEVEL_UNSPECIFIED},
+			{Id: "plan", Level: nodev1.ModeLevel_MODE_LEVEL_READ_ONLY},
+		},
+	}
+	cautiousOrFullOnly := &nodev1.Agent{
+		Id:          "custom",
+		DefaultMode: "default",
+		Modes: []*nodev1.AgentMode{
+			{Id: "default", Level: nodev1.ModeLevel_MODE_LEVEL_ASK},
+			{Id: "bypass", Level: nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS},
+		},
+	}
+
+	// Default delegation selects auto posture even when parent is same-agent cautious/default.
+	if got := ResolveDelegationMode(claudeWithAuto, "", "", "claude", "default"); got != "auto" {
+		t.Fatalf("claude default parent -> claude with auto = %q, want auto", got)
+	}
+	if got := ResolveDelegationMode(claudeWithAuto, "", "", "claude", "dontAsk"); got != "auto" {
+		t.Fatalf("claude dontAsk parent -> claude with auto = %q, want auto", got)
+	}
+	// Never silently escalates to full-auto even when parent is full-auto.
+	if got := ResolveDelegationMode(claudeWithAuto, "", "", "claude", "bypassPermissions"); got != "auto" {
+		t.Fatalf("claude bypassPermissions parent -> claude with auto = %q, want auto", got)
+	}
+	if got := ResolveDelegationMode(codexWithAuto, "", "", "claude", "bypassPermissions"); got != "auto" {
+		t.Fatalf("codex with auto = %q, want auto", got)
+	}
+	if got := ResolveDelegationMode(agy, "", "", "claude", "bypassPermissions"); got != "auto" {
+		t.Fatalf("antigravity = %q, want auto", got)
+	}
+
+	// Smooth fallback PostureAuto -> PostureAutoEdit when target lacks auto mode.
+	if got := ResolveDelegationMode(claudeWithoutAuto, "", "", "claude", "default"); got != "acceptEdits" {
+		t.Fatalf("claude without auto = %q, want acceptEdits", got)
+	}
+	if got := ResolveDelegationMode(claudeWithoutAuto, "", "", "codex", "full-access"); got != "acceptEdits" {
+		t.Fatalf("claude without auto (full-access parent) = %q, want acceptEdits", got)
+	}
+	if got := ResolveDelegationMode(codexLegacy, "", "", "claude", "bypassPermissions"); got != "workspace-write" {
+		t.Fatalf("codex without auto = %q, want workspace-write", got)
+	}
+
+	// Smooth fallback to target.DefaultMode when neither auto nor auto-edit exists; never escalate to full-auto.
+	if got := ResolveDelegationMode(opencode, "", "", "claude", "auto"); got != "build" {
+		t.Fatalf("opencode fallback = %q, want build", got)
+	}
+	if got := ResolveDelegationMode(cautiousOrFullOnly, "", "", "claude", "bypassPermissions"); got != "default" {
+		t.Fatalf("cautious/full only fallback = %q, want default", got)
+	}
+
+	// Settings default overrides default auto posture when allowed; invalid setting falls back to auto.
+	if got := ResolveDelegationMode(codexWithAuto, "", "read-only", "claude", "bypassPermissions"); got != "read-only" {
+		t.Fatalf("settings default = %q, want read-only", got)
+	}
+	if got := ResolveDelegationMode(claudeWithAuto, "", "bypassPermissions", "claude", "default"); got != "bypassPermissions" {
+		t.Fatalf("settings default full-auto = %q, want bypassPermissions", got)
+	}
+	if got := ResolveDelegationMode(claudeWithAuto, "", "unsupported-mode", "claude", "default"); got != "auto" {
+		t.Fatalf("invalid settings default = %q, want auto", got)
+	}
+
+	// Explicit --mode beats everything.
+	if got := ResolveDelegationMode(codexWithAuto, "full-access", "read-only", "claude", "default"); got != "full-access" {
+		t.Fatalf("explicit mode = %q, want full-access", got)
+	}
+	if got := ResolveDelegationMode(claudeWithAuto, "default", "acceptEdits", "claude", "auto"); got != "default" {
+		t.Fatalf("explicit default mode = %q, want default", got)
 	}
 }
 
