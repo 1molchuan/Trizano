@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file molchuan/node/v1/file.proto.
  */
 export const file_molchuan_node_v1_file: GenFile = /*@__PURE__*/
-  fileDesc("Chttb2xjaHVhbi9ub2RlL3YxL2ZpbGUucHJvdG8SEG1vbGNodWFuLm5vZGUudjEijAEKCEZpbGVJbmZvEgwKBHBhdGgYASABKAkSEQoJZGlyZWN0b3J5GAIgASgIEgwKBHNpemUYAyABKAMSLwoLbW9kaWZ5X3RpbWUYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg8KB3N5bWxpbmsYBSABKAgSDwoHaWdub3JlZBgGIAEoCCI3ChRMaXN0RGlyZWN0b3J5UmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDAoEcGF0aBgCIAEoCSKGAQoVTGlzdERpcmVjdG9yeVJlc3BvbnNlEi0KCWRpcmVjdG9yeRgBIAEoCzIaLm1vbGNodWFuLm5vZGUudjEuRmlsZUluZm8SKwoHZW50cmllcxgCIAMoCzIaLm1vbGNodWFuLm5vZGUudjEuRmlsZUluZm8SEQoJdHJ1bmNhdGVkGAMgASgIIjIKD1JlYWRGaWxlUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDAoEcGF0aBgCIAEoCSKAAQoQUmVhZEZpbGVSZXNwb25zZRIoCgRmaWxlGAEgASgLMhoubW9sY2h1YW4ubm9kZS52MS5GaWxlSW5mbxIRCgltaW1lX3R5cGUYAiABKAkSDAoEdGV4dBgDIAEoCRIOCgZiaW5hcnkYBCABKAgSEQoJdHJ1bmNhdGVkGAUgASgIIkUKElNlYXJjaEZpbGVzUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDQoFcXVlcnkYAiABKAkSDQoFbGltaXQYAyABKAUiQwoTU2VhcmNoRmlsZXNSZXNwb25zZRIsCgdtYXRjaGVzGAEgAygLMhsubW9sY2h1YW4ubm9kZS52MS5GaWxlTWF0Y2giPwoJRmlsZU1hdGNoEgwKBHBhdGgYASABKAkSEQoJZGlyZWN0b3J5GAIgASgIEhEKCXBvc2l0aW9ucxgDIAMoBTKeAgoLRmlsZVNlcnZpY2USYAoNTGlzdERpcmVjdG9yeRImLm1vbGNodWFuLm5vZGUudjEuTGlzdERpcmVjdG9yeVJlcXVlc3QaJy5tb2xjaHVhbi5ub2RlLnYxLkxpc3REaXJlY3RvcnlSZXNwb25zZRJRCghSZWFkRmlsZRIhLm1vbGNodWFuLm5vZGUudjEuUmVhZEZpbGVSZXF1ZXN0GiIubW9sY2h1YW4ubm9kZS52MS5SZWFkRmlsZVJlc3BvbnNlEloKC1NlYXJjaEZpbGVzEiQubW9sY2h1YW4ubm9kZS52MS5TZWFyY2hGaWxlc1JlcXVlc3QaJS5tb2xjaHVhbi5ub2RlLnYxLlNlYXJjaEZpbGVzUmVzcG9uc2VCywEKFGNvbS5tb2xjaHVhbi5ub2RlLnYxQglGaWxlUHJvdG9QAVpGZ2l0aHViLmNvbS8xbW9sY2h1YW4vMW1vbGNodWFuLWNvZGUvc2VydmVyL2dlbi9tb2xjaHVhbi9ub2RlL3YxO25vZGV2MaICA01OWKoCEE1vbGNodWFuLk5vZGUuVjHKAhBNb2xjaHVhblxOb2RlXFYx4gIcTW9sY2h1YW5cTm9kZVxWMVxHUEJNZXRhZGF0YeoCEk1vbGNodWFuOjpOb2RlOjpWMWIGcHJvdG8z", [file_google_protobuf_timestamp]);
+  fileDesc("Chttb2xjaHVhbi9ub2RlL3YxL2ZpbGUucHJvdG8SEG1vbGNodWFuLm5vZGUudjEijAEKCEZpbGVJbmZvEgwKBHBhdGgYASABKAkSEQoJZGlyZWN0b3J5GAIgASgIEgwKBHNpemUYAyABKAMSLwoLbW9kaWZ5X3RpbWUYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg8KB3N5bWxpbmsYBSABKAgSDwoHaWdub3JlZBgGIAEoCCI3ChRMaXN0RGlyZWN0b3J5UmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDAoEcGF0aBgCIAEoCSKGAQoVTGlzdERpcmVjdG9yeVJlc3BvbnNlEi0KCWRpcmVjdG9yeRgBIAEoCzIaLm1vbGNodWFuLm5vZGUudjEuRmlsZUluZm8SKwoHZW50cmllcxgCIAMoCzIaLm1vbGNodWFuLm5vZGUudjEuRmlsZUluZm8SEQoJdHJ1bmNhdGVkGAMgASgIIjIKD1JlYWRGaWxlUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDAoEcGF0aBgCIAEoCSKAAQoQUmVhZEZpbGVSZXNwb25zZRIoCgRmaWxlGAEgASgLMhoubW9sY2h1YW4ubm9kZS52MS5GaWxlSW5mbxIRCgltaW1lX3R5cGUYAiABKAkSDAoEdGV4dBgDIAEoCRIOCgZiaW5hcnkYBCABKAgSEQoJdHJ1bmNhdGVkGAUgASgIIicKF1JlYWRFeHRlcm5hbEZpbGVSZXF1ZXN0EgwKBHBhdGgYASABKAkidQoYUmVhZEV4dGVybmFsRmlsZVJlc3BvbnNlEigKBGZpbGUYASABKAsyGi5tb2xjaHVhbi5ub2RlLnYxLkZpbGVJbmZvEhEKCW1pbWVfdHlwZRgCIAEoCRIMCgR0ZXh0GAMgASgJEg4KBmJpbmFyeRgEIAEoCCJFChJTZWFyY2hGaWxlc1JlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEg0KBXF1ZXJ5GAIgASgJEg0KBWxpbWl0GAMgASgFIkMKE1NlYXJjaEZpbGVzUmVzcG9uc2USLAoHbWF0Y2hlcxgBIAMoCzIbLm1vbGNodWFuLm5vZGUudjEuRmlsZU1hdGNoIj8KCUZpbGVNYXRjaBIMCgRwYXRoGAEgASgJEhEKCWRpcmVjdG9yeRgCIAEoCBIRCglwb3NpdGlvbnMYAyADKAUyiQMKC0ZpbGVTZXJ2aWNlEmAKDUxpc3REaXJlY3RvcnkSJi5tb2xjaHVhbi5ub2RlLnYxLkxpc3REaXJlY3RvcnlSZXF1ZXN0GicubW9sY2h1YW4ubm9kZS52MS5MaXN0RGlyZWN0b3J5UmVzcG9uc2USUQoIUmVhZEZpbGUSIS5tb2xjaHVhbi5ub2RlLnYxLlJlYWRGaWxlUmVxdWVzdBoiLm1vbGNodWFuLm5vZGUudjEuUmVhZEZpbGVSZXNwb25zZRJaCgtTZWFyY2hGaWxlcxIkLm1vbGNodWFuLm5vZGUudjEuU2VhcmNoRmlsZXNSZXF1ZXN0GiUubW9sY2h1YW4ubm9kZS52MS5TZWFyY2hGaWxlc1Jlc3BvbnNlEmkKEFJlYWRFeHRlcm5hbEZpbGUSKS5tb2xjaHVhbi5ub2RlLnYxLlJlYWRFeHRlcm5hbEZpbGVSZXF1ZXN0GioubW9sY2h1YW4ubm9kZS52MS5SZWFkRXh0ZXJuYWxGaWxlUmVzcG9uc2VCywEKFGNvbS5tb2xjaHVhbi5ub2RlLnYxQglGaWxlUHJvdG9QAVpGZ2l0aHViLmNvbS8xbW9sY2h1YW4vMW1vbGNodWFuLWNvZGUvc2VydmVyL2dlbi9tb2xjaHVhbi9ub2RlL3YxO25vZGV2MaICA01OWKoCEE1vbGNodWFuLk5vZGUuVjHKAhBNb2xjaHVhblxOb2RlXFYx4gIcTW9sY2h1YW5cTm9kZVxWMVxHUEJNZXRhZGF0YeoCEk1vbGNodWFuOjpOb2RlOjpWMWIGcHJvdG8z", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message molchuan.node.v1.FileInfo
@@ -184,6 +184,63 @@ export const ReadFileResponseSchema: GenMessage<ReadFileResponse> = /*@__PURE__*
   messageDesc(file_molchuan_node_v1_file, 4);
 
 /**
+ * @generated from message molchuan.node.v1.ReadExternalFileRequest
+ */
+export type ReadExternalFileRequest = Message<"molchuan.node.v1.ReadExternalFileRequest"> & {
+  /**
+   * Absolute, or "~/..." under the home directory of the node's user.
+   *
+   * @generated from field: string path = 1;
+   */
+  path: string;
+};
+
+/**
+ * Describes the message molchuan.node.v1.ReadExternalFileRequest.
+ * Use `create(ReadExternalFileRequestSchema)` to create a new message.
+ */
+export const ReadExternalFileRequestSchema: GenMessage<ReadExternalFileRequest> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_file, 5);
+
+/**
+ * @generated from message molchuan.node.v1.ReadExternalFileResponse
+ */
+export type ReadExternalFileResponse = Message<"molchuan.node.v1.ReadExternalFileResponse"> & {
+  /**
+   * Its path is absolute, with "~" expanded and symlinks kept.
+   *
+   * @generated from field: molchuan.node.v1.FileInfo file = 1;
+   */
+  file?: FileInfo | undefined;
+
+  /**
+   * As ReadFileResponse.mime_type.
+   *
+   * @generated from field: string mime_type = 2;
+   */
+  mimeType: string;
+
+  /**
+   * The file's text; empty for a binary file.
+   *
+   * @generated from field: string text = 3;
+   */
+  text: string;
+
+  /**
+   * @generated from field: bool binary = 4;
+   */
+  binary: boolean;
+};
+
+/**
+ * Describes the message molchuan.node.v1.ReadExternalFileResponse.
+ * Use `create(ReadExternalFileResponseSchema)` to create a new message.
+ */
+export const ReadExternalFileResponseSchema: GenMessage<ReadExternalFileResponse> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_file, 6);
+
+/**
  * @generated from message molchuan.node.v1.SearchFilesRequest
  */
 export type SearchFilesRequest = Message<"molchuan.node.v1.SearchFilesRequest"> & {
@@ -210,7 +267,7 @@ export type SearchFilesRequest = Message<"molchuan.node.v1.SearchFilesRequest"> 
  * Use `create(SearchFilesRequestSchema)` to create a new message.
  */
 export const SearchFilesRequestSchema: GenMessage<SearchFilesRequest> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_file, 5);
+  messageDesc(file_molchuan_node_v1_file, 7);
 
 /**
  * @generated from message molchuan.node.v1.SearchFilesResponse
@@ -229,7 +286,7 @@ export type SearchFilesResponse = Message<"molchuan.node.v1.SearchFilesResponse"
  * Use `create(SearchFilesResponseSchema)` to create a new message.
  */
 export const SearchFilesResponseSchema: GenMessage<SearchFilesResponse> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_file, 6);
+  messageDesc(file_molchuan_node_v1_file, 8);
 
 /**
  * @generated from message molchuan.node.v1.FileMatch
@@ -258,7 +315,7 @@ export type FileMatch = Message<"molchuan.node.v1.FileMatch"> & {
  * Use `create(FileMatchSchema)` to create a new message.
  */
 export const FileMatchSchema: GenMessage<FileMatch> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_file, 7);
+  messageDesc(file_molchuan_node_v1_file, 9);
 
 /**
  * FileService reads the files of workspaces. A path is relative to the
@@ -298,6 +355,21 @@ export const FileService: GenService<{
     methodKind: "unary";
     input: typeof SearchFilesRequestSchema;
     output: typeof SearchFilesResponseSchema;
+  },
+  /**
+   * Reads a file outside the workspaces, as for a plan or report an agent
+   * wrote to ~/.claude/plans or /tmp. Where its symlinks lead must lie in a
+   * workspace, a session's worktree or a directory agents write to
+   * (~/.claude, ~/.codex, ~/.gemini, ~/.agents, /tmp), and must not be a
+   * credential such as anything under ~/.ssh, *.pem, *.key or .env*. Files
+   * over 1 MiB are refused.
+   *
+   * @generated from rpc molchuan.node.v1.FileService.ReadExternalFile
+   */
+  readExternalFile: {
+    methodKind: "unary";
+    input: typeof ReadExternalFileRequestSchema;
+    output: typeof ReadExternalFileResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_molchuan_node_v1_file, 0);

@@ -19,6 +19,13 @@ service FileService {
   // Fuzzy-matches the paths of a workspace's files and directories, as for an
   // @ mention or a file picker. Files git ignores are left out.
   rpc SearchFiles(SearchFilesRequest) returns (SearchFilesResponse);
+  // Reads a file outside the workspaces, as for a plan or report an agent
+  // wrote to ~/.claude/plans or /tmp. Where its symlinks lead must lie in a
+  // workspace, a session's worktree or a directory agents write to
+  // (~/.claude, ~/.codex, ~/.gemini, ~/.agents, /tmp), and must not be a
+  // credential such as anything under ~/.ssh, *.pem, *.key or .env*. Files
+  // over 1 MiB are refused.
+  rpc ReadExternalFile(ReadExternalFileRequest) returns (ReadExternalFileResponse);
 }
 
 message FileInfo {
@@ -62,6 +69,21 @@ message ReadFileResponse {
   bool binary = 4;
   // The file is longer than text.
   bool truncated = 5;
+}
+
+message ReadExternalFileRequest {
+  // Absolute, or "~/..." under the home directory of the node's user.
+  string path = 1;
+}
+
+message ReadExternalFileResponse {
+  // Its path is absolute, with "~" expanded and symlinks kept.
+  FileInfo file = 1;
+  // As ReadFileResponse.mime_type.
+  string mime_type = 2;
+  // The file's text; empty for a binary file.
+  string text = 3;
+  bool binary = 4;
 }
 
 message SearchFilesRequest {

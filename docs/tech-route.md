@@ -74,7 +74,7 @@ hub 和 node 都是 Go 写的静态二进制（`CGO_ENABLED=0`）。
 
 - `proto/` 用 buf 管理，生成三端代码：Go（`connectrpc.com/connect/v2`，handler 直接收发 proto 消息）、TS（`@connectrpc/connect-web` + `@bufbuild/protobuf`）、Kotlin（`connect-kotlin` + protobuf-kotlin）。
 - 对外 API 用 Connect 协议：unary 加 server-streaming 在 HTTP/1.1 上也能跑，对浏览器和隧道友好。默认 JSON 编码，抓包可读；安卓可以切 binary。
-- 终端 I/O：浏览器不支持 Connect 双向流，所以 hub 在 `/nodes/{node}/molchuan.node.v1.TerminalService/AttachTerminal` 这个过程路径上接受 WebSocket 升级。每条二进制消息就是一个 protobuf 编码的 `AttachTerminalRequest` 或 `AttachTerminalResponse`（start、input、resize / snapshot、output、exited）。这样不用另定帧格式，浏览器和安卓也共用同一套契约。hub 校验 `Origin`：要么与请求的 Host 相同，要么在 `--origin` 列表里。
+- 终端 I/O：浏览器不支持 Connect 双向流，所以 hub 在 `/nodes/{node}/molchuan.node.v1.TerminalService/AttachTerminal` 这个过程路径上接受 WebSocket 升级。每条二进制消息就是一个 protobuf 编码的 `AttachTerminalRequest` 或 `AttachTerminalResponse`（start、input、resize / snapshot、output、exited）。这样不用另定帧格式，浏览器和安卓也共用同一套契约。hub 校验 `Origin`：要么与请求的 Host 相同，要么在 `--origin` 列表里。流结束时以 1000 关闭；重试也会同样失败的错误（终端不存在、被拒绝等）以 4400 加对应 HTTP 状态码关闭（如 4404），客户端据此停止重连并提示，其余错误以 1011 关闭后按退避重连。客户端在建连前缓存输入帧，start 之后立即补发。
 - hub 到 node 走 HTTP/2（h2c 跑在 ssh stdio 上），双向流可用，终端在这一段直接用 bidi stream。
 - 生成代码不手改。契约要变，只改 proto，并遵守 buf 的 breaking 检查。
 
@@ -207,7 +207,7 @@ hub 自己的服务（`molchuan.hub.v1`）：
   - 其他：`ListSkills`、`RegenerateSessionTitle`
 - **AgentService**：`ListAgents`（节点上可用的智能体及其探测到的模型、模式和选项）。守护进程启动时把登录环境的 PATH 并入自己的 PATH（Unix 读交互式登录 shell 的 `$PATH`，Windows 读注册表里系统和用户的 `Path`）；`refresh` 重新探测时再并一次，守护进程启动后才装的 CLI 也能找到
 - **TerminalService**：`CreateTerminal`（shell、智能体原生界面或脚本）、`ListTerminals`、`UpdateTerminal`、`KillTerminal`、`AttachTerminal`（双向流；浏览器经 hub 走 WS）。终端是 node 守护进程里的 PTY，跑用户的登录 shell，保留最近 256KB 输出。新接入的客户端先收到这段输出作为快照；跟不上输出的客户端会被断开，重连后从快照重新开始。多个客户端可以同时接入，尺寸以最后一次 resize 为准。有 tmux 时终端在守护进程升级替换后仍在，没有时随之结束
-- **FileService**：`ListDirectory`、`ReadFile`、`SearchFiles`（模糊搜索）
+- **FileService**：`ListDirectory`、`ReadFile`、`SearchFiles`（模糊搜索）、`ReadExternalFile`（只读打开工作区外的智能体产物：符号链接解析后须落在工作区、会话 Worktree 或 `~/.claude`、`~/.codex`、`~/.gemini`、`~/.agents`、`/tmp` 内，拒绝 `~/.ssh`、`*.pem`、`*.key`、`.env*` 等凭据，限 1 MiB）
 - **GitService**：`GetGitStatus`、`GetGitDiff`、`ListCommits`、`ListBranches`、`SwitchBranch`、`StageFiles`、`UnstageFiles`、`DiscardFiles`、`CommitChanges`、`PushBranch`
 - **SystemService**：`GetInfo`、`Shutdown`（构建替换用）、`GetSettings`、`UpdateSettings`、`GetHealth`、`OpenControlBridge`（hub 与节点之间的双向控制流，§5.5）
 - **UsageService**：`QueryUsage`（按轮次记录的 token 和费用）
@@ -218,8 +218,9 @@ hub 自己的服务（`molchuan.hub.v1`）：
 - **技术栈**：沿用 `v0.0.22` 的 React 19、Vite、TanStack Router、Tailwind v4、shadcn 风格组件、zustand。包管理从 bun 换成 pnpm。
 - **信息架构**：
   - 侧栏：设备（在线状态、智能体数）→ 工作区 → 会话
-  - 主区：ChatView，包括时间线（进行中的一轮折叠成三级，外面显示总计）、工具调用分组、权限/计划/提问卡片、Composer（选智能体、模型、模式，排队与插话，`/` 命令和技能，`@` 文件，附件）
-  - 右侧：可拆分、可拖宽度的面板，有后台任务、终端、差异、文件、侧栏对话（从主会话 fork 出的旁支会话）
+  - 主区：ChatView，包括时间线（进行中的一轮折叠成三级，外面显示总计）、工具调用分组、计划/提问卡片、Composer（选智能体、模型、模式，排队与插话，`/` 命令和技能，`@` 文件，附件）。待批准的工具调用只在 Composer 上方的审批卡里操作（多条时可逐条切换，Enter 允许一次、Esc 拒绝），时间线里对应位置只显示一行只读状态，点击跳到审批卡
+  - 右侧：标签化工作台，有后台任务、终端、更改、文件、侧栏对话（从主会话 fork 出的旁支会话）。默认一列，打开的窗格都是这一列的标签；需要并排时可以把标签拆到第二列（最多两列）。终端、文件、侧栏对话切到其他标签时保持挂载（终端连接不断），更改和后台任务切回时重新挂载。聊天区与工作台合计宽度不少于 900px 时并排停靠，否则浮在聊天上方；1024–1360px 的窗口打开工作台时临时收起左侧栏（不改保存的偏好），关闭后恢复。拖拽列宽和分屏比例期间直接改 DOM，松手才写入状态
+  - Esc 由统一的浮层栈仲裁（`web/src/state/overlay.ts`），每次只关闭最上面一层；Base UI 的弹窗、菜单、浮层自己处理 Esc，排在所有层之上。运行中的回合在输入框里按 Esc 直接停止，焦点不在输入框时要 1.5 秒内按两次
   - 终端也有全屏终端页
   - 用量页：按节点、智能体、模型和日期汇总 token 和费用
   - 命令面板和可自定义的快捷键

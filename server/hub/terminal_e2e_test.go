@@ -51,6 +51,19 @@ func TestTerminalThroughHub(t *testing.T) {
 		}
 	})
 
+	t.Run("a terminal that is gone closes the socket for good", func(t *testing.T) {
+		conn, _, err := websocket.Dial(th.ctx, wsURL, &websocket.DialOptions{HTTPHeader: bearer})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.CloseNow()
+		tc := &terminalConn{t: t, ctx: th.ctx, conn: conn}
+		tc.send(&nodev1.AttachTerminalRequest{Kind: &nodev1.AttachTerminalRequest_Start{Start: &nodev1.AttachTerminalStart{Name: "terminals/gone"}}})
+		if _, _, err := conn.Read(th.ctx); websocket.CloseStatus(err) != 4404 {
+			t.Errorf("close status %d (%v), want 4404", websocket.CloseStatus(err), err)
+		}
+	})
+
 	attach := func(size *nodev1.TerminalSize) (*terminalConn, []byte) {
 		conn, _, err := websocket.Dial(th.ctx, wsURL, &websocket.DialOptions{HTTPHeader: bearer})
 		if err != nil {

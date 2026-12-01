@@ -36,7 +36,7 @@ func (n *Node) attachTerminal(w http.ResponseWriter, r *http.Request, originPatt
 	client := connect.NewClient(connecthttp.NewTransport(&http.Client{Transport: n}, "http://node"))
 	stream, err := nodev1connect.NewTerminalServiceClient(client).AttachTerminal(ctx)
 	if err != nil {
-		ws.Close(websocket.StatusInternalError, closeReason(err))
+		ws.Close(closeCode(err), closeReason(err))
 		return
 	}
 	defer stream.Close()
@@ -65,7 +65,7 @@ func (n *Node) attachTerminal(w http.ResponseWriter, r *http.Request, originPatt
 			return
 		}
 		if err != nil {
-			ws.Close(websocket.StatusInternalError, closeReason(err))
+			ws.Close(closeCode(err), closeReason(err))
 			return
 		}
 		data, err := proto.Marshal(res)
@@ -77,6 +77,23 @@ func (n *Node) attachTerminal(w http.ResponseWriter, r *http.Request, originPatt
 			return
 		}
 	}
+}
+
+// closeCode tells the browser whether attaching again may help: an error
+// that would come back the same, as for a terminal that is gone, closes with
+// 4400 plus its HTTP status; any other with 1011, after which it retries.
+func closeCode(err error) websocket.StatusCode {
+	switch connect.CodeOf(err) {
+	case connect.CodeInvalidArgument, connect.CodeFailedPrecondition:
+		return 4400
+	case connect.CodeUnauthenticated:
+		return 4401
+	case connect.CodePermissionDenied:
+		return 4403
+	case connect.CodeNotFound:
+		return 4404
+	}
+	return websocket.StatusInternalError
 }
 
 // closeReason fits an error into the 123 bytes a close frame has for it.

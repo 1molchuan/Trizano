@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"net/http"
+	"os"
 
 	"connectrpc.com/connect/v2"
 
@@ -33,6 +34,25 @@ func (s fileService) ReadFile(ctx context.Context, req *nodev1.ReadFileRequest) 
 		return nil, err
 	}
 	return files.Read(dir, req.Path)
+}
+
+// ReadExternalFile reads a file outside the workspaces from where agents
+// write: their own directories, the workspaces and the sessions' worktrees.
+func (s fileService) ReadExternalFile(ctx context.Context, req *nodev1.ReadExternalFileRequest) (*nodev1.ReadExternalFileResponse, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+	}
+	roots := files.AgentDirs(home)
+	for _, ws := range s.n.workspaces.list() {
+		roots = append(roots, ws.Path)
+	}
+	for _, sess := range s.n.sessions.List() {
+		if sess.WorktreePath != "" {
+			roots = append(roots, sess.WorktreePath)
+		}
+	}
+	return files.ReadExternal(home, req.Path, roots)
 }
 
 func (s fileService) SearchFiles(ctx context.Context, req *nodev1.SearchFilesRequest) (*nodev1.SearchFilesResponse, error) {
