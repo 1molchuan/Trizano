@@ -13,7 +13,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { useSidebarSwipe } from "~/hooks/useSwipeDrawers";
 import { isMacDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
 import { formatBytes } from "~/lib/format";
-import { formatUptime, percentOf, useNodeHealth } from "~/lib/health";
+import { formatUptime, loadNote, percentOf, useNodeHealth } from "~/lib/health";
 import { cn } from "~/lib/utils";
 import { hub } from "~/rpc/client";
 import { useAppStore } from "~/state/store";
@@ -413,7 +413,7 @@ function NodeHealthCard({ nodeId }: { nodeId: string }) {
         <p className="text-muted-foreground">正在采集系统遥测…</p>
       ) : (
         <div className="flex flex-col gap-2 tabular-nums">
-          <MeterBar label="CPU" pct={cpuPct} detail={`${cpuPct}% · 负载 ${health.load1m.toFixed(2)}`} />
+          <MeterBar label="CPU" pct={cpuPct} detail={`${cpuPct}%${loadNote(data.node, health)}`} />
           <MeterBar
             label="内存"
             pct={memPct}

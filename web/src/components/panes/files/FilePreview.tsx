@@ -17,7 +17,6 @@ import {
   baseName,
   dirName,
   download,
-  isExternalPath,
   isRelativeRef,
   joinPath,
   mediaUrl,
@@ -33,6 +32,7 @@ import { isMarkdown, langOf } from "~/lib/fileIcon";
 import { useHighlightedLines } from "~/lib/highlight";
 import { useSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
+import { isExternalPath } from "~/lib/paths";
 import { nodeApi } from "~/rpc/client";
 
 /** Larger texts are shown plain: highlighting them would hold the page up. */

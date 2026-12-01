@@ -11,7 +11,7 @@ import { confirm } from "~/components/ui/confirm";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { Spinner } from "~/components/ui/spinner";
 import { formatBytes } from "~/lib/format";
-import { formatUptime, percentOf, useNodeHealth } from "~/lib/health";
+import { formatUptime, loadNote, percentOf, useNodeHealth } from "~/lib/health";
 import { getSetting, useSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
 import { hub } from "~/rpc/client";
@@ -32,7 +32,7 @@ export function NodeFolder({ nodeId, query, delegation }: { nodeId: string; quer
   const health = useNodeHealth(nodeId, online);
   const memPct = health ? percentOf(health.memUsedBytes, health.memTotalBytes) : 0;
   const healthTooltip = health
-    ? `CPU ${Math.round(health.cpuPercent)}% · 内存 ${memPct}% (${formatBytes(Number(health.memUsedBytes))}/${formatBytes(Number(health.memTotalBytes))}) · 磁盘 ${percentOf(health.diskUsedBytes, health.diskTotalBytes)}% · 负载 ${health.load1m.toFixed(2)} · 运行 ${formatUptime(health.uptimeSeconds)}`
+    ? `CPU ${Math.round(health.cpuPercent)}% · 内存 ${memPct}% (${formatBytes(Number(health.memUsedBytes))}/${formatBytes(Number(health.memTotalBytes))}) · 磁盘 ${percentOf(health.diskUsedBytes, health.diskTotalBytes)}%${loadNote(data.node, health)} · 运行 ${formatUptime(health.uptimeSeconds)}`
     : undefined;
   const sort = useSetting("sessionSort");
   const { workspaces, sessions, terminals, shown } = useMemo(

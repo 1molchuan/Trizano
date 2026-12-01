@@ -51,6 +51,7 @@ message NodeHealth {
   uint64 mem_total_bytes = 3;
   uint64 disk_used_bytes = 4;
   uint64 disk_total_bytes = 5;
+  // 0 on Windows, which keeps no load average.
   double load_1m = 6;
   uint64 uptime_seconds = 7;
   google.protobuf.Timestamp sample_time = 8;

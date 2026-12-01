@@ -185,7 +185,7 @@ func nodeInfo() (*nodev1.NodeInfo, error) {
 		Hostname:  hostname,
 		Os:        runtime.GOOS,
 		Arch:      runtime.GOARCH,
-		HomeDir:   home,
+		HomeDir:   filepath.ToSlash(home),
 		StartTime: timestamppb.Now(),
 		Build:     build,
 		User:      u.Username,

@@ -3,6 +3,7 @@ package claude
 import (
 	"cmp"
 	"encoding/json"
+	"path/filepath"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/node/driver"
@@ -49,7 +50,7 @@ func (u *contextUsage) context() driver.Context {
 		case "memory_files":
 			category.Count = int32(len(u.MemoryFiles))
 			for _, f := range u.MemoryFiles {
-				category.Files = append(category.Files, &nodev1.ContextFile{Path: f.Path, Tokens: f.Tokens})
+				category.Files = append(category.Files, &nodev1.ContextFile{Path: filepath.ToSlash(f.Path), Tokens: f.Tokens})
 			}
 		case "skills":
 			category.Count = u.Skills.IncludedSkills

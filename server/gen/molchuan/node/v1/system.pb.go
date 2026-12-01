@@ -220,11 +220,12 @@ type NodeHealth struct {
 	MemTotalBytes  uint64                 `protobuf:"varint,3,opt,name=mem_total_bytes,json=memTotalBytes,proto3" json:"mem_total_bytes,omitempty"`
 	DiskUsedBytes  uint64                 `protobuf:"varint,4,opt,name=disk_used_bytes,json=diskUsedBytes,proto3" json:"disk_used_bytes,omitempty"`
 	DiskTotalBytes uint64                 `protobuf:"varint,5,opt,name=disk_total_bytes,json=diskTotalBytes,proto3" json:"disk_total_bytes,omitempty"`
-	Load_1M        float64                `protobuf:"fixed64,6,opt,name=load_1m,json=load1m,proto3" json:"load_1m,omitempty"`
-	UptimeSeconds  uint64                 `protobuf:"varint,7,opt,name=uptime_seconds,json=uptimeSeconds,proto3" json:"uptime_seconds,omitempty"`
-	SampleTime     *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=sample_time,json=sampleTime,proto3" json:"sample_time,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// 0 on Windows, which keeps no load average.
+	Load_1M       float64                `protobuf:"fixed64,6,opt,name=load_1m,json=load1m,proto3" json:"load_1m,omitempty"`
+	UptimeSeconds uint64                 `protobuf:"varint,7,opt,name=uptime_seconds,json=uptimeSeconds,proto3" json:"uptime_seconds,omitempty"`
+	SampleTime    *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=sample_time,json=sampleTime,proto3" json:"sample_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *NodeHealth) Reset() {

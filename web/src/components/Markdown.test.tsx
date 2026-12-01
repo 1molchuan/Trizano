@@ -166,6 +166,10 @@ describe("Markdown", () => {
     expect(parseFileRef("application/vnd.ms-excel")).toBeNull();
     expect(parseFileRef("image/logo.png")).toEqual({ path: "image/logo.png", line: undefined });
     expect(parseFileRef("./src/a.ts:4")).toEqual({ path: "src/a.ts", line: 4 });
+    // As an agent on Windows writes them, given as the node gives paths.
+    expect(parseFileRef("C:\\Users\\me\\app\\main.go:7")).toEqual({ path: "C:/Users/me/app/main.go", line: 7 });
+    expect(parseFileRef("c:/Users/me/app/README.md")).toEqual({ path: "C:/Users/me/app/README.md", line: undefined });
+    expect(parseFileRef("C:\\Windows\\System32")).toBeNull();
     const html = renderToStaticMarkup(<Markdown text="Set `application/json` in `/root/p/main.go:7`" onOpenFile={() => undefined} />);
     expect(html).toContain("<code>application/json</code>");
     expect(html).toContain('title="打开 /root/p/main.go 第 7 行"');

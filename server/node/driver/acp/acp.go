@@ -91,7 +91,7 @@ func (d *Driver) Agent(ctx context.Context) *nodev1.Agent {
 	agent := &nodev1.Agent{Id: d.agent.ID, Title: d.agent.Title}
 	path, err := exec.LookPath(d.agent.Command)
 	if err == nil {
-		agent.Path = path
+		agent.Path = filepath.ToSlash(path)
 		agent.Version, err = proc.Version(ctx, path)
 	}
 	if err != nil {

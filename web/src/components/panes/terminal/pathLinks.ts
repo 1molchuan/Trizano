@@ -18,8 +18,10 @@ export interface PathLink {
   end: number;
 }
 
-// A path, maybe with :line[:column], not inside a URL: src/app.ts:12, ./a/b, /etc/hosts, main.go:7.
-const PATH = /(?<![\w:/.@~-])(?:(?:\.{1,2}\/|\/)?[\w@.-]+(?:\/[\w@.-]+)+|[\w.-]+\.\w+(?=:\d))(?::(\d+))?(?::\d+)?/g;
+// A path, maybe with :line[:column], not inside a URL: src/app.ts:12, ./a/b, /etc/hosts, main.go:7,
+// and on Windows C:\Users\me\a.go or C:/Users/me/a.go.
+const PATH =
+  /(?<![\w:/.@~-])(?:[A-Za-z]:[\\/][\w@.-]+(?:[\\/][\w@.-]+)*|(?:\.{1,2}\/|\/)?[\w@.-]+(?:\/[\w@.-]+)+|[\w.-]+\.\w+(?=:\d))(?::(\d+))?(?::\d+)?/g;
 
 /** The paths in a line given by its cells, with the columns they cover. */
 export function pathLinks(cells: Cell[]): PathLink[] {

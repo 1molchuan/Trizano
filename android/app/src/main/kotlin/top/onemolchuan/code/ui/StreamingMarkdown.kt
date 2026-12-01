@@ -166,6 +166,7 @@ internal sealed interface MdSegment {
 }
 
 private val TABLE_SEP_RE = Regex("""^\|?(\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?$""")
+private val WINDOWS_PATH = Regex("""^[A-Za-z]:[\\/]""")
 private val MD_IMAGE_RE = Regex("""!\[([^]]*)]\(([^)\s]+)(?:\s+"[^"]*")?\)""")
 
 /** Splits markdown into prose, fenced code blocks, and GFM tables for native Compose rendering. */
@@ -288,7 +289,9 @@ private fun RichMarkdown(
                     trimmed.startsWith("/") ||
                     trimmed.startsWith("~/") ||
                     trimmed.startsWith("./") ||
-                    trimmed.startsWith("/nodes/")
+                    trimmed.startsWith("/nodes/") ||
+                    // A Windows node's path: C:/Users/me/a.png, or C:\Users\me\a.png as an agent writes it.
+                    WINDOWS_PATH.containsMatchIn(trimmed)
                 if (hub != null && isLocalFile && isImagePathOrMime(normalizeLocalImagePath(trimmed))) {
                     previewImageSrc = trimmed
                     return

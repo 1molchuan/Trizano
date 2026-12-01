@@ -9,8 +9,9 @@ import { create } from "zustand";
 import type { FileInfo, ReadExternalFileResponse } from "@molchuan/proto/node/v1/file";
 import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
-import { nodeApi } from "~/rpc/client";
+import { isExternalPath, slashPath } from "~/lib/paths";
 import { uploadWorkspaceFile } from "~/lib/uploads";
+import { nodeApi } from "~/rpc/client";
 import { toast } from "~/state/toast";
 
 export interface Listing {
@@ -73,6 +74,7 @@ export function relativePath(workspace: Workspace, path: string): string | null 
 
 /** path relative to the directory root, as an agent may give it either way; null when it lies outside, "../" climbing out too. */
 export function relativeTo(root: string, path: string): string | null {
+  path = slashPath(path);
   if (!isExternalPath(path)) return within(path);
   if (path === root) return "";
   return path.startsWith(`${root}/`) ? within(path.slice(root.length + 1)) : null;
@@ -89,15 +91,6 @@ function within(rel: string): string | null {
   return parts.join("/");
 }
 
-/**
- * A file tab's path names a file outside the workspace when it is absolute
- * or under the home directory as "~/…"; the files pane shows it read-only,
- * apart from the tree. Paths inside the workspace are relative.
- */
-export function isExternalPath(path: string): boolean {
-  return path.startsWith("/") || path.startsWith("~/");
-}
-
 /** Where a path an agent gave opens: in the workspace's tree, or read-only as a file outside it. */
 export type FileTarget = { kind: "workspace"; path: string } | { kind: "external"; path: string };
 
@@ -108,6 +101,7 @@ export type FileTarget = { kind: "workspace"; path: string } | { kind: "external
  * workspace opens read-only too, where the node allows it.
  */
 export function fileTarget(workspace: Workspace, worktreePath: string, path: string): FileTarget {
+  path = slashPath(path);
   if (worktreePath) {
     const inTree = relativeTo(worktreePath, path);
     if (inTree !== null) return { kind: "external", path: inTree === "" ? worktreePath : `${worktreePath}/${inTree}` };

@@ -33,6 +33,8 @@ func loadWorkspaces(st *store.Store, publish func(*nodev1.Event)) (*workspaces, 
 	w := &workspaces{store: st, publish: publish, byID: make(map[string]*nodev1.Workspace, len(list))}
 	for _, ws := range list {
 		id, _ := ids.ID("workspaces", ws.Name)
+		// Written before paths were given with forward slashes on Windows.
+		ws.Path = filepath.ToSlash(ws.Path)
 		w.byID[id] = ws
 	}
 	return w, nil
@@ -84,10 +86,12 @@ func (w *workspaces) create(path, title string) (*nodev1.Workspace, error) {
 		return nil, connect.Errorf(connect.CodeInvalidArgument, "%q is not an absolute path", path)
 	}
 	// The real path, as the agents working in it and git tell theirs.
-	path, err := filepath.EvalSymlinks(path)
+	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return nil, connect.Errorf(connect.CodeInvalidArgument, "%v", err)
 	}
+	// Given with forward slashes, as every path the node gives: C:/Users/me/app.
+	path = filepath.ToSlash(resolved)
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, connect.Errorf(connect.CodeInvalidArgument, "%v", err)
@@ -178,8 +182,12 @@ func (w *workspaces) delete(name string) error {
 	return nil
 }
 
-// browse lists a directory, directories first.
+// browse lists a directory, directories first. Its paths have forward
+// slashes; on Windows "/", above the drives' roots, lists the drives.
 func browse(path string) (*nodev1.BrowseDirectoryResponse, error) {
+	if res, ok, err := browseRoots(path); ok {
+		return res, err
+	}
 	if path == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
@@ -195,12 +203,12 @@ func browse(path string) (*nodev1.BrowseDirectoryResponse, error) {
 	if err != nil {
 		return nil, connect.Errorf(connect.CodeInvalidArgument, "%v", err)
 	}
-	res := &nodev1.BrowseDirectoryResponse{Path: path}
+	res := &nodev1.BrowseDirectoryResponse{Path: filepath.ToSlash(path), Parent: rootsPath}
 	if parent := filepath.Dir(path); parent != path {
-		res.Parent = parent
+		res.Parent = filepath.ToSlash(parent)
 	}
 	for _, e := range entries {
-		entry := &nodev1.DirectoryEntry{Name: e.Name(), Directory: e.IsDir()}
+		entry := &nodev1.DirectoryEntry{Name: e.Name(), Directory: e.IsDir(), Path: filepath.ToSlash(filepath.Join(path, e.Name()))}
 		if e.IsDir() {
 			_, err := os.Stat(filepath.Join(path, e.Name(), ".git"))
 			entry.GitRepository = err == nil

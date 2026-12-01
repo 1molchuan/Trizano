@@ -196,9 +196,11 @@ hub 自己的服务（`molchuan.hub.v1`）：
 - **UsageService**：`GetUsageSummary`（汇总各节点）、`GetPricing`、`SetPricing`（自定义模型价格）
 - **EventService**：`Watch(since)` server-stream。事件有 `hello{resumed}`、`node`、`node_removed`、`node_event`（包着节点事件）、`pairings`、`heartbeat`
 
+**路径约定**：节点给出的绝对路径一律用正斜杠，Windows 上写作 `C:/Users/me/app`（工作区、家目录、浏览目录、worktree、原生会话、技能、智能体程序路径，以及智能体报来的文件改动和命令目录，都在节点出口转换）；节点收的路径两种分隔符都认。旧版本存下的 `C:\…` 工作区和 worktree 路径在加载时转换。客户端把 `/`、`~/` 和 `C:/` 开头的路径当作绝对路径，智能体正文里写的 `C:\…` 先转成正斜杠再打开（Web 的 `lib/paths.ts`）。
+
 节点的服务（`molchuan.node.v1`，经 `/nodes/{node}/` 访问）：
 
-- **WorkspaceService**：`ListWorkspaces`、`CreateWorkspace`（已有目录）、`UpdateWorkspace`、`DeleteWorkspace`、`BrowseDirectory`
+- **WorkspaceService**：`ListWorkspaces`、`CreateWorkspace`（已有目录）、`UpdateWorkspace`、`DeleteWorkspace`、`BrowseDirectory`（每个条目带绝对路径 `path`；Windows 上 `"/"` 列出各盘符，盘符根的上一级就是它）
 - **SessionService**：
   - 基本：`ListSessions`、`CreateSession`、`GetSessionView`（可以只取最后几轮，并告知前面省略了几轮）、`SendMessage`（立即发送、排队或插话）、`Interrupt`、`AnswerPrompt`（批准、提问和计划卡片的回应）、`UpdateSession`（标题、模型、模式、选项、置顶、归档）、`DeleteSession`
   - 排队消息：`UpdateQueuedMessage`、`DeleteQueuedMessage`

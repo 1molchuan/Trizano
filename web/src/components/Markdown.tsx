@@ -24,6 +24,7 @@ import { desktopOpenExternal, isDesktop } from "~/lib/desktop";
 import { isImagePath } from "~/lib/fileIcon";
 import { useHighlightedLines } from "~/lib/highlight";
 import { cn } from "~/lib/utils";
+import { isExternalPath, slashPath } from "~/lib/paths";
 
 type CodeElement = ReactElement<{ className?: string; children?: string }>;
 
@@ -45,7 +46,9 @@ const SHELL_LANGS = new Set(["sh", "bash", "zsh", "shell"]);
 export const RISKY_SHELL =
   /(?:^|[\s;&|(`/\\])(?:rm|sudo|mkfs(?:\.\w+)?|shutdown|reboot|killall)(?:\s|$)|\bdd\s+if=|\bchmod\s+(?:-R\s+)?777\b|\bgit\s+(?:reset|clean)\b|\bgit\s+push\b.*\s(?:-f|--force)\b|\b(?:kill|pkill)\s+-(?:9|KILL)\b|\|\s*(?:sudo\s+)?(?:sh|bash|zsh|python\d*(?:\.\d+)?|node|perl|ruby)\b|>\s*\/dev\//i;
 // Matches file paths with either a slash or an explicit :line suffix (avoids plain words like `ls`).
-const FILE_REF_RE = /^((?:~\/|\/|\.{1,2}\/)?[\w@.-]+(?:\/[\w@.-]+)+|[\w.-]+\.[a-zA-Z0-9]{1,8})(?::(\d+)(?:-\d+)?(?::\d+)?)?$/;
+// On Windows also C:\Users\me\a.go and C:/Users/me/a.go.
+const FILE_REF_RE =
+  /^([A-Za-z]:[\\/][\w@.-]+(?:[\\/][\w@.-]+)*|(?:~\/|\/|\.{1,2}\/)?[\w@.-]+(?:\/[\w@.-]+)+|[\w.-]+\.[a-zA-Z0-9]{1,8})(?::(\d+)(?:-\d+)?(?::\d+)?)?$/;
 // `application/json`, `text/plain`, `image/svg+xml`, `application/vnd.ms-excel` are media types, not paths.
 const MIME_RE = /^(?:application|text|image|audio|video|font|multipart|message|model)\/(?:[\w-]+|(?:vnd|x|prs)[.-][\w.+-]+|[\w.-]+\+[\w.-]+)$/i;
 const FILE_EXT_RE = /\.[a-zA-Z0-9]{1,8}$/;
@@ -138,10 +141,10 @@ export function parseFileRef(raw: string): { path: string; line?: number } | nul
   if (!trimmed || trimmed.length > 260 || trimmed.includes("://") || MIME_RE.test(trimmed)) return null;
   const m = FILE_REF_RE.exec(trimmed);
   if (!m) return null;
-  const path = m[1]!;
+  const path = slashPath(m[1]!);
   const hasLine = m[2] !== undefined;
   if (!path.includes("/") && !hasLine) return null;
-  if ((path.startsWith("/") || path.startsWith("~/")) && !hasLine && !FILE_EXT_RE.test(path)) return null;
+  if (isExternalPath(path) && !hasLine && !FILE_EXT_RE.test(path)) return null;
   return { path: path.replace(/^\.\//, ""), line: hasLine ? Number(m[2]) : undefined };
 }
 
@@ -355,7 +358,7 @@ function InlineCode({ node: _node, className, children, ...props }: ComponentPro
       resolveMediaUrl &&
       onPreviewImage &&
       trimmed.length <= 400 &&
-      (trimmed.startsWith("/") || trimmed.startsWith("~/")) &&
+      isExternalPath(slashPath(trimmed)) &&
       isImagePath(trimmed);
     if (isAbsImage) {
       const src = resolveMediaUrl(trimmed);

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -300,6 +301,9 @@ func upgrade(data *nodev1.Session) {
 	if data.Agent == "claude" && data.Model == "" {
 		data.Model = "default"
 	}
+	// Paths had backslashes on Windows before the node gave them with
+	// forward slashes.
+	data.WorktreePath = filepath.ToSlash(data.WorktreePath)
 }
 
 // RefreshAgents asks every driver's CLI for its version and returns the
@@ -801,7 +805,7 @@ func (m *Manager) Create(ctx context.Context, req *nodev1.CreateSessionRequest) 
 		CreateTime:     now,
 		UpdateTime:     now,
 		Parent:         proto.Clone(req.Parent).(*nodev1.SessionParent),
-		WorktreePath:   wtPath,
+		WorktreePath:   filepath.ToSlash(wtPath),
 		WorktreeBranch: wtBranch,
 		Handoff:        proto.Clone(req.Handoff).(*nodev1.SessionHandoff),
 	}

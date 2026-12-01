@@ -137,6 +137,8 @@ export type NodeHealth = Message<"molchuan.node.v1.NodeHealth"> & {
   diskTotalBytes: bigint;
 
   /**
+   * 0 on Windows, which keeps no load average.
+   *
    * @generated from field: double load_1m = 6;
    */
   load1m: number;

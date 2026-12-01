@@ -84,7 +84,9 @@ type Workspace struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Resource name: "workspaces/{workspace}".
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// Absolute directory on the node.
+	// Absolute directory on the node. Like every path the node gives, it has
+	// forward slashes: C:/Users/me/app on Windows. Paths it takes may have
+	// either.
 	Path       string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
 	Title      string                 `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
 	CreateTime *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
@@ -535,7 +537,8 @@ func (*DeleteWorkspaceResponse) Descriptor() ([]byte, []int) {
 
 type BrowseDirectoryRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Absolute path. The node user's home directory when empty.
+	// Absolute path. The node user's home directory when empty. On Windows,
+	// "/" lists the drives.
 	Path          string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -581,7 +584,8 @@ func (x *BrowseDirectoryRequest) GetPath() string {
 type BrowseDirectoryResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Path  string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
-	// Empty at the filesystem root.
+	// Empty at the filesystem root; "/" at the root of a drive on Windows,
+	// which lists the drives.
 	Parent        string            `protobuf:"bytes,2,opt,name=parent,proto3" json:"parent,omitempty"`
 	Entries       []*DirectoryEntry `protobuf:"bytes,3,rep,name=entries,proto3" json:"entries,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -644,6 +648,8 @@ type DirectoryEntry struct {
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Directory     bool                   `protobuf:"varint,2,opt,name=directory,proto3" json:"directory,omitempty"`
 	GitRepository bool                   `protobuf:"varint,3,opt,name=git_repository,json=gitRepository,proto3" json:"git_repository,omitempty"`
+	// The entry's absolute path, to browse it by.
+	Path          string `protobuf:"bytes,4,opt,name=path,proto3" json:"path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -697,6 +703,13 @@ func (x *DirectoryEntry) GetGitRepository() bool {
 		return x.GitRepository
 	}
 	return false
+}
+
+func (x *DirectoryEntry) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
 }
 
 type UpdateWorkspaceRequest struct {
@@ -841,11 +854,12 @@ const file_molchuan_node_v1_workspace_proto_rawDesc = "" +
 	"\x17BrowseDirectoryResponse\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x16\n" +
 	"\x06parent\x18\x02 \x01(\tR\x06parent\x12:\n" +
-	"\aentries\x18\x03 \x03(\v2 .molchuan.node.v1.DirectoryEntryR\aentries\"i\n" +
+	"\aentries\x18\x03 \x03(\v2 .molchuan.node.v1.DirectoryEntryR\aentries\"}\n" +
 	"\x0eDirectoryEntry\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
 	"\tdirectory\x18\x02 \x01(\bR\tdirectory\x12%\n" +
-	"\x0egit_repository\x18\x03 \x01(\bR\rgitRepository\"\x8d\x01\n" +
+	"\x0egit_repository\x18\x03 \x01(\bR\rgitRepository\x12\x12\n" +
+	"\x04path\x18\x04 \x01(\tR\x04path\"\x8d\x01\n" +
 	"\x16UpdateWorkspaceRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x19\n" +
 	"\x05title\x18\x02 \x01(\tH\x00R\x05title\x88\x01\x01\x12:\n" +

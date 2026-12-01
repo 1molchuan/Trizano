@@ -1,0 +1,10 @@
+//go:build !windows
+
+package node
+
+import nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+
+// rootsPath is what stands above the filesystem's root: nothing on Unix.
+const rootsPath = ""
+
+func browseRoots(string) (*nodev1.BrowseDirectoryResponse, bool, error) { return nil, false, nil }

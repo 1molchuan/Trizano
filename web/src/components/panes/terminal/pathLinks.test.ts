@@ -19,6 +19,13 @@ describe("pathLinks", () => {
     ]);
   });
 
+  it("finds Windows paths, with either slash", () => {
+    expect(pathLinks(cells("at C:\\Users\\me\\app\\main.go:7 and D:/src/a.ts"))).toEqual([
+      { text: "C:\\Users\\me\\app\\main.go:7", path: "C:\\Users\\me\\app\\main.go", line: 7, start: 4, end: 28 },
+      { text: "D:/src/a.ts", path: "D:/src/a.ts", line: undefined, start: 34, end: 44 },
+    ]);
+  });
+
   it("counts a wide character before the path as two columns", () => {
     // "错误：" is three wide characters, six columns.
     const [link] = pathLinks(cells("错误：src/main.go:7"));

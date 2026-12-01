@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { create } from "zustand";
 
+import type { Node } from "@molchuan/proto/hub/v1/node";
 import type { NodeHealth } from "@molchuan/proto/node/v1/system";
 
 import { nodeApi } from "~/rpc/client";
@@ -77,4 +78,9 @@ export function formatUptime(seconds: bigint): string {
   if (days > 0) return `${days}天 ${hours}小时`;
   if (hours > 0) return `${hours}小时 ${mins}分`;
   return `${Math.max(1, mins)}分钟`;
+}
+
+/** " · 负载 0.42", or nothing for a Windows machine, which keeps no load average. */
+export function loadNote(node: Node, health: NodeHealth): string {
+  return node.info?.os === "windows" ? "" : ` · 负载 ${health.load1m.toFixed(2)}`;
 }

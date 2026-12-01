@@ -56,6 +56,7 @@ import {
 import { editorOf, openIn, useCanOpenIn } from "~/lib/openIn";
 import { setSetting, useSetting } from "~/lib/settings";
 import { isComposing } from "~/lib/utils";
+import { isExternalPath, slashPath } from "~/lib/paths";
 import { nodeApi } from "~/rpc/client";
 import { annotationsStore } from "~/state/annotations";
 import { panes, useDiffJump, useDiffScope, wsKey, type DiffScope } from "~/state/panes";
@@ -138,7 +139,7 @@ export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
 
   const locate = (path: string) => {
     if (diffScope === "session") {
-      const absolute = path.startsWith("/") ? path : `${workspace.path}/${path}`;
+      const absolute = isExternalPath(slashPath(path)) ? slashPath(path) : `${workspace.path}/${path}`;
       const relative = relativeTo(workspace.path, absolute);
       return { absolute, relative, shown: relative };
     }

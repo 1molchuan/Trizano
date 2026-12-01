@@ -1154,6 +1154,7 @@ func (s *Session) cancelPrompts() {
 // remapping, upsert would overwrite the old turn's item in place and bury a
 // live pending approval inside an old collapsed turn.
 func (s *Session) upsertFromDriver(it *nodev1.Item) {
+	slashPaths(it)
 	if it.ParentToolId != "" {
 		if mappedParent, ok := s.driverToSession[it.ParentToolId]; ok {
 			cp := proto.Clone(it).(*nodev1.Item)
@@ -1496,4 +1497,16 @@ func (s *Session) RegenerateTitle(ctx context.Context) (*nodev1.Session, error) 
 		return nil, doErr
 	}
 	return out, nil
+}
+
+// slashPaths writes the paths an agent gave a tool call with forward slashes,
+// as the node gives every path: on Windows an agent says C:\Users\me\a.go.
+func slashPaths(it *nodev1.Item) {
+	tool := it.GetTool()
+	if shell := tool.GetShell(); shell != nil {
+		shell.Cwd = filepath.ToSlash(shell.Cwd)
+	}
+	for _, change := range tool.GetFileChanges().GetChanges() {
+		change.Path = filepath.ToSlash(change.Path)
+	}
 }

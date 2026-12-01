@@ -250,7 +250,7 @@ func (m *Manager) discoverKept(ctx context.Context, dir string, imported map[str
 			ns := &nodev1.NativeSession{
 				Agent:           imp.id,
 				NativeId:        c.Handle,
-				WorkspacePath:   c.Cwd,
+				WorkspacePath:   filepath.ToSlash(c.Cwd),
 				Title:           trimTitle(c.Title),
 				AlreadyImported: already,
 				ImportedSession: name,
@@ -428,7 +428,7 @@ func discoverClaudeNative(projectsRoot, wantDir string, imported map[string]stri
 			out = append(out, &nodev1.NativeSession{
 				Agent:           "claude",
 				NativeId:        meta.nativeID,
-				WorkspacePath:   meta.cwd,
+				WorkspacePath:   filepath.ToSlash(meta.cwd),
 				Title:           trimTitle(meta.title),
 				TurnCount:       int32(meta.turns),
 				SizeBytes:       info.Size(),
@@ -436,7 +436,7 @@ func discoverClaudeNative(projectsRoot, wantDir string, imported map[string]stri
 				AlreadyImported: already,
 				ImportedSession: impName,
 				ActiveWrite:     now.Sub(info.ModTime()) < activeWriteWindow,
-				FilePath:        full,
+				FilePath:        filepath.ToSlash(full),
 			})
 		}
 	}
@@ -462,7 +462,7 @@ func discoverCodexNative(sessionsRoot, wantDir string, imported map[string]strin
 		out = append(out, &nodev1.NativeSession{
 			Agent:           "codex",
 			NativeId:        meta.nativeID,
-			WorkspacePath:   meta.cwd,
+			WorkspacePath:   filepath.ToSlash(meta.cwd),
 			Title:           trimTitle(meta.title),
 			TurnCount:       int32(meta.turns),
 			SizeBytes:       info.Size(),
@@ -470,7 +470,7 @@ func discoverCodexNative(sessionsRoot, wantDir string, imported map[string]strin
 			AlreadyImported: already,
 			ImportedSession: impName,
 			ActiveWrite:     now.Sub(info.ModTime()) < activeWriteWindow,
-			FilePath:        path,
+			FilePath:        filepath.ToSlash(path),
 		})
 		return nil
 	})

@@ -11,7 +11,6 @@ import {
   fileTarget,
   filesView,
   holdExternal,
-  isExternalPath,
   isRelativeRef,
   joinPath,
   listingKey,
@@ -20,6 +19,7 @@ import {
   takeExternal,
   useFilesView,
 } from "./files";
+import { isExternalPath, parentDir, slashPath } from "~/lib/paths";
 
 const listDirectory = vi.fn();
 vi.mock("~/rpc/client", () => ({ nodeApi: () => ({ files: { listDirectory } }) }));
@@ -174,5 +174,31 @@ describe("filesView.expire", () => {
     expect(listings["n2/workspaces/w1:"]!.version).toBe(0);
     await filesView.load("n1", "n1/workspaces/w1", "workspaces/w1", "");
     expect(listDirectory).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("Windows paths", () => {
+  const ws = { name: "workspaces/w", path: "C:/Users/me/app" } as Workspace;
+
+  it("are absolute with a drive", () => {
+    expect(isExternalPath("C:/Users/me/a.go")).toBe(true);
+    expect(isExternalPath("src/a.go")).toBe(false);
+  });
+
+  it("are written as the node writes them", () => {
+    expect(slashPath("c:\\Users\\me\\a.go")).toBe("C:/Users/me/a.go");
+    expect(slashPath("C:/Users/me/a.go")).toBe("C:/Users/me/a.go");
+    expect(slashPath("/home/me/a\\b")).toBe("/home/me/a\\b");
+  });
+
+  it("open in the workspace however the agent wrote them", () => {
+    expect(fileTarget(ws, "", "C:\\Users\\me\\app\\src\\a.go")).toEqual({ kind: "workspace", path: "src/a.go" });
+    expect(fileTarget(ws, "", "D:\\notes.md")).toEqual({ kind: "external", path: "D:/notes.md" });
+  });
+
+  it("have a drive's root as the parent of its folders", () => {
+    expect(parentDir("C:/Users")).toBe("C:/");
+    expect(parentDir("C:/Users/me")).toBe("C:/Users");
+    expect(parentDir("/srv")).toBe("/");
   });
 });

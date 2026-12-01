@@ -38,7 +38,6 @@ import {
   dirName,
   fileTarget,
   filesView,
-  isExternalPath,
   isRelativeRef,
   joinPath,
   rawUrl,
@@ -65,6 +64,7 @@ import { editorOf, openIn, useCanOpenIn } from "~/lib/openIn";
 import { setSetting, useSetting } from "~/lib/settings";
 import { transferFiles } from "~/lib/uploads";
 import { cn } from "~/lib/utils";
+import { isExternalPath } from "~/lib/paths";
 import { DEFAULT_FILES, panes, useFiles, usePanes, wsKey, type FilesState } from "~/state/panes";
 import { useAppStore, useNode } from "~/state/store";
 

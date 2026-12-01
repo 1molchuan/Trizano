@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -56,18 +57,18 @@ func StartWithEnv(dir string, extraEnv []string, name string, args ...string) (*
 		var add []string
 		for _, kv := range extraEnv {
 			if k, ok := strings.CutPrefix(kv, "-"); ok && k != "" {
-				scrub[k] = true
+				scrub[envKey(k)] = true
 				continue
 			}
 			if k, _, ok := strings.Cut(kv, "="); ok {
-				scrub[k] = true
+				scrub[envKey(k)] = true
 			}
 			add = append(add, kv)
 		}
 		base := os.Environ()
 		env := make([]string, 0, len(base)+len(add))
 		for _, kv := range base {
-			if k, _, ok := strings.Cut(kv, "="); ok && scrub[k] {
+			if k, _, ok := strings.Cut(kv, "="); ok && scrub[envKey(k)] {
 				continue
 			}
 			env = append(env, kv)
@@ -209,4 +210,13 @@ func (t *tail) suffix() string {
 		return ""
 	}
 	return ": " + s
+}
+
+// envKey is the name of an environment variable as the system compares it:
+// on Windows, ignoring case (Path is PATH).
+func envKey(k string) string {
+	if runtime.GOOS == "windows" {
+		return strings.ToUpper(k)
+	}
+	return k
 }

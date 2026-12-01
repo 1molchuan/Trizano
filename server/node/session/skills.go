@@ -77,7 +77,7 @@ func parseSkillFile(path, fallbackName, source string) (*nodev1.Skill, bool) {
 	sk := &nodev1.Skill{
 		Name:   fallbackName,
 		Source: source,
-		Path:   path,
+		Path:   filepath.ToSlash(path),
 	}
 
 	sc := bufio.NewScanner(f)

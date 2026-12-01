@@ -99,6 +99,11 @@ func TestSecret(t *testing.T) {
 		"/tmp/report.md":                   false,
 		"/home/u/.ssh-notes.md":            false,
 		"/home/u/keys/readme.md":           false,
+		// A case-insensitive filesystem, as macOS's and Windows' are, opens
+		// these as .env, .aws and auth.json.
+		"/Users/u/app/.ENV":           true,
+		"/Users/u/.AWS/config":        true,
+		"C:/Users/u/.codex/Auth.json": true,
 	} {
 		if got := secret(path); got != want {
 			t.Errorf("secret(%q) = %v, want %v", path, got, want)

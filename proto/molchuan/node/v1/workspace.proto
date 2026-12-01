@@ -20,7 +20,9 @@ service WorkspaceService {
 message Workspace {
   // Resource name: "workspaces/{workspace}".
   string name = 1;
-  // Absolute directory on the node.
+  // Absolute directory on the node. Like every path the node gives, it has
+  // forward slashes: C:/Users/me/app on Windows. Paths it takes may have
+  // either.
   string path = 2;
   string title = 3;
   google.protobuf.Timestamp create_time = 4;
@@ -76,13 +78,15 @@ message DeleteWorkspaceRequest {
 message DeleteWorkspaceResponse {}
 
 message BrowseDirectoryRequest {
-  // Absolute path. The node user's home directory when empty.
+  // Absolute path. The node user's home directory when empty. On Windows,
+  // "/" lists the drives.
   string path = 1;
 }
 
 message BrowseDirectoryResponse {
   string path = 1;
-  // Empty at the filesystem root.
+  // Empty at the filesystem root; "/" at the root of a drive on Windows,
+  // which lists the drives.
   string parent = 2;
   repeated DirectoryEntry entries = 3;
 }
@@ -91,6 +95,8 @@ message DirectoryEntry {
   string name = 1;
   bool directory = 2;
   bool git_repository = 3;
+  // The entry's absolute path, to browse it by.
+  string path = 4;
 }
 
 message UpdateWorkspaceRequest {

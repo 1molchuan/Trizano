@@ -88,11 +88,11 @@ export function WorkspaceDialog({
           <ScrollArea className="h-72 rounded-lg border border-border">
             <ul className="p-1">
               {directories.map((entry) => (
-                <li key={entry.name}>
+                <li key={entry.path}>
                   <button
                     type="button"
                     className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
-                    onClick={() => void browse(`${listing!.path.replace(/\/$/, "")}/${entry.name}`)}
+                    onClick={() => void browse(entry.path)}
                   >
                     {entry.gitRepository ? (
                       <FolderGit2Icon className="size-4 shrink-0 text-primary" />

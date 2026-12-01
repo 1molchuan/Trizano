@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -35,7 +36,7 @@ func (d *Driver) Agent(ctx context.Context) *nodev1.Agent {
 	agent := &nodev1.Agent{Id: "codex", Title: "Codex", Modes: modes, DefaultMode: "default"}
 	path, err := exec.LookPath(d.Bin)
 	if err == nil {
-		agent.Path = path
+		agent.Path = filepath.ToSlash(path)
 		agent.Version, err = proc.Version(ctx, path)
 	}
 	if err != nil {

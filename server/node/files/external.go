@@ -40,9 +40,10 @@ var secretNames = []string{
 // secretExts are extensions of key and certificate files.
 var secretExts = []string{".pem", ".key", ".p12", ".pfx", ".jks", ".keystore"}
 
-// secret reports whether path, absolute and clean, names a credential.
+// secret reports whether path, absolute and clean, names a credential. Case
+// is ignored: on macOS and Windows .ENV opens .env.
 func secret(path string) bool {
-	parts := strings.Split(filepath.ToSlash(path), "/")
+	parts := strings.Split(strings.ToLower(filepath.ToSlash(path)), "/")
 	if slices.ContainsFunc(parts[:len(parts)-1], func(dir string) bool { return slices.Contains(secretDirs, dir) }) {
 		return true
 	}
@@ -51,7 +52,7 @@ func secret(path string) bool {
 		strings.HasPrefix(name, "id_rsa") || strings.HasPrefix(name, "id_dsa") ||
 		strings.HasPrefix(name, "id_ecdsa") || strings.HasPrefix(name, "id_ed25519") ||
 		slices.Contains(secretNames, name) ||
-		slices.Contains(secretExts, strings.ToLower(filepath.Ext(name)))
+		slices.Contains(secretExts, filepath.Ext(name))
 }
 
 // ReadExternal reads the file at path, absolute or "~/..." under home, when

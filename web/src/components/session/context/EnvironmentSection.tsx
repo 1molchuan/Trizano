@@ -7,6 +7,7 @@ import { useGitStatus } from "~/lib/git";
 import { editorOf, openIn, useCanOpenIn } from "~/lib/openIn";
 import { useSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
+import { parentDir } from "~/lib/paths";
 import { panes } from "~/state/panes";
 import { useNode } from "~/state/store";
 
@@ -25,7 +26,7 @@ export function EnvironmentSection({ at }: { at: ContextScope }) {
   const workspace = node.workspaces[at.session.workspace]!;
   const editor = editorOf(useSetting("editor"));
   const canOpen = useCanOpenIn();
-  const parent = workspace.path.slice(0, workspace.path.lastIndexOf("/")) || "/";
+  const parent = parentDir(workspace.path);
   const online = node.node.state === NodeState.ONLINE;
 
   return (

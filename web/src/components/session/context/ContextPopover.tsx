@@ -14,6 +14,7 @@ import { PopoverPopup } from "~/components/ui/popover";
 import { Spinner } from "~/components/ui/spinner";
 import { sessionOutputs } from "~/lib/sessionOutputs";
 import { cn } from "~/lib/utils";
+import { isExternalPath } from "~/lib/paths";
 import { wsKey } from "~/state/panes";
 import { timelineKey, useAppStore, useNode } from "~/state/store";
 import { loadTimeline } from "~/state/sync";
@@ -57,7 +58,7 @@ export const ROW = "flex h-8 w-full min-w-0 items-center gap-3 rounded-lg px-2.5
 
 /** path relative to the workspace root, which agents report either way; null when it lies outside. */
 export function inWorkspace(path: string, root: string): string | null {
-  if (!path.startsWith("/")) return path;
+  if (!isExternalPath(path)) return path;
   return path.startsWith(`${root}/`) ? path.slice(root.length + 1) : null;
 }
 

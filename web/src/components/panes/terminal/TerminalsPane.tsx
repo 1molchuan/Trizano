@@ -44,6 +44,7 @@ import {
 import { keysLabel, TERMINAL_FIND_KEYS, useCommand } from "~/lib/keybindings";
 import { getSetting, setSetting, useSetting } from "~/lib/settings";
 import { isComposing } from "~/lib/utils";
+import { isExternalPath, slashPath } from "~/lib/paths";
 import { nodeApi } from "~/rpc/client";
 import { panes, usePaneViewOf, usePendingTerminalCommand, useTerminal, wsKey } from "~/state/panes";
 import { useAppStore } from "~/state/store";
@@ -167,7 +168,8 @@ export function TerminalsPane({ scope, nodeId, session, workspace }: PaneProps) 
 
   // The shell runs in the workspace: its relative paths are the workspace's; absolute ones open wherever they lie.
   const openPath = (path: string, line?: number) => {
-    if (path.startsWith("/") || path.startsWith("~/")) onOpenFile(path, line);
+    path = slashPath(path);
+    if (isExternalPath(path)) onOpenFile(path, line);
     else panes.openFile(scope, key, path.replace(/^\.\//, ""), line);
   };
 
