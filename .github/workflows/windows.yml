@@ -35,7 +35,9 @@ jobs:
         working-directory: server
         run: go test -count=1 -run "^TestWindows" ./...
 
-  probe:
+  # This machine as a native Windows node over its own OpenSSH Server, with
+  # each default shell the node supports.
+  ssh-e2e:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -45,32 +47,12 @@ jobs:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
 
-      - name: Build the probe
-        working-directory: server
+      - name: Start OpenSSH Server
         run: |
-          New-Item -ItemType Directory -Force C:\probe | Out-Null
-          go build -o C:\probe\winprobe.exe ./internal/sysproc/testdata/winprobe
-
-      - name: The runner's own job
-        run: |
-          C:\probe\winprobe.exe jobinfo runner-step
-          C:\probe\winprobe.exe spawn 0 C:\probe\r0.pid
-          C:\probe\winprobe.exe spawn 1 C:\probe\r1.pid
-          C:\probe\winprobe.exe alive C:\probe\r0.pid
-          C:\probe\winprobe.exe alive C:\probe\r1.pid
-          Get-WindowsCapability -Online -Name OpenSSH* | Format-Table Name, State
-          [Environment]::OSVersion.VersionString
-
-      - name: Install Win32-OpenSSH
-        run: |
-          $tag = "10.4.0.0p1-Preview"
-          Invoke-WebRequest "https://github.com/PowerShell/Win32-OpenSSH/releases/download/$tag/OpenSSH-Win64.zip" -OutFile "$env:RUNNER_TEMP\openssh.zip"
-          Expand-Archive "$env:RUNNER_TEMP\openssh.zip" -DestinationPath "C:\Program Files"
-          powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Program Files\OpenSSH-Win64\install-sshd.ps1"
+          Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 | Out-Null
           Start-Service sshd
-          "C:\Program Files\OpenSSH-Win64" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
           New-Item -ItemType Directory -Force "$HOME\.ssh" | Out-Null
-          & "C:\Program Files\OpenSSH-Win64\ssh-keygen.exe" -q -t ed25519 -N "" -f "$HOME\.ssh\id_ed25519"
+          ssh-keygen -q -t ed25519 -N "" -f "$HOME\.ssh\id_ed25519"
           $keys = "C:\ProgramData\ssh\administrators_authorized_keys"
           Copy-Item "$HOME\.ssh\id_ed25519.pub" $keys
           icacls $keys /inheritance:r /grant "Administrators:F" /grant "SYSTEM:F"
@@ -81,39 +63,28 @@ jobs:
             IdentityFile ~/.ssh/id_ed25519
             StrictHostKeyChecking no
             UserKnownHostsFile ~/.ssh/known_hosts_ci
-            BatchMode yes
           "@ | Out-File -Encoding ascii "$HOME\.ssh\config"
           ssh -V
-          ssh win "echo connected"
+          ssh -o BatchMode=yes win "echo connected"
 
       - name: Default shell cmd.exe
-        continue-on-error: true
-        run: |
-          ssh win "C:\probe\winprobe.exe jobinfo ssh-session-cmd"
-          ssh win "C:\probe\winprobe.exe spawn 0 C:\probe\s0.pid"
-          ssh win "C:\probe\winprobe.exe spawn 1 C:\probe\s1.pid"
-          Start-Sleep 5
-          C:\probe\winprobe.exe alive C:\probe\s0.pid
-          C:\probe\winprobe.exe alive C:\probe\s1.pid
-          C:\probe\winprobe.exe passthrough win C:\probe\winprobe.exe
-          New-Item -ItemType Directory -Force "$HOME\.1molchuan\bin\0123456789ab" | Out-Null
-          Copy-Item C:\probe\winprobe.exe "$HOME\.1molchuan\bin\0123456789ab\winprobe.exe"
-          ssh win ".\.1molchuan\bin\0123456789ab\winprobe.exe jobinfo relative-cmd"
-          "-mkdir .1molchuan/up`n-mkdir /C:/probe/up`nput ""C:/probe/winprobe.exe"" .1molchuan/up/a.exe.partial`nrename .1molchuan/up/a.exe.partial .1molchuan/up/a.exe`nput ""C:/probe/winprobe.exe"" /C:/probe/up/b.exe`n" | sftp -b - win
-          Get-ChildItem "$HOME\.1molchuan\up", C:\probe\up
+        working-directory: server
+        env:
+          MOLCHUAN_TEST_WINDOWS_SSH: win
+        run: go test -count=1 -v -run "^TestWindowsSSHNode$" ./hub/
 
       - name: Default shell Windows PowerShell
-        continue-on-error: true
+        working-directory: server
+        env:
+          MOLCHUAN_TEST_WINDOWS_SSH: win
         run: |
           New-ItemProperty -Path HKLM:\SOFTWARE\OpenSSH -Name DefaultShell -Value "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -PropertyType String -Force | Out-Null
-          ssh win "C:\probe\winprobe.exe jobinfo ssh-session-powershell"
-          ssh win ".\.1molchuan\bin\0123456789ab\winprobe.exe jobinfo relative-powershell"
-          C:\probe\winprobe.exe passthrough win C:\probe\winprobe.exe
+          go test -count=1 -v -run "^TestWindowsSSHNode$" ./hub/
 
       - name: Default shell PowerShell 7
-        continue-on-error: true
+        working-directory: server
+        env:
+          MOLCHUAN_TEST_WINDOWS_SSH: win
         run: |
           New-ItemProperty -Path HKLM:\SOFTWARE\OpenSSH -Name DefaultShell -Value "C:\Program Files\PowerShell\7\pwsh.exe" -PropertyType String -Force | Out-Null
-          ssh win "C:\probe\winprobe.exe jobinfo ssh-session-pwsh"
-          ssh win ".\.1molchuan\bin\0123456789ab\winprobe.exe jobinfo relative-pwsh"
-          C:\probe\winprobe.exe passthrough win C:\probe\winprobe.exe
+          go test -count=1 -v -run "^TestWindowsSSHNode$" ./hub/
