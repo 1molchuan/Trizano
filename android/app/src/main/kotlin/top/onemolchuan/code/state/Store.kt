@@ -4,6 +4,7 @@ import com.connectrpc.Code
 import com.connectrpc.ConnectException
 import com.connectrpc.getOrThrow
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.consumeEach
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -69,7 +70,9 @@ class Store(private val hub: Hub) {
             try {
                 val stream = hub.events.watch()
                 stream.sendAndClose(watchRequest { this.since = since }).getOrThrow()
-                for (res in stream.responseChannel()) {
+                // consumeEach cancels the channel however this ends, which closes the
+                // call: one left open keeps its place among OkHttp's five per host.
+                stream.responseChannel().consumeEach { res ->
                     apply(res.event)
                     since = res.event.seq
                     backoff = MIN_BACKOFF_MS
@@ -118,7 +121,27 @@ class Store(private val hub: Hub) {
                 },
             )
         }
-        nodes.filter { it.state == NodeState.NODE_STATE_ONLINE }.forEach { launch { reloadNode(nodeIdOf(it.name)) } }
+        // What a node that is away has changed is found out when it is back.
+        behind.update { it + nodes.map { n -> nodeIdOf(n.name) } }
+        nodes.filter { it.state == NodeState.NODE_STATE_ONLINE }.forEach { launch { catchUp(nodeIdOf(it.name)) } }
+    }
+
+    /**
+     * Nodes the state does not reflect: all was reloaded while they were away, or
+     * reloading them failed. A node says hello whenever the hub reaches it again,
+     * which is when it is reloaded, whatever it could replay.
+     */
+    private val behind = MutableStateFlow(emptySet<String>())
+
+    /** Reloads a node. One that cannot be reached stays behind, and the stream goes on for the others. */
+    private suspend fun catchUp(nodeId: String) {
+        behind.update { it + nodeId }
+        try {
+            reloadNode(nodeId)
+            behind.update { it - nodeId }
+        } catch (e: ConnectException) {
+            if (e.code == Code.UNAUTHENTICATED) throw e
+        }
     }
 
     private fun nodeChanged(node: Node) {
@@ -127,6 +150,7 @@ class Store(private val hub: Hub) {
     }
 
     private fun nodeRemoved(id: String) {
+        behind.update { it - id }
         _state.update { s ->
             s.copy(nodes = s.nodes - id, timelines = s.timelines.filterKeys { !it.startsWith("$id/") })
         }
@@ -172,7 +196,7 @@ class Store(private val hub: Hub) {
 
     private suspend fun applyNodeEvent(nodeId: String, ev: NodeEvent) {
         when (ev.kindCase) {
-            NodeEvent.KindCase.HELLO -> if (!ev.hello.resumed) reloadNode(nodeId)
+            NodeEvent.KindCase.HELLO -> if (!ev.hello.resumed || nodeId in behind.value) catchUp(nodeId)
             NodeEvent.KindCase.WORKSPACE -> updateNode(nodeId) { it.copy(workspaces = it.workspaces + (ev.workspace.workspace.name to ev.workspace.workspace)) }
             NodeEvent.KindCase.WORKSPACE_REMOVED -> updateNode(nodeId) { it.copy(workspaces = it.workspaces - ev.workspaceRemoved.name) }
             NodeEvent.KindCase.SESSION -> _state.update { s -> s.copy(nodes = s.nodes.withSession(nodeId, ev.session.session)) }

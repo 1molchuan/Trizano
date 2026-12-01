@@ -1,4 +1,4 @@
-import { ConnectError } from "@connectrpc/connect";
+import { Code, ConnectError } from "@connectrpc/connect";
 
 import type { Event as HubEvent } from "@molchuan/proto/hub/v1/event";
 import { NodeState, type Node } from "@molchuan/proto/hub/v1/node";
@@ -6,6 +6,8 @@ import type { Event as NodeEvent } from "@molchuan/proto/node/v1/event";
 import type { Session } from "@molchuan/proto/node/v1/session";
 
 import { hub, nodeApi } from "~/rpc/client";
+
+import { useAuth } from "./auth";
 
 import { nodeIdOf, shownSessions, timelineKey, timelineShown, useAppStore, type NodeData, type SessionTimeline } from "./store";
 import { applyDelta, applyItems, newerSession, type TimelineStep } from "./timeline";
@@ -39,6 +41,8 @@ export async function runSync(signal: AbortSignal) {
       }
     } catch (err) {
       if (signal.aborted) return;
+      // A stream is refused in its body, past the interceptor that signs unary calls out.
+      if (ConnectError.from(err).code === Code.Unauthenticated) return useAuth.setState({ me: null });
       console.warn("event stream ended", ConnectError.from(err).message);
     } finally {
       clearTimeout(stall);
@@ -84,9 +88,25 @@ async function reloadAll() {
       }),
     ),
   }));
-  await Promise.all(
-    nodes.filter((n) => n.state === NodeState.ONLINE).map((n) => reloadNode(nodeIdOf(n.name))),
-  );
+  // What a node that is away has changed is found out when it is back.
+  for (const n of nodes) behind.add(nodeIdOf(n.name));
+  await Promise.all(nodes.filter((n) => n.state === NodeState.ONLINE).map((n) => catchUp(nodeIdOf(n.name))));
+}
+
+/**
+ * Nodes the store does not reflect: all was reloaded while they were away, or
+ * reloading them failed. A node says hello whenever the hub reaches it again,
+ * which is when it is reloaded, whatever it could replay.
+ */
+const behind = new Set<string>();
+
+/** Reloads a node. One that cannot be reached stays behind, and the stream goes on for the others. */
+async function catchUp(nodeId: string) {
+  behind.add(nodeId);
+  await attempt("无法加载节点", async () => {
+    await reloadNode(nodeId);
+    behind.delete(nodeId);
+  });
 }
 
 function emptyNodeData(node: Node): NodeData {
@@ -102,6 +122,7 @@ function nodeChanged(node: Node) {
 }
 
 function nodeRemoved(id: string) {
+  behind.delete(id);
   useAppStore.setState((s) => {
     const { [id]: _, ...nodes } = s.nodes;
     const kept = ([k]: [string, unknown]) => !k.startsWith(`${id}/`);
@@ -230,7 +251,7 @@ async function applyNodeEvent(nodeId: string, ev: NodeEvent) {
   const kind = ev.kind;
   switch (kind.case) {
     case "hello":
-      if (!kind.value.resumed) await reloadNode(nodeId);
+      if (!kind.value.resumed || behind.has(nodeId)) await catchUp(nodeId);
       else loadMissing(nodeId);
       return;
     case "workspace":
