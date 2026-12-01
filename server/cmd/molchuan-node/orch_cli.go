@@ -304,6 +304,7 @@ func callOrch(ctx context.Context, method string, payload any, out any) error {
 			},
 		},
 	}
+	defer client.CloseIdleConnections()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://node/internal/orch/"+method, bytes.NewReader(raw))
 	if err != nil {
 		return err

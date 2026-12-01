@@ -62,7 +62,7 @@ func Serve(ctx context.Context, layout Layout) error {
 		return err
 	}
 	defer lock.Close()
-	locked, err := sysproc.LockExclusive(lock)
+	locked, err := lockWithin(lock, lockWait)
 	if err != nil {
 		return err
 	}
@@ -113,6 +113,20 @@ func Serve(ctx context.Context, layout Layout) error {
 			return err
 		}
 		go h2.ServeConn(conn, opts)
+	}
+}
+
+// lockWait is how long a starting daemon waits for the one before it, which
+// stops serving at once but holds the lock until its terminals are closed.
+const lockWait = 10 * time.Second
+
+// lockWithin takes the lock once its holder lets go, at most d later.
+func lockWithin(lock *os.File, d time.Duration) (bool, error) {
+	for deadline := time.Now().Add(d); ; time.Sleep(50 * time.Millisecond) {
+		locked, err := sysproc.LockExclusive(lock)
+		if locked || err != nil || time.Now().After(deadline) {
+			return locked, err
+		}
 	}
 }
 
