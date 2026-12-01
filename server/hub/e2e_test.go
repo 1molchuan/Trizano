@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -42,13 +43,16 @@ type testHub struct {
 // client calls the hub API under path as the paired device.
 func (th *testHub) client(path string) *connect.Client { return client(th.url+path, th.token) }
 
+// exe ends the name of a program's file: ".exe" on Windows.
+var exe = map[bool]string{true: ".exe"}[runtime.GOOS == "windows"]
+
 // tools builds the node program and the fake claude CLI into a directory
 // that it puts first on PATH, and returns the directory.
 func tools(t *testing.T) string {
 	t.Helper()
 	bin := t.TempDir()
-	build(t, filepath.Join(bin, "molchuan-node"), "../cmd/molchuan-node")
-	build(t, filepath.Join(bin, "claude"), "./testdata/fakeclaude")
+	build(t, filepath.Join(bin, "molchuan-node"+exe), "../cmd/molchuan-node")
+	build(t, filepath.Join(bin, "claude"+exe), "./testdata/fakeclaude")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return bin
 }
@@ -58,7 +62,7 @@ func startHub(t *testing.T, bin string, cfg hub.Config) *testHub {
 	local := node.Layout{Root: t.TempDir()}
 	t.Cleanup(func() { stopDaemon(t, local) })
 	cfg.DataDir = t.TempDir()
-	cfg.Local = nodes.LocalDialer{Bin: filepath.Join(bin, "molchuan-node"), Root: local.Root}
+	cfg.Local = nodes.LocalDialer{Bin: filepath.Join(bin, "molchuan-node"+exe), Root: local.Root}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	h, err := hub.New(ctx, cfg)
