@@ -21,7 +21,6 @@ import (
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/internal/ids"
-	"github.com/1molchuan/1molchuan-code/server/internal/sysproc"
 	"github.com/1molchuan/1molchuan-code/server/node/store"
 )
 
@@ -607,12 +606,12 @@ func (m *Manager) Kill(name string) error {
 func (t *Terminal) hangUp() {
 	// The shell leads its own process group, which its jobs share unless
 	// they made their own.
-	if !sysproc.HangUpGroup(t.cmd) {
+	if !hangUpGroup(t.cmd) {
 		select {
 		case <-t.done:
 			return
 		case <-time.After(killGrace):
-			sysproc.KillGroup(t.cmd)
+			killGroup(t.cmd)
 		}
 	}
 	// A process that left the group may hold the terminal open for good, so

@@ -22,38 +22,30 @@ func LockExclusive(f *os.File) (bool, error) {
 	return false, err
 }
 
-// SetProcessGroup places cmd into its own process group so child trees can be
-// terminated together.
-func SetProcessGroup(cmd *exec.Cmd) {
+// Group is a started command and the processes it starts: a process group
+// it leads, which they join unless they make their own.
+type Group struct{ cmd *exec.Cmd }
+
+// Start starts cmd as the leader of a process group of its own.
+func Start(cmd *exec.Cmd) (*Group, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	return &Group{cmd: cmd}, nil
 }
+
+// Terminate asks the group to exit (SIGTERM).
+func (g *Group) Terminate() { syscall.Kill(-g.cmd.Process.Pid, syscall.SIGTERM) }
+
+// Kill ends the group (SIGKILL).
+func (g *Group) Kill() { syscall.Kill(-g.cmd.Process.Pid, syscall.SIGKILL) }
+
+// Wait waits for the command to exit.
+func (g *Group) Wait() error { return g.cmd.Wait() }
 
 // SetDetached starts cmd in a new session detached from the caller's terminal.
-func SetDetached(cmd *exec.Cmd) {
+func SetDetached(cmd *exec.Cmd) error {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-}
-
-// TerminateGroup sends SIGTERM to cmd's process group.
-func TerminateGroup(cmd *exec.Cmd) {
-	if cmd == nil || cmd.Process == nil {
-		return
-	}
-	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
-}
-
-// KillGroup sends SIGKILL to cmd's process group.
-func KillGroup(cmd *exec.Cmd) {
-	if cmd == nil || cmd.Process == nil {
-		return
-	}
-	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-}
-
-// HangUpGroup sends SIGHUP to cmd's process group and reports whether the
-// group had already exited (ESRCH).
-func HangUpGroup(cmd *exec.Cmd) bool {
-	if cmd == nil || cmd.Process == nil {
-		return true
-	}
-	return errors.Is(syscall.Kill(-cmd.Process.Pid, syscall.SIGHUP), syscall.ESRCH)
+	return nil
 }

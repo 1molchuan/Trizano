@@ -76,8 +76,7 @@ func attachCommand(cmd *exec.Cmd) (net.Conn, error) {
 	cmd.Stdin, cmd.Stdout = stdinR, stdoutW
 	stderr := &strings.Builder{}
 	cmd.Stderr = stderr
-	sysproc.SetProcessGroup(cmd)
-	err = cmd.Start()
+	group, err := sysproc.Start(cmd)
 	stdinR.Close()
 	stdoutW.Close()
 	if err != nil {
@@ -85,9 +84,9 @@ func attachCommand(cmd *exec.Cmd) (net.Conn, error) {
 		stdoutR.Close()
 		return nil, err
 	}
-	c := &stdioConn{cmd: cmd, r: stdoutR, w: stdinW, stderr: stderr, exited: make(chan struct{})}
+	c := &stdioConn{group: group, r: stdoutR, w: stdinW, stderr: stderr, exited: make(chan struct{})}
 	go func() {
-		c.waitErr = cmd.Wait()
+		c.waitErr = group.Wait()
 		close(c.exited)
 	}()
 	return c, nil
@@ -95,7 +94,7 @@ func attachCommand(cmd *exec.Cmd) (net.Conn, error) {
 
 // stdioConn is a net.Conn over a child process's stdout and stdin.
 type stdioConn struct {
-	cmd     *exec.Cmd
+	group   *sysproc.Group
 	r       *os.File
 	w       *os.File
 	stderr  *strings.Builder
@@ -134,7 +133,7 @@ func (c *stdioConn) explain(err error) error {
 func (c *stdioConn) Close() error {
 	c.w.Close()
 	c.r.Close()
-	sysproc.TerminateGroup(c.cmd)
+	c.group.Terminate()
 	<-c.exited
 	return nil
 }

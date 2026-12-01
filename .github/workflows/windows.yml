@@ -16,6 +16,25 @@ defaults:
     shell: pwsh
 
 jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+
+      - name: Vet
+        working-directory: server
+        run: go vet ./...
+
+      # The Windows tests: named TestWindows*, most in *_windows_test.go.
+      - name: Test
+        working-directory: server
+        run: go test -count=1 -run Windows ./...
+
   probe:
     runs-on: windows-latest
     steps:

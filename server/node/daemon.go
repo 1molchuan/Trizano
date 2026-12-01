@@ -261,7 +261,9 @@ func startDaemon(layout Layout) error {
 	defer logFile.Close()
 	cmd := exec.Command(exe, "serve", "--root", layout.Root)
 	cmd.Stdout, cmd.Stderr = logFile, logFile
-	sysproc.SetDetached(cmd)
+	if err := sysproc.SetDetached(cmd); err != nil {
+		return err
+	}
 	if err := cmd.Start(); err != nil {
 		return err
 	}

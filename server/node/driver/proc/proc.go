@@ -27,7 +27,7 @@ const (
 // read by one goroutine through ReadLines.
 type Process struct {
 	name   string
-	cmd    *exec.Cmd
+	group  *sysproc.Group
 	stdout *bufio.Reader
 
 	writeMu sync.Mutex
@@ -46,7 +46,8 @@ func Start(dir, name string, args ...string) (*Process, error) {
 
 // StartWithEnv is Start with extra KEY=VALUE environment entries appended to
 // the current process environment. An entry prefixed with "-" (e.g. "-FOO")
-// removes that variable from the child environment.
+// removes that variable from the child environment. On Windows the
+// process and those it starts run in a job (sysproc.Start).
 func StartWithEnv(dir string, extraEnv []string, name string, args ...string) (*Process, error) {
 	cmd := exec.Command(name, args...)
 	cmd.Dir = dir
@@ -73,7 +74,6 @@ func StartWithEnv(dir string, extraEnv []string, name string, args ...string) (*
 		}
 		cmd.Env = append(env, add...)
 	}
-	sysproc.SetProcessGroup(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -84,14 +84,13 @@ func StartWithEnv(dir string, extraEnv []string, name string, args ...string) (*
 	}
 	p := &Process{
 		name:   name,
-		cmd:    cmd,
 		stdin:  stdin,
 		stdout: bufio.NewReaderSize(stdout, 64<<10),
 		stderr: &tail{max: stderrTail},
 		exited: make(chan struct{}),
 	}
 	cmd.Stderr = p.stderr
-	if err := cmd.Start(); err != nil {
+	if p.group, err = sysproc.Start(cmd); err != nil {
 		return nil, fmt.Errorf("start %s: %w", name, err)
 	}
 	go p.wait()
@@ -99,7 +98,7 @@ func StartWithEnv(dir string, extraEnv []string, name string, args ...string) (*
 }
 
 func (p *Process) wait() {
-	err := p.cmd.Wait()
+	err := p.group.Wait()
 	if err != nil {
 		err = fmt.Errorf("%s exited: %w%s", p.name, err, p.stderr.suffix())
 	}
@@ -156,7 +155,7 @@ func (p *Process) Close() error {
 	select {
 	case <-p.exited:
 	case <-time.After(closeTimeout):
-		sysproc.KillGroup(p.cmd)
+		p.group.Kill()
 		<-p.exited
 	}
 	return nil

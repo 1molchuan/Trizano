@@ -146,10 +146,10 @@ func TestLocalWSLNode(t *testing.T) {
 	}
 }
 
-// TestWindowsHostOverSSH reaches a Windows machine through a fake ssh: its
+// TestSSHHostRunningWindows reaches a Windows machine through a fake ssh: its
 // cmd.exe fails every command in GBK, and its PowerShell answers the hub's
 // probe. Each node's error says what to do instead.
-func TestWindowsHostOverSSH(t *testing.T) {
+func TestSSHHostRunningWindows(t *testing.T) {
 	bin := tools(t)
 	gbk := `'uname' \262\273\312\307\304\332\262\277\273\362\315\342\262\277\303\374\301\356`
 	script := `#!/bin/sh
