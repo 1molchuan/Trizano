@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
-	"github.com/creack/pty"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
@@ -101,7 +100,7 @@ func (m *Manager) reattachTmux(rec store.StoredTerminal) error {
 	cmd := m.tmuxCmd("attach-session", "-t", rec.TmuxSession)
 	cmd.Dir = rec.Dir
 	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor")
-	f, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: 80, Rows: 24})
+	proc, err := startPTY(cmd, size{Cols: 80, Rows: 24})
 	if err != nil {
 		return err
 	}
@@ -119,8 +118,8 @@ func (m *Manager) reattachTmux(rec store.StoredTerminal) error {
 		resizeTmux:   m.resizeTmuxWindow,
 		title:        rec.Title,
 		created:      time.Unix(0, rec.CreateTime),
-		cmd:          cmd,
-		pty:          f,
+		dir:          rec.Dir,
+		proc:         proc,
 		spoke:        make(chan struct{}),
 		done:         make(chan struct{}),
 		viewers:      make(map[chan []byte]struct{}),
@@ -135,7 +134,7 @@ func (m *Manager) reattachTmux(rec store.StoredTerminal) error {
 	return nil
 }
 
-func (m *Manager) resizeTmuxWindow(session string, ws *pty.Winsize) {
+func (m *Manager) resizeTmuxWindow(session string, ws size) {
 	if m.tmuxBin == "" || session == "" {
 		return
 	}
@@ -154,10 +153,11 @@ type Terminal struct {
 	script       string
 	tmuxSession  string // non-empty when backed by a persistent tmux session
 	tmuxExitFile string
-	resizeTmux   func(session string, ws *pty.Winsize)
+	resizeTmux   func(session string, ws size)
 	created      time.Time
-	cmd          *exec.Cmd
-	pty          *os.File
+	// dir is where the shell started.
+	dir  string
+	proc ptyProcess
 	// spoke closes once the shell first prints, done once it is gone.
 	spoke    chan struct{}
 	done     chan struct{}
@@ -194,9 +194,8 @@ type Spec struct {
 // types the script or command into the shell. When tmux persistence is enabled,
 // the session runs inside a detached tmux session that survives node restarts.
 func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
-	shell := cmp.Or(os.Getenv("SHELL"), "/bin/sh")
-	title := filepath.Base(shell)
-	argv := []string{shell, "-l"}
+	argv := loginShell()
+	title := strings.TrimSuffix(filepath.Base(argv[0]), ".exe")
 	if spec.Agent != nil {
 		title = spec.Agent.Title
 		argv = spec.Argv
@@ -209,8 +208,7 @@ func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
 	ws := winsize(spec.Size)
 	env := append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor")
 	var (
-		cmd          *exec.Cmd
-		f            *os.File
+		proc         ptyProcess
 		err          error
 		tmuxSession  string
 		tmuxExitFile string
@@ -247,20 +245,19 @@ func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
 			attachCmd := m.tmuxCmd("attach-session", "-t", candidate)
 			attachCmd.Dir = spec.Dir
 			attachCmd.Env = env
-			if af, aerr := pty.StartWithSize(attachCmd, ws); aerr == nil {
-				cmd, f, tmuxSession, tmuxExitFile = attachCmd, af, candidate, exitFile
+			if p, aerr := startPTY(attachCmd, ws); aerr == nil {
+				proc, tmuxSession, tmuxExitFile = p, candidate, exitFile
 			} else {
 				_ = m.tmuxCmd("kill-session", "-t", candidate).Run()
 			}
 		}
 	}
 
-	if cmd == nil {
-		cmd = exec.Command(argv[0], argv[1:]...)
+	if proc == nil {
+		cmd := exec.Command(argv[0], argv[1:]...)
 		cmd.Dir = spec.Dir
 		cmd.Env = env
-		f, err = pty.StartWithSize(cmd, ws)
-		if err != nil {
+		if proc, err = startPTY(cmd, ws); err != nil {
 			return nil, err
 		}
 	}
@@ -276,8 +273,8 @@ func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
 		resizeTmux:   m.resizeTmuxWindow,
 		title:        title,
 		created:      now,
-		cmd:          cmd,
-		pty:          f,
+		dir:          spec.Dir,
+		proc:         proc,
 		spoke:        make(chan struct{}),
 		done:         make(chan struct{}),
 		viewers:      make(map[chan []byte]struct{}),
@@ -354,7 +351,7 @@ func (m *Manager) Rename(name, title string) (*nodev1.Terminal, error) {
 		_ = m.store.PutTerminal(store.StoredTerminal{
 			ID:          t.id,
 			Workspace:   t.workspace,
-			Dir:         t.cmd.Dir,
+			Dir:         t.dir,
 			Title:       title,
 			Agent:       t.agent,
 			Script:      t.script,
@@ -373,7 +370,7 @@ func (m *Manager) run(t *Terminal) {
 	buf := make([]byte, 32<<10)
 	spoke := t.spoke
 	for {
-		n, err := t.pty.Read(buf)
+		n, err := t.proc.Read(buf)
 		if n > 0 {
 			t.emit(bytes.Clone(buf[:n]))
 			if spoke != nil {
@@ -385,9 +382,8 @@ func (m *Manager) run(t *Terminal) {
 			break
 		}
 	}
-	t.cmd.Wait()
-	t.pty.Close()
-	exitCode := int32(t.cmd.ProcessState.ExitCode())
+	exitCode := int32(t.proc.Wait())
+	t.proc.Close()
 	if t.tmuxExitFile != "" {
 		if raw, err := os.ReadFile(t.tmuxExitFile); err == nil {
 			if code, perr := strconv.Atoi(strings.TrimSpace(string(raw))); perr == nil {
@@ -497,7 +493,7 @@ func (t *Terminal) Write(input []byte) error {
 			t.onStatus(t)
 		}
 	}
-	_, err := t.pty.Write(input)
+	_, err := t.proc.Write(input)
 	return err
 }
 
@@ -507,7 +503,7 @@ func (t *Terminal) Resize(size *nodev1.TerminalSize) error {
 	same := t.lastCols == ws.Cols && t.lastRows == ws.Rows
 	t.lastCols, t.lastRows = ws.Cols, ws.Rows
 	t.mu.Unlock()
-	err := pty.Setsize(t.pty, ws)
+	err := t.proc.Resize(ws)
 	if !same && t.tmuxSession != "" && t.resizeTmux != nil {
 		t.resizeTmux(t.tmuxSession, ws)
 	}
@@ -604,14 +600,12 @@ func (m *Manager) Kill(name string) error {
 }
 
 func (t *Terminal) hangUp() {
-	// The shell leads its own process group, which its jobs share unless
-	// they made their own.
-	if !hangUpGroup(t.cmd) {
+	if !t.proc.HangUp() {
 		select {
 		case <-t.done:
 			return
 		case <-time.After(killGrace):
-			killGroup(t.cmd)
+			t.proc.Kill()
 		}
 	}
 	// A process that left the group may hold the terminal open for good, so
@@ -656,6 +650,29 @@ func (m *Manager) Close() {
 	wg.Wait()
 }
 
-func winsize(size *nodev1.TerminalSize) *pty.Winsize {
-	return &pty.Winsize{Cols: uint16(cmp.Or(size.GetCols(), 80)), Rows: uint16(cmp.Or(size.GetRows(), 24))}
+// size is a terminal's size in characters.
+type size struct{ Cols, Rows uint16 }
+
+func winsize(s *nodev1.TerminalSize) size {
+	return size{Cols: uint16(cmp.Or(s.GetCols(), 80)), Rows: uint16(cmp.Or(s.GetRows(), 24))}
+}
+
+// ptyProcess is a program on a pseudo-terminal: a pty on Unix, a ConPTY
+// pseudo console on Windows.
+type ptyProcess interface {
+	// Read returns the terminal's output, and io.EOF once the program and
+	// every process holding the terminal are gone.
+	Read(p []byte) (int, error)
+	// Write types into the terminal.
+	Write(p []byte) (int, error)
+	// Close releases the terminal once Wait returned.
+	Close() error
+	Resize(size) error
+	// HangUp tells the program its terminal is gone, as closing a
+	// terminal window does, and reports whether it had already exited.
+	HangUp() bool
+	// Kill ends the program and the processes it started.
+	Kill()
+	// Wait waits for the program to exit and returns its exit code.
+	Wait() int
 }
