@@ -4,6 +4,7 @@
 import { useEffect, useRef } from "react";
 
 import { isMac } from "./platform";
+import { isComposing } from "./utils";
 
 export type CommandId =
   | "palette.toggle"
@@ -25,6 +26,7 @@ export type CommandId =
   | "editor.open"
   | "session.search"
   | "composer.model"
+  | "composer.mode"
   | "composer.stash"
   | "terminal.new";
 
@@ -59,9 +61,15 @@ export const BINDINGS: Binding[] = [
   { command: "pane.closeAll", keys: "mod+alt+b", title: "关闭所有窗格", group: "窗格", when: "always" },
   { command: "pane.maximize", keys: "mod+alt+e", title: "最大化/还原当前窗格", group: "窗格", when: "always" },
   { command: "composer.model", keys: "mod+shift+m", title: "模型选择器", group: "输入框", when: "notTerminal" },
+  { command: "composer.mode", keys: "mod+shift+a", title: "权限模式", group: "输入框", when: "notTerminal" },
   { command: "composer.stash", keys: "mod+shift+s", title: "暂存草稿", group: "输入框", when: "notTerminal" },
   { command: "terminal.new", keys: "ctrl+shift+`", title: "新终端", group: "终端", when: "always" },
 ];
+
+/** The keys a command's shortcut takes. */
+export function keysOf(command: CommandId): string {
+  return BINDINGS.find((b) => b.command === command)!.keys;
+}
 
 type Modifier = "ctrl" | "meta" | "alt" | "shift";
 const MODIFIERS: Modifier[] = ["ctrl", "meta", "alt", "shift"];
@@ -94,11 +102,22 @@ function codeOf(key: string): string {
 }
 
 export function matches(e: KeyboardEvent, keys: string): boolean {
+  // AltGr reads as Ctrl+Alt on Windows: it types €, [ or ] on European layouts and is no shortcut.
+  // On a Mac, Option is a shortcut modifier and Firefox may report it as AltGraph.
+  if (!isMac && e.getModifierState?.("AltGraph")) return false;
   const { mods, key } = parse(keys);
   const held = { ctrl: e.ctrlKey, meta: e.metaKey, alt: e.altKey, shift: e.shiftKey };
   if (MODIFIERS.some((m) => held[m] !== mods.has(m))) return false;
-  return e.key.toLowerCase() === key || e.code === codeOf(key);
+  if (e.key.toLowerCase() === key) return true;
+  // The physical key only where e.key cannot name it: Option or Shift changed the character ("∫" for
+  // b, "{" for [), or the layout types no ASCII there. Otherwise the layout's own letter wins, so ⌘X on
+  // Dvorak, where X sits on QWERTY's B, cuts instead of toggling the sidebar.
+  const changed = e.altKey || (e.shiftKey && !/^[a-z0-9]$/.test(key)) || !/^[\x20-\x7e]$/.test(e.key);
+  return changed && e.code === codeOf(key);
 }
+
+/** Finding in a terminal: Ctrl+F is the shell's forward-char outside a Mac. */
+export const TERMINAL_FIND_KEYS = isMac ? "mod+f" : "ctrl+shift+f";
 
 const MAC_SYMBOLS: Record<string, string> = { mod: "⌘", ctrl: "⌃", alt: "⌥", shift: "⇧", meta: "⌘" };
 const NAMES: Record<string, string> = { mod: "Ctrl", ctrl: "Ctrl", alt: "Alt", shift: "Shift", meta: "Win" };
@@ -152,14 +171,41 @@ function inTerminal(): boolean {
   return document.activeElement?.closest("[data-terminal]") != null;
 }
 
+// Popovers and sheets are dialogs too but leave the page usable (a sheet is the phone's sidebar or
+// the narrow window's panes, which the shortcuts drive), so they do not count.
+const MODAL = '[role="dialog"]:not([data-slot="popover-popup"]):not([data-slot="sheet-popup"]), [data-slot="alert-dialog-popup"]';
+
+/**
+ * A modal dialog over the page, or over el when given: the page's shortcuts stay
+ * off while one is open, and the dialog gets the keys.
+ */
+export function modalOpen(el?: Element | null): boolean {
+  return Array.from(document.querySelectorAll(MODAL)).some((modal) => !el || !modal.contains(el));
+}
+
+// Outside a Mac mod is Ctrl, and Ctrl with a letter, \ or / is the shell's: ^\ quits, ^/ undoes.
+const TERMINAL_CTRL = /^[a-z\\/]$/;
+
+/** Ctrl and one key the terminal reads as a control character. */
+function terminalOwns(keys: string): boolean {
+  if (isMac) return false;
+  const { mods, key } = parse(keys);
+  return mods.size === 1 && mods.has("ctrl") && TERMINAL_CTRL.test(key);
+}
+
 // In inputs too: mod+k in the composer opens the palette.
 export function onKeydown(e: KeyboardEvent) {
-  if (e.isComposing) return;
+  if (isComposing(e)) return;
+  const modal = modalOpen();
   const terminal = inTerminal();
   for (const b of BINDINGS) {
     const run = handlers.get(b.command)?.at(-1);
     if (!run || (b.when === "terminal" && !terminal) || (b.when === "notTerminal" && terminal) || !matches(e, b.keys)) continue;
+    if (terminal && terminalOwns(b.keys)) continue;
+    // Under a modal the shortcut does nothing, and neither does what the browser has on its keys (⌘P prints);
+    // the key still reaches the dialog, which may take it.
     e.preventDefault();
+    if (modal) return;
     e.stopPropagation();
     run();
     return;

@@ -6,8 +6,8 @@ import { useEffect, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Segmented, SegmentedItem } from "~/components/ui/segmented";
 import { useTheme, type Theme, type ThemeVariant } from "~/hooks/useTheme";
-import { isDarkColor, normalizeHex } from "~/lib/colorTheme";
-import { cn } from "~/lib/utils";
+import { committedHex, isDarkColor } from "~/lib/colorTheme";
+import { cn, isComposing } from "~/lib/utils";
 
 import { SettingInput, SettingNumber, SettingSelect, SettingSwitch } from "./controls";
 import { SettingsRow, SettingsSection } from "./SettingsSection";
@@ -127,6 +127,12 @@ function ColorControl({
     setDraft(value ?? "");
   }, [value]);
 
+  const commit = (text: string, done: boolean) => {
+    const hex = committedHex(text, done);
+    if (hex && hex !== value) onChange(hex);
+    else if (done) setDraft(value ?? "");
+  };
+
   return (
     <div className="mt-2.5 flex flex-col gap-2.5">
       <div className="flex flex-wrap items-center gap-2">
@@ -169,10 +175,12 @@ function ColorControl({
           value={draft}
           placeholder={fallback}
           onChange={(e) => {
-            const v = e.currentTarget.value;
-            setDraft(v);
-            const norm = normalizeHex(v);
-            if (norm) onChange(norm);
+            setDraft(e.currentTarget.value);
+            commit(e.currentTarget.value, false);
+          }}
+          onBlur={() => commit(draft, true)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !isComposing(e.nativeEvent)) commit(draft, true);
           }}
           className="h-8 w-24 rounded-lg border border-input bg-card px-2 font-mono text-xs text-foreground outline-none focus:border-ring"
         />

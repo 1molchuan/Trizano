@@ -8,6 +8,7 @@ import { Segmented, SegmentedItem } from "~/components/ui/segmented";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Switch } from "~/components/ui/switch";
 import { setSetting, useSetting, type DeviceSettings } from "~/lib/settings";
+import { isComposing } from "~/lib/utils";
 
 type Key = keyof DeviceSettings;
 type KeyOf<T> = { [K in Key]: DeviceSettings[K] extends T ? K : never }[Key];
@@ -104,7 +105,7 @@ export function TextField({
         if (next !== value) onCommit(next);
       }}
       onKeyDown={(e) => {
-        if (e.key === "Enter") e.currentTarget.blur();
+        if (e.key === "Enter" && !isComposing(e.nativeEvent)) e.currentTarget.blur();
       }}
     />
   );

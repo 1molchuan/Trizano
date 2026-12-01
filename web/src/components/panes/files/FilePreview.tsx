@@ -1,6 +1,8 @@
 // The open file, drawn by kind (research2/desktop-panes.md §6.5): images and
 // media from /raw, Markdown rendered, other text as numbered, highlighted
-// lines; binary files offer a download.
+// lines; binary files offer a download. A file outside the workspace (its
+// path absolute) is read through ReadExternalFile and its media through
+// /media, read-only.
 
 import { Code, ConnectError } from "@connectrpc/connect";
 import { FileQuestionIcon } from "lucide-react";
@@ -11,7 +13,20 @@ import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
 import { Markdown } from "~/components/Markdown";
 import { PaneEmpty } from "~/components/panes/PaneEmpty";
-import { baseName, download, rawUrl, resolveNodeMediaUrl } from "~/components/panes/files/files";
+import {
+  baseName,
+  dirName,
+  download,
+  isExternalPath,
+  isRelativeRef,
+  joinPath,
+  mediaUrl,
+  rawUrl,
+  resolveNodeMediaUrl,
+  takeExternal,
+  versioned,
+} from "~/components/panes/files/files";
+import { copyText } from "~/components/session/SessionActions";
 import { Dialog, DialogPopup } from "~/components/ui/dialog";
 import { Skeleton } from "~/components/ui/skeleton";
 import { isMarkdown, langOf } from "~/lib/fileIcon";
@@ -23,7 +38,16 @@ import { nodeApi } from "~/rpc/client";
 /** Larger texts are shown plain: highlighting them would hold the page up. */
 const HIGHLIGHT_MAX = 200_000;
 
-type Read = { path: string; file: ReadFileResponse } | { path: string; error: ConnectError };
+/** What the preview draws of a file, read from the workspace or from outside it. */
+type Shown = Pick<ReadFileResponse, "mimeType" | "text" | "binary" | "truncated">;
+
+type Read = { path: string; file: Shown } | { path: string; error: ConnectError };
+
+function readShown(nodeId: string, workspace: string, path: string): Promise<Shown> {
+  if (!isExternalPath(path)) return nodeApi(nodeId).files.readFile({ workspace, path });
+  const held = takeExternal(nodeId, path);
+  return (held ? Promise.resolve(held) : nodeApi(nodeId).files.readExternalFile({ path })).then((f) => ({ ...f, truncated: false }));
+}
 
 export function FilePreview(props: {
   nodeId: string;
@@ -35,15 +59,24 @@ export function FilePreview(props: {
   version: number;
   /** Markdown as source rather than rendered. */
   source: boolean;
+  /** Opens a file a Markdown link names, as the link gives it. */
+  onOpenLink: (from: string, ref: string, line?: number) => void;
 }) {
-  const { nodeId, workspace, path } = props;
+  const { nodeId, workspace, path, version } = props;
+  const external = isExternalPath(path);
   const [read, setRead] = useState<Read>();
-  const url = (opts?: { download?: boolean }) => rawUrl(nodeId, workspace.name, path, opts);
+  // What the page shows carries the refresh, so a changed image loads again; a download needs none.
+  const url = (opts?: { download?: boolean }) =>
+    versioned(external ? mediaUrl(nodeId, path, opts) : rawUrl(nodeId, workspace.name, path, opts), opts?.download ? 0 : version);
+  // Images a Markdown file names relative to itself are beside it.
+  const resolveMediaUrl = (ref: string, opts?: { download?: boolean }) => {
+    const src = resolveNodeMediaUrl(nodeId, external ? undefined : workspace, isRelativeRef(ref.trim()) ? joinPath(dirName(path), ref.trim()) : ref, opts);
+    return src && versioned(src, opts?.download ? 0 : version);
+  };
 
   useEffect(() => {
     let live = true;
-    nodeApi(nodeId)
-      .files.readFile({ workspace: workspace.name, path })
+    readShown(nodeId, workspace.name, path)
       .then(
         (file) => live && setRead({ path, file }),
         (err) => live && setRead({ path, error: ConnectError.from(err) }),
@@ -51,7 +84,7 @@ export function FilePreview(props: {
     return () => {
       live = false;
     };
-  }, [nodeId, workspace.name, path, props.version]);
+  }, [nodeId, workspace.name, path, version]);
 
   // The previous file stays up while a refresh reads this one again; another file starts from the skeleton.
   if (read?.path !== path) {
@@ -64,7 +97,11 @@ export function FilePreview(props: {
     );
   }
   if ("error" in read) {
-    return <PaneEmpty icon={FileQuestionIcon}>{read.error.code === Code.NotFound ? "文件不存在或已被删除。" : read.error.rawMessage}</PaneEmpty>;
+    return (
+      <PaneEmpty icon={FileQuestionIcon} action={external ? { label: "复制路径", run: () => void copyText(path, "已复制路径") } : undefined}>
+        {read.error.code === Code.NotFound ? "文件不存在或已被删除。" : read.error.rawMessage}
+      </PaneEmpty>
+    );
   }
 
   const { file } = read;
@@ -78,6 +115,9 @@ export function FilePreview(props: {
       </div>
     );
   }
+  if (file.binary && external) {
+    return <PaneEmpty action={{ label: "复制路径", run: () => void copyText(path, "已复制路径") }}>无法预览此文件。</PaneEmpty>;
+  }
   if (file.binary) {
     return <PaneEmpty action={{ label: "下载", run: () => download(url({ download: true })) }}>无法预览此文件。</PaneEmpty>;
   }
@@ -85,11 +125,12 @@ export function FilePreview(props: {
   return (
     <div className="flex h-full flex-col">
       <div className="relative min-h-0 flex-1">
-        {isMarkdown(path) && !props.source && props.line === undefined ? (
+        {isMarkdown(path) && !props.source ? (
           <div className="pane-scroll h-full overflow-auto">
             <Markdown
               text={file.text}
-              resolveMediaUrl={(p, opts) => resolveNodeMediaUrl(nodeId, workspace, p, opts)}
+              resolveMediaUrl={resolveMediaUrl}
+              onOpenFile={(ref, line) => props.onOpenLink(path, ref, line)}
               className="mx-auto max-w-[720px] px-4 py-4"
             />
           </div>

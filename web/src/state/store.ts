@@ -11,6 +11,10 @@ import type { NodeSettings } from "@molchuan/proto/node/v1/system";
 import type { Terminal } from "@molchuan/proto/node/v1/terminal";
 import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
+import { resetInterrupted } from "~/lib/notifications";
+
+import { splitSession } from "./split";
+
 /** What the client knows about one node, all derived from the hub's API and event stream. */
 export interface NodeData {
   node: Node;
@@ -96,9 +100,19 @@ const views = oncePerTask(store);
 
 export const useAppStore = Object.assign(<T>(selector: (s: AppState) => T): T => useStore(views, selector), store);
 
+let epoch = 0;
+
+/** Bumped by every reset: an answer fetched before it was for a device signed out since. */
+export function storeEpoch(): number {
+  return epoch;
+}
+
 /** Forgets everything the signed-out device was shown. */
 export function resetAppStore() {
+  epoch += 1;
   useAppStore.setState(initialState);
+  splitSession.reset();
+  resetInterrupted();
 }
 
 export function nodeIdOf(nodeName: string): string {

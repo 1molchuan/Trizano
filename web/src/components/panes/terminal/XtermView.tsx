@@ -2,7 +2,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
-import { Terminal, type ILink, type ITerminalOptions } from "@xterm/xterm";
+import { Terminal, type ITerminalOptions } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { ClipboardPasteIcon, CopyIcon, EraserIcon, TextSelectIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -10,11 +10,14 @@ import { useEffect, useRef, useState } from "react";
 import { create } from "@bufbuild/protobuf";
 import { TerminalSizeSchema, type TerminalSize } from "@molchuan/proto/node/v1/terminal";
 
-import { attachTerminal } from "~/components/panes/terminal/socket";
+import { pathLinks, type Cell } from "~/components/panes/terminal/pathLinks";
+import { attachTerminal, type TerminalStatus } from "~/components/panes/terminal/socket";
 import { xtermTheme } from "~/components/panes/terminal/xtermTheme";
 import { ContextMenu, ContextMenuItem, ContextMenuPopup, ContextMenuSeparator, ContextMenuTrigger } from "~/components/ui/context-menu";
-import { matches } from "~/lib/keybindings";
+import { desktopOpenExternal, isDesktop } from "~/lib/desktop";
+import { matches, TERMINAL_FIND_KEYS } from "~/lib/keybindings";
 import { getSetting, onSettingsChange } from "~/lib/settings";
+import { attempt } from "~/state/toast";
 
 export interface XtermApi {
   clear(): void;
@@ -38,29 +41,51 @@ function settingsOptions(): ITerminalOptions {
   return {
     cursorBlink: getSetting("terminalCursorBlink"),
     cursorStyle: getSetting("terminalCursorStyle"),
-    fontFamily: family ? `"${family}", ${stack}` : stack,
+    // A list of fonts ("Fira Code, monospace") goes as it is; one name is quoted, for the spaces in it.
+    fontFamily: family ? `${/[,"']/.test(family) ? family : `"${family}"`}, ${stack}` : stack,
     fontSize: getSetting("terminalFontSize"),
     scrollback: getSetting("terminalScrollback"),
   };
 }
 
-// A path, maybe with :line[:column], not inside a URL: src/app.ts:12, ./a/b, /etc/hosts, main.go:7.
-const PATH = /(?<![\w:/.@~-])(?:(?:\.{1,2}\/|\/)?[\w@.-]+(?:\/[\w@.-]+)+|[\w.-]+\.\w+(?=:\d))(?::(\d+))?(?::\d+)?/g;
+/**
+ * How often at most a resize goes to the node while the pane is dragged: the
+ * node handles input and resizes in turn, and a tmux resize takes over 100 ms,
+ * so one per frame would hold typing up for seconds.
+ */
+const RESIZE_MS = 150;
 
-/** Makes the paths a line of output shows clickable. */
-function pathLinks(term: Terminal, open: (path: string, line?: number) => void) {
+/** Makes the paths a line of output shows clickable, over the cells they take: a CJK character takes two. */
+function pathLinkProvider(term: Terminal, open: (path: string, line?: number) => void) {
   return term.registerLinkProvider({
     provideLinks(y, callback) {
-      const text = term.buffer.active.getLine(y - 1)!.translateToString(true);
-      const links: ILink[] = [...text.matchAll(PATH)].map((m) => ({
-        text: m[0],
-        range: { start: { x: m.index + 1, y }, end: { x: m.index + m[0].length, y } },
-        activate: () => open(m[0].replace(/(?::\d+)+$/, ""), m[1] ? Number(m[1]) : undefined),
-      }));
-      callback(links);
+      const buffer = term.buffer.active;
+      const line = buffer.getLine(y - 1)!;
+      const cell = buffer.getNullCell();
+      const cells: Cell[] = [];
+      for (let x = 0; x < line.length; x++) {
+        line.getCell(x, cell);
+        cells.push({ chars: cell.getChars(), width: cell.getWidth() });
+      }
+      callback(
+        pathLinks(cells).map((link) => ({
+          text: link.text,
+          range: { start: { x: link.start, y }, end: { x: link.end, y } },
+          activate: () => open(link.path, link.line),
+        })),
+      );
     },
   });
 }
+
+/** A URL in the output opens in the browser; the desktop app's window has none of its own to open it in. */
+function openUrl(uri: string) {
+  if (isDesktop()) void attempt("无法打开链接", () => desktopOpenExternal(uri));
+  else window.open(uri, "_blank", "noopener");
+}
+
+/** A touch screen types through MobileTerminalBar: focusing xterm's hidden textarea would raise a keyboard without IME. */
+const touch = () => matchMedia("(pointer: coarse)").matches;
 
 /**
  * One terminal's screen, flat on the page, attached for as long as it is
@@ -75,8 +100,10 @@ export function XtermView(p: {
   /** The live terminal's api, and undefined once it is gone. */
   onApi?: (api: XtermApi | undefined) => void;
   onOpenPath?: (path: string, line?: number) => void;
-  /** Called on mod+f in the terminal, instead of the browser's find. */
+  /** Called on TERMINAL_FIND_KEYS in the terminal (⌘F on a Mac, Ctrl+Shift+F elsewhere), instead of the browser's find. */
   onFind?: () => void;
+  /** How the connection stands, for a notice while it is down. */
+  onStatus?: (status: TerminalStatus) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const term = useRef<Terminal>(null);
@@ -99,16 +126,30 @@ export function XtermView(p: {
     const search = new SearchAddon();
     t.loadAddon(fit);
     t.loadAddon(search);
-    t.loadAddon(new WebLinksAddon((_, uri) => window.open(uri, "_blank", "noopener")));
+    t.loadAddon(new WebLinksAddon((_, uri) => openUrl(uri)));
     t.loadAddon(new Unicode11Addon());
     t.unicode.activeVersion = "11";
     t.open(host.current!);
-    fit.fit();
     term.current = t;
 
-    const links = p.onOpenPath && pathLinks(t, (path, line) => callbacks.current.onOpenPath!(path, line));
+    // Fitted only while shown: a hidden pane measures 0×0, which fits to 2×1 and would squash the shell's lines.
+    let shown!: () => void;
+    const sized = new Promise<void>((resolve) => (shown = resolve));
+    let frame = 0;
+    const resized = new ResizeObserver(([entry]) => {
+      const { width, height } = entry!.contentRect;
+      if (width === 0 || height === 0) return;
+      shown();
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => fit.fit());
+    });
+    resized.observe(host.current!);
+    // Attached once the screen has its size, measured in the web font: the start tells the node how big to make the pty.
+    const ready = Promise.all([sized, document.fonts.ready]).then(() => term.current === t && fit.fit());
+
+    const links = p.onOpenPath && pathLinkProvider(t, (path, line) => callbacks.current.onOpenPath!(path, line));
     t.attachCustomKeyEventHandler((e) => {
-      if (e.type !== "keydown" || !callbacks.current.onFind || !matches(e, "mod+f")) return true;
+      if (e.type !== "keydown" || !callbacks.current.onFind || !matches(e, TERMINAL_FIND_KEYS)) return true;
       e.preventDefault();
       callbacks.current.onFind();
       return false;
@@ -116,31 +157,44 @@ export function XtermView(p: {
 
     const size = () => create(TerminalSizeSchema, { cols: t.cols, rows: t.rows });
     const encoder = new TextEncoder();
-    const socket = attachTerminal(nodeId, name, {
-      size,
-      snapshot: (data) => {
-        t.reset();
-        t.write(data);
+    const socket = attachTerminal(
+      nodeId,
+      name,
+      {
+        size,
+        snapshot: (data) => {
+          t.reset();
+          t.write(data);
+        },
+        output: (data) => t.write(data),
+        exited: (code) => t.write(`\r\n\x1b[2m[进程已退出，退出码 ${code}]\x1b[0m`),
+        status: (status) => callbacks.current.onStatus?.(status),
       },
-      output: (data) => t.write(data),
-      exited: (code) => t.write(`\r\n\x1b[2m[进程已退出，退出码 ${code}]\x1b[0m`),
-    });
+      ready,
+    );
     t.onData((data) => socket.input(encoder.encode(data)));
     t.onBinary((data) => socket.input(Uint8Array.from(data, (c) => c.charCodeAt(0))));
-    t.onResize(({ cols, rows }) => socket.resize(create(TerminalSizeSchema, { cols, rows })));
+    // The screen follows the pane at once; the node hears the size it settled on at most every RESIZE_MS.
+    let resizing: ReturnType<typeof setTimeout> | undefined;
+    t.onResize(() => {
+      resizing ??= setTimeout(() => {
+        resizing = undefined;
+        socket.resize(size());
+      }, RESIZE_MS);
+    });
 
-    const resized = new ResizeObserver(() => fit.fit());
-    resized.observe(host.current!);
     const themed = new MutationObserver(() => (t.options.theme = xtermTheme()));
     themed.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-theme"] });
     const unsubscribe = onSettingsChange(() => {
       t.options = settingsOptions();
-      fit.fit();
+      if (host.current!.clientWidth > 0) fit.fit();
     });
 
     callbacks.current.onApi?.({
       clear: () => t.clear(),
-      focus: () => t.focus(),
+      focus: () => {
+        if (!touch()) t.focus();
+      },
       size,
       selectAll: () => t.selectAll(),
       selection: () => t.getSelection(),
@@ -151,6 +205,8 @@ export function XtermView(p: {
 
     return () => {
       callbacks.current.onApi?.(undefined);
+      clearTimeout(resizing);
+      cancelAnimationFrame(frame);
       unsubscribe();
       themed.disconnect();
       resized.disconnect();
@@ -163,7 +219,7 @@ export function XtermView(p: {
 
   useEffect(() => {
     if (!autoFocus) return;
-    term.current!.focus();
+    if (!touch()) term.current!.focus();
     callbacks.current.onFocused?.();
   }, [autoFocus, name]);
 
@@ -171,9 +227,14 @@ export function XtermView(p: {
     action(term.current!);
     term.current!.focus();
   };
+  // The clipboard may be refused: an insecure page, a denied permission, a WebView without it.
+  const copy = () => {
+    void attempt("无法复制", () => navigator.clipboard.writeText(term.current!.getSelection()));
+    term.current!.focus();
+  };
   const paste = async () => {
-    const text = await navigator.clipboard.readText();
-    run((t) => t.paste(text))();
+    const text = await attempt("无法读取剪贴板", () => navigator.clipboard.readText());
+    if (text !== undefined) run((t) => t.paste(text))();
   };
 
   return (
@@ -184,7 +245,7 @@ export function XtermView(p: {
         <div ref={host} className="h-full w-full" />
       </ContextMenuTrigger>
       <ContextMenuPopup className="w-40">
-        <ContextMenuItem disabled={!selected} onClick={run((t) => void navigator.clipboard.writeText(t.getSelection()))}>
+        <ContextMenuItem disabled={!selected} onClick={copy}>
           <CopyIcon />
           复制
         </ContextMenuItem>

@@ -5,6 +5,8 @@ import { useSyncExternalStore } from "react";
 
 import { SessionState, type Session } from "@molchuan/proto/node/v1/session";
 
+import { parseBigInt, readText, writeText } from "./safeStorage";
+
 const listeners = new Set<() => void>();
 let revision = 0;
 
@@ -13,14 +15,13 @@ function key(nodeId: string, sessionName: string): string {
 }
 
 function seenRev(nodeId: string, sessionName: string): bigint | undefined {
-  const raw = window.localStorage.getItem(key(nodeId, sessionName));
-  return raw === null ? undefined : BigInt(raw);
+  return parseBigInt(readText(key(nodeId, sessionName)));
 }
 
 export function markSeen(nodeId: string, sessionName: string, rev: bigint) {
   const k = key(nodeId, sessionName);
-  if (window.localStorage.getItem(k) === String(rev)) return;
-  window.localStorage.setItem(k, String(rev));
+  if (readText(k) === String(rev)) return;
+  writeText(k, String(rev));
   revision += 1;
   for (const listener of listeners) listener();
 }

@@ -3,16 +3,14 @@
 
 import { create } from "zustand";
 
+import { readText, writeText } from "~/lib/safeStorage";
+
 export type TreeCollapseStyle = "summary" | "ring";
 
 const TREE_STYLE_KEY = "molchuan:sidebar-tree-style";
 
 function readTreeStyle(): TreeCollapseStyle {
-  try {
-    return localStorage.getItem(TREE_STYLE_KEY) === "ring" ? "ring" : "summary";
-  } catch {
-    return "summary";
-  }
+  return readText(TREE_STYLE_KEY) === "ring" ? "ring" : "summary";
 }
 
 export interface SidebarView {
@@ -50,8 +48,8 @@ export const sidebarView = {
   toggleFolded(key: string) {
     useSidebarView.setState((s) => ({ folded: { ...s.folded, [key]: !s.folded[key] } }));
   },
-  showMore(key: string) {
-    useSidebarView.setState((s) => ({ more: { ...s.more, [key]: true } }));
+  setMore(key: string, more: boolean) {
+    useSidebarView.setState((s) => ({ more: { ...s.more, [key]: more } }));
   },
   setParentExpanded(key: string, open: boolean) {
     useSidebarView.setState((s) => ({ expandedParents: { ...s.expandedParents, [key]: open } }));
@@ -59,11 +57,7 @@ export const sidebarView = {
   toggleTreeStyle() {
     useSidebarView.setState((s) => {
       const next: TreeCollapseStyle = s.treeStyle === "summary" ? "ring" : "summary";
-      try {
-        localStorage.setItem(TREE_STYLE_KEY, next);
-      } catch {
-        // ignore storage restrictions
-      }
+      writeText(TREE_STYLE_KEY, next);
       return { treeStyle: next };
     });
   },

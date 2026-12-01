@@ -132,6 +132,23 @@ export function base64ToBytes(b64: string): Uint8Array {
   return out;
 }
 
+/**
+ * Whether text is a hub address the desktop can save: an http(s) URL with a
+ * host, the scheme optional as the desktop store reads it. A bare "https://"
+ * is not one.
+ */
+export function isHubUrl(text: string): boolean {
+  const t = text.trim();
+  // new URL, not URL.parse: the macOS WebView before Safari 18 lacks the latter.
+  let url: URL;
+  try {
+    url = new URL(t.includes("://") ? t : `http://${t}`);
+  } catch {
+    return false;
+  }
+  return (url.protocol === "http:" || url.protocol === "https:") && url.hostname !== "";
+}
+
 export function getDesktopState(): Promise<DesktopState> {
   return desktopRequest<DesktopState>("/_desktop/state");
 }

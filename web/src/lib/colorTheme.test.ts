@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildCustomCssVars,
+  committedHex,
   contrastForeground,
   isDarkColor,
   normalizeHex,
@@ -14,6 +15,18 @@ describe("colorTheme", () => {
     expect(normalizeHex("FFF")).toBe("#ffffff");
     expect(normalizeHex(" #2563EB ")).toBe("#2563eb");
     expect(normalizeHex("not-a-color")).toBeNull();
+  });
+
+  it("commits only a full hex while typing and any valid hex when the edit ends", () => {
+    // Typing #112233 must not expand #112 to #111122 halfway through.
+    expect(committedHex("#1", false)).toBeNull();
+    expect(committedHex("#112", false)).toBeNull();
+    expect(committedHex("#1122", false)).toBeNull();
+    expect(committedHex("#112233", false)).toBe("#112233");
+    expect(committedHex("AABBCC", false)).toBe("#aabbcc");
+    expect(committedHex("#112", true)).toBe("#111122");
+    expect(committedHex("#1122", true)).toBeNull();
+    expect(committedHex("", true)).toBeNull();
   });
 
   it("picks crisp pure white text on black and dark backgrounds", () => {

@@ -1,0 +1,201 @@
+// A column of the work area: a header level with the chat's holding the
+// column's tabs, the shown pane's actions and the column's own (split,
+// maximize), over the panes it keeps. A pane that retains stays mounted out
+// of sight and out of reach while another tab shows (after Orca's
+// RetainedPaneHost), so a terminal switched back to is there at once, still
+// connected; the others mount again when shown.
+
+import { Columns2Icon, Maximize2Icon, Minimize2Icon, XIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
+
+import { PaneButton, PanePlacementContext } from "~/components/panes/PaneFrame";
+import { PANES } from "~/components/panes/registry";
+import { StatusPill, type SessionStatus } from "~/components/SessionBits";
+import { ContextMenu, ContextMenuItem, ContextMenuPopup, ContextMenuSeparator, ContextMenuTrigger } from "~/components/ui/context-menu";
+import { Hint } from "~/components/ui/hint";
+import { Kbd } from "~/components/ui/kbd";
+import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
+import { isMacDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
+import { keysOf } from "~/lib/keybindings";
+import { cn } from "~/lib/utils";
+import { canMoveToOtherColumn, panes, type PaneKind, type PaneLayout } from "~/state/panes";
+
+interface ColumnProps {
+  scope: string;
+  mode: "columns" | "overlay";
+  layout: PaneLayout;
+  index: number;
+  /** Whether a pane may go to a column of its own, which needs the room for two. */
+  canSplit: boolean;
+  status?: SessionStatus;
+  pane: (kind: PaneKind) => ReactNode;
+}
+
+/**
+ * The maximized column is lifted out to cover the chat and the other column:
+ * its nearest positioned ancestor is the area between the sidebar and the
+ * work rail, or the floating column.
+ */
+export function WorkbenchColumn(p: ColumnProps) {
+  const column = p.layout.columns[p.index]!;
+  const { maximized } = p.layout;
+  const lifted = maximized !== null && column.panes.includes(maximized);
+  const [actions, setActions] = useState<HTMLElement | null>(null);
+  // The panes shown since the column came: a pane that retains mounts when first shown, not before.
+  const [seen, setSeen] = useState<PaneKind[]>([column.active]);
+  if (!seen.includes(column.active)) setSeen([...seen, column.active]);
+
+  return (
+    <div
+      // A column under the maximized one is out of reach of the keyboard and screen readers too.
+      inert={maximized !== null && !lifted}
+      className={cn("flex min-h-0 min-w-0 flex-1 flex-col bg-background", lifted && "absolute inset-0 z-30")}
+    >
+      <ColumnHeader {...p} lifted={lifted} onActions={setActions} />
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {column.panes.map((kind) => {
+          const active = kind === column.active;
+          if (!active && !(PANES[kind].retain && seen.includes(kind))) return null;
+          return (
+            <div key={kind} inert={!active} className={cn("min-h-0 flex-1 flex-col", active ? "flex" : "hidden")}>
+              <PanePlacementContext value={{ mode: p.mode, active, actions }}>{p.pane(kind)}</PanePlacementContext>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function ColumnHeader(p: ColumnProps & { lifted: boolean; onActions: (el: HTMLElement | null) => void }) {
+  const column = p.layout.columns[p.index]!;
+  const { open: sidebarOpen, isMobile } = useSidebar();
+  const sidebarAway = isMobile || !sidebarOpen;
+  // The header is title bar on a Mac too; maximized with the sidebar away, it starts past the traffic lights.
+  const titleBar = isMacDesktop();
+  const toggleMaximized = () => panes.maximize(p.scope, p.lifted ? null : column.active);
+  const split = p.canSplit && !p.lifted;
+  return (
+    <header
+      data-tauri-drag-region={titleBar ? "" : undefined}
+      onMouseDown={titleBar ? onDesktopDragMouseDown : undefined}
+      onDoubleClick={(e) => {
+        if (!(e.target as Element).closest("button, input, [role=tab]")) toggleMaximized();
+      }}
+      className={cn(
+        "@container/pane-header hairline-b flex h-(--pane-header-height) shrink-0 items-center gap-1 border-divider border-b ps-1.5 pe-2",
+        titleBar && p.lifted && sidebarAway && "ps-[78px]",
+      )}
+    >
+      {p.lifted && sidebarAway && (
+        <Hint
+          label={
+            <span className="flex items-center gap-2">
+              展开侧边栏 <Kbd keys={keysOf("sidebar.toggle")} />
+            </span>
+          }
+          side="bottom"
+        >
+          <SidebarTrigger className="size-7 shrink-0 text-muted-foreground hover:text-foreground" />
+        </Hint>
+      )}
+      {/* The tabs take the room they need first; only past the header's width do they scroll. */}
+      <div role="tablist" aria-label="窗格" className="flex min-w-0 shrink items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
+        {column.panes.map((kind) => (
+          <Tab key={kind} {...p} kind={kind} active={kind === column.active} />
+        ))}
+      </div>
+      {p.lifted && p.status && (
+        <Hint label="返回对话" side="bottom">
+          <button
+            type="button"
+            onClick={() => panes.maximize(p.scope, null)}
+            className="inline-flex h-7 shrink-0 cursor-pointer items-center rounded-md px-1.5 outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <StatusPill status={p.status} />
+          </button>
+        </Hint>
+      )}
+      {/* The shown pane's actions come here, in the room the tabs leave; in a narrow column they give way first. */}
+      <div ref={p.onActions} className="flex min-w-0 flex-1 items-center justify-end" />
+      {split && (
+        <PaneButton
+          icon={Columns2Icon}
+          label={splitLabel(p.layout)}
+          disabled={!canMoveToOtherColumn(p.layout, column.active)}
+          onClick={() => panes.moveToOtherColumn(p.scope, column.active)}
+        />
+      )}
+      <PaneButton icon={p.lifted ? Minimize2Icon : Maximize2Icon} label={p.lifted ? "还原" : "最大化"} onClick={toggleMaximized} />
+    </header>
+  );
+}
+
+const splitLabel = (layout: PaneLayout) => (layout.columns.length === 1 ? "拆分到右侧新列" : "移到另一列");
+
+function Tab(p: ColumnProps & { kind: PaneKind; active: boolean }) {
+  const { title, icon: Icon } = PANES[p.kind];
+  const maximized = p.layout.maximized === p.kind;
+  const close = () => panes.close(p.scope, p.kind);
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger
+        render={
+          <div
+            data-selected={p.active || undefined}
+            onAuxClick={(e) => e.button === 1 && close()}
+            className={cn(
+              "group/tab flex h-7 shrink-0 items-center rounded-lg ps-2 pe-0.5 text-[13px] transition-colors",
+              p.active ? "bg-selected text-foreground" : "text-subtle hover:bg-accent hover:text-foreground",
+            )}
+          />
+        }
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={p.active}
+          title={title}
+          onClick={() => panes.open(p.scope, p.kind)}
+          className="flex min-w-0 cursor-pointer items-center gap-1.5 pe-1 outline-none focus-visible:underline"
+        >
+          <Icon className="size-3.5 shrink-0" />
+          {/* A narrow header keeps the shown tab's title longest. */}
+          <span className={cn("truncate", p.active ? "@max-[16rem]/pane-header:hidden" : "@max-[26rem]/pane-header:hidden")}>{title}</span>
+        </button>
+        <button
+          type="button"
+          aria-label={`关闭${title}`}
+          onClick={close}
+          className={cn(
+            "flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md hover:bg-accent [&_svg]:size-3",
+            // Out of reach until the tab is hovered, so a tap meant for the tab never closes it.
+            p.active ? "opacity-60 hover:opacity-100" : "pointer-events-none opacity-0 group-hover/tab:pointer-events-auto group-hover/tab:opacity-60",
+          )}
+        >
+          <XIcon />
+        </button>
+      </ContextMenuTrigger>
+      <ContextMenuPopup>
+        {p.canSplit && (
+          <ContextMenuItem
+            disabled={p.layout.maximized !== null || !canMoveToOtherColumn(p.layout, p.kind)}
+            onClick={() => panes.moveToOtherColumn(p.scope, p.kind)}
+          >
+            <Columns2Icon />
+            {splitLabel(p.layout)}
+          </ContextMenuItem>
+        )}
+        <ContextMenuItem onClick={() => panes.maximize(p.scope, maximized ? null : p.kind)}>
+          {maximized ? <Minimize2Icon /> : <Maximize2Icon />}
+          {maximized ? "还原" : "最大化"}
+        </ContextMenuItem>
+        <ContextMenuSeparator />
+        <ContextMenuItem onClick={close}>
+          <XIcon />
+          关闭
+        </ContextMenuItem>
+      </ContextMenuPopup>
+    </ContextMenu>
+  );
+}

@@ -1,9 +1,19 @@
 import { create } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 
-import { FileChangeKind, FileChangeSchema, ItemSchema, ToolCallSchema } from "@molchuan/proto/node/v1/item";
+import { FileChangeKind, FileChangeSchema, ItemSchema, ToolCallSchema, ToolStatus } from "@molchuan/proto/node/v1/item";
 
-import { hunkPatch, parsePatch, patchSections, sessionPatch, splitRows, type DiffLine } from "./diff";
+import {
+  diffAnnotationId,
+  diffAnnotationLine,
+  hunkPatch,
+  parsePatch,
+  patchOf,
+  patchSections,
+  sessionPatch,
+  splitRows,
+  type DiffLine,
+} from "./diff";
 
 const modified = `diff --git a/src/main.go b/src/main.go
 index 3b18e51..a2f9c3d 100644
@@ -88,7 +98,7 @@ new file mode 100644
       { path: "shot.png", fromPath: undefined, change: "added", binary: true, adds: 0, dels: 0 },
       { path: '中"q.txt', fromPath: undefined, change: "added", binary: false, adds: 1, dels: 0 },
     ]);
-    expect(files[0]!.hunks[0]!.lines).toEqual([{ kind: "add", new: 1, text: "hello" }]);
+    expect(files[0]!.hunks[0]!.lines).toEqual([{ kind: "add", new: 1, text: "hello", noNewline: true }]);
     const sections = patchSections(patch);
     expect(sections.join("")).toBe(patch);
     expect(sections.map((s) => parsePatch(s))).toEqual(files.map((f) => [f]));
@@ -126,6 +136,36 @@ index 1,2..3
 `);
     expect(f).toMatchObject({ path: "a.txt", adds: 2, dels: 1 });
     expect(f!.hunks[0]!.lines.map((l) => l.kind)).toEqual(["ctx", "add", "add", "del"]);
+  });
+});
+
+describe("parsePatch, odd input", () => {
+  it("opens no hunk for a header without both spans, and keeps reading", () => {
+    const files = parsePatch(`diff --git a/a.txt b/a.txt
+--- a/a.txt
++++ b/a.txt
+@@ garbage @@
++not counted
+@@ -1 +1,x @@
+diff --git a/b.txt b/b.txt
+--- a/b.txt
++++ b/b.txt
+@@ -1 +1 @@
+-b
++B
+`);
+    expect(files.map((f) => [f.path, f.hunks.length, f.adds, f.dels])).toEqual([
+      ["a.txt", 0, 0, 0],
+      ["b.txt", 1, 1, 1],
+    ]);
+  });
+
+  it("marks the line a patch says ends without a newline", () => {
+    const [f] = parsePatch("--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+b\n");
+    expect(f!.hunks[0]!.lines).toEqual([
+      { kind: "del", old: 1, text: "a", noNewline: true },
+      { kind: "add", new: 1, text: "b" },
+    ]);
   });
 });
 
@@ -176,6 +216,20 @@ describe("sessionPatch", () => {
     expect(files[0]!.hunks).toHaveLength(3);
   });
 
+  it("leaves out edits that failed or were canceled", () => {
+    const failed = edit({ path: "x.ts", unifiedDiff: "@@ -1 +1 @@\n-a\n+b" });
+    (failed.body.value as { status: ToolStatus }).status = ToolStatus.FAILED;
+    const canceled = edit({ path: "y.ts", unifiedDiff: "@@ -1 +1 @@\n-a\n+b" });
+    (canceled.body.value as { status: ToolStatus }).status = ToolStatus.CANCELED;
+    const done = edit({ path: "z.ts", unifiedDiff: "@@ -1 +1 @@\n-a\n+b" });
+    expect(parsePatch(sessionPatch([failed, canceled, done])).map((f) => f.path)).toEqual(["z.ts"]);
+  });
+
+  it("keeps that a line ends without a newline", () => {
+    const items = [edit({ path: "a.txt", unifiedDiff: "--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\n\\ No newline at end of file\n" })];
+    expect(sessionPatch(items)).toContain("+b\n\\ No newline at end of file\n");
+  });
+
   it("takes hunks without headers, an added file's content and a deletion", () => {
     const items = [
       edit({ path: "c.ts", unifiedDiff: "@@ -1 +1 @@\n-a\n+b" }),
@@ -190,7 +244,64 @@ describe("sessionPatch", () => {
   });
 });
 
+describe("patchOf", () => {
+  const change = (unifiedDiff: string) => create(FileChangeSchema, { path: "notes.md", kind: FileChangeKind.ADD, unifiedDiff });
+
+  it("tells a diff from a file's content by how it starts", () => {
+    expect(patchOf(change("--- a/notes.md\n+++ b/notes.md\n@@ -1 +1 @@\n-a\n+b\n"))).toMatch(/^--- a\/notes.md/);
+    expect(patchOf(change("@@ -1 +1 @@\n-a\n+b\n"))).toBe("--- a/notes.md\n+++ b/notes.md\n@@ -1 +1 @@\n-a\n+b\n");
+  });
+
+  it("takes content holding lines like headers for content", () => {
+    const [f] = parsePatch(patchOf(change("# Title\n--- note\n@@ not a hunk @@\ndiff --git x\n")));
+    expect(f).toMatchObject({ path: "notes.md", change: "added", adds: 4, dels: 0 });
+    expect(f!.hunks[0]!.lines.map((l) => l.text)).toEqual(["# Title", "--- note", "@@ not a hunk @@", "diff --git x"]);
+  });
+});
+
 describe("patchSections", () => {
+  // From the merge a6ebdf8: files only one side added show without hunks.
+  const merge = `diff --cc web/components.json
+index 0000000,6d93c11..6d93c11
+mode 000000,100644..100644
+--- a/web/components.json
++++ b/web/components.json
+diff --cc web/index.html
+index 0000000,88e1c8b..88e1c8b
+mode 000000,100644..100644
+--- a/web/index.html
++++ b/web/index.html
+diff --cc web/package.json
+index 0000000,0000000..dac78ec
+new file mode 100644
+--- /dev/null
++++ b/web/package.json
+@@@ -1,0 -1,0 +1,2 @@@
+++{
+++  "name": "@t3tools/web",
+diff --combined web/vite.config.ts
+index 1111111,2222222..3333333
+--- a/web/vite.config.ts
++++ b/web/vite.config.ts
+@@@ -1,1 -1,1 +1,1 @@@
+- a
+ -b
+++c
+`;
+
+  it("keeps every file of a merge, with or without hunks", () => {
+    const sections = patchSections(merge);
+    expect(sections.join("")).toBe(merge);
+    const files = sections.map((s) => parsePatch(s)[0]!);
+    expect(files.map((f) => [f.path, f.change, f.adds, f.dels])).toEqual([
+      ["web/components.json", "modified", 0, 0],
+      ["web/index.html", "modified", 0, 0],
+      ["web/package.json", "added", 2, 0],
+      ["web/vite.config.ts", "modified", 1, 2],
+    ]);
+    expect(parsePatch(merge).map((f) => f.path)).toEqual(files.map((f) => f.path));
+  });
+
   it("takes each conflicted file of a merge for a section", () => {
     const conflicted = (name: string) =>
       `diff --cc ${name}\nindex 1111111,2222222..0000000\n--- a/${name}\n+++ b/${name}\n@@@ -1,1 -1,1 +1,5 @@@\n++<<<<<<< HEAD\n +ours\n++=======\n+ theirs\n++>>>>>>> other\n`;
@@ -243,5 +354,13 @@ index 1e2a6a5..3b1b3f4 100644
     expect(reparsed).toHaveLength(1);
     expect(reparsed[0]!.hunks).toHaveLength(1);
     expect(reparsed[0]!.dels).toBe(1);
+  });
+});
+
+describe("diff annotations", () => {
+  it("name the path and line they were added on, colons in the path too", () => {
+    expect(diffAnnotationLine(diffAnnotationId("web/src/a.ts", 12))).toEqual({ path: "web/src/a.ts", line: 12 });
+    expect(diffAnnotationLine(diffAnnotationId("C:/x:y.md", 3))).toEqual({ path: "C:/x:y.md", line: 3 });
+    expect(diffAnnotationLine("item-42")).toBeUndefined();
   });
 });

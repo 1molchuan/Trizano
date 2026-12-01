@@ -27,8 +27,11 @@ import { attachmentUrl, isImageMime, transferFiles, uploadAttachment, type Uploa
 import { cn, isComposing } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { panes, wsKey } from "~/state/panes";
+import { unsentText, updateDraft, useDraft, type DraftAttachment, type PromptDraft } from "~/state/drafts";
+import { sideFocused, useSideFocused, type SplitSide } from "~/state/split";
 import { timelineKey, useAppStore, useCommands, useNode } from "~/state/store";
 import { putSession } from "~/state/sync";
+import { useOverlay } from "~/state/overlay";
 import { attempt, toast } from "~/state/toast";
 
 import { AnnotationDock } from "./AnnotationDock";
@@ -37,22 +40,21 @@ import { useCommandMenu, type MenuSource } from "./CommandMenu";
 import { ContextRing } from "./ContextRing";
 import { ModelPicker, type ModelChoice } from "./ModelPicker";
 import { ModeMenu } from "./ModeMenu";
-import { pendingPrompt, pendingPromptCount, usePromptSlots, type AnswerFn } from "./PendingPromptPanel";
+import { usePendingPrompts, usePromptSlots, type AnswerFn, type MarkdownHandlers } from "./PendingPromptPanel";
 import { PlanToggle } from "./PlanToggle";
 import type { QueuedMessage } from "./queue";
 import { SendButton } from "./SendButton";
 import { TelemetryBar } from "./TelemetryBar";
 
-export interface DraftAttachment {
-  key: string;
-  name: string;
-  mimeType: string;
-  size: number;
-  previewUrl?: string;
-  uploaded?: UploadedAttachment;
-}
+export type { DraftAttachment };
 
 let draftSeq = 0;
+
+/** How long a first Esc away from the input waits for the second that stops the turn. */
+export const ESC_ARM_MS = 1500;
+
+/** Browsers that size a textarea to its text from CSS; the others are sized from its scrollHeight. */
+const FIELD_SIZING = typeof CSS !== "undefined" && CSS.supports("field-sizing", "content");
 
 /** Whether a key sends: Enter, or with "mod-enter" only ⌘/Ctrl+Enter; Shift+Enter always breaks the line. */
 export function isSendKey(e: Pick<KeyboardEvent, "key" | "shiftKey" | "metaKey" | "ctrlKey">, shortcut: DeviceSettings["sendShortcut"]): boolean {
@@ -88,6 +90,7 @@ export function Composer({
   onSubmit,
   menu,
   queued,
+  side,
 }: {
   placeholder: string;
   running: boolean;
@@ -102,7 +105,7 @@ export function Composer({
   attached?: ReactNode; // a panel over the input, such as a pending question
   onHeightChange?: (px: number) => void;
   text?: string;
-  onTextChange?: (text: string) => void;
+  onTextChange?: (next: string | ((prev: string) => string)) => void;
   attachments?: DraftAttachment[];
   onAttachmentsChange?: (next: DraftAttachment[] | ((prev: DraftAttachment[]) => DraftAttachment[])) => void;
   /** Node to upload pasted, dropped or picked files to. */
@@ -110,7 +113,9 @@ export function Composer({
   primary?: ReactNode; // replaces the send button
   onSubmit?: (() => void) | undefined;
   menu?: MenuSource; // the / and @ menus draw from it
-  queued?: { items: QueuedMessage[]; onEdit(i: number): void; onRemove(i: number): void; onSteer?(i: number): void };
+  queued?: { items: QueuedMessage[]; onEdit(i: number): Promise<void>; onRemove(i: number): void; onSteer?(i: number): void };
+  /** The split side it is on: shortcuts, and Esc outside any field, act on the focused side only. */
+  side?: SplitSide;
 }) {
   const [ownText, setOwnText] = useState("");
   const text = heldText ?? ownText;
@@ -122,6 +127,11 @@ export function Composer({
   const dragDepth = useRef(0);
   const [caret, setCaret] = useState(text.length);
   const [sending, setSending] = useState(false);
+  // Set at once, unlike sending: a second Enter before React renders again must not send twice.
+  const inFlight = useRef(false);
+  const latestAttachments = useRef(attachments);
+  latestAttachments.current = attachments;
+  const focusedSide = useSideFocused(side);
   const [stashOpen, setStashOpen] = useState(false);
   const stashes = usePromptStash();
   const sendShortcut = useSetting("sendShortcut");
@@ -149,7 +159,7 @@ export function Composer({
       toast("草稿已暂存", "可在输入框左下角书签图标中随时取回", { tone: "success", duration: 2200 });
     }
   };
-  useCommand("composer.stash", stashCurrent, !disabled && !onSubmit);
+  useCommand("composer.stash", stashCurrent, !disabled && !onSubmit && focusedSide);
 
   const commandMenu = useCommandMenu(menu, text, caret, (next) => {
     setText(next.text);
@@ -172,26 +182,46 @@ export function Composer({
     return () => observer.disconnect();
   }, [onHeightChange]);
 
+  // Esc stops a running turn once nothing over the page takes it: at once from the input, else only
+  // on a second press within ESC_ARM_MS, with a hint between, so an Esc meant for something gone never ends a long turn.
+  const [stopArmed, setStopArmed] = useState(false);
   useEffect(() => {
-    if (!running || !onStop) return;
-    const stop = (e: KeyboardEvent) => {
-      // Only while nothing else holds focus: Esc first closes menus and popovers.
-      if (e.key !== "Escape" || e.defaultPrevented || isComposing(e)) return;
-      if (e.target === document.body || e.target === inputRef.current) onStop();
-    };
-    window.addEventListener("keydown", stop);
-    return () => window.removeEventListener("keydown", stop);
-  }, [running, onStop]);
+    if (!stopArmed) return;
+    const t = setTimeout(() => setStopArmed(false), ESC_ARM_MS);
+    return () => clearTimeout(t);
+  }, [stopArmed]);
+  useOverlay(
+    "composer",
+    running && !!onStop,
+    () => {
+      if (document.activeElement !== inputRef.current && !stopArmed) return setStopArmed(true);
+      setStopArmed(false);
+      onStop!();
+    },
+    // The composer holding focus takes it; with focus in no field, the conversation's own (not a pane's) on the focused side.
+    () => {
+      const focus = document.activeElement;
+      if (rootRef.current!.contains(focus)) return true;
+      return !focus?.closest("input, textarea, select, [contenteditable]") && !rootRef.current!.closest("[data-pane]") && sideFocused(side);
+    },
+  );
 
-  // Revoke any local preview URLs when the composer unmounts.
-  const latestAttachments = useRef(attachments);
-  latestAttachments.current = attachments;
+  // Revoke local preview URLs when the composer unmounts, unless a draft the caller holds keeps them.
+  const ownsAttachments = heldAttachments === undefined;
   useEffect(
     () => () => {
+      if (!ownsAttachments) return;
       for (const a of latestAttachments.current) if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
     },
-    [],
+    [ownsAttachments],
   );
+
+  useLayoutEffect(() => {
+    if (FIELD_SIZING) return;
+    const el = inputRef.current!;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [text]);
 
   const addFiles = (files: File[]) => {
     if (!uploadNodeId || files.length === 0) return;
@@ -226,32 +256,34 @@ export function Composer({
     });
   };
 
+  /**
+   * Hands the text and the uploaded attachments to deliver, once at a time.
+   * What it took leaves the composer when delivered; what was typed or
+   * attached meanwhile stays.
+   */
+  const deliver = async (to: (text: string, attachments: UploadedAttachment[]) => Promise<boolean>) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setSending(true);
+    const sentText = text;
+    const sent = attachments.filter((a) => a.uploaded);
+    const ok = await to(text.trim(), readyAttachments).finally(() => {
+      inFlight.current = false;
+      setSending(false);
+    });
+    if (!ok) return;
+    const keys = new Set(sent.map((a) => a.key));
+    for (const a of sent) if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
+    setText((now) => unsentText(now, sentText));
+    setAttachments((prev) => prev.filter((a) => !keys.has(a.key)));
+    inputRef.current?.focus();
+  };
   const submit = () => (onSubmit ? onSubmit() : void send());
   const send = async () => {
-    if (!canSend) return;
-    setSending(true);
-    const snapshot = attachments;
-    const sent = await onSend(text.trim(), readyAttachments);
-    setSending(false);
-    if (sent) {
-      for (const a of snapshot) if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
-      setText("");
-      setAttachments([]);
-      inputRef.current?.focus();
-    }
+    if (canSend) await deliver(onSend);
   };
   const steerNow = async () => {
-    if (!canSteer || !onSteer) return;
-    setSending(true);
-    const snapshot = attachments;
-    const sent = await onSteer(text.trim(), readyAttachments);
-    setSending(false);
-    if (sent) {
-      for (const a of snapshot) if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
-      setText("");
-      setAttachments([]);
-      inputRef.current?.focus();
-    }
+    if (canSteer && onSteer) await deliver(onSteer);
   };
 
   const dragKind = (e: DragEvent): false | "files" | "ref" => {
@@ -276,14 +308,22 @@ export function Composer({
 
   return (
     <div ref={rootRef} data-composer className={cn("relative", disabled && "opacity-60")}>
+      {stopArmed && (
+        <div
+          role="status"
+          className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-2 -translate-x-1/2 whitespace-nowrap rounded-full border border-border bg-popover/95 px-3 py-1 text-popover-foreground text-xs shadow-panel-sm backdrop-blur-md"
+        >
+          再按一次 Esc 停止当前回复
+        </div>
+      )}
       {commandMenu.popup}
       {above}
       {queued && queued.items.length > 0 && (
         <QueuedList
           {...queued}
-          onEdit={(i) => {
-            queued.onEdit(i);
-            inputRef.current!.focus();
+          onEdit={async (i) => {
+            await queued.onEdit(i);
+            inputRef.current?.focus();
           }}
         />
       )}
@@ -411,9 +451,11 @@ export function Composer({
             disabled={disabled}
             rows={1}
             className="field-sizing-content max-h-52 min-h-[calc(2lh)] w-full resize-none bg-transparent text-[15px] leading-[21px] outline-none placeholder:text-placeholder"
+            data-composer-input
           />
         </div>
-        <div className="flex items-center gap-1 px-2 pb-2">
+        {/* The footer's controls name themselves by icon alone as it narrows, the least needed first. */}
+        <div className="@container/composer-footer flex items-center gap-1 px-2 pb-2">
           {canAttach && (
             <>
               <input
@@ -532,7 +574,7 @@ export function Composer({
                 onClick={() => void steerNow()}
               >
                 <ZapIcon className="size-3" />
-                <span>插话</span>
+                <span className="@max-[30rem]/composer-footer:hidden">插话</span>
               </Button>
             </Hint>
           )}
@@ -602,10 +644,12 @@ function QueuedList({
   onSteer,
 }: {
   items: QueuedMessage[];
-  onEdit(i: number): void;
+  onEdit(i: number): Promise<void>;
   onRemove(i: number): void;
   onSteer?(i: number): void;
 }) {
+  // The message being taken back: it is out of the queue, and in the input, once the node answers.
+  const [editing, setEditing] = useState<number>();
   return (
     <ul aria-label="排队的消息" className="mb-2 flex flex-col gap-1">
       {items.map((item, i) => (
@@ -624,8 +668,16 @@ function QueuedList({
               </Button>
             </Hint>
           )}
-          <Button variant="ghost" size="xs" onClick={() => onEdit(i)}>
-            编辑
+          <Button
+            variant="ghost"
+            size="xs"
+            disabled={editing !== undefined}
+            onClick={() => {
+              setEditing(i);
+              void onEdit(i).finally(() => setEditing(undefined));
+            }}
+          >
+            {editing === i ? <Spinner className="size-3" /> : "编辑"}
           </Button>
           <Button variant="ghost" size="icon-xs" aria-label="移出队列" onClick={() => onRemove(i)}>
             <XIcon />
@@ -666,6 +718,8 @@ export function SessionComposer({
   onRemoveAnnotation,
   onClearAnnotations,
   onHeightChange,
+  side,
+  markdown,
 }: {
   nodeId: string;
   session: Session;
@@ -679,6 +733,9 @@ export function SessionComposer({
   onRemoveAnnotation?: (id: string) => void;
   onClearAnnotations?: () => void;
   onHeightChange?: (px: number) => void;
+  side?: SplitSide;
+  /** What a prompt's markdown does with the files, commands and images it names. */
+  markdown?: MarkdownHandlers;
 }) {
   const agents = useNode(nodeId)?.agents ?? [];
   const baseCommands = useCommands(nodeId, session, agent);
@@ -705,8 +762,13 @@ export function SessionComposer({
       })),
     [serverQueue],
   );
-  const [text, setText] = useState("");
-  const [attachments, setAttachments] = useState<DraftAttachment[]>([]);
+  // The draft outlives this view: another session opened in its place leaves it for when this one shows again.
+  const { text, attachments, prompt: promptDraft } = useDraft(scope);
+  const setText = (next: string | ((prev: string) => string)) =>
+    updateDraft(scope, (d) => ({ ...d, text: typeof next === "function" ? next(d.text) : next }));
+  const setAttachments = (next: DraftAttachment[] | ((prev: DraftAttachment[]) => DraftAttachment[])) =>
+    updateDraft(scope, (d) => ({ ...d, attachments: typeof next === "function" ? next(d.attachments) : next }));
+  const setPromptDraft = (f: (d: PromptDraft | undefined) => PromptDraft) => updateDraft(scope, (d) => ({ ...d, prompt: f(d.prompt) }));
   const running = session.state === SessionState.RUNNING;
 
   const update = async (title: string, req: Partial<Omit<UpdateSessionRequest, "name" | "$typeName">>) => {
@@ -729,13 +791,26 @@ export function SessionComposer({
       api.sendMessage({ session: session.name, text: t, attachments: atts.map((a) => a.id), mode: sendMode }),
     )) !== undefined;
 
+  /** Sends the annotations with the text; those added while it is on its way stay for the next message. */
+  const sendWithAnnotations = async (t: string, atts: UploadedAttachment[], sendMode: SendMode) => {
+    const sent = annotations;
+    const ok = await send(formatAnnotationsForPrompt(sent, t), atts, sendMode);
+    if (ok) for (const a of sent) onRemoveAnnotation?.(a.id);
+    return ok;
+  };
+
+  const pending = usePendingPrompts(items);
   const slots = usePromptSlots({
-    item: pendingPrompt(items),
-    pendingCount: pendingPromptCount(items),
+    item: pending.item,
+    nav: pending.nav,
     agentTitle: agent?.title ?? session.agent,
     text,
     setText,
+    held: promptDraft,
+    setHeld: setPromptDraft,
     onAnswer,
+    markdown,
+    side,
   });
 
   return (
@@ -754,9 +829,11 @@ export function SessionComposer({
             items={items}
             earlier={earlierChanges}
             running={running}
-            onOpenDiff={() => {
-              panes.setDiffScope(wsKey(nodeId, session.workspace), "session");
-              panes.open(scope, "diff");
+            onOpenDiff={(path) => {
+              const key = wsKey(nodeId, session.workspace);
+              panes.setDiffScope(key, "session");
+              if (path) panes.showDiffFile(scope, key, path);
+              else panes.open(scope, "diff");
             }}
           />
           <AnnotationDock
@@ -769,18 +846,8 @@ export function SessionComposer({
         </>
       }
       below={<TelemetryBar context={session.context} />}
-      onSend={async (t, atts) => {
-        const outgoing = formatAnnotationsForPrompt(annotations, t);
-        const ok = await send(outgoing, atts, running ? SendMode.QUEUE : SendMode.UNSPECIFIED);
-        if (ok && annotations.length > 0) onClearAnnotations?.();
-        return ok;
-      }}
-      onSteer={async (t, atts) => {
-        const outgoing = formatAnnotationsForPrompt(annotations, t);
-        const ok = await send(outgoing, atts, SendMode.STEER);
-        if (ok && annotations.length > 0) onClearAnnotations?.();
-        return ok;
-      }}
+      onSend={(t, atts) => sendWithAnnotations(t, atts, running ? SendMode.QUEUE : SendMode.UNSPECIFIED)}
+      onSteer={(t, atts) => sendWithAnnotations(t, atts, SendMode.STEER)}
       onStop={() => {
         markInterrupted(scope);
         void attempt("无法中断", () => api.interrupt({ session: session.name }));
@@ -790,22 +857,23 @@ export function SessionComposer({
       onSubmit={slots.onSubmit}
       onHeightChange={onHeightChange}
       menu={{ nodeId, workspace: session.workspace, commands }}
+      side={side}
       queued={{
         items: queuedItems,
-        onEdit: (i) => {
-          const raw = serverQueue[i];
-          const item = queuedItems[i];
-          if (!raw || !item) return;
-          setText(text ? `${item.text}\n${text}` : item.text);
+        // Back into the input only once out of the queue: a message the turn's end took meanwhile was sent and stays sent.
+        onEdit: async (i) => {
+          const raw = serverQueue[i]!;
+          const item = queuedItems[i]!;
+          const res = await attempt("无法取出排队消息", () => api.deleteQueuedMessage({ session: session.name, id: raw.id }));
+          if (!res) return;
+          putSession(nodeId, res.session!);
+          setText((now) => (now ? `${item.text}\n${now}` : item.text));
           if (item.attachments?.length) {
             setAttachments((prev) => [
               ...prev,
               ...item.attachments!.map((a) => ({ key: `restored-${++draftSeq}`, name: a.name, mimeType: a.mimeType, size: a.size, uploaded: a })),
             ]);
           }
-          void attempt("无法取出排队消息", () => api.deleteQueuedMessage({ session: session.name, id: raw.id })).then((res) => {
-            if (res?.session) putSession(nodeId, res.session);
-          });
         },
         onSteer: (i) => {
           const raw = serverQueue[i];
@@ -834,14 +902,15 @@ export function SessionComposer({
             value={choice}
             onChange={setChoice}
             busy={choiceBusy}
+            side={side}
           />
           {agent && (
             <>
-              <ModeMenu agent={agent} value={mode} onChange={setMode} busy={modeBusy} />
+              <ModeMenu agent={agent} value={mode} onChange={setMode} busy={modeBusy} side={side} />
               <PlanToggle agent={agent} value={plan} onChange={setPlan} busy={planBusy} />
             </>
           )}
-          <ContextRing nodeId={nodeId} session={session} items={items} commands={commands} onSend={(t) => void send(t)} className="ms-auto" />
+          <ContextRing nodeId={nodeId} session={session} items={items} commands={commands} onSend={(t) => void send(t)} className="ms-auto" side={side} />
         </>
       }
     />

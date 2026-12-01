@@ -1,5 +1,5 @@
 import { DownloadIcon, FolderOpenIcon, ImageOffIcon, RefreshCwIcon, XIcon, ZoomInIcon, ZoomOutIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Dialog, DialogPopup } from "~/components/ui/dialog";
 import { Spinner } from "~/components/ui/spinner";
@@ -13,6 +13,21 @@ export interface ImageLightboxTarget {
   onOpenInFiles?: () => void;
 }
 
+/** The URL a retry loads: a query string defeats the cache, except on data: and blob: URLs, which have none to take. */
+export function retryUrl(src: string, attempt: number): string {
+  if (attempt === 0 || /^(?:data|blob):/i.test(src)) return src;
+  return `${src}${src.includes("?") ? "&" : "?"}_r=${attempt}`;
+}
+
+/**
+ * The width to draw the image at: zoom is relative to the size it fits the
+ * viewport at (fitWidth), so 50% halves what is on screen and 200% doubles it,
+ * however large the image itself is. At 100% it simply fits.
+ */
+export function zoomedWidth(fitWidth: number, zoom: number): number | undefined {
+  return Math.abs(zoom - 1) < 0.01 ? undefined : Math.round(fitWidth * zoom);
+}
+
 /** Interactive modal image preview with fit/actual-size toggle, zoom controls, download, and error recovery. */
 export function ImageLightbox({
   target,
@@ -24,7 +39,10 @@ export function ImageLightbox({
   const [status, setStatus] = useState<"loading" | "loaded" | "error">("loading");
   const [dims, setDims] = useState<{ w: number; h: number } | null>(null);
   const [zoom, setZoom] = useState<number>(1);
+  // The image's width when it fits, taken as zoom leaves 100%, which zoom scales.
+  const [fitWidth, setFitWidth] = useState(0);
   const [attempt, setAttempt] = useState(0);
+  const img = useRef<HTMLImageElement>(null);
 
   useEffect(() => {
     if (!target) return;
@@ -36,8 +54,13 @@ export function ImageLightbox({
 
   if (!target) return null;
 
-  const imgSrc = attempt === 0 ? target.src : `${target.src}${target.src.includes("?") ? "&" : "?"}_r=${attempt}`;
+  const imgSrc = retryUrl(target.src, attempt);
   const isZoomed = zoom > 1.01;
+  const zoomTo = (next: (z: number) => number) => {
+    if (Math.abs(zoom - 1) < 0.01) setFitWidth(img.current!.clientWidth);
+    setZoom(next);
+  };
+  const width = zoomedWidth(fitWidth, zoom);
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -69,8 +92,8 @@ export function ImageLightbox({
                   type="button"
                   aria-label="缩小"
                   title="缩小"
-                  disabled={zoom <= 0.5}
-                  onClick={() => setZoom((z) => Math.max(0.5, Math.round((z - 0.25) * 100) / 100))}
+                  disabled={zoom <= 0.25}
+                  onClick={() => zoomTo((z) => Math.max(0.25, Math.round((z - 0.25) * 100) / 100))}
                   className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <ZoomOutIcon className="size-3.5" />
@@ -78,7 +101,7 @@ export function ImageLightbox({
                 <button
                   type="button"
                   title="重置缩放"
-                  onClick={() => setZoom((z) => (Math.abs(z - 1) < 0.05 ? 2 : 1))}
+                  onClick={() => zoomTo((z) => (Math.abs(z - 1) < 0.05 ? 2 : 1))}
                   className="inline-flex h-7 min-w-11 cursor-pointer items-center justify-center rounded-md px-1.5 font-mono text-2xs text-muted-foreground tabular-nums transition-colors hover:bg-accent hover:text-foreground"
                 >
                   {Math.round(zoom * 100)}%
@@ -88,7 +111,7 @@ export function ImageLightbox({
                   aria-label="放大"
                   title="放大"
                   disabled={zoom >= 4}
-                  onClick={() => setZoom((z) => Math.min(4, Math.round((z + 0.25) * 100) / 100))}
+                  onClick={() => zoomTo((z) => Math.min(4, Math.round((z + 0.25) * 100) / 100))}
                   className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <ZoomInIcon className="size-3.5" />
@@ -170,7 +193,8 @@ export function ImageLightbox({
             </div>
           ) : (
             <img
-              key={imgSrc}
+              key={attempt}
+              ref={img}
               src={imgSrc}
               alt={target.title}
               onLoad={(e) => {
@@ -179,14 +203,8 @@ export function ImageLightbox({
                 setStatus("loaded");
               }}
               onError={() => setStatus("error")}
-              onClick={() => setZoom((z) => (Math.abs(z - 1) < 0.05 ? 2 : 1))}
-              style={
-                isZoomed && dims
-                  ? { width: `${dims.w * zoom}px`, maxWidth: "none", maxHeight: "none" }
-                  : zoom < 1 && dims
-                    ? { width: `${dims.w * zoom}px`, maxHeight: "76vh" }
-                    : undefined
-              }
+              onClick={() => status === "loaded" && zoomTo((z) => (Math.abs(z - 1) < 0.05 ? 2 : 1))}
+              style={width === undefined ? undefined : { width: `${width}px`, maxWidth: "none", maxHeight: "none" }}
               className={cn(
                 "rounded-md object-contain shadow-md transition-opacity duration-150",
                 status === "loading" ? "opacity-0" : "opacity-100",

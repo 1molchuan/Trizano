@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NodeSchema } from "@molchuan/proto/hub/v1/node";
 import { NodeInfoSchema } from "@molchuan/proto/node/v1/system";
@@ -48,10 +48,30 @@ describe("openInUrl", () => {
     );
   });
 
-  it("opens over ssh in Zed", async () => {
+  it("opens over ssh in Zed, at the line, with the port's colon kept", async () => {
     const { openInUrl } = await load();
     expect(openInUrl("zed", { host: "root@1.2.3.4", path: "/srv/app", directory: true })).toBe("zed://ssh/root@1.2.3.4/srv/app");
-    expect(openInUrl("zed", { host: "devbox", path: "/srv/a.go", line: 3, directory: false })).toBe("zed://ssh/devbox/srv/a.go");
+    expect(openInUrl("zed", { host: "devbox", path: "/srv/a.go", line: 3, directory: false })).toBe("zed://ssh/devbox/srv/a.go:3:1");
+    expect(openInUrl("zed", { host: null, path: "/srv/a.go", line: 9, directory: false })).toBe("zed://file/srv/a.go:9:1");
+    expect(openInUrl("zed", { host: "me@box:2222", path: "/srv", directory: true })).toBe("zed://ssh/me@box:2222/srv");
+    expect(openInUrl("zed", { host: "box:22", path: "/srv", directory: true })).toBe("zed://ssh/box:22/srv");
+  });
+
+  it("opens a Windows path as /C:/… with forward slashes", async () => {
+    const { openInUrl } = await load();
+    expect(openInUrl("vscode", { host: null, path: "C:\\Users\\me\\my app\\a.go", line: 3, directory: false })).toBe(
+      "vscode://file/C:/Users/me/my%20app/a.go:3:1",
+    );
+    expect(openInUrl("cursor", { host: "winbox", path: "D:/src/app", directory: true })).toBe(
+      "cursor://vscode-remote/ssh-remote+winbox/D:/src/app?windowId=_blank",
+    );
+    // A backslash is only a character in a POSIX name.
+    expect(openInUrl("vscode", { host: null, path: "/tmp/a\\b", directory: false })).toBe("vscode://file/tmp/a%5Cb");
+  });
+
+  it("falls back to the first editor for one it does not know", async () => {
+    const { editorOf } = await load();
+    expect(editorOf("gone" as never).id).toBe("vscode");
   });
 
   it("encodes each path segment", async () => {
@@ -87,7 +107,50 @@ describe("editorHost", () => {
   it("reaches the hub's own machine at the page's host, or opens locally on it", async () => {
     const { editorHost } = await load();
     expect(editorHost(node(""))).toBeNull();
+    vi.stubGlobal("location", { hostname: "[::1]" });
+    expect(editorHost(node(""))).toBeNull();
     vi.stubGlobal("location", { hostname: "mac-mini.tailnet.ts.net" });
     expect(editorHost(node(""))).toBe("xc@mac-mini.tailnet.ts.net");
+  });
+
+  it("logs in as ssh's default user on a node that has not reported yet", async () => {
+    const { editorHost } = await load();
+    vi.stubGlobal("location", { hostname: "mac-mini.tailnet.ts.net" });
+    expect(editorHost(create(NodeSchema, { name: "nodes/mac" }))).toBe("mac-mini.tailnet.ts.net");
+  });
+});
+
+describe("openIn", () => {
+  const mac = create(NodeSchema, { name: "nodes/mac", info: create(NodeInfoSchema, { user: "xc" }) });
+
+  async function onDesktop(state: { mode: string; activeId: string; hubs: { id: string; url: string }[] }) {
+    const opened = vi.fn(async (_url: string) => {});
+    vi.doMock("./desktop", () => ({ isDesktop: () => true, getDesktopState: async () => state, desktopOpenExternal: opened }));
+    // The desktop page is its own loopback proxy.
+    vi.stubGlobal("location", { hostname: "127.0.0.1" });
+    const { openIn } = await load();
+    return { openIn, opened };
+  }
+
+  afterEach(() => void vi.doUnmock("./desktop"));
+
+  it("reaches the desktop app's remote hub at its host, not at the loopback proxy", async () => {
+    const { openIn, opened } = await onDesktop({
+      mode: "remote",
+      activeId: "h2",
+      hubs: [
+        { id: "h1", url: "https://other.example" },
+        { id: "h2", url: "https://mac-mini.tailnet.ts.net" },
+      ],
+    });
+    openIn("vscode", mac, "/Users/xc/app", { directory: true });
+    await vi.waitFor(() => expect(opened).toHaveBeenCalled());
+    expect(opened).toHaveBeenCalledWith("vscode://vscode-remote/ssh-remote+xc%40mac-mini.tailnet.ts.net/Users/xc/app?windowId=_blank");
+  });
+
+  it("opens locally for the desktop app's bundled hub", async () => {
+    const { openIn, opened } = await onDesktop({ mode: "standalone", activeId: "", hubs: [] });
+    openIn("vscode", mac, "/Users/xc/app/a.go", { line: 4 });
+    await vi.waitFor(() => expect(opened).toHaveBeenCalledWith("vscode://file/Users/xc/app/a.go:4:1"));
   });
 });

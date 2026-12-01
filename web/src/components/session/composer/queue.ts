@@ -6,6 +6,7 @@ import { useSyncExternalStore } from "react";
 
 import { SessionState } from "@molchuan/proto/node/v1/session";
 
+import { isRecord, readJSON, removeItem, writeJSON } from "~/lib/safeStorage";
 import type { UploadedAttachment } from "~/lib/uploads";
 
 export interface QueuedMessage {
@@ -18,15 +19,17 @@ const listeners = new Set<() => void>();
 
 const storageKey = (scope: string) => `molchuan:queue:${scope}`;
 
-function normalize(raw: unknown): QueuedMessage[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.map((item) => (typeof item === "string" ? { text: item } : (item as QueuedMessage)));
+function normalize(raw: unknown): QueuedMessage[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return raw.flatMap((item) =>
+    typeof item === "string" ? [{ text: item }] : isRecord(item) && typeof item.text === "string" ? [item as unknown as QueuedMessage] : [],
+  );
 }
 
 export function queueOf(scope: string): QueuedMessage[] {
   let items = queues.get(scope);
   if (!items) {
-    items = normalize(JSON.parse(sessionStorage.getItem(storageKey(scope)) ?? "[]"));
+    items = readJSON(storageKey(scope), normalize, "session") ?? [];
     queues.set(scope, items);
   }
   return items;
@@ -34,8 +37,8 @@ export function queueOf(scope: string): QueuedMessage[] {
 
 export function setQueue(scope: string, items: QueuedMessage[]) {
   queues.set(scope, items);
-  if (items.length > 0) sessionStorage.setItem(storageKey(scope), JSON.stringify(items));
-  else sessionStorage.removeItem(storageKey(scope));
+  if (items.length > 0) writeJSON(storageKey(scope), items, "session");
+  else removeItem(storageKey(scope), "session");
   for (const listener of listeners) listener();
 }
 

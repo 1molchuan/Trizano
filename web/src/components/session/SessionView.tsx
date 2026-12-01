@@ -3,27 +3,29 @@
 // header, the panes beside it with their headers level with the chat's, and
 // the work rail that opens them, mirroring the sidebar.
 
-import { Code, ConnectError } from "@connectrpc/connect";
 import { useNavigate } from "@tanstack/react-router";
+import { XIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { PaneArea } from "~/components/panes/PaneArea";
 import { ResizeHandle } from "~/components/panes/ResizeHandle";
 import { WorkRail } from "~/components/panes/WorkRail";
-import { relativePath, resolveNodeMediaUrl } from "~/components/panes/files/files";
 import { ChatHeader } from "~/components/session/ChatHeader";
 import { HandoffDialog } from "~/components/session/HandoffDialog";
+import { MissingView } from "~/components/session/MissingView";
 import { MobileSessionTabs } from "~/components/session/MobileSessionTabs";
 import { SessionComposer } from "~/components/session/composer/Composer";
-import type { AnswerFn } from "~/components/session/composer/PendingPromptPanel";
 import { Timeline } from "~/components/session/timeline/Timeline";
 import { TimelineSearchBar } from "~/components/session/timeline/TimelineSearchBar";
+import { useSessionHandlers } from "~/components/session/useSessionHandlers";
+import { Button } from "~/components/ui/button";
 import { confirm } from "~/components/ui/confirm";
 import { useSidebar } from "~/components/ui/sidebar";
 import { Spinner } from "~/components/ui/spinner";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { useSwipeDrawers } from "~/hooks/useSwipeDrawers";
 import { useWidth } from "~/hooks/useWidth";
+import { diffAnnotationLine } from "~/lib/diff";
 import { useCommand } from "~/lib/keybindings";
 import { openIn, useCanOpenIn } from "~/lib/openIn";
 import { markSeen } from "~/lib/seen";
@@ -31,8 +33,8 @@ import { getSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { annotationsStore, useScopeAnnotations } from "~/state/annotations";
-import { panes, useLayout, wsKey } from "~/state/panes";
-import { splitSession, useSplitSession } from "~/state/split";
+import { panes, useLayout, useTimelineJump, wsKey } from "~/state/panes";
+import { clampRatio, splitSession, useSideFocused, useSplitSession, type SplitSide } from "~/state/split";
 import { sessionIdOf, timelineKey, useAppStore, useNode, useSession, useTimeline } from "~/state/store";
 import { loadTimeline, openTimeline, putSession } from "~/state/sync";
 import { attempt, toast } from "~/state/toast";
@@ -83,24 +85,33 @@ export function SessionView({
   const canSplit = !embedded && (showSplit || (splitHostWidth > 0 ? splitHostWidth >= 900 : desktopWide));
   const workspace = session && node?.workspaces[session.workspace];
   const canOpenIn = useCanOpenIn();
-  const covered = !embedded && layout.maximized !== null;
+  const covered = layout.maximized !== null;
+  // The side of a split this view is; shortcuts and Esc act on the side last clicked or focused into.
+  const side: SplitSide | undefined = embedded ? "secondary" : showSplit ? "primary" : undefined;
+  const focused = useSideFocused(side);
+  const handlers = useSessionHandlers(nodeId, sessionName, scope);
+  // The work rail acts on the side last focused: the split's other side while it shows a session.
+  const railTarget = useSplitSession((s) => (showSplit && s.focused === "secondary" ? s.secondary : null));
+  const railSession = useSession(railTarget?.nodeId ?? nodeId, railTarget?.sessionName ?? sessionName);
+  const primaryBox = useRef<HTMLDivElement>(null);
+  const secondaryBox = useRef<HTMLDivElement>(null);
+  const ratioAt = (offset: number) => clampRatio(splitRatio + offset / splitHostWidth);
 
   // Entering split view parks any open panes cleanly so they do not float over the left composer;
-  // the right work rail keeps them one click away.
+  // the right work rail keeps them one click away. The split's other side starts with its panes away too:
+  // they open within it when its messages open a file, a diff or a terminal.
   const wasSplitRef = useRef(false);
   useEffect(() => {
-    if (!embedded && showSplit && !wasSplitRef.current) {
+    if ((embedded || showSplit) && !wasSplitRef.current) {
       panes.setAway(scope, true);
     }
-    wasSplitRef.current = showSplit;
+    wasSplitRef.current = embedded || showSplit;
   }, [embedded, scope, showSplit]);
 
-  const openLeftDrawer = useCallback(() => setOpenMobile(true), [setOpenMobile]);
-  const openRightDrawer = useCallback(() => panes.reveal(scope), [scope]);
-  const swipePreview = useSwipeDrawers(swipeEl, {
+  useSwipeDrawers(swipeEl, {
     enabled: !covered,
-    onOpenLeft: openLeftDrawer,
-    onOpenRight: openRightDrawer,
+    left: { open: () => setOpenMobile(true), close: () => setOpenMobile(false) },
+    right: { open: () => panes.reveal(scope), close: () => panes.setAway(scope, true) },
   });
 
   useEffect(() => {
@@ -113,40 +124,28 @@ export function SessionView({
     if (rev !== undefined) markSeen(nodeId, sessionName, rev);
   }, [nodeId, sessionName, rev]);
 
-  useCommand("pane.terminal", () => panes.toggle(scope, "terminal"), !embedded);
-  useCommand("pane.files", () => panes.toggle(scope, "files"), !embedded);
-  useCommand("pane.diff", () => panes.toggle(scope, "diff"), !embedded);
-  useCommand("pane.tasks", () => panes.toggle(scope, "tasks"), !embedded);
-  useCommand("pane.sidechat", () => panes.toggle(scope, "sidechat"), !embedded);
-  useCommand("pane.toggleArea", () => panes.toggleArea(scope), !embedded);
-  useCommand("pane.closeAll", () => panes.closeAll(scope), !embedded);
-  useCommand("pane.maximize", () => panes.toggleMaximized(scope), !embedded);
-  useCommand("session.search", () => setSearchOpen((o) => !o), !embedded);
-  useCommand("editor.open", () => openIn(getSetting("editor"), node!.node, workspace!.path, { directory: true }), !embedded && canOpenIn && !!workspace);
+  useCommand("pane.terminal", () => panes.toggle(scope, "terminal"), focused);
+  useCommand("pane.files", () => panes.toggle(scope, "files"), focused);
+  useCommand("pane.diff", () => panes.toggle(scope, "diff"), focused);
+  useCommand("pane.tasks", () => panes.toggle(scope, "tasks"), focused);
+  useCommand("pane.sidechat", () => panes.toggle(scope, "sidechat"), focused);
+  useCommand("pane.toggleArea", () => panes.toggleArea(scope), focused);
+  useCommand("pane.closeAll", () => panes.closeAll(scope), focused);
+  useCommand("pane.maximize", () => panes.toggleMaximized(scope), focused);
+  useCommand("session.search", () => setSearchOpen((o) => !o), focused);
+  useCommand(
+    "editor.open",
+    () => openIn(getSetting("editor"), node!.node, session!.worktreePath || workspace!.path, { directory: true }),
+    focused && canOpenIn && !!workspace,
+  );
 
-  const onAnswer: AnswerFn = useCallback(
-    async (item, option, answers, text) => {
-      try {
-        await nodeApi(nodeId).sessions.answerPrompt({
-          session: sessionName,
-          item: item.id,
-          option,
-          answers: answers?.map((answer) => ({ answer })),
-          text,
-        });
-        return true;
-      } catch (err) {
-        const ce = ConnectError.from(err);
-        if (ce.code === Code.FailedPrecondition || ce.code === Code.NotFound) {
-          void loadTimeline(nodeId, sessionName);
-          toast("该请求已处理", ce.rawMessage, { tone: "info", duration: 2500 });
-          return true;
-        }
-        toast("无法回应", ce.rawMessage, { tone: "error" });
-        return false;
-      }
+  /** A session made from this one shows where this one does: in the main view, or on the split's side. */
+  const showMade = useCallback(
+    (madeNode: string, madeSession: string) => {
+      if (embedded) splitSession.open(madeNode, madeSession);
+      else void navigate({ to: "/s/$node/$session", params: { node: madeNode, session: sessionIdOf(madeSession) } });
     },
-    [nodeId, sessionName],
+    [embedded, navigate],
   );
 
   const openHandoff = useCallback((cutoffTurn = 0, agentId?: string) => {
@@ -164,12 +163,9 @@ export function SessionView({
         tone: "success",
         duration: 2500,
       });
-      void navigate({
-        to: "/s/$node/$session",
-        params: { node: nodeId, session: sessionIdOf(res.session.name) },
-      });
+      showMade(nodeId, res.session.name);
     },
-    [nodeId, sessionName, navigate],
+    [nodeId, sessionName, showMade],
   );
 
   const handleRewind = useCallback(
@@ -195,32 +191,6 @@ export function SessionView({
     [nodeId, sessionName],
   );
 
-  const handleOpenFile = useCallback(
-    (path: string, line?: number) => {
-      if (!session || !workspace) return;
-      const rel = relativePath(workspace, path);
-      if (rel === null) {
-        toast("该文件不在当前工作区内", path, { duration: 3000 });
-        return;
-      }
-      panes.openFile(scope, wsKey(nodeId, session.workspace), rel, line);
-    },
-    [nodeId, scope, session, workspace],
-  );
-
-  const resolveMediaUrl = useCallback(
-    (path: string, opts?: { download?: boolean }) => resolveNodeMediaUrl(nodeId, workspace, path, opts),
-    [nodeId, workspace],
-  );
-
-  const handleRunCommand = useCallback(
-    (command: string) => {
-      if (!session) return;
-      panes.runTerminalCommand(scope, wsKey(nodeId, session.workspace), command);
-    },
-    [nodeId, scope, session],
-  );
-
   const addAnnotation = useCallback(
     (itemId: string, quote: string, note: string) => {
       annotationsStore.add(scope, itemId, quote, note);
@@ -228,20 +198,49 @@ export function SessionView({
     [scope],
   );
 
-  const jumpToAnnotation = useCallback((itemId: string) => {
-    setScrollTarget({ itemId, nonce: Date.now() });
-  }, []);
+  // A note on a line of the diff pane leads there; any other to its message.
+  const sessionWorkspace = session?.workspace;
+  const jumpToAnnotation = useCallback(
+    (itemId: string) => {
+      const line = diffAnnotationLine(itemId);
+      if (line && sessionWorkspace) panes.showDiffLine(scope, wsKey(nodeId, sessionWorkspace), line.path, line.line);
+      else setScrollTarget({ itemId, nonce: Date.now() });
+    },
+    [scope, nodeId, sessionWorkspace],
+  );
+
+  // A pane (a task's "在时间线中查看") asks for an item through the store; the timeline unfolds what holds it.
+  const paneJump = useTimelineJump((s) => s[scope]);
+  useEffect(() => {
+    if (!paneJump) return;
+    setScrollTarget({ itemId: paneJump.itemId, nonce: Date.now() });
+    panes.consumeTimelineJump(scope);
+  }, [paneJump, scope]);
 
   if (!node || !session || !workspace) {
+    if (!embedded) return <MissingView loading={!live} message="找不到这个会话" />;
+    const missing = <div className="flex flex-1 items-center justify-center text-muted-foreground text-sm">{live ? "找不到这个会话" : <Spinner />}</div>;
+    // The split's side keeps a way out: the session it showed may have been deleted, or its machine removed.
     return (
-      <div className="flex flex-1 items-center justify-center text-muted-foreground text-sm">{live ? "找不到这个会话" : <Spinner />}</div>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="glass-header flex h-(--workspace-topbar-height) shrink-0 items-center justify-end border-divider border-b px-3">
+          <Button variant="ghost" size="icon-xs" aria-label="关闭分屏" onClick={() => (onCloseSplit ?? splitSession.close)()}>
+            <XIcon className="size-3.5" />
+          </Button>
+        </header>
+        {missing}
+      </div>
     );
   }
 
   const agent = node.agents.find((a) => a.id === session.agent);
 
   const primaryView = (
-    <div className="relative flex min-h-0 min-w-0 flex-1 bg-background">
+    <div
+      className={cn("relative flex min-h-0 min-w-0 flex-1 bg-background", side && focused && "shadow-[inset_0_2px_0_var(--color-primary)]")}
+      onPointerDownCapture={side && (() => splitSession.focus(side))}
+      onFocusCapture={side && (() => splitSession.focus(side))}
+    >
       {/* The chat and the panes beside it: a maximized pane covers both, up to the work rail. */}
       <div ref={setMain} className="relative flex min-h-0 min-w-0 flex-1">
         {/* Under a maximized pane the chat keeps its place and scroll, out of sight and reach. */}
@@ -266,34 +265,20 @@ export function SessionView({
               onClose={() => setSearchOpen(false)}
               onSelectMatch={(itemId) => setScrollTarget({ itemId, nonce: Date.now() })}
             />
-            {!embedded && swipePreview && (
-              <div
-                aria-hidden
-                className={cn(
-                  "pointer-events-none fixed top-1/2 z-40 -translate-y-1/2 rounded-full bg-foreground/15 backdrop-blur-md transition-transform md:hidden",
-                  swipePreview.side === "left" ? "left-1.5" : "right-1.5",
-                )}
-                style={{
-                  width: `${4 + swipePreview.progress * 6}px`,
-                  height: `${36 + swipePreview.progress * 52}px`,
-                  opacity: 0.35 + swipePreview.progress * 0.65,
-                }}
-              />
-            )}
             <Timeline
               nodeId={nodeId}
               session={session}
               agent={agent}
               items={timeline?.items}
               earlier={earlier}
-              onLoadEarlier={() => void attempt("无法加载更早的对话", () => loadTimeline(nodeId, sessionName, true))}
-              onAnswer={onAnswer}
+              onLoadEarlier={() => attempt("无法加载更早的对话", () => loadTimeline(nodeId, sessionName, true))}
+              onAnswer={handlers.onAnswer}
               onHandoff={(cutoffTurn = 0) => openHandoff(cutoffTurn)}
               onFork={(cutoffTurn) => void handleFork(cutoffTurn)}
               onRewind={(toTurn) => void handleRewind(toTurn)}
-              onOpenFile={handleOpenFile}
-              onRunCommand={handleRunCommand}
-              resolveMediaUrl={resolveMediaUrl}
+              onOpenFile={handlers.onOpenFile}
+              onRunCommand={handlers.onRunCommand}
+              resolveMediaUrl={handlers.resolveMediaUrl}
               highlightedItemId={highlightedItemId}
               scrollTarget={scrollTarget}
               onAddAnnotation={addAnnotation}
@@ -307,7 +292,8 @@ export function SessionView({
                   session={session}
                   agent={agent}
                   items={timeline?.items}
-                  onAnswer={onAnswer}
+                  onAnswer={handlers.onAnswer}
+                  markdown={handlers}
                   onHandoffAgent={(agentId) => openHandoff(0, agentId)}
                   annotations={annotations}
                   onJumpAnnotation={jumpToAnnotation}
@@ -315,14 +301,13 @@ export function SessionView({
                   onRemoveAnnotation={(id) => annotationsStore.remove(scope, id)}
                   onClearAnnotations={() => annotationsStore.clear(scope)}
                   onHeightChange={setComposerHeight}
+                  side={side}
                 />
               </div>
             </div>
           </div>
         </div>
-        {!embedded && mainWidth > 0 && (
-          <PaneArea scope={scope} nodeId={nodeId} session={session} workspace={workspace} agent={agent} width={mainWidth} />
-        )}
+        {mainWidth > 0 && <PaneArea scope={scope} nodeId={nodeId} session={session} workspace={workspace} agent={agent} width={mainWidth} />}
       </div>
       <HandoffDialog
         open={handoff.open}
@@ -331,6 +316,7 @@ export function SessionView({
         session={session}
         cutoffTurn={handoff.cutoffTurn}
         initialAgentId={handoff.agentId}
+        onCreated={showMade}
       />
     </div>
   );
@@ -340,19 +326,23 @@ export function SessionView({
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       <div ref={setSplitHost} className="flex min-h-0 min-w-0 flex-1">
-        <div className="flex min-h-0 min-w-0" style={showSplit ? { flexBasis: `${splitRatio * 100}%` } : { flex: 1 }}>
+        <div ref={primaryBox} className="flex min-h-0 min-w-0" style={showSplit ? { flexBasis: `${splitRatio * 100}%` } : { flex: 1 }}>
           {primaryView}
         </div>
         {showSplit && secondary && (
           <>
+            {/* The sides follow the drag in the DOM; the split keeps the ratio once, when it ends. */}
             <ResizeHandle
               orientation="vertical"
               label="调整分屏比例"
-              onDrag={(dx) => {
-                if (splitHostWidth > 0) splitSession.setRatio(splitRatio + dx / splitHostWidth);
+              onDrag={(offset) => {
+                const ratio = ratioAt(offset);
+                primaryBox.current!.style.flexBasis = `${ratio * 100}%`;
+                secondaryBox.current!.style.flexBasis = `${(1 - ratio) * 100}%`;
               }}
+              onCommit={(offset) => splitSession.setRatio(ratioAt(offset))}
             />
-            <div className="flex min-h-0 min-w-0 border-divider border-l" style={{ flexBasis: `${(1 - splitRatio) * 100}%` }}>
+            <div ref={secondaryBox} className="flex min-h-0 min-w-0 border-divider border-l" style={{ flexBasis: `${(1 - splitRatio) * 100}%` }}>
               <SessionView
                 key={`${secondary.nodeId}/${secondary.sessionName}`}
                 nodeId={secondary.nodeId}
@@ -364,7 +354,11 @@ export function SessionView({
           </>
         )}
       </div>
-      <WorkRail scope={scope} nodeId={nodeId} session={session} />
+      {railTarget && railSession ? (
+        <WorkRail scope={timelineKey(railTarget.nodeId, railTarget.sessionName)} nodeId={railTarget.nodeId} session={railSession} />
+      ) : (
+        <WorkRail scope={scope} nodeId={nodeId} session={session} />
+      )}
     </div>
   );
 }

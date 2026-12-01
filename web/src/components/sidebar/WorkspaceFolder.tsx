@@ -23,7 +23,7 @@ import { nodeApi } from "~/rpc/client";
 import { useAppStore, useNode } from "~/state/store";
 import { attempt } from "~/state/toast";
 
-import { MAX_TREE_DEPTH, SHOWN, sessionKey, subtreeStats, type DelegationIndex, type Placed } from "./model";
+import { SHOWN, sessionKey, subtreeStats, type DelegationIndex, type Placed } from "./model";
 import { SessionRow, TerminalRow } from "./SessionRow";
 import { folderKey, sidebarView, useSidebarView } from "./view";
 
@@ -90,14 +90,14 @@ export function WorkspaceFolder(props: {
               searching={searching}
             />
           ))}
-          {shown.length < sessions.length && (
+          {!searching && sessions.length > SHOWN && (
             <li className="list-none">
               <button
                 type="button"
-                onClick={() => sidebarView.showMore(key)}
+                onClick={() => sidebarView.setMore(key, !all)}
                 className="flex h-7 w-full items-center rounded-md ps-9 text-sidebar-muted-foreground text-xs hover:bg-sidebar-accent hover:text-sidebar-foreground"
               >
-                显示更多（{sessions.length - shown.length}）
+                {all ? "收起" : `显示更多（${sessions.length - shown.length}）`}
               </button>
             </li>
           )}
@@ -107,7 +107,7 @@ export function WorkspaceFolder(props: {
   );
 }
 
-/** Renders a session and any delegated children recursively up to MAX_TREE_DEPTH. */
+/** Renders a session and its delegated children recursively, however deep; the rows' indent stops at MAX_TREE_DEPTH. */
 export function SessionTreeBranch({
   placed,
   parentNodeId,
@@ -131,8 +131,8 @@ export function SessionTreeBranch({
   const expanded = useSidebarView((s) => s.expandedParents[key]);
   const treeStyle = useSidebarView((s) => s.treeStyle);
   const nodes = useAppStore((s) => s.nodes);
-  const kids = searching || depth >= MAX_TREE_DEPTH ? [] : (delegation.childrenByParent.get(key) ?? []);
-  const stats = kids.length > 0 ? subtreeStats(key, delegation, depth) : undefined;
+  const kids = searching ? [] : (delegation.childrenByParent.get(key) ?? []);
+  const stats = kids.length > 0 ? subtreeStats(key, delegation) : undefined;
   const open = expanded ?? (stats !== undefined && (stats.running > 0 || stats.waiting > 0));
   const remoteTitle = depth > 0 && placed.nodeId !== parentNodeId ? (nodes[placed.nodeId]?.node.title ?? placed.nodeId) : undefined;
   const childAncestorsLast = depth > 0 ? [...ancestorsLast, isLastChild] : ancestorsLast;

@@ -8,7 +8,21 @@ import { WorkspaceSchema } from "@molchuan/proto/node/v1/workspace";
 
 import type { NodeData } from "~/state/store";
 
-import { activitySessions, allSessions, buildDelegationIndex, byWorkspace, shelves, sidebarOrder, subtreeStats } from "./model";
+import { NodeState } from "@molchuan/proto/hub/v1/node";
+import { TerminalSchema } from "@molchuan/proto/node/v1/terminal";
+
+import {
+  MAX_TREE_DEPTH,
+  activitySessions,
+  allSessions,
+  buildDelegationIndex,
+  byWorkspace,
+  nodeFolderLists,
+  shelves,
+  sidebarOrder,
+  splitCandidates,
+  subtreeStats,
+} from "./model";
 
 function session(id: string, workspace: string, updated: number, more: MessageInitShape<typeof SessionSchema> = {}): Session {
   return create(SessionSchema, {
@@ -124,8 +138,61 @@ describe("sidebar model", () => {
     ).toEqual(["parent", "child"]);
   });
 
-  it("ranks activity sessions by waiting > running > unread", () => {
+  it("ranks activity sessions by waiting > running > unread, keeping parent-managed waiting below top-level waiting", () => {
     const act = activitySessions(nodes, order, "", (_n, s) => s.name === "sessions/new");
     expect(ids(act)).toEqual(["ask", "wait", "busy", "new"]);
+
+    const delegatedNodes = {
+      a: node("a", ["workspaces/w1"], [
+        session("parent", "workspaces/w1", 10, { state: SessionState.RUNNING }),
+        session("childWait", "workspaces/w1", 20, {
+          attention: true,
+          parent: { nodeId: "a", session: "sessions/parent", hopCount: 0 },
+        }),
+        session("topWait", "workspaces/w1", 5, { attention: true }),
+      ]),
+    };
+    expect(ids(activitySessions(delegatedNodes, ["a"], ""))).toEqual(["topWait", "childWait", "parent"]);
+  });
+
+  it("keeps delegated descendants deeper than the indent cap, in the walk and in the counts", () => {
+    const chain = Array.from({ length: MAX_TREE_DEPTH + 3 }, (_, i) =>
+      session(`d${i}`, "workspaces/w1", 50 - i, {
+        state: i === MAX_TREE_DEPTH + 2 ? SessionState.RUNNING : SessionState.IDLE,
+        ...(i > 0 ? { parent: { nodeId: "mac", session: `sessions/d${i - 1}`, hopCount: 0 } } : {}),
+      }),
+    );
+    const deep = { mac: node("mac", ["workspaces/w1"], chain) };
+    const index = buildDelegationIndex(deep, ["mac"], "activity");
+    // The running leaf at depth 5 opens every parent above it and counts towards the root.
+    expect(subtreeStats("mac/sessions/d0", index)).toEqual({ total: MAX_TREE_DEPTH + 2, running: 1, waiting: 0 });
+    expect(ids(sidebarOrder(deep, ["mac"], "activity", false, view))).toEqual(chain.map((s) => s.title));
+  });
+
+  it("lists a machine's matches only, and nothing for a machine without any", () => {
+    const withTerminal: NodeData = {
+      ...nodes.a,
+      terminals: { "terminals/t": create(TerminalSchema, { name: "terminals/t", title: "claude shell", agent: "claude", workspace: "workspaces/w2" }) },
+    };
+    const none = new Set<string>();
+    expect(nodeFolderLists("a", withTerminal, "activity", "", none).shown.map((w) => w.name)).toEqual(["workspaces/w1", "workspaces/w2"]);
+    const found = nodeFolderLists("a", withTerminal, "activity", "shell", none);
+    expect(found.shown.map((w) => w.name)).toEqual(["workspaces/w2"]);
+    expect(found.sessions.size).toBe(0);
+    expect(nodeFolderLists("a", withTerminal, "activity", "OLD", none).sessions.get("workspaces/w1")!.map((s) => s.name)).toEqual(["sessions/old"]);
+    expect(nodeFolderLists("b", nodes.b, "activity", "shell", none).shown).toEqual([]);
+    const offline = { ...nodes.b, node: create(NodeSchema, { name: "nodes/off", state: NodeState.OFFLINE }), workspaces: {}, sessions: {} };
+    expect(nodeFolderLists("off", offline, "activity", "wait", none).shown).toEqual([]);
+  });
+
+  it("offers every other listed session for a split, most recently active first", () => {
+    const many = {
+      c: node("c", ["workspaces/w"], Array.from({ length: 20 }, (_, i) => session(`s${i}`, "workspaces/w", i))),
+      d: node("d", ["workspaces/w"], [session("remote", "workspaces/w", 30), session("hidden", "workspaces/w", 40, archived)]),
+    };
+    const offered = splitCandidates(many, ["c", "d"], "c", "sessions/s19");
+    expect(offered).toHaveLength(20);
+    expect(ids(offered).slice(0, 3)).toEqual(["remote", "s18", "s17"]);
+    expect(offered.at(-1)!.session.title).toBe("s0");
   });
 });

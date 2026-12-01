@@ -1,9 +1,22 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-type Keys = Partial<Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "isComposing">>;
+type Keys = Partial<Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "isComposing" | "keyCode">> & {
+  altGraph?: boolean;
+};
 
-const key = (k: Keys) =>
-  ({ ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, isComposing: false, code: "", preventDefault: vi.fn(), stopPropagation: vi.fn(), ...k }) as unknown as KeyboardEvent;
+const key = ({ altGraph = false, ...k }: Keys) =>
+  ({
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    shiftKey: false,
+    isComposing: false,
+    code: "",
+    getModifierState: (m: string) => m === "AltGraph" && altGraph,
+    preventDefault: vi.fn(),
+    stopPropagation: vi.fn(),
+    ...k,
+  }) as unknown as KeyboardEvent;
 
 /** The module as it loads on a Mac or elsewhere. */
 async function on(platform: "mac" | "windows") {
@@ -40,6 +53,29 @@ describe("matches", () => {
     expect(win.matches(key({ key: "~", code: "Backquote", ctrlKey: true, shiftKey: true }), "ctrl+shift+`")).toBe(true);
   });
 
+  it("lets AltGr type its characters outside a Mac", async () => {
+    const win = await on("windows");
+    // German AltGr+8 types "[", and Windows reports it as Ctrl+Alt.
+    expect(win.matches(key({ key: "[", code: "Digit8", ctrlKey: true, altKey: true, altGraph: true }), "mod+alt+[")).toBe(false);
+    expect(win.matches(key({ key: "€", code: "KeyE", ctrlKey: true, altKey: true, altGraph: true }), "mod+alt+e")).toBe(false);
+    expect(win.matches(key({ key: "e", code: "KeyE", ctrlKey: true, altKey: true }), "mod+alt+e")).toBe(true);
+    // Firefox on a Mac may call Option AltGraph; it stays a shortcut modifier there.
+    const mac = await on("mac");
+    expect(mac.matches(key({ key: "´", code: "KeyE", metaKey: true, altKey: true, altGraph: true }), "mod+alt+e")).toBe(true);
+  });
+
+  it("follows the layout's letters and falls back to the physical key only where e.key cannot tell", async () => {
+    const mac = await on("mac");
+    // Dvorak types x on QWERTY's B: ⌘X is cut, not the sidebar.
+    expect(mac.matches(key({ key: "x", code: "KeyB", metaKey: true }), "mod+b")).toBe(false);
+    expect(mac.matches(key({ key: "b", code: "KeyN", metaKey: true }), "mod+b")).toBe(true);
+    // A Cyrillic layout types no ASCII there, so the physical key decides.
+    const win = await on("windows");
+    expect(win.matches(key({ key: "л", code: "KeyK", ctrlKey: true }), "mod+k")).toBe(true);
+    // A dead key names no character either.
+    expect(win.matches(key({ key: "Dead", code: "Backquote", ctrlKey: true }), "ctrl+`")).toBe(true);
+  });
+
   it("matches the backslash shortcut for toggling the work area", async () => {
     const mac = await on("mac");
     expect(mac.matches(key({ key: "\\", code: "Backslash", metaKey: true }), "mod+\\")).toBe(true);
@@ -60,18 +96,59 @@ describe("keysLabel", () => {
 });
 
 describe("onKeydown", () => {
-  /** The document with focus inside a terminal or not. */
-  const focus = (terminal: boolean) =>
-    vi.stubGlobal("document", { activeElement: { closest: (sel: string) => (terminal && sel === "[data-terminal]" ? {} : null) } });
+  /** The document with focus inside a terminal or not, under a modal dialog or not. */
+  const focus = (terminal: boolean, modal = false) =>
+    vi.stubGlobal("document", {
+      activeElement: { closest: (sel: string) => (terminal && sel === "[data-terminal]" ? {} : null) },
+      querySelectorAll: () => (modal ? [{ contains: () => false }] : []),
+    });
 
-  async function setup() {
+  async function setup(platform: "mac" | "windows" = "windows") {
     vi.stubGlobal("window", { addEventListener: vi.fn(), removeEventListener: vi.fn() });
-    const kb = await on("windows");
+    const kb = await on(platform);
     const palette = vi.fn();
     const pane = vi.fn();
     const release = [kb.register("palette.toggle", palette), kb.register("pane.terminal", pane)];
     return { kb, palette, pane, release };
   }
+
+  it("leaves the keys to a modal dialog over the page, without the browser's own action on them", async () => {
+    const { kb, palette, pane } = await setup();
+    focus(false, true);
+    const e = key({ key: "k", code: "KeyK", ctrlKey: true });
+    kb.onKeydown(e);
+    kb.onKeydown(key({ key: "`", code: "Backquote", ctrlKey: true }));
+    expect(palette).not.toHaveBeenCalled();
+    expect(pane).not.toHaveBeenCalled();
+    // Ctrl+K would focus the browser's search bar; the dialog still gets the key.
+    expect(e.preventDefault).toHaveBeenCalled();
+    expect(e.stopPropagation).not.toHaveBeenCalled();
+  });
+
+  it("leaves Ctrl+\\ and Ctrl+/ to the shell outside a Mac, and keeps ⌘\\ on one", async () => {
+    const win = await setup();
+    const area = vi.fn();
+    const shortcuts = vi.fn();
+    win.kb.register("pane.toggleArea", area);
+    win.kb.register("shortcuts.show", shortcuts);
+    focus(true);
+    const quit = key({ key: "\\", code: "Backslash", ctrlKey: true });
+    win.kb.onKeydown(quit);
+    win.kb.onKeydown(key({ key: "/", code: "Slash", ctrlKey: true }));
+    expect(area).not.toHaveBeenCalled();
+    expect(shortcuts).not.toHaveBeenCalled();
+    expect(quit.preventDefault).not.toHaveBeenCalled();
+    // Ctrl+` still toggles the terminal pane from inside it.
+    win.kb.onKeydown(key({ key: "`", code: "Backquote", ctrlKey: true }));
+    expect(win.pane).toHaveBeenCalledOnce();
+
+    const mac = await setup("mac");
+    const macArea = vi.fn();
+    mac.kb.register("pane.toggleArea", macArea);
+    focus(true);
+    mac.kb.onKeydown(key({ key: "\\", code: "Backslash", metaKey: true }));
+    expect(macArea).toHaveBeenCalledOnce();
+  });
 
   it("runs a terminal-excluded shortcut only outside the terminal", async () => {
     const { kb, palette } = await setup();
@@ -98,6 +175,8 @@ describe("onKeydown", () => {
     const later = vi.fn();
     const release = kb.register("palette.toggle", later);
     kb.onKeydown(key({ key: "k", code: "KeyK", ctrlKey: true, isComposing: true }));
+    // WKWebView ends a composition with a keydown that says so only by its keyCode.
+    kb.onKeydown(key({ key: "k", code: "KeyK", ctrlKey: true, keyCode: 229 }));
     kb.onKeydown(key({ key: "k", code: "KeyK", ctrlKey: true }));
     expect(later).toHaveBeenCalledOnce();
     release();

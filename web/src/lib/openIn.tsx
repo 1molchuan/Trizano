@@ -11,10 +11,11 @@ import type { ComponentType } from "react";
 import type { Node } from "@molchuan/proto/hub/v1/node";
 
 import { useMediaQuery } from "~/hooks/useMediaQuery";
-import { desktopOpenExternal, isDesktop } from "~/lib/desktop";
+import { desktopOpenExternal, getDesktopState, isDesktop } from "~/lib/desktop";
 import { getSetting, type EditorId } from "~/lib/settings";
 import { cn } from "~/lib/utils";
 import { nodeIdOf } from "~/state/store";
+import { attempt } from "~/state/toast";
 
 type Icon = ComponentType<{ className?: string }>;
 
@@ -59,8 +60,9 @@ export const EDITORS: { id: EditorId; title: string; scheme: string; icon: Icon 
   { id: "zed", title: "Zed", scheme: "zed", icon: ZedIcon },
 ];
 
+/** The editor by id; one this build no longer has falls back to the first. */
 export function editorOf(id: EditorId) {
-  return EDITORS.find((e) => e.id === id)!;
+  return EDITORS.find((e) => e.id === id) ?? EDITORS[0]!;
 }
 
 /** host null: the browser runs on the machine itself. */
@@ -71,8 +73,14 @@ export interface OpenTarget {
   directory: boolean;
 }
 
+/** The path as a URL path, each segment encoded; a Windows path goes as "/C:/…" with the drive's colon kept. */
 function encodedPath(path: string): string {
-  return path.split("/").map(encodeURIComponent).join("/");
+  const windows = /^[A-Za-z]:[\\/]/.test(path);
+  const slashed = windows ? `/${path.replace(/\\/g, "/")}` : path;
+  return slashed
+    .split("/")
+    .map((segment, i) => (windows && i === 1 ? segment : encodeURIComponent(segment)))
+    .join("/");
 }
 
 /** "user@host" or "host" as Remote-SSH's authority; it splits on "+", so a destination holding one goes as hex JSON. */
@@ -83,15 +91,20 @@ function remoteSshDestination(host: string): string {
   return Array.from(new TextEncoder().encode(JSON.stringify(target)), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/** "user@host:port" as Zed's ssh authority: user and host encoded, the "@" and the port's ":" kept. */
+function zedDestination(host: string): string {
+  const at = host.lastIndexOf("@");
+  const user = at === -1 ? "" : `${encodeURIComponent(host.slice(0, at))}@`;
+  const port = /^([^:]*):(\d+)$/.exec(host.slice(at + 1));
+  return user + (port ? `${encodeURIComponent(port[1]!)}:${port[2]}` : encodeURIComponent(host.slice(at + 1)));
+}
+
 export function openInUrl(editor: EditorId, t: OpenTarget): string {
   const path = encodedPath(t.path);
   if (editor === "zed") {
-    if (t.host === null) return `zed://file${path}`;
-    const at = t.host.lastIndexOf("@");
-    // Zed reads the destination as ssh userinfo, so the "@" stays literal.
-    const dest =
-      at === -1 ? encodeURIComponent(t.host) : `${encodeURIComponent(t.host.slice(0, at))}@${encodeURIComponent(t.host.slice(at + 1))}`;
-    return `zed://ssh/${dest}${path}`;
+    const position = t.line ? `:${t.line}:1` : "";
+    if (t.host === null) return `zed://file${path}${position}`;
+    return `zed://ssh/${zedDestination(t.host)}${path}${position}`;
   }
   const { scheme } = editorOf(editor);
   if (t.host === null) return `${scheme}://file${path}${t.line ? `:${t.line}:1` : ""}`;
@@ -101,27 +114,43 @@ export function openInUrl(editor: EditorId, t: OpenTarget): string {
   return `${scheme}://vscode-remote/ssh-remote+${encodeURIComponent(remoteSshDestination(t.host))}${path}${position}`;
 }
 
-const LOOPBACK = new Set(["localhost", "127.0.0.1"]);
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-/** Where this device reaches the node over ssh: its setting, else `defaultEditorHost`. */
-export function editorHost(node: Node): string | null {
-  return getSetting("editorHosts")[nodeIdOf(node.name)] || defaultEditorHost(node);
+/**
+ * Where this device reaches the node over ssh: its setting, else `defaultEditorHost`.
+ * hubHost is the host this device reaches the hub at, the page's by default.
+ */
+export function editorHost(node: Node, hubHost = location.hostname): string | null {
+  return getSetting("editorHosts")[nodeIdOf(node.name)] || defaultEditorHost(node, hubHost);
 }
 
-/** The hub's ssh destination, or the page's host for the hub's own machine; null when that is this device. */
-export function defaultEditorHost(node: Node): string | null {
+/** The hub's ssh destination, or the hub's own host for the hub's own machine; null when that is this device. */
+export function defaultEditorHost(node: Node, hubHost = location.hostname): string | null {
   if (node.sshHost) return node.sshHost;
-  return LOOPBACK.has(location.hostname) ? null : `${node.info!.user}@${location.hostname}`;
+  if (LOOPBACK.has(hubHost)) return null;
+  // A node that has not reported yet has no user to log in as; ssh then picks its default one.
+  return node.info ? `${node.info.user}@${hubHost}` : hubHost;
+}
+
+/**
+ * The desktop app's page is its own loopback proxy, so the hub's host is the remote hub's,
+ * or this machine for the bundled hub.
+ */
+async function desktopHubHost(): Promise<string> {
+  const state = await getDesktopState();
+  if (state.mode !== "remote") return "localhost";
+  return new URL(state.hubs.find((h) => h.id === state.activeId)!.url).hostname;
 }
 
 export function openIn(editor: EditorId, node: Node, absPath: string, opts: { line?: number; directory?: boolean } = {}) {
-  const url = openInUrl(editor, { host: editorHost(node), path: absPath, line: opts.line, directory: opts.directory ?? false });
+  const url = (hubHost?: string) =>
+    openInUrl(editor, { host: editorHost(node, hubHost), path: absPath, line: opts.line, directory: opts.directory ?? false });
   if (isDesktop()) {
-    void desktopOpenExternal(url);
+    void attempt(`无法在 ${editorOf(editor).title} 中打开`, async () => desktopOpenExternal(url(await desktopHubHost())));
     return;
   }
   const a = document.createElement("a");
-  a.href = url;
+  a.href = url();
   a.click();
 }
 

@@ -26,25 +26,27 @@ function tildePath(path: string, home: string | undefined): string {
   return home && (path === home || path.startsWith(`${home}/`)) ? `~${path.slice(home.length)}` : path;
 }
 
-export function OpenInButton({ nodeId, node, workspace, scope }: { nodeId: string; node: NodeData; workspace: Workspace; scope: string }) {
+/** root is the directory the session works in: its worktree when it has one, else the workspace's. */
+export function OpenInButton({ nodeId, node, workspace, scope, root }: { nodeId: string; node: NodeData; workspace: Workspace; scope: string; root: string }) {
   const editor = editorOf(useSetting("editor"));
   const [scripts, setScripts] = useState<"edit" | "add">();
   if (!useCanOpenIn()) return null;
-  const open = (id = editor.id) => openIn(id, node.node, workspace.path, { directory: true });
+  const open = (id = editor.id) => openIn(id, node.node, root, { directory: true });
+  const place = root === workspace.path ? "工作区" : "Worktree";
 
   return (
     <div className="group/open hidden h-7 items-center rounded-lg border border-border/80 sm:flex">
       <Hint
         label={
           <span className="flex items-center gap-2">
-            在 {editor.title} 中打开工作区 <Kbd keys={BINDINGS.find((b) => b.command === "editor.open")!.keys} />
+            在 {editor.title} 中打开{place} <Kbd keys={BINDINGS.find((b) => b.command === "editor.open")!.keys} />
           </span>
         }
         side="bottom"
       >
         <button
           type="button"
-          aria-label={`在 ${editor.title} 中打开工作区`}
+          aria-label={`在 ${editor.title} 中打开${place}`}
           onClick={() => open()}
           className="flex h-full w-7 cursor-pointer items-center justify-center rounded-s-lg outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
         >
@@ -64,15 +66,15 @@ export function OpenInButton({ nodeId, node, workspace, scope }: { nodeId: strin
             <MonitorIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
             <div className="min-w-0 flex-1">
               <div className="truncate font-medium text-sm">{node.node.title}</div>
-              <div className="truncate text-muted-foreground text-xs" title={workspace.path}>
-                {tildePath(workspace.path, node.node.info?.homeDir)}
+              <div className="truncate text-muted-foreground text-xs" title={root}>
+                {tildePath(root, node.node.info?.homeDir)}
               </div>
             </div>
             <Hint label="复制路径">
               <button
                 type="button"
                 aria-label="复制路径"
-                onClick={() => void copyText(workspace.path, "已复制路径")}
+                onClick={() => void copyText(root, "已复制路径")}
                 className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground [&_svg]:size-3.5"
               >
                 <FolderIcon />

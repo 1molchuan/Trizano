@@ -9,7 +9,7 @@ const WHEN: Record<Binding["when"], string> = { always: "任何时候", notTermi
 /** The shortcut table, read-only. */
 export function KeybindingSettings() {
   return (
-    <>
+    <div id="keybindings" className="flex scroll-my-6 flex-col gap-8">
       <p className="px-3 text-muted-foreground text-xs sm:px-4">
         浏览器自己占用 Ctrl+N、Ctrl+T、Ctrl+W 和 Mac 上的 ⌘⇧[、⌘⇧] 等，所以这里不用它们。
       </p>
@@ -31,6 +31,6 @@ export function KeybindingSettings() {
           </SettingsGroup>
         </section>
       ))}
-    </>
+    </div>
   );
 }

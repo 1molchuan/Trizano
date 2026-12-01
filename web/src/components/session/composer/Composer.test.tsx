@@ -9,8 +9,11 @@ import { QueuedMessageSchema, SessionSchema, SessionState } from "@molchuan/prot
 import { claude, codex } from "~/lib/__fixtures__/agents";
 
 import { menuKey } from "./CommandMenu";
+import { draftOf, updateDraft } from "~/state/drafts";
+
 import { Composer, isSendKey, SessionComposer } from "./Composer";
 import { ModelPicker } from "./ModelPicker";
+import { usePromptSlots, type PromptSlots } from "./PendingPromptPanel";
 import { queueOf, releases, setQueue } from "./queue";
 
 vi.mock("~/components/AgentIcon", () => ({ AgentIcon: (p: { agent: string }) => <i data-agent={p.agent} /> }));
@@ -136,7 +139,7 @@ describe("SessionComposer", () => {
     expect(html).not.toContain("项待处理");
   });
 
-  it("shows a queue badge when multiple tool approvals are pending simultaneously", () => {
+  it("shows the oldest of several pending tool approvals first, with a 1 / N switcher to the others", () => {
     const p1 = prompt(PromptKind.TOOL_APPROVAL, { title: "第一个命令" });
     const p2 = create(ItemSchema, {
       id: "p2",
@@ -154,8 +157,9 @@ describe("SessionComposer", () => {
       },
     });
     const html = renderComposer([p1, p2]);
-    expect(html).toContain("第二个命令");
-    expect(html).toContain("还有 1 项待处理");
+    expect(html).toContain("第一个命令");
+    expect(html).not.toContain("第二个命令");
+    expect(html).toContain("1 / 2");
   });
 });
 
@@ -210,7 +214,7 @@ describe("Composer", () => {
         footer={null}
         text="下一步"
         onTextChange={() => undefined}
-        queued={{ items: [{ text: "先跑测试" }], onEdit: () => undefined, onRemove: () => undefined }}
+        queued={{ items: [{ text: "先跑测试" }], onEdit: async () => undefined, onRemove: () => undefined }}
       />,
     );
     expect(html).toContain("排队中");
@@ -298,5 +302,60 @@ describe("queue", () => {
     expect(html).toContain("跑一下测试");
     expect(html).toContain("立即插话");
     expect(html).toContain("继续输入（回车排队，Alt+Enter 立即插话）");
+  });
+});
+
+/** The onClick of the first element in a React tree whose text is label. */
+function clickable(node: unknown, label: string): (() => void) | undefined {
+  if (Array.isArray(node)) {
+    for (const n of node) {
+      const found = clickable(n, label);
+      if (found) return found;
+    }
+    return undefined;
+  }
+  if (typeof node !== "object" || node === null || !("props" in node)) return undefined;
+  const props = (node as { props: { children?: unknown; onClick?: () => void } }).props;
+  if (props.children === label && props.onClick) return props.onClick;
+  return clickable(props.children, label);
+}
+
+describe("SessionComposer's draft", () => {
+  it("is the one held for the session, so it outlives the view", () => {
+    updateDraft("n1/sessions/s1", (d) => ({ ...d, text: "切走之前写的话" }));
+    expect(renderComposer([])).toContain("切走之前写的话");
+    updateDraft("n1/sessions/s1", (d) => ({ ...d, text: "" }));
+  });
+
+  it("stays when a tool call is approved", async () => {
+    const approval = prompt(PromptKind.TOOL_APPROVAL, { title: "Bash", body: "rm -rf build" });
+    let text = "批准之前写的草稿";
+    let slots: PromptSlots = {};
+    function Probe() {
+      slots = usePromptSlots({
+        item: approval,
+        agentTitle: "Claude",
+        text,
+        setText: (t) => (text = t),
+        held: undefined,
+        setHeld: () => undefined,
+        onAnswer: async () => (answered = true),
+      });
+      return null;
+    }
+    let answered = false;
+    renderToStaticMarkup(<Probe />);
+    clickable(slots.attached, "执行")!();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(answered).toBe(true);
+    expect(text).toBe("批准之前写的草稿");
+  });
+});
+
+describe("draft scope", () => {
+  it("is per session", () => {
+    updateDraft("n1/sessions/a", (d) => ({ ...d, text: "a" }));
+    expect(draftOf("n1/sessions/b").text).toBe("");
+    updateDraft("n1/sessions/a", (d) => ({ ...d, text: "" }));
   });
 });

@@ -1,20 +1,26 @@
-// The side panes of each conversation: which are open, in which columns, how
-// wide and tall, plus what each pane shows per workspace. Placement follows
-// Claude Desktop (research2/desktop-panes.md §2.2); everything is kept in
+// The side panes of each conversation: which are open, as tabs of which
+// column, which tab each column shows and how wide it is, plus what each pane
+// shows per workspace. A pane opens as a tab of the column last used, with the
+// whole height to itself (t3code's right panel tabs, VS Code's panel); a
+// second column beside it is there only when asked for. Everything is kept in
 // localStorage so a reload, or another conversation, finds the panes as left.
 
 import { create } from "zustand";
 
+import { isRecord, readJSON, writeJSON } from "~/lib/safeStorage";
+
 export type PaneKind = "tasks" | "terminal" | "diff" | "files" | "sidechat";
+const PANE_KINDS: readonly PaneKind[] = ["tasks", "terminal", "diff", "files", "sidechat"];
 /**
- * heights are fractions summing to 1; width is px, 0 until the column is
- * resized (the default is derived from the room); id tells the columns apart
- * as they come and go, so the panes of one stay mounted when the other closes.
+ * A column's panes are its tabs, in order, active the one it shows; width
+ * is px, 0 until the column is resized (the default is derived from the
+ * room); id tells the columns apart as they come and go, so the panes of one
+ * stay mounted when the other closes.
  */
 export interface PaneColumn {
   id: number;
   panes: PaneKind[];
-  heights: number[];
+  active: PaneKind;
   width: number;
 }
 export interface PaneLayout {
@@ -48,7 +54,6 @@ export interface PanesState {
   tasksClearedAt: Record<string, number>;
 }
 
-export const MAX_PANES_PER_COLUMN = 3;
 export const MAX_COLUMNS = 2;
 const MAX_LAYOUTS = 200;
 const STORAGE_KEY = "molchuan:panes:v1";
@@ -65,10 +70,59 @@ const initial: PanesState = {
   tasksClearedAt: {},
 };
 
-/** Tests render without a DOM; they start empty. */
+/** Tests render without a DOM; they start empty, as does a device whose stored panes do not parse. */
 function load(): PanesState {
-  const raw = typeof window === "undefined" ? null : window.localStorage.getItem(STORAGE_KEY);
-  return raw === null ? initial : { ...initial, ...(JSON.parse(raw) as Partial<PanesState>) };
+  return readJSON(STORAGE_KEY, panesOf) ?? initial;
+}
+
+const isNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
+const isKind = (v: unknown): v is PaneKind => PANE_KINDS.includes(v as PaneKind);
+
+/** A stored column; one kept before columns had tabs (its panes stacked, with heights) shows its bottom pane. */
+function columnFrom(v: unknown): PaneColumn | undefined {
+  if (!isRecord(v) || !isNumber(v.id) || !isNumber(v.width) || !isStrings(v.panes)) return undefined;
+  const panes = v.panes.filter(isKind);
+  if (panes.length === 0) return undefined;
+  return { id: v.id, panes, active: isKind(v.active) && panes.includes(v.active) ? v.active : panes.at(-1)!, width: v.width };
+}
+
+/** A stored layout, its maximized pane the one its column shows. */
+function layoutFrom(v: unknown): PaneLayout | undefined {
+  if (!isRecord(v) || !Array.isArray(v.columns) || !isNumber(v.lastColumn)) return undefined;
+  const columns = v.columns.flatMap((c: unknown) => columnFrom(c) ?? []).slice(0, MAX_COLUMNS);
+  const maximized = isKind(v.maximized) && columns.some((c) => c.panes.includes(v.maximized as PaneKind)) ? v.maximized : null;
+  return {
+    columns: columns.map((c) => (maximized && c.panes.includes(maximized) ? { ...c, active: maximized } : c)),
+    maximized,
+    lastColumn: Math.max(0, Math.min(v.lastColumn, columns.length - 1)),
+  };
+}
+
+function isFiles(v: unknown): v is FilesState {
+  return isRecord(v) && isStrings(v.tabs) && (v.active === null || typeof v.active === "string") && typeof v.tree === "boolean" && isNumber(v.treeWidth);
+}
+
+/** The entries of a stored record that check accepts. */
+function entriesOf<T>(v: unknown, check: (x: unknown) => x is T): Record<string, T> {
+  return isRecord(v) ? (Object.fromEntries(Object.entries(v).filter(([, x]) => check(x))) as Record<string, T>) : {};
+}
+
+/** The stored panes, keeping what has the shape this version reads. */
+function panesOf(raw: unknown): PanesState | undefined {
+  if (!isRecord(raw)) return undefined;
+  const layouts = Object.entries(isRecord(raw.layouts) ? raw.layouts : {}).flatMap(([scope, x]) => {
+    const layout = layoutFrom(x);
+    return layout && isRecord(x) && isNumber(x.touched) ? [[scope, { ...layout, touched: x.touched }] as const] : [];
+  });
+  return {
+    layouts: Object.fromEntries(layouts),
+    lastLayout: { ...(layoutFrom(raw.lastLayout) ?? EMPTY_LAYOUT), maximized: null },
+    files: entriesOf(raw.files, isFiles),
+    terminals: entriesOf(raw.terminals, (x): x is string | null => x === null || typeof x === "string"),
+    diffScope: entriesOf(raw.diffScope, (x): x is DiffScope => typeof x === "string"),
+    tasksClearedAt: entriesOf(raw.tasksClearedAt, isNumber),
+  };
 }
 
 export const usePanes = create<PanesState>(load);
@@ -77,7 +131,7 @@ let saving: ReturnType<typeof setTimeout> | undefined;
 function save() {
   clearTimeout(saving);
   saving = undefined;
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(usePanes.getState()));
+  writeJSON(STORAGE_KEY, usePanes.getState());
 }
 usePanes.subscribe(() => {
   clearTimeout(saving);
@@ -148,9 +202,9 @@ export function currentPane(scope: string): PaneKind | null {
 }
 
 /**
- * Whether kind is on screen: open and not away, neither under another pane
- * that is maximized nor in the column a floating one leaves out, and on a
- * phone the one the sheet shows.
+ * Whether kind is on screen: open and not away, the tab its column shows,
+ * neither under another pane that is maximized nor in the column a floating
+ * one leaves out, and on a phone the one the sheet shows.
  */
 export function isShown(scope: string, kind: PaneKind): boolean {
   const layout = layoutOf(usePanes.getState(), scope);
@@ -158,7 +212,8 @@ export function isShown(scope: string, kind: PaneKind): boolean {
   if (!isOpen(layout, kind) || view.away) return false;
   if (view.mode === "sheet") return currentPane(scope) === kind;
   if (layout.maximized) return layout.maximized === kind;
-  return view.mode === "columns" || columnOf(layout, kind) === layout.lastColumn;
+  const at = columnOf(layout, kind);
+  return layout.columns[at]!.active === kind && (view.mode === "columns" || at === layout.lastColumn);
 }
 
 /** The column holding kind, or -1. */
@@ -170,87 +225,64 @@ export function isOpen(layout: PaneLayout, kind: PaneKind): boolean {
   return columnOf(layout, kind) !== -1;
 }
 
-/** The pane opened last: the bottom of the column panes last went to. */
+/** The pane asked for last: the tab shown by the column panes last went to. */
 export function latestPane(layout: PaneLayout): PaneKind | null {
-  return layout.columns[layout.lastColumn]?.panes.at(-1) ?? null;
+  return layout.columns[layout.lastColumn]?.active ?? null;
 }
 
-/** Whether kind can go to a column of its own or to the other one. */
+/** Whether kind can go to a column of its own, beside the one it shares, or to the other one. */
 export function canMoveToOtherColumn(layout: PaneLayout, kind: PaneKind): boolean {
-  const from = columnOf(layout, kind);
-  if (layout.columns.length === 1) return layout.columns[0]!.panes.length > 1;
-  return layout.columns[1 - from]!.panes.length < MAX_PANES_PER_COLUMN;
-}
-
-function normalized(heights: number[]): number[] {
-  const sum = heights.reduce((a, b) => a + b, 0);
-  return heights.map((h) => h / sum);
+  return layout.columns.length === MAX_COLUMNS || layout.columns[columnOf(layout, kind)]!.panes.length > 1;
 }
 
 function withPane(column: PaneColumn, kind: PaneKind): PaneColumn {
-  return { ...column, panes: [...column.panes, kind], heights: normalized([...column.heights, 1 / column.panes.length]) };
+  return { ...column, panes: [...column.panes, kind], active: kind };
 }
 
+/** The column without kind; closing the tab it shows shows the one after it, or before it at the end. */
 function withoutPane(column: PaneColumn, kind: PaneKind): PaneColumn {
   const i = column.panes.indexOf(kind);
-  return {
-    ...column,
-    panes: column.panes.filter((_, j) => j !== i),
-    heights: normalized(column.heights.filter((_, j) => j !== i)),
-  };
+  const panes = column.panes.filter((_, j) => j !== i);
+  return { ...column, panes, active: column.active === kind ? panes[Math.min(i, panes.length - 1)]! : column.active };
 }
 
 /** A column beside the others, of which there is at most one. */
 function newColumn(kind: PaneKind, others: PaneColumn[]): PaneColumn {
-  return { id: others.some((c) => c.id === 0) ? 1 : 0, panes: [kind], heights: [1], width: 0 };
+  return { id: others.some((c) => c.id === 0) ? 1 : 0, panes: [kind], active: kind, width: 0 };
 }
 
-/** The layout with kind placed: under the column last used, else in a new or the other column, else instead of the last column's bottom pane. */
+/** The layout with kind shown: the tab it has, or a new one of the column last used. */
 export function placed(layout: PaneLayout, kind: PaneKind): PaneLayout {
   const at = columnOf(layout, kind);
-  if (at !== -1) return { ...layout, lastColumn: at };
   const { columns, lastColumn } = layout;
   const replace = (i: number, column: PaneColumn) => columns.map((c, j) => (j === i ? column : c));
+  if (at !== -1) return { ...layout, columns: replace(at, { ...columns[at]!, active: kind }), lastColumn: at };
   if (columns.length === 0) return { ...layout, columns: [newColumn(kind, columns)], lastColumn: 0 };
-  if (columns[lastColumn]!.panes.length < MAX_PANES_PER_COLUMN) {
-    return { ...layout, columns: replace(lastColumn, withPane(columns[lastColumn]!, kind)) };
-  }
-  if (columns.length < MAX_COLUMNS) return { ...layout, columns: [...columns, newColumn(kind, columns)], lastColumn: columns.length };
-  const other = 1 - lastColumn;
-  if (columns[other]!.panes.length < MAX_PANES_PER_COLUMN) {
-    return { ...layout, columns: replace(other, withPane(columns[other]!, kind)), lastColumn: other };
-  }
-  const full = columns[lastColumn]!;
-  const evicted = full.panes.at(-1)!;
-  return {
-    ...layout,
-    columns: replace(lastColumn, { ...full, panes: [...full.panes.slice(0, -1), kind] }),
-    maximized: layout.maximized === evicted ? null : layout.maximized,
-  };
+  return { ...layout, columns: replace(lastColumn, withPane(columns[lastColumn]!, kind)) };
 }
 
 /** The layout without kind; a column left empty goes. */
 export function removed(layout: PaneLayout, kind: PaneKind): PaneLayout {
   const at = columnOf(layout, kind);
   if (at === -1) return layout;
-  const column = withoutPane(layout.columns[at]!, kind);
-  const columns =
-    column.panes.length > 0 ? layout.columns.map((c, j) => (j === at ? column : c)) : layout.columns.filter((_, j) => j !== at);
-  const shifted = column.panes.length === 0 && at < layout.lastColumn ? layout.lastColumn - 1 : layout.lastColumn;
-  return {
-    columns,
-    maximized: layout.maximized === kind ? null : layout.maximized,
-    lastColumn: Math.max(0, Math.min(shifted, columns.length - 1)),
-  };
+  const left = layout.columns[at]!.panes.length === 1;
+  const columns = left ? layout.columns.filter((_, j) => j !== at) : layout.columns.map((c, j) => (j === at ? withoutPane(c, kind) : c));
+  const shifted = left && at < layout.lastColumn ? layout.lastColumn - 1 : layout.lastColumn;
+  // A maximized column keeps covering the chat with the tab that takes the closed one's place.
+  const maximized = layout.maximized === kind ? (left ? null : columns[at]!.active) : layout.maximized;
+  return { columns, maximized, lastColumn: Math.max(0, Math.min(shifted, columns.length - 1)) };
 }
 
-function moved(layout: PaneLayout, kind: PaneKind): PaneLayout {
+/** Moves kind into a column of its own beside the one it shares, or into the other column, as its tab shown there. */
+export function moved(layout: PaneLayout, kind: PaneKind): PaneLayout {
   if (!canMoveToOtherColumn(layout, kind)) return layout;
   if (layout.columns.length === 1) {
     return { ...layout, columns: [withoutPane(layout.columns[0]!, kind), newColumn(kind, layout.columns)], lastColumn: 1 };
   }
   const from = columnOf(layout, kind);
-  const columns = layout.columns.map((c, j) => (j === from ? withoutPane(c, kind) : withPane(c, kind))).filter((c) => c.panes.length > 0);
+  const columns = layout.columns
+    .map((c, j) => (j === from ? (c.panes.length > 1 ? withoutPane(c, kind) : undefined) : withPane(c, kind)))
+    .filter((c) => c !== undefined);
   return { ...layout, columns, lastColumn: columns.findIndex((c) => c.panes.includes(kind)) };
 }
 
@@ -283,11 +315,12 @@ export const panes = {
     if (isShown(scope, kind)) panes.close(scope, kind);
     else panes.open(scope, kind);
   },
-  /** Places kind and shows it, restoring another pane maximized over it. */
+  /** Places kind and shows it: a maximized column showing it instead stays maximized, another one is restored. */
   open(scope: string, kind: PaneKind) {
     setLayout(scope, (l) => {
       const next = placed(l, kind);
-      return next.maximized === kind ? next : { ...next, maximized: null };
+      const sameColumn = next.maximized !== null && columnOf(next, next.maximized) === columnOf(next, kind);
+      return { ...next, maximized: sameColumn ? kind : null };
     });
     setView(scope, { latest: kind, away: false, asked: kind });
   },
@@ -316,8 +349,9 @@ export const panes = {
   closeAll(scope: string) {
     setLayout(scope, () => EMPTY_LAYOUT);
   },
+  /** Maximizes kind's column showing kind, or with null restores it. */
   maximize(scope: string, kind: PaneKind | null) {
-    setLayout(scope, (l) => ({ ...l, maximized: kind }));
+    setLayout(scope, (l) => (kind ? { ...placed(l, kind), maximized: kind } : { ...l, maximized: null }));
   },
   /** Maximizes the pane opened last, bringing the panes back if they were away, or restores the maximized one. */
   toggleMaximized(scope: string) {
@@ -330,17 +364,9 @@ export const panes = {
   moveToOtherColumn(scope: string, kind: PaneKind) {
     setLayout(scope, (l) => moved(l, kind));
   },
-  resizeColumn(scope: string, index: number, width: number) {
-    setLayout(scope, (l) => ({ ...l, columns: l.columns.map((c, j) => (j === index ? { ...c, width } : c)) }));
-  },
-  /** Moves the line above pane index of column down by fraction of the column's height. */
-  resizeRow(scope: string, column: number, index: number, fraction: number) {
-    setLayout(scope, (l) => ({
-      ...l,
-      columns: l.columns.map((c, j) =>
-        j === column ? { ...c, heights: c.heights.map((h, k) => (k === index - 1 ? h + fraction : k === index ? h - fraction : h)) } : c,
-      ),
-    }));
+  /** The columns' widths after a drag, one per column. */
+  resizeColumns(scope: string, widths: number[]) {
+    setLayout(scope, (l) => ({ ...l, columns: l.columns.map((c, j) => ({ ...c, width: widths[j]! })) }));
   },
   openFile(scope: string, wsKey: string, path: string, line?: number) {
     panes.open(scope, "files");
@@ -371,8 +397,9 @@ export const panes = {
   setDiffScope(wsKey: string, scope: DiffScope) {
     usePanes.setState((s) => ({ diffScope: { ...s.diffScope, [wsKey]: scope } }));
   },
-  clearCompletedTasks(scope: string) {
-    usePanes.setState((s) => ({ tasksClearedAt: { ...s.tasksClearedAt, [scope]: Date.now() } }));
+  /** Hides the finished tasks that ended at or before through, a time on the node's clock (see finishedTasks). */
+  clearCompletedTasks(scope: string, through: number) {
+    usePanes.setState((s) => ({ tasksClearedAt: { ...s.tasksClearedAt, [scope]: through } }));
   },
   runTerminalCommand(scope: string, wsKey: string, command: string) {
     panes.open(scope, "terminal");
@@ -381,7 +408,30 @@ export const panes = {
   consumeTerminalCommand(wsKey: string) {
     usePendingTerminalCmd.setState({ [wsKey]: null });
   },
+  /** Asks the conversation of scope to scroll to itemId, unfolding the turn or work group it is in. */
+  showInTimeline(scope: string, itemId: string) {
+    useTimelineJump.setState((s) => ({ [scope]: { itemId, nonce: (s[scope]?.nonce ?? 0) + 1 } }));
+  },
+  consumeTimelineJump(scope: string) {
+    useTimelineJump.setState({ [scope]: null });
+  },
+  /** Opens the diff pane of scope at line of path, a path as the pane shows it. */
+  showDiffLine(scope: string, wsKey: string, path: string, line: number) {
+    panes.open(scope, "diff");
+    useDiffJump.setState((s) => ({ [wsKey]: { path, line, nonce: (s[wsKey]?.nonce ?? 0) + 1 } }));
+  },
+  /** Opens the diff pane of scope at the top of path: as the pane shows it, or as a tool wrote it (absolute or relative). */
+  showDiffFile(scope: string, wsKey: string, path: string) {
+    panes.open(scope, "diff");
+    useDiffJump.setState((s) => ({ [wsKey]: { path, nonce: (s[wsKey]?.nonce ?? 0) + 1 } }));
+  },
+  consumeDiffJump(wsKey: string) {
+    useDiffJump.setState({ [wsKey]: null });
+  },
 };
+
+/** By wsKey, for this page only: the file, and the line of it, the diff pane is asked to show, until it takes it. */
+export const useDiffJump = create<Record<string, { path: string; line?: number; nonce: number } | null>>(() => ({}));
 
 export interface PendingTerminalCommand {
   command: string;
@@ -393,3 +443,6 @@ export const usePendingTerminalCmd = create<Record<string, PendingTerminalComman
 export function usePendingTerminalCommand(wsKey: string): PendingTerminalCommand | null {
   return usePendingTerminalCmd((s) => s[wsKey] ?? null);
 }
+
+/** By scope, for this page only: the item a pane asked the conversation to scroll to, until the conversation takes it. */
+export const useTimelineJump = create<Record<string, { itemId: string; nonce: number } | null>>(() => ({}));

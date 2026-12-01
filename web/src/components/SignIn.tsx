@@ -17,6 +17,7 @@ import { PairingState } from "@molchuan/proto/hub/v1/auth";
 import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Card, CardDescription, CardFooter, CardHeader, CardPanel, CardTitle } from "~/components/ui/card";
+import { confirm } from "~/components/ui/confirm";
 import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
 import { Switch } from "~/components/ui/switch";
@@ -28,18 +29,21 @@ import {
   desktopSignBytes,
   getDesktopState,
   isDesktop,
+  isHubUrl,
   isMacDesktop,
   onDesktopDragMouseDown,
   removeDesktopHub,
   saveDesktopHub,
   selectDesktopHub,
   setDesktopHubAuth,
+  type DesktopHub,
   type DesktopState,
 } from "~/lib/desktop";
-import { bootAndConnectStandalone, desktopLoginWithDeviceKey } from "~/lib/desktopAuth";
+import { bootAndConnectStandalone, connectDesktopHub, desktopLoginWithDeviceKey } from "~/lib/desktopAuth";
 import { assertPasskey, createPasskey, guessDeviceTitle, passkeyBlocker } from "~/lib/passkey";
+import { isComposing } from "~/lib/utils";
 import { hub } from "~/rpc/client";
-import { checkSignIn, useAuth } from "~/state/auth";
+import { signedInAt, useAuth } from "~/state/auth";
 import { attempt, toast } from "~/state/toast";
 
 type Step =
@@ -65,6 +69,7 @@ function DesktopSignIn({ connectionError }: { connectionError?: string }) {
   const [step, setStep] = useState<Step>({ kind: "choose" });
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [localError, setLocalError] = useState<string | undefined>(connectionError);
 
   // Mode 1: Standalone local endpoint settings
@@ -111,164 +116,144 @@ function DesktopSignIn({ connectionError }: { connectionError?: string }) {
     }
     setBusy(true);
     setLocalError(undefined);
+    setNotice(null);
     setStatusMsg("正在启动本机独立端点并自动初始化…");
     try {
-      const { state: next, device } = await bootAndConnectStandalone({
+      const signIn = await bootAndConnectStandalone({
         port: parsedPort,
         listenAll,
         deviceTitle,
       });
-      setState(next);
-      useAuth.setState({ me: device, error: undefined });
-    } catch (err) {
-      setLocalError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-      setStatusMsg(null);
-    }
-  };
-
-  const connectRemoteUrl = async (overrideUrl?: string, overrideTitle?: string) => {
-    const targetUrl = (overrideUrl ?? urlInput).trim();
-    if (!targetUrl) {
-      setLocalError("请输入要连接的 Hub / Web 地址，例如 https://code.example.com 或 http://127.0.0.1:47900");
-      return;
-    }
-    setBusy(true);
-    setLocalError(undefined);
-    setStatusMsg("正在连接目标 Hub…");
-    try {
-      const next = await saveDesktopHub({
-        title: (overrideTitle ?? hubTitleInput).trim() || targetUrl.replace(/^https?:\/\//, ""),
-        url: targetUrl,
-      });
-      setState(next);
-      const selected = next.hubs.find((h) => h.id === next.activeId);
-      if (selected) {
-        setUrlInput(selected.url);
-        setHubTitleInput(selected.title);
-      }
-      setStep({ kind: "choose" });
-      useAuth.setState({ error: undefined });
-      await checkSignIn();
-      const latest = useAuth.getState();
-      if (latest.error) {
-        setLocalError(latest.error);
-      } else if (!latest.me && selected?.deviceName) {
-        // Already paired with this Hub — silently re-sign in using our DeviceKey!
-        try {
-          const device = await desktopLoginWithDeviceKey(selected.id, selected.deviceName);
-          useAuth.setState({ me: device, error: undefined });
-        } catch {
-          // Leave on sign-in screen so user can re-pair if device was revoked.
-        }
-      }
-    } catch (err) {
-      setLocalError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-      setStatusMsg(null);
-    }
-  };
-
-  const switchSavedHub = async (id: string) => {
-    setBusy(true);
-    setLocalError(undefined);
-    try {
-      const next = await selectDesktopHub(id);
-      setState(next);
-      const selected = next.hubs.find((h) => h.id === next.activeId);
-      if (selected) {
-        setUrlInput(selected.url);
-        setHubTitleInput(selected.title);
-      }
-      setStep({ kind: "choose" });
-      await checkSignIn();
-      const latest = useAuth.getState();
-      if (latest.error) setLocalError(latest.error);
-    } catch (err) {
-      setLocalError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const deleteSavedHub = async (id: string) => {
-    setBusy(true);
-    try {
-      const next = await removeDesktopHub(id);
-      setState(next);
-      const selected = next.hubs.find((h) => h.id === next.activeId);
-      if (selected) {
-        setUrlInput(selected.url);
-        setHubTitleInput(selected.title);
-      }
-    } catch (err) {
-      toast("删除失败", String(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const loginRemote = async () => {
-    if (!activeHub?.deviceName) return;
-    setBusy(true);
-    setLocalError(undefined);
-    try {
-      const device = await desktopLoginWithDeviceKey(activeHub.id, activeHub.deviceName);
-      useAuth.setState({ me: device, error: undefined });
+      setState(signIn.state);
+      signedInAt(signIn.device);
     } catch (err) {
       setLocalError(ConnectError.from(err).rawMessage);
     } finally {
       setBusy(false);
+      setStatusMsg(null);
     }
   };
 
+  /**
+   * Signs into the hub just saved or picked; one this device has not paired
+   * with stays here to pair. The global sign-in state changes only once a hub
+   * took the device: clearing its error while `me` is unknown would unmount
+   * this screen.
+   */
+  const enterHub = async (next: DesktopState) => {
+    setState(next);
+    const selected = next.hubs.find((h) => h.id === next.activeId)!;
+    setUrlInput(selected.url);
+    setHubTitleInput(selected.title);
+    setStep({ kind: "choose" });
+    const signIn = await connectDesktopHub(next);
+    if (!signIn) {
+      setNotice("已连上这个 Hub，但当前设备还没有配对（或配对已被移除），请在下方配对。");
+      return;
+    }
+    setState(signIn.state);
+    signedInAt(signIn.device);
+  };
+
+  /** Runs one hub step at a time, with its error shown on this screen. */
+  const run = async (status: string | null, action: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    setLocalError(undefined);
+    setNotice(null);
+    setStatusMsg(status);
+    try {
+      await action();
+    } catch (err) {
+      setLocalError(ConnectError.from(err).rawMessage);
+    } finally {
+      setBusy(false);
+      setStatusMsg(null);
+    }
+  };
+
+  const connectRemoteUrl = () => {
+    const targetUrl = urlInput.trim();
+    if (!isHubUrl(targetUrl)) {
+      setLocalError("请输入要连接的 Hub / Web 地址，例如 https://code.example.com 或 http://127.0.0.1:47900");
+      return;
+    }
+    return run("正在连接目标 Hub…", async () =>
+      enterHub(await saveDesktopHub({ title: hubTitleInput.trim() || targetUrl.replace(/^https?:\/\//, ""), url: targetUrl })),
+    );
+  };
+
+  const switchSavedHub = (id: string) => run("正在连接目标 Hub…", async () => enterHub(await selectDesktopHub(id)));
+
+  const deleteSavedHub = async (h: DesktopHub) => {
+    const yes = await confirm({ title: `删除已保存的「${h.title}」？`, description: h.url, action: "删除", destructive: true });
+    if (!yes) return;
+    await run(null, async () => {
+      const next = await removeDesktopHub(h.id);
+      setState(next);
+      const selected = next.hubs.find((x) => x.id === next.activeId)!;
+      setUrlInput(selected.url);
+      setHubTitleInput(selected.title);
+    });
+  };
+
+  const loginRemote = () =>
+    run(null, async () => {
+      const signIn = await desktopLoginWithDeviceKey(activeHub!.id, activeHub!.deviceName!);
+      setState(signIn.state);
+      signedInAt(signIn.device);
+    });
+
   const pairRemote = async () => {
     const cleanUrl = urlInput.trim();
-    if (!cleanUrl) {
+    if (!isHubUrl(cleanUrl)) {
       setLocalError("请先填写要连接的 Hub / Web 地址");
       return;
     }
+    if (busy) return;
+    pairing.current?.abort();
     const abort = new AbortController();
     pairing.current = abort;
+    const { signal } = abort;
     setBusy(true);
     setLocalError(undefined);
+    setNotice(null);
     try {
       // Ensure the entered URL is saved & selected before initiating pairing.
       const saved = await saveDesktopHub({
         title: hubTitleInput.trim() || cleanUrl.replace(/^https?:\/\//, ""),
         url: cleanUrl,
       });
+      signal.throwIfAborted();
       setState(saved);
       const targetHub = saved.hubs.find((h) => h.id === saved.activeId)!;
 
       const spki = await desktopPublicKeyBytes();
       const nameToSend = deviceTitle.trim() || desktopDeviceTitle();
-      const start = await hub.auth.startPairing({ title: nameToSend, credential: { case: "deviceKey", value: spki } });
+      const start = await hub.auth.startPairing({ title: nameToSend, credential: { case: "deviceKey", value: spki } }, { signal });
       setStep({ kind: "pairing", code: start.code, proven: false });
       const challenge = start.proofRequest.case === "challenge" ? start.proofRequest.value : new Uint8Array();
       const msg = new TextEncoder().encode(`molchuan-pair-v1\n${start.pairing}\n${bytesToBase64Url(challenge)}`);
       const sig = await desktopSignBytes(msg);
-      await hub.auth.finishPairing({ pairing: start.pairing, proof: { case: "signature", value: sig } });
+      await hub.auth.finishPairing({ pairing: start.pairing, proof: { case: "signature", value: sig } }, { signal });
       setStep({ kind: "pairing", code: start.code, proven: true });
       setBusy(false);
 
       for (;;) {
-        const res = await hub.auth.awaitPairing({ pairing: start.pairing }, { signal: abort.signal });
+        const res = await hub.auth.awaitPairing({ pairing: start.pairing }, { signal });
         if (res.state === PairingState.APPROVED) {
-          if (res.signIn?.token) {
-            await setDesktopHubAuth(targetHub.id, res.signIn.token, res.signIn.device?.name);
-          }
-          useAuth.setState({ me: res.signIn!.device!, error: undefined });
+          const signIn = res.signIn!;
+          setState(await setDesktopHubAuth(targetHub.id, signIn.token, signIn.device!.name));
+          signedInAt(signIn.device!);
           return;
         }
         if (res.state === PairingState.DENIED) return setStep({ kind: "ended", message: "这次配对被拒绝了。" });
         if (res.state === PairingState.EXPIRED) return setStep({ kind: "ended", message: "配对已过期，请重新开始。" });
       }
     } catch (err) {
+      // A cancelled pairing was already reset by whoever cancelled it.
+      if (signal.aborted) return;
       setBusy(false);
-      if (abort.signal.aborted) return;
       setLocalError(ConnectError.from(err).rawMessage);
       setStep({ kind: "choose" });
     }
@@ -281,7 +266,7 @@ function DesktopSignIn({ connectionError }: { connectionError?: string }) {
   };
 
   return (
-    <main className="relative flex min-h-dvh items-center justify-center bg-background p-4">
+    <main className="relative flex min-h-0 flex-1 items-center-safe justify-center overflow-y-auto bg-background p-4">
       {isMacDesktop() && (
         <div
           data-tauri-drag-region
@@ -423,7 +408,7 @@ function DesktopSignIn({ connectionError }: { connectionError?: string }) {
                     placeholder="https://code.example.com 或 http://127.0.0.1:47900"
                     className="h-8 font-mono text-xs"
                     onKeyDown={(e) => {
-                      if (e.key === "Enter") void connectRemoteUrl();
+                      if (e.key === "Enter" && !isComposing(e.nativeEvent)) void connectRemoteUrl();
                     }}
                   />
                 </label>
@@ -434,7 +419,7 @@ function DesktopSignIn({ connectionError }: { connectionError?: string }) {
                     placeholder="备注名称（可选，如 Mac mini）"
                     className="h-8 flex-1 text-xs"
                   />
-                  <Button size="sm" variant="outline" disabled={busy || urlInput.trim() === ""} onClick={() => void connectRemoteUrl()}>
+                  <Button size="sm" variant="outline" disabled={busy || !isHubUrl(urlInput)} onClick={() => void connectRemoteUrl()}>
                     <CheckIcon className="size-3.5" />
                     连接
                   </Button>
@@ -472,7 +457,8 @@ function DesktopSignIn({ connectionError }: { connectionError?: string }) {
                               variant="ghost"
                               aria-label={`删除 ${h.title}`}
                               className="text-muted-foreground hover:text-destructive-foreground"
-                              onClick={() => void deleteSavedHub(h.id)}
+                              disabled={busy}
+                              onClick={() => void deleteSavedHub(h)}
                             >
                               <Trash2Icon className="size-3" />
                             </Button>
@@ -502,6 +488,8 @@ function DesktopSignIn({ connectionError }: { connectionError?: string }) {
 
           {step.kind === "pairing" && <PairingCode code={step.code} proven={step.proven} desktop />}
           {step.kind === "ended" && <p className="text-sm">{step.message}</p>}
+
+          {notice && <p className="text-muted-foreground text-xs">{notice}</p>}
 
           {statusMsg && (
             <p className="flex items-center gap-2 text-muted-foreground text-xs">
@@ -555,7 +543,7 @@ function DesktopSignIn({ connectionError }: { connectionError?: string }) {
               <Button
                 variant={activeHub?.deviceName && activeHub.url === urlInput.trim().replace(/\/+$/, "") ? "outline" : "default"}
                 onClick={() => void pairRemote()}
-                disabled={busy || urlInput.trim() === "" || deviceTitle.trim() === ""}
+                disabled={busy || !isHubUrl(urlInput) || deviceTitle.trim() === ""}
               >
                 {busy ? <Spinner /> : <LaptopIcon />}
                 将当前设备配对到此 Hub
@@ -589,37 +577,50 @@ function BrowserSignIn() {
   };
 
   const pair = async () => {
+    if (busy) return;
+    pairing.current?.abort();
     const abort = new AbortController();
     pairing.current = abort;
+    const { signal } = abort;
+    setBusy(true);
     try {
-      const start = await hub.auth.startPairing({ title: title.trim(), credential: { case: "passkey", value: {} } });
+      const start = await hub.auth.startPairing({ title: title.trim(), credential: { case: "passkey", value: {} } }, { signal });
       setStep({ kind: "pairing", code: start.code, proven: false });
       const credential = await createPasskey(start.proofRequest.value as string);
-      await hub.auth.finishPairing({ pairing: start.pairing, proof: { case: "passkeyCredential", value: credential } });
+      await hub.auth.finishPairing({ pairing: start.pairing, proof: { case: "passkeyCredential", value: credential } }, { signal });
       setStep({ kind: "pairing", code: start.code, proven: true });
       for (;;) {
-        const res = await hub.auth.awaitPairing({ pairing: start.pairing }, { signal: abort.signal });
+        const res = await hub.auth.awaitPairing({ pairing: start.pairing }, { signal });
         if (res.state === PairingState.APPROVED) {
           useAuth.setState({ me: res.signIn!.device! });
           return;
         }
-        if (res.state === PairingState.DENIED) return setStep({ kind: "ended", message: "这次配对被拒绝了。" });
-        if (res.state === PairingState.EXPIRED) return setStep({ kind: "ended", message: "配对已过期，请重新开始。" });
+        if (res.state === PairingState.DENIED) {
+          setStep({ kind: "ended", message: "这次配对被拒绝了。" });
+          break;
+        }
+        if (res.state === PairingState.EXPIRED) {
+          setStep({ kind: "ended", message: "配对已过期，请重新开始。" });
+          break;
+        }
       }
     } catch (err) {
-      if (abort.signal.aborted) return;
+      // A cancelled pairing was already reset by whoever cancelled it.
+      if (signal.aborted) return;
       toast("配对失败", ConnectError.from(err).rawMessage);
       setStep({ kind: "naming" });
     }
+    setBusy(false);
   };
 
   const cancel = () => {
     pairing.current?.abort();
     setStep({ kind: "choose" });
+    setBusy(false);
   };
 
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-background p-4">
+    <main className="flex min-h-0 flex-1 items-center-safe justify-center overflow-y-auto bg-background p-4">
       <Card className="w-full max-w-sm">
         <CardHeader>
           <div className="mb-2 flex items-center gap-2">
@@ -665,7 +666,7 @@ function BrowserSignIn() {
           )}
           {step.kind === "naming" && (
             <>
-              <Button onClick={() => void pair()} disabled={title.trim() === ""}>
+              <Button onClick={() => void pair()} disabled={busy || title.trim() === ""}>
                 <KeyRoundIcon />
                 创建 passkey 并请求批准
               </Button>

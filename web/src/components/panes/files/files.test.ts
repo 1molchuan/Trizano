@@ -3,12 +3,69 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
-import { ancestors, baseName, charPositions, dirName, filesView, listingKey, rawUrl, relativePath, useFilesView } from "./files";
+import {
+  ancestors,
+  baseName,
+  charPositions,
+  dirName,
+  fileTarget,
+  filesView,
+  holdExternal,
+  isExternalPath,
+  isRelativeRef,
+  joinPath,
+  listingKey,
+  rawUrl,
+  relativePath,
+  takeExternal,
+  useFilesView,
+} from "./files";
 
 const listDirectory = vi.fn();
 vi.mock("~/rpc/client", () => ({ nodeApi: () => ({ files: { listDirectory } }) }));
 
 const workspace = { name: "workspaces/w1", path: "/home/me/proj" } as Workspace;
+
+describe("files outside the workspace", () => {
+  it("are absolute or under the home directory", () => {
+    expect(isExternalPath("/tmp/report.md")).toBe(true);
+    expect(isExternalPath("~/.gemini/antigravity-cli/brain/b1/plan.md")).toBe(true);
+    expect(isExternalPath("docs/a.md")).toBe(false);
+    expect(isExternalPath("~notes.md")).toBe(false);
+    expect(relativePath(workspace, "~/.claude/plans/p.md")).toBeNull();
+  });
+
+  it("open from the workspace, its worktree, or read-only outside both", () => {
+    const worktree = "/home/me/proj.worktrees/fix";
+    expect(fileTarget(workspace, "", "web/x.ts")).toEqual({ kind: "workspace", path: "web/x.ts" });
+    expect(fileTarget(workspace, "", "/home/me/proj/web/x.ts")).toEqual({ kind: "workspace", path: "web/x.ts" });
+    expect(fileTarget(workspace, "", "/tmp/out.md")).toEqual({ kind: "external", path: "/tmp/out.md" });
+    expect(fileTarget(workspace, "", "~/.claude/plans/p.md")).toEqual({ kind: "external", path: "~/.claude/plans/p.md" });
+    // A session in a worktree names its files relative to the worktree.
+    expect(fileTarget(workspace, worktree, "./web/x.ts")).toEqual({ kind: "external", path: `${worktree}/web/x.ts` });
+    expect(fileTarget(workspace, worktree, `${worktree}/web/x.ts`)).toEqual({ kind: "external", path: `${worktree}/web/x.ts` });
+    expect(fileTarget(workspace, worktree, "/home/me/proj/README.md")).toEqual({ kind: "workspace", path: "README.md" });
+  });
+
+  it("resolve images relative to the Markdown file naming them", () => {
+    expect(joinPath("docs", "./shot.png")).toBe("docs/shot.png");
+    expect(joinPath("docs/guide", "../img/a.png")).toBe("docs/img/a.png");
+    expect(joinPath("", "a.png")).toBe("a.png");
+    expect(joinPath("/home/me/.gemini/brain/b1", "media/x.png")).toBe("/home/me/.gemini/brain/b1/media/x.png");
+    expect(joinPath("~/.claude/plans", "../shots/a.png")).toBe("~/.claude/shots/a.png");
+    expect(isRelativeRef("./a.png")).toBe(true);
+    expect(isRelativeRef("https://x/a.png")).toBe(false);
+    expect(isRelativeRef("data:image/png;base64,AA")).toBe(false);
+    expect(isRelativeRef("/tmp/a.png")).toBe(false);
+  });
+
+  it("are read once for the tab that opens them", () => {
+    const file = { $typeName: "molchuan.node.v1.ReadExternalFileResponse", mimeType: "text/markdown", text: "# hi", binary: false } as never;
+    holdExternal("n1", "/tmp/a.md", file);
+    expect(takeExternal("n1", "/tmp/a.md")).toBe(file);
+    expect(takeExternal("n1", "/tmp/a.md")).toBeUndefined();
+  });
+});
 
 describe("paths", () => {
   it("splits relative paths", () => {
@@ -26,6 +83,17 @@ describe("paths", () => {
     expect(relativePath(workspace, "/home/me/proj")).toBe("");
     expect(relativePath(workspace, "/home/me/project/x.ts")).toBeNull();
     expect(relativePath(workspace, "/etc/passwd")).toBeNull();
+  });
+
+  it("takes no path climbing out of the workspace for one inside it", () => {
+    expect(relativePath(workspace, "../other/x.ts")).toBeNull();
+    expect(relativePath(workspace, "web/../../x.ts")).toBeNull();
+    expect(relativePath(workspace, "/home/me/proj/../secret.txt")).toBeNull();
+    expect(relativePath(workspace, "web/../docs/./a.md")).toBe("docs/a.md");
+    expect(relativePath(workspace, "/home/me/proj/web/../a.md")).toBe("a.md");
+    // Such a path opens read-only from where it leads.
+    expect(fileTarget(workspace, "", "../other/x.ts")).toEqual({ kind: "external", path: "/home/me/other/x.ts" });
+    expect(fileTarget(workspace, "/home/me/proj.worktrees/fix", "../y.ts")).toEqual({ kind: "external", path: "/home/me/proj.worktrees/y.ts" });
   });
 
   it("builds /raw URLs", () => {
@@ -60,6 +128,18 @@ describe("filesView", () => {
     await filesView.load("n1", key, "workspaces/w1", "");
     expect(listDirectory).toHaveBeenCalledTimes(2);
     expect(useFilesView.getState().listings[listingKey(key, "")]!.version).toBe(1);
+  });
+
+  it("keeps a later refresh's listing when an earlier one answers after it", async () => {
+    let answerOld!: (v: unknown) => void;
+    listDirectory.mockReturnValueOnce(new Promise((r) => (answerOld = r)));
+    const old = filesView.load("n1", key, "workspaces/w1", "");
+    filesView.refresh(key);
+    listDirectory.mockResolvedValueOnce({ entries: [{ path: "new" }], truncated: false });
+    await filesView.load("n1", key, "workspaces/w1", "");
+    answerOld({ entries: [{ path: "old" }], truncated: false });
+    await old;
+    expect(useFilesView.getState().listings[listingKey(key, "")]).toEqual({ entries: [{ path: "new" }], truncated: false, version: 1 });
   });
 
   it("closes a directory that is gone", async () => {

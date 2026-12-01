@@ -1,14 +1,15 @@
-import { CheckIcon, FileDiffIcon, GitBranchPlusIcon, SearchIcon } from "lucide-react";
+import { ArrowLeftIcon, CheckIcon, FileDiffIcon, GitBranchPlusIcon, SearchIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import type { Branch } from "@molchuan/proto/node/v1/git";
 
+import { Button } from "~/components/ui/button";
 import { confirm } from "~/components/ui/confirm";
 import { PopoverPopup } from "~/components/ui/popover";
 import { Spinner } from "~/components/ui/spinner";
 import { useIsMobile } from "~/hooks/useMediaQuery";
 import { switchBranch } from "~/lib/git";
-import { cn } from "~/lib/utils";
+import { cn, isComposing } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { panes } from "~/state/panes";
 import { attempt } from "~/state/toast";
@@ -57,10 +58,12 @@ export function BranchMenu({ at }: { at: ContextScope }) {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+            if (e.key !== "Enter" || isComposing(e.nativeEvent)) return;
             e.preventDefault();
+            // The branch checked out is no choice: Enter takes the first other match.
+            const first = shown.find((b) => !b.current);
             if (creating && query.trim()) void create();
-            else if (!creating && shown[0]) void choose(shown[0].name);
+            else if (!creating && first) void choose(first.name);
           }}
           placeholder={creating ? "新分支名称，回车创建" : "查找分支…"}
           className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-placeholder"
@@ -90,9 +93,34 @@ export function BranchMenu({ at }: { at: ContextScope }) {
           {branches && shown.length === 0 && <p className="px-2.5 py-1.5 text-muted-foreground text-sm">没有匹配的分支</p>}
         </div>
       )}
+      {creating && (
+        <div className="flex items-center justify-end gap-1 px-1 pt-1">
+          <Button
+            variant="ghost"
+            size="xs"
+            onClick={() => {
+              setCreating(false);
+              input.current!.focus();
+            }}
+          >
+            <ArrowLeftIcon />
+            返回
+          </Button>
+          <Button size="xs" disabled={!query.trim()} onClick={() => void create()}>
+            创建
+          </Button>
+        </div>
+      )}
       <div className="my-1 border-border border-t" />
       {!creating && (
-        <button type="button" className={ITEM} onClick={() => setCreating(true)}>
+        <button
+          type="button"
+          className={ITEM}
+          onClick={() => {
+            setCreating(true);
+            input.current!.focus();
+          }}
+        >
           <GitBranchPlusIcon className="size-4 shrink-0 text-subtle" />
           新建分支…
         </button>

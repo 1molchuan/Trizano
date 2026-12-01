@@ -24,6 +24,7 @@ import { Fragment } from "react";
 
 import type { Session } from "@molchuan/proto/node/v1/session";
 
+import { archiveUndo } from "~/components/sidebar/archiveUndo";
 import { confirmWithOption } from "~/components/ui/confirm";
 import { MenuItem, MenuSeparator } from "~/components/ui/menu";
 import { editorOf, openIn, useCanOpenIn } from "~/lib/openIn";
@@ -68,15 +69,23 @@ export function setPinned(nodeId: string, session: Session, pinned: boolean) {
   void update(nodeId, pinned ? "无法置顶" : "无法取消置顶", { name: session.name, pinned });
 }
 
-/** Archives the session or brings it back; archiving offers to undo. */
+/**
+ * Archives the session or brings it back. Archiving offers to undo: in the
+ * sidebar's footer when it is on screen, else in a toast; Mod+Z either way.
+ */
 export async function setArchived(nodeId: string, session: Session, archived: boolean) {
   const done = await update(nodeId, archived ? "无法归档" : "无法取回", { name: session.name, archived });
-  if (done && archived) {
-    toast(`已归档「${session.title}」`, undefined, {
-      tone: "success",
-      action: { label: "撤销", run: () => void setArchived(nodeId, session, false) },
-    });
-  }
+  if (!done || !archived || archiveUndo.offer(nodeId, session)) return;
+  toast(`已归档「${session.title}」`, undefined, {
+    tone: "success",
+    actions: [{ label: "撤销", run: () => void setArchived(nodeId, session, false) }],
+  });
+}
+
+/** Brings back the session archived last, while its undo is on offer. */
+export function undoArchive() {
+  const undo = archiveUndo.take();
+  if (undo) void setArchived(undo.nodeId, undo.session, false);
 }
 
 /** Deletes the session once the person confirmed, when the settings ask to; true when it is gone. */
@@ -127,7 +136,8 @@ export function useSessionActions(
   const canOpenIn = useCanOpenIn();
   const navigate = useNavigate();
   const params = useParams({ strict: false });
-  const workspace = node.workspaces[session.workspace]!;
+  // The session's own checkout; none when its workspace was removed under it.
+  const root = session.worktreePath || node.workspaces[session.workspace]?.path;
   const agent = node.agents.find((a) => a.id === session.agent);
   const id = sessionIdOf(session.name);
   const archived = session.archiveTime !== undefined;
@@ -165,13 +175,14 @@ export function useSessionActions(
       ? { id: "unarchive", label: "取回", icon: ArchiveRestoreIcon, run: () => void setArchived(nodeId, session, false) }
       : { id: "archive", label: "归档", icon: ArchiveIcon, run: () => void setArchived(nodeId, session, true) },
     { id: "copy-id", label: "复制会话 ID", icon: CopyIcon, run: () => void copyText(id, "已复制会话 ID") },
-    { id: "copy-path", label: "复制工作目录", icon: FolderIcon, run: () => void copyText(workspace.path, "已复制工作目录") },
-    canOpenIn && {
-      id: "open-in",
-      label: `在 ${editorOf(editor).title} 中打开`,
-      icon: CodeXmlIcon,
-      run: () => openIn(editor, node.node, workspace.path, { directory: true }),
-    },
+    root !== undefined && { id: "copy-path", label: "复制工作目录", icon: FolderIcon, run: () => void copyText(root, "已复制工作目录") },
+    canOpenIn &&
+      root !== undefined && {
+        id: "open-in",
+        label: `在 ${editorOf(editor).title} 中打开`,
+        icon: CodeXmlIcon,
+        run: () => openIn(editor, node.node, root, { directory: true }),
+      },
     {
       id: "native",
       label: "在终端打开原生界面",

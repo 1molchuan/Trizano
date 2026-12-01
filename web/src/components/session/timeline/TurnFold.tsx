@@ -1,7 +1,7 @@
 // After t3code apps/web/src/components/chat/MessagesTimeline.tsx TurnFoldTimelineRow (MIT, see web/LICENSE-t3code).
 
 import { ArrowRightLeftIcon, GitForkIcon, Undo2Icon } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import type { Item, TurnEnd } from "@molchuan/proto/node/v1/item";
 import { SessionState } from "@molchuan/proto/node/v1/session";
@@ -12,7 +12,16 @@ import { timelineKey } from "~/state/store";
 
 import { useTimelineCtx } from "./context";
 import { DiffStat } from "./DiffView";
-import { Chevron } from "./WorkLog";
+import { useDisclosureHold } from "./useDisclosureHold";
+import { Chevron, useFold } from "./WorkLog";
+
+/**
+ * A fold's actions show while its row is hovered or focused. Touch screens have no hover: there they take
+ * no room until a tap focuses the row, which therefore takes tabIndex -1. A disabled action dims only then,
+ * so it never shows through on a row at rest.
+ */
+const rowAction =
+  "inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-muted-foreground text-xs opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70 group-hover/timeline-row:opacity-100 group-focus-within/timeline-row:opacity-100 pointer-coarse:not-group-focus-within/timeline-row:hidden disabled:cursor-not-allowed group-hover/timeline-row:disabled:opacity-40 group-focus-within/timeline-row:disabled:opacity-40";
 
 /** "已工作 1 分 23 秒 ›": a finished turn's work, folded. Its hairline separates turns. */
 export function TurnFold({
@@ -29,6 +38,7 @@ export function TurnFold({
   children: ReactNode;
 }) {
   const [open, toggle] = useFold(forceOpen);
+  const hold = useDisclosureHold(toggle);
   const tokens = Number(end.inputTokens + end.outputTokens);
   const { nodeId, session, byId, onHandoff, onFork, onRewind } = useTimelineCtx();
   const running = session.state === SessionState.RUNNING;
@@ -39,12 +49,12 @@ export function TurnFold({
   };
   return (
     <div>
-      <div className="group/timeline-row flex items-center gap-1 border-divider border-b pt-1 pb-2">
+      <div tabIndex={-1} className="group/timeline-row flex items-center gap-1 border-divider border-b pt-1 pb-2 outline-none">
         <button
           type="button"
           aria-expanded={open}
           disabled={empty}
-          onClick={toggle}
+          onClick={hold}
           className="flex cursor-pointer select-none disabled:cursor-default disabled:hover:text-muted-foreground items-center gap-1 rounded-md px-1 text-muted-foreground text-sm tabular-nums leading-relaxed transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
         >
           已工作 {formatDuration(seconds(end.duration))}
@@ -52,7 +62,7 @@ export function TurnFold({
         </button>
         <span className="ms-auto flex items-center gap-2.5">
           {end.costUsd > 0 && (
-            <span className="text-muted-foreground text-xs tabular-nums opacity-0 transition-opacity group-hover/timeline-row:opacity-100">
+            <span className="text-muted-foreground text-xs tabular-nums opacity-0 transition-opacity group-hover/timeline-row:opacity-100 group-focus-within/timeline-row:opacity-100 pointer-coarse:not-group-focus-within/timeline-row:hidden">
               ${end.costUsd < 0.01 ? end.costUsd.toFixed(4) : end.costUsd.toFixed(2)} · {compactCount(tokens)} tokens
             </span>
           )}
@@ -62,7 +72,7 @@ export function TurnFold({
               title={`从第 ${turnIndex} 轮分叉出新会话`}
               aria-label={`从第 ${turnIndex} 轮分叉出新会话`}
               onClick={() => onFork(turnIndex)}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-muted-foreground text-xs opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70 group-hover/timeline-row:opacity-100"
+              className={rowAction}
             >
               <GitForkIcon className="size-3" />
               <span>分叉</span>
@@ -75,7 +85,7 @@ export function TurnFold({
               title={running ? "回合运行中不可回滚" : `回滚到第 ${turnIndex} 轮（丢弃后续轮次）`}
               aria-label={`回滚到第 ${turnIndex} 轮`}
               onClick={() => onRewind(turnIndex)}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-muted-foreground text-xs opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70 disabled:cursor-not-allowed disabled:opacity-40 group-hover/timeline-row:opacity-100"
+              className={rowAction}
             >
               <Undo2Icon className="size-3" />
               <span>回滚</span>
@@ -87,7 +97,7 @@ export function TurnFold({
               title={`从第 ${turnIndex} 轮交接上下文`}
               aria-label={`从第 ${turnIndex} 轮交接上下文`}
               onClick={() => onHandoff(turnIndex)}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-muted-foreground text-xs opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70 group-hover/timeline-row:opacity-100"
+              className={rowAction}
             >
               <ArrowRightLeftIcon className="size-3" />
               <span>交接</span>
@@ -116,13 +126,14 @@ export function TurnFold({
  */
 export function LiveFold({ row, forceOpen = false, children }: { row: LiveFoldRow; forceOpen?: boolean; children: ReactNode }) {
   const [open, toggle] = useFold(forceOpen);
+  const hold = useDisclosureHold(toggle);
   return (
     <div>
       <div className="flex min-w-0 items-center gap-1">
         <button
           type="button"
           aria-expanded={open}
-          onClick={toggle}
+          onClick={hold}
           className="flex min-w-0 cursor-pointer select-none items-center gap-1 rounded-md px-1 text-muted-foreground text-sm leading-relaxed transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
         >
           <span className="truncate">
@@ -136,15 +147,6 @@ export function LiveFold({ row, forceOpen = false, children }: { row: LiveFoldRo
       {open && <div className="flex flex-col pt-3">{children}</div>}
     </div>
   );
-}
-
-/** A fold's open state, opened from outside when it holds what the reader jumps to. */
-function useFold(forceOpen: boolean): [open: boolean, toggle: () => void] {
-  const [open, setOpen] = useState(forceOpen);
-  useEffect(() => {
-    if (forceOpen) setOpen(true);
-  }, [forceOpen]);
-  return [open, () => setOpen(!open)];
 }
 
 export function StoppedRow({ end }: { end: TurnEnd }) {

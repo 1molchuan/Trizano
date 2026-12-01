@@ -23,6 +23,7 @@ export function HandoffDialog({
   session,
   cutoffTurn = 0,
   initialAgentId,
+  onCreated,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -30,6 +31,8 @@ export function HandoffDialog({
   session: Session;
   cutoffTurn?: number;
   initialAgentId?: string;
+  /** Shows the session handed to; the main view navigates to it unless told otherwise, as a split's side does. */
+  onCreated?: (nodeId: string, sessionName: string) => void;
 }) {
   const nodes = useAppStore((s) => s.nodes);
   const nodeOrder = useAppStore((s) => s.nodeOrder);
@@ -97,10 +100,8 @@ export function HandoffDialog({
     if (!res?.session) return;
     putSession(res.targetNode, res.session);
     onOpenChange(false);
-    void navigate({
-      to: "/s/$node/$session",
-      params: { node: res.targetNode, session: sessionIdOf(res.session.name) },
-    });
+    if (onCreated) onCreated(res.targetNode, res.session.name);
+    else void navigate({ to: "/s/$node/$session", params: { node: res.targetNode, session: sessionIdOf(res.session.name) } });
   };
 
   return (

@@ -21,13 +21,21 @@ export interface PaneProps {
   agent: Agent | undefined;
 }
 
-/** Every pane, in the toolbar's order. */
-export const PANES: Record<PaneKind, { title: string; icon: LucideIcon; command: CommandId; component: (p: PaneProps) => JSX.Element }> = {
-  tasks: { title: "后台任务", icon: ListIcon, command: "pane.tasks", component: TasksPane },
-  terminal: { title: "终端", icon: SquareTerminalIcon, command: "pane.terminal", component: TerminalsPane },
-  diff: { title: "差异", icon: DiffIcon, command: "pane.diff", component: DiffPane },
-  files: { title: "文件", icon: FolderIcon, command: "pane.files", component: FilesPane },
-  sidechat: { title: "侧栏对话", icon: MessageCircleIcon, command: "pane.sidechat", component: SideChatPane },
+/**
+ * Every pane, in the toolbar's order. A pane that retains stays mounted, out
+ * of sight, while another tab of its column shows: a terminal keeps its
+ * connection, a side chat its scroll, the files their tree. The others
+ * (the diff polls git) mount again when shown.
+ */
+export const PANES: Record<
+  PaneKind,
+  { title: string; icon: LucideIcon; command: CommandId; retain: boolean; component: (p: PaneProps) => JSX.Element }
+> = {
+  tasks: { title: "后台任务", icon: ListIcon, command: "pane.tasks", retain: false, component: TasksPane },
+  terminal: { title: "终端", icon: SquareTerminalIcon, command: "pane.terminal", retain: true, component: TerminalsPane },
+  diff: { title: "更改", icon: DiffIcon, command: "pane.diff", retain: false, component: DiffPane },
+  files: { title: "文件", icon: FolderIcon, command: "pane.files", retain: true, component: FilesPane },
+  sidechat: { title: "侧栏对话", icon: MessageCircleIcon, command: "pane.sidechat", retain: true, component: SideChatPane },
 };
 
 export const PANE_KINDS = Object.keys(PANES) as PaneKind[];

@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { ConnectError } from "@connectrpc/connect";
 import { DeviceKind, type Device } from "@molchuan/proto/hub/v1/auth";
 
 import { Badge } from "~/components/ui/badge";
@@ -24,17 +25,19 @@ import {
   desktopOpenExternal,
   getDesktopState,
   isDesktop,
+  isHubUrl,
   removeDesktopHub,
   saveDesktopHub,
   selectDesktopHub,
+  setDesktopMode,
   stopDesktopStandalone,
+  type DesktopHub,
   type DesktopState,
 } from "~/lib/desktop";
-import { bootAndConnectStandalone } from "~/lib/desktopAuth";
+import { bootAndConnectStandalone, connectDesktopHub, type DesktopSignedIn } from "~/lib/desktopAuth";
 import { formatClock } from "~/lib/format";
 import { hub } from "~/rpc/client";
-import { checkSignIn, useAuth } from "~/state/auth";
-import { resetAppStore } from "~/state/store";
+import { signedInAt, useAuth } from "~/state/auth";
 import { attempt, toast } from "~/state/toast";
 
 import { SettingsRow, SettingsSection } from "./SettingsSection";
@@ -91,6 +94,33 @@ export function DeviceSettings() {
     }
   };
 
+  /**
+   * Moves the app to the hub the desktop proxy now points at: signed in there,
+   * its sync started over even for the same device, or off to pair with it.
+   */
+  const follow = (device: Device | null) => {
+    if (!device) {
+      useAuth.setState({ me: null });
+      return;
+    }
+    signedInAt(device);
+    void load();
+  };
+
+  /** Signs into the remote hub just picked; one that does not answer shows the connect screen with why. */
+  const enterRemote = async (next: DesktopState) => {
+    setDesktopState(next);
+    let signIn: DesktopSignedIn | null;
+    try {
+      signIn = await connectDesktopHub(next);
+    } catch (err) {
+      useAuth.setState({ me: undefined, error: ConnectError.from(err).rawMessage });
+      return;
+    }
+    if (signIn) setDesktopState(signIn.state);
+    follow(signIn?.device ?? null);
+  };
+
   const activateStandalone = async () => {
     const port = Number.parseInt(portText.trim(), 10);
     if (!Number.isFinite(port) || port < 1024 || port > 65535) {
@@ -99,14 +129,12 @@ export function DeviceSettings() {
     }
     setBusy(true);
     try {
-      resetAppStore();
       const { state, device } = await bootAndConnectStandalone({ port, listenAll });
       setDesktopState(state);
-      useAuth.setState({ me: device, error: undefined });
+      follow(device);
       toast("已切换到本机独立端点", state.standalone.webUrl, { tone: "success" });
-      void load();
     } catch (err) {
-      toast("启动本机端点失败", err instanceof Error ? err.message : String(err));
+      toast("启动本机端点失败", ConnectError.from(err).rawMessage);
     } finally {
       setBusy(false);
     }
@@ -128,13 +156,9 @@ export function DeviceSettings() {
   const switchHub = async (id: string) => {
     setBusy(true);
     try {
-      const next = await selectDesktopHub(id);
-      setDesktopState(next);
-      resetAppStore();
-      useAuth.setState({ me: undefined, error: undefined });
-      await checkSignIn();
+      await enterRemote(await selectDesktopHub(id));
     } catch (err) {
-      toast("切换 Hub 失败", String(err));
+      toast("切换 Hub 失败", ConnectError.from(err).rawMessage);
     } finally {
       setBusy(false);
     }
@@ -142,51 +166,62 @@ export function DeviceSettings() {
 
   const addHub = async () => {
     const clean = hubUrl.trim();
-    if (!clean) return;
     setBusy(true);
     try {
       const next = await saveDesktopHub({ title: hubTitle.trim() || clean.replace(/^https?:\/\//, ""), url: clean });
-      setDesktopState(next);
       setAddingHub(false);
       setHubTitle("");
       setHubUrl("https://");
-      resetAppStore();
-      useAuth.setState({ me: undefined, error: undefined });
-      await checkSignIn();
+      await enterRemote(next);
     } catch (err) {
-      toast("保存 Hub 失败", String(err));
+      toast("保存 Hub 失败", ConnectError.from(err).rawMessage);
     } finally {
       setBusy(false);
     }
   };
 
-  /** Leaves the local endpoint for a hub at a URL, then stops the endpoint and its node. */
+  /**
+   * Leaves the local endpoint for a hub at a URL once that hub answers, then
+   * stops the endpoint and its node. A hub that does not answer leaves the
+   * endpoint running and in use.
+   */
   const switchFromStandalone = async (target: HubTarget) => {
     setBusy(true);
     try {
-      setDesktopState("id" in target ? await selectDesktopHub(target.id) : await saveDesktopHub(target));
+      const next = "id" in target ? await selectDesktopHub(target.id) : await saveDesktopHub(target);
+      let signIn: DesktopSignedIn | null;
+      try {
+        signIn = await connectDesktopHub(next);
+      } catch (err) {
+        setDesktopState(await setDesktopMode("standalone"));
+        toast("连不上这个 Hub，仍在使用本机端点", ConnectError.from(err).rawMessage);
+        return;
+      }
       setSwitching(false);
       try {
         setDesktopState(await stopDesktopStandalone());
       } catch (err) {
-        toast("已切换，但本机端点没能停止", String(err));
+        setDesktopState(signIn?.state ?? next);
+        toast("已切换，但本机端点没能停止", ConnectError.from(err).rawMessage);
       }
-      resetAppStore();
-      useAuth.setState({ me: undefined, error: undefined });
-      await checkSignIn();
+      follow(signIn?.device ?? null);
     } catch (err) {
-      toast("切换失败", String(err));
+      toast("切换失败", ConnectError.from(err).rawMessage);
     } finally {
       setBusy(false);
     }
   };
 
-  const deleteHub = async (id: string) => {
+  const deleteHub = async (h: DesktopHub) => {
+    const yes = await confirm({ title: `移除已保存的 Hub「${h.title}」？`, description: h.url, action: "移除", destructive: true });
+    if (!yes) return;
+    setBusy(true);
     try {
-      const next = await removeDesktopHub(id);
-      setDesktopState(next);
+      setDesktopState(await removeDesktopHub(h.id));
     } catch (err) {
-      toast("删除 Hub 失败", String(err));
+      toast("删除 Hub 失败", ConnectError.from(err).rawMessage);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -321,7 +356,7 @@ export function DeviceSettings() {
                   <Button size="xs" variant="ghost" onClick={() => setAddingHub(false)}>
                     取消
                   </Button>
-                  <Button size="xs" disabled={busy} onClick={() => void addHub()}>
+                  <Button size="xs" disabled={busy || !isHubUrl(hubUrl)} onClick={() => void addHub()}>
                     保存并切换
                   </Button>
                 </div>
@@ -349,7 +384,7 @@ export function DeviceSettings() {
                         </Button>
                       )}
                       {!active && desktopState.hubs.length > 1 && (
-                        <Button size="xs" variant="ghost" className="text-destructive-foreground" onClick={() => void deleteHub(h.id)}>
+                        <Button size="xs" variant="ghost" className="text-destructive-foreground" disabled={busy} onClick={() => void deleteHub(h)}>
                           移除
                         </Button>
                       )}

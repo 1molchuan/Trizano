@@ -22,6 +22,15 @@ export function normalizeHex(raw: string | null | undefined): string | null {
   return null;
 }
 
+/**
+ * The color a hex text field commits: while typing only a complete #rrggbb,
+ * so "#112" on its way to "#112233" is not expanded to "#111122"; once the
+ * edit ends (blur, Enter) the short #rgb form too.
+ */
+export function committedHex(draft: string, done: boolean): string | null {
+  return done || HEX_6_RE.test(draft.trim()) ? normalizeHex(draft) : null;
+}
+
 export function hexToRgb(hex: string): [number, number, number] {
   const clean = (normalizeHex(hex) ?? "#000000").slice(1);
   return [

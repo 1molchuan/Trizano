@@ -5,6 +5,7 @@
 import {
   ChevronsDownUpIcon,
   CodeIcon,
+  CopyIcon,
   DownloadIcon,
   EllipsisIcon,
   EyeIcon,
@@ -31,7 +32,21 @@ import { FileBreadcrumb } from "~/components/panes/files/FileBreadcrumb";
 import { FileMenuItems } from "~/components/panes/files/FileMenuItems";
 import { FilePreview } from "~/components/panes/files/FilePreview";
 import { FileTree } from "~/components/panes/files/FileTree";
-import { baseName, dirName, filesView, rawUrl, useFilesView, useVersion } from "~/components/panes/files/files";
+import {
+  absolutePath,
+  baseName,
+  dirName,
+  fileTarget,
+  filesView,
+  isExternalPath,
+  isRelativeRef,
+  joinPath,
+  rawUrl,
+  relativeTo,
+  useFilesView,
+  useVersion,
+} from "~/components/panes/files/files";
+import { copyText } from "~/components/session/SessionActions";
 import {
   Menu,
   MenuCheckboxItem,
@@ -46,11 +61,12 @@ import {
   MenuTrigger,
 } from "~/components/ui/menu";
 import { fileIcon, isMarkdown } from "~/lib/fileIcon";
+import { editorOf, openIn, useCanOpenIn } from "~/lib/openIn";
 import { setSetting, useSetting } from "~/lib/settings";
 import { transferFiles } from "~/lib/uploads";
 import { cn } from "~/lib/utils";
 import { DEFAULT_FILES, panes, useFiles, usePanes, wsKey, type FilesState } from "~/state/panes";
-import { useAppStore } from "~/state/store";
+import { useAppStore, useNode } from "~/state/store";
 
 const TREE_MIN = 160;
 const TREE_MAX = 640;
@@ -78,11 +94,19 @@ function useRefreshes(nodeId: string, workspace: string, key: string) {
   }, [key, running]);
 }
 
-export function FilesPane({ scope, nodeId, workspace }: PaneProps) {
+export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
   const key = wsKey(nodeId, workspace.name);
   const files = useFiles(key);
+  // A file outside the workspace shows read-only, apart from the tree.
+  const external = files.active !== null && isExternalPath(files.active);
   const version = useVersion(key);
-  const [source, setSource] = useState(false);
+  const [sourceAsked, setSourceAsked] = useState(false);
+  // A file opened at a line shows its source, a Markdown file too, until its rendering is asked for.
+  const source = sourceAsked || files.line !== undefined;
+  const setSource = (on: boolean) => {
+    setSourceAsked(on);
+    if (!on) set({ line: undefined });
+  };
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
   const uploadInput = useRef<HTMLInputElement>(null);
@@ -98,7 +122,7 @@ export function FilesPane({ scope, nodeId, workspace }: PaneProps) {
       const entry = listing?.entries.find((e) => e.path === cursor);
       if (entry) return entry.directory ? entry.path : parent;
     }
-    return files.active ? dirName(files.active) : "";
+    return files.active && !external ? dirName(files.active) : "";
   };
 
   const pickUpload = (dir: string) => {
@@ -120,19 +144,34 @@ export function FilesPane({ scope, nodeId, workspace }: PaneProps) {
   const showTree = (shown: boolean) => (narrow ? setFloating(shown) : set({ tree: shown }));
 
   const showInTree = (path: string) => {
+    const reveal = () => filesView.reveal(key, path, path !== files.active);
+    if (treeShown) return reveal();
+    // A tree coming up first shows the open file; this comes after.
     showTree(true);
-    filesView.reveal(key, path, path !== files.active);
+    requestAnimationFrame(reveal);
   };
 
-  const open = (path: string) => {
-    panes.openFile(scope, key, path);
+  const open = (path: string, line?: number) => {
+    panes.openFile(scope, key, path, line);
     setFloating(false);
   };
 
-  const resizeTree = (delta: number) => {
-    const { treeWidth, treeSide } = usePanes.getState().files[key] ?? DEFAULT_FILES;
-    const width = treeWidth + (treeSide === "right" ? -delta : delta);
-    set({ treeWidth: Math.min(TREE_MAX, Math.max(TREE_MIN, width)) });
+  /** A link of the Markdown file from leads from where that file is: a workspace path opens in the tree, any other read-only. */
+  const openLink = (from: string, ref: string, line?: number) => {
+    // Joined from where the file really is, so a ".." past the workspace's top leads out of it instead of stopping there.
+    const base = isExternalPath(from) ? from : absolutePath(workspace, from);
+    const to = isRelativeRef(ref) ? joinPath(dirName(base), ref) : ref;
+    const target = fileTarget(workspace, "", to);
+    if (target.path !== "") open(target.path, line);
+  };
+
+  // The tree is drawn no wider than its max-w lets it: the drag starts from what shows and stops where it stops.
+  // While dragged the width goes to the tree directly; the store takes the final one.
+  const treeRef = useRef<HTMLDivElement>(null);
+  const treeWidthAt = (offset: number) => {
+    const { treeWidth, treeSide, active } = usePanes.getState().files[key] ?? DEFAULT_FILES;
+    const max = Math.min(TREE_MAX, width * (active ? 0.7 : 0.85));
+    return Math.max(TREE_MIN, Math.min(max, Math.min(treeWidth, max) + (treeSide === "right" ? -offset : offset)));
   };
 
   const tabs =
@@ -148,7 +187,11 @@ export function FilesPane({ scope, nodeId, workspace }: PaneProps) {
 
   const toolbar = (
     <div className="flex h-11 shrink-0 items-center gap-1 border-divider border-b ps-2 pe-2">
-      <FileBreadcrumb path={files.active} workspaceTitle={workspace.title} onPick={showInTree} />
+      {external ? (
+        <ExternalPath path={files.active!} worktree={session.worktreePath} />
+      ) : (
+        <FileBreadcrumb path={files.active} workspaceTitle={workspace.title} onPick={showInTree} />
+      )}
       <div className="ms-auto flex shrink-0 items-center gap-1">
         <input
           ref={uploadInput}
@@ -162,7 +205,7 @@ export function FilesPane({ scope, nodeId, workspace }: PaneProps) {
           }}
         />
         <PaneButton icon={UploadIcon} label="上传文件到工作区" onClick={() => pickUpload(defaultUploadDir())} />
-        {files.active && (
+        {files.active && !external && (
           <PaneButton
             icon={DownloadIcon}
             label="下载"
@@ -205,9 +248,11 @@ export function FilesPane({ scope, nodeId, workspace }: PaneProps) {
         }}
         onDrop={(e) => {
           if (!hasDraggedFiles(e)) return;
-          e.preventDefault();
           dragDepth.current = 0;
           setDragging(false);
+          // Dropped on a row of the tree, which uploads into that row's folder.
+          if (e.isDefaultPrevented()) return;
+          e.preventDefault();
           void filesView.upload(nodeId, key, workspace.name, defaultUploadDir(), transferFiles(e.dataTransfer));
         }}
         className={cn("relative flex h-full min-h-0", files.treeSide === "left" && "flex-row-reverse")}
@@ -228,6 +273,7 @@ export function FilesPane({ scope, nodeId, workspace }: PaneProps) {
                 lineNonce={files.lineNonce}
                 version={version}
                 source={source}
+                onOpenLink={openLink}
               />
             ) : (
               <PaneEmpty icon={FolderTreeIcon} action={files.tree ? undefined : { label: "显示文件树", run: () => showTree(true) }}>
@@ -236,9 +282,17 @@ export function FilesPane({ scope, nodeId, workspace }: PaneProps) {
             )}
           </div>
         )}
-        {treeShown && place === "beside" && <ResizeHandle orientation="vertical" label="调整文件树宽度" onDrag={resizeTree} />}
+        {treeShown && place === "beside" && (
+          <ResizeHandle
+            orientation="vertical"
+            label="调整文件树宽度"
+            onDrag={(offset) => (treeRef.current!.style.width = `${treeWidthAt(offset)}px`)}
+            onCommit={(offset) => set({ treeWidth: treeWidthAt(offset) })}
+          />
+        )}
         {treeShown && (
           <div
+            ref={treeRef}
             className={cn(
               "min-w-0 shrink-0",
               {
@@ -282,7 +336,11 @@ function FilesMenu(props: {
       <MenuPopup align="end" className="w-56">
         {files.active && (
           <>
-            <FileMenuItems nodeId={props.nodeId} workspace={props.workspace} path={files.active} line={files.line} />
+            {isExternalPath(files.active) ? (
+              <ExternalFileMenuItems nodeId={props.nodeId} path={files.active} line={files.line} />
+            ) : (
+              <FileMenuItems nodeId={props.nodeId} workspace={props.workspace} path={files.active} line={files.line} />
+            )}
             <MenuSeparator />
           </>
         )}
@@ -316,5 +374,41 @@ function FilesMenu(props: {
         </MenuItem>
       </MenuPopup>
     </Menu>
+  );
+}
+
+/** In place of the breadcrumb for a file outside the workspace: what it is, and its whole path. */
+function ExternalPath({ path, worktree }: { path: string; worktree: string }) {
+  const inWorktree = worktree !== "" && relativeTo(worktree, path) !== null;
+  return (
+    <div className="flex min-w-0 items-center gap-2" title={`${path}（只读）`}>
+      <span className="shrink-0 rounded-md border border-border bg-accent/60 px-1.5 py-0.5 text-[11px] text-muted-foreground">
+        {inWorktree ? "Worktree" : "外部文件"}
+      </span>
+      <span className="min-w-0 truncate text-[13px] text-subtle" dir="rtl">
+        <bdi>{path}</bdi>
+      </span>
+    </div>
+  );
+}
+
+/** What can be done with a file outside the workspace: open it in the editor or copy its path. */
+function ExternalFileMenuItems({ nodeId, path, line }: { nodeId: string; path: string; line?: number }) {
+  const node = useNode(nodeId)!.node;
+  const editor = editorOf(useSetting("editor"));
+  const home = node.info?.homeDir;
+  const full = path.startsWith("~/") && home ? `${home}${path.slice(1)}` : path;
+  return (
+    <>
+      {useCanOpenIn() && (
+        <MenuItem onClick={() => openIn(editor.id, node, full, { line })}>
+          <editor.icon className="size-4" />在 {editor.title} 中打开
+        </MenuItem>
+      )}
+      <MenuItem onClick={() => void copyText(full, "已复制路径")}>
+        <CopyIcon />
+        复制路径
+      </MenuItem>
+    </>
   );
 }

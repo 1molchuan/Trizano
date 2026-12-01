@@ -18,7 +18,7 @@ import {
   SquarePenIcon,
   XIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import type { Session } from "@molchuan/proto/node/v1/session";
 import type { Workspace } from "@molchuan/proto/node/v1/workspace";
@@ -27,6 +27,7 @@ import { useStartSession } from "~/components/AppSidebar";
 import { AgentIcon } from "~/components/AgentIcon";
 import { PaneMenu } from "~/components/panes/WorkRail";
 import { StatusPill, useSessionStatus } from "~/components/SessionBits";
+import { splitCandidates } from "~/components/sidebar/model";
 import { OpenInButton } from "~/components/session/OpenInButton";
 import { renameSession, SessionActionItems, useSessionActions } from "~/components/session/SessionActions";
 import { Button } from "~/components/ui/button";
@@ -164,7 +165,7 @@ export function ChatHeader(props: {
       </ol>
       <div className="flex shrink-0 items-center gap-1.5">
         {status && <StatusPill status={status} />}
-        {!embedded && <OpenInButton nodeId={nodeId} node={node} workspace={workspace} scope={scope} />}
+        {!embedded && <OpenInButton nodeId={nodeId} node={node} workspace={workspace} scope={scope} root={session.worktreePath || workspace.path} />}
         {!embedded && <PaneMenu scope={scope} />}
         {embedded && onCloseSplit && (
           <Hint label="关闭分屏" side="bottom">
@@ -201,10 +202,19 @@ function TitleMenu(props: {
 }) {
   const { nodeId, session, embedded, canSplit, onHandoff, onSearch } = props;
   const [renaming, setRenaming] = useState(false);
+  // Closing the menu gives focus back to the title, unless it closed for the rename field, which takes it.
+  const renamePicked = useRef(false);
   // Opening this session beside itself shows nothing: the split view picks another one here.
-  const actions = useSessionActions(nodeId, session, { onRename: () => setRenaming(true), onHandoff }).filter((a) => a.id !== "split-open");
+  const actions = useSessionActions(nodeId, session, {
+    onRename: () => {
+      renamePicked.current = true;
+      setRenaming(true);
+    },
+    onHandoff,
+  }).filter((a) => a.id !== "split-open");
 
   const rename = (title: string) => {
+    renamePicked.current = false;
     setRenaming(false);
     renameSession(nodeId, session, title);
   };
@@ -219,7 +229,11 @@ function TitleMenu(props: {
         onBlur={(e) => rename(e.currentTarget.value.trim())}
         onKeyDown={(e) => {
           if (isComposing(e.nativeEvent) || (e.key !== "Enter" && e.key !== "Escape")) return;
-          if (e.key === "Escape") e.currentTarget.value = session.title;
+          if (e.key === "Escape") {
+            // Esc ends the rename only, not the turn or a sheet around the header.
+            e.stopPropagation();
+            e.currentTarget.value = session.title;
+          }
           e.currentTarget.blur();
         }}
         className="min-w-0 flex-1 rounded-sm bg-transparent px-1 font-medium text-foreground text-sm outline-none ring-1 ring-ring/50 ring-inset focus:ring-ring"
@@ -240,8 +254,7 @@ function TitleMenu(props: {
         </h2>
         <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground/70 transition-colors group-hover/title:text-foreground group-data-popup-open/title:text-foreground" />
       </MenuTrigger>
-      {/* Focus stays where the menu leaves it, on the rename field. */}
-      <MenuPopup align="start" finalFocus={false} className="w-60">
+      <MenuPopup align="start" finalFocus={() => !renamePicked.current} className="w-60">
         <MenuItem onClick={onSearch}>
           <SearchIcon />
           会话内搜索
@@ -255,18 +268,15 @@ function TitleMenu(props: {
   );
 }
 
-/** Another active session to show beside this one, or the split view closed. */
+/** Another session to show beside this one, most recently active first, or the split view closed. */
 function SplitMenu({ nodeId, session }: { nodeId: string; session: Session }) {
   const splitTarget = useSplitSession((s) => s.secondary);
   const allNodes = useAppStore((s) => s.nodes);
   const nodeOrder = useAppStore((s) => s.nodeOrder);
-  const candidates = nodeOrder.flatMap((nid) => {
-    const n = allNodes[nid];
-    if (!n) return [];
-    return Object.values(n.sessions)
-      .filter((s) => s.archiveTime === undefined && !(nid === nodeId && s.name === session.name))
-      .map((s) => ({ nodeId: nid, nodeTitle: n.node.title, session: s }));
-  });
+  const candidates = useMemo(
+    () => splitCandidates(allNodes, nodeOrder, nodeId, session.name),
+    [allNodes, nodeOrder, nodeId, session.name],
+  );
 
   return (
     <MenuSub>
@@ -287,14 +297,14 @@ function SplitMenu({ nodeId, session }: { nodeId: string; session: Session }) {
         {candidates.length === 0 ? (
           <MenuItem disabled>没有其他可分屏的活跃会话</MenuItem>
         ) : (
-          candidates.slice(0, 15).map(({ nodeId: cid, nodeTitle, session: s }) => {
+          candidates.map(({ nodeId: cid, session: s }) => {
             const active = splitTarget?.nodeId === cid && splitTarget?.sessionName === s.name;
             return (
               <MenuItem key={`${cid}/${s.name}`} onClick={() => splitSession.open(cid, s.name)}>
                 <AgentIcon agent={s.agent} className="size-3.5 shrink-0" />
                 <span className="min-w-0 flex-1 truncate">{s.title}</span>
                 {active && <CheckIcon className="size-3.5 shrink-0 text-primary" aria-label="当前分屏" />}
-                <span className="shrink-0 text-[10px] text-muted-foreground">{nodeTitle}</span>
+                <span className="shrink-0 text-[10px] text-muted-foreground">{allNodes[cid]!.node.title}</span>
               </MenuItem>
             );
           })

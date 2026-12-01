@@ -4,6 +4,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Item } from "@molchuan/proto/node/v1/item";
 
 import { Button } from "~/components/ui/button";
+import { useSetting } from "~/lib/settings";
+import { isComposing } from "~/lib/utils";
+import { useOverlay } from "~/state/overlay";
 
 function searchableText(it: Item): string {
   switch (it.body.case) {
@@ -26,6 +29,28 @@ function searchableText(it: Item): string {
   }
 }
 
+/**
+ * The items holding the query, in timeline order. Thoughts the timeline leaves out are not searched: a match
+ * there could not be shown. A subagent's own thoughts stay, as its card shows them.
+ */
+export function searchMatches(items: Item[], query: string, showReasoning: boolean): string[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const ids: string[] = [];
+  for (const it of items) {
+    if (!showReasoning && !it.parentToolId && it.body.case === "reasoning") continue;
+    if (searchableText(it).toLowerCase().includes(q)) ids.push(it.id);
+  }
+  return ids;
+}
+
+/** The selected match's place among the matches; once it is gone, the place it had, kept within them. -1 for none. */
+export function matchIndex(matches: string[], selected: { id: string; at: number } | undefined): number {
+  if (!selected || matches.length === 0) return -1;
+  const at = matches.indexOf(selected.id);
+  return at >= 0 ? at : Math.min(selected.at, matches.length - 1);
+}
+
 export function TimelineSearchBar({
   open,
   items,
@@ -38,18 +63,13 @@ export function TimelineSearchBar({
   onSelectMatch: (itemId: string) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const showReasoning = useSetting("showReasoning");
   const [query, setQuery] = useState("");
-  const [idx, setIdx] = useState(0);
+  // Selected by item, so earlier turns loading in front of it keep it selected at its new place.
+  const [selected, setSelected] = useState<{ id: string; at: number }>();
 
-  const matches = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q || !items) return [];
-    const ids: string[] = [];
-    for (const it of items) {
-      if (searchableText(it).toLowerCase().includes(q)) ids.push(it.id);
-    }
-    return ids;
-  }, [items, query]);
+  const matches = useMemo(() => (items ? searchMatches(items, query, showReasoning) : []), [items, query, showReasoning]);
+  const idx = matchIndex(matches, selected);
 
   useEffect(() => {
     if (open) {
@@ -61,18 +81,20 @@ export function TimelineSearchBar({
   }, [open]);
 
   useEffect(() => {
-    setIdx(0);
-    if (open && matches.length > 0) {
-      onSelectMatch(matches[0]!);
-    }
+    const first = matches[0];
+    setSelected(first === undefined ? undefined : { id: first, at: 0 });
+    if (open && first !== undefined) onSelectMatch(first);
   }, [query, open]);
+
+  // Esc closes the bar from anywhere, once whatever is open over it has closed.
+  useOverlay("bar", open, onClose);
 
   if (!open) return null;
 
   const step = (delta: number) => {
     if (matches.length === 0) return;
-    const next = (idx + delta + matches.length) % matches.length;
-    setIdx(next);
+    const next = idx < 0 ? (delta > 0 ? 0 : matches.length - 1) : (idx + delta + matches.length) % matches.length;
+    setSelected({ id: matches[next]!, at: next });
     onSelectMatch(matches[next]!);
   };
 
@@ -88,12 +110,10 @@ export function TimelineSearchBar({
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
+          if (isComposing(e.nativeEvent)) return;
           if (e.key === "Enter") {
             e.preventDefault();
             step(e.shiftKey ? -1 : 1);
-          } else if (e.key === "Escape") {
-            e.preventDefault();
-            onClose();
           }
         }}
         placeholder="在当前会话中查找…"
@@ -101,7 +121,7 @@ export function TimelineSearchBar({
       />
       {query && (
         <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
-          {matches.length === 0 ? "0/0" : `${idx + 1}/${matches.length}`}
+          {`${idx + 1}/${matches.length}`}
         </span>
       )}
       <Button type="button" variant="ghost" size="icon-xs" disabled={matches.length === 0} aria-label="上一处" onClick={() => step(-1)}>

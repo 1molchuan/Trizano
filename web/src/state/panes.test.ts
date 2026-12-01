@@ -22,45 +22,87 @@ beforeEach(() => {
 const load = () => import("./panes");
 
 describe("panes", () => {
-  it("stacks under the last used column, three to a column, at most two columns", async () => {
-    const { panes, usePanes, layoutOf } = await load();
+  it("opens panes as tabs of the last used column, each shown in turn with the whole height", async () => {
+    const { panes, usePanes, layoutOf, isShown } = await load();
     const layout = () => layoutOf(usePanes.getState(), "a");
     panes.open("a", "tasks");
     panes.open("a", "files");
-    expect(layout().columns).toEqual([{ id: 0, panes: ["tasks", "files"], heights: [0.5, 0.5], width: 0 }]);
+    expect(layout().columns).toEqual([{ id: 0, panes: ["tasks", "files"], active: "files", width: 0 }]);
     panes.open("a", "terminal");
-    expect(layout().columns[0]!.panes).toEqual(["tasks", "files", "terminal"]);
-    expect(layout().columns[0]!.heights.map((h) => h.toFixed(3))).toEqual(["0.333", "0.333", "0.333"]);
     panes.open("a", "diff");
-    expect(layout().columns.map((c) => c.panes)).toEqual([["tasks", "files", "terminal"], ["diff"]]);
-    expect(layout().lastColumn).toBe(1);
+    panes.open("a", "sidechat");
+    expect(layout().columns).toHaveLength(1);
+    expect(layout().columns[0]).toMatchObject({ panes: ["tasks", "files", "terminal", "diff", "sidechat"], active: "sidechat" });
+    expect(isShown("a", "sidechat")).toBe(true);
+    expect(isShown("a", "files")).toBe(false);
+    panes.open("a", "files");
+    expect(layout().columns[0]!.active).toBe("files");
+    expect(layout().columns[0]!.panes).toHaveLength(5);
   });
 
-  it("goes to the other column when the last one is full, and replaces its bottom pane when both are", async () => {
-    const { placed, EMPTY_LAYOUT } = await load();
-    const full = { id: 0, panes: ["tasks", "files", "terminal"] as const, heights: [1 / 3, 1 / 3, 1 / 3], width: 0 };
-    const twoColumns = {
-      ...EMPTY_LAYOUT,
-      columns: [
-        { ...full, panes: [...full.panes] },
-        { id: 1, panes: [], heights: [], width: 300 },
-      ],
-      lastColumn: 0,
-    };
-    expect(placed(twoColumns, "diff").columns[1]!.panes).toEqual(["diff"]);
-    expect(placed(twoColumns, "diff").lastColumn).toBe(1);
+  it("splits a tab into a column of its own and moves tabs between the two", async () => {
+    const { placed, moved, canMoveToOtherColumn, EMPTY_LAYOUT } = await load();
+    const one = placed(placed(EMPTY_LAYOUT, "diff"), "terminal");
+    expect(canMoveToOtherColumn(placed(EMPTY_LAYOUT, "diff"), "diff")).toBe(false);
+    const two = moved(one, "terminal");
+    expect(two.columns).toEqual([
+      { id: 0, panes: ["diff"], active: "diff", width: 0 },
+      { id: 1, panes: ["terminal"], active: "terminal", width: 0 },
+    ]);
+    expect(two.lastColumn).toBe(1);
+    // A new pane joins the column last used.
+    expect(placed(two, "files").columns[1]).toMatchObject({ panes: ["terminal", "files"], active: "files" });
+    // Moving a column's last tab away merges the columns.
+    const merged = moved(two, "diff");
+    expect(merged.columns).toEqual([{ id: 1, panes: ["terminal", "diff"], active: "diff", width: 0 }]);
+    expect(merged.lastColumn).toBe(0);
+  });
 
-    const bothFull = {
-      columns: [
-        { ...full, panes: [...full.panes] },
-        { ...full, id: 1, panes: [...full.panes] },
-      ],
-      maximized: "terminal" as const,
+  it("shows the next tab when the shown one closes, the one before at the end", async () => {
+    const { panes, usePanes, layoutOf } = await load();
+    const column = () => layoutOf(usePanes.getState(), "a").columns[0]!;
+    panes.open("a", "tasks");
+    panes.open("a", "files");
+    panes.open("a", "diff");
+    panes.open("a", "files");
+    panes.close("a", "files");
+    expect(column()).toMatchObject({ panes: ["tasks", "diff"], active: "diff" });
+    panes.close("a", "diff");
+    expect(column()).toMatchObject({ panes: ["tasks"], active: "tasks" });
+  });
+
+  it("reads layouts kept before columns had tabs, showing each column's bottom pane", async () => {
+    held.set(
+      "molchuan:panes:v1",
+      JSON.stringify({
+        layouts: {
+          a: {
+            columns: [
+              { id: 0, panes: ["tasks", "files"], heights: [0.5, 0.5], width: 0 },
+              { id: 1, panes: ["diff", "terminal"], heights: [0.3, 0.7], width: 420 },
+            ],
+            maximized: "diff",
+            lastColumn: 1,
+            touched: 5,
+          },
+          broken: { columns: "no", touched: 1 },
+        },
+        lastLayout: { columns: [{ id: 0, panes: ["terminal", "nonsense"], heights: [1, 0], width: 0 }], maximized: "terminal", lastColumn: 3 },
+      }),
+    );
+    const { usePanes, layoutOf } = await load();
+    const a = layoutOf(usePanes.getState(), "a");
+    expect(a.columns).toEqual([
+      { id: 0, panes: ["tasks", "files"], active: "files", width: 0 },
+      { id: 1, panes: ["diff", "terminal"], active: "diff", width: 420 },
+    ]);
+    expect(a.maximized).toBe("diff");
+    expect(usePanes.getState().layouts.broken).toBeUndefined();
+    expect(usePanes.getState().lastLayout).toEqual({
+      columns: [{ id: 0, panes: ["terminal"], active: "terminal", width: 0 }],
+      maximized: null,
       lastColumn: 0,
-    };
-    const next = placed(bothFull, "diff");
-    expect(next.columns[0]!.panes).toEqual(["tasks", "files", "diff"]);
-    expect(next.maximized).toBeNull();
+    });
   });
 
   it("keeps one pane of a kind and remembers its column as the last used", async () => {
@@ -103,14 +145,19 @@ describe("panes", () => {
     expect(layoutOf(usePanes.getState(), "a").columns.map((c) => c.id)).toEqual([1, 0]);
   });
 
-  it("restores a maximized pane when another opens, which would be hidden under it", async () => {
+  it("keeps a maximized column maximized with the tab opened in it, and restores it for another column", async () => {
     const { panes, usePanes, layoutOf } = await load();
+    const layout = () => layoutOf(usePanes.getState(), "a");
     panes.open("a", "terminal");
     panes.maximize("a", "terminal");
     panes.open("a", "terminal");
-    expect(layoutOf(usePanes.getState(), "a").maximized).toBe("terminal");
+    expect(layout().maximized).toBe("terminal");
     panes.openFile("a", "local/w", "README.md");
-    expect(layoutOf(usePanes.getState(), "a").maximized).toBeNull();
+    expect(layout()).toMatchObject({ maximized: "files", columns: [{ active: "files" }] });
+    panes.moveToOtherColumn("a", "files");
+    panes.maximize("a", "terminal");
+    panes.open("a", "files");
+    expect(layout().maximized).toBeNull();
   });
 
   it("toggles a pane that is open but off screen into view instead of closing it", async () => {
@@ -174,15 +221,13 @@ describe("panes", () => {
     expect(layoutOf(usePanes.getState(), "a").maximized).toBeNull();
   });
 
-  it("resizes columns and rows", async () => {
+  it("keeps the columns' widths a drag ends with", async () => {
     const { panes, usePanes, layoutOf } = await load();
     panes.open("a", "tasks");
     panes.open("a", "files");
-    panes.resizeColumn("a", 0, 420);
-    panes.resizeRow("a", 0, 1, 0.2);
-    const column = layoutOf(usePanes.getState(), "a").columns[0]!;
-    expect(column.width).toBe(420);
-    expect(column.heights.map((h) => h.toFixed(1))).toEqual(["0.7", "0.3"]);
+    panes.moveToOtherColumn("a", "files");
+    panes.resizeColumns("a", [380, 420]);
+    expect(layoutOf(usePanes.getState(), "a").columns.map((c) => c.width)).toEqual([380, 420]);
   });
 
   it("opens a file once and switches to it; closing picks a neighbor", async () => {

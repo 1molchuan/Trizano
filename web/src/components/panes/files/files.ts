@@ -6,7 +6,7 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { create } from "zustand";
 
-import type { FileInfo } from "@molchuan/proto/node/v1/file";
+import type { FileInfo, ReadExternalFileResponse } from "@molchuan/proto/node/v1/file";
 import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
 import { nodeApi } from "~/rpc/client";
@@ -68,9 +68,69 @@ export function absolutePath(workspace: Workspace, path: string): string {
 
 /** path relative to the workspace, as an agent may give it either way; null when it lies outside. */
 export function relativePath(workspace: Workspace, path: string): string | null {
-  if (!path.startsWith("/")) return path.replace(/^\.\//, "");
-  if (path === workspace.path) return "";
-  return path.startsWith(`${workspace.path}/`) ? path.slice(workspace.path.length + 1) : null;
+  return relativeTo(workspace.path, path);
+}
+
+/** path relative to the directory root, as an agent may give it either way; null when it lies outside, "../" climbing out too. */
+export function relativeTo(root: string, path: string): string | null {
+  if (!isExternalPath(path)) return within(path);
+  if (path === root) return "";
+  return path.startsWith(`${root}/`) ? within(path.slice(root.length + 1)) : null;
+}
+
+/** A relative path with its "." and ".." taken out; null when a ".." climbs above where it starts. */
+function within(rel: string): string | null {
+  const parts: string[] = [];
+  for (const part of rel.split("/")) {
+    if (part === "..") {
+      if (parts.pop() === undefined) return null;
+    } else if (part !== "." && part !== "") parts.push(part);
+  }
+  return parts.join("/");
+}
+
+/**
+ * A file tab's path names a file outside the workspace when it is absolute
+ * or under the home directory as "~/…"; the files pane shows it read-only,
+ * apart from the tree. Paths inside the workspace are relative.
+ */
+export function isExternalPath(path: string): boolean {
+  return path.startsWith("/") || path.startsWith("~/");
+}
+
+/** Where a path an agent gave opens: in the workspace's tree, or read-only as a file outside it. */
+export type FileTarget = { kind: "workspace"; path: string } | { kind: "external"; path: string };
+
+/**
+ * Resolves a path an agent gave. A session in a worktree works there: its
+ * relative paths are the worktree's, and the worktree's files, outside the
+ * workspace's directory, open read-only. Anything else outside the
+ * workspace opens read-only too, where the node allows it.
+ */
+export function fileTarget(workspace: Workspace, worktreePath: string, path: string): FileTarget {
+  if (worktreePath) {
+    const inTree = relativeTo(worktreePath, path);
+    if (inTree !== null) return { kind: "external", path: inTree === "" ? worktreePath : `${worktreePath}/${inTree}` };
+  }
+  const rel = relativePath(workspace, path);
+  if (rel !== null) return { kind: "workspace", path: rel };
+  // A relative path climbing out of the directory it is relative to.
+  return { kind: "external", path: isExternalPath(path) ? path : joinPath(worktreePath || workspace.path, path) };
+}
+
+const prefetched = new Map<string, ReadExternalFileResponse>();
+
+/** Keeps a file read before its tab opened, for the preview to show instead of reading it again. */
+export function holdExternal(nodeId: string, path: string, file: ReadExternalFileResponse) {
+  prefetched.set(`${nodeId}:${path}`, file);
+}
+
+/** The file held for the tab, once. */
+export function takeExternal(nodeId: string, path: string): ReadExternalFileResponse | undefined {
+  const key = `${nodeId}:${path}`;
+  const file = prefetched.get(key);
+  prefetched.delete(key);
+  return file;
 }
 
 /** The node gives matches as byte offsets into the UTF-8 path; these are its characters' indexes. */
@@ -84,6 +144,26 @@ export function charPositions(path: string, bytes: number[]): number[] {
     offset += encoder.encode(char).length;
   });
   return out;
+}
+
+/** rel, relative to the directory dir ("" for the root), as a path: "docs" + "../a.png" → "a.png". */
+export function joinPath(dir: string, rel: string): string {
+  const parts = dir.split("/").filter(Boolean);
+  for (const part of rel.split("/")) {
+    if (part === "..") parts.pop();
+    else if (part !== "." && part !== "") parts.push(part);
+  }
+  return `${dir.startsWith("/") ? "/" : ""}${parts.join("/")}`;
+}
+
+/** A path a Markdown file gives relative to itself: not a URL, not absolute. */
+export function isRelativeRef(ref: string): boolean {
+  return !/^[a-z][a-z0-9+.-]*:/i.test(ref) && !isExternalPath(ref) && !ref.startsWith("/nodes/");
+}
+
+/** A URL of the node's that reads the file again after refresh number version, past the browser's cache. */
+export function versioned(url: string, version: number): string {
+  return version > 0 && url.startsWith("/nodes/") ? `${url}${url.includes("?") ? "&" : "?"}v=${version}` : url;
 }
 
 export function rawUrl(nodeId: string, workspace: string, path: string, opts: { download?: boolean } = {}): string {
@@ -148,9 +228,12 @@ export const filesView = {
     loading.add(flight);
     try {
       const res = await nodeApi(nodeId).files.listDirectory({ workspace, path: dir });
-      useFilesView.setState((s) => ({
-        listings: { ...s.listings, [key]: { entries: res.entries, truncated: res.truncated, version } },
-      }));
+      // A listing of a later refresh that came back first stays.
+      useFilesView.setState((s) =>
+        (s.listings[key]?.version ?? -1) > version
+          ? s
+          : { listings: { ...s.listings, [key]: { entries: res.entries, truncated: res.truncated, version } } },
+      );
     } catch (err) {
       const e = ConnectError.from(err);
       if (e.code === Code.NotFound) filesView.collapse(wsKey, dir);

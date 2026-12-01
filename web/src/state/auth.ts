@@ -10,9 +10,14 @@ interface AuthState {
   me: Device | null | undefined;
   /** Why the sign-in could not be checked, e.g. the hub is unreachable. */
   error?: string;
+  /**
+   * Counts the hubs the desktop client moved to while signed in, so the sync
+   * starts over against the new one even when the device name is the same.
+   */
+  connection: number;
 }
 
-export const useAuth = create<AuthState>(() => ({ me: undefined }));
+export const useAuth = create<AuthState>(() => ({ me: undefined, connection: 0 }));
 
 /** Asks the hub which device this browser is signed in as. */
 export async function checkSignIn() {
@@ -24,4 +29,9 @@ export async function checkSignIn() {
     const e = ConnectError.from(err);
     if (e.code !== Code.Unauthenticated) useAuth.setState({ error: e.rawMessage });
   }
+}
+
+/** Signs in as device on the hub the desktop proxy now points at, restarting the sync. */
+export function signedInAt(device: Device) {
+  useAuth.setState((s) => ({ me: device, error: undefined, connection: s.connection + 1 }));
 }

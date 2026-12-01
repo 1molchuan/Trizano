@@ -8,12 +8,21 @@ import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
-import type { DesktopHub } from "~/lib/desktop";
+import { isHubUrl, type DesktopHub } from "~/lib/desktop";
 
 /** A saved hub by id, or a new one to save. */
 export type HubTarget = { id: string } | { title: string; url: string };
 
-const NEW = "new";
+export const NEW_HUB = "new";
+
+/**
+ * The choice the dialog shows: what the person picked while it still exists,
+ * else the first saved hub, so the default follows the hubs as they load or go.
+ */
+export function hubChoice(picked: string | null, hubs: DesktopHub[]): string {
+  if (picked === NEW_HUB || hubs.some((h) => h.id === picked)) return picked!;
+  return hubs[0]?.id ?? NEW_HUB;
+}
 
 export function SwitchToHubDialog(props: {
   open: boolean;
@@ -22,13 +31,13 @@ export function SwitchToHubDialog(props: {
   busy: boolean;
   onSwitch: (target: HubTarget) => void;
 }) {
-  const [choice, setChoice] = useState(props.hubs[0]?.id ?? NEW);
+  const [picked, setPicked] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [url, setUrl] = useState("https://");
-  const typed = url.trim().replace(/^https?:\/\//, "") !== "";
+  const choice = hubChoice(picked, props.hubs);
 
   const target = (): HubTarget =>
-    choice === NEW ? { title: title.trim() || url.trim().replace(/^https?:\/\//, ""), url: url.trim() } : { id: choice };
+    choice === NEW_HUB ? { title: title.trim() || url.trim().replace(/^https?:\/\//, ""), url: url.trim() } : { id: choice };
 
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
@@ -36,11 +45,11 @@ export function SwitchToHubDialog(props: {
         <DialogHeader>
           <DialogTitle>切换到网址</DialogTitle>
           <DialogDescription>
-            改为连接已经发布的 Hub，比如 Mac mini 的 Tailscale 地址。切换后会停止本机独立端点和它的节点，上面正在运行的会话会中断；以后可以在这里切回本机。
+            改为连接已经发布的 Hub，比如 Mac mini 的 Tailscale 地址。会先确认能连上它，再停止本机独立端点和它的节点，上面正在运行的会话会中断；以后可以在这里切回本机。
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          <RadioGroup value={choice} onValueChange={(v) => setChoice(v as string)} aria-label="要切换到的 Hub" className="flex flex-col gap-2">
+          <RadioGroup value={choice} onValueChange={(v) => setPicked(v as string)} aria-label="要切换到的 Hub" className="flex flex-col gap-2">
             {props.hubs.map((h) => (
               <Radio.Root
                 key={h.id}
@@ -52,13 +61,13 @@ export function SwitchToHubDialog(props: {
               </Radio.Root>
             ))}
             <Radio.Root
-              value={NEW}
+              value={NEW_HUB}
               className="flex min-w-0 cursor-pointer rounded-lg border border-border px-3 py-2 text-left text-sm outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring data-[checked]:border-ring data-[checked]:ring-1 data-[checked]:ring-ring"
             >
               新网址
             </Radio.Root>
           </RadioGroup>
-          {choice === NEW && (
+          {choice === NEW_HUB && (
             <div className="mt-2 flex flex-col gap-2">
               <Input
                 value={url}
@@ -75,7 +84,7 @@ export function SwitchToHubDialog(props: {
           <Button variant="ghost" onClick={() => props.onOpenChange(false)}>
             取消
           </Button>
-          <Button disabled={props.busy || (choice === NEW && !typed)} onClick={() => props.onSwitch(target())}>
+          <Button disabled={props.busy || (choice === NEW_HUB && !isHubUrl(url))} onClick={() => props.onSwitch(target())}>
             切换并停止本机端点
           </Button>
         </DialogFooter>

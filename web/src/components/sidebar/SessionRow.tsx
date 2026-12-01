@@ -7,9 +7,11 @@ import { ArchiveIcon, ChevronDownIcon, GitBranchIcon, SparklesIcon, SquareTermin
 import {
   cloneElement,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type ComponentProps,
+  type MouseEvent,
   type ReactElement,
   type ReactNode,
 } from "react";
@@ -27,14 +29,15 @@ import { useSetting } from "~/lib/settings";
 import { cn, isComposing } from "~/lib/utils";
 import { sessionIdOf, useNode } from "~/state/store";
 
-import type { ChildStats } from "./model";
+import { MAX_TREE_DEPTH, type ChildStats } from "./model";
 import { sidebarView, type TreeCollapseStyle } from "./view";
 
 /**
- * A session in the sidebar: right click for its actions, double click its
- * title to rename it, hover for the archive button. Supports nested delegation
+ * A session in the sidebar: right click for its actions (renaming among
+ * them), double click the title of the one shown to rename it, hover for the
+ * archive button. Supports nested delegation
  * tree rows with single-paint curved SVG connectors and summary/ring collapsed
- * child indicators.
+ * child indicators; descendants deeper than MAX_TREE_DEPTH keep its indent.
  */
 export function SessionRow({
   nodeId,
@@ -63,11 +66,25 @@ export function SessionRow({
 }) {
   const params = useParams({ strict: false });
   const id = sessionIdOf(session.name);
+  const active = params.node === nodeId && params.session === id;
   const status = useSessionStatus(nodeId, session);
   const [renaming, setRenaming] = useState(false);
   const actions = useSessionActions(nodeId, session, { onRename: () => setRenaming(true) });
   const hasChildren = (childStats?.total ?? 0) > 0;
-  const indentPx = depth > 0 ? depth * 18 : 0;
+  const shownDepth = Math.min(depth, MAX_TREE_DEPTH);
+  const shownAncestors = ancestorsLast.slice(0, Math.max(shownDepth - 1, 0));
+  const indentPx = shownDepth * 18;
+
+  // A click opens the row at once. Double clicking renames only the row that
+  // was already shown when the double click began: the first click of one on
+  // another row opened it, so its second click must not rename it too.
+  const shownAtClick = useRef(false);
+  const noteClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (e.detail === 1) shownAtClick.current = active;
+  };
+  const renameShown = () => {
+    if (shownAtClick.current) setRenaming(true);
+  };
 
   if (renaming) {
     return (
@@ -114,8 +131,9 @@ export function SessionRow({
         <ContextMenuTrigger
           render={
             <Row
-              link={<Link to="/s/$node/$session" params={{ node: nodeId, session: id }} />}
-              active={params.node === nodeId && params.session === id}
+              link={<Link to="/s/$node/$session" params={{ node: nodeId, session: id }} onClick={noteClick} />}
+              active={active}
+              flush={place}
               draggable
               onDragStart={(e) => {
                 e.dataTransfer.setData(
@@ -125,9 +143,9 @@ export function SessionRow({
                 e.dataTransfer.setData("text/plain", session.title);
                 e.dataTransfer.effectAllowed = "copy";
               }}
-              depth={depth}
+              depth={shownDepth}
               isLastChild={isLastChild}
-              ancestorsLast={ancestorsLast}
+              ancestorsLast={shownAncestors}
               prefix={
                 hasChildren && onToggleChildren ? (
                   <button
@@ -149,7 +167,7 @@ export function SessionRow({
               title={session.title}
               titleGenerating={session.titleGenerating}
               subtitle={place ? <Place nodeId={nodeId} session={session} /> : metaBadges}
-              onTitleDoubleClick={() => setRenaming(true)}
+              onTitleDoubleClick={renameShown}
               meta={status ? <StatusPill status={status} /> : <Ago time={session.updateTime} />}
               action={<ArchiveButton onArchive={() => void setArchived(nodeId, session, true)} />}
             />
@@ -162,9 +180,15 @@ export function SessionRow({
       </ContextMenu>
       {hasChildren && !childrenOpen && treeStyle === "summary" && onToggleChildren && (
         <li
-          className="group/summary flex list-none items-center gap-1 pe-2"
+          className="group/summary relative flex list-none items-center gap-1 pe-2"
           style={{ paddingInlineStart: `${40 + indentPx}px` }}
         >
+          {/* The collapsed children hang off the row as one more child, the lines of its ancestors going on past it. */}
+          <TreeConnector
+            depth={shownDepth + 1}
+            isLast
+            ancestorsLast={shownDepth > 0 ? [...shownAncestors, isLastChild] : []}
+          />
           <button
             type="button"
             onClick={onToggleChildren}
@@ -219,9 +243,14 @@ function ChildRingIcon({ agent, stats, dimmed }: { agent: string; stats: ChildSt
   );
 }
 
-/** Single-paint SVG curved elbow connector (no double-painted alpha joints), plus ancestor continuation guides for depth >= 2. */
-function TreeConnector({ depth, isLast, ancestorsLast }: { depth: number; isLast: boolean; ancestorsLast: boolean[] }) {
+/**
+ * Single-paint SVG curved elbow connector (no double-painted alpha joints), plus
+ * ancestor continuation guides for depth >= 2. A leaf's elbow reaches on to its
+ * icon, past where a parent's chevron would start.
+ */
+function TreeConnector({ depth, isLast, ancestorsLast, leaf = false }: { depth: number; isLast: boolean; ancestorsLast: boolean[]; leaf?: boolean }) {
   const left = 18 + (depth - 1) * 18;
+  const reach = leaf ? 34 : 18;
   return (
     <>
       {ancestorsLast.map((ancestorEnded, idx) =>
@@ -240,13 +269,13 @@ function TreeConnector({ depth, isLast, ancestorsLast }: { depth: number; isLast
       )}
       <svg
         aria-hidden
-        className="pointer-events-none absolute top-0 bottom-0 h-full w-5 text-sidebar-border"
-        style={{ insetInlineStart: `${left}px` }}
-        viewBox="0 0 20 36"
+        className="pointer-events-none absolute top-0 bottom-0 h-full text-sidebar-border"
+        style={{ insetInlineStart: `${left}px`, width: `${reach + 2}px` }}
+        viewBox={`0 0 ${reach + 2} 36`}
         preserveAspectRatio="none"
       >
         <path
-          d={isLast ? "M 6 0 L 6 12 Q 6 18 12 18 L 18 18" : "M 6 0 L 6 36 M 6 12 Q 6 18 12 18 L 18 18"}
+          d={`${isLast ? "M 6 0 L 6 12" : "M 6 0 L 6 36 M 6 12"} Q 6 18 12 18 L ${reach} 18`}
           fill="none"
           stroke="currentColor"
           strokeWidth="1.25"
@@ -307,6 +336,7 @@ function Place({ nodeId, session }: { nodeId: string; session: Session }) {
 function Row({
   link,
   active,
+  flush = false,
   depth = 0,
   isLastChild = false,
   ancestorsLast = [],
@@ -323,6 +353,8 @@ function Row({
 }: {
   link: ReactElement<{ className?: string; style?: React.CSSProperties; children?: ReactNode }>;
   active: boolean;
+  /** Starts at the list's own inset, as rows of the shelves do, rather than under a workspace. */
+  flush?: boolean;
   depth?: number;
   isLastChild?: boolean;
   ancestorsLast?: boolean[];
@@ -336,7 +368,7 @@ function Row({
   /** Shown over meta while the row is hovered. */
   action?: ReactNode;
 } & Omit<ComponentProps<"li">, "prefix">) {
-  const baseInset = subtitle ? 10 : prefix ? 18 : 36;
+  const baseInset = flush ? 10 : prefix ? 18 : 36;
   const inset = depth > 0 ? 36 + depth * 18 - (prefix ? 18 : 0) : baseInset;
   const linkClass = cn(
     "flex items-center gap-2 rounded-lg pe-2 text-[13px] outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
@@ -354,7 +386,7 @@ function Row({
       )}
       {...props}
     >
-      {depth > 0 && <TreeConnector depth={depth} isLast={isLastChild} ancestorsLast={ancestorsLast} />}
+      {depth > 0 && <TreeConnector depth={depth} isLast={isLastChild} ancestorsLast={ancestorsLast} leaf={!prefix} />}
       {cloneElement(
         link,
         { className: linkClass, style: { paddingInlineStart: `${inset}px` } },
@@ -373,7 +405,8 @@ function Row({
         <span className={cn("flex shrink-0 items-center", action && "group-focus-within/row:invisible group-hover/row:invisible group-has-data-confirming/row:invisible")}>{meta}</span>,
       )}
       {action && (
-        <span className="absolute inset-y-0 right-1.5 flex items-center opacity-0 focus-within:opacity-100 group-hover/row:opacity-100 has-data-confirming:opacity-100">
+        // Hidden, it takes no taps: on touch screens rows archive from the long-press menu.
+        <span className="pointer-events-none absolute inset-y-0 right-1.5 flex items-center opacity-0 focus-within:pointer-events-auto focus-within:opacity-100 group-hover/row:pointer-events-auto group-hover/row:opacity-100 has-data-confirming:pointer-events-auto has-data-confirming:opacity-100">
           {action}
         </span>
       )}
@@ -425,7 +458,11 @@ function RenameInput({ title, onDone }: { title: string; onDone: (title: string)
       onBlur={(e) => onDone(e.currentTarget.value.trim())}
       onKeyDown={(e) => {
         if (isComposing(e.nativeEvent) || (e.key !== "Enter" && e.key !== "Escape")) return;
-        if (e.key === "Escape") e.currentTarget.value = title;
+        if (e.key === "Escape") {
+          // Esc ends the rename only, not the phone's sidebar sheet around it.
+          e.stopPropagation();
+          e.currentTarget.value = title;
+        }
         e.currentTarget.blur();
       }}
       className="h-7 min-w-0 flex-1 rounded-md bg-sidebar px-2 text-sidebar-foreground text-sm outline-none ring-1 ring-ring/50 ring-inset focus:ring-ring"

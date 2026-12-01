@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 
 import {
   buildCustomCssVars,
@@ -6,6 +6,7 @@ import {
   normalizeHex,
   type CustomThemeColors,
 } from "~/lib/colorTheme";
+import { isRecord, readJSON, readText, removeItem, writeJSON, writeText } from "~/lib/safeStorage";
 
 export type Theme = "light" | "dark" | "system";
 
@@ -42,6 +43,7 @@ const STORAGE_KEY = "molchuan:theme";
 const VARIANT_STORAGE_KEY = "molchuan:theme-variant";
 const CUSTOM_COLORS_KEY = "molchuan:custom-colors";
 const MEDIA_QUERY = "(prefers-color-scheme: dark)";
+const THEME_KEYS: ReadonlySet<string> = new Set([STORAGE_KEY, VARIANT_STORAGE_KEY, CUSTOM_COLORS_KEY]);
 const EMPTY_CUSTOM: CustomThemeColors = {};
 const DEFAULT_THEME_SNAPSHOT: ThemeSnapshot = {
   theme: "system",
@@ -59,41 +61,32 @@ function emitChange() {
   for (const listener of listeners) listener();
 }
 
-function hasThemeStorage() {
-  return typeof window !== "undefined" && typeof localStorage !== "undefined";
-}
-
 function getSystemDark() {
   return typeof window !== "undefined" && window.matchMedia(MEDIA_QUERY).matches;
 }
 
 function getStored(): Theme {
-  if (!hasThemeStorage()) return DEFAULT_THEME_SNAPSHOT.theme;
-  const raw = localStorage.getItem(STORAGE_KEY);
+  const raw = readText(STORAGE_KEY);
   if (raw === "light" || raw === "dark" || raw === "system") return raw;
   return DEFAULT_THEME_SNAPSHOT.theme;
 }
 
 function getStoredVariant(): ThemeVariant {
-  if (!hasThemeStorage()) return DEFAULT_THEME_SNAPSHOT.variant;
-  const raw = localStorage.getItem(VARIANT_STORAGE_KEY);
+  const raw = readText(VARIANT_STORAGE_KEY);
   if (raw && VALID_VARIANTS.has(raw)) return raw as ThemeVariant;
   return DEFAULT_THEME_SNAPSHOT.variant;
 }
 
 function getStoredCustom(): CustomThemeColors {
-  if (!hasThemeStorage()) return EMPTY_CUSTOM;
-  const raw = localStorage.getItem(CUSTOM_COLORS_KEY);
-  if (!raw) return EMPTY_CUSTOM;
-  try {
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    const background = typeof parsed.background === "string" ? normalizeHex(parsed.background) ?? undefined : undefined;
-    const accent = typeof parsed.accent === "string" ? normalizeHex(parsed.accent) ?? undefined : undefined;
-    if (!background && !accent) return EMPTY_CUSTOM;
-    return { ...(background ? { background } : {}), ...(accent ? { accent } : {}) };
-  } catch {
-    return EMPTY_CUSTOM;
-  }
+  return readJSON(CUSTOM_COLORS_KEY, customColorsOf) ?? EMPTY_CUSTOM;
+}
+
+function customColorsOf(raw: unknown): CustomThemeColors | undefined {
+  if (!isRecord(raw)) return undefined;
+  const background = typeof raw.background === "string" ? (normalizeHex(raw.background) ?? undefined) : undefined;
+  const accent = typeof raw.accent === "string" ? (normalizeHex(raw.accent) ?? undefined) : undefined;
+  if (!background && !accent) return undefined;
+  return { ...(background ? { background } : {}), ...(accent ? { accent } : {}) };
 }
 
 function ensureThemeColorMetaTag(): HTMLMetaElement {
@@ -140,8 +133,8 @@ export function syncBrowserChromeTheme() {
   const backgroundColor = surfaceColor ?? fallbackColor;
   if (!backgroundColor) return;
 
-  document.documentElement.style.backgroundColor = backgroundColor;
-  document.body.style.backgroundColor = backgroundColor;
+  // Only the browser chrome follows the surface; the page background stays on
+  // the CSS variables so later theme changes still reach <html> and <body>.
   ensureThemeColorMetaTag().setAttribute("content", backgroundColor);
 }
 
@@ -168,6 +161,8 @@ function applyTheme(theme: Theme, suppressTransitions = false) {
   document.documentElement.classList.toggle("dark", effectiveDark);
   document.documentElement.dataset.theme = getStoredVariant();
   document.documentElement.style.colorScheme = effectiveDark ? "dark" : "light";
+  // index.html paints the first frame's background inline, before the CSS loads; from here the variables do.
+  document.documentElement.style.removeProperty("background-color");
   syncBrowserChromeTheme();
   if (suppressTransitions) {
     // Force a reflow so the no-transitions class takes effect before removal
@@ -179,13 +174,27 @@ function applyTheme(theme: Theme, suppressTransitions = false) {
   }
 }
 
-// Apply immediately on module load to prevent flash
-if (typeof document !== "undefined" && hasThemeStorage()) {
+function handleSystemChange() {
+  if (getStored() === "system") applyTheme("system", true);
+  emitChange();
+}
+
+function handleStorage(e: StorageEvent) {
+  // A null key means another tab cleared the whole storage.
+  if (e.key !== null && !THEME_KEYS.has(e.key)) return;
+  applyTheme(getStored(), true);
+  emitChange();
+}
+
+// Apply on module load to prevent a flash, and follow the system scheme and
+// other tabs for the page's whole life rather than only while a hook is mounted.
+if (typeof document !== "undefined") {
   applyTheme(getStored());
+  window.matchMedia(MEDIA_QUERY).addEventListener("change", handleSystemChange);
+  window.addEventListener("storage", handleStorage);
 }
 
 function getSnapshot(): ThemeSnapshot {
-  if (!hasThemeStorage()) return DEFAULT_THEME_SNAPSHOT;
   const theme = getStored();
   const variant = getStoredVariant();
   const custom = getStoredCustom();
@@ -211,47 +220,25 @@ function getServerSnapshot() {
 }
 
 function subscribe(listener: () => void): () => void {
-  if (typeof window === "undefined") return () => {};
   listeners.push(listener);
-
-  const mq = window.matchMedia(MEDIA_QUERY);
-  const handleChange = () => {
-    if (getStored() === "system") applyTheme("system", true);
-    emitChange();
-  };
-  mq.addEventListener("change", handleChange);
-
-  const handleStorage = (e: StorageEvent) => {
-    if (e.key === STORAGE_KEY || e.key === VARIANT_STORAGE_KEY || e.key === CUSTOM_COLORS_KEY) {
-      applyTheme(getStored(), true);
-      emitChange();
-    }
-  };
-  window.addEventListener("storage", handleStorage);
-
   return () => {
     listeners = listeners.filter((l) => l !== listener);
-    mq.removeEventListener("change", handleChange);
-    window.removeEventListener("storage", handleStorage);
   };
 }
 
 export function setTheme(next: Theme) {
-  if (!hasThemeStorage()) return;
-  localStorage.setItem(STORAGE_KEY, next);
+  writeText(STORAGE_KEY, next);
   applyTheme(next, true);
   emitChange();
 }
 
 export function setVariant(next: ThemeVariant) {
-  if (!hasThemeStorage()) return;
-  localStorage.setItem(VARIANT_STORAGE_KEY, next);
+  writeText(VARIANT_STORAGE_KEY, next);
   applyTheme(getStored(), true);
   emitChange();
 }
 
 export function setCustomColors(patch: Partial<{ background: string | null; accent: string | null }>) {
-  if (!hasThemeStorage()) return;
   const current = getStoredCustom();
   const next: CustomThemeColors = { ...current };
   if ("background" in patch) {
@@ -264,18 +251,15 @@ export function setCustomColors(patch: Partial<{ background: string | null; acce
     if (clean) next.accent = clean;
     else delete next.accent;
   }
-  if (!next.background && !next.accent) {
-    localStorage.removeItem(CUSTOM_COLORS_KEY);
-  } else {
-    localStorage.setItem(CUSTOM_COLORS_KEY, JSON.stringify(next));
-  }
+  if (!next.background && !next.accent) removeItem(CUSTOM_COLORS_KEY);
+  else writeJSON(CUSTOM_COLORS_KEY, next);
   applyTheme(getStored(), true);
   emitChange();
 }
 
 /** Resets theme mode, preset variant, and custom colors back to defaults. */
 export function resetTheme() {
-  if (hasThemeStorage()) localStorage.removeItem(CUSTOM_COLORS_KEY);
+  removeItem(CUSTOM_COLORS_KEY);
   setVariant(DEFAULT_THEME_SNAPSHOT.variant);
   setTheme(DEFAULT_THEME_SNAPSHOT.theme);
 }
@@ -297,10 +281,6 @@ export function useTheme() {
   const baseDark = theme === "dark" || (theme === "system" && snapshot.systemDark);
   const effectiveDark = buildCustomCssVars(custom, baseDark).effectiveDark;
   const resolvedTheme: "light" | "dark" = effectiveDark ? "dark" : "light";
-
-  useEffect(() => {
-    applyTheme(theme);
-  }, [theme, variant, custom.background, custom.accent]);
 
   return {
     theme,

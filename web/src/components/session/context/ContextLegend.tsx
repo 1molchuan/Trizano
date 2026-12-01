@@ -5,9 +5,8 @@ import { Hint } from "~/components/ui/hint";
 import type { Breakdown, CategoryRow } from "~/lib/contextCategories";
 import { formatPercent, formatTokens } from "~/lib/format";
 import { cn } from "~/lib/utils";
-import { panes } from "~/state/panes";
 
-import { baseName, inWorkspace, type ContextScope } from "./ContextPopover";
+import { baseName, type ContextScope } from "./ContextPopover";
 
 /** A row per category in two groups, what is used and what is held back or free, then the countable ones to unfold. */
 export function ContextLegend({ at, parts }: { at: ContextScope; parts: Breakdown }) {
@@ -66,25 +65,21 @@ function CountedRow({ at, row }: { at: ContextScope; row: CategoryRow }) {
         <span className="ms-auto text-subtle tabular-nums">{row.count}</span>
       </button>
       {open &&
-        row.files.map((f) => {
-          const relative = inWorkspace(f.path, at.root);
-          return (
-            <button
-              key={f.path}
-              type="button"
-              title={f.path}
-              disabled={relative === null}
-              onClick={() => {
-                panes.openFile(at.scope, at.wsKey, relative!);
-                at.close();
-              }}
-              className="flex h-7 w-full items-center gap-2 rounded-lg ps-[26px] pe-2.5 text-[13px] text-foreground/80 outline-none enabled:hover:bg-accent focus-visible:bg-accent"
-            >
-              <span className="truncate">{baseName(f.path)}</span>
-              <span className="ms-auto text-subtle tabular-nums">{formatTokens(f.tokens)}</span>
-            </button>
-          );
-        })}
+        row.files.map((f) => (
+          <button
+            key={f.path}
+            type="button"
+            title={f.path}
+            onClick={() => {
+              at.openFile(f.path);
+              at.close();
+            }}
+            className="flex h-7 w-full items-center gap-2 rounded-lg ps-[26px] pe-2.5 text-[13px] text-foreground/80 outline-none enabled:hover:bg-accent focus-visible:bg-accent"
+          >
+            <span className="truncate">{baseName(f.path)}</span>
+            <span className="ms-auto text-subtle tabular-nums">{formatTokens(f.tokens)}</span>
+          </button>
+        ))}
     </>
   );
 }

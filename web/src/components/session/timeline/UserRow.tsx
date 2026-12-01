@@ -2,20 +2,20 @@
 
 import { timestampMs, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { Link } from "@tanstack/react-router";
-import { BellIcon, DownloadIcon, ExternalLinkIcon, MessageSquareIcon } from "lucide-react";
+import { BellIcon, CheckIcon, DownloadIcon, ExternalLinkIcon, MessageSquareIcon } from "lucide-react";
 import { Fragment, useState } from "react";
 
 import { WatchOutcome, type Attachment, type WatchCallback } from "@molchuan/proto/node/v1/item";
 
 import { AgentIcon } from "~/components/AgentIcon";
 import { Button } from "~/components/ui/button";
-import { Dialog, DialogPopup } from "~/components/ui/dialog";
+import { ImageLightbox, type ImageLightboxTarget } from "~/components/ui/ImageLightbox";
 import { parseDelegationSegments } from "~/lib/delegationTokens";
 import { fileIcon } from "~/lib/fileIcon";
 import { formatBytes } from "~/lib/format";
 import { attachmentUrl, isImageMime } from "~/lib/uploads";
 import { cn } from "~/lib/utils";
-import { sessionIdOf } from "~/state/store";
+import { sessionIdOf, useAppStore } from "~/state/store";
 
 import { CopyButton } from "./CopyButton";
 import { hoverReveal, RowTime } from "./WorkLog";
@@ -26,23 +26,38 @@ const FRESH_MS = 5000;
 
 export function UserRow({
   nodeId,
+  itemId,
   text,
   attachments = [],
   watchCallbacks = [],
+  latestNeedsInputByChild,
+  parentRunning = false,
   time,
 }: {
   nodeId: string;
+  itemId?: string;
   text: string;
   attachments?: Attachment[];
   watchCallbacks?: WatchCallback[];
+  latestNeedsInputByChild?: Map<string, string>;
+  parentRunning?: boolean;
   time: Timestamp | undefined;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const [preview, setPreview] = useState<Attachment>();
+  const [preview, setPreview] = useState<ImageLightboxTarget | null>(null);
   const [fresh] = useState(() => time !== undefined && Date.now() - timestampMs(time) < FRESH_MS);
 
   if (watchCallbacks.length > 0) {
-    return <WatchCallbackRow nodeId={nodeId} callbacks={watchCallbacks} time={time} />;
+    return (
+      <WatchCallbackRow
+        nodeId={nodeId}
+        itemId={itemId}
+        callbacks={watchCallbacks}
+        latestNeedsInputByChild={latestNeedsInputByChild}
+        parentRunning={parentRunning}
+        time={time}
+      />
+    );
   }
 
   const long = text.length > LONG_CHARS;
@@ -62,7 +77,14 @@ export function UserRow({
             <button
               key={img.id}
               type="button"
-              onClick={() => setPreview(img)}
+              onClick={() =>
+                setPreview({
+                  src: attachmentUrl(nodeId, img.id),
+                  title: img.name,
+                  subtitle: formatBytes(img.size),
+                  downloadUrl: attachmentUrl(nodeId, img.id, { download: true }),
+                })
+              }
               title={img.name}
               className="group/img overflow-hidden rounded-xl border border-border/70 bg-card shadow-xs transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
@@ -137,65 +159,44 @@ export function UserRow({
         <RowTime time={time} className="opacity-100" />
         {plainCopyText && <CopyButton text={plainCopyText} />}
       </div>
-      <Dialog open={preview !== undefined} onOpenChange={(open) => !open && setPreview(undefined)}>
-        <DialogPopup className="max-w-[min(92vw,56rem)] gap-3 p-4">
-          {preview && (
-            <>
-              <img
-                src={attachmentUrl(nodeId, preview.id)}
-                alt={preview.name}
-                className="max-h-[75dvh] w-auto max-w-full self-center rounded-lg object-contain"
-              />
-              <div className="flex items-center justify-between gap-3 text-muted-foreground text-xs">
-                <span className="min-w-0 truncate">
-                  {preview.name} · {formatBytes(preview.size)}
-                </span>
-                <a
-                  href={attachmentUrl(nodeId, preview.id, { download: true })}
-                  download={preview.name}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-foreground hover:bg-accent"
-                >
-                  <DownloadIcon className="size-3.5" />
-                  下载原图
-                </a>
-              </div>
-            </>
-          )}
-        </DialogPopup>
-      </Dialog>
+      <ImageLightbox target={preview} onClose={() => setPreview(null)} />
     </div>
   );
 }
 
-function WatchCallbackRow({ nodeId, callbacks, time }: { nodeId: string; callbacks: WatchCallback[]; time: Timestamp | undefined }) {
+function WatchCallbackRow({
+  nodeId,
+  itemId,
+  callbacks,
+  latestNeedsInputByChild,
+  parentRunning,
+  time,
+}: {
+  nodeId: string;
+  itemId?: string;
+  callbacks: WatchCallback[];
+  latestNeedsInputByChild?: Map<string, string>;
+  parentRunning: boolean;
+  time: Timestamp | undefined;
+}) {
   return (
     <div className="group/timeline-row flex flex-col items-center gap-1.5 py-1">
       <div className="flex w-full max-w-2xl flex-col gap-1.5">
         {callbacks.map((cb, idx) => {
           const targetNode = cb.nodeId || nodeId;
-          const targetId = sessionIdOf(cb.session);
-          const badge = watchOutcomeBadge(cb.outcome);
+          const childKey = `${targetNode}/${cb.session}`;
+          const isLatestForChild =
+            itemId !== undefined && latestNeedsInputByChild !== undefined
+              ? latestNeedsInputByChild.get(childKey) === itemId
+              : true;
           return (
-            <div
+            <WatchCallbackItem
               key={`${cb.nodeId}/${cb.session}/${idx}`}
-              className="flex flex-wrap items-center gap-2 rounded-full border border-border/80 bg-card/85 px-3.5 py-1.5 text-xs shadow-2xs"
-            >
-              <BellIcon className="size-3.5 shrink-0 text-primary" />
-              {cb.agent && <AgentIcon agent={cb.agent} className="size-3.5 shrink-0" />}
-              <span className="min-w-0 max-w-64 truncate font-medium text-foreground">{cb.title || cb.session}</span>
-              <span className={cn("shrink-0 rounded-full px-2 py-0.5 font-medium text-[11px]", badge.className)}>{badge.label}</span>
-              {cb.note && <span className="min-w-0 truncate text-muted-foreground">· {cb.note}</span>}
-              {targetId && (
-                <Link
-                  to="/s/$node/$session"
-                  params={{ node: targetNode, session: targetId }}
-                  className="ms-auto inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-primary hover:bg-accent"
-                >
-                  <ExternalLinkIcon className="size-3" />
-                  打开会话
-                </Link>
-              )}
-            </div>
+              targetNode={targetNode}
+              cb={cb}
+              isLatestForChild={isLatestForChild}
+              parentRunning={parentRunning}
+            />
           );
         })}
       </div>
@@ -204,19 +205,120 @@ function WatchCallbackRow({ nodeId, callbacks, time }: { nodeId: string; callbac
   );
 }
 
-function watchOutcomeBadge(outcome: WatchOutcome): { label: string; className: string } {
+function WatchCallbackItem({
+  targetNode,
+  cb,
+  isLatestForChild,
+  parentRunning,
+}: {
+  targetNode: string;
+  cb: WatchCallback;
+  isLatestForChild: boolean;
+  parentRunning: boolean;
+}) {
+  const targetId = sessionIdOf(cb.session);
+  const liveSession = useAppStore((s) => s.nodes[targetNode]?.sessions[cb.session]);
+  const view = watchCallbackView(cb.outcome, isLatestForChild, liveSession, parentRunning);
+  return (
+    <div className={cn("flex flex-wrap items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs shadow-2xs transition-colors", view.pillClassName)}>
+      <BellIcon className={cn("size-3.5 shrink-0", view.bellClassName)} />
+      {cb.agent && <AgentIcon agent={cb.agent} className="size-3.5 shrink-0" />}
+      <span className={cn("min-w-0 max-w-64 truncate font-medium", view.titleClassName)}>{cb.title || cb.session}</span>
+      <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 font-medium text-[11px]", view.badgeClassName)}>
+        {view.resolved && <CheckIcon className="size-3 shrink-0" />}
+        {view.label}
+      </span>
+      {cb.note && <span className="min-w-0 truncate text-muted-foreground">· {cb.note}</span>}
+      {targetId && (
+        <Link
+          to="/s/$node/$session"
+          params={{ node: targetNode, session: targetId }}
+          className="ms-auto inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-primary hover:bg-accent"
+        >
+          <ExternalLinkIcon className="size-3" />
+          打开会话
+        </Link>
+      )}
+    </div>
+  );
+}
+
+interface WatchCallbackView {
+  label: string;
+  badgeClassName: string;
+  bellClassName: string;
+  pillClassName: string;
+  titleClassName: string;
+  resolved?: boolean;
+}
+
+const DEFAULT_PILL = "border-border/80 bg-card/85";
+const MUTED_PILL = "border-border/60 bg-card/60";
+
+function watchCallbackView(
+  outcome: WatchOutcome,
+  isLatestForChild: boolean,
+  liveSession: { attention: boolean } | undefined,
+  parentRunning: boolean,
+): WatchCallbackView {
+  if (outcome === WatchOutcome.NEEDS_INPUT) {
+    if (!isLatestForChild) {
+      return {
+        label: "已处理",
+        resolved: true,
+        badgeClassName: "bg-emerald-500/10 text-emerald-700/85 dark:text-emerald-300/85",
+        bellClassName: "text-muted-foreground",
+        pillClassName: MUTED_PILL,
+        titleClassName: "text-foreground/80",
+      };
+    }
+    if (!liveSession) {
+      return {
+        label: "已请求确认",
+        badgeClassName: "bg-muted text-muted-foreground",
+        bellClassName: "text-muted-foreground",
+        pillClassName: MUTED_PILL,
+        titleClassName: "text-foreground/80",
+      };
+    }
+    if (liveSession.attention) {
+      return {
+        label: parentRunning ? "主代理处理中" : "等待回答",
+        badgeClassName: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+        bellClassName: "text-amber-600 dark:text-amber-400",
+        pillClassName: "border-amber-500/35 bg-amber-500/5",
+        titleClassName: "text-foreground",
+      };
+    }
+    return {
+      label: "已处理",
+      resolved: true,
+      badgeClassName: "bg-emerald-500/10 text-emerald-700/85 dark:text-emerald-300/85",
+      bellClassName: "text-muted-foreground",
+      pillClassName: MUTED_PILL,
+      titleClassName: "text-foreground/80",
+    };
+  }
+  const badge = watchOutcomeBadge(outcome);
+  return {
+    ...badge,
+    bellClassName: "text-primary",
+    pillClassName: DEFAULT_PILL,
+    titleClassName: "text-foreground",
+  };
+}
+
+function watchOutcomeBadge(outcome: WatchOutcome): { label: string; badgeClassName: string } {
   switch (outcome) {
     case WatchOutcome.COMPLETED:
-      return { label: "已完成", className: "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300" };
+      return { label: "已完成", badgeClassName: "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300" };
     case WatchOutcome.FAILED:
-      return { label: "失败", className: "bg-destructive/12 text-destructive" };
+      return { label: "失败", badgeClassName: "bg-destructive/12 text-destructive" };
     case WatchOutcome.INTERRUPTED:
-      return { label: "已中断", className: "bg-muted text-muted-foreground" };
-    case WatchOutcome.NEEDS_INPUT:
-      return { label: "等待回答", className: "bg-amber-500/15 text-amber-700 dark:text-amber-300" };
+      return { label: "已中断", badgeClassName: "bg-muted text-muted-foreground" };
     case WatchOutcome.TIMED_OUT:
-      return { label: "超时", className: "bg-muted text-muted-foreground" };
+      return { label: "超时", badgeClassName: "bg-muted text-muted-foreground" };
     default:
-      return { label: "已更新", className: "bg-muted text-muted-foreground" };
+      return { label: "已更新", badgeClassName: "bg-muted text-muted-foreground" };
   }
 }

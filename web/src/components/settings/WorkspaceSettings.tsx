@@ -11,6 +11,7 @@ import { Hint } from "~/components/ui/hint";
 import { Input } from "~/components/ui/input";
 import { editorOf, openIn, useCanOpenIn } from "~/lib/openIn";
 import { getSetting, useSetting } from "~/lib/settings";
+import { isComposing } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { useAppStore } from "~/state/store";
 import { attempt } from "~/state/toast";
@@ -20,8 +21,11 @@ import { SettingsEmpty, SettingsRow, SettingsSection } from "./SettingsSection";
 
 export function WorkspaceSettings() {
   const online = useOnlineNodes();
-  if (online.length === 0) return <SettingsEmpty>没有在线的机器</SettingsEmpty>;
-  return online.map((id) => <NodeWorkspaces key={id} nodeId={id} />);
+  return (
+    <div id="workspaces" className="flex scroll-my-6 flex-col gap-8">
+      {online.length === 0 ? <SettingsEmpty>没有在线的机器</SettingsEmpty> : online.map((id) => <NodeWorkspaces key={id} nodeId={id} />)}
+    </div>
+  );
 }
 
 function NodeWorkspaces({ nodeId }: { nodeId: string }) {
@@ -77,6 +81,7 @@ function WorkspaceRow({ nodeId, workspace }: { nodeId: string; workspace: Worksp
             onFocus={(e) => e.currentTarget.select()}
             onBlur={(e) => rename(e.currentTarget.value.trim())}
             onKeyDown={(e) => {
+              if (isComposing(e.nativeEvent)) return;
               if (e.key === "Enter") e.currentTarget.blur();
               if (e.key !== "Escape") return;
               e.stopPropagation();

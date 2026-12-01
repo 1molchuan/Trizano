@@ -8,8 +8,10 @@ import type { Agent } from "@molchuan/proto/node/v1/agent";
 
 import { AgentIcon } from "~/components/AgentIcon";
 import { Button } from "~/components/ui/button";
+import { Hint } from "~/components/ui/hint";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Spinner } from "~/components/ui/spinner";
+import { useMediaQuery } from "~/hooks/useMediaQuery";
 import {
   choiceTitle,
   isBoolean,
@@ -24,6 +26,7 @@ import {
 } from "~/lib/agentOptions";
 import { useCommand } from "~/lib/keybindings";
 import { isComposing } from "~/lib/utils";
+import { useSideFocused, type SplitSide } from "~/state/split";
 import { refreshAgents } from "~/state/sync";
 import { attempt } from "~/state/toast";
 
@@ -52,7 +55,11 @@ function choose(value: ModelChoice, agent: Agent, model: string): ModelChoice {
   return { agent: agent.id, model, options: pruneOptions(agent, model, value.options) };
 }
 
-/** One control for agent, model and the model's options: a chip that opens a three-pane popover above it. */
+/**
+ * One control for agent, model and the model's options: a chip that opens a
+ * three-pane popover above it. In a narrow composer footer the chip gives up
+ * its effort and then its model name, keeping the agent's icon.
+ */
 export function ModelPicker({
   nodeId,
   agents,
@@ -61,6 +68,7 @@ export function ModelPicker({
   value,
   onChange,
   busy,
+  side,
 }: {
   nodeId: string;
   agents: Agent[]; // every agent of the node, unavailable ones too
@@ -69,29 +77,44 @@ export function ModelPicker({
   value: ModelChoice;
   onChange: (next: ModelChoice) => void;
   busy?: boolean;
+  /** Of a split, the focused side's picker opens on the shortcut. */
+  side?: SplitSide;
 }) {
   const [open, setOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+  // A finger opening the picker would bring up the keyboard over its lower levels: the search waits to be tapped.
+  const touch = useMediaQuery({ pointer: "coarse" });
   const agent = agents.find((a) => a.id === value.agent);
   const onOpenChange = (next: boolean) => {
     setOpen(next);
     if (next && stale(agents)) void attempt("无法刷新智能体目录", () => refreshAgents(nodeId));
   };
-  useCommand("composer.model", () => onOpenChange(!open));
+  useCommand("composer.model", () => onOpenChange(!open), useSideFocused(side));
+  const model = agent && modelOf(agent, value.model);
+  const title = `${agent?.title ?? value.agent} · ${model ? shortModelTitle(model) : value.model || "默认模型"}`;
 
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
-      <PopoverTrigger render={<Button variant="ghost" size="chip" className="min-w-0 max-w-64 shrink sm:max-w-80" />}>
-        <AgentIcon agent={value.agent} className="size-4" />
-        {agent ? <TriggerLabel agent={agent} value={value} /> : <span className="truncate">{value.model || "默认模型"}</span>}
-        {busy && <Spinner className="size-3" />}
-      </PopoverTrigger>
+      <Hint label={title}>
+        <PopoverTrigger
+          aria-label={`模型：${title}`}
+          render={<Button variant="ghost" size="chip" className="min-w-0 max-w-64 shrink sm:max-w-80" />}
+        >
+          <AgentIcon agent={value.agent} className="size-4" />
+          {agent ? (
+            <TriggerLabel agent={agent} value={value} />
+          ) : (
+            <span className="truncate @max-[20rem]/composer-footer:hidden">{value.model || "默认模型"}</span>
+          )}
+          {busy && <Spinner className="size-3" />}
+        </PopoverTrigger>
+      </Hint>
       <PopoverPopup
         side="top"
         align="start"
         sideOffset={8}
         collisionPadding={8}
-        initialFocus={searchRef}
+        initialFocus={touch ? false : searchRef}
         className="overflow-hidden rounded-menu bg-popover p-0 shadow-panel before:hidden *:data-[slot=popover-viewport]:p-0"
       >
         <PickerBody
@@ -102,6 +125,7 @@ export function ModelPicker({
           onChange={onChange}
           onClose={() => setOpen(false)}
           searchRef={searchRef}
+          touch={touch}
         />
       </PopoverPopup>
     </Popover>
@@ -113,9 +137,11 @@ function TriggerLabel({ agent, value }: { agent: Agent; value: ModelChoice }) {
   const { reasoning, speed, toggles } = layoutOf(optionsOf(agent, value.model));
   return (
     <>
-      <span className="truncate">{model ? shortModelTitle(model) : value.model || "默认模型"}</span>
+      <span className="truncate @max-[20rem]/composer-footer:hidden">{model ? shortModelTitle(model) : value.model || "默认模型"}</span>
       {reasoning && !isBoolean(reasoning) && (
-        <span className="-ms-0.5 shrink-0 text-muted-foreground">{choiceTitle(reasoning, valueOf(reasoning, value.options))}</span>
+        <span className="-ms-0.5 shrink-0 text-muted-foreground @max-[28rem]/composer-footer:hidden">
+          {choiceTitle(reasoning, valueOf(reasoning, value.options))}
+        </span>
       )}
       {speed && isFast(speed, valueOf(speed, value.options)) && <ZapIcon className="size-3 fill-current" aria-label="Fast" />}
       {toggles.some((o) => valueOf(o, value.options) === "true" && o.defaultValue !== "true") && <WorkflowIcon className="size-3" />}
@@ -131,6 +157,7 @@ function PickerBody({
   onChange,
   onClose,
   searchRef,
+  touch,
 }: {
   agents: Agent[];
   lockedAgent: string | undefined;
@@ -139,13 +166,15 @@ function PickerBody({
   onChange: (next: ModelChoice) => void;
   onClose: () => void;
   searchRef: RefObject<HTMLInputElement | null>;
+  /** A coarse pointer: nothing focuses the search, which would bring up the keyboard. */
+  touch: boolean;
 }) {
   const columnRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const selectedKey = rowKey(value.agent, value.model);
   const [highlight, setHighlight] = useState<string | undefined>(selectedKey);
+  // The agents this session can switch to in place; a handoff goes only through its own button in the rail.
   const usable = agents.filter((a) => !blockedReason(a, lockedAgent));
-  const railAgents = agents.filter((a) => !blockedReason(a, lockedAgent, onHandoffAgent !== undefined));
   const agent = agents.find((a) => a.id === value.agent) ?? usable[0];
   const [showHidden, setShowHidden] = useState(() => agent !== undefined && (modelOf(agent, value.model)?.hidden ?? false));
   if (!agent) return <p className="w-72 p-4 text-muted-foreground text-sm">这台机器上没有可用的智能体</p>;
@@ -170,21 +199,23 @@ function PickerBody({
     onChange({ agent: a.id, model: a.defaultModel, options: {} });
     setHighlight(rowKey(a.id, a.defaultModel));
     setShowHidden(false);
-    searchRef.current?.focus();
+    if (!touch) searchRef.current?.focus();
   };
 
+  // A click and Enter alike: a model picked closes the picker, the row of hidden models toggles them.
   const pick = (row: Row) => {
     setHighlight(row.key);
-    if (row.kind === "more") setShowHidden(!row.open);
-    else if (row.key !== selectedKey) onChange(choose(value, row.agent, row.kind === "model" ? row.model.id : row.id));
+    if (row.kind === "more") return setShowHidden(!row.open);
+    if (row.key !== selectedKey) onChange(choose(value, row.agent, row.kind === "model" ? row.model.id : row.id));
+    onClose();
   };
 
   const onSearchKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (isComposing(e.nativeEvent)) return;
     const mod = e.metaKey || e.ctrlKey;
     if (mod && e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
-      const i = railAgents.indexOf(agent);
-      const next = railAgents[(i + (e.key === "ArrowDown" ? 1 : railAgents.length - 1)) % railAgents.length];
+      const i = usable.indexOf(agent);
+      const next = usable[(i + (e.key === "ArrowDown" ? 1 : usable.length - 1)) % usable.length];
       e.preventDefault();
       if (next) selectAgent(next);
       return;
@@ -199,7 +230,6 @@ function PickerBody({
     if (e.key === "Enter" && highlighted) {
       e.preventDefault();
       pick(highlighted);
-      if (highlighted.kind !== "more") onClose();
       return;
     }
     if (e.key === "ArrowRight" && e.currentTarget.selectionStart === query.length) {

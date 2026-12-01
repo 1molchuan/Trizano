@@ -35,7 +35,7 @@ import { allSessions, sortPlaced, sortedWorkspaces } from "~/components/sidebar/
 import { Kbd } from "~/components/ui/kbd";
 import { setTheme, useTheme } from "~/hooks/useTheme";
 import { fuzzyMatch } from "~/lib/fuzzy";
-import { BINDINGS, run as runCommand, useCommand, type CommandId } from "~/lib/keybindings";
+import { keysOf, matches, run as runCommand, useCommand, type CommandId } from "~/lib/keybindings";
 import { runScript, SCRIPT_ICONS } from "~/lib/scripts";
 import { useSetting } from "~/lib/settings";
 import { cn, isComposing } from "~/lib/utils";
@@ -70,7 +70,12 @@ type Run = (action: () => void) => void;
 export function CommandPalette() {
   const [open, setOpen] = useState(false);
   const pending = useRef<(() => void) | undefined>(undefined);
-  useCommand("palette.toggle", () => setOpen((o) => !o));
+  // An item picked just before reopening runs only if the palette closes for it, not on the next close.
+  const change = (o: boolean) => {
+    if (o) pending.current = undefined;
+    setOpen(o);
+  };
+  useCommand("palette.toggle", () => change(!open));
   const run: Run = (action) => {
     pending.current = action;
     setOpen(false);
@@ -78,7 +83,7 @@ export function CommandPalette() {
   return (
     <DialogPrimitive.Root
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={change}
       onOpenChangeComplete={(o) => {
         if (o) return;
         pending.current?.();
@@ -89,7 +94,13 @@ export function CommandPalette() {
         <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-black/16 transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0 dark:bg-black/32" />
         <DialogPrimitive.Popup
           aria-label="命令面板"
-          className="fixed top-[12vh] left-1/2 z-50 flex w-[min(640px,92vw)] -translate-x-1/2 flex-col overflow-hidden rounded-2xl bg-popover text-popover-foreground shadow-panel outline-none transition-[opacity,scale] duration-150 data-ending-style:scale-98 data-ending-style:opacity-0 data-starting-style:scale-98 data-starting-style:opacity-0"
+          // The page's shortcuts are off under a dialog, so its own one closes it here.
+          onKeyDown={(e) => {
+            if (!matches(e.nativeEvent, keysOf("palette.toggle"))) return;
+            e.preventDefault();
+            change(false);
+          }}
+          className="fixed top-[12dvh] left-1/2 z-50 flex w-[min(640px,92vw)] -translate-x-1/2 flex-col overflow-hidden rounded-2xl bg-popover text-popover-foreground shadow-panel outline-none transition-[opacity,scale] duration-150 data-ending-style:scale-98 data-ending-style:opacity-0 data-starting-style:scale-98 data-starting-style:opacity-0"
         >
           <Palette run={run} />
         </DialogPrimitive.Popup>
@@ -111,7 +122,8 @@ function Palette({ run }: { run: Run }) {
 
 function SessionPalette({ nodeId, session, run, onRename }: { nodeId: string; session: Session; run: Run; onRename: () => void }) {
   const actions = useSessionActions(nodeId, session, { onRename });
-  const workspace = useNode(nodeId)!.workspaces[session.workspace]!;
+  // A workspace removed under its sessions takes its scripts with it.
+  const workspace = useNode(nodeId)!.workspaces[session.workspace];
   const scope = timelineKey(nodeId, session.name);
   const here: Item[] = [
     commandItem("session.search", "会话内搜索", SearchIcon, ["查找"]),
@@ -131,16 +143,18 @@ function SessionPalette({ nodeId, session, run, onRename }: { nodeId: string; se
       disabled: a.disabled,
       run: a.run,
     })),
-    ...workspace.scripts.map((script) => {
-      const Icon = SCRIPT_ICONS[script.icon];
-      return {
-        id: `script:${script.id}`,
-        title: `运行 ${script.name}`,
-        hint: script.command,
-        icon: <Icon />,
-        run: () => void runScript(nodeId, scope, workspace, script),
-      };
-    }),
+    ...(workspace
+      ? workspace.scripts.map((script) => {
+          const Icon = SCRIPT_ICONS[script.icon];
+          return {
+            id: `script:${script.id}`,
+            title: `运行 ${script.name}`,
+            hint: script.command,
+            icon: <Icon />,
+            run: () => void runScript(nodeId, scope, workspace, script),
+          };
+        })
+      : []),
   ];
   return <Results here={here} run={run} />;
 }
@@ -215,7 +229,7 @@ function Results({ here, run }: { here: Item[]; run: Run }) {
           className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground"
         />
       </label>
-      <div ref={list} id="command-palette-list" role="listbox" className="pane-scroll max-h-[60vh] overflow-y-auto p-2">
+      <div ref={list} id="command-palette-list" role="listbox" className="pane-scroll max-h-[60dvh] overflow-y-auto p-2">
         {groups.length === 0 && <p className="py-10 text-center text-muted-foreground text-sm">没有匹配的结果</p>}
         {groups.map((g) => (
           <div key={g.label} role="group" aria-label={g.label}>
@@ -311,10 +325,6 @@ function search(items: Item[], query: string): Hit[] {
     })
     // Equal scores put the shorter title first, as the node's file search does.
     .sort((a, b) => b.score - a.score || a.item.title.length - b.item.title.length);
-}
-
-function keysOf(command: CommandId): string {
-  return BINDINGS.find((b) => b.command === command)!.keys;
 }
 
 function commandItem(command: CommandId, title: string, Icon: LucideIcon, keywords?: string[]): Item {

@@ -21,8 +21,11 @@ import { SettingsEmpty, SettingsRow, SettingsSection } from "./SettingsSection";
 /** Which agents each online machine offers, and with which executable; the machines keep these settings. */
 export function AgentSettingsPage() {
   const online = useOnlineNodes();
-  if (online.length === 0) return <SettingsEmpty>没有在线的机器</SettingsEmpty>;
-  return online.map((id) => <NodeAgents key={id} nodeId={id} />);
+  return (
+    <div id="agents" className="flex scroll-my-6 flex-col gap-8">
+      {online.length === 0 ? <SettingsEmpty>没有在线的机器</SettingsEmpty> : online.map((id) => <NodeAgents key={id} nodeId={id} />)}
+    </div>
+  );
 }
 
 function NodeAgents({ nodeId }: { nodeId: string }) {
@@ -163,7 +166,7 @@ function AgentRow({ nodeId, agent, settings }: { nodeId: string; agent: Agent; s
                       onChange={(e) => void updateAgent(nodeId, settings, agent.id, { delegationMode: e.target.value })}
                       className="h-8 rounded-md border border-input bg-background px-2 text-foreground text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <option value="">继承/映射父会话姿态</option>
+                      <option value="">默认自动审批（auto）</option>
                       {agent.modes.map((m) => (
                         <option key={m.id} value={m.id}>
                           {m.title || m.id}

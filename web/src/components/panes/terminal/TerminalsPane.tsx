@@ -1,30 +1,33 @@
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import {
-  ChevronDownIcon,
-  ChevronUpIcon,
   EllipsisIcon,
   EraserIcon,
   PencilIcon,
   PictureInPicture2Icon,
   PlusIcon,
+  RefreshCwIcon,
   RotateCcwIcon,
   SearchIcon,
   TypeIcon,
   XIcon,
 } from "lucide-react";
-import { use, useEffect, useMemo, useRef, useState } from "react";
+import { use, useEffect, useMemo, useState } from "react";
 
 import { TerminalState, type Terminal } from "@molchuan/proto/node/v1/terminal";
 
 import { PaneEmpty } from "~/components/panes/PaneEmpty";
+import { FindBar } from "~/components/panes/terminal/FindBar";
 import { PaneButton, PaneFrame, PanePlacementContext } from "~/components/panes/PaneFrame";
 import { PaneTabs } from "~/components/panes/PaneTabs";
 import type { PaneProps } from "~/components/panes/registry";
 import { MobileTerminalBar } from "~/components/panes/terminal/MobileTerminalBar";
+import type { TerminalStatus } from "~/components/panes/terminal/socket";
 import { XtermView, type XtermApi } from "~/components/panes/terminal/XtermView";
-import { searchDecorations } from "~/components/panes/terminal/xtermTheme";
+import { useSessionHandlers } from "~/components/session/useSessionHandlers";
+import { Button } from "~/components/ui/button";
 import { confirm } from "~/components/ui/confirm";
 import { Input } from "~/components/ui/input";
+import { Spinner } from "~/components/ui/spinner";
 import {
   Menu,
   MenuItem,
@@ -32,17 +35,19 @@ import {
   MenuRadioGroup,
   MenuRadioItem,
   MenuSeparator,
+  MenuShortcut,
   MenuSub,
   MenuSubPopup,
   MenuSubTrigger,
   MenuTrigger,
 } from "~/components/ui/menu";
-import { keysLabel, useCommand } from "~/lib/keybindings";
+import { keysLabel, TERMINAL_FIND_KEYS, useCommand } from "~/lib/keybindings";
 import { getSetting, setSetting, useSetting } from "~/lib/settings";
+import { isComposing } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { panes, usePaneViewOf, usePendingTerminalCommand, useTerminal, wsKey } from "~/state/panes";
 import { useAppStore } from "~/state/store";
-import { attempt, toast } from "~/state/toast";
+import { attempt } from "~/state/toast";
 
 /** The titles the node gives a new shell; anything else is a script's or a person's name for it. */
 const SHELLS = new Set(["bash", "zsh", "sh", "fish", "dash", "ksh", "tcsh", "nu", "pwsh"]);
@@ -59,7 +64,7 @@ const autoCreating = new Set<string>();
  * The workspace's shells, in tabs: Claude Desktop's terminal pane. A pane
  * opened on a workspace without one starts one.
  */
-export function TerminalsPane({ scope, nodeId, workspace }: PaneProps) {
+export function TerminalsPane({ scope, nodeId, session, workspace }: PaneProps) {
   const key = wsKey(nodeId, workspace.name);
   const all = useAppStore((s) => s.nodes[nodeId]?.terminals ?? NONE);
   // A restarted terminal keeps the place of the one it replaced.
@@ -73,6 +78,11 @@ export function TerminalsPane({ scope, nodeId, workspace }: PaneProps) {
   const chosen = useTerminal(key);
   const current = terminals.find((t) => t.name === chosen) ?? terminals.at(-1);
   const [api, setApi] = useState<XtermApi>();
+  // Bumped by "重新连接", which attaches the shown terminal afresh after the hub closed it for good.
+  const [attachment, setAttachment] = useState(0);
+  // Of the view it came from: a terminal switched to starts with no notice.
+  const [status, setStatus] = useState<{ of: string; status: TerminalStatus }>();
+  const { onOpenFile } = useSessionHandlers(nodeId, session.name, scope);
   const [renaming, setRenaming] = useState(false);
   const [finding, setFinding] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -155,16 +165,19 @@ export function TerminalsPane({ scope, nodeId, workspace }: PaneProps) {
     if (title && title !== current!.title) await attempt("无法重命名终端", () => rpc.updateTerminal({ name: current!.name, title }));
   };
 
+  // The shell runs in the workspace: its relative paths are the workspace's; absolute ones open wherever they lie.
   const openPath = (path: string, line?: number) => {
-    if (!path.startsWith("/")) return panes.openFile(scope, key, path.replace(/^\.\//, ""), line);
-    if (!path.startsWith(`${workspace.path}/`)) return toast("无法打开文件", `${path} 不在这个工作区里。`, { tone: "error" });
-    panes.openFile(scope, key, path.slice(workspace.path.length + 1), line);
+    if (path.startsWith("/") || path.startsWith("~/")) onOpenFile(path, line);
+    else panes.openFile(scope, key, path.replace(/^\.\//, ""), line);
   };
+
+  const view = current && `${current.name}#${attachment}`;
+  const notice = status && status.of === view ? status.status : undefined;
 
   const tabs =
     renaming && current ? (
       <RenameField title={current.title} onDone={(title) => void rename(title)} />
-    ) : terminals.length > 1 ? (
+    ) : terminals.length > 0 ? (
       <PaneTabs
         label="终端"
         active={current?.name ?? null}
@@ -204,6 +217,7 @@ export function TerminalsPane({ scope, nodeId, workspace }: PaneProps) {
           <MenuItem disabled={!api} onClick={() => setFinding(true)}>
             <SearchIcon />
             在终端中查找…
+            <MenuShortcut>{keysLabel(TERMINAL_FIND_KEYS)}</MenuShortcut>
           </MenuItem>
           <MenuSub>
             <MenuSubTrigger>
@@ -250,11 +264,33 @@ export function TerminalsPane({ scope, nodeId, workspace }: PaneProps) {
     >
       {current ? (
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="min-h-0 flex-1">
+          <div className="relative min-h-0 flex-1">
+            {(notice?.kind === "reconnecting" || notice?.kind === "closed") && (
+              <div
+                role="status"
+                className="absolute inset-x-2 top-2 z-10 flex items-center gap-2 rounded-lg border border-border bg-popover/95 px-3 py-1.5 text-popover-foreground text-xs shadow-sm"
+              >
+                {notice.kind === "reconnecting" ? (
+                  <>
+                    <Spinner className="size-3" />
+                    连接已断开，正在重新连接…
+                  </>
+                ) : (
+                  <>
+                    <span className="min-w-0 flex-1 truncate">终端连接已结束：{notice.reason}</span>
+                    <Button size="xs" variant="outline" onClick={() => setAttachment((n) => n + 1)}>
+                      <RefreshCwIcon />
+                      重新连接
+                    </Button>
+                  </>
+                )}
+              </div>
+            )}
             <XtermView
-              key={current.name}
+              key={view}
               nodeId={nodeId}
               name={current.name}
+              onStatus={(s) => setStatus({ of: view!, status: s })}
               autoFocus={asked || picked}
               onFocused={() => {
                 if (asked) panes.focused(scope);
@@ -288,6 +324,7 @@ function RenameField({ title, onDone }: { title: string; onDone: (title: string)
       onFocus={(e) => e.currentTarget.select()}
       onBlur={() => onDone("")}
       onKeyDown={(e) => {
+        if (isComposing(e.nativeEvent)) return;
         if (e.key === "Enter") onDone(e.currentTarget.value.trim());
         // Esc ends the renaming only, not the floating column or a maximized pane too.
         if (e.key === "Escape") {
@@ -296,63 +333,5 @@ function RenameField({ title, onDone }: { title: string; onDone: (title: string)
         }
       }}
     />
-  );
-}
-
-/** Find in the terminal's output, under the pane's header. */
-function FindBar({ api, onClose }: { api: XtermApi; onClose: () => void }) {
-  const input = useRef<HTMLInputElement>(null);
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState({ resultIndex: -1, resultCount: 0 });
-
-  useEffect(() => {
-    const sub = api.search.onDidChangeResults(setResults);
-    input.current!.focus();
-    return () => {
-      sub.dispose();
-      api.search.clearDecorations();
-    };
-  }, [api]);
-
-  const find = (backwards: boolean) => {
-    if (backwards) api.search.findPrevious(query, { decorations: searchDecorations() });
-    else api.search.findNext(query, { decorations: searchDecorations() });
-  };
-  const close = () => {
-    onClose();
-    api.focus();
-  };
-
-  return (
-    <div className="flex h-9 shrink-0 items-center gap-1 border-divider border-b px-2">
-      <Input
-        ref={input}
-        size="sm"
-        value={query}
-        placeholder="在终端中查找"
-        aria-label="在终端中查找"
-        className="h-7 flex-1"
-        onChange={(e) => {
-          setQuery(e.target.value);
-          if (e.target.value) api.search.findNext(e.target.value, { incremental: true, decorations: searchDecorations() });
-          else api.search.clearDecorations();
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") find(e.shiftKey);
-          if (e.key === "Escape") {
-            e.preventDefault();
-            close();
-          }
-        }}
-      />
-      {query && (
-        <span className="px-1 text-muted-foreground text-xs tabular-nums">
-          {results.resultCount === 0 ? "无结果" : results.resultIndex < 0 ? results.resultCount : `${results.resultIndex + 1}/${results.resultCount}`}
-        </span>
-      )}
-      <PaneButton icon={ChevronUpIcon} label="上一个" disabled={!query} onClick={() => find(true)} />
-      <PaneButton icon={ChevronDownIcon} label="下一个" disabled={!query} onClick={() => find(false)} />
-      <PaneButton icon={XIcon} label="关闭查找" onClick={close} />
-    </div>
   );
 }

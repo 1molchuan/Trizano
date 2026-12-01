@@ -5,7 +5,8 @@ import { SearchIcon } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { Kbd } from "~/components/ui/kbd";
-import { cn } from "~/lib/utils";
+import { modalOpen } from "~/lib/keybindings";
+import { cn, isComposing } from "~/lib/utils";
 
 import { useOpenSettings } from "./navigation";
 import { SECTION_GROUPS, SECTIONS, searchSettings, type SettingsEntry, type SettingsSectionId } from "./settingsIndex";
@@ -22,13 +23,16 @@ export function SettingsNav({ section }: { section: SettingsSectionId }) {
   const search = useRef<HTMLInputElement>(null);
   const results = query.trim() ? searchSettings(query) : undefined;
 
-  // Captured before the sidebar's own "/" (under the dialog) sees it.
+  // Captured before the sidebar's own "/" (under the dialog) sees it. Left alone while typing, with
+  // ⌘/Ctrl (⌘/ lists the shortcuts), while the nav is hidden on a phone or under a dialog of its own.
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "/" || (e.target as Element).matches("input, textarea, [contenteditable=true]")) return;
+      const input = search.current!;
+      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || isComposing(e) || typing(e.target)) return;
+      if (input.offsetParent === null || modalOpen(input)) return;
       e.preventDefault();
       e.stopPropagation();
-      search.current!.focus();
+      input.focus();
     };
     window.addEventListener("keydown", onKey, { capture: true });
     return () => window.removeEventListener("keydown", onKey, { capture: true });
@@ -46,7 +50,7 @@ export function SettingsNav({ section }: { section: SettingsSectionId }) {
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (!results?.length) return;
+    if (!results?.length || isComposing(e.nativeEvent)) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       setActive((i) => (i + (e.key === "ArrowDown" ? 1 : results.length - 1)) % results.length);
@@ -150,4 +154,8 @@ function Highlight({ text, query }: { text: string; query: string }) {
       {text.slice(at + query.length)}
     </>
   );
+}
+
+function typing(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
 }

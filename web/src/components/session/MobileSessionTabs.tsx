@@ -1,169 +1,153 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { XIcon } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { SessionState, type Session } from "@molchuan/proto/node/v1/session";
 
 import { AgentIcon } from "~/components/AgentIcon";
+import { keyOf, readDismissed, readTabs, visited, writeDismissed, writeTabs, type SessionTabRef } from "~/components/session/sessionTabs";
 import { cn } from "~/lib/utils";
 import { sessionIdOf, useAppStore } from "~/state/store";
 
-export interface SessionTabRef {
-  nodeId: string;
-  sessionName: string;
-}
-
-const STORAGE_KEY = "molchuan:mobile-session-tabs";
-const MAX_TABS = 8;
-
-function readTabs(): SessionTabRef[] {
-  try {
-    const raw = sessionStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((t): t is SessionTabRef => typeof t?.nodeId === "string" && typeof t?.sessionName === "string");
-  } catch {
-    return [];
-  }
-}
-
-function writeTabs(tabs: SessionTabRef[]) {
-  try {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(tabs.slice(0, MAX_TABS)));
-  } catch {
-    // Ignore storage quota errors in private browsing.
-  }
-}
-
-const keyOf = (t: SessionTabRef) => `${t.nodeId}/${t.sessionName}`;
-
 /**
- * Horizontal frosted-glass session tab strip shown on narrow mobile viewports:
- * includes active session, its parent/children, and recently visited sessions
- * with 44px touch targets and per-tab dismiss buttons.
+ * The phone's strip of session tabs over a conversation: the sessions shown
+ * lately with the current one's parent and children, each where it first
+ * came, so switching keeps the thumb's memory of where a tab is.
  */
 export function MobileSessionTabs({ nodeId, session }: { nodeId: string; session: Session }) {
   const nodes = useAppStore((s) => s.nodes);
   const navigate = useNavigate();
-  const [recent, setRecent] = useState<SessionTabRef[]>(readTabs);
-  const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
-
   const currentKey = `${nodeId}/${session.name}`;
 
-  useEffect(() => {
-    setRecent((prev) => {
-      const next = [{ nodeId, sessionName: session.name }, ...prev.filter((t) => keyOf(t) !== currentKey)].slice(0, MAX_TABS);
-      writeTabs(next);
-      return next;
-    });
-    setDismissed((prev) => {
-      if (!prev.has(currentKey)) return prev;
-      const next = new Set(prev);
-      next.delete(currentKey);
-      return next;
-    });
-  }, [nodeId, session.name, currentKey]);
+  // The current session in tree order with its parent and its children, from any machine.
+  const family = useMemo(() => {
+    const parent = session.parent?.session ? [{ nodeId: session.parent.nodeId || nodeId, sessionName: session.parent.session }] : [];
+    const children = Object.entries(nodes).flatMap(([nid, n]) =>
+      Object.values(n.sessions)
+        .filter((s) => s.archiveTime === undefined && s.parent?.session === session.name && (s.parent.nodeId || nid) === nodeId)
+        .map((s) => ({ nodeId: nid, sessionName: s.name })),
+    );
+    return [...parent, { nodeId, sessionName: session.name }, ...children];
+  }, [nodes, nodeId, session]);
+  const familyKeys = family.map(keyOf);
+  const familyKey = familyKeys.join("\n");
 
-  const tabs = useMemo(() => {
-    const seen = new Set<string>();
-    const list: { ref: SessionTabRef; session: Session; relation?: "parent" | "child" }[] = [];
-    const push = (ref: SessionTabRef, relation?: "parent" | "child") => {
-      const k = keyOf(ref);
-      if (seen.has(k) || (k !== currentKey && dismissed.has(k))) return;
-      const s = nodes[ref.nodeId]?.sessions[ref.sessionName];
-      if (!s || s.archiveTime !== undefined) return;
-      seen.add(k);
-      list.push({ ref, session: s, relation });
-    };
+  // Showing a session brings back its tab even when closed before.
+  const visit = (tabs: SessionTabRef[]) => {
+    const dismissed = readDismissed();
+    if (dismissed.delete(currentKey)) writeDismissed(dismissed);
+    return visited(tabs, family, { nodeId, sessionName: session.name }, dismissed);
+  };
+  const [recent, setRecent] = useState(() => visit(readTabs()));
+  useEffect(() => setRecent(visit), [familyKey]);
+  useEffect(() => writeTabs(recent), [recent]);
 
-    // 1. Parent session (if delegated).
-    if (session.parent?.session) {
-      push({ nodeId: session.parent.nodeId || nodeId, sessionName: session.parent.session }, "parent");
-    }
-    // 2. Current session.
-    push({ nodeId, sessionName: session.name });
-    // 3. Direct children across all nodes.
-    for (const [nid, n] of Object.entries(nodes)) {
-      for (const s of Object.values(n.sessions)) {
-        if (s.archiveTime !== undefined) continue;
-        if (s.parent?.session === session.name && (s.parent.nodeId || nid) === nodeId) {
-          push({ nodeId: nid, sessionName: s.name }, "child");
-        }
-      }
-    }
-    // 4. Recently visited sessions.
-    for (const r of recent) push(r);
-    return list.slice(0, MAX_TABS);
-  }, [nodes, nodeId, session, recent, dismissed, currentKey]);
-
+  const tabs = recent.flatMap((ref) => {
+    const s = nodes[ref.nodeId]?.sessions[ref.sessionName];
+    return s && s.archiveTime === undefined ? [{ ref, session: s }] : [];
+  });
   if (tabs.length < 2) return null;
 
-  const closeTab = (ref: SessionTabRef) => {
-    const k = keyOf(ref);
-    setRecent((prev) => {
-      const next = prev.filter((t) => keyOf(t) !== k);
-      writeTabs(next);
-      return next;
-    });
-    setDismissed((prev) => new Set(prev).add(k));
-    if (k === currentKey) {
-      const fallback = tabs.find((t) => keyOf(t.ref) !== k);
-      if (fallback) {
-        void navigate({
-          to: "/s/$node/$session",
-          params: { node: fallback.ref.nodeId, session: sessionIdOf(fallback.ref.sessionName) },
-        });
-      }
-    }
+  const close = (keys: string[]) => {
+    const dismissed = readDismissed();
+    for (const k of keys) dismissed.add(k);
+    writeDismissed(dismissed);
+    setRecent(recent.filter((t) => !keys.includes(keyOf(t))));
+  };
+  // The current tab closes into its right-hand neighbor, or its left-hand one at the end.
+  const closeCurrent = () => {
+    const i = tabs.findIndex((t) => keyOf(t.ref) === currentKey);
+    const next = (tabs[i + 1] ?? tabs[i - 1])!.ref;
+    close([currentKey]);
+    void navigate({ to: "/s/$node/$session", params: { node: next.nodeId, session: sessionIdOf(next.sessionName) } });
   };
 
   return (
     <nav
       aria-label="近期与关联会话"
-      className="glass-surface hairline-b flex h-11 shrink-0 items-center gap-1.5 overflow-x-auto border-divider border-b px-2.5 md:hidden [scrollbar-width:none]"
+      className="glass-surface hairline-b flex h-12 shrink-0 items-center border-divider border-b md:hidden"
     >
-      {tabs.map(({ ref, session: s, relation }) => {
-        const k = keyOf(ref);
-        const active = k === currentKey;
-        const busy = s.state === SessionState.RUNNING;
-        return (
-          <div
-            key={k}
-            className={cn(
-              "inline-flex h-8 shrink-0 items-center rounded-full border ps-2.5 pe-1 text-xs transition-colors",
-              active
-                ? "border-primary/25 bg-card font-medium text-foreground shadow-2xs"
-                : "border-transparent bg-accent/60 text-muted-foreground",
-            )}
-          >
-            <Link
-              to="/s/$node/$session"
-              params={{ node: ref.nodeId, session: sessionIdOf(ref.sessionName) }}
-              className="inline-flex h-full max-w-36 items-center gap-1.5"
-            >
-              <AgentIcon agent={s.agent} className="size-3.5 shrink-0" />
-              {relation && (
-                <span className="shrink-0 text-[10px] text-muted-foreground">
-                  {relation === "parent" ? "父" : "子"}
-                </span>
+      <TabStrip activeKey={currentKey}>
+        {tabs.map(({ ref, session: s }) => {
+          const k = keyOf(ref);
+          const active = k === currentKey;
+          const relation = k === familyKeys[0] && session.parent?.session ? "父" : !active && familyKeys.includes(k) ? "子" : undefined;
+          const busy = s.state === SessionState.RUNNING;
+          return (
+            <div
+              key={k}
+              data-active={active || undefined}
+              className={cn(
+                "inline-flex h-9 shrink-0 items-center rounded-full border text-xs transition-colors",
+                active
+                  ? "border-primary/25 bg-card ps-3 pe-0.5 font-medium text-foreground shadow-2xs"
+                  : "border-transparent bg-accent/60 px-3 text-muted-foreground",
               )}
-              <span className="truncate">{s.title}</span>
-              {(busy || s.attention) && (
-                <span className={cn("size-1.5 shrink-0 rounded-full", s.attention ? "bg-warning" : "bg-clay status-pulse")} />
-              )}
-            </Link>
-            <button
-              type="button"
-              aria-label={`关闭标签 ${s.title}`}
-              onClick={() => closeTab(ref)}
-              className="ms-0.5 flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
             >
-              <XIcon className="size-3" />
-            </button>
-          </div>
-        );
-      })}
+              <Link
+                to="/s/$node/$session"
+                params={{ node: ref.nodeId, session: sessionIdOf(ref.sessionName) }}
+                className="inline-flex h-full max-w-40 items-center gap-1.5"
+              >
+                <AgentIcon agent={s.agent} className="size-3.5 shrink-0" />
+                {relation && <span className="shrink-0 text-[10px] text-muted-foreground">{relation}</span>}
+                <span className="truncate">{s.title}</span>
+                {(busy || s.attention) && (
+                  <span className={cn("size-1.5 shrink-0 rounded-full", s.attention ? "bg-warning" : "bg-clay status-pulse")} />
+                )}
+              </Link>
+              {/* Only the current tab closes, set apart from its title: a tap on another tab always goes to it. */}
+              {active && (
+                <button
+                  type="button"
+                  aria-label={`关闭标签 ${s.title}`}
+                  onClick={closeCurrent}
+                  className="ms-1.5 flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border-divider border-s text-muted-foreground hover:bg-accent hover:text-foreground"
+                >
+                  <XIcon className="size-3.5" />
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </TabStrip>
+      {tabs.length >= 3 && (
+        <button
+          type="button"
+          onClick={() => close(tabs.map((t) => keyOf(t.ref)).filter((k) => k !== currentKey))}
+          className="h-9 shrink-0 cursor-pointer px-3 text-muted-foreground text-xs hover:text-foreground"
+        >
+          清空其他
+        </button>
+      )}
     </nav>
+  );
+}
+
+// The strip comes again with each session shown; where it was scrolled to outlives it.
+let stripScroll = 0;
+
+/** The tabs scrolling sideways, back where they were and with the active one in sight. */
+function TabStrip({ activeKey, children }: { activeKey: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const strip = ref.current!;
+    strip.scrollLeft = stripScroll;
+    // An archived session shows without a tab of its own.
+    const tab = strip.querySelector("[data-active]")?.getBoundingClientRect();
+    if (tab) {
+      const box = strip.getBoundingClientRect();
+      strip.scrollLeft += Math.max(0, tab.right - box.right) + Math.min(0, tab.left - box.left);
+    }
+    stripScroll = strip.scrollLeft;
+  }, [activeKey]);
+  return (
+    <div
+      ref={ref}
+      onScroll={(e) => (stripScroll = e.currentTarget.scrollLeft)}
+      className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto px-2.5 [scrollbar-width:none]"
+    >
+      {children}
+    </div>
   );
 }

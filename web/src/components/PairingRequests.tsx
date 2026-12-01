@@ -3,16 +3,16 @@ import { KeyRoundIcon, LaptopIcon, SmartphoneIcon } from "lucide-react";
 import { DeviceKind, type Pairing } from "@molchuan/proto/hub/v1/auth";
 
 import { Button } from "~/components/ui/button";
+import { useAction } from "~/hooks/useAction";
 import { hub } from "~/rpc/client";
 import { useAppStore } from "~/state/store";
-import { attempt } from "~/state/toast";
 
 /** Devices asking to be let in, for the owner to approve after comparing codes. */
 export function PairingRequests() {
   const pairings = useAppStore((s) => s.pairings);
   if (pairings.length === 0) return null;
   return (
-    <div className="pointer-events-none fixed top-4 right-4 z-50 flex w-80 flex-col gap-2">
+    <div className="pointer-events-none fixed top-[calc(env(safe-area-inset-top)+--spacing(4))] right-[calc(env(safe-area-inset-right)+--spacing(4))] z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2">
       {pairings.map((p) => (
         <PairingCard key={p.pairing} pairing={p} />
       ))}
@@ -21,8 +21,10 @@ export function PairingRequests() {
 }
 
 function PairingCard({ pairing: p }: { pairing: Pairing }) {
+  // The card goes once the pairing is decided anywhere, which aborts a decision still on its way.
+  const [busy, run] = useAction();
   const decide = (approve: boolean) =>
-    attempt(approve ? "无法批准" : "无法拒绝", () => hub.devices.decidePairing({ pairing: p.pairing, approve }));
+    run(approve ? "无法批准" : "无法拒绝", (signal) => hub.devices.decidePairing({ pairing: p.pairing, approve }, { signal }));
   const Icon =
     p.kind === DeviceKind.PASSKEY
       ? KeyRoundIcon
@@ -44,10 +46,10 @@ function PairingCard({ pairing: p }: { pairing: Pairing }) {
         </div>
       </div>
       <div className="mt-2 flex justify-end gap-2">
-        <Button variant="ghost" size="sm" onClick={() => void decide(false)}>
+        <Button variant="ghost" size="sm" onClick={() => void decide(false)} disabled={busy}>
           拒绝
         </Button>
-        <Button size="sm" onClick={() => void decide(true)} disabled={!p.proven}>
+        <Button size="sm" onClick={() => void decide(true)} disabled={busy || !p.proven}>
           {p.proven ? "批准" : "等待对方验证…"}
         </Button>
       </div>

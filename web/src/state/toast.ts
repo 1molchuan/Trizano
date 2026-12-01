@@ -13,7 +13,7 @@ export interface Toast {
   title: string;
   description?: string;
   tone: ToastTone;
-  action?: ToastAction;
+  actions: ToastAction[];
 }
 
 interface ToastState {
@@ -28,11 +28,11 @@ let nextId = 1;
 export function toast(
   title: string,
   description?: string,
-  opts: { tone?: ToastTone; action?: ToastAction; duration?: number } = {},
+  opts: { tone?: ToastTone; actions?: ToastAction[]; duration?: number } = {},
 ) {
   const id = nextId++;
-  const { tone = "info", action, duration = TOAST_MS } = opts;
-  useToastStore.setState((s) => ({ toasts: [...s.toasts, { id, title, description, tone, action }] }));
+  const { tone = "info", actions = [], duration = TOAST_MS } = opts;
+  useToastStore.setState((s) => ({ toasts: [...s.toasts, { id, title, description, tone, actions }] }));
   setTimeout(() => dismissToast(id), duration);
 }
 

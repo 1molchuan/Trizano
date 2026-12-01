@@ -39,6 +39,30 @@ describe("detectTrigger", () => {
     expect(detectTrigger("foo#bar", 7)).toBeNull();
     expect(detectTrigger("http://example.com#top", 22)).toBeNull();
   });
+
+  it("stops the word at the Chinese after it, so a completion keeps the rest of the sentence", () => {
+    // "让#cl检查一下" with the caret after "cl".
+    const t = detectTrigger("让#cl检查一下", 4)!;
+    expect(t).toEqual({ kind: "delegate", query: "cl", start: 1, end: 4 });
+    expect(applyCompletion("让#cl检查一下", t, "#claude ").text).toBe("让#claude 检查一下");
+    expect(detectTrigger("让#检查一下", 2)).toEqual({ kind: "delegate", query: "", start: 1, end: 2 });
+    expect(detectTrigger("看@src，然后", 4)).toBeNull();
+    expect(detectTrigger("看 @src，然后", 6)).toEqual({ kind: "mention", query: "src", start: 2, end: 6 });
+    expect(detectTrigger("看 @sr，然后", 5)).toEqual({ kind: "mention", query: "sr", start: 2, end: 5 });
+  });
+
+  it("keeps a Chinese word whole when the caret is inside it", () => {
+    expect(detectTrigger("看 @文档说明 吧", 5)).toEqual({ kind: "mention", query: "文档", start: 2, end: 7 });
+  });
+
+  it("does not offer agents on markdown headings or inside a delegation already written", () => {
+    expect(detectTrigger("##", 2)).toBeNull();
+    expect(detectTrigger("### 标题", 3)).toBeNull();
+    expect(detectTrigger("[#claude", 8)).toBeNull();
+    const linked = "让[#claude](molchuan-delegate://local/claude)";
+    expect(detectTrigger(linked, linked.length)).toBeNull();
+    expect(detectTrigger(`${linked} 和#co`, linked.length + 5)).toEqual({ kind: "delegate", query: "co", start: linked.length + 2, end: linked.length + 5 });
+  });
 });
 
 describe("applyCompletion", () => {

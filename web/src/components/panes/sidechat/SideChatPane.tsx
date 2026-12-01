@@ -1,53 +1,94 @@
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowUpIcon, ExternalLinkIcon, GitForkIcon, MessageCircleIcon, PlusIcon, SquareIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ArrowUpIcon, ExternalLinkIcon, GitForkIcon, MessageCircleIcon, PlusIcon, ShieldQuestionIcon, SquareIcon } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { PromptState } from "@molchuan/proto/node/v1/item";
 import { SessionState } from "@molchuan/proto/node/v1/session";
 
 import { Markdown } from "~/components/Markdown";
 import { PaneButton, PaneFrame } from "~/components/panes/PaneFrame";
 import type { PaneProps } from "~/components/panes/registry";
+import { isSendKey } from "~/components/session/composer/Composer";
+import { usePendingPrompts, usePromptSlots } from "~/components/session/composer/PendingPromptPanel";
+import { useSessionHandlers } from "~/components/session/useSessionHandlers";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
+import { markInterrupted } from "~/lib/notifications";
+import { readText, removeItem, writeText } from "~/lib/safeStorage";
+import { markSeen } from "~/lib/seen";
+import { useSetting } from "~/lib/settings";
 import { cn, isComposing } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
-import { sessionIdOf, useSession, useTimeline } from "~/state/store";
+import { unsentText, updateDraft, useDraft, type PromptDraft } from "~/state/drafts";
+import { sessionIdOf, timelineKey, useNode, useSession, useTimeline } from "~/state/store";
 import { openTimeline, putSession } from "~/state/sync";
 import { attempt } from "~/state/toast";
 
-const sideSessionMap = new Map<string, string>();
+/** Within this many pixels of the bottom the list follows what streams in; further up it stays where it was read. */
+const FOLLOW_PX = 48;
+
+/** The side session of a conversation, kept in this tab across a reload. */
+const sideKey = (scope: string) => `molchuan:sidechat:${scope}`;
 
 /**
  * Lightweight Side-Chat pane: lets the user ask clarifying questions or branch
  * off a quick parallel thread in the right pane without polluting the main
- * session's context window.
+ * session's context window. What its agent asks or wants approved shows over
+ * its input; the files and commands its messages name open in the main
+ * session's panes.
  */
 export function SideChatPane({ scope, nodeId, session, workspace }: PaneProps) {
   const navigate = useNavigate();
-  const [sideName, setSideName] = useState<string | undefined>(() => sideSessionMap.get(scope));
-  const [draft, setDraft] = useState("");
+  const [sideName, setSideName] = useState<string | undefined>(() => readText(sideKey(scope), "session") ?? undefined);
+  const draftScope = `sidechat:${scope}`;
+  const { text: draft, prompt: promptDraft } = useDraft(draftScope);
+  const setDraft = (text: string) => updateDraft(draftScope, (d) => ({ ...d, text }));
   const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const pinned = useRef(true);
+  const sendShortcut = useSetting("sendShortcut");
 
   useEffect(() => {
-    setSideName(sideSessionMap.get(scope));
+    setSideName(readText(sideKey(scope), "session") ?? undefined);
   }, [scope]);
 
   const sideSession = useSession(nodeId, sideName ?? "");
   const sideTimeline = useTimeline(nodeId, sideName ?? "");
+  const agent = useNode(nodeId)?.agents.find((a) => a.id === sideSession?.agent);
   const running = sideSession?.state === SessionState.RUNNING;
+  const handlers = useSessionHandlers(nodeId, sideName ?? "", scope);
+  const items = sideTimeline?.items;
 
   useEffect(() => {
-    if (sideName) void openTimeline(nodeId, sideName);
+    if (sideName) void attempt("无法打开侧栏对话", () => openTimeline(nodeId, sideName));
   }, [nodeId, sideName]);
 
+  // On screen, what it says counts as seen, as in the session view.
+  const rev = sideSession?.rev;
   useEffect(() => {
+    if (sideName && rev !== undefined) markSeen(nodeId, sideName, rev);
+  }, [nodeId, sideName, rev]);
+
+  useLayoutEffect(() => {
     const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [sideTimeline?.items]);
+    if (el && pinned.current) el.scrollTop = el.scrollHeight;
+  }, [items]);
+
+  const pending = usePendingPrompts(items);
+  const slots = usePromptSlots({
+    item: pending.item,
+    nav: pending.nav,
+    agentTitle: agent?.title ?? sideSession?.agent ?? "",
+    text: draft,
+    setText: setDraft,
+    held: promptDraft,
+    setHeld: (f: (d: PromptDraft | undefined) => PromptDraft) => updateDraft(draftScope, (d) => ({ ...d, prompt: f(d.prompt) })),
+    onAnswer: handlers.onAnswer,
+  });
 
   const bindSide = (name: string) => {
-    sideSessionMap.set(scope, name);
+    writeText(sideKey(scope), name, "session");
     setSideName(name);
   };
 
@@ -68,38 +109,46 @@ export function SideChatPane({ scope, nodeId, session, workspace }: PaneProps) {
   };
 
   const startFresh = () => {
-    sideSessionMap.delete(scope);
+    removeItem(sideKey(scope), "session");
     setSideName(undefined);
   };
 
+  /** Sends once at a time, and not while the side agent works: the button stops it then. */
   const send = async () => {
     const text = draft.trim();
-    if (!text || busy) return;
+    if (!text || inFlight.current || running) return;
+    inFlight.current = true;
     setBusy(true);
-    if (!sideName || !sideSession) {
-      const res = await attempt("无法创建侧栏对话", () =>
-        nodeApi(nodeId).sessions.createSession({
-          workspace: workspace.name,
-          agent: session.agent,
-          model: session.model,
-          mode: session.mode,
-          title: `${session.title} · 侧栏`,
-          text,
-        }),
-      );
-      setBusy(false);
-      if (res?.session) {
+    try {
+      if (!sideName || !sideSession) {
+        const res = await attempt("无法创建侧栏对话", () =>
+          nodeApi(nodeId).sessions.createSession({
+            workspace: workspace.name,
+            agent: session.agent,
+            model: session.model,
+            mode: session.mode,
+            title: `${session.title} · 侧栏`,
+            text,
+          }),
+        );
+        if (!res?.session) return;
         putSession(nodeId, res.session);
         bindSide(res.session.name);
-        setDraft("");
+      } else if (!(await attempt("发送失败", () => nodeApi(nodeId).sessions.sendMessage({ session: sideName, text })))) {
+        return;
       }
-      return;
+      pinned.current = true;
+      updateDraft(draftScope, (d) => ({ ...d, text: unsentText(d.text, draft) }));
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
     }
-    const ok = await attempt("发送失败", () =>
-      nodeApi(nodeId).sessions.sendMessage({ session: sideName, text }),
-    );
-    setBusy(false);
-    if (ok) setDraft("");
+  };
+
+  const stop = () => {
+    if (!sideName) return;
+    markInterrupted(timelineKey(nodeId, sideName));
+    void attempt("无法停止", () => nodeApi(nodeId).sessions.interrupt({ session: sideName }));
   };
 
   return (
@@ -126,7 +175,14 @@ export function SideChatPane({ scope, nodeId, session, workspace }: PaneProps) {
       }
     >
       <div className="flex min-h-0 flex-1 flex-col">
-        <div ref={scrollRef} className="pane-scroll min-h-0 flex-1 overflow-y-auto px-3 py-3">
+        <div
+          ref={scrollRef}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < FOLLOW_PX;
+          }}
+          className="pane-scroll min-h-0 flex-1 overflow-y-auto px-3 py-3"
+        >
           {!sideName || !sideSession ? (
             <div className="flex h-full flex-col items-center justify-center gap-3 px-4 text-center">
               <MessageCircleIcon className="size-7 text-muted-foreground/50" />
@@ -160,7 +216,12 @@ export function SideChatPane({ scope, nodeId, session, workspace }: PaneProps) {
                   case "text":
                     return (
                       <div key={it.id} className="text-xs leading-relaxed">
-                        <Markdown text={it.body.value.text} />
+                        <Markdown
+                          text={it.body.value.text}
+                          onOpenFile={handlers.onOpenFile}
+                          onRunCommand={handlers.onRunCommand}
+                          resolveMediaUrl={handlers.resolveMediaUrl}
+                        />
                       </div>
                     );
                   case "tool":
@@ -168,6 +229,16 @@ export function SideChatPane({ scope, nodeId, session, workspace }: PaneProps) {
                       <div key={it.id} className="rounded-lg border border-border bg-accent/40 px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground truncate">
                         {it.body.value.title || it.body.value.name}
                       </div>
+                    );
+                  case "prompt":
+                    return (
+                      <p key={it.id} className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                        <ShieldQuestionIcon className="size-3 shrink-0" />
+                        <span className="truncate">
+                          {it.body.value.state === PromptState.PENDING ? "等待你的回应：" : "已回应："}
+                          {it.body.value.title}
+                        </span>
+                      </p>
                     );
                   case "notice":
                     return (
@@ -179,7 +250,7 @@ export function SideChatPane({ scope, nodeId, session, workspace }: PaneProps) {
                     return null;
                 }
               })}
-              {running && (
+              {running && !slots.attached && (
                 <div className="flex items-center gap-2 text-muted-foreground text-xs">
                   <Spinner className="size-3" />
                   <span>正在思考…</span>
@@ -190,43 +261,40 @@ export function SideChatPane({ scope, nodeId, session, workspace }: PaneProps) {
         </div>
 
         <div className="border-divider border-t p-2">
-          <div className="flex items-end gap-1.5 rounded-xl border border-input bg-card px-2.5 py-1.5">
+          {slots.attached && (
+            <div className="max-h-[50%] overflow-y-auto rounded-t-xl border border-input border-b-0 bg-card pb-2 text-xs">{slots.attached}</div>
+          )}
+          <div className={cn("flex items-end gap-1.5 rounded-xl border border-input bg-card px-2.5 py-1.5", slots.attached && "rounded-t-none")}>
             <textarea
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
-                if (isComposing(e.nativeEvent)) return;
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  void send();
-                }
+                if (isComposing(e.nativeEvent) || !isSendKey(e, sendShortcut)) return;
+                e.preventDefault();
+                if (slots.onSubmit) slots.onSubmit();
+                else void send();
               }}
               rows={1}
-              placeholder={sideName ? "继续侧栏追问…" : "输入独立问题，回车发送…"}
+              placeholder={slots.placeholder ?? (running ? "侧栏智能体正在工作…" : sideName ? "继续侧栏追问…" : "输入独立问题，回车发送…")}
               className="field-sizing-content max-h-28 min-h-7 flex-1 resize-none bg-transparent py-1 text-xs leading-relaxed outline-none placeholder:text-placeholder"
             />
-            {running && sideName ? (
-              <Button
-                type="button"
-                size="icon-xs"
-                variant="outline"
-                aria-label="停止侧栏对话"
-                onClick={() => void attempt("无法停止", () => nodeApi(nodeId).sessions.interrupt({ session: sideName }))}
-              >
-                <SquareIcon className="size-3 fill-current" />
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                size="icon-xs"
-                disabled={!draft.trim() || busy}
-                aria-label="发送"
-                className={cn("shrink-0")}
-                onClick={() => void send()}
-              >
-                <ArrowUpIcon className="size-3.5" />
-              </Button>
-            )}
+            {slots.primary ??
+              (running && sideName ? (
+                <Button type="button" size="icon-xs" variant="outline" aria-label="停止侧栏对话" onClick={stop}>
+                  <SquareIcon className="size-3 fill-current" />
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  disabled={!draft.trim() || busy}
+                  aria-label="发送"
+                  className="shrink-0"
+                  onClick={() => void send()}
+                >
+                  <ArrowUpIcon className="size-3.5" />
+                </Button>
+              ))}
           </div>
         </div>
       </div>

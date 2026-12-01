@@ -3,8 +3,6 @@ import { ChevronDownIcon, EllipsisIcon, FolderPlusIcon, PlusIcon, Trash2Icon } f
 import { useMemo, useState } from "react";
 
 import { NodeState } from "@molchuan/proto/hub/v1/node";
-import type { Session } from "@molchuan/proto/node/v1/session";
-import type { Terminal } from "@molchuan/proto/node/v1/terminal";
 
 import { WorkspaceDialog } from "~/components/WorkspaceDialog";
 import { Hint } from "~/components/ui/hint";
@@ -20,10 +18,10 @@ import { hub } from "~/rpc/client";
 import { useAppStore } from "~/state/store";
 import { attempt } from "~/state/toast";
 
-import { byWorkspace, groupByWorkspace, matchesQuery, sessionKey, sortedWorkspaces, type DelegationIndex } from "./model";
+import { nodeFolderLists, type DelegationIndex } from "./model";
 import { WorkspaceFolder } from "./WorkspaceFolder";
 
-/** A machine with its workspaces; with a query, only the workspaces holding matching sessions. */
+/** A machine with its workspaces; with a query, only the workspaces holding matches, and nothing when none do. */
 export function NodeFolder({ nodeId, query, delegation }: { nodeId: string; query: string; delegation: DelegationIndex }) {
   const data = useAppStore((s) => s.nodes[nodeId]!);
   const [adding, setAdding] = useState(false);
@@ -37,21 +35,13 @@ export function NodeFolder({ nodeId, query, delegation }: { nodeId: string; quer
     ? `CPU ${Math.round(health.cpuPercent)}% · 内存 ${memPct}% (${formatBytes(Number(health.memUsedBytes))}/${formatBytes(Number(health.memTotalBytes))}) · 磁盘 ${percentOf(health.diskUsedBytes, health.diskTotalBytes)}% · 负载 ${health.load1m.toFixed(2)} · 运行 ${formatUptime(health.uptimeSeconds)}`
     : undefined;
   const sort = useSetting("sessionSort");
-  const workspaces = useMemo(() => sortedWorkspaces(data), [data.workspaces]);
-  const sessions = useMemo(() => {
-    const grouped = byWorkspace(data, sort);
-    if (query) return matching(grouped, query);
-    return new Map(
-      [...grouped].map(([ws, list]) => [ws, list.filter((s) => !delegation.nested.has(sessionKey(nodeId, s.name)))] as const),
-    );
-  }, [data.sessions, sort, query, delegation, nodeId]);
-  const terminals = useMemo(
-    () => matching(groupByWorkspace(Object.values(data.terminals).filter((t) => t.agent !== "")), query),
-    [data.terminals, query],
+  const { workspaces, sessions, terminals, shown } = useMemo(
+    () => nodeFolderLists(nodeId, data, sort, query, delegation.nested),
+    [nodeId, data, sort, query, delegation.nested],
   );
-  const shown = query ? workspaces.filter((ws) => sessions.has(ws.name) || terminals.has(ws.name)) : workspaces;
 
   const open = query !== "" || !folded;
+  if (query && shown.length === 0) return null;
 
   return (
     <section className="group/node-folder flex flex-col gap-0.5">
@@ -115,8 +105,8 @@ export function NodeFolder({ nodeId, query, delegation }: { nodeId: string; quer
               <span>添加工作区目录</span>
             </button>
           )}
-          {connecting && <p className="px-(--sidebar-row-content-inset) py-1 text-muted-foreground text-xs">{data.node.phase}…</p>}
-          {data.node.state === NodeState.OFFLINE && (
+          {connecting && !query && <p className="px-(--sidebar-row-content-inset) py-1 text-muted-foreground text-xs">{data.node.phase}…</p>}
+          {data.node.state === NodeState.OFFLINE && !query && (
             <p className="break-words px-(--sidebar-row-content-inset) py-1 text-destructive-foreground text-xs">{data.node.error || "离线"}</p>
           )}
         </>
@@ -160,15 +150,5 @@ function NodeMenu({ nodeId, title }: { nodeId: string; title: string }) {
         </MenuItem>
       </MenuPopup>
     </Menu>
-  );
-}
-
-/** The lists whose items' titles hold query; the others go. */
-function matching<T extends Session | Terminal>(groups: Map<string, T[]>, query: string): Map<string, T[]> {
-  if (!query) return groups;
-  return new Map(
-    [...groups]
-      .map(([ws, list]) => [ws, list.filter((x) => matchesQuery(x.title, query))] as const)
-      .filter(([, list]) => list.length > 0),
   );
 }

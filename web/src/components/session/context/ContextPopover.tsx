@@ -2,8 +2,8 @@
 // Desktop's: where the session runs, how its context window is spent, and
 // the files it produced.
 
-import { CodeXmlIcon } from "lucide-react";
-import { useEffect, useMemo, type ReactNode } from "react";
+import { CodeXmlIcon, HistoryIcon } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
 import { create } from "zustand";
 
 import type { SlashCommand } from "@molchuan/proto/node/v1/agent";
@@ -11,25 +11,32 @@ import type { Item } from "@molchuan/proto/node/v1/item";
 import type { Session } from "@molchuan/proto/node/v1/session";
 
 import { PopoverPopup } from "~/components/ui/popover";
+import { Spinner } from "~/components/ui/spinner";
 import { sessionOutputs } from "~/lib/sessionOutputs";
 import { cn } from "~/lib/utils";
-import { panes, wsKey } from "~/state/panes";
+import { wsKey } from "~/state/panes";
 import { timelineKey, useAppStore, useNode } from "~/state/store";
 import { loadTimeline } from "~/state/sync";
 import { attempt } from "~/state/toast";
 
+import { useSessionHandlers } from "~/components/session/useSessionHandlers";
+
 import { ContextSection } from "./ContextSection";
 import { EnvironmentSection } from "./EnvironmentSection";
 
-/** Whether the popover is open; the command palette opens it too. */
-export const useContextPopover = create<{ open: boolean }>(() => ({ open: false }));
+/** Which composer's popover is open: a session's scope, or FOCUSED for the command palette's. */
+export const useContextPopover = create<{ open: string | null }>(() => ({ open: null }));
+
+/** The command palette's: the popover of the session shortcuts act on, the focused side of a split. */
+export const FOCUSED = "focused";
 
 export function showContext() {
-  useContextPopover.setState({ open: true });
+  useContextPopover.setState({ open: FOCUSED });
 }
 
-export function setContextOpen(open: boolean) {
-  useContextPopover.setState({ open });
+/** Opens scope's popover, or closes whichever is open. */
+export function setContextOpen(scope: string | null) {
+  useContextPopover.setState({ open: scope });
 }
 
 /** What the popover's sections share: the session, where its panes open, and how to close it. */
@@ -41,6 +48,8 @@ export interface ContextScope {
   wsKey: string;
   /** The workspace's absolute directory, which paths shown relative are relative to. */
   root: string;
+  /** Opens a file the session touched in its panes, from the worktree or outside the workspace too. */
+  openFile: (path: string) => void;
   close: () => void;
 }
 
@@ -84,18 +93,17 @@ export function ContextPopover({ composer, ...props }: Props & { composer: () =>
 
 function ContextBody({ nodeId, session, items, commands, onSend }: Props) {
   const root = useNode(nodeId)!.workspaces[session.workspace]!.path;
-  // The session's outputs are those of all its turns.
-  const earlier = useAppStore((s) => s.timelines[timelineKey(nodeId, session.name)]?.earlier ?? 0);
-  useEffect(() => {
-    if (earlier > 0) void attempt("无法加载更早的对话", () => loadTimeline(nodeId, session.name, true));
-  }, [earlier, nodeId, session.name]);
+  const scope = timelineKey(nodeId, session.name);
+  const { onOpenFile } = useSessionHandlers(nodeId, session.name, scope);
+  const earlier = useAppStore((s) => s.timelines[scope]?.earlier ?? 0);
   const at: ContextScope = {
     nodeId,
     session,
-    scope: timelineKey(nodeId, session.name),
+    scope,
     wsKey: wsKey(nodeId, session.workspace),
     root,
-    close: () => setContextOpen(false),
+    openFile: (path) => onOpenFile(path),
+    close: () => setContextOpen(null),
   };
   return (
     <div className="pane-scroll max-h-[min(80vh,760px,var(--available-height))] overflow-y-auto p-2">
@@ -106,7 +114,7 @@ function ContextBody({ nodeId, session, items, commands, onSend }: Props) {
       <Section title="上下文">
         <ContextSection at={at} commands={commands} onSend={onSend} />
       </Section>
-      <Outputs at={at} items={items} />
+      <Outputs at={at} items={items} earlier={earlier} />
     </div>
   );
 }
@@ -120,32 +128,40 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Outputs({ at, items }: { at: ContextScope; items: Item[] | undefined }) {
+/** The files the loaded turns produced; the earlier turns, not loaded until asked for, may hold more. */
+function Outputs({ at, items, earlier }: { at: ContextScope; items: Item[] | undefined; earlier: number }) {
   const outputs = useMemo(() => sessionOutputs(items ?? []), [items]);
-  if (outputs.length === 0) return null;
+  const [loading, setLoading] = useState(false);
+  if (outputs.length === 0 && earlier === 0) return null;
+  const loadEarlier = () => {
+    setLoading(true);
+    void attempt("无法加载更早的对话", () => loadTimeline(at.nodeId, at.session.name, true)).finally(() => setLoading(false));
+  };
   return (
     <>
       <hr className="mx-2 my-3 border-border" />
       <Section title="输出">
-        {outputs.map(({ path }) => {
-          const relative = inWorkspace(path, at.root);
-          return (
-            <button
-              key={path}
-              type="button"
-              title={path}
-              disabled={relative === null}
-              className={cn(ROW, "disabled:hover:bg-transparent")}
-              onClick={() => {
-                panes.openFile(at.scope, at.wsKey, relative!);
-                at.close();
-              }}
-            >
-              <CodeXmlIcon className="size-4 shrink-0 text-subtle" />
-              <span className="truncate">{baseName(path)}</span>
-            </button>
-          );
-        })}
+        {outputs.map(({ path }) => (
+          <button
+            key={path}
+            type="button"
+            title={path}
+            className={ROW}
+            onClick={() => {
+              at.openFile(path);
+              at.close();
+            }}
+          >
+            <CodeXmlIcon className="size-4 shrink-0 text-subtle" />
+            <span className="truncate">{baseName(path)}</span>
+          </button>
+        ))}
+        {earlier > 0 && (
+          <button type="button" disabled={loading} className={cn(ROW, "text-muted-foreground disabled:cursor-default")} onClick={loadEarlier}>
+            {loading ? <Spinner className="size-4 shrink-0" /> : <HistoryIcon className="size-4 shrink-0 text-subtle" />}
+            <span className="truncate">{loading ? "正在加载更早轮次…" : "加载更早轮次的产出"}</span>
+          </button>
+        )}
       </Section>
     </>
   );

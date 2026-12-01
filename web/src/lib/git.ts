@@ -20,10 +20,11 @@ import { attempt } from "~/state/toast";
 interface Entry {
   status?: GitStatus;
   error?: string;
+  /** Bumped by every fetch that answered, changed or not: the diff pane fetches again on it. */
+  fetched: number;
 }
 
 const useGit = create<Record<string, Entry>>(() => ({}));
-const NONE: Entry = {};
 
 const POLL_MS = 10_000;
 /** While a turn runs, how long its edits settle before the status is fetched. */
@@ -50,9 +51,9 @@ async function load(w: Watched) {
   const key = wsKey(w.nodeId, w.workspace);
   try {
     const { status } = await nodeApi(w.nodeId).git.getGitStatus({ workspace: w.workspace });
-    put(key, { status });
+    put(key, status, true);
   } catch (err) {
-    put(key, { ...useGit.getState()[key], error: ConnectError.from(err).rawMessage });
+    put(key, useGit.getState()[key]?.status, false, ConnectError.from(err).rawMessage);
   }
   w.loading = false;
   if (w.again) {
@@ -61,15 +62,16 @@ async function load(w: Watched) {
   }
 }
 
-/** An unchanged status keeps its identity, so whoever fetches more on a change (the diff pane) does not. */
-function put(key: string, next: Entry) {
-  const held = useGit.getState()[key]?.status;
-  const status = held && next.status && equals(GitStatusSchema, held, next.status) ? held : next.status;
-  useGit.setState({ [key]: { status, error: next.error } });
+/** An unchanged status keeps its identity, so whoever shows only the status draws nothing again. */
+function put(key: string, next: GitStatus | undefined, fetched: boolean, error?: string) {
+  const held = useGit.getState()[key];
+  const status = held?.status && next && equals(GitStatusSchema, held.status, next) ? held.status : next;
+  useGit.setState({ [key]: { status, error, fetched: (held?.fetched ?? 0) + (fetched ? 1 : 0) } });
 }
 
+/** The window came back: "focus" and "visibilitychange" both say so, and one fetch answers both. */
 function loadAll() {
-  for (const w of watched.values()) void load(w);
+  for (const w of watched.values()) if (!w.loading) void load(w);
 }
 
 /** A session of a watched workspace ended its turn: fetch now; it changed something during one: fetch once that settles. */
@@ -126,18 +128,32 @@ export function useCachedGitStatus(nodeId: string, workspace: string): GitStatus
   return useGit((s) => s[wsKey(nodeId, workspace)]?.status);
 }
 
+/**
+ * How many fetches of the workspace's status answered. A file rewritten with
+ * as many lines leaves the status as it was; whoever shows the content (the
+ * diff pane) reads it again on every fetch instead.
+ */
+export function useGitFetched(nodeId: string, workspace: string): number {
+  return useGit((s) => s[wsKey(nodeId, workspace)]?.fetched ?? 0);
+}
+
 export function useGitStatus(
   nodeId: string,
   workspace: string,
   opts?: { poll?: boolean },
 ): { status: GitStatus | undefined; error: string | undefined; refresh(): void } {
   const key = wsKey(nodeId, workspace);
-  const { status, error } = useGit((s) => s[key] ?? NONE);
+  const status = useGit((s) => s[key]?.status);
+  const error = useGit((s) => s[key]?.error);
   const poll = opts?.poll ?? false;
 
   useEffect(() => watchGit(nodeId, workspace), [nodeId, workspace]);
 
-  const refresh = useCallback(() => void load(watched.get(key)!), [key]);
+  // Between a workspace switch and its watch taking effect, nothing is watched under the key yet.
+  const refresh = useCallback(() => {
+    const w = watched.get(key);
+    if (w) void load(w);
+  }, [key]);
 
   useEffect(() => {
     if (!poll) return;
@@ -154,7 +170,7 @@ export async function switchBranch(nodeId: string, workspace: string, branch: st
     nodeApi(nodeId).git.switchBranch({ workspace, branch, create }),
   );
   if (!res) return undefined;
-  put(wsKey(nodeId, workspace), { status: res.status });
+  put(wsKey(nodeId, workspace), res.status, true);
   return res.status;
 }
 
@@ -172,7 +188,7 @@ export async function stageFiles(
     }),
   );
   if (!res) return undefined;
-  put(wsKey(nodeId, workspace), { status: res.status });
+  put(wsKey(nodeId, workspace), res.status, true);
   return res.status;
 }
 
@@ -190,7 +206,7 @@ export async function unstageFiles(
     }),
   );
   if (!res) return undefined;
-  put(wsKey(nodeId, workspace), { status: res.status });
+  put(wsKey(nodeId, workspace), res.status, true);
   return res.status;
 }
 
@@ -206,7 +222,7 @@ export async function discardFiles(
     }),
   );
   if (!res) return undefined;
-  put(wsKey(nodeId, workspace), { status: res.status });
+  put(wsKey(nodeId, workspace), res.status, true);
   return res.status;
 }
 
@@ -220,7 +236,7 @@ export async function commitChanges(
     nodeApi(nodeId).git.commitChanges({ workspace, message, amend }),
   );
   if (!res) return undefined;
-  put(wsKey(nodeId, workspace), { status: res.status });
+  put(wsKey(nodeId, workspace), res.status, true);
   return { sha: res.commit?.shortSha, status: res.status };
 }
 
@@ -233,7 +249,7 @@ export async function pushBranch(
     nodeApi(nodeId).git.pushBranch({ workspace, setUpstream }),
   );
   if (!res) return undefined;
-  put(wsKey(nodeId, workspace), { status: res.status });
+  put(wsKey(nodeId, workspace), res.status, true);
   return { output: res.output, status: res.status };
 }
 

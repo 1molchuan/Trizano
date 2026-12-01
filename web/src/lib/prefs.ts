@@ -5,6 +5,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import type { Agent } from "@molchuan/proto/node/v1/agent";
 
 import { modelOf, pruneOptions, type OptionValues } from "./agentOptions";
+import { isRecord, parseJSON, readText, writeJSON } from "./safeStorage";
 
 export interface NewSessionPrefs {
   agent: string;
@@ -23,13 +24,25 @@ function subscribe(listener: () => void) {
 }
 
 export function writePrefs(nodeId: string, prefs: NewSessionPrefs) {
-  window.localStorage.setItem(keyOf(nodeId), JSON.stringify(prefs));
+  writeJSON(keyOf(nodeId), prefs);
   for (const l of listeners) l();
 }
 
 export function usePrefs(nodeId: string): NewSessionPrefs | undefined {
-  const raw = useSyncExternalStore(subscribe, () => window.localStorage.getItem(keyOf(nodeId)));
-  return useMemo(() => (raw === null ? undefined : (JSON.parse(raw) as NewSessionPrefs)), [raw]);
+  const raw = useSyncExternalStore(subscribe, () => readText(keyOf(nodeId)));
+  return useMemo(() => (raw === null ? undefined : parseJSON(raw, prefsOf)), [raw]);
+}
+
+/** Stored prefs as this version reads them; an older copy lacking options starts without any. */
+export function prefsOf(raw: unknown): NewSessionPrefs | undefined {
+  if (!isRecord(raw) || typeof raw.agent !== "string") return undefined;
+  return {
+    agent: raw.agent,
+    model: typeof raw.model === "string" ? raw.model : "",
+    mode: typeof raw.mode === "string" ? raw.mode : "",
+    plan: raw.plan === true,
+    options: isRecord(raw.options) ? (raw.options as OptionValues) : {},
+  };
 }
 
 /**

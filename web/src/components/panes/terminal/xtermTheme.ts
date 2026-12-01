@@ -47,12 +47,15 @@ function token(name: string): string {
 
 const hex = (n: number) => n.toString(16).padStart(2, "0");
 
+let canvas: CanvasRenderingContext2D | undefined;
+
 /**
  * Paints CSS colors, like the theme's oklch ones, over each other and gives
- * the result as the #rrggbbaa xterm reads.
+ * the result as the #rrggbbaa xterm reads. One 1×1 canvas serves every call.
  */
 function paint(...colors: string[]): string {
-  const ctx = document.createElement("canvas").getContext("2d")!;
+  const ctx = (canvas ??= document.createElement("canvas").getContext("2d", { willReadFrequently: true })!);
+  ctx.clearRect(0, 0, 1, 1);
   for (const color of colors) {
     ctx.fillStyle = color;
     ctx.fillRect(0, 0, 1, 1);
@@ -73,16 +76,27 @@ export function xtermTheme(): ITheme {
   };
 }
 
-/** Search highlights in the selection's tint; xterm wants them opaque, so they are painted over the background. */
+let decorations: { of: string; options: ISearchDecorationOptions } | undefined;
+
+/**
+ * Search highlights in the selection's tint; xterm wants them opaque, so they
+ * are painted over the background. Painted again only when the theme's tokens
+ * change: every keystroke in the find bar asks for them.
+ */
 export function searchDecorations(): ISearchDecorationOptions {
   const background = token("background");
   const selection = token("selection");
-  const cursor = paint(token("cursor")).slice(0, 7);
-  return {
+  const cursorToken = token("cursor");
+  const of = `${background}|${selection}|${cursorToken}`;
+  if (decorations?.of === of) return decorations.options;
+  const cursor = paint(cursorToken).slice(0, 7);
+  const options = {
     matchBackground: paint(background, selection).slice(0, 7),
     activeMatchBackground: paint(background, selection, selection).slice(0, 7),
     activeMatchBorder: cursor,
     matchOverviewRuler: cursor,
     activeMatchColorOverviewRuler: cursor,
   };
+  decorations = { of, options };
+  return options;
 }

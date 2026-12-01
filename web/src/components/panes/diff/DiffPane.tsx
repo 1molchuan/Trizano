@@ -15,11 +15,13 @@ import {
   PlusIcon,
   RefreshCwIcon,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { GitChange, GitDiffScope, type Commit, type GitStatus } from "@molchuan/proto/node/v1/git";
 
+import { DiffFileTree, type TreeSection } from "~/components/panes/diff/DiffFileTree";
 import { DiffFileView } from "~/components/panes/diff/DiffFileView";
+import { jumpTarget } from "~/components/panes/diff/diffTree";
 import { PaneEmpty } from "~/components/panes/PaneEmpty";
 import { PaneButton, PaneFrame } from "~/components/panes/PaneFrame";
 import type { PaneProps } from "~/components/panes/registry";
@@ -39,8 +41,7 @@ import {
 import { Select, SelectGroup, SelectGroupLabel, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Spinner } from "~/components/ui/spinner";
 import { useWidth } from "~/hooks/useWidth";
-import { hunkPatch, parsePatch, patchSections, sessionPatch, type DiffFile, type DiffHunk } from "~/lib/diff";
-import { fileIcon } from "~/lib/fileIcon";
+import { diffAnnotationId, hunkPatch, parsePatch, patchSections, sessionPatch, type DiffFile, type DiffHunk } from "~/lib/diff";
 import {
   commitChanges,
   discardFiles,
@@ -49,6 +50,7 @@ import {
   relativeTo,
   stageFiles,
   unstageFiles,
+  useGitFetched,
   useGitStatus,
 } from "~/lib/git";
 import { editorOf, openIn, useCanOpenIn } from "~/lib/openIn";
@@ -56,7 +58,7 @@ import { setSetting, useSetting } from "~/lib/settings";
 import { isComposing } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { annotationsStore } from "~/state/annotations";
-import { panes, useDiffScope, wsKey, type DiffScope } from "~/state/panes";
+import { panes, useDiffJump, useDiffScope, wsKey, type DiffScope } from "~/state/panes";
 import { useNode, useTimeline } from "~/state/store";
 import { loadTimeline } from "~/state/sync";
 import { attempt, toast } from "~/state/toast";
@@ -83,11 +85,18 @@ export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
   const chosen = useDiffScope(key);
   const diffScope = outsideGit ? "session" : chosen;
   const [tick, setTick] = useState(0);
-  const result = useDiff(nodeId, workspace.name, session.name, diffScope, git.status, tick);
+  const fetched = useGitFetched(nodeId, workspace.name);
+  const result = useDiff(nodeId, workspace.name, session.name, diffScope, git.status?.repository, fetched + tick);
   const files = result && "files" in result ? result.files : undefined;
 
   const collapsedSetting = useSetting("diffCollapsed");
   const [fold, setFold] = useState(() => ({ all: collapsedSetting, flipped: new Set<string>() }));
+  // The setting changed: every file folds as it says, whatever was flipped by hand.
+  const [foldSetting, setFoldSetting] = useState(collapsedSetting);
+  if (foldSetting !== collapsedSetting) {
+    setFoldSetting(collapsedSetting);
+    setFold({ all: collapsedSetting, flipped: new Set() });
+  }
   const collapsed = (path: string) => fold.all !== fold.flipped.has(path);
   const toggle = (path: string) =>
     setFold(({ all, flipped }) => {
@@ -98,6 +107,12 @@ export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
 
   const [body, setBody] = useState<HTMLDivElement | null>(null);
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  // A jump asked for before the pane drew reads the scroller once it is there, not the state it was asked with.
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const attachScroller = useCallback((el: HTMLDivElement | null) => {
+    scrollerRef.current = el;
+    setScroller(el);
+  }, []);
   const width = useWidth(body);
   const split = useSetting("diffLayout") === "split" && width >= SPLIT_MIN_PX;
   const [treePref, setTreePref] = useState<boolean | null>(null);
@@ -106,7 +121,11 @@ export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
   const canOpenIn = useCanOpenIn();
   const [commitMsg, setCommitMsg] = useState("");
   const [treeFilter, setTreeFilter] = useState("");
-  const [gitBusy, setGitBusy] = useState(false);
+  const ignoreWhitespace = useSetting("diffIgnoreWhitespace");
+  // Git writes run one after another, each after the last ended: two at once
+  // would meet at .git/index.lock. The count says how many wait or run.
+  const [gitBusy, setGitBusy] = useState(0);
+  const gitQueue = useRef<Promise<unknown>>(Promise.resolve());
 
   const statusByPath = useMemo(() => new Map((git.status?.files ?? []).map((f) => [f.path, f])), [git.status]);
   const stagedFiles = useMemo(() => (git.status?.files ?? []).filter((f) => f.staged !== GitChange.UNSPECIFIED), [git.status]);
@@ -127,21 +146,28 @@ export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
     return { ...at, shown: at.relative === at.absolute ? path : at.relative };
   };
 
-  const runGitAction = async (fn: () => Promise<unknown>) => {
-    setGitBusy(true);
-    try {
-      await fn();
-      setTick((t) => t + 1);
-    } finally {
-      setGitBusy(false);
-    }
+  // The status a write answers with counts as a fetch, which fetches the diff again.
+  const runGitAction = (fn: () => Promise<unknown>) => {
+    setGitBusy((n) => n + 1);
+    const run = gitQueue.current.then(fn).finally(() => setGitBusy((n) => n - 1));
+    gitQueue.current = run.catch(() => undefined);
+    return run;
   };
 
   const handleStage = (paths?: string[], all = false) =>
     void runGitAction(() => stageFiles(nodeId, workspace.name, { paths, all }));
 
+  // A rename is unstaged with the path it came from, or the index keeps that one deleted.
   const handleUnstage = (paths?: string[], all = false) =>
-    void runGitAction(() => unstageFiles(nodeId, workspace.name, { paths, all }));
+    void runGitAction(() =>
+      unstageFiles(nodeId, workspace.name, {
+        paths: paths?.flatMap((p) => {
+          const from = statusByPath.get(p)?.fromPath;
+          return from ? [from, p] : [p];
+        }),
+        all,
+      }),
+    );
 
   const handleDiscard = async (path: string, isUntracked: boolean) => {
     const ok = await confirm({
@@ -184,16 +210,71 @@ export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
     });
   };
 
-  const jumpToFile = (path: string) => {
+  /**
+   * Scrolls to path's file, and with line to that line once the file draws:
+   * it draws only near the visible part, a few frames after it came there.
+   */
+  const jumpToFile = (path: string, line?: number) => {
     if (collapsed(path)) toggle(path);
-    requestAnimationFrame(() => {
+    let frames = 0;
+    const step = () => {
+      const section = scrollerRef.current?.querySelector<HTMLElement>(`[data-diff-file="${CSS.escape(path)}"]`);
+      if (!section) return;
+      const row =
+        line === undefined ? null : (section.querySelector<HTMLElement>(`[data-new="${line}"]`) ?? section.querySelector<HTMLElement>(`[data-old="${line}"]`));
+      if (row) {
+        row.scrollIntoView({ block: "center" });
+        row.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 500, iterations: 2 });
+        return;
+      }
       // At once: on the way, smooth scrolling would draw every file it passes.
-      scroller?.querySelector<HTMLElement>(`[data-diff-file="${CSS.escape(path)}"]`)?.scrollIntoView({ block: "start" });
-    });
+      if (frames === 0) section.scrollIntoView({ block: "start" });
+      if (line !== undefined && ++frames < 30) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
   };
+
+  // A diff annotation in the composer asked for one of its lines, or the composer's changes for a file, by a tool's path.
+  const jump = useDiffJump((s) => s[key]);
+  useEffect(() => {
+    if (!jump || !files) return;
+    panes.consumeDiffJump(key);
+    const target = jumpTarget(files.map((f) => ({ id: f.path, path: locate(f.path).shown })), jump.path);
+    if (target) jumpToFile(target, jump.line);
+    else toast("当前差异范围里没有这个文件", jump.path, { tone: "info", duration: 3000 });
+    // locate and jumpToFile read only what files was drawn with.
+  }, [jump, files, key]);
 
   const adds = files?.reduce((n, f) => n + f.adds, 0) ?? 0;
   const dels = files?.reduce((n, f) => n + f.dels, 0) ?? 0;
+  const fileByPath = useMemo(() => new Map(files?.map((f) => [f.path, f])), [files]);
+  // The file tree names only files the diff shows, so each one scrolls somewhere, by the path the diff shows.
+  const entries = (paths: string[]) =>
+    paths.flatMap((id) => {
+      if (!fileByPath.has(id)) return [];
+      const path = locate(id).shown;
+      return path.toLowerCase().includes(treeFilter.toLowerCase()) ? [{ id, path }] : [];
+    });
+  const stagedPaths = stagedFiles.map((f) => f.path).filter((p) => fileByPath.has(p));
+  const unstagedPaths = unstagedFiles.map((f) => f.path).filter((p) => fileByPath.has(p));
+  const stageAction = { kind: "stage" as const, run: (p: string) => handleStage([p]) };
+  const unstageAction = { kind: "unstage" as const, run: (p: string) => handleUnstage([p]) };
+  const treeSections: TreeSection[] = !files
+    ? []
+    : writableGit && diffScope === "all"
+      ? [
+          ...(stagedPaths.length > 0 ? [{ title: `已暂存 (${stagedPaths.length})`, entries: entries(stagedPaths), action: unstageAction }] : []),
+          ...(unstagedPaths.length > 0 ? [{ title: `未暂存 (${unstagedPaths.length})`, entries: entries(unstagedPaths), action: stageAction }] : []),
+        ]
+      : writableGit
+        ? [
+            diffScope === "staged"
+              ? { title: `已暂存 (${files.length})`, entries: entries(files.map((f) => f.path)), action: unstageAction }
+              : { title: `未暂存 (${files.length})`, entries: entries(files.map((f) => f.path)), action: stageAction },
+          ]
+        : [{ title: `已更改的文件 (${files.length})`, entries: entries(files.map((f) => f.path)) }];
+  // In all the changes a file staged and changed again since has hunks of both, which only their own scopes tell apart.
+  const mixed = writableGit && diffScope === "all" && stagedPaths.some((p) => unstagedPaths.includes(p));
 
   return (
     <PaneFrame
@@ -234,13 +315,13 @@ export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
             {writableGit && (
               <div className="ms-auto flex shrink-0 items-center gap-1">
                 {unstagedFiles.length > 0 && (
-                  <Button variant="ghost" size="xs" disabled={gitBusy} onClick={() => handleStage(undefined, true)}>
+                  <Button variant="ghost" size="xs" disabled={gitBusy > 0} onClick={() => handleStage(undefined, true)}>
                     <PlusIcon className="size-3" />
                     全部暂存
                   </Button>
                 )}
                 {stagedFiles.length > 0 && (
-                  <Button variant="ghost" size="xs" disabled={gitBusy} onClick={() => handleUnstage(undefined, true)}>
+                  <Button variant="ghost" size="xs" disabled={gitBusy > 0} onClick={() => handleUnstage(undefined, true)}>
                     <MinusIcon className="size-3" />
                     全部取消
                   </Button>
@@ -248,7 +329,7 @@ export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
                 <Button
                   variant="outline"
                   size="xs"
-                  disabled={gitBusy || !git.status?.branch}
+                  disabled={gitBusy > 0 || !git.status?.branch}
                   onClick={() => void handlePush()}
                 >
                   <ArrowUpIcon className="size-3" />
@@ -274,7 +355,7 @@ export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
                 onChange={(e) => setCommitMsg(e.target.value)}
                 onKeyDown={(e) => {
                   if (isComposing(e.nativeEvent)) return;
-                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && commitMsg.trim() && !gitBusy) {
+                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && commitMsg.trim() && gitBusy === 0) {
                     e.preventDefault();
                     void handleCommit();
                   }
@@ -288,7 +369,7 @@ export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
               />
               <Button
                 size="xs"
-                disabled={gitBusy || !commitMsg.trim()}
+                disabled={gitBusy > 0 || !commitMsg.trim()}
                 onClick={() => void handleCommit()}
               >
                 <CheckIcon className="size-3" />
@@ -300,7 +381,7 @@ export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
       }
     >
       <div ref={setBody} className="absolute inset-0 flex min-h-0">
-        <div ref={setScroller} className="pane-scroll min-w-0 flex-1 overflow-y-auto">
+        <div ref={attachScroller} className="pane-scroll relative min-w-0 flex-1 overflow-y-auto">
           {git.error && !git.status ? (
             <PaneEmpty icon={DiffIcon}>{git.error}</PaneEmpty>
           ) : !result ? (
@@ -320,8 +401,11 @@ export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
                 const canStageFile = writableGit && (st ? st.unstaged !== GitChange.UNSPECIFIED : diffScope !== "staged");
                 const canUnstageFile = writableGit && (st ? st.staged !== GitChange.UNSPECIFIED : diffScope === "staged");
                 const canDiscardFile = writableGit && !!st && st.unstaged !== GitChange.UNSPECIFIED;
-                const canStageHunk = writableGit && !isUntracked && diffScope === "unstaged";
-                const canUnstageHunk = writableGit && !isUntracked && diffScope === "staged";
+                // Hunks of a diff that ignores whitespace do not apply to the files as they are. Of all the changes,
+                // a file with none staged shows its unstaged hunks, and one with none left unstaged its staged ones.
+                const hunks = writableGit && !isUntracked && !ignoreWhitespace;
+                const canStageHunk = hunks && (diffScope === "unstaged" || (diffScope === "all" && st?.staged === GitChange.UNSPECIFIED));
+                const canUnstageHunk = hunks && (diffScope === "staged" || (diffScope === "all" && st?.unstaged === GitChange.UNSPECIFIED));
                 return (
                   <DiffFileView
                     key={file.path}
@@ -332,6 +416,7 @@ export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
                     split={split}
                     scroller={scroller}
                     editorTitle={editorOf(editor).title}
+                    busy={gitBusy > 0}
                     onToggle={() => toggle(file.path)}
                     onStageFile={canStageFile ? () => handleStage([file.path]) : undefined}
                     onUnstageFile={canUnstageFile ? () => handleUnstage([file.path]) : undefined}
@@ -340,7 +425,7 @@ export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
                     onUnstageHunk={canUnstageHunk ? (h) => handleUnstageHunk(file, h) : undefined}
                     onAnnotateLine={(lineNo, lineText, note) => {
                       const snippet = lineText.trim() ? `${at.shown}:${lineNo}\n${lineText.trim()}` : `${at.shown}:${lineNo}`;
-                      annotationsStore.add(scope, `diff:${at.shown}:${lineNo}`, snippet, note);
+                      annotationsStore.add(scope, diffAnnotationId(at.shown, lineNo), snippet, note);
                       toast("已加入批注栏", `${at.shown}:${lineNo}`, { tone: "success", duration: 2000 });
                     }}
                     onOpenFile={file.change === "deleted" ? undefined : () => panes.openFile(scope, key, at.relative, firstLine(file))}
@@ -354,102 +439,21 @@ export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
             </>
           )}
         </div>
-        {/* CodexHost-style right inspector file tree with filter */}
         {showTree && files && files.length > 0 && (
-          <aside className="flex w-56 shrink-0 flex-col border-divider border-l bg-card/30">
-            <div className="border-divider border-b p-2">
-              <input
-                value={treeFilter}
-                onChange={(e) => setTreeFilter(e.target.value)}
-                placeholder="筛选文件…"
-                aria-label="筛选变更文件"
-                className="h-7 w-full rounded-md border border-input bg-background/80 px-2 text-xs outline-none placeholder:text-placeholder focus:border-ring"
-              />
-            </div>
-            <div className="pane-scroll min-h-0 flex-1 overflow-y-auto py-1.5">
-              {writableGit && (stagedFiles.length > 0 || unstagedFiles.length > 0) ? (
-                <>
-                  {stagedFiles.length > 0 && (
-                    <FileTreeGroup
-                      title={`已暂存 (${stagedFiles.length})`}
-                      paths={stagedFiles.map((f) => f.path).filter((p) => !treeFilter || p.toLowerCase().includes(treeFilter.toLowerCase()))}
-                      onSelect={jumpToFile}
-                      actionIcon="unstage"
-                      onAction={(p) => handleUnstage([p])}
-                    />
-                  )}
-                  {unstagedFiles.length > 0 && (
-                    <FileTreeGroup
-                      title={`未暂存 (${unstagedFiles.length})`}
-                      paths={unstagedFiles.map((f) => f.path).filter((p) => !treeFilter || p.toLowerCase().includes(treeFilter.toLowerCase()))}
-                      onSelect={jumpToFile}
-                      actionIcon="stage"
-                      onAction={(p) => handleStage([p])}
-                    />
-                  )}
-                </>
-              ) : (
-                <FileTreeGroup
-                  title={`已更改的文件 (${files.length})`}
-                  paths={files.map((f) => f.path).filter((p) => !treeFilter || p.toLowerCase().includes(treeFilter.toLowerCase()))}
-                  onSelect={jumpToFile}
-                />
-              )}
-            </div>
-          </aside>
+          <DiffFileTree
+            sections={treeSections}
+            files={fileByPath}
+            untracked={diffScope === "session" ? new Set() : untracked}
+            filter={treeFilter}
+            onFilter={setTreeFilter}
+            scroller={scroller}
+            busy={gitBusy > 0}
+            note={mixed && "同时有已暂存和未暂存改动的文件，切到“未暂存”或“已暂存”可逐块暂存或取消暂存"}
+            onSelect={jumpToFile}
+          />
         )}
       </div>
     </PaneFrame>
-  );
-}
-
-function FileTreeGroup({
-  title,
-  paths,
-  onSelect,
-  actionIcon,
-  onAction,
-}: {
-  title: string;
-  paths: string[];
-  onSelect: (path: string) => void;
-  actionIcon?: "stage" | "unstage";
-  onAction?: (path: string) => void;
-}) {
-  return (
-    <div className="mb-2">
-      <div className="px-2.5 py-1 font-medium text-[11px] text-muted-foreground">{title}</div>
-      <ul className="flex flex-col gap-0.5 px-1">
-        {paths.map((p) => {
-          const Icon = fileIcon(p);
-          const name = p.split("/").pop() ?? p;
-          return (
-            <li key={p} className="group/ft flex items-center gap-1 rounded-md px-1.5 py-1 text-xs hover:bg-accent">
-              <button
-                type="button"
-                title={p}
-                onClick={() => onSelect(p)}
-                className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
-              >
-                <Icon className="size-3.5 shrink-0 text-subtle" />
-                <span className="min-w-0 truncate text-foreground/90">{name}</span>
-              </button>
-              {actionIcon && onAction && (
-                <button
-                  type="button"
-                  aria-label={actionIcon === "stage" ? `暂存 ${p}` : `取消暂存 ${p}`}
-                  title={actionIcon === "stage" ? "暂存" : "取消暂存"}
-                  onClick={() => onAction(p)}
-                  className="flex size-4 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground opacity-0 hover:bg-background hover:text-foreground group-hover/ft:opacity-100"
-                >
-                  {actionIcon === "stage" ? <PlusIcon className="size-3" /> : <MinusIcon className="size-3" />}
-                </button>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </div>
   );
 }
 
@@ -462,12 +466,13 @@ function firstLine(file: DiffFile): number | undefined {
   return file.hunks[0]?.lines.find((l) => l.kind !== "ctx")?.new ?? file.hunks[0]?.lines[0]?.new;
 }
 
+/** The diff of scope, fetched again on every change of tick; a fetch that brings the same patch keeps what was drawn. */
 function useDiff(
   nodeId: string,
   workspace: string,
   sessionName: string,
   scope: DiffScope,
-  status: GitStatus | undefined,
+  repository: boolean | undefined,
   tick: number,
 ): Result | undefined {
   const timeline = useTimeline(nodeId, sessionName);
@@ -488,16 +493,21 @@ function useDiff(
   // files that changed and keeps the others as they were, so their views keep
   // what they drew.
   const parsed = useRef(new Map<string, DiffFile>());
+  const last = useRef<{ request: string; patch: string; truncated: boolean }>(undefined);
 
   useEffect(() => {
-    if (scope === "session" || !status?.repository) return;
+    if (scope === "session" || !repository) return;
     let live = true;
     const commit = scope.startsWith("commit:") ? scope.slice("commit:".length) : "";
     const gitScope = scope === "staged" ? GitDiffScope.STAGED : scope === "unstaged" ? GitDiffScope.UNSTAGED : GitDiffScope.UNSPECIFIED;
     nodeApi(nodeId)
       .git.getGitDiff({ workspace, scope: gitScope, commit, ignoreWhitespace })
       .then(
-        (res): Result => {
+        (res) => {
+          if (!live) return;
+          const prev = last.current;
+          if (prev?.request === request && prev.patch === res.unifiedDiff && prev.truncated === res.truncated) return;
+          last.current = { request, patch: res.unifiedDiff, truncated: res.truncated };
           const next = new Map<string, DiffFile>();
           const files = patchSections(res.unifiedDiff).map((section) => {
             const file = parsed.current.get(section) ?? parsePatch(section)[0]!;
@@ -505,15 +515,18 @@ function useDiff(
             return file;
           });
           parsed.current = next;
-          return { files, truncated: res.truncated };
+          setFetched({ request, result: { files, truncated: res.truncated } });
         },
-        (err): Result => ({ error: ConnectError.from(err).rawMessage }),
-      )
-      .then((result) => live && setFetched({ request, result }));
+        (err) => {
+          if (!live) return;
+          last.current = undefined;
+          setFetched({ request, result: { error: ConnectError.from(err).rawMessage } });
+        },
+      );
     return () => {
       live = false;
     };
-  }, [request, status, tick]);
+  }, [request, repository, tick]);
 
   return scope === "session" ? own : fetched?.request === request ? fetched.result : undefined;
 }
@@ -523,9 +536,13 @@ function ScopeSelect(p: { nodeId: string; workspace: string; status: GitStatus |
   const head = p.status?.head;
   useEffect(() => {
     if (!head) return;
+    let live = true;
     void attempt("无法列出提交", () => nodeApi(p.nodeId).git.listCommits({ workspace: p.workspace, limit: 20 })).then(
-      (res) => res && setCommits(res.commits),
+      (res) => live && res && setCommits(res.commits),
     );
+    return () => {
+      live = false;
+    };
   }, [p.nodeId, p.workspace, head]);
 
   const repository = p.status?.repository ?? true;

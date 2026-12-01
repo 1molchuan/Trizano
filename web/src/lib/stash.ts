@@ -1,4 +1,9 @@
+// Prompts set aside for later, shared by every tab of this browser: a stash
+// made or cleared in one shows in the others.
+
 import { useSyncExternalStore } from "react";
+
+import { onStorageChange, readJSON, writeJSON } from "./safeStorage";
 
 export interface StashedPrompt {
   id: string;
@@ -8,43 +13,48 @@ export interface StashedPrompt {
 
 const STORAGE_KEY = "molchuan:prompt-stash:v1";
 const MAX_STASH = 30;
+const EMPTY: StashedPrompt[] = [];
 
 const listeners = new Set<() => void>();
 let cached: StashedPrompt[] | undefined;
+let stopWatching: (() => void) | undefined;
+
+function stashOf(raw: unknown): StashedPrompt[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return raw.filter(
+    (x): x is StashedPrompt => typeof x?.id === "string" && typeof x?.text === "string" && typeof x?.createdAt === "number",
+  );
+}
 
 function read(): StashedPrompt[] {
-  if (cached) return cached;
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      cached = [];
-      return cached;
-    }
-    const parsed = JSON.parse(raw);
-    cached = Array.isArray(parsed)
-      ? parsed.filter((x): x is StashedPrompt => typeof x?.id === "string" && typeof x?.text === "string" && typeof x?.createdAt === "number")
-      : [];
-    return cached;
-  } catch {
-    cached = [];
-    return cached;
-  }
+  return (cached ??= readJSON(STORAGE_KEY, stashOf) ?? EMPTY);
+}
+
+function emit() {
+  for (const l of listeners) l();
 }
 
 function write(next: StashedPrompt[]) {
   cached = next.slice(0, MAX_STASH);
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(cached));
-  } catch {
-    // Ignore quota errors.
-  }
-  for (const l of listeners) l();
+  writeJSON(STORAGE_KEY, cached);
+  emit();
 }
 
 function subscribe(listener: () => void) {
+  if (listeners.size === 0) {
+    stopWatching = onStorageChange(
+      (key) => key === STORAGE_KEY,
+      () => {
+        cached = undefined;
+        emit();
+      },
+    );
+  }
   listeners.add(listener);
-  return () => void listeners.delete(listener);
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) stopWatching?.();
+  };
 }
 
 export function stashPrompt(text: string): StashedPrompt | undefined {
@@ -68,5 +78,5 @@ export function clearStashedPrompts() {
 }
 
 export function usePromptStash(): StashedPrompt[] {
-  return useSyncExternalStore(subscribe, read, () => []);
+  return useSyncExternalStore(subscribe, read, () => EMPTY);
 }

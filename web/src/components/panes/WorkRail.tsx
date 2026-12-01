@@ -2,13 +2,14 @@
 // left, so the header keeps to where the conversation is. Its head, level
 // with the headers, puts the panes away as they are or brings them back
 // (Codex App's side panel toggle); under it one toggle per pane, after
-// Claude Desktop's pane icons (research2/desktop-panes.md §2), and the
-// layout's menu. A phone has no room for it: PaneMenu in the header instead.
+// Claude Desktop's pane icons (research2/desktop-panes.md §2), each telling
+// apart a pane not open, one open as a tab out of sight, and the one shown;
+// and the layout's menu. Of a split it acts on the side last focused. A phone
+// has no room for it: PaneMenu in the header instead.
 
 import { Toggle } from "@base-ui/react/toggle";
 import {
   EllipsisIcon,
-  GlobeIcon,
   Maximize2Icon,
   Minimize2Icon,
   PanelRightCloseIcon,
@@ -23,7 +24,7 @@ import { TaskState, type Session } from "@molchuan/proto/node/v1/session";
 import { PANE_KINDS, PANES } from "~/components/panes/registry";
 import { Hint } from "~/components/ui/hint";
 import { Kbd } from "~/components/ui/kbd";
-import { Menu, MenuCheckboxItem, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } from "~/components/ui/menu";
+import { Menu, MenuCheckboxItem, MenuItem, MenuPopup, MenuShortcut, MenuTrigger } from "~/components/ui/menu";
 import { isMacDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
 import { useCachedGitStatus } from "~/lib/git";
 import { BINDINGS, keysLabel, type CommandId } from "~/lib/keybindings";
@@ -78,30 +79,28 @@ export function WorkRail({ scope, nodeId, session }: { scope: string; nodeId: st
           const { title, icon: Icon, command } = PANES[kind];
           const open = isOpen(layout, kind);
           const shown = isShown(scope, kind);
-          const parked = open && !shown;
-          const dot = !shown && dots[kind];
+          const dot = dots[kind];
           return (
             <Fragment key={kind}>
-              <Hint label={label(`${shown ? "隐藏" : "显示"}${title}`, command)} side="left">
+              <Hint label={label(`${shown ? "关闭" : open ? "切换到" : "打开"}${title}`, command)} side="left">
                 <Toggle
                   pressed={shown}
                   onPressedChange={() => panes.toggle(scope, kind)}
                   aria-label={title}
-                  // Open but away, or behind a floating/maximized pane: lit icon + subtle right edge mark.
+                  data-open={open || undefined}
                   className={cn(
                     railButton,
-                    "aria-pressed:bg-sidebar-selected aria-pressed:text-sidebar-foreground",
-                    open && "text-sidebar-foreground",
+                    "data-open:text-sidebar-foreground aria-pressed:bg-sidebar-selected aria-pressed:text-sidebar-foreground",
                   )}
                 >
                   <Icon />
-                  {parked && (
-                    <span
-                      aria-hidden
-                      className="absolute top-1/2 right-0.5 h-3 w-0.5 -translate-y-1/2 rounded-full bg-sidebar-foreground/45"
-                    />
+                  {/* Shown: a bar on the outer edge; open out of sight: a soft dot under the icon. */}
+                  {shown ? (
+                    <span aria-hidden className="absolute inset-y-1.5 -right-1.5 w-0.5 rounded-full bg-primary" />
+                  ) : (
+                    open && <span aria-hidden className="absolute bottom-0.5 left-1/2 size-1 -translate-x-1/2 rounded-full bg-sidebar-foreground/50" />
                   )}
-                  {dot && <span aria-hidden className={`absolute top-1.5 right-1.5 size-1.5 rounded-full ${dot}`} />}
+                  {dot && <span aria-hidden className={`absolute top-1 right-1 size-2 rounded-full ring-2 ring-sidebar ${dot}`} />}
                 </Toggle>
               </Hint>
               {kind === "tasks" && <span aria-hidden className="my-0.5 h-px w-4 bg-divider" />}
@@ -126,11 +125,6 @@ export function WorkRail({ scope, nodeId, session }: { scope: string; nodeId: st
               <XIcon />
               关闭所有窗格
               <MenuShortcut>{keysLabel(keysOf("pane.closeAll"))}</MenuShortcut>
-            </MenuItem>
-            <MenuSeparator />
-            <MenuItem disabled>
-              <GlobeIcon />
-              浏览器预览（以后）
             </MenuItem>
           </MenuPopup>
         </Menu>

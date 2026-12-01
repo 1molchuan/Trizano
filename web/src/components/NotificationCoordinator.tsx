@@ -14,6 +14,7 @@ import {
   isDesktop,
 } from "~/lib/desktop";
 import {
+  countWaitingSessions,
   deliveryOf,
   noticeBody,
   noticeOf,
@@ -24,8 +25,9 @@ import {
   webNotificationPermission,
   type NoticeKind,
 } from "~/lib/notifications";
+import { readText, writeText } from "~/lib/safeStorage";
 import { getSetting, onSettingsChange } from "~/lib/settings";
-import { sessionIdOf, timelineKey, useAppStore } from "~/state/store";
+import { sessionIdOf, timelineKey, timelineShown, useAppStore } from "~/state/store";
 import { toast, type ToastTone } from "~/state/toast";
 
 const TONE: Record<NoticeKind, ToastTone> = { input: "warning", completed: "success", failed: "error" };
@@ -75,20 +77,22 @@ export function NotificationCoordinator() {
       return onSettingsChange(syncDesktopPermission);
     }
     if (!wantsSystem || webNotificationPermission() !== "default") return;
-    if (typeof sessionStorage !== "undefined" && sessionStorage.getItem(WEB_PERMISSION_PROMPT_KEY)) return;
-    if (typeof sessionStorage !== "undefined") sessionStorage.setItem(WEB_PERMISSION_PROMPT_KEY, "1");
+    if (readText(WEB_PERMISSION_PROMPT_KEY, "session")) return;
+    writeText(WEB_PERMISSION_PROMPT_KEY, "1", "session");
     toast("开启浏览器系统通知", "后台时可及时收到权限确认和对话完成提醒。", {
       tone: "info",
       duration: 10_000,
-      action: {
-        label: "开启通知",
-        run: () => {
-          void Notification.requestPermission().then((perm) => {
-            if (perm === "granted") toast("已开启系统通知", undefined, { tone: "success" });
-            else if (perm === "denied") toast("浏览器已拒绝通知权限", "可在浏览器地址栏网站权限中重新开启。", { tone: "warning" });
-          });
+      actions: [
+        {
+          label: "开启通知",
+          run: () => {
+            void Notification.requestPermission().then((perm) => {
+              if (perm === "granted") toast("已开启系统通知", undefined, { tone: "success" });
+              else if (perm === "denied") toast("浏览器已拒绝通知权限", "可在浏览器地址栏网站权限中重新开启。", { tone: "warning" });
+            });
+          },
         },
-      },
+      ],
     });
   }, []);
 
@@ -119,13 +123,14 @@ export function NotificationCoordinator() {
       const to = deliveryOf(kind, {
         visible: document.visibilityState === "visible",
         focused: document.hasFocus(),
-        onScreen: latest.current.viewing === key,
+        // Any view showing it counts: the routed one, the split's other side or a side chat.
+        onScreen: latest.current.viewing === key || timelineShown(key),
         mode: getSetting("notifications"),
         inApp: getSetting("inAppNotifications"),
         permission: desktop ? desktopPerm.current : webNotificationPermission(),
       });
       if (to.sound) playSound(kind);
-      if (to.toast) toast(title, body, { tone: TONE[kind], action: { label: "打开", run: open } });
+      if (to.toast) toast(title, body, { tone: TONE[kind], actions: [{ label: "打开", run: open }] });
       if (to.system) {
         if (desktop) {
           void desktopNotify(title, body, key).catch((err) => {
@@ -185,9 +190,7 @@ export function NotificationCoordinator() {
     return stop;
   }, []);
 
-  const waiting = useAppStore((s) =>
-    Object.values(s.nodes).reduce((n, d) => n + Object.values(d.sessions).filter((x) => x.attention && !x.archiveTime).length, 0),
-  );
+  const waiting = useAppStore((s) => countWaitingSessions(s.nodes));
   const running = useAppStore((s) =>
     Object.values(s.nodes).reduce(
       (n, d) => n + Object.values(d.sessions).filter((x) => x.state === SessionState.RUNNING && !x.archiveTime).length,
@@ -200,6 +203,17 @@ export function NotificationCoordinator() {
       void desktopSetBadge(waiting, running).catch(() => {});
     }
   }, [waiting, running]);
+
+  // Signing out takes along what the device was told: its notifications, the count in the title and on the Dock.
+  useEffect(
+    () => () => {
+      for (const n of shown.current.values()) n.close();
+      shown.current.clear();
+      document.title = TITLE;
+      if (isDesktop()) void desktopSetBadge(0, 0).catch(() => {});
+    },
+    [],
+  );
 
   return null;
 }

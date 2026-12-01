@@ -7,15 +7,35 @@ import type { SlashCommand } from "@molchuan/proto/node/v1/agent";
 /** start is the trigger character's index; end is where its word ends, which may be past the caret. */
 export type Trigger = { kind: "slash" | "mention" | "delegate"; query: string; start: number; end: number };
 
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+// CJK punctuation and full-width forms (，。：（）＃ …) end a word as a space does.
+const CJK_PUNCT = /[\u3000-\u303f\uff00-\uffef]/;
+
+/**
+ * Where the word at the caret ends. Chinese is written without spaces, so a
+ * word that is not CJK by the caret stops where CJK text starts: typing #cl
+ * into the middle of a sentence leaves the rest of the sentence alone.
+ */
+function wordEnd(text: string, caret: number): number {
+  const cjkWord = caret > 0 && CJK.test(text[caret - 1]!);
+  let end = caret;
+  for (const ch of text.slice(caret)) {
+    if (/\s/.test(ch) || CJK_PUNCT.test(ch) || (!cjkWord && CJK.test(ch))) break;
+    end += ch.length;
+  }
+  return end;
+}
+
 export function detectTrigger(text: string, caret: number): Trigger | null {
   const before = text.slice(0, caret);
-  const end = caret + /^\S*/.exec(text.slice(caret))![0].length;
+  const end = wordEnd(text, caret);
   if (/^\/\S*$/.test(before)) return { kind: "slash", query: before.slice(1), start: 0, end };
   const mention = /(^|\s)@(\S*)$/.exec(before);
   if (mention) return { kind: "mention", query: mention[2]!, start: caret - mention[2]!.length - 1, end };
   // # or full-width ＃ summons agents & sessions — works directly after CJK characters without a space,
-  // while avoiding URL/identifier fragments like foo#bar or http://x#y.
-  const delegate = /(^|[^a-zA-Z0-9_/.:])[#＃]([^\s]*)$/.exec(before);
+  // while avoiding URL/identifier fragments like foo#bar or http://x#y, markdown headings (##), and the
+  // delegation links already written ([#claude](molchuan-delegate://…)).
+  const delegate = /(^|[^a-zA-Z0-9_/.:#＃[])[#＃]([^\s#＃[\]()]*)$/.exec(before);
   if (delegate) return { kind: "delegate", query: delegate[2]!, start: caret - delegate[2]!.length - 1, end };
   return null;
 }

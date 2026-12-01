@@ -15,7 +15,7 @@ import {
   XIcon,
   type LucideIcon,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { ToolStatus, type Item } from "@molchuan/proto/node/v1/item";
 
@@ -39,7 +39,8 @@ import { AnsweredRow } from "./AnsweredRow";
 import { DiffStat } from "./DiffView";
 import { TodosCard } from "./TodosCard";
 import { ToolDetail } from "./ToolDetail";
-import { Chevron, LogRow, RowTime, WorkDetails, WorkLine } from "./WorkLog";
+import { useDisclosureHold } from "./useDisclosureHold";
+import { Chevron, LogRow, RowTime, useFold, WorkDetails, WorkLine } from "./WorkLog";
 
 const icons: Record<Category | "reasoning", LucideIcon> = {
   shell: TerminalIcon,
@@ -52,18 +53,23 @@ const icons: Record<Category | "reasoning", LucideIcon> = {
   reasoning: BrainIcon,
 };
 
-export function WorkGroup({ row }: { row: WorkRow }) {
-  if (row.entries.length === 1) return <EntryRow item={row.entries[0]!} active={row.live} />;
-  return <GroupHeader row={row} />;
+/** A work group; the entry a search or a link jumps to opens, with the group around it. */
+export function WorkGroup({ row, forceOpenItemId }: { row: WorkRow; forceOpenItemId?: string }) {
+  if (row.entries.length === 1) {
+    const only = row.entries[0]!;
+    return <EntryRow item={only} active={row.live} forceOpen={only.id === forceOpenItemId} />;
+  }
+  return <GroupHeader row={row} forceOpenItemId={forceOpenItemId} />;
 }
 
 /** A group's summary, opening to its entries; open from the start when the settings say so. */
-function GroupHeader({ row }: { row: WorkRow }) {
+function GroupHeader({ row, forceOpenItemId }: { row: WorkRow; forceOpenItemId?: string }) {
   const expand = useSetting("expandWorkGroups");
-  const [open, setOpen] = useState(expand);
+  const [open, toggle] = useFold(row.entries.some((e) => e.id === forceOpenItemId), expand);
+  const hold = useDisclosureHold(toggle);
   const Icon = icons[primaryCategory(row.entries)];
   return (
-    <Foldable open={open} onToggle={() => setOpen(!open)} entries={row.entries} live={row.live}>
+    <Foldable open={open} onToggle={hold} entries={row.entries} live={row.live} forceOpenItemId={forceOpenItemId}>
       <WorkLine
         icon={<Icon />}
         label={
@@ -85,7 +91,14 @@ function GroupHeader({ row }: { row: WorkRow }) {
 }
 
 /** A group's lines as one button over its entries. */
-function Foldable(props: { open: boolean; onToggle: () => void; entries: Item[]; live: boolean; children: ReactNode }) {
+function Foldable(props: {
+  open: boolean;
+  onToggle: (e: { currentTarget: Element }) => void;
+  entries: Item[];
+  live: boolean;
+  forceOpenItemId?: string;
+  children: ReactNode;
+}) {
   return (
     <div className="group/timeline-row relative w-full min-w-0 rounded-md px-0.5 py-0.5 text-left">
       <button
@@ -96,23 +109,25 @@ function Foldable(props: { open: boolean; onToggle: () => void; entries: Item[];
       >
         {props.children}
       </button>
-      {props.open && <EntryList entries={props.entries} live={props.live} />}
+      {props.open && <EntryList entries={props.entries} live={props.live} forceOpenItemId={props.forceOpenItemId} />}
     </div>
   );
 }
 
-function EntryList({ entries, live }: { entries: Item[]; live: boolean }) {
+function EntryList({ entries, live, forceOpenItemId }: { entries: Item[]; live: boolean; forceOpenItemId?: string }) {
   return (
     <div className="ms-3 flex flex-col gap-0.5 border-divider border-s py-1 ps-3">
       {entries.map((it) => (
-        <EntryRow key={it.id} item={it} active={live} />
+        <div key={it.id} data-item-id={it.id}>
+          <EntryRow item={it} active={live} forceOpen={it.id === forceOpenItemId} />
+        </div>
       ))}
     </div>
   );
 }
 
 /** One work entry: its line, and what it opens to. */
-function EntryRow({ item, active = false }: { item: Item; active?: boolean }) {
+function EntryRow({ item, active = false, forceOpen = false }: { item: Item; active?: boolean; forceOpen?: boolean }) {
   const b = item.body;
   if (b.case === "prompt") return <AnsweredRow item={item} prompt={b.value} />;
   const failed = b.case === "tool" && b.value.status === ToolStatus.FAILED;
@@ -128,6 +143,7 @@ function EntryRow({ item, active = false }: { item: Item; active?: boolean }) {
         </>
       }
       details={detailsOf(item)}
+      forceOpen={forceOpen}
     />
   );
 }

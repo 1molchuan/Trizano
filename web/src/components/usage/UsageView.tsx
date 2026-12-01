@@ -10,6 +10,8 @@ import { Button } from "~/components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
 import { Spinner } from "~/components/ui/spinner";
+import { useSidebarSwipe } from "~/hooks/useSwipeDrawers";
+import { isMacDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
 import { formatBytes } from "~/lib/format";
 import { formatUptime, percentOf, useNodeHealth } from "~/lib/health";
 import { cn } from "~/lib/utils";
@@ -39,9 +41,26 @@ function formatUsd(v: number): string {
   return `$${v.toFixed(2)}`;
 }
 
-function csvCell(v: string | number | bigint): string {
-  const s = String(v);
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+/**
+ * One RFC-4180 field. Text a spreadsheet would run as a formula (a leading
+ * = + - @, tab or CR that is not a plain number) is prefixed with an
+ * apostrophe so it opens as text.
+ */
+export function csvCell(v: string | number | bigint): string {
+  let s = String(v);
+  if (/^[=+\-@\t\r]/.test(s) && !Number.isFinite(Number(s))) s = `'${s}`;
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+/** The export's file name, dated in the local time zone the hub buckets days by. */
+export function usageCsvName(range: RangeKey, now: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `molchuan-usage-${range}-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}.csv`;
+}
+
+/** A bar's length in percent of max: nothing for no activity, otherwise at least floor so it stays visible. */
+export function barPercent(value: number, max: number, floor: number): number {
+  return value > 0 ? Math.max(floor, Math.round((value / max) * 100)) : 0;
 }
 
 /** Exports aggregated usage buckets and daily trend rows to RFC-4180 CSV. */
@@ -86,6 +105,8 @@ export function UsageView() {
   const nodes = useAppStore((s) => s.nodes);
   const nodeOrder = useAppStore((s) => s.nodeOrder);
   const { open: sidebarOpen, isMobile } = useSidebar();
+  const [page, setPage] = useState<HTMLDivElement | null>(null);
+  useSidebarSwipe(page);
   const [range, setRange] = useState<RangeKey>("7d");
   const [nodeFilter, setNodeFilter] = useState("");
   const [agentFilter, setAgentFilter] = useState("");
@@ -131,7 +152,7 @@ export function UsageView() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `molchuan-usage-${range}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = usageCsvName(range, new Date());
     a.click();
     URL.revokeObjectURL(url);
     toast("已导出 CSV", a.download, { tone: "success", duration: 2500 });
@@ -145,10 +166,19 @@ export function UsageView() {
     0.0001,
   );
 
+  const sidebarAway = isMobile || !sidebarOpen;
+  const macDesktop = isMacDesktop();
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-background">
-      <header className="glass-header hairline-b flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-divider border-b px-3 sm:px-4">
-        {(isMobile || !sidebarOpen) && <SidebarTrigger className="size-7 text-muted-foreground hover:text-foreground" />}
+    <div ref={setPage} className="flex min-h-0 flex-1 flex-col bg-background">
+      <header
+        data-tauri-drag-region={macDesktop ? "" : undefined}
+        onMouseDown={macDesktop ? onDesktopDragMouseDown : undefined}
+        className={cn(
+          "glass-header hairline-b flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-divider border-b px-3 sm:px-4",
+          macDesktop && sidebarAway && "ps-[78px] sm:ps-[78px]",
+        )}
+      >
+        {sidebarAway && <SidebarTrigger className="size-7 text-muted-foreground hover:text-foreground" />}
         <BarChart3Icon className="size-4 shrink-0 text-clay" />
         <h1 className="font-medium text-sm">多智能体用量统计</h1>
         <div className="ms-auto flex items-center gap-1.5">
@@ -263,8 +293,10 @@ export function UsageView() {
                   </div>
                   <div className="flex h-36 items-end gap-1.5 overflow-x-auto pt-4 pb-1">
                     {summary.byDay.map((d) => {
-                      const metric = summary.totalCostUsd > 0 ? d.costUsd / maxDayCost : Number(d.inputTokens + d.outputTokens) / maxDayTokens;
-                      const heightPct = Math.max(8, Math.round(metric * 100));
+                      const heightPct =
+                        summary.totalCostUsd > 0
+                          ? barPercent(d.costUsd, maxDayCost, 8)
+                          : barPercent(Number(d.inputTokens + d.outputTokens), maxDayTokens, 8);
                       return (
                         <div
                           key={d.date}
@@ -294,7 +326,7 @@ export function UsageView() {
                   <div className="flex flex-col gap-3">
                     {summary.byAgent.map((b) => {
                       const basis = summary.totalCostUsd > 0 ? b.costUsd : Number(b.inputTokens + b.outputTokens);
-                      const pct = Math.max(4, Math.round((basis / maxAgentShare) * 100));
+                      const pct = barPercent(basis, maxAgentShare, 4);
                       const cachePct = b.inputTokens > 0n ? Math.min(100, Math.round((Number(b.cacheReadTokens) / Number(b.inputTokens)) * 100)) : 0;
                       return (
                         <div key={b.key} className="flex flex-col gap-1.5">
@@ -461,12 +493,54 @@ function BucketTable({ title, buckets }: { title: string; buckets: UsageBucket[]
   );
 }
 
-interface EditablePrice {
+export interface EditablePrice {
   modelPattern: string;
   inputPerMillion: string;
   outputPerMillion: string;
   cacheReadPerMillion: string;
   cacheWritePerMillion: string;
+}
+
+type CustomPrice = Omit<ModelPrice, "$typeName" | "$unknown">;
+
+/** A price field as entered: blank is free, anything else must be a non-negative number. */
+function priceOf(raw: string): number | undefined {
+  if (raw.trim() === "") return 0;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : undefined;
+}
+
+/**
+ * The custom prices the rows describe, one per pattern (case-insensitive,
+ * the last row wins), or the first pattern with a negative or malformed price.
+ */
+export function customPricesOf(rows: EditablePrice[]): { prices: CustomPrice[] } | { invalid: string } {
+  const dedup = new Map<string, CustomPrice>();
+  for (const r of rows) {
+    const modelPattern = r.modelPattern.trim();
+    if (!modelPattern) continue;
+    const inputPerMillion = priceOf(r.inputPerMillion);
+    const outputPerMillion = priceOf(r.outputPerMillion);
+    const cacheReadPerMillion = priceOf(r.cacheReadPerMillion);
+    const cacheWritePerMillion = priceOf(r.cacheWritePerMillion);
+    if (
+      inputPerMillion === undefined ||
+      outputPerMillion === undefined ||
+      cacheReadPerMillion === undefined ||
+      cacheWritePerMillion === undefined
+    ) {
+      return { invalid: modelPattern };
+    }
+    dedup.set(modelPattern.toLowerCase(), {
+      modelPattern,
+      inputPerMillion,
+      outputPerMillion,
+      cacheReadPerMillion,
+      cacheWritePerMillion,
+      custom: true,
+    });
+  }
+  return { prices: [...dedup.values()] };
 }
 
 function PricingDialog({
@@ -511,29 +585,13 @@ function PricingDialog({
     setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, [field]: value } : r)));
 
   const save = async () => {
-    setSaving(true);
-    const dedup = new Map<string, {
-      modelPattern: string;
-      inputPerMillion: number;
-      outputPerMillion: number;
-      cacheReadPerMillion: number;
-      cacheWritePerMillion: number;
-      custom: boolean;
-    }>();
-    for (const r of rows) {
-      const pattern = r.modelPattern.trim();
-      if (!pattern) continue;
-      dedup.set(pattern.toLowerCase(), {
-        modelPattern: pattern,
-        inputPerMillion: Number(r.inputPerMillion) || 0,
-        outputPerMillion: Number(r.outputPerMillion) || 0,
-        cacheReadPerMillion: Number(r.cacheReadPerMillion) || 0,
-        cacheWritePerMillion: Number(r.cacheWritePerMillion) || 0,
-        custom: true,
-      });
+    const parsed = customPricesOf(rows);
+    if ("invalid" in parsed) {
+      toast("无法保存自定义价格", `「${parsed.invalid}」的单价必须是不小于 0 的数字`, { tone: "error" });
+      return;
     }
-    const customPrices = [...dedup.values()];
-    const res = await attempt("无法保存自定义价格", () => hub.usage.setPricing({ customPrices }));
+    setSaving(true);
+    const res = await attempt("无法保存自定义价格", () => hub.usage.setPricing({ customPrices: parsed.prices }));
     setSaving(false);
     if (!res) return;
     toast("已更新模型价格覆盖", undefined, { tone: "success", duration: 2500 });
@@ -591,6 +649,7 @@ function PricingDialog({
                       <span className="text-[10px] text-muted-foreground sm:hidden">输入 ($/1M)</span>
                       <input
                         type="number"
+                        min={0}
                         step="0.01"
                         value={r.inputPerMillion}
                         onChange={(e) => updateRow(i, "inputPerMillion", e.target.value)}
@@ -603,6 +662,7 @@ function PricingDialog({
                       <span className="text-[10px] text-muted-foreground sm:hidden">输出 ($/1M)</span>
                       <input
                         type="number"
+                        min={0}
                         step="0.01"
                         value={r.outputPerMillion}
                         onChange={(e) => updateRow(i, "outputPerMillion", e.target.value)}
@@ -615,6 +675,7 @@ function PricingDialog({
                       <span className="text-[10px] text-muted-foreground sm:hidden">缓存读 ($/1M)</span>
                       <input
                         type="number"
+                        min={0}
                         step="0.01"
                         value={r.cacheReadPerMillion}
                         onChange={(e) => updateRow(i, "cacheReadPerMillion", e.target.value)}
@@ -627,6 +688,7 @@ function PricingDialog({
                       <span className="text-[10px] text-muted-foreground sm:hidden">缓存写 ($/1M)</span>
                       <input
                         type="number"
+                        min={0}
                         step="0.01"
                         value={r.cacheWritePerMillion}
                         onChange={(e) => updateRow(i, "cacheWritePerMillion", e.target.value)}

@@ -7,6 +7,7 @@ import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { SessionState, type Session } from "@molchuan/proto/node/v1/session";
 import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
+import { hasActiveParent } from "~/lib/notifications";
 import type { DeviceSettings } from "~/lib/settings";
 import type { NodeData } from "~/state/store";
 
@@ -16,7 +17,7 @@ export type SessionSort = DeviceSettings["sessionSort"];
 
 /** A workspace lists this many top-level sessions until 显示更多 is clicked. */
 export const SHOWN = 6;
-/** Maximum nested child depth rendered under a parent session. */
+/** Deepest indent of a delegated child; deeper descendants still show, at this indent. */
 export const MAX_TREE_DEPTH = 3;
 
 export const sessionKey = (nodeId: string, sessionName: string) => `${nodeId}/${sessionName}`;
@@ -95,6 +96,40 @@ export function byWorkspace(data: NodeData, sort: SessionSort): Map<string, Sess
   return groupByWorkspace(sortSessions(Object.values(data.sessions).filter((s) => listed(s) && !s.pinned), sort));
 }
 
+/** The lists whose items' titles hold query, which is trimmed; the others go. */
+export function matching<T extends { title: string }>(groups: Map<string, T[]>, query: string): Map<string, T[]> {
+  if (!query) return groups;
+  return new Map(
+    [...groups]
+      .map(([ws, list]) => [ws, list.filter((x) => matchesQuery(x.title, query))] as const)
+      .filter(([, list]) => list.length > 0),
+  );
+}
+
+/**
+ * What a machine's folder lists: its top-level sessions and agent terminals by
+ * workspace, and the workspaces it shows. A search keeps only the matches and
+ * the workspaces holding them, so a machine with none shows nothing.
+ */
+export function nodeFolderLists(nodeId: string, data: NodeData, sort: SessionSort, query: string, nested: Set<string>) {
+  const workspaces = sortedWorkspaces(data);
+  const grouped = byWorkspace(data, sort);
+  const sessions = query
+    ? matching(grouped, query)
+    : new Map([...grouped].map(([ws, list]) => [ws, list.filter((s) => !nested.has(sessionKey(nodeId, s.name)))] as const));
+  const terminals = matching(groupByWorkspace(Object.values(data.terminals).filter((t) => t.agent !== "")), query);
+  const shown = query ? workspaces.filter((ws) => sessions.has(ws.name) || terminals.has(ws.name)) : workspaces;
+  return { workspaces, sessions, terminals, shown };
+}
+
+/** Every listed session but the given one, most recently active first: what a split view can show beside it. */
+export function splitCandidates(nodes: Record<string, NodeData>, nodeOrder: string[], nodeId: string, sessionName: string): Placed[] {
+  return sortPlaced(
+    allSessions(nodes, nodeOrder).filter((p) => !(p.nodeId === nodeId && p.session.name === sessionName)),
+    "activity",
+  );
+}
+
 export interface ChildStats {
   total: number;
   running: number;
@@ -156,10 +191,10 @@ function wouldCycle(childKey: string, startParentKey: string, byKey: Map<string,
   return false;
 }
 
-/** Aggregates total, running, and waiting counts across the whole descendant subtree. */
-export function subtreeStats(parentKey: string, index: DelegationIndex, depth = 0): ChildStats {
+/** Aggregates total, running, and waiting counts across the whole descendant subtree, however deep. */
+export function subtreeStats(parentKey: string, index: DelegationIndex): ChildStats {
   const kids = index.childrenByParent.get(parentKey);
-  if (!kids || kids.length === 0 || depth >= MAX_TREE_DEPTH) return { total: 0, running: 0, waiting: 0 };
+  if (!kids || kids.length === 0) return { total: 0, running: 0, waiting: 0 };
   let total = 0;
   let running = 0;
   let waiting = 0;
@@ -167,7 +202,7 @@ export function subtreeStats(parentKey: string, index: DelegationIndex, depth = 
     total += 1;
     if (k.session.attention) waiting += 1;
     else if (k.session.state === SessionState.RUNNING) running += 1;
-    const sub = subtreeStats(sessionKey(k.nodeId, k.session.name), index, depth + 1);
+    const sub = subtreeStats(sessionKey(k.nodeId, k.session.name), index);
     total += sub.total;
     running += sub.running;
     waiting += sub.waiting;
@@ -187,8 +222,8 @@ export function activitySessions(
 ): Placed[] {
   const q = query.trim();
   const urgency = (p: Placed): number => {
-    if (p.session.attention) return 0;
-    if (p.session.state === SessionState.RUNNING) return 1;
+    if (p.session.attention && !hasActiveParent(p.nodeId, p.session, nodes)) return 0;
+    if (p.session.attention || p.session.state === SessionState.RUNNING) return 1;
     if (isUnread?.(p.nodeId, p.session)) return 2;
     return 3;
   };
@@ -219,15 +254,14 @@ export function sidebarOrder(
   const index = buildDelegationIndex(nodes, nodeOrder, sort);
   const expanded = view.expandedParents ?? {};
 
-  const walkTree = (placed: Placed, depth: number): Placed[] => {
+  const walkTree = (placed: Placed): Placed[] => {
     const k = sessionKey(placed.nodeId, placed.session.name);
     const out: Placed[] = shelved.has(k) ? [] : [placed];
-    if (depth >= MAX_TREE_DEPTH) return out;
     const kids = index.childrenByParent.get(k) ?? [];
-    const stats = subtreeStats(k, index, depth);
+    const stats = subtreeStats(k, index);
     const open = expanded[k] ?? (stats.running > 0 || stats.waiting > 0);
     if (!open && !query) return out;
-    for (const child of kids) out.push(...walkTree(child, depth + 1));
+    for (const child of kids) out.push(...walkTree(child));
     return out;
   };
 
@@ -239,9 +273,9 @@ export function sidebarOrder(
       const raw = groups.get(ws.name) ?? [];
       const roots = query ? raw.filter(found) : raw.filter((s) => !index.nested.has(sessionKey(nodeId, s.name)));
       const shown = query ? roots : view.folded[key] ? [] : view.more[key] ? roots : roots.slice(0, SHOWN);
-      return shown.flatMap((session) => (query ? (shelved.has(sessionKey(nodeId, session.name)) ? [] : [{ nodeId, session }]) : walkTree({ nodeId, session }, 0)));
+      return shown.flatMap((session) => (query ? (shelved.has(sessionKey(nodeId, session.name)) ? [] : [{ nodeId, session }]) : walkTree({ nodeId, session })));
     });
   });
-  const pinnedWalk = query ? pinned : pinned.flatMap((p) => walkTree(p, 0));
+  const pinnedWalk = query ? pinned : pinned.flatMap((p) => walkTree(p));
   return [...pinnedWalk, ...running, ...rest];
 }

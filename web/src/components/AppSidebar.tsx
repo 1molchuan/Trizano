@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate, useParams } from "@tanstack/react-router";
-import { BarChart3Icon, DownloadIcon, ServerIcon, SquarePenIcon } from "lucide-react";
+import { BarChart3Icon, DownloadIcon, PlusIcon, ServerIcon, SquarePenIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { NodeState } from "@molchuan/proto/hub/v1/node";
@@ -9,11 +9,12 @@ import { useOpenSettings } from "~/components/settings/navigation";
 import { NodeFolder } from "~/components/sidebar/NodeFolder";
 import { SessionRow } from "~/components/sidebar/SessionRow";
 import { SessionShelves } from "~/components/sidebar/SessionShelves";
-import { SidebarFooter } from "~/components/sidebar/SidebarFooter";
+import { SidebarFooter, useArchiveUndoShortcut } from "~/components/sidebar/SidebarFooter";
 import { SidebarHeader } from "~/components/sidebar/SidebarHeader";
 import { SidebarSearch } from "~/components/sidebar/SidebarSearch";
 import { activitySessions, buildDelegationIndex, sidebarOrder } from "~/components/sidebar/model";
 import { sidebarView, useSidebarView } from "~/components/sidebar/view";
+import { Button } from "~/components/ui/button";
 import { SidebarContent, useSidebar } from "~/components/ui/sidebar";
 import { useCommand } from "~/lib/keybindings";
 import { isUnseenCompletion, useSeenRevision } from "~/lib/seen";
@@ -24,6 +25,7 @@ import { sessionIdOf, useAppStore } from "~/state/store";
 export function AppSidebar() {
   const nodes = useAppStore((s) => s.nodes);
   const nodeOrder = useAppStore((s) => s.nodeOrder);
+  const live = useAppStore((s) => s.stream === "live");
   const sort = useSetting("sessionSort");
   const query = useSidebarView((s) => s.query);
   const activityOnly = useSidebarView((s) => s.activityOnly);
@@ -121,6 +123,17 @@ export function AppSidebar() {
             {nodeOrder.map((id) => (
               <NodeFolder key={id} nodeId={id} query={trimmed} delegation={delegation} />
             ))}
+            {live && nodeOrder.length === 0 && (
+              <section className="flex flex-col items-center gap-2 px-3 py-6 text-center" aria-label="还没有机器">
+                <ServerIcon className="size-5 text-sidebar-muted-foreground" />
+                <p className="font-medium text-sidebar-foreground text-sm">还没有机器</p>
+                <p className="text-muted-foreground text-xs">添加一台运行节点程序的机器，就能在上面开工作区和会话。</p>
+                <Button size="xs" variant="outline" className="mt-1" onClick={() => openSettings("machines")}>
+                  <PlusIcon />
+                  添加机器
+                </Button>
+              </section>
+            )}
           </>
         )}
       </SidebarContent>
@@ -184,5 +197,6 @@ export function SidebarCommands() {
   useCommand("session.new", startSession);
   useCommand("session.prev", () => step(-1));
   useCommand("session.next", () => step(1));
+  useArchiveUndoShortcut();
   return null;
 }

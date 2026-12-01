@@ -1,30 +1,23 @@
-import { ChevronLeftIcon, Columns2Icon, Maximize2Icon, Minimize2Icon, XIcon, type LucideIcon } from "lucide-react";
+import { ChevronLeftIcon, XIcon, type LucideIcon } from "lucide-react";
 import { createContext, use, type ComponentProps, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 import { PANES } from "~/components/panes/registry";
-import { StatusPill, type SessionStatus } from "~/components/SessionBits";
 import { Button } from "~/components/ui/button";
-import { ContextMenu, ContextMenuItem, ContextMenuPopup, ContextMenuSeparator, ContextMenuTrigger } from "~/components/ui/context-menu";
 import { Hint } from "~/components/ui/hint";
-import { Kbd } from "~/components/ui/kbd";
-import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
-import { isMacDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
-import { BINDINGS } from "~/lib/keybindings";
 import { cn } from "~/lib/utils";
-import { canMoveToOtherColumn, panes, useLayout, type PaneKind } from "~/state/panes";
-
-const sidebarToggleKeys = BINDINGS.find((b) => b.command === "sidebar.toggle")!.keys;
+import { panes, type PaneKind } from "~/state/panes";
 
 /**
- * Where PaneArea shows a pane: in columns beside the chat or in one column
- * over it, at the top of its column (so at the window's) or under another;
- * or alone in a sheet with a way back.
+ * Where PaneArea shows a pane: as a tab of a column beside the chat or of
+ * one over it, the tab shown or one kept out of sight, with the column
+ * header's place for the shown pane's actions; or alone in a sheet with a way back.
  */
 export type PanePlacement =
-  | { mode: "columns" | "overlay"; topmost: boolean; status?: SessionStatus }
+  | { mode: "columns" | "overlay"; active: boolean; actions: HTMLElement | null }
   | { mode: "sheet"; onBack: () => void };
 
-export const PanePlacementContext = createContext<PanePlacement>({ mode: "columns", topmost: true });
+export const PanePlacementContext = createContext<PanePlacement>({ mode: "columns", active: true, actions: null });
 
 /** A 28px icon button for pane headers and toolbars. */
 export function PaneButton({
@@ -49,9 +42,11 @@ export function PaneButton({
 }
 
 /**
- * The shell every pane draws: a header level with the chat's, with the title
- * or tabs, the pane's own actions, maximize and close; then an optional
- * toolbar row and the content, flat on the page.
+ * What every pane draws. In a column, the column's header carries the pane's
+ * tab, so the pane puts its actions there, beside it, and its own tabs (open
+ * files, terminals) in a row of their own under it; then an optional toolbar
+ * row and the content, flat on the page. In a phone's sheet it draws a header
+ * of its own with a way back, the title or tabs, the actions and close.
  */
 export function PaneFrame(p: {
   scope: string;
@@ -62,107 +57,49 @@ export function PaneFrame(p: {
   toolbar?: ReactNode;
   children: ReactNode;
 }) {
-  const layout = useLayout(p.scope);
   const placement = use(PanePlacementContext);
-  const { open: sidebarOpen, isMobile } = useSidebar();
-  const maximized = layout.maximized === p.kind;
-  const sidebarAway = isMobile || !sidebarOpen;
-  // At the window's top the header is title bar on a Mac too; maximized with the sidebar away, it starts past the traffic lights.
-  const titleBar = isMacDesktop() && placement.mode !== "sheet" && (placement.topmost || maximized);
-  const toggleMaximized = () => panes.maximize(p.scope, maximized ? null : p.kind);
+  const title = PANES[p.kind].title;
+  const body = (
+    <>
+      {p.toolbar}
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">{p.children}</div>
+    </>
+  );
+
+  if (placement.mode !== "sheet") {
+    return (
+      <section aria-label={title} data-pane={p.kind} className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+        {placement.active &&
+          placement.actions &&
+          p.actions &&
+          createPortal(<div className="flex min-w-0 items-center justify-end gap-1 overflow-x-clip">{p.actions}</div>, placement.actions)}
+        {p.tabs && <div className="hairline-b flex h-9 shrink-0 items-center border-divider border-b ps-1.5 pe-1">{p.tabs}</div>}
+        {body}
+      </section>
+    );
+  }
+
   // A sheet shows one pane: closing it goes back to the chat, not on to the next.
   const close = () => {
     panes.close(p.scope, p.kind);
-    if (placement.mode === "sheet") placement.onBack();
+    placement.onBack();
   };
-  const title = PANES[p.kind].title;
-
   return (
     <section aria-label={title} data-pane={p.kind} className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-      <ContextMenu>
-        <ContextMenuTrigger
-          render={
-            <header
-              data-tauri-drag-region={titleBar ? "" : undefined}
-              onMouseDown={titleBar ? onDesktopDragMouseDown : undefined}
-              onDoubleClick={(e) => {
-                if (placement.mode !== "sheet" && !(e.target as Element).closest("button, input")) toggleMaximized();
-              }}
-              className={cn(
-                "hairline-b flex h-(--pane-header-height) shrink-0 items-center gap-1 border-divider border-b ps-3 pe-2",
-                titleBar && maximized && sidebarAway && "ps-[78px]",
-              )}
-            />
-          }
-        >
-          {placement.mode === "sheet" && <PaneButton icon={ChevronLeftIcon} label="返回" className="-ms-1.5" onClick={placement.onBack} />}
-          {placement.mode !== "sheet" && maximized && sidebarAway && (
-            <Hint
-              label={
-                <span className="flex items-center gap-2">
-                  展开侧边栏 <Kbd keys={sidebarToggleKeys} />
-                </span>
-              }
-              side="bottom"
-            >
-              <SidebarTrigger className="-ms-1 size-7 shrink-0 text-muted-foreground hover:text-foreground" />
-            </Hint>
-          )}
-          {/* Whatever a pane puts here gives way before its actions do. */}
-          {p.tabs ? (
-            <div className="flex min-w-0 flex-1 items-center overflow-hidden">{p.tabs}</div>
-          ) : (
-            <h2 className="min-w-0 flex-1 truncate font-medium text-[15px]">{p.title ?? title}</h2>
-          )}
-          <div className="ms-auto flex min-w-0 items-center gap-1">
-            {placement.mode !== "sheet" && maximized && placement.status && (
-              <Hint label="返回对话" side="bottom">
-                <button
-                  type="button"
-                  onClick={() => panes.maximize(p.scope, null)}
-                  className="me-1 inline-flex h-7 shrink-0 cursor-pointer items-center rounded-md px-1.5 outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <StatusPill status={placement.status} />
-                </button>
-              </Hint>
-            )}
-            {/* In a narrow column a pane's own actions give way too, so maximize and close stay in reach. */}
-            {p.actions && <div className="flex min-w-0 items-center justify-end gap-1 overflow-x-clip">{p.actions}</div>}
-            {placement.mode !== "sheet" && (
-              <PaneButton
-                icon={maximized ? Minimize2Icon : Maximize2Icon}
-                label={maximized ? "还原" : "最大化"}
-                onClick={toggleMaximized}
-              />
-            )}
-            <PaneButton icon={XIcon} label="关闭窗格" onClick={close} />
-          </div>
-        </ContextMenuTrigger>
-        <ContextMenuPopup>
-          {placement.mode === "columns" && (
-            <ContextMenuItem
-              disabled={maximized || !canMoveToOtherColumn(layout, p.kind)}
-              onClick={() => panes.moveToOtherColumn(p.scope, p.kind)}
-            >
-              <Columns2Icon />
-              移到另一列
-            </ContextMenuItem>
-          )}
-          {placement.mode !== "sheet" && (
-            <ContextMenuItem onClick={toggleMaximized}>
-              {maximized ? <Minimize2Icon /> : <Maximize2Icon />}
-              {maximized ? "还原" : "最大化"}
-            </ContextMenuItem>
-          )}
-          <ContextMenuSeparator />
-          <ContextMenuItem onClick={close}>
-            <XIcon />
-            关闭窗格
-          </ContextMenuItem>
-        </ContextMenuPopup>
-      </ContextMenu>
-      {p.toolbar}
-      <div className="relative min-h-0 flex-1">{p.children}</div>
+      <header className="hairline-b flex h-(--pane-header-height) shrink-0 items-center gap-1 border-divider border-b ps-3 pe-2">
+        <PaneButton icon={ChevronLeftIcon} label="返回" className="-ms-1.5" onClick={placement.onBack} />
+        {/* Whatever a pane puts here gives way before its actions do. */}
+        {p.tabs ? (
+          <div className="flex min-w-0 flex-1 items-center overflow-hidden">{p.tabs}</div>
+        ) : (
+          <h2 className="min-w-0 flex-1 truncate font-medium text-[15px]">{p.title ?? title}</h2>
+        )}
+        <div className="ms-auto flex min-w-0 items-center gap-1">
+          {p.actions && <div className="flex min-w-0 items-center justify-end gap-1 overflow-x-clip">{p.actions}</div>}
+          <PaneButton icon={XIcon} label="关闭窗格" onClick={close} />
+        </div>
+      </header>
+      {body}
     </section>
   );
 }

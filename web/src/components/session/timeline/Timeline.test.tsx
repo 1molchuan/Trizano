@@ -1,8 +1,9 @@
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { durationFromMs, timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { NodeSchema } from "@molchuan/proto/hub/v1/node";
 import {
   ItemSchema,
   PromptKind,
@@ -13,11 +14,12 @@ import {
   TurnOutcome,
   WatchOutcome,
 } from "@molchuan/proto/node/v1/item";
-import { SessionSchema, SessionState } from "@molchuan/proto/node/v1/session";
+import { SessionSchema, SessionState, TaskSchema, TaskState } from "@molchuan/proto/node/v1/session";
 
 import { resetSettings, setSetting } from "~/lib/settings";
+import { resetAppStore, useAppStore } from "~/state/store";
 
-import { Timeline } from "./Timeline";
+import { followsEnd, Timeline } from "./Timeline";
 import { WorkingRow } from "./WorkingRow";
 
 vi.mock("@tanstack/react-router", () => ({
@@ -28,6 +30,19 @@ vi.mock("@tanstack/react-router", () => ({
   ),
 }));
 vi.mock("~/rpc/client", () => ({ nodeApi: () => ({ sessions: {} }) }));
+vi.mock("~/state/store", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/state/store")>();
+  return {
+    ...actual,
+    // renderToStaticMarkup invokes Zustand's getServerSnapshot (initialState); read live state in SSR tests.
+    useAppStore: Object.assign(
+      <T,>(selector: (s: ReturnType<typeof actual.useAppStore.getState>) => T): T => selector(actual.useAppStore.getState()),
+      actual.useAppStore,
+    ),
+    useTasks: (nodeId: string, sessionName: string) =>
+      Object.values(actual.useAppStore.getState().nodes[nodeId]?.tasks ?? {}).filter((t) => t.name.startsWith(`${sessionName}/tasks/`)),
+  };
+});
 
 type Body = MessageInitShape<typeof ItemSchema>["body"];
 let seq = 0;
@@ -43,7 +58,7 @@ const render = (state: SessionState, items: ReturnType<typeof item>[], plan = fa
       items={items}
       onAnswer={async () => true}
       earlier={0}
-      onLoadEarlier={() => undefined}
+      onLoadEarlier={async () => undefined}
       bottomInset={120}
     />,
   );
@@ -62,7 +77,7 @@ describe("Timeline", () => {
     expect(html).not.toContain("运行了");
   });
 
-  it("asks for approval inline and shows the working row", () => {
+  it("marks a pending approval as answered below, and shows the working row", () => {
     const html = render(SessionState.RUNNING, [
       item("t1", { case: "user", value: { text: "装依赖" } }),
       item("t1", {
@@ -86,11 +101,11 @@ describe("Timeline", () => {
       }),
     ]);
     expect(html).toContain("运行了 1 条命令");
-    expect(html).toContain("需要批准：");
-    expect(html).toContain("等待你的决定");
-    expect(html).toContain("仅允许本次");
-    expect(html).toContain("本会话内总是允许");
-    expect(html).toContain("更多");
+    expect(html).toContain("需要批准：允许使用 Bash？");
+    // Answered only in the card over the composer: here no buttons to answer it twice.
+    expect(html).toContain("等待批准 · 前往下方确认");
+    expect(html).not.toContain("仅允许本次");
+    expect(html).not.toContain("本会话内总是允许");
     expect(html).toMatch(/正在工作 \d+ /);
     expect(html).not.toContain("working-mark");
   });
@@ -187,7 +202,7 @@ describe("Timeline", () => {
         onAnswer={async () => true}
         onHandoff={() => undefined}
         earlier={0}
-        onLoadEarlier={() => undefined}
+        onLoadEarlier={async () => undefined}
         bottomInset={120}
       />,
     );
@@ -212,7 +227,7 @@ describe("Timeline", () => {
           item("t4", { case: "turnEnd", value: { outcome: TurnOutcome.COMPLETED, duration: durationFromMs(1_000) } }),
         ]}
         earlier={3}
-        onLoadEarlier={() => undefined}
+        onLoadEarlier={async () => undefined}
         onAnswer={async () => true}
         onHandoff={() => undefined}
         bottomInset={120}
@@ -288,5 +303,236 @@ describe("Timeline", () => {
     expect(expanded).toContain("思考中…");
     resetSettings();
     vi.unstubAllGlobals();
+  });
+
+  describe("WatchCallbackRow NEEDS_INPUT live state", () => {
+    afterEach(() => {
+      resetAppStore();
+    });
+
+    const putChild = (nodeId: string, sessionName: string, attention: boolean, state = SessionState.RUNNING) => {
+      const prev = useAppStore.getState();
+      const existing = prev.nodes[nodeId];
+      useAppStore.setState({
+        nodes: {
+          ...prev.nodes,
+          [nodeId]: {
+            node: existing?.node ?? create(NodeSchema, { name: `nodes/${nodeId}` }),
+            agents: existing?.agents ?? [],
+            workspaces: existing?.workspaces ?? {},
+            terminals: existing?.terminals ?? {},
+            tasks: existing?.tasks ?? {},
+            settings: existing?.settings,
+            sessions: {
+              ...existing?.sessions,
+              [sessionName]: create(SessionSchema, { name: sessionName, state, attention }),
+            },
+          },
+        },
+      });
+    };
+
+    const needsInputItem = (turn: string, nodeId: string, session: string, title: string, note: string) =>
+      item(turn, {
+        case: "user",
+        value: {
+          text: `[molchuan watch] ${note}`,
+          watchCallbacks: [{ nodeId, session, title, agent: "claude", outcome: WatchOutcome.NEEDS_INPUT, note }],
+        },
+      });
+
+    it("shows live waiting badge only for the latest callback when child attention is true, and adapts when parent is running", () => {
+      putChild("n1", "sessions/c1", true);
+      const items = [needsInputItem("t1", "", "sessions/c1", "实现单测", "允许运行 pnpm test？")];
+
+      const idleHtml = render(SessionState.IDLE, items);
+      expect(idleHtml).toContain("等待回答");
+      expect(idleHtml).toContain("bg-amber-500/15");
+      expect(idleHtml).not.toContain("已处理");
+
+      const runningHtml = render(SessionState.RUNNING, items);
+      expect(runningHtml).toContain("主代理处理中");
+      expect(runningHtml).toContain("bg-amber-500/15");
+    });
+
+    it("transitions to muted resolved state once child attention becomes false", () => {
+      putChild("n1", "sessions/c1", false);
+      const items = [needsInputItem("t1", "", "sessions/c1", "实现单测", "允许运行 pnpm test？")];
+
+      const html = render(SessionState.IDLE, items);
+      expect(html).toContain("已处理");
+      expect(html).toContain("bg-emerald-500/10");
+      expect(html).toContain("text-muted-foreground");
+      expect(html).not.toContain("等待回答");
+      expect(html).not.toContain("bg-amber-500/15");
+    });
+
+    it("marks superseded NEEDS_INPUT callbacks as resolved while keeping only the latest live", () => {
+      putChild("vps-89", "sessions/c2", true);
+      const items = [
+        needsInputItem("t1", "vps-89", "sessions/c2", "远端构建", "第一次确认"),
+        item("t1", { case: "text", value: { text: "已代答第一次" } }),
+        item("t1", { case: "turnEnd", value: { outcome: TurnOutcome.COMPLETED } }),
+        needsInputItem("t2", "vps-89", "sessions/c2", "远端构建", "第二次确认"),
+      ];
+
+      const html = render(SessionState.IDLE, items);
+      expect(html).toContain("第一次确认");
+      expect(html).toContain("第二次确认");
+      expect(html).toContain("已处理");
+      expect(html).toContain("等待回答");
+      expect(html.match(/等待回答/g)).toHaveLength(1);
+      expect(html.match(/已处理/g)).toHaveLength(1);
+    });
+
+    it("resolves earlier NEEDS_INPUT once a subsequent COMPLETED callback exists for the same child", () => {
+      putChild("n1", "sessions/c3", true);
+      const items = [
+        needsInputItem("t1", "", "sessions/c3", "后台任务", "请求执行命令"),
+        item("t1", { case: "turnEnd", value: { outcome: TurnOutcome.COMPLETED } }),
+        item("t2", {
+          case: "user",
+          value: {
+            text: "[molchuan watch] done",
+            watchCallbacks: [
+              { nodeId: "", session: "sessions/c3", title: "后台任务", agent: "claude", outcome: WatchOutcome.COMPLETED, note: "ok" },
+            ],
+          },
+        }),
+      ];
+
+      const html = render(SessionState.IDLE, items);
+      expect(html).toContain("已处理");
+      expect(html).toContain("已完成");
+      expect(html).not.toContain("等待回答");
+      expect(html).not.toContain("bg-amber-500/15");
+    });
+
+    it("shows neutral past-tense badge when the child session no longer exists", () => {
+      const items = [needsInputItem("t1", "vps-89", "sessions/deleted", "已删除子会话", "允许执行？")];
+
+      const html = render(SessionState.IDLE, items);
+      expect(html).toContain("已请求确认");
+      expect(html).toContain("bg-muted text-muted-foreground");
+      expect(html).not.toContain("等待回答");
+      expect(html).not.toContain("bg-amber-500/15");
+    });
+  });
+
+  describe("following the end", () => {
+    it("lets go as soon as the reader moves up, however little", () => {
+      expect(followsEnd(true, 990, 1000, 10)).toBe(false);
+    });
+
+    it("keeps hold while output pushes the end away and nothing moved", () => {
+      expect(followsEnd(true, 1000, 1000, 300)).toBe(true);
+    });
+
+    it("keeps hold on the way down to the end after 回到底部, and takes it on reaching the end", () => {
+      expect(followsEnd(true, 400, 200, 600)).toBe(true);
+      expect(followsEnd(false, 400, 200, 600)).toBe(false);
+      expect(followsEnd(false, 960, 900, 20)).toBe(true);
+    });
+
+    it("keeps hold when content shrinking under the view pulls it up to the end", () => {
+      expect(followsEnd(true, 700, 1000, 0)).toBe(true);
+    });
+  });
+
+  it("opens the work group and the entry a search jumps to, each entry addressable", () => {
+    const items = [
+      item("t1", { case: "user", value: { text: "跑测试" } }),
+      item("t1", { case: "tool", value: { name: "Bash", kind: ToolKind.SHELL, title: "pnpm lint", status: ToolStatus.COMPLETED, output: "lint ok" } }),
+      item("t1", {
+        case: "tool",
+        value: { name: "Bash", kind: ToolKind.SHELL, title: "pnpm test", status: ToolStatus.COMPLETED, output: "needle in the output" },
+      }),
+    ];
+    const target = items[2]!.id;
+    const html = renderToStaticMarkup(
+      <Timeline
+        nodeId="n1"
+        session={create(SessionSchema, { name: "sessions/s4", state: SessionState.IDLE })}
+        agent={undefined}
+        items={items}
+        onAnswer={async () => true}
+        earlier={0}
+        onLoadEarlier={async () => undefined}
+        scrollTarget={{ itemId: target, nonce: 1 }}
+        bottomInset={120}
+      />,
+    );
+    expect(html).toContain(`data-item-id="${target}"`);
+    expect(html).toContain(`data-item-id="${items[1]!.id}"`);
+    expect(html).toContain("needle in the output");
+    expect(html).not.toContain("lint ok");
+  });
+
+  it("never shows a disabled rewind on a turn at rest while the next turn runs", () => {
+    const items = [
+      item("t1", { case: "user", value: { text: "第一轮" } }),
+      item("t1", { case: "turnEnd", value: { outcome: TurnOutcome.COMPLETED, duration: durationFromMs(1_000) } }),
+      item("t2", { case: "user", value: { text: "第二轮" } }),
+    ];
+    const html = renderToStaticMarkup(
+      <Timeline
+        nodeId="n1"
+        session={create(SessionSchema, { name: "sessions/s5", state: SessionState.RUNNING })}
+        agent={undefined}
+        items={items}
+        onAnswer={async () => true}
+        onRewind={() => undefined}
+        earlier={0}
+        onLoadEarlier={async () => undefined}
+        bottomInset={120}
+      />,
+    );
+    expect(html).toContain("回合运行中不可回滚");
+    expect(html).not.toMatch(/(?<![:\w/-])disabled:opacity-40/);
+    expect(html).toContain("group-hover/timeline-row:disabled:opacity-40");
+  });
+
+  it("offers to stop a running subagent from its folded card", () => {
+    const sub = create(ItemSchema, {
+      id: "sub-stop",
+      turn: "t1",
+      createTime: timestampFromMs(Date.UTC(2026, 10, 29, 8, 0, 1)),
+      body: { case: "tool", value: { name: "Agent", kind: ToolKind.TASK, title: "长任务", status: ToolStatus.RUNNING } },
+    });
+    useAppStore.setState({
+      nodes: {
+        n1: {
+          node: create(NodeSchema, { name: "nodes/n1" }),
+          agents: [],
+          workspaces: {},
+          terminals: {},
+          tasks: {
+            "sessions/s6/tasks/a1": create(TaskSchema, {
+              name: "sessions/s6/tasks/a1",
+              state: TaskState.RUNNING,
+              toolItem: "sub-stop",
+              createTime: timestampFromMs(Date.UTC(2026, 10, 29, 8, 0, 1)),
+            }),
+          },
+          sessions: {},
+          settings: undefined,
+        },
+      },
+    });
+    const html = renderToStaticMarkup(
+      <Timeline
+        nodeId="n1"
+        session={create(SessionSchema, { name: "sessions/s6", state: SessionState.RUNNING })}
+        agent={undefined}
+        items={[item("t1", { case: "user", value: { text: "派个子代理" } }), sub]}
+        onAnswer={async () => true}
+        earlier={0}
+        onLoadEarlier={async () => undefined}
+        bottomInset={120}
+      />,
+    );
+    resetAppStore();
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain("停止");
   });
 });

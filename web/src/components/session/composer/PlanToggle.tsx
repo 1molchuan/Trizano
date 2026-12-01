@@ -23,7 +23,7 @@ export function PlanToggle({
   if (!agent.supportsPlan) return null;
   const Icon = value ? PencilRulerIcon : BotIcon;
   return (
-    <Hint label={value ? "计划模式：先出计划，确认后才改动" : "点击进入计划模式"}>
+    <Hint label={value ? "计划模式：先出计划，确认后才改动" : "执行模式：直接动手，点击进入计划模式"}>
       <Button
         variant="ghost"
         size="chip"
@@ -33,7 +33,8 @@ export function PlanToggle({
         className={cn(value ? "bg-accent-selected text-foreground hover:bg-accent-selected" : "text-muted-foreground")}
       >
         <Icon className="size-4" />
-        <span className="max-sm:hidden">{value ? "计划" : "执行"}</span>
+        {/* The first label a narrow composer footer gives up; the tooltip still says which. */}
+        <span className="@max-[36rem]/composer-footer:hidden">{value ? "计划" : "执行"}</span>
         {busy && <Spinner className="size-3" />}
       </Button>
     </Hint>

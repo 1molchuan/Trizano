@@ -7,6 +7,7 @@ import { RotateCcwIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ComponentType } from "react";
 
 import { Button } from "~/components/ui/button";
+import { confirm } from "~/components/ui/confirm";
 import { Dialog, DialogBackdrop, DialogPortal } from "~/components/ui/dialog";
 import { isDefaultTheme, resetTheme, useTheme } from "~/hooks/useTheme";
 import { DEFAULT_SETTINGS, isDefault, resetSettings, useSettings } from "~/lib/settings";
@@ -66,7 +67,7 @@ export function SettingsModal({ section: requested }: { section: string }) {
           ref={popup}
           initialFocus={popup}
           aria-label="设置"
-          className="fixed inset-0 z-50 flex overflow-hidden bg-background outline-none transition-[opacity,scale] duration-150 data-[starting-style]:scale-[0.985] data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 sm:inset-6 sm:mx-auto sm:max-h-[60rem] sm:max-w-[80rem] sm:rounded-2xl sm:border sm:border-border sm:shadow-2xl/40 lg:inset-10"
+          className="fixed inset-0 z-50 flex overflow-hidden bg-background pt-safe pb-safe outline-none sm:pt-0 sm:pb-0 transition-[opacity,scale] duration-150 data-[starting-style]:scale-[0.985] data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 sm:inset-6 sm:mx-auto sm:max-h-[60rem] sm:max-w-[80rem] sm:rounded-2xl sm:border sm:border-border sm:shadow-2xl/40 lg:inset-10"
         >
           <SettingsNav section={section.id} />
           <section className="flex min-w-0 flex-1 flex-col">
@@ -113,7 +114,14 @@ function RestoreButton({ onRestored }: { onRestored: () => void }) {
       variant="ghost"
       className="ms-auto"
       disabled={pristine}
-      onClick={() => {
+      onClick={async () => {
+        const yes = await confirm({
+          title: "恢复设备默认设置？",
+          description: "这台设备上的全部设置和主题都会回到默认值，且无法撤销。机器上的设置和新会话的选择不受影响。",
+          action: "恢复默认",
+          destructive: true,
+        });
+        if (!yes) return;
         resetSettings();
         resetTheme();
         onRestored();
@@ -127,14 +135,18 @@ function RestoreButton({ onRestored }: { onRestored: () => void }) {
 
 const FLASH = ["ring-2", "ring-ring/50", "rounded-xl"];
 
-/** Scrolls to the row the URL's hash names, flashing it once, each time a link names one and once its page is there. */
+/**
+ * Scrolls to the row the URL's hash names, flashing it once, each time a link
+ * names one and once its page is there. A page's own anchor, taller than half
+ * the window, is brought to the top rather than centered.
+ */
 function RowFocus({ section }: { section: SettingsSectionId }) {
   const hash = useLocation({ select: (l) => l.hash });
   const visit = useLocation({ select: (l) => l.state.__TSR_key });
   useEffect(() => {
     const row = hash ? document.getElementById(hash) : null;
     if (!row) return;
-    row.scrollIntoView({ block: "center" });
+    row.scrollIntoView({ block: row.getBoundingClientRect().height > window.innerHeight / 2 ? "start" : "center" });
     row.classList.add(...FLASH);
     const done = setTimeout(() => row.classList.remove(...FLASH), 1200);
     return () => {

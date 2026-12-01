@@ -2,6 +2,7 @@ import { CheckIcon, MessageSquarePlusIcon, QuoteIcon, XIcon } from "lucide-react
 import { useEffect, useRef, useState, type RefObject } from "react";
 
 import { Button } from "~/components/ui/button";
+import { isComposing } from "~/lib/utils";
 
 interface SelectionTarget {
   itemId: string;
@@ -85,22 +86,22 @@ export function SelectionMenu({
       setNote("");
       setTarget(null);
     };
-    const onScroll = (e: Event) => {
-      if (menuRef.current?.contains(e.target as Node)) return;
-      setAnnotating(false);
-      setNote("");
-      setTarget(null);
+    // The bar sits where the selection was, so the timeline scrolling it away closes the bar. A note being
+    // written outlives the scroll: output streaming in, a terminal or another pane scrolling leave it be.
+    const scroller = containerRef.current!;
+    const onScroll = () => {
+      if (!annotating) setTarget(null);
     };
 
     document.addEventListener("pointerup", onPointerUp);
     document.addEventListener("selectionchange", onSelectionChange);
     document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("scroll", onScroll, true);
+    scroller.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       document.removeEventListener("pointerup", onPointerUp);
       document.removeEventListener("selectionchange", onSelectionChange);
       document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("scroll", onScroll, true);
+      scroller.removeEventListener("scroll", onScroll);
     };
   }, [containerRef, onAdd, annotating]);
 
@@ -149,6 +150,11 @@ export function SelectionMenu({
             value={note}
             onChange={(e) => setNote(e.target.value)}
             onKeyDown={(e) => {
+              // Enter and Esc while picking a word belong to the IME: the form's submit waits for the note.
+              if (isComposing(e.nativeEvent)) {
+                if (e.key === "Enter") e.preventDefault();
+                return;
+              }
               if (e.key === "Escape") {
                 setAnnotating(false);
                 setNote("");

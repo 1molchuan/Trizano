@@ -1,5 +1,16 @@
 import { CheckIcon, CodeIcon, CopyIcon, EyeIcon, Maximize2Icon, PlayIcon } from "lucide-react";
-import { createContext, memo, use, useEffect, useId, useMemo, useState, type ComponentProps, type ReactElement } from "react";
+import {
+  createContext,
+  memo,
+  use,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type ComponentProps,
+  type ReactElement,
+} from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
@@ -26,18 +37,29 @@ interface MarkdownActions {
 }
 
 const MarkdownActionsContext = createContext<MarkdownActions>({});
+/** Whether the segment ends in a code fence the stream has not closed yet. */
+const OpenFenceContext = createContext(false);
 
 const SHELL_LANGS = new Set(["sh", "bash", "zsh", "shell"]);
-const RISKY_SHELL = /\b(rm\s+-[^\s]*r|rm\s+-[^\s]*f|sudo\b|mkfs\b|dd\s+if=|chmod\s+777|shutdown\b|reboot\b)|\|\s*(sh|bash|zsh)\b|>\s*\/dev\//i;
-// Matches workspace-like file paths with either a slash or an explicit :line suffix (avoids plain words like `ls`).
-const FILE_REF_RE = /^((?:\.{1,2}\/)?[\w@.-]+(?:\/[\w@.-]+)+|[\w.-]+\.[a-zA-Z0-9]{1,8})(?::(\d+)(?:-\d+)?(?::\d+)?)?$/;
+/** Commands that delete, rewrite history, kill, escalate or pipe into an interpreter ask before they run. */
+export const RISKY_SHELL =
+  /(?:^|[\s;&|(`/\\])(?:rm|sudo|mkfs(?:\.\w+)?|shutdown|reboot|killall)(?:\s|$)|\bdd\s+if=|\bchmod\s+(?:-R\s+)?777\b|\bgit\s+(?:reset|clean)\b|\bgit\s+push\b.*\s(?:-f|--force)\b|\b(?:kill|pkill)\s+-(?:9|KILL)\b|\|\s*(?:sudo\s+)?(?:sh|bash|zsh|python\d*(?:\.\d+)?|node|perl|ruby)\b|>\s*\/dev\//i;
+// Matches file paths with either a slash or an explicit :line suffix (avoids plain words like `ls`).
+const FILE_REF_RE = /^((?:~\/|\/|\.{1,2}\/)?[\w@.-]+(?:\/[\w@.-]+)+|[\w.-]+\.[a-zA-Z0-9]{1,8})(?::(\d+)(?:-\d+)?(?::\d+)?)?$/;
+// `application/json`, `text/plain`, `image/svg+xml`, `application/vnd.ms-excel` are media types, not paths.
+const MIME_RE = /^(?:application|text|image|audio|video|font|multipart|message|model)\/(?:[\w-]+|(?:vnd|x|prs)[.-][\w.+-]+|[\w.-]+\+[\w.-]+)$/i;
+const FILE_EXT_RE = /\.[a-zA-Z0-9]{1,8}$/;
 const EXTERNAL_PROTO_RE = /^(https?:|mailto:|tel:|javascript:|data:|blob:|#)/i;
 
-/** Allows `file://` and `data:image/` URLs that react-markdown's default sanitizer strips to "". */
-export function markdownUrlTransform(url: string): string {
+/**
+ * Lets `file://` links and paths through, which react-markdown's default
+ * sanitizer strips to "", and inline `data:image/` sources other than SVG.
+ * A link never gets a `data:` URL.
+ */
+export function markdownUrlTransform(url: string, key?: string): string {
   const trimmed = url.trim();
   if (/^file:\/\//i.test(trimmed)) return trimmed;
-  if (/^data:image\//i.test(trimmed)) return trimmed;
+  if (key === "src" && /^data:image\//i.test(trimmed) && !/^data:image\/svg/i.test(trimmed)) return trimmed;
   if (/^[A-Za-z]:[\\/]/.test(trimmed)) return trimmed;
   return defaultUrlTransform(url);
 }
@@ -106,20 +128,42 @@ export function parseLocalLinkHref(href: string | undefined): { path: string; li
   return { path: body, line };
 }
 
-function parseFileRef(raw: string): { path: string; line?: number } | null {
+/**
+ * The file an inline code span names, if it reads as one. An absolute path
+ * (`/…`, `~/…`) must end in a file name with an extension or carry a line,
+ * so routes like `/api/v1/users` and directories stay plain.
+ */
+export function parseFileRef(raw: string): { path: string; line?: number } | null {
   const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > 260 || trimmed.includes("://") || trimmed.startsWith("/")) return null;
+  if (!trimmed || trimmed.length > 260 || trimmed.includes("://") || MIME_RE.test(trimmed)) return null;
   const m = FILE_REF_RE.exec(trimmed);
   if (!m) return null;
-  const hasSlash = m[1]!.includes("/");
+  const path = m[1]!;
   const hasLine = m[2] !== undefined;
-  if (!hasSlash && !hasLine) return null;
-  return { path: m[1]!.replace(/^\.\//, ""), line: hasLine ? Number(m[2]) : undefined };
+  if (!path.includes("/") && !hasLine) return null;
+  if ((path.startsWith("/") || path.startsWith("~/")) && !hasLine && !FILE_EXT_RE.test(path)) return null;
+  return { path: path.replace(/^\.\//, ""), line: hasLine ? Number(m[2]) : undefined };
 }
 
-/** Lazily loads mermaid only when a diagram block is actually rendered. */
-function MermaidBlock({ code }: { code: string }) {
+function subscribeDark(onChange: () => void) {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+  return () => observer.disconnect();
+}
+
+/** Whether the page is drawn dark, following the theme as it switches. */
+function useDark(): boolean {
+  return useSyncExternalStore(
+    subscribeDark,
+    () => document.documentElement.classList.contains("dark"),
+    () => false,
+  );
+}
+
+/** Lazily loads mermaid only when a diagram block is actually rendered; a fence still being streamed shows its source. */
+function MermaidBlock({ code, pending }: { code: string; pending: boolean }) {
   const id = useId().replace(/:/g, "");
+  const dark = useDark();
   const [svg, setSvg] = useState<string>();
   const [error, setError] = useState<string>();
   const [view, setView] = useState<"preview" | "source">("preview");
@@ -128,29 +172,34 @@ function MermaidBlock({ code }: { code: string }) {
   const CopyIco = isCopied ? CheckIcon : CopyIcon;
 
   useEffect(() => {
+    if (pending) return;
     let alive = true;
-    const dark = typeof document !== "undefined" && document.documentElement.classList.contains("dark");
+    const renderId = `mmd-${id}-${Date.now()}`;
     void import("mermaid")
       .then(async (mod) => {
         const mermaid = mod.default;
         mermaid.initialize({
           startOnLoad: false,
           securityLevel: "strict",
+          suppressErrorRendering: true,
           theme: dark ? "dark" : "default",
         });
-        const rendered = await mermaid.render(`mmd-${id}-${Date.now()}`, code);
+        const rendered = await mermaid.render(renderId, code);
         if (alive) {
           setSvg(rendered.svg);
           setError(undefined);
         }
       })
       .catch((err) => {
+        // Mermaid leaves its scratch container in <body> when a diagram fails to parse.
+        document.getElementById(`d${renderId}`)?.remove();
+        document.getElementById(renderId)?.remove();
         if (alive) setError(err instanceof Error ? err.message : String(err));
       });
     return () => {
       alive = false;
     };
-  }, [code, id]);
+  }, [code, id, dark, pending]);
 
   return (
     <div className="chat-markdown-codeblock">
@@ -186,10 +235,10 @@ function MermaidBlock({ code }: { code: string }) {
           </button>
         </div>
       </div>
-      {view === "source" || error || !svg ? (
+      {view === "source" || pending || error || !svg ? (
         <pre className="code-surface">
           <code>{code}</code>
-          {error && <div className="mt-2 text-destructive-foreground text-xs">Mermaid 渲染失败：{error}</div>}
+          {error && !pending && <div className="mt-2 text-destructive-foreground text-xs">Mermaid 渲染失败：{error}</div>}
         </pre>
       ) : (
         <div
@@ -217,11 +266,12 @@ function CodeBlock({ children }: ComponentProps<"pre">) {
   const language = /language-(\S+)/.exec(code.props.className ?? "")?.[1];
   const text = String(code.props.children ?? "").replace(/\n$/, "");
   const actions = use(MarkdownActionsContext);
+  const openFence = use(OpenFenceContext);
   const { copyToClipboard, isCopied } = useCopyToClipboard();
   const Icon = isCopied ? CheckIcon : CopyIcon;
 
   if (language?.toLowerCase() === "mermaid") {
-    return <MermaidBlock code={text} />;
+    return <MermaidBlock code={text} pending={openFence} />;
   }
 
   return <HighlightedCodeBlock codeClassName={code.props.className} language={language} text={text} Icon={Icon} isCopied={isCopied} copyToClipboard={copyToClipboard} onRunCommand={actions.onRunCommand} />;
@@ -517,44 +567,78 @@ const components: Components = { pre: CodeBlock, code: InlineCode, a: MarkdownLi
 const REMARK_PLUGINS = [remarkGfm, remarkMath];
 const REHYPE_PLUGINS = [rehypeKatex];
 
-/** Splits markdown into settled top-level blocks outside fenced code and math blocks for fast streaming. */
-export function splitSettledBlocks(text: string): string[] {
-  const lines = text.split("\n");
-  const blocks: string[] = [];
-  let buf: string[] = [];
-  let fence: string | null = null;
-  let inMath = false;
+const FENCE_OPEN_RE = /^(`{3,}|~{3,})(.*)$/;
+const FENCE_CLOSE_RE = /^(`{3,}|~{3,})\s*$/;
+const LIST_ITEM_RE = /^\s*(?:[-*+]|\d{1,9}[.)])(?:\s|$)/;
+// Reference links and footnotes resolve across the whole message: their definitions keep it in one piece.
+const DEFINITION_RE = /^ {0,3}\[[^\]\n]+\]:[ \t]*\S/m;
 
-  for (const line of lines) {
-    const trimmed = line.trim();
-    const fenceMatch = /^(`{3,}|~{3,})/.exec(trimmed);
-    if (fenceMatch) {
-      if (fence === null) fence = fenceMatch[1]![0]!;
-      else if (trimmed.startsWith(fence.repeat(3))) fence = null;
-    } else if (fence === null && trimmed === "$$") {
-      inMath = !inMath;
-    }
-    if (fence === null && !inMath && trimmed === "" && buf.length > 0) {
-      blocks.push(buf.join("\n"));
-      buf = [];
-      continue;
-    }
-    buf.push(line);
-  }
-  if (buf.length > 0) blocks.push(buf.join("\n"));
-  return blocks;
+/** Whether the paragraph after a blank line still belongs to the block before it: a loose list or a quote. */
+function continuesBlock(block: string[], next: string): boolean {
+  if (block.some((l) => LIST_ITEM_RE.test(l)) && (/^\s/.test(next) || LIST_ITEM_RE.test(next))) return true;
+  return next.trimStart().startsWith(">") && block.at(-1)!.trimStart().startsWith(">");
 }
 
-const MarkdownSegment = memo(function MarkdownSegment({ text }: { text: string }) {
+/**
+ * Splits markdown at the blank lines between top-level blocks, never inside
+ * a fenced code block (closed only by a fence of its character at least as
+ * long) or a $$ math block, and not within a list or quote. open tells
+ * whether the text ends inside a fence or math block.
+ */
+function scanBlocks(text: string): { blocks: string[]; open: boolean } {
+  const whole = DEFINITION_RE.test(text);
+  const blocks: string[] = [];
+  let buf: string[] = [];
+  let blanks: string[] = [];
+  let fence: { char: string; len: number } | null = null;
+  let inMath = false;
+
+  for (const line of text.split("\n")) {
+    const trimmed = line.trim();
+    if (!fence && !inMath && trimmed === "") {
+      if (buf.length > 0) blanks.push(line);
+      continue;
+    }
+    if (blanks.length > 0) {
+      if (whole || continuesBlock(buf, line)) buf.push(...blanks);
+      else {
+        blocks.push(buf.join("\n"));
+        buf = [];
+      }
+      blanks = [];
+    }
+    buf.push(line);
+    if (fence) {
+      const close = FENCE_CLOSE_RE.exec(trimmed);
+      if (close && close[1]![0] === fence.char && close[1]!.length >= fence.len) fence = null;
+      continue;
+    }
+    const open = FENCE_OPEN_RE.exec(trimmed);
+    // A backtick fence's info string has no backticks: ```a``` on one line is inline code.
+    if (open && !(open[1]![0] === "`" && open[2]!.includes("`"))) fence = { char: open[1]![0]!, len: open[1]!.length };
+    else if (trimmed === "$$") inMath = !inMath;
+  }
+  if (buf.length > 0) blocks.push(buf.join("\n"));
+  return { blocks, open: fence !== null || inMath };
+}
+
+/** The settled top-level blocks of markdown, rendered one by one so a streaming reply only redraws its last. */
+export function splitSettledBlocks(text: string): string[] {
+  return scanBlocks(text).blocks;
+}
+
+const MarkdownSegment = memo(function MarkdownSegment({ text, openFence = false }: { text: string; openFence?: boolean }) {
   return (
-    <ReactMarkdown
-      components={components}
-      urlTransform={markdownUrlTransform}
-      remarkPlugins={REMARK_PLUGINS}
-      rehypePlugins={REHYPE_PLUGINS}
-    >
-      {text}
-    </ReactMarkdown>
+    <OpenFenceContext value={openFence}>
+      <ReactMarkdown
+        components={components}
+        urlTransform={markdownUrlTransform}
+        remarkPlugins={REMARK_PLUGINS}
+        rehypePlugins={REHYPE_PLUGINS}
+      >
+        {text}
+      </ReactMarkdown>
+    </OpenFenceContext>
   );
 });
 
@@ -579,12 +663,21 @@ export function Markdown({
     () => ({ onOpenFile, onRunCommand, resolveMediaUrl, onPreviewImage: setPreview }),
     [onOpenFile, onRunCommand, resolveMediaUrl],
   );
-  const blocks = useMemo(() => (streaming && text.length > 600 ? splitSettledBlocks(text) : null), [streaming, text]);
+  // A reply that streamed stays in blocks once it is done, so nothing it drew is mounted again.
+  const [streamed, setStreamed] = useState(streaming);
+  if (streaming && !streamed) setStreamed(true);
+  const split = useMemo(() => (streamed || streaming ? scanBlocks(text) : undefined), [streamed, streaming, text]);
 
   return (
     <MarkdownActionsContext value={actions}>
       <div className={cn("chat-markdown text-foreground", className)}>
-        {blocks ? blocks.map((block, i) => <MarkdownSegment key={i} text={block} />) : <MarkdownSegment text={text} />}
+        {split ? (
+          split.blocks.map((block, i) => (
+            <MarkdownSegment key={i} text={block} openFence={streaming && split.open && i === split.blocks.length - 1} />
+          ))
+        ) : (
+          <MarkdownSegment text={text} />
+        )}
       </div>
       <ImageLightbox target={preview} onClose={() => setPreview(null)} />
     </MarkdownActionsContext>

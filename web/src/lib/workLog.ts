@@ -208,8 +208,9 @@ function stays(r: Row, runningTaskTools: Set<string>): boolean {
       return r.final;
     case "answered":
       return r.item.body.case === "prompt" && r.item.body.value.kind === PromptKind.PLAN;
+    // Notices that are rows at all (warnings, errors, the compaction divider) say something the turn's sum does not.
     case "notice":
-      return r.item.body.case === "notice" && r.item.body.value.level === NoticeLevel.ERROR;
+      return true;
     default:
       return false;
   }
@@ -262,9 +263,8 @@ export function summarize(entries: Item[]): { summary: string; failed: number; a
   const thoughts = entries.filter((it) => it.body.case === "reasoning").length;
   // Answered approvals count with the tool they let through.
   const decisions = entries.filter((it) => it.body.case === "prompt").length;
-  if (thoughts === entries.length) {
-    return { summary: thoughts === 1 ? "思考" : `思考（×${thoughts}）`, failed, adds, dels };
-  }
+  const thinking = thoughts === 1 ? "思考" : `思考（×${thoughts}）`;
+  if (thoughts === entries.length) return { summary: thinking, failed, adds, dels };
 
   const byCategory = new Map<Category, ToolCall[]>();
   for (const t of tools) {
@@ -275,6 +275,8 @@ export function summarize(entries: Item[]): { summary: string; failed: number; a
   const labels = selected.map((c) => groupLabels[c](countOf(c, byCategory.get(c)!)));
   const rest = entries.length - thoughts - decisions - selected.reduce((n, c) => n + byCategory.get(c)!.length, 0);
   if (rest > 0) labels.push(labels.length > 0 ? `等 ${rest} 个其他操作` : `${rest} 个其他操作`);
+  // Only thoughts and decisions on tools in other groups: say what there is.
+  if (labels.length === 0) return { summary: thoughts > 0 ? thinking : `处理了 ${decisions} 项审批`, failed, adds, dels };
   return { summary: labels.join("，"), failed, adds, dels };
 }
 
@@ -297,12 +299,41 @@ function pathsOf(call: ToolCall): string[] {
   return changes.length > 0 ? changes.map((c) => c.path) : [call.title];
 }
 
+/**
+ * Lines added and removed. "+++ " and "--- " are file headers only outside a
+ * hunk; inside one, as many old and new lines as its @@ header counts, they
+ * are a line that began with "++" or "--".
+ */
 export function diffStat(unifiedDiff: string): { adds: number; dels: number } {
   let adds = 0;
   let dels = 0;
+  // Old and new lines the current hunk still has; Infinity under a bare "@@" with no ranges.
+  let oldLeft = 0;
+  let newLeft = 0;
   for (const line of unifiedDiff.split("\n")) {
-    if (line.startsWith("+") && !line.startsWith("+++")) adds++;
-    else if (line.startsWith("-") && !line.startsWith("---")) dels++;
+    const hunk = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line);
+    if (hunk) {
+      oldLeft = Number(hunk[1] ?? 1);
+      newLeft = Number(hunk[2] ?? 1);
+      continue;
+    }
+    if (line.startsWith("@@")) {
+      oldLeft = newLeft = Infinity;
+      continue;
+    }
+    const inHunk = oldLeft > 0 || newLeft > 0;
+    if (line.startsWith("diff ") || (!inHunk && (line.startsWith("+++") || line.startsWith("---")))) {
+      oldLeft = newLeft = 0;
+    } else if (line.startsWith("+")) {
+      adds++;
+      newLeft--;
+    } else if (line.startsWith("-")) {
+      dels++;
+      oldLeft--;
+    } else if (line.startsWith(" ")) {
+      oldLeft--;
+      newLeft--;
+    }
   }
   return { adds, dels };
 }

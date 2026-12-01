@@ -1,5 +1,6 @@
 import { timestampDate, timestampMs } from "@bufbuild/protobuf/wkt";
 import { Trash2Icon } from "lucide-react";
+import { useState } from "react";
 
 import type { Session } from "@molchuan/proto/node/v1/session";
 
@@ -8,12 +9,13 @@ import { removeSession, setArchived } from "~/components/session/SessionActions"
 import { Button } from "~/components/ui/button";
 import { Hint } from "~/components/ui/hint";
 import { formatClock } from "~/lib/format";
-import { useAppStore } from "~/state/store";
+import { useAppStore, type NodeData } from "~/state/store";
 
 import { SettingsEmpty, SettingsRow, SettingsSection } from "./SettingsSection";
 
 interface Archived {
   nodeId: string;
+  data: NodeData;
   session: Session;
 }
 
@@ -21,7 +23,7 @@ interface Archived {
 export function ArchivedSettings() {
   const nodes = useAppStore((s) => s.nodes);
   const archived: Archived[] = Object.entries(nodes)
-    .flatMap(([nodeId, data]) => Object.values(data.sessions).filter((s) => s.archiveTime).map((session) => ({ nodeId, session })))
+    .flatMap(([nodeId, data]) => Object.values(data.sessions).filter((s) => s.archiveTime).map((session) => ({ nodeId, data, session })))
     .sort((a, b) => timestampMs(b.session.archiveTime!) - timestampMs(a.session.archiveTime!));
   return (
     <SettingsSection id="archived" title="归档的会话">
@@ -34,8 +36,16 @@ export function ArchivedSettings() {
   );
 }
 
-function ArchivedRow({ nodeId, session }: Archived) {
-  const data = useAppStore((s) => s.nodes[nodeId]!);
+function ArchivedRow({ nodeId, data, session }: Archived) {
+  const [busy, setBusy] = useState(false);
+  // Both report their own failure; the row goes away once either succeeds.
+  const act = async (action: () => Promise<unknown>) => {
+    setBusy(true);
+    await action();
+    setBusy(false);
+  };
+  // The workspace may have been removed while its sessions stayed archived.
+  const workspace = data.workspaces[session.workspace]?.title ?? "已移除的工作区";
   return (
     <SettingsRow
       id={`archived-${nodeId}-${session.name.slice("sessions/".length)}`}
@@ -45,14 +55,21 @@ function ArchivedRow({ nodeId, session }: Archived) {
           <span className="truncate">{session.title}</span>
         </>
       }
-      description={`${data.node.title} / ${data.workspaces[session.workspace]!.title} · 归档于 ${formatClock(timestampDate(session.archiveTime!))}`}
+      description={`${data.node.title} / ${workspace} · 归档于 ${formatClock(timestampDate(session.archiveTime!))}`}
       control={
         <>
-          <Button size="xs" variant="outline" onClick={() => void setArchived(nodeId, session, false)}>
+          <Button size="xs" variant="outline" disabled={busy} onClick={() => void act(() => setArchived(nodeId, session, false))}>
             取回
           </Button>
           <Hint label="删除会话">
-            <Button size="icon-xs" variant="ghost" className="text-muted-foreground" aria-label="删除会话" onClick={() => void removeSession(nodeId, session)}>
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              className="text-muted-foreground"
+              aria-label="删除会话"
+              disabled={busy}
+              onClick={() => void act(() => removeSession(nodeId, session))}
+            >
               <Trash2Icon />
             </Button>
           </Hint>

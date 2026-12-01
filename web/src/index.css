@@ -645,6 +645,7 @@ html[data-theme="oled"] {
   --ring: #2563eb;
   --clay: #2563eb;
   --clay-emphasized: #1d4ed8;
+  --clay-foreground: #1d4ed8;
   --message-action: #1d4ed8;
   --message-action-hover: #2563eb;
   --message-action-foreground: #ffffff;
@@ -707,6 +708,7 @@ html[data-theme="ocean"] {
   --ring: #0284c7;
   --clay: #0ea5e9;
   --clay-emphasized: #0284c7;
+  --clay-foreground: #0369a1;
   --message-action: #0284c7;
   --message-action-hover: #0ea5e9;
   --message-action-foreground: #ffffff;
@@ -752,6 +754,7 @@ html[data-theme="grove"] {
   --ring: #059669;
   --clay: #10b981;
   --clay-emphasized: #059669;
+  --clay-foreground: #047857;
   --message-action: #059669;
   --message-action-hover: #10b981;
   --message-action-foreground: #ffffff;
@@ -797,6 +800,7 @@ html[data-theme="iris"] {
   --ring: #7c3aed;
   --clay: #8b5cf6;
   --clay-emphasized: #7c3aed;
+  --clay-foreground: #6d28d9;
   --message-action: #7c3aed;
   --message-action-hover: #8b5cf6;
   --message-action-foreground: #ffffff;
@@ -874,10 +878,11 @@ html.dark[data-theme="ember"] {
   --message-action-foreground: #ffffff;
 }
 
+/* Rem-based so the root font size (the uiFontSize setting) scales the page. */
 body {
   font-family: var(--font-sans);
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
   margin: 0;
   padding: 0;
 }
@@ -893,8 +898,12 @@ body {
   overflow: hidden;
 }
 
+/* The app fills the dynamic viewport below the status bar: the padding is
+   inside the height, and pages take the rest as flex children. */
 #root {
-  height: 100%;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
   width: 100%;
   max-width: 100%;
   overflow-x: hidden;
@@ -1003,8 +1012,8 @@ html.dark .shiki span {
   /* Chat markdown rendering */
   .chat-markdown {
     min-width: 0;
-    font-size: 15px;
-    line-height: 21px;
+    font-size: 0.9375rem;
+    line-height: 1.3125rem;
     overflow-wrap: anywhere;
     word-break: break-word;
   }
@@ -1215,7 +1224,8 @@ html.dark .shiki span {
   .rounded-composer,
   .rounded-menu,
   .rounded-2xl,
-  .rounded-xl {
+  .rounded-xl,
+  .surface-card {
     corner-shape: superellipse(1.5);
   }
 }
@@ -1248,14 +1258,6 @@ html.dark .shiki span {
   background-color: color-mix(in srgb, var(--background) 86%, transparent);
   backdrop-filter: blur(16px) saturate(1.25);
   -webkit-backdrop-filter: blur(16px) saturate(1.25);
-}
-
-@supports (corner-shape: superellipse(1.5)) {
-  .rounded-composer,
-  .rounded-card,
-  .surface-card {
-    corner-shape: superellipse(1.5);
-  }
 }
 
 .surface-card {

@@ -1,8 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_SETTINGS } from "~/lib/settings";
 
 import { SECTIONS, SETTINGS_INDEX, searchSettings, sectionOf } from "./settingsIndex";
+
+vi.mock("~/rpc/client", () => ({ hub: {}, nodeApi: () => ({}) }));
 
 const kebab = (key: string) => key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
@@ -25,5 +27,20 @@ describe("searchSettings", () => {
     expect(searchSettings("终端").map((e) => e.section)).toContain("terminal");
     expect(searchSettings("VS CODE").map((e) => e.id)).toEqual(["editor"]);
     expect(searchSettings("没有这一项")).toEqual([]);
+  });
+});
+
+describe("anchors", () => {
+  it("lands on an element of its page for every entry of the pages listing no fixed rows", async () => {
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { createElement } = await import("react");
+    const { KeybindingSettings } = await import("./KeybindingSettings");
+    const { AgentSettingsPage } = await import("./AgentSettings");
+    const { WorkspaceSettings } = await import("./WorkspaceSettings");
+    const pages = { keybindings: KeybindingSettings, agents: AgentSettingsPage, workspaces: WorkspaceSettings };
+    for (const [section, Page] of Object.entries(pages)) {
+      const html = renderToStaticMarkup(createElement(Page));
+      for (const e of SETTINGS_INDEX.filter((e) => e.section === section)) expect(html).toContain(`id="${e.id}"`);
+    }
   });
 });

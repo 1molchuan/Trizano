@@ -24,3 +24,16 @@ describe("highlightLines", () => {
     expect(await highlightLines("x & y", undefined)).toEqual(["x &amp; y"]);
   });
 });
+
+describe("highlightLines language names", () => {
+  it("takes fence languages in any case and with stray spaces", async () => {
+    const lines = await highlightLines('{"a": 1}', " JSON ");
+    expect(lines[0]).toContain("--shiki-light:");
+    expect((await highlightLines("const a = 1", "TypeScript"))[0]).toContain("--shiki-light:");
+  });
+
+  it("does not take names off the object prototype for languages", async () => {
+    expect(await highlightLines("x", "constructor")).toEqual(["x"]);
+    expect(await highlightLines("x", "toString")).toEqual(["x"]);
+  });
+});

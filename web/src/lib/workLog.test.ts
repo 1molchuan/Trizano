@@ -16,7 +16,7 @@ import {
 } from "@molchuan/proto/node/v1/item";
 import { SessionSchema, SessionState, TaskKind, TaskSchema, TaskState } from "@molchuan/proto/node/v1/session";
 
-import { COMPACTED, deriveRows, entryLabel, formatDuration, liveSubagentActivity, summarize, type Row } from "./workLog";
+import { COMPACTED, deriveRows, diffStat, entryLabel, formatDuration, liveSubagentActivity, summarize, type Row } from "./workLog";
 
 type Body = MessageInitShape<typeof ItemSchema>["body"];
 
@@ -161,6 +161,24 @@ describe("deriveRows", () => {
     const fold = rows[1] as Extract<Row, { kind: "turn-fold" }>;
     expect(fold.turn).toBe("t1");
     expect(kinds(fold.rows)).toEqual(["work", "assistant", "work"]);
+  });
+
+  it("keeps warnings and the compaction divider in view after the turn folds", () => {
+    const rows = deriveRows(
+      [
+        user("t1"),
+        tool("t1", ToolKind.READ, "a.ts"),
+        notice("t1", NoticeLevel.WARNING, "快到上限了"),
+        notice("t1", NoticeLevel.INFO, COMPACTED),
+        tool("t1", ToolKind.READ, "b.ts"),
+        text("t1", "完成"),
+        end("t1", TurnOutcome.COMPLETED),
+      ],
+      idle,
+    );
+    expect(kinds(rows)).toEqual(["user", "turn-fold", "notice", "notice", "assistant"]);
+    const fold = rows[1] as Extract<Row, { kind: "turn-fold" }>;
+    expect(kinds(fold.rows)).toEqual(["work", "work"]);
   });
 
   it("does not fold interrupted or failed turns", () => {
@@ -359,5 +377,39 @@ describe("summarize", () => {
       tool("t", ToolKind.SHELL, "false", ToolStatus.FAILED),
     ];
     expect(summarize(entries)).toEqual({ summary: "运行了 1 条命令，修改了 2 个文件", failed: 1, adds: 3, dels: 1 });
+  });
+
+  it("never comes back empty for thoughts and decisions alone", () => {
+    expect(summarize([approval("t", PromptState.ANSWERED, "allow")]).summary).toBe("处理了 1 项审批");
+    expect(summarize([thought("t"), approval("t", PromptState.ANSWERED, "allow")]).summary).toBe("思考");
+  });
+});
+
+describe("diffStat", () => {
+  it("counts lines whose text starts with ++ or -- inside a hunk", () => {
+    const diff = "--- a/x.ts\n+++ b/x.ts\n@@ -1,3 +1,3 @@\n---i\n+++i\n ctx\n-a\n+b";
+    expect(diffStat(diff)).toEqual({ adds: 2, dels: 2 });
+  });
+
+  it("skips the headers of each file of a multi-file diff", () => {
+    const diff = [
+      "diff --git a/a b/a",
+      "--- a/a",
+      "+++ b/a",
+      "@@ -1 +1 @@",
+      "-x",
+      "+y",
+      "diff --git a/b b/b",
+      "--- a/b",
+      "+++ b/b",
+      "@@ -0,0 +1,2 @@",
+      "+1",
+      "+2",
+    ].join("\n");
+    expect(diffStat(diff)).toEqual({ adds: 3, dels: 1 });
+  });
+
+  it("counts bare added and removed lines with no headers", () => {
+    expect(diffStat("+a\n-b\n+c")).toEqual({ adds: 2, dels: 1 });
   });
 });

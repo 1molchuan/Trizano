@@ -17,14 +17,19 @@ import { Button } from "~/components/ui/button";
 import { Hint } from "~/components/ui/hint";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
 import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
+import { useSidebarSwipe } from "~/hooks/useSwipeDrawers";
 import { isMacDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
+import { BINDINGS, keysLabel } from "~/lib/keybindings";
 import { resolvePrefs, usePrefs, writePrefs, type NewSessionPrefs } from "~/lib/prefs";
 import { mergeSkillCommands, useWorkspaceSkills } from "~/lib/skills";
 import type { UploadedAttachment } from "~/lib/uploads";
 import { cn } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { sessionIdOf, useAppStore } from "~/state/store";
+import { putSession } from "~/state/sync";
 import { attempt } from "~/state/toast";
+
+const paletteKeys = keysLabel(BINDINGS.find((b) => b.command === "palette.toggle")!.keys);
 
 function greeting(): string {
   const hour = new Date().getHours();
@@ -52,6 +57,8 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
   const nodeOrder = useAppStore((s) => s.nodeOrder);
   const navigate = useNavigate();
   const { open: sidebarOpen, isMobile } = useSidebar();
+  const [page, setPage] = useState<HTMLDivElement | null>(null);
+  useSidebarSwipe(page);
   const onlineIds = nodeOrder.filter((id) => nodes[id]!.node.state === NodeState.ONLINE);
 
   const [nodeChoice, setNodeChoice] = useState<string | undefined>(nodeHint);
@@ -67,6 +74,8 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
   const agent = agents.find((a) => a.id === choice?.agent);
   const choose = (next: Partial<NewSessionPrefs>) => writePrefs(nodeId!, { ...choice!, ...next });
 
+  // The text outlives a change of machine; attachments were uploaded to the old one and go with the composer.
+  const [text, setText] = useState("");
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
   const skills = useWorkspaceSkills(nodeId, workspace?.name);
@@ -103,6 +112,8 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
       nodeApi(nodeId).sessions.createSession({ workspace: workspace.name, ...choice, text, attachments: attachments.map((a) => a.id) }),
     );
     if (!res) return false;
+    // The session view finds it in the store at once, instead of after its created event comes by.
+    putSession(nodeId, res.session!);
     void navigate({ to: "/s/$node/$session", params: { node: nodeId, session: sessionIdOf(res.session!.name) } });
     return true;
   };
@@ -125,7 +136,7 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
 
   const macDesktop = isMacDesktop();
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-background">
+    <div ref={setPage} className="flex min-h-0 flex-1 flex-col bg-background">
       {/* Unified Codex Desktop topbar */}
       <header
         data-tauri-drag-region={macDesktop ? "" : undefined}
@@ -209,6 +220,8 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
 
           <Composer
             key={nodeId ?? "none"}
+            text={text}
+            onTextChange={setText}
             placeholder={hint}
             running={false}
             disabled={!ready}
@@ -240,7 +253,7 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
             <kbd className="rounded bg-accent px-1 py-0.5 font-mono text-[10px]">#</kbd> 跨机委派 ·{" "}
             <kbd className="rounded bg-accent px-1 py-0.5 font-mono text-[10px]">@</kbd> 文件引用 ·{" "}
             <kbd className="rounded bg-accent px-1 py-0.5 font-mono text-[10px]">/</kbd> 命令与 Skill ·{" "}
-            <kbd className="rounded bg-accent px-1 py-0.5 font-mono text-[10px]">⌘K</kbd> 命令面板
+            <kbd className="rounded bg-accent px-1 py-0.5 font-mono text-[10px]">{paletteKeys}</kbd> 命令面板
           </p>
 
           {/* Clean recent sessions quick-resume strip */}
@@ -339,7 +352,7 @@ function Chip({
         <span className="max-w-44 truncate">{current?.title ?? label}</span>
         <ChevronDownIcon className="size-3 text-muted-foreground" />
       </MenuTrigger>
-      <MenuPopup align="start">
+      <MenuPopup align="start" className="*:max-h-[min(20rem,var(--available-height))]">
         <MenuRadioGroup value={value ?? ""} onValueChange={(id: string) => onChange(id)}>
           {options.map((o) => (
             <MenuRadioItem key={o.id} value={o.id}>

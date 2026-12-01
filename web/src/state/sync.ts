@@ -3,21 +3,31 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import type { Event as HubEvent } from "@molchuan/proto/hub/v1/event";
 import { NodeState, type Node } from "@molchuan/proto/hub/v1/node";
 import type { Event as NodeEvent } from "@molchuan/proto/node/v1/event";
-import type { Session } from "@molchuan/proto/node/v1/session";
+import type { GetSessionViewResponse, Session } from "@molchuan/proto/node/v1/session";
 
 import { hub, nodeApi } from "~/rpc/client";
 
-import { useAuth } from "./auth";
-
-import { nodeIdOf, shownSessions, timelineKey, timelineShown, useAppStore, type NodeData, type SessionTimeline } from "./store";
+import { splitSession } from "./split";
+import {
+  nodeIdOf,
+  shownSessions,
+  storeEpoch,
+  timelineKey,
+  timelineShown,
+  useAppStore,
+  type NodeData,
+  type SessionTimeline,
+} from "./store";
 import { applyDelta, applyItems, newerSession, type TimelineStep } from "./timeline";
-import { attempt } from "./toast";
+import { attempt, toast } from "./toast";
 
 const STALL_TIMEOUT_MS = 40_000;
 /** How many of a session's last turns a view loads first; it loads the earlier ones when asked. */
 const TAIL_TURNS = 2;
 const MIN_BACKOFF_MS = 1_000;
 const MAX_BACKOFF_MS = 10_000;
+/** How often in a row a timeline may come back behind the events about it before loading it gives up. */
+const MAX_GAP_RETRIES = 3;
 
 /**
  * Keeps the store in step with the hub until signal aborts: one Watch stream
@@ -25,6 +35,8 @@ const MAX_BACKOFF_MS = 10_000;
  * whatever the hub or a node says it could not replay.
  */
 export async function runSync(signal: AbortSignal) {
+  // Timelines still being fetched were asked for by the device signing out.
+  signal.addEventListener("abort", () => cancelFetches(() => true));
   let since = 0n;
   let backoff = MIN_BACKOFF_MS;
   while (!signal.aborted) {
@@ -41,8 +53,8 @@ export async function runSync(signal: AbortSignal) {
       }
     } catch (err) {
       if (signal.aborted) return;
-      // A stream is refused in its body, past the interceptor that signs unary calls out.
-      if (ConnectError.from(err).code === Code.Unauthenticated) return useAuth.setState({ me: null });
+      // The client's interceptor has signed the device out.
+      if (ConnectError.from(err).code === Code.Unauthenticated) return;
       console.warn("event stream ended", ConnectError.from(err).message);
     } finally {
       clearTimeout(stall);
@@ -90,7 +102,7 @@ async function reloadAll() {
   }));
   // What a node that is away has changed is found out when it is back.
   for (const n of nodes) behind.add(nodeIdOf(n.name));
-  await Promise.all(nodes.filter((n) => n.state === NodeState.ONLINE).map((n) => catchUp(nodeIdOf(n.name))));
+  await catchUp(nodes.filter((n) => n.state === NodeState.ONLINE).map((n) => nodeIdOf(n.name)));
 }
 
 /**
@@ -100,12 +112,13 @@ async function reloadAll() {
  */
 const behind = new Set<string>();
 
-/** Reloads a node. One that cannot be reached stays behind, and the stream goes on for the others. */
-async function catchUp(nodeId: string) {
-  behind.add(nodeId);
-  await attempt("无法加载节点", async () => {
-    await reloadNode(nodeId);
-    behind.delete(nodeId);
+/** Reloads nodes, each on its own: one that cannot be reached stays behind, and the stream goes on for the others. */
+async function catchUp(nodeIds: string[]) {
+  for (const id of nodeIds) behind.add(id);
+  const reloads = await Promise.allSettled(nodeIds.map((id) => reloadNode(id)));
+  reloads.forEach((r, i) => {
+    if (r.status === "fulfilled") behind.delete(nodeIds[i]!);
+    else toast("无法加载节点", ConnectError.from(r.reason).rawMessage, { tone: "error" });
   });
 }
 
@@ -123,6 +136,8 @@ function nodeChanged(node: Node) {
 
 function nodeRemoved(id: string) {
   behind.delete(id);
+  cancelFetches((k) => k.startsWith(`${id}/`));
+  splitSession.forget(id);
   useAppStore.setState((s) => {
     const { [id]: _, ...nodes } = s.nodes;
     const kept = ([k]: [string, unknown]) => !k.startsWith(`${id}/`);
@@ -141,6 +156,7 @@ function nodeRemoved(id: string) {
  * fetched again, as each may be large: a view that shows one later loads it.
  */
 export async function reloadNode(nodeId: string) {
+  const epoch = storeEpoch();
   const api = nodeApi(nodeId);
   const [agents, workspaces, sessions, terminals, tasks, settings] = await Promise.all([
     api.agents.listAgents({}),
@@ -150,6 +166,8 @@ export async function reloadNode(nodeId: string) {
     api.sessions.listTasks({}),
     api.system.getSettings({}),
   ]);
+  // The device signed out, or the hub forgot the node, while it answered.
+  if (epoch !== storeEpoch() || !useAppStore.getState().nodes[nodeId]) return;
   useAppStore.setState((s) => {
     const held = s.nodes[nodeId]!;
     return {
@@ -175,7 +193,9 @@ export async function reloadNode(nodeId: string) {
     commands: Object.fromEntries(Object.entries(s.commands).filter(([k]) => !hidden.has(k))),
   }));
   const names = new Set(sessions.sessions.map((x) => x.name));
-  await Promise.all(shownSessions(nodeId).filter((name) => names.has(name)).map((name) => loadTimeline(nodeId, name)));
+  // A timeline that fails to load leaves the node loaded; its view shows it missing until the node says hello again.
+  const loads = await Promise.allSettled(shownSessions(nodeId).filter((name) => names.has(name)).map((name) => loadTimeline(nodeId, name)));
+  for (const r of loads) if (r.status === "rejected") toast("无法打开会话", ConnectError.from(r.reason).rawMessage, { tone: "error" });
 }
 
 /**
@@ -202,8 +222,31 @@ export function putSession(nodeId: string, session: Session) {
 
 type Step = (t: SessionTimeline) => TimelineStep;
 
-/** Timeline events that arrived while their timeline was being fetched, by timelineKey. */
-const fetching = new Map<string, Step[]>();
+/** A timeline being fetched. */
+interface Fetch {
+  /** All its turns, or only the last ones. */
+  all: boolean;
+  /** Timeline events that arrived meanwhile, applied on top of the answer. */
+  missed: Step[];
+  /** Aborted when the session, its node or the sign-in goes: the answer is dropped. */
+  abort: AbortController;
+  /** A view asked for all turns while only the last ones were being fetched; all are fetched next. */
+  upgrade: boolean;
+  /** Settles once the store holds what was asked for, upgrade included. */
+  done: Promise<void>;
+}
+
+/** By timelineKey. */
+const fetching = new Map<string, Fetch>();
+
+/** Drops the answers of the fetches whose keys match. */
+function cancelFetches(match: (key: string) => boolean) {
+  for (const [key, f] of fetching) {
+    if (!match(key)) continue;
+    f.abort.abort();
+    fetching.delete(key);
+  }
+}
 
 /**
  * Loads a session's timeline for a view unless the store holds it: the
@@ -219,19 +262,45 @@ export async function openTimeline(nodeId: string, sessionName: string) {
  * holds, all when that is all, and the last turns when it holds none. Events
  * that arrive meanwhile are applied on top of the answer.
  */
-export async function loadTimeline(nodeId: string, sessionName: string, all = current(timelineKey(nodeId, sessionName))?.earlier === 0) {
+export function loadTimeline(nodeId: string, sessionName: string, all = current(timelineKey(nodeId, sessionName))?.earlier === 0): Promise<void> {
+  const flight = fetching.get(timelineKey(nodeId, sessionName));
+  if (!flight) return startFetch(nodeId, sessionName, all, 0);
+  // One fetch at a time: one of the last turns is followed by one of all, when asked.
+  if (all && !flight.all) flight.upgrade = true;
+  return flight.done;
+}
+
+function startFetch(nodeId: string, sessionName: string, all: boolean, gaps: number): Promise<void> {
+  const f: Fetch = { all, missed: [], abort: new AbortController(), upgrade: false, done: Promise.resolve() };
+  fetching.set(timelineKey(nodeId, sessionName), f);
+  f.done = fetchTimeline(nodeId, sessionName, f, gaps);
+  return f.done;
+}
+
+async function fetchTimeline(nodeId: string, sessionName: string, f: Fetch, gaps: number): Promise<void> {
   const key = timelineKey(nodeId, sessionName);
-  if (fetching.has(key)) return;
-  const missed: Step[] = [];
-  fetching.set(key, missed);
-  const view = await nodeApi(nodeId)
-    .sessions.getSessionView({ name: sessionName, lastTurns: all ? 0 : TAIL_TURNS })
-    .finally(() => fetching.delete(key));
+  const epoch = storeEpoch();
+  let view: GetSessionViewResponse;
+  try {
+    view = await nodeApi(nodeId).sessions.getSessionView(
+      { name: sessionName, lastTurns: f.all ? 0 : TAIL_TURNS },
+      { signal: f.abort.signal },
+    );
+  } catch (err) {
+    if (f.abort.signal.aborted) return;
+    throw err;
+  } finally {
+    if (fetching.get(key) === f) fetching.delete(key);
+  }
+  if (f.abort.signal.aborted || epoch !== storeEpoch()) return;
   const session = view.session!;
   let timeline: SessionTimeline = { rev: session.rev, items: view.items, earlier: view.earlierTurns, earlierChanges: view.earlierChanges };
-  for (const step of missed) {
+  for (const step of f.missed) {
     const next = step(timeline);
-    if (next === "gap") return loadTimeline(nodeId, sessionName, all);
+    if (next === "gap") {
+      if (gaps >= MAX_GAP_RETRIES) throw new ConnectError("会话的时间线总是和事件对不上，稍后再打开试试", Code.Aborted);
+      return startFetch(nodeId, sessionName, f.all || f.upgrade, gaps + 1);
+    }
     if (next !== "stale") timeline = next.timeline;
   }
   useAppStore.setState((s) => ({
@@ -239,6 +308,7 @@ export async function loadTimeline(nodeId: string, sessionName: string, all = cu
     commands: { ...s.commands, [key]: view.commands },
     nodes: withSession(s.nodes, nodeId, session),
   }));
+  if (f.upgrade && !f.all) return startFetch(nodeId, sessionName, true, 0);
 }
 
 function withSession(nodes: Record<string, NodeData>, nodeId: string, session: Session) {
@@ -251,7 +321,7 @@ async function applyNodeEvent(nodeId: string, ev: NodeEvent) {
   const kind = ev.kind;
   switch (kind.case) {
     case "hello":
-      if (!kind.value.resumed || behind.has(nodeId)) await catchUp(nodeId);
+      if (!kind.value.resumed || behind.has(nodeId)) await catchUp([nodeId]);
       else loadMissing(nodeId);
       return;
     case "workspace":
@@ -288,10 +358,10 @@ async function applyNodeEvent(nodeId: string, ev: NodeEvent) {
       });
       return;
     case "items":
-      await stepTimeline(nodeId, kind.value.session, (t) => applyItems(t, kind.value));
+      stepTimeline(nodeId, kind.value.session, (t) => applyItems(t, kind.value));
       return;
     case "delta":
-      await stepTimeline(nodeId, kind.value.session, (t) => applyDelta(t, kind.value));
+      stepTimeline(nodeId, kind.value.session, (t) => applyDelta(t, kind.value));
       return;
     case "task":
       updateNode(nodeId, (n) => ({ ...n, tasks: { ...n.tasks, [kind.value.task!.name]: kind.value.task! } }));
@@ -307,10 +377,12 @@ async function applyNodeEvent(nodeId: string, ev: NodeEvent) {
   }
 }
 
-/** A session goes with its timeline, commands and tasks. */
+/** A session goes with its timeline, commands and tasks, the fetch of its timeline and the split side showing it. */
 function sessionRemoved(nodeId: string, name: string) {
+  const key = timelineKey(nodeId, name);
+  cancelFetches((k) => k === key);
+  splitSession.forget(nodeId, name);
   useAppStore.setState((s) => {
-    const key = timelineKey(nodeId, name);
     const { [key]: _, ...timelines } = s.timelines;
     const { [key]: __, ...commands } = s.commands;
     const held = s.nodes[nodeId];
@@ -329,11 +401,11 @@ function updateNode(nodeId: string, f: (n: NodeData) => NodeData) {
 }
 
 /** Applies a timeline event to an opened timeline, or holds it for one being fetched; unopened sessions have none to update. */
-async function stepTimeline(nodeId: string, sessionName: string, step: Step) {
+function stepTimeline(nodeId: string, sessionName: string, step: Step) {
   const key = timelineKey(nodeId, sessionName);
-  const missed = fetching.get(key);
-  if (missed) {
-    missed.push(step);
+  const flight = fetching.get(key);
+  if (flight) {
+    flight.missed.push(step);
     return;
   }
   const timeline = current(key);
@@ -341,7 +413,8 @@ async function stepTimeline(nodeId: string, sessionName: string, step: Step) {
   const next = step(timeline);
   if (next === "stale") return;
   if (next === "gap") {
-    await loadTimeline(nodeId, sessionName);
+    // Not awaited: the stream goes on for every other session while this one loads, and its failure is this session's alone.
+    void attempt("无法加载会话", () => loadTimeline(nodeId, sessionName));
     return;
   }
   useAppStore.setState((s) => ({ timelines: { ...s.timelines, [key]: next.timeline } }));

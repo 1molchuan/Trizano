@@ -5,7 +5,7 @@ import { ArrowDownIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { Agent } from "@molchuan/proto/node/v1/agent";
-import type { Item } from "@molchuan/proto/node/v1/item";
+import { WatchOutcome, type Item } from "@molchuan/proto/node/v1/item";
 import { SessionState, type Session, type Task } from "@molchuan/proto/node/v1/session";
 
 import { STATUS } from "~/components/SessionBits";
@@ -26,17 +26,50 @@ import { SelectionMenu } from "./SelectionMenu";
 import { SubagentCard } from "./SubagentCard";
 import { TodosCard } from "./TodosCard";
 import { LiveFold, StoppedRow, TurnFold } from "./TurnFold";
-import { extractMinimapTurns, TurnMinimap } from "./TurnMinimap";
+import { anchorCache, anchorRow, restoreBy, type ScrollAnchor } from "./scrollAnchor";
+import { extractMinimapTurns, TurnMinimap, useMinimapRoom } from "./TurnMinimap";
+import { DisclosureContext, type DisclosureHost } from "./useDisclosureHold";
 import { UserRow } from "./UserRow";
 import { WorkGroup } from "./WorkGroup";
+import { JumpContext } from "./WorkLog";
 import { WorkingRow } from "./WorkingRow";
 
 /** Within this distance of the end the timeline follows new output. */
 const FOLLOW_PX = 48;
 /** Beyond this distance from the end the "back to bottom" pill shows. */
 const FAR_PX = 200;
-/** Remembers each session's manual scroll offset across tab switches. */
-const savedScrollTop = new Map<string, number>();
+/** Where the reader left each conversation scrolled up, for when it shows again; one at the end keeps none. */
+const anchors = anchorCache();
+
+/** The row at the top of the scroller's view, and how far below that top it starts. */
+function anchorOf(scroller: HTMLElement): ScrollAnchor | undefined {
+  const rows = scroller.querySelectorAll<HTMLElement>("[data-item-id]");
+  const viewTop = scroller.getBoundingClientRect().top;
+  const box = (i: number) => {
+    const r = rows[i]!.getBoundingClientRect();
+    return { top: r.top - viewTop, bottom: r.bottom - viewTop };
+  };
+  const i = anchorRow(rows.length, box);
+  return i === undefined ? undefined : { itemId: rows[i]!.dataset.itemId!, offset: box(i).top };
+}
+
+/** Scrolls the anchor's row back to its offset; false when the row is not there (any more, or not yet loaded). */
+function restoreAnchor(scroller: HTMLElement, anchor: ScrollAnchor): boolean {
+  const row = scroller.querySelector(`[data-item-id="${CSS.escape(anchor.itemId)}"]`);
+  if (!row) return false;
+  scroller.scrollTop += restoreBy(anchor, row.getBoundingClientRect().top - scroller.getBoundingClientRect().top);
+  return true;
+}
+
+/**
+ * Whether the view follows the end once it moved from `lastTop` to `top`, `gap` short of the end:
+ * moving up lets go at once, coming within reach of the end takes hold again, anything else keeps what
+ * it was. Content shrinking under a view at the end pulls it up without letting go.
+ */
+export function followsEnd(was: boolean, top: number, lastTop: number, gap: number): boolean {
+  if (top < lastTop - 1 && gap > 1) return false;
+  return gap < FOLLOW_PX || was;
+}
 
 export function Timeline(props: {
   nodeId: string;
@@ -45,8 +78,8 @@ export function Timeline(props: {
   items: Item[] | undefined;
   /** Turns before the items that were not loaded. */
   earlier: number;
-  /** Loads the earlier turns. */
-  onLoadEarlier: () => void;
+  /** Loads the earlier turns, settling once they are in or failed to come. */
+  onLoadEarlier: () => Promise<unknown>;
   onAnswer: TimelineCtx["onAnswer"];
   onHandoff?: (cutoffTurn?: number) => void;
   onFork?: (cutoffTurn: number) => void;
@@ -77,10 +110,20 @@ export function Timeline(props: {
     onAddAnnotation,
     bottomInset,
   } = props;
-  const scroller = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement | null>(null);
+  const [scrollerEl, setScrollerEl] = useState<HTMLDivElement | null>(null);
+  const [contentEl, setContentEl] = useState<HTMLDivElement | null>(null);
+  const scrollerRef = useCallback((el: HTMLDivElement | null) => {
+    scroller.current = el;
+    setScrollerEl(el);
+  }, []);
   const pinned = useRef(true);
+  // The offset the timeline last saw or set, to tell the reader moving up from output arriving.
+  const lastTop = useRef(0);
   const [far, setFar] = useState(false);
   const [activeTurn, setActiveTurn] = useState(0);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const minimapRoom = useMinimapRoom(scrollerEl, contentEl);
   const [flashItemId, setFlashItemId] = useState<string>();
   const showReasoning = useSetting("showReasoning");
   const tasks = useTasks(nodeId, session.name);
@@ -121,6 +164,25 @@ export function Timeline(props: {
     return map;
   }, [items, earlier]);
   const runnablePlan = session.plan && session.state !== SessionState.RUNNING ? items?.findLast(isPlan)?.id : undefined;
+  const latestNeedsInputByChild = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const it of items ?? []) {
+      if (it.body.case !== "user" || it.body.value.watchCallbacks.length === 0) continue;
+      for (const cb of it.body.value.watchCallbacks) {
+        const childKey = `${cb.nodeId || nodeId}/${cb.session}`;
+        if (cb.outcome === WatchOutcome.NEEDS_INPUT) {
+          map.set(childKey, it.id);
+        } else if (
+          cb.outcome === WatchOutcome.COMPLETED ||
+          cb.outcome === WatchOutcome.FAILED ||
+          cb.outcome === WatchOutcome.INTERRUPTED
+        ) {
+          map.delete(childKey);
+        }
+      }
+    }
+    return map;
+  }, [items, nodeId]);
   const ctx = useMemo(
     () => ({
       nodeId,
@@ -136,8 +198,24 @@ export function Timeline(props: {
       childrenByParent,
       tasksByToolItem,
       runnablePlan,
+      latestNeedsInputByChild,
     }),
-    [nodeId, session, onAnswer, onHandoff, onFork, onRewind, onOpenFile, onRunCommand, resolveMediaUrl, items, childrenByParent, tasksByToolItem, runnablePlan],
+    [
+      nodeId,
+      session,
+      onAnswer,
+      onHandoff,
+      onFork,
+      onRewind,
+      onOpenFile,
+      onRunCommand,
+      resolveMediaUrl,
+      items,
+      childrenByParent,
+      tasksByToolItem,
+      runnablePlan,
+      latestNeedsInputByChild,
+    ],
   );
 
   const jumpToItem = useCallback((itemId: string, turnIdx?: number): boolean => {
@@ -154,11 +232,13 @@ export function Timeline(props: {
 
   useEffect(() => {
     if (!scrollTarget) return;
-    if (jumpToItem(scrollTarget.itemId)) return;
-    // Target may live inside a TurnFold that just expanded via forceOpenItemId.
-    const raf = requestAnimationFrame(() => {
-      jumpToItem(scrollTarget.itemId);
-    });
+    // The target may sit in folds that open for it through forceOpenItemId, a render each: look again for a few frames.
+    let raf = 0;
+    let frames = 0;
+    const look = () => {
+      if (!jumpToItem(scrollTarget.itemId) && ++frames < 10) raf = requestAnimationFrame(look);
+    };
+    look();
     return () => cancelAnimationFrame(raf);
   }, [scrollTarget, jumpToItem]);
 
@@ -176,50 +256,109 @@ export function Timeline(props: {
     [],
   );
 
-  // Where the view sits against the end: following it, or far enough off for the pill.
+  // What the frame after a scroll or a change shows: whether the pill is due, and which turn the rail marks.
+  // The turn costs a layout read per turn from the end, so it waits for a frame, and for the rail to have room.
   const measure = (el: HTMLElement) => {
-    const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
-    pinned.current = gap < FOLLOW_PX;
-    setFar(gap > FAR_PX);
-    if (pinned.current) savedScrollTop.delete(scrollKey);
-    else savedScrollTop.set(scrollKey, el.scrollTop);
-    if (minimapTurns.length >= 2) {
-      const top = el.getBoundingClientRect().top + 120;
-      let current = 0;
-      for (let i = 0; i < minimapTurns.length; i++) {
-        const anchor = el.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(minimapTurns[i]!.anchorItemId)}"]`);
-        if (anchor && anchor.getBoundingClientRect().top <= top) current = i;
+    const anchor = pinned.current ? undefined : anchorOf(el);
+    if (anchor) anchors.set(scrollKey, anchor);
+    else anchors.delete(scrollKey);
+    setFar(el.scrollHeight - el.scrollTop - el.clientHeight > FAR_PX);
+    if (!minimapRoom || minimapTurns.length < 2) return;
+    const top = el.getBoundingClientRect().top + 120;
+    for (let i = minimapTurns.length - 1; i >= 0; i--) {
+      const anchor = el.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(minimapTurns[i]!.anchorItemId)}"]`);
+      if (anchor && anchor.getBoundingClientRect().top <= top) {
+        setActiveTurn(i);
+        return;
       }
-      setActiveTurn(current);
     }
+    setActiveTurn(0);
   };
+  const latestMeasure = useRef(measure);
+  useLayoutEffect(() => {
+    latestMeasure.current = measure;
+  });
 
-  const handleScroll = (el: HTMLElement) => {
+  const scheduleMeasure = (el: HTMLElement) => {
     if (scrollRaf.current !== null) return;
     scrollRaf.current = requestAnimationFrame(() => {
       scrollRaf.current = null;
-      measure(el);
+      latestMeasure.current(el);
     });
   };
+
+  // Following the end is decided on the scroll itself, before output arriving in the same frame can pull the view back.
+  const handleScroll = (el: HTMLElement) => {
+    const top = el.scrollTop;
+    pinned.current = followsEnd(pinned.current, top, lastTop.current, el.scrollHeight - top - el.clientHeight);
+    lastTop.current = top;
+    scheduleMeasure(el);
+  };
+
+  // A fold the reader opens or closes keeps its toggle in place; it lets go of the end only when the end
+  // went out of reach. It reads refs alone, so the first render's is every render's.
+  const disclosure = useMemo<DisclosureHost>(
+    () => ({
+      scroller: () => scroller.current!,
+      settled: () => {
+        const el = scroller.current!;
+        pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < FOLLOW_PX;
+        lastTop.current = el.scrollTop;
+        scheduleMeasure(el);
+      },
+    }),
+    [],
+  );
 
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    if (!restored.current && rows) {
+    if (!restored.current) {
       restored.current = true;
-      const saved = savedScrollTop.get(scrollKey);
-      if (saved !== undefined) {
-        pinned.current = false;
-        el.scrollTop = saved;
-        measure(el);
-        return;
-      }
+      // Back where the reader left it; with the row it started at gone, at the end.
+      const anchor = anchors.get(scrollKey);
+      if (anchor && restoreAnchor(el, anchor)) pinned.current = false;
+    } else if (!followsEnd(true, el.scrollTop, lastTop.current, el.scrollHeight - el.scrollTop - el.clientHeight)) {
+      // The reader may have moved up since the timeline last looked, the scroll not yet reported. Taking hold
+      // again is left to the scroll itself: a jump that let go may not have moved far yet.
+      pinned.current = false;
     }
     if (pinned.current) el.scrollTop = el.scrollHeight;
     else if (earlier < laidOut.current.earlier) el.scrollTop += el.scrollHeight - laidOut.current.height;
     laidOut.current = { height: el.scrollHeight, earlier };
-    measure(el);
+    lastTop.current = el.scrollTop;
+    scheduleMeasure(el);
   }, [rows, bottomInset, scrollKey, earlier]);
+
+  // Content that changes height between renders (an image loading, a fold opened) changes how far earlier turns
+  // arriving above must shift the view; the layout keeps the height it measures from current.
+  useEffect(() => {
+    if (!contentEl) return;
+    const observer = new ResizeObserver(() => {
+      laidOut.current.height = scroller.current!.scrollHeight;
+    });
+    observer.observe(contentEl);
+    return () => observer.disconnect();
+  }, [contentEl]);
+
+  useEffect(() => {
+    if (minimapRoom) scheduleMeasure(scroller.current!);
+  }, [minimapRoom]);
+
+  // Earlier turns arrive above what is on screen, which stays in place even when it was at the end.
+  const loadEarlier = () => {
+    pinned.current = false;
+    setLoadingEarlier(true);
+    void onLoadEarlier().finally(() => setLoadingEarlier(false));
+  };
+
+  const backToBottom = () => {
+    // Output arriving while the view glides down keeps it headed for the end.
+    const el = scroller.current!;
+    pinned.current = true;
+    anchors.delete(scrollKey);
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  };
 
   if (!rows) {
     return (
@@ -232,39 +371,60 @@ export function Timeline(props: {
     <TimelineContext value={ctx}>
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <div
-          ref={scroller}
+          ref={scrollerRef}
           className="chat-lane min-h-0 flex-1 overflow-y-auto overscroll-y-contain [mask-image:linear-gradient(to_bottom,transparent,black_1.5rem)] [overflow-anchor:none]"
           style={{ paddingBottom: bottomInset + 16 }}
           onScroll={(e) => handleScroll(e.currentTarget)}
+          onWheel={(e) => {
+            // A wheel turned up lets go before the scroll it causes is reported, unless a block inside
+            // that can still scroll up takes the wheel itself.
+            if (e.deltaY >= 0 || e.currentTarget.scrollTop === 0) return;
+            for (let el = e.target as Element | null; el && el !== e.currentTarget; el = el.parentElement) {
+              if (el.scrollTop > 0) return;
+            }
+            pinned.current = false;
+          }}
         >
-          <div className="chat-content flex min-w-0 flex-col pt-6">
+          <div ref={setContentEl} className="chat-content flex min-w-0 flex-col pt-6">
             {session.handoff && <HandoffBanner nodeId={nodeId} handoff={session.handoff} />}
             {earlier > 0 && (
               <button
                 type="button"
-                onClick={onLoadEarlier}
-                className="mx-auto mb-4 cursor-pointer rounded-full border border-border px-3 py-1 text-muted-foreground text-xs hover:bg-accent hover:text-foreground"
+                disabled={loadingEarlier}
+                onClick={loadEarlier}
+                className="mx-auto mb-4 inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border px-3 py-1 text-muted-foreground text-xs hover:bg-accent hover:text-foreground disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
               >
-                显示更早的 {earlier} 轮对话
+                {loadingEarlier ? (
+                  <>
+                    <Spinner className="size-3" />
+                    正在加载更早的对话…
+                  </>
+                ) : (
+                  `显示更早的 ${earlier} 轮对话`
+                )}
               </button>
             )}
-            <RowList
-              rows={rows}
-              turnIndices={turnIndices}
-              highlightedItemId={highlightedItemId}
-              flashItemId={flashItemId}
-              forceOpenItemId={scrollTarget?.itemId}
-            />
+            <DisclosureContext value={disclosure}>
+              <JumpContext value={scrollTarget?.nonce ?? 0}>
+                <RowList
+                  rows={rows}
+                  turnIndices={turnIndices}
+                  highlightedItemId={highlightedItemId}
+                  flashItemId={flashItemId}
+                  forceOpenItemId={scrollTarget?.itemId}
+                />
+              </JumpContext>
+            </DisclosureContext>
           </div>
         </div>
-        <TurnMinimap turns={minimapTurns} activeIndex={activeTurn} onJump={jumpToItem} />
+        {minimapRoom && <TurnMinimap turns={minimapTurns} activeIndex={activeTurn} onJump={jumpToItem} />}
         <SelectionMenu containerRef={scroller} onAdd={onAddAnnotation} />
         {far && (
           <button
             type="button"
             aria-label="回到底部"
             title="回到底部"
-            onClick={() => scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" })}
+            onClick={backToBottom}
             className={cn(
               "absolute left-1/2 z-10 inline-flex -translate-x-1/2 cursor-pointer items-center justify-center rounded-full border border-border bg-card/95 text-foreground/80 shadow-panel-sm backdrop-blur-md transition-all hover:bg-card hover:text-foreground",
               session.attention ? "h-7 gap-1.5 px-3 text-xs" : "size-8",
@@ -338,9 +498,12 @@ function RowView({
         row.item.body.case === "user" && (
           <UserRow
             nodeId={ctx.nodeId}
+            itemId={row.item.id}
             text={row.item.body.value.text}
             attachments={row.item.body.value.attachments}
             watchCallbacks={row.item.body.value.watchCallbacks}
+            latestNeedsInputByChild={ctx.latestNeedsInputByChild}
+            parentRunning={ctx.session.state === SessionState.RUNNING}
             time={row.item.createTime}
           />
         )
@@ -375,7 +538,7 @@ function RowView({
         )
       );
     case "work":
-      return <WorkGroup row={row} />;
+      return <WorkGroup row={row} forceOpenItemId={forceOpenItemId} />;
     case "approval":
       return row.item.body.case === "prompt" && <ApprovalRow item={row.item} prompt={row.item.body.value} />;
     case "answered":

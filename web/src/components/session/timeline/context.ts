@@ -33,6 +33,8 @@ export interface TimelineCtx {
   resolveMediaUrl?: MediaUrlResolver;
   /** The plan item "按计划执行" applies to: the latest plan of a plan-mode session at rest. */
   runnablePlan: string | undefined;
+  /** Latest NEEDS_INPUT watch callback item id per child key (`${nodeId}/${session}`). */
+  latestNeedsInputByChild: Map<string, string>;
 }
 
 export const TimelineContext = createContext({} as TimelineCtx);

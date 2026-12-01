@@ -49,6 +49,7 @@ export function FileTree(props: {
   const id = useId();
   const tree = useRef<HTMLDivElement>(null);
   const scrollPending = useRef(true);
+  const scrolledTo = useRef<string | undefined>(undefined);
   const [menuFor, setMenuFor] = useState<FileInfo>();
   const [dropDir, setDropDir] = useState<string | null>(null);
 
@@ -72,11 +73,13 @@ export function FileTree(props: {
     scrollPending.current = true;
   }, [key, active]);
 
-  // Scroll to the cursor once, as soon as its row is drawn, not again on every refresh.
+  // Scroll to the cursor once it moved (a folder shown from the path row too),
+  // as soon as its row is drawn, not again on every refresh.
   useEffect(() => {
-    if (!scrollPending.current || at === -1) return;
+    if (at === -1 || (!scrollPending.current && scrolledTo.current === cursor)) return;
     tree.current?.querySelector("[data-cursor]")?.scrollIntoView({ block: "nearest" });
     scrollPending.current = false;
+    scrolledTo.current = cursor;
   }, [at, cursor]);
 
   const activate = (entry: FileInfo) => {
@@ -173,15 +176,18 @@ export function FileTree(props: {
             onDragOver={(e) => {
               if (!Array.from(e.dataTransfer.types).includes("Files")) return;
               e.preventDefault();
-              e.stopPropagation();
               e.dataTransfer.dropEffect = "copy";
               setDropDir(entry.directory ? entry.path : dirName(entry.path));
             }}
-            onDragLeave={() => setDropDir((prev) => (prev === (entry.directory ? entry.path : dirName(entry.path)) ? null : prev))}
+            onDragLeave={(e) => {
+              // Moving onto the row's own icon or name leaves nothing.
+              if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+              setDropDir((prev) => (prev === (entry.directory ? entry.path : dirName(entry.path)) ? null : prev));
+            }}
+            // Bubbles on to the pane, which ends its drop overlay; preventDefault tells it the row took the files.
             onDrop={(e) => {
               if (!Array.from(e.dataTransfer.types).includes("Files")) return;
               e.preventDefault();
-              e.stopPropagation();
               const dir = entry.directory ? entry.path : dirName(entry.path);
               setDropDir(null);
               void filesView.upload(nodeId, key, workspace.name, dir, transferFiles(e.dataTransfer));

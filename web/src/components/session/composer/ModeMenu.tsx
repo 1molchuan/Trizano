@@ -1,15 +1,18 @@
 // Adapted from t3code (MIT License, see web/LICENSE-t3code): apps/web/src/components/chat/ComposerFooterControls.tsx (ComposerPermissionsSection).
 
 import { HandIcon, LockIcon, PenLineIcon, ShieldCheckIcon, ShieldIcon, ShieldOffIcon, type LucideIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import { ModeLevel, type Agent } from "@molchuan/proto/node/v1/agent";
 
 import { Button } from "~/components/ui/button";
+import { Hint } from "~/components/ui/hint";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Segmented, SegmentedItem } from "~/components/ui/segmented";
 import { Spinner } from "~/components/ui/spinner";
+import { useCommand } from "~/lib/keybindings";
 import { cn } from "~/lib/utils";
+import { useSideFocused, type SplitSide } from "~/state/split";
 
 const levelIcons: Record<ModeLevel, LucideIcon> = {
   [ModeLevel.UNSPECIFIED]: ShieldIcon,
@@ -32,26 +35,20 @@ export function ModeMenu({
   value,
   onChange,
   busy,
+  side,
 }: {
   agent: Agent;
   value: string;
   onChange: (mode: string) => void;
   busy?: boolean;
+  /** Of a split, the focused side's menu opens on the shortcut. */
+  side?: SplitSide;
 }) {
   const [open, setOpen] = useState(false);
   const [preview, setPreview] = useState<string>();
   const currentRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    const toggle = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "a") {
-        e.preventDefault();
-        setOpen((o) => !o);
-      }
-    };
-    window.addEventListener("keydown", toggle);
-    return () => window.removeEventListener("keydown", toggle);
-  }, []);
+  // Through the shortcut table: it leaves terminals and IME composition alone, and one menu answers it.
+  useCommand("composer.mode", () => setOpen((o) => !o), useSideFocused(side) && agent.modes.length > 0);
 
   if (agent.modes.length === 0) return null;
   const modes = agent.modes.toSorted((a, b) => a.level - b.level);
@@ -61,14 +58,17 @@ export function ModeMenu({
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        render={<Button variant="ghost" size="chip" className={cn("min-w-0", levelColor(current.level))} />}
-        aria-label={`权限：${current.title}`}
-      >
-        <Icon className="size-4" />
-        <span className="truncate max-sm:hidden">{current.title}</span>
-        {busy && <Spinner className="size-3" />}
-      </PopoverTrigger>
+      {/* A narrow composer footer keeps the mode's icon only, named by the tooltip. */}
+      <Hint label={`权限：${current.title}`}>
+        <PopoverTrigger
+          render={<Button variant="ghost" size="chip" className={cn("min-w-0", levelColor(current.level))} />}
+          aria-label={`权限：${current.title}`}
+        >
+          <Icon className="size-4" />
+          <span className="truncate @max-[32rem]/composer-footer:hidden">{current.title}</span>
+          {busy && <Spinner className="size-3" />}
+        </PopoverTrigger>
+      </Hint>
       {/* Opens on the current mode, so focusing it describes the mode in use. */}
       <PopoverPopup side="top" align="start" sideOffset={8} initialFocus={currentRef} className="w-72 rounded-menu shadow-panel">
         <div className="flex flex-col gap-2">

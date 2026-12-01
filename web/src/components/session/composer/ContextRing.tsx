@@ -4,11 +4,13 @@ import type { SlashCommand } from "@molchuan/proto/node/v1/agent";
 import type { Item } from "@molchuan/proto/node/v1/item";
 import type { Session } from "@molchuan/proto/node/v1/session";
 
-import { ContextPopover, setContextOpen, useContextPopover } from "~/components/session/context/ContextPopover";
+import { ContextPopover, FOCUSED, setContextOpen, useContextPopover } from "~/components/session/context/ContextPopover";
 import { Popover, PopoverTrigger } from "~/components/ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { formatPercent, formatTokens } from "~/lib/format";
 import { cn } from "~/lib/utils";
+import { useSideFocused, type SplitSide } from "~/state/split";
+import { timelineKey } from "~/state/store";
 
 const RADIUS = 2.75; // the pie's stroke runs from the center out to 5.5
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
@@ -26,6 +28,7 @@ export function ContextRing({
   commands,
   onSend,
   className,
+  side,
 }: {
   nodeId: string;
   session: Session;
@@ -33,11 +36,20 @@ export function ContextRing({
   commands: SlashCommand[];
   onSend: (text: string) => void;
   className?: string;
+  side?: SplitSide;
 }) {
-  const open = useContextPopover((s) => s.open);
+  const scope = timelineKey(nodeId, session.name);
+  const focused = useSideFocused(side);
+  // Each composer its own: of a split, one side's ring opens one popover.
+  const open = useContextPopover((s) => s.open === scope || (s.open === FOCUSED && focused));
   const trigger = useRef<HTMLButtonElement>(null);
-  // Left open, it would pop up again over the next session's composer.
-  useEffect(() => () => setContextOpen(false), []);
+  // Left open, it would pop up again when the session shows next.
+  useEffect(
+    () => () => {
+      if (useContextPopover.getState().open === scope) setContextOpen(null);
+    },
+    [scope],
+  );
   const context = session.context;
   const size = Number(context?.windowTokens ?? 0n);
   const used = Number(context?.usedTokens ?? 0n);
@@ -45,7 +57,7 @@ export function ContextRing({
   const label = size > 0 ? `上下文 ${formatTokens(used)} / ${formatTokens(size)}（${formatPercent(share)}）` : "上下文";
 
   return (
-    <Popover open={open} onOpenChange={setContextOpen}>
+    <Popover open={open} onOpenChange={(o) => setContextOpen(o ? scope : null)}>
       {/* Off rather than unwrapped while open, so the popover keeps the same trigger element. */}
       <Tooltip disabled={open}>
         <TooltipTrigger

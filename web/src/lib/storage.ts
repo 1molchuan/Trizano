@@ -1,12 +1,11 @@
 // Numbers the UI remembers across reloads, such as panel widths.
 
+import { parseNumber, readText, writeText } from "./safeStorage";
+
 export function readNumber(key: string): number | null {
-  const raw = window.localStorage.getItem(key);
-  if (raw === null) return null;
-  const value = Number(raw);
-  return Number.isFinite(value) ? value : null;
+  return parseNumber(readText(key)) ?? null;
 }
 
 export function writeNumber(key: string, value: number) {
-  window.localStorage.setItem(key, String(value));
+  writeText(key, String(value));
 }

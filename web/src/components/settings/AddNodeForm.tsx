@@ -1,15 +1,18 @@
 import { ServerIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { ConnectError } from "@connectrpc/connect";
 import type { SshHost } from "@molchuan/proto/hub/v1/node";
 
 import { Button } from "~/components/ui/button";
 import { DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogTitle } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
 import { ScrollArea } from "~/components/ui/scroll-area";
+import { Spinner } from "~/components/ui/spinner";
+import { useAction } from "~/hooks/useAction";
 import { cn } from "~/lib/utils";
 import { hub } from "~/rpc/client";
-import { attempt } from "~/state/toast";
+import { toast } from "~/state/toast";
 
 /**
  * Adds a machine the hub reaches over ssh, inside a dialog. The hub installs
@@ -19,13 +22,23 @@ export function AddNodeForm({ onDone }: { onDone: () => void }) {
   const [hosts, setHosts] = useState<SshHost[]>([]);
   const [destination, setDestination] = useState("");
   const [title, setTitle] = useState("");
+  const [adding, run] = useAction();
 
   useEffect(() => {
-    void attempt("无法读取 ssh 配置", async () => setHosts((await hub.nodes.listSshHosts({})).hosts));
+    const abort = new AbortController();
+    hub.nodes.listSshHosts({}, { signal: abort.signal }).then(
+      (res) => setHosts(res.hosts),
+      (err) => {
+        if (!abort.signal.aborted) toast("无法读取 ssh 配置", ConnectError.from(err).rawMessage, { tone: "error" });
+      },
+    );
+    return () => abort.abort();
   }, []);
 
   const add = async () => {
-    const res = await attempt("无法添加机器", () => hub.nodes.addNode({ sshHost: destination.trim(), title: title.trim() }));
+    const res = await run("无法添加机器", (signal) =>
+      hub.nodes.addNode({ sshHost: destination.trim(), title: title.trim() }, { signal }),
+    );
     if (res) onDone();
   };
 
@@ -75,7 +88,8 @@ export function AddNodeForm({ onDone }: { onDone: () => void }) {
         <Button variant="ghost" onClick={onDone}>
           取消
         </Button>
-        <Button onClick={() => void add()} disabled={destination.trim() === ""}>
+        <Button onClick={() => void add()} disabled={adding || destination.trim() === ""}>
+          {adding && <Spinner />}
           添加
         </Button>
       </DialogFooter>

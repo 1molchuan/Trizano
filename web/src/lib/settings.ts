@@ -4,6 +4,8 @@
 
 import { useSyncExternalStore } from "react";
 
+import { isRecord, readJSON, removeItem, writeJSON } from "./safeStorage";
+
 export type EditorId = "vscode" | "cursor" | "windsurf" | "vscode-insiders" | "zed";
 
 export interface DeviceSettings {
@@ -71,8 +73,16 @@ let current: DeviceSettings | undefined;
 
 /** Tests render without a DOM; they see the defaults. */
 function load(): DeviceSettings {
-  const raw = typeof window === "undefined" ? null : window.localStorage.getItem(STORAGE_KEY);
-  return { ...DEFAULT_SETTINGS, ...(raw === null ? {} : (JSON.parse(raw) as Partial<DeviceSettings>)) };
+  return { ...DEFAULT_SETTINGS, ...readJSON(STORAGE_KEY, storedSettings) };
+}
+
+/** The stored settings this version knows, each of the type of its default. */
+export function storedSettings(raw: unknown): Partial<DeviceSettings> | undefined {
+  if (!isRecord(raw)) return undefined;
+  const kind = (v: unknown) => (v === null ? "null" : Array.isArray(v) ? "array" : typeof v);
+  return Object.fromEntries(
+    Object.entries(raw).filter(([k, v]) => Object.hasOwn(DEFAULT_SETTINGS, k) && kind(v) === kind(DEFAULT_SETTINGS[k as keyof DeviceSettings])),
+  ) as Partial<DeviceSettings>;
 }
 
 function settings(): DeviceSettings {
@@ -86,8 +96,8 @@ function same(a: unknown, b: unknown): boolean {
 function save(next: DeviceSettings) {
   current = next;
   const changed = Object.entries(next).filter(([k, v]) => !same(v, DEFAULT_SETTINGS[k as keyof DeviceSettings]));
-  if (changed.length === 0) window.localStorage.removeItem(STORAGE_KEY);
-  else window.localStorage.setItem(STORAGE_KEY, JSON.stringify(Object.fromEntries(changed)));
+  if (changed.length === 0) removeItem(STORAGE_KEY);
+  else writeJSON(STORAGE_KEY, Object.fromEntries(changed));
   for (const l of listeners) l();
 }
 

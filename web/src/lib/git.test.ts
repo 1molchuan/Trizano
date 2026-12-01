@@ -82,6 +82,19 @@ describe("watchGit", () => {
   });
 });
 
+describe("coming back to the window", () => {
+  it("fetches once though both focus and visibilitychange say so", async () => {
+    const stop = watchGit("n", "workspaces/w");
+    await flush();
+    window.dispatchEvent(new Event("focus"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(getGitStatus).toHaveBeenCalledTimes(2);
+    await flush();
+    expect(getGitStatus).toHaveBeenCalledTimes(2);
+    stop();
+  });
+});
+
 describe("switchBranch", () => {
   it("returns the node's new status, or undefined when it refused", async () => {
     switchBranchRpc.mockResolvedValueOnce({ status: status("feature") });

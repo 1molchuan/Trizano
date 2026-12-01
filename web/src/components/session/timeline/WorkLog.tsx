@@ -3,7 +3,7 @@
 
 import { timestampDate, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { ChevronRightIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { createContext, use, useEffect, useState, type ReactNode } from "react";
 
 import { formatClock } from "~/lib/format";
 import { useSetting } from "~/lib/settings";
@@ -30,9 +30,30 @@ export function WorkLine({ icon, label, trailing, wrap }: LineProps) {
 const rowClass = "group/timeline-row relative w-full min-w-0 rounded-md px-0.5 py-0.5 text-left";
 const focusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70";
 
+/**
+ * Counts the reader's jumps: a fold closed by hand after one jump opens again
+ * on the next to what it holds, though the target stayed the same.
+ */
+export const JumpContext = createContext(0);
+
+/** An open state that starts as given, and opens from outside when it holds what the reader jumps to. */
+export function useFold(forceOpen: boolean, initial = false): [open: boolean, toggle: () => void] {
+  const jump = use(JumpContext);
+  const [open, setOpen] = useState(initial || forceOpen);
+  useEffect(() => {
+    if (forceOpen) setOpen(true);
+  }, [forceOpen, jump]);
+  return [open, () => setOpen(!open)];
+}
+
 /** A work line; with details it toggles them open below itself. */
-export function LogRow({ details, chevron, ...line }: LineProps & { details?: ReactNode; chevron?: boolean }) {
-  const [open, setOpen] = useState(false);
+export function LogRow({
+  details,
+  chevron,
+  forceOpen = false,
+  ...line
+}: LineProps & { details?: ReactNode; chevron?: boolean; forceOpen?: boolean }) {
+  const [open, toggle] = useFold(forceOpen);
   if (details === undefined) {
     return (
       <div className={rowClass}>
@@ -42,7 +63,7 @@ export function LogRow({ details, chevron, ...line }: LineProps & { details?: Re
   }
   return (
     <div className={rowClass}>
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={cn("w-full cursor-pointer rounded-md text-left", focusRing)}>
+      <button type="button" aria-expanded={open} onClick={toggle} className={cn("w-full cursor-pointer rounded-md text-left", focusRing)}>
         <WorkLine
           {...line}
           trailing={

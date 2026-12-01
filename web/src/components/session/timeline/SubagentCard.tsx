@@ -46,7 +46,8 @@ import { attempt } from "~/state/toast";
 import { useTimelineCtx } from "./context";
 import { DiffStat } from "./DiffView";
 import { ToolDetail } from "./ToolDetail";
-import { Chevron, LogRow, WorkDetails } from "./WorkLog";
+import { useDisclosureHold } from "./useDisclosureHold";
+import { Chevron, LogRow, useFold, WorkDetails } from "./WorkLog";
 
 const toolIcons: Record<Category, LucideIcon> = {
   shell: TerminalIcon,
@@ -87,16 +88,13 @@ function resolveState(call: ToolCall, task?: Task): SubagentVisualState {
   }
 }
 
-export function SubagentCard({ item, call, forceOpen }: { item: Item; call: ToolCall; forceOpen?: boolean }) {
+export function SubagentCard({ item, call, forceOpen = false }: { item: Item; call: ToolCall; forceOpen?: boolean }) {
   const { nodeId, childrenByParent, tasksByToolItem, onOpenFile, resolveMediaUrl } = useTimelineCtx();
   const expandDefault = useSetting("expandWorkGroups");
-  const [open, setOpen] = useState(expandDefault || Boolean(forceOpen));
+  const [open, toggle] = useFold(forceOpen, expandDefault);
+  const hold = useDisclosureHold(toggle);
   const [showPrompt, setShowPrompt] = useState(false);
   const [stopping, setStopping] = useState(false);
-
-  useEffect(() => {
-    if (forceOpen) setOpen(true);
-  }, [forceOpen]);
 
   const children = childrenByParent.get(item.id) ?? EMPTY_ITEMS;
   const task = tasksByToolItem.get(item.id);
@@ -134,40 +132,55 @@ export function SubagentCard({ item, call, forceOpen }: { item: Item; call: Tool
             : "border-border/80 bg-card/65 hover:border-border",
       )}
     >
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        className="flex w-full cursor-pointer flex-col gap-1 rounded-xl px-3 py-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
-      >
-        <div className="flex min-w-0 items-center gap-2">
-          <StateIcon state={state} />
-          {role && (
-            <span className="shrink-0 rounded-md bg-accent/80 px-1.5 py-0.5 font-medium text-[11px] text-muted-foreground">
-              {role}
-            </span>
-          )}
-          <span className="min-w-0 flex-1 truncate font-medium text-foreground text-sm">{title}</span>
-          <span className="flex shrink-0 items-center gap-2 text-muted-foreground text-xs tabular-nums">
-            {toolUses > 0 && <span>{toolUses} 次工具</span>}
-            {tokens > 0 && <span>{formatTokens(BigInt(tokens))}</span>}
-            {elapsed && <span>{elapsed}</span>}
-            <Chevron open={open} />
-          </span>
-        </div>
-        {!open && activity && (
-          <div className="flex min-w-0 items-center gap-1.5 ps-6 text-xs">
-            <ActivityIcon kind={activity.kind} />
-            <span className={cn("min-w-0 flex-1 truncate", activity.live ? "shimmer-text" : "text-muted-foreground")}>
-              {activity.text}
+      {/* Stopping a running subagent is at hand while it stays folded; the button sits beside the toggle, not in it. */}
+      <div className="flex items-start">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={hold}
+          className="flex min-w-0 flex-1 cursor-pointer flex-col gap-1 rounded-xl px-3 py-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <StateIcon state={state} />
+            {role && (
+              <span className="shrink-0 rounded-md bg-accent/80 px-1.5 py-0.5 font-medium text-[11px] text-muted-foreground">
+                {role}
+              </span>
+            )}
+            <span className="min-w-0 flex-1 truncate font-medium text-foreground text-sm">{title}</span>
+            <span className="flex shrink-0 items-center gap-2 text-muted-foreground text-xs tabular-nums">
+              {toolUses > 0 && <span>{toolUses} 次工具</span>}
+              {tokens > 0 && <span>{formatTokens(BigInt(tokens))}</span>}
+              {elapsed && <span>{elapsed}</span>}
+              <Chevron open={open} />
             </span>
           </div>
+          {!open && activity && (
+            <div className="flex min-w-0 items-center gap-1.5 ps-6 text-xs">
+              <ActivityIcon kind={activity.kind} />
+              <span className={cn("min-w-0 flex-1 truncate", activity.live ? "shimmer-text" : "text-muted-foreground")}>
+                {activity.text}
+              </span>
+            </div>
+          )}
+        </button>
+        {running && task && (
+          <Button
+            size="xs"
+            variant="outline"
+            className="me-2 mt-2 h-6 shrink-0 gap-1 px-2 text-xs"
+            disabled={stopping}
+            onClick={() => void stop()}
+          >
+            <SquareIcon className="size-2.5 fill-current" />
+            停止
+          </Button>
         )}
-      </button>
+      </div>
 
       {open && (
         <div className="space-y-2.5 border-divider/70 border-t px-3 py-2.5">
-          {(model || background || promptText || (running && task)) && (
+          {(model || background || promptText) && (
             <div className="flex flex-wrap items-center gap-1.5 text-xs">
               {model && (
                 <span className="rounded-md border border-border/70 bg-background/70 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
@@ -187,12 +200,6 @@ export function SubagentCard({ item, call, forceOpen }: { item: Item; call: Tool
                   <FileTextIcon className="size-3" />
                   <span>{showPrompt ? "收起任务指令" : "查看任务指令"}</span>
                 </button>
-              )}
-              {running && task && (
-                <Button size="xs" variant="outline" className="ms-auto h-6 gap-1 px-2 text-xs" disabled={stopping} onClick={() => void stop()}>
-                  <SquareIcon className="size-2.5 fill-current" />
-                  停止
-                </Button>
               )}
             </div>
           )}

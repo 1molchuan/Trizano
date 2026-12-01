@@ -5,6 +5,7 @@ import {
   createRoute,
   createRouter,
   redirect,
+  useNavigate,
 } from "@tanstack/react-router";
 import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
@@ -24,11 +25,14 @@ import { UsageView } from "~/components/usage/UsageView";
 import { Toaster } from "~/components/Toaster";
 import { Button } from "~/components/ui/button";
 import { ConfirmHost } from "~/components/ui/confirm";
-import { Sidebar, SidebarInset, SidebarProvider, SidebarRail } from "~/components/ui/sidebar";
+import { HintHost } from "~/components/ui/hint";
+import { Sidebar, SidebarInset, SidebarProvider, SidebarRail, SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
+import { Spinner } from "~/components/ui/spinner";
 import { useSettingsEffects } from "~/hooks/useSettingsEffects";
-import { getDesktopState, isDesktop } from "~/lib/desktop";
-import { bootAndConnectStandalone } from "~/lib/desktopAuth";
+import { getDesktopState, isDesktop, isMacDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
+import { bootAndConnectStandalone, connectDesktopHub } from "~/lib/desktopAuth";
 import { useCommand } from "~/lib/keybindings";
+import { cn } from "~/lib/utils";
 import { checkSignIn, useAuth } from "~/state/auth";
 import { resetAppStore } from "~/state/store";
 import { runSync } from "~/state/sync";
@@ -54,7 +58,7 @@ const rootRoute = createRootRoute({
     useCommand("settings.open", () => openSettings("general"));
     useCommand("shortcuts.show", () => openSettings("keybindings"));
     return (
-      <SidebarProvider className="h-dvh! min-h-0!" defaultOpen>
+      <SidebarProvider className="min-h-0! flex-1" defaultOpen>
         <Sidebar
           side="left"
           collapsible="offcanvas"
@@ -143,8 +147,37 @@ const settingsSectionRoute = createRoute({
   },
 });
 
+/** A path no route takes, e.g. an old link; the sidebar stays, with a way home. */
+function NotFound() {
+  const navigate = useNavigate();
+  const { isMobile, open } = useSidebar();
+  const sidebarAway = isMobile || !open;
+  const titleBar = isMacDesktop();
+  return (
+    <div className="flex min-h-0 flex-1 flex-col bg-background">
+      <header
+        data-tauri-drag-region={titleBar ? "" : undefined}
+        onMouseDown={titleBar ? onDesktopDragMouseDown : undefined}
+        className={cn(
+          "glass-header hairline-b flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-divider border-b px-3",
+          titleBar && sidebarAway && "ps-[78px]",
+        )}
+      >
+        {sidebarAway && <SidebarTrigger className="size-7 text-muted-foreground hover:text-foreground" />}
+      </header>
+      <main className="flex flex-1 flex-col items-center justify-center gap-3 p-4 text-sm">
+        <p className="text-muted-foreground">没有这个页面</p>
+        <Button variant="outline" onClick={() => void navigate({ to: "/" })}>
+          返回首页
+        </Button>
+      </main>
+    </div>
+  );
+}
+
 const router = createRouter({
   routeTree: rootRoute.addChildren([indexRoute, sessionRoute, terminalRoute, usageRoute, settingsRoute, settingsSectionRoute]),
+  defaultNotFoundComponent: NotFound,
 });
 
 declare module "@tanstack/react-router" {
@@ -157,6 +190,7 @@ declare module "@tanstack/react-router" {
 function AuthGate() {
   const me = useAuth((s) => s.me);
   const error = useAuth((s) => s.error);
+  const connection = useAuth((s) => s.connection);
   const signedIn = me?.name;
   useSettingsEffects();
   useEffect(() => {
@@ -172,21 +206,22 @@ function AuthGate() {
           useAuth.setState({ me: null, error: undefined });
           return;
         }
-        if (st.mode === "standalone") {
-          const { device } = await bootAndConnectStandalone({
-            port: st.standalone.port,
-            listenAll: st.standalone.listenAll,
-            deviceTitle: st.deviceTitle,
-          });
-          useAuth.setState({ me: device, error: undefined });
-          return;
-        }
-        await checkSignIn();
+        // A remote hub whose token expired takes the DeviceKey of its pairing, as the local endpoint does.
+        const signIn =
+          st.mode === "standalone"
+            ? await bootAndConnectStandalone({
+                port: st.standalone.port,
+                listenAll: st.standalone.listenAll,
+                deviceTitle: st.deviceTitle,
+              })
+            : await connectDesktopHub(st);
+        useAuth.setState({ me: signIn?.device ?? null, error: undefined });
       } catch (err) {
         useAuth.setState({ me: undefined, error: err instanceof Error ? err.message : String(err) });
       }
     })();
   }, []);
+  // A new connection (the desktop moved hubs) starts the sync over even for the same device.
   useEffect(() => {
     if (!signedIn) return;
     const abort = new AbortController();
@@ -195,28 +230,51 @@ function AuthGate() {
       abort.abort();
       resetAppStore();
     };
-  }, [signedIn]);
+  }, [signedIn, connection]);
 
   if (me === undefined) {
     if (error && isDesktop()) {
       return <SignIn connectionError={error} />;
     }
     return error ? (
-      <main className="flex min-h-dvh flex-col items-center justify-center gap-3 p-4 text-sm">
+      <main className="flex flex-1 flex-col items-center justify-center gap-3 p-4 text-sm">
         <p>无法连接 hub：{error}</p>
         <Button variant="outline" onClick={() => void checkSignIn()}>
           重试
         </Button>
       </main>
-    ) : null;
+    ) : (
+      <Connecting />
+    );
   }
   return me ? <RouterProvider router={router} /> : <SignIn />;
 }
 
+/** What shows while the hub has not yet said who this device is. */
+function Connecting() {
+  return (
+    <main className="relative flex flex-1 flex-col items-center justify-center gap-3 bg-background p-4">
+      {isMacDesktop() && (
+        <div data-tauri-drag-region onMouseDown={onDesktopDragMouseDown} className="fixed inset-x-0 top-0 h-10" />
+      )}
+      <div className="flex items-center gap-2">
+        <img src="/favicon.svg" alt="" className="size-7" />
+        <span className="font-semibold text-base tracking-tight">Trizano</span>
+      </div>
+      <p className="flex items-center gap-2 text-muted-foreground text-xs">
+        <Spinner className="size-3.5" />
+        正在连接…
+      </p>
+    </main>
+  );
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <AuthGate />
-    <Toaster />
-    <ConfirmHost />
+    <HintHost>
+      <AuthGate />
+      <Toaster />
+      <ConfirmHost />
+    </HintHost>
   </StrictMode>,
 );

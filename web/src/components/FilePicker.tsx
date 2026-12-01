@@ -8,17 +8,18 @@ import { SearchIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import type { Session } from "@molchuan/proto/node/v1/session";
+import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
 import { absolutePath, baseName, charPositions, dirName } from "~/components/panes/files/files";
 import { fileIcon } from "~/lib/fileIcon";
-import { useCommand } from "~/lib/keybindings";
+import { keysOf, matches, useCommand } from "~/lib/keybindings";
 import { openIn } from "~/lib/openIn";
 import { isMac } from "~/lib/platform";
 import { getSetting } from "~/lib/settings";
 import { isComposing } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { panes, useFiles, wsKey } from "~/state/panes";
-import { timelineKey, useAppStore } from "~/state/store";
+import { timelineKey, useAppStore, type NodeData } from "~/state/store";
 import { attempt, toast } from "~/state/toast";
 
 const DEBOUNCE_MS = 80;
@@ -31,21 +32,32 @@ interface Hit {
 }
 
 export function FilePicker() {
-  const [open, setOpen] = useState(false);
   const params = useParams({ strict: false });
   const nodeId = params.node;
   const session = useAppStore((s) => (nodeId && params.session ? s.nodes[nodeId]?.sessions[`sessions/${params.session}`] : undefined));
-  useCommand("file.picker", () => (session ? setOpen((o) => !o) : toast("先打开一个会话")));
+  const here = session && `${nodeId}/${session.name}`;
+  // Open for the session it was opened in: leaving that session closes it, also for coming back.
+  const [openFor, setOpenFor] = useState<string>();
+  if (openFor !== undefined && openFor !== here) setOpenFor(undefined);
+  const open = openFor !== undefined && openFor === here;
+  const toggle = () => setOpenFor(open ? undefined : here);
+  useCommand("file.picker", () => (here ? toggle() : toast("先打开一个会话")));
 
   return (
-    <DialogPrimitive.Root open={open && session !== undefined} onOpenChange={setOpen}>
+    <DialogPrimitive.Root open={open} onOpenChange={(o) => setOpenFor(o ? here : undefined)}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-black/16 transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0 dark:bg-black/32" />
         <DialogPrimitive.Popup
           aria-label="跳转到文件"
-          className="fixed top-[14vh] left-1/2 z-50 flex w-[min(560px,92vw)] -translate-x-1/2 flex-col overflow-hidden rounded-2xl bg-popover text-popover-foreground shadow-panel outline-none transition-[opacity,scale] duration-150 data-ending-style:scale-98 data-ending-style:opacity-0 data-starting-style:scale-98 data-starting-style:opacity-0"
+          // The page's shortcuts are off under a dialog, so its own one closes it here.
+          onKeyDown={(e) => {
+            if (!matches(e.nativeEvent, keysOf("file.picker"))) return;
+            e.preventDefault();
+            setOpenFor(undefined);
+          }}
+          className="fixed top-[14dvh] left-1/2 z-50 flex w-[min(560px,92vw)] -translate-x-1/2 flex-col overflow-hidden rounded-2xl bg-popover text-popover-foreground shadow-panel outline-none transition-[opacity,scale] duration-150 data-ending-style:scale-98 data-ending-style:opacity-0 data-starting-style:scale-98 data-starting-style:opacity-0"
         >
-          {nodeId && session && <Picker nodeId={nodeId} session={session} onDone={() => setOpen(false)} />}
+          {nodeId && session && <Picker nodeId={nodeId} session={session} onDone={() => setOpenFor(undefined)} />}
         </DialogPrimitive.Popup>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
@@ -54,7 +66,24 @@ export function FilePicker() {
 
 function Picker({ nodeId, session, onDone }: { nodeId: string; session: Session; onDone: () => void }) {
   const node = useAppStore((s) => s.nodes[nodeId]!);
-  const workspace = node.workspaces[session.workspace]!;
+  const workspace = node.workspaces[session.workspace];
+  if (!workspace) return <p className="py-8 text-center text-muted-foreground text-sm">这个会话的工作区已不存在，没有文件可找</p>;
+  return <Search nodeId={nodeId} session={session} node={node} workspace={workspace} onDone={onDone} />;
+}
+
+function Search({
+  nodeId,
+  session,
+  node,
+  workspace,
+  onDone,
+}: {
+  nodeId: string;
+  session: Session;
+  node: NodeData;
+  workspace: Workspace;
+  onDone: () => void;
+}) {
   const key = wsKey(nodeId, session.workspace);
   const tabs = useFiles(key).tabs;
   const [query, setQuery] = useState("");
@@ -101,6 +130,8 @@ function Picker({ nodeId, session, onDone }: { nodeId: string; session: Session;
           onChange={(e) => {
             setQuery(e.target.value);
             setActive(0);
+            // Typing again after clearing shows no stale matches while the next search runs.
+            if (e.target.value.trim() === "") setFound([]);
           }}
           onKeyDown={(e) => {
             if (isComposing(e.nativeEvent) || hits.length === 0) return;
@@ -121,7 +152,7 @@ function Picker({ nodeId, session, onDone }: { nodeId: string; session: Session;
           className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground"
         />
       </label>
-      <div ref={list} id="file-picker-list" role="listbox" className="pane-scroll max-h-[50vh] overflow-y-auto p-1.5">
+      <div ref={list} id="file-picker-list" role="listbox" className="pane-scroll max-h-[50dvh] overflow-y-auto p-1.5">
         {hits.length === 0 && (
           <p className="py-8 text-center text-muted-foreground text-sm">{q === "" ? "输入文件名查找" : "没有匹配的文件"}</p>
         )}

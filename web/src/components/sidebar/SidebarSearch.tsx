@@ -2,7 +2,9 @@ import { ActivityIcon, CircleDotIcon, SearchIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Hint } from "~/components/ui/hint";
-import { cn } from "~/lib/utils";
+import { useSidebar } from "~/components/ui/sidebar";
+import { modalOpen } from "~/lib/keybindings";
+import { cn, isComposing } from "~/lib/utils";
 
 import { sidebarView, useSidebarView } from "./view";
 
@@ -22,9 +24,14 @@ export function SidebarSearch({
   hasTree?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const root = useRef<HTMLDivElement>(null);
   const [searchOpen, setSearchOpen] = useState(value !== "");
   const activityOnly = useSidebarView((s) => s.activityOnly);
   const treeStyle = useSidebarView((s) => s.treeStyle);
+  const { state, isMobile } = useSidebar();
+  // Collapsed on a desktop, the sidebar is still mounted, out of view.
+  const collapsed = useRef(false);
+  collapsed.current = !isMobile && state === "collapsed";
 
   const openAndFocus = () => {
     setSearchOpen(true);
@@ -33,7 +40,8 @@ export function SidebarSearch({
 
   useEffect(() => {
     const focus = (e: KeyboardEvent) => {
-      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
+      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || isComposing(e) || typing(e.target)) return;
+      if (collapsed.current || modalOpen(root.current)) return;
       e.preventDefault();
       openAndFocus();
     };
@@ -44,7 +52,7 @@ export function SidebarSearch({
   const showingInput = searchOpen || value !== "";
 
   return (
-    <div className="mx-2 mt-2 mb-1 flex shrink-0 flex-col gap-1.5">
+    <div ref={root} className="mx-2 mt-2 mb-1 flex shrink-0 flex-col gap-1.5">
       <div className="flex h-7 items-center gap-1 px-(--sidebar-row-content-inset)">
         <span className="font-medium text-xs text-sidebar-muted-foreground">
           {activityOnly ? "活跃与待处理" : "会话"}
@@ -113,7 +121,9 @@ export function SidebarSearch({
             value={value}
             onChange={(e) => onChange(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key !== "Escape") return;
+              if (e.key !== "Escape" || isComposing(e.nativeEvent)) return;
+              // Clears the search only; on a phone the sidebar's sheet would close on it too.
+              e.stopPropagation();
               onChange("");
               setSearchOpen(false);
               e.currentTarget.blur();

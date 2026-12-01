@@ -1,6 +1,6 @@
 // Git patches as files, hunks and lines, for the diff pane and the timeline.
 
-import { FileChangeKind, type FileChange, type Item } from "@molchuan/proto/node/v1/item";
+import { FileChangeKind, ToolStatus, type FileChange, type Item } from "@molchuan/proto/node/v1/item";
 
 import { changesOf } from "~/lib/workLog";
 
@@ -9,6 +9,8 @@ export interface DiffLine {
   old?: number;
   new?: number;
   text: string;
+  /** The patch marked the line "\ No newline at end of file". */
+  noNewline?: true;
 }
 export interface DiffHunk {
   header: string;
@@ -57,7 +59,11 @@ export function parsePatch(patch: string): DiffFile[] {
     // "\ No newline at end of file" belongs to the line before it, which may be the hunk's last.
     if (hunk && (inHunk(line) || line.startsWith("\\"))) {
       hunk.raw += `${line}\n`;
-      if (line.startsWith("\\")) continue;
+      if (line.startsWith("\\")) {
+        const last = hunk.lines.at(-1);
+        if (last) last.noNewline = true;
+        continue;
+      }
       const width = combined ? 2 : 1;
       const signs = line.slice(0, width);
       const text = line.slice(width);
@@ -87,9 +93,13 @@ export function parsePatch(patch: string): DiffFile[] {
     } else if (!file) {
       continue;
     } else if (line.startsWith("@@")) {
-      const spans = /^@+ (.*?) @+/.exec(line)![1]!.split(" ");
-      const from = range(spans.find((s) => s.startsWith("-"))!);
-      const to = range(spans.findLast((s) => s.startsWith("+"))!);
+      // A header without both spans opens no hunk: its lines are not counted off it.
+      const spans = hunkSpans(line);
+      if (!spans) {
+        hunk = undefined;
+        continue;
+      }
+      const [from, to] = spans;
       [oldLine, oldLeft, newLine, newLeft] = [from.start, from.count, to.start, to.count];
       hunk = { header: line, lines: [], raw: `${line}\n` };
       file.hunks.push(hunk);
@@ -121,10 +131,20 @@ export function patchSections(patch: string): string[] {
   return patch.split(/^(?=diff --(?:git|cc|combined) )/m).filter(Boolean);
 }
 
+type Span = { start: number; count: number };
+
+/** "@@ -12,3 +12,4 @@ f()" → its old and new spans; undefined when either is missing or not numbers. */
+function hunkSpans(header: string): [Span, Span] | undefined {
+  const spans = /^@+ (.*?) @+/.exec(header)?.[1]?.split(" ") ?? [];
+  const from = range(spans.find((s) => s.startsWith("-")));
+  const to = range(spans.findLast((s) => s.startsWith("+")));
+  return from && to ? [from, to] : undefined;
+}
+
 /** "-12,3" → line 12, 3 lines; a missing count means one line. */
-function range(span: string): { start: number; count: number } {
-  const [start, count] = span.slice(1).split(",");
-  return { start: Number(start), count: count === undefined ? 1 : Number(count) };
+function range(span: string | undefined): Span | undefined {
+  const m = span && /^[-+](\d+)(?:,(\d+))?$/.exec(span);
+  return m ? { start: Number(m[1]), count: m[2] === undefined ? 1 : Number(m[2]) } : undefined;
 }
 
 /** "a/x b/x": both halves name the same path unless renamed, and then "rename to" names it. */
@@ -184,6 +204,7 @@ export function splitRows(h: DiffHunk): { left?: DiffLine; right?: DiffLine }[] 
 }
 
 const SIGN = { add: "+", del: "-", ctx: " " } as const;
+const NO_NEWLINE = "\n\\ No newline at end of file";
 
 /**
  * One hunk of a file as a patch for `git apply --cached` (or `-R`): the file's
@@ -201,7 +222,8 @@ export function hunkPatch(file: DiffFile, hunk: DiffHunk): string {
 export function sessionPatch(items: Item[]): string {
   const byPath = new Map<string, { kinds: FileChangeKind[]; hunks: DiffHunk[] }>();
   for (const it of items) {
-    if (it.body.case !== "tool") continue;
+    // A failed or canceled edit changed nothing.
+    if (it.body.case !== "tool" || it.body.value.status === ToolStatus.FAILED || it.body.value.status === ToolStatus.CANCELED) continue;
     for (const c of changesOf(it.body.value)) {
       const entry = byPath.get(c.path) ?? { kinds: [], hunks: [] };
       entry.kinds.push(c.kind);
@@ -213,18 +235,35 @@ export function sessionPatch(items: Item[]): string {
     .map(([path, { kinds, hunks }]) => {
       const from = kinds[0] === FileChangeKind.ADD ? "/dev/null" : `a/${path}`;
       const to = kinds.at(-1) === FileChangeKind.DELETE ? "/dev/null" : `b/${path}`;
-      const body = hunks.map((h) => [h.header, ...h.lines.map((l) => SIGN[l.kind] + l.text)].join("\n")).join("\n");
+      const body = hunks
+        .map((h) => [h.header, ...h.lines.map((l) => SIGN[l.kind] + l.text + (l.noNewline ? NO_NEWLINE : ""))].join("\n"))
+        .join("\n");
       return `diff --git a/${path} b/${path}\n--- ${from}\n+++ ${to}\n${body}\n`;
     })
     .join("");
 }
 
-/** A FileChange as a bare section. Some agents give hunks without file headers, and an added file's content instead of a diff. */
-function patchOf(c: FileChange): string {
+/**
+ * A FileChange as a bare section. Some agents give hunks without file headers,
+ * and an added file's content instead of a diff. Only how it starts tells
+ * them apart: the content of a file may hold lines that read like headers.
+ */
+export function patchOf(c: FileChange): string {
   const diff = c.unifiedDiff;
   if (diff === "") return "";
-  if (/^(---|diff) /m.test(diff)) return diff;
-  if (/^@@/m.test(diff)) return `--- a/${c.path}\n+++ b/${c.path}\n${diff}`;
+  if (/^(---|diff) /.test(diff)) return diff;
+  if (diff.startsWith("@@ ")) return `--- a/${c.path}\n+++ b/${c.path}\n${diff}`;
   const lines = diff.replace(/\n$/, "").split("\n");
   return `--- /dev/null\n+++ b/${c.path}\n@@ -0,0 +1,${lines.length} @@\n${lines.map((l) => `+${l}`).join("\n")}\n`;
+}
+
+/** The annotation a line of the diff pane adds names it "diff:<path as shown>:<line>". */
+export function diffAnnotationId(path: string, line: number): string {
+  return `diff:${path}:${line}`;
+}
+
+/** The path and line a diff pane annotation names; undefined for one of the timeline. */
+export function diffAnnotationLine(id: string): { path: string; line: number } | undefined {
+  const m = /^diff:(.+):(\d+)$/.exec(id);
+  return m ? { path: m[1]!, line: Number(m[2]) } : undefined;
 }

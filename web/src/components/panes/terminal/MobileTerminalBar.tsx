@@ -16,10 +16,14 @@ const KEYS: { label: string; seq: string; aria: string }[] = [
   { label: "→", seq: "\x1b[C", aria: "右" },
 ];
 
+/** The keys keep the keyboard where it is: a tap on one would otherwise take the focus and drop the soft keyboard. */
+const keepFocus = (e: React.PointerEvent) => e.preventDefault();
+
 /**
  * Mobile terminal input bar decoupled from xterm.js IME quirks:
  * provides a sticky Ctrl toggle, common control/arrow keys, and a native
- * textarea with an Enter-sends-newline toggle.
+ * textarea with an Enter-sends-newline toggle. It shows on touch screens and
+ * narrow windows, tablets included.
  */
 export function MobileTerminalBar({ api }: { api: XtermApi | undefined }) {
   const [text, setText] = useState("");
@@ -28,16 +32,16 @@ export function MobileTerminalBar({ api }: { api: XtermApi | undefined }) {
 
   if (!api) return null;
 
+  // Ctrl holds for one send, whatever it is, so it cannot stay on unnoticed.
   const sendPayload = (raw: string, withCR: boolean) => {
-    if (ctrl && raw.length === 1) {
-      const code = raw.toUpperCase().charCodeAt(0);
-      if (code >= 64 && code <= 95) {
-        api.send(String.fromCharCode(code - 64));
-        setCtrl(false);
-        return;
-      }
-    }
-    api.send(withCR ? `${raw}\r` : raw);
+    setCtrl(false);
+    const code = raw.length === 1 ? raw.toUpperCase().charCodeAt(0) : 0;
+    if (ctrl && code >= 64 && code <= 95) api.send(String.fromCharCode(code - 64));
+    else api.send(withCR ? `${raw}\r` : raw);
+  };
+  const sendKey = (seq: string) => {
+    setCtrl(false);
+    api.send(seq);
   };
 
   const submit = () => {
@@ -47,11 +51,12 @@ export function MobileTerminalBar({ api }: { api: XtermApi | undefined }) {
   };
 
   return (
-    <div className="glass-surface hairline-t flex shrink-0 flex-col gap-1.5 border-divider border-t px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:hidden">
+    <div className="glass-surface hairline-t flex shrink-0 flex-col gap-1.5 border-divider border-t px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:pointer-fine:hidden">
       <div className="flex items-center gap-1 overflow-x-auto pb-0.5 [scrollbar-width:none]">
         <button
           type="button"
           aria-pressed={ctrl}
+          onPointerDown={keepFocus}
           onClick={() => setCtrl((v) => !v)}
           className={cn(
             "h-9 shrink-0 cursor-pointer rounded-md border px-2.5 font-mono text-xs transition-colors",
@@ -65,7 +70,8 @@ export function MobileTerminalBar({ api }: { api: XtermApi | undefined }) {
             key={k.label}
             type="button"
             aria-label={k.aria}
-            onClick={() => api.send(k.seq)}
+            onPointerDown={keepFocus}
+            onClick={() => sendKey(k.seq)}
             className="h-9 min-w-9 shrink-0 cursor-pointer rounded-md border border-border bg-card px-2 font-mono text-foreground text-xs active:bg-accent"
           >
             {k.label}
@@ -91,6 +97,7 @@ export function MobileTerminalBar({ api }: { api: XtermApi | undefined }) {
           type="button"
           title={appendEnter ? "发送时自动附带回车" : "仅发送文本（不附带回车）"}
           aria-pressed={appendEnter}
+          onPointerDown={keepFocus}
           onClick={() => setAppendEnter((v) => !v)}
           className={cn(
             "flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border text-xs",
@@ -102,6 +109,7 @@ export function MobileTerminalBar({ api }: { api: XtermApi | undefined }) {
         <button
           type="button"
           aria-label="发送到终端"
+          onPointerDown={keepFocus}
           onClick={submit}
           className="flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-message-action text-message-action-foreground active:opacity-90"
         >

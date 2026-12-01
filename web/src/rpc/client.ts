@@ -17,15 +17,34 @@ import { WorkspaceService } from "@molchuan/proto/node/v1/workspace";
 
 import { useAuth } from "~/state/auth";
 
-/** Any call the hub refuses for want of a sign-in signs the client out. */
-const signOutWhenRefused: Interceptor = (next) => async (req) => {
+/**
+ * Any call the hub refuses for want of a sign-in signs the client out. A
+ * stream is refused in its body, after its response came: its messages are
+ * watched for the error that ends them, as the Watch stream is after a
+ * revoke.
+ */
+export const signOutWhenRefused: Interceptor = (next) => async (req) => {
   try {
-    return await next(req);
+    const res = await next(req);
+    return res.stream ? { ...res, message: signOutOnRefusal(res.message) } : res;
   } catch (err) {
-    if (ConnectError.from(err).code === Code.Unauthenticated) useAuth.setState({ me: null });
+    signOutIfRefused(err);
     throw err;
   }
 };
+
+async function* signOutOnRefusal<T>(messages: AsyncIterable<T>): AsyncIterable<T> {
+  try {
+    yield* messages;
+  } catch (err) {
+    signOutIfRefused(err);
+    throw err;
+  }
+}
+
+function signOutIfRefused(err: unknown) {
+  if (ConnectError.from(err).code === Code.Unauthenticated) useAuth.setState({ me: null });
+}
 
 function transport(baseUrl: string) {
   return createConnectTransport({ baseUrl, interceptors: [signOutWhenRefused] });

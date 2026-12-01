@@ -1,13 +1,17 @@
-import { ExternalLinkIcon, LaptopIcon, Link2Icon, Settings2Icon } from "lucide-react";
+import { ArchiveIcon, ExternalLinkIcon, LaptopIcon, Link2Icon, Settings2Icon } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { undoArchive } from "~/components/session/SessionActions";
 import { useOpenSettings } from "~/components/settings/navigation";
 import { Hint } from "~/components/ui/hint";
 import { Kbd } from "~/components/ui/kbd";
-import { SidebarFooter as SidebarFooterSlot } from "~/components/ui/sidebar";
+import { SidebarFooter as SidebarFooterSlot, useSidebar } from "~/components/ui/sidebar";
 import { desktopOpenExternal, getDesktopState, isDesktop, type DesktopState } from "~/lib/desktop";
-import { cn } from "~/lib/utils";
+import { isMac } from "~/lib/platform";
+import { cn, isComposing } from "~/lib/utils";
 import { useAppStore } from "~/state/store";
+
+import { archiveUndo, useArchiveUndo } from "./archiveUndo";
 
 const STREAM = {
   live: { label: "已连接", dot: "bg-success" },
@@ -77,7 +81,8 @@ export function SidebarFooter() {
           )}
         </div>
       )}
-      <div className="flex items-center gap-1">
+      <div className="relative flex items-center gap-1">
+        <UndoBar />
         <Hint
           label={
             <span className="flex items-center gap-2">
@@ -107,4 +112,58 @@ export function SidebarFooter() {
       </div>
     </SidebarFooterSlot>
   );
+}
+
+/**
+ * The undo of the archive made last, laid over the settings row so nothing
+ * above it moves; it registers as on screen while the sidebar shows.
+ */
+function UndoBar() {
+  const pending = useArchiveUndo((s) => s.pending);
+  const { open, isMobile } = useSidebar();
+  // A phone mounts the sidebar only while its sheet shows.
+  const onScreen = isMobile || open;
+  useEffect(() => (onScreen ? archiveUndo.show() : undefined), [onScreen]);
+  if (!pending) return null;
+  return (
+    <div
+      role="status"
+      className="absolute inset-0 z-10 flex items-center gap-2 rounded-lg bg-sidebar-accent ps-(--sidebar-row-content-inset) pe-1 text-[13px] text-sidebar-foreground"
+    >
+      <ArchiveIcon className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
+      <span className="min-w-0 flex-1 truncate">已归档“{pending.session.title}”</span>
+      <Hint
+        label={
+          <span className="flex items-center gap-2">
+            撤销归档 <Kbd keys="mod+z" />
+          </span>
+        }
+      >
+        <button
+          type="button"
+          onClick={undoArchive}
+          className="h-6 shrink-0 cursor-pointer rounded-md px-2 font-medium text-primary text-xs outline-none hover:bg-sidebar focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          撤销
+        </button>
+      </Hint>
+    </div>
+  );
+}
+
+/** Mod+Z undoes the archive on offer, unless the keys are a field's own undo or a terminal's. */
+export function useArchiveUndoShortcut() {
+  const pending = useArchiveUndo((s) => s.pending !== null);
+  useEffect(() => {
+    if (!pending) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "z" || !(isMac ? e.metaKey : e.ctrlKey) || e.shiftKey || e.altKey || isComposing(e)) return;
+      const target = e.target as HTMLElement;
+      if (target.isContentEditable || target.closest("input, textarea, select, [data-terminal]")) return;
+      e.preventDefault();
+      undoArchive();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pending]);
 }

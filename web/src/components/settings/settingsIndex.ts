@@ -89,7 +89,7 @@ export function sectionOf(id: string): SettingsSectionInfo | undefined {
 }
 
 export interface SettingsEntry {
-  /** The row's DOM id; a page's own id for pages whose rows are per machine. */
+  /** The row's DOM id; a page's own id, which the page carries, for pages without fixed rows. */
   id: string;
   title: string;
   section: SettingsSectionId;

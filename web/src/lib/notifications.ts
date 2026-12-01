@@ -9,10 +9,46 @@ import type { DeviceSettings } from "~/lib/settings";
 
 export type NoticeKind = "input" | "completed" | "failed";
 
-/** The notice a session's change from prev to next is worth; archived sessions say nothing. */
+/** Whether a session was delegated by a parent agent rather than started directly by the user. */
+export function isDelegatedSession(session: Session): boolean {
+  return Boolean(session.parent?.session);
+}
+
+/** Whether a delegated session has a live, non-archived, non-failed parent session managing it. */
+export function hasActiveParent(
+  nodeId: string,
+  session: Session,
+  nodes: Record<string, { sessions: Record<string, Session> }>,
+): boolean {
+  if (!isDelegatedSession(session)) return false;
+  const parentNodeId = session.parent!.nodeId || nodeId;
+  const parent = nodes[parentNodeId]?.sessions[session.parent!.session];
+  return Boolean(parent && !parent.archiveTime && parent.state !== SessionState.FAILED);
+}
+
+/**
+ * Counts sessions waiting for the user's own decision, excluding archived
+ * sessions and delegated children whose parent session is still active.
+ */
+export function countWaitingSessions(nodes: Record<string, { sessions: Record<string, Session> }>): number {
+  let n = 0;
+  for (const [nodeId, data] of Object.entries(nodes)) {
+    for (const session of Object.values(data.sessions)) {
+      if (session.attention && !session.archiveTime && !hasActiveParent(nodeId, session, nodes)) {
+        n += 1;
+      }
+    }
+  }
+  return n;
+}
+
+/**
+ * The notice a session's change from prev to next is worth; archived sessions
+ * say nothing, and delegated children waiting for parent approval stay quiet.
+ */
 export function noticeOf(prev: Session | undefined, next: Session): NoticeKind | null {
   if (!prev || next.archiveTime) return null;
-  if (next.attention && !prev.attention) return "input";
+  if (next.attention && !prev.attention && !isDelegatedSession(next)) return "input";
   if (next.state === SessionState.FAILED && prev.state !== SessionState.FAILED) return "failed";
   if (prev.state === SessionState.RUNNING && next.state === SessionState.IDLE) return "completed";
   return null;
@@ -82,26 +118,45 @@ export function deliveryOf(_kind: NoticeKind, s: DeliveryContext): { system: boo
   };
 }
 
-/** Sessions this tab interrupted, by timelineKey: their turn ending is no news. */
-const interrupted = new Set<string>();
+/** How long a stop here explains the turn ending: a stop the session never answered says nothing of later turns. */
+export const INTERRUPT_TTL_MS = 15_000;
 
-/** The person stopped the session's turn here; its going idle notifies nothing. */
+/** When this tab interrupted each session, by timelineKey: their turn ending is no news. */
+const interrupted = new Map<string, number>();
+
+/** The person stopped the session's turn here; its going idle soon after notifies nothing. */
 export function markInterrupted(key: string) {
-  interrupted.add(key);
+  const now = Date.now();
+  for (const [k, at] of interrupted) if (now - at >= INTERRUPT_TTL_MS) interrupted.delete(k);
+  interrupted.set(key, now);
 }
 
-/** Whether the session's turn ended because this tab stopped it; asks once per stop. */
+/** Whether the session's turn ended because this tab stopped it lately; asks once per stop. */
 export function takeInterrupted(key: string): boolean {
-  return interrupted.delete(key);
+  const at = interrupted.get(key);
+  interrupted.delete(key);
+  return at !== undefined && Date.now() - at < INTERRUPT_TTL_MS;
+}
+
+/** Forgets the stops of a device signed out. */
+export function resetInterrupted() {
+  interrupted.clear();
 }
 
 let audio: AudioContext | undefined;
 
+/** The page's audio context, made again once closed. */
+function audioContext(): AudioContext | undefined {
+  if (typeof AudioContext === "undefined") return undefined;
+  if (!audio || audio.state === "closed") audio = new AudioContext();
+  return audio;
+}
+
 /** Called from a gesture (or on desktop mount): browsers let a page play sound only after one. */
 export function unlockSound() {
-  if (typeof AudioContext === "undefined") return;
-  audio ??= new AudioContext();
-  void audio.resume().catch(() => {});
+  void audioContext()
+    ?.resume()
+    .catch(() => {});
 }
 
 // Finished work rises 880 → 1320 Hz; a question or a failure knocks twice at 660 Hz.
@@ -124,19 +179,17 @@ function scheduleTone(ctx: AudioContext, kind: NoticeKind) {
 }
 
 export function playSound(kind: NoticeKind) {
-  if (typeof AudioContext === "undefined") return;
-  audio ??= new AudioContext();
-  const ctx = audio;
+  const ctx = audioContext();
+  if (!ctx) return;
   if (ctx.state === "running") {
     scheduleTone(ctx, kind);
     return;
   }
-  if (ctx.state === "suspended") {
-    void ctx
-      .resume()
-      .then(() => {
-        if (ctx.state === "running") scheduleTone(ctx, kind);
-      })
-      .catch(() => {});
-  }
+  // Suspended until a gesture, or interrupted (Safari after sleep or a call): ask it to go on.
+  void ctx
+    .resume()
+    .then(() => {
+      if (ctx.state === "running") scheduleTone(ctx, kind);
+    })
+    .catch(() => {});
 }
