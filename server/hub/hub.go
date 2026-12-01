@@ -33,10 +33,10 @@ import (
 )
 
 const (
-	// The events kept for clients that reconnect: an hour, so a browser or
-	// phone that slept that long resumes instead of reloading every timeline
-	// it shows.
-	eventMaxBytes     = 32 << 20
+	// The events kept for clients that reconnect: an hour's, so a browser or
+	// phone that slept that long resumes instead of reloading, but no more
+	// than a client takes sooner than it reloads the few timelines it shows.
+	eventMaxBytes     = 4 << 20
 	eventMaxAge       = time.Hour
 	heartbeatInterval = 15 * time.Second
 	localNodeID       = "local"

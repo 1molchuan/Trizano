@@ -155,7 +155,7 @@ Mac mini 上的 hub 仍由 launchd 托管，不依赖桌面端。细节见 §4.6
 
 | 模块 | 职责 |
 |---|---|
-| `hub`（`hub.go`） | 组装各服务；把 `/nodes/{node}/` 反向代理到节点；汇总各节点的事件流，分配全局 `seq`，回放缓冲用 `internal/eventlog`（字节数加时间窗上限：hub 32 MiB、1 小时，节点 16 MiB、10 分钟）。客户端 `Watch(since)` 接不上时，第一条 `hello` 的 `resumed` 为 false，客户端据此重拉（即下文的 resync） |
+| `hub`（`hub.go`） | 组装各服务；把 `/nodes/{node}/` 反向代理到节点；汇总各节点的事件流，分配全局 `seq`，回放缓冲用 `internal/eventlog`（字节数加时间窗上限：hub 4 MiB、1 小时，节点 16 MiB、10 分钟；hub 的字节上限取得小，是因为积压再多时客户端重拉它正在显示的几个时间线比回放更省）。客户端 `Watch(since)` 接不上时，第一条 `hello` 的 `resumed` 为 false，客户端据此重拉（即下文的 resync） |
 | `hub/auth` | 身份密钥，hello 签名，配对，passkey（`go-webauthn/webauthn`），设备密钥登录，token 签发与吊销 |
 | `hub/nodes` | 节点注册表（来源是 `~/.ssh/config` 加手动添加）与连接监督；`Dialer`（本机 unix socket、ssh）；SSH 安装、构建替换与旧构建回收；终端 WebSocket 桥；控制桥（§5.5） |
 | `hub/sshx` | 用系统 OpenSSH 执行命令，ControlMaster 复用连接，ControlPath 放在 `<data>/ssh` |
@@ -378,7 +378,7 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 - **node**：每个会话由 actor 产生事件，带会话内 `rev`，流式文本按 50 ms 合批（见 D4）。node 级别还有一个 `node_seq`，配一个本地回放窗口。
 - **hub**：
   - 每个 node 连接上一个 `Watch(since=node_seq)`，收到的事件再分配全局 `seq`，放进回放缓冲。
-  - 客户端调用 `Watch(since=seq)`；能续上就回放，续不上时第一条 `hello` 的 `resumed` 为 false（即 resync），客户端重拉视图。回放窗口有 1 小时，浏览器或手机休眠这么久回来仍能续上，不必重拉可能很大的时间线。没有事件时 hub 定期发 `heartbeat`，客户端据此判断连接是否已死。
+  - 客户端调用 `Watch(since=seq)`；能续上就回放，续不上时第一条 `hello` 的 `resumed` 为 false（即 resync），客户端重拉视图。回放窗口有 1 小时、4 MiB，浏览器或手机休眠这么久回来，只要期间的事件不超过这个量就能续上；超过了就重拉，重拉只取正在显示的时间线的最后几轮。没有事件时 hub 定期发 `heartbeat`，客户端据此判断连接是否已死。
   - `seq` 起点取进程启动时的微秒时间戳（ccd 的做法，hub 和 node 都这样），所以重启后不会被误判为小断档。
 - **任意端操作，全端同步**：消息发送、排队消息、权限应答都以 node 上的状态为准，经事件流广播。一个设备上的批准会让其他设备上的同一张卡片消失。
 - **大负载**：附件和图片不进事件，经节点的 `/attachments`、`/raw`、`/media` 端点另行拉取。长工具输出目前仍完整放在 item 里，按引用拉取还没做；长会话靠只加载最后几轮来减轻首次打开的负担（§4.4）。
