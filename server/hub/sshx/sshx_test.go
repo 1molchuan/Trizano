@@ -4,7 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestConfigHosts(t *testing.T) {
@@ -73,5 +75,34 @@ func TestArgsDoubleDashBeforeHost(t *testing.T) {
 	n := len(args)
 	if n < 3 || args[n-3] != "--" || args[n-2] != "vps-1" || args[n-1] != "uname -sm" {
 		t.Fatalf("expected '-- host cmd' at tail, got %v", args)
+	}
+}
+
+// gbk is "'uname' 不是内部或外部命令" as a Chinese Windows' cmd.exe writes it.
+var gbk = "'uname' \xb2\xbb\xca\xc7\xc4\xda\xb2\xbf\xbb\xf2\xcd\xe2\xb2\xbf\xc3\xfc\xc1\xee"
+
+func TestRunErrorIsUTF8(t *testing.T) {
+	bin := t.TempDir()
+	script := "#!/bin/sh\nprintf '%s\\n' \"$FAKESSH_STDERR\" >&2\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("FAKESSH_STDERR", gbk)
+	c := &Client{ControlDir: t.TempDir()}
+	_, err := c.Run(t.Context(), "win-pc", "uname -sm", nil)
+	if err == nil || !utf8.ValidString(err.Error()) || !strings.Contains(err.Error(), "'uname' �") {
+		t.Fatalf("Run error %q, want it valid UTF-8", err)
+	}
+}
+
+func TestConfigHostsBOMAndLegacyEncoding(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config")
+	if err := os.WriteFile(path, []byte("\ufeffHost win-pc\n  User \xb2\xbb\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hosts, err := ConfigHosts(path)
+	if err != nil || len(hosts) != 1 || hosts[0].Alias != "win-pc" || !utf8.ValidString(hosts[0].User) {
+		t.Fatalf("hosts %q, %v", hosts, err)
 	}
 }

@@ -649,7 +649,8 @@ func runTitleCommand(ctx context.Context, bin string, args []string, cwd, stdinT
 	cmd.Stderr = &stderr
 
 	err := cmd.Run()
-	return stdout.String(), stderr.String(), err
+	// The output is capped by bytes, which may split a character.
+	return strings.ToValidUTF8(stdout.String(), "\uFFFD"), strings.ToValidUTF8(stderr.String(), "\uFFFD"), err
 }
 
 type cappedBuffer struct {

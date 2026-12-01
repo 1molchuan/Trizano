@@ -171,7 +171,7 @@ func Version(ctx context.Context, name string) (string, error) {
 		return "", err
 	}
 	first, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
-	return first, nil
+	return strings.ToValidUTF8(first, "\uFFFD"), nil
 }
 
 // Unavailable says, for people, why the CLI name cannot run.
@@ -199,10 +199,13 @@ func (t *tail) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
+// suffix is the kept stderr for an error message. It is made UTF-8: the
+// CLI may write a legacy code page, and the cut to max bytes may split a
+// character.
 func (t *tail) suffix() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	s := strings.TrimSpace(string(t.buf))
+	s := strings.ToValidUTF8(strings.TrimSpace(string(t.buf)), "\uFFFD")
 	if s == "" {
 		return ""
 	}

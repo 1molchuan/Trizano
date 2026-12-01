@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -664,7 +665,11 @@ func (c *conn) pollAntigravityTranscript(toolCallID, childID, title, path string
 				}
 				out := step.Content
 				if len(out) > agyMaxStepOutputBytes {
-					out = out[:agyMaxStepOutputBytes] + "\n…（输出已截断）"
+					n := agyMaxStepOutputBytes
+					for !utf8.RuneStart(out[n]) {
+						n--
+					}
+					out = out[:n] + "\n…（输出已截断）"
 				}
 				call.Output = out
 				c.emitItem(toolIt)

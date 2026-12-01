@@ -121,7 +121,9 @@ func (c *stdioConn) explain(err error) error {
 	case <-time.After(time.Second):
 		return err
 	}
-	if msg := strings.TrimSpace(c.stderr.String()); msg != "" {
+	// The remote's stderr may be in a legacy code page; a proto string must
+	// be UTF-8.
+	if msg := strings.ToValidUTF8(strings.TrimSpace(c.stderr.String()), "\uFFFD"); msg != "" {
 		return errors.New(msg)
 	}
 	if c.waitErr != nil {

@@ -205,3 +205,48 @@ func writeFile(t *testing.T, path, content string) {
 		t.Fatal(err)
 	}
 }
+
+// TestSSHNodeErrorInLegacyEncoding adds a machine whose shell answers in GBK,
+// as cmd.exe on a Chinese Windows does: the node's error reaches clients in
+// the event stream and the node list instead of failing both, which proto
+// would for a string that is no UTF-8.
+func TestSSHNodeErrorInLegacyEncoding(t *testing.T) {
+	bin := tools(t)
+	// "'uname' 不是内部或外部命令，也不是可运行的程序" in GBK.
+	gbk := `'uname' \262\273\312\307\304\332\262\277\273\362\315\342\262\277\303\374\301\356\243\254\322\262\262\273\312\307\277\311\324\313\320\320\265\304\263\314\320\362`
+	script := "#!/bin/sh\nprintf \"" + gbk + "\\n\" >&2\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	th := startHub(t, bin, hub.Config{Dist: nodes.Dist{Dir: t.TempDir()}, RemoteDir: ".1molchuan"})
+	nodesAPI := hubv1connect.NewNodeServiceClient(th.client(""))
+	if _, err := nodesAPI.AddNode(th.ctx, &hubv1.AddNodeRequest{SshHost: "win-pc"}); err != nil {
+		t.Fatal(err)
+	}
+	ev := waitFor(t, th.events, "win-pc offline", func(ev *hubv1.Event) bool {
+		n := ev.GetNode().GetNode()
+		return n.GetName() == "nodes/win-pc" && n.GetState() == hubv1.NodeState_NODE_STATE_OFFLINE
+	})
+	if msg := ev.GetNode().GetNode().GetError(); !strings.Contains(msg, "'uname' �") {
+		t.Fatalf("error %q", msg)
+	}
+	list, err := nodesAPI.ListNodes(th.ctx, &hubv1.ListNodesRequest{})
+	if err != nil || len(list.Nodes) != 2 {
+		t.Fatalf("nodes %v, %v", list, err)
+	}
+	// A client resuming from before the error has it replayed.
+	stream, err := hubv1connect.NewEventServiceClient(th.client("")).Watch(th.ctx, &hubv1.WatchRequest{Since: ev.Seq - 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	for {
+		msg, err := stream.Receive()
+		if err != nil {
+			t.Fatalf("resumed watch: %v", err)
+		}
+		if msg.Event.Seq == ev.Seq {
+			break
+		}
+	}
+}

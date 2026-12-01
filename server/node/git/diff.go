@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"connectrpc.com/connect/v2"
 
@@ -131,6 +132,8 @@ func (p *patch) add(out []byte) {
 	}
 }
 
+// response shows the patch as text: lines of files in another encoding than
+// UTF-8, like GBK sources, show replacement characters.
 func (p *patch) response() *nodev1.GetGitDiffResponse {
-	return &nodev1.GetGitDiffResponse{UnifiedDiff: p.b.String(), Truncated: p.truncated}
+	return &nodev1.GetGitDiffResponse{UnifiedDiff: strings.ToValidUTF8(p.b.String(), "\uFFFD"), Truncated: p.truncated}
 }

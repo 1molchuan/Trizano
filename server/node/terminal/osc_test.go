@@ -3,7 +3,9 @@ package terminal
 import (
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/node/store"
@@ -46,6 +48,17 @@ func TestOSCScanner(t *testing.T) {
 	u = sc.Feed([]byte("\x1b]777;notify;OpenCode;Need approval\x07"))
 	if !u.hasAttention || !u.attention || u.reason != "Need approval" {
 		t.Fatalf("OSC 777 = %+v", u)
+	}
+
+	// The reason reaches a proto string: a long one is cut between
+	// characters, and bytes in a legacy code page are replaced.
+	u = sc.Feed([]byte("\x1b]9;" + strings.Repeat("需", 41) + "\x07"))
+	if !utf8.ValidString(u.reason) || u.reason != strings.Repeat("需", 40) {
+		t.Fatalf("long OSC 9 reason %q", u.reason)
+	}
+	u = sc.Feed([]byte("\x1b]9;\xd0\xe8\xd2\xaa\x07"))
+	if !u.hasAttention || !utf8.ValidString(u.reason) {
+		t.Fatalf("GBK OSC 9 reason %q", u.reason)
 	}
 }
 

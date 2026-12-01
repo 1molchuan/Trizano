@@ -59,7 +59,9 @@ func (c *Client) Run(ctx context.Context, host, remoteCommand string, stdin io.R
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+		// Whatever the remote wrote may be in its legacy code page, like
+		// GBK on a Chinese Windows; a proto string must be UTF-8.
+		if msg := strings.ToValidUTF8(strings.TrimSpace(stderr.String()), "\uFFFD"); msg != "" {
 			return nil, fmt.Errorf("ssh %s: %s", host, msg)
 		}
 		return nil, fmt.Errorf("ssh %s: %w", host, err)
@@ -113,8 +115,13 @@ func readConfig(path, sshDir string, hosts *[]Host) error {
 	defer f.Close()
 	var current []int // indexes into hosts of the block being read
 	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		key, value, ok := configLine(scanner.Text())
+	for first := true; scanner.Scan(); first = false {
+		line := scanner.Text()
+		if first {
+			// Windows editors may start the file with a byte order mark.
+			line = strings.TrimPrefix(line, "\uFEFF")
+		}
+		key, value, ok := configLine(strings.ToValidUTF8(line, "\uFFFD"))
 		if !ok {
 			continue
 		}

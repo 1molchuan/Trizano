@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 )
 
@@ -220,5 +222,17 @@ func TestDiffStopsLongPatch(t *testing.T) {
 	res := diff(t, dir, &nodev1.GetGitDiffRequest{})
 	if got := diffFiles(res.UnifiedDiff); !slices.Equal(got, []string{"keep"}) || !res.Truncated {
 		t.Errorf("files %v, truncated %v", got, res.Truncated)
+	}
+}
+
+// A source file in GBK, common in Chinese Windows projects, is no UTF-8: its
+// patch is shown with replacement characters rather than failing the call.
+func TestDiffLegacyEncoding(t *testing.T) {
+	dir := repo(t)
+	commit(t, dir, "first", map[string]string{"gbk.c": "// \xd6\xd0\xce\xc4\n"})
+	write(t, dir, "gbk.c", "// \xd6\xd0\xce\xc4\xa3\xa1\n")
+	res := diff(t, dir, &nodev1.GetGitDiffRequest{})
+	if _, err := proto.Marshal(res); err != nil || !strings.Contains(res.UnifiedDiff, "+// �") {
+		t.Fatalf("patch %q: %v", res.UnifiedDiff, err)
 	}
 }

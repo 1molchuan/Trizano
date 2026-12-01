@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"strings"
+	"unicode/utf8"
 )
 
 // oscUpdate captures terminal status transitions detected from ANSI OSC
@@ -89,7 +90,9 @@ func parseOSCPayload(raw []byte) (out oscUpdate) {
 		return out
 	}
 	code := string(raw[:sep])
-	rest := strings.TrimSpace(string(raw[sep+1:]))
+	// Programs print whatever bytes they like; what reaches a proto string
+	// must be UTF-8.
+	rest := strings.ToValidUTF8(strings.TrimSpace(string(raw[sep+1:])), "\uFFFD")
 	switch code {
 	case "7501":
 		// Custom agent TUI status protocol (e.g. "waiting:Approve tool", "idle", "busy", or JSON).
@@ -181,8 +184,12 @@ func applyAgentState(out *oscUpdate, st, reason string) {
 
 func trimReason(s string) string {
 	s = strings.TrimSpace(strings.ReplaceAll(s, "\n", " "))
-	if len(s) > 120 {
-		return s[:120]
+	if len(s) <= 120 {
+		return s
 	}
-	return s
+	n := 120
+	for !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }

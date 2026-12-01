@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 var ctx = context.Background()
@@ -56,4 +57,17 @@ func commit(t *testing.T, dir, message string, files map[string]string) {
 	}
 	gitT(t, dir, "add", "-A")
 	gitT(t, dir, "commit", "-q", "-m", message)
+}
+
+// git quotes a ref as given; a failure's message must still be UTF-8.
+func TestRunErrorIsUTF8(t *testing.T) {
+	dir := repo(t)
+	_, err := run(ctx, dir, "show", "\xd6\xd0\xce\xc4")
+	if err == nil || !utf8.ValidString(err.Error()) || !strings.Contains(err.Error(), "unknown revision") {
+		t.Fatalf("run error %q", err)
+	}
+	_, err = runWrite(ctx, dir, nil, "checkout", "\xd6\xd0\xce\xc4")
+	if err == nil || !utf8.ValidString(err.Error()) {
+		t.Fatalf("runWrite error %q", err)
+	}
 }

@@ -43,7 +43,9 @@ func runEnv(ctx context.Context, dir string, env []string, n int, args ...string
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil && !out.full {
-		return out.Bytes(), connect.NewError(connect.CodeFailedPrecondition, cmp.Or(strings.TrimSpace(stderr.String()), err.Error())).WithCause(err)
+		// git quotes paths and refs as given, in whatever encoding they have.
+		msg := strings.ToValidUTF8(strings.TrimSpace(stderr.String()), "\uFFFD")
+		return out.Bytes(), connect.NewError(connect.CodeFailedPrecondition, cmp.Or(msg, err.Error())).WithCause(err)
 	}
 	return out.Bytes(), nil
 }

@@ -26,7 +26,7 @@ func runWrite(ctx context.Context, dir string, stdin []byte, args ...string) ([]
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		msg := cmp.Or(strings.TrimSpace(stderr.String()), strings.TrimSpace(stdout.String()), err.Error())
+		msg := strings.ToValidUTF8(cmp.Or(strings.TrimSpace(stderr.String()), strings.TrimSpace(stdout.String()), err.Error()), "\uFFFD")
 		return stdout.Bytes(), connect.NewError(connect.CodeFailedPrecondition, msg).WithCause(err)
 	}
 	return stdout.Bytes(), nil
