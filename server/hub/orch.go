@@ -45,7 +45,9 @@ func (s orchService) HandoffSession(ctx context.Context, req *hubv1.HandoffSessi
 	if err != nil {
 		return nil, err
 	}
-	srcView, err := srcSessions.GetSessionView(ctx, &nodev1.GetSessionViewRequest{Name: req.SourceSession})
+	// The summary and not the view: a long session's timeline is more than
+	// a client reads in one message.
+	source, err := srcSessions.ReadSessionSummary(ctx, &nodev1.ReadSessionSummaryRequest{Session: req.SourceSession})
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +73,7 @@ func (s orchService) HandoffSession(ctx context.Context, req *hubv1.HandoffSessi
 		}
 	}
 
-	title := srcView.Session.Title
+	title := source.Session.Title
 	if title == "" {
 		title = "交接会话"
 	}
@@ -321,7 +323,7 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 			deadline := time.Now().Add(30 * time.Second)
 			idle := false
 			for time.Now().Before(deadline) {
-				v, verr := api.GetSessionView(ctx, &nodev1.GetSessionViewRequest{Name: req.Session})
+				v, verr := api.ReadSessionSummary(ctx, &nodev1.ReadSessionSummaryRequest{Session: req.Session})
 				if verr != nil {
 					return nil, verr
 				}

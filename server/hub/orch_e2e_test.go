@@ -164,3 +164,34 @@ func TestOrchestrationThroughHub(t *testing.T) {
 		t.Fatalf("agent did not receive <handoff_context> on first message, items=%+v", view.Items)
 	}
 }
+
+// TestHandoffLongSession hands off a session whose timeline is longer than
+// the 4 MiB a client reads in one message: the hub asks the node for no more
+// of the session than it needs.
+func TestHandoffLongSession(t *testing.T) {
+	th := startHub(t, tools(t), hub.Config{})
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+	// Four turns of 700 KiB, which the agent echoes: 5.6 MiB in all.
+	long := strings.Repeat("a long answer. ", 700<<10/15)
+	name := createSession(t, th, "local", long)
+	waitFor(t, th.events, "first turn", turnEnded(name))
+	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/local"))
+	for range 3 {
+		if _, err := sessions.SendMessage(th.ctx, &nodev1.SendMessageRequest{Session: name, Text: long}); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, th.events, "another turn", turnEnded(name))
+	}
+
+	handed, err := hubv1connect.NewOrchestrationServiceClient(th.client("")).HandoffSession(th.ctx, &hubv1.HandoffSessionRequest{
+		SourceNode:    "local",
+		SourceSession: name,
+		TargetAgent:   "claude",
+	})
+	if err != nil {
+		t.Fatalf("HandoffSession: %v", err)
+	}
+	if handed.Session.GetHandoff().GetSourceSession() != name {
+		t.Errorf("handed off %v", handed.Session)
+	}
+}
