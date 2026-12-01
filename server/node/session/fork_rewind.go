@@ -166,7 +166,7 @@ func (m *Manager) Fork(ctx context.Context, req *nodev1.ForkSessionRequest) (*no
 		return nil, err
 	}
 
-	sess := newSession(m, newData, forkHandle, pendingCtx, clonedItems, nil)
+	sess := newSession(m, newData, forkHandle, pendingCtx, nil)
 	sess.titleLocked = true
 	sess.forkFrom = forkFrom
 	m.mu.Lock()

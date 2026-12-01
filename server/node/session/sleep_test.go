@@ -1,0 +1,122 @@
+package session
+
+import (
+	"context"
+	"slices"
+	"testing"
+	"time"
+
+	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+	"github.com/1molchuan/1molchuan-code/server/node/driver"
+	"github.com/1molchuan/1molchuan-code/server/node/store"
+)
+
+// asleep tells whether the session holds no timeline, without waking it.
+func asleep(s *Session) (is bool) {
+	s.look(context.Background(), func() error {
+		is = s.index == nil
+		return nil
+	})
+	return is
+}
+
+func texts(t *testing.T, s *Session) []string {
+	t.Helper()
+	view, err := s.View(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, it := range view.Items {
+		switch {
+		case it.GetUser() != nil:
+			out = append(out, "user: "+it.GetUser().Text)
+		case it.GetText() != nil:
+			out = append(out, "text: "+it.GetText().Text)
+		}
+	}
+	return out
+}
+
+// TestTimelineSleeps starts a node with a stored session: its timeline stays
+// in the store until a view asks for it, and goes back there once the
+// session was left alone. Listing and pinning the session do not wake it.
+func TestTimelineSleeps(t *testing.T) {
+	idle := timelineIdle
+	timelineIdle = 50 * time.Millisecond
+	t.Cleanup(func() { timelineIdle = idle })
+
+	st := openStore(t)
+	first := newManagerOn(t, st)
+	s, created := create(t, first, &nodev1.CreateSessionRequest{Text: "hello"})
+	waitState(t, s, nodev1.SessionState_SESSION_STATE_IDLE)
+	want := texts(t, s)
+	if !slices.Equal(want, []string{"user: hello", "text: done: hello"}) {
+		t.Fatalf("timeline %q", want)
+	}
+	// Its agent process is still there to report into the timeline.
+	time.Sleep(3 * timelineIdle)
+	if asleep(s) {
+		t.Error("a session with an agent process sleeps")
+	}
+	first.Close()
+
+	m := newManagerOn(t, st)
+	s, err := m.Get(created.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinned := true
+	if !asleep(s) || len(m.List()) != 1 {
+		t.Error("the stored session did not start asleep")
+	}
+	if _, err := s.Update(t.Context(), &nodev1.UpdateSessionRequest{Name: created.Name, Pinned: &pinned}); err != nil || !asleep(s) {
+		t.Errorf("pinning woke the session, or failed: %v", err)
+	}
+	for range 2 {
+		if got := texts(t, s); !slices.Equal(got, want) || asleep(s) {
+			t.Errorf("woken timeline %q, asleep %v", got, asleep(s))
+		}
+		eventually(t, "the session to sleep", func() bool { return asleep(s) })
+	}
+}
+
+// newManagerOn starts a manager on the store whose fake agent has been probed.
+func newManagerOn(t *testing.T, st *store.Store) *Manager {
+	t.Helper()
+	m, _ := startManager(t, st, &fakeDriver{catalog: testCatalog()})
+	eventually(t, "the catalog", func() bool {
+		a, _ := m.agent("fake")
+		return len(a.Models) > 0
+	})
+	return m
+}
+
+// TestStreamedTextIsStored interrupts an agent in the middle of a text: it
+// never reports that item whole, and what it streamed is in the store all
+// the same once the turn ended.
+func TestStreamedTextIsStored(t *testing.T) {
+	st := openStore(t)
+	d := &fakeDriver{catalog: testCatalog()}
+	first, _ := startManager(t, st, d)
+	eventually(t, "the catalog", func() bool {
+		a, _ := first.agent("fake")
+		return len(a.Models) > 0
+	})
+	s, created := create(t, first, &nodev1.CreateSessionRequest{Text: "long"})
+	d.conn(0).emit(
+		driver.Upsert{Item: &nodev1.Item{Id: "a", Body: &nodev1.Item_Text{Text: &nodev1.AssistantText{Streaming: true}}}},
+		driver.Delta{Item: "a", Text: "half a sen"},
+		driver.TurnEnded{},
+	)
+	waitState(t, s, nodev1.SessionState_SESSION_STATE_IDLE)
+	first.Close()
+
+	s, err := newManagerOn(t, st).Get(created.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := texts(t, s); !slices.Equal(got, []string{"user: long", "text: half a sen"}) {
+		t.Errorf("stored timeline %q", got)
+	}
+}

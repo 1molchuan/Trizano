@@ -171,7 +171,7 @@ Mac mini 上的 hub 仍由 launchd 托管，不依赖桌面端。细节见 §4.6
 | 模块 | 职责 |
 |---|---|
 | `node`（`daemon.go`、`node.go`、`svc_*.go`） | `serve`（守护进程，监听 unix socket）、`attach`（stdio 桥）和 `stop`（让守护进程停掉智能体后退出）；各 Connect 服务的实现；控制桥（`bridge.go`）和委派端点 `/internal/orch/*`（`orch_http.go`）；节点设置与健康采样（CPU、内存、磁盘、负载） |
-| `node/session` | 每个会话一个 actor goroutine，是该会话状态的唯一所有者；维护显示模型（items 和 rev），持久化 native handle。会话管理器负责智能体探测（结果按 CLI 版本缓存）、排队与插话、fork 与 rewind、交接、watch、原生会话导入、标题生成和用量回填（§5.4） |
+| `node/session` | 每个会话一个 actor goroutine，是该会话状态的唯一所有者；维护显示模型（items 和 rev），持久化 native handle。时间线只在用到时留在内存里：节点启动时只读会话行，有请求要用时间线才从库里载入；没有智能体进程的会话闲置 5 分钟后把它放掉（列出会话、置顶、归档、改名不会载入）。会话管理器负责智能体探测（结果按 CLI 版本缓存）、排队与插话、fork 与 rewind、交接、watch、原生会话导入、标题生成和用量回填（§5.4） |
 | `node/driver/*` | 智能体驱动，见 §5 |
 | `node/terminal` | PTY（`creack/pty`）上的登录 shell 和智能体原生界面；有 tmux 时持久化（将来可加 zellij、herdr，接口参考 Moshi 的 mux drivers） |
 | `node/files` | 浏览目录、读文件、模糊搜索、上传附件；所有路径经 `os.Root` 限制在工作区内，符号链接也越不出去 |

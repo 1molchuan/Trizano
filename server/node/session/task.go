@@ -71,7 +71,7 @@ func (s *Session) endTasks() {
 
 func (s *Session) taskList() []*nodev1.Task {
 	var out []*nodev1.Task
-	s.do(context.Background(), func() error {
+	s.look(context.Background(), func() error {
 		for _, t := range s.tasks {
 			out = append(out, proto.Clone(t).(*nodev1.Task))
 		}

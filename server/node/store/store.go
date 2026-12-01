@@ -482,6 +482,24 @@ func (s *Store) PutNodeSettings(ns *nodev1.NodeSettings) error {
 	return err
 }
 
+// Passes returns how many one-time passes over every stored timeline the
+// node has made: what it began to keep apart from the timelines, it once
+// reads out of those that older nodes stored.
+func (s *Store) Passes() (int, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT CAST(data AS INTEGER) FROM settings WHERE key = 'passes'`).Scan(&n)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return n, err
+}
+
+func (s *Store) SetPasses(n int) error {
+	_, err := s.db.Exec(`INSERT INTO settings (key, data) VALUES ('passes', ?1)
+		ON CONFLICT (key) DO UPDATE SET data = ?1`, n)
+	return err
+}
+
 // Watches returns every persisted delegation watch on this node.
 func (s *Store) Watches() ([]*nodev1.SessionWatch, error) {
 	rows, err := s.db.Query(`SELECT data FROM watches`)

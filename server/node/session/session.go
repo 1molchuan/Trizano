@@ -31,12 +31,24 @@ type pendingSteerMsg struct {
 	resolved []driver.Attachment
 }
 
+// command is what another goroutine has the session's own run: f, with the
+// timeline in memory unless it does without (light).
+type command struct {
+	f     func() error
+	light bool
+	done  chan error
+}
+
+// timelineIdle is how long a session without an agent process keeps its
+// timeline in memory after it was last asked for anything.
+var timelineIdle = 5 * time.Minute
+
 // Session is one conversation. Its fields after mgr are owned by the run
 // goroutine; every other goroutine goes through do.
 type Session struct {
 	mgr     *Manager
 	id      string
-	cmds    chan func()
+	cmds    chan command
 	quit    chan struct{}
 	stopped chan struct{}
 
@@ -47,8 +59,15 @@ type Session struct {
 	// the agent told a handle of its own, every start forks that one.
 	forkFrom string
 	pendingSteer   *pendingSteerMsg
-	items           []*nodev1.Item
-	index           map[string]int
+	// items is the timeline and index where each of its items is in it. The
+	// store holds the timeline too, so a session holds it only while it is
+	// in use: both are nil while the session sleeps, see wake and sleep.
+	items []*nodev1.Item
+	index map[string]int
+	// unsaved are the items streamed into since they were stored.
+	unsaved map[string]bool
+	// idle fires once the session was left alone for timelineIdle.
+	idle *time.Timer
 	driverToSession map[string]string
 	sessionToDriver map[string]string
 	conn            driver.Conn
@@ -76,22 +95,20 @@ type Session struct {
 	titleGenSeq      uint64
 }
 
-func newSession(m *Manager, data *nodev1.Session, handle, pendingContext string, items []*nodev1.Item, tasks []*nodev1.Task) *Session {
+// newSession makes the session of a stored conversation. It sleeps: its
+// timeline stays in the store until something asks for it.
+func newSession(m *Manager, data *nodev1.Session, handle, pendingContext string, tasks []*nodev1.Task) *Session {
 	s := &Session{
 		mgr:            m,
 		id:             idOf(data.Name),
-		cmds:           make(chan func()),
+		cmds:           make(chan command),
 		quit:           make(chan struct{}),
 		stopped:        make(chan struct{}),
 		data:           data,
 		handle:         handle,
 		pendingContext: pendingContext,
-		items:          items,
-		index:          make(map[string]int, len(items)),
 		tasks:          make(map[string]*nodev1.Task, len(tasks)),
-	}
-	for i, it := range items {
-		s.index[it.Id] = i
+		idle:           time.NewTimer(timelineIdle),
 	}
 	for _, t := range tasks {
 		s.tasks[taskID(t.Name)] = t
@@ -99,26 +116,65 @@ func newSession(m *Manager, data *nodev1.Session, handle, pendingContext string,
 	return s
 }
 
+// wake reads the timeline from the store unless the session holds it, and
+// puts off forgetting it.
+func (s *Session) wake() error {
+	if s.index == nil {
+		items, err := s.mgr.store.Items(s.id)
+		if err != nil {
+			return err
+		}
+		s.items, s.index = items, make(map[string]int, len(items))
+		for i, it := range items {
+			s.index[it.Id] = i
+		}
+	}
+	s.idle.Reset(timelineIdle)
+	return nil
+}
+
+// save stores the items streamed into since they were stored: text streams
+// into the timeline in memory, and an item is stored when its agent reports
+// it whole, which it does not for one it was interrupted in.
+func (s *Session) save() {
+	for id := range s.unsaved {
+		// A rewind may have dropped the item since.
+		if i, ok := s.index[id]; ok {
+			s.mgr.persistItem(s.id, s.items[i])
+		}
+	}
+	s.unsaved = nil
+}
+
+// sleep forgets the timeline, which the store holds.
+func (s *Session) sleep() {
+	s.save()
+	s.items, s.index = nil, nil
+}
+
 // recover settles what a previous node process left running. It runs
-// before the session's goroutine starts.
-func (s *Session) recover() {
+// before the session's goroutine starts. Only a session that was in a turn
+// or waited for an answer has anything in its timeline to settle; the
+// others stay asleep.
+func (s *Session) recover() error {
 	s.endTasks()
 	if s.data.TitleGenerating {
 		s.data.TitleGenerating = false
 		s.mgr.persistSession(s.id, s.data, s.handle)
 	}
-	if s.data.State != nodev1.SessionState_SESSION_STATE_RUNNING {
-		// Reconcile any stale pending prompts left behind across upgrades/restarts.
-		s.cancelPrompts()
-		if s.data.Attention {
-			s.data.Attention = false
-			s.mgr.persistSession(s.id, s.data, s.handle)
-		}
-		return
+	running := s.data.State == nodev1.SessionState_SESSION_STATE_RUNNING
+	if !running && !s.data.Attention {
+		return nil
+	}
+	if err := s.wake(); err != nil {
+		return err
 	}
 	s.cancelPrompts()
-	s.upsert(notice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, "节点重启，上一轮对话已中断"))
-	s.setState(nodev1.SessionState_SESSION_STATE_IDLE, "")
+	if running {
+		s.upsert(notice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, "节点重启，上一轮对话已中断"))
+		s.setState(nodev1.SessionState_SESSION_STATE_IDLE, "")
+	}
+	return nil
 }
 
 func (s *Session) run() {
@@ -132,11 +188,24 @@ func (s *Session) run() {
 		if s.flushDue != nil {
 			due = s.flushDue.C
 		}
+		// An agent process reports into the timeline whenever it likes, so
+		// only a session without one sleeps.
+		var idle <-chan time.Time
+		if s.index != nil && s.conn == nil {
+			idle = s.idle.C
+		}
 		select {
-		case f := <-s.cmds:
+		case c := <-s.cmds:
 			s.flushStreamed()
-			f()
+			if !c.light {
+				if err := s.wake(); err != nil {
+					c.done <- err
+					continue
+				}
+			}
+			c.done <- c.f()
 		case ev, ok := <-events:
+			s.idle.Reset(timelineIdle)
 			if !ok {
 				s.flushStreamed()
 				s.connExited()
@@ -148,6 +217,8 @@ func (s *Session) run() {
 			s.apply(ev)
 		case <-due:
 			s.flushStreamed()
+		case <-idle:
+			s.sleep()
 		case <-s.quit:
 			if s.conn != nil {
 				s.closeConn()
@@ -162,18 +233,29 @@ func (s *Session) stop() {
 	<-s.stopped
 }
 
-// do runs f on the session's goroutine and returns its error.
+// do runs f on the session's goroutine, with the timeline in memory, and
+// returns its error.
 func (s *Session) do(ctx context.Context, f func() error) error {
-	done := make(chan error, 1)
+	return s.ask(ctx, command{f: f})
+}
+
+// look is do without the timeline, for what concerns the session alone:
+// listing the sessions or archiving one must not read its timeline.
+func (s *Session) look(ctx context.Context, f func() error) error {
+	return s.ask(ctx, command{f: f, light: true})
+}
+
+func (s *Session) ask(ctx context.Context, c command) error {
+	c.done = make(chan error, 1)
 	select {
-	case s.cmds <- func() { done <- f() }:
+	case s.cmds <- c:
 	case <-s.stopped:
 		return errStopped
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 	select {
-	case err := <-done:
+	case err := <-c.done:
 		return err
 	case <-ctx.Done():
 		return ctx.Err()
@@ -182,7 +264,7 @@ func (s *Session) do(ctx context.Context, f func() error) error {
 
 func (s *Session) snapshot() *nodev1.Session {
 	var out *nodev1.Session
-	s.do(context.Background(), func() error {
+	s.look(context.Background(), func() error {
 		out = proto.Clone(s.data).(*nodev1.Session)
 		return nil
 	})
@@ -706,7 +788,7 @@ func (s *Session) Update(ctx context.Context, req *nodev1.UpdateSessionRequest) 
 	var from string // the model the change starts from
 	var next *nodev1.Session
 	var applied <-chan error
-	err = s.do(ctx, func() error {
+	err = s.look(ctx, func() error {
 		from = s.data.Model
 		next = withChanges(s.data, agent, from, req)
 		if err := validate(agent, settings(s.data), settings(next)); err != nil {
@@ -731,7 +813,7 @@ func (s *Session) Update(ctx context.Context, req *nodev1.UpdateSessionRequest) 
 		}
 	}
 	var out *nodev1.Session
-	err = s.do(ctx, func() error {
+	err = s.look(ctx, func() error {
 		s.restart = s.restart || restart
 		// Applied again on top of what the agent reported while it applied,
 		// which may already be the new model.
@@ -902,6 +984,7 @@ func (s *Session) usage() *nodev1.ContextUsage {
 // turnEnded closes the turn with a TurnEnd item. A failed turn also gets a
 // notice that carries the error.
 func (s *Session) turnEnded(err error, usage driver.Usage) {
+	s.save()
 	s.cancelPrompts()
 	s.driverToSession = nil
 	s.sessionToDriver = nil
@@ -1117,6 +1200,7 @@ func (s *Session) upsert(it *nodev1.Item) {
 		s.items = append(s.items, it)
 	}
 	s.mgr.persistItem(s.id, it)
+	delete(s.unsaved, it.Id)
 	s.data.Rev++
 	s.mgr.publish(&nodev1.Event{Kind: &nodev1.Event_Items{Items: &nodev1.ItemsChanged{
 		Session: s.data.Name,
@@ -1170,7 +1254,11 @@ func (s *Session) flushStreamed() {
 	}
 	s.flushDue.Stop()
 	s.flushDue = nil
+	if s.unsaved == nil {
+		s.unsaved = make(map[string]bool)
+	}
 	for _, st := range s.streamed {
+		s.unsaved[st.item] = true
 		switch body := s.items[s.index[st.item]].Body.(type) {
 		case *nodev1.Item_Text:
 			body.Text.Text += st.text

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"database/sql"
 	"fmt"
 	"path/filepath"
@@ -214,5 +215,22 @@ func TestOpenNewer(t *testing.T) {
 	db.Close()
 	if _, err := Open(path); err == nil || !strings.Contains(err.Error(), "newer") {
 		t.Fatalf("open %v", err)
+	}
+}
+
+func TestPasses(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "node.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if n, err := st.Passes(); err != nil || n != 0 {
+		t.Errorf("a new store has made %d passes, %v", n, err)
+	}
+	if err := cmp.Or(st.SetPasses(1), st.SetPasses(2)); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := st.Passes(); err != nil || n != 2 {
+		t.Errorf("%d passes, %v", n, err)
 	}
 }

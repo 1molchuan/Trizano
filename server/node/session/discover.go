@@ -155,7 +155,7 @@ func (m *Manager) ImportNative(ctx context.Context, req *nodev1.ImportNativeSess
 		_ = m.store.DeleteSession(newID)
 		return nil, 0, err
 	}
-	sess := newSession(m, data, nativeID, "", items, nil)
+	sess := newSession(m, data, nativeID, "", nil)
 	sess.titleLocked = true
 	m.mu.Lock()
 	m.sessions[newID] = sess
@@ -177,7 +177,7 @@ func (m *Manager) importedHandles() map[string]string {
 	out := make(map[string]string)
 	for _, s := range list {
 		var agent, handle, name string
-		_ = s.do(context.Background(), func() error {
+		_ = s.look(context.Background(), func() error {
 			agent, handle, name = s.data.Agent, s.handle, s.data.Name
 			return nil
 		})

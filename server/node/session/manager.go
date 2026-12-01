@@ -160,7 +160,8 @@ func delegationDefaultsOf(settings *nodev1.NodeSettings) map[string]delegationDe
 	return out
 }
 
-// load starts the stored sessions with their timelines, tasks and watches.
+// load starts the stored sessions with their tasks and watches. Their
+// timelines stay in the store until they are asked for.
 func (m *Manager) load() error {
 	stored, err := m.store.Sessions()
 	if err != nil {
@@ -178,24 +179,42 @@ func (m *Manager) load() error {
 	for _, t := range storedTasks {
 		tasks[t.SessionID] = append(tasks[t.SessionID], t.Task)
 	}
+	passes, err := m.store.Passes()
+	if err != nil {
+		return err
+	}
 	for _, s := range stored {
 		id := idOf(s.Session.Name)
-		items, err := m.store.Items(id)
-		if err != nil {
-			return err
-		}
 		upgrade(s.Session)
-		m.backfillSessionUsage(id, s.Session, items)
-		sess := newSession(m, s.Session, s.Handle, s.PendingContext, items, tasks[id])
+		if passes < timelinePasses {
+			items, err := m.store.Items(id)
+			if err != nil {
+				return err
+			}
+			m.backfillSessionUsage(id, s.Session, items)
+		}
+		sess := newSession(m, s.Session, s.Handle, s.PendingContext, tasks[id])
 		sess.titleLocked = true
 		sess.forkFrom = s.ForkFrom
-		sess.recover()
+		if err := sess.recover(); err != nil {
+			return err
+		}
 		m.sessions[sess.id] = sess
 		go sess.run()
+	}
+	if passes < timelinePasses {
+		if err := m.store.SetPasses(timelinePasses); err != nil {
+			return err
+		}
 	}
 	m.watches.start(storedWatches)
 	return nil
 }
+
+// timelinePasses counts the one-time passes load makes over the timelines
+// older nodes stored, for what the node since keeps apart from them:
+// the usage records of ended turns.
+const timelinePasses = 1
 
 // backfillSessionUsage idempotently populates usage_records from historical
 // TurnEnd timeline items created prior to usage_records persistence.
@@ -763,7 +782,7 @@ func (m *Manager) Create(ctx context.Context, req *nodev1.CreateSessionRequest) 
 		WorktreeBranch: wtBranch,
 		Handoff:        proto.Clone(req.Handoff).(*nodev1.SessionHandoff),
 	}
-	s := newSession(m, data, "", req.PendingContext, nil, nil)
+	s := newSession(m, data, "", req.PendingContext, nil)
 	s.titleLocked = strings.TrimSpace(req.Title) != ""
 	if err := m.store.PutSession(s.id, data, ""); err != nil {
 		if wtPath != "" {
