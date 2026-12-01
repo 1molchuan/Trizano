@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -251,5 +252,54 @@ func TestImportOtherDirectory(t *testing.T) {
 	_, _, err = m.ImportNative(t.Context(), &nodev1.ImportNativeSessionRequest{Workspace: "workspaces/w", Agent: "fake", NativeId: "ses-parent"})
 	if connect.CodeOf(err) != connect.CodeNotFound {
 		t.Errorf("import: %v", err)
+	}
+}
+
+// TestPeekClaudeTranscript reads what the list shows of a Claude Code
+// transcript: tool results, sidechains and meta messages tell no turn, and a
+// line longer than the read buffer is one all the same.
+func TestPeekClaudeTranscript(t *testing.T) {
+	ws := t.TempDir()
+	long := strings.Repeat("长", 40_000) // 120 KB
+	lines := []string{
+		`{"type":"queue-operation","operation":"enqueue","sessionId":"s1"}`,
+		`{"type":"user","sessionId":"s1","cwd":` + jsonQuote(ws) + `,"message":{"role":"user","content":"修复登录"}}`,
+		`{"type":"assistant","sessionId":"s1","cwd":` + jsonQuote(ws) + `,"message":{"role":"assistant","content":[{"type":"text","text":"好"}]}}`,
+		`{"type":"user","sessionId":"s1","cwd":` + jsonQuote(ws) + `,"message":{"role":"user","content":[{"tool_use_id":"t1","type":"tool_result","content":"` + long + `"}]}}`,
+		`{"type":"user","isSidechain":true,"sessionId":"s1","cwd":` + jsonQuote(ws) + `,"message":{"role":"user","content":"子代理"}}`,
+		`{"type":"user","isMeta":true,"sessionId":"s1","cwd":` + jsonQuote(ws) + `,"message":{"role":"user","content":"meta"}}`,
+		`{"type":"user","sessionId":"s1","cwd":` + jsonQuote(ws) + `,"message":{"role":"user","content":[{"type":"text","text":"` + long + `"}]}}`,
+	}
+	path := filepath.Join(t.TempDir(), "s1.jsonl")
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := peekClaudeJSONL(path, canonicalDir(ws)); got != (nativePeek{nativeID: "s1", cwd: ws, title: "修复登录", turns: 2}) {
+		t.Errorf("peek %+v", got)
+	}
+	// A transcript of another directory is read up to its cwd.
+	other := t.TempDir()
+	if got := peekClaudeJSONL(path, canonicalDir(other)); got.cwd != ws || got.turns != 0 {
+		t.Errorf("peek for %s: %+v", other, got)
+	}
+}
+
+// TestPeekCodexRollout counts the user's messages of a Codex rollout, not
+// what tools gave back.
+func TestPeekCodexRollout(t *testing.T) {
+	ws := t.TempDir()
+	lines := []string{
+		`{"type":"session_meta","payload":{"id":"c1","cwd":` + jsonQuote(ws) + `}}`,
+		`{"type":"event_msg","payload":{"type":"user_message","message":"加索引"}}`,
+		`{"type":"response_item","payload":{"type":"function_call_output","call_id":"x","output":"{\"role\":\"user\"}"}}`,
+		`{"type":"event_msg","payload":{"type":"agent_message","message":"好了"}}`,
+		`{"type":"event_msg","payload":{"type":"user_message","message":"再跑测试"}}`,
+	}
+	path := filepath.Join(t.TempDir(), "rollout.jsonl")
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := peekCodexJSONL(path); got != (nativePeek{nativeID: "c1", cwd: ws, title: "加索引", turns: 2}) {
+		t.Errorf("peek %+v", got)
 	}
 }

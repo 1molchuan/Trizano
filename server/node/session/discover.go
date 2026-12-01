@@ -2,6 +2,7 @@ package session
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -40,11 +41,17 @@ func (m *Manager) DiscoverNative(ctx context.Context, workspace string) ([]*node
 		return nil, err
 	}
 	imported := m.importedHandles()
+	// The agents take a second or so to start; the transcripts are read meanwhile.
 	var out []*nodev1.NativeSession
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		out = discoverNativeInHome(home, wsDir, imported)
-	}
+	read := make(chan struct{})
+	go func() {
+		defer close(read)
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			out = discoverNativeInHome(home, wsDir, imported)
+		}
+	}()
 	kept, err := m.discoverKept(ctx, wsDir, imported)
+	<-read
 	if err != nil {
 		return nil, err
 	}
@@ -407,7 +414,7 @@ func discoverClaudeNative(projectsRoot, wantDir string, imported map[string]stri
 			if err != nil || info.Size() == 0 {
 				continue
 			}
-			meta := peekClaudeJSONL(full)
+			meta := peekClaudeJSONL(full, wantDir)
 			if meta.nativeID == "" {
 				meta.nativeID = strings.TrimSuffix(f.Name(), ".jsonl")
 			}
@@ -477,23 +484,32 @@ type nativePeek struct {
 	turns    int
 }
 
-func scanCompleteLines(path string, fn func([]byte)) error {
+// scanCompleteLines calls fn with each line of the file until fn returns
+// false. A line is fn's only during the call.
+func scanCompleteLines(path string, fn func([]byte) bool) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
 	r := bufio.NewReaderSize(f, 64*1024)
+	var long []byte // a line longer than r's buffer
 	for {
-		line, err := r.ReadBytes('\n')
-		if len(line) > 0 {
-			// Only parse lines terminated by '\n' or cleanly ending at EOF.
-			trimmed := strings.TrimSpace(string(line))
-			if trimmed != "" && (err == nil || err == io.EOF) {
-				if len(trimmed) <= maxNativeLineSize {
-					fn([]byte(trimmed))
+		line, err := r.ReadSlice('\n')
+		if err == bufio.ErrBufferFull {
+			long = append(long[:0], line...)
+			for err == bufio.ErrBufferFull {
+				line, err = r.ReadSlice('\n')
+				if len(long) <= maxNativeLineSize {
+					long = append(long, line...)
 				}
 			}
+			line = long
+		}
+		// Only parse lines terminated by '\n' or cleanly ending at EOF.
+		trimmed := bytes.TrimSpace(line)
+		if len(trimmed) > 0 && (err == nil || err == io.EOF) && len(trimmed) <= maxNativeLineSize && !fn(trimmed) {
+			return nil
 		}
 		if err != nil {
 			if err == io.EOF {
@@ -504,9 +520,32 @@ func scanCompleteLines(path string, fn func([]byte)) error {
 	}
 }
 
-func peekClaudeJSONL(path string) nativePeek {
+// every makes fn, which reads all lines, a scanCompleteLines callback.
+func every(fn func([]byte)) func([]byte) bool {
+	return func(line []byte) bool {
+		fn(line)
+		return true
+	}
+}
+
+// Lines of the user's in a Claude Code transcript: also those of tool
+// results, which are most of a transcript and tell no turn.
+var (
+	claudeUserLine   = []byte(`"type":"user"`)
+	claudeToolResult = []byte(`"type":"tool_result"`)
+)
+
+// peekClaudeJSONL reads what a list shows of a transcript: its id, cwd,
+// title and turns. It stops at the cwd of a transcript of another directory
+// than wantDir, and once it has the id and cwd it decodes only the lines
+// that may be what the user said.
+func peekClaudeJSONL(path, wantDir string) nativePeek {
 	var out nativePeek
-	_ = scanCompleteLines(path, func(line []byte) {
+	_ = scanCompleteLines(path, func(line []byte) bool {
+		if out.nativeID != "" && out.cwd != "" &&
+			(!bytes.Contains(line, claudeUserLine) || bytes.Contains(line, claudeToolResult)) {
+			return true
+		}
 		var rec struct {
 			Type        string          `json:"type"`
 			SessionID   string          `json:"sessionId"`
@@ -516,13 +555,16 @@ func peekClaudeJSONL(path string) nativePeek {
 			Message     json.RawMessage `json:"message"`
 		}
 		if json.Unmarshal(line, &rec) != nil || rec.IsSidechain {
-			return
+			return true
 		}
 		if out.nativeID == "" && rec.SessionID != "" {
 			out.nativeID = rec.SessionID
 		}
 		if out.cwd == "" && rec.Cwd != "" {
 			out.cwd = rec.Cwd
+			if !sameWorkspace(out.cwd, wantDir) {
+				return false
+			}
 		}
 		if rec.Type == "user" && !rec.IsMeta {
 			if txt := extractClaudeMessageText(rec.Message); txt != "" {
@@ -532,19 +574,29 @@ func peekClaudeJSONL(path string) nativePeek {
 				}
 			}
 		}
+		return true
 	})
 	return out
 }
 
+// The lines of a Codex rollout a list reads: those with its id and cwd, and
+// those that may be what the user said.
+var codexListedLines = [][]byte{[]byte(`"type":"session_meta"`), []byte(`"type":"user_message"`), []byte(`"role":"user"`)}
+
+// peekCodexJSONL reads what a list shows of a rollout: its id, cwd, title
+// and turns. It decodes only the lines that tell them.
 func peekCodexJSONL(path string) nativePeek {
 	var out nativePeek
-	_ = scanCompleteLines(path, func(line []byte) {
+	_ = scanCompleteLines(path, func(line []byte) bool {
+		if !slices.ContainsFunc(codexListedLines, func(token []byte) bool { return bytes.Contains(line, token) }) {
+			return true
+		}
 		var rec struct {
 			Type    string          `json:"type"`
 			Payload json.RawMessage `json:"payload"`
 		}
 		if json.Unmarshal(line, &rec) != nil {
-			return
+			return true
 		}
 		switch rec.Type {
 		case "session_meta":
@@ -594,6 +646,7 @@ func peekCodexJSONL(path string) nativePeek {
 				}
 			}
 		}
+		return true
 	})
 	return out
 }
@@ -631,7 +684,7 @@ func parseClaudeTranscript(path string) ([]*nodev1.Item, string, error) {
 		turn = ""
 	}
 
-	err := scanCompleteLines(path, func(line []byte) {
+	err := scanCompleteLines(path, every(func(line []byte) {
 		var rec struct {
 			Type        string          `json:"type"`
 			UUID        string          `json:"uuid"`
@@ -726,7 +779,7 @@ func parseClaudeTranscript(path string) ([]*nodev1.Item, string, error) {
 				}
 			}
 		}
-	})
+	}))
 	if err != nil {
 		return nil, "", err
 	}
@@ -757,7 +810,7 @@ func parseCodexTranscript(path string) ([]*nodev1.Item, string, error) {
 		turn = ""
 	}
 
-	err := scanCompleteLines(path, func(line []byte) {
+	err := scanCompleteLines(path, every(func(line []byte) {
 		var rec struct {
 			Timestamp string          `json:"timestamp"`
 			Type      string          `json:"type"`
@@ -910,7 +963,7 @@ func parseCodexTranscript(path string) ([]*nodev1.Item, string, error) {
 				})
 			}
 		}
-	})
+	}))
 	if err != nil {
 		return nil, "", err
 	}
