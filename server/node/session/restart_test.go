@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"connectrpc.com/connect/v2"
@@ -210,5 +211,48 @@ func TestDeleteWhenWorktreeStays(t *testing.T) {
 	defer p.mu.Unlock()
 	if last := p.events[len(p.events)-1]; last.GetSessionRemoved().GetName() != created.Name {
 		t.Errorf("last event %v", last)
+	}
+}
+
+// TestDeleteTwiceAtOnce has two clients delete a session at the same moment:
+// it is deleted once, and the other client is told it is gone.
+func TestDeleteTwiceAtOnce(t *testing.T) {
+	st := openStore(t)
+	p := new(published)
+	m, err := NewManager(t.Context(), st, p.publish, dirs(t.TempDir()), fakeAttachments{}, map[string]driver.Driver{"fake": &fakeDriver{catalog: testCatalog()}}, []string{"fake"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(m.Close)
+	for range 20 {
+		created, err := m.Create(t.Context(), &nodev1.CreateSessionRequest{Workspace: "workspaces/w", Agent: "fake"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var (
+			wg   sync.WaitGroup
+			errs [2]error
+		)
+		for i := range errs {
+			wg.Go(func() { errs[i] = m.Delete(t.Context(), created.Name, false) })
+		}
+		wg.Wait()
+		if errs[0] != nil {
+			errs[0], errs[1] = errs[1], errs[0]
+		}
+		if errs[0] != nil || connect.CodeOf(errs[1]) != connect.CodeNotFound {
+			t.Fatalf("Delete: %v and %v", errs[0], errs[1])
+		}
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	removed := 0
+	for _, ev := range p.events {
+		if ev.GetSessionRemoved() != nil {
+			removed++
+		}
+	}
+	if removed != 20 {
+		t.Errorf("%d sessions removed %d times", 20, removed)
 	}
 }

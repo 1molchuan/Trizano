@@ -972,11 +972,16 @@ func (m *Manager) Delete(ctx context.Context, name string, removeWorktree bool) 
 			return err
 		}
 	}
-	// Out of the map first, so Close cannot stop it a second time, then stop
-	// the agent subprocess BEFORE removing its worktree directory.
+	// Out of the map first: the caller that takes the session out is the one
+	// to delete it, and another Delete of it finds it gone. Then stop the
+	// agent subprocess BEFORE removing its worktree directory.
 	m.mu.Lock()
+	_, listed := m.sessions[s.id]
 	delete(m.sessions, s.id)
 	m.mu.Unlock()
+	if !listed {
+		return connect.Errorf(connect.CodeNotFound, "%s not found", name)
+	}
 	s.stop()
 	m.watches.OnSessionDeleted(name)
 	own, err := m.store.OwnAttachments(s.id)
