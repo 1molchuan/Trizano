@@ -223,6 +223,10 @@ func (s *Session) run() {
 			if s.conn != nil {
 				s.closeConn()
 			}
+			// What an agent streamed into a turn that ends here is stored
+			// like that of a turn that ended.
+			s.flushStreamed()
+			s.save()
 			return
 		}
 	}

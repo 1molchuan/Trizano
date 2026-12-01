@@ -120,3 +120,31 @@ func TestStreamedTextIsStored(t *testing.T) {
 		t.Errorf("stored timeline %q", got)
 	}
 }
+
+// TestStreamedTextSurvivesStop stops the node in the middle of a text: what
+// the agent streamed until then is in the store.
+func TestStreamedTextSurvivesStop(t *testing.T) {
+	st := openStore(t)
+	d := &fakeDriver{catalog: testCatalog()}
+	first, _ := startManager(t, st, d)
+	eventually(t, "the catalog", func() bool {
+		a, _ := first.agent("fake")
+		return len(a.Models) > 0
+	})
+	s, created := create(t, first, &nodev1.CreateSessionRequest{Text: "long"})
+	d.conn(0).emit(
+		driver.Upsert{Item: &nodev1.Item{Id: "a", Body: &nodev1.Item_Text{Text: &nodev1.AssistantText{Streaming: true}}}},
+		driver.Delta{Item: "a", Text: "half a sen"},
+	)
+	want := []string{"user: long", "text: half a sen"}
+	eventually(t, "the streamed text", func() bool { return slices.Equal(texts(t, s), want) })
+	first.Close()
+
+	s, err := newManagerOn(t, st).Get(created.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := texts(t, s); !slices.Equal(got, want) {
+		t.Errorf("stored timeline %q", got)
+	}
+}
