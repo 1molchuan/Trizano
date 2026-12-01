@@ -87,7 +87,24 @@ func TestWindowsSSHNode(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			session := createSession(t, th, host, "hello from Windows over ssh")
+			// The workspace outlives the subtest: the remote daemon, stopped
+			// last, keeps the agent running in it until then.
+			workspace := filepath.Join(temp, tc.name+"-workspace")
+			if err := os.Mkdir(workspace, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			api := th.client("/" + name)
+			ws, err := nodev1connect.NewWorkspaceServiceClient(api).CreateWorkspace(th.ctx, &nodev1.CreateWorkspaceRequest{Path: workspace})
+			if err != nil {
+				t.Fatal(err)
+			}
+			created, err := nodev1connect.NewSessionServiceClient(api).CreateSession(th.ctx, &nodev1.CreateSessionRequest{
+				Workspace: ws.Workspace.Name, Agent: "claude", Text: "hello from Windows over ssh",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			session := created.Session.Name
 			waitFor(t, th.events, "echo on the Windows node", itemText("echo: hello from Windows over ssh"))
 			waitFor(t, th.events, "Windows session idle", sessionIdle(session))
 
