@@ -103,7 +103,9 @@ func TestSSHNode(t *testing.T) {
 
 // startSSHD runs sshd on a free 127.0.0.1 port, accepting a key made for the
 // test, and returns an ssh config whose host "test-vps" reaches it. Sessions
-// get pathPrefix in front of PATH, so the remote node finds the fake claude.
+// get pathPrefix in front of PATH, so the remote node finds the fake claude,
+// and a home of their own: the login shell would read the real one's rc
+// files, which put the directories of the installed agents first.
 func startSSHD(t *testing.T, dir, pathPrefix string) string {
 	t.Helper()
 	sshd, err := exec.LookPath("sshd")
@@ -141,8 +143,8 @@ KbdInteractiveAuthentication no
 UsePAM no
 StrictModes no
 PermitRootLogin yes
-SetEnv PATH=%s:/usr/local/bin:/usr/bin:/bin
-`, port, hostKey, filepath.Join(dir, "sshd.pid"), authorized, pathPrefix))
+SetEnv PATH=%s:/usr/local/bin:/usr/bin:/bin HOME=%s
+`, port, hostKey, filepath.Join(dir, "sshd.pid"), authorized, pathPrefix, t.TempDir()))
 	logFile, err := os.Create(filepath.Join(dir, "sshd.log"))
 	if err != nil {
 		t.Fatal(err)
