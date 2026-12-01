@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -46,19 +47,20 @@ var timelineIdle = 5 * time.Minute
 // Session is one conversation. Its fields after mgr are owned by the run
 // goroutine; every other goroutine goes through do.
 type Session struct {
-	mgr     *Manager
-	id      string
-	cmds    chan command
-	quit    chan struct{}
-	stopped chan struct{}
+	mgr      *Manager
+	id       string
+	cmds     chan command
+	quit     chan struct{}
+	stopped  chan struct{}
+	stopOnce sync.Once
 
 	data           *nodev1.Session
 	handle         string
 	pendingContext string
 	// forkFrom is the handle of the conversation this one branches off: until
 	// the agent told a handle of its own, every start forks that one.
-	forkFrom string
-	pendingSteer   *pendingSteerMsg
+	forkFrom     string
+	pendingSteer *pendingSteerMsg
 	// items is the timeline and index where each of its items is in it. The
 	// store holds the timeline too, so a session holds it only while it is
 	// in use: both are nil while the session sleeps, see wake and sleep.
@@ -67,15 +69,15 @@ type Session struct {
 	// unsaved are the items streamed into since they were stored.
 	unsaved map[string]bool
 	// idle fires once the session was left alone for timelineIdle.
-	idle *time.Timer
+	idle            *time.Timer
 	driverToSession map[string]string
 	sessionToDriver map[string]string
 	conn            driver.Conn
-	turn           string
-	turnStart      time.Time
-	genStart       time.Time
-	genElapsed     time.Duration
-	interrupting   bool
+	turn            string
+	turnStart       time.Time
+	genStart        time.Time
+	genElapsed      time.Duration
+	interrupting    bool
 	// restart tells Send to start the agent again before the next turn, as
 	// settings it took need.
 	restart bool
@@ -233,7 +235,7 @@ func (s *Session) run() {
 }
 
 func (s *Session) stop() {
-	close(s.quit)
+	s.stopOnce.Do(func() { close(s.quit) })
 	<-s.stopped
 }
 

@@ -760,7 +760,7 @@ func normalizeACPUsage(agentID string, u *promptUsage) (in, out, cacheRead, cach
 			if exclDist < inclDist || cached > in {
 				in += cached
 			}
-		} else if agentID == "antigravity" || cached > in {
+		} else if agentID == "antigravity" || agentID == "opencode" || cached > in {
 			in += cached
 		}
 	}

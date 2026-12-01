@@ -166,6 +166,30 @@ func TestTasks(t *testing.T) {
 	}
 }
 
+func TestDeleteSessionDeletesUsage(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "node.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.PutUsage("u1", "s1", "claude", 1, &nodev1.UsageRecord{Id: "u1", Session: "sessions/s1", Agent: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.PutUsage("u2", "s2", "claude", 2, &nodev1.UsageRecord{Id: "u2", Session: "sessions/s2", Agent: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteSession("s1"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.QueryUsage(0, 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Id != "u2" {
+		t.Fatalf("usage after deleting s1 = %v, want only u2", got)
+	}
+}
+
 func TestNodeSettings(t *testing.T) {
 	st, err := Open(filepath.Join(t.TempDir(), "node.db"))
 	if err != nil {

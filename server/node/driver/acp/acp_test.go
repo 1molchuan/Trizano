@@ -332,6 +332,12 @@ func TestNormalizeACPUsage(t *testing.T) {
 			wantIn:  234_138, wantOut: 4_256, wantRead: 114_842,
 		},
 		{
+			name:    "opencode exclusive without totalTokens low cache",
+			agentID: "opencode",
+			u:       promptUsage{InputTokens: 119_296, OutputTokens: 4_256, CachedReadTokens: 114_842},
+			wantIn:  234_138, wantOut: 4_256, wantRead: 114_842,
+		},
+		{
 			name:    "opencode anthropic-style exclusive with totalTokens",
 			agentID: "opencode",
 			u:       promptUsage{InputTokens: 12_000, OutputTokens: 450, ThoughtTokens: 600, CachedReadTokens: 85_000, CachedWriteTokens: 1_200, TotalTokens: 99_250},

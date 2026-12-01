@@ -90,6 +90,8 @@ CREATE TABLE attachments (
 	PRIMARY KEY (id, session_id)
 );
 CREATE INDEX attachments_by_session ON attachments (session_id);
+`, `
+CREATE INDEX usage_by_session ON usage_records (session_id);
 `}
 
 type Store struct {
@@ -277,7 +279,7 @@ func (s *Store) strings(query string, args ...any) ([]string, error) {
 	return out, rows.Err()
 }
 
-// DeleteSession removes the session, its items, its tasks and its watches.
+// DeleteSession removes the session and all data owned by it.
 func (s *Store) DeleteSession(id string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -289,6 +291,7 @@ func (s *Store) DeleteSession(id string) error {
 		`DELETE FROM tasks WHERE session_id = ?`,
 		`DELETE FROM watches WHERE session_id = ?`,
 		`DELETE FROM attachments WHERE session_id = ?`,
+		`DELETE FROM usage_records WHERE session_id = ?`,
 		`DELETE FROM sessions WHERE id = ?`,
 	} {
 		if _, err := tx.Exec(stmt, id); err != nil {
