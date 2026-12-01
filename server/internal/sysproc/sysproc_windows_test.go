@@ -18,6 +18,20 @@ import (
 // exits at once.
 func TestMain(m *testing.M) {
 	switch os.Getenv("SYSPROC_HELPER") {
+	case "detacher":
+		// As `molchuan-node attach` starts the daemon.
+		child := exec.Command(os.Args[0])
+		child.Env = append(os.Environ(), "SYSPROC_HELPER=child")
+		if err := SetDetached(child); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if err := child.Start(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Println(child.Process.Pid)
+		os.Exit(0)
 	case "parent":
 		child := exec.Command(os.Args[0])
 		child.Env = append(os.Environ(), "SYSPROC_HELPER=child")
@@ -98,6 +112,41 @@ func TestWindowsGroupWaitEndsLeftovers(t *testing.T) {
 	}
 	// The job is closed: ending it again does nothing.
 	g.Kill()
+}
+
+// A detached process started from a group, as the hub's `attach` starts the
+// node daemon, breaks away from the group's job and outlives it, here in the
+// job of a GitHub Actions step, which refuses breakaway itself.
+func TestWindowsDetachedLeavesGroup(t *testing.T) {
+	cmd := exec.Command(os.Args[0])
+	cmd.Env = append(os.Environ(), "SYSPROC_HELPER=detacher")
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	g, err := Start(cmd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	line, _ := bufio.NewReader(out).ReadString('\n')
+	if err := g.Wait(); err != nil {
+		t.Fatalf("detacher: %v %s", err, stderr.String())
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(line))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_TERMINATE, false, uint32(pid))
+	if err != nil {
+		t.Fatalf("the detached process is gone: %v", err)
+	}
+	defer windows.CloseHandle(h)
+	if ev, _ := windows.WaitForSingleObject(h, 1000); ev != uint32(windows.WAIT_TIMEOUT) {
+		t.Fatal("the detached process ended with its group")
+	}
+	windows.TerminateProcess(h, 0)
 }
 
 func TestWindowsBreakaway(t *testing.T) {

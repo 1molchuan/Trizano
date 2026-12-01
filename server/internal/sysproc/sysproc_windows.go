@@ -39,20 +39,24 @@ func LockExclusive(f *os.File) (bool, error) {
 
 // Job is a job object that ends the processes in it, and those they start,
 // once it is terminated or closed: Windows has no process groups to signal.
+// Like the job Win32-OpenSSH puts a session in, it lets a process started
+// with CREATE_BREAKAWAY_FROM_JOB leave: the node daemon, which `attach`
+// starts to outlive it (SetDetached).
 type Job struct {
 	mu sync.Mutex
 	// h is 0 once closed: a closed handle's value may name another object.
 	h windows.Handle
 }
 
-// NewJob creates a job object that kills its processes when closed.
+// NewJob creates a job object that kills its processes when closed and lets
+// them start processes that break away.
 func NewJob() (*Job, error) {
 	h, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
 		return nil, err
 	}
 	var info windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK
 	if _, err := windows.SetInformationJobObject(h, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
 		windows.CloseHandle(h)
 		return nil, err
