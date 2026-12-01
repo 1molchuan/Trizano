@@ -2512,7 +2512,7 @@ dependencies = [
 
 [[package]]
 name = "molchuan-desktop"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
  "axum",
  "base64 0.22.1",
