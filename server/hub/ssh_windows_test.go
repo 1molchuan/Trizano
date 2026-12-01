@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -122,8 +123,9 @@ func TestWindowsSSHNode(t *testing.T) {
 				t.Errorf("the daemon started again at %v, first at %v: it ended with the ssh session", again.GetStartTime().AsTime(), info.GetStartTime().AsTime())
 			}
 			list, err := nodev1connect.NewSessionServiceClient(th.client("/"+name)).ListSessions(th.ctx, &nodev1.ListSessionsRequest{})
-			if err != nil || len(list.Sessions) != 1 {
-				t.Fatalf("sessions %v, %v", list, err)
+			// A relative --remote-dir keeps its state across the CI's runs.
+			if err != nil || !slices.ContainsFunc(list.Sessions, func(s *nodev1.Session) bool { return s.Name == session }) {
+				t.Fatalf("sessions %v, %v; want %s", list, err, session)
 			}
 		})
 	}
