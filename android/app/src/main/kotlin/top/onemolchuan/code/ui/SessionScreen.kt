@@ -33,11 +33,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -353,7 +355,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                 if (items == null) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (isClaude) ClawdCrab(ClawdPose.WALK, ClawdSize.Inline)
+                            if (isClaude) Clawd("walk", ClawdSize.Inline)
                             else AgentBrandIcon(session.agent, 28.dp)
                             Muted("正在载入会话…")
                         }
@@ -912,7 +914,19 @@ private fun AgentActivityStrip(
                 warming = warming,
                 idleMs = idleMs,
             )
-            ClawdCrab(pose = pose, unit = ClawdSize.Inline, playing = true)
+            Box(
+                Modifier.width(68.dp).height(46.dp),
+                contentAlignment = Alignment.BottomStart,
+            ) {
+                val on = Modifier.wrapContentHeight(Alignment.Bottom, unbounded = true).offset(y = 1.dp)
+                when (pose) {
+                    "laptop" -> Clawd("laptop", ClawdSize.Inline, on, flush = true)
+                    "walk" -> Clawd("walk", ClawdSize.Inline, on, flush = true)
+                    "stretch" -> Clawd("stretch", ClawdSize.Inline, on, flush = true)
+                    "snooze" -> Clawd("snooze", ClawdSize.Inline, on, flush = true)
+                    else -> Clawd("front", ClawdSize.Inline, on, rest = 7000, flush = true)
+                }
+            }
         } else {
             Row(
                 Modifier.padding(bottom = 2.dp),
@@ -1040,7 +1054,7 @@ private fun SessionMenuSheet(
         subtitle = subtitle,
         leading = if (activePage == "menu") {
             {
-                if (isClaude) ClawdCrab(ClawdPose.STAND, unit = ClawdSize.Mark, playing = true)
+                if (isClaude) Clawd("front", unit = ClawdSize.Mark, rest = 7000)
                 else AgentBrandIcon(session.agent, 18.dp)
             }
         } else null,

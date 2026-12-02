@@ -166,7 +166,7 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
                                 .raisedSurface(RoundedCornerShape(16.dp), lift = 4.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            if (isClaude) ClawdCrab(ClawdPose.STRETCH, unit = ClawdSize.Mark, playing = true)
+                            if (isClaude) Clawd("stretch", unit = ClawdSize.Mark)
                             else AgentBrandIcon(agent.id, size = 28.dp)
                         }
                         Column(Modifier.weight(1f)) {
@@ -412,7 +412,7 @@ private fun ImportNativeBottomSheet(
 
             if (loading && list.isEmpty()) {
                 Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
-                    ClawdCrab(ClawdPose.WALK, unit = ClawdSize.Inline)
+                    Clawd("walk", unit = ClawdSize.Inline)
                 }
             } else if (list.isEmpty()) {
                 Muted("未在该工作区发现智能体的原生会话。", Modifier.padding(vertical = 24.dp))

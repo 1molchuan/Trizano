@@ -18,6 +18,8 @@ import top.onemolchuan.code.auth.SecureStore
 import top.onemolchuan.code.auth.Standing
 import top.onemolchuan.code.state.Store
 import top.onemolchuan.code.ui.AppearanceStore
+import top.onemolchuan.code.ui.Sprite
+import top.onemolchuan.code.ui.loadClawdAssets
 
 class MolchuanApp : Application() {
     /** The activity on screen, which the fingerprint prompt needs. */
@@ -36,6 +38,9 @@ class MolchuanApp : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + uncaughtHandler)
 
     val appearance by lazy { AppearanceStore(this) }
+
+    /** Official Clawd sprite sheets bundled in assets/clawd/, decoded once per process. */
+    val clawd: Map<String, Sprite> by lazy { loadClawdAssets(assets) }
 
     val account by lazy { Account(SecureStore(this), DeviceKey { activity }) }
 

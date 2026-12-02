@@ -257,7 +257,7 @@ private fun HomeScreen(store: Store, state: AppState, standing: Standing.SignedI
                             contentAlignment = Alignment.Center,
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ClawdCrab(ClawdPose.WALK, unit = ClawdSize.Mark, playing = true)
+                                Clawd("walk", unit = ClawdSize.Mark)
                                 Text(
                                     if (refreshing) "正在同步…" else "松开刷新",
                                     style = MaterialTheme.typography.labelMedium,
@@ -574,7 +574,7 @@ private fun SessionsPane(
                 item(key = "connecting") {
                     Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            ClawdCrab(ClawdPose.WALK, unit = ClawdSize.Inline)
+                            Clawd("walk", unit = ClawdSize.Inline)
                             Muted("正在连接多机网格…")
                         }
                     }
@@ -865,9 +865,10 @@ private fun EmptySessionsHero(searching: Boolean, onNew: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        ClawdCrab(
-            pose = if (searching) ClawdPose.STAND else ClawdPose.STRETCH,
+        Clawd(
+            pose = if (searching) "front" else "stretch",
             unit = ClawdSize.Hero,
+            rest = if (searching) 7000 else 0,
         )
         Text(
             if (searching) "没有找到匹配的会话" else "今天要让哪位智能体开工？",
@@ -1003,10 +1004,9 @@ private fun SessionCardRow(
             contentAlignment = Alignment.Center,
         ) {
             if (isClaudeAgent(session.agent) && (running || session.attention)) {
-                ClawdCrab(
-                    pose = ClawdPose.WALK,
+                Clawd(
+                    pose = "walk",
                     unit = ClawdSize.Mark,
-                    playing = true,
                 )
             } else {
                 AgentBrandIcon(agent = session.agent, size = 21.dp)

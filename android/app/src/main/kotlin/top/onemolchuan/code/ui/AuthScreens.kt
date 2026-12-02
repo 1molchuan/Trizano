@@ -199,7 +199,7 @@ private fun AuthFrame(title: String, subtitle: String, content: @Composable andr
                     Logo(28.dp)
                     Text("Trizano", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
-                ClawdCrab(ClawdPose.STAND, unit = ClawdSize.Mark, playing = true)
+                Clawd("front", ClawdSize.Mark, rest = 7000)
             }
             Text(title, style = MaterialTheme.typography.titleLarge)
             Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

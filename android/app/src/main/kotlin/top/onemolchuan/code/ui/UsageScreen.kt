@@ -127,7 +127,7 @@ fun UsageScreen(hub: Hub, nav: Nav) {
                 item(key = "loading") {
                     Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            ClawdCrab(ClawdPose.LAPTOP, unit = ClawdSize.Inline)
+                            Clawd("laptop", unit = ClawdSize.Inline)
                             Muted("正在汇总多机用量…")
                         }
                     }

@@ -8,7 +8,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import top.onemolchuan.code.ui.AppearanceConfig
 import top.onemolchuan.code.ui.CLAWD_NAP_AFTER_MS
-import top.onemolchuan.code.ui.ClawdPose
 import top.onemolchuan.code.ui.SurfacePreset
 import top.onemolchuan.code.ui.ThemeMode
 import top.onemolchuan.code.ui.agentProductName
@@ -43,12 +42,12 @@ class AgentBrandTest {
 
     @Test
     fun clawdPoseFollowsSessionLifecycle() {
-        assertEquals(ClawdPose.SNOOZE, clawdPose(online = false, working = true, waiting = true, warming = true, idleMs = 0))
-        assertEquals(ClawdPose.WALK, clawdPose(online = true, working = true, waiting = true, warming = false, idleMs = 0))
-        assertEquals(ClawdPose.LAPTOP, clawdPose(online = true, working = true, waiting = false, warming = true, idleMs = 0))
-        assertEquals(ClawdPose.STRETCH, clawdPose(online = true, working = false, waiting = false, warming = true, idleMs = 0))
-        assertEquals(ClawdPose.SNOOZE, clawdPose(online = true, working = false, waiting = false, warming = false, idleMs = CLAWD_NAP_AFTER_MS))
-        assertEquals(ClawdPose.STAND, clawdPose(online = true, working = false, waiting = false, warming = false, idleMs = 5_000L))
+        assertEquals("snooze", clawdPose(online = false, working = true, waiting = true, warming = true, idleMs = 0))
+        assertEquals("walk", clawdPose(online = true, working = true, waiting = true, warming = false, idleMs = 0))
+        assertEquals("laptop", clawdPose(online = true, working = true, waiting = false, warming = true, idleMs = 0))
+        assertEquals("stretch", clawdPose(online = true, working = false, waiting = false, warming = true, idleMs = 0))
+        assertEquals("snooze", clawdPose(online = true, working = false, waiting = false, warming = false, idleMs = CLAWD_NAP_AFTER_MS))
+        assertEquals("stand", clawdPose(online = true, working = false, waiting = false, warming = false, idleMs = 5_000L))
     }
 
     @Test

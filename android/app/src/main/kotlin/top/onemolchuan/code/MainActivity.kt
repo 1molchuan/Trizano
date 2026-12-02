@@ -12,6 +12,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -19,6 +20,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import top.onemolchuan.code.auth.Standing
 import top.onemolchuan.code.notify.ConnectionService
+import top.onemolchuan.code.ui.LocalClawd
 import top.onemolchuan.code.ui.LockedScreen
 import top.onemolchuan.code.ui.MolchuanTheme
 import top.onemolchuan.code.ui.SetupScreen
@@ -42,22 +44,24 @@ class MainActivity : FragmentActivity() {
                 enableEdgeToEdge(style, style)
             }
             MolchuanTheme(config = appearance, store = app.appearance) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background,
-                    contentColor = MaterialTheme.colorScheme.onBackground,
-                ) {
-                    val standing by app.account.standing.collectAsStateWithLifecycle()
-                    val store by app.store.collectAsStateWithLifecycle()
-                    when (val s = standing) {
-                        Standing.Unpaired -> SetupScreen(app.account)
-                        is Standing.Locked -> LockedScreen(app.account, s.hubUrl)
-                        is Standing.SignedIn -> store?.let { SignedInApp(app, s, it) }
-                    }
-                    if (standing is Standing.SignedIn) {
-                        LaunchedEffect(Unit) {
-                            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            startForegroundService(Intent(this@MainActivity, ConnectionService::class.java))
+                CompositionLocalProvider(LocalClawd provides app.clawd) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background,
+                        contentColor = MaterialTheme.colorScheme.onBackground,
+                    ) {
+                        val standing by app.account.standing.collectAsStateWithLifecycle()
+                        val store by app.store.collectAsStateWithLifecycle()
+                        when (val s = standing) {
+                            Standing.Unpaired -> SetupScreen(app.account)
+                            is Standing.Locked -> LockedScreen(app.account, s.hubUrl)
+                            is Standing.SignedIn -> store?.let { SignedInApp(app, s, it) }
+                        }
+                        if (standing is Standing.SignedIn) {
+                            LaunchedEffect(Unit) {
+                                askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                startForegroundService(Intent(this@MainActivity, ConnectionService::class.java))
+                            }
                         }
                     }
                 }
