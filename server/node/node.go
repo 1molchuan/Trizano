@@ -30,7 +30,7 @@ import (
 
 const (
 	eventMaxBytes = 16 << 20
-	eventMaxAge   = 10 * time.Minute
+	eventMaxAge   = time.Hour
 	// unsentAttachmentAge is how long an upload may wait for its message to
 	// be sent before the node, when it starts, removes it.
 	unsentAttachmentAge = 24 * time.Hour
