@@ -141,7 +141,15 @@ func (c *conn) applySubagentMeta(it *nodev1.Item, call *nodev1.ToolCall, u *tool
 		if sub.SubagentId != "" {
 			c.childSessionTool[sub.SubagentId] = u.ToolCallID
 		}
+		supportsChild := c.supportsChildSessions
+		var genericTaskID string
+		if c.agentID != "antigravity" && (!supportsChild || sub.SubagentId != "") {
+			genericTaskID = c.taskIDForToolLocked(u.ToolCallID, sub.SubagentId)
+		}
 		c.mu.Unlock()
+		if genericTaskID != "" {
+			c.upsertACPSubagentTask(genericTaskID, u.ToolCallID, cmp.Or(call.Title, sub.SubagentType, "子代理"), nodev1.TaskState_TASK_STATE_RUNNING, sub.Progress, sub.Tokens, sub.ToolUses, sub.Background)
+		}
 	} else {
 		c.finishChildSessionTask(u.ToolCallID, sub.SubagentId, call.Status)
 	}
@@ -368,6 +376,15 @@ func (c *conn) endChildStream(childSessionID, parentToolID string) {
 	}
 }
 
+func (c *conn) taskIDForToolLocked(toolCallID, preferred string) string {
+	for id, t := range c.subagentTasks {
+		if t.ToolItem == toolCallID {
+			return id
+		}
+	}
+	return cmp.Or(preferred, toolCallID)
+}
+
 func (c *conn) finishChildSessionTask(toolCallID, childSessionID string, status nodev1.ToolStatus) {
 	c.mu.Lock()
 	if c.activeTaskToolID == toolCallID {
@@ -381,11 +398,11 @@ func (c *conn) finishChildSessionTask(toolCallID, childSessionID string, status 
 			}
 		}
 	}
+	taskID := c.taskIDForToolLocked(toolCallID, childSessionID)
 	c.mu.Unlock()
-	if childSessionID == "" {
-		return
+	if childSessionID != "" {
+		c.endChildStream(childSessionID, toolCallID)
 	}
-	c.endChildStream(childSessionID, toolCallID)
 	if c.agentID == "antigravity" {
 		// Antigravity invoke_subagent completes as soon as it spawns a background subagent;
 		// the transcript/DB watcher owns the task's terminal state.
@@ -404,14 +421,15 @@ func (c *conn) finishChildSessionTask(toolCallID, childSessionID string, status 
 			var tokens int64
 			var toolUses int32
 			var bg bool
+			var role string
 			summary := pcall.Output
 			if sub != nil {
-				tokens, toolUses, bg = sub.Tokens, sub.ToolUses, sub.Background
+				tokens, toolUses, bg, role = sub.Tokens, sub.ToolUses, sub.Background, sub.SubagentType
 				if summary == "" {
 					summary = sub.Progress
 				}
 			}
-			c.upsertACPSubagentTask(childSessionID, toolCallID, cmp.Or(pcall.Title, "子代理"), state, summary, tokens, toolUses, bg)
+			c.upsertACPSubagentTask(taskID, toolCallID, cmp.Or(pcall.Title, role, "子代理"), state, summary, tokens, toolUses, bg)
 		}
 	}
 }

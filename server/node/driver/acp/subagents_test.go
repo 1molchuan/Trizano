@@ -294,3 +294,47 @@ verify:
 		t.Fatalf("parent subagent = %v", sub)
 	}
 }
+
+func TestGenericACPSubagentEmitsAgentTask(t *testing.T) {
+	c := newConn(&captureWriter{}, nil, driver.Spec{})
+	c.agentID = "copilot"
+	c.sessionID = "s-copilot"
+
+	lines := []string{
+		`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-copilot","update":{"sessionUpdate":"tool_call","toolCallId":"tc-gen-1","name":"task","title":"Review diff","status":"in_progress","rawInput":{"description":"Review diff","subagent_type":"reviewer","prompt":"Inspect changes"}}}}`,
+		`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-copilot","update":{"sessionUpdate":"tool_call_update","toolCallId":"tc-gen-1","status":"completed","rawOutput":{"subagent_id":"sub-late-1","output":"Looks good."}}}}`,
+		`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-copilot","update":{"sessionUpdate":"tool_call","toolCallId":"tc-gen-2","name":"subagent","status":"failed","rawInput":{"role":"tester","prompt":"Run tests"},"rawOutput":{"output":"tests failed"}}}}`,
+	}
+	for _, line := range lines {
+		if err := c.peer.Dispatch([]byte(line), c); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var tasks []*nodev1.Task
+	for {
+		select {
+		case ev := <-c.events:
+			if tu, ok := ev.(driver.TaskUpdate); ok {
+				tasks = append(tasks, tu.Task)
+			}
+		default:
+			goto verify
+		}
+	}
+verify:
+	if len(tasks) != 3 {
+		t.Fatalf("got %d task updates, want 3: %#v", len(tasks), tasks)
+	}
+	// First task started and completed under the same id without duplicating when subagent_id appeared on completion.
+	if tasks[0].Name != "tc-gen-1" || tasks[0].Kind != nodev1.TaskKind_TASK_KIND_AGENT || tasks[0].ToolItem != "tc-gen-1" || tasks[0].State != nodev1.TaskState_TASK_STATE_RUNNING || tasks[0].Title != "Review diff" {
+		t.Fatalf("task[0] = %v", tasks[0])
+	}
+	if tasks[1].Name != "tc-gen-1" || tasks[1].State != nodev1.TaskState_TASK_STATE_COMPLETED || tasks[1].EndTime == nil || !strings.Contains(tasks[1].Summary, "Looks good.") {
+		t.Fatalf("task[1] = %v", tasks[1])
+	}
+	// Failed task emitted directly in terminal state.
+	if tasks[2].Name != "tc-gen-2" || tasks[2].Kind != nodev1.TaskKind_TASK_KIND_AGENT || tasks[2].State != nodev1.TaskState_TASK_STATE_FAILED || tasks[2].EndTime == nil || tasks[2].Title != "tester" {
+		t.Fatalf("task[2] = %v", tasks[2])
+	}
+}
