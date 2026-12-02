@@ -319,6 +319,7 @@ fun SessionSidePanelContent(
                 onOpenFiles = onOpenFiles,
                 onOpenDiff = onOpenDiff,
                 onSendCompact = onSendCompact,
+                onOpenSession = onOpenSession,
                 onOpenTask = { task ->
                     onNavigate(SidePanelPage.Detail(taskName = task.name, toolItemId = task.toolItem.ifBlank { null }))
                 },
@@ -360,6 +361,7 @@ private fun SidePanelOverview(
     onOpenFiles: (relPath: String?) -> Unit,
     onOpenDiff: () -> Unit,
     onSendCompact: () -> Unit,
+    onOpenSession: (targetNodeId: String, targetSession: String) -> Unit,
     onOpenTask: (Task) -> Unit,
 ) {
     val context = LocalContext.current
@@ -461,6 +463,19 @@ private fun SidePanelOverview(
             if (latestTodos.isNotEmpty()) {
                 item(key = "todos") {
                     TodosPanelSection(latestTodos)
+                }
+            }
+
+            // 3b. Discussion room participants (mapped into the Subagents & Tasks side panel)
+            if (isDiscussionSession(session) && session.hasDiscussion() && session.discussion.participantsCount > 0) {
+                item(key = "discussion-participants") {
+                    DiscussionParticipantsPanelSection(
+                        nodeId = nodeId,
+                        node = node,
+                        session = session,
+                        timelineItems = timelineItems,
+                        onOpenSession = onOpenSession,
+                    )
                 }
             }
 

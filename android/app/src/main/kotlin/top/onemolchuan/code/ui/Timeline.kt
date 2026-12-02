@@ -155,6 +155,7 @@ fun TimelineItem(
     item: Item,
     workspace: String? = null,
     showThinking: Boolean = true,
+    discussionPreset: String = "",
     tasksByToolItem: Map<String, Task> = emptyMap(),
     childrenByParent: Map<String, List<Item>> = emptyMap(),
     onOpenSession: ((targetNodeId: String, targetSession: String) -> Unit)? = null,
@@ -210,6 +211,19 @@ fun TimelineItem(
             Text(item.notice.text, style = MaterialTheme.typography.bodySmall, color = color)
         }
         Item.BodyCase.TURN_END -> TurnEndLine(item.turnEnd)
+        Item.BodyCase.DISCUSSION -> DiscussionEntryCard(
+            hub = hub,
+            nodeId = nodeId,
+            workspace = workspace,
+            entry = item.discussion,
+            presetId = discussionPreset,
+            onOpenSession = onOpenSession,
+        )
+        Item.BodyCase.DISCUSSION_PROGRESS -> DiscussionProgressCard(
+            nodeId = nodeId,
+            progress = item.discussionProgress,
+            onOpenSession = onOpenSession,
+        )
         else -> {}
     }
 }

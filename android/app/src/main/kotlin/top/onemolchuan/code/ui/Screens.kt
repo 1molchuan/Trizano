@@ -63,6 +63,8 @@ import molchuan.hub.v1.revokeDeviceRequest
 import molchuan.node.v1.NativeSession
 import molchuan.node.v1.Skill
 import molchuan.node.v1.createSessionRequest
+import molchuan.node.v1.discussionConfig
+import molchuan.node.v1.discussionParticipant
 import molchuan.node.v1.discoverNativeSessionsRequest
 import molchuan.node.v1.importNativeSessionRequest
 import molchuan.node.v1.listSkillsRequest
@@ -89,13 +91,29 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
     var model by rememberSaveable { mutableStateOf("") }
     var mode by rememberSaveable { mutableStateOf("") }
     var planMode by rememberSaveable { mutableStateOf(false) }
+    var discussionMode by rememberSaveable { mutableStateOf(false) }
+    var discPreset by rememberSaveable { mutableStateOf("committee") }
+    var discTitle by rememberSaveable { mutableStateOf("") }
+    var discMaxRounds by rememberSaveable { mutableStateOf(3) }
+    var discParticipants by remember(nodeId) { mutableStateOf(defaultDiscussionParticipants(discPreset, agents)) }
+    var discChairId by remember(nodeId) { mutableStateOf(defaultDiscussionChairId(discPreset, discParticipants)) }
+    val enabledAgentIdsKey = agents.filter { it.unavailableReason.isEmpty() }.joinToString(",") { it.id }
+    LaunchedEffect(nodeId, enabledAgentIdsKey) {
+        if (enabledAgentIdsKey.isEmpty()) return@LaunchedEffect
+        val validIds = enabledAgentIdsKey.split(",").toSet()
+        if (discParticipants.size < 2 || discParticipants.any { it.agent.isEmpty() || it.agent !in validIds }) {
+            val fresh = defaultDiscussionParticipants(discPreset, agents)
+            discParticipants = fresh
+            discChairId = defaultDiscussionChairId(discPreset, fresh)
+        }
+    }
     var showImport by remember { mutableStateOf(false) }
     var skills by remember(nodeId, chosenWorkspace) { mutableStateOf<List<Skill>>(emptyList()) }
     val snackbar = LocalSnackbar.current
     val extra = LocalExtra.current
-    val isClaude = agent != null && isClaudeAgent(agent.id)
+    val isClaude = !discussionMode && agent != null && isClaudeAgent(agent.id)
     val hasCustomAccent = LocalAppearanceConfig.current.customAccentHex != null
-    val accent = if (isClaude && !hasCustomAccent) extra.clayEmphasized else MaterialTheme.colorScheme.primary
+    val accent = if ((isClaude || discussionMode) && !hasCustomAccent) extra.clayEmphasized else MaterialTheme.colorScheme.primary
 
     LaunchedEffect(nodeId, chosenWorkspace) {
         val nid = nodeId
@@ -150,8 +168,19 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            // Selected agent hero preview
-            if (agent != null) {
+            // Mode switcher: Single Agent vs Discussion Room
+            item(key = "session-kind") {
+                SegmentedPill(
+                    options = listOf("single" to "单智能体", "discussion" to "讨论室"),
+                    selected = if (discussionMode) "discussion" else "single",
+                    onSelect = { discussionMode = (it == "discussion") },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    height = 40.dp,
+                )
+            }
+
+            // Selected agent hero preview (single-agent mode)
+            if (!discussionMode && agent != null) {
                 item(key = "hero") {
                     Row(
                         Modifier
@@ -184,48 +213,72 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
                 }
             }
 
-            // Agent selector with real brand icons & proper product names
-            item(key = "agents-label") { SectionHeading("AI 智能体", Modifier.padding(start = 0.dp)) }
-            item(key = "agents-list") {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    for (a in agents) {
-                        val selected = a.id == agent?.id
-                        val available = a.unavailableReason.isEmpty()
-                        val border = when {
-                            selected && isClaudeAgent(a.id) -> extra.clay
-                            selected -> MaterialTheme.colorScheme.primary
-                            else -> extra.ring
-                        }
-                        val bg = when {
-                            selected && isClaudeAgent(a.id) -> extra.clay.copy(alpha = 0.14f)
-                            selected -> MaterialTheme.colorScheme.primaryContainer
-                            else -> extra.raised
-                        }
-                        Row(
-                            Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(bg)
-                                .border(if (selected) 1.5.dp else 1.dp, border, RoundedCornerShape(14.dp))
-                                .clickable(enabled = available) {
-                                    agentId = a.id
-                                    model = ""
-                                    mode = ""
-                                    planMode = false
-                                }
-                                .padding(horizontal = 12.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            AgentBrandIcon(a.id, size = 19.dp)
-                            Text(
-                                text = agentProductName(a.id, a.title),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (available) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                            )
+            if (discussionMode) {
+                item(key = "discussion-setup") {
+                    DiscussionSetupSection(
+                        agents = agents,
+                        presetId = discPreset,
+                        title = discTitle,
+                        maxRounds = discMaxRounds,
+                        chairId = discChairId,
+                        participants = discParticipants,
+                        onPresetChange = { nextPreset ->
+                            discPreset = nextPreset
+                            discMaxRounds = discussionPresetMeta(nextPreset).defaultMaxRounds
+                            val fresh = defaultDiscussionParticipants(nextPreset, agents)
+                            discParticipants = fresh
+                            discChairId = defaultDiscussionChairId(nextPreset, fresh)
+                        },
+                        onTitleChange = { discTitle = it },
+                        onMaxRoundsChange = { discMaxRounds = it },
+                        onChairChange = { discChairId = it },
+                        onParticipantsChange = { discParticipants = it },
+                    )
+                }
+            } else {
+                // Agent selector with real brand icons & proper product names
+                item(key = "agents-label") { SectionHeading("AI 智能体", Modifier.padding(start = 0.dp)) }
+                item(key = "agents-list") {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        for (a in agents) {
+                            val selected = a.id == agent?.id
+                            val available = a.unavailableReason.isEmpty()
+                            val border = when {
+                                selected && isClaudeAgent(a.id) -> extra.clay
+                                selected -> MaterialTheme.colorScheme.primary
+                                else -> extra.ring
+                            }
+                            val bg = when {
+                                selected && isClaudeAgent(a.id) -> extra.clay.copy(alpha = 0.14f)
+                                selected -> MaterialTheme.colorScheme.primaryContainer
+                                else -> extra.raised
+                            }
+                            Row(
+                                Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(bg)
+                                    .border(if (selected) 1.5.dp else 1.dp, border, RoundedCornerShape(14.dp))
+                                    .clickable(enabled = available) {
+                                        agentId = a.id
+                                        model = ""
+                                        mode = ""
+                                        planMode = false
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                AgentBrandIcon(a.id, size = 19.dp)
+                                Text(
+                                    text = agentProductName(a.id, a.title),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (available) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                                )
+                            }
                         }
                     }
                 }
@@ -276,7 +329,7 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
                 }
             }
 
-            if (agent?.supportsPlan == true) {
+            if (!discussionMode && agent?.supportsPlan == true) {
                 item(key = "plan-group") {
                     Spacer(Modifier.height(8.dp))
                     SurfaceGroup {
@@ -292,26 +345,55 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
             item { Spacer(Modifier.height(12.dp)) }
         }
 
+        val canStartDiscussion = discussionMode && chosenWorkspace != null && discParticipants.size >= 2 && discParticipants.all { it.agent.isNotBlank() }
         Composer(
-            placeholder = if (agent != null) "让 ${agentProductName(agent.id, agent.title)} 做点什么…（输入 / 调用命令）" else "选择工作区和智能体开始…",
+            placeholder = when {
+                discussionMode -> "输入讨论议题，发起「${discussionPresetMeta(discPreset).title}」…"
+                agent != null -> "让 ${agentProductName(agent.id, agent.title)} 做点什么…（输入 / 调用命令）"
+                else -> "选择工作区和智能体开始…"
+            },
             running = false,
             accentColor = accent,
-            commands = slashMenuItems,
-            enabled = agent != null && chosenWorkspace != null,
+            commands = if (discussionMode) emptyList() else slashMenuItems,
+            enabled = if (discussionMode) canStartDiscussion else (agent != null && chosenWorkspace != null),
             hub = hub,
             nodeId = nodeId,
             onSend = { text, attachments ->
                 try {
                     val targetNode = nodeId!!
-                    val created = hub.node(targetNode).sessions.createSession(createSessionRequest {
-                        this.workspace = chosenWorkspace!!
-                        this.agent = agent!!.id
-                        this.model = model
-                        this.mode = mode
-                        if (agent.supportsPlan) this.plan = planMode
-                        this.text = text
-                        this.attachments += attachments
-                    }).getOrThrow().session
+                    val created = if (discussionMode) {
+                        hub.node(targetNode).sessions.createSession(createSessionRequest {
+                            this.workspace = chosenWorkspace!!
+                            this.agent = DISCUSSION_AGENT_ID
+                            this.title = discTitle.trim()
+                            this.text = text
+                            this.attachments += attachments
+                            this.discussion = discussionConfig {
+                                this.preset = discPreset
+                                this.maxRounds = discMaxRounds
+                                this.chairParticipantId = discChairId
+                                this.participants += discParticipants.map { p ->
+                                    discussionParticipant {
+                                        this.id = p.id
+                                        this.name = p.name.trim()
+                                        this.agent = p.agent
+                                        this.model = p.model
+                                        this.role = p.role
+                                    }
+                                }
+                            }
+                        }).getOrThrow().session
+                    } else {
+                        hub.node(targetNode).sessions.createSession(createSessionRequest {
+                            this.workspace = chosenWorkspace!!
+                            this.agent = agent!!.id
+                            this.model = model
+                            this.mode = mode
+                            if (agent.supportsPlan) this.plan = planMode
+                            this.text = text
+                            this.attachments += attachments
+                        }).getOrThrow().session
+                    }
                     store.putSession(targetNode, created)
                     nav.replace(Route.Session(targetNode, created.name))
                     true

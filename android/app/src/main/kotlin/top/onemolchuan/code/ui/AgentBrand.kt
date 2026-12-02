@@ -6,6 +6,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,6 +62,7 @@ fun canonicalAgentId(agentId: String): String = when (agentId.trim().lowercase()
     "gemini", "gemini-cli" -> "gemini"
     "opencode", "open-code" -> "opencode"
     "copilot", "github-copilot" -> "copilot"
+    "discussion" -> "discussion"
     else -> agentId.trim().lowercase()
 }
 
@@ -76,6 +80,7 @@ fun agentProductName(agentId: String, fallbackTitle: String = ""): String = when
     "gemini" -> "Gemini"
     "opencode" -> "OpenCode"
     "copilot" -> "Copilot"
+    "discussion" -> "讨论室"
     else -> fallbackTitle.trim().ifBlank {
         agentId.trim().replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
     }
@@ -89,6 +94,7 @@ fun agentShortName(agentId: String, fallbackTitle: String = ""): String = when (
     "gemini" -> "Gemini"
     "opencode" -> "OpenCode"
     "copilot" -> "Copilot"
+    "discussion" -> "讨论室"
     else -> agentProductName(agentId, fallbackTitle)
 }
 
@@ -101,6 +107,7 @@ fun agentBrandTint(agentId: String): Color = when (canonicalAgentId(agentId)) {
     "codex" -> MaterialTheme.colorScheme.onSurface
     "opencode" -> Color(0xFF10B981)
     "copilot" -> Color(0xFF8B5CF6)
+    "discussion" -> ClaudeClay
     else -> MaterialTheme.colorScheme.primary
 }
 
@@ -211,6 +218,12 @@ fun AgentBrandIcon(agent: String, size: Dp = 18.dp, modifier: Modifier = Modifie
         "gemini" -> GeminiStarIcon(size = size, modifier = modifier)
         "opencode" -> OpenCodeIcon(size = size, color = MaterialTheme.colorScheme.onSurface, modifier = modifier)
         "copilot" -> CopilotIcon(size = size, color = MaterialTheme.colorScheme.onSurface, modifier = modifier)
+        "discussion" -> Icon(
+            imageVector = Icons.Outlined.Forum,
+            contentDescription = "讨论室",
+            tint = ClaudeClay,
+            modifier = modifier.size(size),
+        )
         else -> {
             val label = agentProductName(agent)
             val initial = label.firstOrNull()?.uppercase() ?: "A"

@@ -133,6 +133,7 @@ import molchuan.node.v1.Agent
 import molchuan.node.v1.AgentMode
 import molchuan.node.v1.AgentOption
 import molchuan.node.v1.ContextUsage
+import molchuan.node.v1.DiscussionParticipant
 import molchuan.node.v1.Item
 import molchuan.node.v1.ModeLevel
 import molchuan.node.v1.QueuedMessage
@@ -260,6 +261,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
     val workspace = node.workspaces[session.workspace]
     val running = session.state == SessionState.SESSION_STATE_RUNNING
     val isClaude = isClaudeAgent(session.agent)
+    val isDiscussion = isDiscussionSession(session)
     val tasks = remember(node.tasks, session.name) { sessionTasks(node.tasks, session.name) }
     val tasksByToolItem = remember(tasks) {
         buildMap {
@@ -357,7 +359,12 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
     }
 
     val headerSub = buildList {
-        add(agentShortName(session.agent, agent?.title.orEmpty()))
+        if (isDiscussion && session.hasDiscussion()) {
+            val preset = discussionPresetMeta(session.discussion.preset)
+            add("${preset.title} · ${session.discussion.participantsCount}人")
+        } else {
+            add(agentShortName(session.agent, agent?.title.orEmpty()))
+        }
         val loc = listOf(node.node.title, workspace?.title.orEmpty()).filter { it.isNotBlank() }.joinToString("/")
         if (loc.isNotBlank()) add(loc)
         if (session.hasContext() && session.context.windowTokens > 0 && session.context.usedTokens > 0) {
@@ -367,7 +374,23 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
         session.worktreeBranch.takeIf { it.isNotBlank() }?.let { add("⎇ $it") }
     }.joinToString(" · ")
 
-    val runningTaskCount = remember(tasks) { tasks.count { it.state == TaskState.TASK_STATE_RUNNING } }
+    val runningTaskCount = remember(tasks, isDiscussion, session, node.sessions, timeline?.items) {
+        val base = tasks.count { it.state == TaskState.TASK_STATE_RUNNING }
+        if (!isDiscussion || !session.hasDiscussion()) {
+            base
+        } else {
+            val latestProgress = timeline?.items?.lastOrNull { it.bodyCase == Item.BodyCase.DISCUSSION_PROGRESS }?.discussionProgress
+            val activeParticipants = session.discussion.participantsList.count { p ->
+                val child = if (p.session.isNotBlank()) node.sessions[p.session] else null
+                val progressState = latestProgress?.participantsList?.firstOrNull { it.participantId == p.id }?.state.orEmpty()
+                child?.state == SessionState.SESSION_STATE_RUNNING ||
+                    child?.attention == true ||
+                    progressState == "running" ||
+                    progressState == "needs_input"
+            }
+            base + activeParticipants
+        }
+    }
     val timelineListState = rememberLazyListState()
     val timelineEntries = remember(timeline?.items) { timeline?.items?.let(::groupTimelineEntries) }
     val answerPromptAction: (Item, molchuan.node.v1.PromptOption, List<List<String>>, String) -> Unit = { prompt, option, answers, feedback ->
@@ -510,6 +533,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                                         showThinking = showThinking,
                                         tasksByToolItem = tasksByToolItem,
                                         childrenByParent = childrenByParent,
+                                        discussionPreset = if (isDiscussion && session.hasDiscussion()) session.discussion.preset else "",
                                         onOpenSession = pushSession,
                                         onInspectTool = { inspectingTool = it },
                                         onOpenSubagent = openSubagentDetail,
@@ -719,12 +743,22 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
             )
 
             val hasCustomAccent = LocalAppearanceConfig.current.customAccentHex != null
+            val hasDiscussionEntries = remember(timeline?.items) {
+                timeline?.items?.any { it.bodyCase == Item.BodyCase.DISCUSSION } == true
+            }
             Composer(
-                placeholder = if (running) "发送将排队 · 长按发送立即插话" else "输入 / 调用命令或 Skill…",
+                placeholder = when {
+                    isDiscussion && running -> "插话将影响下一轮 · 长按立即注入 · @ 参与者"
+                    isDiscussion -> "向讨论室发言（@ 参与者 · /summarize 立即总结）"
+                    running -> "发送将排队 · 长按发送立即插话"
+                    else -> "输入 / 调用命令或 Skill…"
+                },
                 running = running,
-                accentColor = if (isClaude && !hasCustomAccent) extra.clayEmphasized else MaterialTheme.colorScheme.primary,
+                accentColor = if ((isClaude || isDiscussion) && !hasCustomAccent) extra.clayEmphasized else MaterialTheme.colorScheme.primary,
                 allowQueueWhileRunning = true,
                 commands = slashMenuItems,
+                mentionParticipants = if (isDiscussion && session.hasDiscussion()) session.discussion.participantsList else emptyList(),
+                discussionPreset = if (isDiscussion && session.hasDiscussion()) session.discussion.preset else "",
                 hub = hub,
                 nodeId = nodeId,
                 onTypingActivity = { focused, typed ->
@@ -750,7 +784,36 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                 },
                 onStop = { attempt("无法中断") { api.interrupt(interruptRequest { this.session = session.name }).getOrThrow() } },
             ) {
-                if (agent != null) {
+                if (isDiscussion && session.hasDiscussion()) {
+                    val preset = discussionPresetMeta(session.discussion.preset)
+                    PillChip(
+                        label = "${preset.title} · ${session.discussion.participantsCount}人",
+                        onClick = {
+                            drawerOpen = false
+                            panelPage = SidePanelPage.Overview
+                            panelOpen = true
+                        },
+                        containerColor = extra.chip,
+                        borderColor = extra.rule,
+                    )
+                    if (running || hasDiscussionEntries) {
+                        PillChip(
+                            label = "立即总结",
+                            onClick = {
+                                scope.launch {
+                                    sendWithMode(
+                                        "/summarize",
+                                        emptyList(),
+                                        if (running) SendMode.SEND_MODE_STEER else SendMode.SEND_MODE_UNSPECIFIED,
+                                    )
+                                }
+                            },
+                            textColor = extra.clayEmphasized,
+                            containerColor = extra.clay.copy(alpha = 0.14f),
+                            borderColor = extra.clay.copy(alpha = 0.35f),
+                        )
+                    }
+                } else if (agent != null) {
                     if (agent.modelsCount > 0) {
                         PillChip(
                             label = currentModelTitle(agent, session),
@@ -923,7 +986,12 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
             onSendSlash = { cmd ->
                 sheetPage = null
                 scope.launch {
-                    sendWithMode(cmd, emptyList(), if (running) SendMode.SEND_MODE_QUEUE else SendMode.SEND_MODE_UNSPECIFIED)
+                    val mode = when {
+                        running && isDiscussion && cmd == "/summarize" -> SendMode.SEND_MODE_STEER
+                        running -> SendMode.SEND_MODE_QUEUE
+                        else -> SendMode.SEND_MODE_UNSPECIFIED
+                    }
+                    sendWithMode(cmd, emptyList(), mode)
                 }
             },
             onHandoff = {
@@ -993,10 +1061,16 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
         var removeWorktree by remember(session.name) { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("删除会话？") },
+            title = { Text(if (isDiscussion) "删除讨论室？" else "删除会话？") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("「${session.title}」的记录会从节点上删除。")
+                    Text(
+                        if (isDiscussion) {
+                            "「${session.title}」的讨论室记录会从节点上删除，参与者子会话将保留并自动归档。"
+                        } else {
+                            "「${session.title}」的记录会从节点上删除。"
+                        },
+                    )
                     if (session.worktreePath.isNotBlank()) {
                         Row(
                             Modifier.fillMaxWidth().clickable { removeWorktree = !removeWorktree },
@@ -1048,8 +1122,10 @@ private fun AgentActivityStrip(
 ) {
     val extra = LocalExtra.current
     val isClaude = isClaudeAgent(session.agent)
+    val isDiscussion = isDiscussionSession(session)
     val product = agentProductName(session.agent, agent?.title.orEmpty())
     val lastItem = items.lastOrNull { it.parentToolId.isEmpty() }
+    val latestProgress = items.lastOrNull { it.bodyCase == Item.BodyCase.DISCUSSION_PROGRESS }?.discussionProgress
     val runningTool = lastItem?.takeIf { it.bodyCase == Item.BodyCase.TOOL && it.tool.status == ToolStatus.TOOL_STATUS_RUNNING }?.tool
     val streamingReasoning = lastItem?.bodyCase == Item.BodyCase.REASONING && lastItem.reasoning.streaming
     val telemetry = remember(session.context) { if (session.hasContext()) formatTelemetryShort(session.context) else "" }
@@ -1059,6 +1135,7 @@ private fun AgentActivityStrip(
     val statusText = when {
         !online -> "已离线 · 重连中"
         session.attention -> "等待你的决定"
+        isDiscussion && running -> latestProgress?.phaseName?.takeIf { it.isNotBlank() }?.let { "讨论室 · $it" } ?: "讨论室正在推进…"
         running && runningTool != null -> "正在执行 ${runningTool.title.ifBlank { runningTool.name }}"
         running && streamingReasoning -> "$product 正在深度思考…"
         running -> "$product 正在编写…"
@@ -1372,34 +1449,50 @@ private fun SessionMenuSheet(
                 }.firstOrNull()
                 val modelValue = listOfNotNull(currentModelTitle(agent, session), optSummary).joinToString(" · ")
 
-                SurfaceGroup {
-                    if (agent != null && (agent.modelsCount > 0 || activeOpts.isNotEmpty())) {
-                        GroupRow(
-                            title = "模型与参数",
-                            value = modelValue,
-                            chevron = true,
-                            leading = { Icon(Icons.Filled.Settings, null, Modifier.size(18.dp), tint = sheetAccent) },
-                            onClick = { onNavigate("model") },
-                        )
-                        GroupDivider(50.dp)
+                if (agent != null && !isDiscussionSession(session) &&
+                    (agent.modelsCount > 0 || activeOpts.isNotEmpty() || agent.modesCount > 0 || agent.supportsPlan)
+                ) {
+                    SurfaceGroup {
+                        if (agent.modelsCount > 0 || activeOpts.isNotEmpty()) {
+                            GroupRow(
+                                title = "模型与参数",
+                                value = modelValue,
+                                chevron = true,
+                                leading = { Icon(Icons.Filled.Settings, null, Modifier.size(18.dp), tint = sheetAccent) },
+                                onClick = { onNavigate("model") },
+                            )
+                            if (agent.modesCount > 0 || agent.supportsPlan) GroupDivider(50.dp)
+                        }
+                        if (agent.modesCount > 0) {
+                            GroupRow(
+                                title = "权限模式",
+                                value = modeObj?.title ?: session.mode.ifBlank { "默认" },
+                                titleColor = MaterialTheme.colorScheme.onSurface,
+                                chevron = true,
+                                leading = { Dot(modeLevelColor(modeObj?.level), 9.dp) },
+                                onClick = { onNavigate("mode") },
+                            )
+                            if (agent.supportsPlan) GroupDivider(50.dp)
+                        }
+                        if (agent.supportsPlan) {
+                            GroupRow(
+                                title = "计划模式 (Plan)",
+                                note = "先产出执行方案，经你批准后再改代码",
+                                trailing = { GroupSwitch(checked = session.plan, onCheckedChange = onTogglePlan, accent = sheetAccent) },
+                                onClick = { onTogglePlan(!session.plan) },
+                            )
+                        }
                     }
-                    if (agent != null && agent.modesCount > 0) {
+                }
+
+                if (isDiscussionSession(session)) {
+                    SectionHeading("讨论室控制")
+                    SurfaceGroup {
                         GroupRow(
-                            title = "权限模式",
-                            value = modeObj?.title ?: session.mode.ifBlank { "默认" },
-                            titleColor = MaterialTheme.colorScheme.onSurface,
-                            chevron = true,
-                            leading = { Dot(modeLevelColor(modeObj?.level), 9.dp) },
-                            onClick = { onNavigate("mode") },
-                        )
-                        if (agent.supportsPlan) GroupDivider(50.dp)
-                    }
-                    if (agent?.supportsPlan == true) {
-                        GroupRow(
-                            title = "计划模式 (Plan)",
-                            note = "先产出执行方案，经你批准后再改代码",
-                            trailing = { GroupSwitch(checked = session.plan, onCheckedChange = onTogglePlan, accent = sheetAccent) },
-                            onClick = { onTogglePlan(!session.plan) },
+                            title = "立即总结 (/summarize)",
+                            note = "跳过剩余轮次，由主席直接汇总共识与分歧",
+                            leading = { AgentBrandIcon(DISCUSSION_AGENT_ID, 17.dp) },
+                            onClick = { onSendSlash("/summarize") },
                         )
                     }
                 }
@@ -1492,13 +1585,15 @@ private fun SessionMenuSheet(
                         chevron = true,
                         onClick = onHandoff,
                     )
-                    GroupDivider(50.dp)
-                    GroupRow(
-                        title = "分叉当前会话 (Fork)",
-                        note = "保留当前进度并派生一条独立分支",
-                        leading = { Icon(Icons.Filled.Add, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                        onClick = onFork,
-                    )
+                    if (!isDiscussionSession(session)) {
+                        GroupDivider(50.dp)
+                        GroupRow(
+                            title = "分叉当前会话 (Fork)",
+                            note = "保留当前进度并派生一条独立分支",
+                            leading = { Icon(Icons.Filled.Add, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                            onClick = onFork,
+                        )
+                    }
                     GroupDivider(50.dp)
                     GroupRow(
                         title = "置顶会话",
@@ -1780,6 +1875,8 @@ fun Composer(
     onSteer: (suspend (text: String, attachments: List<String>) -> Boolean)? = null,
     allowQueueWhileRunning: Boolean = false,
     commands: List<SlashMenuItem> = emptyList(),
+    mentionParticipants: List<DiscussionParticipant> = emptyList(),
+    discussionPreset: String = "",
     enabled: Boolean = true,
     accentColor: Color = MaterialTheme.colorScheme.primary,
     onTypingActivity: ((focused: Boolean, typed: Boolean) -> Unit)? = null,
@@ -1851,6 +1948,17 @@ fun Composer(
         }.take(8)
     }
 
+    val mentionQuery = if (mentionParticipants.isNotEmpty() && matchedCommands.isEmpty()) mentionQueryOf(text) else null
+    val matchedMentions = remember(mentionQuery, mentionParticipants) {
+        if (mentionQuery == null) emptyList()
+        else mentionParticipants.filter { p ->
+            mentionQuery.isEmpty() ||
+                p.name.contains(mentionQuery, ignoreCase = true) ||
+                p.id.contains(mentionQuery, ignoreCase = true) ||
+                p.role.contains(mentionQuery, ignoreCase = true)
+        }.take(8)
+    }
+
     fun dispatch(action: suspend (String, List<String>) -> Boolean) {
         if (!canSubmit) return
         val trimmed = text.trim()
@@ -1902,6 +2010,46 @@ fun Composer(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                    }
+                }
+            }
+        }
+
+        if (matchedMentions.isNotEmpty()) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .raisedSurface(CardShape, lift = 8.dp)
+                    .heightIn(max = 220.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                matchedMentions.forEachIndexed { idx, p ->
+                    if (idx > 0) GroupDivider(14.dp)
+                    val displayName = p.name.ifBlank { p.id }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { text = applyMentionCompletion(text, displayName) }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        AgentBrandIcon(p.agent, 18.dp)
+                        Text(
+                            "@$displayName",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = accentColor,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            discussionRoleLabel(discussionPreset, p.role),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
