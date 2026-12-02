@@ -403,15 +403,15 @@ func TestMolchuanOrchAutoApproveAndInjectionGuards(t *testing.T) {
 
 func TestAntigravityLaunchArgsExtraDirsAndSkipMode(t *testing.T) {
 	dirs := orchExtraDirs(
-		"/root/.1molchuan/bin/hash123/molchuan-node",
-		"/root/.1molchuan/node/run/node.sock",
+		"/root/.1molchuan/node/orch/molchuan-node",
+		"/root/.1molchuan/node/orch/s.sock",
 		"/root/project",
 	)
-	if len(dirs) != 2 || dirs[0] != "/root/.1molchuan/bin/hash123" || dirs[1] != "/root/.1molchuan/node/run" {
-		t.Fatalf("orchExtraDirs = %v", dirs)
+	if len(dirs) != 1 || dirs[0] != "/root/.1molchuan/node/orch" {
+		t.Fatalf("orchExtraDirs = %v, want [/root/.1molchuan/node/orch]", dirs)
 	}
 	// Standard system bin dirs and workspace/ancestors are excluded.
-	if got := orchExtraDirs("/usr/local/bin/molchuan-node", "/root/project/sub/node.sock", "/root/project/sub"); len(got) != 0 {
+	if got := orchExtraDirs("/usr/local/bin/molchuan-node", "/root/project/sub/s.sock", "/root/project/sub"); len(got) != 0 {
 		t.Fatalf("expected excluded dirs to be empty, got %v", got)
 	}
 
@@ -422,8 +422,8 @@ func TestAntigravityLaunchArgsExtraDirsAndSkipMode(t *testing.T) {
 	)
 	joined := strings.Join(args, " ")
 	if !strings.Contains(joined, "--dangerously-skip-permissions") ||
-		!strings.Contains(joined, "--add-dir /root/.1molchuan/bin/hash123") ||
-		!strings.Contains(joined, "--add-dir /root/.1molchuan/node/run") {
+		!strings.Contains(joined, "--add-dir /root/.1molchuan/node/orch") ||
+		strings.Contains(joined, "/run") {
 		t.Fatalf("launch args = %v", args)
 	}
 
@@ -478,5 +478,18 @@ func TestAntigravityLaunchArgsExtraDirsAndSkipMode(t *testing.T) {
 	c.mode = "auto"
 	if err := c.apply(t.Context(), driver.Settings{Mode: antigravitySkipPermissionsMode}); err != driver.ErrRestart {
 		t.Fatalf("apply(skipPermissions) from auto = %v, want ErrRestart", err)
+	}
+}
+
+func TestMolchuanNodeDaemonSubcommandsAreUnsafe(t *testing.T) {
+	cli := "/root/.1molchuan/node/orch/molchuan-node"
+	for _, sub := range []string{"serve", "attach", "stop", "join", "admin"} {
+		cmd := cli + " " + sub
+		if rule := shellSessionRule(cmd, false, cli); rule.Key != "" {
+			t.Errorf("molchuan-node %s generalized to %+v, want empty rule", sub, rule)
+		}
+	}
+	if rule := shellSessionRule(cli+" nodes", false, cli); rule.Key == "" {
+		t.Errorf("molchuan-node nodes should still generalize")
 	}
 }

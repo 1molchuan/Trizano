@@ -16,9 +16,10 @@ import (
 
 const maxOrchBodyBytes = 2 << 20
 
-// orchHandler serves POST /internal/orch/{method} on the node's unix socket
-// for agent subprocesses running `molchuan-node delegate|thread ...`.
-// Every request is authenticated with a session-bound HMAC token.
+// orchHandler serves POST /internal/orch/{method} on the node's orch unix
+// socket (<root>/orch/s.sock) for agent subprocesses running `molchuan-node
+// delegate|thread ...`. Every request is authenticated with a session-bound
+// HMAC token.
 type orchHandler struct{ n *Node }
 
 func (h orchHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

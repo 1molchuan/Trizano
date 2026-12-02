@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -38,7 +39,16 @@ func DefaultLayout() (Layout, error) {
 	return Layout{Root: filepath.Join(home, ".1molchuan", "node")}, nil
 }
 
-func (l Layout) Socket() string    { return filepath.Join(l.Root, "run", "node.sock") }
+func (l Layout) Socket() string     { return filepath.Join(l.Root, "run", "node.sock") }
+func (l Layout) OrchDir() string    { return filepath.Join(l.Root, "orch") }
+func (l Layout) OrchSocket() string { return filepath.Join(l.Root, "orch", "s.sock") }
+func (l Layout) OrchCLI() string {
+	name := "molchuan-node"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	return filepath.Join(l.Root, "orch", name)
+}
 func (l Layout) lock() string      { return filepath.Join(l.Root, "run", "node.lock") }
 func (l Layout) DB() string        { return filepath.Join(l.Root, "state.db") }
 func (l Layout) Log() string       { return filepath.Join(l.Root, "node.log") }
@@ -89,6 +99,9 @@ func ServeWithOptions(ctx context.Context, layout Layout, _ ServeOptions) error 
 	if err := os.MkdirAll(filepath.Dir(layout.Socket()), 0o700); err != nil {
 		return err
 	}
+	if err := os.MkdirAll(layout.OrchDir(), 0o700); err != nil {
+		return err
+	}
 	lock, err := os.OpenFile(layout.lock(), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
@@ -107,8 +120,14 @@ func ServeWithOptions(ctx context.Context, layout Layout, _ ServeOptions) error 
 	if exe, err := os.Executable(); err == nil {
 		pruneBuilds(exe)
 	}
+	if err := copyOrchCLI(layout.OrchCLI()); err != nil {
+		return fmt.Errorf("复制编排 CLI 到 %s 失败: %w", layout.OrchCLI(), err)
+	}
 	// The lock makes any socket file left behind stale.
 	if err := os.Remove(layout.Socket()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := os.Remove(layout.OrchSocket()); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	ln, err := net.Listen("unix", layout.Socket())
@@ -116,6 +135,16 @@ func ServeWithOptions(ctx context.Context, layout Layout, _ ServeOptions) error 
 		return err
 	}
 	if err := os.Chmod(layout.Socket(), 0o600); err != nil {
+		ln.Close()
+		return err
+	}
+	orchLn, err := net.Listen("unix", layout.OrchSocket())
+	if err != nil {
+		ln.Close()
+		return err
+	}
+	if err := os.Chmod(layout.OrchSocket(), 0o600); err != nil {
+		orchLn.Close()
 		ln.Close()
 		return err
 	}
@@ -127,6 +156,7 @@ func ServeWithOptions(ctx context.Context, layout Layout, _ ServeOptions) error 
 	defer stop()
 	n, err := Open(ctx, layout, stop)
 	if err != nil {
+		orchLn.Close()
 		ln.Close()
 		return err
 	}
@@ -135,6 +165,7 @@ func ServeWithOptions(ctx context.Context, layout Layout, _ ServeOptions) error 
 	h2 := &http2.Server{}
 	handler := n.Handler()
 	h2Opts := &http2.ServeConnOpts{Context: withOwner(ctx), Handler: handler, BaseConfig: &http.Server{}}
+	orchH2Opts := &http2.ServeConnOpts{Context: ctx, Handler: n.OrchHandler(), BaseConfig: &http.Server{}}
 	var connDone chan struct{}
 	if connector != nil {
 		connDone = make(chan struct{})
@@ -143,14 +174,28 @@ func ServeWithOptions(ctx context.Context, layout Layout, _ ServeOptions) error 
 			connector.Run(ctx, handler)
 		}()
 	}
+	orchDone := make(chan struct{})
+	go func() {
+		defer close(orchDone)
+		for {
+			conn, err := orchLn.Accept()
+			if err != nil {
+				return
+			}
+			go h2.ServeConn(conn, orchH2Opts)
+		}
+	}()
 	go func() {
 		<-ctx.Done()
+		orchLn.Close()
 		ln.Close()
 	}()
-	slog.Info("node serving", "socket", layout.Socket(), "connect", connector != nil)
+	slog.Info("node serving", "socket", layout.Socket(), "orch_socket", layout.OrchSocket(), "connect", connector != nil)
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
+			orchLn.Close()
+			<-orchDone
 			if connDone != nil {
 				<-connDone
 			}
@@ -161,6 +206,51 @@ func ServeWithOptions(ctx context.Context, layout Layout, _ ServeOptions) error 
 		}
 		go h2.ServeConn(conn, h2Opts)
 	}
+}
+
+// copyOrchCLI copies the current executable into <root>/orch/molchuan-node
+// atomically so sandboxed agents only need <root>/orch/ mounted.
+func copyOrchCLI(dst string) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	src, err := os.Open(exe)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	tmp, err := os.CreateTemp(filepath.Dir(dst), ".molchuan-node-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpName)
+		}
+	}()
+	if _, err := io.Copy(tmp, src); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(0o700); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, dst); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }
 
 // lockWait is how long a starting daemon waits for the one before it, which
