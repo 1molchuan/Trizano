@@ -34,6 +34,7 @@ import (
 	"github.com/1molchuan/1molchuan-code/server/internal/eventlog"
 	"github.com/1molchuan/1molchuan-code/server/internal/nodeauth"
 	"github.com/1molchuan/1molchuan-code/server/internal/sysproc"
+	"github.com/1molchuan/1molchuan-code/server/internal/version"
 )
 
 const (
@@ -54,6 +55,8 @@ type Config struct {
 	Origins []string
 	// Local is how the hub runs the node on its own machine.
 	Local nodes.LocalDialer
+	// NoLocalNode disables registering or launching the local node.
+	NoLocalNode bool
 	// Dist holds the node program for the platforms of ssh and WSL nodes.
 	Dist nodes.Dist
 	// RemoteDir is where ssh and WSL nodes keep the node program and state.
@@ -126,22 +129,24 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	h.nodes.SetBridgeHandler(h.handleBridgeCall)
 	h.enrollment = newEnrollmentManager(h)
 	h.auth.SetCodeReserved(h.enrollment.HasCode)
-	hostname, err := os.Hostname()
-	if err != nil {
-		return nil, err
-	}
-	localRoot := cfg.Local.Root
-	if localRoot == "" {
-		home, err := os.UserHomeDir()
+	if !cfg.NoLocalNode {
+		hostname, err := os.Hostname()
 		if err != nil {
-			return nil, fmt.Errorf("resolve local node root: %w", err)
+			return nil, err
 		}
-		localRoot = filepath.Join(home, ".1molchuan", "node")
+		localRoot := cfg.Local.Root
+		if localRoot == "" {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return nil, fmt.Errorf("resolve local node root: %w", err)
+			}
+			localRoot = filepath.Join(home, ".1molchuan", "node")
+		}
+		if h.localInstanceHash, err = nodeauth.InstanceHash(hostname, localRoot); err != nil {
+			return nil, fmt.Errorf("compute local node instance hash: %w", err)
+		}
+		h.nodes.Add(ctx, localNodeID, hostname, cfg.Local)
 	}
-	if h.localInstanceHash, err = nodeauth.InstanceHash(hostname, localRoot); err != nil {
-		return nil, fmt.Errorf("compute local node instance hash: %w", err)
-	}
-	h.nodes.Add(ctx, localNodeID, hostname, cfg.Local)
 	saved, err := st.Nodes()
 	if err != nil {
 		return nil, err
@@ -202,30 +207,30 @@ func (h *Hub) addSSHNode(n store.Node) *hubv1.Node {
 	})
 }
 
-func (h *Hub) expectedNodeBuild(goos, goarch string) string {
+func (h *Hub) expectedNodeBuild(goos, goarch string) (build, ver string) {
 	if h.cfg.Dist.Dir != "" {
 		if bin, err := h.cfg.Dist.For(goos, goarch); err == nil {
 			b, err := buildid.Of(bin)
 			if err != nil {
 				slog.Warn("hash dist node binary", "bin", bin, "err", err)
-				return ""
+				return "", ""
 			}
-			return b
+			return b, version.Version
 		} else if !errors.Is(err, os.ErrNotExist) {
 			slog.Warn("locate dist node binary", "os", goos, "arch", goarch, "err", err)
 		}
 	}
-	if goos == runtime.GOOS && goarch == runtime.GOARCH && h.cfg.Local.Bin != "" {
+	if !h.cfg.NoLocalNode && goos == runtime.GOOS && goarch == runtime.GOARCH && h.cfg.Local.Bin != "" {
 		b, err := buildid.Of(h.cfg.Local.Bin)
 		if err != nil {
 			if !errors.Is(err, os.ErrNotExist) {
 				slog.Warn("hash local node binary", "bin", h.cfg.Local.Bin, "err", err)
 			}
-			return ""
+			return "", ""
 		}
-		return b
+		return b, version.Version
 	}
-	return ""
+	return "", ""
 }
 
 // publish appends one of the entry's own events: a node's state or removal,

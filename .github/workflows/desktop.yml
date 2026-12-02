@@ -37,6 +37,8 @@ jobs:
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: pnpm/action-setup@v4
 
@@ -78,11 +80,19 @@ jobs:
       - name: Build bundled Go Hub & Node sidecars
         shell: bash
         run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            BUILD_VERSION="${GITHUB_REF_NAME#v}"
+          elif tag=$(git describe --tags --match 'v*' --abbrev=0 2>/dev/null); then
+            BUILD_VERSION="${tag#v}-dev"
+          else
+            BUILD_VERSION="0.0.0-dev"
+          fi
+          VER_LDFLAG="-X github.com/1molchuan/1molchuan-code/server/internal/version.Version=${BUILD_VERSION}"
           mkdir -p desktop/src-tauri/binaries
           cd server
-          CGO_ENABLED=0 GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} go build -trimpath -tags embedweb \
+          CGO_ENABLED=0 GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} go build -trimpath -tags embedweb -ldflags "${VER_LDFLAG}" \
             -o "../desktop/src-tauri/binaries/molchuan-${{ matrix.target_triple }}${{ matrix.ext }}" ./cmd/molchuan
-          CGO_ENABLED=0 GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} go build -trimpath \
+          CGO_ENABLED=0 GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} go build -trimpath -ldflags "${VER_LDFLAG}" \
             -o "../desktop/src-tauri/binaries/molchuan-node-${{ matrix.target_triple }}${{ matrix.ext }}" ./cmd/molchuan-node
           if [[ "${{ matrix.ext }}" == "" ]]; then
             chmod +x "../desktop/src-tauri/binaries/molchuan-${{ matrix.target_triple }}" \
@@ -93,10 +103,10 @@ jobs:
           # as dist/.
           mkdir -p ../desktop/src-tauri/dist
           for arch in amd64 arm64; do
-            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w" \
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w ${VER_LDFLAG}" \
               -o "../desktop/src-tauri/dist/molchuan-node_linux_$arch" ./cmd/molchuan-node
           done
-          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" \
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w ${VER_LDFLAG}" \
             -o "../desktop/src-tauri/dist/molchuan-node_windows_amd64.exe" ./cmd/molchuan-node
 
       - name: Run Desktop Rust unit tests
@@ -174,6 +184,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-java@v4
         with:

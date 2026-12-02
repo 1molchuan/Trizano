@@ -19,6 +19,7 @@ import (
 	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1/nodev1connect"
+	"github.com/1molchuan/1molchuan-code/server/internal/version"
 )
 
 const (
@@ -234,12 +235,14 @@ func (n *Node) connect(ctx context.Context) error {
 	// A daemon of another build is replaced right away when no turn runs on
 	// it; otherwise when its last running turn ends, not cutting one off.
 	pending := ""
+	runningRef := buildRef{version: res.Info.Version, build: res.Info.Build}
 	if isReverse {
-		if want := rev.ExpectedBuild(res.Info.Os, res.Info.Arch); want != "" && res.Info.Build != "" && res.Info.Build != want {
-			slog.Info("reverse node runs another build; update needed", "node", n.id, "running", res.Info.Build, "hub", want)
-			pending = want
+		wantBuild, wantVer := rev.ExpectedBuild(res.Info.Os, res.Info.Arch)
+		if res.Info.Build != "" && shouldReplace(buildRef{version: wantVer, build: wantBuild}, runningRef) {
+			slog.Info("reverse node runs another build; update needed", "node", n.id, "running", res.Info.Build, "running_version", res.Info.Version, "hub", wantBuild, "hub_version", wantVer)
+			pending = wantBuild
 		}
-	} else if res.Info.Build != link.Build {
+	} else if shouldReplace(buildRef{version: link.Version, build: link.Build}, runningRef) {
 		busy, err := running(ctx, client)
 		if err != nil {
 			return err
@@ -247,7 +250,7 @@ func (n *Node) connect(ctx context.Context) error {
 		if !busy {
 			return n.replace(ctx, client, link.Build)
 		}
-		slog.Info("node runs another build; replacing it after its turns end", "node", n.id, "running", res.Info.Build, "current", link.Build)
+		slog.Info("node runs another build; replacing it after its turns end", "node", n.id, "running", res.Info.Build, "running_version", res.Info.Version, "current", link.Build, "current_version", link.Version)
 		pending = link.Build
 	}
 
@@ -287,6 +290,25 @@ func (n *Node) connect(ctx context.Context) error {
 			return n.replace(ctx, client, pending)
 		}
 	}
+}
+
+type buildRef struct {
+	version string
+	build   string
+}
+
+// shouldReplace reports whether a node running `running` should be replaced
+// with `offer`. Release builds only upgrade (higher version wins; equal or
+// lower versions never downgrade). When either side is a development build,
+// any differing build hash triggers replacement.
+func shouldReplace(offer, running buildRef) bool {
+	if offer.build == "" || offer.build == running.build {
+		return false
+	}
+	if version.IsRelease(offer.version) && version.IsRelease(running.version) {
+		return version.Compare(offer.version, running.version) > 0
+	}
+	return true
 }
 
 // endsTurn reports whether ev may leave the node without a running turn: a

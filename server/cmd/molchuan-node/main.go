@@ -1,9 +1,10 @@
 // Command molchuan-node is the per-machine daemon of 1molchuan-code.
 //
-//	molchuan-node serve [--connect]       run the daemon in the foreground
+//	molchuan-node serve                   run the daemon in the foreground
 //	molchuan-node join <hub-url>          enroll this machine with a hub
 //	molchuan-node attach                  bridge stdio to the daemon, starting it if needed
 //	molchuan-node stop                    have the daemon stop its agents and exit, if it runs
+//	molchuan-node admin <subcommand>      owner emergency CLI over node.sock
 package main
 
 import (
@@ -40,15 +41,21 @@ func main() {
 		}
 		return
 	}
+	if cmd == "admin" {
+		if err := node.RunAdminCLI(ctx, args, os.Stdout); err != nil {
+			fail(err)
+		}
+		return
+	}
 
 	flags := flag.NewFlagSet(cmd, flag.ExitOnError)
 	root := flags.String("root", "", "state directory (default ~/.1molchuan/node)")
-	var connectHub *bool
 	var joinTitle *string
 	var allowInsecureHTTP *bool
 	switch cmd {
 	case "serve":
-		connectHub = flags.Bool("connect", false, "connect outbound to the hub configured in hub.json")
+		// Accepted so service units written for older versions still start.
+		flags.Bool("connect", false, "deprecated, has no effect: the reverse connection starts whenever hub.json exists")
 	case "join":
 		joinTitle = flags.String("title", "", "display name for this node on the hub (default hostname)")
 		allowInsecureHTTP = flags.Bool("allow-insecure-http", false, "allow plain http:// URLs outside loopback")
@@ -70,7 +77,7 @@ func main() {
 
 	switch cmd {
 	case "serve":
-		err = node.ServeWithOptions(ctx, layout, node.ServeOptions{Connect: *connectHub})
+		err = node.Serve(ctx, layout)
 	case "join":
 		if flags.NArg() != 1 {
 			fmt.Fprintln(os.Stderr, "usage: molchuan-node join [--root DIR] [--title NAME] [--allow-insecure-http] <hub-url>")
@@ -119,7 +126,7 @@ func reorderFlagsFirst(args []string, takesValue map[string]bool) []string {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: molchuan-node serve|join|attach|stop|nodes|delegate|thread|discuss|mcp ...")
+	fmt.Fprintln(os.Stderr, "usage: molchuan-node serve|join|attach|stop|admin|nodes|delegate|thread|discuss|mcp ...")
 	os.Exit(2)
 }
 

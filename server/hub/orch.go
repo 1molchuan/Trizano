@@ -96,6 +96,17 @@ func (s orchService) HandoffSession(ctx context.Context, req *hubv1.HandoffSessi
 	}, nil
 }
 
+// bridgeNodeClient looks up targetNode for a cross-node control bridge call.
+// Missing nodes are reported as Unavailable rather than NotFound so callers
+// such as watch delivery retry while a node is temporarily absent.
+func (h *Hub) bridgeNodeClient(targetNode string) (*connect.Client, error) {
+	c, err := h.nodes.Client(targetNode)
+	if connect.CodeOf(err) == connect.CodeNotFound {
+		return nil, connect.Errorf(connect.CodeUnavailable, "节点 %q 暂时不可用", targetNode)
+	}
+	return c, err
+}
+
 // handleBridgeCall routes cross-node orchestration calls initiated by sessions
 // running on any connected node.
 func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, payload []byte) ([]byte, error) {
@@ -150,7 +161,7 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 		if req.CallerHop >= orch.MaxCrossNodeHops {
 			return nil, connect.NewError(connect.CodePermissionDenied, "跨节点委派最多允许 1 跳")
 		}
-		c, err := h.nodes.Client(req.TargetNode)
+		c, err := h.bridgeNodeClient(req.TargetNode)
 		if err != nil {
 			return nil, err
 		}
@@ -262,7 +273,7 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 		if err := json.Unmarshal(payload, &req); err != nil {
 			return nil, connect.Errorf(connect.CodeInvalidArgument, "无效请求：%v", err)
 		}
-		c, err := h.nodes.Client(req.TargetNode)
+		c, err := h.bridgeNodeClient(req.TargetNode)
 		if err != nil {
 			return nil, err
 		}
@@ -295,7 +306,7 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 		if err := json.Unmarshal(payload, &req); err != nil {
 			return nil, connect.Errorf(connect.CodeInvalidArgument, "无效请求：%v", err)
 		}
-		c, err := h.nodes.Client(req.TargetNode)
+		c, err := h.bridgeNodeClient(req.TargetNode)
 		if err != nil {
 			return nil, err
 		}
@@ -315,7 +326,7 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 		if err := json.Unmarshal(payload, &req); err != nil {
 			return nil, connect.Errorf(connect.CodeInvalidArgument, "无效请求：%v", err)
 		}
-		c, err := h.nodes.Client(req.TargetNode)
+		c, err := h.bridgeNodeClient(req.TargetNode)
 		if err != nil {
 			return nil, err
 		}
@@ -369,7 +380,7 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 		if err := json.Unmarshal(payload, &req); err != nil {
 			return nil, connect.Errorf(connect.CodeInvalidArgument, "无效请求：%v", err)
 		}
-		c, err := h.nodes.Client(req.TargetNode)
+		c, err := h.bridgeNodeClient(req.TargetNode)
 		if err != nil {
 			return nil, err
 		}
@@ -393,7 +404,7 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 		if err := json.Unmarshal(payload, &req); err != nil {
 			return nil, connect.Errorf(connect.CodeInvalidArgument, "无效请求：%v", err)
 		}
-		c, err := h.nodes.Client(req.TargetNode)
+		c, err := h.bridgeNodeClient(req.TargetNode)
 		if err != nil {
 			return nil, err
 		}
@@ -407,7 +418,7 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 		if err := json.Unmarshal(payload, &req); err != nil {
 			return nil, connect.Errorf(connect.CodeInvalidArgument, "无效请求：%v", err)
 		}
-		c, err := h.nodes.Client(req.TargetNode)
+		c, err := h.bridgeNodeClient(req.TargetNode)
 		if err != nil {
 			return nil, err
 		}
@@ -432,7 +443,7 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 		if err := json.Unmarshal(payload, &req); err != nil {
 			return nil, connect.Errorf(connect.CodeInvalidArgument, "无效请求：%v", err)
 		}
-		c, err := h.nodes.Client(req.TargetNode)
+		c, err := h.bridgeNodeClient(req.TargetNode)
 		if err != nil {
 			return nil, err
 		}
@@ -492,7 +503,7 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 		if err := json.Unmarshal(payload, &req); err != nil {
 			return nil, connect.Errorf(connect.CodeInvalidArgument, "无效回调请求：%v", err)
 		}
-		c, err := h.nodes.Client(req.TargetNode)
+		c, err := h.bridgeNodeClient(req.TargetNode)
 		if err != nil {
 			return nil, err
 		}

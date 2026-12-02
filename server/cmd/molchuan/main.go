@@ -22,12 +22,14 @@ import (
 )
 
 const usage = `usage:
-  molchuan [flags]            run the hub
-  molchuan pairings           list devices and nodes waiting for approval
-  molchuan approve CODE       let the device or node showing CODE in
-  molchuan deny CODE          turn the device or node showing CODE away
-  molchuan devices            list the devices that may sign in
-  molchuan revoke DEVICE      sign DEVICE out everywhere and remove it
+  molchuan [flags]                           run the hub
+  molchuan pairings                          list devices and nodes waiting for approval
+  molchuan approve CODE                      let the device or node showing CODE in
+  molchuan deny CODE                         turn the device or node showing CODE away
+  molchuan devices                           list the devices that may sign in
+  molchuan revoke DEVICE                     sign DEVICE out everywhere and remove it
+  molchuan backup [--data DIR] --out FILE    create an encrypted backup of the hub state
+  molchuan restore [--data DIR] --in FILE    restore the hub state from an encrypted backup
 
 Every command takes --data to name the hub's state directory.
 `
@@ -39,8 +41,19 @@ func main() {
 	}
 	defaultData := filepath.Join(home, ".1molchuan", "hub")
 	if len(os.Args) > 1 && os.Args[1][0] != '-' {
-		if err := admin(defaultData, os.Args[1], os.Args[2:]); err != nil {
-			fail(err)
+		switch os.Args[1] {
+		case "backup":
+			if err := runBackup(defaultData, os.Args[2:]); err != nil {
+				fail(err)
+			}
+		case "restore":
+			if err := runRestore(defaultData, os.Args[2:]); err != nil {
+				fail(err)
+			}
+		default:
+			if err := admin(defaultData, os.Args[1], os.Args[2:]); err != nil {
+				fail(err)
+			}
 		}
 		return
 	}
@@ -61,6 +74,7 @@ func main() {
 	dataDir := flag.String("data", defaultData, "the hub's state directory")
 	nodeBin := flag.String("node-bin", filepath.Join(exeDir, "molchuan-node"), "node program for this machine")
 	nodeRoot := flag.String("node-root", "", "state directory of this machine's node (default ~/.1molchuan/node)")
+	noLocalNode := flag.Bool("no-local-node", false, "do not start or register a local node on this machine")
 	dist := flag.String("node-dist", filepath.Join(exeDir, "dist"), "directory of molchuan-node_<os>_<arch> programs for ssh and WSL nodes")
 	remoteDir := flag.String("remote-dir", ".1molchuan", "where ssh and WSL nodes keep the node program and state, relative to the remote home")
 	sshConfig := flag.String("ssh-config", "", "ssh config file (default ~/.ssh/config)")
@@ -71,12 +85,13 @@ func main() {
 		fail(err)
 	}
 	err = run(*listen, hub.Config{
-		DataDir:   *dataDir,
-		Origins:   append([]string{"http://localhost:" + port}, origins...),
-		Local:     nodes.LocalDialer{Bin: *nodeBin, Root: *nodeRoot},
-		Dist:      nodes.Dist{Dir: *dist},
-		RemoteDir: *remoteDir,
-		SSHConfig: *sshConfig,
+		DataDir:     *dataDir,
+		Origins:     append([]string{"http://localhost:" + port}, origins...),
+		Local:       nodes.LocalDialer{Bin: *nodeBin, Root: *nodeRoot},
+		NoLocalNode: *noLocalNode,
+		Dist:        nodes.Dist{Dir: *dist},
+		RemoteDir:   *remoteDir,
+		SSHConfig:   *sshConfig,
 	})
 	if err != nil {
 		fail(err)

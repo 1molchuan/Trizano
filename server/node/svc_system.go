@@ -4,11 +4,24 @@ import (
 	"context"
 	"time"
 
+	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/proto"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1/nodev1connect"
 )
+
+// ownerKey marks request contexts arriving over the daemon's owner unix socket.
+type ownerKey struct{}
+
+func withOwner(ctx context.Context) context.Context {
+	return context.WithValue(ctx, ownerKey{}, true)
+}
+
+func isOwner(ctx context.Context) bool {
+	ok, _ := ctx.Value(ownerKey{}).(bool)
+	return ok
+}
 
 // The Connect handlers of SystemService. They only translate requests.
 
@@ -55,6 +68,9 @@ func (s systemService) WatchHealth(ctx context.Context, req *nodev1.WatchHealthR
 const shutdownDelay = 200 * time.Millisecond
 
 func (s systemService) Shutdown(ctx context.Context, _ *nodev1.ShutdownRequest) (*nodev1.ShutdownResponse, error) {
+	if !isOwner(ctx) {
+		return nil, connect.NewError(connect.CodePermissionDenied, "只能经本机 socket 关闭节点")
+	}
 	s.n.sessions.Close()
 	time.AfterFunc(shutdownDelay, s.n.stop)
 	return &nodev1.ShutdownResponse{}, nil

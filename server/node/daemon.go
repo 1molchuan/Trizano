@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -38,7 +39,16 @@ func DefaultLayout() (Layout, error) {
 	return Layout{Root: filepath.Join(home, ".1molchuan", "node")}, nil
 }
 
-func (l Layout) Socket() string    { return filepath.Join(l.Root, "run", "node.sock") }
+func (l Layout) Socket() string     { return filepath.Join(l.Root, "run", "node.sock") }
+func (l Layout) OrchDir() string    { return filepath.Join(l.Root, "orch") }
+func (l Layout) OrchSocket() string { return filepath.Join(l.Root, "orch", "s.sock") }
+func (l Layout) OrchCLI() string {
+	name := "molchuan-node"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	return filepath.Join(l.Root, "orch", name)
+}
 func (l Layout) lock() string      { return filepath.Join(l.Root, "run", "node.lock") }
 func (l Layout) DB() string        { return filepath.Join(l.Root, "state.db") }
 func (l Layout) Log() string       { return filepath.Join(l.Root, "node.log") }
@@ -54,31 +64,14 @@ func (l Layout) Attachments() string { return filepath.Join(l.Root, "attachments
 // ErrRunning is returned by Serve when another node daemon holds the layout.
 var ErrRunning = errors.New("a node daemon is already running")
 
-// ServeOptions controls optional daemon behaviors.
-type ServeOptions struct {
-	// Connect enables the outbound reverse WebSocket connection to the hub
-	// configured in <root>/hub.json.
-	Connect bool
-}
-
-// Serve runs the node daemon on the layout's unix socket until ctx ends.
-// Every connection carries HTTP/2 without TLS (prior knowledge).
+// Serve runs the node daemon on the layout's unix sockets until ctx ends,
+// and whenever <root>/hub.json exists, also maintains an outbound reverse
+// connection to the configured hub. Every connection carries HTTP/2 without
+// TLS (prior knowledge).
 func Serve(ctx context.Context, layout Layout) error {
-	return ServeWithOptions(ctx, layout, ServeOptions{})
-}
-
-// ServeWithOptions runs the node daemon on the layout's unix socket, and when
-// opts.Connect is set, also maintains an outbound reverse connection to the hub.
-func ServeWithOptions(ctx context.Context, layout Layout, opts ServeOptions) error {
 	var connector *ReverseConnector
-	if opts.Connect {
-		cfg, err := LoadHubConfig(layout.HubConfig())
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				return fmt.Errorf("尚未注册到 Hub（缺少 %s），请先运行 molchuan-node join <hub-url>", layout.HubConfig())
-			}
-			return fmt.Errorf("读取 Hub 配置失败: %w", err)
-		}
+	cfg, err := LoadHubConfig(layout.HubConfig())
+	if err == nil {
 		key, _, err := nodeauth.LoadKey(layout.Key())
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
@@ -87,8 +80,13 @@ func ServeWithOptions(ctx context.Context, layout Layout, opts ServeOptions) err
 			return fmt.Errorf("读取节点密钥失败: %w", err)
 		}
 		connector = &ReverseConnector{Config: cfg, Key: key}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("读取 Hub 配置失败: %w", err)
 	}
 	if err := os.MkdirAll(filepath.Dir(layout.Socket()), 0o700); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(layout.OrchDir(), 0o700); err != nil {
 		return err
 	}
 	lock, err := os.OpenFile(layout.lock(), os.O_CREATE|os.O_RDWR, 0o600)
@@ -109,8 +107,14 @@ func ServeWithOptions(ctx context.Context, layout Layout, opts ServeOptions) err
 	if exe, err := os.Executable(); err == nil {
 		pruneBuilds(exe)
 	}
+	if err := copyOrchCLI(layout.OrchCLI()); err != nil {
+		return fmt.Errorf("复制编排 CLI 到 %s 失败: %w", layout.OrchCLI(), err)
+	}
 	// The lock makes any socket file left behind stale.
 	if err := os.Remove(layout.Socket()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := os.Remove(layout.OrchSocket()); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	ln, err := net.Listen("unix", layout.Socket())
@@ -118,6 +122,16 @@ func ServeWithOptions(ctx context.Context, layout Layout, opts ServeOptions) err
 		return err
 	}
 	if err := os.Chmod(layout.Socket(), 0o600); err != nil {
+		ln.Close()
+		return err
+	}
+	orchLn, err := net.Listen("unix", layout.OrchSocket())
+	if err != nil {
+		ln.Close()
+		return err
+	}
+	if err := os.Chmod(layout.OrchSocket(), 0o600); err != nil {
+		orchLn.Close()
 		ln.Close()
 		return err
 	}
@@ -129,6 +143,7 @@ func ServeWithOptions(ctx context.Context, layout Layout, opts ServeOptions) err
 	defer stop()
 	n, err := Open(ctx, layout, stop)
 	if err != nil {
+		orchLn.Close()
 		ln.Close()
 		return err
 	}
@@ -136,7 +151,8 @@ func ServeWithOptions(ctx context.Context, layout Layout, opts ServeOptions) err
 
 	h2 := &http2.Server{}
 	handler := n.Handler()
-	h2Opts := &http2.ServeConnOpts{Context: ctx, Handler: handler, BaseConfig: &http.Server{}}
+	h2Opts := &http2.ServeConnOpts{Context: withOwner(ctx), Handler: handler, BaseConfig: &http.Server{}}
+	orchH2Opts := &http2.ServeConnOpts{Context: ctx, Handler: n.OrchHandler(), BaseConfig: &http.Server{}}
 	var connDone chan struct{}
 	if connector != nil {
 		connDone = make(chan struct{})
@@ -145,14 +161,28 @@ func ServeWithOptions(ctx context.Context, layout Layout, opts ServeOptions) err
 			connector.Run(ctx, handler)
 		}()
 	}
+	orchDone := make(chan struct{})
+	go func() {
+		defer close(orchDone)
+		for {
+			conn, err := orchLn.Accept()
+			if err != nil {
+				return
+			}
+			go h2.ServeConn(conn, orchH2Opts)
+		}
+	}()
 	go func() {
 		<-ctx.Done()
+		orchLn.Close()
 		ln.Close()
 	}()
-	slog.Info("node serving", "socket", layout.Socket(), "connect", opts.Connect)
+	slog.Info("node serving", "socket", layout.Socket(), "orch_socket", layout.OrchSocket(), "connect", connector != nil)
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
+			orchLn.Close()
+			<-orchDone
 			if connDone != nil {
 				<-connDone
 			}
@@ -163,6 +193,20 @@ func ServeWithOptions(ctx context.Context, layout Layout, opts ServeOptions) err
 		}
 		go h2.ServeConn(conn, h2Opts)
 	}
+}
+
+// copyOrchCLI copies the current executable into <root>/orch/ so sandboxed
+// agents only need that directory mounted.
+func copyOrchCLI(dst string) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	data, err := os.ReadFile(exe)
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(dst, data, 0o700)
 }
 
 // lockWait is how long a starting daemon waits for the one before it, which

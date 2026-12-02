@@ -9,6 +9,7 @@ import (
 
 	"github.com/1molchuan/1molchuan-code/server/hub/sshx"
 	"github.com/1molchuan/1molchuan-code/server/internal/buildid"
+	"github.com/1molchuan/1molchuan-code/server/internal/version"
 )
 
 // dialWindows reaches a node running on the Windows machine at Host
@@ -61,7 +62,7 @@ func (d *RemoteDialer) dialWindows(ctx context.Context, phase func(string), win 
 		return nil, err
 	}
 	d.windows = &win
-	return &Link{Conn: conn, Build: build}, nil
+	return &Link{Conn: conn, Build: build, Version: version.Version}, nil
 }
 
 const installedMark = "__MOLCHUAN_INSTALLED__"

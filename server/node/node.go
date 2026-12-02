@@ -103,9 +103,7 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 		st.Close()
 		return nil, err
 	}
-	if exe, err := os.Executable(); err == nil {
-		n.sessions.SetCLIEnv(exe, layout.Socket())
-	}
+	n.sessions.SetCLIEnv(layout.OrchCLI(), layout.OrchSocket())
 	n.sessions.SetRemoteWatchDeliverer(func(ctx context.Context, targetNodeID, targetSession string, callbacks []*nodev1.WatchCallback) (bool, error) {
 		req := orch.WatchDeliverRequest{TargetNode: targetNodeID, TargetSession: targetSession}
 		for _, cb := range callbacks {
@@ -157,6 +155,12 @@ func (n *Node) Handler() http.Handler {
 	mux.Handle("GET /media", mediaHandler{})
 	mux.Handle("POST /attachments", n.attachments.UploadHandler())
 	mux.Handle("GET /attachments/{id}", n.attachments.ServeHandler())
+	return mux
+}
+
+// OrchHandler serves only the agent orchestration endpoints on <root>/orch/s.sock.
+func (n *Node) OrchHandler() http.Handler {
+	mux := http.NewServeMux()
 	mux.Handle("POST /internal/orch/{method}", orchHandler{n})
 	return mux
 }

@@ -338,9 +338,9 @@ func TestReverseConnectorRejectsMITMInnerTLS(t *testing.T) {
 
 // TestJoinPinningCorruptConfigAndServeReadOnlyKey covers Issues #8 and #9.
 func TestJoinPinningCorruptConfigAndServeReadOnlyKey(t *testing.T) {
-	// Issue #9: ServeWithOptions(Connect: true) with hub.json present but missing
-	// node_key.pem MUST fail without silently generating a new key file.
-	t.Run("serve --connect never silently generates node_key.pem", func(t *testing.T) {
+	// Issue #9: Serve with hub.json present but missing node_key.pem MUST
+	// fail without silently generating a new key file.
+	t.Run("serve never silently generates node_key.pem", func(t *testing.T) {
 		layout := Layout{Root: t.TempDir()}
 		_, hubSPKI := newNodeKey(t)
 		if err := SaveHubConfig(layout.HubConfig(), HubConfig{
@@ -350,12 +350,12 @@ func TestJoinPinningCorruptConfigAndServeReadOnlyKey(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		err := ServeWithOptions(t.Context(), layout, ServeOptions{Connect: true})
+		err := Serve(t.Context(), layout)
 		if err == nil {
-			t.Fatal("ServeWithOptions(Connect: true) succeeded without node_key.pem")
+			t.Fatal("Serve succeeded without node_key.pem")
 		}
 		if _, statErr := os.Stat(layout.Key()); !os.IsNotExist(statErr) {
-			t.Fatalf("ServeWithOptions unexpectedly created %s (stat err=%v)", layout.Key(), statErr)
+			t.Fatalf("Serve unexpectedly created %s (stat err=%v)", layout.Key(), statErr)
 		}
 	})
 
@@ -430,5 +430,58 @@ func TestJitterRangeAndHubConfigPersistence(t *testing.T) {
 	}
 	if got.Origin != want.Origin || got.NodeID != want.NodeID || string(got.HubPublicKey) != string(want.HubPublicKey) {
 		t.Fatalf("round-trip mismatch: %+v != %+v", got, want)
+	}
+}
+
+func TestServeAutoStartsReverseConnector(t *testing.T) {
+	t.Setenv("SHELL", "/bin/false")
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+
+	_, hubSPKI := newNodeKey(t)
+	connected := make(chan string, 1)
+	srv := newFakeHub(t, &fakeEnrollServer{
+		onStartConnect: func(req *hubv1.StartNodeConnectRequest) (*hubv1.StartNodeConnectResponse, error) {
+			select {
+			case connected <- req.NodeId:
+			default:
+			}
+			return nil, connect.NewError(connect.CodeUnavailable, "testing")
+		},
+	}, http.NotFound)
+
+	layout := Layout{Root: t.TempDir()}
+	if _, _, err := nodeauth.LoadOrCreateKey(layout.Key()); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveHubConfig(layout.HubConfig(), HubConfig{
+		Origin:       srv.URL,
+		HubPublicKey: hubSPKI,
+		NodeID:       "auto-box",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	served := make(chan error, 1)
+	go func() { served <- Serve(ctx, layout) }()
+
+	select {
+	case got := <-connected:
+		if got != "auto-box" {
+			t.Errorf("StartNodeConnect node_id = %q, want auto-box", got)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Serve did not automatically start reverse connector when hub.json exists")
+	}
+
+	cancel()
+	select {
+	case err := <-served:
+		if err != nil {
+			t.Errorf("Serve returned %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("Serve did not exit after cancel")
 	}
 }

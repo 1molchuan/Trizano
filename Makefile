@@ -11,9 +11,19 @@ gen:
 web:
 	pnpm --filter @molchuan/web build
 
+VERSION ?= $(shell \
+	if tag=$$(git describe --tags --match 'v*' --exact-match 2>/dev/null); then \
+		printf '%s' "$${tag#v}"; \
+	elif tag=$$(git describe --tags --match 'v*' --abbrev=0 2>/dev/null); then \
+		printf '%s-dev' "$${tag#v}"; \
+	else \
+		printf '0.0.0-dev'; \
+	fi)
+LDFLAGS = -X github.com/1molchuan/1molchuan-code/server/internal/version.Version=$(VERSION)
+
 # Build the node program for one platform into bin/dist, where the hub finds
 # the programs it installs on ssh nodes.
-node-dist = cd server && CGO_ENABLED=0 GOOS=$(1) GOARCH=$(2) go build -trimpath -o ../bin/dist/molchuan-node_$(1)_$(2)$(if $(filter windows,$(1)),.exe) ./cmd/molchuan-node
+node-dist = cd server && CGO_ENABLED=0 GOOS=$(1) GOARCH=$(2) go build -trimpath -ldflags '$(LDFLAGS)' -o ../bin/dist/molchuan-node_$(1)_$(2)$(if $(filter windows,$(1)),.exe) ./cmd/molchuan-node
 
 dist:
 	$(call node-dist,linux,amd64)
@@ -26,11 +36,8 @@ dist:
 # Build into bin/: the hub with the web client embedded, the node program for
 # this machine, and the node programs for ssh nodes.
 build: web dist
-	cd server && go build -tags embedweb -o ../bin/ ./cmd/molchuan
-	cd server && go build -o ../bin/ ./cmd/molchuan-node
-
-VERSION ?= 0.3.0
-LDFLAGS = -X github.com/1molchuan/1molchuan-code/server/internal/version.Version=$(VERSION)
+	cd server && go build -tags embedweb -ldflags '$(LDFLAGS)' -o ../bin/ ./cmd/molchuan
+	cd server && go build -ldflags '$(LDFLAGS)' -o ../bin/ ./cmd/molchuan-node
 
 # One archive per hub platform, holding the hub with the web client, this
 # machine's node program and the node programs for ssh nodes.

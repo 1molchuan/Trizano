@@ -211,7 +211,7 @@ func TestEnrollmentHandshakeReplayRevokeAndIsolation(t *testing.T) {
 		t.Fatalf("missing headers: resp=%v err=%v, want 400", resp, err)
 	}
 
-	// Bad signature -> 403 + X-Molchuan-Revoked: 1 before upgrade, AND consumes challenge so replay gets 409.
+	// Bad signature -> 403 WITHOUT X-Molchuan-Revoked (retryable, not revocation), AND consumes challenge so replay gets 409.
 	badConnStart, err := enrollClient.StartNodeConnect(t.Context(), &hubv1.StartNodeConnectRequest{
 		NodeId:      nodeID,
 		ClientNonce: nodeauth.RandomBytes(24),
@@ -223,8 +223,8 @@ func TestEnrollmentHandshakeReplayRevokeAndIsolation(t *testing.T) {
 		HeaderConnectID:     {badConnStart.ConnectId},
 		HeaderNodeSignature: {base64.RawURLEncoding.EncodeToString([]byte("invalid-sig"))},
 	}
-	if _, resp, err := websocket.Dial(t.Context(), wsURL, &websocket.DialOptions{HTTPHeader: badHdr}); err == nil || resp == nil || resp.StatusCode != http.StatusForbidden || resp.Header.Get(nodeauth.HeaderRevoked) != "1" {
-		t.Fatalf("bad sig: resp=%v err=%v, want 403 + X-Molchuan-Revoked: 1", resp, err)
+	if _, resp, err := websocket.Dial(t.Context(), wsURL, &websocket.DialOptions{HTTPHeader: badHdr}); err == nil || resp == nil || resp.StatusCode != http.StatusForbidden || resp.Header.Get(nodeauth.HeaderRevoked) != "" {
+		t.Fatalf("bad sig: resp=%v revoked=%q err=%v, want 403 without X-Molchuan-Revoked", resp, resp.Header.Get(nodeauth.HeaderRevoked), err)
 	}
 	// Replay of the same connect_id with a valid signature MUST fail with 409 because challenge was atomically consumed!
 	validSigOfConsumed := signMsg(t, nodeKey, nodeauth.ConnectNodeMessage(nodeID, badConnStart.ConnectId, badConnStart.Challenge, startRes.HubPublicKey))

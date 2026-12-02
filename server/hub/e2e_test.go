@@ -34,13 +34,15 @@ import (
 type testHub struct {
 	url     string
 	dataDir string
-	cfg     hub.Config
+	// cfg is what the hub runs with; restart runs it again.
+	cfg hub.Config
 	// token signs in the device startHub paired.
 	token  string
 	admin  hubv1connect.DeviceServiceClient
 	events <-chan *hubv1.Event
 	ctx    context.Context
-	// stop shuts the hub down before the test ends.
+	// stop closes the hub before the test ends, as if it crashed: the node
+	// daemon is a process of its own and keeps running.
 	stop func()
 }
 
@@ -109,12 +111,14 @@ func runHub(t *testing.T, cfg hub.Config) *testHub {
 }
 
 // restart stops the hub and serves another on its data and local node, as
-// when the hub's machine restarts it. The device stays signed in.
+// when the hub's machine restarts it. The device stays signed in and watches
+// the new hub from scratch.
 func (th *testHub) restart(t *testing.T) *testHub {
 	t.Helper()
 	th.stop()
 	again := runHub(t, th.cfg)
 	again.token = th.token
+	again.events = watch(t, again.ctx, hubv1connect.NewEventServiceClient(again.client("")), &hubv1.WatchRequest{})
 	return again
 }
 
@@ -442,6 +446,49 @@ func TestSessionSettingsThroughHub(t *testing.T) {
 		return r["subtype"] == "apply_flag_settings" && maps.Equal(settings, want)
 	}) {
 		t.Errorf("no apply_flag_settings %v in %v", want, requests)
+	}
+}
+
+func TestProxyBlocksHubOnlyNodeRPCs(t *testing.T) {
+	th := startHub(t, tools(t), hub.Config{})
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+
+	for _, procedure := range []string{
+		nodev1connect.SystemServiceShutdownProcedure,
+		nodev1connect.SystemServiceOpenControlBridgeProcedure,
+	} {
+		req, err := http.NewRequestWithContext(th.ctx, http.MethodPost, th.url+"/nodes/local"+procedure, strings.NewReader("{}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+th.token)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusForbidden {
+			t.Errorf("POST %s: status = %d, want 403", procedure, resp.StatusCode)
+		}
+	}
+
+	// Node must remain online and answer regular RPCs.
+	if _, err := nodev1connect.NewSystemServiceClient(th.client("/nodes/local")).GetInfo(th.ctx, &nodev1.GetInfoRequest{}); err != nil {
+		t.Fatalf("node GetInfo after blocked Shutdown: %v", err)
+	}
+}
+
+func TestHubNoLocalNode(t *testing.T) {
+	th := runHub(t, hub.Config{DataDir: t.TempDir(), NoLocalNode: true})
+	_, signIn := pairDevice(t, th, "test runner")
+	th.token = signIn.Token
+	res, err := hubv1connect.NewNodeServiceClient(th.client("")).ListNodes(th.ctx, &hubv1.ListNodesRequest{})
+	if err != nil {
+		t.Fatalf("ListNodes: %v", err)
+	}
+	if len(res.Nodes) != 0 {
+		t.Fatalf("ListNodes with NoLocalNode = %v, want empty", res.Nodes)
 	}
 }
 

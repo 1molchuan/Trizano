@@ -16,6 +16,7 @@ import (
 	"connectrpc.com/connect/v2/connecthttp"
 
 	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
+	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1/nodev1connect"
 )
 
 // BridgeHandler handles a cross-node orchestration call sent by a node over
@@ -202,7 +203,7 @@ func (r *Registry) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "no node "+id)
 		return
 	}
-	if strings.HasPrefix(procedure, "internal/") {
+	if isProxyForbidden(procedure) {
 		writeError(w, http.StatusForbidden, "permission_denied", "forbidden")
 		return
 	}
@@ -211,6 +212,18 @@ func (r *Registry) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	n.proxy.ServeHTTP(w, req)
+}
+
+func isProxyForbidden(procedure string) bool {
+	if strings.HasPrefix(procedure, "internal/") {
+		return true
+	}
+	switch "/" + procedure {
+	case nodev1connect.SystemServiceShutdownProcedure,
+		nodev1connect.SystemServiceOpenControlBridgeProcedure:
+		return true
+	}
+	return false
 }
 
 func newProxy(n *Node) *httputil.ReverseProxy {

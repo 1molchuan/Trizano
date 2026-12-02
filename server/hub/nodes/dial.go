@@ -11,6 +11,7 @@ import (
 
 	"github.com/1molchuan/1molchuan-code/server/internal/buildid"
 	"github.com/1molchuan/1molchuan-code/server/internal/sysproc"
+	"github.com/1molchuan/1molchuan-code/server/internal/version"
 )
 
 // Link is a byte stream to a node daemon, attached by a program of a known build.
@@ -18,6 +19,8 @@ type Link struct {
 	net.Conn
 	// Build of the node program that attached; the daemon may run an older one.
 	Build string
+	// Version of the node program that attached (the hub's version.Version).
+	Version string
 }
 
 // Dialer reaches a node daemon, installing or starting it as needed.
@@ -57,7 +60,7 @@ func (d LocalDialer) Dial(ctx context.Context, phase func(string)) (*Link, error
 	if err != nil {
 		return nil, err
 	}
-	return &Link{Conn: conn, Build: build}, nil
+	return &Link{Conn: conn, Build: build, Version: version.Version}, nil
 }
 
 // attachCommand starts cmd, whose stdio is attached to a node daemon:
