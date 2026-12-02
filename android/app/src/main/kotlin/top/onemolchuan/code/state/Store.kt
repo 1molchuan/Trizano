@@ -45,6 +45,8 @@ data class NodeData(
     val sessions: Map<String, Session> = emptyMap(),
     /** Tasks of every session, by Task.name. */
     val tasks: Map<String, Task> = emptyMap(),
+    /** How often the node has said hello: a screen loads its timeline again after one, if missing. */
+    val hellos: Int = 0,
 )
 
 enum class Stream { CONNECTING, LIVE, RECONNECTING }
@@ -256,42 +258,17 @@ class Store(private val hub: Hub) {
         _state.update { s -> s.copy(nodes = s.nodes.withSession(nodeId, session)) }
     }
 
-    /** Sessions screens show, by timelineKey, whether their timelines loaded or not. */
-    private val shown = MutableStateFlow(emptySet<String>())
-
-    /** Counts a session's timeline as shown until closeTimeline. */
-    fun showTimeline(nodeId: String, sessionName: String) {
-        shown.update { it + timelineKey(nodeId, sessionName) }
-    }
-
     /** Stops keeping a timeline current. */
     fun closeTimeline(nodeId: String, sessionName: String) {
-        val key = timelineKey(nodeId, sessionName)
-        shown.update { it - key }
-        _state.update { s -> s.copy(timelines = s.timelines - key) }
-    }
-
-    /**
-     * Loads the timelines screens show of a node's sessions that the state lacks, like one whose
-     * loading failed while the node was away. One that fails stays missing until the node's next hello.
-     */
-    private suspend fun loadMissing(nodeId: String) {
-        val prefix = "$nodeId/"
-        val s = _state.value
-        val sessions = s.nodes[nodeId]?.sessions.orEmpty()
-        for (key in shown.value) {
-            if (!key.startsWith(prefix) || key in s.timelines || key.removePrefix(prefix) !in sessions) continue
-            try {
-                loadTimeline(nodeId, key.removePrefix(prefix))
-            } catch (e: ConnectException) {
-                if (e.code == Code.UNAUTHENTICATED) throw e
-            }
-        }
+        _state.update { s -> s.copy(timelines = s.timelines - timelineKey(nodeId, sessionName)) }
     }
 
     private suspend fun applyNodeEvent(nodeId: String, ev: NodeEvent) {
         when (ev.kindCase) {
-            NodeEvent.KindCase.HELLO -> if (!ev.hello.resumed || nodeId in behind.value) catchUp(nodeId) else loadMissing(nodeId)
+            NodeEvent.KindCase.HELLO -> {
+                if (!ev.hello.resumed || nodeId in behind.value) catchUp(nodeId)
+                updateNode(nodeId) { it.copy(hellos = it.hellos + 1) }
+            }
             NodeEvent.KindCase.WORKSPACE -> updateNode(nodeId) { it.copy(workspaces = it.workspaces + (ev.workspace.workspace.name to ev.workspace.workspace)) }
             NodeEvent.KindCase.WORKSPACE_REMOVED -> updateNode(nodeId) { it.copy(workspaces = it.workspaces - ev.workspaceRemoved.name) }
             NodeEvent.KindCase.SESSION -> _state.update { s -> s.copy(nodes = s.nodes.withSession(nodeId, ev.session.session)) }
