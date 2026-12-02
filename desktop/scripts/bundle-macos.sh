@@ -6,7 +6,7 @@ set -euo pipefail
 # native .app bundle and compressed .dmg installer.
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 TAURI_DIR="$ROOT_DIR/desktop/src-tauri"
-VERSION="${VERSION:-0.5.13}"
+VERSION="${VERSION:-0.5.14}"
 ARCH="$(uname -m)"
 if [[ "$ARCH" == "arm64" ]]; then
   ARCH_TAG="arm64"
