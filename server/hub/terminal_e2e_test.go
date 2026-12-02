@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"net/http"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -270,5 +271,63 @@ func TestLargePaste(t *testing.T) {
 		res := new(nodev1.AttachTerminalResponse)
 		proto.Unmarshal(data, res)
 		out = append(out, res.GetOutput()...)
+	}
+}
+
+// TestTmuxUTF8WithoutLocale verifies that a tmux-backed terminal preserves
+// non-ASCII UTF-8 glyphs (rather than replacing them with '_') even when the
+// node daemon inherits no LANG/LC_* locale variables.
+func TestTmuxUTF8WithoutLocale(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	t.Setenv("SHELL", "/bin/sh")
+	t.Setenv("LANG", "")
+	t.Setenv("LC_ALL", "")
+	t.Setenv("LC_CTYPE", "")
+
+	th := startHub(t, tools(t), hub.Config{})
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+	api := th.client("/nodes/local")
+	ws, err := nodev1connect.NewWorkspaceServiceClient(api).CreateWorkspace(th.ctx, &nodev1.CreateWorkspaceRequest{Path: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := nodev1connect.NewTerminalServiceClient(api).CreateTerminal(th.ctx, &nodev1.CreateTerminalRequest{
+		Workspace: ws.Workspace.Name, Size: &nodev1.TerminalSize{Cols: 80, Rows: 24},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !created.Terminal.Persistent {
+		t.Fatalf("expected tmux-backed persistent terminal")
+	}
+
+	wsURL := "ws" + strings.TrimPrefix(th.url, "http") + "/nodes/local/molchuan.node.v1.TerminalService/AttachTerminal"
+	conn, _, err := websocket.Dial(th.ctx, wsURL, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + th.token}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	tc := &terminalConn{t: t, ctx: th.ctx, conn: conn}
+	tc.send(&nodev1.AttachTerminalRequest{Kind: &nodev1.AttachTerminalRequest_Start{Start: &nodev1.AttachTerminalStart{
+		Name: created.Terminal.Name,
+		Size: &nodev1.TerminalSize{Cols: 130, Rows: 40},
+	}}})
+	tc.receive() // snapshot
+
+	// Print UTF-8 bytes via printf octal escapes so shell input handling doesn't mask issues.
+	// "UTF8-OK:❯⏵↯█"
+	tc.input("printf 'UTF8-OK:\\342\\235\\257\\342\\217\\265\\342\\206\\257\\342\\226\\210\\n'\n")
+	tc.outputUntil("UTF8-OK:❯⏵↯█")
+	tc.input("stty size\n")
+	tc.outputUntil("40 130")
+	tc.input("tmux display-message -p 'TMUX-DIM:#{window_width}x#{window_height}:#{pane_width}x#{pane_height}'\n")
+	tc.outputUntil("TMUX-DIM:130x40:130x40")
+	tc.send(&nodev1.AttachTerminalRequest{Kind: &nodev1.AttachTerminalRequest_Resize{Resize: &nodev1.TerminalSize{Cols: 150, Rows: 45}}})
+	tc.input("tmux display-message -p 'TMUX-DIM2:#{window_width}x#{window_height}:#{pane_width}x#{pane_height}'\n")
+	tc.outputUntil("TMUX-DIM2:150x45:150x45")
+	if _, err := nodev1connect.NewTerminalServiceClient(api).KillTerminal(th.ctx, &nodev1.KillTerminalRequest{Name: created.Terminal.Name}); err != nil {
+		t.Fatal(err)
 	}
 }
