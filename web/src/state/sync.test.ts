@@ -62,12 +62,15 @@ const hello = (seq: bigint) => create(HubEventSchema, { seq, kind: { case: "hell
 const text = (id: string, t: string) => create(ItemSchema, { id, turn: "t1", body: { case: "text", value: { text: t } } });
 const nodeEvent = (seq: bigint, kind: MessageInitShape<typeof NodeEventSchema>["kind"]) =>
   create(HubEventSchema, { seq, kind: { case: "nodeEvent", value: { node: "nodes/n1", event: create(NodeEventSchema, { kind }) } } });
+/** The hello a node's events start with. */
+const nodeHello = (resumed: boolean) => nodeEvent(0n, { case: "hello", value: { resumed } });
 
 describe("loadTimeline", () => {
   it("applies the events that arrive while the timeline is fetched", async () => {
     useAppStore.setState({ nodes: { n1: nodeData() } });
     // The hello comes last, so the stream is live once both timeline events are in.
     rpc.events = [
+      nodeHello(true),
       nodeEvent(2n, { case: "items", value: { session: name, rev: 2n, upsert: [text("reply", "echo: ")] } }),
       nodeEvent(3n, { case: "delta", value: { session: name, rev: 3n, item: "reply", text: "hello" } }),
       hello(4n),
@@ -111,6 +114,7 @@ describe("applyNodeEvent", () => {
   it("keeps tasks, commands and settings, and forgets a removed session's", async () => {
     useAppStore.setState({ nodes: { n1: nodeData() }, timelines: {}, commands: {} });
     await stream(
+      nodeHello(true),
       nodeEvent(1n, { case: "task", value: { task: task("b1") } }),
       nodeEvent(2n, { case: "task", value: { task: task("b1", TaskState.COMPLETED) } }),
       nodeEvent(3n, { case: "task", value: { task: create(TaskSchema, { name: "sessions/s2/tasks/b2" }) } }),
@@ -123,7 +127,7 @@ describe("applyNodeEvent", () => {
     expect(s.commands[`n1/${name}`]!.map((c) => c.name)).toEqual(["deploy"]);
     expect(s.nodes.n1!.settings!.agents.opencode!.disabled).toBe(true);
 
-    await stream(nodeEvent(1n, { case: "sessionRemoved", value: { name } }));
+    await stream(nodeHello(true), nodeEvent(1n, { case: "sessionRemoved", value: { name } }));
     s = useAppStore.getState();
     expect(Object.keys(s.nodes.n1!.tasks)).toEqual(["sessions/s2/tasks/b2"]);
     expect(s.commands).toEqual({});

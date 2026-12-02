@@ -110,10 +110,18 @@ export function storeEpoch(): number {
   return epoch;
 }
 
+/**
+ * Nodes the store does not reflect, as reloading them failed. A node says
+ * hello whenever the hub reaches it again, which is when it is reloaded,
+ * whatever it could replay.
+ */
+export const behind = new Set<string>();
+
 /** Forgets everything the signed-out device was shown. */
 export function resetAppStore() {
   epoch += 1;
   useAppStore.setState(initialState);
+  behind.clear();
   splitSession.reset();
   resetInterrupted();
 }

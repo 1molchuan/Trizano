@@ -1,7 +1,7 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 
 import type { Event as HubEvent } from "@molchuan/proto/hub/v1/event";
-import { NodeState, type Node } from "@molchuan/proto/hub/v1/node";
+import type { Node } from "@molchuan/proto/hub/v1/node";
 import type { Event as NodeEvent } from "@molchuan/proto/node/v1/event";
 import type { GetSessionViewResponse, Session } from "@molchuan/proto/node/v1/session";
 
@@ -9,6 +9,7 @@ import { hub, nodeApi } from "~/rpc/client";
 
 import { splitSession } from "./split";
 import {
+  behind,
   nodeIdOf,
   shownSessions,
   storeEpoch,
@@ -29,26 +30,38 @@ const MAX_BACKOFF_MS = 10_000;
 /** How often in a row a timeline may come back behind the events about it before loading it gives up. */
 const MAX_GAP_RETRIES = 3;
 
+/** Where the store stands in an event log: the log's boot and the seq of the last event applied. */
+interface Cursor {
+  boot: string;
+  seq: bigint;
+}
+
+/** Where the store stands in the entry's own events and in each node's, by node name. */
+interface Cursors {
+  entry: Cursor | undefined;
+  nodes: Record<string, Cursor>;
+}
+
 /**
  * Keeps the store in step with the hub until signal aborts: one Watch stream
- * for every node, resumed from the last seq after a reconnect, reloading
- * whatever the hub or a node says it could not replay.
+ * for every node, resumed after a reconnect from where the store stands in
+ * the entry's events and in each node's, reloading whatever the entry or a
+ * node says it could not replay. The cursors go with the run, which the
+ * store's reset ends.
  */
 export async function runSync(signal: AbortSignal) {
   // Timelines still being fetched were asked for by the device signing out.
   signal.addEventListener("abort", () => cancelFetches(() => true));
-  let since = 0n;
+  const cursors: Cursors = { entry: undefined, nodes: {} };
   let backoff = MIN_BACKOFF_MS;
   while (!signal.aborted) {
     const stalled = new AbortController();
     let stall = setTimeout(() => stalled.abort(), STALL_TIMEOUT_MS);
     try {
-      for await (const res of hub.events.watch({ since }, { signal: AbortSignal.any([signal, stalled.signal]) })) {
+      for await (const res of hub.events.watch(cursors, { signal: AbortSignal.any([signal, stalled.signal]) })) {
         clearTimeout(stall);
         stall = setTimeout(() => stalled.abort(), STALL_TIMEOUT_MS);
-        const ev = res.event!;
-        await applyHubEvent(ev);
-        since = ev.seq;
+        await applyHubEvent(res.event!, cursors);
         backoff = MIN_BACKOFF_MS;
       }
     } catch (err) {
@@ -65,33 +78,47 @@ export async function runSync(signal: AbortSignal) {
   }
 }
 
-async function applyHubEvent(ev: HubEvent) {
+/** Applies an event and moves the cursors past it; a heartbeat moves none. */
+async function applyHubEvent(ev: HubEvent, cursors: Cursors) {
   switch (ev.kind.case) {
     case "hello":
-      if (!ev.kind.value.resumed) await reloadAll();
+      if (!ev.kind.value.resumed) {
+        await reloadEntry();
+        // A node removed meanwhile goes with where the store stood in its events.
+        const { nodes } = useAppStore.getState();
+        for (const name of Object.keys(cursors.nodes)) if (!nodes[nodeIdOf(name)]) delete cursors.nodes[name];
+      }
+      cursors.entry = { boot: ev.kind.value.boot, seq: ev.seq };
       useAppStore.setState({ stream: "live" });
+      return;
+    case "nodeEvent": {
+      const { node, event } = ev.kind.value;
+      await applyNodeEvent(nodeIdOf(node), event!);
+      if (event!.kind.case === "hello") cursors.nodes[node] = { boot: event!.kind.value.boot, seq: event!.seq };
+      else cursors.nodes[node]!.seq = event!.seq;
+      return;
+    }
+    case "heartbeat":
       return;
     case "node":
       nodeChanged(ev.kind.value.node!);
-      return;
-    case "nodeEvent":
-      await applyNodeEvent(nodeIdOf(ev.kind.value.node), ev.kind.value.event!);
-      return;
+      break;
     case "nodeRemoved":
       nodeRemoved(nodeIdOf(ev.kind.value.name));
-      return;
+      delete cursors.nodes[ev.kind.value.name];
+      break;
     case "pairings":
       useAppStore.setState({ pairings: ev.kind.value.pairings });
-      return;
+      break;
     case "nodeEnrollments":
       useAppStore.setState({ nodeEnrollments: ev.kind.value.enrollments });
-      return;
-    case "heartbeat":
-      return;
+      break;
   }
+  cursors.entry!.seq = ev.seq;
 }
 
-async function reloadAll() {
+/** Reloads the entry's own state: its nodes, pairings and enrollments. Each node's state goes by that node's hello. */
+async function reloadEntry() {
   const [{ nodes }, { pairings }, { enrollments }] = await Promise.all([
     hub.nodes.listNodes({}),
     hub.devices.listPairings({}),
@@ -108,17 +135,7 @@ async function reloadAll() {
       }),
     ),
   }));
-  // What a node that is away has changed is found out when it is back.
-  for (const n of nodes) behind.add(nodeIdOf(n.name));
-  await catchUp(nodes.filter((n) => n.state === NodeState.ONLINE).map((n) => nodeIdOf(n.name)));
 }
-
-/**
- * Nodes the store does not reflect: all was reloaded while they were away, or
- * reloading them failed. A node says hello whenever the hub reaches it again,
- * which is when it is reloaded, whatever it could replay.
- */
-const behind = new Set<string>();
 
 /** Reloads nodes, each on its own: one that cannot be reached stays behind, and the stream goes on for the others. */
 async function catchUp(nodeIds: string[]) {

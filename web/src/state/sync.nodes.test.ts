@@ -10,8 +10,11 @@ import { SessionSchema } from "@molchuan/proto/node/v1/session";
 import { resetAppStore, useAppStore } from "./store";
 import { runSync } from "./sync";
 
-/** A hub that sends its events after `since` as they come, and nodes that hold one session each unless away. */
-const rpc = vi.hoisted(() => ({ events: [] as { seq: bigint }[], nodes: [] as unknown[], away: new Set<string>(), watched: [] as bigint[] }));
+/**
+ * A hub that sends each event pushed once, as it comes, and ends the stream at a "drop", and nodes that hold one
+ * session each unless away.
+ */
+const rpc = vi.hoisted(() => ({ events: [] as unknown[], nodes: [] as unknown[], away: new Set<string>(), watched: [] as unknown[] }));
 
 vi.mock("~/rpc/client", async () => {
   const { create } = await import("@bufbuild/protobuf");
@@ -19,12 +22,12 @@ vi.mock("~/rpc/client", async () => {
   return {
     hub: {
       events: {
-        async *watch({ since }: { since: bigint }, { signal }: { signal: AbortSignal }) {
-          rpc.watched.push(since);
-          for (let sent = 0; !signal.aborted; await new Promise((resolve) => setTimeout(resolve, 2))) {
-            while (sent < rpc.events.length) {
-              const event = rpc.events[sent++]!;
-              if (event.seq > since) yield { event };
+        async *watch(req: unknown, { signal }: { signal: AbortSignal }) {
+          rpc.watched.push(structuredClone(req));
+          for (; !signal.aborted; await new Promise((resolve) => setTimeout(resolve, 2))) {
+            for (let event = rpc.events.shift(); event; event = rpc.events.shift()) {
+              if (event === "drop") throw new ConnectError("the hub went away", Code.Unavailable);
+              yield { event };
             }
           }
         },
@@ -57,13 +60,14 @@ vi.mock("~/rpc/client", async () => {
 const node = (id: string, state: NodeState): Node => create(NodeSchema, { name: `nodes/${id}`, state });
 const hubEvent = (seq: bigint, kind: MessageInitShape<typeof HubEventSchema>["kind"]) => create(HubEventSchema, { seq, kind });
 const nodeEvent = (seq: bigint, id: string, kind: MessageInitShape<typeof NodeEventSchema>["kind"]) =>
-  hubEvent(seq, { case: "nodeEvent", value: { node: `nodes/${id}`, event: create(NodeEventSchema, { kind }) } });
+  hubEvent(0n, { case: "nodeEvent", value: { node: `nodes/${id}`, event: create(NodeEventSchema, { seq, kind }) } });
 const sessions = (id: string) => Object.values(useAppStore.getState().nodes[id]?.sessions ?? {}).map((s) => s.title);
 
 describe("a node the store is behind", () => {
   beforeEach(() => {
     resetAppStore();
     rpc.away.clear();
+    rpc.nodes = [];
     rpc.watched = [];
   });
 
@@ -76,12 +80,13 @@ describe("a node the store is behind", () => {
       hubEvent(3n, { case: "node", value: { node: node("vps", NodeState.ONLINE) } }),
       nodeEvent(4n, "vps", { case: "hello", value: { resumed: false } }),
       hubEvent(5n, { case: "node", value: { node: node("vps", NodeState.OFFLINE) } }),
+      nodeEvent(5n, "local", { case: "hello", value: { resumed: true } }),
       nodeEvent(6n, "local", { case: "session", value: { session: create(SessionSchema, { name: "sessions/s1", title: "local work" }) } }),
     ];
     const sync = new AbortController();
     void runSync(sync.signal);
     await vi.waitFor(() => expect(sessions("local")).toEqual(["local work"]));
-    expect(rpc.watched).toEqual([0n]);
+    expect(rpc.watched).toHaveLength(1);
 
     // Back, it says hello: whatever it could replay, the store never had its state.
     rpc.away.clear();
@@ -90,20 +95,52 @@ describe("a node the store is behind", () => {
       nodeEvent(8n, "vps", { case: "hello", value: { resumed: true } }),
     );
     await vi.waitFor(() => expect(sessions("vps")).toEqual(["held by vps"]));
-    expect(rpc.watched).toEqual([0n]);
+    expect(rpc.watched).toHaveLength(1);
+    sync.abort();
+  });
+});
+
+describe("the event stream", () => {
+  beforeEach(() => {
+    resetAppStore();
+    rpc.away.clear();
+    rpc.nodes = [];
+    rpc.watched = [];
+  });
+
+  it("reloads only the entry's own state when the entry cannot resume, and each node by its own hello", async () => {
+    rpc.nodes = [node("vps", NodeState.ONLINE)];
+    // Events apply one at a time: once the pairings are in, the hello is done with.
+    rpc.events = [hubEvent(1n, { case: "hello", value: { resumed: false } }), hubEvent(2n, { case: "pairings", value: { pairings: [{}] } })];
+    const sync = new AbortController();
+    void runSync(sync.signal);
+    await vi.waitFor(() => expect(useAppStore.getState().pairings).toHaveLength(1));
+    expect(useAppStore.getState().nodeOrder).toEqual(["vps"]);
+    expect(sessions("vps")).toEqual([]);
+
+    rpc.events.push(nodeEvent(1n, "vps", { case: "hello", value: { resumed: false } }));
+    await vi.waitFor(() => expect(sessions("vps")).toEqual(["held by vps"]));
     sync.abort();
   });
 
-  it("is loaded once it is back, when all was reloaded while it was away", async () => {
-    rpc.nodes = [node("vps", NodeState.CONNECTING)];
+  it("resumes from the last event applied of the entry and of each node, which a heartbeat does not move", async () => {
+    rpc.nodes = [node("vps", NodeState.ONLINE), node("gone", NodeState.ONLINE)];
     rpc.events = [
-      hubEvent(10n, { case: "hello", value: { resumed: false } }),
-      hubEvent(11n, { case: "node", value: { node: node("vps", NodeState.ONLINE) } }),
-      nodeEvent(12n, "vps", { case: "hello", value: { resumed: true } }),
+      hubEvent(7n, { case: "hello", value: { resumed: false, boot: "entry-boot" } }),
+      nodeEvent(40n, "vps", { case: "hello", value: { resumed: false, boot: "vps-boot" } }),
+      nodeEvent(41n, "vps", { case: "session", value: { session: create(SessionSchema, { name: "sessions/s1", title: "vps work" }) } }),
+      nodeEvent(90n, "gone", { case: "hello", value: { resumed: false, boot: "gone-boot" } }),
+      hubEvent(8n, { case: "nodeRemoved", value: { name: "nodes/gone" } }),
+      hubEvent(0n, { case: "heartbeat", value: {} }),
+      "drop",
     ];
     const sync = new AbortController();
     void runSync(sync.signal);
-    await vi.waitFor(() => expect(sessions("vps")).toEqual(["held by vps"]));
+    await vi.waitFor(() => expect(rpc.watched).toHaveLength(2), { timeout: 3_000 });
     sync.abort();
+    expect(rpc.watched).toEqual([
+      { entry: undefined, nodes: {} },
+      { entry: { boot: "entry-boot", seq: 8n }, nodes: { "nodes/vps": { boot: "vps-boot", seq: 41n } } },
+    ]);
   });
 });
