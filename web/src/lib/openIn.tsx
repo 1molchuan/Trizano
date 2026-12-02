@@ -8,7 +8,7 @@
 import { WavesIcon } from "lucide-react";
 import type { ComponentType } from "react";
 
-import type { Node } from "@molchuan/proto/hub/v1/node";
+import { NodeKind, type Node } from "@molchuan/proto/hub/v1/node";
 
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { desktopOpenExternal, getDesktopState, isDesktop } from "~/lib/desktop";
@@ -142,11 +142,15 @@ export function editorHost(node: Node, hubHost = location.hostname): string | nu
 export function editorTarget(node: Node, hubHost = location.hostname): Pick<OpenTarget, "host" | "wsl"> {
   const own = getSetting("editorHosts")[nodeIdOf(node.name)];
   if (own) return { host: own };
+  if (node.kind === NodeKind.REVERSE) {
+    throw new Error("主动接入的节点没有默认 SSH 地址；请在「设置 › 编辑器 › SSH 主机」里填写这台机器可达的 SSH 主机名");
+  }
   return { host: defaultEditorHost(node, hubHost), wsl: node.wslDistro || undefined };
 }
 
-/** The hub's ssh destination, or the hub's own host for the hub's own machine; null when that is this device. */
+/** The hub's ssh destination, or the hub's own host for the hub's own machine; null when that is this device or a reverse node. */
 export function defaultEditorHost(node: Node, hubHost = location.hostname): string | null {
+  if (node.kind === NodeKind.REVERSE) return null;
   if (node.sshHost) return node.sshHost;
   if (LOOPBACK.has(hubHost)) return null;
   // A node that has not reported yet has no user to log in as; ssh then picks its default one.

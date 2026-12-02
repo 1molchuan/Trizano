@@ -1,20 +1,26 @@
-import { KeyRoundIcon, LaptopIcon, SmartphoneIcon } from "lucide-react";
+import { KeyRoundIcon, LaptopIcon, ServerIcon, SmartphoneIcon } from "lucide-react";
 
 import { DeviceKind, type Pairing } from "@molchuan/proto/hub/v1/auth";
+import type { NodeEnrollment } from "@molchuan/proto/hub/v1/node";
 
+import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { useAction } from "~/hooks/useAction";
 import { hub } from "~/rpc/client";
 import { useAppStore } from "~/state/store";
 
-/** Devices asking to be let in, for the owner to approve after comparing codes. */
+/** Devices and nodes asking to be let in, for the owner to approve after comparing codes. */
 export function PairingRequests() {
   const pairings = useAppStore((s) => s.pairings);
-  if (pairings.length === 0) return null;
+  const nodeEnrollments = useAppStore((s) => s.nodeEnrollments);
+  if (pairings.length === 0 && nodeEnrollments.length === 0) return null;
   return (
-    <div className="pointer-events-none fixed top-[calc(env(safe-area-inset-top)+--spacing(4))] right-[calc(env(safe-area-inset-right)+--spacing(4))] z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2">
+    <div className="pointer-events-none fixed top-[calc(env(safe-area-inset-top)+--spacing(4))] right-[calc(env(safe-area-inset-right)+--spacing(4))] z-50 flex w-84 max-w-[calc(100vw-2rem)] flex-col gap-2">
       {pairings.map((p) => (
         <PairingCard key={p.pairing} pairing={p} />
+      ))}
+      {nodeEnrollments.map((e) => (
+        <NodeEnrollmentCard key={e.enrollment} enrollment={e} />
       ))}
     </div>
   );
@@ -40,7 +46,12 @@ function PairingCard({ pairing: p }: { pairing: Pairing }) {
       <div className="flex items-start gap-3">
         <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
         <div className="min-w-0 flex-1">
-          <p className="font-medium text-sm">「{p.title}」请求登录</p>
+          <div className="flex items-center gap-1.5">
+            <Badge variant="outline" className="shrink-0">
+              设备
+            </Badge>
+            <p className="truncate font-medium text-sm">「{p.title}」请求登录</p>
+          </div>
           <p className="mt-0.5 break-words text-muted-foreground text-xs">来自 {p.remoteAddr}，确认对方屏幕上的验证码一致</p>
           <p className="mt-1.5 font-mono font-semibold text-lg tracking-[0.3em]">{p.code}</p>
         </div>
@@ -51,6 +62,55 @@ function PairingCard({ pairing: p }: { pairing: Pairing }) {
         </Button>
         <Button size="sm" onClick={() => void decide(true)} disabled={busy || !p.proven}>
           {p.proven ? "批准" : "等待对方验证…"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function NodeEnrollmentCard({ enrollment: e }: { enrollment: NodeEnrollment }) {
+  const [busy, run] = useAction();
+  const decide = (approve: boolean) =>
+    run(approve ? "无法批准节点" : "无法拒绝节点", (signal) =>
+      hub.nodes.decideNodeEnrollment({ enrollment: e.enrollment, approve }, { signal }),
+    );
+  const meta = e.metadata;
+  const hostLine = [
+    meta?.user && meta?.hostname ? `${meta.user}@${meta.hostname}` : meta?.hostname || meta?.user,
+    meta?.os && meta?.arch ? `${meta.os}/${meta.arch}` : meta?.os || meta?.arch,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <div
+      className="pointer-events-auto rounded-xl border border-primary/30 bg-popover px-4 py-3 text-popover-foreground shadow-lg/5"
+      role="alertdialog"
+      aria-label={`${e.title} 请求注册为节点`}
+    >
+      <div className="flex items-start gap-3">
+        <ServerIcon className="mt-0.5 size-4 shrink-0 text-primary" />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <Badge variant="secondary" className="shrink-0">
+              节点
+            </Badge>
+            <p className="truncate font-medium text-sm">「{e.title}」请求接入</p>
+          </div>
+          {hostLine && <p className="mt-0.5 break-words font-mono text-muted-foreground text-xs">{hostLine}</p>}
+          <p className="mt-0.5 break-words text-muted-foreground text-xs">
+            来自 {e.remoteAddr || "未知地址"}
+            {e.keyFingerprint ? ` · ${e.keyFingerprint}` : ""}
+          </p>
+          <p className="mt-1.5 font-mono font-semibold text-lg tracking-[0.3em]">{e.code}</p>
+          <p className="mt-1 text-[11px] text-muted-foreground/80">批准后，该节点可经跨节点委派编排其他节点。</p>
+        </div>
+      </div>
+      <div className="mt-2 flex justify-end gap-2">
+        <Button variant="ghost" size="sm" onClick={() => void decide(false)} disabled={busy}>
+          拒绝
+        </Button>
+        <Button size="sm" onClick={() => void decide(true)} disabled={busy || !e.proven}>
+          {e.proven ? "允许接入" : "等待节点验证…"}
         </Button>
       </div>
     </div>

@@ -83,15 +83,23 @@ async function applyHubEvent(ev: HubEvent) {
     case "pairings":
       useAppStore.setState({ pairings: ev.kind.value.pairings });
       return;
+    case "nodeEnrollments":
+      useAppStore.setState({ nodeEnrollments: ev.kind.value.enrollments });
+      return;
     case "heartbeat":
       return;
   }
 }
 
 async function reloadAll() {
-  const [{ nodes }, { pairings }] = await Promise.all([hub.nodes.listNodes({}), hub.devices.listPairings({})]);
+  const [{ nodes }, { pairings }, { enrollments }] = await Promise.all([
+    hub.nodes.listNodes({}),
+    hub.devices.listPairings({}),
+    hub.nodes.listNodeEnrollments({}),
+  ]);
   useAppStore.setState((s) => ({
     pairings,
+    nodeEnrollments: enrollments,
     nodeOrder: nodes.map((n) => nodeIdOf(n.name)),
     nodes: Object.fromEntries(
       nodes.map((n) => {

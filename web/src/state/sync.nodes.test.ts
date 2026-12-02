@@ -29,7 +29,10 @@ vi.mock("~/rpc/client", async () => {
           }
         },
       },
-      nodes: { listNodes: async () => ({ nodes: rpc.nodes }) },
+      nodes: {
+        listNodes: async () => ({ nodes: rpc.nodes }),
+        listNodeEnrollments: async () => ({ enrollments: [] }),
+      },
       devices: { listPairings: async () => ({ pairings: [] }) },
     },
     nodeApi: (nodeId: string) => {

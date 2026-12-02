@@ -1,3 +1,5 @@
+import { NodeKind } from "@molchuan/proto/hub/v1/node";
+
 import { keysLabel } from "~/lib/keybindings";
 import { defaultEditorHost, EDITORS } from "~/lib/openIn";
 import { setSetting, useSetting } from "~/lib/settings";
@@ -52,15 +54,23 @@ function HostRow({ nodeId }: { nodeId: string }) {
       id={`editor-host-${nodeId}`}
       title={node.title}
       description={
-        node.wslDistro
-          ? `${node.title} 在 WSL 分发 ${node.wslDistro} 里：在它所在的 Windows 上用 VS Code 的 WSL 扩展打开；别的设备上，填这台设备的 SSH 配置里能直接连到这个分发的主机名或 user@host。`
-          : `这台设备的 SSH 配置里连到 ${node.title} 的主机名或 user@host。VS Code 需要装 Remote-SSH 扩展。`
+        node.kind === NodeKind.REVERSE
+          ? `${node.title} 通过节点主动接入连接到 Hub，没有默认 SSH 地址；如果本机能经内网或 Tailscale SSH 到它，请在此填 SSH 主机名或 user@host。`
+          : node.wslDistro
+            ? `${node.title} 在 WSL 分发 ${node.wslDistro} 里：在它所在的 Windows 上用 VS Code 的 WSL 扩展打开；别的设备上，填这台设备的 SSH 配置里能直接连到这个分发的主机名或 user@host。`
+            : `这台设备的 SSH 配置里连到 ${node.title} 的主机名或 user@host。VS Code 需要装 Remote-SSH 扩展。`
       }
       control={
         <TextField
           value={hosts[nodeId] ?? ""}
           onCommit={save}
-          placeholder={node.wslDistro && !node.sshHost ? `本机 WSL ${node.wslDistro}` : (defaultEditorHost(node) ?? "本机")}
+          placeholder={
+            node.kind === NodeKind.REVERSE
+              ? "未配置（主动接入节点）"
+              : node.wslDistro && !node.sshHost
+                ? `本机 WSL ${node.wslDistro}`
+                : (defaultEditorHost(node) ?? "本机")
+          }
           aria-label={`${node.title} 的 SSH 主机`}
         />
       }

@@ -1,8 +1,9 @@
+import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { useNavigate } from "@tanstack/react-router";
 import { ChevronDownIcon, EllipsisIcon, FolderPlusIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import { NodeState } from "@molchuan/proto/hub/v1/node";
+import { NodeKind, NodeState } from "@molchuan/proto/hub/v1/node";
 
 import { WorkspaceDialog } from "~/components/WorkspaceDialog";
 import { Hint } from "~/components/ui/hint";
@@ -10,7 +11,7 @@ import { Button } from "~/components/ui/button";
 import { confirm } from "~/components/ui/confirm";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { Spinner } from "~/components/ui/spinner";
-import { formatBytes } from "~/lib/format";
+import { formatBytes, formatClock } from "~/lib/format";
 import { formatUptime, loadNote, percentOf, useNodeHealth } from "~/lib/health";
 import { getSetting, useSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
@@ -77,7 +78,9 @@ export function NodeFolder({ nodeId, query, delegation }: { nodeId: string; quer
               <FolderPlusIcon />
             </Button>
           </Hint>
-          {nodeId !== "local" && <NodeMenu nodeId={nodeId} title={data.node.title} />}
+          {nodeId !== "local" && (
+            <NodeMenu nodeId={nodeId} title={data.node.title} isReverse={data.node.kind === NodeKind.REVERSE} />
+          )}
         </span>
       </div>
       {open && (
@@ -107,7 +110,15 @@ export function NodeFolder({ nodeId, query, delegation }: { nodeId: string; quer
           )}
           {connecting && !query && <p className="px-(--sidebar-row-content-inset) py-1 text-muted-foreground text-xs">{data.node.phase}…</p>}
           {data.node.state === NodeState.OFFLINE && !query && (
-            <p className="break-words px-(--sidebar-row-content-inset) py-1 text-destructive-foreground text-xs">{data.node.error || "离线"}</p>
+            <p
+              className={cn(
+                "break-words px-(--sidebar-row-content-inset) py-1 text-xs",
+                data.node.error ? "text-destructive-foreground" : "text-muted-foreground",
+              )}
+            >
+              {data.node.error ||
+                (data.node.lastSeenTime ? `离线 · 上次在线于 ${formatClock(timestampDate(data.node.lastSeenTime))}` : "离线")}
+            </p>
           )}
         </>
       )}
@@ -122,7 +133,7 @@ export function NodeFolder({ nodeId, query, delegation }: { nodeId: string; quer
   );
 }
 
-function NodeMenu({ nodeId, title }: { nodeId: string; title: string }) {
+function NodeMenu({ nodeId, title, isReverse }: { nodeId: string; title: string; isReverse: boolean }) {
   return (
     <Menu>
       <Hint label="机器设置">
@@ -138,7 +149,9 @@ function NodeMenu({ nodeId, title }: { nodeId: string; title: string }) {
               !getSetting("confirmDelete") ||
               (await confirm({
                 title: `移除「${title}」？`,
-                description: "机器上的节点程序和会话会保留，之后可以重新添加。",
+                description: isReverse
+                  ? "将吊销该节点的连接密钥并立即断开连接；机器上的节点程序和会话会保留，之后可重新 join 接入。"
+                  : "机器上的节点程序和会话会保留，之后可以重新添加。",
                 action: "移除",
                 destructive: true,
               }));

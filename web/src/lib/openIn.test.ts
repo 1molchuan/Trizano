@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { NodeSchema } from "@molchuan/proto/hub/v1/node";
+import { NodeKind, NodeSchema } from "@molchuan/proto/hub/v1/node";
 import { NodeInfoSchema } from "@molchuan/proto/node/v1/system";
 
 let held: Map<string, string>;
@@ -146,6 +146,21 @@ describe("editorHost", () => {
     const { editorHost } = await load();
     vi.stubGlobal("location", { hostname: "mac-mini.tailnet.ts.net" });
     expect(editorHost(create(NodeSchema, { name: "nodes/mac" }))).toBe("mac-mini.tailnet.ts.net");
+  });
+
+  it("does not fall back to hubHost for reverse-enrolled nodes", async () => {
+    const { defaultEditorHost, editorTarget } = await load();
+    const rev = create(NodeSchema, {
+      name: "nodes/home-pc",
+      kind: NodeKind.REVERSE,
+      info: create(NodeInfoSchema, { user: "alice" }),
+    });
+    expect(defaultEditorHost(rev, "mac-mini.tailnet.ts.net")).toBeNull();
+    expect(() => editorTarget(rev, "mac-mini.tailnet.ts.net")).toThrow(/主动接入/);
+
+    const { setSetting } = await import("./settings");
+    setSetting("editorHosts", { "home-pc": "alice@home-pc.ts.net" });
+    expect(editorTarget(rev, "mac-mini.tailnet.ts.net")).toEqual({ host: "alice@home-pc.ts.net" });
   });
 });
 

@@ -1,12 +1,15 @@
+import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
 
-import { NodeState } from "@molchuan/proto/hub/v1/node";
+import { NodeKind, NodeState } from "@molchuan/proto/hub/v1/node";
 
+import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { confirm } from "~/components/ui/confirm";
 import { Dialog, DialogPopup } from "~/components/ui/dialog";
 import { Spinner } from "~/components/ui/spinner";
+import { formatClock } from "~/lib/format";
 import { getSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
 import { hub } from "~/rpc/client";
@@ -42,15 +45,32 @@ export function MachineSettings() {
   );
 }
 
+function nodeKindLabel(node: NodeData["node"]): string {
+  switch (node.kind) {
+    case NodeKind.LOCAL:
+      return "本机";
+    case NodeKind.REVERSE:
+      return "主动接入";
+    case NodeKind.SSH:
+      return "SSH";
+    default:
+      if (node.name === "nodes/local") return "本机";
+      return node.transport === "reverse" ? "主动接入" : "SSH";
+  }
+}
+
 function MachineRow({ nodeId }: { nodeId: string }) {
   const { node } = useAppStore((s) => s.nodes[nodeId]!);
+  const isReverse = node.kind === NodeKind.REVERSE;
 
   const remove = async () => {
     const yes =
       !getSetting("confirmDelete") ||
       (await confirm({
         title: `移除「${node.title}」？`,
-        description: "机器上的节点程序和会话会保留，之后可以重新添加。",
+        description: isReverse
+          ? "将吊销该节点的连接密钥并立即断开连接；机器上的节点程序和会话会保留，之后可重新 join 接入。"
+          : "机器上的节点程序和会话会保留，之后可以重新添加。",
         action: "移除",
         destructive: true,
       }));
@@ -68,6 +88,7 @@ function MachineRow({ nodeId }: { nodeId: string }) {
             <span className={cn("size-1.5 rounded-full", node.state === NodeState.ONLINE ? "bg-success" : "bg-muted-foreground/40")} />
           )}
           {node.title}
+          <Badge variant="outline">{nodeKindLabel(node)}</Badge>
         </>
       }
       description={<MachineState node={node} />}
@@ -86,11 +107,32 @@ function MachineState({ node }: { node: NodeData["node"] }) {
   switch (node.state) {
     case NodeState.ONLINE: {
       const i = node.info!;
-      return `${i.os}/${i.arch} · 节点 ${i.version} · ${i.user}@${i.hostname} · ${node.transport}`;
+      const parts = [`${i.os}/${i.arch}`, `节点 ${i.version}`, `${i.user}@${i.hostname}`];
+      if (node.keyFingerprint) parts.push(node.keyFingerprint);
+      else if (node.transport) parts.push(node.transport);
+      return (
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span>{parts.join(" · ")}</span>
+          {node.phase && <span className="text-warning-foreground">{node.phase}</span>}
+        </span>
+      );
     }
     case NodeState.CONNECTING:
       return `${node.phase}…`;
-    default:
-      return <span className="text-destructive-foreground">{node.error || "离线"}</span>;
+    default: {
+      const meta: string[] = [];
+      if (node.lastSeenTime) meta.push(`上次在线于 ${formatClock(timestampDate(node.lastSeenTime))}`);
+      if (node.keyFingerprint) meta.push(node.keyFingerprint);
+      return (
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          {node.error ? (
+            <span className="text-destructive-foreground">{node.error}</span>
+          ) : (
+            <span>离线</span>
+          )}
+          {meta.length > 0 && <span className="font-mono text-muted-foreground text-xs">{meta.join(" · ")}</span>}
+        </span>
+      );
+    }
   }
 }

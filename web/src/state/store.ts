@@ -3,7 +3,7 @@ import { useEffect, useMemo } from "react";
 import { createStore, useStore, type StoreApi } from "zustand";
 
 import type { Pairing } from "@molchuan/proto/hub/v1/auth";
-import type { Node } from "@molchuan/proto/hub/v1/node";
+import type { Node, NodeEnrollment } from "@molchuan/proto/hub/v1/node";
 import type { Agent, SlashCommand } from "@molchuan/proto/node/v1/agent";
 import type { Item } from "@molchuan/proto/node/v1/item";
 import type { FileChangeTotals, Session, Task } from "@molchuan/proto/node/v1/session";
@@ -50,6 +50,8 @@ export interface AppState {
   commands: Record<string, SlashCommand[]>;
   /** Devices waiting for the owner to let them in. */
   pairings: Pairing[];
+  /** Reverse nodes waiting for the owner to approve enrollment. */
+  nodeEnrollments: NodeEnrollment[];
 }
 
 const initialState: AppState = {
@@ -59,6 +61,7 @@ const initialState: AppState = {
   timelines: {},
   commands: {},
   pairings: [],
+  nodeEnrollments: [],
 };
 
 const store = createStore<AppState>(() => initialState);
