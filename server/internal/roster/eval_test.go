@@ -358,3 +358,25 @@ func TestStrangerCannotGrantItselfRemoves(t *testing.T) {
 		t.Fatal("a self-signed entry add granted remove rights")
 	}
 }
+
+// Targets match by identity, so a Member from an earlier evaluation still
+// removes rather than being re-added as collateral.
+func TestRemoveMatchesTargetsByIdentity(t *testing.T) {
+	x, d1, d2 := newKey(t), newKey(t), newKey(t)
+	f := newFixture(t)
+	f.admit(f.root, entry("x", x))
+	f.admit(x, device("d1", d1))
+	stale := f.find(roleDevice, d1)
+	f.admit(f.root, device("d2", d2))
+	out, err := f.r.Remove(f.root.priv, t0, stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != 1 {
+		t.Fatalf("removing d1 signed %d statements, want only the remove", len(out))
+	}
+	f.add(verified(t)(out[0], nil))
+	if f.has(roleDevice, d1) || !f.has(roleDevice, d2) {
+		t.Fatal("wrong devices after removal")
+	}
+}

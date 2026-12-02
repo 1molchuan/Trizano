@@ -237,13 +237,14 @@ func (r *Roster) IsEntry(spki []byte) bool {
 // So what an entry admitted before its removal stays, while whatever it
 // signs afterwards does not count. Re-adds count only while key stays an
 // entry, so Remove fails with FailedPrecondition when key would fall out
-// too; remove from another entry or the root instead.
+// too; remove from another entry or the root instead. Targets should come
+// from r: a stale Member may lack tags r knows.
 func (r *Roster) Remove(key *ecdsa.PrivateKey, now time.Time, targets ...*Member) ([]*rosterv1.Signed, error) {
 	var tags []Tag
-	gone := map[*Member]bool{}
+	gone := map[identity]bool{}
 	for _, m := range targets {
 		tags = append(tags, m.Tags...)
-		gone[m] = true
+		gone[identityOf(m.Proto)] = true
 	}
 	rm, err := sign(key, removeStatement(r.Epoch, tags, now))
 	if err != nil {
@@ -258,7 +259,7 @@ func (r *Roster) Remove(key *ecdsa.PrivateKey, now time.Time, targets ...*Member
 	out := []*rosterv1.Signed{rm.Signed}
 	for _, role := range []rosterv1.Role{rosterv1.Role_ROLE_DEVICE, rosterv1.Role_ROLE_NODE, rosterv1.Role_ROLE_ENTRY} {
 		for _, m := range r.Members(role) {
-			if gone[m] || after.byKey[identityOf(m.Proto)] != nil {
+			if i := identityOf(m.Proto); gone[i] || after.byKey[i] != nil {
 				continue
 			}
 			add, err := NewAdd(key, r.Epoch, m.Proto, now)
