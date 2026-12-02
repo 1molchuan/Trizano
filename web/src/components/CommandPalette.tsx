@@ -13,6 +13,7 @@ import {
   PanelRightIcon,
   PencilIcon,
   SearchIcon,
+  ServerIcon,
   Settings2Icon,
   SquarePenIcon,
   SunIcon,
@@ -334,9 +335,17 @@ function commandItem(command: CommandId, title: string, Icon: LucideIcon, keywor
 function useGeneralItems(): Item[] {
   const { resolvedTheme } = useTheme();
   const startSession = useStartSession();
+  const navigate = useNavigate();
   const dark = resolvedTheme === "dark";
   return [
     { id: "session-new", title: "新会话", icon: <SquarePenIcon />, keys: keysOf("session.new"), run: startSession },
+    {
+      id: "machines-overview",
+      title: "机器节点总览",
+      keywords: ["服务器", "探针", "拓扑", "遥测"],
+      icon: <ServerIcon />,
+      run: () => void navigate({ to: "/machines" }),
+    },
     commandItem("settings.open", "打开设置", Settings2Icon, ["偏好", "选项"]),
     commandItem("shortcuts.show", "快捷键", KeyboardIcon),
     {

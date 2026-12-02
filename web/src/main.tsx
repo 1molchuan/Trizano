@@ -21,6 +21,7 @@ import { SessionView } from "~/components/session/SessionView";
 import { useOpenSettings } from "~/components/settings/navigation";
 import { SettingsModal } from "~/components/settings/SettingsModal";
 import { TerminalPage } from "~/components/terminal/TerminalPage";
+import { MachinesView } from "~/components/machines/MachinesView";
 import { UsageView } from "~/components/usage/UsageView";
 import { Toaster } from "~/components/Toaster";
 import { Button } from "~/components/ui/button";
@@ -130,6 +131,12 @@ const usageRoute = createRoute({
   component: UsageView,
 });
 
+const machinesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/machines",
+  component: MachinesView,
+});
+
 // Settings live over whatever page is open; their old paths open them over the new-session page.
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -176,7 +183,7 @@ function NotFound() {
 }
 
 const router = createRouter({
-  routeTree: rootRoute.addChildren([indexRoute, sessionRoute, terminalRoute, usageRoute, settingsRoute, settingsSectionRoute]),
+  routeTree: rootRoute.addChildren([indexRoute, sessionRoute, terminalRoute, usageRoute, machinesRoute, settingsRoute, settingsSectionRoute]),
   defaultNotFoundComponent: NotFound,
 });
 

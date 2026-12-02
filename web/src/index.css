@@ -125,6 +125,9 @@
   --color-ctx-other: var(--ctx-other);
   --color-ctx-buffer: var(--ctx-buffer);
   --color-ctx-track: var(--ctx-track);
+  --color-chart-usage: var(--chart-usage);
+  --color-chart-net-down: var(--chart-net-down);
+  --color-chart-net-up: var(--chart-net-up);
   --color-terminal-cursor: var(--terminal-cursor);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
@@ -328,6 +331,11 @@
   --ctx-buffer: #d0d0d0;
   --ctx-track: var(--accent);
 
+  /* Host telemetry charts (Moshi palette: green usage, cyan rx, purple tx). */
+  --chart-usage: #10b981;
+  --chart-net-down: #06b6d4;
+  --chart-net-up: #9333ea;
+
   --sidebar-foreground: var(--foreground);
   --sidebar-muted-foreground: var(--muted-foreground);
   --sidebar-accent: var(--accent);
@@ -397,6 +405,10 @@
     --card-fill: #ffffff08;
     --ctx-other: #959595;
     --ctx-buffer: #5e5e5e;
+
+    --chart-usage: #34d399;
+    --chart-net-down: #22d3ee;
+    --chart-net-up: #c084fc;
 
     --scrollbar-thumb: #dedcd159;
     --popover-drop: 0 8px 24px rgb(0 0 0 / 32%), 0 2px 6px rgb(0 0 0 / 20%);

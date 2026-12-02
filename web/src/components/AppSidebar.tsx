@@ -1,10 +1,9 @@
 import { Link, useLocation, useNavigate, useParams } from "@tanstack/react-router";
-import { BarChart3Icon, DownloadIcon, PlusIcon, ServerIcon, SquarePenIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { BarChart3Icon, PlusIcon, ServerIcon, SquarePenIcon } from "lucide-react";
+import { useEffect, useMemo, useRef } from "react";
 
 import { NodeState } from "@molchuan/proto/hub/v1/node";
 
-import { ImportNativeDialog } from "~/components/session/ImportNativeDialog";
 import { useOpenSettings } from "~/components/settings/navigation";
 import { NodeFolder } from "~/components/sidebar/NodeFolder";
 import { SessionRow } from "~/components/sidebar/SessionRow";
@@ -31,9 +30,7 @@ export function AppSidebar() {
   const activityOnly = useSidebarView((s) => s.activityOnly);
   const seenRev = useSeenRevision();
   const pathname = useLocation({ select: (l) => l.pathname });
-  const params = useParams({ strict: false });
   const openSettings = useOpenSettings();
-  const [importOpen, setImportOpen] = useState(false);
   const trimmed = query.trim();
 
   const delegation = useMemo(() => buildDelegationIndex(nodes, nodeOrder, sort), [nodes, nodeOrder, sort]);
@@ -43,25 +40,6 @@ export function AppSidebar() {
   }, [nodes, nodeOrder, trimmed, seenRev]);
 
   const onlineCount = nodeOrder.filter((id) => nodes[id]?.node.state === NodeState.ONLINE).length;
-
-  // Target node/workspace for the quick "导入会话" sidebar action: active session's workspace, or first online workspace.
-  const importTarget = useMemo(() => {
-    if (params.node && params.session) {
-      const n = nodes[params.node];
-      const s = n?.sessions[`sessions/${params.session}`];
-      const ws = s ? n?.workspaces[s.workspace] : undefined;
-      if (n && ws && n.node.state === NodeState.ONLINE) {
-        return { nodeId: params.node, workspaceName: ws.name, workspaceTitle: ws.title };
-      }
-    }
-    for (const id of nodeOrder) {
-      const n = nodes[id];
-      if (!n || n.node.state !== NodeState.ONLINE) continue;
-      const ws = Object.values(n.workspaces)[0];
-      if (ws) return { nodeId: id, workspaceName: ws.name, workspaceTitle: ws.title };
-    }
-    return undefined;
-  }, [nodes, nodeOrder, params.node, params.session]);
 
   useAwayOnNavigate();
   const navItemClass = (isActive = false) =>
@@ -81,26 +59,20 @@ export function AppSidebar() {
           <SquarePenIcon className="size-4 shrink-0 text-sidebar-muted-foreground" />
           <span className="flex-1 truncate">新会话</span>
         </Link>
-        {importTarget && (
-          <button type="button" onClick={() => setImportOpen(true)} className={navItemClass(false)}>
-            <DownloadIcon className="size-4 shrink-0 text-sidebar-muted-foreground" />
-            <span className="flex-1 truncate text-left">导入会话</span>
-          </button>
-        )}
         <Link to="/usage" className={navItemClass(pathname === "/usage")}>
           <BarChart3Icon className="size-4 shrink-0 text-sidebar-muted-foreground" />
           <span className="flex-1 truncate">用量统计</span>
         </Link>
-        <button type="button" onClick={() => openSettings("machines")} className={navItemClass(false)}>
+        <Link to="/machines" className={navItemClass(pathname === "/machines")}>
           <ServerIcon className="size-4 shrink-0 text-sidebar-muted-foreground" />
-          <span className="flex-1 truncate text-left">机器节点</span>
+          <span className="flex-1 truncate">机器节点</span>
           {nodeOrder.length > 0 && (
             <span className="inline-flex items-center gap-1 text-[11px] text-sidebar-muted-foreground tabular-nums">
               <span className={cn("size-1.5 rounded-full", onlineCount > 0 ? "bg-success" : "bg-muted-foreground/40")} />
               {onlineCount}/{nodeOrder.length}
             </span>
           )}
-        </button>
+        </Link>
       </nav>
       <div className="mx-3 mt-2 border-sidebar-border/80 border-t" />
       <SidebarSearch value={query} onChange={sidebarView.search} activityCount={active.length} hasTree={delegation.nested.size > 0} />
@@ -138,15 +110,6 @@ export function AppSidebar() {
         )}
       </SidebarContent>
       <SidebarFooter />
-      {importTarget && (
-        <ImportNativeDialog
-          open={importOpen}
-          onOpenChange={setImportOpen}
-          nodeId={importTarget.nodeId}
-          workspaceName={importTarget.workspaceName}
-          workspaceTitle={importTarget.workspaceTitle}
-        />
-      )}
     </>
   );
 }

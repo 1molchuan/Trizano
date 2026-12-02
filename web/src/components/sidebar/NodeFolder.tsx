@@ -1,23 +1,19 @@
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { useNavigate } from "@tanstack/react-router";
-import { ChevronDownIcon, EllipsisIcon, FolderPlusIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { ChevronDownIcon, FolderPlusIcon, PlusIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import { NodeKind, NodeState } from "@molchuan/proto/hub/v1/node";
+import { NodeState } from "@molchuan/proto/hub/v1/node";
 
 import { WorkspaceDialog } from "~/components/WorkspaceDialog";
 import { Hint } from "~/components/ui/hint";
 import { Button } from "~/components/ui/button";
-import { confirm } from "~/components/ui/confirm";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { Spinner } from "~/components/ui/spinner";
 import { formatBytes, formatClock } from "~/lib/format";
 import { formatUptime, loadNote, percentOf, useNodeHealth } from "~/lib/health";
-import { getSetting, useSetting } from "~/lib/settings";
+import { useSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
-import { hub } from "~/rpc/client";
 import { useAppStore } from "~/state/store";
-import { attempt } from "~/state/toast";
 
 import { nodeFolderLists, type DelegationIndex } from "./model";
 import { WorkspaceFolder } from "./WorkspaceFolder";
@@ -78,9 +74,6 @@ export function NodeFolder({ nodeId, query, delegation }: { nodeId: string; quer
               <FolderPlusIcon />
             </Button>
           </Hint>
-          {nodeId !== "local" && (
-            <NodeMenu nodeId={nodeId} title={data.node.title} isReverse={data.node.kind === NodeKind.REVERSE} />
-          )}
         </span>
       </div>
       {open && (
@@ -130,38 +123,5 @@ export function NodeFolder({ nodeId, query, delegation }: { nodeId: string; quer
         onCreated={(workspace) => void navigate({ to: "/", search: { node: nodeId, workspace } })}
       />
     </section>
-  );
-}
-
-function NodeMenu({ nodeId, title, isReverse }: { nodeId: string; title: string; isReverse: boolean }) {
-  return (
-    <Menu>
-      <Hint label="机器设置">
-        <MenuTrigger render={<Button variant="ghost" size="icon-xs" aria-label="机器设置" />}>
-          <EllipsisIcon />
-        </MenuTrigger>
-      </Hint>
-      <MenuPopup align="end">
-        <MenuItem
-          variant="destructive"
-          onClick={async () => {
-            const yes =
-              !getSetting("confirmDelete") ||
-              (await confirm({
-                title: `移除「${title}」？`,
-                description: isReverse
-                  ? "将吊销该节点的连接密钥并立即断开连接；机器上的节点程序和会话会保留，之后可重新 join 接入。"
-                  : "机器上的节点程序和会话会保留，之后可以重新添加。",
-                action: "移除",
-                destructive: true,
-              }));
-            if (yes) void attempt("无法移除机器", () => hub.nodes.removeNode({ name: `nodes/${nodeId}` }));
-          }}
-        >
-          <Trash2Icon />
-          移除机器
-        </MenuItem>
-      </MenuPopup>
-    </Menu>
   );
 }

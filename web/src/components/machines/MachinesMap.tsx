@@ -1,0 +1,492 @@
+// Interactive machines topology view: wide-screen SVG tree canvas + narrow-screen indented list.
+// Adapted from the t3code environments map (MIT License, see web/LICENSE-t3code).
+
+import {
+  AppWindowIcon,
+  ArrowDownIcon,
+  ArrowUpIcon,
+  GlobeIcon,
+  MaximizeIcon,
+  MinusIcon,
+  MonitorIcon,
+  PlusIcon,
+  ServerIcon,
+  type LucideIcon,
+} from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+
+import { NodeState, type Node } from "@molchuan/proto/hub/v1/node";
+import type { NodeHealth } from "@molchuan/proto/node/v1/system";
+
+import { Button } from "~/components/ui/button";
+import { Spinner } from "~/components/ui/spinner";
+import { desktopDeviceTitle, desktopVersion, getDesktopState, isDesktop } from "~/lib/desktop";
+import { formatBinaryRate, formatCompactUptime, percentOf, useNodeHealthStream } from "~/lib/health";
+import { cn } from "~/lib/utils";
+import { useAuth } from "~/state/auth";
+import { useAppStore } from "~/state/store";
+import { attempt } from "~/state/toast";
+
+import {
+  buildTopology,
+  CARD,
+  CLIENT,
+  flattenTopology,
+  layoutTopology,
+  linkState,
+  routeLabel,
+  type Box,
+  type FlatTopoRow,
+  type LinkState,
+  type TopoNode,
+} from "./machinesMap";
+import { UsageBar } from "./TelemetryCharts";
+
+const LINKS: Record<LinkState, { title: string; wire: string; width: number; dash?: string; pill: string; dot: string }> = {
+  online: {
+    title: "在线",
+    wire: "text-chart-usage",
+    width: 1.75,
+    pill: "border-chart-usage/70 font-medium text-foreground",
+    dot: "bg-chart-usage",
+  },
+  connecting: {
+    title: "连接中",
+    wire: "text-warning",
+    width: 1.25,
+    dash: "1 4",
+    pill: "border-warning/60 text-foreground",
+    dot: "bg-warning",
+  },
+  offline: {
+    title: "离线",
+    wire: "text-muted-foreground/60",
+    width: 1.25,
+    dash: "4 4",
+    pill: "border-dashed text-muted-foreground",
+    dot: "bg-muted-foreground/50",
+  },
+};
+
+const PAD = 20;
+const FIT_MIN = 0.72;
+const ZOOM_MIN = 0.45;
+const ZOOM_MAX = 1.8;
+const WIDE_BREAKPOINT = 720;
+
+export function MachinesMap({ selectedId, onSelect }: { selectedId: string | null; onSelect: (id: string) => void }) {
+  const order = useAppStore((s) => s.nodeOrder);
+  const storeNodes = useAppStore((s) => s.nodes);
+  const route = useHubRoute();
+
+  const nodesById = useMemo(() => {
+    const out: Record<string, Node> = {};
+    for (const id of order) {
+      const n = storeNodes[id]?.node;
+      if (n) out[id] = n;
+    }
+    return out;
+  }, [order, storeNodes]);
+
+  const tree = useMemo(() => buildTopology(nodesById, order), [nodesById, order]);
+
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(([entry]) => setWidth(entry!.contentRect.width));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  if (!tree) {
+    return (
+      <section ref={containerRef} className="flex items-center justify-center gap-2 rounded-card border border-border bg-card py-12 text-muted-foreground text-sm">
+        <Spinner className="size-4" />
+        <span>正在同步节点拓扑…</span>
+      </section>
+    );
+  }
+
+  const narrow = width > 0 && width < WIDE_BREAKPOINT;
+
+  return (
+    <section ref={containerRef} className="overflow-hidden rounded-card border border-border bg-card">
+      {narrow ? (
+        <NarrowTopologyList tree={tree} selectedId={selectedId} onSelect={onSelect} route={route} />
+      ) : (
+        <WideTopologyCanvas tree={tree} width={width} route={route ?? ""} selectedId={selectedId} onSelect={onSelect} />
+      )}
+    </section>
+  );
+}
+
+function WideTopologyCanvas({
+  tree,
+  width,
+  route,
+  selectedId,
+  onSelect,
+}: {
+  tree: TopoNode;
+  width: number;
+  route: string;
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+}) {
+  const layout = useMemo(() => layoutTopology(tree, route), [tree, route]);
+  const [zoom, setZoom] = useState<number | null>(null);
+  const fit = width > 0 ? Math.min(1, Math.max(FIT_MIN, (width - 2 * PAD) / layout.width)) : 1;
+  const scale = zoom ?? fit;
+  const overflows = layout.width * scale + 2 * PAD > width || zoom !== null;
+  const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+  const zoomBy = (factor: number) => setZoom(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, scale * factor)));
+
+  return (
+    <div>
+      <div
+        className={cn("overflow-auto", overflows && "cursor-grab active:cursor-grabbing")}
+        onPointerDown={(e) => {
+          if (!overflows || e.pointerType !== "mouse" || e.button !== 0) return;
+          if ((e.target as Element).closest("button")) return;
+          const f = e.currentTarget;
+          drag.current = { x: e.clientX, y: e.clientY, left: f.scrollLeft, top: f.scrollTop };
+          f.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          const d = drag.current;
+          if (!d) return;
+          e.currentTarget.scrollLeft = d.left - (e.clientX - d.x);
+          e.currentTarget.scrollTop = d.top - (e.clientY - d.y);
+        }}
+        onPointerUp={() => (drag.current = null)}
+        onPointerCancel={() => (drag.current = null)}
+        style={{
+          backgroundImage: "radial-gradient(circle, var(--border) 1px, transparent 1.5px)",
+          backgroundSize: `${24 * scale}px ${24 * scale}px`,
+        }}
+      >
+        <div
+          className="relative mx-auto"
+          style={{ width: layout.width * scale + 2 * PAD, height: layout.height * scale + 2 * PAD }}
+        >
+          <div
+            className="absolute origin-top-left"
+            style={{ left: PAD, top: PAD, width: layout.width, height: layout.height, transform: `scale(${scale})` }}
+          >
+            {layout.columns.map((c) => (
+              <p key={c.title} style={{ left: c.x }} className="absolute top-0 font-medium text-muted-foreground text-xs">
+                {c.title}
+              </p>
+            ))}
+            <svg width={layout.width} height={layout.height} className="absolute top-0 left-0 overflow-visible" fill="none" strokeLinecap="round">
+              {layout.edges.map((e) => (
+                <path
+                  key={e.id}
+                  d={e.wire.d}
+                  stroke="currentColor"
+                  strokeWidth={LINKS[e.state].width}
+                  strokeDasharray={LINKS[e.state].dash}
+                  className={LINKS[e.state].wire}
+                />
+              ))}
+            </svg>
+            <ClientCard at={layout.client} />
+            {layout.nodes.map((placed) => (
+              <MachineCanvasCard
+                key={placed.id}
+                nodeId={placed.id}
+                node={placed.node}
+                at={placed.at}
+                hub={placed.isHub}
+                selected={placed.id === selectedId}
+                onSelect={() => onSelect(placed.id)}
+              />
+            ))}
+            {layout.edges.map(
+              (e) =>
+                e.label && (
+                  <span
+                    key={e.id}
+                    style={{ left: e.wire.label.x, top: e.wire.label.y }}
+                    className={cn(
+                      "pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border bg-background px-2 py-0.5 text-[11px] leading-4",
+                      LINKS[e.state].pill,
+                    )}
+                  >
+                    {e.label}
+                  </span>
+                ),
+            )}
+          </div>
+        </div>
+      </div>
+      <div className="flex items-center justify-between gap-3 border-divider border-t px-3 py-1.5">
+        <ul className="flex min-w-0 items-center gap-x-3 overflow-hidden whitespace-nowrap text-[11px] text-muted-foreground">
+          {(Object.keys(LINKS) as LinkState[]).map((state) => (
+            <li key={state} className="flex items-center gap-1.5">
+              <svg aria-hidden viewBox="0 0 18 4" className={cn("h-1 w-4.5", LINKS[state].wire)}>
+                <path d="M0 2H18" stroke="currentColor" strokeWidth={LINKS[state].width + 0.25} strokeDasharray={LINKS[state].dash} />
+              </svg>
+              {LINKS[state].title}
+            </li>
+          ))}
+        </ul>
+        <div className="flex shrink-0 items-center gap-1 rounded-lg border border-border/60 bg-popover/90 p-0.5 shadow-xs/5">
+          <Button size="icon-xs" variant="ghost" aria-label="缩小" disabled={scale <= ZOOM_MIN} onClick={() => zoomBy(0.85)}>
+            <MinusIcon />
+          </Button>
+          <Button size="icon-xs" variant="ghost" aria-label="放大" disabled={scale >= ZOOM_MAX} onClick={() => zoomBy(1.2)}>
+            <PlusIcon />
+          </Button>
+          <Button size="icon-xs" variant="ghost" aria-label="适应宽度" disabled={zoom === null} onClick={() => setZoom(null)}>
+            <MaximizeIcon />
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function NarrowTopologyList({
+  tree,
+  selectedId,
+  onSelect,
+  route,
+}: {
+  tree: TopoNode;
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  route: string | null;
+}) {
+  const rows = useMemo(() => flattenTopology(tree), [tree]);
+  return (
+    <div className="flex flex-col gap-2 p-3">
+      {route && (
+        <div className="flex items-center gap-2 px-1 text-[11px] text-muted-foreground">
+          <span className="size-1.5 rounded-full bg-chart-usage" />
+          <span>此设备通过 {route} 连接 Hub</span>
+        </div>
+      )}
+      {rows.map((row) => (
+        <NarrowMachineRow key={row.id} row={row} selected={row.id === selectedId} onSelect={() => onSelect(row.id)} />
+      ))}
+    </div>
+  );
+}
+
+function NarrowMachineRow({
+  row,
+  selected,
+  onSelect,
+}: {
+  row: FlatTopoRow;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const online = row.node.state === NodeState.ONLINE;
+  const { health } = useNodeHealthStream(row.id, online, false);
+  const current = health ?? row.node.info?.health;
+
+  return (
+    <div style={{ paddingLeft: row.depth * 18 }} className="relative">
+      {row.depth > 0 && (
+        <span
+          aria-hidden
+          style={{ left: (row.depth - 1) * 18 + 8 }}
+          className="absolute top-0 bottom-0 w-px bg-border"
+        />
+      )}
+      <button
+        type="button"
+        onClick={onSelect}
+        className={cn(
+          "flex w-full cursor-pointer flex-col gap-2 rounded-xl border bg-background/70 p-3 text-left transition-colors hover:bg-accent/40",
+          selected ? "border-primary ring-1 ring-primary" : row.state === "offline" ? "border-foreground/20 border-dashed" : "border-border",
+        )}
+      >
+        <div className="flex items-center gap-2">
+          <span className={cn("size-2 shrink-0 rounded-full", LINKS[row.state].dot)} />
+          <span className="min-w-0 flex-1 truncate font-medium text-foreground text-sm">{row.node.title}</span>
+          {row.isHub && <span className="rounded-sm bg-accent px-1.5 py-0.5 text-[10px] text-muted-foreground">Hub</span>}
+          {row.linkLabel && (
+            <span className={cn("rounded-full border bg-background px-2 py-0.5 text-[10px]", LINKS[row.state].pill)}>
+              {row.linkLabel}
+            </span>
+          )}
+          {online && current && current.uptimeSeconds > 0n && (
+            <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
+              {formatCompactUptime(current.uptimeSeconds)}
+            </span>
+          )}
+        </div>
+        {online ? (
+          current && current.memTotalBytes > 0n ? (
+            <CardMeters health={current} />
+          ) : (
+            <p className="text-[11px] text-muted-foreground">正在采集遥测…</p>
+          )
+        ) : (
+          <p className="truncate text-muted-foreground text-xs">
+            {row.state === "connecting" ? `${row.node.phase || "连接中"}…` : row.node.error || "离线"}
+          </p>
+        )}
+      </button>
+    </div>
+  );
+}
+
+function ClientCard({ at }: { at: Box }) {
+  const me = useAuth((s) => s.me);
+  const desktop = isDesktop();
+  const title = me?.title ?? (desktop ? desktopDeviceTitle() : "此浏览器");
+  const Icon: LucideIcon = desktop ? AppWindowIcon : GlobeIcon;
+  return (
+    <div
+      style={{ left: at.x, top: at.y, width: CLIENT.w, height: CLIENT.h }}
+      title={title}
+      className="absolute flex items-center gap-2.5 rounded-xl border border-border bg-card px-3 shadow-xs/5"
+    >
+      <span className="relative flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+        <Icon className="size-4" />
+        <span className="absolute -right-0.5 -bottom-0.5 size-2 rounded-full bg-chart-usage ring-2 ring-card" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="truncate font-medium text-foreground text-xs">{title}</div>
+        <div className="truncate text-[11px] text-muted-foreground">
+          {desktop ? `桌面端 ${desktopVersion() ?? ""}` : "浏览器"}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function MachineCanvasCard({
+  nodeId,
+  node,
+  at,
+  hub,
+  selected,
+  onSelect,
+}: {
+  nodeId: string;
+  node: Node;
+  at: Box;
+  hub?: boolean;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const state = linkState(node.state);
+  const online = state === "online";
+  const { health } = useNodeHealthStream(nodeId, online, false);
+  const current = health ?? node.info?.health;
+  const info = node.info;
+  const Icon: LucideIcon = hub ? ServerIcon : info?.os === "linux" ? ServerIcon : MonitorIcon;
+
+  let sub: ReactNode;
+  if (online) {
+    sub = current && current.uptimeSeconds > 0n ? `运行 ${formatCompactUptime(current.uptimeSeconds)}` : `${info?.os ?? ""}/${info?.arch ?? ""}`;
+  } else if (state === "connecting") {
+    sub = `${node.phase || "连接中"}…`;
+  } else {
+    sub = <span className="text-destructive-foreground">{node.error || "离线"}</span>;
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      style={{ left: at.x, top: at.y, width: CARD.w, height: CARD.h }}
+      aria-pressed={selected}
+      className={cn(
+        "absolute flex cursor-pointer flex-col justify-between rounded-xl border bg-card px-3 py-2.5 text-left shadow-xs/5 outline-none transition-all hover:border-border-strong focus-visible:ring-2 focus-visible:ring-ring",
+        selected
+          ? "border-primary ring-2 ring-primary/80"
+          : state === "offline"
+            ? "border-foreground/25 border-dashed"
+            : "border-border",
+      )}
+    >
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="relative flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+          <Icon className="size-3.5" />
+          {state === "connecting" ? (
+            <Spinner className="absolute -right-1 -bottom-1 size-3 rounded-full bg-card" />
+          ) : (
+            <span className={cn("absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-card", LINKS[state].dot)} />
+          )}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate font-medium text-foreground text-xs">{node.title}</span>
+            {hub && <span className="shrink-0 rounded-sm bg-accent px-1 text-[10px] text-muted-foreground leading-4">本机</span>}
+          </div>
+          <div className="truncate font-mono text-[10px] text-muted-foreground tabular-nums">{sub}</div>
+        </div>
+      </div>
+
+      {online && current && current.memTotalBytes > 0n ? (
+        <CardMeters health={current} compact />
+      ) : (
+        <div className="truncate text-[10px] text-muted-foreground">
+          {online ? "正在采集遥测…" : node.transport}
+        </div>
+      )}
+    </button>
+  );
+}
+
+function CardMeters({ health, compact = false }: { health: NodeHealth; compact?: boolean }) {
+  const cpuPct = Math.min(100, Math.max(0, Math.round(health.cpuPercent)));
+  const memPct = percentOf(health.memUsedBytes, health.memTotalBytes);
+  const diskPct = percentOf(health.diskUsedBytes, health.diskTotalBytes);
+  const hasNet = health.netRxBytesPerSec > 0 || health.netTxBytesPerSec > 0;
+
+  return (
+    <div className="flex flex-col gap-1.5 font-mono tabular-nums">
+      <div className="grid grid-cols-3 gap-2">
+        <MiniMeter label="CPU" pct={cpuPct} />
+        <MiniMeter label="内存" pct={memPct} />
+        <MiniMeter label="磁盘" pct={diskPct} />
+      </div>
+      {!compact && hasNet && (
+        <div className="flex items-center gap-3 text-[10px] text-muted-foreground">
+          <span className="inline-flex items-center gap-0.5">
+            <ArrowDownIcon className="size-2.5 text-chart-net-down" />
+            {formatBinaryRate(health.netRxBytesPerSec)}
+          </span>
+          <span className="inline-flex items-center gap-0.5">
+            <ArrowUpIcon className="size-2.5 text-chart-net-up" />
+            {formatBinaryRate(health.netTxBytesPerSec)}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MiniMeter({ label, pct }: { label: string; pct: number }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <div className="flex items-baseline justify-between gap-1 text-[10px] leading-none">
+        <span className="text-muted-foreground">{label}</span>
+        <span className="text-foreground/85">{pct}%</span>
+      </div>
+      <UsageBar pct={pct} className="h-1" />
+    </div>
+  );
+}
+
+function useHubRoute(): string | null {
+  const [route, setRoute] = useState(() => (isDesktop() ? null : routeLabel(new URL(window.location.href))));
+  useEffect(() => {
+    if (!isDesktop()) return;
+    void attempt("无法读取桌面端状态", async () => {
+      const state = await getDesktopState();
+      const active = state.hubs.find((h) => h.id === state.activeId);
+      setRoute(state.mode === "standalone" || !active ? "本机" : routeLabel(new URL(active.url)));
+    });
+  }, []);
+  return route;
+}
