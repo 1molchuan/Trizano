@@ -5,10 +5,9 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
-	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -21,7 +20,7 @@ import (
 
 	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
 	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1/hubv1connect"
-	"github.com/1molchuan/1molchuan-code/server/hub/auth"
+	"github.com/1molchuan/1molchuan-code/server/internal/nodeauth"
 )
 
 func newTestKey(t *testing.T) (*ecdsa.PrivateKey, []byte) {
@@ -39,8 +38,7 @@ func newTestKey(t *testing.T) (*ecdsa.PrivateKey, []byte) {
 
 func signMsg(t *testing.T, priv *ecdsa.PrivateKey, msg string) []byte {
 	t.Helper()
-	sum := sha256.Sum256([]byte(msg))
-	sig, err := ecdsa.SignASN1(rand.Reader, priv, sum[:])
+	sig, err := nodeauth.Sign(priv, msg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +74,7 @@ func TestEnrollmentHandshakeReplayRevokeAndIsolation(t *testing.T) {
 	admDevices := hubv1connect.NewDeviceServiceClient(admClient)
 
 	nodeKey, nodeSPKI := newTestKey(t)
-	nonce := randomBytes(24)
+	nonce := nodeauth.RandomBytes(24)
 
 	// 1. Self-join of the hub's own local node is rejected.
 	if _, err := enrollClient.StartNodeEnrollment(t.Context(), &hubv1.StartNodeEnrollmentRequest{
@@ -106,12 +104,11 @@ func TestEnrollmentHandshakeReplayRevokeAndIsolation(t *testing.T) {
 		t.Fatalf("StartNodeEnrollment: %v", err)
 	}
 	// Verify hub identity proof in StartNodeEnrollmentResponse.
-	hubPub, err := auth.ParseP256PublicKey(startRes.HubPublicKey)
+	hubPub, err := nodeauth.ParseP256PublicKey(startRes.HubPublicKey)
 	if err != nil {
 		t.Fatalf("ParseP256PublicKey(hub): %v", err)
 	}
-	helloMsg := fmt.Sprintf("molchuan-hello-v1\n%s\n%d", b64(nonce), startRes.HubTimestamp)
-	if !auth.VerifySignature(hubPub, helloMsg, startRes.HubSignature) {
+	if !nodeauth.Verify(hubPub, nodeauth.HelloMessage(nonce, startRes.HubTimestamp), startRes.HubSignature) {
 		t.Fatal("hub identity signature in StartNodeEnrollmentResponse failed verification")
 	}
 
@@ -119,12 +116,13 @@ func TestEnrollmentHandshakeReplayRevokeAndIsolation(t *testing.T) {
 	if _, err := admNodes.DecideNodeEnrollment(t.Context(), &hubv1.DecideNodeEnrollmentRequest{
 		Enrollment: startRes.Code,
 		Approve:    true,
+		Code:       startRes.Code,
 	}); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Fatalf("approve unproven code = %v, want FailedPrecondition", connect.CodeOf(err))
 	}
 
-	// 3. Finish enrollment with valid node key signature.
-	enrollMsg := fmt.Sprintf("molchuan-node-enroll-v1\n%s\n%s", startRes.Enrollment, b64(startRes.Challenge))
+	// 3. Finish enrollment with valid hub-bound node key signature.
+	enrollMsg := nodeauth.EnrollNodeMessage(startRes.Enrollment, startRes.Challenge, startRes.HubPublicKey)
 	finRes, err := enrollClient.FinishNodeEnrollment(t.Context(), &hubv1.FinishNodeEnrollmentRequest{
 		Enrollment: startRes.Enrollment,
 		Signature:  signMsg(t, nodeKey, enrollMsg),
@@ -136,9 +134,9 @@ func TestEnrollmentHandshakeReplayRevokeAndIsolation(t *testing.T) {
 		t.Fatalf("FinishNodeEnrollment state = %v, want PENDING", finRes.State)
 	}
 
-	// Admin socket sees the proven pending enrollment.
+	// Admin socket sees the proven pending enrollment WITH its 6-digit code.
 	listRes, err := admNodes.ListNodeEnrollments(t.Context(), &hubv1.ListNodeEnrollmentsRequest{})
-	if err != nil || len(listRes.Enrollments) != 1 || !listRes.Enrollments[0].Proven {
+	if err != nil || len(listRes.Enrollments) != 1 || !listRes.Enrollments[0].Proven || listRes.Enrollments[0].Code != startRes.Code {
 		t.Fatalf("ListNodeEnrollments = %+v, err=%v", listRes, err)
 	}
 
@@ -157,6 +155,7 @@ func TestEnrollmentHandshakeReplayRevokeAndIsolation(t *testing.T) {
 	decRes, err := admNodes.DecideNodeEnrollment(t.Context(), &hubv1.DecideNodeEnrollmentRequest{
 		Enrollment: startRes.Code,
 		Approve:    true,
+		Code:       startRes.Code,
 	})
 	if err != nil {
 		t.Fatalf("DecideNodeEnrollment: %v", err)
@@ -190,7 +189,7 @@ func TestEnrollmentHandshakeReplayRevokeAndIsolation(t *testing.T) {
 	reStart, err := enrollClient.StartNodeEnrollment(t.Context(), &hubv1.StartNodeEnrollmentRequest{
 		Title:       "Home Box",
 		PublicKey:   nodeSPKI,
-		ClientNonce: randomBytes(24),
+		ClientNonce: nodeauth.RandomBytes(24),
 		Metadata:    &hubv1.NodeIdentityMetadata{Hostname: "home-box"},
 	})
 	if err != nil {
@@ -198,24 +197,24 @@ func TestEnrollmentHandshakeReplayRevokeAndIsolation(t *testing.T) {
 	}
 	reFin, err := enrollClient.FinishNodeEnrollment(t.Context(), &hubv1.FinishNodeEnrollmentRequest{
 		Enrollment: reStart.Enrollment,
-		Signature:  signMsg(t, nodeKey, fmt.Sprintf("molchuan-node-enroll-v1\n%s\n%s", reStart.Enrollment, b64(reStart.Challenge))),
+		Signature:  signMsg(t, nodeKey, nodeauth.EnrollNodeMessage(reStart.Enrollment, reStart.Challenge, reStart.HubPublicKey)),
 	})
 	if err != nil || reFin.State != hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_APPROVED || reFin.NodeId != nodeID {
 		t.Fatalf("idempotent re-enroll = %+v, err=%v (want APPROVED, %q)", reFin, err, nodeID)
 	}
 
-	// 5. Connect handshake, anti-replay, and invalid signature rejection BEFORE WS upgrade.
+	// 5. Connect handshake, anti-replay, inner mTLS 1.3, and invalid signature rejection BEFORE WS upgrade.
 	wsURL := "ws" + strings.TrimPrefix(pubSrv.URL, "http") + "/nodes-connect"
 
-	// Missing headers -> 401 before upgrade.
-	if _, resp, err := websocket.Dial(t.Context(), wsURL, nil); err == nil || resp == nil || resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("missing headers: resp=%v err=%v, want 401", resp, err)
+	// Missing headers -> 400 before upgrade.
+	if _, resp, err := websocket.Dial(t.Context(), wsURL, nil); err == nil || resp == nil || resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("missing headers: resp=%v err=%v, want 400", resp, err)
 	}
 
-	// Bad signature -> 403 before upgrade, AND consumes challenge so replay gets 401.
+	// Bad signature -> 403 + X-Molchuan-Revoked: 1 before upgrade, AND consumes challenge so replay gets 409.
 	badConnStart, err := enrollClient.StartNodeConnect(t.Context(), &hubv1.StartNodeConnectRequest{
 		NodeId:      nodeID,
-		ClientNonce: randomBytes(24),
+		ClientNonce: nodeauth.RandomBytes(24),
 	})
 	if err != nil {
 		t.Fatalf("StartNodeConnect(bad): %v", err)
@@ -224,21 +223,21 @@ func TestEnrollmentHandshakeReplayRevokeAndIsolation(t *testing.T) {
 		HeaderConnectID:     {badConnStart.ConnectId},
 		HeaderNodeSignature: {base64.RawURLEncoding.EncodeToString([]byte("invalid-sig"))},
 	}
-	if _, resp, err := websocket.Dial(t.Context(), wsURL, &websocket.DialOptions{HTTPHeader: badHdr}); err == nil || resp == nil || resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("bad sig: resp=%v err=%v, want 403", resp, err)
+	if _, resp, err := websocket.Dial(t.Context(), wsURL, &websocket.DialOptions{HTTPHeader: badHdr}); err == nil || resp == nil || resp.StatusCode != http.StatusForbidden || resp.Header.Get(nodeauth.HeaderRevoked) != "1" {
+		t.Fatalf("bad sig: resp=%v err=%v, want 403 + X-Molchuan-Revoked: 1", resp, err)
 	}
-	// Replay of the same connect_id with a valid signature MUST fail with 401 because challenge was atomically consumed!
-	validSigOfConsumed := signMsg(t, nodeKey, fmt.Sprintf("molchuan-connect-node-v1\n%s\n%s\n%s", nodeID, badConnStart.ConnectId, b64(badConnStart.Challenge)))
+	// Replay of the same connect_id with a valid signature MUST fail with 409 because challenge was atomically consumed!
+	validSigOfConsumed := signMsg(t, nodeKey, nodeauth.ConnectNodeMessage(nodeID, badConnStart.ConnectId, badConnStart.Challenge, startRes.HubPublicKey))
 	replayHdr := http.Header{
 		HeaderConnectID:     {badConnStart.ConnectId},
 		HeaderNodeSignature: {base64.RawURLEncoding.EncodeToString(validSigOfConsumed)},
 	}
-	if _, resp, err := websocket.Dial(t.Context(), wsURL, &websocket.DialOptions{HTTPHeader: replayHdr}); err == nil || resp == nil || resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("replayed challenge: resp=%v err=%v, want 401", resp, err)
+	if _, resp, err := websocket.Dial(t.Context(), wsURL, &websocket.DialOptions{HTTPHeader: replayHdr}); err == nil || resp == nil || resp.StatusCode != http.StatusConflict {
+		t.Fatalf("replayed challenge: resp=%v err=%v, want 409", resp, err)
 	}
 
-	// Valid handshake succeeds and upgrades, then replaying that connect_id is rejected with 401.
-	cNonce := randomBytes(24)
+	// Valid handshake succeeds, completes inner mTLS 1.3, and replaying that connect_id is rejected with 409.
+	cNonce := nodeauth.RandomBytes(24)
 	connStart, err := enrollClient.StartNodeConnect(t.Context(), &hubv1.StartNodeConnectRequest{
 		NodeId:      nodeID,
 		ClientNonce: cNonce,
@@ -246,11 +245,10 @@ func TestEnrollmentHandshakeReplayRevokeAndIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StartNodeConnect(ok): %v", err)
 	}
-	hubConnectMsg := fmt.Sprintf("molchuan-connect-hub-v1\n%s\n%s\n%s", connStart.ConnectId, b64(cNonce), b64(connStart.Challenge))
-	if !auth.VerifySignature(hubPub, hubConnectMsg, connStart.HubSignature) {
+	if !nodeauth.Verify(hubPub, nodeauth.ConnectHubMessage(connStart.ConnectId, cNonce, connStart.Challenge), connStart.HubSignature) {
 		t.Fatal("hub connect signature failed verification")
 	}
-	nodeSig := signMsg(t, nodeKey, fmt.Sprintf("molchuan-connect-node-v1\n%s\n%s\n%s", nodeID, connStart.ConnectId, b64(connStart.Challenge)))
+	nodeSig := signMsg(t, nodeKey, nodeauth.ConnectNodeMessage(nodeID, connStart.ConnectId, connStart.Challenge, startRes.HubPublicKey))
 	okHdr := http.Header{
 		HeaderConnectID:     {connStart.ConnectId},
 		HeaderNodeSignature: {base64.RawURLEncoding.EncodeToString(nodeSig)},
@@ -259,16 +257,28 @@ func TestEnrollmentHandshakeReplayRevokeAndIsolation(t *testing.T) {
 	if err != nil || resp.StatusCode != http.StatusSwitchingProtocols {
 		t.Fatalf("valid WS dial failed: resp=%v err=%v", resp, err)
 	}
-	// Replay of the used connect_id is rejected with 401.
-	if _, resp, err := websocket.Dial(t.Context(), wsURL, &websocket.DialOptions{HTTPHeader: okHdr}); err == nil || resp == nil || resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("replay after successful upgrade: resp=%v err=%v, want 401", resp, err)
+	// Complete inner mTLS 1.3 with the node's own P-256 key.
+	nodeCert, err := nodeauth.SelfSignedCert(nodeKey, "molchuan-node")
+	if err != nil {
+		t.Fatal(err)
 	}
+	tlsConn := tls.Client(websocket.NetConn(t.Context(), ws, websocket.MessageBinary), nodeauth.ClientTLSConfig(nodeCert, startRes.HubPublicKey))
+	hsCtx, hsCancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer hsCancel()
+	if err := tlsConn.HandshakeContext(hsCtx); err != nil {
+		t.Fatalf("inner mTLS 1.3 handshake failed: %v", err)
+	}
+	// Replay of the used connect_id is rejected with 409.
+	if _, resp, err := websocket.Dial(t.Context(), wsURL, &websocket.DialOptions{HTTPHeader: okHdr}); err == nil || resp == nil || resp.StatusCode != http.StatusConflict {
+		t.Fatalf("replay after successful upgrade: resp=%v err=%v, want 409", resp, err)
+	}
+	_ = tlsConn.Close()
 	ws.CloseNow()
 
 	// 6. RemoveNode clears unused challenges and rejects future StartNodeConnect with NotFound.
 	pendingStart, err := enrollClient.StartNodeConnect(t.Context(), &hubv1.StartNodeConnectRequest{
 		NodeId:      nodeID,
-		ClientNonce: randomBytes(24),
+		ClientNonce: nodeauth.RandomBytes(24),
 	})
 	if err != nil {
 		t.Fatalf("StartNodeConnect(before remove): %v", err)
@@ -276,16 +286,16 @@ func TestEnrollmentHandshakeReplayRevokeAndIsolation(t *testing.T) {
 	if _, err := admNodes.RemoveNode(t.Context(), &hubv1.RemoveNodeRequest{Name: "nodes/" + nodeID}); err != nil {
 		t.Fatalf("RemoveNode: %v", err)
 	}
-	pendingSig := signMsg(t, nodeKey, fmt.Sprintf("molchuan-connect-node-v1\n%s\n%s\n%s", nodeID, pendingStart.ConnectId, b64(pendingStart.Challenge)))
+	pendingSig := signMsg(t, nodeKey, nodeauth.ConnectNodeMessage(nodeID, pendingStart.ConnectId, pendingStart.Challenge, startRes.HubPublicKey))
 	if _, resp, err := websocket.Dial(t.Context(), wsURL, &websocket.DialOptions{HTTPHeader: http.Header{
 		HeaderConnectID:     {pendingStart.ConnectId},
 		HeaderNodeSignature: {base64.RawURLEncoding.EncodeToString(pendingSig)},
-	}}); err == nil || resp == nil || resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("challenge minted before RemoveNode was not cleared: resp=%v err=%v", resp, err)
+	}}); err == nil || resp == nil || resp.StatusCode != http.StatusConflict {
+		t.Fatalf("challenge minted before RemoveNode was not cleared: resp=%v err=%v, want 409", resp, err)
 	}
 	if _, err := enrollClient.StartNodeConnect(t.Context(), &hubv1.StartNodeConnectRequest{
 		NodeId:      nodeID,
-		ClientNonce: randomBytes(24),
+		ClientNonce: nodeauth.RandomBytes(24),
 	}); connect.CodeOf(err) != connect.CodeNotFound {
 		t.Fatalf("StartNodeConnect after RemoveNode code = %v, want NotFound", connect.CodeOf(err))
 	}
@@ -294,7 +304,8 @@ func TestEnrollmentHandshakeReplayRevokeAndIsolation(t *testing.T) {
 func TestEnrollmentRateLimits(t *testing.T) {
 	_, pubSrv, admSrv := newBareHub(t)
 
-	// Custom RoundTripper to control X-Forwarded-For per IP.
+	// Custom RoundTripper to control X-Forwarded-For per IP (accepted because
+	// httptest connects from 127.0.0.1, which ClientAddr treats as a local proxy).
 	var currentIP string
 	httpClient := &http.Client{
 		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
@@ -308,40 +319,64 @@ func TestEnrollmentRateLimits(t *testing.T) {
 	enrollClient := hubv1connect.NewNodeEnrollmentServiceClient(connect.NewClient(connecthttp.NewTransport(httpClient, pubSrv.URL)))
 	admNodes := hubv1connect.NewNodeServiceClient(connect.NewClient(connecthttp.NewTransport(admSrv.Client(), admSrv.URL)))
 
-	startOne := func(ip string) (*hubv1.StartNodeEnrollmentResponse, error) {
+	startUnproven := func(ip string) (*hubv1.StartNodeEnrollmentResponse, *ecdsa.PrivateKey, error) {
 		currentIP = ip
-		_, spki := newTestKey(t)
-		return enrollClient.StartNodeEnrollment(t.Context(), &hubv1.StartNodeEnrollmentRequest{
+		key, spki := newTestKey(t)
+		res, err := enrollClient.StartNodeEnrollment(t.Context(), &hubv1.StartNodeEnrollmentRequest{
 			Title:       "box",
 			PublicKey:   spki,
-			ClientNonce: randomBytes(24),
+			ClientNonce: nodeauth.RandomBytes(24),
 			Metadata:    &hubv1.NodeIdentityMetadata{Hostname: "box"},
 		})
+		return res, key, err
 	}
 
-	// 1. Max pending cap = 5.
+	startAndProve := func(ip string) (*hubv1.StartNodeEnrollmentResponse, error) {
+		res, key, err := startUnproven(ip)
+		if err != nil {
+			return nil, err
+		}
+		sig := signMsg(t, key, nodeauth.EnrollNodeMessage(res.Enrollment, res.Challenge, res.HubPublicKey))
+		if _, err := enrollClient.FinishNodeEnrollment(t.Context(), &hubv1.FinishNodeEnrollmentRequest{
+			Enrollment: res.Enrollment,
+			Signature:  sig,
+		}); err != nil {
+			return nil, err
+		}
+		return res, nil
+	}
+
+	// 0. Issue #6: Unproven StartNodeEnrollment spam from one IP MUST NOT exhaust
+	// the 5-slot proven pending queue or global proven rate for legitimate nodes!
+	for i := range maxPendingEnrollments + 2 {
+		if _, _, err := startUnproven("198.51.100.99"); err != nil {
+			t.Fatalf("unproven spam #%d failed unexpectedly: %v", i, err)
+		}
+	}
+
+	// 1. Max proven pending cap = 5.
 	var ids []string
 	for i := range maxPendingEnrollments {
-		res, err := startOne("10.0.0.1")
+		res, err := startAndProve("10.0.0.1")
 		if err != nil {
-			t.Fatalf("pending #%d failed: %v", i, err)
+			t.Fatalf("proven pending #%d failed: %v", i, err)
 		}
 		ids = append(ids, res.Enrollment)
 	}
-	if _, err := startOne("10.0.0.2"); connect.CodeOf(err) != connect.CodeResourceExhausted {
-		t.Fatalf("6th pending enrollment code = %v, want ResourceExhausted", connect.CodeOf(err))
+	if _, err := startAndProve("10.0.0.2"); connect.CodeOf(err) != connect.CodeResourceExhausted {
+		t.Fatalf("6th proven pending enrollment code = %v, want ResourceExhausted", connect.CodeOf(err))
 	}
 
-	// Deny all 5 pending so pending count drops to 0.
+	// Deny all 5 proven pending so pending count drops to 0.
 	for _, id := range ids {
 		if _, err := admNodes.DecideNodeEnrollment(t.Context(), &hubv1.DecideNodeEnrollmentRequest{Enrollment: id, Approve: false}); err != nil {
 			t.Fatalf("deny %s: %v", id, err)
 		}
 	}
 
-	// 2. Per-IP sliding window cap = 10 (10.0.0.1 already used 5, so 5 more succeed, 11th fails).
+	// 2. Per-IP sliding window cap = 10 (10.0.0.1 already used 5 starts, so 5 more succeed, 11th fails).
 	for i := range maxPerIPEnrollStarts - maxPendingEnrollments {
-		res, err := startOne("10.0.0.1")
+		res, err := startAndProve("10.0.0.1")
 		if err != nil {
 			t.Fatalf("ip1 start #%d failed: %v", i, err)
 		}
@@ -349,22 +384,24 @@ func TestEnrollmentRateLimits(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := startOne("10.0.0.1"); connect.CodeOf(err) != connect.CodeResourceExhausted {
+	if _, _, err := startUnproven("10.0.0.1"); connect.CodeOf(err) != connect.CodeResourceExhausted {
 		t.Fatalf("11th start from same IP code = %v, want ResourceExhausted", connect.CodeOf(err))
 	}
 
-	// 3. Different IP still works until global sliding window cap = 20 is reached.
-	for i := range maxGlobalEnrollStarts - maxPerIPEnrollStarts {
-		res, err := startOne("10.0.0.2")
+	// 3. Different IPs still work until global proven sliding window cap = 20 is reached.
+	// 10.0.0.1 already contributed 10 proven enrollments; 10.0.0.2 used 1 Start (unproven).
+	// Use 10.0.0.3 (10 proven) to hit the 20 global proven cap.
+	for i := range maxGlobalProvenEnrolls - maxPerIPEnrollStarts {
+		res, err := startAndProve("10.0.0.3")
 		if err != nil {
-			t.Fatalf("ip2 start #%d failed: %v", i, err)
+			t.Fatalf("ip3 start #%d failed: %v", i, err)
 		}
 		if _, err := admNodes.DecideNodeEnrollment(t.Context(), &hubv1.DecideNodeEnrollmentRequest{Enrollment: res.Enrollment, Approve: false}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := startOne("10.0.0.3"); connect.CodeOf(err) != connect.CodeResourceExhausted {
-		t.Fatalf("21st global start code = %v, want ResourceExhausted", connect.CodeOf(err))
+	if _, err := startAndProve("10.0.0.4"); connect.CodeOf(err) != connect.CodeResourceExhausted {
+		t.Fatalf("21st global proven enrollment code = %v, want ResourceExhausted", connect.CodeOf(err))
 	}
 }
 

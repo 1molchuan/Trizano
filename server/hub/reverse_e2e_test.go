@@ -60,21 +60,27 @@ func TestReverseNodeEnrollSessionAndRevoke(t *testing.T) {
 		t.Fatal("timed out waiting for enrollment code")
 	}
 
-	// Owner receives NodeEnrollmentsChanged with proven=true.
+	// Owner receives NodeEnrollmentsChanged with proven=true (and redacted code).
+	var enrollmentID string
 	waitFor(t, th.events, "proven node enrollment event", func(ev *hubv1.Event) bool {
 		for _, e := range ev.GetNodeEnrollments().GetEnrollments() {
-			if e.Code == code && e.Proven {
+			if e.Title == "Reverse Test Box" && e.Proven {
+				if e.Code != "" {
+					t.Errorf("NodeEnrollmentsChanged leaked code %q to public event stream", e.Code)
+				}
+				enrollmentID = e.Enrollment
 				return true
 			}
 		}
 		return false
 	})
 
-	// Owner approves the node via NodeService.
+	// Owner approves the node via NodeService, supplying the 6-digit code printed by the node.
 	hubNodes := hubv1connect.NewNodeServiceClient(th.client(""))
 	decRes, err := hubNodes.DecideNodeEnrollment(th.ctx, &hubv1.DecideNodeEnrollmentRequest{
-		Enrollment: code,
+		Enrollment: enrollmentID,
 		Approve:    true,
+		Code:       code,
 	})
 	if err != nil {
 		t.Fatalf("DecideNodeEnrollment: %v", err)

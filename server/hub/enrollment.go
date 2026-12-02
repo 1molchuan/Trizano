@@ -1,21 +1,21 @@
 package hub
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/ecdsa"
 	"crypto/rand"
-	"crypto/sha256"
+	"crypto/subtle"
+	"crypto/tls"
 	"database/sql"
 	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
 	"math/big"
 	"net"
 	"net/http"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -31,25 +31,41 @@ import (
 	"github.com/1molchuan/1molchuan-code/server/hub/nodes"
 	"github.com/1molchuan/1molchuan-code/server/hub/store"
 	"github.com/1molchuan/1molchuan-code/server/internal/ids"
+	"github.com/1molchuan/1molchuan-code/server/internal/nodeauth"
 )
 
 const (
 	// HeaderConnectID and HeaderNodeSignature authenticate GET /nodes-connect
-	// before the HTTP connection is upgraded to WebSocket.
-	HeaderConnectID     = "X-Molchuan-Connect-Id"
-	HeaderNodeSignature = "X-Molchuan-Node-Signature"
+	// before upgrading to WebSocket.
+	HeaderConnectID     = nodeauth.HeaderConnectID
+	HeaderNodeSignature = nodeauth.HeaderNodeSignature
 
 	enrollmentTTL          = 3 * time.Minute
 	awaitEnrollmentTimeout = 25 * time.Second
 	connectChallengeTTL    = 30 * time.Second
+	innerTLSHandshakeTTL   = 15 * time.Second
 
-	maxPendingEnrollments = 5
-	enrollRateWindow      = 10 * time.Minute
-	maxPerIPEnrollStarts  = 10
-	maxGlobalEnrollStarts = 20
+	// Trust-boundary length limits for unauthenticated enrollment RPCs.
+	maxTitleBytes    = 64
+	maxMetaBytes     = 256
+	maxIDBytes       = 64
+	minNonceBytes    = 16
+	maxNonceBytes    = 64
+	maxWrongCodeHint = 5
 
-	connectRateWindow      = time.Minute
-	maxPerIPConnectStarts  = 60
+	// Proven pending enrollments cap what appears in approval queues and global
+	// enrollment rate; unproven starts are bounded separately in memory so
+	// unauthenticated spam cannot starve real nodes.
+	maxPendingEnrollments    = 5
+	maxUnprovenEnrollments   = 64
+	enrollRateWindow         = 10 * time.Minute
+	maxPerIPEnrollStarts     = 10
+	maxGlobalProvenEnrolls   = 20
+	connectRateWindow        = time.Minute
+	maxPerIPConnectStarts    = 60
+	maxChallengesPerNode     = 8
+	maxGlobalChallenges      = 1024
+	enrollmentReadMaxBytes   = 8 << 10
 )
 
 type pendingEnrollment struct {
@@ -64,17 +80,22 @@ type pendingEnrollment struct {
 	challenge   []byte
 	metadata    *hubv1.NodeIdentityMetadata
 
-	proven  bool
-	state   hubv1.NodeEnrollmentState
-	nodeID  string
-	decided chan struct{}
+	proven     bool
+	wrongCodes int
+	state      hubv1.NodeEnrollmentState
+	nodeID     string
+	decided    chan struct{}
 }
 
-func (e *pendingEnrollment) proto() *hubv1.NodeEnrollment {
+func (e *pendingEnrollment) proto(includeCode bool) *hubv1.NodeEnrollment {
+	code := ""
+	if includeCode {
+		code = e.code
+	}
 	return &hubv1.NodeEnrollment{
 		Enrollment:     e.id,
 		Title:          e.title,
-		Code:           e.code,
+		Code:           code,
 		RemoteAddr:     e.remoteAddr,
 		Proven:         e.proven,
 		ExpireTime:     timestamppb.New(e.expires),
@@ -86,6 +107,7 @@ func (e *pendingEnrollment) proto() *hubv1.NodeEnrollment {
 type connectChallenge struct {
 	nodeID    string
 	publicKey *ecdsa.PublicKey
+	spki      []byte
 	challenge []byte
 	expires   time.Time
 }
@@ -96,7 +118,7 @@ type enrollmentManager struct {
 	mu           sync.Mutex
 	enrollments  map[string]*pendingEnrollment
 	challenges   map[string]*connectChallenge
-	globalStarts []time.Time
+	globalProven []time.Time
 	ipStarts     map[string][]time.Time
 	connectByIP  map[string][]time.Time
 }
@@ -119,15 +141,21 @@ func (s nodeEnrollmentService) StartNodeEnrollment(ctx context.Context, req *hub
 	if strings.TrimSpace(req.JoinKey) != "" {
 		return nil, connect.NewError(connect.CodeUnimplemented, "当前版本暂不支持预授权密钥，请使用交互式注册")
 	}
-	if len(req.ClientNonce) < 16 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, "client_nonce 长度不能少于 16 字节")
+	if len(req.Title) > maxTitleBytes {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "title 长度不能超过 %d 字节", maxTitleBytes)
 	}
-	pub, err := auth.ParseP256PublicKey(req.PublicKey)
+	if len(req.ClientNonce) < minNonceBytes || len(req.ClientNonce) > maxNonceBytes {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "client_nonce 长度必须在 %d 到 %d 字节之间", minNonceBytes, maxNonceBytes)
+	}
+	pub, err := nodeauth.ParseP256PublicKey(req.PublicKey)
+	if err != nil {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "节点公钥无效: %v", err)
+	}
+	meta, err := validateMetadata(req.Metadata)
 	if err != nil {
 		return nil, err
 	}
-	meta := sanitizeMetadata(req.Metadata)
-	if s.m.h.localInstanceHash != "" && meta.InstanceHash != "" && meta.InstanceHash == s.m.h.localInstanceHash {
+	if meta.InstanceHash != "" && meta.InstanceHash == s.m.h.localInstanceHash {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, "不能将 hub 本机节点再次注册到同一个 hub（本机已通过 local 节点接入）")
 	}
 
@@ -136,34 +164,37 @@ func (s nodeEnrollmentService) StartNodeEnrollment(ctx context.Context, req *hub
 
 	s.m.mu.Lock()
 	s.m.pruneLocked(now)
-	if err := s.m.checkEnrollRateLocked(now, remoteAddr); err != nil {
+	if len(s.m.ipStarts[remoteAddr]) >= maxPerIPEnrollStarts ||
+		len(s.m.provenPendingLocked()) >= maxPendingEnrollments ||
+		len(s.m.globalProven) >= maxGlobalProvenEnrolls ||
+		s.m.unprovenCountLocked() >= maxUnprovenEnrollments {
 		s.m.mu.Unlock()
-		return nil, err
+		return nil, connect.NewError(connect.CodeResourceExhausted, "节点注册请求太多，请稍后再试")
 	}
 	hello, err := s.m.h.auth.Hello(req.ClientNonce)
 	if err != nil {
 		s.m.mu.Unlock()
 		return nil, err
 	}
-	s.m.recordEnrollStartLocked(now, remoteAddr)
+	s.m.ipStarts[remoteAddr] = append(s.m.ipStarts[remoteAddr], now)
 
 	title := cmp.Or(strings.TrimSpace(strings.ToValidUTF8(req.Title, "\uFFFD")), meta.Hostname, "node")
+	code := s.m.uniqueSixDigitsLocked()
 	e := &pendingEnrollment{
 		id:          ids.New(),
-		code:        sixDigits(),
+		code:        code,
 		title:       title,
 		remoteAddr:  remoteAddr,
 		expires:     now.Add(enrollmentTTL),
 		publicKey:   pub,
 		spki:        slices.Clone(req.PublicKey),
-		fingerprint: auth.KeyFingerprint(req.PublicKey),
-		challenge:   randomBytes(32),
+		fingerprint: nodeauth.KeyFingerprint(req.PublicKey),
+		challenge:   nodeauth.RandomBytes(32),
 		metadata:    meta,
 		state:       hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_PENDING,
 		decided:     make(chan struct{}),
 	}
 	s.m.enrollments[e.id] = e
-	s.m.publishEnrollmentsLocked()
 	s.m.mu.Unlock()
 
 	return &hubv1.StartNodeEnrollmentResponse{
@@ -178,16 +209,33 @@ func (s nodeEnrollmentService) StartNodeEnrollment(ctx context.Context, req *hub
 }
 
 func (s nodeEnrollmentService) FinishNodeEnrollment(ctx context.Context, req *hubv1.FinishNodeEnrollmentRequest) (*hubv1.FinishNodeEnrollmentResponse, error) {
+	if req.Enrollment == "" || len(req.Enrollment) > maxIDBytes {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "无效的 enrollment id")
+	}
+	if len(req.Signature) == 0 || len(req.Signature) > nodeauth.MaxSignatureBytes {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "无效的签名长度")
+	}
+
 	s.m.mu.Lock()
 	defer s.m.mu.Unlock()
-	s.m.pruneLocked(time.Now())
+	now := time.Now()
+	s.m.pruneLocked(now)
 	e, ok := s.m.enrollments[req.Enrollment]
 	if !ok || e.state != hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_PENDING {
 		return nil, connect.NewError(connect.CodeNotFound, "注册请求已过期，请重新开始")
 	}
-	msg := fmt.Sprintf("molchuan-node-enroll-v1\n%s\n%s", e.id, b64(e.challenge))
-	if !auth.VerifySignature(e.publicKey, msg, req.Signature) {
+	msg := nodeauth.EnrollNodeMessage(e.id, e.challenge, s.m.h.auth.PublicKeySPKI())
+	if !nodeauth.Verify(e.publicKey, msg, req.Signature) {
 		return nil, connect.NewError(connect.CodePermissionDenied, "节点签名验证失败")
+	}
+
+	// Already proven: return current state idempotently without re-broadcasting
+	// or re-logging to prevent unauthenticated amplification.
+	if e.proven {
+		return &hubv1.FinishNodeEnrollmentResponse{
+			State:  e.state,
+			NodeId: e.nodeID,
+		}, nil
 	}
 
 	// Idempotent re-enrollment: if this exact node key is already registered as
@@ -199,7 +247,6 @@ func (s nodeEnrollmentService) FinishNodeEnrollment(ctx context.Context, req *hu
 		e.nodeID = existing.ID
 		close(e.decided)
 		delete(s.m.enrollments, e.id)
-		s.m.publishEnrollmentsLocked()
 		return &hubv1.FinishNodeEnrollmentResponse{
 			State:  hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_APPROVED,
 			NodeId: existing.ID,
@@ -209,6 +256,11 @@ func (s nodeEnrollmentService) FinishNodeEnrollment(ctx context.Context, req *hu
 		return nil, err
 	}
 
+	// Proven pending slots and global enrollment rate count only proven nodes.
+	if len(s.m.provenPendingLocked()) >= maxPendingEnrollments || len(s.m.globalProven) >= maxGlobalProvenEnrolls {
+		return nil, connect.NewError(connect.CodeResourceExhausted, "待审批节点过多，请稍后再试")
+	}
+	s.m.globalProven = append(s.m.globalProven, now)
 	e.proven = true
 	slog.Info("a node waits for approval", "title", e.title, "host", e.metadata.Hostname,
 		"os", e.metadata.Os, "arch", e.metadata.Arch, "from", e.remoteAddr,
@@ -220,6 +272,9 @@ func (s nodeEnrollmentService) FinishNodeEnrollment(ctx context.Context, req *hu
 }
 
 func (s nodeEnrollmentService) AwaitNodeEnrollment(ctx context.Context, req *hubv1.AwaitNodeEnrollmentRequest) (*hubv1.AwaitNodeEnrollmentResponse, error) {
+	if req.Enrollment == "" || len(req.Enrollment) > maxIDBytes {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "无效的 enrollment id")
+	}
 	s.m.mu.Lock()
 	s.m.pruneLocked(time.Now())
 	e, ok := s.m.enrollments[req.Enrollment]
@@ -258,46 +313,57 @@ func (s nodeEnrollmentService) AwaitNodeEnrollment(ctx context.Context, req *hub
 }
 
 func (s nodeEnrollmentService) StartNodeConnect(ctx context.Context, req *hubv1.StartNodeConnectRequest) (*hubv1.StartNodeConnectResponse, error) {
-	if req.NodeId == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, "缺少 node_id")
+	if req.NodeId == "" || len(req.NodeId) > maxIDBytes {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "无效的 node_id")
 	}
-	if len(req.ClientNonce) < 16 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, "client_nonce 长度不能少于 16 字节")
+	if len(req.ClientNonce) < minNonceBytes || len(req.ClientNonce) > maxNonceBytes {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "client_nonce 长度必须在 %d 到 %d 字节之间", minNonceBytes, maxNonceBytes)
 	}
 	remoteAddr := auth.ClientAddr(ctx)
 	now := time.Now()
 	s.m.mu.Lock()
 	s.m.pruneLocked(now)
-	if err := s.m.checkConnectRateLocked(now, remoteAddr); err != nil {
+	if len(s.m.connectByIP[remoteAddr]) >= maxPerIPConnectStarts ||
+		len(s.m.challenges) >= maxGlobalChallenges ||
+		s.m.nodeChallengeCountLocked(req.NodeId) >= maxChallengesPerNode {
 		s.m.mu.Unlock()
-		return nil, err
+		return nil, connect.NewError(connect.CodeResourceExhausted, "节点连接握手过于频繁，请稍后再试")
 	}
+	s.m.connectByIP[remoteAddr] = append(s.m.connectByIP[remoteAddr], now)
 	s.m.mu.Unlock()
 
 	n, err := s.m.h.store.Node(req.NodeId)
-	if errors.Is(err, sql.ErrNoRows) || n.Kind != store.NodeKindReverse || len(n.PublicKey) == 0 {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, connect.NewError(connect.CodeNotFound, "节点不存在或已被吊销")
 	}
 	if err != nil {
 		return nil, err
 	}
-	pub, err := auth.ParseP256PublicKey(n.PublicKey)
+	if n.Kind != store.NodeKindReverse {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "目标节点不是反向接入节点")
+	}
+	pub, err := nodeauth.ParseP256PublicKey(n.PublicKey)
 	if err != nil {
 		return nil, err
 	}
 
 	connectID := ids.New()
-	challenge := randomBytes(32)
-	hubMsg := fmt.Sprintf("molchuan-connect-hub-v1\n%s\n%s\n%s", connectID, b64(req.ClientNonce), b64(challenge))
-	hubSig, err := s.m.h.auth.Sign(hubMsg)
+	challenge := nodeauth.RandomBytes(32)
+	hubSig, err := s.m.h.auth.Sign(nodeauth.ConnectHubMessage(connectID, req.ClientNonce, challenge))
 	if err != nil {
 		return nil, err
 	}
 
 	s.m.mu.Lock()
+	s.m.pruneLocked(now)
+	if len(s.m.challenges) >= maxGlobalChallenges || s.m.nodeChallengeCountLocked(n.ID) >= maxChallengesPerNode {
+		s.m.mu.Unlock()
+		return nil, connect.NewError(connect.CodeResourceExhausted, "节点连接握手过于频繁，请稍后再试")
+	}
 	s.m.challenges[connectID] = &connectChallenge{
 		nodeID:    n.ID,
 		publicKey: pub,
+		spki:      slices.Clone(n.PublicKey),
 		challenge: challenge,
 		expires:   now.Add(connectChallengeTTL),
 	}
@@ -310,26 +376,59 @@ func (s nodeEnrollmentService) StartNodeConnect(ctx context.Context, req *hubv1.
 	}, nil
 }
 
-// List returns pending enrollments waiting for the owner's decision.
-func (m *enrollmentManager) List() []*hubv1.NodeEnrollment {
+// HasCode reports whether code is currently held by a pending node enrollment.
+func (m *enrollmentManager) HasCode(code string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.pruneLocked(time.Now())
+	return m.hasCodeLocked(code)
+}
+
+func (m *enrollmentManager) hasCodeLocked(code string) bool {
+	for _, e := range m.enrollments {
+		if e.state == hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_PENDING && e.code == code {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *enrollmentManager) uniqueSixDigitsLocked() string {
+	for {
+		c := sixDigits()
+		if m.hasCodeLocked(c) || m.h.auth.HasPairingCode(c) {
+			continue
+		}
+		return c
+	}
+}
+
+// List returns proven pending enrollments waiting for the owner's decision.
+// Public callers receive redacted codes so approvers must read the 6-digit code
+// directly from the node's terminal; admin.sock callers may view the code.
+func (m *enrollmentManager) List(includeCode bool) []*hubv1.NodeEnrollment {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.pruneLocked(time.Now())
 	var out []*hubv1.NodeEnrollment
-	for _, e := range m.pendingLocked() {
-		out = append(out, e.proto())
+	for _, e := range m.provenPendingLocked() {
+		out = append(out, e.proto(includeCode))
 	}
 	return out
 }
 
-// Decide approves or denies a pending enrollment by enrollment id or 6-digit code.
-func (m *enrollmentManager) Decide(ref string, approve bool) (*hubv1.Node, error) {
+// Decide approves or denies a pending enrollment. Approval always requires the
+// exact 6-digit verification code displayed on the node's terminal.
+func (m *enrollmentManager) Decide(ref, code string, approve bool) (*hubv1.Node, error) {
+	if len(ref) > maxIDBytes || len(code) > maxIDBytes {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "无效的节点注册参数")
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := time.Now()
 	m.pruneLocked(now)
 	var e *pendingEnrollment
-	for _, candidate := range m.pendingLocked() {
+	for _, candidate := range m.allPendingLocked() {
 		if candidate.id == ref || candidate.code == ref {
 			e = candidate
 			break
@@ -347,6 +446,20 @@ func (m *enrollmentManager) Decide(ref string, approve bool) (*hubv1.Node, error
 	if !e.proven {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, "这台节点还没有完成验证，不能批准")
 	}
+	gotCode := strings.TrimSpace(code)
+	if gotCode == "" {
+		return nil, connect.NewError(connect.CodePermissionDenied, "请输入节点终端显示的 6 位验证码")
+	}
+	if subtle.ConstantTimeCompare([]byte(gotCode), []byte(e.code)) != 1 {
+		e.wrongCodes++
+		if e.wrongCodes >= maxWrongCodeHint {
+			e.state = hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_DENIED
+			close(e.decided)
+			m.publishEnrollmentsLocked()
+			return nil, connect.NewError(connect.CodePermissionDenied, "验证码连续错误次数过多，本次注册请求已作废")
+		}
+		return nil, connect.NewError(connect.CodePermissionDenied, "验证码不正确，请核对节点终端输出")
+	}
 
 	var protoNode *hubv1.Node
 	existing, err := m.h.store.NodeByPublicKey(e.spki)
@@ -363,8 +476,12 @@ func (m *enrollmentManager) Decide(ref string, approve bool) (*hubv1.Node, error
 			return nil, err
 		}
 		nameSeed := cmp.Or(e.metadata.Hostname, e.title)
+		id, err := m.h.freeID(nameSeed, "")
+		if err != nil {
+			return nil, err
+		}
 		n := store.Node{
-			ID:             m.h.freeID(nameSeed, ""),
+			ID:             id,
 			Title:          e.title,
 			Kind:           store.NodeKindReverse,
 			PublicKey:      e.spki,
@@ -395,40 +512,57 @@ func (m *enrollmentManager) ClearNodeChallenges(nodeID string) {
 	}
 }
 
-// HandleNodeConnect verifies the one-time connect challenge and node signature
-// BEFORE upgrading to WebSocket, then hands the resulting net.Conn to the
-// node's ReverseDialer and blocks until the connection closes.
+// HandleNodeConnect verifies the one-time connect challenge and hub-bound node
+// signature BEFORE upgrading to WebSocket, then runs a pinned-key TLS 1.3
+// mutual handshake inside the WebSocket before handing the stream to the node's
+// ReverseDialer.
 func (m *enrollmentManager) HandleNodeConnect(w http.ResponseWriter, r *http.Request) {
 	connectID := r.Header.Get(HeaderConnectID)
 	sigB64 := r.Header.Get(HeaderNodeSignature)
-	if connectID == "" || sigB64 == "" {
-		http.Error(w, "missing node connect credentials", http.StatusUnauthorized)
+	if connectID == "" || sigB64 == "" || len(connectID) > maxIDBytes {
+		http.Error(w, "missing node connect credentials", http.StatusBadRequest)
 		return
 	}
 	ch, ok := m.consumeChallenge(connectID)
 	if !ok {
-		http.Error(w, "invalid or expired connect challenge", http.StatusUnauthorized)
+		// Missing or expired challenge (e.g. hub restarted mid-handshake or
+		// slow network >30s) is transient and retryable, never permanent REVOKED.
+		http.Error(w, "connect challenge expired or unknown", http.StatusConflict)
 		return
 	}
-	// Ensure the node was not removed between StartNodeConnect and WS upgrade.
+
+	// Verify the node still exists and still owns the exact public key that
+	// minted this challenge (prevents revoked-key takeover after ID reuse).
 	n, err := m.h.store.Node(ch.nodeID)
-	if err != nil || n.Kind != store.NodeKindReverse {
+	if errors.Is(err, sql.ErrNoRows) {
+		w.Header().Set(nodeauth.HeaderRevoked, "1")
 		http.Error(w, "node revoked", http.StatusForbidden)
 		return
 	}
-	sig, err := base64.RawURLEncoding.DecodeString(sigB64)
 	if err != nil {
-		http.Error(w, "malformed node signature", http.StatusForbidden)
+		slog.Error("lookup reverse node during connect", "node", ch.nodeID, "err", err)
+		http.Error(w, "internal store error", http.StatusInternalServerError)
 		return
 	}
-	msg := fmt.Sprintf("molchuan-connect-node-v1\n%s\n%s\n%s", ch.nodeID, connectID, b64(ch.challenge))
-	if !auth.VerifySignature(ch.publicKey, msg, sig) {
+	if n.Kind != store.NodeKindReverse || !bytes.Equal(n.PublicKey, ch.spki) {
+		w.Header().Set(nodeauth.HeaderRevoked, "1")
+		http.Error(w, "node key mismatch", http.StatusForbidden)
+		return
+	}
+
+	sig, err := base64.RawURLEncoding.DecodeString(sigB64)
+	if err != nil || len(sig) > nodeauth.MaxSignatureBytes {
+		http.Error(w, "malformed node signature", http.StatusBadRequest)
+		return
+	}
+	msg := nodeauth.ConnectNodeMessage(ch.nodeID, connectID, ch.challenge, m.h.auth.PublicKeySPKI())
+	if !nodeauth.Verify(ch.publicKey, msg, sig) {
+		w.Header().Set(nodeauth.HeaderRevoked, "1")
 		http.Error(w, "invalid node signature", http.StatusForbidden)
 		return
 	}
 
-	// Auth is P-256 signature headers (no cookies), and non-browser Go clients
-	// do not send browser Origins.
+	// Auth uses cryptographic P-256 signatures and inner mTLS (no cookies).
 	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {
 		return
@@ -437,8 +571,20 @@ func (m *enrollmentManager) HandleNodeConnect(w http.ResponseWriter, r *http.Req
 
 	connCtx, connCancel := context.WithCancel(r.Context())
 	rawConn := websocket.NetConn(connCtx, ws, websocket.MessageBinary)
-	linkConn := newWSLinkConn(rawConn, ws, connCancel)
+	tlsConn := tls.Server(rawConn, nodeauth.ServerTLSConfig(m.h.auth.TLSCert(), ch.spki))
 
+	hsCtx, hsCancel := context.WithTimeout(connCtx, innerTLSHandshakeTTL)
+	err = tlsConn.HandshakeContext(hsCtx)
+	hsCancel()
+	if err != nil {
+		slog.Warn("reverse node inner mTLS handshake failed", "node", ch.nodeID, "err", err)
+		connCancel()
+		_ = tlsConn.Close()
+		_ = ws.CloseNow()
+		return
+	}
+
+	linkConn := newWSLinkConn(tlsConn, ws, connCancel)
 	if err := m.h.nodes.AcceptReverse(ch.nodeID, linkConn); err != nil {
 		linkConn.Close()
 		return
@@ -460,7 +606,6 @@ func (m *enrollmentManager) consumeChallenge(connectID string) (*connectChalleng
 	if !ok {
 		return nil, false
 	}
-	// Consume atomically before returning so replay is impossible.
 	delete(m.challenges, connectID)
 	if now.After(ch.expires) {
 		return nil, false
@@ -468,7 +613,17 @@ func (m *enrollmentManager) consumeChallenge(connectID string) (*connectChalleng
 	return ch, true
 }
 
-func (m *enrollmentManager) pendingLocked() []*pendingEnrollment {
+func (m *enrollmentManager) nodeChallengeCountLocked(nodeID string) int {
+	count := 0
+	for _, ch := range m.challenges {
+		if ch.nodeID == nodeID {
+			count++
+		}
+	}
+	return count
+}
+
+func (m *enrollmentManager) allPendingLocked() []*pendingEnrollment {
 	var out []*pendingEnrollment
 	for _, e := range m.enrollments {
 		if e.state == hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_PENDING {
@@ -479,6 +634,27 @@ func (m *enrollmentManager) pendingLocked() []*pendingEnrollment {
 	return out
 }
 
+func (m *enrollmentManager) provenPendingLocked() []*pendingEnrollment {
+	var out []*pendingEnrollment
+	for _, e := range m.enrollments {
+		if e.state == hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_PENDING && e.proven {
+			out = append(out, e)
+		}
+	}
+	slices.SortFunc(out, func(x, y *pendingEnrollment) int { return x.expires.Compare(y.expires) })
+	return out
+}
+
+func (m *enrollmentManager) unprovenCountLocked() int {
+	count := 0
+	for _, e := range m.enrollments {
+		if e.state == hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_PENDING && !e.proven {
+			count++
+		}
+	}
+	return count
+}
+
 func (m *enrollmentManager) pruneLocked(now time.Time) {
 	changed := false
 	for id, e := range m.enrollments {
@@ -486,7 +662,9 @@ func (m *enrollmentManager) pruneLocked(now time.Time) {
 			if e.state == hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_PENDING {
 				e.state = hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_EXPIRED
 				close(e.decided)
-				changed = true
+				if e.proven {
+					changed = true
+				}
 			}
 			delete(m.enrollments, id)
 		}
@@ -496,7 +674,7 @@ func (m *enrollmentManager) pruneLocked(now time.Time) {
 			delete(m.challenges, id)
 		}
 	}
-	m.globalStarts = slices.DeleteFunc(m.globalStarts, func(t time.Time) bool { return now.Sub(t) > enrollRateWindow })
+	m.globalProven = slices.DeleteFunc(m.globalProven, func(t time.Time) bool { return now.Sub(t) > enrollRateWindow })
 	for ip, times := range m.ipStarts {
 		times = slices.DeleteFunc(times, func(t time.Time) bool { return now.Sub(t) > enrollRateWindow })
 		if len(times) == 0 {
@@ -518,32 +696,10 @@ func (m *enrollmentManager) pruneLocked(now time.Time) {
 	}
 }
 
-func (m *enrollmentManager) checkEnrollRateLocked(now time.Time, ip string) error {
-	if len(m.pendingLocked()) >= maxPendingEnrollments ||
-		len(m.globalStarts) >= maxGlobalEnrollStarts ||
-		len(m.ipStarts[ip]) >= maxPerIPEnrollStarts {
-		return connect.NewError(connect.CodeResourceExhausted, "节点注册请求太多，请稍后再试")
-	}
-	return nil
-}
-
-func (m *enrollmentManager) recordEnrollStartLocked(now time.Time, ip string) {
-	m.globalStarts = append(m.globalStarts, now)
-	m.ipStarts[ip] = append(m.ipStarts[ip], now)
-}
-
-func (m *enrollmentManager) checkConnectRateLocked(now time.Time, ip string) error {
-	if len(m.connectByIP[ip]) >= maxPerIPConnectStarts {
-		return connect.NewError(connect.CodeResourceExhausted, "节点连接握手过于频繁，请稍后再试")
-	}
-	m.connectByIP[ip] = append(m.connectByIP[ip], now)
-	return nil
-}
-
 func (m *enrollmentManager) publishEnrollmentsLocked() {
 	var list []*hubv1.NodeEnrollment
-	for _, e := range m.pendingLocked() {
-		list = append(list, e.proto())
+	for _, e := range m.provenPendingLocked() {
+		list = append(list, e.proto(false))
 	}
 	m.h.publish(&hubv1.Event{
 		Kind: &hubv1.Event_NodeEnrollments{
@@ -552,23 +708,52 @@ func (m *enrollmentManager) publishEnrollmentsLocked() {
 	})
 }
 
-func sanitizeMetadata(in *hubv1.NodeIdentityMetadata) *hubv1.NodeIdentityMetadata {
+func validateMetadata(in *hubv1.NodeIdentityMetadata) (*hubv1.NodeIdentityMetadata, error) {
 	if in == nil {
-		return &hubv1.NodeIdentityMetadata{}
+		return &hubv1.NodeIdentityMetadata{}, nil
 	}
-	clean := func(s string) string { return strings.TrimSpace(strings.ToValidUTF8(s, "\uFFFD")) }
+	check := func(field, v string) (string, error) {
+		if len(v) > maxMetaBytes {
+			return "", connect.Errorf(connect.CodeInvalidArgument, "metadata.%s 长度不能超过 %d 字节", field, maxMetaBytes)
+		}
+		return strings.TrimSpace(strings.ToValidUTF8(v, "\uFFFD")), nil
+	}
+	hostname, err := check("hostname", in.Hostname)
+	if err != nil {
+		return nil, err
+	}
+	osName, err := check("os", in.Os)
+	if err != nil {
+		return nil, err
+	}
+	arch, err := check("arch", in.Arch)
+	if err != nil {
+		return nil, err
+	}
+	userName, err := check("user", in.User)
+	if err != nil {
+		return nil, err
+	}
+	ver, err := check("version", in.Version)
+	if err != nil {
+		return nil, err
+	}
+	instHash, err := check("instance_hash", in.InstanceHash)
+	if err != nil {
+		return nil, err
+	}
 	return &hubv1.NodeIdentityMetadata{
-		Hostname:     clean(in.Hostname),
-		Os:           clean(in.Os),
-		Arch:         clean(in.Arch),
-		User:         clean(in.User),
-		Version:      clean(in.Version),
-		InstanceHash: clean(in.InstanceHash),
-	}
+		Hostname:     hostname,
+		Os:           osName,
+		Arch:         arch,
+		User:         userName,
+		Version:      ver,
+		InstanceHash: instHash,
+	}, nil
 }
 
-// wsLinkConn binds a websocket.NetConn's lifecycle to its context and signals
-// HandleNodeConnect when the connection closes so the HTTP handler returns.
+// wsLinkConn binds an inner TLS-over-WebSocket conn's lifecycle to its context
+// and signals HandleNodeConnect when the connection closes so the HTTP handler returns.
 type wsLinkConn struct {
 	net.Conn
 	ws     *websocket.Conn
@@ -606,29 +791,6 @@ func (h *Hub) addReverseNode(n store.Node) *hubv1.Node {
 
 func (h *Hub) reverseDialer() *nodes.ReverseDialer {
 	return nodes.NewReverseDialer(h.expectedNodeBuild)
-}
-
-func computeInstanceHash(hostname, root string) string {
-	if root == "" {
-		return ""
-	}
-	abs, err := filepath.Abs(root)
-	if err != nil {
-		return ""
-	}
-	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
-		abs = resolved
-	}
-	sum := sha256.Sum256([]byte(hostname + "\n" + filepath.ToSlash(filepath.Clean(abs))))
-	return hex.EncodeToString(sum[:])
-}
-
-func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
-
-func randomBytes(n int) []byte {
-	b := make([]byte, n)
-	rand.Read(b)
-	return b
 }
 
 func sixDigits() string {

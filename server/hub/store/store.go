@@ -164,9 +164,25 @@ func (s *Store) NodeByPublicKey(spki []byte) (Node, error) {
 	return scanNode(s.db.QueryRow(`SELECT `+nodeColumns+` FROM nodes WHERE public_key = ?`, spki))
 }
 
+// HasNode reports whether a persisted node with id exists.
+func (s *Store) HasNode(id string) (bool, error) {
+	var exists int
+	err := s.db.QueryRow(`SELECT 1 FROM nodes WHERE id = ?`, id).Scan(&exists)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 func (s *Store) AddNode(n Node) error {
-	if n.Kind == "" {
-		n.Kind = NodeKindSSH
+	switch n.Kind {
+	case NodeKindSSH:
+	case NodeKindReverse:
+		if len(n.PublicKey) == 0 {
+			return fmt.Errorf("reverse node %q requires public_key", n.ID)
+		}
+	default:
+		return fmt.Errorf("invalid node kind %q", n.Kind)
 	}
 	var pub any
 	if len(n.PublicKey) > 0 {

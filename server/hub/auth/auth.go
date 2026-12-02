@@ -9,6 +9,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"database/sql"
 	"encoding/base64"
@@ -18,6 +19,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"strings"
 	"sync"
@@ -30,6 +32,7 @@ import (
 
 	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
 	"github.com/1molchuan/1molchuan-code/server/hub/store"
+	"github.com/1molchuan/1molchuan-code/server/internal/nodeauth"
 )
 
 const (
@@ -43,16 +46,18 @@ var errUnauthenticated = connect.NewError(connect.CodeUnauthenticated, "需要�
 type Auth struct {
 	key      *ecdsa.PrivateKey
 	spki     []byte
+	tlsCert  tls.Certificate
 	instance string
 	store    *store.Store
 	parties  map[string]*webauthn.WebAuthn
 	publish  func(*hubv1.Event)
 
-	mu       sync.Mutex
-	pairings map[string]*pairing
-	logins   map[string]*login
-	starts   []time.Time
-	active   map[string]map[*activeRequest]struct{}
+	mu           sync.Mutex
+	codeReserved func(string) bool
+	pairings     map[string]*pairing
+	logins       map[string]*login
+	starts       []time.Time
+	active       map[string]map[*activeRequest]struct{}
 }
 
 // New loads the hub's identity key from keyPath, creating it on first use.
@@ -66,6 +71,10 @@ func New(keyPath string, st *store.Store, origins []string, publish func(*hubv1.
 	if err != nil {
 		return nil, err
 	}
+	cert, err := nodeauth.SelfSignedCert(key, "molchuan-hub")
+	if err != nil {
+		return nil, err
+	}
 	parties := make(map[string]*webauthn.WebAuthn)
 	for _, origin := range origins {
 		if parties[origin], err = newParty(origin); err != nil {
@@ -76,6 +85,7 @@ func New(keyPath string, st *store.Store, origins []string, publish func(*hubv1.
 	return &Auth{
 		key:      key,
 		spki:     spki,
+		tlsCert:  cert,
 		instance: hex.EncodeToString(sum[:])[:16],
 		store:    st,
 		parties:  parties,
@@ -121,8 +131,7 @@ func loadOrCreateKey(path string) (*ecdsa.PrivateKey, error) {
 // Hello signs the caller's nonce with the hub's identity key.
 func (a *Auth) Hello(nonce []byte) (*hubv1.HelloResponse, error) {
 	ts := time.Now().UnixMilli()
-	msg := fmt.Sprintf("molchuan-hello-v1\n%s\n%d", b64(nonce), ts)
-	sig, err := a.Sign(msg)
+	sig, err := a.Sign(nodeauth.HelloMessage(nonce, ts))
 	if err != nil {
 		return nil, err
 	}
@@ -132,25 +141,35 @@ func (a *Auth) Hello(nonce []byte) (*hubv1.HelloResponse, error) {
 // PublicKeySPKI returns the hub's P-256 identity public key in SPKI DER form.
 func (a *Auth) PublicKeySPKI() []byte { return a.spki }
 
+// TLSCert returns the self-signed certificate wrapping the hub's identity key
+// for pinned-key TLS 1.3 authentication inside /nodes-connect WebSockets.
+func (a *Auth) TLSCert() tls.Certificate { return a.tlsCert }
+
 // Sign signs sha256(msg) with the hub's P-256 identity key.
-func (a *Auth) Sign(msg string) ([]byte, error) {
-	digest := sha256.Sum256([]byte(msg))
-	return ecdsa.SignASN1(rand.Reader, a.key, digest[:])
-}
+func (a *Auth) Sign(msg string) ([]byte, error) { return nodeauth.Sign(a.key, msg) }
 
 // ClientAddr returns the caller's address recorded by Auth.Wrap.
 func ClientAddr(ctx context.Context) string { return infoOf(ctx).remoteAddr }
 
-// ParseP256PublicKey parses a SubjectPublicKeyInfo DER P-256 public key.
-func ParseP256PublicKey(spki []byte) (*ecdsa.PublicKey, error) { return parseDeviceKey(spki) }
+// SetCodeReserved registers an external check (e.g. pending node enrollments)
+// so device pairings never allocate a 6-digit code already in use.
+func (a *Auth) SetCodeReserved(fn func(string) bool) {
+	a.mu.Lock()
+	a.codeReserved = fn
+	a.mu.Unlock()
+}
 
-// VerifySignature checks an ASN.1 ECDSA signature over sha256(msg).
-func VerifySignature(pub *ecdsa.PublicKey, msg string, sig []byte) bool { return verify(pub, msg, sig) }
-
-// KeyFingerprint returns a compact SHA-256 fingerprint for a SPKI DER public key.
-func KeyFingerprint(spki []byte) string {
-	sum := sha256.Sum256(spki)
-	return "sha256:" + hex.EncodeToString(sum[:])[:16]
+// HasPairingCode reports whether code is currently held by a pending pairing.
+func (a *Auth) HasPairingCode(code string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.pruneLocked(time.Now())
+	for _, p := range a.pendingLocked() {
+		if p.code == code {
+			return true
+		}
+	}
+	return false
 }
 
 // issue creates a token for the device.
@@ -300,17 +319,43 @@ func (a *Auth) Revoke(deviceID string) error {
 	return nil
 }
 
-// clientAddr is the address a request came from; behind a tunnel or proxy
-// on the same machine, the forwarded address it names.
+// clientAddr returns the best-effort client IP without trusting client-spoofable
+// headers:
+//   - Direct non-loopback peers (e.g. LAN standalone hub): return TCP peer IP,
+//     ignoring all forwarded headers.
+//   - Loopback peers (local Cloudflare Tunnel, Tailscale Serve, Nginx/Caddy):
+//     take the rightmost valid IP from X-Forwarded-For, which is the entry
+//     appended by the local trusted proxy. CF-Connecting-IP, X-Real-IP, and
+//     leftmost XFF entries are ignored because clients can spoof them whenever
+//     the proxy in front is not Cloudflare.
 func clientAddr(r *http.Request) string {
-	for _, h := range []string{"CF-Connecting-IP", "X-Real-IP", "X-Forwarded-For"} {
-		if v := r.Header.Get(h); v != "" {
-			first, _, _ := strings.Cut(v, ",")
-			return strings.TrimSpace(first)
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	peer, err := netip.ParseAddr(host)
+	if err != nil {
+		return host
+	}
+	if !peer.IsLoopback() {
+		return peer.String()
+	}
+	xffValues := r.Header.Values("X-Forwarded-For")
+	for i := len(xffValues) - 1; i >= 0; i-- {
+		parts := strings.Split(xffValues[i], ",")
+		for j := len(parts) - 1; j >= 0; j-- {
+			cand := strings.TrimSpace(parts[j])
+			if cand == "" {
+				continue
+			}
+			if ip, err := netip.ParseAddr(cand); err == nil {
+				return ip.String()
+			}
+			// Malformed rightmost entry: do not walk left into client-controlled entries.
+			return peer.String()
 		}
 	}
-	host, _, _ := net.SplitHostPort(r.RemoteAddr)
-	return host
+	return peer.String()
 }
 
 var rpcErrors = connecthttp.NewErrorWriter()

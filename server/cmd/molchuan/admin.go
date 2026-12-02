@@ -85,7 +85,11 @@ func admin(defaultData, cmd string, args []string) error {
 		ref := fs.Arg(0)
 		_, err := devices.DecidePairing(ctx, &hubv1.DecidePairingRequest{Pairing: ref, Approve: approve})
 		if err != nil && connect.CodeOf(err) == connect.CodeNotFound {
-			res, enrollErr := nodesClient.DecideNodeEnrollment(ctx, &hubv1.DecideNodeEnrollmentRequest{Enrollment: ref, Approve: approve})
+			res, enrollErr := nodesClient.DecideNodeEnrollment(ctx, &hubv1.DecideNodeEnrollmentRequest{
+				Enrollment: ref,
+				Approve:    approve,
+				Code:       ref,
+			})
 			if enrollErr != nil {
 				return enrollErr
 			}

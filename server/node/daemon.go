@@ -22,6 +22,7 @@ import (
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1/nodev1connect"
+	"github.com/1molchuan/1molchuan-code/server/internal/nodeauth"
 	"github.com/1molchuan/1molchuan-code/server/internal/sysproc"
 )
 
@@ -78,8 +79,11 @@ func ServeWithOptions(ctx context.Context, layout Layout, opts ServeOptions) err
 			}
 			return fmt.Errorf("读取 Hub 配置失败: %w", err)
 		}
-		key, _, err := LoadOrCreateNodeKey(layout.Key())
+		key, _, err := nodeauth.LoadKey(layout.Key())
 		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return fmt.Errorf("缺少节点密钥 %s，请先运行 molchuan-node join <hub-url>", layout.Key())
+			}
 			return fmt.Errorf("读取节点密钥失败: %w", err)
 		}
 		connector = &ReverseConnector{Config: cfg, Key: key}

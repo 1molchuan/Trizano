@@ -32,6 +32,7 @@ import (
 	"github.com/1molchuan/1molchuan-code/server/hub/webui"
 	"github.com/1molchuan/1molchuan-code/server/internal/buildid"
 	"github.com/1molchuan/1molchuan-code/server/internal/eventlog"
+	"github.com/1molchuan/1molchuan-code/server/internal/nodeauth"
 	"github.com/1molchuan/1molchuan-code/server/internal/sysproc"
 )
 
@@ -125,17 +126,22 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	h.nodes = nodes.NewRegistry(h.publish, originHosts)
 	h.nodes.SetBridgeHandler(h.handleBridgeCall)
 	h.enrollment = newEnrollmentManager(h)
+	h.auth.SetCodeReserved(h.enrollment.HasCode)
 	hostname, err := os.Hostname()
 	if err != nil {
 		return nil, err
 	}
 	localRoot := cfg.Local.Root
 	if localRoot == "" {
-		if home, err := os.UserHomeDir(); err == nil {
-			localRoot = filepath.Join(home, ".1molchuan", "node")
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil, fmt.Errorf("resolve local node root: %w", err)
 		}
+		localRoot = filepath.Join(home, ".1molchuan", "node")
 	}
-	h.localInstanceHash = computeInstanceHash(hostname, localRoot)
+	if h.localInstanceHash, err = nodeauth.InstanceHash(hostname, localRoot); err != nil {
+		return nil, fmt.Errorf("compute local node instance hash: %w", err)
+	}
 	h.nodes.Add(ctx, localNodeID, hostname, cfg.Local)
 	saved, err := st.Nodes()
 	if err != nil {
@@ -200,15 +206,25 @@ func (h *Hub) addSSHNode(n store.Node) *hubv1.Node {
 func (h *Hub) expectedNodeBuild(goos, goarch string) string {
 	if h.cfg.Dist.Dir != "" {
 		if bin, err := h.cfg.Dist.For(goos, goarch); err == nil {
-			if b, err := buildid.Of(bin); err == nil {
-				return b
+			b, err := buildid.Of(bin)
+			if err != nil {
+				slog.Warn("hash dist node binary", "bin", bin, "err", err)
+				return ""
 			}
+			return b
+		} else if !errors.Is(err, os.ErrNotExist) {
+			slog.Warn("locate dist node binary", "os", goos, "arch", goarch, "err", err)
 		}
 	}
 	if goos == runtime.GOOS && goarch == runtime.GOARCH && h.cfg.Local.Bin != "" {
-		if b, err := buildid.Of(h.cfg.Local.Bin); err == nil {
-			return b
+		b, err := buildid.Of(h.cfg.Local.Bin)
+		if err != nil {
+			if !errors.Is(err, os.ErrNotExist) {
+				slog.Warn("hash local node binary", "bin", h.cfg.Local.Bin, "err", err)
+			}
+			return ""
 		}
+		return b
 	}
 	return ""
 }
@@ -227,15 +243,20 @@ func (h *Hub) publish(ev *hubv1.Event) {
 func (h *Hub) Handler() http.Handler {
 	server := connect.NewServer()
 	hubv1connect.RegisterAuthServiceHandler(server, h.auth.AuthService())
-	hubv1connect.RegisterNodeEnrollmentServiceHandler(server, nodeEnrollmentService{m: h.enrollment})
 	hubv1connect.RegisterDeviceServiceHandler(server, h.auth.DeviceService())
 	hubv1connect.RegisterNodeServiceHandler(server, nodeService{h: h})
 	hubv1connect.RegisterEventServiceHandler(server, eventService{h})
 	hubv1connect.RegisterOrchestrationServiceHandler(server, orchService{h})
 	hubv1connect.RegisterUsageServiceHandler(server, usageService{h})
+
+	// Public unauthenticated node enrollment endpoints get a tight 8 KiB body cap.
+	enrollServer := connect.NewServer()
+	hubv1connect.RegisterNodeEnrollmentServiceHandler(enrollServer, nodeEnrollmentService{m: h.enrollment})
+
 	mux := http.NewServeMux()
 	// Most events are a few bytes, which gzip would only delay.
 	connecthttp.Mount(mux, server, connecthttp.WithCompressMinBytes(1<<10))
+	connecthttp.Mount(mux, enrollServer, connecthttp.WithReadMaxBytes(enrollmentReadMaxBytes))
 	mux.HandleFunc("GET /nodes-connect", h.enrollment.HandleNodeConnect)
 	mux.Handle("/nodes/", h.nodes)
 	mux.Handle("/", webui.Handler())
@@ -255,13 +276,16 @@ func public(path string) bool {
 func (h *Hub) AdminHandler() http.Handler {
 	server := connect.NewServer()
 	hubv1connect.RegisterDeviceServiceHandler(server, h.auth.DeviceService())
-	hubv1connect.RegisterNodeServiceHandler(server, nodeService{h: h})
+	hubv1connect.RegisterNodeServiceHandler(server, nodeService{h: h, admin: true})
 	mux := http.NewServeMux()
 	connecthttp.Mount(mux, server)
 	return mux
 }
 
-type nodeService struct{ h *Hub }
+type nodeService struct {
+	h     *Hub
+	admin bool
+}
 
 func (s nodeService) ListNodes(ctx context.Context, _ *hubv1.ListNodesRequest) (*hubv1.ListNodesResponse, error) {
 	return &hubv1.ListNodesResponse{Nodes: s.h.nodes.List()}, nil
@@ -310,8 +334,12 @@ func (s nodeService) AddNode(ctx context.Context, req *hubv1.AddNodeRequest) (*h
 	case req.SshHost == "" && hubOS != "windows":
 		return nil, connect.NewError(connect.CodeFailedPrecondition, "hub 不在 Windows 上，本机没有 WSL；要用另一台 Windows 机器的 WSL 分发，请填它的 ssh 目标")
 	}
+	id, err := s.h.freeID(req.SshHost, req.WslDistro)
+	if err != nil {
+		return nil, err
+	}
 	n := store.Node{
-		ID:        s.h.freeID(req.SshHost, req.WslDistro),
+		ID:        id,
 		Title:     cmp.Or(strings.TrimSpace(req.Title), nodeTitle(req.SshHost, req.WslDistro)),
 		Kind:      store.NodeKindSSH,
 		SSHHost:   req.SshHost,
@@ -350,11 +378,11 @@ func (s nodeService) RemoveNode(ctx context.Context, req *hubv1.RemoveNodeReques
 }
 
 func (s nodeService) ListNodeEnrollments(ctx context.Context, _ *hubv1.ListNodeEnrollmentsRequest) (*hubv1.ListNodeEnrollmentsResponse, error) {
-	return &hubv1.ListNodeEnrollmentsResponse{Enrollments: s.h.enrollment.List()}, nil
+	return &hubv1.ListNodeEnrollmentsResponse{Enrollments: s.h.enrollment.List(s.admin)}, nil
 }
 
 func (s nodeService) DecideNodeEnrollment(ctx context.Context, req *hubv1.DecideNodeEnrollmentRequest) (*hubv1.DecideNodeEnrollmentResponse, error) {
-	node, err := s.h.enrollment.Decide(req.Enrollment, req.Approve)
+	node, err := s.h.enrollment.Decide(req.Enrollment, req.Code, req.Approve)
 	if err != nil {
 		return nil, err
 	}
@@ -365,8 +393,9 @@ var slugUnsafe = regexp.MustCompile(`[^a-z0-9]+`)
 
 // freeID derives a node id from an ssh destination and WSL distribution,
 // e.g. "root@vps-hk" → "vps-hk", "win-pc" and "Ubuntu" → "win-pc-ubuntu",
-// "" and "Ubuntu" → "wsl-ubuntu".
-func (h *Hub) freeID(host, distro string) string {
+// "" and "Ubuntu" → "wsl-ubuntu". It checks both the live registry and the
+// persisted store so an ID is never collided across restarts or races.
+func (h *Hub) freeID(host, distro string) (string, error) {
 	if _, after, ok := strings.Cut(host, "@"); ok {
 		host = after
 	}
@@ -382,10 +411,18 @@ func (h *Hub) freeID(host, distro string) string {
 		base = "node"
 	}
 	id := base
-	for i := 2; h.nodes.Has(id); i++ {
+	for i := 2; ; i++ {
+		if !h.nodes.Has(id) {
+			inStore, err := h.store.HasNode(id)
+			if err != nil {
+				return "", err
+			}
+			if !inStore {
+				return id, nil
+			}
+		}
 		id = fmt.Sprintf("%s-%d", base, i)
 	}
-	return id
 }
 
 type eventService struct{ h *Hub }

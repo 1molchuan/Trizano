@@ -17,12 +17,12 @@ func TestStoreReverseNodesAndMigration(t *testing.T) {
 	}
 	defer st.Close()
 
-	// Add an SSH node (kind defaults to ssh, NULL public_key).
-	if err := st.AddNode(Node{ID: "vps", Title: "VPS", SSHHost: "vps-hk"}); err != nil {
+	// Add an SSH node (NULL public_key).
+	if err := st.AddNode(Node{ID: "vps", Title: "VPS", Kind: NodeKindSSH, SSHHost: "vps-hk"}); err != nil {
 		t.Fatalf("AddNode ssh: %v", err)
 	}
 	// Add a second SSH node to ensure partial unique index allows multiple NULL public_keys.
-	if err := st.AddNode(Node{ID: "vps2", Title: "VPS 2", SSHHost: "vps-sg"}); err != nil {
+	if err := st.AddNode(Node{ID: "vps2", Title: "VPS 2", Kind: NodeKindSSH, SSHHost: "vps-sg"}); err != nil {
 		t.Fatalf("AddNode ssh2: %v", err)
 	}
 

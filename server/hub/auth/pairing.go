@@ -88,7 +88,7 @@ func (a *Auth) StartPairing(req *hubv1.StartPairingRequest, info requestInfo) (*
 
 	p := &pairing{
 		id:         ids.New(),
-		code:       sixDigits(),
+		code:       a.uniqueSixDigitsLocked(),
 		title:      req.Title,
 		remoteAddr: info.remoteAddr,
 		expires:    now.Add(pairingTTL),
@@ -523,6 +523,26 @@ func randomBytes(n int) []byte {
 	b := make([]byte, n)
 	rand.Read(b)
 	return b
+}
+
+func (a *Auth) uniqueSixDigitsLocked() string {
+	for {
+		c := sixDigits()
+		used := false
+		for _, p := range a.pendingLocked() {
+			if p.code == c {
+				used = true
+				break
+			}
+		}
+		if used {
+			continue
+		}
+		if a.codeReserved != nil && a.codeReserved(c) {
+			continue
+		}
+		return c
+	}
 }
 
 func sixDigits() string {

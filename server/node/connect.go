@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"crypto/ecdsa"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -18,17 +19,16 @@ import (
 
 	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
 	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1/hubv1connect"
+	"github.com/1molchuan/1molchuan-code/server/internal/nodeauth"
 )
 
 const (
-	headerConnectID     = "X-Molchuan-Connect-Id"
-	headerNodeSignature = "X-Molchuan-Node-Signature"
-
-	defaultPingInterval = 30 * time.Second
-	defaultPingTimeout  = 10 * time.Second
-	defaultMinBackoff   = time.Second
-	defaultMaxBackoff   = 30 * time.Second
-	defaultStableAfter  = 60 * time.Second
+	defaultPingInterval   = 30 * time.Second
+	defaultPingTimeout    = 10 * time.Second
+	defaultMinBackoff     = time.Second
+	defaultMaxBackoff     = 30 * time.Second
+	defaultStableAfter    = 60 * time.Second
+	innerTLSHandshakeWait = 15 * time.Second
 )
 
 // ConnectState is the lifecycle state of a reverse node's outbound connection.
@@ -41,8 +41,8 @@ const (
 	ConnectStateRevoked      ConnectState = "REVOKED"
 )
 
-// ReverseConnector maintains an outbound WebSocket carrying h2c to the hub
-// specified in hub.json, verifying the pinned hub key on every handshake.
+// ReverseConnector maintains an outbound WebSocket carrying an inner pinned-key
+// TLS 1.3 mutual tunnel and h2c to the hub specified in hub.json.
 type ReverseConnector struct {
 	Config       HubConfig
 	Key          *ecdsa.PrivateKey
@@ -57,13 +57,18 @@ type ReverseConnector struct {
 
 var errRevoked = errors.New("节点已被 Hub 移除或吊销，停止重连；如需重新接入请重新运行 molchuan-node join")
 
-// Run connects to the hub and serves handler over h2c until ctx ends or the
-// hub permanently revokes the node (401/403/NOT_FOUND).
+// Run connects to the hub and serves handler over inner mTLS + h2c until ctx
+// ends or the hub explicitly confirms the node is revoked.
 func (c *ReverseConnector) Run(ctx context.Context, handler http.Handler) ConnectState {
-	hubPub, err := parseP256PublicKey(c.Config.HubPublicKey)
+	hubPub, err := nodeauth.ParseP256PublicKey(c.Config.HubPublicKey)
 	if err != nil {
 		c.setState(ConnectStateRevoked, fmt.Errorf("hub.json 中的 Hub 公钥无效: %w", err))
 		return ConnectStateRevoked
+	}
+	nodeCert, err := nodeauth.SelfSignedCert(c.Key, "molchuan-node")
+	if err != nil {
+		c.setState(ConnectStateDisconnected, fmt.Errorf("生成节点 TLS 证书失败: %w", err))
+		return ConnectStateDisconnected
 	}
 	httpClient := c.HTTPClient
 	if httpClient == nil {
@@ -98,7 +103,7 @@ func (c *ReverseConnector) Run(ctx context.Context, handler http.Handler) Connec
 
 	backoff := minBackoff
 	for ctx.Err() == nil {
-		connectedAt, err := c.connectOnce(ctx, enrollClient, httpClient, wsURL, hubPub, h2, handler, pingInterval, pingTimeout)
+		connectedAt, err := c.connectOnce(ctx, enrollClient, httpClient, wsURL, hubPub, nodeCert, h2, handler, pingInterval, pingTimeout)
 		if errors.Is(err, errRevoked) {
 			c.setState(ConnectStateRevoked, err)
 			slog.Error(err.Error(), "node", c.Config.NodeID, "hub", c.Config.Origin)
@@ -132,33 +137,34 @@ func (c *ReverseConnector) connectOnce(
 	httpClient *http.Client,
 	wsURL string,
 	hubPub *ecdsa.PublicKey,
+	nodeCert tls.Certificate,
 	h2 *http2.Server,
 	handler http.Handler,
 	pingInterval, pingTimeout time.Duration,
 ) (connectedAt time.Time, err error) {
 	c.setState(ConnectStateHandshaking, nil)
 
-	clientNonce := randomBytes(32)
+	clientNonce := nodeauth.RandomBytes(32)
 	startRes, err := enrollClient.StartNodeConnect(ctx, &hubv1.StartNodeConnectRequest{
 		NodeId:      c.Config.NodeID,
 		ClientNonce: clientNonce,
 	})
 	if err != nil {
-		switch connect.CodeOf(err) {
-		case connect.CodeNotFound, connect.CodePermissionDenied, connect.CodeUnauthenticated:
+		// Only CodeNotFound from StartNodeConnect is an explicit hub-confirmed
+		// revocation. Proxy/WAF 403s (PermissionDenied), 5xx, and network errors
+		// are transient and retried with backoff.
+		if connect.CodeOf(err) == connect.CodeNotFound {
 			return time.Time{}, fmt.Errorf("%w (%v)", errRevoked, err)
-		default:
-			return time.Time{}, err
 		}
+		return time.Time{}, err
 	}
 
-	hubMsg := fmt.Sprintf("molchuan-connect-hub-v1\n%s\n%s\n%s", startRes.ConnectId, b64(clientNonce), b64(startRes.Challenge))
-	if !verifySignature(hubPub, hubMsg, startRes.HubSignature) {
+	if !nodeauth.Verify(hubPub, nodeauth.ConnectHubMessage(startRes.ConnectId, clientNonce, startRes.Challenge), startRes.HubSignature) {
 		return time.Time{}, errors.New("Hub 身份签名验证失败，拒绝连接（可能存在中间人攻击或 Hub 密钥已变更）")
 	}
 
-	nodeMsg := fmt.Sprintf("molchuan-connect-node-v1\n%s\n%s\n%s", c.Config.NodeID, startRes.ConnectId, b64(startRes.Challenge))
-	nodeSig, err := signMessage(c.Key, nodeMsg)
+	nodeMsg := nodeauth.ConnectNodeMessage(c.Config.NodeID, startRes.ConnectId, startRes.Challenge, c.Config.HubPublicKey)
+	nodeSig, err := nodeauth.Sign(c.Key, nodeMsg)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -167,13 +173,16 @@ func (c *ReverseConnector) connectOnce(
 	ws, resp, err := websocket.Dial(dialCtx, wsURL, &websocket.DialOptions{
 		HTTPClient: httpClient,
 		HTTPHeader: http.Header{
-			headerConnectID:     {startRes.ConnectId},
-			headerNodeSignature: {b64(nodeSig)},
+			nodeauth.HeaderConnectID:     {startRes.ConnectId},
+			nodeauth.HeaderNodeSignature: {nodeauth.B64(nodeSig)},
 		},
 	})
 	dialCancel()
 	if err != nil {
-		if resp != nil && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) {
+		// Enter REVOKED strictly when the hub confirms revocation via
+		// X-Molchuan-Revoked: 1. Expired challenges (409), proxy/WAF 403s, and
+		// 5xx errors stay retryable.
+		if resp != nil && resp.StatusCode == http.StatusForbidden && resp.Header.Get(nodeauth.HeaderRevoked) == "1" {
 			return time.Time{}, fmt.Errorf("%w (HTTP %d)", errRevoked, resp.StatusCode)
 		}
 		return time.Time{}, err
@@ -183,6 +192,18 @@ func (c *ReverseConnector) connectOnce(
 
 	connCtx, connCancel := context.WithCancel(ctx)
 	defer connCancel()
+
+	// Bind the pinned hub and node keys cryptographically to the WebSocket byte
+	// stream via TLS 1.3 mutual authentication before serving any HTTP/2 frames.
+	rawConn := websocket.NetConn(connCtx, ws, websocket.MessageBinary)
+	tlsConn := tls.Client(rawConn, nodeauth.ClientTLSConfig(nodeCert, c.Config.HubPublicKey))
+	hsCtx, hsCancel := context.WithTimeout(connCtx, innerTLSHandshakeWait)
+	hsErr := tlsConn.HandshakeContext(hsCtx)
+	hsCancel()
+	if hsErr != nil {
+		_ = tlsConn.Close()
+		return time.Time{}, fmt.Errorf("反向通道双向 TLS 校验失败（可能存在中间人拦截）: %w", hsErr)
+	}
 
 	pingDone := make(chan struct{})
 	go func() {
@@ -211,14 +232,13 @@ func (c *ReverseConnector) connectOnce(
 	c.setState(ConnectStateConnected, nil)
 	slog.Info("connected to hub", "node", c.Config.NodeID, "hub", c.Config.Origin)
 
-	netConn := websocket.NetConn(connCtx, ws, websocket.MessageBinary)
-	h2.ServeConn(netConn, &http2.ServeConnOpts{
+	h2.ServeConn(tlsConn, &http2.ServeConnOpts{
 		Context:    connCtx,
 		Handler:    handler,
 		BaseConfig: &http.Server{},
 	})
 	connCancel()
-	_ = netConn.Close()
+	_ = tlsConn.Close()
 	_ = ws.CloseNow()
 	<-pingDone
 	return connectedAt, errors.New("connection closed")
