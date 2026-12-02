@@ -173,7 +173,7 @@ fun ServerTelemetryPane(
                 itemsIndexed(nodes, key = { _, entry -> entry.key }) { idx, (_, data) ->
                     val selected = idx == pagerState.currentPage
                     val dotColor = when (data.node.state) {
-                        NodeState.NODE_STATE_ONLINE -> extra.chartUsage
+                        NodeState.NODE_STATE_ONLINE -> if (data.node.pendingBuild.isBlank()) extra.chartUsage else extra.warning
                         NodeState.NODE_STATE_CONNECTING -> extra.warning
                         else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
                     }
@@ -301,6 +301,9 @@ private fun ServerNodePage(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onErrorContainer,
                         )
+                        pendingUpdate(node)?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = LocalExtra.current.warning)
+                        }
                     }
                 }
             }
@@ -350,6 +353,9 @@ private fun ServerNodePage(
                             if (current.uptimeSeconds > 0L) add("运行 ${formatCompactUptime(current.uptimeSeconds)}")
                         }.joinToString(" · ")
                         if (sub.isNotBlank()) Muted(sub)
+                        pendingUpdate(node)?.let {
+                            Text(it, style = MaterialTheme.typography.labelSmall, color = LocalExtra.current.warning)
+                        }
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

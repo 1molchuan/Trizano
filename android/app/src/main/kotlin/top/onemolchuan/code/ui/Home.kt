@@ -973,7 +973,7 @@ private fun NodeHeaderCard(data: NodeData, onClick: (() -> Unit)? = null) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             when (node.state) {
-                NodeState.NODE_STATE_ONLINE -> Dot(extra.success, 7.dp)
+                NodeState.NODE_STATE_ONLINE -> Dot(if (node.pendingBuild.isBlank()) extra.success else extra.warning, 7.dp)
                 NodeState.NODE_STATE_CONNECTING -> CircularProgressIndicator(Modifier.size(11.dp), strokeWidth = 1.5.dp)
                 else -> Dot(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), 7.dp)
             }
@@ -1007,8 +1007,9 @@ private fun NodeHeaderCard(data: NodeData, onClick: (() -> Unit)? = null) {
                 else -> {}
             }
         }
+        val update = pendingUpdate(node)
         val detailParts = buildList {
-            if (node.state == NodeState.NODE_STATE_ONLINE && node.phase.isNotBlank()) add(node.phase)
+            if (update != null) add(update)
             if (node.state == NodeState.NODE_STATE_OFFLINE && node.hasLastSeenTime()) {
                 add("上次在线于 ${ago(node.lastSeenTime)}")
             }
@@ -1019,7 +1020,7 @@ private fun NodeHeaderCard(data: NodeData, onClick: (() -> Unit)? = null) {
                 detailParts.joinToString(" · "),
                 style = MaterialTheme.typography.labelSmall,
                 fontFamily = if (node.keyFingerprint.isNotBlank()) FontFamily.Monospace else FontFamily.Default,
-                color = if (node.state == NodeState.NODE_STATE_ONLINE && node.phase.isNotBlank()) extra.warning else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (update != null) extra.warning else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
