@@ -295,3 +295,51 @@ func TestPasses(t *testing.T) {
 		t.Errorf("%d passes, %v", n, err)
 	}
 }
+
+// TestMigrateTerminalShell verifies that a database created before terminals.shell
+// existed upgrades cleanly and stores shell ids for new terminals.
+func TestMigrateTerminalShell(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "node.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 9 {
+		if _, err := db.Exec(migrations[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`PRAGMA user_version = 9`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO terminals (id, workspace, dir, title, agent, script, tmux_session, create_time)
+		VALUES ('t1', 'workspaces/w', '/tmp', 'zsh', '', '', 'molchuan-t1', 100)`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	if err := st.PutTerminal(StoredTerminal{
+		ID:          "t2",
+		Workspace:   "workspaces/w",
+		Dir:         "/tmp",
+		Title:       "bash",
+		Shell:       "bash",
+		TmuxSession: "molchuan-t2",
+		CreateTime:  200,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	terms, err := st.Terminals()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(terms) != 2 || terms[0].ID != "t1" || terms[0].Shell != "" || terms[1].ID != "t2" || terms[1].Shell != "bash" {
+		t.Fatalf("terminals = %+v", terms)
+	}
+}

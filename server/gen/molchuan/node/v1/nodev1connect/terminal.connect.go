@@ -24,6 +24,8 @@ const (
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
+	// TerminalServiceListShellsProcedure is the procedure name of the TerminalService's ListShells RPC.
+	TerminalServiceListShellsProcedure = "/molchuan.node.v1.TerminalService/ListShells"
 	// TerminalServiceListTerminalsProcedure is the procedure name of the TerminalService's
 	// ListTerminals RPC.
 	TerminalServiceListTerminalsProcedure = "/molchuan.node.v1.TerminalService/ListTerminals"
@@ -42,6 +44,13 @@ const (
 )
 
 var (
+	terminalServiceListShellsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_terminal_proto.Services().ByName("TerminalService").Methods().ByName("ListShells"),
+			Procedure:  TerminalServiceListShellsProcedure,
+		}
+	})
 	terminalServiceListTerminalsSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -81,6 +90,7 @@ var (
 
 // TerminalServiceClient is a client for the molchuan.node.v1.TerminalService service.
 type TerminalServiceClient interface {
+	ListShells(context.Context, *v1.ListShellsRequest) (*v1.ListShellsResponse, error)
 	ListTerminals(context.Context, *v1.ListTerminalsRequest) (*v1.ListTerminalsResponse, error)
 	CreateTerminal(context.Context, *v1.CreateTerminalRequest) (*v1.CreateTerminalResponse, error)
 	// Ends the terminal's shell and forgets the terminal.
@@ -139,6 +149,7 @@ func (s TerminalServiceAttachTerminalClientStream) Close() error {
 
 // TerminalServiceHandler is an implementation of the molchuan.node.v1.TerminalService service.
 type TerminalServiceHandler interface {
+	ListShells(context.Context, *v1.ListShellsRequest) (*v1.ListShellsResponse, error)
 	ListTerminals(context.Context, *v1.ListTerminalsRequest) (*v1.ListTerminalsResponse, error)
 	CreateTerminal(context.Context, *v1.CreateTerminalRequest) (*v1.CreateTerminalResponse, error)
 	// Ends the terminal's shell and forgets the terminal.
@@ -157,6 +168,7 @@ type TerminalServiceHandler interface {
 func RegisterTerminalServiceHandler(server *connect.Server, svc TerminalServiceHandler) {
 	adapter := terminalServiceHandler{svc: svc}
 	server.Register(
+		connect.Method{Spec: terminalServiceListShellsSpec(), Handler: adapter.listShells},
 		connect.Method{Spec: terminalServiceListTerminalsSpec(), Handler: adapter.listTerminals},
 		connect.Method{Spec: terminalServiceCreateTerminalSpec(), Handler: adapter.createTerminal},
 		connect.Method{Spec: terminalServiceKillTerminalSpec(), Handler: adapter.killTerminal},
@@ -193,6 +205,10 @@ func (s TerminalServiceAttachTerminalServerStream) Send(res *v1.AttachTerminalRe
 // UnimplementedTerminalServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedTerminalServiceHandler struct{}
 
+func (UnimplementedTerminalServiceHandler) ListShells(context.Context, *v1.ListShellsRequest) (*v1.ListShellsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.TerminalService.ListShells is not implemented")
+}
+
 func (UnimplementedTerminalServiceHandler) ListTerminals(context.Context, *v1.ListTerminalsRequest) (*v1.ListTerminalsResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.TerminalService.ListTerminals is not implemented")
 }
@@ -215,6 +231,14 @@ func (UnimplementedTerminalServiceHandler) UpdateTerminal(context.Context, *v1.U
 
 type terminalServiceClient struct {
 	client *connect.Client
+}
+
+func (c *terminalServiceClient) ListShells(ctx context.Context, req *v1.ListShellsRequest) (*v1.ListShellsResponse, error) {
+	var res v1.ListShellsResponse
+	if err := c.client.CallUnary(ctx, terminalServiceListShellsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
 }
 
 func (c *terminalServiceClient) ListTerminals(ctx context.Context, req *v1.ListTerminalsRequest) (*v1.ListTerminalsResponse, error) {
@@ -258,6 +282,18 @@ func (c *terminalServiceClient) UpdateTerminal(ctx context.Context, req *v1.Upda
 }
 
 type terminalServiceHandler struct{ svc TerminalServiceHandler }
+
+func (h terminalServiceHandler) listShells(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListShellsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListShells(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
 
 func (h terminalServiceHandler) listTerminals(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
 	var req v1.ListTerminalsRequest

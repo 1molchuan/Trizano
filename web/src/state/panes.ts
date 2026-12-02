@@ -48,6 +48,8 @@ export interface PanesState {
   files: Record<string, FilesState>;
   /** By wsKey: the terminal shown. */
   terminals: Record<string, string | null>;
+  /** By nodeId: the shell id last chosen for new terminals. */
+  terminalShells: Record<string, string>;
   /** By wsKey. */
   diffScope: Record<string, DiffScope>;
   /** By scope: when finished tasks were cleared, in ms. */
@@ -66,6 +68,7 @@ const initial: PanesState = {
   lastLayout: EMPTY_LAYOUT,
   files: {},
   terminals: {},
+  terminalShells: {},
   diffScope: {},
   tasksClearedAt: {},
 };
@@ -120,6 +123,7 @@ function panesOf(raw: unknown): PanesState | undefined {
     lastLayout: { ...(layoutFrom(raw.lastLayout) ?? EMPTY_LAYOUT), maximized: null },
     files: entriesOf(raw.files, isFiles),
     terminals: entriesOf(raw.terminals, (x): x is string | null => x === null || typeof x === "string"),
+    terminalShells: entriesOf(raw.terminalShells, (x): x is string => typeof x === "string"),
     diffScope: entriesOf(raw.diffScope, (x): x is DiffScope => typeof x === "string"),
     tasksClearedAt: entriesOf(raw.tasksClearedAt, isNumber),
   };
@@ -159,6 +163,10 @@ export function useFiles(wsKey: string): FilesState {
 
 export function useTerminal(wsKey: string): string | null {
   return usePanes((s) => s.terminals[wsKey] ?? null);
+}
+
+export function useTerminalShell(nodeId: string): string {
+  return usePanes((s) => s.terminalShells[nodeId] ?? "");
 }
 
 export function useDiffScope(wsKey: string): DiffScope {
@@ -393,6 +401,9 @@ export const panes = {
   },
   setTerminal(wsKey: string, name: string | null) {
     usePanes.setState((s) => ({ terminals: { ...s.terminals, [wsKey]: name } }));
+  },
+  setTerminalShell(nodeId: string, shell: string) {
+    usePanes.setState((s) => ({ terminalShells: { ...s.terminalShells, [nodeId]: shell } }));
   },
   setDiffScope(wsKey: string, scope: DiffScope) {
     usePanes.setState((s) => ({ diffScope: { ...s.diffScope, [wsKey]: scope } }));

@@ -94,7 +94,9 @@ type Terminal struct {
 	// Optional notification/status message from OSC 7501/9/777.
 	AttentionReason string `protobuf:"bytes,11,opt,name=attention_reason,json=attentionReason,proto3" json:"attention_reason,omitempty"`
 	// True while a foreground command is running (OSC 133;C..D).
-	Busy          bool `protobuf:"varint,12,opt,name=busy,proto3" json:"busy,omitempty"`
+	Busy bool `protobuf:"varint,12,opt,name=busy,proto3" json:"busy,omitempty"`
+	// Shell id from ListShells that started this terminal; empty for agent terminals.
+	Shell         string `protobuf:"bytes,13,opt,name=shell,proto3" json:"shell,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -213,6 +215,154 @@ func (x *Terminal) GetBusy() bool {
 	return false
 }
 
+func (x *Terminal) GetShell() string {
+	if x != nil {
+		return x.Shell
+	}
+	return ""
+}
+
+// Shell is an available interactive shell probed on the node.
+type Shell struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	IsDefault     bool                   `protobuf:"varint,3,opt,name=is_default,json=isDefault,proto3" json:"is_default,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Shell) Reset() {
+	*x = Shell{}
+	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Shell) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Shell) ProtoMessage() {}
+
+func (x *Shell) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Shell.ProtoReflect.Descriptor instead.
+func (*Shell) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_terminal_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *Shell) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *Shell) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *Shell) GetIsDefault() bool {
+	if x != nil {
+		return x.IsDefault
+	}
+	return false
+}
+
+type ListShellsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListShellsRequest) Reset() {
+	*x = ListShellsRequest{}
+	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListShellsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListShellsRequest) ProtoMessage() {}
+
+func (x *ListShellsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListShellsRequest.ProtoReflect.Descriptor instead.
+func (*ListShellsRequest) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_terminal_proto_rawDescGZIP(), []int{2}
+}
+
+type ListShellsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Shells        []*Shell               `protobuf:"bytes,1,rep,name=shells,proto3" json:"shells,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListShellsResponse) Reset() {
+	*x = ListShellsResponse{}
+	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListShellsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListShellsResponse) ProtoMessage() {}
+
+func (x *ListShellsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListShellsResponse.ProtoReflect.Descriptor instead.
+func (*ListShellsResponse) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_terminal_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *ListShellsResponse) GetShells() []*Shell {
+	if x != nil {
+		return x.Shells
+	}
+	return nil
+}
+
 type TerminalSize struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Cols          uint32                 `protobuf:"varint,1,opt,name=cols,proto3" json:"cols,omitempty"`
@@ -223,7 +373,7 @@ type TerminalSize struct {
 
 func (x *TerminalSize) Reset() {
 	*x = TerminalSize{}
-	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[1]
+	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -235,7 +385,7 @@ func (x *TerminalSize) String() string {
 func (*TerminalSize) ProtoMessage() {}
 
 func (x *TerminalSize) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[1]
+	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -248,7 +398,7 @@ func (x *TerminalSize) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalSize.ProtoReflect.Descriptor instead.
 func (*TerminalSize) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_terminal_proto_rawDescGZIP(), []int{1}
+	return file_molchuan_node_v1_terminal_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *TerminalSize) GetCols() uint32 {
@@ -273,7 +423,7 @@ type ListTerminalsRequest struct {
 
 func (x *ListTerminalsRequest) Reset() {
 	*x = ListTerminalsRequest{}
-	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[2]
+	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -285,7 +435,7 @@ func (x *ListTerminalsRequest) String() string {
 func (*ListTerminalsRequest) ProtoMessage() {}
 
 func (x *ListTerminalsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[2]
+	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -298,7 +448,7 @@ func (x *ListTerminalsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTerminalsRequest.ProtoReflect.Descriptor instead.
 func (*ListTerminalsRequest) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_terminal_proto_rawDescGZIP(), []int{2}
+	return file_molchuan_node_v1_terminal_proto_rawDescGZIP(), []int{5}
 }
 
 type ListTerminalsResponse struct {
@@ -310,7 +460,7 @@ type ListTerminalsResponse struct {
 
 func (x *ListTerminalsResponse) Reset() {
 	*x = ListTerminalsResponse{}
-	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[3]
+	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -322,7 +472,7 @@ func (x *ListTerminalsResponse) String() string {
 func (*ListTerminalsResponse) ProtoMessage() {}
 
 func (x *ListTerminalsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[3]
+	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -335,7 +485,7 @@ func (x *ListTerminalsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTerminalsResponse.ProtoReflect.Descriptor instead.
 func (*ListTerminalsResponse) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_terminal_proto_rawDescGZIP(), []int{3}
+	return file_molchuan_node_v1_terminal_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ListTerminalsResponse) GetTerminals() []*Terminal {
@@ -356,14 +506,16 @@ type CreateTerminalRequest struct {
 	// person did: ProjectScript.id. The shell stays when the command ends.
 	Script string `protobuf:"bytes,4,opt,name=script,proto3" json:"script,omitempty"`
 	// Optional raw command line typed into the login shell once it prompts.
-	Command       string `protobuf:"bytes,5,opt,name=command,proto3" json:"command,omitempty"`
+	Command string `protobuf:"bytes,5,opt,name=command,proto3" json:"command,omitempty"`
+	// Optional shell id from ListShells; empty uses the node's default shell.
+	Shell         string `protobuf:"bytes,6,opt,name=shell,proto3" json:"shell,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateTerminalRequest) Reset() {
 	*x = CreateTerminalRequest{}
-	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[4]
+	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -375,7 +527,7 @@ func (x *CreateTerminalRequest) String() string {
 func (*CreateTerminalRequest) ProtoMessage() {}
 
 func (x *CreateTerminalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[4]
+	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -388,7 +540,7 @@ func (x *CreateTerminalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateTerminalRequest.ProtoReflect.Descriptor instead.
 func (*CreateTerminalRequest) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_terminal_proto_rawDescGZIP(), []int{4}
+	return file_molchuan_node_v1_terminal_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *CreateTerminalRequest) GetWorkspace() string {
@@ -426,6 +578,13 @@ func (x *CreateTerminalRequest) GetCommand() string {
 	return ""
 }
 
+func (x *CreateTerminalRequest) GetShell() string {
+	if x != nil {
+		return x.Shell
+	}
+	return ""
+}
+
 type CreateTerminalResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Terminal      *Terminal              `protobuf:"bytes,1,opt,name=terminal,proto3" json:"terminal,omitempty"`
@@ -435,7 +594,7 @@ type CreateTerminalResponse struct {
 
 func (x *CreateTerminalResponse) Reset() {
 	*x = CreateTerminalResponse{}
-	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[5]
+	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -447,7 +606,7 @@ func (x *CreateTerminalResponse) String() string {
 func (*CreateTerminalResponse) ProtoMessage() {}
 
 func (x *CreateTerminalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[5]
+	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -460,7 +619,7 @@ func (x *CreateTerminalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateTerminalResponse.ProtoReflect.Descriptor instead.
 func (*CreateTerminalResponse) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_terminal_proto_rawDescGZIP(), []int{5}
+	return file_molchuan_node_v1_terminal_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *CreateTerminalResponse) GetTerminal() *Terminal {
@@ -479,7 +638,7 @@ type KillTerminalRequest struct {
 
 func (x *KillTerminalRequest) Reset() {
 	*x = KillTerminalRequest{}
-	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[6]
+	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -491,7 +650,7 @@ func (x *KillTerminalRequest) String() string {
 func (*KillTerminalRequest) ProtoMessage() {}
 
 func (x *KillTerminalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[6]
+	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -504,7 +663,7 @@ func (x *KillTerminalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KillTerminalRequest.ProtoReflect.Descriptor instead.
 func (*KillTerminalRequest) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_terminal_proto_rawDescGZIP(), []int{6}
+	return file_molchuan_node_v1_terminal_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *KillTerminalRequest) GetName() string {
@@ -522,7 +681,7 @@ type KillTerminalResponse struct {
 
 func (x *KillTerminalResponse) Reset() {
 	*x = KillTerminalResponse{}
-	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[7]
+	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -534,7 +693,7 @@ func (x *KillTerminalResponse) String() string {
 func (*KillTerminalResponse) ProtoMessage() {}
 
 func (x *KillTerminalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[7]
+	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -547,7 +706,7 @@ func (x *KillTerminalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KillTerminalResponse.ProtoReflect.Descriptor instead.
 func (*KillTerminalResponse) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_terminal_proto_rawDescGZIP(), []int{7}
+	return file_molchuan_node_v1_terminal_proto_rawDescGZIP(), []int{10}
 }
 
 type UpdateTerminalRequest struct {
@@ -560,7 +719,7 @@ type UpdateTerminalRequest struct {
 
 func (x *UpdateTerminalRequest) Reset() {
 	*x = UpdateTerminalRequest{}
-	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[8]
+	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -572,7 +731,7 @@ func (x *UpdateTerminalRequest) String() string {
 func (*UpdateTerminalRequest) ProtoMessage() {}
 
 func (x *UpdateTerminalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[8]
+	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -585,7 +744,7 @@ func (x *UpdateTerminalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateTerminalRequest.ProtoReflect.Descriptor instead.
 func (*UpdateTerminalRequest) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_terminal_proto_rawDescGZIP(), []int{8}
+	return file_molchuan_node_v1_terminal_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *UpdateTerminalRequest) GetName() string {
@@ -611,7 +770,7 @@ type UpdateTerminalResponse struct {
 
 func (x *UpdateTerminalResponse) Reset() {
 	*x = UpdateTerminalResponse{}
-	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[9]
+	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -623,7 +782,7 @@ func (x *UpdateTerminalResponse) String() string {
 func (*UpdateTerminalResponse) ProtoMessage() {}
 
 func (x *UpdateTerminalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[9]
+	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -636,7 +795,7 @@ func (x *UpdateTerminalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateTerminalResponse.ProtoReflect.Descriptor instead.
 func (*UpdateTerminalResponse) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_terminal_proto_rawDescGZIP(), []int{9}
+	return file_molchuan_node_v1_terminal_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *UpdateTerminalResponse) GetTerminal() *Terminal {
@@ -660,7 +819,7 @@ type AttachTerminalRequest struct {
 
 func (x *AttachTerminalRequest) Reset() {
 	*x = AttachTerminalRequest{}
-	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[10]
+	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -672,7 +831,7 @@ func (x *AttachTerminalRequest) String() string {
 func (*AttachTerminalRequest) ProtoMessage() {}
 
 func (x *AttachTerminalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[10]
+	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -685,7 +844,7 @@ func (x *AttachTerminalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachTerminalRequest.ProtoReflect.Descriptor instead.
 func (*AttachTerminalRequest) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_terminal_proto_rawDescGZIP(), []int{10}
+	return file_molchuan_node_v1_terminal_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *AttachTerminalRequest) GetKind() isAttachTerminalRequest_Kind {
@@ -756,7 +915,7 @@ type AttachTerminalStart struct {
 
 func (x *AttachTerminalStart) Reset() {
 	*x = AttachTerminalStart{}
-	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[11]
+	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -768,7 +927,7 @@ func (x *AttachTerminalStart) String() string {
 func (*AttachTerminalStart) ProtoMessage() {}
 
 func (x *AttachTerminalStart) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[11]
+	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -781,7 +940,7 @@ func (x *AttachTerminalStart) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachTerminalStart.ProtoReflect.Descriptor instead.
 func (*AttachTerminalStart) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_terminal_proto_rawDescGZIP(), []int{11}
+	return file_molchuan_node_v1_terminal_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *AttachTerminalStart) GetName() string {
@@ -812,7 +971,7 @@ type AttachTerminalResponse struct {
 
 func (x *AttachTerminalResponse) Reset() {
 	*x = AttachTerminalResponse{}
-	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[12]
+	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -824,7 +983,7 @@ func (x *AttachTerminalResponse) String() string {
 func (*AttachTerminalResponse) ProtoMessage() {}
 
 func (x *AttachTerminalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[12]
+	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -837,7 +996,7 @@ func (x *AttachTerminalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachTerminalResponse.ProtoReflect.Descriptor instead.
 func (*AttachTerminalResponse) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_terminal_proto_rawDescGZIP(), []int{12}
+	return file_molchuan_node_v1_terminal_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *AttachTerminalResponse) GetKind() isAttachTerminalResponse_Kind {
@@ -908,7 +1067,7 @@ type TerminalExited struct {
 
 func (x *TerminalExited) Reset() {
 	*x = TerminalExited{}
-	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[13]
+	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -920,7 +1079,7 @@ func (x *TerminalExited) String() string {
 func (*TerminalExited) ProtoMessage() {}
 
 func (x *TerminalExited) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[13]
+	mi := &file_molchuan_node_v1_terminal_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -933,7 +1092,7 @@ func (x *TerminalExited) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalExited.ProtoReflect.Descriptor instead.
 func (*TerminalExited) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_terminal_proto_rawDescGZIP(), []int{13}
+	return file_molchuan_node_v1_terminal_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *TerminalExited) GetExitCode() int32 {
@@ -947,7 +1106,7 @@ var File_molchuan_node_v1_terminal_proto protoreflect.FileDescriptor
 
 const file_molchuan_node_v1_terminal_proto_rawDesc = "" +
 	"\n" +
-	"\x1fmolchuan/node/v1/terminal.proto\x12\x10molchuan.node.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x8e\x03\n" +
+	"\x1fmolchuan/node/v1/terminal.proto\x12\x10molchuan.node.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xa4\x03\n" +
 	"\bTerminal\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
 	"\tworkspace\x18\x02 \x01(\tR\tworkspace\x12\x14\n" +
@@ -964,19 +1123,29 @@ const file_molchuan_node_v1_terminal_proto_rawDesc = "" +
 	"\tattention\x18\n" +
 	" \x01(\bR\tattention\x12)\n" +
 	"\x10attention_reason\x18\v \x01(\tR\x0fattentionReason\x12\x12\n" +
-	"\x04busy\x18\f \x01(\bR\x04busy\"6\n" +
+	"\x04busy\x18\f \x01(\bR\x04busy\x12\x14\n" +
+	"\x05shell\x18\r \x01(\tR\x05shell\"L\n" +
+	"\x05Shell\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1d\n" +
+	"\n" +
+	"is_default\x18\x03 \x01(\bR\tisDefault\"\x13\n" +
+	"\x11ListShellsRequest\"E\n" +
+	"\x12ListShellsResponse\x12/\n" +
+	"\x06shells\x18\x01 \x03(\v2\x17.molchuan.node.v1.ShellR\x06shells\"6\n" +
 	"\fTerminalSize\x12\x12\n" +
 	"\x04cols\x18\x01 \x01(\rR\x04cols\x12\x12\n" +
 	"\x04rows\x18\x02 \x01(\rR\x04rows\"\x16\n" +
 	"\x14ListTerminalsRequest\"Q\n" +
 	"\x15ListTerminalsResponse\x128\n" +
-	"\tterminals\x18\x01 \x03(\v2\x1a.molchuan.node.v1.TerminalR\tterminals\"\xb1\x01\n" +
+	"\tterminals\x18\x01 \x03(\v2\x1a.molchuan.node.v1.TerminalR\tterminals\"\xc7\x01\n" +
 	"\x15CreateTerminalRequest\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x122\n" +
 	"\x04size\x18\x02 \x01(\v2\x1e.molchuan.node.v1.TerminalSizeR\x04size\x12\x14\n" +
 	"\x05agent\x18\x03 \x01(\tR\x05agent\x12\x16\n" +
 	"\x06script\x18\x04 \x01(\tR\x06script\x12\x18\n" +
-	"\acommand\x18\x05 \x01(\tR\acommand\"P\n" +
+	"\acommand\x18\x05 \x01(\tR\acommand\x12\x14\n" +
+	"\x05shell\x18\x06 \x01(\tR\x05shell\"P\n" +
 	"\x16CreateTerminalResponse\x126\n" +
 	"\bterminal\x18\x01 \x01(\v2\x1a.molchuan.node.v1.TerminalR\bterminal\")\n" +
 	"\x13KillTerminalRequest\x12\x12\n" +
@@ -1005,8 +1174,10 @@ const file_molchuan_node_v1_terminal_proto_rawDesc = "" +
 	"\rTerminalState\x12\x1e\n" +
 	"\x1aTERMINAL_STATE_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16TERMINAL_STATE_RUNNING\x10\x01\x12\x19\n" +
-	"\x15TERMINAL_STATE_EXITED\x10\x022\x85\x04\n" +
-	"\x0fTerminalService\x12`\n" +
+	"\x15TERMINAL_STATE_EXITED\x10\x022\xde\x04\n" +
+	"\x0fTerminalService\x12W\n" +
+	"\n" +
+	"ListShells\x12#.molchuan.node.v1.ListShellsRequest\x1a$.molchuan.node.v1.ListShellsResponse\x12`\n" +
 	"\rListTerminals\x12&.molchuan.node.v1.ListTerminalsRequest\x1a'.molchuan.node.v1.ListTerminalsResponse\x12c\n" +
 	"\x0eCreateTerminal\x12'.molchuan.node.v1.CreateTerminalRequest\x1a(.molchuan.node.v1.CreateTerminalResponse\x12]\n" +
 	"\fKillTerminal\x12%.molchuan.node.v1.KillTerminalRequest\x1a&.molchuan.node.v1.KillTerminalResponse\x12g\n" +
@@ -1027,51 +1198,57 @@ func file_molchuan_node_v1_terminal_proto_rawDescGZIP() []byte {
 }
 
 var file_molchuan_node_v1_terminal_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_molchuan_node_v1_terminal_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_molchuan_node_v1_terminal_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
 var file_molchuan_node_v1_terminal_proto_goTypes = []any{
 	(TerminalState)(0),             // 0: molchuan.node.v1.TerminalState
 	(*Terminal)(nil),               // 1: molchuan.node.v1.Terminal
-	(*TerminalSize)(nil),           // 2: molchuan.node.v1.TerminalSize
-	(*ListTerminalsRequest)(nil),   // 3: molchuan.node.v1.ListTerminalsRequest
-	(*ListTerminalsResponse)(nil),  // 4: molchuan.node.v1.ListTerminalsResponse
-	(*CreateTerminalRequest)(nil),  // 5: molchuan.node.v1.CreateTerminalRequest
-	(*CreateTerminalResponse)(nil), // 6: molchuan.node.v1.CreateTerminalResponse
-	(*KillTerminalRequest)(nil),    // 7: molchuan.node.v1.KillTerminalRequest
-	(*KillTerminalResponse)(nil),   // 8: molchuan.node.v1.KillTerminalResponse
-	(*UpdateTerminalRequest)(nil),  // 9: molchuan.node.v1.UpdateTerminalRequest
-	(*UpdateTerminalResponse)(nil), // 10: molchuan.node.v1.UpdateTerminalResponse
-	(*AttachTerminalRequest)(nil),  // 11: molchuan.node.v1.AttachTerminalRequest
-	(*AttachTerminalStart)(nil),    // 12: molchuan.node.v1.AttachTerminalStart
-	(*AttachTerminalResponse)(nil), // 13: molchuan.node.v1.AttachTerminalResponse
-	(*TerminalExited)(nil),         // 14: molchuan.node.v1.TerminalExited
-	(*timestamppb.Timestamp)(nil),  // 15: google.protobuf.Timestamp
+	(*Shell)(nil),                  // 2: molchuan.node.v1.Shell
+	(*ListShellsRequest)(nil),      // 3: molchuan.node.v1.ListShellsRequest
+	(*ListShellsResponse)(nil),     // 4: molchuan.node.v1.ListShellsResponse
+	(*TerminalSize)(nil),           // 5: molchuan.node.v1.TerminalSize
+	(*ListTerminalsRequest)(nil),   // 6: molchuan.node.v1.ListTerminalsRequest
+	(*ListTerminalsResponse)(nil),  // 7: molchuan.node.v1.ListTerminalsResponse
+	(*CreateTerminalRequest)(nil),  // 8: molchuan.node.v1.CreateTerminalRequest
+	(*CreateTerminalResponse)(nil), // 9: molchuan.node.v1.CreateTerminalResponse
+	(*KillTerminalRequest)(nil),    // 10: molchuan.node.v1.KillTerminalRequest
+	(*KillTerminalResponse)(nil),   // 11: molchuan.node.v1.KillTerminalResponse
+	(*UpdateTerminalRequest)(nil),  // 12: molchuan.node.v1.UpdateTerminalRequest
+	(*UpdateTerminalResponse)(nil), // 13: molchuan.node.v1.UpdateTerminalResponse
+	(*AttachTerminalRequest)(nil),  // 14: molchuan.node.v1.AttachTerminalRequest
+	(*AttachTerminalStart)(nil),    // 15: molchuan.node.v1.AttachTerminalStart
+	(*AttachTerminalResponse)(nil), // 16: molchuan.node.v1.AttachTerminalResponse
+	(*TerminalExited)(nil),         // 17: molchuan.node.v1.TerminalExited
+	(*timestamppb.Timestamp)(nil),  // 18: google.protobuf.Timestamp
 }
 var file_molchuan_node_v1_terminal_proto_depIdxs = []int32{
 	0,  // 0: molchuan.node.v1.Terminal.state:type_name -> molchuan.node.v1.TerminalState
-	15, // 1: molchuan.node.v1.Terminal.create_time:type_name -> google.protobuf.Timestamp
-	1,  // 2: molchuan.node.v1.ListTerminalsResponse.terminals:type_name -> molchuan.node.v1.Terminal
-	2,  // 3: molchuan.node.v1.CreateTerminalRequest.size:type_name -> molchuan.node.v1.TerminalSize
-	1,  // 4: molchuan.node.v1.CreateTerminalResponse.terminal:type_name -> molchuan.node.v1.Terminal
-	1,  // 5: molchuan.node.v1.UpdateTerminalResponse.terminal:type_name -> molchuan.node.v1.Terminal
-	12, // 6: molchuan.node.v1.AttachTerminalRequest.start:type_name -> molchuan.node.v1.AttachTerminalStart
-	2,  // 7: molchuan.node.v1.AttachTerminalRequest.resize:type_name -> molchuan.node.v1.TerminalSize
-	2,  // 8: molchuan.node.v1.AttachTerminalStart.size:type_name -> molchuan.node.v1.TerminalSize
-	14, // 9: molchuan.node.v1.AttachTerminalResponse.exited:type_name -> molchuan.node.v1.TerminalExited
-	3,  // 10: molchuan.node.v1.TerminalService.ListTerminals:input_type -> molchuan.node.v1.ListTerminalsRequest
-	5,  // 11: molchuan.node.v1.TerminalService.CreateTerminal:input_type -> molchuan.node.v1.CreateTerminalRequest
-	7,  // 12: molchuan.node.v1.TerminalService.KillTerminal:input_type -> molchuan.node.v1.KillTerminalRequest
-	11, // 13: molchuan.node.v1.TerminalService.AttachTerminal:input_type -> molchuan.node.v1.AttachTerminalRequest
-	9,  // 14: molchuan.node.v1.TerminalService.UpdateTerminal:input_type -> molchuan.node.v1.UpdateTerminalRequest
-	4,  // 15: molchuan.node.v1.TerminalService.ListTerminals:output_type -> molchuan.node.v1.ListTerminalsResponse
-	6,  // 16: molchuan.node.v1.TerminalService.CreateTerminal:output_type -> molchuan.node.v1.CreateTerminalResponse
-	8,  // 17: molchuan.node.v1.TerminalService.KillTerminal:output_type -> molchuan.node.v1.KillTerminalResponse
-	13, // 18: molchuan.node.v1.TerminalService.AttachTerminal:output_type -> molchuan.node.v1.AttachTerminalResponse
-	10, // 19: molchuan.node.v1.TerminalService.UpdateTerminal:output_type -> molchuan.node.v1.UpdateTerminalResponse
-	15, // [15:20] is the sub-list for method output_type
-	10, // [10:15] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	18, // 1: molchuan.node.v1.Terminal.create_time:type_name -> google.protobuf.Timestamp
+	2,  // 2: molchuan.node.v1.ListShellsResponse.shells:type_name -> molchuan.node.v1.Shell
+	1,  // 3: molchuan.node.v1.ListTerminalsResponse.terminals:type_name -> molchuan.node.v1.Terminal
+	5,  // 4: molchuan.node.v1.CreateTerminalRequest.size:type_name -> molchuan.node.v1.TerminalSize
+	1,  // 5: molchuan.node.v1.CreateTerminalResponse.terminal:type_name -> molchuan.node.v1.Terminal
+	1,  // 6: molchuan.node.v1.UpdateTerminalResponse.terminal:type_name -> molchuan.node.v1.Terminal
+	15, // 7: molchuan.node.v1.AttachTerminalRequest.start:type_name -> molchuan.node.v1.AttachTerminalStart
+	5,  // 8: molchuan.node.v1.AttachTerminalRequest.resize:type_name -> molchuan.node.v1.TerminalSize
+	5,  // 9: molchuan.node.v1.AttachTerminalStart.size:type_name -> molchuan.node.v1.TerminalSize
+	17, // 10: molchuan.node.v1.AttachTerminalResponse.exited:type_name -> molchuan.node.v1.TerminalExited
+	3,  // 11: molchuan.node.v1.TerminalService.ListShells:input_type -> molchuan.node.v1.ListShellsRequest
+	6,  // 12: molchuan.node.v1.TerminalService.ListTerminals:input_type -> molchuan.node.v1.ListTerminalsRequest
+	8,  // 13: molchuan.node.v1.TerminalService.CreateTerminal:input_type -> molchuan.node.v1.CreateTerminalRequest
+	10, // 14: molchuan.node.v1.TerminalService.KillTerminal:input_type -> molchuan.node.v1.KillTerminalRequest
+	14, // 15: molchuan.node.v1.TerminalService.AttachTerminal:input_type -> molchuan.node.v1.AttachTerminalRequest
+	12, // 16: molchuan.node.v1.TerminalService.UpdateTerminal:input_type -> molchuan.node.v1.UpdateTerminalRequest
+	4,  // 17: molchuan.node.v1.TerminalService.ListShells:output_type -> molchuan.node.v1.ListShellsResponse
+	7,  // 18: molchuan.node.v1.TerminalService.ListTerminals:output_type -> molchuan.node.v1.ListTerminalsResponse
+	9,  // 19: molchuan.node.v1.TerminalService.CreateTerminal:output_type -> molchuan.node.v1.CreateTerminalResponse
+	11, // 20: molchuan.node.v1.TerminalService.KillTerminal:output_type -> molchuan.node.v1.KillTerminalResponse
+	16, // 21: molchuan.node.v1.TerminalService.AttachTerminal:output_type -> molchuan.node.v1.AttachTerminalResponse
+	13, // 22: molchuan.node.v1.TerminalService.UpdateTerminal:output_type -> molchuan.node.v1.UpdateTerminalResponse
+	17, // [17:23] is the sub-list for method output_type
+	11, // [11:17] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_molchuan_node_v1_terminal_proto_init() }
@@ -1079,12 +1256,12 @@ func file_molchuan_node_v1_terminal_proto_init() {
 	if File_molchuan_node_v1_terminal_proto != nil {
 		return
 	}
-	file_molchuan_node_v1_terminal_proto_msgTypes[10].OneofWrappers = []any{
+	file_molchuan_node_v1_terminal_proto_msgTypes[13].OneofWrappers = []any{
 		(*AttachTerminalRequest_Start)(nil),
 		(*AttachTerminalRequest_Input)(nil),
 		(*AttachTerminalRequest_Resize)(nil),
 	}
-	file_molchuan_node_v1_terminal_proto_msgTypes[12].OneofWrappers = []any{
+	file_molchuan_node_v1_terminal_proto_msgTypes[15].OneofWrappers = []any{
 		(*AttachTerminalResponse_Snapshot)(nil),
 		(*AttachTerminalResponse_Output)(nil),
 		(*AttachTerminalResponse_Exited)(nil),
@@ -1095,7 +1272,7 @@ func file_molchuan_node_v1_terminal_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_molchuan_node_v1_terminal_proto_rawDesc), len(file_molchuan_node_v1_terminal_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   14,
+			NumMessages:   17,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

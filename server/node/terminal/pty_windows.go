@@ -3,7 +3,6 @@
 package terminal
 
 import (
-	"cmp"
 	"os"
 	"os/exec"
 	"sync"
@@ -14,17 +13,6 @@ import (
 
 	"github.com/1molchuan/1molchuan-code/server/internal/sysproc"
 )
-
-// loginShell is PowerShell 7 when installed, else Windows PowerShell, else
-// cmd.exe.
-func loginShell() []string {
-	for _, name := range []string{"pwsh.exe", "powershell.exe"} {
-		if path, err := exec.LookPath(name); err == nil {
-			return []string{path, "-NoLogo"}
-		}
-	}
-	return []string{cmp.Or(os.Getenv("ComSpec"), `C:\Windows\System32\cmd.exe`)}
-}
 
 // conPTY is a program on a ConPTY pseudo console, in a job with what it
 // starts.

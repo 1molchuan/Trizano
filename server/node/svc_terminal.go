@@ -15,6 +15,10 @@ import (
 
 type terminalService struct{ n *Node }
 
+func (s terminalService) ListShells(ctx context.Context, _ *nodev1.ListShellsRequest) (*nodev1.ListShellsResponse, error) {
+	return &nodev1.ListShellsResponse{Shells: s.n.terminals.ListShells()}, nil
+}
+
 func (s terminalService) ListTerminals(ctx context.Context, _ *nodev1.ListTerminalsRequest) (*nodev1.ListTerminalsResponse, error) {
 	return &nodev1.ListTerminalsResponse{Terminals: s.n.terminals.List()}, nil
 }
@@ -24,7 +28,7 @@ func (s terminalService) CreateTerminal(ctx context.Context, req *nodev1.CreateT
 	if err != nil {
 		return nil, err
 	}
-	spec := terminal.Spec{Workspace: req.Workspace, Dir: dir, Size: req.Size, Command: req.Command}
+	spec := terminal.Spec{Workspace: req.Workspace, Dir: dir, Size: req.Size, Command: req.Command, Shell: req.Shell}
 	if req.Agent != "" {
 		if spec.Agent, spec.Argv, err = s.n.sessions.Interactive(req.Agent); err != nil {
 			return nil, err

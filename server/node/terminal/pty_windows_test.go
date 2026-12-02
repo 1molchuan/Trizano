@@ -3,7 +3,6 @@ package terminal
 import (
 	"bytes"
 	"os/exec"
-	"strings"
 	"testing"
 	"time"
 )
@@ -153,14 +152,18 @@ func TestWindowsScriptTerminal(t *testing.T) {
 	var evs events
 	m := NewManager(evs.publish)
 	t.Cleanup(m.Close)
-	if shell := loginShell(); !strings.Contains(strings.ToLower(shell[0]), "pwsh") && !strings.Contains(strings.ToLower(shell[0]), "powershell") {
-		t.Skipf("no PowerShell: %v", shell)
+	sh, err := resolveShell(probeShells(), "")
+	if err != nil || (sh.ID != "pwsh" && sh.ID != "powershell") {
+		t.Skipf("no PowerShell: %+v (%v)", sh, err)
 	}
 	created, err := m.Create(Spec{Workspace: "workspaces/w", Dir: t.TempDir(), Command: "[string]::Concat('molchuan-', 6*7)"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if created.Title != "pwsh" && created.Title != "powershell" {
+	if created.Shell != "pwsh" && created.Shell != "powershell" {
+		t.Errorf("shell %q", created.Shell)
+	}
+	if created.Title != "PowerShell" && created.Title != "Windows PowerShell" {
 		t.Errorf("title %q", created.Title)
 	}
 	term, err := m.Get(created.Name)

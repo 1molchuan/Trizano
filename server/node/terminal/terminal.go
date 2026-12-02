@@ -126,6 +126,7 @@ func (m *Manager) reattachTmux(rec store.StoredTerminal) error {
 		workspace:    rec.Workspace,
 		agent:        rec.Agent,
 		script:       rec.Script,
+		shell:        rec.Shell,
 		tmuxSession:  rec.TmuxSession,
 		tmuxExitFile: m.tmuxExitFile(rec.ID),
 		resizeTmux:   m.resizeTmuxWindow,
@@ -164,6 +165,7 @@ type Terminal struct {
 	workspace    string
 	agent        string
 	script       string
+	shell        string
 	tmuxSession  string // non-empty when backed by a persistent tmux session
 	tmuxExitFile string
 	resizeTmux   func(session string, ws size)
@@ -201,17 +203,35 @@ type Spec struct {
 	Script *nodev1.ProjectScript
 	// Command, when set, is typed into the login shell once it prompts.
 	Command string
+	// Shell, when set, names a shell id from ListShells. Empty uses the default.
+	Shell string
 }
 
-// Create starts the user's login shell in spec.Dir, or the agent's CLI, and
-// types the script or command into the shell. When tmux persistence is enabled,
+// Create starts the requested (or default) shell in spec.Dir, or the agent's CLI,
+// and types the script or command into the shell. When tmux persistence is enabled,
 // the session runs inside a detached tmux session that survives node restarts.
 func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
-	argv := loginShell()
-	title := strings.TrimSuffix(filepath.Base(argv[0]), ".exe")
+	if spec.Agent != nil && spec.Shell != "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "智能体终端不能指定 shell")
+	}
+	var (
+		argv     []string
+		title    string
+		shellID  string
+		extraEnv []string
+	)
 	if spec.Agent != nil {
 		title = spec.Agent.Title
 		argv = spec.Argv
+	} else {
+		sh, err := resolveShell(probeShells(), spec.Shell)
+		if err != nil {
+			return nil, err
+		}
+		argv = sh.Argv
+		title = sh.Title
+		shellID = sh.ID
+		extraEnv = sh.Env
 	}
 	if spec.Script != nil {
 		title = spec.Script.Name
@@ -219,7 +239,7 @@ func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
 
 	id := ids.New()
 	ws := winsize(spec.Size)
-	env := terminalEnv(os.Environ(), runtime.GOOS)
+	env := terminalEnv(append(os.Environ(), extraEnv...), runtime.GOOS)
 	var (
 		proc         ptyProcess
 		err          error
@@ -293,6 +313,7 @@ func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
 		workspace:    spec.Workspace,
 		agent:        spec.Agent.GetId(),
 		script:       spec.Script.GetId(),
+		shell:        shellID,
 		tmuxSession:  tmuxSession,
 		tmuxExitFile: tmuxExitFile,
 		resizeTmux:   m.resizeTmuxWindow,
@@ -314,6 +335,7 @@ func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
 			Title:       title,
 			Agent:       t.agent,
 			Script:      t.script,
+			Shell:       t.shell,
 			TmuxSession: tmuxSession,
 			CreateTime:  now.UnixNano(),
 		}); perr != nil {
@@ -380,6 +402,7 @@ func (m *Manager) Rename(name, title string) (*nodev1.Terminal, error) {
 			Title:       title,
 			Agent:       t.agent,
 			Script:      t.script,
+			Shell:       t.shell,
 			TmuxSession: tmux,
 			CreateTime:  t.created.UnixNano(),
 		})
@@ -551,6 +574,7 @@ func (t *Terminal) proto() *nodev1.Terminal {
 		ExitCode:        t.exitCode,
 		CreateTime:      timestamppb.New(t.created),
 		Script:          t.script,
+		Shell:           t.shell,
 		Persistent:      t.tmuxSession != "",
 		Attention:       t.attention,
 		AttentionReason: t.attentionReason,

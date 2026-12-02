@@ -92,6 +92,8 @@ CREATE TABLE attachments (
 CREATE INDEX attachments_by_session ON attachments (session_id);
 `, `
 CREATE INDEX usage_by_session ON usage_records (session_id);
+`, `
+ALTER TABLE terminals ADD COLUMN shell TEXT NOT NULL DEFAULT '';
 `}
 
 type Store struct {
@@ -381,12 +383,13 @@ type StoredTerminal struct {
 	Title       string
 	Agent       string
 	Script      string
+	Shell       string
 	TmuxSession string
 	CreateTime  int64 // unix nanos
 }
 
 func (s *Store) Terminals() ([]StoredTerminal, error) {
-	rows, err := s.db.Query(`SELECT id, workspace, dir, title, agent, script, tmux_session, create_time FROM terminals ORDER BY create_time`)
+	rows, err := s.db.Query(`SELECT id, workspace, dir, title, agent, script, shell, tmux_session, create_time FROM terminals ORDER BY create_time`)
 	if err != nil {
 		return nil, err
 	}
@@ -394,7 +397,7 @@ func (s *Store) Terminals() ([]StoredTerminal, error) {
 	var out []StoredTerminal
 	for rows.Next() {
 		var t StoredTerminal
-		if err := rows.Scan(&t.ID, &t.Workspace, &t.Dir, &t.Title, &t.Agent, &t.Script, &t.TmuxSession, &t.CreateTime); err != nil {
+		if err := rows.Scan(&t.ID, &t.Workspace, &t.Dir, &t.Title, &t.Agent, &t.Script, &t.Shell, &t.TmuxSession, &t.CreateTime); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
@@ -403,10 +406,10 @@ func (s *Store) Terminals() ([]StoredTerminal, error) {
 }
 
 func (s *Store) PutTerminal(t StoredTerminal) error {
-	_, err := s.db.Exec(`INSERT INTO terminals (id, workspace, dir, title, agent, script, tmux_session, create_time)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (id) DO UPDATE SET title = excluded.title, tmux_session = excluded.tmux_session`,
-		t.ID, t.Workspace, t.Dir, t.Title, t.Agent, t.Script, t.TmuxSession, t.CreateTime)
+	_, err := s.db.Exec(`INSERT INTO terminals (id, workspace, dir, title, agent, script, shell, tmux_session, create_time)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET title = excluded.title, shell = excluded.shell, tmux_session = excluded.tmux_session`,
+		t.ID, t.Workspace, t.Dir, t.Title, t.Agent, t.Script, t.Shell, t.TmuxSession, t.CreateTime)
 	return err
 }
 

@@ -1,5 +1,7 @@
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import {
+  CheckIcon,
+  ChevronDownIcon,
   EllipsisIcon,
   EraserIcon,
   PencilIcon,
@@ -13,7 +15,7 @@ import {
 } from "lucide-react";
 import { use, useEffect, useMemo, useState } from "react";
 
-import { TerminalState, type Terminal } from "@molchuan/proto/node/v1/terminal";
+import { TerminalState, type Shell, type Terminal } from "@molchuan/proto/node/v1/terminal";
 
 import { PaneEmpty } from "~/components/panes/PaneEmpty";
 import { FindBar } from "~/components/panes/terminal/FindBar";
@@ -46,16 +48,29 @@ import { getSetting, setSetting, useSetting } from "~/lib/settings";
 import { isComposing } from "~/lib/utils";
 import { isExternalPath, slashPath } from "~/lib/paths";
 import { nodeApi } from "~/rpc/client";
-import { panes, usePaneViewOf, usePendingTerminalCommand, useTerminal, wsKey } from "~/state/panes";
+import { panes, usePaneViewOf, usePendingTerminalCommand, useTerminal, useTerminalShell, wsKey } from "~/state/panes";
 import { useAppStore } from "~/state/store";
 import { attempt } from "~/state/toast";
 
-/** The titles the node gives a new shell; anything else is a script's or a person's name for it. */
-const SHELLS = new Set(["bash", "zsh", "sh", "fish", "dash", "ksh", "tcsh", "nu", "pwsh"]);
+/** Fallback shell titles for legacy terminals persisted before Terminal.shell existed. */
+const LEGACY_SHELLS = new Set(["bash", "zsh", "sh", "fish", "dash", "ksh", "tcsh", "nu", "pwsh", "powershell", "cmd"]);
 const FONT_SIZES = [12, 13, 14, 16];
 const NONE: Record<string, Terminal> = {};
 
-const labelOf = (t: Terminal, i: number) => (t.script || !SHELLS.has(t.title) ? t.title : `终端 ${i + 1}`);
+function terminalLabel(t: Terminal, i: number, shells: Shell[]): string {
+  if (t.script) return t.title;
+  const defaultShell = shells.find((s) => s.isDefault);
+  const matchedShell = t.shell ? shells.find((s) => s.id === t.shell) : undefined;
+  // When a node offers multiple shells, keep non-default shell titles (e.g. "Git Bash", "Ubuntu (WSL)") visible on the tab.
+  if (matchedShell) {
+    if (t.title !== matchedShell.title) return t.title;
+    if (shells.length > 1 && defaultShell && matchedShell.id !== defaultShell.id) return t.title;
+    return `终端 ${i + 1}`;
+  }
+  if (t.shell !== "" && t.title === t.shell) return `终端 ${i + 1}`;
+  if (t.shell === "" && LEGACY_SHELLS.has(t.title)) return `终端 ${i + 1}`;
+  return t.title;
+}
 const idOf = (name: string) => name.slice("terminals/".length);
 
 /** Workspaces whose first terminal is being made, so a pane mounted twice makes one. */
@@ -91,22 +106,51 @@ export function TerminalsPane({ scope, nodeId, session, workspace }: PaneProps) 
   const asked = usePaneViewOf(scope).asked === "terminal";
   const [picked, setPicked] = useState(false);
   const fontSize = useSetting("terminalFontSize");
+  const savedShell = useTerminalShell(nodeId);
+  const [shells, setShells] = useState<Shell[]>([]);
+  const [shellsLoaded, setShellsLoaded] = useState(false);
   // A phone has no windows to pop a terminal out to.
   const sheet = use(PanePlacementContext).mode === "sheet";
   const rpc = nodeApi(nodeId).terminals;
+
+  useEffect(() => {
+    let alive = true;
+    setShells([]);
+    setShellsLoaded(false);
+    void attempt("无法获取 Shell 列表", () => rpc.listShells({}))
+      .then((res) => {
+        if (alive && res) setShells(res.shells);
+      })
+      .finally(() => {
+        if (alive) setShellsLoaded(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [nodeId, rpc]);
+
+  const preferredShell = useMemo(() => {
+    if (!savedShell) return "";
+    if (!shellsLoaded) return savedShell;
+    return shells.some((s) => s.id === savedShell) ? savedShell : "";
+  }, [savedShell, shells, shellsLoaded]);
+  const activeShellId = preferredShell || shells.find((s) => s.isDefault)?.id || "";
+  const labelOf = (t: Terminal, i: number) => terminalLabel(t, i, shells);
 
   const show = (name: string) => {
     panes.setTerminal(key, name);
     setPicked(true);
   };
 
-  const create = async (from?: Terminal, command?: string) => {
+  const create = async (from?: Terminal, command?: string, shellOverride?: string) => {
+    const shell = shellOverride ?? (from ? from.shell : preferredShell);
     const res = await attempt("无法新建终端", () =>
       rpc.createTerminal({
         workspace: workspace.name,
         size: api?.size(),
         script: from?.script ?? "",
         command: command ?? "",
+        shell,
       }),
     );
     if (!res) return;
@@ -115,17 +159,22 @@ export function TerminalsPane({ scope, nodeId, session, workspace }: PaneProps) 
     return made;
   };
 
+  const pickShell = (shellId: string) => {
+    panes.setTerminalShell(nodeId, shellId);
+    void create(undefined, undefined, shellId);
+  };
+
   // Opening the pane on a workspace without terminals starts one; switching workspaces counts as opening.
   const pendingCmd = usePendingTerminalCommand(key);
   useEffect(() => {
-    if (terminals.length > 0 || autoCreating.has(key) || pendingCmd) return;
+    if (!shellsLoaded || terminals.length > 0 || autoCreating.has(key) || pendingCmd) return;
     autoCreating.add(key);
     setStarting(true);
     void create().finally(() => {
       autoCreating.delete(key);
       setStarting(false);
     });
-  }, [key]);
+  }, [key, shellsLoaded]);
 
   // Runs a command sent from Markdown code block "在终端运行".
   useEffect(() => {
@@ -158,7 +207,8 @@ export function TerminalsPane({ scope, nodeId, session, workspace }: PaneProps) 
     const made = await create(t);
     if (!made) return;
     setPlaceOf((p) => ({ ...p, [made.name]: p[t.name] ?? timestampMs(t.createTime!) }));
-    if (!t.script && !SHELLS.has(t.title)) await attempt("无法重命名终端", () => rpc.updateTerminal({ name: made.name, title: t.title }));
+    const isDefaultTitle = t.title === made.title || (t.shell === "" && LEGACY_SHELLS.has(t.title));
+    if (!t.script && !isDefaultTitle) await attempt("无法重命名终端", () => rpc.updateTerminal({ name: made.name, title: t.title }));
   };
 
   const rename = async (title: string) => {
@@ -195,7 +245,29 @@ export function TerminalsPane({ scope, nodeId, session, workspace }: PaneProps) 
 
   const actions = (
     <>
-      <PaneButton icon={PlusIcon} label={`新终端 · ${keysLabel("ctrl+shift+`")}`} onClick={() => void create()} />
+      <div className="flex items-center">
+        <PaneButton icon={PlusIcon} label={`新终端 · ${keysLabel("ctrl+shift+`")}`} onClick={() => void create()} />
+        {shells.length > 1 && (
+          <Menu>
+            <MenuTrigger
+              aria-label="选择终端 Shell"
+              title="选择 Shell 新建终端"
+              className="flex h-7 w-4 cursor-pointer items-center justify-center rounded-md text-subtle outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent [&_svg]:size-3.5"
+            >
+              <ChevronDownIcon />
+            </MenuTrigger>
+            <MenuPopup align="end" className="w-52">
+              {shells.map((sh) => (
+                <MenuItem key={sh.id} onClick={() => pickShell(sh.id)}>
+                  <CheckIcon className={sh.id === activeShellId ? "opacity-100" : "opacity-0"} />
+                  <span className="min-w-0 flex-1 truncate">{sh.title}</span>
+                  {sh.isDefault && <span className="text-2xs text-muted-foreground">默认</span>}
+                </MenuItem>
+              ))}
+            </MenuPopup>
+          </Menu>
+        )}
+      </div>
       <Menu>
         <MenuTrigger
           aria-label="更多终端操作"
