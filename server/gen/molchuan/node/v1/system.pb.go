@@ -115,7 +115,15 @@ type NodeInfo struct {
 	// Login name of the user the node runs as.
 	User string `protobuf:"bytes,8,opt,name=user,proto3" json:"user,omitempty"`
 	// Latest sampled host health metrics, when available.
-	Health        *NodeHealth `protobuf:"bytes,9,opt,name=health,proto3" json:"health,omitempty"`
+	Health *NodeHealth `protobuf:"bytes,9,opt,name=health,proto3" json:"health,omitempty"`
+	// Kernel release string, e.g. "Linux 6.12.116+deb13-amd64".
+	Kernel string `protobuf:"bytes,10,opt,name=kernel,proto3" json:"kernel,omitempty"`
+	// OS distribution or product name, e.g. "Debian GNU/Linux 13" or "macOS 15.2".
+	OsName string `protobuf:"bytes,11,opt,name=os_name,json=osName,proto3" json:"os_name,omitempty"`
+	// CPU model brand string, e.g. "AMD EPYC 9B45 128-Core Processor".
+	CpuModel string `protobuf:"bytes,12,opt,name=cpu_model,json=cpuModel,proto3" json:"cpu_model,omitempty"`
+	// Logical CPU core count.
+	CpuCores      uint32 `protobuf:"varint,13,opt,name=cpu_cores,json=cpuCores,proto3" json:"cpu_cores,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -213,6 +221,34 @@ func (x *NodeInfo) GetHealth() *NodeHealth {
 	return nil
 }
 
+func (x *NodeInfo) GetKernel() string {
+	if x != nil {
+		return x.Kernel
+	}
+	return ""
+}
+
+func (x *NodeInfo) GetOsName() string {
+	if x != nil {
+		return x.OsName
+	}
+	return ""
+}
+
+func (x *NodeInfo) GetCpuModel() string {
+	if x != nil {
+		return x.CpuModel
+	}
+	return ""
+}
+
+func (x *NodeInfo) GetCpuCores() uint32 {
+	if x != nil {
+		return x.CpuCores
+	}
+	return 0
+}
+
 type NodeHealth struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	CpuPercent     float64                `protobuf:"fixed64,1,opt,name=cpu_percent,json=cpuPercent,proto3" json:"cpu_percent,omitempty"`
@@ -224,8 +260,22 @@ type NodeHealth struct {
 	Load_1M       float64                `protobuf:"fixed64,6,opt,name=load_1m,json=load1m,proto3" json:"load_1m,omitempty"`
 	UptimeSeconds uint64                 `protobuf:"varint,7,opt,name=uptime_seconds,json=uptimeSeconds,proto3" json:"uptime_seconds,omitempty"`
 	SampleTime    *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=sample_time,json=sampleTime,proto3" json:"sample_time,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// 0 on Windows, which keeps no load average.
+	Load_5M        float64 `protobuf:"fixed64,9,opt,name=load_5m,json=load5m,proto3" json:"load_5m,omitempty"`
+	Load_15M       float64 `protobuf:"fixed64,10,opt,name=load_15m,json=load15m,proto3" json:"load_15m,omitempty"`
+	SwapUsedBytes  uint64  `protobuf:"varint,11,opt,name=swap_used_bytes,json=swapUsedBytes,proto3" json:"swap_used_bytes,omitempty"`
+	SwapTotalBytes uint64  `protobuf:"varint,12,opt,name=swap_total_bytes,json=swapTotalBytes,proto3" json:"swap_total_bytes,omitempty"`
+	ProcessCount   uint32  `protobuf:"varint,13,opt,name=process_count,json=processCount,proto3" json:"process_count,omitempty"`
+	// Per-logical-core CPU utilization (0-100); empty when unavailable.
+	CpuCorePercents []float64 `protobuf:"fixed64,14,rep,packed,name=cpu_core_percents,json=cpuCorePercents,proto3" json:"cpu_core_percents,omitempty"`
+	// Aggregate network throughput across non-loopback interfaces.
+	NetRxBytesPerSec  float64 `protobuf:"fixed64,15,opt,name=net_rx_bytes_per_sec,json=netRxBytesPerSec,proto3" json:"net_rx_bytes_per_sec,omitempty"`
+	NetTxBytesPerSec  float64 `protobuf:"fixed64,16,opt,name=net_tx_bytes_per_sec,json=netTxBytesPerSec,proto3" json:"net_tx_bytes_per_sec,omitempty"`
+	MemAvailableBytes uint64  `protobuf:"varint,17,opt,name=mem_available_bytes,json=memAvailableBytes,proto3" json:"mem_available_bytes,omitempty"`
+	MemBuffersBytes   uint64  `protobuf:"varint,18,opt,name=mem_buffers_bytes,json=memBuffersBytes,proto3" json:"mem_buffers_bytes,omitempty"`
+	MemCachedBytes    uint64  `protobuf:"varint,19,opt,name=mem_cached_bytes,json=memCachedBytes,proto3" json:"mem_cached_bytes,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *NodeHealth) Reset() {
@@ -314,6 +364,348 @@ func (x *NodeHealth) GetSampleTime() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *NodeHealth) GetLoad_5M() float64 {
+	if x != nil {
+		return x.Load_5M
+	}
+	return 0
+}
+
+func (x *NodeHealth) GetLoad_15M() float64 {
+	if x != nil {
+		return x.Load_15M
+	}
+	return 0
+}
+
+func (x *NodeHealth) GetSwapUsedBytes() uint64 {
+	if x != nil {
+		return x.SwapUsedBytes
+	}
+	return 0
+}
+
+func (x *NodeHealth) GetSwapTotalBytes() uint64 {
+	if x != nil {
+		return x.SwapTotalBytes
+	}
+	return 0
+}
+
+func (x *NodeHealth) GetProcessCount() uint32 {
+	if x != nil {
+		return x.ProcessCount
+	}
+	return 0
+}
+
+func (x *NodeHealth) GetCpuCorePercents() []float64 {
+	if x != nil {
+		return x.CpuCorePercents
+	}
+	return nil
+}
+
+func (x *NodeHealth) GetNetRxBytesPerSec() float64 {
+	if x != nil {
+		return x.NetRxBytesPerSec
+	}
+	return 0
+}
+
+func (x *NodeHealth) GetNetTxBytesPerSec() float64 {
+	if x != nil {
+		return x.NetTxBytesPerSec
+	}
+	return 0
+}
+
+func (x *NodeHealth) GetMemAvailableBytes() uint64 {
+	if x != nil {
+		return x.MemAvailableBytes
+	}
+	return 0
+}
+
+func (x *NodeHealth) GetMemBuffersBytes() uint64 {
+	if x != nil {
+		return x.MemBuffersBytes
+	}
+	return 0
+}
+
+func (x *NodeHealth) GetMemCachedBytes() uint64 {
+	if x != nil {
+		return x.MemCachedBytes
+	}
+	return 0
+}
+
+type NetInterface struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	RxBytesPerSec float64                `protobuf:"fixed64,2,opt,name=rx_bytes_per_sec,json=rxBytesPerSec,proto3" json:"rx_bytes_per_sec,omitempty"`
+	TxBytesPerSec float64                `protobuf:"fixed64,3,opt,name=tx_bytes_per_sec,json=txBytesPerSec,proto3" json:"tx_bytes_per_sec,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NetInterface) Reset() {
+	*x = NetInterface{}
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NetInterface) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NetInterface) ProtoMessage() {}
+
+func (x *NetInterface) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NetInterface.ProtoReflect.Descriptor instead.
+func (*NetInterface) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *NetInterface) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *NetInterface) GetRxBytesPerSec() float64 {
+	if x != nil {
+		return x.RxBytesPerSec
+	}
+	return 0
+}
+
+func (x *NetInterface) GetTxBytesPerSec() float64 {
+	if x != nil {
+		return x.TxBytesPerSec
+	}
+	return 0
+}
+
+type DiskUsage struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Mount         string                 `protobuf:"bytes,1,opt,name=mount,proto3" json:"mount,omitempty"`
+	UsedBytes     uint64                 `protobuf:"varint,2,opt,name=used_bytes,json=usedBytes,proto3" json:"used_bytes,omitempty"`
+	AvailBytes    uint64                 `protobuf:"varint,3,opt,name=avail_bytes,json=availBytes,proto3" json:"avail_bytes,omitempty"`
+	TotalBytes    uint64                 `protobuf:"varint,4,opt,name=total_bytes,json=totalBytes,proto3" json:"total_bytes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiskUsage) Reset() {
+	*x = DiskUsage{}
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiskUsage) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiskUsage) ProtoMessage() {}
+
+func (x *DiskUsage) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiskUsage.ProtoReflect.Descriptor instead.
+func (*DiskUsage) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *DiskUsage) GetMount() string {
+	if x != nil {
+		return x.Mount
+	}
+	return ""
+}
+
+func (x *DiskUsage) GetUsedBytes() uint64 {
+	if x != nil {
+		return x.UsedBytes
+	}
+	return 0
+}
+
+func (x *DiskUsage) GetAvailBytes() uint64 {
+	if x != nil {
+		return x.AvailBytes
+	}
+	return 0
+}
+
+func (x *DiskUsage) GetTotalBytes() uint64 {
+	if x != nil {
+		return x.TotalBytes
+	}
+	return 0
+}
+
+type ProcessUsage struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Count uint32                 `protobuf:"varint,2,opt,name=count,proto3" json:"count,omitempty"`
+	// Aggregate CPU percent normalized to 0-100 across all logical cores.
+	CpuPercent    float64 `protobuf:"fixed64,3,opt,name=cpu_percent,json=cpuPercent,proto3" json:"cpu_percent,omitempty"`
+	RssBytes      uint64  `protobuf:"varint,4,opt,name=rss_bytes,json=rssBytes,proto3" json:"rss_bytes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProcessUsage) Reset() {
+	*x = ProcessUsage{}
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProcessUsage) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProcessUsage) ProtoMessage() {}
+
+func (x *ProcessUsage) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProcessUsage.ProtoReflect.Descriptor instead.
+func (*ProcessUsage) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ProcessUsage) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ProcessUsage) GetCount() uint32 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
+}
+
+func (x *ProcessUsage) GetCpuPercent() float64 {
+	if x != nil {
+		return x.CpuPercent
+	}
+	return 0
+}
+
+func (x *ProcessUsage) GetRssBytes() uint64 {
+	if x != nil {
+		return x.RssBytes
+	}
+	return 0
+}
+
+type NodeHealthDetail struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	NetInterfaces []*NetInterface        `protobuf:"bytes,1,rep,name=net_interfaces,json=netInterfaces,proto3" json:"net_interfaces,omitempty"`
+	Disks         []*DiskUsage           `protobuf:"bytes,2,rep,name=disks,proto3" json:"disks,omitempty"`
+	TopCpu        []*ProcessUsage        `protobuf:"bytes,3,rep,name=top_cpu,json=topCpu,proto3" json:"top_cpu,omitempty"`
+	TopMem        []*ProcessUsage        `protobuf:"bytes,4,rep,name=top_mem,json=topMem,proto3" json:"top_mem,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NodeHealthDetail) Reset() {
+	*x = NodeHealthDetail{}
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NodeHealthDetail) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NodeHealthDetail) ProtoMessage() {}
+
+func (x *NodeHealthDetail) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NodeHealthDetail.ProtoReflect.Descriptor instead.
+func (*NodeHealthDetail) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *NodeHealthDetail) GetNetInterfaces() []*NetInterface {
+	if x != nil {
+		return x.NetInterfaces
+	}
+	return nil
+}
+
+func (x *NodeHealthDetail) GetDisks() []*DiskUsage {
+	if x != nil {
+		return x.Disks
+	}
+	return nil
+}
+
+func (x *NodeHealthDetail) GetTopCpu() []*ProcessUsage {
+	if x != nil {
+		return x.TopCpu
+	}
+	return nil
+}
+
+func (x *NodeHealthDetail) GetTopMem() []*ProcessUsage {
+	if x != nil {
+		return x.TopMem
+	}
+	return nil
+}
+
 type GetHealthRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -322,7 +714,7 @@ type GetHealthRequest struct {
 
 func (x *GetHealthRequest) Reset() {
 	*x = GetHealthRequest{}
-	mi := &file_molchuan_node_v1_system_proto_msgTypes[4]
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -334,7 +726,7 @@ func (x *GetHealthRequest) String() string {
 func (*GetHealthRequest) ProtoMessage() {}
 
 func (x *GetHealthRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_system_proto_msgTypes[4]
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -347,7 +739,7 @@ func (x *GetHealthRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetHealthRequest.ProtoReflect.Descriptor instead.
 func (*GetHealthRequest) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{4}
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{8}
 }
 
 type GetHealthResponse struct {
@@ -359,7 +751,7 @@ type GetHealthResponse struct {
 
 func (x *GetHealthResponse) Reset() {
 	*x = GetHealthResponse{}
-	mi := &file_molchuan_node_v1_system_proto_msgTypes[5]
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -371,7 +763,7 @@ func (x *GetHealthResponse) String() string {
 func (*GetHealthResponse) ProtoMessage() {}
 
 func (x *GetHealthResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_system_proto_msgTypes[5]
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -384,12 +776,119 @@ func (x *GetHealthResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetHealthResponse.ProtoReflect.Descriptor instead.
 func (*GetHealthResponse) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{5}
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *GetHealthResponse) GetHealth() *NodeHealth {
 	if x != nil {
 		return x.Health
+	}
+	return nil
+}
+
+type WatchHealthRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Detail        bool                   `protobuf:"varint,1,opt,name=detail,proto3" json:"detail,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WatchHealthRequest) Reset() {
+	*x = WatchHealthRequest{}
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WatchHealthRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WatchHealthRequest) ProtoMessage() {}
+
+func (x *WatchHealthRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WatchHealthRequest.ProtoReflect.Descriptor instead.
+func (*WatchHealthRequest) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *WatchHealthRequest) GetDetail() bool {
+	if x != nil {
+		return x.Detail
+	}
+	return false
+}
+
+type WatchHealthResponse struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Health *NodeHealth            `protobuf:"bytes,1,opt,name=health,proto3" json:"health,omitempty"`
+	// Populated when WatchHealthRequest.detail is true.
+	Detail *NodeHealthDetail `protobuf:"bytes,2,opt,name=detail,proto3" json:"detail,omitempty"`
+	// Populated on the first message only: chronological samples within the
+	// retention window, ending with health.
+	History       []*NodeHealth `protobuf:"bytes,3,rep,name=history,proto3" json:"history,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WatchHealthResponse) Reset() {
+	*x = WatchHealthResponse{}
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WatchHealthResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WatchHealthResponse) ProtoMessage() {}
+
+func (x *WatchHealthResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WatchHealthResponse.ProtoReflect.Descriptor instead.
+func (*WatchHealthResponse) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *WatchHealthResponse) GetHealth() *NodeHealth {
+	if x != nil {
+		return x.Health
+	}
+	return nil
+}
+
+func (x *WatchHealthResponse) GetDetail() *NodeHealthDetail {
+	if x != nil {
+		return x.Detail
+	}
+	return nil
+}
+
+func (x *WatchHealthResponse) GetHistory() []*NodeHealth {
+	if x != nil {
+		return x.History
 	}
 	return nil
 }
@@ -402,7 +901,7 @@ type ShutdownRequest struct {
 
 func (x *ShutdownRequest) Reset() {
 	*x = ShutdownRequest{}
-	mi := &file_molchuan_node_v1_system_proto_msgTypes[6]
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -414,7 +913,7 @@ func (x *ShutdownRequest) String() string {
 func (*ShutdownRequest) ProtoMessage() {}
 
 func (x *ShutdownRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_system_proto_msgTypes[6]
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -427,7 +926,7 @@ func (x *ShutdownRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShutdownRequest.ProtoReflect.Descriptor instead.
 func (*ShutdownRequest) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{6}
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{12}
 }
 
 type ShutdownResponse struct {
@@ -438,7 +937,7 @@ type ShutdownResponse struct {
 
 func (x *ShutdownResponse) Reset() {
 	*x = ShutdownResponse{}
-	mi := &file_molchuan_node_v1_system_proto_msgTypes[7]
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -450,7 +949,7 @@ func (x *ShutdownResponse) String() string {
 func (*ShutdownResponse) ProtoMessage() {}
 
 func (x *ShutdownResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_system_proto_msgTypes[7]
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -463,7 +962,7 @@ func (x *ShutdownResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShutdownResponse.ProtoReflect.Descriptor instead.
 func (*ShutdownResponse) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{7}
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{13}
 }
 
 // NodeSettings is what the node does on its own, whichever client is open.
@@ -481,7 +980,7 @@ type NodeSettings struct {
 
 func (x *NodeSettings) Reset() {
 	*x = NodeSettings{}
-	mi := &file_molchuan_node_v1_system_proto_msgTypes[8]
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -493,7 +992,7 @@ func (x *NodeSettings) String() string {
 func (*NodeSettings) ProtoMessage() {}
 
 func (x *NodeSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_system_proto_msgTypes[8]
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -506,7 +1005,7 @@ func (x *NodeSettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeSettings.ProtoReflect.Descriptor instead.
 func (*NodeSettings) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{8}
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *NodeSettings) GetAgents() map[string]*AgentSettings {
@@ -547,7 +1046,7 @@ type AgentSettings struct {
 
 func (x *AgentSettings) Reset() {
 	*x = AgentSettings{}
-	mi := &file_molchuan_node_v1_system_proto_msgTypes[9]
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -559,7 +1058,7 @@ func (x *AgentSettings) String() string {
 func (*AgentSettings) ProtoMessage() {}
 
 func (x *AgentSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_system_proto_msgTypes[9]
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -572,7 +1071,7 @@ func (x *AgentSettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentSettings.ProtoReflect.Descriptor instead.
 func (*AgentSettings) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{9}
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *AgentSettings) GetDisabled() bool {
@@ -611,7 +1110,7 @@ type GetSettingsRequest struct {
 
 func (x *GetSettingsRequest) Reset() {
 	*x = GetSettingsRequest{}
-	mi := &file_molchuan_node_v1_system_proto_msgTypes[10]
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -623,7 +1122,7 @@ func (x *GetSettingsRequest) String() string {
 func (*GetSettingsRequest) ProtoMessage() {}
 
 func (x *GetSettingsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_system_proto_msgTypes[10]
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -636,7 +1135,7 @@ func (x *GetSettingsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSettingsRequest.ProtoReflect.Descriptor instead.
 func (*GetSettingsRequest) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{10}
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{16}
 }
 
 type GetSettingsResponse struct {
@@ -648,7 +1147,7 @@ type GetSettingsResponse struct {
 
 func (x *GetSettingsResponse) Reset() {
 	*x = GetSettingsResponse{}
-	mi := &file_molchuan_node_v1_system_proto_msgTypes[11]
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -660,7 +1159,7 @@ func (x *GetSettingsResponse) String() string {
 func (*GetSettingsResponse) ProtoMessage() {}
 
 func (x *GetSettingsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_system_proto_msgTypes[11]
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -673,7 +1172,7 @@ func (x *GetSettingsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSettingsResponse.ProtoReflect.Descriptor instead.
 func (*GetSettingsResponse) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{11}
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *GetSettingsResponse) GetSettings() *NodeSettings {
@@ -692,7 +1191,7 @@ type UpdateSettingsRequest struct {
 
 func (x *UpdateSettingsRequest) Reset() {
 	*x = UpdateSettingsRequest{}
-	mi := &file_molchuan_node_v1_system_proto_msgTypes[12]
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -704,7 +1203,7 @@ func (x *UpdateSettingsRequest) String() string {
 func (*UpdateSettingsRequest) ProtoMessage() {}
 
 func (x *UpdateSettingsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_system_proto_msgTypes[12]
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -717,7 +1216,7 @@ func (x *UpdateSettingsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateSettingsRequest.ProtoReflect.Descriptor instead.
 func (*UpdateSettingsRequest) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{12}
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *UpdateSettingsRequest) GetSettings() *NodeSettings {
@@ -736,7 +1235,7 @@ type UpdateSettingsResponse struct {
 
 func (x *UpdateSettingsResponse) Reset() {
 	*x = UpdateSettingsResponse{}
-	mi := &file_molchuan_node_v1_system_proto_msgTypes[13]
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -748,7 +1247,7 @@ func (x *UpdateSettingsResponse) String() string {
 func (*UpdateSettingsResponse) ProtoMessage() {}
 
 func (x *UpdateSettingsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_system_proto_msgTypes[13]
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -761,7 +1260,7 @@ func (x *UpdateSettingsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateSettingsResponse.ProtoReflect.Descriptor instead.
 func (*UpdateSettingsResponse) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{13}
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *UpdateSettingsResponse) GetSettings() *NodeSettings {
@@ -784,7 +1283,7 @@ type OpenControlBridgeRequest struct {
 
 func (x *OpenControlBridgeRequest) Reset() {
 	*x = OpenControlBridgeRequest{}
-	mi := &file_molchuan_node_v1_system_proto_msgTypes[14]
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -796,7 +1295,7 @@ func (x *OpenControlBridgeRequest) String() string {
 func (*OpenControlBridgeRequest) ProtoMessage() {}
 
 func (x *OpenControlBridgeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_system_proto_msgTypes[14]
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -809,7 +1308,7 @@ func (x *OpenControlBridgeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenControlBridgeRequest.ProtoReflect.Descriptor instead.
 func (*OpenControlBridgeRequest) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{14}
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *OpenControlBridgeRequest) GetKind() isOpenControlBridgeRequest_Kind {
@@ -864,7 +1363,7 @@ type BridgeHello struct {
 
 func (x *BridgeHello) Reset() {
 	*x = BridgeHello{}
-	mi := &file_molchuan_node_v1_system_proto_msgTypes[15]
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -876,7 +1375,7 @@ func (x *BridgeHello) String() string {
 func (*BridgeHello) ProtoMessage() {}
 
 func (x *BridgeHello) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_system_proto_msgTypes[15]
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -889,7 +1388,7 @@ func (x *BridgeHello) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BridgeHello.ProtoReflect.Descriptor instead.
 func (*BridgeHello) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{15}
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *BridgeHello) GetNodeId() string {
@@ -911,7 +1410,7 @@ type BridgeReply struct {
 
 func (x *BridgeReply) Reset() {
 	*x = BridgeReply{}
-	mi := &file_molchuan_node_v1_system_proto_msgTypes[16]
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -923,7 +1422,7 @@ func (x *BridgeReply) String() string {
 func (*BridgeReply) ProtoMessage() {}
 
 func (x *BridgeReply) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_system_proto_msgTypes[16]
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -936,7 +1435,7 @@ func (x *BridgeReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BridgeReply.ProtoReflect.Descriptor instead.
 func (*BridgeReply) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{16}
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *BridgeReply) GetCallId() string {
@@ -978,7 +1477,7 @@ type OpenControlBridgeResponse struct {
 
 func (x *OpenControlBridgeResponse) Reset() {
 	*x = OpenControlBridgeResponse{}
-	mi := &file_molchuan_node_v1_system_proto_msgTypes[17]
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -990,7 +1489,7 @@ func (x *OpenControlBridgeResponse) String() string {
 func (*OpenControlBridgeResponse) ProtoMessage() {}
 
 func (x *OpenControlBridgeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_system_proto_msgTypes[17]
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1003,7 +1502,7 @@ func (x *OpenControlBridgeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenControlBridgeResponse.ProtoReflect.Descriptor instead.
 func (*OpenControlBridgeResponse) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{17}
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *OpenControlBridgeResponse) GetCallId() string {
@@ -1034,7 +1533,7 @@ const file_molchuan_node_v1_system_proto_rawDesc = "" +
 	"\x1dmolchuan/node/v1/system.proto\x12\x10molchuan.node.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x10\n" +
 	"\x0eGetInfoRequest\"A\n" +
 	"\x0fGetInfoResponse\x12.\n" +
-	"\x04info\x18\x01 \x01(\v2\x1a.molchuan.node.v1.NodeInfoR\x04info\"\x9a\x02\n" +
+	"\x04info\x18\x01 \x01(\v2\x1a.molchuan.node.v1.NodeInfoR\x04info\"\x85\x03\n" +
 	"\bNodeInfo\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x1a\n" +
 	"\bhostname\x18\x02 \x01(\tR\bhostname\x12\x0e\n" +
@@ -1045,7 +1544,12 @@ const file_molchuan_node_v1_system_proto_rawDesc = "" +
 	"start_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tstartTime\x12\x14\n" +
 	"\x05build\x18\a \x01(\tR\x05build\x12\x12\n" +
 	"\x04user\x18\b \x01(\tR\x04user\x124\n" +
-	"\x06health\x18\t \x01(\v2\x1c.molchuan.node.v1.NodeHealthR\x06health\"\xca\x02\n" +
+	"\x06health\x18\t \x01(\v2\x1c.molchuan.node.v1.NodeHealthR\x06health\x12\x16\n" +
+	"\x06kernel\x18\n" +
+	" \x01(\tR\x06kernel\x12\x17\n" +
+	"\aos_name\x18\v \x01(\tR\x06osName\x12\x1b\n" +
+	"\tcpu_model\x18\f \x01(\tR\bcpuModel\x12\x1b\n" +
+	"\tcpu_cores\x18\r \x01(\rR\bcpuCores\"\x87\x06\n" +
 	"\n" +
 	"NodeHealth\x12\x1f\n" +
 	"\vcpu_percent\x18\x01 \x01(\x01R\n" +
@@ -1057,10 +1561,51 @@ const file_molchuan_node_v1_system_proto_rawDesc = "" +
 	"\aload_1m\x18\x06 \x01(\x01R\x06load1m\x12%\n" +
 	"\x0euptime_seconds\x18\a \x01(\x04R\ruptimeSeconds\x12;\n" +
 	"\vsample_time\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"sampleTime\"\x12\n" +
+	"sampleTime\x12\x17\n" +
+	"\aload_5m\x18\t \x01(\x01R\x06load5m\x12\x19\n" +
+	"\bload_15m\x18\n" +
+	" \x01(\x01R\aload15m\x12&\n" +
+	"\x0fswap_used_bytes\x18\v \x01(\x04R\rswapUsedBytes\x12(\n" +
+	"\x10swap_total_bytes\x18\f \x01(\x04R\x0eswapTotalBytes\x12#\n" +
+	"\rprocess_count\x18\r \x01(\rR\fprocessCount\x12*\n" +
+	"\x11cpu_core_percents\x18\x0e \x03(\x01R\x0fcpuCorePercents\x12.\n" +
+	"\x14net_rx_bytes_per_sec\x18\x0f \x01(\x01R\x10netRxBytesPerSec\x12.\n" +
+	"\x14net_tx_bytes_per_sec\x18\x10 \x01(\x01R\x10netTxBytesPerSec\x12.\n" +
+	"\x13mem_available_bytes\x18\x11 \x01(\x04R\x11memAvailableBytes\x12*\n" +
+	"\x11mem_buffers_bytes\x18\x12 \x01(\x04R\x0fmemBuffersBytes\x12(\n" +
+	"\x10mem_cached_bytes\x18\x13 \x01(\x04R\x0ememCachedBytes\"t\n" +
+	"\fNetInterface\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12'\n" +
+	"\x10rx_bytes_per_sec\x18\x02 \x01(\x01R\rrxBytesPerSec\x12'\n" +
+	"\x10tx_bytes_per_sec\x18\x03 \x01(\x01R\rtxBytesPerSec\"\x82\x01\n" +
+	"\tDiskUsage\x12\x14\n" +
+	"\x05mount\x18\x01 \x01(\tR\x05mount\x12\x1d\n" +
+	"\n" +
+	"used_bytes\x18\x02 \x01(\x04R\tusedBytes\x12\x1f\n" +
+	"\vavail_bytes\x18\x03 \x01(\x04R\n" +
+	"availBytes\x12\x1f\n" +
+	"\vtotal_bytes\x18\x04 \x01(\x04R\n" +
+	"totalBytes\"v\n" +
+	"\fProcessUsage\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05count\x18\x02 \x01(\rR\x05count\x12\x1f\n" +
+	"\vcpu_percent\x18\x03 \x01(\x01R\n" +
+	"cpuPercent\x12\x1b\n" +
+	"\trss_bytes\x18\x04 \x01(\x04R\brssBytes\"\xfe\x01\n" +
+	"\x10NodeHealthDetail\x12E\n" +
+	"\x0enet_interfaces\x18\x01 \x03(\v2\x1e.molchuan.node.v1.NetInterfaceR\rnetInterfaces\x121\n" +
+	"\x05disks\x18\x02 \x03(\v2\x1b.molchuan.node.v1.DiskUsageR\x05disks\x127\n" +
+	"\atop_cpu\x18\x03 \x03(\v2\x1e.molchuan.node.v1.ProcessUsageR\x06topCpu\x127\n" +
+	"\atop_mem\x18\x04 \x03(\v2\x1e.molchuan.node.v1.ProcessUsageR\x06topMem\"\x12\n" +
 	"\x10GetHealthRequest\"I\n" +
 	"\x11GetHealthResponse\x124\n" +
-	"\x06health\x18\x01 \x01(\v2\x1c.molchuan.node.v1.NodeHealthR\x06health\"\x11\n" +
+	"\x06health\x18\x01 \x01(\v2\x1c.molchuan.node.v1.NodeHealthR\x06health\",\n" +
+	"\x12WatchHealthRequest\x12\x16\n" +
+	"\x06detail\x18\x01 \x01(\bR\x06detail\"\xbf\x01\n" +
+	"\x13WatchHealthResponse\x124\n" +
+	"\x06health\x18\x01 \x01(\v2\x1c.molchuan.node.v1.NodeHealthR\x06health\x12:\n" +
+	"\x06detail\x18\x02 \x01(\v2\".molchuan.node.v1.NodeHealthDetailR\x06detail\x126\n" +
+	"\ahistory\x18\x03 \x03(\v2\x1c.molchuan.node.v1.NodeHealthR\ahistory\"\x11\n" +
 	"\x0fShutdownRequest\"\x12\n" +
 	"\x10ShutdownResponse\"\x8b\x02\n" +
 	"\fNodeSettings\x12B\n" +
@@ -1097,14 +1642,15 @@ const file_molchuan_node_v1_system_proto_rawDesc = "" +
 	"\x19OpenControlBridgeResponse\x12\x17\n" +
 	"\acall_id\x18\x01 \x01(\tR\x06callId\x12\x16\n" +
 	"\x06method\x18\x02 \x01(\tR\x06method\x12\x18\n" +
-	"\apayload\x18\x03 \x01(\fR\apayload2\xbb\x04\n" +
+	"\apayload\x18\x03 \x01(\fR\apayload2\x99\x05\n" +
 	"\rSystemService\x12N\n" +
 	"\aGetInfo\x12 .molchuan.node.v1.GetInfoRequest\x1a!.molchuan.node.v1.GetInfoResponse\x12Q\n" +
 	"\bShutdown\x12!.molchuan.node.v1.ShutdownRequest\x1a\".molchuan.node.v1.ShutdownResponse\x12Z\n" +
 	"\vGetSettings\x12$.molchuan.node.v1.GetSettingsRequest\x1a%.molchuan.node.v1.GetSettingsResponse\x12c\n" +
 	"\x0eUpdateSettings\x12'.molchuan.node.v1.UpdateSettingsRequest\x1a(.molchuan.node.v1.UpdateSettingsResponse\x12p\n" +
 	"\x11OpenControlBridge\x12*.molchuan.node.v1.OpenControlBridgeRequest\x1a+.molchuan.node.v1.OpenControlBridgeResponse(\x010\x01\x12T\n" +
-	"\tGetHealth\x12\".molchuan.node.v1.GetHealthRequest\x1a#.molchuan.node.v1.GetHealthResponseB\xcd\x01\n" +
+	"\tGetHealth\x12\".molchuan.node.v1.GetHealthRequest\x1a#.molchuan.node.v1.GetHealthResponse\x12\\\n" +
+	"\vWatchHealth\x12$.molchuan.node.v1.WatchHealthRequest\x1a%.molchuan.node.v1.WatchHealthResponse0\x01B\xcd\x01\n" +
 	"\x14com.molchuan.node.v1B\vSystemProtoP\x01ZFgithub.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1;nodev1\xa2\x02\x03MNX\xaa\x02\x10Molchuan.Node.V1\xca\x02\x10Molchuan\\Node\\V1\xe2\x02\x1cMolchuan\\Node\\V1\\GPBMetadata\xea\x02\x12Molchuan::Node::V1b\x06proto3"
 
 var (
@@ -1119,59 +1665,74 @@ func file_molchuan_node_v1_system_proto_rawDescGZIP() []byte {
 	return file_molchuan_node_v1_system_proto_rawDescData
 }
 
-var file_molchuan_node_v1_system_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
+var file_molchuan_node_v1_system_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_molchuan_node_v1_system_proto_goTypes = []any{
 	(*GetInfoRequest)(nil),            // 0: molchuan.node.v1.GetInfoRequest
 	(*GetInfoResponse)(nil),           // 1: molchuan.node.v1.GetInfoResponse
 	(*NodeInfo)(nil),                  // 2: molchuan.node.v1.NodeInfo
 	(*NodeHealth)(nil),                // 3: molchuan.node.v1.NodeHealth
-	(*GetHealthRequest)(nil),          // 4: molchuan.node.v1.GetHealthRequest
-	(*GetHealthResponse)(nil),         // 5: molchuan.node.v1.GetHealthResponse
-	(*ShutdownRequest)(nil),           // 6: molchuan.node.v1.ShutdownRequest
-	(*ShutdownResponse)(nil),          // 7: molchuan.node.v1.ShutdownResponse
-	(*NodeSettings)(nil),              // 8: molchuan.node.v1.NodeSettings
-	(*AgentSettings)(nil),             // 9: molchuan.node.v1.AgentSettings
-	(*GetSettingsRequest)(nil),        // 10: molchuan.node.v1.GetSettingsRequest
-	(*GetSettingsResponse)(nil),       // 11: molchuan.node.v1.GetSettingsResponse
-	(*UpdateSettingsRequest)(nil),     // 12: molchuan.node.v1.UpdateSettingsRequest
-	(*UpdateSettingsResponse)(nil),    // 13: molchuan.node.v1.UpdateSettingsResponse
-	(*OpenControlBridgeRequest)(nil),  // 14: molchuan.node.v1.OpenControlBridgeRequest
-	(*BridgeHello)(nil),               // 15: molchuan.node.v1.BridgeHello
-	(*BridgeReply)(nil),               // 16: molchuan.node.v1.BridgeReply
-	(*OpenControlBridgeResponse)(nil), // 17: molchuan.node.v1.OpenControlBridgeResponse
-	nil,                               // 18: molchuan.node.v1.NodeSettings.AgentsEntry
-	(*timestamppb.Timestamp)(nil),     // 19: google.protobuf.Timestamp
+	(*NetInterface)(nil),              // 4: molchuan.node.v1.NetInterface
+	(*DiskUsage)(nil),                 // 5: molchuan.node.v1.DiskUsage
+	(*ProcessUsage)(nil),              // 6: molchuan.node.v1.ProcessUsage
+	(*NodeHealthDetail)(nil),          // 7: molchuan.node.v1.NodeHealthDetail
+	(*GetHealthRequest)(nil),          // 8: molchuan.node.v1.GetHealthRequest
+	(*GetHealthResponse)(nil),         // 9: molchuan.node.v1.GetHealthResponse
+	(*WatchHealthRequest)(nil),        // 10: molchuan.node.v1.WatchHealthRequest
+	(*WatchHealthResponse)(nil),       // 11: molchuan.node.v1.WatchHealthResponse
+	(*ShutdownRequest)(nil),           // 12: molchuan.node.v1.ShutdownRequest
+	(*ShutdownResponse)(nil),          // 13: molchuan.node.v1.ShutdownResponse
+	(*NodeSettings)(nil),              // 14: molchuan.node.v1.NodeSettings
+	(*AgentSettings)(nil),             // 15: molchuan.node.v1.AgentSettings
+	(*GetSettingsRequest)(nil),        // 16: molchuan.node.v1.GetSettingsRequest
+	(*GetSettingsResponse)(nil),       // 17: molchuan.node.v1.GetSettingsResponse
+	(*UpdateSettingsRequest)(nil),     // 18: molchuan.node.v1.UpdateSettingsRequest
+	(*UpdateSettingsResponse)(nil),    // 19: molchuan.node.v1.UpdateSettingsResponse
+	(*OpenControlBridgeRequest)(nil),  // 20: molchuan.node.v1.OpenControlBridgeRequest
+	(*BridgeHello)(nil),               // 21: molchuan.node.v1.BridgeHello
+	(*BridgeReply)(nil),               // 22: molchuan.node.v1.BridgeReply
+	(*OpenControlBridgeResponse)(nil), // 23: molchuan.node.v1.OpenControlBridgeResponse
+	nil,                               // 24: molchuan.node.v1.NodeSettings.AgentsEntry
+	(*timestamppb.Timestamp)(nil),     // 25: google.protobuf.Timestamp
 }
 var file_molchuan_node_v1_system_proto_depIdxs = []int32{
 	2,  // 0: molchuan.node.v1.GetInfoResponse.info:type_name -> molchuan.node.v1.NodeInfo
-	19, // 1: molchuan.node.v1.NodeInfo.start_time:type_name -> google.protobuf.Timestamp
+	25, // 1: molchuan.node.v1.NodeInfo.start_time:type_name -> google.protobuf.Timestamp
 	3,  // 2: molchuan.node.v1.NodeInfo.health:type_name -> molchuan.node.v1.NodeHealth
-	19, // 3: molchuan.node.v1.NodeHealth.sample_time:type_name -> google.protobuf.Timestamp
-	3,  // 4: molchuan.node.v1.GetHealthResponse.health:type_name -> molchuan.node.v1.NodeHealth
-	18, // 5: molchuan.node.v1.NodeSettings.agents:type_name -> molchuan.node.v1.NodeSettings.AgentsEntry
-	8,  // 6: molchuan.node.v1.GetSettingsResponse.settings:type_name -> molchuan.node.v1.NodeSettings
-	8,  // 7: molchuan.node.v1.UpdateSettingsRequest.settings:type_name -> molchuan.node.v1.NodeSettings
-	8,  // 8: molchuan.node.v1.UpdateSettingsResponse.settings:type_name -> molchuan.node.v1.NodeSettings
-	15, // 9: molchuan.node.v1.OpenControlBridgeRequest.hello:type_name -> molchuan.node.v1.BridgeHello
-	16, // 10: molchuan.node.v1.OpenControlBridgeRequest.reply:type_name -> molchuan.node.v1.BridgeReply
-	9,  // 11: molchuan.node.v1.NodeSettings.AgentsEntry.value:type_name -> molchuan.node.v1.AgentSettings
-	0,  // 12: molchuan.node.v1.SystemService.GetInfo:input_type -> molchuan.node.v1.GetInfoRequest
-	6,  // 13: molchuan.node.v1.SystemService.Shutdown:input_type -> molchuan.node.v1.ShutdownRequest
-	10, // 14: molchuan.node.v1.SystemService.GetSettings:input_type -> molchuan.node.v1.GetSettingsRequest
-	12, // 15: molchuan.node.v1.SystemService.UpdateSettings:input_type -> molchuan.node.v1.UpdateSettingsRequest
-	14, // 16: molchuan.node.v1.SystemService.OpenControlBridge:input_type -> molchuan.node.v1.OpenControlBridgeRequest
-	4,  // 17: molchuan.node.v1.SystemService.GetHealth:input_type -> molchuan.node.v1.GetHealthRequest
-	1,  // 18: molchuan.node.v1.SystemService.GetInfo:output_type -> molchuan.node.v1.GetInfoResponse
-	7,  // 19: molchuan.node.v1.SystemService.Shutdown:output_type -> molchuan.node.v1.ShutdownResponse
-	11, // 20: molchuan.node.v1.SystemService.GetSettings:output_type -> molchuan.node.v1.GetSettingsResponse
-	13, // 21: molchuan.node.v1.SystemService.UpdateSettings:output_type -> molchuan.node.v1.UpdateSettingsResponse
-	17, // 22: molchuan.node.v1.SystemService.OpenControlBridge:output_type -> molchuan.node.v1.OpenControlBridgeResponse
-	5,  // 23: molchuan.node.v1.SystemService.GetHealth:output_type -> molchuan.node.v1.GetHealthResponse
-	18, // [18:24] is the sub-list for method output_type
-	12, // [12:18] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	25, // 3: molchuan.node.v1.NodeHealth.sample_time:type_name -> google.protobuf.Timestamp
+	4,  // 4: molchuan.node.v1.NodeHealthDetail.net_interfaces:type_name -> molchuan.node.v1.NetInterface
+	5,  // 5: molchuan.node.v1.NodeHealthDetail.disks:type_name -> molchuan.node.v1.DiskUsage
+	6,  // 6: molchuan.node.v1.NodeHealthDetail.top_cpu:type_name -> molchuan.node.v1.ProcessUsage
+	6,  // 7: molchuan.node.v1.NodeHealthDetail.top_mem:type_name -> molchuan.node.v1.ProcessUsage
+	3,  // 8: molchuan.node.v1.GetHealthResponse.health:type_name -> molchuan.node.v1.NodeHealth
+	3,  // 9: molchuan.node.v1.WatchHealthResponse.health:type_name -> molchuan.node.v1.NodeHealth
+	7,  // 10: molchuan.node.v1.WatchHealthResponse.detail:type_name -> molchuan.node.v1.NodeHealthDetail
+	3,  // 11: molchuan.node.v1.WatchHealthResponse.history:type_name -> molchuan.node.v1.NodeHealth
+	24, // 12: molchuan.node.v1.NodeSettings.agents:type_name -> molchuan.node.v1.NodeSettings.AgentsEntry
+	14, // 13: molchuan.node.v1.GetSettingsResponse.settings:type_name -> molchuan.node.v1.NodeSettings
+	14, // 14: molchuan.node.v1.UpdateSettingsRequest.settings:type_name -> molchuan.node.v1.NodeSettings
+	14, // 15: molchuan.node.v1.UpdateSettingsResponse.settings:type_name -> molchuan.node.v1.NodeSettings
+	21, // 16: molchuan.node.v1.OpenControlBridgeRequest.hello:type_name -> molchuan.node.v1.BridgeHello
+	22, // 17: molchuan.node.v1.OpenControlBridgeRequest.reply:type_name -> molchuan.node.v1.BridgeReply
+	15, // 18: molchuan.node.v1.NodeSettings.AgentsEntry.value:type_name -> molchuan.node.v1.AgentSettings
+	0,  // 19: molchuan.node.v1.SystemService.GetInfo:input_type -> molchuan.node.v1.GetInfoRequest
+	12, // 20: molchuan.node.v1.SystemService.Shutdown:input_type -> molchuan.node.v1.ShutdownRequest
+	16, // 21: molchuan.node.v1.SystemService.GetSettings:input_type -> molchuan.node.v1.GetSettingsRequest
+	18, // 22: molchuan.node.v1.SystemService.UpdateSettings:input_type -> molchuan.node.v1.UpdateSettingsRequest
+	20, // 23: molchuan.node.v1.SystemService.OpenControlBridge:input_type -> molchuan.node.v1.OpenControlBridgeRequest
+	8,  // 24: molchuan.node.v1.SystemService.GetHealth:input_type -> molchuan.node.v1.GetHealthRequest
+	10, // 25: molchuan.node.v1.SystemService.WatchHealth:input_type -> molchuan.node.v1.WatchHealthRequest
+	1,  // 26: molchuan.node.v1.SystemService.GetInfo:output_type -> molchuan.node.v1.GetInfoResponse
+	13, // 27: molchuan.node.v1.SystemService.Shutdown:output_type -> molchuan.node.v1.ShutdownResponse
+	17, // 28: molchuan.node.v1.SystemService.GetSettings:output_type -> molchuan.node.v1.GetSettingsResponse
+	19, // 29: molchuan.node.v1.SystemService.UpdateSettings:output_type -> molchuan.node.v1.UpdateSettingsResponse
+	23, // 30: molchuan.node.v1.SystemService.OpenControlBridge:output_type -> molchuan.node.v1.OpenControlBridgeResponse
+	9,  // 31: molchuan.node.v1.SystemService.GetHealth:output_type -> molchuan.node.v1.GetHealthResponse
+	11, // 32: molchuan.node.v1.SystemService.WatchHealth:output_type -> molchuan.node.v1.WatchHealthResponse
+	26, // [26:33] is the sub-list for method output_type
+	19, // [19:26] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_molchuan_node_v1_system_proto_init() }
@@ -1179,7 +1740,7 @@ func file_molchuan_node_v1_system_proto_init() {
 	if File_molchuan_node_v1_system_proto != nil {
 		return
 	}
-	file_molchuan_node_v1_system_proto_msgTypes[14].OneofWrappers = []any{
+	file_molchuan_node_v1_system_proto_msgTypes[20].OneofWrappers = []any{
 		(*OpenControlBridgeRequest_Hello)(nil),
 		(*OpenControlBridgeRequest_Reply)(nil),
 	}
@@ -1189,7 +1750,7 @@ func file_molchuan_node_v1_system_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_molchuan_node_v1_system_proto_rawDesc), len(file_molchuan_node_v1_system_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   19,
+			NumMessages:   25,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

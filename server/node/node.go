@@ -46,6 +46,7 @@ type Node struct {
 	sessions    *session.Manager
 	terminals   *terminal.Manager
 	bridge      *controlBridge
+	health      *healthSampler
 	factories   map[string]factory
 	settings    nodeSettings
 }
@@ -124,6 +125,7 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 		}
 		return res.Busy, nil
 	})
+	n.health = newHealthSampler(info.HomeDir)
 	return n, nil
 }
 
@@ -161,6 +163,7 @@ func (n *Node) Handler() http.Handler {
 
 // Close stops every agent process and terminal and closes the store.
 func (n *Node) Close() error {
+	n.health.Close()
 	n.terminals.Close()
 	n.sessions.Close()
 	return n.store.Close()
@@ -181,6 +184,7 @@ func nodeInfo() (*nodev1.NodeInfo, error) {
 	}
 	hostname, _ := os.Hostname()
 	home, _ := os.UserHomeDir()
+	static := readStaticInfo()
 	return &nodev1.NodeInfo{
 		Version:   version.Version,
 		Hostname:  hostname,
@@ -190,5 +194,9 @@ func nodeInfo() (*nodev1.NodeInfo, error) {
 		StartTime: timestamppb.Now(),
 		Build:     build,
 		User:      u.Username,
+		Kernel:    static.Kernel,
+		OsName:    static.OSName,
+		CpuModel:  static.CPUModel,
+		CpuCores:  static.CPUCores,
 	}, nil
 }

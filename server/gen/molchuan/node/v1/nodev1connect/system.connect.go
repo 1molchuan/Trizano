@@ -38,6 +38,8 @@ const (
 	SystemServiceOpenControlBridgeProcedure = "/molchuan.node.v1.SystemService/OpenControlBridge"
 	// SystemServiceGetHealthProcedure is the procedure name of the SystemService's GetHealth RPC.
 	SystemServiceGetHealthProcedure = "/molchuan.node.v1.SystemService/GetHealth"
+	// SystemServiceWatchHealthProcedure is the procedure name of the SystemService's WatchHealth RPC.
+	SystemServiceWatchHealthProcedure = "/molchuan.node.v1.SystemService/WatchHealth"
 )
 
 var (
@@ -83,6 +85,13 @@ var (
 			Procedure:  SystemServiceGetHealthProcedure,
 		}
 	})
+	systemServiceWatchHealthSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeServer,
+			Schema:     v1.File_molchuan_node_v1_system_proto.Services().ByName("SystemService").Methods().ByName("WatchHealth"),
+			Procedure:  SystemServiceWatchHealthProcedure,
+		}
+	})
 )
 
 // SystemServiceClient is a client for the molchuan.node.v1.SystemService service.
@@ -101,6 +110,9 @@ type SystemServiceClient interface {
 	OpenControlBridge(context.Context) (SystemServiceOpenControlBridgeClientStream, error)
 	// Samples CPU, memory, disk, load average, and uptime on this node.
 	GetHealth(context.Context, *v1.GetHealthRequest) (*v1.GetHealthResponse, error)
+	// Streams host health metrics at a regular interval; the first response carries
+	// recent history from the node's ring buffer for immediate chart rendering.
+	WatchHealth(context.Context, *v1.WatchHealthRequest) (SystemServiceWatchHealthClientStream, error)
 }
 
 // NewSystemServiceClient constructs a client for the molchuan.node.v1.SystemService service.
@@ -146,6 +158,27 @@ func (s SystemServiceOpenControlBridgeClientStream) Close() error {
 	return s.stream.Close()
 }
 
+// SystemServiceWatchHealthClientStream is the client stream for the SystemService's WatchHealth
+// RPC.
+type SystemServiceWatchHealthClientStream struct {
+	stream connect.ClientStream
+}
+
+// Receive returns the next response message from the server.
+func (s SystemServiceWatchHealthClientStream) Receive() (*v1.WatchHealthResponse, error) {
+	var res v1.WatchHealthResponse
+	if err := s.stream.Receive(&res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+// Close releases the stream's resources. It is idempotent and is typically deferred to clean up a
+// stream abandoned before io.EOF.
+func (s SystemServiceWatchHealthClientStream) Close() error {
+	return s.stream.Close()
+}
+
 // SystemServiceHandler is an implementation of the molchuan.node.v1.SystemService service.
 type SystemServiceHandler interface {
 	GetInfo(context.Context, *v1.GetInfoRequest) (*v1.GetInfoResponse, error)
@@ -162,6 +195,9 @@ type SystemServiceHandler interface {
 	OpenControlBridge(context.Context, SystemServiceOpenControlBridgeServerStream) error
 	// Samples CPU, memory, disk, load average, and uptime on this node.
 	GetHealth(context.Context, *v1.GetHealthRequest) (*v1.GetHealthResponse, error)
+	// Streams host health metrics at a regular interval; the first response carries
+	// recent history from the node's ring buffer for immediate chart rendering.
+	WatchHealth(context.Context, *v1.WatchHealthRequest, SystemServiceWatchHealthServerStream) error
 }
 
 // RegisterSystemServiceHandler registers svc as the molchuan.node.v1.SystemService implementation
@@ -175,6 +211,7 @@ func RegisterSystemServiceHandler(server *connect.Server, svc SystemServiceHandl
 		connect.Method{Spec: systemServiceUpdateSettingsSpec(), Handler: adapter.updateSettings},
 		connect.Method{Spec: systemServiceOpenControlBridgeSpec(), Handler: adapter.openControlBridge},
 		connect.Method{Spec: systemServiceGetHealthSpec(), Handler: adapter.getHealth},
+		connect.Method{Spec: systemServiceWatchHealthSpec(), Handler: adapter.watchHealth},
 	)
 }
 
@@ -203,6 +240,22 @@ func (s SystemServiceOpenControlBridgeServerStream) Send(res *v1.OpenControlBrid
 	return s.stream.Send(res)
 }
 
+// SystemServiceWatchHealthServerStream is the server stream for the SystemService's WatchHealth
+// RPC.
+type SystemServiceWatchHealthServerStream struct {
+	stream connect.ServerStream
+}
+
+// SendHeaders flushes the response headers without a message. The first Send does this implicitly.
+func (s SystemServiceWatchHealthServerStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a response message to the client.
+func (s SystemServiceWatchHealthServerStream) Send(res *v1.WatchHealthResponse) error {
+	return s.stream.Send(res)
+}
+
 // UnimplementedSystemServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedSystemServiceHandler struct{}
 
@@ -228,6 +281,10 @@ func (UnimplementedSystemServiceHandler) OpenControlBridge(context.Context, Syst
 
 func (UnimplementedSystemServiceHandler) GetHealth(context.Context, *v1.GetHealthRequest) (*v1.GetHealthResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SystemService.GetHealth is not implemented")
+}
+
+func (UnimplementedSystemServiceHandler) WatchHealth(context.Context, *v1.WatchHealthRequest, SystemServiceWatchHealthServerStream) error {
+	return connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SystemService.WatchHealth is not implemented")
 }
 
 type systemServiceClient struct {
@@ -280,6 +337,14 @@ func (c *systemServiceClient) GetHealth(ctx context.Context, req *v1.GetHealthRe
 		return nil, err
 	}
 	return &res, nil
+}
+
+func (c *systemServiceClient) WatchHealth(ctx context.Context, req *v1.WatchHealthRequest) (SystemServiceWatchHealthClientStream, error) {
+	stream, err := c.client.CallServerStream(ctx, systemServiceWatchHealthSpec(), req)
+	if err != nil {
+		return SystemServiceWatchHealthClientStream{}, err
+	}
+	return SystemServiceWatchHealthClientStream{stream: stream}, nil
 }
 
 type systemServiceHandler struct{ svc SystemServiceHandler }
@@ -346,4 +411,12 @@ func (h systemServiceHandler) getHealth(ctx context.Context, _ connect.Spec, str
 		return err
 	}
 	return stream.Send(res)
+}
+
+func (h systemServiceHandler) watchHealth(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.WatchHealthRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	return h.svc.WatchHealth(ctx, &req, SystemServiceWatchHealthServerStream{stream: stream})
 }

@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file molchuan/node/v1/system.proto.
  */
 export const file_molchuan_node_v1_system: GenFile = /*@__PURE__*/
-  fileDesc("Ch1tb2xjaHVhbi9ub2RlL3YxL3N5c3RlbS5wcm90bxIQbW9sY2h1YW4ubm9kZS52MSIQCg5HZXRJbmZvUmVxdWVzdCI7Cg9HZXRJbmZvUmVzcG9uc2USKAoEaW5mbxgBIAEoCzIaLm1vbGNodWFuLm5vZGUudjEuTm9kZUluZm8i1AEKCE5vZGVJbmZvEg8KB3ZlcnNpb24YASABKAkSEAoIaG9zdG5hbWUYAiABKAkSCgoCb3MYAyABKAkSDAoEYXJjaBgEIAEoCRIQCghob21lX2RpchgFIAEoCRIuCgpzdGFydF90aW1lGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVidWlsZBgHIAEoCRIMCgR1c2VyGAggASgJEiwKBmhlYWx0aBgJIAEoCzIcLm1vbGNodWFuLm5vZGUudjEuTm9kZUhlYWx0aCLfAQoKTm9kZUhlYWx0aBITCgtjcHVfcGVyY2VudBgBIAEoARIWCg5tZW1fdXNlZF9ieXRlcxgCIAEoBBIXCg9tZW1fdG90YWxfYnl0ZXMYAyABKAQSFwoPZGlza191c2VkX2J5dGVzGAQgASgEEhgKEGRpc2tfdG90YWxfYnl0ZXMYBSABKAQSDwoHbG9hZF8xbRgGIAEoARIWCg51cHRpbWVfc2Vjb25kcxgHIAEoBBIvCgtzYW1wbGVfdGltZRgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiEgoQR2V0SGVhbHRoUmVxdWVzdCJBChFHZXRIZWFsdGhSZXNwb25zZRIsCgZoZWFsdGgYASABKAsyHC5tb2xjaHVhbi5ub2RlLnYxLk5vZGVIZWFsdGgiEQoPU2h1dGRvd25SZXF1ZXN0IhIKEFNodXRkb3duUmVzcG9uc2Ui0gEKDE5vZGVTZXR0aW5ncxI6CgZhZ2VudHMYASADKAsyKi5tb2xjaHVhbi5ub2RlLnYxLk5vZGVTZXR0aW5ncy5BZ2VudHNFbnRyeRIaChJkaXNhYmxlX2F1dG9fdGl0bGUYAiABKAgSGgoSdGl0bGVfaW5zdHJ1Y3Rpb25zGAMgASgJGk4KC0FnZW50c0VudHJ5EgsKA2tleRgBIAEoCRIuCgV2YWx1ZRgCIAEoCzIfLm1vbGNodWFuLm5vZGUudjEuQWdlbnRTZXR0aW5nczoCOAEiZQoNQWdlbnRTZXR0aW5ncxIQCghkaXNhYmxlZBgBIAEoCBIPCgdjb21tYW5kGAIgASgJEhgKEGRlbGVnYXRpb25fbW9kZWwYAyABKAkSFwoPZGVsZWdhdGlvbl9tb2RlGAQgASgJIhQKEkdldFNldHRpbmdzUmVxdWVzdCJHChNHZXRTZXR0aW5nc1Jlc3BvbnNlEjAKCHNldHRpbmdzGAEgASgLMh4ubW9sY2h1YW4ubm9kZS52MS5Ob2RlU2V0dGluZ3MiSQoVVXBkYXRlU2V0dGluZ3NSZXF1ZXN0EjAKCHNldHRpbmdzGAEgASgLMh4ubW9sY2h1YW4ubm9kZS52MS5Ob2RlU2V0dGluZ3MiSgoWVXBkYXRlU2V0dGluZ3NSZXNwb25zZRIwCghzZXR0aW5ncxgBIAEoCzIeLm1vbGNodWFuLm5vZGUudjEuTm9kZVNldHRpbmdzIoIBChhPcGVuQ29udHJvbEJyaWRnZVJlcXVlc3QSLgoFaGVsbG8YASABKAsyHS5tb2xjaHVhbi5ub2RlLnYxLkJyaWRnZUhlbGxvSAASLgoFcmVwbHkYAiABKAsyHS5tb2xjaHVhbi5ub2RlLnYxLkJyaWRnZVJlcGx5SABCBgoEa2luZCIeCgtCcmlkZ2VIZWxsbxIPCgdub2RlX2lkGAEgASgJIloKC0JyaWRnZVJlcGx5Eg8KB2NhbGxfaWQYASABKAkSDwoHcGF5bG9hZBgCIAEoDBISCgplcnJvcl9jb2RlGAMgASgJEhUKDWVycm9yX21lc3NhZ2UYBCABKAkiTQoZT3BlbkNvbnRyb2xCcmlkZ2VSZXNwb25zZRIPCgdjYWxsX2lkGAEgASgJEg4KBm1ldGhvZBgCIAEoCRIPCgdwYXlsb2FkGAMgASgMMrsECg1TeXN0ZW1TZXJ2aWNlEk4KB0dldEluZm8SIC5tb2xjaHVhbi5ub2RlLnYxLkdldEluZm9SZXF1ZXN0GiEubW9sY2h1YW4ubm9kZS52MS5HZXRJbmZvUmVzcG9uc2USUQoIU2h1dGRvd24SIS5tb2xjaHVhbi5ub2RlLnYxLlNodXRkb3duUmVxdWVzdBoiLm1vbGNodWFuLm5vZGUudjEuU2h1dGRvd25SZXNwb25zZRJaCgtHZXRTZXR0aW5ncxIkLm1vbGNodWFuLm5vZGUudjEuR2V0U2V0dGluZ3NSZXF1ZXN0GiUubW9sY2h1YW4ubm9kZS52MS5HZXRTZXR0aW5nc1Jlc3BvbnNlEmMKDlVwZGF0ZVNldHRpbmdzEicubW9sY2h1YW4ubm9kZS52MS5VcGRhdGVTZXR0aW5nc1JlcXVlc3QaKC5tb2xjaHVhbi5ub2RlLnYxLlVwZGF0ZVNldHRpbmdzUmVzcG9uc2UScAoRT3BlbkNvbnRyb2xCcmlkZ2USKi5tb2xjaHVhbi5ub2RlLnYxLk9wZW5Db250cm9sQnJpZGdlUmVxdWVzdBorLm1vbGNodWFuLm5vZGUudjEuT3BlbkNvbnRyb2xCcmlkZ2VSZXNwb25zZSgBMAESVAoJR2V0SGVhbHRoEiIubW9sY2h1YW4ubm9kZS52MS5HZXRIZWFsdGhSZXF1ZXN0GiMubW9sY2h1YW4ubm9kZS52MS5HZXRIZWFsdGhSZXNwb25zZULNAQoUY29tLm1vbGNodWFuLm5vZGUudjFCC1N5c3RlbVByb3RvUAFaRmdpdGh1Yi5jb20vMW1vbGNodWFuLzFtb2xjaHVhbi1jb2RlL3NlcnZlci9nZW4vbW9sY2h1YW4vbm9kZS92MTtub2RldjGiAgNNTliqAhBNb2xjaHVhbi5Ob2RlLlYxygIQTW9sY2h1YW5cTm9kZVxWMeICHE1vbGNodWFuXE5vZGVcVjFcR1BCTWV0YWRhdGHqAhJNb2xjaHVhbjo6Tm9kZTo6VjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
+  fileDesc("Ch1tb2xjaHVhbi9ub2RlL3YxL3N5c3RlbS5wcm90bxIQbW9sY2h1YW4ubm9kZS52MSIQCg5HZXRJbmZvUmVxdWVzdCI7Cg9HZXRJbmZvUmVzcG9uc2USKAoEaW5mbxgBIAEoCzIaLm1vbGNodWFuLm5vZGUudjEuTm9kZUluZm8imwIKCE5vZGVJbmZvEg8KB3ZlcnNpb24YASABKAkSEAoIaG9zdG5hbWUYAiABKAkSCgoCb3MYAyABKAkSDAoEYXJjaBgEIAEoCRIQCghob21lX2RpchgFIAEoCRIuCgpzdGFydF90aW1lGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVidWlsZBgHIAEoCRIMCgR1c2VyGAggASgJEiwKBmhlYWx0aBgJIAEoCzIcLm1vbGNodWFuLm5vZGUudjEuTm9kZUhlYWx0aBIOCgZrZXJuZWwYCiABKAkSDwoHb3NfbmFtZRgLIAEoCRIRCgljcHVfbW9kZWwYDCABKAkSEQoJY3B1X2NvcmVzGA0gASgNIvUDCgpOb2RlSGVhbHRoEhMKC2NwdV9wZXJjZW50GAEgASgBEhYKDm1lbV91c2VkX2J5dGVzGAIgASgEEhcKD21lbV90b3RhbF9ieXRlcxgDIAEoBBIXCg9kaXNrX3VzZWRfYnl0ZXMYBCABKAQSGAoQZGlza190b3RhbF9ieXRlcxgFIAEoBBIPCgdsb2FkXzFtGAYgASgBEhYKDnVwdGltZV9zZWNvbmRzGAcgASgEEi8KC3NhbXBsZV90aW1lGAggASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIPCgdsb2FkXzVtGAkgASgBEhAKCGxvYWRfMTVtGAogASgBEhcKD3N3YXBfdXNlZF9ieXRlcxgLIAEoBBIYChBzd2FwX3RvdGFsX2J5dGVzGAwgASgEEhUKDXByb2Nlc3NfY291bnQYDSABKA0SGQoRY3B1X2NvcmVfcGVyY2VudHMYDiADKAESHAoUbmV0X3J4X2J5dGVzX3Blcl9zZWMYDyABKAESHAoUbmV0X3R4X2J5dGVzX3Blcl9zZWMYECABKAESGwoTbWVtX2F2YWlsYWJsZV9ieXRlcxgRIAEoBBIZChFtZW1fYnVmZmVyc19ieXRlcxgSIAEoBBIYChBtZW1fY2FjaGVkX2J5dGVzGBMgASgEIlAKDE5ldEludGVyZmFjZRIMCgRuYW1lGAEgASgJEhgKEHJ4X2J5dGVzX3Blcl9zZWMYAiABKAESGAoQdHhfYnl0ZXNfcGVyX3NlYxgDIAEoASJYCglEaXNrVXNhZ2USDQoFbW91bnQYASABKAkSEgoKdXNlZF9ieXRlcxgCIAEoBBITCgthdmFpbF9ieXRlcxgDIAEoBBITCgt0b3RhbF9ieXRlcxgEIAEoBCJTCgxQcm9jZXNzVXNhZ2USDAoEbmFtZRgBIAEoCRINCgVjb3VudBgCIAEoDRITCgtjcHVfcGVyY2VudBgDIAEoARIRCglyc3NfYnl0ZXMYBCABKAQi2AEKEE5vZGVIZWFsdGhEZXRhaWwSNgoObmV0X2ludGVyZmFjZXMYASADKAsyHi5tb2xjaHVhbi5ub2RlLnYxLk5ldEludGVyZmFjZRIqCgVkaXNrcxgCIAMoCzIbLm1vbGNodWFuLm5vZGUudjEuRGlza1VzYWdlEi8KB3RvcF9jcHUYAyADKAsyHi5tb2xjaHVhbi5ub2RlLnYxLlByb2Nlc3NVc2FnZRIvCgd0b3BfbWVtGAQgAygLMh4ubW9sY2h1YW4ubm9kZS52MS5Qcm9jZXNzVXNhZ2UiEgoQR2V0SGVhbHRoUmVxdWVzdCJBChFHZXRIZWFsdGhSZXNwb25zZRIsCgZoZWFsdGgYASABKAsyHC5tb2xjaHVhbi5ub2RlLnYxLk5vZGVIZWFsdGgiJAoSV2F0Y2hIZWFsdGhSZXF1ZXN0Eg4KBmRldGFpbBgBIAEoCCKmAQoTV2F0Y2hIZWFsdGhSZXNwb25zZRIsCgZoZWFsdGgYASABKAsyHC5tb2xjaHVhbi5ub2RlLnYxLk5vZGVIZWFsdGgSMgoGZGV0YWlsGAIgASgLMiIubW9sY2h1YW4ubm9kZS52MS5Ob2RlSGVhbHRoRGV0YWlsEi0KB2hpc3RvcnkYAyADKAsyHC5tb2xjaHVhbi5ub2RlLnYxLk5vZGVIZWFsdGgiEQoPU2h1dGRvd25SZXF1ZXN0IhIKEFNodXRkb3duUmVzcG9uc2Ui0gEKDE5vZGVTZXR0aW5ncxI6CgZhZ2VudHMYASADKAsyKi5tb2xjaHVhbi5ub2RlLnYxLk5vZGVTZXR0aW5ncy5BZ2VudHNFbnRyeRIaChJkaXNhYmxlX2F1dG9fdGl0bGUYAiABKAgSGgoSdGl0bGVfaW5zdHJ1Y3Rpb25zGAMgASgJGk4KC0FnZW50c0VudHJ5EgsKA2tleRgBIAEoCRIuCgV2YWx1ZRgCIAEoCzIfLm1vbGNodWFuLm5vZGUudjEuQWdlbnRTZXR0aW5nczoCOAEiZQoNQWdlbnRTZXR0aW5ncxIQCghkaXNhYmxlZBgBIAEoCBIPCgdjb21tYW5kGAIgASgJEhgKEGRlbGVnYXRpb25fbW9kZWwYAyABKAkSFwoPZGVsZWdhdGlvbl9tb2RlGAQgASgJIhQKEkdldFNldHRpbmdzUmVxdWVzdCJHChNHZXRTZXR0aW5nc1Jlc3BvbnNlEjAKCHNldHRpbmdzGAEgASgLMh4ubW9sY2h1YW4ubm9kZS52MS5Ob2RlU2V0dGluZ3MiSQoVVXBkYXRlU2V0dGluZ3NSZXF1ZXN0EjAKCHNldHRpbmdzGAEgASgLMh4ubW9sY2h1YW4ubm9kZS52MS5Ob2RlU2V0dGluZ3MiSgoWVXBkYXRlU2V0dGluZ3NSZXNwb25zZRIwCghzZXR0aW5ncxgBIAEoCzIeLm1vbGNodWFuLm5vZGUudjEuTm9kZVNldHRpbmdzIoIBChhPcGVuQ29udHJvbEJyaWRnZVJlcXVlc3QSLgoFaGVsbG8YASABKAsyHS5tb2xjaHVhbi5ub2RlLnYxLkJyaWRnZUhlbGxvSAASLgoFcmVwbHkYAiABKAsyHS5tb2xjaHVhbi5ub2RlLnYxLkJyaWRnZVJlcGx5SABCBgoEa2luZCIeCgtCcmlkZ2VIZWxsbxIPCgdub2RlX2lkGAEgASgJIloKC0JyaWRnZVJlcGx5Eg8KB2NhbGxfaWQYASABKAkSDwoHcGF5bG9hZBgCIAEoDBISCgplcnJvcl9jb2RlGAMgASgJEhUKDWVycm9yX21lc3NhZ2UYBCABKAkiTQoZT3BlbkNvbnRyb2xCcmlkZ2VSZXNwb25zZRIPCgdjYWxsX2lkGAEgASgJEg4KBm1ldGhvZBgCIAEoCRIPCgdwYXlsb2FkGAMgASgMMpkFCg1TeXN0ZW1TZXJ2aWNlEk4KB0dldEluZm8SIC5tb2xjaHVhbi5ub2RlLnYxLkdldEluZm9SZXF1ZXN0GiEubW9sY2h1YW4ubm9kZS52MS5HZXRJbmZvUmVzcG9uc2USUQoIU2h1dGRvd24SIS5tb2xjaHVhbi5ub2RlLnYxLlNodXRkb3duUmVxdWVzdBoiLm1vbGNodWFuLm5vZGUudjEuU2h1dGRvd25SZXNwb25zZRJaCgtHZXRTZXR0aW5ncxIkLm1vbGNodWFuLm5vZGUudjEuR2V0U2V0dGluZ3NSZXF1ZXN0GiUubW9sY2h1YW4ubm9kZS52MS5HZXRTZXR0aW5nc1Jlc3BvbnNlEmMKDlVwZGF0ZVNldHRpbmdzEicubW9sY2h1YW4ubm9kZS52MS5VcGRhdGVTZXR0aW5nc1JlcXVlc3QaKC5tb2xjaHVhbi5ub2RlLnYxLlVwZGF0ZVNldHRpbmdzUmVzcG9uc2UScAoRT3BlbkNvbnRyb2xCcmlkZ2USKi5tb2xjaHVhbi5ub2RlLnYxLk9wZW5Db250cm9sQnJpZGdlUmVxdWVzdBorLm1vbGNodWFuLm5vZGUudjEuT3BlbkNvbnRyb2xCcmlkZ2VSZXNwb25zZSgBMAESVAoJR2V0SGVhbHRoEiIubW9sY2h1YW4ubm9kZS52MS5HZXRIZWFsdGhSZXF1ZXN0GiMubW9sY2h1YW4ubm9kZS52MS5HZXRIZWFsdGhSZXNwb25zZRJcCgtXYXRjaEhlYWx0aBIkLm1vbGNodWFuLm5vZGUudjEuV2F0Y2hIZWFsdGhSZXF1ZXN0GiUubW9sY2h1YW4ubm9kZS52MS5XYXRjaEhlYWx0aFJlc3BvbnNlMAFCzQEKFGNvbS5tb2xjaHVhbi5ub2RlLnYxQgtTeXN0ZW1Qcm90b1ABWkZnaXRodWIuY29tLzFtb2xjaHVhbi8xbW9sY2h1YW4tY29kZS9zZXJ2ZXIvZ2VuL21vbGNodWFuL25vZGUvdjE7bm9kZXYxogIDTU5YqgIQTW9sY2h1YW4uTm9kZS5WMcoCEE1vbGNodWFuXE5vZGVcVjHiAhxNb2xjaHVhblxOb2RlXFYxXEdQQk1ldGFkYXRh6gISTW9sY2h1YW46Ok5vZGU6OlYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message molchuan.node.v1.GetInfoRequest
@@ -98,6 +98,34 @@ export type NodeInfo = Message<"molchuan.node.v1.NodeInfo"> & {
    * @generated from field: molchuan.node.v1.NodeHealth health = 9;
    */
   health?: NodeHealth | undefined;
+
+  /**
+   * Kernel release string, e.g. "Linux 6.12.116+deb13-amd64".
+   *
+   * @generated from field: string kernel = 10;
+   */
+  kernel: string;
+
+  /**
+   * OS distribution or product name, e.g. "Debian GNU/Linux 13" or "macOS 15.2".
+   *
+   * @generated from field: string os_name = 11;
+   */
+  osName: string;
+
+  /**
+   * CPU model brand string, e.g. "AMD EPYC 9B45 128-Core Processor".
+   *
+   * @generated from field: string cpu_model = 12;
+   */
+  cpuModel: string;
+
+  /**
+   * Logical CPU core count.
+   *
+   * @generated from field: uint32 cpu_cores = 13;
+   */
+  cpuCores: number;
 };
 
 /**
@@ -152,6 +180,67 @@ export type NodeHealth = Message<"molchuan.node.v1.NodeHealth"> & {
    * @generated from field: google.protobuf.Timestamp sample_time = 8;
    */
   sampleTime?: Timestamp | undefined;
+
+  /**
+   * 0 on Windows, which keeps no load average.
+   *
+   * @generated from field: double load_5m = 9;
+   */
+  load5m: number;
+
+  /**
+   * @generated from field: double load_15m = 10;
+   */
+  load15m: number;
+
+  /**
+   * @generated from field: uint64 swap_used_bytes = 11;
+   */
+  swapUsedBytes: bigint;
+
+  /**
+   * @generated from field: uint64 swap_total_bytes = 12;
+   */
+  swapTotalBytes: bigint;
+
+  /**
+   * @generated from field: uint32 process_count = 13;
+   */
+  processCount: number;
+
+  /**
+   * Per-logical-core CPU utilization (0-100); empty when unavailable.
+   *
+   * @generated from field: repeated double cpu_core_percents = 14;
+   */
+  cpuCorePercents: number[];
+
+  /**
+   * Aggregate network throughput across non-loopback interfaces.
+   *
+   * @generated from field: double net_rx_bytes_per_sec = 15;
+   */
+  netRxBytesPerSec: number;
+
+  /**
+   * @generated from field: double net_tx_bytes_per_sec = 16;
+   */
+  netTxBytesPerSec: number;
+
+  /**
+   * @generated from field: uint64 mem_available_bytes = 17;
+   */
+  memAvailableBytes: bigint;
+
+  /**
+   * @generated from field: uint64 mem_buffers_bytes = 18;
+   */
+  memBuffersBytes: bigint;
+
+  /**
+   * @generated from field: uint64 mem_cached_bytes = 19;
+   */
+  memCachedBytes: bigint;
 };
 
 /**
@@ -160,6 +249,131 @@ export type NodeHealth = Message<"molchuan.node.v1.NodeHealth"> & {
  */
 export const NodeHealthSchema: GenMessage<NodeHealth> = /*@__PURE__*/
   messageDesc(file_molchuan_node_v1_system, 3);
+
+/**
+ * @generated from message molchuan.node.v1.NetInterface
+ */
+export type NetInterface = Message<"molchuan.node.v1.NetInterface"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: double rx_bytes_per_sec = 2;
+   */
+  rxBytesPerSec: number;
+
+  /**
+   * @generated from field: double tx_bytes_per_sec = 3;
+   */
+  txBytesPerSec: number;
+};
+
+/**
+ * Describes the message molchuan.node.v1.NetInterface.
+ * Use `create(NetInterfaceSchema)` to create a new message.
+ */
+export const NetInterfaceSchema: GenMessage<NetInterface> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_system, 4);
+
+/**
+ * @generated from message molchuan.node.v1.DiskUsage
+ */
+export type DiskUsage = Message<"molchuan.node.v1.DiskUsage"> & {
+  /**
+   * @generated from field: string mount = 1;
+   */
+  mount: string;
+
+  /**
+   * @generated from field: uint64 used_bytes = 2;
+   */
+  usedBytes: bigint;
+
+  /**
+   * @generated from field: uint64 avail_bytes = 3;
+   */
+  availBytes: bigint;
+
+  /**
+   * @generated from field: uint64 total_bytes = 4;
+   */
+  totalBytes: bigint;
+};
+
+/**
+ * Describes the message molchuan.node.v1.DiskUsage.
+ * Use `create(DiskUsageSchema)` to create a new message.
+ */
+export const DiskUsageSchema: GenMessage<DiskUsage> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_system, 5);
+
+/**
+ * @generated from message molchuan.node.v1.ProcessUsage
+ */
+export type ProcessUsage = Message<"molchuan.node.v1.ProcessUsage"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: uint32 count = 2;
+   */
+  count: number;
+
+  /**
+   * Aggregate CPU percent normalized to 0-100 across all logical cores.
+   *
+   * @generated from field: double cpu_percent = 3;
+   */
+  cpuPercent: number;
+
+  /**
+   * @generated from field: uint64 rss_bytes = 4;
+   */
+  rssBytes: bigint;
+};
+
+/**
+ * Describes the message molchuan.node.v1.ProcessUsage.
+ * Use `create(ProcessUsageSchema)` to create a new message.
+ */
+export const ProcessUsageSchema: GenMessage<ProcessUsage> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_system, 6);
+
+/**
+ * @generated from message molchuan.node.v1.NodeHealthDetail
+ */
+export type NodeHealthDetail = Message<"molchuan.node.v1.NodeHealthDetail"> & {
+  /**
+   * @generated from field: repeated molchuan.node.v1.NetInterface net_interfaces = 1;
+   */
+  netInterfaces: NetInterface[];
+
+  /**
+   * @generated from field: repeated molchuan.node.v1.DiskUsage disks = 2;
+   */
+  disks: DiskUsage[];
+
+  /**
+   * @generated from field: repeated molchuan.node.v1.ProcessUsage top_cpu = 3;
+   */
+  topCpu: ProcessUsage[];
+
+  /**
+   * @generated from field: repeated molchuan.node.v1.ProcessUsage top_mem = 4;
+   */
+  topMem: ProcessUsage[];
+};
+
+/**
+ * Describes the message molchuan.node.v1.NodeHealthDetail.
+ * Use `create(NodeHealthDetailSchema)` to create a new message.
+ */
+export const NodeHealthDetailSchema: GenMessage<NodeHealthDetail> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_system, 7);
 
 /**
  * @generated from message molchuan.node.v1.GetHealthRequest
@@ -172,7 +386,7 @@ export type GetHealthRequest = Message<"molchuan.node.v1.GetHealthRequest"> & {
  * Use `create(GetHealthRequestSchema)` to create a new message.
  */
 export const GetHealthRequestSchema: GenMessage<GetHealthRequest> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_system, 4);
+  messageDesc(file_molchuan_node_v1_system, 8);
 
 /**
  * @generated from message molchuan.node.v1.GetHealthResponse
@@ -189,7 +403,56 @@ export type GetHealthResponse = Message<"molchuan.node.v1.GetHealthResponse"> & 
  * Use `create(GetHealthResponseSchema)` to create a new message.
  */
 export const GetHealthResponseSchema: GenMessage<GetHealthResponse> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_system, 5);
+  messageDesc(file_molchuan_node_v1_system, 9);
+
+/**
+ * @generated from message molchuan.node.v1.WatchHealthRequest
+ */
+export type WatchHealthRequest = Message<"molchuan.node.v1.WatchHealthRequest"> & {
+  /**
+   * @generated from field: bool detail = 1;
+   */
+  detail: boolean;
+};
+
+/**
+ * Describes the message molchuan.node.v1.WatchHealthRequest.
+ * Use `create(WatchHealthRequestSchema)` to create a new message.
+ */
+export const WatchHealthRequestSchema: GenMessage<WatchHealthRequest> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_system, 10);
+
+/**
+ * @generated from message molchuan.node.v1.WatchHealthResponse
+ */
+export type WatchHealthResponse = Message<"molchuan.node.v1.WatchHealthResponse"> & {
+  /**
+   * @generated from field: molchuan.node.v1.NodeHealth health = 1;
+   */
+  health?: NodeHealth | undefined;
+
+  /**
+   * Populated when WatchHealthRequest.detail is true.
+   *
+   * @generated from field: molchuan.node.v1.NodeHealthDetail detail = 2;
+   */
+  detail?: NodeHealthDetail | undefined;
+
+  /**
+   * Populated on the first message only: chronological samples within the
+   * retention window, ending with health.
+   *
+   * @generated from field: repeated molchuan.node.v1.NodeHealth history = 3;
+   */
+  history: NodeHealth[];
+};
+
+/**
+ * Describes the message molchuan.node.v1.WatchHealthResponse.
+ * Use `create(WatchHealthResponseSchema)` to create a new message.
+ */
+export const WatchHealthResponseSchema: GenMessage<WatchHealthResponse> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_system, 11);
 
 /**
  * @generated from message molchuan.node.v1.ShutdownRequest
@@ -202,7 +465,7 @@ export type ShutdownRequest = Message<"molchuan.node.v1.ShutdownRequest"> & {
  * Use `create(ShutdownRequestSchema)` to create a new message.
  */
 export const ShutdownRequestSchema: GenMessage<ShutdownRequest> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_system, 6);
+  messageDesc(file_molchuan_node_v1_system, 12);
 
 /**
  * @generated from message molchuan.node.v1.ShutdownResponse
@@ -215,7 +478,7 @@ export type ShutdownResponse = Message<"molchuan.node.v1.ShutdownResponse"> & {
  * Use `create(ShutdownResponseSchema)` to create a new message.
  */
 export const ShutdownResponseSchema: GenMessage<ShutdownResponse> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_system, 7);
+  messageDesc(file_molchuan_node_v1_system, 13);
 
 /**
  * NodeSettings is what the node does on its own, whichever client is open.
@@ -250,7 +513,7 @@ export type NodeSettings = Message<"molchuan.node.v1.NodeSettings"> & {
  * Use `create(NodeSettingsSchema)` to create a new message.
  */
 export const NodeSettingsSchema: GenMessage<NodeSettings> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_system, 8);
+  messageDesc(file_molchuan_node_v1_system, 14);
 
 /**
  * @generated from message molchuan.node.v1.AgentSettings
@@ -291,7 +554,7 @@ export type AgentSettings = Message<"molchuan.node.v1.AgentSettings"> & {
  * Use `create(AgentSettingsSchema)` to create a new message.
  */
 export const AgentSettingsSchema: GenMessage<AgentSettings> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_system, 9);
+  messageDesc(file_molchuan_node_v1_system, 15);
 
 /**
  * @generated from message molchuan.node.v1.GetSettingsRequest
@@ -304,7 +567,7 @@ export type GetSettingsRequest = Message<"molchuan.node.v1.GetSettingsRequest"> 
  * Use `create(GetSettingsRequestSchema)` to create a new message.
  */
 export const GetSettingsRequestSchema: GenMessage<GetSettingsRequest> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_system, 10);
+  messageDesc(file_molchuan_node_v1_system, 16);
 
 /**
  * @generated from message molchuan.node.v1.GetSettingsResponse
@@ -321,7 +584,7 @@ export type GetSettingsResponse = Message<"molchuan.node.v1.GetSettingsResponse"
  * Use `create(GetSettingsResponseSchema)` to create a new message.
  */
 export const GetSettingsResponseSchema: GenMessage<GetSettingsResponse> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_system, 11);
+  messageDesc(file_molchuan_node_v1_system, 17);
 
 /**
  * @generated from message molchuan.node.v1.UpdateSettingsRequest
@@ -338,7 +601,7 @@ export type UpdateSettingsRequest = Message<"molchuan.node.v1.UpdateSettingsRequ
  * Use `create(UpdateSettingsRequestSchema)` to create a new message.
  */
 export const UpdateSettingsRequestSchema: GenMessage<UpdateSettingsRequest> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_system, 12);
+  messageDesc(file_molchuan_node_v1_system, 18);
 
 /**
  * @generated from message molchuan.node.v1.UpdateSettingsResponse
@@ -355,7 +618,7 @@ export type UpdateSettingsResponse = Message<"molchuan.node.v1.UpdateSettingsRes
  * Use `create(UpdateSettingsResponseSchema)` to create a new message.
  */
 export const UpdateSettingsResponseSchema: GenMessage<UpdateSettingsResponse> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_system, 13);
+  messageDesc(file_molchuan_node_v1_system, 19);
 
 /**
  * @generated from message molchuan.node.v1.OpenControlBridgeRequest
@@ -388,7 +651,7 @@ export type OpenControlBridgeRequest = Message<"molchuan.node.v1.OpenControlBrid
  * Use `create(OpenControlBridgeRequestSchema)` to create a new message.
  */
 export const OpenControlBridgeRequestSchema: GenMessage<OpenControlBridgeRequest> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_system, 14);
+  messageDesc(file_molchuan_node_v1_system, 20);
 
 /**
  * @generated from message molchuan.node.v1.BridgeHello
@@ -405,7 +668,7 @@ export type BridgeHello = Message<"molchuan.node.v1.BridgeHello"> & {
  * Use `create(BridgeHelloSchema)` to create a new message.
  */
 export const BridgeHelloSchema: GenMessage<BridgeHello> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_system, 15);
+  messageDesc(file_molchuan_node_v1_system, 21);
 
 /**
  * @generated from message molchuan.node.v1.BridgeReply
@@ -437,7 +700,7 @@ export type BridgeReply = Message<"molchuan.node.v1.BridgeReply"> & {
  * Use `create(BridgeReplySchema)` to create a new message.
  */
 export const BridgeReplySchema: GenMessage<BridgeReply> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_system, 16);
+  messageDesc(file_molchuan_node_v1_system, 22);
 
 /**
  * @generated from message molchuan.node.v1.OpenControlBridgeResponse
@@ -464,7 +727,7 @@ export type OpenControlBridgeResponse = Message<"molchuan.node.v1.OpenControlBri
  * Use `create(OpenControlBridgeResponseSchema)` to create a new message.
  */
 export const OpenControlBridgeResponseSchema: GenMessage<OpenControlBridgeResponse> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_system, 17);
+  messageDesc(file_molchuan_node_v1_system, 23);
 
 /**
  * SystemService describes the node process itself.
@@ -531,6 +794,17 @@ export const SystemService: GenService<{
     methodKind: "unary";
     input: typeof GetHealthRequestSchema;
     output: typeof GetHealthResponseSchema;
+  },
+  /**
+   * Streams host health metrics at a regular interval; the first response carries
+   * recent history from the node's ring buffer for immediate chart rendering.
+   *
+   * @generated from rpc molchuan.node.v1.SystemService.WatchHealth
+   */
+  watchHealth: {
+    methodKind: "server_streaming";
+    input: typeof WatchHealthRequestSchema;
+    output: typeof WatchHealthResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_molchuan_node_v1_system, 0);

@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -113,9 +114,10 @@ func TestWindowsNodeInfoAndHealth(t *testing.T) {
 	if info.Os != "windows" || info.HomeDir == "" || strings.Contains(info.HomeDir, `\`) {
 		t.Errorf("info %v", info)
 	}
-	h := sampleHealth(info.HomeDir)
+	c := newPlatformHealth(info.HomeDir)
+	h, _ := c.sample(context.Background(), false)
 	time.Sleep(200 * time.Millisecond)
-	h = sampleHealth(info.HomeDir)
+	h, _ = c.sample(context.Background(), true)
 	if h.MemTotalBytes == 0 || h.MemUsedBytes == 0 || h.MemUsedBytes > h.MemTotalBytes {
 		t.Errorf("memory %d of %d", h.MemUsedBytes, h.MemTotalBytes)
 	}
