@@ -407,13 +407,13 @@ func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, 
 		if err != nil {
 			return nil, err
 		}
-		parentView, err := parentSess.View(ctx, 0)
+		parentSnap, err := parentSess.Snapshot(ctx)
 		if err != nil {
 			return nil, err
 		}
 		ws := req.TargetWorkspace
 		if ws == "" {
-			ws = parentView.Session.Workspace
+			ws = parentSnap.Workspace
 		}
 		cfg := &nodev1.DiscussionConfig{
 			Preset:             req.Preset,
@@ -492,18 +492,18 @@ func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, 
 		if err != nil {
 			return nil, err
 		}
-		view, err := s.View(ctx, 0)
+		snap, err := s.Snapshot(ctx)
 		if err != nil {
 			return nil, err
 		}
-		if view.Session.Agent != session.DiscussionAgentID {
+		if snap.Agent != session.DiscussionAgentID {
 			return nil, connect.NewError(connect.CodeInvalidArgument, "目标会话不是讨论室")
 		}
 		text := req.Text
 		mode := nodev1.SendMode_SEND_MODE_UNSPECIFIED
 		if req.Summarize {
 			text = "/summarize"
-			if view.Session.State == nodev1.SessionState_SESSION_STATE_RUNNING {
+			if snap.State == nodev1.SessionState_SESSION_STATE_RUNNING {
 				mode = nodev1.SendMode_SEND_MODE_STEER
 			}
 		} else if req.Steer {
@@ -594,6 +594,13 @@ func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, 
 		s, err := h.n.sessions.Get(req.Session)
 		if err != nil {
 			return nil, err
+		}
+		snap, err := s.Snapshot(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if snap.Agent != session.DiscussionAgentID {
+			return nil, connect.NewError(connect.CodeInvalidArgument, "目标会话不是讨论室")
 		}
 		if err := s.Interrupt(ctx); err != nil {
 			return nil, err

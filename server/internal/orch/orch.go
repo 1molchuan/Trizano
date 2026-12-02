@@ -512,6 +512,8 @@ func WatchOutcomeString(o nodev1.WatchOutcome) string {
 		return "timed_out"
 	case nodev1.WatchOutcome_WATCH_OUTCOME_STALLED:
 		return "stalled"
+	case nodev1.WatchOutcome_WATCH_OUTCOME_INPUT_CLEARED:
+		return "input_cleared"
 	default:
 		return ""
 	}
