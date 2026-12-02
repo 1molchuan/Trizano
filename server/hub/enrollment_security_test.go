@@ -73,7 +73,7 @@ func TestSecurityEnrollmentValidationNoAmplificationAndCodeRequired(t *testing.T
 	}
 
 	// Issue #3 + #8: Hub-bound enrollment signature and no broadcast amplification on repeated Finish.
-	sub := h.events.Subscribe(0)
+	sub := h.events.Subscribe(0, "")
 	defer sub.Close()
 
 	startRes, err := enrollClient.StartNodeEnrollment(t.Context(), &hubv1.StartNodeEnrollmentRequest{

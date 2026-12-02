@@ -14,13 +14,13 @@ import (
 type eventService struct{ n *Node }
 
 func (s eventService) Watch(ctx context.Context, req *nodev1.WatchRequest, stream nodev1connect.EventServiceWatchServerStream) error {
-	sub := s.n.events.Subscribe(req.Since)
+	sub := s.n.events.Subscribe(req.Since, req.Boot)
 	defer sub.Close()
 	helloSeq := sub.Head
 	if sub.Resumed {
 		helloSeq = req.Since
 	}
-	hello := &nodev1.Event{Seq: helloSeq, Kind: &nodev1.Event_Hello{Hello: &nodev1.Hello{Resumed: sub.Resumed}}}
+	hello := &nodev1.Event{Seq: helloSeq, Kind: &nodev1.Event_Hello{Hello: &nodev1.Hello{Resumed: sub.Resumed, Boot: s.n.events.Boot()}}}
 	if err := stream.Send(&nodev1.WatchResponse{Event: hello}); err != nil {
 		return err
 	}

@@ -3,6 +3,7 @@
 package eventlog
 
 import (
+	"crypto/rand"
 	"errors"
 	"sync"
 	"time"
@@ -27,6 +28,7 @@ type Log[E any] struct {
 	maxBytes int
 	maxAge   time.Duration
 	size     func(E) int
+	boot     string
 
 	mu    sync.Mutex
 	next  uint64
@@ -38,12 +40,13 @@ type Log[E any] struct {
 // New returns a log that keeps the most recent events up to maxBytes in all,
 // as size measures them, and none older than maxAge. Seqs start at the
 // current time in microseconds, so a restarted process always issues seqs
-// above those of its previous run.
+// above those of its previous run, and the log gets a random boot.
 func New[E any](maxBytes int, maxAge time.Duration, size func(E) int) *Log[E] {
 	return &Log[E]{
 		maxBytes: maxBytes,
 		maxAge:   maxAge,
 		size:     size,
+		boot:     rand.Text(),
 		next:     uint64(time.Now().UnixMicro()),
 		subs:     make(map[*Sub[E]]struct{}),
 	}
@@ -73,6 +76,10 @@ func (l *Log[E]) Append(build func(seq uint64) E) E {
 	return data
 }
 
+// Boot tells this log from those of other process starts: a seq resumes only
+// within its boot.
+func (l *Log[E]) Boot() string { return l.boot }
+
 // Head is the seq of the last event appended.
 func (l *Log[E]) Head() uint64 {
 	l.mu.Lock()
@@ -81,16 +88,16 @@ func (l *Log[E]) Head() uint64 {
 }
 
 // Subscribe starts a subscription to every event appended from now on.
-// When the events after since are still kept, the subscription is Resumed and
-// its Backlog holds them; otherwise, or when since is 0, the caller starts
-// over from Head.
-func (l *Log[E]) Subscribe(since uint64) *Sub[E] {
+// When since is of this log's boot and the events after it are still kept,
+// the subscription is Resumed and its Backlog holds them; otherwise, or when
+// since is 0, the caller starts over from Head.
+func (l *Log[E]) Subscribe(since uint64, boot string) *Sub[E] {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.prune(time.Now())
 	sub := &Sub[E]{log: l, c: make(chan E, subscriberBuffer), done: make(chan struct{}), Head: l.next - 1}
 	switch {
-	case since == 0 || since > sub.Head:
+	case boot != l.boot || since == 0 || since > sub.Head:
 	case len(l.buf) == 0:
 		sub.Resumed = since == sub.Head
 	default:

@@ -24,7 +24,9 @@ const (
 type WatchRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Seq of the last event the caller applied. 0 to start from now.
-	Since         uint64 `protobuf:"varint,1,opt,name=since,proto3" json:"since,omitempty"`
+	Since uint64 `protobuf:"varint,1,opt,name=since,proto3" json:"since,omitempty"`
+	// Boot of the log `since` belongs to. Resuming requires it to match.
+	Boot          string `protobuf:"bytes,2,opt,name=boot,proto3" json:"boot,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -64,6 +66,13 @@ func (x *WatchRequest) GetSince() uint64 {
 		return x.Since
 	}
 	return 0
+}
+
+func (x *WatchRequest) GetBoot() string {
+	if x != nil {
+		return x.Boot
+	}
+	return ""
 }
 
 type WatchResponse struct {
@@ -378,12 +387,14 @@ func (*Event_Commands) isEvent_Kind() {}
 func (*Event_Settings) isEvent_Kind() {}
 
 // Hello is the first event of every Watch. Its seq is where the caller
-// stands: watch again with since set to it to resume.
+// stands: watch again with since set to it and boot to its boot to resume.
 type Hello struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// True when the events after `since` follow. False when they could not be
 	// replayed: the caller reloads its state and applies events from here on.
-	Resumed       bool `protobuf:"varint,1,opt,name=resumed,proto3" json:"resumed,omitempty"`
+	Resumed bool `protobuf:"varint,1,opt,name=resumed,proto3" json:"resumed,omitempty"`
+	// Random per process start; a cursor from another boot never resumes.
+	Boot          string `protobuf:"bytes,2,opt,name=boot,proto3" json:"boot,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -423,6 +434,13 @@ func (x *Hello) GetResumed() bool {
 		return x.Resumed
 	}
 	return false
+}
+
+func (x *Hello) GetBoot() string {
+	if x != nil {
+		return x.Boot
+	}
+	return ""
 }
 
 // AgentsChanged carries the node's agents after what one offers changed,
@@ -1023,9 +1041,10 @@ var File_molchuan_node_v1_event_proto protoreflect.FileDescriptor
 
 const file_molchuan_node_v1_event_proto_rawDesc = "" +
 	"\n" +
-	"\x1cmolchuan/node/v1/event.proto\x12\x10molchuan.node.v1\x1a\x1cmolchuan/node/v1/agent.proto\x1a\x1bmolchuan/node/v1/item.proto\x1a\x1emolchuan/node/v1/session.proto\x1a\x1dmolchuan/node/v1/system.proto\x1a\x1fmolchuan/node/v1/terminal.proto\x1a molchuan/node/v1/workspace.proto\"$\n" +
+	"\x1cmolchuan/node/v1/event.proto\x12\x10molchuan.node.v1\x1a\x1cmolchuan/node/v1/agent.proto\x1a\x1bmolchuan/node/v1/item.proto\x1a\x1emolchuan/node/v1/session.proto\x1a\x1dmolchuan/node/v1/system.proto\x1a\x1fmolchuan/node/v1/terminal.proto\x1a molchuan/node/v1/workspace.proto\"8\n" +
 	"\fWatchRequest\x12\x14\n" +
-	"\x05since\x18\x01 \x01(\x04R\x05since\">\n" +
+	"\x05since\x18\x01 \x01(\x04R\x05since\x12\x12\n" +
+	"\x04boot\x18\x02 \x01(\tR\x04boot\">\n" +
 	"\rWatchResponse\x12-\n" +
 	"\x05event\x18\x01 \x01(\v2\x17.molchuan.node.v1.EventR\x05event\"\xeb\x06\n" +
 	"\x05Event\x12\x10\n" +
@@ -1044,9 +1063,10 @@ const file_molchuan_node_v1_event_proto_rawDesc = "" +
 	"\x04task\x18\x14 \x01(\v2\x1d.molchuan.node.v1.TaskChangedH\x00R\x04task\x12F\n" +
 	"\bcommands\x18\x15 \x01(\v2(.molchuan.node.v1.SessionCommandsChangedH\x00R\bcommands\x12?\n" +
 	"\bsettings\x18\x16 \x01(\v2!.molchuan.node.v1.SettingsChangedH\x00R\bsettingsB\x06\n" +
-	"\x04kind\"!\n" +
+	"\x04kind\"5\n" +
 	"\x05Hello\x12\x18\n" +
-	"\aresumed\x18\x01 \x01(\bR\aresumed\"@\n" +
+	"\aresumed\x18\x01 \x01(\bR\aresumed\x12\x12\n" +
+	"\x04boot\x18\x02 \x01(\tR\x04boot\"@\n" +
 	"\rAgentsChanged\x12/\n" +
 	"\x06agents\x18\x01 \x03(\v2\x17.molchuan.node.v1.AgentR\x06agents\"M\n" +
 	"\x10WorkspaceChanged\x129\n" +

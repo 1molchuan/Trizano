@@ -428,7 +428,7 @@ func (h *Hub) freeID(host, distro string) (string, error) {
 type eventService struct{ h *Hub }
 
 func (s eventService) Watch(ctx context.Context, req *hubv1.WatchRequest, stream hubv1connect.EventServiceWatchServerStream) error {
-	sub := s.h.events.Subscribe(req.Since)
+	sub := s.h.events.Subscribe(req.Since, s.h.events.Boot())
 	defer sub.Close()
 	seq := sub.Head
 	if sub.Resumed {

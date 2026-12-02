@@ -186,7 +186,7 @@ func TestRejectedSettings(t *testing.T) {
 func TestSettingsChanged(t *testing.T) {
 	n := openNode(t, t.TempDir(), newAgentLog())
 	defer n.Close()
-	sub := n.events.Subscribe(n.events.Head())
+	sub := n.events.Subscribe(n.events.Head(), n.events.Boot())
 	defer sub.Close()
 	settings := &nodev1.NodeSettings{Agents: map[string]*nodev1.AgentSettings{"two": {Disabled: true}}}
 	if _, err := n.UpdateSettings(t.Context(), settings); err != nil {
