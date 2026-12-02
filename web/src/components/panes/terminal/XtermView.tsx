@@ -11,6 +11,7 @@ import { create } from "@bufbuild/protobuf";
 import { TerminalSizeSchema, type TerminalSize } from "@molchuan/proto/node/v1/terminal";
 
 import { pathLinks, type Cell } from "~/components/panes/terminal/pathLinks";
+import { isTerminalResponse } from "~/components/panes/terminal/replayFilter";
 import { attachTerminal, type TerminalStatus } from "~/components/panes/terminal/socket";
 import { xtermTheme } from "~/components/panes/terminal/xtermTheme";
 import { ContextMenu, ContextMenuItem, ContextMenuPopup, ContextMenuSeparator, ContextMenuTrigger } from "~/components/ui/context-menu";
@@ -157,6 +158,8 @@ export function XtermView(p: {
 
     const size = () => create(TerminalSizeSchema, { cols: t.cols, rows: t.rows });
     const encoder = new TextEncoder();
+    // Counts in-flight snapshot writes so replayed DA/DSR/OSC queries do not send stale answers back to the PTY.
+    let replayPending = 0;
     const socket = attachTerminal(
       nodeId,
       name,
@@ -164,7 +167,11 @@ export function XtermView(p: {
         size,
         snapshot: (data) => {
           t.reset();
-          t.write(data);
+          if (data.length === 0) return;
+          replayPending++;
+          t.write(data, () => {
+            replayPending = Math.max(0, replayPending - 1);
+          });
         },
         output: (data) => t.write(data),
         exited: (code) => t.write(`\r\n\x1b[2m[进程已退出，退出码 ${code}]\x1b[0m`),
@@ -172,8 +179,14 @@ export function XtermView(p: {
       },
       ready,
     );
-    t.onData((data) => socket.input(encoder.encode(data)));
-    t.onBinary((data) => socket.input(Uint8Array.from(data, (c) => c.charCodeAt(0))));
+    t.onData((data) => {
+      if (replayPending > 0 && isTerminalResponse(data)) return;
+      socket.input(encoder.encode(data));
+    });
+    t.onBinary((data) => {
+      if (replayPending > 0) return;
+      socket.input(Uint8Array.from(data, (c) => c.charCodeAt(0)));
+    });
     // The screen follows the pane at once; the node hears the size it settled on at most every RESIZE_MS.
     let resizing: ReturnType<typeof setTimeout> | undefined;
     t.onResize(() => {
