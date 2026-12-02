@@ -4,86 +4,123 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 )
 
 // ParseMentions finds participant IDs explicitly addressed with @name or @id in
-// text. Longest candidate aliases are checked first so names containing spaces
-// or parentheses (e.g. "@Claude (架构师)") match cleanly.
+// text. Longest candidate aliases are checked first (with exact Name preferred
+// over Id on ties) using case-insensitive rune matching directly against text
+// so Unicode case-folding length changes never shift offsets.
 func ParseMentions(text string, participants []*nodev1.DiscussionParticipant) []string {
 	if !strings.ContainsAny(text, "@＠") || len(participants) == 0 {
 		return nil
 	}
 	type alias struct {
-		token string
-		id    string
+		runes  []rune
+		id     string
+		isName bool
 	}
 	var aliases []alias
 	for _, p := range participants {
 		if name := strings.TrimSpace(p.Name); name != "" {
-			aliases = append(aliases, alias{token: strings.ToLower(name), id: p.Id})
+			aliases = append(aliases, alias{runes: []rune(name), id: p.Id, isName: true})
 		}
 		if id := strings.TrimSpace(p.Id); id != "" {
-			aliases = append(aliases, alias{token: strings.ToLower(id), id: p.Id})
+			aliases = append(aliases, alias{runes: []rune(id), id: p.Id, isName: false})
 		}
 	}
-	sort.Slice(aliases, func(i, j int) bool {
-		return len(aliases[i].token) > len(aliases[j].token)
+	sort.SliceStable(aliases, func(i, j int) bool {
+		if len(aliases[i].runes) != len(aliases[j].runes) {
+			return len(aliases[i].runes) > len(aliases[j].runes)
+		}
+		if aliases[i].isName != aliases[j].isName {
+			return aliases[i].isName
+		}
+		return false
 	})
 
-	lower := strings.ToLower(text)
 	seen := make(map[string]bool)
 	var out []string
 
-	for i := 0; i < len(lower); {
-		if lower[i] == '@' || strings.HasPrefix(lower[i:], "＠") {
+	for i := 0; i < len(text); {
+		r, size := utf8.DecodeRuneInString(text[i:])
+		if r == '@' || r == '＠' {
 			// Skip email-like substrings such as foo@bar.
-			if i > 0 && isMentionWordByte(lower[i-1]) {
-				i++
+			if i > 0 && isMentionWordByte(text[i-1]) {
+				i += size
 				continue
 			}
-			sepLen := 1
-			if strings.HasPrefix(lower[i:], "＠") {
-				sepLen = len("＠")
-			}
-			rest := lower[i+sepLen:]
+			rest := text[i+size:]
 			matched := false
 			for _, a := range aliases {
-				if strings.HasPrefix(rest, a.token) && mentionBoundaryAfter(rest[len(a.token):]) {
+				if consumed, ok := matchPrefixFold(rest, a.runes); ok && mentionBoundaryAfter(a.runes, rest[consumed:]) {
 					if !seen[a.id] {
 						seen[a.id] = true
 						out = append(out, a.id)
 					}
-					i += sepLen + len(a.token)
+					i += size + consumed
 					matched = true
 					break
 				}
 			}
 			if !matched {
-				i += sepLen
+				i += size
 			}
 			continue
 		}
-		i++
+		i += size
 	}
 	return out
 }
 
-func isMentionWordByte(b byte) bool {
-	return (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_' || b == '.'
+func matchPrefixFold(s string, target []rune) (int, bool) {
+	pos := 0
+	for _, want := range target {
+		if pos >= len(s) {
+			return 0, false
+		}
+		got, size := utf8.DecodeRuneInString(s[pos:])
+		if !runeEqualFold(got, want) {
+			return 0, false
+		}
+		pos += size
+	}
+	return pos, true
 }
 
-func mentionBoundaryAfter(s string) bool {
-	if s == "" {
+func runeEqualFold(a, b rune) bool {
+	if a == b {
 		return true
 	}
-	r := []rune(s)[0]
+	return unicode.ToLower(a) == unicode.ToLower(b)
+}
+
+func isMentionWordByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b == '.'
+}
+
+func isASCIIAlphaNum(r rune) bool {
+	return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
+}
+
+func mentionBoundaryAfter(matched []rune, rest string) bool {
+	if rest == "" {
+		return true
+	}
+	r, _ := utf8.DecodeRuneInString(rest)
 	if unicode.IsSpace(r) {
 		return true
 	}
 	switch r {
 	case ',', '.', ':', ';', '!', '?', ')', ']', '}', '，', '。', '：', '；', '！', '？', '、', '）':
+		return true
+	}
+	// Allow an ASCII identifier name immediately followed by CJK text (e.g. "@Claude请分析")
+	// while still rejecting ASCII continuation ("@ClaudeCode").
+	if len(matched) > 0 && isASCIIAlphaNum(matched[len(matched)-1]) &&
+		(unicode.Is(unicode.Han, r) || unicode.Is(unicode.Hiragana, r) || unicode.Is(unicode.Katakana, r) || unicode.Is(unicode.Hangul, r)) {
 		return true
 	}
 	return false

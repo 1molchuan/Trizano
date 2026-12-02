@@ -747,6 +747,10 @@ func (m *Manager) Create(ctx context.Context, req *nodev1.CreateSessionRequest) 
 	if req.Agent == DiscussionAgentID {
 		return m.createDiscussion(ctx, req)
 	}
+	return m.createSession(ctx, req, true)
+}
+
+func (m *Manager) createSession(ctx context.Context, req *nodev1.CreateSessionRequest, resolveParent bool) (*nodev1.Session, error) {
 	wsPath, err := m.workspaces.Path(req.Workspace)
 	if err != nil {
 		return nil, err
@@ -761,28 +765,24 @@ func (m *Manager) Create(ctx context.Context, req *nodev1.CreateSessionRequest) 
 
 	// Resolve model and mode: delegated sessions apply settings overrides and
 	// default to the target agent's auto posture when explicit values are omitted.
-	// Discussion participant child sessions use ResolveDiscussionMode instead.
+	// Discussion participants pass resolveParent=false with mode/plan already
+	// resolved via ResolveDiscussionMode (also avoiding calling back into the
+	// room session actor during shutdown).
 	model := req.Model
 	mode := req.Mode
 	plan := req.Plan
-	if req.Parent != nil {
+	if resolveParent && req.Parent != nil {
 		defModel, defMode := m.DelegationDefault(agent.Id)
 		var parentAgent, parentMode string
 		if req.Parent.NodeId == "" || req.Parent.NodeId == m.LocalNodeID() {
 			if ps, err := m.Get(req.Parent.Session); err == nil {
-				if snap := ps.snapshot(); snap != nil {
+				if snap, serr := ps.Snapshot(ctx); serr == nil && snap != nil {
 					parentAgent, parentMode = snap.Agent, snap.Mode
 				}
 			}
 		}
 		model = ResolveDelegationModel(agent, model, defModel)
-		if parentAgent == DiscussionAgentID {
-			if mode == "" && !plan {
-				mode, plan = ResolveDiscussionMode(agent, "", false)
-			}
-		} else {
-			mode = ResolveDelegationMode(agent, mode, defMode, parentAgent, parentMode)
-		}
+		mode = ResolveDelegationMode(agent, mode, defMode, parentAgent, parentMode)
 	}
 
 	want := driver.Settings{
@@ -1020,8 +1020,9 @@ func (m *Manager) Delete(ctx context.Context, name string, removeWorktree bool) 
 	}
 	s.stop()
 	m.watches.OnSessionDeleted(name)
+	var archiveErr error
 	if snap.Agent == DiscussionAgentID {
-		m.archiveDiscussionParticipants(ctx, name, snap.Discussion)
+		archiveErr = m.archiveDiscussionParticipants(ctx, name, snap.Discussion)
 	}
 	own, err := m.store.OwnAttachments(s.id)
 	if err != nil {
@@ -1044,6 +1045,9 @@ func (m *Manager) Delete(ctx context.Context, name string, removeWorktree bool) 
 			errors.As(err, &kept)
 			return connect.Errorf(kept.Code(), "会话已删除。%s", kept.Message())
 		}
+	}
+	if archiveErr != nil {
+		return connect.Errorf(connect.CodeInternal, "讨论室已删除，但部分参与者归档失败：%v", archiveErr)
 	}
 	return nil
 }

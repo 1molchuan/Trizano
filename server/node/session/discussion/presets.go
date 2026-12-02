@@ -188,13 +188,12 @@ var BuiltinPresets = []Preset{
 				PromptHint:    "针对对方最新论点逐条质询与反驳，严禁无新证据附和；若已充分陈述无新增论据请将 STATUS 设为 PASS。",
 			},
 			{
-				Name:         "裁判裁决",
-				Kind:         PhaseSynthesize,
-				SpeakerRoles: []string{"judge"},
-				Parallel:     false,
-				Visibility:   VisibilityFullTranscript,
-				MaxRounds:    1,
-				PromptHint:   "作为中立裁判，请审阅正反双方的完整交锋轨迹，分节输出：1) 双方共识；2) 核心争议与双方最强证据；3) 最终裁决与采纳建议。",
+				Name:       "裁判裁决",
+				Kind:       PhaseSynthesize,
+				Parallel:   false,
+				Visibility: VisibilityFullTranscript,
+				MaxRounds:  1,
+				PromptHint: "作为中立裁判，请审阅正反双方的完整交锋轨迹，分节输出：1) 双方共识；2) 核心争议与双方最强证据；3) 最终裁决与采纳建议。",
 			},
 		},
 		Defaults: BudgetConfig{
@@ -257,13 +256,12 @@ var BuiltinPresets = []Preset{
 				PromptHint:    "主讲人逐条回应评审意见，评审者复核并明确是否仍有阻塞项；无新问题且无阻塞项请将 STATUS 设为 PASS。",
 			},
 			{
-				Name:         "评审结论",
-				Kind:         PhaseSynthesize,
-				SpeakerRoles: []string{"author"},
-				Parallel:     false,
-				Visibility:   VisibilityFullTranscript,
-				MaxRounds:    1,
-				PromptHint:   "请整理本次评审结论清单：1) 已确认采纳的修改项；2) 仍有分歧或待决策事项与各方证据；3) 评审结论与下一步。",
+				Name:       "评审结论",
+				Kind:       PhaseSynthesize,
+				Parallel:   false,
+				Visibility: VisibilityFullTranscript,
+				MaxRounds:  1,
+				PromptHint: "请整理本次评审结论清单：1) 已确认采纳的修改项；2) 仍有分歧或待决策事项与各方证据；3) 评审结论与下一步。",
 			},
 		},
 		Defaults: BudgetConfig{
@@ -306,8 +304,14 @@ func NormalizeAndValidateConfig(raw *nodev1.DiscussionConfig, localNodeID string
 	if cfg.MaxRounds < 0 {
 		return nil, Preset{}, connect.NewError(connect.CodeInvalidArgument, "max_rounds 不能为负数")
 	}
+	if cfg.MaxRounds == 0 {
+		cfg.MaxRounds = preset.Defaults.MaxTotalRounds
+	}
 	if cfg.MaxWallSeconds < 0 {
 		return nil, Preset{}, connect.NewError(connect.CodeInvalidArgument, "max_wall_seconds 不能为负数")
+	}
+	if cfg.MaxWallSeconds == 0 {
+		cfg.MaxWallSeconds = preset.Defaults.MaxWallSeconds
 	}
 	if cfg.MaxCostUsd < 0 {
 		return nil, Preset{}, connect.NewError(connect.CodeInvalidArgument, "max_cost_usd 不能为负数")
@@ -321,6 +325,9 @@ func NormalizeAndValidateConfig(raw *nodev1.DiscussionConfig, localNodeID string
 		if p == nil {
 			return nil, Preset{}, connect.Errorf(connect.CodeInvalidArgument, "参与者 #%d 不能为空", i+1)
 		}
+		// Server-owned binding fields must never be accepted from clients at creation time.
+		p.Session = ""
+		p.LastSeenRev = 0
 		p.Agent = strings.TrimSpace(p.Agent)
 		if p.Agent == "" {
 			return nil, Preset{}, connect.Errorf(connect.CodeInvalidArgument, "参与者 #%d 缺少智能体", i+1)

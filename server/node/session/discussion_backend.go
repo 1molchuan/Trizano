@@ -3,7 +3,9 @@ package session
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -52,7 +54,7 @@ func (b *localDiscussionBackend) CreateParticipant(ctx context.Context, spec dis
 	if spec.RoleLabel != "" {
 		title = fmt.Sprintf("%s · %s", spec.ParticipantName, spec.RoleLabel)
 	}
-	created, err := b.mgr.Create(ctx, &nodev1.CreateSessionRequest{
+	created, err := b.mgr.createSession(ctx, &nodev1.CreateSessionRequest{
 		Workspace: spec.Workspace,
 		Agent:     spec.Agent,
 		Model:     model,
@@ -62,9 +64,9 @@ func (b *localDiscussionBackend) CreateParticipant(ctx context.Context, spec dis
 		Parent: &nodev1.SessionParent{
 			NodeId:   b.mgr.LocalNodeID(),
 			Session:  spec.RoomSession,
-			HopCount: 0,
+			HopCount: spec.ParentHopCount,
 		},
-	})
+	}, false)
 	if err != nil {
 		return discussion.ParticipantSession{}, err
 	}
@@ -81,7 +83,7 @@ func (b *localDiscussionBackend) Send(ctx context.Context, _, sessionName, text 
 	if err != nil {
 		return 0, err
 	}
-	return s.sendTurnWithMode(ctx, text, attachments, nil, nodev1.SendMode_SEND_MODE_UNSPECIFIED)
+	return s.sendExclusiveTurn(ctx, text, attachments, true)
 }
 
 func (b *localDiscussionBackend) Watch(ctx context.Context, _, sessionName, notifySession string, armedTurn int64, note string) (string, error) {
@@ -108,8 +110,32 @@ func (b *localDiscussionBackend) Unwatch(_ context.Context, _, sessionName, noti
 	return err
 }
 
-func (b *localDiscussionBackend) ReadSummary(ctx context.Context, _, sessionName string) (*nodev1.ReadSessionSummaryResponse, error) {
-	return b.mgr.ReadSummary(ctx, &nodev1.ReadSessionSummaryRequest{Session: sessionName})
+func (b *localDiscussionBackend) ReadUsage(ctx context.Context, _, sessionName string) (*nodev1.ContextUsage, error) {
+	s, err := b.mgr.Get(sessionName)
+	if err != nil {
+		return nil, err
+	}
+	return s.readUsage(ctx)
+}
+
+func (b *localDiscussionBackend) ReadTurnResult(ctx context.Context, _, sessionName string, turnSeq int64) (discussion.TurnResult, error) {
+	s, err := b.mgr.Get(sessionName)
+	if err != nil {
+		return discussion.TurnResult{}, err
+	}
+	return s.readTurnResult(ctx, turnSeq)
+}
+
+func (b *localDiscussionBackend) ReadPendingPrompts(ctx context.Context, _, sessionName string) ([]*nodev1.WatchPrompt, error) {
+	s, err := b.mgr.Get(sessionName)
+	if err != nil {
+		return nil, err
+	}
+	view, err := s.watchView(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return toWatchPrompts(view.PendingPrompts), nil
 }
 
 func (b *localDiscussionBackend) AnswerPrompt(ctx context.Context, _, sessionName, itemID, option, text string, answers []*nodev1.QuestionAnswer) error {
@@ -250,7 +276,7 @@ func (m *Manager) createDiscussion(ctx context.Context, req *nodev1.CreateSessio
 
 // archiveDiscussionParticipants archives all bound participant child sessions
 // when a discussion room is deleted instead of hard-deleting their records.
-func (m *Manager) archiveDiscussionParticipants(ctx context.Context, roomName string, cfg *nodev1.DiscussionConfig) {
+func (m *Manager) archiveDiscussionParticipants(ctx context.Context, roomName string, cfg *nodev1.DiscussionConfig) error {
 	seen := make(map[string]bool)
 	var targets []string
 	for _, p := range cfg.GetParticipants() {
@@ -260,8 +286,8 @@ func (m *Manager) archiveDiscussionParticipants(ctx context.Context, roomName st
 		}
 	}
 	for _, s := range m.all() {
-		snap := s.snapshot()
-		if snap == nil {
+		snap, err := s.Snapshot(ctx)
+		if err != nil || snap == nil {
 			continue
 		}
 		if snap.GetParent().GetSession() == roomName && !seen[snap.Name] {
@@ -270,17 +296,34 @@ func (m *Manager) archiveDiscussionParticipants(ctx context.Context, roomName st
 		}
 	}
 	archived := true
+	var errs []error
 	for _, childName := range targets {
 		child, err := m.Get(childName)
 		if err != nil {
+			if connect.CodeOf(err) == connect.CodeNotFound {
+				continue
+			}
+			errs = append(errs, fmt.Errorf("%s: %w", childName, err))
 			continue
 		}
-		if snap := child.snapshot(); snap != nil && snap.ArchiveTime != nil {
+		snap, err := child.Snapshot(ctx)
+		if err != nil {
+			if errors.Is(err, errStopped) {
+				continue
+			}
+			errs = append(errs, fmt.Errorf("%s: %w", childName, err))
 			continue
 		}
-		_, _ = child.Update(ctx, &nodev1.UpdateSessionRequest{
+		if snap.ArchiveTime != nil {
+			continue
+		}
+		if _, err := child.Update(ctx, &nodev1.UpdateSessionRequest{
 			Name:     childName,
 			Archived: &archived,
-		})
+		}); err != nil {
+			slog.Error("archive discussion participant", "room", roomName, "child", childName, "err", err)
+			errs = append(errs, fmt.Errorf("%s: %w", childName, err))
+		}
 	}
+	return errors.Join(errs...)
 }

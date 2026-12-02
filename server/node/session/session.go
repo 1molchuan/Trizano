@@ -75,6 +75,7 @@ type Session struct {
 	sessionToDriver map[string]string
 	conn            driver.Conn
 	turn            string
+	turnIDBySeq     map[int64]string
 	turnStart       time.Time
 	lastProgress    time.Time
 	genStart        time.Time
@@ -175,6 +176,9 @@ func (s *Session) recover() error {
 	}
 	s.cancelPrompts()
 	if running {
+		if s.data.Agent == DiscussionAgentID {
+			s.settleDiscussionProgress()
+		}
 		if tid := s.lastUnclosedTurn(); tid != "" {
 			s.turn = tid
 			s.upsert(&nodev1.Item{
@@ -190,6 +194,34 @@ func (s *Session) recover() error {
 		s.setState(nodev1.SessionState_SESSION_STATE_IDLE, "")
 	}
 	return nil
+}
+
+// settleDiscussionProgress marks any non-terminal participant progress states
+// left over from a crash/restart as skipped so UI progress cards never hang.
+func (s *Session) settleDiscussionProgress() {
+	for _, it := range s.items {
+		prog := it.GetDiscussionProgress()
+		if prog == nil {
+			continue
+		}
+		dirty := false
+		for _, pp := range prog.Participants {
+			if pp.State == "running" || pp.State == "needs_input" || pp.State == "stalled" || pp.State == "waiting" {
+				dirty = true
+				break
+			}
+		}
+		if !dirty {
+			continue
+		}
+		cp := proto.Clone(it).(*nodev1.Item)
+		for _, pp := range cp.GetDiscussionProgress().Participants {
+			if pp.State == "running" || pp.State == "needs_input" || pp.State == "stalled" || pp.State == "waiting" {
+				pp.State = "skipped"
+			}
+		}
+		s.upsert(cp)
+	}
 }
 
 // lastUnclosedTurn returns the turn id of the latest turn in s.items that has
@@ -298,12 +330,19 @@ func (s *Session) ask(ctx context.Context, c command) error {
 }
 
 func (s *Session) snapshot() *nodev1.Session {
+	out, _ := s.Snapshot(context.Background())
+	return out
+}
+
+// Snapshot reads a light clone of Session metadata without waking a sleeping
+// timeline, respecting ctx cancellation.
+func (s *Session) Snapshot(ctx context.Context) (*nodev1.Session, error) {
 	var out *nodev1.Session
-	s.look(context.Background(), func() error {
+	err := s.look(ctx, func() error {
 		out = proto.Clone(s.data).(*nodev1.Session)
 		return nil
 	})
-	return out
+	return out, err
 }
 
 type watchSnapshot struct {
@@ -348,6 +387,7 @@ func (s *Session) pendingQuestionSummariesLocked() []*nodev1.PendingQuestionSumm
 			cp := proto.Clone(p).(*nodev1.Prompt)
 			out = append(out, &nodev1.PendingQuestionSummary{
 				ItemId:    it.Id,
+				Kind:      cp.Kind,
 				Title:     cp.Title,
 				Body:      cp.Body,
 				Questions: cp.Questions,
@@ -467,31 +507,64 @@ func (s *Session) SendWatchNotice(ctx context.Context, callbacks []*nodev1.Watch
 			}
 			return nil
 		}
+		// WATCH_OUTCOME_INPUT_CLEARED is only meaningful to WatchReceiver
+		// consumers; ordinary LLM sessions ignore it without starting a turn.
+		var filtered []*nodev1.WatchCallback
+		for _, cb := range callbacks {
+			if cb.Outcome != nodev1.WatchOutcome_WATCH_OUTCOME_INPUT_CLEARED {
+				filtered = append(filtered, cb)
+			}
+		}
+		if len(filtered) == 0 {
+			return nil
+		}
 		if s.data.State == nodev1.SessionState_SESSION_STATE_RUNNING || s.pendingPrompt() || len(s.data.QueuedMessages) > 0 || s.pendingSteer != nil {
 			busy = true
 			return nil
 		}
-		return s.beginTurnLocked(ctx, FormatWatchNotice(callbacks), nil, callbacks)
+		return s.beginTurnLocked(ctx, FormatWatchNotice(filtered), nil, filtered, false)
 	})
 	return busy, err
+}
+
+// sendExclusiveTurn starts a brand-new turn and returns its newly incremented
+// turn_seq, failing with CodeFailedPrecondition if the session is currently busy
+// instead of queuing onto an existing turn.
+func (s *Session) sendExclusiveTurn(ctx context.Context, text string, resolved []driver.Attachment, skipMentionRewrite bool) (int64, error) {
+	var turnSeq int64
+	err := s.do(ctx, func() error {
+		if s.data.State == nodev1.SessionState_SESSION_STATE_RUNNING || s.pendingPrompt() || len(s.data.QueuedMessages) > 0 || s.pendingSteer != nil {
+			return connect.NewError(connect.CodeFailedPrecondition, "参与者会话当前正忙，无法派发新轮次")
+		}
+		if err := s.beginTurnLocked(ctx, text, resolved, nil, skipMentionRewrite); err != nil {
+			return err
+		}
+		turnSeq = s.data.TurnSeq
+		return nil
+	})
+	return turnSeq, err
 }
 
 func (s *Session) sendTurnWithMode(ctx context.Context, text string, resolved []driver.Attachment, callbacks []*nodev1.WatchCallback, mode nodev1.SendMode) (int64, error) {
 	var turnSeq int64
 	err := s.do(ctx, func() error {
 		if s.data.State != nodev1.SessionState_SESSION_STATE_RUNNING {
-			if err := s.beginTurnLocked(ctx, text, resolved, callbacks); err != nil {
+			if err := s.beginTurnLocked(ctx, text, resolved, callbacks, false); err != nil {
 				return err
 			}
 			turnSeq = s.data.TurnSeq
 			return nil
 		}
 		if mode == nodev1.SendMode_SEND_MODE_STEER {
-			if err := s.steerLocked(text, resolved); err != nil {
+			err := s.steerLocked(text, resolved)
+			if err == nil {
+				turnSeq = s.data.TurnSeq
+				return nil
+			}
+			if !errors.Is(err, driver.ErrSteerQueue) {
 				return err
 			}
-			turnSeq = s.data.TurnSeq
-			return nil
+			// Fall through to server-side queuing when mid-turn steer cannot be consumed.
 		}
 		// Enqueue on the server so all connected Web & Android clients stay synced.
 		s.data.QueuedMessages = append(s.data.QueuedMessages, &nodev1.QueuedMessage{
@@ -540,8 +613,11 @@ func (s *Session) UpdateQueued(ctx context.Context, id string, text *string, mod
 			var serr error
 			if s.data.State == nodev1.SessionState_SESSION_STATE_RUNNING {
 				serr = s.steerLocked(q.Text, resolved)
+				if errors.Is(serr, driver.ErrSteerQueue) {
+					serr = connect.NewError(connect.CodeFailedPrecondition, "当前讨论阶段暂不支持插话，消息已保留在队列中")
+				}
 			} else {
-				serr = s.beginTurnLocked(ctx, q.Text, resolved, nil)
+				serr = s.beginTurnLocked(ctx, q.Text, resolved, nil, false)
 			}
 			if serr != nil {
 				s.data.QueuedMessages = slices.Insert(s.data.QueuedMessages, idx, q)
@@ -594,6 +670,8 @@ func (s *Session) steerLocked(text string, resolved []driver.Attachment) error {
 			s.data.ArchiveTime = nil
 			s.changed()
 			return nil
+		} else if errors.Is(err, driver.ErrSteerQueue) || s.data.Agent == DiscussionAgentID {
+			return err
 		} else {
 			slog.Warn("native steer unavailable, falling back to interrupt-and-resend", "session", s.id, "err", err)
 		}
@@ -627,7 +705,7 @@ func protoAttachments(resolved []driver.Attachment) []*nodev1.Attachment {
 	return out
 }
 
-func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []driver.Attachment, callbacks []*nodev1.WatchCallback) error {
+func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []driver.Attachment, callbacks []*nodev1.WatchCallback, skipMentionRewrite bool) error {
 	if s.restart && s.conn != nil {
 		s.closeConn()
 	}
@@ -641,6 +719,10 @@ func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []d
 	}
 	s.data.TurnSeq++
 	s.turn, s.turnStart, s.lastProgress, s.genStart, s.genElapsed = ids.New(), time.Now(), s.mgr.now(), time.Time{}, 0
+	if s.turnIDBySeq == nil {
+		s.turnIDBySeq = make(map[int64]string)
+	}
+	s.turnIDBySeq[s.data.TurnSeq] = s.turn
 	s.interrupting = false
 	var pbAttachments []*nodev1.Attachment
 	for _, a := range resolved {
@@ -660,7 +742,7 @@ func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []d
 	s.data.ArchiveTime = nil
 
 	promptText := text
-	if len(callbacks) == 0 && s.data.Agent != DiscussionAgentID && !strings.HasPrefix(promptText, "<discussion_context ") {
+	if len(callbacks) == 0 && s.data.Agent != DiscussionAgentID && !skipMentionRewrite {
 		promptText = RewriteDelegationMentions(promptText, s.mgr.KnownAgents())
 	}
 	// Lazily prepend handoff context on the first non-slash user message;
@@ -744,6 +826,48 @@ func (s *Session) Summary(ctx context.Context, req *nodev1.ReadSessionSummaryReq
 	return out, err
 }
 
+// readUsage returns a light clone of the session's current ContextUsage without
+// waking a sleeping timeline.
+func (s *Session) readUsage(ctx context.Context) (*nodev1.ContextUsage, error) {
+	var out *nodev1.ContextUsage
+	err := s.look(ctx, func() error {
+		if s.data.Context != nil {
+			out = proto.Clone(s.data.Context).(*nodev1.ContextUsage)
+		}
+		return nil
+	})
+	return out, err
+}
+
+// readTurnResult returns the exact AssistantText produced by the given turnSeq
+// (never falling back to an earlier turn), plus session error and context usage.
+func (s *Session) readTurnResult(ctx context.Context, turnSeq int64) (discussion.TurnResult, error) {
+	var out discussion.TurnResult
+	err := s.do(ctx, func() error {
+		out.SessionError = s.data.Error
+		if s.data.Context != nil {
+			out.Context = proto.Clone(s.data.Context).(*nodev1.ContextUsage)
+		}
+		turns := ExtractTurns(s.items)
+		if turnID := s.turnIDBySeq[turnSeq]; turnID != "" {
+			for i := len(turns) - 1; i >= 0; i-- {
+				if turns[i].TurnID == turnID {
+					out.Text = turns[i].AssistantText
+					return nil
+				}
+			}
+			return nil
+		}
+		// After a restart where turnIDBySeq is empty, match only if turnSeq is the
+		// latest recorded turn_seq on the session.
+		if turnSeq > 0 && turnSeq == s.data.TurnSeq && len(turns) > 0 {
+			out.Text = turns[len(turns)-1].AssistantText
+		}
+		return nil
+	})
+	return out, err
+}
+
 func (s *Session) startConn(ctx context.Context) error {
 	if s.data.Agent == DiscussionAgentID {
 		var existing []*nodev1.DiscussionEntry
@@ -756,6 +880,7 @@ func (s *Session) startConn(ctx context.Context) error {
 			RoomSession:     s.data.Name,
 			RoomTitle:       s.data.Title,
 			Workspace:       s.data.Workspace,
+			ParentHopCount:  s.data.GetParent().GetHopCount(),
 			Config:          s.data.Discussion,
 			ExistingEntries: existing,
 			Backend:         &localDiscussionBackend{mgr: s.mgr},
@@ -876,7 +1001,7 @@ func (s *Session) Answer(ctx context.Context, itemID, option, text string, answe
 		s.lastProgress = s.mgr.now()
 		p.State, p.AnswerOption, p.AnswerText = nodev1.PromptState_PROMPT_STATE_ANSWERED, option, text
 		s.upsert(answered)
-		if !s.data.Attention && s.mgr.watches != nil {
+		if s.mgr.watches != nil {
 			s.mgr.watches.trigger()
 		}
 		return nil
@@ -1245,7 +1370,7 @@ func (s *Session) turnEnded(err error, usage driver.Usage) {
 	// Priority 1: strict turnID-checked fallback steer queued by Interrupt-and-Resend.
 	if ps := s.pendingSteer; ps != nil && ps.turnID == endedTurn {
 		s.pendingSteer = nil
-		if serr := s.beginTurnLocked(context.Background(), ps.text, ps.resolved, nil); serr != nil {
+		if serr := s.beginTurnLocked(context.Background(), ps.text, ps.resolved, nil, false); serr != nil {
 			slog.Warn("launch steered turn after interrupt", "session", s.id, "err", serr)
 		} else {
 			return
@@ -1268,7 +1393,7 @@ func (s *Session) turnEnded(err error, usage driver.Usage) {
 			s.data.QueuedMessages = append([]*nodev1.QueuedMessage{q}, s.data.QueuedMessages...)
 			s.publish()
 			slog.Warn("resolve queued attachments", "session", s.id, "err", rerr)
-		} else if serr := s.beginTurnLocked(context.Background(), q.Text, resolved, nil); serr != nil {
+		} else if serr := s.beginTurnLocked(context.Background(), q.Text, resolved, nil, false); serr != nil {
 			s.data.QueuedMessages = append([]*nodev1.QueuedMessage{q}, s.data.QueuedMessages...)
 			s.publish()
 			slog.Warn("send queued message", "session", s.id, "err", serr)

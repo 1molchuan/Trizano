@@ -221,8 +221,9 @@ type fakeParticipant struct {
 	session      string
 	turnSeq      int64
 	promptsSent  []string
+	turnResults  map[int64]string
 	latestResult string
-	pending      []*nodev1.PendingQuestionSummary
+	pending      []*nodev1.WatchPrompt
 	usage        *nodev1.ContextUsage
 	running      bool
 	errMsg       string
@@ -253,9 +254,10 @@ func (b *fakeBackend) CreateParticipant(_ context.Context, spec CreateParticipan
 	b.nextSess++
 	name := fmt.Sprintf("sessions/child-%d", b.nextSess)
 	b.sessions[name] = &fakeParticipant{
-		spec:    spec,
-		session: name,
-		usage:   &nodev1.ContextUsage{},
+		spec:        spec,
+		session:     name,
+		turnResults: make(map[int64]string),
+		usage:       &nodev1.ContextUsage{},
 	}
 	return ParticipantSession{NodeID: "local", Session: name, Model: spec.Model, Mode: "plan"}, nil
 }
@@ -286,31 +288,40 @@ func (b *fakeBackend) Unwatch(_ context.Context, _, session, _, watchID string) 
 	return nil
 }
 
-func (b *fakeBackend) ReadSummary(_ context.Context, _, session string) (*nodev1.ReadSessionSummaryResponse, error) {
+func (b *fakeBackend) ReadUsage(_ context.Context, _, session string) (*nodev1.ContextUsage, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	p := b.sessions[session]
-	var pqs []*nodev1.PendingQuestionSummary
-	for _, pq := range p.pending {
-		pqs = append(pqs, proto.Clone(pq).(*nodev1.PendingQuestionSummary))
-	}
-	return &nodev1.ReadSessionSummaryResponse{
-		Session: &nodev1.Session{
-			Name:    session,
-			Error:   p.errMsg,
-			Context: proto.Clone(p.usage).(*nodev1.ContextUsage),
-		},
-		LatestResult:     p.latestResult,
-		PendingQuestions: pqs,
+	return proto.Clone(p.usage).(*nodev1.ContextUsage), nil
+}
+
+func (b *fakeBackend) ReadTurnResult(_ context.Context, _, session string, turnSeq int64) (TurnResult, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	p := b.sessions[session]
+	return TurnResult{
+		Text:         p.turnResults[turnSeq],
+		SessionError: p.errMsg,
+		Context:      proto.Clone(p.usage).(*nodev1.ContextUsage),
 	}, nil
+}
+
+func (b *fakeBackend) ReadPendingPrompts(_ context.Context, _, session string) ([]*nodev1.WatchPrompt, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	p := b.sessions[session]
+	var out []*nodev1.WatchPrompt
+	for _, pq := range p.pending {
+		out = append(out, proto.Clone(pq).(*nodev1.WatchPrompt))
+	}
+	return out, nil
 }
 
 func (b *fakeBackend) AnswerPrompt(_ context.Context, _, session, itemID, option, text string, _ []*nodev1.QuestionAnswer) error {
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	p := b.sessions[session]
 	found := false
-	var rest []*nodev1.PendingQuestionSummary
+	var rest []*nodev1.WatchPrompt
 	for _, pq := range p.pending {
 		if pq.ItemId == itemID {
 			found = true
@@ -319,10 +330,24 @@ func (b *fakeBackend) AnswerPrompt(_ context.Context, _, session, itemID, option
 		rest = append(rest, pq)
 	}
 	if !found {
+		b.mu.Unlock()
 		return connect.NewError(connect.CodeFailedPrecondition, "这个请求已经处理过了")
 	}
 	p.pending = rest
 	b.answered = append(b.answered, fmt.Sprintf("%s:%s:%s:%s", session, itemID, option, text))
+	conn := b.conn
+	seq := p.turnSeq
+	cleared := len(rest) == 0
+	b.mu.Unlock()
+	// Mirror watchManager event delivery when all pending prompts are cleared.
+	if cleared && conn != nil {
+		conn.DeliverWatch([]*nodev1.WatchCallback{{
+			NodeId:  "local",
+			Session: session,
+			Outcome: nodev1.WatchOutcome_WATCH_OUTCOME_INPUT_CLEARED,
+			TurnSeq: seq,
+		}})
+	}
 	return nil
 }
 
@@ -343,16 +368,19 @@ func (b *fakeBackend) WaitIdle(_ context.Context, _, session string, _ time.Dura
 func (b *fakeBackend) complete(p *fakeParticipant, reply string, tokens int64, cost float64) {
 	b.mu.Lock()
 	p.latestResult = reply
+	p.turnResults[p.turnSeq] = reply
 	p.running = false
 	p.usage.TotalInputTokens += tokens
 	p.usage.TotalOutputTokens += tokens / 2
 	p.usage.CostUsd += cost
+	seq := p.turnSeq
 	conn := b.conn
 	b.mu.Unlock()
 	conn.DeliverWatch([]*nodev1.WatchCallback{{
 		NodeId:  "local",
 		Session: p.session,
 		Outcome: nodev1.WatchOutcome_WATCH_OUTCOME_COMPLETED,
+		TurnSeq: seq,
 	}})
 }
 
@@ -361,24 +389,33 @@ func (b *fakeBackend) fail(p *fakeParticipant, msg string) {
 	p.errMsg = msg
 	p.latestResult = ""
 	p.running = false
+	seq := p.turnSeq
 	conn := b.conn
 	b.mu.Unlock()
 	conn.DeliverWatch([]*nodev1.WatchCallback{{
 		NodeId:  "local",
 		Session: p.session,
 		Outcome: nodev1.WatchOutcome_WATCH_OUTCOME_FAILED,
+		TurnSeq: seq,
 	}})
 }
 
-func (b *fakeBackend) needsInput(p *fakeParticipant, pq *nodev1.PendingQuestionSummary) {
+func (b *fakeBackend) needsInput(p *fakeParticipant, pq *nodev1.WatchPrompt) {
 	b.mu.Lock()
 	p.pending = append(p.pending, pq)
+	var list []*nodev1.WatchPrompt
+	for _, x := range p.pending {
+		list = append(list, proto.Clone(x).(*nodev1.WatchPrompt))
+	}
+	seq := p.turnSeq
 	conn := b.conn
 	b.mu.Unlock()
 	conn.DeliverWatch([]*nodev1.WatchCallback{{
-		NodeId:  "local",
-		Session: p.session,
-		Outcome: nodev1.WatchOutcome_WATCH_OUTCOME_NEEDS_INPUT,
+		NodeId:         "local",
+		Session:        p.session,
+		Outcome:        nodev1.WatchOutcome_WATCH_OUTCOME_NEEDS_INPUT,
+		TurnSeq:        seq,
+		PendingPrompts: list,
 	}})
 }
 
@@ -633,8 +670,9 @@ func TestApprovalBubblingAndDirectChildAnswer(t *testing.T) {
 			return
 		}
 		if p.spec.ParticipantID == "p1" {
-			fb.needsInput(p, &nodev1.PendingQuestionSummary{
+			fb.needsInput(p, &nodev1.WatchPrompt{
 				ItemId: "tool-1",
+				Kind:   nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL,
 				Title:  "执行只读查询",
 				Body:   "git status",
 				Options: []*nodev1.PromptOption{
@@ -644,8 +682,9 @@ func TestApprovalBubblingAndDirectChildAnswer(t *testing.T) {
 			})
 			p1Ready <- p
 		} else {
-			fb.needsInput(p, &nodev1.PendingQuestionSummary{
+			fb.needsInput(p, &nodev1.WatchPrompt{
 				ItemId: "tool-2",
+				Kind:   nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL,
 				Title:  "读取日志",
 				Body:   "cat app.log",
 				Options: []*nodev1.PromptOption{
@@ -657,11 +696,10 @@ func TestApprovalBubblingAndDirectChildAnswer(t *testing.T) {
 	}
 
 	conn, err := NewConn(Options{
-		RoomSession:          "sessions/room",
-		Workspace:            "workspaces/1",
-		Config:               cfg,
-		Backend:              fb,
-		ProxyReconcilePeriod: 30 * time.Millisecond,
+		RoomSession: "sessions/room",
+		Workspace:   "workspaces/1",
+		Config:      cfg,
+		Backend:     fb,
 	})
 	if err != nil {
 		t.Fatal(err)

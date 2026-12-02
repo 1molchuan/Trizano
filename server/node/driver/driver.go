@@ -60,6 +60,11 @@ var ErrRestart = errors.New("the agent must restart to apply these settings")
 // on the driver side before the caller answered it.
 var ErrPromptNotPending = errors.New("prompt is no longer pending")
 
+// ErrSteerQueue tells Session that mid-turn steering cannot be consumed right
+// now (e.g. a discussion room already in synthesis or its final round) and the
+// message should be queued for a subsequent turn without interrupting the active one.
+var ErrSteerQueue = errors.New("steer cannot be delivered mid-turn; enqueue instead")
+
 // Attachment is a file uploaded by the user and attached to a message.
 type Attachment struct {
 	ID       string

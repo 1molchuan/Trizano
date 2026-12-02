@@ -307,6 +307,7 @@ const (
 	obsQuiet observationKind = iota
 	obsTerminal
 	obsNeedsInput
+	obsInputCleared
 	obsStalled
 )
 
@@ -408,10 +409,12 @@ func (wm *watchManager) reconcile() {
 	}
 
 	type deliverable struct {
-		watch *nodev1.SessionWatch
-		obs   observation
-		title string
-		agent string
+		watch          *nodev1.SessionWatch
+		obs            observation
+		title          string
+		agent          string
+		turnSeq        int64
+		pendingPrompts []*nodev1.WatchPrompt
 	}
 	localID := wm.mgr.LocalNodeID()
 	groups := make(map[watchTarget][]deliverable)
@@ -423,22 +426,35 @@ func (wm *watchManager) reconcile() {
 			continue
 		}
 		obs := observe(sr.snap, w.ArmedTurn, stallAfter, now)
-		if obs.kind == obsQuiet || obs.fingerprint == w.Delivered {
+		if obs.kind == obsQuiet && strings.HasPrefix(w.Delivered, "needs_input:") {
+			obs = observation{
+				kind:        obsInputCleared,
+				outcome:     nodev1.WatchOutcome_WATCH_OUTCOME_INPUT_CLEARED,
+				fingerprint: "",
+			}
+		} else if obs.kind == obsQuiet || obs.fingerprint == w.Delivered {
 			if w.UndeliveredSince != nil {
 				clearUndelivered = append(clearUndelivered, w.Id)
 			}
 			continue
 		}
 		title, agent := w.Session, ""
+		turnSeq := w.ArmedTurn
+		var pendingPrompts []*nodev1.WatchPrompt
 		if sr.snap != nil {
-			title, agent = sr.snap.Title, sr.snap.Agent
+			title, agent, turnSeq = sr.snap.Title, sr.snap.Agent, sr.snap.TurnSeq
+			if obs.kind == obsNeedsInput {
+				pendingPrompts = toWatchPrompts(sr.snap.PendingPrompts)
+			}
 		}
 		key := watchTarget{nodeID: normalizeTargetNode(w.NotifyNodeId, localID), session: w.NotifySession}
 		groups[key] = append(groups[key], deliverable{
-			watch: w,
-			obs:   obs,
-			title: title,
-			agent: agent,
+			watch:          w,
+			obs:            obs,
+			title:          title,
+			agent:          agent,
+			turnSeq:        turnSeq,
+			pendingPrompts: pendingPrompts,
 		})
 	}
 
@@ -462,13 +478,15 @@ func (wm *watchManager) reconcile() {
 		callbacks := make([]*nodev1.WatchCallback, 0, len(batch))
 		for _, item := range batch {
 			callbacks = append(callbacks, &nodev1.WatchCallback{
-				NodeId:  localID,
-				Session: item.watch.Session,
-				Title:   item.title,
-				Agent:   item.agent,
-				Outcome: item.obs.outcome,
-				Note:    item.watch.Note,
-				Detail:  item.obs.detail,
+				NodeId:         localID,
+				Session:        item.watch.Session,
+				Title:          item.title,
+				Agent:          item.agent,
+				Outcome:        item.obs.outcome,
+				Note:           item.watch.Note,
+				Detail:         item.obs.detail,
+				TurnSeq:        item.turnSeq,
+				PendingPrompts: item.pendingPrompts,
 			})
 		}
 
@@ -687,7 +705,27 @@ func watchOutcomeLabel(o nodev1.WatchOutcome) string {
 		return "timed_out"
 	case nodev1.WatchOutcome_WATCH_OUTCOME_STALLED:
 		return "stalled"
+	case nodev1.WatchOutcome_WATCH_OUTCOME_INPUT_CLEARED:
+		return "input_cleared"
 	default:
 		return "completed"
 	}
+}
+
+func toWatchPrompts(list []*nodev1.PendingQuestionSummary) []*nodev1.WatchPrompt {
+	if len(list) == 0 {
+		return nil
+	}
+	out := make([]*nodev1.WatchPrompt, 0, len(list))
+	for _, pq := range list {
+		out = append(out, &nodev1.WatchPrompt{
+			ItemId:    pq.ItemId,
+			Kind:      pq.Kind,
+			Title:     pq.Title,
+			Body:      pq.Body,
+			Questions: pq.Questions,
+			Options:   pq.Options,
+		})
+	}
+	return out
 }

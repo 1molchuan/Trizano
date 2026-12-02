@@ -82,7 +82,7 @@ func ExtractTurns(items []*nodev1.Item) []TurnRecord {
 			}
 			t.AssistantText += b.Text.Text
 		case *nodev1.Item_Discussion:
-			if b.Discussion == nil || strings.TrimSpace(b.Discussion.Text) == "" {
+			if strings.TrimSpace(b.Discussion.Text) == "" {
 				continue
 			}
 			if t.AssistantText != "" {

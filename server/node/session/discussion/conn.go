@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -17,11 +18,14 @@ import (
 	"github.com/1molchuan/1molchuan-code/server/node/driver"
 )
 
+const defaultSynthesisGrace = 5 * time.Minute
+
 // CreateParticipantSpec describes how the host node should create a bound
 // participant child session.
 type CreateParticipantSpec struct {
 	Workspace         string
 	RoomSession       string
+	ParentHopCount    int32
 	ParticipantID     string
 	ParticipantName   string
 	Agent             string
@@ -41,6 +45,13 @@ type ParticipantSession struct {
 	Mode    string
 }
 
+// TurnResult holds the exact output and usage snapshot of a single armed turn.
+type TurnResult struct {
+	Text         string
+	SessionError string
+	Context      *nodev1.ContextUsage
+}
+
 // Backend abstracts participant session operations so the discussion engine
 // schedules every participant uniformly via Send -> Watch(armed_turn).
 // P1 provides a same-node implementation; P2 extends it over the hub bridge.
@@ -51,22 +62,26 @@ type Backend interface {
 	Send(ctx context.Context, nodeID, session, text string, attachments []driver.Attachment) (turnSeq int64, err error)
 	Watch(ctx context.Context, nodeID, session, notifySession string, armedTurn int64, note string) (watchID string, err error)
 	Unwatch(ctx context.Context, nodeID, session, notifySession, watchID string) error
-	ReadSummary(ctx context.Context, nodeID, session string) (*nodev1.ReadSessionSummaryResponse, error)
+	ReadUsage(ctx context.Context, nodeID, session string) (*nodev1.ContextUsage, error)
+	ReadTurnResult(ctx context.Context, nodeID, session string, turnSeq int64) (TurnResult, error)
+	ReadPendingPrompts(ctx context.Context, nodeID, session string) ([]*nodev1.WatchPrompt, error)
 	AnswerPrompt(ctx context.Context, nodeID, session, itemID, option, text string, answers []*nodev1.QuestionAnswer) error
 	Interrupt(ctx context.Context, nodeID, session string) error
 	WaitIdle(ctx context.Context, nodeID, session string, timeout time.Duration) error
 }
 
-// Options configures a discussion Conn instance.
+// Options configures a discussion Conn instance. Config must already have been
+// normalized and validated by NormalizeAndValidateConfig.
 type Options struct {
-	RoomSession          string
-	RoomTitle            string
-	Workspace            string
-	Config               *nodev1.DiscussionConfig
-	ExistingEntries      []*nodev1.DiscussionEntry
-	Backend              Backend
-	Clock                func() time.Time
-	ProxyReconcilePeriod time.Duration
+	RoomSession     string
+	RoomTitle       string
+	Workspace       string
+	ParentHopCount  int32
+	Config          *nodev1.DiscussionConfig
+	ExistingEntries []*nodev1.DiscussionEntry
+	Backend         Backend
+	Clock           func() time.Time
+	SynthesisGrace  time.Duration
 }
 
 type transcriptRecord struct {
@@ -76,12 +91,14 @@ type transcriptRecord struct {
 }
 
 type proxyPromptRef struct {
-	proxyID       string
-	participantID string
-	nodeID        string
-	session       string
-	childItemID   string
-	item          *nodev1.Item
+	proxyID        string
+	participantID  string
+	nodeID         string
+	session        string
+	childItemID    string
+	readOnlyPlan   bool
+	allowedOptions map[string]nodev1.PromptOptionKind
+	item           *nodev1.Item
 }
 
 type activeSpeaker struct {
@@ -112,8 +129,9 @@ const (
 )
 
 type connCmd struct {
-	kind connCmdKind
-	in   driver.Input
+	kind  connCmdKind
+	in    driver.Input
+	reply chan error
 }
 
 type runState int
@@ -132,6 +150,7 @@ type activeRun struct {
 	userText           string
 	attachments        []driver.Attachment
 	startedAt          time.Time
+	synthStartedAt     time.Time
 	targetedIDs        map[string]bool
 	singleDirect       bool
 	phases             []PhaseSpec // non-synthesis phases
@@ -145,6 +164,8 @@ type activeRun struct {
 	stopReason         string
 	progressItemID     string
 	progress           *nodev1.DiscussionProgress
+	currentPhase       PhaseSpec
+	pendingSpeakers    []*nodev1.DiscussionParticipant
 	active             map[string]*activeSpeaker // keyed by child session name
 	roundOutcomes      []roundOutcome
 	pendingSteers      []string
@@ -156,25 +177,26 @@ type activeRun struct {
 // Conn implements driver.Conn, driver.Steerer, and driver.WatchReceiver for a
 // discussion room session.
 type Conn struct {
-	roomSession string
-	roomTitle   string
-	workspace   string
-	backend     Backend
-	preset      Preset
-	cfg         *nodev1.DiscussionConfig
-	clock       func() time.Time
-	reconcileDT time.Duration
+	roomSession    string
+	roomTitle      string
+	workspace      string
+	parentHopCount int32
+	backend        Backend
+	preset         Preset
+	cfg            *nodev1.DiscussionConfig
+	clock          func() time.Time
+	synthGrace     time.Duration
 
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	cmds         chan connCmd
-	watchMu      sync.Mutex
-	watchQueue   []*nodev1.WatchCallback
-	watchNudge   chan struct{}
-	proxyDoneCh  chan string
-	loopDone     chan struct{}
-	closeOnce    sync.Once
+	cmds        chan connCmd
+	watchMu     sync.Mutex
+	watchQueue  []*nodev1.WatchCallback
+	watchNudge  chan struct{}
+	proxyDoneCh chan string
+	loopDone    chan struct{}
+	closeOnce   sync.Once
 
 	// Unbounded event queue feeding Events() so loop() never blocks on Session.run().
 	evMu    sync.Mutex
@@ -203,12 +225,6 @@ var (
 
 // NewConn constructs and starts a discussion room Conn.
 func NewConn(opts Options) (*Conn, error) {
-	if opts.Backend == nil {
-		return nil, errors.New("discussion backend is required")
-	}
-	if opts.Config == nil {
-		return nil, errors.New("discussion config is required")
-	}
 	preset, ok := LookupPreset(opts.Config.Preset)
 	if !ok {
 		return nil, fmt.Errorf("unknown discussion preset %q", opts.Config.Preset)
@@ -217,33 +233,34 @@ func NewConn(opts Options) (*Conn, error) {
 	if clk == nil {
 		clk = time.Now
 	}
-	reconcileDT := opts.ProxyReconcilePeriod
-	if reconcileDT <= 0 {
-		reconcileDT = 300 * time.Millisecond
+	synthGrace := opts.SynthesisGrace
+	if synthGrace <= 0 {
+		synthGrace = defaultSynthesisGrace
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &Conn{
-		roomSession:  opts.RoomSession,
-		roomTitle:    opts.RoomTitle,
-		workspace:    opts.Workspace,
-		backend:      opts.Backend,
-		preset:       preset,
-		cfg:          proto.Clone(opts.Config).(*nodev1.DiscussionConfig),
-		clock:        clk,
-		reconcileDT:  reconcileDT,
-		ctx:          ctx,
-		cancel:       cancel,
-		cmds:         make(chan connCmd, 16),
-		watchNudge:   make(chan struct{}, 1),
-		proxyDoneCh:  make(chan string, 16),
-		loopDone:     make(chan struct{}),
-		evNudge:      make(chan struct{}, 1),
-		evClose:      make(chan struct{}),
-		events:       make(chan driver.Event, 32),
-		evDone:       make(chan struct{}),
-		proxyPrompts: make(map[string]*proxyPromptRef),
-		state:        stateIdle,
+		roomSession:    opts.RoomSession,
+		roomTitle:      opts.RoomTitle,
+		workspace:      opts.Workspace,
+		parentHopCount: opts.ParentHopCount,
+		backend:        opts.Backend,
+		preset:         preset,
+		cfg:            proto.Clone(opts.Config).(*nodev1.DiscussionConfig),
+		clock:          clk,
+		synthGrace:     synthGrace,
+		ctx:            ctx,
+		cancel:         cancel,
+		cmds:           make(chan connCmd, 16),
+		watchNudge:     make(chan struct{}, 1),
+		proxyDoneCh:    make(chan string, 16),
+		loopDone:       make(chan struct{}),
+		evNudge:        make(chan struct{}, 1),
+		evClose:        make(chan struct{}),
+		events:         make(chan driver.Event, 32),
+		evDone:         make(chan struct{}),
+		proxyPrompts:   make(map[string]*proxyPromptRef),
+		state:          stateIdle,
 	}
 
 	// Restore entry sequence and history from persisted timeline entries (for restart continuity).
@@ -287,11 +304,17 @@ func (c *Conn) Send(in driver.Input) error {
 }
 
 func (c *Conn) Steer(in driver.Input) error {
+	reply := make(chan error, 1)
 	select {
-	case c.cmds <- connCmd{kind: cmdSteer, in: in}:
-		return nil
+	case c.cmds <- connCmd{kind: cmdSteer, in: in, reply: reply}:
 	case <-c.ctx.Done():
-		return errors.New("讨论室已关闭")
+		return driver.ErrSteerQueue
+	}
+	select {
+	case err := <-reply:
+		return err
+	case <-c.ctx.Done():
+		return driver.ErrSteerQueue
 	}
 }
 
@@ -336,6 +359,13 @@ func (c *Conn) Answer(prompt *nodev1.Item, option string, text string) error {
 	c.proxyMu.Unlock()
 	if !ok {
 		return driver.ErrPromptNotPending
+	}
+
+	if ref.readOnlyPlan {
+		kind, known := ref.allowedOptions[option]
+		if !known || kind == nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE || kind == nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ALWAYS {
+			return connect.NewError(connect.CodeFailedPrecondition, "只读讨论室禁止执行计划并退出只读模式，请选择拒绝或反馈意见")
+		}
 	}
 
 	var answers []*nodev1.QuestionAnswer
@@ -422,17 +452,15 @@ func (c *Conn) popWatchCallbacks() []*nodev1.WatchCallback {
 func (c *Conn) loop() {
 	defer close(c.loopDone)
 	for {
-		var reconcileTick <-chan time.Time
-		var reconcileTicker *time.Ticker
-		if c.hasProxyPrompts() && c.state == stateAwaiting {
-			reconcileTicker = time.NewTicker(c.reconcileDT)
-			reconcileTick = reconcileTicker.C
-		}
-
 		var wallTimer *time.Timer
 		var wallExpired <-chan time.Time
-		if c.run != nil && c.run.maxWall > 0 && c.state == stateAwaiting {
-			rem := c.run.maxWall - c.clock().Sub(c.run.startedAt)
+		if c.state == stateAwaiting && c.run.maxWall > 0 {
+			var rem time.Duration
+			if c.run.inSynthesis {
+				rem = c.synthGrace - c.clock().Sub(c.run.synthStartedAt)
+			} else {
+				rem = c.run.maxWall - c.clock().Sub(c.run.startedAt)
+			}
 			if rem < 0 {
 				rem = 0
 			}
@@ -443,35 +471,29 @@ func (c *Conn) loop() {
 		select {
 		case <-c.ctx.Done():
 			stopTimer(wallTimer)
-			stopTicker(reconcileTicker)
-			c.cleanupActiveRun(false)
+			if c.run != nil {
+				if err := c.cancelActiveSpeakers(false, false); err != nil {
+					slog.Warn("discussion shutdown cleanup", "room", c.roomSession, "err", err)
+				}
+			}
 			return
 
 		case cmd := <-c.cmds:
 			stopTimer(wallTimer)
-			stopTicker(reconcileTicker)
 			c.handleCmd(cmd)
 
 		case <-c.watchNudge:
 			stopTimer(wallTimer)
-			stopTicker(reconcileTicker)
 			for _, cb := range c.popWatchCallbacks() {
 				c.handleWatchCallback(cb)
 			}
 
 		case childSession := <-c.proxyDoneCh:
 			stopTimer(wallTimer)
-			stopTicker(reconcileTicker)
 			c.refreshParticipantStateAfterAnswer(childSession)
-
-		case <-reconcileTick:
-			stopTimer(wallTimer)
-			stopTicker(reconcileTicker)
-			c.reconcileProxyPrompts()
 
 		case <-wallExpired:
 			stopTimer(wallTimer)
-			stopTicker(reconcileTicker)
 			c.handleWallTimeout()
 		}
 	}
@@ -483,18 +505,12 @@ func stopTimer(t *time.Timer) {
 	}
 }
 
-func stopTicker(t *time.Ticker) {
-	if t != nil {
-		t.Stop()
-	}
-}
-
 func (c *Conn) handleCmd(cmd connCmd) {
 	switch cmd.kind {
 	case cmdSend:
 		c.startRun(cmd.in)
 	case cmdSteer:
-		c.handleSteer(cmd.in)
+		cmd.reply <- c.handleSteer(cmd.in)
 	case cmdInterrupt:
 		c.handleInterrupt()
 	}
@@ -507,12 +523,20 @@ func isSummarizeCommand(text string) bool {
 
 func (c *Conn) startRun(in driver.Input) {
 	run := &activeRun{
-		id:          ids.New(),
-		userText:    strings.TrimSpace(in.Text),
-		attachments: in.Attachments,
-		startedAt:   c.clock(),
-		active:      make(map[string]*activeSpeaker),
-		failedInit:  make(map[string]bool),
+		id:                 ids.New(),
+		userText:           strings.TrimSpace(in.Text),
+		attachments:        in.Attachments,
+		startedAt:          c.clock(),
+		effectiveMaxRounds: int(c.cfg.MaxRounds),
+		maxWall:            time.Duration(c.cfg.MaxWallSeconds) * time.Second,
+		maxCostUSD:         c.cfg.MaxCostUsd,
+		active:             make(map[string]*activeSpeaker),
+		failedInit:         make(map[string]bool),
+	}
+	// Unit tests constructing DiscussionConfig directly without NormalizeAndValidateConfig
+	// may omit MaxRounds; preset defaults are always positive.
+	if run.effectiveMaxRounds == 0 {
+		run.effectiveMaxRounds = int(c.preset.Defaults.MaxTotalRounds)
 	}
 
 	for _, ph := range c.preset.Phases {
@@ -523,24 +547,6 @@ func (c *Conn) startRun(in driver.Input) {
 			run.phases = append(run.phases, ph)
 		}
 	}
-
-	maxRounds := int(c.cfg.MaxRounds)
-	if maxRounds <= 0 {
-		maxRounds = int(c.preset.Defaults.MaxTotalRounds)
-	}
-	if maxRounds <= 0 {
-		maxRounds = 3
-	}
-	run.effectiveMaxRounds = maxRounds
-
-	maxWallSec := c.cfg.MaxWallSeconds
-	if maxWallSec <= 0 {
-		maxWallSec = c.preset.Defaults.MaxWallSeconds
-	}
-	if maxWallSec > 0 {
-		run.maxWall = time.Duration(maxWallSec) * time.Second
-	}
-	run.maxCostUSD = c.cfg.MaxCostUsd
 
 	if isSummarizeCommand(in.Text) {
 		if len(c.transcript) == 0 {
@@ -595,7 +601,7 @@ func (c *Conn) runParticipants(run *activeRun) []*nodev1.DiscussionParticipant {
 	}
 	var out []*nodev1.DiscussionParticipant
 	for _, p := range c.cfg.Participants {
-		if run.targetedIDs[p.Id] || p.Id == c.chairParticipant().Id {
+		if run.targetedIDs[p.Id] || (!run.singleDirect && p.Id == c.chairParticipant().Id) {
 			out = append(out, p)
 		}
 	}
@@ -608,11 +614,11 @@ func (c *Conn) chairParticipant() *nodev1.DiscussionParticipant {
 			return p
 		}
 	}
-	return c.cfg.Participants[0]
+	panic(fmt.Sprintf("discussion config invariant violated: chair %q not in participants", c.cfg.ChairParticipantId))
 }
 
 func (c *Conn) prepareParticipants(list []*nodev1.DiscussionParticipant) bool {
-	var createdAny bool
+	var changedAny bool
 	var okCount int
 	for _, p := range list {
 		if p.Session != "" && c.backend.SessionExists(c.ctx, p.NodeId, p.Session) {
@@ -624,6 +630,7 @@ func (c *Conn) prepareParticipants(list []*nodev1.DiscussionParticipant) bool {
 		ps, err := c.backend.CreateParticipant(c.ctx, CreateParticipantSpec{
 			Workspace:         ws,
 			RoomSession:       c.roomSession,
+			ParentHopCount:    c.parentHopCount,
 			ParticipantID:     p.Id,
 			ParticipantName:   p.Name,
 			Agent:             p.Agent,
@@ -641,16 +648,18 @@ func (c *Conn) prepareParticipants(list []*nodev1.DiscussionParticipant) bool {
 		}
 		p.NodeId = ps.NodeID
 		p.Session = ps.Session
+		// Fresh or recreated child session has seen none of the room's prior entries.
+		p.LastSeenRev = 0
 		if p.Model == "" && ps.Model != "" {
 			p.Model = ps.Model
 		}
 		if p.Mode == "" && ps.Mode != "" {
 			p.Mode = ps.Mode
 		}
-		createdAny = true
+		changedAny = true
 		okCount++
 	}
-	if createdAny {
+	if changedAny {
 		c.emit(driver.DiscussionConfigUpdate{Config: proto.Clone(c.cfg).(*nodev1.DiscussionConfig)})
 	}
 	return okCount > 0
@@ -672,8 +681,15 @@ func (c *Conn) dispatchCurrentPhase() {
 		c.dispatchRound(ph, speakers, false)
 		return
 	}
-	// All non-synthesis phases finished.
-	if run.singleDirect || run.synthPhase == nil {
+	if run.singleDirect {
+		if run.totalRounds == 0 {
+			c.finishRun(errors.New("定向参与者不可用"))
+			return
+		}
+		c.finishRun(nil)
+		return
+	}
+	if run.synthPhase == nil {
 		c.finishRun(nil)
 		return
 	}
@@ -708,20 +724,11 @@ func (c *Conn) enterSynthesizing() {
 	}
 	chair := c.chairParticipant()
 	if run.failedInit[chair.Id] || chair.Session == "" {
-		// Fall back to first healthy participant as chair if designated chair failed init.
-		chair = nil
-		for _, p := range c.cfg.Participants {
-			if !run.failedInit[p.Id] && p.Session != "" {
-				chair = p
-				break
-			}
-		}
-		if chair == nil {
-			c.finishRun(errors.New("没有可用的主席参与者来输出总结"))
-			return
-		}
+		c.finishRun(fmt.Errorf("主席 %s 初始化失败，无法输出总结", chair.Name))
+		return
 	}
 	run.inSynthesis = true
+	run.synthStartedAt = c.clock()
 	c.state = stateSynthesizing
 	c.dispatchRound(*run.synthPhase, []*nodev1.DiscussionParticipant{chair}, true)
 }
@@ -730,6 +737,8 @@ func (c *Conn) dispatchRound(ph PhaseSpec, speakers []*nodev1.DiscussionParticip
 	run := c.run
 	run.active = make(map[string]*activeSpeaker, len(speakers))
 	run.roundOutcomes = nil
+	run.currentPhase = ph
+	run.pendingSpeakers = nil
 
 	roundNum := int32(run.totalRounds)
 	if isSynth {
@@ -739,25 +748,40 @@ func (c *Conn) dispatchRound(ph PhaseSpec, speakers []*nodev1.DiscussionParticip
 		run.progressItemID = fmt.Sprintf("dprog-%s-r%d", run.id, run.totalRounds)
 	}
 
+	batch := speakers
+	if !ph.Parallel && len(speakers) > 1 {
+		batch = speakers[:1]
+		run.pendingSpeakers = speakers[1:]
+	}
+
 	prog := &nodev1.DiscussionProgress{
 		Round:     roundNum,
 		PhaseName: ph.Name,
 	}
-	for _, p := range speakers {
+	for i, p := range speakers {
+		state := "running"
+		if !ph.Parallel && i > 0 {
+			state = "waiting"
+		}
 		prog.Participants = append(prog.Participants, &nodev1.ParticipantProgress{
 			ParticipantId:   p.Id,
 			ParticipantName: p.Name,
 			Agent:           p.Agent,
 			NodeId:          p.NodeId,
 			Session:         p.Session,
-			State:           "running",
+			State:           state,
 		})
 	}
 	run.progress = prog
 	c.emitProgress()
 
+	c.dispatchSpeakerBatch(ph, batch, isSynth)
+}
+
+func (c *Conn) dispatchSpeakerBatch(ph PhaseSpec, batch []*nodev1.DiscussionParticipant, isSynth bool) {
+	run := c.run
 	// Freeze the visible entry watermark BEFORE dispatching so parallel speakers
-	// in this round cannot see each other's responses.
+	// in this batch cannot see each other's responses.
 	dispatchMaxSeq := c.entrySeq
 	steers := run.pendingSteers
 	run.pendingSteers = nil
@@ -768,14 +792,17 @@ func (c *Conn) dispatchRound(ph PhaseSpec, speakers []*nodev1.DiscussionParticip
 		sendAttachments = run.attachments
 	}
 
-	for _, p := range speakers {
-		prompt := c.buildPrompt(ph, p, dispatchMaxSeq, steers, isSynth)
-		if ph.Visibility != VisibilityNone && dispatchMaxSeq > p.LastSeenRev {
-			p.LastSeenRev = dispatchMaxSeq
-			cursorChanged = true
+	for _, p := range batch {
+		c.setProgressState(p.Id, "running")
+		base, uerr := c.backend.ReadUsage(c.ctx, p.NodeId, p.Session)
+		if uerr != nil {
+			c.setProgressState(p.Id, "failed")
+			c.emitNotice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, fmt.Sprintf("读取 %s 用量基线失败：%v", p.Name, uerr))
+			run.roundOutcomes = append(run.roundOutcomes, roundOutcome{participantID: p.Id, ok: false})
+			continue
 		}
 
-		base := c.readUsageSnapshot(p.NodeId, p.Session)
+		prompt := c.buildPrompt(ph, p, dispatchMaxSeq, steers, isSynth)
 		turnSeq, err := c.backend.Send(c.ctx, p.NodeId, p.Session, prompt, sendAttachments)
 		if err != nil {
 			c.setProgressState(p.Id, "failed")
@@ -785,23 +812,36 @@ func (c *Conn) dispatchRound(ph PhaseSpec, speakers []*nodev1.DiscussionParticip
 		}
 		watchID, werr := c.backend.Watch(c.ctx, p.NodeId, p.Session, c.roomSession, turnSeq, fmt.Sprintf("discussion:%s:%s", p.Id, ph.Name))
 		if werr != nil {
+			if ierr := c.backend.Interrupt(c.ctx, p.NodeId, p.Session); ierr != nil {
+				slog.Warn("interrupt after watch failure", "session", p.Session, "err", ierr)
+			}
 			c.setProgressState(p.Id, "failed")
 			c.emitNotice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, fmt.Sprintf("订阅 %s 失败：%v", p.Name, werr))
 			run.roundOutcomes = append(run.roundOutcomes, roundOutcome{participantID: p.Id, ok: false})
 			continue
 		}
-		run.active[p.Session] = &activeSpeaker{
+
+		// Only advance LastSeenRev after BOTH Send and Watch succeeded.
+		if ph.Visibility != VisibilityNone && dispatchMaxSeq > p.LastSeenRev {
+			p.LastSeenRev = dispatchMaxSeq
+			cursorChanged = true
+		}
+
+		sp := &activeSpeaker{
 			participant: p,
 			armedTurn:   turnSeq,
 			watchID:     watchID,
 			startedAt:   c.clock(),
-			baseInput:   base.TotalInputTokens,
-			baseOutput:  base.TotalOutputTokens,
-			baseCacheR:  base.CacheReadTokens,
-			baseCacheW:  base.CacheWriteTokens,
-			baseCost:    base.CostUsd,
 			state:       "running",
 		}
+		if base != nil {
+			sp.baseInput = base.TotalInputTokens
+			sp.baseOutput = base.TotalOutputTokens
+			sp.baseCacheR = base.CacheReadTokens
+			sp.baseCacheW = base.CacheWriteTokens
+			sp.baseCost = base.CostUsd
+		}
+		run.active[p.Session] = sp
 	}
 
 	if cursorChanged {
@@ -810,22 +850,40 @@ func (c *Conn) dispatchRound(ph PhaseSpec, speakers []*nodev1.DiscussionParticip
 	c.emitProgress()
 
 	if len(run.active) == 0 {
-		if isSynth {
-			c.finishRun(errors.New("主席总结派发失败"))
-			return
-		}
-		c.evaluateRound()
+		c.advanceAfterBatch(isSynth)
 		return
 	}
 	c.state = stateAwaiting
 }
 
+func (c *Conn) advanceAfterBatch(isSynth bool) {
+	run := c.run
+	if !isSynth && len(run.pendingSpeakers) > 0 {
+		next := run.pendingSpeakers[0]
+		run.pendingSpeakers = run.pendingSpeakers[1:]
+		c.dispatchSpeakerBatch(run.currentPhase, []*nodev1.DiscussionParticipant{next}, false)
+		return
+	}
+	if isSynth {
+		if len(run.roundOutcomes) == 0 || !run.roundOutcomes[0].ok {
+			c.finishRun(errors.New("主席总结派发失败"))
+			return
+		}
+		c.finishRun(nil)
+		return
+	}
+	c.evaluateRound()
+}
+
 func (c *Conn) handleWatchCallback(cb *nodev1.WatchCallback) {
-	if c.run == nil || c.state != stateAwaiting {
+	if c.state != stateAwaiting {
 		return
 	}
 	sp, ok := c.run.active[cb.Session]
 	if !ok {
+		return
+	}
+	if cb.TurnSeq > 0 && cb.TurnSeq < sp.armedTurn {
 		return
 	}
 	p := sp.participant
@@ -835,7 +893,15 @@ func (c *Conn) handleWatchCallback(cb *nodev1.WatchCallback) {
 		sp.state = "needs_input"
 		c.setProgressState(p.Id, "needs_input")
 		c.emitProgress()
-		c.bubblePendingPrompts(p)
+		c.syncPendingPrompts(sp, cb.PendingPrompts)
+
+	case nodev1.WatchOutcome_WATCH_OUTCOME_INPUT_CLEARED:
+		c.cancelProxiesForSession(p.Session)
+		if sp.state == "needs_input" {
+			sp.state = "running"
+			c.setProgressState(p.Id, "running")
+			c.emitProgress()
+		}
 
 	case nodev1.WatchOutcome_WATCH_OUTCOME_STALLED:
 		sp.state = "stalled"
@@ -853,14 +919,17 @@ func (c *Conn) handleWatchCallback(cb *nodev1.WatchCallback) {
 		c.cancelProxiesForSession(p.Session)
 		delete(c.run.active, cb.Session)
 
-		sum, err := c.backend.ReadSummary(c.ctx, p.NodeId, p.Session)
-		if err == nil && sum != nil {
-			c.accumulateUsage(sp, sum.GetSession().GetContext())
+		res, err := c.backend.ReadTurnResult(c.ctx, p.NodeId, p.Session, sp.armedTurn)
+		if err == nil {
+			c.accumulateUsage(sp, res.Context)
 		}
 
-		durMs := max(c.clock().Sub(sp.startedAt).Milliseconds(), 0)
-		if cb.Outcome == nodev1.WatchOutcome_WATCH_OUTCOME_COMPLETED && err == nil && sum != nil && strings.TrimSpace(sum.LatestResult) != "" {
-			entry := c.recordEntry(p, sum.LatestResult, durMs)
+		durMs := c.clock().Sub(sp.startedAt).Milliseconds()
+		if durMs < 0 {
+			durMs = 0
+		}
+		if cb.Outcome == nodev1.WatchOutcome_WATCH_OUTCOME_COMPLETED && err == nil && strings.TrimSpace(res.Text) != "" {
+			entry := c.recordEntry(p, res.Text, durMs)
 			c.setProgressState(p.Id, "done")
 			c.run.roundOutcomes = append(c.run.roundOutcomes, roundOutcome{
 				participantID: p.Id,
@@ -872,8 +941,8 @@ func (c *Conn) handleWatchCallback(cb *nodev1.WatchCallback) {
 			reason := cb.Outcome.String()
 			if err != nil {
 				reason = err.Error()
-			} else if sum != nil && sum.GetSession().GetError() != "" {
-				reason = sum.GetSession().GetError()
+			} else if res.SessionError != "" {
+				reason = res.SessionError
 			} else if cb.Outcome == nodev1.WatchOutcome_WATCH_OUTCOME_COMPLETED {
 				reason = "返回内容为空"
 			}
@@ -886,11 +955,7 @@ func (c *Conn) handleWatchCallback(cb *nodev1.WatchCallback) {
 		c.emitProgress()
 
 		if len(c.run.active) == 0 {
-			if c.run.inSynthesis {
-				c.finishRun(nil)
-			} else {
-				c.evaluateRound()
-			}
+			c.advanceAfterBatch(c.run.inSynthesis)
 		}
 	}
 }
@@ -981,67 +1046,84 @@ func (c *Conn) evaluateRound() {
 
 	ph := run.phases[run.phaseIdx]
 
-	// Stopping condition 1: all succeeded speakers returned PASS.
-	if ph.StopOnAllPass {
-		allPass := true
-		for _, e := range succeeded {
-			if e.Status != nodev1.DiscussionVoteStatus_DISCUSSION_VOTE_STATUS_PASS {
-				allPass = false
-				break
+	// When the user injected a steer during this round, do not short-circuit on
+	// soft convergence (all-PASS / stance agreement) before the steer is discussed.
+	if len(run.pendingSteers) == 0 {
+		if ph.StopOnAllPass {
+			allPass := true
+			for _, e := range succeeded {
+				if e.Status != nodev1.DiscussionVoteStatus_DISCUSSION_VOTE_STATUS_PASS {
+					allPass = false
+					break
+				}
+			}
+			if allPass {
+				run.stopReason = "全员 PASS，无新增观点"
+				c.enterSynthesizing()
+				return
 			}
 		}
-		if allPass {
-			run.stopReason = "全员 PASS，无新增观点"
-			c.enterSynthesizing()
-			return
+
+		if ph.StopOnAgree && len(succeeded) >= 2 {
+			if commonStance, converged := stancesConverged(succeeded); converged {
+				run.stopReason = fmt.Sprintf("各方立场已一致（%s）", commonStance)
+				c.enterSynthesizing()
+				return
+			}
 		}
 	}
 
-	// Stopping condition 2: normalized stances converged (only in phases with StopOnAgree, e.g. cross-examine).
-	if ph.StopOnAgree && len(succeeded) >= 2 {
-		if commonStance, converged := stancesConverged(succeeded); converged {
-			run.stopReason = fmt.Sprintf("各方立场已一致（%s）", commonStance)
-			c.enterSynthesizing()
-			return
-		}
-	}
-
-	// Stopping condition 3: wall-time budget.
+	// Hard budget limits always apply (synthesis receives any pendingSteers).
 	if run.maxWall > 0 && c.clock().Sub(run.startedAt) >= run.maxWall {
 		run.stopReason = "已达到耗时上限"
 		c.enterSynthesizing()
 		return
 	}
-
-	// Stopping condition 4: cost budget.
 	if run.maxCostUSD > 0 && run.usage.CostUSD >= run.maxCostUSD {
 		run.stopReason = fmt.Sprintf("已达到费用上限（$%.4f）", run.maxCostUSD)
 		c.enterSynthesizing()
 		return
 	}
-
-	// Stopping condition 5: total round cap.
 	if run.totalRounds >= run.effectiveMaxRounds {
 		run.stopReason = fmt.Sprintf("已达到轮数上限（%d 轮）", run.effectiveMaxRounds)
 		c.enterSynthesizing()
 		return
 	}
 
-	// Decide whether to stay in current phase or advance to next phase.
-	// If user configured a larger MaxRounds than the preset default, allow the
-	// last non-synthesis phase (typically cross-examine) to expand up to the cap.
-	phaseCap := ph.MaxRounds
-	if run.phaseIdx == len(run.phases)-1 && run.effectiveMaxRounds > int(c.preset.Defaults.MaxTotalRounds) {
-		remaining := run.effectiveMaxRounds - run.totalRounds
-		if remaining > 0 {
-			phaseCap = run.phaseRound + remaining
-		}
-	}
-	if run.phaseRound >= phaseCap {
+	if run.phaseRound >= c.currentPhaseCap() {
 		run.phaseIdx++
 		run.phaseRound = 0
 	}
 	c.dispatchCurrentPhase()
+}
+
+func (c *Conn) currentPhaseCap() int {
+	run := c.run
+	ph := run.phases[run.phaseIdx]
+	phaseCap := ph.MaxRounds
+	if run.phaseIdx == len(run.phases)-1 && run.effectiveMaxRounds > int(c.preset.Defaults.MaxTotalRounds) {
+		if remaining := run.effectiveMaxRounds - run.totalRounds; remaining > 0 {
+			phaseCap = run.phaseRound + remaining
+		}
+	}
+	return phaseCap
+}
+
+func (c *Conn) hasFutureDiscussionDispatch() bool {
+	run := c.run
+	if run == nil || run.inSynthesis || run.singleDirect {
+		return false
+	}
+	if len(run.pendingSpeakers) > 0 {
+		return true
+	}
+	if run.totalRounds >= run.effectiveMaxRounds {
+		return false
+	}
+	if run.phaseRound < c.currentPhaseCap() {
+		return true
+	}
+	return run.phaseIdx+1 < len(run.phases)
 }
 
 func stancesConverged(entries []*nodev1.DiscussionEntry) (string, bool) {
@@ -1064,81 +1146,100 @@ func stancesConverged(entries []*nodev1.DiscussionEntry) (string, bool) {
 	return rawFirst, normFirst != ""
 }
 
-func (c *Conn) handleSteer(in driver.Input) {
+func (c *Conn) handleSteer(in driver.Input) error {
 	if c.run == nil {
-		return
+		return driver.ErrSteerQueue
 	}
 	if isSummarizeCommand(in.Text) {
 		if c.run.inSynthesis || c.run.synthPhase == nil {
-			return
+			return connect.NewError(connect.CodeFailedPrecondition, "当前讨论已在总结阶段或不支持总结")
 		}
 		c.emitNotice(nodev1.NoticeLevel_NOTICE_LEVEL_INFO, "已收到立即总结指令，正在由主席汇总当前讨论结果…")
-		c.cancelActiveSpeakers(true)
-		chair := c.chairParticipant()
-		if chair != nil && chair.Session != "" {
-			_ = c.backend.WaitIdle(c.ctx, chair.NodeId, chair.Session, 5*time.Second)
+		if err := c.cancelActiveSpeakers(true, true); err != nil {
+			c.finishRun(fmt.Errorf("中断当前轮次准备总结失败：%w", err))
+			return nil
 		}
 		c.run.stopReason = "用户请求立即总结"
 		c.enterSynthesizing()
-		return
+		return nil
 	}
-	if s := strings.TrimSpace(in.Text); s != "" {
-		c.run.pendingSteers = append(c.run.pendingSteers, s)
+	s := strings.TrimSpace(in.Text)
+	if s == "" {
+		return connect.NewError(connect.CodeInvalidArgument, "插话内容不能为空")
 	}
+	if !c.hasFutureDiscussionDispatch() {
+		return driver.ErrSteerQueue
+	}
+	c.run.pendingSteers = append(c.run.pendingSteers, s)
+	return nil
 }
 
 func (c *Conn) handleInterrupt() {
 	if c.run == nil {
 		return
 	}
-	c.cleanupActiveRun(true)
+	if err := c.cancelActiveSpeakers(true, true); err != nil {
+		c.emitNotice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, fmt.Sprintf("中断部分参与者时出错：%v", err))
+	}
 	c.finishRun(nil)
 }
 
 func (c *Conn) handleWallTimeout() {
-	if c.run == nil || c.state != stateAwaiting {
+	if c.state != stateAwaiting {
 		return
 	}
 	if c.run.inSynthesis {
-		c.cleanupActiveRun(true)
-		c.finishRun(errors.New("主席总结超过讨论时间上限"))
+		if err := c.cancelActiveSpeakers(true, true); err != nil {
+			slog.Warn("cancel chair after synthesis timeout", "room", c.roomSession, "err", err)
+		}
+		c.finishRun(errors.New("主席总结超过宽限时间上限"))
 		return
 	}
 	c.emitNotice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, "讨论已达到耗时上限，停止本轮并转入主席总结")
-	c.cancelActiveSpeakers(true)
-	chair := c.chairParticipant()
-	if chair != nil && chair.Session != "" {
-		_ = c.backend.WaitIdle(c.ctx, chair.NodeId, chair.Session, 5*time.Second)
+	if err := c.cancelActiveSpeakers(true, true); err != nil {
+		c.finishRun(fmt.Errorf("讨论超时中断参与者失败：%w", err))
+		return
 	}
 	c.run.stopReason = "已达到耗时上限"
 	c.enterSynthesizing()
 }
 
-func (c *Conn) cleanupActiveRun(markProgress bool) {
-	if c.run == nil {
-		return
-	}
-	c.cancelActiveSpeakers(markProgress)
-}
-
-func (c *Conn) cancelActiveSpeakers(markProgress bool) {
-	if c.run == nil {
-		return
-	}
+func (c *Conn) cancelActiveSpeakers(markProgress bool, waitIdle bool) error {
 	cancelCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+
+	var canceled []*activeSpeaker
+	var errs []error
 	for sessName, sp := range c.run.active {
-		_ = c.backend.Unwatch(cancelCtx, sp.participant.NodeId, sessName, c.roomSession, sp.watchID)
-		_ = c.backend.Interrupt(cancelCtx, sp.participant.NodeId, sessName)
+		if err := c.backend.Unwatch(cancelCtx, sp.participant.NodeId, sessName, c.roomSession, sp.watchID); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
+			errs = append(errs, fmt.Errorf("取消订阅 %s：%w", sp.participant.Name, err))
+		}
+		if err := c.backend.Interrupt(cancelCtx, sp.participant.NodeId, sessName); err != nil &&
+			connect.CodeOf(err) != connect.CodeFailedPrecondition && connect.CodeOf(err) != connect.CodeNotFound {
+			errs = append(errs, fmt.Errorf("中断 %s：%w", sp.participant.Name, err))
+		}
 		c.cancelProxiesForSession(sessName)
 		if markProgress {
 			c.setProgressState(sp.participant.Id, "skipped")
 		}
+		canceled = append(canceled, sp)
 		delete(c.run.active, sessName)
 	}
-	if markProgress && c.run.progress != nil {
+	if markProgress {
 		c.emitProgress()
 	}
+	if waitIdle {
+		for _, sp := range canceled {
+			if err := c.backend.WaitIdle(cancelCtx, sp.participant.NodeId, sp.participant.Session, 5*time.Second); err != nil {
+				errs = append(errs, fmt.Errorf("等待 %s 停止：%w", sp.participant.Name, err))
+				continue
+			}
+			if after, err := c.backend.ReadUsage(cancelCtx, sp.participant.NodeId, sp.participant.Session); err == nil {
+				c.accumulateUsage(sp, after)
+			}
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (c *Conn) finishRun(err error) {
@@ -1152,12 +1253,40 @@ func (c *Conn) finishRun(err error) {
 	c.emit(driver.TurnEnded{Err: err, Usage: usage})
 }
 
-func (c *Conn) bubblePendingPrompts(p *nodev1.DiscussionParticipant) {
-	sum, err := c.backend.ReadSummary(c.ctx, p.NodeId, p.Session)
-	if err != nil || sum == nil {
-		return
+func (c *Conn) syncPendingPrompts(sp *activeSpeaker, prompts []*nodev1.WatchPrompt) {
+	p := sp.participant
+	if len(prompts) == 0 {
+		var err error
+		prompts, err = c.backend.ReadPendingPrompts(c.ctx, p.NodeId, p.Session)
+		if err != nil {
+			c.failActiveSpeaker(sp, fmt.Sprintf("读取待审批请求失败：%v", err))
+			return
+		}
 	}
-	for _, pq := range sum.PendingQuestions {
+
+	liveIDs := make(map[string]bool, len(prompts))
+	for _, pq := range prompts {
+		liveIDs[pq.ItemId] = true
+	}
+
+	// Cancel any previously proxied prompts for this participant that were resolved directly in the child.
+	var stale []*proxyPromptRef
+	c.proxyMu.Lock()
+	for id, ref := range c.proxyPrompts {
+		if ref.session == p.Session && !liveIDs[ref.childItemID] {
+			stale = append(stale, ref)
+			delete(c.proxyPrompts, id)
+		}
+	}
+	c.proxyMu.Unlock()
+	for _, ref := range stale {
+		cp := proto.Clone(ref.item).(*nodev1.Item)
+		cp.GetPrompt().State = nodev1.PromptState_PROMPT_STATE_CANCELED
+		c.emit(driver.Upsert{Item: cp})
+	}
+
+	roleSpec, _ := c.preset.Role(p.Role)
+	for _, pq := range prompts {
 		proxyID := fmt.Sprintf("proxy-%s-%s", p.Id, pq.ItemId)
 		c.proxyMu.Lock()
 		_, exists := c.proxyPrompts[proxyID]
@@ -1165,22 +1294,50 @@ func (c *Conn) bubblePendingPrompts(p *nodev1.DiscussionParticipant) {
 		if exists {
 			continue
 		}
-		kind := nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL
-		if len(pq.Questions) > 0 {
-			kind = nodev1.PromptKind_PROMPT_KIND_QUESTION
+
+		kind := pq.Kind
+		if kind == nodev1.PromptKind_PROMPT_KIND_UNSPECIFIED {
+			if len(pq.Questions) > 0 {
+				kind = nodev1.PromptKind_PROMPT_KIND_QUESTION
+			} else {
+				kind = nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL
+			}
 		}
+
+		readOnlyPlan := kind == nodev1.PromptKind_PROMPT_KIND_PLAN && !roleSpec.CanEdit
 		title := strings.TrimSpace(pq.Title)
 		if title == "" {
 			title = "等待确认"
 		}
-		opts := make([]*nodev1.PromptOption, len(pq.Options))
-		for i, o := range pq.Options {
-			opts[i] = proto.Clone(o).(*nodev1.PromptOption)
+		if readOnlyPlan {
+			title += "（只读讨论室：禁止执行计划）"
 		}
+
+		allowedOpts := make(map[string]nodev1.PromptOptionKind, len(pq.Options))
+		var opts []*nodev1.PromptOption
+		for _, o := range pq.Options {
+			if readOnlyPlan && (o.Kind == nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE || o.Kind == nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ALWAYS) {
+				continue
+			}
+			cp := proto.Clone(o).(*nodev1.PromptOption)
+			opts = append(opts, cp)
+			allowedOpts[cp.Id] = cp.Kind
+		}
+		if readOnlyPlan && len(opts) == 0 {
+			deny := &nodev1.PromptOption{
+				Id:    "deny",
+				Label: "拒绝（保持只读）",
+				Kind:  nodev1.PromptOptionKind_PROMPT_OPTION_KIND_DENY,
+			}
+			opts = append(opts, deny)
+			allowedOpts[deny.Id] = deny.Kind
+		}
+
 		qs := make([]*nodev1.PromptQuestion, len(pq.Questions))
 		for i, q := range pq.Questions {
 			qs[i] = proto.Clone(q).(*nodev1.PromptQuestion)
 		}
+
 		it := &nodev1.Item{
 			Id: proxyID,
 			Body: &nodev1.Item_Prompt{Prompt: &nodev1.Prompt{
@@ -1194,22 +1351,43 @@ func (c *Conn) bubblePendingPrompts(p *nodev1.DiscussionParticipant) {
 		}
 		c.proxyMu.Lock()
 		c.proxyPrompts[proxyID] = &proxyPromptRef{
-			proxyID:       proxyID,
-			participantID: p.Id,
-			nodeID:        p.NodeId,
-			session:       p.Session,
-			childItemID:   pq.ItemId,
-			item:          proto.Clone(it).(*nodev1.Item),
+			proxyID:        proxyID,
+			participantID:  p.Id,
+			nodeID:         p.NodeId,
+			session:        p.Session,
+			childItemID:    pq.ItemId,
+			readOnlyPlan:   readOnlyPlan,
+			allowedOptions: allowedOpts,
+			item:           proto.Clone(it).(*nodev1.Item),
 		}
 		c.proxyMu.Unlock()
 		c.emit(driver.Upsert{Item: it})
 	}
 }
 
-func (c *Conn) hasProxyPrompts() bool {
-	c.proxyMu.Lock()
-	defer c.proxyMu.Unlock()
-	return len(c.proxyPrompts) > 0
+func (c *Conn) failActiveSpeaker(sp *activeSpeaker, reason string) {
+	p := sp.participant
+	cancelCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := c.backend.Unwatch(cancelCtx, p.NodeId, p.Session, c.roomSession, sp.watchID); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
+		slog.Warn("unwatch failed speaker", "session", p.Session, "err", err)
+	}
+	if err := c.backend.Interrupt(cancelCtx, p.NodeId, p.Session); err != nil &&
+		connect.CodeOf(err) != connect.CodeFailedPrecondition && connect.CodeOf(err) != connect.CodeNotFound {
+		slog.Warn("interrupt failed speaker", "session", p.Session, "err", err)
+	}
+	c.cancelProxiesForSession(p.Session)
+	delete(c.run.active, p.Session)
+	c.setProgressState(p.Id, "failed")
+	c.emitNotice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, fmt.Sprintf("参与者 %s 本轮未完成（%s）", p.Name, reason))
+	c.run.roundOutcomes = append(c.run.roundOutcomes, roundOutcome{
+		participantID: p.Id,
+		ok:            false,
+	})
+	c.emitProgress()
+	if len(c.run.active) == 0 {
+		c.advanceAfterBatch(c.run.inSynthesis)
+	}
 }
 
 func (c *Conn) removeProxy(proxyID string) {
@@ -1258,7 +1436,6 @@ func (c *Conn) refreshParticipantStateAfterAnswer(childSession string) {
 	if !ok {
 		return
 	}
-	// If no remaining proxy prompts for this participant, restore progress state to running.
 	c.proxyMu.Lock()
 	stillPending := false
 	for _, ref := range c.proxyPrompts {
@@ -1275,61 +1452,8 @@ func (c *Conn) refreshParticipantStateAfterAnswer(childSession string) {
 	}
 }
 
-// reconcileProxyPrompts detects when a user answered a participant's prompt
-// directly inside the child session and auto-cancels the stale proxy prompt in
-// the discussion room.
-func (c *Conn) reconcileProxyPrompts() {
-	c.proxyMu.Lock()
-	if len(c.proxyPrompts) == 0 {
-		c.proxyMu.Unlock()
-		return
-	}
-	bySession := make(map[string][]*proxyPromptRef)
-	for _, ref := range c.proxyPrompts {
-		bySession[ref.session] = append(bySession[ref.session], ref)
-	}
-	c.proxyMu.Unlock()
-
-	for childSess, refs := range bySession {
-		sum, err := c.backend.ReadSummary(c.ctx, refs[0].nodeID, childSess)
-		if err != nil || sum == nil {
-			continue
-		}
-		liveIDs := make(map[string]bool, len(sum.PendingQuestions))
-		for _, pq := range sum.PendingQuestions {
-			liveIDs[pq.ItemId] = true
-		}
-		var canceledAny bool
-		for _, ref := range refs {
-			if !liveIDs[ref.childItemID] {
-				c.proxyMu.Lock()
-				_, stillThere := c.proxyPrompts[ref.proxyID]
-				delete(c.proxyPrompts, ref.proxyID)
-				c.proxyMu.Unlock()
-				if stillThere {
-					cp := proto.Clone(ref.item).(*nodev1.Item)
-					cp.GetPrompt().State = nodev1.PromptState_PROMPT_STATE_CANCELED
-					c.emit(driver.Upsert{Item: cp})
-					canceledAny = true
-				}
-			}
-		}
-		if canceledAny {
-			c.refreshParticipantStateAfterAnswer(childSess)
-		}
-	}
-}
-
-func (c *Conn) readUsageSnapshot(nodeID, session string) *nodev1.ContextUsage {
-	sum, err := c.backend.ReadSummary(c.ctx, nodeID, session)
-	if err != nil || sum == nil || sum.GetSession().GetContext() == nil {
-		return &nodev1.ContextUsage{}
-	}
-	return sum.GetSession().GetContext()
-}
-
 func (c *Conn) accumulateUsage(sp *activeSpeaker, after *nodev1.ContextUsage) {
-	if c.run == nil || after == nil {
+	if after == nil {
 		return
 	}
 	if d := after.TotalInputTokens - sp.baseInput; d > 0 {
@@ -1350,7 +1474,7 @@ func (c *Conn) accumulateUsage(sp *activeSpeaker, after *nodev1.ContextUsage) {
 }
 
 func (c *Conn) setProgressState(participantID, state string) {
-	if c.run == nil || c.run.progress == nil {
+	if c.run.progress == nil {
 		return
 	}
 	for _, pp := range c.run.progress.Participants {
@@ -1362,7 +1486,7 @@ func (c *Conn) setProgressState(participantID, state string) {
 }
 
 func (c *Conn) emitProgress() {
-	if c.run == nil || c.run.progress == nil {
+	if c.run.progress == nil {
 		return
 	}
 	c.emit(driver.Upsert{Item: &nodev1.Item{

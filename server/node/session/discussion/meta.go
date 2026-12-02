@@ -28,10 +28,10 @@ func ParseMeta(raw string) ParsedMeta {
 		return ParsedMeta{Status: nodev1.DiscussionVoteStatus_DISCUSSION_VOTE_STATUS_CONTINUE}
 	}
 
-	// Search from the LAST occurrence of the marker so earlier quotations of
-	// the format instructions never hijack the real footer.
-	lower := strings.ToLower(text)
-	if idx := lastMetaMarkerIndex(lower); idx >= 0 {
+	// Search from the LAST occurrence of the marker directly in text (without
+	// strings.ToLower on the whole string, which can change UTF-8 byte lengths
+	// for characters such as 'İ' and shift slice offsets).
+	if idx := lastMetaMarkerIndex(text); idx >= 0 {
 		prefix := text[:idx]
 		tail := text[idx:]
 
@@ -109,17 +109,17 @@ func ParseMeta(raw string) ParsedMeta {
 	}
 }
 
-func lastMetaMarkerIndex(lower string) int {
-	pos := len(lower)
+func lastMetaMarkerIndex(text string) int {
+	pos := len(text)
 	for {
-		idx := strings.LastIndex(lower[:pos], "<!--")
+		idx := strings.LastIndex(text[:pos], "<!--")
 		if idx < 0 {
 			return -1
 		}
-		end := strings.Index(lower[idx:], "-->")
+		end := strings.Index(text[idx:], "-->")
 		if end >= 0 {
-			inside := strings.TrimSpace(lower[idx+4 : idx+end])
-			if inside == "discussion-meta" {
+			inside := strings.TrimSpace(text[idx+4 : idx+end])
+			if strings.EqualFold(inside, "discussion-meta") {
 				return idx
 			}
 		}
