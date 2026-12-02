@@ -24,6 +24,8 @@ function searchableText(it: Item): string {
       return it.body.value.text;
     case "prompt":
       return `${it.body.value.title} ${it.body.value.body}`;
+    case "discussion":
+      return `${it.body.value.participantName} ${it.body.value.stance} ${it.body.value.text}`;
     default:
       return "";
   }

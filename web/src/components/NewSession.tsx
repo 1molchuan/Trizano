@@ -1,12 +1,13 @@
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowUpRightIcon, ChevronDownIcon, DownloadIcon, FolderIcon, PlusIcon, ServerIcon, SquareTerminalIcon } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { ArrowUpRightIcon, ChevronDownIcon, DownloadIcon, FolderIcon, MessageSquareIcon, PlusIcon, ServerIcon, SquareTerminalIcon, UsersIcon } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { NodeState } from "@molchuan/proto/hub/v1/node";
 import { SessionState, type Session } from "@molchuan/proto/node/v1/session";
 
 import { AgentIcon } from "~/components/AgentIcon";
+import { DiscussionSetup } from "~/components/DiscussionSetup";
 import { Composer } from "~/components/session/composer/Composer";
 import { ModelPicker } from "~/components/session/composer/ModelPicker";
 import { ModeMenu } from "~/components/session/composer/ModeMenu";
@@ -19,6 +20,12 @@ import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/c
 import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
 import { useSidebarSwipe } from "~/hooks/useSwipeDrawers";
 import { isMacDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
+import {
+  DISCUSSION_AGENT_ID,
+  defaultDiscussionForPreset,
+  presetMeta,
+  type DraftDiscussion,
+} from "~/lib/discussion";
 import { BINDINGS, keysLabel } from "~/lib/keybindings";
 import { resolvePrefs, usePrefs, writePrefs, type NewSessionPrefs } from "~/lib/prefs";
 import { mergeSkillCommands, useWorkspaceSkills } from "~/lib/skills";
@@ -78,6 +85,24 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
   const [text, setText] = useState("");
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [sessionKind, setSessionKind] = useState<"single" | "discussion">("single");
+  const [discussionDraft, setDiscussionDraft] = useState<DraftDiscussion>(() =>
+    defaultDiscussionForPreset("committee", agents),
+  );
+  const enabledAgentKey = agents
+    .filter((a) => a.unavailableReason === "")
+    .map((a) => a.id)
+    .join(",");
+  useEffect(() => {
+    if (!enabledAgentKey) return;
+    setDiscussionDraft((prev) => {
+      const enabledIds = new Set(enabledAgentKey.split(","));
+      if (prev.participants.length >= 2 && prev.participants.every((p) => p.agent && enabledIds.has(p.agent))) {
+        return prev;
+      }
+      return defaultDiscussionForPreset(prev.preset, agents);
+    });
+  }, [nodeId, enabledAgentKey]);
   const skills = useWorkspaceSkills(nodeId, workspace?.name);
   const mergedCommands = useMemo(() => mergeSkillCommands(agent?.commands ?? [], skills), [agent?.commands, skills]);
 
@@ -107,7 +132,35 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
   }, [nodes, nodeOrder]);
 
   const start = async (text: string, attachments: UploadedAttachment[]) => {
-    if (!nodeId || !workspace || !choice) return false;
+    if (!nodeId || !workspace) return false;
+    if (sessionKind === "discussion") {
+      const res = await attempt("无法创建讨论室", () =>
+        nodeApi(nodeId).sessions.createSession({
+          workspace: workspace.name,
+          agent: DISCUSSION_AGENT_ID,
+          title: discussionDraft.title.trim(),
+          text,
+          attachments: attachments.map((a) => a.id),
+          discussion: {
+            preset: discussionDraft.preset,
+            maxRounds: discussionDraft.maxRounds,
+            chairParticipantId: discussionDraft.chairId,
+            participants: discussionDraft.participants.map((p) => ({
+              id: p.id,
+              name: p.name.trim(),
+              agent: p.agent,
+              model: p.model,
+              role: p.role,
+            })),
+          },
+        }),
+      );
+      if (!res) return false;
+      putSession(nodeId, res.session!);
+      void navigate({ to: "/s/$node/$session", params: { node: nodeId, session: sessionIdOf(res.session!.name) } });
+      return true;
+    }
+    if (!choice) return false;
     const res = await attempt("无法创建会话", () =>
       nodeApi(nodeId).sessions.createSession({ workspace: workspace.name, ...choice, text, attachments: attachments.map((a) => a.id) }),
     );
@@ -125,14 +178,22 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
     if (res) void navigate({ to: "/t/$node/$terminal", params: { node: nodeId, terminal: res.terminal!.name.slice("terminals/".length) } });
   };
 
-  const ready = node && workspace && agent;
+  const discussionReady =
+    Boolean(node && workspace) &&
+    discussionDraft.participants.length >= 2 &&
+    discussionDraft.participants.every((p) => p.agent !== "");
+  const ready = sessionKind === "discussion" ? discussionReady : Boolean(node && workspace && agent);
   const hint = !node
     ? "等待机器上线…"
     : workspaces.length === 0
       ? "先给这台机器添加一个工作区"
-      : !agent
-        ? "这台机器上没有可用的智能体"
-        : `向 ${agent.title} 描述你的任务…（# 跨机委派 · @ 文件 · / 命令与 Skill）`;
+      : sessionKind === "discussion"
+        ? !discussionReady
+          ? "请先配置至少 2 位可用参与者"
+          : `输入讨论议题，发起「${presetMeta(discussionDraft.preset).title}」…`
+        : !agent
+          ? "这台机器上没有可用的智能体"
+          : `向 ${agent.title} 描述你的任务…（# 跨机委派 · @ 文件 · / 命令与 Skill）`;
 
   const macDesktop = isMacDesktop();
   return (
@@ -216,10 +277,43 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
                 </Hint>
               )}
             </div>
+            {/* Mode switch: Single Agent vs Discussion Room */}
+            <div className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-card/70 p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setSessionKind("single")}
+                className={cn(
+                  "inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 transition-colors",
+                  sessionKind === "single"
+                    ? "bg-background font-medium text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <MessageSquareIcon className="size-3.5" />
+                <span>单智能体</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSessionKind("discussion")}
+                className={cn(
+                  "inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 transition-colors",
+                  sessionKind === "discussion"
+                    ? "bg-clay/15 font-medium text-clay shadow-xs"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <UsersIcon className="size-3.5" />
+                <span>讨论室</span>
+              </button>
+            </div>
           </div>
 
+          {sessionKind === "discussion" && (
+            <DiscussionSetup agents={agents} value={discussionDraft} onChange={setDiscussionDraft} />
+          )}
+
           <Composer
-            key={nodeId ?? "none"}
+            key={`${nodeId ?? "none"}:${sessionKind}`}
             text={text}
             onTextChange={setText}
             placeholder={hint}
@@ -227,24 +321,33 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
             disabled={!ready}
             uploadNodeId={ready ? nodeId : undefined}
             onSend={start}
-            menu={nodeId && ready ? { nodeId, workspace: workspace.name, commands: mergedCommands } : undefined}
+            menu={nodeId && workspace && ready ? { nodeId, workspace: workspace.name, commands: sessionKind === "discussion" ? [] : mergedCommands } : undefined}
             footer={
-              nodeId &&
-              choice &&
-              agent && (
-                <>
-                  <ModelPicker
-                    nodeId={nodeId}
-                    agents={agents}
-                    value={choice}
-                    onChange={(next) => {
-                      const switched = agents.find((a) => a.id === next.agent)!;
-                      choose(next.agent === choice.agent ? next : { ...next, mode: switched.defaultMode, plan: false });
-                    }}
-                  />
-                  <ModeMenu agent={agent} value={choice.mode} onChange={(mode) => choose({ mode })} />
-                  <PlanToggle agent={agent} value={choice.plan} onChange={(plan) => choose({ plan })} />
-                </>
+              sessionKind === "discussion" ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-clay/30 bg-clay/10 px-2.5 py-0.5 text-[11px] text-clay">
+                  <UsersIcon className="size-3" />
+                  <span>
+                    {presetMeta(discussionDraft.preset).title} · {discussionDraft.participants.length} 位只读参与者 · 最多 {discussionDraft.maxRounds} 轮
+                  </span>
+                </span>
+              ) : (
+                nodeId &&
+                choice &&
+                agent && (
+                  <>
+                    <ModelPicker
+                      nodeId={nodeId}
+                      agents={agents}
+                      value={choice}
+                      onChange={(next) => {
+                        const switched = agents.find((a) => a.id === next.agent)!;
+                        choose(next.agent === choice.agent ? next : { ...next, mode: switched.defaultMode, plan: false });
+                      }}
+                    />
+                    <ModeMenu agent={agent} value={choice.mode} onChange={(mode) => choose({ mode })} />
+                    <PlanToggle agent={agent} value={choice.plan} onChange={(plan) => choose({ plan })} />
+                  </>
+                )
               )
             }
           />

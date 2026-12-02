@@ -1,6 +1,6 @@
 // Adapted from t3code (MIT License, see web/LICENSE-t3code): apps/web/src/components/chat/ComposerSurface.tsx.
 
-import { BookmarkIcon, ClockIcon, MessageSquareIcon, PaperclipIcon, Trash2Icon, XIcon, ZapIcon } from "lucide-react";
+import { BookmarkIcon, ClockIcon, MessageSquareIcon, PaperclipIcon, SparklesIcon, Trash2Icon, UsersIcon, XIcon, ZapIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useOptimistic, useRef, useState, useTransition, type DragEvent, type ReactNode } from "react";
 
 import type { Agent } from "@molchuan/proto/node/v1/agent";
@@ -15,6 +15,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { optionChanges } from "~/lib/agentOptions";
 import { formatAnnotationsForPrompt, type TextAnnotation } from "~/lib/annotations";
 import { extractDelegationTokens, removeDelegationToken } from "~/lib/delegationTokens";
+import { isDiscussionSession, presetMeta } from "~/lib/discussion";
 import { fileIcon } from "~/lib/fileIcon";
 import { formatBytes } from "~/lib/format";
 import { useCommand } from "~/lib/keybindings";
@@ -770,6 +771,19 @@ export function SessionComposer({
     updateDraft(scope, (d) => ({ ...d, attachments: typeof next === "function" ? next(d.attachments) : next }));
   const setPromptDraft = (f: (d: PromptDraft | undefined) => PromptDraft) => updateDraft(scope, (d) => ({ ...d, prompt: f(d.prompt) }));
   const running = session.state === SessionState.RUNNING;
+  const isDiscussion = isDiscussionSession(session);
+  const hasDiscussionEntries = useMemo(() => (items ?? []).some((it) => it.body.case === "discussion"), [items]);
+  const [summarizing, setSummarizing] = useState(false);
+
+  const summarizeNow = async () => {
+    if (summarizing) return;
+    setSummarizing(true);
+    try {
+      await send("/summarize", [], running ? SendMode.STEER : SendMode.UNSPECIFIED);
+    } finally {
+      setSummarizing(false);
+    }
+  };
 
   const update = async (title: string, req: Partial<Omit<UpdateSessionRequest, "name" | "$typeName">>) => {
     const res = await attempt(title, () => api.updateSession({ name: session.name, ...req }));
@@ -815,7 +829,16 @@ export function SessionComposer({
 
   return (
     <Composer
-      placeholder={slots.placeholder ?? (running ? "继续输入（回车排队，Alt+Enter 立即插话）" : "继续对话")}
+      placeholder={
+        slots.placeholder ??
+        (isDiscussion
+          ? running
+            ? "输入插话（Enter 排队，Alt+Enter 注入下一轮 · @ 参与者）"
+            : "向讨论室发言（@ 参与者定向提问 · /summarize 立即总结）"
+          : running
+            ? "继续输入（回车排队，Alt+Enter 立即插话）"
+            : "继续对话")
+      }
       running={running}
       text={text}
       onTextChange={setText}
@@ -856,7 +879,17 @@ export function SessionComposer({
       primary={slots.primary}
       onSubmit={slots.onSubmit}
       onHeightChange={onHeightChange}
-      menu={{ nodeId, workspace: session.workspace, commands }}
+      menu={{
+        nodeId,
+        workspace: session.workspace,
+        commands,
+        ...(isDiscussion
+          ? {
+              participants: session.discussion?.participants ?? [],
+              discussionPreset: session.discussion?.preset,
+            }
+          : {}),
+      }}
       side={side}
       queued={{
         items: queuedItems,
@@ -893,25 +926,48 @@ export function SessionComposer({
         },
       }}
       footer={
-        <>
-          <ModelPicker
-            nodeId={nodeId}
-            agents={agents}
-            lockedAgent={session.agent}
-            onHandoffAgent={onHandoffAgent}
-            value={choice}
-            onChange={setChoice}
-            busy={choiceBusy}
-            side={side}
-          />
-          {agent && (
-            <>
-              <ModeMenu agent={agent} value={mode} onChange={setMode} busy={modeBusy} side={side} />
-              <PlanToggle agent={agent} value={plan} onChange={setPlan} busy={planBusy} />
-            </>
-          )}
-          <ContextRing nodeId={nodeId} session={session} items={items} commands={commands} onSend={(t) => void send(t)} className="ms-auto" side={side} />
-        </>
+        isDiscussion ? (
+          <>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-clay/30 bg-clay/10 px-2.5 py-0.5 text-[11px] text-clay">
+              <UsersIcon className="size-3" />
+              <span>
+                {presetMeta(session.discussion?.preset).title} · {session.discussion?.participants.length ?? 0} 人
+              </span>
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="chip"
+              disabled={summarizing || (!running && !hasDiscussionEntries)}
+              onClick={() => void summarizeNow()}
+              className="gap-1 border-clay/35 text-clay hover:bg-clay/10"
+            >
+              <SparklesIcon className="size-3" />
+              <span>{summarizing ? "正在触发总结…" : "立即总结"}</span>
+            </Button>
+            <ContextRing nodeId={nodeId} session={session} items={items} commands={commands} onSend={(t) => void send(t)} className="ms-auto" side={side} />
+          </>
+        ) : (
+          <>
+            <ModelPicker
+              nodeId={nodeId}
+              agents={agents}
+              lockedAgent={session.agent}
+              onHandoffAgent={onHandoffAgent}
+              value={choice}
+              onChange={setChoice}
+              busy={choiceBusy}
+              side={side}
+            />
+            {agent && (
+              <>
+                <ModeMenu agent={agent} value={mode} onChange={setMode} busy={modeBusy} side={side} />
+                <PlanToggle agent={agent} value={plan} onChange={setPlan} busy={planBusy} />
+              </>
+            )}
+            <ContextRing nodeId={nodeId} session={session} items={items} commands={commands} onSend={(t) => void send(t)} className="ms-auto" side={side} />
+          </>
+        )
       }
     />
   );

@@ -3,7 +3,7 @@
 // the square logo of anomalyco/opencode (MIT License); the Copilot mark is the
 // copilot-24 octicon of primer/octicons (MIT License).
 
-import { CircleIcon } from "lucide-react";
+import { CircleIcon, MessagesSquareIcon } from "lucide-react";
 import type { ComponentType, JSX, SVGProps } from "react";
 
 import { cn } from "~/lib/utils";
@@ -60,12 +60,17 @@ const CopilotIcon: Icon = ({ className, ...props }) => (
   </svg>
 );
 
+const DiscussionIcon: Icon = ({ className, ...props }) => (
+  <MessagesSquareIcon {...props} className={cn("text-clay", className)} />
+);
+
 const icons: Record<string, ComponentType<{ className?: string }>> = {
   claude: ClaudeAI,
   codex: OpenAI,
   antigravity: AntigravityIcon,
   opencode: OpenCodeIcon,
   copilot: CopilotIcon,
+  discussion: DiscussionIcon,
 };
 
 /** The mark of an agent kind, by agent id. */

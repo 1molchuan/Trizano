@@ -28,6 +28,7 @@ import { archiveUndo } from "~/components/sidebar/archiveUndo";
 import { confirmWithOption } from "~/components/ui/confirm";
 import { MenuItem, MenuSeparator } from "~/components/ui/menu";
 import { editorOf, openIn, useCanOpenIn } from "~/lib/openIn";
+import { isDiscussionSession } from "~/lib/discussion";
 import { getSetting, useSetting } from "~/lib/settings";
 import { nodeApi } from "~/rpc/client";
 import { splitSession } from "~/state/split";
@@ -94,8 +95,10 @@ export async function removeSession(nodeId: string, session: Session): Promise<b
   let removeWorktree = false;
   if (getSetting("confirmDelete") || hasWorktree) {
     const res = await confirmWithOption({
-      title: `删除会话「${session.title}」？`,
-      description: "对话记录会一起删除，无法恢复。",
+      title: `删除${isDiscussionSession(session) ? "讨论室" : "会话"}「${session.title}」？`,
+      description: isDiscussionSession(session)
+        ? "讨论室记录会被删除，参与者的子会话将保留并自动归档。"
+        : "对话记录会一起删除，无法恢复。",
       action: "删除",
       destructive: true,
       ...(hasWorktree
@@ -183,7 +186,7 @@ export function useSessionActions(
         icon: CodeXmlIcon,
         run: () => openIn(editor, node.node, root, { directory: true }),
       },
-    {
+    !isDiscussionSession(session) && {
       id: "native",
       label: "在终端打开原生界面",
       icon: SquareTerminalIcon,

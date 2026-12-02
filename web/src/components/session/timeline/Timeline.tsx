@@ -19,6 +19,8 @@ import { AnsweredRow } from "./AnsweredRow";
 import { ApprovalRow } from "./ApprovalRow";
 import { AssistantRow } from "./AssistantRow";
 import { runPlan, TimelineContext, useTimelineCtx, type TimelineCtx } from "./context";
+import { DiscussionEntryRow } from "./DiscussionEntryRow";
+import { DiscussionProgressRow } from "./DiscussionProgressRow";
 import { HandoffBanner } from "./HandoffBanner";
 import { NoticeRow } from "./NoticeRow";
 import { PlanCard } from "./PlanCard";
@@ -547,6 +549,19 @@ function RowView({
       return row.item.body.case === "todos" && <TodosCard todos={row.item.body.value.todos} />;
     case "notice":
       return row.item.body.case === "notice" && <NoticeRow notice={row.item.body.value} />;
+    case "discussion-entry":
+      return (
+        row.item.body.case === "discussion" && (
+          <DiscussionEntryRow
+            itemId={row.item.id}
+            entry={row.item.body.value}
+            highlighted={row.item.id === highlightedItemId}
+            time={row.item.createTime}
+          />
+        )
+      );
+    case "discussion-progress":
+      return row.item.body.case === "discussionProgress" && <DiscussionProgressRow progress={row.item.body.value} />;
     case "turn-fold":
       return (
         <TurnFold
@@ -594,6 +609,8 @@ const spacing: Record<Row["kind"], string> = {
   answered: "pb-4",
   todos: "pb-4",
   notice: "pb-4",
+  "discussion-entry": "pb-3.5",
+  "discussion-progress": "pb-3",
   "turn-fold": "pb-5",
   "live-fold": "pb-3",
   stopped: "pb-4",

@@ -26,6 +26,7 @@ import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { useSwipeDrawers } from "~/hooks/useSwipeDrawers";
 import { useWidth } from "~/hooks/useWidth";
 import { diffAnnotationLine } from "~/lib/diff";
+import { isDiscussionSession } from "~/lib/discussion";
 import { useCommand } from "~/lib/keybindings";
 import { openIn, useCanOpenIn } from "~/lib/openIn";
 import { markSeen } from "~/lib/seen";
@@ -234,6 +235,7 @@ export function SessionView({
   }
 
   const agent = node.agents.find((a) => a.id === session.agent);
+  const isDiscussion = isDiscussionSession(session);
 
   const primaryView = (
     <div
@@ -274,8 +276,8 @@ export function SessionView({
               onLoadEarlier={() => attempt("无法加载更早的对话", () => loadTimeline(nodeId, sessionName, true))}
               onAnswer={handlers.onAnswer}
               onHandoff={(cutoffTurn = 0) => openHandoff(cutoffTurn)}
-              onFork={(cutoffTurn) => void handleFork(cutoffTurn)}
-              onRewind={(toTurn) => void handleRewind(toTurn)}
+              onFork={isDiscussion ? undefined : (cutoffTurn) => void handleFork(cutoffTurn)}
+              onRewind={isDiscussion ? undefined : (toTurn) => void handleRewind(toTurn)}
               onOpenFile={handlers.onOpenFile}
               onRunCommand={handlers.onRunCommand}
               resolveMediaUrl={handlers.resolveMediaUrl}

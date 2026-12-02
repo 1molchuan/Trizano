@@ -6,9 +6,11 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import { NodeState } from "@molchuan/proto/hub/v1/node";
 import type { SlashCommand } from "@molchuan/proto/node/v1/agent";
 import type { FileMatch } from "@molchuan/proto/node/v1/file";
+import type { DiscussionParticipant } from "@molchuan/proto/node/v1/session";
 
 import { AgentIcon } from "~/components/AgentIcon";
 import { applyCompletion, charPositions, detectTrigger, rankCommands, type Trigger } from "~/lib/composerTriggers";
+import { roleLabel } from "~/lib/discussion";
 import { fileIcon } from "~/lib/fileIcon";
 import { nodeApi } from "~/rpc/client";
 import { useAppStore } from "~/state/store";
@@ -19,6 +21,8 @@ export interface MenuSource {
   nodeId: string;
   workspace: string;
   commands: SlashCommand[];
+  participants?: DiscussionParticipant[];
+  discussionPreset?: string;
 }
 
 interface Option {
@@ -147,6 +151,23 @@ function commandOption(c: SlashCommand): Option {
   };
 }
 
+function participantOption(p: DiscussionParticipant, preset?: string): Option {
+  const label = p.name || p.id;
+  return {
+    key: `participant:${p.id}`,
+    insert: `@${label} `,
+    row: (
+      <>
+        <AgentIcon agent={p.agent} className="size-4 shrink-0" />
+        <span className="min-w-0 flex-1 truncate font-medium">{label}</span>
+        <span className="shrink-0 rounded-full bg-clay/10 px-1.5 py-0.5 text-[11px] text-clay">
+          {roleLabel(preset, p.role)}
+        </span>
+      </>
+    ),
+  };
+}
+
 function fileOption(m: FileMatch): Option {
   const Icon = fileIcon(m.path);
   const bold = charPositions(m.path, m.positions);
@@ -199,13 +220,20 @@ export function useCommandMenu(
   const shown = trigger && trigger.start !== dismissed ? trigger : null;
   const matches = useMatches(source, shown);
   const delegateOptions = useDelegateOptions(source, shown);
+  const participantOptions = useMemo(() => {
+    if (shown?.kind !== "mention" || !source?.participants?.length) return [];
+    const q = shown.query.toLowerCase();
+    return source.participants
+      .filter((p) => !q || `${p.name} ${p.id} ${p.agent} ${p.role}`.toLowerCase().includes(q))
+      .map((p) => participantOption(p, source.discussionPreset));
+  }, [shown?.kind, shown?.query, source?.participants, source?.discussionPreset]);
   const options =
     shown?.kind === "slash"
       ? rankCommands(source!.commands, shown.query).map(commandOption)
       : shown?.kind === "delegate"
         ? delegateOptions
         : shown
-          ? matches.map(fileOption)
+          ? [...participantOptions, ...matches.map(fileOption)]
           : [];
 
   // The first option is active for each new query; fewer search results than before keep it in range.
@@ -230,7 +258,14 @@ export function useCommandMenu(
     return true;
   };
 
-  const label = shown?.kind === "slash" ? "命令" : shown?.kind === "delegate" ? "委派智能体与引用会话" : "文件";
+  const label =
+    shown?.kind === "slash"
+      ? "命令"
+      : shown?.kind === "delegate"
+        ? "委派智能体与引用会话"
+        : source?.participants?.length
+          ? "参与者与文件"
+          : "文件";
   return {
     open,
     onKeyDown,
