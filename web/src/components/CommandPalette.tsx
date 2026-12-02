@@ -274,7 +274,7 @@ function Row({ id, hit, active, onHover, onRun }: { id: string; hit: Hit; active
   );
 }
 
-function Highlight({ text, positions }: { text: string; positions: number[] }) {
+export function Highlight({ text, positions }: { text: string; positions: number[] }) {
   if (positions.length === 0) return text;
   const hit = new Set(positions);
   return text.split("").map((c, i) =>

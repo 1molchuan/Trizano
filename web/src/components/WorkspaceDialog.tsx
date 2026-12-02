@@ -1,8 +1,19 @@
-import { ArrowUpIcon, FolderGit2Icon, FolderIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ArrowUpIcon,
+  ChevronRightIcon,
+  FolderGit2Icon,
+  FolderIcon,
+  FolderPlusIcon,
+  PencilIcon,
+  SearchIcon,
+} from "lucide-react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 
 import type { BrowseDirectoryResponse } from "@molchuan/proto/node/v1/workspace";
 
+import { Highlight } from "~/components/CommandPalette";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -13,12 +24,29 @@ import {
   DialogPopup,
   DialogTitle,
 } from "~/components/ui/dialog";
+import { Hint } from "~/components/ui/hint";
 import { Input } from "~/components/ui/input";
-import { ScrollArea } from "~/components/ui/scroll-area";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
+import { Kbd } from "~/components/ui/kbd";
+import {
+  NO_HISTORY,
+  browserKey,
+  entryToward,
+  rankDirectories,
+  typeAhead,
+  visit,
+  type KeyPlace,
+  type TypeAhead,
+} from "~/components/workspaceBrowser";
+import { keysLabel } from "~/lib/keybindings";
+import { pathCrumbs } from "~/lib/paths";
+import { isMac } from "~/lib/platform";
+import { isComposing } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
+import { useAppStore } from "~/state/store";
 import { attempt } from "~/state/toast";
 
-/** Picks a directory on a node and adds it as a workspace. */
+/** Picks a directory on a node, or makes one, and adds it as a workspace. */
 export function WorkspaceDialog({
   nodeId,
   nodeTitle,
@@ -32,92 +60,387 @@ export function WorkspaceDialog({
   onOpenChange: (open: boolean) => void;
   onCreated?: (workspaceName: string) => void;
 }) {
-  const [listing, setListing] = useState<BrowseDirectoryResponse | null>(null);
-  const [path, setPath] = useState("");
-
-  const browse = async (target: string) => {
-    const res = await attempt("无法打开目录", () => nodeApi(nodeId).workspaces.browseDirectory({ path: target }));
-    if (res) {
-      setListing(res);
-      setPath(res.path);
-    }
-  };
-
-  // Browsing starts from the home directory each time the dialog opens.
-  useEffect(() => {
-    if (open) void browse("");
-  }, [open, nodeId]);
-
-  const create = async () => {
-    const res = await attempt("无法添加工作区", () => nodeApi(nodeId).workspaces.createWorkspace({ path }));
-    if (res) {
-      onOpenChange(false);
-      onCreated?.(res.workspace!.name);
-    }
-  };
-
-  const directories = listing?.entries.filter((e) => e.directory) ?? [];
-
+  // The list takes the focus first: a text box would bring up a phone's keyboard, and its input method would take the keys.
+  const list = useRef<HTMLDivElement>(null);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogPopup className="sm:max-w-lg">
+      <DialogPopup className="sm:max-w-lg" initialFocus={list}>
         <DialogHeader>
           <DialogTitle>添加工作区</DialogTitle>
           <DialogDescription>选择 {nodeTitle} 上的一个目录，智能体会在这里工作。</DialogDescription>
         </DialogHeader>
-        <DialogPanel className="flex flex-col gap-3">
-          <form
-            className="flex gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void browse(path);
-            }}
-          >
-            <Input value={path} onChange={(e) => setPath(e.target.value)} className="font-mono text-xs" />
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              disabled={!listing?.parent}
-              onClick={() => listing && void browse(listing.parent)}
-              aria-label="上一级"
-            >
-              <ArrowUpIcon />
-            </Button>
-          </form>
-          <ScrollArea className="h-72 rounded-lg border border-border">
-            <ul className="p-1">
-              {directories.map((entry) => (
-                <li key={entry.path}>
-                  <button
-                    type="button"
-                    className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
-                    onClick={() => void browse(entry.path)}
-                  >
-                    {entry.gitRepository ? (
-                      <FolderGit2Icon className="size-4 shrink-0 text-primary" />
-                    ) : (
-                      <FolderIcon className="size-4 shrink-0 text-muted-foreground" />
-                    )}
-                    <span className="truncate">{entry.name}</span>
-                  </button>
-                </li>
-              ))}
-              {listing && directories.length === 0 && (
-                <li className="px-2 py-6 text-center text-muted-foreground text-xs">没有子目录</li>
-              )}
-            </ul>
-          </ScrollArea>
-        </DialogPanel>
-        <DialogFooter>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            取消
-          </Button>
-          <Button onClick={() => void create()} disabled={!listing}>
-            使用这个目录
-          </Button>
-        </DialogFooter>
+        {/* Inside the popup, it is mounted while the dialog is open: each opening starts afresh at home. */}
+        <DirectoryBrowser
+          key={nodeId}
+          nodeId={nodeId}
+          list={list}
+          onCancel={() => onOpenChange(false)}
+          onDone={(workspace) => {
+            onOpenChange(false);
+            onCreated?.(workspace);
+          }}
+        />
       </DialogPopup>
     </Dialog>
+  );
+}
+
+function DirectoryBrowser({
+  nodeId,
+  list,
+  onCancel,
+  onDone,
+}: {
+  nodeId: string;
+  list: RefObject<HTMLDivElement | null>;
+  onCancel: () => void;
+  onDone: (workspaceName: string) => void;
+}) {
+  const windows = useAppStore((s) => s.nodes[nodeId]?.node.info?.os === "windows");
+  const workspaces = useAppStore((s) => s.nodes[nodeId]?.workspaces);
+  const [listing, setListing] = useState<BrowseDirectoryResponse | null>(null);
+  const [history, setHistory] = useState(NO_HISTORY);
+  /** The highlighted directory's path; the first row is highlighted when it is not listed. */
+  const [active, setActive] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  /** The path typed into the path bar while it is a text box. */
+  const [typing, setTyping] = useState<string | null>(null);
+  /** The name of the folder to make while its form is open. */
+  const [folder, setFolder] = useState<string | null>(null);
+  const [title, setTitle] = useState("");
+  const request = useRef(0);
+  const typed = useRef<TypeAhead | null>(null);
+  const crumbBar = useRef<HTMLDivElement>(null);
+  const id = useId();
+
+  /**
+   * Lists target and, once it is listed, moves there in history: to index at,
+   * or as a new visit. Resolves to whether it did.
+   */
+  const go = async (target: string, at?: number) => {
+    const seq = ++request.current;
+    const res = await attempt("无法打开目录", () => nodeApi(nodeId).workspaces.browseDirectory({ path: target }));
+    // Only the last request counts: over ssh, answers can come back in another order.
+    if (!res || seq !== request.current) return false;
+    setHistory((h) => (at === undefined ? visit(h, res.path) : { ...h, at }));
+    // Going up highlights the way back down.
+    if (listing?.path !== res.path) setActive((listing && entryToward(res.entries, listing.path)?.path) ?? null);
+    setListing(res);
+    setQuery("");
+    setTyping(null);
+    setFolder(null);
+    typed.current = null;
+    return true;
+  };
+
+  useEffect(() => {
+    void go("");
+  }, []);
+
+  const ranked = useMemo(() => rankDirectories(listing?.entries ?? [], query), [listing, query]);
+  const found = ranked.findIndex((r) => r.entry.path === active);
+  const current = found >= 0 ? found : ranked.length > 0 ? 0 : -1;
+  const highlighted = ranked[current]?.entry;
+
+  useEffect(() => {
+    list.current?.querySelector("[data-active]")?.scrollIntoView({ block: "nearest" });
+  }, [list, highlighted]);
+
+  // The path bar shows the end of a long path.
+  useEffect(() => {
+    const bar = crumbBar.current;
+    if (bar) bar.scrollLeft = bar.scrollWidth;
+  }, [listing, typing]);
+
+  // On Windows, "/" lists the drives, which is no directory to add or make one in.
+  const atDrives = windows && listing?.path === "/";
+  const crumbs = listing ? pathCrumbs(listing.path, windows) : [];
+  const existing = listing && workspaces && Object.values(workspaces).find((w) => w.path === listing.path);
+
+  const use = async () => {
+    if (!listing || atDrives) return;
+    if (existing) return onDone(existing.name);
+    const res = await attempt("无法添加工作区", () =>
+      nodeApi(nodeId).workspaces.createWorkspace({ path: listing.path, title: title.trim() }),
+    );
+    if (res) onDone(res.workspace!.name);
+  };
+
+  const makeFolder = async (name: string) => {
+    if (!listing) return;
+    const res = await attempt("无法新建文件夹", () => nodeApi(nodeId).workspaces.createDirectory({ parent: listing.path, name }));
+    if (res && (await go(res.entry!.path))) list.current?.focus();
+  };
+
+  const editPath = () => setTyping((t) => t ?? listing?.path ?? "");
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (isComposing(e.nativeEvent)) return;
+    const target = e.target as HTMLElement;
+    const place: KeyPlace = target.hasAttribute("data-filter")
+      ? "filter"
+      : target instanceof HTMLInputElement
+        ? "text"
+        : target instanceof HTMLButtonElement
+          ? "button"
+          : "list";
+    const action = browserKey(e, place, query, isMac);
+    if (!action) return;
+    e.preventDefault();
+    switch (action) {
+      case "up":
+        if (listing?.parent) void go(listing.parent);
+        break;
+      case "enter":
+        if (highlighted) void go(highlighted.path);
+        break;
+      case "previous":
+      case "next":
+      case "first":
+      case "last": {
+        const to = { previous: current - 1, next: current + 1, first: 0, last: ranked.length - 1 }[action];
+        const row = ranked[Math.max(0, Math.min(ranked.length - 1, to))];
+        if (row) setActive(row.entry.path);
+        break;
+      }
+      case "type": {
+        const next = typeAhead(
+          ranked.map((r) => r.entry.name),
+          current,
+          typed.current,
+          e.key,
+          e.timeStamp,
+        );
+        typed.current = next.state;
+        const row = ranked[next.index];
+        if (row) setActive(row.entry.path);
+        break;
+      }
+      case "clear":
+        // Esc empties the filter before it closes the dialog.
+        e.stopPropagation();
+        setQuery("");
+        setActive(null);
+        break;
+      case "edit":
+        editPath();
+        break;
+      case "use":
+        void use();
+        break;
+    }
+  };
+
+  return (
+    <div className="contents" onKeyDown={onKeyDown}>
+      <DialogPanel className="flex flex-col gap-3">
+        <div className="group/browser flex flex-col gap-2">
+          <div className="flex items-center gap-1">
+            <Hint label="后退">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="后退"
+                disabled={history.at <= 0}
+                onClick={() => void go(history.paths[history.at - 1]!, history.at - 1)}
+              >
+                <ArrowLeftIcon />
+              </Button>
+            </Hint>
+            <Hint label="前进">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="前进"
+                disabled={history.at >= history.paths.length - 1}
+                onClick={() => void go(history.paths[history.at + 1]!, history.at + 1)}
+              >
+                <ArrowRightIcon />
+              </Button>
+            </Hint>
+            <Hint label="上一级">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="上一级"
+                disabled={!listing?.parent}
+                onClick={() => listing && void go(listing.parent)}
+              >
+                <ArrowUpIcon />
+              </Button>
+            </Hint>
+            {typing === null ? (
+              <div className="ms-1 flex h-8 min-w-0 flex-1 items-center rounded-lg border border-input bg-background ps-1 sm:h-7 dark:bg-input/32">
+                <div ref={crumbBar} className="flex min-w-0 items-center overflow-x-auto [scrollbar-width:none]">
+                  {crumbs.map((crumb, i) => (
+                    <Fragment key={crumb.path}>
+                      {i > 0 && <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground/60" />}
+                      <button
+                        type="button"
+                        className="shrink-0 rounded-md px-1.5 py-0.5 text-sm hover:bg-accent aria-[current=location]:font-medium"
+                        aria-current={i === crumbs.length - 1 ? "location" : undefined}
+                        onClick={() => void go(crumb.path)}
+                      >
+                        {crumb.label}
+                      </button>
+                    </Fragment>
+                  ))}
+                </div>
+                {/* Clicking past the folders edits the path, as in Explorer. */}
+                <div className="h-full min-w-4 flex-1 cursor-text" onClick={editPath} />
+                <Hint label={`编辑路径（${keysLabel("mod+l")}）`}>
+                  <Button variant="ghost" size="icon-xs" aria-label="编辑路径" onClick={editPath}>
+                    <PencilIcon />
+                  </Button>
+                </Hint>
+              </div>
+            ) : (
+              <form
+                className="ms-1 min-w-0 flex-1"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void go(typing.trim()).then((went) => went && list.current?.focus());
+                }}
+              >
+                <Input
+                  size="sm"
+                  autoFocus
+                  value={typing}
+                  onChange={(e) => setTyping(e.target.value)}
+                  onFocus={(e) => e.currentTarget.select()}
+                  onBlur={() => setTyping(null)}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Escape" || isComposing(e.nativeEvent)) return;
+                    e.stopPropagation();
+                    setTyping(null);
+                    list.current?.focus();
+                  }}
+                  aria-label="路径"
+                  placeholder="绝对路径或 ~/…，回车前往"
+                  className="font-mono text-xs"
+                />
+              </form>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <InputGroup className="flex-1">
+              <InputGroupAddon>
+                <SearchIcon />
+              </InputGroupAddon>
+              <InputGroupInput
+                size="sm"
+                data-filter
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setActive(null);
+                }}
+                role="combobox"
+                aria-expanded
+                aria-label="筛选子目录"
+                aria-controls={`${id}-list`}
+                aria-activedescendant={highlighted ? `${id}-${current}` : undefined}
+                placeholder="筛选子目录"
+              />
+            </InputGroup>
+            <Button variant="outline" size="sm" disabled={!listing || atDrives || folder !== null} onClick={() => setFolder("")}>
+              <FolderPlusIcon />
+              新建文件夹
+            </Button>
+          </div>
+          {folder !== null && (
+            <form
+              className="flex items-center gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void makeFolder(folder.trim());
+              }}
+            >
+              <Input
+                size="sm"
+                autoFocus
+                value={folder}
+                onChange={(e) => setFolder(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== "Escape" || isComposing(e.nativeEvent)) return;
+                  e.stopPropagation();
+                  setFolder(null);
+                  list.current?.focus();
+                }}
+                aria-label="新文件夹名称"
+                placeholder="新文件夹名称"
+              />
+              <Button type="submit" size="sm" disabled={folder.trim() === ""}>
+                创建
+              </Button>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setFolder(null)}>
+                取消
+              </Button>
+            </form>
+          )}
+          <div
+            ref={list}
+            id={`${id}-list`}
+            role="listbox"
+            aria-label="子目录"
+            tabIndex={0}
+            aria-activedescendant={highlighted ? `${id}-${current}` : undefined}
+            className="pane-scroll h-64 overflow-y-auto rounded-lg border border-border p-1 outline-none focus-visible:border-ring"
+          >
+            {ranked.map((row, i) => (
+              <div
+                key={row.entry.path}
+                id={`${id}-${i}`}
+                role="option"
+                aria-selected={i === current}
+                data-active={i === current || undefined}
+                onClick={() => void go(row.entry.path)}
+                className="flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent/60 group-focus-within/browser:data-active:bg-accent"
+              >
+                {row.entry.gitRepository ? (
+                  <FolderGit2Icon className="size-4 shrink-0 text-primary" />
+                ) : (
+                  <FolderIcon className="size-4 shrink-0 text-muted-foreground" />
+                )}
+                <span className="truncate">
+                  <Highlight text={row.entry.name} positions={row.positions} />
+                </span>
+              </div>
+            ))}
+            {listing && ranked.length === 0 && (
+              <p className="px-2 py-6 text-center text-muted-foreground text-xs">{query === "" ? "没有子目录" : "没有匹配的子目录"}</p>
+            )}
+          </div>
+        </div>
+        <label className="flex flex-col gap-1.5">
+          <span className="font-medium text-sm">工作区名称</span>
+          <Input
+            value={existing ? existing.title : title}
+            onChange={(e) => setTitle(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || isComposing(e.nativeEvent)) return;
+              e.preventDefault();
+              void use();
+            }}
+            disabled={!listing || atDrives || !!existing}
+            placeholder={crumbs.at(-1)?.label}
+          />
+          {existing && <span className="text-muted-foreground text-xs">这个目录已是工作区「{existing.title}」</span>}
+        </label>
+      </DialogPanel>
+      <DialogFooter>
+        <p className="me-auto flex items-center gap-1 self-center text-muted-foreground text-xs max-sm:hidden">
+          <Kbd>\</Kbd>上一级 <Kbd>/</Kbd>进入 · 在列表里输入字母定位
+        </p>
+        <Button variant="ghost" onClick={onCancel}>
+          取消
+        </Button>
+        <Hint label={keysLabel("mod+enter")}>
+          <Button onClick={() => void use()} disabled={!listing || atDrives}>
+            {existing ? "打开该工作区" : "使用这个目录"}
+          </Button>
+        </Hint>
+      </DialogFooter>
+    </div>
   );
 }

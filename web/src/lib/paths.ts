@@ -28,3 +28,35 @@ export function parentDir(path: string): string {
   if (parent === "") return "/";
   return /^[A-Za-z]:$/.test(parent) ? `${parent}/` : parent;
 }
+
+/** True when path is dir or lies inside it. */
+export function isWithin(path: string, dir: string): boolean {
+  return path === dir || path.startsWith(dir.endsWith("/") ? dir : `${dir}/`);
+}
+
+export interface Crumb {
+  /** A folder's name, the root "/", a drive "C:" or a share "//server/share". */
+  label: string;
+  /** The absolute path to browse it by. */
+  path: string;
+}
+
+/** A drive or a network share, as the node writes the root of either: "C:/", "//server/share/". */
+const VOLUME = /^([A-Za-z]:|\/\/[^/]+\/[^/]+)(?:\/|$)/;
+
+/**
+ * The folders leading down to an absolute path as the node gives it, from the
+ * top: the root "/" on Unix; on a Windows node, "/" above the drives, then the
+ * drive's or share's root.
+ */
+export function pathCrumbs(path: string, windows: boolean): Crumb[] {
+  const crumbs: Crumb[] = [{ label: windows ? "此电脑" : "/", path: "/" }];
+  const volume = VOLUME.exec(path);
+  if (volume) crumbs.push({ label: volume[1]!, path: `${volume[1]}/` });
+  for (const name of path.slice(volume ? volume[0].length : 1).split("/")) {
+    if (name === "") continue;
+    const dir = crumbs.at(-1)!.path;
+    crumbs.push({ label: name, path: dir.endsWith("/") ? dir + name : `${dir}/${name}` });
+  }
+  return crumbs;
+}
