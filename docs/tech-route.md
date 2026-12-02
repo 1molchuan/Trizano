@@ -158,12 +158,12 @@ Mac mini 上的 hub 仍由 launchd 托管，不依赖桌面端。细节见 §4.6
 |---|---|
 | `hub`（`hub.go`） | 组装各服务；把 `/nodes/{node}/` 反向代理到节点；汇总各节点的事件流，分配全局 `seq`，回放缓冲用 `internal/eventlog`（字节数加时间窗上限：hub 4 MiB、1 小时，节点 16 MiB、10 分钟；hub 的字节上限取得小，是因为积压再多时客户端重拉它正在显示的几个时间线比回放更省）。客户端 `Watch(since)` 接不上时，第一条 `hello` 的 `resumed` 为 false，客户端据此重拉（即下文的 resync） |
 | `hub/auth` | 身份密钥，hello 签名，配对，passkey（`go-webauthn/webauthn`），设备密钥登录，token 签发与吊销 |
-| `hub/nodes` | 节点注册表（来源是 `~/.ssh/config` 加手动添加）与连接监督；`Dialer`：`LocalDialer`（本机 unix socket）和 `RemoteDialer`（ssh、本机 WSL 分发、经 ssh 到 Windows 的 WSL 分发，§6）；安装与构建替换；终端 WebSocket 桥；控制桥（§5.5） |
+| `hub/nodes` | 节点注册表（来源是 `~/.ssh/config`、手动添加与节点主动注册）与连接监督；`Dialer`：`LocalDialer`（本机）、`RemoteDialer`（ssh、本机 WSL 分发、经 ssh 到 Windows 的 WSL 分发，§6）和 `ReverseDialer`（节点经 WebSocket 出站接入，§6.1）；安装与构建替换；终端 WebSocket 桥；控制桥（§5.5） |
 | `hub/sshx` | 用系统 OpenSSH 执行命令，ControlMaster 复用连接，ControlPath 放在 `<data>/ssh`。hub 在 Windows 上时不复用：Win32-OpenSSH 不支持 ControlMaster |
-| `hub/store` | SQLite `hub.db`（`modernc.org/sqlite`，无 CGO）：节点（ssh 目标、WSL 分发）、设备、token 哈希、自定义模型价格。配对只在内存里 |
+| `hub/store` | SQLite `hub.db`（`modernc.org/sqlite`，无 CGO）：节点（kind、ssh 目标、WSL 分发、反向节点公钥与指纹、last_seen）、设备、token 哈希、自定义模型价格。配对与节点注册请求只在内存里 |
 | `hub/webui` | 用 `go:embed`（`-tags embedweb`）提供 Web 的构建产物，`/assets/*` 设 `private, immutable` |
 | `orch.go`、`usage.go` | 跨节点交接（`OrchestrationService`）和委派转发；汇总各节点的用量与费用（`UsageService`） |
-| 管理 socket | `<data>/admin.sock`，数据目录是 0700，所以只有 hub 所在的用户能连。`molchuan pairings / approve / deny / devices / revoke` 走它，不需要另外的管理令牌 |
+| 管理 socket | `<data>/admin.sock`，数据目录是 0700，所以只有 hub 所在的用户能连。挂载 `DeviceService` 与 `NodeService`，`molchuan pairings / approve / deny / devices / revoke` 走它，同时支持审批设备配对和节点注册，不需要另外的管理令牌 |
 
 端口选 47900，避开 ccd bridge 在同一台 Mac mini 上已占用的 47800/47809。
 
@@ -171,7 +171,7 @@ Mac mini 上的 hub 仍由 launchd 托管，不依赖桌面端。细节见 §4.6
 
 | 模块 | 职责 |
 |---|---|
-| `node`（`daemon.go`、`node.go`、`svc_*.go`） | `serve`（守护进程，监听 unix socket）、`attach`（stdio 桥）和 `stop`（让守护进程停掉智能体后退出）；各 Connect 服务的实现；控制桥（`bridge.go`）和委派端点 `/internal/orch/*`（`orch_http.go`）；节点设置与健康采样（CPU、内存、磁盘、负载） |
+| `node`（`daemon.go`、`node.go`、`join.go`、`connect.go`、`svc_*.go`） | `serve`（守护进程，监听 unix socket；加 `--connect` 时按 `hub.json` 维护出站反向 WebSocket）、`join`（交互式注册到 hub）、`attach`（stdio 桥）和 `stop`（让守护进程停掉智能体后退出）；各 Connect 服务的实现；控制桥（`bridge.go`）和委派端点 `/internal/orch/*`（`orch_http.go`）；节点设置与健康采样（CPU、内存、磁盘、负载） |
 | `node/session` | 每个会话一个 actor goroutine，是该会话状态的唯一所有者；维护显示模型（items 和 rev），持久化 native handle。时间线只在用到时留在内存里：节点启动时只读会话行，有请求要用时间线才从库里载入；没有智能体进程的会话闲置 5 分钟后把它放掉（列出会话、置顶、归档、改名不会载入）。会话管理器负责智能体探测（结果按 CLI 版本缓存）、排队与插话、fork 与 rewind、交接、watch、原生会话导入（Claude Code、Codex 读 transcript，ACP 智能体经 `driver.Importer`，§5.3）、标题生成和用量回填（§5.4） |
 | `node/driver/*` | 智能体驱动，见 §5 |
 | `node/terminal` | PTY（`creack/pty`）上的登录 shell 和智能体原生界面；有 tmux 时持久化（将来可加 zellij、herdr，接口参考 Moshi 的 mux drivers） |
@@ -182,7 +182,7 @@ Mac mini 上的 hub 仍由 launchd 托管，不依赖桌面端。细节见 §4.6
 ### 4.3 契约（`proto/`）
 
 ```
-proto/molchuan/hub/v1    AuthService · DeviceService · NodeService · EventService · OrchestrationService · UsageService
+proto/molchuan/hub/v1    AuthService · NodeEnrollmentService · DeviceService · NodeService · EventService · OrchestrationService · UsageService
 proto/molchuan/node/v1   WorkspaceService · SessionService · AgentService · TerminalService · FileService · GitService
                          SystemService · UsageService · EventService；item.proto 是时间线的显示模型
 ```
@@ -190,11 +190,12 @@ proto/molchuan/node/v1   WorkspaceService · SessionService · AgentService · T
 hub 自己的服务（`molchuan.hub.v1`）：
 
 - **AuthService**：`Hello`、`Me`、`StartPairing`、`FinishPairing`、`AwaitPairing`、`StartLogin`、`FinishLogin`、`Logout`
+- **NodeEnrollmentService**（公开，仅服务节点入网与连接握手）：`StartNodeEnrollment`、`FinishNodeEnrollment`、`AwaitNodeEnrollment`、`StartNodeConnect`
 - **DeviceService**：`ListDevices`、`RevokeDevice`、`ListPairings`、`DecidePairing`
-- **NodeService**：`ListNodes`、`ListSshHosts`、`AddNode`、`RemoveNode`。`AddNode` 收 ssh 目标和可选的 WSL 分发（§6）。探测、安装和升级在连接时自动完成，没有单独的接口
+- **NodeService**：`ListNodes`、`ListSshHosts`、`AddNode`、`RemoveNode`、`ListNodeEnrollments`、`DecideNodeEnrollment`。`AddNode` 收 ssh 目标和可选的 WSL 分发（§6）；主动注册节点通过 `NodeEnrollmentService` 发起并经 `DecideNodeEnrollment` 批准（§6.1）。`Node` 带 `kind`（`LOCAL`/`SSH`/`REVERSE`）、`key_fingerprint` 和 `last_seen_time`。探测、安装和升级在连接时自动完成，没有单独的接口
 - **OrchestrationService**：`HandoffSession`（跨节点交接，§5.5）
 - **UsageService**：`GetUsageSummary`（汇总各节点）、`GetPricing`、`SetPricing`（自定义模型价格）
-- **EventService**：`Watch(since)` server-stream。事件有 `hello{resumed}`、`node`、`node_removed`、`node_event`（包着节点事件）、`pairings`、`heartbeat`
+- **EventService**：`Watch(since)` server-stream。事件有 `hello{resumed}`、`node`、`node_removed`、`node_event`（包着节点事件）、`pairings`、`node_enrollments`、`heartbeat`
 
 **路径约定**：节点给出的绝对路径一律用正斜杠，Windows 上写作 `C:/Users/me/app`（工作区、家目录、浏览目录、worktree、原生会话、技能、智能体程序路径，以及智能体报来的文件改动和命令目录，都在节点出口转换）；节点收的路径两种分隔符都认。旧版本存下的 `C:\…` 工作区和 worktree 路径在加载时转换。客户端把 `/`、`~/` 和 `C:/` 开头的路径当作绝对路径，智能体正文里写的 `C:\…` 先转成正斜杠再打开（Web 的 `lib/paths.ts`）。
 
@@ -428,6 +429,29 @@ ACP 智能体（OpenCode、Antigravity 等）不读它们的私有存储（OpenC
 
 hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-amd64、darwin-arm64、windows-amd64、windows-arm64 六个产物（Windows 的带 `.exe`）；桌面安装包带两个 linux 产物和 windows-amd64（§4.6）。
 
+### 6.1 主动注册与反向连接
+
+除由 hub 主动经 SSH/WSL 连接外，NAT 后或未开 sshd 的机器可以主动出站连接 hub（不引入独立中继；要求节点能访问 hub 的 HTTPS 入口、Cloudflare Tunnel、Tailscale Serve 或局域网地址）：
+
+- **传输**：标准 WebSocket（`github.com/coder/websocket`），通过 `websocket.NetConn` 承载既有 h2c 双向流，不引入 yamux。两端均设置 `SetReadLimit(-1)`，且 `NetConn` 的 context 生命周期与连接绑定。保活由 hub 侧 `http2.Transport` 既有的 `ReadIdleTimeout`（10 秒）/ `PingTimeout`（5 秒）加上节点侧每 30 秒一次 `ws.Ping`（10 秒超时）共同保证，可穿透 Cloudflare 约 100 秒的空闲断开。
+- **身份隔离**：新增公开服务 `NodeEnrollmentService`，节点永远拿不到 `store.Device` 的登录 token，也无法调用 `DeviceService`、`NodeService` 或其他 `/nodes/*` 路径；它只能凭自己的 P-256 节点密钥接成单个 `Node` 的后端。审批接口 `ListNodeEnrollments` / `DecideNodeEnrollment` 归属 `NodeService` 并同步挂到 `admin.sock`，因此 Web、安卓和 `molchuan approve <code>` 均可批准节点。
+- **交互式注册（`molchuan-node join <url>`）**：
+  1. 在 `<root>/node_key.pem`（0600）生成或读取 P-256 节点密钥。默认仅允许 `https://`（loopback 地址 `localhost`/`127.0.0.1`/`::1` 例外）；局域网明文 HTTP 必须显式传 `--allow-insecure-http`。
+  2. 调用 `StartNodeEnrollment`，响应携带 hub 用自身身份密钥签发的 `molchuan-hello-v1` 证明；节点校验并钉住 hub 公钥，首次连接打印 hub 指纹。
+  3. 节点用自身私钥签名 `molchuan-node-enroll-v1\n{enrollment}\n{b64(challenge)}` 调用 `FinishNodeEnrollment`（若同一公钥已注册为活跃反向节点，则幂等直接返回原 `node_id`）。
+  4. 终端显示 6 位码和机器信息，等待主人在 Web、安卓审批卡片或 `molchuan approve <code>` 中核对批准；节点通过 `AwaitNodeEnrollment` 长轮询拿到 `node_id`，以 0600 权限写入 `<root>/hub.json`（origin、hub 公钥、node_id）。
+  5. 限速与防滥用：复用配对的限速模式，同时最多 5 个待审批节点注册请求，并按单 IP（10 次 / 10 分钟）和全局（20 次 / 10 分钟）做滑动窗口限速。
+- **连接握手与重连（`molchuan-node serve --connect`）**：
+  1. 节点调用 `StartNodeConnect{node_id, client_nonce}`；hub 为该节点签发一次性 32 字节 challenge（30 秒有效）并用 hub 身份密钥签名 `molchuan-connect-hub-v1\n{connect_id}\n{b64(client_nonce)}\n{b64(challenge)}`。
+  2. 节点先用 `hub.json` 钉住的 hub 公钥验签（不匹配直接拒绝连接，防中间人），再以节点私钥签名 `molchuan-connect-node-v1\n{node_id}\n{connect_id}\n{b64(challenge)}`，携带 `X-Molchuan-Connect-Id` 与 `X-Molchuan-Node-Signature` 请求 `GET /nodes-connect`。
+  3. hub 在 WebSocket `Upgrade` 之前原子消费 challenge 并验签，失败直接返回 `401`/`403`，不升级连接；通过后接入该节点的 `ReverseDialer`。
+  4. 节点侧在 `DISCONNECTED`、`HANDSHAKING`、`CONNECTED` 间切换，断线按 1 秒到 30 秒指数退避加 ±25% 抖动重连，稳定在线 60 秒后重置退避；若收到 `401`、`403` 或 `NOT_FOUND`，进入 `REVOKED` 终态并永久停止重连。
+- **hub 侧监督与限制**：
+  - `ReverseDialer` 无连接时保持 `OFFLINE`（不显示“连接中”），仅在新连接到达后的握手阶段短暂显示“握手中”；新连接到达时立即关闭旧连接，防止两条 h2c 并发抢占同一个 `controlBridge.active`。
+  - 移除节点时立即关闭当前 WebSocket 并清空未消费的 connect challenge；发现反向节点构建与 hub 不同时，第一期不自动替换，只在节点状态中提示需要更新。
+  - hub 所在本机仍固定使用 `LocalDialer`，拒绝将本机同一 `--root` 再次 `join` 到本机 hub（避免双连接争抢 `node.sock`）。
+- **安全与委派信任边界**：**批准一个节点，就等于信任它能通过跨节点委派编排其他节点**（跨节点控制桥的 `MaxCrossNodeHops=1` 防成环，不阻止已批准节点向本机或其他节点发起一跳委派）。Web 和安卓审批卡片与本节均明确提示此边界。第二期预留预授权 join key 与一键安装脚本，第三期预留 `supervise` 与空闲自更新。
+
 ## 7. 事件与同步
 
 - **node**：每个会话由 actor 产生事件，带会话内 `rev`，流式文本按 50 ms 合批（见 D4）。node 级别还有一个 `node_seq`，配一个本地回放窗口。
@@ -450,8 +474,8 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 | 桌面端 | 同样用设备密钥：P-256 密钥存在应用数据目录的 `device_key.pem`，签名格式与安卓相同，没有生物识别。standalone 模式下由桌面端在本机执行 `molchuan approve` 批准自己的配对（§4.6） |
 | token | 32 字节随机数，库里只存其 sha256。30 天滑动续期，最多每小时续一次。用 `Authorization: Bearer` 或 `HttpOnly; SameSite=Strict` cookie 携带；登录和配对的响应会设置 cookie，安卓忽略它 |
 | 吊销 | 吊销设备时删除它的全部 token，并取消它所有进行中的请求，事件流和终端 WS 立即断开 |
-| 设备类型 | `passkey`、`device key`。管理身份不是设备，而是能打开管理 socket 的本机用户 |
-| 公开路径 | 只有 `AuthService` 和 Web 静态资源不需要登录；hub API 和 `/nodes/` 下的节点 API 都要。转发头（`CF-Connecting-IP`、`X-Forwarded-For` 等）只用来显示配对请求的来源，不参与任何授权判断 |
+| 设备类型 | `passkey`、`device key`。管理身份不是设备，而是能打开管理 socket 的本机用户。反向注册的节点不进入 `devices` 表，也永远拿不到设备 token，只能凭 P-256 节点密钥经 `NodeEnrollmentService` 和 `/nodes-connect` 接成单个 `Node` 的后端（§6.1） |
+| 公开路径 | 只有 `AuthService`、`NodeEnrollmentService`、`GET /nodes-connect` 和 Web 静态资源不需要设备登录；其余 hub API 和 `/nodes/` 下的节点 API 都要。其中 `/nodes-connect` 在 WebSocket Upgrade 前完成单次 challenge 消费与节点 P-256 验签。转发头（`CF-Connecting-IP`、`X-Forwarded-For` 等）只用来显示配对/节点注册请求的来源与限速计数，不参与任何授权判断 |
 
 远程访问：hub 仍只监听 `127.0.0.1:47900`，由 Cloudflare Tunnel、Tailscale Serve 或反向代理提供 HTTPS，并在启动 hub 时加上对外地址，例如 `molchuan --origin https://code.example.com`。
 
