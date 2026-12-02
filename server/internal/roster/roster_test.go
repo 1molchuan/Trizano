@@ -30,8 +30,8 @@ func TestSignVerify(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := ID(sha256.Sum256([]byte("molchuan-roster-v1\n" + string(s.Body)))); v.ID != want {
-		t.Fatalf("ID = %x, want sha256 of the signing input %x", v.ID, want)
+	if want := ID(sha256.Sum256([]byte(string(k.spki) + "molchuan-roster-v1\n" + string(s.Body)))); v.ID != want {
+		t.Fatalf("ID = %x, want sha256 of signer and signing input %x", v.ID, want)
 	}
 	if string(s.Signer) != string(k.spki) || v.Statement.GetAdd().GetMember().GetId() != "d1" || v.Statement.Version != Version {
 		t.Fatalf("decoded %v signed by %x", v.Statement, s.Signer)
@@ -258,5 +258,21 @@ func TestSetAllSortedByID(t *testing.T) {
 	all := set.All()
 	if len(all) != 10 || !slices.IsSortedFunc(all, func(a, b *Verified) int { return strings.Compare(string(a.ID[:]), string(b.ID[:])) }) {
 		t.Fatalf("All returned %d statements, sorted: %v", len(all), all)
+	}
+}
+
+// The same body signed by two keys is two statements: keeping only the first
+// to arrive would make the result depend on arrival order.
+func TestSameBodyTwoSigners(t *testing.T) {
+	a, b := newKey(t), newKey(t)
+	body := marshal(t, addStatement(device("d1", newKey(t))))
+	input := "molchuan-roster-v1\n" + string(body)
+	set := NewSet()
+	added, rejected, err := set.Merge([]*rosterv1.Signed{signRaw(t, a, input, body), signRaw(t, b, input, body)})
+	if err != nil || len(rejected) != 0 {
+		t.Fatalf("rejected %v, err %v", rejected, err)
+	}
+	if len(added) != 2 || added[0].ID == added[1].ID {
+		t.Fatalf("one body by two signers stored as %d statements", set.Len())
 	}
 }

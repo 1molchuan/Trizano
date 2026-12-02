@@ -44,8 +44,11 @@ const statementContext = "molchuan-roster-v1\n"
 // cannot read; skipping it could evaluate a different roster than peers do.
 var ErrNewerFormat = connect.NewError(connect.CodeFailedPrecondition, "名册格式比本程序新，请升级")
 
-// ID identifies a statement: the SHA-256 of its signing input. The signature
-// is not part of it, so re-encoding a signature keeps the ID.
+// ID identifies a statement: sha256(signer || signing input), the signer
+// being SPKI DER and so self-delimiting. The signature is not part of it, so
+// re-encoding a signature keeps the ID. The signer is: the same body signed
+// by two keys is two statements, else a set would keep whichever copy came
+// first and evaluate differently when only one signer counts.
 type ID [sha256.Size]byte
 
 // Tag names one admission of a member: an add's ID, or for the i-th member of
@@ -62,6 +65,10 @@ type Verified struct {
 }
 
 func signingInput(body []byte) string { return statementContext + string(body) }
+
+func statementID(signer []byte, input string) ID {
+	return sha256.Sum256([]byte(string(signer) + input))
+}
 
 // Sign serializes st and signs it with key.
 func Sign(key *ecdsa.PrivateKey, st *rosterv1.Statement) (*rosterv1.Signed, error) {
@@ -87,7 +94,7 @@ func sign(key *ecdsa.PrivateKey, st *rosterv1.Statement) (*Verified, error) {
 		return nil, err
 	}
 	return &Verified{
-		ID:        sha256.Sum256([]byte(input)),
+		ID:        statementID(signer, input),
 		Signed:    &rosterv1.Signed{Body: body, Signer: signer, Signature: sig},
 		Statement: st,
 	}, nil
@@ -116,7 +123,7 @@ func Verify(s *rosterv1.Signed) (*Verified, error) {
 	if err := checkStatement(st); err != nil {
 		return nil, err
 	}
-	return &Verified{ID: sha256.Sum256([]byte(input)), Signed: s, Statement: st}, nil
+	return &Verified{ID: statementID(s.Signer, input), Signed: s, Statement: st}, nil
 }
 
 // checkStatement rejects statements whose members Evaluate could not key.
