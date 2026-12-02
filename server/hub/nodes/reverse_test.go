@@ -1,0 +1,227 @@
+package nodes
+
+import (
+	"context"
+	"net"
+	"net/http"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+	"golang.org/x/net/http2"
+
+	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
+	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1/nodev1connect"
+)
+
+type stubNodeSystem struct {
+	nodev1connect.UnimplementedSystemServiceHandler
+	build          string
+	os             string
+	arch           string
+	shutdownCalls  atomic.Int32
+	activeBridges  atomic.Int32
+	maxBridges     atomic.Int32
+	bridgeStarted  chan struct{}
+}
+
+func (s *stubNodeSystem) GetInfo(context.Context, *nodev1.GetInfoRequest) (*nodev1.GetInfoResponse, error) {
+	return &nodev1.GetInfoResponse{
+		Info: &nodev1.NodeInfo{
+			Build:    s.build,
+			Os:       s.os,
+			Arch:     s.arch,
+			Hostname: "rev-box",
+			User:     "alice",
+			Version:  "0.5.3",
+		},
+	}, nil
+}
+
+func (s *stubNodeSystem) Shutdown(context.Context, *nodev1.ShutdownRequest) (*nodev1.ShutdownResponse, error) {
+	s.shutdownCalls.Add(1)
+	return &nodev1.ShutdownResponse{}, nil
+}
+
+func (s *stubNodeSystem) OpenControlBridge(ctx context.Context, stream nodev1connect.SystemServiceOpenControlBridgeServerStream) error {
+	cur := s.activeBridges.Add(1)
+	for {
+		prev := s.maxBridges.Load()
+		if cur <= prev || s.maxBridges.CompareAndSwap(prev, cur) {
+			break
+		}
+	}
+	defer s.activeBridges.Add(-1)
+	if _, err := stream.Receive(); err != nil {
+		return err
+	}
+	if s.bridgeStarted != nil {
+		select {
+		case s.bridgeStarted <- struct{}{}:
+		default:
+		}
+	}
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+type closeTrackConn struct {
+	net.Conn
+	once   sync.Once
+	closed chan struct{}
+}
+
+func newCloseTrackConn(c net.Conn) *closeTrackConn {
+	return &closeTrackConn{Conn: c, closed: make(chan struct{})}
+}
+
+func (c *closeTrackConn) Close() error {
+	var err error
+	c.once.Do(func() {
+		err = c.Conn.Close()
+		close(c.closed)
+	})
+	return err
+}
+
+func startStubH2Server(t *testing.T, sys *stubNodeSystem) (hubSide *closeTrackConn) {
+	t.Helper()
+	server := connect.NewServer()
+	nodev1connect.RegisterSystemServiceHandler(server, sys)
+	nodev1connect.RegisterEventServiceHandler(server, fakeEvents{})
+	mux := http.NewServeMux()
+	connecthttp.Mount(mux, server)
+
+	hubEnd, nodeEnd := net.Pipe()
+	tc := newCloseTrackConn(hubEnd)
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(func() {
+		cancel()
+		tc.Close()
+		nodeEnd.Close()
+	})
+	go (&http2.Server{}).ServeConn(nodeEnd, &http2.ServeConnOpts{
+		Context:    ctx,
+		Handler:    mux,
+		BaseConfig: &http.Server{},
+	})
+	return tc
+}
+
+func TestReverseDialerStartsOfflineAndNeverSpinsConnecting(t *testing.T) {
+	var mu sync.Mutex
+	var states []hubv1.NodeState
+	r := NewRegistry(func(ev *hubv1.Event) {
+		if nc := ev.GetNode(); nc != nil {
+			mu.Lock()
+			states = append(states, nc.Node.State)
+			mu.Unlock()
+		}
+	}, nil)
+	t.Cleanup(r.Close)
+
+	rev := NewReverseDialer(nil)
+	node := r.AddWithMeta(t.Context(), "home-pc", "Home PC", rev, NodeMeta{KeyFingerprint: "sha256:abcdef0123456789"})
+	if node.State != hubv1.NodeState_NODE_STATE_OFFLINE {
+		t.Fatalf("initial state = %v, want OFFLINE", node.State)
+	}
+	if node.Kind != hubv1.NodeKind_NODE_KIND_REVERSE {
+		t.Fatalf("kind = %v, want REVERSE", node.Kind)
+	}
+	if node.KeyFingerprint != "sha256:abcdef0123456789" {
+		t.Fatalf("key_fingerprint = %q", node.KeyFingerprint)
+	}
+	if node.Transport != "reverse" {
+		t.Fatalf("transport = %q, want reverse", node.Transport)
+	}
+
+	// Give Node.run time to enter Dial; it must remain OFFLINE and never emit CONNECTING.
+	time.Sleep(80 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	for _, st := range states {
+		if st == hubv1.NodeState_NODE_STATE_CONNECTING {
+			t.Fatalf("reverse node unexpectedly transitioned to CONNECTING before any inbound connection: %v", states)
+		}
+	}
+}
+
+func TestReverseDialerReplacementAndRemove(t *testing.T) {
+	var seenCount atomic.Int32
+	r := NewRegistry(func(*hubv1.Event) {}, nil)
+	t.Cleanup(r.Close)
+
+	rev := NewReverseDialer(func(goos, goarch string) string {
+		if goos == "linux" && goarch == "amd64" {
+			return "hubbuild1234"
+		}
+		return ""
+	})
+	r.AddWithMeta(t.Context(), "rev1", "Rev 1", rev, NodeMeta{
+		KeyFingerprint: "sha256:1122334455667788",
+		OnSeen:         func(time.Time) { seenCount.Add(1) },
+	})
+
+	sys1 := &stubNodeSystem{build: "oldbuild9999", os: "linux", arch: "amd64", bridgeStarted: make(chan struct{}, 4)}
+	conn1 := startStubH2Server(t, sys1)
+	if err := r.AcceptReverse("rev1", conn1); err != nil {
+		t.Fatalf("AcceptReverse #1: %v", err)
+	}
+
+	n := r.nodes["rev1"]
+	waitUntil(t, "online #1", n.online)
+
+	// Build mismatch must NOT call Shutdown on a reverse node, and must show an update hint in phase.
+	got := n.proto()
+	if sys1.shutdownCalls.Load() != 0 {
+		t.Fatalf("reverse node Shutdown called %d times, want 0", sys1.shutdownCalls.Load())
+	}
+	if !strings.Contains(got.Phase, "需要更新") {
+		t.Fatalf("phase = %q, want update hint", got.Phase)
+	}
+	if got.LastSeenTime == nil {
+		t.Fatal("last_seen_time is nil after coming online")
+	}
+	if seenCount.Load() == 0 {
+		t.Fatal("OnSeen callback not called")
+	}
+
+	// Hand in a replacement connection: old connection must close cleanly and the new one takes over.
+	sys2 := &stubNodeSystem{build: "hubbuild1234", os: "linux", arch: "amd64", bridgeStarted: make(chan struct{}, 4)}
+	conn2 := startStubH2Server(t, sys2)
+	if err := r.AcceptReverse("rev1", conn2); err != nil {
+		t.Fatalf("AcceptReverse #2: %v", err)
+	}
+
+	select {
+	case <-conn1.closed:
+	case <-time.After(3 * time.Second):
+		t.Fatal("old connection was not closed when replacement arrived")
+	}
+	waitUntil(t, "online #2 with matching build", func() bool {
+		p := n.proto()
+		return p.State == hubv1.NodeState_NODE_STATE_ONLINE && p.Info != nil && p.Info.Build == "hubbuild1234"
+	})
+	if p := n.proto(); p.Phase != "" {
+		t.Fatalf("phase = %q after matching build, want empty", p.Phase)
+	}
+
+	// Remove closes the active connection and rejects subsequent accepts.
+	if err := r.Remove("rev1"); err != nil {
+		t.Fatalf("Remove: %v", err)
+	}
+	select {
+	case <-conn2.closed:
+	case <-time.After(3 * time.Second):
+		t.Fatal("active connection was not closed on Remove")
+	}
+	conn3 := startStubH2Server(t, sys2)
+	if err := r.AcceptReverse("rev1", conn3); err == nil {
+		t.Fatal("AcceptReverse succeeded after Remove")
+	}
+}

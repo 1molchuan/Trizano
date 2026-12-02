@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
@@ -65,26 +67,70 @@ func (r *Registry) Client(id string) (*connect.Client, error) {
 	return connect.NewClient(connecthttp.NewTransport(&http.Client{Transport: n}, "http://node")), nil
 }
 
+// NodeMeta carries optional persisted metadata for a node registered with the hub.
+type NodeMeta struct {
+	KeyFingerprint string
+	LastSeen       time.Time
+	OnSeen         func(time.Time)
+}
+
 // Add registers a node and keeps it connected until ctx ends or the node is removed.
 func (r *Registry) Add(ctx context.Context, id, title string, d Dialer) *hubv1.Node {
+	return r.AddWithMeta(ctx, id, title, d, NodeMeta{})
+}
+
+// AddWithMeta registers a node with persisted metadata and publishes its initial state.
+func (r *Registry) AddWithMeta(ctx context.Context, id, title string, d Dialer, meta NodeMeta) *hubv1.Node {
 	ctx, cancel := context.WithCancel(ctx)
+	initialState := hubv1.NodeState_NODE_STATE_CONNECTING
+	if _, isReverse := d.(*ReverseDialer); isReverse {
+		initialState = hubv1.NodeState_NODE_STATE_OFFLINE
+	}
 	n := &Node{
-		id:       id,
-		title:    title,
-		dialer:   d,
-		publish:  r.publish,
-		onBridge: r.bridgeHandler,
-		cancel:   cancel,
-		done:     make(chan struct{}),
-		state:    hubv1.NodeState_NODE_STATE_CONNECTING,
+		id:             id,
+		title:          title,
+		kind:           dialerKind(d),
+		keyFingerprint: meta.KeyFingerprint,
+		dialer:         d,
+		publish:        r.publish,
+		onBridge:       r.bridgeHandler,
+		onSeen:         meta.OnSeen,
+		cancel:         cancel,
+		done:           make(chan struct{}),
+		state:          initialState,
+		lastSeen:       meta.LastSeen,
 	}
 	n.proxy = newProxy(n)
 	r.mu.Lock()
 	r.nodes[id] = n
 	r.order = append(r.order, id)
 	r.mu.Unlock()
+	protoNode := n.proto()
+	if initialState == hubv1.NodeState_NODE_STATE_OFFLINE {
+		// Reverse nodes stay OFFLINE until they dial in, so announce the new
+		// node immediately to connected clients.
+		r.publish(&hubv1.Event{Kind: &hubv1.Event_Node{Node: &hubv1.NodeChanged{Node: protoNode}}})
+	}
 	go n.run(ctx)
-	return n.proto()
+	return protoNode
+}
+
+// AcceptReverse hands an authenticated inbound connection to a registered
+// reverse node's ReverseDialer, replacing any prior connection.
+func (r *Registry) AcceptReverse(id string, conn net.Conn) error {
+	r.mu.Lock()
+	n, ok := r.nodes[id]
+	r.mu.Unlock()
+	if !ok {
+		conn.Close()
+		return connect.Errorf(connect.CodeNotFound, "nodes/%s not found", id)
+	}
+	rev, ok := n.dialer.(*ReverseDialer)
+	if !ok {
+		conn.Close()
+		return connect.Errorf(connect.CodeFailedPrecondition, "nodes/%s is not a reverse node", id)
+	}
+	return rev.Accept(conn)
 }
 
 // Has tells whether a node has the id.

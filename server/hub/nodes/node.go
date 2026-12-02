@@ -4,6 +4,7 @@ package nodes
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httputil"
@@ -14,6 +15,7 @@ import (
 	"connectrpc.com/connect/v2/connecthttp"
 	"golang.org/x/net/http2"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
@@ -48,22 +50,39 @@ var (
 // Node is the hub's side of one node: a supervised connection, the API
 // requests are proxied over and the node's event stream.
 type Node struct {
-	id       string
-	title    string
-	dialer   Dialer
-	publish  func(*hubv1.Event)
-	onBridge func() BridgeHandler
-	proxy    *httputil.ReverseProxy
-	cancel   context.CancelFunc
-	done     chan struct{}
+	id             string
+	title          string
+	kind           hubv1.NodeKind
+	keyFingerprint string
+	dialer         Dialer
+	publish        func(*hubv1.Event)
+	onBridge       func() BridgeHandler
+	onSeen         func(time.Time)
+	proxy          *httputil.ReverseProxy
+	cancel         context.CancelFunc
+	done           chan struct{}
 
-	mu      sync.Mutex
-	state   hubv1.NodeState
-	phase   string
-	err     string
-	info    *nodev1.NodeInfo
-	cc      *http2.ClientConn
-	lastSeq uint64
+	mu       sync.Mutex
+	state    hubv1.NodeState
+	phase    string
+	err      string
+	info     *nodev1.NodeInfo
+	cc       *http2.ClientConn
+	lastSeq  uint64
+	lastSeen time.Time
+}
+
+func dialerKind(d Dialer) hubv1.NodeKind {
+	switch d.(type) {
+	case LocalDialer, *LocalDialer:
+		return hubv1.NodeKind_NODE_KIND_LOCAL
+	case *RemoteDialer:
+		return hubv1.NodeKind_NODE_KIND_SSH
+	case *ReverseDialer:
+		return hubv1.NodeKind_NODE_KIND_REVERSE
+	default:
+		return hubv1.NodeKind_NODE_KIND_UNSPECIFIED
+	}
 }
 
 func (n *Node) Name() string { return "nodes/" + n.id }
@@ -71,14 +90,23 @@ func (n *Node) Name() string { return "nodes/" + n.id }
 func (n *Node) proto() *hubv1.Node {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	kind := n.kind
+	if kind == hubv1.NodeKind_NODE_KIND_UNSPECIFIED {
+		kind = dialerKind(n.dialer)
+	}
 	node := &hubv1.Node{
-		Name:      n.Name(),
-		Title:     n.title,
-		Transport: n.dialer.Transport(),
-		State:     n.state,
-		Phase:     n.phase,
-		Error:     n.err,
-		Info:      proto.Clone(n.info).(*nodev1.NodeInfo),
+		Name:           n.Name(),
+		Title:          n.title,
+		Transport:      n.dialer.Transport(),
+		State:          n.state,
+		Phase:          n.phase,
+		Error:          n.err,
+		Info:           proto.Clone(n.info).(*nodev1.NodeInfo),
+		Kind:           kind,
+		KeyFingerprint: n.keyFingerprint,
+	}
+	if !n.lastSeen.IsZero() {
+		node.LastSeenTime = timestamppb.New(n.lastSeen)
 	}
 	if d, ok := n.dialer.(*RemoteDialer); ok {
 		node.SshHost, node.WslDistro = d.Host, d.Distro
@@ -102,6 +130,7 @@ func (n *Node) connecting(phase string) {
 // run keeps the node connected until ctx ends.
 func (n *Node) run(ctx context.Context) {
 	defer close(n.done)
+	rev, isReverse := n.dialer.(*ReverseDialer)
 	backoff := minBackoff
 	for ctx.Err() == nil {
 		start := time.Now()
@@ -113,11 +142,57 @@ func (n *Node) run(ctx context.Context) {
 			slog.Info("node daemon replaced", "node", n.id)
 			continue
 		}
+		if isReverse {
+			wasOnline := n.online()
+			var seen time.Time
+			if wasOnline {
+				seen = time.Now()
+			}
+			if rev.HasPending() {
+				slog.Info("reverse node connection replaced", "node", n.id)
+				n.mu.Lock()
+				n.cc = nil
+				if !seen.IsZero() {
+					n.lastSeen = seen
+				}
+				n.mu.Unlock()
+				if !seen.IsZero() && n.onSeen != nil {
+					n.onSeen(seen)
+				}
+				continue
+			}
+			slog.Warn("reverse node disconnected", "node", n.id, "err", err)
+			errMsg := ""
+			if !wasOnline && err != nil {
+				errMsg = err.Error()
+			}
+			n.update(func() {
+				n.state, n.phase, n.err, n.info, n.cc = hubv1.NodeState_NODE_STATE_OFFLINE, "", errMsg, nil, nil
+				if !seen.IsZero() {
+					n.lastSeen = seen
+				}
+			})
+			if !seen.IsZero() && n.onSeen != nil {
+				n.onSeen(seen)
+			}
+			continue
+		}
 		slog.Warn("node disconnected", "node", n.id, "err", err)
 		n.dialer.Reset()
+		wasOnline := n.online()
+		var seen time.Time
+		if wasOnline {
+			seen = time.Now()
+		}
 		n.update(func() {
 			n.state, n.phase, n.err, n.info, n.cc = hubv1.NodeState_NODE_STATE_OFFLINE, "", err.Error(), nil, nil
+			if !seen.IsZero() {
+				n.lastSeen = seen
+			}
 		})
+		if !seen.IsZero() && n.onSeen != nil {
+			n.onSeen(seen)
+		}
 		if time.Since(start) > stableAfter {
 			backoff = minBackoff
 		}
@@ -132,7 +207,10 @@ func (n *Node) run(ctx context.Context) {
 
 // connect dials the node and relays its events until the connection fails.
 func (n *Node) connect(ctx context.Context) error {
-	n.connecting("连接中")
+	rev, isReverse := n.dialer.(*ReverseDialer)
+	if !isReverse {
+		n.connecting("连接中")
+	}
 	link, err := n.dialer.Dial(ctx, n.connecting)
 	if err != nil {
 		return err
@@ -155,7 +233,15 @@ func (n *Node) connect(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if res.Info.Build != link.Build {
+	onlinePhase := ""
+	if isReverse {
+		if rev.ExpectedBuild != nil && res.Info.Build != "" {
+			if want := rev.ExpectedBuild(res.Info.Os, res.Info.Arch); want != "" && res.Info.Build != want {
+				slog.Info("reverse node runs another build; update needed", "node", n.id, "running", res.Info.Build, "hub", want)
+				onlinePhase = fmt.Sprintf("需要更新（节点构建 %s，hub 为 %s）", res.Info.Build, want)
+			}
+		}
+	} else if res.Info.Build != link.Build {
 		replaced, err := n.replace(ctx, client, res.Info.Build, link.Build)
 		if err != nil {
 			return err
@@ -183,9 +269,13 @@ func (n *Node) connect(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+	now := time.Now()
 	n.update(func() {
-		n.state, n.phase, n.err, n.info, n.cc = hubv1.NodeState_NODE_STATE_ONLINE, "", "", res.Info, cc
+		n.state, n.phase, n.err, n.info, n.cc, n.lastSeen = hubv1.NodeState_NODE_STATE_ONLINE, onlinePhase, "", res.Info, cc, now
 	})
+	if n.onSeen != nil {
+		n.onSeen(now)
+	}
 	for {
 		msg, err := stream.Receive()
 		if err != nil {
@@ -321,6 +411,9 @@ func (n *Node) RoundTrip(req *http.Request) (*http.Response, error) {
 
 // stop ends the supervision and the connection.
 func (n *Node) stop() {
+	if rev, ok := n.dialer.(*ReverseDialer); ok {
+		rev.Close()
+	}
 	n.cancel()
 	<-n.done
 }
