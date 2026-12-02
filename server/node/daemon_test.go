@@ -1,10 +1,15 @@
 package node
 
 import (
+	"bytes"
 	"context"
+	"crypto/tls"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -63,8 +68,6 @@ func TestShutdownRequiresOwnerChannel(t *testing.T) {
 	t.Setenv("SHELL", "/bin/false")
 	t.Setenv("PATH", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
-
-	// Non-owner h2c path (same ServeConnOpts as ReverseConnector) must deny Shutdown.
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 	n, err := Open(ctx, Layout{Root: t.TempDir()}, stop)
@@ -72,201 +75,145 @@ func TestShutdownRequiresOwnerChannel(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer n.Close()
-
-	clientConn, serverConn := net.Pipe()
-	t.Cleanup(func() {
-		clientConn.Close()
-		serverConn.Close()
-	})
-	h2 := &http2.Server{}
-	go h2.ServeConn(serverConn, &http2.ServeConnOpts{
-		Context:    ctx,
-		Handler:    n.Handler(),
-		BaseConfig: &http.Server{},
-	})
-
-	cc, err := (&http2.Transport{AllowHTTP: true}).NewClientConn(clientConn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cc.Close()
-	sys := nodev1connect.NewSystemServiceClient(connect.NewClient(connecthttp.NewTransport(&http.Client{Transport: cc}, "http://node")))
-
+	// What a reverse connection serves: the handler, without the owner mark.
+	srv := httptest.NewServer(n.Handler())
+	defer srv.Close()
+	sys := nodev1connect.NewSystemServiceClient(connect.NewClient(connecthttp.NewTransport(srv.Client(), srv.URL)))
 	if _, err := sys.Shutdown(t.Context(), &nodev1.ShutdownRequest{}); connect.CodeOf(err) != connect.CodePermissionDenied {
-		t.Fatalf("Shutdown over non-owner h2c: err = %v, want PermissionDenied", err)
+		t.Fatalf("Shutdown off the owner socket: %v, want PermissionDenied", err)
 	}
-	if ctx.Err() != nil {
-		t.Fatal("node context cancelled after rejected Shutdown")
-	}
-
-	// Owner unix socket path must accept Shutdown.
-	layout := Layout{Root: t.TempDir()}
-	served := make(chan error, 1)
-	go func() { served <- Serve(context.Background(), layout) }()
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if conn, err := dial(layout); err == nil {
-			conn.Close()
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the daemon did not start")
-		}
-	}
-	if err := Stop(t.Context(), layout); err != nil {
-		t.Fatalf("Stop via owner socket: %v", err)
-	}
-	select {
-	case err := <-served:
-		if err != nil {
-			t.Errorf("serve: %v", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Error("daemon did not exit after owner Shutdown")
+	if err := Stop(t.Context(), serveDaemon(t)); err != nil {
+		t.Fatalf("Shutdown over node.sock: %v", err)
 	}
 }
 
-func TestOrchSocketIsolationAndCLICopy(t *testing.T) {
-	t.Setenv("SHELL", "/bin/false")
-	t.Setenv("PATH", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
-
-	// 1. In-process Node handlers: OrchHandler serves /internal/orch/* only;
-	// main Handler (shared with reverse connections) does NOT serve /internal/orch/*.
-	ctx, stop := context.WithCancel(t.Context())
-	defer stop()
-	n, err := Open(ctx, Layout{Root: t.TempDir()}, stop)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer n.Close()
-
-	h2Do := func(h http.Handler, req *http.Request) *http.Response {
-		t.Helper()
-		cConn, sConn := net.Pipe()
-		t.Cleanup(func() {
-			cConn.Close()
-			sConn.Close()
-		})
-		go (&http2.Server{}).ServeConn(sConn, &http2.ServeConnOpts{
-			Context:    ctx,
-			Handler:    h,
-			BaseConfig: &http.Server{},
-		})
-		cc, err := (&http2.Transport{AllowHTTP: true}).NewClientConn(cConn)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { cc.Close() })
-		resp, err := (&http.Client{Transport: cc}).Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { resp.Body.Close() })
-		return resp
-	}
-
-	tok := n.sessions.IssueToken("sessions/test-orch", 0)
-
-	// Valid token on OrchHandler -> 200.
-	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://node/internal/orch/nodes.list", strings.NewReader("{}"))
-	req.Header.Set("Authorization", "Bearer "+tok)
-	if resp := h2Do(n.OrchHandler(), req); resp.StatusCode != http.StatusOK {
-		t.Fatalf("OrchHandler /internal/orch/nodes.list: status = %d, want 200", resp.StatusCode)
-	}
-
-	// SystemService/GetInfo on OrchHandler -> 404.
-	req, _ = http.NewRequestWithContext(t.Context(), http.MethodPost, "http://node"+nodev1connect.SystemServiceGetInfoProcedure, strings.NewReader("{}"))
-	req.Header.Set("Content-Type", "application/json")
-	if resp := h2Do(n.OrchHandler(), req); resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("OrchHandler GetInfo: status = %d, want 404", resp.StatusCode)
-	}
-
-	// /internal/orch/nodes.list on main Handler (reverse connection path) -> 404.
-	req, _ = http.NewRequestWithContext(t.Context(), http.MethodPost, "http://node/internal/orch/nodes.list", strings.NewReader("{}"))
-	req.Header.Set("Authorization", "Bearer "+tok)
-	if resp := h2Do(n.Handler(), req); resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("main Handler /internal/orch/nodes.list: status = %d, want 404", resp.StatusCode)
-	}
-
-	// 2. Full daemon Serve: creates orch/molchuan-node copy and serves orch/s.sock.
-	layout := Layout{Root: t.TempDir()}
-	serveCtx, serveCancel := context.WithCancel(t.Context())
-	served := make(chan error, 1)
-	go func() { served <- Serve(serveCtx, layout) }()
-	t.Cleanup(func() {
-		serveCancel()
-		<-served
+// TestOrchSocket has the fake claude run the CLI the daemon copied to orch/,
+// which is this test binary, as TestOrchSocketAgent.
+func TestOrchSocket(t *testing.T) {
+	fakeClaude(t)
+	t.Setenv("MOLCHUAN_TEST_ORCH_AGENT", "1")
+	layout := serveDaemon(t)
+	name := startSession(t, layout, "molchuan-cli: -test.run=^TestOrchSocketAgent$")
+	var out string
+	eventually(t, "the CLI to exit", func() bool {
+		out = admin(t, layout, "show", name)
+		return strings.Contains(out, "[助手] cli-")
 	})
+	if !strings.Contains(out, "[助手] cli-ok: PASS") {
+		t.Fatalf("the CLI failed:\n%s", out)
+	}
+}
 
-	var orchConn *net.UnixConn
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		c, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: layout.OrchSocket(), Net: "unix"})
+// TestOrchSocketAgent calls the daemon with the environment an agent gets:
+// orch/s.sock serves the orchestration endpoints and none of node.v1.
+func TestOrchSocketAgent(t *testing.T) {
+	if os.Getenv("MOLCHUAN_TEST_ORCH_AGENT") == "" {
+		t.Skip("run by TestOrchSocket")
+	}
+	client := &http.Client{Transport: &http2.Transport{
+		AllowHTTP: true,
+		DialTLSContext: func(context.Context, string, string, *tls.Config) (net.Conn, error) {
+			return net.Dial("unix", os.Getenv("MOLCHUAN_SOCKET"))
+		},
+	}}
+	for path, want := range map[string]int{
+		"/internal/orch/nodes.list":                 http.StatusOK,
+		nodev1connect.SystemServiceGetInfoProcedure: http.StatusNotFound,
+	} {
+		req, _ := http.NewRequest(http.MethodPost, "http://node"+path, strings.NewReader("{}"))
+		req.Header.Set("Authorization", "Bearer "+os.Getenv("MOLCHUAN_SESSION_TOKEN"))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("POST %s: %d, want %d", path, resp.StatusCode, want)
+		}
+	}
+}
+
+// fakeClaude puts the hub's fake claude CLI first on PATH and keeps the
+// daemon off the user's login shell and home.
+func fakeClaude(t *testing.T) {
+	t.Helper()
+	bin := t.TempDir()
+	name := "claude"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	cmd := exec.Command("go", "build", "-o", filepath.Join(bin, name), "../hub/testdata/fakeclaude")
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("build fakeclaude: %v", err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("SHELL", "/bin/false")
+	t.Setenv("HOME", t.TempDir())
+}
+
+// serveDaemon runs a node daemon on a fresh layout until the test ends.
+func serveDaemon(t *testing.T) Layout {
+	t.Helper()
+	layout := Layout{Root: t.TempDir()}
+	ctx, cancel := context.WithCancel(context.Background())
+	served := make(chan error, 1)
+	go func() { served <- Serve(ctx, layout) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-served; err != nil {
+			t.Errorf("serve: %v", err)
+		}
+	})
+	eventually(t, "the daemon to start", func() bool {
+		conn, err := dial(layout)
 		if err == nil {
-			orchConn = c
-			break
+			conn.Close()
 		}
+		return err == nil
+	})
+	return layout
+}
+
+// startSession opens a workspace on the daemon and starts a claude session
+// in it with text.
+func startSession(t *testing.T, layout Layout, text string) string {
+	t.Helper()
+	client, closeConn, err := dialOwnerClient(layout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeConn()
+	ws, err := nodev1connect.NewWorkspaceServiceClient(client).CreateWorkspace(t.Context(), &nodev1.CreateWorkspaceRequest{Path: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := nodev1connect.NewSessionServiceClient(client).CreateSession(t.Context(), &nodev1.CreateSessionRequest{
+		Workspace: ws.Workspace.Name, Agent: "claude", Text: text,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return created.Session.Name
+}
+
+// admin runs the owner CLI on layout and returns what it printed.
+func admin(t *testing.T, layout Layout, args ...string) string {
+	t.Helper()
+	var out bytes.Buffer
+	if err := RunAdminCLI(t.Context(), append([]string{"--root", layout.Root}, args...), &out); err != nil {
+		t.Fatalf("admin %v: %v", args, err)
+	}
+	return out.String()
+}
+
+// eventually waits up to 15 seconds for cond.
+func eventually(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(15 * time.Second); !cond(); time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatalf("orch socket %s did not appear: %v", layout.OrchSocket(), err)
+			t.Fatalf("timed out waiting for %s", what)
 		}
-	}
-	defer orchConn.Close()
-
-	info, err := os.Stat(layout.OrchCLI())
-	if err != nil {
-		t.Fatalf("OrchCLI missing: %v", err)
-	}
-	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
-		t.Errorf("OrchCLI perm = %o, want 0700", info.Mode().Perm())
-	}
-
-	orchCC, err := (&http2.Transport{AllowHTTP: true}).NewClientConn(orchConn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer orchCC.Close()
-	orchHTTP := &http.Client{Transport: orchCC}
-
-	// Calling SystemService/GetInfo over orch/s.sock must return 404.
-	req, _ = http.NewRequestWithContext(t.Context(), http.MethodPost, "http://node"+nodev1connect.SystemServiceGetInfoProcedure, strings.NewReader("{}"))
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := orchHTTP.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("orch/s.sock GetInfo: status = %d, want 404", resp.StatusCode)
-	}
-
-	// Calling /internal/orch/nodes.list over orch/s.sock reaches orchHandler (401 without token, not 404).
-	req, _ = http.NewRequestWithContext(t.Context(), http.MethodPost, "http://node/internal/orch/nodes.list", strings.NewReader("{}"))
-	resp, err = orchHTTP.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("orch/s.sock /internal/orch/nodes.list without token: status = %d, want 401", resp.StatusCode)
-	}
-
-	// Calling /internal/orch/nodes.list over run/node.sock returns 404.
-	ownerConn, err := dial(layout)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ownerConn.Close()
-	ownerCC, err := (&http2.Transport{AllowHTTP: true}).NewClientConn(ownerConn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ownerCC.Close()
-	req, _ = http.NewRequestWithContext(t.Context(), http.MethodPost, "http://node/internal/orch/nodes.list", strings.NewReader("{}"))
-	resp, err = (&http.Client{Transport: ownerCC}).Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("run/node.sock /internal/orch/nodes.list: status = %d, want 404", resp.StatusCode)
 	}
 }

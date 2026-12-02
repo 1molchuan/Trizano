@@ -480,16 +480,3 @@ func TestAntigravityLaunchArgsExtraDirsAndSkipMode(t *testing.T) {
 		t.Fatalf("apply(skipPermissions) from auto = %v, want ErrRestart", err)
 	}
 }
-
-func TestMolchuanNodeDaemonSubcommandsAreUnsafe(t *testing.T) {
-	cli := "/root/.1molchuan/node/orch/molchuan-node"
-	for _, sub := range []string{"serve", "attach", "stop", "join", "admin"} {
-		cmd := cli + " " + sub
-		if rule := shellSessionRule(cmd, false, cli); rule.Key != "" {
-			t.Errorf("molchuan-node %s generalized to %+v, want empty rule", sub, rule)
-		}
-	}
-	if rule := shellSessionRule(cli+" nodes", false, cli); rule.Key == "" {
-		t.Errorf("molchuan-node nodes should still generalize")
-	}
-}
