@@ -11,7 +11,7 @@ import { openSessionFile } from "~/components/panes/files/openFile";
 import type { AnswerFn } from "~/components/session/composer/PendingPromptPanel";
 import { useCanOpenIn } from "~/lib/openIn";
 import { nodeApi } from "~/rpc/client";
-import { panes, wsKey } from "~/state/panes";
+import { panes, wsKey, type TerminalCommandMode } from "~/state/panes";
 import { useNode, useSession } from "~/state/store";
 import { loadTimeline } from "~/state/sync";
 import { toast } from "~/state/toast";
@@ -73,8 +73,8 @@ export function useSessionHandlers(nodeId: string, sessionName: string, paneScop
   );
 
   const onRunCommand = useCallback(
-    (command: string) => {
-      if (session) panes.runTerminalCommand(paneScope, wsKey(nodeId, session.workspace), command);
+    (command: string, mode: TerminalCommandMode = "run") => {
+      if (session) panes.runTerminalCommand(paneScope, wsKey(nodeId, session.workspace), command, mode);
     },
     [nodeId, paneScope, session],
   );

@@ -87,7 +87,7 @@ export function Timeline(props: {
   onFork?: (cutoffTurn: number) => void;
   onRewind?: (toTurn: number) => void;
   onOpenFile?: (path: string, line?: number) => void;
-  onRunCommand?: (command: string) => void;
+  onRunCommand?: TimelineCtx["onRunCommand"];
   resolveMediaUrl?: TimelineCtx["resolveMediaUrl"];
   highlightedItemId?: string;
   scrollTarget?: { itemId: string; nonce: number };

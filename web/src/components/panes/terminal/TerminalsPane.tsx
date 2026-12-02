@@ -13,7 +13,7 @@ import {
   TypeIcon,
   XIcon,
 } from "lucide-react";
-import { use, useEffect, useMemo, useState } from "react";
+import { use, useEffect, useMemo, useRef, useState } from "react";
 
 import { TerminalState, type Shell, type Terminal } from "@molchuan/proto/node/v1/terminal";
 
@@ -50,7 +50,7 @@ import { isExternalPath, slashPath } from "~/lib/paths";
 import { nodeApi } from "~/rpc/client";
 import { panes, usePaneViewOf, usePendingTerminalCommand, useTerminal, useTerminalShell, wsKey } from "~/state/panes";
 import { useAppStore } from "~/state/store";
-import { attempt } from "~/state/toast";
+import { attempt, toast } from "~/state/toast";
 
 /** Fallback shell titles for legacy terminals persisted before Terminal.shell existed. */
 const LEGACY_SHELLS = new Set(["bash", "zsh", "sh", "fish", "dash", "ksh", "tcsh", "nu", "pwsh", "powershell", "cmd"]);
@@ -98,6 +98,9 @@ export function TerminalsPane({ scope, nodeId, session, workspace }: PaneProps) 
   const [attachment, setAttachment] = useState(0);
   // Of the view it came from: a terminal switched to starts with no notice.
   const [status, setStatus] = useState<{ of: string; status: TerminalStatus }>();
+  // View key whose XtermView has attached and rendered its initial snapshot or prompt output.
+  const [readyView, setReadyView] = useState<string>();
+  const pendingInsertCreate = useRef<number | null>(null);
   const { onOpenFile } = useSessionHandlers(nodeId, session.name, scope);
   const [renaming, setRenaming] = useState(false);
   const [finding, setFinding] = useState(false);
@@ -176,21 +179,45 @@ export function TerminalsPane({ scope, nodeId, session, workspace }: PaneProps) 
     });
   }, [key, shellsLoaded]);
 
-  // Runs a command sent from Markdown code block "在终端运行".
+  const view = current && `${current.name}#${attachment}`;
+  const terminalReady = !!api && !!view && readyView === view;
+
+  // Handles a command sent from a Markdown code block ("插入" or "运行").
   useEffect(() => {
     if (!pendingCmd) return;
-    const cmd = pendingCmd.command;
+    const { command, mode, nonce } = pendingCmd;
+    if (mode === "insert") {
+      if (current && current.state === TerminalState.RUNNING) {
+        if (!terminalReady || !api) return;
+        pendingInsertCreate.current = null;
+        panes.consumeTerminalCommand(key);
+        const result = api.insert(command);
+        if (!result.ok) toast("无法插入命令", result.reason, { tone: "error" });
+        api.focus();
+        return;
+      }
+      if (shellsLoaded && !autoCreating.has(key) && pendingInsertCreate.current !== nonce) {
+        pendingInsertCreate.current = nonce;
+        void create().then((made) => {
+          if (!made) {
+            pendingInsertCreate.current = null;
+            panes.consumeTerminalCommand(key);
+          }
+        });
+      }
+      return;
+    }
     if (current && current.state === TerminalState.RUNNING && api) {
       panes.consumeTerminalCommand(key);
-      api.send(`${cmd}\r`);
+      api.send(`${command}\r`);
       api.focus();
       return;
     }
-    if ((!current || current.state !== TerminalState.RUNNING) && !autoCreating.has(key)) {
+    if ((!current || current.state !== TerminalState.RUNNING) && shellsLoaded && !autoCreating.has(key)) {
       panes.consumeTerminalCommand(key);
-      void create(undefined, cmd);
+      void create(undefined, command);
     }
-  }, [pendingCmd, current, api, key]);
+  }, [pendingCmd, current, api, terminalReady, shellsLoaded, key]);
 
   useCommand("terminal.new", () => void create());
 
@@ -223,7 +250,6 @@ export function TerminalsPane({ scope, nodeId, session, workspace }: PaneProps) 
     else panes.openFile(scope, key, path.replace(/^\.\//, ""), line);
   };
 
-  const view = current && `${current.name}#${attachment}`;
   const notice = status && status.of === view ? status.status : undefined;
 
   const tabs =
@@ -365,6 +391,7 @@ export function TerminalsPane({ scope, nodeId, session, workspace }: PaneProps) 
               nodeId={nodeId}
               name={current.name}
               onStatus={(s) => setStatus({ of: view!, status: s })}
+              onReady={() => setReadyView(view)}
               autoFocus={asked || picked}
               onFocused={() => {
                 if (asked) panes.focused(scope);

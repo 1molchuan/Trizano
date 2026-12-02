@@ -1,4 +1,4 @@
-import { CheckIcon, CodeIcon, CopyIcon, EyeIcon, Maximize2Icon, PlayIcon } from "lucide-react";
+import { CheckIcon, CodeIcon, CopyIcon, EyeIcon, Maximize2Icon, PlayIcon, TerminalIcon } from "lucide-react";
 import {
   createContext,
   memo,
@@ -16,6 +16,7 @@ import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 
+import { codeBlockActions, prepareTerminalCommand, type TerminalCommandMode } from "~/components/markdownCode";
 import { confirm } from "~/components/ui/confirm";
 import { Dialog, DialogPopup } from "~/components/ui/dialog";
 import { ImageLightbox, type ImageLightboxTarget } from "~/components/ui/ImageLightbox";
@@ -32,7 +33,7 @@ export type MediaUrlResolver = (path: string, opts?: { download?: boolean }) => 
 
 interface MarkdownActions {
   onOpenFile?: (path: string, line?: number) => void;
-  onRunCommand?: (command: string) => void;
+  onRunCommand?: (command: string, mode?: TerminalCommandMode) => void;
   resolveMediaUrl?: MediaUrlResolver;
   onPreviewImage?: (target: ImageLightboxTarget) => void;
 }
@@ -41,7 +42,6 @@ const MarkdownActionsContext = createContext<MarkdownActions>({});
 /** Whether the segment ends in a code fence the stream has not closed yet. */
 const OpenFenceContext = createContext(false);
 
-const SHELL_LANGS = new Set(["sh", "bash", "zsh", "shell"]);
 /** Commands that delete, rewrite history, kill, escalate or pipe into an interpreter ask before they run. */
 export const RISKY_SHELL =
   /(?:^|[\s;&|(`/\\])(?:rm|sudo|mkfs(?:\.\w+)?|shutdown|reboot|killall)(?:\s|$)|\bdd\s+if=|\bchmod\s+(?:-R\s+)?777\b|\bgit\s+(?:reset|clean)\b|\bgit\s+push\b.*\s(?:-f|--force)\b|\b(?:kill|pkill)\s+-(?:9|KILL)\b|\|\s*(?:sudo\s+)?(?:sh|bash|zsh|python\d*(?:\.\d+)?|node|perl|ruby)\b|>\s*\/dev\//i;
@@ -277,13 +277,25 @@ function CodeBlock({ children }: ComponentProps<"pre">) {
     return <MermaidBlock code={text} pending={openFence} />;
   }
 
-  return <HighlightedCodeBlock codeClassName={code.props.className} language={language} text={text} Icon={Icon} isCopied={isCopied} copyToClipboard={copyToClipboard} onRunCommand={actions.onRunCommand} />;
+  return (
+    <HighlightedCodeBlock
+      codeClassName={code.props.className}
+      language={language}
+      text={text}
+      pending={openFence}
+      Icon={Icon}
+      isCopied={isCopied}
+      copyToClipboard={copyToClipboard}
+      onRunCommand={actions.onRunCommand}
+    />
+  );
 }
 
 function HighlightedCodeBlock({
   codeClassName,
   language,
   text,
+  pending,
   Icon,
   isCopied,
   copyToClipboard,
@@ -292,28 +304,34 @@ function HighlightedCodeBlock({
   codeClassName?: string;
   language?: string;
   text: string;
+  pending: boolean;
   Icon: typeof CopyIcon;
   isCopied: boolean;
   copyToClipboard: (t: string) => void;
-  onRunCommand?: (cmd: string) => void;
+  onRunCommand?: (cmd: string, mode?: TerminalCommandMode) => void;
 }) {
   const lines = useHighlightedLines(text, language);
-  const runnable = !!onRunCommand && !!language && SHELL_LANGS.has(language.toLowerCase()) && text.trim() !== "";
+  const { canInsert, canRun } = onRunCommand && !pending ? codeBlockActions(language, text) : { canInsert: false, canRun: false };
+
+  const handleInsert = () => {
+    if (!onRunCommand) return;
+    onRunCommand(prepareTerminalCommand(text), "insert");
+  };
 
   const handleRun = async () => {
     if (!onRunCommand) return;
-    const trimmed = text.trim();
-    const needsConfirm = trimmed.includes("\n") || RISKY_SHELL.test(trimmed);
+    const prepared = prepareTerminalCommand(text);
+    const needsConfirm = prepared.includes("\n") || RISKY_SHELL.test(prepared);
     if (needsConfirm) {
       const ok = await confirm({
         title: "在终端中执行命令？",
-        description: trimmed.length > 240 ? `${trimmed.slice(0, 240)}…` : trimmed,
+        description: prepared.length > 240 ? `${prepared.slice(0, 240)}…` : prepared,
         action: "执行",
-        destructive: RISKY_SHELL.test(trimmed),
+        destructive: RISKY_SHELL.test(prepared),
       });
       if (!ok) return;
     }
-    onRunCommand(trimmed);
+    onRunCommand(prepared, "run");
   };
 
   return (
@@ -321,7 +339,19 @@ function HighlightedCodeBlock({
       <div className="flex h-8 items-center justify-between ps-3.5 pe-2">
         <span className="font-mono text-2xs text-muted-foreground">{language}</span>
         <div className="flex items-center gap-1">
-          {runnable && (
+          {canInsert && (
+            <button
+              type="button"
+              aria-label="插入到终端"
+              title="插入到终端（不执行）"
+              onClick={handleInsert}
+              className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-1.5 text-2xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              <TerminalIcon className="size-3" />
+              <span>插入</span>
+            </button>
+          )}
+          {canRun && (
             <button
               type="button"
               aria-label="在终端运行"
@@ -658,7 +688,7 @@ export function Markdown({
   className?: string;
   streaming?: boolean;
   onOpenFile?: (path: string, line?: number) => void;
-  onRunCommand?: (command: string) => void;
+  onRunCommand?: (command: string, mode?: TerminalCommandMode) => void;
   resolveMediaUrl?: MediaUrlResolver;
 }) {
   const [preview, setPreview] = useState<ImageLightboxTarget | null>(null);

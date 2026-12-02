@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { Markdown, markdownUrlTransform, parseFileRef, parseLocalLinkHref, RISKY_SHELL, splitSettledBlocks } from "./Markdown";
+import { codeBlockActions, prepareTerminalCommand } from "./markdownCode";
 
 describe("Markdown", () => {
   it("wraps fenced code with a language header and copy button", () => {
@@ -34,9 +35,39 @@ describe("Markdown", () => {
     expect(html).toContain('aria-label="查看源码"');
   });
 
-  it("shows run-in-terminal button for shell code blocks when onRunCommand is provided", () => {
-    const html = renderToStaticMarkup(<Markdown text={"```bash\ngo test ./...\n```"} onRunCommand={() => undefined} />);
-    expect(html).toContain('aria-label="在终端运行"');
+  it("shows insert and run buttons for shell code blocks, and insert only for unlabeled or console blocks", () => {
+    const bashHtml = renderToStaticMarkup(<Markdown text={"```bash\ngo test ./...\n```"} onRunCommand={() => undefined} />);
+    expect(bashHtml).toContain('aria-label="插入到终端"');
+    expect(bashHtml).toContain('aria-label="在终端运行"');
+
+    const psHtml = renderToStaticMarkup(<Markdown text={"```powershell\nGet-ChildItem\n```"} onRunCommand={() => undefined} />);
+    expect(psHtml).toContain('aria-label="插入到终端"');
+    expect(psHtml).toContain('aria-label="在终端运行"');
+
+    const plainHtml = renderToStaticMarkup(<Markdown text={"```\nnpm run dev\n```"} onRunCommand={() => undefined} />);
+    expect(plainHtml).toContain('aria-label="插入到终端"');
+    expect(plainHtml).not.toContain('aria-label="在终端运行"');
+
+    const consoleHtml = renderToStaticMarkup(<Markdown text={"```console\n$ git status\n```"} onRunCommand={() => undefined} />);
+    expect(consoleHtml).toContain('aria-label="插入到终端"');
+    expect(consoleHtml).not.toContain('aria-label="在终端运行"');
+
+    const goHtml = renderToStaticMarkup(<Markdown text={"```go\nfmt.Println(1)\n```"} onRunCommand={() => undefined} />);
+    expect(goHtml).not.toContain('aria-label="插入到终端"');
+    expect(goHtml).not.toContain('aria-label="在终端运行"');
+  });
+
+  it("classifies code blocks and strips leading $ prompts without harming $VAR", () => {
+    expect(codeBlockActions("bash", "echo hi")).toEqual({ canInsert: true, canRun: true });
+    expect(codeBlockActions("pwsh", "ls")).toEqual({ canInsert: true, canRun: true });
+    expect(codeBlockActions(undefined, "ls")).toEqual({ canInsert: true, canRun: false });
+    expect(codeBlockActions("console", "$ ls")).toEqual({ canInsert: true, canRun: false });
+    expect(codeBlockActions("ts", "const x = 1")).toEqual({ canInsert: false, canRun: false });
+    expect(codeBlockActions("bash", "   \n  ")).toEqual({ canInsert: false, canRun: false });
+
+    expect(prepareTerminalCommand("$ git status\n$ git diff\n")).toBe("git status\ngit diff");
+    expect(prepareTerminalCommand("$HOME/bin/run --flag")).toBe("$HOME/bin/run --flag");
+    expect(prepareTerminalCommand("  # install\n$ pnpm install  ")).toBe("# install\npnpm install");
   });
 
   it("linkifies workspace file:line inline code when onOpenFile is provided", () => {

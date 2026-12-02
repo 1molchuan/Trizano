@@ -412,9 +412,9 @@ export const panes = {
   clearCompletedTasks(scope: string, through: number) {
     usePanes.setState((s) => ({ tasksClearedAt: { ...s.tasksClearedAt, [scope]: through } }));
   },
-  runTerminalCommand(scope: string, wsKey: string, command: string) {
+  runTerminalCommand(scope: string, wsKey: string, command: string, mode: TerminalCommandMode = "run") {
     panes.open(scope, "terminal");
-    usePendingTerminalCmd.setState((s) => ({ [wsKey]: { command, nonce: (s[wsKey]?.nonce ?? 0) + 1 } }));
+    usePendingTerminalCmd.setState((s) => ({ [wsKey]: { command, mode, nonce: (s[wsKey]?.nonce ?? 0) + 1 } }));
   },
   consumeTerminalCommand(wsKey: string) {
     usePendingTerminalCmd.setState({ [wsKey]: null });
@@ -444,8 +444,11 @@ export const panes = {
 /** By wsKey, for this page only: the file, and the line of it, the diff pane is asked to show, until it takes it. */
 export const useDiffJump = create<Record<string, { path: string; line?: number; nonce: number } | null>>(() => ({}));
 
+export type TerminalCommandMode = "run" | "insert";
+
 export interface PendingTerminalCommand {
   command: string;
+  mode: TerminalCommandMode;
   nonce: number;
 }
 
