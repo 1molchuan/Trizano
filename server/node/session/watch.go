@@ -2,8 +2,10 @@ package session
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -18,24 +20,24 @@ import (
 )
 
 const (
-	watchStatusWatching        = "watching"
-	watchStatusPendingDelivery = "pending_delivery"
-	watchStatusUndeliverable   = "undeliverable"
+	watchStatusWatching      = "watching"
+	watchStatusUndeliverable = "undeliverable"
 
-	defaultWatchTimeout     = 29 * time.Minute
-	defaultDeliveryWindow   = 6 * time.Hour
-	watchRetryInterval      = 2 * time.Second
-	maxRetainedUndelivered  = 50
+	stallAfter             = 15 * time.Minute
+	defaultDeliveryWindow  = 6 * time.Hour
+	watchRetryInterval     = 2 * time.Second
+	watchViewTimeout       = 2 * time.Second
+	maxRetainedUndelivered = 50
 )
 
 // WatchDeliverer delivers coalesced watch callbacks to a remote node via Hub.
 type WatchDeliverer func(ctx context.Context, targetNodeID, targetSession string, callbacks []*nodev1.WatchCallback) (busy bool, err error)
 
 type watchManager struct {
-	mgr    *Manager
-	nudge  chan struct{}
-	stop   chan struct{}
-	done   chan struct{}
+	mgr   *Manager
+	nudge chan struct{}
+	stop  chan struct{}
+	done  chan struct{}
 
 	mu      sync.Mutex
 	watches map[string]*nodev1.SessionWatch
@@ -54,11 +56,17 @@ func newWatchManager(mgr *Manager) *watchManager {
 func (wm *watchManager) start(stored []*nodev1.SessionWatch) {
 	wm.mu.Lock()
 	for _, w := range stored {
+		// Migrate legacy pending_delivery rows from older node builds so the
+		// first reconciliation derives their current state cleanly.
+		if w.Status == "pending_delivery" {
+			w.Status = watchStatusWatching
+			w.Outcome = nodev1.WatchOutcome_WATCH_OUTCOME_UNSPECIFIED
+			_ = wm.mgr.store.PutWatch(w.Id, idOf(w.Session), w)
+		}
 		wm.watches[w.Id] = w
 	}
 	wm.mu.Unlock()
-	// Re-check any persisted watching entries against sessions settled by recovery.
-	wm.reconcileAfterStartup()
+	wm.trigger()
 	go wm.run()
 }
 
@@ -74,65 +82,12 @@ func (wm *watchManager) trigger() {
 	}
 }
 
-func (wm *watchManager) reconcileAfterStartup() {
-	wm.mu.Lock()
-	var toCheck []*nodev1.SessionWatch
-	for _, w := range wm.watches {
-		if w.Status == watchStatusWatching {
-			toCheck = append(toCheck, proto.Clone(w).(*nodev1.SessionWatch))
-		}
-	}
-	wm.mu.Unlock()
-
-	changed := false
-	for _, w := range toCheck {
-		sess, err := wm.mgr.Get(w.Session)
-		if err != nil {
-			wm.markPending(w.Id, nodev1.WatchOutcome_WATCH_OUTCOME_INTERRUPTED, "节点重启后找不到子会话")
-			changed = true
-			continue
-		}
-		snap := sess.snapshot()
-		if snap != nil && snap.State != nodev1.SessionState_SESSION_STATE_RUNNING {
-			wm.markPending(w.Id, nodev1.WatchOutcome_WATCH_OUTCOME_INTERRUPTED, "节点重启导致子会话中断")
-			changed = true
-		}
-	}
-	if changed {
-		wm.trigger()
-	}
-}
-
 func (wm *watchManager) Register(ctx context.Context, req *nodev1.WatchSessionRequest) (*nodev1.WatchSessionResponse, error) {
-	return wm.register(ctx, req, false)
-}
-
-// RegisterBeforeSend inserts a watching record before starting a new turn on
-// an existing (possibly already-idle) session, avoiding the race where a fast
-// turn finishes before WatchSession is called.
-func (wm *watchManager) RegisterBeforeSend(ctx context.Context, req *nodev1.WatchSessionRequest) (*nodev1.WatchSessionResponse, error) {
-	return wm.register(ctx, req, true)
-}
-
-// Cancel removes a still-watching registration (e.g. if Send failed after RegisterBeforeSend).
-func (wm *watchManager) Cancel(watchID string) {
-	if watchID == "" {
-		return
-	}
-	wm.mu.Lock()
-	defer wm.mu.Unlock()
-	if w, ok := wm.watches[watchID]; ok && w.Status == watchStatusWatching {
-		delete(wm.watches, watchID)
-		_ = wm.mgr.store.DeleteWatch(watchID)
-	}
-}
-
-func (wm *watchManager) register(ctx context.Context, req *nodev1.WatchSessionRequest, expectNewTurn bool) (*nodev1.WatchSessionResponse, error) {
 	if req.Session == "" || req.NotifySession == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, "session 与 notify_session 不能为空")
 	}
 	localID := wm.mgr.LocalNodeID()
-	if (req.NotifyNodeId == "" || req.NotifyNodeId == localID) && req.Session == req.NotifySession {
+	if sameTargetNode(req.NotifyNodeId, "", localID) && req.Session == req.NotifySession {
 		return nil, connect.NewError(connect.CodeInvalidArgument, "会话不能监听自身")
 	}
 	sess, err := wm.mgr.Get(req.Session)
@@ -140,86 +95,157 @@ func (wm *watchManager) register(ctx context.Context, req *nodev1.WatchSessionRe
 		return nil, err
 	}
 
-	// Register under wm.mu BEFORE reading session summary so a turn ending or
-	// prompt arriving concurrently can never slip through a TOCTOU gap.
-	var watchID string
-	isNew := false
-	wm.mu.Lock()
-	for _, existing := range wm.watches {
-		if existing.Status == watchStatusWatching &&
-			existing.Session == req.Session &&
-			existing.NotifyNodeId == req.NotifyNodeId &&
-			existing.NotifySession == req.NotifySession {
-			watchID = existing.Id
-			break
-		}
+	view, err := sess.watchView(ctx)
+	if err != nil {
+		return nil, err
 	}
-	if watchID == "" {
-		now := timestamppb.Now()
-		w := &nodev1.SessionWatch{
-			Id:            ids.New(),
-			Session:       req.Session,
-			NotifyNodeId:  req.NotifyNodeId,
-			NotifySession: req.NotifySession,
-			Note:          req.Note,
-			Status:        watchStatusWatching,
-			CreateTime:    now,
-			UpdateTime:    now,
-		}
-		if err := wm.mgr.store.PutWatch(w.Id, idOf(w.Session), w); err != nil {
-			wm.mu.Unlock()
+
+	if req.ArmedTurn > 0 {
+		watchID, err := wm.upsertWatch(req, req.ArmedTurn, "", localID)
+		if err != nil {
 			return nil, err
 		}
-		wm.watches[w.Id] = w
-		watchID = w.Id
-		isNew = true
-	}
-	wm.mu.Unlock()
-
-	if expectNewTurn {
+		wm.trigger()
 		return &nodev1.WatchSessionResponse{
 			WatchId: watchID,
 			State:   nodev1.WatchRegistrationState_WATCH_REGISTRATION_STATE_WATCHING,
 		}, nil
 	}
 
-	// Include the single latest turn so terminalOutcome accurately distinguishes
-	// COMPLETED vs INTERRUPTED vs FAILED.
-	sum, err := sess.Summary(ctx, &nodev1.ReadSessionSummaryRequest{
-		Session:         req.Session,
-		IncludeMessages: true,
-		FromTurn:        1 << 30,
-		ToTurn:          1 << 30,
-	})
-	if err != nil {
-		if isNew {
-			wm.Cancel(watchID)
+	// Explicit watch (armed_turn == 0): attach to the currently running turn,
+	// or short-circuit if the session is already idle with completed history.
+	if view.State != nodev1.SessionState_SESSION_STATE_RUNNING {
+		if view.TurnSeq > 0 || view.State == nodev1.SessionState_SESSION_STATE_FAILED {
+			return &nodev1.WatchSessionResponse{
+				State:   nodev1.WatchRegistrationState_WATCH_REGISTRATION_STATE_ALREADY_TERMINAL,
+				Outcome: terminalWatchOutcome(view.State, view.LastTurnOutcome),
+			}, nil
 		}
-		return nil, err
+		// Sessions imported or forked before running a turn on this node have
+		// TurnSeq == 0 but TotalTurns > 0.
+		sum, err := sess.Summary(ctx, &nodev1.ReadSessionSummaryRequest{
+			Session:         req.Session,
+			IncludeMessages: true,
+			FromTurn:        1 << 30,
+			ToTurn:          1 << 30,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if sum.TotalTurns > 0 {
+			return &nodev1.WatchSessionResponse{
+				State:   nodev1.WatchRegistrationState_WATCH_REGISTRATION_STATE_ALREADY_TERMINAL,
+				Outcome: terminalOutcome(sum),
+			}, nil
+		}
+		// Brand-new empty idle session: arm for its first turn.
+		watchID, err := wm.upsertWatch(req, 1, "", localID)
+		if err != nil {
+			return nil, err
+		}
+		wm.trigger()
+		return &nodev1.WatchSessionResponse{
+			WatchId: watchID,
+			State:   nodev1.WatchRegistrationState_WATCH_REGISTRATION_STATE_WATCHING,
+		}, nil
 	}
-	if len(sum.PendingQuestions) > 0 {
-		if isNew {
-			wm.Cancel(watchID)
+
+	armedTurn := view.TurnSeq
+	if len(view.PendingPrompts) > 0 {
+		fp := needsInputFingerprint(view.PendingPrompts)
+		watchID, err := wm.upsertWatch(req, armedTurn, fp, localID)
+		if err != nil {
+			return nil, err
 		}
 		return &nodev1.WatchSessionResponse{
+			WatchId:          watchID,
 			State:            nodev1.WatchRegistrationState_WATCH_REGISTRATION_STATE_ALREADY_NEEDS_INPUT,
 			Outcome:          nodev1.WatchOutcome_WATCH_OUTCOME_NEEDS_INPUT,
-			PendingQuestions: sum.PendingQuestions,
+			PendingQuestions: view.PendingPrompts,
 		}, nil
 	}
-	if sum.Session.State != nodev1.SessionState_SESSION_STATE_RUNNING && (sum.TotalTurns > 0 || sum.Session.State == nodev1.SessionState_SESSION_STATE_FAILED) {
-		if isNew {
-			wm.Cancel(watchID)
-		}
-		return &nodev1.WatchSessionResponse{
-			State:   nodev1.WatchRegistrationState_WATCH_REGISTRATION_STATE_ALREADY_TERMINAL,
-			Outcome: terminalOutcome(sum),
-		}, nil
+
+	watchID, err := wm.upsertWatch(req, armedTurn, "", localID)
+	if err != nil {
+		return nil, err
 	}
+	wm.trigger()
 	return &nodev1.WatchSessionResponse{
 		WatchId: watchID,
 		State:   nodev1.WatchRegistrationState_WATCH_REGISTRATION_STATE_WATCHING,
 	}, nil
+}
+
+func (wm *watchManager) upsertWatch(req *nodev1.WatchSessionRequest, armedTurn int64, delivered, localID string) (string, error) {
+	wm.mu.Lock()
+	defer wm.mu.Unlock()
+	now := timestamppb.New(wm.mgr.now())
+	for _, existing := range wm.watches {
+		if existing.Status == watchStatusWatching &&
+			existing.Session == req.Session &&
+			existing.NotifySession == req.NotifySession &&
+			sameTargetNode(existing.NotifyNodeId, req.NotifyNodeId, localID) {
+			if armedTurn > existing.ArmedTurn {
+				existing.ArmedTurn = armedTurn
+			}
+			if req.Note != "" {
+				existing.Note = req.Note
+			}
+			existing.Delivered = delivered
+			existing.UndeliveredSince = nil
+			existing.LastError = ""
+			existing.UpdateTime = now
+			if err := wm.mgr.store.PutWatch(existing.Id, idOf(existing.Session), existing); err != nil {
+				return "", err
+			}
+			return existing.Id, nil
+		}
+	}
+	w := &nodev1.SessionWatch{
+		Id:            ids.New(),
+		Session:       req.Session,
+		NotifyNodeId:  req.NotifyNodeId,
+		NotifySession: req.NotifySession,
+		Note:          req.Note,
+		Status:        watchStatusWatching,
+		ArmedTurn:     armedTurn,
+		Delivered:     delivered,
+		CreateTime:    now,
+		UpdateTime:    now,
+	}
+	if err := wm.mgr.store.PutWatch(w.Id, idOf(w.Session), w); err != nil {
+		return "", err
+	}
+	wm.watches[w.Id] = w
+	return w.Id, nil
+}
+
+func (wm *watchManager) Unwatch(req *nodev1.UnwatchSessionRequest) (*nodev1.UnwatchSessionResponse, error) {
+	if req.WatchId == "" && (req.Session == "" || req.NotifySession == "") {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "watch_id 或 (session, notify_session) 不能为空")
+	}
+	localID := wm.mgr.LocalNodeID()
+	wm.mu.Lock()
+	defer wm.mu.Unlock()
+	removed := false
+	if req.WatchId != "" {
+		if _, ok := wm.watches[req.WatchId]; ok {
+			delete(wm.watches, req.WatchId)
+			_ = wm.mgr.store.DeleteWatch(req.WatchId)
+			removed = true
+		}
+		return &nodev1.UnwatchSessionResponse{Removed: removed}, nil
+	}
+	for id, w := range wm.watches {
+		if w.Session == req.Session &&
+			w.NotifySession == req.NotifySession &&
+			sameTargetNode(w.NotifyNodeId, req.NotifyNodeId, localID) {
+			delete(wm.watches, id)
+			_ = wm.mgr.store.DeleteWatch(id)
+			removed = true
+		}
+	}
+	return &nodev1.UnwatchSessionResponse{Removed: removed}, nil
 }
 
 func (wm *watchManager) List(notifySession string) []*nodev1.SessionWatch {
@@ -238,74 +264,25 @@ func (wm *watchManager) List(notifySession string) []*nodev1.SessionWatch {
 	return out
 }
 
-func (wm *watchManager) OnTurnEnded(sessionName string, outcome nodev1.TurnOutcome) {
-	wo := turnOutcomeToWatch(outcome)
-	if wm.transitionWatching(sessionName, wo, "") {
-		wm.trigger()
-	}
-	// Also wake delivery if this session was a busy parent waiting to go idle.
+func (wm *watchManager) OnTurnEnded() {
 	wm.trigger()
 }
 
-func (wm *watchManager) OnQuestionPending(sessionName string) {
-	if wm.transitionWatching(sessionName, nodev1.WatchOutcome_WATCH_OUTCOME_NEEDS_INPUT, "子会话正在等待批准或提问回答") {
-		wm.trigger()
-	}
+func (wm *watchManager) OnQuestionPending() {
+	wm.trigger()
 }
 
 func (wm *watchManager) OnSessionDeleted(sessionName string) {
-	changed := wm.transitionWatching(sessionName, nodev1.WatchOutcome_WATCH_OUTCOME_INTERRUPTED, "子会话已被删除")
 	wm.mu.Lock()
 	localID := wm.mgr.LocalNodeID()
 	for id, w := range wm.watches {
-		if (w.NotifyNodeId == "" || w.NotifyNodeId == localID) && w.NotifySession == sessionName {
+		if sameTargetNode(w.NotifyNodeId, "", localID) && w.NotifySession == sessionName {
 			delete(wm.watches, id)
 			_ = wm.mgr.store.DeleteWatch(id)
 		}
 	}
 	wm.mu.Unlock()
-	if changed {
-		wm.trigger()
-	}
-}
-
-func (wm *watchManager) transitionWatching(sessionName string, outcome nodev1.WatchOutcome, note string) bool {
-	wm.mu.Lock()
-	defer wm.mu.Unlock()
-	changed := false
-	now := timestamppb.Now()
-	for _, w := range wm.watches {
-		if w.Status != watchStatusWatching || w.Session != sessionName {
-			continue
-		}
-		w.Status = watchStatusPendingDelivery
-		w.Outcome = outcome
-		if note != "" && w.Note == "" {
-			w.Note = note
-		}
-		w.UpdateTime = now
-		if err := wm.mgr.store.PutWatch(w.Id, idOf(w.Session), w); err != nil {
-			slog.Error("persist watch transition", "watch", w.Id, "err", err)
-		}
-		changed = true
-	}
-	return changed
-}
-
-func (wm *watchManager) markPending(id string, outcome nodev1.WatchOutcome, note string) {
-	wm.mu.Lock()
-	defer wm.mu.Unlock()
-	w, ok := wm.watches[id]
-	if !ok || w.Status != watchStatusWatching {
-		return
-	}
-	w.Status = watchStatusPendingDelivery
-	w.Outcome = outcome
-	if note != "" && w.Note == "" {
-		w.Note = note
-	}
-	w.UpdateTime = timestamppb.Now()
-	_ = wm.mgr.store.PutWatch(w.Id, idOf(w.Session), w)
+	wm.trigger()
 }
 
 func (wm *watchManager) run() {
@@ -315,28 +292,68 @@ func (wm *watchManager) run() {
 	for {
 		select {
 		case <-wm.nudge:
-			wm.flush()
+			wm.reconcile()
 		case <-ticker.C:
-			wm.expireAndFlush()
+			wm.reconcile()
 		case <-wm.stop:
 			return
 		}
 	}
 }
 
-func (wm *watchManager) expireAndFlush() {
-	wm.mu.Lock()
-	now := time.Now()
-	for _, w := range wm.watches {
-		if w.Status == watchStatusWatching && now.Sub(w.CreateTime.AsTime()) > defaultWatchTimeout {
-			w.Status = watchStatusPendingDelivery
-			w.Outcome = nodev1.WatchOutcome_WATCH_OUTCOME_TIMED_OUT
-			w.UpdateTime = timestamppb.Now()
-			_ = wm.mgr.store.PutWatch(w.Id, idOf(w.Session), w)
+type observationKind int
+
+const (
+	obsQuiet observationKind = iota
+	obsTerminal
+	obsNeedsInput
+	obsStalled
+)
+
+type observation struct {
+	kind        observationKind
+	outcome     nodev1.WatchOutcome
+	fingerprint string
+	detail      string
+}
+
+// observe derives what a watch should report from the child session's current
+// snapshot. Priority: Terminal > NeedsInput > Stalled > Quiet.
+func observe(snap *watchSnapshot, armedTurn int64, stall time.Duration, now time.Time) observation {
+	if snap == nil {
+		return observation{
+			kind:        obsTerminal,
+			outcome:     nodev1.WatchOutcome_WATCH_OUTCOME_INTERRUPTED,
+			fingerprint: "terminal:deleted",
+			detail:      "子会话已被删除",
 		}
 	}
-	wm.mu.Unlock()
-	wm.flush()
+	if snap.State != nodev1.SessionState_SESSION_STATE_RUNNING && snap.TurnSeq >= armedTurn {
+		outcome := terminalWatchOutcome(snap.State, snap.LastTurnOutcome)
+		return observation{
+			kind:        obsTerminal,
+			outcome:     outcome,
+			fingerprint: fmt.Sprintf("terminal:%d:%s", snap.TurnSeq, watchOutcomeLabel(outcome)),
+		}
+	}
+	if len(snap.PendingPrompts) > 0 {
+		return observation{
+			kind:        obsNeedsInput,
+			outcome:     nodev1.WatchOutcome_WATCH_OUTCOME_NEEDS_INPUT,
+			fingerprint: needsInputFingerprint(snap.PendingPrompts),
+			detail:      formatNeedsInputDetail(snap.PendingPrompts),
+		}
+	}
+	if snap.State == nodev1.SessionState_SESSION_STATE_RUNNING && !snap.LastProgress.IsZero() && now.Sub(snap.LastProgress) >= stall {
+		mins := int(now.Sub(snap.LastProgress) / time.Minute)
+		return observation{
+			kind:        obsStalled,
+			outcome:     nodev1.WatchOutcome_WATCH_OUTCOME_STALLED,
+			fingerprint: fmt.Sprintf("stalled:%d", snap.LastProgress.UnixNano()),
+			detail:      formatStalledDetail(mins),
+		}
+	}
+	return observation{kind: obsQuiet}
 }
 
 type watchTarget struct {
@@ -344,78 +361,121 @@ type watchTarget struct {
 	session string
 }
 
-func (wm *watchManager) flush() {
+func (wm *watchManager) reconcile() {
 	wm.mu.Lock()
-	groups := make(map[watchTarget][]*nodev1.SessionWatch)
+	var active []*nodev1.SessionWatch
 	for _, w := range wm.watches {
-		if w.Status != watchStatusPendingDelivery {
-			continue
+		if w.Status == watchStatusWatching {
+			active = append(active, proto.Clone(w).(*nodev1.SessionWatch))
 		}
-		key := watchTarget{nodeID: w.NotifyNodeId, session: w.NotifySession}
-		groups[key] = append(groups[key], proto.Clone(w).(*nodev1.SessionWatch))
 	}
 	wm.mu.Unlock()
-
-	if len(groups) == 0 {
+	if len(active) == 0 {
 		return
 	}
-	localID := wm.mgr.LocalNodeID()
-	for target, batch := range groups {
-		sort.Slice(batch, func(i, j int) bool {
-			return batch[i].CreateTime.AsTime().Before(batch[j].CreateTime.AsTime())
-		})
-		callbacks := make([]*nodev1.WatchCallback, 0, len(batch))
-		var deliverable []*nodev1.SessionWatch
-		var rearmed []*nodev1.SessionWatch
-		for _, w := range batch {
-			title, agent := w.Session, ""
-			if s, err := wm.mgr.Get(w.Session); err == nil {
-				if snap := s.snapshot(); snap != nil {
-					title, agent = snap.Title, snap.Agent
-					// If a child's pending prompt was already resolved (e.g. manually in UI)
-					// before this needs_input callback could be delivered, resume watching
-					// for its real completion instead of waking the parent with stale input.
-					if w.Outcome == nodev1.WatchOutcome_WATCH_OUTCOME_NEEDS_INPUT &&
-						snap.State == nodev1.SessionState_SESSION_STATE_RUNNING &&
-						!snap.Attention {
-						rearmed = append(rearmed, w)
-						continue
-					}
-				}
-			}
-			deliverable = append(deliverable, w)
-			callbacks = append(callbacks, &nodev1.WatchCallback{
-				NodeId:  localID,
-				Session: w.Session,
-				Title:   title,
-				Agent:   agent,
-				Outcome: w.Outcome,
-				Note:    w.Note,
-			})
-		}
-		if len(rearmed) > 0 {
-			wm.mu.Lock()
-			now := timestamppb.Now()
-			for _, w := range rearmed {
-				if cur, ok := wm.watches[w.Id]; ok && cur.Status == watchStatusPendingDelivery && cur.Outcome == nodev1.WatchOutcome_WATCH_OUTCOME_NEEDS_INPUT {
-					cur.Status = watchStatusWatching
-					cur.Outcome = nodev1.WatchOutcome_WATCH_OUTCOME_UNSPECIFIED
-					cur.Note = ""
-					cur.UpdateTime = now
-					_ = wm.mgr.store.PutWatch(cur.Id, idOf(cur.Session), cur)
-				}
-			}
-			wm.mu.Unlock()
-		}
-		if len(callbacks) == 0 {
+
+	now := wm.mgr.now()
+	type snapResult struct {
+		snap *watchSnapshot
+		skip bool
+	}
+	snaps := make(map[string]snapResult)
+	for _, w := range active {
+		if _, seen := snaps[w.Session]; seen {
 			continue
 		}
-		batch = deliverable
+		sess, err := wm.mgr.Get(w.Session)
+		if err != nil {
+			if connect.CodeOf(err) == connect.CodeNotFound {
+				snaps[w.Session] = snapResult{snap: nil}
+			} else {
+				snaps[w.Session] = snapResult{skip: true}
+			}
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), watchViewTimeout)
+		snap, err := sess.watchView(ctx)
+		cancel()
+		if err != nil {
+			if errors.Is(err, errStopped) {
+				snaps[w.Session] = snapResult{snap: nil}
+			} else {
+				snaps[w.Session] = snapResult{skip: true}
+			}
+			continue
+		}
+		snaps[w.Session] = snapResult{snap: snap}
+	}
+
+	type deliverable struct {
+		watch *nodev1.SessionWatch
+		obs   observation
+		title string
+		agent string
+	}
+	localID := wm.mgr.LocalNodeID()
+	groups := make(map[watchTarget][]deliverable)
+	var clearUndelivered []string
+
+	for _, w := range active {
+		sr := snaps[w.Session]
+		if sr.skip {
+			continue
+		}
+		obs := observe(sr.snap, w.ArmedTurn, stallAfter, now)
+		if obs.kind == obsQuiet || obs.fingerprint == w.Delivered {
+			if w.UndeliveredSince != nil {
+				clearUndelivered = append(clearUndelivered, w.Id)
+			}
+			continue
+		}
+		title, agent := w.Session, ""
+		if sr.snap != nil {
+			title, agent = sr.snap.Title, sr.snap.Agent
+		}
+		key := watchTarget{nodeID: normalizeTargetNode(w.NotifyNodeId, localID), session: w.NotifySession}
+		groups[key] = append(groups[key], deliverable{
+			watch: w,
+			obs:   obs,
+			title: title,
+			agent: agent,
+		})
+	}
+
+	if len(clearUndelivered) > 0 {
+		wm.mu.Lock()
+		ts := timestamppb.New(wm.mgr.now())
+		for _, id := range clearUndelivered {
+			if cur, ok := wm.watches[id]; ok && cur.Status == watchStatusWatching && cur.UndeliveredSince != nil {
+				cur.UndeliveredSince = nil
+				cur.UpdateTime = ts
+				_ = wm.mgr.store.PutWatch(cur.Id, idOf(cur.Session), cur)
+			}
+		}
+		wm.mu.Unlock()
+	}
+
+	for target, batch := range groups {
+		sort.Slice(batch, func(i, j int) bool {
+			return batch[i].watch.CreateTime.AsTime().Before(batch[j].watch.CreateTime.AsTime())
+		})
+		callbacks := make([]*nodev1.WatchCallback, 0, len(batch))
+		for _, item := range batch {
+			callbacks = append(callbacks, &nodev1.WatchCallback{
+				NodeId:  localID,
+				Session: item.watch.Session,
+				Title:   item.title,
+				Agent:   item.agent,
+				Outcome: item.obs.outcome,
+				Note:    item.watch.Note,
+				Detail:  item.obs.detail,
+			})
+		}
 
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		var busy bool
 		var err error
-		if target.nodeID == "" || target.nodeID == localID {
+		if target.nodeID == "" {
 			busy, err = wm.mgr.DeliverWatchNotice(ctx, target.session, callbacks)
 		} else {
 			busy, err = wm.mgr.deliverRemoteWatch(ctx, target.nodeID, target.session, callbacks)
@@ -424,9 +484,24 @@ func (wm *watchManager) flush() {
 
 		if err == nil && !busy {
 			wm.mu.Lock()
-			for _, w := range batch {
-				delete(wm.watches, w.Id)
-				_ = wm.mgr.store.DeleteWatch(w.Id)
+			ts := timestamppb.New(wm.mgr.now())
+			for _, item := range batch {
+				cur, ok := wm.watches[item.watch.Id]
+				if !ok || cur.Status != watchStatusWatching || cur.ArmedTurn != item.watch.ArmedTurn {
+					continue
+				}
+				if item.obs.kind == obsTerminal {
+					delete(wm.watches, cur.Id)
+					_ = wm.mgr.store.DeleteWatch(cur.Id)
+					continue
+				}
+				cur.Delivered = item.obs.fingerprint
+				cur.UndeliveredSince = nil
+				cur.LastError = ""
+				cur.UpdateTime = ts
+				if perr := wm.mgr.store.PutWatch(cur.Id, idOf(cur.Session), cur); perr != nil {
+					slog.Error("persist watch delivery", "watch", cur.Id, "err", perr)
+				}
 			}
 			wm.mu.Unlock()
 			continue
@@ -434,20 +509,29 @@ func (wm *watchManager) flush() {
 
 		permanent := err != nil && (connect.CodeOf(err) == connect.CodeNotFound || connect.CodeOf(err) == connect.CodeInvalidArgument)
 		wm.mu.Lock()
-		now := time.Now()
-		for _, w := range batch {
-			cur, ok := wm.watches[w.Id]
-			if !ok {
+		now := wm.mgr.now()
+		ts := timestamppb.New(now)
+		for _, item := range batch {
+			cur, ok := wm.watches[item.watch.Id]
+			if !ok || cur.Status != watchStatusWatching {
 				continue
 			}
-			if permanent || now.Sub(cur.UpdateTime.AsTime()) > defaultDeliveryWindow {
+			justStarted := false
+			if cur.UndeliveredSince == nil {
+				cur.UndeliveredSince = ts
+				justStarted = true
+			}
+			if permanent || now.Sub(cur.UndeliveredSince.AsTime()) > defaultDeliveryWindow {
 				cur.Status = watchStatusUndeliverable
 				if err != nil {
 					cur.LastError = err.Error()
 				} else {
 					cur.LastError = "目标会话长时间忙碌，超过投递窗口"
 				}
-				cur.UpdateTime = timestamppb.Now()
+				cur.UpdateTime = ts
+				_ = wm.mgr.store.PutWatch(cur.Id, idOf(cur.Session), cur)
+			} else if justStarted {
+				cur.UpdateTime = ts
 				_ = wm.mgr.store.PutWatch(cur.Id, idOf(cur.Session), cur)
 			}
 		}
@@ -475,6 +559,72 @@ func (wm *watchManager) pruneUndeliverableLocked() {
 	}
 }
 
+func normalizeTargetNode(nodeID, localID string) string {
+	if nodeID == "" || (localID != "" && nodeID == localID) {
+		return ""
+	}
+	return nodeID
+}
+
+func sameTargetNode(a, b, localID string) bool {
+	return normalizeTargetNode(a, localID) == normalizeTargetNode(b, localID)
+}
+
+func needsInputFingerprint(prompts []*nodev1.PendingQuestionSummary) string {
+	itemIDs := make([]string, len(prompts))
+	for i, p := range prompts {
+		itemIDs[i] = p.ItemId
+	}
+	slices.Sort(itemIDs)
+	return "needs_input:" + strings.Join(itemIDs, ",")
+}
+
+func formatNeedsInputDetail(prompts []*nodev1.PendingQuestionSummary) string {
+	var b strings.Builder
+	for _, p := range prompts {
+		title := strings.TrimSpace(p.Title)
+		if title == "" {
+			title = "待处理请求"
+		}
+		fmt.Fprintf(&b, "- %s (item=%s)", title, p.ItemId)
+		if len(p.Options) > 0 {
+			opts := make([]string, len(p.Options))
+			for i, o := range p.Options {
+				if o.Label != "" {
+					opts[i] = fmt.Sprintf("%s (%s)", o.Id, o.Label)
+				} else {
+					opts[i] = o.Id
+				}
+			}
+			fmt.Fprintf(&b, " | options: %s", strings.Join(opts, ", "))
+		}
+		for _, q := range p.Questions {
+			fmt.Fprintf(&b, "\n  Q: %s", q.Question)
+			if len(q.Choices) > 0 {
+				choices := make([]string, len(q.Choices))
+				for i, c := range q.Choices {
+					choices[i] = c.Label
+				}
+				fmt.Fprintf(&b, " [%s]", strings.Join(choices, " / "))
+			}
+		}
+		b.WriteByte('\n')
+	}
+	b.WriteString("这条 watch 仍然有效，回答后不需要重新 watch。")
+	return b.String()
+}
+
+func formatStalledDetail(mins int) string {
+	return fmt.Sprintf("%d 分钟没有新进展，可调用 thread read 查看、thread send 催一下，或 thread cancel 中断；这条 watch 仍然有效。", mins)
+}
+
+func terminalWatchOutcome(state nodev1.SessionState, last nodev1.TurnOutcome) nodev1.WatchOutcome {
+	if state == nodev1.SessionState_SESSION_STATE_FAILED {
+		return nodev1.WatchOutcome_WATCH_OUTCOME_FAILED
+	}
+	return turnOutcomeToWatch(last)
+}
+
 func terminalOutcome(sum *nodev1.ReadSessionSummaryResponse) nodev1.WatchOutcome {
 	if sum.Session.State == nodev1.SessionState_SESSION_STATE_FAILED {
 		return nodev1.WatchOutcome_WATCH_OUTCOME_FAILED
@@ -496,8 +646,8 @@ func turnOutcomeToWatch(o nodev1.TurnOutcome) nodev1.WatchOutcome {
 	}
 }
 
-// FormatWatchNotice builds the concise prompt sent to a parent session when
-// watched child sessions finish or request input.
+// FormatWatchNotice builds the prompt sent to a parent session when watched
+// child sessions need input, appear stalled, or finish their turn.
 func FormatWatchNotice(callbacks []*nodev1.WatchCallback) string {
 	var b strings.Builder
 	b.WriteString("[molchuan watch] Read each watched session's result via \"$MOLCHUAN_CLI\" thread read <ref>, then continue:\n")
@@ -513,6 +663,11 @@ func FormatWatchNotice(callbacks []*nodev1.WatchCallback) string {
 		fmt.Fprintf(&b, "\n- [%s](molchuan-session://%s): %s", title, ref, watchOutcomeLabel(cb.Outcome))
 		if cb.Note != "" {
 			fmt.Fprintf(&b, " (%s)", cb.Note)
+		}
+		if cb.Detail != "" {
+			for _, line := range strings.Split(cb.Detail, "\n") {
+				fmt.Fprintf(&b, "\n  %s", line)
+			}
 		}
 	}
 	return b.String()
@@ -530,6 +685,8 @@ func watchOutcomeLabel(o nodev1.WatchOutcome) string {
 		return "needs_input"
 	case nodev1.WatchOutcome_WATCH_OUTCOME_TIMED_OUT:
 		return "timed_out"
+	case nodev1.WatchOutcome_WATCH_OUTCOME_STALLED:
+		return "stalled"
 	default:
 		return "completed"
 	}

@@ -24,6 +24,7 @@ func taskID(name string) string {
 
 // taskUpdated takes a task the driver reports whole, named by its id alone.
 func (s *Session) taskUpdated(t *nodev1.Task) {
+	s.lastProgress = s.mgr.now()
 	t.Name = s.data.Name + "/tasks/" + t.Name
 	s.putTask(t)
 }

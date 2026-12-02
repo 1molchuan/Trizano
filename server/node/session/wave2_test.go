@@ -157,10 +157,10 @@ func TestServerQueueAndTwoLevelSteering(t *testing.T) {
 			t.Fatal(err)
 		}
 		// Queue two follow-up messages while turn 1 is running.
-		if err := sess.SendWithMode(t.Context(), "queued one", nil, nodev1.SendMode_SEND_MODE_QUEUE); err != nil {
+		if _, err := sess.SendWithMode(t.Context(), "queued one", nil, nodev1.SendMode_SEND_MODE_QUEUE); err != nil {
 			t.Fatal(err)
 		}
-		if err := sess.SendWithMode(t.Context(), "queued two", nil, nodev1.SendMode_SEND_MODE_QUEUE); err != nil {
+		if _, err := sess.SendWithMode(t.Context(), "queued two", nil, nodev1.SendMode_SEND_MODE_QUEUE); err != nil {
 			t.Fatal(err)
 		}
 		snap := sess.snapshot()
@@ -200,7 +200,7 @@ func TestServerQueueAndTwoLevelSteering(t *testing.T) {
 			t.Fatal(err)
 		}
 		sess, _ := mgr.Get(created.Name)
-		if err := sess.SendWithMode(t.Context(), "change direction now", nil, nodev1.SendMode_SEND_MODE_STEER); err != nil {
+		if _, err := sess.SendWithMode(t.Context(), "change direction now", nil, nodev1.SendMode_SEND_MODE_STEER); err != nil {
 			t.Fatal(err)
 		}
 		conn := drv.conns[0]
@@ -219,7 +219,7 @@ func TestServerQueueAndTwoLevelSteering(t *testing.T) {
 			t.Fatal(err)
 		}
 		sess, _ := mgr.Get(created.Name)
-		if err := sess.SendWithMode(t.Context(), "urgent override", nil, nodev1.SendMode_SEND_MODE_STEER); err != nil {
+		if _, err := sess.SendWithMode(t.Context(), "urgent override", nil, nodev1.SendMode_SEND_MODE_STEER); err != nil {
 			t.Fatal(err)
 		}
 		conn := drv.conns[0]

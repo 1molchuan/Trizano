@@ -289,7 +289,6 @@ func (s *Store) DeleteSession(id string) error {
 	for _, stmt := range []string{
 		`DELETE FROM items WHERE session_id = ?`,
 		`DELETE FROM tasks WHERE session_id = ?`,
-		`DELETE FROM watches WHERE session_id = ?`,
 		`DELETE FROM attachments WHERE session_id = ?`,
 		`DELETE FROM usage_records WHERE session_id = ?`,
 		`DELETE FROM sessions WHERE id = ?`,

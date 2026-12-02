@@ -87,6 +87,9 @@ type Manager struct {
 	disableAutoTitle  bool
 	titleInstructions string
 	titleGen          TitleGenerator
+
+	// Clock shared by sessions and watchManager; overridable in tests.
+	clock func() time.Time
 }
 
 const catalogMaxAge = time.Hour
@@ -134,6 +137,7 @@ func NewManager(ctx context.Context, st *store.Store, publish func(*nodev1.Event
 		catalogs:           catalogs,
 		disableAutoTitle:   settings.GetDisableAutoTitle(),
 		titleInstructions:  settings.GetTitleInstructions(),
+		clock:              time.Now,
 	}
 	m.titleGen = newCLITitleGenerator(m)
 	m.watches = newWatchManager(m)
@@ -919,16 +923,51 @@ func (m *Manager) ReadSummary(ctx context.Context, req *nodev1.ReadSessionSummar
 	return s.Summary(ctx, req)
 }
 
+func (m *Manager) now() time.Time {
+	m.mu.Lock()
+	fn := m.clock
+	m.mu.Unlock()
+	return fn()
+}
+
+func (m *Manager) setClock(fn func() time.Time) {
+	m.mu.Lock()
+	m.clock = fn
+	m.mu.Unlock()
+}
+
 func (m *Manager) Watch(ctx context.Context, req *nodev1.WatchSessionRequest) (*nodev1.WatchSessionResponse, error) {
 	return m.watches.Register(ctx, req)
 }
 
+func (m *Manager) Unwatch(req *nodev1.UnwatchSessionRequest) (*nodev1.UnwatchSessionResponse, error) {
+	return m.watches.Unwatch(req)
+}
+
+// Temporary compatibility wrappers removed when orch_http.go switches to send-then-watch.
 func (m *Manager) WatchBeforeSend(ctx context.Context, req *nodev1.WatchSessionRequest) (*nodev1.WatchSessionResponse, error) {
-	return m.watches.RegisterBeforeSend(ctx, req)
+	s, err := m.Get(req.Session)
+	if err != nil {
+		return nil, err
+	}
+	view, err := s.watchView(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cp := proto.Clone(req).(*nodev1.WatchSessionRequest)
+	if view.State == nodev1.SessionState_SESSION_STATE_RUNNING {
+		cp.ArmedTurn = view.TurnSeq
+	} else {
+		cp.ArmedTurn = view.TurnSeq + 1
+	}
+	return m.watches.Register(ctx, cp)
 }
 
 func (m *Manager) CancelWatch(watchID string) {
-	m.watches.Cancel(watchID)
+	if watchID == "" {
+		return
+	}
+	_, _ = m.watches.Unwatch(&nodev1.UnwatchSessionRequest{WatchId: watchID})
 }
 
 func (m *Manager) ListWatches(notifySession string) []*nodev1.SessionWatch {

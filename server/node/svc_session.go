@@ -3,8 +3,6 @@ package node
 import (
 	"context"
 
-	"connectrpc.com/connect/v2"
-
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/node/session"
 )
@@ -39,7 +37,11 @@ func (s sessionService) SendMessage(ctx context.Context, req *nodev1.SendMessage
 	if err != nil {
 		return nil, err
 	}
-	return &nodev1.SendMessageResponse{}, sess.SendWithMode(ctx, req.Text, req.Attachments, req.Mode)
+	turnSeq, err := sess.SendWithMode(ctx, req.Text, req.Attachments, req.Mode)
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.SendMessageResponse{TurnSeq: turnSeq}, nil
 }
 
 func (s sessionService) Interrupt(ctx context.Context, req *nodev1.InterruptRequest) (*nodev1.InterruptResponse, error) {
@@ -94,8 +96,8 @@ func (s sessionService) WatchSession(ctx context.Context, req *nodev1.WatchSessi
 	return s.n.sessions.Watch(ctx, req)
 }
 
-func (s sessionService) UnwatchSession(ctx context.Context, req *nodev1.UnwatchSessionRequest) (*nodev1.UnwatchSessionResponse, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, "unwatch not implemented yet")
+func (s sessionService) UnwatchSession(_ context.Context, req *nodev1.UnwatchSessionRequest) (*nodev1.UnwatchSessionResponse, error) {
+	return s.n.sessions.Unwatch(req)
 }
 
 func (s sessionService) ListWatches(ctx context.Context, req *nodev1.ListWatchesRequest) (*nodev1.ListWatchesResponse, error) {

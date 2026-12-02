@@ -75,6 +75,7 @@ type Session struct {
 	conn            driver.Conn
 	turn            string
 	turnStart       time.Time
+	lastProgress    time.Time
 	genStart        time.Time
 	genElapsed      time.Duration
 	interrupting    bool
@@ -173,10 +174,37 @@ func (s *Session) recover() error {
 	}
 	s.cancelPrompts()
 	if running {
+		if tid := s.lastUnclosedTurn(); tid != "" {
+			s.turn = tid
+			s.upsert(&nodev1.Item{
+				Id: "end-" + tid,
+				Body: &nodev1.Item_TurnEnd{TurnEnd: &nodev1.TurnEnd{
+					Outcome: nodev1.TurnOutcome_TURN_OUTCOME_INTERRUPTED,
+				}},
+			})
+			s.turn = ""
+		}
 		s.upsert(notice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, "节点重启，上一轮对话已中断"))
+		s.data.LastTurnOutcome = nodev1.TurnOutcome_TURN_OUTCOME_INTERRUPTED
 		s.setState(nodev1.SessionState_SESSION_STATE_IDLE, "")
 	}
 	return nil
+}
+
+// lastUnclosedTurn returns the turn id of the latest turn in s.items that has
+// no TurnEnd item yet, or "" if every turn is already closed.
+func (s *Session) lastUnclosedTurn() string {
+	for i := len(s.items) - 1; i >= 0; i-- {
+		tid, ok := turnOf(s.items[i])
+		if !ok {
+			continue
+		}
+		if _, closed := s.index["end-"+tid]; closed {
+			return ""
+		}
+		return tid
+	}
+	return ""
 }
 
 func (s *Session) run() {
@@ -277,6 +305,58 @@ func (s *Session) snapshot() *nodev1.Session {
 	return out
 }
 
+type watchSnapshot struct {
+	Title           string
+	Agent           string
+	State           nodev1.SessionState
+	TurnSeq         int64
+	LastTurnOutcome nodev1.TurnOutcome
+	Attention       bool
+	PendingPrompts  []*nodev1.PendingQuestionSummary
+	LastProgress    time.Time
+}
+
+// watchView reads the fields needed by watch reconciliation without waking a
+// sleeping session or cloning the full Session proto.
+func (s *Session) watchView(ctx context.Context) (*watchSnapshot, error) {
+	var out *watchSnapshot
+	err := s.look(ctx, func() error {
+		snap := &watchSnapshot{
+			Title:           s.data.Title,
+			Agent:           s.data.Agent,
+			State:           s.data.State,
+			TurnSeq:         s.data.TurnSeq,
+			LastTurnOutcome: s.data.LastTurnOutcome,
+			Attention:       s.data.Attention,
+			LastProgress:    s.lastProgress,
+		}
+		if s.data.Attention && len(s.items) > 0 {
+			snap.PendingPrompts = s.pendingQuestionSummariesLocked()
+		}
+		out = snap
+		return nil
+	})
+	return out, err
+}
+
+func (s *Session) pendingQuestionSummariesLocked() []*nodev1.PendingQuestionSummary {
+	var out []*nodev1.PendingQuestionSummary
+	for _, it := range s.items {
+		p := it.GetPrompt()
+		if p != nil && p.State == nodev1.PromptState_PROMPT_STATE_PENDING {
+			cp := proto.Clone(p).(*nodev1.Prompt)
+			out = append(out, &nodev1.PendingQuestionSummary{
+				ItemId:    it.Id,
+				Title:     cp.Title,
+				Body:      cp.Body,
+				Questions: cp.Questions,
+				Options:   cp.Options,
+			})
+		}
+	}
+	return out
+}
+
 // View returns the session and its whole timeline at one revision.
 // View is the session's timeline: all of it, or with lastTurns > 0 the last
 // that many turns, from the first item of the earliest on, without the
@@ -346,26 +426,28 @@ func changeTotals(items []*nodev1.Item) *nodev1.FileChangeTotals {
 }
 
 func (s *Session) Send(ctx context.Context, text string, attachmentIDs []string) error {
-	return s.SendWithMode(ctx, text, attachmentIDs, nodev1.SendMode_SEND_MODE_UNSPECIFIED)
+	_, err := s.SendWithMode(ctx, text, attachmentIDs, nodev1.SendMode_SEND_MODE_UNSPECIFIED)
+	return err
 }
 
-func (s *Session) SendWithMode(ctx context.Context, text string, attachmentIDs []string, mode nodev1.SendMode) error {
+func (s *Session) SendWithMode(ctx context.Context, text string, attachmentIDs []string, mode nodev1.SendMode) (int64, error) {
 	if text == "" && len(attachmentIDs) == 0 {
-		return connect.NewError(connect.CodeInvalidArgument, "消息不能为空")
+		return 0, connect.NewError(connect.CodeInvalidArgument, "消息不能为空")
 	}
 	resolved, err := s.mgr.resolveAttachments(attachmentIDs)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	// The session has them from here on, sent or queued, and they go with it.
 	if err := s.mgr.store.PutAttachments(s.id, attachmentIDs); err != nil {
-		return err
+		return 0, err
 	}
 	return s.sendTurnWithMode(ctx, text, resolved, nil, mode)
 }
 
 func (s *Session) sendResolved(ctx context.Context, text string, resolved []driver.Attachment) error {
-	return s.sendTurnWithMode(ctx, text, resolved, nil, nodev1.SendMode_SEND_MODE_UNSPECIFIED)
+	_, err := s.sendTurnWithMode(ctx, text, resolved, nil, nodev1.SendMode_SEND_MODE_UNSPECIFIED)
+	return err
 }
 
 // SendWatchNotice starts a new turn carrying coalesced watch callbacks when
@@ -385,13 +467,22 @@ func (s *Session) SendWatchNotice(ctx context.Context, callbacks []*nodev1.Watch
 	return busy, err
 }
 
-func (s *Session) sendTurnWithMode(ctx context.Context, text string, resolved []driver.Attachment, callbacks []*nodev1.WatchCallback, mode nodev1.SendMode) error {
-	return s.do(ctx, func() error {
+func (s *Session) sendTurnWithMode(ctx context.Context, text string, resolved []driver.Attachment, callbacks []*nodev1.WatchCallback, mode nodev1.SendMode) (int64, error) {
+	var turnSeq int64
+	err := s.do(ctx, func() error {
 		if s.data.State != nodev1.SessionState_SESSION_STATE_RUNNING {
-			return s.beginTurnLocked(ctx, text, resolved, callbacks)
+			if err := s.beginTurnLocked(ctx, text, resolved, callbacks); err != nil {
+				return err
+			}
+			turnSeq = s.data.TurnSeq
+			return nil
 		}
 		if mode == nodev1.SendMode_SEND_MODE_STEER {
-			return s.steerLocked(text, resolved)
+			if err := s.steerLocked(text, resolved); err != nil {
+				return err
+			}
+			turnSeq = s.data.TurnSeq
+			return nil
 		}
 		// Enqueue on the server so all connected Web & Android clients stay synced.
 		s.data.QueuedMessages = append(s.data.QueuedMessages, &nodev1.QueuedMessage{
@@ -402,8 +493,10 @@ func (s *Session) sendTurnWithMode(ctx context.Context, text string, resolved []
 			CreateTime:  timestamppb.Now(),
 		})
 		s.publish()
+		turnSeq = s.data.TurnSeq
 		return nil
 	})
+	return turnSeq, err
 }
 
 // UpdateQueued edits a queued message's text or promotes it to SEND_MODE_STEER.
@@ -481,6 +574,7 @@ func (s *Session) steerLocked(text string, resolved []driver.Attachment) error {
 	promptText := RewriteDelegationMentions(text, s.mgr.KnownAgents())
 	if steerer, ok := s.conn.(driver.Steerer); ok {
 		if err := steerer.Steer(driver.Input{Text: promptText, Attachments: resolved}); err == nil {
+			s.lastProgress = s.mgr.now()
 			s.upsert(&nodev1.Item{Id: "user-" + ids.New(), Body: &nodev1.Item_User{User: &nodev1.UserMessage{
 				Text:        text,
 				Attachments: protoAttachments(resolved),
@@ -495,6 +589,7 @@ func (s *Session) steerLocked(text string, resolved []driver.Attachment) error {
 	if s.conn == nil {
 		return connect.NewError(connect.CodeFailedPrecondition, "智能体进程未运行")
 	}
+	s.lastProgress = s.mgr.now()
 	s.pendingSteer = &pendingSteerMsg{
 		turnID:   s.turn,
 		text:     text,
@@ -527,11 +622,13 @@ func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []d
 	s.restart = false
 	if s.conn == nil {
 		if err := s.startConn(ctx); err != nil {
+			s.data.LastTurnOutcome = nodev1.TurnOutcome_TURN_OUTCOME_FAILED
 			s.setState(nodev1.SessionState_SESSION_STATE_FAILED, err.Error())
 			return connect.NewError(connect.CodeFailedPrecondition, err.Error())
 		}
 	}
-	s.turn, s.turnStart, s.genStart, s.genElapsed = ids.New(), time.Now(), time.Time{}, 0
+	s.data.TurnSeq++
+	s.turn, s.turnStart, s.lastProgress, s.genStart, s.genElapsed = ids.New(), time.Now(), s.mgr.now(), time.Time{}, 0
 	s.interrupting = false
 	var pbAttachments []*nodev1.Attachment
 	for _, a := range resolved {
@@ -567,6 +664,7 @@ func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []d
 	}
 
 	if err := s.conn.Send(driver.Input{Text: promptText, Attachments: resolved}); err != nil {
+		s.data.LastTurnOutcome = nodev1.TurnOutcome_TURN_OUTCOME_FAILED
 		s.setState(nodev1.SessionState_SESSION_STATE_FAILED, err.Error())
 		return err
 	}
@@ -602,19 +700,7 @@ func (s *Session) Summary(ctx context.Context, req *nodev1.ReadSessionSummaryReq
 				break
 			}
 		}
-		for _, it := range s.items {
-			p := it.GetPrompt()
-			if p != nil && p.State == nodev1.PromptState_PROMPT_STATE_PENDING {
-				cp := proto.Clone(p).(*nodev1.Prompt)
-				out.PendingQuestions = append(out.PendingQuestions, &nodev1.PendingQuestionSummary{
-					ItemId:    it.Id,
-					Title:     cp.Title,
-					Body:      cp.Body,
-					Questions: cp.Questions,
-					Options:   cp.Options,
-				})
-			}
-		}
+		out.PendingQuestions = s.pendingQuestionSummariesLocked()
 		if req.IncludeMessages && len(turns) > 0 {
 			from := int(req.FromTurn)
 			to := int(req.ToTurn)
@@ -751,8 +837,12 @@ func (s *Session) Answer(ctx context.Context, itemID, option, text string, answe
 			}
 			return err
 		}
+		s.lastProgress = s.mgr.now()
 		p.State, p.AnswerOption, p.AnswerText = nodev1.PromptState_PROMPT_STATE_ANSWERED, option, text
 		s.upsert(answered)
+		if !s.data.Attention && s.mgr.watches != nil {
+			s.mgr.watches.trigger()
+		}
 		return nil
 	})
 }
@@ -1067,6 +1157,7 @@ func (s *Session) turnEnded(err error, usage driver.Usage) {
 		}
 	}
 	endedTurn := s.turn
+	s.data.LastTurnOutcome = end.Outcome
 	s.setState(state, errMsg)
 	s.interrupting = false
 	s.genStart = time.Time{}
@@ -1116,7 +1207,7 @@ func (s *Session) turnEnded(err error, usage driver.Usage) {
 	}
 
 	if s.mgr.watches != nil {
-		s.mgr.watches.OnTurnEnded(s.data.Name, end.Outcome)
+		s.mgr.watches.OnTurnEnded()
 	}
 }
 
@@ -1154,6 +1245,7 @@ func (s *Session) cancelPrompts() {
 // remapping, upsert would overwrite the old turn's item in place and bury a
 // live pending approval inside an old collapsed turn.
 func (s *Session) upsertFromDriver(it *nodev1.Item) {
+	s.lastProgress = s.mgr.now()
 	slashPaths(it)
 	if it.ParentToolId != "" {
 		if mappedParent, ok := s.driverToSession[it.ParentToolId]; ok {
@@ -1223,7 +1315,7 @@ func (s *Session) upsert(it *nodev1.Item) {
 		s.changed()
 	}
 	if p := it.GetPrompt(); p != nil && p.State == nodev1.PromptState_PROMPT_STATE_PENDING && s.mgr.watches != nil {
-		s.mgr.watches.OnQuestionPending(s.data.Name)
+		s.mgr.watches.OnQuestionPending()
 	}
 }
 
@@ -1245,6 +1337,7 @@ func (s *Session) delta(itemID, text string) {
 		slog.Error("driver streamed into an unknown item", "session", s.id, "item", itemID)
 		return
 	}
+	s.lastProgress = s.mgr.now()
 	if s.flushDue == nil {
 		s.flushDue = time.NewTimer(streamWindow)
 	}

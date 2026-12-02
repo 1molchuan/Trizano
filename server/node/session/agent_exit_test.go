@@ -63,7 +63,7 @@ func TestAgentExitsMidTurn(t *testing.T) {
 func TestSteerWhenAgentExits(t *testing.T) {
 	s, prompts := exitingACP(t, "cancel")
 	eventually(t, "the first prompt", func() bool { return promptCount(prompts) == 1 })
-	if err := s.SendWithMode(t.Context(), "second", nil, nodev1.SendMode_SEND_MODE_STEER); err != nil {
+	if _, err := s.SendWithMode(t.Context(), "second", nil, nodev1.SendMode_SEND_MODE_STEER); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "the steered prompt", func() bool { return promptCount(prompts) == 2 })
