@@ -52,7 +52,7 @@
 三类进程：
 
 - **hub（`molchuan`）**：只在 Mac mini 上运行。负责授权、对外 API、Web UI 静态资源、节点注册与连接、事件聚合，以及跨节点的委派转发和用量汇总。它不直接跑智能体。
-- **node（`molchuan-node`）**：每台机器一个，Mac mini 自己也有一个。负责智能体进程、PTY、文件、git，以及会话的显示模型。它不对外开端口，只监听 `~/.1molchuan/node/run/node.sock`（0600）。
+- **node（`molchuan-node`）**：每台机器一个，Mac mini 自己也有一个。负责智能体进程、PTY、文件、git，以及会话的显示模型。它不对外开端口，只监听两个本机 unix socket：属主通道 `~/.1molchuan/node/run/node.sock`（0600，供 `attach` 和 `admin` 应急 CLI 使用，`SystemService.Shutdown` 仅认此通道）和智能体编排通道 `~/.1molchuan/node/orch/s.sock`（0600，同目录下放 `molchuan-node` CLI 副本，仅开放 `/internal/orch/*`，沙箱只挂载 `orch/`）。
 - **客户端**：浏览器里的 Web、Tauri 桌面端（内嵌同一份 Web 前端）和 Android。它们只连 hub。
 
 ## 3. 关键决策
@@ -115,7 +115,7 @@ hub 和 node 都是 Go 写的静态二进制（`CGO_ENABLED=0`）。
   1. 流式上传到 `.partial`。
   2. 校验 sha256。
   3. 原子 `mv` 到位，所以目录里要么什么都没有，要么是完整的构建。
-- 连上后比较守护进程上报的构建指纹（`NodeInfo.build`）和 hub 带的版本：不一致且没有正在进行的对话时，调 `SystemService.Shutdown` 让旧守护进程退出，再用新构建 `attach` 拉起。有对话在进行就先沿用旧的，`Node.pending_build` 记下要换成的构建，客户端显示「待更新」；hub 在事件流里每看到一个会话不再运行（或被删除）就用 `ListSessions` 复查，最后一个对话结束时当场替换，不等下次连接。替换期间节点处于连接中，阶段为「更新节点程序 …」。
+- 连上后比较守护进程上报的版本/构建指纹（`NodeInfo.version`、`NodeInfo.build`）和 hub 带的程序：两边都是发布版本（`MAJOR.MINOR.PATCH`）时**只升不降**（更高版本才替换，版本相同或更低不降级也不设 `pending_build`），任一边为开发构建时按哈希替换。判定需要替换且没有正在进行的对话时，调 `SystemService.Shutdown` 让旧守护进程退出，再用新构建 `attach` 拉起。有对话在进行就先沿用旧的，`Node.pending_build` 记下要换成的构建，客户端显示「待更新」；hub 在事件流里每看到一个会话不再运行（或被删除）就用 `ListSessions` 复查，最后一个对话结束时当场替换，不等下次连接。替换期间节点处于连接中，阶段为「更新节点程序 …」。
 - 旧构建目录由守护进程启动时自己回收，只保留当前构建和最近的一个旧构建，以便回退（hub 不再为此跑远端脚本，WSL 和 Windows 上也一样）。
 - 这是 orca orcad 安装模型的精简版，去掉了它的 activation journal 和 fence 层。
 
@@ -171,7 +171,7 @@ Mac mini 上的 hub 仍由 launchd 托管，不依赖桌面端。细节见 §4.6
 
 | 模块 | 职责 |
 |---|---|
-| `node`（`daemon.go`、`node.go`、`join.go`、`connect.go`、`health*.go`、`svc_*.go`） | `serve`（守护进程，监听 unix socket；加 `--connect` 时按 `hub.json` 维护出站反向 WebSocket）、`join`（交互式注册到 hub）、`attach`（stdio 桥）和 `stop`（让守护进程停掉智能体后退出）；各 Connect 服务的实现；控制桥（`bridge.go`）和委派端点 `/internal/orch/*`（`orch_http.go`）；节点设置与单 owner 主机探针采样器（`healthSampler`：按需运行，2 秒采样、150 点/5 分钟环形缓冲、最后一个订阅者离开后宽限 30 秒停采，Linux/darwin/Windows 全无 CGO 手写采集，仅 `detail=true` 订阅时采集磁盘/网卡/Top 进程明细） |
+| `node`（`daemon.go`、`node.go`、`join.go`、`connect.go`、`admin_cli.go`、`health*.go`、`svc_*.go`） | `serve`（守护进程，监听属主通道 `run/node.sock` 与智能体通道 `orch/s.sock`，复制 CLI 到 `orch/molchuan-node`，存在 `hub.json` 时自动维护出站反向 WebSocket，`--connect` 已废弃）、`join`（交互式注册到 hub）、`attach`（stdio 桥）、`stop`（让守护进程停掉智能体后退出）和 `admin`（直连 `run/node.sock` 的属主应急 CLI）；各 Connect 服务的实现（`Shutdown` 仅允许属主通道）；控制桥（`bridge.go`）和独立于主路由的委派端点 `/internal/orch/*`（`orch_http.go`）；节点设置与单 owner 主机探针采样器（`healthSampler`：按需运行，2 秒采样、150 点/5 分钟环形缓冲、最后一个订阅者离开后宽限 30 秒停采，Linux/darwin/Windows 全无 CGO 手写采集，仅 `detail=true` 订阅时采集磁盘/网卡/Top 进程明细） |
 | `node/session` | 每个会话一个 actor goroutine，是该会话状态的唯一所有者；维护显示模型（items 和 rev），持久化 native handle。时间线只在用到时留在内存里：节点启动时只读会话行，有请求要用时间线才从库里载入；没有智能体进程的会话闲置 5 分钟后把它放掉（列出会话、置顶、归档、改名不会载入）。会话管理器负责智能体探测（结果按 CLI 版本缓存）、排队与插话、fork 与 rewind、交接、watch、原生会话导入（Claude Code、Codex 读 transcript，ACP 智能体经 `driver.Importer`，§5.3）、标题生成和用量回填（§5.4） |
 | `node/driver/*` | 智能体驱动，见 §5 |
 | `node/terminal` | PTY（`creack/pty`）上的登录 shell 和智能体原生界面；有 tmux 时持久化（将来可加 zellij、herdr，接口参考 Moshi 的 mux drivers） |
@@ -361,9 +361,9 @@ ACP 智能体（OpenCode、Antigravity 等）不读它们的私有存储（OpenC
 
 会话里的智能体可以把子任务委派给本机或其他机器上的智能体：
 
-- **注入**：节点给每个智能体进程注入 `MOLCHUAN_CLI`、`MOLCHUAN_SOCKET`、`MOLCHUAN_SESSION`、`MOLCHUAN_SESSION_TOKEN`，接入 hub 后还有 `MOLCHUAN_NODE`。token 是绑定会话和跳数的 HMAC。节点还会把托管的 `molchuan-delegation` 技能写进 `~/.claude/skills` 和 `~/.agents/skills`，用户改过的不覆盖。
-- **入口**：智能体调用 `molchuan-node nodes|delegate|thread ...`，或经 `molchuan-node mcp`（stdio 上的 MCP server）调用同样的命令，可以查看机器与智能体、派生子会话、读取子会话的轮次和结果、跟进消息、回答子会话的批准和提问、等待、取消。这些请求发到节点 socket 上的 `POST /internal/orch/{method}`（`node/orch_http.go`），方法和消息定义在 `internal/orch`。hub 的反向代理拒绝外部访问 `/nodes/{node}/internal/*`（403），所以这个端点只能从节点本机的 socket 调用。
-- **跨节点**：节点连上 hub 后，hub 打开一条 `SystemService.OpenControlBridge` 双向流。目标是其他节点的调用经这条流交给 hub，再由 hub 调用目标节点。跨节点最多一跳（`MaxCrossNodeHops`），防止委派成环。
+- **注入**：节点给每个智能体进程注入 `MOLCHUAN_CLI`（`<root>/orch/molchuan-node` 副本）、`MOLCHUAN_SOCKET`（`<root>/orch/s.sock`）、`MOLCHUAN_SESSION`、`MOLCHUAN_SESSION_TOKEN`，接入 hub 后还有 `MOLCHUAN_NODE`。token 是绑定会话和跳数的 HMAC。节点还会把托管的 `molchuan-delegation` 技能写进 `~/.claude/skills` 和 `~/.agents/skills`，用户改过的不覆盖。
+- **入口**：智能体调用 `molchuan-node nodes|delegate|thread ...`，或经 `molchuan-node mcp`（stdio 上的 MCP server）调用同样的命令，可以查看机器与智能体、派生子会话、读取子会话的轮次和结果、跟进消息、回答子会话的批准和提问、等待、取消。这些请求只发到智能体通道 `<root>/orch/s.sock` 上的 `POST /internal/orch/{method}`（`node/orch_http.go`，主通道和反向连接均不再挂载该路由），方法和消息定义在 `internal/orch`。ACP 沙箱仅挂载 `<root>/orch/`，`unsafeSubcommands` 把 `molchuan-node` 的 `serve|attach|stop|join|admin` 排除在会话级自动泛化之外。hub 的反向代理对外拒绝 `/nodes/{node}/internal/*`、`SystemService/Shutdown` 和 `SystemService/OpenControlBridge`（403）。
+- **跨节点**：节点连上 hub 后，hub 打开一条 `SystemService.OpenControlBridge` 双向流。目标是其他节点的调用经这条流交给 hub，再由 hub 调用目标节点；目标节点暂时不在注册表时返回可重试的 `Unavailable`（不误判为永久消失）。跨节点最多一跳（`MaxCrossNodeHops`），防止委派成环。
 - **权限与隔离**：子会话的权限模式按父会话的"姿态"映射到目标智能体的模式（`node/session/policy.go`），节点设置里也可以给每个智能体指定委派时的默认模型和模式。多个子会话并行改同一仓库时，可以各开一个 git worktree（`<repo>.worktrees/<branch>`）。
 - **watch**：委派或跟进时带 `--watch`（先 `SendMessage` 拿到单调 `turn_seq`，再按 `armed_turn` 订阅），节点以按状态对账（level-triggered reconcile）的方式持续跟踪该轮直到结束（含自动排队的后续轮次），并支持 `thread unwatch` / `UnwatchSession` 主动退订。中途的批准/提问（`needs_input`，回调详情里直接带问题与选项 ID）和 15 分钟无进展（`stalled`，按会话进展时间判断，不再按墙钟硬超时）都只是中间通知，不消耗订阅，回答后无需重挂；仅在终态（`completed`/`failed`/`interrupted`）送达后删除订阅。watch 存在节点库里，超过 6 小时投递窗口或遇永久错误时标为 `undeliverable` 保留最近 50 条。
 - **交接（handoff）**：不调用 LLM，按确定的规则把会话已完成的轮次打包成不超过 16KB 的 `<handoff_context>`，在同一节点或另一节点上用另一个智能体开新会话（`OrchestrationService.HandoffSession`）。
@@ -445,11 +445,11 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
   3. 节点用自身私钥签名绑定 hub 公钥的 `molchuan-node-enroll-v2\n{enrollment}\n{b64(challenge)}\n{sha256(hub_spki)}` 调用 `FinishNodeEnrollment`（若同一公钥已注册为活跃反向节点，则幂等直接返回原 `node_id`；重复提交已证明的注册直接幂等返回，不重复广播事件）。
   4. 终端显示 6 位验证码和机器信息。为防跨页面误点与钓鱼审批，公开 `ListNodeEnrollments` 和 `NodeEnrollmentsChanged` 事件流不携带 6 位码（仅本机 `admin.sock` 保留供 `molchuan pairings` 查看）；主人在 Web/安卓审批卡片中**手动输入节点终端的 6 位码**或在本机运行 `molchuan approve <code>` 批准（连续输错 5 次自动作废）。节点通过 `AwaitNodeEnrollment` 长轮询拿到 `node_id`，以 0600 权限原子写入 `<root>/hub.json`（origin、hub 公钥、node_id）。
   5. 限速与防滥用：待审批槽位（最多 5 个）和全局注册速率（20 次 / 10 分钟）仅统计已证明的注册，未证明请求单独限制（内存上限 64、单 IP 10 次 / 10 分钟），防止单方刷 `StartNodeEnrollment` 耗尽配额；6 位码在设备配对与节点注册间互斥去重。
-- **连接握手与重连（`molchuan-node serve --connect`）**：
-  1. 节点以只读方式加载 `<root>/node_key.pem`（缺失时明确报错，不自动生成新密钥）并调用 `StartNodeConnect{node_id, client_nonce}`（单节点最多 8 个、全局最多 1024 个未消费 challenge，单 IP 每分钟最多 60 次）；hub 为该节点签发一次性 32 字节 challenge（30 秒有效，并记录当前节点 SPKI）并用 hub 身份密钥签名 `molchuan-connect-hub-v1\n{connect_id}\n{b64(client_nonce)}\n{b64(challenge)}`。
+- **连接握手与重连（`molchuan-node serve`）**：
+  1. `serve` 启动时只要存在 `<root>/hub.json` 就自动启动反向连接器（`--connect` 保留为无效果的已废弃参数，兼容已有服务单元；经 `attach` 拉起的守护进程同样会恢复反向连接）。节点以只读方式加载 `<root>/node_key.pem`（缺失时明确报错，不自动生成新密钥）并调用 `StartNodeConnect{node_id, client_nonce}`（单节点最多 8 个、全局最多 1024 个未消费 challenge，单 IP 每分钟最多 60 次）；hub 为该节点签发一次性 32 字节 challenge（30 秒有效，并记录当前节点 SPKI）并用 hub 身份密钥签名 `molchuan-connect-hub-v1\n{connect_id}\n{b64(client_nonce)}\n{b64(challenge)}`。
   2. 节点先用 `hub.json` 钉住的 hub 公钥验签（不匹配直接拒绝连接），再以节点私钥签名绑定 hub 公钥的 `molchuan-connect-node-v2\n{node_id}\n{connect_id}\n{b64(challenge)}\n{sha256(hub_spki)}`，携带 `X-Molchuan-Connect-Id` 与 `X-Molchuan-Node-Signature` 请求 `GET /nodes-connect`。
-  3. hub 在 WebSocket `Upgrade` 之前原子消费 challenge、校验数据库中的节点仍存在且公钥与签发 challenge 时一致，并验签：缺失/畸形头返回 `400`，challenge 未知/过期（如 hub 重启或慢网超时）返回可重试的 `409 Conflict`，数据库错误返回 `500`，仅节点已删除/密钥不匹配/签名无效返回 `403` 并附带 `X-Molchuan-Revoked: 1`。Upgrade 完成后再执行内层双向 TLS 1.3 握手（15 秒超时），通过后接入该节点的 `ReverseDialer`。
-  4. 节点侧在 `DISCONNECTED`、`HANDSHAKING`、`CONNECTED` 间切换，断线按 1 秒到 30 秒指数退避加 ±25% 抖动重连，稳定在线 60 秒后重置退避；**仅**在 `StartNodeConnect` 返回 `NOT_FOUND` 或 `/nodes-connect` 返回 `403` 且携带 `X-Molchuan-Revoked: 1` 时进入 `REVOKED` 终态并永久停止重连（普通 WAF 403、代理 401、409、5xx 均按瞬态错误退避重试）。
+  3. hub 在 WebSocket `Upgrade` 之前原子消费 challenge、校验数据库中的节点仍存在且公钥与签发 challenge 时一致，并验签：缺失/畸形头返回 `400`，challenge 未知/过期（如 hub 重启或慢网超时）返回可重试的 `409 Conflict`，数据库错误返回 `500`，节点已删除或类型/公钥不匹配返回 `403` 并附带 `X-Molchuan-Revoked: 1`；**签名无效仅返回 `403`（不带 `X-Molchuan-Revoked`）**，避免时钟、代理改写或 bug 误触发永久停连。Upgrade 完成后再执行内层双向 TLS 1.3 握手（15 秒超时），通过后接入该节点的 `ReverseDialer`。
+  4. 节点侧在 `DISCONNECTED`、`HANDSHAKING`、`CONNECTED` 间切换，断线按 1 秒到 30 秒指数退避加 ±25% 抖动重连，稳定在线 60 秒后重置退避；**仅**在 `StartNodeConnect` 返回 `NOT_FOUND` 或 `/nodes-connect` 返回 `403` 且携带 `X-Molchuan-Revoked: 1` 时进入 `REVOKED` 终态并永久停止重连（普通 WAF 403、签名错误 403、代理 401、409、5xx 均按瞬态错误退避重试）。
 - **hub 侧监督与限制**：
   - `ReverseDialer` 无连接时保持 `OFFLINE`（不显示“连接中”），仅在新连接到达后的握手阶段短暂显示“握手中”；新连接到达时立即关闭旧连接，防止两条 h2c 并发抢占同一个 `controlBridge.active`。
   - 移除节点时先取消节点监控循环再关闭当前 WebSocket，并清空未消费的 connect challenge；分配新节点 ID 时同时检查内存注册表与数据库避免碰撞。发现反向节点构建与 hub 不同时，第一期不自动替换，只在 `Node.pending_build` 里给出应运行的构建，客户端提示需要手动更新。
@@ -470,7 +470,7 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 
 | 环节 | 设计 |
 |---|---|
-| hub 身份 | P-256 密钥，存在 `<data>/identity.pem`（PKCS#8，0600）。`instanceId = sha256(spki)` 的前 16 个十六进制位。客户端配对时钉住公钥，此后每次连接先做 `Hello`：hub 签 `molchuan-hello-v1\n{base64url nonce}\n{ts}`，客户端验签通过才发送 token。所以地址和域名可以随便换，不用重新配对 |
+| hub 身份 | P-256 密钥，存在 `<data>/identity.pem`（PKCS#8，0600）。`instanceId = sha256(spki)` 的前 16 个十六进制位。hub 通过 `Hello` 签发 `molchuan-hello-v1\n{base64url nonce}\n{ts}` 证明自身身份；目前只有安卓客户端在配对和登录时验签并钉住公钥（浏览器依赖 HTTPS 同源，桌面端将在多入口 P1c 补齐 `Hello` 校验，见 [decentralization-spec.md](decentralization-spec.md) S11） |
 | 配对 | `StartPairing{title, passkey 或 device_key}` 返回配对 id、6 位码和证明要求（passkey 的创建参数，或设备密钥要签的 challenge）；`FinishPairing` 交上证明；主人在已登录设备的批准卡片或 hub 上的 `molchuan approve <code>` 核对码后批准；客户端用 `AwaitPairing` 长轮询（每次最多 25 秒），批准后直接拿到 token。只有交过证明的配对能被批准。设备在取走登录的那一刻才入库，批准了却没取走的配对不留痕迹。限制：3 分钟有效，同时最多 3 个待处理，10 分钟内最多发起 10 次 |
 | 首台设备 | 和其他设备一样配对，由主人在 Mac mini 上运行 `molchuan approve <code>` 批准。hub 日志会打印待批准的码和这条命令。不设免审批的引导码 |
 | 浏览器 | WebAuthn passkey，要求 user verification 和 resident key，由平台认证器完成指纹、Touch ID、Windows Hello 验证。每个 passkey 单独算一台设备，user handle 就是设备 id，登录用可发现凭据，不需要先输入用户名。rpId 取 origin 的主机名；允许的 origin 由 `--origin` 配置，默认只有 `http://localhost:<port>`。IP 地址不能做 rpId，所以本机要用 localhost 打开 |
@@ -489,16 +489,17 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 1molchuan-code/
 ├─ proto/                       buf 模块：molchuan/hub/v1、molchuan/node/v1
 ├─ server/                      Go module：github.com/1molchuan/1molchuan-code/server
-│  ├─ cmd/molchuan/             hub 与管理子命令（-tags embedweb 时内嵌 Web）
-│  ├─ cmd/molchuan-node/        节点守护进程（serve / attach / join）与委派 CLI（nodes / delegate / thread / discuss / mcp）
-│  ├─ hub/                      hub.go · enrollment.go · orch.go · usage.go · auth · nodes · sshx · store · webui · testdata（假 CLI）
-│  ├─ node/                     守护进程与各服务 · join / connect · session（含 discussion 引擎）· driver/{claude,codex,acp,rpc,proc,diff,elicitation} · terminal · files · git · store
+│  ├─ cmd/molchuan/             hub 与管理子命令（approve/deny/devices/revoke/backup/restore；-tags embedweb 时内嵌 Web）
+│  ├─ cmd/molchuan-node/        节点守护进程（serve / attach / join / stop / admin）与委派 CLI（nodes / delegate / thread / discuss / mcp）
+│  ├─ hub/                      hub.go · enrollment.go · backup.go · orch.go · usage.go · auth · nodes · sshx · store · webui · testdata（假 CLI）
+│  ├─ node/                     守护进程与各服务 · join / connect / admin_cli · session（含 discussion 引擎）· driver/{claude,codex,acp,rpc,proc,diff,elicitation} · terminal · files · git · store
 │  ├─ internal/                 nodeauth（共享加密/内层 mTLS/原子写）· orch（委派消息）· eventlog · pricing · buildid · ids · sysproc · version
 │  └─ gen/                      buf 生成的 Go 代码
 ├─ web/                         fork 自 t3code v0.0.22 的 apps/web（保留历史），构建到 server/hub/webui/dist
 ├─ packages/proto-ts/           buf 生成的 TS 代码
 ├─ android/                     Kotlin + Compose
 ├─ desktop/                     Tauri v2 桌面端（src-tauri 是 Rust 代码）
+├─ deploy/                      launchd 与 systemd 用户级常驻服务模板及反代指南
 ├─ docs/
 └─ references/                  参考仓库（已 gitignore）
 ```
@@ -539,7 +540,7 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 | M7 多智能体编排与用量 ✅ | v0.4.0：委派 CLI 与内置 MCP server、跨节点控制桥、watch 回调、零 LLM 交接、worktree 隔离与清理；按轮次的用量与费用、hub 汇总、自定义价格、历史回填；Web 用量面板与安卓用量页 | `hub/orch_e2e_test.go`：经 hub 让假 claude 用注入的 CLI 委派一个带 watch 的子会话，并确认从外部经 hub 访问 `/nodes/{node}/internal/*` 被拒（403）；用量汇总和价格估算有单元测试 |
 | M8 桌面端 ✅ | v0.4.x–v0.5.3：Tauri v2 桌面端，standalone 与 remote 双模式，设备密钥登录，托盘、角标与系统通知；品牌改为 Trizano；推 `v*` 标签由 CI 构建 macOS、Windows、Linux 安装包 | CI 上跑 `cargo test`（本地代理、hub 存储、设备密钥）并出三平台安装包；Mac mini 上装 dmg 实测 |
 | M9 多智能体讨论室（P1） ✅ | 契约新增 `DiscussionConfig` / `DiscussionEntry` / `DiscussionProgress`（零新增 RPC）；确定性讨论引擎（`committee`/`oxford`/`review` 声明式预设、增量游标、`ResolveDiscussionMode` 只读安全边界、批准冒泡与自动作废、`/summarize` 立即总结）；`discuss.start\|post\|read\|stop` CLI/MCP 与技能说明；Web 与 Android 双端新建配置、群聊时间线、`@` 补全与安卓侧栏参与者集成 | 讨论引擎单元测试与节点集成测试、hub 端到端测试（`fakeclaude` + `fakecodex` + `fakeacp` 完整跑完圆桌会诊、批准冒泡与 CLI `--watch`）、Web `tsc` + `vitest`、Android 编译与单元测试、以及浏览器与安卓模拟器实机截图验证 |
-| M10 多入口与容灾（规划中） | hub 降为可丢弃的入口角色，节点同时连所有入口；入口签名的名册（只增的加入、移除声明，按集合合并）让各入口对设备、节点、入口的看法一致；会话票据跨入口通用；事件按节点游标续传。分 P0、P1a、P1b、P1c、P2 五期，计划见 [decentralization.md](decentralization.md)，规范见 [decentralization-spec.md](decentralization-spec.md) | 按期验收，见规范 S14；P1c 的总验收是双入口端到端测试：关掉一个入口后，对话、批准、跨节点委派都经另一个入口照常完成 |
+| M10 多入口与容灾（P0 ✅，P1a–P2 规划中） | hub 降为可丢弃的入口角色，节点同时连所有入口；入口签名的名册（只增的加入、移除声明，按集合合并）让各入口对设备、节点、入口的看法一致；会话票据跨入口通用；事件按节点游标续传。分 P0、P1a、P1b、P1c、P2 五期，计划见 [decentralization.md](decentralization.md)，规范见 [decentralization-spec.md](decentralization-spec.md) | P0 已落地：通道隔离、代理拦截、只升不降替换、反向连接错误分类、`--no-local-node`、`molchuan-node admin`、`molchuan backup/restore` 与 `deploy/` 单元，以及 hub `kill -9` 存活与审批不自动拒绝回归测试；后续按规范 S14 分期验收 |
 
 ## 13. 风险
 
@@ -551,3 +552,28 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 | t3code 商标与 trade dress | 换品牌名、logo、主色，只借鉴结构和交互 |
 | paseo 的 AGPL 窗口（2026-02-25 至 08-26） | 只参考 MIT 窗口或 Apache-2.0 之后的代码，详见 references.md |
 | agy 闭源，其 ACP 行为随版本变化 | 用 dialect 配置隔离差异，并在注册项里写明最低版本 |
+
+## 14. 容灾与网状
+
+单入口（hub）宕机时，各节点上的智能体会话与终端仍在运行，但主人会失去所有远控入口。多入口与容灾路线把 hub 降为可随时增减的可丢弃入口角色，分 P0、P1a、P1b、P1c、P2 五期推进；完整方案见 [decentralization.md](decentralization.md)，协议与实现细节见 [decentralization-spec.md](decentralization-spec.md)。
+
+### P0 落地结果（修补与基建）
+
+P0 不改持久化格式，在单入口形态下完成了安全边界收紧、运维基建与多入口前置改造：
+
+- **本地通道与沙箱隔离**：智能体编排 socket 迁至 `<root>/orch/s.sock`，守护进程启动时原子复制自身到 `<root>/orch/molchuan-node`（0700），`OrchHandler()` 只开放 `POST /internal/orch/{method}`，主 Handler 与反向连接均移除该路由；ACP 沙箱仅挂载 `<root>/orch/`，`unsafeSubcommands` 将 `molchuan-node` 的 `serve|attach|stop|join|admin` 排除出自动泛化。
+- **代理拦截与属主关闭权限**：hub 反向代理拒绝客户端调用 `SystemService/Shutdown` 与 `SystemService/OpenControlBridge`（403）；节点仅在属主 unix socket（`run/node.sock`）上接受 `Shutdown`，反向连接与 `orch/s.sock` 返回 `PermissionDenied`。
+- **反向连接与跨节点容错**：`/nodes-connect` 签名无效仅返回 `403`（不再附带 `X-Molchuan-Revoked`），节点退避重试而不永久停连；`serve` 只要发现 `<root>/hub.json` 就自动启动反向连接器（`--connect` 保留为已废弃的空操作参数），经 `attach` 重启后反向连接不会丢失；跨节点控制桥遇到未知目标节点时返回可重试的 `Unavailable`，使 watch 投递留在 6 小时重试窗口内。
+- **版本注入与只升不降**：`Makefile` 与桌面端 CI 通过 `-ldflags` 统一注入 `internal/version.Version`；发布版本（`MAJOR.MINOR.PATCH`）之间只升不降，避免不同版本的入口来回降级替换节点守护进程；开发构建继续按哈希替换。
+- **纯入口模式、应急 CLI 与加密备份**：`molchuan --no-local-node` 支持不挂本机节点的纯入口部署；`molchuan-node admin` 直连 `run/node.sock` 在所有入口不可用时查看会话、批准/取消待决请求与停服；`molchuan backup` / `restore` 通过 SQLite `VACUUM INTO` 和 `age` scrypt 加密在线备份与恢复入口身份密钥及数据库；`deploy/` 提供 macOS launchd、Linux systemd 用户级单元和 Tailscale Serve / Cloudflare Tunnel 配置说明。
+
+### 威胁模型
+
+1. **入口对浏览器完全可信**：恶意入口能让浏览器执行已登录用户的任何操作，因此入口只部署在自己信任的机器上。
+2. **入口之间互相信任**：多入口下任何入口都能签名册与票据；单个入口被攻破后需在其余入口上移除，若其已签入其他成员则需使用根密钥（首个入口的 `identity.pem`）开新纪元。
+3. **智能体等同于本机属主**：守护进程与智能体同以普通用户运行，无沙箱智能体仍可直接访问本机文件与 `run/node.sock`。`orch/` 隔离防的是**沙箱内**被提示注入的智能体越权关闭守护进程或改配置。
+4. **SSH 连接可被复用**：`sshx` 启用了 `ControlMaster=auto` / `ControlPersist=10m`，同用户进程可复用该控制连接。
+5. **每台已登录设备都是管理员**：可批准配对、移除设备、注册节点与修改模型价格。
+6. **会话凭证是持有者凭证**：被窃取的 token / 票据在过期前（30 天）有效，补救办法是移除该设备；注销只在当前入口生效。
+7. **名册最终一致**：分区中的入口可能稍晚获知移除事件，同步到位后立即切断相关连接。
+8. **连通性边界**：入口需通过公网、Tailscale 或 Cloudflare Tunnel 被节点和客户端访问。
