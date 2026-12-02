@@ -202,12 +202,13 @@ hub 自己的服务（`molchuan.hub.v1`）：
 
 - **WorkspaceService**：`ListWorkspaces`、`CreateWorkspace`（已有目录，可带显示名；路径已是工作区时原样返回，不改名）、`UpdateWorkspace`、`DeleteWorkspace`、`BrowseDirectory`（路径可写成 `~` 或 `~/…`；每个条目带绝对路径 `path`；Windows 上 `"/"` 列出各盘符，盘符根的上一级就是它）、`CreateDirectory`（在已有目录里新建一级子目录，名字照原样使用；重名返回 `ALREADY_EXISTS`；Windows 上拒绝以点或空格结尾的名字，因为系统会悄悄去掉它们）
 - **SessionService**：
-  - 基本：`ListSessions`、`CreateSession`、`GetSessionView`（可以只取最后几轮，并告知前面省略了几轮）、`SendMessage`（立即发送、排队或插话）、`Interrupt`、`AnswerPrompt`（批准、提问和计划卡片的回应）、`UpdateSession`（标题、模型、模式、选项、置顶、归档）、`DeleteSession`
+  - 基本：`ListSessions`、`CreateSession`（传入 `discussion` 配置即可创建 `agent = "discussion"` 的多智能体讨论室，§5.6）、`GetSessionView`（可以只取最后几轮，并告知前面省略了几轮）、`SendMessage`（立即发送、排队或插话；讨论室支持 `/summarize` 立即总结）、`Interrupt`、`AnswerPrompt`（批准、提问、计划卡片以及讨论室冒泡的代理批准回应）、`UpdateSession`（标题、模型、模式、选项、置顶、归档；讨论室拒绝修改模型/模式/计划/选项）、`DeleteSession`（删除讨论室时默认归档参与者子会话）
   - 排队消息：`UpdateQueuedMessage`、`DeleteQueuedMessage`
   - 后台任务：`ListTasks`、`StopTask`、`GetTaskOutput`
   - 历史：`ForkSession`、`RewindSession`、`DiscoverNativeSessions`、`ImportNativeSession`
   - 编排：`BuildHandoffContext`、`HandoffSession`、`ReadSessionSummary`、`WatchSession`、`UnwatchSession`、`ListWatches`、`DeliverWatchNotice`
   - 其他：`ListSkills`、`RegenerateSessionTitle`
+  - 显示模型（`item.proto`）：除消息、思考、工具、提示卡片、用量外，新增 `DiscussionEntry`（群聊发言、立场、置信度与投票状态）和 `DiscussionProgress`（本轮就地刷新的参与者进度卡），不新增 RPC
 - **AgentService**：`ListAgents`（节点上可用的智能体及其探测到的模型、模式和选项）。守护进程启动时把登录环境的 PATH 并入自己的 PATH（Unix 读交互式登录 shell 的 `$PATH`，Windows 读注册表里系统和用户的 `Path`）；`refresh` 重新探测时再并一次，守护进程启动后才装的 CLI 也能找到
 - **TerminalService**：`CreateTerminal`（shell、智能体原生界面或脚本）、`ListTerminals`、`UpdateTerminal`、`KillTerminal`、`AttachTerminal`（双向流；浏览器经 hub 走 WS）。终端是 node 守护进程里的 PTY，跑用户的登录 shell，保留最近 256KB 输出。新接入的客户端先收到这段输出作为快照；跟不上输出的客户端会被断开，重连后从快照重新开始。多个客户端可以同时接入，尺寸以最后一次 resize 为准。有 tmux 时终端在守护进程升级替换后仍在，没有时随之结束
 - **FileService**：`ListDirectory`、`ReadFile`、`SearchFiles`（模糊搜索）、`ReadExternalFile`（只读打开工作区外的智能体产物：符号链接解析后须落在工作区、会话 Worktree 或 `~/.claude`、`~/.codex`、`~/.gemini`、`~/.agents`、`/tmp` 内，拒绝 `~/.ssh`、`*.pem`、`*.key`、`.env*` 等凭据，限 1 MiB）
@@ -221,7 +222,7 @@ hub 自己的服务（`molchuan.hub.v1`）：
 - **技术栈**：沿用 `v0.0.22` 的 React 19、Vite、TanStack Router、Tailwind v4、shadcn 风格组件、zustand。包管理从 bun 换成 pnpm。
 - **信息架构**：
   - 侧栏：设备（在线状态、智能体数）→ 工作区 → 会话
-  - 主区：ChatView，包括时间线（进行中的一轮折叠成三级，外面显示总计）、工具调用分组、计划/提问卡片、Composer（选智能体、模型、模式，排队与插话，`/` 命令和技能，`@` 文件，附件）。待批准的工具调用只在 Composer 上方的审批卡里操作（多条时可逐条切换，Enter 允许一次、Esc 拒绝），时间线里对应位置只显示一行只读状态，点击跳到审批卡
+  - 主区：ChatView，包括时间线（进行中的一轮折叠成三级，外面显示总计）、工具调用分组、计划/提问卡片、讨论室群聊时间线（智能体品牌头像、角色、立场与置信度胶囊、点击跳到参与者子会话、就地刷新的轮次进度卡）、Composer（选智能体、模型、模式，排队与插话，`/` 命令和技能，`@` 文件或讨论室参与者，附件，讨论室"立即总结"）。新建会话页支持在单智能体与讨论室（选预设、配置参与者）之间切换。待批准的工具调用只在 Composer 上方的审批卡里操作（多条时可逐条切换，Enter 允许一次、Esc 拒绝），时间线里对应位置只显示一行只读状态，点击跳到审批卡
   - 右侧：标签化工作台，有后台任务、终端、更改、文件、侧栏对话（从主会话 fork 出的旁支会话）。默认一列，打开的窗格都是这一列的标签；需要并排时可以把标签拆到第二列（最多两列）。终端、文件、侧栏对话切到其他标签时保持挂载（终端连接不断），更改和后台任务切回时重新挂载。聊天区与工作台合计宽度不少于 900px 时并排停靠，否则浮在聊天上方；1024–1360px 的窗口打开工作台时临时收起左侧栏（不改保存的偏好），关闭后恢复。拖拽列宽和分屏比例期间直接改 DOM，松手才写入状态
   - Esc 由统一的浮层栈仲裁（`web/src/state/overlay.ts`），每次只关闭最上面一层；Base UI 的弹窗、菜单、浮层自己处理 Esc，排在所有层之上。运行中的回合在输入框里按 Esc 直接停止，焦点不在输入框时要 1.5 秒内按两次
   - 终端也有全屏终端页
@@ -257,7 +258,7 @@ hub 自己的服务（`molchuan.hub.v1`）：
   - 会话进入"等你回应"，就发一条高优先级通知。工具批准和计划类通知直接带"允许 / 拒绝"按钮，其中"允许"要求手机已解锁；提问类要打开 App 回答。
   - 一轮结束或出错，发"已完成 / 出错了"通知。
   - 在任何一端回应后，提醒都会自动撤掉。点通知直接打开对应会话。
-- 后来加的：流式 Markdown、工具调用分组、排队与插话、斜杠命令与技能、原生会话导入、用量页、图片查看、Git diff 与文件预览、品牌智能体图标、打包在 `assets/clawd/` 中的官方 Clawd 动画（整像素矩形块渲染），以及仿 Claude Desktop 的右侧栏（环境与 Git 分支、上下文分类明细与文件展开、待办、后台任务与子代理详情页；手机为覆盖抽屉，宽度 ≥ 840dp 为常驻分栏）。
+- 后来加的：流式 Markdown、工具调用分组、排队与插话、斜杠命令与技能、原生会话导入、用量页、图片查看、Git diff 与文件预览、品牌智能体图标、打包在 `assets/clawd/` 中的官方 Clawd 动画（整像素矩形块渲染）、仿 Claude Desktop 的右侧栏（环境与 Git 分支、上下文分类明细与文件展开、待办、后台任务与子代理详情页；手机为覆盖抽屉，宽度 ≥ 840dp 为常驻分栏），以及多智能体讨论室（新建页单智能体/讨论室切换与参与者配置、群聊发言与进度卡片、输入框 `@` 参与者补全与"立即总结"，参与者直连侧栏的子代理和任务区）。
 - 尚未做：终端、添加工作区。
 - 用户的华为机没有 GMS，所以不依赖 FCM 和 passkey，后台通知完全靠前台服务保持的事件流。
 
@@ -307,7 +308,7 @@ type Importer interface {
 }
 ```
 
-`Conn` 还可以选择实现几个能力接口，会话层用类型断言判断：`Tasks`（停止后台任务、读输出）、`Steerer`（轮次中插话，如 Codex `turn/steer`、Claude `priority="now"`）、`Forker`（如 Codex `thread/fork`）、`Rollbacker`（如 Codex `thread/revert`）。
+`Conn` 还可以选择实现几个能力接口，会话层用类型断言判断：`Tasks`（停止后台任务、读输出）、`Steerer`（轮次中插话，如 Codex `turn/steer`、Claude `priority="now"`、讨论室插话与 `/summarize`）、`WatchReceiver`（直接接收 `watchManager` 投递的监控事件，供讨论室驱动参与者轮次）、`Forker`（如 Codex `thread/fork`）、`Rollbacker`（如 Codex `thread/revert`）。
 
 ### 5.2 内置驱动
 
@@ -364,6 +365,18 @@ ACP 智能体（OpenCode、Antigravity 等）不读它们的私有存储（OpenC
 - **权限与隔离**：子会话的权限模式按父会话的"姿态"映射到目标智能体的模式（`node/session/policy.go`），节点设置里也可以给每个智能体指定委派时的默认模型和模式。多个子会话并行改同一仓库时，可以各开一个 git worktree（`<repo>.worktrees/<branch>`）。
 - **watch**：委派或跟进时带 `--watch`（先 `SendMessage` 拿到单调 `turn_seq`，再按 `armed_turn` 订阅），节点以按状态对账（level-triggered reconcile）的方式持续跟踪该轮直到结束（含自动排队的后续轮次），并支持 `thread unwatch` / `UnwatchSession` 主动退订。中途的批准/提问（`needs_input`，回调详情里直接带问题与选项 ID）和 15 分钟无进展（`stalled`，按会话进展时间判断，不再按墙钟硬超时）都只是中间通知，不消耗订阅，回答后无需重挂；仅在终态（`completed`/`failed`/`interrupted`）送达后删除订阅。watch 存在节点库里，超过 6 小时投递窗口或遇永久错误时标为 `undeliverable` 保留最近 50 条。
 - **交接（handoff）**：不调用 LLM，按确定的规则把会话已完成的轮次打包成不超过 16KB 的 `<handoff_context>`，在同一节点或另一节点上用另一个智能体开新会话（`OrchestrationService.HandoffSession`）。
+
+### 5.6 多智能体讨论室
+
+让多个智能体在同一工作区围绕同一议题进行多轮结构化讨论（独立盲答、交叉质询、主席综合），同时复用到会话层、事件流、watch 和客户端渲染，不引入新的 RPC：
+
+- **虚拟会话模型**：讨论室是一条 `agent = "discussion"` 的普通 `Session`（配置存在 `Session.discussion`）。它不进入驱动 `factories`、`ListAgents` 和 `Probe`，而是由 `node/session/discussion` 实现 `driver.Conn`、`driver.Steerer` 以及新增可选接口 `driver.WatchReceiver`（接收底层 `watchManager` 投递的参与者状态回调）。
+- **确定性主持人状态机**：由 Go 代码驱动（零额外协调 LLM），状态流转 `IDLE → PREPARING → DISPATCH → AWAITING → ROUND_EVAL → SYNTHESIZING → DONE / ABORTED`。每个参与者绑定一个真实子会话（`parent` 指向讨论室），统一走 `Send → Watch(armed_turn)` 调度（P1 仅支持同节点，通过 `discussion.Backend` 抽象隔离，留给 P2 接入跨节点 `controlBridge`）。每位参与者维护自己的增量游标 `last_seen_rev`，后续轮次只增量投喂新发言和用户插话，不重复灌入全文。
+- **声明式预设**：内置 `committee`（圆桌会诊）、`oxford`（正反辩论）、`review`（方案评审）三个声明式预设，控制盲答/可见范围、发言顺序、角色指令、收敛停止条件（如全员连续同意、全员 `PASS`、连续两轮零立场变化、轮次/费用/墙钟上限）。P1 全员默认只读（`ResolveDiscussionMode` 映射为各智能体最保守的只读/询问模式），`review` 的 worktree 改代码能力留到 P2。
+- **立场行与降级**：参与者发言末尾附 `<!-- discussion-meta -->` 块（`STANCE` / `CONFIDENCE` / `STATUS`）；`ParseMeta` 容忍全角冒号、代码块包裹、列表前缀及单独 `PASS`，解析失败或占位符时自动降级为 `CONTINUE`（永不误触发提前收敛）。
+- **批准冒泡与插话**：参与者触发批准或提问时，讨论室收到 `needs_input` 回调并在自身时间线发出一条代理 `Prompt`；用户在讨论室回答会转发回子会话，若用户直接在子会话回答，代理 `Prompt` 自动作废。讨论进行中支持随时插话（`SendMessage` + `SEND_MODE_STEER`，支持 `@参与者` 仅唤醒被提及成员）或发送 `/summarize` 立即跳转主席总结。
+- **边界约束**：讨论室跳过 `RewriteDelegationMentions`（包含投喂给参与者的 `<discussion_context>` 提示）；讨论室自身轮次不写 `usage_records`（避免与参与者子会话重复计费，仅实时聚合费用与 token 用于展示与预算上限）；`ExtractTurns` 识别 `DiscussionEntry` 以支持向编码智能体 handoff；明确拒绝 `ForkSession`、`RewindSession`、原生终端以及 `UpdateSession` 修改 `model`/`mode`/`plan`/`options`；删除讨论室时默认归档参与者子会话而不硬删。
+- **编排入口**：除 Web/Android 直接调 `CreateSession` 外，还经 `/internal/orch/discuss.{start,post,read,stop}`、CLI（`molchuan-node discuss start|post|read|stop`）与 MCP（`molchuan_discuss_{start,post,read,stop}`）开放给其他智能体调用（`start` 和 `post` 支持 `--watch`），并在托管技能 `molchuan-delegation` 中附带用法说明。
 
 ## 6. 多机管理（SSH 引导）
 
@@ -449,9 +462,9 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 ├─ proto/                       buf 模块：molchuan/hub/v1、molchuan/node/v1
 ├─ server/                      Go module：github.com/1molchuan/1molchuan-code/server
 │  ├─ cmd/molchuan/             hub 与管理子命令（-tags embedweb 时内嵌 Web）
-│  ├─ cmd/molchuan-node/        节点守护进程（serve / attach）与委派 CLI（nodes / delegate / thread / mcp）
+│  ├─ cmd/molchuan-node/        节点守护进程（serve / attach）与委派 CLI（nodes / delegate / thread / discuss / mcp）
 │  ├─ hub/                      hub.go · orch.go · usage.go · auth · nodes · sshx · store · webui · testdata（假 CLI）
-│  ├─ node/                     守护进程与各服务 · session · driver/{claude,codex,acp,rpc,proc,diff,elicitation} · terminal · files · git · store
+│  ├─ node/                     守护进程与各服务 · session（含 discussion 引擎）· driver/{claude,codex,acp,rpc,proc,diff,elicitation} · terminal · files · git · store
 │  ├─ internal/                 orch（委派消息）· eventlog · pricing · buildid · ids · sysproc · version
 │  └─ gen/                      buf 生成的 Go 代码
 ├─ web/                         fork 自 t3code v0.0.22 的 apps/web（保留历史），构建到 server/hub/webui/dist
@@ -497,6 +510,7 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 | M6 打磨 ✅（实时旁观未做） | v0.3.0：节点的文件、git、后台任务、设置与脚本，Web 的设置、侧边面板、终端、文件、Diff 与任务面板。v0.4.0：排队与插话、原生会话导入（observe 的只读部分）、tmux 持久化终端、git 写操作（暂存、提交、推送、切分支）、fork 与 rewind、技能、节点健康、文件与图片上传、旧构建回收；安卓同步跟进排队与插话、斜杠技能和原生会话导入。v0.4.x：自动标题、配色预设与自定义、Maple Mono 字体 | 各功能随 Go 单元测试与端到端测试、web vitest 一起提交 |
 | M7 多智能体编排与用量 ✅ | v0.4.0：委派 CLI 与内置 MCP server、跨节点控制桥、watch 回调、零 LLM 交接、worktree 隔离与清理；按轮次的用量与费用、hub 汇总、自定义价格、历史回填；Web 用量面板与安卓用量页 | `hub/orch_e2e_test.go`：经 hub 让假 claude 用注入的 CLI 委派一个带 watch 的子会话，并确认从外部经 hub 访问 `/nodes/{node}/internal/*` 被拒（403）；用量汇总和价格估算有单元测试 |
 | M8 桌面端 ✅ | v0.4.x–v0.5.3：Tauri v2 桌面端，standalone 与 remote 双模式，设备密钥登录，托盘、角标与系统通知；品牌改为 Trizano；推 `v*` 标签由 CI 构建 macOS、Windows、Linux 安装包 | CI 上跑 `cargo test`（本地代理、hub 存储、设备密钥）并出三平台安装包；Mac mini 上装 dmg 实测 |
+| M9 多智能体讨论室（P1） ✅ | 契约新增 `DiscussionConfig` / `DiscussionEntry` / `DiscussionProgress`（零新增 RPC）；确定性讨论引擎（`committee`/`oxford`/`review` 声明式预设、增量游标、`ResolveDiscussionMode` 只读安全边界、批准冒泡与自动作废、`/summarize` 立即总结）；`discuss.start\|post\|read\|stop` CLI/MCP 与技能说明；Web 与 Android 双端新建配置、群聊时间线、`@` 补全与安卓侧栏参与者集成 | 讨论引擎单元测试与节点集成测试、hub 端到端测试（`fakeclaude` + `fakecodex` + `fakeacp` 完整跑完圆桌会诊、批准冒泡与 CLI `--watch`）、Web `tsc` + `vitest`、Android 编译与单元测试、以及浏览器与安卓模拟器实机截图验证 |
 
 ## 13. 风险
 
