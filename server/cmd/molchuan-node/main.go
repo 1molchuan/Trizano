@@ -4,6 +4,7 @@
 //	molchuan-node join <hub-url>          enroll this machine with a hub
 //	molchuan-node attach                  bridge stdio to the daemon, starting it if needed
 //	molchuan-node stop                    have the daemon stop its agents and exit, if it runs
+//	molchuan-node admin <subcommand>      owner emergency CLI over node.sock
 package main
 
 import (
@@ -36,6 +37,12 @@ func main() {
 	}
 	if cmd == "mcp" {
 		if err := runMCPServer(ctx, os.Stdin, os.Stdout, callOrch); err != nil {
+			fail(err)
+		}
+		return
+	}
+	if cmd == "admin" {
+		if err := node.RunAdminCLI(ctx, args, os.Stdout); err != nil {
 			fail(err)
 		}
 		return
@@ -119,7 +126,7 @@ func reorderFlagsFirst(args []string, takesValue map[string]bool) []string {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: molchuan-node serve|join|attach|stop|nodes|delegate|thread|discuss|mcp ...")
+	fmt.Fprintln(os.Stderr, "usage: molchuan-node serve|join|attach|stop|admin|nodes|delegate|thread|discuss|mcp ...")
 	os.Exit(2)
 }
 
