@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -19,6 +20,9 @@ import (
 	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1/nodev1connect"
 	"github.com/1molchuan/1molchuan-code/server/hub/nodes"
 	"github.com/1molchuan/1molchuan-code/server/internal/orch"
+	"github.com/1molchuan/1molchuan-code/server/node/driver"
+	"github.com/1molchuan/1molchuan-code/server/node/session"
+	nodestore "github.com/1molchuan/1molchuan-code/server/node/store"
 )
 
 type fakeBridgeNode struct {
@@ -34,6 +38,7 @@ type fakeBridgeNode struct {
 	lastWatchReq  *nodev1.WatchSessionRequest
 	lastUnwatch   *nodev1.UnwatchSessionRequest
 	lastDelivered *nodev1.DeliverWatchNoticeRequest
+	deliverErr    error
 	watches       []*nodev1.SessionWatch
 }
 
@@ -120,8 +125,11 @@ func (f *fakeBridgeNode) ListWatches(_ context.Context, _ *nodev1.ListWatchesReq
 
 func (f *fakeBridgeNode) DeliverWatchNotice(_ context.Context, req *nodev1.DeliverWatchNoticeRequest) (*nodev1.DeliverWatchNoticeResponse, error) {
 	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.deliverErr != nil {
+		return nil, f.deliverErr
+	}
 	f.lastDelivered = req
-	f.mu.Unlock()
 	return &nodev1.DeliverWatchNoticeResponse{Busy: false}, nil
 }
 
@@ -296,4 +304,229 @@ func TestHandleBridgeCallCrossNodeWatchFlow(t *testing.T) {
 		t.Fatalf("lastUnwatch = %+v", fake.lastUnwatch)
 	}
 	fake.mu.Unlock()
+}
+
+func TestHandleBridgeCallUnknownNodeReturnsUnavailable(t *testing.T) {
+	reg := nodes.NewRegistry(func(*hubv1.Event) {}, nil)
+	h := &Hub{nodes: reg}
+
+	deliverPayload, _ := json.Marshal(orch.WatchDeliverRequest{
+		TargetNode:    "missing-node",
+		TargetSession: "sessions/parent-1",
+	})
+	if _, err := h.handleBridgeCall(t.Context(), "worker", orch.MethodWatchDeliver, deliverPayload); connect.CodeOf(err) != connect.CodeUnavailable {
+		t.Fatalf("watch.deliver to unknown node: err = %v (code %v), want Unavailable", err, connect.CodeOf(err))
+	}
+
+	listPayload, _ := json.Marshal(orch.ThreadListRequest{TargetNode: "missing-node"})
+	if _, err := h.handleBridgeCall(t.Context(), "worker", orch.MethodThreadList, listPayload); connect.CodeOf(err) != connect.CodeUnavailable {
+		t.Fatalf("thread.list to unknown node: err = %v (code %v), want Unavailable", err, connect.CodeOf(err))
+	}
+
+	// Unknown bridge method must still return NotFound.
+	if _, err := h.handleBridgeCall(t.Context(), "worker", "no.such.method", []byte("{}")); connect.CodeOf(err) != connect.CodeNotFound {
+		t.Fatalf("unknown bridge method: err = %v (code %v), want NotFound", err, connect.CodeOf(err))
+	}
+}
+
+type staticWorkspace string
+
+func (w staticWorkspace) Path(string) (string, error) { return string(w), nil }
+
+type bridgeTestDriver struct{}
+
+func (bridgeTestDriver) Agent(context.Context) *nodev1.Agent {
+	return &nodev1.Agent{Id: "fake", Title: "Fake", DefaultModel: "m1", DefaultMode: "default"}
+}
+func (bridgeTestDriver) Probe(context.Context) (*nodev1.Agent, error) {
+	return &nodev1.Agent{
+		Id: "fake", Title: "Fake", DefaultModel: "m1", DefaultMode: "default",
+		Models: []*nodev1.AgentModel{{Id: "m1", Title: "M1"}},
+		Modes:  []*nodev1.AgentMode{{Id: "default", Title: "Default"}},
+	}, nil
+}
+func (bridgeTestDriver) Interactive() []string { return nil }
+func (bridgeTestDriver) Start(context.Context, driver.Spec) (driver.Conn, error) {
+	return &bridgeTestConn{events: make(chan driver.Event, 16)}, nil
+}
+
+type bridgeTestConn struct {
+	events chan driver.Event
+	once   sync.Once
+}
+
+func (c *bridgeTestConn) Events() <-chan driver.Event { return c.events }
+func (c *bridgeTestConn) Err() error                  { return nil }
+func (c *bridgeTestConn) Send(driver.Input) error {
+	c.events <- driver.Upsert{Item: &nodev1.Item{
+		Id:   "msg-1",
+		Body: &nodev1.Item_Text{Text: &nodev1.AssistantText{Text: "done"}},
+	}}
+	c.events <- driver.TurnEnded{}
+	return nil
+}
+func (c *bridgeTestConn) Interrupt() error                            { return nil }
+func (c *bridgeTestConn) Answer(*nodev1.Item, string, string) error   { return nil }
+func (c *bridgeTestConn) Apply(driver.Settings) <-chan error          { ch := make(chan error, 1); ch <- nil; return ch }
+func (c *bridgeTestConn) Close() error                                { c.once.Do(func() { close(c.events) }); return nil }
+
+func TestWatchDeliveryRetriesAbsentTargetNode(t *testing.T) {
+	fake := &fakeBridgeNode{}
+	srv := connect.NewServer()
+	nodev1connect.RegisterSessionServiceHandler(srv, fake)
+	nodev1connect.RegisterWorkspaceServiceHandler(srv, fake)
+	nodev1connect.RegisterAgentServiceHandler(srv, fake)
+	nodev1connect.RegisterSystemServiceHandler(srv, fake)
+	nodev1connect.RegisterEventServiceHandler(srv, fake)
+	mux := http.NewServeMux()
+	connecthttp.Mount(mux, srv)
+
+	onlineCh := make(chan struct{}, 2)
+	reg := nodes.NewRegistry(func(ev *hubv1.Event) {
+		if n := ev.GetNode().GetNode(); n != nil && n.State == hubv1.NodeState_NODE_STATE_ONLINE {
+			select {
+			case onlineCh <- struct{}{}:
+			default:
+			}
+		}
+	}, nil)
+	t.Cleanup(reg.Close)
+	h := &Hub{nodes: reg}
+
+	st, err := nodestore.Open(filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+
+	mgr, err := session.NewManager(t.Context(), st, func(*nodev1.Event) {}, staticWorkspace(t.TempDir()), nil, map[string]driver.Driver{"fake": bridgeTestDriver{}}, []string{"fake"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(mgr.Close)
+	mgr.SetLocalNodeID("worker")
+	mgr.SetRemoteWatchDeliverer(func(ctx context.Context, targetNodeID, targetSession string, callbacks []*nodev1.WatchCallback) (bool, error) {
+		req := orch.WatchDeliverRequest{TargetNode: targetNodeID, TargetSession: targetSession}
+		for _, cb := range callbacks {
+			req.Callbacks = append(req.Callbacks, orch.WatchCallback{
+				NodeID:  cb.NodeId,
+				Session: cb.Session,
+				Title:   cb.Title,
+				Agent:   cb.Agent,
+				Outcome: int32(cb.Outcome),
+				Note:    cb.Note,
+				Detail:  cb.Detail,
+			})
+		}
+		payload, err := json.Marshal(req)
+		if err != nil {
+			return true, err
+		}
+		raw, err := h.handleBridgeCall(ctx, "worker", orch.MethodWatchDeliver, payload)
+		if err != nil {
+			return true, err
+		}
+		var res orch.WatchDeliverResponse
+		if err := json.Unmarshal(raw, &res); err != nil {
+			return true, err
+		}
+		return res.Busy, nil
+	})
+
+	// 1. Create a session and arm a cross-node watch while target node "peer" is absent from the registry.
+	child, err := mgr.Create(t.Context(), &nodev1.CreateSessionRequest{Workspace: "workspaces/w1", Agent: "fake"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs, err := mgr.Get(child.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cs.Send(t.Context(), "do work", nil); err != nil {
+		t.Fatal(err)
+	}
+	wres, err := mgr.Watch(t.Context(), &nodev1.WatchSessionRequest{
+		Session:       child.Name,
+		NotifyNodeId:  "peer",
+		NotifySession: "sessions/parent-1",
+		Note:          "temp-absent",
+		ArmedTurn:     1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wres.State != nodev1.WatchRegistrationState_WATCH_REGISTRATION_STATE_WATCHING {
+		t.Fatalf("watch state = %v, want WATCHING", wres.State)
+	}
+
+	// Wait for the first delivery attempt while "peer" is absent; watch must stay watching with UndeliveredSince set.
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		ws := mgr.ListWatches("sessions/parent-1")
+		if len(ws) == 1 && ws[0].UndeliveredSince != nil {
+			if ws[0].Status != "watching" {
+				t.Fatalf("watch marked %q while target node was temporarily absent", ws[0].Status)
+			}
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if ws := mgr.ListWatches("sessions/parent-1"); len(ws) != 1 || ws[0].Status != "watching" || ws[0].UndeliveredSince == nil {
+		t.Fatalf("expected retrying watch while peer absent, got %+v", ws)
+	}
+
+	// Register "peer" back into the registry; watch must retry and deliver.
+	peerCtx, peerCancel := context.WithCancel(t.Context())
+	defer peerCancel()
+	reg.Add(peerCtx, "peer", "Peer", pipeDialer{handler: mux})
+	select {
+	case <-onlineCh:
+	case <-time.After(5 * time.Second):
+		t.Fatal("peer did not come online")
+	}
+
+	deadline = time.Now().Add(6 * time.Second)
+	for time.Now().Before(deadline) {
+		fake.mu.Lock()
+		delivered := fake.lastDelivered
+		fake.mu.Unlock()
+		if delivered != nil {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	fake.mu.Lock()
+	if fake.lastDelivered == nil || fake.lastDelivered.Session != "sessions/parent-1" {
+		fake.mu.Unlock()
+		t.Fatalf("watch notice was not delivered after target node returned")
+	}
+	fake.mu.Unlock()
+
+	// 2. When the target session itself is gone (NotFound from DeliverWatchNotice), watch becomes undeliverable immediately.
+	fake.mu.Lock()
+	fake.deliverErr = connect.NewError(connect.CodeNotFound, "session deleted")
+	fake.mu.Unlock()
+
+	if err := cs.Send(t.Context(), "second turn", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.Watch(t.Context(), &nodev1.WatchSessionRequest{
+		Session:       child.Name,
+		NotifyNodeId:  "peer",
+		NotifySession: "sessions/deleted-parent",
+		Note:          "gone",
+		ArmedTurn:     2,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline = time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		ws := mgr.ListWatches("sessions/deleted-parent")
+		if len(ws) == 1 && ws[0].Status == "undeliverable" {
+			return
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	t.Fatalf("watch was not marked undeliverable for deleted session: %+v", mgr.ListWatches("sessions/deleted-parent"))
 }
