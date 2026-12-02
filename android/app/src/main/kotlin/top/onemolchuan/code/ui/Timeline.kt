@@ -712,6 +712,7 @@ private fun WatchCallbackCard(
         WatchOutcome.WATCH_OUTCOME_INTERRUPTED -> "已中断"
         WatchOutcome.WATCH_OUTCOME_NEEDS_INPUT -> "等待回答"
         WatchOutcome.WATCH_OUTCOME_TIMED_OUT -> "超时"
+        WatchOutcome.WATCH_OUTCOME_STALLED -> "长时间无进展"
         else -> "已更新"
     }
     Row(

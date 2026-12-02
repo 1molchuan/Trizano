@@ -318,6 +318,8 @@ function watchOutcomeBadge(outcome: WatchOutcome): { label: string; badgeClassNa
       return { label: "已中断", badgeClassName: "bg-muted text-muted-foreground" };
     case WatchOutcome.TIMED_OUT:
       return { label: "超时", badgeClassName: "bg-muted text-muted-foreground" };
+    case WatchOutcome.STALLED:
+      return { label: "长时间无进展", badgeClassName: "bg-amber-500/15 text-amber-700 dark:text-amber-300" };
     default:
       return { label: "已更新", badgeClassName: "bg-muted text-muted-foreground" };
   }

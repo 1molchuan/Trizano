@@ -206,7 +206,7 @@ hub 自己的服务（`molchuan.hub.v1`）：
   - 排队消息：`UpdateQueuedMessage`、`DeleteQueuedMessage`
   - 后台任务：`ListTasks`、`StopTask`、`GetTaskOutput`
   - 历史：`ForkSession`、`RewindSession`、`DiscoverNativeSessions`、`ImportNativeSession`
-  - 编排：`BuildHandoffContext`、`HandoffSession`、`ReadSessionSummary`、`WatchSession`、`ListWatches`、`DeliverWatchNotice`
+  - 编排：`BuildHandoffContext`、`HandoffSession`、`ReadSessionSummary`、`WatchSession`、`UnwatchSession`、`ListWatches`、`DeliverWatchNotice`
   - 其他：`ListSkills`、`RegenerateSessionTitle`
 - **AgentService**：`ListAgents`（节点上可用的智能体及其探测到的模型、模式和选项）。守护进程启动时把登录环境的 PATH 并入自己的 PATH（Unix 读交互式登录 shell 的 `$PATH`，Windows 读注册表里系统和用户的 `Path`）；`refresh` 重新探测时再并一次，守护进程启动后才装的 CLI 也能找到
 - **TerminalService**：`CreateTerminal`（shell、智能体原生界面或脚本）、`ListTerminals`、`UpdateTerminal`、`KillTerminal`、`AttachTerminal`（双向流；浏览器经 hub 走 WS）。终端是 node 守护进程里的 PTY，跑用户的登录 shell，保留最近 256KB 输出。新接入的客户端先收到这段输出作为快照；跟不上输出的客户端会被断开，重连后从快照重新开始。多个客户端可以同时接入，尺寸以最后一次 resize 为准。有 tmux 时终端在守护进程升级替换后仍在，没有时随之结束
@@ -362,7 +362,7 @@ ACP 智能体（OpenCode、Antigravity 等）不读它们的私有存储（OpenC
 - **入口**：智能体调用 `molchuan-node nodes|delegate|thread ...`，或经 `molchuan-node mcp`（stdio 上的 MCP server）调用同样的命令，可以查看机器与智能体、派生子会话、读取子会话的轮次和结果、跟进消息、回答子会话的批准和提问、等待、取消。这些请求发到节点 socket 上的 `POST /internal/orch/{method}`（`node/orch_http.go`），方法和消息定义在 `internal/orch`。hub 的反向代理拒绝外部访问 `/nodes/{node}/internal/*`（403），所以这个端点只能从节点本机的 socket 调用。
 - **跨节点**：节点连上 hub 后，hub 打开一条 `SystemService.OpenControlBridge` 双向流。目标是其他节点的调用经这条流交给 hub，再由 hub 调用目标节点。跨节点最多一跳（`MaxCrossNodeHops`），防止委派成环。
 - **权限与隔离**：子会话的权限模式按父会话的"姿态"映射到目标智能体的模式（`node/session/policy.go`），节点设置里也可以给每个智能体指定委派时的默认模型和模式。多个子会话并行改同一仓库时，可以各开一个 git worktree（`<repo>.worktrees/<branch>`）。
-- **watch**：委派时带 `--watch`，子会话结束或需要输入时，节点把结果合并成一条消息，等父会话空闲时作为新的一轮送回。watch 存在节点库里，送不出去的会保留下来。
+- **watch**：委派或跟进时带 `--watch`（先 `SendMessage` 拿到单调 `turn_seq`，再按 `armed_turn` 订阅），节点以按状态对账（level-triggered reconcile）的方式持续跟踪该轮直到结束（含自动排队的后续轮次），并支持 `thread unwatch` / `UnwatchSession` 主动退订。中途的批准/提问（`needs_input`，回调详情里直接带问题与选项 ID）和 15 分钟无进展（`stalled`，按会话进展时间判断，不再按墙钟硬超时）都只是中间通知，不消耗订阅，回答后无需重挂；仅在终态（`completed`/`failed`/`interrupted`）送达后删除订阅。watch 存在节点库里，超过 6 小时投递窗口或遇永久错误时标为 `undeliverable` 保留最近 50 条。
 - **交接（handoff）**：不调用 LLM，按确定的规则把会话已完成的轮次打包成不超过 16KB 的 `<handoff_context>`，在同一节点或另一节点上用另一个智能体开新会话（`OrchestrationService.HandoffSession`）。
 
 ## 6. 多机管理（SSH 引导）

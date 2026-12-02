@@ -26,7 +26,7 @@ You are running inside 1molchuan-code. The environment already provides:
    "$MOLCHUAN_CLI" nodes
    ` + "```" + `
 
-2. **Delegate a task as a real child session** (pass ` + "`--watch`" + ` so you are resumed automatically when child sessions finish)
+2. **Delegate a task as a real child session** (pass ` + "`--watch`" + ` to subscribe until the delegated turn finishes — intermediate ` + "`needs_input`" + ` and ` + "`stalled`" + ` notices do not consume the watch)
    ` + "```bash" + `
    "$MOLCHUAN_CLI" delegate start \
      --agent claude \
@@ -46,22 +46,24 @@ You are running inside 1molchuan-code. The environment already provides:
    "$MOLCHUAN_CLI" thread read <ref> --messages --from 1 --to 5
    ` + "```" + `
 
-4. **Follow up, answer a child's approval/question, wait, or cancel**
+4. **Follow up, answer a child's approval/question, wait, cancel, or manage watches**
    ` + "```bash" + `
    "$MOLCHUAN_CLI" thread send <ref> --watch [--interrupt] [--note "..."] --text "Please also add a regression test."
    "$MOLCHUAN_CLI" thread answer <ref> --item <item-id> [--option <option-id>] [--text "..."] [--answers-json '[["Option A"]]']
    "$MOLCHUAN_CLI" thread wait <ref> [--timeout 300s]
    "$MOLCHUAN_CLI" thread cancel <ref>
    "$MOLCHUAN_CLI" thread watch <ref> [--note "..."]
+   "$MOLCHUAN_CLI" thread unwatch <ref>
    "$MOLCHUAN_CLI" thread watches
    ` + "```" + `
 
    (For MCP-native tools, ` + "`\"$MOLCHUAN_CLI\" mcp`" + ` also exposes the same orchestration commands over stdio JSON-RPC.)
 
 ## Recommended Workflow
-- For parallel tasks, launch all child sessions with ` + "`--watch`" + ` and finish your turn concisely; 1molchuan will coalesce completed child reports into one follow-up turn once they finish.
+- For parallel tasks, launch all child sessions with ` + "`--watch`" + ` and finish your turn concisely; 1molchuan keeps each watch alive until that delegated turn (and any queued follow-ups) finishes, and coalesces callbacks into one follow-up turn once you are idle.
 - Use ` + "`--worktree <branch>`" + ` only when multiple agents will edit files concurrently in the same Git repository; read-only reviews should share the current workspace directly.
-- If a child reports ` + "`needs_input`" + `, call ` + "`thread read <ref>`" + ` to inspect ` + "`pendingQuestions`" + ` (which includes pending approvals, plans, and questions with their option IDs), then either answer via ` + "`thread answer`" + ` (omitting ` + "`--option`" + ` selects the primary allow/submit option automatically) or ask the user.
+- If a child reports ` + "`needs_input`" + `, the callback already lists the pending prompt title, ` + "`item`" + ` id, and option IDs so you can answer directly via ` + "`thread answer`" + ` (omitting ` + "`--option`" + ` selects the primary allow/submit option automatically) or ask the user. **The watch remains active after answering — do not re-run ` + "`thread watch`" + `.**
+- If a child reports ` + "`stalled`" + ` (no progress for 15 minutes), inspect it with ` + "`thread read <ref>`" + `, nudge it with ` + "`thread send`" + `, or stop it with ` + "`thread cancel`" + `; the watch still stays active until the turn ends or you call ` + "`thread unwatch <ref>`" + `.
 `
 
 const managedSkillMarker = ".molchuan-sha256"

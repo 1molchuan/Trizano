@@ -417,6 +417,34 @@ describe("Timeline", () => {
       expect(html).not.toContain("等待回答");
       expect(html).not.toContain("bg-amber-500/15");
     });
+
+    it("renders STALLED watch callbacks with the stalled warning badge and preserves note without leaking detail", () => {
+      const items = [
+        item("t1", {
+          case: "user",
+          value: {
+            text: "[molchuan watch] stalled",
+            watchCallbacks: [
+              {
+                nodeId: "",
+                session: "sessions/c4",
+                title: "长时间编译",
+                agent: "claude",
+                outcome: WatchOutcome.STALLED,
+                note: "release-check",
+                detail: "15 分钟没有新进展",
+              },
+            ],
+          },
+        }),
+      ];
+
+      const html = render(SessionState.IDLE, items);
+      expect(html).toContain("长时间无进展");
+      expect(html).toContain("bg-amber-500/15");
+      expect(html).toContain("release-check");
+      expect(html).not.toContain("15 分钟没有新进展");
+    });
   });
 
   describe("following the end", () => {
