@@ -171,7 +171,7 @@ Mac mini 上的 hub 仍由 launchd 托管，不依赖桌面端。细节见 §4.6
 
 | 模块 | 职责 |
 |---|---|
-| `node`（`daemon.go`、`node.go`、`join.go`、`connect.go`、`svc_*.go`） | `serve`（守护进程，监听 unix socket；加 `--connect` 时按 `hub.json` 维护出站反向 WebSocket）、`join`（交互式注册到 hub）、`attach`（stdio 桥）和 `stop`（让守护进程停掉智能体后退出）；各 Connect 服务的实现；控制桥（`bridge.go`）和委派端点 `/internal/orch/*`（`orch_http.go`）；节点设置与健康采样（CPU、内存、磁盘、负载） |
+| `node`（`daemon.go`、`node.go`、`join.go`、`connect.go`、`health*.go`、`svc_*.go`） | `serve`（守护进程，监听 unix socket；加 `--connect` 时按 `hub.json` 维护出站反向 WebSocket）、`join`（交互式注册到 hub）、`attach`（stdio 桥）和 `stop`（让守护进程停掉智能体后退出）；各 Connect 服务的实现；控制桥（`bridge.go`）和委派端点 `/internal/orch/*`（`orch_http.go`）；节点设置与单 owner 主机探针采样器（`healthSampler`：按需运行，2 秒采样、150 点/5 分钟环形缓冲、最后一个订阅者离开后宽限 30 秒停采，Linux/darwin/Windows 全无 CGO 手写采集，仅 `detail=true` 订阅时采集磁盘/网卡/Top 进程明细） |
 | `node/session` | 每个会话一个 actor goroutine，是该会话状态的唯一所有者；维护显示模型（items 和 rev），持久化 native handle。时间线只在用到时留在内存里：节点启动时只读会话行，有请求要用时间线才从库里载入；没有智能体进程的会话闲置 5 分钟后把它放掉（列出会话、置顶、归档、改名不会载入）。会话管理器负责智能体探测（结果按 CLI 版本缓存）、排队与插话、fork 与 rewind、交接、watch、原生会话导入（Claude Code、Codex 读 transcript，ACP 智能体经 `driver.Importer`，§5.3）、标题生成和用量回填（§5.4） |
 | `node/driver/*` | 智能体驱动，见 §5 |
 | `node/terminal` | PTY（`creack/pty`）上的登录 shell 和智能体原生界面；有 tmux 时持久化（将来可加 zellij、herdr，接口参考 Moshi 的 mux drivers） |
@@ -214,7 +214,7 @@ hub 自己的服务（`molchuan.hub.v1`）：
 - **TerminalService**：`CreateTerminal`（shell、智能体原生界面或脚本）、`ListTerminals`、`UpdateTerminal`、`KillTerminal`、`AttachTerminal`（双向流；浏览器经 hub 走 WS）。终端是 node 守护进程里的 PTY，跑用户的登录 shell，保留最近 256KB 输出。新接入的客户端先收到这段输出作为快照；跟不上输出的客户端会被断开，重连后从快照重新开始。多个客户端可以同时接入，尺寸以最后一次 resize 为准。有 tmux 时终端在守护进程升级替换后仍在，没有时随之结束
 - **FileService**：`ListDirectory`、`ReadFile`、`SearchFiles`（模糊搜索）、`ReadExternalFile`（只读打开工作区外的智能体产物：符号链接解析后须落在工作区、会话 Worktree 或 `~/.claude`、`~/.codex`、`~/.gemini`、`~/.agents`、`/tmp` 内，拒绝 `~/.ssh`、`*.pem`、`*.key`、`.env*` 等凭据，限 1 MiB）
 - **GitService**：`GetGitStatus`、`GetGitDiff`、`ListCommits`、`ListBranches`、`SwitchBranch`、`StageFiles`、`UnstageFiles`、`DiscardFiles`、`CommitChanges`、`PushBranch`
-- **SystemService**：`GetInfo`、`Shutdown`（构建替换用）、`GetSettings`、`UpdateSettings`、`GetHealth`、`OpenControlBridge`（hub 与节点之间的双向控制流，§5.5）
+- **SystemService**：`GetInfo`（含静态主机信息 `kernel`、`os_name`、`cpu_model`、`cpu_cores` 与最新健康快照）、`Shutdown`（构建替换用）、`GetSettings`、`UpdateSettings`、`GetHealth`、`WatchHealth`（server-stream，首帧回放 5 分钟环形缓冲历史，之后每 2 秒推送；`detail=true` 时附带网卡速率、各挂载点磁盘、Top CPU/内存聚合进程）、`OpenControlBridge`（hub 与节点之间的双向控制流，§5.5）
 - **UsageService**：`QueryUsage`（按轮次记录的 token 和费用）
 - **EventService**：`Watch(since)` server-stream，事件见 D4
 
@@ -222,12 +222,13 @@ hub 自己的服务（`molchuan.hub.v1`）：
 
 - **技术栈**：沿用 `v0.0.22` 的 React 19、Vite、TanStack Router、Tailwind v4、shadcn 风格组件、zustand。包管理从 bun 换成 pnpm。
 - **信息架构**：
-  - 侧栏：设备（在线状态、智能体数）→ 工作区 → 会话
+  - 侧栏：主导航（新会话、用量统计、机器节点 `/machines`）与 设备（在线状态、轻量 30 秒健康摘要）→ 工作区 → 会话；原生会话导入保留在新会话页顶栏，机器增删编辑仅保留在「设置 → 机器」
+  - 机器总览页（`/machines`）：只读拓扑树（此设备 → Hub → 机器 → 远端 Windows 下的 WSL 第三层，标明本机 / SSH / WSL / `← 主动接入`，窄屏自动退化为带连线的缩进列表）与对标 Moshi 的实时探针详情（手写 SVG 折线/面积图、每核 CPU、内存与交换明细、网卡下行青/上行紫曲线、挂载点可用空间、Top 进程；经 `WatchHealth` 流式订阅，离页即断开，旧节点 `Unimplemented` 错误直接展示）
   - 主区：ChatView，包括时间线（进行中的一轮折叠成三级，外面显示总计）、工具调用分组、计划/提问卡片、讨论室群聊时间线（智能体品牌头像、角色、立场与置信度胶囊、点击跳到参与者子会话、就地刷新的轮次进度卡）、Composer（选智能体、模型、模式，排队与插话，`/` 命令和技能，`@` 文件或讨论室参与者，附件，讨论室"立即总结"）。新建会话页支持在单智能体与讨论室（选预设、配置参与者）之间切换。待批准的工具调用只在 Composer 上方的审批卡里操作（多条时可逐条切换，Enter 允许一次、Esc 拒绝），时间线里对应位置只显示一行只读状态，点击跳到审批卡
-  - 右侧：标签化工作台，有后台任务、终端、更改、文件、侧栏对话（从主会话 fork 出的旁支会话）。默认一列，打开的窗格都是这一列的标签；需要并排时可以把标签拆到第二列（最多两列）。终端、文件、侧栏对话切到其他标签时保持挂载（终端连接不断），更改和后台任务切回时重新挂载。聊天区与工作台合计宽度不少于 900px 时并排停靠，否则浮在聊天上方；1024–1360px 的窗口打开工作台时临时收起左侧栏（不改保存的偏好），关闭后恢复。拖拽列宽和分屏比例期间直接改 DOM，松手才写入状态
+  - 右侧：仿 Codex App 渐进式披露的标签化工作台（无常驻右缘图标轨，收起态 0px 边缘占位）。会话顶栏右上角放面板开关与事件驱动的 `+N −M` 改动胶囊；展开后开关移至最右列顶栏右上角，标签栏带 `+` 新标签按钮与布局菜单，空布局或点 `+` 时显示瞬态「新标签页」启动页（工作区文件模糊搜索、快速打开卡片、最近文件与工作区脚本）。默认一列，打开的窗格（后台任务、终端、更改、文件、侧栏对话）都是这一列的标签；需要并排时可以把标签拆到第二列（最多两列）。终端、文件、侧栏对话切到其他标签或启动页时保持挂载（终端连接不断），更改和后台任务切回时重新挂载。聊天区与工作台合计宽度不少于 900px 时并排停靠，否则浮在聊天上方；1024–1360px 的窗口打开工作台时临时收起左侧栏（不改保存的偏好），关闭后恢复。拖拽列宽和分屏比例期间直接改 DOM，松手才写入状态
   - Esc 由统一的浮层栈仲裁（`web/src/state/overlay.ts`），每次只关闭最上面一层；Base UI 的弹窗、菜单、浮层自己处理 Esc，排在所有层之上。运行中的回合在输入框里按 Esc 直接停止，焦点不在输入框时要 1.5 秒内按两次
   - 终端也有全屏终端页
-  - 用量页：按节点、智能体、模型和日期汇总 token 和费用
+  - 用量页：按节点、智能体、模型和日期汇总 token 和费用（不再混放主机健康遥测）
   - 命令面板和可自定义的快捷键
   - 设置：常规、外观、对话、新会话、智能体、机器、工作区、终端、Diff、编辑器、快捷键、设备、归档、关于
 - **视觉**：沿用 t3code 的 `index.css` token 结构、布局变量（topbar 高度、`--chat-content-max-width`）和组件密度。t3code 的 `TRADEMARK.md`（2026-11-23）主张名称、logo 和 visual trade dress，所以要换品牌名、logo、主色，字体也自选，不照抄 T3 标识（现状见 D9）。
@@ -259,7 +260,7 @@ hub 自己的服务（`molchuan.hub.v1`）：
   - 会话进入"等你回应"，就发一条高优先级通知。工具批准和计划类通知直接带"允许 / 拒绝"按钮，其中"允许"要求手机已解锁；提问类要打开 App 回答。
   - 一轮结束或出错，发"已完成 / 出错了"通知。
   - 在任何一端回应后，提醒都会自动撤掉。点通知直接打开对应会话。
-- 后来加的：流式 Markdown、工具调用分组、排队与插话、斜杠命令与技能、原生会话导入、用量页、图片查看、Git diff 与文件预览、品牌智能体图标、打包在 `assets/clawd/` 中的官方 Clawd 动画（整像素矩形块渲染）、仿 Claude Desktop 的右侧栏（环境与 Git 分支、上下文分类明细与文件展开、待办、后台任务与子代理详情页；手机为覆盖抽屉，宽度 ≥ 840dp 为常驻分栏），以及多智能体讨论室（新建页单智能体/讨论室切换与参与者配置、群聊发言与进度卡片、输入框 `@` 参与者补全与"立即总结"，参与者直连侧栏的子代理和任务区）。
+- 后来加的：流式 Markdown、工具调用分组、排队与插话、斜杠命令与技能、原生会话导入、用量页（顶栏「用量 | 服务器」分段切换，首页「N/M 台机器在线」与机器头可直达服务器总览；多机横向胶囊联动 `HorizontalPager`，按当前页与 `STARTED` 生命周期流式订阅 `WatchHealth(detail=true)`，Compose Canvas 绘制对标 Moshi 的折线/面积图）、图片查看、Git diff 与文件预览、品牌智能体图标、打包在 `assets/clawd/` 中的官方 Clawd 动画（整像素矩形块渲染）、仿 Claude Desktop 的右侧栏（环境与 Git 分支、上下文分类明细与文件展开、待办、后台任务与子代理详情页；手机为覆盖抽屉，宽度 ≥ 840dp 为常驻分栏），以及多智能体讨论室（新建页单智能体/讨论室切换与参与者配置、群聊发言与进度卡片、输入框 `@` 参与者补全与"立即总结"，参与者直连侧栏的子代理和任务区）。
 - 尚未做：终端、添加工作区。
 - 用户的华为机没有 GMS，所以不依赖 FCM 和 passkey，后台通知完全靠前台服务保持的事件流。
 
