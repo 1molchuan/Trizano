@@ -248,7 +248,10 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
     LaunchedEffect(live, nodeId, sessionName, node != null) {
         if (live && node != null) attempt("无法打开会话") { store.loadTimeline(nodeId, sessionName) }
     }
-    DisposableEffect(nodeId, sessionName) { onDispose { store.closeTimeline(nodeId, sessionName) } }
+    DisposableEffect(nodeId, sessionName) {
+        store.showTimeline(nodeId, sessionName)
+        onDispose { store.closeTimeline(nodeId, sessionName) }
+    }
 
     if (node == null || session == null) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
