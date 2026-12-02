@@ -1,6 +1,12 @@
 package nodes
 
-import "testing"
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
 
 func TestNodeSshHost(t *testing.T) {
 	if got := (&Node{id: "vps", dialer: &RemoteDialer{Host: "vps-hk"}}).proto(); got.SshHost != "vps-hk" || got.WslDistro != "" || got.Transport != "ssh vps-hk" {
@@ -14,5 +20,53 @@ func TestNodeSshHost(t *testing.T) {
 	}
 	if got := (&Node{id: "local", dialer: LocalDialer{}}).proto(); got.SshHost != "" {
 		t.Errorf("local node: ssh_host %q, want empty", got.SshHost)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestProxyStripsAuthAndHardensResponses(t *testing.T) {
+	var seenAuth, seenCookie string
+	n := &Node{id: "rev", title: "Rev"}
+	proxy := newProxy(n)
+	proxy.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		seenAuth = req.Header.Get("Authorization")
+		seenCookie = req.Header.Get("Cookie")
+		h := make(http.Header)
+		h.Set("Content-Type", "text/html")
+		h.Add("Set-Cookie", "molchuan_session=evil; Path=/")
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     h,
+			Body:       io.NopCloser(strings.NewReader("<html><script>alert(1)</script></html>")),
+			Request:    req,
+		}, nil
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "http://hub/nodes/rev/raw?workspace=w&path=evil.html", nil)
+	req.Header.Set("Authorization", "Bearer super-secret-device-token")
+	req.Header.Set("Cookie", "molchuan_session=super-secret-cookie")
+	rec := httptest.NewRecorder()
+	proxy.ServeHTTP(rec, req)
+
+	if seenAuth != "" {
+		t.Errorf("node received Authorization header: %q", seenAuth)
+	}
+	if seenCookie != "" {
+		t.Errorf("node received Cookie header: %q", seenCookie)
+	}
+	if got := rec.Header().Values("Set-Cookie"); len(got) != 0 {
+		t.Errorf("proxied response leaked Set-Cookie: %v", got)
+	}
+	if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Errorf("X-Content-Type-Options = %q, want nosniff", got)
+	}
+	if got := rec.Header().Get("Content-Security-Policy"); !strings.Contains(got, "sandbox") {
+		t.Errorf("Content-Security-Policy = %q, want sandbox directive", got)
+	}
+	if got := rec.Header().Get("Cross-Origin-Resource-Policy"); got != "same-origin" {
+		t.Errorf("Cross-Origin-Resource-Policy = %q, want same-origin", got)
 	}
 }

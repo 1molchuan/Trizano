@@ -26,6 +26,9 @@ type ReverseDialer struct {
 
 // NewReverseDialer constructs a ReverseDialer ready to accept connections.
 func NewReverseDialer(expectedBuild func(goos, goarch string) string) *ReverseDialer {
+	if expectedBuild == nil {
+		expectedBuild = func(string, string) string { return "" }
+	}
 	return &ReverseDialer{
 		ExpectedBuild: expectedBuild,
 		notify:        make(chan struct{}, 1),

@@ -89,7 +89,6 @@ func (r *Registry) AddWithMeta(ctx context.Context, id, title string, d Dialer, 
 	n := &Node{
 		id:             id,
 		title:          title,
-		kind:           dialerKind(d),
 		keyFingerprint: meta.KeyFingerprint,
 		dialer:         d,
 		publish:        r.publish,
@@ -99,6 +98,9 @@ func (r *Registry) AddWithMeta(ctx context.Context, id, title string, d Dialer, 
 		done:           make(chan struct{}),
 		state:          initialState,
 		lastSeen:       meta.LastSeen,
+	}
+	if n.onSeen == nil {
+		n.onSeen = func(time.Time) {}
 	}
 	n.proxy = newProxy(n)
 	r.mu.Lock()
@@ -220,6 +222,20 @@ func newProxy(n *Node) *httputil.ReverseProxy {
 			pr.Out.URL.Path = strings.TrimPrefix(pr.In.URL.Path, prefix)
 			pr.Out.URL.RawPath = ""
 			pr.Out.Host = "node"
+			// Never forward hub device credentials to a node: a compromised
+			// node must not learn the owner's Bearer token or session cookie.
+			pr.Out.Header.Del("Authorization")
+			pr.Out.Header.Del("Cookie")
+		},
+		ModifyResponse: func(res *http.Response) error {
+			// Enforce response isolation at the hub trust boundary so a
+			// compromised node cannot set cookies or run scripts under the
+			// hub's origin.
+			res.Header.Del("Set-Cookie")
+			res.Header.Set("X-Content-Type-Options", "nosniff")
+			res.Header.Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'")
+			res.Header.Set("Cross-Origin-Resource-Policy", "same-origin")
+			return nil
 		},
 		Transport:     n,
 		FlushInterval: -1,

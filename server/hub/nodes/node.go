@@ -52,7 +52,6 @@ var (
 type Node struct {
 	id             string
 	title          string
-	kind           hubv1.NodeKind
 	keyFingerprint string
 	dialer         Dialer
 	publish        func(*hubv1.Event)
@@ -90,10 +89,6 @@ func (n *Node) Name() string { return "nodes/" + n.id }
 func (n *Node) proto() *hubv1.Node {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	kind := n.kind
-	if kind == hubv1.NodeKind_NODE_KIND_UNSPECIFIED {
-		kind = dialerKind(n.dialer)
-	}
 	node := &hubv1.Node{
 		Name:           n.Name(),
 		Title:          n.title,
@@ -102,7 +97,7 @@ func (n *Node) proto() *hubv1.Node {
 		Phase:          n.phase,
 		Error:          n.err,
 		Info:           proto.Clone(n.info).(*nodev1.NodeInfo),
-		Kind:           kind,
+		Kind:           dialerKind(n.dialer),
 		KeyFingerprint: n.keyFingerprint,
 	}
 	if !n.lastSeen.IsZero() {
@@ -156,7 +151,7 @@ func (n *Node) run(ctx context.Context) {
 					n.lastSeen = seen
 				}
 				n.mu.Unlock()
-				if !seen.IsZero() && n.onSeen != nil {
+				if !seen.IsZero() {
 					n.onSeen(seen)
 				}
 				continue
@@ -172,7 +167,7 @@ func (n *Node) run(ctx context.Context) {
 					n.lastSeen = seen
 				}
 			})
-			if !seen.IsZero() && n.onSeen != nil {
+			if !seen.IsZero() {
 				n.onSeen(seen)
 			}
 			continue
@@ -190,7 +185,7 @@ func (n *Node) run(ctx context.Context) {
 				n.lastSeen = seen
 			}
 		})
-		if !seen.IsZero() && n.onSeen != nil {
+		if !seen.IsZero() {
 			n.onSeen(seen)
 		}
 		if time.Since(start) > stableAfter {
@@ -235,11 +230,9 @@ func (n *Node) connect(ctx context.Context) error {
 	}
 	onlinePhase := ""
 	if isReverse {
-		if rev.ExpectedBuild != nil && res.Info.Build != "" {
-			if want := rev.ExpectedBuild(res.Info.Os, res.Info.Arch); want != "" && res.Info.Build != want {
-				slog.Info("reverse node runs another build; update needed", "node", n.id, "running", res.Info.Build, "hub", want)
-				onlinePhase = fmt.Sprintf("需要更新（节点构建 %s，hub 为 %s）", res.Info.Build, want)
-			}
+		if want := rev.ExpectedBuild(res.Info.Os, res.Info.Arch); want != "" && res.Info.Build != "" && res.Info.Build != want {
+			slog.Info("reverse node runs another build; update needed", "node", n.id, "running", res.Info.Build, "hub", want)
+			onlinePhase = fmt.Sprintf("需要更新（节点构建 %s，hub 为 %s）", res.Info.Build, want)
 		}
 	} else if res.Info.Build != link.Build {
 		replaced, err := n.replace(ctx, client, res.Info.Build, link.Build)
@@ -273,9 +266,7 @@ func (n *Node) connect(ctx context.Context) error {
 	n.update(func() {
 		n.state, n.phase, n.err, n.info, n.cc, n.lastSeen = hubv1.NodeState_NODE_STATE_ONLINE, onlinePhase, "", res.Info, cc, now
 	})
-	if n.onSeen != nil {
-		n.onSeen(now)
-	}
+	n.onSeen(now)
 	for {
 		msg, err := stream.Receive()
 		if err != nil {
@@ -409,11 +400,13 @@ func (n *Node) RoundTrip(req *http.Request) (*http.Response, error) {
 	return cc.RoundTrip(req)
 }
 
-// stop ends the supervision and the connection.
+// stop ends the supervision and the connection. Cancel ctx before closing the
+// reverse dialer so run observes cancellation immediately and does not emit a
+// spurious OFFLINE transition while shutting down.
 func (n *Node) stop() {
+	n.cancel()
 	if rev, ok := n.dialer.(*ReverseDialer); ok {
 		rev.Close()
 	}
-	n.cancel()
 	<-n.done
 }
