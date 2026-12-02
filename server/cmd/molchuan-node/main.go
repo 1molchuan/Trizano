@@ -1,8 +1,9 @@
 // Command molchuan-node is the per-machine daemon of 1molchuan-code.
 //
-//	molchuan-node serve   run the daemon in the foreground
-//	molchuan-node attach  bridge stdio to the daemon, starting it if needed
-//	molchuan-node stop    have the daemon stop its agents and exit, if it runs
+//	molchuan-node serve [--connect]       run the daemon in the foreground
+//	molchuan-node join <hub-url>          enroll this machine with a hub
+//	molchuan-node attach                  bridge stdio to the daemon, starting it if needed
+//	molchuan-node stop                    have the daemon stop its agents and exit, if it runs
 package main
 
 import (
@@ -13,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	"github.com/1molchuan/1molchuan-code/server/node"
@@ -41,6 +43,17 @@ func main() {
 
 	flags := flag.NewFlagSet(cmd, flag.ExitOnError)
 	root := flags.String("root", "", "state directory (default ~/.1molchuan/node)")
+	var connectHub *bool
+	var joinTitle *string
+	var allowInsecureHTTP *bool
+	switch cmd {
+	case "serve":
+		connectHub = flags.Bool("connect", false, "connect outbound to the hub configured in hub.json")
+	case "join":
+		joinTitle = flags.String("title", "", "display name for this node on the hub (default hostname)")
+		allowInsecureHTTP = flags.Bool("allow-insecure-http", false, "allow plain http:// URLs outside loopback")
+		args = reorderFlagsFirst(args, map[string]bool{"root": true, "title": true})
+	}
 	flags.Parse(args)
 
 	layout, err := node.DefaultLayout()
@@ -57,7 +70,17 @@ func main() {
 
 	switch cmd {
 	case "serve":
-		err = node.Serve(ctx, layout)
+		err = node.ServeWithOptions(ctx, layout, node.ServeOptions{Connect: *connectHub})
+	case "join":
+		if flags.NArg() != 1 {
+			fmt.Fprintln(os.Stderr, "usage: molchuan-node join [--root DIR] [--title NAME] [--allow-insecure-http] <hub-url>")
+			os.Exit(2)
+		}
+		_, err = node.Join(ctx, layout, node.JoinOptions{
+			HubURL:            flags.Arg(0),
+			Title:             *joinTitle,
+			AllowInsecureHTTP: *allowInsecureHTTP,
+		})
 	case "attach":
 		slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 		err = node.Attach(ctx, layout, os.Stdin, os.Stdout)
@@ -71,8 +94,32 @@ func main() {
 	}
 }
 
+// reorderFlagsFirst lets flags appear after the positional hub URL in
+// `molchuan-node join https://hub --allow-insecure-http --root /tmp/node`.
+func reorderFlagsFirst(args []string, takesValue map[string]bool) []string {
+	var flags, pos []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			pos = append(pos, args[i:]...)
+			break
+		}
+		if strings.HasPrefix(a, "-") && a != "-" {
+			flags = append(flags, a)
+			name := strings.TrimLeft(a, "-")
+			if !strings.Contains(name, "=") && takesValue[name] && i+1 < len(args) {
+				i++
+				flags = append(flags, args[i])
+			}
+			continue
+		}
+		pos = append(pos, a)
+	}
+	return append(flags, pos...)
+}
+
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: molchuan-node serve|attach|stop|nodes|delegate|thread|discuss|mcp ...")
+	fmt.Fprintln(os.Stderr, "usage: molchuan-node serve|join|attach|stop|nodes|delegate|thread|discuss|mcp ...")
 	os.Exit(2)
 }
 

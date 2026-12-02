@@ -37,10 +37,12 @@ func DefaultLayout() (Layout, error) {
 	return Layout{Root: filepath.Join(home, ".1molchuan", "node")}, nil
 }
 
-func (l Layout) Socket() string { return filepath.Join(l.Root, "run", "node.sock") }
-func (l Layout) lock() string   { return filepath.Join(l.Root, "run", "node.lock") }
-func (l Layout) DB() string     { return filepath.Join(l.Root, "state.db") }
-func (l Layout) Log() string    { return filepath.Join(l.Root, "node.log") }
+func (l Layout) Socket() string    { return filepath.Join(l.Root, "run", "node.sock") }
+func (l Layout) lock() string      { return filepath.Join(l.Root, "run", "node.lock") }
+func (l Layout) DB() string        { return filepath.Join(l.Root, "state.db") }
+func (l Layout) Log() string       { return filepath.Join(l.Root, "node.log") }
+func (l Layout) Key() string       { return filepath.Join(l.Root, "node_key.pem") }
+func (l Layout) HubConfig() string { return filepath.Join(l.Root, "hub.json") }
 
 // Probe is the directory agents are probed in.
 func (l Layout) Probe() string { return filepath.Join(l.Root, "probe") }
@@ -51,9 +53,37 @@ func (l Layout) Attachments() string { return filepath.Join(l.Root, "attachments
 // ErrRunning is returned by Serve when another node daemon holds the layout.
 var ErrRunning = errors.New("a node daemon is already running")
 
+// ServeOptions controls optional daemon behaviors.
+type ServeOptions struct {
+	// Connect enables the outbound reverse WebSocket connection to the hub
+	// configured in <root>/hub.json.
+	Connect bool
+}
+
 // Serve runs the node daemon on the layout's unix socket until ctx ends.
 // Every connection carries HTTP/2 without TLS (prior knowledge).
 func Serve(ctx context.Context, layout Layout) error {
+	return ServeWithOptions(ctx, layout, ServeOptions{})
+}
+
+// ServeWithOptions runs the node daemon on the layout's unix socket, and when
+// opts.Connect is set, also maintains an outbound reverse connection to the hub.
+func ServeWithOptions(ctx context.Context, layout Layout, opts ServeOptions) error {
+	var connector *ReverseConnector
+	if opts.Connect {
+		cfg, err := LoadHubConfig(layout.HubConfig())
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return fmt.Errorf("尚未注册到 Hub（缺少 %s），请先运行 molchuan-node join <hub-url>", layout.HubConfig())
+			}
+			return fmt.Errorf("读取 Hub 配置失败: %w", err)
+		}
+		key, _, err := LoadOrCreateNodeKey(layout.Key())
+		if err != nil {
+			return fmt.Errorf("读取节点密钥失败: %w", err)
+		}
+		connector = &ReverseConnector{Config: cfg, Key: key}
+	}
 	if err := os.MkdirAll(filepath.Dir(layout.Socket()), 0o700); err != nil {
 		return err
 	}
@@ -101,21 +131,33 @@ func Serve(ctx context.Context, layout Layout) error {
 	defer n.Close()
 
 	h2 := &http2.Server{}
-	opts := &http2.ServeConnOpts{Context: ctx, Handler: n.Handler(), BaseConfig: &http.Server{}}
+	handler := n.Handler()
+	h2Opts := &http2.ServeConnOpts{Context: ctx, Handler: handler, BaseConfig: &http.Server{}}
+	var connDone chan struct{}
+	if connector != nil {
+		connDone = make(chan struct{})
+		go func() {
+			defer close(connDone)
+			connector.Run(ctx, handler)
+		}()
+	}
 	go func() {
 		<-ctx.Done()
 		ln.Close()
 	}()
-	slog.Info("node serving", "socket", layout.Socket())
+	slog.Info("node serving", "socket", layout.Socket(), "connect", opts.Connect)
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
+			if connDone != nil {
+				<-connDone
+			}
 			if ctx.Err() != nil {
 				return nil
 			}
 			return err
 		}
-		go h2.ServeConn(conn, opts)
+		go h2.ServeConn(conn, h2Opts)
 	}
 }
 
