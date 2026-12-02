@@ -1,6 +1,6 @@
 // Command molchuan-node is the per-machine daemon of 1molchuan-code.
 //
-//	molchuan-node serve [--connect]       run the daemon in the foreground
+//	molchuan-node serve                   run the daemon in the foreground
 //	molchuan-node join <hub-url>          enroll this machine with a hub
 //	molchuan-node attach                  bridge stdio to the daemon, starting it if needed
 //	molchuan-node stop                    have the daemon stop its agents and exit, if it runs
@@ -48,7 +48,7 @@ func main() {
 	var allowInsecureHTTP *bool
 	switch cmd {
 	case "serve":
-		connectHub = flags.Bool("connect", false, "connect outbound to the hub configured in hub.json")
+		connectHub = flags.Bool("connect", false, "deprecated: reverse connection starts automatically whenever hub.json exists")
 	case "join":
 		joinTitle = flags.String("title", "", "display name for this node on the hub (default hostname)")
 		allowInsecureHTTP = flags.Bool("allow-insecure-http", false, "allow plain http:// URLs outside loopback")

@@ -56,29 +56,25 @@ var ErrRunning = errors.New("a node daemon is already running")
 
 // ServeOptions controls optional daemon behaviors.
 type ServeOptions struct {
-	// Connect enables the outbound reverse WebSocket connection to the hub
-	// configured in <root>/hub.json.
+	// Connect is deprecated and has no effect; the daemon starts the reverse
+	// connector automatically whenever <root>/hub.json exists.
 	Connect bool
 }
 
-// Serve runs the node daemon on the layout's unix socket until ctx ends.
+// Serve runs the node daemon on the layout's unix socket until ctx ends,
+// starting the reverse connector automatically if <root>/hub.json exists.
 // Every connection carries HTTP/2 without TLS (prior knowledge).
 func Serve(ctx context.Context, layout Layout) error {
 	return ServeWithOptions(ctx, layout, ServeOptions{})
 }
 
-// ServeWithOptions runs the node daemon on the layout's unix socket, and when
-// opts.Connect is set, also maintains an outbound reverse connection to the hub.
-func ServeWithOptions(ctx context.Context, layout Layout, opts ServeOptions) error {
+// ServeWithOptions runs the node daemon on the layout's unix socket, and
+// whenever <root>/hub.json exists, also maintains an outbound reverse
+// connection to the configured hub.
+func ServeWithOptions(ctx context.Context, layout Layout, _ ServeOptions) error {
 	var connector *ReverseConnector
-	if opts.Connect {
-		cfg, err := LoadHubConfig(layout.HubConfig())
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				return fmt.Errorf("尚未注册到 Hub（缺少 %s），请先运行 molchuan-node join <hub-url>", layout.HubConfig())
-			}
-			return fmt.Errorf("读取 Hub 配置失败: %w", err)
-		}
+	cfg, err := LoadHubConfig(layout.HubConfig())
+	if err == nil {
 		key, _, err := nodeauth.LoadKey(layout.Key())
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
@@ -87,6 +83,8 @@ func ServeWithOptions(ctx context.Context, layout Layout, opts ServeOptions) err
 			return fmt.Errorf("读取节点密钥失败: %w", err)
 		}
 		connector = &ReverseConnector{Config: cfg, Key: key}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("读取 Hub 配置失败: %w", err)
 	}
 	if err := os.MkdirAll(filepath.Dir(layout.Socket()), 0o700); err != nil {
 		return err
@@ -149,7 +147,7 @@ func ServeWithOptions(ctx context.Context, layout Layout, opts ServeOptions) err
 		<-ctx.Done()
 		ln.Close()
 	}()
-	slog.Info("node serving", "socket", layout.Socket(), "connect", opts.Connect)
+	slog.Info("node serving", "socket", layout.Socket(), "connect", connector != nil)
 	for {
 		conn, err := ln.Accept()
 		if err != nil {

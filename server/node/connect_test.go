@@ -432,3 +432,75 @@ func TestJitterRangeAndHubConfigPersistence(t *testing.T) {
 		t.Fatalf("round-trip mismatch: %+v != %+v", got, want)
 	}
 }
+
+func TestServeAutoStartsReverseConnector(t *testing.T) {
+	t.Setenv("SHELL", "/bin/false")
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+
+	_, hubSPKI := newNodeKey(t)
+	connected := make(chan string, 1)
+	srv := newFakeHub(t, &fakeEnrollServer{
+		onStartConnect: func(req *hubv1.StartNodeConnectRequest) (*hubv1.StartNodeConnectResponse, error) {
+			select {
+			case connected <- req.NodeId:
+			default:
+			}
+			return nil, connect.NewError(connect.CodeUnavailable, "testing")
+		},
+	}, http.NotFound)
+
+	layout := Layout{Root: t.TempDir()}
+	if _, _, err := nodeauth.LoadOrCreateKey(layout.Key()); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveHubConfig(layout.HubConfig(), HubConfig{
+		Origin:       srv.URL,
+		HubPublicKey: hubSPKI,
+		NodeID:       "auto-box",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	served := make(chan error, 1)
+	go func() { served <- Serve(ctx, layout) }()
+
+	select {
+	case got := <-connected:
+		if got != "auto-box" {
+			t.Errorf("StartNodeConnect node_id = %q, want auto-box", got)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Serve did not automatically start reverse connector when hub.json exists")
+	}
+
+	cancel()
+	select {
+	case err := <-served:
+		if err != nil {
+			t.Errorf("Serve returned %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("Serve did not exit after cancel")
+	}
+
+	// Deprecated Connect: true without hub.json is a no-op and serves normally.
+	noHubLayout := Layout{Root: t.TempDir()}
+	ctx2, cancel2 := context.WithCancel(t.Context())
+	served2 := make(chan error, 1)
+	go func() { served2 <- ServeWithOptions(ctx2, noHubLayout, ServeOptions{Connect: true}) }()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if conn, err := dial(noHubLayout); err == nil {
+			conn.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("ServeWithOptions(Connect: true) without hub.json did not start")
+		}
+	}
+	cancel2()
+	if err := <-served2; err != nil {
+		t.Errorf("ServeWithOptions(Connect: true) without hub.json returned %v", err)
+	}
+}

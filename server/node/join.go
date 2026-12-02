@@ -26,7 +26,7 @@ import (
 )
 
 // HubConfig is persisted in <root>/hub.json (0600) after `molchuan-node join`
-// succeeds and is read by `molchuan-node serve --connect`.
+// succeeds and is read automatically by `molchuan-node serve`.
 type HubConfig struct {
 	Origin       string `json:"origin"`
 	HubPublicKey []byte `json:"hub_public_key"`
@@ -233,9 +233,9 @@ func Join(ctx context.Context, layout Layout, opts JoinOptions) (HubConfig, erro
 	}
 	fmt.Fprintf(out, "注册成功！节点 ID: %s\n配置已写入: %s\n", cfg.NodeID, layout.HubConfig())
 	if def, err := DefaultLayout(); err == nil && def.Root == layout.Root {
-		fmt.Fprintf(out, "运行以下命令启动节点并连接到 Hub：\n  molchuan-node serve --connect\n")
+		fmt.Fprintf(out, "运行以下命令启动节点并连接到 Hub：\n  molchuan-node serve\n")
 	} else {
-		fmt.Fprintf(out, "运行以下命令启动节点并连接到 Hub：\n  molchuan-node serve --connect --root %s\n", layout.Root)
+		fmt.Fprintf(out, "运行以下命令启动节点并连接到 Hub：\n  molchuan-node serve --root %s\n", layout.Root)
 	}
 	return cfg, nil
 }

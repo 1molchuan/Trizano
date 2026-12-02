@@ -557,7 +557,6 @@ func (m *enrollmentManager) HandleNodeConnect(w http.ResponseWriter, r *http.Req
 	}
 	msg := nodeauth.ConnectNodeMessage(ch.nodeID, connectID, ch.challenge, m.h.auth.PublicKeySPKI())
 	if !nodeauth.Verify(ch.publicKey, msg, sig) {
-		w.Header().Set(nodeauth.HeaderRevoked, "1")
 		http.Error(w, "invalid node signature", http.StatusForbidden)
 		return
 	}
