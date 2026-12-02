@@ -20,16 +20,21 @@ import (
 
 type stubNodeSystem struct {
 	nodev1connect.UnimplementedSystemServiceHandler
-	build          string
-	os             string
-	arch           string
-	shutdownCalls  atomic.Int32
-	activeBridges  atomic.Int32
-	maxBridges     atomic.Int32
-	bridgeStarted  chan struct{}
+	build         string
+	version       string
+	os            string
+	arch          string
+	shutdownCalls atomic.Int32
+	activeBridges atomic.Int32
+	maxBridges    atomic.Int32
+	bridgeStarted chan struct{}
 }
 
 func (s *stubNodeSystem) GetInfo(context.Context, *nodev1.GetInfoRequest) (*nodev1.GetInfoResponse, error) {
+	ver := s.version
+	if ver == "" {
+		ver = "0.5.3"
+	}
 	return &nodev1.GetInfoResponse{
 		Info: &nodev1.NodeInfo{
 			Build:    s.build,
@@ -37,7 +42,7 @@ func (s *stubNodeSystem) GetInfo(context.Context, *nodev1.GetInfoRequest) (*node
 			Arch:     s.arch,
 			Hostname: "rev-box",
 			User:     "alice",
-			Version:  "0.5.3",
+			Version:  ver,
 		},
 	}, nil
 }
@@ -155,11 +160,11 @@ func TestReverseDialerReplacementAndRemove(t *testing.T) {
 	r := NewRegistry(func(*hubv1.Event) {}, nil)
 	t.Cleanup(r.Close)
 
-	rev := NewReverseDialer(func(goos, goarch string) string {
+	rev := NewReverseDialer(func(goos, goarch string) (string, string) {
 		if goos == "linux" && goarch == "amd64" {
-			return "hubbuild1234"
+			return "hubbuild1234", "0.5.4"
 		}
-		return ""
+		return "", ""
 	})
 	r.AddWithMeta(t.Context(), "rev1", "Rev 1", rev, NodeMeta{
 		KeyFingerprint: "sha256:1122334455667788",
@@ -210,12 +215,26 @@ func TestReverseDialerReplacementAndRemove(t *testing.T) {
 		t.Fatalf("phase = %q after matching build, want empty", p.Phase)
 	}
 
+	// A reverse node running a newer release version must NOT report PendingBuild.
+	sysNewer := &stubNodeSystem{build: "newerbuild00", version: "0.6.0", os: "linux", arch: "amd64", bridgeStarted: make(chan struct{}, 4)}
+	connNewer := startStubH2Server(t, sysNewer)
+	if err := r.AcceptReverse("rev1", connNewer); err != nil {
+		t.Fatalf("AcceptReverse #3: %v", err)
+	}
+	waitUntil(t, "online #3 with newer release", func() bool {
+		p := n.proto()
+		return p.State == hubv1.NodeState_NODE_STATE_ONLINE && p.Info != nil && p.Info.Build == "newerbuild00"
+	})
+	if p := n.proto(); p.PendingBuild != "" {
+		t.Fatalf("pending build = %q for newer release node, want empty", p.PendingBuild)
+	}
+
 	// Remove closes the active connection and rejects subsequent accepts.
 	if err := r.Remove("rev1"); err != nil {
 		t.Fatalf("Remove: %v", err)
 	}
 	select {
-	case <-conn2.closed:
+	case <-connNewer.closed:
 	case <-time.After(3 * time.Second):
 		t.Fatal("active connection was not closed on Remove")
 	}

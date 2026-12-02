@@ -15,6 +15,7 @@ import (
 
 	"github.com/1molchuan/1molchuan-code/server/hub/sshx"
 	"github.com/1molchuan/1molchuan-code/server/internal/buildid"
+	"github.com/1molchuan/1molchuan-code/server/internal/version"
 )
 
 // Dist is a directory of the node program built for each platform, named
@@ -165,7 +166,7 @@ func (d *RemoteDialer) dial(ctx context.Context, phase func(string)) (*Link, err
 	if err != nil {
 		return nil, err
 	}
-	return &Link{Conn: conn, Build: build}, nil
+	return &Link{Conn: conn, Build: build, Version: version.Version}, nil
 }
 
 // probe asks the machine for its os and architecture, and finds where

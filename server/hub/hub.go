@@ -34,6 +34,7 @@ import (
 	"github.com/1molchuan/1molchuan-code/server/internal/eventlog"
 	"github.com/1molchuan/1molchuan-code/server/internal/nodeauth"
 	"github.com/1molchuan/1molchuan-code/server/internal/sysproc"
+	"github.com/1molchuan/1molchuan-code/server/internal/version"
 )
 
 const (
@@ -203,15 +204,15 @@ func (h *Hub) addSSHNode(n store.Node) *hubv1.Node {
 	})
 }
 
-func (h *Hub) expectedNodeBuild(goos, goarch string) string {
+func (h *Hub) expectedNodeBuild(goos, goarch string) (build, ver string) {
 	if h.cfg.Dist.Dir != "" {
 		if bin, err := h.cfg.Dist.For(goos, goarch); err == nil {
 			b, err := buildid.Of(bin)
 			if err != nil {
 				slog.Warn("hash dist node binary", "bin", bin, "err", err)
-				return ""
+				return "", ""
 			}
-			return b
+			return b, version.Version
 		} else if !errors.Is(err, os.ErrNotExist) {
 			slog.Warn("locate dist node binary", "os", goos, "arch", goarch, "err", err)
 		}
@@ -222,11 +223,11 @@ func (h *Hub) expectedNodeBuild(goos, goarch string) string {
 			if !errors.Is(err, os.ErrNotExist) {
 				slog.Warn("hash local node binary", "bin", h.cfg.Local.Bin, "err", err)
 			}
-			return ""
+			return "", ""
 		}
-		return b
+		return b, version.Version
 	}
-	return ""
+	return "", ""
 }
 
 func (h *Hub) publish(ev *hubv1.Event) {

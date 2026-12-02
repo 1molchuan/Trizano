@@ -105,3 +105,68 @@ func TestProxyForbidsHubOnlyNodeProcedures(t *testing.T) {
 		t.Errorf("POST GetInfo: status = %d, want 200", rec.Code)
 	}
 }
+
+func TestShouldReplace(t *testing.T) {
+	tests := []struct {
+		name    string
+		offer   buildRef
+		running buildRef
+		want    bool
+	}{
+		{
+			name:    "same build hash never replaces",
+			offer:   buildRef{version: "0.6.0", build: "aaa"},
+			running: buildRef{version: "0.5.0", build: "aaa"},
+			want:    false,
+		},
+		{
+			name:    "higher release replaces lower release",
+			offer:   buildRef{version: "0.6.0", build: "bbb"},
+			running: buildRef{version: "0.5.14", build: "aaa"},
+			want:    true,
+		},
+		{
+			name:    "equal release with different hash does not replace",
+			offer:   buildRef{version: "0.5.14", build: "bbb"},
+			running: buildRef{version: "0.5.14", build: "aaa"},
+			want:    false,
+		},
+		{
+			name:    "lower release does not downgrade higher release",
+			offer:   buildRef{version: "0.5.14", build: "bbb"},
+			running: buildRef{version: "0.6.0", build: "aaa"},
+			want:    false,
+		},
+		{
+			name:    "both dev builds replace by hash",
+			offer:   buildRef{version: "0.5.14-dev", build: "bbb"},
+			running: buildRef{version: "0.5.14-dev", build: "aaa"},
+			want:    true,
+		},
+		{
+			name:    "dev offer replaces release running by hash",
+			offer:   buildRef{version: "0.0.0-dev", build: "bbb"},
+			running: buildRef{version: "0.6.0", build: "aaa"},
+			want:    true,
+		},
+		{
+			name:    "release offer replaces dev running by hash",
+			offer:   buildRef{version: "0.5.14", build: "bbb"},
+			running: buildRef{version: "0.6.0-dev", build: "aaa"},
+			want:    true,
+		},
+		{
+			name:    "empty offer build never replaces",
+			offer:   buildRef{version: "0.6.0", build: ""},
+			running: buildRef{version: "0.5.0", build: "aaa"},
+			want:    false,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := shouldReplace(tc.offer, tc.running); got != tc.want {
+				t.Errorf("shouldReplace(%+v, %+v) = %v, want %v", tc.offer, tc.running, got, tc.want)
+			}
+		})
+	}
+}
