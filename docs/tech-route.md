@@ -352,7 +352,7 @@ ACP 智能体（OpenCode、Antigravity 等）不读它们的私有存储（OpenC
 
 - **排队与插话**：会话忙时新消息排在节点上（`Session.queued_messages`），所有端同步可见，可以编辑、删除或提升为插话。插话优先用 `Steerer`；驱动不支持时，校验轮次 id 后中断当前轮次再重发。
 - **fork 与 rewind**：从某个已完成的轮次分叉出新会话，或把空闲会话退回到某一轮。Claude 用 `--fork-session`，Codex 用 `thread/fork` 和 `thread/revert`（先用 `thread/turns/list` 数出要退到哪一轮之前）。Web 的"侧栏对话"可以从主会话 fork 出一个旁支会话。
-- **后台任务**：CLI 在后台跑的 shell、子智能体等映射成 task，可以列出、停止、读输出的末尾。
+- **后台任务**：CLI 在后台跑的 shell、子智能体等映射成 task，可以列出、停止、读输出的末尾。Claude 的一轮在主 `result` 时若还有后台**子代理**（`TASK_KIND_AGENT` 且 `background`）在跑，驱动不结束这一轮：子代理完成后 CLI 会以 `origin=task-notification` 自动续写，续写的 `result` 到来且已无存活后台子代理时才发 `TurnEnded`，用量按各次 `result` 累加。所以会话、watch 和讨论室看到的结束就是真正的结束；等待期间可以插话，中断会连带 `stop_task` 停掉后台子代理，我们自己停掉最后一个后台子代理时当场结束本轮。后台 shell 不挡本轮结束。
 - **标题**：新会话自动生成简短标题，可以在节点设置里关掉或追加指令，也可以手动重新生成。
 - **技能**：`ListSkills` 发现全局和工作区内的 `SKILL.md`，供 Composer 的 `/` 菜单使用。
 - **用量**：节点按轮次记录 token、费用和耗时（`usage_records`），旧会话在启动时从历史 item 幂等回填。价格来自离线内置的价格快照（`internal/pricing`），可以在 hub 上自定义覆盖；hub 的 `UsageService` 汇总所有在线节点。
@@ -374,8 +374,9 @@ ACP 智能体（OpenCode、Antigravity 等）不读它们的私有存储（OpenC
 
 - **虚拟会话模型**：讨论室是一条 `agent = "discussion"` 的普通 `Session`（配置存在 `Session.discussion`）。它不进入驱动 `factories`、`ListAgents` 和 `Probe`，而是由 `node/session/discussion` 实现 `driver.Conn`、`driver.Steerer` 以及新增可选接口 `driver.WatchReceiver`（接收底层 `watchManager` 投递的参与者状态回调）。
 - **确定性主持人状态机**：由 Go 代码驱动（零额外协调 LLM），状态流转 `IDLE → PREPARING → DISPATCH → AWAITING → ROUND_EVAL → SYNTHESIZING → DONE / ABORTED`。每个参与者绑定一个真实子会话（`parent` 指向讨论室），统一走 `Send → Watch(armed_turn)` 调度（P1 仅支持同节点，通过 `discussion.Backend` 抽象隔离，留给 P2 接入跨节点 `controlBridge`）。每位参与者维护自己的增量游标 `last_seen_rev`，后续轮次只增量投喂新发言和用户插话，不重复灌入全文。
-- **声明式预设**：内置 `committee`（圆桌会诊）、`oxford`（正反辩论）、`review`（方案评审）三个声明式预设，控制盲答/可见范围、发言顺序、角色指令、收敛停止条件（如全员连续同意、全员 `PASS`、连续两轮零立场变化、轮次/费用/墙钟上限）。P1 全员默认只读（`ResolveDiscussionMode` 映射为各智能体最保守的只读/询问模式），`review` 的 worktree 改代码能力留到 P2。
+- **声明式预设**：内置 `committee`（圆桌会诊）、`oxford`（正反辩论）、`review`（方案评审）三个声明式预设，控制盲答/可见范围、发言顺序、角色指令、收敛停止条件（如全员连续同意、全员 `PASS`、连续两轮零立场变化、轮次/费用/墙钟上限）。P1 全员默认只读：只读参与者建成 `Session.read_only` 的子会话，`ResolveDiscussionMode` 优先选真只读模式（Codex `read-only` 沙箱、OpenCode `plan`），没有就选逐项询问模式（Claude `default`、Antigravity `default`），不开计划模式；Claude 另加 `--disallowedTools Edit,Write,NotebookEdit`。`review` 的 worktree 改代码能力留到 P2。
 - **立场行与降级**：参与者发言末尾附 `<!-- discussion-meta -->` 块（`STANCE` / `CONFIDENCE` / `STATUS`）；`ParseMeta` 容忍全角冒号、代码块包裹、列表前缀及单独 `PASS`，解析失败或占位符时自动降级为 `CONTINUE`（永不误触发提前收敛）。
+- **只读会话的审批由节点代答**：`read_only` 会话的待批准项在 session 层同步处理，不翻 `Attention`、不打扰用户：读、搜索、抓取类工具和 `internal/shellro` 判定为只读的 shell 命令（引号感知切段，白名单程序加危险参数黑名单，拒绝重定向、命令替换、越沙箱）选「允许一次」；编辑、写类命令、未知工具和计划确认自动拒绝并附说明；只有提问透传给用户。自动拒绝按轮次计数，讨论室在该参与者交卷时发一条轻提示。`read_only` 会话不能切到可写或自动放行模式；讨论室参与者和 `read_only` 会话不能经编排接口委派、监听或控制其他会话（`delegate`、`discuss start|post|stop`、`thread send|answer|cancel|watch` 返回 PermissionDenied）。
 - **批准冒泡与插话**：参与者触发批准或提问时，讨论室收到 `needs_input` 回调并在自身时间线发出一条代理 `Prompt`；用户在讨论室回答会转发回子会话，若用户直接在子会话回答，代理 `Prompt` 自动作废。讨论进行中支持随时插话（`SendMessage` + `SEND_MODE_STEER`，支持 `@参与者` 仅唤醒被提及成员）或发送 `/summarize` 立即跳转主席总结。
 - **边界约束**：讨论室跳过 `RewriteDelegationMentions`（包含投喂给参与者的 `<discussion_context>` 提示）；讨论室自身轮次不写 `usage_records`（避免与参与者子会话重复计费，仅实时聚合费用与 token 用于展示与预算上限）；`ExtractTurns` 识别 `DiscussionEntry` 以支持向编码智能体 handoff；明确拒绝 `ForkSession`、`RewindSession`、原生终端以及 `UpdateSession` 修改 `model`/`mode`/`plan`/`options`；删除讨论室时默认归档参与者子会话而不硬删。
 - **编排入口**：除 Web/Android 直接调 `CreateSession` 外，还经 `/internal/orch/discuss.{start,post,read,stop}`、CLI（`molchuan-node discuss start|post|read|stop`）与 MCP（`molchuan_discuss_{start,post,read,stop}`）开放给其他智能体调用（`start` 和 `post` 支持 `--watch`），并在托管技能 `molchuan-delegation` 中附带用法说明。
