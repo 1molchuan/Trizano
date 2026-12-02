@@ -4,7 +4,6 @@ package nodes
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httputil"
@@ -69,6 +68,8 @@ type Node struct {
 	cc       *http2.ClientConn
 	lastSeq  uint64
 	lastSeen time.Time
+	// The build an online node should run but does not, yet.
+	pendingBuild string
 }
 
 func dialerKind(d Dialer) hubv1.NodeKind {
@@ -99,6 +100,7 @@ func (n *Node) proto() *hubv1.Node {
 		Info:           proto.Clone(n.info).(*nodev1.NodeInfo),
 		Kind:           dialerKind(n.dialer),
 		KeyFingerprint: n.keyFingerprint,
+		PendingBuild:   n.pendingBuild,
 	}
 	if !n.lastSeen.IsZero() {
 		node.LastSeenTime = timestamppb.New(n.lastSeen)
@@ -118,7 +120,7 @@ func (n *Node) update(f func()) {
 
 func (n *Node) connecting(phase string) {
 	n.update(func() {
-		n.state, n.phase, n.err, n.info, n.cc = hubv1.NodeState_NODE_STATE_CONNECTING, phase, "", nil, nil
+		n.state, n.phase, n.err, n.info, n.cc, n.pendingBuild = hubv1.NodeState_NODE_STATE_CONNECTING, phase, "", nil, nil, ""
 	})
 }
 
@@ -162,7 +164,7 @@ func (n *Node) run(ctx context.Context) {
 				errMsg = err.Error()
 			}
 			n.update(func() {
-				n.state, n.phase, n.err, n.info, n.cc = hubv1.NodeState_NODE_STATE_OFFLINE, "", errMsg, nil, nil
+				n.state, n.phase, n.err, n.info, n.cc, n.pendingBuild = hubv1.NodeState_NODE_STATE_OFFLINE, "", errMsg, nil, nil, ""
 				if !seen.IsZero() {
 					n.lastSeen = seen
 				}
@@ -180,7 +182,7 @@ func (n *Node) run(ctx context.Context) {
 			seen = time.Now()
 		}
 		n.update(func() {
-			n.state, n.phase, n.err, n.info, n.cc = hubv1.NodeState_NODE_STATE_OFFLINE, "", err.Error(), nil, nil
+			n.state, n.phase, n.err, n.info, n.cc, n.pendingBuild = hubv1.NodeState_NODE_STATE_OFFLINE, "", err.Error(), nil, nil, ""
 			if !seen.IsZero() {
 				n.lastSeen = seen
 			}
@@ -228,20 +230,24 @@ func (n *Node) connect(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	onlinePhase := ""
+	// A daemon of another build is replaced right away when no turn runs on
+	// it; otherwise when its last running turn ends, not cutting one off.
+	pending := ""
 	if isReverse {
 		if want := rev.ExpectedBuild(res.Info.Os, res.Info.Arch); want != "" && res.Info.Build != "" && res.Info.Build != want {
 			slog.Info("reverse node runs another build; update needed", "node", n.id, "running", res.Info.Build, "hub", want)
-			onlinePhase = fmt.Sprintf("需要更新（节点构建 %s，hub 为 %s）", res.Info.Build, want)
+			pending = want
 		}
 	} else if res.Info.Build != link.Build {
-		replaced, err := n.replace(ctx, client, res.Info.Build, link.Build)
+		busy, err := running(ctx, client)
 		if err != nil {
 			return err
 		}
-		if replaced {
-			return errReplaced
+		if !busy {
+			return n.replace(ctx, client, link.Build)
 		}
+		slog.Info("node runs another build; replacing it after its turns end", "node", n.id, "running", res.Info.Build, "current", link.Build)
+		pending = link.Build
 	}
 
 	n.mu.Lock()
@@ -264,7 +270,7 @@ func (n *Node) connect(ctx context.Context) error {
 	}
 	now := time.Now()
 	n.update(func() {
-		n.state, n.phase, n.err, n.info, n.cc, n.lastSeen = hubv1.NodeState_NODE_STATE_ONLINE, onlinePhase, "", res.Info, cc, now
+		n.state, n.phase, n.err, n.info, n.cc, n.lastSeen, n.pendingBuild = hubv1.NodeState_NODE_STATE_ONLINE, "", "", res.Info, cc, now, pending
 	})
 	n.onSeen(now)
 	for {
@@ -276,37 +282,62 @@ func (n *Node) connect(ctx context.Context) error {
 		n.lastSeq = msg.Event.Seq
 		n.mu.Unlock()
 		n.publish(&hubv1.Event{Kind: &hubv1.Event_NodeEvent{NodeEvent: &hubv1.NodeEvent{Node: n.Name(), Event: msg.Event}}})
+		if pending == "" || isReverse || !endsTurn(msg.Event) {
+			continue
+		}
+		busy, err := running(ctx, client)
+		if err != nil {
+			return err
+		}
+		if !busy {
+			return n.replace(ctx, client, pending)
+		}
 	}
 }
 
-// replace asks a daemon of another build to exit so the next dial starts the
-// current one. A daemon with a running turn is kept until a later connect,
-// rather than cutting the turn off.
-func (n *Node) replace(ctx context.Context, client *connect.Client, running, current string) (bool, error) {
+// endsTurn reports whether ev may leave the node without a running turn: a
+// session that is not running, or one gone.
+func endsTurn(ev *nodev1.Event) bool {
+	switch k := ev.Kind.(type) {
+	case *nodev1.Event_Session:
+		return k.Session.Session.State != nodev1.SessionState_SESSION_STATE_RUNNING
+	case *nodev1.Event_SessionRemoved:
+		return true
+	}
+	return false
+}
+
+// running reports whether a turn runs on the node.
+func running(ctx context.Context, client *connect.Client) (bool, error) {
 	list, err := nodev1connect.NewSessionServiceClient(client).ListSessions(ctx, &nodev1.ListSessionsRequest{})
 	if err != nil {
 		return false, err
 	}
 	for _, s := range list.Sessions {
 		if s.State == nodev1.SessionState_SESSION_STATE_RUNNING {
-			slog.Info("node runs another build; replacing it after its turns end", "node", n.id, "running", running, "current", current)
-			return false, nil
+			return true, nil
 		}
 	}
+	return false, nil
+}
+
+// replace asks a daemon of another build to exit and returns errReplaced
+// once it has, so the next dial starts the current one.
+func (n *Node) replace(ctx context.Context, client *connect.Client, current string) error {
 	n.connecting("更新节点程序 " + current)
 	// The watch ends when the daemon exits, which is when the next dial can
 	// start the current build.
 	gone, err := nodev1connect.NewEventServiceClient(client).Watch(ctx, &nodev1.WatchRequest{})
 	if err != nil {
-		return false, err
+		return err
 	}
 	defer gone.Close()
 	if _, err := nodev1connect.NewSystemServiceClient(client).Shutdown(ctx, &nodev1.ShutdownRequest{}); err != nil {
-		return false, err
+		return err
 	}
 	for {
 		if _, err := gone.Receive(); err != nil {
-			return true, nil
+			return errReplaced
 		}
 	}
 }

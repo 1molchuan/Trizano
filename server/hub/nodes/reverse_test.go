@@ -4,7 +4,6 @@ import (
 	"context"
 	"net"
 	"net/http"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -176,13 +175,13 @@ func TestReverseDialerReplacementAndRemove(t *testing.T) {
 	n := r.nodes["rev1"]
 	waitUntil(t, "online #1", n.online)
 
-	// Build mismatch must NOT call Shutdown on a reverse node, and must show an update hint in phase.
+	// Build mismatch must NOT call Shutdown on a reverse node, and must name the build it should run.
 	got := n.proto()
 	if sys1.shutdownCalls.Load() != 0 {
 		t.Fatalf("reverse node Shutdown called %d times, want 0", sys1.shutdownCalls.Load())
 	}
-	if !strings.Contains(got.Phase, "需要更新") {
-		t.Fatalf("phase = %q, want update hint", got.Phase)
+	if got.PendingBuild != "hubbuild1234" {
+		t.Fatalf("pending build = %q, want hubbuild1234", got.PendingBuild)
 	}
 	if got.LastSeenTime == nil {
 		t.Fatal("last_seen_time is nil after coming online")

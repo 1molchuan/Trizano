@@ -155,7 +155,12 @@ type Node struct {
 	// Public key fingerprint for reverse-enrolled nodes, e.g. "sha256:...".
 	KeyFingerprint string `protobuf:"bytes,11,opt,name=key_fingerprint,json=keyFingerprint,proto3" json:"key_fingerprint,omitempty"`
 	// Last time the node was observed online.
-	LastSeenTime  *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=last_seen_time,json=lastSeenTime,proto3" json:"last_seen_time,omitempty"`
+	LastSeenTime *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=last_seen_time,json=lastSeenTime,proto3" json:"last_seen_time,omitempty"`
+	// Set while the node is online but runs another build than the hub's: the
+	// build it should run. The hub replaces the daemon of a local or ssh node
+	// with it as soon as no turn is running there; a reverse node has to be
+	// updated by hand.
+	PendingBuild  string `protobuf:"bytes,13,opt,name=pending_build,json=pendingBuild,proto3" json:"pending_build,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -272,6 +277,13 @@ func (x *Node) GetLastSeenTime() *timestamppb.Timestamp {
 		return x.LastSeenTime
 	}
 	return nil
+}
+
+func (x *Node) GetPendingBuild() string {
+	if x != nil {
+		return x.PendingBuild
+	}
+	return ""
 }
 
 type ListNodesRequest struct {
@@ -983,7 +995,7 @@ var File_molchuan_hub_v1_node_proto protoreflect.FileDescriptor
 
 const file_molchuan_hub_v1_node_proto_rawDesc = "" +
 	"\n" +
-	"\x1amolchuan/hub/v1/node.proto\x12\x0fmolchuan.hub.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a molchuan/hub/v1/enrollment.proto\x1a\x1dmolchuan/node/v1/system.proto\"\xb0\x03\n" +
+	"\x1amolchuan/hub/v1/node.proto\x12\x0fmolchuan.hub.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a molchuan/hub/v1/enrollment.proto\x1a\x1dmolchuan/node/v1/system.proto\"\xd5\x03\n" +
 	"\x04Node\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1c\n" +
@@ -998,7 +1010,8 @@ const file_molchuan_hub_v1_node_proto_rawDesc = "" +
 	"\x04kind\x18\n" +
 	" \x01(\x0e2\x19.molchuan.hub.v1.NodeKindR\x04kind\x12'\n" +
 	"\x0fkey_fingerprint\x18\v \x01(\tR\x0ekeyFingerprint\x12@\n" +
-	"\x0elast_seen_time\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\flastSeenTime\"\x12\n" +
+	"\x0elast_seen_time\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\flastSeenTime\x12#\n" +
+	"\rpending_build\x18\r \x01(\tR\fpendingBuild\"\x12\n" +
 	"\x10ListNodesRequest\"@\n" +
 	"\x11ListNodesResponse\x12+\n" +
 	"\x05nodes\x18\x01 \x03(\v2\x15.molchuan.hub.v1.NodeR\x05nodes\"\x15\n" +

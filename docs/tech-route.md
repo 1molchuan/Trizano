@@ -115,7 +115,7 @@ hub 和 node 都是 Go 写的静态二进制（`CGO_ENABLED=0`）。
   1. 流式上传到 `.partial`。
   2. 校验 sha256。
   3. 原子 `mv` 到位，所以目录里要么什么都没有，要么是完整的构建。
-- 连上后比较守护进程上报的构建指纹（`NodeInfo.build`）和 hub 带的版本：不一致且没有正在进行的对话时，调 `SystemService.Shutdown` 让旧守护进程退出，再用新构建 `attach` 拉起；有对话在进行就先沿用旧的，下次连接再换。
+- 连上后比较守护进程上报的构建指纹（`NodeInfo.build`）和 hub 带的版本：不一致且没有正在进行的对话时，调 `SystemService.Shutdown` 让旧守护进程退出，再用新构建 `attach` 拉起。有对话在进行就先沿用旧的，`Node.pending_build` 记下要换成的构建，客户端显示「待更新」；hub 在事件流里每看到一个会话不再运行（或被删除）就用 `ListSessions` 复查，最后一个对话结束时当场替换，不等下次连接。替换期间节点处于连接中，阶段为「更新节点程序 …」。
 - 旧构建目录由守护进程启动时自己回收，只保留当前构建和最近的一个旧构建，以便回退（hub 不再为此跑远端脚本，WSL 和 Windows 上也一样）。
 - 这是 orca orcad 安装模型的精简版，去掉了它的 activation journal 和 fence 层。
 
@@ -400,7 +400,7 @@ ACP 智能体（OpenCode、Antigravity 等）不读它们的私有存储（OpenC
    2. 订阅 `EventService.Watch(since=node_seq)`。
    3. 打开控制桥 `SystemService.OpenControlBridge`（§5.5）。
 6. 监督：断线后指数退避重连（1 秒起，最长 30 秒，连接稳定一段时间后重置），状态（connecting、online、offline）作为 `node` 事件推给客户端；替换构建时以 connecting 状态显示"更新节点程序"。
-7. 升级：hub 带的构建变化后，在连接时安装新版 node。该 node 没有运行中的 turn 时让守护进程退出，由新版 `attach` 拉起；有就先沿用旧的，下次连接再换。结构化会话按 D7 恢复，终端在有 tmux 时不受影响。
+7. 升级：hub 带的构建变化后，在连接时安装新版 node。该 node 没有运行中的 turn 时让守护进程退出，由新版 `attach` 拉起；有就先沿用旧的（`pending_build`，客户端显示「待更新」），等最后一个运行中的 turn 结束时再换。结构化会话按 D7 恢复，终端在有 tmux 时不受影响。
 
 **Windows 机器**：经 ssh 的探测失败（cmd.exe 和 PowerShell 不认识 `uname`，比如中文系统的 cmd.exe 用 GBK 回答"'uname' 不是内部或外部命令"；Git Bash 回答 `MINGW64_NT`），或 WSL 节点安装失败时，hub 再执行一次 `powershell -NoProfile -NonInteractive -EncodedCommand <UTF-16LE 的 base64>`。脚本把输出设成 UTF-8，打出带标记的几行：架构、`HKLM\SOFTWARE\OpenSSH` 的 `DefaultShell`、注册表 `HKCU\…\Lxss` 里的 WSL 分发（读注册表不会启动分发，也没有 `wsl --list` 的 UTF-16 输出，Docker Desktop 的分发不列）。只在失败后探测，正常连接不多启动一次 PowerShell；ssh 以 255 退出（根本没连上）的普通 ssh 节点不再探测，免得离线机器每次重连多等一轮超时。然后：
 
@@ -451,7 +451,7 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
   4. 节点侧在 `DISCONNECTED`、`HANDSHAKING`、`CONNECTED` 间切换，断线按 1 秒到 30 秒指数退避加 ±25% 抖动重连，稳定在线 60 秒后重置退避；**仅**在 `StartNodeConnect` 返回 `NOT_FOUND` 或 `/nodes-connect` 返回 `403` 且携带 `X-Molchuan-Revoked: 1` 时进入 `REVOKED` 终态并永久停止重连（普通 WAF 403、代理 401、409、5xx 均按瞬态错误退避重试）。
 - **hub 侧监督与限制**：
   - `ReverseDialer` 无连接时保持 `OFFLINE`（不显示“连接中”），仅在新连接到达后的握手阶段短暂显示“握手中”；新连接到达时立即关闭旧连接，防止两条 h2c 并发抢占同一个 `controlBridge.active`。
-  - 移除节点时先取消节点监控循环再关闭当前 WebSocket，并清空未消费的 connect challenge；分配新节点 ID 时同时检查内存注册表与数据库避免碰撞。发现反向节点构建与 hub 不同时，第一期不自动替换，只在节点状态中提示需要更新。
+  - 移除节点时先取消节点监控循环再关闭当前 WebSocket，并清空未消费的 connect challenge；分配新节点 ID 时同时检查内存注册表与数据库避免碰撞。发现反向节点构建与 hub 不同时，第一期不自动替换，只在 `Node.pending_build` 里给出应运行的构建，客户端提示需要手动更新。
   - hub 所在本机仍固定使用 `LocalDialer`，拒绝将本机同一 `--root` 再次 `join` 到本机 hub（避免双连接争抢 `node.sock`）。
 - **安全与委派信任边界**：**批准一个节点，就等于信任它能通过跨节点委派编排其他节点**（跨节点控制桥的 `MaxCrossNodeHops=1` 防成环，不阻止已批准节点向本机或其他节点发起一跳委派）。Web 和安卓审批卡片与本节均明确提示此边界。第二期预留预授权 join key 与一键安装脚本，第三期预留 `supervise` 与空闲自更新。
 

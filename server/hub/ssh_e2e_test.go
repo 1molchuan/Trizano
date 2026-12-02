@@ -8,6 +8,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -70,8 +71,17 @@ func TestSSHNode(t *testing.T) {
 	waitFor(t, sshHub.events, "remote echo", itemText("echo: hello over ssh"))
 	waitFor(t, sshHub.events, "remote session idle", sessionIdle(name))
 
-	// Ship another build: re-adding the machine installs it and replaces the
-	// running daemon, whose sessions survive in its state directory.
+	// A turn waiting for its permission answer keeps running across builds.
+	busy := createSession(t, sshHub, "test-vps", "please run it")
+	waitFor(t, sshHub.events, "pending prompt", func(ev *hubv1.Event) bool {
+		return slices.ContainsFunc(ev.GetNodeEvent().GetEvent().GetItems().GetUpsert(), func(it *nodev1.Item) bool {
+			return it.GetPrompt().GetState() == nodev1.PromptState_PROMPT_STATE_PENDING
+		})
+	})
+
+	// Ship another build: re-adding the machine installs it. The daemon,
+	// whose sessions survive in its state directory, keeps serving while the
+	// turn runs, its pending build shown, and is replaced once the turn ends.
 	build(t, distBin, "../cmd/molchuan-node", "-ldflags", "-X github.com/1molchuan/1molchuan-code/server/internal/version.Version=0.1.0-next")
 	nextBuild, _ := buildid.Of(distBin)
 	if nextBuild == firstBuild {
@@ -83,6 +93,14 @@ func TestSSHNode(t *testing.T) {
 	if _, err := nodesAPI.AddNode(sshHub.ctx, &hubv1.AddNodeRequest{SshHost: "test-vps"}); err != nil {
 		t.Fatal(err)
 	}
+	kept := waitFor(t, sshHub.events, "node online with a pending build", nodeOnline("nodes/test-vps")).GetNode().GetNode()
+	if kept.GetInfo().GetBuild() != firstBuild || kept.GetPendingBuild() != nextBuild {
+		t.Fatalf("node %v, want build %s pending %s", kept, firstBuild, nextBuild)
+	}
+	sessions := nodev1connect.NewSessionServiceClient(sshHub.client("/nodes/test-vps"))
+	if _, err := sessions.Interrupt(sshHub.ctx, &nodev1.InterruptRequest{Session: busy}); err != nil {
+		t.Fatal(err)
+	}
 	var replaced bool
 	online = waitFor(t, sshHub.events, "upgraded node online", func(ev *hubv1.Event) bool {
 		n := ev.GetNode().GetNode()
@@ -92,11 +110,11 @@ func TestSSHNode(t *testing.T) {
 		return nodeOnline("nodes/test-vps")(ev)
 	})
 	info := online.GetNode().GetNode().GetInfo()
-	if !replaced || info.GetBuild() != nextBuild || info.GetVersion() != "0.1.0-next" {
-		t.Fatalf("replaced=%v info %v, want build %s", replaced, info, nextBuild)
+	if !replaced || info.GetBuild() != nextBuild || info.GetVersion() != "0.1.0-next" || online.GetNode().GetNode().GetPendingBuild() != "" {
+		t.Fatalf("replaced=%v node %v, want build %s", replaced, online.GetNode().GetNode(), nextBuild)
 	}
-	list, err := nodev1connect.NewSessionServiceClient(sshHub.client("/nodes/test-vps")).ListSessions(sshHub.ctx, &nodev1.ListSessionsRequest{})
-	if err != nil || len(list.Sessions) != 1 || list.Sessions[0].Name != name {
+	list, err := sessions.ListSessions(sshHub.ctx, &nodev1.ListSessionsRequest{})
+	if err != nil || len(list.Sessions) != 2 {
 		t.Fatalf("sessions after upgrade %v, %v", list, err)
 	}
 }

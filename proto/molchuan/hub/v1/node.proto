@@ -57,6 +57,11 @@ message Node {
   string key_fingerprint = 11;
   // Last time the node was observed online.
   google.protobuf.Timestamp last_seen_time = 12;
+  // Set while the node is online but runs another build than the hub's: the
+  // build it should run. The hub replaces the daemon of a local or ssh node
+  // with it as soon as no turn is running there; a reverse node has to be
+  // updated by hand.
+  string pending_build = 13;
 }
 
 enum NodeKind {
