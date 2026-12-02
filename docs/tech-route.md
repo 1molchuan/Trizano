@@ -1,6 +1,6 @@
 # Trizano（1molchuan-code）技术路线
 
-> 状态：按 v0.5.3（2026-11-30）的实现修订。M1–M6 已完成（M6 里实时旁观面板外的会话还没做），后来加的多智能体编排、用量统计和 Tauri 桌面端也已落地，见 §12。原始需求见 [demand.txt](demand.txt)，参考仓库调研见 [references.md](references.md)。下一步的去中心化与容灾方案见 [decentralization.md](decentralization.md)。
+> 状态：按 v0.5.3（2026-11-30）的实现修订。M1–M6 已完成（M6 里实时旁观面板外的会话还没做），后来加的多智能体编排、用量统计和 Tauri 桌面端也已落地，见 §12。原始需求见 [demand.txt](demand.txt)，参考仓库调研见 [references.md](references.md)。下一步的多入口与容灾计划见 [decentralization.md](decentralization.md)，规范见 [decentralization-spec.md](decentralization-spec.md)。
 
 ## 1. 目标
 
@@ -539,7 +539,7 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 | M7 多智能体编排与用量 ✅ | v0.4.0：委派 CLI 与内置 MCP server、跨节点控制桥、watch 回调、零 LLM 交接、worktree 隔离与清理；按轮次的用量与费用、hub 汇总、自定义价格、历史回填；Web 用量面板与安卓用量页 | `hub/orch_e2e_test.go`：经 hub 让假 claude 用注入的 CLI 委派一个带 watch 的子会话，并确认从外部经 hub 访问 `/nodes/{node}/internal/*` 被拒（403）；用量汇总和价格估算有单元测试 |
 | M8 桌面端 ✅ | v0.4.x–v0.5.3：Tauri v2 桌面端，standalone 与 remote 双模式，设备密钥登录，托盘、角标与系统通知；品牌改为 Trizano；推 `v*` 标签由 CI 构建 macOS、Windows、Linux 安装包 | CI 上跑 `cargo test`（本地代理、hub 存储、设备密钥）并出三平台安装包；Mac mini 上装 dmg 实测 |
 | M9 多智能体讨论室（P1） ✅ | 契约新增 `DiscussionConfig` / `DiscussionEntry` / `DiscussionProgress`（零新增 RPC）；确定性讨论引擎（`committee`/`oxford`/`review` 声明式预设、增量游标、`ResolveDiscussionMode` 只读安全边界、批准冒泡与自动作废、`/summarize` 立即总结）；`discuss.start\|post\|read\|stop` CLI/MCP 与技能说明；Web 与 Android 双端新建配置、群聊时间线、`@` 补全与安卓侧栏参与者集成 | 讨论引擎单元测试与节点集成测试、hub 端到端测试（`fakeclaude` + `fakecodex` + `fakeacp` 完整跑完圆桌会诊、批准冒泡与 CLI `--watch`）、Web `tsc` + `vitest`、Android 编译与单元测试、以及浏览器与安卓模拟器实机截图验证 |
-| M10 去中心化与容灾（规划中） | hub 降为可丢弃的入口角色；离线恢复钥签纪元快照，人事层与关门层两层求值；原生客户端经盲中继端到端直连节点。分 P0、P1a、P1b、P1c、P2 五期，详见 [decentralization.md](decentralization.md) §五、§七 | 规范定稿前先过 Go 原型的 8 组性质测试（decentralization.md §八）；P0 验收：`kill -9` hub 后对话继续、沙箱连不上 `node.sock`、伪造的 403 不会让节点永久停连 |
+| M10 多入口与容灾（规划中） | hub 降为可丢弃的入口角色，节点同时连所有入口；入口签名的名册（只增的加入、移除声明，按集合合并）让各入口对设备、节点、入口的看法一致；会话票据跨入口通用；事件按节点游标续传。分 P0、P1a、P1b、P1c、P2 五期，计划见 [decentralization.md](decentralization.md)，规范见 [decentralization-spec.md](decentralization-spec.md) | 按期验收，见规范 S14；P1c 的总验收是双入口端到端测试：关掉一个入口后，对话、批准、跨节点委派都经另一个入口照常完成 |
 
 ## 13. 风险
 

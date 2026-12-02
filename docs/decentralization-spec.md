@@ -1,0 +1,810 @@
+# Trizano 多入口与容灾：规范
+
+> 配套 [decentralization.md](decentralization.md)（计划书）。本文写到实现者可以直接动手的程度：每节标明所属阶段、要改的文件、协议和数据格式、行为规则和测试。行号指 `cb8a839`，动手前以符号名为准。
+>
+> 实现时遵守 `CLAUDE.md` 的工程约定：只在信任边界校验，错误带 Connect code 冒泡，不吞错误，重试只放在连接层；改契约只改 `proto/` 后运行 `make gen`，并且要通过 buf 的 FILE 级 breaking 检查，所以**只加字段、不删字段**，废弃字段在注释里写明。
+
+## 目录
+
+- S1 术语
+- S2 节点本地通道（P0）
+- S3 hub 代理拦截（P0）
+- S4 版本与构建替换（P0）
+- S5 反向连接器与错误分类（P0，P1c 扩展）
+- S6 事件按节点续传（P1a）
+- S7 节点身份（P1b）
+- S8 名册（P1b）
+- S9 多入口（P1c）
+- S10 会话票据（P1c）
+- S11 客户端的入口列表与切换（P1c、P2）
+- S12 属主应急 CLI（P0）
+- S13 备份与恢复（P0）
+- S14 测试清单
+- S15 盲中继（远期，设计草案）
+
+---
+
+## S1 术语
+
+| 术语 | 含义 |
+|---|---|
+| 入口（entry） | 一个 `molchuan` 进程，即今天的 hub。对客户端提供 Web、API 和事件聚合 |
+| 节点（node） | 一个 `molchuan-node serve` 守护进程，跑智能体 |
+| 属主通道 | 节点的 `run/node.sock`。经 `ssh … molchuan-node attach` 和本机 `attach` 进来的连接都算属主通道，因为能连上它就说明是同一个系统用户 |
+| 网络通道 | 节点主动发起的反向连接（`/nodes-connect`），以后还有盲中继 |
+| 智能体通道 | 节点的 `orch/s.sock`，只给智能体用 |
+| 名册（roster） | 入口签名的“加入”和“移除”声明的集合，决定谁是设备、节点、入口 |
+| 条（statement） | 名册里的一条签名声明 |
+| 根（root） | 名册的根公钥，即第一个入口的 `identity.pem` 公钥。只有它能开新纪元 |
+| 纪元（epoch） | 名册的代。新纪元丢弃旧纪元的全部条，用于入口被攻破后的恢复 |
+| 票据（ticket） | 入口签发、所有入口通用的会话凭证，取代今天的 token |
+| 游标（cursor） | `{boot, seq}`：某个事件日志的启动标识和序号 |
+
+---
+
+## S2 节点本地通道（P0）
+
+### S2.1 目录布局
+
+```
+~/.1molchuan/node/
+  run/              0700  属主通道，只有守护进程和属主 CLI 使用
+    node.sock       0600
+    node.lock
+    tmux.sock
+    tmux-exit-*
+  orch/             0700  智能体通道，沙箱只挂这个目录
+    s.sock          0600
+    molchuan-node   0700  CLI 副本，守护进程每次启动时覆盖（Windows 上是 molchuan-node.exe）
+  node_key.pem      0600  节点密钥（P1b 起所有节点都有）
+  hub.json          0600  反向连接配置（P1c 起改为 entries.json，见 S9.2）
+  state.db
+  bin/<build>/      节点程序，不可变
+```
+
+### S2.2 智能体 socket
+
+- **Layout**（`server/node/daemon.go:41-42`）：新增 `OrchDir()` 返回 `<root>/orch`，`OrchSocket()` 返回 `<root>/orch/s.sock`，`OrchCLI()` 返回 `<root>/orch/molchuan-node`（Windows 加 `.exe`）。
+- **监听**（`ServeWithOptions`，`daemon.go:91-123`）：在创建 `run/` 的同一处创建 `orch/`（0700）；删除残留的 `s.sock`，监听后 chmod 0600；第二个 accept 循环用 `n.OrchHandler()` 服务 h2c，生命周期和 `node.sock` 的循环一致。
+- **处理器**：`Node.OrchHandler()` 只挂 `POST /internal/orch/{method}`，其他路径返回 404。同时把这个路由从 `Node.Handler()`（`server/node/node.go:160`）里删掉，于是反向连接上也不再有它。
+- **CLI 副本**：守护进程启动时把 `os.Executable()` 复制到 `OrchCLI()`。先写临时文件，再 fsync、rename，权限 0700。复制失败就启动失败，不静默降级。
+- **环境变量**（`node.go:107` 的 `SetCLIEnv`）：`MOLCHUAN_CLI` 指向 `OrchCLI()`，`MOLCHUAN_SOCKET` 指向 `OrchSocket()`。其余变量不变（`server/node/session/manager.go:467-484`）。
+- **ACP 沙箱**：`orchExtraDirs`（`server/node/driver/acp/acp.go:156-187`）逻辑不用改，它挂的是 CLI 和 socket 所在的目录，迁移后两者都在 `orch/`，结果就是只挂 `orch/` 一个目录。同步更新 `permissions_test.go:404-411` 的期望值。
+- **Codex 沙箱**：驱动不额外放行任何目录（`server/node/driver/codex/settings.go:27-43`）。迁移后实测一次 `workspace-write` 模式下能否连上 `orch/s.sock`，结果写进 PR 描述；连不上时行为和今天一样（要升权才能委派），不在本期处理。
+- **`unsafeSubcommands`**（`permissions.go:124-131`）：加上 `"molchuan-node": {"serve", "attach", "stop", "join", "admin"}`，这样对 `molchuan-node` 的会话级批准不会顺带覆盖这些子命令。
+- **托管技能**（`server/node/skills.go`）只引用 `$MOLCHUAN_SOCKET`，不用改。
+
+### S2.3 环境变量契约（不变，只是路径变了）
+
+| 变量 | 值 |
+|---|---|
+| `MOLCHUAN_CLI` | `<root>/orch/molchuan-node` |
+| `MOLCHUAN_SOCKET` | `<root>/orch/s.sock` |
+| `MOLCHUAN_SESSION` | 会话资源名 |
+| `MOLCHUAN_SESSION_TOKEN` | HMAC(session, hop)，`server/node/session/token.go` |
+| `MOLCHUAN_NODE` | 节点 ID（接入 hub 后才有） |
+
+### S2.4 `Shutdown` 只认属主通道
+
+- 在 `daemon.go` 的 unix socket accept 循环里，把 `http2.ServeConnOpts.Context` 设为带“属主”标记的 context（`context.WithValue(ctx, ownerKey{}, true)`）。反向连接（`connect.go:235-238`）和 `orch` socket 不带这个标记。
+- `systemService.Shutdown`（`server/node/svc_system.go:57`）开头检查标记，没有就返回 `connect.CodePermissionDenied`，消息为“只能经本机 socket 关闭节点”。
+- 调用方现状：`node.Stop`（`daemon.go:202-230`）和 hub 的 `replace`（`server/hub/nodes/node.go:326-343`）都走属主通道，不受影响。反向节点不会被 hub 调 `Shutdown`。
+
+### S2.5 测试
+
+- `orchExtraDirs` 的返回值只有 `<root>/orch`（改 `permissions_test.go`）。
+- 新测试：经 `orch/s.sock` 调 `molchuan.node.v1.SystemService/GetInfo` 返回 404；经 `orch/s.sock` 调 `/internal/orch/nodes.list`（带合法 token）成功。
+- 新测试：用反向连接的处理路径（不带属主标记的 context）调 `Shutdown` 返回 `PermissionDenied`；经 `node.sock` 调成功。
+- 现有的 `hub/orch_e2e_test.go` 委派端到端测试照常通过。
+
+---
+
+## S3 hub 代理拦截（P0）
+
+- **位置**：`server/hub/nodes/registry.go:196-214` 的代理处理器，现在只拒绝 `internal/` 前缀（L205-207）。
+- **规则**：去掉 `/nodes/{id}` 前缀后的路径若在下表中，返回 403，响应体和现有的 `internal/` 拒绝一致。
+
+| 路径 | 理由 |
+|---|---|
+| `internal/*` | 已有 |
+| `molchuan.node.v1.SystemService/Shutdown` | 只有入口的替换流程和属主 CLI 能关节点 |
+| `molchuan.node.v1.SystemService/OpenControlBridge` | 控制桥只能由入口打开；客户端打开会覆盖节点的控制桥 |
+
+- 入口自己的调用不经过这个代理（`server/hub/nodes/node.go` 直接用节点 client），不受影响。
+- **测试**：已登录设备经 `/nodes/local/molchuan.node.v1.SystemService/Shutdown` 得到 403，节点仍在线；现有替换测试（换构建后自动替换守护进程）照常通过。
+
+---
+
+## S4 版本与构建替换（P0）
+
+### S4.1 版本号来源
+
+- 所有二进制（hub、本机节点、`bin/dist/*`、桌面端打包的 sidecar）都用 `-ldflags '-X github.com/1molchuan/1molchuan-code/server/internal/version.Version=$(VERSION)'` 注入版本号。
+- **Makefile**：
+  - `VERSION` 默认取 `git describe --tags --match 'v*' --exact-match` 去掉前缀 `v`；不在标签上时取最近的标签加 `-dev`（如 `0.5.14-dev`）；没有任何标签时为 `0.0.0-dev`。删掉写死的 `VERSION ?= 0.3.0`，但仍允许命令行覆盖。
+  - `node-dist`（`Makefile:16`）和 `build` 目标都加上 `-ldflags '$(LDFLAGS)'`。
+- **桌面端 CI**（`.github/workflows/desktop.yml:84-100`）：在现有的 `-s -w` 后追加同一个 `-X`，版本取 `v*` 标签；`workflow_dispatch` 时用 `<最近标签>-dev`。
+- **代码默认值**（`server/internal/version/version.go:5`）：改为 `"0.0.0-dev"`，即“没注入过”的开发构建。
+
+### S4.2 版本比较
+
+- **发布版本**严格匹配 `^\d+\.\d+\.\d+$`，**其余一律算开发构建**（带 `-dev` 或任何后缀）。
+- 发布版本之间按三段整数比较。不引入 semver 库。
+- 函数放在 `server/internal/version`：`IsRelease(v string) bool`、`Compare(a, b string) int`（只对发布版本有意义）。
+
+### S4.3 替换规则
+
+入口准备给节点安装的程序记为 `offer = {version, build}`，节点正在跑的记为 `running = {version, build}`（`NodeInfo.version`、`NodeInfo.build`）。
+
+| 条件 | 动作 |
+|---|---|
+| `offer.build == running.build` | 不替换 |
+| 两边都是发布版本，且 `Compare(offer, running) > 0` | 替换（有进行中的 turn 就先等，逻辑同今天） |
+| 两边都是发布版本，且 `Compare(offer, running) <= 0` | 不替换，也不设置 `pending_build` |
+| 任意一边是开发构建 | 按哈希替换（即今天的行为，方便开发） |
+
+- **`offer.version` 从哪来**：`bin/dist/*` 和本机节点程序与 hub 出自同一次 `make`，所以 `Link` 里的版本就是 hub 自己的 `version.Version`。在 `Link`（`server/hub/nodes/dial.go:16-21`）里加 `Version string`，由 `dial.go:47`、`remote.go:136-140`、`windows.go:35` 设置。
+- **改动点**：`server/hub/nodes/node.go:233-251` 的比较、L285-295 的 `pending` 重试、`replace`（L326-343）不变；反向节点的 `pending_build`（L236-240）也套用同一张表；`hub.go:206-230` 的 `expectedNodeBuild` 一并返回版本。
+- `pending_build`（`proto/molchuan/hub/v1/node.proto:60-64`）语义不变：只在上表判定为“该替换”时设置。
+
+### S4.4 测试
+
+- `internal/version` 的表驱动测试：`IsRelease`、`Compare`。
+- 替换判定函数抽成纯函数 `shouldReplace(offer, running) bool`，表驱动覆盖上表四行。
+- 现有的换构建端到端测试照常通过（测试构建都是开发构建）。
+
+---
+
+## S5 反向连接器与错误分类（P0，P1c 扩展）
+
+### S5.1 hub 端的响应（`server/hub/enrollment.go`）
+
+| 情况 | 现在 | P0 之后 |
+|---|---|---|
+| `StartNodeConnect`：节点行不存在 | `NotFound` | 不变 |
+| `/nodes-connect`：节点不存在、类型不对、公钥不匹配 | 403 + `X-Molchuan-Revoked: 1` | 不变 |
+| `/nodes-connect`：节点签名无效（L560） | 403 + `X-Molchuan-Revoked: 1` | **403，不带 `X-Molchuan-Revoked`** |
+| challenge 过期或未知 | 409 | 不变 |
+
+签名无效可能是时钟、代理改写或 bug 造成的，不能据此判定节点已被移除。
+
+### S5.2 节点端的启动
+
+- `serve` 启动时，只要 `<root>/hub.json` 存在，就启动反向连接器，不再依赖 `--connect` 参数（`daemon.go:58-90,141-147`）。`--connect` 继续被接受但不起作用，因为用户已有的 launchd、systemd 单元里可能带着它；在 `--help` 里标明已废弃。
+- 这样 `attach` 拉起的守护进程（`daemon.go:308`）也会启动反向连接，修掉“`attach` 重启后反向连接消失”的问题。
+- 连接器进入 `REVOKED` 后，`Run` 返回，守护进程继续服务 unix socket（现状），日志写明原因。
+
+### S5.3 跨节点调用的目标不存在
+
+- **hub**（`server/hub/orch.go`，经 `Registry.Client` 找目标节点的路径，`registry.go:62` 返回 `NotFound`）：在控制桥调用里，目标节点不在注册表时改为返回 `connect.CodeUnavailable`，消息为“节点 %q 暂时不可用”。`/nodes/{id}/` 代理对客户端的 404 不变；未知的桥方法仍返回 `NotFound`（`orch.go:521`）。
+- **节点**（`server/node/session/watch.go:528`）：判定逻辑不变。`NotFound` 和 `InvalidArgument` 仍算永久错误，但 hub 不再因为“节点暂时不在”返回 `NotFound`，于是这种情况走 6 小时重试窗口（`watch.go:27`）。
+- **测试**：watch 的目标节点从注册表中暂时消失再回来，通知最终送达；目标会话被删除时仍立即判为 `undeliverable`。
+
+### S5.4 P1c 扩展
+
+多入口下每个入口一个连接器，`REVOKED` 只看签名的名册，见 S9.2。
+
+---
+
+## S6 事件按节点续传（P1a）
+
+### S6.1 目标
+
+- 客户端的续传游标按节点记：每个节点一个 `{boot, seq}`，加上入口自己状态的一个 `{boot, seq}`。
+- 入口不再给节点事件分配全局 `seq`，也不再缓存节点事件；续传由节点自己的回放窗口负责。
+- 客户端换入口、入口重启后，节点事件照样续上，只有入口状态（节点列表、配对、注册请求）重新加载。
+
+### S6.2 节点端
+
+**proto**（`proto/molchuan/node/v1/event.proto`）：
+
+```proto
+message WatchRequest {
+  // Seq of the last event the caller applied. 0 to start from now.
+  uint64 since = 1;
+  // Boot of the log `since` belongs to. Resuming requires it to match.
+  string boot = 2;
+}
+
+message Hello {
+  bool resumed = 1;
+  // Random per process start; a cursor from another boot never resumes.
+  string boot = 2;
+}
+```
+
+**eventlog**（`server/internal/eventlog/log.go`）：
+- `New` 额外生成 `boot`：16 字节 `crypto/rand`，base32 小写、不带填充。`seq` 的起点仍是 `time.Now().UnixMicro()`（L47）。
+- `Subscribe(since uint64, boot string)`：`boot != l.boot` 时不续传（`resumed=false`，不回放），其余规则不变（L87-108）。
+- 新增 `Boot() string`。
+
+**节点**：
+- 回放窗口改为 1 小时、16MiB（`server/node/node.go:32-33`）。
+- `svc_event.go:16-44` 把请求里的 `boot` 传给 `Subscribe`，hello 带上 `boot`。
+
+### S6.3 入口端
+
+**proto**（`proto/molchuan/hub/v1/event.proto`）：
+
+```proto
+message WatchRequest {
+  // Deprecated: ignored. Clients send `entry` and `nodes`.
+  uint64 since = 1;
+  // Cursor into this entry's own events: node list, pairings, enrollments.
+  Cursor entry = 2;
+  // Cursor into each node's events, keyed by node resource name ("nodes/x").
+  // Unknown names are ignored.
+  map<string, Cursor> nodes = 3;
+}
+
+message Cursor {
+  string boot = 1;
+  uint64 seq = 2;
+}
+
+message Event {
+  // For the entry's own events: their seq in the entry's log.
+  // 0 for node_event (the node event carries its own seq) and heartbeat.
+  uint64 seq = 1;
+  oneof kind { ...unchanged... }
+}
+
+message Hello {
+  // Whether the entry's own events after `entry` follow.
+  bool resumed = 1;
+  // Boot of the entry's log.
+  string boot = 2;
+}
+```
+
+**入口自己的日志**：
+- `h.publish`（`server/hub/hub.go:232-237`）只接收入口自己的事件：`NodeChanged`、`NodeRemoved`、`PairingsChanged`、`NodeEnrollmentsChanged`，P1b 起还有 `RosterChanged`。窗口保持 1 小时、4MiB（L39-44），它现在只装小事件。
+- 节点事件不再进这个日志。`server/hub/nodes/node.go:276-284` 的转发循环保留，用作在线判断和 turn 结束后的替换触发（`endsTurn`，L285-295），但不再调用 `n.publish` 转发节点事件。`lastSeq`（L69、L253-256）随之删掉：入口自己的常驻订阅每次都从“现在”开始。
+
+**每个客户端的 Watch**（`eventService.Watch`，`hub.go:428-467`）：
+1. 用 `req.entry` 订阅入口日志，发 `Hello{resumed, boot}`，`seq` 规则同今天；接着发回放和实时事件。
+2. 对注册表里每个在线节点，起一个 goroutine，用该节点的 client 调节点 `Watch{since: c.seq, boot: c.boot}`，其中 `c` 是 `req.nodes["nodes/<id>"]`，没有就是零值。收到的每条事件（包括节点的 hello）包成 `NodeEvent` 发给客户端，`Event.seq` 为 0。
+3. 每个 Watch 自己记录“每个节点最后转发到哪里”（`{boot, seq}`）。
+4. 节点从离线变为在线（订阅入口日志中的 `NodeChanged` 即可得知）时，为它起 goroutine，游标取第 3 步记录的值，没有就取 `req.nodes` 里的值。
+5. 节点流结束（节点断开或溢出返回 `Unavailable`）时，goroutine 结束；节点仍在线就立即用第 3 步的游标重开一次，连续失败按连接层的退避处理。
+6. 节点被移除（`NodeRemoved`）时停止对应的 goroutine。
+7. 所有 goroutine 写同一个发送通道，由一个循环串行发送；每个节点内部的顺序由各自的 goroutine 保证，节点之间不需要全序。
+8. 心跳每 15 秒一次，`seq` 为 0，不携带游标。
+
+**测试改动**：`hub/ssh_e2e_test.go:231` 的 `TestSSHNodeErrorInLegacyEncoding` 用 `Since: ev.Seq-1` 续传并期望回放入口的 `NodeChanged`，改为用 `entry` 游标；`hub/nodes/link_test.go:30-31`、`hub/orch_bridge_test.go:53-58` 里的假节点 Watch 要回 `boot`。
+
+### S6.4 客户端
+
+**状态**：
+```
+cursors = {
+  entry: Cursor | null,
+  nodes: Map<nodeName, Cursor>,
+}
+```
+- 只放内存，不持久化。
+- **游标和它描述的状态同生共死**：清空本地状态的地方（Web 的 `resetAppStore`，`web/src/state/store.ts:114-120`；安卓每次登录新建 `Store`）同时清空 `cursors`，以及 Web 模块级的 `behind` 集合（`sync.ts:121`，现在它会在 reset 后残留）。
+
+**规则**（Web 的 `web/src/state/sync.ts` 和安卓的 `android/.../state/Store.kt` 要一致）：
+
+| 收到 | 动作 |
+|---|---|
+| 入口 `Hello` | `cursors.entry = {boot, seq}`；`resumed=false` 时只重新加载入口状态：节点列表、配对、注册请求（今天 `reloadAll` 的前半段），**不再**把所有节点放进 `behind` |
+| 入口自己的事件（`seq` 非 0） | 应用；`cursors.entry.seq = seq` |
+| `NodeEvent` 包着的节点 `Hello` | `cursors.nodes[node] = {boot, seq}`；`resumed=false` 或节点在 `behind` 里时调 `catchUp(node)`，否则调 `loadMissing(node)`（规则同今天，`sync.ts:328-334`） |
+| `NodeEvent` 包着的其他事件 | 应用；`cursors.nodes[node].seq = event.seq` |
+| `Heartbeat` | 只用于判断连接是否存活，**不推进任何游标**（今天会推进，`sync.ts:51`、`Store.kt:86`） |
+| `NodeRemoved` | 删掉该节点的游标和 `behind` 记录 |
+
+- 重连时把 `cursors` 原样放进 `WatchRequest`。
+- **安卓补齐**：加上和 Web 等价的 `loadMissing`（今天节点 hello 续上时安卓什么都不做）。`reloadNode` 是否加载终端和设置，与 Web 对齐。
+
+### S6.5 测试
+
+- `internal/eventlog`：不同 `boot` 不续传；相同 `boot` 且在窗口内续传。
+- hub 端到端：客户端 Watch 收到若干节点事件后断开；重启 hub（同一个节点守护进程仍在）；客户端带游标重连，节点 hello 为 `resumed=true`，入口 hello 为 `resumed=false`，期间产生的节点事件被回放。
+- hub 端到端：节点守护进程重启后，客户端带旧游标重连，节点 hello 为 `resumed=false`。
+- Web vitest（`sync.test.ts`、`sync.nodes.test.ts`、`sync.isolation.test.ts`）：心跳不推进游标；入口 hello `resumed=false` 不触发节点重载；节点 hello 的处理同上表。
+- 安卓 `HubContractTest`：新增一次“断开后带游标续传”。
+
+---
+
+## S7 节点身份（P1b）
+
+### S7.1 所有节点都有节点密钥
+
+- 守护进程启动时 `LoadOrCreate` `<root>/node_key.pem`（P-256，PKCS#8，0600，原子写）。现在只有 `join` 会创建（`server/node/join.go:115`），改为由守护进程统一负责，`join` 复用。
+- `NodeInfo` 新增 `bytes public_key = 14;`（SPKI DER，`proto/molchuan/node/v1/system.proto:36-57`）。
+- SSH 和本机节点经属主通道上报公钥，入口直接信任（SSH 本身已经认证过这台机器），记入本地 `nodes.public_key`（已有这一列，`server/hub/store/store.go:48-53`）。
+
+### S7.2 节点 ID
+
+- **格式**：`^[a-z0-9][a-z0-9-]{0,31}$`，可读、不含冒号，可以直接用在 URL、`--node` 参数和 `node/sessions/x` 引用里。
+- **分配**：由批准这个节点的入口分配，算法同今天的 `freeID`（`server/hub/hub.go:398-426`）：主机名或 SSH 主机名转成 slug，冲突时加 `-2`、`-3`。冲突检查的范围从“本地注册表加数据库”改为“名册里的全部节点”。
+- **归属**：ID 写在名册的节点成员里（S8.2），和节点公钥绑定。节点从名册里找到 `public_key` 等于自己的成员，就知道自己的 ID。
+- **过渡**：名册还没同步到节点之前（P1b 升级后的第一次连接），节点仍按今天的方式从 `BridgeHello.node_id` 得知 ID（`server/node/bridge.go:50-52`、`svc_system.go:64`）。拿到名册后以名册为准；两者不一致时以名册为准，并在日志里记一条。
+
+### S7.3 冲突的确定性处理
+
+名册里可能出现两个公钥不同、ID 相同的节点成员（两个入口同时批准了同名的机器）。求值时（S8.4 第 6 步）处理：
+- 加入条的标签（tag）最小的那个保留原 ID。
+- 其余的 ID 改为 `<id>-<公钥指纹的前 4 个十六进制字符>`。
+- 结果只取决于名册内容，与条到达的顺序无关。
+
+### S7.4 `"local"` 的一次性改名
+
+- P1b 起，入口的本机节点不再叫 `"local"`，而是和其他节点一样，用主机名分配 ID，写进第 1 纪元名册（S8.7）。`localNodeID`（`hub.go:46`）和它在 `hub.go:145,370,410` 的三处用法删掉。
+- **节点端改写持久化字段**：`BridgeHello` 新增 `map<string, string> renamed = 4;`（旧 ID 到新 ID）。入口在 P1b 升级后的每次控制桥 hello 里都带上 `{"local": "<新 ID>"}`。节点收到后在一个事务里改写以下字段中**完全等于**旧 ID 的值，并在 `state.db` 里记下已应用的改名，之后跳过：
+  - `sessions`：`SessionParent.node_id`（`session.proto:158`）、`SessionHandoff.source_node_id`（`:166`）、`DiscussionParticipant.node_id`（`:138`）；
+  - `items`：`WatchCallback.node_id`（`item.proto:44`）、`DiscussionEntry.node_id`（`:314`）、`ParticipantProgress.node_id`（`:356`）；
+  - `watches`：`SessionWatch.notify_node_id`。
+
+  这些字段都在 proto blob 里（`server/node/store/store.go:20-63`），要解码、改写、再编码。
+- **不改写的**：交接文本里的 `nodeId/sessions/x`（`handoff.go:216`）和 watch 通知里的 `molchuan-session://…`（`watch.go:674-681`）。它们是给人和智能体看的文本，改不了；发布说明里写明。
+- **Web**：`web/src/components/machines/machinesLayout.ts:104,126,142,149,161,227` 里对 `"local"` 的特判，改为看入口 `Node` 上新增的 `bool entry_host = 15;`（这个节点和入口跑在同一台机器上，`proto/molchuan/hub/v1/node.proto`）。`prefs.ts:27` 按节点 ID 存的偏好，在改名时迁移一次。`CommandMenu.tsx:73` 和 `server/node/session/policy.go:184` 的 `local-self` 是另一个概念（指“本节点自己”），不动。
+
+---
+
+## S8 名册（P1b）
+
+### S8.1 概念
+
+- 名册是“条”的集合。条有三种：**纪元**（列出一批初始成员）、**加入**（加一个成员）、**移除**（移除若干个成员）。
+- 成员有三种角色：**设备**（device，即今天的 `devices` 表）、**节点**（node）、**入口**（entry）。
+- **只有入口和根能签条。** 设备和节点都不签。
+- 集合合并就是求并集，求值结果与条的到达顺序无关。
+- 只有 Go 实现名册（入口和节点共用 `server/internal/roster`）。客户端不验证名册。
+
+### S8.2 数据格式
+
+新文件 `proto/molchuan/roster/v1/roster.proto`，包名 `molchuan.roster.v1`：
+
+```proto
+syntax = "proto3";
+package molchuan.roster.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// Signed is one statement as stored and exchanged. The body is kept as the
+// signed bytes and never re-serialized.
+message Signed {
+  bytes body = 1;      // serialized Statement
+  bytes signer = 2;    // SPKI DER of the signing key
+  bytes signature = 3; // ECDSA P-256 SHA-256, ASN.1 DER, over "molchuan-roster-v1\n" || body
+}
+
+message Statement {
+  // Format version. Readers reject any other value.
+  uint32 version = 1;  // = 1
+  uint64 epoch = 2;
+  google.protobuf.Timestamp create_time = 3; // informational only
+  oneof kind {
+    Epoch epoch_start = 10;
+    Add add = 11;
+    Remove remove = 12;
+  }
+}
+
+// Epoch starts epoch `Statement.epoch` with these members. Only the root signs it.
+message Epoch {
+  repeated Member members = 1;
+}
+
+message Add {
+  Member member = 1;
+}
+
+// Remove takes out the members added under these tags.
+message Remove {
+  repeated bytes tags = 1;
+}
+
+message Member {
+  Role role = 1;
+  // device: the existing device id; node: the node id (S7.2); entry: a slug.
+  string id = 2;
+  string title = 3;
+  // SPKI DER. Device-key devices, nodes and entries.
+  bytes public_key = 4;
+  // Passkey devices: the go-webauthn Credential as JSON, frozen at approval.
+  string passkey = 5;
+  // Entries: the https origin nodes and clients reach it at. May be empty.
+  string origin = 6;
+  google.protobuf.Timestamp create_time = 7;
+}
+
+enum Role {
+  ROLE_UNSPECIFIED = 0;
+  ROLE_DEVICE = 1;
+  ROLE_NODE = 2;
+  ROLE_ENTRY = 3;
+}
+
+// Ticket is the session credential entries issue (S10).
+message Ticket {
+  string device = 1;   // device id
+  bytes issuer = 2;    // SPKI DER of the issuing entry
+  google.protobuf.Timestamp issue_time = 3;
+  google.protobuf.Timestamp expire_time = 4;
+  bytes id = 5;        // 16 random bytes
+}
+```
+
+### S8.3 签名、ID 和标签
+
+- **签名输入**：`"molchuan-roster-v1\n" || body`。签名用 ECDSA P-256、SHA-256，输出 ASN.1 DER，复用 `server/internal/nodeauth` 的签名和验签函数。
+- **条 ID**：`sha256(签名输入)`，不含签名，所以签名可延展性不影响 ID。
+- **成员标签（tag）**：
+  - 加入条的成员：标签就是这条的 ID；
+  - 纪元条里第 `i` 个成员：`sha256(纪元条 ID || 大端 uint32(i))`。
+- **移除**按标签进行。同一个公钥被加入两次就有两个标签；移除这个成员时，入口要把它**当前看到的**全部标签都列进去。之后并发出现的新加入不受影响（即 add-wins 的 OR-Set 语义）。
+
+### S8.4 验证与求值
+
+**接收一条**（入口和节点相同）：
+1. 解码 `Signed`，验签，失败就拒收这一条（`InvalidArgument`）。
+2. 解码 `Statement`。`version != 1` 或 `kind` 为空（不认识的类型）时，整个同步请求失败，返回 `FailedPrecondition`，消息为“名册格式比本程序新，请升级”。宁可停下，也不跳过。
+3. 通过的条按 ID 去重后存起来。验签只证明“是谁签的”，签名者有没有资格在求值时判断。
+
+**求值**（输入：根公钥 `root`、全部已存的条；输出：有效成员表）：
+
+```
+1. 取所有由 root 签名的纪元条，E = 其中最大的 epoch。
+   同一个 E 有多条时取 ID 最小的一条，记为 base。
+   一条纪元条都没有时，名册为空。
+2. S = epoch == E 的加入条和移除条。其他纪元的条忽略，但不删除。
+3. 结构上的入口集：
+   entryKeys = {root}
+             ∪ {m.public_key | m ∈ base.members, m.role == ENTRY}
+             ∪ {a.member.public_key | a ∈ S.adds, a.member.role == ENTRY}
+4. 移除集：removed = ∪ { r.tags | r ∈ S.removes, r.signer ∈ entryKeys }
+5. 有效成员，求不动点：
+   M = { (tag_i, base.members[i]) | tag_i ∉ removed }
+   重复：
+     signers = {root} ∪ {m.public_key | (t, m) ∈ M, m.role == ENTRY}
+     对每个 a ∈ S.adds：若 tag(a) ∉ removed、a.signer ∈ signers、tag(a) 不在 M 中，就把 (tag(a), a.member) 加入 M
+   直到 M 不再变化。
+6. 合并与冲突：
+   - 角色相同、公钥相同（passkey 按凭据 ID）的多个 (tag, member) 合并为一个成员，
+     字段取标签最小的那一条，并保留全部标签（移除时要用）。
+   - 同一角色下 ID 相同、公钥不同：按 S7.3 改名。
+```
+
+- **为什么这样设计**：第 3、4 步只看结构，不依赖第 5 步的结果，所以没有环。第 5 步要求“加入条的签名者当前有效”，被移除的入口之后再签的加入条一律无效。被移除的入口仍可能签出有效的移除条（第 4 步只看结构），这属于可恢复的拒绝服务，用新纪元解决（S8.5）。
+- **性质**：结果只取决于条的集合；条的任意排列、任意重复都得到同一个 M。S14 要有性质测试。
+
+### S8.5 纪元
+
+- 第 1 纪元在升级时自动生成（S8.7）。
+- 新纪元只在一种情况下需要：某个入口被攻破，而且在被移除之前已经签进了别的东西。
+- **CLI**（P1c）：`molchuan roster reset [--drop <id> ...]`。只能在持有根私钥的入口上运行（第一个入口，或者用备份恢复了它的 `identity.pem` 的机器）。它把当前有效成员去掉 `--drop` 列出的，签一条 `epoch = E+1` 的纪元条，然后像普通条一样推送出去。
+- 收到更高纪元的条之后，旧纪元的条不再参与求值，但保留 7 天再删，方便排查问题。
+
+### S8.6 存储与同步
+
+**存储**：入口（`server/hub/store`）和节点（`server/node/store`）各加一张表，都用追加的迁移：
+
+```sql
+CREATE TABLE roster_statements (
+  id        BLOB PRIMARY KEY,  -- sha256 of the signing input
+  body      BLOB NOT NULL,
+  signer    BLOB NOT NULL,
+  signature BLOB NOT NULL
+);
+CREATE TABLE roster_meta (
+  key   TEXT PRIMARY KEY,      -- 'root'
+  value BLOB NOT NULL
+);
+```
+
+**节点 RPC**（`proto/molchuan/node/v1/system.proto`，`SystemService` 新增）：
+
+```proto
+rpc SyncRoster(SyncRosterRequest) returns (SyncRosterResponse);
+
+message SyncRosterRequest {
+  bytes root = 1;                                  // SPKI DER
+  repeated molchuan.roster.v1.Signed statements = 2;
+}
+
+message SyncRosterResponse {
+  repeated molchuan.roster.v1.Signed statements = 1; // everything the node holds
+}
+```
+
+- **根的确定**：节点还没有根时，经属主通道来的 `SyncRoster` 可以设置根（SSH 和本机节点）；反向节点的根就是 `hub.json` 里钉住的公钥。之后 `root` 必须相同，不同就返回 `PermissionDenied`。
+- **语义**：节点按 S8.4 逐条接收请求里的条，再返回自己持有的全部条（数量是几十条，不必做差量）。
+- **节点事件**：节点的条集合因同步而变化时，在事件流上发 `RosterChanged{}`（`proto/molchuan/node/v1/event.proto` 的 `Event.kind` 新增 `RosterChanged roster = 23;`）。
+- **入口什么时候同步**：
+  1. 和节点的连接建立时，调一次 `SyncRoster`；
+  2. 自己签了新条，或者从任何地方学到新条时，对所有在线节点调 `SyncRoster`；
+  3. 常驻的节点订阅里看到 `RosterChanged`，就对那个节点调 `SyncRoster`。
+- **收敛路径**：入口 A 签了新条，推给节点 N；N 的条集合变了，发 `RosterChanged`；入口 B 在订阅 N 时看到这个事件，调 `SyncRoster(N)`，于是拿到了 A 的条。
+- **入口对客户端**：入口的条集合变化后，在自己的日志里发 `RosterChanged{}`（`proto/molchuan/hub/v1/event.proto` 的 `Event.kind` 新增 `RosterChanged roster = 17;`），客户端收到后刷新设备列表和入口列表。
+
+**求值结果变化后的效果**：
+
+| 角色 | 入口上 | 节点上 |
+|---|---|---|
+| 设备被移除 | 取消该设备的全部进行中请求（复用 `auth.Revoke` 里切断连接的逻辑，`server/hub/auth/auth.go:305-320`），之后拒绝它的票据 | — |
+| 节点被加入 | 注册表加入该节点；有 SSH 配置就照常拨号，没有就等它反向连进来 | 自己被加入时，从名册取得 ID |
+| 节点被移除 | 断开链路，移出注册表，删掉本地传输配置 | 自己被移除时，停止全部连接器（这是签了名的，所以可信），守护进程继续服务 unix socket |
+| 入口被加入或移除 | 刷新入口列表；被移除的入口签发的票据从此不认 | 启停对应的连接器（S9.2），拒绝来自被移除入口的连接 |
+
+### S8.7 从现有表迁移（P1b 升级时自动执行）
+
+入口启动时若 `roster_meta` 里没有 `root`：
+1. `root` = 自己 `identity.pem` 的公钥。
+2. 生成第 1 纪元条，由 root 签名，成员包括：
+   - 自己：`ROLE_ENTRY`，ID 用主机名 slug，`origin` 取第一个 `--origin`（没有就留空）；
+   - `devices` 表的每一行：`ROLE_DEVICE`，`id`、`title`、`create_time` 照抄，设备密钥填 `public_key`，passkey 填 `passkey`（即现有的 `credential` JSON）；
+   - `nodes` 表里有 `public_key` 的每一行（反向节点）：`ROLE_NODE`，`id`、`title` 照抄。
+3. 没有公钥的 SSH 节点和本机节点，在它们第一次经属主通道上报 `NodeInfo.public_key` 时，由入口自动签一条加入条，ID 照抄现有 ID。本机节点用 S7.4 的新 ID。
+4. 迁移之后的权威来源：
+   - **设备列表 = 名册**。`devices` 表不再写入；`last_seen` 挪到新表 `device_seen(device_id TEXT PRIMARY KEY, last_seen INTEGER)`，只在本地记录，不进名册。
+   - **节点身份 = 名册**。`nodes` 表只保留本入口自己的传输配置：`ssh_host`、`wsl_distro`、`kind`。
+   - `tokens` 表在 P1c 之前照常使用。
+5. 配对、注册、移除改为写名册：
+   - `AwaitPairing` 里原本调 `store.AddDevice` 的地方（`server/hub/auth/pairing.go:259`），改为签一条设备的加入条；
+   - 节点注册的批准（`server/hub/enrollment.go:465-495`），改为签一条节点的加入条；
+   - `RevokeDevice` 和 `RemoveNode`，改为签移除条，列出该成员当前的全部标签。
+
+**测试**：用一个装了两台设备、一个反向节点、一个 SSH 节点的旧数据库启动新入口，`ListDevices`、`ListNodes` 的结果与升级前一致；SSH 节点连上后名册里多出它的加入条。
+
+---
+
+## S9 多入口（P1c）
+
+### S9.1 第二个入口加入
+
+- **命令**：在新机器上运行 `molchuan entry join <已有入口的 URL> [--origin <本入口的对外地址>]`。
+- **流程**：复用节点注册的公开服务 `NodeEnrollmentService`（`proto/molchuan/hub/v1/enrollment.proto`）和整套限速：
+  1. `StartNodeEnrollment` 新增 `EnrollmentRole role = N`（`NODE` 或 `ENTRY`）和 `string origin = N+1`。新入口用自己的 `identity.pem` 作为注册密钥，签名消息不变。
+  2. 审批卡片、`molchuan pairings` 和 `molchuan approve` 显示角色。批准一个入口，就等于信任它能签名册，卡片上要写明这一点。
+  3. 批准后，已有入口签一条 `ROLE_ENTRY` 的加入条（ID 用主机名 slug，带上 `origin`）。
+  4. `AwaitNodeEnrollment` 的响应新增 `bytes root` 和 `repeated molchuan.roster.v1.Signed statements`。新入口保存后启动。
+- 新入口启动后没有任何 SSH 配置。节点会因为名册里出现了带 `origin` 的新入口而主动连过来（S9.2）。需要的话，主人可以在新入口上另外添加 SSH 节点。
+- **配对只在发起它的入口上有效**：配对和注册请求都放在内存里（`auth.pairings`），批准也必须在同一个入口上完成。这是现状，写进文档即可。
+
+### S9.2 节点连接所有入口
+
+- **配置**：`hub.json` 改为 `entries.json`：
+
+  ```json
+  {
+    "root": "<base64 SPKI>",
+    "bootstrap": {"origin": "https://a.example", "public_key": "<base64 SPKI>"}
+  }
+  ```
+
+  首次启动时从旧的 `hub.json` 迁移：`root` 和 `bootstrap.public_key` 都取 `HubPublicKey`，`bootstrap.origin` 取 `Origin`。迁移后删除 `hub.json`。节点 ID 不再写在文件里，从名册得到（S7.2）。
+- **要连的入口**：名册里全部有效的 `ROLE_ENTRY` 成员中 `origin` 非空的那些，再加上 `bootstrap`（名册还没同步下来时靠它）。每个入口一个 `ReverseConnector`，各自维护状态和退避（`server/node/connect.go`）。
+- **跳过已经在用 SSH 连着的入口**：某个入口的控制桥正经属主通道连着本节点时（`BridgeHello.entry_key` 等于它的公钥），暂停对它的反向连接器，免得同一个入口出现两条链路。
+- **握手**：`ConnectNodeMessage`（`server/internal/nodeauth/nodeauth.go:91-93`）里的 `node_id` 用名册里的 ID，`hub key` 换成目标入口的公钥。入口在 `HandleNodeConnect`（`enrollment.go:519-563`）里改为检查“节点公钥是名册中的有效节点”，不再查本地 `nodes` 表。
+- **停连规则**（取代 S5 的 `REVOKED` 判定）：
+  - 签了名的名册显示**本节点被移除**：停止全部连接器。
+  - 签了名的名册显示**某个入口被移除**：停止对它的连接器。
+  - 任何入口返回的 `NotFound`、403 + `X-Molchuan-Revoked`：只对那个入口退避到 5 分钟，同时尝试从其他入口同步名册。不再永久停止。
+
+### S9.3 控制桥按入口分槽
+
+- **proto**（`proto/molchuan/node/v1/system.proto:181-183`）：
+
+  ```proto
+  message BridgeHello {
+    // Deprecated once the node has a roster: the id comes from the roster.
+    string node_id = 1;
+    // Identity of the entry opening this bridge.
+    bytes entry_key = 2;
+    string entry_id = 3;
+    // One-time renames of node ids, old to new (S7.4).
+    map<string, string> renamed = 4;
+  }
+  ```
+
+- **节点**（`server/node/bridge.go`）：把唯一的 `active` 换成 `map[entryID]*bridgeLink`。新的 `Serve` 只替换同一个入口的旧链路（顺带关掉旧流），其他入口的链路不受影响。
+- **出站调用**（`bridge.Call`，`bridge.go:105-110`）：按“最近一次 hello 的时间”从新到旧依次尝试各条链路。某个入口返回 `Unavailable` 就换下一个；全部失败才返回 `Unavailable`。这属于连接层的重试，符合工程约定。
+- `Shutdown` 关闭全部链路（`svc_system.go:57-65`）。
+- **入口**（`server/hub/nodes/node.go:385-387`）：hello 带上自己的公钥和入口 ID。
+- watch 的跨节点送达（`watch.go:450-500`）不需要记录经过哪个入口：节点 ID 全局一致，任何入口都能转达。
+
+### S9.4 给客户端的入口列表
+
+- `DeviceService` 新增 `rpc ListEntries(ListEntriesRequest) returns (ListEntriesResponse);`，需要登录：
+
+  ```proto
+  message Entry {
+    string name = 1;        // "entries/{id}"
+    string title = 2;
+    string origin = 3;
+    bytes public_key = 4;   // SPKI DER
+  }
+  message ListEntriesResponse { repeated Entry entries = 1; }
+  ```
+
+- 内容来自名册求值结果，只列出 `origin` 非空的入口。
+- 入口的 `RosterChanged` 事件（S8.6）提示客户端刷新这个列表。
+
+---
+
+## S10 会话票据（P1c）
+
+### S10.1 格式
+
+- 载荷是 `molchuan.roster.v1.Ticket`（S8.2）。
+- 字符串形式：`"mt1." + base64url(body) + "." + base64url(sig)`，不带填充，`sig` 是入口私钥对 `"molchuan-ticket-v1\n" || body` 的签名。
+- 它就放在今天 `SignIn.token`（`proto/molchuan/hub/v1/auth.proto`）的位置上，客户端把它当成不透明字符串，原样放进 `Authorization: Bearer` 或 cookie `molchuan_session`。所以客户端的发送逻辑不用改。
+
+### S10.2 签发
+
+- 在今天调 `issue` 的地方签发（`server/hub/auth/auth.go:176-185`）：配对取走登录时、设备密钥或 passkey 登录完成时。
+- `issuer` 是本入口的公钥，`expire_time = issue_time + 30 天`，`id` 是 16 字节随机数。
+
+### S10.3 验证（每个请求）
+
+1. 前缀是 `mt1.` 就按票据处理，否则按旧 token 处理（S10.7）。
+2. 验签，`issuer` 必须是名册中的有效入口。
+3. `device` 必须是名册中的有效设备。
+4. 当前时间早于 `expire_time`。
+5. `id` 不在本入口的注销表里（S10.6）。
+6. 任一条不满足就返回 `Unauthenticated`。
+
+### S10.4 续期
+
+- 票据的 `issue_time` 早于 24 小时前时，本入口签一张新票据（`issuer` 是本入口），放在响应头 `X-Molchuan-Token` 里；请求是带 cookie 来的，就同时 `Set-Cookie`，`Max-Age` 设为 30 天。这样也修掉了“cookie 在登录 30 天后准时过期”的问题。
+- 客户端收到 `X-Molchuan-Token` 就替换保存的票据：安卓在 `net/Hub.kt` 的拦截器里处理，桌面端在 `proxy.rs` 里处理，浏览器靠 cookie 自动完成。
+- 流式请求（Watch、终端 WebSocket）在建立时续期。
+
+### S10.5 passkey 进名册
+
+- 批准时把凭据冻结进名册的设备成员（`Member.passkey`）。今天冻结的位置在 `DecidePairing`（`pairing.go:216-221`）。
+- 登录时按 user handle（即设备 ID）在名册里找凭据（`pairing.go:438-449` 改为查名册）。
+- **删掉登录后的凭据写回**：`pairing.go:456-462` 和 `store.SetCredential`（`store.go:262-267`）。签名计数今天本来就没有检查（go-webauthn 只设置 `CloneWarning`，没有人读）。
+- **rpId**：取 origin 的主机名（`pairing.go:476-482`）。同一个域名下的多个入口副本（比如几台机器跑同一个 Cloudflare Tunnel）共用一个 rpId，所以同一个 passkey 在这些副本上都能用。不同域名的入口要各自配对，每个 passkey 算一台独立的设备。这一点写进文档。
+
+### S10.6 注销
+
+- `Logout`（`server/hub/auth/service.go:66-74`）把票据 `id` 记进本入口的注销表 `ticket_logouts(id BLOB PRIMARY KEY, expires INTEGER)`，过期后清理，并清除 cookie。
+- 注销只在本入口生效。要让一台设备在所有入口都失效，就移除这台设备。
+
+### S10.7 从 token 迁移
+
+- 旧 token 路径保留一个版本：带旧 token 的请求照今天的逻辑验证（`tokens` 表），通过后在响应里带上 `X-Molchuan-Token` 新票据。客户端换成票据后，就不再发旧 token。
+- 下一个版本删除旧路径、`tokens` 表和 `RenewToken`。
+
+### S10.8 测试
+
+- 票据：验签失败、签发入口不在名册、设备被移除、过期、已注销，分别返回 `Unauthenticated`。
+- 端到端：在入口 A 登录，用同一张票据调入口 B 成功；在 A 上移除这台设备，B 在名册同步后切断这台设备的 Watch。
+- 续期：发出超过 24 小时的票据，响应里带新票据；cookie 请求带 `Set-Cookie`。
+- 迁移：旧 token 请求成功并拿到 `X-Molchuan-Token`。
+
+---
+
+## S11 客户端的入口列表与切换（P1c、P2）
+
+### S11.1 安卓（P1c）
+
+- **保存的内容**（`android/.../auth/Account.kt:148-152`）：今天的 `hub_url` 和 `hub_key` 改为 `entries`，即 JSON 列表 `[{id, title, origin, key}]`，再加上 `entry_current` 和 `token`（票据）。迁移时把旧的 `hub_url`、`hub_key` 变成列表里唯一的一项。
+- **列表的来源**：配对时只有一项，就是配对的那个入口。之后每次连上某个入口，都调 `ListEntries` 刷新整个列表，并在收到 `RosterChanged` 时再刷新。
+- **验 Hello**：本进程里第一次连某个入口时，先调 `Hello`，确认返回的公钥等于列表里该入口的 `key`，并检查时间戳与本机时间相差不超过 5 分钟，然后才发送票据。不一致就跳过这个入口。
+- **切换**（`state/Store.kt` 的 `sync` 循环）：当前入口连续两次连接失败（网络错误或 `Unavailable`），就按列表顺序换下一个。
+- **`Unauthenticated`**：只有列表里所有连得上的入口都拒绝这张票据时，才清掉票据、进入锁定状态（今天是第一次拒绝就清，`Account.kt:106-113`）。原因是某个入口可能还没同步到这台设备的加入条。
+- 票据续期见 S10.4。切换入口全程不需要签名，所以不弹指纹。
+
+### S11.2 桌面端（P1c）
+
+- `StoredHub`（`desktop/src-tauri/src/store.rs:59-67`）加 `key: Option<String>`（配对时钉住的公钥）和 `entries: Vec<EntryRef>`。`token` 换成票据，同一组入口共用。
+- 代理（`proxy.rs:643-756`）：转发到当前入口失败（连不上）时，在同一组入口里按顺序换下一个；本进程第一次向某个入口注入票据前先验 Hello（同 S11.1）。收到 `X-Molchuan-Token` 就更新保存的票据。
+- `web/src/lib/desktopAuth.ts`：配对时验 Hello，把公钥交给 Rust 端保存。
+- standalone 模式（本机拉起的 sidecar）只有一个入口，行为不变。
+
+### S11.3 Happy Eyeballs（P2）
+
+- 同时向列表前两个入口发起连接，第二个延迟 250 毫秒，谁先完成 Hello 校验就用谁，另一个取消。
+- 用成功的那个更新 `entry_current`，下次优先用它。
+
+### S11.4 Web
+
+- 浏览器只连同源的入口（`web/src/rpc/client.ts:53`）。浏览器的容灾靠“同一域名、多个入口副本”实现，客户端不做切换。
+
+---
+
+## S12 属主应急 CLI（P0）
+
+- **命令**：`molchuan-node admin [--root DIR] [--json] <子命令>`。只连属主通道 `<root>/run/node.sock`，守护进程没在运行时报错退出，不自动拉起。
+- **子命令**：
+
+| 子命令 | 作用 | 调用 |
+|---|---|---|
+| `sessions` | 列出会话：ID、标题、智能体、状态（运行中、等待输入、空闲） | `SessionService` 的列表接口 |
+| `show <session> [--last N]` | 打印最后 N 个条目的文本摘要，默认 20 | `SessionService.GetSessionView` |
+| `prompts` | 列出所有等待批准或回答的条目：会话、条目 ID、标题、选项 ID | 由各会话视图汇总 |
+| `answer <session> <item> [--option ID] [--text T]` | 回答一个待处理的条目；不给 `--option` 时选默认的允许或提交选项（同 `thread answer`） | `SessionService.AnswerPrompt` |
+| `send <session> --text T` | 发一条消息 | `SessionService.SendMessage` |
+| `cancel <session>` | 取消当前 turn | `SessionService` 的取消接口 |
+| `stop` | 关闭守护进程（就是现有的 `molchuan-node stop`） | `SystemService.Shutdown` |
+
+- 输出默认是给人看的文本，`--json` 输出 proto JSON。
+- 实现放在 `server/cmd/molchuan-node`（或 `server/node/admin_cli.go`），复用 `daemon.go` 的 `dial`（L289）。
+- **测试**：起一个带假 claude 的节点，让会话停在等待批准，用 `admin prompts` 看到它，用 `admin answer` 批准，会话继续。
+
+---
+
+## S13 备份与恢复（P0）
+
+### S13.1 命令
+
+- **`molchuan backup [--data DIR] --out FILE`**：
+  - 口令从终端读取两次；非交互环境读取环境变量 `MOLCHUAN_BACKUP_PASSPHRASE`。
+  - 内容：数据目录下的 `identity.pem`、数据库（用 `VACUUM INTO` 拷一份一致的快照，hub 运行中也能备份），以及数据目录里其他的普通文件。不包括 `admin.sock`、日志和临时文件。
+  - 格式：tar 包，用 age（`filippo.io/age`，新增依赖）的 scrypt 口令接收者加密。文件头写明格式版本 `molchuan-backup-v1`。
+- **`molchuan restore [--data DIR] --in FILE [--force]`**：
+  - hub 正在运行（`admin.sock` 能连上）时拒绝执行。
+  - 数据目录非空时，没有 `--force` 就拒绝；有 `--force` 时先把旧目录改名为 `<DIR>.bak-<时间戳>`。
+  - 解密、解包，恢复文件权限（目录 0700，文件 0600）。
+- **不备份的**：SSH 私钥（`~/.ssh`）、节点的状态（在各节点上）、桌面端和安卓上的数据。
+
+### S13.2 服务单元
+
+- `deploy/launchd/top.onemolchuan.molchuan.plist`：`KeepAlive`，日志写到 `~/Library/Logs/molchuan.log`，`--origin` 留作占位符。
+- `deploy/systemd/molchuan.service`：用户级单元，`Restart=on-failure`。
+- `deploy/README.md`：安装步骤，以及“用 Tailscale Serve 或 Cloudflare Tunnel 对外提供 HTTPS”的写法。
+
+### S13.3 测试
+
+- 备份后清空数据目录，再恢复：`identity.pem` 字节一致，设备列表一致，旧 token 仍然有效。
+- 口令错误时恢复失败，数据目录不动。
+- hub 运行中执行 `restore` 被拒绝。
+
+---
+
+## S14 测试清单
+
+每一项都放进 `make test` 能跑到的位置。只能在 Unix 上跑的放进 `*_unix_test.go`。
+
+### P0
+- S2.5、S3、S4.4、S5.3、S12、S13.3 里列出的测试。
+- 回归：`kill -9` hub 进程后，节点上正在跑的会话继续产生事件；重启 hub 后客户端能看到这些事件（今天就该成立，补一个测试固定下来）。
+- 回归：hub 断开期间，等待批准的条目一直等待，不超时、不自动拒绝。
+
+### P1a
+- S6.5 列出的测试。
+
+### P1b
+- **名册单元测试**（`server/internal/roster`）：
+  - 签名：错误签名、错误前缀、篡改 body 都被拒收。
+  - 格式：`version != 1`、`kind` 为空时，整个同步失败（`FailedPrecondition`）。
+  - 求值：加入、移除、重复加入同一公钥、并发加入与移除（add-wins）。
+  - 级联：入口 X 被移除后签的加入条无效；X 被移除之前签的加入条仍然有效。
+  - 被移除的入口签的移除条仍然生效（第 4 步只看结构）。
+  - 纪元：高纪元出现后，旧纪元的条不再参与求值。
+  - ID 冲突：两个公钥不同、ID 相同的节点，按 S7.3 改名，结果与顺序无关。
+  - **性质测试**：随机生成 30 条以内的条（加入、移除、纪元，签名者随机取自若干入口和根），对任意排列和任意重复，求值结果完全相同。至少跑 1000 组。
+- 迁移测试（S8.7）。
+- 同步测试：入口 A 签一条，经节点 N 转达，入口 B 在一次 `RosterChanged` 之后拿到。
+- `"local"` 改名测试（S7.4）：改名前带有 `WatchCallback.node_id = "local"` 的条目，改名后指向新 ID；重复收到同一个改名不会再次改写。
+
+### P1c
+- S10.8 列出的测试。
+- **双入口端到端**（`server/hub/multientry_e2e_test.go`）：起入口 A、B 和三个节点（假 claude、假 codex、假 ACP）：
+  1. 节点在 A、B 上同时在线；
+  2. 经 A 新建会话、对话；关掉 A；客户端带游标连 B，续上事件流；
+  3. 经 B 批准一个等待中的工具调用；
+  4. 跨节点委派在 A 关掉后经 B 完成；
+  5. 在 B 上移除一台设备，A 恢复后在名册同步时切断这台设备；
+  6. 在 B 上移除一个节点，这个节点停止全部连接器。
+- 两个构建不同的入口同时连一个节点，节点只被替换一次，升到较高的版本（S4.3）。
+- 安卓 `HubContractTest`：配对后拿到入口列表；第一个入口关掉后，同步经第二个入口继续。
+
+---
+
+## S15 盲中继（远期，设计草案）
+
+只在第七节的条件出现时再做。保留这份草案，是因为它在网络拓扑上有价值：让 NAT 后面的入口经一个公网点被节点和原生客户端连上，而这个公网点不持有任何密钥。
+
+- **角色**：`molchuan-node --relay`，或者入口上的一个端点。它不持有私钥，只存一份名册的副本（名册不含秘密），用来做准入。
+- **登记**：NAT 后的一方（入口或节点）对中继保持一条出站 WSS：`GET /relay/listen`。中继发一个挑战，对方用自己的密钥签名证明身份；中继确认这个公钥是名册中的有效成员后，按公钥指纹登记。
+- **拨号**：想连它的一方 `GET /relay/dial?to=<指纹>`。中继通过登记连接通知目标；目标再开一条新的 WSS `GET /relay/accept?id=<拨号 ID>`；中继把两条 WSS 首尾拼接，之后只转发字节。
+- **里面跑什么**：现有的 `nodeauth` 双向 TLS 1.3（`server/internal/nodeauth/nodeauth.go:309-329`），再加 h2c。被拨号的一方当 TLS 服务端。
+- **限制**：浏览器用不了（浏览器不能在 WebSocket 里自己跑 TLS）。中继能看到谁在和谁通信、流量多大，看不到内容。
