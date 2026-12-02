@@ -48,7 +48,7 @@ message StartNodeEnrollmentResponse {
   // Six digits shown in the terminal for interactive approval.
   string code = 2;
   google.protobuf.Timestamp expire_time = 3;
-  // Node key signs "molchuan-node-enroll-v1\n{enrollment}\n{base64url challenge}".
+  // Node key signs "molchuan-node-enroll-v2\n{enrollment}\n{base64url challenge}\n{sha256_hex(hub_public_key)}".
   bytes challenge = 4;
   // Hub identity proof (same format as AuthService.Hello) so the node pins the hub key.
   bytes hub_public_key = 5;

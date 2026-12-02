@@ -249,7 +249,7 @@ type StartNodeEnrollmentResponse struct {
 	// Six digits shown in the terminal for interactive approval.
 	Code       string                 `protobuf:"bytes,2,opt,name=code,proto3" json:"code,omitempty"`
 	ExpireTime *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=expire_time,json=expireTime,proto3" json:"expire_time,omitempty"`
-	// Node key signs "molchuan-node-enroll-v1\n{enrollment}\n{base64url challenge}".
+	// Node key signs "molchuan-node-enroll-v2\n{enrollment}\n{base64url challenge}\n{sha256_hex(hub_public_key)}".
 	Challenge []byte `protobuf:"bytes,4,opt,name=challenge,proto3" json:"challenge,omitempty"`
 	// Hub identity proof (same format as AuthService.Hello) so the node pins the hub key.
 	HubPublicKey  []byte `protobuf:"bytes,5,opt,name=hub_public_key,json=hubPublicKey,proto3" json:"hub_public_key,omitempty"`

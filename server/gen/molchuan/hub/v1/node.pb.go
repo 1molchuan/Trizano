@@ -876,8 +876,10 @@ func (x *ListNodeEnrollmentsResponse) GetEnrollments() []*NodeEnrollment {
 type DecideNodeEnrollmentRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The enrollment id, or its 6-digit code.
-	Enrollment    string `protobuf:"bytes,1,opt,name=enrollment,proto3" json:"enrollment,omitempty"`
-	Approve       bool   `protobuf:"varint,2,opt,name=approve,proto3" json:"approve,omitempty"`
+	Enrollment string `protobuf:"bytes,1,opt,name=enrollment,proto3" json:"enrollment,omitempty"`
+	Approve    bool   `protobuf:"varint,2,opt,name=approve,proto3" json:"approve,omitempty"`
+	// Six-digit code shown on the node terminal; required when approving.
+	Code          string `protobuf:"bytes,3,opt,name=code,proto3" json:"code,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -924,6 +926,13 @@ func (x *DecideNodeEnrollmentRequest) GetApprove() bool {
 		return x.Approve
 	}
 	return false
+}
+
+func (x *DecideNodeEnrollmentRequest) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
 }
 
 type DecideNodeEnrollmentResponse struct {
@@ -1026,12 +1035,13 @@ const file_molchuan_hub_v1_node_proto_rawDesc = "" +
 	"\x0fkey_fingerprint\x18\b \x01(\tR\x0ekeyFingerprint\"\x1c\n" +
 	"\x1aListNodeEnrollmentsRequest\"`\n" +
 	"\x1bListNodeEnrollmentsResponse\x12A\n" +
-	"\venrollments\x18\x01 \x03(\v2\x1f.molchuan.hub.v1.NodeEnrollmentR\venrollments\"W\n" +
+	"\venrollments\x18\x01 \x03(\v2\x1f.molchuan.hub.v1.NodeEnrollmentR\venrollments\"k\n" +
 	"\x1bDecideNodeEnrollmentRequest\x12\x1e\n" +
 	"\n" +
 	"enrollment\x18\x01 \x01(\tR\n" +
 	"enrollment\x12\x18\n" +
-	"\aapprove\x18\x02 \x01(\bR\aapprove\"I\n" +
+	"\aapprove\x18\x02 \x01(\bR\aapprove\x12\x12\n" +
+	"\x04code\x18\x03 \x01(\tR\x04code\"I\n" +
 	"\x1cDecideNodeEnrollmentResponse\x12)\n" +
 	"\x04node\x18\x01 \x01(\v2\x15.molchuan.hub.v1.NodeR\x04node*d\n" +
 	"\bNodeKind\x12\x19\n" +

@@ -126,7 +126,7 @@ export type StartNodeEnrollmentResponse = Message<"molchuan.hub.v1.StartNodeEnro
   expireTime?: Timestamp | undefined;
 
   /**
-   * Node key signs "molchuan-node-enroll-v1\n{enrollment}\n{base64url challenge}".
+   * Node key signs "molchuan-node-enroll-v2\n{enrollment}\n{base64url challenge}\n{sha256_hex(hub_public_key)}".
    *
    * @generated from field: bytes challenge = 4;
    */

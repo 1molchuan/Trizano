@@ -136,6 +136,8 @@ message DecideNodeEnrollmentRequest {
   // The enrollment id, or its 6-digit code.
   string enrollment = 1;
   bool approve = 2;
+  // Six-digit code shown on the node terminal; required when approving.
+  string code = 3;
 }
 
 message DecideNodeEnrollmentResponse {
