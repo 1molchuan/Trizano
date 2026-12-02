@@ -126,49 +126,23 @@ func Verify(s *rosterv1.Signed) (*Verified, error) {
 	return &Verified{ID: statementID(s.Signer, input), Signed: s, Statement: st}, nil
 }
 
-// checkStatement rejects statements Evaluate could not place: epochs start
-// at 1, and every member needs a role, an id and a key or credential.
+// checkStatement rejects what Evaluate cannot read, whoever signed it: epoch
+// 0, which Roster.Epoch uses for "none", an add without a member, and a tag
+// that is not a sha256.
 func checkStatement(st *rosterv1.Statement) error {
 	if st.Epoch == 0 {
 		return connect.NewError(connect.CodeInvalidArgument, "名册条缺少纪元")
 	}
 	switch k := st.Kind.(type) {
-	case *rosterv1.Statement_EpochStart:
-		for _, m := range k.EpochStart.GetMembers() {
-			if err := checkMember(m); err != nil {
-				return err
-			}
-		}
 	case *rosterv1.Statement_Add:
-		return checkMember(k.Add.GetMember())
+		if k.Add.Member == nil {
+			return connect.NewError(connect.CodeInvalidArgument, "名册加入条缺少成员")
+		}
 	case *rosterv1.Statement_Remove:
-		for _, t := range k.Remove.GetTags() {
+		for _, t := range k.Remove.Tags {
 			if len(t) != len(Tag{}) {
 				return connect.Errorf(connect.CodeInvalidArgument, "名册移除条的标签长度不对：%d", len(t))
 			}
-		}
-	}
-	return nil
-}
-
-func checkMember(m *rosterv1.Member) error {
-	switch {
-	case m == nil:
-		return connect.NewError(connect.CodeInvalidArgument, "名册加入条缺少成员")
-	case m.Role != rosterv1.Role_ROLE_DEVICE && m.Role != rosterv1.Role_ROLE_NODE && m.Role != rosterv1.Role_ROLE_ENTRY:
-		return connect.Errorf(connect.CodeInvalidArgument, "名册成员的角色不对：%v", m.Role)
-	case m.Id == "":
-		return connect.NewError(connect.CodeInvalidArgument, "名册成员缺少 ID")
-	case m.Passkey != "":
-		if m.Role != rosterv1.Role_ROLE_DEVICE || len(m.PublicKey) != 0 {
-			return connect.NewError(connect.CodeInvalidArgument, "只有设备能用 passkey，而且不能同时带公钥")
-		}
-		if len(credentialID(m.Passkey)) == 0 {
-			return connect.NewError(connect.CodeInvalidArgument, "名册成员的 passkey 缺少凭据 ID")
-		}
-	default:
-		if _, err := nodeauth.ParseP256PublicKey(m.PublicKey); err != nil {
-			return connect.Errorf(connect.CodeInvalidArgument, "名册成员的公钥不对：%v", err)
 		}
 	}
 	return nil
@@ -227,9 +201,6 @@ func (s *Set) Merge(batch []*rosterv1.Signed) (added []*Verified, rejected []err
 	}
 	return added, rejected, nil
 }
-
-// Len returns how many statements s holds.
-func (s *Set) Len() int { return len(s.byID) }
 
 // All returns every statement in s, ascending by ID.
 func (s *Set) All() []*Verified {

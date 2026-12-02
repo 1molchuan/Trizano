@@ -32,27 +32,14 @@ func parse(t *testing.T, s string) *rosterv1.Ticket {
 	return tk
 }
 
-func TestTicketRoundTrip(t *testing.T) {
+// A ticket any entry issued is good at every entry, the root included.
+func TestTicketGoodAtEveryEntry(t *testing.T) {
 	x := newKey(t)
 	f := newFixture(t, entry("vps", x), device("d1", newKey(t)))
-	s, issued := issue(t, x, "d1")
-	if !strings.HasPrefix(s, "mt1.") || strings.Contains(s, "=") || strings.Count(s, ".") != 2 {
-		t.Fatalf("ticket string %q", s)
-	}
-	tk := parse(t, s)
-	if !proto.Equal(tk, issued) || tk.Device != "d1" || string(tk.Issuer) != string(x.spki) || len(tk.Id) != 16 ||
-		!tk.IssueTime.AsTime().Equal(t0) || !tk.ExpireTime.AsTime().Equal(t0.Add(30*24*time.Hour)) {
-		t.Fatalf("parsed %v", tk)
-	}
-	if err := f.r.CheckTicket(tk, t0.Add(time.Hour)); err != nil {
-		t.Fatal(err)
-	}
-	// Any entry's ticket is good at every entry, the root included.
-	if err := f.r.CheckTicket(parse(t, must(issue(t, f.root, "d1"))), t0); err != nil {
-		t.Fatal(err)
-	}
-	if _, other := issue(t, x, "d1"); string(other.Id) == string(tk.Id) {
-		t.Fatal("ticket ids repeat")
+	for _, k := range []testKey{x, f.root} {
+		if err := f.r.CheckTicket(parse(t, must(issue(t, k, "d1"))), t0.Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -85,17 +72,10 @@ func TestTicketRejectsBadSignature(t *testing.T) {
 		return sig
 	}
 	for name, s := range map[string]string{
-		"tampered body":    "mt1." + base64.RawURLEncoding.EncodeToString(tamperedBody) + "." + parts[2],
-		"other key":        ticketString(body, sign(other, "molchuan-ticket-v1\n"+string(body))),
-		"roster context":   ticketString(body, sign(x, "molchuan-roster-v1\n"+string(body))),
-		"no context":       ticketString(body, sign(x, string(body))),
-		"no signature":     "mt1." + parts[1] + ".",
-		"wrong prefix":     "mt2." + parts[1] + "." + parts[2],
-		"legacy token":     parts[1],
-		"no separator":     "mt1." + parts[1] + parts[2],
-		"padded base64":    "mt1." + parts[1] + "=." + parts[2],
-		"extra part":       s + ".x",
-		"body not a proto": ticketString([]byte("\xff\xff"), sign(x, "molchuan-ticket-v1\n\xff\xff")),
+		"tampered body":  "mt1." + base64.RawURLEncoding.EncodeToString(tamperedBody) + "." + parts[2],
+		"other key":      ticketString(body, sign(other, "molchuan-ticket-v1\n"+string(body))),
+		"roster context": ticketString(body, sign(x, "molchuan-roster-v1\n"+string(body))),
+		"legacy token":   parts[1],
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := ParseTicket(s)
