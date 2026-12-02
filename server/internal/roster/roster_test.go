@@ -123,6 +123,11 @@ func TestVerifyRejectsMalformedMembers(t *testing.T) {
 			st.Kind = &rosterv1.Statement_EpochStart{EpochStart: &rosterv1.Epoch{Members: []*rosterv1.Member{entry("e", k), device("", pk)}}}
 			return st
 		}(),
+		"epoch 0": func() *rosterv1.Statement {
+			st := addStatement(device("d1", pk))
+			st.Epoch = 0
+			return st
+		}(),
 		"short tag": func() *rosterv1.Statement {
 			st := statement(1, t0)
 			st.Kind = &rosterv1.Statement_Remove{Remove: &rosterv1.Remove{Tags: [][]byte{make([]byte, 32), make([]byte, 31)}}}

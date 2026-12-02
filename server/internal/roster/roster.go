@@ -126,8 +126,12 @@ func Verify(s *rosterv1.Signed) (*Verified, error) {
 	return &Verified{ID: statementID(s.Signer, input), Signed: s, Statement: st}, nil
 }
 
-// checkStatement rejects statements whose members Evaluate could not key.
+// checkStatement rejects statements Evaluate could not place: epochs start
+// at 1, and every member needs a role, an id and a key or credential.
 func checkStatement(st *rosterv1.Statement) error {
+	if st.Epoch == 0 {
+		return connect.NewError(connect.CodeInvalidArgument, "名册条缺少纪元")
+	}
 	switch k := st.Kind.(type) {
 	case *rosterv1.Statement_EpochStart:
 		for _, m := range k.EpochStart.GetMembers() {
