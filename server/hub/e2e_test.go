@@ -413,6 +413,36 @@ func TestSessionSettingsThroughHub(t *testing.T) {
 	}
 }
 
+func TestProxyBlocksHubOnlyNodeRPCs(t *testing.T) {
+	th := startHub(t, tools(t), hub.Config{})
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+
+	for _, procedure := range []string{
+		nodev1connect.SystemServiceShutdownProcedure,
+		nodev1connect.SystemServiceOpenControlBridgeProcedure,
+	} {
+		req, err := http.NewRequestWithContext(th.ctx, http.MethodPost, th.url+"/nodes/local"+procedure, strings.NewReader("{}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+th.token)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusForbidden {
+			t.Errorf("POST %s: status = %d, want 403", procedure, resp.StatusCode)
+		}
+	}
+
+	// Node must remain online and answer regular RPCs.
+	if _, err := nodev1connect.NewSystemServiceClient(th.client("/nodes/local")).GetInfo(th.ctx, &nodev1.GetInfoRequest{}); err != nil {
+		t.Fatalf("node GetInfo after blocked Shutdown: %v", err)
+	}
+}
+
 // fakeLog reads what the fake claude CLI logged: the argv of the session's
 // process, which runs with --permission-mode unlike the catalog probe, and
 // the requests of every control_request it got.
