@@ -712,20 +712,19 @@ message SyncRosterResponse {
 
 ## S12 属主应急 CLI（P0）
 
-- **命令**：`molchuan-node admin [--root DIR] [--json] <子命令>`。只连属主通道 `<root>/run/node.sock`，守护进程没在运行时报错退出，不自动拉起。
+- **命令**：`molchuan-node admin [--root DIR] <子命令>`。按 Go `flag` 的惯例，参数写在位置参数前面。只连属主通道 `<root>/run/node.sock`，守护进程没在运行时报错退出，不自动拉起。
 - **子命令**：
 
 | 子命令 | 作用 | 调用 |
 |---|---|---|
 | `sessions` | 列出会话：ID、标题、智能体、状态（运行中、等待输入、空闲） | `SessionService` 的列表接口 |
-| `show <session> [--last N]` | 打印最后 N 个条目的文本摘要，默认 20 | `SessionService.GetSessionView` |
+| `show [--last N] <session>` | 打印最后 N 个条目的文本摘要，默认 20 | `SessionService.GetSessionView` |
 | `prompts` | 列出所有等待批准或回答的条目：会话、条目 ID、标题、选项 ID | 由各会话视图汇总 |
-| `answer <session> <item> [--option ID] [--text T]` | 回答一个待处理的条目；不给 `--option` 时选默认的允许或提交选项（同 `thread answer`） | `SessionService.AnswerPrompt` |
-| `send <session> --text T` | 发一条消息 | `SessionService.SendMessage` |
+| `answer [--option ID] [--text T] <session> <item>` | 回答一个待处理的条目；不给 `--option` 时选默认的允许或提交选项（同 `thread answer`） | `SessionService.AnswerPrompt` |
+| `send --text T <session>` | 发一条消息 | `SessionService.SendMessage` |
 | `cancel <session>` | 取消当前 turn | `SessionService` 的取消接口 |
-| `stop` | 关闭守护进程（就是现有的 `molchuan-node stop`） | `SystemService.Shutdown` |
 
-- 输出默认是给人看的文本，`--json` 输出 proto JSON。
+- 只输出给人看的文本。关闭守护进程用现有的 `molchuan-node stop`。
 - 实现放在 `server/cmd/molchuan-node`（或 `server/node/admin_cli.go`），复用 `daemon.go` 的 `dial`（L289）。
 - **测试**：起一个带假 claude 的节点，让会话停在等待批准，用 `admin prompts` 看到它，用 `admin answer` 批准，会话继续。
 
@@ -737,12 +736,12 @@ message SyncRosterResponse {
 
 - **`molchuan backup [--data DIR] --out FILE`**：
   - 口令从终端读取两次；非交互环境读取环境变量 `MOLCHUAN_BACKUP_PASSPHRASE`。
-  - 内容：数据目录下的 `identity.pem`、数据库（用 `VACUUM INTO` 拷一份一致的快照，hub 运行中也能备份），以及数据目录里其他的普通文件。不包括 `admin.sock`、日志和临时文件。
+  - 内容：数据目录下的 `identity.pem` 和数据库（用 `VACUUM INTO` 拷一份一致的快照，hub 运行中也能备份）。这就是数据目录里的全部状态，其余是 `hub.lock`、`hub.pid`、`admin.sock` 和 `ssh/`。
   - 格式：tar 包，用 age（`filippo.io/age`，新增依赖）的 scrypt 口令接收者加密。文件头写明格式版本 `molchuan-backup-v1`。
 - **`molchuan restore [--data DIR] --in FILE [--force]`**：
   - hub 正在运行（`admin.sock` 能连上）时拒绝执行。
-  - 数据目录非空时，没有 `--force` 就拒绝；有 `--force` 时先把旧目录改名为 `<DIR>.bak-<时间戳>`。
-  - 解密、解包，恢复文件权限（目录 0700，文件 0600）。
+  - 数据目录非空时，没有 `--force` 就拒绝。
+  - 先解密，口令错误在这一步失败，数据目录不动；之后有 `--force` 时把旧目录改名为 `<DIR>.bak-<时间戳>`，再解包，权限为目录 0700、文件 0600。
 - **不备份的**：SSH 私钥（`~/.ssh`）、节点的状态（在各节点上）、桌面端和安卓上的数据。
 
 ### S13.2 服务单元

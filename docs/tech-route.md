@@ -171,7 +171,7 @@ Mac mini 上的 hub 仍由 launchd 托管，不依赖桌面端。细节见 §4.6
 
 | 模块 | 职责 |
 |---|---|
-| `node`（`daemon.go`、`node.go`、`join.go`、`connect.go`、`admin_cli.go`、`health*.go`、`svc_*.go`） | `serve`（守护进程，监听属主通道 `run/node.sock` 与智能体通道 `orch/s.sock`，复制 CLI 到 `orch/molchuan-node`，存在 `hub.json` 时自动维护出站反向 WebSocket，`--connect` 已废弃）、`join`（交互式注册到 hub）、`attach`（stdio 桥）、`stop`（让守护进程停掉智能体后退出）和 `admin`（直连 `run/node.sock` 的属主应急 CLI）；各 Connect 服务的实现（`Shutdown` 仅允许属主通道）；控制桥（`bridge.go`）和独立于主路由的委派端点 `/internal/orch/*`（`orch_http.go`）；节点设置与单 owner 主机探针采样器（`healthSampler`：按需运行，2 秒采样、150 点/5 分钟环形缓冲、最后一个订阅者离开后宽限 30 秒停采，Linux/darwin/Windows 全无 CGO 手写采集，仅 `detail=true` 订阅时采集磁盘/网卡/Top 进程明细） |
+| `node`（`daemon.go`、`node.go`、`join.go`、`connect.go`、`admin_cli.go`、`health*.go`、`svc_*.go`） | `serve`（守护进程，监听属主通道 `run/node.sock` 与智能体通道 `orch/s.sock`，复制 CLI 到 `orch/molchuan-node`，存在 `hub.json` 时自动维护出站反向 WebSocket，`--connect` 已废弃）、`join`（交互式注册到 hub）、`attach`（stdio 桥）、`stop`（让守护进程停掉智能体后退出）和 `admin`（直连 `run/node.sock`、不经 hub 的属主应急 CLI：`sessions`、`show`、`prompts`、`answer`、`send`、`cancel`，只输出给人看的文本；关闭守护进程用 `stop`）；各 Connect 服务的实现（`Shutdown` 仅允许属主通道）；控制桥（`bridge.go`）和独立于主路由的委派端点 `/internal/orch/*`（`orch_http.go`）；节点设置与单 owner 主机探针采样器（`healthSampler`：按需运行，2 秒采样、150 点/5 分钟环形缓冲、最后一个订阅者离开后宽限 30 秒停采，Linux/darwin/Windows 全无 CGO 手写采集，仅 `detail=true` 订阅时采集磁盘/网卡/Top 进程明细） |
 | `node/session` | 每个会话一个 actor goroutine，是该会话状态的唯一所有者；维护显示模型（items 和 rev），持久化 native handle。时间线只在用到时留在内存里：节点启动时只读会话行，有请求要用时间线才从库里载入；没有智能体进程的会话闲置 5 分钟后把它放掉（列出会话、置顶、归档、改名不会载入）。会话管理器负责智能体探测（结果按 CLI 版本缓存）、排队与插话、fork 与 rewind、交接、watch、原生会话导入（Claude Code、Codex 读 transcript，ACP 智能体经 `driver.Importer`，§5.3）、标题生成和用量回填（§5.4） |
 | `node/driver/*` | 智能体驱动，见 §5 |
 | `node/terminal` | PTY（`creack/pty`）上的登录 shell 和智能体原生界面；有 tmux 时持久化（将来可加 zellij、herdr，接口参考 Moshi 的 mux drivers） |
@@ -540,7 +540,7 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 | M7 多智能体编排与用量 ✅ | v0.4.0：委派 CLI 与内置 MCP server、跨节点控制桥、watch 回调、零 LLM 交接、worktree 隔离与清理；按轮次的用量与费用、hub 汇总、自定义价格、历史回填；Web 用量面板与安卓用量页 | `hub/orch_e2e_test.go`：经 hub 让假 claude 用注入的 CLI 委派一个带 watch 的子会话，并确认从外部经 hub 访问 `/nodes/{node}/internal/*` 被拒（403）；用量汇总和价格估算有单元测试 |
 | M8 桌面端 ✅ | v0.4.x–v0.5.3：Tauri v2 桌面端，standalone 与 remote 双模式，设备密钥登录，托盘、角标与系统通知；品牌改为 Trizano；推 `v*` 标签由 CI 构建 macOS、Windows、Linux 安装包 | CI 上跑 `cargo test`（本地代理、hub 存储、设备密钥）并出三平台安装包；Mac mini 上装 dmg 实测 |
 | M9 多智能体讨论室（P1） ✅ | 契约新增 `DiscussionConfig` / `DiscussionEntry` / `DiscussionProgress`（零新增 RPC）；确定性讨论引擎（`committee`/`oxford`/`review` 声明式预设、增量游标、`ResolveDiscussionMode` 只读安全边界、批准冒泡与自动作废、`/summarize` 立即总结）；`discuss.start\|post\|read\|stop` CLI/MCP 与技能说明；Web 与 Android 双端新建配置、群聊时间线、`@` 补全与安卓侧栏参与者集成 | 讨论引擎单元测试与节点集成测试、hub 端到端测试（`fakeclaude` + `fakecodex` + `fakeacp` 完整跑完圆桌会诊、批准冒泡与 CLI `--watch`）、Web `tsc` + `vitest`、Android 编译与单元测试、以及浏览器与安卓模拟器实机截图验证 |
-| M10 多入口与容灾（P0 ✅，P1a–P2 规划中） | hub 降为可丢弃的入口角色，节点同时连所有入口；入口签名的名册（只增的加入、移除声明，按集合合并）让各入口对设备、节点、入口的看法一致；会话票据跨入口通用；事件按节点游标续传。分 P0、P1a、P1b、P1c、P2 五期，计划见 [decentralization.md](decentralization.md)，规范见 [decentralization-spec.md](decentralization-spec.md) | P0 已落地：通道隔离、代理拦截、只升不降替换、反向连接错误分类、`--no-local-node`、`molchuan-node admin`、`molchuan backup/restore` 与 `deploy/` 单元，以及 hub `kill -9` 存活与审批不自动拒绝回归测试；后续按规范 S14 分期验收 |
+| M10 多入口与容灾（P0 ✅，P1a–P2 规划中） | hub 降为可丢弃的入口角色，节点同时连所有入口；入口签名的名册（只增的加入、移除声明，按集合合并）让各入口对设备、节点、入口的看法一致；会话票据跨入口通用；事件按节点游标续传。分 P0、P1a、P1b、P1c、P2 五期，计划见 [decentralization.md](decentralization.md)，规范见 [decentralization-spec.md](decentralization-spec.md) | P0 已落地：通道隔离、代理拦截、只升不降替换、反向连接错误分类、`--no-local-node`、`molchuan-node admin`、`molchuan backup/restore` 与 `deploy/` 单元，以及“hub 停掉后节点会话照常运行、待批准条目不被自动拒绝”的回归测试；后续按规范 S14 分期验收 |
 
 ## 13. 风险
 
@@ -565,7 +565,7 @@ P0 不改持久化格式，在单入口形态下完成了安全边界收紧、�
 - **代理拦截与属主关闭权限**：hub 反向代理拒绝客户端调用 `SystemService/Shutdown` 与 `SystemService/OpenControlBridge`（403）；节点仅在属主 unix socket（`run/node.sock`）上接受 `Shutdown`，反向连接与 `orch/s.sock` 返回 `PermissionDenied`。
 - **反向连接与跨节点容错**：`/nodes-connect` 签名无效仅返回 `403`（不再附带 `X-Molchuan-Revoked`），节点退避重试而不永久停连；`serve` 只要发现 `<root>/hub.json` 就自动启动反向连接器（`--connect` 保留为已废弃的空操作参数），经 `attach` 重启后反向连接不会丢失；跨节点控制桥遇到未知目标节点时返回可重试的 `Unavailable`，使 watch 投递留在 6 小时重试窗口内。
 - **版本注入与只升不降**：`Makefile` 与桌面端 CI 通过 `-ldflags` 统一注入 `internal/version.Version`；发布版本（`MAJOR.MINOR.PATCH`）之间只升不降，避免不同版本的入口来回降级替换节点守护进程；开发构建继续按哈希替换。
-- **纯入口模式、应急 CLI 与加密备份**：`molchuan --no-local-node` 支持不挂本机节点的纯入口部署；`molchuan-node admin` 直连 `run/node.sock` 在所有入口不可用时查看会话、批准/取消待决请求与停服；`molchuan backup` / `restore` 通过 SQLite `VACUUM INTO` 和 `age` scrypt 加密在线备份与恢复入口身份密钥及数据库；`deploy/` 提供 macOS launchd、Linux systemd 用户级单元和 Tailscale Serve / Cloudflare Tunnel 配置说明。
+- **纯入口模式、应急 CLI 与加密备份**：`molchuan --no-local-node` 支持不挂本机节点的纯入口部署；`molchuan-node admin` 直连 `run/node.sock`，在所有入口不可用时查看会话和待批准的条目、回答、发消息、取消当前轮次（关闭守护进程仍用 `molchuan-node stop`）；`molchuan backup` 打包 `identity.pem` 和用 SQLite `VACUUM INTO` 拷出的 `hub.db` 快照，这就是数据目录里的全部状态（其余是 `hub.lock`、`hub.pid`、`admin.sock` 和 `ssh/`），用 `age` scrypt 口令加密，hub 运行中也能备份；`molchuan restore` 在 hub 运行时拒绝执行，先解密再动数据目录（口令错误时数据目录不变），`--force` 时把旧目录改名为 `<DIR>.bak-<时间>`；`deploy/` 提供 macOS launchd、Linux systemd 用户级单元和 Tailscale Serve / Cloudflare Tunnel 配置说明。
 
 ### 威胁模型
 
