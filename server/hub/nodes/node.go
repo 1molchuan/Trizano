@@ -66,7 +66,6 @@ type Node struct {
 	err      string
 	info     *nodev1.NodeInfo
 	cc       *http2.ClientConn
-	lastSeq  uint64
 	lastSeen time.Time
 	// The build an online node should run but does not, yet.
 	pendingBuild string
@@ -202,7 +201,9 @@ func (n *Node) run(ctx context.Context) {
 	}
 }
 
-// connect dials the node and relays its events until the connection fails.
+// connect dials the node and watches its events until the connection fails.
+// Clients get the events through watches of their own; this one tells when
+// the last turn on a daemon to replace has ended.
 func (n *Node) connect(ctx context.Context) error {
 	rev, isReverse := n.dialer.(*ReverseDialer)
 	if !isReverse {
@@ -250,10 +251,7 @@ func (n *Node) connect(ctx context.Context) error {
 		pending = link.Build
 	}
 
-	n.mu.Lock()
-	since := n.lastSeq
-	n.mu.Unlock()
-	stream, err := nodev1connect.NewEventServiceClient(client).Watch(ctx, &nodev1.WatchRequest{Since: since})
+	stream, err := nodev1connect.NewEventServiceClient(client).Watch(ctx, &nodev1.WatchRequest{})
 	if err != nil {
 		return err
 	}
@@ -278,10 +276,6 @@ func (n *Node) connect(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		n.mu.Lock()
-		n.lastSeq = msg.Event.Seq
-		n.mu.Unlock()
-		n.publish(&hubv1.Event{Kind: &hubv1.Event_NodeEvent{NodeEvent: &hubv1.NodeEvent{Node: n.Name(), Event: msg.Event}}})
 		if pending == "" || isReverse || !endsTurn(msg.Event) {
 			continue
 		}

@@ -58,17 +58,23 @@ class HubContractTest {
     fun startHub() {
         val fake = File(work, "fake").apply { mkdirs() }
         run(File(repo, "server"), "/usr/local/go/bin/go", "build", "-o", File(fake, "claude").path, "./hub/testdata/fakeclaude")
-        hub = ProcessBuilder(
+        hub = launchHub()
+    }
+
+    /** Starts the hub on the test's data and node, and waits until it listens. */
+    private fun launchHub(): Process {
+        val fake = File(work, "fake")
+        val hub = ProcessBuilder(
             File(repo, "bin/molchuan").path, "--listen", "127.0.0.1:$port", "--data", File(work, "hub").path,
             "--node-bin", File(repo, "bin/molchuan-node").path, "--node-root", File(work, "node").path,
         ).apply {
             environment()["PATH"] = "${fake.path}:${System.getenv("PATH")}"
             environment()["SHELL"] = "/bin/sh"
             redirectErrorStream(true)
-            redirectOutput(File(work, "hub.log"))
+            redirectOutput(ProcessBuilder.Redirect.appendTo(File(work, "hub.log")))
         }.start()
         repeat(100) {
-            if (runCatching { Socket("127.0.0.1", port).close() }.isSuccess) return
+            if (runCatching { Socket("127.0.0.1", port).close() }.isSuccess) return hub
             Thread.sleep(100)
         }
         error("hub did not start:\n${File(work, "hub.log").readText()}")
@@ -118,6 +124,21 @@ class HubContractTest {
                     s.timelines[key]?.items.orEmpty().any { it.bodyCase == Item.BodyCase.TEXT && it.text.text == "echo: please run it" && !it.text.streaming }
             }
             assertEquals("please run it", done.timelines[key]!!.items.first { it.bodyCase == Item.BodyCase.USER }.user.text)
+
+            // The hub restarts around a turn: the store reconnects with its cursors, and the node,
+            // which kept running, has the turn's events for it.
+            api.sessions.sendMessage(sendMessageRequest {
+                this.session = session.name
+                text = "meanwhile"
+            }).getOrThrow()
+            hub.destroy()
+            hub.waitFor()
+            store.state.first { it.stream == Stream.RECONNECTING }
+            hub = launchHub()
+            store.state.first { s ->
+                s.stream == Stream.LIVE &&
+                    s.timelines[key]?.items.orEmpty().any { it.bodyCase == Item.BodyCase.TEXT && it.text.text == "echo: meanwhile" && !it.text.streaming }
+            }
 
             // Upload an image attachment, fetch it back, and send it in the session.
             val png = java.util.Base64.getDecoder().decode(

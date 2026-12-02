@@ -33,7 +33,7 @@
  │  ├ API v1：Connect（unary + server-stream）+ WS 终端     │
  │  ├ 授权：身份密钥 · 配对审批 · passkey · 设备密钥        │
  │  ├ 节点管理：SSH 引导 · 安装 · 版本 · 连接监督           │
- │  ├ 事件总线：全局 seq · 回放缓冲 · resync                │
+ │  ├ 事件总线：入口游标 · 按节点游标转发 · resync          │
  │  └ 控制桥：跨节点委派与交接 · 用量汇总                   │
  │        │ unix socket（本机直连）                         │
  │ molchuan-node（本机节点）                                │
@@ -156,7 +156,7 @@ Mac mini 上的 hub 仍由 launchd 托管，不依赖桌面端。细节见 §4.6
 
 | 模块 | 职责 |
 |---|---|
-| `hub`（`hub.go`） | 组装各服务；把 `/nodes/{node}/` 反向代理到节点；汇总各节点的事件流，分配全局 `seq`，回放缓冲用 `internal/eventlog`（字节数加时间窗上限：hub 4 MiB、1 小时，节点 16 MiB、10 分钟；hub 的字节上限取得小，是因为积压再多时客户端重拉它正在显示的几个时间线比回放更省）。客户端 `Watch(since)` 接不上时，第一条 `hello` 的 `resumed` 为 false，客户端据此重拉（即下文的 resync） |
+| `hub`（`hub.go`） | 组装各服务；把 `/nodes/{node}/` 反向代理到节点；为每个客户端的 `Watch` 按节点转发各节点的事件流（`events.go`），回放缓冲用 `internal/eventlog`（字节数加时间窗上限：hub 只装入口自己的事件，4 MiB、1 小时；节点 16 MiB、1 小时）。入口或某个节点续不上时，对应的 `hello` 的 `resumed` 为 false，客户端只重拉那一部分（即下文的 resync） |
 | `hub/auth` | 身份密钥，hello 签名，配对，passkey（`go-webauthn/webauthn`），设备密钥登录，token 签发与吊销 |
 | `hub/nodes` | 节点注册表（来源是 `~/.ssh/config`、手动添加与节点主动注册）与连接监督；`Dialer`：`LocalDialer`（本机）、`RemoteDialer`（ssh、本机 WSL 分发、经 ssh 到 Windows 的 WSL 分发，§6）和 `ReverseDialer`（节点经 WebSocket 出站接入，§6.1）；安装与构建替换；终端 WebSocket 桥；控制桥（§5.5） |
 | `hub/sshx` | 用系统 OpenSSH 执行命令，ControlMaster 复用连接，ControlPath 放在 `<data>/ssh`。hub 在 Windows 上时不复用：Win32-OpenSSH 不支持 ControlMaster |
@@ -195,7 +195,7 @@ hub 自己的服务（`molchuan.hub.v1`）：
 - **NodeService**：`ListNodes`、`ListSshHosts`、`AddNode`、`RemoveNode`、`ListNodeEnrollments`、`DecideNodeEnrollment`。`AddNode` 收 ssh 目标和可选的 WSL 分发（§6）；主动注册节点通过 `NodeEnrollmentService` 发起并经 `DecideNodeEnrollment` 批准（§6.1）。`Node` 带 `kind`（`LOCAL`/`SSH`/`REVERSE`）、`key_fingerprint` 和 `last_seen_time`。探测、安装和升级在连接时自动完成，没有单独的接口
 - **OrchestrationService**：`HandoffSession`（跨节点交接，§5.5）
 - **UsageService**：`GetUsageSummary`（汇总各节点）、`GetPricing`、`SetPricing`（自定义模型价格）
-- **EventService**：`Watch(since)` server-stream。事件有 `hello{resumed}`、`node`、`node_removed`、`node_event`（包着节点事件）、`pairings`、`node_enrollments`、`heartbeat`
+- **EventService**：`Watch{entry, nodes}` server-stream，带入口事件的游标和每个节点的游标（§7）。事件有 `hello{resumed, boot}`、`node`、`node_removed`、`node_event`（包着节点事件）、`pairings`、`node_enrollments`、`heartbeat`
 
 **路径约定**：节点给出的绝对路径一律用正斜杠，Windows 上写作 `C:/Users/me/app`（工作区、家目录、浏览目录、worktree、原生会话、技能、智能体程序路径，以及智能体报来的文件改动和命令目录，都在节点出口转换）；节点收的路径两种分隔符都认。旧版本存下的 `C:\…` 工作区和 worktree 路径在加载时转换。客户端把 `/`、`~/` 和 `C:/` 开头的路径当作绝对路径，智能体正文里写的 `C:\…` 先转成正斜杠再打开（Web 的 `lib/paths.ts`）。
 
@@ -216,7 +216,7 @@ hub 自己的服务（`molchuan.hub.v1`）：
 - **GitService**：`GetGitStatus`、`GetGitDiff`、`ListCommits`、`ListBranches`、`SwitchBranch`、`StageFiles`、`UnstageFiles`、`DiscardFiles`、`CommitChanges`、`PushBranch`
 - **SystemService**：`GetInfo`（含静态主机信息 `kernel`、`os_name`、`cpu_model`、`cpu_cores` 与最新健康快照）、`Shutdown`（构建替换用）、`GetSettings`、`UpdateSettings`、`GetHealth`、`WatchHealth`（server-stream，首帧回放 5 分钟环形缓冲历史，之后每 2 秒推送；`detail=true` 时附带网卡速率、各挂载点磁盘、Top CPU/内存聚合进程）、`OpenControlBridge`（hub 与节点之间的双向控制流，§5.5）
 - **UsageService**：`QueryUsage`（按轮次记录的 token 和费用）
-- **EventService**：`Watch(since)` server-stream，事件见 D4
+- **EventService**：`Watch{since, boot}` server-stream，事件见 D4
 
 ### 4.4 Web（`web/`，fork 自 t3code）
 
@@ -249,7 +249,7 @@ hub 自己的服务（`molchuan.hub.v1`）：
   - 设备密钥配对，签名前要过指纹或锁屏；token 失效后用设备密钥重新登录。
   - hub 拒绝 token 时退回"需要登录"。
   - 签名和存储都是接口：`DeviceKey`（Keystore，BiometricPrompt）和 `SecureStore`（Keystore AES-GCM 加密的 SharedPreferences）是手机上的实现。
-- 同步（`state/Store`）：Web 端 `sync.ts` 和 `timeline.ts` 的直接移植。只在 App 处于前台（`STARTED`）时保持事件流，按 `seq` 续传，按 `rev` 合并时间线，有缺口就重载。和 Web 一样，打开会话只拉最后 2 轮，顶部可以显示更早的轮次。
+- 同步（`state/Store`）：Web 端 `sync.ts` 和 `timeline.ts` 的直接移植。只在 App 处于前台（`STARTED`）时保持事件流，按入口和每个节点的游标续传（§7），按 `rev` 合并时间线，有缺口就重载。和 Web 一样，打开会话只拉最后 2 轮，顶部可以显示更早的轮次。
 - 界面：
   - 首页：机器、工作区、会话，以及待批准的配对卡片。
   - 会话页：Markdown 回复、可展开的工具调用和 diff、批准卡片、待办、输入框、模型和模式切换。
@@ -398,7 +398,7 @@ ACP 智能体（OpenCode、Antigravity 等）不读它们的私有存储（OpenC
    4. 旧构建由节点自己回收：守护进程启动时，若程序所在目录名正是自己的构建号，就删掉同级的其他构建目录，只留最新的一个以便回滚（D6）。Windows 上正在运行的程序删不掉，留到下次。
 5. 连接：`<remote-dir>/bin/<build>/molchuan-node attach --root <remote-dir>/node`（同样按上面的方式包一层），在它的 stdio 上跑 h2c，然后：
    1. `SystemService.GetInfo` 取守护进程的构建指纹，不一致就按第 7 步替换。
-   2. 订阅 `EventService.Watch(since=node_seq)`。
+   2. 订阅 `EventService.Watch`（从当前开始），用来判断在线和在 turn 结束时触发第 7 步的替换。客户端的事件由各自的 `Watch` 另开节点流转发（§7）。
    3. 打开控制桥 `SystemService.OpenControlBridge`（§5.5）。
 6. 监督：断线后指数退避重连（1 秒起，最长 30 秒，连接稳定一段时间后重置），状态（connecting、online、offline）作为 `node` 事件推给客户端；替换构建时以 connecting 状态显示"更新节点程序"。
 7. 升级：hub 带的构建变化后，在连接时安装新版 node。该 node 没有运行中的 turn 时让守护进程退出，由新版 `attach` 拉起；有就先沿用旧的（`pending_build`，客户端显示「待更新」），等最后一个运行中的 turn 结束时再换。结构化会话按 D7 恢复，终端在有 tmux 时不受影响。
@@ -458,11 +458,14 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 
 ## 7. 事件与同步
 
-- **node**：每个会话由 actor 产生事件，带会话内 `rev`，流式文本按 50 ms 合批（见 D4）。node 级别还有一个 `node_seq`，配一个本地回放窗口。
-- **hub**：
-  - 每个 node 连接上一个 `Watch(since=node_seq)`，收到的事件再分配全局 `seq`，放进回放缓冲。
-  - 客户端调用 `Watch(since=seq)`；能续上就回放，续不上时第一条 `hello` 的 `resumed` 为 false（即 resync），客户端重拉视图。回放窗口有 1 小时、4 MiB，浏览器或手机休眠这么久回来，只要期间的事件不超过这个量就能续上；超过了就重拉，重拉只取正在显示的时间线的最后几轮。没有事件时 hub 定期发 `heartbeat`，客户端据此判断连接是否已死。
-  - `seq` 起点取进程启动时的微秒时间戳（ccd 的做法，hub 和 node 都这样），所以重启后不会被误判为小断档。
+- **游标**：一个事件日志里的位置，`{boot, seq}`。`boot` 是进程每次启动随机生成的标识，`seq` 是最后应用的事件的序号。`boot` 对不上（进程重启过）或者 `seq` 之后的事件已经出了回放窗口，就续不上。`seq` 起点取进程启动时的微秒时间戳（ccd 的做法，hub 和 node 都这样）。
+- **node**：每个会话由 actor 产生事件，带会话内 `rev`，流式文本按 50 ms 合批（见 D4）。node 级别还有一个 `node_seq`，配一个本地回放窗口（1 小时、16 MiB）。`Watch{since, boot}` 的第一条是 `hello{resumed, boot}`，它的 `seq` 和 `boot` 就是调用方之后的游标。
+- **hub（入口）**：
+  - 回放缓冲只装入口自己的事件：节点状态和移除（`node`、`node_removed`）、配对、注册请求，窗口 1 小时、4 MiB。节点事件不进这个缓冲，hub 也不给它们分配 `seq`。
+  - hub 对每个节点开一条常驻的 `Watch`（从当前开始），只用来判断在线和在 turn 结束时触发构建替换，不转发。
+  - 客户端调用 `Watch{entry, nodes}`：`entry` 是入口事件的游标，`nodes` 按节点资源名（`nodes/<id>`）给出每个节点的游标。hub 先按 `entry` 发入口的 `hello{resumed, boot}` 和回放；再为每个在线节点开一条节点 `Watch`，从该节点的游标续，收到的事件（包括节点自己的 `hello`）包成 `node_event` 转发，外层 `seq` 为 0。这条 `Watch` 自己记着每个节点转发到哪里：节点流断了而节点还在线就接着续，节点重新上线时从记下的位置续，节点被移除就停掉并忘掉它的游标。各节点的事件各自有序，节点之间不排全序。
+  - 没有事件时 hub 每 15 秒发一次 `heartbeat`，`seq` 为 0，客户端只用它判断连接是否还活着。
+- **客户端**（Web 的 `state/sync.ts`、安卓的 `state/Store`）：在内存里记入口游标和每个节点的游标，重连时原样带上，随本地状态一起清空。每应用一个事件就把对应的游标往前挪，心跳不挪。入口续不上时只重拉入口状态（节点列表、配对、注册请求）；某个节点续不上，或者上次重拉它失败了，就重拉这个节点，重拉只取正在显示的时间线的最后几轮；节点续上了就只补拉正在显示却缺了的时间线。所以 hub 重启或换一个入口后，节点事件照样续上，只有入口状态重拉；浏览器或手机休眠一小时以内回来，只要节点的事件没超过它的回放窗口，也能续上。
 - **任意端操作，全端同步**：消息发送、排队消息、权限应答都以 node 上的状态为准，经事件流广播。一个设备上的批准会让其他设备上的同一张卡片消失。
 - **大负载**：附件和图片不进事件，经节点的 `/attachments`、`/raw`、`/media` 端点另行拉取。长工具输出目前仍完整放在 item 里，按引用拉取还没做；长会话靠只加载最后几轮来减轻首次打开的负担（§4.4）。
 

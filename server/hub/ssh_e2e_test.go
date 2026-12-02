@@ -237,6 +237,7 @@ func TestSSHNodeErrorInLegacyEncoding(t *testing.T) {
 		t.Fatal(err)
 	}
 	th := startHub(t, bin, hub.Config{Dist: nodes.Dist{Dir: t.TempDir()}, RemoteDir: ".1molchuan"})
+	hello := waitFor(t, th.events, "hello", func(ev *hubv1.Event) bool { return ev.GetHello() != nil })
 	nodesAPI := hubv1connect.NewNodeServiceClient(th.client(""))
 	if _, err := nodesAPI.AddNode(th.ctx, &hubv1.AddNodeRequest{SshHost: "win-pc"}); err != nil {
 		t.Fatal(err)
@@ -253,7 +254,7 @@ func TestSSHNodeErrorInLegacyEncoding(t *testing.T) {
 		t.Fatalf("nodes %v, %v", list, err)
 	}
 	// A client resuming from before the error has it replayed.
-	stream, err := hubv1connect.NewEventServiceClient(th.client("")).Watch(th.ctx, &hubv1.WatchRequest{Since: ev.Seq - 1})
+	stream, err := hubv1connect.NewEventServiceClient(th.client("")).Watch(th.ctx, &hubv1.WatchRequest{Entry: &hubv1.Cursor{Boot: hello.GetHello().Boot, Seq: ev.Seq - 1}})
 	if err != nil {
 		t.Fatal(err)
 	}

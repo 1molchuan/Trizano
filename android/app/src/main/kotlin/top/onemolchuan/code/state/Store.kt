@@ -13,11 +13,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import molchuan.hub.v1.Cursor
 import molchuan.hub.v1.Event as HubEvent
 import molchuan.hub.v1.Node
 import molchuan.hub.v1.NodeEnrollment
 import molchuan.hub.v1.NodeState
 import molchuan.hub.v1.Pairing
+import molchuan.hub.v1.copy
+import molchuan.hub.v1.cursor
 import molchuan.hub.v1.listNodeEnrollmentsRequest
 import molchuan.hub.v1.listNodesRequest
 import molchuan.hub.v1.listPairingsRequest
@@ -42,6 +45,8 @@ data class NodeData(
     val sessions: Map<String, Session> = emptyMap(),
     /** Tasks of every session, by Task.name. */
     val tasks: Map<String, Task> = emptyMap(),
+    /** How often the node has said hello: a screen loads its timeline again after one, if missing. */
+    val hellos: Int = 0,
 )
 
 enum class Stream { CONNECTING, LIVE, RECONNECTING }
@@ -64,26 +69,34 @@ fun timelineKey(nodeId: String, sessionName: String) = "$nodeId/$sessionName"
 
 /**
  * Keeps an AppState in step with the hub: one Watch stream for every node,
- * resumed from the last seq after a reconnect, reloading whatever the hub or
- * a node says it could not replay.
+ * resumed after a reconnect from where the state stands in the entry's
+ * events and in each node's, reloading whatever the entry or a node says it
+ * could not replay.
  */
 class Store(private val hub: Hub) {
     private val _state = MutableStateFlow(AppState())
     val state: StateFlow<AppState> = _state.asStateFlow()
 
+    /** Where the state stands in the entry's own events. Like the state, it goes with the Store, made for one sign-in. */
+    private var entryCursor: Cursor? = null
+
+    /** Where the state stands in each node's events, by node name. */
+    private val nodeCursors = mutableMapOf<String, Cursor>()
+
     /** Syncs until cancelled; returns when the hub refuses the token. */
     suspend fun sync(refused: (ConnectException) -> Unit) {
-        var since = 0L
         var backoff = MIN_BACKOFF_MS
         while (true) {
             try {
                 val stream = hub.events.watch()
-                stream.sendAndClose(watchRequest { this.since = since }).getOrThrow()
+                stream.sendAndClose(watchRequest {
+                    entryCursor?.let { entry = it }
+                    nodes.putAll(nodeCursors)
+                }).getOrThrow()
                 // consumeEach cancels the channel however this ends, which closes the
                 // call: one left open keeps its place among OkHttp's five per host.
                 stream.responseChannel().consumeEach { res ->
                     apply(res.event)
-                    since = res.event.seq
                     backoff = MIN_BACKOFF_MS
                 }
             } catch (e: CancellationException) {
@@ -99,27 +112,57 @@ class Store(private val hub: Hub) {
         }
     }
 
+    /** Applies an event and moves the cursors past it; a heartbeat moves none. */
     private suspend fun apply(ev: HubEvent) {
         when (ev.kindCase) {
             HubEvent.KindCase.HELLO -> {
-                if (!ev.hello.resumed) reloadAll()
+                if (!ev.hello.resumed) {
+                    reloadEntry()
+                    // A node removed meanwhile goes with where the state stood in its events.
+                    nodeCursors.keys.retainAll { nodeIdOf(it) in _state.value.nodes }
+                }
+                entryCursor = cursor {
+                    boot = ev.hello.boot
+                    seq = ev.seq
+                }
                 _state.update { it.copy(stream = Stream.LIVE) }
+                return
             }
+            HubEvent.KindCase.NODE_EVENT -> {
+                val node = ev.nodeEvent.node
+                val event = ev.nodeEvent.event
+                applyNodeEvent(nodeIdOf(node), event)
+                nodeCursors[node] = if (event.hasHello()) {
+                    cursor {
+                        boot = event.hello.boot
+                        seq = event.seq
+                    }
+                } else {
+                    nodeCursors.getValue(node).copy { seq = event.seq }
+                }
+                return
+            }
+            HubEvent.KindCase.HEARTBEAT -> return
             HubEvent.KindCase.NODE -> nodeChanged(ev.node.node)
-            HubEvent.KindCase.NODE_EVENT -> applyNodeEvent(nodeIdOf(ev.nodeEvent.node), ev.nodeEvent.event)
-            HubEvent.KindCase.NODE_REMOVED -> nodeRemoved(nodeIdOf(ev.nodeRemoved.name))
+            HubEvent.KindCase.NODE_REMOVED -> {
+                nodeRemoved(nodeIdOf(ev.nodeRemoved.name))
+                nodeCursors.remove(ev.nodeRemoved.name)
+            }
             HubEvent.KindCase.PAIRINGS -> _state.update { it.copy(pairings = ev.pairings.pairingsList) }
             HubEvent.KindCase.NODE_ENROLLMENTS -> _state.update { it.copy(nodeEnrollments = ev.nodeEnrollments.enrollmentsList) }
             else -> {}
         }
+        entryCursor = entryCursor!!.copy { seq = ev.seq }
     }
 
-    /** Reloads all nodes, pairings, and online node data on demand (e.g. pull-to-refresh). */
-    suspend fun refresh() {
-        reloadAll()
+    /** Reloads the entry's state and every online node's on demand (e.g. pull-to-refresh). */
+    suspend fun refresh() = coroutineScope {
+        reloadEntry()
+        _state.value.nodes.values.filter { it.node.state == NodeState.NODE_STATE_ONLINE }.forEach { launch { catchUp(nodeIdOf(it.node.name)) } }
     }
 
-    private suspend fun reloadAll() = coroutineScope {
+    /** Reloads the entry's own state: its nodes, pairings and enrollments. Each node's state goes by that node's hello. */
+    private suspend fun reloadEntry() {
         val nodes = hub.nodes.listNodes(listNodesRequest {}).getOrThrow().nodesList
         val pairings = hub.devices.listPairings(listPairingsRequest {}).getOrThrow().pairingsList
         val enrollments = hub.nodes.listNodeEnrollments(listNodeEnrollmentsRequest {}).getOrThrow().enrollmentsList
@@ -133,15 +176,12 @@ class Store(private val hub: Hub) {
                 },
             )
         }
-        // What a node that is away has changed is found out when it is back.
-        behind.update { it + nodes.map { n -> nodeIdOf(n.name) } }
-        nodes.filter { it.state == NodeState.NODE_STATE_ONLINE }.forEach { launch { catchUp(nodeIdOf(it.name)) } }
     }
 
     /**
-     * Nodes the state does not reflect: all was reloaded while they were away, or
-     * reloading them failed. A node says hello whenever the hub reaches it again,
-     * which is when it is reloaded, whatever it could replay.
+     * Nodes the state does not reflect, as reloading them failed. A node says hello
+     * whenever the hub reaches it again, which is when it is reloaded, whatever it
+     * could replay.
      */
     private val behind = MutableStateFlow(emptySet<String>())
 
@@ -225,7 +265,10 @@ class Store(private val hub: Hub) {
 
     private suspend fun applyNodeEvent(nodeId: String, ev: NodeEvent) {
         when (ev.kindCase) {
-            NodeEvent.KindCase.HELLO -> if (!ev.hello.resumed || nodeId in behind.value) catchUp(nodeId)
+            NodeEvent.KindCase.HELLO -> {
+                if (!ev.hello.resumed || nodeId in behind.value) catchUp(nodeId)
+                updateNode(nodeId) { it.copy(hellos = it.hellos + 1) }
+            }
             NodeEvent.KindCase.WORKSPACE -> updateNode(nodeId) { it.copy(workspaces = it.workspaces + (ev.workspace.workspace.name to ev.workspace.workspace)) }
             NodeEvent.KindCase.WORKSPACE_REMOVED -> updateNode(nodeId) { it.copy(workspaces = it.workspaces - ev.workspaceRemoved.name) }
             NodeEvent.KindCase.SESSION -> _state.update { s -> s.copy(nodes = s.nodes.withSession(nodeId, ev.session.session)) }

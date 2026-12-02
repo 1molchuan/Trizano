@@ -16,8 +16,8 @@ import { useToastStore } from "./toast";
 /** Each getSessionView call waits for the test to answer it; the hub streams the events pushed, as they come. */
 const rpc = vi.hoisted(() => ({
   views: [] as { name: string; lastTurns: number; answer: (v: unknown) => void; fail: (err: unknown) => void }[],
-  events: [] as { seq: bigint }[],
-  watched: [] as bigint[],
+  events: [] as unknown[],
+  watched: 0,
   sessions: [] as unknown[],
   slow: undefined as Promise<void> | undefined,
 }));
@@ -25,13 +25,10 @@ const rpc = vi.hoisted(() => ({
 vi.mock("~/rpc/client", () => ({
   hub: {
     events: {
-      async *watch({ since }: { since: bigint }, { signal }: { signal: AbortSignal }) {
-        rpc.watched.push(since);
+      async *watch(_req: unknown, { signal }: { signal: AbortSignal }) {
+        rpc.watched += 1;
         for (let sent = 0; !signal.aborted; await new Promise((resolve) => setTimeout(resolve, 2))) {
-          while (sent < rpc.events.length) {
-            const event = rpc.events[sent++]!;
-            if (event.seq > since) yield { event };
-          }
+          while (sent < rpc.events.length) yield { event: rpc.events[sent++] };
         }
       },
     },
@@ -73,6 +70,7 @@ const view = (rev: bigint, earlierTurns = 0): GetSessionViewResponse =>
 const hubEvent = (seq: bigint, kind: MessageInitShape<typeof HubEventSchema>["kind"]) => create(HubEventSchema, { seq, kind });
 const nodeEvent = (seq: bigint, kind: MessageInitShape<typeof NodeEventSchema>["kind"]) =>
   hubEvent(seq, { case: "nodeEvent", value: { node: "nodes/n1", event: create(NodeEventSchema, { kind }) } });
+const hellos = [hubEvent(1n, { case: "hello", value: { resumed: true } }), nodeEvent(0n, { case: "hello", value: { resumed: true } })];
 const items = (seq: bigint, rev: bigint) => nodeEvent(seq, { case: "items", value: { session: name, rev, upsert: [] } });
 const lastView = () => rpc.views.at(-1)!;
 
@@ -80,7 +78,7 @@ beforeEach(() => {
   resetAppStore();
   rpc.views = [];
   rpc.events = [];
-  rpc.watched = [];
+  rpc.watched = 0;
   rpc.slow = undefined;
   useToastStore.setState({ toasts: [] });
 });
@@ -105,10 +103,10 @@ describe("loadTimeline", () => {
 
   it("gives up on a timeline that keeps coming back behind its events", async () => {
     useAppStore.setState({ nodes: { n1: nodeData() } });
-    rpc.events = [hubEvent(1n, { case: "hello", value: { resumed: true } })];
+    rpc.events = [...hellos];
     const sync = new AbortController();
     void runSync(sync.signal);
-    await vi.waitFor(() => expect(rpc.watched).toEqual([0n]));
+    await vi.waitFor(() => expect(rpc.watched).toBe(1));
     const loading = loadTimeline("n1", name);
     const failed = expect(loading).rejects.toMatchObject({ code: Code.Aborted });
 
@@ -130,7 +128,7 @@ describe("loadTimeline", () => {
     useAppStore.setState({ nodes: { n1: node } });
     splitSession.open("n1", name);
     const loading = loadTimeline("n1", name);
-    rpc.events = [hubEvent(1n, { case: "hello", value: { resumed: true } }), nodeEvent(2n, { case: "sessionRemoved", value: { name } })];
+    rpc.events = [...hellos, nodeEvent(2n, { case: "sessionRemoved", value: { name } })];
     const sync = new AbortController();
     void runSync(sync.signal);
     await vi.waitFor(() => expect(useAppStore.getState().nodes.n1!.sessions[name]).toBeUndefined());
@@ -161,7 +159,7 @@ describe("the event stream", () => {
     node.sessions = { [name]: create(SessionSchema, { name }) };
     useAppStore.setState({ nodes: { n1: node }, timelines: { [key]: { rev: 1n, items: [], earlier: 0 } } });
     rpc.events = [
-      hubEvent(1n, { case: "hello", value: { resumed: true } }),
+      ...hellos,
       items(2n, 5n),
       nodeEvent(3n, { case: "session", value: { session: create(SessionSchema, { name: "sessions/s2", title: "after" }) } }),
     ];
@@ -172,7 +170,7 @@ describe("the event stream", () => {
     await vi.waitFor(() => expect(useToastStore.getState().toasts.map((t) => t.title)).toEqual(["无法加载会话"]));
     rpc.events.push(nodeEvent(4n, { case: "session", value: { session: create(SessionSchema, { name: "sessions/s3", title: "later" }) } }));
     await vi.waitFor(() => expect(useAppStore.getState().nodes.n1!.sessions["sessions/s3"]?.title).toBe("later"));
-    expect(rpc.watched).toEqual([0n]);
+    expect(rpc.watched).toBe(1);
     sync.abort();
   });
 });

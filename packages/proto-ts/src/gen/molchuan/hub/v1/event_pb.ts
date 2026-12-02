@@ -16,18 +16,33 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file molchuan/hub/v1/event.proto.
  */
 export const file_molchuan_hub_v1_event: GenFile = /*@__PURE__*/
-  fileDesc("Chttb2xjaHVhbi9odWIvdjEvZXZlbnQucHJvdG8SD21vbGNodWFuLmh1Yi52MSIdCgxXYXRjaFJlcXVlc3QSDQoFc2luY2UYASABKAQiNgoNV2F0Y2hSZXNwb25zZRIlCgVldmVudBgBIAEoCzIWLm1vbGNodWFuLmh1Yi52MS5FdmVudCKHAwoFRXZlbnQSCwoDc2VxGAEgASgEEicKBWhlbGxvGAogASgLMhYubW9sY2h1YW4uaHViLnYxLkhlbGxvSAASLAoEbm9kZRgLIAEoCzIcLm1vbGNodWFuLmh1Yi52MS5Ob2RlQ2hhbmdlZEgAEjAKCm5vZGVfZXZlbnQYDCABKAsyGi5tb2xjaHVhbi5odWIudjEuTm9kZUV2ZW50SAASLwoJaGVhcnRiZWF0GA0gASgLMhoubW9sY2h1YW4uaHViLnYxLkhlYXJ0YmVhdEgAEjQKDG5vZGVfcmVtb3ZlZBgOIAEoCzIcLm1vbGNodWFuLmh1Yi52MS5Ob2RlUmVtb3ZlZEgAEjQKCHBhaXJpbmdzGA8gASgLMiAubW9sY2h1YW4uaHViLnYxLlBhaXJpbmdzQ2hhbmdlZEgAEkMKEG5vZGVfZW5yb2xsbWVudHMYECABKAsyJy5tb2xjaHVhbi5odWIudjEuTm9kZUVucm9sbG1lbnRzQ2hhbmdlZEgAQgYKBGtpbmQiPQoPUGFpcmluZ3NDaGFuZ2VkEioKCHBhaXJpbmdzGAEgAygLMhgubW9sY2h1YW4uaHViLnYxLlBhaXJpbmciTgoWTm9kZUVucm9sbG1lbnRzQ2hhbmdlZBI0CgtlbnJvbGxtZW50cxgBIAMoCzIfLm1vbGNodWFuLmh1Yi52MS5Ob2RlRW5yb2xsbWVudCILCglIZWFydGJlYXQiGAoFSGVsbG8SDwoHcmVzdW1lZBgBIAEoCCIyCgtOb2RlQ2hhbmdlZBIjCgRub2RlGAEgASgLMhUubW9sY2h1YW4uaHViLnYxLk5vZGUiGwoLTm9kZVJlbW92ZWQSDAoEbmFtZRgBIAEoCSJBCglOb2RlRXZlbnQSDAoEbm9kZRgBIAEoCRImCgVldmVudBgCIAEoCzIXLm1vbGNodWFuLm5vZGUudjEuRXZlbnQyWAoMRXZlbnRTZXJ2aWNlEkgKBVdhdGNoEh0ubW9sY2h1YW4uaHViLnYxLldhdGNoUmVxdWVzdBoeLm1vbGNodWFuLmh1Yi52MS5XYXRjaFJlc3BvbnNlMAFCxQEKE2NvbS5tb2xjaHVhbi5odWIudjFCCkV2ZW50UHJvdG9QAVpEZ2l0aHViLmNvbS8xbW9sY2h1YW4vMW1vbGNodWFuLWNvZGUvc2VydmVyL2dlbi9tb2xjaHVhbi9odWIvdjE7aHVidjGiAgNNSFiqAg9Nb2xjaHVhbi5IdWIuVjHKAg9Nb2xjaHVhblxIdWJcVjHiAhtNb2xjaHVhblxIdWJcVjFcR1BCTWV0YWRhdGHqAhFNb2xjaHVhbjo6SHViOjpWMWIGcHJvdG8z", [file_molchuan_hub_v1_auth, file_molchuan_hub_v1_node, file_molchuan_node_v1_event]);
+  fileDesc("Chttb2xjaHVhbi9odWIvdjEvZXZlbnQucHJvdG8SD21vbGNodWFuLmh1Yi52MSLFAQoMV2F0Y2hSZXF1ZXN0Eg0KBXNpbmNlGAEgASgEEiYKBWVudHJ5GAIgASgLMhcubW9sY2h1YW4uaHViLnYxLkN1cnNvchI3CgVub2RlcxgDIAMoCzIoLm1vbGNodWFuLmh1Yi52MS5XYXRjaFJlcXVlc3QuTm9kZXNFbnRyeRpFCgpOb2Rlc0VudHJ5EgsKA2tleRgBIAEoCRImCgV2YWx1ZRgCIAEoCzIXLm1vbGNodWFuLmh1Yi52MS5DdXJzb3I6AjgBIiMKBkN1cnNvchIMCgRib290GAEgASgJEgsKA3NlcRgCIAEoBCI2Cg1XYXRjaFJlc3BvbnNlEiUKBWV2ZW50GAEgASgLMhYubW9sY2h1YW4uaHViLnYxLkV2ZW50IocDCgVFdmVudBILCgNzZXEYASABKAQSJwoFaGVsbG8YCiABKAsyFi5tb2xjaHVhbi5odWIudjEuSGVsbG9IABIsCgRub2RlGAsgASgLMhwubW9sY2h1YW4uaHViLnYxLk5vZGVDaGFuZ2VkSAASMAoKbm9kZV9ldmVudBgMIAEoCzIaLm1vbGNodWFuLmh1Yi52MS5Ob2RlRXZlbnRIABIvCgloZWFydGJlYXQYDSABKAsyGi5tb2xjaHVhbi5odWIudjEuSGVhcnRiZWF0SAASNAoMbm9kZV9yZW1vdmVkGA4gASgLMhwubW9sY2h1YW4uaHViLnYxLk5vZGVSZW1vdmVkSAASNAoIcGFpcmluZ3MYDyABKAsyIC5tb2xjaHVhbi5odWIudjEuUGFpcmluZ3NDaGFuZ2VkSAASQwoQbm9kZV9lbnJvbGxtZW50cxgQIAEoCzInLm1vbGNodWFuLmh1Yi52MS5Ob2RlRW5yb2xsbWVudHNDaGFuZ2VkSABCBgoEa2luZCI9Cg9QYWlyaW5nc0NoYW5nZWQSKgoIcGFpcmluZ3MYASADKAsyGC5tb2xjaHVhbi5odWIudjEuUGFpcmluZyJOChZOb2RlRW5yb2xsbWVudHNDaGFuZ2VkEjQKC2Vucm9sbG1lbnRzGAEgAygLMh8ubW9sY2h1YW4uaHViLnYxLk5vZGVFbnJvbGxtZW50IgsKCUhlYXJ0YmVhdCImCgVIZWxsbxIPCgdyZXN1bWVkGAEgASgIEgwKBGJvb3QYAiABKAkiMgoLTm9kZUNoYW5nZWQSIwoEbm9kZRgBIAEoCzIVLm1vbGNodWFuLmh1Yi52MS5Ob2RlIhsKC05vZGVSZW1vdmVkEgwKBG5hbWUYASABKAkiQQoJTm9kZUV2ZW50EgwKBG5vZGUYASABKAkSJgoFZXZlbnQYAiABKAsyFy5tb2xjaHVhbi5ub2RlLnYxLkV2ZW50MlgKDEV2ZW50U2VydmljZRJICgVXYXRjaBIdLm1vbGNodWFuLmh1Yi52MS5XYXRjaFJlcXVlc3QaHi5tb2xjaHVhbi5odWIudjEuV2F0Y2hSZXNwb25zZTABQsUBChNjb20ubW9sY2h1YW4uaHViLnYxQgpFdmVudFByb3RvUAFaRGdpdGh1Yi5jb20vMW1vbGNodWFuLzFtb2xjaHVhbi1jb2RlL3NlcnZlci9nZW4vbW9sY2h1YW4vaHViL3YxO2h1YnYxogIDTUhYqgIPTW9sY2h1YW4uSHViLlYxygIPTW9sY2h1YW5cSHViXFYx4gIbTW9sY2h1YW5cSHViXFYxXEdQQk1ldGFkYXRh6gIRTW9sY2h1YW46Okh1Yjo6VjFiBnByb3RvMw", [file_molchuan_hub_v1_auth, file_molchuan_hub_v1_node, file_molchuan_node_v1_event]);
 
 /**
  * @generated from message molchuan.hub.v1.WatchRequest
  */
 export type WatchRequest = Message<"molchuan.hub.v1.WatchRequest"> & {
   /**
-   * Seq of the last event the caller applied. 0 to start from now.
+   * Deprecated: ignored. Clients send `entry` and `nodes`.
    *
    * @generated from field: uint64 since = 1;
    */
   since: bigint;
+
+  /**
+   * Cursor into this entry's own events: node list, pairings, enrollments.
+   *
+   * @generated from field: molchuan.hub.v1.Cursor entry = 2;
+   */
+  entry?: Cursor | undefined;
+
+  /**
+   * Cursor into each node's events, keyed by node resource name ("nodes/x").
+   * Unknown names are ignored.
+   *
+   * @generated from field: map<string, molchuan.hub.v1.Cursor> nodes = 3;
+   */
+  nodes: { [key: string]: Cursor };
 };
 
 /**
@@ -36,6 +51,31 @@ export type WatchRequest = Message<"molchuan.hub.v1.WatchRequest"> & {
  */
 export const WatchRequestSchema: GenMessage<WatchRequest> = /*@__PURE__*/
   messageDesc(file_molchuan_hub_v1_event, 0);
+
+/**
+ * Cursor is where the caller stands in an event log: the log's boot and the
+ * seq of the last event it applied.
+ *
+ * @generated from message molchuan.hub.v1.Cursor
+ */
+export type Cursor = Message<"molchuan.hub.v1.Cursor"> & {
+  /**
+   * @generated from field: string boot = 1;
+   */
+  boot: string;
+
+  /**
+   * @generated from field: uint64 seq = 2;
+   */
+  seq: bigint;
+};
+
+/**
+ * Describes the message molchuan.hub.v1.Cursor.
+ * Use `create(CursorSchema)` to create a new message.
+ */
+export const CursorSchema: GenMessage<Cursor> = /*@__PURE__*/
+  messageDesc(file_molchuan_hub_v1_event, 1);
 
 /**
  * @generated from message molchuan.hub.v1.WatchResponse
@@ -52,14 +92,15 @@ export type WatchResponse = Message<"molchuan.hub.v1.WatchResponse"> & {
  * Use `create(WatchResponseSchema)` to create a new message.
  */
 export const WatchResponseSchema: GenMessage<WatchResponse> = /*@__PURE__*/
-  messageDesc(file_molchuan_hub_v1_event, 1);
+  messageDesc(file_molchuan_hub_v1_event, 2);
 
 /**
  * @generated from message molchuan.hub.v1.Event
  */
 export type Event = Message<"molchuan.hub.v1.Event"> & {
   /**
-   * Strictly increasing. A restarted hub starts above any seq it issued before.
+   * For the entry's own events: their seq in the entry's log.
+   * 0 for node_event (the node event carries its own seq) and heartbeat.
    *
    * @generated from field: uint64 seq = 1;
    */
@@ -118,7 +159,7 @@ export type Event = Message<"molchuan.hub.v1.Event"> & {
  * Use `create(EventSchema)` to create a new message.
  */
 export const EventSchema: GenMessage<Event> = /*@__PURE__*/
-  messageDesc(file_molchuan_hub_v1_event, 2);
+  messageDesc(file_molchuan_hub_v1_event, 3);
 
 /**
  * PairingsChanged carries the pairings waiting for the owner, so a signed-in
@@ -138,7 +179,7 @@ export type PairingsChanged = Message<"molchuan.hub.v1.PairingsChanged"> & {
  * Use `create(PairingsChangedSchema)` to create a new message.
  */
 export const PairingsChangedSchema: GenMessage<PairingsChanged> = /*@__PURE__*/
-  messageDesc(file_molchuan_hub_v1_event, 3);
+  messageDesc(file_molchuan_hub_v1_event, 4);
 
 /**
  * NodeEnrollmentsChanged carries the reverse nodes waiting for approval.
@@ -157,11 +198,11 @@ export type NodeEnrollmentsChanged = Message<"molchuan.hub.v1.NodeEnrollmentsCha
  * Use `create(NodeEnrollmentsChangedSchema)` to create a new message.
  */
 export const NodeEnrollmentsChangedSchema: GenMessage<NodeEnrollmentsChanged> = /*@__PURE__*/
-  messageDesc(file_molchuan_hub_v1_event, 4);
+  messageDesc(file_molchuan_hub_v1_event, 5);
 
 /**
  * Heartbeat keeps idle streams alive through proxies. It is not replayed and
- * its seq is that of the last event sent, so callers only use it for liveness.
+ * moves no cursor, so callers only use it for liveness.
  *
  * @generated from message molchuan.hub.v1.Heartbeat
  */
@@ -173,22 +214,29 @@ export type Heartbeat = Message<"molchuan.hub.v1.Heartbeat"> & {
  * Use `create(HeartbeatSchema)` to create a new message.
  */
 export const HeartbeatSchema: GenMessage<Heartbeat> = /*@__PURE__*/
-  messageDesc(file_molchuan_hub_v1_event, 5);
+  messageDesc(file_molchuan_hub_v1_event, 6);
 
 /**
- * Hello is the first event of every Watch. Its seq is where the caller
- * stands: watch again with since set to it to resume.
+ * Hello is the first event of every Watch. Its boot and seq are the cursor
+ * into the entry's own events; when not resumed, the caller reloads the
+ * entry's state. Each node's events start with that node's own Hello.
  *
  * @generated from message molchuan.hub.v1.Hello
  */
 export type Hello = Message<"molchuan.hub.v1.Hello"> & {
   /**
-   * True when the events after `since` follow. False when the caller must
-   * reload all state and apply events from here on.
+   * Whether the entry's own events after `entry` follow.
    *
    * @generated from field: bool resumed = 1;
    */
   resumed: boolean;
+
+  /**
+   * Boot of the entry's log.
+   *
+   * @generated from field: string boot = 2;
+   */
+  boot: string;
 };
 
 /**
@@ -196,7 +244,7 @@ export type Hello = Message<"molchuan.hub.v1.Hello"> & {
  * Use `create(HelloSchema)` to create a new message.
  */
 export const HelloSchema: GenMessage<Hello> = /*@__PURE__*/
-  messageDesc(file_molchuan_hub_v1_event, 6);
+  messageDesc(file_molchuan_hub_v1_event, 7);
 
 /**
  * @generated from message molchuan.hub.v1.NodeChanged
@@ -213,7 +261,7 @@ export type NodeChanged = Message<"molchuan.hub.v1.NodeChanged"> & {
  * Use `create(NodeChangedSchema)` to create a new message.
  */
 export const NodeChangedSchema: GenMessage<NodeChanged> = /*@__PURE__*/
-  messageDesc(file_molchuan_hub_v1_event, 7);
+  messageDesc(file_molchuan_hub_v1_event, 8);
 
 /**
  * @generated from message molchuan.hub.v1.NodeRemoved
@@ -230,7 +278,7 @@ export type NodeRemoved = Message<"molchuan.hub.v1.NodeRemoved"> & {
  * Use `create(NodeRemovedSchema)` to create a new message.
  */
 export const NodeRemovedSchema: GenMessage<NodeRemoved> = /*@__PURE__*/
-  messageDesc(file_molchuan_hub_v1_event, 8);
+  messageDesc(file_molchuan_hub_v1_event, 9);
 
 /**
  * NodeEvent relays an event of one node. A relayed node Hello with
@@ -257,7 +305,7 @@ export type NodeEvent = Message<"molchuan.hub.v1.NodeEvent"> & {
  * Use `create(NodeEventSchema)` to create a new message.
  */
 export const NodeEventSchema: GenMessage<NodeEvent> = /*@__PURE__*/
-  messageDesc(file_molchuan_hub_v1_event, 9);
+  messageDesc(file_molchuan_hub_v1_event, 10);
 
 /**
  * EventService merges every node's event stream into one, so a client

@@ -51,7 +51,7 @@ func (f *fakeBridgeNode) OpenControlBridge(ctx context.Context, stream nodev1con
 }
 
 func (f *fakeBridgeNode) Watch(ctx context.Context, _ *nodev1.WatchRequest, stream nodev1connect.EventServiceWatchServerStream) error {
-	if err := stream.Send(&nodev1.WatchResponse{Event: &nodev1.Event{Kind: &nodev1.Event_Hello{Hello: &nodev1.Hello{Resumed: true}}}}); err != nil {
+	if err := stream.Send(&nodev1.WatchResponse{Event: &nodev1.Event{Kind: &nodev1.Event_Hello{Hello: &nodev1.Hello{Resumed: true, Boot: "fake"}}}}); err != nil {
 		return err
 	}
 	<-ctx.Done()

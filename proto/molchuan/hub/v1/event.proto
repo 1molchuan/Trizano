@@ -15,8 +15,20 @@ service EventService {
 }
 
 message WatchRequest {
-  // Seq of the last event the caller applied. 0 to start from now.
+  // Deprecated: ignored. Clients send `entry` and `nodes`.
   uint64 since = 1;
+  // Cursor into this entry's own events: node list, pairings, enrollments.
+  Cursor entry = 2;
+  // Cursor into each node's events, keyed by node resource name ("nodes/x").
+  // Unknown names are ignored.
+  map<string, Cursor> nodes = 3;
+}
+
+// Cursor is where the caller stands in an event log: the log's boot and the
+// seq of the last event it applied.
+message Cursor {
+  string boot = 1;
+  uint64 seq = 2;
 }
 
 message WatchResponse {
@@ -24,7 +36,8 @@ message WatchResponse {
 }
 
 message Event {
-  // Strictly increasing. A restarted hub starts above any seq it issued before.
+  // For the entry's own events: their seq in the entry's log.
+  // 0 for node_event (the node event carries its own seq) and heartbeat.
   uint64 seq = 1;
   oneof kind {
     Hello hello = 10;
@@ -49,15 +62,17 @@ message NodeEnrollmentsChanged {
 }
 
 // Heartbeat keeps idle streams alive through proxies. It is not replayed and
-// its seq is that of the last event sent, so callers only use it for liveness.
+// moves no cursor, so callers only use it for liveness.
 message Heartbeat {}
 
-// Hello is the first event of every Watch. Its seq is where the caller
-// stands: watch again with since set to it to resume.
+// Hello is the first event of every Watch. Its boot and seq are the cursor
+// into the entry's own events; when not resumed, the caller reloads the
+// entry's state. Each node's events start with that node's own Hello.
 message Hello {
-  // True when the events after `since` follow. False when the caller must
-  // reload all state and apply events from here on.
+  // Whether the entry's own events after `entry` follow.
   bool resumed = 1;
+  // Boot of the entry's log.
+  string boot = 2;
 }
 
 message NodeChanged {
