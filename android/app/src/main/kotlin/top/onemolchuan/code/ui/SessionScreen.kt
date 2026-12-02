@@ -3,6 +3,7 @@ package top.onemolchuan.code.ui
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -22,11 +23,13 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -53,6 +56,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
@@ -81,6 +85,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -136,6 +141,7 @@ import molchuan.node.v1.Session
 import molchuan.node.v1.SessionState
 import molchuan.node.v1.Skill
 import molchuan.node.v1.SlashCommand
+import molchuan.node.v1.TaskState
 import molchuan.node.v1.ToolCall
 import molchuan.node.v1.ToolStatus
 import molchuan.node.v1.answerPromptRequest
@@ -361,234 +367,307 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
         session.worktreeBranch.takeIf { it.isNotBlank() }?.let { add("⎇ $it") }
     }.joinToString(" · ")
 
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Column(Modifier.fillMaxSize().imePadding()) {
-            // Main transcript box with ccd-android floating pill header overlaid on top
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                val items = timeline?.items
-                if (items == null) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (isClaude) Clawd("walk", ClawdSize.Inline)
-                            else AgentBrandIcon(session.agent, 28.dp)
-                            Muted("正在载入会话…")
-                        }
-                    }
-                } else {
-                    val entries = remember(items) { groupTimelineEntries(items) }
-                    val list = rememberLazyListState()
-                    val atBottom = !list.canScrollForward
-                    // Earlier turns load above what is shown: the entry that was the
-                    // first stays where it is.
-                    val earlier = timeline.earlier
-                    val leading = if (session.hasHandoff()) 2 else 1
-                    var firstShown by remember { mutableStateOf<String?>(null) }
-                    LaunchedEffect(earlier) {
-                        val index = entries.indexOfFirst { it.key == firstShown }
-                        firstShown = null
-                        if (index > 0) list.scrollToItem(leading + index)
-                    }
-                    LaunchedEffect(entries.size, items.lastOrNull()) {
-                        if (atBottom && entries.isNotEmpty()) list.scrollToItem(entries.lastIndex, Int.MAX_VALUE)
-                    }
-                    LazyColumn(
-                        Modifier.fillMaxSize(),
-                        state = list,
-                        contentPadding = PaddingValues(
-                            start = 16.dp,
-                            end = 16.dp,
-                            top = 104.dp,
-                            bottom = 14.dp,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        item(key = "quick-strip") {
-                            Row(
-                                Modifier.fillMaxWidth().padding(bottom = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                PillChip(
-                                    label = "Diff",
-                                    onClick = { openWorkspaceTools(WorkspaceToolTab.DIFF, null) },
-                                    containerColor = extra.raised,
-                                    borderColor = extra.ring,
-                                )
-                                PillChip(
-                                    label = "文件",
-                                    onClick = { openWorkspaceTools(WorkspaceToolTab.FILES, null) },
-                                    containerColor = extra.raised,
-                                    borderColor = extra.ring,
-                                )
-                                Box(Modifier.weight(1f)) {
-                                    QuickSessionStrip(state, nodeId, session, replaceSession)
-                                }
+    val runningTaskCount = remember(tasks) { tasks.count { it.state == TaskState.TASK_STATE_RUNNING } }
+    val timelineListState = rememberLazyListState()
+    val timelineEntries = remember(timeline?.items) { timeline?.items?.let(::groupTimelineEntries) }
+    val answerPromptAction: (Item, molchuan.node.v1.PromptOption, List<List<String>>, String) -> Unit = { prompt, option, answers, feedback ->
+        attempt("无法回应") {
+            api.answerPrompt(answerPromptRequest {
+                this.session = session.name
+                this.item = prompt.id
+                this.option = option.id
+                this.answers += answers.map { questionAnswer { answer += it } }
+                if (feedback.isNotBlank()) this.text = feedback
+            }).getOrThrow()
+        }
+    }
+    val locateInTimeline: (String) -> Unit = { targetId ->
+        val entries = timelineEntries.orEmpty()
+        val idx = entries.indexOfFirst { entry ->
+            when (entry) {
+                is TimelineEntry.Single -> entry.item.id == targetId
+                is TimelineEntry.Tools -> entry.items.any { it.id == targetId }
+            }
+        }
+        if (idx >= 0) {
+            val earlier = timeline?.earlier ?: 0
+            val leading = 1 + (if (session.hasHandoff()) 1 else 0) + (if (earlier > 0) 1 else 0)
+            scope.launch { timelineListState.animateScrollToItem(leading + idx) }
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        val isWide = maxWidth >= 840.dp
+        var panelOpen by rememberSaveable(nodeId, sessionName, isWide) { mutableStateOf(isWide) }
+        var panelPage by remember(nodeId, sessionName) { mutableStateOf<SidePanelPage>(SidePanelPage.Overview) }
+        val openSubagentDetail: (Item) -> Unit = { subItem ->
+            drawerOpen = false
+            panelPage = SidePanelPage.Detail(
+                taskName = tasksByToolItem[subItem.id]?.name,
+                toolItemId = subItem.id,
+            )
+            panelOpen = true
+        }
+        val activeCommands = remember(timeline?.commands, agent?.commandsList) {
+            val told = timeline?.commands.orEmpty()
+            told.ifEmpty { agent?.commandsList.orEmpty() }
+        }
+
+        Row(Modifier.fillMaxSize()) {
+            Column(Modifier.weight(1f).fillMaxHeight().imePadding()) {
+                // Main transcript box with ccd-android floating pill header overlaid on top
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    val items = timeline?.items
+                    val entries = timelineEntries
+                    if (items == null || entries == null) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                if (isClaude) Clawd("walk", ClawdSize.Inline)
+                                else AgentBrandIcon(session.agent, 28.dp)
+                                Muted("正在载入会话…")
                             }
                         }
-                        if (session.hasHandoff()) {
-                            item(key = "handoff-banner") {
-                                HandoffBannerCard(nodeId, session.handoff, pushSession)
-                            }
+                    } else {
+                        val atBottom = !timelineListState.canScrollForward
+                        // Earlier turns load above what is shown: the entry that was the
+                        // first stays where it is.
+                        val earlier = timeline.earlier
+                        val leading = 1 + (if (session.hasHandoff()) 1 else 0) + (if (earlier > 0) 1 else 0)
+                        var firstShown by remember { mutableStateOf<String?>(null) }
+                        LaunchedEffect(earlier) {
+                            val index = entries.indexOfFirst { it.key == firstShown }
+                            firstShown = null
+                            if (index > 0) timelineListState.scrollToItem(leading + index)
                         }
-                        if (earlier > 0) {
-                            item(key = "earlier-turns") {
-                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        LaunchedEffect(entries.size, items.lastOrNull()) {
+                            if (atBottom && entries.isNotEmpty()) timelineListState.scrollToItem(leading + entries.lastIndex, Int.MAX_VALUE)
+                        }
+                        LazyColumn(
+                            Modifier.fillMaxSize(),
+                            state = timelineListState,
+                            contentPadding = PaddingValues(
+                                start = 16.dp,
+                                end = 16.dp,
+                                top = 104.dp,
+                                bottom = 14.dp,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            item(key = "quick-strip") {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(bottom = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
                                     PillChip(
-                                        label = "显示更早的 $earlier 轮对话",
-                                        onClick = {
-                                            firstShown = entries.firstOrNull()?.key
-                                            attempt("无法加载更早的对话") { store.loadTimeline(nodeId, sessionName, all = true) }
-                                        },
+                                        label = "Diff",
+                                        onClick = { openWorkspaceTools(WorkspaceToolTab.DIFF, null) },
                                         containerColor = extra.raised,
                                         borderColor = extra.ring,
                                     )
-                                }
-                            }
-                        }
-                        items(entries, key = { it.key }) { entry ->
-                            when (entry) {
-                                is TimelineEntry.Tools -> ToolGroupCard(
-                                    tools = entry.items.map { it.tool },
-                                    onInspect = { inspectingTool = it },
-                                )
-                                is TimelineEntry.Single -> TimelineItem(
-                                    hub = hub,
-                                    nodeId = nodeId,
-                                    item = entry.item,
-                                    workspace = session.workspace,
-                                    showThinking = showThinking,
-                                    tasksByToolItem = tasksByToolItem,
-                                    childrenByParent = childrenByParent,
-                                    onOpenSession = pushSession,
-                                    onInspectTool = { inspectingTool = it },
-                                    onOpenSubagent = { inspectingTool = it.tool },
-                                ) { prompt, option, answers, feedback ->
-                                    attempt("无法回应") {
-                                        api.answerPrompt(answerPromptRequest {
-                                            this.session = session.name
-                                            this.item = prompt.id
-                                            this.option = option.id
-                                            this.answers += answers.map { questionAnswer { answer += it } }
-                                            if (feedback.isNotBlank()) this.text = feedback
-                                        }).getOrThrow()
+                                    PillChip(
+                                        label = "文件",
+                                        onClick = { openWorkspaceTools(WorkspaceToolTab.FILES, null) },
+                                        containerColor = extra.raised,
+                                        borderColor = extra.ring,
+                                    )
+                                    Box(Modifier.weight(1f)) {
+                                        QuickSessionStrip(state, nodeId, session, replaceSession)
                                     }
                                 }
                             }
+                            if (session.hasHandoff()) {
+                                item(key = "handoff-banner") {
+                                    HandoffBannerCard(nodeId, session.handoff, pushSession)
+                                }
+                            }
+                            if (earlier > 0) {
+                                item(key = "earlier-turns") {
+                                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                        PillChip(
+                                            label = "显示更早的 $earlier 轮对话",
+                                            onClick = {
+                                                firstShown = entries.firstOrNull()?.key
+                                                attempt("无法加载更早的对话") { store.loadTimeline(nodeId, sessionName, all = true) }
+                                            },
+                                            containerColor = extra.raised,
+                                            borderColor = extra.ring,
+                                        )
+                                    }
+                                }
+                            }
+                            items(entries, key = { it.key }) { entry ->
+                                when (entry) {
+                                    is TimelineEntry.Tools -> ToolGroupCard(
+                                        tools = entry.items.map { it.tool },
+                                        onInspect = { inspectingTool = it },
+                                    )
+                                    is TimelineEntry.Single -> TimelineItem(
+                                        hub = hub,
+                                        nodeId = nodeId,
+                                        item = entry.item,
+                                        workspace = session.workspace,
+                                        showThinking = showThinking,
+                                        tasksByToolItem = tasksByToolItem,
+                                        childrenByParent = childrenByParent,
+                                        onOpenSession = pushSession,
+                                        onInspectTool = { inspectingTool = it },
+                                        onOpenSubagent = openSubagentDetail,
+                                        answer = answerPromptAction,
+                                    )
+                                }
+                            }
+                        }
+                        if (!atBottom && entries.isNotEmpty()) {
+                            Row(
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 10.dp)
+                                    .raisedSurface(CircleShape, lift = 6.dp)
+                                    .clickable { scope.launch { timelineListState.animateScrollToItem(leading + entries.lastIndex) } }
+                                    .padding(horizontal = 13.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Text("回到底部", style = MaterialTheme.typography.labelMedium)
+                            }
                         }
                     }
-                    if (!atBottom && entries.isNotEmpty()) {
-                        Row(
-                            Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(bottom = 10.dp)
-                                .raisedSurface(CircleShape, lift = 6.dp)
-                                .clickable { scope.launch { list.animateScrollToItem(entries.lastIndex) } }
-                                .padding(horizontal = 13.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Text("回到底部", style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                }
 
-                // Soft vertical fade under the floating pill header
-                val pageBg = MaterialTheme.colorScheme.background
-                Box(
-                    Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(104.dp)
-                        .background(
-                            Brush.verticalGradient(
-                                0f to pageBg,
-                                0.68f to pageBg.copy(alpha = 0.92f),
-                                1f to pageBg.copy(alpha = 0f),
+                    // Soft vertical fade under the floating pill header
+                    val pageBg = MaterialTheme.colorScheme.background
+                    Box(
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .height(104.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to pageBg,
+                                    0.68f to pageBg.copy(alpha = 0.92f),
+                                    1f to pageBg.copy(alpha = 0f),
+                                ),
                             ),
-                        ),
-                )
-
-                // ccd-android style floating pill header: [Drawer ☰] [Agent Icon + Title + Meta Pill] [Menu ⋯]
-                Row(
-                    Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    RoundIconBtn(
-                        icon = Icons.Filled.Menu,
-                        contentDescription = "打开会话列表",
-                        onClick = { drawerOpen = true },
-                        size = 42.dp,
-                        iconSize = 20.dp,
                     )
+
+                    // ccd-android style floating pill header: [Drawer ☰] [Agent Icon + Title + Meta Pill] [Tasks ≡] [Menu ⋯]
                     Row(
                         Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .raisedSurface(CircleShape, lift = 8.dp)
-                            .clickable(plainInteraction(), null) { sheetPage = "menu" }
-                            .padding(horizontal = 14.dp),
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        AgentBrandIcon(agent = session.agent, size = 20.dp)
-                        Column(Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                if (session.titleGenerating) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(12.dp),
-                                        strokeWidth = 1.6.dp,
-                                        color = MaterialTheme.colorScheme.primary,
+                        RoundIconBtn(
+                            icon = Icons.Filled.Menu,
+                            contentDescription = "打开会话列表",
+                            onClick = {
+                                if (!isWide) panelOpen = false
+                                drawerOpen = true
+                            },
+                            size = 42.dp,
+                            iconSize = 20.dp,
+                        )
+                        Row(
+                            Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .raisedSurface(CircleShape, lift = 8.dp)
+                                .clickable(plainInteraction(), null) { sheetPage = "menu" }
+                                .padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            AgentBrandIcon(agent = session.agent, size = 20.dp)
+                            Column(Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    if (session.titleGenerating) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(12.dp),
+                                            strokeWidth = 1.6.dp,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                    Text(
+                                        text = session.title.ifBlank { "未命名会话" },
+                                        modifier = Modifier.weight(1f, fill = false),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(
+                                            alpha = if (session.titleGenerating) 0.72f else 1f,
+                                        ),
                                     )
                                 }
                                 Text(
-                                    text = session.title.ifBlank { "未命名会话" },
-                                    modifier = Modifier.weight(1f, fill = false),
+                                    text = if (session.titleGenerating) "正在自动生成标题…" else headerSub,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(
-                                        alpha = if (session.titleGenerating) 0.72f else 1f,
-                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            Text(
-                                text = if (session.titleGenerating) "正在自动生成标题…" else headerSub,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            if (session.plan) {
+                                Text(
+                                    "Plan",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primaryContainer)
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
                         }
-                        if (session.plan) {
-                            Text(
-                                "Plan",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primaryContainer)
-                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                        Box {
+                            RoundIconBtn(
+                                icon = Icons.AutoMirrored.Outlined.List,
+                                contentDescription = "环境与任务侧栏",
+                                onClick = {
+                                    drawerOpen = false
+                                    if (panelOpen && panelPage is SidePanelPage.Overview) {
+                                        panelOpen = false
+                                    } else {
+                                        panelPage = SidePanelPage.Overview
+                                        panelOpen = true
+                                    }
+                                },
+                                size = 42.dp,
+                                iconSize = 20.dp,
+                                tint = if (panelOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                             )
+                            if (runningTaskCount > 0) {
+                                Box(
+                                    Modifier
+                                        .align(Alignment.TopEnd)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary)
+                                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        if (runningTaskCount > 9) "9+" else runningTaskCount.toString(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                    )
+                                }
+                            }
                         }
+                        RoundIconBtn(
+                            icon = Icons.Filled.MoreVert,
+                            contentDescription = "会话菜单",
+                            onClick = { sheetPage = "menu" },
+                            size = 42.dp,
+                            iconSize = 20.dp,
+                        )
                     }
-                    RoundIconBtn(
-                        icon = Icons.Filled.MoreVert,
-                        contentDescription = "会话菜单",
-                        onClick = { sheetPage = "menu" },
-                        size = 42.dp,
-                        iconSize = 20.dp,
-                    )
                 }
-            }
 
             if (session.state == SessionState.SESSION_STATE_FAILED && session.error.isNotBlank()) {
                 Text(
@@ -698,7 +777,50 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                     }
                 }
             }
-        }
+            } // end chat Column
+
+            if (isWide && panelOpen) {
+                BackHandler(enabled = panelPage is SidePanelPage.Detail) {
+                    panelPage = SidePanelPage.Overview
+                }
+                VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Box(
+                    Modifier
+                        .width(360.dp)
+                        .fillMaxHeight()
+                        .statusBarsPadding()
+                        .navigationBarsPadding(),
+                ) {
+                    SessionSidePanelContent(
+                        page = panelPage,
+                        hub = hub,
+                        nodeId = nodeId,
+                        node = node,
+                        session = session,
+                        workspace = workspace,
+                        tasks = tasks,
+                        timelineItems = timeline?.items.orEmpty(),
+                        tasksByToolItem = tasksByToolItem,
+                        childrenByParent = childrenByParent,
+                        commands = activeCommands,
+                        showThinking = showThinking,
+                        onNavigate = { panelPage = it },
+                        onClose = { panelOpen = false },
+                        onOpenFiles = { path -> openWorkspaceTools(WorkspaceToolTab.FILES, path) },
+                        onOpenDiff = { openWorkspaceTools(WorkspaceToolTab.DIFF, null) },
+                        onSendCompact = {
+                            scope.launch {
+                                sendWithMode("/compact", emptyList(), if (running) SendMode.SEND_MODE_QUEUE else SendMode.SEND_MODE_UNSPECIFIED)
+                            }
+                        },
+                        onInspectTool = { inspectingTool = it },
+                        onOpenSession = pushSession,
+                        onAnswerPrompt = answerPromptAction,
+                        onLocateInTimeline = locateInTimeline,
+                    )
+                }
+            }
+        } // end Row
 
         // Slide-out left session switcher drawer (ccd-android style)
         SessionDrawer(
@@ -712,6 +834,37 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
             onGoHome = { nav.popToHome() },
             onOpenUsage = { nav.push(Route.Usage) },
         )
+
+        if (!isWide) {
+            SessionSidePanelOverlay(
+                open = panelOpen,
+                page = panelPage,
+                hub = hub,
+                nodeId = nodeId,
+                node = node,
+                session = session,
+                workspace = workspace,
+                tasks = tasks,
+                timelineItems = timeline?.items.orEmpty(),
+                tasksByToolItem = tasksByToolItem,
+                childrenByParent = childrenByParent,
+                commands = activeCommands,
+                showThinking = showThinking,
+                onNavigate = { panelPage = it },
+                onDismiss = { panelOpen = false },
+                onOpenFiles = { path -> openWorkspaceTools(WorkspaceToolTab.FILES, path) },
+                onOpenDiff = { openWorkspaceTools(WorkspaceToolTab.DIFF, null) },
+                onSendCompact = {
+                    scope.launch {
+                        sendWithMode("/compact", emptyList(), if (running) SendMode.SEND_MODE_QUEUE else SendMode.SEND_MODE_UNSPECIFIED)
+                    }
+                },
+                onInspectTool = { inspectingTool = it },
+                onOpenSession = pushSession,
+                onAnswerPrompt = answerPromptAction,
+                onLocateInTimeline = locateInTimeline,
+            )
+        }
 
         // ccd-android floating rounded Session Menu Bottom Sheet
         SessionMenuSheet(
