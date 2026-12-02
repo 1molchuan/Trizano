@@ -202,19 +202,19 @@ export function NewTabLauncher({
                       className="group relative flex h-24 cursor-pointer flex-col justify-between rounded-xl border border-border/70 bg-muted/45 p-3 text-left outline-none transition-all hover:border-border-strong hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="relative flex size-7 items-center justify-center rounded-lg bg-background text-foreground/85 shadow-xs/5">
+                        <span className="relative flex size-7 shrink-0 items-center justify-center rounded-lg bg-background text-foreground/85 shadow-xs/5">
                           <Icon className="size-4" />
                           {badge.dot && <span className={cn("absolute -top-0.5 -right-0.5 size-2 rounded-full ring-2 ring-background", badge.dot)} />}
                         </span>
-                        {opened && (
-                          <span title="已打开" className="size-1.5 rounded-full bg-foreground/45" />
-                        )}
-                      </div>
-                      <div className="flex flex-col gap-0.5">
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="truncate font-medium text-foreground text-xs">{title}</span>
-                          <Kbd keys={keysOf(command)} className="opacity-0 transition-opacity group-hover:opacity-80" />
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <Kbd keys={keysOf(command)} className="hidden group-hover:inline-flex" />
+                          {opened && (
+                            <span title="已打开" className="size-1.5 shrink-0 rounded-full bg-foreground/45" />
+                          )}
                         </div>
+                      </div>
+                      <div className="flex min-w-0 flex-col gap-0.5">
+                        <span className="truncate font-medium text-foreground text-xs">{title}</span>
                         {badge.text && (
                           <span className="truncate font-mono text-[10px] text-muted-foreground tabular-nums">{badge.text}</span>
                         )}
