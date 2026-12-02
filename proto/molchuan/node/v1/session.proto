@@ -109,6 +109,47 @@ message Session {
   int64 turn_seq = 27;
   // Outcome of the most recently ended turn (or INTERRUPTED on restart recovery).
   TurnOutcome last_turn_outcome = 28;
+  // Configuration and participant bindings when agent == "discussion".
+  DiscussionConfig discussion = 30;
+}
+
+message DiscussionConfig {
+  // Built-in preset id: "committee", "oxford", or "review".
+  string preset = 1;
+  repeated DiscussionParticipant participants = 2;
+  // 0 uses the preset default.
+  int32 max_rounds = 3;
+  // 0 uses the preset default.
+  int32 max_wall_seconds = 4;
+  // 0 means unlimited.
+  double max_cost_usd = 5;
+  // Participant id of the chair; empty picks the first is_chair role or first participant.
+  string chair_participant_id = 6;
+}
+
+message DiscussionParticipant {
+  // Stable participant id inside the room, e.g. "p1".
+  string id = 1;
+  // Display name, also used as @mention alias.
+  string name = 2;
+  // Empty means same node as the discussion room (P1 local-only; P2 cross-node).
+  string node_id = 3;
+  // Empty means same workspace as the discussion room.
+  string workspace = 4;
+  // Agent id ("claude", "codex", "antigravity", ...).
+  string agent = 5;
+  // Empty uses the agent's default model.
+  string model = 6;
+  // Empty lets ResolveDiscussionMode select a read-only mode.
+  string mode = 7;
+  // Preset role id ("member", "pro", "con", "judge", "author", "reviewer").
+  string role = 8;
+  // Optional extra persona or stance instruction.
+  string custom_instruction = 9;
+  // Bound child session resource name ("sessions/{id}"), filled by the node.
+  string session = 10;
+  // Server-maintained delta cursor (number of discussion entries seen).
+  int64 last_seen_rev = 11;
 }
 
 message SessionParent {
@@ -226,6 +267,8 @@ message CreateSessionRequest {
   SessionHandoff handoff = 13;
   // Context lazily prepended to the first non-slash user message (stripped on replay).
   string pending_context = 14;
+  // Discussion room configuration when agent == "discussion".
+  DiscussionConfig discussion = 15;
 }
 
 message CreateSessionResponse {

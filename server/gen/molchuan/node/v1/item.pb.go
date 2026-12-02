@@ -572,6 +572,113 @@ func (TurnOutcome) EnumDescriptor() ([]byte, []int) {
 	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{9}
 }
 
+type DiscussionEntryKind int32
+
+const (
+	DiscussionEntryKind_DISCUSSION_ENTRY_KIND_UNSPECIFIED   DiscussionEntryKind = 0
+	DiscussionEntryKind_DISCUSSION_ENTRY_KIND_BLIND         DiscussionEntryKind = 1
+	DiscussionEntryKind_DISCUSSION_ENTRY_KIND_CROSS_EXAMINE DiscussionEntryKind = 2
+	DiscussionEntryKind_DISCUSSION_ENTRY_KIND_VOTE          DiscussionEntryKind = 3
+	DiscussionEntryKind_DISCUSSION_ENTRY_KIND_SYNTHESIS     DiscussionEntryKind = 4
+)
+
+// Enum value maps for DiscussionEntryKind.
+var (
+	DiscussionEntryKind_name = map[int32]string{
+		0: "DISCUSSION_ENTRY_KIND_UNSPECIFIED",
+		1: "DISCUSSION_ENTRY_KIND_BLIND",
+		2: "DISCUSSION_ENTRY_KIND_CROSS_EXAMINE",
+		3: "DISCUSSION_ENTRY_KIND_VOTE",
+		4: "DISCUSSION_ENTRY_KIND_SYNTHESIS",
+	}
+	DiscussionEntryKind_value = map[string]int32{
+		"DISCUSSION_ENTRY_KIND_UNSPECIFIED":   0,
+		"DISCUSSION_ENTRY_KIND_BLIND":         1,
+		"DISCUSSION_ENTRY_KIND_CROSS_EXAMINE": 2,
+		"DISCUSSION_ENTRY_KIND_VOTE":          3,
+		"DISCUSSION_ENTRY_KIND_SYNTHESIS":     4,
+	}
+)
+
+func (x DiscussionEntryKind) Enum() *DiscussionEntryKind {
+	p := new(DiscussionEntryKind)
+	*p = x
+	return p
+}
+
+func (x DiscussionEntryKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (DiscussionEntryKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_molchuan_node_v1_item_proto_enumTypes[10].Descriptor()
+}
+
+func (DiscussionEntryKind) Type() protoreflect.EnumType {
+	return &file_molchuan_node_v1_item_proto_enumTypes[10]
+}
+
+func (x DiscussionEntryKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use DiscussionEntryKind.Descriptor instead.
+func (DiscussionEntryKind) EnumDescriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{10}
+}
+
+type DiscussionVoteStatus int32
+
+const (
+	DiscussionVoteStatus_DISCUSSION_VOTE_STATUS_UNSPECIFIED DiscussionVoteStatus = 0
+	DiscussionVoteStatus_DISCUSSION_VOTE_STATUS_CONTINUE    DiscussionVoteStatus = 1
+	DiscussionVoteStatus_DISCUSSION_VOTE_STATUS_PASS        DiscussionVoteStatus = 2
+	DiscussionVoteStatus_DISCUSSION_VOTE_STATUS_BLOCKED     DiscussionVoteStatus = 3
+)
+
+// Enum value maps for DiscussionVoteStatus.
+var (
+	DiscussionVoteStatus_name = map[int32]string{
+		0: "DISCUSSION_VOTE_STATUS_UNSPECIFIED",
+		1: "DISCUSSION_VOTE_STATUS_CONTINUE",
+		2: "DISCUSSION_VOTE_STATUS_PASS",
+		3: "DISCUSSION_VOTE_STATUS_BLOCKED",
+	}
+	DiscussionVoteStatus_value = map[string]int32{
+		"DISCUSSION_VOTE_STATUS_UNSPECIFIED": 0,
+		"DISCUSSION_VOTE_STATUS_CONTINUE":    1,
+		"DISCUSSION_VOTE_STATUS_PASS":        2,
+		"DISCUSSION_VOTE_STATUS_BLOCKED":     3,
+	}
+)
+
+func (x DiscussionVoteStatus) Enum() *DiscussionVoteStatus {
+	p := new(DiscussionVoteStatus)
+	*p = x
+	return p
+}
+
+func (x DiscussionVoteStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (DiscussionVoteStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_molchuan_node_v1_item_proto_enumTypes[11].Descriptor()
+}
+
+func (DiscussionVoteStatus) Type() protoreflect.EnumType {
+	return &file_molchuan_node_v1_item_proto_enumTypes[11]
+}
+
+func (x DiscussionVoteStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use DiscussionVoteStatus.Descriptor instead.
+func (DiscussionVoteStatus) EnumDescriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{11}
+}
+
 // Item is one entry of a session's timeline. Nodes normalize every agent's
 // output into items so clients only render them.
 type Item struct {
@@ -594,6 +701,8 @@ type Item struct {
 	//	*Item_Todos
 	//	*Item_Notice
 	//	*Item_TurnEnd
+	//	*Item_Discussion
+	//	*Item_DiscussionProgress
 	Body          isItem_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -736,6 +845,24 @@ func (x *Item) GetTurnEnd() *TurnEnd {
 	return nil
 }
 
+func (x *Item) GetDiscussion() *DiscussionEntry {
+	if x != nil {
+		if x, ok := x.Body.(*Item_Discussion); ok {
+			return x.Discussion
+		}
+	}
+	return nil
+}
+
+func (x *Item) GetDiscussionProgress() *DiscussionProgress {
+	if x != nil {
+		if x, ok := x.Body.(*Item_DiscussionProgress); ok {
+			return x.DiscussionProgress
+		}
+	}
+	return nil
+}
+
 type isItem_Body interface {
 	isItem_Body()
 }
@@ -772,6 +899,14 @@ type Item_TurnEnd struct {
 	TurnEnd *TurnEnd `protobuf:"bytes,17,opt,name=turn_end,json=turnEnd,proto3,oneof"`
 }
 
+type Item_Discussion struct {
+	Discussion *DiscussionEntry `protobuf:"bytes,18,opt,name=discussion,proto3,oneof"`
+}
+
+type Item_DiscussionProgress struct {
+	DiscussionProgress *DiscussionProgress `protobuf:"bytes,19,opt,name=discussion_progress,json=discussionProgress,proto3,oneof"`
+}
+
 func (*Item_User) isItem_Body() {}
 
 func (*Item_Text) isItem_Body() {}
@@ -787,6 +922,10 @@ func (*Item_Todos) isItem_Body() {}
 func (*Item_Notice) isItem_Body() {}
 
 func (*Item_TurnEnd) isItem_Body() {}
+
+func (*Item_Discussion) isItem_Body() {}
+
+func (*Item_DiscussionProgress) isItem_Body() {}
 
 type UserMessage struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
@@ -2118,11 +2257,316 @@ func (x *TurnEnd) GetOutputTokensPerSec() float64 {
 	return 0
 }
 
+// DiscussionEntry records one participant's contribution in a discussion room.
+type DiscussionEntry struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Stable participant id inside the room, e.g. "p1".
+	ParticipantId string `protobuf:"bytes,1,opt,name=participant_id,json=participantId,proto3" json:"participant_id,omitempty"`
+	// Display name, e.g. "Claude (架构师)".
+	ParticipantName string `protobuf:"bytes,2,opt,name=participant_name,json=participantName,proto3" json:"participant_name,omitempty"`
+	// Agent id ("claude", "codex", "antigravity", ...) for brand icon rendering.
+	Agent string `protobuf:"bytes,3,opt,name=agent,proto3" json:"agent,omitempty"`
+	Model string `protobuf:"bytes,4,opt,name=model,proto3" json:"model,omitempty"`
+	// Preset role id ("member", "pro", "con", "judge", "author", "reviewer").
+	Role string `protobuf:"bytes,5,opt,name=role,proto3" json:"role,omitempty"`
+	// Participant child session's node id (empty means same node as the room).
+	NodeId string `protobuf:"bytes,6,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	// Participant child session resource name ("sessions/{id}") for click-through navigation.
+	Session string `protobuf:"bytes,7,opt,name=session,proto3" json:"session,omitempty"`
+	// 1-based discussion round number.
+	Round int32               `protobuf:"varint,8,opt,name=round,proto3" json:"round,omitempty"`
+	Kind  DiscussionEntryKind `protobuf:"varint,9,opt,name=kind,proto3,enum=molchuan.node.v1.DiscussionEntryKind" json:"kind,omitempty"`
+	// Markdown body with trailing discussion-meta block stripped.
+	Text string `protobuf:"bytes,10,opt,name=text,proto3" json:"text,omitempty"`
+	// Parsed short stance tag (empty when not provided or unparsed).
+	Stance string `protobuf:"bytes,11,opt,name=stance,proto3" json:"stance,omitempty"`
+	// Parsed confidence level: "high", "medium", "low", or "".
+	Confidence    string               `protobuf:"bytes,12,opt,name=confidence,proto3" json:"confidence,omitempty"`
+	Status        DiscussionVoteStatus `protobuf:"varint,13,opt,name=status,proto3,enum=molchuan.node.v1.DiscussionVoteStatus" json:"status,omitempty"`
+	DurationMs    int64                `protobuf:"varint,14,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiscussionEntry) Reset() {
+	*x = DiscussionEntry{}
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiscussionEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiscussionEntry) ProtoMessage() {}
+
+func (x *DiscussionEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiscussionEntry.ProtoReflect.Descriptor instead.
+func (*DiscussionEntry) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *DiscussionEntry) GetParticipantId() string {
+	if x != nil {
+		return x.ParticipantId
+	}
+	return ""
+}
+
+func (x *DiscussionEntry) GetParticipantName() string {
+	if x != nil {
+		return x.ParticipantName
+	}
+	return ""
+}
+
+func (x *DiscussionEntry) GetAgent() string {
+	if x != nil {
+		return x.Agent
+	}
+	return ""
+}
+
+func (x *DiscussionEntry) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *DiscussionEntry) GetRole() string {
+	if x != nil {
+		return x.Role
+	}
+	return ""
+}
+
+func (x *DiscussionEntry) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *DiscussionEntry) GetSession() string {
+	if x != nil {
+		return x.Session
+	}
+	return ""
+}
+
+func (x *DiscussionEntry) GetRound() int32 {
+	if x != nil {
+		return x.Round
+	}
+	return 0
+}
+
+func (x *DiscussionEntry) GetKind() DiscussionEntryKind {
+	if x != nil {
+		return x.Kind
+	}
+	return DiscussionEntryKind_DISCUSSION_ENTRY_KIND_UNSPECIFIED
+}
+
+func (x *DiscussionEntry) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *DiscussionEntry) GetStance() string {
+	if x != nil {
+		return x.Stance
+	}
+	return ""
+}
+
+func (x *DiscussionEntry) GetConfidence() string {
+	if x != nil {
+		return x.Confidence
+	}
+	return ""
+}
+
+func (x *DiscussionEntry) GetStatus() DiscussionVoteStatus {
+	if x != nil {
+		return x.Status
+	}
+	return DiscussionVoteStatus_DISCUSSION_VOTE_STATUS_UNSPECIFIED
+}
+
+func (x *DiscussionEntry) GetDurationMs() int64 {
+	if x != nil {
+		return x.DurationMs
+	}
+	return 0
+}
+
+// DiscussionProgress is an in-place updated progress card for the active round.
+type DiscussionProgress struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Round         int32                  `protobuf:"varint,1,opt,name=round,proto3" json:"round,omitempty"`
+	PhaseName     string                 `protobuf:"bytes,2,opt,name=phase_name,json=phaseName,proto3" json:"phase_name,omitempty"`
+	Participants  []*ParticipantProgress `protobuf:"bytes,3,rep,name=participants,proto3" json:"participants,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiscussionProgress) Reset() {
+	*x = DiscussionProgress{}
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiscussionProgress) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiscussionProgress) ProtoMessage() {}
+
+func (x *DiscussionProgress) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiscussionProgress.ProtoReflect.Descriptor instead.
+func (*DiscussionProgress) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *DiscussionProgress) GetRound() int32 {
+	if x != nil {
+		return x.Round
+	}
+	return 0
+}
+
+func (x *DiscussionProgress) GetPhaseName() string {
+	if x != nil {
+		return x.PhaseName
+	}
+	return ""
+}
+
+func (x *DiscussionProgress) GetParticipants() []*ParticipantProgress {
+	if x != nil {
+		return x.Participants
+	}
+	return nil
+}
+
+type ParticipantProgress struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	ParticipantId   string                 `protobuf:"bytes,1,opt,name=participant_id,json=participantId,proto3" json:"participant_id,omitempty"`
+	ParticipantName string                 `protobuf:"bytes,2,opt,name=participant_name,json=participantName,proto3" json:"participant_name,omitempty"`
+	Agent           string                 `protobuf:"bytes,3,opt,name=agent,proto3" json:"agent,omitempty"`
+	NodeId          string                 `protobuf:"bytes,4,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	Session         string                 `protobuf:"bytes,5,opt,name=session,proto3" json:"session,omitempty"`
+	// "running" | "needs_input" | "stalled" | "done" | "failed" | "skipped"
+	State         string `protobuf:"bytes,6,opt,name=state,proto3" json:"state,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ParticipantProgress) Reset() {
+	*x = ParticipantProgress{}
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ParticipantProgress) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ParticipantProgress) ProtoMessage() {}
+
+func (x *ParticipantProgress) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_item_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ParticipantProgress.ProtoReflect.Descriptor instead.
+func (*ParticipantProgress) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_item_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *ParticipantProgress) GetParticipantId() string {
+	if x != nil {
+		return x.ParticipantId
+	}
+	return ""
+}
+
+func (x *ParticipantProgress) GetParticipantName() string {
+	if x != nil {
+		return x.ParticipantName
+	}
+	return ""
+}
+
+func (x *ParticipantProgress) GetAgent() string {
+	if x != nil {
+		return x.Agent
+	}
+	return ""
+}
+
+func (x *ParticipantProgress) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *ParticipantProgress) GetSession() string {
+	if x != nil {
+		return x.Session
+	}
+	return ""
+}
+
+func (x *ParticipantProgress) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
 var File_molchuan_node_v1_item_proto protoreflect.FileDescriptor
 
 const file_molchuan_node_v1_item_proto_rawDesc = "" +
 	"\n" +
-	"\x1bmolchuan/node/v1/item.proto\x12\x10molchuan.node.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc4\x04\n" +
+	"\x1bmolchuan/node/v1/item.proto\x12\x10molchuan.node.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xe2\x05\n" +
 	"\x04Item\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04turn\x18\x02 \x01(\tR\x04turn\x12;\n" +
@@ -2137,7 +2581,11 @@ const file_molchuan_node_v1_item_proto_rawDesc = "" +
 	"\x06prompt\x18\x0e \x01(\v2\x18.molchuan.node.v1.PromptH\x00R\x06prompt\x122\n" +
 	"\x05todos\x18\x0f \x01(\v2\x1a.molchuan.node.v1.TodoListH\x00R\x05todos\x122\n" +
 	"\x06notice\x18\x10 \x01(\v2\x18.molchuan.node.v1.NoticeH\x00R\x06notice\x126\n" +
-	"\bturn_end\x18\x11 \x01(\v2\x19.molchuan.node.v1.TurnEndH\x00R\aturnEndB\x06\n" +
+	"\bturn_end\x18\x11 \x01(\v2\x19.molchuan.node.v1.TurnEndH\x00R\aturnEnd\x12C\n" +
+	"\n" +
+	"discussion\x18\x12 \x01(\v2!.molchuan.node.v1.DiscussionEntryH\x00R\n" +
+	"discussion\x12W\n" +
+	"\x13discussion_progress\x18\x13 \x01(\v2$.molchuan.node.v1.DiscussionProgressH\x00R\x12discussionProgressB\x06\n" +
 	"\x04body\"\xab\x01\n" +
 	"\vUserMessage\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12>\n" +
@@ -2242,7 +2690,38 @@ const file_molchuan_node_v1_item_proto_rawDesc = "" +
 	"\bcost_usd\x18\x05 \x01(\x01R\acostUsd\x12*\n" +
 	"\x11cache_read_tokens\x18\x06 \x01(\x03R\x0fcacheReadTokens\x12,\n" +
 	"\x12cache_write_tokens\x18\a \x01(\x03R\x10cacheWriteTokens\x121\n" +
-	"\x15output_tokens_per_sec\x18\b \x01(\x01R\x12outputTokensPerSec*\xda\x01\n" +
+	"\x15output_tokens_per_sec\x18\b \x01(\x01R\x12outputTokensPerSec\"\xd4\x03\n" +
+	"\x0fDiscussionEntry\x12%\n" +
+	"\x0eparticipant_id\x18\x01 \x01(\tR\rparticipantId\x12)\n" +
+	"\x10participant_name\x18\x02 \x01(\tR\x0fparticipantName\x12\x14\n" +
+	"\x05agent\x18\x03 \x01(\tR\x05agent\x12\x14\n" +
+	"\x05model\x18\x04 \x01(\tR\x05model\x12\x12\n" +
+	"\x04role\x18\x05 \x01(\tR\x04role\x12\x17\n" +
+	"\anode_id\x18\x06 \x01(\tR\x06nodeId\x12\x18\n" +
+	"\asession\x18\a \x01(\tR\asession\x12\x14\n" +
+	"\x05round\x18\b \x01(\x05R\x05round\x129\n" +
+	"\x04kind\x18\t \x01(\x0e2%.molchuan.node.v1.DiscussionEntryKindR\x04kind\x12\x12\n" +
+	"\x04text\x18\n" +
+	" \x01(\tR\x04text\x12\x16\n" +
+	"\x06stance\x18\v \x01(\tR\x06stance\x12\x1e\n" +
+	"\n" +
+	"confidence\x18\f \x01(\tR\n" +
+	"confidence\x12>\n" +
+	"\x06status\x18\r \x01(\x0e2&.molchuan.node.v1.DiscussionVoteStatusR\x06status\x12\x1f\n" +
+	"\vduration_ms\x18\x0e \x01(\x03R\n" +
+	"durationMs\"\x94\x01\n" +
+	"\x12DiscussionProgress\x12\x14\n" +
+	"\x05round\x18\x01 \x01(\x05R\x05round\x12\x1d\n" +
+	"\n" +
+	"phase_name\x18\x02 \x01(\tR\tphaseName\x12I\n" +
+	"\fparticipants\x18\x03 \x03(\v2%.molchuan.node.v1.ParticipantProgressR\fparticipants\"\xc6\x01\n" +
+	"\x13ParticipantProgress\x12%\n" +
+	"\x0eparticipant_id\x18\x01 \x01(\tR\rparticipantId\x12)\n" +
+	"\x10participant_name\x18\x02 \x01(\tR\x0fparticipantName\x12\x14\n" +
+	"\x05agent\x18\x03 \x01(\tR\x05agent\x12\x17\n" +
+	"\anode_id\x18\x04 \x01(\tR\x06nodeId\x12\x18\n" +
+	"\asession\x18\x05 \x01(\tR\asession\x12\x14\n" +
+	"\x05state\x18\x06 \x01(\tR\x05state*\xda\x01\n" +
 	"\fWatchOutcome\x12\x1d\n" +
 	"\x19WATCH_OUTCOME_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17WATCH_OUTCOME_COMPLETED\x10\x01\x12\x18\n" +
@@ -2303,7 +2782,18 @@ const file_molchuan_node_v1_item_proto_rawDesc = "" +
 	"\x18TURN_OUTCOME_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16TURN_OUTCOME_COMPLETED\x10\x01\x12\x17\n" +
 	"\x13TURN_OUTCOME_FAILED\x10\x02\x12\x1c\n" +
-	"\x18TURN_OUTCOME_INTERRUPTED\x10\x03B\xcb\x01\n" +
+	"\x18TURN_OUTCOME_INTERRUPTED\x10\x03*\xcb\x01\n" +
+	"\x13DiscussionEntryKind\x12%\n" +
+	"!DISCUSSION_ENTRY_KIND_UNSPECIFIED\x10\x00\x12\x1f\n" +
+	"\x1bDISCUSSION_ENTRY_KIND_BLIND\x10\x01\x12'\n" +
+	"#DISCUSSION_ENTRY_KIND_CROSS_EXAMINE\x10\x02\x12\x1e\n" +
+	"\x1aDISCUSSION_ENTRY_KIND_VOTE\x10\x03\x12#\n" +
+	"\x1fDISCUSSION_ENTRY_KIND_SYNTHESIS\x10\x04*\xa8\x01\n" +
+	"\x14DiscussionVoteStatus\x12&\n" +
+	"\"DISCUSSION_VOTE_STATUS_UNSPECIFIED\x10\x00\x12#\n" +
+	"\x1fDISCUSSION_VOTE_STATUS_CONTINUE\x10\x01\x12\x1f\n" +
+	"\x1bDISCUSSION_VOTE_STATUS_PASS\x10\x02\x12\"\n" +
+	"\x1eDISCUSSION_VOTE_STATUS_BLOCKED\x10\x03B\xcb\x01\n" +
 	"\x14com.molchuan.node.v1B\tItemProtoP\x01ZFgithub.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1;nodev1\xa2\x02\x03MNX\xaa\x02\x10Molchuan.Node.V1\xca\x02\x10Molchuan\\Node\\V1\xe2\x02\x1cMolchuan\\Node\\V1\\GPBMetadata\xea\x02\x12Molchuan::Node::V1b\x06proto3"
 
 var (
@@ -2318,8 +2808,8 @@ func file_molchuan_node_v1_item_proto_rawDescGZIP() []byte {
 	return file_molchuan_node_v1_item_proto_rawDescData
 }
 
-var file_molchuan_node_v1_item_proto_enumTypes = make([]protoimpl.EnumInfo, 10)
-var file_molchuan_node_v1_item_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
+var file_molchuan_node_v1_item_proto_enumTypes = make([]protoimpl.EnumInfo, 12)
+var file_molchuan_node_v1_item_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
 var file_molchuan_node_v1_item_proto_goTypes = []any{
 	(WatchOutcome)(0),             // 0: molchuan.node.v1.WatchOutcome
 	(ToolKind)(0),                 // 1: molchuan.node.v1.ToolKind
@@ -2331,66 +2821,76 @@ var file_molchuan_node_v1_item_proto_goTypes = []any{
 	(TodoState)(0),                // 7: molchuan.node.v1.TodoState
 	(NoticeLevel)(0),              // 8: molchuan.node.v1.NoticeLevel
 	(TurnOutcome)(0),              // 9: molchuan.node.v1.TurnOutcome
-	(*Item)(nil),                  // 10: molchuan.node.v1.Item
-	(*UserMessage)(nil),           // 11: molchuan.node.v1.UserMessage
-	(*WatchCallback)(nil),         // 12: molchuan.node.v1.WatchCallback
-	(*Attachment)(nil),            // 13: molchuan.node.v1.Attachment
-	(*AssistantText)(nil),         // 14: molchuan.node.v1.AssistantText
-	(*Reasoning)(nil),             // 15: molchuan.node.v1.Reasoning
-	(*ToolCall)(nil),              // 16: molchuan.node.v1.ToolCall
-	(*ShellDetail)(nil),           // 17: molchuan.node.v1.ShellDetail
-	(*FileChangesDetail)(nil),     // 18: molchuan.node.v1.FileChangesDetail
-	(*FileChange)(nil),            // 19: molchuan.node.v1.FileChange
-	(*SubagentDetail)(nil),        // 20: molchuan.node.v1.SubagentDetail
-	(*Prompt)(nil),                // 21: molchuan.node.v1.Prompt
-	(*PromptQuestion)(nil),        // 22: molchuan.node.v1.PromptQuestion
-	(*PromptChoice)(nil),          // 23: molchuan.node.v1.PromptChoice
-	(*PromptOption)(nil),          // 24: molchuan.node.v1.PromptOption
-	(*TodoList)(nil),              // 25: molchuan.node.v1.TodoList
-	(*Todo)(nil),                  // 26: molchuan.node.v1.Todo
-	(*Notice)(nil),                // 27: molchuan.node.v1.Notice
-	(*TurnEnd)(nil),               // 28: molchuan.node.v1.TurnEnd
-	(*timestamppb.Timestamp)(nil), // 29: google.protobuf.Timestamp
-	(*structpb.Struct)(nil),       // 30: google.protobuf.Struct
-	(*durationpb.Duration)(nil),   // 31: google.protobuf.Duration
+	(DiscussionEntryKind)(0),      // 10: molchuan.node.v1.DiscussionEntryKind
+	(DiscussionVoteStatus)(0),     // 11: molchuan.node.v1.DiscussionVoteStatus
+	(*Item)(nil),                  // 12: molchuan.node.v1.Item
+	(*UserMessage)(nil),           // 13: molchuan.node.v1.UserMessage
+	(*WatchCallback)(nil),         // 14: molchuan.node.v1.WatchCallback
+	(*Attachment)(nil),            // 15: molchuan.node.v1.Attachment
+	(*AssistantText)(nil),         // 16: molchuan.node.v1.AssistantText
+	(*Reasoning)(nil),             // 17: molchuan.node.v1.Reasoning
+	(*ToolCall)(nil),              // 18: molchuan.node.v1.ToolCall
+	(*ShellDetail)(nil),           // 19: molchuan.node.v1.ShellDetail
+	(*FileChangesDetail)(nil),     // 20: molchuan.node.v1.FileChangesDetail
+	(*FileChange)(nil),            // 21: molchuan.node.v1.FileChange
+	(*SubagentDetail)(nil),        // 22: molchuan.node.v1.SubagentDetail
+	(*Prompt)(nil),                // 23: molchuan.node.v1.Prompt
+	(*PromptQuestion)(nil),        // 24: molchuan.node.v1.PromptQuestion
+	(*PromptChoice)(nil),          // 25: molchuan.node.v1.PromptChoice
+	(*PromptOption)(nil),          // 26: molchuan.node.v1.PromptOption
+	(*TodoList)(nil),              // 27: molchuan.node.v1.TodoList
+	(*Todo)(nil),                  // 28: molchuan.node.v1.Todo
+	(*Notice)(nil),                // 29: molchuan.node.v1.Notice
+	(*TurnEnd)(nil),               // 30: molchuan.node.v1.TurnEnd
+	(*DiscussionEntry)(nil),       // 31: molchuan.node.v1.DiscussionEntry
+	(*DiscussionProgress)(nil),    // 32: molchuan.node.v1.DiscussionProgress
+	(*ParticipantProgress)(nil),   // 33: molchuan.node.v1.ParticipantProgress
+	(*timestamppb.Timestamp)(nil), // 34: google.protobuf.Timestamp
+	(*structpb.Struct)(nil),       // 35: google.protobuf.Struct
+	(*durationpb.Duration)(nil),   // 36: google.protobuf.Duration
 }
 var file_molchuan_node_v1_item_proto_depIdxs = []int32{
-	29, // 0: molchuan.node.v1.Item.create_time:type_name -> google.protobuf.Timestamp
-	11, // 1: molchuan.node.v1.Item.user:type_name -> molchuan.node.v1.UserMessage
-	14, // 2: molchuan.node.v1.Item.text:type_name -> molchuan.node.v1.AssistantText
-	15, // 3: molchuan.node.v1.Item.reasoning:type_name -> molchuan.node.v1.Reasoning
-	16, // 4: molchuan.node.v1.Item.tool:type_name -> molchuan.node.v1.ToolCall
-	21, // 5: molchuan.node.v1.Item.prompt:type_name -> molchuan.node.v1.Prompt
-	25, // 6: molchuan.node.v1.Item.todos:type_name -> molchuan.node.v1.TodoList
-	27, // 7: molchuan.node.v1.Item.notice:type_name -> molchuan.node.v1.Notice
-	28, // 8: molchuan.node.v1.Item.turn_end:type_name -> molchuan.node.v1.TurnEnd
-	13, // 9: molchuan.node.v1.UserMessage.attachments:type_name -> molchuan.node.v1.Attachment
-	12, // 10: molchuan.node.v1.UserMessage.watch_callbacks:type_name -> molchuan.node.v1.WatchCallback
-	0,  // 11: molchuan.node.v1.WatchCallback.outcome:type_name -> molchuan.node.v1.WatchOutcome
-	1,  // 12: molchuan.node.v1.ToolCall.kind:type_name -> molchuan.node.v1.ToolKind
-	2,  // 13: molchuan.node.v1.ToolCall.status:type_name -> molchuan.node.v1.ToolStatus
-	30, // 14: molchuan.node.v1.ToolCall.input:type_name -> google.protobuf.Struct
-	17, // 15: molchuan.node.v1.ToolCall.shell:type_name -> molchuan.node.v1.ShellDetail
-	18, // 16: molchuan.node.v1.ToolCall.file_changes:type_name -> molchuan.node.v1.FileChangesDetail
-	20, // 17: molchuan.node.v1.ToolCall.subagent:type_name -> molchuan.node.v1.SubagentDetail
-	19, // 18: molchuan.node.v1.FileChangesDetail.changes:type_name -> molchuan.node.v1.FileChange
-	3,  // 19: molchuan.node.v1.FileChange.kind:type_name -> molchuan.node.v1.FileChangeKind
-	4,  // 20: molchuan.node.v1.Prompt.kind:type_name -> molchuan.node.v1.PromptKind
-	5,  // 21: molchuan.node.v1.Prompt.state:type_name -> molchuan.node.v1.PromptState
-	24, // 22: molchuan.node.v1.Prompt.options:type_name -> molchuan.node.v1.PromptOption
-	22, // 23: molchuan.node.v1.Prompt.questions:type_name -> molchuan.node.v1.PromptQuestion
-	23, // 24: molchuan.node.v1.PromptQuestion.choices:type_name -> molchuan.node.v1.PromptChoice
-	6,  // 25: molchuan.node.v1.PromptOption.kind:type_name -> molchuan.node.v1.PromptOptionKind
-	26, // 26: molchuan.node.v1.TodoList.todos:type_name -> molchuan.node.v1.Todo
-	7,  // 27: molchuan.node.v1.Todo.state:type_name -> molchuan.node.v1.TodoState
-	8,  // 28: molchuan.node.v1.Notice.level:type_name -> molchuan.node.v1.NoticeLevel
-	9,  // 29: molchuan.node.v1.TurnEnd.outcome:type_name -> molchuan.node.v1.TurnOutcome
-	31, // 30: molchuan.node.v1.TurnEnd.duration:type_name -> google.protobuf.Duration
-	31, // [31:31] is the sub-list for method output_type
-	31, // [31:31] is the sub-list for method input_type
-	31, // [31:31] is the sub-list for extension type_name
-	31, // [31:31] is the sub-list for extension extendee
-	0,  // [0:31] is the sub-list for field type_name
+	34, // 0: molchuan.node.v1.Item.create_time:type_name -> google.protobuf.Timestamp
+	13, // 1: molchuan.node.v1.Item.user:type_name -> molchuan.node.v1.UserMessage
+	16, // 2: molchuan.node.v1.Item.text:type_name -> molchuan.node.v1.AssistantText
+	17, // 3: molchuan.node.v1.Item.reasoning:type_name -> molchuan.node.v1.Reasoning
+	18, // 4: molchuan.node.v1.Item.tool:type_name -> molchuan.node.v1.ToolCall
+	23, // 5: molchuan.node.v1.Item.prompt:type_name -> molchuan.node.v1.Prompt
+	27, // 6: molchuan.node.v1.Item.todos:type_name -> molchuan.node.v1.TodoList
+	29, // 7: molchuan.node.v1.Item.notice:type_name -> molchuan.node.v1.Notice
+	30, // 8: molchuan.node.v1.Item.turn_end:type_name -> molchuan.node.v1.TurnEnd
+	31, // 9: molchuan.node.v1.Item.discussion:type_name -> molchuan.node.v1.DiscussionEntry
+	32, // 10: molchuan.node.v1.Item.discussion_progress:type_name -> molchuan.node.v1.DiscussionProgress
+	15, // 11: molchuan.node.v1.UserMessage.attachments:type_name -> molchuan.node.v1.Attachment
+	14, // 12: molchuan.node.v1.UserMessage.watch_callbacks:type_name -> molchuan.node.v1.WatchCallback
+	0,  // 13: molchuan.node.v1.WatchCallback.outcome:type_name -> molchuan.node.v1.WatchOutcome
+	1,  // 14: molchuan.node.v1.ToolCall.kind:type_name -> molchuan.node.v1.ToolKind
+	2,  // 15: molchuan.node.v1.ToolCall.status:type_name -> molchuan.node.v1.ToolStatus
+	35, // 16: molchuan.node.v1.ToolCall.input:type_name -> google.protobuf.Struct
+	19, // 17: molchuan.node.v1.ToolCall.shell:type_name -> molchuan.node.v1.ShellDetail
+	20, // 18: molchuan.node.v1.ToolCall.file_changes:type_name -> molchuan.node.v1.FileChangesDetail
+	22, // 19: molchuan.node.v1.ToolCall.subagent:type_name -> molchuan.node.v1.SubagentDetail
+	21, // 20: molchuan.node.v1.FileChangesDetail.changes:type_name -> molchuan.node.v1.FileChange
+	3,  // 21: molchuan.node.v1.FileChange.kind:type_name -> molchuan.node.v1.FileChangeKind
+	4,  // 22: molchuan.node.v1.Prompt.kind:type_name -> molchuan.node.v1.PromptKind
+	5,  // 23: molchuan.node.v1.Prompt.state:type_name -> molchuan.node.v1.PromptState
+	26, // 24: molchuan.node.v1.Prompt.options:type_name -> molchuan.node.v1.PromptOption
+	24, // 25: molchuan.node.v1.Prompt.questions:type_name -> molchuan.node.v1.PromptQuestion
+	25, // 26: molchuan.node.v1.PromptQuestion.choices:type_name -> molchuan.node.v1.PromptChoice
+	6,  // 27: molchuan.node.v1.PromptOption.kind:type_name -> molchuan.node.v1.PromptOptionKind
+	28, // 28: molchuan.node.v1.TodoList.todos:type_name -> molchuan.node.v1.Todo
+	7,  // 29: molchuan.node.v1.Todo.state:type_name -> molchuan.node.v1.TodoState
+	8,  // 30: molchuan.node.v1.Notice.level:type_name -> molchuan.node.v1.NoticeLevel
+	9,  // 31: molchuan.node.v1.TurnEnd.outcome:type_name -> molchuan.node.v1.TurnOutcome
+	36, // 32: molchuan.node.v1.TurnEnd.duration:type_name -> google.protobuf.Duration
+	10, // 33: molchuan.node.v1.DiscussionEntry.kind:type_name -> molchuan.node.v1.DiscussionEntryKind
+	11, // 34: molchuan.node.v1.DiscussionEntry.status:type_name -> molchuan.node.v1.DiscussionVoteStatus
+	33, // 35: molchuan.node.v1.DiscussionProgress.participants:type_name -> molchuan.node.v1.ParticipantProgress
+	36, // [36:36] is the sub-list for method output_type
+	36, // [36:36] is the sub-list for method input_type
+	36, // [36:36] is the sub-list for extension type_name
+	36, // [36:36] is the sub-list for extension extendee
+	0,  // [0:36] is the sub-list for field type_name
 }
 
 func init() { file_molchuan_node_v1_item_proto_init() }
@@ -2407,6 +2907,8 @@ func file_molchuan_node_v1_item_proto_init() {
 		(*Item_Todos)(nil),
 		(*Item_Notice)(nil),
 		(*Item_TurnEnd)(nil),
+		(*Item_Discussion)(nil),
+		(*Item_DiscussionProgress)(nil),
 	}
 	file_molchuan_node_v1_item_proto_msgTypes[6].OneofWrappers = []any{
 		(*ToolCall_Shell)(nil),
@@ -2419,8 +2921,8 @@ func file_molchuan_node_v1_item_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_molchuan_node_v1_item_proto_rawDesc), len(file_molchuan_node_v1_item_proto_rawDesc)),
-			NumEnums:      10,
-			NumMessages:   19,
+			NumEnums:      12,
+			NumMessages:   22,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

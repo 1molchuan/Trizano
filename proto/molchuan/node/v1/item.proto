@@ -28,6 +28,8 @@ message Item {
     TodoList todos = 15;
     Notice notice = 16;
     TurnEnd turn_end = 17;
+    DiscussionEntry discussion = 18;
+    DiscussionProgress discussion_progress = 19;
   }
 }
 
@@ -277,4 +279,64 @@ enum TurnOutcome {
   TURN_OUTCOME_COMPLETED = 1;
   TURN_OUTCOME_FAILED = 2;
   TURN_OUTCOME_INTERRUPTED = 3;
+}
+
+// DiscussionEntry records one participant's contribution in a discussion room.
+message DiscussionEntry {
+  // Stable participant id inside the room, e.g. "p1".
+  string participant_id = 1;
+  // Display name, e.g. "Claude (架构师)".
+  string participant_name = 2;
+  // Agent id ("claude", "codex", "antigravity", ...) for brand icon rendering.
+  string agent = 3;
+  string model = 4;
+  // Preset role id ("member", "pro", "con", "judge", "author", "reviewer").
+  string role = 5;
+  // Participant child session's node id (empty means same node as the room).
+  string node_id = 6;
+  // Participant child session resource name ("sessions/{id}") for click-through navigation.
+  string session = 7;
+  // 1-based discussion round number.
+  int32 round = 8;
+  DiscussionEntryKind kind = 9;
+  // Markdown body with trailing discussion-meta block stripped.
+  string text = 10;
+  // Parsed short stance tag (empty when not provided or unparsed).
+  string stance = 11;
+  // Parsed confidence level: "high", "medium", "low", or "".
+  string confidence = 12;
+  DiscussionVoteStatus status = 13;
+  int64 duration_ms = 14;
+}
+
+enum DiscussionEntryKind {
+  DISCUSSION_ENTRY_KIND_UNSPECIFIED = 0;
+  DISCUSSION_ENTRY_KIND_BLIND = 1;
+  DISCUSSION_ENTRY_KIND_CROSS_EXAMINE = 2;
+  DISCUSSION_ENTRY_KIND_VOTE = 3;
+  DISCUSSION_ENTRY_KIND_SYNTHESIS = 4;
+}
+
+enum DiscussionVoteStatus {
+  DISCUSSION_VOTE_STATUS_UNSPECIFIED = 0;
+  DISCUSSION_VOTE_STATUS_CONTINUE = 1;
+  DISCUSSION_VOTE_STATUS_PASS = 2;
+  DISCUSSION_VOTE_STATUS_BLOCKED = 3;
+}
+
+// DiscussionProgress is an in-place updated progress card for the active round.
+message DiscussionProgress {
+  int32 round = 1;
+  string phase_name = 2;
+  repeated ParticipantProgress participants = 3;
+}
+
+message ParticipantProgress {
+  string participant_id = 1;
+  string participant_name = 2;
+  string agent = 3;
+  string node_id = 4;
+  string session = 5;
+  // "running" | "needs_input" | "stalled" | "done" | "failed" | "skipped"
+  string state = 6;
 }
