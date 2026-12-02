@@ -72,8 +72,10 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -82,8 +84,11 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.connectrpc.getOrThrow
 import kotlinx.coroutines.launch
+import molchuan.hub.v1.NodeEnrollment
+import molchuan.hub.v1.NodeKind
 import molchuan.hub.v1.NodeState
 import molchuan.hub.v1.Pairing
+import molchuan.hub.v1.decideNodeEnrollmentRequest
 import molchuan.hub.v1.decidePairingRequest
 import molchuan.node.v1.Session
 import molchuan.node.v1.SessionState
@@ -568,6 +573,7 @@ private fun SessionsPane(
         ) {
             if (!drawer && standing != null) {
                 items(state.pairings, key = { "pair:${it.pairing}" }) { PairingCard(standing, it) }
+                items(state.nodeEnrollments, key = { "enroll:${it.enrollment}" }) { NodeEnrollmentCard(standing, it) }
             }
 
             if (state.stream == Stream.CONNECTING && state.nodes.isEmpty()) {
@@ -693,6 +699,11 @@ private fun SessionsPane(
                         item(key = "empty:$id") {
                             Muted("还没有工作区，可在 Web 面板添加目录。", Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
                         }
+                    }
+                }
+                if (!drawer && standing != null) {
+                    item(key = "add-node-guide") {
+                        AddNodeGuideCard(standing.hub.baseUrl)
                     }
                 }
             }
@@ -900,25 +911,81 @@ private fun StreamDot(stream: Stream) {
     Box(Modifier.semantics { contentDescription = label }) { Dot(color, 7.dp) }
 }
 
+private fun nodeKindLabel(kind: NodeKind, name: String, transport: String): String = when (kind) {
+    NodeKind.NODE_KIND_LOCAL -> "本机"
+    NodeKind.NODE_KIND_REVERSE -> "主动接入"
+    NodeKind.NODE_KIND_SSH -> "SSH"
+    else -> when {
+        name == "nodes/local" -> "本机"
+        transport == "reverse" -> "主动接入"
+        else -> "SSH"
+    }
+}
+
 @Composable
 private fun NodeHeaderCard(data: NodeData) {
     val node = data.node
     val extra = LocalExtra.current
-    Row(
+    Column(
         Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        when (node.state) {
-            NodeState.NODE_STATE_ONLINE -> Dot(extra.success, 7.dp)
-            NodeState.NODE_STATE_CONNECTING -> CircularProgressIndicator(Modifier.size(11.dp), strokeWidth = 1.5.dp)
-            else -> Dot(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), 7.dp)
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            when (node.state) {
+                NodeState.NODE_STATE_ONLINE -> Dot(extra.success, 7.dp)
+                NodeState.NODE_STATE_CONNECTING -> CircularProgressIndicator(Modifier.size(11.dp), strokeWidth = 1.5.dp)
+                else -> Dot(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), 7.dp)
+            }
+            Text(
+                node.title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Text(
+                nodeKindLabel(node.kind, node.name, node.transport),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(extra.chip)
+                    .padding(horizontal = 7.dp, vertical = 1.dp),
+            )
+            when (node.state) {
+                NodeState.NODE_STATE_CONNECTING -> Muted("${node.phase}…")
+                NodeState.NODE_STATE_OFFLINE -> {
+                    if (node.error.isNotBlank()) {
+                        Text(node.error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    } else {
+                        Muted("离线")
+                    }
+                }
+                else -> {}
+            }
         }
-        Text(node.title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-        when (node.state) {
-            NodeState.NODE_STATE_CONNECTING -> Muted("${node.phase}…")
-            NodeState.NODE_STATE_OFFLINE -> Text(node.error.ifBlank { "离线" }, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
-            else -> {}
+        val detailParts = buildList {
+            if (node.state == NodeState.NODE_STATE_ONLINE && node.phase.isNotBlank()) add(node.phase)
+            if (node.state == NodeState.NODE_STATE_OFFLINE && node.hasLastSeenTime()) {
+                add("上次在线于 ${ago(node.lastSeenTime)}")
+            }
+            if (node.keyFingerprint.isNotBlank()) add(node.keyFingerprint)
+        }
+        if (detailParts.isNotEmpty()) {
+            Text(
+                detailParts.joinToString(" · "),
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = if (node.keyFingerprint.isNotBlank()) FontFamily.Monospace else FontFamily.Default,
+                color = if (node.state == NodeState.NODE_STATE_ONLINE && node.phase.isNotBlank()) extra.warning else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -1081,7 +1148,18 @@ private fun PairingCard(standing: Standing.SignedIn, p: Pairing) {
     }
     SurfaceGroup(color = MaterialTheme.colorScheme.primaryContainer) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("「${p.title}」请求登录", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "设备",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.12f))
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+                Text("「${p.title}」请求登录", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
             Muted("来自 ${p.remoteAddr}，确认对方屏幕上的验证码一致")
             Text(p.code, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 22.sp, letterSpacing = 4.sp)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -1089,6 +1167,104 @@ private fun PairingCard(standing: Standing.SignedIn, p: Pairing) {
                 Spacer(Modifier.width(8.dp))
                 Button(onClick = { decide(true) }, enabled = p.proven, shape = CircleShape) { Text(if (p.proven) "批准" else "等待对方验证…") }
             }
+        }
+    }
+}
+
+/** A reverse node asking to enroll with the hub, shown distinctly from user device pairings. */
+@Composable
+private fun NodeEnrollmentCard(standing: Standing.SignedIn, e: NodeEnrollment) {
+    val attempt = rememberAttempt()
+    fun decide(approve: Boolean) = attempt(if (approve) "无法批准节点" else "无法拒绝节点") {
+        standing.hub.nodes.decideNodeEnrollment(decideNodeEnrollmentRequest {
+            enrollment = e.enrollment
+            this.approve = approve
+        }).getOrThrow()
+    }
+    val meta = if (e.hasMetadata()) e.metadata else null
+    val hostLine = buildList {
+        val identity = listOfNotNull(
+            meta?.user?.takeIf { it.isNotBlank() },
+            meta?.hostname?.takeIf { it.isNotBlank() },
+        ).joinToString("@")
+        if (identity.isNotBlank()) add(identity)
+        val platform = listOfNotNull(
+            meta?.os?.takeIf { it.isNotBlank() },
+            meta?.arch?.takeIf { it.isNotBlank() },
+        ).joinToString("/")
+        if (platform.isNotBlank()) add(platform)
+    }.joinToString(" · ")
+
+    SurfaceGroup(color = MaterialTheme.colorScheme.secondaryContainer) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "节点",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary)
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+                Text("「${e.title}」请求注册为节点", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+            }
+            if (hostLine.isNotBlank()) {
+                Text(hostLine, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+            }
+            val sourceLine = buildList {
+                add("来自 ${e.remoteAddr.ifBlank { "未知地址" }}")
+                if (e.keyFingerprint.isNotBlank()) add(e.keyFingerprint)
+            }.joinToString(" · ")
+            Muted(sourceLine)
+            Text(e.code, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 22.sp, letterSpacing = 4.sp)
+            Muted("批准后，该节点可经跨节点委派编排其他节点。")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                OutlinedButton(onClick = { decide(false) }, shape = CircleShape) { Text("拒绝") }
+                Spacer(Modifier.width(8.dp))
+                Button(onClick = { decide(true) }, enabled = e.proven, shape = CircleShape) { Text(if (e.proven) "允许接入" else "等待节点验证…") }
+            }
+        }
+    }
+}
+
+/** Manual enrollment instructions for adding another machine via `molchuan-node join`. */
+@Composable
+private fun AddNodeGuideCard(hubUrl: String) {
+    val clipboard = LocalClipboardManager.current
+    val snackbar = LocalSnackbar.current
+    val scope = rememberCoroutineScope()
+    val extra = LocalExtra.current
+    val cmd = "molchuan-node join ${hubUrl.trimEnd('/')}"
+    SurfaceGroup {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                Text("添加机器（节点主动接入）", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                OutlinedButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(cmd))
+                        scope.launch { snackbar.showSnackbar("已复制注册命令") }
+                    },
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                ) {
+                    Text("复制命令", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+            Muted("在目标机器上运行以下命令，核对终端 6 位码后在此处批准：")
+            Text(
+                cmd,
+                fontFamily = FontFamily.Monospace,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(extra.chip)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+            )
+            Muted("批准后运行 molchuan-node serve --connect 保持在线。局域网明文 HTTP 需加 --allow-insecure-http。")
         }
     }
 }

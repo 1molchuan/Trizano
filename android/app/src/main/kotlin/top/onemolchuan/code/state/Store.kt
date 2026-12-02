@@ -15,8 +15,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import molchuan.hub.v1.Event as HubEvent
 import molchuan.hub.v1.Node
+import molchuan.hub.v1.NodeEnrollment
 import molchuan.hub.v1.NodeState
 import molchuan.hub.v1.Pairing
+import molchuan.hub.v1.listNodeEnrollmentsRequest
 import molchuan.hub.v1.listNodesRequest
 import molchuan.hub.v1.listPairingsRequest
 import molchuan.hub.v1.watchRequest
@@ -52,6 +54,8 @@ data class AppState(
     val timelines: Map<String, Timeline> = emptyMap(),
     /** Devices waiting for the owner to let them in. */
     val pairings: List<Pairing> = emptyList(),
+    /** Reverse nodes waiting for the owner to approve enrollment. */
+    val nodeEnrollments: List<NodeEnrollment> = emptyList(),
 )
 
 fun nodeIdOf(nodeName: String) = nodeName.removePrefix("nodes/")
@@ -105,6 +109,7 @@ class Store(private val hub: Hub) {
             HubEvent.KindCase.NODE_EVENT -> applyNodeEvent(nodeIdOf(ev.nodeEvent.node), ev.nodeEvent.event)
             HubEvent.KindCase.NODE_REMOVED -> nodeRemoved(nodeIdOf(ev.nodeRemoved.name))
             HubEvent.KindCase.PAIRINGS -> _state.update { it.copy(pairings = ev.pairings.pairingsList) }
+            HubEvent.KindCase.NODE_ENROLLMENTS -> _state.update { it.copy(nodeEnrollments = ev.nodeEnrollments.enrollmentsList) }
             else -> {}
         }
     }
@@ -117,9 +122,11 @@ class Store(private val hub: Hub) {
     private suspend fun reloadAll() = coroutineScope {
         val nodes = hub.nodes.listNodes(listNodesRequest {}).getOrThrow().nodesList
         val pairings = hub.devices.listPairings(listPairingsRequest {}).getOrThrow().pairingsList
+        val enrollments = hub.nodes.listNodeEnrollments(listNodeEnrollmentsRequest {}).getOrThrow().enrollmentsList
         _state.update { s ->
             s.copy(
                 pairings = pairings,
+                nodeEnrollments = enrollments,
                 nodes = nodes.associate { n ->
                     val id = nodeIdOf(n.name)
                     id to (s.nodes[id]?.copy(node = n) ?: NodeData(n))
