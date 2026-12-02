@@ -20,6 +20,10 @@ const (
 	MethodThreadUnwatch = "thread.unwatch"
 	MethodThreadWatches = "thread.watches"
 	MethodWatchDeliver  = "watch.deliver"
+	MethodDiscussStart  = "discuss.start"
+	MethodDiscussPost   = "discuss.post"
+	MethodDiscussRead   = "discuss.read"
+	MethodDiscussStop   = "discuss.stop"
 )
 
 // MaxCrossNodeHops caps remote delegation depth to prevent loops.
@@ -270,6 +274,127 @@ type WatchCallback struct {
 
 type WatchDeliverResponse struct {
 	Busy bool `json:"busy"`
+}
+
+type DiscussParticipantSpec struct {
+	ID                string `json:"id,omitempty"`
+	Name              string `json:"name,omitempty"`
+	Agent             string `json:"agent"`
+	Model             string `json:"model,omitempty"`
+	Mode              string `json:"mode,omitempty"`
+	Role              string `json:"role,omitempty"`
+	CustomInstruction string `json:"customInstruction,omitempty"`
+	Session           string `json:"session,omitempty"`
+}
+
+type DiscussStartRequest struct {
+	TargetWorkspace    string                   `json:"targetWorkspace,omitempty"`
+	Title              string                   `json:"title,omitempty"`
+	Preset             string                   `json:"preset,omitempty"`
+	Topic              string                   `json:"topic"`
+	Participants       []DiscussParticipantSpec `json:"participants"`
+	MaxRounds          int32                    `json:"maxRounds,omitempty"`
+	MaxWallSeconds     int32                    `json:"maxWallSeconds,omitempty"`
+	MaxCostUSD         float64                  `json:"maxCostUsd,omitempty"`
+	ChairParticipantID string                   `json:"chairParticipantId,omitempty"`
+	Watch              bool                     `json:"watch,omitempty"`
+	Note               string                   `json:"note,omitempty"`
+}
+
+type DiscussStartResponse struct {
+	NodeID       string                   `json:"nodeId"`
+	Session      string                   `json:"session"`
+	Title        string                   `json:"title"`
+	Preset       string                   `json:"preset"`
+	Workspace    string                   `json:"workspace"`
+	Participants []DiscussParticipantSpec `json:"participants"`
+	WatchID      string                   `json:"watchId,omitempty"`
+	WatchState   string                   `json:"watchState,omitempty"`
+}
+
+type DiscussPostRequest struct {
+	Session   string `json:"session"`
+	Text      string `json:"text,omitempty"`
+	Steer     bool   `json:"steer,omitempty"`
+	Summarize bool   `json:"summarize,omitempty"`
+	Watch     bool   `json:"watch,omitempty"`
+	Note      string `json:"note,omitempty"`
+}
+
+type DiscussPostResponse struct {
+	NodeID     string `json:"nodeId"`
+	Session    string `json:"session"`
+	WatchID    string `json:"watchId,omitempty"`
+	WatchState string `json:"watchState,omitempty"`
+}
+
+type DiscussReadRequest struct {
+	Session string `json:"session"`
+}
+
+type DiscussEntryItem struct {
+	ParticipantID   string `json:"participantId"`
+	ParticipantName string `json:"participantName"`
+	Agent           string `json:"agent"`
+	Model           string `json:"model,omitempty"`
+	Role            string `json:"role,omitempty"`
+	Session         string `json:"session,omitempty"`
+	Round           int32  `json:"round"`
+	Kind            string `json:"kind"`
+	Text            string `json:"text"`
+	Stance          string `json:"stance,omitempty"`
+	Confidence      string `json:"confidence,omitempty"`
+	Status          string `json:"status,omitempty"`
+	DurationMs      int64  `json:"durationMs,omitempty"`
+}
+
+type DiscussReadResponse struct {
+	NodeID           string                   `json:"nodeId"`
+	Session          string                   `json:"session"`
+	Title            string                   `json:"title"`
+	Preset           string                   `json:"preset"`
+	State            string                   `json:"state"`
+	Error            string                   `json:"error,omitempty"`
+	Participants     []DiscussParticipantSpec `json:"participants"`
+	Synthesis        string                   `json:"synthesis,omitempty"`
+	Entries          []DiscussEntryItem       `json:"entries,omitempty"`
+	PendingQuestions []PendingQuestion        `json:"pendingQuestions,omitempty"`
+}
+
+type DiscussStopRequest struct {
+	Session string `json:"session"`
+}
+
+type DiscussStopResponse struct {
+	OK bool `json:"ok"`
+}
+
+func DiscussionEntryKindString(k nodev1.DiscussionEntryKind) string {
+	switch k {
+	case nodev1.DiscussionEntryKind_DISCUSSION_ENTRY_KIND_BLIND:
+		return "blind"
+	case nodev1.DiscussionEntryKind_DISCUSSION_ENTRY_KIND_CROSS_EXAMINE:
+		return "cross_examine"
+	case nodev1.DiscussionEntryKind_DISCUSSION_ENTRY_KIND_VOTE:
+		return "vote"
+	case nodev1.DiscussionEntryKind_DISCUSSION_ENTRY_KIND_SYNTHESIS:
+		return "synthesis"
+	default:
+		return "unknown"
+	}
+}
+
+func DiscussionVoteStatusString(s nodev1.DiscussionVoteStatus) string {
+	switch s {
+	case nodev1.DiscussionVoteStatus_DISCUSSION_VOTE_STATUS_CONTINUE:
+		return "continue"
+	case nodev1.DiscussionVoteStatus_DISCUSSION_VOTE_STATUS_PASS:
+		return "pass"
+	case nodev1.DiscussionVoteStatus_DISCUSSION_VOTE_STATUS_BLOCKED:
+		return "blocked"
+	default:
+		return ""
+	}
 }
 
 // ConvertSummary turns a node ReadSessionSummaryResponse into a JSON ThreadReadResponse.

@@ -75,6 +75,12 @@ func runOrchCLI(ctx context.Context, cmd string, args []string) error {
 		}
 		return runThreadCLI(ctx, args[0], args[1:])
 
+	case "discuss":
+		if len(args) == 0 {
+			return errors.New("usage: molchuan-node discuss start|post|read|stop ...")
+		}
+		return runDiscussCLI(ctx, args[0], args[1:])
+
 	default:
 		return fmt.Errorf("unknown command %q", cmd)
 	}
@@ -296,6 +302,144 @@ func runThreadCLI(ctx context.Context, sub string, args []string) error {
 
 	default:
 		return fmt.Errorf("unknown thread subcommand %q", sub)
+	}
+}
+
+type stringListFlag []string
+
+func (f *stringListFlag) String() string { return strings.Join(*f, ",") }
+func (f *stringListFlag) Set(v string) error {
+	*f = append(*f, v)
+	return nil
+}
+
+// parseParticipantFlag parses "agent[:model[:role[:name]]]".
+func parseParticipantFlag(raw string) orch.DiscussParticipantSpec {
+	parts := strings.SplitN(raw, ":", 4)
+	spec := orch.DiscussParticipantSpec{Agent: strings.TrimSpace(parts[0])}
+	if len(parts) > 1 {
+		spec.Model = strings.TrimSpace(parts[1])
+	}
+	if len(parts) > 2 {
+		spec.Role = strings.TrimSpace(parts[2])
+	}
+	if len(parts) > 3 {
+		spec.Name = strings.TrimSpace(parts[3])
+	}
+	return spec
+}
+
+func runDiscussCLI(ctx context.Context, sub string, args []string) error {
+	switch sub {
+	case "start":
+		fs := flag.NewFlagSet("discuss start", flag.ContinueOnError)
+		preset := fs.String("preset", "committee", "discussion preset: committee, oxford, or review")
+		title := fs.String("title", "", "discussion room title")
+		topic := fs.String("topic", "", "initial topic/question for the discussion")
+		ws := fs.String("workspace", "", "target workspace resource name")
+		participantsJSON := fs.String("participants-json", "", "JSON array of participant objects ({agent, model, mode, role, name, customInstruction})")
+		var participantFlags stringListFlag
+		fs.Var(&participantFlags, "participant", "repeatable participant spec: agent[:model[:role[:name]]]")
+		maxRounds := fs.Int("max-rounds", 0, "override max discussion rounds (excluding chair synthesis)")
+		maxWall := fs.Int("max-wall-seconds", 0, "override wall-clock budget in seconds")
+		maxCost := fs.Float64("max-cost-usd", 0, "optional USD cost cap")
+		chair := fs.String("chair", "", "optional chair participant id (e.g. p1)")
+		watch := fs.Bool("watch", false, "subscribe until the discussion finishes (notifies on needs_input, stall, and completion)")
+		note := fs.String("note", "", "optional note attached to the watch callback")
+		if err := fs.Parse(args); err != nil {
+			return err
+		}
+		if *topic == "" && fs.NArg() > 0 {
+			*topic = strings.Join(fs.Args(), " ")
+		}
+		var participants []orch.DiscussParticipantSpec
+		if *participantsJSON != "" {
+			if err := json.Unmarshal([]byte(*participantsJSON), &participants); err != nil {
+				return fmt.Errorf("invalid --participants-json: %w", err)
+			}
+		}
+		for _, pf := range participantFlags {
+			participants = append(participants, parseParticipantFlag(pf))
+		}
+		var res orch.DiscussStartResponse
+		if err := callOrch(ctx, orch.MethodDiscussStart, orch.DiscussStartRequest{
+			TargetWorkspace:    *ws,
+			Title:              *title,
+			Preset:             *preset,
+			Topic:              *topic,
+			Participants:       participants,
+			MaxRounds:          int32(*maxRounds),
+			MaxWallSeconds:     int32(*maxWall),
+			MaxCostUSD:         *maxCost,
+			ChairParticipantID: *chair,
+			Watch:              *watch,
+			Note:               *note,
+		}, &res); err != nil {
+			return err
+		}
+		return printJSON(res)
+
+	case "post":
+		ref, rest, err := popRef(args)
+		if err != nil {
+			return errors.New("usage: molchuan-node discuss post <ref> --text <msg> [--steer] [--summarize] [--watch]")
+		}
+		fs := flag.NewFlagSet("discuss post", flag.ContinueOnError)
+		text := fs.String("text", "", "message text (supports @participant mentions)")
+		steer := fs.Bool("steer", false, "inject into next round while running instead of queueing")
+		summarize := fs.Bool("summarize", false, "trigger immediate chair synthesis")
+		watch := fs.Bool("watch", false, "subscribe until the discussion turn finishes")
+		note := fs.String("note", "", "optional watch note")
+		if err := fs.Parse(rest); err != nil {
+			return err
+		}
+		if *text == "" && fs.NArg() > 0 {
+			*text = strings.Join(fs.Args(), " ")
+		}
+		_, sess := splitSessionRef(ref)
+		var res orch.DiscussPostResponse
+		if err := callOrch(ctx, orch.MethodDiscussPost, orch.DiscussPostRequest{
+			Session:   sess,
+			Text:      *text,
+			Steer:     *steer,
+			Summarize: *summarize,
+			Watch:     *watch,
+			Note:      *note,
+		}, &res); err != nil {
+			return err
+		}
+		return printJSON(res)
+
+	case "read":
+		ref, _, err := popRef(args)
+		if err != nil {
+			return errors.New("usage: molchuan-node discuss read <ref>")
+		}
+		_, sess := splitSessionRef(ref)
+		var res orch.DiscussReadResponse
+		if err := callOrch(ctx, orch.MethodDiscussRead, orch.DiscussReadRequest{
+			Session: sess,
+		}, &res); err != nil {
+			return err
+		}
+		return printJSON(res)
+
+	case "stop":
+		ref, _, err := popRef(args)
+		if err != nil {
+			return errors.New("usage: molchuan-node discuss stop <ref>")
+		}
+		_, sess := splitSessionRef(ref)
+		var res orch.DiscussStopResponse
+		if err := callOrch(ctx, orch.MethodDiscussStop, orch.DiscussStopRequest{
+			Session: sess,
+		}, &res); err != nil {
+			return err
+		}
+		return printJSON(res)
+
+	default:
+		return fmt.Errorf("unknown discuss subcommand %q", sub)
 	}
 }
 

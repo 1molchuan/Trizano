@@ -26,7 +26,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	if cmd == "nodes" || cmd == "delegate" || cmd == "thread" {
+	if cmd == "nodes" || cmd == "delegate" || cmd == "thread" || cmd == "discuss" {
 		if err := runOrchCLI(ctx, cmd, args); err != nil {
 			fail(err)
 		}
@@ -72,7 +72,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: molchuan-node serve|attach|stop|nodes|delegate|thread|mcp ...")
+	fmt.Fprintln(os.Stderr, "usage: molchuan-node serve|attach|stop|nodes|delegate|thread|discuss|mcp ...")
 	os.Exit(2)
 }
 

@@ -396,6 +396,87 @@ func dispatchMCPTool(ctx context.Context, name string, rawArgs json.RawMessage, 
 		var res orch.ThreadWatchesResponse
 		return res, invoke(ctx, orch.MethodThreadWatches, struct{}{}, &res)
 
+	case "molchuan_discuss_start":
+		var args struct {
+			Preset             string                        `json:"preset"`
+			Title              string                        `json:"title"`
+			Topic              string                        `json:"topic"`
+			Workspace          string                        `json:"workspace"`
+			Participants       []orch.DiscussParticipantSpec `json:"participants"`
+			MaxRounds          int32                         `json:"maxRounds"`
+			MaxWallSeconds     int32                         `json:"maxWallSeconds"`
+			MaxCostUSD         float64                       `json:"maxCostUsd"`
+			ChairParticipantID string                        `json:"chairParticipantId"`
+			Watch              bool                          `json:"watch"`
+			Note               string                        `json:"note"`
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return nil, err
+		}
+		var res orch.DiscussStartResponse
+		return res, invoke(ctx, orch.MethodDiscussStart, orch.DiscussStartRequest{
+			TargetWorkspace:    args.Workspace,
+			Title:              args.Title,
+			Preset:             args.Preset,
+			Topic:              args.Topic,
+			Participants:       args.Participants,
+			MaxRounds:          args.MaxRounds,
+			MaxWallSeconds:     args.MaxWallSeconds,
+			MaxCostUSD:         args.MaxCostUSD,
+			ChairParticipantID: args.ChairParticipantID,
+			Watch:              args.Watch,
+			Note:               args.Note,
+		}, &res)
+
+	case "molchuan_discuss_post":
+		var args struct {
+			Ref       string `json:"ref"`
+			Text      string `json:"text"`
+			Steer     bool   `json:"steer"`
+			Summarize bool   `json:"summarize"`
+			Watch     bool   `json:"watch"`
+			Note      string `json:"note"`
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return nil, err
+		}
+		_, sess := splitSessionRef(args.Ref)
+		var res orch.DiscussPostResponse
+		return res, invoke(ctx, orch.MethodDiscussPost, orch.DiscussPostRequest{
+			Session:   sess,
+			Text:      args.Text,
+			Steer:     args.Steer,
+			Summarize: args.Summarize,
+			Watch:     args.Watch,
+			Note:      args.Note,
+		}, &res)
+
+	case "molchuan_discuss_read":
+		var args struct {
+			Ref string `json:"ref"`
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return nil, err
+		}
+		_, sess := splitSessionRef(args.Ref)
+		var res orch.DiscussReadResponse
+		return res, invoke(ctx, orch.MethodDiscussRead, orch.DiscussReadRequest{
+			Session: sess,
+		}, &res)
+
+	case "molchuan_discuss_stop":
+		var args struct {
+			Ref string `json:"ref"`
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return nil, err
+		}
+		_, sess := splitSessionRef(args.Ref)
+		var res orch.DiscussStopResponse
+		return res, invoke(ctx, orch.MethodDiscussStop, orch.DiscussStopRequest{
+			Session: sess,
+		}, &res)
+
 	default:
 		return nil, fmt.Errorf("unknown tool %q", name)
 	}
@@ -519,6 +600,61 @@ func mcpTools() []mcpTool {
 			Name:        "molchuan_thread_watches",
 			Description: "List active delegation watches registered by this session.",
 			InputSchema: obj(map[string]any{}),
+		},
+		{
+			Name:        "molchuan_discuss_start",
+			Description: "Start a multi-agent discussion room on the current node with a deterministic moderator (blind round -> cross-examine -> chair synthesis). All participants default to read-only.",
+			InputSchema: obj(map[string]any{
+				"preset":             str("Built-in preset: committee (default), oxford, or review."),
+				"title":              str("Optional human-readable discussion title."),
+				"topic":              str("Topic or question to discuss."),
+				"workspace":          str("Optional workspace resource name (defaults to caller's workspace)."),
+				"maxRounds":          intProp("Optional max non-synthesis rounds (0 uses preset default)."),
+				"maxWallSeconds":     intProp("Optional wall-clock budget in seconds."),
+				"maxCostUsd":         map[string]any{"type": "number", "description": "Optional USD cost cap."},
+				"chairParticipantId": str("Optional chair participant id."),
+				"watch":              boolProp("Subscribe until the discussion finishes (notifies on needs_input, stall, and completion)."),
+				"note":               str("Optional note included in the watch callback."),
+				"participants": map[string]any{
+					"type":        "array",
+					"description": "Participants on this node (minimum 2).",
+					"items": obj(map[string]any{
+						"id":                str("Optional participant id (e.g. p1)."),
+						"name":              str("Optional display name and @mention alias."),
+						"agent":             str("Agent id (e.g. claude, codex, antigravity, opencode, copilot)."),
+						"model":             str("Optional model override."),
+						"mode":              str("Optional permission mode override (defaults to read-only)."),
+						"role":              str("Optional preset role id (member, pro, con, judge, author, reviewer)."),
+						"customInstruction": str("Optional custom stance or focus instruction."),
+					}, "agent"),
+				},
+			}, "topic", "participants"),
+		},
+		{
+			Name:        "molchuan_discuss_post",
+			Description: "Post a follow-up, mid-round steer, @mention, or immediate synthesis request to a discussion room.",
+			InputSchema: obj(map[string]any{
+				"ref":       str("Discussion room session reference (sessions/<id>)."),
+				"text":      str("Message text (supports @participant mentions)."),
+				"steer":     boolProp("Inject into the next round while running."),
+				"summarize": boolProp("Immediately stop remaining rounds and trigger chair synthesis."),
+				"watch":     boolProp("Subscribe until the discussion turn finishes."),
+				"note":      str("Optional callback note."),
+			}, "ref"),
+		},
+		{
+			Name:        "molchuan_discuss_read",
+			Description: "Read a discussion room's state, participants, structured entries (with stance/confidence/status), chair synthesis, and pending questions.",
+			InputSchema: obj(map[string]any{
+				"ref": str("Discussion room session reference (sessions/<id>)."),
+			}, "ref"),
+		},
+		{
+			Name:        "molchuan_discuss_stop",
+			Description: "Stop an active discussion room turn.",
+			InputSchema: obj(map[string]any{
+				"ref": str("Discussion room session reference (sessions/<id>)."),
+			}, "ref"),
 		},
 	}
 }

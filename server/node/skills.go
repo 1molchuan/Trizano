@@ -64,6 +64,33 @@ You are running inside 1molchuan-code. The environment already provides:
 - Use ` + "`--worktree <branch>`" + ` only when multiple agents will edit files concurrently in the same Git repository; read-only reviews should share the current workspace directly.
 - If a child reports ` + "`needs_input`" + `, the callback already lists the pending prompt title, ` + "`item`" + ` id, and option IDs so you can answer directly via ` + "`thread answer`" + ` (omitting ` + "`--option`" + ` selects the primary allow/submit option automatically) or ask the user. **The watch remains active after answering — do not re-run ` + "`thread watch`" + `.**
 - If a child reports ` + "`stalled`" + ` (no progress for 15 minutes), inspect it with ` + "`thread read <ref>`" + `, nudge it with ` + "`thread send`" + `, or stop it with ` + "`thread cancel`" + `; the watch still stays active until the turn ends or you call ` + "`thread unwatch <ref>`" + `.
+
+## Multi-Agent Discussion Rooms
+
+When you want multiple agents on this node to independently analyze a design, debate trade-offs, or review a proposal without manually relaying messages between them, open a **discussion room** (deterministic moderator: blind round → incremental cross-examination → chair synthesis; participants default to read-only):
+
+1. **Start a discussion room with ` + "`--watch`" + `** (presets: ` + "`committee`" + `, ` + "`oxford`" + ` [pro/con/judge], ` + "`review`" + ` [author/reviewer]):
+   ` + "```bash" + `
+   "$MOLCHUAN_CLI" discuss start \
+     --preset committee \
+     --title "Auth redesign review" \
+     --participant claude \
+     --participant codex \
+     --participant opencode \
+     --watch \
+     --topic "Compare JWT vs opaque session tokens for our hub API."
+   ` + "```" + `
+   - Repeatable ` + "`--participant agent[:model[:role[:name]]]`" + ` or ` + "`--participants-json '[...]'" + ` configures participants (min 2; same node).
+   - End your turn concisely after starting with ` + "`--watch`" + `; 1molchuan will wake you automatically when the chair finishes synthesis (or if a participant triggers ` + "`needs_input`" + `, which you can answer on the room ref via ` + "`thread answer`" + `).
+
+2. **Read the synthesis & entries, follow up, summarize early, or stop**:
+   ` + "```bash" + `
+   "$MOLCHUAN_CLI" discuss read <ref>
+   "$MOLCHUAN_CLI" discuss post <ref> --watch --text "What about mobile offline refresh?"
+   "$MOLCHUAN_CLI" discuss post <ref> --steer --text "Please also consider Windows compatibility."
+   "$MOLCHUAN_CLI" discuss post <ref> --summarize --watch
+   "$MOLCHUAN_CLI" discuss stop <ref>
+   ` + "```" + `
 `
 
 const managedSkillMarker = ".molchuan-sha256"

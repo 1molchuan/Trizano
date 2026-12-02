@@ -395,9 +395,231 @@ func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, 
 		}
 		return out, nil
 
+	case orch.MethodDiscussStart:
+		var req orch.DiscussStartRequest
+		if err := json.NewDecoder(body).Decode(&req); err != nil {
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "无效请求：%v", err)
+		}
+		if strings.TrimSpace(req.Topic) == "" {
+			return nil, connect.NewError(connect.CodeInvalidArgument, "topic 不能为空")
+		}
+		parentSess, err := h.n.sessions.Get(claims.Session)
+		if err != nil {
+			return nil, err
+		}
+		parentView, err := parentSess.View(ctx, 0)
+		if err != nil {
+			return nil, err
+		}
+		ws := req.TargetWorkspace
+		if ws == "" {
+			ws = parentView.Session.Workspace
+		}
+		cfg := &nodev1.DiscussionConfig{
+			Preset:             req.Preset,
+			MaxRounds:          req.MaxRounds,
+			MaxWallSeconds:     req.MaxWallSeconds,
+			MaxCostUsd:         req.MaxCostUSD,
+			ChairParticipantId: req.ChairParticipantID,
+		}
+		for _, p := range req.Participants {
+			cfg.Participants = append(cfg.Participants, &nodev1.DiscussionParticipant{
+				Id:                p.ID,
+				Name:              p.Name,
+				Agent:             p.Agent,
+				Model:             p.Model,
+				Mode:              p.Mode,
+				Role:              p.Role,
+				CustomInstruction: p.CustomInstruction,
+			})
+		}
+		title := strings.TrimSpace(req.Title)
+		if title == "" {
+			title = firstLineOf(req.Topic)
+		}
+		created, err := h.n.sessions.Create(ctx, &nodev1.CreateSessionRequest{
+			Workspace:  ws,
+			Agent:      session.DiscussionAgentID,
+			Title:      title,
+			Discussion: cfg,
+			Parent: &nodev1.SessionParent{
+				NodeId:   localID,
+				Session:  claims.Session,
+				HopCount: int32(claims.HopCount),
+			},
+		})
+		if err != nil {
+			return nil, err
+		}
+		roomSess, err := h.n.sessions.Get(created.Name)
+		if err != nil {
+			return nil, err
+		}
+		turnSeq, err := roomSess.SendWithMode(ctx, req.Topic, nil, nodev1.SendMode_SEND_MODE_UNSPECIFIED)
+		if err != nil {
+			return nil, err
+		}
+		out := orch.DiscussStartResponse{
+			NodeID:       localID,
+			Session:      created.Name,
+			Title:        created.Title,
+			Preset:       created.GetDiscussion().GetPreset(),
+			Workspace:    created.Workspace,
+			Participants: convertDiscussionParticipants(created.GetDiscussion().GetParticipants()),
+		}
+		if req.Watch {
+			wres, werr := h.n.sessions.Watch(ctx, &nodev1.WatchSessionRequest{
+				Session:       created.Name,
+				NotifyNodeId:  localID,
+				NotifySession: claims.Session,
+				Note:          req.Note,
+				ArmedTurn:     turnSeq,
+			})
+			if werr != nil {
+				return nil, werr
+			}
+			out.WatchID = wres.WatchId
+			out.WatchState = orch.WatchStateString(wres.State)
+		}
+		return out, nil
+
+	case orch.MethodDiscussPost:
+		var req orch.DiscussPostRequest
+		if err := json.NewDecoder(body).Decode(&req); err != nil {
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "无效请求：%v", err)
+		}
+		s, err := h.n.sessions.Get(req.Session)
+		if err != nil {
+			return nil, err
+		}
+		view, err := s.View(ctx, 0)
+		if err != nil {
+			return nil, err
+		}
+		if view.Session.Agent != session.DiscussionAgentID {
+			return nil, connect.NewError(connect.CodeInvalidArgument, "目标会话不是讨论室")
+		}
+		text := req.Text
+		mode := nodev1.SendMode_SEND_MODE_UNSPECIFIED
+		if req.Summarize {
+			text = "/summarize"
+			if view.Session.State == nodev1.SessionState_SESSION_STATE_RUNNING {
+				mode = nodev1.SendMode_SEND_MODE_STEER
+			}
+		} else if req.Steer {
+			mode = nodev1.SendMode_SEND_MODE_STEER
+		}
+		turnSeq, err := s.SendWithMode(ctx, text, nil, mode)
+		if err != nil {
+			return nil, err
+		}
+		out := orch.DiscussPostResponse{NodeID: localID, Session: req.Session}
+		if req.Watch {
+			wres, werr := h.n.sessions.Watch(ctx, &nodev1.WatchSessionRequest{
+				Session:       req.Session,
+				NotifyNodeId:  localID,
+				NotifySession: claims.Session,
+				Note:          req.Note,
+				ArmedTurn:     turnSeq,
+			})
+			if werr != nil {
+				return nil, werr
+			}
+			out.WatchID = wres.WatchId
+			out.WatchState = orch.WatchStateString(wres.State)
+		}
+		return out, nil
+
+	case orch.MethodDiscussRead:
+		var req orch.DiscussReadRequest
+		if err := json.NewDecoder(body).Decode(&req); err != nil {
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "无效请求：%v", err)
+		}
+		s, err := h.n.sessions.Get(req.Session)
+		if err != nil {
+			return nil, err
+		}
+		view, err := s.View(ctx, 0)
+		if err != nil {
+			return nil, err
+		}
+		if view.Session.Agent != session.DiscussionAgentID {
+			return nil, connect.NewError(connect.CodeInvalidArgument, "目标会话不是讨论室")
+		}
+		sum, err := s.Summary(ctx, &nodev1.ReadSessionSummaryRequest{Session: req.Session})
+		if err != nil {
+			return nil, err
+		}
+		out := orch.DiscussReadResponse{
+			NodeID:           localID,
+			Session:          view.Session.Name,
+			Title:            view.Session.Title,
+			Preset:           view.Session.GetDiscussion().GetPreset(),
+			State:            orch.SessionStateString(view.Session.State),
+			Error:            view.Session.Error,
+			Participants:     convertDiscussionParticipants(view.Session.GetDiscussion().GetParticipants()),
+			PendingQuestions: orch.ConvertPendingQuestions(sum.PendingQuestions),
+		}
+		for _, it := range view.Items {
+			e := it.GetDiscussion()
+			if e == nil {
+				continue
+			}
+			out.Entries = append(out.Entries, orch.DiscussEntryItem{
+				ParticipantID:   e.ParticipantId,
+				ParticipantName: e.ParticipantName,
+				Agent:           e.Agent,
+				Model:           e.Model,
+				Role:            e.Role,
+				Session:         e.Session,
+				Round:           e.Round,
+				Kind:            orch.DiscussionEntryKindString(e.Kind),
+				Text:            e.Text,
+				Stance:          e.Stance,
+				Confidence:      e.Confidence,
+				Status:          orch.DiscussionVoteStatusString(e.Status),
+				DurationMs:      e.DurationMs,
+			})
+			if e.Kind == nodev1.DiscussionEntryKind_DISCUSSION_ENTRY_KIND_SYNTHESIS {
+				out.Synthesis = e.Text
+			}
+		}
+		return out, nil
+
+	case orch.MethodDiscussStop:
+		var req orch.DiscussStopRequest
+		if err := json.NewDecoder(body).Decode(&req); err != nil {
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "无效请求：%v", err)
+		}
+		s, err := h.n.sessions.Get(req.Session)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.Interrupt(ctx); err != nil {
+			return nil, err
+		}
+		return orch.DiscussStopResponse{OK: true}, nil
+
 	default:
 		return nil, connect.Errorf(connect.CodeNotFound, "unknown orchestration method %q", method)
 	}
+}
+
+func convertDiscussionParticipants(list []*nodev1.DiscussionParticipant) []orch.DiscussParticipantSpec {
+	out := make([]orch.DiscussParticipantSpec, 0, len(list))
+	for _, p := range list {
+		out = append(out, orch.DiscussParticipantSpec{
+			ID:                p.Id,
+			Name:              p.Name,
+			Agent:             p.Agent,
+			Model:             p.Model,
+			Mode:              p.Mode,
+			Role:              p.Role,
+			CustomInstruction: p.CustomInstruction,
+			Session:           p.Session,
+		})
+	}
+	return out
 }
 
 func (h orchHandler) localNodeSummary(localID string) orch.NodeSummary {

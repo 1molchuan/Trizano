@@ -224,3 +224,59 @@ func TestDiscussionApprovalBubblingThroughHub(t *testing.T) {
 		t.Fatal("expected chair synthesis after approval unblocked Claude")
 	}
 }
+
+// TestDiscussCLIViaParentWatchThroughHub verifies an agent using the injected
+// CLI (`discuss start --watch` and `discuss read`) receives a watch callback
+// once the discussion room finishes synthesis.
+func TestDiscussCLIViaParentWatchThroughHub(t *testing.T) {
+	bin := t.TempDir()
+	build(t, filepath.Join(bin, "molchuan-node"+exe), "../cmd/molchuan-node")
+	build(t, filepath.Join(bin, "claude"+exe), "./testdata/fakeclaude")
+	build(t, filepath.Join(bin, "codex"+exe), "./testdata/fakecodex")
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	th := startHub(t, bin, hub.Config{})
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+
+	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/local"))
+	parentName := createSession(t, th, "local",
+		"molchuan-cli: discuss start --preset committee --title CLIDisc --max-rounds 1 --participant claude --participant codex --watch --topic 对比两种缓存方案")
+	waitFor(t, th.events, "parent initial turn ended", turnEnded(parentName))
+
+	var roomSession string
+	waitFor(t, th.events, "parent resumed with discussion watch callback", func(ev *hubv1.Event) bool {
+		items := ev.GetNodeEvent().GetEvent().GetItems()
+		if items.GetSession() != parentName {
+			return false
+		}
+		for _, it := range items.GetUpsert() {
+			if u := it.GetUser(); u != nil && len(u.WatchCallbacks) > 0 && u.WatchCallbacks[0].Title == "CLIDisc" {
+				roomSession = u.WatchCallbacks[0].Session
+				return u.WatchCallbacks[0].Outcome == nodev1.WatchOutcome_WATCH_OUTCOME_COMPLETED
+			}
+		}
+		return false
+	})
+	waitFor(t, th.events, "parent idle after watch callback", sessionIdle(parentName))
+
+	if _, err := sessions.SendMessage(th.ctx, &nodev1.SendMessageRequest{
+		Session: parentName,
+		Text:    "molchuan-cli: discuss read " + roomSession,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, th.events, "parent discuss read turn ended", turnEnded(parentName))
+	view, err := sessions.GetSessionView(th.ctx, &nodev1.GetSessionViewRequest{Name: parentName})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sawSynthesisJSON bool
+	for _, it := range view.Items {
+		if txt := it.GetText(); txt != nil && strings.Contains(txt.Text, `"preset": "committee"`) && strings.Contains(txt.Text, `"synthesis":`) {
+			sawSynthesisJSON = true
+		}
+	}
+	if !sawSynthesisJSON {
+		t.Fatalf("expected discuss read JSON with synthesis, items=%+v", view.Items)
+	}
+}
