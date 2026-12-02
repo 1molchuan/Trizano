@@ -106,8 +106,8 @@ func TestResolveDiscussionMode(t *testing.T) {
 			{Id: "dontAsk", Level: nodev1.ModeLevel_MODE_LEVEL_READ_ONLY},
 		},
 	}
-	if mode, plan := ResolveDiscussionMode(claude, "", false); mode != "default" || !plan {
-		t.Fatalf("claude ResolveDiscussionMode = (%q, %v), want (default, true)", mode, plan)
+	if mode, plan := ResolveDiscussionMode(claude, "", false); mode != "default" || plan {
+		t.Fatalf("claude ResolveDiscussionMode = (%q, %v), want (default, false)", mode, plan)
 	}
 
 	codex := &nodev1.Agent{
@@ -119,8 +119,8 @@ func TestResolveDiscussionMode(t *testing.T) {
 			{Id: "default", Level: nodev1.ModeLevel_MODE_LEVEL_ACCEPT_EDITS},
 		},
 	}
-	if mode, plan := ResolveDiscussionMode(codex, "", false); mode != "read-only" || !plan {
-		t.Fatalf("codex ResolveDiscussionMode = (%q, %v), want (read-only, true)", mode, plan)
+	if mode, plan := ResolveDiscussionMode(codex, "", false); mode != "read-only" || plan {
+		t.Fatalf("codex ResolveDiscussionMode = (%q, %v), want (read-only, false)", mode, plan)
 	}
 
 	acp := &nodev1.Agent{
@@ -255,15 +255,15 @@ func TestDiscussionSessionLifecycleAndPitfalls(t *testing.T) {
 		t.Error("expected #claude to pass through without RewriteDelegationMentions")
 	}
 
-	// Verify participants were launched in read-only / plan mode!
+	// Verify participants were launched in read-only mode (plan=false).
 	claudeDrv.mu.Lock()
-	if len(claudeDrv.specs) == 0 || !claudeDrv.specs[0].Settings.Plan || claudeDrv.specs[0].Settings.Mode != "default" {
-		t.Errorf("claude participant settings = %+v, want Plan=true Mode=default", claudeDrv.specs)
+	if len(claudeDrv.specs) == 0 || claudeDrv.specs[0].Settings.Plan || claudeDrv.specs[0].Settings.Mode != "default" {
+		t.Errorf("claude participant settings = %+v, want Plan=false Mode=default", claudeDrv.specs)
 	}
 	claudeDrv.mu.Unlock()
 	codexDrv.mu.Lock()
-	if len(codexDrv.specs) == 0 || !codexDrv.specs[0].Settings.Plan || codexDrv.specs[0].Settings.Mode != "read-only" {
-		t.Errorf("codex participant settings = %+v, want Plan=true Mode=read-only", codexDrv.specs)
+	if len(codexDrv.specs) == 0 || codexDrv.specs[0].Settings.Plan || codexDrv.specs[0].Settings.Mode != "read-only" {
+		t.Errorf("codex participant settings = %+v, want Plan=false Mode=read-only", codexDrv.specs)
 	}
 	codexDrv.mu.Unlock()
 

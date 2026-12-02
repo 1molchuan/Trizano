@@ -48,6 +48,7 @@ type Spec struct {
 	// CLI session forking (e.g. Claude --fork-session) to branch into a new
 	// conversation handle instead of mutating the resumed conversation.
 	Fork     bool
+	ReadOnly bool
 	Settings Settings
 	// Extra KEY=VALUE environment variables injected into the agent subprocess.
 	Env []string

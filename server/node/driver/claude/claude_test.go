@@ -756,3 +756,21 @@ func TestSubagentTraceAndTaskSync(t *testing.T) {
 		t.Fatalf("last task = %v", lastTask)
 	}
 }
+
+func TestArgsReadOnly(t *testing.T) {
+	roArgs := strings.Join(args(driver.Spec{
+		ReadOnly: true,
+		Settings: driver.Settings{Model: "default", Mode: "default"},
+	}, "S"), " ")
+	if !strings.Contains(roArgs, "--disallowedTools Edit,Write,NotebookEdit") {
+		t.Fatalf("ReadOnly args missing --disallowedTools: %s", roArgs)
+	}
+
+	rwArgs := strings.Join(args(driver.Spec{
+		ReadOnly: false,
+		Settings: driver.Settings{Model: "default", Mode: "default"},
+	}, "S"), " ")
+	if strings.Contains(rwArgs, "--disallowedTools") {
+		t.Fatalf("non-ReadOnly args unexpectedly contain --disallowedTools: %s", rwArgs)
+	}
+}

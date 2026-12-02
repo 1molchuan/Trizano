@@ -485,7 +485,7 @@ func (c *conn) openSession(ctx context.Context) error {
 
 // learnConfig records what the agent offers and runs with; c.mu is held.
 func (c *conn) learnConfig(config []configOption, legacyModes *modeState, legacyModels *modelState) (driver.Catalog, driver.Selection) {
-	o := parseOffer(config, legacyModes, legacyModels)
+	o := parseOffer(c.agentID, config, legacyModes, legacyModels)
 	if c.agentID == "antigravity" && len(o.catalog.Modes) > 0 {
 		o.catalog.Modes = appendAntigravitySkipMode(o.catalog.Modes)
 	}
@@ -969,7 +969,7 @@ func (c *conn) handlePermission(id json.RawMessage, params json.RawMessage) erro
 	// Auto-approve clean invocations of 1molchuan's own authenticated orchestration CLI
 	// (nodes/delegate/thread) so multi-agent coordination never spams the user with
 	// redundant approval dialogs when an agent invokes "$MOLCHUAN_CLI".
-	if allowOnceID != "" && c.cliPath != "" && call.Kind == nodev1.ToolKind_TOOL_KIND_SHELL {
+	if !c.spec.ReadOnly && allowOnceID != "" && c.cliPath != "" && call.Kind == nodev1.ToolKind_TOOL_KIND_SHELL {
 		c.mu.Lock()
 		mode := c.mode
 		c.mu.Unlock()

@@ -44,6 +44,7 @@ func idsOf[T interface{ GetId() string }](list []T) []string {
 func TestLearnConfigOpenCode(t *testing.T) {
 	setup := recordedSetup(t, "opencode_new.json")
 	c := newConn(nil, nil, driver.Spec{})
+	c.agentID = "opencode"
 	catalog, sel := c.learnConfig(setup.ConfigOptions, setup.Modes, setup.Models)
 
 	if len(catalog.Models) != 11 || sel.Model != "opencode/seaglass-alpha-free" || c.modelConfig != "model" {
@@ -62,7 +63,7 @@ func TestLearnConfigOpenCode(t *testing.T) {
 	if !slices.Equal(idsOf(catalog.Modes), []string{"build", "plan"}) || c.modeConfig != "mode" || sel.Mode != "build" {
 		t.Errorf("modes %v, config %q, current %q", catalog.Modes, c.modeConfig, sel.Mode)
 	}
-	if catalog.Modes[1].Description == "" || catalog.Modes[0].Level != nodev1.ModeLevel_MODE_LEVEL_UNSPECIFIED {
+	if catalog.Modes[1].Description == "" || catalog.Modes[0].Level != nodev1.ModeLevel_MODE_LEVEL_UNSPECIFIED || catalog.Modes[1].Level != nodev1.ModeLevel_MODE_LEVEL_READ_ONLY {
 		t.Errorf("mode %v", catalog.Modes)
 	}
 	if catalog.Options == nil || len(catalog.Options) != 0 || sel.Options["effort"] != "default" || len(sel.Options) != 1 {
@@ -113,7 +114,7 @@ func TestOptionValues(t *testing.T) {
 		{"id":"compact","name":"Auto compact","type":"boolean","currentValue":true},
 		{"id":"style","name":"Style","category":"_style","type":"select","currentValue":"",
 		 "options":[{"value":"","name":"None"},{"value":"terse","name":"Terse","description":"Few words"}]}]`), &config)
-	o := parseOffer(config, nil, nil)
+	o := parseOffer("", config, nil, nil)
 	if o.catalog.Models != nil || o.catalog.Modes != nil || len(o.catalog.Options) != 2 {
 		t.Fatalf("catalog %+v", o.catalog)
 	}
@@ -126,5 +127,14 @@ func TestOptionValues(t *testing.T) {
 	}
 	if wireValue(true, "false") != false || wireValue(false, emptyChoice) != "" || wireValue(false, "terse") != "terse" {
 		t.Error("wire values")
+	}
+}
+
+func TestModeLevelPlanByAgent(t *testing.T) {
+	if got := modeLevel("opencode", "plan"); got != nodev1.ModeLevel_MODE_LEVEL_READ_ONLY {
+		t.Errorf("opencode plan level = %v, want READ_ONLY", got)
+	}
+	if got := modeLevel("antigravity", "plan"); got != nodev1.ModeLevel_MODE_LEVEL_UNSPECIFIED {
+		t.Errorf("antigravity plan level = %v, want UNSPECIFIED", got)
 	}
 }

@@ -106,6 +106,9 @@ func args(spec driver.Spec, session string) []string {
 	if pm := permissionMode(s); pm != "" {
 		out = append(out, "--permission-mode", pm)
 	}
+	if spec.ReadOnly {
+		out = append(out, "--disallowedTools", "Edit,Write,NotebookEdit")
+	}
 	if thinkingOff(s) {
 		out = append(out, "--thinking", "disabled")
 	}

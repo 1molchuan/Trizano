@@ -377,6 +377,28 @@ func TestMolchuanOrchAutoApproveAndInjectionGuards(t *testing.T) {
 	if it := (<-c.events).(driver.Upsert).Item; it.GetPrompt() == nil {
 		t.Fatalf("expected prompt in read-only mode, got %v", it)
 	}
+
+	// When spec.ReadOnly is true, even clean $MOLCHUAN_CLI in default/auto mode must NOT auto-approve.
+	wRO := &captureWriter{}
+	cRO := newConn(wRO, nil, driver.Spec{
+		ReadOnly: true,
+		Settings: driver.Settings{Mode: "default"},
+		Env:      []string{"MOLCHUAN_CLI=" + cli},
+	})
+	cRO.agentID = "antigravity"
+	cRO.sessionID = "s-ro"
+	cRO.mode = "default"
+	reqRO := `{"jsonrpc":"2.0","id":"o4","method":"session/request_permission","params":{"sessionId":"s-ro","toolCall":{"toolCallId":"tc-o4","name":"run_command","kind":"execute","title":"nodes","rawInput":{"CommandLine":"\"$MOLCHUAN_CLI\" nodes"}},"options":[{"optionId":"allow","name":"Allow","kind":"allow_once"},{"optionId":"deny","name":"Deny","kind":"reject_once"}]}}`
+	if err := cRO.peer.Dispatch([]byte(reqRO), cRO); err != nil {
+		t.Fatal(err)
+	}
+	<-cRO.events
+	if it := (<-cRO.events).(driver.Upsert).Item; it.GetPrompt() == nil {
+		t.Fatalf("expected prompt when spec.ReadOnly=true, got %v", it)
+	}
+	if len(wRO.lines) != 0 {
+		t.Fatalf("spec.ReadOnly=true should not auto-reply, got %v", wRO.lines)
+	}
 }
 
 func TestAntigravityLaunchArgsExtraDirsAndSkipMode(t *testing.T) {

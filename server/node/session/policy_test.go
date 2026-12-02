@@ -157,3 +157,70 @@ func TestRewriteDelegationMentions(t *testing.T) {
 		t.Fatalf("remote plain mention missed: %q", remoteGot)
 	}
 }
+
+func TestResolveDiscussionModeByAgent(t *testing.T) {
+	claude := &nodev1.Agent{
+		Id:           "claude",
+		SupportsPlan: true,
+		DefaultMode:  "default",
+		Modes: []*nodev1.AgentMode{
+			{Id: "default", Level: nodev1.ModeLevel_MODE_LEVEL_ASK},
+			{Id: "acceptEdits", Level: nodev1.ModeLevel_MODE_LEVEL_ACCEPT_EDITS},
+			{Id: "auto", Level: nodev1.ModeLevel_MODE_LEVEL_AUTO},
+			{Id: "dontAsk", Level: nodev1.ModeLevel_MODE_LEVEL_READ_ONLY},
+			{Id: "bypassPermissions", Level: nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS},
+		},
+	}
+	codex := &nodev1.Agent{
+		Id:           "codex",
+		SupportsPlan: true,
+		DefaultMode:  "default",
+		Modes: []*nodev1.AgentMode{
+			{Id: "read-only", Level: nodev1.ModeLevel_MODE_LEVEL_ASK},
+			{Id: "default", Level: nodev1.ModeLevel_MODE_LEVEL_ACCEPT_EDITS},
+			{Id: "auto", Level: nodev1.ModeLevel_MODE_LEVEL_AUTO},
+		},
+	}
+	opencode := &nodev1.Agent{
+		Id:          "opencode",
+		DefaultMode: "build",
+		Modes: []*nodev1.AgentMode{
+			{Id: "build", Level: nodev1.ModeLevel_MODE_LEVEL_UNSPECIFIED},
+			{Id: "plan", Level: nodev1.ModeLevel_MODE_LEVEL_READ_ONLY},
+		},
+	}
+	antigravity := &nodev1.Agent{
+		Id:          "antigravity",
+		DefaultMode: "default",
+		Modes: []*nodev1.AgentMode{
+			{Id: "default", Level: nodev1.ModeLevel_MODE_LEVEL_ASK},
+			{Id: "accept-edits", Level: nodev1.ModeLevel_MODE_LEVEL_ACCEPT_EDITS},
+			{Id: "auto", Level: nodev1.ModeLevel_MODE_LEVEL_AUTO},
+			{Id: "plan", Level: nodev1.ModeLevel_MODE_LEVEL_UNSPECIFIED},
+		},
+	}
+
+	for _, tc := range []struct {
+		name     string
+		agent    *nodev1.Agent
+		explicit string
+		canEdit  bool
+		wantMode string
+		wantPlan bool
+	}{
+		{"claude readonly", claude, "", false, "default", false},
+		{"codex readonly", codex, "", false, "read-only", false},
+		{"opencode readonly", opencode, "", false, "plan", false},
+		{"antigravity readonly", antigravity, "", false, "default", false},
+		{"claude canEdit", claude, "", true, "auto", false},
+		{"antigravity canEdit", antigravity, "", true, "auto", false},
+		{"explicit overrides readonly", claude, "acceptEdits", false, "acceptEdits", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mode, plan := ResolveDiscussionMode(tc.agent, tc.explicit, tc.canEdit)
+			if mode != tc.wantMode || plan != tc.wantPlan {
+				t.Fatalf("ResolveDiscussionMode = (%q, %v), want (%q, %v)", mode, plan, tc.wantMode, tc.wantPlan)
+			}
+		})
+	}
+}

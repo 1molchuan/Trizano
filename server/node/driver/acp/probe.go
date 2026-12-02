@@ -80,13 +80,13 @@ func (d *Driver) Probe(ctx context.Context) (*nodev1.Agent, error) {
 	defer pr.remove(init, setup.SessionID)
 
 	pr.set(setup.ConfigOptions)
-	o := parseOffer(setup.ConfigOptions, setup.Modes, setup.Models)
+	o := parseOffer(d.agent.ID, setup.ConfigOptions, setup.Modes, setup.Models)
 	if o.catalog.Models == nil {
 		select {
 		case <-pr.updated:
 		case <-time.After(updateGrace):
 		}
-		o = parseOffer(pr.latest(), setup.Modes, setup.Models)
+		o = parseOffer(d.agent.ID, pr.latest(), setup.Modes, setup.Models)
 	}
 	if o.modelConfig != "" {
 		pr.learnModels(ctx, setup.SessionID, o)
@@ -156,7 +156,7 @@ func (pr *probe) learnModels(ctx context.Context, sessionID string, o offer) {
 		if pr.selectModel(budget, sessionID, o.modelConfig, m.Id) != nil {
 			continue
 		}
-		if learned := parseOffer(pr.latest(), nil, nil); learned.selection.Model == m.Id {
+		if learned := parseOffer("", pr.latest(), nil, nil); learned.selection.Model == m.Id {
 			m.Options = learned.model(m.Id).GetOptions()
 		}
 	}

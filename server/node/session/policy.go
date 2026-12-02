@@ -99,10 +99,9 @@ func ResolveDelegationModel(target *nodev1.Agent, explicitModel, settingsDefault
 }
 
 // ResolveDiscussionMode selects a discussion participant's permission mode and
-// plan flag. Unless explicitMode or canEdit is set, participants default to a
-// read-only analysis posture: plan=true when the agent supports plan mode
-// (paired with a read-only sandbox if offered, otherwise an ASK mode so read
-// tools stay usable), or a read-only / plan / ask mode otherwise.
+// plan flag. Unless explicitMode or canEdit is set, participants run with
+// plan=false in a true read-only sandbox/mode (excluding Claude's dontAsk) or
+// an ASK mode so session-level read-only policy can gate tool calls cleanly.
 func ResolveDiscussionMode(target *nodev1.Agent, explicitMode string, canEdit bool) (mode string, plan bool) {
 	if explicitMode != "" {
 		return explicitMode, false
@@ -110,26 +109,8 @@ func ResolveDiscussionMode(target *nodev1.Agent, explicitMode string, canEdit bo
 	if canEdit {
 		return ResolveDelegationMode(target, "", "", "", ""), false
 	}
-	if target.SupportsPlan {
-		for _, m := range target.Modes {
-			if isReadOnlySandboxID(m.Id) {
-				return m.Id, true
-			}
-		}
-		for _, m := range target.Modes {
-			if m.Level == nodev1.ModeLevel_MODE_LEVEL_ASK {
-				return m.Id, true
-			}
-		}
-		return target.DefaultMode, true
-	}
 	for _, m := range target.Modes {
-		if m.Level == nodev1.ModeLevel_MODE_LEVEL_READ_ONLY || isReadOnlySandboxID(m.Id) {
-			return m.Id, false
-		}
-	}
-	for _, m := range target.Modes {
-		if strings.Contains(strings.ToLower(m.Id), "plan") {
+		if isReadOnlySandboxID(m.Id) || (m.Level == nodev1.ModeLevel_MODE_LEVEL_READ_ONLY && !isDontAskMode(m.Id)) {
 			return m.Id, false
 		}
 	}
@@ -144,6 +125,11 @@ func ResolveDiscussionMode(target *nodev1.Agent, explicitMode string, canEdit bo
 func isReadOnlySandboxID(id string) bool {
 	s := strings.ToLower(strings.TrimSpace(id))
 	return s == "read-only" || s == "read_only" || s == "readonly"
+}
+
+func isDontAskMode(id string) bool {
+	s := strings.ToLower(strings.TrimSpace(id))
+	return s == "dontask" || s == "dont_ask" || s == "dont-ask"
 }
 
 func agentAllowsMode(a *nodev1.Agent, mode string) bool {

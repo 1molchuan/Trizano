@@ -111,6 +111,8 @@ message Session {
   TurnOutcome last_turn_outcome = 28;
   // Configuration and participant bindings when agent == "discussion".
   DiscussionConfig discussion = 30;
+  // When true, the session enforces a read-only tool policy and blocks mutations.
+  bool read_only = 31;
 }
 
 message DiscussionConfig {
@@ -269,6 +271,8 @@ message CreateSessionRequest {
   string pending_context = 14;
   // Discussion room configuration when agent == "discussion".
   DiscussionConfig discussion = 15;
+  // When true, the session enforces a read-only tool policy and blocks mutations.
+  bool read_only = 16;
 }
 
 message CreateSessionResponse {

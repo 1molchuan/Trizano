@@ -25,7 +25,7 @@ type offer struct {
 // parseOffer reads config options and the older mode and model states. The
 // thought level and model_config options belong to the current model; the
 // other options belong to the agent. Catalog fields without a source stay nil.
-func parseOffer(config []configOption, legacyModes *modeState, legacyModels *modelState) offer {
+func parseOffer(agentID string, config []configOption, legacyModes *modeState, legacyModels *modelState) offer {
 	o := offer{
 		catalog:   driver.Catalog{Options: []*nodev1.AgentOption{}},
 		selection: driver.Selection{Options: map[string]string{}},
@@ -45,7 +45,7 @@ func parseOffer(config []configOption, legacyModes *modeState, legacyModels *mod
 			o.modeConfig = opt.ID
 			o.catalog.Modes = []*nodev1.AgentMode{}
 			for _, c := range choices(opt.Options) {
-				o.catalog.Modes = append(o.catalog.Modes, &nodev1.AgentMode{Id: c.Value, Title: c.Name, Description: c.Description, Level: modeLevel(c.Value)})
+				o.catalog.Modes = append(o.catalog.Modes, &nodev1.AgentMode{Id: c.Value, Title: c.Name, Description: c.Description, Level: modeLevel(agentID, c.Value)})
 			}
 			json.Unmarshal(opt.CurrentValue, &o.selection.Mode)
 		case opt.Type != "select" && opt.Type != "boolean":
@@ -60,7 +60,7 @@ func parseOffer(config []configOption, legacyModes *modeState, legacyModels *mod
 	if o.modeConfig == "" && legacyModes != nil {
 		o.catalog.Modes = []*nodev1.AgentMode{}
 		for _, m := range legacyModes.AvailableModes {
-			o.catalog.Modes = append(o.catalog.Modes, &nodev1.AgentMode{Id: m.ID, Title: m.Name, Description: m.Description, Level: modeLevel(m.ID)})
+			o.catalog.Modes = append(o.catalog.Modes, &nodev1.AgentMode{Id: m.ID, Title: m.Name, Description: m.Description, Level: modeLevel(agentID, m.ID)})
 		}
 		o.selection.Mode = legacyModes.CurrentModeID
 	}
@@ -163,7 +163,10 @@ func appendAntigravitySkipMode(modes []*nodev1.AgentMode) []*nodev1.AgentMode {
 
 // modeLevel tells how far a mode lets the agent act unasked, by the ids
 // agents are known to use.
-func modeLevel(id string) nodev1.ModeLevel {
+func modeLevel(agentID, id string) nodev1.ModeLevel {
+	if agentID == "opencode" && id == "plan" {
+		return nodev1.ModeLevel_MODE_LEVEL_READ_ONLY
+	}
 	switch id {
 	case "read-only", "read_only":
 		return nodev1.ModeLevel_MODE_LEVEL_READ_ONLY

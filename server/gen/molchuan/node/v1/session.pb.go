@@ -392,7 +392,9 @@ type Session struct {
 	// Outcome of the most recently ended turn (or INTERRUPTED on restart recovery).
 	LastTurnOutcome TurnOutcome `protobuf:"varint,28,opt,name=last_turn_outcome,json=lastTurnOutcome,proto3,enum=molchuan.node.v1.TurnOutcome" json:"last_turn_outcome,omitempty"`
 	// Configuration and participant bindings when agent == "discussion".
-	Discussion    *DiscussionConfig `protobuf:"bytes,30,opt,name=discussion,proto3" json:"discussion,omitempty"`
+	Discussion *DiscussionConfig `protobuf:"bytes,30,opt,name=discussion,proto3" json:"discussion,omitempty"`
+	// When true, the session enforces a read-only tool policy and blocks mutations.
+	ReadOnly      bool `protobuf:"varint,31,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -628,6 +630,13 @@ func (x *Session) GetDiscussion() *DiscussionConfig {
 		return x.Discussion
 	}
 	return nil
+}
+
+func (x *Session) GetReadOnly() bool {
+	if x != nil {
+		return x.ReadOnly
+	}
+	return false
 }
 
 type DiscussionConfig struct {
@@ -1423,7 +1432,9 @@ type CreateSessionRequest struct {
 	// Context lazily prepended to the first non-slash user message (stripped on replay).
 	PendingContext string `protobuf:"bytes,14,opt,name=pending_context,json=pendingContext,proto3" json:"pending_context,omitempty"`
 	// Discussion room configuration when agent == "discussion".
-	Discussion    *DiscussionConfig `protobuf:"bytes,15,opt,name=discussion,proto3" json:"discussion,omitempty"`
+	Discussion *DiscussionConfig `protobuf:"bytes,15,opt,name=discussion,proto3" json:"discussion,omitempty"`
+	// When true, the session enforces a read-only tool policy and blocks mutations.
+	ReadOnly      bool `protobuf:"varint,16,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1561,6 +1572,13 @@ func (x *CreateSessionRequest) GetDiscussion() *DiscussionConfig {
 		return x.Discussion
 	}
 	return nil
+}
+
+func (x *CreateSessionRequest) GetReadOnly() bool {
+	if x != nil {
+		return x.ReadOnly
+	}
+	return false
 }
 
 type CreateSessionResponse struct {
@@ -5052,7 +5070,8 @@ var File_molchuan_node_v1_session_proto protoreflect.FileDescriptor
 
 const file_molchuan_node_v1_session_proto_rawDesc = "" +
 	"\n" +
-	"\x1emolchuan/node/v1/session.proto\x12\x10molchuan.node.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1cmolchuan/node/v1/agent.proto\x1a\x1bmolchuan/node/v1/item.proto\"\xfa\t\n" +
+	"\x1emolchuan/node/v1/session.proto\x12\x10molchuan.node.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1cmolchuan/node/v1/agent.proto\x1a\x1bmolchuan/node/v1/item.proto\"\x97\n" +
+	"\n" +
 	"\aSession\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
 	"\tworkspace\x18\x02 \x01(\tR\tworkspace\x12\x14\n" +
@@ -5088,7 +5107,8 @@ const file_molchuan_node_v1_session_proto_rawDesc = "" +
 	"\x11last_turn_outcome\x18\x1c \x01(\x0e2\x1d.molchuan.node.v1.TurnOutcomeR\x0flastTurnOutcome\x12B\n" +
 	"\n" +
 	"discussion\x18\x1e \x01(\v2\".molchuan.node.v1.DiscussionConfigR\n" +
-	"discussion\x1a:\n" +
+	"discussion\x12\x1b\n" +
+	"\tread_only\x18\x1f \x01(\bR\breadOnly\x1a:\n" +
 	"\fOptionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x94\x02\n" +
@@ -5161,7 +5181,7 @@ const file_molchuan_node_v1_session_proto_rawDesc = "" +
 	"\x06tokens\x18\x02 \x01(\x03R\x06tokens\"\x15\n" +
 	"\x13ListSessionsRequest\"M\n" +
 	"\x14ListSessionsResponse\x125\n" +
-	"\bsessions\x18\x01 \x03(\v2\x19.molchuan.node.v1.SessionR\bsessions\"\x8f\x05\n" +
+	"\bsessions\x18\x01 \x03(\v2\x19.molchuan.node.v1.SessionR\bsessions\"\xac\x05\n" +
 	"\x14CreateSessionRequest\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x14\n" +
 	"\x05agent\x18\x02 \x01(\tR\x05agent\x12\x14\n" +
@@ -5180,7 +5200,8 @@ const file_molchuan_node_v1_session_proto_rawDesc = "" +
 	"\x0fpending_context\x18\x0e \x01(\tR\x0ependingContext\x12B\n" +
 	"\n" +
 	"discussion\x18\x0f \x01(\v2\".molchuan.node.v1.DiscussionConfigR\n" +
-	"discussion\x1a:\n" +
+	"discussion\x12\x1b\n" +
+	"\tread_only\x18\x10 \x01(\bR\breadOnly\x1a:\n" +
 	"\fOptionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"L\n" +
