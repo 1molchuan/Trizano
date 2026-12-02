@@ -4,6 +4,10 @@
 
 import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
+import type { NodeIdentityMetadata } from "./enrollment_pb";
+import { file_molchuan_hub_v1_enrollment } from "./enrollment_pb";
 import type { NodeInfo } from "../../node/v1/system_pb";
 import { file_molchuan_node_v1_system } from "../../node/v1/system_pb";
 import type { Message } from "@bufbuild/protobuf";
@@ -12,7 +16,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file molchuan/hub/v1/node.proto.
  */
 export const file_molchuan_hub_v1_node: GenFile = /*@__PURE__*/
-  fileDesc("Chptb2xjaHVhbi9odWIvdjEvbm9kZS5wcm90bxIPbW9sY2h1YW4uaHViLnYxIs8BCgROb2RlEgwKBG5hbWUYASABKAkSDQoFdGl0bGUYAiABKAkSEQoJdHJhbnNwb3J0GAMgASgJEikKBXN0YXRlGAQgASgOMhoubW9sY2h1YW4uaHViLnYxLk5vZGVTdGF0ZRINCgVlcnJvchgFIAEoCRIoCgRpbmZvGAYgASgLMhoubW9sY2h1YW4ubm9kZS52MS5Ob2RlSW5mbxINCgVwaGFzZRgHIAEoCRIQCghzc2hfaG9zdBgIIAEoCRISCgp3c2xfZGlzdHJvGAkgASgJIhIKEExpc3ROb2Rlc1JlcXVlc3QiOQoRTGlzdE5vZGVzUmVzcG9uc2USJAoFbm9kZXMYASADKAsyFS5tb2xjaHVhbi5odWIudjEuTm9kZSIVChNMaXN0U3NoSG9zdHNSZXF1ZXN0Ij8KFExpc3RTc2hIb3N0c1Jlc3BvbnNlEicKBWhvc3RzGAEgAygLMhgubW9sY2h1YW4uaHViLnYxLlNzaEhvc3QiRgoHU3NoSG9zdBINCgVhbGlhcxgBIAEoCRIQCghob3N0bmFtZRgCIAEoCRIMCgR1c2VyGAMgASgJEgwKBHBvcnQYBCABKAkiRQoOQWRkTm9kZVJlcXVlc3QSEAoIc3NoX2hvc3QYASABKAkSDQoFdGl0bGUYAiABKAkSEgoKd3NsX2Rpc3RybxgDIAEoCSI2Cg9BZGROb2RlUmVzcG9uc2USIwoEbm9kZRgBIAEoCzIVLm1vbGNodWFuLmh1Yi52MS5Ob2RlIiEKEVJlbW92ZU5vZGVSZXF1ZXN0EgwKBG5hbWUYASABKAkiFAoSUmVtb3ZlTm9kZVJlc3BvbnNlKnEKCU5vZGVTdGF0ZRIaChZOT0RFX1NUQVRFX1VOU1BFQ0lGSUVEEAASGQoVTk9ERV9TVEFURV9DT05ORUNUSU5HEAESFQoRTk9ERV9TVEFURV9PTkxJTkUQAhIWChJOT0RFX1NUQVRFX09GRkxJTkUQAzLjAgoLTm9kZVNlcnZpY2USUgoJTGlzdE5vZGVzEiEubW9sY2h1YW4uaHViLnYxLkxpc3ROb2Rlc1JlcXVlc3QaIi5tb2xjaHVhbi5odWIudjEuTGlzdE5vZGVzUmVzcG9uc2USWwoMTGlzdFNzaEhvc3RzEiQubW9sY2h1YW4uaHViLnYxLkxpc3RTc2hIb3N0c1JlcXVlc3QaJS5tb2xjaHVhbi5odWIudjEuTGlzdFNzaEhvc3RzUmVzcG9uc2USTAoHQWRkTm9kZRIfLm1vbGNodWFuLmh1Yi52MS5BZGROb2RlUmVxdWVzdBogLm1vbGNodWFuLmh1Yi52MS5BZGROb2RlUmVzcG9uc2USVQoKUmVtb3ZlTm9kZRIiLm1vbGNodWFuLmh1Yi52MS5SZW1vdmVOb2RlUmVxdWVzdBojLm1vbGNodWFuLmh1Yi52MS5SZW1vdmVOb2RlUmVzcG9uc2VCxAEKE2NvbS5tb2xjaHVhbi5odWIudjFCCU5vZGVQcm90b1ABWkRnaXRodWIuY29tLzFtb2xjaHVhbi8xbW9sY2h1YW4tY29kZS9zZXJ2ZXIvZ2VuL21vbGNodWFuL2h1Yi92MTtodWJ2MaICA01IWKoCD01vbGNodWFuLkh1Yi5WMcoCD01vbGNodWFuXEh1YlxWMeICG01vbGNodWFuXEh1YlxWMVxHUEJNZXRhZGF0YeoCEU1vbGNodWFuOjpIdWI6OlYxYgZwcm90bzM", [file_molchuan_node_v1_system]);
+  fileDesc("Chptb2xjaHVhbi9odWIvdjEvbm9kZS5wcm90bxIPbW9sY2h1YW4uaHViLnYxIsUCCgROb2RlEgwKBG5hbWUYASABKAkSDQoFdGl0bGUYAiABKAkSEQoJdHJhbnNwb3J0GAMgASgJEikKBXN0YXRlGAQgASgOMhoubW9sY2h1YW4uaHViLnYxLk5vZGVTdGF0ZRINCgVlcnJvchgFIAEoCRIoCgRpbmZvGAYgASgLMhoubW9sY2h1YW4ubm9kZS52MS5Ob2RlSW5mbxINCgVwaGFzZRgHIAEoCRIQCghzc2hfaG9zdBgIIAEoCRISCgp3c2xfZGlzdHJvGAkgASgJEicKBGtpbmQYCiABKA4yGS5tb2xjaHVhbi5odWIudjEuTm9kZUtpbmQSFwoPa2V5X2ZpbmdlcnByaW50GAsgASgJEjIKDmxhc3Rfc2Vlbl90aW1lGAwgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCISChBMaXN0Tm9kZXNSZXF1ZXN0IjkKEUxpc3ROb2Rlc1Jlc3BvbnNlEiQKBW5vZGVzGAEgAygLMhUubW9sY2h1YW4uaHViLnYxLk5vZGUiFQoTTGlzdFNzaEhvc3RzUmVxdWVzdCI/ChRMaXN0U3NoSG9zdHNSZXNwb25zZRInCgVob3N0cxgBIAMoCzIYLm1vbGNodWFuLmh1Yi52MS5Tc2hIb3N0IkYKB1NzaEhvc3QSDQoFYWxpYXMYASABKAkSEAoIaG9zdG5hbWUYAiABKAkSDAoEdXNlchgDIAEoCRIMCgRwb3J0GAQgASgJIkUKDkFkZE5vZGVSZXF1ZXN0EhAKCHNzaF9ob3N0GAEgASgJEg0KBXRpdGxlGAIgASgJEhIKCndzbF9kaXN0cm8YAyABKAkiNgoPQWRkTm9kZVJlc3BvbnNlEiMKBG5vZGUYASABKAsyFS5tb2xjaHVhbi5odWIudjEuTm9kZSIhChFSZW1vdmVOb2RlUmVxdWVzdBIMCgRuYW1lGAEgASgJIhQKElJlbW92ZU5vZGVSZXNwb25zZSLpAQoOTm9kZUVucm9sbG1lbnQSEgoKZW5yb2xsbWVudBgBIAEoCRINCgV0aXRsZRgCIAEoCRIMCgRjb2RlGAMgASgJEhMKC3JlbW90ZV9hZGRyGAQgASgJEg4KBnByb3ZlbhgFIAEoCBIvCgtleHBpcmVfdGltZRgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASNwoIbWV0YWRhdGEYByABKAsyJS5tb2xjaHVhbi5odWIudjEuTm9kZUlkZW50aXR5TWV0YWRhdGESFwoPa2V5X2ZpbmdlcnByaW50GAggASgJIhwKGkxpc3ROb2RlRW5yb2xsbWVudHNSZXF1ZXN0IlMKG0xpc3ROb2RlRW5yb2xsbWVudHNSZXNwb25zZRI0CgtlbnJvbGxtZW50cxgBIAMoCzIfLm1vbGNodWFuLmh1Yi52MS5Ob2RlRW5yb2xsbWVudCJCChtEZWNpZGVOb2RlRW5yb2xsbWVudFJlcXVlc3QSEgoKZW5yb2xsbWVudBgBIAEoCRIPCgdhcHByb3ZlGAIgASgIIkMKHERlY2lkZU5vZGVFbnJvbGxtZW50UmVzcG9uc2USIwoEbm9kZRgBIAEoCzIVLm1vbGNodWFuLmh1Yi52MS5Ob2RlKmQKCE5vZGVLaW5kEhkKFU5PREVfS0lORF9VTlNQRUNJRklFRBAAEhMKD05PREVfS0lORF9MT0NBTBABEhEKDU5PREVfS0lORF9TU0gQAhIVChFOT0RFX0tJTkRfUkVWRVJTRRADKnEKCU5vZGVTdGF0ZRIaChZOT0RFX1NUQVRFX1VOU1BFQ0lGSUVEEAASGQoVTk9ERV9TVEFURV9DT05ORUNUSU5HEAESFQoRTk9ERV9TVEFURV9PTkxJTkUQAhIWChJOT0RFX1NUQVRFX09GRkxJTkUQAzLKBAoLTm9kZVNlcnZpY2USUgoJTGlzdE5vZGVzEiEubW9sY2h1YW4uaHViLnYxLkxpc3ROb2Rlc1JlcXVlc3QaIi5tb2xjaHVhbi5odWIudjEuTGlzdE5vZGVzUmVzcG9uc2USWwoMTGlzdFNzaEhvc3RzEiQubW9sY2h1YW4uaHViLnYxLkxpc3RTc2hIb3N0c1JlcXVlc3QaJS5tb2xjaHVhbi5odWIudjEuTGlzdFNzaEhvc3RzUmVzcG9uc2USTAoHQWRkTm9kZRIfLm1vbGNodWFuLmh1Yi52MS5BZGROb2RlUmVxdWVzdBogLm1vbGNodWFuLmh1Yi52MS5BZGROb2RlUmVzcG9uc2USVQoKUmVtb3ZlTm9kZRIiLm1vbGNodWFuLmh1Yi52MS5SZW1vdmVOb2RlUmVxdWVzdBojLm1vbGNodWFuLmh1Yi52MS5SZW1vdmVOb2RlUmVzcG9uc2UScAoTTGlzdE5vZGVFbnJvbGxtZW50cxIrLm1vbGNodWFuLmh1Yi52MS5MaXN0Tm9kZUVucm9sbG1lbnRzUmVxdWVzdBosLm1vbGNodWFuLmh1Yi52MS5MaXN0Tm9kZUVucm9sbG1lbnRzUmVzcG9uc2UScwoURGVjaWRlTm9kZUVucm9sbG1lbnQSLC5tb2xjaHVhbi5odWIudjEuRGVjaWRlTm9kZUVucm9sbG1lbnRSZXF1ZXN0Gi0ubW9sY2h1YW4uaHViLnYxLkRlY2lkZU5vZGVFbnJvbGxtZW50UmVzcG9uc2VCxAEKE2NvbS5tb2xjaHVhbi5odWIudjFCCU5vZGVQcm90b1ABWkRnaXRodWIuY29tLzFtb2xjaHVhbi8xbW9sY2h1YW4tY29kZS9zZXJ2ZXIvZ2VuL21vbGNodWFuL2h1Yi92MTtodWJ2MaICA01IWKoCD01vbGNodWFuLkh1Yi5WMcoCD01vbGNodWFuXEh1YlxWMeICG01vbGNodWFuXEh1YlxWMVxHUEJNZXRhZGF0YeoCEU1vbGNodWFuOjpIdWI6OlYxYgZwcm90bzM", [file_google_protobuf_timestamp, file_molchuan_hub_v1_enrollment, file_molchuan_node_v1_system]);
 
 /**
  * @generated from message molchuan.hub.v1.Node
@@ -81,6 +85,27 @@ export type Node = Message<"molchuan.hub.v1.Node"> & {
    * @generated from field: string wsl_distro = 9;
    */
   wslDistro: string;
+
+  /**
+   * How the node connects to the hub.
+   *
+   * @generated from field: molchuan.hub.v1.NodeKind kind = 10;
+   */
+  kind: NodeKind;
+
+  /**
+   * Public key fingerprint for reverse-enrolled nodes, e.g. "sha256:...".
+   *
+   * @generated from field: string key_fingerprint = 11;
+   */
+  keyFingerprint: string;
+
+  /**
+   * Last time the node was observed online.
+   *
+   * @generated from field: google.protobuf.Timestamp last_seen_time = 12;
+   */
+  lastSeenTime?: Timestamp | undefined;
 };
 
 /**
@@ -269,6 +294,160 @@ export const RemoveNodeResponseSchema: GenMessage<RemoveNodeResponse> = /*@__PUR
   messageDesc(file_molchuan_hub_v1_node, 9);
 
 /**
+ * @generated from message molchuan.hub.v1.NodeEnrollment
+ */
+export type NodeEnrollment = Message<"molchuan.hub.v1.NodeEnrollment"> & {
+  /**
+   * @generated from field: string enrollment = 1;
+   */
+  enrollment: string;
+
+  /**
+   * @generated from field: string title = 2;
+   */
+  title: string;
+
+  /**
+   * @generated from field: string code = 3;
+   */
+  code: string;
+
+  /**
+   * @generated from field: string remote_addr = 4;
+   */
+  remoteAddr: string;
+
+  /**
+   * @generated from field: bool proven = 5;
+   */
+  proven: boolean;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp expire_time = 6;
+   */
+  expireTime?: Timestamp | undefined;
+
+  /**
+   * @generated from field: molchuan.hub.v1.NodeIdentityMetadata metadata = 7;
+   */
+  metadata?: NodeIdentityMetadata | undefined;
+
+  /**
+   * @generated from field: string key_fingerprint = 8;
+   */
+  keyFingerprint: string;
+};
+
+/**
+ * Describes the message molchuan.hub.v1.NodeEnrollment.
+ * Use `create(NodeEnrollmentSchema)` to create a new message.
+ */
+export const NodeEnrollmentSchema: GenMessage<NodeEnrollment> = /*@__PURE__*/
+  messageDesc(file_molchuan_hub_v1_node, 10);
+
+/**
+ * @generated from message molchuan.hub.v1.ListNodeEnrollmentsRequest
+ */
+export type ListNodeEnrollmentsRequest = Message<"molchuan.hub.v1.ListNodeEnrollmentsRequest"> & {
+};
+
+/**
+ * Describes the message molchuan.hub.v1.ListNodeEnrollmentsRequest.
+ * Use `create(ListNodeEnrollmentsRequestSchema)` to create a new message.
+ */
+export const ListNodeEnrollmentsRequestSchema: GenMessage<ListNodeEnrollmentsRequest> = /*@__PURE__*/
+  messageDesc(file_molchuan_hub_v1_node, 11);
+
+/**
+ * @generated from message molchuan.hub.v1.ListNodeEnrollmentsResponse
+ */
+export type ListNodeEnrollmentsResponse = Message<"molchuan.hub.v1.ListNodeEnrollmentsResponse"> & {
+  /**
+   * @generated from field: repeated molchuan.hub.v1.NodeEnrollment enrollments = 1;
+   */
+  enrollments: NodeEnrollment[];
+};
+
+/**
+ * Describes the message molchuan.hub.v1.ListNodeEnrollmentsResponse.
+ * Use `create(ListNodeEnrollmentsResponseSchema)` to create a new message.
+ */
+export const ListNodeEnrollmentsResponseSchema: GenMessage<ListNodeEnrollmentsResponse> = /*@__PURE__*/
+  messageDesc(file_molchuan_hub_v1_node, 12);
+
+/**
+ * @generated from message molchuan.hub.v1.DecideNodeEnrollmentRequest
+ */
+export type DecideNodeEnrollmentRequest = Message<"molchuan.hub.v1.DecideNodeEnrollmentRequest"> & {
+  /**
+   * The enrollment id, or its 6-digit code.
+   *
+   * @generated from field: string enrollment = 1;
+   */
+  enrollment: string;
+
+  /**
+   * @generated from field: bool approve = 2;
+   */
+  approve: boolean;
+};
+
+/**
+ * Describes the message molchuan.hub.v1.DecideNodeEnrollmentRequest.
+ * Use `create(DecideNodeEnrollmentRequestSchema)` to create a new message.
+ */
+export const DecideNodeEnrollmentRequestSchema: GenMessage<DecideNodeEnrollmentRequest> = /*@__PURE__*/
+  messageDesc(file_molchuan_hub_v1_node, 13);
+
+/**
+ * @generated from message molchuan.hub.v1.DecideNodeEnrollmentResponse
+ */
+export type DecideNodeEnrollmentResponse = Message<"molchuan.hub.v1.DecideNodeEnrollmentResponse"> & {
+  /**
+   * @generated from field: molchuan.hub.v1.Node node = 1;
+   */
+  node?: Node | undefined;
+};
+
+/**
+ * Describes the message molchuan.hub.v1.DecideNodeEnrollmentResponse.
+ * Use `create(DecideNodeEnrollmentResponseSchema)` to create a new message.
+ */
+export const DecideNodeEnrollmentResponseSchema: GenMessage<DecideNodeEnrollmentResponse> = /*@__PURE__*/
+  messageDesc(file_molchuan_hub_v1_node, 14);
+
+/**
+ * @generated from enum molchuan.hub.v1.NodeKind
+ */
+export enum NodeKind {
+  /**
+   * @generated from enum value: NODE_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: NODE_KIND_LOCAL = 1;
+   */
+  LOCAL = 1,
+
+  /**
+   * @generated from enum value: NODE_KIND_SSH = 2;
+   */
+  SSH = 2,
+
+  /**
+   * @generated from enum value: NODE_KIND_REVERSE = 3;
+   */
+  REVERSE = 3,
+}
+
+/**
+ * Describes the enum molchuan.hub.v1.NodeKind.
+ */
+export const NodeKindSchema: GenEnum<NodeKind> = /*@__PURE__*/
+  enumDesc(file_molchuan_hub_v1_node, 0);
+
+/**
  * @generated from enum molchuan.hub.v1.NodeState
  */
 export enum NodeState {
@@ -297,7 +476,7 @@ export enum NodeState {
  * Describes the enum molchuan.hub.v1.NodeState.
  */
 export const NodeStateSchema: GenEnum<NodeState> = /*@__PURE__*/
-  enumDesc(file_molchuan_hub_v1_node, 0);
+  enumDesc(file_molchuan_hub_v1_node, 1);
 
 /**
  * NodeService manages the machines the hub drives.
@@ -348,6 +527,26 @@ export const NodeService: GenService<{
     methodKind: "unary";
     input: typeof RemoveNodeRequestSchema;
     output: typeof RemoveNodeResponseSchema;
+  },
+  /**
+   * Lists reverse nodes waiting for the owner's approval.
+   *
+   * @generated from rpc molchuan.hub.v1.NodeService.ListNodeEnrollments
+   */
+  listNodeEnrollments: {
+    methodKind: "unary";
+    input: typeof ListNodeEnrollmentsRequestSchema;
+    output: typeof ListNodeEnrollmentsResponseSchema;
+  },
+  /**
+   * Approves or denies a pending node enrollment by id or 6-digit code.
+   *
+   * @generated from rpc molchuan.hub.v1.NodeService.DecideNodeEnrollment
+   */
+  decideNodeEnrollment: {
+    methodKind: "unary";
+    input: typeof DecideNodeEnrollmentRequestSchema;
+    output: typeof DecideNodeEnrollmentResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_molchuan_hub_v1_node, 0);

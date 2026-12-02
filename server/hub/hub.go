@@ -184,7 +184,7 @@ func (h *Hub) Handler() http.Handler {
 	server := connect.NewServer()
 	hubv1connect.RegisterAuthServiceHandler(server, h.auth.AuthService())
 	hubv1connect.RegisterDeviceServiceHandler(server, h.auth.DeviceService())
-	hubv1connect.RegisterNodeServiceHandler(server, nodeService{h})
+	hubv1connect.RegisterNodeServiceHandler(server, nodeService{h: h})
 	hubv1connect.RegisterEventServiceHandler(server, eventService{h})
 	hubv1connect.RegisterOrchestrationServiceHandler(server, orchService{h})
 	hubv1connect.RegisterUsageServiceHandler(server, usageService{h})
@@ -212,7 +212,10 @@ func (h *Hub) AdminHandler() http.Handler {
 	return mux
 }
 
-type nodeService struct{ h *Hub }
+type nodeService struct {
+	hubv1connect.UnimplementedNodeServiceHandler
+	h *Hub
+}
 
 func (s nodeService) ListNodes(ctx context.Context, _ *hubv1.ListNodesRequest) (*hubv1.ListNodesResponse, error) {
 	return &hubv1.ListNodesResponse{Nodes: s.h.nodes.List()}, nil

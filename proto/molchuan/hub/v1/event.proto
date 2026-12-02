@@ -33,6 +33,7 @@ message Event {
     Heartbeat heartbeat = 13;
     NodeRemoved node_removed = 14;
     PairingsChanged pairings = 15;
+    NodeEnrollmentsChanged node_enrollments = 16;
   }
 }
 
@@ -40,6 +41,11 @@ message Event {
 // client can show the request with its code.
 message PairingsChanged {
   repeated Pairing pairings = 1;
+}
+
+// NodeEnrollmentsChanged carries the reverse nodes waiting for approval.
+message NodeEnrollmentsChanged {
+  repeated NodeEnrollment enrollments = 1;
 }
 
 // Heartbeat keeps idle streams alive through proxies. It is not replayed and

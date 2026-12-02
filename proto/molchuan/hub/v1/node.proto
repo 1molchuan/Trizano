@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package molchuan.hub.v1;
 
+import "google/protobuf/timestamp.proto";
+import "molchuan/hub/v1/enrollment.proto";
 import "molchuan/node/v1/system.proto";
 
 option java_multiple_files = true;
@@ -21,6 +23,10 @@ service NodeService {
   rpc AddNode(AddNodeRequest) returns (AddNodeResponse);
   // Forgets a node. The daemon and its sessions stay on the machine.
   rpc RemoveNode(RemoveNodeRequest) returns (RemoveNodeResponse);
+  // Lists reverse nodes waiting for the owner's approval.
+  rpc ListNodeEnrollments(ListNodeEnrollmentsRequest) returns (ListNodeEnrollmentsResponse);
+  // Approves or denies a pending node enrollment by id or 6-digit code.
+  rpc DecideNodeEnrollment(DecideNodeEnrollmentRequest) returns (DecideNodeEnrollmentResponse);
 }
 
 message Node {
@@ -45,6 +51,19 @@ message Node {
   // Windows machine at ssh_host, or of the hub's own when ssh_host is empty.
   // Its folders are the distribution's, not ssh_host's.
   string wsl_distro = 9;
+  // How the node connects to the hub.
+  NodeKind kind = 10;
+  // Public key fingerprint for reverse-enrolled nodes, e.g. "sha256:...".
+  string key_fingerprint = 11;
+  // Last time the node was observed online.
+  google.protobuf.Timestamp last_seen_time = 12;
+}
+
+enum NodeKind {
+  NODE_KIND_UNSPECIFIED = 0;
+  NODE_KIND_LOCAL = 1;
+  NODE_KIND_SSH = 2;
+  NODE_KIND_REVERSE = 3;
 }
 
 enum NodeState {
@@ -95,3 +114,30 @@ message RemoveNodeRequest {
 }
 
 message RemoveNodeResponse {}
+
+message NodeEnrollment {
+  string enrollment = 1;
+  string title = 2;
+  string code = 3;
+  string remote_addr = 4;
+  bool proven = 5;
+  google.protobuf.Timestamp expire_time = 6;
+  NodeIdentityMetadata metadata = 7;
+  string key_fingerprint = 8;
+}
+
+message ListNodeEnrollmentsRequest {}
+
+message ListNodeEnrollmentsResponse {
+  repeated NodeEnrollment enrollments = 1;
+}
+
+message DecideNodeEnrollmentRequest {
+  // The enrollment id, or its 6-digit code.
+  string enrollment = 1;
+  bool approve = 2;
+}
+
+message DecideNodeEnrollmentResponse {
+  Node node = 1;
+}

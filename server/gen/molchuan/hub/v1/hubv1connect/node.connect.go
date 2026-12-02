@@ -32,6 +32,12 @@ const (
 	NodeServiceAddNodeProcedure = "/molchuan.hub.v1.NodeService/AddNode"
 	// NodeServiceRemoveNodeProcedure is the procedure name of the NodeService's RemoveNode RPC.
 	NodeServiceRemoveNodeProcedure = "/molchuan.hub.v1.NodeService/RemoveNode"
+	// NodeServiceListNodeEnrollmentsProcedure is the procedure name of the NodeService's
+	// ListNodeEnrollments RPC.
+	NodeServiceListNodeEnrollmentsProcedure = "/molchuan.hub.v1.NodeService/ListNodeEnrollments"
+	// NodeServiceDecideNodeEnrollmentProcedure is the procedure name of the NodeService's
+	// DecideNodeEnrollment RPC.
+	NodeServiceDecideNodeEnrollmentProcedure = "/molchuan.hub.v1.NodeService/DecideNodeEnrollment"
 )
 
 var (
@@ -63,6 +69,20 @@ var (
 			Procedure:  NodeServiceRemoveNodeProcedure,
 		}
 	})
+	nodeServiceListNodeEnrollmentsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_hub_v1_node_proto.Services().ByName("NodeService").Methods().ByName("ListNodeEnrollments"),
+			Procedure:  NodeServiceListNodeEnrollmentsProcedure,
+		}
+	})
+	nodeServiceDecideNodeEnrollmentSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_hub_v1_node_proto.Services().ByName("NodeService").Methods().ByName("DecideNodeEnrollment"),
+			Procedure:  NodeServiceDecideNodeEnrollmentProcedure,
+		}
+	})
 )
 
 // NodeServiceClient is a client for the molchuan.hub.v1.NodeService service.
@@ -76,6 +96,10 @@ type NodeServiceClient interface {
 	AddNode(context.Context, *v1.AddNodeRequest) (*v1.AddNodeResponse, error)
 	// Forgets a node. The daemon and its sessions stay on the machine.
 	RemoveNode(context.Context, *v1.RemoveNodeRequest) (*v1.RemoveNodeResponse, error)
+	// Lists reverse nodes waiting for the owner's approval.
+	ListNodeEnrollments(context.Context, *v1.ListNodeEnrollmentsRequest) (*v1.ListNodeEnrollmentsResponse, error)
+	// Approves or denies a pending node enrollment by id or 6-digit code.
+	DecideNodeEnrollment(context.Context, *v1.DecideNodeEnrollmentRequest) (*v1.DecideNodeEnrollmentResponse, error)
 }
 
 // NewNodeServiceClient constructs a client for the molchuan.hub.v1.NodeService service. Multiple
@@ -95,6 +119,10 @@ type NodeServiceHandler interface {
 	AddNode(context.Context, *v1.AddNodeRequest) (*v1.AddNodeResponse, error)
 	// Forgets a node. The daemon and its sessions stay on the machine.
 	RemoveNode(context.Context, *v1.RemoveNodeRequest) (*v1.RemoveNodeResponse, error)
+	// Lists reverse nodes waiting for the owner's approval.
+	ListNodeEnrollments(context.Context, *v1.ListNodeEnrollmentsRequest) (*v1.ListNodeEnrollmentsResponse, error)
+	// Approves or denies a pending node enrollment by id or 6-digit code.
+	DecideNodeEnrollment(context.Context, *v1.DecideNodeEnrollmentRequest) (*v1.DecideNodeEnrollmentResponse, error)
 }
 
 // RegisterNodeServiceHandler registers svc as the molchuan.hub.v1.NodeService implementation on
@@ -106,6 +134,8 @@ func RegisterNodeServiceHandler(server *connect.Server, svc NodeServiceHandler) 
 		connect.Method{Spec: nodeServiceListSshHostsSpec(), Handler: adapter.listSshHosts},
 		connect.Method{Spec: nodeServiceAddNodeSpec(), Handler: adapter.addNode},
 		connect.Method{Spec: nodeServiceRemoveNodeSpec(), Handler: adapter.removeNode},
+		connect.Method{Spec: nodeServiceListNodeEnrollmentsSpec(), Handler: adapter.listNodeEnrollments},
+		connect.Method{Spec: nodeServiceDecideNodeEnrollmentSpec(), Handler: adapter.decideNodeEnrollment},
 	)
 }
 
@@ -126,6 +156,14 @@ func (UnimplementedNodeServiceHandler) AddNode(context.Context, *v1.AddNodeReque
 
 func (UnimplementedNodeServiceHandler) RemoveNode(context.Context, *v1.RemoveNodeRequest) (*v1.RemoveNodeResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.hub.v1.NodeService.RemoveNode is not implemented")
+}
+
+func (UnimplementedNodeServiceHandler) ListNodeEnrollments(context.Context, *v1.ListNodeEnrollmentsRequest) (*v1.ListNodeEnrollmentsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.hub.v1.NodeService.ListNodeEnrollments is not implemented")
+}
+
+func (UnimplementedNodeServiceHandler) DecideNodeEnrollment(context.Context, *v1.DecideNodeEnrollmentRequest) (*v1.DecideNodeEnrollmentResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.hub.v1.NodeService.DecideNodeEnrollment is not implemented")
 }
 
 type nodeServiceClient struct {
@@ -159,6 +197,22 @@ func (c *nodeServiceClient) AddNode(ctx context.Context, req *v1.AddNodeRequest)
 func (c *nodeServiceClient) RemoveNode(ctx context.Context, req *v1.RemoveNodeRequest) (*v1.RemoveNodeResponse, error) {
 	var res v1.RemoveNodeResponse
 	if err := c.client.CallUnary(ctx, nodeServiceRemoveNodeSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *nodeServiceClient) ListNodeEnrollments(ctx context.Context, req *v1.ListNodeEnrollmentsRequest) (*v1.ListNodeEnrollmentsResponse, error) {
+	var res v1.ListNodeEnrollmentsResponse
+	if err := c.client.CallUnary(ctx, nodeServiceListNodeEnrollmentsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *nodeServiceClient) DecideNodeEnrollment(ctx context.Context, req *v1.DecideNodeEnrollmentRequest) (*v1.DecideNodeEnrollmentResponse, error) {
+	var res v1.DecideNodeEnrollmentResponse
+	if err := c.client.CallUnary(ctx, nodeServiceDecideNodeEnrollmentSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -208,6 +262,30 @@ func (h nodeServiceHandler) removeNode(ctx context.Context, _ connect.Spec, stre
 		return err
 	}
 	res, err := h.svc.RemoveNode(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h nodeServiceHandler) listNodeEnrollments(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListNodeEnrollmentsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListNodeEnrollments(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h nodeServiceHandler) decideNodeEnrollment(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DecideNodeEnrollmentRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DecideNodeEnrollment(ctx, &req)
 	if err != nil {
 		return err
 	}
