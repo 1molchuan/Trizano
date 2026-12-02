@@ -4,11 +4,13 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -35,6 +37,7 @@ type written struct {
 	RequestID string         `json:"request_id"`
 	Request   map[string]any `json:"request"`
 	Message   userMessage    `json:"message"`
+	Priority  string         `json:"priority"`
 }
 
 // next is the next line the conn wrote.
@@ -772,5 +775,321 @@ func TestArgsReadOnly(t *testing.T) {
 	}, "S"), " ")
 	if strings.Contains(rwArgs, "--disallowedTools") {
 		t.Fatalf("non-ReadOnly args unexpectedly contain --disallowedTools: %s", rwArgs)
+	}
+}
+
+func newReadyConn() (*fakeProcess, *conn) {
+	f := newFake()
+	c := newConn(f, driver.Settings{Model: "default", Mode: "default"})
+	c.release()
+	return f, c
+}
+
+func turnEndsOf(events []driver.Event) []driver.TurnEnded {
+	var out []driver.TurnEnded
+	for _, ev := range events {
+		if te, ok := ev.(driver.TurnEnded); ok {
+			out = append(out, te)
+		}
+	}
+	return out
+}
+
+func approxEq(a, b float64) bool { return math.Abs(a-b) < 1e-6 }
+
+func TestBgAgentsTwoSequentialContinuations(t *testing.T) {
+	f, c := newReadyConn()
+	if err := c.Send(driver.Input{Text: "analyze"}); err != nil {
+		t.Fatal(err)
+	}
+	f.next(t) // user message
+
+	// Spawn 2 background local_agent tasks and emit main result -> MUST NOT end turn.
+	ev1 := feed(t, c,
+		[]byte(`{"type":"system","subtype":"task_started","task_id":"ag1","task_type":"local_agent","description":"scan A","is_backgrounded":true}`),
+		[]byte(`{"type":"system","subtype":"task_started","task_id":"ag2","task_type":"local_agent","description":"scan B","is_backgrounded":true}`),
+		[]byte(`{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"Starting two background agents."}]}}`),
+		[]byte(`{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.10,"duration_api_ms":1000,"usage":{"input_tokens":100,"output_tokens":20,"cache_read_input_tokens":50,"cache_creation_input_tokens":10}}`),
+	)
+	if ends := turnEndsOf(ev1); len(ends) != 0 {
+		t.Fatalf("main result with 2 running bg agents emitted TurnEnded: %+v", ends)
+	}
+	f.request(t, "get_context_usage")
+
+	// Agent 1 finishes and triggers continuation #1 -> ag2 still running, MUST NOT end turn.
+	ev2 := feed(t, c,
+		[]byte(`{"type":"system","subtype":"task_notification","task_id":"ag1","status":"completed","summary":"A done"}`),
+		[]byte(`{"type":"assistant","message":{"id":"m2","content":[{"type":"text","text":"Got A, waiting for B."}]}}`),
+		[]byte(`{"type":"result","subtype":"success","is_error":false,"origin":{"kind":"task-notification"},"total_cost_usd":0.25,"duration_api_ms":1500,"usage":{"input_tokens":200,"output_tokens":30,"cache_read_input_tokens":80,"cache_creation_input_tokens":20}}`),
+	)
+	if ends := turnEndsOf(ev2); len(ends) != 0 {
+		t.Fatalf("continuation #1 with ag2 still running emitted TurnEnded: %+v", ends)
+	}
+	f.request(t, "get_context_usage")
+
+	// Agent 2 finishes and triggers continuation #2 -> emits exactly one TurnEnded with cumulative usage!
+	ev3 := feed(t, c,
+		[]byte(`{"type":"system","subtype":"task_notification","task_id":"ag2","status":"completed","summary":"B done"}`),
+		[]byte(`{"type":"assistant","message":{"id":"m3","content":[{"type":"text","text":"Final synthesis of A and B."}]}}`),
+		[]byte(`{"type":"result","subtype":"success","is_error":false,"origin":{"kind":"task-notification"},"total_cost_usd":0.45,"duration_api_ms":2000,"usage":{"input_tokens":300,"output_tokens":50,"cache_read_input_tokens":70,"cache_creation_input_tokens":30}}`),
+	)
+	ends := turnEndsOf(ev3)
+	if len(ends) != 1 {
+		t.Fatalf("continuation #2 TurnEnded count = %d, want 1 (%+v)", len(ends), ends)
+	}
+	u := ends[0].Usage
+	// inTok per result = input + cache_read + cache_creation = (100+50+10)+(200+80+20)+(300+70+30) = 160+300+400 = 860
+	if ends[0].Err != nil || u.InputTokens != 860 || u.OutputTokens != 100 || u.CacheReadTokens != 200 || u.CacheWriteTokens != 60 || !approxEq(u.CostUSD, 0.45) || u.GenerationDuration != 4500*time.Millisecond {
+		t.Fatalf("accumulated usage = %+v, err = %v", u, ends[0].Err)
+	}
+	f.request(t, "get_context_usage")
+}
+
+func TestBgAgentsMergedNotification(t *testing.T) {
+	f, c := newReadyConn()
+	if err := c.Send(driver.Input{Text: "analyze"}); err != nil {
+		t.Fatal(err)
+	}
+	f.next(t)
+
+	ev1 := feed(t, c,
+		[]byte(`{"type":"system","subtype":"task_started","task_id":"ag1","task_type":"local_agent","is_backgrounded":true}`),
+		[]byte(`{"type":"system","subtype":"task_started","task_id":"ag2","task_type":"local_agent","is_backgrounded":true}`),
+		[]byte(`{"type":"result","subtype":"success","total_cost_usd":0.10,"usage":{"input_tokens":10,"output_tokens":5}}`),
+	)
+	if len(turnEndsOf(ev1)) != 0 {
+		t.Fatalf("unexpected TurnEnded on main result")
+	}
+	f.request(t, "get_context_usage")
+
+	// Agent 1 finishes, continuation starts, Agent 2 finishes during continuation #1,
+	// then continuation #1 result arrives -> should end turn right away.
+	ev2 := feed(t, c,
+		[]byte(`{"type":"system","subtype":"task_notification","task_id":"ag1","status":"completed"}`),
+		[]byte(`{"type":"assistant","message":{"id":"m2","content":[{"type":"text","text":"merged final"}]}}`),
+		[]byte(`{"type":"system","subtype":"task_notification","task_id":"ag2","status":"completed"}`),
+		[]byte(`{"type":"result","subtype":"success","origin":{"kind":"task-notification"},"total_cost_usd":0.30,"usage":{"input_tokens":20,"output_tokens":15}}`),
+	)
+	ends := turnEndsOf(ev2)
+	if len(ends) != 1 || !approxEq(ends[0].Usage.CostUSD, 0.30) || ends[0].Usage.OutputTokens != 20 {
+		t.Fatalf("merged continuation TurnEnded = %+v", ends)
+	}
+}
+
+func TestBgAgentsSteerDuringWaitingBg(t *testing.T) {
+	f, c := newReadyConn()
+	if err := c.Send(driver.Input{Text: "start"}); err != nil {
+		t.Fatal(err)
+	}
+	f.next(t)
+
+	ev1 := feed(t, c,
+		[]byte(`{"type":"system","subtype":"task_started","task_id":"ag1","task_type":"local_agent","is_backgrounded":true}`),
+		[]byte(`{"type":"result","subtype":"success","total_cost_usd":0.10,"usage":{"input_tokens":10,"output_tokens":5}}`),
+	)
+	if len(turnEndsOf(ev1)) != 0 {
+		t.Fatalf("unexpected TurnEnded on main result")
+	}
+	f.request(t, "get_context_usage")
+
+	// Steer while waitingBg: writes priority="now".
+	if err := c.Steer(driver.Input{Text: "focus on auth"}); err != nil {
+		t.Fatal(err)
+	}
+	w := f.next(t)
+	if w.Type != "user" || w.Priority != "now" {
+		t.Fatalf("steer wrote %+v, want user priority=now", w)
+	}
+
+	// Normal root result for the steered reply while ag1 is still running -> stays active, returns to waitingBg.
+	ev2 := feed(t, c,
+		[]byte(`{"type":"assistant","message":{"id":"m-steer","content":[{"type":"text","text":"noted"}]}}`),
+		[]byte(`{"type":"result","subtype":"success","total_cost_usd":0.22,"usage":{"input_tokens":30,"output_tokens":10}}`),
+	)
+	if len(turnEndsOf(ev2)) != 0 {
+		t.Fatalf("steer result while ag1 still running should not emit TurnEnded: %+v", ev2)
+	}
+	f.request(t, "get_context_usage")
+
+	// Now ag1 completes and continuation result arrives -> ends turn with total cost 0.35.
+	ev3 := feed(t, c,
+		[]byte(`{"type":"system","subtype":"task_notification","task_id":"ag1","status":"completed"}`),
+		[]byte(`{"type":"result","subtype":"success","origin":{"kind":"task-notification"},"total_cost_usd":0.35,"usage":{"input_tokens":40,"output_tokens":20}}`),
+	)
+	ends := turnEndsOf(ev3)
+	if len(ends) != 1 || !approxEq(ends[0].Usage.CostUSD, 0.35) || ends[0].Usage.OutputTokens != 35 {
+		t.Fatalf("final TurnEnded after steer = %+v", ends)
+	}
+}
+
+func TestBgAgentsStopTaskLastVsNonLast(t *testing.T) {
+	f, c := newReadyConn()
+	if err := c.Send(driver.Input{Text: "start"}); err != nil {
+		t.Fatal(err)
+	}
+	f.next(t)
+
+	feed(t, c,
+		[]byte(`{"type":"system","subtype":"task_started","task_id":"ag1","task_type":"local_agent","is_backgrounded":true}`),
+		[]byte(`{"type":"system","subtype":"task_started","task_id":"ag2","task_type":"local_agent","is_backgrounded":true}`),
+		[]byte(`{"type":"result","subtype":"success","total_cost_usd":0.10,"usage":{"input_tokens":10,"output_tokens":5}}`),
+	)
+	f.request(t, "get_context_usage")
+
+	// Stop ag1 (non-last): task_notification(stopped) must NOT end the turn because ag2 is still running.
+	stop1 := c.StopTask("ag1")
+	req1 := f.request(t, "stop_task")
+	if req1.Request["task_id"] != "ag1" {
+		t.Fatalf("stop_task 1 = %+v", req1)
+	}
+	answer(t, c, req1, map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success"}})
+	if err := <-stop1; err != nil {
+		t.Fatal(err)
+	}
+	ev1 := feed(t, c, []byte(`{"type":"system","subtype":"task_notification","task_id":"ag1","status":"stopped"}`))
+	if len(turnEndsOf(ev1)) != 0 {
+		t.Fatalf("stopping non-last bg agent emitted TurnEnded: %+v", ev1)
+	}
+
+	// Stop ag2 (last): task_notification(stopped) while waitingBg MUST immediately emit TurnEnded.
+	stop2 := c.StopTask("ag2")
+	req2 := f.request(t, "stop_task")
+	if req2.Request["task_id"] != "ag2" {
+		t.Fatalf("stop_task 2 = %+v", req2)
+	}
+	answer(t, c, req2, map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success"}})
+	if err := <-stop2; err != nil {
+		t.Fatal(err)
+	}
+	ev2 := feed(t, c, []byte(`{"type":"system","subtype":"task_notification","task_id":"ag2","status":"stopped"}`))
+	ends := turnEndsOf(ev2)
+	if len(ends) != 1 || !approxEq(ends[0].Usage.CostUSD, 0.10) {
+		t.Fatalf("stopping last bg agent TurnEnded = %+v", ends)
+	}
+}
+
+func TestBgAgentsInterruptWhileWaitingBg(t *testing.T) {
+	f, c := newReadyConn()
+	if err := c.Send(driver.Input{Text: "start"}); err != nil {
+		t.Fatal(err)
+	}
+	f.next(t)
+
+	// Two bg agents + one bg shell.
+	feed(t, c,
+		[]byte(`{"type":"system","subtype":"task_started","task_id":"ag1","task_type":"local_agent","is_backgrounded":true}`),
+		[]byte(`{"type":"system","subtype":"task_started","task_id":"ag2","task_type":"local_agent","is_backgrounded":true}`),
+		[]byte(`{"type":"system","subtype":"task_started","task_id":"sh1","task_type":"local_bash","is_backgrounded":true}`),
+		[]byte(`{"type":"result","subtype":"success","total_cost_usd":0.15,"usage":{"input_tokens":50,"output_tokens":10}}`),
+	)
+	f.request(t, "get_context_usage")
+
+	// Interrupt while waitingBg: must stop_task ag1 and ag2 (NOT sh1) and send interrupt.
+	if err := c.Interrupt(); err != nil {
+		t.Fatal(err)
+	}
+	stopped := map[string]bool{}
+	var intReq written
+	for range 3 {
+		w := f.next(t)
+		if w.Type != "control_request" {
+			t.Fatalf("unexpected write %+v", w)
+		}
+		switch w.Request["subtype"] {
+		case "stop_task":
+			stopped[w.Request["task_id"].(string)] = true
+		case "interrupt":
+			intReq = w
+		default:
+			t.Fatalf("unexpected control_request %+v", w)
+		}
+	}
+	if !stopped["ag1"] || !stopped["ag2"] || stopped["sh1"] {
+		t.Fatalf("stop_task targets = %v, want ag1 and ag2 only (not sh1)", stopped)
+	}
+	if intReq.RequestID == "" {
+		t.Fatal("missing interrupt control_request")
+	}
+
+	// Interrupt response arrives on run goroutine -> emits exactly one TurnEnded!
+	answer(t, c, intReq, map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success"}})
+	ev := drain(c)
+	ends := turnEndsOf(ev)
+	if len(ends) != 1 || !approxEq(ends[0].Usage.CostUSD, 0.15) {
+		t.Fatalf("interrupt response TurnEnded = %+v", ends)
+	}
+
+	// Trailing notifications and trailing result MUST be idempotently ignored.
+	trailing := feed(t, c,
+		[]byte(`{"type":"system","subtype":"task_notification","task_id":"ag1","status":"stopped"}`),
+		[]byte(`{"type":"system","subtype":"task_notification","task_id":"ag2","status":"stopped"}`),
+		[]byte(`{"type":"result","subtype":"success","total_cost_usd":0.15}`),
+	)
+	if len(turnEndsOf(trailing)) != 0 {
+		t.Fatalf("trailing events after interrupt emitted extra TurnEnded: %+v", trailing)
+	}
+}
+
+func TestBgShellDoesNotHoldTurnAndIdleNotificationUpdatesCost(t *testing.T) {
+	f, c := newReadyConn()
+	if err := c.Send(driver.Input{Text: "run server"}); err != nil {
+		t.Fatal(err)
+	}
+	f.next(t)
+
+	// Background shell does NOT hold the turn.
+	ev1 := feed(t, c,
+		[]byte(`{"type":"system","subtype":"task_started","task_id":"sh1","task_type":"local_bash","is_backgrounded":true}`),
+		[]byte(`{"type":"result","subtype":"success","total_cost_usd":0.20,"usage":{"input_tokens":50,"output_tokens":10}}`),
+	)
+	ends1 := turnEndsOf(ev1)
+	if len(ends1) != 1 || !approxEq(ends1[0].Usage.CostUSD, 0.20) {
+		t.Fatalf("bg shell turn ended = %+v, want 1 TurnEnded with cost 0.20", ends1)
+	}
+	f.request(t, "get_context_usage")
+
+	// Shell exits while session is idle -> task-notification result does NOT emit TurnEnded,
+	// and advances c.cost to 0.35.
+	evIdle := feed(t, c,
+		[]byte(`{"type":"system","subtype":"task_notification","task_id":"sh1","status":"completed"}`),
+		[]byte(`{"type":"result","subtype":"success","origin":{"kind":"task-notification"},"total_cost_usd":0.35}`),
+	)
+	if len(turnEndsOf(evIdle)) != 0 {
+		t.Fatalf("idle task-notification emitted TurnEnded: %+v", evIdle)
+	}
+
+	// Next turn bills only delta from 0.35 -> 0.50 = 0.15.
+	if err := c.Send(driver.Input{Text: "next"}); err != nil {
+		t.Fatal(err)
+	}
+	f.next(t)
+	ev2 := feed(t, c,
+		[]byte(`{"type":"result","subtype":"success","total_cost_usd":0.50,"usage":{"input_tokens":20,"output_tokens":5}}`),
+	)
+	ends2 := turnEndsOf(ev2)
+	if len(ends2) != 1 || !approxEq(ends2[0].Usage.CostUSD, 0.15) {
+		t.Fatalf("next turn cost = %+v, want 0.15", ends2)
+	}
+}
+
+func TestBgAgentsErrorMainResultEndsImmediately(t *testing.T) {
+	f, c := newReadyConn()
+	if err := c.Send(driver.Input{Text: "boom"}); err != nil {
+		t.Fatal(err)
+	}
+	f.next(t)
+
+	ev := feed(t, c,
+		[]byte(`{"type":"system","subtype":"task_started","task_id":"ag1","task_type":"local_agent","is_backgrounded":true}`),
+		[]byte(`{"type":"result","subtype":"error","is_error":true,"errors":["rate limit"],"total_cost_usd":0.05}`),
+	)
+	ends := turnEndsOf(ev)
+	if len(ends) != 1 || ends[0].Err == nil || !strings.Contains(ends[0].Err.Error(), "rate limit") {
+		t.Fatalf("error main result TurnEnded = %+v, want 1 error TurnEnded", ends)
+	}
+	// Should have sent stop_task for ag1 and get_context_usage.
+	req := f.request(t, "stop_task")
+	if req.Request["task_id"] != "ag1" {
+		t.Fatalf("expected stop_task for ag1, got %+v", req)
 	}
 }

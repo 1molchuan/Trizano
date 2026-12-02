@@ -177,6 +177,17 @@ type conn struct {
 	// What the CLI runs with as far as this conn knows.
 	settings driver.Settings
 
+	// Turn and background subagent state (guarded by mu).
+	managedTurns    bool
+	turnActive      bool
+	turnGen         uint64
+	waitingBg       bool
+	interrupting    bool
+	pendingUsage    driver.Usage
+	pendingErr      error
+	runningBgAgents map[string]bool
+	stoppingTasks   map[string]bool
+
 	// Send holds messages until the CLI is set up, so the first turn runs
 	// with the settings.
 	sendMu sync.Mutex
@@ -194,15 +205,17 @@ type conn struct {
 
 func newConn(p process, s driver.Settings) *conn {
 	return &conn{
-		p:        p,
-		events:   make(chan driver.Event, 256),
-		exited:   make(chan struct{}),
-		pending:  make(map[string]pendingPermission),
-		waiters:  make(map[string]func(*controlResponse)),
-		settings: s,
-		streams:  make(map[string]*streamState),
-		tools:    make(map[string]*nodev1.Item),
-		tasks:    make(map[string]*nodev1.Task),
+		p:               p,
+		events:          make(chan driver.Event, 256),
+		exited:          make(chan struct{}),
+		pending:         make(map[string]pendingPermission),
+		waiters:         make(map[string]func(*controlResponse)),
+		settings:        s,
+		runningBgAgents: make(map[string]bool),
+		stoppingTasks:   make(map[string]bool),
+		streams:         make(map[string]*streamState),
+		tools:           make(map[string]*nodev1.Item),
+		tasks:           make(map[string]*nodev1.Task),
 	}
 }
 
@@ -241,14 +254,77 @@ var claudeImageTypes = map[string]bool{
 	"image/webp": true,
 }
 
+func (c *conn) beginTurn(managed bool) uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if managed {
+		c.managedTurns = true
+	}
+	c.turnActive = true
+	c.turnGen++
+	c.waitingBg = false
+	c.interrupting = false
+	c.pendingUsage = driver.Usage{}
+	c.pendingErr = nil
+	return c.turnGen
+}
+
+func (c *conn) clearWaitingBg() {
+	c.mu.Lock()
+	c.waitingBg = false
+	c.mu.Unlock()
+}
+
+func (c *conn) stopRunningBgAgents() {
+	c.mu.Lock()
+	bgIDs := make([]string, 0, len(c.runningBgAgents))
+	for id := range c.runningBgAgents {
+		bgIDs = append(bgIDs, id)
+		c.stoppingTasks[id] = true
+	}
+	c.mu.Unlock()
+	for _, id := range bgIDs {
+		_ = c.control(map[string]any{"subtype": "stop_task", "task_id": id}, nil)
+	}
+}
+
+// finishTurn emits TurnEnded at most once for gen; must run on c.run().
+func (c *conn) finishTurn(gen uint64) {
+	c.mu.Lock()
+	if !c.turnActive || c.turnGen != gen {
+		c.mu.Unlock()
+		return
+	}
+	usage := c.pendingUsage
+	err := c.pendingErr
+	c.turnActive = false
+	c.waitingBg = false
+	c.interrupting = false
+	c.pendingUsage = driver.Usage{}
+	c.pendingErr = nil
+	c.mu.Unlock()
+
+	c.emit(driver.TurnEnded{Err: err, Usage: usage})
+	c.askContext()
+}
+
 func (c *conn) Send(in driver.Input) error {
 	c.sendMu.Lock()
 	defer c.sendMu.Unlock()
+	gen := c.beginTurn(true)
 	if !c.ready {
 		c.held = append(c.held, in)
 		return nil
 	}
-	return c.sendWithPriority(in, "")
+	if err := c.sendWithPriority(in, ""); err != nil {
+		c.mu.Lock()
+		if c.turnGen == gen {
+			c.turnActive = false
+		}
+		c.mu.Unlock()
+		return err
+	}
+	return nil
 }
 
 // Steer injects a mid-turn follow-up message with priority="now" into Claude's
@@ -259,6 +335,7 @@ func (c *conn) Steer(in driver.Input) error {
 	if !c.ready {
 		return errors.New("claude is still initializing")
 	}
+	c.clearWaitingBg()
 	return c.sendWithPriority(in, "now")
 }
 
@@ -304,7 +381,28 @@ func (c *conn) release() {
 }
 
 func (c *conn) Interrupt() error {
-	return c.control(map[string]any{"subtype": "interrupt"}, c.report)
+	c.mu.Lock()
+	c.interrupting = true
+	gen := c.turnGen
+	bgIDs := make([]string, 0, len(c.runningBgAgents))
+	for id := range c.runningBgAgents {
+		bgIDs = append(bgIDs, id)
+		c.stoppingTasks[id] = true
+	}
+	c.mu.Unlock()
+
+	for _, id := range bgIDs {
+		_ = c.control(map[string]any{"subtype": "stop_task", "task_id": id}, nil)
+	}
+	return c.control(map[string]any{"subtype": "interrupt"}, func(r *controlResponse) {
+		c.report(r)
+		c.mu.Lock()
+		shouldFinish := c.turnActive && c.waitingBg && c.turnGen == gen
+		c.mu.Unlock()
+		if shouldFinish {
+			c.finishTurn(gen)
+		}
+	})
 }
 
 func (c *conn) Close() error { return c.p.Close() }
@@ -455,19 +553,25 @@ func (c *conn) handle(line []byte) error {
 		c.system(&m, line)
 	case "stream_event":
 		if parent, ok := c.streamParent(m.ParentToolUseID); ok {
+			if parent == "" {
+				c.clearWaitingBg()
+			}
 			c.streamEvent(parent, m.streamEvent())
 		}
 	case "assistant":
 		// An API error's text is the result's error too.
 		if !m.IsAPIErrorMessage {
 			if parent, ok := c.streamParent(m.ParentToolUseID); ok {
+				if parent == "" {
+					c.clearWaitingBg()
+				}
 				c.assistant(parent, m.api())
 			}
 		}
 	case "user":
 		c.toolResults(m.api())
 	case "result":
-		if m.ParentToolUseID == nil && (m.Origin == nil || m.Origin.Kind != "task-notification") {
+		if m.ParentToolUseID == nil {
 			c.result(&m)
 		}
 	case "control_request":
@@ -580,6 +684,24 @@ func (c *conn) checkFast(state, reason string) {
 }
 
 func (c *conn) result(m *message) {
+	isTaskNotification := m.Origin != nil && m.Origin.Kind == "task-notification"
+
+	c.mu.Lock()
+	active := c.turnActive
+	managed := c.managedTurns
+	gen := c.turnGen
+	c.mu.Unlock()
+
+	if !active {
+		if isTaskNotification || managed {
+			if c.costInitialized && m.TotalCostUSD > c.cost {
+				c.cost = m.TotalCostUSD
+			}
+			return
+		}
+		gen = c.beginTurn(false)
+	}
+
 	if root, ok := c.streams[""]; ok {
 		clear(root.queued)
 	}
@@ -613,15 +735,31 @@ func (c *conn) result(m *message) {
 			cacheWrite += mu.CacheCreationInputTokens
 		}
 	}
-	c.emit(driver.TurnEnded{Err: err, Usage: driver.Usage{
-		InputTokens:        inTok,
-		OutputTokens:       outTok,
-		CacheReadTokens:    cacheRead,
-		CacheWriteTokens:   cacheWrite,
-		CostUSD:            cost,
-		GenerationDuration: time.Duration(m.DurationAPIMs) * time.Millisecond,
-	}})
-	c.askContext()
+
+	c.mu.Lock()
+	c.pendingUsage.InputTokens += inTok
+	c.pendingUsage.OutputTokens += outTok
+	c.pendingUsage.CacheReadTokens += cacheRead
+	c.pendingUsage.CacheWriteTokens += cacheWrite
+	c.pendingUsage.CostUSD += cost
+	c.pendingUsage.GenerationDuration += time.Duration(m.DurationAPIMs) * time.Millisecond
+	if err != nil && c.pendingErr == nil {
+		c.pendingErr = err
+	}
+	forceEnd := m.IsError || c.interrupting
+	hasBg := len(c.runningBgAgents) > 0
+	if !forceEnd && hasBg {
+		c.waitingBg = true
+		c.mu.Unlock()
+		c.askContext()
+		return
+	}
+	c.mu.Unlock()
+
+	if forceEnd && hasBg {
+		c.stopRunningBgAgents()
+	}
+	c.finishTurn(gen)
 }
 
 func (c *conn) streamParent(parent *string) (string, bool) {

@@ -70,6 +70,32 @@ func (c *conn) task(subtype string, ev *taskEvent) {
 	}
 	c.emitTask(t)
 	c.syncTaskToTool(t, ev)
+	c.syncBgAgent(t)
+}
+
+func (c *conn) syncBgAgent(t *nodev1.Task) {
+	if t.Kind != nodev1.TaskKind_TASK_KIND_AGENT {
+		return
+	}
+	var finishGen uint64
+	c.mu.Lock()
+	if t.Background && t.State == nodev1.TaskState_TASK_STATE_RUNNING {
+		c.runningBgAgents[t.Name] = true
+	} else {
+		wasRunning := c.runningBgAgents[t.Name]
+		delete(c.runningBgAgents, t.Name)
+		if wasRunning && t.State != nodev1.TaskState_TASK_STATE_RUNNING {
+			wasStopping := c.stoppingTasks[t.Name]
+			delete(c.stoppingTasks, t.Name)
+			if wasStopping && c.turnActive && c.waitingBg && len(c.runningBgAgents) == 0 {
+				finishGen = c.turnGen
+			}
+		}
+	}
+	c.mu.Unlock()
+	if finishGen != 0 {
+		c.finishTurn(finishGen)
+	}
 }
 
 // syncTaskToTool mirrors task_* progress and terminal status onto the parent
@@ -170,6 +196,7 @@ func (c *conn) backgroundTasks(set *backgroundTasks) {
 		if t, ok := c.tasks[entry.TaskID]; ok && !t.Background {
 			t.Background = true
 			c.emitTask(t)
+			c.syncBgAgent(t)
 		}
 	}
 }
@@ -179,8 +206,19 @@ func (c *conn) emitTask(t *nodev1.Task) {
 }
 
 func (c *conn) StopTask(id string) <-chan error {
+	c.mu.Lock()
+	c.stoppingTasks[id] = true
+	c.mu.Unlock()
 	done := make(chan error, 1)
-	go func() { done <- c.call(map[string]any{"subtype": "stop_task", "task_id": id}, nil) }()
+	go func() {
+		err := c.call(map[string]any{"subtype": "stop_task", "task_id": id}, nil)
+		if err != nil {
+			c.mu.Lock()
+			delete(c.stoppingTasks, id)
+			c.mu.Unlock()
+		}
+		done <- err
+	}()
 	return done
 }
 
