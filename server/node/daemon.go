@@ -64,24 +64,11 @@ func (l Layout) Attachments() string { return filepath.Join(l.Root, "attachments
 // ErrRunning is returned by Serve when another node daemon holds the layout.
 var ErrRunning = errors.New("a node daemon is already running")
 
-// ServeOptions controls optional daemon behaviors.
-type ServeOptions struct {
-	// Connect is deprecated and has no effect; the daemon starts the reverse
-	// connector automatically whenever <root>/hub.json exists.
-	Connect bool
-}
-
-// Serve runs the node daemon on the layout's unix socket until ctx ends,
-// starting the reverse connector automatically if <root>/hub.json exists.
-// Every connection carries HTTP/2 without TLS (prior knowledge).
+// Serve runs the node daemon on the layout's unix sockets until ctx ends,
+// and whenever <root>/hub.json exists, also maintains an outbound reverse
+// connection to the configured hub. Every connection carries HTTP/2 without
+// TLS (prior knowledge).
 func Serve(ctx context.Context, layout Layout) error {
-	return ServeWithOptions(ctx, layout, ServeOptions{})
-}
-
-// ServeWithOptions runs the node daemon on the layout's unix socket, and
-// whenever <root>/hub.json exists, also maintains an outbound reverse
-// connection to the configured hub.
-func ServeWithOptions(ctx context.Context, layout Layout, _ ServeOptions) error {
 	var connector *ReverseConnector
 	cfg, err := LoadHubConfig(layout.HubConfig())
 	if err == nil {
@@ -208,49 +195,18 @@ func ServeWithOptions(ctx context.Context, layout Layout, _ ServeOptions) error 
 	}
 }
 
-// copyOrchCLI copies the current executable into <root>/orch/molchuan-node
-// atomically so sandboxed agents only need <root>/orch/ mounted.
+// copyOrchCLI copies the current executable into <root>/orch/ so sandboxed
+// agents only need that directory mounted.
 func copyOrchCLI(dst string) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	src, err := os.Open(exe)
+	data, err := os.ReadFile(exe)
 	if err != nil {
 		return err
 	}
-	defer src.Close()
-	tmp, err := os.CreateTemp(filepath.Dir(dst), ".molchuan-node-*")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpName)
-		}
-	}()
-	if _, err := io.Copy(tmp, src); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(0o700); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpName, dst); err != nil {
-		return err
-	}
-	cleanup = false
-	return nil
+	return writeFileAtomic(dst, data, 0o700)
 }
 
 // lockWait is how long a starting daemon waits for the one before it, which

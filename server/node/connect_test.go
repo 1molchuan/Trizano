@@ -338,9 +338,9 @@ func TestReverseConnectorRejectsMITMInnerTLS(t *testing.T) {
 
 // TestJoinPinningCorruptConfigAndServeReadOnlyKey covers Issues #8 and #9.
 func TestJoinPinningCorruptConfigAndServeReadOnlyKey(t *testing.T) {
-	// Issue #9: ServeWithOptions(Connect: true) with hub.json present but missing
-	// node_key.pem MUST fail without silently generating a new key file.
-	t.Run("serve --connect never silently generates node_key.pem", func(t *testing.T) {
+	// Issue #9: Serve with hub.json present but missing node_key.pem MUST
+	// fail without silently generating a new key file.
+	t.Run("serve never silently generates node_key.pem", func(t *testing.T) {
 		layout := Layout{Root: t.TempDir()}
 		_, hubSPKI := newNodeKey(t)
 		if err := SaveHubConfig(layout.HubConfig(), HubConfig{
@@ -350,12 +350,12 @@ func TestJoinPinningCorruptConfigAndServeReadOnlyKey(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		err := ServeWithOptions(t.Context(), layout, ServeOptions{Connect: true})
+		err := Serve(t.Context(), layout)
 		if err == nil {
-			t.Fatal("ServeWithOptions(Connect: true) succeeded without node_key.pem")
+			t.Fatal("Serve succeeded without node_key.pem")
 		}
 		if _, statErr := os.Stat(layout.Key()); !os.IsNotExist(statErr) {
-			t.Fatalf("ServeWithOptions unexpectedly created %s (stat err=%v)", layout.Key(), statErr)
+			t.Fatalf("Serve unexpectedly created %s (stat err=%v)", layout.Key(), statErr)
 		}
 	})
 
@@ -483,24 +483,5 @@ func TestServeAutoStartsReverseConnector(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Error("Serve did not exit after cancel")
-	}
-
-	// Deprecated Connect: true without hub.json is a no-op and serves normally.
-	noHubLayout := Layout{Root: t.TempDir()}
-	ctx2, cancel2 := context.WithCancel(t.Context())
-	served2 := make(chan error, 1)
-	go func() { served2 <- ServeWithOptions(ctx2, noHubLayout, ServeOptions{Connect: true}) }()
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if conn, err := dial(noHubLayout); err == nil {
-			conn.Close()
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("ServeWithOptions(Connect: true) without hub.json did not start")
-		}
-	}
-	cancel2()
-	if err := <-served2; err != nil {
-		t.Errorf("ServeWithOptions(Connect: true) without hub.json returned %v", err)
 	}
 }
