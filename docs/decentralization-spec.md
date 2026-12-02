@@ -214,7 +214,7 @@ message Hello {
 ```
 
 **eventlog**（`server/internal/eventlog/log.go`）：
-- `New` 额外生成 `boot`：16 字节 `crypto/rand`，base32 小写、不带填充。`seq` 的起点仍是 `time.Now().UnixMicro()`（L47）。
+- `New` 额外生成 `boot`：`crypto/rand.Text()`（128 位随机，26 个 base32 字符）。`seq` 的起点仍是 `time.Now().UnixMicro()`（L47）。
 - `Subscribe(since uint64, boot string)`：`boot != l.boot` 时不续传（`resumed=false`，不回放），其余规则不变（L87-108）。
 - 新增 `Boot() string`。
 
@@ -297,7 +297,7 @@ cursors = {
 | `NodeRemoved` | 删掉该节点的游标和 `behind` 记录 |
 
 - 重连时把 `cursors` 原样放进 `WatchRequest`。
-- **安卓补齐**：加上和 Web 等价的 `loadMissing`（今天节点 hello 续上时安卓什么都不做）。`reloadNode` 是否加载终端和设置，与 Web 对齐。
+- **安卓补齐**：节点 hello 续上时，安卓今天什么都不做，而 Web 会补拉正在显示却缺失的时间线（`loadMissing`）。安卓的做法是 Store 记下每个节点打招呼的次数（`NodeData.hellos`），会话页面看到次数变了、时间线还缺着，就重新加载；加载失败和打开会话失败一样弹提示，Store 不吞错误。安卓没有终端和设置界面，`reloadNode` 不加载这两样。
 
 ### S6.5 测试
 
