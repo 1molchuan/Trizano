@@ -10,13 +10,13 @@ import { useEffect, useRef, useState } from "react";
 import { create } from "@bufbuild/protobuf";
 import { TerminalSizeSchema, type TerminalSize } from "@molchuan/proto/node/v1/terminal";
 
+import { terminalKeyAction } from "~/components/panes/terminal/keyHandler";
 import { pathLinks, type Cell } from "~/components/panes/terminal/pathLinks";
 import { isTerminalResponse } from "~/components/panes/terminal/replayFilter";
 import { attachTerminal, type TerminalStatus } from "~/components/panes/terminal/socket";
 import { xtermTheme } from "~/components/panes/terminal/xtermTheme";
 import { ContextMenu, ContextMenuItem, ContextMenuPopup, ContextMenuSeparator, ContextMenuTrigger } from "~/components/ui/context-menu";
 import { desktopOpenExternal, isDesktop } from "~/lib/desktop";
-import { matches, TERMINAL_FIND_KEYS } from "~/lib/keybindings";
 import { getSetting, onSettingsChange } from "~/lib/settings";
 import { attempt } from "~/state/toast";
 
@@ -150,10 +150,29 @@ export function XtermView(p: {
 
     const links = p.onOpenPath && pathLinkProvider(t, (path, line) => callbacks.current.onOpenPath!(path, line));
     t.attachCustomKeyEventHandler((e) => {
-      if (e.type !== "keydown" || !callbacks.current.onFind || !matches(e, TERMINAL_FIND_KEYS)) return true;
-      e.preventDefault();
-      callbacks.current.onFind();
-      return false;
+      const action = terminalKeyAction(e, {
+        hasSelection: t.hasSelection(),
+        canFind: !!callbacks.current.onFind,
+      });
+      switch (action) {
+        case "xterm":
+          return true;
+        case "find":
+          e.preventDefault();
+          callbacks.current.onFind!();
+          return false;
+        case "browser-paste":
+          return false;
+        case "copy":
+        case "copy-clear":
+          e.preventDefault();
+          void attempt("无法复制", () => navigator.clipboard.writeText(t.getSelection()));
+          if (action === "copy-clear") t.clearSelection();
+          return false;
+        case "consume":
+          e.preventDefault();
+          return false;
+      }
     });
 
     const size = () => create(TerminalSizeSchema, { cols: t.cols, rows: t.rows });
