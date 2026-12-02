@@ -224,6 +224,9 @@ data class Extra(
     val clayEmphasized: Color,
     val shimmerInk: Color,
     val shimmerPeak: Color,
+    val chartUsage: Color,
+    val chartNetDown: Color,
+    val chartNetUp: Color,
 )
 
 @Immutable
@@ -300,6 +303,9 @@ fun resolveTheme(config: AppearanceConfig, systemDark: Boolean): ResolvedTheme {
             clayEmphasized = Color(0xFFC96846),
             shimmerInk = Color(0xFFB4BCCB),
             shimmerPeak = Color.White,
+            chartUsage = Color(0xFF34D399),
+            chartNetDown = Color(0xFF22D3EE),
+            chartNetUp = Color(0xFFC084FC),
         )
         ResolvedTheme(isDark = true, colorScheme = scheme, extra = extra)
     } else {
@@ -351,6 +357,9 @@ fun resolveTheme(config: AppearanceConfig, systemDark: Boolean): ResolvedTheme {
             clayEmphasized = ClaudeClayDeep,
             shimmerInk = Color(0xFF5D6575),
             shimmerPeak = ink,
+            chartUsage = Color(0xFF10B981),
+            chartNetDown = Color(0xFF06B6D4),
+            chartNetUp = Color(0xFF9333EA),
         )
         ResolvedTheme(isDark = false, colorScheme = scheme, extra = extra)
     }

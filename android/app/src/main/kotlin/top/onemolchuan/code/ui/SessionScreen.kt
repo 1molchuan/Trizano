@@ -895,7 +895,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
             onOpenSession = replaceSession,
             onNewSession = { nid, ws -> nav.push(Route.NewSession(nid, ws)) },
             onGoHome = { nav.popToHome() },
-            onOpenUsage = { nav.push(Route.Usage) },
+            onOpenUsage = { nav.push(Route.Usage()) },
         )
 
         if (!isWide) {

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +45,7 @@ import molchuan.hub.v1.GetUsageSummaryResponse
 import molchuan.hub.v1.UsageBucket
 import molchuan.hub.v1.getUsageSummaryRequest
 import top.onemolchuan.code.net.Hub
+import top.onemolchuan.code.state.AppState
 import kotlin.math.roundToInt
 
 private enum class UsageRange(val label: String, val durationMs: Long?) {
@@ -52,14 +56,16 @@ private enum class UsageRange(val label: String, val durationMs: Long?) {
 }
 
 @Composable
-fun UsageScreen(hub: Hub, nav: Nav) {
+fun UsageScreen(hub: Hub, state: AppState, route: Route.Usage, nav: Nav) {
+    var tab by rememberSaveable(route.tab) { mutableStateOf(route.tab) }
     var range by remember { mutableStateOf(UsageRange.WEEK) }
     var summary by remember { mutableStateOf<GetUsageSummaryResponse?>(null) }
     var loading by remember { mutableStateOf(true) }
     var reloadNonce by remember { mutableStateOf(0) }
     val snackbar = LocalSnackbar.current
 
-    LaunchedEffect(range, reloadNonce) {
+    LaunchedEffect(tab, range, reloadNonce) {
+        if (tab != UsageTab.USAGE) return@LaunchedEffect
         loading = true
         try {
             val sinceTs = range.durationMs?.let { dur ->
@@ -98,13 +104,35 @@ fun UsageScreen(hub: Hub, nav: Nav) {
                 onClick = nav::back,
                 size = 40.dp,
             )
-            Text("多智能体用量统计", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            RoundIconBtn(
-                icon = Icons.Filled.Refresh,
-                contentDescription = "刷新",
-                onClick = { reloadNonce++ },
-                size = 40.dp,
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                SegmentedPill(
+                    options = listOf(UsageTab.USAGE to "用量", UsageTab.SERVERS to "服务器"),
+                    selected = tab,
+                    onSelect = { tab = it },
+                    modifier = Modifier.width(184.dp),
+                    height = 38.dp,
+                )
+            }
+            if (tab == UsageTab.USAGE) {
+                RoundIconBtn(
+                    icon = Icons.Filled.Refresh,
+                    contentDescription = "刷新",
+                    onClick = { reloadNonce++ },
+                    size = 40.dp,
+                )
+            } else {
+                Spacer(Modifier.size(40.dp))
+            }
+        }
+
+        if (tab == UsageTab.SERVERS) {
+            ServerTelemetryPane(
+                hub = hub,
+                state = state,
+                initialNodeId = route.initialNodeId,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
             )
+            return@Column
         }
 
         LazyColumn(

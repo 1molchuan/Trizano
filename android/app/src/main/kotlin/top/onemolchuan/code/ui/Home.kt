@@ -102,6 +102,8 @@ import top.onemolchuan.code.state.NodeData
 import top.onemolchuan.code.state.Store
 import top.onemolchuan.code.state.Stream
 
+enum class UsageTab { USAGE, SERVERS }
+
 sealed interface Route {
     data object Home : Route
     data class Session(val nodeId: String, val name: String) : Route
@@ -114,7 +116,7 @@ sealed interface Route {
         val initialFilePath: String? = null,
     ) : Route
     data object Devices : Route
-    data object Usage : Route
+    data class Usage(val tab: UsageTab = UsageTab.USAGE, val initialNodeId: String? = null) : Route
 }
 
 /** Moves between screens; back returns to the previous one. */
@@ -171,7 +173,7 @@ fun SignedInApp(app: MolchuanApp, standing: Standing.SignedIn, store: Store) {
                     WorkspaceToolsScreen(standing.hub, route, nav)
                 }
                 Route.Devices -> DevicesScreen(account, standing, nav)
-                Route.Usage -> UsageScreen(standing.hub, nav)
+                is Route.Usage -> UsageScreen(standing.hub, state, route, nav)
             }
             AppearanceSheet(visible = showAppearance, onDismiss = { showAppearance = false })
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding())
@@ -203,7 +205,18 @@ private fun HomeScreen(store: Store, state: AppState, standing: Standing.SignedI
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text("Trizano", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = if (totalCount > 0) {
+                            Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { nav.push(Route.Usage(UsageTab.SERVERS)) }
+                                .padding(end = 4.dp)
+                        } else {
+                            Modifier
+                        },
+                    ) {
                         StreamDot(state.stream)
                         Text(
                             if (totalCount > 0) "$onlineCount/$totalCount 台机器在线" else when (state.stream) {
@@ -214,6 +227,14 @@ private fun HomeScreen(store: Store, state: AppState, standing: Standing.SignedI
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        if (totalCount > 0) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = "查看服务器总览",
+                                modifier = Modifier.size(13.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                            )
+                        }
                     }
                 }
                 val openAppearance = LocalOpenAppearance.current
@@ -226,7 +247,7 @@ private fun HomeScreen(store: Store, state: AppState, standing: Standing.SignedI
                 )
                 PillChip(
                     label = "用量",
-                    onClick = { nav.push(Route.Usage) },
+                    onClick = { nav.push(Route.Usage()) },
                     containerColor = extra.raised,
                     borderColor = extra.ring,
                 )
@@ -286,6 +307,9 @@ private fun HomeScreen(store: Store, state: AppState, standing: Standing.SignedI
                     onNewSession = { nid, ws -> nav.push(Route.NewSession(nid, ws)) },
                     onOpenWorkspace = { nid, ws, title ->
                         nav.push(Route.WorkspaceTools(nid, ws, title, WorkspaceToolTab.FILES))
+                    },
+                    onOpenServer = { nid ->
+                        nav.push(Route.Usage(UsageTab.SERVERS, initialNodeId = nid))
                     },
                 )
             }
@@ -465,6 +489,7 @@ private fun SessionsPane(
     onOpenSession: (nodeId: String, sessionName: String) -> Unit,
     onNewSession: (nodeId: String?, workspace: String?) -> Unit,
     onOpenWorkspace: ((nodeId: String, workspace: String, title: String) -> Unit)? = null,
+    onOpenServer: ((nodeId: String) -> Unit)? = null,
 ) {
     val extra = LocalExtra.current
     var query by rememberSaveable { mutableStateOf("") }
@@ -656,7 +681,7 @@ private fun SessionsPane(
             } else {
                 // Machine & workspace hierarchy view
                 for ((id, data) in state.nodes) {
-                    item(key = "node:$id") { NodeHeaderCard(data) }
+                    item(key = "node:$id") { NodeHeaderCard(data, onClick = onOpenServer?.let { fn -> { fn(id) } }) }
                     val workspaces = data.workspaces.values.sortedBy { it.createTime.seconds }
                     val roots = data.sessions.values
                         .filter { !it.hasArchiveTime() && "$id/${it.name}" !in tree.nested }
@@ -926,11 +951,20 @@ private fun nodeKindLabel(kind: NodeKind, name: String, transport: String): Stri
 }
 
 @Composable
-private fun NodeHeaderCard(data: NodeData) {
+private fun NodeHeaderCard(data: NodeData, onClick: (() -> Unit)? = null) {
     val node = data.node
     val extra = LocalExtra.current
     Column(
-        Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 8.dp),
+        Modifier
+            .fillMaxWidth()
+            .then(
+                if (onClick != null) {
+                    Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick)
+                } else {
+                    Modifier
+                },
+            )
+            .padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 2.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         Row(
