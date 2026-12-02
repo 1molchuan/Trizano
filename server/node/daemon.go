@@ -136,7 +136,7 @@ func ServeWithOptions(ctx context.Context, layout Layout, opts ServeOptions) err
 
 	h2 := &http2.Server{}
 	handler := n.Handler()
-	h2Opts := &http2.ServeConnOpts{Context: ctx, Handler: handler, BaseConfig: &http.Server{}}
+	h2Opts := &http2.ServeConnOpts{Context: withOwner(ctx), Handler: handler, BaseConfig: &http.Server{}}
 	var connDone chan struct{}
 	if connector != nil {
 		connDone = make(chan struct{})
