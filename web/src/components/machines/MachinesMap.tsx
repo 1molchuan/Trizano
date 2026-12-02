@@ -39,7 +39,7 @@ import {
   type FlatTopoRow,
   type LinkState,
   type TopoNode,
-} from "./machinesMap";
+} from "./machinesLayout";
 import { UsageBar } from "./TelemetryCharts";
 
 const LINKS: Record<LinkState, { title: string; wire: string; width: number; dash?: string; pill: string; dot: string }> = {

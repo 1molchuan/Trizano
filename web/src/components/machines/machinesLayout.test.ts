@@ -14,7 +14,7 @@ import {
   nodeLinkLabel,
   routeLabel,
   wire,
-} from "./machinesMap";
+} from "./machinesLayout";
 
 function makeNode(
   id: string,
