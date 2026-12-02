@@ -2,7 +2,6 @@ package node
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -15,21 +14,18 @@ import (
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
 	"golang.org/x/net/http2"
-	"google.golang.org/protobuf/encoding/protojson"
-	"google.golang.org/protobuf/proto"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1/nodev1connect"
 )
 
 const adminUsage = `usage:
-  molchuan-node admin [--root DIR] [--json] sessions
-  molchuan-node admin [--root DIR] [--json] show <session> [--last N]
-  molchuan-node admin [--root DIR] [--json] prompts
-  molchuan-node admin [--root DIR] [--json] answer <session> <item> [--option ID] [--text T]
-  molchuan-node admin [--root DIR] [--json] send <session> --text T
-  molchuan-node admin [--root DIR] [--json] cancel <session>
-  molchuan-node admin [--root DIR] [--json] stop`
+  molchuan-node admin [--root DIR] sessions
+  molchuan-node admin [--root DIR] show [--last N] <session>
+  molchuan-node admin [--root DIR] prompts
+  molchuan-node admin [--root DIR] answer [--option ID] [--text T] <session> <item>
+  molchuan-node admin [--root DIR] send --text T <session>
+  molchuan-node admin [--root DIR] cancel <session>`
 
 // RunAdminCLI runs the owner emergency CLI against the node daemon's owner
 // unix socket (<root>/run/node.sock). It never auto-starts the daemon.
@@ -37,7 +33,6 @@ func RunAdminCLI(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("admin", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	rootFlag := fs.String("root", "", "state directory (default ~/.1molchuan/node)")
-	jsonOut := fs.Bool("json", false, "output proto JSON")
 	if err := fs.Parse(args); err != nil {
 		return fmt.Errorf("%w\n%s", err, adminUsage)
 	}
@@ -56,25 +51,6 @@ func RunAdminCLI(ctx context.Context, args []string, out io.Writer) error {
 		}
 	}
 
-	if sub == "stop" {
-		if len(subArgs) > 0 {
-			return errors.New("usage: molchuan-node admin [--root DIR] [--json] stop")
-		}
-		conn, err := dial(layout)
-		if err != nil {
-			return fmt.Errorf("节点守护进程未运行（无法连接 %s）: %w", layout.Socket(), err)
-		}
-		conn.Close()
-		if err := Stop(ctx, layout); err != nil {
-			return err
-		}
-		if *jsonOut {
-			return writeProtoJSON(out, &nodev1.ShutdownResponse{})
-		}
-		fmt.Fprintln(out, "节点守护进程已停止")
-		return nil
-	}
-
 	client, closeConn, err := dialOwnerClient(layout)
 	if err != nil {
 		return err
@@ -85,14 +61,11 @@ func RunAdminCLI(ctx context.Context, args []string, out io.Writer) error {
 	switch sub {
 	case "sessions":
 		if len(subArgs) > 0 {
-			return errors.New("usage: molchuan-node admin [--root DIR] [--json] sessions")
+			return errors.New("usage: molchuan-node admin [--root DIR] sessions")
 		}
 		res, err := sessions.ListSessions(ctx, &nodev1.ListSessionsRequest{})
 		if err != nil {
 			return err
-		}
-		if *jsonOut {
-			return writeProtoJSON(out, res)
 		}
 		if len(res.Sessions) == 0 {
 			fmt.Fprintln(out, "没有会话")
@@ -106,26 +79,19 @@ func RunAdminCLI(ctx context.Context, args []string, out io.Writer) error {
 		return tw.Flush()
 
 	case "show":
-		subArgs = reorderAdminFlags(subArgs, map[string]bool{"last": true})
 		sfs := flag.NewFlagSet("admin show", flag.ContinueOnError)
 		sfs.SetOutput(io.Discard)
 		last := sfs.Int("last", 20, "number of trailing items to print")
 		if err := sfs.Parse(subArgs); err != nil || sfs.NArg() != 1 {
-			return errors.New("usage: molchuan-node admin [--root DIR] [--json] show <session> [--last N]")
+			return errors.New("usage: molchuan-node admin [--root DIR] show [--last N] <session>")
 		}
-		name := normalizeAdminSession(sfs.Arg(0))
-		view, err := sessions.GetSessionView(ctx, &nodev1.GetSessionViewRequest{Name: name})
+		view, err := sessions.GetSessionView(ctx, &nodev1.GetSessionViewRequest{Name: normalizeAdminSession(sfs.Arg(0))})
 		if err != nil {
 			return err
 		}
 		items := view.Items
 		if *last > 0 && len(items) > *last {
 			items = items[len(items)-*last:]
-		}
-		if *jsonOut {
-			trimmed := proto.Clone(view).(*nodev1.GetSessionViewResponse)
-			trimmed.Items = items
-			return writeProtoJSON(out, trimmed)
 		}
 		fmt.Fprintf(out, "%s (%s, %s) %s\n", view.Session.Name, view.Session.Agent, adminSessionState(view.Session), view.Session.Title)
 		for _, it := range items {
@@ -137,120 +103,77 @@ func RunAdminCLI(ctx context.Context, args []string, out io.Writer) error {
 
 	case "prompts":
 		if len(subArgs) > 0 {
-			return errors.New("usage: molchuan-node admin [--root DIR] [--json] prompts")
+			return errors.New("usage: molchuan-node admin [--root DIR] prompts")
 		}
 		list, err := sessions.ListSessions(ctx, &nodev1.ListSessionsRequest{})
 		if err != nil {
 			return err
 		}
-		type pendingEntry struct {
-			Session      string          `json:"session"`
-			SessionTitle string          `json:"session_title"`
-			Item         json.RawMessage `json:"item"`
-			protoItem    *nodev1.Item
-		}
-		var pending []pendingEntry
+		var rows []string
 		for _, s := range list.Sessions {
 			view, err := sessions.GetSessionView(ctx, &nodev1.GetSessionViewRequest{Name: s.Name})
 			if err != nil {
 				return err
 			}
 			for _, it := range view.Items {
-				p := it.GetPrompt()
-				if p == nil || p.State != nodev1.PromptState_PROMPT_STATE_PENDING {
-					continue
+				if p := it.GetPrompt(); p.GetState() == nodev1.PromptState_PROMPT_STATE_PENDING {
+					rows = append(rows, fmt.Sprintf("%s\t%s\t%s\t%s", s.Name, it.Id, p.Title, formatPromptOptions(p.Options)))
 				}
-				raw, err := protojson.Marshal(it)
-				if err != nil {
-					return err
-				}
-				pending = append(pending, pendingEntry{
-					Session:      s.Name,
-					SessionTitle: s.Title,
-					Item:         raw,
-					protoItem:    it,
-				})
 			}
 		}
-		if *jsonOut {
-			if pending == nil {
-				pending = []pendingEntry{}
-			}
-			enc := json.NewEncoder(out)
-			enc.SetIndent("", "  ")
-			return enc.Encode(pending)
-		}
-		if len(pending) == 0 {
+		if len(rows) == 0 {
 			fmt.Fprintln(out, "没有等待处理的请求")
 			return nil
 		}
 		tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 		fmt.Fprintln(tw, "会话\t条目 ID\t标题\t选项")
-		for _, e := range pending {
-			p := e.protoItem.GetPrompt()
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", e.Session, e.protoItem.Id, p.Title, formatPromptOptions(p.Options))
+		for _, r := range rows {
+			fmt.Fprintln(tw, r)
 		}
 		return tw.Flush()
 
 	case "answer":
-		subArgs = reorderAdminFlags(subArgs, map[string]bool{"option": true, "text": true})
 		afs := flag.NewFlagSet("admin answer", flag.ContinueOnError)
 		afs.SetOutput(io.Discard)
 		option := afs.String("option", "", "prompt option id (defaults to allow/submit)")
 		text := afs.String("text", "", "optional answer text")
 		if err := afs.Parse(subArgs); err != nil || afs.NArg() != 2 {
-			return errors.New("usage: molchuan-node admin [--root DIR] [--json] answer <session> <item> [--option ID] [--text T]")
+			return errors.New("usage: molchuan-node admin [--root DIR] answer [--option ID] [--text T] <session> <item>")
 		}
-		name := normalizeAdminSession(afs.Arg(0))
-		itemID := afs.Arg(1)
-		res, err := sessions.AnswerPrompt(ctx, &nodev1.AnswerPromptRequest{
+		name, itemID := normalizeAdminSession(afs.Arg(0)), afs.Arg(1)
+		if _, err := sessions.AnswerPrompt(ctx, &nodev1.AnswerPromptRequest{
 			Session: name,
 			Item:    itemID,
 			Option:  *option,
 			Text:    *text,
-		})
-		if err != nil {
+		}); err != nil {
 			return err
-		}
-		if *jsonOut {
-			return writeProtoJSON(out, res)
 		}
 		fmt.Fprintf(out, "已回答 %s %s\n", name, itemID)
 		return nil
 
 	case "send":
-		subArgs = reorderAdminFlags(subArgs, map[string]bool{"text": true})
 		sfs := flag.NewFlagSet("admin send", flag.ContinueOnError)
 		sfs.SetOutput(io.Discard)
 		text := sfs.String("text", "", "message text")
 		if err := sfs.Parse(subArgs); err != nil || sfs.NArg() != 1 || strings.TrimSpace(*text) == "" {
-			return errors.New("usage: molchuan-node admin [--root DIR] [--json] send <session> --text T")
+			return errors.New("usage: molchuan-node admin [--root DIR] send --text T <session>")
 		}
 		name := normalizeAdminSession(sfs.Arg(0))
-		res, err := sessions.SendMessage(ctx, &nodev1.SendMessageRequest{
-			Session: name,
-			Text:    *text,
-		})
+		res, err := sessions.SendMessage(ctx, &nodev1.SendMessageRequest{Session: name, Text: *text})
 		if err != nil {
 			return err
-		}
-		if *jsonOut {
-			return writeProtoJSON(out, res)
 		}
 		fmt.Fprintf(out, "已发送到 %s (turn %d)\n", name, res.TurnSeq)
 		return nil
 
 	case "cancel":
 		if len(subArgs) != 1 {
-			return errors.New("usage: molchuan-node admin [--root DIR] [--json] cancel <session>")
+			return errors.New("usage: molchuan-node admin [--root DIR] cancel <session>")
 		}
 		name := normalizeAdminSession(subArgs[0])
-		res, err := sessions.Interrupt(ctx, &nodev1.InterruptRequest{Session: name})
-		if err != nil {
+		if _, err := sessions.Interrupt(ctx, &nodev1.InterruptRequest{Session: name}); err != nil {
 			return err
-		}
-		if *jsonOut {
-			return writeProtoJSON(out, res)
 		}
 		fmt.Fprintf(out, "已取消 %s 的当前轮次\n", name)
 		return nil
@@ -356,35 +279,4 @@ func singleLine(s string, maxRunes int) string {
 		return string(r[:maxRunes]) + "…"
 	}
 	return s
-}
-
-func writeProtoJSON(w io.Writer, msg proto.Message) error {
-	b, err := protojson.MarshalOptions{Multiline: true, Indent: "  "}.Marshal(msg)
-	if err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(w, "%s\n", b)
-	return err
-}
-
-func reorderAdminFlags(args []string, takesValue map[string]bool) []string {
-	var flags, pos []string
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		if a == "--" {
-			pos = append(pos, args[i:]...)
-			break
-		}
-		if strings.HasPrefix(a, "-") && a != "-" {
-			flags = append(flags, a)
-			name := strings.TrimLeft(a, "-")
-			if !strings.Contains(name, "=") && takesValue[name] && i+1 < len(args) {
-				i++
-				flags = append(flags, args[i])
-			}
-			continue
-		}
-		pos = append(pos, a)
-	}
-	return append(flags, pos...)
 }
