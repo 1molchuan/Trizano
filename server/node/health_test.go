@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"math"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -221,6 +222,7 @@ func TestHealthSamplerLifecycle(t *testing.T) {
 		grace:      80 * time.Millisecond,
 		maxHistory: 10,
 		maxAge:     time.Minute,
+		now:        time.Now,
 		sampleFn: func(_ context.Context, wantDetail bool) (*nodev1.NodeHealth, *nodev1.NodeHealthDetail) {
 			n := samples.Add(1)
 			h := &nodev1.NodeHealth{
@@ -263,17 +265,22 @@ func TestHealthSamplerLifecycle(t *testing.T) {
 		t.Fatalf("unexpected second message: %+v", second)
 	}
 
-	// Detail subscriber receives detail payload.
+	// Detail subscriber reuses the recent sample without immediately resampling,
+	// and receives detail on the next tick.
 	ch2, unsub2, err := s.Subscribe(context.Background(), true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dMsg := <-ch2
-	if dMsg.Detail == nil || len(dMsg.Detail.Disks) != 1 {
-		t.Fatalf("expected detail payload, got %+v", dMsg)
+	dInit := <-ch2
+	if len(dInit.History) < 2 {
+		t.Fatalf("expected history replay (>=2), got %d", len(dInit.History))
 	}
-	if len(dMsg.History) < 2 {
-		t.Fatalf("expected history replay (>=2), got %d", len(dMsg.History))
+	dMsg := dInit
+	if dMsg.Detail == nil {
+		dMsg = <-ch2
+	}
+	if dMsg.Detail == nil || len(dMsg.Detail.Disks) != 1 {
+		t.Fatalf("expected detail payload by next tick, got %+v", dMsg)
 	}
 
 	// Unsubscribe all: sampler stays active during grace, then stops.
@@ -309,5 +316,209 @@ func TestHealthSamplerLifecycle(t *testing.T) {
 	wg.Wait()
 	if detailSamples.Load() == 0 {
 		t.Fatal("expected detail samples to have been recorded")
+	}
+}
+
+func TestHealthSamplerIdleSnapshotDoesNotPolluteHistory(t *testing.T) {
+	t.Run("stale before subscribe", func(t *testing.T) {
+		var mu sync.Mutex
+		curTime := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+		now := func() time.Time {
+			mu.Lock()
+			defer mu.Unlock()
+			return curTime
+		}
+		advance := func(d time.Duration) {
+			mu.Lock()
+			curTime = curTime.Add(d)
+			mu.Unlock()
+		}
+
+		var samples atomic.Int32
+		s := newHealthSamplerWithConfig(healthSamplerConfig{
+			interval:   2 * time.Second,
+			grace:      30 * time.Second,
+			maxHistory: 150,
+			maxAge:     5 * time.Minute,
+			now:        now,
+			sampleFn: func(_ context.Context, _ bool) (*nodev1.NodeHealth, *nodev1.NodeHealthDetail) {
+				n := samples.Add(1)
+				return &nodev1.NodeHealth{
+					CpuPercent: float64(n),
+					SampleTime: timestamppb.New(now()),
+				}, nil
+			},
+		})
+		defer s.Close()
+
+		// Simulate sidebar 30s GetHealth polling while no stream is subscribed.
+		for i := range 3 {
+			if i > 0 {
+				advance(30 * time.Second)
+			}
+			if _, err := s.Snapshot(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := samples.Load(); got != 3 {
+			t.Fatalf("expected 3 idle snapshots, got %d", got)
+		}
+
+		// Subscribe 10s later: history must contain only the new subscribe sample,
+		// not the 30s-spaced idle snapshots.
+		advance(10 * time.Second)
+		ch, unsub, err := s.Subscribe(context.Background(), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer unsub()
+		first := <-ch
+		if len(first.History) != 1 {
+			t.Fatalf("expected 1 point in history (no idle snapshots), got %d", len(first.History))
+		}
+		if first.History[0].CpuPercent != 4 || first.Health.CpuPercent != 4 {
+			t.Fatalf("expected sample #4, got health=%v history[0]=%v", first.Health.CpuPercent, first.History[0].CpuPercent)
+		}
+	})
+
+	t.Run("fresh before subscribe", func(t *testing.T) {
+		var mu sync.Mutex
+		curTime := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+		now := func() time.Time {
+			mu.Lock()
+			defer mu.Unlock()
+			return curTime
+		}
+		advance := func(d time.Duration) {
+			mu.Lock()
+			curTime = curTime.Add(d)
+			mu.Unlock()
+		}
+
+		var samples atomic.Int32
+		s := newHealthSamplerWithConfig(healthSamplerConfig{
+			interval:   2 * time.Second,
+			grace:      30 * time.Second,
+			maxHistory: 150,
+			maxAge:     5 * time.Minute,
+			now:        now,
+			sampleFn: func(_ context.Context, _ bool) (*nodev1.NodeHealth, *nodev1.NodeHealthDetail) {
+				n := samples.Add(1)
+				return &nodev1.NodeHealth{
+					CpuPercent: float64(n),
+					SampleTime: timestamppb.New(now()),
+				}, nil
+			},
+		})
+		defer s.Close()
+
+		for i := range 3 {
+			if i > 0 {
+				advance(30 * time.Second)
+			}
+			if _, err := s.Snapshot(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		// Subscribe 500ms (< interval) after the last idle Snapshot: must reuse
+		// latest without resampling, and seed history with only that single point.
+		advance(500 * time.Millisecond)
+		ch, unsub, err := s.Subscribe(context.Background(), true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer unsub()
+		first := <-ch
+		if got := samples.Load(); got != 3 {
+			t.Fatalf("expected no immediate resample (3), got %d", got)
+		}
+		if len(first.History) != 1 || first.History[0].CpuPercent != 3 {
+			t.Fatalf("expected history=[#3], got %+v", first.History)
+		}
+		if first.Detail != nil {
+			t.Fatalf("expected nil detail on reused light sample, got %+v", first.Detail)
+		}
+	})
+}
+
+func TestHealthSamplerDetailSubWaitsForNextTick(t *testing.T) {
+	var samples atomic.Int32
+	var detailSamples atomic.Int32
+
+	s := newHealthSamplerWithConfig(healthSamplerConfig{
+		interval:   60 * time.Millisecond,
+		grace:      time.Second,
+		maxHistory: 20,
+		maxAge:     time.Minute,
+		now:        time.Now,
+		sampleFn: func(_ context.Context, wantDetail bool) (*nodev1.NodeHealth, *nodev1.NodeHealthDetail) {
+			n := samples.Add(1)
+			h := &nodev1.NodeHealth{
+				CpuPercent: float64(n),
+				SampleTime: timestamppb.Now(),
+			}
+			if wantDetail {
+				detailSamples.Add(1)
+				return h, &nodev1.NodeHealthDetail{
+					Disks: []*nodev1.DiskUsage{{Mount: "/", TotalBytes: 100}},
+				}
+			}
+			return h, nil
+		},
+	})
+	defer s.Close()
+
+	// Non-detail subscriber triggers sample #1.
+	ch1, unsub1, err := s.Subscribe(context.Background(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unsub1()
+	<-ch1
+
+	// Immediately attach a detail subscriber within the same interval:
+	// must NOT trigger an immediate resample or add an extra history point.
+	ch2, unsub2, err := s.Subscribe(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unsub2()
+
+	initMsg := <-ch2
+	if got := samples.Load(); got != 1 {
+		t.Fatalf("expected detail sub not to trigger immediate resample (samples=1), got %d", got)
+	}
+	if got := detailSamples.Load(); got != 0 {
+		t.Fatalf("expected 0 detail samples before next tick, got %d", got)
+	}
+	if initMsg.Detail != nil {
+		t.Fatalf("expected nil detail on initial frame, got %+v", initMsg.Detail)
+	}
+	if len(initMsg.History) != 1 {
+		t.Fatalf("expected 1 point in history, got %d", len(initMsg.History))
+	}
+
+	// Next tick includes detail.
+	tickMsg := <-ch2
+	if tickMsg.Detail == nil || len(tickMsg.Detail.Disks) != 1 {
+		t.Fatalf("expected detail on next tick, got %+v", tickMsg)
+	}
+	if detailSamples.Load() == 0 {
+		t.Fatal("expected detail sample on next tick")
+	}
+}
+
+func TestPlatformSampleProcessCountWithoutDetail(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
+		t.Skip("unsupported OS")
+	}
+	c := newPlatformHealth("")
+	h, d := c.sample(context.Background(), false)
+	if d != nil {
+		t.Fatalf("expected nil detail when wantDetail=false, got %+v", d)
+	}
+	if h == nil || h.ProcessCount == 0 {
+		t.Fatalf("expected non-zero ProcessCount even when wantDetail=false, got %+v", h)
 	}
 }

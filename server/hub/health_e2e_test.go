@@ -42,14 +42,11 @@ func TestWatchHealthThroughHub(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first WatchHealth receive: %v", err)
 	}
-	if first.GetHealth() == nil || first.GetHealth().GetMemTotalBytes() == 0 {
+	if first.GetHealth() == nil || first.GetHealth().GetMemTotalBytes() == 0 || first.GetHealth().GetProcessCount() == 0 {
 		t.Fatalf("expected populated health on first frame: %+v", first)
 	}
 	if len(first.GetHistory()) == 0 {
 		t.Fatalf("expected non-empty history on first frame: %+v", first)
-	}
-	if first.GetDetail() == nil || len(first.GetDetail().GetDisks()) == 0 {
-		t.Fatalf("expected detail with disks on detail=true stream: %+v", first)
 	}
 
 	second, err := stream.Receive()
@@ -62,13 +59,16 @@ func TestWatchHealthThroughHub(t *testing.T) {
 	if len(second.GetHistory()) != 0 {
 		t.Fatalf("expected empty history on incremental frame, got %d", len(second.GetHistory()))
 	}
+	if second.GetDetail() == nil || len(second.GetDetail().GetDisks()) == 0 {
+		t.Fatalf("expected detail with disks on detail=true tick: %+v", second)
+	}
 
 	// Unary GetHealth works alongside an active WatchHealth stream.
 	snap, err := system.GetHealth(th.ctx, &nodev1.GetHealthRequest{})
 	if err != nil {
 		t.Fatalf("GetHealth: %v", err)
 	}
-	if snap.GetHealth().GetMemTotalBytes() == 0 {
+	if snap.GetHealth().GetMemTotalBytes() == 0 || snap.GetHealth().GetProcessCount() == 0 {
 		t.Fatalf("unexpected unary GetHealth: %+v", snap)
 	}
 }

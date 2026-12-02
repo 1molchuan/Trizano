@@ -90,21 +90,6 @@ func newHealthSampler(homeDir string) *healthSampler {
 }
 
 func newHealthSamplerWithConfig(cfg healthSamplerConfig) *healthSampler {
-	if cfg.interval <= 0 {
-		cfg.interval = defaultHealthInterval
-	}
-	if cfg.grace < 0 {
-		cfg.grace = defaultHealthGrace
-	}
-	if cfg.maxHistory <= 0 {
-		cfg.maxHistory = defaultHealthMaxHistory
-	}
-	if cfg.maxAge <= 0 {
-		cfg.maxAge = defaultHealthMaxAge
-	}
-	if cfg.now == nil {
-		cfg.now = time.Now
-	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &healthSampler{
 		interval:   cfg.interval,
@@ -186,10 +171,11 @@ func (s *healthSampler) run() {
 	defer close(s.done)
 
 	var (
-		nextID  uint64
-		subs    = make(map[uint64]*healthSub)
-		history []*nodev1.NodeHealth
-		latest  healthSnapshot
+		nextID          uint64
+		subs            = make(map[uint64]*healthSub)
+		history         []*nodev1.NodeHealth
+		latest          healthSnapshot
+		latestInHistory bool
 
 		ticker     *time.Ticker
 		tickC      <-chan time.Time
@@ -255,15 +241,20 @@ func (s *healthSampler) run() {
 		}
 	}
 
-	doSample := func(wantDetail bool) {
+	doSample := func(wantDetail, recordHistory bool) {
 		now := s.now()
 		h, d := s.sampleFn(s.ctx, wantDetail)
 		if h == nil {
 			return
 		}
 		latest = healthSnapshot{health: h, detail: d, at: now}
-		history = append(history, h)
-		pruneHistory(now)
+		if recordHistory {
+			history = append(history, h)
+			pruneHistory(now)
+			latestInHistory = true
+		} else {
+			latestInHistory = false
+		}
 	}
 
 	cloneHistory := func() []*nodev1.NodeHealth {
@@ -299,7 +290,7 @@ func (s *healthSampler) run() {
 		case req := <-s.getCh:
 			now := s.now()
 			if latest.health == nil || now.Sub(latest.at) >= s.interval {
-				doSample(wantAnyDetail())
+				doSample(wantAnyDetail(), false)
 			}
 			if latest.health != nil {
 				req.reply <- proto.Clone(latest.health).(*nodev1.NodeHealth)
@@ -318,11 +309,13 @@ func (s *healthSampler) run() {
 			subs[sub.id] = sub
 
 			now := s.now()
-			needSample := latest.health == nil ||
-				now.Sub(latest.at) >= s.interval ||
-				(req.detail && latest.detail == nil)
-			if needSample {
-				doSample(wantAnyDetail())
+			wasIdle := ticker == nil
+			if latest.health == nil || now.Sub(latest.at) >= s.interval {
+				doSample(wantAnyDetail(), true)
+			} else if wasIdle && !latestInHistory {
+				history = append(history, latest.health)
+				pruneHistory(now)
+				latestInHistory = true
 			}
 			startTicker()
 
@@ -360,7 +353,7 @@ func (s *healthSampler) run() {
 			}
 
 		case <-tickC:
-			doSample(wantAnyDetail())
+			doSample(wantAnyDetail(), true)
 			if latest.health == nil || len(subs) == 0 {
 				continue
 			}
