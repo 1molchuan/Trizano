@@ -73,10 +73,11 @@ type Session struct {
 	idle            *time.Timer
 	driverToSession map[string]string
 	sessionToDriver map[string]string
-	conn            driver.Conn
-	turn            string
-	turnIDBySeq     map[int64]string
-	turnStart       time.Time
+	conn             driver.Conn
+	turn             string
+	turnIDBySeq      map[int64]string
+	autoDeniedByTurn map[string]int
+	turnStart        time.Time
 	lastProgress    time.Time
 	genStart        time.Time
 	genElapsed      time.Duration
@@ -856,6 +857,7 @@ func (s *Session) readTurnResult(ctx context.Context, turnSeq int64) (discussion
 		}
 		turns := ExtractTurns(s.items)
 		if turnID := s.turnIDBySeq[turnSeq]; turnID != "" {
+			out.AutoDenied = s.autoDeniedByTurn[turnID]
 			for i := len(turns) - 1; i >= 0; i-- {
 				if turns[i].TurnID == turnID {
 					out.Text = turns[i].AssistantText
@@ -867,7 +869,9 @@ func (s *Session) readTurnResult(ctx context.Context, turnSeq int64) (discussion
 		// After a restart where turnIDBySeq is empty, match only if turnSeq is the
 		// latest recorded turn_seq on the session.
 		if turnSeq > 0 && turnSeq == s.data.TurnSeq && len(turns) > 0 {
-			out.Text = turns[len(turns)-1].AssistantText
+			last := turns[len(turns)-1]
+			out.Text = last.AssistantText
+			out.AutoDenied = s.autoDeniedByTurn[last.TurnID]
 		}
 		return nil
 	})
@@ -919,6 +923,7 @@ func (s *Session) startConn(ctx context.Context) error {
 		Cwd:      cwd,
 		Resume:   cmp.Or(s.handle, s.forkFrom),
 		Fork:     s.handle == "" && s.forkFrom != "",
+		ReadOnly: s.data.ReadOnly,
 		Settings: effective(agent, settings(s.data)),
 		Env:      s.mgr.sessionEnv(s.data.Name, int(s.data.GetParent().GetHopCount())),
 	})
@@ -1093,6 +1098,9 @@ func (s *Session) Update(ctx context.Context, req *nodev1.UpdateSessionRequest) 
 	err = s.look(ctx, func() error {
 		from = s.data.Model
 		next = withChanges(s.data, agent, from, req)
+		if s.data.ReadOnly && req.Mode != nil && isWriteOrAutoMode(agent, next.Mode) {
+			return connect.NewError(connect.CodeFailedPrecondition, "只读会话不允许切换到可写或自动放行模式")
+		}
 		if err := validate(agent, settings(s.data), settings(next)); err != nil {
 			return err
 		}
@@ -1455,6 +1463,7 @@ func (s *Session) cancelPrompts() {
 func (s *Session) upsertFromDriver(it *nodev1.Item) {
 	s.lastProgress = s.mgr.now()
 	slashPaths(it)
+	origID := it.Id
 	if it.ParentToolId != "" {
 		if mappedParent, ok := s.driverToSession[it.ParentToolId]; ok {
 			cp := proto.Clone(it).(*nodev1.Item)
@@ -1465,16 +1474,13 @@ func (s *Session) upsertFromDriver(it *nodev1.Item) {
 	if mapped, ok := s.driverToSession[it.Id]; ok {
 		cp := proto.Clone(it).(*nodev1.Item)
 		cp.Id = mapped
-		s.upsert(cp)
-		return
-	}
-	if i, exists := s.index[it.Id]; exists && s.turn != "" && s.items[i].Turn != s.turn {
+		it = cp
+	} else if i, exists := s.index[it.Id]; exists && s.turn != "" && s.items[i].Turn != s.turn {
 		// Background subagent tasks and their child trace items legitimately keep
 		// updating after the spawning turn has completed, so update them in place.
 		sameSubagentChild := it.ParentToolId != "" && s.items[i].ParentToolId == it.ParentToolId
 		sameTaskTool := it.GetTool().GetKind() == nodev1.ToolKind_TOOL_KIND_TASK && s.items[i].GetTool().GetKind() == nodev1.ToolKind_TOOL_KIND_TASK
 		if !sameSubagentChild && !sameTaskTool {
-			origID := it.Id
 			freshID := origID + "-" + ids.New()[:8]
 			if s.driverToSession == nil {
 				s.driverToSession = make(map[string]string)
@@ -1484,11 +1490,56 @@ func (s *Session) upsertFromDriver(it *nodev1.Item) {
 			s.sessionToDriver[freshID] = origID
 			cp := proto.Clone(it).(*nodev1.Item)
 			cp.Id = freshID
-			s.upsert(cp)
-			return
+			it = cp
+		}
+	}
+	if s.data.ReadOnly && s.conn != nil {
+		if p := it.GetPrompt(); p != nil && p.State == nodev1.PromptState_PROMPT_STATE_PENDING {
+			it = s.handleReadOnlyPromptLocked(it, origID)
 		}
 	}
 	s.upsert(it)
+}
+
+func (s *Session) handleReadOnlyPromptLocked(it *nodev1.Item, driverID string) *nodev1.Item {
+	p := it.GetPrompt()
+	var linkedTool *nodev1.ToolCall
+	if p.ToolItem != "" {
+		toolID := p.ToolItem
+		if mapped, ok := s.driverToSession[toolID]; ok {
+			toolID = mapped
+		}
+		if idx, ok := s.index[toolID]; ok {
+			linkedTool = s.items[idx].GetTool()
+		}
+	}
+	decision := evaluateReadOnlyPrompt(p, linkedTool)
+	if decision.action == readOnlyPassThrough {
+		return it
+	}
+	forDriver := proto.Clone(it).(*nodev1.Item)
+	forDriver.Id = driverID
+	err := s.conn.Answer(forDriver, decision.optionID, decision.reason)
+	answered := proto.Clone(it).(*nodev1.Item)
+	ap := answered.GetPrompt()
+	if err != nil {
+		if errors.Is(err, driver.ErrPromptNotPending) {
+			ap.State = nodev1.PromptState_PROMPT_STATE_CANCELED
+			return answered
+		}
+		slog.Warn("read-only auto-answer failed", "session", s.id, "item", it.Id, "err", err)
+		return it
+	}
+	ap.State = nodev1.PromptState_PROMPT_STATE_ANSWERED
+	ap.AnswerOption = decision.optionID
+	ap.AnswerText = decision.reason
+	if decision.action == readOnlyDeny && s.turn != "" {
+		if s.autoDeniedByTurn == nil {
+			s.autoDeniedByTurn = make(map[string]int)
+		}
+		s.autoDeniedByTurn[s.turn]++
+	}
+	return answered
 }
 
 // upsert puts the item into the timeline, keeping its place and creation

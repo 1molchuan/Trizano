@@ -105,6 +105,12 @@ func (d *fakeDriver) spec(i int) driver.Spec {
 	return d.specs[i]
 }
 
+type recordedAnswer struct {
+	itemID string
+	option string
+	text   string
+}
+
 type fakeConn struct {
 	d      *fakeDriver
 	events chan driver.Event
@@ -114,6 +120,7 @@ type fakeConn struct {
 	// Guarded by d.mu.
 	applied []driver.Settings
 	sent    []driver.Input
+	answers []recordedAnswer
 	closed  bool
 }
 
@@ -163,8 +170,19 @@ func (c *fakeConn) Interrupt() error {
 func (c *fakeConn) Answer(prompt *nodev1.Item, option, text string) error {
 	c.d.mu.Lock()
 	err := c.d.answerErr
+	if err == nil {
+		c.answers = append(c.answers, recordedAnswer{itemID: prompt.Id, option: option, text: text})
+	}
 	c.d.mu.Unlock()
 	return err
+}
+
+func (c *fakeConn) recordedAnswers() []recordedAnswer {
+	c.d.mu.Lock()
+	defer c.d.mu.Unlock()
+	out := make([]recordedAnswer, len(c.answers))
+	copy(out, c.answers)
+	return out
 }
 
 // Apply reports events before it answers, which the session must take

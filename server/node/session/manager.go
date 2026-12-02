@@ -483,6 +483,11 @@ func (m *Manager) sessionEnv(sessionName string, hopCount int) []string {
 	return env
 }
 
+// IssueToken mints a session-scoped orchestration token.
+func (m *Manager) IssueToken(sessionName string, hopCount int) string {
+	return m.tokens.Issue(sessionName, hopCount)
+}
+
 // VerifyToken verifies a session-scoped orchestration token.
 func (m *Manager) VerifyToken(token string) (CallerClaims, bool) {
 	return m.tokens.Verify(token)
@@ -829,6 +834,7 @@ func (m *Manager) createSession(ctx context.Context, req *nodev1.CreateSessionRe
 		WorktreePath:   filepath.ToSlash(wtPath),
 		WorktreeBranch: wtBranch,
 		Handoff:        proto.Clone(req.Handoff).(*nodev1.SessionHandoff),
+		ReadOnly:       req.ReadOnly,
 	}
 	s := newSession(m, data, "", req.PendingContext, nil)
 	s.titleLocked = strings.TrimSpace(req.Title) != ""

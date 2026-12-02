@@ -61,6 +61,7 @@ func (b *localDiscussionBackend) CreateParticipant(ctx context.Context, spec dis
 		Mode:      mode,
 		Plan:      plan,
 		Title:     title,
+		ReadOnly:  !spec.CanEdit,
 		Parent: &nodev1.SessionParent{
 			NodeId:   b.mgr.LocalNodeID(),
 			Session:  spec.RoomSession,

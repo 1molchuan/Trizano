@@ -50,6 +50,7 @@ type TurnResult struct {
 	Text         string
 	SessionError string
 	Context      *nodev1.ContextUsage
+	AutoDenied   int
 }
 
 // Backend abstracts participant session operations so the discussion engine
@@ -922,6 +923,9 @@ func (c *Conn) handleWatchCallback(cb *nodev1.WatchCallback) {
 		res, err := c.backend.ReadTurnResult(c.ctx, p.NodeId, p.Session, sp.armedTurn)
 		if err == nil {
 			c.accumulateUsage(sp, res.Context)
+			if res.AutoDenied > 0 {
+				c.emitNotice(nodev1.NoticeLevel_NOTICE_LEVEL_INFO, fmt.Sprintf("已拦截 %s 的 %d 项写/受限操作，详情见子会话", p.Name, res.AutoDenied))
+			}
 		}
 
 		durMs := c.clock().Sub(sp.startedAt).Milliseconds()

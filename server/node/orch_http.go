@@ -50,7 +50,50 @@ func (h orchHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(resp)
 }
 
+func isOrchMutationMethod(method string) bool {
+	switch method {
+	case orch.MethodDelegateStart,
+		orch.MethodDiscussStart,
+		orch.MethodDiscussPost,
+		orch.MethodDiscussStop,
+		orch.MethodThreadSend,
+		orch.MethodThreadAnswer,
+		orch.MethodThreadCancel,
+		orch.MethodThreadWatch:
+		return true
+	default:
+		return false
+	}
+}
+
+func (h orchHandler) forbidOrchMutation(ctx context.Context, callerSession string) error {
+	callerSess, err := h.n.sessions.Get(callerSession)
+	if err != nil {
+		return err
+	}
+	caller, err := callerSess.Snapshot(ctx)
+	if err != nil {
+		return err
+	}
+	if caller.ReadOnly {
+		return connect.NewError(connect.CodePermissionDenied, "讨论室参与者或只读会话不能委派、监听或控制其他会话，请在当前轮次直接完成分析")
+	}
+	if p := caller.GetParent(); p != nil && p.Session != "" && (p.NodeId == "" || p.NodeId == h.n.sessions.LocalNodeID()) {
+		if parentSess, err := h.n.sessions.Get(p.Session); err == nil {
+			if parentSnap, err := parentSess.Snapshot(ctx); err == nil && parentSnap.Agent == session.DiscussionAgentID {
+				return connect.NewError(connect.CodePermissionDenied, "讨论室参与者或只读会话不能委派、监听或控制其他会话，请在当前轮次直接完成分析")
+			}
+		}
+	}
+	return nil
+}
+
 func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, method string, body interface{ Read([]byte) (int, error) }) (any, error) {
+	if isOrchMutationMethod(method) {
+		if err := h.forbidOrchMutation(ctx, claims.Session); err != nil {
+			return nil, err
+		}
+	}
 	localID := h.n.sessions.LocalNodeID()
 	isRemote := func(target string) bool {
 		return target != "" && target != localID
