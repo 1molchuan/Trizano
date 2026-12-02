@@ -25,9 +25,9 @@ func IsReadOnly(cmd string) bool {
 }
 
 type token struct {
-	text       string
-	envAssign  bool // true if unquoted valid NAME=... assignment
-	envName    string
+	text      string
+	envAssign bool // true if unquoted valid NAME=... assignment
+	envName   string
 }
 
 func lexSegments(s string) ([][]token, bool) {
@@ -285,6 +285,8 @@ func checkSegment(seg []token) bool {
 	}
 
 	switch prog {
+	case "cd":
+		return checkCD(args)
 	case "tail":
 		return !hasDisallowedFlags(args, "fF", []string{"--follow"}, []string{"--follow="})
 	case "tree":
@@ -313,49 +315,49 @@ func checkSegment(seg []token) bool {
 }
 
 var pureReadOnly = map[string]bool{
-	"ls":       true,
-	"cat":      true,
-	"head":     true,
-	"wc":       true,
-	"cut":      true,
-	"nl":       true,
-	"stat":     true,
-	"du":       true,
-	"df":       true,
-	"pwd":      true,
-	"echo":     true,
-	"printf":   true,
-	"which":    true,
-	"jq":       true,
-	"tr":       true,
-	"comm":     true,
-	"diff":     true,
-	"paste":    true,
-	"fold":     true,
-	"column":   true,
-	"rev":      true,
-	"tac":      true,
-	"basename": true,
-	"dirname":  true,
-	"realpath": true,
-	"readlink": true,
-	"strings":  true,
-	"hexdump":  true,
-	"xxd":      true,
-	"od":       true,
-	"md5sum":   true,
+	"ls":        true,
+	"cat":       true,
+	"head":      true,
+	"wc":        true,
+	"cut":       true,
+	"nl":        true,
+	"stat":      true,
+	"du":        true,
+	"df":        true,
+	"pwd":       true,
+	"echo":      true,
+	"printf":    true,
+	"which":     true,
+	"jq":        true,
+	"tr":        true,
+	"comm":      true,
+	"diff":      true,
+	"paste":     true,
+	"fold":      true,
+	"column":    true,
+	"rev":       true,
+	"tac":       true,
+	"basename":  true,
+	"dirname":   true,
+	"realpath":  true,
+	"readlink":  true,
+	"strings":   true,
+	"hexdump":   true,
+	"xxd":       true,
+	"od":        true,
+	"md5sum":    true,
 	"sha256sum": true,
-	"shasum":   true,
-	"uname":    true,
-	"id":       true,
-	"whoami":   true,
-	"true":     true,
-	"false":    true,
-	"test":     true,
-	"[":        true,
-	"grep":     true,
-	"egrep":    true,
-	"fgrep":    true,
+	"shasum":    true,
+	"uname":     true,
+	"id":        true,
+	"whoami":    true,
+	"true":      true,
+	"false":     true,
+	"test":      true,
+	"[":         true,
+	"grep":      true,
+	"egrep":     true,
+	"fgrep":     true,
 }
 
 func hasDisallowedFlags(args []string, shortSet string, longExact, longPrefixes []string) bool {
@@ -385,6 +387,29 @@ func hasDisallowedFlags(args []string, shortSet string, longExact, longPrefixes 
 		}
 	}
 	return false
+}
+
+func checkCD(args []string) bool {
+	positional := 0
+	afterDD := false
+	for _, arg := range args {
+		if afterDD {
+			positional++
+			continue
+		}
+		if arg == "--" {
+			afterDD = true
+			continue
+		}
+		if arg == "-L" || arg == "-P" {
+			continue
+		}
+		if strings.HasPrefix(arg, "-") && arg != "-" {
+			return false
+		}
+		positional++
+	}
+	return positional <= 1
 }
 
 func checkFind(args []string) bool {
