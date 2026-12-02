@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { NodeKind, NodeState } from "@molchuan/proto/hub/v1/node";
 
+import { pendingUpdate } from "~/components/NodeUpdate";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { confirm } from "~/components/ui/confirm";
@@ -110,10 +111,11 @@ function MachineState({ node }: { node: NodeData["node"] }) {
       const parts = [`${i.os}/${i.arch}`, `节点 ${i.version}`, `${i.user}@${i.hostname}`];
       if (node.keyFingerprint) parts.push(node.keyFingerprint);
       else if (node.transport) parts.push(node.transport);
+      const update = pendingUpdate(node);
       return (
         <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
           <span>{parts.join(" · ")}</span>
-          {node.phase && <span className="text-warning-foreground">{node.phase}</span>}
+          {update && <span className="text-warning-foreground">{update}</span>}
         </span>
       );
     }

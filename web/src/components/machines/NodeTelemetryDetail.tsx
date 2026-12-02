@@ -6,6 +6,7 @@ import { AlertCircleIcon, ArrowDownIcon, ArrowUpIcon, CpuIcon, HardDriveIcon, Me
 import { NodeState, type Node } from "@molchuan/proto/hub/v1/node";
 import type { ProcessUsage } from "@molchuan/proto/node/v1/system";
 
+import { pendingUpdate } from "~/components/NodeUpdate";
 import { Spinner } from "~/components/ui/spinner";
 import { formatClock } from "~/lib/format";
 import {
@@ -24,6 +25,7 @@ export function NodeTelemetryDetail({ nodeId, node }: { nodeId: string; node: No
   const online = node.state === NodeState.ONLINE;
   const connecting = node.state === NodeState.CONNECTING;
   const { health, detail, history, error, streaming } = useNodeHealthStream(nodeId, online, true);
+  const update = pendingUpdate(node);
 
   if (!online) {
     return (
@@ -56,6 +58,7 @@ export function NodeTelemetryDetail({ nodeId, node }: { nodeId: string; node: No
           <div className="min-w-0 flex-1">
             <h2 className="font-semibold text-foreground text-sm">{node.title} · 无法订阅实时探针</h2>
             <p className="mt-1 break-words font-mono text-destructive-foreground text-xs">{error}</p>
+            {update && <p className="mt-1.5 text-warning-foreground text-xs">{update}</p>}
           </div>
         </div>
       </section>
@@ -126,6 +129,7 @@ export function NodeTelemetryDetail({ nodeId, node }: { nodeId: string; node: No
             {subtitleParts.length > 0 && (
               <p className="mt-0.5 font-mono text-muted-foreground text-xs">{subtitleParts.join(" · ")}</p>
             )}
+            {update && <p className="mt-1 text-warning-foreground text-xs">{update}</p>}
           </div>
           {info?.osName && <span className="text-muted-foreground text-xs">{info.osName}</span>}
         </div>

@@ -18,6 +18,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { NodeState, type Node } from "@molchuan/proto/hub/v1/node";
 import type { NodeHealth } from "@molchuan/proto/node/v1/system";
 
+import { PendingUpdateBadge } from "~/components/NodeUpdate";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { desktopDeviceTitle, desktopVersion, getDesktopState, isDesktop } from "~/lib/desktop";
@@ -310,6 +311,7 @@ function NarrowMachineRow({
           <span className={cn("size-2 shrink-0 rounded-full", LINKS[row.state].dot)} />
           <span className="min-w-0 flex-1 truncate font-medium text-foreground text-sm">{row.node.title}</span>
           {row.isHub && <span className="rounded-sm bg-accent px-1.5 py-0.5 text-[10px] text-muted-foreground">Hub</span>}
+          <PendingUpdateBadge node={row.node} />
           {row.linkLabel && (
             <span className={cn("rounded-full border bg-background px-2 py-0.5 text-[10px]", LINKS[row.state].pill)}>
               {row.linkLabel}
@@ -421,6 +423,7 @@ function MachineCanvasCard({
           <div className="flex min-w-0 items-center gap-1.5">
             <span className="truncate font-medium text-foreground text-xs">{node.title}</span>
             {hub && <span className="shrink-0 rounded-sm bg-accent px-1 text-[10px] text-muted-foreground leading-4">本机</span>}
+            <PendingUpdateBadge node={node} />
           </div>
           <div className="truncate font-mono text-[10px] text-muted-foreground tabular-nums">{sub}</div>
         </div>

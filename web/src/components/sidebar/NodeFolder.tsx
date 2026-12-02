@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 
 import { NodeState } from "@molchuan/proto/hub/v1/node";
 
+import { PendingUpdateBadge } from "~/components/NodeUpdate";
 import { WorkspaceDialog } from "~/components/WorkspaceDialog";
 import { Hint } from "~/components/ui/hint";
 import { Button } from "~/components/ui/button";
@@ -53,11 +54,16 @@ export function NodeFolder({ nodeId, query, delegation }: { nodeId: string; quer
           {connecting ? (
             <Spinner className="size-3 shrink-0" />
           ) : (
-            <span className={cn("size-1.5 shrink-0 rounded-full", online ? "bg-success" : "bg-muted-foreground/40")} />
+            <span
+              className={cn(
+                "size-1.5 shrink-0 rounded-full",
+                !online ? "bg-muted-foreground/40" : data.node.pendingBuild ? "bg-warning" : "bg-success",
+              )}
+            />
           )}
-          <span className="min-w-0 flex-1 truncate font-medium text-[12px] text-sidebar-muted-foreground">
-            {data.node.title}
-          </span>
+          <span className="min-w-0 truncate font-medium text-[12px] text-sidebar-muted-foreground">{data.node.title}</span>
+          <PendingUpdateBadge node={data.node} />
+          <span className="flex-1" />
           <ChevronDownIcon className={cn("size-3 shrink-0 opacity-50 transition-transform", !open && "-rotate-90")} />
         </button>
         {online && health && health.memTotalBytes > 0n && (
