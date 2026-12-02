@@ -1,0 +1,286 @@
+package session
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect/v2"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+	"github.com/1molchuan/1molchuan-code/server/internal/ids"
+	"github.com/1molchuan/1molchuan-code/server/node/driver"
+	"github.com/1molchuan/1molchuan-code/server/node/session/discussion"
+)
+
+// DiscussionAgentID is the virtual session agent identifier for multi-agent
+// discussion rooms. It is intentionally NOT registered in factories/ListAgents/Probe.
+const DiscussionAgentID = "discussion"
+
+type localDiscussionBackend struct {
+	mgr *Manager
+}
+
+var _ discussion.Backend = (*localDiscussionBackend)(nil)
+
+func (b *localDiscussionBackend) LocalNodeID() string {
+	return b.mgr.LocalNodeID()
+}
+
+func (b *localDiscussionBackend) SessionExists(_ context.Context, _, sessionName string) bool {
+	_, err := b.mgr.Get(sessionName)
+	return err == nil
+}
+
+func (b *localDiscussionBackend) CreateParticipant(ctx context.Context, spec discussion.CreateParticipantSpec) (discussion.ParticipantSession, error) {
+	agent, err := b.mgr.agent(spec.Agent)
+	if err != nil {
+		return discussion.ParticipantSession{}, err
+	}
+	if agent.UnavailableReason != "" {
+		return discussion.ParticipantSession{}, connect.NewError(connect.CodeFailedPrecondition, agent.UnavailableReason)
+	}
+	defModel, _ := b.mgr.DelegationDefault(agent.Id)
+	model := ResolveDelegationModel(agent, spec.Model, defModel)
+	mode, plan := ResolveDiscussionMode(agent, spec.Mode, spec.CanEdit)
+
+	title := spec.ParticipantName
+	if spec.RoleLabel != "" {
+		title = fmt.Sprintf("%s · %s", spec.ParticipantName, spec.RoleLabel)
+	}
+	created, err := b.mgr.Create(ctx, &nodev1.CreateSessionRequest{
+		Workspace: spec.Workspace,
+		Agent:     spec.Agent,
+		Model:     model,
+		Mode:      mode,
+		Plan:      plan,
+		Title:     title,
+		Parent: &nodev1.SessionParent{
+			NodeId:   b.mgr.LocalNodeID(),
+			Session:  spec.RoomSession,
+			HopCount: 0,
+		},
+	})
+	if err != nil {
+		return discussion.ParticipantSession{}, err
+	}
+	return discussion.ParticipantSession{
+		NodeID:  b.mgr.LocalNodeID(),
+		Session: created.Name,
+		Model:   created.Model,
+		Mode:    created.Mode,
+	}, nil
+}
+
+func (b *localDiscussionBackend) Send(ctx context.Context, _, sessionName, text string, attachments []driver.Attachment) (int64, error) {
+	s, err := b.mgr.Get(sessionName)
+	if err != nil {
+		return 0, err
+	}
+	return s.sendTurnWithMode(ctx, text, attachments, nil, nodev1.SendMode_SEND_MODE_UNSPECIFIED)
+}
+
+func (b *localDiscussionBackend) Watch(ctx context.Context, _, sessionName, notifySession string, armedTurn int64, note string) (string, error) {
+	res, err := b.mgr.Watch(ctx, &nodev1.WatchSessionRequest{
+		Session:       sessionName,
+		NotifyNodeId:  b.mgr.LocalNodeID(),
+		NotifySession: notifySession,
+		ArmedTurn:     armedTurn,
+		Note:          note,
+	})
+	if err != nil {
+		return "", err
+	}
+	return res.WatchId, nil
+}
+
+func (b *localDiscussionBackend) Unwatch(_ context.Context, _, sessionName, notifySession, watchID string) error {
+	_, err := b.mgr.Unwatch(&nodev1.UnwatchSessionRequest{
+		WatchId:       watchID,
+		Session:       sessionName,
+		NotifyNodeId:  b.mgr.LocalNodeID(),
+		NotifySession: notifySession,
+	})
+	return err
+}
+
+func (b *localDiscussionBackend) ReadSummary(ctx context.Context, _, sessionName string) (*nodev1.ReadSessionSummaryResponse, error) {
+	return b.mgr.ReadSummary(ctx, &nodev1.ReadSessionSummaryRequest{Session: sessionName})
+}
+
+func (b *localDiscussionBackend) AnswerPrompt(ctx context.Context, _, sessionName, itemID, option, text string, answers []*nodev1.QuestionAnswer) error {
+	s, err := b.mgr.Get(sessionName)
+	if err != nil {
+		return err
+	}
+	return s.Answer(ctx, itemID, option, text, answers)
+}
+
+func (b *localDiscussionBackend) Interrupt(ctx context.Context, _, sessionName string) error {
+	s, err := b.mgr.Get(sessionName)
+	if err != nil {
+		return err
+	}
+	err = s.Interrupt(ctx)
+	if connect.CodeOf(err) == connect.CodeFailedPrecondition {
+		return nil
+	}
+	return err
+}
+
+func (b *localDiscussionBackend) WaitIdle(ctx context.Context, _, sessionName string, timeout time.Duration) error {
+	s, err := b.mgr.Get(sessionName)
+	if err != nil {
+		return err
+	}
+	deadline := time.Now().Add(timeout)
+	for {
+		snap, err := s.watchView(ctx)
+		if err != nil {
+			return err
+		}
+		if snap.State != nodev1.SessionState_SESSION_STATE_RUNNING {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return connect.NewError(connect.CodeDeadlineExceeded, "等待参与者停止超时")
+		}
+		select {
+		case <-time.After(30 * time.Millisecond):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+func (m *Manager) createDiscussion(ctx context.Context, req *nodev1.CreateSessionRequest) (*nodev1.Session, error) {
+	if _, err := m.workspaces.Path(req.Workspace); err != nil {
+		return nil, err
+	}
+	if req.Model != "" || req.Mode != "" || req.Plan || len(req.Options) > 0 {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "讨论室不支持设置单个模型或模式")
+	}
+
+	cfg, preset, err := discussion.NormalizeAndValidateConfig(req.Discussion, m.LocalNodeID(), func(agentID string) (string, error) {
+		a, err := m.agent(agentID)
+		if err != nil {
+			return "", err
+		}
+		if a.UnavailableReason != "" {
+			return "", connect.Errorf(connect.CodeFailedPrecondition, "参与者智能体 %s 不可用：%s", a.Title, a.UnavailableReason)
+		}
+		return a.Title, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	// Validate each participant's optional workspace, model, and mode at the boundary.
+	for _, p := range cfg.Participants {
+		if p.Workspace != "" {
+			if _, err := m.workspaces.Path(p.Workspace); err != nil {
+				return nil, err
+			}
+		}
+		a, err := m.agent(p.Agent)
+		if err != nil {
+			return nil, err
+		}
+		if p.Model != "" || p.Mode != "" {
+			want := driver.Settings{
+				Model: firstNonEmpty(p.Model, a.DefaultModel),
+				Mode:  firstNonEmpty(p.Mode, a.DefaultMode),
+			}
+			if err := validate(a, driver.Settings{}, want); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	resolved, err := m.resolveAttachments(req.Attachments)
+	if err != nil {
+		return nil, err
+	}
+
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		if strings.TrimSpace(req.Text) != "" || len(resolved) > 0 {
+			title = titleFrom(req.Text, resolved)
+		} else {
+			title = preset.Title
+		}
+	}
+
+	now := timestamppb.Now()
+	data := &nodev1.Session{
+		Name:       ids.Name("sessions", ids.New()),
+		Workspace:  req.Workspace,
+		Agent:      DiscussionAgentID,
+		Title:      title,
+		State:      nodev1.SessionState_SESSION_STATE_IDLE,
+		CreateTime: now,
+		UpdateTime: now,
+		Parent:     proto.Clone(req.Parent).(*nodev1.SessionParent),
+		Handoff:    proto.Clone(req.Handoff).(*nodev1.SessionHandoff),
+		Discussion: cfg,
+	}
+	s := newSession(m, data, "", req.PendingContext, nil)
+	s.titleLocked = strings.TrimSpace(req.Title) != ""
+	if err := m.store.PutSession(s.id, data, ""); err != nil {
+		return nil, err
+	}
+	if err := cmp.Or(m.store.PutPendingContext(s.id, req.PendingContext), m.store.PutAttachments(s.id, req.Attachments)); err != nil {
+		_ = m.store.DeleteSession(s.id)
+		return nil, err
+	}
+	m.mu.Lock()
+	m.sessions[s.id] = s
+	m.mu.Unlock()
+	go s.run()
+	m.publish(&nodev1.Event{Kind: &nodev1.Event_Session{Session: &nodev1.SessionChanged{Session: proto.Clone(data).(*nodev1.Session)}}})
+	if req.Text != "" || len(resolved) > 0 {
+		s.sendResolved(ctx, req.Text, resolved)
+	}
+	return s.snapshot(), nil
+}
+
+// archiveDiscussionParticipants archives all bound participant child sessions
+// when a discussion room is deleted instead of hard-deleting their records.
+func (m *Manager) archiveDiscussionParticipants(ctx context.Context, roomName string, cfg *nodev1.DiscussionConfig) {
+	seen := make(map[string]bool)
+	var targets []string
+	for _, p := range cfg.GetParticipants() {
+		if p.Session != "" && !seen[p.Session] {
+			seen[p.Session] = true
+			targets = append(targets, p.Session)
+		}
+	}
+	for _, s := range m.all() {
+		snap := s.snapshot()
+		if snap == nil {
+			continue
+		}
+		if snap.GetParent().GetSession() == roomName && !seen[snap.Name] {
+			seen[snap.Name] = true
+			targets = append(targets, snap.Name)
+		}
+	}
+	archived := true
+	for _, childName := range targets {
+		child, err := m.Get(childName)
+		if err != nil {
+			continue
+		}
+		if snap := child.snapshot(); snap != nil && snap.ArchiveTime != nil {
+			continue
+		}
+		_, _ = child.Update(ctx, &nodev1.UpdateSessionRequest{
+			Name:     childName,
+			Archived: &archived,
+		})
+	}
+}

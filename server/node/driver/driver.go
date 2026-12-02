@@ -224,15 +224,20 @@ type TaskUpdate struct{ Task *nodev1.Task }
 // Commands replaces the conversation's slash commands.
 type Commands struct{ List []*nodev1.SlashCommand }
 
-func (Upsert) event()     {}
-func (Delta) event()      {}
-func (Handle) event()     {}
-func (Catalog) event()    {}
-func (Selection) event()  {}
-func (Context) event()    {}
-func (TurnEnded) event()  {}
-func (TaskUpdate) event() {}
-func (Commands) event()   {}
+// DiscussionConfigUpdate replaces Session.discussion with an updated snapshot
+// (bound participant child sessions and delta cursors).
+type DiscussionConfigUpdate struct{ Config *nodev1.DiscussionConfig }
+
+func (Upsert) event()                 {}
+func (Delta) event()                  {}
+func (Handle) event()                 {}
+func (Catalog) event()                {}
+func (Selection) event()              {}
+func (Context) event()                {}
+func (TurnEnded) event()              {}
+func (TaskUpdate) event()             {}
+func (Commands) event()               {}
+func (DiscussionConfigUpdate) event() {}
 
 // Tasks is a Conn whose agent runs tasks that can be stopped and read. Its
 // methods are called from the session's goroutine like Conn's; each channel
@@ -251,6 +256,12 @@ type TaskOutput struct {
 // interrupting the active turn (e.g. Codex turn/steer, Claude priority="now").
 type Steerer interface {
 	Steer(in Input) error
+}
+
+// WatchReceiver is a Conn that consumes watch callbacks directly while its
+// session is RUNNING instead of waiting for the session to become idle.
+type WatchReceiver interface {
+	DeliverWatch(callbacks []*nodev1.WatchCallback) (busy bool)
 }
 
 // Forker is a Conn that can natively fork the active thread and return the

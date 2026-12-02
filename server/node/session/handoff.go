@@ -81,6 +81,14 @@ func ExtractTurns(items []*nodev1.Item) []TurnRecord {
 				t.AssistantText += "\n\n"
 			}
 			t.AssistantText += b.Text.Text
+		case *nodev1.Item_Discussion:
+			if b.Discussion == nil || strings.TrimSpace(b.Discussion.Text) == "" {
+				continue
+			}
+			if t.AssistantText != "" {
+				t.AssistantText += "\n\n"
+			}
+			t.AssistantText += formatDiscussionEntryForTurn(b.Discussion)
 		case *nodev1.Item_Prompt:
 			if b.Prompt.Kind == nodev1.PromptKind_PROMPT_KIND_PLAN && b.Prompt.Body != "" {
 				t.PlanText = b.Prompt.Body
@@ -92,6 +100,36 @@ func ExtractTurns(items []*nodev1.Item) []TurnRecord {
 		}
 	}
 	return turns
+}
+
+func formatDiscussionEntryForTurn(e *nodev1.DiscussionEntry) string {
+	var header strings.Builder
+	name := e.ParticipantName
+	if name == "" {
+		name = e.ParticipantId
+	}
+	if e.Kind == nodev1.DiscussionEntryKind_DISCUSSION_ENTRY_KIND_SYNTHESIS {
+		fmt.Fprintf(&header, "### [%s · 主席总结]", name)
+	} else {
+		kindLabel := "发言"
+		switch e.Kind {
+		case nodev1.DiscussionEntryKind_DISCUSSION_ENTRY_KIND_BLIND:
+			kindLabel = "独立盲答"
+		case nodev1.DiscussionEntryKind_DISCUSSION_ENTRY_KIND_CROSS_EXAMINE:
+			kindLabel = "交叉质询"
+		case nodev1.DiscussionEntryKind_DISCUSSION_ENTRY_KIND_VOTE:
+			kindLabel = "表态"
+		}
+		fmt.Fprintf(&header, "### [%s · 第%d轮 %s]", name, e.Round, kindLabel)
+		if e.Stance != "" {
+			fmt.Fprintf(&header, "（立场：%s", e.Stance)
+			if e.Confidence != "" {
+				fmt.Fprintf(&header, "，置信度：%s", e.Confidence)
+			}
+			header.WriteString("）")
+		}
+	}
+	return header.String() + "\n" + strings.TrimSpace(e.Text)
 }
 
 func toolActivities(tc *nodev1.ToolCall) []string {

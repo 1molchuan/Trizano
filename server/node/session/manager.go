@@ -245,6 +245,9 @@ func attachmentsOf(data *nodev1.Session, items []*nodev1.Item) []string {
 // backfillSessionUsage idempotently populates usage_records from historical
 // TurnEnd timeline items created prior to usage_records persistence.
 func (m *Manager) backfillSessionUsage(sessionID string, sess *nodev1.Session, items []*nodev1.Item) {
+	if sess.Agent == DiscussionAgentID {
+		return
+	}
 	model := firstNonEmpty(sess.ResolvedModel, sess.Model)
 	for _, it := range items {
 		end := it.GetTurnEnd()
@@ -668,6 +671,9 @@ func keepDefaults(options, known []*nodev1.AgentOption) []*nodev1.AgentOption {
 
 // Interactive returns an agent and the command line of its own interactive CLI.
 func (m *Manager) Interactive(id string) (*nodev1.Agent, []string, error) {
+	if id == DiscussionAgentID {
+		return nil, nil, connect.NewError(connect.CodeFailedPrecondition, "讨论室没有交互式终端")
+	}
 	agent, err := m.agent(id)
 	if err != nil {
 		return nil, nil, err
@@ -738,6 +744,9 @@ func (m *Manager) Get(name string) (*Session, error) {
 }
 
 func (m *Manager) Create(ctx context.Context, req *nodev1.CreateSessionRequest) (*nodev1.Session, error) {
+	if req.Agent == DiscussionAgentID {
+		return m.createDiscussion(ctx, req)
+	}
 	wsPath, err := m.workspaces.Path(req.Workspace)
 	if err != nil {
 		return nil, err
@@ -752,8 +761,10 @@ func (m *Manager) Create(ctx context.Context, req *nodev1.CreateSessionRequest) 
 
 	// Resolve model and mode: delegated sessions apply settings overrides and
 	// default to the target agent's auto posture when explicit values are omitted.
+	// Discussion participant child sessions use ResolveDiscussionMode instead.
 	model := req.Model
 	mode := req.Mode
+	plan := req.Plan
 	if req.Parent != nil {
 		defModel, defMode := m.DelegationDefault(agent.Id)
 		var parentAgent, parentMode string
@@ -765,13 +776,19 @@ func (m *Manager) Create(ctx context.Context, req *nodev1.CreateSessionRequest) 
 			}
 		}
 		model = ResolveDelegationModel(agent, model, defModel)
-		mode = ResolveDelegationMode(agent, mode, defMode, parentAgent, parentMode)
+		if parentAgent == DiscussionAgentID {
+			if mode == "" && !plan {
+				mode, plan = ResolveDiscussionMode(agent, "", false)
+			}
+		} else {
+			mode = ResolveDelegationMode(agent, mode, defMode, parentAgent, parentMode)
+		}
 	}
 
 	want := driver.Settings{
 		Model:   firstNonEmpty(model, agent.DefaultModel),
 		Mode:    firstNonEmpty(mode, agent.DefaultMode),
-		Plan:    req.Plan && agent.SupportsPlan,
+		Plan:    plan && agent.SupportsPlan,
 		Options: req.Options,
 	}
 	if err := validate(agent, driver.Settings{}, want); err != nil {
@@ -1003,6 +1020,9 @@ func (m *Manager) Delete(ctx context.Context, name string, removeWorktree bool) 
 	}
 	s.stop()
 	m.watches.OnSessionDeleted(name)
+	if snap.Agent == DiscussionAgentID {
+		m.archiveDiscussionParticipants(ctx, name, snap.Discussion)
+	}
 	own, err := m.store.OwnAttachments(s.id)
 	if err != nil {
 		return err

@@ -22,6 +22,7 @@ import (
 	"github.com/1molchuan/1molchuan-code/server/internal/ids"
 	"github.com/1molchuan/1molchuan-code/server/internal/pricing"
 	"github.com/1molchuan/1molchuan-code/server/node/driver"
+	"github.com/1molchuan/1molchuan-code/server/node/session/discussion"
 )
 
 var errStopped = connect.NewError(connect.CodeNotFound, "session was deleted")
@@ -452,12 +453,20 @@ func (s *Session) sendResolved(ctx context.Context, text string, resolved []driv
 
 // SendWatchNotice starts a new turn carrying coalesced watch callbacks when
 // the session is idle, or returns busy=true so the watcher retries later.
+// Sessions whose conn implements driver.WatchReceiver (discussion rooms)
+// consume callbacks directly while RUNNING without opening a new user turn.
 func (s *Session) SendWatchNotice(ctx context.Context, callbacks []*nodev1.WatchCallback) (bool, error) {
 	if len(callbacks) == 0 {
 		return false, nil
 	}
 	var busy bool
 	err := s.do(ctx, func() error {
+		if s.data.Agent == DiscussionAgentID {
+			if wr, ok := s.conn.(driver.WatchReceiver); ok {
+				busy = wr.DeliverWatch(callbacks)
+			}
+			return nil
+		}
 		if s.data.State == nodev1.SessionState_SESSION_STATE_RUNNING || s.pendingPrompt() || len(s.data.QueuedMessages) > 0 || s.pendingSteer != nil {
 			busy = true
 			return nil
@@ -571,7 +580,10 @@ func (s *Session) DeleteQueued(ctx context.Context, id string) (*nodev1.Session,
 // 1. Native driver steering (Codex turn/steer, Claude priority="now") when supported.
 // 2. Strict turnID-validated interrupt-and-resend fallback for drivers without native steering.
 func (s *Session) steerLocked(text string, resolved []driver.Attachment) error {
-	promptText := RewriteDelegationMentions(text, s.mgr.KnownAgents())
+	promptText := text
+	if s.data.Agent != DiscussionAgentID {
+		promptText = RewriteDelegationMentions(text, s.mgr.KnownAgents())
+	}
 	if steerer, ok := s.conn.(driver.Steerer); ok {
 		if err := steerer.Steer(driver.Input{Text: promptText, Attachments: resolved}); err == nil {
 			s.lastProgress = s.mgr.now()
@@ -648,7 +660,7 @@ func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []d
 	s.data.ArchiveTime = nil
 
 	promptText := text
-	if len(callbacks) == 0 {
+	if len(callbacks) == 0 && s.data.Agent != DiscussionAgentID && !strings.HasPrefix(promptText, "<discussion_context ") {
 		promptText = RewriteDelegationMentions(promptText, s.mgr.KnownAgents())
 	}
 	// Lazily prepend handoff context on the first non-slash user message;
@@ -733,6 +745,30 @@ func (s *Session) Summary(ctx context.Context, req *nodev1.ReadSessionSummaryReq
 }
 
 func (s *Session) startConn(ctx context.Context) error {
+	if s.data.Agent == DiscussionAgentID {
+		var existing []*nodev1.DiscussionEntry
+		for _, it := range s.items {
+			if e := it.GetDiscussion(); e != nil {
+				existing = append(existing, e)
+			}
+		}
+		conn, err := discussion.NewConn(discussion.Options{
+			RoomSession:     s.data.Name,
+			RoomTitle:       s.data.Title,
+			Workspace:       s.data.Workspace,
+			Config:          s.data.Discussion,
+			ExistingEntries: existing,
+			Backend:         &localDiscussionBackend{mgr: s.mgr},
+			Clock:           s.mgr.now,
+		})
+		if err != nil {
+			return err
+		}
+		s.driverToSession = nil
+		s.sessionToDriver = nil
+		s.conn = conn
+		return nil
+	}
 	cwd := s.data.WorktreePath
 	if cwd == "" {
 		var err error
@@ -881,6 +917,38 @@ const replyTimeout = 15 * time.Second
 // flowing meanwhile. Pinning and archiving are the node's alone and leave
 // the conversation's update time.
 func (s *Session) Update(ctx context.Context, req *nodev1.UpdateSessionRequest) (*nodev1.Session, error) {
+	if s.data.Agent == DiscussionAgentID {
+		if req.Model != nil || req.Mode != nil || req.Plan != nil || len(req.Options) > 0 {
+			return nil, connect.NewError(connect.CodeInvalidArgument, "讨论室不支持修改模型或模式")
+		}
+		var out *nodev1.Session
+		err := s.look(ctx, func() error {
+			if req.Title != nil {
+				s.data.Title = *req.Title
+				s.titleLocked = true
+				s.titleNeedsRefine = false
+				s.titleGenSeq++
+				s.data.TitleGenerating = false
+			}
+			if req.Pinned != nil {
+				s.data.Pinned = *req.Pinned
+			}
+			if req.Archived != nil {
+				s.data.ArchiveTime = nil
+				if *req.Archived {
+					s.data.ArchiveTime = timestamppb.Now()
+				}
+			}
+			if req.Title != nil {
+				s.changed()
+			} else {
+				s.publish()
+			}
+			out = proto.Clone(s.data).(*nodev1.Session)
+			return nil
+		})
+		return out, err
+	}
 	agent, err := s.mgr.agent(s.data.Agent)
 	if err != nil {
 		return nil, err
@@ -1050,6 +1118,9 @@ func (s *Session) apply(ev driver.Event) {
 		s.taskUpdated(ev.Task)
 	case driver.Commands:
 		s.commandsChanged(ev.List)
+	case driver.DiscussionConfigUpdate:
+		s.data.Discussion = proto.Clone(ev.Config).(*nodev1.DiscussionConfig)
+		s.changed()
 	}
 }
 
@@ -1136,7 +1207,7 @@ func (s *Session) turnEnded(err error, usage driver.Usage) {
 	if tps > 0 {
 		ctxUsage.LastTokensPerSec = tps
 	}
-	if usage.InputTokens > 0 || usage.OutputTokens > 0 || cost > 0 {
+	if s.data.Agent != DiscussionAgentID && (usage.InputTokens > 0 || usage.OutputTokens > 0 || cost > 0) {
 		now := time.Now()
 		rec := &nodev1.UsageRecord{
 			Id:                 s.id + "-" + s.turn,
@@ -1208,6 +1279,9 @@ func (s *Session) turnEnded(err error, usage driver.Usage) {
 
 	if s.mgr.watches != nil {
 		s.mgr.watches.OnTurnEnded()
+	}
+	if s.data.Agent == DiscussionAgentID && s.conn != nil {
+		s.closeConn()
 	}
 }
 

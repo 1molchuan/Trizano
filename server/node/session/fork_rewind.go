@@ -39,6 +39,9 @@ func (m *Manager) Fork(ctx context.Context, req *nodev1.ForkSessionRequest) (*no
 		forker        driver.Forker
 	)
 	if err := src.do(ctx, func() error {
+		if src.data.Agent == DiscussionAgentID {
+			return connect.NewError(connect.CodeFailedPrecondition, "讨论室不支持分叉")
+		}
 		if src.data.State == nodev1.SessionState_SESSION_STATE_RUNNING {
 			return connect.NewError(connect.CodeFailedPrecondition, "会话正在运行中，请等待本轮结束后再分叉")
 		}
@@ -190,6 +193,9 @@ func (s *Session) Rewind(ctx context.Context, toTurn int32) (*nodev1.Session, in
 		droppedTurns int32
 	)
 	err := s.do(ctx, func() error {
+		if s.data.Agent == DiscussionAgentID {
+			return connect.NewError(connect.CodeFailedPrecondition, "讨论室不支持回滚")
+		}
 		if s.data.State == nodev1.SessionState_SESSION_STATE_RUNNING {
 			return connect.NewError(connect.CodeFailedPrecondition, "会话正在运行中，请先停止后再回滚")
 		}
