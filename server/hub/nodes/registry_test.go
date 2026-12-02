@@ -71,41 +71,6 @@ func TestProxyStripsAuthAndHardensResponses(t *testing.T) {
 	}
 }
 
-func TestProxyForbidsHubOnlyNodeProcedures(t *testing.T) {
-	r := NewRegistry(nil, nil)
-	n := &Node{id: "local", title: "Local"}
-	n.proxy = newProxy(n)
-	n.proxy.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		return &http.Response{
-			StatusCode: http.StatusOK,
-			Header:     make(http.Header),
-			Body:       io.NopCloser(strings.NewReader("ok")),
-			Request:    req,
-		}, nil
-	})
-	r.nodes["local"] = n
-
-	for _, path := range []string{
-		"/nodes/local/internal/orch/nodes.list",
-		"/nodes/local/molchuan.node.v1.SystemService/Shutdown",
-		"/nodes/local/molchuan.node.v1.SystemService/OpenControlBridge",
-	} {
-		req := httptest.NewRequest(http.MethodPost, "http://hub"+path, nil)
-		rec := httptest.NewRecorder()
-		r.ServeHTTP(rec, req)
-		if rec.Code != http.StatusForbidden {
-			t.Errorf("POST %s: status = %d, want 403 (body=%q)", path, rec.Code, rec.Body.String())
-		}
-	}
-
-	req := httptest.NewRequest(http.MethodPost, "http://hub/nodes/local/molchuan.node.v1.SystemService/GetInfo", nil)
-	rec := httptest.NewRecorder()
-	r.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Errorf("POST GetInfo: status = %d, want 200", rec.Code)
-	}
-}
-
 func TestShouldReplace(t *testing.T) {
 	tests := []struct {
 		name    string

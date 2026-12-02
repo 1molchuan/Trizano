@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -33,11 +34,16 @@ import (
 type testHub struct {
 	url     string
 	dataDir string
+	// cfg is what the hub runs with; runHub(t, cfg) starts it again.
+	cfg hub.Config
 	// token signs in the device startHub paired.
 	token  string
 	admin  hubv1connect.DeviceServiceClient
 	events <-chan *hubv1.Event
 	ctx    context.Context
+	// stop closes the hub before the test ends, as if it crashed: the node
+	// daemon is a process of its own and keeps running.
+	stop func()
 }
 
 // client calls the hub API under path as the paired device.
@@ -63,7 +69,13 @@ func startHub(t *testing.T, bin string, cfg hub.Config) *testHub {
 	t.Cleanup(func() { stopDaemon(t, local) })
 	cfg.DataDir = t.TempDir()
 	cfg.Local = nodes.LocalDialer{Bin: filepath.Join(bin, "molchuan-node"+exe), Root: local.Root}
+	return runHub(t, cfg)
+}
 
+// runHub runs a hub of cfg until the test ends or th.stop is called, and
+// pairs a device with it.
+func runHub(t *testing.T, cfg hub.Config) *testHub {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	h, err := hub.New(ctx, cfg)
 	if err != nil {
@@ -76,18 +88,22 @@ func startHub(t *testing.T, bin string, cfg hub.Config) *testHub {
 	}
 	adminSrv := &http.Server{Handler: h.AdminHandler()}
 	go adminSrv.Serve(adminLn)
-	// Cleanups run last-in first-out: cancel ends the event stream before the
-	// servers close, and the hub closes last.
-	t.Cleanup(func() { h.Close() })
-	t.Cleanup(srv.Close)
-	t.Cleanup(func() { adminSrv.Close() })
-	t.Cleanup(cancel)
 	th := &testHub{
 		url:     srv.URL,
 		dataDir: cfg.DataDir,
+		cfg:     cfg,
 		admin:   adminClient(hub.AdminSocket(cfg.DataDir)),
 		ctx:     ctx,
+		// cancel ends the event stream before the servers close, and the
+		// hub closes last.
+		stop: sync.OnceFunc(func() {
+			cancel()
+			adminSrv.Close()
+			srv.Close()
+			h.Close()
+		}),
 	}
+	t.Cleanup(th.stop)
 	_, signIn := pairDevice(t, th, "test runner")
 	th.token = signIn.Token
 	th.events = watch(t, ctx, hubv1connect.NewEventServiceClient(th.client("")))
@@ -444,37 +460,8 @@ func TestProxyBlocksHubOnlyNodeRPCs(t *testing.T) {
 }
 
 func TestHubNoLocalNode(t *testing.T) {
-	cfg := hub.Config{
-		DataDir:     t.TempDir(),
-		NoLocalNode: true,
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
-	h, err := hub.New(ctx, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer h.Close()
-	srv := httptest.NewServer(h.Handler())
-	defer srv.Close()
-	adminLn, err := h.ListenAdmin()
-	if err != nil {
-		t.Fatal(err)
-	}
-	adminSrv := &http.Server{Handler: h.AdminHandler()}
-	go adminSrv.Serve(adminLn)
-	defer adminSrv.Close()
-
-	th := &testHub{
-		url:     srv.URL,
-		dataDir: cfg.DataDir,
-		admin:   adminClient(hub.AdminSocket(cfg.DataDir)),
-		ctx:     ctx,
-	}
-	_, signIn := pairDevice(t, th, "vps client")
-	th.token = signIn.Token
-
-	res, err := hubv1connect.NewNodeServiceClient(th.client("")).ListNodes(ctx, &hubv1.ListNodesRequest{})
+	th := runHub(t, hub.Config{DataDir: t.TempDir(), NoLocalNode: true})
+	res, err := hubv1connect.NewNodeServiceClient(th.client("")).ListNodes(th.ctx, &hubv1.ListNodesRequest{})
 	if err != nil {
 		t.Fatalf("ListNodes: %v", err)
 	}
@@ -482,7 +469,7 @@ func TestHubNoLocalNode(t *testing.T) {
 		t.Fatalf("ListNodes with NoLocalNode = %v, want empty", res.Nodes)
 	}
 
-	devs, err := hubv1connect.NewDeviceServiceClient(th.client("")).ListDevices(ctx, &hubv1.ListDevicesRequest{})
+	devs, err := hubv1connect.NewDeviceServiceClient(th.client("")).ListDevices(th.ctx, &hubv1.ListDevicesRequest{})
 	if err != nil || len(devs.Devices) != 1 {
 		t.Fatalf("ListDevices: %v (err=%v), want 1 device", devs, err)
 	}
