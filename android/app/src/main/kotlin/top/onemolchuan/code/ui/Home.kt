@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
@@ -48,6 +49,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -78,6 +80,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1175,10 +1178,13 @@ private fun PairingCard(standing: Standing.SignedIn, p: Pairing) {
 @Composable
 private fun NodeEnrollmentCard(standing: Standing.SignedIn, e: NodeEnrollment) {
     val attempt = rememberAttempt()
+    var code by rememberSaveable(e.enrollment) { mutableStateOf("") }
+    val canApprove = e.proven && code.length == 6
     fun decide(approve: Boolean) = attempt(if (approve) "无法批准节点" else "无法拒绝节点") {
         standing.hub.nodes.decideNodeEnrollment(decideNodeEnrollmentRequest {
             enrollment = e.enrollment
             this.approve = approve
+            if (approve) this.code = code
         }).getOrThrow()
     }
     val meta = if (e.hasMetadata()) e.metadata else null
@@ -1196,7 +1202,7 @@ private fun NodeEnrollmentCard(standing: Standing.SignedIn, e: NodeEnrollment) {
     }.joinToString(" · ")
 
     SurfaceGroup(color = MaterialTheme.colorScheme.secondaryContainer) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     "节点",
@@ -1218,12 +1224,24 @@ private fun NodeEnrollmentCard(standing: Standing.SignedIn, e: NodeEnrollment) {
                 if (e.keyFingerprint.isNotBlank()) add(e.keyFingerprint)
             }.joinToString(" · ")
             Muted(sourceLine)
-            Text(e.code, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 22.sp, letterSpacing = 4.sp)
+            OutlinedTextField(
+                value = code,
+                onValueChange = { raw -> code = raw.filter(Char::isDigit).take(6) },
+                enabled = e.proven,
+                singleLine = true,
+                label = { Text("输入节点终端 6 位验证码") },
+                textStyle = MaterialTheme.typography.titleMedium.copy(
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 4.sp,
+                ),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth(),
+            )
             Muted("批准后，该节点可经跨节点委派编排其他节点。")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 OutlinedButton(onClick = { decide(false) }, shape = CircleShape) { Text("拒绝") }
                 Spacer(Modifier.width(8.dp))
-                Button(onClick = { decide(true) }, enabled = e.proven, shape = CircleShape) { Text(if (e.proven) "允许接入" else "等待节点验证…") }
+                Button(onClick = { decide(true) }, enabled = canApprove, shape = CircleShape) { Text(if (e.proven) "允许接入" else "等待节点验证…") }
             }
         }
     }
@@ -1252,7 +1270,7 @@ private fun AddNodeGuideCard(hubUrl: String) {
                     Text("复制命令", style = MaterialTheme.typography.labelMedium)
                 }
             }
-            Muted("在目标机器上运行以下命令，核对终端 6 位码后在此处批准：")
+            Muted("在目标机器上运行以下命令，将终端显示的 6 位验证码输入上方审批卡片批准：")
             Text(
                 cmd,
                 fontFamily = FontFamily.Monospace,
