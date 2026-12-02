@@ -122,12 +122,35 @@ func loadOrCreateKey(path string) (*ecdsa.PrivateKey, error) {
 func (a *Auth) Hello(nonce []byte) (*hubv1.HelloResponse, error) {
 	ts := time.Now().UnixMilli()
 	msg := fmt.Sprintf("molchuan-hello-v1\n%s\n%d", b64(nonce), ts)
-	digest := sha256.Sum256([]byte(msg))
-	sig, err := ecdsa.SignASN1(rand.Reader, a.key, digest[:])
+	sig, err := a.Sign(msg)
 	if err != nil {
 		return nil, err
 	}
 	return &hubv1.HelloResponse{InstanceId: a.instance, PublicKey: a.spki, Timestamp: ts, Signature: sig}, nil
+}
+
+// PublicKeySPKI returns the hub's P-256 identity public key in SPKI DER form.
+func (a *Auth) PublicKeySPKI() []byte { return a.spki }
+
+// Sign signs sha256(msg) with the hub's P-256 identity key.
+func (a *Auth) Sign(msg string) ([]byte, error) {
+	digest := sha256.Sum256([]byte(msg))
+	return ecdsa.SignASN1(rand.Reader, a.key, digest[:])
+}
+
+// ClientAddr returns the caller's address recorded by Auth.Wrap.
+func ClientAddr(ctx context.Context) string { return infoOf(ctx).remoteAddr }
+
+// ParseP256PublicKey parses a SubjectPublicKeyInfo DER P-256 public key.
+func ParseP256PublicKey(spki []byte) (*ecdsa.PublicKey, error) { return parseDeviceKey(spki) }
+
+// VerifySignature checks an ASN.1 ECDSA signature over sha256(msg).
+func VerifySignature(pub *ecdsa.PublicKey, msg string, sig []byte) bool { return verify(pub, msg, sig) }
+
+// KeyFingerprint returns a compact SHA-256 fingerprint for a SPKI DER public key.
+func KeyFingerprint(spki []byte) string {
+	sum := sha256.Sum256(spki)
+	return "sha256:" + hex.EncodeToString(sum[:])[:16]
 }
 
 // issue creates a token for the device.

@@ -23,9 +23,9 @@ import (
 
 const usage = `usage:
   molchuan [flags]            run the hub
-  molchuan pairings           list devices waiting for approval
-  molchuan approve CODE       let the device showing CODE in
-  molchuan deny CODE          turn the device showing CODE away
+  molchuan pairings           list devices and nodes waiting for approval
+  molchuan approve CODE       let the device or node showing CODE in
+  molchuan deny CODE          turn the device or node showing CODE away
   molchuan devices            list the devices that may sign in
   molchuan revoke DEVICE      sign DEVICE out everywhere and remove it
 

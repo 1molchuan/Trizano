@@ -37,7 +37,9 @@ func admin(defaultData, cmd string, args []string) error {
 			return new(net.Dialer).DialContext(ctx, "unix", socket)
 		},
 	}}
-	devices := hubv1connect.NewDeviceServiceClient(connect.NewClient(connecthttp.NewTransport(httpClient, "http://hub")))
+	client := connect.NewClient(connecthttp.NewTransport(httpClient, "http://hub"))
+	devices := hubv1connect.NewDeviceServiceClient(client)
+	nodesClient := hubv1connect.NewNodeServiceClient(client)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
@@ -49,17 +51,52 @@ func admin(defaultData, cmd string, args []string) error {
 		if err != nil {
 			return err
 		}
-		if len(res.Pairings) == 0 {
-			fmt.Println("没有等待批准的设备")
+		enrollRes, err := nodesClient.ListNodeEnrollments(ctx, &hubv1.ListNodeEnrollmentsRequest{})
+		if err != nil {
+			return err
+		}
+		if len(res.Pairings) == 0 && len(enrollRes.Enrollments) == 0 {
+			fmt.Println("没有等待批准的设备或节点")
 			return nil
 		}
-		fmt.Fprintln(out, "CODE\tDEVICE\tKIND\tFROM\tVERIFIED\tEXPIRES")
-		for _, p := range res.Pairings {
-			fmt.Fprintf(out, "%s\t%s\t%s\t%s\t%v\t%s\n", p.Code, p.Title, kind(p.Kind), p.RemoteAddr, p.Proven,
-				time.Until(p.ExpireTime.AsTime()).Round(time.Second))
+		if len(res.Pairings) > 0 {
+			fmt.Fprintln(out, "CODE\tDEVICE\tKIND\tFROM\tVERIFIED\tEXPIRES")
+			for _, p := range res.Pairings {
+				fmt.Fprintf(out, "%s\t%s\t%s\t%s\t%v\t%s\n", p.Code, p.Title, kind(p.Kind), p.RemoteAddr, p.Proven,
+					time.Until(p.ExpireTime.AsTime()).Round(time.Second))
+			}
+		}
+		if len(enrollRes.Enrollments) > 0 {
+			if len(res.Pairings) > 0 {
+				fmt.Fprintln(out)
+			}
+			fmt.Fprintln(out, "CODE\tNODE\tPLATFORM\tFROM\tVERIFIED\tEXPIRES")
+			for _, e := range enrollRes.Enrollments {
+				platform := ""
+				if e.Metadata != nil {
+					platform = fmt.Sprintf("%s/%s (%s@%s)", e.Metadata.Os, e.Metadata.Arch, e.Metadata.User, e.Metadata.Hostname)
+				}
+				fmt.Fprintf(out, "%s\t%s\t%s\t%s\t%v\t%s\n", e.Code, e.Title, platform, e.RemoteAddr, e.Proven,
+					time.Until(e.ExpireTime.AsTime()).Round(time.Second))
+			}
 		}
 	case "approve", "deny":
-		if _, err := devices.DecidePairing(ctx, &hubv1.DecidePairingRequest{Pairing: fs.Arg(0), Approve: cmd == "approve"}); err != nil {
+		approve := cmd == "approve"
+		ref := fs.Arg(0)
+		_, err := devices.DecidePairing(ctx, &hubv1.DecidePairingRequest{Pairing: ref, Approve: approve})
+		if err != nil && connect.CodeOf(err) == connect.CodeNotFound {
+			res, enrollErr := nodesClient.DecideNodeEnrollment(ctx, &hubv1.DecideNodeEnrollmentRequest{Enrollment: ref, Approve: approve})
+			if enrollErr != nil {
+				return enrollErr
+			}
+			if approve && res.Node != nil {
+				fmt.Printf("已批准节点 %s (%s)\n", res.Node.Title, strings.TrimPrefix(res.Node.Name, "nodes/"))
+			} else {
+				fmt.Println(map[string]string{"approve": "已批准", "deny": "已拒绝"}[cmd])
+			}
+			return nil
+		}
+		if err != nil {
 			return err
 		}
 		fmt.Println(map[string]string{"approve": "已批准", "deny": "已拒绝"}[cmd])

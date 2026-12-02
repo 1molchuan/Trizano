@@ -44,6 +44,13 @@ var migrations = []string{
 	// A node in a WSL distribution: of the Windows machine at ssh_host, or
 	// of the hub's own when ssh_host is empty.
 	`ALTER TABLE nodes ADD COLUMN wsl_distro TEXT NOT NULL DEFAULT '';`,
+	// Reverse-enrolled nodes carry their own P-256 public key and connect outbound.
+	`ALTER TABLE nodes ADD COLUMN kind TEXT NOT NULL DEFAULT 'ssh';
+	ALTER TABLE nodes ADD COLUMN public_key BLOB;
+	ALTER TABLE nodes ADD COLUMN key_fingerprint TEXT NOT NULL DEFAULT '';
+	ALTER TABLE nodes ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE nodes ADD COLUMN enrolled_by_key_id TEXT NOT NULL DEFAULT '';
+	CREATE UNIQUE INDEX idx_nodes_public_key ON nodes (public_key) WHERE public_key IS NOT NULL;`,
 }
 
 type Store struct {
@@ -91,28 +98,54 @@ func (s *Store) migrate() error {
 
 func (s *Store) Close() error { return s.db.Close() }
 
-// Node is a node the hub reaches over ssh, in a WSL distribution, or both.
+const (
+	NodeKindSSH     = "ssh"
+	NodeKindReverse = "reverse"
+)
+
+// Node is a persisted machine managed by the hub: reached over ssh/WSL or
+// connected outbound via reverse enrollment.
 type Node struct {
 	ID    string
 	Title string
-	// SSHHost is the ssh destination; empty for the hub's own machine.
+	// Kind is NodeKindSSH or NodeKindReverse.
+	Kind string
+	// SSHHost is the ssh destination; empty for local WSL or reverse nodes.
 	SSHHost string
 	// WSLDistro is the WSL distribution the node runs in; empty for the
 	// machine itself.
 	WSLDistro string
+	// PublicKey is the SubjectPublicKeyInfo DER of a reverse node's P-256 key.
+	PublicKey      []byte
+	KeyFingerprint string
+	LastSeen       time.Time
+	// EnrolledByKey records the join key id for phase-2 unattended enrollment.
+	EnrolledByKey string
+}
+
+const nodeColumns = `id, title, kind, ssh_host, wsl_distro, public_key, key_fingerprint, last_seen, enrolled_by_key_id`
+
+func scanNode(row interface{ Scan(...any) error }) (Node, error) {
+	var n Node
+	var lastSeen int64
+	err := row.Scan(&n.ID, &n.Title, &n.Kind, &n.SSHHost, &n.WSLDistro, &n.PublicKey, &n.KeyFingerprint, &lastSeen, &n.EnrolledByKey)
+	if lastSeen > 0 {
+		n.LastSeen = time.UnixMilli(lastSeen)
+	}
+	return n, err
 }
 
 // Nodes returns the nodes in the order they were added.
 func (s *Store) Nodes() ([]Node, error) {
-	rows, err := s.db.Query(`SELECT id, title, ssh_host, wsl_distro FROM nodes ORDER BY added`)
+	rows, err := s.db.Query(`SELECT ` + nodeColumns + ` FROM nodes ORDER BY added`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []Node
 	for rows.Next() {
-		var n Node
-		if err := rows.Scan(&n.ID, &n.Title, &n.SSHHost, &n.WSLDistro); err != nil {
+		n, err := scanNode(rows)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, n)
@@ -120,8 +153,39 @@ func (s *Store) Nodes() ([]Node, error) {
 	return out, rows.Err()
 }
 
+// Node returns the persisted node with id, or sql.ErrNoRows.
+func (s *Store) Node(id string) (Node, error) {
+	return scanNode(s.db.QueryRow(`SELECT `+nodeColumns+` FROM nodes WHERE id = ?`, id))
+}
+
+// NodeByPublicKey returns the reverse node owning the given SPKI DER public key,
+// or sql.ErrNoRows.
+func (s *Store) NodeByPublicKey(spki []byte) (Node, error) {
+	return scanNode(s.db.QueryRow(`SELECT `+nodeColumns+` FROM nodes WHERE public_key = ?`, spki))
+}
+
 func (s *Store) AddNode(n Node) error {
-	_, err := s.db.Exec(`INSERT INTO nodes (id, title, ssh_host, wsl_distro, added) VALUES (?, ?, ?, ?, unixepoch('subsec') * 1000)`, n.ID, n.Title, n.SSHHost, n.WSLDistro)
+	if n.Kind == "" {
+		n.Kind = NodeKindSSH
+	}
+	var pub any
+	if len(n.PublicKey) > 0 {
+		pub = n.PublicKey
+	}
+	var lastSeen int64
+	if !n.LastSeen.IsZero() {
+		lastSeen = n.LastSeen.UnixMilli()
+	}
+	_, err := s.db.Exec(
+		`INSERT INTO nodes (id, title, kind, ssh_host, wsl_distro, public_key, key_fingerprint, last_seen, enrolled_by_key_id, added) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, unixepoch('subsec') * 1000)`,
+		n.ID, n.Title, n.Kind, n.SSHHost, n.WSLDistro, pub, n.KeyFingerprint, lastSeen, n.EnrolledByKey,
+	)
+	return err
+}
+
+// UpdateNodeLastSeen records the last time a node was observed online.
+func (s *Store) UpdateNodeLastSeen(id string, t time.Time) error {
+	_, err := s.db.Exec(`UPDATE nodes SET last_seen = ? WHERE id = ?`, t.UnixMilli(), id)
 	return err
 }
 

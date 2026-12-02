@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -29,6 +30,7 @@ import (
 	"github.com/1molchuan/1molchuan-code/server/hub/sshx"
 	"github.com/1molchuan/1molchuan-code/server/hub/store"
 	"github.com/1molchuan/1molchuan-code/server/hub/webui"
+	"github.com/1molchuan/1molchuan-code/server/internal/buildid"
 	"github.com/1molchuan/1molchuan-code/server/internal/eventlog"
 	"github.com/1molchuan/1molchuan-code/server/internal/sysproc"
 )
@@ -61,14 +63,16 @@ type Config struct {
 }
 
 type Hub struct {
-	cfg    Config
-	ctx    context.Context
-	lock   *os.File
-	store  *store.Store
-	auth   *auth.Auth
-	ssh    *sshx.Client
-	events *eventlog.Log[*hubv1.Event]
-	nodes  *nodes.Registry
+	cfg               Config
+	ctx               context.Context
+	lock              *os.File
+	store             *store.Store
+	auth              *auth.Auth
+	enrollment        *enrollmentManager
+	ssh               *sshx.Client
+	events            *eventlog.Log[*hubv1.Event]
+	nodes             *nodes.Registry
+	localInstanceHash string
 }
 
 // New opens the hub's state and connects to every node until ctx ends.
@@ -120,17 +124,29 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	}
 	h.nodes = nodes.NewRegistry(h.publish, originHosts)
 	h.nodes.SetBridgeHandler(h.handleBridgeCall)
+	h.enrollment = newEnrollmentManager(h)
 	hostname, err := os.Hostname()
 	if err != nil {
 		return nil, err
 	}
+	localRoot := cfg.Local.Root
+	if localRoot == "" {
+		if home, err := os.UserHomeDir(); err == nil {
+			localRoot = filepath.Join(home, ".1molchuan", "node")
+		}
+	}
+	h.localInstanceHash = computeInstanceHash(hostname, localRoot)
 	h.nodes.Add(ctx, localNodeID, hostname, cfg.Local)
 	saved, err := st.Nodes()
 	if err != nil {
 		return nil, err
 	}
 	for _, n := range saved {
-		h.nodes.Add(ctx, n.ID, n.Title, h.remoteDialer(n))
+		if n.Kind == store.NodeKindReverse {
+			h.addReverseNode(n)
+		} else {
+			h.addSSHNode(n)
+		}
 	}
 	return h, nil
 }
@@ -170,6 +186,33 @@ func (h *Hub) remoteDialer(n store.Node) *nodes.RemoteDialer {
 	return &nodes.RemoteDialer{SSH: h.ssh, Host: n.SSHHost, Distro: n.WSLDistro, RemoteDir: h.cfg.RemoteDir, Dist: h.cfg.Dist}
 }
 
+func (h *Hub) addSSHNode(n store.Node) *hubv1.Node {
+	return h.nodes.AddWithMeta(h.ctx, n.ID, n.Title, h.remoteDialer(n), nodes.NodeMeta{
+		LastSeen: n.LastSeen,
+		OnSeen: func(t time.Time) {
+			if err := h.store.UpdateNodeLastSeen(n.ID, t); err != nil {
+				slog.Warn("record node last_seen", "node", n.ID, "err", err)
+			}
+		},
+	})
+}
+
+func (h *Hub) expectedNodeBuild(goos, goarch string) string {
+	if h.cfg.Dist.Dir != "" {
+		if bin, err := h.cfg.Dist.For(goos, goarch); err == nil {
+			if b, err := buildid.Of(bin); err == nil {
+				return b
+			}
+		}
+	}
+	if goos == runtime.GOOS && goarch == runtime.GOARCH && h.cfg.Local.Bin != "" {
+		if b, err := buildid.Of(h.cfg.Local.Bin); err == nil {
+			return b
+		}
+	}
+	return ""
+}
+
 func (h *Hub) publish(ev *hubv1.Event) {
 	h.events.Append(func(seq uint64) *hubv1.Event {
 		ev.Seq = seq
@@ -177,12 +220,14 @@ func (h *Hub) publish(ev *hubv1.Event) {
 	})
 }
 
-// Handler serves the hub API, every node's API under /nodes/{node}/ and
-// the web UI. Everything but AuthService and the web UI needs a signed-in
-// device.
+// Handler serves the hub API, every node's API under /nodes/{node}/,
+// /nodes-connect for reverse nodes and the web UI. Everything except
+// AuthService, NodeEnrollmentService, /nodes-connect and the web UI needs a
+// signed-in device.
 func (h *Hub) Handler() http.Handler {
 	server := connect.NewServer()
 	hubv1connect.RegisterAuthServiceHandler(server, h.auth.AuthService())
+	hubv1connect.RegisterNodeEnrollmentServiceHandler(server, nodeEnrollmentService{m: h.enrollment})
 	hubv1connect.RegisterDeviceServiceHandler(server, h.auth.DeviceService())
 	hubv1connect.RegisterNodeServiceHandler(server, nodeService{h: h})
 	hubv1connect.RegisterEventServiceHandler(server, eventService{h})
@@ -191,31 +236,32 @@ func (h *Hub) Handler() http.Handler {
 	mux := http.NewServeMux()
 	// Most events are a few bytes, which gzip would only delay.
 	connecthttp.Mount(mux, server, connecthttp.WithCompressMinBytes(1<<10))
+	mux.HandleFunc("GET /nodes-connect", h.enrollment.HandleNodeConnect)
 	mux.Handle("/nodes/", h.nodes)
 	mux.Handle("/", webui.Handler())
 	return h.auth.Wrap(mux, public)
 }
 
 func public(path string) bool {
-	if strings.HasPrefix(path, "/"+hubv1connect.AuthServiceName+"/") {
+	if strings.HasPrefix(path, "/"+hubv1connect.AuthServiceName+"/") ||
+		strings.HasPrefix(path, "/"+hubv1connect.NodeEnrollmentServiceName+"/") ||
+		path == "/nodes-connect" {
 		return true
 	}
 	return !strings.HasPrefix(path, "/molchuan.") && !strings.HasPrefix(path, "/nodes/")
 }
 
-// AdminHandler serves DeviceService to the owner on the admin socket.
+// AdminHandler serves DeviceService and NodeService to the owner on the admin socket.
 func (h *Hub) AdminHandler() http.Handler {
 	server := connect.NewServer()
 	hubv1connect.RegisterDeviceServiceHandler(server, h.auth.DeviceService())
+	hubv1connect.RegisterNodeServiceHandler(server, nodeService{h: h})
 	mux := http.NewServeMux()
 	connecthttp.Mount(mux, server)
 	return mux
 }
 
-type nodeService struct {
-	hubv1connect.UnimplementedNodeServiceHandler
-	h *Hub
-}
+type nodeService struct{ h *Hub }
 
 func (s nodeService) ListNodes(ctx context.Context, _ *hubv1.ListNodesRequest) (*hubv1.ListNodesResponse, error) {
 	return &hubv1.ListNodesResponse{Nodes: s.h.nodes.List()}, nil
@@ -267,13 +313,14 @@ func (s nodeService) AddNode(ctx context.Context, req *hubv1.AddNodeRequest) (*h
 	n := store.Node{
 		ID:        s.h.freeID(req.SshHost, req.WslDistro),
 		Title:     cmp.Or(strings.TrimSpace(req.Title), nodeTitle(req.SshHost, req.WslDistro)),
+		Kind:      store.NodeKindSSH,
 		SSHHost:   req.SshHost,
 		WSLDistro: req.WslDistro,
 	}
 	if err := s.h.store.AddNode(n); err != nil {
 		return nil, err
 	}
-	return &hubv1.AddNodeResponse{Node: s.h.nodes.Add(s.h.ctx, n.ID, n.Title, s.h.remoteDialer(n))}, nil
+	return &hubv1.AddNodeResponse{Node: s.h.addSSHNode(n)}, nil
 }
 
 // nodeTitle names a node for people, e.g. "win-pc · WSL Ubuntu".
@@ -295,10 +342,23 @@ func (s nodeService) RemoveNode(ctx context.Context, req *hubv1.RemoveNodeReques
 	if id == localNodeID {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, "本机节点不能移除")
 	}
+	s.h.enrollment.ClearNodeChallenges(id)
 	if err := s.h.nodes.Remove(id); err != nil {
 		return nil, err
 	}
 	return &hubv1.RemoveNodeResponse{}, s.h.store.DeleteNode(id)
+}
+
+func (s nodeService) ListNodeEnrollments(ctx context.Context, _ *hubv1.ListNodeEnrollmentsRequest) (*hubv1.ListNodeEnrollmentsResponse, error) {
+	return &hubv1.ListNodeEnrollmentsResponse{Enrollments: s.h.enrollment.List()}, nil
+}
+
+func (s nodeService) DecideNodeEnrollment(ctx context.Context, req *hubv1.DecideNodeEnrollmentRequest) (*hubv1.DecideNodeEnrollmentResponse, error) {
+	node, err := s.h.enrollment.Decide(req.Enrollment, req.Approve)
+	if err != nil {
+		return nil, err
+	}
+	return &hubv1.DecideNodeEnrollmentResponse{Node: node}, nil
 }
 
 var slugUnsafe = regexp.MustCompile(`[^a-z0-9]+`)
