@@ -433,22 +433,24 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 
 除由 hub 主动经 SSH/WSL 连接外，NAT 后或未开 sshd 的机器可以主动出站连接 hub（不引入独立中继；要求节点能访问 hub 的 HTTPS 入口、Cloudflare Tunnel、Tailscale Serve 或局域网地址）：
 
-- **传输**：标准 WebSocket（`github.com/coder/websocket`），通过 `websocket.NetConn` 承载既有 h2c 双向流，不引入 yamux。两端均设置 `SetReadLimit(-1)`，且 `NetConn` 的 context 生命周期与连接绑定。保活由 hub 侧 `http2.Transport` 既有的 `ReadIdleTimeout`（10 秒）/ `PingTimeout`（5 秒）加上节点侧每 30 秒一次 `ws.Ping`（10 秒超时）共同保证，可穿透 Cloudflare 约 100 秒的空闲断开。
-- **身份隔离**：新增公开服务 `NodeEnrollmentService`，节点永远拿不到 `store.Device` 的登录 token，也无法调用 `DeviceService`、`NodeService` 或其他 `/nodes/*` 路径；它只能凭自己的 P-256 节点密钥接成单个 `Node` 的后端。审批接口 `ListNodeEnrollments` / `DecideNodeEnrollment` 归属 `NodeService` 并同步挂到 `admin.sock`，因此 Web、安卓和 `molchuan approve <code>` 均可批准节点。
+- **传输与内层双向 TLS**：标准 WebSocket（`github.com/coder/websocket`），通过 `websocket.NetConn` 在 WebSocket 二进制帧内再跑一层**钉住公钥的双向 TLS 1.3**（ALPN `molchuan-node-h2`，两端均用各自的长期 P-256 身份密钥生成临时自签证书，并在 `VerifyPeerCertificate` 中对对端 SPKI DER 做常量时间比对），其上再承载既有 h2c 双向流，不引入 yamux。即使局域网使用 `--allow-insecure-http` 或外层 TLS 经反向代理/隧道终结，通道本身仍受端到端加密和双向身份绑定保护。两端均设置 `SetReadLimit(-1)`，且 `NetConn` 的 context 生命周期与连接绑定。保活由 hub 侧 `http2.Transport` 既有的 `ReadIdleTimeout`（10 秒）/ `PingTimeout`（5 秒）加上节点侧每 30 秒一次 `ws.Ping`（10 秒超时）共同保证，可穿透 Cloudflare 约 100 秒的空闲断开。
+- **身份隔离与代理剥离**：
+  - 新增公开服务 `NodeEnrollmentService`（限制单次请求体 ≤ 8 KiB），节点永远拿不到 `store.Device` 的登录 token，也无法调用 `DeviceService`、`NodeService` 或其他 `/nodes/*` 路径；它只能凭自己的 P-256 节点密钥接成单个 `Node` 的后端。审批接口 `ListNodeEnrollments` / `DecideNodeEnrollment` 归属 `NodeService` 并同步挂到 `admin.sock`，因此 Web、安卓和 `molchuan approve <code>` 均可批准节点。
+  - hub 反向代理 `/nodes/<id>/*` 到任何节点（含本机、SSH、反向节点）前一律剥离 `Authorization` 与 `Cookie` 请求头，响应端一律移除 `Set-Cookie` 并强制设置 `X-Content-Type-Options: nosniff`、`Content-Security-Policy: sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'`、`Cross-Origin-Resource-Policy: same-origin`，防止被攻陷的节点窃取设备 token 或在 hub 同源下注入脚本。
 - **交互式注册（`molchuan-node join <url>`）**：
-  1. 在 `<root>/node_key.pem`（0600）生成或读取 P-256 节点密钥。默认仅允许 `https://`（loopback 地址 `localhost`/`127.0.0.1`/`::1` 例外）；局域网明文 HTTP 必须显式传 `--allow-insecure-http`。
+  1. 在 `<root>/node_key.pem`（0600，原子写并 fsync 文件与父目录）生成或读取 P-256 节点密钥。默认仅允许 `https://`（loopback 地址 `localhost`/`127.0.0.1`/`::1` 例外）；局域网明文 HTTP 必须显式传 `--allow-insecure-http`。若本地已有 `hub.json`，按钉住的 hub 公钥严格校验（不允许静默切换 hub，读取损坏文件直接报错）。
   2. 调用 `StartNodeEnrollment`，响应携带 hub 用自身身份密钥签发的 `molchuan-hello-v1` 证明；节点校验并钉住 hub 公钥，首次连接打印 hub 指纹。
-  3. 节点用自身私钥签名 `molchuan-node-enroll-v1\n{enrollment}\n{b64(challenge)}` 调用 `FinishNodeEnrollment`（若同一公钥已注册为活跃反向节点，则幂等直接返回原 `node_id`）。
-  4. 终端显示 6 位码和机器信息，等待主人在 Web、安卓审批卡片或 `molchuan approve <code>` 中核对批准；节点通过 `AwaitNodeEnrollment` 长轮询拿到 `node_id`，以 0600 权限写入 `<root>/hub.json`（origin、hub 公钥、node_id）。
-  5. 限速与防滥用：复用配对的限速模式，同时最多 5 个待审批节点注册请求，并按单 IP（10 次 / 10 分钟）和全局（20 次 / 10 分钟）做滑动窗口限速。
+  3. 节点用自身私钥签名绑定 hub 公钥的 `molchuan-node-enroll-v2\n{enrollment}\n{b64(challenge)}\n{sha256(hub_spki)}` 调用 `FinishNodeEnrollment`（若同一公钥已注册为活跃反向节点，则幂等直接返回原 `node_id`；重复提交已证明的注册直接幂等返回，不重复广播事件）。
+  4. 终端显示 6 位验证码和机器信息。为防跨页面误点与钓鱼审批，公开 `ListNodeEnrollments` 和 `NodeEnrollmentsChanged` 事件流不携带 6 位码（仅本机 `admin.sock` 保留供 `molchuan pairings` 查看）；主人在 Web/安卓审批卡片中**手动输入节点终端的 6 位码**或在本机运行 `molchuan approve <code>` 批准（连续输错 5 次自动作废）。节点通过 `AwaitNodeEnrollment` 长轮询拿到 `node_id`，以 0600 权限原子写入 `<root>/hub.json`（origin、hub 公钥、node_id）。
+  5. 限速与防滥用：待审批槽位（最多 5 个）和全局注册速率（20 次 / 10 分钟）仅统计已证明的注册，未证明请求单独限制（内存上限 64、单 IP 10 次 / 10 分钟），防止单方刷 `StartNodeEnrollment` 耗尽配额；6 位码在设备配对与节点注册间互斥去重。
 - **连接握手与重连（`molchuan-node serve --connect`）**：
-  1. 节点调用 `StartNodeConnect{node_id, client_nonce}`；hub 为该节点签发一次性 32 字节 challenge（30 秒有效）并用 hub 身份密钥签名 `molchuan-connect-hub-v1\n{connect_id}\n{b64(client_nonce)}\n{b64(challenge)}`。
-  2. 节点先用 `hub.json` 钉住的 hub 公钥验签（不匹配直接拒绝连接，防中间人），再以节点私钥签名 `molchuan-connect-node-v1\n{node_id}\n{connect_id}\n{b64(challenge)}`，携带 `X-Molchuan-Connect-Id` 与 `X-Molchuan-Node-Signature` 请求 `GET /nodes-connect`。
-  3. hub 在 WebSocket `Upgrade` 之前原子消费 challenge 并验签，失败直接返回 `401`/`403`，不升级连接；通过后接入该节点的 `ReverseDialer`。
-  4. 节点侧在 `DISCONNECTED`、`HANDSHAKING`、`CONNECTED` 间切换，断线按 1 秒到 30 秒指数退避加 ±25% 抖动重连，稳定在线 60 秒后重置退避；若收到 `401`、`403` 或 `NOT_FOUND`，进入 `REVOKED` 终态并永久停止重连。
+  1. 节点以只读方式加载 `<root>/node_key.pem`（缺失时明确报错，不自动生成新密钥）并调用 `StartNodeConnect{node_id, client_nonce}`（单节点最多 8 个、全局最多 1024 个未消费 challenge，单 IP 每分钟最多 60 次）；hub 为该节点签发一次性 32 字节 challenge（30 秒有效，并记录当前节点 SPKI）并用 hub 身份密钥签名 `molchuan-connect-hub-v1\n{connect_id}\n{b64(client_nonce)}\n{b64(challenge)}`。
+  2. 节点先用 `hub.json` 钉住的 hub 公钥验签（不匹配直接拒绝连接），再以节点私钥签名绑定 hub 公钥的 `molchuan-connect-node-v2\n{node_id}\n{connect_id}\n{b64(challenge)}\n{sha256(hub_spki)}`，携带 `X-Molchuan-Connect-Id` 与 `X-Molchuan-Node-Signature` 请求 `GET /nodes-connect`。
+  3. hub 在 WebSocket `Upgrade` 之前原子消费 challenge、校验数据库中的节点仍存在且公钥与签发 challenge 时一致，并验签：缺失/畸形头返回 `400`，challenge 未知/过期（如 hub 重启或慢网超时）返回可重试的 `409 Conflict`，数据库错误返回 `500`，仅节点已删除/密钥不匹配/签名无效返回 `403` 并附带 `X-Molchuan-Revoked: 1`。Upgrade 完成后再执行内层双向 TLS 1.3 握手（15 秒超时），通过后接入该节点的 `ReverseDialer`。
+  4. 节点侧在 `DISCONNECTED`、`HANDSHAKING`、`CONNECTED` 间切换，断线按 1 秒到 30 秒指数退避加 ±25% 抖动重连，稳定在线 60 秒后重置退避；**仅**在 `StartNodeConnect` 返回 `NOT_FOUND` 或 `/nodes-connect` 返回 `403` 且携带 `X-Molchuan-Revoked: 1` 时进入 `REVOKED` 终态并永久停止重连（普通 WAF 403、代理 401、409、5xx 均按瞬态错误退避重试）。
 - **hub 侧监督与限制**：
   - `ReverseDialer` 无连接时保持 `OFFLINE`（不显示“连接中”），仅在新连接到达后的握手阶段短暂显示“握手中”；新连接到达时立即关闭旧连接，防止两条 h2c 并发抢占同一个 `controlBridge.active`。
-  - 移除节点时立即关闭当前 WebSocket 并清空未消费的 connect challenge；发现反向节点构建与 hub 不同时，第一期不自动替换，只在节点状态中提示需要更新。
+  - 移除节点时先取消节点监控循环再关闭当前 WebSocket，并清空未消费的 connect challenge；分配新节点 ID 时同时检查内存注册表与数据库避免碰撞。发现反向节点构建与 hub 不同时，第一期不自动替换，只在节点状态中提示需要更新。
   - hub 所在本机仍固定使用 `LocalDialer`，拒绝将本机同一 `--root` 再次 `join` 到本机 hub（避免双连接争抢 `node.sock`）。
 - **安全与委派信任边界**：**批准一个节点，就等于信任它能通过跨节点委派编排其他节点**（跨节点控制桥的 `MaxCrossNodeHops=1` 防成环，不阻止已批准节点向本机或其他节点发起一跳委派）。Web 和安卓审批卡片与本节均明确提示此边界。第二期预留预授权 join key 与一键安装脚本，第三期预留 `supervise` 与空闲自更新。
 
@@ -475,7 +477,7 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 | token | 32 字节随机数，库里只存其 sha256。30 天滑动续期，最多每小时续一次。用 `Authorization: Bearer` 或 `HttpOnly; SameSite=Strict` cookie 携带；登录和配对的响应会设置 cookie，安卓忽略它 |
 | 吊销 | 吊销设备时删除它的全部 token，并取消它所有进行中的请求，事件流和终端 WS 立即断开 |
 | 设备类型 | `passkey`、`device key`。管理身份不是设备，而是能打开管理 socket 的本机用户。反向注册的节点不进入 `devices` 表，也永远拿不到设备 token，只能凭 P-256 节点密钥经 `NodeEnrollmentService` 和 `/nodes-connect` 接成单个 `Node` 的后端（§6.1） |
-| 公开路径 | 只有 `AuthService`、`NodeEnrollmentService`、`GET /nodes-connect` 和 Web 静态资源不需要设备登录；其余 hub API 和 `/nodes/` 下的节点 API 都要。其中 `/nodes-connect` 在 WebSocket Upgrade 前完成单次 challenge 消费与节点 P-256 验签。转发头（`CF-Connecting-IP`、`X-Forwarded-For` 等）只用来显示配对/节点注册请求的来源与限速计数，不参与任何授权判断 |
+| 公开路径 | 只有 `AuthService`、`NodeEnrollmentService`、`GET /nodes-connect` 和 Web 静态资源不需要设备登录；其余 hub API 和 `/nodes/` 下的节点 API 都要（代理到节点前一律剥离 `Authorization` 与 `Cookie`）。其中 `/nodes-connect` 在 WebSocket Upgrade 前完成单次 challenge 消费与节点 P-256 验签，Upgrade 后再做钉住公钥的双向 TLS 1.3。来源 IP 提取仅当 TCP 对端为 loopback（本机反代/隧道）时信任 `X-Forwarded-For` 最右侧合法 IP，直连非 loopback 时一律忽略所有转发头；且来源 IP 仅用于显示与限速，不参与任何授权判断 |
 
 远程访问：hub 仍只监听 `127.0.0.1:47900`，由 Cloudflare Tunnel、Tailscale Serve 或反向代理提供 HTTPS，并在启动 hub 时加上对外地址，例如 `molchuan --origin https://code.example.com`。
 
@@ -486,10 +488,10 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 ├─ proto/                       buf 模块：molchuan/hub/v1、molchuan/node/v1
 ├─ server/                      Go module：github.com/1molchuan/1molchuan-code/server
 │  ├─ cmd/molchuan/             hub 与管理子命令（-tags embedweb 时内嵌 Web）
-│  ├─ cmd/molchuan-node/        节点守护进程（serve / attach）与委派 CLI（nodes / delegate / thread / discuss / mcp）
-│  ├─ hub/                      hub.go · orch.go · usage.go · auth · nodes · sshx · store · webui · testdata（假 CLI）
-│  ├─ node/                     守护进程与各服务 · session（含 discussion 引擎）· driver/{claude,codex,acp,rpc,proc,diff,elicitation} · terminal · files · git · store
-│  ├─ internal/                 orch（委派消息）· eventlog · pricing · buildid · ids · sysproc · version
+│  ├─ cmd/molchuan-node/        节点守护进程（serve / attach / join）与委派 CLI（nodes / delegate / thread / discuss / mcp）
+│  ├─ hub/                      hub.go · enrollment.go · orch.go · usage.go · auth · nodes · sshx · store · webui · testdata（假 CLI）
+│  ├─ node/                     守护进程与各服务 · join / connect · session（含 discussion 引擎）· driver/{claude,codex,acp,rpc,proc,diff,elicitation} · terminal · files · git · store
+│  ├─ internal/                 nodeauth（共享加密/内层 mTLS/原子写）· orch（委派消息）· eventlog · pricing · buildid · ids · sysproc · version
 │  └─ gen/                      buf 生成的 Go 代码
 ├─ web/                         fork 自 t3code v0.0.22 的 apps/web（保留历史），构建到 server/hub/webui/dist
 ├─ packages/proto-ts/           buf 生成的 TS 代码
