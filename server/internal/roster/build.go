@@ -26,15 +26,20 @@ func NewAdd(key *ecdsa.PrivateKey, epoch uint64, m *rosterv1.Member, now time.Ti
 }
 
 // NewRemove signs the statement that takes out the members admitted under
-// tags in epoch. To remove a member, list all of its Member.Tags.
+// tags in epoch. To remove a member, list all of its Member.Tags; see also
+// Roster.Remove.
 func NewRemove(key *ecdsa.PrivateKey, epoch uint64, tags []Tag, now time.Time) (*rosterv1.Signed, error) {
+	return Sign(key, removeStatement(epoch, tags, now))
+}
+
+func removeStatement(epoch uint64, tags []Tag, now time.Time) *rosterv1.Statement {
 	raw := make([][]byte, len(tags))
 	for i := range tags {
 		raw[i] = tags[i][:]
 	}
 	st := statement(epoch, now)
 	st.Kind = &rosterv1.Statement_Remove{Remove: &rosterv1.Remove{Tags: raw}}
-	return Sign(key, st)
+	return st
 }
 
 func statement(epoch uint64, now time.Time) *rosterv1.Statement {
