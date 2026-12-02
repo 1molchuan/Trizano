@@ -195,3 +195,133 @@ func TestHandoffLongSession(t *testing.T) {
 		t.Errorf("handed off %v", handed.Session)
 	}
 }
+
+func TestWatchNeedsInputAnswerCompletedThroughHub(t *testing.T) {
+	th := startHub(t, tools(t), hub.Config{})
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/local"))
+
+	// Parent delegates a child running `run` (triggers Bash approval prompt in fakeclaude)
+	// with --watch and a custom --note.
+	parentName := createSession(t, th, "local", "molchuan-cli: delegate start --agent claude --task-name ApprovalChild --watch --note keep-note --task run")
+	waitFor(t, th.events, "parent initial turn ended", turnEnded(parentName))
+
+	// Parent wakes up with NEEDS_INPUT carrying prompt details and preserving --note.
+	var needsInputItem *nodev1.Item
+	waitFor(t, th.events, "parent received needs_input callback", func(ev *hubv1.Event) bool {
+		items := ev.GetNodeEvent().GetEvent().GetItems()
+		if items.GetSession() != parentName {
+			return false
+		}
+		for _, it := range items.GetUpsert() {
+			if u := it.GetUser(); u != nil && len(u.WatchCallbacks) > 0 && u.WatchCallbacks[0].Outcome == nodev1.WatchOutcome_WATCH_OUTCOME_NEEDS_INPUT {
+				needsInputItem = it
+				return true
+			}
+		}
+		return false
+	})
+	cb1 := needsInputItem.GetUser().WatchCallbacks[0]
+	if cb1.Note != "keep-note" {
+		t.Fatalf("needs_input note = %q, want keep-note", cb1.Note)
+	}
+	if !strings.Contains(cb1.Detail, "不需要重新 watch") || !strings.Contains(cb1.Detail, "allow") {
+		t.Fatalf("needs_input detail missing prompt info: %q", cb1.Detail)
+	}
+	waitFor(t, th.events, "parent idle after needs_input", sessionIdle(parentName))
+
+	// Find child session and its pending prompt item id.
+	childName := cb1.Session
+	sum, err := sessions.ReadSessionSummary(th.ctx, &nodev1.ReadSessionSummaryRequest{Session: childName})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sum.PendingQuestions) != 1 {
+		t.Fatalf("expected 1 pending question on child, got %+v", sum.PendingQuestions)
+	}
+	promptItemID := sum.PendingQuestions[0].ItemId
+	if !strings.Contains(cb1.Detail, promptItemID) {
+		t.Fatalf("needs_input detail %q missing prompt item id %q", cb1.Detail, promptItemID)
+	}
+
+	// Parent answers the prompt WITHOUT re-watching; watch must stay active and deliver COMPLETED.
+	if _, err := sessions.SendMessage(th.ctx, &nodev1.SendMessageRequest{
+		Session: parentName,
+		Text:    "molchuan-cli: thread answer " + childName + " --item " + promptItemID + " --option allow",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, th.events, "parent answer turn ended", turnEnded(parentName))
+
+	var completedCB *nodev1.WatchCallback
+	waitFor(t, th.events, "parent received completed callback without re-watching", func(ev *hubv1.Event) bool {
+		items := ev.GetNodeEvent().GetEvent().GetItems()
+		if items.GetSession() != parentName {
+			return false
+		}
+		for _, it := range items.GetUpsert() {
+			if u := it.GetUser(); u != nil && len(u.WatchCallbacks) > 0 && u.WatchCallbacks[0].Outcome == nodev1.WatchOutcome_WATCH_OUTCOME_COMPLETED {
+				completedCB = u.WatchCallbacks[0]
+				return true
+			}
+		}
+		return false
+	})
+	if completedCB.Note != "keep-note" {
+		t.Fatalf("completed note = %q, want keep-note", completedCB.Note)
+	}
+	waitFor(t, th.events, "parent idle after completed", sessionIdle(parentName))
+
+	// Verify thread unwatch removes an active watch cleanly via CLI.
+	if _, err := sessions.SendMessage(th.ctx, &nodev1.SendMessageRequest{
+		Session: parentName,
+		Text:    "molchuan-cli: delegate start --agent claude --task-name UnwatchChild --watch --task run",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, th.events, "parent delegated second child", turnEnded(parentName))
+	var unwatchChild string
+	list, err := sessions.ListSessions(th.ctx, &nodev1.ListSessionsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range list.Sessions {
+		if s.Title == "UnwatchChild" {
+			unwatchChild = s.Name
+		}
+	}
+	if unwatchChild == "" {
+		t.Fatal("UnwatchChild session not found")
+	}
+	// Wait for UnwatchChild's initial needs_input notice to wake parent and settle
+	// so the unwatch command runs immediately rather than sitting behind it.
+	waitFor(t, th.events, "parent received unwatchChild needs_input", func(ev *hubv1.Event) bool {
+		items := ev.GetNodeEvent().GetEvent().GetItems()
+		if items.GetSession() != parentName {
+			return false
+		}
+		for _, it := range items.GetUpsert() {
+			if u := it.GetUser(); u != nil && len(u.WatchCallbacks) > 0 && u.WatchCallbacks[0].Session == unwatchChild {
+				return true
+			}
+		}
+		return false
+	})
+	waitFor(t, th.events, "parent idle before unwatch", sessionIdle(parentName))
+	if _, err := sessions.SendMessage(th.ctx, &nodev1.SendMessageRequest{
+		Session: parentName,
+		Text:    "molchuan-cli: thread unwatch " + unwatchChild,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, th.events, "parent unwatch turn ended", turnEnded(parentName))
+	watches, err := sessions.ListWatches(th.ctx, &nodev1.ListWatchesRequest{NotifySession: parentName})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range watches.Watches {
+		if w.Session == unwatchChild {
+			t.Fatalf("watch for %s still present after thread unwatch: %+v", unwatchChild, w)
+		}
+	}
+}

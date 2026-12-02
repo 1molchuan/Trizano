@@ -235,23 +235,25 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 			WorktreeBranch: created.Session.WorktreeBranch,
 		}
 		if req.Watch {
+			sendRes, err := sessionsAPI.SendMessage(ctx, &nodev1.SendMessageRequest{
+				Session: created.Session.Name,
+				Text:    req.Task,
+			})
+			if err != nil {
+				return nil, err
+			}
 			wres, werr := sessionsAPI.WatchSession(ctx, &nodev1.WatchSessionRequest{
 				Session:       created.Session.Name,
 				NotifyNodeId:  fromNodeID,
 				NotifySession: req.CallerSession,
 				Note:          req.Note,
+				ArmedTurn:     sendRes.TurnSeq,
 			})
 			if werr != nil {
 				return nil, werr
 			}
 			out.WatchID = wres.WatchId
 			out.WatchState = orch.WatchStateString(wres.State)
-			if _, err := sessionsAPI.SendMessage(ctx, &nodev1.SendMessageRequest{
-				Session: created.Session.Name,
-				Text:    req.Task,
-			}); err != nil {
-				return nil, err
-			}
 		}
 		return json.Marshal(out)
 
@@ -341,7 +343,8 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 				return nil, connect.NewError(connect.CodeDeadlineExceeded, "等待远端会话中断超时")
 			}
 		}
-		if _, err := api.SendMessage(ctx, &nodev1.SendMessageRequest{Session: req.Session, Text: req.Text}); err != nil {
+		sendRes, err := api.SendMessage(ctx, &nodev1.SendMessageRequest{Session: req.Session, Text: req.Text})
+		if err != nil {
 			return nil, err
 		}
 		out := orch.ThreadSendResponse{NodeID: req.TargetNode, Session: req.Session}
@@ -351,6 +354,7 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 				NotifyNodeId:  fromNodeID,
 				NotifySession: req.CallerSession,
 				Note:          req.Note,
+				ArmedTurn:     sendRes.TurnSeq,
 			})
 			if werr != nil {
 				return nil, werr
@@ -423,6 +427,26 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 			PendingQuestions: orch.ConvertPendingQuestions(wres.PendingQuestions),
 		})
 
+	case orch.MethodThreadUnwatch:
+		var req orch.ThreadUnwatchRequest
+		if err := json.Unmarshal(payload, &req); err != nil {
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "无效请求：%v", err)
+		}
+		c, err := h.nodes.Client(req.TargetNode)
+		if err != nil {
+			return nil, err
+		}
+		ures, err := nodev1connect.NewSessionServiceClient(c).UnwatchSession(ctx, &nodev1.UnwatchSessionRequest{
+			WatchId:       req.WatchID,
+			Session:       req.Session,
+			NotifyNodeId:  fromNodeID,
+			NotifySession: req.CallerSession,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(orch.ThreadUnwatchResponse{Removed: ures.Removed})
+
 	case orch.MethodThreadWatches:
 		var req orch.ThreadWatchesRequest
 		_ = json.Unmarshal(payload, &req)
@@ -455,17 +479,7 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 					if w.NotifyNodeId != "" && w.NotifyNodeId != fromNodeID {
 						continue
 					}
-					out.Watches = append(out.Watches, orch.WatchRecord{
-						ID:            w.Id,
-						NodeID:        id,
-						Session:       w.Session,
-						NotifyNodeID:  w.NotifyNodeId,
-						NotifySession: w.NotifySession,
-						Status:        w.Status,
-						Outcome:       orch.WatchOutcomeString(w.Outcome),
-						Note:          w.Note,
-						LastError:     w.LastError,
-					})
+					out.Watches = append(out.Watches, orch.ConvertWatchRecord(id, w))
 				}
 				mu.Unlock()
 			}(nodeID)
@@ -491,6 +505,7 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 				Agent:   cb.Agent,
 				Outcome: nodev1.WatchOutcome(cb.Outcome),
 				Note:    cb.Note,
+				Detail:  cb.Detail,
 			})
 		}
 		res, err := nodev1connect.NewSessionServiceClient(c).DeliverWatchNotice(ctx, &nodev1.DeliverWatchNoticeRequest{

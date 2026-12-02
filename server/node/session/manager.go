@@ -944,32 +944,6 @@ func (m *Manager) Unwatch(req *nodev1.UnwatchSessionRequest) (*nodev1.UnwatchSes
 	return m.watches.Unwatch(req)
 }
 
-// Temporary compatibility wrappers removed when orch_http.go switches to send-then-watch.
-func (m *Manager) WatchBeforeSend(ctx context.Context, req *nodev1.WatchSessionRequest) (*nodev1.WatchSessionResponse, error) {
-	s, err := m.Get(req.Session)
-	if err != nil {
-		return nil, err
-	}
-	view, err := s.watchView(ctx)
-	if err != nil {
-		return nil, err
-	}
-	cp := proto.Clone(req).(*nodev1.WatchSessionRequest)
-	if view.State == nodev1.SessionState_SESSION_STATE_RUNNING {
-		cp.ArmedTurn = view.TurnSeq
-	} else {
-		cp.ArmedTurn = view.TurnSeq + 1
-	}
-	return m.watches.Register(ctx, cp)
-}
-
-func (m *Manager) CancelWatch(watchID string) {
-	if watchID == "" {
-		return
-	}
-	_, _ = m.watches.Unwatch(&nodev1.UnwatchSessionRequest{WatchId: watchID})
-}
-
 func (m *Manager) ListWatches(notifySession string) []*nodev1.SessionWatch {
 	return m.watches.List(notifySession)
 }

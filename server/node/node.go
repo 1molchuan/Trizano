@@ -115,6 +115,7 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 				Agent:   cb.Agent,
 				Outcome: int32(cb.Outcome),
 				Note:    cb.Note,
+				Detail:  cb.Detail,
 			})
 		}
 		var res orch.WatchDeliverResponse

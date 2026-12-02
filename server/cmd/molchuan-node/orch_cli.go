@@ -43,7 +43,7 @@ func runOrchCLI(ctx context.Context, cmd string, args []string) error {
 		task := fs.String("task", "", "task instructions for the child session")
 		wtBranch := fs.String("worktree", "", "optional git worktree branch name")
 		wtBase := fs.String("base", "", "optional git ref for worktree base (default HEAD)")
-		watch := fs.Bool("watch", false, "notify caller session automatically on completion or question")
+		watch := fs.Bool("watch", false, "subscribe until the delegated turn finishes (notifies on needs_input, stall, and completion)")
 		note := fs.String("note", "", "optional note attached to the watch callback")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
@@ -71,7 +71,7 @@ func runOrchCLI(ctx context.Context, cmd string, args []string) error {
 
 	case "thread":
 		if len(args) == 0 {
-			return errors.New("usage: molchuan-node thread list|read|wait|send|answer|cancel|watch|watches ...")
+			return errors.New("usage: molchuan-node thread list|read|wait|send|answer|cancel|watch|unwatch|watches ...")
 		}
 		return runThreadCLI(ctx, args[0], args[1:])
 
@@ -164,7 +164,7 @@ func runThreadCLI(ctx context.Context, sub string, args []string) error {
 		fs := flag.NewFlagSet("thread send", flag.ContinueOnError)
 		text := fs.String("text", "", "message text")
 		interrupt := fs.Bool("interrupt", false, "interrupt active turn before sending")
-		watch := fs.Bool("watch", false, "watch after sending")
+		watch := fs.Bool("watch", false, "subscribe until the sent turn finishes (stays active across needs_input and stall)")
 		note := fs.String("note", "", "optional watch note")
 		if err := fs.Parse(rest); err != nil {
 			return err
@@ -250,6 +250,38 @@ func runThreadCLI(ctx context.Context, sub string, args []string) error {
 			TargetNode: nodeID,
 			Session:    sess,
 			Note:       *note,
+		}, &res); err != nil {
+			return err
+		}
+		return printJSON(res)
+
+	case "unwatch":
+		var ref string
+		rest := args
+		if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+			ref, rest = args[0], args[1:]
+		}
+		fs := flag.NewFlagSet("thread unwatch", flag.ContinueOnError)
+		watchID := fs.String("id", "", "optional watch id to cancel directly")
+		nodeFlag := fs.String("node", "", "target node id when cancelling by --id on a remote node")
+		if err := fs.Parse(rest); err != nil {
+			return err
+		}
+		if ref == "" && *watchID == "" {
+			return errors.New("usage: molchuan-node thread unwatch <ref> | --id <watch-id> [--node <node-id>]")
+		}
+		nodeID, sess := "", ""
+		if ref != "" {
+			nodeID, sess = splitSessionRef(ref)
+		}
+		if *nodeFlag != "" {
+			nodeID = *nodeFlag
+		}
+		var res orch.ThreadUnwatchResponse
+		if err := callOrch(ctx, orch.MethodThreadUnwatch, orch.ThreadUnwatchRequest{
+			TargetNode: nodeID,
+			Session:    sess,
+			WatchID:    *watchID,
 		}, &res); err != nil {
 			return err
 		}

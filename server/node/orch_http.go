@@ -111,9 +111,9 @@ func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, 
 		if title == "" {
 			title = firstLineOf(req.Task)
 		}
-		// When --watch is set, create the session idle first, register the
-		// watch before starting the first turn, then send the task so fast
-		// turns can never race past watch registration.
+		// When --watch is set, create the session idle first, send the task to
+		// obtain its turn_seq (propagating send errors), then arm the watch on
+		// that turn_seq so fast turns still deliver via state reconciliation.
 		initialText := req.Task
 		if req.Watch {
 			initialText = ""
@@ -148,23 +148,26 @@ func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, 
 			WorktreeBranch: created.WorktreeBranch,
 		}
 		if req.Watch {
+			s, err := h.n.sessions.Get(created.Name)
+			if err != nil {
+				return nil, err
+			}
+			turnSeq, err := s.SendWithMode(ctx, req.Task, nil, nodev1.SendMode_SEND_MODE_UNSPECIFIED)
+			if err != nil {
+				return nil, err
+			}
 			wres, werr := h.n.sessions.Watch(ctx, &nodev1.WatchSessionRequest{
 				Session:       created.Name,
 				NotifyNodeId:  localID,
 				NotifySession: claims.Session,
 				Note:          req.Note,
+				ArmedTurn:     turnSeq,
 			})
 			if werr != nil {
 				return nil, werr
 			}
 			out.WatchID = wres.WatchId
 			out.WatchState = orch.WatchStateString(wres.State)
-			if s, serr := h.n.sessions.Get(created.Name); serr == nil {
-				if err := s.Send(ctx, req.Task, nil); err != nil {
-					h.n.sessions.CancelWatch(wres.WatchId)
-					return nil, err
-				}
-			}
 		}
 		return out, nil
 
@@ -246,25 +249,24 @@ func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, 
 				return nil, err
 			}
 		}
+		turnSeq, err := s.SendWithMode(ctx, req.Text, nil, nodev1.SendMode_SEND_MODE_UNSPECIFIED)
+		if err != nil {
+			return nil, err
+		}
 		out := orch.ThreadSendResponse{NodeID: localID, Session: req.Session}
-		var watchID string
 		if req.Watch {
-			wres, werr := h.n.sessions.WatchBeforeSend(ctx, &nodev1.WatchSessionRequest{
+			wres, werr := h.n.sessions.Watch(ctx, &nodev1.WatchSessionRequest{
 				Session:       req.Session,
 				NotifyNodeId:  localID,
 				NotifySession: claims.Session,
 				Note:          req.Note,
+				ArmedTurn:     turnSeq,
 			})
 			if werr != nil {
 				return nil, werr
 			}
-			watchID = wres.WatchId
 			out.WatchID = wres.WatchId
 			out.WatchState = orch.WatchStateString(wres.State)
-		}
-		if err := s.Send(ctx, req.Text, nil); err != nil {
-			h.n.sessions.CancelWatch(watchID)
-			return nil, err
 		}
 		return out, nil
 
@@ -344,6 +346,31 @@ func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, 
 			PendingQuestions: orch.ConvertPendingQuestions(wres.PendingQuestions),
 		}, nil
 
+	case orch.MethodThreadUnwatch:
+		var req orch.ThreadUnwatchRequest
+		if err := json.NewDecoder(body).Decode(&req); err != nil {
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "无效请求：%v", err)
+		}
+		if isRemote(req.TargetNode) {
+			req.CallerNodeID = localID
+			req.CallerSession = claims.Session
+			var res orch.ThreadUnwatchResponse
+			if err := h.n.bridge.Call(ctx, method, req, &res); err != nil {
+				return nil, err
+			}
+			return res, nil
+		}
+		ures, err := h.n.sessions.Unwatch(&nodev1.UnwatchSessionRequest{
+			WatchId:       req.WatchID,
+			Session:       req.Session,
+			NotifyNodeId:  localID,
+			NotifySession: claims.Session,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return orch.ThreadUnwatchResponse{Removed: ures.Removed}, nil
+
 	case orch.MethodThreadWatches:
 		out := orch.ThreadWatchesResponse{}
 		seen := make(map[string]bool)
@@ -364,17 +391,7 @@ func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, 
 				continue
 			}
 			seen[w.Id] = true
-			out.Watches = append(out.Watches, orch.WatchRecord{
-				ID:            w.Id,
-				NodeID:        localID,
-				Session:       w.Session,
-				NotifyNodeID:  w.NotifyNodeId,
-				NotifySession: w.NotifySession,
-				Status:        w.Status,
-				Outcome:       orch.WatchOutcomeString(w.Outcome),
-				Note:          w.Note,
-				LastError:     w.LastError,
-			})
+			out.Watches = append(out.Watches, orch.ConvertWatchRecord(localID, w))
 		}
 		return out, nil
 

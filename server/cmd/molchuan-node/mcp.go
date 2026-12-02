@@ -369,6 +369,29 @@ func dispatchMCPTool(ctx context.Context, name string, rawArgs json.RawMessage, 
 			Note:       args.Note,
 		}, &res)
 
+	case "molchuan_thread_unwatch":
+		var args struct {
+			Ref     string `json:"ref"`
+			WatchID string `json:"watchId"`
+			Node    string `json:"node"`
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return nil, err
+		}
+		nodeID, sess := "", ""
+		if args.Ref != "" {
+			nodeID, sess = splitSessionRef(args.Ref)
+		}
+		if args.Node != "" {
+			nodeID = args.Node
+		}
+		var res orch.ThreadUnwatchResponse
+		return res, invoke(ctx, orch.MethodThreadUnwatch, orch.ThreadUnwatchRequest{
+			TargetNode: nodeID,
+			Session:    sess,
+			WatchID:    args.WatchID,
+		}, &res)
+
 	case "molchuan_thread_watches":
 		var res orch.ThreadWatchesResponse
 		return res, invoke(ctx, orch.MethodThreadWatches, struct{}{}, &res)
@@ -409,7 +432,7 @@ func mcpTools() []mcpTool {
 				"taskName":       str("Short human-readable child session title."),
 				"worktreeBranch": str("Optional git branch name to run the child inside an isolated worktree."),
 				"worktreeBase":   str("Optional git base ref for the worktree (defaults to HEAD)."),
-				"watch":          boolProp("Register a one-shot watch so the caller session wakes up on completion or question."),
+				"watch":          boolProp("Subscribe to the delegated turn until it ends; notifies on needs_input, stall, and completion without needing to re-watch."),
 				"note":           str("Optional note included in the watch callback."),
 			}, "agent", "task"),
 		},
@@ -446,7 +469,7 @@ func mcpTools() []mcpTool {
 				"ref":       str("Session reference."),
 				"text":      str("Follow-up instructions."),
 				"interrupt": boolProp("Interrupt an active turn before sending."),
-				"watch":     boolProp("Register a one-shot watch so the caller wakes up when this turn ends or needs input."),
+				"watch":     boolProp("Subscribe until this turn finishes; stays active across intermediate needs_input and stall notifications."),
 				"note":      str("Optional note included in the watch callback."),
 			}, "ref", "text"),
 		},
@@ -477,11 +500,20 @@ func mcpTools() []mcpTool {
 		},
 		{
 			Name:        "molchuan_thread_watch",
-			Description: "Register a one-shot completion/needs-input watch on a session.",
+			Description: "Subscribe to a session's active turn until completion (intermediate needs_input and stall notices do not consume the watch).",
 			InputSchema: obj(map[string]any{
 				"ref":  str("Session reference."),
 				"note": str("Optional callback note."),
 			}, "ref"),
+		},
+		{
+			Name:        "molchuan_thread_unwatch",
+			Description: "Cancel an active or undeliverable watch subscription by session reference or watchId.",
+			InputSchema: obj(map[string]any{
+				"ref":     str("Session reference (sessions/<id> or <node>/sessions/<id>)."),
+				"watchId": str("Optional watch id to cancel directly."),
+				"node":    str("Optional target node id when cancelling by watchId on a remote node."),
+			}),
 		},
 		{
 			Name:        "molchuan_thread_watches",

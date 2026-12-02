@@ -3,6 +3,8 @@
 package orch
 
 import (
+	"time"
+
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 )
 
@@ -15,6 +17,7 @@ const (
 	MethodThreadAnswer  = "thread.answer"
 	MethodThreadCancel  = "thread.cancel"
 	MethodThreadWatch   = "thread.watch"
+	MethodThreadUnwatch = "thread.unwatch"
 	MethodThreadWatches = "thread.watches"
 	MethodWatchDeliver  = "watch.deliver"
 )
@@ -213,16 +216,31 @@ type ThreadWatchResponse struct {
 	PendingQuestions []PendingQuestion `json:"pendingQuestions,omitempty"`
 }
 
+type ThreadUnwatchRequest struct {
+	TargetNode    string `json:"targetNode,omitempty"`
+	Session       string `json:"session,omitempty"`
+	WatchID       string `json:"watchId,omitempty"`
+	CallerNodeID  string `json:"callerNodeId,omitempty"`
+	CallerSession string `json:"callerSession,omitempty"`
+}
+
+type ThreadUnwatchResponse struct {
+	Removed bool `json:"removed"`
+}
+
 type WatchRecord struct {
-	ID            string `json:"id"`
-	NodeID        string `json:"nodeId"`
-	Session       string `json:"session"`
-	NotifyNodeID  string `json:"notifyNodeId,omitempty"`
-	NotifySession string `json:"notifySession"`
-	Status        string `json:"status"`
-	Outcome       string `json:"outcome,omitempty"`
-	Note          string `json:"note,omitempty"`
-	LastError     string `json:"lastError,omitempty"`
+	ID               string `json:"id"`
+	NodeID           string `json:"nodeId"`
+	Session          string `json:"session"`
+	NotifyNodeID     string `json:"notifyNodeId,omitempty"`
+	NotifySession    string `json:"notifySession"`
+	Status           string `json:"status"`
+	Outcome          string `json:"outcome,omitempty"`
+	Note             string `json:"note,omitempty"`
+	LastError        string `json:"lastError,omitempty"`
+	ArmedTurn        int64  `json:"armedTurn,omitempty"`
+	Delivered        string `json:"delivered,omitempty"`
+	UndeliveredSince string `json:"undeliveredSince,omitempty"`
 }
 
 type ThreadWatchesRequest struct {
@@ -247,6 +265,7 @@ type WatchCallback struct {
 	Agent   string `json:"agent"`
 	Outcome int32  `json:"outcome"`
 	Note    string `json:"note,omitempty"`
+	Detail  string `json:"detail,omitempty"`
 }
 
 type WatchDeliverResponse struct {
@@ -366,7 +385,29 @@ func WatchOutcomeString(o nodev1.WatchOutcome) string {
 		return "needs_input"
 	case nodev1.WatchOutcome_WATCH_OUTCOME_TIMED_OUT:
 		return "timed_out"
+	case nodev1.WatchOutcome_WATCH_OUTCOME_STALLED:
+		return "stalled"
 	default:
 		return ""
 	}
+}
+
+func ConvertWatchRecord(nodeID string, w *nodev1.SessionWatch) WatchRecord {
+	rec := WatchRecord{
+		ID:            w.Id,
+		NodeID:        nodeID,
+		Session:       w.Session,
+		NotifyNodeID:  w.NotifyNodeId,
+		NotifySession: w.NotifySession,
+		Status:        w.Status,
+		Outcome:       WatchOutcomeString(w.Outcome),
+		Note:          w.Note,
+		LastError:     w.LastError,
+		ArmedTurn:     w.ArmedTurn,
+		Delivered:     w.Delivered,
+	}
+	if w.UndeliveredSince != nil {
+		rec.UndeliveredSince = w.UndeliveredSince.AsTime().UTC().Format(time.RFC3339)
+	}
+	return rec
 }

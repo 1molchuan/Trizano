@@ -20,6 +20,7 @@ func TestMCPServerRoundTrip(t *testing.T) {
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"molchuan_nodes","arguments":{}}}`,
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"molchuan_delegate_start","arguments":{"agent":"codex","task":"run tests","watch":true}}}`,
 		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"molchuan_thread_cancel","arguments":{"ref":"vps-89/sessions/s9"}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"molchuan_thread_unwatch","arguments":{"ref":"vps-89/sessions/s9"}}}`,
 	}, "\n") + "\n"
 
 	var (
@@ -48,6 +49,13 @@ func TestMCPServerRoundTrip(t *testing.T) {
 			return nil
 		case orch.MethodThreadCancel:
 			return errors.New("session not running")
+		case orch.MethodThreadUnwatch:
+			req := body.(orch.ThreadUnwatchRequest)
+			if req.TargetNode != "vps-89" || req.Session != "sessions/s9" {
+				t.Errorf("unexpected unwatch req: %+v", req)
+			}
+			*(out.(*orch.ThreadUnwatchResponse)) = orch.ThreadUnwatchResponse{Removed: true}
+			return nil
 		default:
 			t.Errorf("unexpected method %s", method)
 			return nil
@@ -59,10 +67,10 @@ func TestMCPServerRoundTrip(t *testing.T) {
 		t.Fatalf("runMCPServer: %v", err)
 	}
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	if len(lines) != 5 {
-		t.Fatalf("got %d responses, want 5:\n%s", len(lines), out.String())
+	if len(lines) != 6 {
+		t.Fatalf("got %d responses, want 6:\n%s", len(lines), out.String())
 	}
-	if len(called) != 3 {
+	if len(called) != 4 {
 		t.Fatalf("called = %v", called)
 	}
 	byID := map[string]string{}
@@ -75,7 +83,7 @@ func TestMCPServerRoundTrip(t *testing.T) {
 		}
 		byID[string(env.ID)] = line
 	}
-	// Verify tools/list returns all 10 tools.
+	// Verify tools/list returns all 11 tools.
 	var listResp struct {
 		Result struct {
 			Tools []mcpTool `json:"tools"`
@@ -84,8 +92,8 @@ func TestMCPServerRoundTrip(t *testing.T) {
 	if err := json.Unmarshal([]byte(byID["2"]), &listResp); err != nil {
 		t.Fatal(err)
 	}
-	if len(listResp.Result.Tools) != 10 {
-		t.Fatalf("tools count = %d, want 10", len(listResp.Result.Tools))
+	if len(listResp.Result.Tools) != 11 {
+		t.Fatalf("tools count = %d, want 11", len(listResp.Result.Tools))
 	}
 	// Verify error tool call sets isError: true cleanly.
 	var errResp struct {
