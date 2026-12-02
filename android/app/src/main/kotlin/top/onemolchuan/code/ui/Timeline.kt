@@ -36,6 +36,11 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.Cancel
+import androidx.compose.material.icons.outlined.DoNotDisturbOn
+import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -55,6 +60,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,6 +76,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import molchuan.node.v1.Attachment
 import molchuan.node.v1.FileChangeKind
@@ -81,6 +88,7 @@ import molchuan.node.v1.PromptOption
 import molchuan.node.v1.PromptOptionKind
 import molchuan.node.v1.PromptState
 import molchuan.node.v1.SessionHandoff
+import molchuan.node.v1.Task
 import molchuan.node.v1.TodoState
 import molchuan.node.v1.ToolCall
 import molchuan.node.v1.ToolStatus
@@ -90,6 +98,16 @@ import molchuan.node.v1.UserMessage
 import molchuan.node.v1.WatchCallback
 import molchuan.node.v1.WatchOutcome
 import top.onemolchuan.code.net.Hub
+import top.onemolchuan.code.state.SubagentActivityKind
+import top.onemolchuan.code.state.SubagentVisualState
+import top.onemolchuan.code.state.formatTaskElapsed
+import top.onemolchuan.code.state.formatTokens
+import top.onemolchuan.code.state.isSubagentItem
+import top.onemolchuan.code.state.liveSubagentActivity
+import top.onemolchuan.code.state.resolveSubagentState
+import top.onemolchuan.code.state.subagentRoleOf
+import top.onemolchuan.code.state.taskEndMs
+import top.onemolchuan.code.state.timestampMs
 
 /** Groups consecutive tool calls into one collapsible block while keeping other items individual. */
 sealed interface TimelineEntry {
@@ -114,7 +132,8 @@ fun groupTimelineEntries(items: List<Item>): List<TimelineEntry> {
         }
     }
     for (it in items) {
-        if (it.bodyCase == Item.BodyCase.TOOL) {
+        if (it.parentToolId.isNotEmpty()) continue
+        if (it.bodyCase == Item.BodyCase.TOOL && !isSubagentItem(it)) {
             toolBuf += it
         } else {
             flush()
@@ -136,8 +155,11 @@ fun TimelineItem(
     item: Item,
     workspace: String? = null,
     showThinking: Boolean = true,
+    tasksByToolItem: Map<String, Task> = emptyMap(),
+    childrenByParent: Map<String, List<Item>> = emptyMap(),
     onOpenSession: ((targetNodeId: String, targetSession: String) -> Unit)? = null,
     onInspectTool: ((ToolCall) -> Unit)? = null,
+    onOpenSubagent: ((Item) -> Unit)? = null,
     answer: (Item, PromptOption, List<List<String>>, String) -> Unit,
 ) {
     when (item.bodyCase) {
@@ -155,7 +177,17 @@ fun TimelineItem(
                 Text(item.reasoning.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        Item.BodyCase.TOOL -> ToolGroupCard(listOf(item.tool), onInspect = onInspectTool ?: {})
+        Item.BodyCase.TOOL -> if (isSubagentItem(item)) {
+            SubagentCard(
+                item = item,
+                call = item.tool,
+                task = tasksByToolItem[item.id],
+                children = childrenByParent[item.id].orEmpty(),
+                onClick = { onOpenSubagent?.invoke(item) },
+            )
+        } else {
+            ToolGroupCard(listOf(item.tool), onInspect = onInspectTool ?: {})
+        }
         Item.BodyCase.PROMPT -> PromptCard(item.prompt) { option, answers, feedback -> answer(item, option, answers, feedback) }
         Item.BodyCase.TODOS -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             for (todo in item.todos.todosList) {
@@ -179,6 +211,175 @@ fun TimelineItem(
         }
         Item.BodyCase.TURN_END -> TurnEndLine(item.turnEnd)
         else -> {}
+    }
+}
+
+/**
+ * Timeline card for a native subagent tool call; tapping opens its full detail view in the side panel.
+ */
+@Composable
+fun SubagentCard(
+    item: Item,
+    call: ToolCall,
+    task: Task?,
+    children: List<Item>,
+    onClick: () -> Unit,
+) {
+    val extra = LocalExtra.current
+    val sub = if (call.hasSubagent()) call.subagent else null
+    val visualState = resolveSubagentState(call, task)
+    val running = visualState == SubagentVisualState.RUNNING
+    val role = subagentRoleOf(call)
+    val title = call.title.ifBlank { task?.title.orEmpty() }.ifBlank { role.ifBlank { "子代理" } }
+    val childToolCount = children.count { it.bodyCase == Item.BodyCase.TOOL }
+    val toolUses = maxOf(sub?.toolUses ?: 0, task?.toolUses ?: 0, childToolCount)
+    val tokens = maxOf(sub?.tokens ?: 0L, task?.tokens ?: 0L)
+    val background = sub?.background == true || task?.background == true
+    val activity = remember(children, call, task) { liveSubagentActivity(children, call, task) }
+
+    val startMs = when {
+        task != null && task.hasCreateTime() -> timestampMs(task.createTime)
+        item.hasCreateTime() -> timestampMs(item.createTime)
+        else -> 0L
+    }
+    var nowMs by remember(item.id) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(running, startMs) {
+        if (!running || startMs <= 0L) return@LaunchedEffect
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            delay(1_000L)
+        }
+    }
+    val elapsed = when {
+        startMs <= 0L -> ""
+        running -> formatTaskElapsed(startMs, nowMs)
+        task != null && task.hasEndTime() -> formatTaskElapsed(startMs, taskEndMs(task))
+        else -> ""
+    }
+
+    val borderColor = when (visualState) {
+        SubagentVisualState.RUNNING -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+        SubagentVisualState.FAILED -> MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
+        else -> MaterialTheme.colorScheme.outlineVariant
+    }
+    val shape = RoundedCornerShape(14.dp)
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .border(1.dp, borderColor, shape)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            when (visualState) {
+                SubagentVisualState.RUNNING -> CircularProgressIndicator(
+                    Modifier.size(14.dp),
+                    strokeWidth = 1.8.dp,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                SubagentVisualState.COMPLETED -> Icon(
+                    Icons.Filled.CheckCircle,
+                    contentDescription = "已完成",
+                    modifier = Modifier.size(16.dp),
+                    tint = extra.success,
+                )
+                SubagentVisualState.FAILED -> Icon(
+                    Icons.Outlined.Cancel,
+                    contentDescription = "失败",
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.error,
+                )
+                SubagentVisualState.CANCELED -> Icon(
+                    Icons.Outlined.DoNotDisturbOn,
+                    contentDescription = "已停止",
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (role.isNotBlank()) {
+                Text(
+                    text = role,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(extra.chip)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+            Text(
+                text = title,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = "查看子代理详情",
+                modifier = Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        if (activity != null) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 22.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                val actIcon = when (activity.kind) {
+                    SubagentActivityKind.THINKING -> Icons.Outlined.Psychology
+                    SubagentActivityKind.TOOL -> Icons.Outlined.Build
+                    else -> Icons.Outlined.SmartToy
+                }
+                Icon(
+                    actIcon,
+                    contentDescription = null,
+                    modifier = Modifier.size(13.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = activity.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .weight(1f)
+                        .then(
+                            if (activity.live) Modifier.shimmer(extra.shimmerInk, extra.shimmerPeak, on = true)
+                            else Modifier,
+                        ),
+                )
+            }
+        }
+
+        val stats = buildList {
+            if (toolUses > 0) add("$toolUses 次工具调用")
+            if (tokens > 0L) add("${formatTokens(tokens)} tokens")
+            if (elapsed.isNotEmpty()) add(elapsed)
+            if (background) add("后台")
+        }
+        if (stats.isNotEmpty()) {
+            Text(
+                text = stats.joinToString(" · "),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 22.dp),
+            )
+        }
     }
 }
 

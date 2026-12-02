@@ -154,6 +154,7 @@ import top.onemolchuan.code.net.UploadedAttachment
 import top.onemolchuan.code.state.AppState
 import top.onemolchuan.code.state.Store
 import top.onemolchuan.code.state.Stream
+import top.onemolchuan.code.state.sessionTasks
 import top.onemolchuan.code.state.timelineKey
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -253,6 +254,19 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
     val workspace = node.workspaces[session.workspace]
     val running = session.state == SessionState.SESSION_STATE_RUNNING
     val isClaude = isClaudeAgent(session.agent)
+    val tasks = remember(node.tasks, session.name) { sessionTasks(node.tasks, session.name) }
+    val tasksByToolItem = remember(tasks) {
+        buildMap {
+            for (t in tasks) {
+                if (t.toolItem.isNotEmpty() && t.toolItem !in this) put(t.toolItem, t)
+            }
+        }
+    }
+    val childrenByParent = remember(timeline?.items) {
+        timeline?.items.orEmpty()
+            .filter { it.parentToolId.isNotEmpty() }
+            .groupBy { it.parentToolId }
+    }
 
     var drawerOpen by remember { mutableStateOf(false) }
     var sheetPage by remember { mutableStateOf<String?>(null) }
@@ -443,8 +457,11 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                                     item = entry.item,
                                     workspace = session.workspace,
                                     showThinking = showThinking,
+                                    tasksByToolItem = tasksByToolItem,
+                                    childrenByParent = childrenByParent,
                                     onOpenSession = pushSession,
                                     onInspectTool = { inspectingTool = it },
+                                    onOpenSubagent = { inspectingTool = it.tool },
                                 ) { prompt, option, answers, feedback ->
                                     attempt("无法回应") {
                                         api.answerPrompt(answerPromptRequest {
@@ -879,7 +896,7 @@ private fun AgentActivityStrip(
     val extra = LocalExtra.current
     val isClaude = isClaudeAgent(session.agent)
     val product = agentProductName(session.agent, agent?.title.orEmpty())
-    val lastItem = items.lastOrNull()
+    val lastItem = items.lastOrNull { it.parentToolId.isEmpty() }
     val runningTool = lastItem?.takeIf { it.bodyCase == Item.BodyCase.TOOL && it.tool.status == ToolStatus.TOOL_STATUS_RUNNING }?.tool
     val streamingReasoning = lastItem?.bodyCase == Item.BodyCase.REASONING && lastItem.reasoning.streaming
     val telemetry = remember(session.context) { if (session.hasContext()) formatTelemetryShort(session.context) else "" }

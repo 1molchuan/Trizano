@@ -12,11 +12,15 @@ import molchuan.hub.v1.listNodesRequest
 import molchuan.node.v1.Item
 import molchuan.node.v1.PromptState
 import molchuan.node.v1.SessionState
+import molchuan.node.v1.TaskKind
+import molchuan.node.v1.TaskState
 import molchuan.node.v1.answerPromptRequest
 import molchuan.node.v1.createSessionRequest
 import molchuan.node.v1.createWorkspaceRequest
+import molchuan.node.v1.getTaskOutputRequest
 import molchuan.node.v1.questionAnswer
 import molchuan.node.v1.sendMessageRequest
+import molchuan.node.v1.stopTaskRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -164,6 +168,34 @@ class HubContractTest {
                 s.timelines[askedKey]?.items.orEmpty().any { it.text.text == """answers: {"Which color?":"Red","Which sizes?":"M, L"}""" }
             }
 
+            // Background shell task + subagent task sync via TaskChanged, GetTaskOutput, StopTask, and resync ListTasks.
+            val tasked = api.sessions.createSession(createSessionRequest {
+                this.workspace = workspace.name
+                agent = "claude"
+                text = "bg with an agent"
+            }).getOrThrow().session
+            val bgName = "${tasked.name}/tasks/b1"
+            val agentName = "${tasked.name}/tasks/a1"
+            val withTasks = store.state.first { s ->
+                val t = s.nodes["local"]?.tasks.orEmpty()
+                t[bgName]?.state == TaskState.TASK_STATE_RUNNING &&
+                    t[agentName]?.state == TaskState.TASK_STATE_COMPLETED
+            }
+            val bgTask = withTasks.nodes["local"]!!.tasks.getValue(bgName)
+            val agentTask = withTasks.nodes["local"]!!.tasks.getValue(agentName)
+            assertEquals(TaskKind.TASK_KIND_SHELL, bgTask.kind)
+            assertTrue(bgTask.background)
+            assertEquals(TaskKind.TASK_KIND_AGENT, agentTask.kind)
+            assertEquals(7, agentTask.toolUses)
+            assertEquals(9500L, agentTask.tokens)
+
+            val taskOut = api.sessions.getTaskOutput(getTaskOutputRequest { name = bgName }).getOrThrow()
+            assertTrue(taskOut.text.contains("ready"))
+            api.sessions.stopTask(stopTaskRequest { name = bgName }).getOrThrow()
+            store.state.first { s ->
+                s.nodes["local"]?.tasks?.get(bgName)?.state == TaskState.TASK_STATE_STOPPED
+            }
+
             // Context Handoff and Hub Usage aggregation work end-to-end from Android.
             val handed = signedIn.hub.orchestration.handoffSession(handoffSessionRequest {
                 sourceNode = "local"
@@ -189,7 +221,7 @@ class HubContractTest {
             sync.cancel()
             val fresh = Store(again.hub)
             val resync = launch { fresh.sync { account.refused(it) } }
-            fresh.state.first { it.stream == Stream.LIVE }
+            fresh.state.first { it.stream == Stream.LIVE && it.nodes["local"]?.tasks?.containsKey(agentName) == true }
             molchuan("revoke", again.device.removePrefix("devices/"))
             resync.join()
             assertTrue(account.standing.value is Standing.Locked)

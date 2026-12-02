@@ -4,6 +4,7 @@ import com.connectrpc.Code
 import com.connectrpc.ConnectException
 import com.connectrpc.getOrThrow
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.consumeEach
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -22,10 +23,12 @@ import molchuan.hub.v1.watchRequest
 import molchuan.node.v1.Agent
 import molchuan.node.v1.Event as NodeEvent
 import molchuan.node.v1.Session
+import molchuan.node.v1.Task
 import molchuan.node.v1.Workspace
 import molchuan.node.v1.getSessionViewRequest
 import molchuan.node.v1.listAgentsRequest
 import molchuan.node.v1.listSessionsRequest
+import molchuan.node.v1.listTasksRequest
 import molchuan.node.v1.listWorkspacesRequest
 import top.onemolchuan.code.net.Hub
 
@@ -35,6 +38,8 @@ data class NodeData(
     val agents: List<Agent> = emptyList(),
     val workspaces: Map<String, Workspace> = emptyMap(),
     val sessions: Map<String, Session> = emptyMap(),
+    /** Tasks of every session, by Task.name. */
+    val tasks: Map<String, Task> = emptyMap(),
 )
 
 enum class Stream { CONNECTING, LIVE, RECONNECTING }
@@ -157,16 +162,22 @@ class Store(private val hub: Hub) {
     }
 
     /** Replaces everything known about a node and its opened timelines. */
-    private suspend fun reloadNode(nodeId: String) {
+    private suspend fun reloadNode(nodeId: String) = coroutineScope {
         val api = hub.node(nodeId)
-        val agents = api.agents.listAgents(listAgentsRequest {}).getOrThrow().agentsList
-        val workspaces = api.workspaces.listWorkspaces(listWorkspacesRequest {}).getOrThrow().workspacesList
-        val sessions = api.sessions.listSessions(listSessionsRequest {}).getOrThrow().sessionsList
+        val agentsDef = async { api.agents.listAgents(listAgentsRequest {}).getOrThrow().agentsList }
+        val workspacesDef = async { api.workspaces.listWorkspaces(listWorkspacesRequest {}).getOrThrow().workspacesList }
+        val sessionsDef = async { api.sessions.listSessions(listSessionsRequest {}).getOrThrow().sessionsList }
+        val tasksDef = async { api.sessions.listTasks(listTasksRequest {}).getOrThrow().tasksList }
+        val agents = agentsDef.await()
+        val workspaces = workspacesDef.await()
+        val sessions = sessionsDef.await()
+        val tasks = tasksDef.await()
         updateNode(nodeId) {
             it.copy(
                 agents = agents,
                 workspaces = workspaces.associateBy { w -> w.name },
                 sessions = sessions.associateBy { x -> x.name },
+                tasks = tasks.associateBy { t -> t.name },
             )
         }
         val prefix = "$nodeId/"
@@ -213,14 +224,26 @@ class Store(private val hub: Hub) {
             NodeEvent.KindCase.SESSION -> _state.update { s -> s.copy(nodes = s.nodes.withSession(nodeId, ev.session.session)) }
             NodeEvent.KindCase.SESSION_REMOVED -> _state.update { s ->
                 val held = s.nodes[nodeId]
+                val taskPrefix = "${ev.sessionRemoved.name}/tasks/"
                 s.copy(
                     timelines = s.timelines - timelineKey(nodeId, ev.sessionRemoved.name),
-                    nodes = if (held == null) s.nodes else s.nodes + (nodeId to held.copy(sessions = held.sessions - ev.sessionRemoved.name)),
+                    nodes = if (held == null) s.nodes else s.nodes + (
+                        nodeId to held.copy(
+                            sessions = held.sessions - ev.sessionRemoved.name,
+                            tasks = held.tasks.filterKeys { !it.startsWith(taskPrefix) },
+                        )
+                        ),
                 )
             }
             NodeEvent.KindCase.AGENTS -> updateNode(nodeId) { it.copy(agents = ev.agents.agentsList) }
             NodeEvent.KindCase.ITEMS -> stepTimeline(nodeId, ev.items.session) { it.apply(ev.items) }
             NodeEvent.KindCase.DELTA -> stepTimeline(nodeId, ev.delta.session) { it.apply(ev.delta) }
+            NodeEvent.KindCase.TASK -> updateNode(nodeId) { it.copy(tasks = it.tasks + (ev.task.task.name to ev.task.task)) }
+            NodeEvent.KindCase.COMMANDS -> _state.update { s ->
+                val key = timelineKey(nodeId, ev.commands.session)
+                val tl = s.timelines[key] ?: return@update s
+                s.copy(timelines = s.timelines + (key to tl.copy(commands = ev.commands.commandsList)))
+            }
             else -> {}
         }
     }
