@@ -46,3 +46,11 @@ func (s workspaceService) DeleteWorkspace(ctx context.Context, req *nodev1.Delet
 func (s workspaceService) BrowseDirectory(ctx context.Context, req *nodev1.BrowseDirectoryRequest) (*nodev1.BrowseDirectoryResponse, error) {
 	return browse(req.Path)
 }
+
+func (s workspaceService) CreateDirectory(ctx context.Context, req *nodev1.CreateDirectoryRequest) (*nodev1.CreateDirectoryResponse, error) {
+	entry, err := createDirectory(req.Parent, req.Name)
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.CreateDirectoryResponse{Entry: entry}, nil
+}

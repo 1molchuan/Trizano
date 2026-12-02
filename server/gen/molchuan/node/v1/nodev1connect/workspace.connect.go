@@ -36,6 +36,9 @@ const (
 	// WorkspaceServiceBrowseDirectoryProcedure is the procedure name of the WorkspaceService's
 	// BrowseDirectory RPC.
 	WorkspaceServiceBrowseDirectoryProcedure = "/molchuan.node.v1.WorkspaceService/BrowseDirectory"
+	// WorkspaceServiceCreateDirectoryProcedure is the procedure name of the WorkspaceService's
+	// CreateDirectory RPC.
+	WorkspaceServiceCreateDirectoryProcedure = "/molchuan.node.v1.WorkspaceService/CreateDirectory"
 	// WorkspaceServiceUpdateWorkspaceProcedure is the procedure name of the WorkspaceService's
 	// UpdateWorkspace RPC.
 	WorkspaceServiceUpdateWorkspaceProcedure = "/molchuan.node.v1.WorkspaceService/UpdateWorkspace"
@@ -70,6 +73,13 @@ var (
 			Procedure:  WorkspaceServiceBrowseDirectoryProcedure,
 		}
 	})
+	workspaceServiceCreateDirectorySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_workspace_proto.Services().ByName("WorkspaceService").Methods().ByName("CreateDirectory"),
+			Procedure:  WorkspaceServiceCreateDirectoryProcedure,
+		}
+	})
 	workspaceServiceUpdateWorkspaceSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -82,11 +92,15 @@ var (
 // WorkspaceServiceClient is a client for the molchuan.node.v1.WorkspaceService service.
 type WorkspaceServiceClient interface {
 	ListWorkspaces(context.Context, *v1.ListWorkspacesRequest) (*v1.ListWorkspacesResponse, error)
-	// Returns the existing workspace when one already has the path.
+	// Returns the existing workspace, its title unchanged, when one already has
+	// the path.
 	CreateWorkspace(context.Context, *v1.CreateWorkspaceRequest) (*v1.CreateWorkspaceResponse, error)
 	// Fails with FAILED_PRECONDITION while the workspace still has sessions.
 	DeleteWorkspace(context.Context, *v1.DeleteWorkspaceRequest) (*v1.DeleteWorkspaceResponse, error)
 	BrowseDirectory(context.Context, *v1.BrowseDirectoryRequest) (*v1.BrowseDirectoryResponse, error)
+	// Makes a directory in an existing one. Fails with ALREADY_EXISTS when
+	// something of that name is there.
+	CreateDirectory(context.Context, *v1.CreateDirectoryRequest) (*v1.CreateDirectoryResponse, error)
 	UpdateWorkspace(context.Context, *v1.UpdateWorkspaceRequest) (*v1.UpdateWorkspaceResponse, error)
 }
 
@@ -99,11 +113,15 @@ func NewWorkspaceServiceClient(client *connect.Client) WorkspaceServiceClient {
 // WorkspaceServiceHandler is an implementation of the molchuan.node.v1.WorkspaceService service.
 type WorkspaceServiceHandler interface {
 	ListWorkspaces(context.Context, *v1.ListWorkspacesRequest) (*v1.ListWorkspacesResponse, error)
-	// Returns the existing workspace when one already has the path.
+	// Returns the existing workspace, its title unchanged, when one already has
+	// the path.
 	CreateWorkspace(context.Context, *v1.CreateWorkspaceRequest) (*v1.CreateWorkspaceResponse, error)
 	// Fails with FAILED_PRECONDITION while the workspace still has sessions.
 	DeleteWorkspace(context.Context, *v1.DeleteWorkspaceRequest) (*v1.DeleteWorkspaceResponse, error)
 	BrowseDirectory(context.Context, *v1.BrowseDirectoryRequest) (*v1.BrowseDirectoryResponse, error)
+	// Makes a directory in an existing one. Fails with ALREADY_EXISTS when
+	// something of that name is there.
+	CreateDirectory(context.Context, *v1.CreateDirectoryRequest) (*v1.CreateDirectoryResponse, error)
 	UpdateWorkspace(context.Context, *v1.UpdateWorkspaceRequest) (*v1.UpdateWorkspaceResponse, error)
 }
 
@@ -116,6 +134,7 @@ func RegisterWorkspaceServiceHandler(server *connect.Server, svc WorkspaceServic
 		connect.Method{Spec: workspaceServiceCreateWorkspaceSpec(), Handler: adapter.createWorkspace},
 		connect.Method{Spec: workspaceServiceDeleteWorkspaceSpec(), Handler: adapter.deleteWorkspace},
 		connect.Method{Spec: workspaceServiceBrowseDirectorySpec(), Handler: adapter.browseDirectory},
+		connect.Method{Spec: workspaceServiceCreateDirectorySpec(), Handler: adapter.createDirectory},
 		connect.Method{Spec: workspaceServiceUpdateWorkspaceSpec(), Handler: adapter.updateWorkspace},
 	)
 }
@@ -137,6 +156,10 @@ func (UnimplementedWorkspaceServiceHandler) DeleteWorkspace(context.Context, *v1
 
 func (UnimplementedWorkspaceServiceHandler) BrowseDirectory(context.Context, *v1.BrowseDirectoryRequest) (*v1.BrowseDirectoryResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.WorkspaceService.BrowseDirectory is not implemented")
+}
+
+func (UnimplementedWorkspaceServiceHandler) CreateDirectory(context.Context, *v1.CreateDirectoryRequest) (*v1.CreateDirectoryResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.WorkspaceService.CreateDirectory is not implemented")
 }
 
 func (UnimplementedWorkspaceServiceHandler) UpdateWorkspace(context.Context, *v1.UpdateWorkspaceRequest) (*v1.UpdateWorkspaceResponse, error) {
@@ -174,6 +197,14 @@ func (c *workspaceServiceClient) DeleteWorkspace(ctx context.Context, req *v1.De
 func (c *workspaceServiceClient) BrowseDirectory(ctx context.Context, req *v1.BrowseDirectoryRequest) (*v1.BrowseDirectoryResponse, error) {
 	var res v1.BrowseDirectoryResponse
 	if err := c.client.CallUnary(ctx, workspaceServiceBrowseDirectorySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *workspaceServiceClient) CreateDirectory(ctx context.Context, req *v1.CreateDirectoryRequest) (*v1.CreateDirectoryResponse, error) {
+	var res v1.CreateDirectoryResponse
+	if err := c.client.CallUnary(ctx, workspaceServiceCreateDirectorySpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -231,6 +262,18 @@ func (h workspaceServiceHandler) browseDirectory(ctx context.Context, _ connect.
 		return err
 	}
 	res, err := h.svc.BrowseDirectory(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h workspaceServiceHandler) createDirectory(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CreateDirectoryRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CreateDirectory(ctx, &req)
 	if err != nil {
 		return err
 	}

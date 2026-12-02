@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect/v2"
+
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/node/store"
 )
@@ -39,6 +41,30 @@ func TestWindowsBrowseDrives(t *testing.T) {
 	}
 	if strings.Contains(home.Path, `\`) || strings.Contains(home.Parent, `\`) {
 		t.Errorf("home %q, parent %q", home.Path, home.Parent)
+	}
+}
+
+// A directory is made with a path of forward slashes. Names Windows would
+// cut short are refused, and so is a directory above the drives.
+func TestWindowsCreateDirectory(t *testing.T) {
+	parent := filepath.ToSlash(t.TempDir())
+	entry, err := createDirectory(parent, "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entry.Path != parent+"/app" {
+		t.Errorf("created %v", entry)
+	}
+	if _, err := browse(parent + "/app"); err != nil {
+		t.Errorf("browse the new directory: %v", err)
+	}
+	for _, name := range []string{"app.", "app ", "more..."} {
+		if _, err := createDirectory(parent, name); connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Errorf("name %q: %v", name, err)
+		}
+	}
+	if _, err := createDirectory("/", "app"); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Errorf("above the drives: %v", err)
 	}
 }
 

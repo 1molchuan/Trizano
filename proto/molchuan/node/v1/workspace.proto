@@ -9,11 +9,15 @@ option java_multiple_files = true;
 // WorkspaceService manages the directories sessions run in.
 service WorkspaceService {
   rpc ListWorkspaces(ListWorkspacesRequest) returns (ListWorkspacesResponse);
-  // Returns the existing workspace when one already has the path.
+  // Returns the existing workspace, its title unchanged, when one already has
+  // the path.
   rpc CreateWorkspace(CreateWorkspaceRequest) returns (CreateWorkspaceResponse);
   // Fails with FAILED_PRECONDITION while the workspace still has sessions.
   rpc DeleteWorkspace(DeleteWorkspaceRequest) returns (DeleteWorkspaceResponse);
   rpc BrowseDirectory(BrowseDirectoryRequest) returns (BrowseDirectoryResponse);
+  // Makes a directory in an existing one. Fails with ALREADY_EXISTS when
+  // something of that name is there.
+  rpc CreateDirectory(CreateDirectoryRequest) returns (CreateDirectoryResponse);
   rpc UpdateWorkspace(UpdateWorkspaceRequest) returns (UpdateWorkspaceResponse);
 }
 
@@ -78,8 +82,8 @@ message DeleteWorkspaceRequest {
 message DeleteWorkspaceResponse {}
 
 message BrowseDirectoryRequest {
-  // Absolute path. The node user's home directory when empty. On Windows,
-  // "/" lists the drives.
+  // Absolute path, or "~" or "~/..." under the node user's home directory,
+  // which an empty path lists too. On Windows, "/" lists the drives.
   string path = 1;
 }
 
@@ -97,6 +101,19 @@ message DirectoryEntry {
   bool git_repository = 3;
   // The entry's absolute path, to browse it by.
   string path = 4;
+}
+
+message CreateDirectoryRequest {
+  // Absolute path of an existing directory.
+  string parent = 1;
+  // One path element, taken as given: no slashes, not "." or "..". On
+  // Windows it may not end with a dot or space, which Windows would drop.
+  string name = 2;
+}
+
+message CreateDirectoryResponse {
+  // The new directory.
+  DirectoryEntry entry = 1;
 }
 
 message UpdateWorkspaceRequest {

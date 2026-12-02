@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file molchuan/node/v1/workspace.proto.
  */
 export const file_molchuan_node_v1_workspace: GenFile = /*@__PURE__*/
-  fileDesc("CiBtb2xjaHVhbi9ub2RlL3YxL3dvcmtzcGFjZS5wcm90bxIQbW9sY2h1YW4ubm9kZS52MSKZAQoJV29ya3NwYWNlEgwKBG5hbWUYASABKAkSDAoEcGF0aBgCIAEoCRINCgV0aXRsZRgDIAEoCRIvCgtjcmVhdGVfdGltZRgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMAoHc2NyaXB0cxgFIAMoCzIfLm1vbGNodWFuLm5vZGUudjEuUHJvamVjdFNjcmlwdCJmCg1Qcm9qZWN0U2NyaXB0EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSDwoHY29tbWFuZBgDIAEoCRIqCgRpY29uGAQgASgOMhwubW9sY2h1YW4ubm9kZS52MS5TY3JpcHRJY29uIkIKDlByb2plY3RTY3JpcHRzEjAKB3NjcmlwdHMYASADKAsyHy5tb2xjaHVhbi5ub2RlLnYxLlByb2plY3RTY3JpcHQiFwoVTGlzdFdvcmtzcGFjZXNSZXF1ZXN0IkkKFkxpc3RXb3Jrc3BhY2VzUmVzcG9uc2USLwoKd29ya3NwYWNlcxgBIAMoCzIbLm1vbGNodWFuLm5vZGUudjEuV29ya3NwYWNlIjUKFkNyZWF0ZVdvcmtzcGFjZVJlcXVlc3QSDAoEcGF0aBgBIAEoCRINCgV0aXRsZRgCIAEoCSJJChdDcmVhdGVXb3Jrc3BhY2VSZXNwb25zZRIuCgl3b3Jrc3BhY2UYASABKAsyGy5tb2xjaHVhbi5ub2RlLnYxLldvcmtzcGFjZSImChZEZWxldGVXb3Jrc3BhY2VSZXF1ZXN0EgwKBG5hbWUYASABKAkiGQoXRGVsZXRlV29ya3NwYWNlUmVzcG9uc2UiJgoWQnJvd3NlRGlyZWN0b3J5UmVxdWVzdBIMCgRwYXRoGAEgASgJImoKF0Jyb3dzZURpcmVjdG9yeVJlc3BvbnNlEgwKBHBhdGgYASABKAkSDgoGcGFyZW50GAIgASgJEjEKB2VudHJpZXMYAyADKAsyIC5tb2xjaHVhbi5ub2RlLnYxLkRpcmVjdG9yeUVudHJ5IlcKDkRpcmVjdG9yeUVudHJ5EgwKBG5hbWUYASABKAkSEQoJZGlyZWN0b3J5GAIgASgIEhYKDmdpdF9yZXBvc2l0b3J5GAMgASgIEgwKBHBhdGgYBCABKAkidwoWVXBkYXRlV29ya3NwYWNlUmVxdWVzdBIMCgRuYW1lGAEgASgJEhIKBXRpdGxlGAIgASgJSACIAQESMQoHc2NyaXB0cxgDIAEoCzIgLm1vbGNodWFuLm5vZGUudjEuUHJvamVjdFNjcmlwdHNCCAoGX3RpdGxlIkkKF1VwZGF0ZVdvcmtzcGFjZVJlc3BvbnNlEi4KCXdvcmtzcGFjZRgBIAEoCzIbLm1vbGNodWFuLm5vZGUudjEuV29ya3NwYWNlKp4BCgpTY3JpcHRJY29uEhsKF1NDUklQVF9JQ09OX1VOU1BFQ0lGSUVEEAASFAoQU0NSSVBUX0lDT05fVEVTVBABEhQKEFNDUklQVF9JQ09OX0xJTlQQAhIVChFTQ1JJUFRfSUNPTl9CVUlMRBADEhUKEVNDUklQVF9JQ09OX0RFQlVHEAQSGQoVU0NSSVBUX0lDT05fQ09ORklHVVJFEAUylwQKEFdvcmtzcGFjZVNlcnZpY2USYwoOTGlzdFdvcmtzcGFjZXMSJy5tb2xjaHVhbi5ub2RlLnYxLkxpc3RXb3Jrc3BhY2VzUmVxdWVzdBooLm1vbGNodWFuLm5vZGUudjEuTGlzdFdvcmtzcGFjZXNSZXNwb25zZRJmCg9DcmVhdGVXb3Jrc3BhY2USKC5tb2xjaHVhbi5ub2RlLnYxLkNyZWF0ZVdvcmtzcGFjZVJlcXVlc3QaKS5tb2xjaHVhbi5ub2RlLnYxLkNyZWF0ZVdvcmtzcGFjZVJlc3BvbnNlEmYKD0RlbGV0ZVdvcmtzcGFjZRIoLm1vbGNodWFuLm5vZGUudjEuRGVsZXRlV29ya3NwYWNlUmVxdWVzdBopLm1vbGNodWFuLm5vZGUudjEuRGVsZXRlV29ya3NwYWNlUmVzcG9uc2USZgoPQnJvd3NlRGlyZWN0b3J5EigubW9sY2h1YW4ubm9kZS52MS5Ccm93c2VEaXJlY3RvcnlSZXF1ZXN0GikubW9sY2h1YW4ubm9kZS52MS5Ccm93c2VEaXJlY3RvcnlSZXNwb25zZRJmCg9VcGRhdGVXb3Jrc3BhY2USKC5tb2xjaHVhbi5ub2RlLnYxLlVwZGF0ZVdvcmtzcGFjZVJlcXVlc3QaKS5tb2xjaHVhbi5ub2RlLnYxLlVwZGF0ZVdvcmtzcGFjZVJlc3BvbnNlQtABChRjb20ubW9sY2h1YW4ubm9kZS52MUIOV29ya3NwYWNlUHJvdG9QAVpGZ2l0aHViLmNvbS8xbW9sY2h1YW4vMW1vbGNodWFuLWNvZGUvc2VydmVyL2dlbi9tb2xjaHVhbi9ub2RlL3YxO25vZGV2MaICA01OWKoCEE1vbGNodWFuLk5vZGUuVjHKAhBNb2xjaHVhblxOb2RlXFYx4gIcTW9sY2h1YW5cTm9kZVxWMVxHUEJNZXRhZGF0YeoCEk1vbGNodWFuOjpOb2RlOjpWMWIGcHJvdG8z", [file_google_protobuf_timestamp]);
+  fileDesc("CiBtb2xjaHVhbi9ub2RlL3YxL3dvcmtzcGFjZS5wcm90bxIQbW9sY2h1YW4ubm9kZS52MSKZAQoJV29ya3NwYWNlEgwKBG5hbWUYASABKAkSDAoEcGF0aBgCIAEoCRINCgV0aXRsZRgDIAEoCRIvCgtjcmVhdGVfdGltZRgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMAoHc2NyaXB0cxgFIAMoCzIfLm1vbGNodWFuLm5vZGUudjEuUHJvamVjdFNjcmlwdCJmCg1Qcm9qZWN0U2NyaXB0EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSDwoHY29tbWFuZBgDIAEoCRIqCgRpY29uGAQgASgOMhwubW9sY2h1YW4ubm9kZS52MS5TY3JpcHRJY29uIkIKDlByb2plY3RTY3JpcHRzEjAKB3NjcmlwdHMYASADKAsyHy5tb2xjaHVhbi5ub2RlLnYxLlByb2plY3RTY3JpcHQiFwoVTGlzdFdvcmtzcGFjZXNSZXF1ZXN0IkkKFkxpc3RXb3Jrc3BhY2VzUmVzcG9uc2USLwoKd29ya3NwYWNlcxgBIAMoCzIbLm1vbGNodWFuLm5vZGUudjEuV29ya3NwYWNlIjUKFkNyZWF0ZVdvcmtzcGFjZVJlcXVlc3QSDAoEcGF0aBgBIAEoCRINCgV0aXRsZRgCIAEoCSJJChdDcmVhdGVXb3Jrc3BhY2VSZXNwb25zZRIuCgl3b3Jrc3BhY2UYASABKAsyGy5tb2xjaHVhbi5ub2RlLnYxLldvcmtzcGFjZSImChZEZWxldGVXb3Jrc3BhY2VSZXF1ZXN0EgwKBG5hbWUYASABKAkiGQoXRGVsZXRlV29ya3NwYWNlUmVzcG9uc2UiJgoWQnJvd3NlRGlyZWN0b3J5UmVxdWVzdBIMCgRwYXRoGAEgASgJImoKF0Jyb3dzZURpcmVjdG9yeVJlc3BvbnNlEgwKBHBhdGgYASABKAkSDgoGcGFyZW50GAIgASgJEjEKB2VudHJpZXMYAyADKAsyIC5tb2xjaHVhbi5ub2RlLnYxLkRpcmVjdG9yeUVudHJ5IlcKDkRpcmVjdG9yeUVudHJ5EgwKBG5hbWUYASABKAkSEQoJZGlyZWN0b3J5GAIgASgIEhYKDmdpdF9yZXBvc2l0b3J5GAMgASgIEgwKBHBhdGgYBCABKAkiNgoWQ3JlYXRlRGlyZWN0b3J5UmVxdWVzdBIOCgZwYXJlbnQYASABKAkSDAoEbmFtZRgCIAEoCSJKChdDcmVhdGVEaXJlY3RvcnlSZXNwb25zZRIvCgVlbnRyeRgBIAEoCzIgLm1vbGNodWFuLm5vZGUudjEuRGlyZWN0b3J5RW50cnkidwoWVXBkYXRlV29ya3NwYWNlUmVxdWVzdBIMCgRuYW1lGAEgASgJEhIKBXRpdGxlGAIgASgJSACIAQESMQoHc2NyaXB0cxgDIAEoCzIgLm1vbGNodWFuLm5vZGUudjEuUHJvamVjdFNjcmlwdHNCCAoGX3RpdGxlIkkKF1VwZGF0ZVdvcmtzcGFjZVJlc3BvbnNlEi4KCXdvcmtzcGFjZRgBIAEoCzIbLm1vbGNodWFuLm5vZGUudjEuV29ya3NwYWNlKp4BCgpTY3JpcHRJY29uEhsKF1NDUklQVF9JQ09OX1VOU1BFQ0lGSUVEEAASFAoQU0NSSVBUX0lDT05fVEVTVBABEhQKEFNDUklQVF9JQ09OX0xJTlQQAhIVChFTQ1JJUFRfSUNPTl9CVUlMRBADEhUKEVNDUklQVF9JQ09OX0RFQlVHEAQSGQoVU0NSSVBUX0lDT05fQ09ORklHVVJFEAUy/wQKEFdvcmtzcGFjZVNlcnZpY2USYwoOTGlzdFdvcmtzcGFjZXMSJy5tb2xjaHVhbi5ub2RlLnYxLkxpc3RXb3Jrc3BhY2VzUmVxdWVzdBooLm1vbGNodWFuLm5vZGUudjEuTGlzdFdvcmtzcGFjZXNSZXNwb25zZRJmCg9DcmVhdGVXb3Jrc3BhY2USKC5tb2xjaHVhbi5ub2RlLnYxLkNyZWF0ZVdvcmtzcGFjZVJlcXVlc3QaKS5tb2xjaHVhbi5ub2RlLnYxLkNyZWF0ZVdvcmtzcGFjZVJlc3BvbnNlEmYKD0RlbGV0ZVdvcmtzcGFjZRIoLm1vbGNodWFuLm5vZGUudjEuRGVsZXRlV29ya3NwYWNlUmVxdWVzdBopLm1vbGNodWFuLm5vZGUudjEuRGVsZXRlV29ya3NwYWNlUmVzcG9uc2USZgoPQnJvd3NlRGlyZWN0b3J5EigubW9sY2h1YW4ubm9kZS52MS5Ccm93c2VEaXJlY3RvcnlSZXF1ZXN0GikubW9sY2h1YW4ubm9kZS52MS5Ccm93c2VEaXJlY3RvcnlSZXNwb25zZRJmCg9DcmVhdGVEaXJlY3RvcnkSKC5tb2xjaHVhbi5ub2RlLnYxLkNyZWF0ZURpcmVjdG9yeVJlcXVlc3QaKS5tb2xjaHVhbi5ub2RlLnYxLkNyZWF0ZURpcmVjdG9yeVJlc3BvbnNlEmYKD1VwZGF0ZVdvcmtzcGFjZRIoLm1vbGNodWFuLm5vZGUudjEuVXBkYXRlV29ya3NwYWNlUmVxdWVzdBopLm1vbGNodWFuLm5vZGUudjEuVXBkYXRlV29ya3NwYWNlUmVzcG9uc2VC0AEKFGNvbS5tb2xjaHVhbi5ub2RlLnYxQg5Xb3Jrc3BhY2VQcm90b1ABWkZnaXRodWIuY29tLzFtb2xjaHVhbi8xbW9sY2h1YW4tY29kZS9zZXJ2ZXIvZ2VuL21vbGNodWFuL25vZGUvdjE7bm9kZXYxogIDTU5YqgIQTW9sY2h1YW4uTm9kZS5WMcoCEE1vbGNodWFuXE5vZGVcVjHiAhxNb2xjaHVhblxOb2RlXFYxXEdQQk1ldGFkYXRh6gISTW9sY2h1YW46Ok5vZGU6OlYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message molchuan.node.v1.Workspace
@@ -223,8 +223,8 @@ export const DeleteWorkspaceResponseSchema: GenMessage<DeleteWorkspaceResponse> 
  */
 export type BrowseDirectoryRequest = Message<"molchuan.node.v1.BrowseDirectoryRequest"> & {
   /**
-   * Absolute path. The node user's home directory when empty. On Windows,
-   * "/" lists the drives.
+   * Absolute path, or "~" or "~/..." under the node user's home directory,
+   * which an empty path lists too. On Windows, "/" lists the drives.
    *
    * @generated from field: string path = 1;
    */
@@ -303,6 +303,52 @@ export const DirectoryEntrySchema: GenMessage<DirectoryEntry> = /*@__PURE__*/
   messageDesc(file_molchuan_node_v1_workspace, 11);
 
 /**
+ * @generated from message molchuan.node.v1.CreateDirectoryRequest
+ */
+export type CreateDirectoryRequest = Message<"molchuan.node.v1.CreateDirectoryRequest"> & {
+  /**
+   * Absolute path of an existing directory.
+   *
+   * @generated from field: string parent = 1;
+   */
+  parent: string;
+
+  /**
+   * One path element, taken as given: no slashes, not "." or "..". On
+   * Windows it may not end with a dot or space, which Windows would drop.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message molchuan.node.v1.CreateDirectoryRequest.
+ * Use `create(CreateDirectoryRequestSchema)` to create a new message.
+ */
+export const CreateDirectoryRequestSchema: GenMessage<CreateDirectoryRequest> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_workspace, 12);
+
+/**
+ * @generated from message molchuan.node.v1.CreateDirectoryResponse
+ */
+export type CreateDirectoryResponse = Message<"molchuan.node.v1.CreateDirectoryResponse"> & {
+  /**
+   * The new directory.
+   *
+   * @generated from field: molchuan.node.v1.DirectoryEntry entry = 1;
+   */
+  entry?: DirectoryEntry | undefined;
+};
+
+/**
+ * Describes the message molchuan.node.v1.CreateDirectoryResponse.
+ * Use `create(CreateDirectoryResponseSchema)` to create a new message.
+ */
+export const CreateDirectoryResponseSchema: GenMessage<CreateDirectoryResponse> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_workspace, 13);
+
+/**
  * @generated from message molchuan.node.v1.UpdateWorkspaceRequest
  */
 export type UpdateWorkspaceRequest = Message<"molchuan.node.v1.UpdateWorkspaceRequest"> & {
@@ -329,7 +375,7 @@ export type UpdateWorkspaceRequest = Message<"molchuan.node.v1.UpdateWorkspaceRe
  * Use `create(UpdateWorkspaceRequestSchema)` to create a new message.
  */
 export const UpdateWorkspaceRequestSchema: GenMessage<UpdateWorkspaceRequest> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_workspace, 12);
+  messageDesc(file_molchuan_node_v1_workspace, 14);
 
 /**
  * @generated from message molchuan.node.v1.UpdateWorkspaceResponse
@@ -346,7 +392,7 @@ export type UpdateWorkspaceResponse = Message<"molchuan.node.v1.UpdateWorkspaceR
  * Use `create(UpdateWorkspaceResponseSchema)` to create a new message.
  */
 export const UpdateWorkspaceResponseSchema: GenMessage<UpdateWorkspaceResponse> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_workspace, 13);
+  messageDesc(file_molchuan_node_v1_workspace, 15);
 
 /**
  * @generated from enum molchuan.node.v1.ScriptIcon
@@ -406,7 +452,8 @@ export const WorkspaceService: GenService<{
     output: typeof ListWorkspacesResponseSchema;
   },
   /**
-   * Returns the existing workspace when one already has the path.
+   * Returns the existing workspace, its title unchanged, when one already has
+   * the path.
    *
    * @generated from rpc molchuan.node.v1.WorkspaceService.CreateWorkspace
    */
@@ -432,6 +479,17 @@ export const WorkspaceService: GenService<{
     methodKind: "unary";
     input: typeof BrowseDirectoryRequestSchema;
     output: typeof BrowseDirectoryResponseSchema;
+  },
+  /**
+   * Makes a directory in an existing one. Fails with ALREADY_EXISTS when
+   * something of that name is there.
+   *
+   * @generated from rpc molchuan.node.v1.WorkspaceService.CreateDirectory
+   */
+  createDirectory: {
+    methodKind: "unary";
+    input: typeof CreateDirectoryRequestSchema;
+    output: typeof CreateDirectoryResponseSchema;
   },
   /**
    * @generated from rpc molchuan.node.v1.WorkspaceService.UpdateWorkspace

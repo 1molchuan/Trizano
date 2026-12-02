@@ -2,9 +2,12 @@ package node
 
 import (
 	"cmp"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 
 	"connectrpc.com/connect/v2"
@@ -182,18 +185,22 @@ func (w *workspaces) delete(name string) error {
 	return nil
 }
 
-// browse lists a directory, directories first. Its paths have forward
-// slashes; on Windows "/", above the drives' roots, lists the drives.
+// browse lists a directory, directories first: path is absolute, or "~" or
+// "~/..." under the home directory, which an empty path lists too. Its paths
+// have forward slashes; on Windows "/", above the drives' roots, lists the drives.
 func browse(path string) (*nodev1.BrowseDirectoryResponse, error) {
 	if res, ok, err := browseRoots(path); ok {
 		return res, err
 	}
 	if path == "" {
+		path = "~"
+	}
+	if path == "~" || strings.HasPrefix(path, "~/") || strings.HasPrefix(path, "~"+string(filepath.Separator)) {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return nil, err
 		}
-		path = home
+		path = filepath.Join(home, path[1:])
 	}
 	if !filepath.IsAbs(path) {
 		return nil, connect.Errorf(connect.CodeInvalidArgument, "%q is not an absolute path", path)
@@ -225,4 +232,33 @@ func browse(path string) (*nodev1.BrowseDirectoryResponse, error) {
 		return cmp.Compare(a.Name, b.Name)
 	})
 	return res, nil
+}
+
+// createDirectory makes the directory name, one path element, in the existing
+// directory parent and gives its entry.
+func createDirectory(parent, name string) (*nodev1.DirectoryEntry, error) {
+	if !filepath.IsAbs(parent) {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "%q 不是绝对路径", parent)
+	}
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "%q 不能用作文件夹名", name)
+	}
+	if err := checkDirName(name); err != nil {
+		return nil, err
+	}
+	dir := filepath.Join(parent, name)
+	// The umask decides the mode, as it does for mkdir.
+	if err := os.Mkdir(dir, 0o777); errors.Is(err, fs.ErrExist) {
+		return nil, connect.Errorf(connect.CodeAlreadyExists, "已有名为 %q 的文件或文件夹", name)
+	} else if err != nil {
+		code := connect.CodeInvalidArgument
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			code = connect.CodeNotFound
+		case errors.Is(err, fs.ErrPermission):
+			code = connect.CodePermissionDenied
+		}
+		return nil, connect.NewError(code, err.Error()).WithCause(err)
+	}
+	return &nodev1.DirectoryEntry{Name: name, Directory: true, Path: filepath.ToSlash(dir)}, nil
 }

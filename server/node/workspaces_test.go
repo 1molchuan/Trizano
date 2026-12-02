@@ -3,6 +3,7 @@ package node
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"connectrpc.com/connect/v2"
@@ -101,5 +102,99 @@ func TestUpdateWorkspace(t *testing.T) {
 	}
 	if got, err := reloaded.get(ws.Name); err != nil || len(got.Scripts) != 2 || got.Scripts[1].Icon != nodev1.ScriptIcon_SCRIPT_ICON_TEST {
 		t.Errorf("reloaded %v, %v", got, err)
+	}
+}
+
+// A workspace has the title it was created with, the folder's name without
+// one; creating it again keeps the title.
+func TestCreateWorkspaceTitle(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	w, err := loadWorkspaces(st, func(*nodev1.Event) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	ws, err := w.create(dir, "前端")
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := w.create(dir, "别的名字")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ws.Title != "前端" || again.Name != ws.Name || again.Title != "前端" {
+		t.Errorf("created %v, then %v", ws, again)
+	}
+	other, err := w.create(t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if other.Title != filepath.Base(other.Path) {
+		t.Errorf("untitled %v", other)
+	}
+}
+
+func TestCreateDirectory(t *testing.T) {
+	parent := t.TempDir()
+	// The name is taken as given, spaces too.
+	entry, err := createDirectory(parent, " 新项目")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.ToSlash(filepath.Join(parent, " 新项目"))
+	if entry.Name != " 新项目" || !entry.Directory || entry.Path != want {
+		t.Errorf("created %v", entry)
+	}
+	listed, err := browse(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(listed.Entries, func(e *nodev1.DirectoryEntry) bool { return e.Path == want && e.Directory }) {
+		t.Errorf("listed %v", listed.Entries)
+	}
+
+	if _, err := createDirectory(parent, " 新项目"); connect.CodeOf(err) != connect.CodeAlreadyExists {
+		t.Errorf("again: %v", err)
+	}
+	for _, name := range []string{"", ".", "..", "a/b", `a\b`, "a\x00b"} {
+		if _, err := createDirectory(parent, name); connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Errorf("name %q: %v", name, err)
+		}
+	}
+	if _, err := createDirectory("relative", "a"); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Errorf("relative parent: %v", err)
+	}
+	if _, err := createDirectory(filepath.Join(parent, "missing"), "a"); connect.CodeOf(err) != connect.CodeNotFound {
+		t.Errorf("missing parent: %v", err)
+	}
+	file := filepath.Join(parent, "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := createDirectory(file, "a"); err == nil {
+		t.Error("made a directory in a file")
+	}
+}
+
+// "~" and "~/..." are under the home directory, which an empty path lists.
+func TestBrowseHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	if err := os.Mkdir(filepath.Join(home, "proj"), 0o777); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{"": home, "~": home, "~/proj": filepath.Join(home, "proj")} {
+		res, err := browse(path)
+		if err != nil || res.Path != filepath.ToSlash(want) {
+			t.Errorf("browse(%q) = %v, %v; want %s", path, res, err, want)
+		}
+	}
+	if _, err := browse("~other/proj"); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Errorf("another user's home: %v", err)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"unicode/utf16"
 
+	"connectrpc.com/connect/v2"
 	"golang.org/x/sys/windows"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
@@ -32,4 +33,14 @@ func browseRoots(path string) (*nodev1.BrowseDirectoryResponse, bool, error) {
 		res.Entries = append(res.Entries, &nodev1.DirectoryEntry{Name: root, Directory: true, Path: root + "/"})
 	}
 	return res, true, nil
+}
+
+// checkDirName refuses directory names the filesystem would not keep as
+// given: Windows drops trailing dots and spaces, so the directory made would
+// not be at the path given back.
+func checkDirName(name string) error {
+	if strings.HasSuffix(name, ".") || strings.HasSuffix(name, " ") {
+		return connect.Errorf(connect.CodeInvalidArgument, "Windows 上的文件夹名不能以点或空格结尾：%q", name)
+	}
+	return nil
 }

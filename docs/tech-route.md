@@ -200,7 +200,7 @@ hub 自己的服务（`molchuan.hub.v1`）：
 
 节点的服务（`molchuan.node.v1`，经 `/nodes/{node}/` 访问）：
 
-- **WorkspaceService**：`ListWorkspaces`、`CreateWorkspace`（已有目录）、`UpdateWorkspace`、`DeleteWorkspace`、`BrowseDirectory`（每个条目带绝对路径 `path`；Windows 上 `"/"` 列出各盘符，盘符根的上一级就是它）
+- **WorkspaceService**：`ListWorkspaces`、`CreateWorkspace`（已有目录，可带显示名；路径已是工作区时原样返回，不改名）、`UpdateWorkspace`、`DeleteWorkspace`、`BrowseDirectory`（路径可写成 `~` 或 `~/…`；每个条目带绝对路径 `path`；Windows 上 `"/"` 列出各盘符，盘符根的上一级就是它）、`CreateDirectory`（在已有目录里新建一级子目录，名字照原样使用；重名返回 `ALREADY_EXISTS`；Windows 上拒绝以点或空格结尾的名字，因为系统会悄悄去掉它们）
 - **SessionService**：
   - 基本：`ListSessions`、`CreateSession`、`GetSessionView`（可以只取最后几轮，并告知前面省略了几轮）、`SendMessage`（立即发送、排队或插话）、`Interrupt`、`AnswerPrompt`（批准、提问和计划卡片的回应）、`UpdateSession`（标题、模型、模式、选项、置顶、归档）、`DeleteSession`
   - 排队消息：`UpdateQueuedMessage`、`DeleteQueuedMessage`
