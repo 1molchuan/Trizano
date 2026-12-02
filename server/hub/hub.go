@@ -37,9 +37,8 @@ import (
 )
 
 const (
-	// The events kept for clients that reconnect: an hour's, so a browser or
-	// phone that slept that long resumes instead of reloading, but no more
-	// than a client takes sooner than it reloads the few timelines it shows.
+	// The entry's own events kept for clients that reconnect: an hour's, as
+	// nodes keep theirs. Nodes' events stay on the nodes.
 	eventMaxBytes     = 4 << 20
 	eventMaxAge       = time.Hour
 	heartbeatInterval = 15 * time.Second
@@ -229,6 +228,8 @@ func (h *Hub) expectedNodeBuild(goos, goarch string) string {
 	return ""
 }
 
+// publish appends one of the entry's own events: a node's state or removal,
+// pairings or enrollments.
 func (h *Hub) publish(ev *hubv1.Event) {
 	h.events.Append(func(seq uint64) *hubv1.Event {
 		ev.Seq = seq
@@ -422,46 +423,5 @@ func (h *Hub) freeID(host, distro string) (string, error) {
 			}
 		}
 		id = fmt.Sprintf("%s-%d", base, i)
-	}
-}
-
-type eventService struct{ h *Hub }
-
-func (s eventService) Watch(ctx context.Context, req *hubv1.WatchRequest, stream hubv1connect.EventServiceWatchServerStream) error {
-	sub := s.h.events.Subscribe(req.Since, s.h.events.Boot())
-	defer sub.Close()
-	seq := sub.Head
-	if sub.Resumed {
-		seq = req.Since
-	}
-	send := func(ev *hubv1.Event) error {
-		seq = ev.Seq
-		return stream.Send(&hubv1.WatchResponse{Event: ev})
-	}
-	if err := send(&hubv1.Event{Seq: seq, Kind: &hubv1.Event_Hello{Hello: &hubv1.Hello{Resumed: sub.Resumed}}}); err != nil {
-		return err
-	}
-	for _, ev := range sub.Backlog {
-		if err := send(ev); err != nil {
-			return err
-		}
-	}
-	heartbeat := time.NewTicker(heartbeatInterval)
-	defer heartbeat.Stop()
-	for {
-		select {
-		case ev := <-sub.C():
-			if err := send(ev); err != nil {
-				return err
-			}
-		case <-heartbeat.C:
-			if err := send(&hubv1.Event{Seq: seq, Kind: &hubv1.Event_Heartbeat{Heartbeat: &hubv1.Heartbeat{}}}); err != nil {
-				return err
-			}
-		case <-sub.Done():
-			return connect.NewError(connect.CodeUnavailable, sub.Err().Error())
-		case <-ctx.Done():
-			return ctx.Err()
-		}
 	}
 }

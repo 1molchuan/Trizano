@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -33,11 +34,14 @@ import (
 type testHub struct {
 	url     string
 	dataDir string
+	cfg     hub.Config
 	// token signs in the device startHub paired.
 	token  string
 	admin  hubv1connect.DeviceServiceClient
 	events <-chan *hubv1.Event
 	ctx    context.Context
+	// stop shuts the hub down before the test ends.
+	stop func()
 }
 
 // client calls the hub API under path as the paired device.
@@ -63,7 +67,16 @@ func startHub(t *testing.T, bin string, cfg hub.Config) *testHub {
 	t.Cleanup(func() { stopDaemon(t, local) })
 	cfg.DataDir = t.TempDir()
 	cfg.Local = nodes.LocalDialer{Bin: filepath.Join(bin, "molchuan-node"+exe), Root: local.Root}
+	th := runHub(t, cfg)
+	_, signIn := pairDevice(t, th, "test runner")
+	th.token = signIn.Token
+	th.events = watch(t, th.ctx, hubv1connect.NewEventServiceClient(th.client("")), &hubv1.WatchRequest{})
+	return th
+}
 
+// runHub serves a hub on cfg until the test ends or the hub is stopped.
+func runHub(t *testing.T, cfg hub.Config) *testHub {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	h, err := hub.New(ctx, cfg)
 	if err != nil {
@@ -76,22 +89,33 @@ func startHub(t *testing.T, bin string, cfg hub.Config) *testHub {
 	}
 	adminSrv := &http.Server{Handler: h.AdminHandler()}
 	go adminSrv.Serve(adminLn)
-	// Cleanups run last-in first-out: cancel ends the event stream before the
-	// servers close, and the hub closes last.
-	t.Cleanup(func() { h.Close() })
-	t.Cleanup(srv.Close)
-	t.Cleanup(func() { adminSrv.Close() })
-	t.Cleanup(cancel)
-	th := &testHub{
+	// cancel ends the event streams before the servers close, and the hub
+	// closes last.
+	stop := sync.OnceFunc(func() {
+		cancel()
+		adminSrv.Close()
+		srv.Close()
+		h.Close()
+	})
+	t.Cleanup(stop)
+	return &testHub{
 		url:     srv.URL,
 		dataDir: cfg.DataDir,
+		cfg:     cfg,
 		admin:   adminClient(hub.AdminSocket(cfg.DataDir)),
 		ctx:     ctx,
+		stop:    stop,
 	}
-	_, signIn := pairDevice(t, th, "test runner")
-	th.token = signIn.Token
-	th.events = watch(t, ctx, hubv1connect.NewEventServiceClient(th.client("")))
-	return th
+}
+
+// restart stops the hub and serves another on its data and local node, as
+// when the hub's machine restarts it. The device stays signed in.
+func (th *testHub) restart(t *testing.T) *testHub {
+	t.Helper()
+	th.stop()
+	again := runHub(t, th.cfg)
+	again.token = th.token
+	return again
 }
 
 // TestSessionThroughHub drives a session the way the web client does: JSON
@@ -183,6 +207,14 @@ func nodeOnline(name string) func(*hubv1.Event) bool {
 	}
 }
 
+// nodeHello matches the hello the node's events start with: from then on the
+// watch has every event of the node.
+func nodeHello(name string) func(*hubv1.Event) bool {
+	return func(ev *hubv1.Event) bool {
+		return ev.GetNodeEvent().GetNode() == name && ev.GetNodeEvent().GetEvent().GetHello() != nil
+	}
+}
+
 func sessionIdle(name string) func(*hubv1.Event) bool {
 	return func(ev *hubv1.Event) bool {
 		s := ev.GetNodeEvent().GetEvent().GetSession().GetSession()
@@ -228,8 +260,8 @@ func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
 	return http.DefaultTransport.RoundTrip(r)
 }
 
-func watch(t *testing.T, ctx context.Context, c hubv1connect.EventServiceClient) <-chan *hubv1.Event {
-	stream, err := c.Watch(ctx, &hubv1.WatchRequest{})
+func watch(t *testing.T, ctx context.Context, c hubv1connect.EventServiceClient, req *hubv1.WatchRequest) <-chan *hubv1.Event {
+	stream, err := c.Watch(ctx, req)
 	if err != nil {
 		t.Fatal(err)
 	}

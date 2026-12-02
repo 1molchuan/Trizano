@@ -28,7 +28,7 @@ func (fakeSystem) GetInfo(context.Context, *nodev1.GetInfoRequest) (*nodev1.GetI
 type fakeEvents struct{}
 
 func (fakeEvents) Watch(ctx context.Context, _ *nodev1.WatchRequest, stream nodev1connect.EventServiceWatchServerStream) error {
-	if err := stream.Send(&nodev1.WatchResponse{Event: &nodev1.Event{Seq: 1, Kind: &nodev1.Event_Hello{Hello: &nodev1.Hello{}}}}); err != nil {
+	if err := stream.Send(&nodev1.WatchResponse{Event: &nodev1.Event{Seq: 1, Kind: &nodev1.Event_Hello{Hello: &nodev1.Hello{Boot: "b"}}}}); err != nil {
 		return err
 	}
 	<-ctx.Done()
