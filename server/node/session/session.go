@@ -70,18 +70,18 @@ type Session struct {
 	// unsaved are the items streamed into since they were stored.
 	unsaved map[string]bool
 	// idle fires once the session was left alone for timelineIdle.
-	idle            *time.Timer
-	driverToSession map[string]string
-	sessionToDriver map[string]string
+	idle             *time.Timer
+	driverToSession  map[string]string
+	sessionToDriver  map[string]string
 	conn             driver.Conn
 	turn             string
 	turnIDBySeq      map[int64]string
 	autoDeniedByTurn map[string]int
 	turnStart        time.Time
-	lastProgress    time.Time
-	genStart        time.Time
-	genElapsed      time.Duration
-	interrupting    bool
+	lastProgress     time.Time
+	genStart         time.Time
+	genElapsed       time.Duration
+	interrupting     bool
 	// restart tells Send to start the agent again before the next turn, as
 	// settings it took need.
 	restart bool

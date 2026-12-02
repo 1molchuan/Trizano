@@ -287,10 +287,10 @@ func TestDiscussCLIViaParentWatchThroughHub(t *testing.T) {
 }
 
 // TestDiscussionClaudeBgAgentsThroughHub verifies both:
-// 1. A discussion room waits for Claude's background subagent continuations to
-//    finish before collecting its entry and parsing discussion-meta.
-// 2. Stopping a discussion room mid-flight stops Claude's running background
-//    subagents and settles both the room and participant cleanly to IDLE.
+//  1. A discussion room waits for Claude's background subagent continuations to
+//     finish before collecting its entry and parsing discussion-meta.
+//  2. Stopping a discussion room mid-flight stops Claude's running background
+//     subagents and settles both the room and participant cleanly to IDLE.
 func TestDiscussionClaudeBgAgentsThroughHub(t *testing.T) {
 	bin := t.TempDir()
 	build(t, filepath.Join(bin, "molchuan-node"+exe), "../cmd/molchuan-node")
