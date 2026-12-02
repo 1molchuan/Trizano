@@ -50,6 +50,22 @@ message WatchCallback {
   // Detailed context (pending prompts, stall duration, etc.) formatted into the
   // parent agent prompt; compact UI pills render note instead.
   string detail = 7;
+  // Observed turn sequence on the watched session when this callback was produced.
+  int64 turn_seq = 8;
+  // Pending prompts observed when outcome is WATCH_OUTCOME_NEEDS_INPUT.
+  repeated WatchPrompt pending_prompts = 9;
+}
+
+// WatchPrompt carries a pending prompt snapshot inside a watch callback so
+// WatchReceiver consumers (such as discussion rooms) can proxy prompts without
+// an extra round-trip.
+message WatchPrompt {
+  string item_id = 1;
+  PromptKind kind = 2;
+  string title = 3;
+  string body = 4;
+  repeated PromptQuestion questions = 5;
+  repeated PromptOption options = 6;
 }
 
 enum WatchOutcome {
@@ -60,6 +76,8 @@ enum WatchOutcome {
   WATCH_OUTCOME_NEEDS_INPUT = 4;
   WATCH_OUTCOME_TIMED_OUT = 5;
   WATCH_OUTCOME_STALLED = 6;
+  // Emitted to WatchReceiver consumers when previously pending prompts are cleared while the turn continues.
+  WATCH_OUTCOME_INPUT_CLEARED = 7;
 }
 
 // Attachment is a file uploaded by the user to the node and sent with a

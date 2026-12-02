@@ -510,6 +510,7 @@ message PendingQuestionSummary {
   string body = 3;
   repeated PromptQuestion questions = 4;
   repeated PromptOption options = 5;
+  PromptKind kind = 6;
 }
 
 message WatchSessionRequest {

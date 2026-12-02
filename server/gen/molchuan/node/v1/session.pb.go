@@ -3377,6 +3377,7 @@ type PendingQuestionSummary struct {
 	Body          string                 `protobuf:"bytes,3,opt,name=body,proto3" json:"body,omitempty"`
 	Questions     []*PromptQuestion      `protobuf:"bytes,4,rep,name=questions,proto3" json:"questions,omitempty"`
 	Options       []*PromptOption        `protobuf:"bytes,5,rep,name=options,proto3" json:"options,omitempty"`
+	Kind          PromptKind             `protobuf:"varint,6,opt,name=kind,proto3,enum=molchuan.node.v1.PromptKind" json:"kind,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3444,6 +3445,13 @@ func (x *PendingQuestionSummary) GetOptions() []*PromptOption {
 		return x.Options
 	}
 	return nil
+}
+
+func (x *PendingQuestionSummary) GetKind() PromptKind {
+	if x != nil {
+		return x.Kind
+	}
+	return PromptKind_PROMPT_KIND_UNSPECIFIED
 }
 
 type WatchSessionRequest struct {
@@ -5315,13 +5323,14 @@ const file_molchuan_node_v1_session_proto_rawDesc = "" +
 	"\x0eassistant_text\x18\x05 \x01(\tR\rassistantText\x12\x1e\n" +
 	"\n" +
 	"activities\x18\x06 \x03(\tR\n" +
-	"activities\"\xd5\x01\n" +
+	"activities\"\x87\x02\n" +
 	"\x16PendingQuestionSummary\x12\x17\n" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x12\n" +
 	"\x04body\x18\x03 \x01(\tR\x04body\x12>\n" +
 	"\tquestions\x18\x04 \x03(\v2 .molchuan.node.v1.PromptQuestionR\tquestions\x128\n" +
-	"\aoptions\x18\x05 \x03(\v2\x1e.molchuan.node.v1.PromptOptionR\aoptions\"\xaf\x01\n" +
+	"\aoptions\x18\x05 \x03(\v2\x1e.molchuan.node.v1.PromptOptionR\aoptions\x120\n" +
+	"\x04kind\x18\x06 \x01(\x0e2\x1c.molchuan.node.v1.PromptKindR\x04kind\"\xaf\x01\n" +
 	"\x13WatchSessionRequest\x12\x18\n" +
 	"\asession\x18\x01 \x01(\tR\asession\x12$\n" +
 	"\x0enotify_node_id\x18\x02 \x01(\tR\fnotifyNodeId\x12%\n" +
@@ -5598,8 +5607,9 @@ var file_molchuan_node_v1_session_proto_goTypes = []any{
 	(*Attachment)(nil),                     // 83: molchuan.node.v1.Attachment
 	(*PromptQuestion)(nil),                 // 84: molchuan.node.v1.PromptQuestion
 	(*PromptOption)(nil),                   // 85: molchuan.node.v1.PromptOption
-	(WatchOutcome)(0),                      // 86: molchuan.node.v1.WatchOutcome
-	(*WatchCallback)(nil),                  // 87: molchuan.node.v1.WatchCallback
+	(PromptKind)(0),                        // 86: molchuan.node.v1.PromptKind
+	(WatchOutcome)(0),                      // 87: molchuan.node.v1.WatchOutcome
+	(*WatchCallback)(nil),                  // 88: molchuan.node.v1.WatchCallback
 }
 var file_molchuan_node_v1_session_proto_depIdxs = []int32{
 	1,  // 0: molchuan.node.v1.Session.state:type_name -> molchuan.node.v1.SessionState
@@ -5649,82 +5659,83 @@ var file_molchuan_node_v1_session_proto_depIdxs = []int32{
 	80, // 44: molchuan.node.v1.TurnSummary.outcome:type_name -> molchuan.node.v1.TurnOutcome
 	84, // 45: molchuan.node.v1.PendingQuestionSummary.questions:type_name -> molchuan.node.v1.PromptQuestion
 	85, // 46: molchuan.node.v1.PendingQuestionSummary.options:type_name -> molchuan.node.v1.PromptOption
-	5,  // 47: molchuan.node.v1.WatchSessionResponse.state:type_name -> molchuan.node.v1.WatchRegistrationState
-	86, // 48: molchuan.node.v1.WatchSessionResponse.outcome:type_name -> molchuan.node.v1.WatchOutcome
-	47, // 49: molchuan.node.v1.WatchSessionResponse.pending_questions:type_name -> molchuan.node.v1.PendingQuestionSummary
-	86, // 50: molchuan.node.v1.SessionWatch.outcome:type_name -> molchuan.node.v1.WatchOutcome
-	79, // 51: molchuan.node.v1.SessionWatch.create_time:type_name -> google.protobuf.Timestamp
-	79, // 52: molchuan.node.v1.SessionWatch.update_time:type_name -> google.protobuf.Timestamp
-	79, // 53: molchuan.node.v1.SessionWatch.undelivered_since:type_name -> google.protobuf.Timestamp
-	52, // 54: molchuan.node.v1.ListWatchesResponse.watches:type_name -> molchuan.node.v1.SessionWatch
-	87, // 55: molchuan.node.v1.DeliverWatchNoticeRequest.callbacks:type_name -> molchuan.node.v1.WatchCallback
-	2,  // 56: molchuan.node.v1.UpdateQueuedMessageRequest.mode:type_name -> molchuan.node.v1.SendMode
-	6,  // 57: molchuan.node.v1.UpdateQueuedMessageResponse.session:type_name -> molchuan.node.v1.Session
-	6,  // 58: molchuan.node.v1.DeleteQueuedMessageResponse.session:type_name -> molchuan.node.v1.Session
-	79, // 59: molchuan.node.v1.NativeSession.update_time:type_name -> google.protobuf.Timestamp
-	61, // 60: molchuan.node.v1.DiscoverNativeSessionsResponse.sessions:type_name -> molchuan.node.v1.NativeSession
-	6,  // 61: molchuan.node.v1.ImportNativeSessionResponse.session:type_name -> molchuan.node.v1.Session
-	6,  // 62: molchuan.node.v1.ForkSessionResponse.session:type_name -> molchuan.node.v1.Session
-	6,  // 63: molchuan.node.v1.RewindSessionResponse.session:type_name -> molchuan.node.v1.Session
-	70, // 64: molchuan.node.v1.ListSkillsResponse.skills:type_name -> molchuan.node.v1.Skill
-	6,  // 65: molchuan.node.v1.RegenerateSessionTitleResponse.session:type_name -> molchuan.node.v1.Session
-	14, // 66: molchuan.node.v1.SessionService.ListSessions:input_type -> molchuan.node.v1.ListSessionsRequest
-	16, // 67: molchuan.node.v1.SessionService.CreateSession:input_type -> molchuan.node.v1.CreateSessionRequest
-	18, // 68: molchuan.node.v1.SessionService.GetSessionView:input_type -> molchuan.node.v1.GetSessionViewRequest
-	21, // 69: molchuan.node.v1.SessionService.SendMessage:input_type -> molchuan.node.v1.SendMessageRequest
-	24, // 70: molchuan.node.v1.SessionService.Interrupt:input_type -> molchuan.node.v1.InterruptRequest
-	26, // 71: molchuan.node.v1.SessionService.AnswerPrompt:input_type -> molchuan.node.v1.AnswerPromptRequest
-	29, // 72: molchuan.node.v1.SessionService.UpdateSession:input_type -> molchuan.node.v1.UpdateSessionRequest
-	31, // 73: molchuan.node.v1.SessionService.DeleteSession:input_type -> molchuan.node.v1.DeleteSessionRequest
-	34, // 74: molchuan.node.v1.SessionService.ListTasks:input_type -> molchuan.node.v1.ListTasksRequest
-	36, // 75: molchuan.node.v1.SessionService.StopTask:input_type -> molchuan.node.v1.StopTaskRequest
-	38, // 76: molchuan.node.v1.SessionService.GetTaskOutput:input_type -> molchuan.node.v1.GetTaskOutputRequest
-	40, // 77: molchuan.node.v1.SessionService.BuildHandoffContext:input_type -> molchuan.node.v1.BuildHandoffContextRequest
-	42, // 78: molchuan.node.v1.SessionService.HandoffSession:input_type -> molchuan.node.v1.HandoffSessionRequest
-	44, // 79: molchuan.node.v1.SessionService.ReadSessionSummary:input_type -> molchuan.node.v1.ReadSessionSummaryRequest
-	48, // 80: molchuan.node.v1.SessionService.WatchSession:input_type -> molchuan.node.v1.WatchSessionRequest
-	50, // 81: molchuan.node.v1.SessionService.UnwatchSession:input_type -> molchuan.node.v1.UnwatchSessionRequest
-	53, // 82: molchuan.node.v1.SessionService.ListWatches:input_type -> molchuan.node.v1.ListWatchesRequest
-	55, // 83: molchuan.node.v1.SessionService.DeliverWatchNotice:input_type -> molchuan.node.v1.DeliverWatchNoticeRequest
-	57, // 84: molchuan.node.v1.SessionService.UpdateQueuedMessage:input_type -> molchuan.node.v1.UpdateQueuedMessageRequest
-	59, // 85: molchuan.node.v1.SessionService.DeleteQueuedMessage:input_type -> molchuan.node.v1.DeleteQueuedMessageRequest
-	62, // 86: molchuan.node.v1.SessionService.DiscoverNativeSessions:input_type -> molchuan.node.v1.DiscoverNativeSessionsRequest
-	64, // 87: molchuan.node.v1.SessionService.ImportNativeSession:input_type -> molchuan.node.v1.ImportNativeSessionRequest
-	66, // 88: molchuan.node.v1.SessionService.ForkSession:input_type -> molchuan.node.v1.ForkSessionRequest
-	68, // 89: molchuan.node.v1.SessionService.RewindSession:input_type -> molchuan.node.v1.RewindSessionRequest
-	71, // 90: molchuan.node.v1.SessionService.ListSkills:input_type -> molchuan.node.v1.ListSkillsRequest
-	73, // 91: molchuan.node.v1.SessionService.RegenerateSessionTitle:input_type -> molchuan.node.v1.RegenerateSessionTitleRequest
-	15, // 92: molchuan.node.v1.SessionService.ListSessions:output_type -> molchuan.node.v1.ListSessionsResponse
-	17, // 93: molchuan.node.v1.SessionService.CreateSession:output_type -> molchuan.node.v1.CreateSessionResponse
-	19, // 94: molchuan.node.v1.SessionService.GetSessionView:output_type -> molchuan.node.v1.GetSessionViewResponse
-	23, // 95: molchuan.node.v1.SessionService.SendMessage:output_type -> molchuan.node.v1.SendMessageResponse
-	25, // 96: molchuan.node.v1.SessionService.Interrupt:output_type -> molchuan.node.v1.InterruptResponse
-	28, // 97: molchuan.node.v1.SessionService.AnswerPrompt:output_type -> molchuan.node.v1.AnswerPromptResponse
-	30, // 98: molchuan.node.v1.SessionService.UpdateSession:output_type -> molchuan.node.v1.UpdateSessionResponse
-	32, // 99: molchuan.node.v1.SessionService.DeleteSession:output_type -> molchuan.node.v1.DeleteSessionResponse
-	35, // 100: molchuan.node.v1.SessionService.ListTasks:output_type -> molchuan.node.v1.ListTasksResponse
-	37, // 101: molchuan.node.v1.SessionService.StopTask:output_type -> molchuan.node.v1.StopTaskResponse
-	39, // 102: molchuan.node.v1.SessionService.GetTaskOutput:output_type -> molchuan.node.v1.GetTaskOutputResponse
-	41, // 103: molchuan.node.v1.SessionService.BuildHandoffContext:output_type -> molchuan.node.v1.BuildHandoffContextResponse
-	43, // 104: molchuan.node.v1.SessionService.HandoffSession:output_type -> molchuan.node.v1.HandoffSessionResponse
-	45, // 105: molchuan.node.v1.SessionService.ReadSessionSummary:output_type -> molchuan.node.v1.ReadSessionSummaryResponse
-	49, // 106: molchuan.node.v1.SessionService.WatchSession:output_type -> molchuan.node.v1.WatchSessionResponse
-	51, // 107: molchuan.node.v1.SessionService.UnwatchSession:output_type -> molchuan.node.v1.UnwatchSessionResponse
-	54, // 108: molchuan.node.v1.SessionService.ListWatches:output_type -> molchuan.node.v1.ListWatchesResponse
-	56, // 109: molchuan.node.v1.SessionService.DeliverWatchNotice:output_type -> molchuan.node.v1.DeliverWatchNoticeResponse
-	58, // 110: molchuan.node.v1.SessionService.UpdateQueuedMessage:output_type -> molchuan.node.v1.UpdateQueuedMessageResponse
-	60, // 111: molchuan.node.v1.SessionService.DeleteQueuedMessage:output_type -> molchuan.node.v1.DeleteQueuedMessageResponse
-	63, // 112: molchuan.node.v1.SessionService.DiscoverNativeSessions:output_type -> molchuan.node.v1.DiscoverNativeSessionsResponse
-	65, // 113: molchuan.node.v1.SessionService.ImportNativeSession:output_type -> molchuan.node.v1.ImportNativeSessionResponse
-	67, // 114: molchuan.node.v1.SessionService.ForkSession:output_type -> molchuan.node.v1.ForkSessionResponse
-	69, // 115: molchuan.node.v1.SessionService.RewindSession:output_type -> molchuan.node.v1.RewindSessionResponse
-	72, // 116: molchuan.node.v1.SessionService.ListSkills:output_type -> molchuan.node.v1.ListSkillsResponse
-	74, // 117: molchuan.node.v1.SessionService.RegenerateSessionTitle:output_type -> molchuan.node.v1.RegenerateSessionTitleResponse
-	92, // [92:118] is the sub-list for method output_type
-	66, // [66:92] is the sub-list for method input_type
-	66, // [66:66] is the sub-list for extension type_name
-	66, // [66:66] is the sub-list for extension extendee
-	0,  // [0:66] is the sub-list for field type_name
+	86, // 47: molchuan.node.v1.PendingQuestionSummary.kind:type_name -> molchuan.node.v1.PromptKind
+	5,  // 48: molchuan.node.v1.WatchSessionResponse.state:type_name -> molchuan.node.v1.WatchRegistrationState
+	87, // 49: molchuan.node.v1.WatchSessionResponse.outcome:type_name -> molchuan.node.v1.WatchOutcome
+	47, // 50: molchuan.node.v1.WatchSessionResponse.pending_questions:type_name -> molchuan.node.v1.PendingQuestionSummary
+	87, // 51: molchuan.node.v1.SessionWatch.outcome:type_name -> molchuan.node.v1.WatchOutcome
+	79, // 52: molchuan.node.v1.SessionWatch.create_time:type_name -> google.protobuf.Timestamp
+	79, // 53: molchuan.node.v1.SessionWatch.update_time:type_name -> google.protobuf.Timestamp
+	79, // 54: molchuan.node.v1.SessionWatch.undelivered_since:type_name -> google.protobuf.Timestamp
+	52, // 55: molchuan.node.v1.ListWatchesResponse.watches:type_name -> molchuan.node.v1.SessionWatch
+	88, // 56: molchuan.node.v1.DeliverWatchNoticeRequest.callbacks:type_name -> molchuan.node.v1.WatchCallback
+	2,  // 57: molchuan.node.v1.UpdateQueuedMessageRequest.mode:type_name -> molchuan.node.v1.SendMode
+	6,  // 58: molchuan.node.v1.UpdateQueuedMessageResponse.session:type_name -> molchuan.node.v1.Session
+	6,  // 59: molchuan.node.v1.DeleteQueuedMessageResponse.session:type_name -> molchuan.node.v1.Session
+	79, // 60: molchuan.node.v1.NativeSession.update_time:type_name -> google.protobuf.Timestamp
+	61, // 61: molchuan.node.v1.DiscoverNativeSessionsResponse.sessions:type_name -> molchuan.node.v1.NativeSession
+	6,  // 62: molchuan.node.v1.ImportNativeSessionResponse.session:type_name -> molchuan.node.v1.Session
+	6,  // 63: molchuan.node.v1.ForkSessionResponse.session:type_name -> molchuan.node.v1.Session
+	6,  // 64: molchuan.node.v1.RewindSessionResponse.session:type_name -> molchuan.node.v1.Session
+	70, // 65: molchuan.node.v1.ListSkillsResponse.skills:type_name -> molchuan.node.v1.Skill
+	6,  // 66: molchuan.node.v1.RegenerateSessionTitleResponse.session:type_name -> molchuan.node.v1.Session
+	14, // 67: molchuan.node.v1.SessionService.ListSessions:input_type -> molchuan.node.v1.ListSessionsRequest
+	16, // 68: molchuan.node.v1.SessionService.CreateSession:input_type -> molchuan.node.v1.CreateSessionRequest
+	18, // 69: molchuan.node.v1.SessionService.GetSessionView:input_type -> molchuan.node.v1.GetSessionViewRequest
+	21, // 70: molchuan.node.v1.SessionService.SendMessage:input_type -> molchuan.node.v1.SendMessageRequest
+	24, // 71: molchuan.node.v1.SessionService.Interrupt:input_type -> molchuan.node.v1.InterruptRequest
+	26, // 72: molchuan.node.v1.SessionService.AnswerPrompt:input_type -> molchuan.node.v1.AnswerPromptRequest
+	29, // 73: molchuan.node.v1.SessionService.UpdateSession:input_type -> molchuan.node.v1.UpdateSessionRequest
+	31, // 74: molchuan.node.v1.SessionService.DeleteSession:input_type -> molchuan.node.v1.DeleteSessionRequest
+	34, // 75: molchuan.node.v1.SessionService.ListTasks:input_type -> molchuan.node.v1.ListTasksRequest
+	36, // 76: molchuan.node.v1.SessionService.StopTask:input_type -> molchuan.node.v1.StopTaskRequest
+	38, // 77: molchuan.node.v1.SessionService.GetTaskOutput:input_type -> molchuan.node.v1.GetTaskOutputRequest
+	40, // 78: molchuan.node.v1.SessionService.BuildHandoffContext:input_type -> molchuan.node.v1.BuildHandoffContextRequest
+	42, // 79: molchuan.node.v1.SessionService.HandoffSession:input_type -> molchuan.node.v1.HandoffSessionRequest
+	44, // 80: molchuan.node.v1.SessionService.ReadSessionSummary:input_type -> molchuan.node.v1.ReadSessionSummaryRequest
+	48, // 81: molchuan.node.v1.SessionService.WatchSession:input_type -> molchuan.node.v1.WatchSessionRequest
+	50, // 82: molchuan.node.v1.SessionService.UnwatchSession:input_type -> molchuan.node.v1.UnwatchSessionRequest
+	53, // 83: molchuan.node.v1.SessionService.ListWatches:input_type -> molchuan.node.v1.ListWatchesRequest
+	55, // 84: molchuan.node.v1.SessionService.DeliverWatchNotice:input_type -> molchuan.node.v1.DeliverWatchNoticeRequest
+	57, // 85: molchuan.node.v1.SessionService.UpdateQueuedMessage:input_type -> molchuan.node.v1.UpdateQueuedMessageRequest
+	59, // 86: molchuan.node.v1.SessionService.DeleteQueuedMessage:input_type -> molchuan.node.v1.DeleteQueuedMessageRequest
+	62, // 87: molchuan.node.v1.SessionService.DiscoverNativeSessions:input_type -> molchuan.node.v1.DiscoverNativeSessionsRequest
+	64, // 88: molchuan.node.v1.SessionService.ImportNativeSession:input_type -> molchuan.node.v1.ImportNativeSessionRequest
+	66, // 89: molchuan.node.v1.SessionService.ForkSession:input_type -> molchuan.node.v1.ForkSessionRequest
+	68, // 90: molchuan.node.v1.SessionService.RewindSession:input_type -> molchuan.node.v1.RewindSessionRequest
+	71, // 91: molchuan.node.v1.SessionService.ListSkills:input_type -> molchuan.node.v1.ListSkillsRequest
+	73, // 92: molchuan.node.v1.SessionService.RegenerateSessionTitle:input_type -> molchuan.node.v1.RegenerateSessionTitleRequest
+	15, // 93: molchuan.node.v1.SessionService.ListSessions:output_type -> molchuan.node.v1.ListSessionsResponse
+	17, // 94: molchuan.node.v1.SessionService.CreateSession:output_type -> molchuan.node.v1.CreateSessionResponse
+	19, // 95: molchuan.node.v1.SessionService.GetSessionView:output_type -> molchuan.node.v1.GetSessionViewResponse
+	23, // 96: molchuan.node.v1.SessionService.SendMessage:output_type -> molchuan.node.v1.SendMessageResponse
+	25, // 97: molchuan.node.v1.SessionService.Interrupt:output_type -> molchuan.node.v1.InterruptResponse
+	28, // 98: molchuan.node.v1.SessionService.AnswerPrompt:output_type -> molchuan.node.v1.AnswerPromptResponse
+	30, // 99: molchuan.node.v1.SessionService.UpdateSession:output_type -> molchuan.node.v1.UpdateSessionResponse
+	32, // 100: molchuan.node.v1.SessionService.DeleteSession:output_type -> molchuan.node.v1.DeleteSessionResponse
+	35, // 101: molchuan.node.v1.SessionService.ListTasks:output_type -> molchuan.node.v1.ListTasksResponse
+	37, // 102: molchuan.node.v1.SessionService.StopTask:output_type -> molchuan.node.v1.StopTaskResponse
+	39, // 103: molchuan.node.v1.SessionService.GetTaskOutput:output_type -> molchuan.node.v1.GetTaskOutputResponse
+	41, // 104: molchuan.node.v1.SessionService.BuildHandoffContext:output_type -> molchuan.node.v1.BuildHandoffContextResponse
+	43, // 105: molchuan.node.v1.SessionService.HandoffSession:output_type -> molchuan.node.v1.HandoffSessionResponse
+	45, // 106: molchuan.node.v1.SessionService.ReadSessionSummary:output_type -> molchuan.node.v1.ReadSessionSummaryResponse
+	49, // 107: molchuan.node.v1.SessionService.WatchSession:output_type -> molchuan.node.v1.WatchSessionResponse
+	51, // 108: molchuan.node.v1.SessionService.UnwatchSession:output_type -> molchuan.node.v1.UnwatchSessionResponse
+	54, // 109: molchuan.node.v1.SessionService.ListWatches:output_type -> molchuan.node.v1.ListWatchesResponse
+	56, // 110: molchuan.node.v1.SessionService.DeliverWatchNotice:output_type -> molchuan.node.v1.DeliverWatchNoticeResponse
+	58, // 111: molchuan.node.v1.SessionService.UpdateQueuedMessage:output_type -> molchuan.node.v1.UpdateQueuedMessageResponse
+	60, // 112: molchuan.node.v1.SessionService.DeleteQueuedMessage:output_type -> molchuan.node.v1.DeleteQueuedMessageResponse
+	63, // 113: molchuan.node.v1.SessionService.DiscoverNativeSessions:output_type -> molchuan.node.v1.DiscoverNativeSessionsResponse
+	65, // 114: molchuan.node.v1.SessionService.ImportNativeSession:output_type -> molchuan.node.v1.ImportNativeSessionResponse
+	67, // 115: molchuan.node.v1.SessionService.ForkSession:output_type -> molchuan.node.v1.ForkSessionResponse
+	69, // 116: molchuan.node.v1.SessionService.RewindSession:output_type -> molchuan.node.v1.RewindSessionResponse
+	72, // 117: molchuan.node.v1.SessionService.ListSkills:output_type -> molchuan.node.v1.ListSkillsResponse
+	74, // 118: molchuan.node.v1.SessionService.RegenerateSessionTitle:output_type -> molchuan.node.v1.RegenerateSessionTitleResponse
+	93, // [93:119] is the sub-list for method output_type
+	67, // [67:93] is the sub-list for method input_type
+	67, // [67:67] is the sub-list for extension type_name
+	67, // [67:67] is the sub-list for extension extendee
+	0,  // [0:67] is the sub-list for field type_name
 }
 
 func init() { file_molchuan_node_v1_session_proto_init() }
