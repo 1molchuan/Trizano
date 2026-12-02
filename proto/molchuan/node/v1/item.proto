@@ -45,6 +45,9 @@ message WatchCallback {
   string agent = 4;
   WatchOutcome outcome = 5;
   string note = 6;
+  // Detailed context (pending prompts, stall duration, etc.) formatted into the
+  // parent agent prompt; compact UI pills render note instead.
+  string detail = 7;
 }
 
 enum WatchOutcome {
@@ -54,6 +57,7 @@ enum WatchOutcome {
   WATCH_OUTCOME_INTERRUPTED = 3;
   WATCH_OUTCOME_NEEDS_INPUT = 4;
   WATCH_OUTCOME_TIMED_OUT = 5;
+  WATCH_OUTCOME_STALLED = 6;
 }
 
 // Attachment is a file uploaded by the user to the node and sent with a

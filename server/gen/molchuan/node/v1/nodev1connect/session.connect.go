@@ -65,6 +65,9 @@ const (
 	// SessionServiceWatchSessionProcedure is the procedure name of the SessionService's WatchSession
 	// RPC.
 	SessionServiceWatchSessionProcedure = "/molchuan.node.v1.SessionService/WatchSession"
+	// SessionServiceUnwatchSessionProcedure is the procedure name of the SessionService's
+	// UnwatchSession RPC.
+	SessionServiceUnwatchSessionProcedure = "/molchuan.node.v1.SessionService/UnwatchSession"
 	// SessionServiceListWatchesProcedure is the procedure name of the SessionService's ListWatches RPC.
 	SessionServiceListWatchesProcedure = "/molchuan.node.v1.SessionService/ListWatches"
 	// SessionServiceDeliverWatchNoticeProcedure is the procedure name of the SessionService's
@@ -200,6 +203,13 @@ var (
 			Procedure:  SessionServiceWatchSessionProcedure,
 		}
 	})
+	sessionServiceUnwatchSessionSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_session_proto.Services().ByName("SessionService").Methods().ByName("UnwatchSession"),
+			Procedure:  SessionServiceUnwatchSessionProcedure,
+		}
+	})
 	sessionServiceListWatchesSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -295,8 +305,10 @@ type SessionServiceClient interface {
 	HandoffSession(context.Context, *v1.HandoffSessionRequest) (*v1.HandoffSessionResponse, error)
 	// Reads structured turns, latest result, and pending questions for orchestration.
 	ReadSessionSummary(context.Context, *v1.ReadSessionSummaryRequest) (*v1.ReadSessionSummaryResponse, error)
-	// Registers a one-shot watch on a session to notify a parent once it ends or needs input.
+	// Subscribes to a session's active turn, notifying the caller on needs_input, stall, and completion.
 	WatchSession(context.Context, *v1.WatchSessionRequest) (*v1.WatchSessionResponse, error)
+	// Removes a watch subscription by watch_id or by (session, notify_node_id, notify_session).
+	UnwatchSession(context.Context, *v1.UnwatchSessionRequest) (*v1.UnwatchSessionResponse, error)
 	// Lists active and recently undeliverable watches on this node.
 	ListWatches(context.Context, *v1.ListWatchesRequest) (*v1.ListWatchesResponse, error)
 	// Delivers a watch callback into a local session once idle.
@@ -348,8 +360,10 @@ type SessionServiceHandler interface {
 	HandoffSession(context.Context, *v1.HandoffSessionRequest) (*v1.HandoffSessionResponse, error)
 	// Reads structured turns, latest result, and pending questions for orchestration.
 	ReadSessionSummary(context.Context, *v1.ReadSessionSummaryRequest) (*v1.ReadSessionSummaryResponse, error)
-	// Registers a one-shot watch on a session to notify a parent once it ends or needs input.
+	// Subscribes to a session's active turn, notifying the caller on needs_input, stall, and completion.
 	WatchSession(context.Context, *v1.WatchSessionRequest) (*v1.WatchSessionResponse, error)
+	// Removes a watch subscription by watch_id or by (session, notify_node_id, notify_session).
+	UnwatchSession(context.Context, *v1.UnwatchSessionRequest) (*v1.UnwatchSessionResponse, error)
 	// Lists active and recently undeliverable watches on this node.
 	ListWatches(context.Context, *v1.ListWatchesRequest) (*v1.ListWatchesResponse, error)
 	// Delivers a watch callback into a local session once idle.
@@ -392,6 +406,7 @@ func RegisterSessionServiceHandler(server *connect.Server, svc SessionServiceHan
 		connect.Method{Spec: sessionServiceHandoffSessionSpec(), Handler: adapter.handoffSession},
 		connect.Method{Spec: sessionServiceReadSessionSummarySpec(), Handler: adapter.readSessionSummary},
 		connect.Method{Spec: sessionServiceWatchSessionSpec(), Handler: adapter.watchSession},
+		connect.Method{Spec: sessionServiceUnwatchSessionSpec(), Handler: adapter.unwatchSession},
 		connect.Method{Spec: sessionServiceListWatchesSpec(), Handler: adapter.listWatches},
 		connect.Method{Spec: sessionServiceDeliverWatchNoticeSpec(), Handler: adapter.deliverWatchNotice},
 		connect.Method{Spec: sessionServiceUpdateQueuedMessageSpec(), Handler: adapter.updateQueuedMessage},
@@ -466,6 +481,10 @@ func (UnimplementedSessionServiceHandler) ReadSessionSummary(context.Context, *v
 
 func (UnimplementedSessionServiceHandler) WatchSession(context.Context, *v1.WatchSessionRequest) (*v1.WatchSessionResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SessionService.WatchSession is not implemented")
+}
+
+func (UnimplementedSessionServiceHandler) UnwatchSession(context.Context, *v1.UnwatchSessionRequest) (*v1.UnwatchSessionResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SessionService.UnwatchSession is not implemented")
 }
 
 func (UnimplementedSessionServiceHandler) ListWatches(context.Context, *v1.ListWatchesRequest) (*v1.ListWatchesResponse, error) {
@@ -627,6 +646,14 @@ func (c *sessionServiceClient) ReadSessionSummary(ctx context.Context, req *v1.R
 func (c *sessionServiceClient) WatchSession(ctx context.Context, req *v1.WatchSessionRequest) (*v1.WatchSessionResponse, error) {
 	var res v1.WatchSessionResponse
 	if err := c.client.CallUnary(ctx, sessionServiceWatchSessionSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sessionServiceClient) UnwatchSession(ctx context.Context, req *v1.UnwatchSessionRequest) (*v1.UnwatchSessionResponse, error) {
+	var res v1.UnwatchSessionResponse
+	if err := c.client.CallUnary(ctx, sessionServiceUnwatchSessionSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -888,6 +915,18 @@ func (h sessionServiceHandler) watchSession(ctx context.Context, _ connect.Spec,
 		return err
 	}
 	res, err := h.svc.WatchSession(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sessionServiceHandler) unwatchSession(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UnwatchSessionRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UnwatchSession(ctx, &req)
 	if err != nil {
 		return err
 	}

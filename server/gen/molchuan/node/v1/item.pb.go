@@ -33,6 +33,7 @@ const (
 	WatchOutcome_WATCH_OUTCOME_INTERRUPTED WatchOutcome = 3
 	WatchOutcome_WATCH_OUTCOME_NEEDS_INPUT WatchOutcome = 4
 	WatchOutcome_WATCH_OUTCOME_TIMED_OUT   WatchOutcome = 5
+	WatchOutcome_WATCH_OUTCOME_STALLED     WatchOutcome = 6
 )
 
 // Enum value maps for WatchOutcome.
@@ -44,6 +45,7 @@ var (
 		3: "WATCH_OUTCOME_INTERRUPTED",
 		4: "WATCH_OUTCOME_NEEDS_INPUT",
 		5: "WATCH_OUTCOME_TIMED_OUT",
+		6: "WATCH_OUTCOME_STALLED",
 	}
 	WatchOutcome_value = map[string]int32{
 		"WATCH_OUTCOME_UNSPECIFIED": 0,
@@ -52,6 +54,7 @@ var (
 		"WATCH_OUTCOME_INTERRUPTED": 3,
 		"WATCH_OUTCOME_NEEDS_INPUT": 4,
 		"WATCH_OUTCOME_TIMED_OUT":   5,
+		"WATCH_OUTCOME_STALLED":     6,
 	}
 )
 
@@ -847,13 +850,16 @@ func (x *UserMessage) GetWatchCallbacks() []*WatchCallback {
 }
 
 type WatchCallback struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	NodeId        string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
-	Session       string                 `protobuf:"bytes,2,opt,name=session,proto3" json:"session,omitempty"`
-	Title         string                 `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
-	Agent         string                 `protobuf:"bytes,4,opt,name=agent,proto3" json:"agent,omitempty"`
-	Outcome       WatchOutcome           `protobuf:"varint,5,opt,name=outcome,proto3,enum=molchuan.node.v1.WatchOutcome" json:"outcome,omitempty"`
-	Note          string                 `protobuf:"bytes,6,opt,name=note,proto3" json:"note,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	NodeId  string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	Session string                 `protobuf:"bytes,2,opt,name=session,proto3" json:"session,omitempty"`
+	Title   string                 `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
+	Agent   string                 `protobuf:"bytes,4,opt,name=agent,proto3" json:"agent,omitempty"`
+	Outcome WatchOutcome           `protobuf:"varint,5,opt,name=outcome,proto3,enum=molchuan.node.v1.WatchOutcome" json:"outcome,omitempty"`
+	Note    string                 `protobuf:"bytes,6,opt,name=note,proto3" json:"note,omitempty"`
+	// Detailed context (pending prompts, stall duration, etc.) formatted into the
+	// parent agent prompt; compact UI pills render note instead.
+	Detail        string `protobuf:"bytes,7,opt,name=detail,proto3" json:"detail,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -926,6 +932,13 @@ func (x *WatchCallback) GetOutcome() WatchOutcome {
 func (x *WatchCallback) GetNote() string {
 	if x != nil {
 		return x.Note
+	}
+	return ""
+}
+
+func (x *WatchCallback) GetDetail() string {
+	if x != nil {
+		return x.Detail
 	}
 	return ""
 }
@@ -2129,14 +2142,15 @@ const file_molchuan_node_v1_item_proto_rawDesc = "" +
 	"\vUserMessage\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12>\n" +
 	"\vattachments\x18\x02 \x03(\v2\x1c.molchuan.node.v1.AttachmentR\vattachments\x12H\n" +
-	"\x0fwatch_callbacks\x18\x03 \x03(\v2\x1f.molchuan.node.v1.WatchCallbackR\x0ewatchCallbacks\"\xbc\x01\n" +
+	"\x0fwatch_callbacks\x18\x03 \x03(\v2\x1f.molchuan.node.v1.WatchCallbackR\x0ewatchCallbacks\"\xd4\x01\n" +
 	"\rWatchCallback\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x18\n" +
 	"\asession\x18\x02 \x01(\tR\asession\x12\x14\n" +
 	"\x05title\x18\x03 \x01(\tR\x05title\x12\x14\n" +
 	"\x05agent\x18\x04 \x01(\tR\x05agent\x128\n" +
 	"\aoutcome\x18\x05 \x01(\x0e2\x1e.molchuan.node.v1.WatchOutcomeR\aoutcome\x12\x12\n" +
-	"\x04note\x18\x06 \x01(\tR\x04note\"a\n" +
+	"\x04note\x18\x06 \x01(\tR\x04note\x12\x16\n" +
+	"\x06detail\x18\a \x01(\tR\x06detail\"a\n" +
 	"\n" +
 	"Attachment\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
@@ -2228,14 +2242,15 @@ const file_molchuan_node_v1_item_proto_rawDesc = "" +
 	"\bcost_usd\x18\x05 \x01(\x01R\acostUsd\x12*\n" +
 	"\x11cache_read_tokens\x18\x06 \x01(\x03R\x0fcacheReadTokens\x12,\n" +
 	"\x12cache_write_tokens\x18\a \x01(\x03R\x10cacheWriteTokens\x121\n" +
-	"\x15output_tokens_per_sec\x18\b \x01(\x01R\x12outputTokensPerSec*\xbf\x01\n" +
+	"\x15output_tokens_per_sec\x18\b \x01(\x01R\x12outputTokensPerSec*\xda\x01\n" +
 	"\fWatchOutcome\x12\x1d\n" +
 	"\x19WATCH_OUTCOME_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17WATCH_OUTCOME_COMPLETED\x10\x01\x12\x18\n" +
 	"\x14WATCH_OUTCOME_FAILED\x10\x02\x12\x1d\n" +
 	"\x19WATCH_OUTCOME_INTERRUPTED\x10\x03\x12\x1d\n" +
 	"\x19WATCH_OUTCOME_NEEDS_INPUT\x10\x04\x12\x1b\n" +
-	"\x17WATCH_OUTCOME_TIMED_OUT\x10\x05*\xb6\x01\n" +
+	"\x17WATCH_OUTCOME_TIMED_OUT\x10\x05\x12\x19\n" +
+	"\x15WATCH_OUTCOME_STALLED\x10\x06*\xb6\x01\n" +
 	"\bToolKind\x12\x19\n" +
 	"\x15TOOL_KIND_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fTOOL_KIND_SHELL\x10\x01\x12\x12\n" +

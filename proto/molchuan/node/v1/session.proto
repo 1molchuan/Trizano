@@ -32,8 +32,10 @@ service SessionService {
   rpc HandoffSession(HandoffSessionRequest) returns (HandoffSessionResponse);
   // Reads structured turns, latest result, and pending questions for orchestration.
   rpc ReadSessionSummary(ReadSessionSummaryRequest) returns (ReadSessionSummaryResponse);
-  // Registers a one-shot watch on a session to notify a parent once it ends or needs input.
+  // Subscribes to a session's active turn, notifying the caller on needs_input, stall, and completion.
   rpc WatchSession(WatchSessionRequest) returns (WatchSessionResponse);
+  // Removes a watch subscription by watch_id or by (session, notify_node_id, notify_session).
+  rpc UnwatchSession(UnwatchSessionRequest) returns (UnwatchSessionResponse);
   // Lists active and recently undeliverable watches on this node.
   rpc ListWatches(ListWatchesRequest) returns (ListWatchesResponse);
   // Delivers a watch callback into a local session once idle.
@@ -103,6 +105,10 @@ message Session {
   int32 forked_at_turn = 25;
   // True while automatic or manual AI title generation is running.
   bool title_generating = 26;
+  // Monotonically incremented each time a new turn starts; never decreases on rewind.
+  int64 turn_seq = 27;
+  // Outcome of the most recently ended turn (or INTERRUPTED on restart recovery).
+  TurnOutcome last_turn_outcome = 28;
 }
 
 message SessionParent {
@@ -283,7 +289,10 @@ message QueuedMessage {
   google.protobuf.Timestamp create_time = 5;
 }
 
-message SendMessageResponse {}
+message SendMessageResponse {
+  // Turn sequence started for this message, or the currently running turn_seq when queued.
+  int64 turn_seq = 1;
+}
 
 message InterruptRequest {
   string session = 1;
@@ -463,11 +472,13 @@ message PendingQuestionSummary {
 message WatchSessionRequest {
   // Session on this node to watch ("sessions/{id}").
   string session = 1;
-  // Target session to notify when the watched session finishes or needs input.
+  // Target session to notify when the watched session needs input, stalls, or finishes.
   string notify_node_id = 2;
   string notify_session = 3;
   // Optional note included in the watch callback.
   string note = 4;
+  // Target turn_seq to watch. 0 attaches to the session's current turn (short-circuiting if already idle).
+  int64 armed_turn = 5;
 }
 
 enum WatchRegistrationState {
@@ -484,6 +495,19 @@ message WatchSessionResponse {
   repeated PendingQuestionSummary pending_questions = 4;
 }
 
+message UnwatchSessionRequest {
+  // Optional watch id to cancel directly.
+  string watch_id = 1;
+  // Cancel watches matching (session, notify_node_id, notify_session) when watch_id is empty.
+  string session = 2;
+  string notify_node_id = 3;
+  string notify_session = 4;
+}
+
+message UnwatchSessionResponse {
+  bool removed = 1;
+}
+
 message SessionWatch {
   string id = 1;
   string session = 2;
@@ -495,6 +519,9 @@ message SessionWatch {
   string last_error = 8;
   google.protobuf.Timestamp create_time = 9;
   google.protobuf.Timestamp update_time = 10;
+  int64 armed_turn = 11;
+  string delivered = 12;
+  google.protobuf.Timestamp undelivered_since = 13;
 }
 
 message ListWatchesRequest {
