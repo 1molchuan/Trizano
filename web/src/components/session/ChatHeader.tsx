@@ -25,7 +25,7 @@ import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
 import { useStartSession } from "~/components/AppSidebar";
 import { AgentIcon } from "~/components/AgentIcon";
-import { PaneMenu } from "~/components/panes/WorkRail";
+import { GitChangesChip, PaneAreaToggle, PaneMenu } from "~/components/panes/PaneToggle";
 import { StatusPill, useSessionStatus } from "~/components/SessionBits";
 import { splitCandidates } from "~/components/sidebar/model";
 import { OpenInButton } from "~/components/session/OpenInButton";
@@ -49,6 +49,7 @@ import { isMacDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
 import { isDiscussionSession, presetMeta } from "~/lib/discussion";
 import { BINDINGS, keysLabel } from "~/lib/keybindings";
 import { cn, isComposing } from "~/lib/utils";
+import { useLayout, usePaneViewOf } from "~/state/panes";
 import { splitSession, useSplitSession } from "~/state/split";
 import { sessionIdOf, useAppStore, type NodeData } from "~/state/store";
 
@@ -72,6 +73,11 @@ export function ChatHeader(props: {
   const { nodeId, node, session, workspace, scope, embedded = false, canSplit = false, onHandoff, onSearch, onCloseSplit } = props;
   const status = useSessionStatus(nodeId, session);
   const { open: sidebarOpen, isMobile } = useSidebar();
+  const layout = useLayout(scope);
+  const { away, launcher, mode } = usePaneViewOf(scope);
+  const areaShown = (layout.columns.length > 0 || launcher) && !away;
+  // While the panel is docked beside the chat, its own rightmost column header holds the toggle button.
+  const showHeaderToggle = !(areaShown && mode === "columns");
   const startSession = useStartSession();
   const parentSessionId = session.parent?.session ? sessionIdOf(session.parent.session) : "";
   const parentNodeId = session.parent?.nodeId || nodeId;
@@ -173,8 +179,10 @@ export function ChatHeader(props: {
       </ol>
       <div className="flex shrink-0 items-center gap-1.5">
         {status && <StatusPill status={status} />}
+        {!embedded && <GitChangesChip scope={scope} nodeId={nodeId} workspace={session.workspace} />}
         {!embedded && <OpenInButton nodeId={nodeId} node={node} workspace={workspace} scope={scope} root={session.worktreePath || workspace.path} />}
         {!embedded && <PaneMenu scope={scope} />}
+        {showHeaderToggle && <PaneAreaToggle scope={scope} nodeId={nodeId} session={session} expanded={areaShown} />}
         {embedded && onCloseSplit && (
           <Hint label="关闭分屏" side="bottom">
             <Button variant="ghost" size="icon-xs" aria-label="关闭分屏" onClick={onCloseSplit}>

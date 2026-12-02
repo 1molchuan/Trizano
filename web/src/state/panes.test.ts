@@ -177,11 +177,18 @@ describe("panes", () => {
     expect(layout().columns.map((c) => c.panes)).toEqual([["files"]]);
   });
 
-  it("puts the panes away as they are from the work rail and brings them back, the files pane when none is open", async () => {
+  it("opens the transient launcher when empty, collapses open panes, and restores them on toggleArea", async () => {
     const { panes, usePanes, usePaneView, layoutOf, isShown } = await load();
     const layout = () => layoutOf(usePanes.getState(), "a");
     panes.toggleArea("a");
-    expect(layout().columns.map((c) => c.panes)).toEqual([["files"]]);
+    expect(layout().columns).toEqual([]);
+    expect(usePaneView.getState().a).toMatchObject({ launcher: true, away: false });
+    // Toggling again collapses the launcher cleanly.
+    panes.toggleArea("a");
+    expect(usePaneView.getState().a).toMatchObject({ launcher: false, away: true });
+
+    // Opening a pane clears the launcher and persists the layout.
+    panes.open("a", "files");
     panes.open("a", "terminal");
     panes.maximize("a", "terminal");
     panes.toggleArea("a");
@@ -191,6 +198,12 @@ describe("panes", () => {
     // A pane's own toggle brings them back too, rather than closing it.
     panes.toggle("a", "files");
     expect(usePaneView.getState().a!.away).toBe(false);
+    expect(isShown("a", "files")).toBe(true);
+    // Opening the launcher while tabs exist hides the active tab in lastColumn so toggling switches back to it.
+    panes.openLauncher("a");
+    expect(isShown("a", "files")).toBe(false);
+    panes.toggle("a", "files");
+    expect(usePaneView.getState().a!.launcher).toBe(false);
     expect(isShown("a", "files")).toBe(true);
     panes.toggleArea("a");
     panes.toggleArea("a");

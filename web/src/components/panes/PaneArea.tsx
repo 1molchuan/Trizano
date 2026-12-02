@@ -6,10 +6,13 @@
 // t3code (MIT License, see web/LICENSE-t3code):
 // apps/web/src/components/RightPanelSheet.tsx and RightPanelTabs.tsx.
 
+import { XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 
+import { NewTabLauncher } from "~/components/panes/NewTabLauncher";
 import { columnRoom, columnWidths, docks, dragColumn } from "~/components/panes/paneSizes";
 import { PanePlacementContext, type PanePlacement } from "~/components/panes/PaneFrame";
+import { PaneAreaToggle } from "~/components/panes/PaneToggle";
 import { PANES, type PaneProps } from "~/components/panes/registry";
 import { ResizeHandle } from "~/components/panes/ResizeHandle";
 import { WorkbenchColumn } from "~/components/panes/WorkbenchColumn";
@@ -17,6 +20,7 @@ import { useSessionStatus, type SessionStatus } from "~/components/SessionBits";
 import { Sheet, SheetPopup, SheetTitle } from "~/components/ui/sheet";
 import { useSidebar } from "~/components/ui/sidebar";
 import { useIsMobile } from "~/hooks/useMediaQuery";
+import { isMacDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
 import { cn } from "~/lib/utils";
 import { useOverlay } from "~/state/overlay";
 import { columnOf, currentPane, panes, setView, useLayout, usePaneView, usePaneViewOf, type PaneKind, type PaneLayout } from "~/state/panes";
@@ -25,15 +29,17 @@ import { columnOf, currentPane, panes, setView, useLayout, usePaneView, usePaneV
 export function PaneArea({ width, ...props }: PaneProps & { width: number }) {
   const { scope } = props;
   const layout = useLayout(scope);
-  const { away } = usePaneViewOf(scope);
+  const { away, launcher } = usePaneViewOf(scope);
   const status = useSessionStatus(props.nodeId, props.session);
   // Nothing shows before the area is laid out, so a pane never mounts in the wrong place first.
   const measured = width > 0;
   // The sheet is a phone's; a narrow area on a wider screen (a split view, the sidebar open) floats the column instead.
   const phone = useIsMobile();
-  const mode = phone ? "sheet" : docks(layout.columns.length, width) ? "columns" : "overlay";
-  // Away, the panes stay open but off screen until the work rail, a shortcut or a link brings them back.
-  const shown = measured && layout.columns.length > 0 && !away;
+  const hasPanes = layout.columns.length > 0;
+  const columnCount = hasPanes ? layout.columns.length : 1;
+  const mode = phone ? "sheet" : docks(columnCount, width) ? "columns" : "overlay";
+  // Away, the panes stay open but off screen until the header toggle, a shortcut or a link brings them back.
+  const shown = measured && (hasPanes || (!phone && launcher)) && !away;
 
   // A phone opens on the conversation: the sheet waits until a pane is asked for on this page.
   useLayoutEffect(() => {
@@ -42,8 +48,8 @@ export function PaneArea({ width, ...props }: PaneProps & { width: number }) {
     setView(scope, { mode });
   }, [measured, mode, scope]);
 
-  // Esc restores a maximized pane, or sends the floating column away, once whatever is open over them has closed.
-  useOverlay("pane", shown && mode !== "sheet" && (layout.maximized !== null || mode === "overlay"), () => {
+  // Esc restores a maximized pane, or sends the floating column / empty launcher away.
+  useOverlay("pane", shown && mode !== "sheet" && (layout.maximized !== null || mode === "overlay" || (!hasPanes && launcher)), () => {
     if (layout.maximized) panes.maximize(scope, null);
     else panes.setAway(scope, true);
   });
@@ -51,6 +57,29 @@ export function PaneArea({ width, ...props }: PaneProps & { width: number }) {
   useFoldedSidebar(scope, shown && mode !== "sheet");
 
   if (!shown) return null;
+
+  // Desktop empty-layout "New Tab" launcher (Codex App img8).
+  if (!hasPanes && launcher) {
+    const launcherView = (
+      <EmptyLauncherColumn scope={scope} nodeId={props.nodeId} session={props.session} workspace={props.workspace} />
+    );
+    if (mode === "overlay") {
+      return (
+        <>
+          <div aria-hidden className="absolute inset-0 z-20" onPointerDown={() => panes.setAway(scope, true)} />
+          <div className="absolute inset-y-0 right-0 z-30 flex w-[min(480px,70%)] flex-col border-divider border-l bg-background shadow-panel">
+            {launcherView}
+          </div>
+        </>
+      );
+    }
+    const launcherWidth = Math.max(360, Math.min(Math.round(width * 0.45), columnRoom(1, width)));
+    return (
+      <div className="flex shrink-0 border-divider border-l" style={{ width: launcherWidth }}>
+        {launcherView}
+      </div>
+    );
+  }
 
   const pane = (kind: PaneKind) => {
     const Pane = PANES[kind].component;
@@ -82,13 +111,76 @@ export function PaneArea({ width, ...props }: PaneProps & { width: number }) {
             layout.maximized ? "left-0" : "w-[min(480px,70%)] border-divider border-l shadow-panel",
           )}
         >
-          <WorkbenchColumn scope={scope} mode="overlay" layout={layout} index={at} canSplit={false} status={status} pane={pane} />
+          <WorkbenchColumn
+            scope={scope}
+            nodeId={props.nodeId}
+            session={props.session}
+            workspace={props.workspace}
+            mode="overlay"
+            layout={layout}
+            index={at}
+            canSplit={false}
+            showLauncher={launcher}
+            showAreaToggle
+            status={status}
+            pane={pane}
+          />
         </div>
       </>
     );
   }
 
-  return <Columns scope={scope} layout={layout} width={width} status={status} pane={pane} />;
+  return (
+    <Columns
+      scope={scope}
+      nodeId={props.nodeId}
+      session={props.session}
+      workspace={props.workspace}
+      layout={layout}
+      width={width}
+      launcher={launcher}
+      status={status}
+      pane={pane}
+    />
+  );
+}
+
+function EmptyLauncherColumn({
+  scope,
+  nodeId,
+  session,
+  workspace,
+}: Pick<PaneProps, "scope" | "nodeId" | "session" | "workspace">) {
+  const titleBar = isMacDesktop();
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+      <header
+        data-tauri-drag-region={titleBar ? "" : undefined}
+        onMouseDown={titleBar ? onDesktopDragMouseDown : undefined}
+        className="hairline-b flex h-(--pane-header-height) shrink-0 items-center gap-1 border-divider border-b ps-1.5 pe-2"
+      >
+        <div
+          data-selected=""
+          className="flex h-7 shrink-0 items-center gap-1 rounded-lg bg-selected ps-2.5 pe-0.5 text-[13px] text-foreground"
+        >
+          <span role="tab" aria-selected className="truncate">
+            新标签页
+          </span>
+          <button
+            type="button"
+            aria-label="关闭新标签页"
+            onClick={() => panes.setAway(scope, true)}
+            className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md opacity-60 hover:bg-accent hover:opacity-100 [&_svg]:size-3"
+          >
+            <XIcon />
+          </button>
+        </div>
+        <div className="flex-1" />
+        <PaneAreaToggle scope={scope} nodeId={nodeId} session={session} expanded />
+      </header>
+      <NewTabLauncher scope={scope} nodeId={nodeId} session={session} workspace={workspace} />
+    </div>
+  );
 }
 
 /**
@@ -96,7 +188,17 @@ export function PaneArea({ width, ...props }: PaneProps & { width: number }) {
  * the columns' widths in the DOM, the chat giving or taking the room as it
  * flows; the layout keeps the widths once, when the drag ends.
  */
-function Columns(p: { scope: string; layout: PaneLayout; width: number; status?: SessionStatus; pane: (kind: PaneKind) => ReactNode }) {
+function Columns(p: {
+  scope: string;
+  nodeId: PaneProps["nodeId"];
+  session: PaneProps["session"];
+  workspace: PaneProps["workspace"];
+  layout: PaneLayout;
+  width: number;
+  launcher: boolean;
+  status?: SessionStatus;
+  pane: (kind: PaneKind) => ReactNode;
+}) {
   const widths = columnWidths(p.layout.columns, p.width);
   const room = columnRoom(widths.length, p.width);
   const boxes = useRef<(HTMLDivElement | null)[]>([]);
@@ -117,7 +219,20 @@ function Columns(p: { scope: string; layout: PaneLayout; width: number; status?:
         className="flex min-h-0 flex-col"
         style={{ width: widths[i] }}
       >
-        <WorkbenchColumn scope={p.scope} mode="columns" layout={p.layout} index={i} canSplit={canSplit} status={p.status} pane={p.pane} />
+        <WorkbenchColumn
+          scope={p.scope}
+          nodeId={p.nodeId}
+          session={p.session}
+          workspace={p.workspace}
+          mode="columns"
+          layout={p.layout}
+          index={i}
+          canSplit={canSplit}
+          showLauncher={p.launcher && i === p.layout.lastColumn}
+          showAreaToggle={i === p.layout.columns.length - 1}
+          status={p.status}
+          pane={p.pane}
+        />
       </div>
     </div>
   ));

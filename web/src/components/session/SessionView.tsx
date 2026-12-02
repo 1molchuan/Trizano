@@ -9,7 +9,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { PaneArea } from "~/components/panes/PaneArea";
 import { ResizeHandle } from "~/components/panes/ResizeHandle";
-import { WorkRail } from "~/components/panes/WorkRail";
 import { ChatHeader } from "~/components/session/ChatHeader";
 import { HandoffDialog } from "~/components/session/HandoffDialog";
 import { MissingView } from "~/components/session/MissingView";
@@ -27,6 +26,7 @@ import { useSwipeDrawers } from "~/hooks/useSwipeDrawers";
 import { useWidth } from "~/hooks/useWidth";
 import { diffAnnotationLine } from "~/lib/diff";
 import { isDiscussionSession } from "~/lib/discussion";
+import { watchGit } from "~/lib/git";
 import { useCommand } from "~/lib/keybindings";
 import { openIn, useCanOpenIn } from "~/lib/openIn";
 import { markSeen } from "~/lib/seen";
@@ -91,12 +91,16 @@ export function SessionView({
   const side: SplitSide | undefined = embedded ? "secondary" : showSplit ? "primary" : undefined;
   const focused = useSideFocused(side);
   const handlers = useSessionHandlers(nodeId, sessionName, scope);
-  // The work rail acts on the side last focused: the split's other side while it shows a session.
-  const railTarget = useSplitSession((s) => (showSplit && s.focused === "secondary" ? s.secondary : null));
-  const railSession = useSession(railTarget?.nodeId ?? nodeId, railTarget?.sessionName ?? sessionName);
   const primaryBox = useRef<HTMLDivElement>(null);
   const secondaryBox = useRef<HTMLDivElement>(null);
   const ratioAt = (offset: number) => clampRatio(splitRatio + offset / splitHostWidth);
+
+  // Keep git status fresh (event-driven, no polling) so ChatHeader can surface "+N −M" diff chips.
+  const workspaceName = session?.workspace;
+  useEffect(() => {
+    if (!workspaceName) return;
+    return watchGit(nodeId, workspaceName);
+  }, [nodeId, workspaceName]);
 
   // Entering split view parks any open panes cleanly so they do not float over the left composer;
   // the right work rail keeps them one click away. The split's other side starts with its panes away too:
@@ -356,11 +360,6 @@ export function SessionView({
           </>
         )}
       </div>
-      {railTarget && railSession ? (
-        <WorkRail scope={timelineKey(railTarget.nodeId, railTarget.sessionName)} nodeId={railTarget.nodeId} session={railSession} />
-      ) : (
-        <WorkRail scope={scope} nodeId={nodeId} session={session} />
-      )}
     </div>
   );
 }

@@ -237,10 +237,9 @@
   --ring-outer: 1px;
   --ring-inner: 0px;
 
-  /* The top band: the sidebar's head, the chat's header, the panes' headers and the work rail's head line up on it. */
+  /* The top band: the sidebar's head, the chat's header and the panes' headers line up on it. */
   --workspace-topbar-height: 48px;
   --pane-header-height: var(--workspace-topbar-height);
-  --work-rail-width: 2.75rem;
   --toaster-right: 1rem;
   --chat-content-max-width: 48rem;
   --font-mono-stack: "Maple Mono CN", "Maple Mono", "SF Mono", ui-monospace, Menlo, Consolas, "PingFang SC", "Microsoft YaHei", monospace;
@@ -1293,11 +1292,4 @@ html.dark .shiki span {
 .animate-quote-flash {
   border-radius: 0.75rem;
   animation: quote-flash 1.4s ease-out;
-}
-
-/* Shift global toasts clear of the desktop work rail only when a session view mounts it. */
-@media (width >= 48rem) {
-  :root:has([data-work-rail]) {
-    --toaster-right: calc(var(--work-rail-width) + 0.75rem);
-  }
 }

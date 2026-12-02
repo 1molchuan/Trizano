@@ -5,36 +5,48 @@
 // RetainedPaneHost), so a terminal switched back to is there at once, still
 // connected; the others mount again when shown.
 
-import { Columns2Icon, Maximize2Icon, Minimize2Icon, XIcon } from "lucide-react";
+import { Columns2Icon, EllipsisIcon, Maximize2Icon, Minimize2Icon, PlusIcon, XIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
+import type { Session } from "@molchuan/proto/node/v1/session";
+import type { Workspace } from "@molchuan/proto/node/v1/workspace";
+
+import { NewTabLauncher } from "~/components/panes/NewTabLauncher";
 import { PaneButton, PanePlacementContext } from "~/components/panes/PaneFrame";
+import { PaneAreaToggle } from "~/components/panes/PaneToggle";
 import { PANES } from "~/components/panes/registry";
 import { StatusPill, type SessionStatus } from "~/components/SessionBits";
 import { ContextMenu, ContextMenuItem, ContextMenuPopup, ContextMenuSeparator, ContextMenuTrigger } from "~/components/ui/context-menu";
 import { Hint } from "~/components/ui/hint";
 import { Kbd } from "~/components/ui/kbd";
+import { Menu, MenuItem, MenuPopup, MenuShortcut, MenuTrigger } from "~/components/ui/menu";
 import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
 import { isMacDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
-import { keysOf } from "~/lib/keybindings";
+import { keysLabel, keysOf } from "~/lib/keybindings";
 import { cn } from "~/lib/utils";
 import { canMoveToOtherColumn, panes, type PaneKind, type PaneLayout } from "~/state/panes";
 
 interface ColumnProps {
   scope: string;
+  nodeId: string;
+  session: Session;
+  workspace: Workspace;
   mode: "columns" | "overlay";
   layout: PaneLayout;
   index: number;
   /** Whether a pane may go to a column of its own, which needs the room for two. */
   canSplit: boolean;
+  /** Shows the transient "新标签页" launcher tab in this column. */
+  showLauncher?: boolean;
+  /** Shows the Codex-style top-right collapse button on the rightmost column. */
+  showAreaToggle?: boolean;
   status?: SessionStatus;
   pane: (kind: PaneKind) => ReactNode;
 }
 
 /**
  * The maximized column is lifted out to cover the chat and the other column:
- * its nearest positioned ancestor is the area between the sidebar and the
- * work rail, or the floating column.
+ * its nearest positioned ancestor is the session's main area, or the floating column.
  */
 export function WorkbenchColumn(p: ColumnProps) {
   const column = p.layout.columns[p.index]!;
@@ -44,6 +56,7 @@ export function WorkbenchColumn(p: ColumnProps) {
   // The panes shown since the column came: a pane that retains mounts when first shown, not before.
   const [seen, setSeen] = useState<PaneKind[]>([column.active]);
   if (!seen.includes(column.active)) setSeen([...seen, column.active]);
+  const launcherActive = Boolean(p.showLauncher);
 
   return (
     <div
@@ -51,10 +64,10 @@ export function WorkbenchColumn(p: ColumnProps) {
       inert={maximized !== null && !lifted}
       className={cn("flex min-h-0 min-w-0 flex-1 flex-col bg-background", lifted && "absolute inset-0 z-30")}
     >
-      <ColumnHeader {...p} lifted={lifted} onActions={setActions} />
+      <ColumnHeader {...p} lifted={lifted} launcherActive={launcherActive} onActions={setActions} />
       <div className="relative flex min-h-0 flex-1 flex-col">
         {column.panes.map((kind) => {
-          const active = kind === column.active;
+          const active = !launcherActive && kind === column.active;
           if (!active && !(PANES[kind].retain && seen.includes(kind))) return null;
           return (
             <div key={kind} inert={!active} className={cn("min-h-0 flex-1 flex-col", active ? "flex" : "hidden")}>
@@ -62,19 +75,25 @@ export function WorkbenchColumn(p: ColumnProps) {
             </div>
           );
         })}
+        {launcherActive && (
+          <NewTabLauncher scope={p.scope} nodeId={p.nodeId} session={p.session} workspace={p.workspace} />
+        )}
       </div>
     </div>
   );
 }
 
-function ColumnHeader(p: ColumnProps & { lifted: boolean; onActions: (el: HTMLElement | null) => void }) {
+function ColumnHeader(
+  p: ColumnProps & { lifted: boolean; launcherActive: boolean; onActions: (el: HTMLElement | null) => void },
+) {
   const column = p.layout.columns[p.index]!;
   const { open: sidebarOpen, isMobile } = useSidebar();
   const sidebarAway = isMobile || !sidebarOpen;
   // The header is title bar on a Mac too; maximized with the sidebar away, it starts past the traffic lights.
   const titleBar = isMacDesktop();
   const toggleMaximized = () => panes.maximize(p.scope, p.lifted ? null : column.active);
-  const split = p.canSplit && !p.lifted;
+  const split = p.canSplit && !p.lifted && !p.launcherActive;
+  const showToggle = p.showAreaToggle || p.lifted;
   return (
     <header
       data-tauri-drag-region={titleBar ? "" : undefined}
@@ -102,9 +121,30 @@ function ColumnHeader(p: ColumnProps & { lifted: boolean; onActions: (el: HTMLEl
       {/* The tabs take the room they need first; only past the header's width do they scroll. */}
       <div role="tablist" aria-label="窗格" className="flex min-w-0 shrink items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
         {column.panes.map((kind) => (
-          <Tab key={kind} {...p} kind={kind} active={kind === column.active} />
+          <Tab key={kind} {...p} kind={kind} active={!p.launcherActive && kind === column.active} />
         ))}
+        {p.launcherActive && (
+          <div
+            data-selected=""
+            className="flex h-7 shrink-0 items-center gap-1 rounded-lg bg-selected ps-2.5 pe-0.5 text-[13px] text-foreground"
+          >
+            <span role="tab" aria-selected className="truncate">
+              新标签页
+            </span>
+            <button
+              type="button"
+              aria-label="关闭新标签页"
+              onClick={() => panes.closeLauncher(p.scope)}
+              className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md opacity-60 hover:bg-accent hover:opacity-100 [&_svg]:size-3"
+            >
+              <XIcon />
+            </button>
+          </div>
+        )}
       </div>
+      {!p.launcherActive && (
+        <PaneButton icon={PlusIcon} label="新标签页" onClick={() => panes.openLauncher(p.scope)} />
+      )}
       {p.lifted && p.status && (
         <Hint label="返回对话" side="bottom">
           <button
@@ -127,6 +167,29 @@ function ColumnHeader(p: ColumnProps & { lifted: boolean; onActions: (el: HTMLEl
         />
       )}
       <PaneButton icon={p.lifted ? Minimize2Icon : Maximize2Icon} label={p.lifted ? "还原" : "最大化"} onClick={toggleMaximized} />
+      <Menu>
+        <Hint label="窗格布局" side="bottom">
+          <MenuTrigger
+            aria-label="窗格布局"
+            className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent [&_svg]:size-4"
+          >
+            <EllipsisIcon />
+          </MenuTrigger>
+        </Hint>
+        <MenuPopup align="end" className="w-60">
+          <MenuItem onClick={() => panes.toggleMaximized(p.scope)}>
+            {p.layout.maximized ? <Minimize2Icon /> : <Maximize2Icon />}
+            {p.layout.maximized ? "还原窗格" : "最大化窗格"}
+            <MenuShortcut>{keysLabel(keysOf("pane.maximize"))}</MenuShortcut>
+          </MenuItem>
+          <MenuItem onClick={() => panes.closeAll(p.scope)}>
+            <XIcon />
+            关闭所有窗格
+            <MenuShortcut>{keysLabel(keysOf("pane.closeAll"))}</MenuShortcut>
+          </MenuItem>
+        </MenuPopup>
+      </Menu>
+      {showToggle && <PaneAreaToggle scope={p.scope} nodeId={p.nodeId} session={p.session} expanded />}
     </header>
   );
 }

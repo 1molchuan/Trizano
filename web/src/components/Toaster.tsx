@@ -14,8 +14,7 @@ const DOT: Record<ToastTone, string> = {
 
 /**
  * Under the header's right end, as t3code places them: over the composer they
- * would hide the send button. On session views (where `[data-work-rail]` is
- * mounted) `--toaster-right` shifts them clear of the work rail from md up.
+ * would hide the send button.
  * They render at the end of body above every layer, as dialogs, sheets and
  * the command palette portal there too and would cover them otherwise. The
  * container mounts only while toasts show: one added after a dialog opened is

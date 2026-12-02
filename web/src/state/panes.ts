@@ -177,6 +177,8 @@ export function useTasksClearedAt(scope: string): number {
 export interface PaneView {
   latest: PaneKind | null;
   away: boolean;
+  /** Transient Codex-style "new tab" launcher shown in the right panel without persisting to localStorage. */
+  launcher: boolean;
   /** The pane asked for until it takes the keyboard; one mounted again (another layout, a conversation come back to) leaves it be. */
   asked: PaneKind | null;
   /** How PaneArea places the panes now, which decides what is on screen. */
@@ -184,7 +186,7 @@ export interface PaneView {
 }
 export type PaneMode = "columns" | "overlay" | "sheet";
 export const usePaneView = create<Record<string, PaneView>>(() => ({}));
-const NO_VIEW: PaneView = { latest: null, away: false, asked: null, mode: "columns" };
+const NO_VIEW: PaneView = { latest: null, away: false, launcher: false, asked: null, mode: "columns" };
 
 export function usePaneViewOf(scope: string): PaneView {
   return usePaneView((s) => s[scope] ?? NO_VIEW);
@@ -211,8 +213,9 @@ export function isShown(scope: string, kind: PaneKind): boolean {
   const view = usePaneView.getState()[scope] ?? NO_VIEW;
   if (!isOpen(layout, kind) || view.away) return false;
   if (view.mode === "sheet") return currentPane(scope) === kind;
-  if (layout.maximized) return layout.maximized === kind;
+  if (layout.maximized) return !view.launcher && layout.maximized === kind;
   const at = columnOf(layout, kind);
+  if (view.launcher && at === layout.lastColumn) return false;
   return layout.columns[at]!.active === kind && (view.mode === "columns" || at === layout.lastColumn);
 }
 
@@ -322,7 +325,15 @@ export const panes = {
       const sameColumn = next.maximized !== null && columnOf(next, next.maximized) === columnOf(next, kind);
       return { ...next, maximized: sameColumn ? kind : null };
     });
-    setView(scope, { latest: kind, away: false, asked: kind });
+    setView(scope, { latest: kind, away: false, launcher: false, asked: kind });
+  },
+  /** Opens the transient "new tab" launcher in the right panel. */
+  openLauncher(scope: string) {
+    setView(scope, { launcher: true, away: false });
+  },
+  /** Closes the transient "new tab" launcher without altering open pane tabs. */
+  closeLauncher(scope: string) {
+    setView(scope, { launcher: false });
   },
   /** The pane asked for has taken the keyboard. */
   focused(scope: string) {
@@ -331,23 +342,34 @@ export const panes = {
   close(scope: string, kind: PaneKind) {
     setLayout(scope, (l) => removed(l, kind));
   },
-  /** Sending the panes away also restores a maximized one, which would otherwise keep the chat hidden. */
+  /** Sending the panes away also restores a maximized one and closes any open launcher tab. */
   setAway(scope: string, away: boolean) {
-    setView(scope, { away });
+    setView(scope, away ? { away: true, launcher: false } : { away: false });
     if (away && layoutOf(usePanes.getState(), scope).maximized) panes.maximize(scope, null);
   },
   /** Brings the panes back with the one a narrow screen shows in front; with none open, opens the files pane. */
   reveal(scope: string) {
-    panes.open(scope, currentPane(scope) ?? "files");
+    const view = usePaneView.getState()[scope] ?? NO_VIEW;
+    const hasCols = layoutOf(usePanes.getState(), scope).columns.length > 0;
+    if (hasCols) {
+      panes.open(scope, currentPane(scope) ?? "files");
+    } else if (view.mode === "sheet") {
+      panes.open(scope, "files");
+    } else {
+      panes.openLauncher(scope);
+    }
   },
-  /** The work rail's toggle: sends the panes on screen away, open as they are, or brings them back. */
+  /** Right-panel toggle: collapses the visible panel as-is, restores parked panes, or opens the new-tab launcher when empty. */
   toggleArea(scope: string) {
-    const away = usePaneView.getState()[scope]?.away ?? false;
-    if (layoutOf(usePanes.getState(), scope).columns.length > 0 && !away) panes.setAway(scope, true);
-    else panes.reveal(scope);
+    const view = usePaneView.getState()[scope] ?? NO_VIEW;
+    const hasCols = layoutOf(usePanes.getState(), scope).columns.length > 0;
+    if ((hasCols || view.launcher) && !view.away) panes.setAway(scope, true);
+    else if (hasCols) panes.setAway(scope, false);
+    else panes.openLauncher(scope);
   },
   closeAll(scope: string) {
     setLayout(scope, () => EMPTY_LAYOUT);
+    setView(scope, { launcher: false });
   },
   /** Maximizes kind's column showing kind, or with null restores it. */
   maximize(scope: string, kind: PaneKind | null) {
