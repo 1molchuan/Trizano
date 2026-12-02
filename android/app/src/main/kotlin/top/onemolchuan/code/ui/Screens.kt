@@ -406,7 +406,16 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
             },
             onStop = {},
         ) {
-            if (agent != null) {
+            if (discussionMode) {
+                val preset = discussionPresetMeta(discPreset)
+                PillChip(
+                    label = "${preset.title} · ${discParticipants.size}人 · 最多 ${discMaxRounds} 轮",
+                    onClick = {},
+                    textColor = extra.clayEmphasized,
+                    containerColor = extra.clay.copy(alpha = 0.12f),
+                    borderColor = extra.clay.copy(alpha = 0.30f),
+                )
+            } else if (agent != null) {
                 if (agent.modelsCount > 0) {
                     val visibleModels = agent.modelsList.filter { !it.hidden || it.id == model }
                     OptionPicker(
