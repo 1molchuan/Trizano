@@ -21,12 +21,20 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
-var out = json.NewEncoder(os.Stdout)
+var (
+	outMu sync.Mutex
+	out   = json.NewEncoder(os.Stdout)
+)
 
-func emit(v any) { out.Encode(v) }
+func emit(v any) {
+	outMu.Lock()
+	defer outMu.Unlock()
+	out.Encode(v)
+}
 
 // state is what the session runs with, as the real CLI would report it.
 var state struct {
@@ -160,16 +168,23 @@ func control(msg map[string]any) {
 		success(contextUsage())
 	case "stop_task":
 		id := req["task_id"].(string)
+		taskMu.Lock()
 		task, ok := tasks[id]
 		if !ok {
+			taskMu.Unlock()
 			respond(map[string]any{"subtype": "error", "error": "No task found with ID: " + id})
 			return
 		}
 		delete(tasks, id)
+		if task.cancel != nil {
+			close(task.cancel)
+		}
+		remaining := snapshotBgTasksLocked()
+		taskMu.Unlock()
 		success(map[string]any{})
 		emit(map[string]any{"type": "system", "subtype": "task_notification", "task_id": id, "tool_use_id": task.toolUseID,
 			"status": "stopped", "output_file": "", "summary": task.description + " was stopped", "session_id": state.session})
-		emit(map[string]any{"type": "system", "subtype": "background_tasks_changed", "tasks": []any{}, "session_id": state.session})
+		emit(map[string]any{"type": "system", "subtype": "background_tasks_changed", "tasks": remaining, "session_id": state.session})
 	case "get_task_output":
 		output := "> dev\n\x1b[32mready\x1b[0m on http://localhost:5173\n"
 		success(map[string]any{"output": output, "total_bytes": len(output), "truncated": false})
@@ -186,9 +201,29 @@ func status() {
 }
 
 // tasks are the background tasks left running, by id.
-var tasks = map[string]bgTask{}
+var (
+	taskMu sync.Mutex
+	tasks  = map[string]bgTask{}
+)
 
-type bgTask struct{ toolUseID, description string }
+type bgTask struct {
+	toolUseID   string
+	taskType    string
+	description string
+	cancel      chan struct{}
+}
+
+func snapshotBgTasksLocked() []any {
+	out := make([]any, 0, len(tasks))
+	for id, t := range tasks {
+		tt := t.taskType
+		if tt == "" {
+			tt = "local_bash"
+		}
+		out = append(out, map[string]any{"task_id": id, "task_type": tt, "description": t.description})
+	}
+	return out
+}
 
 var commands = []map[string]any{
 	{"name": "compact", "description": "Clear conversation history but keep a summary in context", "argumentHint": "<optional custom summarization instructions>"},
@@ -371,6 +406,10 @@ func reply(in *bufio.Scanner, turn int, text string) {
 		answers, _ := json.Marshal(awaitResponse(in, reqID).UpdatedInput.Answers)
 		assistant(fmt.Sprintf("%s_answers", msgID), map[string]any{"type": "text", "text": "answers: " + string(answers)})
 	}
+	if strings.Contains(text, "bg-agent") {
+		bgAgents(msgID, turn, strings.Contains(text, "bg-agent-slow"))
+		return
+	}
 	if strings.Contains(text, "bg") {
 		background(msgID, turn)
 	}
@@ -381,6 +420,99 @@ func reply(in *bufio.Scanner, turn int, text string) {
 		edit(msgID, turn)
 	}
 	result(turn, "echo: "+text)
+}
+
+func bgAgents(msgID string, turn int, slow bool) {
+	tool1 := fmt.Sprintf("toolu_bga1_%d_%d", run, turn)
+	tool2 := fmt.Sprintf("toolu_bga2_%d_%d", run, turn)
+	id1 := fmt.Sprintf("ag1_%d_%d", run, turn)
+	id2 := fmt.Sprintf("ag2_%d_%d", run, turn)
+	c1 := make(chan struct{})
+	c2 := make(chan struct{})
+
+	assistant(msgID+"_spawn1", map[string]any{"type": "tool_use", "id": tool1, "name": "Task", "input": map[string]any{
+		"description": "Scan backend", "prompt": "Inspect backend", "subagent_type": "Explore", "run_in_background": true,
+	}})
+	assistant(msgID+"_spawn2", map[string]any{"type": "tool_use", "id": tool2, "name": "Task", "input": map[string]any{
+		"description": "Scan protocol", "prompt": "Inspect protocol", "subagent_type": "Explore", "run_in_background": true,
+	}})
+	toolResult(tool1, "Agent running in background with ID: "+id1)
+	toolResult(tool2, "Agent running in background with ID: "+id2)
+
+	taskMu.Lock()
+	tasks[id1] = bgTask{toolUseID: tool1, taskType: "local_agent", description: "Scan backend", cancel: c1}
+	tasks[id2] = bgTask{toolUseID: tool2, taskType: "local_agent", description: "Scan protocol", cancel: c2}
+	snapshot := snapshotBgTasksLocked()
+	taskMu.Unlock()
+
+	system("background_tasks_changed", map[string]any{"tasks": snapshot})
+	system("task_started", map[string]any{"task_id": id1, "task_type": "local_agent", "is_backgrounded": true, "tool_use_id": tool1, "description": "Scan backend", "subagent_type": "Explore"})
+	system("task_started", map[string]any{"task_id": id2, "task_type": "local_agent", "is_backgrounded": true, "tool_use_id": tool2, "description": "Scan protocol", "subagent_type": "Explore"})
+
+	// Emit transitional text and main result while both background agents are still running.
+	assistant(msgID+"_transit", map[string]any{"type": "text", "text": "已启动两个后台子代理，正在分析中..."})
+	result(turn, "已启动两个后台子代理，正在分析中...")
+
+	d1, d2 := 150*time.Millisecond, 200*time.Millisecond
+	if slow {
+		d1, d2 = 4*time.Second, 5*time.Second
+	}
+	go func() {
+		select {
+		case <-time.After(d1):
+		case <-c1:
+			return
+		}
+		taskMu.Lock()
+		if _, ok := tasks[id1]; !ok {
+			taskMu.Unlock()
+			return
+		}
+		delete(tasks, id1)
+		rem := snapshotBgTasksLocked()
+		taskMu.Unlock()
+
+		system("task_notification", map[string]any{
+			"task_id": id1, "tool_use_id": tool1, "status": "completed",
+			"summary": "Backend scan done", "usage": map[string]any{"total_tokens": 1200, "tool_uses": 2, "duration_ms": 150},
+		})
+		system("background_tasks_changed", map[string]any{"tasks": rem})
+		assistant(msgID+"_cont1", map[string]any{"type": "text", "text": "子代理 1 已完成分析，等待子代理 2。"})
+		emit(map[string]any{
+			"type": "result", "subtype": "success", "is_error": false, "result": "cont1", "session_id": state.session,
+			"origin":         map[string]any{"kind": "task-notification"},
+			"usage":          map[string]any{"input_tokens": 20, "cache_read_input_tokens": 100, "output_tokens": 10},
+			"total_cost_usd": 0.01*float64(turn) + 0.02,
+		})
+
+		select {
+		case <-time.After(d2):
+		case <-c2:
+			return
+		}
+		taskMu.Lock()
+		if _, ok := tasks[id2]; !ok {
+			taskMu.Unlock()
+			return
+		}
+		delete(tasks, id2)
+		rem = snapshotBgTasksLocked()
+		taskMu.Unlock()
+
+		system("task_notification", map[string]any{
+			"task_id": id2, "tool_use_id": tool2, "status": "completed",
+			"summary": "Protocol scan done", "usage": map[string]any{"total_tokens": 1800, "tool_uses": 3, "duration_ms": 200},
+		})
+		system("background_tasks_changed", map[string]any{"tasks": rem})
+		finalText := "后台子代理全部分析完毕，完整结论：采用只读白名单与后台续写状态机。\n<!-- discussion-meta -->\nSTANCE: 支持完整方案\nCONFIDENCE: high\nSTATUS: PASS"
+		assistant(msgID+"_cont2", map[string]any{"type": "text", "text": finalText})
+		emit(map[string]any{
+			"type": "result", "subtype": "success", "is_error": false, "result": finalText, "session_id": state.session,
+			"origin":         map[string]any{"kind": "task-notification"},
+			"usage":          map[string]any{"input_tokens": 30, "cache_read_input_tokens": 120, "output_tokens": 25},
+			"total_cost_usd": 0.01*float64(turn) + 0.05,
+		})
+	}()
 }
 
 func result(turn int, text string) {
@@ -410,7 +542,9 @@ func background(msgID string, turn int) {
 		"command": "npm run dev", "run_in_background": true, "description": description,
 	}})
 	toolResult(toolID, "Command running in background with ID: b1")
-	tasks["b1"] = bgTask{toolID, description}
+	taskMu.Lock()
+	tasks["b1"] = bgTask{toolUseID: toolID, taskType: "local_bash", description: description}
+	taskMu.Unlock()
 	system("background_tasks_changed", map[string]any{"tasks": []any{
 		map[string]any{"task_id": "b1", "task_type": "local_bash", "description": description},
 	}})

@@ -62,15 +62,18 @@ type message struct {
 	ID     json.RawMessage `json:"id,omitempty"`
 	Method string          `json:"method,omitempty"`
 	Params json.RawMessage `json:"params,omitempty"`
+	Result json.RawMessage `json:"result,omitempty"`
 }
 
 var (
 	outMu sync.Mutex
 	out   = json.NewEncoder(os.Stdout)
 
-	// mu guards cancelled, which prompt goroutines share with the read loop.
-	mu        sync.Mutex
-	cancelled = map[string]bool{} // sessions whose prompt was cancelled
+	// mu guards cancelled and pendingPerms, which prompt goroutines share with the read loop.
+	mu           sync.Mutex
+	cancelled    = map[string]bool{}        // sessions whose prompt was cancelled
+	pendingPerms = map[string]chan string{} // request id -> selected optionId (or "cancelled")
+	nextPermID   int
 
 	// Owned by the read loop: what each config option is set to.
 	values   = map[string]string{}
@@ -116,8 +119,56 @@ func serve() {
 			mu.Unlock()
 		case m.Method != "" && m.ID != nil:
 			handle(m, params)
+		case m.Method == "" && m.ID != nil:
+			handleResponse(m)
 		}
 	}
+}
+
+func handleResponse(m message) {
+	var idStr string
+	if json.Unmarshal(m.ID, &idStr) != nil {
+		idStr = strings.TrimSpace(string(m.ID))
+	}
+	var res struct {
+		Outcome struct {
+			Outcome  string `json:"outcome"`
+			OptionID string `json:"optionId"`
+		} `json:"outcome"`
+	}
+	json.Unmarshal(m.Result, &res)
+	choice := res.Outcome.OptionID
+	if choice == "" {
+		choice = res.Outcome.Outcome
+	}
+	mu.Lock()
+	ch := pendingPerms[idStr]
+	delete(pendingPerms, idStr)
+	mu.Unlock()
+	if ch != nil {
+		ch <- choice
+	}
+}
+
+func requestPermission(sessionID string, toolCall map[string]any, options []map[string]any) string {
+	mu.Lock()
+	nextPermID++
+	reqID := fmt.Sprintf("fakeacp-perm-%d", nextPermID)
+	ch := make(chan string, 1)
+	pendingPerms[reqID] = ch
+	mu.Unlock()
+
+	emit(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      reqID,
+		"method":  "session/request_permission",
+		"params": map[string]any{
+			"sessionId": sessionID,
+			"toolCall":  toolCall,
+			"options":   options,
+		},
+	})
+	return <-ch
 }
 
 func handle(m message, params map[string]any) {
@@ -259,7 +310,58 @@ func choices(id string) []string {
 
 // prompt streams the reply on its own goroutine and ends the turn.
 func prompt(id json.RawMessage, sessionID, text string, turn int) {
-	for _, r := range "收到：" + text {
+	stdOpts := []map[string]any{
+		{"optionId": "allow_always", "name": "Always Allow", "kind": "allow_always"},
+		{"optionId": "allow_once", "name": "Allow Once", "kind": "allow_once"},
+		{"optionId": "reject_once", "name": "Reject", "kind": "reject_once"},
+	}
+	var suffix strings.Builder
+	if strings.Contains(text, "shell-ro") {
+		opt := requestPermission(sessionID, map[string]any{
+			"toolCallId": fmt.Sprintf("tc-ro-%d", turn),
+			"name":       "run_command",
+			"kind":       "execute",
+			"title":      "find . -maxdepth 2 | sort",
+			"rawInput":   map[string]any{"CommandLine": "find . -maxdepth 2 | sort"},
+		}, stdOpts)
+		fmt.Fprintf(&suffix, " [shell-ro:%s]", opt)
+	}
+	if strings.Contains(text, "shell-rw") {
+		opt := requestPermission(sessionID, map[string]any{
+			"toolCallId": fmt.Sprintf("tc-rw-%d", turn),
+			"name":       "run_command",
+			"kind":       "execute",
+			"title":      "rm -rf /tmp/x",
+			"rawInput":   map[string]any{"CommandLine": "rm -rf /tmp/x"},
+		}, stdOpts)
+		fmt.Fprintf(&suffix, " [shell-rw:%s]", opt)
+	}
+	if strings.Contains(text, "edit-file") {
+		opt := requestPermission(sessionID, map[string]any{
+			"toolCallId": fmt.Sprintf("tc-edit-%d", turn),
+			"name":       "edit_file",
+			"kind":       "edit",
+			"title":      "edit README.md",
+			"rawInput":   map[string]any{"path": "README.md"},
+		}, stdOpts)
+		fmt.Fprintf(&suffix, " [edit-file:%s]", opt)
+	}
+	if strings.Contains(text, "ask-user") {
+		opt := requestPermission(sessionID, map[string]any{
+			"toolCallId": fmt.Sprintf("interaction_%d", turn),
+			"title":      "请选择分析范围",
+		}, []map[string]any{
+			{"optionId": "opt_backend", "name": "仅后端", "kind": "allow_once"},
+			{"optionId": "opt_all", "name": "全栈", "kind": "allow_once"},
+		})
+		fmt.Fprintf(&suffix, " [ask-user:%s]", opt)
+	}
+
+	reply := "收到：" + text
+	if suffix.Len() > 0 {
+		reply = "收到：" + strings.TrimSpace(suffix.String()) + "\n" + text
+	}
+	for _, r := range reply {
 		mu.Lock()
 		stop := cancelled[sessionID]
 		mu.Unlock()
@@ -268,7 +370,9 @@ func prompt(id json.RawMessage, sessionID, text string, turn int) {
 			return
 		}
 		update(sessionID, map[string]any{"sessionUpdate": "agent_message_chunk", "messageId": fmt.Sprintf("msg-%d", turn), "content": map[string]any{"type": "text", "text": string(r)}})
-		time.Sleep(10 * time.Millisecond)
+		if suffix.Len() == 0 {
+			time.Sleep(10 * time.Millisecond)
+		}
 	}
 	update(sessionID, map[string]any{"sessionUpdate": "usage_update", "used": 1500 * turn, "size": 200000, "cost": map[string]any{"amount": 0.01 * float64(turn), "currency": "USD"}})
 	respond(id, map[string]any{"stopReason": "end_turn"})

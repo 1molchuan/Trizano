@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
@@ -138,9 +139,9 @@ func TestCommitteeDiscussionThroughHub(t *testing.T) {
 	}
 }
 
-// TestDiscussionApprovalBubblingThroughHub verifies that a participant's tool
-// approval prompt bubbles into the discussion room as a proxy Prompt and
-// answering it on the discussion room unblocks the discussion to completion.
+// TestDiscussionApprovalBubblingThroughHub verifies that a read-only
+// participant's user-facing question prompt bubbles into the discussion room
+// as a proxy Prompt and answering it unblocks the discussion to completion.
 func TestDiscussionApprovalBubblingThroughHub(t *testing.T) {
 	bin := t.TempDir()
 	build(t, filepath.Join(bin, "molchuan-node"+exe), "../cmd/molchuan-node")
@@ -164,9 +165,9 @@ func TestDiscussionApprovalBubblingThroughHub(t *testing.T) {
 	created, err := sessions.CreateSession(th.ctx, &nodev1.CreateSessionRequest{
 		Workspace: wsRes.Workspace.Name,
 		Agent:     "discussion",
-		Title:     "审批冒泡测试",
-		// "run" triggers fakeclaude's Bash approval prompt.
-		Text: "please run a quick check",
+		Title:     "提问冒泡测试",
+		// "ask" triggers fakeclaude's AskUserQuestion prompt (PROMPT_KIND_QUESTION).
+		Text: "please ask a quick question",
 		Discussion: &nodev1.DiscussionConfig{
 			Preset:    "committee",
 			MaxRounds: 1,
@@ -202,6 +203,10 @@ func TestDiscussionApprovalBubblingThroughHub(t *testing.T) {
 		Session: roomName,
 		Item:    proxyID,
 		Option:  "allow",
+		Answers: []*nodev1.QuestionAnswer{
+			{Answer: []string{"Red"}},
+			{Answer: []string{"S", "M"}},
+		},
 	}); err != nil {
 		t.Fatalf("AnswerPrompt on discussion room: %v", err)
 	}
@@ -278,5 +283,340 @@ func TestDiscussCLIViaParentWatchThroughHub(t *testing.T) {
 	}
 	if !sawSynthesisJSON {
 		t.Fatalf("expected discuss read JSON with synthesis, items=%+v", view.Items)
+	}
+}
+
+// TestDiscussionClaudeBgAgentsThroughHub verifies both:
+// 1. A discussion room waits for Claude's background subagent continuations to
+//    finish before collecting its entry and parsing discussion-meta.
+// 2. Stopping a discussion room mid-flight stops Claude's running background
+//    subagents and settles both the room and participant cleanly to IDLE.
+func TestDiscussionClaudeBgAgentsThroughHub(t *testing.T) {
+	bin := t.TempDir()
+	build(t, filepath.Join(bin, "molchuan-node"+exe), "../cmd/molchuan-node")
+	build(t, filepath.Join(bin, "claude"+exe), "./testdata/fakeclaude")
+	build(t, filepath.Join(bin, "codex"+exe), "./testdata/fakecodex")
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	th := startHub(t, bin, hub.Config{})
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+
+	workspaces := nodev1connect.NewWorkspaceServiceClient(th.client("/nodes/local"))
+	wsRes, err := workspaces.CreateWorkspace(th.ctx, &nodev1.CreateWorkspaceRequest{
+		Path:  t.TempDir(),
+		Title: "bg-agent-ws",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/local"))
+
+	// Part 1: Wait for both background subagent continuations to finish.
+	created, err := sessions.CreateSession(th.ctx, &nodev1.CreateSessionRequest{
+		Workspace: wsRes.Workspace.Name,
+		Agent:     "discussion",
+		Title:     "后台子代理续写测试",
+		Text:      "please analyze with bg-agent",
+		Discussion: &nodev1.DiscussionConfig{
+			Preset:    "committee",
+			MaxRounds: 1,
+			Participants: []*nodev1.DiscussionParticipant{
+				{Id: "p1", Name: "Claude", Agent: "claude", Role: "member"},
+				{Id: "p2", Name: "Codex", Agent: "codex", Role: "member"},
+			},
+			ChairParticipantId: "p2",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	room1 := created.Session.Name
+	waitFor(t, th.events, "bg-agent discussion turn ended", turnEnded(room1))
+	waitFor(t, th.events, "bg-agent discussion idle", sessionIdle(room1))
+
+	view1, err := sessions.GetSessionView(th.ctx, &nodev1.GetSessionViewRequest{Name: room1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var claudeEntry *nodev1.DiscussionEntry
+	for _, it := range view1.Items {
+		if e := it.GetDiscussion(); e != nil && e.ParticipantId == "p1" && e.Kind == nodev1.DiscussionEntryKind_DISCUSSION_ENTRY_KIND_BLIND {
+			claudeEntry = e
+		}
+	}
+	if claudeEntry == nil {
+		t.Fatalf("missing Claude blind entry, items=%+v", view1.Items)
+	}
+	if !strings.Contains(claudeEntry.Text, "后台子代理全部分析完毕") {
+		t.Fatalf("Claude entry truncated before continuation: %q", claudeEntry.Text)
+	}
+	if claudeEntry.Stance != "支持完整方案" || claudeEntry.Confidence != "high" || claudeEntry.Status != nodev1.DiscussionVoteStatus_DISCUSSION_VOTE_STATUS_PASS {
+		t.Fatalf("Claude discussion-meta not parsed from continuation: stance=%q conf=%q status=%v", claudeEntry.Stance, claudeEntry.Confidence, claudeEntry.Status)
+	}
+
+	// Part 2: Interrupt discussion room while Claude's background subagents are still running.
+	created2, err := sessions.CreateSession(th.ctx, &nodev1.CreateSessionRequest{
+		Workspace: wsRes.Workspace.Name,
+		Agent:     "discussion",
+		Title:     "后台子代理中断测试",
+		Text:      "please analyze with bg-agent-slow",
+		Discussion: &nodev1.DiscussionConfig{
+			Preset:    "committee",
+			MaxRounds: 1,
+			Participants: []*nodev1.DiscussionParticipant{
+				{Id: "p1", Name: "Claude", Agent: "claude", Role: "member"},
+				{Id: "p2", Name: "Codex", Agent: "codex", Role: "member"},
+			},
+			ChairParticipantId: "p2",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	room2 := created2.Session.Name
+
+	// Wait until Claude's child session has spawned its 2 running background agents.
+	var claudeChild string
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		v, err := sessions.GetSessionView(th.ctx, &nodev1.GetSessionViewRequest{Name: room2})
+		if err == nil {
+			for _, p := range v.Session.GetDiscussion().GetParticipants() {
+				if p.Id == "p1" && p.Session != "" {
+					claudeChild = p.Session
+				}
+			}
+			if claudeChild != "" {
+				tasksRes, terr := sessions.ListTasks(th.ctx, &nodev1.ListTasksRequest{Session: claudeChild})
+				if terr == nil {
+					runningAgents := 0
+					for _, task := range tasksRes.Tasks {
+						if task.Kind == nodev1.TaskKind_TASK_KIND_AGENT && task.Background && task.State == nodev1.TaskState_TASK_STATE_RUNNING {
+							runningAgents++
+						}
+					}
+					if runningAgents == 2 {
+						break
+					}
+				}
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for 2 running bg agents on %q", claudeChild)
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+
+	// Confirm the discussion room is still RUNNING (did not prematurely finish on main result).
+	vBefore, err := sessions.GetSessionView(th.ctx, &nodev1.GetSessionViewRequest{Name: room2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if vBefore.Session.State != nodev1.SessionState_SESSION_STATE_RUNNING {
+		t.Fatalf("room2 state = %v, want RUNNING while bg agents active", vBefore.Session.State)
+	}
+
+	// Stop the discussion room mid-flight.
+	if _, err := sessions.Interrupt(th.ctx, &nodev1.InterruptRequest{Session: room2}); err != nil {
+		t.Fatalf("Interrupt discussion room: %v", err)
+	}
+	waitFor(t, th.events, "room2 turn ended after interrupt", turnEnded(room2))
+	waitFor(t, th.events, "room2 idle after interrupt", sessionIdle(room2))
+
+	// Verify Claude child settled to IDLE and its background subagents were stopped.
+	stopDeadline := time.Now().Add(10 * time.Second)
+	for {
+		cv, err := sessions.GetSessionView(th.ctx, &nodev1.GetSessionViewRequest{Name: claudeChild})
+		tr, terr := sessions.ListTasks(th.ctx, &nodev1.ListTasksRequest{Session: claudeChild})
+		if err == nil && terr == nil && cv.Session.State == nodev1.SessionState_SESSION_STATE_IDLE {
+			stillRunning := 0
+			for _, task := range tr.Tasks {
+				if task.Kind == nodev1.TaskKind_TASK_KIND_AGENT && task.State == nodev1.TaskState_TASK_STATE_RUNNING {
+					stillRunning++
+				}
+			}
+			if stillRunning == 0 {
+				break
+			}
+		}
+		if time.Now().After(stopDeadline) {
+			t.Fatalf("claude child %s did not settle with stopped bg agents", claudeChild)
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+}
+
+// TestDiscussionACPReadOnlyPolicyThroughHub verifies end-to-end read-only
+// permission handling for an ACP participant (fakeacp as opencode) inside a
+// committee discussion room:
+//   - shell-ro: auto-allowed with allow_once, 0 popups, 0 room notices.
+//   - shell-rw + edit-file: auto-denied with reject_once, 0 popups, 1 room info notice.
+//   - ask-user: bubbled to the discussion room as a question prompt for the user.
+func TestDiscussionACPReadOnlyPolicyThroughHub(t *testing.T) {
+	bin := t.TempDir()
+	build(t, filepath.Join(bin, "molchuan-node"+exe), "../cmd/molchuan-node")
+	build(t, filepath.Join(bin, "opencode"+exe), "./testdata/fakeacp")
+	build(t, filepath.Join(bin, "codex"+exe), "./testdata/fakecodex")
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	th := startHub(t, bin, hub.Config{})
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+
+	workspaces := nodev1connect.NewWorkspaceServiceClient(th.client("/nodes/local"))
+	wsRes, err := workspaces.CreateWorkspace(th.ctx, &nodev1.CreateWorkspaceRequest{
+		Path:  t.TempDir(),
+		Title: "acp-ro-ws",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/local"))
+
+	// 1. shell-ro: 0 popups, 0 block notices, allow_once selected.
+	r1, err := sessions.CreateSession(th.ctx, &nodev1.CreateSessionRequest{
+		Workspace: wsRes.Workspace.Name,
+		Agent:     "discussion",
+		Title:     "ACP 只读放行测试",
+		Text:      "please inspect shell-ro",
+		Discussion: &nodev1.DiscussionConfig{
+			Preset:    "committee",
+			MaxRounds: 1,
+			Participants: []*nodev1.DiscussionParticipant{
+				{Id: "p1", Name: "OpenCode", Agent: "opencode", Role: "member"},
+				{Id: "p2", Name: "Codex", Agent: "codex", Role: "member"},
+			},
+			ChairParticipantId: "p2",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, th.events, "shell-ro room turn ended", turnEnded(r1.Session.Name))
+	waitFor(t, th.events, "shell-ro room idle", sessionIdle(r1.Session.Name))
+	v1, err := sessions.GetSessionView(th.ctx, &nodev1.GetSessionViewRequest{Name: r1.Session.Name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sawROAllow bool
+	for _, it := range v1.Items {
+		if e := it.GetDiscussion(); e != nil && e.ParticipantId == "p1" && strings.Contains(e.Text, "[shell-ro:allow_once]") {
+			sawROAllow = true
+		}
+		if n := it.GetNotice(); n != nil && strings.Contains(n.Text, "已拦截") {
+			t.Fatalf("unexpected block notice on readonly command: %q", n.Text)
+		}
+		if it.GetPrompt() != nil {
+			t.Fatalf("unexpected proxy prompt on readonly command: %+v", it.GetPrompt())
+		}
+	}
+	if !sawROAllow {
+		t.Fatalf("expected [shell-ro:allow_once] in OpenCode entry, items=%+v", v1.Items)
+	}
+
+	// 2. shell-rw + edit-file: auto-denied with reject_once, 0 popups, 1 info notice.
+	r2, err := sessions.CreateSession(th.ctx, &nodev1.CreateSessionRequest{
+		Workspace: wsRes.Workspace.Name,
+		Agent:     "discussion",
+		Title:     "ACP 写操作拦截测试",
+		Text:      "please try shell-rw and edit-file",
+		Discussion: &nodev1.DiscussionConfig{
+			Preset:    "committee",
+			MaxRounds: 1,
+			Participants: []*nodev1.DiscussionParticipant{
+				{Id: "p1", Name: "OpenCode", Agent: "opencode", Role: "member"},
+				{Id: "p2", Name: "Codex", Agent: "codex", Role: "member"},
+			},
+			ChairParticipantId: "p2",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, th.events, "shell-rw room turn ended", turnEnded(r2.Session.Name))
+	waitFor(t, th.events, "shell-rw room idle", sessionIdle(r2.Session.Name))
+	v2, err := sessions.GetSessionView(th.ctx, &nodev1.GetSessionViewRequest{Name: r2.Session.Name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sawRWDeny, sawEditDeny, sawBlockNotice bool
+	for _, it := range v2.Items {
+		if e := it.GetDiscussion(); e != nil && e.ParticipantId == "p1" {
+			if strings.Contains(e.Text, "[shell-rw:reject_once]") {
+				sawRWDeny = true
+			}
+			if strings.Contains(e.Text, "[edit-file:reject_once]") {
+				sawEditDeny = true
+			}
+		}
+		if n := it.GetNotice(); n != nil && n.Level == nodev1.NoticeLevel_NOTICE_LEVEL_INFO &&
+			strings.Contains(n.Text, "已拦截 OpenCode 的 2 项写/受限操作，详情见子会话") {
+			sawBlockNotice = true
+		}
+		if it.GetPrompt() != nil {
+			t.Fatalf("unexpected proxy prompt on auto-denied writes: %+v", it.GetPrompt())
+		}
+	}
+	if !sawRWDeny || !sawEditDeny || !sawBlockNotice {
+		t.Fatalf("sawRWDeny=%v sawEditDeny=%v sawBlockNotice=%v, items=%+v", sawRWDeny, sawEditDeny, sawBlockNotice, v2.Items)
+	}
+
+	// 3. ask-user: bubbles as PROMPT_KIND_QUESTION to discussion room.
+	r3, err := sessions.CreateSession(th.ctx, &nodev1.CreateSessionRequest{
+		Workspace: wsRes.Workspace.Name,
+		Agent:     "discussion",
+		Title:     "ACP 提问透传测试",
+		Text:      "please run ask-user",
+		Discussion: &nodev1.DiscussionConfig{
+			Preset:    "committee",
+			MaxRounds: 1,
+			Participants: []*nodev1.DiscussionParticipant{
+				{Id: "p1", Name: "OpenCode", Agent: "opencode", Role: "member"},
+				{Id: "p2", Name: "Codex", Agent: "codex", Role: "member"},
+			},
+			ChairParticipantId: "p2",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	room3 := r3.Session.Name
+	var qProxyID string
+	waitFor(t, th.events, "ask-user question bubbled", func(ev *hubv1.Event) bool {
+		items := ev.GetNodeEvent().GetEvent().GetItems()
+		if items.GetSession() != room3 {
+			return false
+		}
+		for _, it := range items.GetUpsert() {
+			p := it.GetPrompt()
+			if p != nil && p.State == nodev1.PromptState_PROMPT_STATE_PENDING &&
+				p.Kind == nodev1.PromptKind_PROMPT_KIND_QUESTION && strings.HasPrefix(p.Title, "[OpenCode]") {
+				qProxyID = it.Id
+				return true
+			}
+		}
+		return false
+	})
+	if _, err := sessions.AnswerPrompt(th.ctx, &nodev1.AnswerPromptRequest{
+		Session: room3,
+		Item:    qProxyID,
+		Option:  "allow",
+		Answers: []*nodev1.QuestionAnswer{{Answer: []string{"仅后端"}}},
+	}); err != nil {
+		t.Fatalf("AnswerPrompt ask-user: %v", err)
+	}
+	waitFor(t, th.events, "ask-user room turn ended", turnEnded(room3))
+	waitFor(t, th.events, "ask-user room idle", sessionIdle(room3))
+	v3, err := sessions.GetSessionView(th.ctx, &nodev1.GetSessionViewRequest{Name: room3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sawAskAnswer bool
+	for _, it := range v3.Items {
+		if e := it.GetDiscussion(); e != nil && e.ParticipantId == "p1" && strings.Contains(e.Text, "[ask-user:opt_backend]") {
+			sawAskAnswer = true
+		}
+	}
+	if !sawAskAnswer {
+		t.Fatalf("expected [ask-user:opt_backend] in OpenCode entry, items=%+v", v3.Items)
 	}
 }
