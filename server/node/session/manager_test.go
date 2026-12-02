@@ -57,6 +57,7 @@ type fakeDriver struct {
 	sendErr   error
 	applyErr  error
 	answerErr error
+	onStart   func()
 }
 
 func (d *fakeDriver) Agent(ctx context.Context) *nodev1.Agent {
@@ -76,6 +77,12 @@ func (d *fakeDriver) Probe(ctx context.Context) (*nodev1.Agent, error) {
 }
 
 func (d *fakeDriver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, error) {
+	d.mu.Lock()
+	hook := d.onStart
+	d.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
 	c := &fakeConn{d: d, events: make(chan driver.Event), done: make(chan struct{})}
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -616,4 +623,46 @@ func TestStoredSessions(t *testing.T) {
 	if _, err := b.Update(t.Context(), &nodev1.UpdateSessionRequest{Title: &title}); err != nil {
 		t.Errorf("rename: %v", err)
 	}
+}
+
+func TestSendExclusiveTurnCanceledCtxNoRace(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	d := &fakeDriver{
+		catalog: testCatalog(),
+		onStart: func() {
+			cancel()
+			time.Sleep(15 * time.Millisecond)
+		},
+	}
+	m, _ := startManager(t, openStore(t), d)
+	eventually(t, "the probe", func() bool {
+		a, _ := m.agent("fake")
+		return len(a.Models) > 0
+	})
+	pb, err := m.Create(t.Context(), &nodev1.CreateSessionRequest{
+		Agent:     "fake",
+		Workspace: "workspaces/w",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, err := m.Get(pb.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	seq, err := sess.sendExclusiveTurn(ctx, "hello", nil, false)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("sendExclusiveTurn err = %v, want context.Canceled", err)
+	}
+	if seq != 0 {
+		t.Fatalf("sendExclusiveTurn seq = %d, want 0 on error", seq)
+	}
+	// Let the actor finish processing the in-flight Start + beginTurnLocked.
+	eventually(t, "turn to settle", func() bool {
+		snap, err := sess.Snapshot(t.Context())
+		return err == nil && snap.TurnSeq == 1 && snap.State == nodev1.SessionState_SESSION_STATE_IDLE
+	})
 }

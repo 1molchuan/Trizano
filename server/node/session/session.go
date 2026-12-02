@@ -542,7 +542,10 @@ func (s *Session) sendExclusiveTurn(ctx context.Context, text string, resolved [
 		turnSeq = s.data.TurnSeq
 		return nil
 	})
-	return turnSeq, err
+	if err != nil {
+		return 0, err
+	}
+	return turnSeq, nil
 }
 
 func (s *Session) sendTurnWithMode(ctx context.Context, text string, resolved []driver.Attachment, callbacks []*nodev1.WatchCallback, mode nodev1.SendMode) (int64, error) {
@@ -578,7 +581,10 @@ func (s *Session) sendTurnWithMode(ctx context.Context, text string, resolved []
 		turnSeq = s.data.TurnSeq
 		return nil
 	})
-	return turnSeq, err
+	if err != nil {
+		return 0, err
+	}
+	return turnSeq, nil
 }
 
 // UpdateQueued edits a queued message's text or promotes it to SEND_MODE_STEER.
@@ -865,7 +871,10 @@ func (s *Session) readTurnResult(ctx context.Context, turnSeq int64) (discussion
 		}
 		return nil
 	})
-	return out, err
+	if err != nil {
+		return discussion.TurnResult{}, err
+	}
+	return out, nil
 }
 
 func (s *Session) startConn(ctx context.Context) error {
