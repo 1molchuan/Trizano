@@ -443,6 +443,51 @@ func TestProxyBlocksHubOnlyNodeRPCs(t *testing.T) {
 	}
 }
 
+func TestHubNoLocalNode(t *testing.T) {
+	cfg := hub.Config{
+		DataDir:     t.TempDir(),
+		NoLocalNode: true,
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	h, err := hub.New(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	srv := httptest.NewServer(h.Handler())
+	defer srv.Close()
+	adminLn, err := h.ListenAdmin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminSrv := &http.Server{Handler: h.AdminHandler()}
+	go adminSrv.Serve(adminLn)
+	defer adminSrv.Close()
+
+	th := &testHub{
+		url:     srv.URL,
+		dataDir: cfg.DataDir,
+		admin:   adminClient(hub.AdminSocket(cfg.DataDir)),
+		ctx:     ctx,
+	}
+	_, signIn := pairDevice(t, th, "vps client")
+	th.token = signIn.Token
+
+	res, err := hubv1connect.NewNodeServiceClient(th.client("")).ListNodes(ctx, &hubv1.ListNodesRequest{})
+	if err != nil {
+		t.Fatalf("ListNodes: %v", err)
+	}
+	if len(res.Nodes) != 0 {
+		t.Fatalf("ListNodes with NoLocalNode = %v, want empty", res.Nodes)
+	}
+
+	devs, err := hubv1connect.NewDeviceServiceClient(th.client("")).ListDevices(ctx, &hubv1.ListDevicesRequest{})
+	if err != nil || len(devs.Devices) != 1 {
+		t.Fatalf("ListDevices: %v (err=%v), want 1 device", devs, err)
+	}
+}
+
 // fakeLog reads what the fake claude CLI logged: the argv of the session's
 // process, which runs with --permission-mode unlike the catalog probe, and
 // the requests of every control_request it got.
