@@ -178,7 +178,6 @@ type conn struct {
 	settings driver.Settings
 
 	// Turn and background subagent state (guarded by mu).
-	managedTurns    bool
 	turnActive      bool
 	turnGen         uint64
 	waitingBg       bool
@@ -254,12 +253,9 @@ var claudeImageTypes = map[string]bool{
 	"image/webp": true,
 }
 
-func (c *conn) beginTurn(managed bool) uint64 {
+func (c *conn) beginTurn() uint64 {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if managed {
-		c.managedTurns = true
-	}
 	c.turnActive = true
 	c.turnGen++
 	c.waitingBg = false
@@ -311,7 +307,7 @@ func (c *conn) finishTurn(gen uint64) {
 func (c *conn) Send(in driver.Input) error {
 	c.sendMu.Lock()
 	defer c.sendMu.Unlock()
-	gen := c.beginTurn(true)
+	gen := c.beginTurn()
 	if !c.ready {
 		c.held = append(c.held, in)
 		return nil
@@ -684,22 +680,16 @@ func (c *conn) checkFast(state, reason string) {
 }
 
 func (c *conn) result(m *message) {
-	isTaskNotification := m.Origin != nil && m.Origin.Kind == "task-notification"
-
 	c.mu.Lock()
 	active := c.turnActive
-	managed := c.managedTurns
 	gen := c.turnGen
 	c.mu.Unlock()
 
 	if !active {
-		if isTaskNotification || managed {
-			if c.costInitialized && m.TotalCostUSD > c.cost {
-				c.cost = m.TotalCostUSD
-			}
-			return
+		if c.costInitialized && m.TotalCostUSD > c.cost {
+			c.cost = m.TotalCostUSD
 		}
-		gen = c.beginTurn(false)
+		return
 	}
 
 	if root, ok := c.streams[""]; ok {

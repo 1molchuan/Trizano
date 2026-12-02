@@ -143,7 +143,14 @@ func drain(c *conn) []driver.Event {
 
 func TestTurn(t *testing.T) {
 	f := newFake()
-	events := feed(t, newConn(f, driver.Settings{}), lines(t, "testdata/turn.jsonl")...)
+	c := newConn(f, driver.Settings{})
+	var events []driver.Event
+	for _, line := range lines(t, "testdata/turn.jsonl") {
+		if !c.turnActive {
+			c.beginTurn()
+		}
+		events = append(events, feed(t, c, line)...)
+	}
 	var i int
 	next := func() driver.Event {
 		t.Helper()
@@ -258,6 +265,7 @@ func optionIDs(p *nodev1.Prompt) []string {
 func TestContextUsage(t *testing.T) {
 	f := newFake()
 	c := newConn(f, driver.Settings{})
+	c.beginTurn()
 	feed(t, c, []byte(`{"type":"result","subtype":"success","is_error":false,"result":"ok"}`))
 	req := f.request(t, "get_context_usage")
 	if req.Request["detail"] != "summary" {
@@ -295,6 +303,7 @@ func TestContextUsage(t *testing.T) {
 	// Off, the CLI does not compact on its own.
 	reply := replies(t)["get_context_usage"]
 	reply["response"].(map[string]any)["response"].(map[string]any)["isAutoCompactEnabled"] = false
+	c.beginTurn()
 	feed(t, c, []byte(`{"type":"result","subtype":"success","is_error":false,"result":"ok"}`))
 	answer(t, c, f.request(t, "get_context_usage"), reply)
 	if got := drain(c)[0].(driver.Context); got.CompactThreshold != 0 {
@@ -618,14 +627,14 @@ func TestProtocolHardening(t *testing.T) {
 	}
 
 	// 2. Resumed turn 1 seeds cumulative total_cost_usd instead of billing history.
-	events = feed(t, c,
-		[]byte(`{"type":"result","subtype":"success","total_cost_usd":4.50,"usage":{"input_tokens":100,"output_tokens":50}}`),
-		[]byte(`{"type":"result","subtype":"success","total_cost_usd":4.75,"usage":{"input_tokens":120,"output_tokens":60}}`),
-	)
-	if got := events[0].(driver.TurnEnded).Usage.CostUSD; got != 0 {
+	c.beginTurn()
+	ev1 := feed(t, c, []byte(`{"type":"result","subtype":"success","total_cost_usd":4.50,"usage":{"input_tokens":100,"output_tokens":50}}`))
+	c.beginTurn()
+	ev2 := feed(t, c, []byte(`{"type":"result","subtype":"success","total_cost_usd":4.75,"usage":{"input_tokens":120,"output_tokens":60}}`))
+	if got := ev1[0].(driver.TurnEnded).Usage.CostUSD; got != 0 {
 		t.Fatalf("resumed turn 1 cost = %v, want 0", got)
 	}
-	if got := events[1].(driver.TurnEnded).Usage.CostUSD; got < 0.249 || got > 0.251 {
+	if got := ev2[0].(driver.TurnEnded).Usage.CostUSD; got < 0.249 || got > 0.251 {
 		t.Fatalf("resumed turn 2 cost = %v, want 0.25", got)
 	}
 	f.request(t, "get_context_usage")
