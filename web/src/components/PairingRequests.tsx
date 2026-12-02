@@ -1,10 +1,12 @@
 import { KeyRoundIcon, LaptopIcon, ServerIcon, SmartphoneIcon } from "lucide-react";
+import { useState } from "react";
 
 import { DeviceKind, type Pairing } from "@molchuan/proto/hub/v1/auth";
 import type { NodeEnrollment } from "@molchuan/proto/hub/v1/node";
 
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
+import { Input } from "~/components/ui/input";
 import { useAction } from "~/hooks/useAction";
 import { hub } from "~/rpc/client";
 import { useAppStore } from "~/state/store";
@@ -70,9 +72,11 @@ function PairingCard({ pairing: p }: { pairing: Pairing }) {
 
 function NodeEnrollmentCard({ enrollment: e }: { enrollment: NodeEnrollment }) {
   const [busy, run] = useAction();
+  const [code, setCode] = useState("");
+  const canApprove = e.proven && code.length === 6;
   const decide = (approve: boolean) =>
     run(approve ? "无法批准节点" : "无法拒绝节点", (signal) =>
-      hub.nodes.decideNodeEnrollment({ enrollment: e.enrollment, approve }, { signal }),
+      hub.nodes.decideNodeEnrollment({ enrollment: e.enrollment, approve, code: approve ? code : "" }, { signal }),
     );
   const meta = e.metadata;
   const hostLine = [
@@ -101,15 +105,30 @@ function NodeEnrollmentCard({ enrollment: e }: { enrollment: NodeEnrollment }) {
             来自 {e.remoteAddr || "未知地址"}
             {e.keyFingerprint ? ` · ${e.keyFingerprint}` : ""}
           </p>
-          <p className="mt-1.5 font-mono font-semibold text-lg tracking-[0.3em]">{e.code}</p>
-          <p className="mt-1 text-[11px] text-muted-foreground/80">批准后，该节点可经跨节点委派编排其他节点。</p>
+          <div className="mt-2">
+            <Input
+              value={code}
+              onChange={(ev) => setCode(ev.target.value.replace(/\D/g, "").slice(0, 6))}
+              onKeyDown={(ev) => {
+                if (ev.key === "Enter" && canApprove && !busy) void decide(true);
+              }}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              placeholder="输入节点终端 6 位验证码"
+              aria-label="节点 6 位验证码"
+              className="h-8 font-mono tracking-[0.25em] placeholder:tracking-normal"
+              disabled={busy || !e.proven}
+            />
+          </div>
+          <p className="mt-1.5 text-[11px] text-muted-foreground/80">批准后，该节点可经跨节点委派编排其他节点。</p>
         </div>
       </div>
       <div className="mt-2 flex justify-end gap-2">
         <Button variant="ghost" size="sm" onClick={() => void decide(false)} disabled={busy}>
           拒绝
         </Button>
-        <Button size="sm" onClick={() => void decide(true)} disabled={busy || !e.proven}>
+        <Button size="sm" onClick={() => void decide(true)} disabled={busy || !canApprove}>
           {e.proven ? "允许接入" : "等待节点验证…"}
         </Button>
       </div>

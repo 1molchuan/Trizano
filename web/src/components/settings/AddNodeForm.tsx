@@ -144,7 +144,7 @@ export function AddNodeForm({ onDone }: { onDone: () => void }) {
               </span>
             </div>
             <div className="flex flex-col gap-1 text-muted-foreground text-xs">
-              <span>2. 核对目标机器终端显示的 6 位验证码，在本页右上角审批卡片（或安卓端 / Hub 命令行）点击「允许接入」。</span>
+              <span>2. 将目标机器终端显示的 6 位验证码输入右上角审批卡片（或在安卓端输入 / Hub 命令行执行 <code className="font-mono text-foreground">molchuan approve &lt;6位码&gt;</code>）完成批准。</span>
               <span>
                 3. 注册完成后，在目标机器运行 <code className="font-mono text-foreground">molchuan-node serve --connect</code>{" "}
                 保持在线。
