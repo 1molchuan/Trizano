@@ -576,6 +576,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                                         childrenByParent = childrenByParent,
                                         discussionMode = if (isDiscussion && session.hasDiscussion()) session.discussion.modeSnapshot else null,
                                         onOpenSession = pushSession,
+                                        onJumpToItem = locateInTimeline,
                                         onInspectTool = { inspectingTool = it },
                                         onOpenSubagent = openSubagentDetail,
                                         answer = answerPromptAction,

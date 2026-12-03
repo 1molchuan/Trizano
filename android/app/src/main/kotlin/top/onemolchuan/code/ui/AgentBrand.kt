@@ -21,13 +21,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -240,6 +244,104 @@ fun AgentBrandIcon(agent: String, size: Dp = 18.dp, modifier: Modifier = Modifie
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     fontSize = (size.value * 0.56f).sp,
                     fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+    }
+}
+
+internal fun parseClaudeSparkPath(): Path = PathParser().parsePathString(CLAUDE_SPARK_PATH).toPath()
+
+internal fun parseCodexKnotPath(): Path = PathParser().parsePathString(OPENAI_CODEX_PATH).toPath()
+
+internal fun parseGeminiStarPath(): Path = PathParser().parsePathString(GEMINI_STAR_PATH).toPath()
+
+/** Draws an agent's brand mark directly on a Compose [DrawScope] (used inside the discussion tree canvas). */
+internal fun DrawScope.drawAgentBrandMark(
+    agentId: String,
+    topLeft: Offset,
+    sizePx: Float,
+    onSurface: Color,
+    primaryContainer: Color,
+    claudePath: Path,
+    codexPath: Path,
+    geminiPath: Path,
+    antigravityBitmap: ImageBitmap?,
+) {
+    translate(topLeft.x, topLeft.y) {
+        when (canonicalAgentId(agentId)) {
+            "claude" -> {
+                scale(sizePx / 100f, sizePx / 100f, pivot = Offset.Zero) {
+                    drawPath(claudePath, ClaudeClay)
+                }
+            }
+            "codex" -> {
+                val factor = sizePx / 411f
+                scale(factor, factor, pivot = Offset.Zero) {
+                    translate(-100f, -100f) {
+                        drawPath(codexPath, onSurface)
+                    }
+                }
+            }
+            "antigravity" -> {
+                if (antigravityBitmap != null) {
+                    val px = sizePx.toInt().coerceAtLeast(1)
+                    drawImage(
+                        image = antigravityBitmap,
+                        dstOffset = IntOffset.Zero,
+                        dstSize = IntSize(px, px),
+                    )
+                } else {
+                    drawCircle(Color(0xFF4F8BFF), radius = sizePx * 0.45f, center = Offset(sizePx / 2f, sizePx / 2f))
+                }
+            }
+            "gemini" -> {
+                val brush = Brush.linearGradient(
+                    colors = listOf(Color(0xFF1C7DF0), Color(0xFFA77CF0)),
+                    start = Offset(0f, sizePx),
+                    end = Offset(sizePx, 0f),
+                )
+                scale(sizePx / 24f, sizePx / 24f, pivot = Offset.Zero) {
+                    drawPath(geminiPath, brush)
+                }
+            }
+            "opencode" -> {
+                val u = sizePx / 24f
+                val stroke = Stroke(width = 2.1f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                drawRoundRect(
+                    color = onSurface,
+                    topLeft = Offset(2.5f * u, 2.5f * u),
+                    size = Size(19f * u, 19f * u),
+                    cornerRadius = CornerRadius(4.5f * u, 4.5f * u),
+                    style = stroke,
+                )
+                val chevron = Path().apply {
+                    moveTo(7.5f * u, 9f * u)
+                    lineTo(11f * u, 12f * u)
+                    lineTo(7.5f * u, 15f * u)
+                }
+                drawPath(chevron, onSurface, style = stroke)
+                drawLine(onSurface, Offset(13f * u, 15f * u), Offset(16.5f * u, 15f * u), strokeWidth = 2.1f * u, cap = StrokeCap.Round)
+            }
+            "copilot" -> {
+                val u = sizePx / 24f
+                val stroke = Stroke(width = 2.0f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                drawRoundRect(
+                    color = onSurface,
+                    topLeft = Offset(3f * u, 6.5f * u),
+                    size = Size(18f * u, 12f * u),
+                    cornerRadius = CornerRadius(5f * u, 5f * u),
+                    style = stroke,
+                )
+                drawLine(onSurface, Offset(12f * u, 3f * u), Offset(12f * u, 6.5f * u), strokeWidth = 2.0f * u, cap = StrokeCap.Round)
+                drawCircle(onSurface, radius = 1.6f * u, center = Offset(9f * u, 12.5f * u))
+                drawCircle(onSurface, radius = 1.6f * u, center = Offset(15f * u, 12.5f * u))
+            }
+            else -> {
+                drawRoundRect(
+                    color = primaryContainer,
+                    size = Size(sizePx, sizePx),
+                    cornerRadius = CornerRadius(sizePx * 0.28f, sizePx * 0.28f),
                 )
             }
         }

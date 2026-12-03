@@ -161,6 +161,7 @@ fun TimelineItem(
     tasksByToolItem: Map<String, Task> = emptyMap(),
     childrenByParent: Map<String, List<Item>> = emptyMap(),
     onOpenSession: ((targetNodeId: String, targetSession: String) -> Unit)? = null,
+    onJumpToItem: ((String) -> Unit)? = null,
     onInspectTool: ((ToolCall) -> Unit)? = null,
     onOpenSubagent: ((Item) -> Unit)? = null,
     answer: (Item, PromptOption, List<List<String>>, String) -> Unit,
@@ -224,6 +225,12 @@ fun TimelineItem(
         Item.BodyCase.DISCUSSION_PROGRESS -> DiscussionProgressCard(
             nodeId = nodeId,
             progress = item.discussionProgress,
+            onOpenSession = onOpenSession,
+        )
+        Item.BodyCase.DISCUSSION_GRAPH -> DiscussionGraphCard(
+            nodeId = nodeId,
+            graph = item.discussionGraph,
+            onJumpToItem = onJumpToItem ?: {},
             onOpenSession = onOpenSession,
         )
         else -> {}
