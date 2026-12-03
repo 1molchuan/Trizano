@@ -249,10 +249,11 @@ func (s nodeEnrollmentService) FinishNodeEnrollment(ctx context.Context, req *hu
 	// Already proven: return current state idempotently without re-broadcasting
 	// or re-logging to prevent unauthenticated amplification.
 	if e.proven {
-		return &hubv1.FinishNodeEnrollmentResponse{
-			State:  e.state,
-			NodeId: e.nodeID,
-		}, nil
+		res := &hubv1.FinishNodeEnrollmentResponse{State: e.state, NodeId: e.nodeID}
+		if e.state == hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_APPROVED {
+			res.Root = s.m.h.roster.root
+		}
+		return res, nil
 	}
 
 	// Idempotent re-enrollment: if this exact node key is already registered as
@@ -267,6 +268,7 @@ func (s nodeEnrollmentService) FinishNodeEnrollment(ctx context.Context, req *hu
 		return &hubv1.FinishNodeEnrollmentResponse{
 			State:  hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_APPROVED,
 			NodeId: existing.ID,
+			Root:   s.m.h.roster.root,
 		}, nil
 	}
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -321,8 +323,11 @@ func (s nodeEnrollmentService) AwaitNodeEnrollment(ctx context.Context, req *hub
 		return &hubv1.AwaitNodeEnrollmentResponse{State: hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_EXPIRED}, nil
 	}
 	res := &hubv1.AwaitNodeEnrollmentResponse{State: e.state, NodeId: e.nodeID}
-	if e.state == hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_APPROVED && e.role == hubv1.EnrollmentRole_ENROLLMENT_ROLE_ENTRY {
-		res.Root, res.Statements = s.m.h.roster.root, s.m.h.roster.statements()
+	if e.state == hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_APPROVED {
+		res.Root = s.m.h.roster.root
+		if e.role == hubv1.EnrollmentRole_ENROLLMENT_ROLE_ENTRY {
+			res.Statements = s.m.h.roster.statements()
+		}
 	}
 	switch e.state {
 	case hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_APPROVED,
@@ -674,10 +679,13 @@ func (m *enrollmentManager) HandleNodeConnect(w http.ResponseWriter, r *http.Req
 
 // listedNode returns the transport settings for the reverse node the roster
 // lists under id, which another entry admitted and so this entry has no row
-// of (decentralization-spec S9.2), or false when the roster lists none.
+// of (decentralization-spec S9.2), or false when the roster lists none. The
+// entry's own local node, which it reaches over the local socket, is never
+// taken as a reverse node: refused here, it holds off its reverse connection
+// once the entry's bridge says hello.
 func (h *Hub) listedNode(id string) (store.Node, bool) {
 	m := h.roster.Current().FindID(rosterv1.Role_ROLE_NODE, id)
-	if m == nil {
+	if m == nil || id == h.localNode {
 		return store.Node{}, false
 	}
 	return store.Node{

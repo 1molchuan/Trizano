@@ -464,7 +464,9 @@ type FinishNodeEnrollmentResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	State NodeEnrollmentState    `protobuf:"varint,1,opt,name=state,proto3,enum=molchuan.hub.v1.NodeEnrollmentState" json:"state,omitempty"`
 	// Populated immediately when idempotent re-enrollment succeeds.
-	NodeId        string `protobuf:"bytes,2,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	NodeId string `protobuf:"bytes,2,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	// Set with node_id: the roster's root, SPKI DER, which the node pins.
+	Root          []byte `protobuf:"bytes,3,opt,name=root,proto3" json:"root,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -511,6 +513,13 @@ func (x *FinishNodeEnrollmentResponse) GetNodeId() string {
 		return x.NodeId
 	}
 	return ""
+}
+
+func (x *FinishNodeEnrollmentResponse) GetRoot() []byte {
+	if x != nil {
+		return x.Root
+	}
+	return nil
 }
 
 type AwaitNodeEnrollmentRequest struct {
@@ -562,8 +571,9 @@ type AwaitNodeEnrollmentResponse struct {
 	State NodeEnrollmentState    `protobuf:"varint,1,opt,name=state,proto3,enum=molchuan.hub.v1.NodeEnrollmentState" json:"state,omitempty"`
 	// Set once state is NODE_ENROLLMENT_STATE_APPROVED.
 	NodeId string `protobuf:"bytes,2,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
-	// For an approved entry: the roster's root, SPKI DER, and every statement
-	// the approving entry holds, its admission included.
+	// Once approved: the roster's root, SPKI DER, which a node pins. An
+	// approved entry also gets every statement the approving entry holds, its
+	// admission included.
 	Root          []byte       `protobuf:"bytes,3,opt,name=root,proto3" json:"root,omitempty"`
 	Statements    []*v1.Signed `protobuf:"bytes,4,rep,name=statements,proto3" json:"statements,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -778,10 +788,11 @@ const file_molchuan_hub_v1_enrollment_proto_rawDesc = "" +
 	"\n" +
 	"enrollment\x18\x01 \x01(\tR\n" +
 	"enrollment\x12\x1c\n" +
-	"\tsignature\x18\x02 \x01(\fR\tsignature\"s\n" +
+	"\tsignature\x18\x02 \x01(\fR\tsignature\"\x87\x01\n" +
 	"\x1cFinishNodeEnrollmentResponse\x12:\n" +
 	"\x05state\x18\x01 \x01(\x0e2$.molchuan.hub.v1.NodeEnrollmentStateR\x05state\x12\x17\n" +
-	"\anode_id\x18\x02 \x01(\tR\x06nodeId\"<\n" +
+	"\anode_id\x18\x02 \x01(\tR\x06nodeId\x12\x12\n" +
+	"\x04root\x18\x03 \x01(\fR\x04root\"<\n" +
 	"\x1aAwaitNodeEnrollmentRequest\x12\x1e\n" +
 	"\n" +
 	"enrollment\x18\x01 \x01(\tR\n" +

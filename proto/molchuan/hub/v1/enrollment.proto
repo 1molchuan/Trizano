@@ -78,6 +78,8 @@ message FinishNodeEnrollmentResponse {
   NodeEnrollmentState state = 1;
   // Populated immediately when idempotent re-enrollment succeeds.
   string node_id = 2;
+  // Set with node_id: the roster's root, SPKI DER, which the node pins.
+  bytes root = 3;
 }
 
 message AwaitNodeEnrollmentRequest {
@@ -88,8 +90,9 @@ message AwaitNodeEnrollmentResponse {
   NodeEnrollmentState state = 1;
   // Set once state is NODE_ENROLLMENT_STATE_APPROVED.
   string node_id = 2;
-  // For an approved entry: the roster's root, SPKI DER, and every statement
-  // the approving entry holds, its admission included.
+  // Once approved: the roster's root, SPKI DER, which a node pins. An
+  // approved entry also gets every statement the approving entry holds, its
+  // admission included.
   bytes root = 3;
   repeated molchuan.roster.v1.Signed statements = 4;
 }

@@ -123,7 +123,7 @@ func saveEntries(path string, e Entries) error {
 }
 
 // Join enrolls this node with the hub interactively and saves entries.json
-// (0600) with the hub as the root and the bootstrap entry.
+// (0600) with the roster root the entry returns and the bootstrap entry.
 func Join(ctx context.Context, layout Layout, opts JoinOptions) (Entries, error) {
 	origin, err := nodeauth.NormalizeOrigin(opts.HubURL, opts.AllowInsecureHTTP)
 	if err != nil {
@@ -200,12 +200,12 @@ func Join(ctx context.Context, layout Layout, opts JoinOptions) (Entries, error)
 	}
 
 	hubFP := nodeauth.KeyFingerprint(startRes.HubPublicKey)
-	// Pin strictly by the roster's root regardless of origin string: switching
-	// to a different hub requires explicitly removing entries.json first.
-	if prev.Root != nil && !bytes.Equal(prev.Root, startRes.HubPublicKey) {
+	// Pin strictly by the entry's key regardless of origin string: joining
+	// through a different entry requires explicitly removing entries.json first.
+	if prev.Bootstrap.PublicKey != nil && !bytes.Equal(prev.Bootstrap.PublicKey, startRes.HubPublicKey) {
 		return Entries{}, fmt.Errorf(
 			"本地 %s 已钉住另一个 Hub（指纹 %s，地址 %s），当前目标 Hub 指纹为 %s；如确认更换 Hub，请先删除 %s 后再重新运行 join",
-			layout.Entries(), nodeauth.KeyFingerprint(prev.Root), prev.Bootstrap.Origin, hubFP, layout.Entries(),
+			layout.Entries(), nodeauth.KeyFingerprint(prev.Bootstrap.PublicKey), prev.Bootstrap.Origin, hubFP, layout.Entries(),
 		)
 	}
 
@@ -223,8 +223,9 @@ func Join(ctx context.Context, layout Layout, opts JoinOptions) (Entries, error)
 	}
 
 	var nodeID string
+	var root []byte
 	if finRes.State == hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_APPROVED && finRes.NodeId != "" {
-		nodeID = finRes.NodeId
+		nodeID, root = finRes.NodeId, finRes.Root
 		fmt.Fprintf(out, "已识别为已注册节点 %s（Hub 指纹: %s）\n", nodeID, hubFP)
 	} else {
 		fmt.Fprintf(out, "正在等待 Hub 批准节点接入…\n")
@@ -247,7 +248,7 @@ func Join(ctx context.Context, layout Layout, opts JoinOptions) (Entries, error)
 			}
 			switch res.State {
 			case hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_APPROVED:
-				nodeID = res.NodeId
+				nodeID, root = res.NodeId, res.Root
 			case hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_DENIED:
 				return Entries{}, errors.New("节点注册请求已被拒绝")
 			case hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_EXPIRED:
@@ -260,7 +261,7 @@ func Join(ctx context.Context, layout Layout, opts JoinOptions) (Entries, error)
 	}
 
 	e := Entries{
-		Root:      startRes.HubPublicKey,
+		Root:      root,
 		Bootstrap: Bootstrap{Origin: origin, PublicKey: startRes.HubPublicKey, NodeID: nodeID},
 	}
 	if err := saveEntries(layout.Entries(), e); err != nil {
