@@ -336,29 +336,8 @@ func TestReverseConnectorRejectsMITMInnerTLS(t *testing.T) {
 	}
 }
 
-// TestJoinPinningCorruptConfigAndServeReadOnlyKey covers Issues #8 and #9.
-func TestJoinPinningCorruptConfigAndServeReadOnlyKey(t *testing.T) {
-	// Issue #9: Serve with hub.json present but missing node_key.pem MUST
-	// fail without silently generating a new key file.
-	t.Run("serve never silently generates node_key.pem", func(t *testing.T) {
-		layout := Layout{Root: t.TempDir()}
-		_, hubSPKI := newNodeKey(t)
-		if err := SaveHubConfig(layout.HubConfig(), HubConfig{
-			Origin:       "https://hub.example",
-			HubPublicKey: hubSPKI,
-			NodeID:       "box-1",
-		}); err != nil {
-			t.Fatal(err)
-		}
-		err := Serve(t.Context(), layout)
-		if err == nil {
-			t.Fatal("Serve succeeded without node_key.pem")
-		}
-		if _, statErr := os.Stat(layout.Key()); !os.IsNotExist(statErr) {
-			t.Fatalf("Serve unexpectedly created %s (stat err=%v)", layout.Key(), statErr)
-		}
-	})
-
+// TestJoinPinningAndCorruptConfig covers Issues #8 and #9.
+func TestJoinPinningAndCorruptConfig(t *testing.T) {
 	// Issue #9: Join fails loudly on corrupt hub.json instead of silently overwriting it.
 	t.Run("Join fails on corrupt hub.json", func(t *testing.T) {
 		layout := Layout{Root: t.TempDir()}

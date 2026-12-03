@@ -4,6 +4,9 @@ package node
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"os/user"
@@ -37,7 +40,14 @@ const (
 )
 
 type Node struct {
-	stop        func()
+	stop func()
+	key  *ecdsa.PrivateKey
+	// hub is what hub.json holds, nil without it.
+	hub *HubConfig
+	// connectors is the context reverse connectors run in. It ends once the
+	// roster removes this node (decentralization-spec S8.6).
+	connectors  context.Context
+	roster      *nodeRoster
 	info        *nodev1.NodeInfo
 	store       *store.Store
 	events      *eventlog.Log[*nodev1.Event]
@@ -65,12 +75,26 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 	if err != nil {
 		return nil, err
 	}
+	key, spki, err := LoadOrCreateNodeKey(layout.Key())
+	if err != nil {
+		return nil, fmt.Errorf("读取节点密钥失败: %w", err)
+	}
+	info.PublicKey = spki
+	var hub *HubConfig
+	var pin []byte
+	if cfg, err := LoadHubConfig(layout.HubConfig()); err == nil {
+		hub, pin = &cfg, cfg.HubPublicKey
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("读取 Hub 配置失败: %w", err)
+	}
 	st, err := store.Open(layout.DB())
 	if err != nil {
 		return nil, err
 	}
 	n := &Node{
 		stop:        stop,
+		key:         key,
+		hub:         hub,
 		info:        info,
 		store:       st,
 		events:      eventlog.New(eventMaxBytes, eventMaxAge, func(ev *nodev1.Event) int { return proto.Size(ev) }),
@@ -99,6 +123,13 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 		err = n.attachments.Sweep(kept, time.Now().Add(-unsentAttachmentAge))
 	}
 	if err != nil {
+		n.sessions.Close()
+		st.Close()
+		return nil, err
+	}
+	var stopConnectors func()
+	n.connectors, stopConnectors = context.WithCancel(ctx)
+	if n.roster, err = openRoster(st, n.publish, n.sessions, spki, pin, stopConnectors); err != nil {
 		n.sessions.Close()
 		st.Close()
 		return nil, err

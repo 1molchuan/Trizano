@@ -112,7 +112,7 @@ func Join(ctx context.Context, layout Layout, opts JoinOptions) (HubConfig, erro
 		return HubConfig{}, fmt.Errorf("读取已有 Hub 配置 %s 失败: %w", layout.HubConfig(), err)
 	}
 
-	key, spki, err := nodeauth.LoadOrCreateKey(layout.Key())
+	key, spki, err := LoadOrCreateNodeKey(layout.Key())
 	if err != nil {
 		return HubConfig{}, err
 	}
