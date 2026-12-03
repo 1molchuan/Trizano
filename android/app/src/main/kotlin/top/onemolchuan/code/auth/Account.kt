@@ -2,6 +2,7 @@ package top.onemolchuan.code.auth
 
 import com.connectrpc.getOrThrow
 import com.google.protobuf.ByteString
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -51,14 +52,20 @@ class Account(private val store: Settings, private val key: Signer) : Entries {
         }
     }
 
-    @Volatile
-    override var list: List<EntryRef> = store[ENTRIES]?.let(::entries) ?: emptyList()
-        private set
+    private val _entries = MutableStateFlow(store[ENTRIES]?.let(::entries) ?: emptyList())
+    val entries: StateFlow<List<EntryRef>> = _entries.asStateFlow()
 
-    @Volatile
-    private var currentKey: ByteString? = store[ENTRY_CURRENT]?.let { ByteString.copyFrom(Base64.getDecoder().decode(it)) }
+    override val list: List<EntryRef> get() = _entries.value
 
-    override val current: EntryRef get() = list.first { it.key == currentKey }
+    private val _currentEntry = MutableStateFlow(
+        store[ENTRY_CURRENT]?.let { k ->
+            val key = ByteString.copyFrom(Base64.getDecoder().decode(k))
+            _entries.value.first { it.key == key }
+        },
+    )
+    val currentEntry: StateFlow<EntryRef?> = _currentEntry.asStateFlow()
+
+    override val current: EntryRef get() = _currentEntry.value!!
 
     override val token: String? get() = store[TOKEN]
 
@@ -72,7 +79,7 @@ class Account(private val store: Settings, private val key: Signer) : Entries {
 
     override fun use(entry: EntryRef) {
         store[ENTRY_CURRENT] = Base64.getEncoder().encodeToString(entry.key.toByteArray())
-        currentKey = entry.key
+        _currentEntry.value = entry
     }
 
     /**
@@ -81,9 +88,12 @@ class Account(private val store: Settings, private val key: Signer) : Entries {
      * use stays, first, when not listed: an entry without an origin is not.
      */
     override fun listed(entries: List<Entry>) {
+        val cur = current
         val known = list.associateBy { it.key }
         val fresh = entries.map { EntryRef(it.name.removePrefix("entries/"), it.title, known[it.publicKey]?.origin ?: it.origin, it.publicKey) }
-        save(if (fresh.any { it.key == currentKey }) fresh else listOf(current) + fresh)
+        val next = if (fresh.any { it.key == cur.key }) fresh else listOf(cur) + fresh
+        save(next)
+        _currentEntry.value = next.first { it.key == cur.key }
     }
 
     override fun renewed(sent: String, token: String) {
@@ -95,7 +105,7 @@ class Account(private val store: Settings, private val key: Signer) : Entries {
 
     private fun save(entries: List<EntryRef>) {
         store[ENTRIES] = json(entries)
-        list = entries
+        _entries.value = entries
     }
 
     /**
@@ -128,19 +138,41 @@ class Account(private val store: Settings, private val key: Signer) : Entries {
         }
     }
 
-    /** Signs in again with the device key at the entry in use, after checking it is the one the phone knows. */
+    /** Signs in again with the device key, trying entries in order from the one in use. */
     suspend fun login() {
-        val entry = current
-        val auth = authAt(entry.origin)
-        hello(auth, entry.key)
-        val start = auth.startLogin(startLoginRequest { device = store[DEVICE]!! }).getOrThrow()
-        val signature = key.sign(message("molchuan-login-v1", start.login, start.challenge), "登录 hub")
-        val signIn = auth.finishLogin(finishLoginRequest {
-            login = start.login
-            this.signature = ByteString.copyFrom(signature)
-        }).getOrThrow().signIn
-        store[TOKEN] = signIn.token
-        _standing.value = Standing.SignedIn(Hub(this), signIn.device.name)
+        val all = list
+        val from = all.indexOfFirst { it.key == current.key }
+        val order = List(all.size) { all[(from + it) % all.size] }
+        var lastError: Exception? = null
+        for (entry in order) {
+            val auth = authAt(entry.origin)
+            val start = try {
+                hello(auth, entry.key)
+                auth.startLogin(startLoginRequest { device = store[DEVICE]!! }).getOrThrow()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastError = e
+                continue
+            }
+            val signature = key.sign(message("molchuan-login-v1", start.login, start.challenge), "登录 hub")
+            val signIn = try {
+                auth.finishLogin(finishLoginRequest {
+                    login = start.login
+                    this.signature = ByteString.copyFrom(signature)
+                }).getOrThrow().signIn
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastError = e
+                continue
+            }
+            if (entry != current) use(entry)
+            store[TOKEN] = signIn.token
+            _standing.value = Standing.SignedIn(Hub(this), signIn.device.name)
+            return
+        }
+        throw lastError!!
     }
 
     /** Ends the sign-in; the device stays paired. */
@@ -160,7 +192,8 @@ class Account(private val store: Settings, private val key: Signer) : Entries {
     /** Forgets the hub and the device key, to pair anew. */
     fun forget() {
         listOf(ENTRIES, ENTRY_CURRENT, DEVICE, TOKEN).forEach { store[it] = null }
-        list = emptyList()
+        _entries.value = emptyList()
+        _currentEntry.value = null
         key.delete()
         _standing.value = Standing.Unpaired
     }
