@@ -139,6 +139,8 @@ type Event struct {
 	//	*Event_Commands
 	//	*Event_Settings
 	//	*Event_Roster
+	//	*Event_BrowserTab
+	//	*Event_BrowserTabRemoved
 	Kind          isEvent_Kind `protobuf_oneof:"kind"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -314,6 +316,24 @@ func (x *Event) GetRoster() *RosterChanged {
 	return nil
 }
 
+func (x *Event) GetBrowserTab() *BrowserTabChanged {
+	if x != nil {
+		if x, ok := x.Kind.(*Event_BrowserTab); ok {
+			return x.BrowserTab
+		}
+	}
+	return nil
+}
+
+func (x *Event) GetBrowserTabRemoved() *BrowserTabRemoved {
+	if x != nil {
+		if x, ok := x.Kind.(*Event_BrowserTabRemoved); ok {
+			return x.BrowserTabRemoved
+		}
+	}
+	return nil
+}
+
 type isEvent_Kind interface {
 	isEvent_Kind()
 }
@@ -374,6 +394,14 @@ type Event_Roster struct {
 	Roster *RosterChanged `protobuf:"bytes,23,opt,name=roster,proto3,oneof"`
 }
 
+type Event_BrowserTab struct {
+	BrowserTab *BrowserTabChanged `protobuf:"bytes,24,opt,name=browser_tab,json=browserTab,proto3,oneof"`
+}
+
+type Event_BrowserTabRemoved struct {
+	BrowserTabRemoved *BrowserTabRemoved `protobuf:"bytes,25,opt,name=browser_tab_removed,json=browserTabRemoved,proto3,oneof"`
+}
+
 func (*Event_Hello) isEvent_Kind() {}
 
 func (*Event_Workspace) isEvent_Kind() {}
@@ -401,6 +429,10 @@ func (*Event_Commands) isEvent_Kind() {}
 func (*Event_Settings) isEvent_Kind() {}
 
 func (*Event_Roster) isEvent_Kind() {}
+
+func (*Event_BrowserTab) isEvent_Kind() {}
+
+func (*Event_BrowserTabRemoved) isEvent_Kind() {}
 
 // RosterChanged tells that the node took in roster statements it lacked, so
 // entries watching it sync theirs (decentralization-spec S8.6).
@@ -1091,16 +1123,104 @@ func (x *SettingsChanged) GetSettings() *NodeSettings {
 	return nil
 }
 
+type BrowserTabChanged struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Tab           *BrowserTab            `protobuf:"bytes,1,opt,name=tab,proto3" json:"tab,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BrowserTabChanged) Reset() {
+	*x = BrowserTabChanged{}
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BrowserTabChanged) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BrowserTabChanged) ProtoMessage() {}
+
+func (x *BrowserTabChanged) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BrowserTabChanged.ProtoReflect.Descriptor instead.
+func (*BrowserTabChanged) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *BrowserTabChanged) GetTab() *BrowserTab {
+	if x != nil {
+		return x.Tab
+	}
+	return nil
+}
+
+type BrowserTabRemoved struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BrowserTabRemoved) Reset() {
+	*x = BrowserTabRemoved{}
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BrowserTabRemoved) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BrowserTabRemoved) ProtoMessage() {}
+
+func (x *BrowserTabRemoved) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BrowserTabRemoved.ProtoReflect.Descriptor instead.
+func (*BrowserTabRemoved) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *BrowserTabRemoved) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
 var File_molchuan_node_v1_event_proto protoreflect.FileDescriptor
 
 const file_molchuan_node_v1_event_proto_rawDesc = "" +
 	"\n" +
-	"\x1cmolchuan/node/v1/event.proto\x12\x10molchuan.node.v1\x1a\x1cmolchuan/node/v1/agent.proto\x1a\x1bmolchuan/node/v1/item.proto\x1a\x1emolchuan/node/v1/session.proto\x1a\x1dmolchuan/node/v1/system.proto\x1a\x1fmolchuan/node/v1/terminal.proto\x1a molchuan/node/v1/workspace.proto\"8\n" +
+	"\x1cmolchuan/node/v1/event.proto\x12\x10molchuan.node.v1\x1a\x1cmolchuan/node/v1/agent.proto\x1a\x1emolchuan/node/v1/browser.proto\x1a\x1bmolchuan/node/v1/item.proto\x1a\x1emolchuan/node/v1/session.proto\x1a\x1dmolchuan/node/v1/system.proto\x1a\x1fmolchuan/node/v1/terminal.proto\x1a molchuan/node/v1/workspace.proto\"8\n" +
 	"\fWatchRequest\x12\x14\n" +
 	"\x05since\x18\x01 \x01(\x04R\x05since\x12\x12\n" +
 	"\x04boot\x18\x02 \x01(\tR\x04boot\">\n" +
 	"\rWatchResponse\x12-\n" +
-	"\x05event\x18\x01 \x01(\v2\x17.molchuan.node.v1.EventR\x05event\"\xa6\a\n" +
+	"\x05event\x18\x01 \x01(\v2\x17.molchuan.node.v1.EventR\x05event\"\xc5\b\n" +
 	"\x05Event\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x04R\x03seq\x12/\n" +
 	"\x05hello\x18\n" +
@@ -1117,7 +1237,10 @@ const file_molchuan_node_v1_event_proto_rawDesc = "" +
 	"\x04task\x18\x14 \x01(\v2\x1d.molchuan.node.v1.TaskChangedH\x00R\x04task\x12F\n" +
 	"\bcommands\x18\x15 \x01(\v2(.molchuan.node.v1.SessionCommandsChangedH\x00R\bcommands\x12?\n" +
 	"\bsettings\x18\x16 \x01(\v2!.molchuan.node.v1.SettingsChangedH\x00R\bsettings\x129\n" +
-	"\x06roster\x18\x17 \x01(\v2\x1f.molchuan.node.v1.RosterChangedH\x00R\x06rosterB\x06\n" +
+	"\x06roster\x18\x17 \x01(\v2\x1f.molchuan.node.v1.RosterChangedH\x00R\x06roster\x12F\n" +
+	"\vbrowser_tab\x18\x18 \x01(\v2#.molchuan.node.v1.BrowserTabChangedH\x00R\n" +
+	"browserTab\x12U\n" +
+	"\x13browser_tab_removed\x18\x19 \x01(\v2#.molchuan.node.v1.BrowserTabRemovedH\x00R\x11browserTabRemovedB\x06\n" +
 	"\x04kind\"\x0f\n" +
 	"\rRosterChanged\"5\n" +
 	"\x05Hello\x12\x18\n" +
@@ -1153,7 +1276,11 @@ const file_molchuan_node_v1_event_proto_rawDesc = "" +
 	"\asession\x18\x01 \x01(\tR\asession\x12:\n" +
 	"\bcommands\x18\x02 \x03(\v2\x1e.molchuan.node.v1.SlashCommandR\bcommands\"M\n" +
 	"\x0fSettingsChanged\x12:\n" +
-	"\bsettings\x18\x01 \x01(\v2\x1e.molchuan.node.v1.NodeSettingsR\bsettings2Z\n" +
+	"\bsettings\x18\x01 \x01(\v2\x1e.molchuan.node.v1.NodeSettingsR\bsettings\"C\n" +
+	"\x11BrowserTabChanged\x12.\n" +
+	"\x03tab\x18\x01 \x01(\v2\x1c.molchuan.node.v1.BrowserTabR\x03tab\"'\n" +
+	"\x11BrowserTabRemoved\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name2Z\n" +
 	"\fEventService\x12J\n" +
 	"\x05Watch\x12\x1e.molchuan.node.v1.WatchRequest\x1a\x1f.molchuan.node.v1.WatchResponse0\x01B\xcc\x01\n" +
 	"\x14com.molchuan.node.v1B\n" +
@@ -1171,7 +1298,7 @@ func file_molchuan_node_v1_event_proto_rawDescGZIP() []byte {
 	return file_molchuan_node_v1_event_proto_rawDescData
 }
 
-var file_molchuan_node_v1_event_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_molchuan_node_v1_event_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
 var file_molchuan_node_v1_event_proto_goTypes = []any{
 	(*WatchRequest)(nil),           // 0: molchuan.node.v1.WatchRequest
 	(*WatchResponse)(nil),          // 1: molchuan.node.v1.WatchResponse
@@ -1190,14 +1317,17 @@ var file_molchuan_node_v1_event_proto_goTypes = []any{
 	(*TaskChanged)(nil),            // 14: molchuan.node.v1.TaskChanged
 	(*SessionCommandsChanged)(nil), // 15: molchuan.node.v1.SessionCommandsChanged
 	(*SettingsChanged)(nil),        // 16: molchuan.node.v1.SettingsChanged
-	(*Agent)(nil),                  // 17: molchuan.node.v1.Agent
-	(*Workspace)(nil),              // 18: molchuan.node.v1.Workspace
-	(*Terminal)(nil),               // 19: molchuan.node.v1.Terminal
-	(*Session)(nil),                // 20: molchuan.node.v1.Session
-	(*Item)(nil),                   // 21: molchuan.node.v1.Item
-	(*Task)(nil),                   // 22: molchuan.node.v1.Task
-	(*SlashCommand)(nil),           // 23: molchuan.node.v1.SlashCommand
-	(*NodeSettings)(nil),           // 24: molchuan.node.v1.NodeSettings
+	(*BrowserTabChanged)(nil),      // 17: molchuan.node.v1.BrowserTabChanged
+	(*BrowserTabRemoved)(nil),      // 18: molchuan.node.v1.BrowserTabRemoved
+	(*Agent)(nil),                  // 19: molchuan.node.v1.Agent
+	(*Workspace)(nil),              // 20: molchuan.node.v1.Workspace
+	(*Terminal)(nil),               // 21: molchuan.node.v1.Terminal
+	(*Session)(nil),                // 22: molchuan.node.v1.Session
+	(*Item)(nil),                   // 23: molchuan.node.v1.Item
+	(*Task)(nil),                   // 24: molchuan.node.v1.Task
+	(*SlashCommand)(nil),           // 25: molchuan.node.v1.SlashCommand
+	(*NodeSettings)(nil),           // 26: molchuan.node.v1.NodeSettings
+	(*BrowserTab)(nil),             // 27: molchuan.node.v1.BrowserTab
 }
 var file_molchuan_node_v1_event_proto_depIdxs = []int32{
 	2,  // 0: molchuan.node.v1.WatchResponse.event:type_name -> molchuan.node.v1.Event
@@ -1215,21 +1345,24 @@ var file_molchuan_node_v1_event_proto_depIdxs = []int32{
 	15, // 12: molchuan.node.v1.Event.commands:type_name -> molchuan.node.v1.SessionCommandsChanged
 	16, // 13: molchuan.node.v1.Event.settings:type_name -> molchuan.node.v1.SettingsChanged
 	3,  // 14: molchuan.node.v1.Event.roster:type_name -> molchuan.node.v1.RosterChanged
-	17, // 15: molchuan.node.v1.AgentsChanged.agents:type_name -> molchuan.node.v1.Agent
-	18, // 16: molchuan.node.v1.WorkspaceChanged.workspace:type_name -> molchuan.node.v1.Workspace
-	19, // 17: molchuan.node.v1.TerminalChanged.terminal:type_name -> molchuan.node.v1.Terminal
-	20, // 18: molchuan.node.v1.SessionChanged.session:type_name -> molchuan.node.v1.Session
-	21, // 19: molchuan.node.v1.ItemsChanged.upsert:type_name -> molchuan.node.v1.Item
-	22, // 20: molchuan.node.v1.TaskChanged.task:type_name -> molchuan.node.v1.Task
-	23, // 21: molchuan.node.v1.SessionCommandsChanged.commands:type_name -> molchuan.node.v1.SlashCommand
-	24, // 22: molchuan.node.v1.SettingsChanged.settings:type_name -> molchuan.node.v1.NodeSettings
-	0,  // 23: molchuan.node.v1.EventService.Watch:input_type -> molchuan.node.v1.WatchRequest
-	1,  // 24: molchuan.node.v1.EventService.Watch:output_type -> molchuan.node.v1.WatchResponse
-	24, // [24:25] is the sub-list for method output_type
-	23, // [23:24] is the sub-list for method input_type
-	23, // [23:23] is the sub-list for extension type_name
-	23, // [23:23] is the sub-list for extension extendee
-	0,  // [0:23] is the sub-list for field type_name
+	17, // 15: molchuan.node.v1.Event.browser_tab:type_name -> molchuan.node.v1.BrowserTabChanged
+	18, // 16: molchuan.node.v1.Event.browser_tab_removed:type_name -> molchuan.node.v1.BrowserTabRemoved
+	19, // 17: molchuan.node.v1.AgentsChanged.agents:type_name -> molchuan.node.v1.Agent
+	20, // 18: molchuan.node.v1.WorkspaceChanged.workspace:type_name -> molchuan.node.v1.Workspace
+	21, // 19: molchuan.node.v1.TerminalChanged.terminal:type_name -> molchuan.node.v1.Terminal
+	22, // 20: molchuan.node.v1.SessionChanged.session:type_name -> molchuan.node.v1.Session
+	23, // 21: molchuan.node.v1.ItemsChanged.upsert:type_name -> molchuan.node.v1.Item
+	24, // 22: molchuan.node.v1.TaskChanged.task:type_name -> molchuan.node.v1.Task
+	25, // 23: molchuan.node.v1.SessionCommandsChanged.commands:type_name -> molchuan.node.v1.SlashCommand
+	26, // 24: molchuan.node.v1.SettingsChanged.settings:type_name -> molchuan.node.v1.NodeSettings
+	27, // 25: molchuan.node.v1.BrowserTabChanged.tab:type_name -> molchuan.node.v1.BrowserTab
+	0,  // 26: molchuan.node.v1.EventService.Watch:input_type -> molchuan.node.v1.WatchRequest
+	1,  // 27: molchuan.node.v1.EventService.Watch:output_type -> molchuan.node.v1.WatchResponse
+	27, // [27:28] is the sub-list for method output_type
+	26, // [26:27] is the sub-list for method input_type
+	26, // [26:26] is the sub-list for extension type_name
+	26, // [26:26] is the sub-list for extension extendee
+	0,  // [0:26] is the sub-list for field type_name
 }
 
 func init() { file_molchuan_node_v1_event_proto_init() }
@@ -1238,6 +1371,7 @@ func file_molchuan_node_v1_event_proto_init() {
 		return
 	}
 	file_molchuan_node_v1_agent_proto_init()
+	file_molchuan_node_v1_browser_proto_init()
 	file_molchuan_node_v1_item_proto_init()
 	file_molchuan_node_v1_session_proto_init()
 	file_molchuan_node_v1_system_proto_init()
@@ -1258,6 +1392,8 @@ func file_molchuan_node_v1_event_proto_init() {
 		(*Event_Commands)(nil),
 		(*Event_Settings)(nil),
 		(*Event_Roster)(nil),
+		(*Event_BrowserTab)(nil),
+		(*Event_BrowserTabRemoved)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -1265,7 +1401,7 @@ func file_molchuan_node_v1_event_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_molchuan_node_v1_event_proto_rawDesc), len(file_molchuan_node_v1_event_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   17,
+			NumMessages:   19,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

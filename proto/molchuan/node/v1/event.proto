@@ -3,6 +3,7 @@ syntax = "proto3";
 package molchuan.node.v1;
 
 import "molchuan/node/v1/agent.proto";
+import "molchuan/node/v1/browser.proto";
 import "molchuan/node/v1/item.proto";
 import "molchuan/node/v1/session.proto";
 import "molchuan/node/v1/system.proto";
@@ -45,6 +46,8 @@ message Event {
     SessionCommandsChanged commands = 21;
     SettingsChanged settings = 22;
     RosterChanged roster = 23;
+    BrowserTabChanged browser_tab = 24;
+    BrowserTabRemoved browser_tab_removed = 25;
   }
 }
 
@@ -125,4 +128,12 @@ message SessionCommandsChanged {
 
 message SettingsChanged {
   NodeSettings settings = 1;
+}
+
+message BrowserTabChanged {
+  BrowserTab tab = 1;
+}
+
+message BrowserTabRemoved {
+  string name = 1;
 }
