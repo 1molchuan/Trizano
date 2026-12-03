@@ -1,6 +1,7 @@
 // Git patches as files, hunks and lines, for the diff pane and the timeline.
 
 import { FileChangeKind, ToolStatus, type FileChange, type Item } from "@molchuan/proto/node/v1/item";
+import type { GetReviewFileResponse, ReviewFile } from "@molchuan/proto/node/v1/review";
 
 import { changesOf } from "~/lib/workLog";
 
@@ -25,6 +26,7 @@ export interface DiffFile {
   /** The lines before the file's first hunk as the patch wrote them: names, modes, renames. */
   header: string;
   binary: boolean;
+  truncated?: true;
   hunks: DiffHunk[];
   adds: number;
   dels: number;
@@ -266,4 +268,169 @@ export function diffAnnotationId(path: string, line: number): string {
 export function diffAnnotationLine(id: string): { path: string; line: number } | undefined {
   const m = /^diff:(.+):(\d+)$/.exec(id);
   return m ? { path: m[1]!, line: Number(m[2]) } : undefined;
+}
+
+const CONTEXT_LINES = 3;
+/** Edit distance cap for Myers diff; past this, the changed middle shows as one replace block. */
+const MYERS_MAX_D = 1000;
+
+function splitTextLines(text: string): { lines: string[]; noEol: boolean } {
+  if (text === "") return { lines: [], noEol: false };
+  const noEol = !text.endsWith("\n");
+  return { lines: (noEol ? text : text.slice(0, -1)).split("\n"), noEol };
+}
+
+function myersOps(n: number, m: number, same: (i: number, j: number) => boolean): ("ctx" | "del" | "add")[] {
+  const maxD = Math.min(n + m, MYERS_MAX_D);
+  const off = maxD;
+  const v = new Int32Array(2 * maxD + 1);
+  const trace: Int32Array[] = [];
+
+  for (let d = 0; d <= maxD; d++) {
+    trace.push(v.slice(off - d, off + d + 1));
+    for (let k = -d; k <= d; k += 2) {
+      let x = k === -d || (k !== d && v[off + k - 1]! < v[off + k + 1]!) ? v[off + k + 1]! : v[off + k - 1]! + 1;
+      let y = x - k;
+      while (x < n && y < m && same(x, y)) {
+        x++;
+        y++;
+      }
+      v[off + k] = x;
+      if (x === n && y === m) {
+        const ops: ("ctx" | "del" | "add")[] = [];
+        for (let step = d; step > 0; step--) {
+          const snap = trace[step]!;
+          const diag = x - y;
+          const prevK = diag === -step || (diag !== step && snap[diag - 1 + step]! < snap[diag + 1 + step]!) ? diag + 1 : diag - 1;
+          const prevX = snap[prevK + step]!;
+          const prevY = prevX - prevK;
+          while (x > prevX && y > prevY) {
+            ops.push("ctx");
+            x--;
+            y--;
+          }
+          ops.push(x === prevX ? "add" : "del");
+          x = prevX;
+          y = prevY;
+        }
+        while (x > 0 && y > 0) {
+          ops.push("ctx");
+          x--;
+          y--;
+        }
+        return ops.reverse();
+      }
+    }
+  }
+  return [...Array<"del">(n).fill("del"), ...Array<"add">(m).fill("add")];
+}
+
+function diffTextLines(baseText: string, text: string): DiffLine[] {
+  const a = splitTextLines(baseText);
+  const b = splitTextLines(text);
+  const same = (i: number, j: number) =>
+    a.lines[i] === b.lines[j] && (a.noEol && i === a.lines.length - 1) === (b.noEol && j === b.lines.length - 1);
+
+  let prefix = 0;
+  const minLen = Math.min(a.lines.length, b.lines.length);
+  while (prefix < minLen && same(prefix, prefix)) prefix++;
+
+  let suffix = 0;
+  while (suffix < minLen - prefix && same(a.lines.length - 1 - suffix, b.lines.length - 1 - suffix)) suffix++;
+
+  const aMid = a.lines.length - prefix - suffix;
+  const bMid = b.lines.length - prefix - suffix;
+  const midOps: ("ctx" | "del" | "add")[] =
+    aMid === 0
+      ? Array<"add">(bMid).fill("add")
+      : bMid === 0
+        ? Array<"del">(aMid).fill("del")
+        : myersOps(aMid, bMid, (i, j) => same(prefix + i, prefix + j));
+
+  const out: DiffLine[] = [];
+  let ai = 0;
+  let bi = 0;
+  const push = (kind: "ctx" | "del" | "add") => {
+    if (kind === "ctx") {
+      const noNewline = (a.noEol && ai === a.lines.length - 1) || (b.noEol && bi === b.lines.length - 1);
+      out.push({ kind: "ctx", old: ai + 1, new: bi + 1, text: a.lines[ai]!, ...(noNewline ? { noNewline: true } : {}) });
+      ai++;
+      bi++;
+    } else if (kind === "del") {
+      const noNewline = a.noEol && ai === a.lines.length - 1;
+      out.push({ kind: "del", old: ai + 1, text: a.lines[ai]!, ...(noNewline ? { noNewline: true } : {}) });
+      ai++;
+    } else {
+      const noNewline = b.noEol && bi === b.lines.length - 1;
+      out.push({ kind: "add", new: bi + 1, text: b.lines[bi]!, ...(noNewline ? { noNewline: true } : {}) });
+      bi++;
+    }
+  };
+  for (let i = 0; i < prefix; i++) push("ctx");
+  for (const op of midOps) push(op);
+  for (let i = 0; i < suffix; i++) push("ctx");
+  return out;
+}
+
+function groupHunks(all: DiffLine[]): DiffHunk[] {
+  const ranges: [number, number][] = [];
+  for (let i = 0; i < all.length; i++) {
+    if (all[i]!.kind === "ctx") continue;
+    const start = Math.max(0, i - CONTEXT_LINES);
+    const end = Math.min(all.length - 1, i + CONTEXT_LINES);
+    const last = ranges.at(-1);
+    if (last && start <= last[1] + 1) last[1] = end;
+    else ranges.push([start, end]);
+  }
+  return ranges.map(([start, end]) => {
+    const lines = all.slice(start, end + 1);
+    let oldCount = 0;
+    let newCount = 0;
+    let oldStart = 0;
+    let newStart = 0;
+    for (const l of lines) {
+      if (l.old !== undefined) {
+        if (oldCount === 0) oldStart = l.old;
+        oldCount++;
+      }
+      if (l.new !== undefined) {
+        if (newCount === 0) newStart = l.new;
+        newCount++;
+      }
+    }
+    const header = `@@ -${oldStart},${oldCount} +${newStart},${newCount} @@`;
+    const raw = `${[header, ...lines.map((l) => SIGN[l.kind] + l.text + (l.noNewline ? NO_NEWLINE : ""))].join("\n")}\n`;
+    return { header, lines, raw };
+  });
+}
+
+function reviewChange(file: Pick<ReviewFile, "kind">, content: Pick<GetReviewFileResponse, "baseExists" | "exists">): DiffFile["change"] {
+  if (!content.baseExists && content.exists) return "added";
+  if (content.baseExists && !content.exists) return "deleted";
+  if (file.kind === FileChangeKind.ADD) return "added";
+  if (file.kind === FileChangeKind.DELETE) return "deleted";
+  return "modified";
+}
+
+/** Converts a review file's baseline and current texts into a DiffFile for DiffPane. */
+export function reviewDiffFile(
+  file: Pick<ReviewFile, "path" | "kind" | "added" | "removed" | "binary">,
+  content: Pick<GetReviewFileResponse, "baseText" | "baseExists" | "text" | "exists" | "binary" | "truncated">,
+): DiffFile {
+  const change = reviewChange(file, content);
+  if (file.binary || content.binary) {
+    return { path: file.path, change, header: "", binary: true, hunks: [], adds: 0, dels: 0 };
+  }
+  if (content.truncated) {
+    return { path: file.path, change, header: "", binary: false, truncated: true, hunks: [], adds: file.added, dels: file.removed };
+  }
+  const all = diffTextLines(content.baseExists ? content.baseText : "", content.exists ? content.text : "");
+  const hunks = groupHunks(all);
+  let adds = 0;
+  let dels = 0;
+  for (const l of all) {
+    if (l.kind === "add") adds++;
+    else if (l.kind === "del") dels++;
+  }
+  return { path: file.path, change, header: "", binary: false, hunks, adds, dels };
 }
