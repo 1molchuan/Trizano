@@ -62,7 +62,7 @@ function prompt(kind: PromptKind, extra: object) {
 
 function renderComposer(items: ReturnType<typeof prompt>[]) {
   return renderToStaticMarkup(
-    <SessionComposer nodeId="n1" session={session} agent={claude} items={items} onAnswer={async () => true} />,
+    <SessionComposer nodeId="n1" session={session} agent={claude} items={items} onAnswer={async () => true} onReview={() => undefined} />,
   );
 }
 
@@ -297,7 +297,7 @@ describe("queue", () => {
       queuedMessages: [create(QueuedMessageSchema, { id: "q1", text: "跑一下测试" })],
     });
     const html = renderToStaticMarkup(
-      <SessionComposer nodeId="n1" session={withQueue} agent={claude} items={[]} onAnswer={async () => true} />,
+      <SessionComposer nodeId="n1" session={withQueue} agent={claude} items={[]} onAnswer={async () => true} onReview={() => undefined} />,
     );
     expect(html).toContain("跑一下测试");
     expect(html).toContain("立即插话");

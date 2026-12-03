@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 
 import { FileChangeKind, FileChangeSchema, ItemSchema, ToolCallSchema, ToolStatus } from "@molchuan/proto/node/v1/item";
+import { GetReviewFileResponseSchema, ReviewFileSchema } from "@molchuan/proto/node/v1/review";
 
 import {
   diffAnnotationId,
@@ -10,6 +11,7 @@ import {
   parsePatch,
   patchOf,
   patchSections,
+  reviewDiffFile,
   sessionPatch,
   splitRows,
   type DiffLine,
@@ -362,5 +364,55 @@ describe("diff annotations", () => {
     expect(diffAnnotationLine(diffAnnotationId("web/src/a.ts", 12))).toEqual({ path: "web/src/a.ts", line: 12 });
     expect(diffAnnotationLine(diffAnnotationId("C:/x:y.md", 3))).toEqual({ path: "C:/x:y.md", line: 3 });
     expect(diffAnnotationLine("item-42")).toBeUndefined();
+  });
+});
+
+describe("reviewDiffFile", () => {
+  const file = (path: string, extra: Partial<{ kind: FileChangeKind; added: number; removed: number; binary: boolean }> = {}) =>
+    create(ReviewFileSchema, { path, kind: FileChangeKind.UPDATE, ...extra });
+  const content = (
+    extra: Partial<{ baseText: string; baseExists: boolean; text: string; exists: boolean; binary: boolean; truncated: boolean }>,
+  ) => create(GetReviewFileResponseSchema, { baseExists: true, exists: true, ...extra });
+
+  it("diffs a modified file into context-grouped hunks with line numbers", () => {
+    const base = Array.from({ length: 12 }, (_, i) => `L${i + 1}`).join("\n") + "\n";
+    const cur = ["L1", "L2-mod", "L3", "L4", "L5", "L6", "L7", "L8", "L9", "L10", "L11", "L12-mod", "L13-add"].join("\n") + "\n";
+    const diff = reviewDiffFile(file("src/a.ts"), content({ baseText: base, text: cur }));
+    expect(diff).toMatchObject({ path: "src/a.ts", change: "modified", binary: false, adds: 3, dels: 2 });
+    expect(diff.hunks.map((h) => h.header)).toEqual(["@@ -1,5 +1,5 @@", "@@ -9,4 +9,5 @@"]);
+    expect(diff.hunks[0]!.lines.slice(0, 3)).toEqual([
+      { kind: "ctx", old: 1, new: 1, text: "L1" },
+      { kind: "del", old: 2, text: "L2" },
+      { kind: "add", new: 2, text: "L2-mod" },
+    ]);
+  });
+
+  it("handles added, deleted, binary, truncated and trailing-newline changes", () => {
+    const added = reviewDiffFile(
+      file("new.ts", { kind: FileChangeKind.ADD }),
+      content({ baseExists: false, text: "one\ntwo\n" }),
+    );
+    expect(added).toMatchObject({ change: "added", adds: 2, dels: 0 });
+    expect(added.hunks[0]!.header).toBe("@@ -0,0 +1,2 @@");
+
+    const deleted = reviewDiffFile(
+      file("old.ts", { kind: FileChangeKind.DELETE }),
+      content({ exists: false, baseText: "gone" }),
+    );
+    expect(deleted).toMatchObject({ change: "deleted", adds: 0, dels: 1 });
+    expect(deleted.hunks[0]!.lines).toEqual([{ kind: "del", old: 1, text: "gone", noNewline: true }]);
+
+    const bin = reviewDiffFile(file("pic.png", { kind: FileChangeKind.ADD, binary: true }), content({ baseExists: false, binary: true }));
+    expect(bin).toMatchObject({ change: "added", binary: true, hunks: [], adds: 0, dels: 0 });
+
+    const trunc = reviewDiffFile(file("big.log", { added: 500, removed: 10 }), content({ truncated: true }));
+    expect(trunc).toMatchObject({ change: "modified", truncated: true, hunks: [], adds: 500, dels: 10 });
+
+    const eol = reviewDiffFile(file("eol.txt"), content({ baseText: "a\nb\n", text: "a\nb" }));
+    expect(eol.hunks[0]!.lines).toEqual([
+      { kind: "ctx", old: 1, new: 1, text: "a" },
+      { kind: "del", old: 2, text: "b" },
+      { kind: "add", new: 2, text: "b", noNewline: true },
+    ]);
   });
 });
