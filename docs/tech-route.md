@@ -273,7 +273,7 @@ ccd 补丁要解决的是：Claude Desktop 的前端被锁在 Electron 里。本
 - **本地代理**：Rust 端在固定的 loopback 端口 47801 上起一个 axum 服务（`src-tauri/src/proxy.rs`），窗口加载它。端口固定是因为 WebView 按 origin 保存 Web 端的本机设置和布局；被占用时退回随机端口。代理会给转发的请求加上 token，所以只接受窗口自己的页面发来的请求：`Host` 不是它自己的（DNS rebinding）或 `Origin` 是别的站点的一律 403。它做三件事：
   - 提供用 `RustEmbed` 内嵌的 Web 构建产物（`server/hub/webui/dist`）。
   - 提供 `/_desktop/*` 控制 API：模式与 hub 列表、standalone 启停、设备密钥签名、系统通知及其权限、角标、打开外部链接、窗口拖动。请求要带每次启动随机生成的 secret（请求头 `x-molchuan-desktop-secret`），Web 侧的封装在 `web/src/lib/desktop.ts`。
-  - 把 `/molchuan.*` 和 `/nodes/*`（含终端 WebSocket）反向代理到当前的 hub，注入保存的 token，并把 `Origin` 换成上游 hub 的。
+  - 把 `/molchuan.*` 和 `/nodes/*`（含终端 WebSocket）反向代理到当前的 hub，注入保存的票据，并把 `Origin` 换成上游入口的。远端 hub 是一组入口：用户填的地址排第一，名册里的其他入口排在后面，当前入口连不上就按顺序换下一个；本进程第一次把票据发给某个入口之前先验它的 Hello，公钥要等于配对时钉住的或名册列出的；入口续期的 `X-Molchuan-Token` 由代理保存，不转给页面。入口列表在登录后、每次验过新入口后，以及 Watch 流里出现 `RosterChanged` 时，经 `ListEntries` 刷新（[decentralization-spec.md](decentralization-spec.md) S11.2）。
 - **登录**：用设备密钥。P-256 密钥存在应用数据目录的 `device_key.pem`，签名格式与安卓相同（§8）。standalone 模式下，配对码由桌面端直接调用本机的 `molchuan approve --data <dir>` 批准。
 - **standalone**：`StandaloneManager`（`standalone.rs`）选端口，拉起随包的 `molchuan` 和 `molchuan-node`，数据放在应用数据目录下各自的子目录。默认只监听 127.0.0.1，可选监听 0.0.0.0 供局域网访问。停止 standalone 时结束 hub 进程，再用 `molchuan-node stop` 停掉它拉起的节点守护进程（守护进程本来会比 hub 活得久）；应用退出和改设置重启时只结束 hub。hub 运行时持有数据目录里的 `hub.lock`，并把进程号写进 `hub.pid`；启动 standalone 前发现锁被占着（上次崩溃或被强杀留下的 hub），就按 `hub.pid` 结束那个进程，等锁释放后再启动。应用是单实例的（`tauri-plugin-single-instance`），窗口关到托盘后再次打开只会唤出已有的窗口。Windows 上节点守护进程用 `CREATE_NO_WINDOW` 启动，拥有一个没有窗口的控制台，它拉起的智能体及其子进程共用这个控制台，不会弹出黑框。
 - **托盘与通知**：托盘显示待确认和运行中的会话数，有待确认时设应用角标；系统通知默认开启，由桌面端管理通知权限。

@@ -202,6 +202,15 @@ export function setDesktopHubAuth(hubId: string, token: string, deviceName?: str
   });
 }
 
+/**
+ * Pins the identity key of the entry the hub's pairing goes to: the desktop
+ * checks that entry's Hello and from then on sends the ticket only where
+ * that key answers (decentralization-spec S11.2).
+ */
+export function pinDesktopHub(hubId: string): Promise<DesktopState> {
+  return desktopRequest<DesktopState>("/_desktop/hubs/pin", { body: { hubId } });
+}
+
 export function clearDesktopHubToken(hubId?: string): Promise<DesktopState> {
   return desktopRequest<DesktopState>("/_desktop/hubs/clear-token", {
     body: {

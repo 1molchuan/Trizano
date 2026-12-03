@@ -3,8 +3,9 @@ use std::path::Path;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
-use p256::ecdsa::{signature::Signer, DerSignature, SigningKey};
-use p256::pkcs8::{DecodePrivateKey, EncodePrivateKey, EncodePublicKey, LineEnding};
+use p256::ecdsa::signature::{Signer, Verifier};
+use p256::ecdsa::{DerSignature, SigningKey, VerifyingKey};
+use p256::pkcs8::{DecodePrivateKey, DecodePublicKey, EncodePrivateKey, EncodePublicKey, LineEnding};
 use rand::rngs::OsRng;
 
 /// Persistent P-256 ECDSA device identity for authenticating against any
@@ -61,6 +62,17 @@ impl DeviceKey {
     }
 }
 
+/// Checks an ASN.1 DER ECDSA-SHA256 signature over `message` by the P-256
+/// key in `spki_der`, as Go's `ecdsa.VerifyASN1` would.
+pub fn verify_asn1_der(spki_der: &[u8], message: &[u8], signature: &[u8]) -> Result<(), String> {
+    let key = VerifyingKey::from_public_key_der(spki_der)
+        .map_err(|e| format!("invalid SPKI public key: {e}"))?;
+    let sig = DerSignature::from_bytes(signature)
+        .map_err(|e| format!("invalid DER signature: {e}"))?;
+    key.verify(message, &sig)
+        .map_err(|_| "signature does not verify".to_string())
+}
+
 pub fn write_private_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("failed to create dir: {e}"))?;
@@ -77,8 +89,6 @@ pub fn write_private_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use p256::ecdsa::{signature::Verifier, VerifyingKey};
-    use p256::pkcs8::DecodePublicKey;
 
     #[test]
     fn roundtrip_device_key_and_asn1_signature() {

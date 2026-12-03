@@ -32,6 +32,7 @@ import {
   isHubUrl,
   isMacDesktop,
   onDesktopDragMouseDown,
+  pinDesktopHub,
   removeDesktopHub,
   saveDesktopHub,
   selectDesktopHub,
@@ -225,8 +226,8 @@ function DesktopSignIn({ connectionError }: { connectionError?: string }) {
         url: cleanUrl,
       });
       signal.throwIfAborted();
-      setState(saved);
       const targetHub = saved.hubs.find((h) => h.id === saved.activeId)!;
+      setState(await pinDesktopHub(targetHub.id));
 
       const spki = await desktopPublicKeyBytes();
       const nameToSend = deviceTitle.trim() || desktopDeviceTitle();

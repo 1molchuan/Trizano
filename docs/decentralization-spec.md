@@ -699,10 +699,11 @@ message SyncRosterResponse {
 
 ### S11.2 桌面端（P1c）
 
-- `StoredHub`（`desktop/src-tauri/src/store.rs:59-67`）加 `key: Option<String>`（配对时钉住的公钥）和 `entries: Vec<EntryRef>`。`token` 换成票据，同一组入口共用。
-- 代理（`proxy.rs:643-756`）：转发到当前入口失败（连不上）时，在同一组入口里按顺序换下一个；本进程第一次向某个入口注入票据前先验 Hello（同 S11.1）。收到 `X-Molchuan-Token` 就更新保存的票据。
-- `web/src/lib/desktopAuth.ts`：配对时验 Hello，把公钥交给 Rust 端保存。
-- standalone 模式（本机拉起的 sidecar）只有一个入口，行为不变。
+- `StoredHub`（`desktop/src-tauri/src/store.rs`）加 `key: Option<String>`、`entries: Vec<EntryRef>` 和 `current`。用户填的 `url` 加上 `key` 就是这一组的第一个入口；`entries` 只放名册列出的其他入口（`id`、`title`、`origin`、`key`），公钥等于 `key` 的那一项算作 `url` 本身，不重复列出；`current` 是代理上次连上的入口在“`url` 加 `entries`”里的序号。`token` 换成票据，同一组入口共用。旧配置没有这几个字段，读进来就是只有 `url` 一项的列表，`key` 在第一次 Hello 时钉住。
+- 代理（`proxy.rs`）：从 `current` 开始依次尝试，连不上（连接没有建立）就换下一个，连上的那个记为 `current`。请求体先整个读进内存，才能换入口重发。本进程第一次向某个入口注入票据前先验 Hello（同 S11.1），不一致就跳过它。响应头里的 `X-Molchuan-Token` 存为新票据，不转给页面；终端 WebSocket 的升级响应同样处理。
+- 入口列表的刷新：登录（Web 把新票据交给 Rust 端）后、本进程第一次验过某个入口的 Hello 后（也就是每次启动和每次切到新入口时），以及代理在 Watch 流里看到 `RosterChanged` 时，调 `DeviceService.ListEntries`。Watch 流是 Connect JSON，代理边转发边按信封解析。
+- 配对时由 Rust 端验 Hello：Web（`SignIn.tsx` 的配对流程）在发起配对前调 `/_desktop/hubs/pin`，Rust 端让这一组的当前入口签一个新 nonce，把它的公钥钉在这个入口上。验签只在 Rust 端实现一份，钉住的也一定是代理实际连到的那个入口。
+- standalone 模式（本机拉起的 sidecar）只有一个入口，不验 Hello，不刷新列表；续期票据照样保存。
 
 ### S11.3 Happy Eyeballs（P2）
 
