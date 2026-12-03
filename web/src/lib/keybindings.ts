@@ -9,6 +9,7 @@ import { isComposing } from "./utils";
 export type CommandId =
   | "palette.toggle"
   | "file.picker"
+  | "file.save"
   | "settings.open"
   | "shortcuts.show"
   | "sidebar.toggle"
@@ -25,6 +26,7 @@ export type CommandId =
   | "pane.toggleArea"
   | "pane.closeAll"
   | "pane.maximize"
+  | "ide.toggle"
   | "editor.open"
   | "session.search"
   | "composer.model"
@@ -64,6 +66,8 @@ export const BINDINGS: Binding[] = [
   { command: "pane.toggleArea", keys: "mod+\\", title: "显示/收起工作区", group: "窗格", when: "always" },
   { command: "pane.closeAll", keys: "mod+alt+b", title: "关闭所有窗格", group: "窗格", when: "always" },
   { command: "pane.maximize", keys: "mod+alt+e", title: "最大化/还原当前窗格", group: "窗格", when: "always" },
+  { command: "ide.toggle", keys: "mod+e", title: "切换 IDE 模式", group: "窗格", when: "always" },
+  { command: "file.save", keys: "mod+s", title: "保存当前文件", group: "窗格", when: "notTerminal" },
   { command: "composer.model", keys: "mod+shift+m", title: "模型选择器", group: "输入框", when: "notTerminal" },
   { command: "composer.mode", keys: "mod+shift+a", title: "权限模式", group: "输入框", when: "notTerminal" },
   { command: "composer.stash", keys: "mod+shift+s", title: "暂存草稿", group: "输入框", when: "notTerminal" },
@@ -175,6 +179,13 @@ function inTerminal(): boolean {
   return document.activeElement?.closest("[data-terminal]") != null;
 }
 
+function inEditor(): boolean {
+  return document.activeElement?.closest("[data-editor]") != null;
+}
+
+// Keys yielded to Monaco while focus is inside the editor (find, toggle comment, chord prefix).
+const EDITOR_KEYS = new Set(["mod+f", "mod+/", "mod+k"]);
+
 // Popovers and sheets are dialogs too but leave the page usable (a sheet is the phone's sidebar or
 // the narrow window's panes, which the shortcuts drive), so they do not count.
 const MODAL = '[role="dialog"]:not([data-slot="popover-popup"]):not([data-slot="sheet-popup"]), [data-slot="alert-dialog-popup"]';
@@ -202,10 +213,12 @@ export function onKeydown(e: KeyboardEvent) {
   if (isComposing(e)) return;
   const modal = modalOpen();
   const terminal = inTerminal();
+  const editor = inEditor();
   for (const b of BINDINGS) {
     const run = handlers.get(b.command)?.at(-1);
     if (!run || (b.when === "terminal" && !terminal) || (b.when === "notTerminal" && terminal) || !matches(e, b.keys)) continue;
     if (terminal && terminalOwns(b.keys)) continue;
+    if (editor && EDITOR_KEYS.has(b.keys)) continue;
     // Under a modal the shortcut does nothing, and neither does what the browser has on its keys (⌘P prints);
     // the key still reaches the dialog, which may take it.
     e.preventDefault();
