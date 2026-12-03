@@ -29,6 +29,7 @@ import molchuan.hub.v1.helloRequest
 import molchuan.node.v1.AgentServiceClient
 import molchuan.node.v1.FileServiceClient
 import molchuan.node.v1.GitServiceClient
+import molchuan.node.v1.PortServiceClient
 import molchuan.node.v1.SessionServiceClient
 import molchuan.node.v1.SystemServiceClient
 import molchuan.node.v1.WorkspaceServiceClient
@@ -37,6 +38,8 @@ import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.KeyFactory
@@ -106,9 +109,18 @@ class Hub(val entries: Entries) {
         .build()
     // The hub sends a heartbeat every 10 seconds, so a stream silent for 25 is dead.
     private val streaming = unary.newBuilder().readTimeout(25, TimeUnit.SECONDS).build()
+    // WatchPorts only pushes on change without heartbeats, so it must not time out while idle.
+    private val quietStreaming = unary.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).build()
+    private val webSockets = unary.newBuilder()
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .pingInterval(20, TimeUnit.SECONDS)
+        .build()
     private val transfers = unary.newBuilder().writeTimeout(120, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).build()
     private val publicHttp = OkHttpClient.Builder().readTimeout(30, TimeUnit.SECONDS).build()
     private val http = ConnectOkHttpClient(unary, streaming)
+    private val quietHttp = ConnectOkHttpClient(unary, quietStreaming)
+
+    val previewForwarder = PreviewForwarder(this)
 
     /** The entry in use's address. */
     val baseUrl: String get() = entries.current.origin
@@ -126,14 +138,27 @@ class Hub(val entries: Entries) {
     /** The API of the node with the id, the last segment of its name. */
     fun node(id: String): NodeApi = nodeClients.getOrPut(id) {
         val node = protocol(http, "$baseUrl/nodes/$id")
+        val quietNode = protocol(quietHttp, "$baseUrl/nodes/$id")
         NodeApi(
             agents = AgentServiceClient(node),
             workspaces = WorkspaceServiceClient(node),
             sessions = SessionServiceClient(node),
             files = FileServiceClient(node),
             git = GitServiceClient(node),
+            ports = PortServiceClient(quietNode),
             system = SystemServiceClient(node),
         )
+    }
+
+    /** Opens a PreviewService.Dial WebSocket tunnel to [nodeId] with the active entry's credentials. */
+    fun dialPreviewSocket(nodeId: String, listener: WebSocketListener): WebSocket {
+        val url = baseUrl.toHttpUrl().newBuilder()
+            .addPathSegment("nodes")
+            .addPathSegment(nodeId)
+            .addPathSegment("molchuan.node.v1.PreviewService")
+            .addPathSegment("Dial")
+            .build()
+        return webSockets.newWebSocket(Request.Builder().url(url).build(), listener)
     }
 
     /**
@@ -362,6 +387,7 @@ class NodeApi(
     val sessions: SessionServiceClient,
     val files: FileServiceClient,
     val git: GitServiceClient,
+    val ports: PortServiceClient,
     val system: SystemServiceClient,
 )
 

@@ -65,6 +65,8 @@ data class AppState(
     val nodes: Map<String, NodeData> = emptyMap(),
     /** Timelines of opened sessions, by timelineKey. */
     val timelines: Map<String, Timeline> = emptyMap(),
+    /** Pending web preview annotations waiting to be sent, by timelineKey. */
+    val webAnnotations: Map<String, List<WebAnnotation>> = emptyMap(),
     /** Devices waiting for the owner to let them in. */
     val pairings: List<Pairing> = emptyList(),
     /** Reverse nodes waiting for the owner to approve enrollment. */
@@ -251,7 +253,11 @@ class Store(private val hub: Hub) {
     private fun nodeRemoved(id: String) {
         behind.update { it - id }
         _state.update { s ->
-            s.copy(nodes = s.nodes - id, timelines = s.timelines.filterKeys { !it.startsWith("$id/") })
+            s.copy(
+                nodes = s.nodes - id,
+                timelines = s.timelines.filterKeys { !it.startsWith("$id/") },
+                webAnnotations = s.webAnnotations.filterKeys { !it.startsWith("$id/") },
+            )
         }
     }
 
@@ -310,6 +316,44 @@ class Store(private val hub: Hub) {
         _state.update { s -> s.copy(timelines = s.timelines - timelineKey(nodeId, sessionName)) }
     }
 
+    fun addWebAnnotation(nodeId: String, sessionName: String, annotation: WebAnnotation) {
+        val key = timelineKey(nodeId, sessionName)
+        _state.update { s ->
+            s.copy(webAnnotations = s.webAnnotations + (key to (s.webAnnotations[key].orEmpty() + annotation)))
+        }
+    }
+
+    fun removeWebAnnotation(nodeId: String, sessionName: String, annotationId: String) {
+        val key = timelineKey(nodeId, sessionName)
+        _state.update { s ->
+            val next = s.webAnnotations[key].orEmpty().filterNot { it.id == annotationId }
+            s.copy(webAnnotations = if (next.isEmpty()) s.webAnnotations - key else s.webAnnotations + (key to next))
+        }
+    }
+
+    fun dropWebAnnotationScreenshot(nodeId: String, sessionName: String, annotationId: String) {
+        val key = timelineKey(nodeId, sessionName)
+        _state.update { s ->
+            val current = s.webAnnotations[key] ?: return@update s
+            val next = current.map {
+                if (it.id == annotationId) it.copy(includeScreenshot = false, attachment = null, thumbnail = null) else it
+            }
+            s.copy(webAnnotations = s.webAnnotations + (key to next))
+        }
+    }
+
+    fun clearWebAnnotations(nodeId: String, sessionName: String, ids: Set<String>? = null) {
+        val key = timelineKey(nodeId, sessionName)
+        _state.update { s ->
+            if (ids == null) {
+                s.copy(webAnnotations = s.webAnnotations - key)
+            } else {
+                val next = s.webAnnotations[key].orEmpty().filterNot { it.id in ids }
+                s.copy(webAnnotations = if (next.isEmpty()) s.webAnnotations - key else s.webAnnotations + (key to next))
+            }
+        }
+    }
+
     private suspend fun applyNodeEvent(nodeId: String, ev: NodeEvent) {
         when (ev.kindCase) {
             NodeEvent.KindCase.HELLO -> {
@@ -324,6 +368,7 @@ class Store(private val hub: Hub) {
                 val taskPrefix = "${ev.sessionRemoved.name}/tasks/"
                 s.copy(
                     timelines = s.timelines - timelineKey(nodeId, ev.sessionRemoved.name),
+                    webAnnotations = s.webAnnotations - timelineKey(nodeId, ev.sessionRemoved.name),
                     nodes = if (held == null) s.nodes else s.nodes + (
                         nodeId to held.copy(
                             sessions = held.sessions - ev.sessionRemoved.name,
@@ -341,6 +386,8 @@ class Store(private val hub: Hub) {
                 val tl = s.timelines[key] ?: return@update s
                 s.copy(timelines = s.timelines + (key to tl.copy(commands = ev.commands.commandsList)))
             }
+            // Streaming browser tabs are web-only; Android uses local port-forwarded previews.
+            NodeEvent.KindCase.BROWSER_TAB, NodeEvent.KindCase.BROWSER_TAB_REMOVED -> {}
             else -> {}
         }
     }

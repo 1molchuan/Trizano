@@ -247,7 +247,7 @@ hub 自己的服务（`molchuan.hub.v1`）：
 
 ### 4.5 Android（`android/`）
 
-- Kotlin 加 Jetpack Compose，不用 WebView。单个 `app` 模块，包 `top.onemolchuan.code`，minSdk 31（主人的 HarmonyOS 4.3 等于 Android 12）。
+- Kotlin 加 Jetpack Compose（原生界面，仅在开发服务器预览页用 WebView 渲染本机转发页面）。单个 `app` 模块，包 `top.onemolchuan.code`，minSdk 31（主人的 HarmonyOS 4.3 等于 Android 12）。
   - AGP、Kotlin、Compose 的版本和 ccd-android 一致，构建时尽量复用同一份 Gradle 缓存。
 - 契约：Gradle 的 protobuf 插件直接从仓库的 `proto/` 生成 java-lite、kotlin-lite 和 connect-kotlin 客户端，与 Go、TS 同源。生成器 `protoc-gen-connect-kotlin` 是一个自带依赖的 jar，经单独的 Gradle 配置解析后按路径交给插件。connect-kotlin 用 0.9.0，这是基于 Kotlin 2.2 的最后一个版本。
 - 网络层（`net/Hub`）：OkHttp 加 protobuf 二进制编码。拦截器把每个请求改发到当前入口；本进程第一次向某个入口发请求前先调 `Hello`，公钥等于列表里这个入口的 key、时间戳与本机相差不超过 5 分钟，才在 `Authorization` 上带票据，否则这次请求失败。响应头里有 `X-Molchuan-Token` 就替换保存的票据。
@@ -259,7 +259,7 @@ hub 自己的服务（`molchuan.hub.v1`）：
   - 设备密钥配对，签名前要过指纹或锁屏；token 失效后用设备密钥在当前入口重新登录。
   - 所有连得上的入口都拒绝票据时才退回"需要登录"，因为某个入口可能还没同步到这台设备的加入条。
   - 签名和存储都是接口：`DeviceKey`（Keystore，BiometricPrompt）和 `SecureStore`（Keystore AES-GCM 加密的 SharedPreferences）是手机上的实现。
-- 同步（`state/Store`）：Web 端 `sync.ts` 和 `timeline.ts` 的直接移植。只在 App 处于前台（`STARTED`）时保持事件流，按入口和每个节点的游标续传（§7），按 `rev` 合并时间线，有缺口就重载。和 Web 一样，打开会话只拉最后 2 轮，顶部可以显示更早的轮次。
+- 同步（`state/Store`）：Web 端 `sync.ts` 和 `timeline.ts` 的直接移植。只在 App 处于前台（`STARTED`）时保持事件流，按入口和每个节点的游标续传（§7），按 `rev` 合并时间线，有缺口就重载。和 Web 一样，打开会话只拉最后 2 轮，顶部可以显示更早的轮次。节点事件流里的串流浏览器事件（`browser_tab`、`browser_tab_removed`）安卓端直接忽略。
   - 换入口：当前入口连续两次失败，或者拒绝票据、Hello 对不上，就按列表顺序换下一个（纯函数 `state/Failover`）。状态和游标都不动，事件流经新入口续上；全程不签名，不弹指纹。
 - 界面：
   - 首页：机器、工作区、会话，以及待批准的配对卡片。
@@ -272,6 +272,10 @@ hub 自己的服务（`molchuan.hub.v1`）：
   - 一轮结束或出错，发"已完成 / 出错了"通知。
   - 在任何一端回应后，提醒都会自动撤掉。点通知直接打开对应会话。
 - 后来加的：流式 Markdown、工具调用分组、排队与插话、斜杠命令与技能、原生会话导入、用量页（顶栏「用量 | 服务器」分段切换，首页「N/M 台机器在线」与机器头可直达服务器总览；多机横向胶囊联动 `HorizontalPager`，按当前页与 `STARTED` 生命周期流式订阅 `WatchHealth(detail=true)`，Compose Canvas 绘制对标 Moshi 的折线/面积图）、图片查看、Git diff 与文件预览、品牌智能体图标、打包在 `assets/clawd/` 中的官方 Clawd 动画（整像素矩形块渲染）、仿 Claude Desktop 的右侧栏（环境与 Git 分支、上下文分类明细与文件展开、待办、后台任务与子代理详情页；手机为覆盖抽屉，宽度 ≥ 840dp 为常驻分栏），以及多智能体讨论室（新建页单智能体/讨论室切换与参与者配置、群聊发言与进度卡片、输入框 `@` 参与者补全与"立即总结"，参与者直连侧栏的子代理和任务区）。
+- 转发预览、服务列表与网页批注（`net/PreviewForwarder`、`state/WebAnnotations`、`ui/PreviewScreen`、`ui/PreviewAnnotationOverlay`、`ui/PreviewCapture`、`ui/SessionSidePanel`）：
+  - 转发器：在 `127.0.0.1:<port>` 严格按同号端口开 `ServerSocket`（被占用直接报错，不换随机端口），每条连接经 OkHttp WebSocket 连 hub 的 `/nodes/{node}/molchuan.node.v1.PreviewService/Dial`（沿用当前入口与票据鉴权），首帧发 `DialOpen{port, annotate: true}` 并双向转发及处理 `close_write` 半关闭；隧道异常关闭或拨号失败且尚未向本地 socket 写过数据时返回含中文原因的 `HTTP/1.1 502` 错误页；转发按引用计数持续到该端口全部预览页关闭，不扩展前台服务。`network_security_config.xml` 沿用原有配置，已允许明文。
+  - 服务列表：会话右侧栏新增「服务」分区，仅在侧栏展示且处于 `STARTED` 生命周期时通过无读超时的 `PortService.WatchPorts` 流列出节点上的开发服务器（当前工作区置顶，显示名称、`:port` 及工作区名或 cwd 末级目录），支持「打开」预览和带二次确认的「停止」（`KillPort`）。会话页快捷栏与菜单也可直接选服务或输入端口打开预览。
+  - 预览页与批注：全屏 Compose 页面用 WebView 加载 `http://127.0.0.1:<port>/`，顶栏提供返回、后退、前进、刷新、URL/标题展示（取自 `WebViewClient`/`WebChromeClient`）、系统浏览器打开（`ACTION_VIEW`）与批注开关。批注模式下覆盖一层 Compose 手势层，单击调 `window.__molchuanAnnotate.hit(x, y)`，长按拖动框选调 `region(rect)`（结合 WebView 缩放与 `visualViewport` 换算为 CSS px），选中后高亮并将 WebView 绘制成 Bitmap 裁剪（长边 ≤ 1024px）经 `/attachments` 上传；待发批注卡片挂在会话输入框上方，可单条去截图或删除，发送时按与 `web/src/lib/webAnnotations.ts` 一致的格式拼入正文和附件。
 - 尚未做：终端、添加工作区。
 - 用户的华为机没有 GMS，所以不依赖 FCM 和 passkey，后台通知完全靠前台服务保持的事件流。
 
