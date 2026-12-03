@@ -150,6 +150,7 @@ const (
 	stateScript
 	stateAwaiting
 	stateWaitingUser
+	stateStopping
 )
 
 type activeRun struct {
@@ -158,6 +159,7 @@ type activeRun struct {
 	attachments        []driver.Attachment
 	startedAt          time.Time
 	pausedWall         time.Duration
+	waitUserItemID     string
 	waitUserStarted    time.Time
 	synthStartedAt     time.Time
 	targetedIDs        map[string]bool
@@ -201,6 +203,7 @@ type Conn struct {
 	parentHopCount int32
 	backend        Backend
 	mode           *nodev1.DiscussionMode
+	prog           *starlark.Program
 	hasFinale      bool
 	cfg            *nodev1.DiscussionConfig
 	clock          func() time.Time
@@ -259,6 +262,11 @@ func NewConn(opts Options) (*Conn, error) {
 		synthGrace = defaultSynthesisGrace
 	}
 
+	prog, hasFinale, err := compileModeScript(mode.Script, mode.ScriptSource)
+	if err != nil {
+		return nil, err
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &Conn{
 		roomSession:    opts.RoomSession,
@@ -267,7 +275,8 @@ func NewConn(opts Options) (*Conn, error) {
 		parentHopCount: opts.ParentHopCount,
 		backend:        opts.Backend,
 		mode:           mode,
-		hasFinale:      scriptHasFinale(mode.Script, mode.ScriptSource),
+		prog:           prog,
+		hasFinale:      hasFinale,
 		cfg:            cfg,
 		clock:          clk,
 		synthGrace:     synthGrace,
@@ -528,7 +537,7 @@ func (c *Conn) loop() {
 	for {
 		var wallTimer *time.Timer
 		var wallExpired <-chan time.Time
-		if c.state == stateAwaiting && c.run != nil {
+		if c.state == stateAwaiting {
 			if c.run.inFinale {
 				rem := max(0, c.synthGrace-c.clock().Sub(c.run.synthStartedAt))
 				wallTimer = time.NewTimer(rem)
@@ -696,22 +705,23 @@ func (c *Conn) startScriptPhase(phase scriptPhase) {
 	run.thread = &starlark.Thread{Name: c.mode.Id}
 	run.scriptRunning = true
 	c.state = stateScript
-	go runScriptPhase(run.phaseCtx, run.thread, phase, c.mode.Script, c.mode.ScriptSource, c.scriptReqCh, c.scriptDoneCh)
+	go runScriptPhase(run.phaseCtx, run.thread, phase, c.prog, c.scriptReqCh, c.scriptDoneCh)
 }
 
 func (c *Conn) cancelScript(reason string) {
-	run := c.run
-	if run == nil || !run.scriptRunning {
-		return
-	}
-	run.phaseCancel()
-	run.thread.Cancel(reason)
+	c.run.phaseCancel()
+	c.run.thread.Cancel(reason)
 }
 
 func (c *Conn) stopRunForFinale() {
 	run := c.run
 	run.stoppingForFinale = true
 	run.pendingReply = nil
+	c.state = stateStopping
+	if !run.scriptRunning {
+		c.finishRun(nil)
+		return
+	}
 	c.cancelScript("finale")
 }
 
@@ -719,6 +729,7 @@ func (c *Conn) abortRun(err error) {
 	run := c.run
 	run.abortErr = err
 	run.pendingReply = nil
+	c.state = stateStopping
 	if run.scriptRunning {
 		c.cancelScript("abort")
 		return
@@ -728,7 +739,7 @@ func (c *Conn) abortRun(err error) {
 
 func (c *Conn) handleScriptReq(req scriptReq) {
 	run := c.run
-	if run == nil || run.stoppingForFinale || run.interrupted || run.abortErr != nil {
+	if run.phaseCtx.Err() != nil {
 		req.reply <- scriptResp{err: errScriptCanceled}
 		return
 	}
@@ -757,9 +768,6 @@ func (c *Conn) handleScriptReq(req scriptReq) {
 
 func (c *Conn) handleScriptDone(done scriptDone) {
 	run := c.run
-	if run == nil {
-		return
-	}
 	run.scriptRunning = false
 	run.phaseCancel()
 
@@ -814,17 +822,14 @@ func (c *Conn) snapshotScriptState() scriptStateSnap {
 	var participants []*nodev1.DiscussionParticipant
 	for _, p := range c.runParticipants(run) {
 		if !run.failedInit[p.Id] && p.Session != "" {
-			participants = append(participants, p)
+			participants = append(participants, proto.Clone(p).(*nodev1.DiscussionParticipant))
 		}
 	}
 	elapsed := int((c.clock().Sub(run.startedAt) - run.pausedWall).Seconds())
-	if elapsed < 0 {
-		elapsed = 0
-	}
 	return scriptStateSnap{
 		topic:        run.userText,
 		participants: participants,
-		chair:        c.chairParticipant(),
+		chair:        proto.Clone(c.chairParticipant()).(*nodev1.DiscussionParticipant),
 		entries:      entries,
 		rounds:       run.totalRounds,
 		cost:         run.usage.CostUSD,
@@ -839,7 +844,7 @@ func (c *Conn) snapshotScriptState() scriptStateSnap {
 func (c *Conn) recordToSnap(rec transcriptRecord) entrySnap {
 	return entrySnap{
 		id:          rec.entry.EntryId,
-		participant: c.participantByID(rec.entry.ParticipantId),
+		participant: proto.Clone(c.participantByID(rec.entry.ParticipantId)).(*nodev1.DiscussionParticipant),
 		stage:       rec.entry.StageName,
 		text:        rec.entry.Text,
 		outputKeys:  rec.outputKeys,
@@ -938,10 +943,6 @@ func (c *Conn) dispatchAsk(req askRequest) {
 		speakers = append(speakers, p)
 	}
 	if len(speakers) == 0 {
-		if run.singleDirect {
-			c.finishRun(errors.New("定向参与者不可用"))
-			return
-		}
 		reply := run.pendingReply
 		run.pendingReply = nil
 		c.state = stateScript
@@ -1075,8 +1076,6 @@ func (c *Conn) dispatchSpeakerBatch(req askRequest, batch []*nodev1.DiscussionPa
 func (c *Conn) visibleEntriesFor(req askRequest, p *nodev1.DiscussionParticipant, maxSeq int64) []transcriptRecord {
 	run := c.run
 	switch req.see {
-	case seeNone:
-		return nil
 	case seeNew:
 		seen := make(map[string]bool, len(p.SeenEntryIds))
 		for _, id := range p.SeenEntryIds {
@@ -1116,9 +1115,8 @@ func (c *Conn) visibleEntriesFor(req askRequest, p *nodev1.DiscussionParticipant
 			}
 		}
 		return out
-	default:
-		return nil
 	}
+	return nil
 }
 
 func markSeenEntries(p *nodev1.DiscussionParticipant, shown []transcriptRecord) bool {
@@ -1245,17 +1243,20 @@ func (c *Conn) dispatchAskUser(req askUserRequest) {
 	}
 	c.proxyMu.Unlock()
 
+	run.waitUserItemID = itemID
 	run.waitUserStarted = c.clock()
 	c.state = stateWaitingUser
 	c.emit(driver.Upsert{Item: it})
 }
 
 func (c *Conn) handleUserAnswer(ev userAnswerEvent) {
-	if c.state != stateWaitingUser || c.run == nil {
+	if c.state != stateWaitingUser || ev.itemID != c.run.waitUserItemID {
 		return
 	}
-	if d := c.clock().Sub(c.run.waitUserStarted); d > 0 {
-		c.run.pausedWall += d
+	d := c.clock().Sub(c.run.waitUserStarted)
+	c.run.pausedWall += d
+	if c.run.inFinale {
+		c.run.synthStartedAt = c.run.synthStartedAt.Add(d)
 	}
 	reply := c.run.pendingReply
 	c.run.pendingReply = nil
@@ -1428,7 +1429,7 @@ func (c *Conn) handleSteer(in driver.Input) error {
 		return driver.ErrSteerQueue
 	}
 	if isSummarizeCommand(in.Text) {
-		if c.run.inFinale || !c.hasFinale || c.run.singleDirect || c.run.stoppingForFinale {
+		if c.run.inFinale || !c.hasFinale || c.run.singleDirect || c.state == stateStopping {
 			return connect.NewError(connect.CodeFailedPrecondition, "当前讨论已在总结阶段或不支持总结")
 		}
 		c.emitNotice(nodev1.NoticeLevel_NOTICE_LEVEL_INFO, "已收到立即总结指令，正在由主席汇总当前讨论结果…")
@@ -1445,7 +1446,7 @@ func (c *Conn) handleSteer(in driver.Input) error {
 	if s == "" {
 		return connect.NewError(connect.CodeInvalidArgument, "插话内容不能为空")
 	}
-	if c.run.inFinale || c.run.singleDirect || c.run.stoppingForFinale || c.run.interrupted {
+	if c.run.inFinale || c.run.singleDirect || c.state == stateStopping {
 		return driver.ErrSteerQueue
 	}
 	if len(c.run.pendingSpeakers) == 0 && c.run.effectiveMaxRounds > 0 && c.run.totalRounds >= c.run.effectiveMaxRounds {
@@ -1460,6 +1461,8 @@ func (c *Conn) handleInterrupt() {
 		return
 	}
 	c.run.interrupted = true
+	c.run.pendingReply = nil
+	c.state = stateStopping
 	if err := c.cancelActiveSpeakers(true, true); err != nil {
 		c.emitNotice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, fmt.Sprintf("中断部分参与者时出错：%v", err))
 	}
@@ -1480,10 +1483,16 @@ func (c *Conn) handleWallTimeout() {
 			slog.Warn("cancel chair after synthesis timeout", "room", c.roomSession, "err", err)
 		}
 		c.run.finaleTimeout = true
+		c.run.pendingReply = nil
+		c.state = stateStopping
 		c.cancelScript("finale_timeout")
 		return
 	}
-	c.emitNotice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, "讨论已达到耗时上限，停止本轮并转入主席总结")
+	msg := "讨论已达到耗时上限，停止本轮并转入主席总结"
+	if c.run.singleDirect || !c.hasFinale {
+		msg = "讨论已达到耗时上限，已停止本轮"
+	}
+	c.emitNotice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, msg)
 	if err := c.cancelActiveSpeakers(true, true); err != nil {
 		c.abortRun(fmt.Errorf("讨论超时中断参与者失败：%w", err))
 		return
@@ -1532,14 +1541,18 @@ func (c *Conn) cancelActiveSpeakers(markProgress bool, waitIdle bool) error {
 
 func (c *Conn) finishRun(err error) {
 	var usage driver.Usage
+	var unconsumed []string
 	if c.run != nil {
 		usage = c.run.usage
+		if !c.run.interrupted && len(c.run.pendingSteers) > 0 {
+			unconsumed = c.run.pendingSteers
+		}
 	}
 	c.cancelAllProxies()
 	c.cancelUserPrompt()
 	c.run = nil
 	c.state = stateIdle
-	c.emit(driver.TurnEnded{Err: err, Usage: usage})
+	c.emit(driver.TurnEnded{Err: err, Usage: usage, UnconsumedSteers: unconsumed})
 }
 
 func (c *Conn) syncPendingPrompts(sp *activeSpeaker, prompts []*nodev1.WatchPrompt) {
@@ -1713,7 +1726,7 @@ func (c *Conn) cancelAllProxies() {
 }
 
 func (c *Conn) refreshParticipantStateAfterAnswer(childSession string) {
-	if c.run == nil {
+	if c.state != stateAwaiting {
 		return
 	}
 	sp, ok := c.run.active[childSession]

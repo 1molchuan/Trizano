@@ -2,6 +2,7 @@ package discussion
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -392,5 +393,175 @@ def run(room):
 	mu.Unlock()
 	if !strings.Contains(got, "用户选择了：方案B") {
 		t.Fatalf("chair prompt did not receive ask_user choice:\n%s", got)
+	}
+}
+
+// Regression 1: single-direct (@one) hitting wall clock ends cleanly once.
+func TestScriptSingleDirectWallTimeoutEndsRun(t *testing.T) {
+	var mu sync.Mutex
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	clk := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	mode := customScriptMode("sw", `
+def run(room):
+    room.ask(room.participants, "r1")
+`, []*nodev1.DiscussionRole{{Id: "member", Label: "成员", MinCount: 2}}, 5)
+
+	fb := newFakeBackend()
+	fb.onSend = func(_ *fakeParticipant, _ string, _ int64) {
+		mu.Lock()
+		now = now.Add(5 * time.Second)
+		mu.Unlock()
+	}
+	cfg := &nodev1.DiscussionConfig{
+		Preset: "sw",
+		Participants: []*nodev1.DiscussionParticipant{
+			{Id: "p1", Name: "A", Agent: "claude", Role: "member"},
+			{Id: "p2", Name: "B", Agent: "codex", Role: "member"},
+		},
+		ChairParticipantId: "p1",
+		MaxRounds:          5,
+		MaxWallSeconds:     2,
+		ModeSnapshot:       mode,
+	}
+	conn, err := NewConn(Options{RoomSession: "sessions/sw", Workspace: "w", Config: cfg, Backend: fb, Clock: clk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	fb.conn = conn
+
+	_ = conn.Send(driver.Input{Text: "@B 你好"})
+	evs, end := collectUntilTurnEnd(t, conn)
+	if end.Err != nil {
+		t.Fatalf("unexpected error: %v", end.Err)
+	}
+	var notices int
+	for _, ev := range evs {
+		if u, ok := ev.(driver.Upsert); ok && u.Item.GetNotice() != nil && strings.Contains(u.Item.GetNotice().Text, "耗时上限") {
+			notices++
+		}
+	}
+	if notices != 1 {
+		t.Fatalf("wall-timeout notices = %d, want 1", notices)
+	}
+}
+
+// Regression 2: ask_user answer racing with /summarize never deadlocks loop or Close.
+func TestScriptAskUserSummarizeRaceNoDeadlock(t *testing.T) {
+	roles := []*nodev1.DiscussionRole{{Id: "member", Label: "成员", MinCount: 2}}
+	for i := range 20 {
+		mode := customScriptMode("au", `
+def run(room):
+    room.ask(room.participants, "r1")
+    room.ask_user("q?", options = ["a", "b"])
+    room.ask(room.participants, "r2")
+
+def finale(room):
+    room.ask(room.chair, "sum")
+`, roles, 5)
+		fb := newFakeBackend()
+		fb.onSend = func(p *fakeParticipant, _ string, _ int64) { fb.complete(p, "ok", 10, 0.01) }
+		cfg := &nodev1.DiscussionConfig{
+			Preset: "au",
+			Participants: []*nodev1.DiscussionParticipant{
+				{Id: "p1", Name: "A", Agent: "claude", Role: "member"},
+				{Id: "p2", Name: "B", Agent: "codex", Role: "member"},
+			},
+			ChairParticipantId: "p1",
+			MaxRounds:          5,
+			MaxWallSeconds:     600,
+			ModeSnapshot:       mode,
+		}
+		conn, err := NewConn(Options{RoomSession: "sessions/au", Workspace: "w", Config: cfg, Backend: fb})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fb.conn = conn
+		_ = conn.Send(driver.Input{Text: "topic"})
+		deadline := time.After(3 * time.Second)
+	waitPrompt:
+		for {
+			select {
+			case ev := <-conn.Events():
+				if u, ok := ev.(driver.Upsert); ok && u.Item.GetPrompt() != nil &&
+					u.Item.GetPrompt().State == nodev1.PromptState_PROMPT_STATE_PENDING &&
+					strings.HasPrefix(u.Item.Id, "askuser-") {
+					break waitPrompt
+				}
+			case <-deadline:
+				t.Fatalf("iter %d: timed out waiting for ask_user prompt", i)
+			}
+		}
+		conn.proxyMu.Lock()
+		steerDone := make(chan error, 1)
+		go func() { steerDone <- conn.Steer(driver.Input{Text: "/summarize"}) }()
+		time.Sleep(15 * time.Millisecond)
+		up := conn.userPrompt
+		conn.userPrompt = nil
+		conn.userAnswerCh <- userAnswerEvent{itemID: up.itemID, answer: askUserAnswer{choice: "a", text: "a"}}
+		conn.proxyMu.Unlock()
+		if err := <-steerDone; err != nil {
+			t.Fatalf("iter %d: Steer(/summarize): %v", i, err)
+		}
+
+		_, end := collectUntilTurnEnd(t, conn)
+		if end.Err != nil {
+			t.Fatalf("iter %d: unexpected error: %v", i, end.Err)
+		}
+		closed := make(chan struct{})
+		go func() { _ = conn.Close(); close(closed) }()
+		select {
+		case <-closed:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("iter %d: Close() hung", i)
+		}
+	}
+}
+
+// Regression 4: steer accepted during the last ask without finale is handed back on TurnEnded.
+func TestScriptUnconsumedSteerReturnedOnTurnEnd(t *testing.T) {
+	mode := customScriptMode("sd", `
+def run(room):
+    room.ask(room.participants, "r1")
+`, []*nodev1.DiscussionRole{{Id: "member", Label: "成员", MinCount: 2}}, 5)
+	fb := newFakeBackend()
+	sent := make(chan struct{}, 2)
+	release := make(chan struct{})
+	fb.onSend = func(p *fakeParticipant, _ string, _ int64) {
+		sent <- struct{}{}
+		<-release
+		fb.complete(p, "ok", 10, 0.01)
+	}
+	cfg := &nodev1.DiscussionConfig{
+		Preset: "sd",
+		Participants: []*nodev1.DiscussionParticipant{
+			{Id: "p1", Name: "A", Agent: "claude", Role: "member"},
+			{Id: "p2", Name: "B", Agent: "codex", Role: "member"},
+		},
+		ChairParticipantId: "p1",
+		MaxRounds:          5,
+		MaxWallSeconds:     600,
+		ModeSnapshot:       mode,
+	}
+	conn, err := NewConn(Options{RoomSession: "sessions/sd", Workspace: "w", Config: cfg, Backend: fb})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	fb.conn = conn
+
+	_ = conn.Send(driver.Input{Text: "topic"})
+	<-sent
+	<-sent
+	if err := conn.Steer(driver.Input{Text: "MY-STEER"}); err != nil {
+		t.Fatalf("Steer: %v", err)
+	}
+	close(release)
+	_, end := collectUntilTurnEnd(t, conn)
+	if end.Err != nil {
+		t.Fatalf("unexpected error: %v", end.Err)
+	}
+	if !slices.Equal(end.UnconsumedSteers, []string{"MY-STEER"}) {
+		t.Fatalf("UnconsumedSteers = %v, want [MY-STEER]", end.UnconsumedSteers)
 	}
 }

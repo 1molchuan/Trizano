@@ -103,23 +103,25 @@ type scriptReq struct {
 }
 
 type scriptDone struct {
-	phase     scriptPhase
-	hasFinale bool
-	err       error
+	phase scriptPhase
+	err   error
 }
 
-// scriptHasFinale reports whether src defines a top-level `def finale`.
-func scriptHasFinale(filename, src string) bool {
-	file, err := StarlarkOptions.Parse(filename, src, 0)
+// compileModeScript parses and compiles src once, reporting whether it defines
+// a top-level `def finale`.
+func compileModeScript(filename, src string) (*starlark.Program, bool, error) {
+	file, prog, err := starlark.SourceProgramOptions(&StarlarkOptions, filename, src, func(string) bool { return false })
 	if err != nil {
-		return false
+		return nil, false, err
 	}
+	var hasFinale bool
 	for _, stmt := range file.Stmts {
 		if def, ok := stmt.(*syntax.DefStmt); ok && def.Name.Name == "finale" {
-			return true
+			hasFinale = true
+			break
 		}
 	}
-	return false
+	return prog, hasFinale, nil
 }
 
 // runScriptPhase executes either `run(room)` or `finale(room)` on its own
@@ -128,8 +130,7 @@ func runScriptPhase(
 	ctx context.Context,
 	thread *starlark.Thread,
 	phase scriptPhase,
-	filename string,
-	src string,
+	prog *starlark.Program,
 	reqCh chan<- scriptReq,
 	doneCh chan<- scriptDone,
 ) {
@@ -153,26 +154,24 @@ func runScriptPhase(
 		return loadedHelper, nil
 	}
 
-	globals, err := starlark.ExecFileOptions(&StarlarkOptions, thread, filename, src, nil)
+	globals, err := prog.Init(thread, nil)
 	if err != nil {
 		doneCh <- scriptDone{phase: phase, err: formatStarlarkError(err)}
 		return
 	}
 
-	finaleVal, hasFinale := globals["finale"]
 	var fn starlark.Value
 	if phase == phaseRun {
 		fn = globals["run"]
 	} else {
-		fn = finaleVal
+		fn = globals["finale"]
 	}
 
 	room := &roomVal{ctx: ctx, reqCh: reqCh}
 	_, err = starlark.Call(thread, fn, starlark.Tuple{room}, nil)
 	doneCh <- scriptDone{
-		phase:     phase,
-		hasFinale: hasFinale,
-		err:       formatStarlarkError(err),
+		phase: phase,
+		err:   formatStarlarkError(err),
 	}
 }
 
