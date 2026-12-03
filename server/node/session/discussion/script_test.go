@@ -743,3 +743,108 @@ def run(room):
 		t.Fatalf("hasAdvance=%v hasReply=%v, edges=%+v", hasAdvance, hasReply, graph.Edges)
 	}
 }
+
+// Q3 engine test: invalid WINNER from knockout judge triggers ask_user and advances user choice.
+func TestKnockoutInvalidWinnerAsksUser(t *testing.T) {
+	mode, ok := BuiltinMode("knockout")
+	if !ok {
+		t.Fatal("builtin knockout mode missing")
+	}
+
+	fb := newFakeBackend()
+	fb.onSend = func(p *fakeParticipant, text string, _ int64) {
+		switch {
+		case p.spec.ParticipantID == "p3" && strings.Contains(text, `phase="冠军点评"`):
+			fb.complete(p, "Bob 方案胜出，落地清晰。", 10, 0.01)
+		case p.spec.ParticipantID == "p3":
+			// Invalid WINNER value outside [p1, p2].
+			fb.complete(p, "双方难分伯仲\n<!-- discussion-meta -->\nWINNER: nobody", 10, 0.01)
+		default:
+			fb.complete(p, "方案来自 "+p.spec.ParticipantName, 10, 0.01)
+		}
+	}
+
+	cfg := &nodev1.DiscussionConfig{
+		Preset: "knockout",
+		Participants: []*nodev1.DiscussionParticipant{
+			{Id: "p1", Name: "Alice", Agent: "claude", Role: "contender"},
+			{Id: "p2", Name: "Bob", Agent: "codex", Role: "contender"},
+			{Id: "p3", Name: "Judge", Agent: "opencode", Role: "judge"},
+		},
+		ChairParticipantId: "p3",
+		MaxRounds:          16,
+		ModeSnapshot:       mode,
+	}
+	conn, err := NewConn(Options{RoomSession: "sessions/ko-ask", Workspace: "w", Config: cfg, Backend: fb})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	fb.conn = conn
+
+	_ = conn.Send(driver.Input{Text: "淘汰赛人工裁决测试"})
+
+	waitPrompt := func() *nodev1.Item {
+		deadline := time.After(3 * time.Second)
+		for {
+			select {
+			case ev := <-conn.Events():
+				if u, ok := ev.(driver.Upsert); ok && u.Item.GetPrompt() != nil &&
+					u.Item.GetPrompt().State == nodev1.PromptState_PROMPT_STATE_PENDING &&
+					strings.HasPrefix(u.Item.Id, "askuser-") {
+					return u.Item
+				}
+			case <-deadline:
+				t.Fatal("timed out waiting for ask_user prompt")
+			}
+		}
+	}
+
+	// First prompt: verify choices are contender names; submit invalid free-text to ensure re-ask.
+	pItem1 := waitPrompt()
+	var labels []string
+	for _, ch := range pItem1.GetPrompt().Questions[0].Choices {
+		labels = append(labels, ch.Label)
+	}
+	if !slices.Equal(labels, []string{"Alice", "Bob"}) {
+		t.Fatalf("ask_user choices = %v, want [Alice Bob]", labels)
+	}
+	pItem1.GetPrompt().Questions[0].Answer = []string{"平局"}
+	if err := conn.Answer(pItem1, "allow", "平局"); err != nil {
+		t.Fatalf("Answer(invalid): %v", err)
+	}
+
+	// Second prompt: pick Bob.
+	pItem2 := waitPrompt()
+	pItem2.GetPrompt().Questions[0].Answer = []string{"Bob"}
+	if err := conn.Answer(pItem2, "allow", ""); err != nil {
+		t.Fatalf("Answer(Bob): %v", err)
+	}
+
+	evs, end := collectUntilTurnEnd(t, conn)
+	if end.Err != nil {
+		t.Fatalf("unexpected error: %v", end.Err)
+	}
+
+	var graph *nodev1.DiscussionGraph
+	for _, ev := range evs {
+		if u, ok := ev.(driver.Upsert); ok && u.Item.GetDiscussionGraph() != nil {
+			graph = u.Item.GetDiscussionGraph()
+		}
+	}
+	if graph == nil {
+		t.Fatal("expected DiscussionGraph upsert")
+	}
+	var bobWinner, aliceEliminated bool
+	for _, n := range graph.Nodes {
+		if n.Kind == "entry" && n.Title == "Bob" && n.State == "winner" {
+			bobWinner = true
+		}
+		if n.Kind == "entry" && n.Title == "Alice" && n.State == "eliminated" {
+			aliceEliminated = true
+		}
+	}
+	if !bobWinner || !aliceEliminated {
+		t.Fatalf("bobWinner=%v aliceEliminated=%v, nodes=%+v", bobWinner, aliceEliminated, graph.Nodes)
+	}
+}

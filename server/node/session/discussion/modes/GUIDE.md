@@ -8,7 +8,7 @@
 
 - **仓库级**（可提交共享，优先级最高）：`<workspace>/.molchuan/discussion-modes.json`
 - **用户级**：`<node-root>/discussion-modes.json`（默认 `~/.1molchuan/node/discussion-modes.json`）
-- **内置**：`committee`、`oxford`、`review`
+- **内置**：`committee`、`oxford`、`review`、`knockout`、`moderated`
 
 同 `id` 按 **仓库 > 用户 > 内置** 覆盖。`script` 路径相对于所在 `discussion-modes.json` 的目录。
 
@@ -146,6 +146,46 @@ def finale(room):
         "作为主席，请综合全过程分三节输出定稿：1) 已达成共识；2) 仍有分歧的点与各方最强证据；3) 综合建议与下一步。",
         see = "all",
     )
+```
+
+### 进阶示例：红蓝审计（暗信息与人工介入）
+
+需要定义 `red`（红队）与 `blue`（蓝队）两个角色，清单中设置 `"defaults": { "maxRounds": 6 }`：
+
+```python
+def run(room):
+    red, blue = room.by_role("red"), room.by_role("blue")
+    room.stage("红队暗探")
+    room.ask(
+        red,
+        "秘密列出 3 条最高危的攻击路径。",
+        see = "none",
+        outputs = {"SEVERITY": ["LOW", "HIGH", "CRITICAL"]},
+    )
+    room.stage("蓝队盲审")
+    room.ask(
+        blue,
+        "独立审计薄弱点。",
+        see = lambda p: [e for e in room.entries if e.participant.role == "blue"],
+    )
+    room.stage("攻防对质")  # 红队暗探条目此时才经由 "new" 对蓝队揭晓
+    for visit in range(1, 4):
+        res = room.ask(
+            red + blue,
+            "对质并给出当前安全分。",
+            outputs = {"SCORE": "number"},
+            parallel = False,
+        )
+        scores = [e.fields["SCORE"] for e in res if e.fields["SCORE"] != None]
+        if scores and min(scores) >= 8:
+            return
+        if visit >= 2 and scores and min(scores) <= 4:
+            if room.ask_user("高危分歧未收敛，怎么办？", options = ["继续加固", "直接终审"]).choice == "直接终审":
+                return
+
+def finale(room):
+    room.stage("终审报告")
+    room.ask(room.chair, "综合攻防结果输出最终安全评估与整改清单。", see = "all")
 ```
 
 ## 5. 检查与试跑

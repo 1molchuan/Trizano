@@ -66,6 +66,7 @@ type DryRunResult struct {
 	ChairID      string
 	Budget       *nodev1.DiscussionBudget
 	Steps        []DryRunStep
+	Graph        *nodev1.DiscussionGraph
 	TreeASCII    string
 	EndReason    string
 	Err          error
@@ -281,8 +282,10 @@ func DryRun(mode *nodev1.DiscussionMode, opts DryRunOptions) (*DryRunResult, err
 				reason = "正常结束"
 			}
 			var treeASCII string
+			var graph *nodev1.DiscussionGraph
 			if tree != nil {
 				treeASCII = renderASCIITree(tree)
+				graph = layoutTree(tree)
 			}
 			return &DryRunResult{
 				ModeID:       mode.Id,
@@ -296,6 +299,7 @@ func DryRun(mode *nodev1.DiscussionMode, opts DryRunOptions) (*DryRunResult, err
 					MaxCostUsd:     cfg.MaxCostUsd,
 				},
 				Steps:     steps,
+				Graph:     graph,
 				TreeASCII: treeASCII,
 				EndReason: reason,
 				Err:       ferr,

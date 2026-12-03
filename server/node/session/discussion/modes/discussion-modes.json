@@ -79,6 +79,60 @@
         "maxRounds": 4,
         "maxWallSeconds": 1800
       }
+    },
+    {
+      "id": "knockout",
+      "title": "方案淘汰赛",
+      "description": "多位选手两两对决淘汰，每场由中立裁判选出胜者晋级，直至决出最终冠军方案。",
+      "script": "knockout.star",
+      "roles": [
+        {
+          "id": "contender",
+          "label": "选手",
+          "prompt": "你是方案淘汰赛选手。提出清晰可落地的方案并给出代码或事实依据；面对对手上一场的晋级方案时，直指其薄弱环节并给出更有说服力的改进。",
+          "minCount": 2,
+          "maxCount": 8
+        },
+        {
+          "id": "judge",
+          "label": "裁判",
+          "prompt": "你是中立裁判。客观权衡同组两位选手方案的可行性、风险与取舍，给出简明评语并果断裁定胜者晋级。",
+          "isChair": true,
+          "minCount": 1,
+          "maxCount": 1
+        }
+      ],
+      "defaults": {
+        "maxRounds": 16,
+        "maxWallSeconds": 3600
+      }
+    },
+    {
+      "id": "moderated",
+      "title": "主持人点名",
+      "description": "由主持人掌控讨论节奏，逐轮点名最合适的成员发言，适合需要聚焦议程的深度探讨。",
+      "script": "moderated.star",
+      "roles": [
+        {
+          "id": "host",
+          "label": "主持人",
+          "prompt": "你是讨论主持人。负责拆解议题、收拢焦点并决定下一位发言成员；在每轮结合最新发言指出待解的关键问题，问题充分收敛时给出 DONE: true。",
+          "isChair": true,
+          "minCount": 1,
+          "maxCount": 1
+        },
+        {
+          "id": "member",
+          "label": "成员",
+          "prompt": "你是受邀发言成员。紧扣主持人提出的具体问题和最新讨论进展，给出有代码或事实支撑的清晰回应。",
+          "minCount": 2,
+          "maxCount": 6
+        }
+      ],
+      "defaults": {
+        "maxRounds": 12,
+        "maxWallSeconds": 1800
+      }
     }
   ]
 }
