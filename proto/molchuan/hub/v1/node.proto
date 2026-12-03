@@ -131,6 +131,8 @@ message NodeEnrollment {
   google.protobuf.Timestamp expire_time = 6;
   NodeIdentityMetadata metadata = 7;
   string key_fingerprint = 8;
+  // A node or another entry; approving an entry trusts it to sign the roster.
+  EnrollmentRole role = 9;
 }
 
 message ListNodeEnrollmentsRequest {}

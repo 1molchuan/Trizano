@@ -1729,6 +1729,158 @@ func (*DecidePairingResponse) Descriptor() ([]byte, []int) {
 	return file_molchuan_hub_v1_auth_proto_rawDescGZIP(), []int{27}
 }
 
+type ListEntriesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListEntriesRequest) Reset() {
+	*x = ListEntriesRequest{}
+	mi := &file_molchuan_hub_v1_auth_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListEntriesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListEntriesRequest) ProtoMessage() {}
+
+func (x *ListEntriesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_hub_v1_auth_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListEntriesRequest.ProtoReflect.Descriptor instead.
+func (*ListEntriesRequest) Descriptor() ([]byte, []int) {
+	return file_molchuan_hub_v1_auth_proto_rawDescGZIP(), []int{28}
+}
+
+type ListEntriesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Entries       []*Entry               `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListEntriesResponse) Reset() {
+	*x = ListEntriesResponse{}
+	mi := &file_molchuan_hub_v1_auth_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListEntriesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListEntriesResponse) ProtoMessage() {}
+
+func (x *ListEntriesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_hub_v1_auth_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListEntriesResponse.ProtoReflect.Descriptor instead.
+func (*ListEntriesResponse) Descriptor() ([]byte, []int) {
+	return file_molchuan_hub_v1_auth_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *ListEntriesResponse) GetEntries() []*Entry {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
+// Entry is an entry of the roster that clients can reach.
+type Entry struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Resource name: "entries/{entry}".
+	Name  string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	// The https origin the entry is reached at.
+	Origin string `protobuf:"bytes,3,opt,name=origin,proto3" json:"origin,omitempty"`
+	// SPKI DER of the entry's identity key, which signs its Hello.
+	PublicKey     []byte `protobuf:"bytes,4,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Entry) Reset() {
+	*x = Entry{}
+	mi := &file_molchuan_hub_v1_auth_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Entry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Entry) ProtoMessage() {}
+
+func (x *Entry) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_hub_v1_auth_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Entry.ProtoReflect.Descriptor instead.
+func (*Entry) Descriptor() ([]byte, []int) {
+	return file_molchuan_hub_v1_auth_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *Entry) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Entry) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *Entry) GetOrigin() string {
+	if x != nil {
+		return x.Origin
+	}
+	return ""
+}
+
+func (x *Entry) GetPublicKey() []byte {
+	if x != nil {
+		return x.PublicKey
+	}
+	return nil
+}
+
 var File_molchuan_hub_v1_auth_proto protoreflect.FileDescriptor
 
 const file_molchuan_hub_v1_auth_proto_rawDesc = "" +
@@ -1827,7 +1979,16 @@ const file_molchuan_hub_v1_auth_proto_rawDesc = "" +
 	"\x14DecidePairingRequest\x12\x18\n" +
 	"\apairing\x18\x01 \x01(\tR\apairing\x12\x18\n" +
 	"\aapprove\x18\x02 \x01(\bR\aapprove\"\x17\n" +
-	"\x15DecidePairingResponse*\x99\x01\n" +
+	"\x15DecidePairingResponse\"\x14\n" +
+	"\x12ListEntriesRequest\"G\n" +
+	"\x13ListEntriesResponse\x120\n" +
+	"\aentries\x18\x01 \x03(\v2\x16.molchuan.hub.v1.EntryR\aentries\"h\n" +
+	"\x05Entry\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x16\n" +
+	"\x06origin\x18\x03 \x01(\tR\x06origin\x12\x1d\n" +
+	"\n" +
+	"public_key\x18\x04 \x01(\fR\tpublicKey*\x99\x01\n" +
 	"\fPairingState\x12\x1d\n" +
 	"\x19PAIRING_STATE_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15PAIRING_STATE_PENDING\x10\x01\x12\x1a\n" +
@@ -1848,12 +2009,13 @@ const file_molchuan_hub_v1_auth_proto_rawDesc = "" +
 	"\n" +
 	"StartLogin\x12\".molchuan.hub.v1.StartLoginRequest\x1a#.molchuan.hub.v1.StartLoginResponse\x12X\n" +
 	"\vFinishLogin\x12#.molchuan.hub.v1.FinishLoginRequest\x1a$.molchuan.hub.v1.FinishLoginResponse\x12I\n" +
-	"\x06Logout\x12\x1e.molchuan.hub.v1.LogoutRequest\x1a\x1f.molchuan.hub.v1.LogoutResponse2\x83\x03\n" +
+	"\x06Logout\x12\x1e.molchuan.hub.v1.LogoutRequest\x1a\x1f.molchuan.hub.v1.LogoutResponse2\xdd\x03\n" +
 	"\rDeviceService\x12X\n" +
 	"\vListDevices\x12#.molchuan.hub.v1.ListDevicesRequest\x1a$.molchuan.hub.v1.ListDevicesResponse\x12[\n" +
 	"\fRevokeDevice\x12$.molchuan.hub.v1.RevokeDeviceRequest\x1a%.molchuan.hub.v1.RevokeDeviceResponse\x12[\n" +
 	"\fListPairings\x12$.molchuan.hub.v1.ListPairingsRequest\x1a%.molchuan.hub.v1.ListPairingsResponse\x12^\n" +
-	"\rDecidePairing\x12%.molchuan.hub.v1.DecidePairingRequest\x1a&.molchuan.hub.v1.DecidePairingResponseB\xc4\x01\n" +
+	"\rDecidePairing\x12%.molchuan.hub.v1.DecidePairingRequest\x1a&.molchuan.hub.v1.DecidePairingResponse\x12X\n" +
+	"\vListEntries\x12#.molchuan.hub.v1.ListEntriesRequest\x1a$.molchuan.hub.v1.ListEntriesResponseB\xc4\x01\n" +
 	"\x13com.molchuan.hub.v1B\tAuthProtoP\x01ZDgithub.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1;hubv1\xa2\x02\x03MHX\xaa\x02\x0fMolchuan.Hub.V1\xca\x02\x0fMolchuan\\Hub\\V1\xe2\x02\x1bMolchuan\\Hub\\V1\\GPBMetadata\xea\x02\x11Molchuan::Hub::V1b\x06proto3"
 
 var (
@@ -1869,7 +2031,7 @@ func file_molchuan_hub_v1_auth_proto_rawDescGZIP() []byte {
 }
 
 var file_molchuan_hub_v1_auth_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_molchuan_hub_v1_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
+var file_molchuan_hub_v1_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
 var file_molchuan_hub_v1_auth_proto_goTypes = []any{
 	(PairingState)(0),             // 0: molchuan.hub.v1.PairingState
 	(DeviceKind)(0),               // 1: molchuan.hub.v1.DeviceKind
@@ -1901,54 +2063,60 @@ var file_molchuan_hub_v1_auth_proto_goTypes = []any{
 	(*ListPairingsResponse)(nil),  // 27: molchuan.hub.v1.ListPairingsResponse
 	(*DecidePairingRequest)(nil),  // 28: molchuan.hub.v1.DecidePairingRequest
 	(*DecidePairingResponse)(nil), // 29: molchuan.hub.v1.DecidePairingResponse
-	(*timestamppb.Timestamp)(nil), // 30: google.protobuf.Timestamp
+	(*ListEntriesRequest)(nil),    // 30: molchuan.hub.v1.ListEntriesRequest
+	(*ListEntriesResponse)(nil),   // 31: molchuan.hub.v1.ListEntriesResponse
+	(*Entry)(nil),                 // 32: molchuan.hub.v1.Entry
+	(*timestamppb.Timestamp)(nil), // 33: google.protobuf.Timestamp
 }
 var file_molchuan_hub_v1_auth_proto_depIdxs = []int32{
 	20, // 0: molchuan.hub.v1.MeResponse.device:type_name -> molchuan.hub.v1.Device
 	7,  // 1: molchuan.hub.v1.StartPairingRequest.passkey:type_name -> molchuan.hub.v1.PasskeyCredential
-	30, // 2: molchuan.hub.v1.StartPairingResponse.expire_time:type_name -> google.protobuf.Timestamp
+	33, // 2: molchuan.hub.v1.StartPairingResponse.expire_time:type_name -> google.protobuf.Timestamp
 	0,  // 3: molchuan.hub.v1.AwaitPairingResponse.state:type_name -> molchuan.hub.v1.PairingState
 	17, // 4: molchuan.hub.v1.AwaitPairingResponse.sign_in:type_name -> molchuan.hub.v1.SignIn
 	7,  // 5: molchuan.hub.v1.StartLoginRequest.passkey:type_name -> molchuan.hub.v1.PasskeyCredential
 	17, // 6: molchuan.hub.v1.FinishLoginResponse.sign_in:type_name -> molchuan.hub.v1.SignIn
 	20, // 7: molchuan.hub.v1.SignIn.device:type_name -> molchuan.hub.v1.Device
-	30, // 8: molchuan.hub.v1.SignIn.expire_time:type_name -> google.protobuf.Timestamp
+	33, // 8: molchuan.hub.v1.SignIn.expire_time:type_name -> google.protobuf.Timestamp
 	1,  // 9: molchuan.hub.v1.Device.kind:type_name -> molchuan.hub.v1.DeviceKind
-	30, // 10: molchuan.hub.v1.Device.create_time:type_name -> google.protobuf.Timestamp
-	30, // 11: molchuan.hub.v1.Device.last_seen_time:type_name -> google.protobuf.Timestamp
+	33, // 10: molchuan.hub.v1.Device.create_time:type_name -> google.protobuf.Timestamp
+	33, // 11: molchuan.hub.v1.Device.last_seen_time:type_name -> google.protobuf.Timestamp
 	20, // 12: molchuan.hub.v1.ListDevicesResponse.devices:type_name -> molchuan.hub.v1.Device
 	1,  // 13: molchuan.hub.v1.Pairing.kind:type_name -> molchuan.hub.v1.DeviceKind
-	30, // 14: molchuan.hub.v1.Pairing.expire_time:type_name -> google.protobuf.Timestamp
+	33, // 14: molchuan.hub.v1.Pairing.expire_time:type_name -> google.protobuf.Timestamp
 	25, // 15: molchuan.hub.v1.ListPairingsResponse.pairings:type_name -> molchuan.hub.v1.Pairing
-	2,  // 16: molchuan.hub.v1.AuthService.Hello:input_type -> molchuan.hub.v1.HelloRequest
-	4,  // 17: molchuan.hub.v1.AuthService.Me:input_type -> molchuan.hub.v1.MeRequest
-	6,  // 18: molchuan.hub.v1.AuthService.StartPairing:input_type -> molchuan.hub.v1.StartPairingRequest
-	9,  // 19: molchuan.hub.v1.AuthService.FinishPairing:input_type -> molchuan.hub.v1.FinishPairingRequest
-	11, // 20: molchuan.hub.v1.AuthService.AwaitPairing:input_type -> molchuan.hub.v1.AwaitPairingRequest
-	13, // 21: molchuan.hub.v1.AuthService.StartLogin:input_type -> molchuan.hub.v1.StartLoginRequest
-	15, // 22: molchuan.hub.v1.AuthService.FinishLogin:input_type -> molchuan.hub.v1.FinishLoginRequest
-	18, // 23: molchuan.hub.v1.AuthService.Logout:input_type -> molchuan.hub.v1.LogoutRequest
-	21, // 24: molchuan.hub.v1.DeviceService.ListDevices:input_type -> molchuan.hub.v1.ListDevicesRequest
-	23, // 25: molchuan.hub.v1.DeviceService.RevokeDevice:input_type -> molchuan.hub.v1.RevokeDeviceRequest
-	26, // 26: molchuan.hub.v1.DeviceService.ListPairings:input_type -> molchuan.hub.v1.ListPairingsRequest
-	28, // 27: molchuan.hub.v1.DeviceService.DecidePairing:input_type -> molchuan.hub.v1.DecidePairingRequest
-	3,  // 28: molchuan.hub.v1.AuthService.Hello:output_type -> molchuan.hub.v1.HelloResponse
-	5,  // 29: molchuan.hub.v1.AuthService.Me:output_type -> molchuan.hub.v1.MeResponse
-	8,  // 30: molchuan.hub.v1.AuthService.StartPairing:output_type -> molchuan.hub.v1.StartPairingResponse
-	10, // 31: molchuan.hub.v1.AuthService.FinishPairing:output_type -> molchuan.hub.v1.FinishPairingResponse
-	12, // 32: molchuan.hub.v1.AuthService.AwaitPairing:output_type -> molchuan.hub.v1.AwaitPairingResponse
-	14, // 33: molchuan.hub.v1.AuthService.StartLogin:output_type -> molchuan.hub.v1.StartLoginResponse
-	16, // 34: molchuan.hub.v1.AuthService.FinishLogin:output_type -> molchuan.hub.v1.FinishLoginResponse
-	19, // 35: molchuan.hub.v1.AuthService.Logout:output_type -> molchuan.hub.v1.LogoutResponse
-	22, // 36: molchuan.hub.v1.DeviceService.ListDevices:output_type -> molchuan.hub.v1.ListDevicesResponse
-	24, // 37: molchuan.hub.v1.DeviceService.RevokeDevice:output_type -> molchuan.hub.v1.RevokeDeviceResponse
-	27, // 38: molchuan.hub.v1.DeviceService.ListPairings:output_type -> molchuan.hub.v1.ListPairingsResponse
-	29, // 39: molchuan.hub.v1.DeviceService.DecidePairing:output_type -> molchuan.hub.v1.DecidePairingResponse
-	28, // [28:40] is the sub-list for method output_type
-	16, // [16:28] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	32, // 16: molchuan.hub.v1.ListEntriesResponse.entries:type_name -> molchuan.hub.v1.Entry
+	2,  // 17: molchuan.hub.v1.AuthService.Hello:input_type -> molchuan.hub.v1.HelloRequest
+	4,  // 18: molchuan.hub.v1.AuthService.Me:input_type -> molchuan.hub.v1.MeRequest
+	6,  // 19: molchuan.hub.v1.AuthService.StartPairing:input_type -> molchuan.hub.v1.StartPairingRequest
+	9,  // 20: molchuan.hub.v1.AuthService.FinishPairing:input_type -> molchuan.hub.v1.FinishPairingRequest
+	11, // 21: molchuan.hub.v1.AuthService.AwaitPairing:input_type -> molchuan.hub.v1.AwaitPairingRequest
+	13, // 22: molchuan.hub.v1.AuthService.StartLogin:input_type -> molchuan.hub.v1.StartLoginRequest
+	15, // 23: molchuan.hub.v1.AuthService.FinishLogin:input_type -> molchuan.hub.v1.FinishLoginRequest
+	18, // 24: molchuan.hub.v1.AuthService.Logout:input_type -> molchuan.hub.v1.LogoutRequest
+	21, // 25: molchuan.hub.v1.DeviceService.ListDevices:input_type -> molchuan.hub.v1.ListDevicesRequest
+	23, // 26: molchuan.hub.v1.DeviceService.RevokeDevice:input_type -> molchuan.hub.v1.RevokeDeviceRequest
+	26, // 27: molchuan.hub.v1.DeviceService.ListPairings:input_type -> molchuan.hub.v1.ListPairingsRequest
+	28, // 28: molchuan.hub.v1.DeviceService.DecidePairing:input_type -> molchuan.hub.v1.DecidePairingRequest
+	30, // 29: molchuan.hub.v1.DeviceService.ListEntries:input_type -> molchuan.hub.v1.ListEntriesRequest
+	3,  // 30: molchuan.hub.v1.AuthService.Hello:output_type -> molchuan.hub.v1.HelloResponse
+	5,  // 31: molchuan.hub.v1.AuthService.Me:output_type -> molchuan.hub.v1.MeResponse
+	8,  // 32: molchuan.hub.v1.AuthService.StartPairing:output_type -> molchuan.hub.v1.StartPairingResponse
+	10, // 33: molchuan.hub.v1.AuthService.FinishPairing:output_type -> molchuan.hub.v1.FinishPairingResponse
+	12, // 34: molchuan.hub.v1.AuthService.AwaitPairing:output_type -> molchuan.hub.v1.AwaitPairingResponse
+	14, // 35: molchuan.hub.v1.AuthService.StartLogin:output_type -> molchuan.hub.v1.StartLoginResponse
+	16, // 36: molchuan.hub.v1.AuthService.FinishLogin:output_type -> molchuan.hub.v1.FinishLoginResponse
+	19, // 37: molchuan.hub.v1.AuthService.Logout:output_type -> molchuan.hub.v1.LogoutResponse
+	22, // 38: molchuan.hub.v1.DeviceService.ListDevices:output_type -> molchuan.hub.v1.ListDevicesResponse
+	24, // 39: molchuan.hub.v1.DeviceService.RevokeDevice:output_type -> molchuan.hub.v1.RevokeDeviceResponse
+	27, // 40: molchuan.hub.v1.DeviceService.ListPairings:output_type -> molchuan.hub.v1.ListPairingsResponse
+	29, // 41: molchuan.hub.v1.DeviceService.DecidePairing:output_type -> molchuan.hub.v1.DecidePairingResponse
+	31, // 42: molchuan.hub.v1.DeviceService.ListEntries:output_type -> molchuan.hub.v1.ListEntriesResponse
+	30, // [30:43] is the sub-list for method output_type
+	17, // [17:30] is the sub-list for method input_type
+	17, // [17:17] is the sub-list for extension type_name
+	17, // [17:17] is the sub-list for extension extendee
+	0,  // [0:17] is the sub-list for field type_name
 }
 
 func init() { file_molchuan_hub_v1_auth_proto_init() }
@@ -1986,7 +2154,7 @@ func file_molchuan_hub_v1_auth_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_molchuan_hub_v1_auth_proto_rawDesc), len(file_molchuan_hub_v1_auth_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   28,
+			NumMessages:   31,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

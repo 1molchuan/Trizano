@@ -6,13 +6,15 @@ import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobu
 import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
+import type { Signed } from "../../roster/v1/roster_pb";
+import { file_molchuan_roster_v1_roster } from "../../roster/v1/roster_pb";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file molchuan/hub/v1/enrollment.proto.
  */
 export const file_molchuan_hub_v1_enrollment: GenFile = /*@__PURE__*/
-  fileDesc("CiBtb2xjaHVhbi9odWIvdjEvZW5yb2xsbWVudC5wcm90bxIPbW9sY2h1YW4uaHViLnYxIngKFE5vZGVJZGVudGl0eU1ldGFkYXRhEhAKCGhvc3RuYW1lGAEgASgJEgoKAm9zGAIgASgJEgwKBGFyY2gYAyABKAkSDAoEdXNlchgEIAEoCRIPCgd2ZXJzaW9uGAUgASgJEhUKDWluc3RhbmNlX2hhc2gYBiABKAkioAEKGlN0YXJ0Tm9kZUVucm9sbG1lbnRSZXF1ZXN0Eg0KBXRpdGxlGAEgASgJEhIKCnB1YmxpY19rZXkYAiABKAwSNwoIbWV0YWRhdGEYAyABKAsyJS5tb2xjaHVhbi5odWIudjEuTm9kZUlkZW50aXR5TWV0YWRhdGESEAoIam9pbl9rZXkYBCABKAkSFAoMY2xpZW50X25vbmNlGAUgASgMIskBChtTdGFydE5vZGVFbnJvbGxtZW50UmVzcG9uc2USEgoKZW5yb2xsbWVudBgBIAEoCRIMCgRjb2RlGAIgASgJEi8KC2V4cGlyZV90aW1lGAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIRCgljaGFsbGVuZ2UYBCABKAwSFgoOaHViX3B1YmxpY19rZXkYBSABKAwSFQoNaHViX3RpbWVzdGFtcBgGIAEoAxIVCg1odWJfc2lnbmF0dXJlGAcgASgMIkQKG0ZpbmlzaE5vZGVFbnJvbGxtZW50UmVxdWVzdBISCgplbnJvbGxtZW50GAEgASgJEhEKCXNpZ25hdHVyZRgCIAEoDCJkChxGaW5pc2hOb2RlRW5yb2xsbWVudFJlc3BvbnNlEjMKBXN0YXRlGAEgASgOMiQubW9sY2h1YW4uaHViLnYxLk5vZGVFbnJvbGxtZW50U3RhdGUSDwoHbm9kZV9pZBgCIAEoCSIwChpBd2FpdE5vZGVFbnJvbGxtZW50UmVxdWVzdBISCgplbnJvbGxtZW50GAEgASgJImMKG0F3YWl0Tm9kZUVucm9sbG1lbnRSZXNwb25zZRIzCgVzdGF0ZRgBIAEoDjIkLm1vbGNodWFuLmh1Yi52MS5Ob2RlRW5yb2xsbWVudFN0YXRlEg8KB25vZGVfaWQYAiABKAkiQAoXU3RhcnROb2RlQ29ubmVjdFJlcXVlc3QSDwoHbm9kZV9pZBgBIAEoCRIUCgxjbGllbnRfbm9uY2UYAiABKAwiWAoYU3RhcnROb2RlQ29ubmVjdFJlc3BvbnNlEhIKCmNvbm5lY3RfaWQYASABKAkSEQoJY2hhbGxlbmdlGAIgASgMEhUKDWh1Yl9zaWduYXR1cmUYAyABKAwqyAEKE05vZGVFbnJvbGxtZW50U3RhdGUSJQohTk9ERV9FTlJPTExNRU5UX1NUQVRFX1VOU1BFQ0lGSUVEEAASIQodTk9ERV9FTlJPTExNRU5UX1NUQVRFX1BFTkRJTkcQARIiCh5OT0RFX0VOUk9MTE1FTlRfU1RBVEVfQVBQUk9WRUQQAhIgChxOT0RFX0VOUk9MTE1FTlRfU1RBVEVfREVOSUVEEAMSIQodTk9ERV9FTlJPTExNRU5UX1NUQVRFX0VYUElSRUQQBDLZAwoVTm9kZUVucm9sbG1lbnRTZXJ2aWNlEnAKE1N0YXJ0Tm9kZUVucm9sbG1lbnQSKy5tb2xjaHVhbi5odWIudjEuU3RhcnROb2RlRW5yb2xsbWVudFJlcXVlc3QaLC5tb2xjaHVhbi5odWIudjEuU3RhcnROb2RlRW5yb2xsbWVudFJlc3BvbnNlEnMKFEZpbmlzaE5vZGVFbnJvbGxtZW50EiwubW9sY2h1YW4uaHViLnYxLkZpbmlzaE5vZGVFbnJvbGxtZW50UmVxdWVzdBotLm1vbGNodWFuLmh1Yi52MS5GaW5pc2hOb2RlRW5yb2xsbWVudFJlc3BvbnNlEnAKE0F3YWl0Tm9kZUVucm9sbG1lbnQSKy5tb2xjaHVhbi5odWIudjEuQXdhaXROb2RlRW5yb2xsbWVudFJlcXVlc3QaLC5tb2xjaHVhbi5odWIudjEuQXdhaXROb2RlRW5yb2xsbWVudFJlc3BvbnNlEmcKEFN0YXJ0Tm9kZUNvbm5lY3QSKC5tb2xjaHVhbi5odWIudjEuU3RhcnROb2RlQ29ubmVjdFJlcXVlc3QaKS5tb2xjaHVhbi5odWIudjEuU3RhcnROb2RlQ29ubmVjdFJlc3BvbnNlQsoBChNjb20ubW9sY2h1YW4uaHViLnYxQg9FbnJvbGxtZW50UHJvdG9QAVpEZ2l0aHViLmNvbS8xbW9sY2h1YW4vMW1vbGNodWFuLWNvZGUvc2VydmVyL2dlbi9tb2xjaHVhbi9odWIvdjE7aHVidjGiAgNNSFiqAg9Nb2xjaHVhbi5IdWIuVjHKAg9Nb2xjaHVhblxIdWJcVjHiAhtNb2xjaHVhblxIdWJcVjFcR1BCTWV0YWRhdGHqAhFNb2xjaHVhbjo6SHViOjpWMWIGcHJvdG8z", [file_google_protobuf_timestamp]);
+  fileDesc("CiBtb2xjaHVhbi9odWIvdjEvZW5yb2xsbWVudC5wcm90bxIPbW9sY2h1YW4uaHViLnYxIngKFE5vZGVJZGVudGl0eU1ldGFkYXRhEhAKCGhvc3RuYW1lGAEgASgJEgoKAm9zGAIgASgJEgwKBGFyY2gYAyABKAkSDAoEdXNlchgEIAEoCRIPCgd2ZXJzaW9uGAUgASgJEhUKDWluc3RhbmNlX2hhc2gYBiABKAki3wEKGlN0YXJ0Tm9kZUVucm9sbG1lbnRSZXF1ZXN0Eg0KBXRpdGxlGAEgASgJEhIKCnB1YmxpY19rZXkYAiABKAwSNwoIbWV0YWRhdGEYAyABKAsyJS5tb2xjaHVhbi5odWIudjEuTm9kZUlkZW50aXR5TWV0YWRhdGESEAoIam9pbl9rZXkYBCABKAkSFAoMY2xpZW50X25vbmNlGAUgASgMEi0KBHJvbGUYBiABKA4yHy5tb2xjaHVhbi5odWIudjEuRW5yb2xsbWVudFJvbGUSDgoGb3JpZ2luGAcgASgJIskBChtTdGFydE5vZGVFbnJvbGxtZW50UmVzcG9uc2USEgoKZW5yb2xsbWVudBgBIAEoCRIMCgRjb2RlGAIgASgJEi8KC2V4cGlyZV90aW1lGAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIRCgljaGFsbGVuZ2UYBCABKAwSFgoOaHViX3B1YmxpY19rZXkYBSABKAwSFQoNaHViX3RpbWVzdGFtcBgGIAEoAxIVCg1odWJfc2lnbmF0dXJlGAcgASgMIkQKG0ZpbmlzaE5vZGVFbnJvbGxtZW50UmVxdWVzdBISCgplbnJvbGxtZW50GAEgASgJEhEKCXNpZ25hdHVyZRgCIAEoDCJkChxGaW5pc2hOb2RlRW5yb2xsbWVudFJlc3BvbnNlEjMKBXN0YXRlGAEgASgOMiQubW9sY2h1YW4uaHViLnYxLk5vZGVFbnJvbGxtZW50U3RhdGUSDwoHbm9kZV9pZBgCIAEoCSIwChpBd2FpdE5vZGVFbnJvbGxtZW50UmVxdWVzdBISCgplbnJvbGxtZW50GAEgASgJIqEBChtBd2FpdE5vZGVFbnJvbGxtZW50UmVzcG9uc2USMwoFc3RhdGUYASABKA4yJC5tb2xjaHVhbi5odWIudjEuTm9kZUVucm9sbG1lbnRTdGF0ZRIPCgdub2RlX2lkGAIgASgJEgwKBHJvb3QYAyABKAwSLgoKc3RhdGVtZW50cxgEIAMoCzIaLm1vbGNodWFuLnJvc3Rlci52MS5TaWduZWQiQAoXU3RhcnROb2RlQ29ubmVjdFJlcXVlc3QSDwoHbm9kZV9pZBgBIAEoCRIUCgxjbGllbnRfbm9uY2UYAiABKAwiWAoYU3RhcnROb2RlQ29ubmVjdFJlc3BvbnNlEhIKCmNvbm5lY3RfaWQYASABKAkSEQoJY2hhbGxlbmdlGAIgASgMEhUKDWh1Yl9zaWduYXR1cmUYAyABKAwqZgoORW5yb2xsbWVudFJvbGUSHwobRU5ST0xMTUVOVF9ST0xFX1VOU1BFQ0lGSUVEEAASGAoURU5ST0xMTUVOVF9ST0xFX05PREUQARIZChVFTlJPTExNRU5UX1JPTEVfRU5UUlkQAirIAQoTTm9kZUVucm9sbG1lbnRTdGF0ZRIlCiFOT0RFX0VOUk9MTE1FTlRfU1RBVEVfVU5TUEVDSUZJRUQQABIhCh1OT0RFX0VOUk9MTE1FTlRfU1RBVEVfUEVORElORxABEiIKHk5PREVfRU5ST0xMTUVOVF9TVEFURV9BUFBST1ZFRBACEiAKHE5PREVfRU5ST0xMTUVOVF9TVEFURV9ERU5JRUQQAxIhCh1OT0RFX0VOUk9MTE1FTlRfU1RBVEVfRVhQSVJFRBAEMtkDChVOb2RlRW5yb2xsbWVudFNlcnZpY2UScAoTU3RhcnROb2RlRW5yb2xsbWVudBIrLm1vbGNodWFuLmh1Yi52MS5TdGFydE5vZGVFbnJvbGxtZW50UmVxdWVzdBosLm1vbGNodWFuLmh1Yi52MS5TdGFydE5vZGVFbnJvbGxtZW50UmVzcG9uc2UScwoURmluaXNoTm9kZUVucm9sbG1lbnQSLC5tb2xjaHVhbi5odWIudjEuRmluaXNoTm9kZUVucm9sbG1lbnRSZXF1ZXN0Gi0ubW9sY2h1YW4uaHViLnYxLkZpbmlzaE5vZGVFbnJvbGxtZW50UmVzcG9uc2UScAoTQXdhaXROb2RlRW5yb2xsbWVudBIrLm1vbGNodWFuLmh1Yi52MS5Bd2FpdE5vZGVFbnJvbGxtZW50UmVxdWVzdBosLm1vbGNodWFuLmh1Yi52MS5Bd2FpdE5vZGVFbnJvbGxtZW50UmVzcG9uc2USZwoQU3RhcnROb2RlQ29ubmVjdBIoLm1vbGNodWFuLmh1Yi52MS5TdGFydE5vZGVDb25uZWN0UmVxdWVzdBopLm1vbGNodWFuLmh1Yi52MS5TdGFydE5vZGVDb25uZWN0UmVzcG9uc2VCygEKE2NvbS5tb2xjaHVhbi5odWIudjFCD0Vucm9sbG1lbnRQcm90b1ABWkRnaXRodWIuY29tLzFtb2xjaHVhbi8xbW9sY2h1YW4tY29kZS9zZXJ2ZXIvZ2VuL21vbGNodWFuL2h1Yi92MTtodWJ2MaICA01IWKoCD01vbGNodWFuLkh1Yi5WMcoCD01vbGNodWFuXEh1YlxWMeICG01vbGNodWFuXEh1YlxWMVxHUEJNZXRhZGF0YeoCEU1vbGNodWFuOjpIdWI6OlYxYgZwcm90bzM", [file_google_protobuf_timestamp, file_molchuan_roster_v1_roster]);
 
 /**
  * @generated from message molchuan.hub.v1.NodeIdentityMetadata
@@ -95,6 +97,21 @@ export type StartNodeEnrollmentRequest = Message<"molchuan.hub.v1.StartNodeEnrol
    * @generated from field: bytes client_nonce = 5;
    */
   clientNonce: Uint8Array;
+
+  /**
+   * Whether a node or another entry enrolls (decentralization-spec S9.1).
+   * Unspecified is a node.
+   *
+   * @generated from field: molchuan.hub.v1.EnrollmentRole role = 6;
+   */
+  role: EnrollmentRole;
+
+  /**
+   * An entry's https origin, which nodes and clients reach it at.
+   *
+   * @generated from field: string origin = 7;
+   */
+  origin: string;
 };
 
 /**
@@ -237,6 +254,19 @@ export type AwaitNodeEnrollmentResponse = Message<"molchuan.hub.v1.AwaitNodeEnro
    * @generated from field: string node_id = 2;
    */
   nodeId: string;
+
+  /**
+   * For an approved entry: the roster's root, SPKI DER, and every statement
+   * the approving entry holds, its admission included.
+   *
+   * @generated from field: bytes root = 3;
+   */
+  root: Uint8Array;
+
+  /**
+   * @generated from field: repeated molchuan.roster.v1.Signed statements = 4;
+   */
+  statements: Signed[];
 };
 
 /**
@@ -300,6 +330,32 @@ export const StartNodeConnectResponseSchema: GenMessage<StartNodeConnectResponse
   messageDesc(file_molchuan_hub_v1_enrollment, 8);
 
 /**
+ * @generated from enum molchuan.hub.v1.EnrollmentRole
+ */
+export enum EnrollmentRole {
+  /**
+   * @generated from enum value: ENROLLMENT_ROLE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: ENROLLMENT_ROLE_NODE = 1;
+   */
+  NODE = 1,
+
+  /**
+   * @generated from enum value: ENROLLMENT_ROLE_ENTRY = 2;
+   */
+  ENTRY = 2,
+}
+
+/**
+ * Describes the enum molchuan.hub.v1.EnrollmentRole.
+ */
+export const EnrollmentRoleSchema: GenEnum<EnrollmentRole> = /*@__PURE__*/
+  enumDesc(file_molchuan_hub_v1_enrollment, 0);
+
+/**
  * @generated from enum molchuan.hub.v1.NodeEnrollmentState
  */
 export enum NodeEnrollmentState {
@@ -333,7 +389,7 @@ export enum NodeEnrollmentState {
  * Describes the enum molchuan.hub.v1.NodeEnrollmentState.
  */
 export const NodeEnrollmentStateSchema: GenEnum<NodeEnrollmentState> = /*@__PURE__*/
-  enumDesc(file_molchuan_hub_v1_enrollment, 0);
+  enumDesc(file_molchuan_hub_v1_enrollment, 1);
 
 /**
  * NodeEnrollmentService handles unauthenticated node enrollment and reverse-link

@@ -167,13 +167,16 @@ enum DeviceKind {
 }
 
 // DeviceService manages the devices that may sign in. It needs a signed-in
-// device, or the admin token on the hub's admin listener.
+// device, or a caller on the hub's admin socket.
 service DeviceService {
   rpc ListDevices(ListDevicesRequest) returns (ListDevicesResponse);
   // Signs the device out everywhere and ends its open streams.
   rpc RevokeDevice(RevokeDeviceRequest) returns (RevokeDeviceResponse);
   rpc ListPairings(ListPairingsRequest) returns (ListPairingsResponse);
   rpc DecidePairing(DecidePairingRequest) returns (DecidePairingResponse);
+  // Lists the entries a client may sign in at with the same ticket: those of
+  // the roster with an origin (decentralization-spec S9.4).
+  rpc ListEntries(ListEntriesRequest) returns (ListEntriesResponse);
 }
 
 message ListDevicesRequest {}
@@ -214,3 +217,20 @@ message DecidePairingRequest {
 }
 
 message DecidePairingResponse {}
+
+message ListEntriesRequest {}
+
+message ListEntriesResponse {
+  repeated Entry entries = 1;
+}
+
+// Entry is an entry of the roster that clients can reach.
+message Entry {
+  // Resource name: "entries/{entry}".
+  string name = 1;
+  string title = 2;
+  // The https origin the entry is reached at.
+  string origin = 3;
+  // SPKI DER of the entry's identity key, which signs its Hello.
+  bytes public_key = 4;
+}

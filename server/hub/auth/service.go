@@ -120,3 +120,8 @@ func (s deviceService) ListPairings(ctx context.Context, _ *hubv1.ListPairingsRe
 func (s deviceService) DecidePairing(ctx context.Context, req *hubv1.DecidePairingRequest) (*hubv1.DecidePairingResponse, error) {
 	return &hubv1.DecidePairingResponse{}, s.a.DecidePairing(req.Pairing, req.Approve)
 }
+
+// ListEntries awaits multiple entries (decentralization-spec S9.4, P1c).
+func (s deviceService) ListEntries(context.Context, *hubv1.ListEntriesRequest) (*hubv1.ListEntriesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "入口列表尚未实现")
+}

@@ -1365,9 +1365,13 @@ func (*OpenControlBridgeRequest_Hello) isOpenControlBridgeRequest_Kind() {}
 func (*OpenControlBridgeRequest_Reply) isOpenControlBridgeRequest_Kind() {}
 
 type BridgeHello struct {
-	state  protoimpl.MessageState `protogen:"open.v1"`
-	NodeId string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
-	// Fields 2 and 3 are kept for the entry's identity (decentralization-spec S9.3).
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Deprecated once the node has a roster: the id comes from the roster.
+	NodeId string `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	// SPKI DER of the entry opening this bridge (decentralization-spec S9.3).
+	EntryKey []byte `protobuf:"bytes,2,opt,name=entry_key,json=entryKey,proto3" json:"entry_key,omitempty"`
+	// The entry's id in the roster.
+	EntryId string `protobuf:"bytes,3,opt,name=entry_id,json=entryId,proto3" json:"entry_id,omitempty"`
 	// One-time renames of node ids, old to new, that the node applies to what it
 	// stored (decentralization-spec S7.4).
 	Renamed       map[string]string `protobuf:"bytes,4,rep,name=renamed,proto3" json:"renamed,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
@@ -1408,6 +1412,20 @@ func (*BridgeHello) Descriptor() ([]byte, []int) {
 func (x *BridgeHello) GetNodeId() string {
 	if x != nil {
 		return x.NodeId
+	}
+	return ""
+}
+
+func (x *BridgeHello) GetEntryKey() []byte {
+	if x != nil {
+		return x.EntryKey
+	}
+	return nil
+}
+
+func (x *BridgeHello) GetEntryId() string {
+	if x != nil {
+		return x.EntryId
 	}
 	return ""
 }
@@ -1751,9 +1769,11 @@ const file_molchuan_node_v1_system_proto_rawDesc = "" +
 	"\x18OpenControlBridgeRequest\x125\n" +
 	"\x05hello\x18\x01 \x01(\v2\x1d.molchuan.node.v1.BridgeHelloH\x00R\x05hello\x125\n" +
 	"\x05reply\x18\x02 \x01(\v2\x1d.molchuan.node.v1.BridgeReplyH\x00R\x05replyB\x06\n" +
-	"\x04kind\"\xa8\x01\n" +
+	"\x04kind\"\xe0\x01\n" +
 	"\vBridgeHello\x12\x17\n" +
-	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12D\n" +
+	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x1b\n" +
+	"\tentry_key\x18\x02 \x01(\fR\bentryKey\x12\x19\n" +
+	"\bentry_id\x18\x03 \x01(\tR\aentryId\x12D\n" +
 	"\arenamed\x18\x04 \x03(\v2*.molchuan.node.v1.BridgeHello.RenamedEntryR\arenamed\x1a:\n" +
 	"\fRenamedEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +

@@ -185,8 +185,12 @@ message OpenControlBridgeRequest {
 }
 
 message BridgeHello {
+  // Deprecated once the node has a roster: the id comes from the roster.
   string node_id = 1;
-  // Fields 2 and 3 are kept for the entry's identity (decentralization-spec S9.3).
+  // SPKI DER of the entry opening this bridge (decentralization-spec S9.3).
+  bytes entry_key = 2;
+  // The entry's id in the roster.
+  string entry_id = 3;
   // One-time renames of node ids, old to new, that the node applies to what it
   // stored (decentralization-spec S7.4).
   map<string, string> renamed = 4;

@@ -7,6 +7,7 @@
 package hubv1
 
 import (
+	v1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/roster/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
@@ -21,6 +22,55 @@ const (
 	// Verify that runtime/protoimpl is sufficiently up-to-date.
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
+
+type EnrollmentRole int32
+
+const (
+	EnrollmentRole_ENROLLMENT_ROLE_UNSPECIFIED EnrollmentRole = 0
+	EnrollmentRole_ENROLLMENT_ROLE_NODE        EnrollmentRole = 1
+	EnrollmentRole_ENROLLMENT_ROLE_ENTRY       EnrollmentRole = 2
+)
+
+// Enum value maps for EnrollmentRole.
+var (
+	EnrollmentRole_name = map[int32]string{
+		0: "ENROLLMENT_ROLE_UNSPECIFIED",
+		1: "ENROLLMENT_ROLE_NODE",
+		2: "ENROLLMENT_ROLE_ENTRY",
+	}
+	EnrollmentRole_value = map[string]int32{
+		"ENROLLMENT_ROLE_UNSPECIFIED": 0,
+		"ENROLLMENT_ROLE_NODE":        1,
+		"ENROLLMENT_ROLE_ENTRY":       2,
+	}
+)
+
+func (x EnrollmentRole) Enum() *EnrollmentRole {
+	p := new(EnrollmentRole)
+	*p = x
+	return p
+}
+
+func (x EnrollmentRole) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (EnrollmentRole) Descriptor() protoreflect.EnumDescriptor {
+	return file_molchuan_hub_v1_enrollment_proto_enumTypes[0].Descriptor()
+}
+
+func (EnrollmentRole) Type() protoreflect.EnumType {
+	return &file_molchuan_hub_v1_enrollment_proto_enumTypes[0]
+}
+
+func (x EnrollmentRole) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use EnrollmentRole.Descriptor instead.
+func (EnrollmentRole) EnumDescriptor() ([]byte, []int) {
+	return file_molchuan_hub_v1_enrollment_proto_rawDescGZIP(), []int{0}
+}
 
 type NodeEnrollmentState int32
 
@@ -61,11 +111,11 @@ func (x NodeEnrollmentState) String() string {
 }
 
 func (NodeEnrollmentState) Descriptor() protoreflect.EnumDescriptor {
-	return file_molchuan_hub_v1_enrollment_proto_enumTypes[0].Descriptor()
+	return file_molchuan_hub_v1_enrollment_proto_enumTypes[1].Descriptor()
 }
 
 func (NodeEnrollmentState) Type() protoreflect.EnumType {
-	return &file_molchuan_hub_v1_enrollment_proto_enumTypes[0]
+	return &file_molchuan_hub_v1_enrollment_proto_enumTypes[1]
 }
 
 func (x NodeEnrollmentState) Number() protoreflect.EnumNumber {
@@ -74,7 +124,7 @@ func (x NodeEnrollmentState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use NodeEnrollmentState.Descriptor instead.
 func (NodeEnrollmentState) EnumDescriptor() ([]byte, []int) {
-	return file_molchuan_hub_v1_enrollment_proto_rawDescGZIP(), []int{0}
+	return file_molchuan_hub_v1_enrollment_proto_rawDescGZIP(), []int{1}
 }
 
 type NodeIdentityMetadata struct {
@@ -173,7 +223,12 @@ type StartNodeEnrollmentRequest struct {
 	// Reserved for phase 2 pre-authorized join keys.
 	JoinKey string `protobuf:"bytes,4,opt,name=join_key,json=joinKey,proto3" json:"join_key,omitempty"`
 	// Client nonce signed by the hub identity key to prevent MITM.
-	ClientNonce   []byte `protobuf:"bytes,5,opt,name=client_nonce,json=clientNonce,proto3" json:"client_nonce,omitempty"`
+	ClientNonce []byte `protobuf:"bytes,5,opt,name=client_nonce,json=clientNonce,proto3" json:"client_nonce,omitempty"`
+	// Whether a node or another entry enrolls (decentralization-spec S9.1).
+	// Unspecified is a node.
+	Role EnrollmentRole `protobuf:"varint,6,opt,name=role,proto3,enum=molchuan.hub.v1.EnrollmentRole" json:"role,omitempty"`
+	// An entry's https origin, which nodes and clients reach it at.
+	Origin        string `protobuf:"bytes,7,opt,name=origin,proto3" json:"origin,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -241,6 +296,20 @@ func (x *StartNodeEnrollmentRequest) GetClientNonce() []byte {
 		return x.ClientNonce
 	}
 	return nil
+}
+
+func (x *StartNodeEnrollmentRequest) GetRole() EnrollmentRole {
+	if x != nil {
+		return x.Role
+	}
+	return EnrollmentRole_ENROLLMENT_ROLE_UNSPECIFIED
+}
+
+func (x *StartNodeEnrollmentRequest) GetOrigin() string {
+	if x != nil {
+		return x.Origin
+	}
+	return ""
 }
 
 type StartNodeEnrollmentResponse struct {
@@ -492,7 +561,11 @@ type AwaitNodeEnrollmentResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	State NodeEnrollmentState    `protobuf:"varint,1,opt,name=state,proto3,enum=molchuan.hub.v1.NodeEnrollmentState" json:"state,omitempty"`
 	// Set once state is NODE_ENROLLMENT_STATE_APPROVED.
-	NodeId        string `protobuf:"bytes,2,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	NodeId string `protobuf:"bytes,2,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	// For an approved entry: the roster's root, SPKI DER, and every statement
+	// the approving entry holds, its admission included.
+	Root          []byte       `protobuf:"bytes,3,opt,name=root,proto3" json:"root,omitempty"`
+	Statements    []*v1.Signed `protobuf:"bytes,4,rep,name=statements,proto3" json:"statements,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -539,6 +612,20 @@ func (x *AwaitNodeEnrollmentResponse) GetNodeId() string {
 		return x.NodeId
 	}
 	return ""
+}
+
+func (x *AwaitNodeEnrollmentResponse) GetRoot() []byte {
+	if x != nil {
+		return x.Root
+	}
+	return nil
+}
+
+func (x *AwaitNodeEnrollmentResponse) GetStatements() []*v1.Signed {
+	if x != nil {
+		return x.Statements
+	}
+	return nil
 }
 
 type StartNodeConnectRequest struct {
@@ -659,21 +746,23 @@ var File_molchuan_hub_v1_enrollment_proto protoreflect.FileDescriptor
 
 const file_molchuan_hub_v1_enrollment_proto_rawDesc = "" +
 	"\n" +
-	" molchuan/hub/v1/enrollment.proto\x12\x0fmolchuan.hub.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xa9\x01\n" +
+	" molchuan/hub/v1/enrollment.proto\x12\x0fmolchuan.hub.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1fmolchuan/roster/v1/roster.proto\"\xa9\x01\n" +
 	"\x14NodeIdentityMetadata\x12\x1a\n" +
 	"\bhostname\x18\x01 \x01(\tR\bhostname\x12\x0e\n" +
 	"\x02os\x18\x02 \x01(\tR\x02os\x12\x12\n" +
 	"\x04arch\x18\x03 \x01(\tR\x04arch\x12\x12\n" +
 	"\x04user\x18\x04 \x01(\tR\x04user\x12\x18\n" +
 	"\aversion\x18\x05 \x01(\tR\aversion\x12#\n" +
-	"\rinstance_hash\x18\x06 \x01(\tR\finstanceHash\"\xd2\x01\n" +
+	"\rinstance_hash\x18\x06 \x01(\tR\finstanceHash\"\x9f\x02\n" +
 	"\x1aStartNodeEnrollmentRequest\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x1d\n" +
 	"\n" +
 	"public_key\x18\x02 \x01(\fR\tpublicKey\x12A\n" +
 	"\bmetadata\x18\x03 \x01(\v2%.molchuan.hub.v1.NodeIdentityMetadataR\bmetadata\x12\x19\n" +
 	"\bjoin_key\x18\x04 \x01(\tR\ajoinKey\x12!\n" +
-	"\fclient_nonce\x18\x05 \x01(\fR\vclientNonce\"\x9c\x02\n" +
+	"\fclient_nonce\x18\x05 \x01(\fR\vclientNonce\x123\n" +
+	"\x04role\x18\x06 \x01(\x0e2\x1f.molchuan.hub.v1.EnrollmentRoleR\x04role\x12\x16\n" +
+	"\x06origin\x18\a \x01(\tR\x06origin\"\x9c\x02\n" +
 	"\x1bStartNodeEnrollmentResponse\x12\x1e\n" +
 	"\n" +
 	"enrollment\x18\x01 \x01(\tR\n" +
@@ -696,10 +785,14 @@ const file_molchuan_hub_v1_enrollment_proto_rawDesc = "" +
 	"\x1aAwaitNodeEnrollmentRequest\x12\x1e\n" +
 	"\n" +
 	"enrollment\x18\x01 \x01(\tR\n" +
-	"enrollment\"r\n" +
+	"enrollment\"\xc2\x01\n" +
 	"\x1bAwaitNodeEnrollmentResponse\x12:\n" +
 	"\x05state\x18\x01 \x01(\x0e2$.molchuan.hub.v1.NodeEnrollmentStateR\x05state\x12\x17\n" +
-	"\anode_id\x18\x02 \x01(\tR\x06nodeId\"U\n" +
+	"\anode_id\x18\x02 \x01(\tR\x06nodeId\x12\x12\n" +
+	"\x04root\x18\x03 \x01(\fR\x04root\x12:\n" +
+	"\n" +
+	"statements\x18\x04 \x03(\v2\x1a.molchuan.roster.v1.SignedR\n" +
+	"statements\"U\n" +
 	"\x17StartNodeConnectRequest\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12!\n" +
 	"\fclient_nonce\x18\x02 \x01(\fR\vclientNonce\"|\n" +
@@ -707,7 +800,11 @@ const file_molchuan_hub_v1_enrollment_proto_rawDesc = "" +
 	"\n" +
 	"connect_id\x18\x01 \x01(\tR\tconnectId\x12\x1c\n" +
 	"\tchallenge\x18\x02 \x01(\fR\tchallenge\x12#\n" +
-	"\rhub_signature\x18\x03 \x01(\fR\fhubSignature*\xc8\x01\n" +
+	"\rhub_signature\x18\x03 \x01(\fR\fhubSignature*f\n" +
+	"\x0eEnrollmentRole\x12\x1f\n" +
+	"\x1bENROLLMENT_ROLE_UNSPECIFIED\x10\x00\x12\x18\n" +
+	"\x14ENROLLMENT_ROLE_NODE\x10\x01\x12\x19\n" +
+	"\x15ENROLLMENT_ROLE_ENTRY\x10\x02*\xc8\x01\n" +
 	"\x13NodeEnrollmentState\x12%\n" +
 	"!NODE_ENROLLMENT_STATE_UNSPECIFIED\x10\x00\x12!\n" +
 	"\x1dNODE_ENROLLMENT_STATE_PENDING\x10\x01\x12\"\n" +
@@ -733,39 +830,43 @@ func file_molchuan_hub_v1_enrollment_proto_rawDescGZIP() []byte {
 	return file_molchuan_hub_v1_enrollment_proto_rawDescData
 }
 
-var file_molchuan_hub_v1_enrollment_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_molchuan_hub_v1_enrollment_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
 var file_molchuan_hub_v1_enrollment_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_molchuan_hub_v1_enrollment_proto_goTypes = []any{
-	(NodeEnrollmentState)(0),             // 0: molchuan.hub.v1.NodeEnrollmentState
-	(*NodeIdentityMetadata)(nil),         // 1: molchuan.hub.v1.NodeIdentityMetadata
-	(*StartNodeEnrollmentRequest)(nil),   // 2: molchuan.hub.v1.StartNodeEnrollmentRequest
-	(*StartNodeEnrollmentResponse)(nil),  // 3: molchuan.hub.v1.StartNodeEnrollmentResponse
-	(*FinishNodeEnrollmentRequest)(nil),  // 4: molchuan.hub.v1.FinishNodeEnrollmentRequest
-	(*FinishNodeEnrollmentResponse)(nil), // 5: molchuan.hub.v1.FinishNodeEnrollmentResponse
-	(*AwaitNodeEnrollmentRequest)(nil),   // 6: molchuan.hub.v1.AwaitNodeEnrollmentRequest
-	(*AwaitNodeEnrollmentResponse)(nil),  // 7: molchuan.hub.v1.AwaitNodeEnrollmentResponse
-	(*StartNodeConnectRequest)(nil),      // 8: molchuan.hub.v1.StartNodeConnectRequest
-	(*StartNodeConnectResponse)(nil),     // 9: molchuan.hub.v1.StartNodeConnectResponse
-	(*timestamppb.Timestamp)(nil),        // 10: google.protobuf.Timestamp
+	(EnrollmentRole)(0),                  // 0: molchuan.hub.v1.EnrollmentRole
+	(NodeEnrollmentState)(0),             // 1: molchuan.hub.v1.NodeEnrollmentState
+	(*NodeIdentityMetadata)(nil),         // 2: molchuan.hub.v1.NodeIdentityMetadata
+	(*StartNodeEnrollmentRequest)(nil),   // 3: molchuan.hub.v1.StartNodeEnrollmentRequest
+	(*StartNodeEnrollmentResponse)(nil),  // 4: molchuan.hub.v1.StartNodeEnrollmentResponse
+	(*FinishNodeEnrollmentRequest)(nil),  // 5: molchuan.hub.v1.FinishNodeEnrollmentRequest
+	(*FinishNodeEnrollmentResponse)(nil), // 6: molchuan.hub.v1.FinishNodeEnrollmentResponse
+	(*AwaitNodeEnrollmentRequest)(nil),   // 7: molchuan.hub.v1.AwaitNodeEnrollmentRequest
+	(*AwaitNodeEnrollmentResponse)(nil),  // 8: molchuan.hub.v1.AwaitNodeEnrollmentResponse
+	(*StartNodeConnectRequest)(nil),      // 9: molchuan.hub.v1.StartNodeConnectRequest
+	(*StartNodeConnectResponse)(nil),     // 10: molchuan.hub.v1.StartNodeConnectResponse
+	(*timestamppb.Timestamp)(nil),        // 11: google.protobuf.Timestamp
+	(*v1.Signed)(nil),                    // 12: molchuan.roster.v1.Signed
 }
 var file_molchuan_hub_v1_enrollment_proto_depIdxs = []int32{
-	1,  // 0: molchuan.hub.v1.StartNodeEnrollmentRequest.metadata:type_name -> molchuan.hub.v1.NodeIdentityMetadata
-	10, // 1: molchuan.hub.v1.StartNodeEnrollmentResponse.expire_time:type_name -> google.protobuf.Timestamp
-	0,  // 2: molchuan.hub.v1.FinishNodeEnrollmentResponse.state:type_name -> molchuan.hub.v1.NodeEnrollmentState
-	0,  // 3: molchuan.hub.v1.AwaitNodeEnrollmentResponse.state:type_name -> molchuan.hub.v1.NodeEnrollmentState
-	2,  // 4: molchuan.hub.v1.NodeEnrollmentService.StartNodeEnrollment:input_type -> molchuan.hub.v1.StartNodeEnrollmentRequest
-	4,  // 5: molchuan.hub.v1.NodeEnrollmentService.FinishNodeEnrollment:input_type -> molchuan.hub.v1.FinishNodeEnrollmentRequest
-	6,  // 6: molchuan.hub.v1.NodeEnrollmentService.AwaitNodeEnrollment:input_type -> molchuan.hub.v1.AwaitNodeEnrollmentRequest
-	8,  // 7: molchuan.hub.v1.NodeEnrollmentService.StartNodeConnect:input_type -> molchuan.hub.v1.StartNodeConnectRequest
-	3,  // 8: molchuan.hub.v1.NodeEnrollmentService.StartNodeEnrollment:output_type -> molchuan.hub.v1.StartNodeEnrollmentResponse
-	5,  // 9: molchuan.hub.v1.NodeEnrollmentService.FinishNodeEnrollment:output_type -> molchuan.hub.v1.FinishNodeEnrollmentResponse
-	7,  // 10: molchuan.hub.v1.NodeEnrollmentService.AwaitNodeEnrollment:output_type -> molchuan.hub.v1.AwaitNodeEnrollmentResponse
-	9,  // 11: molchuan.hub.v1.NodeEnrollmentService.StartNodeConnect:output_type -> molchuan.hub.v1.StartNodeConnectResponse
-	8,  // [8:12] is the sub-list for method output_type
-	4,  // [4:8] is the sub-list for method input_type
-	4,  // [4:4] is the sub-list for extension type_name
-	4,  // [4:4] is the sub-list for extension extendee
-	0,  // [0:4] is the sub-list for field type_name
+	2,  // 0: molchuan.hub.v1.StartNodeEnrollmentRequest.metadata:type_name -> molchuan.hub.v1.NodeIdentityMetadata
+	0,  // 1: molchuan.hub.v1.StartNodeEnrollmentRequest.role:type_name -> molchuan.hub.v1.EnrollmentRole
+	11, // 2: molchuan.hub.v1.StartNodeEnrollmentResponse.expire_time:type_name -> google.protobuf.Timestamp
+	1,  // 3: molchuan.hub.v1.FinishNodeEnrollmentResponse.state:type_name -> molchuan.hub.v1.NodeEnrollmentState
+	1,  // 4: molchuan.hub.v1.AwaitNodeEnrollmentResponse.state:type_name -> molchuan.hub.v1.NodeEnrollmentState
+	12, // 5: molchuan.hub.v1.AwaitNodeEnrollmentResponse.statements:type_name -> molchuan.roster.v1.Signed
+	3,  // 6: molchuan.hub.v1.NodeEnrollmentService.StartNodeEnrollment:input_type -> molchuan.hub.v1.StartNodeEnrollmentRequest
+	5,  // 7: molchuan.hub.v1.NodeEnrollmentService.FinishNodeEnrollment:input_type -> molchuan.hub.v1.FinishNodeEnrollmentRequest
+	7,  // 8: molchuan.hub.v1.NodeEnrollmentService.AwaitNodeEnrollment:input_type -> molchuan.hub.v1.AwaitNodeEnrollmentRequest
+	9,  // 9: molchuan.hub.v1.NodeEnrollmentService.StartNodeConnect:input_type -> molchuan.hub.v1.StartNodeConnectRequest
+	4,  // 10: molchuan.hub.v1.NodeEnrollmentService.StartNodeEnrollment:output_type -> molchuan.hub.v1.StartNodeEnrollmentResponse
+	6,  // 11: molchuan.hub.v1.NodeEnrollmentService.FinishNodeEnrollment:output_type -> molchuan.hub.v1.FinishNodeEnrollmentResponse
+	8,  // 12: molchuan.hub.v1.NodeEnrollmentService.AwaitNodeEnrollment:output_type -> molchuan.hub.v1.AwaitNodeEnrollmentResponse
+	10, // 13: molchuan.hub.v1.NodeEnrollmentService.StartNodeConnect:output_type -> molchuan.hub.v1.StartNodeConnectResponse
+	10, // [10:14] is the sub-list for method output_type
+	6,  // [6:10] is the sub-list for method input_type
+	6,  // [6:6] is the sub-list for extension type_name
+	6,  // [6:6] is the sub-list for extension extendee
+	0,  // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_molchuan_hub_v1_enrollment_proto_init() }
@@ -778,7 +879,7 @@ func file_molchuan_hub_v1_enrollment_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_molchuan_hub_v1_enrollment_proto_rawDesc), len(file_molchuan_hub_v1_enrollment_proto_rawDesc)),
-			NumEnums:      1,
+			NumEnums:      2,
 			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   1,

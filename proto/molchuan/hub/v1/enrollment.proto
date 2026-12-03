@@ -3,6 +3,7 @@ syntax = "proto3";
 package molchuan.hub.v1;
 
 import "google/protobuf/timestamp.proto";
+import "molchuan/roster/v1/roster.proto";
 
 option java_multiple_files = true;
 
@@ -41,6 +42,17 @@ message StartNodeEnrollmentRequest {
   string join_key = 4;
   // Client nonce signed by the hub identity key to prevent MITM.
   bytes client_nonce = 5;
+  // Whether a node or another entry enrolls (decentralization-spec S9.1).
+  // Unspecified is a node.
+  EnrollmentRole role = 6;
+  // An entry's https origin, which nodes and clients reach it at.
+  string origin = 7;
+}
+
+enum EnrollmentRole {
+  ENROLLMENT_ROLE_UNSPECIFIED = 0;
+  ENROLLMENT_ROLE_NODE = 1;
+  ENROLLMENT_ROLE_ENTRY = 2;
 }
 
 message StartNodeEnrollmentResponse {
@@ -76,6 +88,10 @@ message AwaitNodeEnrollmentResponse {
   NodeEnrollmentState state = 1;
   // Set once state is NODE_ENROLLMENT_STATE_APPROVED.
   string node_id = 2;
+  // For an approved entry: the roster's root, SPKI DER, and every statement
+  // the approving entry holds, its admission included.
+  bytes root = 3;
+  repeated molchuan.roster.v1.Signed statements = 4;
 }
 
 enum NodeEnrollmentState {

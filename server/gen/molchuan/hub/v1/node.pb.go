@@ -724,8 +724,10 @@ type NodeEnrollment struct {
 	ExpireTime     *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=expire_time,json=expireTime,proto3" json:"expire_time,omitempty"`
 	Metadata       *NodeIdentityMetadata  `protobuf:"bytes,7,opt,name=metadata,proto3" json:"metadata,omitempty"`
 	KeyFingerprint string                 `protobuf:"bytes,8,opt,name=key_fingerprint,json=keyFingerprint,proto3" json:"key_fingerprint,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// A node or another entry; approving an entry trusts it to sign the roster.
+	Role          EnrollmentRole `protobuf:"varint,9,opt,name=role,proto3,enum=molchuan.hub.v1.EnrollmentRole" json:"role,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *NodeEnrollment) Reset() {
@@ -812,6 +814,13 @@ func (x *NodeEnrollment) GetKeyFingerprint() string {
 		return x.KeyFingerprint
 	}
 	return ""
+}
+
+func (x *NodeEnrollment) GetRole() EnrollmentRole {
+	if x != nil {
+		return x.Role
+	}
+	return EnrollmentRole_ENROLLMENT_ROLE_UNSPECIFIED
 }
 
 type ListNodeEnrollmentsRequest struct {
@@ -1043,7 +1052,7 @@ const file_molchuan_hub_v1_node_proto_rawDesc = "" +
 	"\x04node\x18\x01 \x01(\v2\x15.molchuan.hub.v1.NodeR\x04node\"'\n" +
 	"\x11RemoveNodeRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\"\x14\n" +
-	"\x12RemoveNodeResponse\"\xbc\x02\n" +
+	"\x12RemoveNodeResponse\"\xf1\x02\n" +
 	"\x0eNodeEnrollment\x12\x1e\n" +
 	"\n" +
 	"enrollment\x18\x01 \x01(\tR\n" +
@@ -1056,7 +1065,8 @@ const file_molchuan_hub_v1_node_proto_rawDesc = "" +
 	"\vexpire_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"expireTime\x12A\n" +
 	"\bmetadata\x18\a \x01(\v2%.molchuan.hub.v1.NodeIdentityMetadataR\bmetadata\x12'\n" +
-	"\x0fkey_fingerprint\x18\b \x01(\tR\x0ekeyFingerprint\"\x1c\n" +
+	"\x0fkey_fingerprint\x18\b \x01(\tR\x0ekeyFingerprint\x123\n" +
+	"\x04role\x18\t \x01(\x0e2\x1f.molchuan.hub.v1.EnrollmentRoleR\x04role\"\x1c\n" +
 	"\x1aListNodeEnrollmentsRequest\"`\n" +
 	"\x1bListNodeEnrollmentsResponse\x12A\n" +
 	"\venrollments\x18\x01 \x03(\v2\x1f.molchuan.hub.v1.NodeEnrollmentR\venrollments\"k\n" +
@@ -1123,6 +1133,7 @@ var file_molchuan_hub_v1_node_proto_goTypes = []any{
 	(*v1.NodeInfo)(nil),                  // 17: molchuan.node.v1.NodeInfo
 	(*timestamppb.Timestamp)(nil),        // 18: google.protobuf.Timestamp
 	(*NodeIdentityMetadata)(nil),         // 19: molchuan.hub.v1.NodeIdentityMetadata
+	(EnrollmentRole)(0),                  // 20: molchuan.hub.v1.EnrollmentRole
 }
 var file_molchuan_hub_v1_node_proto_depIdxs = []int32{
 	1,  // 0: molchuan.hub.v1.Node.state:type_name -> molchuan.hub.v1.NodeState
@@ -1134,25 +1145,26 @@ var file_molchuan_hub_v1_node_proto_depIdxs = []int32{
 	2,  // 6: molchuan.hub.v1.AddNodeResponse.node:type_name -> molchuan.hub.v1.Node
 	18, // 7: molchuan.hub.v1.NodeEnrollment.expire_time:type_name -> google.protobuf.Timestamp
 	19, // 8: molchuan.hub.v1.NodeEnrollment.metadata:type_name -> molchuan.hub.v1.NodeIdentityMetadata
-	12, // 9: molchuan.hub.v1.ListNodeEnrollmentsResponse.enrollments:type_name -> molchuan.hub.v1.NodeEnrollment
-	2,  // 10: molchuan.hub.v1.DecideNodeEnrollmentResponse.node:type_name -> molchuan.hub.v1.Node
-	3,  // 11: molchuan.hub.v1.NodeService.ListNodes:input_type -> molchuan.hub.v1.ListNodesRequest
-	5,  // 12: molchuan.hub.v1.NodeService.ListSshHosts:input_type -> molchuan.hub.v1.ListSshHostsRequest
-	8,  // 13: molchuan.hub.v1.NodeService.AddNode:input_type -> molchuan.hub.v1.AddNodeRequest
-	10, // 14: molchuan.hub.v1.NodeService.RemoveNode:input_type -> molchuan.hub.v1.RemoveNodeRequest
-	13, // 15: molchuan.hub.v1.NodeService.ListNodeEnrollments:input_type -> molchuan.hub.v1.ListNodeEnrollmentsRequest
-	15, // 16: molchuan.hub.v1.NodeService.DecideNodeEnrollment:input_type -> molchuan.hub.v1.DecideNodeEnrollmentRequest
-	4,  // 17: molchuan.hub.v1.NodeService.ListNodes:output_type -> molchuan.hub.v1.ListNodesResponse
-	6,  // 18: molchuan.hub.v1.NodeService.ListSshHosts:output_type -> molchuan.hub.v1.ListSshHostsResponse
-	9,  // 19: molchuan.hub.v1.NodeService.AddNode:output_type -> molchuan.hub.v1.AddNodeResponse
-	11, // 20: molchuan.hub.v1.NodeService.RemoveNode:output_type -> molchuan.hub.v1.RemoveNodeResponse
-	14, // 21: molchuan.hub.v1.NodeService.ListNodeEnrollments:output_type -> molchuan.hub.v1.ListNodeEnrollmentsResponse
-	16, // 22: molchuan.hub.v1.NodeService.DecideNodeEnrollment:output_type -> molchuan.hub.v1.DecideNodeEnrollmentResponse
-	17, // [17:23] is the sub-list for method output_type
-	11, // [11:17] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	20, // 9: molchuan.hub.v1.NodeEnrollment.role:type_name -> molchuan.hub.v1.EnrollmentRole
+	12, // 10: molchuan.hub.v1.ListNodeEnrollmentsResponse.enrollments:type_name -> molchuan.hub.v1.NodeEnrollment
+	2,  // 11: molchuan.hub.v1.DecideNodeEnrollmentResponse.node:type_name -> molchuan.hub.v1.Node
+	3,  // 12: molchuan.hub.v1.NodeService.ListNodes:input_type -> molchuan.hub.v1.ListNodesRequest
+	5,  // 13: molchuan.hub.v1.NodeService.ListSshHosts:input_type -> molchuan.hub.v1.ListSshHostsRequest
+	8,  // 14: molchuan.hub.v1.NodeService.AddNode:input_type -> molchuan.hub.v1.AddNodeRequest
+	10, // 15: molchuan.hub.v1.NodeService.RemoveNode:input_type -> molchuan.hub.v1.RemoveNodeRequest
+	13, // 16: molchuan.hub.v1.NodeService.ListNodeEnrollments:input_type -> molchuan.hub.v1.ListNodeEnrollmentsRequest
+	15, // 17: molchuan.hub.v1.NodeService.DecideNodeEnrollment:input_type -> molchuan.hub.v1.DecideNodeEnrollmentRequest
+	4,  // 18: molchuan.hub.v1.NodeService.ListNodes:output_type -> molchuan.hub.v1.ListNodesResponse
+	6,  // 19: molchuan.hub.v1.NodeService.ListSshHosts:output_type -> molchuan.hub.v1.ListSshHostsResponse
+	9,  // 20: molchuan.hub.v1.NodeService.AddNode:output_type -> molchuan.hub.v1.AddNodeResponse
+	11, // 21: molchuan.hub.v1.NodeService.RemoveNode:output_type -> molchuan.hub.v1.RemoveNodeResponse
+	14, // 22: molchuan.hub.v1.NodeService.ListNodeEnrollments:output_type -> molchuan.hub.v1.ListNodeEnrollmentsResponse
+	16, // 23: molchuan.hub.v1.NodeService.DecideNodeEnrollment:output_type -> molchuan.hub.v1.DecideNodeEnrollmentResponse
+	18, // [18:24] is the sub-list for method output_type
+	12, // [12:18] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_molchuan_hub_v1_node_proto_init() }

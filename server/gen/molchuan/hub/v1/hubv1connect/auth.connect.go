@@ -51,6 +51,8 @@ const (
 	// DeviceServiceDecidePairingProcedure is the procedure name of the DeviceService's DecidePairing
 	// RPC.
 	DeviceServiceDecidePairingProcedure = "/molchuan.hub.v1.DeviceService/DecidePairing"
+	// DeviceServiceListEntriesProcedure is the procedure name of the DeviceService's ListEntries RPC.
+	DeviceServiceListEntriesProcedure = "/molchuan.hub.v1.DeviceService/ListEntries"
 )
 
 var (
@@ -400,6 +402,13 @@ var (
 			Procedure:  DeviceServiceDecidePairingProcedure,
 		}
 	})
+	deviceServiceListEntriesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_hub_v1_auth_proto.Services().ByName("DeviceService").Methods().ByName("ListEntries"),
+			Procedure:  DeviceServiceListEntriesProcedure,
+		}
+	})
 )
 
 // DeviceServiceClient is a client for the molchuan.hub.v1.DeviceService service.
@@ -409,6 +418,9 @@ type DeviceServiceClient interface {
 	RevokeDevice(context.Context, *v1.RevokeDeviceRequest) (*v1.RevokeDeviceResponse, error)
 	ListPairings(context.Context, *v1.ListPairingsRequest) (*v1.ListPairingsResponse, error)
 	DecidePairing(context.Context, *v1.DecidePairingRequest) (*v1.DecidePairingResponse, error)
+	// Lists the entries a client may sign in at with the same ticket: those of
+	// the roster with an origin (decentralization-spec S9.4).
+	ListEntries(context.Context, *v1.ListEntriesRequest) (*v1.ListEntriesResponse, error)
 }
 
 // NewDeviceServiceClient constructs a client for the molchuan.hub.v1.DeviceService service.
@@ -424,6 +436,9 @@ type DeviceServiceHandler interface {
 	RevokeDevice(context.Context, *v1.RevokeDeviceRequest) (*v1.RevokeDeviceResponse, error)
 	ListPairings(context.Context, *v1.ListPairingsRequest) (*v1.ListPairingsResponse, error)
 	DecidePairing(context.Context, *v1.DecidePairingRequest) (*v1.DecidePairingResponse, error)
+	// Lists the entries a client may sign in at with the same ticket: those of
+	// the roster with an origin (decentralization-spec S9.4).
+	ListEntries(context.Context, *v1.ListEntriesRequest) (*v1.ListEntriesResponse, error)
 }
 
 // RegisterDeviceServiceHandler registers svc as the molchuan.hub.v1.DeviceService implementation on
@@ -435,6 +450,7 @@ func RegisterDeviceServiceHandler(server *connect.Server, svc DeviceServiceHandl
 		connect.Method{Spec: deviceServiceRevokeDeviceSpec(), Handler: adapter.revokeDevice},
 		connect.Method{Spec: deviceServiceListPairingsSpec(), Handler: adapter.listPairings},
 		connect.Method{Spec: deviceServiceDecidePairingSpec(), Handler: adapter.decidePairing},
+		connect.Method{Spec: deviceServiceListEntriesSpec(), Handler: adapter.listEntries},
 	)
 }
 
@@ -455,6 +471,10 @@ func (UnimplementedDeviceServiceHandler) ListPairings(context.Context, *v1.ListP
 
 func (UnimplementedDeviceServiceHandler) DecidePairing(context.Context, *v1.DecidePairingRequest) (*v1.DecidePairingResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.hub.v1.DeviceService.DecidePairing is not implemented")
+}
+
+func (UnimplementedDeviceServiceHandler) ListEntries(context.Context, *v1.ListEntriesRequest) (*v1.ListEntriesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.hub.v1.DeviceService.ListEntries is not implemented")
 }
 
 type deviceServiceClient struct {
@@ -488,6 +508,14 @@ func (c *deviceServiceClient) ListPairings(ctx context.Context, req *v1.ListPair
 func (c *deviceServiceClient) DecidePairing(ctx context.Context, req *v1.DecidePairingRequest) (*v1.DecidePairingResponse, error) {
 	var res v1.DecidePairingResponse
 	if err := c.client.CallUnary(ctx, deviceServiceDecidePairingSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *deviceServiceClient) ListEntries(ctx context.Context, req *v1.ListEntriesRequest) (*v1.ListEntriesResponse, error) {
+	var res v1.ListEntriesResponse
+	if err := c.client.CallUnary(ctx, deviceServiceListEntriesSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -537,6 +565,18 @@ func (h deviceServiceHandler) decidePairing(ctx context.Context, _ connect.Spec,
 		return err
 	}
 	res, err := h.svc.DecidePairing(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h deviceServiceHandler) listEntries(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListEntriesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListEntries(ctx, &req)
 	if err != nil {
 		return err
 	}
