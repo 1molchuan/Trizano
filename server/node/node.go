@@ -44,6 +44,7 @@ type Node struct {
 	key  *ecdsa.PrivateKey
 	// hub is what hub.json holds, nil without it.
 	hub         *HubConfig
+	roster      *nodeRoster
 	info        *nodev1.NodeInfo
 	store       *store.Store
 	events      *eventlog.Log[*nodev1.Event]
@@ -77,8 +78,9 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 	}
 	info.PublicKey = spki
 	var hub *HubConfig
+	var pin []byte
 	if cfg, err := LoadHubConfig(layout.HubConfig()); err == nil {
-		hub = &cfg
+		hub, pin = &cfg, cfg.HubPublicKey
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("读取 Hub 配置失败: %w", err)
 	}
@@ -118,6 +120,11 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 		err = n.attachments.Sweep(kept, time.Now().Add(-unsentAttachmentAge))
 	}
 	if err != nil {
+		n.sessions.Close()
+		st.Close()
+		return nil, err
+	}
+	if n.roster, err = openRoster(st, n.publish, pin); err != nil {
 		n.sessions.Close()
 		st.Close()
 		return nil, err
