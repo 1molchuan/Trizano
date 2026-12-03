@@ -1,14 +1,18 @@
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
 
+import { EntrySchema, type Entry } from "@molchuan/proto/hub/v1/auth";
 import { EventSchema as HubEventSchema } from "@molchuan/proto/hub/v1/event";
 import { NodeSchema } from "@molchuan/proto/hub/v1/node";
 import { EventSchema as NodeEventSchema } from "@molchuan/proto/node/v1/event";
 import { ItemSchema } from "@molchuan/proto/node/v1/item";
 import { GetSessionViewResponseSchema, SessionSchema, TaskSchema, TaskState } from "@molchuan/proto/node/v1/session";
 
-import { showTimeline, useAppStore, type NodeData } from "./store";
+import type { DesktopState } from "~/lib/desktop";
+
+import { resetAppStore, showTimeline, useAppStore, type NodeData } from "./store";
 import { loadTimeline, openTimeline, runSync } from "./sync";
+import { useToastStore } from "./toast";
 
 const rpc = vi.hoisted(() => {
   let answer: (view: unknown) => void = () => {};
@@ -19,17 +23,38 @@ const rpc = vi.hoisted(() => {
     viewed: [] as string[],
     lastTurns: [] as number[],
     sessions: [] as unknown[],
+    entries: [] as Entry[],
+    desktop: false,
+    desktopState: null as DesktopState | null,
   };
 });
+
+vi.mock("~/lib/desktop", () => ({
+  isDesktop: () => rpc.desktop,
+  getDesktopState: async () => rpc.desktopState!,
+}));
 
 vi.mock("~/rpc/client", () => ({
   hub: {
     events: {
       async *watch(_req: unknown, { signal }: { signal: AbortSignal }) {
-        for (const event of rpc.events) yield { event };
-        await new Promise((_, reject) => signal.addEventListener("abort", reject));
+        for (let sent = 0; !signal.aborted; ) {
+          while (sent < rpc.events.length) yield { event: rpc.events[sent++] };
+          await new Promise<void>((resolve, reject) => {
+            const t = setTimeout(resolve, 2);
+            signal.addEventListener(
+              "abort",
+              () => {
+                clearTimeout(t);
+                reject(new Error("aborted"));
+              },
+              { once: true },
+            );
+          });
+        }
       },
     },
+    devices: { listEntries: async () => ({ entries: rpc.entries }) },
   },
   nodeApi: () => ({
     agents: { listAgents: async () => ({ agents: [] }) },
@@ -209,5 +234,97 @@ describe("a node that resumes", () => {
     for (const f of unshow) f();
 
     expect(rpc.viewed).toEqual([missing]);
+  });
+});
+
+describe("entries and desktop entry switch", () => {
+  const entry = (id: string, title: string, origin: string) =>
+    create(EntrySchema, { name: `entries/${id}`, title, origin });
+  const desktopSnapshot = (currentOrigin: string, currentTitle: string): DesktopState => ({
+    mode: "remote",
+    activeId: "h1",
+    hubs: [
+      {
+        id: "h1",
+        title: "Home",
+        url: "https://a.example.com",
+        currentOrigin,
+        currentTitle,
+        hasToken: true,
+      },
+    ],
+    standalone: {
+      running: false,
+      port: 47910,
+      listenAll: false,
+      url: "http://127.0.0.1:47910",
+      webUrl: "http://127.0.0.1:47910",
+      dataDir: "",
+      bundledAvailable: false,
+      hasToken: false,
+    },
+    devicePublicKeyB64: "",
+    hostname: "mac",
+    deviceTitle: "mac",
+  });
+
+  it("refreshes entries on hello and roster events and clears them on reset", async () => {
+    resetAppStore();
+    rpc.desktop = false;
+    rpc.entries = [entry("e1", "家里", "https://a.example.com")];
+    rpc.events = [hello(1n)];
+
+    const sync = new AbortController();
+    void runSync(sync.signal);
+    await vi.waitFor(() => expect(useAppStore.getState().entries.map((e) => e.origin)).toEqual(["https://a.example.com"]));
+    const revBefore = useAppStore.getState().rosterRev;
+
+    rpc.entries = [entry("e1", "家里", "https://a.example.com"), entry("e2", "VPS", "https://b.example.com")];
+    rpc.events.push(create(HubEventSchema, { seq: 2n, kind: { case: "roster", value: {} } }));
+    await vi.waitFor(() => expect(useAppStore.getState().entries.map((e) => e.origin)).toEqual(["https://a.example.com", "https://b.example.com"]));
+    expect(useAppStore.getState().rosterRev).toBe(revBefore + 1);
+    sync.abort();
+
+    resetAppStore();
+    expect(useAppStore.getState().entries).toEqual([]);
+  });
+
+  it("toasts once on desktop only after switching to a different entry", async () => {
+    resetAppStore();
+    useToastStore.setState({ toasts: [] });
+    rpc.desktop = true;
+    rpc.entries = [entry("e1", "家里", "https://a.example.com"), entry("e2", "VPS", "https://b.example.com")];
+    rpc.desktopState = desktopSnapshot("https://a.example.com", "家里");
+    rpc.events = [hello(1n)];
+
+    const sync = new AbortController();
+    void runSync(sync.signal);
+    await vi.waitFor(() => expect(useAppStore.getState().desktopState?.hubs[0]?.currentOrigin).toBe("https://a.example.com"));
+    expect(useToastStore.getState().toasts).toEqual([]);
+
+    // Reconnect back to the same entry: still no toast.
+    useAppStore.setState({ stream: "reconnecting" });
+    rpc.events.push(hello(2n));
+    await vi.waitFor(() => expect(useAppStore.getState().stream).toBe("live"));
+    expect(useToastStore.getState().toasts).toEqual([]);
+
+    // Switch to another entry: toast once.
+    rpc.desktopState = desktopSnapshot("https://b.example.com", "VPS");
+    useAppStore.setState({ stream: "reconnecting" });
+    rpc.events.push(hello(3n));
+    await vi.waitFor(() => expect(useToastStore.getState().toasts).toHaveLength(1));
+    expect(useToastStore.getState().toasts[0]).toMatchObject({
+      title: "已切换到入口「VPS」",
+      description: "原入口暂时连不上或响应较慢，会话不受影响",
+      tone: "info",
+    });
+
+    // Reconnect again to the new entry: no second toast.
+    useAppStore.setState({ stream: "reconnecting" });
+    rpc.events.push(hello(4n));
+    await vi.waitFor(() => expect(useAppStore.getState().stream).toBe("live"));
+    expect(useToastStore.getState().toasts).toHaveLength(1);
+    sync.abort();
+    rpc.desktop = false;
   });
 });

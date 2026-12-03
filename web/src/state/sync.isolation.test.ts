@@ -32,6 +32,7 @@ vi.mock("~/rpc/client", () => ({
         }
       },
     },
+    devices: { listEntries: async () => ({ entries: [] }) },
   },
   nodeApi: () => ({
     agents: { listAgents: async () => ({ agents: [] }) },

@@ -5,6 +5,7 @@ import type { Node } from "@molchuan/proto/hub/v1/node";
 import type { Event as NodeEvent } from "@molchuan/proto/node/v1/event";
 import type { GetSessionViewResponse, Session } from "@molchuan/proto/node/v1/session";
 
+import { getDesktopState, isDesktop } from "~/lib/desktop";
 import { moveLocalPrefs } from "~/lib/prefs";
 import { hub, nodeApi } from "~/rpc/client";
 
@@ -55,6 +56,7 @@ export async function runSync(signal: AbortSignal) {
   // Timelines still being fetched were asked for by the device signing out.
   signal.addEventListener("abort", () => cancelFetches(() => true));
   const cursors: Cursors = { entry: undefined, nodes: {} };
+  const desktop: { lastOrigin?: string } = {};
   let backoff = MIN_BACKOFF_MS;
   while (!signal.aborted) {
     const stalled = new AbortController();
@@ -63,7 +65,7 @@ export async function runSync(signal: AbortSignal) {
       for await (const res of hub.events.watch(cursors, { signal: AbortSignal.any([signal, stalled.signal]) })) {
         clearTimeout(stall);
         stall = setTimeout(() => stalled.abort(), STALL_TIMEOUT_MS);
-        await applyHubEvent(res.event!, cursors);
+        await applyHubEvent(res.event!, cursors, desktop);
         backoff = MIN_BACKOFF_MS;
       }
     } catch (err) {
@@ -81,11 +83,14 @@ export async function runSync(signal: AbortSignal) {
 }
 
 /** Applies an event and moves the cursors past it; a heartbeat moves none. */
-async function applyHubEvent(ev: HubEvent, cursors: Cursors) {
+async function applyHubEvent(ev: HubEvent, cursors: Cursors, desktop: { lastOrigin?: string }) {
   switch (ev.kind.case) {
-    case "hello":
+    case "hello": {
+      const tasks: Promise<unknown>[] = [refreshEntries()];
+      if (!ev.kind.value.resumed) tasks.push(reloadEntry());
+      if (isDesktop()) tasks.push(refreshDesktopState(desktop));
+      await Promise.all(tasks);
       if (!ev.kind.value.resumed) {
-        await reloadEntry();
         // A node removed meanwhile goes with where the store stood in its events.
         const { nodes } = useAppStore.getState();
         for (const name of Object.keys(cursors.nodes)) if (!nodes[nodeIdOf(name)]) delete cursors.nodes[name];
@@ -93,6 +98,7 @@ async function applyHubEvent(ev: HubEvent, cursors: Cursors) {
       cursors.entry = { boot: ev.kind.value.boot, seq: ev.seq };
       useAppStore.setState({ stream: "live" });
       return;
+    }
     case "nodeEvent": {
       const { node, event } = ev.kind.value;
       await applyNodeEvent(nodeIdOf(node), event!);
@@ -115,8 +121,35 @@ async function applyHubEvent(ev: HubEvent, cursors: Cursors) {
     case "nodeEnrollments":
       useAppStore.setState({ nodeEnrollments: ev.kind.value.enrollments });
       break;
+    case "roster":
+      await refreshEntries(true);
+      break;
   }
   cursors.entry!.seq = ev.seq;
+}
+
+async function refreshEntries(bumpRev = false) {
+  const epoch = storeEpoch();
+  const { entries } = await hub.devices.listEntries({});
+  if (epoch !== storeEpoch()) return;
+  useAppStore.setState((s) => (bumpRev ? { entries, rosterRev: s.rosterRev + 1 } : { entries }));
+}
+
+async function refreshDesktopState(desktop: { lastOrigin?: string }) {
+  const epoch = storeEpoch();
+  const state = await getDesktopState();
+  if (epoch !== storeEpoch()) return;
+  useAppStore.setState({ desktopState: state });
+  if (state.mode !== "remote") return;
+  const active = state.hubs.find((h) => h.id === state.activeId);
+  if (!active) return;
+  if (desktop.lastOrigin !== undefined && active.currentOrigin !== desktop.lastOrigin) {
+    toast(`已切换到入口「${active.currentTitle}」`, "原入口暂时连不上或响应较慢，会话不受影响", {
+      tone: "info",
+      duration: 5_000,
+    });
+  }
+  desktop.lastOrigin = active.currentOrigin;
 }
 
 /** Reloads the entry's own state: its nodes, pairings and enrollments. Each node's state goes by that node's hello. */
