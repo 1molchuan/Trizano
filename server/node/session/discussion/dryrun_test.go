@@ -47,18 +47,21 @@ func TestDryRunKnockoutFourAndFiveContenders(t *testing.T) {
 		name         string
 		participants []string
 		wantMatches  int
+		wantStages   []string
 		wantBye      bool
 	}{
 		{
 			name:         "4 contenders + 1 judge",
 			participants: []string{"claude", "codex", "opencode", "copilot", "claude"},
 			wantMatches:  3,
+			wantStages:   []string{"半决赛", "决赛", "冠军点评"},
 			wantBye:      false,
 		},
 		{
 			name:         "5 contenders + 1 judge (with bye)",
 			participants: []string{"claude", "codex", "opencode", "copilot", "claude", "codex"},
 			wantMatches:  4,
+			wantStages:   []string{"四分之一决赛", "半决赛", "决赛", "冠军点评"},
 			wantBye:      true,
 		},
 	}
@@ -77,6 +80,9 @@ func TestDryRunKnockoutFourAndFiveContenders(t *testing.T) {
 			}
 
 			g := res.Graph
+			if !slices.Equal(g.Stages, tc.wantStages) {
+				t.Fatalf("stages = %v, want %v\n%s", g.Stages, tc.wantStages, res.Format())
+			}
 			byID := make(map[string]*nodev1.GraphNode, len(g.Nodes))
 			for _, n := range g.Nodes {
 				byID[n.Id] = n

@@ -19,12 +19,18 @@ def _pick_winner_by_user(room, a, b):
         if ans.choice == b.name:
             return b.id
 
+def _round_stage(n):
+    if n <= 2:
+        return "决赛"
+    if n <= 4:
+        return "半决赛"
+    return "四分之一决赛"
+
 def run(room):
     alive = room.by_role("contender")
     prev_win = {}
-    rnd = 1
     while len(alive) > 1:
-        room.stage("第 %d 轮" % rnd)
+        room.stage(_round_stage(len(alive)))
         winners = []
         byes = []
         for i in range(0, len(alive), 2):
@@ -68,7 +74,6 @@ def run(room):
 
             winners.append(a if a.id == win else b)
         alive = byes + winners
-        rnd = rnd + 1
 
 def finale(room):
     room.stage("冠军点评")
