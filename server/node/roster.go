@@ -26,11 +26,12 @@ type nodeRoster struct {
 	sessions *session.Manager
 	// self is the node key's SPKI DER.
 	self []byte
-	// pin is the hub key hub.json pins, the only root a reverse connection
-	// may set; nil without hub.json.
+	// pin is the root entries.json names, the only root a reverse
+	// connection may set; nil without entries.json.
 	pin []byte
-	// removed stops the reverse connectors.
-	removed func()
+	// connectors follow the entries the roster lists and stop once it
+	// removes the node.
+	connectors *connectors
 
 	mu   sync.Mutex
 	root []byte
@@ -40,7 +41,7 @@ type nodeRoster struct {
 }
 
 // openRoster loads the roster st holds and takes the node's id from it.
-func openRoster(st *store.Store, publish func(*nodev1.Event), sessions *session.Manager, self, pin []byte, removed func()) (*nodeRoster, error) {
+func openRoster(st *store.Store, publish func(*nodev1.Event), sessions *session.Manager, self, pin []byte, connectors *connectors) (*nodeRoster, error) {
 	root, err := st.Meta(rosterRootKey)
 	if err != nil {
 		return nil, err
@@ -57,14 +58,14 @@ func openRoster(st *store.Store, publish func(*nodev1.Event), sessions *session.
 		}
 		set.Add(v)
 	}
-	r := &nodeRoster{store: st, publish: publish, sessions: sessions, self: self, pin: pin, removed: removed, root: root, set: set}
+	r := &nodeRoster{store: st, publish: publish, sessions: sessions, self: self, pin: pin, connectors: connectors, root: root, set: set}
 	r.evaluate()
 	return r, nil
 }
 
 // sync merges the statements of req into the node's and returns all the
 // node holds. The first root the owner socket names, or that a reverse
-// connection names and hub.json pins, becomes the node's for good.
+// connection names and entries.json pins, becomes the node's for good.
 func (r *nodeRoster) sync(owner bool, req *nodev1.SyncRosterRequest) ([]*rosterv1.Signed, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -120,9 +121,11 @@ func (r *nodeRoster) hello(id string) {
 }
 
 // evaluate re-evaluates the roster: a node it lists takes its id from it,
-// and a node it no longer lists stops its reverse connectors (S8.6).
+// the reverse connectors follow its entries, and a node it no longer lists
+// stops them all (S8.6).
 func (r *nodeRoster) evaluate() {
-	m := roster.Evaluate(r.root, r.set).FindKey(rosterv1.Role_ROLE_NODE, r.self)
+	ev := roster.Evaluate(r.root, r.set)
+	m := ev.FindKey(rosterv1.Role_ROLE_NODE, r.self)
 	switch {
 	case m != nil:
 		if id := r.sessions.LocalNodeID(); id != "" && id != m.ID {
@@ -130,8 +133,9 @@ func (r *nodeRoster) evaluate() {
 		}
 		r.sessions.SetLocalNodeID(m.ID)
 	case r.member != nil:
-		slog.Warn("this node was removed from the roster; stopping its reverse connection", "node", r.member.ID)
-		r.removed()
+		slog.Warn("this node was removed from the roster; stopping its reverse connections", "node", r.member.ID)
+		r.connectors.stop()
 	}
 	r.member = m
+	r.connectors.setRoster(ev)
 }

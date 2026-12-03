@@ -72,13 +72,26 @@ func (s systemService) Shutdown(ctx context.Context, _ *nodev1.ShutdownRequest) 
 		return nil, connect.NewError(connect.CodePermissionDenied, "只能经本机 socket 关闭节点")
 	}
 	s.n.sessions.Close()
+	s.n.bridge.Shutdown()
 	time.AfterFunc(shutdownDelay, s.n.stop)
 	return &nodev1.ShutdownResponse{}, nil
 }
 
 func (s systemService) OpenControlBridge(ctx context.Context, stream nodev1connect.SystemServiceOpenControlBridgeServerStream) error {
-	return s.n.bridge.Serve(ctx, stream, s.n.roster.hello, func(renamed map[string]string) error {
-		return s.n.sessions.RenameNodes(ctx, renamed)
+	return s.n.bridge.Serve(ctx, stream, func(hello *nodev1.BridgeHello) (func(), error) {
+		if id := hello.GetNodeId(); id != "" {
+			s.n.roster.hello(id)
+		}
+		if err := s.n.sessions.RenameNodes(ctx, hello.GetRenamed()); err != nil {
+			return nil, err
+		}
+		if !isOwner(ctx) {
+			return func() {}, nil
+		}
+		// A reverse connection to an entry already reaching the node over
+		// the owner socket would be its second link (decentralization-spec
+		// S9.2).
+		return s.n.connectors.skip(hello.GetEntryKey()), nil
 	})
 }
 

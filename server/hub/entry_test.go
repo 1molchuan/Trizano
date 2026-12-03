@@ -88,7 +88,9 @@ func TestListedNodeConnects(t *testing.T) {
 	ctx, cancel := context.WithCancel(h.ctx)
 	t.Cleanup(cancel)
 	connector := &node.ReverseConnector{
-		Config:     node.HubConfig{Origin: srv.URL, HubPublicKey: h.auth.PublicKeySPKI(), NodeID: "box"},
+		Origin:     srv.URL,
+		EntryKey:   h.auth.PublicKeySPKI(),
+		NodeID:     "box",
 		Key:        nodeKey,
 		MinBackoff: 50 * time.Millisecond,
 		MaxBackoff: 200 * time.Millisecond,

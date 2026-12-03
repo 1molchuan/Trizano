@@ -51,12 +51,12 @@ func TestSyncRoster(t *testing.T) {
 	}
 }
 
-// A reverse connection sets no root but the hub key hub.json pins, and
+// A reverse connection sets no root but the one entries.json pins, and
 // once the node has a root, no caller names another.
 func TestSyncRosterRoot(t *testing.T) {
 	layout := Layout{Root: t.TempDir()}
 	_, pin := newNodeKey(t)
-	if err := SaveHubConfig(layout.HubConfig(), HubConfig{Origin: "https://hub.example", HubPublicKey: pin, NodeID: "box"}); err != nil {
+	if err := saveEntries(layout.Entries(), Entries{Root: pin, Bootstrap: Bootstrap{Origin: "https://hub.example", PublicKey: pin, NodeID: "box"}}); err != nil {
 		t.Fatal(err)
 	}
 	n := openNode(t, layout.Root, newAgentLog())
@@ -131,8 +131,10 @@ func TestRemovedNodeStopsConnecting(t *testing.T) {
 	}, http.NotFound)
 	_, hubSPKI := newNodeKey(t)
 	c := &ReverseConnector{
-		Config:     HubConfig{Origin: srv.URL, HubPublicKey: hubSPKI, NodeID: "box"},
-		Key:        n.key,
+		Origin:     srv.URL,
+		EntryKey:   hubSPKI,
+		NodeID:     "box",
+		Key:        n.connectors.key,
 		HTTPClient: srv.Client(),
 		MinBackoff: 10 * time.Millisecond,
 		MaxBackoff: 20 * time.Millisecond,
@@ -140,7 +142,7 @@ func TestRemovedNodeStopsConnecting(t *testing.T) {
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
-		c.Run(n.connectors, http.NotFoundHandler())
+		c.Run(n.connectors.ctx, http.NotFoundHandler())
 	}()
 	eventually(t, "the connector to retry", func() bool { return attempts.Load() >= 2 })
 
@@ -217,8 +219,9 @@ func mustSign(t *testing.T) func(*rosterv1.Signed, error) *rosterv1.Signed {
 	}
 }
 
+// activeLink is the bridge link of the entry that names no entry id.
 func activeLink(n *Node) *bridgeLink {
 	n.bridge.mu.Lock()
 	defer n.bridge.mu.Unlock()
-	return n.bridge.active
+	return n.bridge.links[""]
 }

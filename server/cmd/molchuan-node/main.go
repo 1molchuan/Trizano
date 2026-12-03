@@ -55,7 +55,7 @@ func main() {
 	switch cmd {
 	case "serve":
 		// Accepted so service units written for older versions still start.
-		flags.Bool("connect", false, "deprecated, has no effect: the reverse connection starts whenever hub.json exists")
+		flags.Bool("connect", false, "deprecated, has no effect: reverse connections follow entries.json and the roster")
 	case "join":
 		joinTitle = flags.String("title", "", "display name for this node on the hub (default hostname)")
 		allowInsecureHTTP = flags.Bool("allow-insecure-http", false, "allow plain http:// URLs outside loopback")

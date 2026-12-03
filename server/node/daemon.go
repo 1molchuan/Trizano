@@ -48,11 +48,14 @@ func (l Layout) OrchCLI() string {
 	}
 	return filepath.Join(l.Root, "orch", name)
 }
-func (l Layout) lock() string      { return filepath.Join(l.Root, "run", "node.lock") }
-func (l Layout) DB() string        { return filepath.Join(l.Root, "state.db") }
-func (l Layout) Log() string       { return filepath.Join(l.Root, "node.log") }
-func (l Layout) Key() string       { return filepath.Join(l.Root, "node_key.pem") }
-func (l Layout) HubConfig() string { return filepath.Join(l.Root, "hub.json") }
+func (l Layout) lock() string    { return filepath.Join(l.Root, "run", "node.lock") }
+func (l Layout) DB() string      { return filepath.Join(l.Root, "state.db") }
+func (l Layout) Log() string     { return filepath.Join(l.Root, "node.log") }
+func (l Layout) Key() string     { return filepath.Join(l.Root, "node_key.pem") }
+func (l Layout) Entries() string { return filepath.Join(l.Root, "entries.json") }
+
+// hubJSON is where nodes kept their hub before entries.json.
+func (l Layout) hubJSON() string { return filepath.Join(l.Root, "hub.json") }
 
 // Probe is the directory agents are probed in.
 func (l Layout) Probe() string { return filepath.Join(l.Root, "probe") }
@@ -64,8 +67,8 @@ func (l Layout) Attachments() string { return filepath.Join(l.Root, "attachments
 var ErrRunning = errors.New("a node daemon is already running")
 
 // Serve runs the node daemon on the layout's unix sockets until ctx ends,
-// and whenever <root>/hub.json exists, also maintains an outbound reverse
-// connection to the configured hub until the roster removes the node. Every
+// and also keeps an outbound reverse connection to each entry entries.json
+// and the roster name until the roster removes the node. Every
 // connection carries HTTP/2 without TLS (prior knowledge).
 func Serve(ctx context.Context, layout Layout) error {
 	if err := os.MkdirAll(filepath.Dir(layout.Socket()), 0o700); err != nil {
@@ -138,15 +141,7 @@ func Serve(ctx context.Context, layout Layout) error {
 	handler := n.Handler()
 	h2Opts := &http2.ServeConnOpts{Context: withOwner(ctx), Handler: handler, BaseConfig: &http.Server{}}
 	orchH2Opts := &http2.ServeConnOpts{Context: ctx, Handler: n.OrchHandler(), BaseConfig: &http.Server{}}
-	var connDone chan struct{}
-	if n.hub != nil {
-		connector := &ReverseConnector{Config: *n.hub, Key: n.key}
-		connDone = make(chan struct{})
-		go func() {
-			defer close(connDone)
-			connector.Run(n.connectors, handler)
-		}()
-	}
+	n.connectors.start(handler)
 	orchDone := make(chan struct{})
 	go func() {
 		defer close(orchDone)
@@ -163,15 +158,13 @@ func Serve(ctx context.Context, layout Layout) error {
 		orchLn.Close()
 		ln.Close()
 	}()
-	slog.Info("node serving", "socket", layout.Socket(), "orch_socket", layout.OrchSocket(), "connect", n.hub != nil)
+	slog.Info("node serving", "socket", layout.Socket(), "orch_socket", layout.OrchSocket())
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
 			orchLn.Close()
 			<-orchDone
-			if connDone != nil {
-				<-connDone
-			}
+			n.connectors.wait()
 			if ctx.Err() != nil {
 				return nil
 			}

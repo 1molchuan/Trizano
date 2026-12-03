@@ -20,9 +20,9 @@ import (
 // enrollment lifecycle against a real hub over httptest:
 //  1. Node joins interactively and prints the 6-digit code + hub fingerprint;
 //  2. Owner sees NodeEnrollmentsChanged on the event stream and approves it;
-//  3. Node writes hub.json (0600) and connects via /nodes-connect over WebSocket + h2c;
+//  3. Node writes entries.json (0600) and connects via /nodes-connect over WebSocket + h2c;
 //  4. Client runs a fakeclaude session on the reverse node (including tool approval);
-//  5. Owner removes the node; the hub closes the WS and the node enters REVOKED and stops reconnecting.
+//  5. Owner removes the node; the hub closes the WS and the node enters REVOKED and backs off.
 func TestReverseNodeEnrollSessionAndRevoke(t *testing.T) {
 	bin := tools(t)
 	th := startHub(t, bin, hub.Config{})
@@ -33,7 +33,7 @@ func TestReverseNodeEnrollSessionAndRevoke(t *testing.T) {
 	var joinOut bytes.Buffer
 
 	joinDone := make(chan struct {
-		cfg node.HubConfig
+		cfg node.Entries
 		err error
 	}, 1)
 	go func() {
@@ -46,7 +46,7 @@ func TestReverseNodeEnrollSessionAndRevoke(t *testing.T) {
 			},
 		})
 		joinDone <- struct {
-			cfg node.HubConfig
+			cfg node.Entries
 			err error
 		}{cfg, err}
 	}()
@@ -89,18 +89,18 @@ func TestReverseNodeEnrollSessionAndRevoke(t *testing.T) {
 		t.Fatalf("newly approved reverse node state = %v, want OFFLINE", decRes.Node.State)
 	}
 
-	var cfg node.HubConfig
+	var cfg node.Bootstrap
 	select {
 	case r := <-joinDone:
 		if r.err != nil {
 			t.Fatalf("Join failed: %v", r.err)
 		}
-		cfg = r.cfg
+		cfg = r.cfg.Bootstrap
 	case <-time.After(10 * time.Second):
 		t.Fatal("timed out waiting for Join to finish")
 	}
 	if runtime.GOOS != "windows" {
-		for _, p := range []string{revLayout.Key(), revLayout.HubConfig()} {
+		for _, p := range []string{revLayout.Key(), revLayout.Entries()} {
 			st, err := os.Stat(p)
 			if err != nil {
 				t.Fatalf("stat %s: %v", p, err)
@@ -111,7 +111,7 @@ func TestReverseNodeEnrollSessionAndRevoke(t *testing.T) {
 		}
 	}
 
-	// Start in-process node + ReverseConnector so we can observe the REVOKED terminal state directly.
+	// Start in-process node + ReverseConnector so we can observe the REVOKED state directly.
 	nodeCtx, cancelNode := context.WithCancel(th.ctx)
 	t.Cleanup(cancelNode)
 	n, err := node.Open(nodeCtx, revLayout, cancelNode)
@@ -123,16 +123,24 @@ func TestReverseNodeEnrollSessionAndRevoke(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadOrCreateNodeKey: %v", err)
 	}
+	revoked := make(chan struct{}, 1)
 	connector := &node.ReverseConnector{
-		Config:     cfg,
+		Origin:     cfg.Origin,
+		EntryKey:   cfg.PublicKey,
+		NodeID:     cfg.NodeID,
 		Key:        key,
 		MinBackoff: 50 * time.Millisecond,
 		MaxBackoff: 200 * time.Millisecond,
+		OnState: func(st node.ConnectState, _ error) {
+			if st == node.ConnectStateRevoked {
+				select {
+				case revoked <- struct{}{}:
+				default:
+				}
+			}
+		},
 	}
-	connResult := make(chan node.ConnectState, 1)
-	go func() {
-		connResult <- connector.Run(nodeCtx, n.Handler())
-	}()
+	go connector.Run(nodeCtx, n.Handler())
 
 	nodeName := "nodes/" + cfg.NodeID
 	waitFor(t, th.events, "reverse node online", nodeOnline(nodeName))
@@ -164,7 +172,7 @@ func TestReverseNodeEnrollSessionAndRevoke(t *testing.T) {
 	}
 	waitFor(t, th.events, "idle session on reverse node", sessionIdle(sessionName))
 
-	// Remove the reverse node: hub closes WS and the node enters REVOKED and stops reconnecting.
+	// Remove the reverse node: hub closes WS and the node enters REVOKED and backs off.
 	if _, err := hubNodes.RemoveNode(th.ctx, &hubv1.RemoveNodeRequest{Name: nodeName}); err != nil {
 		t.Fatalf("RemoveNode: %v", err)
 	}
@@ -173,11 +181,8 @@ func TestReverseNodeEnrollSessionAndRevoke(t *testing.T) {
 	})
 
 	select {
-	case st := <-connResult:
-		if st != node.ConnectStateRevoked {
-			t.Fatalf("connector exited with state %v, want REVOKED", st)
-		}
+	case <-revoked:
 	case <-time.After(10 * time.Second):
-		t.Fatal("reverse node connector did not enter REVOKED and stop after RemoveNode")
+		t.Fatal("reverse node connector did not enter REVOKED after RemoveNode")
 	}
 }
