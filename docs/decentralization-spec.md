@@ -578,18 +578,18 @@ message SyncRosterResponse {
   ```json
   {
     "root": "<base64 SPKI>",
-    "bootstrap": {"origin": "https://a.example", "public_key": "<base64 SPKI>"}
+    "bootstrap": {"origin": "https://a.example", "public_key": "<base64 SPKI>", "node_id": "box"}
   }
   ```
 
-  首次启动时从旧的 `hub.json` 迁移：`root` 和 `bootstrap.public_key` 都取 `HubPublicKey`，`bootstrap.origin` 取 `Origin`。迁移后删除 `hub.json`。节点 ID 不再写在文件里，从名册得到（S7.2）。
-- **要连的入口**：名册里全部有效的 `ROLE_ENTRY` 成员中 `origin` 非空的那些，再加上 `bootstrap`（名册还没同步下来时靠它）。每个入口一个 `ReverseConnector`，各自维护状态和退避（`server/node/connect.go`）。
+  首次启动时从旧的 `hub.json` 迁移：`root` 和 `bootstrap.public_key` 都取 `HubPublicKey`，`bootstrap.origin` 取 `Origin`，`bootstrap.node_id` 取 `NodeID`。迁移后删除 `hub.json`。节点 ID 以名册为准（S7.2）；`bootstrap.node_id` 是 `join` 时入口分配的 ID，只在名册还没列出本节点时用于握手，因为 `StartNodeConnect` 必须带 `node_id`，而名册要等连上之后入口才同步过来。
+- **要连的入口**：名册里全部有效的 `ROLE_ENTRY` 成员中 `origin` 非空的那些（`bootstrap` 那个入口在名册里 `origin` 为空时用 `bootstrap.origin`）；节点还没有名册时只连 `bootstrap`。没有 `entries.json` 的节点（SSH、本机节点）同样按名册连接，只要名册列出了它。每个入口一个 `ReverseConnector`，各自维护状态和退避（`server/node/connect.go`）。
 - **跳过已经在用 SSH 连着的入口**：某个入口的控制桥正经属主通道连着本节点时（`BridgeHello.entry_key` 等于它的公钥），暂停对它的反向连接器，免得同一个入口出现两条链路。
 - **握手**：`ConnectNodeMessage`（`server/internal/nodeauth/nodeauth.go:91-93`）里的 `node_id` 用名册里的 ID，`hub key` 换成目标入口的公钥。入口在 `HandleNodeConnect`（`enrollment.go:519-563`）里改为检查“节点公钥是名册中的有效节点”，不再查本地 `nodes` 表。
 - **停连规则**（取代 S5 的 `REVOKED` 判定）：
   - 签了名的名册显示**本节点被移除**：停止全部连接器。
   - 签了名的名册显示**某个入口被移除**：停止对它的连接器。
-  - 任何入口返回的 `NotFound`、403 + `X-Molchuan-Revoked`：只对那个入口退避到 5 分钟，同时尝试从其他入口同步名册。不再永久停止。
+  - 任何入口返回的 `NotFound`、403 + `X-Molchuan-Revoked`：只对那个入口退避到 5 分钟，不再永久停止。节点不主动拉名册，其余入口在连接建立和看到 `RosterChanged` 时会和它同步（S8.6）。
 
 ### S9.3 控制桥按入口分槽
 
