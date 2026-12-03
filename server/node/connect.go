@@ -36,6 +36,8 @@ const (
 	// revokedBackoff is how long a connector waits once its entry says it
 	// does not know the node (decentralization-spec S9.2): the node may be
 	// removed there, or the entry may not hold the roster admitting it yet.
+	// It also waits as long when the entry reaches the node over its owner
+	// channel, until that link stops the connector.
 	revokedBackoff = 5 * time.Minute
 )
 
@@ -72,7 +74,10 @@ type ReverseConnector struct {
 	OnState      func(ConnectState, error)
 }
 
-var errRevoked = errors.New("入口不认这个节点（节点已被移除，或入口还没有接纳它的名册），5 分钟后再试")
+var (
+	errRevoked      = errors.New("入口拒绝了反向连接：该入口的名册中没有本节点（可能已被移除，或该入口尚未同步到本节点的加入记录），5 分钟后重试")
+	errOwnerChannel = errors.New("该入口经本机或 SSH 通道直接管理本节点，无需反向连接，5 分钟后再检查")
+)
 
 // Run connects to the entry and serves handler over inner mTLS + h2c until
 // ctx ends, reconnecting with backoff, and with a longer one while the entry
@@ -130,13 +135,15 @@ func (c *ReverseConnector) Run(ctx context.Context, handler http.Handler) {
 			backoff = minBackoff
 		}
 		delay := jitter(backoff)
-		if errors.Is(err, errRevoked) {
-			c.setState(ConnectStateRevoked, err)
-			delay = revokedBackoff
-		} else {
-			c.setState(ConnectStateDisconnected, err)
+		state, level, msg := ConnectStateDisconnected, slog.LevelWarn, "reverse connection ended; reconnecting"
+		switch {
+		case errors.Is(err, errRevoked):
+			state, delay = ConnectStateRevoked, revokedBackoff
+		case errors.Is(err, errOwnerChannel):
+			level, msg, delay = slog.LevelInfo, "entry reaches this node over its owner channel; no reverse connection needed", revokedBackoff
 		}
-		slog.Warn("reverse connection ended; reconnecting", "node", c.NodeID, "hub", c.Origin, "err", err, "retry_in", delay.Round(time.Millisecond))
+		c.setState(state, err)
+		slog.Log(ctx, level, msg, "node", c.NodeID, "hub", c.Origin, "err", err, "retry_in", delay.Round(time.Millisecond))
 		timer := time.NewTimer(delay)
 		select {
 		case <-timer.C:
@@ -173,10 +180,14 @@ func (c *ReverseConnector) connectOnce(
 	})
 	if err != nil {
 		// Only CodeNotFound from StartNodeConnect is an explicit hub-confirmed
-		// revocation. Proxy/WAF 403s (PermissionDenied), 5xx, and network errors
-		// are transient and retried with backoff.
-		if connect.CodeOf(err) == connect.CodeNotFound {
+		// revocation, and CodeFailedPrecondition says the entry reaches the
+		// node over its owner channel. Proxy/WAF 403s (PermissionDenied), 5xx,
+		// and network errors are transient and retried with backoff.
+		switch connect.CodeOf(err) {
+		case connect.CodeNotFound:
 			return time.Time{}, fmt.Errorf("%w (%v)", errRevoked, err)
+		case connect.CodeFailedPrecondition:
+			return time.Time{}, errOwnerChannel
 		}
 		return time.Time{}, err
 	}

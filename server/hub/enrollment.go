@@ -337,6 +337,13 @@ func (s nodeEnrollmentService) AwaitNodeEnrollment(ctx context.Context, req *hub
 	return res, nil
 }
 
+// ownerChannel refuses the reverse connection of a node this entry reaches
+// over its owner's channel, the local socket or ssh (decentralization-spec
+// S9.2): one link to it is enough.
+func ownerChannel() error {
+	return connect.NewError(connect.CodeFailedPrecondition, "本入口经本机或 SSH 通道直接管理该节点，不接受它的反向连接")
+}
+
 func (s nodeEnrollmentService) StartNodeConnect(ctx context.Context, req *hubv1.StartNodeConnectRequest) (*hubv1.StartNodeConnectResponse, error) {
 	if req.NodeId == "" || len(req.NodeId) > maxIDBytes {
 		return nil, connect.NewError(connect.CodeInvalidArgument, "无效的 node_id")
@@ -357,23 +364,26 @@ func (s nodeEnrollmentService) StartNodeConnect(ctx context.Context, req *hubv1.
 	s.m.connectByIP[remoteAddr] = append(s.m.connectByIP[remoteAddr], now)
 	s.m.mu.Unlock()
 
+	if req.NodeId == s.m.h.localNode {
+		return nil, ownerChannel()
+	}
 	n, err := s.m.h.store.Node(req.NodeId)
 	if errors.Is(err, sql.ErrNoRows) {
 		var listed bool
-		if n, listed = s.m.h.listedNode(req.NodeId); !listed && req.NodeId != s.m.h.localNode {
+		if n, listed = s.m.h.listedNode(req.NodeId); !listed {
 			if err := s.m.h.roster.learnNode(req.NodeId, req.Statements); err != nil {
 				return nil, err
 			}
 			n, listed = s.m.h.listedNode(req.NodeId)
 		}
 		if !listed {
-			return nil, connect.NewError(connect.CodeNotFound, "节点不存在或已被吊销")
+			return nil, connect.NewError(connect.CodeNotFound, "本入口的名册中没有该节点")
 		}
 	} else if err != nil {
 		return nil, err
 	}
 	if n.Kind != store.NodeKindReverse {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, "目标节点不是反向接入节点")
+		return nil, ownerChannel()
 	}
 	pub, err := nodeauth.ParseP256PublicKey(n.PublicKey)
 	if err != nil {

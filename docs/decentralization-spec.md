@@ -166,6 +166,7 @@
 | 情况 | 现在 | P0 之后 |
 |---|---|---|
 | `StartNodeConnect`：节点行不存在 | `NotFound` | 不变 |
+| `StartNodeConnect`：入口经本机或 SSH 通道直接管理该节点 | `FailedPrecondition` | 节点记一条 INFO，对这个入口等 5 分钟再试（控制桥连上后会暂停这个连接器） |
 | `/nodes-connect`：节点不存在、类型不对、公钥不匹配 | 403 + `X-Molchuan-Revoked: 1` | 不变 |
 | `/nodes-connect`：节点签名无效（L560） | 403 + `X-Molchuan-Revoked: 1` | **403，不带 `X-Molchuan-Revoked`** |
 | challenge 过期或未知 | 409 | 不变 |
@@ -273,7 +274,7 @@ message Hello {
 5. 节点流结束（节点断开或溢出返回 `Unavailable`）时，goroutine 结束；节点仍在线就立即用第 3 步的游标重开一次，连续失败按连接层的退避处理。
 6. 节点被移除（`NodeRemoved`）时停止对应的 goroutine。
 7. 所有 goroutine 写同一个发送通道，由一个循环串行发送；每个节点内部的顺序由各自的 goroutine 保证，节点之间不需要全序。
-8. 心跳每 15 秒一次，`seq` 为 0，不携带游标。
+8. 心跳每 10 秒一次，`seq` 为 0，不携带游标。客户端 25 秒收不到任何事件就认为连接已死，留出一次心跳迟到的余量。
 
 **测试改动**：`hub/ssh_e2e_test.go:231` 的 `TestSSHNodeErrorInLegacyEncoding` 用 `Since: ev.Seq-1` 续传并期望回放入口的 `NodeChanged`，改为用 `entry` 游标；`hub/nodes/link_test.go:30-31`、`hub/orch_bridge_test.go:53-58` 里的假节点 Watch 要回 `boot`。
 
