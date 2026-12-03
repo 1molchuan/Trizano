@@ -10,14 +10,14 @@ const segmentClass = "shrink-0 cursor-pointer rounded-md px-1 outline-none hover
  * lists them. Without a file, the workspace's name.
  */
 export function FileBreadcrumb(props: { path: string | null; workspaceTitle: string; onPick: (path: string) => void }) {
-  if (props.path === null) return <div className="min-w-0 truncate px-1 text-[15px] text-subtle">{props.workspaceTitle}</div>;
+  if (props.path === null) return <div className="min-w-0 truncate px-1 text-xs text-subtle">{props.workspaceTitle}</div>;
   const parts = props.path.split("/");
   const segments = parts.map((name, i) => ({ name, path: parts.slice(0, i + 1).join("/") }));
   const folded = segments.length > 3 ? segments.slice(1, -1) : [];
   const shown = folded.length > 0 ? [segments[0]!, null, segments.at(-1)!] : segments;
 
   return (
-    <nav aria-label="文件路径" className="flex min-w-0 items-center text-[15px] text-subtle">
+    <nav aria-label="文件路径" className="flex min-w-0 items-center text-xs text-subtle">
       {shown.map((segment, i) => (
         <Fragment key={segment?.path ?? "…"}>
           {i > 0 && <span aria-hidden>/</span>}
