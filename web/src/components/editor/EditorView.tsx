@@ -749,6 +749,7 @@ export default function EditorView(props: EditorTabProps) {
     if (entry.viewState) {
       activeEditor.restoreViewState(entry.viewState as monaco.editor.ICodeEditorViewState);
     }
+    entry.cursorLine = activeEditor.getPosition()?.lineNumber ?? 1;
 
     activeEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
       void actionsRef.current.handleSave();
@@ -782,6 +783,7 @@ export default function EditorView(props: EditorTabProps) {
         if (!e.isFlush && !busyRef.current) onUserEditRef.current?.();
       }),
       activeEditor.onDidChangeCursorSelection((e) => {
+        entry.cursorLine = e.selection.positionLineNumber;
         setHasSelection(!e.selection.isEmpty());
         if (mode === "review" && hunksRef.current.length > 0) {
           const idx = findHunkIndexAtLine(hunksRef.current, e.selection.positionLineNumber);
