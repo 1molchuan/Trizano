@@ -31,6 +31,7 @@ const usage = `usage:
   molchuan revoke DEVICE                     sign DEVICE out everywhere and remove it
   molchuan backup [--data DIR] --out FILE    create an encrypted backup of the hub state
   molchuan restore [--data DIR] --in FILE    restore the hub state from an encrypted backup
+  molchuan entry join URL [--origin ORIGIN]  join the roster of the entry at URL as another entry
 
 Every command takes --data to name the hub's state directory.
 `
@@ -49,6 +50,10 @@ func main() {
 			}
 		case "restore":
 			if err := runRestore(defaultData, os.Args[2:]); err != nil {
+				fail(err)
+			}
+		case "entry":
+			if err := runEntry(defaultData, os.Args[2:]); err != nil {
 				fail(err)
 			}
 		default:

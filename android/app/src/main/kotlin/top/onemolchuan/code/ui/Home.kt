@@ -87,6 +87,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.connectrpc.getOrThrow
 import kotlinx.coroutines.launch
+import molchuan.hub.v1.EnrollmentRole
 import molchuan.hub.v1.NodeEnrollment
 import molchuan.hub.v1.NodeKind
 import molchuan.hub.v1.NodeState
@@ -1222,6 +1223,7 @@ private fun NodeEnrollmentCard(standing: Standing.SignedIn, e: NodeEnrollment) {
             if (approve) this.code = code
         }).getOrThrow()
     }
+    val entry = e.role == EnrollmentRole.ENROLLMENT_ROLE_ENTRY
     val meta = if (e.hasMetadata()) e.metadata else null
     val hostLine = buildList {
         val identity = listOfNotNull(
@@ -1240,7 +1242,7 @@ private fun NodeEnrollmentCard(standing: Standing.SignedIn, e: NodeEnrollment) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "节点",
+                    if (entry) "入口" else "节点",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onPrimary,
@@ -1249,7 +1251,7 @@ private fun NodeEnrollmentCard(standing: Standing.SignedIn, e: NodeEnrollment) {
                         .background(MaterialTheme.colorScheme.primary)
                         .padding(horizontal = 8.dp, vertical = 2.dp),
                 )
-                Text("「${e.title}」请求注册为节点", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                Text("「${e.title}」请求注册为${if (entry) "入口" else "节点"}", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
             }
             if (hostLine.isNotBlank()) {
                 Text(hostLine, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
@@ -1272,7 +1274,7 @@ private fun NodeEnrollmentCard(standing: Standing.SignedIn, e: NodeEnrollment) {
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth(),
             )
-            Muted("批准后，该节点可经跨节点委派编排其他节点。")
+            Muted(if (entry) "批准一个入口，就等于信任它签名册：它能批准和移除设备、节点与入口。" else "批准后，该节点可经跨节点委派编排其他节点。")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 OutlinedButton(onClick = { decide(false) }, shape = CircleShape) { Text("拒绝") }
                 Spacer(Modifier.width(8.dp))

@@ -2,6 +2,7 @@ import { KeyRoundIcon, LaptopIcon, ServerIcon, SmartphoneIcon } from "lucide-rea
 import { useState } from "react";
 
 import { DeviceKind, type Pairing } from "@molchuan/proto/hub/v1/auth";
+import { EnrollmentRole } from "@molchuan/proto/hub/v1/enrollment";
 import type { NodeEnrollment } from "@molchuan/proto/hub/v1/node";
 
 import { Badge } from "~/components/ui/badge";
@@ -78,6 +79,7 @@ function NodeEnrollmentCard({ enrollment: e }: { enrollment: NodeEnrollment }) {
     run(approve ? "无法批准节点" : "无法拒绝节点", (signal) =>
       hub.nodes.decideNodeEnrollment({ enrollment: e.enrollment, approve, code: approve ? code : "" }, { signal }),
     );
+  const entry = e.role === EnrollmentRole.ENTRY;
   const meta = e.metadata;
   const hostLine = [
     meta?.user && meta?.hostname ? `${meta.user}@${meta.hostname}` : meta?.hostname || meta?.user,
@@ -96,7 +98,7 @@ function NodeEnrollmentCard({ enrollment: e }: { enrollment: NodeEnrollment }) {
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <Badge variant="secondary" className="shrink-0">
-              节点
+              {entry ? "入口" : "节点"}
             </Badge>
             <p className="truncate font-medium text-sm">「{e.title}」请求接入</p>
           </div>
@@ -121,7 +123,11 @@ function NodeEnrollmentCard({ enrollment: e }: { enrollment: NodeEnrollment }) {
               disabled={busy || !e.proven}
             />
           </div>
-          <p className="mt-1.5 text-[11px] text-muted-foreground/80">批准后，该节点可经跨节点委派编排其他节点。</p>
+          <p className="mt-1.5 text-[11px] text-muted-foreground/80">
+            {entry
+              ? "批准一个入口，就等于信任它签名册：它能批准和移除设备、节点与入口。"
+              : "批准后，该节点可经跨节点委派编排其他节点。"}
+          </p>
         </div>
       </div>
       <div className="mt-2 flex justify-end gap-2">

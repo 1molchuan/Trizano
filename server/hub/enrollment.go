@@ -80,6 +80,9 @@ type pendingEnrollment struct {
 	fingerprint string
 	challenge   []byte
 	metadata    *hubv1.NodeIdentityMetadata
+	role        hubv1.EnrollmentRole
+	// origin is an entry's.
+	origin string
 
 	proven     bool
 	wrongCodes int
@@ -102,6 +105,7 @@ func (e *pendingEnrollment) proto(includeCode bool) *hubv1.NodeEnrollment {
 		ExpireTime:     timestamppb.New(e.expires),
 		Metadata:       e.metadata,
 		KeyFingerprint: e.fingerprint,
+		Role:           e.role,
 	}
 }
 
@@ -156,6 +160,16 @@ func (s nodeEnrollmentService) StartNodeEnrollment(ctx context.Context, req *hub
 	if err != nil {
 		return nil, err
 	}
+	role := cmp.Or(req.Role, hubv1.EnrollmentRole_ENROLLMENT_ROLE_NODE)
+	origin := ""
+	switch {
+	case role == hubv1.EnrollmentRole_ENROLLMENT_ROLE_ENTRY && req.Origin != "":
+		if origin, err = nodeauth.NormalizeOrigin(req.Origin, false); err != nil {
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "入口地址无效: %v", err)
+		}
+	case role != hubv1.EnrollmentRole_ENROLLMENT_ROLE_NODE && role != hubv1.EnrollmentRole_ENROLLMENT_ROLE_ENTRY:
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "未知的注册角色 %v", req.Role)
+	}
 	if meta.InstanceHash != "" && meta.InstanceHash == s.m.h.localInstanceHash {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, "不能将 hub 本机节点再次注册到同一个 hub（本机已通过 local 节点接入）")
 	}
@@ -192,6 +206,8 @@ func (s nodeEnrollmentService) StartNodeEnrollment(ctx context.Context, req *hub
 		fingerprint: nodeauth.KeyFingerprint(req.PublicKey),
 		challenge:   nodeauth.RandomBytes(32),
 		metadata:    meta,
+		role:        role,
+		origin:      origin,
 		state:       hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_PENDING,
 		decided:     make(chan struct{}),
 	}
@@ -263,7 +279,7 @@ func (s nodeEnrollmentService) FinishNodeEnrollment(ctx context.Context, req *hu
 	}
 	s.m.globalProven = append(s.m.globalProven, now)
 	e.proven = true
-	slog.Info("a node waits for approval", "title", e.title, "host", e.metadata.Hostname,
+	slog.Info("a node waits for approval", "role", e.role, "title", e.title, "host", e.metadata.Hostname,
 		"os", e.metadata.Os, "arch", e.metadata.Arch, "from", e.remoteAddr,
 		"code", e.code, "approve", "molchuan approve "+e.code)
 	s.m.publishEnrollmentsLocked()
@@ -305,6 +321,9 @@ func (s nodeEnrollmentService) AwaitNodeEnrollment(ctx context.Context, req *hub
 		return &hubv1.AwaitNodeEnrollmentResponse{State: hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_EXPIRED}, nil
 	}
 	res := &hubv1.AwaitNodeEnrollmentResponse{State: e.state, NodeId: e.nodeID}
+	if e.state == hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_APPROVED && e.role == hubv1.EnrollmentRole_ENROLLMENT_ROLE_ENTRY {
+		res.Root, res.Statements = s.m.h.roster.root, s.m.h.roster.statements()
+	}
 	switch e.state {
 	case hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_APPROVED,
 		hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_DENIED:
@@ -462,6 +481,13 @@ func (m *enrollmentManager) Decide(ref, code string, approve bool) (*hubv1.Node,
 		return nil, connect.NewError(connect.CodePermissionDenied, "验证码不正确，请核对节点终端输出")
 	}
 
+	if e.role == hubv1.EnrollmentRole_ENROLLMENT_ROLE_ENTRY {
+		if err := m.approveEntry(e, now); err != nil {
+			return nil, err
+		}
+		m.approvedLocked(e, now)
+		return nil, nil
+	}
 	var protoNode *hubv1.Node
 	existing, err := m.h.store.NodeByPublicKey(e.spki)
 	if err == nil && existing.Kind == store.NodeKindReverse {
@@ -505,12 +531,38 @@ func (m *enrollmentManager) Decide(ref, code string, approve bool) (*hubv1.Node,
 		protoNode = m.h.addReverseNode(n)
 		e.nodeID = n.ID
 	}
+	m.approvedLocked(e, now)
+	return protoNode, nil
+}
 
+// approveEntry signs the statement admitting another entry
+// (decentralization-spec S9.1), under its hostname's first label, with a
+// suffix while another entry holds that id. Nothing goes into the nodes
+// table: the entry reaches no one through this one.
+func (m *enrollmentManager) approveEntry(e *pendingEnrollment, now time.Time) error {
+	cur := m.h.roster.Current()
+	base := cmp.Or(slug(shortHostname(cmp.Or(e.metadata.Hostname, e.title))), "entry")
+	id := base
+	for i := 2; cur.FindID(rosterv1.Role_ROLE_ENTRY, id) != nil; i++ {
+		id = fmt.Sprintf("%s-%d", base, i)
+	}
+	return m.h.roster.Admit(&rosterv1.Member{
+		Role:       rosterv1.Role_ROLE_ENTRY,
+		Id:         id,
+		Title:      e.title,
+		PublicKey:  e.spki,
+		Origin:     e.origin,
+		CreateTime: timestamppb.New(now),
+	})
+}
+
+// approvedLocked tells the enrollment's AwaitNodeEnrollment it was approved
+// and keeps it long enough to be fetched.
+func (m *enrollmentManager) approvedLocked(e *pendingEnrollment, now time.Time) {
 	e.state = hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_APPROVED
 	e.expires = now.Add(enrollmentTTL)
 	close(e.decided)
 	m.publishEnrollmentsLocked()
-	return protoNode, nil
 }
 
 // ClearNodeChallenges deletes any unused connect challenges for nodeID.
