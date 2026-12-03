@@ -712,17 +712,32 @@ func TestSuspicious_InterruptedSpeakerUsageAccumulated(t *testing.T) {
 	}
 }
 
-// Suspicious: PhaseSpec.Parallel=false dispatches multi-speaker phases sequentially.
+// Suspicious: parallel=False dispatches multi-speaker ask sequentially.
 func TestSuspicious_SequentialPhaseDispatchesOneByOne(t *testing.T) {
 	fb := newFakeBackend()
+	seqMode := &nodev1.DiscussionMode{
+		Id:    "seq-test",
+		Title: "顺序测试",
+		Roles: []*nodev1.DiscussionRole{{Id: "member", Label: "成员", MinCount: 2}},
+		Defaults: &nodev1.DiscussionBudget{
+			MaxRounds: 1,
+		},
+		Script: "seq.star",
+		ScriptSource: `
+def run(room):
+    room.stage("顺序发言")
+    room.ask(room.participants, "依次发言", see = "new", parallel = False)
+`,
+	}
 	cfg := &nodev1.DiscussionConfig{
-		Preset: "committee",
+		Preset: "seq-test",
 		Participants: []*nodev1.DiscussionParticipant{
 			{Id: "p1", Name: "Alice", Agent: "claude", Role: "member"},
 			{Id: "p2", Name: "Bob", Agent: "codex", Role: "member"},
 		},
 		ChairParticipantId: "p1",
 		MaxRounds:          1,
+		ModeSnapshot:       seqMode,
 	}
 	conn, err := newTestConn(t, Options{RoomSession: "sessions/seq", Workspace: "workspaces/1", Config: cfg, Backend: fb})
 	if err != nil {
@@ -730,11 +745,6 @@ func TestSuspicious_SequentialPhaseDispatchesOneByOne(t *testing.T) {
 	}
 	defer conn.Close()
 	fb.conn = conn
-
-	// Override preset phase 0 to Parallel=false + VisibilityOthersDelta to verify sequential dispatch.
-	conn.preset.Phases = []PhaseSpec{
-		{Name: "顺序发言", Kind: PhaseBlind, Parallel: false, Visibility: VisibilityOthersDelta, MaxRounds: 1},
-	}
 
 	var mu sync.Mutex
 	var order []string

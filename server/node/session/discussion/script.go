@@ -108,6 +108,20 @@ type scriptDone struct {
 	err       error
 }
 
+// scriptHasFinale reports whether src defines a top-level `def finale`.
+func scriptHasFinale(filename, src string) bool {
+	file, err := StarlarkOptions.Parse(filename, src, 0)
+	if err != nil {
+		return false
+	}
+	for _, stmt := range file.Stmts {
+		if def, ok := stmt.(*syntax.DefStmt); ok && def.Name.Name == "finale" {
+			return true
+		}
+	}
+	return false
+}
+
 // runScriptPhase executes either `run(room)` or `finale(room)` on its own
 // goroutine and reports completion on doneCh.
 func runScriptPhase(
@@ -326,7 +340,7 @@ func (r *roomVal) builtinAskUser(_ *starlark.Thread, _ *starlark.Builtin, args s
 	}
 	var options []string
 	if optsVal != starlark.None {
-		seq, ok := optsVal.(starlark.Sequence)
+		seq, ok := asListOrTuple(optsVal)
 		if !ok {
 			return nil, fmt.Errorf("room.ask_user: options must be a list of strings, got %s", optsVal.Type())
 		}
@@ -434,11 +448,22 @@ func (r *roomVal) builtinAsk(th *starlark.Thread, _ *starlark.Builtin, args star
 	return entryList(resp.entries), nil
 }
 
+func asListOrTuple(v starlark.Value) (starlark.Sequence, bool) {
+	switch s := v.(type) {
+	case *starlark.List:
+		return s, true
+	case starlark.Tuple:
+		return s, true
+	default:
+		return nil, false
+	}
+}
+
 func unpackParticipants(v starlark.Value) ([]*participantVal, error) {
 	if pv, ok := v.(*participantVal); ok {
 		return []*participantVal{pv}, nil
 	}
-	seq, ok := v.(starlark.Sequence)
+	seq, ok := asListOrTuple(v)
 	if !ok {
 		return nil, fmt.Errorf("room.ask: who must be Participant or list[Participant], got %s", v.Type())
 	}
@@ -461,7 +486,7 @@ func unpackParticipants(v starlark.Value) ([]*participantVal, error) {
 }
 
 func unpackEntryIDs(v starlark.Value) ([]string, error) {
-	seq, ok := v.(starlark.Sequence)
+	seq, ok := asListOrTuple(v)
 	if !ok {
 		return nil, fmt.Errorf("expected list[Entry], got %s", v.Type())
 	}
@@ -507,9 +532,10 @@ func unpackOutputs(v starlark.Value) ([]OutputSpec, error) {
 			default:
 				return nil, fmt.Errorf("room.ask: outputs[%q] unknown type %q (expected text, number, bool, or list of enum strings)", key, string(val))
 			}
-		case starlark.Sequence:
+		case *starlark.List, starlark.Tuple:
+			seq := val.(starlark.Sequence)
 			var choices []string
-			iter := val.Iterate()
+			iter := seq.Iterate()
 			var elem starlark.Value
 			for iter.Next(&elem) {
 				s, ok := elem.(starlark.String)

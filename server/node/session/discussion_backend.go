@@ -48,7 +48,13 @@ func (b *localDiscussionBackend) CreateParticipant(ctx context.Context, spec dis
 	}
 	defModel, _ := b.mgr.DelegationDefault(agent.Id)
 	model := ResolveDelegationModel(agent, spec.Model, defModel)
-	mode, plan := ResolveDiscussionMode(agent, spec.Mode, spec.CanEdit)
+	var mode string
+	var plan bool
+	if spec.CanEdit {
+		mode = cmp.Or(spec.Mode, agent.DefaultMode)
+	} else {
+		mode, plan = ResolveDiscussionMode(agent, spec.Mode, false)
+	}
 
 	title := spec.ParticipantName
 	if spec.RoleLabel != "" {

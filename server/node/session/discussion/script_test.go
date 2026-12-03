@@ -1,0 +1,396 @@
+package discussion
+
+import (
+	"fmt"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+	"github.com/1molchuan/1molchuan-code/server/node/driver"
+)
+
+func customScriptMode(id, script string, roles []*nodev1.DiscussionRole, maxRounds int32) *nodev1.DiscussionMode {
+	return &nodev1.DiscussionMode{
+		Id:    id,
+		Title: id,
+		Roles: roles,
+		Defaults: &nodev1.DiscussionBudget{
+			MaxRounds:      maxRounds,
+			MaxWallSeconds: 600,
+		},
+		Script:       id + ".star",
+		ScriptSource: script,
+	}
+}
+
+// 1. see 函数形式：暗信息事后通过 "new" 补发
+func TestScriptSeeFnAndHiddenReveal(t *testing.T) {
+	mode := customScriptMode("red-blue", `
+def run(room):
+    red, blue = room.by_role("red"), room.by_role("blue")
+    room.stage("红队暗探")
+    room.ask(red, "秘密探测", see = "none")
+    room.stage("蓝队盲审")
+    room.ask(blue, "独立盲审", see = lambda p: [e for e in room.entries if e.participant.role == "blue"])
+    room.stage("攻防对质")
+    room.ask(blue, "看到红队暗探后回应", see = "new")
+`, []*nodev1.DiscussionRole{
+		{Id: "red", Label: "红队", MinCount: 1},
+		{Id: "blue", Label: "蓝队", MinCount: 1},
+	}, 5)
+
+	fb := newFakeBackend()
+	var mu sync.Mutex
+	var bluePrompts []string
+	fb.onSend = func(p *fakeParticipant, text string, _ int64) {
+		if p.spec.ParticipantID == "p2" {
+			mu.Lock()
+			bluePrompts = append(bluePrompts, text)
+			mu.Unlock()
+		}
+		if p.spec.ParticipantID == "p1" {
+			fb.complete(p, "SECRET-RED-VULN", 20, 0.01)
+			return
+		}
+		fb.complete(p, "BLUE-REPLY", 20, 0.01)
+	}
+
+	cfg := &nodev1.DiscussionConfig{
+		Preset: "red-blue",
+		Participants: []*nodev1.DiscussionParticipant{
+			{Id: "p1", Name: "Red", Agent: "claude", Role: "red"},
+			{Id: "p2", Name: "Blue", Agent: "codex", Role: "blue"},
+		},
+		ChairParticipantId: "p1",
+		MaxRounds:          5,
+		ModeSnapshot:       mode,
+	}
+	conn, err := NewConn(Options{RoomSession: "sessions/rb", Workspace: "workspaces/1", Config: cfg, Backend: fb})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	fb.conn = conn
+
+	if err := conn.Send(driver.Input{Text: "审计认证模块"}); err != nil {
+		t.Fatal(err)
+	}
+	_, end := collectUntilTurnEnd(t, conn)
+	if end.Err != nil {
+		t.Fatalf("unexpected error: %v", end.Err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(bluePrompts) != 2 {
+		t.Fatalf("expected 2 prompts to blue, got %d", len(bluePrompts))
+	}
+	if strings.Contains(bluePrompts[0], "SECRET-RED-VULN") {
+		t.Fatalf("blue blind stage leaked red entry:\n%s", bluePrompts[0])
+	}
+	if !strings.Contains(bluePrompts[1], "SECRET-RED-VULN") {
+		t.Fatalf("blue reveal stage missed red entry via see='new':\n%s", bluePrompts[1])
+	}
+}
+
+// 2. 预算耗尽进 finale
+func TestScriptBudgetExhaustedRunsFinale(t *testing.T) {
+	mode := customScriptMode("loop-budget", `
+def run(room):
+    room.stage("循环")
+    while True:
+        room.ask(room.participants, "继续讨论")
+
+def finale(room):
+    room.stage("最终汇总")
+    room.ask(room.chair, "输出汇总", see = "all")
+`, []*nodev1.DiscussionRole{
+		{Id: "member", Label: "成员", MinCount: 2},
+	}, 2)
+
+	fb := newFakeBackend()
+	fb.onSend = func(p *fakeParticipant, text string, seq int64) {
+		if strings.Contains(text, `phase="最终汇总"`) {
+			fb.complete(p, "预算触发的总结", 20, 0.01)
+			return
+		}
+		fb.complete(p, fmt.Sprintf("reply-%s-%d", p.spec.ParticipantID, seq), 20, 0.01)
+	}
+
+	cfg := &nodev1.DiscussionConfig{
+		Preset: "loop-budget",
+		Participants: []*nodev1.DiscussionParticipant{
+			{Id: "p1", Name: "A", Agent: "claude", Role: "member"},
+			{Id: "p2", Name: "B", Agent: "codex", Role: "member"},
+		},
+		ChairParticipantId: "p1",
+		MaxRounds:          2,
+		ModeSnapshot:       mode,
+	}
+	conn, err := NewConn(Options{RoomSession: "sessions/budget", Workspace: "workspaces/1", Config: cfg, Backend: fb})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	fb.conn = conn
+
+	_ = conn.Send(driver.Input{Text: "预算测试"})
+	events, end := collectUntilTurnEnd(t, conn)
+	if end.Err != nil {
+		t.Fatalf("unexpected error: %v", end.Err)
+	}
+	var entries []*nodev1.DiscussionEntry
+	for _, ev := range events {
+		if u, ok := ev.(driver.Upsert); ok && u.Item.GetDiscussion() != nil {
+			entries = append(entries, u.Item.GetDiscussion())
+		}
+	}
+	// 2 rounds * 2 participants + 1 finale = 5 entries.
+	if len(entries) != 5 {
+		t.Fatalf("got %d entries, want 5", len(entries))
+	}
+	last := entries[len(entries)-1]
+	if last.Kind != nodev1.DiscussionEntryKind_DISCUSSION_ENTRY_KIND_SYNTHESIS || last.StageName != "最终汇总" {
+		t.Fatalf("unexpected finale entry: %+v", last)
+	}
+}
+
+// 3. /summarize 进 finale
+func TestScriptSummarizeRunsFinale(t *testing.T) {
+	mode := customScriptMode("sum-mode", `
+def run(room):
+    room.stage("首轮")
+    room.ask(room.participants, "发言", see = "none")
+    room.stage("第二轮")
+    room.ask(room.participants, "等待总结")
+
+def finale(room):
+    room.stage("提前收尾")
+    room.ask(room.chair, "收尾", see = "all")
+`, []*nodev1.DiscussionRole{
+		{Id: "member", Label: "成员", MinCount: 2},
+	}, 4)
+
+	fb := newFakeBackend()
+	inSecond := make(chan struct{}, 2)
+	fb.onSend = func(p *fakeParticipant, text string, _ int64) {
+		switch {
+		case strings.Contains(text, `phase="首轮"`):
+			fb.complete(p, "首轮内容-"+p.spec.ParticipantID, 10, 0.01)
+		case strings.Contains(text, `phase="第二轮"`):
+			inSecond <- struct{}{}
+		case strings.Contains(text, `phase="提前收尾"`):
+			fb.complete(p, "提前收尾完成", 10, 0.01)
+		}
+	}
+
+	cfg := &nodev1.DiscussionConfig{
+		Preset: "sum-mode",
+		Participants: []*nodev1.DiscussionParticipant{
+			{Id: "p1", Name: "A", Agent: "claude", Role: "member"},
+			{Id: "p2", Name: "B", Agent: "codex", Role: "member"},
+		},
+		ChairParticipantId: "p1",
+		MaxRounds:          4,
+		ModeSnapshot:       mode,
+	}
+	conn, err := NewConn(Options{RoomSession: "sessions/sum", Workspace: "workspaces/1", Config: cfg, Backend: fb})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	fb.conn = conn
+
+	_ = conn.Send(driver.Input{Text: "测试提前总结"})
+	<-inSecond
+	<-inSecond
+	if err := conn.Steer(driver.Input{Text: "/summarize"}); err != nil {
+		t.Fatalf("Steer(/summarize): %v", err)
+	}
+	events, end := collectUntilTurnEnd(t, conn)
+	if end.Err != nil {
+		t.Fatalf("unexpected error: %v", end.Err)
+	}
+	var gotFinale string
+	for _, ev := range events {
+		if u, ok := ev.(driver.Upsert); ok {
+			if e := u.Item.GetDiscussion(); e != nil && e.Kind == nodev1.DiscussionEntryKind_DISCUSSION_ENTRY_KIND_SYNTHESIS {
+				gotFinale = e.Text
+			}
+		}
+	}
+	if gotFinale != "提前收尾完成" {
+		t.Fatalf("got finale %q, want 提前收尾完成", gotFinale)
+	}
+}
+
+// 4. 脚本报错带回溯
+func TestScriptRuntimeErrorWithBacktrace(t *testing.T) {
+	mode := customScriptMode("boom-mode", `
+def helper():
+    return 1 // 0
+
+def run(room):
+    helper()
+`, []*nodev1.DiscussionRole{
+		{Id: "member", Label: "成员", MinCount: 2},
+	}, 2)
+
+	fb := newFakeBackend()
+	cfg := &nodev1.DiscussionConfig{
+		Preset: "boom-mode",
+		Participants: []*nodev1.DiscussionParticipant{
+			{Id: "p1", Name: "A", Agent: "claude", Role: "member"},
+			{Id: "p2", Name: "B", Agent: "codex", Role: "member"},
+		},
+		ChairParticipantId: "p1",
+		MaxRounds:          2,
+		ModeSnapshot:       mode,
+	}
+	conn, err := NewConn(Options{RoomSession: "sessions/boom", Workspace: "workspaces/1", Config: cfg, Backend: fb})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	fb.conn = conn
+
+	_ = conn.Send(driver.Input{Text: "触发脚本异常"})
+	_, end := collectUntilTurnEnd(t, conn)
+	if end.Err == nil {
+		t.Fatal("expected script error, got nil")
+	}
+	msg := end.Err.Error()
+	if !strings.Contains(msg, "boom-mode.star:") || !strings.Contains(msg, "helper") {
+		t.Fatalf("expected backtrace with file:line and helper frame, got:\n%s", msg)
+	}
+}
+
+// 5. 取消能唤醒阻塞中的 ask
+func TestScriptCancelWakesBlockedAsk(t *testing.T) {
+	mode := customScriptMode("hang-ask", `
+def run(room):
+    room.stage("阻塞阶段")
+    room.ask(room.participants, "永远不返回")
+`, []*nodev1.DiscussionRole{
+		{Id: "member", Label: "成员", MinCount: 2},
+	}, 2)
+
+	fb := newFakeBackend()
+	started := make(chan struct{}, 2)
+	fb.onSend = func(_ *fakeParticipant, _ string, _ int64) {
+		started <- struct{}{}
+	}
+	cfg := &nodev1.DiscussionConfig{
+		Preset: "hang-ask",
+		Participants: []*nodev1.DiscussionParticipant{
+			{Id: "p1", Name: "A", Agent: "claude", Role: "member"},
+			{Id: "p2", Name: "B", Agent: "codex", Role: "member"},
+		},
+		ChairParticipantId: "p1",
+		MaxRounds:          2,
+		ModeSnapshot:       mode,
+	}
+	conn, err := NewConn(Options{RoomSession: "sessions/cancel-ask", Workspace: "workspaces/1", Config: cfg, Backend: fb})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fb.conn = conn
+
+	_ = conn.Send(driver.Input{Text: "测试取消"})
+	<-started
+	<-started
+
+	if err := conn.Interrupt(); err != nil {
+		t.Fatalf("Interrupt: %v", err)
+	}
+	_, end := collectUntilTurnEnd(t, conn)
+	if end.Err != nil {
+		t.Fatalf("expected clean interrupt, got %v", end.Err)
+	}
+
+	closed := make(chan struct{})
+	go func() {
+		_ = conn.Close()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Close() hung waiting for script goroutine")
+	}
+}
+
+// 6. ask_user 选项回传给脚本
+func TestScriptAskUserPassesChoiceToScript(t *testing.T) {
+	mode := customScriptMode("ask-user-mode", `
+def run(room):
+    ans = room.ask_user("选择方向", options = ["方案A", "方案B"])
+    room.stage("执行")
+    room.ask(room.chair, "用户选择了：" + ans.choice, see = "none")
+`, []*nodev1.DiscussionRole{
+		{Id: "member", Label: "成员", MinCount: 2},
+	}, 2)
+
+	fb := newFakeBackend()
+	var mu sync.Mutex
+	var chairPrompt string
+	fb.onSend = func(p *fakeParticipant, text string, _ int64) {
+		mu.Lock()
+		chairPrompt = text
+		mu.Unlock()
+		fb.complete(p, "按方案B执行完成", 10, 0.01)
+	}
+
+	cfg := &nodev1.DiscussionConfig{
+		Preset: "ask-user-mode",
+		Participants: []*nodev1.DiscussionParticipant{
+			{Id: "p1", Name: "A", Agent: "claude", Role: "member"},
+			{Id: "p2", Name: "B", Agent: "codex", Role: "member"},
+		},
+		ChairParticipantId: "p1",
+		MaxRounds:          2,
+		ModeSnapshot:       mode,
+	}
+	conn, err := NewConn(Options{RoomSession: "sessions/askuser", Workspace: "workspaces/1", Config: cfg, Backend: fb})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	fb.conn = conn
+
+	_ = conn.Send(driver.Input{Text: "问用户测试"})
+
+	var promptItem *nodev1.Item
+	deadline := time.After(3 * time.Second)
+	for promptItem == nil {
+		select {
+		case ev := <-conn.Events():
+			if u, ok := ev.(driver.Upsert); ok && u.Item.GetPrompt() != nil && u.Item.GetPrompt().State == nodev1.PromptState_PROMPT_STATE_PENDING {
+				promptItem = u.Item
+			}
+		case <-deadline:
+			t.Fatal("timed out waiting for ask_user prompt")
+		}
+	}
+	p := promptItem.GetPrompt()
+	if p.Kind != nodev1.PromptKind_PROMPT_KIND_QUESTION || len(p.Questions) != 1 || len(p.Questions[0].Choices) != 2 {
+		t.Fatalf("unexpected ask_user prompt shape: %+v", p)
+	}
+	p.Questions[0].Answer = []string{"方案B"}
+	if err := conn.Answer(promptItem, "allow", ""); err != nil {
+		t.Fatalf("conn.Answer: %v", err)
+	}
+
+	_, end := collectUntilTurnEnd(t, conn)
+	if end.Err != nil {
+		t.Fatalf("unexpected error: %v", end.Err)
+	}
+	mu.Lock()
+	got := chairPrompt
+	mu.Unlock()
+	if !strings.Contains(got, "用户选择了：方案B") {
+		t.Fatalf("chair prompt did not receive ask_user choice:\n%s", got)
+	}
+}
