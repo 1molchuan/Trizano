@@ -1286,7 +1286,7 @@ private fun NodeEnrollmentCard(standing: Standing.SignedIn, e: NodeEnrollment) {
                 onValueChange = { raw -> code = raw.filter(Char::isDigit).take(6) },
                 enabled = e.proven,
                 singleLine = true,
-                label = { Text(if (entry) "输入新入口终端显示的 6 位验证码" else "输入节点终端 6 位验证码") },
+                label = { Text(if (entry) "输入新入口的 6 位验证码" else "输入节点终端 6 位验证码") },
                 textStyle = MaterialTheme.typography.titleMedium.copy(
                     fontFamily = FontFamily.Monospace,
                     letterSpacing = 4.sp,

@@ -923,7 +923,7 @@ P0 到 P2 改的主要是看不见的部分，这一节让用户看得懂多入�
 |---|---|
 | 节点“待更新”（Web `NodeUpdate.tsx`、安卓 `ui/NodeUpdate.kt`） | 删掉反向节点“需要手动更新”的分支（入口只在自己会推送时才设 `pending_build`），统一为：`节点有新版本（{pendingBuild}），当前对话结束后自动更新` |
 | 「关于」页（`AboutSettings.tsx`） | 徽标只写 `待更新`，整句说明放到描述里 |
-| 入口审批卡片（Web `PairingRequests.tsx`、安卓 `Home.kt` 的注册卡片），`role == ENTRY` 时 | 标题 `「{title}」请求作为入口加入`；输入框 `输入新入口终端显示的 6 位验证码`；说明 `批准后，这台入口也能签名册（批准或移除设备、节点和入口），请确认是你自己的机器。`；等待按钮 `等待对方验证…`；失败提示 `无法批准入口` / `无法拒绝入口` |
+| 入口审批卡片（Web `PairingRequests.tsx`、安卓 `Home.kt` 的注册卡片），`role == ENTRY` 时 | 标题 `「{title}」请求作为入口加入`；输入框 `输入新入口的 6 位验证码`；说明 `批准后，这台入口也能签名册（批准或移除设备、节点和入口），请确认是你自己的机器。`；等待按钮 `等待对方验证…`；失败提示 `无法批准入口` / `无法拒绝入口` |
 | 添加节点向导（Web `AddNodeForm.tsx`） | 地址标签 `任一入口的对外地址（目标机器可访问的 HTTPS 地址）`；步骤 3 `注册完成后，在目标机器运行 molchuan-node serve 保持在线，它会自动连上所有入口。`（去掉 `--connect`）；安全提示删掉“Hub 所在本机已通过本机节点接入，无需再 join”这半句 |
 | 添加节点提示（安卓 `Home.kt` 的 `AddNodeGuideCard`） | `批准后运行 molchuan-node serve 保持在线。局域网明文 HTTP 需加 --allow-insecure-http。` |
 | 设备说明（Web `DeviceSettings.tsx`） | `这些设备对当前 Hub 的所有入口有效。新设备发起配对后，在已登录的设备上点「批准」，或在入口所在的机器上运行 molchuan approve 配对码。` |
