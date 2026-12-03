@@ -46,7 +46,7 @@ import {
 } from "~/components/ui/menu";
 import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
 import { isMacDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
-import { isDiscussionSession, presetMeta } from "~/lib/discussion";
+import { isDiscussionSession } from "~/lib/discussion";
 import { BINDINGS, keysLabel } from "~/lib/keybindings";
 import { cn, isComposing } from "~/lib/utils";
 import { useLayout, usePaneViewOf } from "~/state/panes";
@@ -150,7 +150,7 @@ export function ChatHeader(props: {
           {isDiscussionSession(session) && session.discussion && (
             <span className={cn(crumbChip, "hidden border-clay/30 bg-clay/10 text-clay @2xl/header:inline-flex")}>
               <span>
-                {presetMeta(session.discussion.preset).title} · {session.discussion.participants.length} 人
+                {session.discussion.modeSnapshot!.title} · {session.discussion.participants.length} 人
               </span>
             </span>
           )}

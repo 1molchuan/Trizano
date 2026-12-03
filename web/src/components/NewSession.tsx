@@ -4,7 +4,7 @@ import { ArrowUpRightIcon, ChevronDownIcon, DownloadIcon, FolderIcon, MessageSqu
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { NodeState } from "@molchuan/proto/hub/v1/node";
-import { SessionState, type Session } from "@molchuan/proto/node/v1/session";
+import { SessionState, type DiscussionMode, type DiscussionModeInfo, type Session } from "@molchuan/proto/node/v1/session";
 
 import { AgentIcon } from "~/components/AgentIcon";
 import { DiscussionSetup } from "~/components/DiscussionSetup";
@@ -21,9 +21,11 @@ import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
 import { useSidebarSwipe } from "~/hooks/useSwipeDrawers";
 import { isMacDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
 import {
+  AUTHOR_MODE_PROMPT,
   DISCUSSION_AGENT_ID,
-  defaultDiscussionForPreset,
-  presetMeta,
+  defaultDiscussionForMode,
+  modeHasEditableRole,
+  validateDiscussionParticipants,
   type DraftDiscussion,
 } from "~/lib/discussion";
 import { BINDINGS, keysLabel } from "~/lib/keybindings";
@@ -86,23 +88,71 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
   const [sessionKind, setSessionKind] = useState<"single" | "discussion">("single");
-  const [discussionDraft, setDiscussionDraft] = useState<DraftDiscussion>(() =>
-    defaultDiscussionForPreset("committee", agents),
-  );
+  const [discussionModes, setDiscussionModes] = useState<DiscussionModeInfo[]>([]);
+  const [modesLoading, setModesLoading] = useState(false);
+  const [selectedModeId, setSelectedModeId] = useState("");
+  const [discussionDraft, setDiscussionDraft] = useState<DraftDiscussion | null>(null);
   const enabledAgentKey = agents
     .filter((a) => a.unavailableReason === "")
     .map((a) => a.id)
     .join(",");
+
+  const validModes = useMemo(
+    () => discussionModes.filter((info): info is DiscussionModeInfo & { mode: DiscussionMode } => info.error === "" && info.mode !== undefined),
+    [discussionModes],
+  );
+  const selectedMode = useMemo(
+    () => validModes.find((m) => m.mode.id === selectedModeId)?.mode ?? validModes[0]?.mode,
+    [validModes, selectedModeId],
+  );
+
   useEffect(() => {
-    if (!enabledAgentKey) return;
+    if (sessionKind !== "discussion") return;
+    if (!nodeId || !workspace) {
+      setDiscussionModes([]);
+      setDiscussionDraft(null);
+      return;
+    }
+    let cancelled = false;
+    setDiscussionModes([]);
+    setModesLoading(true);
+    void attempt("无法加载讨论模式", () =>
+      nodeApi(nodeId).sessions.listDiscussionModes({ workspace: workspace.name }),
+    ).then((res) => {
+      if (cancelled) return;
+      setModesLoading(false);
+      if (!res) {
+        setDiscussionModes([]);
+        setDiscussionDraft(null);
+        return;
+      }
+      setDiscussionModes(res.modes);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionKind, nodeId, workspace?.name]);
+
+  useEffect(() => {
+    if (!selectedMode) {
+      setDiscussionDraft(null);
+      return;
+    }
+    if (selectedMode.id !== selectedModeId) setSelectedModeId(selectedMode.id);
     setDiscussionDraft((prev) => {
-      const enabledIds = new Set(enabledAgentKey.split(","));
-      if (prev.participants.length >= 2 && prev.participants.every((p) => p.agent && enabledIds.has(p.agent))) {
+      const enabledIds = new Set(enabledAgentKey ? enabledAgentKey.split(",") : []);
+      const validRoleIds = new Set(selectedMode.roles.map((r) => r.id));
+      if (
+        prev &&
+        prev.preset === selectedMode.id &&
+        prev.participants.length >= 2 &&
+        prev.participants.every((p) => p.agent && enabledIds.has(p.agent) && validRoleIds.has(p.role))
+      ) {
         return prev;
       }
-      return defaultDiscussionForPreset(prev.preset, agents);
+      return { ...defaultDiscussionForMode(selectedMode, agents), title: prev?.title ?? "" };
     });
-  }, [nodeId, enabledAgentKey]);
+  }, [selectedMode, nodeId, enabledAgentKey]);
   const skills = useWorkspaceSkills(nodeId, workspace?.name);
   const mergedCommands = useMemo(() => mergeSkillCommands(agent?.commands ?? [], skills), [agent?.commands, skills]);
 
@@ -134,6 +184,7 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
   const start = async (text: string, attachments: UploadedAttachment[]) => {
     if (!nodeId || !workspace) return false;
     if (sessionKind === "discussion") {
+      if (!discussionDraft) return false;
       const res = await attempt("无法创建讨论室", () =>
         nodeApi(nodeId).sessions.createSession({
           workspace: workspace.name,
@@ -178,19 +229,20 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
     if (res) void navigate({ to: "/t/$node/$terminal", params: { node: nodeId, terminal: res.terminal!.name.slice("terminals/".length) } });
   };
 
-  const discussionReady =
-    Boolean(node && workspace) &&
-    discussionDraft.participants.length >= 2 &&
-    discussionDraft.participants.every((p) => p.agent !== "");
+  const discussionError =
+    !selectedMode || !discussionDraft
+      ? modesLoading
+        ? "正在加载讨论模式…"
+        : "没有可用的讨论模式"
+      : validateDiscussionParticipants(selectedMode, discussionDraft.participants);
+  const discussionReady = Boolean(node && workspace && selectedMode && discussionDraft) && discussionError === null;
   const ready = sessionKind === "discussion" ? discussionReady : Boolean(node && workspace && agent);
   const hint = !node
     ? "等待机器上线…"
     : workspaces.length === 0
       ? "先给这台机器添加一个工作区"
       : sessionKind === "discussion"
-        ? !discussionReady
-          ? "请先配置至少 2 位可用参与者"
-          : `输入讨论议题，发起「${presetMeta(discussionDraft.preset).title}」…`
+        ? discussionError ?? `输入讨论议题，发起「${selectedMode!.title}」…`
         : !agent
           ? "这台机器上没有可用的智能体"
           : `向 ${agent.title} 描述你的任务…（# 跨机委派 · @ 文件 · / 命令与 Skill）`;
@@ -309,7 +361,19 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
           </div>
 
           {sessionKind === "discussion" && (
-            <DiscussionSetup agents={agents} value={discussionDraft} onChange={setDiscussionDraft} />
+            <DiscussionSetup
+              agents={agents}
+              modes={discussionModes}
+              loading={modesLoading}
+              selectedMode={selectedMode}
+              value={discussionDraft}
+              onSelectMode={(m) => setSelectedModeId(m.id)}
+              onChange={setDiscussionDraft}
+              onAuthorMode={() => {
+                setSessionKind("single");
+                setText(AUTHOR_MODE_PROMPT);
+              }}
+            />
           )}
 
           <Composer
@@ -324,12 +388,16 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
             menu={nodeId && workspace && ready ? { nodeId, workspace: workspace.name, commands: sessionKind === "discussion" ? [] : mergedCommands } : undefined}
             footer={
               sessionKind === "discussion" ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-clay/30 bg-clay/10 px-2.5 py-0.5 text-[11px] text-clay">
-                  <UsersIcon className="size-3" />
-                  <span>
-                    {presetMeta(discussionDraft.preset).title} · {discussionDraft.participants.length} 位只读参与者 · 最多 {discussionDraft.maxRounds} 轮
+                selectedMode &&
+                discussionDraft && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-clay/30 bg-clay/10 px-2.5 py-0.5 text-[11px] text-clay">
+                    <UsersIcon className="size-3" />
+                    <span>
+                      {selectedMode.title} · {discussionDraft.participants.length} 位
+                      {modeHasEditableRole(selectedMode) ? "参与者（可写）" : "只读参与者"} · 最多 {discussionDraft.maxRounds} 轮
+                    </span>
                   </span>
-                </span>
+                )
               ) : (
                 nodeId &&
                 choice &&

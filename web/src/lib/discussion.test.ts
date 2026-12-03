@@ -8,10 +8,10 @@ import {
   ItemSchema,
   TurnOutcome,
 } from "@molchuan/proto/node/v1/item";
-import { SessionSchema, SessionState } from "@molchuan/proto/node/v1/session";
+import { DiscussionModeSchema, SessionSchema, SessionState } from "@molchuan/proto/node/v1/session";
 
 import { searchMatches } from "~/components/session/timeline/TimelineSearchBar";
-import { defaultDiscussionForPreset, entryKindLabel, isDiscussionSession, roleLabel } from "~/lib/discussion";
+import { defaultDiscussionForMode, entryKindLabel, isDiscussionSession, roleLabel } from "~/lib/discussion";
 import { deriveRows } from "~/lib/workLog";
 
 describe("discussion helpers", () => {
@@ -21,25 +21,84 @@ describe("discussion helpers", () => {
     create(AgentSchema, { id: "opencode", title: "OpenCode", defaultModel: "big-pickle" }),
   ];
 
-  it("builds default participants and chair per preset", () => {
-    const committee = defaultDiscussionForPreset("committee", agents);
+  const committeeMode = create(DiscussionModeSchema, {
+    id: "committee",
+    title: "圆桌会诊",
+    roles: [{ id: "member", label: "成员", minCount: 2, maxCount: 6 }],
+    defaults: { maxRounds: 3 },
+  });
+
+  const oxfordMode = create(DiscussionModeSchema, {
+    id: "oxford",
+    title: "正反辩论",
+    roles: [
+      { id: "pro", label: "正方", minCount: 1, maxCount: 2 },
+      { id: "con", label: "反方", minCount: 1, maxCount: 2 },
+      { id: "judge", label: "裁判", isChair: true, minCount: 1, maxCount: 1 },
+    ],
+    defaults: { maxRounds: 3 },
+  });
+
+  const reviewMode = create(DiscussionModeSchema, {
+    id: "review",
+    title: "方案评审",
+    roles: [
+      { id: "author", label: "主讲人", isChair: true, minCount: 1, maxCount: 1 },
+      { id: "reviewer", label: "评审者", minCount: 1, maxCount: 4 },
+    ],
+    defaults: { maxRounds: 4 },
+  });
+
+  it("builds default participants and chair per mode", () => {
+    const committee = defaultDiscussionForMode(committeeMode, agents);
     expect(committee.preset).toBe("committee");
     expect(committee.participants).toHaveLength(3);
     expect(committee.chairId).toBe("p1");
 
-    const oxford = defaultDiscussionForPreset("oxford", agents);
+    const oxford = defaultDiscussionForMode(oxfordMode, agents);
     expect(oxford.participants.map((p) => p.role)).toEqual(["pro", "con", "judge"]);
     expect(oxford.chairId).toBe("p3");
 
-    const review = defaultDiscussionForPreset("review", agents);
-    expect(review.participants[0]?.role).toBe("author");
-    expect(review.participants[1]?.role).toBe("reviewer");
+    const review = defaultDiscussionForMode(reviewMode, agents);
+    expect(review.participants.map((p) => p.role)).toEqual(["author", "reviewer", "reviewer"]);
     expect(review.chairId).toBe("p1");
   });
 
+  it("generates default participants by general role count rules", () => {
+    // Fills minCount in declaration order, then assigns remaining to the first role under maxCount (0 = unlimited).
+    const customMode = create(DiscussionModeSchema, {
+      id: "triage",
+      title: "故障分诊",
+      roles: [
+        { id: "lead", label: "主责", minCount: 1, maxCount: 1 },
+        { id: "investigator", label: "排查", minCount: 0, maxCount: 0 },
+        { id: "scribe", label: "记录", isChair: true, minCount: 1, maxCount: 1 },
+      ],
+      defaults: { maxRounds: 6 },
+    });
+
+    const draft = defaultDiscussionForMode(customMode, agents);
+    expect(draft.maxRounds).toBe(6);
+    expect(draft.participants.map((p) => p.role)).toEqual(["lead", "scribe", "investigator"]);
+    expect(draft.chairId).toBe("p2");
+
+    // When no role is marked isChair, the first participant becomes chair; capped at total maxCount.
+    const cappedNoChair = create(DiscussionModeSchema, {
+      id: "duel",
+      title: "双人对决",
+      roles: [
+        { id: "alpha", label: "甲方", minCount: 1, maxCount: 1 },
+        { id: "beta", label: "乙方", minCount: 1, maxCount: 1 },
+      ],
+    });
+    const duel = defaultDiscussionForMode(cappedNoChair, agents);
+    expect(duel.participants.map((p) => p.role)).toEqual(["alpha", "beta"]);
+    expect(duel.chairId).toBe("p1");
+  });
+
   it("formats role and entry kind labels", () => {
-    expect(roleLabel("oxford", "judge")).toBe("裁判");
-    expect(roleLabel("review", "reviewer")).toBe("评审者");
+    expect(roleLabel(oxfordMode, "judge")).toBe("裁判");
+    expect(roleLabel(reviewMode, "reviewer")).toBe("评审者");
     expect(entryKindLabel(DiscussionEntryKind.SYNTHESIS)).toBe("主席总结");
   });
 

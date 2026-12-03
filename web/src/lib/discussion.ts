@@ -1,84 +1,38 @@
 import type { Agent } from "@molchuan/proto/node/v1/agent";
-import { DiscussionEntryKind, DiscussionVoteStatus } from "@molchuan/proto/node/v1/item";
-import type { Session } from "@molchuan/proto/node/v1/session";
+import { DiscussionEntryKind, DiscussionVoteStatus, type DiscussionEntry } from "@molchuan/proto/node/v1/item";
+import type { DiscussionMode, DiscussionRole, Session } from "@molchuan/proto/node/v1/session";
 
 export const DISCUSSION_AGENT_ID = "discussion";
+
+export const AUTHOR_MODE_PROMPT =
+  '先运行 `"$MOLCHUAN_CLI" discuss modes --guide` 了解写法，再在 `.molchuan/` 下新增一个讨论模式：（在这里描述你想要的玩法）。写完运行 `"$MOLCHUAN_CLI" discuss modes --check` 和 `"$MOLCHUAN_CLI" discuss modes --dry-run <id>`，直到都通过。';
+
+const BUILTIN_FIELD_KEYS = new Set(["STANCE", "CONFIDENCE", "STATUS"]);
 
 export function isDiscussionSession(session: Session | undefined): boolean {
   return session?.agent === DISCUSSION_AGENT_ID;
 }
 
-export interface DiscussionRoleMeta {
-  id: string;
-  label: string;
-  isChair?: boolean;
-  minCount: number;
-  maxCount: number;
-}
-
-export interface DiscussionPresetMeta {
-  id: "committee" | "oxford" | "review";
-  title: string;
-  description: string;
-  defaultMaxRounds: number;
-  roles: DiscussionRoleMeta[];
-}
-
-export const DISCUSSION_PRESETS: DiscussionPresetMeta[] = [
-  {
-    id: "committee",
-    title: "圆桌会诊",
-    description: "独立盲答 → 交叉质询 → 主席综合共识与分歧",
-    defaultMaxRounds: 3,
-    roles: [{ id: "member", label: "成员", minCount: 2, maxCount: 6 }],
-  },
-  {
-    id: "oxford",
-    title: "正反辩论",
-    description: "正反方独立立论与交锋质询 → 中立裁判裁决",
-    defaultMaxRounds: 3,
-    roles: [
-      { id: "pro", label: "正方", minCount: 1, maxCount: 2 },
-      { id: "con", label: "反方", minCount: 1, maxCount: 2 },
-      { id: "judge", label: "裁判", isChair: true, minCount: 1, maxCount: 1 },
-    ],
-  },
-  {
-    id: "review",
-    title: "方案评审",
-    description: "主讲陈述 → 评审者盲审 → 答辩复审 → 评审结论（全员只读）",
-    defaultMaxRounds: 4,
-    roles: [
-      { id: "author", label: "主讲人", isChair: true, minCount: 1, maxCount: 1 },
-      { id: "reviewer", label: "评审者", minCount: 1, maxCount: 4 },
-    ],
-  },
-];
-
-export function presetMeta(id: string | undefined): DiscussionPresetMeta {
-  return DISCUSSION_PRESETS.find((p) => p.id === id) ?? DISCUSSION_PRESETS[0]!;
-}
-
-export function roleLabel(presetId: string | undefined, roleId: string): string {
-  const preset = presetMeta(presetId);
-  const found = preset.roles.find((r) => r.id === roleId);
-  if (found) return found.label;
-  switch (roleId) {
-    case "member":
-      return "成员";
-    case "pro":
-      return "正方";
-    case "con":
-      return "反方";
-    case "judge":
-      return "裁判";
-    case "author":
-      return "主讲人";
-    case "reviewer":
-      return "评审者";
+export function modeSourceLabel(source: string): string {
+  switch (source) {
+    case "builtin":
+      return "内置";
+    case "user":
+      return "用户";
+    case "workspace":
+      return "仓库";
     default:
-      return roleId;
+      return source;
   }
+}
+
+export function modeHasEditableRole(mode: DiscussionMode): boolean {
+  return mode.roles.some((r) => r.canEdit);
+}
+
+export function roleLabel(mode: DiscussionMode, roleId: string): string {
+  const found = mode.roles.find((r) => r.id === roleId);
+  return found?.label || roleId;
 }
 
 export function entryKindLabel(kind: DiscussionEntryKind): string {
@@ -94,6 +48,17 @@ export function entryKindLabel(kind: DiscussionEntryKind): string {
     default:
       return "发言";
   }
+}
+
+export function entryStageLabel(entry: DiscussionEntry): string {
+  return entry.stageName || entryKindLabel(entry.kind);
+}
+
+/** Returns parsed output fields other than the three dedicated stance/confidence/status capsules. */
+export function extraEntryFields(entry: DiscussionEntry): [string, string][] {
+  return Object.entries(entry.fields)
+    .filter(([k]) => !BUILTIN_FIELD_KEYS.has(k.toUpperCase()))
+    .sort(([a], [b]) => a.localeCompare(b));
 }
 
 export function confidenceLabel(c: string): string {
@@ -148,33 +113,73 @@ export interface DraftParticipant {
 }
 
 export interface DraftDiscussion {
-  preset: DiscussionPresetMeta["id"];
+  preset: string;
   title: string;
   maxRounds: number;
   chairId: string;
   participants: DraftParticipant[];
 }
 
-export function defaultDiscussionForPreset(
-  presetId: DiscussionPresetMeta["id"],
-  agents: Agent[],
-): DraftDiscussion {
-  const enabled = agents.filter((a) => a.unavailableReason === "");
-  const pickAgent = (idx: number): Agent | undefined => enabled[idx % enabled.length];
-  const preset = presetMeta(presetId);
+export function minParticipantsForMode(mode: DiscussionMode): number {
+  const sum = mode.roles.reduce((acc, r) => acc + r.minCount, 0);
+  return Math.max(2, sum);
+}
 
-  const roles: string[] =
-    presetId === "oxford"
-      ? ["pro", "con", "judge"]
-      : presetId === "review"
-        ? ["author", "reviewer", ...(enabled.length >= 3 ? ["reviewer"] : [])]
-        : enabled.length >= 3
-          ? ["member", "member", "member"]
-          : ["member", "member"];
+/** Sum of role maxCount limits, or null when any role has unlimited (0) capacity. */
+export function maxParticipantsForMode(mode: DiscussionMode): number | null {
+  if (mode.roles.some((r) => r.maxCount === 0)) return null;
+  return mode.roles.reduce((acc, r) => acc + r.maxCount, 0);
+}
+
+/**
+ * Picks the next default role in declaration order: fills every role's minCount first,
+ * then assigns extras to the first role still under maxCount (0 means unlimited).
+ */
+export function pickDefaultRole(roles: readonly DiscussionRole[], counts: ReadonlyMap<string, number>): string {
+  for (const r of roles) {
+    if ((counts.get(r.id) ?? 0) < r.minCount) return r.id;
+  }
+  for (const r of roles) {
+    if (r.maxCount === 0 || (counts.get(r.id) ?? 0) < r.maxCount) return r.id;
+  }
+  return roles[0]!.id;
+}
+
+export function validateDiscussionParticipants(
+  mode: DiscussionMode,
+  participants: readonly DraftParticipant[],
+): string | null {
+  if (participants.length < 2) return "请先配置至少 2 位可用参与者";
+  if (participants.some((p) => p.agent === "")) return "请为每位参与者选择可用智能体";
+  const counts = new Map<string, number>();
+  for (const p of participants) counts.set(p.role, (counts.get(p.role) ?? 0) + 1);
+  for (const r of mode.roles) {
+    const cnt = counts.get(r.id) ?? 0;
+    const label = r.label || r.id;
+    if (cnt < r.minCount) return `「${label}」至少需要 ${r.minCount} 位（当前 ${cnt} 位）`;
+    if (r.maxCount > 0 && cnt > r.maxCount) return `「${label}」最多允许 ${r.maxCount} 位（当前 ${cnt} 位）`;
+  }
+  return null;
+}
+
+export function defaultDiscussionForMode(mode: DiscussionMode, agents: readonly Agent[]): DraftDiscussion {
+  const enabled = agents.filter((a) => a.unavailableReason === "");
+  const minTotal = minParticipantsForMode(mode);
+  const maxTotal = maxParticipantsForMode(mode);
+  const desired = Math.max(minTotal, Math.min(enabled.length, 3));
+  const count = maxTotal === null ? desired : Math.min(maxTotal, desired);
+
+  const roleCounts = new Map<string, number>();
+  const roles: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const role = pickDefaultRole(mode.roles, roleCounts);
+    roles.push(role);
+    roleCounts.set(role, (roleCounts.get(role) ?? 0) + 1);
+  }
 
   const nameSeen = new Map<string, number>();
   const participants: DraftParticipant[] = roles.map((role, i) => {
-    const a = pickAgent(i);
+    const a = enabled[i % Math.max(enabled.length, 1)];
     const base = a?.title ?? a?.id ?? `参与者 ${i + 1}`;
     const cnt = (nameSeen.get(base) ?? 0) + 1;
     nameSeen.set(base, cnt);
@@ -187,12 +192,12 @@ export function defaultDiscussionForPreset(
     };
   });
 
-  const chairRole = preset.roles.find((r) => r.isChair)?.id;
-  const chair = (chairRole ? participants.find((p) => p.role === chairRole) : participants[0]) ?? participants[0];
+  const chairRoleIds = new Set(mode.roles.filter((r) => r.isChair).map((r) => r.id));
+  const chair = participants.find((p) => chairRoleIds.has(p.role)) ?? participants[0];
   return {
-    preset: presetId,
+    preset: mode.id,
     title: "",
-    maxRounds: preset.defaultMaxRounds,
+    maxRounds: mode.defaults?.maxRounds || 3,
     chairId: chair?.id ?? "p1",
     participants,
   };

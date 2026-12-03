@@ -16,7 +16,7 @@ import { optionChanges } from "~/lib/agentOptions";
 import { formatAnnotationsForPrompt, type TextAnnotation } from "~/lib/annotations";
 import { formatWebAnnotationsForPrompt } from "~/lib/webAnnotations";
 import { extractDelegationTokens, removeDelegationToken } from "~/lib/delegationTokens";
-import { isDiscussionSession, presetMeta } from "~/lib/discussion";
+import { isDiscussionSession } from "~/lib/discussion";
 import { fileIcon } from "~/lib/fileIcon";
 import { formatBytes } from "~/lib/format";
 import { useCommand } from "~/lib/keybindings";
@@ -903,8 +903,8 @@ export function SessionComposer({
         commands,
         ...(isDiscussion
           ? {
-              participants: session.discussion?.participants ?? [],
-              discussionPreset: session.discussion?.preset,
+              participants: session.discussion!.participants,
+              discussionMode: session.discussion!.modeSnapshot!,
             }
           : {}),
       }}
@@ -949,7 +949,7 @@ export function SessionComposer({
             <span className="inline-flex items-center gap-1.5 rounded-full border border-clay/30 bg-clay/10 px-2.5 py-0.5 text-[11px] text-clay">
               <UsersIcon className="size-3" />
               <span>
-                {presetMeta(session.discussion?.preset).title} · {session.discussion?.participants.length ?? 0} 人
+                {session.discussion!.modeSnapshot!.title} · {session.discussion!.participants.length} 人
               </span>
             </span>
             <Button
