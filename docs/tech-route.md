@@ -546,7 +546,7 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 | M7 多智能体编排与用量 ✅ | v0.4.0：委派 CLI 与内置 MCP server、跨节点控制桥、watch 回调、零 LLM 交接、worktree 隔离与清理；按轮次的用量与费用、hub 汇总、自定义价格、历史回填；Web 用量面板与安卓用量页 | `hub/orch_e2e_test.go`：经 hub 让假 claude 用注入的 CLI 委派一个带 watch 的子会话，并确认从外部经 hub 访问 `/nodes/{node}/internal/*` 被拒（403）；用量汇总和价格估算有单元测试 |
 | M8 桌面端 ✅ | v0.4.x–v0.5.3：Tauri v2 桌面端，standalone 与 remote 双模式，设备密钥登录，托盘、角标与系统通知；品牌改为 Trizano；推 `v*` 标签由 CI 构建 macOS、Windows、Linux 安装包 | CI 上跑 `cargo test`（本地代理、hub 存储、设备密钥）并出三平台安装包；Mac mini 上装 dmg 实测 |
 | M9 多智能体讨论室（P1） ✅ | 契约新增 `DiscussionConfig` / `DiscussionEntry` / `DiscussionProgress`（零新增 RPC）；确定性讨论引擎（`committee`/`oxford`/`review` 声明式预设、增量游标、`ResolveDiscussionMode` 只读安全边界、批准冒泡与自动作废、`/summarize` 立即总结）；`discuss.start\|post\|read\|stop` CLI/MCP 与技能说明；Web 与 Android 双端新建配置、群聊时间线、`@` 补全与安卓侧栏参与者集成 | 讨论引擎单元测试与节点集成测试、hub 端到端测试（`fakeclaude` + `fakecodex` + `fakeacp` 完整跑完圆桌会诊、批准冒泡与 CLI `--watch`）、Web `tsc` + `vitest`、Android 编译与单元测试、以及浏览器与安卓模拟器实机截图验证 |
-| M10 多入口与容灾（P0、P1a、P1b ✅，P1c–P2 规划中） | hub 降为可丢弃的入口角色，节点同时连所有入口；入口签名的名册（只增的加入、移除声明，按集合合并）让各入口对设备、节点、入口的看法一致；会话票据跨入口通用；事件按节点游标续传。分 P0、P1a、P1b、P1c、P2 五期，计划见 [decentralization.md](decentralization.md)，规范见 [decentralization-spec.md](decentralization-spec.md) | P0 已落地：通道隔离、代理拦截、只升不降替换、反向连接错误分类、`--no-local-node`、`molchuan-node admin`、`molchuan backup/restore` 与 `deploy/` 单元，以及“hub 停掉后节点会话照常运行、待批准条目不被自动拒绝”的回归测试；P1a 已落地：事件按节点 `{boot, seq}` 游标续传，hub 或节点重启后都有端到端测试；P1b 已落地：所有节点有节点密钥，入口从旧表自动生成名册、配对和移除改写名册，入口与节点互相补齐名册（端到端测试 `TestRosterReachesTheNode`），本机节点改用主机名第一段作 ID；后续按规范 S14 分期验收 |
+| M10 多入口与容灾（P0–P1c ✅，P2 规划中） | hub 降为可丢弃的入口角色，节点同时连所有入口；入口签名的名册（只增的加入、移除声明，按集合合并）让各入口对设备、节点、入口的看法一致；会话票据跨入口通用；事件按节点游标续传。分 P0、P1a、P1b、P1c、P2 五期，计划见 [decentralization.md](decentralization.md)，规范见 [decentralization-spec.md](decentralization-spec.md) | P0 已落地：通道隔离、代理拦截、只升不降替换、反向连接错误分类、`--no-local-node`、`molchuan-node admin`、`molchuan backup/restore` 与 `deploy/` 单元，以及“hub 停掉后节点会话照常运行、待批准条目不被自动拒绝”的回归测试；P1a 已落地：事件按节点 `{boot, seq}` 游标续传，hub 或节点重启后都有端到端测试；P1b 已落地：所有节点有节点密钥，入口从旧表自动生成名册、配对和移除改写名册，入口与节点互相补齐名册（端到端测试 `TestRosterReachesTheNode`），本机节点改用主机名第一段作 ID；P1c 已落地：第二个入口经 `molchuan entry join` 加入，节点连所有入口、控制桥按入口分槽，会话票据各入口通用，安卓和桌面端保存入口列表、连不上自动切换，总验收是双入口端到端测试 `TestTwoEntries`（关掉入口 A 后续传、批准、跨节点委派都经 B 完成）；桌面端完整构建待在 CI 上跑 |
 
 ## 13. 风险
 
@@ -579,6 +579,15 @@ P0 不改持久化格式，在单入口形态下完成了安全边界收紧、�
 - **节点密钥**：所有节点（SSH、本机、反向）启动时都生成或读取 `node_key.pem`，`NodeInfo.public_key` 上报公钥。
 - **名册**：入口升级时用 `devices`、`nodes` 表自动生成第 1 纪元名册（根是本入口的 `identity.pem`），之后配对、注册节点、移除设备和节点都改为签名册条；设备列表、登录校验以名册为准，`devices` 表只留作迁移来源，`nodes` 表只存本入口的传输配置。入口和节点经 `SystemService.SyncRoster` 互相补齐名册，节点有新条时发 `RosterChanged`，入口据此再同步；节点从名册得知自己的 ID，被移除时停掉反向连接。hub 代理拒绝客户端调用 `SyncRoster`。
 - **本机节点改名**：入口的本机节点不再叫 `local`，而是取主机名第一段的 slug（`Mac-mini.local` 得到 `mac-mini`），第一次算出后存进 hub store；控制桥 hello 带上 `{"local": 新 ID}`，节点把会话、条目和 watch 里持久化的旧 ID 改写一次。客户端改看 `Node.entry_host` 识别本机节点。
+
+### P1c 落地结果（多入口）
+
+- **第二个入口加入**：新机器运行 `molchuan entry join <已有入口的 URL> [--origin <对外地址>]`，走节点注册的同一套流程（角色为入口），在已有入口上批准后拿到名册的根和全部条，此后用 `molchuan` 启动即可。批准入口等于信任它签名册，审批卡片上有提示。
+- **节点连所有入口**：节点的配置从 `hub.json` 换成 `entries.json`（名册的根和注册时经过的入口，旧文件启动时自动迁移），按名册向每个带地址的入口各起一个反向连接器；某个入口正经本机或 SSH 管着这个节点时，暂停对它的反向连接。入口按名册接纳别的入口批准过的节点，但不会把自己的本机节点当反向节点。名册移除本节点时停掉全部连接器，某个入口不认它时只对那个入口退避 5 分钟。
+- **控制桥按入口分槽**：`BridgeHello` 带入口身份，节点为每个入口保留一条控制桥，出站的跨节点调用按最近的 hello 依次尝试，某个入口返回 `Unavailable` 就换下一个。
+- **会话票据**：登录得到入口签发的票据（`mt1.` 前缀），名册里任何入口都认；超过 24 小时的请求在响应头 `X-Molchuan-Token` 里换发新票，带 cookie 的同时更新 cookie；注销只在本入口生效；旧 token 在过渡期内仍可用并自动换成票据。hub 代理会剥掉节点响应里的 `X-Molchuan-Token`。
+- **客户端切换入口**：安卓和桌面端保存入口列表（来自 `DeviceService.ListEntries`，名册变化时刷新），第一次向某个入口发票据前先验 `Hello`，连不上就换下一个，切换时状态和事件游标都保留，不需要重新签名。
+- **名册换代**：`molchuan roster reset [--drop devices/ID|nodes/ID|entries/ID ...]` 在根入口上开新纪元（hub 须停止），用于某个入口被攻破后的恢复。
 
 ### 威胁模型
 
