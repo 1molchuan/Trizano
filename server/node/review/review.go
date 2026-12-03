@@ -548,31 +548,32 @@ func (a *dirActor) listGit(ctx context.Context, l *listing) error {
 	for _, p := range slices.Compact(cands) {
 		d, inDiff := diff[p]
 		o, hasOv := a.overrides[p]
-		if inDiff && !hasOv && d.kind != nodev1.FileChangeKind_FILE_CHANGE_KIND_DELETE {
+		if inDiff && !hasOv {
 			sum, err := diskSum(root, p)
 			if err != nil {
 				return err
 			}
-			l.add(&nodev1.ReviewFile{Path: p, Kind: d.kind, Added: d.added, Removed: d.removed, Binary: d.binary}, d.srcOID, sum)
-			continue
+			// A file git finds deleted that is still on disk was only removed
+			// from the index; it is compared below.
+			if d.kind != nodev1.FileChangeKind_FILE_CHANGE_KIND_DELETE || sum == "" {
+				l.add(&nodev1.ReviewFile{Path: p, Kind: d.kind, Added: d.added, Removed: d.removed, Binary: d.binary}, d.srcOID, sum)
+				continue
+			}
 		}
 		disk, onDisk, regular, err := readDisk(root, p, whole)
 		switch {
 		case err != nil:
 			return err
-		case !hasOv && inDiff && !regular: // deleted
-			l.add(&nodev1.ReviewFile{Path: p, Kind: d.kind, Added: d.added, Removed: d.removed, Binary: d.binary}, d.srcOID, "")
 		case onDisk && !regular:
 		case hasOv:
 			err = l.compare(p, o.BlobSHA, a.blob(o.BlobSHA), disk, onDisk)
 		case !inDiff: // untracked
 			err = l.compare(p, "", nil, disk, onDisk)
 		default: // removed from the index but still on disk
-			base, _, err := catFile(ctx, a.dir, a.baseCommit, p, whole)
-			if err != nil {
-				return err
+			var base []byte
+			if base, _, err = catFile(ctx, a.dir, a.baseCommit, p, whole); err == nil {
+				err = l.compare(p, files.SHA256(base), func() ([]byte, error) { return base, nil }, disk, true)
 			}
-			err = l.compare(p, files.SHA256(base), func() ([]byte, error) { return base, nil }, disk, true)
 		}
 		if err != nil {
 			return err
