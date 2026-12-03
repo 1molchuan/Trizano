@@ -764,6 +764,9 @@ func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []d
 		}
 	}
 
+	if r, dir := s.reviewTarget(); r != nil {
+		r.OnTurnStart(ctx, s.data.Workspace, dir)
+	}
 	if err := s.conn.Send(driver.Input{Text: promptText, Attachments: resolved}); err != nil {
 		s.data.LastTurnOutcome = nodev1.TurnOutcome_TURN_OUTCOME_FAILED
 		s.setState(nodev1.SessionState_SESSION_STATE_FAILED, err.Error())
@@ -1371,6 +1374,9 @@ func (s *Session) turnEnded(err error, usage driver.Usage) {
 	}
 	endedTurn := s.turn
 	s.data.LastTurnOutcome = end.Outcome
+	if r, dir := s.reviewTarget(); r != nil {
+		r.OnTurnEnd(s.data.Workspace, dir)
+	}
 	s.setState(state, errMsg)
 	s.interrupting = false
 	s.genStart = time.Time{}
@@ -1499,6 +1505,29 @@ func (s *Session) upsertFromDriver(it *nodev1.Item) {
 		}
 	}
 	s.upsert(it)
+	if t := it.GetTool(); t != nil && t.Status == nodev1.ToolStatus_TOOL_STATUS_COMPLETED && len(t.GetFileChanges().GetChanges()) > 0 {
+		if r, dir := s.reviewTarget(); r != nil {
+			r.NotifyFileChange(s.data.Workspace, dir)
+		}
+	}
+}
+
+// reviewTarget returns the node's reviewer and the workspace directory when
+// this session participates in workspace review (v1 skips sessions with their
+// own worktree and discussion rooms).
+func (s *Session) reviewTarget() (Reviewer, string) {
+	if s.data.WorktreePath != "" || s.data.Agent == DiscussionAgentID {
+		return nil, ""
+	}
+	r := s.mgr.getReviewer()
+	if r == nil {
+		return nil, ""
+	}
+	dir, err := s.mgr.workspaces.Path(s.data.Workspace)
+	if err != nil {
+		return nil, ""
+	}
+	return r, dir
 }
 
 func (s *Session) handleReadOnlyPromptLocked(it *nodev1.Item, driverID string) *nodev1.Item {

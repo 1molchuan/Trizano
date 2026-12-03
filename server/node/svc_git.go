@@ -89,7 +89,9 @@ func (s gitService) SwitchBranch(ctx context.Context, req *nodev1.SwitchBranchRe
 	}) {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, "有会话正在工作，等它结束再切换分支")
 	}
-	if err := git.Switch(ctx, dir, req.Branch, req.Create); err != nil {
+	if err := s.n.review.RunGitOp(ctx, req.Workspace, dir, func() error {
+		return git.Switch(ctx, dir, req.Branch, req.Create)
+	}); err != nil {
 		return nil, err
 	}
 	st, err := git.Status(ctx, dir)
@@ -128,8 +130,12 @@ func (s gitService) DiscardFiles(ctx context.Context, req *nodev1.DiscardFilesRe
 	if err != nil {
 		return nil, err
 	}
-	st, err := git.Discard(ctx, dir, req.Paths)
-	if err != nil {
+	var st *nodev1.GitStatus
+	if err := s.n.review.RunGitOp(ctx, req.Workspace, dir, func() error {
+		var err error
+		st, err = git.Discard(ctx, dir, req.Paths)
+		return err
+	}); err != nil {
 		return nil, err
 	}
 	return &nodev1.DiscardFilesResponse{Status: st}, nil
@@ -140,8 +146,13 @@ func (s gitService) CommitChanges(ctx context.Context, req *nodev1.CommitChanges
 	if err != nil {
 		return nil, err
 	}
-	c, st, err := git.Commit(ctx, dir, req.Message, req.Amend)
-	if err != nil {
+	var c *nodev1.Commit
+	var st *nodev1.GitStatus
+	if err := s.n.review.RunGitOp(ctx, req.Workspace, dir, func() error {
+		var err error
+		c, st, err = git.Commit(ctx, dir, req.Message, req.Amend)
+		return err
+	}); err != nil {
 		return nil, err
 	}
 	return &nodev1.CommitChangesResponse{Commit: c, Status: st}, nil

@@ -36,9 +36,17 @@ func (s fileService) ReadFile(ctx context.Context, req *nodev1.ReadFileRequest) 
 	return files.Read(dir, req.Path)
 }
 
-// WriteFile is implemented with the review engine (docs/ide.md, P1-A).
 func (s fileService) WriteFile(ctx context.Context, req *nodev1.WriteFileRequest) (*nodev1.WriteFileResponse, error) {
-	return nil, connect.Errorf(connect.CodeUnimplemented, "WriteFile 尚未实现")
+	dir, err := s.n.workspaces.Path(req.Workspace)
+	if err != nil {
+		return nil, err
+	}
+	res, err := s.n.review.WriteFile(ctx, req.Workspace, dir, req.Path, req.Text, req.ExpectedSha256, req.Force)
+	if err != nil {
+		return nil, err
+	}
+	fileIndex.Invalidate(dir)
+	return res, nil
 }
 
 // ReadExternalFile reads a file outside the workspaces from where agents
