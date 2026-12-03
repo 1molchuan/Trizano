@@ -58,6 +58,7 @@ type Node struct {
 	onBridge       func() BridgeHandler
 	onRoster       func() RosterHooks
 	renamed        func() map[string]string
+	entry          func() (key []byte, id string)
 	onSeen         func(time.Time)
 	proxy          *httputil.ReverseProxy
 	cancel         context.CancelFunc
@@ -407,8 +408,9 @@ func (n *Node) serveBridgeOnce(ctx context.Context, system nodev1connect.SystemS
 		return
 	}
 	defer stream.Close()
+	entryKey, entryID := n.entry()
 	if err := stream.Send(&nodev1.OpenControlBridgeRequest{
-		Kind: &nodev1.OpenControlBridgeRequest_Hello{Hello: &nodev1.BridgeHello{NodeId: n.id, Renamed: n.renamed()}},
+		Kind: &nodev1.OpenControlBridgeRequest_Hello{Hello: &nodev1.BridgeHello{NodeId: n.id, EntryKey: entryKey, EntryId: entryID, Renamed: n.renamed()}},
 	}); err != nil {
 		onHello()
 		return

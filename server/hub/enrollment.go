@@ -80,6 +80,9 @@ type pendingEnrollment struct {
 	fingerprint string
 	challenge   []byte
 	metadata    *hubv1.NodeIdentityMetadata
+	role        hubv1.EnrollmentRole
+	// origin is an entry's.
+	origin string
 
 	proven     bool
 	wrongCodes int
@@ -102,6 +105,7 @@ func (e *pendingEnrollment) proto(includeCode bool) *hubv1.NodeEnrollment {
 		ExpireTime:     timestamppb.New(e.expires),
 		Metadata:       e.metadata,
 		KeyFingerprint: e.fingerprint,
+		Role:           e.role,
 	}
 }
 
@@ -156,6 +160,16 @@ func (s nodeEnrollmentService) StartNodeEnrollment(ctx context.Context, req *hub
 	if err != nil {
 		return nil, err
 	}
+	role := cmp.Or(req.Role, hubv1.EnrollmentRole_ENROLLMENT_ROLE_NODE)
+	origin := ""
+	switch {
+	case role == hubv1.EnrollmentRole_ENROLLMENT_ROLE_ENTRY && req.Origin != "":
+		if origin, err = nodeauth.NormalizeOrigin(req.Origin, false); err != nil {
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "入口地址无效: %v", err)
+		}
+	case role != hubv1.EnrollmentRole_ENROLLMENT_ROLE_NODE && role != hubv1.EnrollmentRole_ENROLLMENT_ROLE_ENTRY:
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "未知的注册角色 %v", req.Role)
+	}
 	if meta.InstanceHash != "" && meta.InstanceHash == s.m.h.localInstanceHash {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, "不能将 hub 本机节点再次注册到同一个 hub（本机已通过 local 节点接入）")
 	}
@@ -192,6 +206,8 @@ func (s nodeEnrollmentService) StartNodeEnrollment(ctx context.Context, req *hub
 		fingerprint: nodeauth.KeyFingerprint(req.PublicKey),
 		challenge:   nodeauth.RandomBytes(32),
 		metadata:    meta,
+		role:        role,
+		origin:      origin,
 		state:       hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_PENDING,
 		decided:     make(chan struct{}),
 	}
@@ -263,7 +279,7 @@ func (s nodeEnrollmentService) FinishNodeEnrollment(ctx context.Context, req *hu
 	}
 	s.m.globalProven = append(s.m.globalProven, now)
 	e.proven = true
-	slog.Info("a node waits for approval", "title", e.title, "host", e.metadata.Hostname,
+	slog.Info("a node waits for approval", "role", e.role, "title", e.title, "host", e.metadata.Hostname,
 		"os", e.metadata.Os, "arch", e.metadata.Arch, "from", e.remoteAddr,
 		"code", e.code, "approve", "molchuan approve "+e.code)
 	s.m.publishEnrollmentsLocked()
@@ -305,6 +321,9 @@ func (s nodeEnrollmentService) AwaitNodeEnrollment(ctx context.Context, req *hub
 		return &hubv1.AwaitNodeEnrollmentResponse{State: hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_EXPIRED}, nil
 	}
 	res := &hubv1.AwaitNodeEnrollmentResponse{State: e.state, NodeId: e.nodeID}
+	if e.state == hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_APPROVED && e.role == hubv1.EnrollmentRole_ENROLLMENT_ROLE_ENTRY {
+		res.Root, res.Statements = s.m.h.roster.root, s.m.h.roster.statements()
+	}
 	switch e.state {
 	case hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_APPROVED,
 		hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_DENIED:
@@ -335,9 +354,11 @@ func (s nodeEnrollmentService) StartNodeConnect(ctx context.Context, req *hubv1.
 
 	n, err := s.m.h.store.Node(req.NodeId)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, connect.NewError(connect.CodeNotFound, "节点不存在或已被吊销")
-	}
-	if err != nil {
+		var listed bool
+		if n, listed = s.m.h.listedNode(req.NodeId); !listed {
+			return nil, connect.NewError(connect.CodeNotFound, "节点不存在或已被吊销")
+		}
+	} else if err != nil {
 		return nil, err
 	}
 	if n.Kind != store.NodeKindReverse {
@@ -462,6 +483,13 @@ func (m *enrollmentManager) Decide(ref, code string, approve bool) (*hubv1.Node,
 		return nil, connect.NewError(connect.CodePermissionDenied, "验证码不正确，请核对节点终端输出")
 	}
 
+	if e.role == hubv1.EnrollmentRole_ENROLLMENT_ROLE_ENTRY {
+		if err := m.approveEntry(e, now); err != nil {
+			return nil, err
+		}
+		m.approvedLocked(e, now)
+		return nil, nil
+	}
 	var protoNode *hubv1.Node
 	existing, err := m.h.store.NodeByPublicKey(e.spki)
 	if err == nil && existing.Kind == store.NodeKindReverse {
@@ -505,12 +533,38 @@ func (m *enrollmentManager) Decide(ref, code string, approve bool) (*hubv1.Node,
 		protoNode = m.h.addReverseNode(n)
 		e.nodeID = n.ID
 	}
+	m.approvedLocked(e, now)
+	return protoNode, nil
+}
 
+// approveEntry signs the statement admitting another entry
+// (decentralization-spec S9.1), under its hostname's first label, with a
+// suffix while another entry holds that id. Nothing goes into the nodes
+// table: the entry reaches no one through this one.
+func (m *enrollmentManager) approveEntry(e *pendingEnrollment, now time.Time) error {
+	cur := m.h.roster.Current()
+	base := cmp.Or(slug(shortHostname(cmp.Or(e.metadata.Hostname, e.title))), "entry")
+	id := base
+	for i := 2; cur.FindID(rosterv1.Role_ROLE_ENTRY, id) != nil; i++ {
+		id = fmt.Sprintf("%s-%d", base, i)
+	}
+	return m.h.roster.Admit(&rosterv1.Member{
+		Role:       rosterv1.Role_ROLE_ENTRY,
+		Id:         id,
+		Title:      e.title,
+		PublicKey:  e.spki,
+		Origin:     e.origin,
+		CreateTime: timestamppb.New(now),
+	})
+}
+
+// approvedLocked tells the enrollment's AwaitNodeEnrollment it was approved
+// and keeps it long enough to be fetched.
+func (m *enrollmentManager) approvedLocked(e *pendingEnrollment, now time.Time) {
 	e.state = hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_APPROVED
 	e.expires = now.Add(enrollmentTTL)
 	close(e.decided)
 	m.publishEnrollmentsLocked()
-	return protoNode, nil
 }
 
 // ClearNodeChallenges deletes any unused connect challenges for nodeID.
@@ -546,12 +600,15 @@ func (m *enrollmentManager) HandleNodeConnect(w http.ResponseWriter, r *http.Req
 	// Verify the node still exists and still owns the exact public key that
 	// minted this challenge (prevents revoked-key takeover after ID reuse).
 	n, err := m.h.store.Node(ch.nodeID)
-	if errors.Is(err, sql.ErrNoRows) {
-		w.Header().Set(nodeauth.HeaderRevoked, "1")
-		http.Error(w, "node revoked", http.StatusForbidden)
-		return
-	}
-	if err != nil {
+	unseen := errors.Is(err, sql.ErrNoRows)
+	if unseen {
+		var listed bool
+		if n, listed = m.h.listedNode(ch.nodeID); !listed {
+			w.Header().Set(nodeauth.HeaderRevoked, "1")
+			http.Error(w, "node revoked", http.StatusForbidden)
+			return
+		}
+	} else if err != nil {
 		slog.Error("lookup reverse node during connect", "node", ch.nodeID, "err", err)
 		http.Error(w, "internal store error", http.StatusInternalServerError)
 		return
@@ -571,6 +628,13 @@ func (m *enrollmentManager) HandleNodeConnect(w http.ResponseWriter, r *http.Req
 	if !nodeauth.Verify(ch.publicKey, msg, sig) {
 		http.Error(w, "invalid node signature", http.StatusForbidden)
 		return
+	}
+	if unseen {
+		if err := m.adopt(n); err != nil {
+			slog.Error("add a node of the roster", "node", n.ID, "err", err)
+			http.Error(w, "internal store error", http.StatusInternalServerError)
+			return
+		}
 	}
 
 	// Auth uses cryptographic P-256 signatures and inner mTLS (no cookies).
@@ -606,6 +670,40 @@ func (m *enrollmentManager) HandleNodeConnect(w http.ResponseWriter, r *http.Req
 	case <-r.Context().Done():
 		linkConn.Close()
 	}
+}
+
+// listedNode returns the transport settings for the reverse node the roster
+// lists under id, which another entry admitted and so this entry has no row
+// of (decentralization-spec S9.2), or false when the roster lists none.
+func (h *Hub) listedNode(id string) (store.Node, bool) {
+	m := h.roster.Current().FindID(rosterv1.Role_ROLE_NODE, id)
+	if m == nil {
+		return store.Node{}, false
+	}
+	return store.Node{
+		ID:             m.ID,
+		Title:          m.Proto.Title,
+		Kind:           store.NodeKindReverse,
+		PublicKey:      m.Proto.PublicKey,
+		KeyFingerprint: nodeauth.KeyFingerprint(m.Proto.PublicKey),
+	}, true
+}
+
+// adopt stores the transport settings of a node of the roster that just
+// proved its key here for the first time and registers it, like a reverse
+// node approved here; it leaves with the roster's remove.
+func (m *enrollmentManager) adopt(n store.Node) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	// A connection racing this one adopted it.
+	if m.h.nodes.Has(n.ID) {
+		return nil
+	}
+	if err := m.h.store.AddNode(n); err != nil {
+		return err
+	}
+	m.h.addReverseNode(n)
+	return nil
 }
 
 func (m *enrollmentManager) consumeChallenge(connectID string) (*connectChallenge, bool) {

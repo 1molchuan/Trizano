@@ -226,3 +226,64 @@ func rosterHub(t *testing.T, cfg Config) *Hub {
 	t.Cleanup(func() { h.Close() })
 	return h
 }
+
+// TestRosterReset starts epoch 2 on the stopped root entry without a device:
+// the roster no longer lists it and keeps the rest. It refuses while the hub
+// runs, and on an entry that is not the root.
+func TestRosterReset(t *testing.T) {
+	dataDir := t.TempDir()
+	ctx, cancel := context.WithCancel(t.Context())
+	h, err := New(ctx, Config{DataDir: dataDir, NoLocalNode: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"phone", "laptop"} {
+		_, key := newTestKey(t)
+		if err := h.roster.Admit(&rosterv1.Member{Role: rosterv1.Role_ROLE_DEVICE, Id: id, PublicKey: key}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ln, err := h.ListenAdmin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin := &http.Server{Handler: h.AdminHandler()}
+	go admin.Serve(ln)
+	if _, err := ResetRoster(dataDir, []string{"devices/phone"}); err == nil {
+		t.Error("reset while the hub runs")
+	}
+	admin.Close()
+	cancel()
+	h.Close()
+
+	if _, err := ResetRoster(dataDir, []string{"devices/phone"}); err != nil {
+		t.Fatal(err)
+	}
+	h = rosterHub(t, Config{DataDir: dataDir, NoLocalNode: true})
+	r := h.roster.Current()
+	if r.Epoch != 2 {
+		t.Errorf("epoch %d", r.Epoch)
+	}
+	if r.FindID(rosterv1.Role_ROLE_DEVICE, "phone") != nil {
+		t.Error("the dropped device is on the roster")
+	}
+	if r.FindID(rosterv1.Role_ROLE_DEVICE, "laptop") == nil || !r.IsEntry(h.auth.PublicKeySPKI()) {
+		t.Error("the roster lost members it kept")
+	}
+
+	other := t.TempDir()
+	if _, _, err := nodeauth.LoadOrCreateKey(filepath.Join(other, "identity.pem")); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(filepath.Join(other, "hub.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetMeta(rosterRootKey, h.auth.PublicKeySPKI()); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	if _, err := ResetRoster(other, nil); err == nil {
+		t.Error("an entry that is not the root started an epoch")
+	}
+}

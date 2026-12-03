@@ -482,7 +482,7 @@ message Ticket {
 
 - 第 1 纪元在升级时自动生成（S8.7）。
 - 新纪元只在一种情况下需要：某个入口被攻破，而且在被移除之前已经签进了别的东西。
-- **CLI**（P1c）：`molchuan roster reset [--drop <id> ...]`。只能在持有根私钥的入口上运行（第一个入口，或者用备份恢复了它的 `identity.pem` 的机器）。它把当前有效成员去掉 `--drop` 列出的，签一条 `epoch = E+1` 的纪元条，然后像普通条一样推送出去。
+- **CLI**（P1c）：`molchuan roster reset [--data DIR] [--drop <name> ...]`，`name` 写成 `devices/ID`、`nodes/ID` 或 `entries/ID`（本机节点和入口默认同名，光写 ID 有歧义），名册里没有的直接报错。只能在持有根私钥的入口上运行（第一个入口，或者用备份恢复了它的 `identity.pem` 的机器），且 hub 必须停止（`admin.sock` 连得上就拒绝，同 `restore`）。它把当前有效成员去掉 `--drop` 列出的，按成员当前的有效 ID（S7.3 改名后的）签一条 `epoch = E+1` 的纪元条存进 store，被去掉的节点同时删掉本入口的传输配置；hub 下次启动时像普通条一样推送出去。
 - 收到更高纪元的条之后，旧纪元的条不再参与求值，但保留 7 天再删，方便排查问题。
 
 ### S8.6 存储与同步
@@ -562,12 +562,12 @@ message SyncRosterResponse {
 
 ### S9.1 第二个入口加入
 
-- **命令**：在新机器上运行 `molchuan entry join <已有入口的 URL> [--origin <本入口的对外地址>]`。
+- **命令**：在新机器上运行 `molchuan entry join <已有入口的 URL> [--data DIR] [--origin <本入口的对外地址>]`。数据目录里已有名册（在这里跑过 `molchuan`）时拒绝执行，入口只能从新的数据目录加入。
 - **流程**：复用节点注册的公开服务 `NodeEnrollmentService`（`proto/molchuan/hub/v1/enrollment.proto`）和整套限速：
   1. `StartNodeEnrollment` 新增 `EnrollmentRole role = N`（`NODE` 或 `ENTRY`）和 `string origin = N+1`。新入口用自己的 `identity.pem` 作为注册密钥，签名消息不变。
   2. 审批卡片、`molchuan pairings` 和 `molchuan approve` 显示角色。批准一个入口，就等于信任它能签名册，卡片上要写明这一点。
-  3. 批准后，已有入口签一条 `ROLE_ENTRY` 的加入条（ID 用主机名 slug，带上 `origin`）。
-  4. `AwaitNodeEnrollment` 的响应新增 `bytes root` 和 `repeated molchuan.roster.v1.Signed statements`。新入口保存后启动。
+  3. 批准后，已有入口签一条 `ROLE_ENTRY` 的加入条（ID 用主机名第一段的 slug，与已有入口冲突时加 `-2`、`-3` 后缀，带上 `origin`），不写 `nodes` 表。
+  4. `AwaitNodeEnrollment` 的响应新增 `bytes root` 和 `repeated molchuan.roster.v1.Signed statements`。新入口验签后把条存进 `roster_statements`、根存进 `meta` 的 `roster_root`（最后写，中途失败可以重跑），之后 `molchuan` 启动时直接加载这份名册，不做 S8.7 的迁移。
 - 新入口启动后没有任何 SSH 配置。节点会因为名册里出现了带 `origin` 的新入口而主动连过来（S9.2）。需要的话，主人可以在新入口上另外添加 SSH 节点。
 - **配对只在发起它的入口上有效**：配对和注册请求都放在内存里（`auth.pairings`），批准也必须在同一个入口上完成。这是现状，写进文档即可。
 
@@ -585,7 +585,7 @@ message SyncRosterResponse {
   首次启动时从旧的 `hub.json` 迁移：`root` 和 `bootstrap.public_key` 都取 `HubPublicKey`，`bootstrap.origin` 取 `Origin`。迁移后删除 `hub.json`。节点 ID 不再写在文件里，从名册得到（S7.2）。
 - **要连的入口**：名册里全部有效的 `ROLE_ENTRY` 成员中 `origin` 非空的那些，再加上 `bootstrap`（名册还没同步下来时靠它）。每个入口一个 `ReverseConnector`，各自维护状态和退避（`server/node/connect.go`）。
 - **跳过已经在用 SSH 连着的入口**：某个入口的控制桥正经属主通道连着本节点时（`BridgeHello.entry_key` 等于它的公钥），暂停对它的反向连接器，免得同一个入口出现两条链路。
-- **握手**：`ConnectNodeMessage`（`server/internal/nodeauth/nodeauth.go:91-93`）里的 `node_id` 用名册里的 ID，`hub key` 换成目标入口的公钥。入口在 `HandleNodeConnect`（`enrollment.go:519-563`）里改为检查“节点公钥是名册中的有效节点”，不再查本地 `nodes` 表。
+- **握手**：`ConnectNodeMessage`（`server/internal/nodeauth/nodeauth.go:91-93`）里的 `node_id` 用名册里的 ID，`hub key` 换成目标入口的公钥。入口的 `StartNodeConnect` 和 `HandleNodeConnect` 先查本地 `nodes` 表；查不到时，名册里该 ID 的有效节点（别的入口批准的）也接受，用名册里的公钥出 challenge，签名验过后在 `nodes` 表补一行 `kind=reverse` 的传输配置并注册进注册表，此后和本入口批准的反向节点一样，被名册移除时按 S8.6 移出。
 - **停连规则**（取代 S5 的 `REVOKED` 判定）：
   - 签了名的名册显示**本节点被移除**：停止全部连接器。
   - 签了名的名册显示**某个入口被移除**：停止对它的连接器。

@@ -70,13 +70,13 @@ func admin(defaultData, cmd string, args []string) error {
 			if len(res.Pairings) > 0 {
 				fmt.Fprintln(out)
 			}
-			fmt.Fprintln(out, "CODE\tNODE\tPLATFORM\tFROM\tVERIFIED\tEXPIRES")
+			fmt.Fprintln(out, "CODE\tNODE\tROLE\tPLATFORM\tFROM\tVERIFIED\tEXPIRES")
 			for _, e := range enrollRes.Enrollments {
 				platform := ""
 				if e.Metadata != nil {
 					platform = fmt.Sprintf("%s/%s (%s@%s)", e.Metadata.Os, e.Metadata.Arch, e.Metadata.User, e.Metadata.Hostname)
 				}
-				fmt.Fprintf(out, "%s\t%s\t%s\t%s\t%v\t%s\n", e.Code, e.Title, platform, e.RemoteAddr, e.Proven,
+				fmt.Fprintf(out, "%s\t%s\t%s\t%s\t%s\t%v\t%s\n", e.Code, e.Title, role(e.Role), platform, e.RemoteAddr, e.Proven,
 					time.Until(e.ExpireTime.AsTime()).Round(time.Second))
 			}
 		}
@@ -125,6 +125,14 @@ func admin(defaultData, cmd string, args []string) error {
 		fmt.Println("已移除", name)
 	}
 	return nil
+}
+
+// role names who enrolls; approving an entry trusts it to sign the roster.
+func role(r hubv1.EnrollmentRole) string {
+	return map[hubv1.EnrollmentRole]string{
+		hubv1.EnrollmentRole_ENROLLMENT_ROLE_NODE:  "node",
+		hubv1.EnrollmentRole_ENROLLMENT_ROLE_ENTRY: "entry (signs the roster)",
+	}[r]
 }
 
 func kind(k hubv1.DeviceKind) string {

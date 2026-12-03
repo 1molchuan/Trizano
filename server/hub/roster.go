@@ -1,23 +1,31 @@
 package hub
 
 import (
+	"bytes"
 	"cmp"
 	"crypto/ecdsa"
 	"crypto/x509"
+	"errors"
+	"fmt"
 	"log/slog"
+	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect/v2"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1/nodev1connect"
 	rosterv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/roster/v1"
+	"github.com/1molchuan/1molchuan-code/server/hub/store"
+	"github.com/1molchuan/1molchuan-code/server/internal/nodeauth"
 	"github.com/1molchuan/1molchuan-code/server/internal/roster"
 )
 
@@ -45,7 +53,7 @@ type entryRoster struct {
 // newEntryRoster loads the roster from the store, migrating the devices and
 // nodes tables onto it on the first start after the upgrade.
 func newEntryRoster(h *Hub, key *ecdsa.PrivateKey) (*entryRoster, error) {
-	r := &entryRoster{h: h, key: key, set: roster.NewSet()}
+	r := &entryRoster{h: h, key: key}
 	root, err := h.store.Meta(rosterRootKey)
 	if err != nil {
 		return nil, err
@@ -56,19 +64,28 @@ func newEntryRoster(h *Hub, key *ecdsa.PrivateKey) (*entryRoster, error) {
 		}
 	}
 	r.root = root
-	stored, err := h.store.RosterStatements()
+	if r.set, err = storedSet(h.store); err != nil {
+		return nil, err
+	}
+	r.cur.Store(roster.Evaluate(root, r.set))
+	return r, nil
+}
+
+// storedSet reads the statements st holds.
+func storedSet(st *store.Store) (*roster.Set, error) {
+	stored, err := st.RosterStatements()
 	if err != nil {
 		return nil, err
 	}
+	set := roster.NewSet()
 	for _, s := range stored {
 		v, err := roster.Verify(s)
 		if err != nil {
 			return nil, err
 		}
-		r.set.Add(v)
+		set.Add(v)
 	}
-	r.cur.Store(roster.Evaluate(root, r.set))
-	return r, nil
+	return set, nil
 }
 
 // migrate starts the roster from the devices and nodes tables
@@ -147,6 +164,16 @@ func slug(name string) string {
 
 // Current returns the members in effect.
 func (r *entryRoster) Current() *roster.Roster { return r.cur.Load() }
+
+// entry returns the entry's key and its id on the roster, empty once the
+// roster no longer lists the entry.
+func (r *entryRoster) entry() ([]byte, string) {
+	spki := r.h.auth.PublicKeySPKI()
+	if m := r.Current().FindKey(rosterv1.Role_ROLE_ENTRY, spki); m != nil {
+		return spki, m.ID
+	}
+	return spki, ""
+}
 
 // Admit signs a statement adding m and takes it in.
 func (r *entryRoster) Admit(m *rosterv1.Member) error {
@@ -314,4 +341,88 @@ func (r *entryRoster) cutOff(prev, next *roster.Roster) error {
 		}
 	}
 	return nil
+}
+
+// memberRoles are the roles of the member names ResetRoster takes:
+// devices/ID, nodes/ID and entries/ID, as the API names them.
+var memberRoles = map[string]rosterv1.Role{
+	"devices": rosterv1.Role_ROLE_DEVICE,
+	"nodes":   rosterv1.Role_ROLE_NODE,
+	"entries": rosterv1.Role_ROLE_ENTRY,
+}
+
+// ResetRoster starts the roster's next epoch on dataDir with every member in
+// effect but those drop names (decentralization-spec S8.5), and returns what
+// it evaluates to. Only the root starts epochs, so the entry's key must be
+// the roster's root. The hub must not run on dataDir; it pushes the epoch to
+// the nodes when it starts next. Like a remove, dropping a node deletes this
+// entry's transport settings for it.
+func ResetRoster(dataDir string, drop []string) (*roster.Roster, error) {
+	if conn, err := net.Dial("unix", AdminSocket(dataDir)); err == nil {
+		conn.Close()
+		return nil, fmt.Errorf("hub 正在运行（%s 可连接），请先停止 hub 再开新纪元", AdminSocket(dataDir))
+	}
+	key, spki, err := nodeauth.LoadKey(filepath.Join(dataDir, "identity.pem"))
+	if err != nil {
+		return nil, err
+	}
+	st, err := store.Open(filepath.Join(dataDir, "hub.db"))
+	if err != nil {
+		return nil, err
+	}
+	defer st.Close()
+	root, err := st.Meta(rosterRootKey)
+	if err != nil {
+		return nil, err
+	}
+	if !bytes.Equal(root, spki) {
+		return nil, errors.New("本入口不是名册的根：只有第一个入口，或用备份恢复了它的 identity.pem 的机器，才能开新纪元")
+	}
+	set, err := storedSet(st)
+	if err != nil {
+		return nil, err
+	}
+	cur := roster.Evaluate(root, set)
+	dropped := map[*roster.Member]bool{}
+	for _, name := range drop {
+		role, id, _ := strings.Cut(name, "/")
+		m := cur.FindID(memberRoles[role], id)
+		if m == nil {
+			return nil, fmt.Errorf("名册里没有 %s；成员写成 devices/ID、nodes/ID 或 entries/ID", name)
+		}
+		dropped[m] = true
+	}
+	var members []*rosterv1.Member
+	for _, role := range []rosterv1.Role{rosterv1.Role_ROLE_DEVICE, rosterv1.Role_ROLE_NODE, rosterv1.Role_ROLE_ENTRY} {
+		for _, m := range cur.Members(role) {
+			if dropped[m] {
+				continue
+			}
+			// Under the id it goes by, which a conflict may have changed
+			// (S7.3), so the epoch renames no one.
+			p := proto.CloneOf(m.Proto)
+			p.Id = m.ID
+			members = append(members, p)
+		}
+	}
+	epoch, err := roster.NewEpoch(key, cur.Epoch+1, members, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	v, err := roster.Verify(epoch)
+	if err != nil {
+		return nil, err
+	}
+	if err := st.AddRosterStatement(v.ID[:], epoch); err != nil {
+		return nil, err
+	}
+	for m := range dropped {
+		if m.Proto.Role == rosterv1.Role_ROLE_NODE {
+			if err := st.DeleteNode(m.ID); err != nil {
+				return nil, err
+			}
+		}
+	}
+	set.Add(v)
+	return roster.Evaluate(root, set), nil
 }
