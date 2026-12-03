@@ -2,14 +2,12 @@
   if (window.parent === window || window.__molchuanForwardBridge) return;
   window.__molchuanForwardBridge = true;
 
-  let backDepth = 0;
-
   function navFlags() {
     const nav = window.navigation;
     if (nav && typeof nav.canGoBack === "boolean") {
       return { canGoBack: nav.canGoBack, canGoForward: Boolean(nav.canGoForward) };
     }
-    return { canGoBack: window.history.length > 1, canGoForward: backDepth > 0 };
+    return { canGoBack: window.history.length > 1, canGoForward: true };
   }
 
   function postLocation() {
@@ -29,7 +27,6 @@
 
   const origPushState = window.history.pushState.bind(window.history);
   window.history.pushState = function (...args) {
-    backDepth = 0;
     const ret = origPushState(...args);
     postLocation();
     return ret;
@@ -69,11 +66,9 @@
         break;
       }
       case "back":
-        if (window.history.length > 1) backDepth++;
         window.history.back();
         break;
       case "forward":
-        if (backDepth > 0) backDepth--;
         window.history.forward();
         break;
       case "reload":
