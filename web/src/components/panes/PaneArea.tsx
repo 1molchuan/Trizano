@@ -23,12 +23,13 @@ import { useIsMobile } from "~/hooks/useMediaQuery";
 import { isMacDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
 import { cn } from "~/lib/utils";
 import { useOverlay } from "~/state/overlay";
-import { columnOf, currentPane, panes, setView, useLayout, usePaneView, usePaneViewOf, type PaneKind, type PaneLayout } from "~/state/panes";
+import { columnOf, currentPane, panes, setView, useIdeMode, useLayout, usePaneView, usePaneViewOf, type PaneKind, type PaneLayout } from "~/state/panes";
 
 /** width is the room for the chat and the panes together. */
 export function PaneArea({ width, ...props }: PaneProps & { width: number }) {
   const { scope } = props;
   const layout = useLayout(scope);
+  const ide = useIdeMode(scope);
   const { away, launcher } = usePaneViewOf(scope);
   const status = useSessionStatus(props.nodeId, props.session);
   // Nothing shows before the area is laid out, so a pane never mounts in the wrong place first.
@@ -54,7 +55,7 @@ export function PaneArea({ width, ...props }: PaneProps & { width: number }) {
     else panes.setAway(scope, true);
   });
 
-  useFoldedSidebar(scope, shown && mode !== "sheet");
+  useFoldedSidebar(scope, shown && mode !== "sheet" && !ide);
 
   if (!shown) return null;
 
@@ -137,6 +138,7 @@ export function PaneArea({ width, ...props }: PaneProps & { width: number }) {
       session={props.session}
       workspace={props.workspace}
       layout={layout}
+      ide={ide}
       width={width}
       launcher={launcher}
       status={status}
@@ -194,12 +196,13 @@ function Columns(p: {
   session: PaneProps["session"];
   workspace: PaneProps["workspace"];
   layout: PaneLayout;
+  ide: boolean;
   width: number;
   launcher: boolean;
   status?: SessionStatus;
   pane: (kind: PaneKind) => ReactNode;
 }) {
-  const widths = columnWidths(p.layout.columns, p.width);
+  const widths = columnWidths(p.layout.columns, p.width, p.ide);
   const room = columnRoom(widths.length, p.width);
   const boxes = useRef<(HTMLDivElement | null)[]>([]);
   const canSplit = p.layout.columns.length === 2 || docks(2, p.width);

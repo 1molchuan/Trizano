@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { CHAT_MIN, COLUMN_MIN, DOCK_MIN, columnRoom, columnWidths, docks, dragColumn } from "./paneSizes";
+import { CHAT_MIN, COLUMN_MIN, DOCK_MIN, IDE_CHAT_WIDTH, columnRoom, columnWidths, docks, dragColumn } from "./paneSizes";
 
 const column = (width: number) => ({ id: 0, panes: [], active: "files" as const, width });
 
@@ -24,6 +24,23 @@ describe("columnWidths", () => {
     const widths = columnWidths([column(600), column(600)], main);
     expect(widths.reduce((a, b) => a + b, 0)).toBe(columnRoom(2, main));
     expect(widths).toEqual([438, 600]);
+  });
+
+  it("gives the files column main minus IDE_CHAT_WIDTH in IDE mode instead of 45%", () => {
+    const main = 1440;
+    const widths = columnWidths([column(0)], main, true);
+    expect(widths).toEqual([main - IDE_CHAT_WIDTH - 1]);
+  });
+
+  it("splits the IDE pane width across two columns while keeping chat narrow", () => {
+    const main = 1440;
+    const widths = columnWidths([column(0), column(0)], main, true);
+    expect(widths).toEqual([519, 519]);
+    expect(main - widths[0]! - widths[1]! - 2).toBe(IDE_CHAT_WIDTH);
+
+    // On a tighter viewport, both columns keep at least COLUMN_MIN and chat keeps CHAT_MIN.
+    const tight = CHAT_MIN + 2 * (COLUMN_MIN + 1);
+    expect(columnWidths([column(0), column(0)], tight, true)).toEqual([COLUMN_MIN, COLUMN_MIN]);
   });
 });
 

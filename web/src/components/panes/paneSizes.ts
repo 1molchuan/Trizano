@@ -7,6 +7,8 @@ export const COLUMN_MIN = 320;
 export const CHAT_MIN = 360;
 /** The least room for the chat and the panes in which the panes dock beside the chat rather than float over it. */
 export const DOCK_MIN = 900;
+/** The chat's target width in IDE mode (380-420 px); the panes take the remaining room. */
+export const IDE_CHAT_WIDTH = 400;
 /** The share of the room a column takes until it is resized. */
 const COLUMN_SHARE = 0.45;
 
@@ -22,10 +24,15 @@ export function columnRoom(columns: number, main: number): number {
   return main - CHAT_MIN - columns;
 }
 
-/** The columns' widths: as set or COLUMN_SHARE of the room split evenly, at least COLUMN_MIN each, narrowed from the left to leave the chat CHAT_MIN. */
-export function columnWidths(columns: PaneColumn[], main: number): number[] {
+/**
+ * The columns' widths: as set or derived from main (leaving IDE_CHAT_WIDTH in
+ * IDE mode, else COLUMN_SHARE of main) split evenly, at least COLUMN_MIN each,
+ * narrowed from the left to leave the chat CHAT_MIN.
+ */
+export function columnWidths(columns: PaneColumn[], main: number, ide = false): number[] {
   const room = columnRoom(columns.length, main);
-  const wanted = columns.map((c) => Math.max(COLUMN_MIN, c.width || Math.round((main * COLUMN_SHARE) / columns.length)));
+  const fallback = ide ? main - IDE_CHAT_WIDTH - columns.length : main * COLUMN_SHARE;
+  const wanted = columns.map((c) => Math.max(COLUMN_MIN, c.width || Math.round(fallback / columns.length)));
   let over = sum(wanted) - room;
   return wanted.map((w) => {
     const cut = Math.max(0, Math.min(over, w - COLUMN_MIN));
