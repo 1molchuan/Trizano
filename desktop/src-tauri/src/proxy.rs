@@ -19,11 +19,11 @@ use axum::routing::{any, get, post};
 use axum::{Json, Router};
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
-use futures_util::{SinkExt, StreamExt};
+use futures_util::{SinkExt, Stream, StreamExt};
 use rand::rngs::OsRng;
 use rand::RngCore;
 use rust_embed::RustEmbed;
-use serde::de::DeserializeOwned;
+use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 use tokio::net::TcpListener;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -32,7 +32,7 @@ use url::Url;
 
 use crate::crypto::{verify_asn1_der, DeviceKey};
 use crate::standalone::StandaloneManager;
-use crate::store::{DesktopMode, DesktopStateSnapshot, Entry, HubStore, Route};
+use crate::store::{DesktopMode, DesktopStateSnapshot, Entry, EntryRef, HubStore, Route};
 
 const DESKTOP_SECRET_HEADER: &str = "x-molchuan-desktop-secret";
 
@@ -42,6 +42,8 @@ const TICKET_HEADER: &str = "x-molchuan-token";
 
 /// How far an entry's Hello timestamp may be from this clock.
 const HELLO_MAX_SKEW_MS: i64 = 5 * 60 * 1000;
+
+const WATCH_PATH: &str = "/molchuan.hub.v1.EventService/Watch";
 
 /// Where the window loads the Web UI from. The WebView keeps what the UI
 /// stores, like this device's settings and layout, by origin, so the port
@@ -367,6 +369,9 @@ async fn api_set_hub_auth(
         .set_hub_auth(&body.hub_id, body.token, body.device_name)
     {
         return json_err(StatusCode::BAD_REQUEST, e);
+    }
+    if body.hub_id != "standalone" {
+        tokio::spawn(refresh_entries(state.clone(), body.hub_id));
     }
     Json(state.rt.snapshot()).into_response()
 }
@@ -703,10 +708,13 @@ async fn proxy_http(state: ProxyState, req: Request) -> Response {
         body,
     )
     .await;
-    let upstream_resp = match sent {
-        Ok(resp) => resp,
+    let (upstream_resp, checked) = match sent {
+        Ok(sent) => sent,
         Err(e) => return (StatusCode::BAD_GATEWAY, e).into_response(),
     };
+    if checked {
+        tokio::spawn(refresh_entries(state.clone(), route.hub_id.clone()));
+    }
 
     let status = StatusCode::from_u16(upstream_resp.status().as_u16())
         .unwrap_or(StatusCode::BAD_GATEWAY);
@@ -730,8 +738,16 @@ async fn proxy_http(state: ProxyState, req: Request) -> Response {
     }
 
     let stream = upstream_resp.bytes_stream();
+    let body = if route.is_remote() && parts.uri.path() == WATCH_PATH {
+        let hub_id = route.hub_id.clone();
+        Body::from_stream(tap_roster_changes(stream, move || {
+            tokio::spawn(refresh_entries(state.clone(), hub_id.clone()));
+        }))
+    } else {
+        Body::from_stream(stream)
+    };
     response_builder
-        .body(Body::from_stream(stream))
+        .body(body)
         .unwrap_or_else(|_| (StatusCode::INTERNAL_SERVER_ERROR, "proxy stream error").into_response())
 }
 
@@ -754,16 +770,18 @@ fn failover_order(current: usize, len: usize) -> impl Iterator<Item = usize> {
 /// one that can be reached, which becomes current (decentralization-spec
 /// S11.2). Before the ticket of a remote hub first goes to an entry in this
 /// process, the entry proves with Hello that it holds the key pinned for it;
-/// one that does not is skipped.
+/// one that does not is skipped. Returns the answer and whether the entry's
+/// Hello was checked just now.
 async fn via_group<T, Fut: Future<Output = Attempt<T>>>(
     state: &ProxyState,
     route: &Route,
     mut send: impl FnMut(String) -> Fut,
-) -> Result<T, String> {
+) -> Result<(T, bool), String> {
     let mut failures = Vec::new();
     for i in failover_order(route.current, route.entries.len()) {
         let entry = &route.entries[i];
-        if route.is_remote() && route.token.is_some() && !state.is_verified(entry) {
+        let check = route.is_remote() && route.token.is_some() && !state.is_verified(entry);
+        if check {
             let key = match hello(&state.http, &entry.origin, entry.key.as_deref()).await {
                 Ok(key) => key,
                 Err(e) => {
@@ -788,7 +806,7 @@ async fn via_group<T, Fut: Future<Output = Attempt<T>>>(
                 if i != route.current {
                     state.rt.hubs.set_current(&route.hub_id, &entry.origin)?;
                 }
-                return Ok(answer);
+                return Ok((answer, check));
             }
             Attempt::Unreachable(e) => failures.push(format!("{}：{e}", entry.origin)),
         }
@@ -817,8 +835,8 @@ async fn send_upstream(
     headers: &HeaderMap,
     page_origin: bool,
     body: Bytes,
-) -> Result<reqwest::Response, String> {
-    let answer = via_group(state, route, |base| {
+) -> Result<(reqwest::Response, bool), String> {
+    let (answer, checked) = via_group(state, route, |base| {
         let mut builder = state
             .http
             .request(method.clone(), format!("{base}{path_and_query}"))
@@ -843,7 +861,7 @@ async fn send_upstream(
     .await?;
     let resp = answer?;
     keep_ticket(state, route, resp.headers())?;
-    Ok(resp)
+    Ok((resp, checked))
 }
 
 /// Saves the ticket an entry renewed in its response headers.
@@ -921,6 +939,103 @@ async fn read_json<T: DeserializeOwned>(resp: reqwest::Response) -> Result<T, St
     serde_json::from_slice(&bytes).map_err(|e| e.to_string())
 }
 
+#[derive(Deserialize)]
+struct ListEntriesRes {
+    // proto3 JSON leaves out an empty list.
+    #[serde(default)]
+    entries: Vec<EntryRes>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EntryRes {
+    name: String,
+    #[serde(default)]
+    title: String,
+    origin: String,
+    public_key: String,
+}
+
+/// Reloads the other entries of the hub's group from the roster. It runs on
+/// its own, so the log is the only place a failure can go.
+async fn refresh_entries(state: ProxyState, hub_id: String) {
+    if let Err(e) = list_entries(&state, &hub_id).await {
+        eprintln!("刷新 Hub {hub_id} 的入口列表失败：{e}");
+    }
+}
+
+async fn list_entries(state: &ProxyState, hub_id: &str) -> Result<(), String> {
+    let route = state
+        .rt
+        .hubs
+        .hub_route(hub_id)
+        .ok_or_else(|| "指定的 Hub 不存在".to_string())?;
+    let mut headers = HeaderMap::new();
+    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    let (resp, _) = send_upstream(
+        state,
+        &route,
+        reqwest::Method::POST,
+        "/molchuan.hub.v1.DeviceService/ListEntries",
+        &headers,
+        false,
+        Bytes::from_static(b"{}"),
+    )
+    .await?;
+    let listed: ListEntriesRes = read_json(resp).await?;
+    let entries = listed
+        .entries
+        .into_iter()
+        .map(|e| EntryRef {
+            id: e.name.trim_start_matches("entries/").to_string(),
+            title: e.title,
+            origin: e.origin,
+            key: e.public_key,
+        })
+        .collect();
+    state.rt.hubs.set_entries(hub_id, entries)
+}
+
+/// Passes a Watch stream on as it comes, calling on_roster for each
+/// RosterChanged event in it. The page reads the stream as Connect JSON:
+/// envelopes of a flags byte, a big-endian u32 length and a message.
+fn tap_roster_changes<S, E>(
+    stream: S,
+    on_roster: impl Fn() + Send + 'static,
+) -> impl Stream<Item = Result<Bytes, E>>
+where
+    S: Stream<Item = Result<Bytes, E>>,
+{
+    let mut pending = Vec::new();
+    stream.inspect(move |chunk| {
+        let Ok(bytes) = chunk else { return };
+        pending.extend_from_slice(bytes);
+        while pending.len() >= 5 {
+            let len = u32::from_be_bytes([pending[1], pending[2], pending[3], pending[4]]) as usize;
+            if pending.len() < 5 + len {
+                break;
+            }
+            // Flag 0x02 marks the end-of-stream message, which carries no event.
+            if pending[0] & 0x02 == 0 && is_roster_changed(&pending[5..5 + len]) {
+                on_roster();
+            }
+            pending.drain(..5 + len);
+        }
+    })
+}
+
+fn is_roster_changed(message: &[u8]) -> bool {
+    #[derive(Deserialize)]
+    struct WatchRes {
+        event: Event,
+    }
+    #[derive(Deserialize)]
+    struct Event {
+        roster: Option<IgnoredAny>,
+    }
+    serde_json::from_slice::<WatchRes>(message).is_ok_and(|res| res.event.roster.is_some())
+}
+
 async fn proxy_websocket(state: ProxyState, ws: WebSocketUpgrade, parts: Parts) -> Response {
     let Some(route) = state.rt.hubs.active_route() else {
         return (StatusCode::SERVICE_UNAVAILABLE, "请先选择启动模式或配置 Hub 地址").into_response();
@@ -944,7 +1059,7 @@ async fn bridge_ws(
     client_ws: WebSocket,
     path_and_query: String,
 ) -> Result<(), String> {
-    let dialed = via_group(&state, &route, |base| {
+    let (dialed, checked) = via_group(&state, &route, |base| {
         let ws_base = if let Some(rest) = base.strip_prefix("https://") {
             format!("wss://{rest}")
         } else if let Some(rest) = base.strip_prefix("http://") {
@@ -979,6 +1094,9 @@ async fn bridge_ws(
     .await?;
     let (upstream_ws, upstream_resp) = dialed?;
     keep_ticket(&state, &route, upstream_resp.headers())?;
+    if checked {
+        tokio::spawn(refresh_entries(state.clone(), route.hub_id.clone()));
+    }
 
     let (mut client_tx, mut client_rx) = client_ws.split();
     let (mut upstream_tx, mut upstream_rx) = upstream_ws.split();

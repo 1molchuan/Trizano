@@ -296,6 +296,12 @@ impl HubStore {
         }
     }
 
+    /// The route of a remote hub, active or not.
+    pub fn hub_route(&self, hub_id: &str) -> Option<Route> {
+        let guard = self.inner.read().ok()?;
+        guard.hubs.iter().find(|h| h.id == hub_id).map(StoredHub::route)
+    }
+
     /// Records the entry at origin as the one to try first, unless the list
     /// changed meanwhile and dropped it.
     pub fn set_current(&self, hub_id: &str, origin: &str) -> Result<(), String> {
@@ -319,6 +325,26 @@ impl HubStore {
                 Some(i) => hub.entries[i - 1].key = key,
                 None => return Err(format!("{origin} 不在这个 Hub 的入口列表里")),
             }
+        }
+        self.persist()
+    }
+
+    /// Replaces the other entries of the hub's group with the roster's list.
+    /// The entry at `url` stays first: the roster may list it under another
+    /// origin or none. The current entry stays current while it is listed.
+    pub fn set_entries(&self, hub_id: &str, listed: Vec<EntryRef>) -> Result<(), String> {
+        {
+            let mut guard = self.inner.write().map_err(|_| "store lock poisoned")?;
+            let hub = find_hub(&mut guard.hubs, hub_id)?;
+            let current = match hub.current {
+                0 => hub.url.clone(),
+                i => hub.entries[i - 1].origin.clone(),
+            };
+            hub.entries = listed
+                .into_iter()
+                .filter(|e| hub.key.as_deref() != Some(e.key.as_str()))
+                .collect();
+            hub.current = hub.position(&current).unwrap_or(0);
         }
         self.persist()
     }
