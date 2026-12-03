@@ -47,6 +47,7 @@ vi.mock("~/rpc/client", () => ({
       listTasks: async () => ({ tasks: [] }),
     },
     terminals: { listTerminals: async () => ({ terminals: [] }) },
+    browser: { listTabs: async () => ({ tabs: [] }) },
     system: { getSettings: async () => ({ settings: undefined }) },
   }),
 }));
@@ -59,6 +60,7 @@ const nodeData = (): NodeData => ({
   workspaces: {},
   sessions: {},
   terminals: {},
+  browserTabs: {},
   tasks: {},
   settings: undefined,
 });

@@ -45,6 +45,7 @@ function node(id: string, workspaces: string[], sessions: Session[]): NodeData {
     ),
     sessions: Object.fromEntries(sessions.map((s) => [s.name, s])),
     terminals: {},
+    browserTabs: {},
     tasks: {},
     settings: undefined,
   };

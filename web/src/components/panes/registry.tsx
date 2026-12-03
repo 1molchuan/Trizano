@@ -1,12 +1,23 @@
-import { DiffIcon, FolderIcon, ListIcon, MessageCircleIcon, SquareTerminalIcon, type LucideIcon } from "lucide-react";
+import {
+  DiffIcon,
+  FolderIcon,
+  GlobeIcon,
+  ListIcon,
+  MessageCircleIcon,
+  ServerIcon,
+  SquareTerminalIcon,
+  type LucideIcon,
+} from "lucide-react";
 import type { JSX } from "react";
 
 import type { Agent } from "@molchuan/proto/node/v1/agent";
 import type { Session } from "@molchuan/proto/node/v1/session";
 import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
+import { BrowserPane } from "~/components/panes/browser/BrowserPane";
 import { DiffPane } from "~/components/panes/diff/DiffPane";
 import { FilesPane } from "~/components/panes/files/FilesPane";
+import { ServicesPane } from "~/components/panes/services/ServicesPane";
 import { SideChatPane } from "~/components/panes/sidechat/SideChatPane";
 import { TasksPane } from "~/components/panes/tasks/TasksPane";
 import { TerminalsPane } from "~/components/panes/terminal/TerminalsPane";
@@ -36,6 +47,8 @@ export const PANES: Record<
   diff: { title: "更改", icon: DiffIcon, command: "pane.diff", retain: false, component: DiffPane },
   files: { title: "文件", icon: FolderIcon, command: "pane.files", retain: true, component: FilesPane },
   sidechat: { title: "侧栏对话", icon: MessageCircleIcon, command: "pane.sidechat", retain: true, component: SideChatPane },
+  services: { title: "服务", icon: ServerIcon, command: "pane.services", retain: false, component: ServicesPane },
+  browser: { title: "浏览器", icon: GlobeIcon, command: "pane.browser", retain: true, component: BrowserPane },
 };
 
 export const PANE_KINDS = Object.keys(PANES) as PaneKind[];

@@ -185,7 +185,7 @@ async function catchUp(nodeIds: string[]) {
 }
 
 function emptyNodeData(node: Node): NodeData {
-  return { node, agents: [], workspaces: {}, sessions: {}, terminals: {}, tasks: {}, settings: undefined };
+  return { node, agents: [], workspaces: {}, sessions: {}, terminals: {}, browserTabs: {}, tasks: {}, settings: undefined };
 }
 
 function nodeChanged(node: Node) {
@@ -220,11 +220,12 @@ function nodeRemoved(id: string) {
 export async function reloadNode(nodeId: string) {
   const epoch = storeEpoch();
   const api = nodeApi(nodeId);
-  const [agents, workspaces, sessions, terminals, tasks, settings] = await Promise.all([
+  const [agents, workspaces, sessions, terminals, browserTabs, tasks, settings] = await Promise.all([
     api.agents.listAgents({}),
     api.workspaces.listWorkspaces({}),
     api.sessions.listSessions({}),
     api.terminals.listTerminals({}),
+    api.browser.listTabs({}),
     api.sessions.listTasks({}),
     api.system.getSettings({}),
   ]);
@@ -241,6 +242,7 @@ export async function reloadNode(nodeId: string) {
           workspaces: Object.fromEntries(workspaces.workspaces.map((w) => [w.name, w])),
           sessions: Object.fromEntries(sessions.sessions.map((x) => [x.name, x])),
           terminals: Object.fromEntries(terminals.terminals.map((t) => [t.name, t])),
+          browserTabs: Object.fromEntries(browserTabs.tabs.map((t) => [t.name, t])),
           tasks: Object.fromEntries(tasks.tasks.map((t) => [t.name, t])),
           settings: settings.settings,
         },
@@ -417,6 +419,18 @@ async function applyNodeEvent(nodeId: string, ev: NodeEvent) {
       updateNode(nodeId, (n) => {
         const { [kind.value.name]: _, ...terminals } = n.terminals;
         return { ...n, terminals };
+      });
+      return;
+    case "browserTab":
+      updateNode(nodeId, (n) => ({
+        ...n,
+        browserTabs: { ...n.browserTabs, [kind.value.tab!.name]: kind.value.tab! },
+      }));
+      return;
+    case "browserTabRemoved":
+      updateNode(nodeId, (n) => {
+        const { [kind.value.name]: _, ...browserTabs } = n.browserTabs;
+        return { ...n, browserTabs };
       });
       return;
     case "items":
