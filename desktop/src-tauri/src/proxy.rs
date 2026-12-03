@@ -43,6 +43,10 @@ const TICKET_HEADER: &str = "x-molchuan-token";
 /// How far an entry's Hello timestamp may be from this clock.
 const HELLO_MAX_SKEW_MS: i64 = 5 * 60 * 1000;
 
+/// How long to wait on the current entry's Hello before starting the next one
+/// (decentralization-spec S11.3).
+const HAPPY_EYEBALLS_DELAY: Duration = Duration::from_millis(250);
+
 const WATCH_PATH: &str = "/molchuan.hub.v1.EventService/Watch";
 
 /// Where the window loads the Web UI from. The WebView keeps what the UI
@@ -107,6 +111,10 @@ struct ProxyState {
     /// Entries whose Hello this process checked, by origin and key: the
     /// ticket goes to no other.
     verified: Arc<Mutex<HashSet<(String, String)>>>,
+    /// Hubs whose current entry this process reached on its last send. Missing
+    /// on the first send of the process or after the current entry was
+    /// unreachable, which makes `via_group` race Hello before sending.
+    reached: Arc<Mutex<HashSet<String>>>,
 }
 
 /// Starts the localhost-only desktop control API + Hub reverse proxy + static
@@ -136,6 +144,7 @@ pub async fn start(rt: DesktopRuntime) -> Result<u16, String> {
         http,
         origin: format!("http://127.0.0.1:{port}"),
         verified: Arc::default(),
+        reached: Arc::default(),
     };
     let app = Router::new()
         .route("/_desktop/state", get(api_get_state))
@@ -798,49 +807,143 @@ fn failover_order(current: usize, len: usize) -> impl Iterator<Item = usize> {
     (0..len).map(move |k| (current + k) % len)
 }
 
+/// Races Hello on the current entry and the next one (decentralization-spec
+/// S11.3): the current entry starts at once, the next after 250ms or if the
+/// current entry fails sooner. The first to pass wins and the other is dropped.
+async fn race_hello<'a, T, F, Fut>(
+    entries: &'a [T],
+    current: usize,
+    mut check: F,
+) -> Result<(usize, String), String>
+where
+    F: FnMut(&'a T) -> Fut,
+    Fut: Future<Output = Result<String, String>>,
+{
+    let next = (current + 1) % entries.len();
+    let first = check(&entries[current]);
+    tokio::pin!(first);
+
+    let first_err = tokio::select! {
+        biased;
+        res = &mut first => match res {
+            Ok(key) => return Ok((current, key)),
+            Err(e) => Some(e),
+        },
+        _ = tokio::time::sleep(HAPPY_EYEBALLS_DELAY) => None,
+    };
+    if let Some(e1) = first_err {
+        return match check(&entries[next]).await {
+            Ok(key) => Ok((next, key)),
+            Err(e2) => Err(format!("{e1}；{e2}")),
+        };
+    }
+
+    let second = check(&entries[next]);
+    tokio::pin!(second);
+    tokio::select! {
+        res = &mut first => match res {
+            Ok(key) => Ok((current, key)),
+            Err(e1) => match second.await {
+                Ok(key) => Ok((next, key)),
+                Err(e2) => Err(format!("{e1}；{e2}")),
+            },
+        },
+        res = &mut second => match res {
+            Ok(key) => Ok((next, key)),
+            Err(e2) => match first.await {
+                Ok(key) => Ok((current, key)),
+                Err(e1) => Err(format!("{e1}；{e2}")),
+            },
+        },
+    }
+}
+
+/// Whether a response is a reverse-proxy or tunnel error page (502/530 without
+/// JSON), rather than a Connect error from the entry itself.
+fn is_gateway_error(status: u16, headers: &HeaderMap) -> bool {
+    if !matches!(status, 502 | 530) {
+        return false;
+    }
+    let is_json = headers
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(';').next())
+        .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("application/json"));
+    !is_json
+}
+
 /// Sends through the route's group: to its current entry, else to the next
 /// one that can be reached, which becomes current (decentralization-spec
-/// S11.2). Before the ticket of a remote hub first goes to an entry in this
-/// process, the entry proves with Hello that it holds the key pinned for it;
-/// one that does not is skipped. Returns the answer and whether the entry's
-/// Hello was checked just now.
+/// S11.2, S11.3). On the first send to a multi-entry group in this process, or
+/// after the current entry was unreachable, races Hello on the current entry
+/// and the next one before sending. Before the ticket of a remote hub first
+/// goes to an entry in this process, the entry proves with Hello that it holds
+/// the key pinned for it; one that does not is skipped. Returns the answer and
+/// whether the entry's Hello was checked just now.
 async fn via_group<T, Fut: Future<Output = Attempt<T>>>(
     state: &ProxyState,
     route: &Route,
     mut send: impl FnMut(String) -> Fut,
 ) -> Result<(T, bool), String> {
     let mut failures = Vec::new();
-    for i in failover_order(route.current, route.entries.len()) {
+    let mut current = route.current;
+    let mut raced: Option<(usize, bool)> = None;
+    let mut skip = 0;
+
+    if route.entries.len() > 1 && !state.is_reached(&route.hub_id) {
+        match race_hello(&route.entries, current, |entry| async move {
+            hello(&state.http, &entry.origin, entry.key.as_deref())
+                .await
+                .map_err(|e| format!("{}：{e}", entry.origin))
+        })
+        .await
+        {
+            Ok((winner, key)) => {
+                let entry = &route.entries[winner];
+                if winner != current {
+                    state.rt.hubs.set_current(&route.hub_id, &entry.origin)?;
+                    current = winner;
+                }
+                let fresh = state.record_verified(&route.hub_id, entry, key)?;
+                raced = Some((winner, fresh));
+            }
+            Err(e) => {
+                failures.push(e);
+                skip = 2;
+            }
+        }
+    }
+
+    for i in failover_order(current, route.entries.len()).skip(skip) {
         let entry = &route.entries[i];
-        let check = route.is_remote() && route.token.is_some() && !state.is_verified(entry);
-        if check {
+        let checked = if let Some((_, fresh)) = raced.filter(|(w, _)| *w == i) {
+            fresh && route.token.is_some()
+        } else if route.is_remote() && route.token.is_some() && !state.is_verified(entry) {
             let key = match hello(&state.http, &entry.origin, entry.key.as_deref()).await {
                 Ok(key) => key,
                 Err(e) => {
+                    state.mark_unreachable(&route.hub_id);
                     failures.push(format!("{}：{e}", entry.origin));
                     continue;
                 }
             };
-            if entry.key.is_none() {
-                state
-                    .rt
-                    .hubs
-                    .pin_key(&route.hub_id, &entry.origin, key.clone())?;
-            }
-            state
-                .verified
-                .lock()
-                .expect("verified entries lock")
-                .insert((entry.origin.clone(), key));
-        }
+            state.record_verified(&route.hub_id, entry, key)?;
+            true
+        } else {
+            false
+        };
         match send(entry.origin.clone()).await {
             Attempt::Done(answer) => {
-                if i != route.current {
+                if i != current {
                     state.rt.hubs.set_current(&route.hub_id, &entry.origin)?;
                 }
-                return Ok((answer, check));
+                state.mark_reached(&route.hub_id);
+                return Ok((answer, checked));
             }
-            Attempt::Unreachable(e) => failures.push(format!("{}：{e}", entry.origin)),
+            Attempt::Unreachable(e) => {
+                state.mark_unreachable(&route.hub_id);
+                failures.push(format!("{}：{e}", entry.origin));
+            }
         }
     }
     Err(format!("无法连接 Hub：{}", failures.join("；")))
@@ -853,6 +956,38 @@ impl ProxyState {
             .key
             .as_ref()
             .is_some_and(|key| verified.contains(&(entry.origin.clone(), key.clone())))
+    }
+
+    fn record_verified(&self, hub_id: &str, entry: &Entry, key: String) -> Result<bool, String> {
+        if entry.key.is_none() {
+            self.rt.hubs.pin_key(hub_id, &entry.origin, key.clone())?;
+        }
+        Ok(self
+            .verified
+            .lock()
+            .expect("verified entries lock")
+            .insert((entry.origin.clone(), key)))
+    }
+
+    fn is_reached(&self, hub_id: &str) -> bool {
+        self.reached
+            .lock()
+            .expect("reached hubs lock")
+            .contains(hub_id)
+    }
+
+    fn mark_reached(&self, hub_id: &str) {
+        self.reached
+            .lock()
+            .expect("reached hubs lock")
+            .insert(hub_id.to_string());
+    }
+
+    fn mark_unreachable(&self, hub_id: &str) {
+        self.reached
+            .lock()
+            .expect("reached hubs lock")
+            .remove(hub_id);
     }
 }
 
@@ -884,6 +1019,9 @@ async fn send_upstream(
         }
         async move {
             match builder.send().await {
+                Ok(resp) if is_gateway_error(resp.status().as_u16(), resp.headers()) => {
+                    Attempt::Unreachable(resp.status().to_string())
+                }
                 Ok(resp) => Attempt::Done(Ok(resp)),
                 Err(err) if err.is_connect() => Attempt::Unreachable(err.to_string()),
                 Err(err) => Attempt::Done(Err(format!("无法连接 Hub ({base})：{err}"))),
@@ -1119,6 +1257,11 @@ async fn bridge_ws(
             match tokio_tungstenite::connect_async(request).await {
                 Ok(dialed) => Attempt::Done(Ok(dialed)),
                 Err(TungError::Io(e)) => Attempt::Unreachable(e.to_string()),
+                Err(TungError::Http(resp))
+                    if is_gateway_error(resp.status().as_u16(), resp.headers()) =>
+                {
+                    Attempt::Unreachable(resp.status().to_string())
+                }
                 Err(e) => Attempt::Done(Err(format!("upstream ws dial failed: {e}"))),
             }
         }
@@ -1222,6 +1365,49 @@ mod tests {
         assert_eq!(failover_order(0, 3).collect::<Vec<_>>(), [0, 1, 2]);
         assert_eq!(failover_order(1, 3).collect::<Vec<_>>(), [1, 2, 0]);
         assert_eq!(failover_order(0, 1).collect::<Vec<_>>(), [0]);
+    }
+
+    #[tokio::test]
+    async fn race_hello_picks_next_when_current_is_slow() {
+        let start = std::time::Instant::now();
+        let winner = race_hello(&["a", "b"], 0, |entry| async move {
+            if *entry == "a" {
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                Ok("key-a".to_string())
+            } else {
+                Ok("key-b".to_string())
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(winner, (1, "key-b".to_string()));
+        assert!(start.elapsed() < Duration::from_secs(2));
+    }
+
+    #[tokio::test]
+    async fn race_hello_starts_next_immediately_when_current_fails() {
+        let start = std::time::Instant::now();
+        let winner = race_hello(&["a", "b"], 0, |entry| async move {
+            if *entry == "a" {
+                Err("down".to_string())
+            } else {
+                Ok("key-b".to_string())
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(winner, (1, "key-b".to_string()));
+        assert!(start.elapsed() < Duration::from_millis(150));
+    }
+
+    #[tokio::test]
+    async fn race_hello_returns_error_when_both_fail() {
+        let err = race_hello(&["a", "b"], 0, |entry| async move {
+            Err(format!("{entry} down"))
+        })
+        .await
+        .unwrap_err();
+        assert!(err.contains("a down") && err.contains("b down"));
     }
 
     #[tokio::test]
