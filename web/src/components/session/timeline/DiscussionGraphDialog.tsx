@@ -1,12 +1,13 @@
+import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { useNavigate } from "@tanstack/react-router";
-import { GitForkIcon, Maximize2Icon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
+import { ArrowUpRightIcon, GitForkIcon, LocateFixedIcon, Maximize2Icon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
 import type { DiscussionGraph, GraphEdge, GraphNode } from "@molchuan/proto/node/v1/item";
 
 import { AgentIcon } from "~/components/AgentIcon";
 import { Button } from "~/components/ui/button";
-import { Dialog, DialogPopup, DialogTitle } from "~/components/ui/dialog";
+import { Dialog, DialogBackdrop, DialogPortal, DialogTitle } from "~/components/ui/dialog";
 import { sessionIdOf } from "~/state/store";
 
 import { useTimelineCtx } from "./context";
@@ -15,6 +16,8 @@ const CANVAS_PAD = 24;
 const MIN_SCALE = 0.25;
 const MAX_SCALE = 3;
 const INITIAL_MAX_SCALE = 1.15;
+const NARROW_WIDTH_PX = 640;
+const NARROW_MIN_INITIAL_SCALE = 0.7;
 const DRAG_THRESHOLD_PX = 5;
 
 interface ViewportTransform {
@@ -30,10 +33,32 @@ function clamp(v: number, min: number, max: number): number {
 function fitTransform(graph: DiscussionGraph, vw: number, vh: number): ViewportTransform {
   const contentW = Math.max(graph.width, 1) + CANVAS_PAD * 2;
   const contentH = Math.max(graph.height, 1) + CANVAS_PAD * 2;
+  if (vw < NARROW_WIDTH_PX) {
+    const scale = clamp(
+      Math.min(Math.max(vw / contentW, NARROW_MIN_INITIAL_SCALE), INITIAL_MAX_SCALE),
+      MIN_SCALE,
+      MAX_SCALE,
+    );
+    return { tx: CANVAS_PAD * scale, ty: CANVAS_PAD * scale, scale };
+  }
   const scale = clamp(Math.min(vw / contentW, INITIAL_MAX_SCALE), MIN_SCALE, MAX_SCALE);
   const tx = contentW * scale < vw ? (vw - contentW * scale) / 2 + CANVAS_PAD * scale : CANVAS_PAD * scale;
   const ty = contentH * scale < vh ? (vh - contentH * scale) / 2 + CANVAS_PAD * scale : CANVAS_PAD * scale;
   return { tx, ty, scale };
+}
+
+function useCoarsePointer(): boolean {
+  const [coarse, setCoarse] = useState(
+    () => typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches,
+  );
+  useEffect(() => {
+    const mq = window.matchMedia("(pointer: coarse)");
+    const update = () => setCoarse(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+  return coarse;
 }
 
 /** Rough visual character-unit width for sizing and truncating SVG labels. */
@@ -139,7 +164,7 @@ interface NodeStyle {
   opacity: number;
   titleColor: string;
   subtitleColor: string;
-  badge?: { text: string; fill: string; textColor: string };
+  badge?: { text: string; fill: string; stroke: string; textColor: string };
   pulsing: boolean;
 }
 
@@ -189,14 +214,24 @@ function nodeVisualStyle(node: GraphNode): NodeStyle {
       stroke = "var(--destructive)";
       strokeWidth = 1.8;
       strokeDash = undefined;
-      badge = { text: "失败", fill: "var(--destructive)", textColor: "var(--destructive-foreground)" };
+      badge = {
+        text: "失败",
+        fill: "color-mix(in srgb, var(--destructive) 16%, var(--card))",
+        stroke: "color-mix(in srgb, var(--destructive) 45%, transparent)",
+        textColor: "var(--destructive-foreground)",
+      };
       break;
     case "winner":
       fill = "var(--success-surface)";
       stroke = "var(--success)";
       strokeWidth = 2.2;
       strokeDash = undefined;
-      badge = { text: "胜出", fill: "var(--success)", textColor: "var(--success-foreground)" };
+      badge = {
+        text: "胜出",
+        fill: "color-mix(in srgb, var(--success) 16%, var(--card))",
+        stroke: "color-mix(in srgb, var(--success) 45%, transparent)",
+        textColor: "var(--success-foreground)",
+      };
       break;
     case "eliminated":
       opacity = 0.48;
@@ -226,7 +261,7 @@ function nodeVisualStyle(node: GraphNode): NodeStyle {
 
 /**
  * Interactive full-tree dialog rendered with SVG, supporting mouse/touch pan,
- * wheel zoom, two-finger pinch zoom, timeline jump on node click, and child
+ * wheel pan, Ctrl/Cmd+wheel and two-finger pinch zoom, timeline jump, and child
  * session navigation.
  */
 export function DiscussionGraphDialog({
@@ -240,12 +275,12 @@ export function DiscussionGraphDialog({
 }) {
   const { nodeId, onJumpToItem } = useTimelineCtx();
   const navigate = useNavigate();
+  const coarse = useCoarsePointer();
 
   const [canvasEl, setCanvasEl] = useState<HTMLDivElement | null>(null);
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   const [xf, setXf] = useState<ViewportTransform>({ tx: CANVAS_PAD, ty: CANVAS_PAD, scale: 1 });
-  const xfRef = useRef(xf);
-  xfRef.current = xf;
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const fittedForOpenRef = useRef(false);
 
   // Active pointers for single-finger pan and two-finger pinch zoom.
@@ -260,6 +295,7 @@ export function DiscussionGraphDialog({
       fittedForOpenRef.current = false;
       pointersRef.current.clear();
       pinchRef.current = null;
+      setSelectedNodeId(null);
       return;
     }
     if (!canvasEl) return;
@@ -281,24 +317,31 @@ export function DiscussionGraphDialog({
     setXf(fitTransform(graph, viewport.width, viewport.height));
   }, [open, viewport.width, viewport.height, graph]);
 
-  // Native non-passive wheel listener to zoom smoothly around the cursor without page scroll.
+  // Plain wheel pans the canvas; Ctrl/Cmd+wheel (including trackpad pinch) zooms around the cursor.
   useEffect(() => {
     if (!open || !canvasEl) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      const rect = canvasEl.getBoundingClientRect();
-      const mx = e.clientX - rect.left;
-      const my = e.clientY - rect.top;
-      const factor = Math.exp(-e.deltaY * 0.0018);
-      setXf((prev) => {
-        const nextScale = clamp(prev.scale * factor, MIN_SCALE, MAX_SCALE);
-        const ratio = nextScale / prev.scale;
-        return {
-          scale: nextScale,
-          tx: mx - (mx - prev.tx) * ratio,
-          ty: my - (my - prev.ty) * ratio,
-        };
-      });
+      if (e.ctrlKey || e.metaKey) {
+        const rect = canvasEl.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+        const sensitivity = Math.abs(e.deltaY) < 40 ? 0.008 : 0.002;
+        const factor = Math.exp(-e.deltaY * sensitivity);
+        setXf((prev) => {
+          const nextScale = clamp(prev.scale * factor, MIN_SCALE, MAX_SCALE);
+          const ratio = nextScale / prev.scale;
+          return {
+            scale: nextScale,
+            tx: mx - (mx - prev.tx) * ratio,
+            ty: my - (my - prev.ty) * ratio,
+          };
+        });
+        return;
+      }
+      const dx = e.shiftKey && e.deltaX === 0 ? e.deltaY : e.deltaX;
+      const dy = e.shiftKey && e.deltaX === 0 ? 0 : e.deltaY;
+      setXf((prev) => ({ ...prev, tx: prev.tx - dx, ty: prev.ty - dy }));
     };
     canvasEl.addEventListener("wheel", onWheel, { passive: false });
     return () => canvasEl.removeEventListener("wheel", onWheel);
@@ -403,7 +446,7 @@ export function DiscussionGraphDialog({
     }
   };
 
-  const { treeEdges, crossEdges } = useMemo(() => {
+  const { nodeById, treeEdges, crossEdges } = useMemo(() => {
     const byId = new Map(graph.nodes.map((n) => [n.id, n]));
     const tree: EdgePath[] = [];
     const cross: EdgePath[] = [];
@@ -413,19 +456,29 @@ export function DiscussionGraphDialog({
       if (edge.kind === "tree") tree.push(built);
       else cross.push(built);
     });
-    return { treeEdges: tree, crossEdges: cross };
+    return { nodeById: byId, treeEdges: tree, crossEdges: cross };
   }, [graph.nodes, graph.edges]);
+
+  const selectedNode = coarse && selectedNodeId ? nodeById.get(selectedNodeId) : undefined;
 
   const openChildSession = (sessionName: string) => {
     onOpenChange(false);
     void navigate({ to: "/s/$node/$session", params: { node: nodeId, session: sessionIdOf(sessionName) } });
   };
 
+  const jumpToNodeItem = (itemId: string) => {
+    onOpenChange(false);
+    onJumpToItem?.(itemId);
+  };
+
   const handleNodeClick = (node: GraphNode) => {
     if (draggingRef.current) return;
+    if (coarse) {
+      setSelectedNodeId(node.id);
+      return;
+    }
     if (node.itemId) {
-      onOpenChange(false);
-      onJumpToItem?.(node.itemId);
+      jumpToNodeItem(node.itemId);
     } else if (node.session) {
       openChildSession(node.session);
     }
@@ -433,329 +486,407 @@ export function DiscussionGraphDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogPopup
-        showCloseButton={false}
-        bottomStickOnMobile={false}
-        className="flex flex-col overflow-hidden p-0 max-sm:fixed max-sm:inset-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:w-screen max-sm:max-w-none max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0 sm:h-[84vh] sm:max-h-[84vh] sm:w-[min(92vw,72rem)] sm:max-w-[min(92vw,72rem)]"
-      >
-        {/* Top bar */}
-        <div className="flex shrink-0 items-center justify-between gap-2 border-divider border-b px-4 py-2.5">
-          <div className="flex min-w-0 items-center gap-2">
-            <GitForkIcon className="size-4 shrink-0 text-clay" />
-            <DialogTitle className="truncate font-medium text-sm">讨论树</DialogTitle>
-            <span className="hidden text-muted-foreground text-xs tabular-nums sm:inline">
-              {graph.stages.length} 个阶段 · {graph.entryCount} 条发言
-            </span>
+      <DialogPortal>
+        <DialogBackdrop className="bg-black/32 backdrop-blur-[2px] duration-150" />
+        <DialogPrimitive.Popup className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-popover pt-safe pb-safe text-popover-foreground outline-none transition-[opacity,scale] duration-150 data-[starting-style]:scale-[0.985] data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 sm:inset-6 sm:mx-auto sm:my-auto sm:h-[84vh] sm:max-h-[calc(100dvh-3rem)] sm:max-w-[72rem] sm:rounded-2xl sm:border sm:border-border sm:pt-0 sm:pb-0 sm:shadow-2xl/40">
+          {/* Top bar */}
+          <div className="flex shrink-0 items-center justify-between gap-2 border-divider border-b px-4 py-2.5">
+            <div className="flex min-w-0 items-center gap-2">
+              <GitForkIcon className="size-4 shrink-0 text-clay" />
+              <DialogTitle className="truncate font-medium text-sm">讨论树</DialogTitle>
+              <span className="hidden text-muted-foreground text-xs tabular-nums sm:inline">
+                {graph.stages.length} 个阶段 · {graph.entryCount} 条发言
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label="缩小"
+                onClick={() => zoomAtCenter(1 / 1.25)}
+              >
+                <MinusIcon className="size-3.5" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                aria-label="适配画布"
+                onClick={resetFit}
+                className="gap-1 px-2 text-xs tabular-nums"
+              >
+                <Maximize2Icon className="size-3" />
+                <span>{Math.round(xf.scale * 100)}%</span>
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label="放大"
+                onClick={() => zoomAtCenter(1.25)}
+              >
+                <PlusIcon className="size-3.5" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label="关闭"
+                onClick={() => onOpenChange(false)}
+                className="ms-1"
+              >
+                <XIcon className="size-4" />
+              </Button>
+            </div>
           </div>
-          <div className="flex shrink-0 items-center gap-1">
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label="缩小"
-              onClick={() => zoomAtCenter(1 / 1.25)}
-            >
-              <MinusIcon className="size-3.5" />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              aria-label="适配画布"
-              onClick={resetFit}
-              className="gap-1 px-2 text-xs tabular-nums"
-            >
-              <Maximize2Icon className="size-3" />
-              <span>{Math.round(xf.scale * 100)}%</span>
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label="放大"
-              onClick={() => zoomAtCenter(1.25)}
-            >
-              <PlusIcon className="size-3.5" />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label="关闭"
-              onClick={() => onOpenChange(false)}
-              className="ms-1"
-            >
-              <XIcon className="size-4" />
-            </Button>
-          </div>
-        </div>
 
-        {/* Interactive SVG canvas */}
-        <div ref={setCanvasEl} className="relative min-h-0 flex-1 overflow-hidden bg-background/60 select-none">
-          <svg
-            className="size-full touch-none cursor-grab active:cursor-grabbing"
-            onPointerDown={onPointerDown}
-            onPointerMove={onPointerMove}
-            onPointerUp={endPointer}
-            onPointerCancel={endPointer}
-          >
-            <defs>
-              {graph.nodes.map((node) => (
-                <clipPath key={`clip-${node.id}`} id={`dgraph-clip-${graph.runId}-${node.id}`}>
-                  <rect x={node.x + 2} y={node.y + 2} width={Math.max(node.w - 4, 0)} height={Math.max(node.h - 4, 0)} rx={8} />
-                </clipPath>
-              ))}
-            </defs>
-
-            <g transform={`translate(${xf.tx}, ${xf.ty}) scale(${xf.scale})`}>
-              {/* Parent-child tree edges */}
-              {treeEdges.map(({ key, edge, d }) => {
-                const st = edgeStroke(edge.kind);
-                return (
-                  <path
-                    key={key}
-                    d={d}
-                    fill="none"
-                    stroke={st.color}
-                    strokeWidth={st.width}
-                    strokeLinecap="round"
-                  />
-                );
-              })}
-
-              {/* Nodes */}
-              {graph.nodes.map((node) => {
-                const st = nodeVisualStyle(node);
-                const clickable = Boolean(node.itemId || node.session);
-                const hasIcon = (node.kind === "entry" && node.agent !== "") || node.kind === "ask_user";
-                const textLeft = node.x + (hasIcon ? 32 : 11);
-                const hasSession = node.session !== "";
-                const rightReserve = st.badge ? 46 : st.pulsing ? 18 : 10;
-                const bottomRightReserve = hasSession ? 58 : 10;
-                const titleMaxW = Math.max(24, node.x + node.w - textLeft - rightReserve);
-                const subMaxW = Math.max(24, node.x + node.w - textLeft - bottomRightReserve);
-                const titleY = node.subtitle ? node.y + node.h * 0.4 : node.y + node.h * 0.54;
-                const subY = node.y + node.h * 0.74;
-
-                return (
-                  <g
-                    key={node.id}
-                    opacity={st.opacity}
-                    className={clickable ? "cursor-pointer" : undefined}
-                    onClick={clickable ? () => handleNodeClick(node) : undefined}
-                  >
-                    {st.pulsing && (
-                      <rect
-                        x={node.x - 2}
-                        y={node.y - 2}
-                        width={node.w + 4}
-                        height={node.h + 4}
-                        rx={12}
-                        fill="none"
-                        stroke="var(--clay)"
-                        strokeWidth={2.5}
-                        opacity={0.45}
-                        className="status-pulse"
-                      />
-                    )}
+          {/* Interactive SVG canvas */}
+          <div ref={setCanvasEl} className="relative min-h-0 flex-1 overflow-hidden bg-background/60 select-none">
+            <svg
+              className="size-full touch-none cursor-grab active:cursor-grabbing"
+              onPointerDown={onPointerDown}
+              onPointerMove={onPointerMove}
+              onPointerUp={endPointer}
+              onPointerCancel={endPointer}
+              onClick={() => {
+                if (coarse && !draggingRef.current) setSelectedNodeId(null);
+              }}
+            >
+              <defs>
+                {graph.nodes.map((node) => (
+                  <clipPath key={`clip-${node.id}`} id={`dgraph-clip-${graph.runId}-${node.id}`}>
                     <rect
-                      x={node.x}
-                      y={node.y}
-                      width={node.w}
-                      height={node.h}
-                      rx={10}
-                      fill={st.fill}
-                      stroke={st.stroke}
-                      strokeWidth={st.strokeWidth}
-                      strokeDasharray={st.strokeDash}
+                      x={node.x + 2}
+                      y={node.y + 2}
+                      width={Math.max(node.w - 4, 0)}
+                      height={Math.max(node.h - 4, 0)}
+                      rx={8}
                     />
+                  </clipPath>
+                ))}
+              </defs>
 
-                    <g clipPath={`url(#dgraph-clip-${graph.runId}-${node.id})`}>
-                      {node.kind === "entry" && node.agent && (
-                        <svg x={node.x + 10} y={node.y + (node.h - 16) / 2} width={16} height={16}>
-                          <AgentIcon agent={node.agent} className="size-4" />
-                        </svg>
-                      )}
-                      {node.kind === "ask_user" && (
-                        <g>
-                          <circle
-                            cx={node.x + 18}
-                            cy={node.y + node.h / 2}
-                            r={8}
-                            fill="var(--warning)"
-                            opacity={0.2}
-                          />
-                          <text
-                            x={node.x + 18}
-                            y={node.y + node.h / 2 + 4}
-                            textAnchor="middle"
-                            fontSize={11}
-                            fontWeight={700}
-                            fill="var(--warning)"
-                          >
-                            ?
-                          </text>
-                        </g>
-                      )}
-
-                      <text
-                        x={textLeft}
-                        y={titleY}
-                        fontSize={12}
-                        fontWeight={node.kind === "topic" || node.kind === "stage" ? 600 : 500}
-                        fill={st.titleColor}
-                      >
-                        {truncateText(node.title, titleMaxW, 6.8)}
-                      </text>
-                      {node.subtitle && (
-                        <text
-                          x={textLeft}
-                          y={subY}
-                          fontSize={10.5}
-                          fill={st.subtitleColor}
-                        >
-                          {truncateText(node.subtitle, subMaxW, 6)}
-                        </text>
-                      )}
-                    </g>
-
-                    {/* Active live dot */}
-                    {st.pulsing && (
-                      <circle
-                        cx={node.x + node.w - 10}
-                        cy={node.y + 10}
-                        r={3.5}
-                        fill="var(--clay)"
-                        className="status-pulse"
-                      />
-                    )}
-
-                    {/* Winner / failed badge */}
-                    {st.badge && (
-                      <g>
-                        <rect
-                          x={node.x + node.w - 40}
-                          y={node.y + 6}
-                          width={34}
-                          height={15}
-                          rx={7.5}
-                          fill={st.badge.fill}
-                        />
-                        <text
-                          x={node.x + node.w - 23}
-                          y={node.y + 16.5}
-                          textAnchor="middle"
-                          fontSize={9.5}
-                          fontWeight={600}
-                          fill={st.badge.textColor}
-                        >
-                          {st.badge.text}
-                        </text>
-                      </g>
-                    )}
-
-                    {/* Child session jump pill */}
-                    {hasSession && (
-                      <g
-                        className="cursor-pointer"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (draggingRef.current) return;
-                          openChildSession(node.session);
-                        }}
-                      >
-                        <rect
-                          x={node.x + node.w - 54}
-                          y={node.y + node.h - 21}
-                          width={48}
-                          height={16}
-                          rx={8}
-                          fill="var(--background)"
-                          stroke="var(--border-strong)"
-                          strokeWidth={1}
-                        />
-                        <text
-                          x={node.x + node.w - 30}
-                          y={node.y + node.h - 10}
-                          textAnchor="middle"
-                          fontSize={9.5}
-                          fill="var(--muted-foreground)"
-                        >
-                          子会话 ↗
-                        </text>
-                      </g>
-                    )}
-                  </g>
-                );
-              })}
-
-              {/* Cross edges (reply / link / advance) drawn above nodes */}
-              {crossEdges.map(({ key, edge, d, arrowPoints, labelPos }) => {
-                const st = edgeStroke(edge.kind);
-                return (
-                  <g key={key}>
+              <g transform={`translate(${xf.tx}, ${xf.ty}) scale(${xf.scale})`}>
+                {/* Parent-child tree edges */}
+                {treeEdges.map(({ key, edge, d }) => {
+                  const st = edgeStroke(edge.kind);
+                  return (
                     <path
+                      key={key}
                       d={d}
                       fill="none"
                       stroke={st.color}
                       strokeWidth={st.width}
-                      strokeDasharray={st.dash}
                       strokeLinecap="round"
                     />
-                    {arrowPoints && <polygon points={arrowPoints} fill={st.color} />}
-                    {labelPos && edge.label && (() => {
-                      const labelText = truncateText(edge.label, 84, 6);
-                      const pillW = Math.min(98, Math.ceil(visualUnits(labelText) * 6) + 14);
-                      return (
+                  );
+                })}
+
+                {/* Nodes */}
+                {graph.nodes.map((node) => {
+                  const st = nodeVisualStyle(node);
+                  const clickable = Boolean(node.itemId || node.session);
+                  const selected = coarse && node.id === selectedNodeId;
+                  const hasIcon = (node.kind === "entry" && node.agent !== "") || node.kind === "ask_user";
+                  const textLeft = node.x + (hasIcon ? 32 : 11);
+                  const showSessionPill = !coarse && node.session !== "";
+                  const rightReserve = st.badge ? 46 : st.pulsing ? 18 : 10;
+                  const bottomRightReserve = showSessionPill ? 58 : 10;
+                  const titleMaxW = Math.max(24, node.x + node.w - textLeft - rightReserve);
+                  const subMaxW = Math.max(24, node.x + node.w - textLeft - bottomRightReserve);
+                  const titleY = node.subtitle ? node.y + node.h * 0.4 : node.y + node.h * 0.54;
+                  const subY = node.y + node.h * 0.74;
+
+                  return (
+                    <g
+                      key={node.id}
+                      opacity={st.opacity}
+                      className={clickable ? "cursor-pointer" : undefined}
+                      onClick={
+                        clickable
+                          ? (e) => {
+                              e.stopPropagation();
+                              handleNodeClick(node);
+                            }
+                          : undefined
+                      }
+                    >
+                      {st.pulsing && (
+                        <rect
+                          x={node.x - 2}
+                          y={node.y - 2}
+                          width={node.w + 4}
+                          height={node.h + 4}
+                          rx={12}
+                          fill="none"
+                          stroke="var(--clay)"
+                          strokeWidth={2.5}
+                          opacity={0.45}
+                          className="status-pulse"
+                        />
+                      )}
+                      {selected && (
+                        <rect
+                          x={node.x - 3}
+                          y={node.y - 3}
+                          width={node.w + 6}
+                          height={node.h + 6}
+                          rx={13}
+                          fill="none"
+                          stroke="var(--ring)"
+                          strokeWidth={2}
+                        />
+                      )}
+                      <rect
+                        x={node.x}
+                        y={node.y}
+                        width={node.w}
+                        height={node.h}
+                        rx={10}
+                        fill={st.fill}
+                        stroke={st.stroke}
+                        strokeWidth={st.strokeWidth}
+                        strokeDasharray={st.strokeDash}
+                      />
+
+                      <g clipPath={`url(#dgraph-clip-${graph.runId}-${node.id})`}>
+                        {node.kind === "entry" && node.agent && (
+                          <svg x={node.x + 10} y={node.y + (node.h - 16) / 2} width={16} height={16}>
+                            <AgentIcon agent={node.agent} className="size-4" />
+                          </svg>
+                        )}
+                        {node.kind === "ask_user" && (
+                          <g>
+                            <circle
+                              cx={node.x + 18}
+                              cy={node.y + node.h / 2}
+                              r={8}
+                              fill="var(--warning)"
+                              opacity={0.2}
+                            />
+                            <text
+                              x={node.x + 18}
+                              y={node.y + node.h / 2 + 4}
+                              textAnchor="middle"
+                              fontSize={11}
+                              fontWeight={700}
+                              fill="var(--warning)"
+                            >
+                              ?
+                            </text>
+                          </g>
+                        )}
+
+                        <text
+                          x={textLeft}
+                          y={titleY}
+                          fontSize={12}
+                          fontWeight={node.kind === "topic" || node.kind === "stage" ? 600 : 500}
+                          fill={st.titleColor}
+                        >
+                          {truncateText(node.title, titleMaxW, 6.8)}
+                        </text>
+                        {node.subtitle && (
+                          <text x={textLeft} y={subY} fontSize={10.5} fill={st.subtitleColor}>
+                            {truncateText(node.subtitle, subMaxW, 6)}
+                          </text>
+                        )}
+                      </g>
+
+                      {/* Active live dot */}
+                      {st.pulsing && (
+                        <circle
+                          cx={node.x + node.w - 10}
+                          cy={node.y + 10}
+                          r={3.5}
+                          fill="var(--clay)"
+                          className="status-pulse"
+                        />
+                      )}
+
+                      {/* Winner / failed badge */}
+                      {st.badge && (
                         <g>
                           <rect
-                            x={labelPos.x - pillW / 2}
-                            y={labelPos.y - 9}
-                            width={pillW}
-                            height={18}
-                            rx={9}
-                            fill="var(--card)"
-                            stroke={st.color}
+                            x={node.x + node.w - 40}
+                            y={node.y + 6}
+                            width={34}
+                            height={15}
+                            rx={7.5}
+                            fill={st.badge.fill}
+                            stroke={st.badge.stroke}
                             strokeWidth={1}
                           />
                           <text
-                            x={labelPos.x}
-                            y={labelPos.y + 3.5}
+                            x={node.x + node.w - 23}
+                            y={node.y + 16.5}
                             textAnchor="middle"
-                            fontSize={10}
-                            fill="var(--foreground)"
+                            fontSize={9.5}
+                            fontWeight={600}
+                            fill={st.badge.textColor}
                           >
-                            {labelText}
+                            {st.badge.text}
                           </text>
                         </g>
-                      );
-                    })()}
-                  </g>
-                );
-              })}
-            </g>
-          </svg>
-        </div>
+                      )}
 
-        {/* Footer legend / hint */}
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-divider border-t bg-card/70 px-4 py-2 text-[11px] text-muted-foreground">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="inline-flex items-center gap-1">
-              <span className="size-2 rounded-full bg-clay" /> 进行中 / 高亮
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="size-2 rounded-full bg-success" /> 胜出
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="size-2 rounded-full bg-destructive" /> 失败
-            </span>
-            <span className="inline-flex items-center gap-1 opacity-55">
-              <span className="size-2 rounded-full bg-muted-foreground" /> 淘汰
+                      {/* Child session jump pill (fine pointer only) */}
+                      {showSessionPill && (
+                        <g
+                          className="cursor-pointer"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (draggingRef.current) return;
+                            openChildSession(node.session);
+                          }}
+                        >
+                          <rect
+                            x={node.x + node.w - 54}
+                            y={node.y + node.h - 21}
+                            width={48}
+                            height={16}
+                            rx={8}
+                            fill="var(--background)"
+                            stroke="var(--border-strong)"
+                            strokeWidth={1}
+                          />
+                          <text
+                            x={node.x + node.w - 30}
+                            y={node.y + node.h - 10}
+                            textAnchor="middle"
+                            fontSize={9.5}
+                            fill="var(--muted-foreground)"
+                          >
+                            子会话 ↗
+                          </text>
+                        </g>
+                      )}
+                    </g>
+                  );
+                })}
+
+                {/* Cross edges (reply / link / advance) drawn above nodes */}
+                {crossEdges.map(({ key, edge, d, arrowPoints, labelPos }) => {
+                  const st = edgeStroke(edge.kind);
+                  return (
+                    <g key={key}>
+                      <path
+                        d={d}
+                        fill="none"
+                        stroke={st.color}
+                        strokeWidth={st.width}
+                        strokeDasharray={st.dash}
+                        strokeLinecap="round"
+                      />
+                      {arrowPoints && <polygon points={arrowPoints} fill={st.color} />}
+                      {labelPos &&
+                        edge.label &&
+                        (() => {
+                          const labelText = truncateText(edge.label, 84, 6);
+                          const pillW = Math.min(98, Math.ceil(visualUnits(labelText) * 6) + 14);
+                          return (
+                            <g>
+                              <rect
+                                x={labelPos.x - pillW / 2}
+                                y={labelPos.y - 9}
+                                width={pillW}
+                                height={18}
+                                rx={9}
+                                fill="var(--card)"
+                                stroke={st.color}
+                                strokeWidth={1}
+                              />
+                              <text
+                                x={labelPos.x}
+                                y={labelPos.y + 3.5}
+                                textAnchor="middle"
+                                fontSize={10}
+                                fill="var(--foreground)"
+                              >
+                                {labelText}
+                              </text>
+                            </g>
+                          );
+                        })()}
+                    </g>
+                  );
+                })}
+              </g>
+            </svg>
+          </div>
+
+          {/* Coarse-pointer bottom action bar for the tapped node */}
+          {selectedNode && (
+            <div className="flex shrink-0 flex-col gap-2 border-divider border-t bg-card px-4 py-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <p className="break-words font-medium text-foreground text-sm">{selectedNode.title}</p>
+                  {selectedNode.subtitle && (
+                    <p className="mt-0.5 break-words text-muted-foreground text-xs">{selectedNode.subtitle}</p>
+                  )}
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="取消选中"
+                  onClick={() => setSelectedNodeId(null)}
+                  className="shrink-0"
+                >
+                  <XIcon className="size-3.5" />
+                </Button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {selectedNode.itemId && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => jumpToNodeItem(selectedNode.itemId)}
+                    className="flex-1 gap-1.5"
+                  >
+                    <LocateFixedIcon className="size-3.5" />
+                    <span>跳到发言</span>
+                  </Button>
+                )}
+                {selectedNode.session && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => openChildSession(selectedNode.session)}
+                    className="flex-1 gap-1.5"
+                  >
+                    <span>打开子会话</span>
+                    <ArrowUpRightIcon className="size-3.5" />
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Footer legend / hint */}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-divider border-t bg-card/70 px-4 py-2 text-[11px] text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="inline-flex items-center gap-1">
+                <span className="size-2 rounded-full bg-clay" /> 进行中 / 高亮
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="size-2 rounded-full bg-success" /> 胜出
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="size-2 rounded-full bg-destructive" /> 失败
+              </span>
+              <span className="inline-flex items-center gap-1 opacity-55">
+                <span className="size-2 rounded-full bg-muted-foreground" /> 淘汰
+              </span>
+            </div>
+            <span className="hidden sm:inline">
+              {coarse ? "点击节点查看操作 · 拖动平移 · 双指缩放" : "点击节点跳转发言 · 滚轮/拖动平移 · Ctrl/⌘+滚轮缩放"}
             </span>
           </div>
-          <span className="hidden sm:inline">点击节点跳转发言 · 拖动平移 · 滚轮或双指缩放</span>
-        </div>
-      </DialogPopup>
+        </DialogPrimitive.Popup>
+      </DialogPortal>
     </Dialog>
   );
 }
