@@ -5,6 +5,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.IOException
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import kotlin.concurrent.thread
 import molchuan.hub.v1.NodeState
 import molchuan.hub.v1.getUsageSummaryRequest
 import molchuan.hub.v1.handoffSessionRequest
@@ -239,6 +245,62 @@ class HubContractTest {
             val usage = signedIn.hub.usage.getUsageSummary(getUsageSummaryRequest {}).getOrThrow()
             assertTrue(usage.totalTurns >= 2L)
             assertTrue(usage.byAgentList.any { it.key == "claude" })
+
+            // PreviewForwarder tunnels a node HTML server and injects /__molchuan/annotate.js.
+            val devHtml = "<!doctype html><html><head><title>Dev App</title></head><body><button id=\"go\">Go</button></body></html>"
+            val devBytes = devHtml.toByteArray(Charsets.UTF_8)
+            val devServer = ServerSocket().apply {
+                reuseAddress = true
+                bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0))
+            }
+            val devThread = thread(isDaemon = true) {
+                while (!devServer.isClosed) {
+                    val sock = try {
+                        devServer.accept()
+                    } catch (_: IOException) {
+                        break
+                    }
+                    sock.use { s ->
+                        val reader = s.getInputStream().bufferedReader()
+                        while (true) {
+                            val line = reader.readLine() ?: break
+                            if (line.isEmpty()) break
+                        }
+                        val resp = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${devBytes.size}\r\nConnection: close\r\n\r\n"
+                        s.getOutputStream().write(resp.toByteArray(Charsets.UTF_8))
+                        s.getOutputStream().write(devBytes)
+                        s.getOutputStream().flush()
+                    }
+                }
+            }
+            try {
+                val devPort = devServer.localPort
+                // Same-port bind fails with the localized conflict message when occupied locally.
+                val conflict = runCatching { signedIn.hub.previewForwarder.acquire(local, devPort) }.exceptionOrNull()
+                assertTrue(conflict is IOException && conflict.message!!.contains("本机端口 $devPort 已被占用"))
+
+                // On a single test host, bind a free local port while dialing the node's devPort.
+                val localPort = ServerSocket(0).use { it.localPort }
+                signedIn.hub.previewForwarder.acquireInternal(local, devPort, localPort).use {
+                    val client = OkHttpClient()
+                    val html = client.newCall(Request.Builder().url("http://127.0.0.1:$localPort/").build()).execute().use { res ->
+                        assertEquals(200, res.code)
+                        res.body!!.string()
+                    }
+                    assertTrue(
+                        "Expected injected annotate.js script tag, got: $html",
+                        html.contains("""<script src="/__molchuan/annotate.js"></script>"""),
+                    )
+                    val script = client.newCall(Request.Builder().url("http://127.0.0.1:$localPort/__molchuan/annotate.js").build()).execute().use { res ->
+                        assertEquals(200, res.code)
+                        res.body!!.string()
+                    }
+                    assertTrue(script.contains("__molchuanAnnotate"))
+                }
+            } finally {
+                devServer.close()
+                devThread.join(2_000)
+            }
 
             account.logout()
             assertTrue(account.standing.value is Standing.Locked)
