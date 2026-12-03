@@ -104,8 +104,8 @@ class Hub(val entries: Entries) {
         // AwaitPairing holds a call for up to 25 seconds.
         .readTimeout(40, TimeUnit.SECONDS)
         .build()
-    // The hub sends a heartbeat every 15 seconds, so a silent stream is dead.
-    private val streaming = unary.newBuilder().readTimeout(45, TimeUnit.SECONDS).build()
+    // The hub sends a heartbeat every 10 seconds, so a stream silent for 25 is dead.
+    private val streaming = unary.newBuilder().readTimeout(25, TimeUnit.SECONDS).build()
     private val transfers = unary.newBuilder().writeTimeout(120, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).build()
     private val publicHttp = OkHttpClient.Builder().readTimeout(30, TimeUnit.SECONDS).build()
     private val http = ConnectOkHttpClient(unary, streaming)

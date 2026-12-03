@@ -23,7 +23,8 @@ import {
 import { applyDelta, applyItems, newerSession, type TimelineStep } from "./timeline";
 import { attempt, toast } from "./toast";
 
-const STALL_TIMEOUT_MS = 40_000;
+/** The hub sends a heartbeat every 10 seconds, so a stream silent this long is dead. */
+const STALL_TIMEOUT_MS = 25_000;
 /** How many of a session's last turns a view loads first; it loads the earlier ones when asked. */
 const TAIL_TURNS = 2;
 const MIN_BACKOFF_MS = 1_000;

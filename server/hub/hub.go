@@ -44,7 +44,9 @@ const (
 	// nodes keep theirs. Nodes' events stay on the nodes.
 	eventMaxBytes     = 4 << 20
 	eventMaxAge       = time.Hour
-	heartbeatInterval = 15 * time.Second
+	// Clients take 25 seconds without an event for a dead stream, which
+	// leaves room for one heartbeat arriving late.
+	heartbeatInterval = 10 * time.Second
 )
 
 type Config struct {

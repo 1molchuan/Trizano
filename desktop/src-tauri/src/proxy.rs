@@ -49,6 +49,10 @@ const HAPPY_EYEBALLS_DELAY: Duration = Duration::from_millis(250);
 
 const WATCH_PATH: &str = "/molchuan.hub.v1.EventService/Watch";
 
+/// How long an entry may take to answer a Watch before the proxy counts it
+/// unreachable and tries the next one.
+const WATCH_ANSWER_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// Where the window loads the Web UI from. The WebView keeps what the UI
 /// stores, like this device's settings and layout, by origin, so the port
 /// stays the same from one launch to the next.
@@ -1003,6 +1007,7 @@ async fn send_upstream(
     page_origin: bool,
     body: Bytes,
 ) -> Result<(reqwest::Response, bool), String> {
+    let watch = path_and_query.starts_with(WATCH_PATH);
     let (answer, checked) = via_group(state, route, |base| {
         let mut builder = state
             .http
@@ -1018,7 +1023,17 @@ async fn send_upstream(
             builder = builder.bearer_auth(tok);
         }
         async move {
-            match builder.send().await {
+            let sent = if watch {
+                // An entry answers a Watch at once with its hello; one that
+                // takes connections but does not answer is hung.
+                match tokio::time::timeout(WATCH_ANSWER_TIMEOUT, builder.send()).await {
+                    Ok(sent) => sent,
+                    Err(_) => return Attempt::Unreachable("入口没有应答事件流".to_string()),
+                }
+            } else {
+                builder.send().await
+            };
+            match sent {
                 Ok(resp) if is_gateway_error(resp.status().as_u16(), resp.headers()) => {
                     Attempt::Unreachable(resp.status().to_string())
                 }
