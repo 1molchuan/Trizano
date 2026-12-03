@@ -1,6 +1,6 @@
 // Cursor-style floating review bar and top conflict banners (docs/ide.md §12, §13).
 
-import { AlertTriangleIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, XIcon } from "lucide-react";
+import { AlertTriangleIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, XIcon } from "lucide-react";
 
 import { isMac } from "~/lib/platform";
 import { cn } from "~/lib/utils";
@@ -17,6 +17,8 @@ export function ReviewBar(props: {
   onNext: () => void;
   onRejectAll: () => void;
   onAcceptAll: () => void;
+  hasNextFile?: boolean;
+  onNextFile?: () => void;
 }) {
   const { activeIndex, hunkCount, busy } = props;
   if (hunkCount === 0) return null;
@@ -72,6 +74,20 @@ export function ReviewBar(props: {
         全部接受
         <span className="text-[10px] opacity-75">{MOD_ENTER}</span>
       </button>
+      {props.hasNextFile && props.onNextFile && (
+        <>
+          <div className="mx-1 h-3.5 w-px bg-divider" />
+          <button
+            type="button"
+            disabled={busy}
+            onClick={props.onNextFile}
+            className="inline-flex h-6 cursor-pointer items-center gap-0.5 rounded-md px-2 font-medium text-foreground transition-colors hover:bg-accent disabled:pointer-events-none disabled:opacity-50"
+          >
+            下一个文件
+            <ChevronRightIcon className="size-3.5 text-subtle" />
+          </button>
+        </>
+      )}
     </div>
   );
 }

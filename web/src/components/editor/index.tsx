@@ -6,7 +6,7 @@ import { lazy, Suspense, type JSX } from "react";
 import { editorModels } from "~/components/editor/models";
 import type { EditorTabProps } from "~/components/editor/types";
 
-export type { EditorModels, EditorQuote, EditorTabProps } from "~/components/editor/types";
+export type { EditorModels, EditorQuote, EditorTabProps, RejectedHunk } from "~/components/editor/types";
 export { editorModels };
 
 const LazyEditorView = lazy(() => import("~/components/editor/EditorView"));
