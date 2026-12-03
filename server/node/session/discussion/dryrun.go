@@ -18,6 +18,10 @@ import (
 
 var dryRunDefaultAgents = []string{"claude", "codex", "opencode", "copilot"}
 
+// dryRunTextValues gives text outputs a few distinct values so stance-based
+// convergence varies with the seed.
+var dryRunTextValues = []string{"观点A", "观点B", "观点C"}
+
 // DryRunOptions configures an offline scripted mode dry-run.
 type DryRunOptions struct {
 	Participants []string // agent ids; auto-populated from role minCount when empty
@@ -315,10 +319,10 @@ type dryRunBackend struct {
 	conn           *Conn
 	rng            *rand.Rand
 	nextSession    int
-	sessions       map[string]string            // session -> participantID
-	pendingOutputs map[string][]OutputSpec      // participantID -> outputs for next Send
-	turnSeq        map[string]int64             // session -> latest turnSeq
-	results        map[string]map[int64]string  // session -> turnSeq -> raw reply
+	sessions       map[string]string           // session -> participantID
+	pendingOutputs map[string][]OutputSpec     // participantID -> outputs for next Send
+	turnSeq        map[string]int64            // session -> latest turnSeq
+	results        map[string]map[int64]string // session -> turnSeq -> raw reply
 }
 
 func newDryRunBackend(seed int64) *dryRunBackend {
@@ -399,7 +403,7 @@ func (b *dryRunBackend) generateReply(pid string, seq int64, specs []OutputSpec)
 					val = "false"
 				}
 			case OutputText:
-				val = "占位文本"
+				val = dryRunTextValues[b.rng.IntN(len(dryRunTextValues))]
 			}
 			fmt.Fprintf(&sb, "%s: %s\n", spec.Key, val)
 		}

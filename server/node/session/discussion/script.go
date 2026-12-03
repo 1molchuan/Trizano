@@ -570,7 +570,9 @@ func (pv *participantVal) Type() string          { return "participant" }
 func (pv *participantVal) Freeze()               {}
 func (pv *participantVal) Truth() starlark.Bool  { return starlark.True }
 func (pv *participantVal) Hash() (uint32, error) { return starlark.String(pv.p.Id).Hash() }
-func (pv *participantVal) AttrNames() []string   { return []string{"agent", "id", "model", "name", "role"} }
+func (pv *participantVal) AttrNames() []string {
+	return []string{"agent", "id", "model", "name", "role"}
+}
 
 func (pv *participantVal) Attr(name string) (starlark.Value, error) {
 	switch name {
@@ -643,7 +645,9 @@ func (ev *entryVal) Type() string          { return "entry" }
 func (ev *entryVal) Freeze()               {}
 func (ev *entryVal) Truth() starlark.Bool  { return starlark.True }
 func (ev *entryVal) Hash() (uint32, error) { return starlark.String(ev.e.id).Hash() }
-func (ev *entryVal) AttrNames() []string   { return []string{"fields", "id", "participant", "stage", "text"} }
+func (ev *entryVal) AttrNames() []string {
+	return []string{"fields", "id", "participant", "stage", "text"}
+}
 
 func (ev *entryVal) Attr(name string) (starlark.Value, error) {
 	switch name {
@@ -699,12 +703,14 @@ type askUserResultVal struct {
 
 var _ starlark.HasAttrs = (*askUserResultVal)(nil)
 
-func (a *askUserResultVal) String() string        { return fmt.Sprintf("<ask_user choice=%q>", a.choice) }
-func (a *askUserResultVal) Type() string          { return "ask_user_result" }
-func (a *askUserResultVal) Freeze()               {}
-func (a *askUserResultVal) Truth() starlark.Bool  { return starlark.True }
-func (a *askUserResultVal) Hash() (uint32, error) { return 0, errors.New("unhashable type: ask_user_result") }
-func (a *askUserResultVal) AttrNames() []string   { return []string{"choice", "text"} }
+func (a *askUserResultVal) String() string       { return fmt.Sprintf("<ask_user choice=%q>", a.choice) }
+func (a *askUserResultVal) Type() string         { return "ask_user_result" }
+func (a *askUserResultVal) Freeze()              {}
+func (a *askUserResultVal) Truth() starlark.Bool { return starlark.True }
+func (a *askUserResultVal) Hash() (uint32, error) {
+	return 0, errors.New("unhashable type: ask_user_result")
+}
+func (a *askUserResultVal) AttrNames() []string { return []string{"choice", "text"} }
 
 func (a *askUserResultVal) Attr(name string) (starlark.Value, error) {
 	switch name {

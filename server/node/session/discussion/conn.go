@@ -808,7 +808,7 @@ func (c *Conn) handleScriptDone(done scriptDone) {
 		}
 		if c.hasFinale {
 			if run.stopReason == "" {
-				run.stopReason = "完成预设讨论阶段"
+				run.stopReason = "讨论流程已完成"
 			}
 			c.startScriptPhase(phaseFinale)
 			return
