@@ -218,7 +218,7 @@ def run(room):
 
 - **数据**：引擎在执行时记录轨迹：run（议题）→ `stage` → `ask` 分组 → 发言，再加上 `ask_user` 节点、`link` 和 `reply` 边、`mark` 状态。
 - **布局**：`layout.go`，整齐树，固定尺寸方框、自上而下，节点端只给逻辑坐标；客户端负责主题色、截断文字、平移缩放。
-- **下发**：每个 run 一条 `DiscussionGraph` item，放在 run 开头，在每次 `stage` 切换、每条发言落地时整体重算并 upsert。`DiscussionProgress` 照旧每批一条。
+- **下发**：每个 run 一条 `DiscussionGraph` item，放在 run 开头，在每次 `stage` 切换、派发、每条发言落地时整体重算并 upsert。`DiscussionProgress` 照旧每批一条。细节见 [discussion-modes-p1bc.md](discussion-modes-p1bc.md)。
 - **界面**：时间线里的卡片收起时是一棵缩略树，高亮正在发言的节点；预览区固定高度、适配宽度、禁用单指拖拽，以免和时间线的滚动抢手势。点「展开」：Web 宽屏在右侧栏打开，手机 Web 和安卓全屏，支持双指缩放。点发言节点跳到时间线里对应的条目，点参与者跳到它的子会话。Web 用 SVG 画，安卓用 Compose Canvas 画。
 - **兼容**：Web 的新行类型要加进 `workLog.ts` 的 `stays()`；旧版安卓遇到不认识的 body 会多出一条空白，新版顺手过滤。
 
@@ -293,10 +293,13 @@ message Item {
 
 message DiscussionGraph {
   string run_id = 1;
-  float width = 2;
-  float height = 3;
-  repeated GraphNode nodes = 4;
-  repeated GraphEdge edges = 5;
+  repeated string stages = 2;   // stage visit titles, for the collapsed card
+  int32 active_stage = 3;       // -1 before the first stage and once the run ended
+  int32 entry_count = 4;
+  float width = 5;
+  float height = 6;
+  repeated GraphNode nodes = 7;
+  repeated GraphEdge edges = 8;
 }
 
 message GraphNode {
@@ -304,9 +307,9 @@ message GraphNode {
   string kind = 2;        // "topic" | "stage" | "group" | "entry" | "ask_user"
   string title = 3;       // clients truncate
   string subtitle = 4;    // role / pill summary
-  string state = 5;       // "pending" | "active" | "done" | "failed" | "winner" | "eliminated" | "highlight"
+  string state = 5;       // "active" | "done" | "failed" | "winner" | "eliminated" | "highlight"
   string agent = 6;
-  string entry_id = 7;    // tap: scroll to the entry
+  string item_id = 7;     // tap: scroll to this timeline item
   string session = 8;     // tap: open the participant child session
   float x = 9;
   float y = 10;
@@ -318,7 +321,7 @@ message GraphEdge {
   string from = 1;
   string to = 2;
   string label = 3;
-  string kind = 4;        // "tree" | "reply" | "link"
+  string kind = 4;        // "tree" | "reply" | "link" | "advance"
 }
 ```
 
