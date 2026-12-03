@@ -95,8 +95,8 @@ class Store(private val hub: Hub) {
         var backoff = MIN_BACKOFF_MS
         var failover = Failover()
         while (true) {
-            val inUse = hub.entries.current
             try {
+                hub.race()
                 val stream = hub.events.watch()
                 stream.sendAndClose(watchRequest {
                     entryCursor?.let { entry = it }
@@ -112,6 +112,7 @@ class Store(private val hub: Hub) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                val inUse = hub.entries.current
                 when (val next = failover.next(hub.entries.list, inUse, attemptOf(e))) {
                     Next.Lock -> return refused()
                     is Next.Use -> {
@@ -129,7 +130,7 @@ class Store(private val hub: Hub) {
     /** How an attempt failed, by what failed it. */
     private fun attemptOf(e: Exception) = when {
         e is ConnectException && e.code == Code.UNAUTHENTICATED -> Attempt.REFUSED
-        e.cause is EntryMismatch -> Attempt.MISMATCH
+        e is EntryMismatch || e.cause is EntryMismatch -> Attempt.MISMATCH
         else -> Attempt.UNREACHABLE
     }
 

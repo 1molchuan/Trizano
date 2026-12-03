@@ -8,8 +8,14 @@ import com.connectrpc.impl.ProtocolClient
 import com.connectrpc.okhttp.ConnectOkHttpClient
 import com.connectrpc.protocols.NetworkProtocol
 import com.google.protobuf.ByteString
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.selects.onTimeout
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import molchuan.hub.v1.AuthServiceClient
 import molchuan.hub.v1.DeviceServiceClient
@@ -131,6 +137,19 @@ class Hub(val entries: Entries) {
     }
 
     /**
+     * Races the entry in use against the next one (decentralization-spec S11.3):
+     * whoever proves its key with Hello first becomes current and is marked proven.
+     */
+    suspend fun race() {
+        val list = entries.list
+        if (list.size < 2) return
+        val current = entries.current
+        val winner = raceEntries(list, current) { hello(authAt(it.origin), it.key) }
+        synchronized(proven) { proven.add(winner.key) }
+        if (winner != current) entries.use(winner)
+    }
+
+    /**
      * Has the entry prove with Hello, the first time a request goes to it,
      * that it holds the key the phone knows it by: only then does it get the
      * ticket. Runs on OkHttp's threads, one Hello at a time.
@@ -238,6 +257,56 @@ class Hub(val entries: Entries) {
 private const val RENEWED_TOKEN = "X-Molchuan-Token"
 
 private const val CLOCK_SKEW_MS = 5 * 60_000L
+private const val HAPPY_EYEBALLS_DELAY_MS = 250L
+
+/**
+ * Races the current entry's Hello against the next entry in entries
+ * (decentralization-spec S11.3): starts the next entry after 250 ms or as soon
+ * as current fails, returns the first to pass while cancelling the other, and
+ * throws current's error when both fail.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+suspend fun raceEntries(
+    entries: List<EntryRef>,
+    current: EntryRef,
+    hello: suspend (EntryRef) -> Unit,
+): EntryRef = coroutineScope {
+    val next = entries[(entries.indexOfFirst { it.key == current.key } + 1) % entries.size]
+    val first = async { probe(current, hello) }
+    val early = select<Result<Unit>?> {
+        first.onAwait { it }
+        onTimeout(HAPPY_EYEBALLS_DELAY_MS) { null }
+    }
+    if (early != null && early.isSuccess) return@coroutineScope current
+
+    val second = async { probe(next, hello) }
+    if (early != null) {
+        if (second.await().isSuccess) return@coroutineScope next
+        throw early.exceptionOrNull()!!
+    }
+
+    val (firstSettled, outcome) = select {
+        first.onAwait { true to it }
+        second.onAwait { false to it }
+    }
+    if (outcome.isSuccess) {
+        (if (firstSettled) second else first).cancel()
+        return@coroutineScope if (firstSettled) current else next
+    }
+    val other = (if (firstSettled) second else first).await()
+    if (other.isSuccess) return@coroutineScope if (firstSettled) next else current
+    throw (if (firstSettled) outcome else other).exceptionOrNull()!!
+}
+
+private suspend fun probe(entry: EntryRef, hello: suspend (EntryRef) -> Unit): Result<Unit> =
+    try {
+        hello(entry)
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
 
 /** Calls that carry no ticket: Hello, pairing and signing in. AwaitPairing holds one for up to 25 seconds. */
 private val unsigned = ConnectOkHttpClient(OkHttpClient.Builder().readTimeout(40, TimeUnit.SECONDS).build())
