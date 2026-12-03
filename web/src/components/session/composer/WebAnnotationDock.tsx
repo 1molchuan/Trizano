@@ -25,12 +25,14 @@ export function WebAnnotationDock({
   return (
     <div aria-label="待发送的网页批注" className="mb-1.5 flex flex-wrap items-stretch gap-1.5">
       {annotations.map((ann, idx) => {
-        const title = ann.isRegion
-          ? `框选区域 ${Math.round(ann.bounds.width)}×${Math.round(ann.bounds.height)}`
-          : `<${ann.tag}>${ann.text ? ` "${ann.text}"` : ""}`;
-        const detail = ann.isRegion
-          ? ann.ancestorSelector || `${ann.items.length} 个元素`
-          : ann.source || ann.selector;
+        const title = ann.element
+          ? `<${ann.element.tag}>${ann.element.text ? ` "${ann.element.text}"` : ""}`
+          : `框选区域 ${Math.round(ann.bounds.width)}×${Math.round(ann.bounds.height)}`;
+        const detail = ann.element
+          ? ann.element.source || ann.element.selector
+          : ann.ancestorSelector && ann.ancestorSelector !== "body" && ann.ancestorSelector !== "html"
+            ? ann.ancestorSelector
+            : `${ann.items.length} 个元素`;
         const hasShot = ann.includeScreenshot && !!ann.attachment;
 
         return (

@@ -154,7 +154,7 @@ export function BrowserPane({ scope, nodeId, workspace }: PaneProps) {
     setLiveState(undefined);
   }, [tabName]);
 
-  // Measure the canvas stage container.
+  // Measure the pane stage container (mounted in both empty and active states).
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
@@ -165,7 +165,7 @@ export function BrowserPane({ scope, nodeId, workspace }: PaneProps) {
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [tabName]);
+  }, []);
 
   const drawFrame = useCallback(async (frame: BrowserFrame) => {
     if (decodingFrame.current) {
@@ -228,12 +228,16 @@ export function BrowserPane({ scope, nodeId, workspace }: PaneProps) {
   useEffect(() => {
     if (!tabName || !tab || tab.viewportLocked) return;
     if (socketStatus.kind !== "attached") return;
-    const w = Math.max(320, containerSize.width);
-    const h = Math.max(240, containerSize.height);
-    if (containerSize.width < 100 || containerSize.height < 100) return;
+    if (containerSize.width <= 0 || containerSize.height <= 0) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const timer = setTimeout(() => {
-      socketRef.current?.setViewport({ width: w, height: h, dpr, locked: false, mobile: isMobile });
+      socketRef.current?.setViewport({
+        width: containerSize.width,
+        height: containerSize.height,
+        dpr,
+        locked: false,
+        mobile: isMobile,
+      });
     }, 120);
     return () => clearTimeout(timer);
   }, [tabName, tab?.viewportLocked, socketStatus.kind, containerSize.width, containerSize.height, isMobile]);
@@ -320,7 +324,10 @@ export function BrowserPane({ scope, nodeId, workspace }: PaneProps) {
     return () => canvas.removeEventListener("wheel", onWheel);
   }, [annotating, spaceHeld, toPageCoords, tabName]);
 
+  const stageMeasured = containerSize.width > 0 && containerSize.height > 0;
+
   const createTab = async (rawUrl = "") => {
+    if (!stageMeasured) return;
     setCreating(true);
     try {
       const url = rawUrl ? normalizeBrowserUrl(rawUrl) : "about:blank";
@@ -328,8 +335,8 @@ export function BrowserPane({ scope, nodeId, workspace }: PaneProps) {
         nodeApi(nodeId).browser.createTab({
           workspace: workspace.name,
           url,
-          width: containerSize.width >= 320 ? containerSize.width : 1280,
-          height: containerSize.height >= 240 ? containerSize.height : 800,
+          width: containerSize.width,
+          height: containerSize.height,
         }),
       );
       if (res?.tab) {
@@ -364,11 +371,10 @@ export function BrowserPane({ scope, nodeId, workspace }: PaneProps) {
     const preset = VIEWPORT_PRESETS.find((p) => p.id === id);
     if (!preset || !socketRef.current) return;
     if (preset.id === "auto") {
-      const w = Math.max(320, containerSize.width || 1280);
-      const h = Math.max(240, containerSize.height || 800);
+      if (!stageMeasured) return;
       socketRef.current.setViewport({
-        width: w,
-        height: h,
+        width: containerSize.width,
+        height: containerSize.height,
         dpr: Math.min(window.devicePixelRatio || 1, 2),
         locked: false,
         mobile: isMobile,
@@ -408,6 +414,7 @@ export function BrowserPane({ scope, nodeId, workspace }: PaneProps) {
     if (!pendingCapture) return;
     const { tabName: capturedTab, data } = pendingCapture;
     const b = data.bounds ?? { x: 0, y: 0, width: 0, height: 0 };
+    const shot = data.screenshot;
     webAnnotationsStore.add(scope, {
       tabName: capturedTab,
       url: data.url,
@@ -415,12 +422,17 @@ export function BrowserPane({ scope, nodeId, workspace }: PaneProps) {
       viewportHeight: data.viewportHeight,
       dpr: data.dpr || 1,
       bounds: { x: b.x, y: b.y, width: b.width, height: b.height },
-      isRegion: data.isRegion,
-      tag: data.tag,
-      text: data.text,
-      selector: data.selector,
-      component: data.component,
-      source: data.source,
+      ...(data.element
+        ? {
+            element: {
+              tag: data.element.tag,
+              text: data.element.text,
+              selector: data.element.selector,
+              component: data.element.component,
+              source: data.element.source,
+            },
+          }
+        : {}),
       ancestorSelector: data.ancestorSelector,
       items: data.items.map((it) => ({
         tag: it.tag,
@@ -430,21 +442,20 @@ export function BrowserPane({ scope, nodeId, workspace }: PaneProps) {
         source: it.source,
       })),
       comment: commentText.trim(),
-      ...(data.attachmentId
+      ...(shot
         ? {
             attachment: {
-              id: data.attachmentId,
-              name: data.attachmentName || "annotation.png",
-              mimeType: data.attachmentMimeType || "image/png",
-              size: Number(data.attachmentSize),
+              id: shot.id,
+              name: shot.name,
+              mimeType: shot.mimeType,
+              size: Number(shot.size),
             },
           }
         : {}),
-      includeScreenshot: Boolean(data.attachmentId),
+      includeScreenshot: Boolean(shot),
     });
     setPendingCapture(null);
     setCommentText("");
-    toast("已添加批注", "批注卡片已放在会话输入框上方", { tone: "success", duration: 2000 });
   };
 
   const presetId = activePresetId(tab);
@@ -474,7 +485,7 @@ export function BrowserPane({ scope, nodeId, workspace }: PaneProps) {
               onSelect={(name) => panes.setBrowserTab(nodeId, name)}
               onClose={(name) => void closeTab(name)}
             />
-            <PaneButton icon={PlusIcon} label="新建标签页" disabled={creating} onClick={() => void createTab()} />
+            <PaneButton icon={PlusIcon} label="新建标签页" disabled={creating || !stageMeasured} onClick={() => void createTab()} />
           </div>
         ) : undefined
       }
@@ -573,18 +584,19 @@ export function BrowserPane({ scope, nodeId, workspace }: PaneProps) {
         </div>
       }
     >
-      {!tab ? (
-        <PaneEmpty
-          icon={GlobeIcon}
-          action={{ label: creating ? "正在新建…" : "新建标签页", run: () => void createTab() }}
-        >
-          在上方地址栏输入 URL，或从「服务」窗格打开开发服务器
-        </PaneEmpty>
-      ) : (
-        <div
-          ref={stageRef}
-          className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-muted/40 select-none"
-        >
+      <div
+        ref={stageRef}
+        className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-muted/40 select-none"
+      >
+        {!tab ? (
+          <PaneEmpty
+            icon={GlobeIcon}
+            action={stageMeasured ? { label: creating ? "正在新建…" : "新建标签页", run: () => void createTab() } : undefined}
+          >
+            在上方地址栏输入 URL，或从「服务」窗格打开开发服务器
+          </PaneEmpty>
+        ) : (
+          <>
           {/* Hidden textarea for IME composition (Chinese/Japanese) and clipboard paste */}
           <textarea
             ref={imeRef}
@@ -734,7 +746,7 @@ export function BrowserPane({ scope, nodeId, workspace }: PaneProps) {
               return (
                 <div
                   key={ann.id}
-                  title={ann.comment || (ann.isRegion ? "框选批注" : `<${ann.tag}>`)}
+                  title={ann.comment || (ann.element ? `<${ann.element.tag}>` : "框选批注")}
                   style={{ left: Math.max(4, left), top: Math.max(4, top) }}
                   className="pointer-events-none absolute z-10 flex size-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-primary font-semibold text-[11px] text-primary-foreground shadow ring-2 ring-background tabular-nums"
                 >
@@ -852,14 +864,18 @@ export function BrowserPane({ scope, nodeId, workspace }: PaneProps) {
                 <div className="mb-2 flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="truncate font-medium text-xs">
-                      {pendingCapture.data.isRegion
-                        ? `框选区域 ${Math.round(pendingCapture.data.bounds?.width ?? 0)}×${Math.round(pendingCapture.data.bounds?.height ?? 0)}`
-                        : `<${pendingCapture.data.tag}>${pendingCapture.data.text ? ` "${pendingCapture.data.text}"` : ""}`}
+                      {pendingCapture.data.element
+                        ? `<${pendingCapture.data.element.tag}>${pendingCapture.data.element.text ? ` "${pendingCapture.data.element.text}"` : ""}`
+                        : `框选区域 ${Math.round(pendingCapture.data.bounds?.width ?? 0)}×${Math.round(pendingCapture.data.bounds?.height ?? 0)}`}
                     </div>
                     <div className="mt-0.5 truncate font-mono text-[10px] text-muted-foreground">
-                      {pendingCapture.data.isRegion
-                        ? pendingCapture.data.ancestorSelector || `${pendingCapture.data.items.length} 个命中元素`
-                        : pendingCapture.data.source || pendingCapture.data.selector}
+                      {pendingCapture.data.element
+                        ? pendingCapture.data.element.source || pendingCapture.data.element.selector
+                        : pendingCapture.data.ancestorSelector &&
+                            pendingCapture.data.ancestorSelector !== "body" &&
+                            pendingCapture.data.ancestorSelector !== "html"
+                          ? pendingCapture.data.ancestorSelector
+                          : `${pendingCapture.data.items.length} 个命中元素`}
                     </div>
                   </div>
                   <button
@@ -924,8 +940,9 @@ export function BrowserPane({ scope, nodeId, workspace }: PaneProps) {
               </div>
             )}
           </div>
-        </div>
-      )}
+          </>
+        )}
+      </div>
     </PaneFrame>
   );
 }

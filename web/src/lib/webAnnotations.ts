@@ -7,7 +7,7 @@ export interface WebAnnotationRect {
   height: number;
 }
 
-export interface WebAnnotationRegionItem {
+export interface WebAnnotationElement {
   tag: string;
   text: string;
   selector: string;
@@ -23,14 +23,10 @@ export interface WebAnnotation {
   viewportHeight: number;
   dpr: number;
   bounds: WebAnnotationRect;
-  isRegion: boolean;
-  tag: string;
-  text: string;
-  selector: string;
-  component: string;
-  source: string;
+  /** Set for point-click element annotations; omitted for region drag annotations. */
+  element?: WebAnnotationElement;
   ancestorSelector: string;
-  items: WebAnnotationRegionItem[];
+  items: WebAnnotationElement[];
   comment: string;
   attachment?: UploadedAttachment;
   includeScreenshot: boolean;
@@ -39,6 +35,13 @@ export interface WebAnnotation {
 function formatDpr(dpr: number): string {
   const rounded = Math.round((dpr > 0 ? dpr : 1) * 100) / 100;
   return `${rounded}x`;
+}
+
+function meaningfulAncestor(selector: string): string {
+  const s = selector.trim();
+  const lower = s.toLowerCase();
+  if (lower === "body" || lower === "html") return "";
+  return s;
 }
 
 /**
@@ -79,30 +82,32 @@ export function formatWebAnnotationsForPrompt(
     }
 
     const lines: string[] = [];
-    if (ann.isRegion) {
+    if (ann.element) {
+      const el = ann.element;
+      const textPart = el.text ? ` "${el.text}"` : "";
+      lines.push(`#${idx + 1} <${el.tag}>${textPart}${imgSuffix}`);
+      if (el.source) {
+        lines.push(`- 源码：${el.source}${el.component ? ` (${el.component})` : ""}`);
+      } else if (el.component) {
+        lines.push(`- 组件：${el.component}`);
+      }
+      if (el.selector) {
+        lines.push(`- 选择器：${el.selector}`);
+      }
+    } else {
       const w = Math.round(ann.bounds.width);
       const h = Math.round(ann.bounds.height);
       lines.push(`#${idx + 1} [框选区域 ${w}×${h}]${imgSuffix}`);
       const itemSummary = ann.items
         .map((item) => (item.text ? `${item.tag} "${item.text}"` : item.tag))
         .join("、");
-      if (ann.ancestorSelector && itemSummary) {
-        lines.push(`- 命中：${ann.ancestorSelector}（${itemSummary}）`);
-      } else if (ann.ancestorSelector) {
-        lines.push(`- 命中：${ann.ancestorSelector}`);
+      const ancestor = meaningfulAncestor(ann.ancestorSelector);
+      if (ancestor && itemSummary) {
+        lines.push(`- 命中：${ancestor}（${itemSummary}）`);
+      } else if (ancestor) {
+        lines.push(`- 命中：${ancestor}`);
       } else if (itemSummary) {
         lines.push(`- 命中：${itemSummary}`);
-      }
-    } else {
-      const textPart = ann.text ? ` "${ann.text}"` : "";
-      lines.push(`#${idx + 1} <${ann.tag}>${textPart}${imgSuffix}`);
-      if (ann.source) {
-        lines.push(`- 源码：${ann.source}${ann.component ? ` (${ann.component})` : ""}`);
-      } else if (ann.component) {
-        lines.push(`- 组件：${ann.component}`);
-      }
-      if (ann.selector) {
-        lines.push(`- 选择器：${ann.selector}`);
       }
     }
 

@@ -12,7 +12,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { nodeApi } from "~/rpc/client";
 import { panes } from "~/state/panes";
 import { useNode } from "~/state/store";
-import { attempt, toast } from "~/state/toast";
+import { attempt } from "~/state/toast";
 
 import { portSecondaryLabel, sortListeningPorts, useListeningPorts } from "./usePorts";
 
@@ -54,10 +54,7 @@ export function ServicesPane({ scope, nodeId, workspace }: PaneProps) {
     const key = `kill:${p.port}:${p.pid}`;
     setBusyKey(key);
     try {
-      const res = await attempt("无法停止服务", () => nodeApi(nodeId).ports.killPort({ pid: p.pid }));
-      if (res) {
-        toast("已发送停止信号", `${label}（PID ${p.pid}）`, { tone: "info", duration: 2200 });
-      }
+      await attempt("无法停止服务", () => nodeApi(nodeId).ports.killPort({ pid: p.pid }));
     } finally {
       setBusyKey(null);
     }
