@@ -233,8 +233,26 @@ export async function desktopSignBytes(message: Uint8Array): Promise<Uint8Array>
   return base64ToBytes(res.signatureB64);
 }
 
+export interface DesktopForward {
+  node: string;
+  port: number;
+}
+
 export async function desktopOpenExternal(url: string): Promise<void> {
   await desktopRequest("/_desktop/open-external", { body: { url } });
+}
+
+export function desktopStartForward(node: string, port: number): Promise<DesktopForward> {
+  return desktopRequest<DesktopForward>("/_desktop/forwards/start", { body: { node, port } });
+}
+
+export async function desktopStopForward(port: number): Promise<void> {
+  await desktopRequest("/_desktop/forwards/stop", { body: { port } });
+}
+
+export async function desktopListForwards(): Promise<DesktopForward[]> {
+  const res = await desktopRequest<{ forwards: DesktopForward[] }>("/_desktop/forwards");
+  return res.forwards;
 }
 
 export async function desktopSetBadge(waiting: number, running: number): Promise<void> {
