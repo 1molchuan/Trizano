@@ -1,6 +1,6 @@
 # Trizano 多入口与容灾：计划书
 
-> 状态：第三版（2026-12-02，基于 `cb8a839` / v0.5.14），按“够用就好”的原则收敛。P0 到 P1c 已于 2026-12-03 在分支 `feat/decentralization` 上落地，落地情况和实现中对规范的修正见 [tech-route.md](tech-route.md) §14 和规范本身；P2 尚未开始。字段、协议和算法的细节见配套的 [decentralization-spec.md](decentralization-spec.md)，下文的 S1–S15 指那里的章节。委员会第二版的完整设计保留在本分支的第一个提交 `89d12d1` 里，需要时可以查阅。文中 `文件:行号` 均指 `cb8a839`。
+> 状态：第三版（2026-12-02，基于 `cb8a839` / v0.5.14），按“够用就好”的原则收敛。P0 到 P1c 已于 2026-12-03 在分支 `feat/decentralization` 上落地，落地情况和实现中对规范的修正见 [tech-route.md](tech-route.md) §14 和规范本身；P2 的规范（S11.3、S16、S17）已写好，正在实施。字段、协议和算法的细节见配套的 [decentralization-spec.md](decentralization-spec.md)，下文的 S1–S17 指那里的章节。委员会第二版的完整设计保留在本分支的第一个提交 `89d12d1` 里，需要时可以查阅。文中 `文件:行号` 均指 `cb8a839`。
 
 ## 一、要解决什么
 
@@ -130,10 +130,12 @@
 
 ### P2：拓扑增强
 
-- **Happy Eyeballs**：客户端同时向几个入口发起连接，谁先连上用谁（S11.3）。
-- **VPS 入口部署指南**：Tailscale Serve/Funnel、Cloudflare Tunnel、Caddy 三种写法，以及 `--no-local-node` 的用法。
-- **入口之间直接补齐名册**：入口互相知道地址，可以直接同步，不必等节点转达。
-- **反向节点的构建更新**：入口通知节点有新版本，节点自己下载、校验、替换。签名方式要先设计，可能要用到根钥。
+| # | 内容 | 主要改动 | 验收 |
+|---|---|---|---|
+| 2.1 | Happy Eyeballs：(重新)连接时当前入口和下一个入口错开 250 毫秒赛跑 Hello，先通过校验的成为当前入口；桌面端把隧道的 502、530 错误页当成连不上（S11.3） | `android/.../net/Hub.kt`、`state/Store.kt`、`desktop/src-tauri/src/proxy.rs` | 赛跑函数的单元测试；关掉当前入口后不等超时就切走 |
+| 2.2 | 入口之间直接补齐名册：新的公开服务 `EntryService.SyncRoster`，请求由调用方入口的身份密钥签名并绑定接收方公钥；启动、名册变化和每 10 分钟同步一次（S16） | `proto/molchuan/hub/v1/entry.proto`、`server/hub/roster.go` | 没有节点时，A 上配对的设备在 B 上列得出来 |
+| 2.3 | 反向节点自动更新：入口在节点空闲时经反向连接推送 `bin/dist` 里的新构建，节点校验后原地 `exec` 成新程序（S17）。入口本来就受信任（威胁模型第 2 条），反向连接已经双向认证，所以不另设构建签名 | `proto/molchuan/node/v1/system.proto`、`server/hub/nodes/node.go`、`server/node/svc_system.go`、`cmd/molchuan-node` | 节点换成推送的构建后重新连回，进程号不变；校验和不对时拒绝 |
+| 2.4 | VPS 入口部署指南：`molchuan entry join`、`--no-local-node`、Tailscale Serve/Funnel、Cloudflare Tunnel、Caddy 三种对外方式，以及 systemd 单元 | `deploy/README.md` | 按文档能在一台新 VPS 上起一个入口 |
 
 ## 五、发布与迁移
 

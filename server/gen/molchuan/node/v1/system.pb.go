@@ -1663,6 +1663,196 @@ func (x *SyncRosterResponse) GetStatements() []*v1.Signed {
 	return nil
 }
 
+type InstallBuildRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Kind:
+	//
+	//	*InstallBuildRequest_Start
+	//	*InstallBuildRequest_Chunk
+	Kind          isInstallBuildRequest_Kind `protobuf_oneof:"kind"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InstallBuildRequest) Reset() {
+	*x = InstallBuildRequest{}
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InstallBuildRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InstallBuildRequest) ProtoMessage() {}
+
+func (x *InstallBuildRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InstallBuildRequest.ProtoReflect.Descriptor instead.
+func (*InstallBuildRequest) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *InstallBuildRequest) GetKind() isInstallBuildRequest_Kind {
+	if x != nil {
+		return x.Kind
+	}
+	return nil
+}
+
+func (x *InstallBuildRequest) GetStart() *InstallBuildStart {
+	if x != nil {
+		if x, ok := x.Kind.(*InstallBuildRequest_Start); ok {
+			return x.Start
+		}
+	}
+	return nil
+}
+
+func (x *InstallBuildRequest) GetChunk() []byte {
+	if x != nil {
+		if x, ok := x.Kind.(*InstallBuildRequest_Chunk); ok {
+			return x.Chunk
+		}
+	}
+	return nil
+}
+
+type isInstallBuildRequest_Kind interface {
+	isInstallBuildRequest_Kind()
+}
+
+type InstallBuildRequest_Start struct {
+	// The first message.
+	Start *InstallBuildStart `protobuf:"bytes,1,opt,name=start,proto3,oneof"`
+}
+
+type InstallBuildRequest_Chunk struct {
+	// The program's bytes, at most 1 MiB a message, after start.
+	Chunk []byte `protobuf:"bytes,2,opt,name=chunk,proto3,oneof"`
+}
+
+func (*InstallBuildRequest_Start) isInstallBuildRequest_Kind() {}
+
+func (*InstallBuildRequest_Chunk) isInstallBuildRequest_Kind() {}
+
+type InstallBuildStart struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Version string                 `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
+	// The build id: the first 12 hex digits of the program's sha256.
+	Build string `protobuf:"bytes,2,opt,name=build,proto3" json:"build,omitempty"`
+	// The program's sha256.
+	Sha256        []byte `protobuf:"bytes,3,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	Size          uint64 `protobuf:"varint,4,opt,name=size,proto3" json:"size,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InstallBuildStart) Reset() {
+	*x = InstallBuildStart{}
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InstallBuildStart) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InstallBuildStart) ProtoMessage() {}
+
+func (x *InstallBuildStart) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InstallBuildStart.ProtoReflect.Descriptor instead.
+func (*InstallBuildStart) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *InstallBuildStart) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *InstallBuildStart) GetBuild() string {
+	if x != nil {
+		return x.Build
+	}
+	return ""
+}
+
+func (x *InstallBuildStart) GetSha256() []byte {
+	if x != nil {
+		return x.Sha256
+	}
+	return nil
+}
+
+func (x *InstallBuildStart) GetSize() uint64 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
+
+type InstallBuildResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InstallBuildResponse) Reset() {
+	*x = InstallBuildResponse{}
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InstallBuildResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InstallBuildResponse) ProtoMessage() {}
+
+func (x *InstallBuildResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InstallBuildResponse.ProtoReflect.Descriptor instead.
+func (*InstallBuildResponse) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{28}
+}
+
 var File_molchuan_node_v1_system_proto protoreflect.FileDescriptor
 
 const file_molchuan_node_v1_system_proto_rawDesc = "" +
@@ -1796,7 +1986,17 @@ const file_molchuan_node_v1_system_proto_rawDesc = "" +
 	"\x12SyncRosterResponse\x12:\n" +
 	"\n" +
 	"statements\x18\x01 \x03(\v2\x1a.molchuan.roster.v1.SignedR\n" +
-	"statements2\xf2\x05\n" +
+	"statements\"r\n" +
+	"\x13InstallBuildRequest\x12;\n" +
+	"\x05start\x18\x01 \x01(\v2#.molchuan.node.v1.InstallBuildStartH\x00R\x05start\x12\x16\n" +
+	"\x05chunk\x18\x02 \x01(\fH\x00R\x05chunkB\x06\n" +
+	"\x04kind\"o\n" +
+	"\x11InstallBuildStart\x12\x18\n" +
+	"\aversion\x18\x01 \x01(\tR\aversion\x12\x14\n" +
+	"\x05build\x18\x02 \x01(\tR\x05build\x12\x16\n" +
+	"\x06sha256\x18\x03 \x01(\fR\x06sha256\x12\x12\n" +
+	"\x04size\x18\x04 \x01(\x04R\x04size\"\x16\n" +
+	"\x14InstallBuildResponse2\xd3\x06\n" +
 	"\rSystemService\x12N\n" +
 	"\aGetInfo\x12 .molchuan.node.v1.GetInfoRequest\x1a!.molchuan.node.v1.GetInfoResponse\x12Q\n" +
 	"\bShutdown\x12!.molchuan.node.v1.ShutdownRequest\x1a\".molchuan.node.v1.ShutdownResponse\x12Z\n" +
@@ -1806,7 +2006,8 @@ const file_molchuan_node_v1_system_proto_rawDesc = "" +
 	"\tGetHealth\x12\".molchuan.node.v1.GetHealthRequest\x1a#.molchuan.node.v1.GetHealthResponse\x12\\\n" +
 	"\vWatchHealth\x12$.molchuan.node.v1.WatchHealthRequest\x1a%.molchuan.node.v1.WatchHealthResponse0\x01\x12W\n" +
 	"\n" +
-	"SyncRoster\x12#.molchuan.node.v1.SyncRosterRequest\x1a$.molchuan.node.v1.SyncRosterResponseB\xcd\x01\n" +
+	"SyncRoster\x12#.molchuan.node.v1.SyncRosterRequest\x1a$.molchuan.node.v1.SyncRosterResponse\x12_\n" +
+	"\fInstallBuild\x12%.molchuan.node.v1.InstallBuildRequest\x1a&.molchuan.node.v1.InstallBuildResponse(\x01B\xcd\x01\n" +
 	"\x14com.molchuan.node.v1B\vSystemProtoP\x01ZFgithub.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1;nodev1\xa2\x02\x03MNX\xaa\x02\x10Molchuan.Node.V1\xca\x02\x10Molchuan\\Node\\V1\xe2\x02\x1cMolchuan\\Node\\V1\\GPBMetadata\xea\x02\x12Molchuan::Node::V1b\x06proto3"
 
 var (
@@ -1821,7 +2022,7 @@ func file_molchuan_node_v1_system_proto_rawDescGZIP() []byte {
 	return file_molchuan_node_v1_system_proto_rawDescData
 }
 
-var file_molchuan_node_v1_system_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
+var file_molchuan_node_v1_system_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
 var file_molchuan_node_v1_system_proto_goTypes = []any{
 	(*GetInfoRequest)(nil),            // 0: molchuan.node.v1.GetInfoRequest
 	(*GetInfoResponse)(nil),           // 1: molchuan.node.v1.GetInfoResponse
@@ -1849,16 +2050,19 @@ var file_molchuan_node_v1_system_proto_goTypes = []any{
 	(*OpenControlBridgeResponse)(nil), // 23: molchuan.node.v1.OpenControlBridgeResponse
 	(*SyncRosterRequest)(nil),         // 24: molchuan.node.v1.SyncRosterRequest
 	(*SyncRosterResponse)(nil),        // 25: molchuan.node.v1.SyncRosterResponse
-	nil,                               // 26: molchuan.node.v1.NodeSettings.AgentsEntry
-	nil,                               // 27: molchuan.node.v1.BridgeHello.RenamedEntry
-	(*timestamppb.Timestamp)(nil),     // 28: google.protobuf.Timestamp
-	(*v1.Signed)(nil),                 // 29: molchuan.roster.v1.Signed
+	(*InstallBuildRequest)(nil),       // 26: molchuan.node.v1.InstallBuildRequest
+	(*InstallBuildStart)(nil),         // 27: molchuan.node.v1.InstallBuildStart
+	(*InstallBuildResponse)(nil),      // 28: molchuan.node.v1.InstallBuildResponse
+	nil,                               // 29: molchuan.node.v1.NodeSettings.AgentsEntry
+	nil,                               // 30: molchuan.node.v1.BridgeHello.RenamedEntry
+	(*timestamppb.Timestamp)(nil),     // 31: google.protobuf.Timestamp
+	(*v1.Signed)(nil),                 // 32: molchuan.roster.v1.Signed
 }
 var file_molchuan_node_v1_system_proto_depIdxs = []int32{
 	2,  // 0: molchuan.node.v1.GetInfoResponse.info:type_name -> molchuan.node.v1.NodeInfo
-	28, // 1: molchuan.node.v1.NodeInfo.start_time:type_name -> google.protobuf.Timestamp
+	31, // 1: molchuan.node.v1.NodeInfo.start_time:type_name -> google.protobuf.Timestamp
 	3,  // 2: molchuan.node.v1.NodeInfo.health:type_name -> molchuan.node.v1.NodeHealth
-	28, // 3: molchuan.node.v1.NodeHealth.sample_time:type_name -> google.protobuf.Timestamp
+	31, // 3: molchuan.node.v1.NodeHealth.sample_time:type_name -> google.protobuf.Timestamp
 	4,  // 4: molchuan.node.v1.NodeHealthDetail.net_interfaces:type_name -> molchuan.node.v1.NetInterface
 	5,  // 5: molchuan.node.v1.NodeHealthDetail.disks:type_name -> molchuan.node.v1.DiskUsage
 	6,  // 6: molchuan.node.v1.NodeHealthDetail.top_cpu:type_name -> molchuan.node.v1.ProcessUsage
@@ -1867,37 +2071,40 @@ var file_molchuan_node_v1_system_proto_depIdxs = []int32{
 	3,  // 9: molchuan.node.v1.WatchHealthResponse.health:type_name -> molchuan.node.v1.NodeHealth
 	7,  // 10: molchuan.node.v1.WatchHealthResponse.detail:type_name -> molchuan.node.v1.NodeHealthDetail
 	3,  // 11: molchuan.node.v1.WatchHealthResponse.history:type_name -> molchuan.node.v1.NodeHealth
-	26, // 12: molchuan.node.v1.NodeSettings.agents:type_name -> molchuan.node.v1.NodeSettings.AgentsEntry
+	29, // 12: molchuan.node.v1.NodeSettings.agents:type_name -> molchuan.node.v1.NodeSettings.AgentsEntry
 	14, // 13: molchuan.node.v1.GetSettingsResponse.settings:type_name -> molchuan.node.v1.NodeSettings
 	14, // 14: molchuan.node.v1.UpdateSettingsRequest.settings:type_name -> molchuan.node.v1.NodeSettings
 	14, // 15: molchuan.node.v1.UpdateSettingsResponse.settings:type_name -> molchuan.node.v1.NodeSettings
 	21, // 16: molchuan.node.v1.OpenControlBridgeRequest.hello:type_name -> molchuan.node.v1.BridgeHello
 	22, // 17: molchuan.node.v1.OpenControlBridgeRequest.reply:type_name -> molchuan.node.v1.BridgeReply
-	27, // 18: molchuan.node.v1.BridgeHello.renamed:type_name -> molchuan.node.v1.BridgeHello.RenamedEntry
-	29, // 19: molchuan.node.v1.SyncRosterRequest.statements:type_name -> molchuan.roster.v1.Signed
-	29, // 20: molchuan.node.v1.SyncRosterResponse.statements:type_name -> molchuan.roster.v1.Signed
-	15, // 21: molchuan.node.v1.NodeSettings.AgentsEntry.value:type_name -> molchuan.node.v1.AgentSettings
-	0,  // 22: molchuan.node.v1.SystemService.GetInfo:input_type -> molchuan.node.v1.GetInfoRequest
-	12, // 23: molchuan.node.v1.SystemService.Shutdown:input_type -> molchuan.node.v1.ShutdownRequest
-	16, // 24: molchuan.node.v1.SystemService.GetSettings:input_type -> molchuan.node.v1.GetSettingsRequest
-	18, // 25: molchuan.node.v1.SystemService.UpdateSettings:input_type -> molchuan.node.v1.UpdateSettingsRequest
-	20, // 26: molchuan.node.v1.SystemService.OpenControlBridge:input_type -> molchuan.node.v1.OpenControlBridgeRequest
-	8,  // 27: molchuan.node.v1.SystemService.GetHealth:input_type -> molchuan.node.v1.GetHealthRequest
-	10, // 28: molchuan.node.v1.SystemService.WatchHealth:input_type -> molchuan.node.v1.WatchHealthRequest
-	24, // 29: molchuan.node.v1.SystemService.SyncRoster:input_type -> molchuan.node.v1.SyncRosterRequest
-	1,  // 30: molchuan.node.v1.SystemService.GetInfo:output_type -> molchuan.node.v1.GetInfoResponse
-	13, // 31: molchuan.node.v1.SystemService.Shutdown:output_type -> molchuan.node.v1.ShutdownResponse
-	17, // 32: molchuan.node.v1.SystemService.GetSettings:output_type -> molchuan.node.v1.GetSettingsResponse
-	19, // 33: molchuan.node.v1.SystemService.UpdateSettings:output_type -> molchuan.node.v1.UpdateSettingsResponse
-	23, // 34: molchuan.node.v1.SystemService.OpenControlBridge:output_type -> molchuan.node.v1.OpenControlBridgeResponse
-	9,  // 35: molchuan.node.v1.SystemService.GetHealth:output_type -> molchuan.node.v1.GetHealthResponse
-	11, // 36: molchuan.node.v1.SystemService.WatchHealth:output_type -> molchuan.node.v1.WatchHealthResponse
-	25, // 37: molchuan.node.v1.SystemService.SyncRoster:output_type -> molchuan.node.v1.SyncRosterResponse
-	30, // [30:38] is the sub-list for method output_type
-	22, // [22:30] is the sub-list for method input_type
-	22, // [22:22] is the sub-list for extension type_name
-	22, // [22:22] is the sub-list for extension extendee
-	0,  // [0:22] is the sub-list for field type_name
+	30, // 18: molchuan.node.v1.BridgeHello.renamed:type_name -> molchuan.node.v1.BridgeHello.RenamedEntry
+	32, // 19: molchuan.node.v1.SyncRosterRequest.statements:type_name -> molchuan.roster.v1.Signed
+	32, // 20: molchuan.node.v1.SyncRosterResponse.statements:type_name -> molchuan.roster.v1.Signed
+	27, // 21: molchuan.node.v1.InstallBuildRequest.start:type_name -> molchuan.node.v1.InstallBuildStart
+	15, // 22: molchuan.node.v1.NodeSettings.AgentsEntry.value:type_name -> molchuan.node.v1.AgentSettings
+	0,  // 23: molchuan.node.v1.SystemService.GetInfo:input_type -> molchuan.node.v1.GetInfoRequest
+	12, // 24: molchuan.node.v1.SystemService.Shutdown:input_type -> molchuan.node.v1.ShutdownRequest
+	16, // 25: molchuan.node.v1.SystemService.GetSettings:input_type -> molchuan.node.v1.GetSettingsRequest
+	18, // 26: molchuan.node.v1.SystemService.UpdateSettings:input_type -> molchuan.node.v1.UpdateSettingsRequest
+	20, // 27: molchuan.node.v1.SystemService.OpenControlBridge:input_type -> molchuan.node.v1.OpenControlBridgeRequest
+	8,  // 28: molchuan.node.v1.SystemService.GetHealth:input_type -> molchuan.node.v1.GetHealthRequest
+	10, // 29: molchuan.node.v1.SystemService.WatchHealth:input_type -> molchuan.node.v1.WatchHealthRequest
+	24, // 30: molchuan.node.v1.SystemService.SyncRoster:input_type -> molchuan.node.v1.SyncRosterRequest
+	26, // 31: molchuan.node.v1.SystemService.InstallBuild:input_type -> molchuan.node.v1.InstallBuildRequest
+	1,  // 32: molchuan.node.v1.SystemService.GetInfo:output_type -> molchuan.node.v1.GetInfoResponse
+	13, // 33: molchuan.node.v1.SystemService.Shutdown:output_type -> molchuan.node.v1.ShutdownResponse
+	17, // 34: molchuan.node.v1.SystemService.GetSettings:output_type -> molchuan.node.v1.GetSettingsResponse
+	19, // 35: molchuan.node.v1.SystemService.UpdateSettings:output_type -> molchuan.node.v1.UpdateSettingsResponse
+	23, // 36: molchuan.node.v1.SystemService.OpenControlBridge:output_type -> molchuan.node.v1.OpenControlBridgeResponse
+	9,  // 37: molchuan.node.v1.SystemService.GetHealth:output_type -> molchuan.node.v1.GetHealthResponse
+	11, // 38: molchuan.node.v1.SystemService.WatchHealth:output_type -> molchuan.node.v1.WatchHealthResponse
+	25, // 39: molchuan.node.v1.SystemService.SyncRoster:output_type -> molchuan.node.v1.SyncRosterResponse
+	28, // 40: molchuan.node.v1.SystemService.InstallBuild:output_type -> molchuan.node.v1.InstallBuildResponse
+	32, // [32:41] is the sub-list for method output_type
+	23, // [23:32] is the sub-list for method input_type
+	23, // [23:23] is the sub-list for extension type_name
+	23, // [23:23] is the sub-list for extension extendee
+	0,  // [0:23] is the sub-list for field type_name
 }
 
 func init() { file_molchuan_node_v1_system_proto_init() }
@@ -1909,13 +2116,17 @@ func file_molchuan_node_v1_system_proto_init() {
 		(*OpenControlBridgeRequest_Hello)(nil),
 		(*OpenControlBridgeRequest_Reply)(nil),
 	}
+	file_molchuan_node_v1_system_proto_msgTypes[26].OneofWrappers = []any{
+		(*InstallBuildRequest_Start)(nil),
+		(*InstallBuildRequest_Chunk)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_molchuan_node_v1_system_proto_rawDesc), len(file_molchuan_node_v1_system_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   28,
+			NumMessages:   31,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

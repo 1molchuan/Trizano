@@ -29,6 +29,10 @@ service SystemService {
   // Merges the caller's roster statements with the node's: the node takes in
   // those it lacks and answers with all it holds (decentralization-spec S8.6).
   rpc SyncRoster(SyncRosterRequest) returns (SyncRosterResponse);
+  // Installs another build of the node program the entry streams, then
+  // replaces the running daemon with it once the response is sent
+  // (decentralization-spec S17). Entries use it for reverse nodes.
+  rpc InstallBuild(stream InstallBuildRequest) returns (InstallBuildResponse);
 }
 
 message GetInfoRequest {}
@@ -219,3 +223,23 @@ message SyncRosterResponse {
   // Every statement the node holds.
   repeated molchuan.roster.v1.Signed statements = 1;
 }
+
+message InstallBuildRequest {
+  oneof kind {
+    // The first message.
+    InstallBuildStart start = 1;
+    // The program's bytes, at most 1 MiB a message, after start.
+    bytes chunk = 2;
+  }
+}
+
+message InstallBuildStart {
+  string version = 1;
+  // The build id: the first 12 hex digits of the program's sha256.
+  string build = 2;
+  // The program's sha256.
+  bytes sha256 = 3;
+  uint64 size = 4;
+}
+
+message InstallBuildResponse {}

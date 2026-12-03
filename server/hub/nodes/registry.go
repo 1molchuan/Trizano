@@ -293,7 +293,8 @@ func isProxyForbidden(procedure string) bool {
 	switch "/" + procedure {
 	case nodev1connect.SystemServiceShutdownProcedure,
 		nodev1connect.SystemServiceOpenControlBridgeProcedure,
-		nodev1connect.SystemServiceSyncRosterProcedure:
+		nodev1connect.SystemServiceSyncRosterProcedure,
+		nodev1connect.SystemServiceInstallBuildProcedure:
 		return true
 	}
 	return false

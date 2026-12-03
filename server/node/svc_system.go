@@ -77,6 +77,11 @@ func (s systemService) Shutdown(ctx context.Context, _ *nodev1.ShutdownRequest) 
 	return &nodev1.ShutdownResponse{}, nil
 }
 
+// InstallBuild installs the build an entry streams (decentralization-spec S17).
+func (s systemService) InstallBuild(ctx context.Context, stream nodev1connect.SystemServiceInstallBuildServerStream) (*nodev1.InstallBuildResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "InstallBuild 尚未实现")
+}
+
 func (s systemService) OpenControlBridge(ctx context.Context, stream nodev1connect.SystemServiceOpenControlBridgeServerStream) error {
 	return s.n.bridge.Serve(ctx, stream, func(hello *nodev1.BridgeHello) (func(), error) {
 		if id := hello.GetNodeId(); id != "" {

@@ -42,6 +42,8 @@ const (
 	SystemServiceWatchHealthProcedure = "/molchuan.node.v1.SystemService/WatchHealth"
 	// SystemServiceSyncRosterProcedure is the procedure name of the SystemService's SyncRoster RPC.
 	SystemServiceSyncRosterProcedure = "/molchuan.node.v1.SystemService/SyncRoster"
+	// SystemServiceInstallBuildProcedure is the procedure name of the SystemService's InstallBuild RPC.
+	SystemServiceInstallBuildProcedure = "/molchuan.node.v1.SystemService/InstallBuild"
 )
 
 var (
@@ -101,6 +103,13 @@ var (
 			Procedure:  SystemServiceSyncRosterProcedure,
 		}
 	})
+	systemServiceInstallBuildSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeClient,
+			Schema:     v1.File_molchuan_node_v1_system_proto.Services().ByName("SystemService").Methods().ByName("InstallBuild"),
+			Procedure:  SystemServiceInstallBuildProcedure,
+		}
+	})
 )
 
 // SystemServiceClient is a client for the molchuan.node.v1.SystemService service.
@@ -125,6 +134,10 @@ type SystemServiceClient interface {
 	// Merges the caller's roster statements with the node's: the node takes in
 	// those it lacks and answers with all it holds (decentralization-spec S8.6).
 	SyncRoster(context.Context, *v1.SyncRosterRequest) (*v1.SyncRosterResponse, error)
+	// Installs another build of the node program the entry streams, then
+	// replaces the running daemon with it once the response is sent
+	// (decentralization-spec S17). Entries use it for reverse nodes.
+	InstallBuild(context.Context) (SystemServiceInstallBuildClientStream, error)
 }
 
 // NewSystemServiceClient constructs a client for the molchuan.node.v1.SystemService service.
@@ -191,6 +204,36 @@ func (s SystemServiceWatchHealthClientStream) Close() error {
 	return s.stream.Close()
 }
 
+// SystemServiceInstallBuildClientStream is the client stream for the SystemService's InstallBuild
+// RPC.
+type SystemServiceInstallBuildClientStream struct {
+	stream connect.ClientStream
+}
+
+// SendHeaders opens the stream and flushes the request headers without a message. The first Send or
+// Receive does this implicitly.
+func (s SystemServiceInstallBuildClientStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a request message to the server.
+func (s SystemServiceInstallBuildClientStream) Send(req *v1.InstallBuildRequest) error {
+	return s.stream.Send(req)
+}
+
+// CloseAndReceive closes the request side of the stream and returns the single response message. It
+// reads the stream to completion to release its resources.
+func (s SystemServiceInstallBuildClientStream) CloseAndReceive() (*v1.InstallBuildResponse, error) {
+	if err := s.stream.CloseSend(); err != nil {
+		return nil, err
+	}
+	var res v1.InstallBuildResponse
+	if err := s.stream.Receive(&res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
 // SystemServiceHandler is an implementation of the molchuan.node.v1.SystemService service.
 type SystemServiceHandler interface {
 	GetInfo(context.Context, *v1.GetInfoRequest) (*v1.GetInfoResponse, error)
@@ -213,6 +256,10 @@ type SystemServiceHandler interface {
 	// Merges the caller's roster statements with the node's: the node takes in
 	// those it lacks and answers with all it holds (decentralization-spec S8.6).
 	SyncRoster(context.Context, *v1.SyncRosterRequest) (*v1.SyncRosterResponse, error)
+	// Installs another build of the node program the entry streams, then
+	// replaces the running daemon with it once the response is sent
+	// (decentralization-spec S17). Entries use it for reverse nodes.
+	InstallBuild(context.Context, SystemServiceInstallBuildServerStream) (*v1.InstallBuildResponse, error)
 }
 
 // RegisterSystemServiceHandler registers svc as the molchuan.node.v1.SystemService implementation
@@ -228,6 +275,7 @@ func RegisterSystemServiceHandler(server *connect.Server, svc SystemServiceHandl
 		connect.Method{Spec: systemServiceGetHealthSpec(), Handler: adapter.getHealth},
 		connect.Method{Spec: systemServiceWatchHealthSpec(), Handler: adapter.watchHealth},
 		connect.Method{Spec: systemServiceSyncRosterSpec(), Handler: adapter.syncRoster},
+		connect.Method{Spec: systemServiceInstallBuildSpec(), Handler: adapter.installBuild},
 	)
 }
 
@@ -272,6 +320,21 @@ func (s SystemServiceWatchHealthServerStream) Send(res *v1.WatchHealthResponse) 
 	return s.stream.Send(res)
 }
 
+// SystemServiceInstallBuildServerStream is the server stream for the SystemService's InstallBuild
+// RPC.
+type SystemServiceInstallBuildServerStream struct {
+	stream connect.ServerStream
+}
+
+// Receive returns the next request message from the client.
+func (s SystemServiceInstallBuildServerStream) Receive() (*v1.InstallBuildRequest, error) {
+	var req v1.InstallBuildRequest
+	if err := s.stream.Receive(&req); err != nil {
+		return nil, err
+	}
+	return &req, nil
+}
+
 // UnimplementedSystemServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedSystemServiceHandler struct{}
 
@@ -305,6 +368,10 @@ func (UnimplementedSystemServiceHandler) WatchHealth(context.Context, *v1.WatchH
 
 func (UnimplementedSystemServiceHandler) SyncRoster(context.Context, *v1.SyncRosterRequest) (*v1.SyncRosterResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SystemService.SyncRoster is not implemented")
+}
+
+func (UnimplementedSystemServiceHandler) InstallBuild(context.Context, SystemServiceInstallBuildServerStream) (*v1.InstallBuildResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SystemService.InstallBuild is not implemented")
 }
 
 type systemServiceClient struct {
@@ -373,6 +440,14 @@ func (c *systemServiceClient) SyncRoster(ctx context.Context, req *v1.SyncRoster
 		return nil, err
 	}
 	return &res, nil
+}
+
+func (c *systemServiceClient) InstallBuild(ctx context.Context) (SystemServiceInstallBuildClientStream, error) {
+	stream, err := c.client.CallClientStream(ctx, systemServiceInstallBuildSpec())
+	if err != nil {
+		return SystemServiceInstallBuildClientStream{}, err
+	}
+	return SystemServiceInstallBuildClientStream{stream: stream}, nil
 }
 
 type systemServiceHandler struct{ svc SystemServiceHandler }
@@ -455,6 +530,14 @@ func (h systemServiceHandler) syncRoster(ctx context.Context, _ connect.Spec, st
 		return err
 	}
 	res, err := h.svc.SyncRoster(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h systemServiceHandler) installBuild(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	res, err := h.svc.InstallBuild(ctx, SystemServiceInstallBuildServerStream{stream: stream})
 	if err != nil {
 		return err
 	}

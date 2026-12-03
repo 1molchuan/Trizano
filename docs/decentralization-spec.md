@@ -21,6 +21,8 @@
 - S13 备份与恢复（P0）
 - S14 测试清单
 - S15 盲中继（远期，设计草案）
+- S16 入口之间同步名册（P2）
+- S17 反向节点自动更新（P2）
 
 ---
 
@@ -110,6 +112,7 @@
 | `molchuan.node.v1.SystemService/Shutdown` | 只有入口的替换流程和属主 CLI 能关节点 |
 | `molchuan.node.v1.SystemService/OpenControlBridge` | 控制桥只能由入口打开；客户端打开会覆盖节点的控制桥 |
 | `molchuan.node.v1.SystemService/SyncRoster` | 只有入口和节点交换名册；经代理来的请求在 SSH、本机节点上算属主通道，客户端能抢先给节点设定根 |
+| `molchuan.node.v1.SystemService/InstallBuild` | P2：只有入口给反向节点推送新构建（S17） |
 
 - 入口自己的调用不经过这个代理（`server/hub/nodes/node.go` 直接用节点 client），不受影响。
 - **测试**：已登录设备经 `/nodes/local/molchuan.node.v1.SystemService/Shutdown` 得到 403，节点仍在线；现有替换测试（换构建后自动替换守护进程）照常通过。
@@ -707,8 +710,22 @@ message SyncRosterResponse {
 
 ### S11.3 Happy Eyeballs（P2）
 
-- 同时向列表前两个入口发起连接，第二个延迟 250 毫秒，谁先完成 Hello 校验就用谁，另一个取消。
-- 用成功的那个更新 `entry_current`，下次优先用它。
+目的：当前入口的机器关了、或者隧道背后的机器掉线时，客户端不用等连接超时（桌面端是 15 秒）或者连续失败两次，250 毫秒后就开始试下一个入口。
+
+- **赛跑**：输入是按顺序排的入口列表和当前入口。
+  1. 立即向当前入口发 Hello，按 S11.1 校验（公钥、签名、时钟）。
+  2. 250 毫秒后，或者当前入口提前失败时（取早的那个），向列表里排在它后面的第一个入口发 Hello。
+  3. 第一个通过校验的胜出，另一个取消。两个都失败时，这一轮算作当前入口连不上，照旧交给 S11.1、S11.2 的切换规则。
+  4. 胜出的入口成为当前入口并保存（安卓的 `entry_current`、桌面端的 `current`），同时记为本进程已验过 Hello，之后不再单独验。
+  - 列表只有一项时不赛跑。参加赛跑的只有 Hello，真正的请求从不重复发送，因为它可能不是幂等的。
+  - Hello 返回非 200（比如 Cloudflare 隧道在背后机器掉线时给的 502、530 页面）也算这一方失败。
+- **安卓**：`Store.sync` 每一轮打开 Watch 之前跑一次赛跑，也就是 App 启动时和每次断线重连时。`Failover` 的规则不变：赛跑选出的入口上 Watch 失败，仍按 `Failover.next` 处理，下一轮从它给出的入口开始赛跑。赛跑函数放在 `net/Hub.kt`，用协程的 `async` 加 `select` 实现。
+- **桌面端**：`proxy.rs` 的 `via_group` 在两种情况下先赛跑、再发送：本进程第一次经这一组发送；上一次经当前入口发送时连不上。其余请求直接发给当前入口。赛跑之后发送仍然连不上，照旧按 `failover_order` 依次换。
+  - 另外，上游返回 502 或 530、且 `content-type` 不是 `application/json` 时，视为这个入口连不上，不把这张错误页交给 Web。入口自己返回的 502（节点不可达）是带 JSON 的 Connect 错误，不受影响。
+  - standalone 模式只有一个入口，不受影响。
+- **测试**（只写这些）：
+  - 安卓：赛跑函数的单元测试，Hello 用假函数代替，覆盖三种情况：当前入口慢于 250 毫秒时后一个胜出；当前入口立即失败时后一个不等 250 毫秒就开始；两个都失败时报错。
+  - 桌面端：同样三种情况的 `#[tokio::test]`。赛跑函数对 Hello 写成泛型，这样能拷进临时 crate 单独跑（开发机没有 GTK，跑不了 `cargo test`）。
 
 ### S11.4 Web
 
@@ -816,3 +833,68 @@ message SyncRosterResponse {
 - **拨号**：想连它的一方 `GET /relay/dial?to=<指纹>`。中继通过登记连接通知目标；目标再开一条新的 WSS `GET /relay/accept?id=<拨号 ID>`；中继把两条 WSS 首尾拼接，之后只转发字节。
 - **里面跑什么**：现有的 `nodeauth` 双向 TLS 1.3（`server/internal/nodeauth/nodeauth.go:309-329`），再加 h2c。被拨号的一方当 TLS 服务端。
 - **限制**：浏览器用不了（浏览器不能在 WebSocket 里自己跑 TLS）。中继能看到谁在和谁通信、流量多大，看不到内容。
+
+---
+
+## S16 入口之间同步名册（P2）
+
+P1 里入口只能从连着自己的节点那里学到名册；P1c 让节点在 `StartNodeConnect` 里带上名册条，解决了“新节点连不上另一个入口”。这一节让入口直接互相补齐，不再依赖节点转达。
+
+- **接口**：新服务 `molchuan.hub.v1.EntryService`（`proto/molchuan/hub/v1/entry.proto`），不需要设备登录（加进 `hub.go` 的 `public`）：
+
+  ```proto
+  rpc SyncRoster(SyncRosterRequest) returns (SyncRosterResponse);
+
+  message SyncRosterRequest {
+    bytes entry_key = 1;   // 调用方入口的 SPKI DER
+    int64 timestamp = 2;   // unix 毫秒
+    // 调用方 identity 私钥对 "molchuan-entry-sync-v1\n{base64url(sha256(接收方 SPKI))}\n{timestamp}" 的签名
+    bytes signature = 3;
+    repeated molchuan.roster.v1.Signed statements = 4;
+  }
+  message SyncRosterResponse { repeated molchuan.roster.v1.Signed statements = 1; }
+  ```
+
+- **接收方**：
+  1. `timestamp` 与本机相差超过 5 分钟、签名不对，返回 `Unauthenticated`。签名绑定了接收方的公钥，截获的请求拿到别的入口上用不了；同一个入口上重放无害（条可以重复合并）。
+  2. `entry_key` 必须是本入口名册里有效的 `ROLE_ENTRY` 成员，否则 `PermissionDenied`。
+  3. 用现有的 `entryRoster.merge` 收下请求里的条（落库、求值、通知客户端、推给节点），返回本入口持有的全部条。
+- **调用方**：对名册里除自己以外、`origin` 非空的每个有效入口调 `SyncRoster`，并合并响应。时机：启动后一次、本入口的条集合变化时、之后每 10 分钟一次。失败记一条警告日志，等下一个时机再试（连接层的重试）。
+- **入口被移除**：被移除的入口签的请求在第 2 步就被拒绝。
+- **测试**：两个入口、没有任何节点的情况下，在 A 上配对一台设备，B 在一次同步内列出这台设备；不在名册里的入口调用被拒。
+
+## S17 反向节点自动更新（P2）
+
+P0 里反向节点的构建不会自动替换，只显示 `pending_build`。这一节让入口把新构建直接推给节点。
+
+- **接口**：节点的 `SystemService` 新增客户端流式 RPC：
+
+  ```proto
+  rpc InstallBuild(stream InstallBuildRequest) returns (InstallBuildResponse);
+
+  message InstallBuildRequest {
+    oneof kind {
+      InstallBuildStart start = 1;   // 第一条
+      bytes chunk = 2;               // 之后每条不超过 1 MiB
+    }
+  }
+  message InstallBuildStart {
+    string version = 1;
+    string build = 2;    // 程序的构建 ID：sha256 的前 12 个十六进制字符（server/internal/buildid）
+    bytes sha256 = 3;
+    uint64 size = 4;
+  }
+  message InstallBuildResponse {}
+  ```
+
+- **入口什么时候推**：反向节点在线、按 S4.3 的 `shouldReplace` 判定需要替换、且没有进行中的 turn 时（复用 `server/hub/nodes/node.go` 里本机和 SSH 节点的 `running` 检查和 `endsTurn` 触发）。推送的程序是入口 `bin/dist` 里对应节点 os/arch 的那一个（`hub.go` 的 `expectedNodeBuild` 改为同时返回路径）。推送期间 `pending_build` 照常显示。
+  - 任一方是开发构建（不是 `x.y.z` 正式版）时，只有名册的根入口推送。否则两个带着不同开发构建的入口会轮流把节点换成自己的那份。正式版只升不降，多个入口自然收敛到最高版本。
+- **节点怎么装**：
+  1. 把数据写到 `<root>/bin/<build>/molchuan-node`（Windows 加 `.exe`）旁的临时文件，校验大小、`sha256` 和构建 ID 都对得上后改名，权限 0755。任何一项不对返回 `InvalidArgument`，临时文件删除。
+  2. 返回响应之后，按 `Shutdown` 的流程（关会话、关控制桥、延迟 `shutdownDelay` 后结束 `Serve`）退出 `Serve`，`Serve` 返回一个携带新程序路径的错误值（`node.Restart{Exe}`），由 `cmd/molchuan-node` 的 `main` 在 `Serve` 的清理（释放锁、关数据库）做完之后切换：
+     - Unix：`syscall.Exec(新程序, [新程序, "serve", "--root", root], 当前环境)`。进程号不变，systemd、launchd 等服务管理器察觉不到，不会把它当成服务退出而去重启旧程序。
+     - Windows：没有 exec，用新程序拉起分离的守护进程（`startDaemon` 改为接收程序路径），然后退出。
+  3. 旧构建目录由新守护进程启动时的 `pruneBuilds` 回收（现有逻辑）。
+  4. 服务管理器下次（比如开机）拉起的仍是最初安装的那个程序，入口会再推一次。不为此加启动跳转逻辑。
+- **权限**：`InstallBuild` 只给入口用，hub 代理要像 `Shutdown` 一样拒绝客户端调用（S3 的表）。
+- **测试**：入口给一个反向节点（子进程运行的 `molchuan-node serve`）推送另一份构建后，节点在新程序上重新连回来，进程号不变，`NodeInfo.build` 等于推送的构建；校验和不对时节点拒绝安装、继续用旧程序运行。

@@ -1,0 +1,32 @@
+syntax = "proto3";
+
+package molchuan.hub.v1;
+
+import "molchuan/roster/v1/roster.proto";
+
+option java_multiple_files = true;
+
+// EntryService is how entries of one roster talk to each other directly. It
+// needs no device sign-in: the caller proves it is an entry of the roster by
+// signing with its identity key (decentralization-spec S16).
+service EntryService {
+  // Merges the calling entry's roster statements with the receiver's: the
+  // receiver takes in those it lacks and answers with all it holds.
+  rpc SyncRoster(SyncRosterRequest) returns (SyncRosterResponse);
+}
+
+message SyncRosterRequest {
+  // SPKI DER of the calling entry's identity key.
+  bytes entry_key = 1;
+  // Unix milliseconds; the receiver refuses one more than five minutes off.
+  int64 timestamp = 2;
+  // ASN.1 DER ECDSA P-256 SHA-256 signature by entry_key over
+  // "molchuan-entry-sync-v1\n{base64url(sha256(receiver SPKI))}\n{timestamp}".
+  bytes signature = 3;
+  repeated molchuan.roster.v1.Signed statements = 4;
+}
+
+message SyncRosterResponse {
+  // Every statement the receiver holds.
+  repeated molchuan.roster.v1.Signed statements = 1;
+}
