@@ -56,6 +56,7 @@ type Node struct {
 	dialer         Dialer
 	publish        func(*hubv1.Event)
 	onBridge       func() BridgeHandler
+	onRoster       func() RosterHooks
 	onSeen         func(time.Time)
 	proxy          *httputil.ReverseProxy
 	cancel         context.CancelFunc
@@ -204,7 +205,8 @@ func (n *Node) run(ctx context.Context) {
 
 // connect dials the node and watches its events until the connection fails.
 // Clients get the events through watches of their own; this one tells when
-// the last turn on a daemon to replace has ended.
+// the last turn on a daemon to replace has ended and when the node's roster
+// changed.
 func (n *Node) connect(ctx context.Context) error {
 	rev, isReverse := n.dialer.(*ReverseDialer)
 	if !isReverse {
@@ -274,10 +276,14 @@ func (n *Node) connect(ctx context.Context) error {
 		n.state, n.phase, n.err, n.info, n.cc, n.lastSeen, n.pendingBuild = hubv1.NodeState_NODE_STATE_ONLINE, "", "", res.Info, cc, now, pending
 	})
 	n.onSeen(now)
+	go n.onRoster().Online(n.proto())
 	for {
 		msg, err := stream.Receive()
 		if err != nil {
 			return err
+		}
+		if msg.Event.GetRoster() != nil {
+			go n.onRoster().Changed(n.id)
 		}
 		if pending == "" || isReverse || !endsTurn(msg.Event) {
 			continue
