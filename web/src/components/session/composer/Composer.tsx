@@ -715,6 +715,7 @@ export function SessionComposer({
   agent,
   items,
   onAnswer,
+  onReview,
   onHandoffAgent,
   annotations = [],
   onJumpAnnotation,
@@ -730,6 +731,7 @@ export function SessionComposer({
   agent: Agent | undefined;
   items: Item[] | undefined;
   onAnswer: AnswerFn;
+  onReview: (path?: string) => void;
   onHandoffAgent?: (agentId: string) => void;
   annotations?: TextAnnotation[];
   onJumpAnnotation?: (itemId: string) => void;
@@ -860,6 +862,8 @@ export function SessionComposer({
       above={
         <>
           <ChangesDock
+            nodeId={nodeId}
+            workspace={session.workspace}
             items={items}
             earlier={earlierChanges}
             running={running}
@@ -869,6 +873,7 @@ export function SessionComposer({
               if (path) panes.showDiffFile(scope, key, path);
               else panes.open(scope, "diff");
             }}
+            onReview={onReview}
           />
           <WebAnnotationDock
             nodeId={nodeId}

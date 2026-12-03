@@ -228,6 +228,16 @@ export function SessionView({
 
   // A note on a file quote or diff line leads there; any other to its message.
   const sessionWorkspace = session?.workspace;
+  const openReview = useCallback(
+    (path?: string) => {
+      if (!sessionWorkspace) return;
+      const key = wsKey(nodeId, sessionWorkspace);
+      if (!embedded && !sidebarRef.current.isMobile) panes.enterIde(scope, key, sidebarRef.current.open);
+      if (path) panes.openFile(scope, key, path);
+      else panes.open(scope, "files");
+    },
+    [embedded, nodeId, scope, sessionWorkspace],
+  );
   const jumpToAnnotation = useCallback(
     (itemId: string) => {
       const ann = annotations.find((a) => a.itemId === itemId);
@@ -327,6 +337,7 @@ export function SessionView({
                   agent={agent}
                   items={timeline?.items}
                   onAnswer={handlers.onAnswer}
+                  onReview={openReview}
                   markdown={handlers}
                   onHandoffAgent={(agentId) => openHandoff(0, agentId)}
                   annotations={annotations}

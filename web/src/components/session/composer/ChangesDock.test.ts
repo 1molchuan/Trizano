@@ -1,10 +1,21 @@
 import { create } from "@bufbuild/protobuf";
-import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ItemSchema } from "@molchuan/proto/node/v1/item";
+import { FileChangeKind, ItemSchema, type Item } from "@molchuan/proto/node/v1/item";
+import { ReviewAvailability, ReviewFileSchema, ReviewSchema } from "@molchuan/proto/node/v1/review";
 import { FileChangeTotalsSchema } from "@molchuan/proto/node/v1/session";
 
-import { sessionChangedFiles, summarizeSessionChanges } from "./ChangesDock";
+import type { ReviewEntry } from "~/state/review";
+
+import { ChangesDock, sessionChangedFiles, summarizeSessionChanges } from "./ChangesDock";
+
+let currentReview: ReviewEntry | undefined;
+
+vi.mock("~/rpc/client", () => ({ nodeApi: () => ({ review: {} }) }));
+vi.mock("~/lib/fileIcon", () => ({ fileIcon: () => () => null }));
+vi.mock("~/state/review", () => ({ useReview: () => currentReview }));
 
 const edit = (path: string, unifiedDiff: string) =>
   create(ItemSchema, { id: path, body: { case: "tool", value: { detail: { case: "fileChanges", value: { changes: [{ path, unifiedDiff }] } } } } });
@@ -34,5 +45,63 @@ describe("summarizeSessionChanges", () => {
     const earlier = create(FileChangeTotalsSchema, { paths: ["a.go", "b.go"], additions: 3, deletions: 1 });
     expect(summarizeSessionChanges([edit("a.go", "+x\n"), edit("c.go", "-y\n")], earlier)).toEqual({ files: 3, adds: 4, dels: 2, latestFile: "c.go" });
     expect(summarizeSessionChanges([], earlier)).toEqual({ files: 2, adds: 3, dels: 1, latestFile: "b.go" });
+  });
+});
+
+describe("ChangesDock", () => {
+  const renderDock = (items?: Item[]) =>
+    renderToStaticMarkup(
+      createElement(ChangesDock, {
+        nodeId: "n1",
+        workspace: "workspaces/w1",
+        items,
+        earlier: undefined,
+        running: false,
+        onOpenDiff: () => undefined,
+        onReview: () => undefined,
+      }),
+    );
+
+  beforeEach(() => {
+    currentReview = undefined;
+  });
+
+  it("shows the review summary bar when workspace files await review", () => {
+    const review = create(ReviewSchema, {
+      workspace: "workspaces/w1",
+      rev: 2n,
+      availability: ReviewAvailability.AVAILABLE,
+      files: [
+        create(ReviewFileSchema, { path: "src/a.ts", kind: FileChangeKind.UPDATE, added: 100, removed: 40 }),
+        create(ReviewFileSchema, { path: "src/b.ts", kind: FileChangeKind.ADD, added: 20, removed: 5 }),
+      ],
+    });
+    currentReview = { rev: 2n, files: 2, added: 120, removed: 45, review };
+
+    const html = renderDock([edit("src/a.ts", "+x\n")]);
+    expect(html).toContain("2 个文件待审阅");
+    expect(html).toContain("+120");
+    expect(html).toContain("−45");
+    expect(html).toContain("查看");
+    expect(html).toContain("全部拒绝");
+    expect(html).toContain("全部接受");
+    expect(html).not.toContain("个文件变更");
+  });
+
+  it("keeps the existing session changes bar when no files await review", () => {
+    const review = create(ReviewSchema, { workspace: "workspaces/w1", rev: 1n, availability: ReviewAvailability.AVAILABLE, files: [] });
+    currentReview = { rev: 1n, files: 0, added: 0, removed: 0, review };
+
+    const html = renderDock([edit("a.go", "+x\n-y\n")]);
+    expect(html).toContain("1 个文件变更");
+    expect(html).not.toContain("待审阅");
+    expect(renderDock([])).toBe("");
+  });
+
+  it("hides the summary bar when review availability is TOO_LARGE", () => {
+    const review = create(ReviewSchema, { workspace: "workspaces/w1", rev: 1n, availability: ReviewAvailability.TOO_LARGE, files: [] });
+    currentReview = { rev: 1n, files: 0, added: 0, removed: 0, review };
+
+    expect(renderDock([edit("a.go", "+x\n")])).toBe("");
   });
 });
