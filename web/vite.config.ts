@@ -10,6 +10,13 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
     tsconfigPaths: true,
+    // monaco-editor's exports map only resolves .js paths; editor features also import .css.
+    alias: {
+      "monaco-esm": new URL("./node_modules/monaco-editor/esm/vs", import.meta.url).pathname,
+    },
+  },
+  worker: {
+    format: "es",
   },
   server: {
     host: process.env.HOST ?? "127.0.0.1",
