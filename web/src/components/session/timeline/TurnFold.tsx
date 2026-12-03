@@ -55,7 +55,7 @@ export function TurnFold({
           aria-expanded={open}
           disabled={empty}
           onClick={hold}
-          className="flex cursor-pointer select-none disabled:cursor-default disabled:hover:text-muted-foreground items-center gap-1 rounded-md px-1 text-muted-foreground text-sm tabular-nums leading-relaxed transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+          className="flex shrink-0 cursor-pointer select-none whitespace-nowrap disabled:cursor-default disabled:hover:text-muted-foreground items-center gap-1 rounded-md px-1 text-muted-foreground text-sm tabular-nums leading-relaxed transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
         >
           已工作 {formatDuration(seconds(end.duration))}
           {!empty && <Chevron open={open} className="text-current" />}

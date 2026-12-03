@@ -31,13 +31,18 @@ function withAlpha(hex: string, alpha: string): string {
   return `${hex.slice(0, 7)}${alpha}`;
 }
 
+/** #rgb and #rgba as #rrggbb and #rrggbbaa, the only forms Monaco takes (themes such as codex use #fff). */
+export function longHex(color: string): string {
+  return /^#[0-9a-f]{3,4}$/i.test(color) ? `#${[...color.slice(1)].map((c) => c + c).join("")}` : color;
+}
+
 /** Reads the active CSS theme variables from the document root. */
 export function readCssVars(root: Element = document.documentElement): CssVars {
   const style = getComputedStyle(root);
   const vars: CssVars = {};
   for (const name of THEME_VARS) {
     const value = style.getPropertyValue(name).trim();
-    if (value) vars[name] = value;
+    if (value) vars[name] = longHex(value);
   }
   return vars;
 }
@@ -79,7 +84,8 @@ export function buildMonacoColors(vars: CssVars): Record<string, string> {
   set("diffEditor.insertedLineBackground", vars["--diff-addition"]);
   set("diffEditor.removedLineBackground", vars["--diff-deletion"]);
   set("diffEditorGutter.insertedLineBackground", vars["--diff-addition"]);
-  set("diffEditorGutter.removedLineBackground", vars["--diff-deletion"]);
+  // In the inline view the original side's gutter marks whole hunks, inserted lines included: left clear.
+  colors["diffEditorGutter.removedLineBackground"] = "#00000000";
   set("diffEditorOverview.insertedForeground", vars["--diff-addition-foreground"]);
   set("diffEditorOverview.removedForeground", vars["--diff-deletion-foreground"]);
   if (vars["--diff-addition-foreground"]) {

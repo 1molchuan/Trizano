@@ -1,12 +1,12 @@
 /* Cursor-style diff gutter accents and per-hunk floating action buttons. */
 
-.monaco-diff-editor .gutter-insert,
-.monaco-diff-editor .inline-added-margin-view-zone {
+.modified-in-monaco-diff-editor .gutter-insert,
+.modified-in-monaco-diff-editor .inline-added-margin-view-zone {
   box-shadow: inset 3px 0 0 var(--diff-addition-foreground);
 }
 
-.monaco-diff-editor .gutter-delete,
-.monaco-diff-editor .inline-deleted-margin-view-zone {
+.modified-in-monaco-diff-editor .gutter-delete,
+.modified-in-monaco-diff-editor .inline-deleted-margin-view-zone {
   box-shadow: inset 3px 0 0 var(--diff-deletion-foreground);
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildMonacoColors, buildMonacoTheme, type CssVars } from "./theme";
+import { buildMonacoColors, buildMonacoTheme, longHex, type CssVars } from "./theme";
 
 const LIGHT_VARS: CssVars = {
   "--background": "#ffffff",
@@ -79,5 +79,11 @@ describe("theme variable mapping to Monaco theme", () => {
     expect(merged.rules).toEqual(shikiTheme.rules);
     expect(merged.colors["editor.background"]).toBe("#141518");
     expect(merged.colors["badge.background"]).toBe("#316dca");
+  });
+
+  it("spells short hex colors out, as the codex theme's #fff, which Monaco refuses", () => {
+    expect(longHex("#fff")).toBe("#ffffff");
+    expect(longHex("#0f17")).toBe("#00ff1177");
+    expect(longHex("#141518")).toBe("#141518");
   });
 });
