@@ -314,6 +314,7 @@ func (r *entryRoster) change(f func(*roster.Roster) ([]*rosterv1.Signed, error))
 	err = r.cutOff(prev, next)
 	r.h.publish(&hubv1.Event{Kind: &hubv1.Event_Roster{Roster: &hubv1.RosterChanged{}}})
 	r.push()
+	r.pushEntries()
 	return err
 }
 

@@ -181,6 +181,7 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 			h.addSSHNode(n)
 		}
 	}
+	h.roster.startEntrySync()
 	return h, nil
 }
 
@@ -286,8 +287,8 @@ func (h *Hub) publish(ev *hubv1.Event) {
 
 // Handler serves the hub API, every node's API under /nodes/{node}/,
 // /nodes-connect for reverse nodes and the web UI. Everything except
-// AuthService, NodeEnrollmentService, /nodes-connect and the web UI needs a
-// signed-in device.
+// AuthService, NodeEnrollmentService, EntryService, /nodes-connect and the
+// web UI needs a signed-in device.
 func (h *Hub) Handler() http.Handler {
 	server := connect.NewServer()
 	hubv1connect.RegisterAuthServiceHandler(server, h.auth.AuthService())
@@ -301,10 +302,14 @@ func (h *Hub) Handler() http.Handler {
 	enrollServer := connect.NewServer()
 	hubv1connect.RegisterNodeEnrollmentServiceHandler(enrollServer, nodeEnrollmentService{m: h.enrollment})
 
+	entryServer := connect.NewServer()
+	hubv1connect.RegisterEntryServiceHandler(entryServer, entryService{h: h})
+
 	mux := http.NewServeMux()
 	// Most events are a few bytes, which gzip would only delay.
 	connecthttp.Mount(mux, server, connecthttp.WithCompressMinBytes(1<<10))
 	connecthttp.Mount(mux, enrollServer, connecthttp.WithReadMaxBytes(enrollmentReadMaxBytes))
+	connecthttp.Mount(mux, entryServer, connecthttp.WithReadMaxBytes(entrySyncReadMaxBytes))
 	mux.HandleFunc("GET /nodes-connect", h.enrollment.HandleNodeConnect)
 	mux.Handle("/nodes/", h.nodes)
 	mux.Handle("/", webui.Handler())
@@ -314,6 +319,7 @@ func (h *Hub) Handler() http.Handler {
 func public(path string) bool {
 	if strings.HasPrefix(path, "/"+hubv1connect.AuthServiceName+"/") ||
 		strings.HasPrefix(path, "/"+hubv1connect.NodeEnrollmentServiceName+"/") ||
+		strings.HasPrefix(path, "/"+hubv1connect.EntryServiceName+"/") ||
 		path == "/nodes-connect" {
 		return true
 	}
