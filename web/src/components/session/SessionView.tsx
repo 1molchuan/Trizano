@@ -63,6 +63,8 @@ export function SessionView({
   const { setOpenMobile } = useSidebar();
   const [composerHeight, setComposerHeight] = useState(0);
   const [activeSubagent, setActiveSubagent] = useState<SubagentRef | null>(null);
+  const [backToBottom, setBackToBottom] = useState<() => void>();
+  const takeBackToBottom = useCallback((back: (() => void) | undefined) => setBackToBottom(() => back), []);
   const [handoff, setHandoff] = useState<{ open: boolean; cutoffTurn: number; agentId?: string }>({ open: false, cutoffTurn: 0 });
   const [searchOpen, setSearchOpen] = useState(false);
   // Search looks through the whole conversation.
@@ -298,6 +300,7 @@ export function SessionView({
               onRunCommand={handlers.onRunCommand}
               resolveMediaUrl={handlers.resolveMediaUrl}
               onOpenSubagent={setActiveSubagent}
+              onBackToBottom={takeBackToBottom}
               highlightedItemId={highlightedItemId}
               scrollTarget={scrollTarget}
               onAddAnnotation={addAnnotation}
@@ -351,6 +354,7 @@ export function SessionView({
                     markdown={handlers}
                     onHandoffAgent={(agentId) => openHandoff(0, agentId)}
                     onOpenSubagent={setActiveSubagent}
+                    onBackToBottom={backToBottom}
                     annotations={annotations}
                     onJumpAnnotation={jumpToAnnotation}
                     onHoverAnnotation={setHighlightedItemId}

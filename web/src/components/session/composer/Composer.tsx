@@ -15,6 +15,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { optionChanges } from "~/lib/agentOptions";
 import { formatAnnotationsForPrompt, type TextAnnotation } from "~/lib/annotations";
 import { formatWebAnnotationsForPrompt } from "~/lib/webAnnotations";
+import { BackToBottom } from "~/components/session/timeline/BackToBottom";
 import { extractDelegationTokens, removeDelegationToken } from "~/lib/delegationTokens";
 import { isDiscussionSession, presetMeta } from "~/lib/discussion";
 import { fileIcon } from "~/lib/fileIcon";
@@ -728,6 +729,7 @@ export function SessionComposer({
   markdown,
   placeholder,
   onOpenSubagent,
+  onBackToBottom,
 }: {
   nodeId: string;
   session: Session;
@@ -748,6 +750,8 @@ export function SessionComposer({
   placeholder?: string;
   /** Opens a running subagent from the "运行中 N" chip above the composer. */
   onOpenSubagent?: (ref: SubagentRef) => void;
+  /** Scrolls the conversation back to its end, while it is far from there. */
+  onBackToBottom?: () => void;
 }) {
   const agents = useNode(nodeId)?.agents ?? [];
   const baseCommands = useCommands(nodeId, session, agent);
@@ -881,6 +885,7 @@ export function SessionComposer({
                 else panes.open(scope, "diff");
               }}
             />
+            {onBackToBottom && <BackToBottom attention={session.attention} onClick={onBackToBottom} className="only:mx-auto" />}
           </div>
           <WebAnnotationDock
             nodeId={nodeId}

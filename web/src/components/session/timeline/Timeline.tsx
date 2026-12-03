@@ -1,14 +1,12 @@
 // After t3code apps/web/src/components/chat/MessagesTimeline.tsx and TimelineOverlays.tsx
 // (MIT, see web/LICENSE-t3code).
 
-import { ArrowDownIcon } from "lucide-react";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { Agent } from "@molchuan/proto/node/v1/agent";
 import { WatchOutcome, type Item } from "@molchuan/proto/node/v1/item";
 import { SessionState, type Session, type Task } from "@molchuan/proto/node/v1/session";
 
-import { STATUS } from "~/components/SessionBits";
 import { Spinner } from "~/components/ui/spinner";
 import { useSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
@@ -18,6 +16,7 @@ import { useDelegatedChildren, useTasks } from "~/state/store";
 import { AnsweredRow } from "./AnsweredRow";
 import { ApprovalRow } from "./ApprovalRow";
 import { AssistantRow } from "./AssistantRow";
+import { BackToBottom } from "./BackToBottom";
 import { runPlan, TimelineContext, useTimelineCtx, type TimelineCtx } from "./context";
 import { DiscussionEntryRow } from "./DiscussionEntryRow";
 import { DiscussionProgressRow } from "./DiscussionProgressRow";
@@ -93,6 +92,8 @@ export function Timeline(props: {
   highlightedItemId?: string;
   scrollTarget?: { itemId: string; nonce: number };
   onAddAnnotation?: (itemId: string, quote: string, note: string) => void;
+  /** Takes over the "back to bottom" pill: told how to go back while the view is far from the end. */
+  onBackToBottom?: (back: (() => void) | undefined) => void;
   bottomInset: number;
 }) {
   const {
@@ -112,6 +113,7 @@ export function Timeline(props: {
     highlightedItemId,
     scrollTarget,
     onAddAnnotation,
+    onBackToBottom,
     bottomInset,
   } = props;
   const scroller = useRef<HTMLDivElement | null>(null);
@@ -386,6 +388,10 @@ export function Timeline(props: {
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   };
 
+  const back = useRef(backToBottom);
+  back.current = backToBottom;
+  useEffect(() => onBackToBottom?.(far ? () => back.current() : undefined), [far, onBackToBottom]);
+
   if (!rows) {
     return (
       <div className="flex flex-1 items-center justify-center">
@@ -445,26 +451,13 @@ export function Timeline(props: {
         </div>
         {minimapRoom && <TurnMinimap turns={minimapTurns} activeIndex={activeTurn} onJump={jumpToItem} />}
         <SelectionMenu containerRef={scroller} onAdd={onAddAnnotation} />
-        {far && (
-          <button
-            type="button"
-            aria-label="回到底部"
-            title="回到底部"
+        {far && !onBackToBottom && (
+          <BackToBottom
+            attention={session.attention}
             onClick={backToBottom}
-            className={cn(
-              "absolute left-1/2 z-10 inline-flex -translate-x-1/2 cursor-pointer items-center justify-center rounded-full border border-border bg-card/95 text-foreground/80 shadow-panel-sm backdrop-blur-md transition-all hover:bg-card hover:text-foreground",
-              session.attention ? "h-7 gap-1.5 px-3 text-xs" : "size-8",
-            )}
+            className="absolute left-1/2 z-10 -translate-x-1/2"
             style={{ bottom: bottomInset + 14 }}
-          >
-            {session.attention && (
-              <>
-                <span className={cn("size-1.5 rounded-full", STATUS.waiting.dot)} />
-                <span>需要你的决定</span>
-              </>
-            )}
-            <ArrowDownIcon className="size-3.5" />
-          </button>
+          />
         )}
       </div>
     </TimelineContext>
