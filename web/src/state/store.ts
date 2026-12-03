@@ -129,12 +129,20 @@ export function storeEpoch(): number {
  */
 export const behind = new Set<string>();
 
+const resetListeners = new Set<() => void>();
+
+/** Registers a module reset hook invoked whenever resetAppStore runs. */
+export function onAppStoreReset(fn: () => void) {
+  resetListeners.add(fn);
+}
+
 /** Forgets everything the signed-out device was shown. */
 export function resetAppStore() {
   epoch += 1;
   useAppStore.setState(initialState);
   behind.clear();
   splitSession.reset();
+  for (const fn of resetListeners) fn();
   resetInterrupted();
 }
 

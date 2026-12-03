@@ -34,7 +34,7 @@ import { getSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { annotationsStore, useScopeAnnotations } from "~/state/annotations";
-import { panes, useLayout, useTimelineJump, wsKey } from "~/state/panes";
+import { panes, useIdeSaved, useLayout, useTimelineJump, wsKey } from "~/state/panes";
 import { clampRatio, splitSession, useSideFocused, useSplitSession, type SplitSide } from "~/state/split";
 import { sessionIdOf, timelineKey, useAppStore, useNode, useSession, useTimeline } from "~/state/store";
 import { loadTimeline, openTimeline, putSession } from "~/state/sync";
@@ -56,7 +56,8 @@ export function SessionView({
   const session = useSession(nodeId, sessionName);
   const timeline = useTimeline(nodeId, sessionName);
   const live = useAppStore((s) => s.stream === "live");
-  const { setOpenMobile } = useSidebar();
+  const sidebar = useSidebar();
+  const { setOpenMobile } = sidebar;
   const [composerHeight, setComposerHeight] = useState(0);
   const [handoff, setHandoff] = useState<{ open: boolean; cutoffTurn: number; agentId?: string }>({ open: false, cutoffTurn: 0 });
   const [searchOpen, setSearchOpen] = useState(false);
@@ -75,6 +76,7 @@ export function SessionView({
   const scope = timelineKey(nodeId, sessionName);
   const annotations = useScopeAnnotations(scope);
   const layout = useLayout(scope);
+  const ideSaved = useIdeSaved(scope);
   const secondary = useSplitSession((s) => (embedded ? null : s.secondary));
   const splitRatio = useSplitSession((s) => s.ratio);
   const desktopWide = useMediaQuery("lg");
@@ -101,6 +103,20 @@ export function SessionView({
     if (!workspaceName) return;
     return watchGit(nodeId, workspaceName);
   }, [nodeId, workspaceName]);
+
+  // Entering IDE mode collapses the sidebar; exiting (including via split view) restores what was saved.
+  const sidebarRef = useRef(sidebar);
+  sidebarRef.current = sidebar;
+  const prevIdeRef = useRef(ideSaved);
+  useEffect(() => {
+    if (embedded || sidebarRef.current.isMobile) return;
+    if (ideSaved && !prevIdeRef.current) sidebarRef.current.setOpen(false, false);
+    else if (!ideSaved && prevIdeRef.current) sidebarRef.current.setOpen(prevIdeRef.current.sidebarOpen, false);
+    prevIdeRef.current = ideSaved;
+  }, [embedded, ideSaved]);
+  useEffect(() => {
+    if (!embedded && !sidebarRef.current.isMobile && prevIdeRef.current) sidebarRef.current.setOpen(false, false);
+  }, [embedded]);
 
   // Entering split view parks any open panes cleanly so they do not float over the left composer;
   // the right work rail keeps them one click away. The split's other side starts with its panes away too:
@@ -139,6 +155,11 @@ export function SessionView({
   useCommand("pane.toggleArea", () => panes.toggleArea(scope), focused);
   useCommand("pane.closeAll", () => panes.closeAll(scope), focused);
   useCommand("pane.maximize", () => panes.toggleMaximized(scope), focused);
+  useCommand(
+    "ide.toggle",
+    () => panes.toggleIde(scope, wsKey(nodeId, session!.workspace), sidebarRef.current.open),
+    !embedded && !sidebar.isMobile && !!session,
+  );
   useCommand("session.search", () => setSearchOpen((o) => !o), focused);
   useCommand(
     "editor.open",
@@ -205,15 +226,20 @@ export function SessionView({
     [scope],
   );
 
-  // A note on a line of the diff pane leads there; any other to its message.
+  // A note on a file quote or diff line leads there; any other to its message.
   const sessionWorkspace = session?.workspace;
   const jumpToAnnotation = useCallback(
     (itemId: string) => {
+      const ann = annotations.find((a) => a.itemId === itemId);
+      if (ann?.location && sessionWorkspace) {
+        panes.openFile(scope, wsKey(nodeId, sessionWorkspace), ann.location.path, ann.location.startLine);
+        return;
+      }
       const line = diffAnnotationLine(itemId);
       if (line && sessionWorkspace) panes.showDiffLine(scope, wsKey(nodeId, sessionWorkspace), line.path, line.line);
       else setScrollTarget({ itemId, nonce: Date.now() });
     },
-    [scope, nodeId, sessionWorkspace],
+    [annotations, scope, nodeId, sessionWorkspace],
   );
 
   // A pane (a task's "在时间线中查看") asks for an item through the store; the timeline unfolds what holds it.

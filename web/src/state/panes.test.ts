@@ -303,4 +303,48 @@ describe("panes", () => {
     const { usePanes, layoutOf } = await (vi.resetModules(), load());
     expect(layoutOf(usePanes.getState(), "a").columns[0]!.panes).toEqual(["files"]);
   });
+
+  it("enters and exits IDE mode while restoring layout, sidebar, and file tree state", async () => {
+    const { panes, usePanes, usePaneView, layoutOf } = await load();
+    const key = "local/w";
+    panes.open("a", "terminal");
+    panes.open("a", "diff");
+    panes.setFiles(key, { tabs: ["a.ts"], active: "a.ts", tree: false, treeSide: "left" });
+    panes.setAway("a", true);
+
+    panes.enterIde("a", key, true);
+    expect(usePanes.getState().ide.a).toMatchObject({ sidebarOpen: true, away: true, tree: false, treeSide: "left" });
+    expect(layoutOf(usePanes.getState(), "a").columns).toEqual([{ id: 0, panes: ["files"], active: "files", width: 0 }]);
+    expect(usePaneView.getState().a!.away).toBe(false);
+    expect(usePanes.getState().files[key]).toMatchObject({ tabs: ["a.ts"], active: "a.ts", tree: true, treeSide: "right" });
+
+    // Opening a file while in IDE mode survives exiting IDE mode.
+    panes.openFile("a", key, "b.ts");
+    const saved = panes.exitIde("a");
+    expect(saved?.sidebarOpen).toBe(true);
+    expect(usePanes.getState().ide.a).toBeUndefined();
+    expect(layoutOf(usePanes.getState(), "a").columns[0]!.panes).toEqual(["terminal", "diff"]);
+    expect(usePaneView.getState().a!.away).toBe(true);
+    expect(usePanes.getState().files[key]).toMatchObject({ tabs: ["a.ts", "b.ts"], active: "b.ts", tree: false, treeSide: "left" });
+  });
+
+  it("is mutually exclusive with split view: entering IDE closes split, opening split exits IDE", async () => {
+    const { panes, usePanes, layoutOf } = await load();
+    const { splitSession, useSplitSession } = await import("./split");
+    splitSession.reset();
+
+    panes.open("a", "terminal");
+    splitSession.open("n1", "sessions/b");
+    expect(useSplitSession.getState().secondary).toEqual({ nodeId: "n1", sessionName: "sessions/b" });
+
+    panes.enterIde("a", "local/w", true);
+    expect(useSplitSession.getState().secondary).toBeNull();
+    expect(usePanes.getState().ide.a).toBeDefined();
+    expect(layoutOf(usePanes.getState(), "a").columns[0]!.panes).toEqual(["files"]);
+
+    splitSession.open("n1", "sessions/c");
+    expect(useSplitSession.getState().secondary).toEqual({ nodeId: "n1", sessionName: "sessions/c" });
+    expect(usePanes.getState().ide.a).toBeUndefined();
+    expect(layoutOf(usePanes.getState(), "a").columns[0]!.panes).toEqual(["terminal"]);
+  });
 });
