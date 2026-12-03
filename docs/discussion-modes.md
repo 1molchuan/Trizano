@@ -246,8 +246,8 @@ message DiscussionMode {
   string description = 3;
   repeated DiscussionRole roles = 4;
   DiscussionBudget defaults = 5;
-  string script_path = 6;             // as written in the manifest
-  string script = 7;                  // Starlark source; set in snapshots only
+  string script = 6;                  // script path as written in the manifest
+  string script_source = 7;           // Starlark source; set in snapshots only, rejected in manifests
 }
 
 message DiscussionRole {
