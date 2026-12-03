@@ -1,0 +1,88 @@
+package node
+
+import (
+	"context"
+	"errors"
+	"io"
+
+	"connectrpc.com/connect/v2"
+
+	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1/nodev1connect"
+)
+
+type browserService struct{ n *Node }
+
+func (s browserService) ListTabs(_ context.Context, _ *nodev1.ListTabsRequest) (*nodev1.ListTabsResponse, error) {
+	return &nodev1.ListTabsResponse{Tabs: s.n.browser.List()}, nil
+}
+
+func (s browserService) CreateTab(ctx context.Context, req *nodev1.CreateTabRequest) (*nodev1.CreateTabResponse, error) {
+	tab, err := s.n.browser.CreateTab(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.CreateTabResponse{Tab: tab}, nil
+}
+
+func (s browserService) CloseTab(ctx context.Context, req *nodev1.CloseTabRequest) (*nodev1.CloseTabResponse, error) {
+	return &nodev1.CloseTabResponse{}, s.n.browser.CloseTab(ctx, req.Name)
+}
+
+func (s browserService) CaptureAnnotation(ctx context.Context, req *nodev1.CaptureAnnotationRequest) (*nodev1.CaptureAnnotationResponse, error) {
+	return s.n.browser.CaptureAnnotation(ctx, req)
+}
+
+func (s browserService) AttachTab(ctx context.Context, stream nodev1connect.BrowserServiceAttachTabServerStream) error {
+	first, err := stream.Receive()
+	if err != nil {
+		return err
+	}
+	startTab := first.GetStartTab()
+	if startTab == "" {
+		return connect.NewError(connect.CodeInvalidArgument, "首条消息必须指定标签名")
+	}
+	viewer, err := s.n.browser.Attach(ctx, startTab)
+	if err != nil {
+		return err
+	}
+	defer viewer.Close()
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	recvErr := make(chan error, 1)
+	go func() {
+		defer cancel()
+		for {
+			req, err := stream.Receive()
+			if err != nil {
+				if errors.Is(err, io.EOF) {
+					recvErr <- nil
+					return
+				}
+				recvErr <- err
+				return
+			}
+			_ = viewer.Handle(runCtx, req)
+		}
+	}()
+
+	for {
+		res, ok := viewer.Next(runCtx)
+		if !ok {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			select {
+			case err := <-recvErr:
+				return err
+			default:
+				return nil
+			}
+		}
+		if err := stream.Send(res); err != nil {
+			return err
+		}
+	}
+}

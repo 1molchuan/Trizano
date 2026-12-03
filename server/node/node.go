@@ -24,6 +24,7 @@ import (
 	"github.com/1molchuan/1molchuan-code/server/internal/eventlog"
 	"github.com/1molchuan/1molchuan-code/server/internal/orch"
 	"github.com/1molchuan/1molchuan-code/server/internal/version"
+	"github.com/1molchuan/1molchuan-code/server/node/browser"
 	"github.com/1molchuan/1molchuan-code/server/node/files"
 	"github.com/1molchuan/1molchuan-code/server/node/ports"
 	"github.com/1molchuan/1molchuan-code/server/node/session"
@@ -57,6 +58,7 @@ type Node struct {
 	sessions    *session.Manager
 	terminals   *terminal.Manager
 	ports       *ports.Watcher
+	browser     *browser.Manager
 	bridge      *controlBridge
 	health      *healthSampler
 	factories   map[string]factory
@@ -152,6 +154,7 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 		return res.Busy, nil
 	})
 	n.health = newHealthSampler(info.HomeDir)
+	n.browser = browser.NewManager(layout.BrowserProfile(), n.attachments, n.publish)
 	n.ports = ports.NewWatcher(n.workspaces.list, n.excludedPortPIDs)
 	return n, nil
 }
@@ -173,6 +176,7 @@ func (n *Node) Handler() http.Handler {
 	nodev1connect.RegisterTerminalServiceHandler(server, terminalService{n: n})
 	nodev1connect.RegisterPreviewServiceHandler(server, previewService{})
 	nodev1connect.RegisterPortServiceHandler(server, portService{n: n})
+	nodev1connect.RegisterBrowserServiceHandler(server, browserService{n: n})
 	nodev1connect.RegisterEventServiceHandler(server, eventService{n})
 	nodev1connect.RegisterFileServiceHandler(server, fileService{n: n})
 	nodev1connect.RegisterGitServiceHandler(server, gitService{n: n})
@@ -199,6 +203,7 @@ func (n *Node) OrchHandler() http.Handler {
 // Close stops every agent process and terminal and closes the store.
 func (n *Node) Close() error {
 	n.ports.Close()
+	n.browser.Close()
 	n.health.Close()
 	n.terminals.Close()
 	n.sessions.Close()
@@ -206,7 +211,11 @@ func (n *Node) Close() error {
 }
 
 func (n *Node) excludedPortPIDs() map[int]bool {
-	return map[int]bool{os.Getpid(): true}
+	out := map[int]bool{os.Getpid(): true}
+	for _, pid := range n.browser.PIDs() {
+		out[pid] = true
+	}
+	return out
 }
 
 func nodeInfo() (*nodev1.NodeInfo, error) {
