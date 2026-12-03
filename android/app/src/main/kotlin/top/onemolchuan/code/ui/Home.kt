@@ -50,6 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -84,7 +85,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.connectrpc.getOrThrow
 import kotlinx.coroutines.launch
 import molchuan.hub.v1.EnrollmentRole
@@ -153,6 +157,17 @@ fun SignedInApp(app: MolchuanApp, standing: Standing.SignedIn, store: Store) {
         }
     }
     val snackbar = remember { SnackbarHostState() }
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(store, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            store.entrySwitched.collect { entry ->
+                snackbar.showSnackbar(
+                    "已切换到入口「${entry.title.ifBlank { entry.origin }}」",
+                    duration = SnackbarDuration.Short,
+                )
+            }
+        }
+    }
     var showAppearance by remember { mutableStateOf(false) }
     BackHandler(nav.canGoBack && !showAppearance) { nav.back() }
     BackHandler(showAppearance) { showAppearance = false }
