@@ -105,9 +105,9 @@ type result[T any] struct {
 	err error
 }
 
-// call runs f on the owner of dir, the directory of workspace, and gives what
-// f gives. f's result comes back through a channel of its own, so a caller
-// that stops waiting shares nothing with f.
+// call runs f on the owner of dir, the directory of workspace, once the
+// baseline is prepared, and gives what f gives. f's result comes back through
+// a channel of its own, so a caller that stops waiting shares nothing with f.
 func call[T any](ctx context.Context, m *Manager, workspace, dir string, f func(*dirActor, context.Context) (T, error)) (T, error) {
 	var zero T
 	a, err := m.actor(dir)
@@ -117,8 +117,11 @@ func call[T any](ctx context.Context, m *Manager, workspace, dir string, f func(
 	done := make(chan result[T], 1)
 	cmd := func() {
 		a.workspace = workspace
-		v, err := f(a, ctx)
-		done <- result[T]{v, err}
+		var r result[T]
+		if r.err = a.prepare(ctx); r.err == nil {
+			r.v, r.err = f(a, ctx)
+		}
+		done <- r
 	}
 	select {
 	case a.cmds <- cmd:
@@ -248,9 +251,12 @@ func (m *Manager) RunGitOp(ctx context.Context, workspace, dir string, fn func()
 			return nil, err
 		}
 		if len(before.Files) == 0 && !before.HeadDrifted {
-			if err := a.buildBaseline(ctx); err != nil {
-				return nil, err
-			}
+			err = a.buildBaseline(ctx)
+		} else {
+			err = a.prepare(ctx)
+		}
+		if err != nil {
+			return nil, err
 		}
 		return a.check(ctx)
 	})
@@ -319,45 +325,44 @@ func (a *dirActor) run() {
 	}
 }
 
-// load reads the baseline from the store, or takes one when it holds none.
-func (a *dirActor) load(ctx context.Context) error {
-	if a.mode != "" {
-		return nil
-	}
-	b, ok, err := a.mgr.store.ReviewBaseline(a.key)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return a.buildBaseline(ctx)
-	}
-	ovs, err := a.mgr.store.ReviewOverrides(a.key)
-	if err != nil {
-		return err
-	}
-	a.mode, a.baseCommit, a.overrides = b.Mode, b.BaseCommit, make(map[string]store.ReviewOverride, len(ovs))
-	for _, o := range ovs {
-		a.overrides[o.Path] = o
-	}
-	return nil
-}
-
-// prepare loads the baseline and takes it anew when it no longer holds: the
-// directory is no git work tree any more, or the baseline's commit is gone.
+// prepare loads the baseline from the store, or takes one when it holds none,
+// and takes it anew when it no longer holds: the directory is no git work tree
+// any more, or the baseline's commit is gone (amended or rebased away and
+// pruned). Every request starts with it, so none reads from a commit that is
+// gone.
 func (a *dirActor) prepare(ctx context.Context) error {
-	if err := a.load(ctx); err != nil {
-		return err
+	if a.mode == "" {
+		b, ok, err := a.mgr.store.ReviewBaseline(a.key)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return a.buildBaseline(ctx)
+		}
+		ovs, err := a.mgr.store.ReviewOverrides(a.key)
+		if err != nil {
+			return err
+		}
+		a.mode, a.baseCommit, a.overrides = b.Mode, b.BaseCommit, make(map[string]store.ReviewOverride, len(ovs))
+		for _, o := range ovs {
+			a.overrides[o.Path] = o
+		}
 	}
 	if a.mode != modeGit {
 		return nil
 	}
 	head, isGit, err := findGit(ctx, a.dir)
-	switch {
-	case err != nil:
+	if err != nil {
 		return err
-	case !isGit:
+	}
+	if !isGit {
 		return a.buildSnapshotBaseline()
-	case !commitExists(ctx, a.dir, a.baseCommit):
+	}
+	exists, err := commitExists(ctx, a.dir, a.baseCommit)
+	if err != nil {
+		return err
+	}
+	if !exists {
 		slog.Warn("review baseline commit missing, rebuilding", "dir", a.dir, "commit", a.baseCommit)
 		return a.buildGitBaseline(ctx, head)
 	}
@@ -460,9 +465,6 @@ func fingerprint(avail nodev1.ReviewAvailability, drifted bool, files string) st
 }
 
 func (a *dirActor) computeReview(ctx context.Context) (*nodev1.Review, error) {
-	if err := a.prepare(ctx); err != nil {
-		return nil, err
-	}
 	var l listing
 	var err error
 	switch {
@@ -630,9 +632,6 @@ func (a *dirActor) orPending(ctx context.Context, rels []string) ([]string, erro
 }
 
 func (a *dirActor) getReviewFile(ctx context.Context, rel string) (*nodev1.GetReviewFileResponse, error) {
-	if err := a.load(ctx); err != nil {
-		return nil, err
-	}
 	base, baseOK, err := a.readBase(ctx, rel, files.MaxText+1)
 	if err != nil {
 		return nil, err
@@ -668,9 +667,6 @@ func (a *dirActor) getReviewFile(ctx context.Context, rel string) (*nodev1.GetRe
 }
 
 func (a *dirActor) acceptFiles(ctx context.Context, rels []string) (*nodev1.Review, error) {
-	if err := a.load(ctx); err != nil {
-		return nil, err
-	}
 	if a.tooLarge {
 		return a.computeReview(ctx)
 	}
@@ -707,9 +703,6 @@ func (a *dirActor) acceptFiles(ctx context.Context, rels []string) (*nodev1.Revi
 }
 
 func (a *dirActor) rejectFiles(ctx context.Context, rels []string) (*nodev1.Review, error) {
-	if err := a.load(ctx); err != nil {
-		return nil, err
-	}
 	if a.tooLarge {
 		return a.computeReview(ctx)
 	}
@@ -748,9 +741,6 @@ func (a *dirActor) rejectFiles(ctx context.Context, rels []string) (*nodev1.Revi
 }
 
 func (a *dirActor) setReviewBase(ctx context.Context, rel, baseText, expectedBaseSHA string) (*nodev1.SetReviewBaseResponse, error) {
-	if err := a.load(ctx); err != nil {
-		return nil, err
-	}
 	if a.tooLarge {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, "此目录无法审阅")
 	}
@@ -789,9 +779,6 @@ func (a *dirActor) resetReview(ctx context.Context) (*nodev1.Review, error) {
 // writeFile writes rel. A file that matched its baseline keeps matching it:
 // what the person saves is no change to review.
 func (a *dirActor) writeFile(ctx context.Context, rel, text, expectedSHA string, force bool) (*nodev1.WriteFileResponse, error) {
-	if err := a.load(ctx); err != nil {
-		return nil, err
-	}
 	root, err := os.OpenRoot(a.dir)
 	if err != nil {
 		return nil, err

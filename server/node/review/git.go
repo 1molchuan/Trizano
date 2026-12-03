@@ -66,12 +66,17 @@ func findGit(ctx context.Context, dir string) (head string, isGit bool, err erro
 	return strings.TrimSpace(head), true, nil
 }
 
-func commitExists(ctx context.Context, dir, commit string) bool {
+// commitExists reports whether dir's repository still holds commit; a git
+// that fails is an error, not a missing commit.
+func commitExists(ctx context.Context, dir, commit string) (bool, error) {
 	if commit == "" {
-		return true
+		return true, nil
 	}
 	_, err := runGit(ctx, dir, "rev-parse", "--verify", "-q", commit+"^{commit}")
-	return err == nil
+	if exitCode(err) == 1 {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // diffEntry is how git finds a file changed since a commit.

@@ -513,3 +513,31 @@ func TestCanceledRequest(t *testing.T) {
 		cancel()
 	}
 }
+
+// The baseline's commit pruned away: the baseline is taken anew from the disk
+// before anything reads from that commit, so a RejectFiles sent with the
+// list from before does not delete the file.
+func TestBaselineCommitGone(t *testing.T) {
+	ctx := context.Background()
+	dir := gitRepo(t, map[string]string{"x.txt": "v0\n"})
+	writeDisk(t, dir, "x.txt", "v1\n")
+	gitT(t, dir, "commit", "-qam", "c1")
+	mgr, _ := openManager(t)
+	if _, err := mgr.GetReview(ctx, "workspaces/w1", dir); err != nil {
+		t.Fatal(err)
+	}
+	gitT(t, dir, "reset", "-q", "--hard", "HEAD~1")
+	gitT(t, dir, "reflog", "expire", "--expire=now", "--all")
+	gitT(t, dir, "gc", "-q", "--prune=now")
+
+	rev, err := mgr.RejectFiles(ctx, "workspaces/w1", dir, []string{"x.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := readDiskText(t, dir, "x.txt"); !ok || got != "v0\n" {
+		t.Fatalf("x.txt = %q (%v)", got, ok)
+	}
+	if len(rev.Files) != 0 || rev.HeadDrifted {
+		t.Fatalf("review = %v", rev)
+	}
+}
