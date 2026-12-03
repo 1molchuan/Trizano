@@ -109,6 +109,7 @@
 | `internal/*` | 已有 |
 | `molchuan.node.v1.SystemService/Shutdown` | 只有入口的替换流程和属主 CLI 能关节点 |
 | `molchuan.node.v1.SystemService/OpenControlBridge` | 控制桥只能由入口打开；客户端打开会覆盖节点的控制桥 |
+| `molchuan.node.v1.SystemService/SyncRoster` | 只有入口和节点交换名册；经代理来的请求在 SSH、本机节点上算属主通道，客户端能抢先给节点设定根 |
 
 - 入口自己的调用不经过这个代理（`server/hub/nodes/node.go` 直接用节点 client），不受影响。
 - **测试**：已登录设备经 `/nodes/local/molchuan.node.v1.SystemService/Shutdown` 得到 403，节点仍在线；现有替换测试（换构建后自动替换守护进程）照常通过。

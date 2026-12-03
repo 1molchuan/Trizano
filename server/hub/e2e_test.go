@@ -456,6 +456,7 @@ func TestProxyBlocksHubOnlyNodeRPCs(t *testing.T) {
 	for _, procedure := range []string{
 		nodev1connect.SystemServiceShutdownProcedure,
 		nodev1connect.SystemServiceOpenControlBridgeProcedure,
+		nodev1connect.SystemServiceSyncRosterProcedure,
 	} {
 		req, err := http.NewRequestWithContext(th.ctx, http.MethodPost, th.url+"/nodes/local"+procedure, strings.NewReader("{}"))
 		if err != nil {
