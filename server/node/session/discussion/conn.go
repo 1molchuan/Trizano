@@ -183,6 +183,7 @@ type Conn struct {
 	workspace      string
 	parentHopCount int32
 	backend        Backend
+	mode           *nodev1.DiscussionMode
 	preset         Preset
 	cfg            *nodev1.DiscussionConfig
 	clock          func() time.Time
@@ -226,9 +227,11 @@ var (
 
 // NewConn constructs and starts a discussion room Conn.
 func NewConn(opts Options) (*Conn, error) {
-	preset, ok := LookupPreset(opts.Config.Preset)
+	cfg := proto.Clone(opts.Config).(*nodev1.DiscussionConfig)
+	mode := cfg.ModeSnapshot
+	preset, ok := LookupPreset(mode.Id)
 	if !ok {
-		return nil, fmt.Errorf("unknown discussion preset %q", opts.Config.Preset)
+		return nil, fmt.Errorf("unknown discussion preset %q", mode.Id)
 	}
 	clk := opts.Clock
 	if clk == nil {
@@ -246,8 +249,9 @@ func NewConn(opts Options) (*Conn, error) {
 		workspace:      opts.Workspace,
 		parentHopCount: opts.ParentHopCount,
 		backend:        opts.Backend,
+		mode:           mode,
 		preset:         preset,
-		cfg:            proto.Clone(opts.Config).(*nodev1.DiscussionConfig),
+		cfg:            cfg,
 		clock:          clk,
 		synthGrace:     synthGrace,
 		ctx:            ctx,
@@ -537,7 +541,7 @@ func (c *Conn) startRun(in driver.Input) {
 	// Unit tests constructing DiscussionConfig directly without NormalizeAndValidateConfig
 	// may omit MaxRounds; preset defaults are always positive.
 	if run.effectiveMaxRounds == 0 {
-		run.effectiveMaxRounds = int(c.preset.Defaults.MaxTotalRounds)
+		run.effectiveMaxRounds = int(c.mode.GetDefaults().GetMaxRounds())
 	}
 
 	for _, ph := range c.preset.Phases {
@@ -626,7 +630,7 @@ func (c *Conn) prepareParticipants(list []*nodev1.DiscussionParticipant) bool {
 			okCount++
 			continue
 		}
-		roleSpec, _ := c.preset.Role(p.Role)
+		roleSpec, _ := ModeRole(c.mode, p.Role)
 		ws := cmp.Or(p.Workspace, c.workspace)
 		ps, err := c.backend.CreateParticipant(c.ctx, CreateParticipantSpec{
 			Workspace:         ws,
@@ -637,9 +641,9 @@ func (c *Conn) prepareParticipants(list []*nodev1.DiscussionParticipant) bool {
 			Agent:             p.Agent,
 			Model:             p.Model,
 			Mode:              p.Mode,
-			CanEdit:           roleSpec.CanEdit, // Always false in P1
-			PresetTitle:       c.preset.Title,
-			RoleLabel:         roleSpec.Label,
+			CanEdit:           roleSpec.GetCanEdit(),
+			PresetTitle:       c.mode.Title,
+			RoleLabel:         roleSpec.GetLabel(),
 			CustomInstruction: p.CustomInstruction,
 		})
 		if err != nil {
@@ -1105,7 +1109,7 @@ func (c *Conn) currentPhaseCap() int {
 	run := c.run
 	ph := run.phases[run.phaseIdx]
 	phaseCap := ph.MaxRounds
-	if run.phaseIdx == len(run.phases)-1 && run.effectiveMaxRounds > int(c.preset.Defaults.MaxTotalRounds) {
+	if run.phaseIdx == len(run.phases)-1 && run.effectiveMaxRounds > int(c.mode.GetDefaults().GetMaxRounds()) {
 		if remaining := run.effectiveMaxRounds - run.totalRounds; remaining > 0 {
 			phaseCap = run.phaseRound + remaining
 		}
@@ -1289,7 +1293,7 @@ func (c *Conn) syncPendingPrompts(sp *activeSpeaker, prompts []*nodev1.WatchProm
 		c.emit(driver.Upsert{Item: cp})
 	}
 
-	roleSpec, _ := c.preset.Role(p.Role)
+	roleSpec, _ := ModeRole(c.mode, p.Role)
 	for _, pq := range prompts {
 		proxyID := fmt.Sprintf("proxy-%s-%s", p.Id, pq.ItemId)
 		c.proxyMu.Lock()
@@ -1308,7 +1312,7 @@ func (c *Conn) syncPendingPrompts(sp *activeSpeaker, prompts []*nodev1.WatchProm
 			}
 		}
 
-		readOnlyPlan := kind == nodev1.PromptKind_PROMPT_KIND_PLAN && !roleSpec.CanEdit
+		readOnlyPlan := kind == nodev1.PromptKind_PROMPT_KIND_PLAN && !roleSpec.GetCanEdit()
 		title := strings.TrimSpace(pq.Title)
 		if title == "" {
 			title = "等待确认"
@@ -1510,8 +1514,8 @@ func (c *Conn) emitNotice(level nodev1.NoticeLevel, text string) {
 // participant in the given phase. Phrasing intentionally avoids English trigger
 // substrings used by testdata fake CLIs while remaining crisp for real LLMs.
 func (c *Conn) buildPrompt(ph PhaseSpec, p *nodev1.DiscussionParticipant, maxSeq int64, steers []string, isSynth bool) string {
-	roleSpec, _ := c.preset.Role(p.Role)
-	roleLabel := cmp.Or(roleSpec.Label, p.Role)
+	roleSpec, _ := ModeRole(c.mode, p.Role)
+	roleLabel := cmp.Or(roleSpec.GetLabel(), p.Role)
 	roundNum := c.run.totalRounds
 	if isSynth {
 		roundNum = c.run.totalRounds + 1
@@ -1519,11 +1523,11 @@ func (c *Conn) buildPrompt(ph PhaseSpec, p *nodev1.DiscussionParticipant, maxSeq
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "<discussion_context preset=%q round=%q phase=%q role=%q participant=%q>\n",
-		c.preset.ID, fmt.Sprintf("%d", roundNum), ph.Name, roleLabel, p.Name)
+		c.mode.Id, fmt.Sprintf("%d", roundNum), ph.Name, roleLabel, p.Name)
 	b.WriteString("规则：\n")
 	b.WriteString("1. 本讨论为只读分析，请勿修改、创建或删除工作区文件。\n")
-	if roleSpec.SystemPrompt != "" {
-		fmt.Fprintf(&b, "2. 角色定位：%s\n", roleSpec.SystemPrompt)
+	if roleSpec.GetPrompt() != "" {
+		fmt.Fprintf(&b, "2. 角色定位：%s\n", roleSpec.GetPrompt())
 	}
 	if p.CustomInstruction != "" {
 		fmt.Fprintf(&b, "3. 补充指示：%s\n", p.CustomInstruction)

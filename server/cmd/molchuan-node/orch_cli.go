@@ -12,12 +12,19 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
+	"text/tabwriter"
 	"time"
 
 	"golang.org/x/net/http2"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
+	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/internal/orch"
+	"github.com/1molchuan/1molchuan-code/server/node"
+	"github.com/1molchuan/1molchuan-code/server/node/session/discussion"
 )
 
 func runOrchCLI(ctx context.Context, cmd string, args []string) error {
@@ -77,7 +84,7 @@ func runOrchCLI(ctx context.Context, cmd string, args []string) error {
 
 	case "discuss":
 		if len(args) == 0 {
-			return errors.New("usage: molchuan-node discuss start|post|read|stop ...")
+			return errors.New("usage: molchuan-node discuss start|post|read|stop|modes ...")
 		}
 		return runDiscussCLI(ctx, args[0], args[1:])
 
@@ -333,7 +340,7 @@ func runDiscussCLI(ctx context.Context, sub string, args []string) error {
 	switch sub {
 	case "start":
 		fs := flag.NewFlagSet("discuss start", flag.ContinueOnError)
-		preset := fs.String("preset", "committee", "discussion preset: committee, oxford, or review")
+		preset := fs.String("preset", "committee", "discussion mode id (see `discuss modes`)")
 		title := fs.String("title", "", "discussion room title")
 		topic := fs.String("topic", "", "initial topic/question for the discussion")
 		ws := fs.String("workspace", "", "target workspace resource name")
@@ -438,9 +445,90 @@ func runDiscussCLI(ctx context.Context, sub string, args []string) error {
 		}
 		return printJSON(res)
 
+	case "modes":
+		return runDiscussModesCLI(args)
+
 	default:
 		return fmt.Errorf("unknown discuss subcommand %q", sub)
 	}
+}
+
+func runDiscussModesCLI(args []string) error {
+	fs := flag.NewFlagSet("discuss modes", flag.ContinueOnError)
+	root := fs.String("root", "", "node state directory (default: parent of $MOLCHUAN_SOCKET or ~/.1molchuan/node)")
+	check := fs.Bool("check", false, "check user and workspace manifests/scripts and exit non-zero on error")
+	dump := fs.String("dump", "", "print manifest entry and script source for a mode id")
+	guide := fs.Bool("guide", false, "print the custom discussion mode authoring guide")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *guide {
+		fmt.Print(discussion.Guide())
+		return nil
+	}
+
+	nodeRoot := *root
+	if nodeRoot == "" {
+		if sock := os.Getenv("MOLCHUAN_SOCKET"); sock != "" {
+			nodeRoot = filepath.Dir(filepath.Dir(sock))
+		} else if layout, err := node.DefaultLayout(); err == nil {
+			nodeRoot = layout.Root
+		}
+	}
+	wsDir, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+
+	infos := discussion.LoadModes(nodeRoot, wsDir)
+
+	if *dump != "" {
+		mode, err := discussion.ResolveMode(infos, *dump)
+		if err != nil {
+			return err
+		}
+		script := mode.ScriptSource
+		manifestMode := proto.Clone(mode).(*nodev1.DiscussionMode)
+		manifestMode.ScriptSource = ""
+		manifestJSON, err := (protojson.MarshalOptions{Multiline: true, Indent: "  "}).Marshal(manifestMode)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("# Manifest entry (%s)\n%s\n\n# Script (%s)\n%s", mode.Id, manifestJSON, mode.Script, script)
+		if !strings.HasSuffix(script, "\n") {
+			fmt.Println()
+		}
+		return nil
+	}
+
+	if *check {
+		var broken int
+		for _, info := range infos {
+			if info.Error == "" {
+				continue
+			}
+			broken++
+			id := info.GetMode().GetId()
+			if id == "" {
+				id = "<file>"
+			}
+			fmt.Fprintf(os.Stderr, "%s\t%s\t%s\t%s\n", id, info.Source, info.Path, info.Error)
+		}
+		if broken > 0 {
+			return fmt.Errorf("%d discussion mode error(s) found", broken)
+		}
+		return nil
+	}
+
+	tw := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
+	for _, info := range infos {
+		id := info.GetMode().GetId()
+		if id == "" {
+			id = "<file>"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", id, info.GetMode().GetTitle(), info.Source, info.Error)
+	}
+	return tw.Flush()
 }
 
 func popRef(args []string) (string, []string, error) {

@@ -48,7 +48,7 @@ func TestDefect1_WallTimeoutTransitionsToSynthesisAndCompletes(t *testing.T) {
 		// Round 1: stay running until wall timeout triggers (1s wall timer).
 	}
 
-	conn, err := NewConn(Options{
+	conn, err := newTestConn(t, Options{
 		RoomSession: "sessions/wall",
 		Workspace:   "workspaces/1",
 		Config:      cfg,
@@ -122,7 +122,7 @@ func TestDefect3_StaleTurnCallbackIgnored(t *testing.T) {
 		fb.complete(p, "主席总结", 20, 0.01)
 	}
 
-	conn, err := NewConn(Options{
+	conn, err := newTestConn(t, Options{
 		RoomSession: "sessions/stale-cb",
 		Workspace:   "workspaces/1",
 		Config:      cfg,
@@ -196,7 +196,7 @@ func TestDefect5_SteerRejectedWhenUnconsumable(t *testing.T) {
 		inR1 <- p
 	}
 
-	conn, err := NewConn(Options{RoomSession: "sessions/steer-rej", Workspace: "workspaces/1", Config: cfg, Backend: fb})
+	conn, err := newTestConn(t, Options{RoomSession: "sessions/steer-rej", Workspace: "workspaces/1", Config: cfg, Backend: fb})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,13 +248,13 @@ func TestDefect5_SteerRejectedWhenUnconsumable(t *testing.T) {
 
 // Defect 7: NormalizeAndValidateConfig must clear client-supplied Session and LastSeenRev.
 func TestDefect7_NormalizeClearsClientSessionAndCursor(t *testing.T) {
-	cfg, _, err := NormalizeAndValidateConfig(&nodev1.DiscussionConfig{
+	cfg, err := NormalizeAndValidateConfig(&nodev1.DiscussionConfig{
 		Preset: "committee",
 		Participants: []*nodev1.DiscussionParticipant{
-			{Agent: "claude", Name: "A", Session: "sessions/victim", LastSeenRev: 42},
-			{Agent: "codex", Name: "B", Session: "sessions/victim2", LastSeenRev: 99},
+			{Agent: "claude", Name: "A", Session: "sessions/victim", LastSeenRev: 42, SeenEntryIds: []string{"e1"}},
+			{Agent: "codex", Name: "B", Session: "sessions/victim2", LastSeenRev: 99, SeenEntryIds: []string{"e2"}},
 		},
-	}, "local", func(id string) (string, error) { return id, nil })
+	}, mustBuiltinMode(t, "committee"), "local", func(id string) (string, error) { return id, nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,6 +264,9 @@ func TestDefect7_NormalizeClearsClientSessionAndCursor(t *testing.T) {
 		}
 		if p.LastSeenRev != 0 {
 			t.Errorf("participant %s kept client-supplied last_seen_rev %d", p.Id, p.LastSeenRev)
+		}
+		if len(p.SeenEntryIds) != 0 {
+			t.Errorf("participant %s kept client-supplied seen_entry_ids %v", p.Id, p.SeenEntryIds)
 		}
 	}
 }
@@ -311,7 +314,7 @@ func TestDefect8_CursorSemanticsOnFailureAndRecreation(t *testing.T) {
 			},
 		}
 
-		conn, err := NewConn(Options{RoomSession: "sessions/c8a", Workspace: "workspaces/1", Config: cfg, Backend: wfb})
+		conn, err := newTestConn(t, Options{RoomSession: "sessions/c8a", Workspace: "workspaces/1", Config: cfg, Backend: wfb})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -359,7 +362,7 @@ func TestDefect8_CursorSemanticsOnFailureAndRecreation(t *testing.T) {
 			fb.complete(p, fmt.Sprintf("Run%d-%s\n<!-- discussion-meta -->\nSTANCE: %s-%d\nSTATUS: CONTINUE", rc, p.spec.ParticipantID, p.spec.ParticipantID, rc), 10, 0.01)
 		}
 
-		conn, err := NewConn(Options{RoomSession: "sessions/c8b", Workspace: "workspaces/1", Config: cfg, Backend: fb})
+		conn, err := newTestConn(t, Options{RoomSession: "sessions/c8b", Workspace: "workspaces/1", Config: cfg, Backend: fb})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -449,7 +452,7 @@ func TestDefect9_ApprovalBubblingFailureDoesNotHangDiscussion(t *testing.T) {
 		fb.complete(p, "Alice 发言\n<!-- discussion-meta -->\nSTANCE: A\nSTATUS: CONTINUE", 10, 0.01)
 	}
 
-	conn, err := NewConn(Options{RoomSession: "sessions/d9", Workspace: "workspaces/1", Config: cfg, Backend: readErrFB})
+	conn, err := newTestConn(t, Options{RoomSession: "sessions/d9", Workspace: "workspaces/1", Config: cfg, Backend: readErrFB})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -537,7 +540,7 @@ func TestSuspicious_SingleDirectTargetInitFailureReturnsError(t *testing.T) {
 		},
 		ChairParticipantId: "p1",
 	}
-	conn, err := NewConn(Options{RoomSession: "sessions/direct-fail", Workspace: "workspaces/1", Config: cfg, Backend: fb})
+	conn, err := newTestConn(t, Options{RoomSession: "sessions/direct-fail", Workspace: "workspaces/1", Config: cfg, Backend: fb})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -585,7 +588,7 @@ func TestSuspicious_PlanPromptPreservesKindAndBlocksExecutionInReadOnlyRoom(t *t
 		fb.complete(p, "Bob\n<!-- discussion-meta -->\nSTANCE: B\nSTATUS: PASS", 10, 0.01)
 	}
 
-	conn, err := NewConn(Options{RoomSession: "sessions/plan-ro", Workspace: "workspaces/1", Config: cfg, Backend: fb})
+	conn, err := newTestConn(t, Options{RoomSession: "sessions/plan-ro", Workspace: "workspaces/1", Config: cfg, Backend: fb})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -635,7 +638,7 @@ func TestDefect2_WaitIdleErrorBubblesOnSummarize(t *testing.T) {
 		dispatched <- struct{}{}
 	}
 	wfb := &waitIdleErrBackend{fakeBackend: fb, err: errors.New("chair still busy")}
-	conn, err := NewConn(Options{RoomSession: "sessions/wait-err", Workspace: "workspaces/1", Config: cfg, Backend: wfb})
+	conn, err := newTestConn(t, Options{RoomSession: "sessions/wait-err", Workspace: "workspaces/1", Config: cfg, Backend: wfb})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -690,7 +693,7 @@ func TestSuspicious_InterruptedSpeakerUsageAccumulated(t *testing.T) {
 		fb.mu.Unlock()
 		dispatched <- p
 	}
-	conn, err := NewConn(Options{RoomSession: "sessions/int-usage", Workspace: "workspaces/1", Config: cfg, Backend: fb})
+	conn, err := newTestConn(t, Options{RoomSession: "sessions/int-usage", Workspace: "workspaces/1", Config: cfg, Backend: fb})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -721,7 +724,7 @@ func TestSuspicious_SequentialPhaseDispatchesOneByOne(t *testing.T) {
 		ChairParticipantId: "p1",
 		MaxRounds:          1,
 	}
-	conn, err := NewConn(Options{RoomSession: "sessions/seq", Workspace: "workspaces/1", Config: cfg, Backend: fb})
+	conn, err := newTestConn(t, Options{RoomSession: "sessions/seq", Workspace: "workspaces/1", Config: cfg, Backend: fb})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -605,7 +605,7 @@ func mcpTools() []mcpTool {
 			Name:        "molchuan_discuss_start",
 			Description: "Start a multi-agent discussion room on the current node with a deterministic moderator (blind round -> cross-examine -> chair synthesis). All participants default to read-only.",
 			InputSchema: obj(map[string]any{
-				"preset":             str("Built-in preset: committee (default), oxford, or review."),
+				"preset":             str("Discussion mode id (default: committee; see `discuss modes`)."),
 				"title":              str("Optional human-readable discussion title."),
 				"topic":              str("Topic or question to discuss."),
 				"workspace":          str("Optional workspace resource name (defaults to caller's workspace)."),
@@ -624,7 +624,7 @@ func mcpTools() []mcpTool {
 						"agent":             str("Agent id (e.g. claude, codex, antigravity, opencode, copilot)."),
 						"model":             str("Optional model override."),
 						"mode":              str("Optional permission mode override (defaults to read-only)."),
-						"role":              str("Optional preset role id (member, pro, con, judge, author, reviewer)."),
+						"role":              str("Optional role id defined by the discussion mode."),
 						"customInstruction": str("Optional custom stance or focus instruction."),
 					}, "agent"),
 				},
