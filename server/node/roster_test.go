@@ -4,12 +4,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
 
+	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1/nodev1connect"
 	rosterv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/roster/v1"
@@ -71,6 +73,96 @@ func TestSyncRosterRoot(t *testing.T) {
 	}
 }
 
+// Once the roster lists the node, its id there wins over the bridge hello's.
+func TestRosterNodeID(t *testing.T) {
+	n := openNode(t, t.TempDir(), newAgentLog())
+	t.Cleanup(func() { n.Close() })
+	owner := systemClient(t, n, true)
+	hello := func(id string) {
+		t.Helper()
+		before := activeLink(n)
+		stream, err := owner.OpenControlBridge(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := stream.Send(&nodev1.OpenControlBridgeRequest{Kind: &nodev1.OpenControlBridgeRequest_Hello{Hello: &nodev1.BridgeHello{NodeId: id}}}); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, "the bridge hello", func() bool {
+			l := activeLink(n)
+			return l != nil && l != before
+		})
+	}
+
+	hello("hello-id")
+	if id := n.sessions.LocalNodeID(); id != "hello-id" {
+		t.Fatalf("id %q before the roster, want the hello's", id)
+	}
+	rootKey, root := newNodeKey(t)
+	self := &rosterv1.Member{Role: rosterv1.Role_ROLE_NODE, Id: "roster-id", PublicKey: n.info.PublicKey}
+	syncRoster(t, owner, root, mustSign(t)(roster.NewEpoch(rootKey, 1, []*rosterv1.Member{self}, time.Now())))
+	if id := n.sessions.LocalNodeID(); id != "roster-id" {
+		t.Fatalf("id %q after the roster, want the roster's", id)
+	}
+	hello("hello-id")
+	if id := n.sessions.LocalNodeID(); id != "roster-id" {
+		t.Errorf("id %q after another hello, want the roster's", id)
+	}
+}
+
+// A node the roster removes stops its reverse connector.
+func TestRemovedNodeStopsConnecting(t *testing.T) {
+	n := openNode(t, t.TempDir(), newAgentLog())
+	t.Cleanup(func() { n.Close() })
+	owner := systemClient(t, n, true)
+	rootKey, root := newNodeKey(t)
+	epoch := mustSign(t)(roster.NewEpoch(rootKey, 1, []*rosterv1.Member{
+		member(t, rosterv1.Role_ROLE_ENTRY, "home"),
+		{Role: rosterv1.Role_ROLE_NODE, Id: "box", PublicKey: n.info.PublicKey},
+	}, time.Now()))
+	syncRoster(t, owner, root, epoch)
+
+	var attempts atomic.Int32
+	srv := newFakeHub(t, &fakeEnrollServer{
+		onStartConnect: func(*hubv1.StartNodeConnectRequest) (*hubv1.StartNodeConnectResponse, error) {
+			attempts.Add(1)
+			return nil, connect.NewError(connect.CodeUnavailable, "testing")
+		},
+	}, http.NotFound)
+	_, hubSPKI := newNodeKey(t)
+	c := &ReverseConnector{
+		Config:     HubConfig{Origin: srv.URL, HubPublicKey: hubSPKI, NodeID: "box"},
+		Key:        n.key,
+		HTTPClient: srv.Client(),
+		MinBackoff: 10 * time.Millisecond,
+		MaxBackoff: 20 * time.Millisecond,
+	}
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		c.Run(n.connectors, http.NotFoundHandler())
+	}()
+	eventually(t, "the connector to retry", func() bool { return attempts.Load() >= 2 })
+
+	set := roster.NewSet()
+	v, err := roster.Verify(epoch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set.Add(v)
+	r := roster.Evaluate(root, set)
+	removal, err := r.Remove(rootKey, time.Now(), r.FindKey(rosterv1.Role_ROLE_NODE, n.info.PublicKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	syncRoster(t, owner, root, removal...)
+	select {
+	case <-stopped:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the reverse connector still runs after the roster removed the node")
+	}
+}
+
 // systemClient serves n over HTTP/2 as its owner socket does, or a reverse
 // connection when owner is false.
 func systemClient(t *testing.T, n *Node, owner bool) nodev1connect.SystemServiceClient {
@@ -123,4 +215,10 @@ func mustSign(t *testing.T) func(*rosterv1.Signed, error) *rosterv1.Signed {
 		}
 		return s
 	}
+}
+
+func activeLink(n *Node) *bridgeLink {
+	n.bridge.mu.Lock()
+	defer n.bridge.mu.Unlock()
+	return n.bridge.active
 }

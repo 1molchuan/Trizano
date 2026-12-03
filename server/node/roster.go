@@ -10,27 +10,37 @@ import (
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	rosterv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/roster/v1"
 	"github.com/1molchuan/1molchuan-code/server/internal/roster"
+	"github.com/1molchuan/1molchuan-code/server/node/session"
 	"github.com/1molchuan/1molchuan-code/server/node/store"
 )
 
 // rosterRootKey is the meta key the roster's root is stored under.
 const rosterRootKey = "roster_root"
 
-// nodeRoster is the node's copy of the roster (decentralization-spec S8.6).
+// nodeRoster is the node's copy of the roster (decentralization-spec S8.6)
+// and what it says about the node: its id (S7.2) and whether the node is
+// still a member.
 type nodeRoster struct {
-	store   *store.Store
-	publish func(*nodev1.Event)
+	store    *store.Store
+	publish  func(*nodev1.Event)
+	sessions *session.Manager
+	// self is the node key's SPKI DER.
+	self []byte
 	// pin is the hub key hub.json pins, the only root a reverse connection
 	// may set; nil without hub.json.
 	pin []byte
+	// removed stops the reverse connectors.
+	removed func()
 
 	mu   sync.Mutex
 	root []byte
 	set  *roster.Set
+	// member is the node in the last evaluation, nil when it was no member.
+	member *roster.Member
 }
 
-// openRoster loads the roster st holds.
-func openRoster(st *store.Store, publish func(*nodev1.Event), pin []byte) (*nodeRoster, error) {
+// openRoster loads the roster st holds and takes the node's id from it.
+func openRoster(st *store.Store, publish func(*nodev1.Event), sessions *session.Manager, self, pin []byte, removed func()) (*nodeRoster, error) {
 	root, err := st.Meta(rosterRootKey)
 	if err != nil {
 		return nil, err
@@ -47,7 +57,9 @@ func openRoster(st *store.Store, publish func(*nodev1.Event), pin []byte) (*node
 		}
 		set.Add(v)
 	}
-	return &nodeRoster{store: st, publish: publish, pin: pin, root: root, set: set}, nil
+	r := &nodeRoster{store: st, publish: publish, sessions: sessions, self: self, pin: pin, removed: removed, root: root, set: set}
+	r.evaluate()
+	return r, nil
 }
 
 // sync merges the statements of req into the node's and returns all the
@@ -83,6 +95,7 @@ func (r *nodeRoster) sync(owner bool, req *nodev1.SyncRosterRequest) ([]*rosterv
 	}
 	if len(added) > 0 {
 		r.publish(&nodev1.Event{Kind: &nodev1.Event_Roster{Roster: &nodev1.RosterChanged{}}})
+		r.evaluate()
 	}
 	all := r.set.All()
 	out := make([]*rosterv1.Signed, len(all))
@@ -90,4 +103,35 @@ func (r *nodeRoster) sync(owner bool, req *nodev1.SyncRosterRequest) ([]*rosterv
 		out[i] = v.Signed
 	}
 	return out, nil
+}
+
+// hello takes the node id an entry's bridge hello names unless the roster
+// names the node (S7.2).
+func (r *nodeRoster) hello(id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.member == nil {
+		r.sessions.SetLocalNodeID(id)
+		return
+	}
+	if id != r.member.ID {
+		slog.Warn("the entry names this node differently from the roster; going by the roster", "roster", r.member.ID, "entry", id)
+	}
+}
+
+// evaluate re-evaluates the roster: a node it lists takes its id from it,
+// and a node it no longer lists stops its reverse connectors (S8.6).
+func (r *nodeRoster) evaluate() {
+	m := roster.Evaluate(r.root, r.set).FindKey(rosterv1.Role_ROLE_NODE, r.self)
+	switch {
+	case m != nil:
+		if id := r.sessions.LocalNodeID(); id != "" && id != m.ID {
+			slog.Warn("the roster names this node differently; going by the roster", "roster", m.ID, "was", id)
+		}
+		r.sessions.SetLocalNodeID(m.ID)
+	case r.member != nil:
+		slog.Warn("this node was removed from the roster; stopping its reverse connection", "node", r.member.ID)
+		r.removed()
+	}
+	r.member = m
 }

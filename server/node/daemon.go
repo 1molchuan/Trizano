@@ -65,8 +65,8 @@ var ErrRunning = errors.New("a node daemon is already running")
 
 // Serve runs the node daemon on the layout's unix sockets until ctx ends,
 // and whenever <root>/hub.json exists, also maintains an outbound reverse
-// connection to the configured hub. Every connection carries HTTP/2 without
-// TLS (prior knowledge).
+// connection to the configured hub until the roster removes the node. Every
+// connection carries HTTP/2 without TLS (prior knowledge).
 func Serve(ctx context.Context, layout Layout) error {
 	if err := os.MkdirAll(filepath.Dir(layout.Socket()), 0o700); err != nil {
 		return err
@@ -144,7 +144,7 @@ func Serve(ctx context.Context, layout Layout) error {
 		connDone = make(chan struct{})
 		go func() {
 			defer close(connDone)
-			connector.Run(ctx, handler)
+			connector.Run(n.connectors, handler)
 		}()
 	}
 	orchDone := make(chan struct{})

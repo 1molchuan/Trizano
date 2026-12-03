@@ -43,7 +43,10 @@ type Node struct {
 	stop func()
 	key  *ecdsa.PrivateKey
 	// hub is what hub.json holds, nil without it.
-	hub         *HubConfig
+	hub *HubConfig
+	// connectors is the context reverse connectors run in. It ends once the
+	// roster removes this node (decentralization-spec S8.6).
+	connectors  context.Context
 	roster      *nodeRoster
 	info        *nodev1.NodeInfo
 	store       *store.Store
@@ -124,7 +127,9 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 		st.Close()
 		return nil, err
 	}
-	if n.roster, err = openRoster(st, n.publish, pin); err != nil {
+	var stopConnectors func()
+	n.connectors, stopConnectors = context.WithCancel(ctx)
+	if n.roster, err = openRoster(st, n.publish, n.sessions, spki, pin, stopConnectors); err != nil {
 		n.sessions.Close()
 		st.Close()
 		return nil, err
