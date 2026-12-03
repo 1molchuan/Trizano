@@ -76,6 +76,9 @@ type Hub struct {
 	events            *eventlog.Log[*hubv1.Event]
 	nodes             *nodes.Registry
 	localInstanceHash string
+	// localNode is the id of the node on the hub's own machine, empty with
+	// Config.NoLocalNode.
+	localNode string
 }
 
 // New opens the hub's state and connects to every node until ctx ends.
@@ -145,7 +148,8 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 		if h.localInstanceHash, err = nodeauth.InstanceHash(hostname, localRoot); err != nil {
 			return nil, fmt.Errorf("compute local node instance hash: %w", err)
 		}
-		h.nodes.Add(ctx, localNodeID, hostname, cfg.Local)
+		h.localNode = localNodeID
+		h.nodes.Add(ctx, h.localNode, hostname, cfg.Local)
 	}
 	saved, err := st.Nodes()
 	if err != nil {
@@ -373,7 +377,7 @@ func (s nodeService) RemoveNode(ctx context.Context, req *hubv1.RemoveNodeReques
 	if !ok {
 		return nil, connect.Errorf(connect.CodeInvalidArgument, "%q is not a node name", req.Name)
 	}
-	if id == localNodeID {
+	if id == s.h.localNode {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, "本机节点不能移除")
 	}
 	s.h.enrollment.ClearNodeChallenges(id)

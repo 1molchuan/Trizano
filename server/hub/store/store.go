@@ -3,10 +3,13 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	rosterv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/roster/v1"
 )
 
 // migrations[i] moves the database from user_version i to i+1.
@@ -51,6 +54,22 @@ var migrations = []string{
 	ALTER TABLE nodes ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0;
 	ALTER TABLE nodes ADD COLUMN enrolled_by_key_id TEXT NOT NULL DEFAULT '';
 	CREATE UNIQUE INDEX idx_nodes_public_key ON nodes (public_key) WHERE public_key IS NOT NULL;`,
+	// The roster, settings of one value each such as its root, and when each
+	// device was last seen here (decentralization-spec S8.6, S8.7).
+	`CREATE TABLE meta (
+		key   TEXT PRIMARY KEY,
+		value BLOB NOT NULL
+	);
+	CREATE TABLE roster_statements (
+		id        BLOB PRIMARY KEY,
+		body      BLOB NOT NULL,
+		signer    BLOB NOT NULL,
+		signature BLOB NOT NULL
+	);
+	CREATE TABLE device_seen (
+		device_id TEXT PRIMARY KEY,
+		last_seen INTEGER NOT NULL
+	);`,
 }
 
 type Store struct {
@@ -345,4 +364,45 @@ func (s *Store) ReplaceCustomPrices(prices []ModelPriceRow) error {
 		}
 	}
 	return tx.Commit()
+}
+
+// Meta returns the value stored under key, or nil when there is none.
+func (s *Store) Meta(key string) ([]byte, error) {
+	var v []byte
+	err := s.db.QueryRow(`SELECT value FROM meta WHERE key = ?`, key).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return v, err
+}
+
+// SetMeta stores value under key.
+func (s *Store) SetMeta(key string, value []byte) error {
+	_, err := s.db.Exec(`INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, value)
+	return err
+}
+
+// RosterStatements returns every roster statement stored, as signed.
+func (s *Store) RosterStatements() ([]*rosterv1.Signed, error) {
+	rows, err := s.db.Query(`SELECT body, signer, signature FROM roster_statements`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*rosterv1.Signed
+	for rows.Next() {
+		st := &rosterv1.Signed{}
+		if err := rows.Scan(&st.Body, &st.Signer, &st.Signature); err != nil {
+			return nil, err
+		}
+		out = append(out, st)
+	}
+	return out, rows.Err()
+}
+
+// AddRosterStatement stores a roster statement under its ID unless one is
+// stored there already.
+func (s *Store) AddRosterStatement(id []byte, st *rosterv1.Signed) error {
+	_, err := s.db.Exec(`INSERT OR IGNORE INTO roster_statements (id, body, signer, signature) VALUES (?, ?, ?, ?)`, id, st.Body, st.Signer, st.Signature)
+	return err
 }
