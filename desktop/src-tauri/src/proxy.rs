@@ -673,12 +673,6 @@ async fn api_start_forward(
     if let Err(r) = check_secret(&state, &headers) {
         return r;
     }
-    if state.rt.hubs.active_route().is_none() {
-        return json_err(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "请先选择启动模式或配置 Hub 地址".to_string(),
-        );
-    }
     let dialer: Arc<dyn TunnelDialer> = Arc::new(ProxyTunnelDialer {
         state: state.clone(),
     });

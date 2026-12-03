@@ -144,6 +144,7 @@ pub fn encode_dial_request(req: &DialRequest) -> Vec<u8> {
     out
 }
 
+#[cfg(test)]
 pub fn decode_dial_request(buf: &[u8]) -> Result<DialRequest, String> {
     let mut pos = 0;
     let mut out = None;
@@ -366,7 +367,7 @@ async fn accept_loop(
 }
 
 async fn relay_connection(
-    tcp: TcpStream,
+    mut tcp: TcpStream,
     node: String,
     port: u16,
     dialer: Arc<dyn TunnelDialer>,
@@ -380,7 +381,10 @@ async fn relay_connection(
         _ = cancel.changed() => return,
         res = dialer.dial(node) => match res {
             Ok(ws) => ws,
-            Err(_) => return,
+            Err(err) => {
+                write_dial_error_http(&mut tcp, &err).await;
+                return;
+            }
         },
     };
 
@@ -459,6 +463,27 @@ async fn relay_connection(
             }
         }
     }
+}
+
+async fn write_dial_error_http(tcp: &mut TcpStream, msg: &str) {
+    let escaped = msg
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;");
+    let body = format!(
+        "<!doctype html><meta charset=\"utf-8\"><title>预览连接失败</title>\
+         <body style=\"font-family:system-ui,sans-serif;padding:24px;color:#334155\">\
+         <h3 style=\"margin:0 0 8px;font-size:15px\">无法连接预览服务</h3>\
+         <p style=\"margin:0;font-size:13px\">{escaped}</p></body>"
+    );
+    let resp = format!(
+        "HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        body.len(),
+        body
+    );
+    let _ = tcp.write_all(resp.as_bytes()).await;
+    let _ = tcp.shutdown().await;
 }
 
 #[cfg(test)]
