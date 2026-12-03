@@ -91,7 +91,8 @@ export function Timeline(props: {
   resolveMediaUrl?: TimelineCtx["resolveMediaUrl"];
   highlightedItemId?: string;
   scrollTarget?: { itemId: string; nonce: number };
-  onAddAnnotation?: (itemId: string, quote: string, note: string) => void;
+  onQuote?: (itemId: string, quote: string) => void;
+  onAskSide?: (itemId: string, quote: string) => void;
   bottomInset: number;
 }) {
   const {
@@ -109,7 +110,8 @@ export function Timeline(props: {
     resolveMediaUrl,
     highlightedItemId,
     scrollTarget,
-    onAddAnnotation,
+    onQuote,
+    onAskSide,
     bottomInset,
   } = props;
   const scroller = useRef<HTMLDivElement | null>(null);
@@ -420,7 +422,7 @@ export function Timeline(props: {
           </div>
         </div>
         {minimapRoom && <TurnMinimap turns={minimapTurns} activeIndex={activeTurn} onJump={jumpToItem} />}
-        <SelectionMenu containerRef={scroller} onAdd={onAddAnnotation} />
+        <SelectionMenu containerRef={scroller} onQuote={onQuote} onAskSide={onAskSide} />
         {far && (
           <button
             type="button"

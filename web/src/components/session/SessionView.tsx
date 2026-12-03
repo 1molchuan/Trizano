@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { PaneArea } from "~/components/panes/PaneArea";
 import { ResizeHandle } from "~/components/panes/ResizeHandle";
+import { askInSideChat } from "~/components/panes/sidechat/SideChatPane";
 import { ChatHeader } from "~/components/session/ChatHeader";
 import { HandoffDialog } from "~/components/session/HandoffDialog";
 import { MissingView } from "~/components/session/MissingView";
@@ -196,12 +197,7 @@ export function SessionView({
     [nodeId, sessionName],
   );
 
-  const addAnnotation = useCallback(
-    (itemId: string, quote: string, note: string) => {
-      annotationsStore.add(scope, itemId, quote, note);
-    },
-    [scope],
-  );
+  const quote = useCallback((itemId: string, text: string) => annotationsStore.add(scope, itemId, text, ""), [scope]);
 
   // A note on a line of the diff pane leads there; any other to its message.
   const sessionWorkspace = session?.workspace;
@@ -287,7 +283,9 @@ export function SessionView({
               resolveMediaUrl={handlers.resolveMediaUrl}
               highlightedItemId={highlightedItemId}
               scrollTarget={scrollTarget}
-              onAddAnnotation={addAnnotation}
+              onQuote={quote}
+              // A discussion room has no agent of its own for a side chat to start with.
+              onAskSide={isDiscussion ? undefined : (itemId, text) => askInSideChat(scope, itemId, text)}
               bottomInset={composerHeight}
             />
             {/* The page shows through above the composer and is covered from its middle down, so nothing scrolls by beneath it. */}
