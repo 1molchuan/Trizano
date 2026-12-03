@@ -42,9 +42,15 @@ const (
 )
 
 // ReverseConnector maintains an outbound WebSocket carrying an inner pinned-key
-// TLS 1.3 mutual tunnel and h2c to the hub specified in hub.json.
+// TLS 1.3 mutual tunnel and h2c to one entry.
 type ReverseConnector struct {
-	Config       HubConfig
+	// Origin is where the entry is reached.
+	Origin string
+	// EntryKey is the entry's identity key, SPKI DER, which the handshake
+	// pins.
+	EntryKey []byte
+	// NodeID is the id the node connects under.
+	NodeID       string
 	Key          *ecdsa.PrivateKey
 	HTTPClient   *http.Client
 	PingInterval time.Duration
@@ -60,9 +66,9 @@ var errRevoked = errors.New("节点已被 Hub 移除或吊销，停止重连；�
 // Run connects to the hub and serves handler over inner mTLS + h2c until ctx
 // ends or the hub explicitly confirms the node is revoked.
 func (c *ReverseConnector) Run(ctx context.Context, handler http.Handler) ConnectState {
-	hubPub, err := nodeauth.ParseP256PublicKey(c.Config.HubPublicKey)
+	hubPub, err := nodeauth.ParseP256PublicKey(c.EntryKey)
 	if err != nil {
-		c.setState(ConnectStateRevoked, fmt.Errorf("hub.json 中的 Hub 公钥无效: %w", err))
+		c.setState(ConnectStateRevoked, fmt.Errorf("入口公钥无效: %w", err))
 		return ConnectStateRevoked
 	}
 	nodeCert, err := nodeauth.SelfSignedCert(c.Key, "molchuan-node")
@@ -96,9 +102,9 @@ func (c *ReverseConnector) Run(ctx context.Context, handler http.Handler) Connec
 	}
 
 	enrollClient := hubv1connect.NewNodeEnrollmentServiceClient(
-		connect.NewClient(connecthttp.NewTransport(httpClient, c.Config.Origin)),
+		connect.NewClient(connecthttp.NewTransport(httpClient, c.Origin)),
 	)
-	wsURL := wsConnectURL(c.Config.Origin)
+	wsURL := wsConnectURL(c.Origin)
 	h2 := &http2.Server{}
 
 	backoff := minBackoff
@@ -106,7 +112,7 @@ func (c *ReverseConnector) Run(ctx context.Context, handler http.Handler) Connec
 		connectedAt, err := c.connectOnce(ctx, enrollClient, httpClient, wsURL, hubPub, nodeCert, h2, handler, pingInterval, pingTimeout)
 		if errors.Is(err, errRevoked) {
 			c.setState(ConnectStateRevoked, err)
-			slog.Error(err.Error(), "node", c.Config.NodeID, "hub", c.Config.Origin)
+			slog.Error(err.Error(), "node", c.NodeID, "hub", c.Origin)
 			return ConnectStateRevoked
 		}
 		if ctx.Err() != nil {
@@ -118,7 +124,7 @@ func (c *ReverseConnector) Run(ctx context.Context, handler http.Handler) Connec
 			backoff = minBackoff
 		}
 		delay := jitter(backoff)
-		slog.Warn("reverse connection ended; reconnecting", "node", c.Config.NodeID, "hub", c.Config.Origin, "err", err, "retry_in", delay.Round(time.Millisecond))
+		slog.Warn("reverse connection ended; reconnecting", "node", c.NodeID, "hub", c.Origin, "err", err, "retry_in", delay.Round(time.Millisecond))
 		timer := time.NewTimer(delay)
 		select {
 		case <-timer.C:
@@ -146,7 +152,7 @@ func (c *ReverseConnector) connectOnce(
 
 	clientNonce := nodeauth.RandomBytes(32)
 	startRes, err := enrollClient.StartNodeConnect(ctx, &hubv1.StartNodeConnectRequest{
-		NodeId:      c.Config.NodeID,
+		NodeId:      c.NodeID,
 		ClientNonce: clientNonce,
 	})
 	if err != nil {
@@ -163,7 +169,7 @@ func (c *ReverseConnector) connectOnce(
 		return time.Time{}, errors.New("Hub 身份签名验证失败，拒绝连接（可能存在中间人攻击或 Hub 密钥已变更）")
 	}
 
-	nodeMsg := nodeauth.ConnectNodeMessage(c.Config.NodeID, startRes.ConnectId, startRes.Challenge, c.Config.HubPublicKey)
+	nodeMsg := nodeauth.ConnectNodeMessage(c.NodeID, startRes.ConnectId, startRes.Challenge, c.EntryKey)
 	nodeSig, err := nodeauth.Sign(c.Key, nodeMsg)
 	if err != nil {
 		return time.Time{}, err
@@ -196,7 +202,7 @@ func (c *ReverseConnector) connectOnce(
 	// Bind the pinned hub and node keys cryptographically to the WebSocket byte
 	// stream via TLS 1.3 mutual authentication before serving any HTTP/2 frames.
 	rawConn := websocket.NetConn(connCtx, ws, websocket.MessageBinary)
-	tlsConn := tls.Client(rawConn, nodeauth.ClientTLSConfig(nodeCert, c.Config.HubPublicKey))
+	tlsConn := tls.Client(rawConn, nodeauth.ClientTLSConfig(nodeCert, c.EntryKey))
 	hsCtx, hsCancel := context.WithTimeout(connCtx, innerTLSHandshakeWait)
 	hsErr := tlsConn.HandshakeContext(hsCtx)
 	hsCancel()
@@ -219,7 +225,7 @@ func (c *ReverseConnector) connectOnce(
 				pErr := ws.Ping(pCtx)
 				pCancel()
 				if pErr != nil {
-					slog.Warn("reverse websocket ping failed", "node", c.Config.NodeID, "err", pErr)
+					slog.Warn("reverse websocket ping failed", "node", c.NodeID, "err", pErr)
 					connCancel()
 					_ = ws.CloseNow()
 					return
@@ -230,7 +236,7 @@ func (c *ReverseConnector) connectOnce(
 
 	connectedAt = time.Now()
 	c.setState(ConnectStateConnected, nil)
-	slog.Info("connected to hub", "node", c.Config.NodeID, "hub", c.Config.Origin)
+	slog.Info("connected to hub", "node", c.NodeID, "hub", c.Origin)
 
 	h2.ServeConn(tlsConn, &http2.ServeConnOpts{
 		Context:    connCtx,

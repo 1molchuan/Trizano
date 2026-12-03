@@ -7,10 +7,12 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
+	"reflect"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -142,7 +144,9 @@ func TestReverseConnectorRejectsBadHubSignature(t *testing.T) {
 	var mu sync.Mutex
 	var lastErr error
 	c := &ReverseConnector{
-		Config:     HubConfig{Origin: srv.URL, HubPublicKey: pinnedSPKI, NodeID: "n1"},
+		Origin:     srv.URL,
+		EntryKey:   pinnedSPKI,
+		NodeID:     "n1",
 		Key:        nodeKey,
 		HTTPClient: srv.Client(),
 		MinBackoff: 10 * time.Millisecond,
@@ -192,7 +196,9 @@ func TestReverseConnectorRevokedVsTransientErrors(t *testing.T) {
 		}, http.NotFound)
 
 		c := &ReverseConnector{
-			Config:     HubConfig{Origin: srv.URL, HubPublicKey: hubSPKI, NodeID: "n1"},
+			Origin:     srv.URL,
+			EntryKey:   hubSPKI,
+			NodeID:     "n1",
 			Key:        nodeKey,
 			HTTPClient: srv.Client(),
 			MinBackoff: 10 * time.Millisecond,
@@ -218,7 +224,9 @@ func TestReverseConnectorRevokedVsTransientErrors(t *testing.T) {
 		})
 
 		c := &ReverseConnector{
-			Config:     HubConfig{Origin: srv.URL, HubPublicKey: hubSPKI, NodeID: "n1"},
+			Origin:     srv.URL,
+			EntryKey:   hubSPKI,
+			NodeID:     "n1",
 			Key:        nodeKey,
 			HTTPClient: srv.Client(),
 			MinBackoff: 10 * time.Millisecond,
@@ -258,7 +266,9 @@ func TestReverseConnectorRevokedVsTransientErrors(t *testing.T) {
 			})
 
 			c := &ReverseConnector{
-				Config:     HubConfig{Origin: srv.URL, HubPublicKey: hubSPKI, NodeID: "n1"},
+				Origin:     srv.URL,
+				EntryKey:   hubSPKI,
+				NodeID:     "n1",
 				Key:        nodeKey,
 				HTTPClient: srv.Client(),
 				MinBackoff: 10 * time.Millisecond,
@@ -322,7 +332,9 @@ func TestReverseConnectorRejectsMITMInnerTLS(t *testing.T) {
 	})
 
 	c := &ReverseConnector{
-		Config:     HubConfig{Origin: srv.URL, HubPublicKey: realHubSPKI, NodeID: "n1"},
+		Origin:     srv.URL,
+		EntryKey:   realHubSPKI,
+		NodeID:     "n1",
 		Key:        nodeKey,
 		HTTPClient: srv.Client(),
 		MinBackoff: 10 * time.Millisecond,
@@ -338,15 +350,15 @@ func TestReverseConnectorRejectsMITMInnerTLS(t *testing.T) {
 
 // TestJoinPinningAndCorruptConfig covers Issues #8 and #9.
 func TestJoinPinningAndCorruptConfig(t *testing.T) {
-	// Issue #9: Join fails loudly on corrupt hub.json instead of silently overwriting it.
-	t.Run("Join fails on corrupt hub.json", func(t *testing.T) {
+	// Issue #9: Join fails loudly on corrupt entries.json instead of silently overwriting it.
+	t.Run("Join fails on corrupt entries.json", func(t *testing.T) {
 		layout := Layout{Root: t.TempDir()}
-		if err := os.WriteFile(layout.HubConfig(), []byte("{corrupt json"), 0o600); err != nil {
+		if err := os.WriteFile(layout.Entries(), []byte("{corrupt json"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		_, err := Join(t.Context(), layout, JoinOptions{HubURL: "http://127.0.0.1:47900"})
 		if err == nil {
-			t.Fatal("Join silently ignored corrupt hub.json")
+			t.Fatal("Join silently ignored corrupt entries.json")
 		}
 	})
 
@@ -355,10 +367,9 @@ func TestJoinPinningAndCorruptConfig(t *testing.T) {
 		layout := Layout{Root: t.TempDir()}
 		_, hubASPKI := newNodeKey(t)
 		hubBKey, hubBSPKI := newNodeKey(t)
-		if err := SaveHubConfig(layout.HubConfig(), HubConfig{
-			Origin:       "https://hub-a.example",
-			HubPublicKey: hubASPKI,
-			NodeID:       "box-a",
+		if err := saveEntries(layout.Entries(), Entries{
+			Root:      hubASPKI,
+			Bootstrap: Bootstrap{Origin: "https://hub-a.example", PublicKey: hubASPKI, NodeID: "box-a"},
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -383,12 +394,12 @@ func TestJoinPinningAndCorruptConfig(t *testing.T) {
 			HTTPClient: srvB.Client(),
 		})
 		if err == nil {
-			t.Fatal("Join allowed switching to a different Hub key without clearing hub.json")
+			t.Fatal("Join allowed switching to a different Hub key without clearing entries.json")
 		}
 	})
 }
 
-func TestJitterRangeAndHubConfigPersistence(t *testing.T) {
+func TestJitterRange(t *testing.T) {
 	base := time.Second
 	for range 100 {
 		j := jitter(base)
@@ -396,19 +407,32 @@ func TestJitterRangeAndHubConfigPersistence(t *testing.T) {
 			t.Fatalf("jitter(%v) = %v out of ±25%% bounds", base, j)
 		}
 	}
+}
 
-	dir := t.TempDir()
-	path := filepath.Join(dir, "hub.json")
-	want := HubConfig{Origin: "https://hub.example", HubPublicKey: []byte("spki"), NodeID: "home-pc"}
-	if err := SaveHubConfig(path, want); err != nil {
-		t.Fatalf("SaveHubConfig: %v", err)
-	}
-	got, err := LoadHubConfig(path)
+// A node that has only the hub.json of before several entries moves it over
+// to entries.json when it starts: the hub is the root and the bootstrap entry.
+func TestEntriesFromHubJSON(t *testing.T) {
+	layout := Layout{Root: t.TempDir()}
+	_, hubSPKI := newNodeKey(t)
+	hub, err := json.Marshal(map[string]any{"origin": "https://hub.example", "hub_public_key": hubSPKI, "node_id": "box"})
 	if err != nil {
-		t.Fatalf("LoadHubConfig: %v", err)
+		t.Fatal(err)
 	}
-	if got.Origin != want.Origin || got.NodeID != want.NodeID || string(got.HubPublicKey) != string(want.HubPublicKey) {
-		t.Fatalf("round-trip mismatch: %+v != %+v", got, want)
+	if err := os.WriteFile(layout.hubJSON(), hub, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	openNode(t, layout.Root, newAgentLog()).Close()
+
+	got, err := readEntries(layout.Entries())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Entries{Root: hubSPKI, Bootstrap: Bootstrap{Origin: "https://hub.example", PublicKey: hubSPKI, NodeID: "box"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("entries.json = %+v, want %+v", got, want)
+	}
+	if _, err := os.Stat(layout.hubJSON()); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("hub.json after the move: %v, want it gone", err)
 	}
 }
 
@@ -433,10 +457,9 @@ func TestServeAutoStartsReverseConnector(t *testing.T) {
 	if _, _, err := nodeauth.LoadOrCreateKey(layout.Key()); err != nil {
 		t.Fatal(err)
 	}
-	if err := SaveHubConfig(layout.HubConfig(), HubConfig{
-		Origin:       srv.URL,
-		HubPublicKey: hubSPKI,
-		NodeID:       "auto-box",
+	if err := saveEntries(layout.Entries(), Entries{
+		Root:      hubSPKI,
+		Bootstrap: Bootstrap{Origin: srv.URL, PublicKey: hubSPKI, NodeID: "auto-box"},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -451,7 +474,7 @@ func TestServeAutoStartsReverseConnector(t *testing.T) {
 			t.Errorf("StartNodeConnect node_id = %q, want auto-box", got)
 		}
 	case <-time.After(10 * time.Second):
-		t.Fatal("Serve did not automatically start reverse connector when hub.json exists")
+		t.Fatal("Serve did not automatically start reverse connector when entries.json exists")
 	}
 
 	cancel()

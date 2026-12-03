@@ -51,12 +51,12 @@ func TestSyncRoster(t *testing.T) {
 	}
 }
 
-// A reverse connection sets no root but the hub key hub.json pins, and
+// A reverse connection sets no root but the one entries.json pins, and
 // once the node has a root, no caller names another.
 func TestSyncRosterRoot(t *testing.T) {
 	layout := Layout{Root: t.TempDir()}
 	_, pin := newNodeKey(t)
-	if err := SaveHubConfig(layout.HubConfig(), HubConfig{Origin: "https://hub.example", HubPublicKey: pin, NodeID: "box"}); err != nil {
+	if err := saveEntries(layout.Entries(), Entries{Root: pin, Bootstrap: Bootstrap{Origin: "https://hub.example", PublicKey: pin, NodeID: "box"}}); err != nil {
 		t.Fatal(err)
 	}
 	n := openNode(t, layout.Root, newAgentLog())
@@ -131,7 +131,9 @@ func TestRemovedNodeStopsConnecting(t *testing.T) {
 	}, http.NotFound)
 	_, hubSPKI := newNodeKey(t)
 	c := &ReverseConnector{
-		Config:     HubConfig{Origin: srv.URL, HubPublicKey: hubSPKI, NodeID: "box"},
+		Origin:     srv.URL,
+		EntryKey:   hubSPKI,
+		NodeID:     "box",
 		Key:        n.key,
 		HTTPClient: srv.Client(),
 		MinBackoff: 10 * time.Millisecond,

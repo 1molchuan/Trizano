@@ -25,12 +25,23 @@ import (
 	"github.com/1molchuan/1molchuan-code/server/internal/version"
 )
 
-// HubConfig is persisted in <root>/hub.json (0600) after `molchuan-node join`
-// succeeds and is read automatically by `molchuan-node serve`.
-type HubConfig struct {
-	Origin       string `json:"origin"`
-	HubPublicKey []byte `json:"hub_public_key"`
-	NodeID       string `json:"node_id"`
+// Entries is what <root>/entries.json (0600) holds (decentralization-spec
+// S9.2): the roster's root and the entry the node joined through, which it
+// connects to until it holds a roster.
+type Entries struct {
+	// Root is the roster's root key, SPKI DER.
+	Root      []byte    `json:"root"`
+	Bootstrap Bootstrap `json:"bootstrap"`
+}
+
+// Bootstrap is the entry a node joined through.
+type Bootstrap struct {
+	Origin string `json:"origin"`
+	// PublicKey is the entry's identity key, SPKI DER.
+	PublicKey []byte `json:"public_key"`
+	// NodeID is the id the entry gave the node, which the node connects
+	// under until the roster names it.
+	NodeID string `json:"node_id"`
 }
 
 // JoinOptions configures interactive enrollment against a hub.
@@ -56,28 +67,54 @@ func LoadOrCreateNodeKey(path string) (*ecdsa.PrivateKey, []byte, error) {
 	return nodeauth.LoadOrCreateKey(path)
 }
 
-// LoadHubConfig reads hub.json from path.
-func LoadHubConfig(path string) (HubConfig, error) {
-	data, err := os.ReadFile(path)
+// loadEntries reads entries.json, first moving over a hub.json written before
+// there were several entries: its hub key becomes both the root and the
+// bootstrap entry's key. A node that joined no entry has zero Entries.
+func loadEntries(layout Layout) (Entries, error) {
+	e, err := readEntries(layout.Entries())
+	if !errors.Is(err, os.ErrNotExist) {
+		return e, err
+	}
+	data, err := os.ReadFile(layout.hubJSON())
+	if errors.Is(err, os.ErrNotExist) {
+		return Entries{}, nil
+	}
 	if err != nil {
-		return HubConfig{}, err
+		return Entries{}, err
 	}
-	var cfg HubConfig
-	if err := json.Unmarshal(data, &cfg); err != nil {
-		return HubConfig{}, fmt.Errorf("parse %s: %w", path, err)
+	var hub struct {
+		Origin       string `json:"origin"`
+		HubPublicKey []byte `json:"hub_public_key"`
+		NodeID       string `json:"node_id"`
 	}
-	if cfg.Origin == "" || len(cfg.HubPublicKey) == 0 || cfg.NodeID == "" {
-		return HubConfig{}, fmt.Errorf("%s is incomplete", path)
+	if err := json.Unmarshal(data, &hub); err != nil {
+		return Entries{}, fmt.Errorf("parse %s: %w", layout.hubJSON(), err)
 	}
-	return cfg, nil
+	e = Entries{Root: hub.HubPublicKey, Bootstrap: Bootstrap{Origin: hub.Origin, PublicKey: hub.HubPublicKey, NodeID: hub.NodeID}}
+	if err := saveEntries(layout.Entries(), e); err != nil {
+		return Entries{}, err
+	}
+	return e, os.Remove(layout.hubJSON())
 }
 
-// SaveHubConfig writes hub.json atomically (with file + dir fsync) and 0600 permissions.
-func SaveHubConfig(path string, cfg HubConfig) error {
+func readEntries(path string) (Entries, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Entries{}, err
+	}
+	var e Entries
+	if err := json.Unmarshal(data, &e); err != nil {
+		return Entries{}, fmt.Errorf("parse %s: %w", path, err)
+	}
+	return e, nil
+}
+
+// saveEntries writes entries.json atomically (with file + dir fsync) and 0600 permissions.
+func saveEntries(path string, e Entries) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(cfg, "", "  ")
+	data, err := json.MarshalIndent(e, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -85,11 +122,12 @@ func SaveHubConfig(path string, cfg HubConfig) error {
 	return nodeauth.WriteFileAtomic(path, data, 0o600)
 }
 
-// Join enrolls this node with the hub interactively and saves hub.json (0600).
-func Join(ctx context.Context, layout Layout, opts JoinOptions) (HubConfig, error) {
+// Join enrolls this node with the hub interactively and saves entries.json
+// (0600) with the hub as the root and the bootstrap entry.
+func Join(ctx context.Context, layout Layout, opts JoinOptions) (Entries, error) {
 	origin, err := nodeauth.NormalizeOrigin(opts.HubURL, opts.AllowInsecureHTTP)
 	if err != nil {
-		return HubConfig{}, err
+		return Entries{}, err
 	}
 	out := opts.Out
 	if out == nil {
@@ -101,29 +139,27 @@ func Join(ctx context.Context, layout Layout, opts JoinOptions) (HubConfig, erro
 	}
 
 	if err := os.MkdirAll(layout.Root, 0o700); err != nil {
-		return HubConfig{}, err
+		return Entries{}, err
 	}
 
-	// Never ignore non-NotExist errors from hub.json (e.g. corrupt file or EACCES).
-	var prevCfg *HubConfig
-	if loaded, err := LoadHubConfig(layout.HubConfig()); err == nil {
-		prevCfg = &loaded
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return HubConfig{}, fmt.Errorf("读取已有 Hub 配置 %s 失败: %w", layout.HubConfig(), err)
+	// Never ignore errors from entries.json (e.g. corrupt file or EACCES).
+	prev, err := loadEntries(layout)
+	if err != nil {
+		return Entries{}, fmt.Errorf("读取已有入口配置 %s 失败: %w", layout.Entries(), err)
 	}
 
 	key, spki, err := LoadOrCreateNodeKey(layout.Key())
 	if err != nil {
-		return HubConfig{}, err
+		return Entries{}, err
 	}
 
 	hostname, err := os.Hostname()
 	if err != nil {
-		return HubConfig{}, fmt.Errorf("获取主机名失败: %w", err)
+		return Entries{}, fmt.Errorf("获取主机名失败: %w", err)
 	}
 	instHash, err := nodeauth.InstanceHash(hostname, layout.Root)
 	if err != nil {
-		return HubConfig{}, fmt.Errorf("计算本机节点标识失败: %w", err)
+		return Entries{}, fmt.Errorf("计算本机节点标识失败: %w", err)
 	}
 	username := ""
 	if u, err := user.Current(); err == nil {
@@ -152,38 +188,38 @@ func Join(ctx context.Context, layout Layout, opts JoinOptions) (HubConfig, erro
 		},
 	})
 	if err != nil {
-		return HubConfig{}, err
+		return Entries{}, err
 	}
 
 	hubPub, err := nodeauth.ParseP256PublicKey(startRes.HubPublicKey)
 	if err != nil {
-		return HubConfig{}, fmt.Errorf("hub 公钥无效: %w", err)
+		return Entries{}, fmt.Errorf("hub 公钥无效: %w", err)
 	}
 	if !nodeauth.Verify(hubPub, nodeauth.HelloMessage(clientNonce, startRes.HubTimestamp), startRes.HubSignature) {
-		return HubConfig{}, errors.New("Hub 身份签名验证失败，拒绝注册")
+		return Entries{}, errors.New("Hub 身份签名验证失败，拒绝注册")
 	}
 
 	hubFP := nodeauth.KeyFingerprint(startRes.HubPublicKey)
-	// Pin strictly by hub public key regardless of origin string: switching to
-	// a different hub requires explicitly removing hub.json first.
-	if prevCfg != nil && !bytes.Equal(prevCfg.HubPublicKey, startRes.HubPublicKey) {
-		return HubConfig{}, fmt.Errorf(
+	// Pin strictly by the roster's root regardless of origin string: switching
+	// to a different hub requires explicitly removing entries.json first.
+	if prev.Root != nil && !bytes.Equal(prev.Root, startRes.HubPublicKey) {
+		return Entries{}, fmt.Errorf(
 			"本地 %s 已钉住另一个 Hub（指纹 %s，地址 %s），当前目标 Hub 指纹为 %s；如确认更换 Hub，请先删除 %s 后再重新运行 join",
-			layout.HubConfig(), nodeauth.KeyFingerprint(prevCfg.HubPublicKey), prevCfg.Origin, hubFP, layout.HubConfig(),
+			layout.Entries(), nodeauth.KeyFingerprint(prev.Root), prev.Bootstrap.Origin, hubFP, layout.Entries(),
 		)
 	}
 
 	enrollMsg := nodeauth.EnrollNodeMessage(startRes.Enrollment, startRes.Challenge, startRes.HubPublicKey)
 	sig, err := nodeauth.Sign(key, enrollMsg)
 	if err != nil {
-		return HubConfig{}, err
+		return Entries{}, err
 	}
 	finRes, err := client.FinishNodeEnrollment(ctx, &hubv1.FinishNodeEnrollmentRequest{
 		Enrollment: startRes.Enrollment,
 		Signature:  sig,
 	})
 	if err != nil {
-		return HubConfig{}, err
+		return Entries{}, err
 	}
 
 	var nodeID string
@@ -207,15 +243,15 @@ func Join(ctx context.Context, layout Layout, opts JoinOptions) (HubConfig, erro
 				Enrollment: startRes.Enrollment,
 			})
 			if err != nil {
-				return HubConfig{}, err
+				return Entries{}, err
 			}
 			switch res.State {
 			case hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_APPROVED:
 				nodeID = res.NodeId
 			case hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_DENIED:
-				return HubConfig{}, errors.New("节点注册请求已被拒绝")
+				return Entries{}, errors.New("节点注册请求已被拒绝")
 			case hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_EXPIRED:
-				return HubConfig{}, errors.New("节点注册请求已过期，请重新运行 molchuan-node join")
+				return Entries{}, errors.New("节点注册请求已过期，请重新运行 molchuan-node join")
 			default:
 				continue
 			}
@@ -223,19 +259,18 @@ func Join(ctx context.Context, layout Layout, opts JoinOptions) (HubConfig, erro
 		}
 	}
 
-	cfg := HubConfig{
-		Origin:       origin,
-		HubPublicKey: startRes.HubPublicKey,
-		NodeID:       nodeID,
+	e := Entries{
+		Root:      startRes.HubPublicKey,
+		Bootstrap: Bootstrap{Origin: origin, PublicKey: startRes.HubPublicKey, NodeID: nodeID},
 	}
-	if err := SaveHubConfig(layout.HubConfig(), cfg); err != nil {
-		return HubConfig{}, err
+	if err := saveEntries(layout.Entries(), e); err != nil {
+		return Entries{}, err
 	}
-	fmt.Fprintf(out, "注册成功！节点 ID: %s\n配置已写入: %s\n", cfg.NodeID, layout.HubConfig())
+	fmt.Fprintf(out, "注册成功！节点 ID: %s\n配置已写入: %s\n", nodeID, layout.Entries())
 	if def, err := DefaultLayout(); err == nil && def.Root == layout.Root {
 		fmt.Fprintf(out, "运行以下命令启动节点并连接到 Hub：\n  molchuan-node serve\n")
 	} else {
 		fmt.Fprintf(out, "运行以下命令启动节点并连接到 Hub：\n  molchuan-node serve --root %s\n", layout.Root)
 	}
-	return cfg, nil
+	return e, nil
 }

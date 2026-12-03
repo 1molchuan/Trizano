@@ -20,7 +20,7 @@ import (
 // enrollment lifecycle against a real hub over httptest:
 //  1. Node joins interactively and prints the 6-digit code + hub fingerprint;
 //  2. Owner sees NodeEnrollmentsChanged on the event stream and approves it;
-//  3. Node writes hub.json (0600) and connects via /nodes-connect over WebSocket + h2c;
+//  3. Node writes entries.json (0600) and connects via /nodes-connect over WebSocket + h2c;
 //  4. Client runs a fakeclaude session on the reverse node (including tool approval);
 //  5. Owner removes the node; the hub closes the WS and the node enters REVOKED and stops reconnecting.
 func TestReverseNodeEnrollSessionAndRevoke(t *testing.T) {
@@ -33,7 +33,7 @@ func TestReverseNodeEnrollSessionAndRevoke(t *testing.T) {
 	var joinOut bytes.Buffer
 
 	joinDone := make(chan struct {
-		cfg node.HubConfig
+		cfg node.Entries
 		err error
 	}, 1)
 	go func() {
@@ -46,7 +46,7 @@ func TestReverseNodeEnrollSessionAndRevoke(t *testing.T) {
 			},
 		})
 		joinDone <- struct {
-			cfg node.HubConfig
+			cfg node.Entries
 			err error
 		}{cfg, err}
 	}()
@@ -89,18 +89,18 @@ func TestReverseNodeEnrollSessionAndRevoke(t *testing.T) {
 		t.Fatalf("newly approved reverse node state = %v, want OFFLINE", decRes.Node.State)
 	}
 
-	var cfg node.HubConfig
+	var cfg node.Bootstrap
 	select {
 	case r := <-joinDone:
 		if r.err != nil {
 			t.Fatalf("Join failed: %v", r.err)
 		}
-		cfg = r.cfg
+		cfg = r.cfg.Bootstrap
 	case <-time.After(10 * time.Second):
 		t.Fatal("timed out waiting for Join to finish")
 	}
 	if runtime.GOOS != "windows" {
-		for _, p := range []string{revLayout.Key(), revLayout.HubConfig()} {
+		for _, p := range []string{revLayout.Key(), revLayout.Entries()} {
 			st, err := os.Stat(p)
 			if err != nil {
 				t.Fatalf("stat %s: %v", p, err)
@@ -124,7 +124,9 @@ func TestReverseNodeEnrollSessionAndRevoke(t *testing.T) {
 		t.Fatalf("LoadOrCreateNodeKey: %v", err)
 	}
 	connector := &node.ReverseConnector{
-		Config:     cfg,
+		Origin:     cfg.Origin,
+		EntryKey:   cfg.PublicKey,
+		NodeID:     cfg.NodeID,
 		Key:        key,
 		MinBackoff: 50 * time.Millisecond,
 		MaxBackoff: 200 * time.Millisecond,

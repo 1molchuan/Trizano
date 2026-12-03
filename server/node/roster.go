@@ -26,8 +26,8 @@ type nodeRoster struct {
 	sessions *session.Manager
 	// self is the node key's SPKI DER.
 	self []byte
-	// pin is the hub key hub.json pins, the only root a reverse connection
-	// may set; nil without hub.json.
+	// pin is the root entries.json names, the only root a reverse
+	// connection may set; nil without entries.json.
 	pin []byte
 	// removed stops the reverse connectors.
 	removed func()
@@ -64,7 +64,7 @@ func openRoster(st *store.Store, publish func(*nodev1.Event), sessions *session.
 
 // sync merges the statements of req into the node's and returns all the
 // node holds. The first root the owner socket names, or that a reverse
-// connection names and hub.json pins, becomes the node's for good.
+// connection names and entries.json pins, becomes the node's for good.
 func (r *nodeRoster) sync(owner bool, req *nodev1.SyncRosterRequest) ([]*rosterv1.Signed, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
