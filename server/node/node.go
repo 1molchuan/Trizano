@@ -10,7 +10,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
-	"sync"
+	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -41,8 +41,9 @@ const (
 type Node struct {
 	layout Layout
 	stop   func()
-	mu      sync.Mutex
-	restart string
+	// restart is the program InstallBuild placed for main to switch to once
+	// Serve returns.
+	restart atomic.Pointer[string]
 	// connectors keep the reverse connections to the entries
 	// (decentralization-spec S9.2).
 	connectors  *connectors
@@ -188,12 +189,6 @@ func (n *Node) OrchHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("POST /internal/orch/{method}", orchHandler{n})
 	return mux
-}
-
-func (n *Node) restartExe() string {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	return n.restart
 }
 
 // Close stops every agent process and terminal and closes the store.

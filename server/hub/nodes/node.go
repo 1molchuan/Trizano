@@ -6,11 +6,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httputil"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -30,8 +30,10 @@ const (
 	minBackoff = time.Second
 	maxBackoff = 30 * time.Second
 	// A connection that stayed up this long resets the backoff.
-	stableAfter      = time.Minute
-	installChunkSize = 512 << 10
+	stableAfter = time.Minute
+	// installChunkSize is the most program bytes a reverse node is sent in
+	// one InstallBuild message.
+	installChunkSize = 1 << 20
 )
 
 // A link can go silent without closing, as when the network under ssh goes
@@ -257,7 +259,7 @@ func (n *Node) connect(ctx context.Context) error {
 				return err
 			}
 			if !busy {
-				return n.installBuild(ctx, system, wantBuild, wantVer, wantPath)
+				return n.installBuild(ctx, system, wantVer, wantPath)
 			}
 			slog.Info("reverse node runs another build; pushing after its turns end", "node", n.id, "running", res.Info.Build, "running_version", res.Info.Version, "hub", wantBuild, "hub_version", wantVer)
 			pending, pushPath, pushVersion = wantBuild, wantPath, wantVer
@@ -312,7 +314,7 @@ func (n *Node) connect(ctx context.Context) error {
 		}
 		if !busy {
 			if isReverse {
-				return n.installBuild(ctx, system, pending, pushVersion, pushPath)
+				return n.installBuild(ctx, system, pushVersion, pushPath)
 			}
 			return n.replace(ctx, client, pending)
 		}
@@ -385,68 +387,32 @@ func (n *Node) replace(ctx context.Context, client *connect.Client, current stri
 	}
 }
 
-// installBuild streams the node program at path to a reverse node via
-// SystemService.InstallBuild so it switches to the new build and reconnects
-// (decentralization-spec S17).
-func (n *Node) installBuild(ctx context.Context, system nodev1connect.SystemServiceClient, build, ver, path string) error {
+// installBuild streams the node program at path to a reverse node, which
+// switches to it and reconnects (decentralization-spec S17).
+func (n *Node) installBuild(ctx context.Context, system nodev1connect.SystemServiceClient, ver, path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	sum := sha256.Sum256(data)
+	build := hex.EncodeToString(sum[:])[:12]
+	n.connecting("更新节点程序 " + build)
 	ctx, cancel := context.WithTimeout(ctx, installTimeout)
 	defer cancel()
-	f, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	h := sha256.New()
-	size, err := io.Copy(h, f)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return err
-	}
-	sum := h.Sum(nil)
-	build = hex.EncodeToString(sum)[:12]
-
-	n.update(func() {
-		n.state, n.phase, n.err, n.info, n.cc, n.pendingBuild = hubv1.NodeState_NODE_STATE_CONNECTING, "更新节点程序 "+build, "", nil, nil, build
-	})
 	stream, err := system.InstallBuild(ctx)
 	if err != nil {
 		return err
 	}
-	if err := stream.Send(&nodev1.InstallBuildRequest{
-		Kind: &nodev1.InstallBuildRequest_Start{
-			Start: &nodev1.InstallBuildStart{
-				Version: ver,
-				Build:   build,
-				Sha256:  sum,
-				Size:    uint64(size),
-			},
-		},
-	}); err != nil {
-		if errors.Is(err, io.EOF) {
-			_, err = stream.CloseAndReceive()
-		}
-		return err
+	reqs := []*nodev1.InstallBuildRequest{{Kind: &nodev1.InstallBuildRequest_Start{Start: &nodev1.InstallBuildStart{
+		Version: ver, Build: build, Sha256: sum[:], Size: uint64(len(data)),
+	}}}}
+	for chunk := range slices.Chunk(data, installChunkSize) {
+		reqs = append(reqs, &nodev1.InstallBuildRequest{Kind: &nodev1.InstallBuildRequest_Chunk{Chunk: chunk}})
 	}
-	buf := make([]byte, installChunkSize)
-	for {
-		nr, readErr := f.Read(buf)
-		if nr > 0 {
-			if err := stream.Send(&nodev1.InstallBuildRequest{
-				Kind: &nodev1.InstallBuildRequest_Chunk{Chunk: buf[:nr]},
-			}); err != nil {
-				if errors.Is(err, io.EOF) {
-					_, err = stream.CloseAndReceive()
-				}
-				return err
-			}
-		}
-		if errors.Is(readErr, io.EOF) {
+	for _, req := range reqs {
+		// A node that refuses the build ends the stream; CloseAndReceive says why.
+		if stream.Send(req) != nil {
 			break
-		}
-		if readErr != nil {
-			return readErr
 		}
 	}
 	if _, err := stream.CloseAndReceive(); err != nil {

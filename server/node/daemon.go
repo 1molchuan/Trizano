@@ -181,8 +181,8 @@ func Serve(ctx context.Context, layout Layout) error {
 			<-orchDone
 			n.connectors.wait()
 			if ctx.Err() != nil {
-				if exe := n.restartExe(); exe != "" {
-					return Restart{Exe: exe}
+				if exe := n.restart.Load(); exe != nil {
+					return Restart{Exe: *exe}
 				}
 				return nil
 			}

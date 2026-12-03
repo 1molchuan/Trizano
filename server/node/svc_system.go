@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"os"
@@ -15,7 +16,6 @@ import (
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1/nodev1connect"
-	"github.com/1molchuan/1molchuan-code/server/internal/buildid"
 )
 
 // ownerKey marks request contexts arriving over the daemon's owner unix socket.
@@ -74,8 +74,6 @@ func (s systemService) WatchHealth(ctx context.Context, req *nodev1.WatchHealthR
 // shutdownDelay lets the Shutdown or InstallBuild response reach the hub before the daemon exits.
 const shutdownDelay = 200 * time.Millisecond
 
-const maxInstallChunkBytes = 1 << 20
-
 func (s systemService) Shutdown(ctx context.Context, _ *nodev1.ShutdownRequest) (*nodev1.ShutdownResponse, error) {
 	if !isOwner(ctx) {
 		return nil, connect.NewError(connect.CodePermissionDenied, "只能经本机 socket 关闭节点")
@@ -86,49 +84,27 @@ func (s systemService) Shutdown(ctx context.Context, _ *nodev1.ShutdownRequest) 
 	return &nodev1.ShutdownResponse{}, nil
 }
 
-// InstallBuild installs the build an entry streams (decentralization-spec S17).
+// InstallBuild installs the build an entry streams, then has Serve return
+// Restart so main switches to it (decentralization-spec S17).
 func (s systemService) InstallBuild(ctx context.Context, stream nodev1connect.SystemServiceInstallBuildServerStream) (*nodev1.InstallBuildResponse, error) {
 	first, err := stream.Receive()
 	if err != nil {
-		if errors.Is(err, io.EOF) {
-			return nil, connect.NewError(connect.CodeInvalidArgument, "缺少 start 消息")
-		}
 		return nil, err
 	}
 	start := first.GetStart()
-	if start == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, "首条消息必须是 start")
-	}
-	if !buildDir.MatchString(start.Build) {
-		return nil, connect.Errorf(connect.CodeInvalidArgument, "无效的构建 ID %q", start.Build)
-	}
-	if len(start.Sha256) != sha256.Size {
-		return nil, connect.Errorf(connect.CodeInvalidArgument, "sha256 长度必须是 %d 字节", sha256.Size)
-	}
-	if start.Size == 0 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, "size 必须大于 0")
-	}
-
-	dst := s.n.layout.BuildBin(start.Build)
-	dir := filepath.Dir(dst)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	bin := filepath.Join(s.n.layout.Root, "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
 		return nil, err
 	}
-	tmp, err := os.CreateTemp(dir, ".molchuan-node-*")
+	tmp, err := os.CreateTemp(bin, ".molchuan-node-*")
 	if err != nil {
 		return nil, err
 	}
-	tmpName := tmp.Name()
-	keep := false
-	defer func() {
-		tmp.Close()
-		if !keep {
-			os.Remove(tmpName)
-		}
-	}()
-
+	// After the rename there is nothing left to remove.
+	defer os.Remove(tmp.Name())
+	defer tmp.Close()
 	h := sha256.New()
-	var written uint64
+	var size uint64
 	for {
 		msg, err := stream.Receive()
 		if errors.Is(err, io.EOF) {
@@ -137,21 +113,15 @@ func (s systemService) InstallBuild(ctx context.Context, stream nodev1connect.Sy
 		if err != nil {
 			return nil, err
 		}
-		chunk, ok := msg.Kind.(*nodev1.InstallBuildRequest_Chunk)
-		if !ok {
-			return nil, connect.NewError(connect.CodeInvalidArgument, "后续消息必须是 chunk")
-		}
-		if len(chunk.Chunk) > maxInstallChunkBytes {
-			return nil, connect.NewError(connect.CodeInvalidArgument, "分块大小超过 1 MiB")
-		}
-		written += uint64(len(chunk.Chunk))
-		if written > start.Size {
-			return nil, connect.NewError(connect.CodeInvalidArgument, "文件大小超过声明的 size")
-		}
-		if _, err := tmp.Write(chunk.Chunk); err != nil {
+		if _, err := io.MultiWriter(tmp, h).Write(msg.GetChunk()); err != nil {
 			return nil, err
 		}
-		h.Write(chunk.Chunk)
+		size += uint64(len(msg.GetChunk()))
+	}
+	sum := h.Sum(nil)
+	build := hex.EncodeToString(sum)[:12]
+	if size != start.Size || !bytes.Equal(sum, start.Sha256) || build != start.Build {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "收到的程序与声明的不符（%d 字节，构建 %s）", size, build)
 	}
 	if err := tmp.Chmod(0o755); err != nil {
 		return nil, err
@@ -159,27 +129,14 @@ func (s systemService) InstallBuild(ctx context.Context, stream nodev1connect.Sy
 	if err := tmp.Close(); err != nil {
 		return nil, err
 	}
-	if written != start.Size {
-		return nil, connect.Errorf(connect.CodeInvalidArgument, "文件大小不符: 收到 %d，期望 %d", written, start.Size)
-	}
-	if !bytes.Equal(h.Sum(nil), start.Sha256) {
-		return nil, connect.NewError(connect.CodeInvalidArgument, "文件 sha256 校验失败")
-	}
-	gotBuild, err := buildid.Of(tmpName)
-	if err != nil {
+	dst := s.n.layout.BuildBin(build)
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return nil, err
 	}
-	if gotBuild != start.Build {
-		return nil, connect.Errorf(connect.CodeInvalidArgument, "构建 ID 不符: 实际 %s，期望 %s", gotBuild, start.Build)
-	}
-	if err := os.Rename(tmpName, dst); err != nil {
+	if err := os.Rename(tmp.Name(), dst); err != nil {
 		return nil, err
 	}
-	keep = true
-
-	s.n.mu.Lock()
-	s.n.restart = dst
-	s.n.mu.Unlock()
+	s.n.restart.Store(&dst)
 	s.n.sessions.Close()
 	s.n.bridge.Shutdown()
 	time.AfterFunc(shutdownDelay, s.n.stop)
