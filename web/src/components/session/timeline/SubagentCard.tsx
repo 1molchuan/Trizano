@@ -21,8 +21,7 @@ import { useTimelineCtx } from "./context";
 
 const NONE: Item[] = [];
 
-/** forceOpen is the timeline's search reveal, which the overlay does not take. */
-export function SubagentCard({ item, call }: { item: Item; call: ToolCall; forceOpen?: boolean }) {
+export function SubagentCard({ item, call }: { item: Item; call: ToolCall }) {
   const sub = call.detail.case === "subagent" ? call.detail.value : undefined;
   return sub?.session ? (
     <DelegatedRow call={call} nodeId={sub.nodeId} sessionName={sub.session} />

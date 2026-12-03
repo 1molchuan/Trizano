@@ -266,8 +266,8 @@ describe("deriveRows", () => {
         end("t1", TurnOutcome.COMPLETED),
       ],
       idle,
-      undefined,
-      { keepUnfoldedTurn: "t1" },
+      [],
+      { nodeId: "n1", runningDelegated: new Set(), keepUnfoldedTurn: "t1", showReasoning: true },
     );
     expect(kinds(rows)).toEqual(["user", "turn-fold", "assistant", "user", "work", "assistant"]);
   });
@@ -301,8 +301,8 @@ describe("deriveRows", () => {
         end("t3", TurnOutcome.COMPLETED),
       ],
       idle,
-      undefined,
-      { nodeId: "n1" },
+      [],
+      { nodeId: "n1", runningDelegated: new Set(), keepUnfoldedTurn: undefined, showReasoning: true },
     );
     expect(kinds(rows)).toEqual(["user", "turn-fold", "assistant", "subagents-finished", "assistant", "subagents-finished", "assistant"]);
     const first = rows[3] as Extract<Row, { kind: "subagents-finished" }>;

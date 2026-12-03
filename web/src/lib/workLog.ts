@@ -76,14 +76,17 @@ export type WorkRow = Extract<Row, { kind: "work" }>;
 export type SubagentsFinishedRow = Extract<Row, { kind: "subagents-finished" }>;
 
 export interface DeriveOptions {
-  nodeId?: string;
-  /** Delegated child sessions currently in RUNNING state, keyed by `${nodeId}/${session}`. */
-  runningDelegated?: ReadonlySet<string>;
-  /** A turn that just finished while mounted; stays unfolded until switching session or starting the next turn. */
-  keepUnfoldedTurn?: string;
-  /** Whether reasoning items are emitted as timeline rows (default true). */
-  showReasoning?: boolean;
+  /** The shown session's node, which watch callbacks from the same node leave out. */
+  nodeId: string;
+  /** Running delegated child sessions, as `${nodeId}/${session}`. */
+  runningDelegated: ReadonlySet<string>;
+  /** A turn that ended while shown, which stays unfolded until another turn starts. */
+  keepUnfoldedTurn: string | undefined;
+  /** Whether finished thoughts are rows. */
+  showReasoning: boolean;
 }
+
+const SHOWN_ALONE: DeriveOptions = { nodeId: "", runningDelegated: new Set(), keepUnfoldedTurn: undefined, showReasoning: true };
 
 /** The notice Claude's compact_boundary becomes; drawn as a divider, never grouped. */
 export const COMPACTED = "上下文已压缩";
@@ -97,15 +100,12 @@ export function isTerminalWatchOutcome(outcome: WatchOutcome): boolean {
   );
 }
 
-export function deriveRows(items: Item[], session: Session, tasks?: Task[], options?: DeriveOptions): Row[] {
-  const nodeId = options?.nodeId ?? "";
-  const runningDelegated = options?.runningDelegated;
-  const keepUnfoldedTurn = options?.keepUnfoldedTurn;
-  const showReasoning = options?.showReasoning ?? true;
+export function deriveRows(items: Item[], session: Session, tasks: Task[] = [], options = SHOWN_ALONE): Row[] {
+  const { nodeId, runningDelegated, keepUnfoldedTurn, showReasoning } = options;
 
   const rootItems = items.filter((it) => !it.parentToolId);
   const runningTaskTools = new Set<string>();
-  for (const t of tasks ?? []) {
+  for (const t of tasks) {
     if (t.state === TaskState.RUNNING && t.toolItem) runningTaskTools.add(t.toolItem);
   }
   const turns = splitTurns(rootItems);
@@ -135,7 +135,7 @@ export function deriveRows(items: Item[], session: Session, tasks?: Task[], opti
 
     if (live) {
       if (session.attention) return rows;
-      const phase = workingPhaseOf(turn, tasks, runningTaskTools, runningDelegated, nodeId);
+      const phase = workingPhaseOf(turn, tasks, runningTaskTools, runningDelegated);
       return [...rows, { kind: "working", phase }];
     }
 
@@ -145,11 +145,11 @@ export function deriveRows(items: Item[], session: Session, tasks?: Task[], opti
         const watchHeader = rows.find((r): r is SubagentsFinishedRow => r.kind === "subagents-finished");
         if (watchHeader) {
           const rest = rows.filter((r) => r !== watchHeader);
-          const kept = rest.filter((r) => stays(r, runningTaskTools, runningDelegated, nodeId));
-          const hidden = rest.filter((r) => !stays(r, runningTaskTools, runningDelegated, nodeId));
+          const kept = rest.filter((r) => stays(r, runningTaskTools, runningDelegated));
+          const hidden = rest.filter((r) => !stays(r, runningTaskTools, runningDelegated));
           return [{ ...watchHeader, end, rows: hidden }, ...kept];
         }
-        return fold(rows, runningTaskTools, runningDelegated, nodeId, (hidden) => ({
+        return fold(rows, runningTaskTools, runningDelegated, (hidden) => ({
           kind: "turn-fold",
           turn: turnId,
           end,
@@ -166,10 +166,9 @@ export function deriveRows(items: Item[], session: Session, tasks?: Task[], opti
 
 function workingPhaseOf(
   turn: Item[],
-  tasks: Task[] | undefined,
+  tasks: Task[],
   runningTaskTools: Set<string>,
-  runningDelegated: ReadonlySet<string> | undefined,
-  nodeId: string,
+  runningDelegated: ReadonlySet<string>,
 ): WorkingPhase {
   if (turn.some((it) => it.body.case === "reasoning" && it.body.value.streaming)) return "thinking";
 
@@ -178,9 +177,9 @@ function workingPhaseOf(
     (it) => it.body.case === "tool" && it.body.value.kind !== ToolKind.TASK && it.body.value.status === ToolStatus.RUNNING,
   );
   const hasRunningSubagent =
-    (runningDelegated?.size ?? 0) > 0 ||
-    (tasks ?? []).some((t) => t.state === TaskState.RUNNING && t.kind === TaskKind.AGENT) ||
-    turn.some((it) => isSubagentItem(it) && isSubagentRunning(it, runningTaskTools, runningDelegated, nodeId));
+    runningDelegated.size > 0 ||
+    tasks.some((t) => t.state === TaskState.RUNNING && t.kind === TaskKind.AGENT) ||
+    turn.some((it) => isSubagentItem(it) && isSubagentRunning(it, runningTaskTools, runningDelegated));
 
   if (!hasStreamingText && !hasRunningRegularTool && hasRunningSubagent) return "waiting-subagent";
 
@@ -312,14 +311,13 @@ function isSubagentItem(it: Item): boolean {
 function isSubagentRunning(
   it: Item,
   runningTaskTools: Set<string>,
-  runningDelegated: ReadonlySet<string> | undefined,
-  nodeId: string,
+  runningDelegated: ReadonlySet<string>,
 ): boolean {
   if (it.body.case !== "tool") return false;
   const call = it.body.value;
   if (call.detail.case === "subagent" && call.detail.value.session) {
     const sub = call.detail.value;
-    return runningDelegated?.has(`${sub.nodeId || nodeId}/${sub.session}`) ?? false;
+    return runningDelegated.has(`${sub.nodeId}/${sub.session}`);
   }
   return runningTaskTools.has(it.id) || call.status === ToolStatus.RUNNING;
 }
@@ -406,14 +404,13 @@ function makeWorkRow(entries: Item[], bucket: WorkBucket): WorkRow {
 function fold(
   rows: Row[],
   runningTaskTools: Set<string>,
-  runningDelegated: ReadonlySet<string> | undefined,
-  nodeId: string,
+  runningDelegated: ReadonlySet<string>,
   behind: (hidden: Row[]) => Row,
 ): Row[] {
-  const kept = rows.filter((r) => stays(r, runningTaskTools, runningDelegated, nodeId));
+  const kept = rows.filter((r) => stays(r, runningTaskTools, runningDelegated));
   return [
     ...kept.filter((r) => r.kind === "user"),
-    behind(rows.filter((r) => !stays(r, runningTaskTools, runningDelegated, nodeId))),
+    behind(rows.filter((r) => !stays(r, runningTaskTools, runningDelegated))),
     ...kept.filter((r) => r.kind !== "user"),
   ];
 }
@@ -421,8 +418,7 @@ function fold(
 function stays(
   r: Row,
   runningTaskTools: Set<string>,
-  runningDelegated: ReadonlySet<string> | undefined,
-  nodeId: string,
+  runningDelegated: ReadonlySet<string>,
 ): boolean {
   switch (r.kind) {
     case "user":
@@ -434,7 +430,7 @@ function stays(
     case "discussion-progress":
       return true;
     case "subagent":
-      return isSubagentRunning(r.item, runningTaskTools, runningDelegated, nodeId);
+      return isSubagentRunning(r.item, runningTaskTools, runningDelegated);
     case "assistant":
       return r.final;
     case "answered":

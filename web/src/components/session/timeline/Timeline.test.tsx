@@ -250,7 +250,7 @@ describe("Timeline", () => {
     expect(html).toContain("从第 4 轮交接上下文");
   });
 
-  it("renders native subagent card with live thinking preview and expandable trace without leaking children to top level", () => {
+  it("renders a native subagent as its title, type and what it does now, its steps kept for the overlay", () => {
     const subParent = create(ItemSchema, {
       id: "sub-card-1",
       turn: "t1",
@@ -293,29 +293,11 @@ describe("Timeline", () => {
 
     const items = [item("t1", { case: "user", value: { text: "并行分析权限系统" } }), subParent, childThink, childTool];
 
-    // Collapsed by default: shows role badge, title, tool count, tokens, and shimmering live activity preview.
-    const collapsed = render(SessionState.RUNNING, items);
-    expect(collapsed).toContain("Explore");
-    expect(collapsed).toContain("排查权限审批流");
-    expect(collapsed).toContain("2 次工具");
-    expect(collapsed).toContain("3,400");
-    expect(collapsed).toContain("正在对比 ACP 和 Claude 的权限规则");
-    expect(collapsed).not.toContain("permissions.go");
-
-    // Expanded (via expandWorkGroups): shows model badge, background badge, prompt button, and child trace steps.
-    const held = new Map<string, string>();
-    vi.stubGlobal("window", {
-      localStorage: { getItem: (k: string) => held.get(k) ?? null, setItem: (k: string, v: string) => void held.set(k, v), removeItem: () => {} },
-    });
-    setSetting("expandWorkGroups", true);
-    const expanded = render(SessionState.RUNNING, items);
-    expect(expanded).toContain("claude-haiku-4-5");
-    expect(expanded).toContain("后台运行");
-    expect(expanded).toContain("查看任务指令");
-    expect(expanded).toContain("permissions.go");
-    expect(expanded).toContain("思考中…");
-    resetSettings();
-    vi.unstubAllGlobals();
+    const html = render(SessionState.RUNNING, items);
+    expect(html).toContain("Explore");
+    expect(html).toContain("排查权限审批流");
+    expect(html).toContain("正在规划下一步");
+    expect(html).not.toContain("permissions.go");
   });
 
   describe("WatchTurnRow NEEDS_INPUT and STALLED live state", () => {
@@ -533,7 +515,7 @@ describe("Timeline", () => {
     expect(html).toContain("group-hover/timeline-row:disabled:opacity-40");
   });
 
-  it("offers to stop a running subagent from its folded card", () => {
+  it("offers to stop a running subagent its driver can stop", () => {
     const sub = create(ItemSchema, {
       id: "sub-stop",
       turn: "t1",
@@ -553,6 +535,7 @@ describe("Timeline", () => {
               name: "sessions/s6/tasks/a1",
               state: TaskState.RUNNING,
               toolItem: "sub-stop",
+              stoppable: true,
               createTime: timestampFromMs(Date.UTC(2026, 10, 29, 8, 0, 1)),
             }),
           },
@@ -574,7 +557,6 @@ describe("Timeline", () => {
       />,
     );
     resetAppStore();
-    expect(html).toContain('aria-expanded="false"');
     expect(html).toContain("停止");
   });
 });

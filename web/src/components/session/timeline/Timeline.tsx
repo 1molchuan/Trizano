@@ -142,38 +142,14 @@ export function Timeline(props: {
 
   const scrollKey = `${nodeId}/${session.name}`;
 
-  // Track the turn that transitions from live -> finished while this session stays mounted
-  // so it remains unfolded until the user switches sessions or starts the next turn.
-  let lastTurn: string | undefined;
-  let lastTurnHasEnd = false;
-  for (let i = (items?.length ?? 0) - 1; i >= 0; i--) {
-    const it = items![i]!;
-    if (it.parentToolId || (!it.turn && it.body.case === "notice")) continue;
-    if (lastTurn === undefined) lastTurn = it.turn;
-    if (it.turn !== lastTurn) break;
-    if (it.body.case === "turnEnd") lastTurnHasEnd = true;
+  // A turn seen running here stays unfolded once it ends, until another turn starts or the view
+  // shows another conversation, so the reader's page does not collapse under them.
+  const lastTurn = items?.findLast((it) => !it.parentToolId && it.turn)?.turn;
+  const [seenLive, setSeenLive] = useState<{ key: string; turn: string }>();
+  if (session.state === SessionState.RUNNING && lastTurn && (seenLive?.key !== scrollKey || seenLive.turn !== lastTurn)) {
+    setSeenLive({ key: scrollKey, turn: lastTurn });
   }
-  const currentLiveTurn = session.state === SessionState.RUNNING && lastTurn && !lastTurnHasEnd ? lastTurn : undefined;
-  const [turnWatch, setTurnWatch] = useState<{ key: string; liveTurn?: string; unfoldedTurn?: string }>(() => ({
-    key: scrollKey,
-    liveTurn: currentLiveTurn,
-  }));
-  let nextTurnWatch = turnWatch;
-  if (turnWatch.key !== scrollKey) {
-    nextTurnWatch = { key: scrollKey, liveTurn: currentLiveTurn, unfoldedTurn: undefined };
-  } else if (currentLiveTurn !== undefined) {
-    if (turnWatch.liveTurn !== currentLiveTurn || (turnWatch.unfoldedTurn && turnWatch.unfoldedTurn !== currentLiveTurn)) {
-      nextTurnWatch = { key: scrollKey, liveTurn: currentLiveTurn, unfoldedTurn: undefined };
-    }
-  } else if (turnWatch.liveTurn !== undefined) {
-    nextTurnWatch = { key: scrollKey, liveTurn: undefined, unfoldedTurn: turnWatch.liveTurn };
-  } else if (turnWatch.unfoldedTurn !== undefined && lastTurn !== undefined && lastTurn !== turnWatch.unfoldedTurn) {
-    nextTurnWatch = { key: scrollKey, liveTurn: undefined, unfoldedTurn: undefined };
-  }
-  if (nextTurnWatch !== turnWatch) {
-    setTurnWatch(nextTurnWatch);
-  }
-  const keepUnfoldedTurn = nextTurnWatch.unfoldedTurn;
+  const keepUnfoldedTurn = seenLive?.key === scrollKey && seenLive.turn === lastTurn ? lastTurn : undefined;
 
   const { childrenByParent, tasksByToolItem } = useMemo(() => {
     const byParent = new Map<string, Item[]>();
@@ -655,11 +631,7 @@ function RowView({
     case "subagent":
       return (
         row.item.body.case === "tool" && (
-          <SubagentCard
-            item={row.item}
-            call={row.item.body.value}
-            forceOpen={forceOpenItemId !== undefined && rowContainsItem(row, forceOpenItemId, ctx.childrenByParent)}
-          />
+<SubagentCard item={row.item} call={row.item.body.value} />
         )
       );
     case "work":

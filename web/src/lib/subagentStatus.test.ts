@@ -23,7 +23,7 @@ describe("subagentStatusLine", () => {
         },
       },
     });
-    expect(subagentStatusLine("running", [thinking, shell], false, "")).toMatch(/List workspace root entries|ls -la/);
+    expect(subagentStatusLine("running", [thinking, shell], false, "")).toBe("正在运行 List workspace root entries");
     expect(subagentStatusLine("stopped", [shell], false, "")).toBe("已停止");
 
     const u1 = create(ItemSchema, { id: "u1", body: { case: "user", value: { text: "t1" } } });
