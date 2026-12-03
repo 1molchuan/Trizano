@@ -32,6 +32,8 @@ const (
 	reqSay
 	reqAsk
 	reqAskUser
+	reqLink
+	reqMark
 )
 
 type seeKind int
@@ -52,11 +54,24 @@ type askRequest struct {
 	perParticipant map[string][]string
 	outputs        []OutputSpec
 	parallel       bool
+	group          string
 }
 
 type askUserRequest struct {
 	question string
 	options  []string
+}
+
+type linkRequest struct {
+	fromEntryID string
+	toEntryID   string
+	label       string
+	kind        string
+}
+
+type markRequest struct {
+	entryID string
+	state   string
 }
 
 type scriptStateSnap struct {
@@ -99,6 +114,8 @@ type scriptReq struct {
 	text    string
 	ask     askRequest
 	askUser askUserRequest
+	link    linkRequest
+	mark    markRequest
 	reply   chan scriptResp
 }
 
@@ -217,8 +234,8 @@ func (r *roomVal) Hash() (uint32, error) { return 0, errors.New("unhashable type
 func (r *roomVal) AttrNames() []string {
 	return []string{
 		"ask", "ask_user", "budget", "by_role", "chair",
-		"cost", "elapsed", "entries", "participants", "rounds",
-		"say", "stage", "steers", "topic",
+		"cost", "elapsed", "entries", "link", "mark",
+		"participants", "rounds", "say", "stage", "steers", "topic",
 	}
 }
 
@@ -254,6 +271,10 @@ func (r *roomVal) Attr(name string) (starlark.Value, error) {
 		return starlark.NewBuiltin("room.say", r.builtinSay), nil
 	case "stage":
 		return starlark.NewBuiltin("room.stage", r.builtinStage), nil
+	case "link":
+		return starlark.NewBuiltin("room.link", r.builtinLink), nil
+	case "mark":
+		return starlark.NewBuiltin("room.mark", r.builtinMark), nil
 	}
 
 	st, err := r.readState()
@@ -328,6 +349,69 @@ func (r *roomVal) builtinSay(_ *starlark.Thread, _ *starlark.Builtin, args starl
 	return starlark.None, err
 }
 
+func (r *roomVal) builtinLink(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var aVal, bVal starlark.Value
+	var label string
+	kind := "link"
+	if err := starlark.UnpackArgs("room.link", args, kwargs,
+		"a", &aVal,
+		"b", &bVal,
+		"label?", &label,
+		"kind?", &kind,
+	); err != nil {
+		return nil, err
+	}
+	a, ok := aVal.(*entryVal)
+	if !ok {
+		return nil, fmt.Errorf("room.link: a must be Entry, got %s", aVal.Type())
+	}
+	b, ok := bVal.(*entryVal)
+	if !ok {
+		return nil, fmt.Errorf("room.link: b must be Entry, got %s", bVal.Type())
+	}
+	if kind == "" {
+		kind = "link"
+	}
+	if kind != "link" && kind != "advance" {
+		return nil, fmt.Errorf("room.link: invalid kind %q (expected \"link\" or \"advance\")", kind)
+	}
+	_, err := r.send(scriptReq{
+		kind: reqLink,
+		link: linkRequest{
+			fromEntryID: a.e.id,
+			toEntryID:   b.e.id,
+			label:       label,
+			kind:        kind,
+		},
+	})
+	return starlark.None, err
+}
+
+func (r *roomVal) builtinMark(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var entryArg starlark.Value
+	var state string
+	if err := starlark.UnpackArgs("room.mark", args, kwargs,
+		"entry", &entryArg,
+		"state", &state,
+	); err != nil {
+		return nil, err
+	}
+	ev, ok := entryArg.(*entryVal)
+	if !ok {
+		return nil, fmt.Errorf("room.mark: entry must be Entry, got %s", entryArg.Type())
+	}
+	switch state {
+	case "winner", "eliminated", "highlight":
+	default:
+		return nil, fmt.Errorf("room.mark: invalid state %q (expected \"winner\", \"eliminated\", or \"highlight\")", state)
+	}
+	_, err := r.send(scriptReq{
+		kind: reqMark,
+		mark: markRequest{entryID: ev.e.id, state: state},
+	})
+	return starlark.None, err
+}
+
 func (r *roomVal) builtinAskUser(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	var question string
 	var optsVal starlark.Value = starlark.None
@@ -370,12 +454,14 @@ func (r *roomVal) builtinAsk(th *starlark.Thread, _ *starlark.Builtin, args star
 	var seeVal starlark.Value = starlark.String("new")
 	var outputsVal starlark.Value = starlark.None
 	parallel := true
+	var group string
 	if err := starlark.UnpackArgs("room.ask", args, kwargs,
 		"who", &whoVal,
 		"prompt", &prompt,
 		"see?", &seeVal,
 		"outputs?", &outputsVal,
 		"parallel?", &parallel,
+		"group?", &group,
 	); err != nil {
 		return nil, err
 	}
@@ -398,6 +484,7 @@ func (r *roomVal) builtinAsk(th *starlark.Thread, _ *starlark.Builtin, args star
 		prompt:     prompt,
 		outputs:    outputs,
 		parallel:   parallel,
+		group:      strings.TrimSpace(group),
 	}
 	for i, sp := range speakers {
 		req.speakerIDs[i] = sp.p.Id

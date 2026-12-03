@@ -66,6 +66,7 @@ type DryRunResult struct {
 	ChairID      string
 	Budget       *nodev1.DiscussionBudget
 	Steps        []DryRunStep
+	TreeASCII    string
 	EndReason    string
 	Err          error
 }
@@ -133,6 +134,10 @@ func (r *DryRunResult) Format() string {
 	if r.Err != nil {
 		fmt.Fprintf(&b, "%s\n", r.Err.Error())
 	}
+	if r.TreeASCII != "" {
+		b.WriteString("\n讨论树：\n")
+		b.WriteString(r.TreeASCII)
+	}
 	return b.String()
 }
 
@@ -159,6 +164,7 @@ func DryRun(mode *nodev1.DiscussionMode, opts DryRunOptions) (*DryRunResult, err
 		seenQueues = make(map[string][][]string)
 		stopReason string
 		runErr     error
+		finalTree  *runTree
 	)
 
 	conn, err := NewConn(Options{
@@ -173,10 +179,11 @@ func DryRun(mode *nodev1.DiscussionMode, opts DryRunOptions) (*DryRunResult, err
 			traceMu.Unlock()
 			backend.setPendingOutputs(dt.participantID, dt.outputs)
 		},
-		onFinish: func(reason string, ferr error) {
+		onFinish: func(reason string, ferr error, tree *runTree) {
 			traceMu.Lock()
 			stopReason = reason
 			runErr = ferr
+			finalTree = tree
 			traceMu.Unlock()
 		},
 	})
@@ -263,6 +270,7 @@ func DryRun(mode *nodev1.DiscussionMode, opts DryRunOptions) (*DryRunResult, err
 			traceMu.Lock()
 			reason := stopReason
 			ferr := runErr
+			tree := finalTree
 			traceMu.Unlock()
 			if ferr == nil {
 				ferr = e.Err
@@ -271,6 +279,10 @@ func DryRun(mode *nodev1.DiscussionMode, opts DryRunOptions) (*DryRunResult, err
 				reason = "错误"
 			} else if reason == "" {
 				reason = "正常结束"
+			}
+			var treeASCII string
+			if tree != nil {
+				treeASCII = renderASCIITree(tree)
 			}
 			return &DryRunResult{
 				ModeID:       mode.Id,
@@ -284,6 +296,7 @@ func DryRun(mode *nodev1.DiscussionMode, opts DryRunOptions) (*DryRunResult, err
 					MaxCostUsd:     cfg.MaxCostUsd,
 				},
 				Steps:     steps,
+				TreeASCII: treeASCII,
 				EndReason: reason,
 				Err:       ferr,
 			}, nil

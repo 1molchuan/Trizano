@@ -92,7 +92,7 @@ type Options struct {
 	SynthesisGrace  time.Duration
 
 	onDispatch func(dispatchTrace)
-	onFinish   func(stopReason string, err error)
+	onFinish   func(stopReason string, err error, tree *runTree)
 }
 
 type transcriptRecord struct {
@@ -126,16 +126,18 @@ type userAnswerEvent struct {
 }
 
 type activeSpeaker struct {
-	participant *nodev1.DiscussionParticipant
-	armedTurn   int64
-	watchID     string
-	startedAt   time.Time
-	baseInput   int64
-	baseOutput  int64
-	baseCacheR  int64
-	baseCacheW  int64
-	baseCost    float64
-	state       string
+	participant              *nodev1.DiscussionParticipant
+	armedTurn                int64
+	watchID                  string
+	startedAt                time.Time
+	baseInput                int64
+	baseOutput               int64
+	baseCacheR               int64
+	baseCacheW               int64
+	baseCost                 float64
+	state                    string
+	graphNodeID              string
+	lastVisibleByParticipant map[string]string
 }
 
 type connCmdKind int
@@ -168,8 +170,9 @@ type activeRun struct {
 	attachments        []driver.Attachment
 	startedAt          time.Time
 	pausedWall         time.Duration
-	waitUserItemID     string
-	waitUserStarted    time.Time
+	waitUserItemID      string
+	waitUserGraphNodeID string
+	waitUserStarted     time.Time
 	synthStartedAt     time.Time
 	targetedIDs        map[string]bool
 	singleDirect       bool
@@ -184,6 +187,8 @@ type activeRun struct {
 	stopReason         string
 	progressItemID     string
 	progress           *nodev1.DiscussionProgress
+	tree               *runTree
+	currentGroup       *treeGroup
 	currentAsk         askRequest
 	pendingSpeakers    []*nodev1.DiscussionParticipant
 	active             map[string]*activeSpeaker // keyed by child session name
@@ -218,7 +223,7 @@ type Conn struct {
 	clock          func() time.Time
 	synthGrace     time.Duration
 	onDispatch     func(dispatchTrace)
-	onFinish       func(stopReason string, err error)
+	onFinish       func(stopReason string, err error, tree *runTree)
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -667,6 +672,8 @@ func (c *Conn) startRun(in driver.Input) {
 			c.finishRun(errors.New("主席参与者初始化失败"))
 			return
 		}
+		run.tree = newRunTree(run.id, "立即总结")
+		c.emitGraph()
 		c.startScriptPhase(phaseFinale)
 		return
 	}
@@ -699,6 +706,8 @@ func (c *Conn) startRun(in driver.Input) {
 		c.finishRun(errors.New("所有参与者子会话均初始化失败"))
 		return
 	}
+	run.tree = newRunTree(run.id, run.userText)
+	c.emitGraph()
 	c.startScriptPhase(phaseRun)
 }
 
@@ -763,10 +772,22 @@ func (c *Conn) handleScriptReq(req scriptReq) {
 
 	case reqStage:
 		run.stageName = req.text
+		run.tree.enterStage(req.text)
+		c.emitGraph()
 		req.reply <- scriptResp{}
 
 	case reqSay:
 		c.emitNotice(nodev1.NoticeLevel_NOTICE_LEVEL_INFO, req.text)
+		req.reply <- scriptResp{}
+
+	case reqLink:
+		run.tree.addCrossEdge(req.link.fromEntryID, req.link.toEntryID, req.link.label, req.link.kind)
+		c.emitGraph()
+		req.reply <- scriptResp{}
+
+	case reqMark:
+		run.tree.markEntry(req.mark.entryID, req.mark.state)
+		c.emitGraph()
 		req.reply <- scriptResp{}
 
 	case reqAsk:
@@ -1005,6 +1026,9 @@ func (c *Conn) dispatchAsk(req askRequest) {
 	}
 	run.progress = prog
 	c.emitProgress()
+	if run.tree != nil {
+		run.currentGroup = run.tree.openGroup(cmp.Or(run.stageName, c.mode.Title), req.group)
+	}
 
 	c.dispatchSpeakerBatch(req, batch)
 }
@@ -1025,9 +1049,14 @@ func (c *Conn) dispatchSpeakerBatch(req askRequest, batch []*nodev1.DiscussionPa
 
 	for _, p := range batch {
 		c.setProgressState(p.Id, "running")
+		roleSpec, _ := ModeRole(c.mode, p.Role)
+		roleLabel := cmp.Or(roleSpec.GetLabel(), p.Role)
 		base, uerr := c.backend.ReadUsage(c.ctx, p.NodeId, p.Session)
 		if uerr != nil {
 			c.setProgressState(p.Id, "failed")
+			if run.tree != nil {
+				run.tree.addEntry(run.currentGroup, p, roleLabel, "failed")
+			}
 			c.emitNotice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, fmt.Sprintf("读取 %s 用量基线失败：%v", p.Name, uerr))
 			continue
 		}
@@ -1048,6 +1077,9 @@ func (c *Conn) dispatchSpeakerBatch(req askRequest, batch []*nodev1.DiscussionPa
 		turnSeq, err := c.backend.Send(c.ctx, p.NodeId, p.Session, prompt, sendAttachments)
 		if err != nil {
 			c.setProgressState(p.Id, "failed")
+			if run.tree != nil {
+				run.tree.addEntry(run.currentGroup, p, roleLabel, "failed")
+			}
 			c.emitNotice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, fmt.Sprintf("向 %s 派发失败：%v", p.Name, err))
 			continue
 		}
@@ -1057,6 +1089,9 @@ func (c *Conn) dispatchSpeakerBatch(req askRequest, batch []*nodev1.DiscussionPa
 				slog.Warn("interrupt after watch failure", "session", p.Session, "err", ierr)
 			}
 			c.setProgressState(p.Id, "failed")
+			if run.tree != nil {
+				run.tree.addEntry(run.currentGroup, p, roleLabel, "failed")
+			}
 			c.emitNotice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, fmt.Sprintf("订阅 %s 失败：%v", p.Name, werr))
 			continue
 		}
@@ -1068,12 +1103,26 @@ func (c *Conn) dispatchSpeakerBatch(req askRequest, batch []*nodev1.DiscussionPa
 			}
 		}
 
+		var graphNodeID string
+		var lastVisible map[string]string
+		if run.tree != nil {
+			graphNodeID = run.tree.addEntry(run.currentGroup, p, roleLabel, "active").id
+			if len(visible) > 0 {
+				lastVisible = make(map[string]string, len(visible))
+				for _, rec := range visible {
+					lastVisible[rec.entry.ParticipantId] = rec.entry.EntryId
+				}
+			}
+		}
+
 		sp := &activeSpeaker{
-			participant: p,
-			armedTurn:   turnSeq,
-			watchID:     watchID,
-			startedAt:   c.clock(),
-			state:       "running",
+			participant:              p,
+			armedTurn:                turnSeq,
+			watchID:                  watchID,
+			startedAt:                c.clock(),
+			state:                    "running",
+			graphNodeID:              graphNodeID,
+			lastVisibleByParticipant: lastVisible,
 		}
 		if base != nil {
 			sp.baseInput = base.TotalInputTokens
@@ -1089,6 +1138,7 @@ func (c *Conn) dispatchSpeakerBatch(req askRequest, batch []*nodev1.DiscussionPa
 		c.emit(driver.DiscussionConfigUpdate{Config: proto.Clone(c.cfg).(*nodev1.DiscussionConfig)})
 	}
 	c.emitProgress()
+	c.emitGraph()
 
 	if len(run.active) == 0 {
 		c.advanceAfterBatch()
@@ -1268,9 +1318,11 @@ func (c *Conn) dispatchAskUser(req askUserRequest) {
 	c.proxyMu.Unlock()
 
 	run.waitUserItemID = itemID
+	run.waitUserGraphNodeID = run.tree.addAskUser(cmp.Or(run.stageName, c.mode.Title), req.question, itemID).id
 	run.waitUserStarted = c.clock()
 	c.state = stateWaitingUser
 	c.emit(driver.Upsert{Item: it})
+	c.emitGraph()
 }
 
 func (c *Conn) handleUserAnswer(ev userAnswerEvent) {
@@ -1282,6 +1334,9 @@ func (c *Conn) handleUserAnswer(ev userAnswerEvent) {
 	if c.run.inFinale {
 		c.run.synthStartedAt = c.run.synthStartedAt.Add(d)
 	}
+	c.run.tree.settleAskUser(c.run.waitUserGraphNodeID, cmp.Or(ev.answer.choice, ev.answer.text))
+	c.run.waitUserGraphNodeID = ""
+	c.emitGraph()
 	reply := c.run.pendingReply
 	c.run.pendingReply = nil
 	c.state = stateScript
@@ -1295,6 +1350,11 @@ func (c *Conn) cancelUserPrompt() {
 	c.proxyMu.Unlock()
 	if up == nil {
 		return
+	}
+	if c.run != nil && c.run.tree != nil && c.run.waitUserGraphNodeID != "" {
+		c.run.tree.failNode(c.run.waitUserGraphNodeID)
+		c.run.waitUserGraphNodeID = ""
+		c.emitGraph()
 	}
 	cp := proto.Clone(up.item).(*nodev1.Item)
 	cp.GetPrompt().State = nodev1.PromptState_PROMPT_STATE_CANCELED
@@ -1355,11 +1415,14 @@ func (c *Conn) handleWatchCallback(cb *nodev1.WatchCallback) {
 
 		durMs := max(0, c.clock().Sub(sp.startedAt).Milliseconds())
 		if cb.Outcome == nodev1.WatchOutcome_WATCH_OUTCOME_COMPLETED && err == nil && strings.TrimSpace(res.Text) != "" {
-			snap := c.recordEntry(p, res.Text, durMs)
+			snap := c.recordEntry(sp, res.Text, durMs)
 			c.setProgressState(p.Id, "done")
 			c.run.roundEntries = append(c.run.roundEntries, snap)
 		} else {
 			c.setProgressState(p.Id, "failed")
+			if c.run.tree != nil {
+				c.run.tree.failNode(sp.graphNodeID)
+			}
 			reason := cb.Outcome.String()
 			if err != nil {
 				reason = err.Error()
@@ -1371,6 +1434,7 @@ func (c *Conn) handleWatchCallback(cb *nodev1.WatchCallback) {
 			c.emitNotice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, fmt.Sprintf("参与者 %s 本轮未完成（%s）", p.Name, reason))
 		}
 		c.emitProgress()
+		c.emitGraph()
 
 		if len(c.run.active) == 0 {
 			c.advanceAfterBatch()
@@ -1378,7 +1442,8 @@ func (c *Conn) handleWatchCallback(cb *nodev1.WatchCallback) {
 	}
 }
 
-func (c *Conn) recordEntry(p *nodev1.DiscussionParticipant, rawText string, durMs int64) entrySnap {
+func (c *Conn) recordEntry(sp *activeSpeaker, rawText string, durMs int64) entrySnap {
+	p := sp.participant
 	run := c.run
 	var kind nodev1.DiscussionEntryKind
 	var roundNum int32
@@ -1438,6 +1503,19 @@ func (c *Conn) recordEntry(p *nodev1.DiscussionParticipant, rawText string, durM
 	c.transcript = append(c.transcript, rec)
 
 	itemID := fmt.Sprintf("dentry-%s-%d-%s", run.id, c.entrySeq, p.Id)
+	if run.tree != nil {
+		roleSpec, _ := ModeRole(c.mode, p.Role)
+		roleLabel := cmp.Or(roleSpec.GetLabel(), p.Role)
+		run.tree.settleEntry(sp.graphNodeID, entryID, itemID, formatEntryGraphSubtitle(roleLabel, entry))
+		for _, targetID := range ParseMentions(entry.Text, c.cfg.Participants) {
+			if targetID == p.Id {
+				continue
+			}
+			if targetEntryID, ok := sp.lastVisibleByParticipant[targetID]; ok {
+				run.tree.addCrossEdge(entryID, targetEntryID, "", "reply")
+			}
+		}
+	}
 	c.emit(driver.Upsert{Item: &nodev1.Item{
 		Id:   itemID,
 		Body: &nodev1.Item_Discussion{Discussion: entry},
@@ -1540,11 +1618,17 @@ func (c *Conn) cancelActiveSpeakers(markProgress bool, waitIdle bool) error {
 		if markProgress {
 			c.setProgressState(sp.participant.Id, "skipped")
 		}
+		if c.run.tree != nil {
+			c.run.tree.failNode(sp.graphNodeID)
+		}
 		canceled = append(canceled, sp)
 		delete(c.run.active, sessName)
 	}
 	if markProgress {
 		c.emitProgress()
+	}
+	if len(canceled) > 0 {
+		c.emitGraph()
 	}
 	if waitIdle {
 		for _, sp := range canceled {
@@ -1564,18 +1648,24 @@ func (c *Conn) finishRun(err error) {
 	var usage driver.Usage
 	var unconsumed []string
 	var stopReason string
+	var tree *runTree
 	if c.run != nil {
 		usage = c.run.usage
 		stopReason = c.run.stopReason
 		if !c.run.interrupted && len(c.run.pendingSteers) > 0 {
 			unconsumed = c.run.pendingSteers
 		}
-	}
-	if c.onFinish != nil {
-		c.onFinish(stopReason, err)
+		tree = c.run.tree
 	}
 	c.cancelAllProxies()
 	c.cancelUserPrompt()
+	if tree != nil {
+		tree.finish()
+		c.emitGraph()
+	}
+	if c.onFinish != nil {
+		c.onFinish(stopReason, err, tree)
+	}
 	c.run = nil
 	c.state = stateIdle
 	c.emit(driver.TurnEnded{Err: err, Usage: usage, UnconsumedSteers: unconsumed})
@@ -1706,8 +1796,12 @@ func (c *Conn) failActiveSpeaker(sp *activeSpeaker, reason string) {
 	c.cancelProxiesForSession(p.Session)
 	delete(c.run.active, p.Session)
 	c.setProgressState(p.Id, "failed")
+	if c.run.tree != nil {
+		c.run.tree.failNode(sp.graphNodeID)
+	}
 	c.emitNotice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, fmt.Sprintf("参与者 %s 本轮未完成（%s）", p.Name, reason))
 	c.emitProgress()
+	c.emitGraph()
 	if len(c.run.active) == 0 {
 		c.advanceAfterBatch()
 	}
@@ -1815,6 +1909,16 @@ func (c *Conn) emitProgress() {
 	c.emit(driver.Upsert{Item: &nodev1.Item{
 		Id:   c.run.progressItemID,
 		Body: &nodev1.Item_DiscussionProgress{DiscussionProgress: proto.Clone(c.run.progress).(*nodev1.DiscussionProgress)},
+	}})
+}
+
+func (c *Conn) emitGraph() {
+	if c.run == nil || c.run.tree == nil {
+		return
+	}
+	c.emit(driver.Upsert{Item: &nodev1.Item{
+		Id:   "dgraph-" + c.run.id,
+		Body: &nodev1.Item_DiscussionGraph{DiscussionGraph: layoutTree(c.run.tree)},
 	}})
 }
 

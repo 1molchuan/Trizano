@@ -565,3 +565,181 @@ def run(room):
 		t.Fatalf("UnconsumedSteers = %v, want [MY-STEER]", end.UnconsumedSteers)
 	}
 }
+
+// Q1 engine test 1: committee discussion graph node kinds/counts and no active nodes at end.
+func TestGraphCommitteeNodesAndNoActiveAtEnd(t *testing.T) {
+	mode, ok := BuiltinMode("committee")
+	if !ok {
+		t.Fatal("builtin committee mode missing")
+	}
+	fb := newFakeBackend()
+	fb.onSend = func(p *fakeParticipant, text string, _ int64) {
+		switch {
+		case strings.Contains(text, `phase="独立盲答"`):
+			fb.complete(p, "独立方案\n<!-- discussion-meta -->\nSTANCE: 方案A\nCONFIDENCE: high\nSTATUS: CONTINUE", 10, 0.01)
+		case strings.Contains(text, `phase="交叉质询"`):
+			fb.complete(p, "无异议\n<!-- discussion-meta -->\nSTANCE: 方案A\nCONFIDENCE: high\nSTATUS: PASS", 10, 0.01)
+		default:
+			fb.complete(p, "主席最终定稿", 10, 0.01)
+		}
+	}
+	cfg := &nodev1.DiscussionConfig{
+		Preset: "committee",
+		Participants: []*nodev1.DiscussionParticipant{
+			{Id: "p1", Name: "Alice", Agent: "claude", Role: "member"},
+			{Id: "p2", Name: "Bob", Agent: "codex", Role: "member"},
+		},
+		ChairParticipantId: "p1",
+		MaxRounds:          3,
+		ModeSnapshot:       mode,
+	}
+	conn, err := NewConn(Options{RoomSession: "sessions/graph-comm", Workspace: "w", Config: cfg, Backend: fb})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	fb.conn = conn
+
+	_ = conn.Send(driver.Input{Text: "评审缓存架构"})
+	evs, end := collectUntilTurnEnd(t, conn)
+	if end.Err != nil {
+		t.Fatalf("unexpected error: %v", end.Err)
+	}
+
+	var lastGraph *nodev1.DiscussionGraph
+	var graphID string
+	for _, ev := range evs {
+		if u, ok := ev.(driver.Upsert); ok && u.Item.GetDiscussionGraph() != nil {
+			if graphID == "" {
+				graphID = u.Item.Id
+			} else if graphID != u.Item.Id {
+				t.Fatalf("graph item id changed from %q to %q", graphID, u.Item.Id)
+			}
+			lastGraph = u.Item.GetDiscussionGraph()
+		}
+	}
+	if lastGraph == nil {
+		t.Fatal("expected DiscussionGraph upsert")
+	}
+	if lastGraph.ActiveStage != -1 {
+		t.Fatalf("ActiveStage = %d, want -1", lastGraph.ActiveStage)
+	}
+	if wantStages := []string{"独立盲答", "交叉质询", "主席总结"}; !slices.Equal(lastGraph.Stages, wantStages) {
+		t.Fatalf("Stages = %v, want %v", lastGraph.Stages, wantStages)
+	}
+	if lastGraph.EntryCount != 5 {
+		t.Fatalf("EntryCount = %d, want 5", lastGraph.EntryCount)
+	}
+
+	counts := make(map[string]int)
+	for _, n := range lastGraph.Nodes {
+		counts[n.Kind]++
+		if n.State == "active" {
+			t.Fatalf("unexpected active node in final graph: %+v", n)
+		}
+		if n.Kind == "entry" && (n.ItemId == "" || n.Session == "") {
+			t.Fatalf("entry node missing item_id or session: %+v", n)
+		}
+	}
+	if counts["topic"] != 1 || counts["stage"] != 3 || counts["group"] != 0 || counts["entry"] != 5 {
+		t.Fatalf("unexpected node counts: %v", counts)
+	}
+}
+
+// Q1 engine test 2: link, mark, and @-inferred reply edges (skipping self-mention).
+func TestGraphLinkMarkAndReplyEdges(t *testing.T) {
+	mode := customScriptMode("graph-prims", `
+def run(room):
+    room.stage("首轮")
+    r1 = room.ask(room.participants, "陈述", see = "none", group = "Alice vs Bob")
+    room.stage("互评")
+    r2 = room.ask(room.participants, "点评", see = "new")
+    room.link(r1[0], r2[0], label = "晋级", kind = "advance")
+    room.mark(r1[0], "winner")
+    room.mark(r1[1], "eliminated")
+`, []*nodev1.DiscussionRole{{Id: "member", Label: "成员", MinCount: 2}}, 4)
+
+	fb := newFakeBackend()
+	fb.onSend = func(p *fakeParticipant, text string, _ int64) {
+		if strings.Contains(text, `phase="首轮"`) {
+			fb.complete(p, "初轮观点-"+p.spec.ParticipantID, 10, 0.01)
+			return
+		}
+		if p.spec.ParticipantID == "p1" {
+			// Self-mention must NOT create a reply edge.
+			fb.complete(p, "@Alice 我维持原观点", 10, 0.01)
+			return
+		}
+		fb.complete(p, "@Alice 同意你的核心依据", 10, 0.01)
+	}
+	cfg := &nodev1.DiscussionConfig{
+		Preset: "graph-prims",
+		Participants: []*nodev1.DiscussionParticipant{
+			{Id: "p1", Name: "Alice", Agent: "claude", Role: "member"},
+			{Id: "p2", Name: "Bob", Agent: "codex", Role: "member"},
+		},
+		ChairParticipantId: "p1",
+		MaxRounds:          4,
+		ModeSnapshot:       mode,
+	}
+	conn, err := NewConn(Options{RoomSession: "sessions/graph-prims", Workspace: "w", Config: cfg, Backend: fb})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	fb.conn = conn
+
+	_ = conn.Send(driver.Input{Text: "图原语测试"})
+	evs, end := collectUntilTurnEnd(t, conn)
+	if end.Err != nil {
+		t.Fatalf("unexpected error: %v", end.Err)
+	}
+
+	var graph *nodev1.DiscussionGraph
+	for _, ev := range evs {
+		if u, ok := ev.(driver.Upsert); ok && u.Item.GetDiscussionGraph() != nil {
+			graph = u.Item.GetDiscussionGraph()
+		}
+	}
+	if graph == nil {
+		t.Fatal("expected DiscussionGraph upsert")
+	}
+
+	var hasGroup, hasWinner, hasEliminated bool
+	byID := make(map[string]*nodev1.GraphNode, len(graph.Nodes))
+	for _, n := range graph.Nodes {
+		byID[n.Id] = n
+		if n.Kind == "group" && n.Title == "Alice vs Bob" {
+			hasGroup = true
+		}
+		if n.Kind == "entry" && n.Title == "Alice" && n.State == "winner" {
+			hasWinner = true
+		}
+		if n.Kind == "entry" && n.Title == "Bob" && n.State == "eliminated" {
+			hasEliminated = true
+		}
+	}
+	if !hasGroup || !hasWinner || !hasEliminated {
+		t.Fatalf("hasGroup=%v hasWinner=%v hasEliminated=%v, nodes=%+v", hasGroup, hasWinner, hasEliminated, graph.Nodes)
+	}
+
+	var hasAdvance, hasReply bool
+	for _, e := range graph.Edges {
+		switch e.Kind {
+		case "advance":
+			if e.Label == "晋级" && byID[e.From].Title == "Alice" && byID[e.To].Title == "Alice" {
+				hasAdvance = true
+			}
+		case "reply":
+			if byID[e.From].Title == byID[e.To].Title {
+				t.Fatalf("unexpected self-reply edge: %+v", e)
+			}
+			if byID[e.From].Title == "Bob" && byID[e.To].Title == "Alice" {
+				hasReply = true
+			}
+		}
+	}
+	if !hasAdvance || !hasReply {
+		t.Fatalf("hasAdvance=%v hasReply=%v, edges=%+v", hasAdvance, hasReply, graph.Edges)
+	}
+}

@@ -84,7 +84,7 @@
     - `fn(participant) -> list[Entry]`：按参与者动态筛选（适合暗信息玩法）
   - `outputs`：声明末尾 `<!-- discussion-meta -->` 结构化字段，例如 `{"SCORE": "number", "VOTE": ["A", "B"], "STANCE": "text", "OK": "bool"}`。
   - `parallel=False`：按顺序逐个发言，后一位可见前一位（受 `see` 约束）。
-  - `group`：讨论树分组名（如一场对决）；不填则每次 `ask` 自成一组。
+  - `group`：讨论树分组名（如一场对决）；同一次阶段访问内同名的分组会自动合并到一个分组节点下；不填且该阶段只有一次 `ask` 时直接挂在阶段下。
   - 返回本批成功发言的 `Entry` 列表；整批全部失败时中止本次 run。
 - **`room.ask_user(question, options=[]) -> struct(choice, text)`**：在时间线发提问卡片等待用户回答（支持点选或自由输入），等待期间暂停墙钟预算。
 - **`room.say(text)`**：主持人在时间线发一条提示消息。
@@ -92,7 +92,7 @@
 ### 3.3 显示原语
 
 - `room.stage(name)`：设置当前阶段名，进度卡、发言标签与讨论树按它分组。
-- `room.link(a, b, label="", kind="")`：在讨论树上连接两条发言。
+- `room.link(a, b, label="", kind="link")`：在讨论树上连接两条发言；`kind` 可取 `"link"`（默认）或 `"advance"`（锦标赛晋级实线高亮）。
 - `room.mark(entry, state)`：标记节点状态，取 `"winner"`、`"eliminated"` 或 `"highlight"`。
 - 发言中 `@参与者` 会自动推断 `reply` 边。
 
