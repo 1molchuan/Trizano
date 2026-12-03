@@ -134,6 +134,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { id: "editor", title: "首选编辑器", section: "editor", keywords: ["编辑器", "VS Code", "Cursor", "Windsurf", "Zed", "打开"] },
   { id: "editor-hosts", title: "SSH 主机", section: "editor", keywords: ["编辑器", "ssh", "主机", "Remote-SSH"] },
   { id: "machines", title: "机器", section: "machines", keywords: ["机器", "节点", "添加机器", "移除", "ssh"] },
+  { id: "entries", title: "入口", section: "devices", keywords: ["入口", "多入口", "容灾", "备用", "entry"] },
   { id: "devices", title: "设备与登录", section: "devices", keywords: ["设备", "登录", "passkey", "配对", "退出登录"] },
   { id: "archived", title: "归档的会话", section: "archived", keywords: ["归档", "取回"] },
   { id: "about", title: "关于", section: "about", keywords: ["版本", "构建", "关于", "t3code"] },
