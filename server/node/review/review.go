@@ -457,7 +457,7 @@ func (a *dirActor) putOverrides(ovs ...store.ReviewOverride) error {
 	for _, o := range ovs {
 		a.overrides[o.Path] = o
 	}
-	return a.mgr.store.UpdateReviewOverrides(a.key, ovs, nil)
+	return a.mgr.store.UpdateReviewOverrides(a.key, ovs)
 }
 
 func fingerprint(avail nodev1.ReviewAvailability, drifted bool, files string) string {
