@@ -25,6 +25,7 @@ export const useToastStore = create<ToastState>(() => ({ toasts: [] }));
 const TOAST_MS = 6_000;
 let nextId = 1;
 
+/** A duration of 0 keeps the toast until it is dismissed. */
 export function toast(
   title: string,
   description?: string,
@@ -33,7 +34,7 @@ export function toast(
   const id = nextId++;
   const { tone = "info", actions = [], duration = TOAST_MS } = opts;
   useToastStore.setState((s) => ({ toasts: [...s.toasts, { id, title, description, tone, actions }] }));
-  setTimeout(() => dismissToast(id), duration);
+  if (duration > 0) setTimeout(() => dismissToast(id), duration);
 }
 
 export function dismissToast(id: number) {

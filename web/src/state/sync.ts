@@ -7,6 +7,7 @@ import type { GetSessionViewResponse, Session } from "@molchuan/proto/node/v1/se
 
 import { getDesktopState, isDesktop } from "~/lib/desktop";
 import { moveLocalPrefs } from "~/lib/prefs";
+import { checkWebBuild } from "~/lib/webBuild";
 import { hub, nodeApi } from "~/rpc/client";
 
 import { splitSession } from "./split";
@@ -86,6 +87,8 @@ export async function runSync(signal: AbortSignal) {
 async function applyHubEvent(ev: HubEvent, cursors: Cursors, desktop: { lastOrigin?: string }) {
   switch (ev.kind.case) {
     case "hello": {
+      // A hub that restarted may have been upgraded under this page.
+      if (cursors.entry && cursors.entry.boot !== ev.kind.value.boot) void checkWebBuild();
       const tasks: Promise<unknown>[] = [refreshEntries()];
       if (!ev.kind.value.resumed) tasks.push(reloadEntry());
       if (isDesktop()) tasks.push(refreshDesktopState(desktop));
