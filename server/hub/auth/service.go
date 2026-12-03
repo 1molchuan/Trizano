@@ -27,7 +27,7 @@ func (s authService) Hello(ctx context.Context, req *hubv1.HelloRequest) (*hubv1
 }
 
 func (s authService) Me(ctx context.Context, _ *hubv1.MeRequest) (*hubv1.MeResponse, error) {
-	device, err := s.a.device(infoOf(ctx).token)
+	device, _, err := s.a.device(infoOf(ctx).token)
 	if err != nil {
 		return nil, err
 	}
@@ -71,10 +71,8 @@ func (s authService) FinishLogin(ctx context.Context, req *hubv1.FinishLoginRequ
 }
 
 func (s authService) Logout(ctx context.Context, _ *hubv1.LogoutRequest) (*hubv1.LogoutResponse, error) {
-	if token := infoOf(ctx).token; token != "" {
-		if err := s.a.store.DeleteToken(hashToken(token)); err != nil {
-			return nil, err
-		}
+	if err := s.a.logout(infoOf(ctx).token); err != nil {
+		return nil, err
 	}
 	setCookie(ctx, "")
 	return &hubv1.LogoutResponse{}, nil

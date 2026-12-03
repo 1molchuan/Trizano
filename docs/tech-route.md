@@ -157,10 +157,10 @@ Mac mini 上的 hub 仍由 launchd 托管，不依赖桌面端。细节见 §4.6
 | 模块 | 职责 |
 |---|---|
 | `hub`（`hub.go`） | 组装各服务；把 `/nodes/{node}/` 反向代理到节点；为每个客户端的 `Watch` 按节点转发各节点的事件流（`events.go`），回放缓冲用 `internal/eventlog`（字节数加时间窗上限：hub 只装入口自己的事件，4 MiB、1 小时；节点 16 MiB、1 小时）。入口或某个节点续不上时，对应的 `hello` 的 `resumed` 为 false，客户端只重拉那一部分（即下文的 resync）。`roster.go` 持有入口的名册：升级时从旧的 `devices`、`nodes` 表生成第 1 纪元，之后配对、节点注册和移除都签条写进名册，并经节点的 `SyncRoster` 双向补齐（[decentralization-spec.md](decentralization-spec.md) S8） |
-| `hub/auth` | 身份密钥，hello 签名，配对，passkey（`go-webauthn/webauthn`），设备密钥登录，token 签发与吊销 |
+| `hub/auth` | 身份密钥，hello 签名，配对，passkey（`go-webauthn/webauthn`），设备密钥登录，会话票据的签发、校验、续期与注销，吊销 |
 | `hub/nodes` | 节点注册表（来源是 `~/.ssh/config`、手动添加与节点主动注册）与连接监督；`Dialer`：`LocalDialer`（本机）、`RemoteDialer`（ssh、本机 WSL 分发、经 ssh 到 Windows 的 WSL 分发，§6）和 `ReverseDialer`（节点经 WebSocket 出站接入，§6.1）；安装与构建替换；终端 WebSocket 桥；控制桥（§5.5） |
 | `hub/sshx` | 用系统 OpenSSH 执行命令，ControlMaster 复用连接，ControlPath 放在 `<data>/ssh`。hub 在 Windows 上时不复用：Win32-OpenSSH 不支持 ControlMaster |
-| `hub/store` | SQLite `hub.db`（`modernc.org/sqlite`，无 CGO）：名册的条和根、设备在本入口的最近在线时间、节点的传输配置（kind、ssh 目标、WSL 分发、反向节点公钥与指纹、last_seen）、token 哈希、自定义模型价格。旧的 `devices` 表只在升级生成名册时读取。配对与节点注册请求只在内存里 |
+| `hub/store` | SQLite `hub.db`（`modernc.org/sqlite`，无 CGO）：名册的条和根、设备在本入口的最近在线时间、节点的传输配置（kind、ssh 目标、WSL 分发、反向节点公钥与指纹、last_seen）、旧 token 哈希、本入口注销的票据、自定义模型价格。旧的 `devices` 表只在升级生成名册时读取。配对与节点注册请求只在内存里 |
 | `hub/webui` | 用 `go:embed`（`-tags embedweb`）提供 Web 的构建产物，`/assets/*` 设 `private, immutable` |
 | `orch.go`、`usage.go` | 跨节点交接（`OrchestrationService`）和委派转发；汇总各节点的用量与费用（`UsageService`） |
 | 管理 socket | `<data>/admin.sock`，数据目录是 0700，所以只有 hub 所在的用户能连。挂载 `DeviceService` 与 `NodeService`，`molchuan pairings / approve / deny / devices / revoke` 走它，同时支持审批设备配对和节点注册，不需要另外的管理令牌 |
@@ -438,7 +438,7 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 - **传输与内层双向 TLS**：标准 WebSocket（`github.com/coder/websocket`），通过 `websocket.NetConn` 在 WebSocket 二进制帧内再跑一层**钉住公钥的双向 TLS 1.3**（ALPN `molchuan-node-h2`，两端均用各自的长期 P-256 身份密钥生成临时自签证书，并在 `VerifyPeerCertificate` 中对对端 SPKI DER 做常量时间比对），其上再承载既有 h2c 双向流，不引入 yamux。即使局域网使用 `--allow-insecure-http` 或外层 TLS 经反向代理/隧道终结，通道本身仍受端到端加密和双向身份绑定保护。两端均设置 `SetReadLimit(-1)`，且 `NetConn` 的 context 生命周期与连接绑定。保活由 hub 侧 `http2.Transport` 既有的 `ReadIdleTimeout`（10 秒）/ `PingTimeout`（5 秒）加上节点侧每 30 秒一次 `ws.Ping`（10 秒超时）共同保证，可穿透 Cloudflare 约 100 秒的空闲断开。
 - **身份隔离与代理剥离**：
   - 新增公开服务 `NodeEnrollmentService`（限制单次请求体 ≤ 8 KiB），节点永远拿不到 `store.Device` 的登录 token，也无法调用 `DeviceService`、`NodeService` 或其他 `/nodes/*` 路径；它只能凭自己的 P-256 节点密钥接成单个 `Node` 的后端。审批接口 `ListNodeEnrollments` / `DecideNodeEnrollment` 归属 `NodeService` 并同步挂到 `admin.sock`，因此 Web、安卓和 `molchuan approve <code>` 均可批准节点。
-  - hub 反向代理 `/nodes/<id>/*` 到任何节点（含本机、SSH、反向节点）前一律剥离 `Authorization` 与 `Cookie` 请求头，响应端一律移除 `Set-Cookie` 并强制设置 `X-Content-Type-Options: nosniff`、`Content-Security-Policy: sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'`、`Cross-Origin-Resource-Policy: same-origin`，防止被攻陷的节点窃取设备 token 或在 hub 同源下注入脚本。
+  - hub 反向代理 `/nodes/<id>/*` 到任何节点（含本机、SSH、反向节点）前一律剥离 `Authorization` 与 `Cookie` 请求头，响应端一律移除 `Set-Cookie` 和 `X-Molchuan-Token` 并强制设置 `X-Content-Type-Options: nosniff`、`Content-Security-Policy: sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'`、`Cross-Origin-Resource-Policy: same-origin`，防止被攻陷的节点窃取设备 token 或在 hub 同源下注入脚本。
 - **交互式注册（`molchuan-node join <url>`）**：
   1. 在 `<root>/node_key.pem`（0600，原子写并 fsync 文件与父目录）生成或读取 P-256 节点密钥。默认仅允许 `https://`（loopback 地址 `localhost`/`127.0.0.1`/`::1` 例外）；局域网明文 HTTP 必须显式传 `--allow-insecure-http`。若本地已有 `hub.json`，按钉住的 hub 公钥严格校验（不允许静默切换 hub，读取损坏文件直接报错）。
   2. 调用 `StartNodeEnrollment`，响应携带 hub 用自身身份密钥签发的 `molchuan-hello-v1` 证明；节点校验并钉住 hub 公钥，首次连接打印 hub 指纹。
@@ -474,13 +474,14 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 | 环节 | 设计 |
 |---|---|
 | hub 身份 | P-256 密钥，存在 `<data>/identity.pem`（PKCS#8，0600）。`instanceId = sha256(spki)` 的前 16 个十六进制位。hub 通过 `Hello` 签发 `molchuan-hello-v1\n{base64url nonce}\n{ts}` 证明自身身份；目前只有安卓客户端在配对和登录时验签并钉住公钥（浏览器依赖 HTTPS 同源，桌面端将在多入口 P1c 补齐 `Hello` 校验，见 [decentralization-spec.md](decentralization-spec.md) S11） |
-| 配对 | `StartPairing{title, passkey 或 device_key}` 返回配对 id、6 位码和证明要求（passkey 的创建参数，或设备密钥要签的 challenge）；`FinishPairing` 交上证明；主人在已登录设备的批准卡片或 hub 上的 `molchuan approve <code>` 核对码后批准；客户端用 `AwaitPairing` 长轮询（每次最多 25 秒），批准后直接拿到 token。只有交过证明的配对能被批准。设备在取走登录的那一刻才签进名册，批准了却没取走的配对不留痕迹。限制：3 分钟有效，同时最多 3 个待处理，10 分钟内最多发起 10 次 |
+| 配对 | `StartPairing{title, passkey 或 device_key}` 返回配对 id、6 位码和证明要求（passkey 的创建参数，或设备密钥要签的 challenge）；`FinishPairing` 交上证明；主人在已登录设备的批准卡片或 hub 上的 `molchuan approve <code>` 核对码后批准；客户端用 `AwaitPairing` 长轮询（每次最多 25 秒），批准后直接拿到会话票据。只有交过证明的配对能被批准。设备在取走登录的那一刻才签进名册，批准了却没取走的配对不留痕迹。限制：3 分钟有效，同时最多 3 个待处理，10 分钟内最多发起 10 次 |
 | 首台设备 | 和其他设备一样配对，由主人在 Mac mini 上运行 `molchuan approve <code>` 批准。hub 日志会打印待批准的码和这条命令。不设免审批的引导码 |
 | 浏览器 | WebAuthn passkey，要求 user verification 和 resident key，由平台认证器完成指纹、Touch ID、Windows Hello 验证。每个 passkey 单独算一台设备，user handle 就是设备 id，登录用可发现凭据，不需要先输入用户名。名册里保存批准时的凭据，登录后不再写回签名计数。rpId 取 origin 的主机名；允许的 origin 由 `--origin` 配置，默认只有 `http://localhost:<port>`。IP 地址不能做 rpId，所以本机要用 localhost 打开 |
 | 安卓 | Keystore secp256r1 密钥，`setUserAuthenticationParameters(0, BIOMETRIC_STRONG or DEVICE_CREDENTIAL)`，每次登录签名都走 BiometricPrompt 的 CryptoObject。配对签 `molchuan-pair-v1\n{pairing}\n{base64url challenge}`，登录签 `molchuan-login-v1\n{login}\n{base64url challenge}` |
 | 桌面端 | 同样用设备密钥：P-256 密钥存在应用数据目录的 `device_key.pem`，签名格式与安卓相同，没有生物识别。standalone 模式下由桌面端在本机执行 `molchuan approve` 批准自己的配对（§4.6） |
-| token | 32 字节随机数，库里只存其 sha256。30 天滑动续期，最多每小时续一次。用 `Authorization: Bearer` 或 `HttpOnly; SameSite=Strict` cookie 携带；登录和配对的响应会设置 cookie，安卓忽略它 |
-| 吊销 | 吊销设备时签一条名册移除条；设备一从名册消失（本入口移除的，或从节点同步来的），就删除它的全部 token，并取消它所有进行中的请求，事件流和终端 WS 立即断开 |
+| 会话票据 | 入口用 `identity.pem` 签发的 `molchuan.roster.v1.Ticket`（设备 ID、签发入口的公钥、签发与过期时间、16 字节随机 ID），字符串形式 `mt1.<body>.<sig>`，放在 `SignIn.token` 里，30 天有效。每个请求都验签，并要求签发入口和设备都在当前名册里、没过期、没在本入口注销过，所以同一名册下任何入口签发的票据都通用。签发超过 24 小时的票据由本入口换发一张，放在响应头 `X-Molchuan-Token` 里，请求带 cookie 时同时 `Set-Cookie`；事件流和终端 WS 在建立时续期。`Logout` 把票据 ID 记进本入口的 `ticket_logouts`（启动时清掉过期的），只在本入口生效。用 `Authorization: Bearer` 或 `HttpOnly; SameSite=Strict` cookie 携带；登录和配对的响应会设置 cookie，安卓忽略它（[decentralization-spec.md](decentralization-spec.md) S10） |
+| 旧 token | P1c 之前签发的 32 字节随机数，库里只存其 sha256，30 天滑动续期，最多每小时续一次。仍然可用，每次请求都在 `X-Molchuan-Token` 里换发一张票据；下一个版本删除 |
+| 吊销 | 吊销设备时签一条名册移除条；设备一从名册消失（本入口移除的，或从节点同步来的），它的票据在所有入口都校验不过，本入口删除它的旧 token，并取消它所有进行中的请求，事件流和终端 WS 立即断开 |
 | 设备类型 | `passkey`、`device key`。管理身份不是设备，而是能打开管理 socket 的本机用户。反向注册的节点在名册里是节点成员而不是设备，永远拿不到设备 token，只能凭 P-256 节点密钥经 `NodeEnrollmentService` 和 `/nodes-connect` 接成单个 `Node` 的后端（§6.1） |
 | 公开路径 | 只有 `AuthService`、`NodeEnrollmentService`、`GET /nodes-connect` 和 Web 静态资源不需要设备登录；其余 hub API 和 `/nodes/` 下的节点 API 都要（代理到节点前一律剥离 `Authorization` 与 `Cookie`）。其中 `/nodes-connect` 在 WebSocket Upgrade 前完成单次 challenge 消费与节点 P-256 验签，Upgrade 后再做钉住公钥的双向 TLS 1.3。来源 IP 提取仅当 TCP 对端为 loopback（本机反代/隧道）时信任 `X-Forwarded-For` 最右侧合法 IP，直连非 loopback 时一律忽略所有转发头；且来源 IP 仅用于显示与限速，不参与任何授权判断 |
 

@@ -40,10 +40,18 @@ import (
 const (
 	tokenTTL   = 30 * 24 * time.Hour
 	renewEvery = time.Hour
+	// renewAfter is the age past which a ticket is renewed.
+	renewAfter = 24 * time.Hour
 	CookieName = "molchuan_session"
+	// TicketHeader carries a fresh ticket that replaces the one the client
+	// sent (decentralization-spec S10.4).
+	TicketHeader = "X-Molchuan-Token"
 )
 
-var errUnauthenticated = connect.NewError(connect.CodeUnauthenticated, "需要登录")
+var (
+	errUnauthenticated = connect.NewError(connect.CodeUnauthenticated, "需要登录")
+	errLoggedOut       = connect.NewError(connect.CodeUnauthenticated, "已在这个入口退出登录，请重新登录")
+)
 
 // Roster lists the devices that may sign in (decentralization-spec S8.7).
 type Roster interface {
@@ -72,6 +80,9 @@ type Auth struct {
 	logins       map[string]*login
 	starts       []time.Time
 	active       map[string]map[*activeRequest]struct{}
+	// seen is when each device signed in with a ticket was last recorded
+	// as seen.
+	seen map[string]time.Time
 }
 
 // New loads the hub's identity key from keyPath, creating it on first use.
@@ -95,6 +106,9 @@ func New(keyPath string, st *store.Store, origins []string, publish func(*hubv1.
 			return nil, fmt.Errorf("origin %q: %w", origin, err)
 		}
 	}
+	if err := st.PruneTicketLogouts(time.Now()); err != nil {
+		return nil, err
+	}
 	sum := sha256.Sum256(spki)
 	return &Auth{
 		key:      key,
@@ -107,6 +121,7 @@ func New(keyPath string, st *store.Store, origins []string, publish func(*hubv1.
 		pairings: make(map[string]*pairing),
 		logins:   make(map[string]*login),
 		active:   make(map[string]map[*activeRequest]struct{}),
+		seen:     make(map[string]time.Time),
 	}, nil
 }
 
@@ -192,20 +207,17 @@ func (a *Auth) HasPairingCode(code string) bool {
 	return false
 }
 
-// issue creates a token for the device.
+// issue signs a ticket for the device (decentralization-spec S10.2).
 func (a *Auth) issue(device *roster.Member) (*hubv1.SignIn, error) {
-	raw := make([]byte, 32)
-	rand.Read(raw)
-	token := b64(raw)
-	expires := time.Now().Add(tokenTTL)
-	if err := a.store.AddToken(hashToken(token), device.ID, expires); err != nil {
+	ticket, t, err := roster.IssueTicket(a.key, device.ID, time.Now())
+	if err != nil {
 		return nil, err
 	}
 	d, err := a.deviceProto(device)
 	if err != nil {
 		return nil, err
 	}
-	return &hubv1.SignIn{Token: token, Device: d, ExpireTime: timestamppb.New(expires)}, nil
+	return &hubv1.SignIn{Token: ticket, Device: d, ExpireTime: t.ExpireTime}, nil
 }
 
 func hashToken(token string) []byte {
@@ -213,26 +225,115 @@ func hashToken(token string) []byte {
 	return sum[:]
 }
 
-// tokenOf reads the token of a request: the bearer token, else the cookie.
-func tokenOf(authorization, cookies string) string {
+// tokenOf reads the token of a request, the bearer token else the cookie,
+// and reports whether it came in the cookie.
+func tokenOf(authorization, cookies string) (string, bool) {
 	if t, ok := strings.CutPrefix(authorization, "Bearer "); ok {
-		return t
+		return t, false
 	}
 	parsed, err := http.ParseCookie(cookies)
 	if err != nil {
-		return ""
+		return "", false
 	}
 	for _, c := range parsed {
 		if c.Name == CookieName {
-			return c.Value
+			return c.Value, true
 		}
 	}
-	return ""
+	return "", false
 }
 
-// device returns the device a token belongs to while the roster lists it,
-// renewing the token at most once an hour.
-func (a *Auth) device(token string) (*roster.Member, error) {
+// device returns the device a token signs in, and whether the response is
+// to carry a fresh ticket: the token is a ticket issued over a day ago, or
+// a legacy token (decentralization-spec S10.3, S10.4, S10.7).
+func (a *Auth) device(token string) (*roster.Member, bool, error) {
+	if !strings.HasPrefix(token, roster.TicketPrefix) {
+		device, err := a.tokenDevice(token)
+		return device, true, err
+	}
+	now := time.Now()
+	cur := a.roster.Current()
+	t, err := a.ticket(token, cur, now)
+	if err != nil {
+		return nil, false, err
+	}
+	device := cur.FindID(rosterv1.Role_ROLE_DEVICE, t.Device)
+	if err := a.see(device.ID, now); err != nil {
+		return nil, false, err
+	}
+	return device, now.Sub(t.IssueTime.AsTime()) > renewAfter, nil
+}
+
+// ticket returns the ticket in token if this entry accepts it at now: an
+// entry cur lists signed it for a device cur lists, it has not expired and
+// it was not logged out here (decentralization-spec S10.3).
+func (a *Auth) ticket(token string, cur *roster.Roster, now time.Time) (*rosterv1.Ticket, error) {
+	t, err := roster.ParseTicket(token)
+	if err != nil {
+		return nil, err
+	}
+	if err := cur.CheckTicket(t, now); err != nil {
+		return nil, err
+	}
+	out, err := a.store.TicketLoggedOut(t.Id)
+	if err != nil {
+		return nil, err
+	}
+	if out {
+		return nil, errLoggedOut
+	}
+	return t, nil
+}
+
+// see records the device as seen at now, at most once an hour like the
+// renewal of legacy tokens does.
+func (a *Auth) see(deviceID string, now time.Time) error {
+	a.mu.Lock()
+	recent := now.Sub(a.seen[deviceID]) < renewEvery
+	if !recent {
+		a.seen[deviceID] = now
+	}
+	a.mu.Unlock()
+	if recent {
+		return nil
+	}
+	return a.store.SetDeviceSeen(deviceID, now)
+}
+
+// renew has the response carry a fresh ticket for the device, and keep it
+// in the cookie when the request brought its token in one
+// (decentralization-spec S10.4).
+func (a *Auth) renew(header http.Header, deviceID string, info requestInfo) error {
+	ticket, _, err := roster.IssueTicket(a.key, deviceID, time.Now())
+	if err != nil {
+		return err
+	}
+	header.Set(TicketHeader, ticket)
+	if info.cookie {
+		header.Add("Set-Cookie", SessionCookie(ticket, info.secure))
+	}
+	return nil
+}
+
+// logout ends the request's token on this entry: an accepted ticket is
+// recorded as logged out until it expires, a legacy token is deleted
+// (decentralization-spec S10.6).
+func (a *Auth) logout(token string) error {
+	if !strings.HasPrefix(token, roster.TicketPrefix) {
+		return a.store.DeleteToken(hashToken(token))
+	}
+	t, err := a.ticket(token, a.roster.Current(), time.Now())
+	if err != nil {
+		return err
+	}
+	return a.store.AddTicketLogout(t.Id, t.ExpireTime.AsTime())
+}
+
+// tokenDevice returns the device a legacy token belongs to while the roster
+// lists it, renewing the token at most once an hour. Legacy tokens are good
+// until the next version, which drops this path (decentralization-spec
+// S10.7).
+func (a *Auth) tokenDevice(token string) (*roster.Member, error) {
 	if token == "" {
 		return nil, errUnauthenticated
 	}
@@ -272,6 +373,8 @@ type requestInfo struct {
 	origin     string
 	secure     bool
 	token      string
+	// cookie is whether token came in the session cookie.
+	cookie bool
 }
 
 func infoOf(ctx context.Context) requestInfo {
@@ -283,24 +386,32 @@ func infoOf(ctx context.Context) requestInfo {
 type activeRequest struct{ cancel context.CancelFunc }
 
 // Wrap lets public paths through and requires a signed-in device on the
-// others. Requests of a device are canceled when the device is revoked.
+// others, renewing its ticket when due; a stream's renewal goes out with
+// the headers that open it. Requests of a device are canceled when the
+// device is revoked.
 func (a *Auth) Wrap(next http.Handler, public func(path string) bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		info := requestInfo{
 			remoteAddr: clientAddr(r),
 			origin:     r.Header.Get("Origin"),
 			secure:     r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
-			token:      tokenOf(r.Header.Get("Authorization"), r.Header.Get("Cookie")),
 		}
+		info.token, info.cookie = tokenOf(r.Header.Get("Authorization"), r.Header.Get("Cookie"))
 		ctx := context.WithValue(r.Context(), requestKey{}, info)
 		if public(r.URL.Path) {
 			next.ServeHTTP(w, r.WithContext(ctx))
 			return
 		}
-		device, err := a.device(info.token)
+		device, renew, err := a.device(info.token)
 		if err != nil {
 			writeError(w, r, err)
 			return
+		}
+		if renew {
+			if err := a.renew(w.Header(), device.ID, info); err != nil {
+				writeError(w, r, err)
+				return
+			}
 		}
 		ctx, cancel := context.WithCancel(context.WithValue(ctx, deviceKey{}, device))
 		defer cancel()
@@ -415,7 +526,7 @@ func SessionCookie(token string, secure bool) string {
 		HttpOnly: true,
 		Secure:   secure,
 		SameSite: http.SameSiteStrictMode,
-		MaxAge:   int(tokenTTL.Seconds()),
+		MaxAge:   int(roster.TicketTTL.Seconds()),
 	}
 	if token == "" {
 		c.MaxAge = -1
