@@ -46,6 +46,7 @@ type treeGroup struct {
 	id       string
 	name     string
 	explicit bool
+	round    int32
 	entries  []*treeLeaf
 }
 
@@ -111,7 +112,7 @@ func (t *runTree) currentStage(fallback string) *treeStage {
 	return t.stages[len(t.stages)-1]
 }
 
-func (t *runTree) openGroup(stageFallback, groupName string) *treeGroup {
+func (t *runTree) openGroup(stageFallback, groupName string, round int32) *treeGroup {
 	st := t.currentStage(stageFallback)
 	if groupName != "" {
 		if g, ok := st.groupsByName[groupName]; ok {
@@ -121,6 +122,7 @@ func (t *runTree) openGroup(stageFallback, groupName string) *treeGroup {
 			id:       t.nextID("group"),
 			name:     groupName,
 			explicit: true,
+			round:    round,
 		}
 		st.groupsByName[groupName] = g
 		st.items = append(st.items, treeChild{group: g})
@@ -128,7 +130,8 @@ func (t *runTree) openGroup(stageFallback, groupName string) *treeGroup {
 		return g
 	}
 	g := &treeGroup{
-		id: t.nextID("group"),
+		id:    t.nextID("group"),
+		round: round,
 	}
 	st.items = append(st.items, treeChild{group: g})
 	st.askCount++
@@ -224,11 +227,28 @@ func showGroupNode(st *treeStage, g *treeGroup) bool {
 	return g.explicit || st.askCount > 1
 }
 
-func groupTitle(g *treeGroup, batchIdx int) string {
+func groupTitle(g *treeGroup) string {
 	if g.explicit {
 		return g.name
 	}
-	return fmt.Sprintf("第 %d 批", batchIdx)
+	return fmt.Sprintf("第 %d 轮", g.round)
+}
+
+func leafGraphNode(leaf *treeLeaf, x, y float32) *nodev1.GraphNode {
+	return &nodev1.GraphNode{
+		Id:       leaf.id,
+		Kind:     leaf.kind,
+		Title:    leaf.title,
+		Subtitle: leaf.subtitle,
+		State:    leaf.state,
+		Agent:    leaf.agent,
+		ItemId:   leaf.itemID,
+		Session:  leaf.session,
+		X:        x,
+		Y:        y,
+		W:        graphNodeW,
+		H:        graphNodeH,
+	}
 }
 
 func colX(col int) float32 {
@@ -260,6 +280,23 @@ func layoutTree(t *runTree) *nodev1.DiscussionGraph {
 		return n
 	}
 
+	hasAnyGroup := false
+	for _, st := range t.stages {
+		for _, ch := range st.items {
+			if ch.group != nil && showGroupNode(st, ch.group) {
+				hasAnyGroup = true
+				break
+			}
+		}
+		if hasAnyGroup {
+			break
+		}
+	}
+	leafCol := 2
+	if hasAnyGroup {
+		leafCol = 3
+	}
+
 	topicNode := addNode(&nodev1.GraphNode{
 		Id:    "topic",
 		Kind:  "topic",
@@ -287,23 +324,11 @@ func layoutTree(t *runTree) *nodev1.DiscussionGraph {
 		})
 
 		var childYs []float32
-		batchIdx := 0
 		for _, ch := range st.items {
 			if ch.askUser != nil {
 				u := ch.askUser
 				y := allocLeafY()
-				addNode(&nodev1.GraphNode{
-					Id:       u.id,
-					Kind:     u.kind,
-					Title:    u.title,
-					Subtitle: u.subtitle,
-					State:    u.state,
-					ItemId:   u.itemID,
-					X:        colX(2),
-					Y:        y,
-					W:        graphNodeW,
-					H:        graphNodeH,
-				})
+				addNode(leafGraphNode(u, colX(leafCol), y))
 				edges = append(edges, &nodev1.GraphEdge{
 					From: stNode.Id,
 					To:   u.id,
@@ -314,12 +339,11 @@ func layoutTree(t *runTree) *nodev1.DiscussionGraph {
 			}
 
 			g := ch.group
-			batchIdx++
 			if showGroupNode(st, g) {
 				gNode := addNode(&nodev1.GraphNode{
 					Id:    g.id,
 					Kind:  "group",
-					Title: groupTitle(g, batchIdx),
+					Title: groupTitle(g),
 					X:     colX(2),
 					W:     graphNodeW,
 					H:     graphNodeH,
@@ -343,20 +367,7 @@ func layoutTree(t *runTree) *nodev1.DiscussionGraph {
 						if e.entryID != "" {
 							entryCount++
 						}
-						addNode(&nodev1.GraphNode{
-							Id:       e.id,
-							Kind:     e.kind,
-							Title:    e.title,
-							Subtitle: e.subtitle,
-							State:    e.state,
-							Agent:    e.agent,
-							ItemId:   e.itemID,
-							Session:  e.session,
-							X:        colX(3),
-							Y:        y,
-							W:        graphNodeW,
-							H:        graphNodeH,
-						})
+						addNode(leafGraphNode(e, colX(leafCol), y))
 						edges = append(edges, &nodev1.GraphEdge{
 							From: gNode.Id,
 							To:   e.id,
@@ -374,20 +385,7 @@ func layoutTree(t *runTree) *nodev1.DiscussionGraph {
 				if e.entryID != "" {
 					entryCount++
 				}
-				addNode(&nodev1.GraphNode{
-					Id:       e.id,
-					Kind:     e.kind,
-					Title:    e.title,
-					Subtitle: e.subtitle,
-					State:    e.state,
-					Agent:    e.agent,
-					ItemId:   e.itemID,
-					Session:  e.session,
-					X:        colX(2),
-					Y:        y,
-					W:        graphNodeW,
-					H:        graphNodeH,
-				})
+				addNode(leafGraphNode(e, colX(leafCol), y))
 				edges = append(edges, &nodev1.GraphEdge{
 					From: stNode.Id,
 					To:   e.id,
@@ -481,20 +479,17 @@ func renderASCIITree(t *runTree) string {
 
 		// Flatten visible children of this stage so last-branch markers are exact.
 		type stageLine struct {
-			group    *treeGroup
-			batchIdx int
-			leaf     *treeLeaf
+			group *treeGroup
+			leaf  *treeLeaf
 		}
 		var lines []stageLine
-		batchIdx := 0
 		for _, ch := range st.items {
 			if ch.askUser != nil {
 				lines = append(lines, stageLine{leaf: ch.askUser})
 				continue
 			}
-			batchIdx++
 			if showGroupNode(st, ch.group) {
-				lines = append(lines, stageLine{group: ch.group, batchIdx: batchIdx})
+				lines = append(lines, stageLine{group: ch.group})
 				continue
 			}
 			for _, e := range ch.group.entries {
@@ -508,7 +503,7 @@ func renderASCIITree(t *runTree) string {
 				b.WriteString(stIndent + branchPrefix(lastLine) + formatASCIILeaf(line.leaf) + "\n")
 				continue
 			}
-			b.WriteString(stIndent + branchPrefix(lastLine) + groupTitle(line.group, line.batchIdx) + "\n")
+			b.WriteString(stIndent + branchPrefix(lastLine) + groupTitle(line.group) + "\n")
 			gIndent := stIndent + childIndent(lastLine)
 			for ei, e := range line.group.entries {
 				b.WriteString(gIndent + branchPrefix(ei == len(line.group.entries)-1) + formatASCIILeaf(e) + "\n")

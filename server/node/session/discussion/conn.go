@@ -165,47 +165,47 @@ const (
 )
 
 type activeRun struct {
-	id                 string
-	userText           string
-	attachments        []driver.Attachment
-	startedAt          time.Time
-	pausedWall         time.Duration
+	id                  string
+	userText            string
+	attachments         []driver.Attachment
+	startedAt           time.Time
+	pausedWall          time.Duration
 	waitUserItemID      string
 	waitUserGraphNodeID string
 	waitUserStarted     time.Time
-	synthStartedAt     time.Time
-	targetedIDs        map[string]bool
-	singleDirect       bool
-	summarizeOnly      bool
-	stageName          string
-	totalRounds        int
-	finaleAsks         int
-	askUserSeq         int
-	effectiveMaxRounds int
-	maxWall            time.Duration
-	maxCostUSD         float64
-	stopReason         string
-	progressItemID     string
-	progress           *nodev1.DiscussionProgress
-	tree               *runTree
-	currentGroup       *treeGroup
-	currentAsk         askRequest
-	pendingSpeakers    []*nodev1.DiscussionParticipant
-	active             map[string]*activeSpeaker // keyed by child session name
-	roundEntries       []entrySnap
-	pendingSteers      []string
-	usage              driver.Usage
-	failedInit         map[string]bool
-	inFinale           bool
-	stoppingForFinale  bool
-	finaleTimeout      bool
-	interrupted        bool
-	abortErr           error
-	scriptRunning      bool
-	phaseCtx           context.Context
-	phaseCancel        context.CancelFunc
-	thread             *starlark.Thread
-	pendingReply       chan scriptResp
+	synthStartedAt      time.Time
+	targetedIDs         map[string]bool
+	singleDirect        bool
+	summarizeOnly       bool
+	stageName           string
+	totalRounds         int
+	finaleAsks          int
+	askUserSeq          int
+	effectiveMaxRounds  int
+	maxWall             time.Duration
+	maxCostUSD          float64
+	stopReason          string
+	progressItemID      string
+	progress            *nodev1.DiscussionProgress
+	tree                *runTree
+	currentGroup        *treeGroup
+	currentAsk          askRequest
+	pendingSpeakers     []*nodev1.DiscussionParticipant
+	active              map[string]*activeSpeaker // keyed by child session name
+	roundEntries        []entrySnap
+	pendingSteers       []string
+	usage               driver.Usage
+	failedInit          map[string]bool
+	inFinale            bool
+	stoppingForFinale   bool
+	finaleTimeout       bool
+	interrupted         bool
+	abortErr            error
+	scriptRunning       bool
+	phaseCtx            context.Context
+	phaseCancel         context.CancelFunc
+	thread              *starlark.Thread
+	pendingReply        chan scriptResp
 }
 
 // Conn implements driver.Conn, driver.Steerer, and driver.WatchReceiver for a
@@ -1027,7 +1027,7 @@ func (c *Conn) dispatchAsk(req askRequest) {
 	run.progress = prog
 	c.emitProgress()
 	if run.tree != nil {
-		run.currentGroup = run.tree.openGroup(cmp.Or(run.stageName, c.mode.Title), req.group)
+		run.currentGroup = run.tree.openGroup(cmp.Or(run.stageName, c.mode.Title), req.group, roundNum)
 	}
 
 	c.dispatchSpeakerBatch(req, batch)
