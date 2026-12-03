@@ -69,30 +69,8 @@ func TestTwoEntries(t *testing.T) {
 	// A node joins through B, which is not the roster's root, and reaches
 	// both entries.
 	nLayout := node.Layout{Root: t.TempDir()}
-	nodeCodes := make(chan string, 1)
-	nodeJoined := make(chan error, 1)
-	var entries node.Entries
-	var code string
-	go func() {
-		var err error
-		entries, err = node.Join(b.ctx, nLayout, node.JoinOptions{
-			HubURL: b.url, Title: "box", Out: io.Discard,
-			OnCode: func(code, _ string) { nodeCodes <- code },
-		})
-		nodeJoined <- err
-	}()
-	select {
-	case code = <-nodeCodes:
-	case err := <-nodeJoined:
-		t.Fatalf("node join ended before its code: %v", err)
-	}
+	entries := joinNode(t, b, nLayout)
 	bNodes := hubv1connect.NewNodeServiceClient(b.client(""))
-	if _, err := bNodes.DecideNodeEnrollment(b.ctx, &hubv1.DecideNodeEnrollmentRequest{Enrollment: code, Code: code, Approve: true}); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-nodeJoined; err != nil {
-		t.Fatal(err)
-	}
 	if !bytes.Equal(entries.Root, root) {
 		t.Error("entries.json pins another root than A's key")
 	}
@@ -237,6 +215,36 @@ func joinEntry(t *testing.T, a *testHub) (dir, origin string) {
 		t.Fatal(err)
 	}
 	return dir, origin
+}
+
+// joinNode joins the node of layout through th, approved there, and returns
+// the entries it keeps.
+func joinNode(t *testing.T, th *testHub, layout node.Layout) node.Entries {
+	t.Helper()
+	codes := make(chan string, 1)
+	joined := make(chan error, 1)
+	var entries node.Entries
+	go func() {
+		var err error
+		entries, err = node.Join(th.ctx, layout, node.JoinOptions{
+			HubURL: th.url, Title: "box", Out: io.Discard,
+			OnCode: func(code, _ string) { codes <- code },
+		})
+		joined <- err
+	}()
+	var code string
+	select {
+	case code = <-codes:
+	case err := <-joined:
+		t.Fatalf("node join ended before its code: %v", err)
+	}
+	if _, err := hubv1connect.NewNodeServiceClient(th.client("")).DecideNodeEnrollment(th.ctx, &hubv1.DecideNodeEnrollmentRequest{Enrollment: code, Code: code, Approve: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-joined; err != nil {
+		t.Fatal(err)
+	}
+	return entries
 }
 
 // approveCode takes the output of an entry join and hands over the code it
