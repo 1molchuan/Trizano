@@ -1,6 +1,8 @@
 # 部署 Trizano（molchuan）入口服务
 
-本目录提供 macOS（`launchd`）和 Linux（`systemd` 用户级单元）的常驻服务模板。`molchuan` 默认只监听 `127.0.0.1:47900`，外网 HTTPS 访问交给 Tailscale Serve 或 Cloudflare Tunnel。
+本目录提供 macOS（`launchd`）和 Linux（`systemd` 用户级单元）的常驻服务模板。`molchuan` 默认只监听 `127.0.0.1:47900`，外网 HTTPS 访问交给 Tailscale Serve、Cloudflare Tunnel 或 Caddy。
+
+一套 Trizano 可以有好几个入口（比如家里的 Mac mini 加一台 VPS）。它们共用一份名册（谁是设备、谁是节点、谁是入口），任何一个入口都能登录、都能看到所有节点；家里那台关机了，手机和桌面端自动换到 VPS 上继续用。第一次部署照下面的 macOS 或 Linux 一节做；加第二个入口见“[再加一个入口（VPS）](#再加一个入口vps)”。
 
 ## macOS（launchd）
 
@@ -77,6 +79,67 @@ ingress:
 ```
 
 运行 `cloudflared tunnel run`，并在 `molchuan` 的启动参数里配置 `--origin https://code.example.com`。
+
+### 方式三：Caddy（VPS 有公网 IP 和域名）
+
+域名的 A/AAAA 记录指向 VPS，Caddy 自动申请证书。`/etc/caddy/Caddyfile`：
+
+```caddyfile
+code2.example.com {
+	reverse_proxy 127.0.0.1:47900 {
+		# 事件流和终端是长连接，收到就转发，不攒缓冲
+		flush_interval -1
+	}
+}
+```
+
+`sudo systemctl reload caddy`，然后在 `molchuan` 的启动参数里加 `--origin https://code2.example.com`。终端和节点的反向连接走 WebSocket，Caddy 默认就支持，不用另外配置。
+
+三种方式可以混用：家里的入口走 Tailscale Serve，VPS 走 Caddy，都没问题。唯一的要求是**每个节点都要能访问到每个入口的对外地址**，因为节点是主动连向入口的（只走 tailnet 的地址，节点就也得在 tailnet 里）。
+
+## 再加一个入口（VPS）
+
+下面以一台 Linux VPS 为例，假设已有入口是 `https://mac-mini.tailnet-xxxx.ts.net`，VPS 的对外地址准备用 `https://code2.example.com`。
+
+1. **装程序**：把 `molchuan` 放到 VPS 的 `~/.local/bin/`。VPS 只当入口、不跑智能体的话，不需要 `molchuan-node`；如果要让这个入口给反向节点推送更新（见下文“节点怎么更新”），把 `dist/` 也放在 `molchuan` 旁边。
+2. **先把对外地址配好**（上面三种方式任选），这样 `entry join` 时登记的地址马上就能用。
+3. **加入**：在 VPS 上运行
+
+   ```bash
+   molchuan entry join https://mac-mini.tailnet-xxxx.ts.net --origin https://code2.example.com
+   ```
+
+   它会打印一个 6 位码。在已有入口上批准：Web 的配对请求里点批准，或者在那台机器上运行 `molchuan approve <6 位码>`。批准一个入口就等于让它能签名册（能批准设备、加节点），只批准你自己的机器。
+
+   `entry join` 只能在新的数据目录里跑（默认 `~/.1molchuan/hub`）。这台机器以前跑过 `molchuan` 的话，用 `--data` 指定一个新目录，之后启动时也带上同样的 `--data`。
+4. **常驻运行**：照上面“Linux（systemd 用户级单元）”一节装 `molchuan.service`，`ExecStart` 写成
+
+   ```
+   ExecStart=%h/.local/bin/molchuan --origin https://code2.example.com --no-local-node
+   ```
+
+   `--origin` 是给浏览器用的（允许哪些地址来登录），`entry join --origin` 是登记进名册给节点和客户端用的，两边写同一个地址。`--no-local-node` 表示这台机器不跑本机节点。
+5. **检查**：
+   - 节点会自己连上来：所有节点从名册里看到新入口后，主动向它的地址发起连接，几十秒内就在 VPS 入口的节点列表里显示在线。VPS 不需要任何 SSH 配置，也不需要能访问节点。
+   - 手机和桌面端在下次连上任意入口时自动拿到新入口的地址，之后当前入口连不上就自动换过去，不需要重新配对。
+   - 浏览器只认自己打开的那个地址（passkey 绑定域名），想在浏览器里用 VPS 入口，就在 `https://code2.example.com` 上当作新设备配对一次。
+
+### 根入口和备份
+
+第一个入口是名册的“根”：它的身份密钥 `identity.pem` 是整个名册的最终仲裁者，只有它能开新纪元、把某个入口或设备彻底踢掉（`molchuan roster reset --drop entries/<ID>`，要先停掉这个入口的 hub）。根入口坏了，其他入口照常工作，但就再也没法做这件事了。所以**一定要备份根入口**（见下一节），备份文件放在根入口以外的地方。
+
+### 节点怎么更新
+
+- 本机节点和 SSH 节点：入口发现节点跑的不是自己 `dist/` 里的那个版本，就在节点空闲时替换，和以前一样。
+- 反向节点（`molchuan-node join` 加入的机器）：入口在节点空闲时经反向连接把新程序推过去，节点校验后原地换成新程序，进程号不变。多个入口的版本不同时，只会往高版本升；开发构建只由根入口推送。
+- 反向节点用服务管理器常驻时，开机拉起的仍是最初安装的那个程序，入口会再推一次。可以用 `deploy/systemd/molchuan-node.service` 这个模板：
+
+  ```bash
+  cp deploy/systemd/molchuan-node.service ~/.config/systemd/user/
+  systemctl --user daemon-reload
+  systemctl --user enable --now molchuan-node.service
+  sudo loginctl enable-linger "$USER"
+  ```
 
 ## 加密备份与恢复
 
