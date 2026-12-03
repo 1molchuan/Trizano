@@ -68,11 +68,13 @@ func TestLayoutTreeNoOverlapDeterministic(t *testing.T) {
 		}
 	}
 
-	// Every tree edge goes strictly left-to-right.
+	// Every tree edge goes strictly left-to-right; ask_user after a group hangs under that group.
+	parentOf := make(map[string]string, len(gA.Edges))
 	for _, e := range gA.Edges {
 		if e.Kind != "tree" {
 			continue
 		}
+		parentOf[e.To] = e.From
 		from, to := byID[e.From], byID[e.To]
 		if from == nil || to == nil {
 			t.Fatalf("dangling tree edge %+v", e)
@@ -80,6 +82,9 @@ func TestLayoutTreeNoOverlapDeterministic(t *testing.T) {
 		if !(from.X < to.X) {
 			t.Fatalf("tree edge %s(%v) -> %s(%v) does not increase X", e.From, from.X, e.To, to.X)
 		}
+	}
+	if parentOf[u.id] != g1.id {
+		t.Fatalf("ask_user parent = %q, want group %q", parentOf[u.id], g1.id)
 	}
 
 	if gA.Width <= maxRight+graphPad {

@@ -34,6 +34,7 @@ type treeStage struct {
 	title        string
 	items        []treeChild
 	groupsByName map[string]*treeGroup
+	lastGroup    *treeGroup
 	askCount     int
 }
 
@@ -116,6 +117,7 @@ func (t *runTree) openGroup(stageFallback, groupName string, round int32) *treeG
 	st := t.currentStage(stageFallback)
 	if groupName != "" {
 		if g, ok := st.groupsByName[groupName]; ok {
+			st.lastGroup = g
 			return g
 		}
 		g := &treeGroup{
@@ -126,6 +128,7 @@ func (t *runTree) openGroup(stageFallback, groupName string, round int32) *treeG
 		}
 		st.groupsByName[groupName] = g
 		st.items = append(st.items, treeChild{group: g})
+		st.lastGroup = g
 		st.askCount++
 		return g
 	}
@@ -134,6 +137,7 @@ func (t *runTree) openGroup(stageFallback, groupName string, round int32) *treeG
 		round: round,
 	}
 	st.items = append(st.items, treeChild{group: g})
+	st.lastGroup = g
 	st.askCount++
 	return g
 }
@@ -180,7 +184,11 @@ func (t *runTree) addAskUser(stageFallback, question, itemID string) *treeLeaf {
 		state:  "active",
 		itemID: itemID,
 	}
-	st.items = append(st.items, treeChild{askUser: leaf})
+	if st.lastGroup != nil {
+		st.lastGroup.entries = append(st.lastGroup.entries, leaf)
+	} else {
+		st.items = append(st.items, treeChild{askUser: leaf})
+	}
 	t.nodesByID[leaf.id] = leaf
 	return leaf
 }
