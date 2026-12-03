@@ -14,15 +14,15 @@ class NodeUpdateTest {
     @Test
     fun localAndSshNodesUpdateOnceTheirTurnsEnd() {
         assertEquals(
-            "节点程序有新版本 13a8e8e1ab69，进行中的对话结束后自动更新",
+            "节点有新版本（13a8e8e1ab69），当前对话结束后自动更新",
             pendingUpdate(node(NodeState.NODE_STATE_ONLINE, NodeKind.NODE_KIND_SSH, "13a8e8e1ab69")),
         )
     }
 
     @Test
-    fun reverseNodesUpdateByHand() {
+    fun reverseNodesUpdateOnceTheirTurnsEnd() {
         assertEquals(
-            "节点程序有新版本 13a8e8e1ab69，需要在这台机器上手动更新",
+            "节点有新版本（13a8e8e1ab69），当前对话结束后自动更新",
             pendingUpdate(node(NodeState.NODE_STATE_ONLINE, NodeKind.NODE_KIND_REVERSE, "13a8e8e1ab69")),
         )
     }

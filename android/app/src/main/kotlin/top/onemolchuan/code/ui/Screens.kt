@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.connectrpc.getOrThrow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -578,6 +579,8 @@ private fun ImportNativeBottomSheet(
 /** The devices that may sign in, and this one's sign-out. */
 @Composable
 fun DevicesScreen(account: Account, standing: Standing.SignedIn, nav: Nav) {
+    val entries by account.entries.collectAsStateWithLifecycle()
+    val currentEntry by account.currentEntry.collectAsStateWithLifecycle()
     val devices = remember { mutableStateListOf<Device>() }
     val attempt = rememberAttempt()
     val scope = rememberCoroutineScope()
@@ -616,8 +619,58 @@ fun DevicesScreen(account: Account, standing: Standing.SignedIn, nav: Nav) {
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item {
-                Muted("这些设备已授权登录当前 Hub。新设备配对时，会在已登录设备上弹出验证码确认卡片。")
+            item(key = "entries-header") {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        "入口",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Muted("入口是运行 Hub 的机器。有多个入口时，当前入口连不上会自动换到下一个，会话和登录不受影响。")
+                }
+            }
+            item(key = "entries-list") {
+                SurfaceGroup {
+                    entries.forEachIndexed { idx, e ->
+                        if (idx > 0) GroupDivider()
+                        val unlisted = e.id.isEmpty()
+                        val isCurrent = e.key == currentEntry?.key
+                        GroupRow(
+                            title = if (unlisted) "当前入口" else e.title,
+                            note = if (unlisted) "${e.origin} · 未配置对外地址" else e.origin,
+                            trailing = if (isCurrent) {
+                                {
+                                    Text(
+                                        "当前连接",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primaryContainer)
+                                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                        )
+                    }
+                }
+            }
+            item(key = "devices-header") {
+                Column(
+                    Modifier.padding(top = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        "已授权设备",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Muted("这些设备对当前 Hub 的所有入口有效。")
+                }
             }
             if (devices.isNotEmpty()) {
                 item {
@@ -648,7 +701,7 @@ fun DevicesScreen(account: Account, standing: Standing.SignedIn, nav: Nav) {
                         shape = CircleShape,
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("退出登录") }
-                    Muted("退出后使用指纹或锁屏即可快速重登；若需切换其他 Hub，请先移除本机设备。")
+                    Muted("退出后用指纹或锁屏即可重登。同一 Hub 的多个入口会自动切换；如果要改连另一套独立的 Hub，请先移除本机设备。")
                 }
             }
         }
