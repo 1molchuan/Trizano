@@ -281,7 +281,7 @@ class HubContractTest {
 
                 // On a single test host, bind a free local port while dialing the node's devPort.
                 val localPort = ServerSocket(0).use { it.localPort }
-                signedIn.hub.previewForwarder.acquireInternal(local, devPort, localPort).use {
+                signedIn.hub.previewForwarder.acquire(local, devPort, localPort).use {
                     val client = OkHttpClient()
                     val html = client.newCall(Request.Builder().url("http://127.0.0.1:$localPort/").build()).execute().use { res ->
                         assertEquals(200, res.code)

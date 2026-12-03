@@ -11,6 +11,7 @@ import okhttp3.WebSocketListener
 import okio.ByteString.Companion.toByteString
 import java.io.Closeable
 import java.io.IOException
+import java.io.OutputStream
 import java.net.BindException
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -65,11 +66,12 @@ class PreviewForwarder(
         Thread(r, "preview-forward").apply { isDaemon = true }
     }
 
-    /** Starts (or shares) a same-port 127.0.0.1:<port> listener for [nodeId]. */
-    fun acquire(nodeId: String, port: Int): Lease = acquireInternal(nodeId, port, port)
-
-    /** Internal entry point allowing same-host JVM tests to separate local and remote ports. */
-    internal fun acquireInternal(nodeId: String, remotePort: Int, localPort: Int): Lease {
+    /**
+     * Starts (or shares) a 127.0.0.1:<localPort> listener tunneling to
+     * [nodeId]'s 127.0.0.1:<remotePort>. Production callers omit [localPort]
+     * so local and remote ports stay identical.
+     */
+    fun acquire(nodeId: String, remotePort: Int, localPort: Int = remotePort): Lease {
         require(remotePort in 1..65535) { "端口号必须在 1–65535 之间" }
         require(localPort in 1..65535) { "端口号必须在 1–65535 之间" }
 
@@ -157,10 +159,15 @@ class PreviewForwarder(
     private fun relayConnection(entry: ActivePort, socket: Socket) {
         val output = socket.getOutputStream()
         val done = AtomicBoolean(false)
+        val wroteToSocket = AtomicBoolean(false)
 
-        fun finish(ws: WebSocket?, closeWs: Boolean) {
+        fun finish(ws: WebSocket?, closeWs: Boolean, errorMessage: String? = null) {
             if (!done.compareAndSet(false, true)) return
             entry.sockets.remove(socket)
+            if (errorMessage != null && !entry.closed.get() && wroteToSocket.compareAndSet(false, true)) {
+                writeErrorHttp(output, errorMessage)
+                runCatching { socket.shutdownOutput() }
+            }
             if (closeWs) ws?.close(1000, null)
             runCatching { socket.close() }
         }
@@ -180,7 +187,7 @@ class PreviewForwarder(
                         }
                     }.toByteArray().toByteString()
                     if (!webSocket.send(openFrame)) {
-                        finish(webSocket, closeWs = false)
+                        finish(webSocket, closeWs = false, errorMessage = "预览隧道初始化失败")
                         return
                     }
                     executor.execute {
@@ -192,12 +199,13 @@ class PreviewForwarder(
                     val res = try {
                         DialResponse.parseFrom(bytes.toByteArray())
                     } catch (_: IOException) {
-                        finish(webSocket, closeWs = true)
+                        finish(webSocket, closeWs = true, errorMessage = "预览隧道返回了无法解析的数据")
                         return
                     }
                     try {
                         when (res.kindCase) {
                             DialResponse.KindCase.DATA -> {
+                                wroteToSocket.set(true)
                                 output.write(res.data.toByteArray())
                                 output.flush()
                             }
@@ -213,15 +221,18 @@ class PreviewForwarder(
 
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                     webSocket.close(1000, null)
-                    finish(webSocket, closeWs = false)
+                    val err = if (code != 1000) reason.ifBlank { "预览隧道异常关闭（$code）" } else null
+                    finish(webSocket, closeWs = false, errorMessage = err)
                 }
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                    finish(webSocket, closeWs = false)
+                    val err = if (code != 1000) reason.ifBlank { "预览隧道异常关闭（$code）" } else null
+                    finish(webSocket, closeWs = false, errorMessage = err)
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                    finish(webSocket, closeWs = false)
+                    val err = t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName
+                    finish(webSocket, closeWs = false, errorMessage = err)
                 }
             },
         )
@@ -252,6 +263,31 @@ class PreviewForwarder(
             }
         } catch (_: IOException) {
             onAbort(true)
+        }
+    }
+
+    private fun writeErrorHttp(output: OutputStream, message: String) {
+        val escaped = message
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
+        val body = (
+            "<!doctype html><meta charset=\"utf-8\"><title>预览连接失败</title>" +
+                "<body style=\"font-family:system-ui,sans-serif;padding:24px;color:#334155\">" +
+                "<h3 style=\"margin:0 0 8px;font-size:15px\">无法连接预览服务</h3>" +
+                "<p style=\"margin:0;font-size:13px\">$escaped</p></body>"
+            ).toByteArray(Charsets.UTF_8)
+        val header = (
+            "HTTP/1.1 502 Bad Gateway\r\n" +
+                "Content-Type: text/html; charset=utf-8\r\n" +
+                "Content-Length: ${body.size}\r\n" +
+                "Connection: close\r\n\r\n"
+            ).toByteArray(Charsets.UTF_8)
+        runCatching {
+            output.write(header)
+            output.write(body)
+            output.flush()
         }
     }
 }
