@@ -599,3 +599,8 @@ P0 不改持久化格式，在单入口形态下完成了安全边界收紧、�
 6. **会话凭证是持有者凭证**：被窃取的 token / 票据在过期前（30 天）有效，补救办法是移除该设备；注销只在当前入口生效。
 7. **名册最终一致**：分区中的入口可能稍晚获知移除事件，同步到位后立即切断相关连接。
 8. **连通性边界**：入口需通过公网、Tailscale 或 Cloudflare Tunnel 被节点和客户端访问。
+
+### P2：反向节点自动更新
+
+- **入口推送**：反向节点按同一套 `shouldReplace` 规则与 `running`/`endsTurn` 检查判断更新（任一方是开发构建时仅由名册的根入口推送）；空闲时入口经 `SystemService.InstallBuild` 客户端流按块（≤ 1 MiB）推送 `dist/` 对应平台程序（推送期间照常显示 `pending_build`），完成后断开让连接层等待重连。
+- **节点安装与切换**：节点流式写入 `<root>/bin/<build>/molchuan-node`（Windows 加 `.exe`）旁的临时文件，校验大小、`sha256` 和 `buildid` 后 chmod 0755 并原子改名（不符则返回 `InvalidArgument` 并删临时文件）；随后按 `Shutdown` 流程停掉会话与控制桥，待 `Serve` 清理完锁和数据库后返回 `node.Restart{Exe}`，由 `cmd/molchuan-node` 在 Unix 上原地 `syscall.Exec`（保持 PID 不变，服务管理器无感）、在 Windows 上用新程序拉起分离守护进程后退出。hub 代理拒绝客户端调用 `InstallBuild`（403），旧构建目录由新进程启动时的 `pruneBuilds` 回收。
