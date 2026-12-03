@@ -287,9 +287,6 @@ func LookupPreset(id string) (Preset, bool) {
 // ids/names/roles/chair, freezes the mode snapshot, and returns a cloned
 // normalized config.
 func NormalizeAndValidateConfig(raw *nodev1.DiscussionConfig, mode *nodev1.DiscussionMode, localNodeID string, resolveAgentTitle func(agentID string) (string, error)) (*nodev1.DiscussionConfig, error) {
-	if raw == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, "创建讨论室必须提供 discussion 配置")
-	}
 	cfg := proto.Clone(raw).(*nodev1.DiscussionConfig)
 	cfg.Preset = mode.Id
 	cfg.ModeSnapshot = proto.Clone(mode).(*nodev1.DiscussionMode)

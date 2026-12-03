@@ -1,12 +1,10 @@
 package discussion
 
 import (
-	"bytes"
 	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -206,42 +204,11 @@ func readModeScript(source, manifestPath, rel string) ([]byte, error) {
 }
 
 func readEmbeddedScript(rel string) ([]byte, error) {
-	clean, err := cleanRelativeScriptPath(rel)
-	if err != nil {
-		return nil, err
-	}
-	return builtinModesFS.ReadFile(path.Join("modes", clean))
+	return builtinModesFS.ReadFile(path.Join("modes", rel))
 }
 
 func readDiskScript(baseDir, rel string) ([]byte, error) {
-	clean, err := cleanRelativeScriptPath(rel)
-	if err != nil {
-		return nil, err
-	}
-	root, err := os.OpenRoot(baseDir)
-	if err != nil {
-		return nil, err
-	}
-	defer root.Close()
-	return fs.ReadFile(root.FS(), clean)
-}
-
-func cleanRelativeScriptPath(rel string) (string, error) {
-	s := strings.TrimSpace(rel)
-	if s == "" {
-		return "", errors.New("script 不能为空")
-	}
-	if strings.ContainsRune(s, '\\') {
-		s = strings.ReplaceAll(s, "\\", "/")
-	}
-	if strings.HasPrefix(s, "/") || filepath.IsAbs(rel) {
-		return "", fmt.Errorf("script 必须是相对路径：%q", rel)
-	}
-	clean := path.Clean(s)
-	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") {
-		return "", fmt.Errorf("script 不能超出清单目录：%q", rel)
-	}
-	return clean, nil
+	return os.ReadFile(filepath.Join(baseDir, filepath.FromSlash(rel)))
 }
 
 func parseManifest(raw []byte, source, displayPath string, readScript func(rel string) ([]byte, error)) []*nodev1.DiscussionModeInfo {
@@ -254,12 +221,9 @@ func parseManifest(raw []byte, source, displayPath string, readScript func(rel s
 		}}
 	}
 
-	if _, err := hujson.Parse(raw); err != nil {
-		return failFile(fmt.Sprintf("JSONC 语法错误：%v", err))
-	}
-	std, err := hujson.Standardize(bytes.Clone(raw))
+	std, err := hujson.Standardize(raw)
 	if err != nil {
-		return failFile(fmt.Sprintf("JSONC 解析失败：%v", err))
+		return failFile(fmt.Sprintf("JSONC 语法错误：%v", err))
 	}
 
 	var top map[string]json.RawMessage
@@ -313,45 +277,22 @@ func parseModeEntry(entryRaw []byte, source, displayPath string, unmarshal proto
 		}
 	}
 
-	var rawMap map[string]json.RawMessage
-	if err := json.Unmarshal(entryRaw, &rawMap); err != nil {
-		return fail(fmt.Sprintf("模式条目必须是 JSON 对象：%v", err))
-	}
-	if _, has := rawMap["scriptSource"]; has {
-		return fail("清单中不允许设置 scriptSource")
-	}
-	if _, has := rawMap["script_source"]; has {
-		return fail("清单中不允许设置 script_source")
-	}
-
 	mode := &nodev1.DiscussionMode{}
 	if err := unmarshal.Unmarshal(entryRaw, mode); err != nil {
 		return fail(fmt.Sprintf("清单字段无效：%v", err))
 	}
+	if mode.ScriptSource != "" {
+		return fail("清单中不允许设置 scriptSource")
+	}
 	if err := validateModeFields(mode); err != nil {
-		return &nodev1.DiscussionModeInfo{
-			Mode:   &nodev1.DiscussionMode{Id: mode.Id, Title: mode.Title},
-			Source: source,
-			Path:   displayPath,
-			Error:  err.Error(),
-		}
+		return fail(err.Error())
 	}
 	src, err := readScript(mode.Script)
 	if err != nil {
-		return &nodev1.DiscussionModeInfo{
-			Mode:   &nodev1.DiscussionMode{Id: mode.Id, Title: mode.Title},
-			Source: source,
-			Path:   displayPath,
-			Error:  fmt.Sprintf("读取脚本 %q 失败：%v", mode.Script, err),
-		}
+		return fail(fmt.Sprintf("读取脚本 %q 失败：%v", mode.Script, err))
 	}
 	if err := validateScript(mode.Script, src); err != nil {
-		return &nodev1.DiscussionModeInfo{
-			Mode:   &nodev1.DiscussionMode{Id: mode.Id, Title: mode.Title},
-			Source: source,
-			Path:   displayPath,
-			Error:  err.Error(),
-		}
+		return fail(err.Error())
 	}
 	return &nodev1.DiscussionModeInfo{
 		Mode:   mode,

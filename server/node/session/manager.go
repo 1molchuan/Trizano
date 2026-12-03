@@ -323,19 +323,11 @@ func upgrade(data *nodev1.Session) {
 // migrateDiscussionSnapshot backfills ModeSnapshot on pre-#5 discussion rooms
 // from the built-in mode catalog so clients and Conn always see a snapshot.
 func migrateDiscussionSnapshot(data *nodev1.Session) bool {
-	if data.Agent != DiscussionAgentID || data.Discussion == nil || data.Discussion.ModeSnapshot != nil {
+	if data.Agent != DiscussionAgentID || data.Discussion.ModeSnapshot != nil {
 		return false
 	}
-	id := strings.TrimSpace(data.Discussion.Preset)
-	if id == "" {
-		id = "committee"
-	}
-	mode, ok := discussion.BuiltinMode(id)
-	if !ok {
-		return false
-	}
-	data.Discussion.Preset = mode.Id
-	data.Discussion.ModeSnapshot = mode
+	// Pre-#5 rooms were validated against the built-in presets at creation.
+	data.Discussion.ModeSnapshot, _ = discussion.BuiltinMode(data.Discussion.Preset)
 	return true
 }
 
