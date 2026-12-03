@@ -1,20 +1,20 @@
 // The editor's entry for the rest of the app. Importing this file must not
 // load Monaco: the editor itself comes in a chunk of its own on first use.
-// Placeholder until P1-B (docs/ide.md §13) lands.
 
-import type { JSX } from "react";
+import { lazy, Suspense, type JSX } from "react";
 
-import type { EditorModels, EditorTabProps } from "~/components/editor/types";
+import { editorModels } from "~/components/editor/models";
+import type { EditorTabProps } from "~/components/editor/types";
 
 export type { EditorModels, EditorQuote, EditorTabProps } from "~/components/editor/types";
+export { editorModels };
 
-export function EditorTab({ fallback }: EditorTabProps): JSX.Element {
-  return <>{fallback}</>;
+const LazyEditorView = lazy(() => import("~/components/editor/EditorView"));
+
+export function EditorTab(props: EditorTabProps): JSX.Element {
+  return (
+    <Suspense fallback={props.fallback}>
+      <LazyEditorView {...props} />
+    </Suspense>
+  );
 }
-
-export const editorModels: EditorModels = {
-  useDirty: () => false,
-  dirtyPaths: () => [],
-  save: async () => {},
-  close: () => {},
-};

@@ -147,6 +147,10 @@ export class ModelPool<M extends TextModelLike = TextModelLike> {
     return this.entries.get(modelKey(wsKey, path))?.dirty ?? false;
   }
 
+  conflictOf(wsKey: string, path: string): ConflictKind | null {
+    return this.entries.get(modelKey(wsKey, path))?.conflict ?? null;
+  }
+
   dirtyPaths(wsKey: string): string[] {
     const paths: string[] = [];
     for (const entry of this.entries.values()) {

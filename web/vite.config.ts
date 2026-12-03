@@ -30,5 +30,17 @@ export default defineConfig({
   build: {
     outDir: "../server/hub/webui/dist",
     emptyOutDir: true,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: "monaco",
+              test: /monaco-editor[\\/]esm[\\/]vs[\\/](editor|base|platform|common|features)[\\/]/,
+            },
+          ],
+        },
+      },
+    },
   },
 });
