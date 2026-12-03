@@ -61,6 +61,7 @@ import molchuan.hub.v1.DeviceKind
 import molchuan.hub.v1.NodeState
 import molchuan.hub.v1.listDevicesRequest
 import molchuan.hub.v1.revokeDeviceRequest
+import molchuan.node.v1.DiscussionModeInfo
 import molchuan.node.v1.NativeSession
 import molchuan.node.v1.Skill
 import molchuan.node.v1.createSessionRequest
@@ -68,6 +69,7 @@ import molchuan.node.v1.discussionConfig
 import molchuan.node.v1.discussionParticipant
 import molchuan.node.v1.discoverNativeSessionsRequest
 import molchuan.node.v1.importNativeSessionRequest
+import molchuan.node.v1.listDiscussionModesRequest
 import molchuan.node.v1.listSkillsRequest
 import top.onemolchuan.code.auth.Account
 import top.onemolchuan.code.auth.Standing
@@ -92,22 +94,20 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
     var model by rememberSaveable { mutableStateOf("") }
     var mode by rememberSaveable { mutableStateOf("") }
     var planMode by rememberSaveable { mutableStateOf(false) }
+    var draftText by rememberSaveable { mutableStateOf("") }
     var discussionMode by rememberSaveable { mutableStateOf(false) }
-    var discPreset by rememberSaveable { mutableStateOf("committee") }
+    var discModes by remember(nodeId, chosenWorkspace) { mutableStateOf<List<DiscussionModeInfo>>(emptyList()) }
+    var discModesLoading by remember(nodeId, chosenWorkspace) { mutableStateOf(false) }
+    var discModeId by rememberSaveable { mutableStateOf("") }
     var discTitle by rememberSaveable { mutableStateOf("") }
     var discMaxRounds by rememberSaveable { mutableStateOf(3) }
-    var discParticipants by remember(nodeId) { mutableStateOf(defaultDiscussionParticipants(discPreset, agents)) }
-    var discChairId by remember(nodeId) { mutableStateOf(defaultDiscussionChairId(discPreset, discParticipants)) }
+    var discParticipants by remember(nodeId) { mutableStateOf<List<DraftDiscussionParticipant>>(emptyList()) }
+    var discChairId by remember(nodeId) { mutableStateOf("") }
+    var appliedModeId by remember(nodeId) { mutableStateOf("") }
     val enabledAgentIdsKey = agents.filter { it.unavailableReason.isEmpty() }.joinToString(",") { it.id }
-    LaunchedEffect(nodeId, enabledAgentIdsKey) {
-        if (enabledAgentIdsKey.isEmpty()) return@LaunchedEffect
-        val validIds = enabledAgentIdsKey.split(",").toSet()
-        if (discParticipants.size < 2 || discParticipants.any { it.agent.isEmpty() || it.agent !in validIds }) {
-            val fresh = defaultDiscussionParticipants(discPreset, agents)
-            discParticipants = fresh
-            discChairId = defaultDiscussionChairId(discPreset, fresh)
-        }
-    }
+    val validDiscModes = remember(discModes) { discModes.filter { it.error.isEmpty() && it.hasMode() } }
+    val selectedDiscMode = validDiscModes.firstOrNull { it.mode.id == discModeId }?.mode
+        ?: validDiscModes.firstOrNull()?.mode
     var showImport by remember { mutableStateOf(false) }
     var skills by remember(nodeId, chosenWorkspace) { mutableStateOf<List<Skill>>(emptyList()) }
     val snackbar = LocalSnackbar.current
@@ -115,6 +115,54 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
     val isClaude = !discussionMode && agent != null && isClaudeAgent(agent.id)
     val hasCustomAccent = LocalAppearanceConfig.current.customAccentHex != null
     val accent = if ((isClaude || discussionMode) && !hasCustomAccent) extra.clayEmphasized else MaterialTheme.colorScheme.primary
+
+    LaunchedEffect(discussionMode, nodeId, chosenWorkspace) {
+        if (!discussionMode) return@LaunchedEffect
+        val nid = nodeId
+        val ws = chosenWorkspace
+        if (nid == null || ws == null) {
+            discModes = emptyList()
+            return@LaunchedEffect
+        }
+        discModes = emptyList()
+        discModesLoading = true
+        try {
+            discModes = hub.node(nid).sessions
+                .listDiscussionModes(listDiscussionModesRequest { this.workspace = ws })
+                .getOrThrow()
+                .modesList
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            discModes = emptyList()
+            snackbar.showSnackbar("无法加载讨论模式：${reason(e)}")
+        } finally {
+            discModesLoading = false
+        }
+    }
+
+    LaunchedEffect(selectedDiscMode, nodeId, enabledAgentIdsKey) {
+        val m = selectedDiscMode
+        if (m == null) {
+            discParticipants = emptyList()
+            discChairId = ""
+            appliedModeId = ""
+            return@LaunchedEffect
+        }
+        if (discModeId != m.id) discModeId = m.id
+        val validIds = if (enabledAgentIdsKey.isEmpty()) emptySet() else enabledAgentIdsKey.split(",").toSet()
+        val validRoleIds = m.rolesList.mapTo(HashSet()) { it.id }
+        val needsReset = appliedModeId != m.id ||
+            discParticipants.size < 2 ||
+            discParticipants.any { it.agent.isEmpty() || it.agent !in validIds || it.role !in validRoleIds }
+        if (needsReset) {
+            val fresh = defaultDiscussionParticipants(m, agents)
+            discParticipants = fresh
+            discChairId = defaultDiscussionChairId(m, fresh)
+            discMaxRounds = m.defaults.maxRounds.takeIf { it > 0 } ?: 3
+            appliedModeId = m.id
+        }
+    }
 
     LaunchedEffect(nodeId, chosenWorkspace) {
         val nid = nodeId
@@ -218,17 +266,24 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
                 item(key = "discussion-setup") {
                     DiscussionSetupSection(
                         agents = agents,
-                        presetId = discPreset,
+                        modes = discModes,
+                        modesLoading = discModesLoading,
+                        selectedMode = selectedDiscMode,
                         title = discTitle,
                         maxRounds = discMaxRounds,
                         chairId = discChairId,
                         participants = discParticipants,
-                        onPresetChange = { nextPreset ->
-                            discPreset = nextPreset
-                            discMaxRounds = discussionPresetMeta(nextPreset).defaultMaxRounds
-                            val fresh = defaultDiscussionParticipants(nextPreset, agents)
+                        onSelectMode = { nextMode ->
+                            discModeId = nextMode.id
+                            appliedModeId = nextMode.id
+                            discMaxRounds = nextMode.defaults.maxRounds.takeIf { it > 0 } ?: 3
+                            val fresh = defaultDiscussionParticipants(nextMode, agents)
                             discParticipants = fresh
-                            discChairId = defaultDiscussionChairId(nextPreset, fresh)
+                            discChairId = defaultDiscussionChairId(nextMode, fresh)
+                        },
+                        onAuthorMode = {
+                            discussionMode = false
+                            draftText = AUTHOR_MODE_PROMPT
                         },
                         onTitleChange = { discTitle = it },
                         onMaxRoundsChange = { discMaxRounds = it },
@@ -346,14 +401,20 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
             item { Spacer(Modifier.height(12.dp)) }
         }
 
-        val canStartDiscussion = discussionMode && chosenWorkspace != null && discParticipants.size >= 2 && discParticipants.all { it.agent.isNotBlank() }
+        val discError = when {
+            selectedDiscMode == null -> if (discModesLoading) "正在加载讨论模式…" else "没有可用的讨论模式"
+            else -> validateDiscussionParticipants(selectedDiscMode, discParticipants)
+        }
+        val canStartDiscussion = discussionMode && chosenWorkspace != null && selectedDiscMode != null && discError == null
         Composer(
             placeholder = when {
-                discussionMode -> "输入讨论议题，发起「${discussionPresetMeta(discPreset).title}」…"
+                discussionMode -> discError ?: "输入讨论议题，发起「${selectedDiscMode!!.title}」…"
                 agent != null -> "让 ${agentProductName(agent.id, agent.title)} 做点什么…（输入 / 调用命令）"
                 else -> "选择工作区和智能体开始…"
             },
             running = false,
+            text = draftText,
+            onTextChange = { draftText = it },
             accentColor = accent,
             commands = if (discussionMode) emptyList() else slashMenuItems,
             enabled = if (discussionMode) canStartDiscussion else (agent != null && chosenWorkspace != null),
@@ -363,6 +424,7 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
                 try {
                     val targetNode = nodeId!!
                     val created = if (discussionMode) {
+                        val modeObj = selectedDiscMode!!
                         hub.node(targetNode).sessions.createSession(createSessionRequest {
                             this.workspace = chosenWorkspace!!
                             this.agent = DISCUSSION_AGENT_ID
@@ -370,7 +432,7 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
                             this.text = text
                             this.attachments += attachments
                             this.discussion = discussionConfig {
-                                this.preset = discPreset
+                                this.preset = modeObj.id
                                 this.maxRounds = discMaxRounds
                                 this.chairParticipantId = discChairId
                                 this.participants += discParticipants.map { p ->
@@ -408,14 +470,16 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
             onStop = {},
         ) {
             if (discussionMode) {
-                val preset = discussionPresetMeta(discPreset)
-                PillChip(
-                    label = "${preset.title} · ${discParticipants.size}人 · 最多 ${discMaxRounds} 轮",
-                    onClick = {},
-                    textColor = extra.clayEmphasized,
-                    containerColor = extra.clay.copy(alpha = 0.12f),
-                    borderColor = extra.clay.copy(alpha = 0.30f),
-                )
+                selectedDiscMode?.let { modeObj ->
+                    val writableSuffix = if (discussionModeCanEdit(modeObj)) " · 可写" else ""
+                    PillChip(
+                        label = "${modeObj.title} · ${discParticipants.size}人$writableSuffix · 最多 ${discMaxRounds} 轮",
+                        onClick = {},
+                        textColor = extra.clayEmphasized,
+                        containerColor = extra.clay.copy(alpha = 0.12f),
+                        borderColor = extra.clay.copy(alpha = 0.30f),
+                    )
+                }
             } else if (agent != null) {
                 if (agent.modelsCount > 0) {
                     val visibleModels = agent.modelsList.filter { !it.hidden || it.id == model }

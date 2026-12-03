@@ -9,17 +9,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Star
@@ -33,16 +31,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import molchuan.node.v1.Agent
 import molchuan.node.v1.DiscussionEntry
 import molchuan.node.v1.DiscussionEntryKind
-import molchuan.node.v1.DiscussionParticipant
+import molchuan.node.v1.DiscussionMode
+import molchuan.node.v1.DiscussionModeInfo
 import molchuan.node.v1.DiscussionProgress
+import molchuan.node.v1.DiscussionRole
 import molchuan.node.v1.DiscussionVoteStatus
 import molchuan.node.v1.Item
 import molchuan.node.v1.Session
@@ -52,64 +52,24 @@ import top.onemolchuan.code.state.NodeData
 
 const val DISCUSSION_AGENT_ID = "discussion"
 
+const val AUTHOR_MODE_PROMPT =
+    "先运行 `\"\$MOLCHUAN_CLI\" discuss modes --guide` 了解写法，再在 `.molchuan/` 下新增一个讨论模式：（在这里描述你想要的玩法）。写完运行 `\"\$MOLCHUAN_CLI\" discuss modes --check` 和 `\"\$MOLCHUAN_CLI\" discuss modes --dry-run <id>`，直到都通过。"
+
+private val BUILTIN_FIELD_KEYS = setOf("STANCE", "CONFIDENCE", "STATUS")
+
 fun isDiscussionSession(session: Session?): Boolean = session?.agent == DISCUSSION_AGENT_ID
 
-data class DiscussionRoleMeta(val id: String, val label: String, val isChair: Boolean = false)
-
-data class DiscussionPresetMeta(
-    val id: String,
-    val title: String,
-    val description: String,
-    val defaultMaxRounds: Int,
-    val roles: List<DiscussionRoleMeta>,
-)
-
-val DISCUSSION_PRESETS: List<DiscussionPresetMeta> = listOf(
-    DiscussionPresetMeta(
-        id = "committee",
-        title = "圆桌会诊",
-        description = "独立盲答 → 交叉质询 → 主席综合共识与分歧",
-        defaultMaxRounds = 3,
-        roles = listOf(DiscussionRoleMeta("member", "成员")),
-    ),
-    DiscussionPresetMeta(
-        id = "oxford",
-        title = "正反辩论",
-        description = "正反方独立立论与交锋质询 → 中立裁判裁决",
-        defaultMaxRounds = 3,
-        roles = listOf(
-            DiscussionRoleMeta("pro", "正方"),
-            DiscussionRoleMeta("con", "反方"),
-            DiscussionRoleMeta("judge", "裁判", isChair = true),
-        ),
-    ),
-    DiscussionPresetMeta(
-        id = "review",
-        title = "方案评审",
-        description = "主讲陈述 → 评审者盲审 → 答辩复审 → 评审结论（全员只读）",
-        defaultMaxRounds = 4,
-        roles = listOf(
-            DiscussionRoleMeta("author", "主讲人", isChair = true),
-            DiscussionRoleMeta("reviewer", "评审者"),
-        ),
-    ),
-)
-
-fun discussionPresetMeta(id: String): DiscussionPresetMeta =
-    DISCUSSION_PRESETS.firstOrNull { it.id == id } ?: DISCUSSION_PRESETS.first()
-
-fun discussionRoleLabel(presetId: String, roleId: String): String {
-    discussionPresetMeta(presetId).roles.firstOrNull { it.id == roleId }?.let { return it.label }
-    return when (roleId) {
-        "member" -> "成员"
-        "pro" -> "正方"
-        "con" -> "反方"
-        "judge" -> "裁判"
-        "author" -> "主讲人"
-        "reviewer" -> "评审者"
-        else -> roleId
-    }
+fun discussionModeSourceLabel(source: String): String = when (source) {
+    "builtin" -> "内置"
+    "user" -> "用户"
+    "workspace" -> "仓库"
+    else -> source
 }
+
+fun discussionModeCanEdit(mode: DiscussionMode): Boolean = mode.rolesList.any { it.canEdit }
+
+fun discussionRoleLabel(mode: DiscussionMode, roleId: String): String =
+    mode.rolesList.firstOrNull { it.id == roleId }?.label?.ifBlank { roleId } ?: roleId
 
 fun discussionEntryKindLabel(kind: DiscussionEntryKind): String = when (kind) {
     DiscussionEntryKind.DISCUSSION_ENTRY_KIND_BLIND -> "独立盲答"
@@ -118,6 +78,16 @@ fun discussionEntryKindLabel(kind: DiscussionEntryKind): String = when (kind) {
     DiscussionEntryKind.DISCUSSION_ENTRY_KIND_SYNTHESIS -> "主席总结"
     else -> "发言"
 }
+
+fun discussionEntryStageLabel(entry: DiscussionEntry): String =
+    entry.stageName.ifBlank { discussionEntryKindLabel(entry.kind) }
+
+/** Returns parsed output fields other than the three dedicated stance/confidence/status capsules. */
+fun discussionExtraFields(entry: DiscussionEntry): List<Pair<String, String>> =
+    entry.fieldsMap.entries
+        .filter { it.key.uppercase() !in BUILTIN_FIELD_KEYS }
+        .sortedBy { it.key }
+        .map { it.key to it.value }
 
 fun discussionConfidenceLabel(confidence: String): String = when (confidence.lowercase()) {
     "high" -> "高置信"
@@ -150,22 +120,68 @@ data class DraftDiscussionParticipant(
     val role: String,
 )
 
-fun defaultDiscussionParticipants(presetId: String, agents: List<Agent>): List<DraftDiscussionParticipant> {
-    val enabled = agents.filter { it.unavailableReason.isEmpty() }
-    val roles = when (presetId) {
-        "oxford" -> listOf("pro", "con", "judge")
-        "review" -> if (enabled.size >= 3) listOf("author", "reviewer", "reviewer") else listOf("author", "reviewer")
-        else -> if (enabled.size >= 3) listOf("member", "member", "member") else listOf("member", "member")
+fun minParticipantsForMode(mode: DiscussionMode): Int =
+    maxOf(2, mode.rolesList.sumOf { it.minCount })
+
+/** Sum of role maxCount limits, or null when any role has unlimited (0) capacity. */
+fun maxParticipantsForMode(mode: DiscussionMode): Int? =
+    if (mode.rolesList.any { it.maxCount == 0 }) null else mode.rolesList.sumOf { it.maxCount }
+
+/**
+ * Picks the next default role in declaration order: fills every role's minCount first,
+ * then assigns extras to the first role still under maxCount (0 means unlimited).
+ */
+fun pickDefaultDiscussionRole(roles: List<DiscussionRole>, counts: Map<String, Int>): String {
+    for (r in roles) {
+        if ((counts[r.id] ?: 0) < r.minCount) return r.id
     }
+    for (r in roles) {
+        if (r.maxCount == 0 || (counts[r.id] ?: 0) < r.maxCount) return r.id
+    }
+    return roles.first().id
+}
+
+fun validateDiscussionParticipants(
+    mode: DiscussionMode,
+    participants: List<DraftDiscussionParticipant>,
+): String? {
+    if (participants.size < 2) return "请先配置至少 2 位可用参与者"
+    if (participants.any { it.agent.isBlank() }) return "请为每位参与者选择可用智能体"
+    val counts = HashMap<String, Int>()
+    for (p in participants) counts[p.role] = (counts[p.role] ?: 0) + 1
+    for (r in mode.rolesList) {
+        val cnt = counts[r.id] ?: 0
+        val label = r.label.ifBlank { r.id }
+        if (cnt < r.minCount) return "「$label」至少需要 ${r.minCount} 位（当前 $cnt 位）"
+        if (r.maxCount > 0 && cnt > r.maxCount) return "「$label」最多允许 ${r.maxCount} 位（当前 $cnt 位）"
+    }
+    return null
+}
+
+fun defaultDiscussionParticipants(mode: DiscussionMode, agents: List<Agent>): List<DraftDiscussionParticipant> {
+    val enabled = agents.filter { it.unavailableReason.isEmpty() }
+    val minTotal = minParticipantsForMode(mode)
+    val maxTotal = maxParticipantsForMode(mode)
+    val desired = maxOf(minTotal, enabled.size.coerceAtMost(3))
+    val count = if (maxTotal == null) desired else minOf(maxTotal, desired)
+
+    val roleCounts = HashMap<String, Int>()
+    val roles = ArrayList<String>(count)
+    repeat(count) {
+        val role = pickDefaultDiscussionRole(mode.rolesList, roleCounts)
+        roles += role
+        roleCounts[role] = (roleCounts[role] ?: 0) + 1
+    }
+
     val seen = HashMap<String, Int>()
     return roles.mapIndexed { idx, role ->
         val a = enabled.getOrNull(idx % enabled.size.coerceAtLeast(1))
         val base = a?.let { agentShortName(it.id, it.title) } ?: "参与者 ${idx + 1}"
-        val count = (seen[base] ?: 0) + 1
-        seen[base] = count
+        val n = (seen[base] ?: 0) + 1
+        seen[base] = n
         DraftDiscussionParticipant(
             id = "p${idx + 1}",
-            name = if (count > 1) "$base #$count" else base,
+            name = if (n > 1) "$base #$n" else base,
             agent = a?.id.orEmpty(),
             model = a?.defaultModel.orEmpty(),
             role = role,
@@ -173,13 +189,10 @@ fun defaultDiscussionParticipants(presetId: String, agents: List<Agent>): List<D
     }
 }
 
-fun defaultDiscussionChairId(presetId: String, participants: List<DraftDiscussionParticipant>): String {
-    val preset = discussionPresetMeta(presetId)
-    val chairRole = preset.roles.firstOrNull { it.isChair }?.id
-    if (chairRole != null) {
-        participants.firstOrNull { it.role == chairRole }?.let { return it.id }
-    }
-    return participants.firstOrNull()?.id.orEmpty()
+fun defaultDiscussionChairId(mode: DiscussionMode, participants: List<DraftDiscussionParticipant>): String {
+    val chairRoleIds = mode.rolesList.filter { it.isChair }.mapTo(HashSet()) { it.id }
+    return participants.firstOrNull { it.role in chairRoleIds }?.id
+        ?: participants.firstOrNull()?.id.orEmpty()
 }
 
 private fun isAsciiEmailLocalChar(ch: Char): Boolean =
@@ -211,12 +224,15 @@ fun applyMentionCompletion(text: String, name: String): String {
 @Composable
 fun DiscussionSetupSection(
     agents: List<Agent>,
-    presetId: String,
+    modes: List<DiscussionModeInfo>,
+    modesLoading: Boolean,
+    selectedMode: DiscussionMode?,
     title: String,
     maxRounds: Int,
     chairId: String,
     participants: List<DraftDiscussionParticipant>,
-    onPresetChange: (String) -> Unit,
+    onSelectMode: (DiscussionMode) -> Unit,
+    onAuthorMode: () -> Unit,
     onTitleChange: (String) -> Unit,
     onMaxRoundsChange: (Int) -> Unit,
     onChairChange: (String) -> Unit,
@@ -224,228 +240,335 @@ fun DiscussionSetupSection(
 ) {
     val extra = LocalExtra.current
     val enabled = agents.filter { it.unavailableReason.isEmpty() }
-    val preset = discussionPresetMeta(presetId)
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // Preset pills
-        SectionHeading("讨论预设", Modifier.padding(start = 0.dp))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            for (p in DISCUSSION_PRESETS) {
-                val selected = p.id == presetId
-                PillChip(
-                    label = p.title,
-                    onClick = { onPresetChange(p.id) },
-                    textColor = if (selected) ClaudeClay else MaterialTheme.colorScheme.onSurface,
-                    containerColor = if (selected) ClaudeClay.copy(alpha = 0.14f) else extra.raised,
-                    borderColor = if (selected) ClaudeClay else extra.ring,
-                )
-            }
-        }
-        Muted(preset.description)
-
-        // Title + round cap row
+        // Modes header + "Author a mode" button
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OutlinedTextField(
-                value = title,
-                onValueChange = onTitleChange,
-                singleLine = true,
-                placeholder = { Text("讨论标题（可选）", style = MaterialTheme.typography.bodySmall) },
-                modifier = Modifier.weight(1f),
-                textStyle = MaterialTheme.typography.bodySmall,
+            SectionHeading("讨论模式", Modifier.weight(1f).padding(start = 0.dp))
+            PillChip(
+                label = "让智能体帮我写模式",
+                onClick = onAuthorMode,
+                leading = { Icon(Icons.Filled.AutoAwesome, null, Modifier.size(14.dp), tint = ClaudeClay) },
+                textColor = ClaudeClay,
+                containerColor = ClaudeClay.copy(alpha = 0.12f),
+                borderColor = ClaudeClay.copy(alpha = 0.35f),
             )
-            Row(
-                Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(extra.raised)
-                    .border(1.dp, extra.ring, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text("轮数", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                IconButton(
-                    onClick = { onMaxRoundsChange((maxRounds - 1).coerceAtLeast(1)) },
-                    modifier = Modifier.size(26.dp),
-                ) { Text("-", style = MaterialTheme.typography.labelLarge) }
-                Text("$maxRounds", style = Mono, fontWeight = FontWeight.SemiBold)
-                IconButton(
-                    onClick = { onMaxRoundsChange((maxRounds + 1).coerceAtMost(8)) },
-                    modifier = Modifier.size(26.dp),
-                ) { Text("+", style = MaterialTheme.typography.labelLarge) }
-            }
         }
 
-        // Participants list
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SectionHeading("参与者（全员只读 · ${participants.size} 人）", Modifier.weight(1f).padding(start = 0.dp))
-            if (participants.size < 6 && enabled.isNotEmpty()) {
-                PillChip(
-                    label = "添加参与者",
-                    onClick = {
-                        val idx = participants.size
-                        val a = enabled[idx % enabled.size]
-                        val defaultRole = preset.roles.last().id
-                        val base = agentShortName(a.id, a.title)
-                        val count = participants.count { it.agent == a.id } + 1
-                        onParticipantsChange(
-                            participants + DraftDiscussionParticipant(
-                                id = "p${idx + 1}",
-                                name = if (count > 1) "$base #$count" else base,
-                                agent = a.id,
-                                model = a.defaultModel,
-                                role = defaultRole,
-                            ),
-                        )
-                    },
-                    leading = { Icon(Icons.Filled.Add, null, Modifier.size(14.dp), tint = ClaudeClay) },
-                    textColor = ClaudeClay,
-                    containerColor = ClaudeClay.copy(alpha = 0.12f),
-                    borderColor = ClaudeClay.copy(alpha = 0.35f),
-                )
-            }
-        }
-
-        participants.forEachIndexed { idx, p ->
-            val ag = enabled.firstOrNull { it.id == p.agent }
-            val isChair = p.id == chairId
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(CardShape)
-                    .background(extra.raised)
-                    .border(1.dp, if (isChair) ClaudeClay.copy(alpha = 0.45f) else extra.ring, CardShape)
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    IconButton(
-                        onClick = { onChairChange(p.id) },
-                        modifier = Modifier.size(28.dp),
+        if (modesLoading && modes.isEmpty()) {
+            Muted("正在加载讨论模式…")
+        } else if (modes.isEmpty()) {
+            Muted("未找到讨论模式")
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (info in modes) {
+                    val broken = info.error.isNotEmpty()
+                    val mode = info.mode
+                    val selected = !broken && selectedMode != null && mode.id == selectedMode.id
+                    val canEdit = !broken && discussionModeCanEdit(mode)
+                    val modeTitle = mode.title.ifBlank { mode.id.ifBlank { info.path.ifBlank { "清单解析失败" } } }
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .alpha(if (broken) 0.6f else 1f)
+                            .clip(CardShape)
+                            .background(
+                                when {
+                                    broken -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                                    selected -> ClaudeClay.copy(alpha = 0.12f)
+                                    else -> extra.raised
+                                },
+                            )
+                            .border(
+                                width = if (selected) 1.5.dp else 1.dp,
+                                color = if (selected) ClaudeClay else extra.ring,
+                                shape = CardShape,
+                            )
+                            .clickable(enabled = !broken) { onSelectMode(mode) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Icon(
-                            if (isChair) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                            contentDescription = if (isChair) "当前主席" else "设为主席",
-                            tint = if (isChair) ClaudeClay else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                    AgentBrandIcon(p.agent, size = 18.dp)
-                    OutlinedTextField(
-                        value = p.name,
-                        onValueChange = { nextName ->
-                            onParticipantsChange(participants.mapIndexed { i, it -> if (i == idx) it.copy(name = nextName) else it })
-                        },
-                        singleLine = true,
-                        placeholder = { Text("显示名（用于 @）", style = MaterialTheme.typography.bodySmall) },
-                        modifier = Modifier.weight(1f),
-                        textStyle = MaterialTheme.typography.bodySmall,
-                    )
-                    if (participants.size > 2) {
-                        IconButton(
-                            onClick = {
-                                val next = participants.filterIndexed { i, _ -> i != idx }
-                                onParticipantsChange(next)
-                                if (isChair) onChairChange(next.firstOrNull()?.id.orEmpty())
-                            },
-                            modifier = Modifier.size(28.dp),
-                        ) {
-                            Icon(Icons.Filled.Close, contentDescription = "移除参与者", modifier = Modifier.size(16.dp))
-                        }
-                    }
-                }
-
-                // Agent selector chips
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    for (a in enabled) {
-                        val sel = a.id == p.agent
-                        PillChip(
-                            label = agentShortName(a.id, a.title),
-                            onClick = {
-                                onParticipantsChange(
-                                    participants.mapIndexed { i, it ->
-                                        if (i == idx) it.copy(agent = a.id, model = a.defaultModel, name = agentShortName(a.id, a.title))
-                                        else it
-                                    },
-                                )
-                            },
-                            leading = { AgentBrandIcon(a.id, size = 14.dp) },
-                            textColor = if (sel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                            containerColor = if (sel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                            borderColor = if (sel) MaterialTheme.colorScheme.primary else extra.ring,
-                        )
-                    }
-                }
-
-                // Role + Model pickers
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (preset.roles.size > 1) {
                         FlowRow(
-                            Modifier.weight(1f),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            for (r in preset.roles) {
-                                val sel = r.id == p.role
-                                PillChip(
-                                    label = r.label,
-                                    onClick = {
-                                        onParticipantsChange(
-                                            participants.mapIndexed { i, it -> if (i == idx) it.copy(role = r.id) else it },
-                                        )
-                                    },
-                                    textColor = if (sel) ClaudeClay else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    containerColor = if (sel) ClaudeClay.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
-                                    borderColor = if (sel) ClaudeClay.copy(alpha = 0.45f) else extra.ring,
+                            Text(
+                                text = modeTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = when {
+                                    broken -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    selected -> ClaudeClay
+                                    else -> MaterialTheme.colorScheme.onSurface
+                                },
+                            )
+                            Text(
+                                text = discussionModeSourceLabel(info.source),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .border(1.dp, extra.ring, CircleShape)
+                                    .padding(horizontal = 6.dp, vertical = 1.dp),
+                            )
+                            if (canEdit) {
+                                Text(
+                                    text = "可写",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = extra.warning,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(extra.warning.copy(alpha = 0.14f))
+                                        .border(1.dp, extra.warning.copy(alpha = 0.35f), CircleShape)
+                                        .padding(horizontal = 6.dp, vertical = 1.dp),
                                 )
                             }
                         }
-                    } else {
-                        Text(
-                            "角色：${discussionRoleLabel(presetId, p.role)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        if (broken) {
+                            Text(
+                                text = info.error,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        } else if (mode.description.isNotBlank()) {
+                            Text(
+                                text = mode.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (selectedMode != null) {
+            val editable = discussionModeCanEdit(selectedMode)
+            val minParticipants = minParticipantsForMode(selectedMode)
+            val maxParticipants = maxParticipantsForMode(selectedMode)
+            val roundsCap = maxOf(16, selectedMode.defaults.maxRounds)
+            val validationError = validateDiscussionParticipants(selectedMode, participants)
+
+            // Title + round cap row
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = onTitleChange,
+                    singleLine = true,
+                    placeholder = { Text("讨论标题（可选）", style = MaterialTheme.typography.bodySmall) },
+                    modifier = Modifier.weight(1f),
+                    textStyle = MaterialTheme.typography.bodySmall,
+                )
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(extra.raised)
+                        .border(1.dp, extra.ring, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text("轮数", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    IconButton(
+                        onClick = { onMaxRoundsChange((maxRounds - 1).coerceAtLeast(1)) },
+                        modifier = Modifier.size(26.dp),
+                    ) { Text("-", style = MaterialTheme.typography.labelLarge) }
+                    Text("$maxRounds", style = Mono, fontWeight = FontWeight.SemiBold)
+                    IconButton(
+                        onClick = { onMaxRoundsChange((maxRounds + 1).coerceAtMost(roundsCap)) },
+                        modifier = Modifier.size(26.dp),
+                    ) { Text("+", style = MaterialTheme.typography.labelLarge) }
+                }
+            }
+
+            // Participants list
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SectionHeading(
+                    "参与者（${if (editable) "可写" else "全员只读"} · ${participants.size} 人）",
+                    Modifier.weight(1f).padding(start = 0.dp),
+                )
+                if ((maxParticipants == null || participants.size < maxParticipants) && enabled.isNotEmpty()) {
+                    PillChip(
+                        label = "添加参与者",
+                        onClick = {
+                            val idx = participants.size
+                            val a = enabled[idx % enabled.size]
+                            val counts = HashMap<String, Int>()
+                            for (p in participants) counts[p.role] = (counts[p.role] ?: 0) + 1
+                            val defaultRole = pickDefaultDiscussionRole(selectedMode.rolesList, counts)
+                            val base = agentShortName(a.id, a.title)
+                            val count = participants.count { it.agent == a.id } + 1
+                            onParticipantsChange(
+                                participants + DraftDiscussionParticipant(
+                                    id = "p${idx + 1}",
+                                    name = if (count > 1) "$base #$count" else base,
+                                    agent = a.id,
+                                    model = a.defaultModel,
+                                    role = defaultRole,
+                                ),
+                            )
+                        },
+                        leading = { Icon(Icons.Filled.Add, null, Modifier.size(14.dp), tint = ClaudeClay) },
+                        textColor = ClaudeClay,
+                        containerColor = ClaudeClay.copy(alpha = 0.12f),
+                        borderColor = ClaudeClay.copy(alpha = 0.35f),
+                    )
+                }
+            }
+
+            if (validationError != null) {
+                Text(
+                    text = validationError,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
+            participants.forEachIndexed { idx, p ->
+                val ag = enabled.firstOrNull { it.id == p.agent }
+                val isChair = p.id == chairId
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(CardShape)
+                        .background(extra.raised)
+                        .border(1.dp, if (isChair) ClaudeClay.copy(alpha = 0.45f) else extra.ring, CardShape)
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        IconButton(
+                            onClick = { onChairChange(p.id) },
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(
+                                if (isChair) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                                contentDescription = if (isChair) "当前主席" else "设为主席",
+                                tint = if (isChair) ClaudeClay else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        AgentBrandIcon(p.agent, size = 18.dp)
+                        OutlinedTextField(
+                            value = p.name,
+                            onValueChange = { nextName ->
+                                onParticipantsChange(participants.mapIndexed { i, it -> if (i == idx) it.copy(name = nextName) else it })
+                            },
+                            singleLine = true,
+                            placeholder = { Text("显示名（用于 @）", style = MaterialTheme.typography.bodySmall) },
                             modifier = Modifier.weight(1f),
+                            textStyle = MaterialTheme.typography.bodySmall,
                         )
+                        if (participants.size > minParticipants) {
+                            IconButton(
+                                onClick = {
+                                    val next = participants.filterIndexed { i, _ -> i != idx }
+                                    onParticipantsChange(next)
+                                    if (isChair) onChairChange(next.firstOrNull()?.id.orEmpty())
+                                },
+                                modifier = Modifier.size(28.dp),
+                            ) {
+                                Icon(Icons.Filled.Close, contentDescription = "移除参与者", modifier = Modifier.size(16.dp))
+                            }
+                        }
                     }
 
-                    val visibleModels = ag?.modelsList.orEmpty().filter { !it.hidden }
-                    if (visibleModels.isNotEmpty()) {
-                        val curModelTitle = visibleModels.firstOrNull { it.id == p.model }?.title?.ifBlank { p.model } ?: "默认模型"
-                        PillChip(
-                            label = curModelTitle,
-                            onClick = {
-                                val ids = listOf("") + visibleModels.map { it.id }
-                                val curIdx = ids.indexOf(p.model).coerceAtLeast(0)
-                                val nextModel = ids[(curIdx + 1) % ids.size]
-                                onParticipantsChange(
-                                    participants.mapIndexed { i, it -> if (i == idx) it.copy(model = nextModel) else it },
-                                )
-                            },
-                            textColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            borderColor = extra.ring,
-                        )
+                    // Agent selector chips
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        for (a in enabled) {
+                            val sel = a.id == p.agent
+                            PillChip(
+                                label = agentShortName(a.id, a.title),
+                                onClick = {
+                                    onParticipantsChange(
+                                        participants.mapIndexed { i, it ->
+                                            if (i == idx) it.copy(agent = a.id, model = a.defaultModel, name = agentShortName(a.id, a.title))
+                                            else it
+                                        },
+                                    )
+                                },
+                                leading = { AgentBrandIcon(a.id, size = 14.dp) },
+                                textColor = if (sel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                containerColor = if (sel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                                borderColor = if (sel) MaterialTheme.colorScheme.primary else extra.ring,
+                            )
+                        }
+                    }
+
+                    // Role + Model pickers
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (selectedMode.rolesCount > 1) {
+                            FlowRow(
+                                Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                for (r in selectedMode.rolesList) {
+                                    val sel = r.id == p.role
+                                    val roleText = r.label.ifBlank { r.id }
+                                    PillChip(
+                                        label = if (r.canEdit) "$roleText（可写）" else roleText,
+                                        onClick = {
+                                            onParticipantsChange(
+                                                participants.mapIndexed { i, it -> if (i == idx) it.copy(role = r.id) else it },
+                                            )
+                                        },
+                                        textColor = if (sel) ClaudeClay else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        containerColor = if (sel) ClaudeClay.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
+                                        borderColor = if (sel) ClaudeClay.copy(alpha = 0.45f) else extra.ring,
+                                    )
+                                }
+                            }
+                        } else {
+                            Text(
+                                "角色：${discussionRoleLabel(selectedMode, p.role)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+
+                        val visibleModels = ag?.modelsList.orEmpty().filter { !it.hidden }
+                        if (visibleModels.isNotEmpty()) {
+                            val curModelTitle = visibleModels.firstOrNull { it.id == p.model }?.title?.ifBlank { p.model } ?: "默认模型"
+                            PillChip(
+                                label = curModelTitle,
+                                onClick = {
+                                    val ids = listOf("") + visibleModels.map { it.id }
+                                    val curIdx = ids.indexOf(p.model).coerceAtLeast(0)
+                                    val nextModel = ids[(curIdx + 1) % ids.size]
+                                    onParticipantsChange(
+                                        participants.mapIndexed { i, it -> if (i == idx) it.copy(model = nextModel) else it },
+                                    )
+                                },
+                                textColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                borderColor = extra.ring,
+                            )
+                        }
                     }
                 }
             }
@@ -461,15 +584,16 @@ fun DiscussionEntryCard(
     nodeId: String,
     workspace: String?,
     entry: DiscussionEntry,
-    presetId: String = "",
+    mode: DiscussionMode,
     onOpenSession: ((targetNodeId: String, targetSession: String) -> Unit)? = null,
 ) {
     val extra = LocalExtra.current
     val isSynthesis = entry.kind == DiscussionEntryKind.DISCUSSION_ENTRY_KIND_SYNTHESIS
-    val roleText = discussionRoleLabel(presetId, entry.role)
-    val kindText = discussionEntryKindLabel(entry.kind)
+    val roleText = discussionRoleLabel(mode, entry.role)
+    val stageText = discussionEntryStageLabel(entry)
     val confText = discussionConfidenceLabel(entry.confidence)
     val statusText = discussionVoteStatusLabel(entry.status)
+    val extraFields = discussionExtraFields(entry)
     val targetNode = entry.nodeId.ifBlank { nodeId }
 
     Column(
@@ -514,7 +638,7 @@ fun DiscussionEntryCard(
                     )
                     if (isSynthesis) {
                         Text(
-                            "主席总结",
+                            stageText,
                             style = MaterialTheme.typography.labelSmall,
                             color = ClaudeClay,
                             fontWeight = FontWeight.SemiBold,
@@ -536,8 +660,12 @@ fun DiscussionEntryCard(
                     }
                 }
                 val metaLine = buildString {
-                    if (!isSynthesis && entry.round > 0) append("第 ${entry.round} 轮 · $kindText")
-                    else if (isSynthesis && roleText.isNotBlank()) append(roleText)
+                    if (!isSynthesis) {
+                        if (entry.round > 0) append("第 ${entry.round} 轮 · $stageText")
+                        else append(stageText)
+                    } else if (roleText.isNotBlank()) {
+                        append(roleText)
+                    }
                     if (entry.model.isNotBlank()) {
                         if (isNotEmpty()) append(" · ")
                         append(entry.model)
@@ -578,8 +706,8 @@ fun DiscussionEntryCard(
             }
         }
 
-        // Stance, confidence & PASS/BLOCKED capsules
-        if (entry.stance.isNotBlank() || confText.isNotBlank() || statusText.isNotBlank()) {
+        // Stance, confidence, PASS/BLOCKED and custom output field capsules
+        if (entry.stance.isNotBlank() || confText.isNotBlank() || statusText.isNotBlank() || extraFields.isNotEmpty()) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -626,6 +754,18 @@ fun DiscussionEntryCard(
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(stColor.copy(alpha = 0.12f))
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+                for ((key, value) in extraFields) {
+                    Text(
+                        "$key: $value",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .border(1.dp, extra.ring, CircleShape)
                             .padding(horizontal = 8.dp, vertical = 2.dp),
                     )
                 }
@@ -750,6 +890,7 @@ fun DiscussionParticipantsPanelSection(
     if (!session.hasDiscussion() || session.discussion.participantsCount == 0) return
     val extra = LocalExtra.current
     val cfg = session.discussion
+    val mode = cfg.modeSnapshot
     val latestProgress = timelineItems.lastOrNull { it.bodyCase == Item.BodyCase.DISCUSSION_PROGRESS }?.discussionProgress
     val progressById = latestProgress?.participantsList?.associateBy { it.participantId }.orEmpty()
 
@@ -759,7 +900,7 @@ fun DiscussionParticipantsPanelSection(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "讨论参与者 · ${discussionPresetMeta(cfg.preset).title}",
+                "讨论参与者 · ${mode.title}",
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.weight(1f),
             )
@@ -829,7 +970,7 @@ fun DiscussionParticipantsPanelSection(
                             }
                         }
                         val detail = listOfNotNull(
-                            discussionRoleLabel(cfg.preset, p.role).takeIf { it.isNotBlank() },
+                            discussionRoleLabel(mode, p.role).takeIf { it.isNotBlank() },
                             p.model.takeIf { it.isNotBlank() },
                             discussionParticipantStateLabel(liveState).takeIf { liveState.isNotBlank() },
                         ).joinToString(" · ")
