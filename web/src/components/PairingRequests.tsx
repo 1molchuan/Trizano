@@ -78,7 +78,7 @@ function NodeEnrollmentCard({ enrollment: e }: { enrollment: NodeEnrollment }) {
   const entry = e.role === EnrollmentRole.ENTRY;
   const decide = (approve: boolean) =>
     run(
-      approve ? (entry ? "无法批准入口" : "无法批准节点") : entry ? "无法拒绝入口" : "无法拒绝节点",
+      `${approve ? "无法批准" : "无法拒绝"}${entry ? "入口" : "节点"}`,
       (signal) => hub.nodes.decideNodeEnrollment({ enrollment: e.enrollment, approve, code: approve ? code : "" }, { signal }),
     );
   const meta = e.metadata;
