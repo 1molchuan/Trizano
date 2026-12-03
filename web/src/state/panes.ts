@@ -38,6 +38,8 @@ export interface FilesState {
   treeWidth: number;
   line?: number;
   lineNonce?: number;
+  /** Bumped when opening or following a file without a line, so review mode scrolls to its first hunk. */
+  hunkNonce?: number;
 }
 
 export interface IdeSaved {
@@ -56,6 +58,8 @@ export interface PanesState {
   lastLayout: PaneLayout;
   /** By scope: the layout and sidebar state saved when entering IDE mode. */
   ide: Record<string, IdeSaved>;
+  /** By scope: whether IDE mode follows files modified by the running agent (default true). */
+  followAgent: Record<string, boolean>;
   /** By wsKey. */
   files: Record<string, FilesState>;
   /** By wsKey: the terminal shown. */
@@ -79,6 +83,7 @@ const initial: PanesState = {
   layouts: {},
   lastLayout: EMPTY_LAYOUT,
   ide: {},
+  followAgent: {},
   files: {},
   terminals: {},
   browserTabs: {},
@@ -154,6 +159,7 @@ function panesOf(raw: unknown): PanesState | undefined {
     layouts: Object.fromEntries(layouts),
     lastLayout: { ...(layoutFrom(raw.lastLayout) ?? EMPTY_LAYOUT), maximized: null },
     ide: Object.fromEntries(ide),
+    followAgent: entriesOf(raw.followAgent, (x): x is boolean => typeof x === "boolean"),
     files: entriesOf(raw.files, isFiles),
     terminals: entriesOf(raw.terminals, (x): x is string | null => x === null || typeof x === "string"),
     browserTabs: entriesOf(raw.browserTabs, (x): x is string | null => x === null || typeof x === "string"),
@@ -196,6 +202,14 @@ export function useIdeMode(scope: string): boolean {
 
 export function useIdeSaved(scope: string): IdeSaved | undefined {
   return usePanes((s) => s.ide[scope]);
+}
+
+export function followAgentOf(state: PanesState, scope: string): boolean {
+  return state.followAgent[scope] ?? true;
+}
+
+export function useFollowAgent(scope: string): boolean {
+  return usePanes((s) => followAgentOf(s, scope));
 }
 
 export function useFiles(wsKey: string): FilesState {
@@ -493,14 +507,55 @@ export const panes = {
   resizeColumns(scope: string, widths: number[]) {
     setLayout(scope, (l) => ({ ...l, columns: l.columns.map((c, j) => ({ ...c, width: widths[j]! })) }));
   },
-  openFile(scope: string, wsKey: string, path: string, line?: number) {
+  setFollowAgent(scope: string, on: boolean) {
+    usePanes.setState((s) =>
+      followAgentOf(s, scope) === on ? s : { followAgent: { ...s.followAgent, [scope]: on } },
+    );
+  },
+  /** Opens a file modified by the running agent when IDE mode and follow are both on. */
+  followFile(scope: string, wsKey: string, path: string): boolean {
+    const state = usePanes.getState();
+    if (!(scope in state.ide) || !followAgentOf(state, scope)) return false;
     panes.open(scope, "files");
     setFilesOf(wsKey, (f) => ({
       tabs: f.tabs.includes(path) ? f.tabs : [...f.tabs, path],
       active: path,
-      line,
-      lineNonce: line !== undefined ? (f.lineNonce ?? 0) + 1 : f.lineNonce,
+      line: undefined,
+      hunkNonce: (f.hunkNonce ?? 0) + 1,
     }));
+    return true;
+  },
+  /** Switches to an open tab manually; pauses agent follow in IDE mode. */
+  selectFile(scope: string, wsKey: string, path: string) {
+    usePanes.setState((s) => {
+      const f = s.files[wsKey] ?? DEFAULT_FILES;
+      const switched = f.active !== path;
+      return {
+        files: { ...s.files, [wsKey]: { ...f, active: path, line: undefined } },
+        ...(switched && scope in s.ide ? { followAgent: { ...s.followAgent, [scope]: false } } : {}),
+      };
+    });
+  },
+  openFile(scope: string, wsKey: string, path: string, line?: number) {
+    panes.open(scope, "files");
+    usePanes.setState((s) => {
+      const f = s.files[wsKey] ?? DEFAULT_FILES;
+      const switched = f.active !== null && f.active !== path;
+      return {
+        files: {
+          ...s.files,
+          [wsKey]: {
+            ...f,
+            tabs: f.tabs.includes(path) ? f.tabs : [...f.tabs, path],
+            active: path,
+            line,
+            lineNonce: line !== undefined ? (f.lineNonce ?? 0) + 1 : f.lineNonce,
+            hunkNonce: line === undefined ? (f.hunkNonce ?? 0) + 1 : f.hunkNonce,
+          },
+        },
+        ...(switched && scope in s.ide ? { followAgent: { ...s.followAgent, [scope]: false } } : {}),
+      };
+    });
   },
   closeFile(wsKey: string, path: string) {
     setFilesOf(wsKey, (f) => {

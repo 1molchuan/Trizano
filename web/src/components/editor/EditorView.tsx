@@ -107,11 +107,21 @@ function findHunkIndexAtLine(changes: readonly HunkChange[], line: number): numb
   return idx;
 }
 
+function sameHunk(a: HunkChange, b: HunkChange): boolean {
+  return (
+    a.originalStartLineNumber === b.originalStartLineNumber &&
+    a.originalEndLineNumber === b.originalEndLineNumber &&
+    a.modifiedStartLineNumber === b.modifiedStartLineNumber &&
+    a.modifiedEndLineNumber === b.modifiedEndLineNumber
+  );
+}
+
 function buildHunkWidget(
   modified: monaco.editor.ICodeEditor,
   change: HunkChange,
   onReject: (c: HunkChange) => void,
   onAccept: (c: HunkChange) => void,
+  onRejectMenu?: (c: HunkChange, anchor: DOMRect) => void,
 ): monaco.editor.IContentWidget {
   const node = document.createElement("div");
   node.className = "ide-hunk-actions";
@@ -130,6 +140,21 @@ function buildHunkWidget(
   };
 
   addButton("拒绝", MOD_N, "reject", () => onReject(change));
+  if (onRejectMenu) {
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "ide-hunk-btn ide-hunk-btn--reject ide-hunk-btn--more";
+    more.title = "更多拒绝操作";
+    more.setAttribute("aria-label", "更多拒绝操作");
+    more.innerHTML =
+      '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
+    more.onmousedown = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      onRejectMenu(change, more.getBoundingClientRect());
+    };
+    node.append(more);
+  }
   addButton("接受", MOD_Y, "accept", () => onAccept(change));
 
   return {
@@ -148,7 +173,23 @@ function buildHunkWidget(
 }
 
 export default function EditorView(props: EditorTabProps) {
-  const { nodeId, workspace, wsKey, path, line, lineNonce, reviewing, reviewRev, fallback, onQuote } = props;
+  const {
+    nodeId,
+    workspace,
+    wsKey,
+    path,
+    line,
+    lineNonce,
+    revealHunkNonce,
+    reviewing,
+    reviewRev,
+    fallback,
+    onQuote,
+    hasNextReviewFile,
+    onNextReviewFile,
+    onRejectWithReason,
+    onUserEdit,
+  } = props;
   const tabKey = `${wsKey}\0${path}`;
 
   const codeFontSize = useSetting("codeFontSize");
@@ -167,6 +208,7 @@ export default function EditorView(props: EditorTabProps) {
   const [hunkCount, setHunkCount] = useState(0);
   const [activeHunk, setActiveHunk] = useState(0);
   const [hasSelection, setHasSelection] = useState(false);
+  const [rejectMenu, setRejectMenu] = useState<{ change: HunkChange; top: number; left: number } | null>(null);
 
   const conflict: ConflictKind | null = useSyncExternalStore(
     modelPool.subscribe,
@@ -183,6 +225,12 @@ export default function EditorView(props: EditorTabProps) {
   const busyRef = useRef(false);
   const onQuoteRef = useRef(onQuote);
   onQuoteRef.current = onQuote;
+  const onRejectWithReasonRef = useRef(onRejectWithReason);
+  onRejectWithReasonRef.current = onRejectWithReason;
+  const onUserEditRef = useRef(onUserEdit);
+  onUserEditRef.current = onUserEdit;
+  const lastRevealNonceRef = useRef(revealHunkNonce ?? 0);
+  const pendingRevealHunkRef = useRef((revealHunkNonce ?? 0) > 0 && !getEntry(wsKey, path)?.viewState);
 
   const setBusyState = (next: boolean) => {
     busyRef.current = next;
@@ -196,7 +244,24 @@ export default function EditorView(props: EditorTabProps) {
     setActiveHunk(0);
     activeHunkRef.current = 0;
     setHasSelection(false);
+    setRejectMenu(null);
+    pendingRevealHunkRef.current = false;
   }, [tabKey]);
+
+  // Dismiss the hunk reject menu on outside pointerdown or Escape.
+  useEffect(() => {
+    if (!rejectMenu) return;
+    const close = () => setRejectMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setRejectMenu(null);
+    };
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerdown", close);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [rejectMenu]);
 
   // Clear disk-diff overlay once conflict is resolved.
   useEffect(() => {
@@ -369,7 +434,7 @@ export default function EditorView(props: EditorTabProps) {
     }
   };
 
-  const rejectSingleHunk = async (change: HunkChange) => {
+  const rejectSingleHunk = async (change: HunkChange, withReason = false) => {
     if (busyRef.current) return;
     const entry = getEntry(wsKey, path);
     const modified = diffEditorRef.current?.getModifiedEditor();
@@ -378,6 +443,9 @@ export default function EditorView(props: EditorTabProps) {
     try {
       const wasDirty = entry.dirty;
       const replacement = readLinesText(entry.baseModel, change.originalStartLineNumber, change.originalEndLineNumber);
+      const rejectedText = withReason
+        ? readLinesText(entry.model, change.modifiedStartLineNumber, change.modifiedEndLineNumber)
+        : null;
       const edit = replaceLinesEdit(entry.model, change.modifiedStartLineNumber, change.modifiedEndLineNumber, replacement);
       modified.pushUndoStop();
       modified.executeEdits("reject-hunk", [
@@ -390,11 +458,38 @@ export default function EditorView(props: EditorTabProps) {
       if (!wasDirty) {
         await modelPool.save(wsKey, path);
       }
+      if (withReason && onRejectWithReasonRef.current) {
+        const lineCount = entry.model.getLineCount();
+        let startLine: number;
+        let endLine: number;
+        if (change.originalEndLineNumber > 0) {
+          startLine = change.modifiedEndLineNumber === 0 ? change.modifiedStartLineNumber + 1 : change.modifiedStartLineNumber;
+          endLine = startLine + (change.originalEndLineNumber - change.originalStartLineNumber);
+        } else {
+          startLine = Math.max(1, Math.min(change.modifiedStartLineNumber, lineCount));
+          endLine = startLine;
+        }
+        onRejectWithReasonRef.current({
+          path,
+          startLine,
+          endLine,
+          original: replacement ?? "",
+          modified: rejectedText ?? "",
+        });
+      }
     } catch (err) {
       toast("拒绝改动失败", ConnectError.from(err).rawMessage, { tone: "error" });
     } finally {
       setBusyState(false);
     }
+  };
+
+  const openRejectMenu = (change: HunkChange, anchor: DOMRect) => {
+    const box = hostRef.current!.getBoundingClientRect();
+    const flipUp = box.bottom - anchor.bottom < 84;
+    const top = flipUp ? Math.max(8, anchor.top - box.top - 36) : anchor.bottom - box.top + 4;
+    const left = Math.max(8, Math.min(anchor.left - box.left, box.width - 156));
+    setRejectMenu((cur) => (cur && sameHunk(cur.change, change) ? null : { change, top, left }));
   };
 
   const acceptAllHunks = async () => {
@@ -509,8 +604,9 @@ export default function EditorView(props: EditorTabProps) {
     acceptSingleHunk,
     rejectSingleHunk,
     acceptAllHunks,
+    openRejectMenu,
   });
-  actionsRef.current = { quoteSelection, handleSave, acceptSingleHunk, rejectSingleHunk, acceptAllHunks };
+  actionsRef.current = { quoteSelection, handleSave, acceptSingleHunk, rejectSingleHunk, acceptAllHunks, openRejectMenu };
 
   const isReady = load.status === "ready" && load.key === tabKey;
   const isLarge = isReady && load.large;
@@ -603,6 +699,7 @@ export default function EditorView(props: EditorTabProps) {
               c,
               (h) => void actionsRef.current.rejectSingleHunk(h),
               (h) => void actionsRef.current.acceptSingleHunk(h),
+              onRejectWithReasonRef.current ? (h, rect) => actionsRef.current.openRejectMenu(h, rect) : undefined,
             ),
           );
           for (const w of shownWidgets) activeEditor.addContentWidget(w);
@@ -627,14 +724,18 @@ export default function EditorView(props: EditorTabProps) {
               activeHunkRef.current = changes.length - 1;
               setActiveHunk(activeHunkRef.current);
             }
-            if (!revealedInitial && line === undefined && !entry.viewState && changes.length > 0) {
+            if ((pendingRevealHunkRef.current || (!revealedInitial && !entry.viewState)) && line === undefined && changes.length > 0) {
               revealedInitial = true;
+              pendingRevealHunkRef.current = false;
               const firstLine = hunkStartLine(changes[0]!, entry.model.getLineCount());
               activeEditor.revealLineInCenter(firstLine);
             }
             scheduleWidgets();
           }),
-          activeEditor.onDidScrollChange(scheduleWidgets),
+          activeEditor.onDidScrollChange(() => {
+            setRejectMenu(null);
+            scheduleWidgets();
+          }),
           {
             dispose: () => {
               if (rafId !== 0) cancelAnimationFrame(rafId);
@@ -677,6 +778,9 @@ export default function EditorView(props: EditorTabProps) {
     }
 
     disposables.push(
+      activeEditor.onDidChangeModelContent((e) => {
+        if (!e.isFlush && !busyRef.current) onUserEditRef.current?.();
+      }),
       activeEditor.onDidChangeCursorSelection((e) => {
         setHasSelection(!e.selection.isEmpty());
         if (mode === "review" && hunksRef.current.length > 0) {
@@ -720,6 +824,21 @@ export default function EditorView(props: EditorTabProps) {
       wordWrap: isLarge ? "off" : codeWrap ? "on" : "off",
     });
   }, [codeFontSize, codeFontFamily, codeWrap, isLarge, isReady, mode]);
+
+  // Reveal the first hunk when following or jumping to a file without a specific line.
+  useEffect(() => {
+    const next = revealHunkNonce ?? 0;
+    if (next <= lastRevealNonceRef.current) return;
+    lastRevealNonceRef.current = next;
+    pendingRevealHunkRef.current = true;
+    const changes = hunksRef.current;
+    const editor = diffEditorRef.current?.getModifiedEditor();
+    const model = editor?.getModel();
+    if (isReady && mode === "review" && line === undefined && editor && model && changes.length > 0) {
+      pendingRevealHunkRef.current = false;
+      editor.revealLineInCenter(hunkStartLine(changes[0]!, model.getLineCount()));
+    }
+  }, [isReady, mode, line, revealHunkNonce]);
 
   // Reveal requested line whenever line or lineNonce changes.
   useEffect(() => {
@@ -780,6 +899,31 @@ export default function EditorView(props: EditorTabProps) {
             <span className="text-[10px] text-muted-foreground">{MOD_L}</span>
           </button>
         )}
+        {rejectMenu && (
+          <div
+            role="menu"
+            aria-label="拒绝选项"
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.preventDefault()}
+            style={{ top: rejectMenu.top, left: rejectMenu.left }}
+            className="absolute z-30 min-w-36 rounded-lg border border-border-line bg-popover p-1 text-xs shadow-panel"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              disabled={busy}
+              onClick={() => {
+                const target = rejectMenu.change;
+                setRejectMenu(null);
+                void rejectSingleHunk(target, true);
+              }}
+              className="flex w-full cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-left font-medium text-foreground transition-colors hover:bg-accent disabled:pointer-events-none disabled:opacity-50"
+            >
+              <MessageSquareQuoteIcon className="size-3.5 text-diff-deletion-foreground" />
+              拒绝并说明原因
+            </button>
+          </div>
+        )}
         {mode === "review" && (
           <ReviewBar
             activeIndex={activeHunk}
@@ -789,6 +933,8 @@ export default function EditorView(props: EditorTabProps) {
             onNext={() => jumpToHunk(activeHunkRef.current + 1)}
             onRejectAll={() => void rejectAllHunks()}
             onAcceptAll={() => void acceptAllHunks()}
+            hasNextFile={hasNextReviewFile}
+            onNextFile={onNextReviewFile}
           />
         )}
       </div>

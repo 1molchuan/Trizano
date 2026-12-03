@@ -41,11 +41,13 @@ import {
   type Category,
 } from "~/lib/workLog";
 import { nodeApi } from "~/rpc/client";
+import { useIdeMode } from "~/state/panes";
+import { timelineKey } from "~/state/store";
 import { attempt } from "~/state/toast";
 
 import { useTimelineCtx } from "./context";
 import { DiffStat } from "./DiffView";
-import { ToolDetail } from "./ToolDetail";
+import { ToolDetail, toolFileOf } from "./ToolDetail";
 import { useDisclosureHold } from "./useDisclosureHold";
 import { Chevron, LogRow, useFold, WorkDetails } from "./WorkLog";
 
@@ -322,6 +324,8 @@ function SubagentStepRow({
   onOpenFile?: (path: string, line?: number) => void;
   resolveMediaUrl?: MediaUrlResolver;
 }) {
+  const { nodeId, session } = useTimelineCtx();
+  const ide = useIdeMode(nodeId && session ? timelineKey(nodeId, session.name) : "");
   const b = item.body;
   if (b.case === "reasoning") {
     const preview = thoughtPreview(b.value.text);
@@ -363,6 +367,7 @@ function SubagentStepRow({
     const active = call.status === ToolStatus.RUNNING;
     const failed = call.status === ToolStatus.FAILED;
     const stat = sumStats(changesOf(call));
+    const file = ide && onOpenFile ? toolFileOf(call) : undefined;
     return (
       <LogRow
         icon={active ? <Spinner className="size-3.5 text-info" /> : <Icon />}
@@ -384,6 +389,7 @@ function SubagentStepRow({
           </>
         }
         details={<ToolDetail call={call} />}
+        onClick={file ? () => onOpenFile!(file.path, file.line) : undefined}
       />
     );
   }

@@ -56,6 +56,11 @@
   background: var(--diff-deletion);
 }
 
+.ide-hunk-btn--more {
+  padding: 0 3px;
+  margin-left: -2px;
+}
+
 .ide-hunk-btn--accept {
   color: var(--diff-addition-foreground);
 }

@@ -9,15 +9,17 @@ import { timelineKey, useAppStore } from "~/state/store";
  * when given. A path outside the session's workspace stays plain text.
  */
 export function FileLink({ path, line, className }: { path: string; line?: number; className?: string }) {
-  const { nodeId, session } = useTimelineCtx();
+  const { nodeId, session, onOpenFile } = useTimelineCtx();
   const workspace = useAppStore((s) => (nodeId && session ? s.nodes[nodeId]?.workspaces[session.workspace] : undefined));
   const rel = workspace && relativePath(workspace, path);
-  if (!rel || !nodeId || !session) return <span className={className}>{path}</span>;
+  if (!onOpenFile && (!rel || !nodeId || !session)) return <span className={className}>{path}</span>;
+  const open = () =>
+    onOpenFile ? onOpenFile(path, line) : panes.openFile(timelineKey(nodeId, session.name), wsKey(nodeId, session.workspace), rel!, line);
   return (
     <button
       type="button"
       title="在文件窗格中打开"
-      onClick={() => panes.openFile(timelineKey(nodeId, session.name), wsKey(nodeId, session.workspace), rel, line)}
+      onClick={open}
       className={cn("min-w-0 cursor-pointer truncate text-start underline decoration-dotted underline-offset-4 hover:text-foreground", className)}
     >
       {path}

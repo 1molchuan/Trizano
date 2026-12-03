@@ -24,6 +24,7 @@ export function FileTabs(props: {
   wsKey: string;
   tabs: string[];
   active: string | null;
+  editingPath?: string | null;
   reviewFiles: ReadonlyMap<string, ReviewFile>;
   onSelect: (path: string) => void;
   onClose: (path: string) => void;
@@ -68,6 +69,7 @@ export function FileTabs(props: {
           wsKey={props.wsKey}
           path={path}
           selected={path === props.active}
+          editing={path === props.editingPath}
           reviewFile={props.reviewFiles.get(path)}
           onSelect={props.onSelect}
           onClose={props.onClose}
@@ -81,6 +83,7 @@ function FileTab({
   wsKey,
   path,
   selected,
+  editing,
   reviewFile,
   onSelect,
   onClose,
@@ -88,6 +91,7 @@ function FileTab({
   wsKey: string;
   path: string;
   selected: boolean;
+  editing: boolean;
   reviewFile: ReviewFile | undefined;
   onSelect: (path: string) => void;
   onClose: (path: string) => void;
@@ -116,6 +120,13 @@ function FileTab({
       >
         <Icon className="size-3.5 shrink-0 opacity-80" />
         <span className="max-w-44 truncate">{name}</span>
+        {editing && (
+          <span
+            aria-label="智能体正在修改"
+            title="智能体正在修改"
+            className="size-1.5 shrink-0 rounded-full bg-clay status-pulse"
+          />
+        )}
         {hasStats && (
           <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[11px] tabular-nums">
             {reviewFile.added > 0 && <span className="text-diff-addition-foreground">+{reviewFile.added}</span>}

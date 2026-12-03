@@ -347,4 +347,37 @@ describe("panes", () => {
     expect(usePanes.getState().ide.a).toBeUndefined();
     expect(layoutOf(usePanes.getState(), "a").columns[0]!.panes).toEqual(["terminal"]);
   });
+
+  it("tracks followAgent across followFile, manual tab switches, and re-enabling", async () => {
+    const { panes, usePanes, followAgentOf } = await load();
+    const key = "local/w";
+
+    // Default on, but does not follow outside IDE mode.
+    expect(followAgentOf(usePanes.getState(), "a")).toBe(true);
+    expect(panes.followFile("a", key, "a.ts")).toBe(false);
+    expect(usePanes.getState().files[key]).toBeUndefined();
+
+    // Entering IDE mode: following opens the file and keeps follow on.
+    panes.enterIde("a", key, false);
+    expect(panes.followFile("a", key, "a.ts")).toBe(true);
+    expect(usePanes.getState().files[key]).toMatchObject({ tabs: ["a.ts"], active: "a.ts", hunkNonce: 1 });
+    expect(followAgentOf(usePanes.getState(), "a")).toBe(true);
+
+    // Manually opening another file or switching tabs pauses follow.
+    panes.openFile("a", key, "b.ts");
+    expect(usePanes.getState().files[key]).toMatchObject({ tabs: ["a.ts", "b.ts"], active: "b.ts" });
+    expect(followAgentOf(usePanes.getState(), "a")).toBe(false);
+    expect(panes.followFile("a", key, "c.ts")).toBe(false);
+    expect(usePanes.getState().files[key]!.active).toBe("b.ts");
+
+    // Re-enabling follow lets followFile switch tabs again; selectFile pauses it again.
+    panes.setFollowAgent("a", true);
+    expect(followAgentOf(usePanes.getState(), "a")).toBe(true);
+    expect(panes.followFile("a", key, "c.ts")).toBe(true);
+    expect(usePanes.getState().files[key]).toMatchObject({ tabs: ["a.ts", "b.ts", "c.ts"], active: "c.ts" });
+
+    panes.selectFile("a", key, "a.ts");
+    expect(usePanes.getState().files[key]!.active).toBe("a.ts");
+    expect(followAgentOf(usePanes.getState(), "a")).toBe(false);
+  });
 });
