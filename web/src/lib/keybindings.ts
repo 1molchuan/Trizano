@@ -10,6 +10,7 @@ export type CommandId =
   | "palette.toggle"
   | "file.picker"
   | "file.save"
+  | "file.run"
   | "settings.open"
   | "shortcuts.show"
   | "sidebar.toggle"
@@ -68,6 +69,7 @@ export const BINDINGS: Binding[] = [
   { command: "pane.maximize", keys: "mod+alt+e", title: "最大化/还原当前窗格", group: "窗格", when: "always" },
   { command: "ide.toggle", keys: "mod+e", title: "切换 IDE 模式", group: "窗格", when: "always" },
   { command: "file.save", keys: "mod+s", title: "保存当前文件", group: "窗格", when: "notTerminal" },
+  { command: "file.run", keys: "mod+r", title: "运行当前文件脚本", group: "窗格", when: "notTerminal" },
   { command: "composer.model", keys: "mod+shift+m", title: "模型选择器", group: "输入框", when: "notTerminal" },
   { command: "composer.mode", keys: "mod+shift+a", title: "权限模式", group: "输入框", when: "notTerminal" },
   { command: "composer.stash", keys: "mod+shift+s", title: "暂存草稿", group: "输入框", when: "notTerminal" },

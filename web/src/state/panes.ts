@@ -568,7 +568,21 @@ export const panes = {
     setFilesOf(wsKey, () => patch);
   },
   openTerminal(scope: string, wsKey: string, name: string) {
-    panes.open(scope, "terminal");
+    if (scope in usePanes.getState().ide) {
+      setLayout(scope, (l) => {
+        if (columnOf(l, "terminal") !== -1) return { ...placed(l, "terminal"), maximized: null };
+        if (l.columns.length === 1 && l.columns[0]!.panes.includes("files")) {
+          return { columns: [l.columns[0]!, newColumn("terminal", l.columns)], maximized: null, lastColumn: 1 };
+        }
+        if (l.columns.length === 2 && !l.columns[1]!.panes.includes("files")) {
+          return { columns: [l.columns[0]!, withPane(l.columns[1]!, "terminal")], maximized: null, lastColumn: 1 };
+        }
+        return { ...placed(l, "terminal"), maximized: null };
+      });
+      setView(scope, { latest: "terminal", away: false, launcher: false, asked: "terminal" });
+    } else {
+      panes.open(scope, "terminal");
+    }
     panes.setTerminal(wsKey, name);
   },
   setTerminal(wsKey: string, name: string | null) {

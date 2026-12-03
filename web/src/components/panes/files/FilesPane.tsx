@@ -4,6 +4,7 @@
 
 import { Code, ConnectError } from "@connectrpc/connect";
 import {
+  ChevronDownIcon,
   ChevronsDownUpIcon,
   CodeIcon,
   CopyIcon,
@@ -14,6 +15,7 @@ import {
   ListTreeIcon,
   LocateFixedIcon,
   PanelsLeftRightIcon,
+  PlayIcon,
   RefreshCwIcon,
   UploadIcon,
   WrapTextIcon,
@@ -25,7 +27,7 @@ import { useWidth } from "~/hooks/useWidth";
 
 import type { Item } from "@molchuan/proto/node/v1/item";
 import { SessionState } from "@molchuan/proto/node/v1/session";
-import type { Workspace } from "@molchuan/proto/node/v1/workspace";
+import type { ProjectScript, Workspace } from "@molchuan/proto/node/v1/workspace";
 
 import { EditorTab, editorModels, type EditorQuote, type RejectedHunk } from "~/components/editor";
 import { PaneEmpty } from "~/components/panes/PaneEmpty";
@@ -54,6 +56,7 @@ import {
 import { copyText } from "~/components/session/SessionActions";
 import { confirm } from "~/components/ui/confirm";
 import { Hint } from "~/components/ui/hint";
+import { Kbd } from "~/components/ui/kbd";
 import {
   Menu,
   MenuCheckboxItem,
@@ -68,8 +71,9 @@ import {
   MenuTrigger,
 } from "~/components/ui/menu";
 import { isMarkdown } from "~/lib/fileIcon";
-import { useCommand } from "~/lib/keybindings";
+import { keysLabel, keysOf, useCommand } from "~/lib/keybindings";
 import { editorOf, openIn, useCanOpenIn } from "~/lib/openIn";
+import { runScript, SCRIPT_ICONS, SCRIPT_SOURCE_LABELS, scriptsForFile, useScripts } from "~/lib/scripts";
 import { setSetting, useSetting } from "~/lib/settings";
 import { transferFiles } from "~/lib/uploads";
 import { cn } from "~/lib/utils";
@@ -167,6 +171,7 @@ export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
   const isMobile = useIsMobile();
   const placement = use(PanePlacementContext);
   const review = useReview(nodeId, workspace.name);
+  const { scripts: allScripts } = useScripts(nodeId, workspace.name);
   const reviewList = review?.review?.files ?? [];
   const reviewFiles = useMemo(() => new Map(reviewList.map((f) => [f.path, f])), [reviewList]);
   const reviewPaths = useMemo(() => reviewList.map((f) => f.path), [reviewList]);
@@ -181,6 +186,11 @@ export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
   // A file outside the workspace shows read-only, apart from the tree.
   const external = files.active !== null && isExternalPath(files.active);
   const useEditor = !isMobile && !external;
+  const fileScripts = useMemo(
+    () => (files.active && !external ? scriptsForFile(allScripts, files.active) : []),
+    [allScripts, files.active, external],
+  );
+  const [runMenuOpen, setRunMenuOpen] = useState(false);
   const nextReview = files.active && !external ? nextReviewFile(reviewPaths, files.active) : undefined;
   const version = useVersion(key);
   const [sourceAsked, setSourceAsked] = useState(false);
@@ -250,6 +260,15 @@ export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
   const place = !narrow ? "beside" : files.active ? "over" : "alone";
   const showTree = (shown: boolean) => (narrow ? setFloating(shown) : set({ tree: shown }));
 
+  const runActiveFileScript = useCallback(
+    (script: ProjectScript) => {
+      if (!files.active || external) return;
+      const line = editorModels.cursorLine(key, files.active) || files.line || 0;
+      void runScript(nodeId, scope, workspace, script, { file: files.active, line });
+    },
+    [files.active, files.line, external, key, nodeId, scope, workspace],
+  );
+
   const paneActive = placement.mode === "sheet" || placement.active;
   useCommand(
     "file.save",
@@ -262,6 +281,14 @@ export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
       });
     },
     useEditor && files.active !== null && paneActive,
+  );
+  useCommand(
+    "file.run",
+    () => {
+      if (fileScripts.length === 1) runActiveFileScript(fileScripts[0]!);
+      else if (fileScripts.length > 1) setRunMenuOpen(true);
+    },
+    files.active !== null && !external && fileScripts.length > 0 && paneActive,
   );
 
   const handleQuote = useCallback(
@@ -336,6 +363,59 @@ export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
     return Math.max(TREE_MIN, Math.min(max, Math.min(treeWidth, max) + (treeSide === "right" ? -offset : offset)));
   };
 
+  const runButton =
+    fileScripts.length === 1 ? (
+      (() => {
+        const only = fileScripts[0]!;
+        const Icon = SCRIPT_ICONS[only.icon];
+        return (
+          <Hint
+            label={
+              <span className="flex items-center gap-2">
+                运行 {only.name} <Kbd keys={keysOf("file.run")} />
+              </span>
+            }
+            side="bottom"
+          >
+            <button
+              type="button"
+              aria-label={`运行 ${only.name}`}
+              onClick={() => runActiveFileScript(only)}
+              className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-muted-foreground text-xs transition-colors outline-none hover:bg-accent/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Icon className="size-3.5" />
+              <span>运行</span>
+            </button>
+          </Hint>
+        );
+      })()
+    ) : fileScripts.length > 1 ? (
+      <Menu open={runMenuOpen} onOpenChange={setRunMenuOpen}>
+        <MenuTrigger
+          aria-label="运行当前文件脚本"
+          title={`运行当前文件脚本（${keysLabel(keysOf("file.run"))}）`}
+          className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-muted-foreground text-xs transition-colors outline-none hover:bg-accent/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent data-popup-open:text-foreground"
+        >
+          <PlayIcon className="size-3.5" />
+          <span>运行</span>
+          <ChevronDownIcon className="size-3 opacity-70" />
+        </MenuTrigger>
+        <MenuPopup align="end" className="w-60">
+          {fileScripts.map((script) => {
+            const Icon = SCRIPT_ICONS[script.icon];
+            const source = SCRIPT_SOURCE_LABELS[script.source];
+            return (
+              <MenuItem key={script.id} title={script.command} onClick={() => runActiveFileScript(script)}>
+                <Icon />
+                <span className="min-w-0 flex-1 truncate">{script.name}</span>
+                {source && <span className="ms-auto shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{source}</span>}
+              </MenuItem>
+            );
+          })}
+        </MenuPopup>
+      </Menu>
+    ) : null;
+
   const followToggle =
     ide && !isMobile ? (
       <Hint label={followAgent ? "正在跟随智能体修改的文件（点击暂停）" : "已暂停跟随智能体（点击开启）"} side="bottom">
@@ -344,7 +424,7 @@ export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
           aria-pressed={followAgent}
           onClick={() => panes.setFollowAgent(scope, !followAgent)}
           className={cn(
-            "ms-auto inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
             followAgent ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/70 hover:text-foreground",
           )}
         >
@@ -355,7 +435,7 @@ export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
     ) : null;
 
   const tabs =
-    files.tabs.length > 0 || followToggle ? (
+    files.tabs.length > 0 || runButton || followToggle ? (
       <div className="flex min-w-0 flex-1 items-center gap-1">
         {files.tabs.length > 0 ? (
           <FileTabs
@@ -370,7 +450,12 @@ export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
         ) : (
           <div className="flex-1" />
         )}
-        {followToggle}
+        {(runButton || followToggle) && (
+          <div className="ms-auto flex shrink-0 items-center gap-1">
+            {runButton}
+            {followToggle}
+          </div>
+        )}
       </div>
     ) : undefined;
 
