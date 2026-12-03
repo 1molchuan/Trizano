@@ -23,6 +23,7 @@
 - S15 盲中继（远期，设计草案）
 - S16 入口之间同步名册（P2）
 - S17 反向节点自动更新（P2）
+- S18 多入口的界面（P2）
 
 ---
 
@@ -899,3 +900,64 @@ P0 里反向节点的构建不会自动替换，只显示 `pending_build`。这�
   4. 服务管理器下次（比如开机）拉起的仍是最初安装的那个程序，入口会再推一次。不为此加启动跳转逻辑。
 - **权限**：`InstallBuild` 只给入口用，hub 代理要像 `Shutdown` 一样拒绝客户端调用（S3 的表）。
 - **测试**（`server/hub/install_unix_test.go`，进程号不变只在 Unix 上成立）：入口给一个反向节点（子进程运行的 `molchuan-node serve`）推送另一份构建后，节点在新程序上重新连回来，进程号不变，`NodeInfo.build` 等于推送的构建；校验和不对时节点拒绝安装、继续用旧程序运行。
+
+---
+
+## S18 多入口的界面（P2）
+
+P0 到 P2 改的主要是看不见的部分，这一节让用户看得懂多入口：有哪些入口、现在连的是哪台、切换时发生了什么、怎么再加一个。和 Antigravity 讨论后定稿，原则是够用就好：**不改 proto**，不加“根入口”标记、指纹展示和常驻的备份提醒，安卓不做添加入口向导，切换提示不加冷却。
+
+术语：**Hub** 指整套服务；**入口** 指运行 Hub 的每一台机器；**机器 / 节点** 指跑智能体的机器；**设备** 指登录的手机、桌面端、浏览器。
+
+### S18.1 要修的 bug
+
+1. **拓扑图在没有本机节点的入口上一直转圈**（`web/src/components/machines/machinesLayout.ts` 的 `buildTopology` 找不到 `entryHost` 时返回 `null`，`MachinesMap.tsx` 显示“正在同步节点拓扑…”）。没有 `entryHost` 时以当前入口为根：标题取入口列表里当前 origin 对应项的 `title`，取不到写“入口”，副标题写地址，所有机器挂在它下面，链路标签照旧。这张根卡片不是真实节点：不可选中，不订阅遥测（不调 `useNodeHealthStream`）。
+2. **添加节点表单查的是改名前的 `nodes.local`**（`AddNodeForm.tsx`，`hubOnWindows`）：改为找 `entryHost` 的那个节点。
+3. **Web 不处理名册变化**（`web/src/state/sync.ts` 的 `applyHubEvent` 没有 `case "roster"`）：入口的 `hello`（含重连）和 `roster` 事件都拉一次 `DeviceService.ListEntries`，存进 store 的 `entries`；`roster` 事件同时让设备设置页刷新设备列表（store 里一个递增的 `rosterRev`）。`resetAppStore` 清空 `entries`。浏览器断线后调不了 `ListEntries`，横幅（S18.4）用的就是这份缓存。
+4. **桌面端切到别的入口后，侧栏和拓扑图还显示最初手填的地址**：`desktop/src-tauri/src/store.rs` 的 `PublicHub` 加 `current_origin`、`current_title`（`current` 为 0 时取 `url`、`title`，否则取 `entries[current - 1]`），不改持久化格式；Web 端 `DesktopHub` 类型同步加字段，侧栏和 `MachinesMap` 的链路标签改读它们。
+5. **安卓锁屏后重登只试当前入口**（`Account.login`）：按入口列表从当前入口开始依次尝试，第一个成功的成为当前入口；全部失败时抛出最后一个错误。
+
+### S18.2 要改的文案
+
+| 位置 | 改为 |
+|---|---|
+| 节点“待更新”（Web `NodeUpdate.tsx`、安卓 `ui/NodeUpdate.kt`） | 删掉反向节点“需要手动更新”的分支（入口只在自己会推送时才设 `pending_build`），统一为：`节点有新版本（{pendingBuild}），当前对话结束后自动更新` |
+| 「关于」页（`AboutSettings.tsx`） | 徽标只写 `待更新`，整句说明放到描述里 |
+| 入口审批卡片（Web `PairingRequests.tsx`、安卓 `Home.kt` 的注册卡片），`role == ENTRY` 时 | 标题 `「{title}」请求作为入口加入`；输入框 `输入新入口终端显示的 6 位验证码`；说明 `批准后，这台入口也能签名册（批准或移除设备、节点和入口），请确认是你自己的机器。`；等待按钮 `等待对方验证…`；失败提示 `无法批准入口` / `无法拒绝入口` |
+| 添加节点向导（Web `AddNodeForm.tsx`） | 地址标签 `任一入口的对外地址（目标机器可访问的 HTTPS 地址）`；步骤 3 `注册完成后，在目标机器运行 molchuan-node serve 保持在线，它会自动连上所有入口。`（去掉 `--connect`）；安全提示删掉“Hub 所在本机已通过本机节点接入，无需再 join”这半句 |
+| 添加节点提示（安卓 `Home.kt` 的 `AddNodeGuideCard`） | `批准后运行 molchuan-node serve 保持在线。局域网明文 HTTP 需加 --allow-insecure-http。` |
+| 设备说明（Web `DeviceSettings.tsx`） | `这些设备对当前 Hub 的所有入口有效。新设备发起配对后，在已登录的设备上点「批准」，或在入口所在的机器上运行 molchuan approve 配对码。` |
+| 设备说明（安卓 `DevicesScreen`） | `这些设备对当前 Hub 的所有入口有效。` |
+| 安卓退出登录下方 | `退出后用指纹或锁屏即可重登。同一 Hub 的多个入口会自动切换；如果要改连另一套独立的 Hub，请先移除本机设备。` |
+
+### S18.3 「入口」区（设置 → 连接 → 设备与登录）
+
+- **位置**：Web 和桌面在 `DeviceSettings.tsx` 里，排在桌面的“已保存 Hub”之后、“已授权设备”之前；桌面处于本机独立模式时不显示。安卓在 `DevicesScreen` 顶部，只读。`settingsIndex.ts` 加一条 `{ id: "entries", title: "入口", section: "devices", keywords: ["入口", "多入口", "容灾", "备用", "entry"] }`。
+- **列表**：每个入口一行，标题 `{title}`，当前连着的那个加徽标 `当前连接`，副标题 `{origin}`。当前入口：浏览器是 `location.origin`，桌面是 `current_origin`，安卓是 `Entries.current`。`ListEntries` 为空（入口没配 `--origin`）时显示一行：标题 `当前入口`、徽标 `当前连接`、副标题 `{当前地址} · 未配置对外地址`。
+- **说明**（区块标题下一行）：
+  - 桌面和安卓：`入口是运行 Hub 的机器。有多个入口时，当前入口连不上会自动换到下一个，会话和登录不受影响。`
+  - 浏览器：`入口是运行 Hub 的机器，所有入口共享设备和节点。浏览器只连当前打开的地址，这个入口连不上时可以改开其他入口。`
+- **添加入口**（仅 Web 和桌面，区块右上角按钮 `添加入口`，弹窗，布局和复制按钮仿照 `AddNodeForm`）：
+  - 标题 `添加入口`，副标题 `在另一台机器（比如 VPS）上再部署一个入口，作为备用。`
+  - 输入框 1 `已有入口地址`：预填当前入口在入口列表里登记的 `origin`；没有登记时，当前地址不是 `localhost`/`127.0.0.1` 就预填当前地址，否则留空、占位符 `https://hub.example.com`。可以修改。
+  - 输入框 2 `新入口的对外地址（可选）`，占位符 `https://hub2.example.com`。
+  - 步骤 1：`先给新机器配好 HTTPS 地址（Tailscale Serve、Cloudflare Tunnel 或 Caddy，见 deploy/README.md），再在新机器上运行：`，命令框 `molchuan entry join {已有入口地址} --origin {新入口地址}`，空着的地方用 `<已有入口地址>`、`<新入口地址>` 占位。
+  - 步骤 2：`新机器会显示 6 位验证码，在已登录的设备上批准，或在已有入口的机器上运行 molchuan approve <验证码>。`
+  - 步骤 3：`批准后在新机器上启动入口：molchuan --origin {新入口地址} --no-local-node（这台机器也要跑智能体的话，去掉 --no-local-node）。`
+  - 底部一行：`手机和桌面端会自动发现新入口，不用重新配对。第一个入口的密钥是名册的最终依据，记得用 molchuan backup 备份它。`
+  - 按钮 `关闭`。
+
+### S18.4 切换反馈与浏览器横幅
+
+- **切换提示**（桌面和安卓）：本进程已经连上过入口 A，之后改连上了另一个入口 B 时提示一次；冷启动第一次连接、重连回同一个入口都不提示。不加冷却。
+  - 桌面：在 `sync.ts` 每次收到入口的 `hello` 时调一次 `getDesktopState()`，比较 `current_origin` 和上次连上时的值；变了就 `toast`（info，5 秒，可关闭），标题 `已切换到入口「{title}」`，正文 `原入口暂时连不上或响应较慢，会话不受影响`。同一次刷新顺便更新侧栏。
+  - 安卓：`Store` 在 Watch 收到 `hello` 时比较 `hub.entries.current` 和上次连上时的入口，变了就发一个事件；`SignedInApp` 收集它，用 Snackbar（`Short`）显示 `已切换到入口「{title}」`。后台时不发系统通知，也不留到回前台再弹。
+- **桌面侧栏**（`SidebarFooter.tsx`）：远程模式且入口不止一个时，显示 `同步 · {current_title}`，悬停 `{hub 标题} · {current_origin}`；状态点悬停 `已连接 · 经 {current_title}`。只有一个入口时保持原样。
+- **浏览器横幅**（新组件，挂在 `SidebarInset` 顶部；`isDesktop()` 为真时不挂）：`stream` 进入 `reconnecting` 满 10 秒仍未恢复，且缓存的 `entries` 里有 `origin` 不等于 `location.origin` 的入口时出现。文字 `当前入口暂时连不上，可以改用其他入口：`，后面每个入口一个链接 `{title}（{host}）↗`（新标签页打开，最多 3 个）。恢复 `live` 立即消失；右侧关闭按钮（`aria-label="关闭提示"`）关掉后本次断线期间不再出现。
+
+### S18.5 测试（只写这些）
+
+- vitest：`buildTopology` 在没有 `entryHost` 时返回以入口为根、包含全部机器的树。
+- vitest：`pendingUpdate` 对反向节点也返回自动更新的文案。
+- vitest（`sync.test.ts`，用现有的 Watch 流 mock）：入口的 `hello` 和 `roster` 事件会拉取并更新 `entries`；桌面切换提示冷启动第一次 `hello` 不弹、重连回同一入口不弹、连上过之后换了入口弹一次。
+- 安卓和 Rust 不加新测试，保证编译和现有测试通过。

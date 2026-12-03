@@ -136,6 +136,7 @@
 | 2.2 | 入口之间直接补齐名册：新的公开服务 `EntryService.SyncRoster`，请求由调用方入口的身份密钥签名并绑定接收方公钥；启动、名册变化和每 10 分钟同步一次（S16） | `proto/molchuan/hub/v1/entry.proto`、`server/hub/roster.go` | 没有节点时，A 上配对的设备在 B 上列得出来 |
 | 2.3 | 反向节点自动更新：入口在节点空闲时经反向连接推送 `bin/dist` 里的新构建，节点校验后原地 `exec` 成新程序（S17）。入口本来就受信任（威胁模型第 2 条），反向连接已经双向认证，所以不另设构建签名 | `proto/molchuan/node/v1/system.proto`、`server/hub/nodes/node.go`、`server/node/svc_system.go`、`cmd/molchuan-node` | 节点换成推送的构建后重新连回，进程号不变；校验和不对时拒绝 |
 | 2.4 | VPS 入口部署指南：`molchuan entry join`、`--no-local-node`、Tailscale Serve/Funnel、Cloudflare Tunnel、Caddy 三种对外方式，以及 systemd 单元 | `deploy/README.md` | 按文档能在一台新 VPS 上起一个入口 |
+| 2.5 | 多入口的界面：设置里的「入口」区和添加入口向导、切换提示、浏览器断线横幅，修掉无本机节点时拓扑图转圈等问题，文案改成多入口的说法（S18） | `web/src/components/settings/DeviceSettings.tsx`、`web/src/state/sync.ts`、`web/src/components/machines/`、`desktop/src-tauri/src/store.rs`、`android/.../ui/Screens.kt`、`Home.kt` | 截图核对；三组 vitest 通过 |
 
 ## 五、发布与迁移
 
