@@ -134,7 +134,7 @@ func TestRemovedNodeStopsConnecting(t *testing.T) {
 		Origin:     srv.URL,
 		EntryKey:   hubSPKI,
 		NodeID:     "box",
-		Key:        n.key,
+		Key:        n.connectors.key,
 		HTTPClient: srv.Client(),
 		MinBackoff: 10 * time.Millisecond,
 		MaxBackoff: 20 * time.Millisecond,
@@ -142,7 +142,7 @@ func TestRemovedNodeStopsConnecting(t *testing.T) {
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
-		c.Run(n.connectors, http.NotFoundHandler())
+		c.Run(n.connectors.ctx, http.NotFoundHandler())
 	}()
 	eventually(t, "the connector to retry", func() bool { return attempts.Load() >= 2 })
 

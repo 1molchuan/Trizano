@@ -82,7 +82,16 @@ func (s systemService) OpenControlBridge(ctx context.Context, stream nodev1conne
 		if id := hello.GetNodeId(); id != "" {
 			s.n.roster.hello(id)
 		}
-		return func() {}, s.n.sessions.RenameNodes(ctx, hello.GetRenamed())
+		if err := s.n.sessions.RenameNodes(ctx, hello.GetRenamed()); err != nil {
+			return nil, err
+		}
+		if !isOwner(ctx) {
+			return func() {}, nil
+		}
+		// A reverse connection to an entry already reaching the node over
+		// the owner socket would be its second link (decentralization-spec
+		// S9.2).
+		return s.n.connectors.skip(hello.GetEntryKey()), nil
 	})
 }
 

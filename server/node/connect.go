@@ -1,6 +1,7 @@
 package node
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/tls"
@@ -10,6 +11,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -19,7 +21,9 @@ import (
 
 	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
 	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1/hubv1connect"
+	rosterv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/roster/v1"
 	"github.com/1molchuan/1molchuan-code/server/internal/nodeauth"
+	"github.com/1molchuan/1molchuan-code/server/internal/roster"
 )
 
 const (
@@ -29,6 +33,10 @@ const (
 	defaultMaxBackoff     = 30 * time.Second
 	defaultStableAfter    = 60 * time.Second
 	innerTLSHandshakeWait = 15 * time.Second
+	// revokedBackoff is how long a connector waits once its entry says it
+	// does not know the node (decentralization-spec S9.2): the node may be
+	// removed there, or the entry may not hold the roster admitting it yet.
+	revokedBackoff = 5 * time.Minute
 )
 
 // ConnectState is the lifecycle state of a reverse node's outbound connection.
@@ -61,20 +69,21 @@ type ReverseConnector struct {
 	OnState      func(ConnectState, error)
 }
 
-var errRevoked = errors.New("节点已被 Hub 移除或吊销，停止重连；如需重新接入请重新运行 molchuan-node join")
+var errRevoked = errors.New("入口不认这个节点（节点已被移除，或入口还没有接纳它的名册），5 分钟后再试")
 
-// Run connects to the hub and serves handler over inner mTLS + h2c until ctx
-// ends or the hub explicitly confirms the node is revoked.
-func (c *ReverseConnector) Run(ctx context.Context, handler http.Handler) ConnectState {
+// Run connects to the entry and serves handler over inner mTLS + h2c until
+// ctx ends, reconnecting with backoff, and with a longer one while the entry
+// says it does not know the node.
+func (c *ReverseConnector) Run(ctx context.Context, handler http.Handler) {
 	hubPub, err := nodeauth.ParseP256PublicKey(c.EntryKey)
 	if err != nil {
 		c.setState(ConnectStateRevoked, fmt.Errorf("入口公钥无效: %w", err))
-		return ConnectStateRevoked
+		return
 	}
 	nodeCert, err := nodeauth.SelfSignedCert(c.Key, "molchuan-node")
 	if err != nil {
 		c.setState(ConnectStateDisconnected, fmt.Errorf("生成节点 TLS 证书失败: %w", err))
-		return ConnectStateDisconnected
+		return
 	}
 	httpClient := c.HTTPClient
 	if httpClient == nil {
@@ -110,31 +119,30 @@ func (c *ReverseConnector) Run(ctx context.Context, handler http.Handler) Connec
 	backoff := minBackoff
 	for ctx.Err() == nil {
 		connectedAt, err := c.connectOnce(ctx, enrollClient, httpClient, wsURL, hubPub, nodeCert, h2, handler, pingInterval, pingTimeout)
-		if errors.Is(err, errRevoked) {
-			c.setState(ConnectStateRevoked, err)
-			slog.Error(err.Error(), "node", c.NodeID, "hub", c.Origin)
-			return ConnectStateRevoked
-		}
 		if ctx.Err() != nil {
 			c.setState(ConnectStateDisconnected, nil)
-			return ConnectStateDisconnected
+			return
 		}
-		c.setState(ConnectStateDisconnected, err)
 		if !connectedAt.IsZero() && time.Since(connectedAt) >= stableAfter {
 			backoff = minBackoff
 		}
 		delay := jitter(backoff)
+		if errors.Is(err, errRevoked) {
+			c.setState(ConnectStateRevoked, err)
+			delay = revokedBackoff
+		} else {
+			c.setState(ConnectStateDisconnected, err)
+		}
 		slog.Warn("reverse connection ended; reconnecting", "node", c.NodeID, "hub", c.Origin, "err", err, "retry_in", delay.Round(time.Millisecond))
 		timer := time.NewTimer(delay)
 		select {
 		case <-timer.C:
 		case <-ctx.Done():
 			timer.Stop()
-			return ConnectStateDisconnected
+			return
 		}
 		backoff = min(backoff*2, maxBackoff)
 	}
-	return ConnectStateDisconnected
 }
 
 func (c *ReverseConnector) connectOnce(
@@ -248,6 +256,150 @@ func (c *ReverseConnector) connectOnce(
 	_ = ws.CloseNow()
 	<-pingDone
 	return connectedAt, errors.New("connection closed")
+}
+
+// connectors runs a reverse connector to each entry the node reaches
+// (decentralization-spec S9.2): every effective entry of the roster with an
+// origin, or before the node holds a roster, the bootstrap entry of
+// entries.json. An entry whose control bridge reaches the node over the
+// owner socket is skipped while it does, and none runs once the roster
+// removes the node.
+type connectors struct {
+	// ctx ends with the daemon, or by stop once the roster removes the node.
+	ctx  context.Context
+	stop context.CancelFunc
+	key  *ecdsa.PrivateKey
+	// self is the node key's SPKI DER.
+	self []byte
+	boot Bootstrap
+
+	mu sync.Mutex
+	// handler serves what entries ask; none runs while it is nil, before
+	// start and after wait.
+	handler http.Handler
+	roster  *roster.Roster
+	// skipped counts each entry's owner socket bridges, by entry key.
+	skipped map[string]int
+	// running holds the running connectors by entry key.
+	running map[string]*entryConnector
+	wg      sync.WaitGroup
+}
+
+type entryConnector struct {
+	target
+	cancel context.CancelFunc
+}
+
+// target is where the node reaches an entry and the id it connects under.
+type target struct{ origin, nodeID string }
+
+func newConnectors(ctx context.Context, key *ecdsa.PrivateKey, self []byte, boot Bootstrap) *connectors {
+	ctx, stop := context.WithCancel(ctx)
+	return &connectors{ctx: ctx, stop: stop, key: key, self: self, boot: boot, skipped: map[string]int{}, running: map[string]*entryConnector{}}
+}
+
+// start runs the connectors, serving handler to the entries.
+func (c *connectors) start(handler http.Handler) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.handler = handler
+	c.reconcile()
+}
+
+// wait starts no more connectors and waits until the running ones, which
+// end with the daemon, have.
+func (c *connectors) wait() {
+	c.mu.Lock()
+	c.handler = nil
+	c.mu.Unlock()
+	c.wg.Wait()
+}
+
+// setRoster has the connectors follow the entries r lists.
+func (c *connectors) setRoster(r *roster.Roster) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.roster = r
+	c.reconcile()
+}
+
+// skip holds off the connector to the entry with key until the returned
+// func is called, while the entry's bridge reaches the node over the owner
+// socket.
+func (c *connectors) skip(key []byte) (resume func()) {
+	k := string(key)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.skipped[k]++
+	c.reconcile()
+	return func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.skipped[k]--; c.skipped[k] == 0 {
+			delete(c.skipped, k)
+		}
+		c.reconcile()
+	}
+}
+
+// reconcile starts and stops connectors to match targets. c.mu is held.
+func (c *connectors) reconcile() {
+	handler := c.handler
+	if handler == nil {
+		return
+	}
+	want := c.targets()
+	for k, run := range c.running {
+		if want[k] != run.target {
+			run.cancel()
+			delete(c.running, k)
+		}
+	}
+	for k, t := range want {
+		if c.running[k] != nil {
+			continue
+		}
+		ctx, cancel := context.WithCancel(c.ctx)
+		c.running[k] = &entryConnector{target: t, cancel: cancel}
+		rc := &ReverseConnector{Origin: t.origin, EntryKey: []byte(k), NodeID: t.nodeID, Key: c.key}
+		c.wg.Add(1)
+		go func() {
+			defer c.wg.Done()
+			rc.Run(ctx, handler)
+		}()
+	}
+}
+
+// targets returns the entries to connect to, by key. The node connects under
+// its id in the roster, or until the roster names it, the one the bootstrap
+// entry gave it. c.mu is held.
+func (c *connectors) targets() map[string]target {
+	id := c.boot.NodeID
+	if m := c.roster.FindKey(rosterv1.Role_ROLE_NODE, c.self); m != nil {
+		id = m.ID
+	}
+	if id == "" {
+		return nil
+	}
+	want := make(map[string]target)
+	if c.roster.Epoch == 0 {
+		want[string(c.boot.PublicKey)] = target{c.boot.Origin, id}
+	}
+	for _, m := range c.roster.Members(rosterv1.Role_ROLE_ENTRY) {
+		origin := m.Proto.Origin
+		// An entry migrated without --origin is still reached where the
+		// node joined it.
+		if origin == "" && bytes.Equal(m.Proto.PublicKey, c.boot.PublicKey) {
+			origin = c.boot.Origin
+		}
+		if origin != "" {
+			want[string(m.Proto.PublicKey)] = target{origin, id}
+		}
+	}
+	for k := range c.skipped {
+		delete(want, k)
+	}
+	return want
 }
 
 func (c *ReverseConnector) setState(st ConnectState, err error) {

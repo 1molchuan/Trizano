@@ -22,7 +22,7 @@ import (
 //  2. Owner sees NodeEnrollmentsChanged on the event stream and approves it;
 //  3. Node writes entries.json (0600) and connects via /nodes-connect over WebSocket + h2c;
 //  4. Client runs a fakeclaude session on the reverse node (including tool approval);
-//  5. Owner removes the node; the hub closes the WS and the node enters REVOKED and stops reconnecting.
+//  5. Owner removes the node; the hub closes the WS and the node enters REVOKED and backs off.
 func TestReverseNodeEnrollSessionAndRevoke(t *testing.T) {
 	bin := tools(t)
 	th := startHub(t, bin, hub.Config{})
@@ -111,7 +111,7 @@ func TestReverseNodeEnrollSessionAndRevoke(t *testing.T) {
 		}
 	}
 
-	// Start in-process node + ReverseConnector so we can observe the REVOKED terminal state directly.
+	// Start in-process node + ReverseConnector so we can observe the REVOKED state directly.
 	nodeCtx, cancelNode := context.WithCancel(th.ctx)
 	t.Cleanup(cancelNode)
 	n, err := node.Open(nodeCtx, revLayout, cancelNode)
@@ -123,6 +123,7 @@ func TestReverseNodeEnrollSessionAndRevoke(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadOrCreateNodeKey: %v", err)
 	}
+	revoked := make(chan struct{}, 1)
 	connector := &node.ReverseConnector{
 		Origin:     cfg.Origin,
 		EntryKey:   cfg.PublicKey,
@@ -130,11 +131,16 @@ func TestReverseNodeEnrollSessionAndRevoke(t *testing.T) {
 		Key:        key,
 		MinBackoff: 50 * time.Millisecond,
 		MaxBackoff: 200 * time.Millisecond,
+		OnState: func(st node.ConnectState, _ error) {
+			if st == node.ConnectStateRevoked {
+				select {
+				case revoked <- struct{}{}:
+				default:
+				}
+			}
+		},
 	}
-	connResult := make(chan node.ConnectState, 1)
-	go func() {
-		connResult <- connector.Run(nodeCtx, n.Handler())
-	}()
+	go connector.Run(nodeCtx, n.Handler())
 
 	nodeName := "nodes/" + cfg.NodeID
 	waitFor(t, th.events, "reverse node online", nodeOnline(nodeName))
@@ -166,7 +172,7 @@ func TestReverseNodeEnrollSessionAndRevoke(t *testing.T) {
 	}
 	waitFor(t, th.events, "idle session on reverse node", sessionIdle(sessionName))
 
-	// Remove the reverse node: hub closes WS and the node enters REVOKED and stops reconnecting.
+	// Remove the reverse node: hub closes WS and the node enters REVOKED and backs off.
 	if _, err := hubNodes.RemoveNode(th.ctx, &hubv1.RemoveNodeRequest{Name: nodeName}); err != nil {
 		t.Fatalf("RemoveNode: %v", err)
 	}
@@ -175,11 +181,8 @@ func TestReverseNodeEnrollSessionAndRevoke(t *testing.T) {
 	})
 
 	select {
-	case st := <-connResult:
-		if st != node.ConnectStateRevoked {
-			t.Fatalf("connector exited with state %v, want REVOKED", st)
-		}
+	case <-revoked:
 	case <-time.After(10 * time.Second):
-		t.Fatal("reverse node connector did not enter REVOKED and stop after RemoveNode")
+		t.Fatal("reverse node connector did not enter REVOKED after RemoveNode")
 	}
 }

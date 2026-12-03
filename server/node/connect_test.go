@@ -185,16 +185,11 @@ func TestReverseConnectorRevokedVsTransientErrors(t *testing.T) {
 		}, nil
 	}
 
-	// Explicit revocations MUST enter REVOKED immediately.
-	t.Run("NOT_FOUND from StartNodeConnect revokes", func(t *testing.T) {
-		var calls atomic.Int32
-		srv := newFakeHub(t, &fakeEnrollServer{
-			onStartConnect: func(*hubv1.StartNodeConnectRequest) (*hubv1.StartNodeConnectResponse, error) {
-				calls.Add(1)
-				return nil, connect.NewError(connect.CodeNotFound, "revoked")
-			},
-		}, http.NotFound)
-
+	// Explicit revocations enter REVOKED and back off for minutes instead of
+	// stopping the connector for good.
+	backsOff := func(t *testing.T, srv *httptest.Server, calls *atomic.Int32) {
+		t.Helper()
+		revoked := make(chan struct{}, 1)
 		c := &ReverseConnector{
 			Origin:     srv.URL,
 			EntryKey:   hubSPKI,
@@ -202,16 +197,52 @@ func TestReverseConnectorRevokedVsTransientErrors(t *testing.T) {
 			Key:        nodeKey,
 			HTTPClient: srv.Client(),
 			MinBackoff: 10 * time.Millisecond,
+			MaxBackoff: 20 * time.Millisecond,
+			OnState: func(st ConnectState, _ error) {
+				if st == ConnectStateRevoked {
+					select {
+					case revoked <- struct{}{}:
+					default:
+					}
+				}
+			},
 		}
-		if st := c.Run(t.Context(), http.NotFoundHandler()); st != ConnectStateRevoked {
-			t.Fatalf("final state = %v, want REVOKED", st)
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			c.Run(ctx, http.NotFoundHandler())
+		}()
+		select {
+		case <-revoked:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the connector never entered REVOKED")
 		}
+		time.Sleep(200 * time.Millisecond)
 		if calls.Load() != 1 {
-			t.Fatalf("expected 1 attempt before REVOKED, got %d", calls.Load())
+			t.Errorf("%d attempts within 200ms of REVOKED, want 1 while backing off", calls.Load())
 		}
+		select {
+		case <-done:
+			t.Error("Run returned on REVOKED, want it to back off")
+		default:
+		}
+		cancel()
+		<-done
+	}
+
+	t.Run("NOT_FOUND from StartNodeConnect backs off", func(t *testing.T) {
+		var calls atomic.Int32
+		srv := newFakeHub(t, &fakeEnrollServer{
+			onStartConnect: func(*hubv1.StartNodeConnectRequest) (*hubv1.StartNodeConnectResponse, error) {
+				calls.Add(1)
+				return nil, connect.NewError(connect.CodeNotFound, "revoked")
+			},
+		}, http.NotFound)
+		backsOff(t, srv, &calls)
 	})
 
-	t.Run("HTTP 403 with X-Molchuan-Revoked: 1 revokes", func(t *testing.T) {
+	t.Run("HTTP 403 with X-Molchuan-Revoked: 1 backs off", func(t *testing.T) {
 		var calls atomic.Int32
 		srv := newFakeHub(t, &fakeEnrollServer{
 			onStartConnect: func(req *hubv1.StartNodeConnectRequest) (*hubv1.StartNodeConnectResponse, error) {
@@ -222,21 +253,7 @@ func TestReverseConnectorRevokedVsTransientErrors(t *testing.T) {
 			w.Header().Set(nodeauth.HeaderRevoked, "1")
 			http.Error(w, "revoked", http.StatusForbidden)
 		})
-
-		c := &ReverseConnector{
-			Origin:     srv.URL,
-			EntryKey:   hubSPKI,
-			NodeID:     "n1",
-			Key:        nodeKey,
-			HTTPClient: srv.Client(),
-			MinBackoff: 10 * time.Millisecond,
-		}
-		if st := c.Run(t.Context(), http.NotFoundHandler()); st != ConnectStateRevoked {
-			t.Fatalf("final state = %v, want REVOKED", st)
-		}
-		if calls.Load() != 1 {
-			t.Fatalf("expected 1 attempt before REVOKED, got %d", calls.Load())
-		}
+		backsOff(t, srv, &calls)
 	})
 
 	// Issue #2: Transient / proxy errors MUST retry instead of entering REVOKED!
@@ -265,6 +282,7 @@ func TestReverseConnectorRevokedVsTransientErrors(t *testing.T) {
 				http.Error(w, "transient", tc.status)
 			})
 
+			var revoked atomic.Bool
 			c := &ReverseConnector{
 				Origin:     srv.URL,
 				EntryKey:   hubSPKI,
@@ -273,9 +291,14 @@ func TestReverseConnectorRevokedVsTransientErrors(t *testing.T) {
 				HTTPClient: srv.Client(),
 				MinBackoff: 10 * time.Millisecond,
 				MaxBackoff: 15 * time.Millisecond,
+				OnState: func(st ConnectState, _ error) {
+					if st == ConnectStateRevoked {
+						revoked.Store(true)
+					}
+				},
 			}
-			st := c.Run(ctx, http.NotFoundHandler())
-			if st == ConnectStateRevoked {
+			c.Run(ctx, http.NotFoundHandler())
+			if revoked.Load() {
 				t.Fatalf("%s entered REVOKED instead of retrying!", tc.name)
 			}
 			if calls.Load() < 2 {

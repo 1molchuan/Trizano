@@ -4,7 +4,6 @@ package node
 
 import (
 	"context"
-	"crypto/ecdsa"
 	"fmt"
 	"net/http"
 	"os"
@@ -40,12 +39,9 @@ const (
 
 type Node struct {
 	stop func()
-	key  *ecdsa.PrivateKey
-	// entries is what entries.json holds, zero without it.
-	entries Entries
-	// connectors is the context reverse connectors run in. It ends once the
-	// roster removes this node (decentralization-spec S8.6).
-	connectors  context.Context
+	// connectors keep the reverse connections to the entries
+	// (decentralization-spec S9.2).
+	connectors  *connectors
 	roster      *nodeRoster
 	info        *nodev1.NodeInfo
 	store       *store.Store
@@ -89,8 +85,6 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 	}
 	n := &Node{
 		stop:        stop,
-		key:         key,
-		entries:     entries,
 		info:        info,
 		store:       st,
 		events:      eventlog.New(eventMaxBytes, eventMaxAge, func(ev *nodev1.Event) int { return proto.Size(ev) }),
@@ -123,9 +117,8 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 		st.Close()
 		return nil, err
 	}
-	var stopConnectors func()
-	n.connectors, stopConnectors = context.WithCancel(ctx)
-	if n.roster, err = openRoster(st, n.publish, n.sessions, spki, entries.Root, stopConnectors); err != nil {
+	n.connectors = newConnectors(ctx, key, spki, entries.Bootstrap)
+	if n.roster, err = openRoster(st, n.publish, n.sessions, spki, entries.Root, n.connectors); err != nil {
 		n.sessions.Close()
 		st.Close()
 		return nil, err
