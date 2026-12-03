@@ -610,3 +610,9 @@ P0 不改持久化格式，在单入口形态下完成了安全边界收紧、�
 
 - **入口推送**：反向节点按同一套 `shouldReplace` 规则与 `running`/`endsTurn` 检查判断更新（任一方是开发构建时仅由名册的根入口推送，免得两个入口来回替换）。有进行中的 turn 时显示 `pending_build` 等它结束；空闲时入口经 `SystemService.InstallBuild` 客户端流按 1 MiB 的块推送 `dist/` 里对应平台的程序，然后断开，等节点用新程序重连。
 - **节点安装与切换**：节点把收到的程序写进 `<root>/bin/` 下的临时文件，大小、`sha256` 和由 `sha256` 得出的构建 ID 都与声明一致才按构建 ID 改名到 `<root>/bin/<build>/molchuan-node`（0755），否则返回 `InvalidArgument`。随后按 `Shutdown` 流程停掉会话与控制桥，`Serve` 清理完锁和数据库后返回 `node.Restart{Exe}`，`cmd/molchuan-node` 在 Unix 上原地 `syscall.Exec`（进程号不变，systemd、launchd 察觉不到），在 Windows 上用新程序拉起分离的守护进程后退出。hub 代理拒绝客户端调用 `InstallBuild`（403），旧构建目录由新进程启动时的 `pruneBuilds` 回收。
+
+### P2：多入口的界面
+
+- 「设置 → 连接 → 设备与登录」新增「入口」区（Web、桌面、安卓）：列出名册里带地址的入口并标出当前连接的那个；Web 和桌面有“添加入口”弹窗，给出 `molchuan entry join` 命令和批准方式。不改 proto（规范 S18）。
+- 运行中换了入口时提示一次“已切换到入口「B」”（桌面 toast、安卓 Snackbar，冷启动不提示）；桌面侧栏显示当前实际入口；浏览器所在入口断线 10 秒后，顶部横幅列出其他入口的链接。
+- 修掉的问题：没有本机节点的入口上拓扑图一直转圈（改为以当前入口为根）、添加节点表单查改名前的 `nodes.local`、Web 不处理名册变化事件、桌面切换入口后仍显示手填地址、安卓锁屏重登只试当前入口；反向节点的“待更新”文案改为自动更新。
