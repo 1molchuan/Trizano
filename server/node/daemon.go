@@ -75,6 +75,9 @@ func (l Layout) Attachments() string { return filepath.Join(l.Root, "attachments
 // BrowserProfile is the persistent Chromium profile directory.
 func (l Layout) BrowserProfile() string { return filepath.Join(l.Root, "browser", "profile") }
 
+// ReviewBlobs is where content-addressed review baseline blobs are stored.
+func (l Layout) ReviewBlobs() string { return filepath.Join(l.Root, "review", "blobs") }
+
 // ErrRunning is returned by Serve when another node daemon holds the layout.
 var ErrRunning = errors.New("a node daemon is already running")
 

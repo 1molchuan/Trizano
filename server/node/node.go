@@ -26,6 +26,7 @@ import (
 	"github.com/1molchuan/1molchuan-code/server/internal/version"
 	"github.com/1molchuan/1molchuan-code/server/node/browser"
 	"github.com/1molchuan/1molchuan-code/server/node/files"
+	"github.com/1molchuan/1molchuan-code/server/node/review"
 	"github.com/1molchuan/1molchuan-code/server/node/session"
 	"github.com/1molchuan/1molchuan-code/server/node/store"
 	"github.com/1molchuan/1molchuan-code/server/node/terminal"
@@ -54,6 +55,7 @@ type Node struct {
 	events      *eventlog.Log[*nodev1.Event]
 	workspaces  *workspaces
 	attachments *files.Attachments
+	review      *review.Manager
 	sessions    *session.Manager
 	terminals   *terminal.Manager
 	browser     *browser.Manager
@@ -100,6 +102,7 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 		bridge:      newControlBridge(),
 		factories:   fs,
 	}
+	n.review = review.NewManager(st, layout.ReviewBlobs(), n.publish)
 	n.terminals = terminal.NewManager(n.publish)
 	n.terminals.EnablePersistence(st, filepath.Join(filepath.Dir(layout.Socket()), "tmux.sock"))
 	if n.workspaces, err = loadWorkspaces(st, n.publish); err != nil {
@@ -112,9 +115,11 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 	}
 	// The manager reads which agents are off from the store itself.
 	if n.sessions, err = session.NewManager(ctx, st, n.publish, n.workspaces, n.attachments, drivers(fs, n.settings.current), order); err != nil {
+		n.review.Close()
 		st.Close()
 		return nil, err
 	}
+	n.sessions.SetReviewer(n.review)
 	// What was uploaded for a message that was never sent is nobody's.
 	kept, err := st.Attachments()
 	if err == nil {
@@ -122,12 +127,14 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 	}
 	if err != nil {
 		n.sessions.Close()
+		n.review.Close()
 		st.Close()
 		return nil, err
 	}
 	n.connectors = newConnectors(ctx, key, spki, entries.Bootstrap)
 	if n.roster, err = openRoster(st, n.publish, n.sessions, spki, entries.Root, n.connectors); err != nil {
 		n.sessions.Close()
+		n.review.Close()
 		st.Close()
 		return nil, err
 	}
@@ -176,6 +183,7 @@ func (n *Node) Handler() http.Handler {
 	nodev1connect.RegisterBrowserServiceHandler(server, browserService{n: n})
 	nodev1connect.RegisterEventServiceHandler(server, eventService{n})
 	nodev1connect.RegisterFileServiceHandler(server, fileService{n: n})
+	nodev1connect.RegisterReviewServiceHandler(server, reviewService{n: n})
 	nodev1connect.RegisterGitServiceHandler(server, gitService{n: n})
 	nodev1connect.RegisterUsageServiceHandler(server, usageService{n: n})
 	mux := http.NewServeMux()
@@ -203,6 +211,7 @@ func (n *Node) Close() error {
 	n.health.Close()
 	n.terminals.Close()
 	n.sessions.Close()
+	n.review.Close()
 	return n.store.Close()
 }
 

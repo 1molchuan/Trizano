@@ -40,6 +40,13 @@ type Attachments interface {
 	Remove(id string) error
 }
 
+// Reviewer tracks pending file reviews per workspace directory.
+type Reviewer interface {
+	OnTurnStart(ctx context.Context, workspace, dir string)
+	NotifyFileChange(workspace, dir string)
+	OnTurnEnd(workspace, dir string)
+}
+
 type delegationDefault struct {
 	model string
 	mode  string
@@ -50,6 +57,7 @@ type Manager struct {
 	publish     func(*nodev1.Event)
 	workspaces  Workspaces
 	attachments Attachments
+	reviewer    Reviewer
 	order       []string
 	tokens      *TokenIssuer
 	watches     *watchManager
@@ -452,6 +460,19 @@ func (m *Manager) SetRemoteWatchDeliverer(fn WatchDeliverer) {
 	m.mu.Lock()
 	m.remoteWatch = fn
 	m.mu.Unlock()
+}
+
+// SetReviewer wires the per-directory review engine into session lifecycle hooks.
+func (m *Manager) SetReviewer(r Reviewer) {
+	m.mu.Lock()
+	m.reviewer = r
+	m.mu.Unlock()
+}
+
+func (m *Manager) getReviewer() Reviewer {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.reviewer
 }
 
 func (m *Manager) deliverRemoteWatch(ctx context.Context, nodeID, sessionName string, callbacks []*nodev1.WatchCallback) (bool, error) {
