@@ -116,14 +116,6 @@ func TestTwoEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A learns of the node from its local node, which B tells. Started
-	// before, the node would find A not knowing it and leave A alone for
-	// five minutes (S9.2).
-	enroll := hubv1connect.NewNodeEnrollmentServiceClient(client(a.url, ""))
-	eventually(t, "A to know the node", func() bool {
-		_, err := enroll.StartNodeConnect(a.ctx, &hubv1.StartNodeConnectRequest{NodeId: n, ClientNonce: make([]byte, 32)})
-		return err == nil
-	})
 	serveNode(t, bin, nLayout)
 	nHello := waitFor(t, a.events, "the node's hello at A", nodeHello("nodes/"+n)).GetNodeEvent().GetEvent()
 	waitFor(t, b.events, "the node's hello at B", nodeHello("nodes/"+n))

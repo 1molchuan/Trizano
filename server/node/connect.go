@@ -58,8 +58,11 @@ type ReverseConnector struct {
 	// pins.
 	EntryKey []byte
 	// NodeID is the id the node connects under.
-	NodeID       string
-	Key          *ecdsa.PrivateKey
+	NodeID string
+	Key    *ecdsa.PrivateKey
+	// Statements returns the roster statements the node holds, sent on
+	// StartNodeConnect so an entry can learn of a node another entry admitted.
+	Statements   func() []*rosterv1.Signed
 	HTTPClient   *http.Client
 	PingInterval time.Duration
 	PingTimeout  time.Duration
@@ -158,10 +161,15 @@ func (c *ReverseConnector) connectOnce(
 ) (connectedAt time.Time, err error) {
 	c.setState(ConnectStateHandshaking, nil)
 
+	var stmts []*rosterv1.Signed
+	if c.Statements != nil {
+		stmts = c.Statements()
+	}
 	clientNonce := nodeauth.RandomBytes(32)
 	startRes, err := enrollClient.StartNodeConnect(ctx, &hubv1.StartNodeConnectRequest{
 		NodeId:      c.NodeID,
 		ClientNonce: clientNonce,
+		Statements:  stmts,
 	})
 	if err != nil {
 		// Only CodeNotFound from StartNodeConnect is an explicit hub-confirmed
@@ -276,8 +284,9 @@ type connectors struct {
 	mu sync.Mutex
 	// handler serves what entries ask; none runs while it is nil, before
 	// start and after wait.
-	handler http.Handler
-	roster  *roster.Roster
+	handler    http.Handler
+	roster     *roster.Roster
+	statements []*rosterv1.Signed
 	// skipped counts each entry's owner socket bridges, by entry key.
 	skipped map[string]int
 	// running holds the running connectors by entry key.
@@ -315,12 +324,20 @@ func (c *connectors) wait() {
 	c.wg.Wait()
 }
 
-// setRoster has the connectors follow the entries r lists.
-func (c *connectors) setRoster(r *roster.Roster) {
+// setRoster has the connectors follow the entries r lists and carry stmts
+// on StartNodeConnect.
+func (c *connectors) setRoster(r *roster.Roster, stmts []*rosterv1.Signed) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.roster = r
+	c.statements = stmts
 	c.reconcile()
+}
+
+func (c *connectors) currentStatements() []*rosterv1.Signed {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.statements
 }
 
 // skip holds off the connector to the entry with key until the returned
@@ -361,7 +378,7 @@ func (c *connectors) reconcile() {
 		}
 		ctx, cancel := context.WithCancel(c.ctx)
 		c.running[k] = &entryConnector{target: t, cancel: cancel}
-		rc := &ReverseConnector{Origin: t.origin, EntryKey: []byte(k), NodeID: t.nodeID, Key: c.key}
+		rc := &ReverseConnector{Origin: t.origin, EntryKey: []byte(k), NodeID: t.nodeID, Key: c.key, Statements: c.currentStatements}
 		c.wg.Add(1)
 		go func() {
 			defer c.wg.Done()

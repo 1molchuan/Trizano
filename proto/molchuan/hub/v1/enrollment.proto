@@ -108,6 +108,9 @@ enum NodeEnrollmentState {
 message StartNodeConnectRequest {
   string node_id = 1;
   bytes client_nonce = 2;
+  // Roster statements the node holds, so an entry can learn of a node that
+  // another entry admitted.
+  repeated molchuan.roster.v1.Signed statements = 3;
 }
 
 message StartNodeConnectResponse {

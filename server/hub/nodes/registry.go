@@ -100,7 +100,9 @@ func (r *Registry) SetRenamed(renamed map[string]string) {
 	r.mu.Unlock()
 }
 
-func (r *Registry) renamedIDs() map[string]string {
+// Renamed returns the renames of node ids, old to new, carried in control
+// bridge hellos.
+func (r *Registry) Renamed() map[string]string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.renamed
@@ -162,7 +164,7 @@ func (r *Registry) AddWithMeta(ctx context.Context, id, title string, d Dialer, 
 		publish:        r.publish,
 		onBridge:       r.bridgeHandler,
 		onRoster:       r.rosterHooks,
-		renamed:        r.renamedIDs,
+		renamed:        r.Renamed,
 		entry:          r.entryIdentity,
 		onSeen:         meta.OnSeen,
 		cancel:         cancel,

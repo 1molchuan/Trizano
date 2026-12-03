@@ -200,6 +200,30 @@ func (r *entryRoster) merge(batch []*rosterv1.Signed) error {
 	return r.change(func(*roster.Roster) ([]*rosterv1.Signed, error) { return batch, nil })
 }
 
+// learnNode merges batch into a copy of the set and takes it in only when
+// the result lists id as an effective node, so statements from strangers
+// that cannot produce an entry-signed node are never stored.
+func (r *entryRoster) learnNode(id string, batch []*rosterv1.Signed) error {
+	if len(batch) == 0 {
+		return nil
+	}
+	r.mu.Lock()
+	all := r.set.All()
+	r.mu.Unlock()
+	tmp := roster.NewSet()
+	for _, v := range all {
+		tmp.Add(v)
+	}
+	added, _, err := tmp.Merge(batch)
+	if err != nil {
+		return err
+	}
+	if len(added) == 0 || roster.Evaluate(r.root, tmp).FindID(rosterv1.Role_ROLE_NODE, id) == nil {
+		return nil
+	}
+	return r.merge(batch)
+}
+
 // nodeOnline syncs with a node that came online. One reached over its
 // owner's channel, ssh or the local socket, whose key the roster lacks is
 // admitted first under its id on this entry (decentralization-spec S8.7).
