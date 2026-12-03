@@ -1,8 +1,10 @@
+use std::collections::HashSet;
+use std::future::Future;
 use std::net::SocketAddr;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::extract::ws::{Message as AxumWsMsg, WebSocket, WebSocketUpgrade};
 use axum::extract::{FromRequestParts, Request, State};
 use axum::http::header::{
@@ -10,26 +12,36 @@ use axum::http::header::{
     SET_COOKIE, TRANSFER_ENCODING, UPGRADE,
 };
 use axum::http::request::Parts;
-use axum::http::{HeaderName, HeaderValue, StatusCode};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
 use axum::{Json, Router};
-use base64::engine::general_purpose::STANDARD;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
+use rand::rngs::OsRng;
+use rand::RngCore;
 use rust_embed::RustEmbed;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tokio::net::TcpListener;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use tokio_tungstenite::tungstenite::Message as TungWsMsg;
+use tokio_tungstenite::tungstenite::{Error as TungError, Message as TungWsMsg};
 use url::Url;
 
-use crate::crypto::DeviceKey;
+use crate::crypto::{verify_asn1_der, DeviceKey};
 use crate::standalone::StandaloneManager;
-use crate::store::{DesktopMode, DesktopStateSnapshot, HubStore};
+use crate::store::{DesktopMode, DesktopStateSnapshot, Entry, HubStore, Route};
 
 const DESKTOP_SECRET_HEADER: &str = "x-molchuan-desktop-secret";
+
+/// The response header an entry hands a renewed ticket in
+/// (decentralization-spec S10.4). The proxy keeps it; the page never sees it.
+const TICKET_HEADER: &str = "x-molchuan-token";
+
+/// How far an entry's Hello timestamp may be from this clock.
+const HELLO_MAX_SKEW_MS: i64 = 5 * 60 * 1000;
 
 /// Where the window loads the Web UI from. The WebView keeps what the UI
 /// stores, like this device's settings and layout, by origin, so the port
@@ -90,6 +102,9 @@ struct ProxyState {
     http: reqwest::Client,
     /// The origin the window loads from, like "http://127.0.0.1:47801".
     origin: String,
+    /// Entries whose Hello this process checked, by origin and key: the
+    /// ticket goes to no other.
+    verified: Arc<Mutex<HashSet<(String, String)>>>,
 }
 
 /// Starts the localhost-only desktop control API + Hub reverse proxy + static
@@ -118,6 +133,7 @@ pub async fn start(rt: DesktopRuntime) -> Result<u16, String> {
         rt,
         http,
         origin: format!("http://127.0.0.1:{port}"),
+        verified: Arc::default(),
     };
     let app = Router::new()
         .route("/_desktop/state", get(api_get_state))
@@ -641,54 +657,55 @@ fn serve_asset(path: &str) -> Response {
 }
 
 async fn proxy_http(state: ProxyState, req: Request) -> Response {
-    let Some((base_url, token)) = state.rt.hubs.active_target() else {
+    let Some(route) = state.rt.hubs.active_route() else {
         return (StatusCode::SERVICE_UNAVAILABLE, "请先选择启动模式或配置 Hub 地址").into_response();
     };
 
-    let path_and_query = req
-        .uri()
+    let (parts, body) = req.into_parts();
+    let path_and_query = parts
+        .uri
         .path_and_query()
         .map(|pq| pq.as_str())
         .unwrap_or("/");
-    let target_url = format!("{}{}", base_url.trim_end_matches('/'), path_and_query);
-    let upstream_origin = origin_of(&base_url);
 
-    let method = match reqwest::Method::from_bytes(req.method().as_str().as_bytes()) {
+    let method = match reqwest::Method::from_bytes(parts.method.as_str().as_bytes()) {
         Ok(m) => m,
         Err(_) => return (StatusCode::METHOD_NOT_ALLOWED, "Unsupported method").into_response(),
     };
 
-    let mut builder = state.http.request(method, &target_url);
-
-    for (name, value) in req.headers() {
-        if is_hop_by_hop(name) || name == HOST || name == COOKIE || name == AUTHORIZATION {
+    let mut headers = HeaderMap::new();
+    for (name, value) in &parts.headers {
+        if is_hop_by_hop(name)
+            || name == HOST
+            || name == COOKIE
+            || name == AUTHORIZATION
+            || name == ORIGIN
+        {
             continue;
         }
-        if name == ORIGIN {
-            if let Some(ref orig) = upstream_origin {
-                builder = builder.header(ORIGIN.as_str(), orig.as_str());
-            }
-            continue;
-        }
-        builder = builder.header(name.as_str(), value.as_bytes());
+        headers.append(name, value.clone());
     }
 
-    if let Some(tok) = token.filter(|t| !t.is_empty()) {
-        builder = builder.header(AUTHORIZATION.as_str(), format!("Bearer {tok}"));
-    }
+    // Failing over sends the request again, so it is read whole first; the
+    // page's fetch sends its bodies whole anyway.
+    let body = match axum::body::to_bytes(body, usize::MAX).await {
+        Ok(b) => b,
+        Err(e) => return (StatusCode::BAD_REQUEST, format!("读取请求失败：{e}")).into_response(),
+    };
 
-    let body_stream = req.into_body().into_data_stream();
-    builder = builder.body(reqwest::Body::wrap_stream(body_stream));
-
-    let upstream_resp = match builder.send().await {
-        Ok(r) => r,
-        Err(err) => {
-            return (
-                StatusCode::BAD_GATEWAY,
-                format!("无法连接 Hub ({base_url})：{err}"),
-            )
-                .into_response();
-        }
+    let sent = send_upstream(
+        &state,
+        &route,
+        method,
+        path_and_query,
+        &headers,
+        parts.headers.contains_key(ORIGIN),
+        body,
+    )
+    .await;
+    let upstream_resp = match sent {
+        Ok(resp) => resp,
+        Err(e) => return (StatusCode::BAD_GATEWAY, e).into_response(),
     };
 
     let status = StatusCode::from_u16(upstream_resp.status().as_u16())
@@ -696,7 +713,11 @@ async fn proxy_http(state: ProxyState, req: Request) -> Response {
     let mut response_builder = Response::builder().status(status);
     if let Some(headers) = response_builder.headers_mut() {
         for (name, value) in upstream_resp.headers() {
-            if is_hop_by_hop(name) || name == SET_COOKIE || name == CONTENT_LENGTH {
+            if is_hop_by_hop(name)
+                || name == SET_COOKIE
+                || name == CONTENT_LENGTH
+                || name == TICKET_HEADER
+            {
                 continue;
             }
             if let (Ok(hn), Ok(hv)) = (
@@ -714,8 +735,194 @@ async fn proxy_http(state: ProxyState, req: Request) -> Response {
         .unwrap_or_else(|_| (StatusCode::INTERNAL_SERVER_ERROR, "proxy stream error").into_response())
 }
 
+/// What sending to one entry came to.
+enum Attempt<T> {
+    /// The entry answered, or the send failed in a way another entry would
+    /// not mend.
+    Done(T),
+    /// No connection to the entry came about.
+    Unreachable(String),
+}
+
+/// The order to try a group's entries in: the current one, then those
+/// after it, wrapping around.
+fn failover_order(current: usize, len: usize) -> impl Iterator<Item = usize> {
+    (0..len).map(move |k| (current + k) % len)
+}
+
+/// Sends through the route's group: to its current entry, else to the next
+/// one that can be reached, which becomes current (decentralization-spec
+/// S11.2). Before the ticket of a remote hub first goes to an entry in this
+/// process, the entry proves with Hello that it holds the key pinned for it;
+/// one that does not is skipped.
+async fn via_group<T, Fut: Future<Output = Attempt<T>>>(
+    state: &ProxyState,
+    route: &Route,
+    mut send: impl FnMut(String) -> Fut,
+) -> Result<T, String> {
+    let mut failures = Vec::new();
+    for i in failover_order(route.current, route.entries.len()) {
+        let entry = &route.entries[i];
+        if route.is_remote() && route.token.is_some() && !state.is_verified(entry) {
+            let key = match hello(&state.http, &entry.origin, entry.key.as_deref()).await {
+                Ok(key) => key,
+                Err(e) => {
+                    failures.push(format!("{}：{e}", entry.origin));
+                    continue;
+                }
+            };
+            if entry.key.is_none() {
+                state
+                    .rt
+                    .hubs
+                    .pin_key(&route.hub_id, &entry.origin, key.clone())?;
+            }
+            state
+                .verified
+                .lock()
+                .expect("verified entries lock")
+                .insert((entry.origin.clone(), key));
+        }
+        match send(entry.origin.clone()).await {
+            Attempt::Done(answer) => {
+                if i != route.current {
+                    state.rt.hubs.set_current(&route.hub_id, &entry.origin)?;
+                }
+                return Ok(answer);
+            }
+            Attempt::Unreachable(e) => failures.push(format!("{}：{e}", entry.origin)),
+        }
+    }
+    Err(format!("无法连接 Hub：{}", failures.join("；")))
+}
+
+impl ProxyState {
+    fn is_verified(&self, entry: &Entry) -> bool {
+        let verified = self.verified.lock().expect("verified entries lock");
+        entry
+            .key
+            .as_ref()
+            .is_some_and(|key| verified.contains(&(entry.origin.clone(), key.clone())))
+    }
+}
+
+/// Sends a hub API request through the route's group with the ticket, and
+/// keeps the ticket the entry renews. `page_origin` says the page sent an
+/// Origin, which becomes the entry's own.
+async fn send_upstream(
+    state: &ProxyState,
+    route: &Route,
+    method: reqwest::Method,
+    path_and_query: &str,
+    headers: &HeaderMap,
+    page_origin: bool,
+    body: Bytes,
+) -> Result<reqwest::Response, String> {
+    let answer = via_group(state, route, |base| {
+        let mut builder = state
+            .http
+            .request(method.clone(), format!("{base}{path_and_query}"))
+            .headers(headers.clone())
+            .body(body.clone());
+        if page_origin {
+            if let Some(orig) = origin_of(&base) {
+                builder = builder.header(ORIGIN, orig);
+            }
+        }
+        if let Some(tok) = &route.token {
+            builder = builder.bearer_auth(tok);
+        }
+        async move {
+            match builder.send().await {
+                Ok(resp) => Attempt::Done(Ok(resp)),
+                Err(err) if err.is_connect() => Attempt::Unreachable(err.to_string()),
+                Err(err) => Attempt::Done(Err(format!("无法连接 Hub ({base})：{err}"))),
+            }
+        }
+    })
+    .await?;
+    let resp = answer?;
+    keep_ticket(state, route, resp.headers())?;
+    Ok(resp)
+}
+
+/// Saves the ticket an entry renewed in its response headers.
+fn keep_ticket(state: &ProxyState, route: &Route, headers: &HeaderMap) -> Result<(), String> {
+    let Some(ticket) = headers.get(TICKET_HEADER) else {
+        return Ok(());
+    };
+    let ticket = ticket.to_str().map_err(|e| format!("续期票据无效：{e}"))?;
+    state
+        .rt
+        .hubs
+        .set_hub_auth(&route.hub_id, ticket.to_string(), None)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HelloRes {
+    public_key: String,
+    timestamp: String,
+    signature: String,
+}
+
+/// Has the entry at base sign a fresh nonce and checks the answer: signed
+/// with `pinned` when a key is pinned, at most five minutes off this clock.
+/// Returns the entry's key, base64 SPKI.
+async fn hello(http: &reqwest::Client, base: &str, pinned: Option<&str>) -> Result<String, String> {
+    let mut nonce = [0u8; 32];
+    OsRng.fill_bytes(&mut nonce);
+    let body = serde_json::json!({ "nonce": STANDARD.encode(nonce) });
+    let resp = http
+        .post(format!("{base}/molchuan.hub.v1.AuthService/Hello"))
+        .header(CONTENT_TYPE, "application/json")
+        .body(body.to_string())
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let res: HelloRes = read_json(resp).await?;
+    if pinned.is_some_and(|key| key != res.public_key) {
+        return Err("这个地址上的入口不是配对时的那一台".to_string());
+    }
+    let timestamp: i64 = res
+        .timestamp
+        .parse()
+        .map_err(|e| format!("Hello 的时间戳无效：{e}"))?;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock after 1970")
+        .as_millis() as i64;
+    if (now - timestamp).abs() > HELLO_MAX_SKEW_MS {
+        return Err("入口的时钟与本机相差超过 5 分钟".to_string());
+    }
+    let key = STANDARD
+        .decode(&res.public_key)
+        .map_err(|e| format!("Hello 的公钥无效：{e}"))?;
+    let signature = STANDARD
+        .decode(&res.signature)
+        .map_err(|e| format!("Hello 的签名无效：{e}"))?;
+    let message = format!(
+        "molchuan-hello-v1\n{}\n{}",
+        URL_SAFE_NO_PAD.encode(nonce),
+        res.timestamp
+    );
+    verify_asn1_der(&key, message.as_bytes(), &signature)
+        .map_err(|e| format!("Hello 的签名不对：{e}"))?;
+    Ok(res.public_key)
+}
+
+/// Reads the JSON answer of a Connect unary call.
+async fn read_json<T: DeserializeOwned>(resp: reqwest::Response) -> Result<T, String> {
+    let status = resp.status();
+    let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
+    if !status.is_success() {
+        return Err(format!("{status}：{}", String::from_utf8_lossy(&bytes)));
+    }
+    serde_json::from_slice(&bytes).map_err(|e| e.to_string())
+}
+
 async fn proxy_websocket(state: ProxyState, ws: WebSocketUpgrade, parts: Parts) -> Response {
-    let Some((base_url, token)) = state.rt.hubs.active_target() else {
+    let Some(route) = state.rt.hubs.active_route() else {
         return (StatusCode::SERVICE_UNAVAILABLE, "请先选择启动模式或配置 Hub 地址").into_response();
     };
 
@@ -723,46 +930,55 @@ async fn proxy_websocket(state: ProxyState, ws: WebSocketUpgrade, parts: Parts) 
         .uri
         .path_and_query()
         .map(|pq| pq.as_str())
-        .unwrap_or("/");
-    let ws_base = if let Some(rest) = base_url.strip_prefix("https://") {
-        format!("wss://{}", rest.trim_end_matches('/'))
-    } else if let Some(rest) = base_url.strip_prefix("http://") {
-        format!("ws://{}", rest.trim_end_matches('/'))
-    } else {
-        base_url.trim_end_matches('/').to_string()
-    };
-    let target_url = format!("{ws_base}{path_and_query}");
-    let upstream_origin = origin_of(&base_url);
+        .unwrap_or("/")
+        .to_string();
 
     ws.on_upgrade(move |client_socket| async move {
-        let _ = bridge_ws(client_socket, target_url, token, upstream_origin).await;
+        let _ = bridge_ws(state, route, client_socket, path_and_query).await;
     })
 }
 
 async fn bridge_ws(
+    state: ProxyState,
+    route: Route,
     client_ws: WebSocket,
-    target_url: String,
-    token: Option<String>,
-    upstream_origin: Option<String>,
+    path_and_query: String,
 ) -> Result<(), String> {
-    let mut request = target_url
-        .into_client_request()
-        .map_err(|e| format!("invalid ws url: {e}"))?;
-
-    if let Some(tok) = token.filter(|t| !t.is_empty()) {
-        if let Ok(hv) = format!("Bearer {tok}").parse() {
-            request.headers_mut().insert("Authorization", hv);
+    let dialed = via_group(&state, &route, |base| {
+        let ws_base = if let Some(rest) = base.strip_prefix("https://") {
+            format!("wss://{rest}")
+        } else if let Some(rest) = base.strip_prefix("http://") {
+            format!("ws://{rest}")
+        } else {
+            base.clone()
+        };
+        let request = format!("{ws_base}{path_and_query}").into_client_request();
+        let token = route.token.clone();
+        async move {
+            let mut request = match request {
+                Ok(request) => request,
+                Err(e) => return Attempt::Done(Err(format!("invalid ws url: {e}"))),
+            };
+            if let Some(tok) = token {
+                if let Ok(hv) = format!("Bearer {tok}").parse() {
+                    request.headers_mut().insert("Authorization", hv);
+                }
+            }
+            if let Some(orig) = origin_of(&base) {
+                if let Ok(hv) = orig.parse() {
+                    request.headers_mut().insert("Origin", hv);
+                }
+            }
+            match tokio_tungstenite::connect_async(request).await {
+                Ok(dialed) => Attempt::Done(Ok(dialed)),
+                Err(TungError::Io(e)) => Attempt::Unreachable(e.to_string()),
+                Err(e) => Attempt::Done(Err(format!("upstream ws dial failed: {e}"))),
+            }
         }
-    }
-    if let Some(orig) = upstream_origin {
-        if let Ok(hv) = orig.parse() {
-            request.headers_mut().insert("Origin", hv);
-        }
-    }
-
-    let (upstream_ws, _) = tokio_tungstenite::connect_async(request)
-        .await
-        .map_err(|e| format!("upstream ws dial failed: {e}"))?;
+    })
+    .await?;
+    let (upstream_ws, upstream_resp) = dialed?;
+    keep_ticket(&state, &route, upstream_resp.headers())?;
 
     let (mut client_tx, mut client_rx) = client_ws.split();
     let (mut upstream_tx, mut upstream_rx) = upstream_ws.split();
@@ -834,27 +1050,61 @@ fn is_hop_by_hop(name: &HeaderName) -> bool {
 mod tests {
     use super::*;
 
+    /// An entry's answer to Hello, signed with its identity key.
+    fn signed_hello(key: &DeviceKey, body: &[u8]) -> Json<serde_json::Value> {
+        let req: serde_json::Value = serde_json::from_slice(body).unwrap();
+        let nonce = STANDARD.decode(req["nonce"].as_str().unwrap()).unwrap();
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis()
+            .to_string();
+        let msg = format!("molchuan-hello-v1\n{}\n{ts}", URL_SAFE_NO_PAD.encode(nonce));
+        Json(serde_json::json!({
+            "publicKey": key.public_key_spki_b64(),
+            "timestamp": ts,
+            "signature": STANDARD.encode(key.sign_asn1_der(msg.as_bytes())),
+        }))
+    }
+
+    #[test]
+    fn failover_tries_the_current_entry_then_the_next() {
+        assert_eq!(failover_order(0, 3).collect::<Vec<_>>(), [0, 1, 2]);
+        assert_eq!(failover_order(1, 3).collect::<Vec<_>>(), [1, 2, 0]);
+        assert_eq!(failover_order(0, 1).collect::<Vec<_>>(), [0]);
+    }
+
     #[tokio::test]
     async fn desktop_control_api_and_proxy_work_end_to_end() {
-        let upstream = Router::new().route(
-            "/molchuan.hub.v1.AuthService/Me",
-            any(|req: Request| async move {
-                let auth = req
-                    .headers()
-                    .get(AUTHORIZATION)
-                    .and_then(|v| v.to_str().ok())
-                    .unwrap_or("")
-                    .to_string();
-                (StatusCode::OK, auth)
-            }),
-        );
+        let dir = std::env::temp_dir().join(format!("molchuan-proxy-test-{}", uuid::Uuid::new_v4()));
+        let entry_key = Arc::new(DeviceKey::load_or_create(&dir.join("entry_key.pem")).unwrap());
+        let upstream = Router::new()
+            .route(
+                "/molchuan.hub.v1.AuthService/Hello",
+                any(move |body: Bytes| async move { signed_hello(&entry_key, &body) }),
+            )
+            .route(
+                "/molchuan.hub.v1.AuthService/Me",
+                any(|req: Request| async move {
+                    let auth = req
+                        .headers()
+                        .get(AUTHORIZATION)
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or("")
+                        .to_string();
+                    (StatusCode::OK, auth)
+                }),
+            )
+            .route(
+                "/molchuan.hub.v1.DeviceService/ListDevices",
+                any(|| async { ([(TICKET_HEADER, "mt1.renewed")], "{}") }),
+            );
         let up_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let up_port = up_listener.local_addr().unwrap().port();
         tokio::spawn(async move {
             let _ = axum::serve(up_listener, upstream).await;
         });
 
-        let dir = std::env::temp_dir().join(format!("molchuan-proxy-test-{}", uuid::Uuid::new_v4()));
         let hubs = Arc::new(HubStore::load(dir.join("hubs.json")));
         let device_key = Arc::new(DeviceKey::load_or_create(&dir.join("device_key.pem")).unwrap());
         let standalone = Arc::new(StandaloneManager::new(dir.clone(), None));
@@ -953,6 +1203,24 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(own_page.text().await.unwrap(), "Bearer secret-token");
+
+        // A ticket the entry renews replaces the saved one and stays out of
+        // what the page gets.
+        let renewed = client
+            .post(format!(
+                "http://127.0.0.1:{proxy_port}/molchuan.hub.v1.DeviceService/ListDevices"
+            ))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(renewed.status(), 200);
+        assert!(renewed.headers().get(TICKET_HEADER).is_none());
+        assert_eq!(
+            hubs.active_route().unwrap().token.as_deref(),
+            Some("mt1.renewed")
+        );
+        let res = client.post(&me).send().await.unwrap();
+        assert_eq!(res.text().await.unwrap(), "Bearer mt1.renewed");
 
         // 4. Sign via /_desktop/device-key/sign returns valid base64 signature.
         let sign_resp = client
