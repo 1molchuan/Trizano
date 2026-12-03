@@ -360,7 +360,13 @@ func (s nodeEnrollmentService) StartNodeConnect(ctx context.Context, req *hubv1.
 	n, err := s.m.h.store.Node(req.NodeId)
 	if errors.Is(err, sql.ErrNoRows) {
 		var listed bool
-		if n, listed = s.m.h.listedNode(req.NodeId); !listed {
+		if n, listed = s.m.h.listedNode(req.NodeId); !listed && req.NodeId != s.m.h.localNode {
+			if err := s.m.h.roster.learnNode(req.NodeId, req.Statements); err != nil {
+				return nil, err
+			}
+			n, listed = s.m.h.listedNode(req.NodeId)
+		}
+		if !listed {
 			return nil, connect.NewError(connect.CodeNotFound, "节点不存在或已被吊销")
 		}
 	} else if err != nil {

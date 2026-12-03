@@ -98,12 +98,16 @@ func (r *nodeRoster) sync(owner bool, req *nodev1.SyncRosterRequest) ([]*rosterv
 		r.publish(&nodev1.Event{Kind: &nodev1.Event_Roster{Roster: &nodev1.RosterChanged{}}})
 		r.evaluate()
 	}
+	return r.statementsLocked(), nil
+}
+
+func (r *nodeRoster) statementsLocked() []*rosterv1.Signed {
 	all := r.set.All()
 	out := make([]*rosterv1.Signed, len(all))
 	for i, v := range all {
 		out[i] = v.Signed
 	}
-	return out, nil
+	return out
 }
 
 // hello takes the node id an entry's bridge hello names unless the roster
@@ -137,5 +141,5 @@ func (r *nodeRoster) evaluate() {
 		r.connectors.stop()
 	}
 	r.member = m
-	r.connectors.setRoster(ev)
+	r.connectors.setRoster(ev, r.statementsLocked())
 }
