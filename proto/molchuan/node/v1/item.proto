@@ -30,6 +30,7 @@ message Item {
     TurnEnd turn_end = 17;
     DiscussionEntry discussion = 18;
     DiscussionProgress discussion_progress = 19;
+    DiscussionGraph discussion_graph = 20;
   }
 }
 
@@ -363,4 +364,46 @@ message ParticipantProgress {
   string session = 5;
   // "running" | "needs_input" | "stalled" | "done" | "failed" | "skipped"
   string state = 6;
+}
+
+// DiscussionGraph is the in-place updated discussion tree for one run.
+message DiscussionGraph {
+  string run_id = 1;
+  // Stage visit titles in order, for the collapsed card.
+  repeated string stages = 2;
+  // Index into stages; -1 before the first stage and once the run ended.
+  int32 active_stage = 3;
+  int32 entry_count = 4;
+  float width = 5;
+  float height = 6;
+  repeated GraphNode nodes = 7;
+  repeated GraphEdge edges = 8;
+}
+
+message GraphNode {
+  string id = 1;
+  // "topic" | "stage" | "group" | "entry" | "ask_user"
+  string kind = 2;
+  string title = 3;
+  string subtitle = 4;
+  // "active" | "done" | "failed" | "winner" | "eliminated" | "highlight"
+  string state = 5;
+  // Brand icon for entry nodes.
+  string agent = 6;
+  // Tap: scroll to this timeline item (entry or ask_user prompt).
+  string item_id = 7;
+  // Tap: open the participant child session.
+  string session = 8;
+  float x = 9;
+  float y = 10;
+  float w = 11;
+  float h = 12;
+}
+
+message GraphEdge {
+  string from = 1;
+  string to = 2;
+  string label = 3;
+  // "tree" | "reply" | "link" | "advance"
+  string kind = 4;
 }
