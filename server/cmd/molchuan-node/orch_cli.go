@@ -458,6 +458,9 @@ func runDiscussModesCLI(args []string) error {
 	root := fs.String("root", "", "node state directory (default: parent of $MOLCHUAN_SOCKET or ~/.1molchuan/node)")
 	check := fs.Bool("check", false, "check user and workspace manifests/scripts and exit non-zero on error")
 	dump := fs.String("dump", "", "print manifest entry and script source for a mode id")
+	dryRun := fs.String("dry-run", "", "dry-run a mode locally with fake participants and print the trajectory")
+	participants := fs.String("participants", "", "comma-separated agent list for --dry-run")
+	seed := fs.Int64("seed", 1, "random seed for --dry-run")
 	guide := fs.Bool("guide", false, "print the custom discussion mode authoring guide")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -497,6 +500,31 @@ func runDiscussModesCLI(args []string) error {
 		fmt.Printf("# Manifest entry (%s)\n%s\n\n# Script (%s)\n%s", mode.Id, manifestJSON, mode.Script, script)
 		if !strings.HasSuffix(script, "\n") {
 			fmt.Println()
+		}
+		return nil
+	}
+
+	if *dryRun != "" {
+		mode, err := discussion.ResolveMode(infos, *dryRun)
+		if err != nil {
+			return err
+		}
+		var agents []string
+		if strings.TrimSpace(*participants) != "" {
+			for _, part := range strings.Split(*participants, ",") {
+				agents = append(agents, strings.TrimSpace(part))
+			}
+		}
+		res, err := discussion.DryRun(mode, discussion.DryRunOptions{
+			Participants: agents,
+			Seed:         *seed,
+		})
+		if err != nil {
+			return err
+		}
+		fmt.Print(res.Format())
+		if res.Err != nil {
+			return errors.New("dry-run failed")
 		}
 		return nil
 	}

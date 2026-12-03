@@ -162,6 +162,6 @@ def finale(room):
 # 静态校验用户级与当前工作区的清单和脚本（有错退出码非 0）
 "$MOLCHUAN_CLI" discuss modes --check
 
-# 用假参与者零 token 试跑，打印阶段轨迹与可见性
-"$MOLCHUAN_CLI" discuss modes --dry-run my-mode
+# 用假参与者零 token 试跑，打印阶段轨迹、可见条目与结束原因
+"$MOLCHUAN_CLI" discuss modes --dry-run my-mode [--participants claude,codex,...] [--seed N]
 ```

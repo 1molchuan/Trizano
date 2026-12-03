@@ -72,6 +72,12 @@ type Backend interface {
 	WaitIdle(ctx context.Context, nodeID, session string, timeout time.Duration) error
 }
 
+type dispatchTrace struct {
+	participantID string
+	seenIDs       []string
+	outputs       []OutputSpec
+}
+
 // Options configures a discussion Conn instance. Config must already carry a
 // populated ModeSnapshot.
 type Options struct {
@@ -84,6 +90,9 @@ type Options struct {
 	Backend         Backend
 	Clock           func() time.Time
 	SynthesisGrace  time.Duration
+
+	onDispatch func(dispatchTrace)
+	onFinish   func(stopReason string, err error)
 }
 
 type transcriptRecord struct {
@@ -208,6 +217,8 @@ type Conn struct {
 	cfg            *nodev1.DiscussionConfig
 	clock          func() time.Time
 	synthGrace     time.Duration
+	onDispatch     func(dispatchTrace)
+	onFinish       func(stopReason string, err error)
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -280,6 +291,8 @@ func NewConn(opts Options) (*Conn, error) {
 		cfg:            cfg,
 		clock:          clk,
 		synthGrace:     synthGrace,
+		onDispatch:     opts.onDispatch,
+		onFinish:       opts.onFinish,
 		ctx:            ctx,
 		cancel:         cancel,
 		cmds:           make(chan connCmd, 16),
@@ -1020,6 +1033,17 @@ func (c *Conn) dispatchSpeakerBatch(req askRequest, batch []*nodev1.DiscussionPa
 		}
 
 		visible := c.visibleEntriesFor(req, p, dispatchMaxSeq)
+		if c.onDispatch != nil {
+			seenIDs := make([]string, len(visible))
+			for i, rec := range visible {
+				seenIDs[i] = rec.entry.EntryId
+			}
+			c.onDispatch(dispatchTrace{
+				participantID: p.Id,
+				seenIDs:       seenIDs,
+				outputs:       req.outputs,
+			})
+		}
 		prompt := c.buildPrompt(req, p, visible, steers)
 		turnSeq, err := c.backend.Send(c.ctx, p.NodeId, p.Session, prompt, sendAttachments)
 		if err != nil {
@@ -1542,11 +1566,16 @@ func (c *Conn) cancelActiveSpeakers(markProgress bool, waitIdle bool) error {
 func (c *Conn) finishRun(err error) {
 	var usage driver.Usage
 	var unconsumed []string
+	var stopReason string
 	if c.run != nil {
 		usage = c.run.usage
+		stopReason = c.run.stopReason
 		if !c.run.interrupted && len(c.run.pendingSteers) > 0 {
 			unconsumed = c.run.pendingSteers
 		}
+	}
+	if c.onFinish != nil {
+		c.onFinish(stopReason, err)
 	}
 	c.cancelAllProxies()
 	c.cancelUserPrompt()
