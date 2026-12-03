@@ -1,34 +1,24 @@
-// Derives the visual state and second-line live status label of a subagent row
-// in the timeline, shared by native subagents (parentToolId children + Task)
-// and delegated child sessions (their own Session + subscribed timeline items).
+// The state and second line of a subagent row in the timeline, for native
+// subagents (child items under the spawning tool, and its Task) and delegated
+// child sessions (their own Session and timeline).
 
-import {
-  PromptState,
-  ToolKind,
-  ToolStatus,
-  TurnOutcome,
-  type Item,
-  type ToolCall,
-} from "@molchuan/proto/node/v1/item";
+import { PromptState, ToolStatus, TurnOutcome, type Item, type ToolCall } from "@molchuan/proto/node/v1/item";
 import { SessionState, TaskState, type Session, type Task } from "@molchuan/proto/node/v1/session";
 
-import { changesOf, thoughtPreview } from "./workLog";
+import { entryLabel } from "./workLog";
 
-export type SubagentState = "running" | "completed" | "stopped" | "failed";
+/** "gone": the delegated child session is not among the sessions the client knows. */
+export type SubagentState = "running" | "completed" | "stopped" | "failed" | "gone";
 
-export interface SubagentStatusLine {
-  text: string;
-  live: boolean;
-}
-
-const TERMINAL_LABELS: Record<Exclude<SubagentState, "running">, string> = {
+const ENDED: Record<Exclude<SubagentState, "running">, string> = {
   completed: "已完成",
   stopped: "已停止",
   failed: "失败",
+  gone: "会话不可用",
 };
 
-/** Resolves a native subagent's state from its Task (when present) or spawning ToolCall. */
-export function resolveNativeSubagentState(call: ToolCall, task?: Task): SubagentState {
+/** A native subagent's state: its Task's when the agent reports tasks, else its spawning call's. */
+export function nativeSubagentState(call: ToolCall, task: Task | undefined): SubagentState {
   if (task) {
     switch (task.state) {
       case TaskState.RUNNING:
@@ -37,119 +27,50 @@ export function resolveNativeSubagentState(call: ToolCall, task?: Task): Subagen
         return "failed";
       case TaskState.STOPPED:
         return "stopped";
-      case TaskState.COMPLETED:
+      default:
         return "completed";
     }
   }
   switch (call.status) {
+    case ToolStatus.RUNNING:
+      return "running";
     case ToolStatus.FAILED:
       return "failed";
     case ToolStatus.CANCELED:
       return "stopped";
-    case ToolStatus.COMPLETED:
-      return "completed";
     default:
-      return "running";
+      return "completed";
   }
 }
 
-/** Resolves a delegated child session's state purely from the child Session itself. */
-export function resolveDelegatedSubagentState(session: Session | undefined): SubagentState {
-  if (!session) return "completed";
+/** A delegated child session's state, which is the child session's own. */
+export function delegatedSubagentState(session: Session | undefined): SubagentState {
+  if (!session) return "gone";
   if (session.state === SessionState.RUNNING) return "running";
-  if (session.state === SessionState.FAILED) return "failed";
+  if (session.state === SessionState.FAILED || session.lastTurnOutcome === TurnOutcome.FAILED) return "failed";
   if (session.lastTurnOutcome === TurnOutcome.INTERRUPTED) return "stopped";
-  if (session.lastTurnOutcome === TurnOutcome.FAILED) return "failed";
   return "completed";
 }
 
-/**
- * Extracts the top-level items belonging to a delegated child session's active
- * (latest) turn so status derivation ignores steps from earlier turns.
- */
-export function activeTurnSteps(items: Item[] | undefined): Item[] {
-  if (!items || items.length === 0) return [];
-  const root = items.filter((it) => !it.parentToolId && it.body.case !== "turnEnd");
-  const lastUser = root.findLastIndex((it) => it.body.case === "user");
-  return lastUser >= 0 ? root.slice(lastUser + 1) : root;
+/** The top-level items of a timeline's latest turn. */
+export function latestTurnSteps(items: Item[]): Item[] {
+  const root = items.filter((it) => !it.parentToolId);
+  return root.slice(root.findLastIndex((it) => it.body.case === "user") + 1);
 }
 
 /**
- * Derives the second-line status shown under a subagent row:
- * - terminal states: "已完成" / "已停止" / "失败"
- * - running: "等待确认" > latest running tool step (using ToolCall.title for shell)
- *   > "正在规划下一步" (thinking or between steps) > fallback progress > "启动中"
+ * The line under a subagent row. Ended: how it ended. Running: waiting on the person,
+ * else the step running now, else planning once it has taken a step, else the progress
+ * the agent reports, else starting up.
  */
-export function deriveSubagentStatus(opts: {
-  state: SubagentState;
-  steps: Item[];
-  attention?: boolean;
-  progress?: string;
-}): SubagentStatusLine {
-  const { state, steps, attention = false, progress } = opts;
-  if (state !== "running") {
-    return { text: TERMINAL_LABELS[state], live: false };
+export function subagentStatusLine(state: SubagentState, steps: Item[], attention: boolean, progress: string): string {
+  if (state !== "running") return ENDED[state];
+  if (attention || steps.some((it) => it.body.case === "prompt" && it.body.value.state === PromptState.PENDING)) return "等待确认";
+  const step = steps.findLast((it) => it.body.case === "tool" && it.body.value.status === ToolStatus.RUNNING);
+  if (step) {
+    const l = entryLabel(step);
+    return l.target ? `${l.verb} ${l.target}` : l.verb;
   }
-  if (attention || steps.some((it) => it.body.case === "prompt" && it.body.value.state === PromptState.PENDING)) {
-    return { text: "等待确认", live: true };
-  }
-  for (let i = steps.length - 1; i >= 0; i--) {
-    const b = steps[i]!.body;
-    if (b.case === "tool" && b.value.status === ToolStatus.RUNNING) {
-      return { text: describeRunningTool(b.value), live: true };
-    }
-  }
-  if (steps.length > 0) {
-    return { text: "正在规划下一步", live: true };
-  }
-  const trimmed = progress?.trim();
-  if (trimmed) {
-    return { text: thoughtPreview(trimmed) ?? trimmed, live: true };
-  }
-  return { text: "启动中", live: true };
-}
-
-function describeRunningTool(call: ToolCall): string {
-  switch (call.kind) {
-    case ToolKind.SHELL: {
-      const label = call.title.trim() || (call.detail.case === "shell" ? call.detail.value.command.trim() : "");
-      return label ? `正在运行 ${label}` : "正在运行命令";
-    }
-    case ToolKind.READ: {
-      const target = fileTarget(call);
-      return target ? `正在读取 ${target}` : "正在探索";
-    }
-    case ToolKind.SEARCH: {
-      const target = call.title.trim();
-      return target ? `正在搜索 ${target}` : "正在探索";
-    }
-    case ToolKind.EDIT: {
-      const target = fileTarget(call);
-      return target ? `正在修改 ${target}` : "正在修改文件";
-    }
-    case ToolKind.FETCH: {
-      const target = call.title.trim();
-      return target ? `正在访问 ${target}` : "正在联网";
-    }
-    case ToolKind.SKILL: {
-      const target = call.title.trim();
-      return target ? `正在使用 ${target}` : "正在使用技能";
-    }
-    case ToolKind.TASK: {
-      const target = call.title.trim();
-      return target ? `正在运行 ${target}` : "正在运行子代理";
-    }
-    default: {
-      const target = call.title.trim() || call.name.trim();
-      return target ? `正在使用 ${target}` : "正在执行";
-    }
-  }
-}
-
-function fileTarget(call: ToolCall): string {
-  const changes = changesOf(call);
-  if (changes.length > 1) return `${changes.length} 个文件`;
-  const raw = changes[0]?.path || call.title.trim();
-  if (!raw) return "";
-  return raw.split(/[/\\]/).findLast(Boolean) ?? raw;
+  if (steps.length > 0) return "正在规划下一步";
+  return progress.split("\n", 1)[0]!.trim() || "启动中";
 }

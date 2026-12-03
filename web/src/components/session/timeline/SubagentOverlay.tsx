@@ -8,22 +8,22 @@ import { Maximize2Icon, XIcon } from "lucide-react";
 import { useEffect, useMemo, type ReactNode } from "react";
 
 import type { Agent } from "@molchuan/proto/node/v1/agent";
-import { ItemSchema, TurnOutcome, type Item, type ToolCall } from "@molchuan/proto/node/v1/item";
+import { ItemSchema, TurnOutcome, type Item } from "@molchuan/proto/node/v1/item";
 import { SessionState, type Session } from "@molchuan/proto/node/v1/session";
 
 import { useSessionHandlers } from "~/components/session/useSessionHandlers";
+import { SubagentSpinner } from "~/components/SubagentMarks";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { markSeen } from "~/lib/seen";
 import type { SubagentRef } from "~/lib/subagents";
-import { resolveNativeSubagentState } from "~/lib/subagentStatus";
+import { nativeSubagentState } from "~/lib/subagentStatus";
 import { useOverlay } from "~/state/overlay";
 import { sideFocused, type SplitSide } from "~/state/split";
 import { useAppStore, useNode, useSession, useTasks, useTimeline } from "~/state/store";
 import { loadTimeline, openTimeline } from "~/state/sync";
 import { attempt } from "~/state/toast";
 
-import { SubagentDotSpinner } from "./SubagentCard";
 import { Timeline } from "./Timeline";
 
 export function SubagentOverlay({
@@ -110,7 +110,7 @@ function OverlayFrame({
     <>
       <header className="flex h-10 shrink-0 items-center justify-between gap-2 border-divider/60 border-b px-3.5">
         <div className="flex min-w-0 items-center gap-2">
-          {running && <SubagentDotSpinner className="size-3.5 text-muted-foreground" />}
+          {running && <SubagentSpinner className="text-muted-foreground" />}
           <span className="truncate font-medium text-foreground/85 text-xs">{title}</span>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
@@ -178,11 +178,8 @@ function DelegatedOverlayContent({
     if (rev !== undefined) markSeen(nodeId, sessionName, rev);
   }, [nodeId, sessionName, rev]);
 
-  const title = session?.title || session?.agent || "子代理";
-  const running = session?.state === SessionState.RUNNING;
-
   return (
-    <OverlayFrame title={title} running={running} onExpand={onExpand} onClose={onClose}>
+    <OverlayFrame title={session?.title ?? ""} running={session?.state === SessionState.RUNNING} onExpand={onExpand} onClose={onClose}>
       {!session ? (
         <div className="flex flex-1 items-center justify-center text-muted-foreground text-sm">
           {live ? "找不到这个子代理会话" : <Spinner />}
@@ -228,96 +225,71 @@ function NativeOverlayContent({
   onClose: () => void;
 }) {
   const tasks = useTasks(parentNodeId, parentSession.name);
-  const toolItem = parentItems?.find((it) => it.id === toolItemId);
-  const call = toolItem?.body.case === "tool" ? toolItem.body.value : undefined;
-  const sub = call?.detail.case === "subagent" ? call.detail.value : undefined;
+  // The overlay opens from the subagent's row, so the parent timeline holds its tool item.
+  const toolItem = parentItems!.find((it) => it.id === toolItemId)!;
+  const { value: call } = toolItem.body as Extract<Item["body"], { case: "tool" }>;
+  const sub = call.detail.case === "subagent" ? call.detail.value : undefined;
   const task = tasks.find((t) => t.toolItem === toolItemId);
-  const state = call ? resolveNativeSubagentState(call, task) : "completed";
+  const state = nativeSubagentState(call, task);
   const running = state === "running";
-  const title = call?.title || task?.title || sub?.subagentType || "子代理";
+  const title = call.title;
 
   const syntheticSession = useMemo<Session>(
     () => ({
       ...parentSession,
       name: `${parentSession.name}/subagents/${toolItemId}`,
       title,
-      state: running ? SessionState.RUNNING : state === "failed" ? SessionState.FAILED : SessionState.IDLE,
+      state: running ? SessionState.RUNNING : SessionState.IDLE,
       attention: false,
       handoff: undefined,
       plan: false,
     }),
-    [parentSession, toolItemId, title, running, state],
+    [parentSession, toolItemId, title, running],
   );
 
+  // The subagent's run as a conversation of its own: its brief, its steps, then how it ended.
   const syntheticItems = useMemo<Item[]>(() => {
-    if (!toolItem || !call) return [];
     const turn = `sub-${toolItemId}`;
-    const startTime = task?.createTime ?? toolItem.createTime;
-    const out: Item[] = [];
-
-    const promptText = sub?.prompt || extractPromptFromInput(call);
-    if (promptText) {
-      out.push(
-        create(ItemSchema, {
-          id: `sub-prompt-${toolItemId}`,
-          turn,
-          createTime: startTime,
-          body: { case: "user", value: { text: promptText } },
-        }),
-      );
-    }
-
-    const children = (parentItems ?? []).filter((it) => it.parentToolId === toolItemId);
-    for (const child of children) {
-      out.push({ ...child, parentToolId: "", turn });
-    }
-
-    const lastChildText = children.findLast((it) => it.body.case === "text");
-    const lastText = lastChildText?.body.case === "text" ? lastChildText.body.value.text.trim() : "";
-    const trimmedOutput = call.output.trim();
-    if (!running && trimmedOutput && trimmedOutput !== lastText) {
+    const start = task?.createTime ?? toolItem.createTime!;
+    const children = parentItems!.filter((it) => it.parentToolId === toolItemId);
+    const out: Item[] = [
+      create(ItemSchema, { id: `sub-prompt-${toolItemId}`, turn, createTime: start, body: { case: "user", value: { text: sub?.prompt ?? "" } } }),
+      ...children.map((child) => ({ ...child, parentToolId: "", turn })),
+    ];
+    if (running) return out;
+    // Agents that stream no child text report the subagent's answer only as the call's output.
+    const lastText = children.findLast((it) => it.body.case === "text");
+    if (call.output && !(lastText?.body.case === "text" && lastText.body.value.text.trim() === call.output.trim())) {
       out.push(
         create(ItemSchema, {
           id: `sub-output-${toolItemId}`,
           turn,
           createTime: task?.endTime ?? toolItem.createTime,
-          body: { case: "text", value: { text: trimmedOutput, streaming: false, plan: false } },
+          body: { case: "text", value: { text: call.output } },
         }),
       );
     }
-
-    if (!running) {
-      const startMs = startTime ? timestampMs(startTime) : undefined;
-      const endTs = task?.endTime ?? children.at(-1)?.createTime;
-      const endMs = endTs ? timestampMs(endTs) : undefined;
-      const duration = startMs !== undefined && endMs !== undefined ? durationFromMs(Math.max(0, endMs - startMs)) : undefined;
-      const outcome =
-        state === "stopped" ? TurnOutcome.INTERRUPTED : state === "failed" ? TurnOutcome.FAILED : TurnOutcome.COMPLETED;
-      out.push(
-        create(ItemSchema, {
-          id: `sub-end-${toolItemId}`,
-          turn,
-          createTime: endTs ?? startTime,
-          body: {
-            case: "turnEnd",
-            value: {
-              outcome,
-              ...(duration ? { duration } : {}),
-            },
+    const end = task?.endTime ?? out.at(-1)!.createTime!;
+    out.push(
+      create(ItemSchema, {
+        id: `sub-end-${toolItemId}`,
+        turn,
+        createTime: end,
+        body: {
+          case: "turnEnd",
+          value: {
+            outcome: state === "stopped" ? TurnOutcome.INTERRUPTED : state === "failed" ? TurnOutcome.FAILED : TurnOutcome.COMPLETED,
+            duration: durationFromMs(timestampMs(end) - timestampMs(start)),
           },
-        }),
-      );
-    }
-
+        },
+      }),
+    );
     return out;
   }, [toolItem, call, sub, task, toolItemId, parentItems, running, state]);
 
   return (
     <OverlayFrame title={title} running={running} onClose={onClose}>
-      {!toolItem || !call ? (
-        <div className="flex flex-1 items-center justify-center text-muted-foreground text-sm">找不到这个子代理</div>
-      ) : (
-        <Timeline
+      <Timeline
           key={toolItemId}
           nodeId={parentNodeId}
           session={syntheticSession}
@@ -332,17 +304,6 @@ function NativeOverlayContent({
           onOpenSubagent={onOpenSubagent}
           bottomInset={12}
         />
-      )}
     </OverlayFrame>
   );
-}
-
-function extractPromptFromInput(call: ToolCall): string {
-  const input = call.input;
-  if (!input) return "";
-  for (const key of ["prompt", "Prompt", "message", "Message", "task"]) {
-    const v = input[key];
-    if (typeof v === "string" && v.trim()) return v.trim();
-  }
-  return "";
 }

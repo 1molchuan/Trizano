@@ -869,7 +869,7 @@ export function SessionComposer({
       above={
         <>
           <div className="mb-1.5 flex flex-wrap items-center gap-1.5 empty:hidden">
-            <SubagentsDock nodeId={nodeId} session={session} items={items} onOpenSubagent={onOpenSubagent} />
+            {onOpenSubagent && <SubagentsDock nodeId={nodeId} session={session} onOpenSubagent={onOpenSubagent} />}
             <ChangesDock
               items={items}
               earlier={earlierChanges}
@@ -1014,14 +1014,13 @@ export function ReadOnlySubagentComposer({
 }: {
   message: string;
   onStop?: () => Promise<void>;
-  onHeightChange?: (px: number) => void;
+  onHeightChange: (px: number) => void;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [stopping, setStopping] = useState(false);
 
   useLayoutEffect(() => {
     const el = rootRef.current!;
-    if (!onHeightChange) return;
     const observer = new ResizeObserver(() => onHeightChange(el.offsetHeight));
     observer.observe(el);
     return () => observer.disconnect();

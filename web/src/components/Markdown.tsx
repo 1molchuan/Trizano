@@ -18,6 +18,7 @@ import remarkMath from "remark-math";
 
 import { SessionState } from "@molchuan/proto/node/v1/session";
 
+import { SubagentDoneMark, SubagentSpinner } from "~/components/SubagentMarks";
 import { confirm } from "~/components/ui/confirm";
 import { Dialog, DialogPopup } from "~/components/ui/dialog";
 import { ImageLightbox, type ImageLightboxTarget } from "~/components/ui/ImageLightbox";
@@ -62,11 +63,9 @@ const EXTERNAL_PROTO_RE = /^(https?:|mailto:|tel:|javascript:|data:|blob:|#)/i;
 const SESSION_LINK_RE = /^molchuan-session:\/\/([^/\s]+)\/(sessions\/[^\s#?]+)$/i;
 
 /** Parses `molchuan-session://<node>/sessions/<id>` links to delegated child sessions. */
-export function parseSubagentLinkHref(href: string | undefined): { nodeId: string; session: string } | null {
-  if (!href) return null;
-  const m = SESSION_LINK_RE.exec(href.trim());
-  if (!m) return null;
-  return { nodeId: m[1]!, session: m[2]! };
+function parseSubagentLinkHref(href: string | undefined): { nodeId: string; session: string } | undefined {
+  const m = SESSION_LINK_RE.exec(href ?? "");
+  return m ? { nodeId: m[1]!, session: m[2]! } : undefined;
 }
 
 /**
@@ -463,10 +462,9 @@ function SubagentSessionLink({
   nodeId: string;
   sessionName: string;
   href: string;
-  onOpenSubagent?: (ref: SubagentRef) => void;
+  onOpenSubagent: (ref: SubagentRef) => void;
 }) {
   const session = useSession(nodeId, sessionName);
-  const running = session?.state === SessionState.RUNNING;
   return (
     <a
       {...props}
@@ -475,35 +473,14 @@ function SubagentSessionLink({
         onClick?.(e);
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
         e.preventDefault();
-        onOpenSubagent?.({ kind: "session", nodeId, session: sessionName });
+        onOpenSubagent({ kind: "session", nodeId, session: sessionName });
       }}
       className={cn(
         "inline-flex cursor-pointer items-center gap-1 align-baseline font-medium text-info-foreground no-underline hover:underline",
         className,
       )}
     >
-      {running ? (
-        <svg viewBox="0 0 12 12" role="status" aria-label="子代理运行中" className="size-3 shrink-0" fill="currentColor">
-          <circle cx="4" cy="2.5" r="1.05" className="animate-pulse" style={{ animationDelay: "0ms" }} />
-          <circle cx="8" cy="2.5" r="1.05" className="animate-pulse" style={{ animationDelay: "200ms" }} />
-          <circle cx="8" cy="6" r="1.05" className="animate-pulse" style={{ animationDelay: "400ms" }} />
-          <circle cx="8" cy="9.5" r="1.05" className="animate-pulse" style={{ animationDelay: "600ms" }} />
-          <circle cx="4" cy="9.5" r="1.05" className="animate-pulse" style={{ animationDelay: "800ms" }} />
-          <circle cx="4" cy="6" r="1.05" className="animate-pulse" style={{ animationDelay: "1000ms" }} />
-        </svg>
-      ) : (
-        <svg
-          viewBox="0 0 12 12"
-          aria-hidden="true"
-          className="size-3 shrink-0"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.25"
-          strokeLinejoin="round"
-        >
-          <path d="M2.25 3.25h7.5L6 9.5Z" />
-        </svg>
-      )}
+      {session?.state === SessionState.RUNNING ? <SubagentSpinner className="size-3" /> : <SubagentDoneMark />}
       <span>{children}</span>
     </a>
   );
@@ -512,8 +489,8 @@ function SubagentSessionLink({
 function MarkdownLink({ node: _node, href, children, onClick, ...props }: ComponentProps<"a"> & { node?: unknown }) {
   const { onOpenFile, onOpenSubagent, resolveMediaUrl, onPreviewImage } = use(MarkdownActionsContext);
 
-  // 0. Delegated subagent session link (`molchuan-session://<node>/sessions/<id>`) -> open in overlay.
-  const subagentLink = parseSubagentLinkHref(href);
+  // 0. A delegated child session's link opens it in the subagent overlay, where there is one.
+  const subagentLink = onOpenSubagent && parseSubagentLinkHref(href);
   if (subagentLink) {
     return (
       <SubagentSessionLink
