@@ -38,8 +38,9 @@ func newControlBridge() *controlBridge {
 	return &controlBridge{}
 }
 
-// Serve runs the lifetime of one hub control bridge stream.
-func (b *controlBridge) Serve(ctx context.Context, stream nodev1connect.SystemServiceOpenControlBridgeServerStream, onNodeID func(string)) error {
+// Serve runs the lifetime of one hub control bridge stream. The hub's hello
+// tells the node its id and the renames of node ids to apply.
+func (b *controlBridge) Serve(ctx context.Context, stream nodev1connect.SystemServiceOpenControlBridgeServerStream, onNodeID func(string), onRenamed func(map[string]string) error) error {
 	first, err := stream.Receive()
 	if err != nil {
 		if errors.Is(err, io.EOF) {
@@ -49,6 +50,9 @@ func (b *controlBridge) Serve(ctx context.Context, stream nodev1connect.SystemSe
 	}
 	if hello := first.GetHello(); hello != nil && hello.NodeId != "" {
 		onNodeID(hello.NodeId)
+	}
+	if err := onRenamed(first.GetHello().GetRenamed()); err != nil {
+		return err
 	}
 
 	link := &bridgeLink{

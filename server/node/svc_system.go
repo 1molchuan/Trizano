@@ -77,7 +77,9 @@ func (s systemService) Shutdown(ctx context.Context, _ *nodev1.ShutdownRequest) 
 }
 
 func (s systemService) OpenControlBridge(ctx context.Context, stream nodev1connect.SystemServiceOpenControlBridgeServerStream) error {
-	return s.n.bridge.Serve(ctx, stream, s.n.sessions.SetLocalNodeID)
+	return s.n.bridge.Serve(ctx, stream, s.n.sessions.SetLocalNodeID, func(renamed map[string]string) error {
+		return s.n.sessions.RenameNodes(ctx, renamed)
+	})
 }
 
 // SyncRoster awaits the node's roster (decentralization-spec S8.6, P1b).
