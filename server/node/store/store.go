@@ -106,6 +106,19 @@ CREATE TABLE roster_statements (
 	signer    BLOB NOT NULL,
 	signature BLOB NOT NULL
 );
+`, `
+CREATE TABLE review_baselines (
+	dir         TEXT PRIMARY KEY,
+	mode        TEXT NOT NULL,
+	base_commit TEXT NOT NULL
+);
+CREATE TABLE review_overrides (
+	dir      TEXT NOT NULL,
+	path     TEXT NOT NULL,
+	present  INTEGER NOT NULL,
+	blob_sha TEXT NOT NULL,
+	PRIMARY KEY (dir, path)
+);
 `}
 
 type Store struct {
@@ -701,4 +714,114 @@ func (s *Store) RosterStatements() ([]*rosterv1.Signed, error) {
 func (s *Store) AddRosterStatement(id []byte, st *rosterv1.Signed) error {
 	_, err := s.db.Exec(`INSERT OR IGNORE INTO roster_statements (id, body, signer, signature) VALUES (?, ?, ?, ?)`, id, st.Body, st.Signer, st.Signature)
 	return err
+}
+
+// ReviewBaseline is the stored review baseline metadata for one directory.
+type ReviewBaseline struct {
+	Dir        string
+	Mode       string
+	BaseCommit string
+}
+
+// ReviewOverride records one path's baseline override for a directory.
+type ReviewOverride struct {
+	Path    string
+	Present bool
+	BlobSHA string
+}
+
+// ReviewBaseline returns the stored baseline for dir, if any.
+func (s *Store) ReviewBaseline(dir string) (ReviewBaseline, bool, error) {
+	var b ReviewBaseline
+	err := s.db.QueryRow(`SELECT dir, mode, base_commit FROM review_baselines WHERE dir = ?`, dir).
+		Scan(&b.Dir, &b.Mode, &b.BaseCommit)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ReviewBaseline{}, false, nil
+	}
+	return b, err == nil, err
+}
+
+// ReviewOverrides returns all stored baseline overrides for dir.
+func (s *Store) ReviewOverrides(dir string) ([]ReviewOverride, error) {
+	rows, err := s.db.Query(`SELECT path, present, blob_sha FROM review_overrides WHERE dir = ?`, dir)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ReviewOverride
+	for rows.Next() {
+		var o ReviewOverride
+		var present int
+		if err := rows.Scan(&o.Path, &present, &o.BlobSHA); err != nil {
+			return nil, err
+		}
+		o.Present = present != 0
+		out = append(out, o)
+	}
+	return out, rows.Err()
+}
+
+// PutReviewBaseline replaces the baseline and all overrides of b.Dir in one
+// transaction.
+func (s *Store) PutReviewBaseline(b ReviewBaseline, overrides []ReviewOverride) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`INSERT INTO review_baselines (dir, mode, base_commit) VALUES (?, ?, ?)
+		ON CONFLICT (dir) DO UPDATE SET mode = excluded.mode, base_commit = excluded.base_commit`,
+		b.Dir, b.Mode, b.BaseCommit); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM review_overrides WHERE dir = ?`, b.Dir); err != nil {
+		return err
+	}
+	if len(overrides) > 0 {
+		stmt, err := tx.Prepare(`INSERT INTO review_overrides (dir, path, present, blob_sha) VALUES (?, ?, ?, ?)`)
+		if err != nil {
+			return err
+		}
+		defer stmt.Close()
+		for _, o := range overrides {
+			p := 0
+			if o.Present {
+				p = 1
+			}
+			if _, err := stmt.Exec(b.Dir, o.Path, p, o.BlobSHA); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit()
+}
+
+// UpdateReviewOverrides upserts and deletes override entries for dir in one
+// transaction.
+func (s *Store) UpdateReviewOverrides(dir string, upserts []ReviewOverride, deletes []string) error {
+	if len(upserts) == 0 && len(deletes) == 0 {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, o := range upserts {
+		p := 0
+		if o.Present {
+			p = 1
+		}
+		if _, err := tx.Exec(`INSERT INTO review_overrides (dir, path, present, blob_sha) VALUES (?, ?, ?, ?)
+			ON CONFLICT (dir, path) DO UPDATE SET present = excluded.present, blob_sha = excluded.blob_sha`,
+			dir, o.Path, p, o.BlobSHA); err != nil {
+			return err
+		}
+	}
+	for _, path := range deletes {
+		if _, err := tx.Exec(`DELETE FROM review_overrides WHERE dir = ? AND path = ?`, dir, path); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
