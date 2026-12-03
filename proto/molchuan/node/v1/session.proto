@@ -54,6 +54,8 @@ service SessionService {
   rpc RewindSession(RewindSessionRequest) returns (RewindSessionResponse);
   // Lists discovered cross-agent SKILL.md skills (global and workspace-scoped).
   rpc ListSkills(ListSkillsRequest) returns (ListSkillsResponse);
+  // Lists built-in, user, and workspace discussion modes, including broken ones with their error.
+  rpc ListDiscussionModes(ListDiscussionModesRequest) returns (ListDiscussionModesResponse);
   // Regenerates a concise session title from its conversation history.
   rpc RegenerateSessionTitle(RegenerateSessionTitleRequest) returns (RegenerateSessionTitleResponse);
 }
@@ -116,17 +118,67 @@ message Session {
 }
 
 message DiscussionConfig {
-  // Built-in preset id: "committee", "oxford", or "review".
+  // Discussion mode id (built-in "committee", "oxford", "review", or custom id).
   string preset = 1;
   repeated DiscussionParticipant participants = 2;
-  // 0 uses the preset default.
+  // 0 uses the mode default.
   int32 max_rounds = 3;
-  // 0 uses the preset default.
+  // 0 uses the mode default.
   int32 max_wall_seconds = 4;
   // 0 means unlimited.
   double max_cost_usd = 5;
   // Participant id of the chair; empty picks the first is_chair role or first participant.
   string chair_participant_id = 6;
+  // Resolved mode frozen at creation (including script_source).
+  DiscussionMode mode_snapshot = 7;
+}
+
+message DiscussionMode {
+  string id = 1;
+  string title = 2;
+  string description = 3;
+  repeated DiscussionRole roles = 4;
+  DiscussionBudget defaults = 5;
+  // Script path as written in the manifest, relative to the manifest directory.
+  string script = 6;
+  // Starlark source code; set in snapshots only.
+  string script_source = 7;
+}
+
+message DiscussionRole {
+  string id = 1;
+  string label = 2;
+  string prompt = 3;
+  bool can_edit = 4;
+  bool is_chair = 5;
+  int32 min_count = 6;
+  // 0 means unlimited.
+  int32 max_count = 7;
+}
+
+message DiscussionBudget {
+  int32 max_rounds = 1;
+  int32 max_wall_seconds = 2;
+  double max_cost_usd = 3;
+}
+
+message DiscussionModeInfo {
+  // Only id (and title if parsed) is set when error is non-empty.
+  DiscussionMode mode = 1;
+  // "builtin" | "user" | "workspace"
+  string source = 2;
+  // Manifest path; empty for builtin.
+  string path = 3;
+  // Non-empty when invalid; shown disabled with this text.
+  string error = 4;
+}
+
+message ListDiscussionModesRequest {
+  string workspace = 1;
+}
+
+message ListDiscussionModesResponse {
+  repeated DiscussionModeInfo modes = 1;
 }
 
 message DiscussionParticipant {
@@ -144,14 +196,16 @@ message DiscussionParticipant {
   string model = 6;
   // Empty lets ResolveDiscussionMode select a read-only mode.
   string mode = 7;
-  // Preset role id ("member", "pro", "con", "judge", "author", "reviewer").
+  // Mode role id ("member", "pro", "con", "judge", "author", "reviewer", or custom).
   string role = 8;
   // Optional extra persona or stance instruction.
   string custom_instruction = 9;
   // Bound child session resource name ("sessions/{id}"), filled by the node.
   string session = 10;
-  // Server-maintained delta cursor (number of discussion entries seen).
+  // Server-maintained delta cursor (only read to migrate pre-#5 rooms).
   int64 last_seen_rev = 11;
+  // Entry ids already fed to this participant.
+  repeated string seen_entry_ids = 12;
 }
 
 message SessionParent {
