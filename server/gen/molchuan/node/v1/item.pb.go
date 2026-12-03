@@ -100,6 +100,8 @@ const (
 	ToolKind_TOOL_KIND_FETCH       ToolKind = 5
 	ToolKind_TOOL_KIND_TASK        ToolKind = 6
 	ToolKind_TOOL_KIND_OTHER       ToolKind = 7
+	// Loading an agent skill; the title is the skill's name.
+	ToolKind_TOOL_KIND_SKILL ToolKind = 8
 )
 
 // Enum value maps for ToolKind.
@@ -113,6 +115,7 @@ var (
 		5: "TOOL_KIND_FETCH",
 		6: "TOOL_KIND_TASK",
 		7: "TOOL_KIND_OTHER",
+		8: "TOOL_KIND_SKILL",
 	}
 	ToolKind_value = map[string]int32{
 		"TOOL_KIND_UNSPECIFIED": 0,
@@ -123,6 +126,7 @@ var (
 		"TOOL_KIND_FETCH":       5,
 		"TOOL_KIND_TASK":        6,
 		"TOOL_KIND_OTHER":       7,
+		"TOOL_KIND_SKILL":       8,
 	}
 )
 
@@ -1325,9 +1329,12 @@ func (x *AssistantText) GetPlan() bool {
 
 // ItemDelta.text appends to text.
 type Reasoning struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Text          string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
-	Streaming     bool                   `protobuf:"varint,2,opt,name=streaming,proto3" json:"streaming,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Text      string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	Streaming bool                   `protobuf:"varint,2,opt,name=streaming,proto3" json:"streaming,omitempty"`
+	// How long the agent thought, set when the block stops streaming live;
+	// unset for imported or replayed reasoning.
+	Duration      *durationpb.Duration `protobuf:"bytes,3,opt,name=duration,proto3" json:"duration,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1374,6 +1381,13 @@ func (x *Reasoning) GetStreaming() bool {
 		return x.Streaming
 	}
 	return false
+}
+
+func (x *Reasoning) GetDuration() *durationpb.Duration {
+	if x != nil {
+		return x.Duration
+	}
+	return nil
 }
 
 // ItemDelta.text appends to output.
@@ -1710,7 +1724,12 @@ type SubagentDetail struct {
 	// Cumulative tool calls executed by the subagent, 0 when unknown.
 	ToolUses int32 `protobuf:"varint,7,opt,name=tool_uses,json=toolUses,proto3" json:"tool_uses,omitempty"`
 	// True when the subagent runs asynchronously in the background.
-	Background    bool `protobuf:"varint,8,opt,name=background,proto3" json:"background,omitempty"`
+	Background bool `protobuf:"varint,8,opt,name=background,proto3" json:"background,omitempty"`
+	// A delegated child session (molchuan-node delegate start) rather than a
+	// native subagent: the node it runs on and its resource name. Its live
+	// state is the child session's own; the tool item only points at it.
+	NodeId        string `protobuf:"bytes,9,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	Session       string `protobuf:"bytes,10,opt,name=session,proto3" json:"session,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1799,6 +1818,20 @@ func (x *SubagentDetail) GetBackground() bool {
 		return x.Background
 	}
 	return false
+}
+
+func (x *SubagentDetail) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *SubagentDetail) GetSession() string {
+	if x != nil {
+		return x.Session
+	}
+	return ""
 }
 
 // Prompt is a decision the agent waits on. Answering it from any client
@@ -2726,10 +2759,11 @@ const file_molchuan_node_v1_item_proto_rawDesc = "" +
 	"\rAssistantText\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12\x1c\n" +
 	"\tstreaming\x18\x02 \x01(\bR\tstreaming\x12\x12\n" +
-	"\x04plan\x18\x03 \x01(\bR\x04plan\"=\n" +
+	"\x04plan\x18\x03 \x01(\bR\x04plan\"t\n" +
 	"\tReasoning\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12\x1c\n" +
-	"\tstreaming\x18\x02 \x01(\bR\tstreaming\"\xac\x03\n" +
+	"\tstreaming\x18\x02 \x01(\bR\tstreaming\x125\n" +
+	"\bduration\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\bduration\"\xac\x03\n" +
 	"\bToolCall\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12.\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x1a.molchuan.node.v1.ToolKindR\x04kind\x12\x14\n" +
@@ -2754,7 +2788,7 @@ const file_molchuan_node_v1_item_proto_rawDesc = "" +
 	"FileChange\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x124\n" +
 	"\x04kind\x18\x02 \x01(\x0e2 .molchuan.node.v1.FileChangeKindR\x04kind\x12!\n" +
-	"\funified_diff\x18\x03 \x01(\tR\vunifiedDiff\"\xf5\x01\n" +
+	"\funified_diff\x18\x03 \x01(\tR\vunifiedDiff\"\xa8\x02\n" +
 	"\x0eSubagentDetail\x12\x1f\n" +
 	"\vsubagent_id\x18\x01 \x01(\tR\n" +
 	"subagentId\x12#\n" +
@@ -2766,7 +2800,10 @@ const file_molchuan_node_v1_item_proto_rawDesc = "" +
 	"\ttool_uses\x18\a \x01(\x05R\btoolUses\x12\x1e\n" +
 	"\n" +
 	"background\x18\b \x01(\bR\n" +
-	"background\"\xf6\x02\n" +
+	"background\x12\x17\n" +
+	"\anode_id\x18\t \x01(\tR\x06nodeId\x12\x18\n" +
+	"\asession\x18\n" +
+	" \x01(\tR\asession\"\xf6\x02\n" +
 	"\x06Prompt\x120\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1c.molchuan.node.v1.PromptKindR\x04kind\x123\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x1d.molchuan.node.v1.PromptStateR\x05state\x12\x14\n" +
@@ -2848,7 +2885,7 @@ const file_molchuan_node_v1_item_proto_rawDesc = "" +
 	"\x19WATCH_OUTCOME_NEEDS_INPUT\x10\x04\x12\x1b\n" +
 	"\x17WATCH_OUTCOME_TIMED_OUT\x10\x05\x12\x19\n" +
 	"\x15WATCH_OUTCOME_STALLED\x10\x06\x12\x1f\n" +
-	"\x1bWATCH_OUTCOME_INPUT_CLEARED\x10\a*\xb6\x01\n" +
+	"\x1bWATCH_OUTCOME_INPUT_CLEARED\x10\a*\xcb\x01\n" +
 	"\bToolKind\x12\x19\n" +
 	"\x15TOOL_KIND_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fTOOL_KIND_SHELL\x10\x01\x12\x12\n" +
@@ -2857,7 +2894,8 @@ const file_molchuan_node_v1_item_proto_rawDesc = "" +
 	"\x10TOOL_KIND_SEARCH\x10\x04\x12\x13\n" +
 	"\x0fTOOL_KIND_FETCH\x10\x05\x12\x12\n" +
 	"\x0eTOOL_KIND_TASK\x10\x06\x12\x13\n" +
-	"\x0fTOOL_KIND_OTHER\x10\a*\x8f\x01\n" +
+	"\x0fTOOL_KIND_OTHER\x10\a\x12\x13\n" +
+	"\x0fTOOL_KIND_SKILL\x10\b*\x8f\x01\n" +
 	"\n" +
 	"ToolStatus\x12\x1b\n" +
 	"\x17TOOL_STATUS_UNSPECIFIED\x10\x00\x12\x17\n" +
@@ -2966,8 +3004,8 @@ var file_molchuan_node_v1_item_proto_goTypes = []any{
 	(*DiscussionProgress)(nil),    // 33: molchuan.node.v1.DiscussionProgress
 	(*ParticipantProgress)(nil),   // 34: molchuan.node.v1.ParticipantProgress
 	(*timestamppb.Timestamp)(nil), // 35: google.protobuf.Timestamp
-	(*structpb.Struct)(nil),       // 36: google.protobuf.Struct
-	(*durationpb.Duration)(nil),   // 37: google.protobuf.Duration
+	(*durationpb.Duration)(nil),   // 36: google.protobuf.Duration
+	(*structpb.Struct)(nil),       // 37: google.protobuf.Struct
 }
 var file_molchuan_node_v1_item_proto_depIdxs = []int32{
 	35, // 0: molchuan.node.v1.Item.create_time:type_name -> google.protobuf.Timestamp
@@ -2988,33 +3026,34 @@ var file_molchuan_node_v1_item_proto_depIdxs = []int32{
 	4,  // 15: molchuan.node.v1.WatchPrompt.kind:type_name -> molchuan.node.v1.PromptKind
 	25, // 16: molchuan.node.v1.WatchPrompt.questions:type_name -> molchuan.node.v1.PromptQuestion
 	27, // 17: molchuan.node.v1.WatchPrompt.options:type_name -> molchuan.node.v1.PromptOption
-	1,  // 18: molchuan.node.v1.ToolCall.kind:type_name -> molchuan.node.v1.ToolKind
-	2,  // 19: molchuan.node.v1.ToolCall.status:type_name -> molchuan.node.v1.ToolStatus
-	36, // 20: molchuan.node.v1.ToolCall.input:type_name -> google.protobuf.Struct
-	20, // 21: molchuan.node.v1.ToolCall.shell:type_name -> molchuan.node.v1.ShellDetail
-	21, // 22: molchuan.node.v1.ToolCall.file_changes:type_name -> molchuan.node.v1.FileChangesDetail
-	23, // 23: molchuan.node.v1.ToolCall.subagent:type_name -> molchuan.node.v1.SubagentDetail
-	22, // 24: molchuan.node.v1.FileChangesDetail.changes:type_name -> molchuan.node.v1.FileChange
-	3,  // 25: molchuan.node.v1.FileChange.kind:type_name -> molchuan.node.v1.FileChangeKind
-	4,  // 26: molchuan.node.v1.Prompt.kind:type_name -> molchuan.node.v1.PromptKind
-	5,  // 27: molchuan.node.v1.Prompt.state:type_name -> molchuan.node.v1.PromptState
-	27, // 28: molchuan.node.v1.Prompt.options:type_name -> molchuan.node.v1.PromptOption
-	25, // 29: molchuan.node.v1.Prompt.questions:type_name -> molchuan.node.v1.PromptQuestion
-	26, // 30: molchuan.node.v1.PromptQuestion.choices:type_name -> molchuan.node.v1.PromptChoice
-	6,  // 31: molchuan.node.v1.PromptOption.kind:type_name -> molchuan.node.v1.PromptOptionKind
-	29, // 32: molchuan.node.v1.TodoList.todos:type_name -> molchuan.node.v1.Todo
-	7,  // 33: molchuan.node.v1.Todo.state:type_name -> molchuan.node.v1.TodoState
-	8,  // 34: molchuan.node.v1.Notice.level:type_name -> molchuan.node.v1.NoticeLevel
-	9,  // 35: molchuan.node.v1.TurnEnd.outcome:type_name -> molchuan.node.v1.TurnOutcome
-	37, // 36: molchuan.node.v1.TurnEnd.duration:type_name -> google.protobuf.Duration
-	10, // 37: molchuan.node.v1.DiscussionEntry.kind:type_name -> molchuan.node.v1.DiscussionEntryKind
-	11, // 38: molchuan.node.v1.DiscussionEntry.status:type_name -> molchuan.node.v1.DiscussionVoteStatus
-	34, // 39: molchuan.node.v1.DiscussionProgress.participants:type_name -> molchuan.node.v1.ParticipantProgress
-	40, // [40:40] is the sub-list for method output_type
-	40, // [40:40] is the sub-list for method input_type
-	40, // [40:40] is the sub-list for extension type_name
-	40, // [40:40] is the sub-list for extension extendee
-	0,  // [0:40] is the sub-list for field type_name
+	36, // 18: molchuan.node.v1.Reasoning.duration:type_name -> google.protobuf.Duration
+	1,  // 19: molchuan.node.v1.ToolCall.kind:type_name -> molchuan.node.v1.ToolKind
+	2,  // 20: molchuan.node.v1.ToolCall.status:type_name -> molchuan.node.v1.ToolStatus
+	37, // 21: molchuan.node.v1.ToolCall.input:type_name -> google.protobuf.Struct
+	20, // 22: molchuan.node.v1.ToolCall.shell:type_name -> molchuan.node.v1.ShellDetail
+	21, // 23: molchuan.node.v1.ToolCall.file_changes:type_name -> molchuan.node.v1.FileChangesDetail
+	23, // 24: molchuan.node.v1.ToolCall.subagent:type_name -> molchuan.node.v1.SubagentDetail
+	22, // 25: molchuan.node.v1.FileChangesDetail.changes:type_name -> molchuan.node.v1.FileChange
+	3,  // 26: molchuan.node.v1.FileChange.kind:type_name -> molchuan.node.v1.FileChangeKind
+	4,  // 27: molchuan.node.v1.Prompt.kind:type_name -> molchuan.node.v1.PromptKind
+	5,  // 28: molchuan.node.v1.Prompt.state:type_name -> molchuan.node.v1.PromptState
+	27, // 29: molchuan.node.v1.Prompt.options:type_name -> molchuan.node.v1.PromptOption
+	25, // 30: molchuan.node.v1.Prompt.questions:type_name -> molchuan.node.v1.PromptQuestion
+	26, // 31: molchuan.node.v1.PromptQuestion.choices:type_name -> molchuan.node.v1.PromptChoice
+	6,  // 32: molchuan.node.v1.PromptOption.kind:type_name -> molchuan.node.v1.PromptOptionKind
+	29, // 33: molchuan.node.v1.TodoList.todos:type_name -> molchuan.node.v1.Todo
+	7,  // 34: molchuan.node.v1.Todo.state:type_name -> molchuan.node.v1.TodoState
+	8,  // 35: molchuan.node.v1.Notice.level:type_name -> molchuan.node.v1.NoticeLevel
+	9,  // 36: molchuan.node.v1.TurnEnd.outcome:type_name -> molchuan.node.v1.TurnOutcome
+	36, // 37: molchuan.node.v1.TurnEnd.duration:type_name -> google.protobuf.Duration
+	10, // 38: molchuan.node.v1.DiscussionEntry.kind:type_name -> molchuan.node.v1.DiscussionEntryKind
+	11, // 39: molchuan.node.v1.DiscussionEntry.status:type_name -> molchuan.node.v1.DiscussionVoteStatus
+	34, // 40: molchuan.node.v1.DiscussionProgress.participants:type_name -> molchuan.node.v1.ParticipantProgress
+	41, // [41:41] is the sub-list for method output_type
+	41, // [41:41] is the sub-list for method input_type
+	41, // [41:41] is the sub-list for extension type_name
+	41, // [41:41] is the sub-list for extension extendee
+	0,  // [0:41] is the sub-list for field type_name
 }
 
 func init() { file_molchuan_node_v1_item_proto_init() }

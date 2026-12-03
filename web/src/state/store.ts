@@ -158,6 +158,24 @@ export function useSession(nodeId: string, sessionName: string): Session | undef
   return useAppStore((s) => s.nodes[nodeId]?.sessions[sessionName]);
 }
 
+/**
+ * The child sessions delegated from a session, on any node, oldest first. A child's
+ * parent.nodeId is empty when the parent runs on the child's own node.
+ */
+export function useDelegatedChildren(nodeId: string, sessionName: string): { nodeId: string; session: Session }[] {
+  const nodes = useAppStore((s) => s.nodes);
+  return useMemo(() => {
+    const children: { nodeId: string; session: Session }[] = [];
+    for (const [childNode, data] of Object.entries(nodes)) {
+      for (const session of Object.values(data.sessions)) {
+        const parent = session.parent;
+        if (parent?.session === sessionName && (parent.nodeId || childNode) === nodeId) children.push({ nodeId: childNode, session });
+      }
+    }
+    return children.sort((a, b) => timestampMs(a.session.createTime!) - timestampMs(b.session.createTime!));
+  }, [nodes, nodeId, sessionName]);
+}
+
 /** How many mounted views show each timeline, by timelineKey. */
 const shown = new Map<string, number>();
 

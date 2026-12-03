@@ -5,6 +5,7 @@ import type { Session, Task } from "@molchuan/proto/node/v1/session";
 
 import type { MediaUrlResolver } from "~/components/Markdown";
 import type { AnswerFn } from "~/components/session/composer/PendingPromptPanel";
+import type { SubagentRef } from "~/lib/subagents";
 import { nodeApi } from "~/rpc/client";
 import { putSession } from "~/state/sync";
 import { attempt } from "~/state/toast";
@@ -31,6 +32,8 @@ export interface TimelineCtx {
   onRunCommand?: (command: string) => void;
   /** Resolves local/workspace/`file://` image paths to node URLs for inline preview & lightbox. */
   resolveMediaUrl?: MediaUrlResolver;
+  /** Opens a subagent in the overlay above the conversation. */
+  onOpenSubagent?: (ref: SubagentRef) => void;
   /** The plan item "按计划执行" applies to: the latest plan of a plan-mode session at rest. */
   runnablePlan: string | undefined;
   /** Latest NEEDS_INPUT watch callback item id per child key (`${nodeId}/${session}`). */

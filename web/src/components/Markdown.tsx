@@ -22,6 +22,7 @@ import { ImageLightbox, type ImageLightboxTarget } from "~/components/ui/ImageLi
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { desktopOpenExternal, isDesktop } from "~/lib/desktop";
 import { isImagePath } from "~/lib/fileIcon";
+import type { SubagentRef } from "~/lib/subagents";
 import { useHighlightedLines } from "~/lib/highlight";
 import { cn } from "~/lib/utils";
 import { isExternalPath, slashPath } from "~/lib/paths";
@@ -32,6 +33,8 @@ export type MediaUrlResolver = (path: string, opts?: { download?: boolean }) => 
 
 interface MarkdownActions {
   onOpenFile?: (path: string, line?: number) => void;
+  /** Opens a `molchuan-session://` link to a delegated child session in the subagent overlay. */
+  onOpenSubagent?: (ref: SubagentRef) => void;
   onRunCommand?: (command: string) => void;
   resolveMediaUrl?: MediaUrlResolver;
   onPreviewImage?: (target: ImageLightboxTarget) => void;
@@ -653,18 +656,20 @@ export function Markdown({
   onOpenFile,
   onRunCommand,
   resolveMediaUrl,
+  onOpenSubagent,
 }: {
   text: string;
   className?: string;
   streaming?: boolean;
   onOpenFile?: (path: string, line?: number) => void;
+  onOpenSubagent?: (ref: SubagentRef) => void;
   onRunCommand?: (command: string) => void;
   resolveMediaUrl?: MediaUrlResolver;
 }) {
   const [preview, setPreview] = useState<ImageLightboxTarget | null>(null);
   const actions = useMemo(
-    () => ({ onOpenFile, onRunCommand, resolveMediaUrl, onPreviewImage: setPreview }),
-    [onOpenFile, onRunCommand, resolveMediaUrl],
+    () => ({ onOpenFile, onRunCommand, resolveMediaUrl, onOpenSubagent, onPreviewImage: setPreview }),
+    [onOpenFile, onRunCommand, resolveMediaUrl, onOpenSubagent],
   );
   // A reply that streamed stays in blocks once it is done, so nothing it drew is mounted again.
   const [streamed, setStreamed] = useState(streaming);

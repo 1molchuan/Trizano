@@ -89,6 +89,7 @@ export function Timeline(props: {
   onOpenFile?: (path: string, line?: number) => void;
   onRunCommand?: (command: string) => void;
   resolveMediaUrl?: TimelineCtx["resolveMediaUrl"];
+  onOpenSubagent?: TimelineCtx["onOpenSubagent"];
   highlightedItemId?: string;
   scrollTarget?: { itemId: string; nonce: number };
   onAddAnnotation?: (itemId: string, quote: string, note: string) => void;
@@ -107,6 +108,7 @@ export function Timeline(props: {
     onOpenFile,
     onRunCommand,
     resolveMediaUrl,
+    onOpenSubagent,
     highlightedItemId,
     scrollTarget,
     onAddAnnotation,
@@ -196,6 +198,7 @@ export function Timeline(props: {
       onOpenFile,
       onRunCommand,
       resolveMediaUrl,
+      onOpenSubagent,
       byId: new Map(items?.map((it) => [it.id, it])),
       childrenByParent,
       tasksByToolItem,
@@ -212,6 +215,7 @@ export function Timeline(props: {
       onOpenFile,
       onRunCommand,
       resolveMediaUrl,
+      onOpenSubagent,
       items,
       childrenByParent,
       tasksByToolItem,

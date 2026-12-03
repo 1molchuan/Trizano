@@ -101,6 +101,9 @@ message AssistantText {
 message Reasoning {
   string text = 1;
   bool streaming = 2;
+  // How long the agent thought, set when the block stops streaming live;
+  // unset for imported or replayed reasoning.
+  google.protobuf.Duration duration = 3;
 }
 
 // ItemDelta.text appends to output.
@@ -129,6 +132,8 @@ enum ToolKind {
   TOOL_KIND_FETCH = 5;
   TOOL_KIND_TASK = 6;
   TOOL_KIND_OTHER = 7;
+  // Loading an agent skill; the title is the skill's name.
+  TOOL_KIND_SKILL = 8;
 }
 
 enum ToolStatus {
@@ -183,6 +188,11 @@ message SubagentDetail {
   int32 tool_uses = 7;
   // True when the subagent runs asynchronously in the background.
   bool background = 8;
+  // A delegated child session (molchuan-node delegate start) rather than a
+  // native subagent: the node it runs on and its resource name. Its live
+  // state is the child session's own; the tool item only points at it.
+  string node_id = 9;
+  string session = 10;
 }
 
 // Prompt is a decision the agent waits on. Answering it from any client
