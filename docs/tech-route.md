@@ -211,7 +211,7 @@ hub 自己的服务（`molchuan.hub.v1`）：
   - 历史：`ForkSession`、`RewindSession`、`DiscoverNativeSessions`、`ImportNativeSession`
   - 编排：`BuildHandoffContext`、`HandoffSession`、`ReadSessionSummary`、`WatchSession`、`UnwatchSession`、`ListWatches`、`DeliverWatchNotice`
   - 其他：`ListSkills`、`RegenerateSessionTitle`
-  - 显示模型（`item.proto`）：除消息、思考、工具、提示卡片、用量外，新增 `DiscussionEntry`（群聊发言、立场、置信度与投票状态）和 `DiscussionProgress`（本轮就地刷新的参与者进度卡），不新增 RPC
+  - 显示模型（`item.proto`）：思考带 `duration`（节点在思考由流式转为结束时按创建时间补上，导入或回放的没有）；`ToolKind` 有 `SKILL`；`SubagentDetail` 的 `node_id` / `session` 指向委派出的子会话，此类工具项只是指针，状态以子会话自身为准；`Task.stoppable` 由驱动声明能否单独停止（Claude 全部可以，Codex 只有后台 shell，ACP 不支持）。除消息、思考、工具、提示卡片、用量外，新增 `DiscussionEntry`（群聊发言、立场、置信度与投票状态）和 `DiscussionProgress`（本轮就地刷新的参与者进度卡），不新增 RPC
 - **AgentService**：`ListAgents`（节点上可用的智能体及其探测到的模型、模式和选项）。守护进程启动时把登录环境的 PATH 并入自己的 PATH（Unix 读交互式登录 shell 的 `$PATH`，Windows 读注册表里系统和用户的 `Path`）；`refresh` 重新探测时再并一次，守护进程启动后才装的 CLI 也能找到
 - **TerminalService**：`CreateTerminal`（shell、智能体原生界面或脚本）、`ListTerminals`、`UpdateTerminal`、`KillTerminal`、`AttachTerminal`（双向流；浏览器经 hub 走 WS）。终端是 node 守护进程里的 PTY，跑用户的登录 shell，保留最近 256KB 输出。新接入的客户端先收到这段输出作为快照；跟不上输出的客户端会被断开，重连后从快照重新开始。多个客户端可以同时接入，尺寸以最后一次 resize 为准。有 tmux 时终端在守护进程升级替换后仍在，没有时随之结束
 - **PreviewService**：`Dial`（双向流；Tauri 和安卓经 hub 走 WS）。用途：把远端节点 `127.0.0.1:<port>` 上的开发服务器通过字节隧道映射到客户端本机同号端口 `127.0.0.1:<port>`，让 Tauri（本地 WebView / iframe 或系统浏览器）与安卓（本地 WebView）原生渲染与调试，节点不开端口、客户端只连 hub。Tauri 与安卓接入约定：
@@ -233,7 +233,7 @@ hub 自己的服务（`molchuan.hub.v1`）：
 - **信息架构**：
   - 侧栏：主导航（新会话、用量统计、机器节点 `/machines`）与 设备（在线状态、轻量 30 秒健康摘要）→ 工作区 → 会话；原生会话导入保留在新会话页顶栏，机器增删编辑仅保留在「设置 → 机器」
   - 机器总览页（`/machines`）：只读拓扑树（此设备 → Hub → 机器 → 远端 Windows 下的 WSL 第三层，标明本机 / SSH / WSL / `← 主动接入`，窄屏自动退化为带连线的缩进列表）与对标 Moshi 的实时探针详情（手写 SVG 折线/面积图、每核 CPU、内存与交换明细、网卡下行青/上行紫曲线、挂载点可用空间、Top 进程；经 `WatchHealth` 流式订阅，离页即断开，旧节点 `Unimplemented` 错误直接展示）
-  - 主区：ChatView，包括时间线（进行中的一轮折叠成三级，外面显示总计）、工具调用分组、计划/提问卡片、讨论室群聊时间线（智能体品牌头像、角色、立场与置信度胶囊、点击跳到参与者子会话、就地刷新的轮次进度卡）、Composer（选智能体、模型、模式，排队与插话，`/` 命令和技能，`@` 文件或讨论室参与者，附件，讨论室"立即总结"）。新建会话页支持在单智能体与讨论室（选预设、配置参与者）之间切换。待批准的工具调用只在 Composer 上方的审批卡里操作（多条时可逐条切换，Enter 允许一次、Esc 拒绝），时间线里对应位置只显示一行只读状态，点击跳到审批卡
+  - 主区：ChatView，包括时间线（对齐 Cursor：进行中的一轮全部平铺，连续同类工具按 shell / 探索（读+搜）/ 编辑 / 联网 / 技能合并成一行并实时计数，进行中用现在时加闪烁、结束后改过去时，思考显示“已思考 N 秒”，轮底一行闪烁状态（正在思考 / 正在规划下一步 / 等待子代理）；在当前视图里结束的一轮保持展开，等下一轮开始或切走会话后才和历史轮一样收进“已工作 …”，只留最后一条回复；watch 回调触发的续跑轮以“已完成 N 个子代理”为轮头；用户消息按轮吸顶）、子代理两行行（标题、类型、此刻在做的事，悬停可停止，点开在对话区上方的浮层里看它的完整时间线，委派子会话还能在浮层里继续对话；输入框上方“运行中 N”）、工具调用分组、计划/提问卡片、讨论室群聊时间线（智能体品牌头像、角色、立场与置信度胶囊、点击跳到参与者子会话、就地刷新的轮次进度卡）、Composer（选智能体、模型、模式，排队与插话，`/` 命令和技能，`@` 文件或讨论室参与者，附件，讨论室"立即总结"）。新建会话页支持在单智能体与讨论室（选预设、配置参与者）之间切换。待批准的工具调用只在 Composer 上方的审批卡里操作（多条时可逐条切换，Enter 允许一次、Esc 拒绝），时间线里对应位置只显示一行只读状态，点击跳到审批卡
   - 右侧：仿 Codex App 渐进式披露的标签化工作台（无常驻右缘图标轨，收起态 0px 边缘占位）。会话顶栏右上角放面板开关与事件驱动的 `+N −M` 改动胶囊；展开后开关移至最右列顶栏右上角，标签栏带 `+` 新标签按钮与布局菜单，空布局或点 `+` 时显示瞬态「新标签页」启动页（搜索文件或直接输入 URL 打开浏览器、快速打开卡片、最近文件、工作区脚本与开发服务器列表）。默认一列，打开的窗格（后台任务、终端、更改、文件、侧栏对话、服务、浏览器）都是这一列的标签；需要并排时可以把标签拆到第二列（最多两列）。终端、文件、侧栏对话、浏览器切到其他标签或启动页时保持挂载（终端与浏览器连接不断），更改、后台任务、服务切回时重新挂载。浏览器窗格支持节点多标签切换、地址栏/导航、自动与预设视口（手机/平板/桌面）、隐藏 textarea 处理中文 IME 与粘贴、手机触控单击/拖滚，以及仿 Codex App 的批注模式（悬停高亮、点选元素或拖框选区、按住空格临时操作网页、编号图钉、批注卡片攒在 Composer 上方并可单条去掉截图，发送时拼成结构化文本连同图片附件一并发出）。聊天区与工作台合计宽度不少于 900px 时并排停靠，否则浮在聊天上方；1024–1360px 的窗口打开工作台时临时收起左侧栏（不改保存的偏好），关闭后恢复。拖拽列宽和分屏比例期间直接改 DOM，松手才写入状态
   - Esc 由统一的浮层栈仲裁（`web/src/state/overlay.ts`），每次只关闭最上面一层；Base UI 的弹窗、菜单、浮层自己处理 Esc，排在所有层之上。运行中的回合在输入框里按 Esc 直接停止，焦点不在输入框时要 1.5 秒内按两次
   - 终端也有全屏终端页
@@ -368,7 +368,7 @@ ACP 智能体（OpenCode、Antigravity 等）不读它们的私有存储（OpenC
 
 - **排队与插话**：会话忙时新消息排在节点上（`Session.queued_messages`），所有端同步可见，可以编辑、删除或提升为插话。插话优先用 `Steerer`；驱动不支持时，校验轮次 id 后中断当前轮次再重发。
 - **fork 与 rewind**：从某个已完成的轮次分叉出新会话，或把空闲会话退回到某一轮。Claude 用 `--fork-session`，Codex 用 `thread/fork` 和 `thread/revert`（先用 `thread/turns/list` 数出要退到哪一轮之前）。Web 的"侧栏对话"可以从主会话 fork 出一个旁支会话。
-- **后台任务**：CLI 在后台跑的 shell、子智能体等映射成 task，可以列出、停止、读输出的末尾。Claude 的一轮在主 `result` 时若还有后台**子代理**（`TASK_KIND_AGENT` 且 `background`）在跑，驱动不结束这一轮：子代理完成后 CLI 会以 `origin=task-notification` 自动续写，续写的 `result` 到来且已无存活后台子代理时才发 `TurnEnded`，用量按各次 `result` 累加。所以会话、watch 和讨论室看到的结束就是真正的结束；等待期间可以插话，中断会连带 `stop_task` 停掉后台子代理，我们自己停掉最后一个后台子代理时当场结束本轮。后台 shell 不挡本轮结束。
+- **后台任务**：CLI 在后台跑的 shell、子智能体等映射成 task，可以列出、停止、读输出的末尾。Claude 的一轮在主 `result` 时若还有后台**子代理**（`TASK_KIND_AGENT` 且 `background`）在跑，驱动不结束这一轮：子代理完成后 CLI 会以 `origin=task-notification` 自动续写，续写的 `result` 到来且已无存活后台子代理时才发 `TurnEnded`，用量按各次 `result` 累加。所以会话、watch 和讨论室看到的结束就是真正的结束；等待期间可以插话，中断会连带 `stop_task` 停掉后台子代理，我们自己停掉最后一个后台子代理时当场结束本轮。后台 shell 不挡本轮结束。一轮以中断或失败结束时，节点把本轮仍是 RUNNING、且没绑在运行中 task 上的工具项收口为 CANCELED / FAILED，时间线不会一直显示“正在运行”。
 - **标题**：新会话自动生成简短标题，可以在节点设置里关掉或追加指令，也可以手动重新生成。
 - **技能**：`ListSkills` 发现全局和工作区内的 `SKILL.md`，供 Composer 的 `/` 菜单使用。
 - **用量**：节点按轮次记录 token、费用和耗时（`usage_records`），旧会话在启动时从历史 item 幂等回填。价格来自离线内置的价格快照（`internal/pricing`），可以在 hub 上自定义覆盖；hub 的 `UsageService` 汇总所有在线节点。
@@ -382,6 +382,7 @@ ACP 智能体（OpenCode、Antigravity 等）不读它们的私有存储（OpenC
 - **跨节点**：节点连上 hub 后，hub 打开一条 `SystemService.OpenControlBridge` 双向流。目标是其他节点的调用经这条流交给 hub，再由 hub 调用目标节点；目标节点暂时不在注册表时返回可重试的 `Unavailable`（不误判为永久消失）。节点按入口各保留一条控制桥（以 hello 的 `entry_id` 区分，同一入口重开只替换自己那条），出站调用按 hello 从新到旧依次尝试，某个入口返回 `Unavailable` 就换下一个。跨节点最多一跳（`MaxCrossNodeHops`），防止委派成环。
 - **权限与隔离**：子会话的权限模式按父会话的"姿态"映射到目标智能体的模式（`node/session/policy.go`），节点设置里也可以给每个智能体指定委派时的默认模型和模式。多个子会话并行改同一仓库时，可以各开一个 git worktree（`<repo>.worktrees/<branch>`）。
 - **watch**：委派或跟进时带 `--watch`（先 `SendMessage` 拿到单调 `turn_seq`，再按 `armed_turn` 订阅），节点以按状态对账（level-triggered reconcile）的方式持续跟踪该轮直到结束（含自动排队的后续轮次），并支持 `thread unwatch` / `UnwatchSession` 主动退订。中途的批准/提问（`needs_input`，回调详情里直接带问题与选项 ID）和 15 分钟无进展（`stalled`，按会话进展时间判断，不再按墙钟硬超时）都只是中间通知，不消耗订阅，回答后无需重挂；仅在终态（`completed`/`failed`/`interrupted`）送达后删除订阅。watch 存在节点库里，超过 6 小时投递窗口或遇永久错误时标为 `undeliverable` 保留最近 50 条。
+- **父时间线里的子代理**：`delegate.start` 成功后（本机和跨节点两条路径），节点往父会话当前轮写一条 `TOOL_KIND_TASK` 工具项（`SubagentDetail.node_id` / `session` 指向子会话、状态 COMPLETED），客户端据此把委派子会话和原生子代理画成同一种子代理行，实时状态读子会话本身；托管技能要求智能体在回复里用 `[任务名](molchuan-session://<node>/sessions/<id>)` 指代子会话，客户端渲染成带状态图标、点开浮层的链接。
 - **交接（handoff）**：不调用 LLM，按确定的规则把会话已完成的轮次打包成不超过 16KB 的 `<handoff_context>`，在同一节点或另一节点上用另一个智能体开新会话（`OrchestrationService.HandoffSession`）。
 
 ### 5.6 多智能体讨论室
