@@ -40,7 +40,12 @@ import (
 const (
 	tokenTTL   = 30 * 24 * time.Hour
 	renewEvery = time.Hour
+	// renewAfter is the age past which a ticket is renewed.
+	renewAfter = 24 * time.Hour
 	CookieName = "molchuan_session"
+	// TicketHeader carries a fresh ticket that replaces the one the client
+	// sent (decentralization-spec S10.4).
+	TicketHeader = "X-Molchuan-Token"
 )
 
 var (
@@ -220,37 +225,43 @@ func hashToken(token string) []byte {
 	return sum[:]
 }
 
-// tokenOf reads the token of a request: the bearer token, else the cookie.
-func tokenOf(authorization, cookies string) string {
+// tokenOf reads the token of a request, the bearer token else the cookie,
+// and reports whether it came in the cookie.
+func tokenOf(authorization, cookies string) (string, bool) {
 	if t, ok := strings.CutPrefix(authorization, "Bearer "); ok {
-		return t
+		return t, false
 	}
 	parsed, err := http.ParseCookie(cookies)
 	if err != nil {
-		return ""
+		return "", false
 	}
 	for _, c := range parsed {
 		if c.Name == CookieName {
-			return c.Value
+			return c.Value, true
 		}
 	}
-	return ""
+	return "", false
 }
 
-// device returns the device a token signs in: a ticket, or a legacy token
-// (decentralization-spec S10.3, S10.7).
-func (a *Auth) device(token string) (*roster.Member, error) {
+// device returns the device a token signs in, and whether the response is
+// to carry a fresh ticket: the token is a ticket issued over a day ago, or
+// a legacy token (decentralization-spec S10.3, S10.4, S10.7).
+func (a *Auth) device(token string) (*roster.Member, bool, error) {
 	if !strings.HasPrefix(token, roster.TicketPrefix) {
-		return a.tokenDevice(token)
+		device, err := a.tokenDevice(token)
+		return device, true, err
 	}
 	now := time.Now()
 	cur := a.roster.Current()
 	t, err := a.ticket(token, cur, now)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	device := cur.FindID(rosterv1.Role_ROLE_DEVICE, t.Device)
-	return device, a.see(device.ID, now)
+	if err := a.see(device.ID, now); err != nil {
+		return nil, false, err
+	}
+	return device, now.Sub(t.IssueTime.AsTime()) > renewAfter, nil
 }
 
 // ticket returns the ticket in token if this entry accepts it at now: an
@@ -287,6 +298,21 @@ func (a *Auth) see(deviceID string, now time.Time) error {
 		return nil
 	}
 	return a.store.SetDeviceSeen(deviceID, now)
+}
+
+// renew has the response carry a fresh ticket for the device, and keep it
+// in the cookie when the request brought its token in one
+// (decentralization-spec S10.4).
+func (a *Auth) renew(header http.Header, deviceID string, info requestInfo) error {
+	ticket, _, err := roster.IssueTicket(a.key, deviceID, time.Now())
+	if err != nil {
+		return err
+	}
+	header.Set(TicketHeader, ticket)
+	if info.cookie {
+		header.Add("Set-Cookie", SessionCookie(ticket, info.secure))
+	}
+	return nil
 }
 
 // logout ends the request's token on this entry: an accepted ticket is
@@ -347,6 +373,8 @@ type requestInfo struct {
 	origin     string
 	secure     bool
 	token      string
+	// cookie is whether token came in the session cookie.
+	cookie bool
 }
 
 func infoOf(ctx context.Context) requestInfo {
@@ -358,24 +386,32 @@ func infoOf(ctx context.Context) requestInfo {
 type activeRequest struct{ cancel context.CancelFunc }
 
 // Wrap lets public paths through and requires a signed-in device on the
-// others. Requests of a device are canceled when the device is revoked.
+// others, renewing its ticket when due; a stream's renewal goes out with
+// the headers that open it. Requests of a device are canceled when the
+// device is revoked.
 func (a *Auth) Wrap(next http.Handler, public func(path string) bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		info := requestInfo{
 			remoteAddr: clientAddr(r),
 			origin:     r.Header.Get("Origin"),
 			secure:     r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
-			token:      tokenOf(r.Header.Get("Authorization"), r.Header.Get("Cookie")),
 		}
+		info.token, info.cookie = tokenOf(r.Header.Get("Authorization"), r.Header.Get("Cookie"))
 		ctx := context.WithValue(r.Context(), requestKey{}, info)
 		if public(r.URL.Path) {
 			next.ServeHTTP(w, r.WithContext(ctx))
 			return
 		}
-		device, err := a.device(info.token)
+		device, renew, err := a.device(info.token)
 		if err != nil {
 			writeError(w, r, err)
 			return
+		}
+		if renew {
+			if err := a.renew(w.Header(), device.ID, info); err != nil {
+				writeError(w, r, err)
+				return
+			}
 		}
 		ctx, cancel := context.WithCancel(context.WithValue(ctx, deviceKey{}, device))
 		defer cancel()

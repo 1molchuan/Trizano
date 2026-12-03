@@ -2,6 +2,7 @@ package hub
 
 import (
 	"crypto/ecdsa"
+	"crypto/sha256"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -52,6 +53,49 @@ func TestTicketCheck(t *testing.T) {
 		if res := call(t, url, hubv1connect.DeviceServiceListDevicesProcedure, ticket, false); res.StatusCode != http.StatusUnauthorized {
 			t.Errorf("%s: %d", name, res.StatusCode)
 		}
+	}
+}
+
+// TestTicketRenewal brings a ticket issued over a day ago: the response
+// carries a fresh ticket that signs in, and keeps it in the cookie when the
+// request brought its ticket in one (decentralization-spec S10.4).
+func TestTicketRenewal(t *testing.T) {
+	h, url := ticketHub(t, "phone")
+	old := issueTicket(t, h.auth.Key(), "phone", time.Now().Add(-25*time.Hour))
+
+	res := call(t, url, hubv1connect.DeviceServiceListDevicesProcedure, old, false)
+	fresh := res.Header.Get(auth.TicketHeader)
+	if res.StatusCode != http.StatusOK || fresh == "" {
+		t.Fatalf("bearer: %d, %s %q", res.StatusCode, auth.TicketHeader, fresh)
+	}
+	if res := call(t, url, hubv1connect.DeviceServiceListDevicesProcedure, fresh, false); res.StatusCode != http.StatusOK {
+		t.Errorf("renewed ticket: %d", res.StatusCode)
+	}
+
+	res = call(t, url, hubv1connect.DeviceServiceListDevicesProcedure, old, true)
+	fresh = res.Header.Get(auth.TicketHeader)
+	cookie := res.Header.Get("Set-Cookie")
+	if res.StatusCode != http.StatusOK || fresh == "" || !strings.Contains(cookie, auth.CookieName+"="+fresh) || !strings.Contains(cookie, "Max-Age=2592000") {
+		t.Errorf("cookie: %d, %s %q, Set-Cookie %q", res.StatusCode, auth.TicketHeader, fresh, cookie)
+	}
+}
+
+// TestLegacyToken brings a token issued before tickets: it signs in, and the
+// response carries a ticket to use instead (decentralization-spec S10.7).
+func TestLegacyToken(t *testing.T) {
+	h, url := ticketHub(t, "phone")
+	token := "legacy-token"
+	hash := sha256.Sum256([]byte(token))
+	if err := h.store.AddToken(hash[:], "phone", time.Now().Add(roster.TicketTTL)); err != nil {
+		t.Fatal(err)
+	}
+	res := call(t, url, hubv1connect.DeviceServiceListDevicesProcedure, token, false)
+	ticket := res.Header.Get(auth.TicketHeader)
+	if res.StatusCode != http.StatusOK || !strings.HasPrefix(ticket, roster.TicketPrefix) {
+		t.Fatalf("legacy token: %d, %s %q", res.StatusCode, auth.TicketHeader, ticket)
+	}
+	if res := call(t, url, hubv1connect.DeviceServiceListDevicesProcedure, ticket, false); res.StatusCode != http.StatusOK {
+		t.Errorf("ticket for the legacy token: %d", res.StatusCode)
 	}
 }
 

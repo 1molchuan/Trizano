@@ -27,7 +27,7 @@ func (s authService) Hello(ctx context.Context, req *hubv1.HelloRequest) (*hubv1
 }
 
 func (s authService) Me(ctx context.Context, _ *hubv1.MeRequest) (*hubv1.MeResponse, error) {
-	device, err := s.a.device(infoOf(ctx).token)
+	device, _, err := s.a.device(infoOf(ctx).token)
 	if err != nil {
 		return nil, err
 	}

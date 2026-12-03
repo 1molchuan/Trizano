@@ -17,6 +17,7 @@ import (
 
 	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
 	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1/nodev1connect"
+	"github.com/1molchuan/1molchuan-code/server/hub/auth"
 )
 
 // BridgeHandler handles a cross-node orchestration call sent by a node over
@@ -292,9 +293,10 @@ func newProxy(n *Node) *httputil.ReverseProxy {
 		},
 		ModifyResponse: func(res *http.Response) error {
 			// Enforce response isolation at the hub trust boundary so a
-			// compromised node cannot set cookies or run scripts under the
-			// hub's origin.
+			// compromised node cannot set cookies, hand out tickets or run
+			// scripts under the hub's origin.
 			res.Header.Del("Set-Cookie")
+			res.Header.Del(auth.TicketHeader)
 			res.Header.Set("X-Content-Type-Options", "nosniff")
 			res.Header.Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'")
 			res.Header.Set("Cross-Origin-Resource-Policy", "same-origin")
