@@ -21,6 +21,7 @@ import (
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1/nodev1connect"
+	"github.com/1molchuan/1molchuan-code/server/internal/nodeauth"
 )
 
 // Stop has a running daemon exit and returns at once when none runs.
@@ -84,6 +85,30 @@ func TestShutdownRequiresOwnerChannel(t *testing.T) {
 	}
 	if err := Stop(t.Context(), serveDaemon(t)); err != nil {
 		t.Fatalf("Shutdown over node.sock: %v", err)
+	}
+}
+
+// The daemon creates the node key when it first starts and reports it.
+func TestServeCreatesNodeKey(t *testing.T) {
+	t.Setenv("SHELL", "/bin/false")
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	layout := serveDaemon(t)
+	client, closeConn, err := dialOwnerClient(layout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeConn()
+	res, err := nodev1connect.NewSystemServiceClient(client).GetInfo(t.Context(), &nodev1.GetInfoRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, spki, err := nodeauth.LoadKey(layout.Key())
+	if err != nil {
+		t.Fatalf("node key: %v", err)
+	}
+	if !bytes.Equal(res.Info.PublicKey, spki) {
+		t.Error("GetInfo reports another public key than node_key.pem's")
 	}
 }
 

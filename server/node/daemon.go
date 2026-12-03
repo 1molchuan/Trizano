@@ -23,7 +23,6 @@ import (
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1/nodev1connect"
-	"github.com/1molchuan/1molchuan-code/server/internal/nodeauth"
 	"github.com/1molchuan/1molchuan-code/server/internal/sysproc"
 )
 
@@ -69,20 +68,6 @@ var ErrRunning = errors.New("a node daemon is already running")
 // connection to the configured hub. Every connection carries HTTP/2 without
 // TLS (prior knowledge).
 func Serve(ctx context.Context, layout Layout) error {
-	var connector *ReverseConnector
-	cfg, err := LoadHubConfig(layout.HubConfig())
-	if err == nil {
-		key, _, err := nodeauth.LoadKey(layout.Key())
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				return fmt.Errorf("缺少节点密钥 %s，请先运行 molchuan-node join <hub-url>", layout.Key())
-			}
-			return fmt.Errorf("读取节点密钥失败: %w", err)
-		}
-		connector = &ReverseConnector{Config: cfg, Key: key}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("读取 Hub 配置失败: %w", err)
-	}
 	if err := os.MkdirAll(filepath.Dir(layout.Socket()), 0o700); err != nil {
 		return err
 	}
@@ -154,7 +139,8 @@ func Serve(ctx context.Context, layout Layout) error {
 	h2Opts := &http2.ServeConnOpts{Context: withOwner(ctx), Handler: handler, BaseConfig: &http.Server{}}
 	orchH2Opts := &http2.ServeConnOpts{Context: ctx, Handler: n.OrchHandler(), BaseConfig: &http.Server{}}
 	var connDone chan struct{}
-	if connector != nil {
+	if n.hub != nil {
+		connector := &ReverseConnector{Config: *n.hub, Key: n.key}
 		connDone = make(chan struct{})
 		go func() {
 			defer close(connDone)
@@ -177,7 +163,7 @@ func Serve(ctx context.Context, layout Layout) error {
 		orchLn.Close()
 		ln.Close()
 	}()
-	slog.Info("node serving", "socket", layout.Socket(), "orch_socket", layout.OrchSocket(), "connect", connector != nil)
+	slog.Info("node serving", "socket", layout.Socket(), "orch_socket", layout.OrchSocket(), "connect", n.hub != nil)
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
