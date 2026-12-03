@@ -1,18 +1,25 @@
 package top.onemolchuan.code.net
 
+import com.connectrpc.ConnectException
 import com.connectrpc.ProtocolClientConfig
 import com.connectrpc.extensions.GoogleJavaLiteProtobufStrategy
+import com.connectrpc.getOrThrow
 import com.connectrpc.impl.ProtocolClient
 import com.connectrpc.okhttp.ConnectOkHttpClient
 import com.connectrpc.protocols.NetworkProtocol
+import com.google.protobuf.ByteString
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import molchuan.hub.v1.AuthServiceClient
 import molchuan.hub.v1.DeviceServiceClient
+import molchuan.hub.v1.Entry
 import molchuan.hub.v1.EventServiceClient
+import molchuan.hub.v1.HelloResponse
 import molchuan.hub.v1.NodeServiceClient
 import molchuan.hub.v1.OrchestrationServiceClient
 import molchuan.hub.v1.UsageServiceClient
+import molchuan.hub.v1.helloRequest
 import molchuan.node.v1.AgentServiceClient
 import molchuan.node.v1.FileServiceClient
 import molchuan.node.v1.GitServiceClient
@@ -25,18 +32,68 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
+import java.security.GeneralSecurityException
+import java.security.KeyFactory
+import java.security.SecureRandom
+import java.security.Signature
+import java.security.spec.X509EncodedKeySpec
+import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 
 /**
- * The hub's API at baseUrl, and every node's under /nodes/{node}/, in the
- * protobuf encoding. Calls carry the token token() returns, if any.
+ * An entry of the roster the phone signs in through: where it is, and the
+ * key its Hello proves. The id and title come with the entry's listing, so
+ * they are empty for an entry the phone knows only from pairing.
  */
-class Hub(val baseUrl: String, token: () -> String?) {
+data class EntryRef(val id: String, val title: String, val origin: String, val key: ByteString)
+
+/** The entries a Hub sends requests to and the ticket it sends with them; the account keeps them. */
+interface Entries {
+    /** Every entry, in the order the phone tries them. */
+    val list: List<EntryRef>
+
+    /** The entry requests go to. */
+    val current: EntryRef
+
+    /** Sends the requests from now on to entry, one of list. */
+    fun use(entry: EntryRef)
+
+    /** Takes the entries an entry listed (DeviceService.ListEntries) as the list. */
+    fun listed(entries: List<Entry>)
+
+    val token: String?
+
+    /** An entry renewed the ticket sent as sent (decentralization-spec S10.4). */
+    fun renewed(sent: String, token: String)
+}
+
+/** An entry's Hello did not prove the key the phone knows it by, or its clock is off. */
+class EntryMismatch(message: String) : IOException(message)
+
+/**
+ * The hub API of the entry in use, and every node's under /nodes/{node}/, in
+ * the protobuf encoding. Requests go to whichever entry entries says is in
+ * use, so switching entries changes only where they go; they carry the
+ * ticket once the entry has proved its key with Hello.
+ */
+class Hub(val entries: Entries) {
+    /** Entries whose Hello proved their key since this Hub was made. */
+    private val proven = mutableSetOf<ByteString>()
+
     private val unary = OkHttpClient.Builder()
         .addInterceptor { chain ->
-            val request = chain.request()
-            chain.proceed(token()?.let { request.newBuilder().header("Authorization", "Bearer $it").build() } ?: request)
+            val entry = entries.current
+            prove(entry)
+            val origin = entry.origin.toHttpUrl()
+            val token = entries.token
+            val request = chain.request().newBuilder()
+                .url(chain.request().url.newBuilder().scheme(origin.scheme).host(origin.host).port(origin.port).build())
+            token?.let { request.header("Authorization", "Bearer $it") }
+            val response = chain.proceed(request.build())
+            response.header(RENEWED_TOKEN)?.let { entries.renewed(token!!, it) }
+            response
         }
         // AwaitPairing holds a call for up to 25 seconds.
         .readTimeout(40, TimeUnit.SECONDS)
@@ -47,19 +104,10 @@ class Hub(val baseUrl: String, token: () -> String?) {
     private val publicHttp = OkHttpClient.Builder().readTimeout(30, TimeUnit.SECONDS).build()
     private val http = ConnectOkHttpClient(unary, streaming)
 
-    private fun client(base: String) = ProtocolClient(
-        http,
-        ProtocolClientConfig(
-            host = base,
-            serializationStrategy = GoogleJavaLiteProtobufStrategy(),
-            networkProtocol = NetworkProtocol.CONNECT,
-            // No deadline per call: the event stream lasts as long as the app
-            // is open, and the read timeouts above catch a dead connection.
-            timeoutOracle = { null },
-        ),
-    )
+    /** The entry in use's address. */
+    val baseUrl: String get() = entries.current.origin
 
-    private val hub = client(baseUrl)
+    private val hub = protocol(http, baseUrl)
     val auth = AuthServiceClient(hub)
     val devices = DeviceServiceClient(hub)
     val nodes = NodeServiceClient(hub)
@@ -71,7 +119,7 @@ class Hub(val baseUrl: String, token: () -> String?) {
 
     /** The API of the node with the id, the last segment of its name. */
     fun node(id: String): NodeApi = nodeClients.getOrPut(id) {
-        val node = client("$baseUrl/nodes/$id")
+        val node = protocol(http, "$baseUrl/nodes/$id")
         NodeApi(
             agents = AgentServiceClient(node),
             workspaces = WorkspaceServiceClient(node),
@@ -80,6 +128,24 @@ class Hub(val baseUrl: String, token: () -> String?) {
             git = GitServiceClient(node),
             system = SystemServiceClient(node),
         )
+    }
+
+    /**
+     * Has the entry prove with Hello, the first time a request goes to it,
+     * that it holds the key the phone knows it by: only then does it get the
+     * ticket. Runs on OkHttp's threads, one Hello at a time.
+     */
+    private fun prove(entry: EntryRef) {
+        synchronized(proven) {
+            if (entry.key in proven) return
+            try {
+                runBlocking { hello(authAt(entry.origin), entry.key) }
+            } catch (e: ConnectException) {
+                // OkHttp fails a call cleanly only on an IOException.
+                throw IOException(e.message, e)
+            }
+            proven.add(entry.key)
+        }
     }
 
     /** Uploads a chat attachment to the node and returns its stored metadata. */
@@ -166,6 +232,52 @@ class Hub(val baseUrl: String, token: () -> String?) {
                 res.body?.bytes() ?: ByteArray(0)
             }
         }
+}
+
+/** The header an entry renews the ticket in. */
+private const val RENEWED_TOKEN = "X-Molchuan-Token"
+
+private const val CLOCK_SKEW_MS = 5 * 60_000L
+
+/** Calls that carry no ticket: Hello, pairing and signing in. AwaitPairing holds one for up to 25 seconds. */
+private val unsigned = ConnectOkHttpClient(OkHttpClient.Builder().readTimeout(40, TimeUnit.SECONDS).build())
+
+private fun protocol(http: ConnectOkHttpClient, base: String) = ProtocolClient(
+    http,
+    ProtocolClientConfig(
+        host = base,
+        serializationStrategy = GoogleJavaLiteProtobufStrategy(),
+        networkProtocol = NetworkProtocol.CONNECT,
+        // No deadline per call: the event stream lasts as long as the app
+        // is open, and the read timeouts catch a dead connection.
+        timeoutOracle = { null },
+    ),
+)
+
+/** The AuthService at origin, for Hello, pairing and signing in. */
+fun authAt(origin: String) = AuthServiceClient(protocol(unsigned, origin))
+
+/**
+ * Has the entry sign a fresh nonce, and checks that it holds key, if given:
+ * the address may change, the entry may not; that the signature is good;
+ * and that its clock is within five minutes of the phone's.
+ */
+suspend fun hello(auth: AuthServiceClient, key: ByteString?): HelloResponse {
+    val nonce = ByteArray(32).also { SecureRandom().nextBytes(it) }
+    val res = auth.hello(helloRequest { this.nonce = ByteString.copyFrom(nonce) }).getOrThrow()
+    if (key != null && key != res.publicKey) throw EntryMismatch("这个地址上的入口不是手机记住的那一台")
+    val signed = try {
+        Signature.getInstance("SHA256withECDSA").run {
+            initVerify(KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(res.publicKey.toByteArray())))
+            update("molchuan-hello-v1\n${Base64.getUrlEncoder().withoutPadding().encodeToString(nonce)}\n${res.timestamp}".toByteArray())
+            verify(res.signature.toByteArray())
+        }
+    } catch (e: GeneralSecurityException) {
+        false
+    }
+    if (!signed) throw EntryMismatch("入口的身份签名不对")
+    if (abs(System.currentTimeMillis() - res.timestamp) > CLOCK_SKEW_MS) throw EntryMismatch("入口的时钟与手机相差超过 5 分钟")
+    return res
 }
 
 data class UploadedAttachment(

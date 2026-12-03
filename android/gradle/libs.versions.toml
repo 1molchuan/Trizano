@@ -35,6 +35,8 @@ connect-javalite = { module = "com.connectrpc:connect-kotlin-google-javalite-ext
 protobuf-kotlin-lite = { module = "com.google.protobuf:protobuf-kotlin-lite", version.ref = "protobuf" }
 markdown-m3 = { module = "com.mikepenz:multiplatform-markdown-renderer-m3", version.ref = "markdown" }
 junit = { module = "junit:junit", version = "4.13.2" }
+# Android ships org.json; JVM unit tests need the real one.
+json = { module = "org.json:json", version = "20240303" }
 
 [plugins]
 androidApplication = { id = "com.android.application", version.ref = "agp" }

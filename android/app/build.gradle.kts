@@ -94,5 +94,6 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.markdown.m3)
     testImplementation(libs.junit)
+    testImplementation(libs.json)
     testImplementation(libs.kotlinx.coroutines.test)
 }

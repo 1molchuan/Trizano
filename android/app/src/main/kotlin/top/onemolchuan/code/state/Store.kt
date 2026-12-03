@@ -21,6 +21,7 @@ import molchuan.hub.v1.NodeState
 import molchuan.hub.v1.Pairing
 import molchuan.hub.v1.copy
 import molchuan.hub.v1.cursor
+import molchuan.hub.v1.listEntriesRequest
 import molchuan.hub.v1.listNodeEnrollmentsRequest
 import molchuan.hub.v1.listNodesRequest
 import molchuan.hub.v1.listPairingsRequest
@@ -112,6 +113,11 @@ class Store(private val hub: Hub) {
         }
     }
 
+    /** Takes the entries the entry in use lists: it lists them on connecting and when its roster changes. */
+    private suspend fun refreshEntries() {
+        hub.entries.listed(hub.devices.listEntries(listEntriesRequest {}).getOrThrow().entriesList)
+    }
+
     /** Applies an event and moves the cursors past it; a heartbeat moves none. */
     private suspend fun apply(ev: HubEvent) {
         when (ev.kindCase) {
@@ -121,6 +127,7 @@ class Store(private val hub: Hub) {
                     // A node removed meanwhile goes with where the state stood in its events.
                     nodeCursors.keys.retainAll { nodeIdOf(it) in _state.value.nodes }
                 }
+                refreshEntries()
                 entryCursor = cursor {
                     boot = ev.hello.boot
                     seq = ev.seq
@@ -150,6 +157,7 @@ class Store(private val hub: Hub) {
             }
             HubEvent.KindCase.PAIRINGS -> _state.update { it.copy(pairings = ev.pairings.pairingsList) }
             HubEvent.KindCase.NODE_ENROLLMENTS -> _state.update { it.copy(nodeEnrollments = ev.nodeEnrollments.enrollmentsList) }
+            HubEvent.KindCase.ROSTER -> refreshEntries()
             else -> {}
         }
         entryCursor = entryCursor!!.copy { seq = ev.seq }

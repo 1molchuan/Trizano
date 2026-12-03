@@ -8,6 +8,7 @@ import kotlinx.coroutines.withTimeout
 import molchuan.hub.v1.NodeState
 import molchuan.hub.v1.getUsageSummaryRequest
 import molchuan.hub.v1.handoffSessionRequest
+import molchuan.hub.v1.listEntriesRequest
 import molchuan.hub.v1.listNodesRequest
 import molchuan.node.v1.Item
 import molchuan.node.v1.PromptState
@@ -30,6 +31,7 @@ import top.onemolchuan.code.auth.Account
 import top.onemolchuan.code.auth.Settings
 import top.onemolchuan.code.auth.Signer
 import top.onemolchuan.code.auth.Standing
+import top.onemolchuan.code.net.EntryRef
 import top.onemolchuan.code.state.Store
 import top.onemolchuan.code.state.Stream
 import top.onemolchuan.code.state.timelineKey
@@ -43,15 +45,16 @@ import java.security.spec.ECGenParameterSpec
 
 /**
  * Drives a real hub, built by `make build`, the way the app does: pairs a
- * device key approved from the hub's command line, syncs, runs a session on
- * the local node with a fake claude CLI, answers its questions, signs in
- * again and is cut off when revoked.
+ * device key approved from the hub's command line, syncs and saves the
+ * entries the hub lists, runs a session on the local node with a fake claude
+ * CLI, answers its questions, signs in again and is cut off when revoked.
  */
 class HubContractTest {
     private val repo = File("../..").canonicalFile
     private val work = Files.createTempDirectory("molchuan-android").toFile()
     private val port = ServerSocket(0).use { it.localPort }
-    private val url = "http://127.0.0.1:$port"
+    // An origin: WebAuthn takes no IP address.
+    private val url = "http://localhost:$port"
     private lateinit var hub: Process
 
     @Before
@@ -65,7 +68,7 @@ class HubContractTest {
     private fun launchHub(): Process {
         val fake = File(work, "fake")
         val hub = ProcessBuilder(
-            File(repo, "bin/molchuan").path, "--listen", "127.0.0.1:$port", "--data", File(work, "hub").path,
+            File(repo, "bin/molchuan").path, "--listen", "127.0.0.1:$port", "--origin", url, "--data", File(work, "hub").path,
             "--node-bin", File(repo, "bin/molchuan-node").path, "--node-root", File(work, "node").path,
         ).apply {
             environment()["PATH"] = "${fake.path}:${System.getenv("PATH")}"
@@ -103,6 +106,9 @@ class HubContractTest {
             val local = store.state.first { s ->
                 s.stream == Stream.LIVE && s.nodes.values.any { it.node.entryHost && it.node.state == NodeState.NODE_STATE_ONLINE }
             }.nodes.entries.first { it.value.node.entryHost }.key
+            // Connecting, the store saved the entries the entry lists in place of the one paired with.
+            val listed = signedIn.hub.devices.listEntries(listEntriesRequest {}).getOrThrow().entriesList.single()
+            assertEquals(listOf(EntryRef(listed.name.removePrefix("entries/"), listed.title, url, listed.publicKey)), account.list)
 
             val api = signedIn.hub.node(local)
             val workspace = api.workspaces.createWorkspace(createWorkspaceRequest { path = File(work, "ws").apply { mkdirs() }.path }).getOrThrow().workspace
@@ -264,7 +270,7 @@ class HubContractTest {
     }
 }
 
-private class MemorySettings : Settings {
+class MemorySettings : Settings {
     private val values = mutableMapOf<String, String>()
     override fun get(name: String) = values[name]
     override fun set(name: String, value: String?) {
@@ -273,7 +279,7 @@ private class MemorySettings : Settings {
 }
 
 /** A device key in memory, standing in for the Keystore's. */
-private class SoftwareKey : Signer {
+class SoftwareKey : Signer {
     private val pair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
     override fun publicKey(): ByteArray = pair.public.encoded
     override suspend fun sign(message: ByteArray, reason: String): ByteArray =
