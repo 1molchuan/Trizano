@@ -36,6 +36,7 @@ export type Row =
   | { kind: "notice"; item: Item }
   | { kind: "discussion-entry"; item: Item }
   | { kind: "discussion-progress"; item: Item }
+  | { kind: "discussion-graph"; item: Item }
   | { kind: "turn-fold"; turn: string; end: TurnEnd; rows: Row[] }
   | { kind: "live-fold"; turn: string; rows: Row[]; summary: string; failed: number; adds: number; dels: number }
   | { kind: "stopped"; end: TurnEnd }
@@ -172,6 +173,8 @@ function rowOf(it: Item, final: boolean): Row | undefined {
       return { kind: "discussion-entry", item: it };
     case "discussionProgress":
       return { kind: "discussion-progress", item: it };
+    case "discussionGraph":
+      return { kind: "discussion-graph", item: it };
     default:
       return undefined;
   }
@@ -208,6 +211,7 @@ function stays(r: Row, runningTaskTools: Set<string>): boolean {
     case "todos":
     case "discussion-entry":
     case "discussion-progress":
+    case "discussion-graph":
       return true;
     case "subagent":
       return (

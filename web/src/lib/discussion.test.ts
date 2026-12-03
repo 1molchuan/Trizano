@@ -171,4 +171,42 @@ describe("discussion helpers", () => {
     expect(searchMatches(items, "虚拟 Conn", false)).toEqual(["e1"]);
     expect(searchMatches(items, "方案B", false)).toEqual(["e1"]);
   });
+
+  it("keeps discussion-graph rows unfolded in deriveRows", () => {
+    const session = create(SessionSchema, {
+      name: "sessions/d1",
+      agent: "discussion",
+      state: SessionState.IDLE,
+    });
+    const items = [
+      create(ItemSchema, {
+        id: "u1",
+        turn: "t1",
+        body: { case: "user", value: { text: "评审讨论树设计" } },
+      }),
+      create(ItemSchema, {
+        id: "dgraph-r1",
+        turn: "t1",
+        body: {
+          case: "discussionGraph",
+          value: {
+            runId: "r1",
+            stages: ["独立盲答", "交叉质询", "主席总结"],
+            activeStage: -1,
+            entryCount: 3,
+            width: 680,
+            height: 220,
+          },
+        },
+      }),
+      create(ItemSchema, {
+        id: "end-t1",
+        turn: "t1",
+        body: { case: "turnEnd", value: { outcome: TurnOutcome.COMPLETED } },
+      }),
+    ];
+
+    const rows = deriveRows(items, session);
+    expect(rows.some((r) => r.kind === "discussion-graph" && r.item.id === "dgraph-r1")).toBe(true);
+  });
 });

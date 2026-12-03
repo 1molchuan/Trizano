@@ -29,6 +29,8 @@ export interface TimelineCtx {
   onOpenFile?: (path: string, line?: number) => void;
   /** Runs a shell command in the workspace terminal pane. */
   onRunCommand?: (command: string) => void;
+  /** Scrolls the timeline to the given item id (unfolding folds if needed). */
+  onJumpToItem?: (itemId: string) => void;
   /** Resolves local/workspace/`file://` image paths to node URLs for inline preview & lightbox. */
   resolveMediaUrl?: MediaUrlResolver;
   /** The plan item "按计划执行" applies to: the latest plan of a plan-mode session at rest. */
