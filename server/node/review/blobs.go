@@ -1,9 +1,7 @@
 package review
 
 import (
-	"errors"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -37,6 +35,7 @@ func (b *blobStore) put(data []byte) (string, error) {
 	}
 	if err := os.Rename(tmp, dst); err != nil {
 		os.Remove(tmp)
+		// Another directory's owner stored the same bytes meanwhile.
 		if _, serr := os.Stat(dst); serr == nil {
 			return sha, nil
 		}
@@ -45,24 +44,12 @@ func (b *blobStore) put(data []byte) (string, error) {
 	return sha, nil
 }
 
-func (b *blobStore) get(sha string) ([]byte, error) {
-	return os.ReadFile(b.path(sha))
-}
-
-// getCapped reads at most limit+1 bytes of the blob so callers can tell when it
-// exceeds limit without loading a huge file into memory.
-func (b *blobStore) getCapped(sha string, limit int) ([]byte, bool, error) {
+// get reads at most limit bytes of the blob sha.
+func (b *blobStore) get(sha string, limit int64) ([]byte, error) {
 	f, err := os.Open(b.path(sha))
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, false, nil
-		}
-		return nil, false, err
+		return nil, err
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
-	if err != nil {
-		return nil, false, err
-	}
-	return data, true, nil
+	return io.ReadAll(io.LimitReader(f, limit))
 }

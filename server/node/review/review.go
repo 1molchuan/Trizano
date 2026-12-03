@@ -14,8 +14,8 @@ import (
 	"io/fs"
 	"log/slog"
 	"maps"
+	"math"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -33,6 +33,8 @@ import (
 const (
 	modeGit      = "git"
 	modeSnapshot = "snapshot"
+	// whole reads a file whole.
+	whole = math.MaxInt64
 )
 
 // notifyDebounce coalesces FileChange tool completions in the same directory.
@@ -84,13 +86,13 @@ func (m *Manager) actor(dir string) (*dirActor, error) {
 	a := m.dirs[key]
 	if a == nil {
 		a = &dirActor{
-			mgr:       m,
-			dir:       clean,
-			key:       key,
-			cmds:      make(chan func()),
-			quit:      make(chan struct{}),
-			stopped:   make(chan struct{}),
-			overrides: make(map[string]store.ReviewOverride),
+			mgr:     m,
+			dir:     clean,
+			key:     key,
+			cmds:    make(chan func()),
+			quit:    make(chan struct{}),
+			stopped: make(chan struct{}),
+			lastFP:  fingerprint(nodev1.ReviewAvailability_REVIEW_AVAILABILITY_AVAILABLE, false, ""),
 		}
 		m.dirs[key] = a
 		go a.run()
@@ -204,7 +206,7 @@ func (m *Manager) WriteFile(ctx context.Context, workspace, dir, filePath, text,
 
 // OnTurnStart initializes or advances the baseline if nothing awaits review.
 func (m *Manager) OnTurnStart(ctx context.Context, workspace, dir string) {
-	if _, err := call(ctx, m, workspace, dir, (*dirActor).onTurnStart); err != nil {
+	if _, err := call(ctx, m, workspace, dir, (*dirActor).advance); err != nil {
 		slog.Warn("review on turn start", "dir", dir, "err", err)
 	}
 }
@@ -291,11 +293,15 @@ type dirActor struct {
 	// checkDue is set while a check NotifyFileChange asked for waits.
 	checkDue atomic.Bool
 
-	loaded         bool
-	mode           string
-	baseCommit     string
-	overrides      map[string]store.ReviewOverride
-	tooLarge       bool
+	// The baseline; mode is "" until it is loaded or taken. An override
+	// without a BlobSHA stands for a file the baseline lacks.
+	mode       string
+	baseCommit string
+	overrides  map[string]store.ReviewOverride
+	tooLarge   bool
+	// head is HEAD as the last check of the baseline found it.
+	head string
+
 	rev            uint64
 	lastFP         string
 	lastEmittedRev uint64
@@ -313,59 +319,71 @@ func (a *dirActor) run() {
 	}
 }
 
-// check computes the review and emits ReviewChanged if it changed.
-func (a *dirActor) check(ctx context.Context) (*nodev1.Review, error) {
-	rev, err := a.computeReview(ctx)
-	if err != nil {
-		return nil, err
-	}
-	a.emitIfChanged(rev)
-	return rev, nil
-}
-
-func (a *dirActor) ensureBaseline(ctx context.Context) error {
-	if a.loaded {
+// load reads the baseline from the store, or takes one when it holds none.
+func (a *dirActor) load(ctx context.Context) error {
+	if a.mode != "" {
 		return nil
 	}
 	b, ok, err := a.mgr.store.ReviewBaseline(a.key)
 	if err != nil {
 		return err
 	}
-	if ok {
-		ovs, err := a.mgr.store.ReviewOverrides(a.key)
-		if err != nil {
-			return err
-		}
-		a.mode = b.Mode
-		a.baseCommit = b.BaseCommit
-		a.overrides = make(map[string]store.ReviewOverride, len(ovs))
-		for _, o := range ovs {
-			a.overrides[o.Path] = o
-		}
-		a.tooLarge = false
-		a.loaded = true
-		return nil
+	if !ok {
+		return a.buildBaseline(ctx)
 	}
-	if err := a.buildBaseline(ctx); err != nil {
+	ovs, err := a.mgr.store.ReviewOverrides(a.key)
+	if err != nil {
 		return err
 	}
-	a.loaded = true
+	a.mode, a.baseCommit, a.overrides = b.Mode, b.BaseCommit, make(map[string]store.ReviewOverride, len(ovs))
+	for _, o := range ovs {
+		a.overrides[o.Path] = o
+	}
+	return nil
+}
+
+// prepare loads the baseline and takes it anew when it no longer holds: the
+// directory is no git work tree any more, or the baseline's commit is gone.
+func (a *dirActor) prepare(ctx context.Context) error {
+	if err := a.load(ctx); err != nil {
+		return err
+	}
+	if a.mode != modeGit {
+		return nil
+	}
+	head, isGit, err := findGit(ctx, a.dir)
+	switch {
+	case err != nil:
+		return err
+	case !isGit:
+		return a.buildSnapshotBaseline()
+	case !commitExists(ctx, a.dir, a.baseCommit):
+		slog.Warn("review baseline commit missing, rebuilding", "dir", a.dir, "commit", a.baseCommit)
+		return a.buildGitBaseline(ctx, head)
+	}
+	a.head = head
 	return nil
 }
 
 func (a *dirActor) buildBaseline(ctx context.Context) error {
-	gt, isGit, err := findGit(ctx, a.dir)
+	head, isGit, err := findGit(ctx, a.dir)
 	if err != nil {
 		return err
 	}
 	if isGit {
-		return a.buildGitBaseline(ctx, gt)
+		return a.buildGitBaseline(ctx, head)
 	}
 	return a.buildSnapshotBaseline()
 }
 
-func (a *dirActor) buildGitBaseline(ctx context.Context, gt gitTree) error {
-	dirty, err := gitStatusPaths(ctx, a.dir, gt)
+// buildGitBaseline takes the baseline at head: the commit, and the files that
+// differ from it as they are on disk.
+func (a *dirActor) buildGitBaseline(ctx context.Context, head string) error {
+	diff, err := gitDiff(ctx, a.dir, head)
+	if err != nil {
+		return err
+	}
+	untracked, err := gitUntracked(ctx, a.dir)
 	if err != nil {
 		return err
 	}
@@ -374,665 +392,443 @@ func (a *dirActor) buildGitBaseline(ctx context.Context, gt gitTree) error {
 		return err
 	}
 	defer root.Close()
-
-	ovs := make([]store.ReviewOverride, 0, len(dirty))
-	ovMap := make(map[string]store.ReviewOverride, len(dirty))
-	for _, rel := range dirty {
-		data, exists, regular, err := readDisk(root, rel)
+	ovs := make(map[string]store.ReviewOverride)
+	for _, p := range slices.Concat(slices.Collect(maps.Keys(diff)), untracked) {
+		data, exists, regular, err := readDisk(root, p, whole)
 		if err != nil {
 			return err
 		}
 		if exists && !regular {
 			continue
 		}
-		var o store.ReviewOverride
+		o := store.ReviewOverride{Path: p, Present: exists}
 		if exists {
-			sha, err := a.mgr.blobs.put(data)
-			if err != nil {
+			if o.BlobSHA, err = a.mgr.blobs.put(data); err != nil {
 				return err
 			}
-			o = store.ReviewOverride{Path: rel, Present: true, BlobSHA: sha}
-		} else {
-			o = store.ReviewOverride{Path: rel, Present: false}
 		}
-		ovs = append(ovs, o)
-		ovMap[rel] = o
+		ovs[p] = o
 	}
-	b := store.ReviewBaseline{Dir: a.key, Mode: modeGit, BaseCommit: gt.head}
-	if err := a.mgr.store.PutReviewBaseline(b, ovs); err != nil {
-		return err
-	}
-	a.mode = modeGit
-	a.baseCommit = gt.head
-	a.overrides = ovMap
-	a.tooLarge = false
-	return nil
+	a.head = head
+	return a.setBaseline(modeGit, head, ovs)
 }
 
 func (a *dirActor) buildSnapshotBaseline() error {
 	snap, err := walkSnapshot(a.dir)
 	if errors.Is(err, errTooLarge) {
-		a.mode = modeSnapshot
-		a.baseCommit = ""
-		a.overrides = make(map[string]store.ReviewOverride)
-		a.tooLarge = true
+		a.setTooLarge()
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	ovs := make([]store.ReviewOverride, 0, len(snap))
-	ovMap := make(map[string]store.ReviewOverride, len(snap))
-	for rel, data := range snap {
+	ovs := make(map[string]store.ReviewOverride, len(snap))
+	for p, data := range snap {
 		sha, err := a.mgr.blobs.put(data)
 		if err != nil {
 			return err
 		}
-		o := store.ReviewOverride{Path: rel, Present: true, BlobSHA: sha}
-		ovs = append(ovs, o)
-		ovMap[rel] = o
+		ovs[p] = store.ReviewOverride{Path: p, Present: true, BlobSHA: sha}
 	}
-	b := store.ReviewBaseline{Dir: a.key, Mode: modeSnapshot}
-	if err := a.mgr.store.PutReviewBaseline(b, ovs); err != nil {
+	return a.setBaseline(modeSnapshot, "", ovs)
+}
+
+func (a *dirActor) setBaseline(mode, commit string, ovs map[string]store.ReviewOverride) error {
+	b := store.ReviewBaseline{Dir: a.key, Mode: mode, BaseCommit: commit}
+	if err := a.mgr.store.PutReviewBaseline(b, slices.Collect(maps.Values(ovs))); err != nil {
 		return err
 	}
-	a.mode = modeSnapshot
-	a.baseCommit = ""
-	a.overrides = ovMap
-	a.tooLarge = false
+	a.mode, a.baseCommit, a.overrides, a.tooLarge = mode, commit, ovs, false
 	return nil
 }
 
+// setTooLarge marks the directory too large to snapshot: nothing is tracked.
+func (a *dirActor) setTooLarge() {
+	a.mode, a.baseCommit, a.overrides, a.tooLarge = modeSnapshot, "", nil, true
+}
+
+// putOverrides sets the baselines of the files ovs stand for.
+func (a *dirActor) putOverrides(ovs ...store.ReviewOverride) error {
+	for _, o := range ovs {
+		a.overrides[o.Path] = o
+	}
+	return a.mgr.store.UpdateReviewOverrides(a.key, ovs, nil)
+}
+
+func fingerprint(avail nodev1.ReviewAvailability, drifted bool, files string) string {
+	return fmt.Sprintf("%v %t\n%s", avail, drifted, files)
+}
+
 func (a *dirActor) computeReview(ctx context.Context) (*nodev1.Review, error) {
-	if err := a.ensureBaseline(ctx); err != nil {
+	if err := a.prepare(ctx); err != nil {
 		return nil, err
 	}
-	var (
-		avail       nodev1.ReviewAvailability
-		reviewFiles []*nodev1.ReviewFile
-		headDrifted bool
-		fp          string
-		err         error
-	)
-	if a.mode == modeGit {
-		avail, reviewFiles, headDrifted, fp, err = a.computeGitReview(ctx)
-	} else {
-		avail, reviewFiles, fp, err = a.computeSnapshotReview()
+	var l listing
+	var err error
+	switch {
+	case a.tooLarge:
+	case a.mode == modeGit:
+		err = a.listGit(ctx, &l)
+	default:
+		err = a.listSnapshot(&l)
 	}
 	if err != nil {
 		return nil, err
 	}
-	if fp != a.lastFP {
-		if a.lastFP != "" || len(reviewFiles) > 0 || headDrifted || avail != nodev1.ReviewAvailability_REVIEW_AVAILABILITY_AVAILABLE {
-			a.rev++
-		}
+	avail := nodev1.ReviewAvailability_REVIEW_AVAILABILITY_AVAILABLE
+	if a.tooLarge {
+		avail = nodev1.ReviewAvailability_REVIEW_AVAILABILITY_TOO_LARGE
+	}
+	drifted := a.mode == modeGit && a.head != a.baseCommit
+	if fp := fingerprint(avail, drifted, l.fp.String()); fp != a.lastFP {
+		a.rev++
 		a.lastFP = fp
 	}
-	return &nodev1.Review{
-		Workspace:    a.workspace,
-		Rev:          a.rev,
-		Availability: avail,
-		Files:        reviewFiles,
-		HeadDrifted:  headDrifted,
-	}, nil
+	return &nodev1.Review{Workspace: a.workspace, Rev: a.rev, Availability: avail, Files: l.files, HeadDrifted: drifted}, nil
 }
 
-func (a *dirActor) computeGitReview(ctx context.Context) (nodev1.ReviewAvailability, []*nodev1.ReviewFile, bool, string, error) {
-	gt, isGit, err := findGit(ctx, a.dir)
-	if err != nil {
-		return 0, nil, false, "", err
+// listing collects the files awaiting review and a fingerprint of their state.
+type listing struct {
+	files []*nodev1.ReviewFile
+	fp    strings.Builder
+}
+
+func (l *listing) add(f *nodev1.ReviewFile, baseID, diskID string) {
+	l.files = append(l.files, f)
+	fmt.Fprintf(&l.fp, "%s|%d|%d|%d|%t|%s|%s\n", f.Path, f.Kind, f.Added, f.Removed, f.Binary, baseID, diskID)
+}
+
+// compare adds p when disk differs from its baseline, whose sha256 is baseSHA
+// ("" when the baseline lacks p) and whose bytes base reads.
+func (l *listing) compare(p, baseSHA string, base func() ([]byte, error), disk []byte, onDisk bool) error {
+	diskSHA := ""
+	if onDisk {
+		diskSHA = files.SHA256(disk)
 	}
-	if !isGit {
-		// Directory is no longer a git repo (or git was removed); fall back to snapshot.
-		if err := a.buildSnapshotBaseline(); err != nil {
-			return 0, nil, false, "", err
+	if baseSHA == diskSHA {
+		return nil
+	}
+	var b []byte
+	if baseSHA != "" {
+		var err error
+		if b, err = base(); err != nil {
+			return err
 		}
-		avail, rf, fp, err := a.computeSnapshotReview()
-		return avail, rf, false, fp, err
 	}
-	if !commitExists(ctx, gt.root, a.baseCommit) {
-		slog.Warn("review baseline commit missing, rebuilding", "dir", a.dir, "commit", a.baseCommit)
-		if err := a.buildGitBaseline(ctx, gt); err != nil {
-			return 0, nil, false, "", err
-		}
-	}
-	headDrifted := gt.head != a.baseCommit
+	kind, added, removed, binary := diffStats(b, baseSHA != "", disk, onDisk)
+	l.add(&nodev1.ReviewFile{Path: p, Kind: kind, Added: added, Removed: removed, Binary: binary}, baseSHA, diskSHA)
+	return nil
+}
 
-	rawDiff, err := gitDiffRaw(ctx, a.dir, gt, a.baseCommit)
-	if err != nil {
-		return 0, nil, false, "", err
-	}
-	numstats, err := gitDiffNumstat(ctx, a.dir, gt, a.baseCommit)
-	if err != nil {
-		return 0, nil, false, "", err
-	}
-	untracked, err := gitUntracked(ctx, a.dir, gt)
-	if err != nil {
-		return 0, nil, false, "", err
-	}
+func (a *dirActor) blob(sha string) func() ([]byte, error) {
+	return func() ([]byte, error) { return a.mgr.blobs.get(sha, whole) }
+}
 
-	candSet := make(map[string]struct{}, len(rawDiff)+len(untracked)+len(a.overrides))
-	for p := range rawDiff {
-		candSet[p] = struct{}{}
+// listGit lists what differs from the baseline: what git finds changed since
+// the baseline's commit and the untracked files, compared with the overrides
+// where there are any.
+func (a *dirActor) listGit(ctx context.Context, l *listing) error {
+	diff, err := gitDiff(ctx, a.dir, a.baseCommit)
+	if err != nil {
+		return err
 	}
-	for _, p := range untracked {
-		candSet[p] = struct{}{}
+	untracked, err := gitUntracked(ctx, a.dir)
+	if err != nil {
+		return err
 	}
-	for p := range a.overrides {
-		candSet[p] = struct{}{}
-	}
-	cands := slices.Sorted(maps.Keys(candSet))
-
 	root, err := os.OpenRoot(a.dir)
 	if err != nil {
-		return 0, nil, false, "", err
+		return err
 	}
 	defer root.Close()
-
-	var (
-		out []*nodev1.ReviewFile
-		fp  strings.Builder
-	)
-	fmt.Fprintf(&fp, "avail=1;drift=%t\n", headDrifted)
-
-	for _, p := range cands {
-		if o, hasOv := a.overrides[p]; hasOv {
-			diskBytes, diskExists, regular, err := readDisk(root, p)
+	cands := slices.Concat(slices.Collect(maps.Keys(diff)), untracked, slices.Collect(maps.Keys(a.overrides)))
+	slices.Sort(cands)
+	for _, p := range slices.Compact(cands) {
+		d, inDiff := diff[p]
+		o, hasOv := a.overrides[p]
+		if inDiff && !hasOv && d.kind != nodev1.FileChangeKind_FILE_CHANGE_KIND_DELETE {
+			sum, err := diskSum(root, p)
 			if err != nil {
-				return 0, nil, false, "", err
+				return err
 			}
-			if diskExists && !regular {
-				continue
-			}
-			if !o.Present {
-				if !diskExists {
-					continue
-				}
-				kind, added, removed, binary := diffStats(nil, false, diskBytes, true)
-				out = append(out, &nodev1.ReviewFile{Path: p, Kind: kind, Added: added, Removed: removed, Binary: binary})
-				fmt.Fprintf(&fp, "%s|%d|%d|%d|%t||%s\n", p, kind, added, removed, binary, files.SHA256(diskBytes))
-				continue
-			}
-			if !diskExists {
-				baseBytes, err := a.mgr.blobs.get(o.BlobSHA)
-				if err != nil {
-					return 0, nil, false, "", err
-				}
-				kind, added, removed, binary := diffStats(baseBytes, true, nil, false)
-				out = append(out, &nodev1.ReviewFile{Path: p, Kind: kind, Added: added, Removed: removed, Binary: binary})
-				fmt.Fprintf(&fp, "%s|%d|%d|%d|%t|%s|\n", p, kind, added, removed, binary, o.BlobSHA)
-				continue
-			}
-			diskSHA := files.SHA256(diskBytes)
-			if diskSHA == o.BlobSHA {
-				continue
-			}
-			baseBytes, err := a.mgr.blobs.get(o.BlobSHA)
-			if err != nil {
-				return 0, nil, false, "", err
-			}
-			kind, added, removed, binary := diffStats(baseBytes, true, diskBytes, true)
-			out = append(out, &nodev1.ReviewFile{Path: p, Kind: kind, Added: added, Removed: removed, Binary: binary})
-			fmt.Fprintf(&fp, "%s|%d|%d|%d|%t|%s|%s\n", p, kind, added, removed, binary, o.BlobSHA, diskSHA)
+			l.add(&nodev1.ReviewFile{Path: p, Kind: d.kind, Added: d.added, Removed: d.removed, Binary: d.binary}, d.srcOID, sum)
 			continue
 		}
-
-		raw, inDiff := rawDiff[p]
-		if !inDiff {
-			// Untracked file absent from baseCommit.
-			diskBytes, diskExists, regular, err := readDisk(root, p)
-			if err != nil {
-				return 0, nil, false, "", err
-			}
-			if !diskExists || !regular {
-				continue
-			}
-			kind, added, removed, binary := diffStats(nil, false, diskBytes, true)
-			out = append(out, &nodev1.ReviewFile{Path: p, Kind: kind, Added: added, Removed: removed, Binary: binary})
-			fmt.Fprintf(&fp, "%s|%d|%d|%d|%t||%s\n", p, kind, added, removed, binary, files.SHA256(diskBytes))
-			continue
-		}
-
-		// File in git diff against baseCommit (and no override).
-		if raw.status == 'D' {
-			// Check for `git rm --cached`: removed from index, still on disk.
-			if diskBytes, diskExists, regular, err := readDisk(root, p); err == nil && diskExists && regular {
-				baseBytes, baseExists, err := gitCatFile(ctx, gt, a.baseCommit, p)
-				if err != nil {
-					return 0, nil, false, "", err
-				}
-				if baseExists && bytes.Equal(baseBytes, diskBytes) {
-					continue
-				}
-				kind, added, removed, binary := diffStats(baseBytes, baseExists, diskBytes, true)
-				out = append(out, &nodev1.ReviewFile{Path: p, Kind: kind, Added: added, Removed: removed, Binary: binary})
-				fmt.Fprintf(&fp, "%s|%d|%d|%d|%t|%s|%s\n", p, kind, added, removed, binary, raw.srcOID, files.SHA256(diskBytes))
-				continue
-			}
-		}
-
-		var kind nodev1.FileChangeKind
+		disk, onDisk, regular, err := readDisk(root, p, whole)
 		switch {
-		case raw.srcMode == "000000":
-			kind = nodev1.FileChangeKind_FILE_CHANGE_KIND_ADD
-		case raw.dstMode == "000000":
-			kind = nodev1.FileChangeKind_FILE_CHANGE_KIND_DELETE
-		default:
-			kind = nodev1.FileChangeKind_FILE_CHANGE_KIND_UPDATE
-		}
-		ns := numstats[p]
-		var diskSHA string
-		if kind != nodev1.FileChangeKind_FILE_CHANGE_KIND_DELETE {
-			var err error
-			diskSHA, err = hashDisk(root, p)
+		case err != nil:
+			return err
+		case !hasOv && inDiff && !regular: // deleted
+			l.add(&nodev1.ReviewFile{Path: p, Kind: d.kind, Added: d.added, Removed: d.removed, Binary: d.binary}, d.srcOID, "")
+		case onDisk && !regular:
+		case hasOv:
+			err = l.compare(p, o.BlobSHA, a.blob(o.BlobSHA), disk, onDisk)
+		case !inDiff: // untracked
+			err = l.compare(p, "", nil, disk, onDisk)
+		default: // removed from the index but still on disk
+			base, _, err := catFile(ctx, a.dir, a.baseCommit, p, whole)
 			if err != nil {
-				return 0, nil, false, "", err
+				return err
 			}
+			err = l.compare(p, files.SHA256(base), func() ([]byte, error) { return base, nil }, disk, true)
 		}
-		out = append(out, &nodev1.ReviewFile{
-			Path:    p,
-			Kind:    kind,
-			Added:   ns.added,
-			Removed: ns.removed,
-			Binary:  ns.binary,
-		})
-		fmt.Fprintf(&fp, "%s|%d|%d|%d|%t|%s|%s\n", p, kind, ns.added, ns.removed, ns.binary, raw.srcOID, diskSHA)
+		if err != nil {
+			return err
+		}
 	}
-
-	return nodev1.ReviewAvailability_REVIEW_AVAILABILITY_AVAILABLE, out, headDrifted, fp.String(), nil
+	return nil
 }
 
-func (a *dirActor) computeSnapshotReview() (nodev1.ReviewAvailability, []*nodev1.ReviewFile, string, error) {
-	if a.tooLarge {
-		return nodev1.ReviewAvailability_REVIEW_AVAILABILITY_TOO_LARGE, nil, "avail=2", nil
-	}
+func (a *dirActor) listSnapshot(l *listing) error {
 	snap, err := walkSnapshot(a.dir)
 	if errors.Is(err, errTooLarge) {
-		a.tooLarge = true
-		return nodev1.ReviewAvailability_REVIEW_AVAILABILITY_TOO_LARGE, nil, "avail=2", nil
+		a.setTooLarge()
+		return nil
 	}
 	if err != nil {
-		return 0, nil, "", err
+		return err
 	}
-
-	candSet := make(map[string]struct{}, len(snap)+len(a.overrides))
-	for p := range snap {
-		candSet[p] = struct{}{}
-	}
-	for p := range a.overrides {
-		candSet[p] = struct{}{}
-	}
-	cands := slices.Sorted(maps.Keys(candSet))
-
-	var (
-		out []*nodev1.ReviewFile
-		fp  strings.Builder
-	)
-	fp.WriteString("avail=1;drift=false\n")
-
-	for _, p := range cands {
-		diskBytes, diskExists := snap[p]
-		o, hasBase := a.overrides[p]
-		baseExists := hasBase && o.Present
-		switch {
-		case !baseExists && !diskExists:
-			continue
-		case !baseExists && diskExists:
-			kind, added, removed, binary := diffStats(nil, false, diskBytes, true)
-			out = append(out, &nodev1.ReviewFile{Path: p, Kind: kind, Added: added, Removed: removed, Binary: binary})
-			fmt.Fprintf(&fp, "%s|%d|%d|%d|%t||%s\n", p, kind, added, removed, binary, files.SHA256(diskBytes))
-		case baseExists && !diskExists:
-			baseBytes, err := a.mgr.blobs.get(o.BlobSHA)
-			if err != nil {
-				return 0, nil, "", err
-			}
-			kind, added, removed, binary := diffStats(baseBytes, true, nil, false)
-			out = append(out, &nodev1.ReviewFile{Path: p, Kind: kind, Added: added, Removed: removed, Binary: binary})
-			fmt.Fprintf(&fp, "%s|%d|%d|%d|%t|%s|\n", p, kind, added, removed, binary, o.BlobSHA)
-		default:
-			diskSHA := files.SHA256(diskBytes)
-			if diskSHA == o.BlobSHA {
-				continue
-			}
-			baseBytes, err := a.mgr.blobs.get(o.BlobSHA)
-			if err != nil {
-				return 0, nil, "", err
-			}
-			kind, added, removed, binary := diffStats(baseBytes, true, diskBytes, true)
-			out = append(out, &nodev1.ReviewFile{Path: p, Kind: kind, Added: added, Removed: removed, Binary: binary})
-			fmt.Fprintf(&fp, "%s|%d|%d|%d|%t|%s|%s\n", p, kind, added, removed, binary, o.BlobSHA, diskSHA)
+	cands := slices.Concat(slices.Collect(maps.Keys(snap)), slices.Collect(maps.Keys(a.overrides)))
+	slices.Sort(cands)
+	for _, p := range slices.Compact(cands) {
+		disk, onDisk := snap[p]
+		sha := a.overrides[p].BlobSHA
+		if err := l.compare(p, sha, a.blob(sha), disk, onDisk); err != nil {
+			return err
 		}
 	}
-
-	return nodev1.ReviewAvailability_REVIEW_AVAILABILITY_AVAILABLE, out, fp.String(), nil
+	return nil
 }
 
-func (a *dirActor) readBaseCapped(ctx context.Context, rel string, limit int) ([]byte, bool, error) {
-	if a.tooLarge {
+// readBase reads at most limit bytes of rel's baseline; ok is false when the
+// baseline lacks rel.
+func (a *dirActor) readBase(ctx context.Context, rel string, limit int64) (data []byte, ok bool, err error) {
+	o, hasOv := a.overrides[rel]
+	if !hasOv && a.mode == modeGit {
+		return catFile(ctx, a.dir, a.baseCommit, rel, limit)
+	}
+	if o.BlobSHA == "" {
 		return nil, false, nil
 	}
-	if o, ok := a.overrides[rel]; ok {
-		if !o.Present {
-			return nil, false, nil
-		}
-		return a.mgr.blobs.getCapped(o.BlobSHA, limit)
-	}
-	if a.mode != modeGit {
-		return nil, false, nil
-	}
-	gt, isGit, err := findGit(ctx, a.dir)
-	if err != nil || !isGit {
-		return nil, false, err
-	}
-	return gitCatFileCapped(ctx, gt, a.baseCommit, rel, limit)
+	data, err = a.mgr.blobs.get(o.BlobSHA, limit)
+	return data, err == nil, err
 }
 
-func (a *dirActor) readBaseFull(ctx context.Context, rel string) ([]byte, bool, error) {
-	if a.tooLarge {
-		return nil, false, nil
+// orPending gives rels, or the files awaiting review when rels is empty.
+func (a *dirActor) orPending(ctx context.Context, rels []string) ([]string, error) {
+	if len(rels) > 0 {
+		return rels, nil
 	}
-	if o, ok := a.overrides[rel]; ok {
-		if !o.Present {
-			return nil, false, nil
-		}
-		data, err := a.mgr.blobs.get(o.BlobSHA)
-		return data, err == nil, err
+	rev, err := a.computeReview(ctx)
+	if err != nil {
+		return nil, err
 	}
-	if a.mode != modeGit {
-		return nil, false, nil
+	for _, f := range rev.Files {
+		rels = append(rels, f.Path)
 	}
-	gt, isGit, err := findGit(ctx, a.dir)
-	if err != nil || !isGit {
-		return nil, false, err
-	}
-	return gitCatFile(ctx, gt, a.baseCommit, rel)
+	return rels, nil
 }
 
 func (a *dirActor) getReviewFile(ctx context.Context, rel string) (*nodev1.GetReviewFileResponse, error) {
-	if err := a.ensureBaseline(ctx); err != nil {
+	if err := a.load(ctx); err != nil {
 		return nil, err
 	}
-	baseBytes, baseExists, err := a.readBaseCapped(ctx, rel, files.MaxText)
+	base, baseOK, err := a.readBase(ctx, rel, files.MaxText+1)
 	if err != nil {
 		return nil, err
 	}
-
 	root, err := os.OpenRoot(a.dir)
 	if err != nil {
 		return nil, err
 	}
 	defer root.Close()
-	diskBytes, diskExists, regular, err := readDiskCapped(root, rel, files.MaxText)
+	disk, diskOK, regular, err := readDisk(root, rel, files.MaxText+1)
 	if err != nil {
 		return nil, err
 	}
-	if diskExists && !regular {
+	if diskOK && !regular {
 		return nil, connect.Errorf(connect.CodeFailedPrecondition, "%s 不是普通文件", rel)
 	}
-
-	res := &nodev1.GetReviewFileResponse{
-		BaseExists: baseExists,
-		Exists:     diskExists,
-	}
-	if len(baseBytes) > files.MaxText || len(diskBytes) > files.MaxText {
+	res := &nodev1.GetReviewFileResponse{BaseExists: baseOK, Exists: diskOK}
+	switch {
+	case len(base) > files.MaxText || len(disk) > files.MaxText:
 		res.Truncated = true
-		return res, nil
-	}
-	if (baseExists && files.IsBinary(baseBytes, false)) || (diskExists && files.IsBinary(diskBytes, false)) {
+	case files.IsBinary(base, false) || files.IsBinary(disk, false):
 		res.Binary = true
-		return res, nil
-	}
-	if baseExists {
-		res.BaseText = string(baseBytes)
-		res.BaseSha256 = files.SHA256(baseBytes)
-	}
-	if diskExists {
-		res.Text = string(diskBytes)
-		res.Sha256 = files.SHA256(diskBytes)
+	default:
+		res.BaseText, res.Text = string(base), string(disk)
+		if baseOK {
+			res.BaseSha256 = files.SHA256(base)
+		}
+		if diskOK {
+			res.Sha256 = files.SHA256(disk)
+		}
 	}
 	return res, nil
 }
 
 func (a *dirActor) acceptFiles(ctx context.Context, rels []string) (*nodev1.Review, error) {
-	if err := a.ensureBaseline(ctx); err != nil {
+	if err := a.load(ctx); err != nil {
 		return nil, err
 	}
 	if a.tooLarge {
 		return a.computeReview(ctx)
 	}
-	if len(rels) == 0 {
-		cur, err := a.computeReview(ctx)
-		if err != nil {
-			return nil, err
-		}
-		for _, f := range cur.Files {
-			rels = append(rels, f.Path)
-		}
+	rels, err := a.orPending(ctx, rels)
+	if err != nil {
+		return nil, err
 	}
-
 	root, err := os.OpenRoot(a.dir)
 	if err != nil {
 		return nil, err
 	}
 	defer root.Close()
-
-	var upserts []store.ReviewOverride
-	var deletes []string
+	var ovs []store.ReviewOverride
 	for _, rel := range rels {
-		data, exists, regular, err := readDisk(root, rel)
+		data, exists, regular, err := readDisk(root, rel, whole)
 		if err != nil {
 			return nil, err
 		}
 		if exists && !regular {
 			continue
 		}
+		o := store.ReviewOverride{Path: rel, Present: exists}
 		if exists {
-			sha, err := a.mgr.blobs.put(data)
-			if err != nil {
-				return nil, err
-			}
-			o := store.ReviewOverride{Path: rel, Present: true, BlobSHA: sha}
-			a.overrides[rel] = o
-			upserts = append(upserts, o)
-		} else if a.mode == modeSnapshot {
-			delete(a.overrides, rel)
-			deletes = append(deletes, rel)
-		} else {
-			o := store.ReviewOverride{Path: rel, Present: false}
-			a.overrides[rel] = o
-			upserts = append(upserts, o)
-		}
-	}
-	if err := a.mgr.store.UpdateReviewOverrides(a.key, upserts, deletes); err != nil {
-		return nil, err
-	}
-
-	rev, err := a.computeReview(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if a.mode == modeGit && len(rev.Files) == 0 {
-		if gt, isGit, err := findGit(ctx, a.dir); err == nil && isGit {
-			if err := a.buildGitBaseline(ctx, gt); err != nil {
-				return nil, err
-			}
-			rev, err = a.computeReview(ctx)
-			if err != nil {
+			if o.BlobSHA, err = a.mgr.blobs.put(data); err != nil {
 				return nil, err
 			}
 		}
+		ovs = append(ovs, o)
 	}
-	a.emitIfChanged(rev)
-	return rev, nil
+	if err := a.putOverrides(ovs...); err != nil {
+		return nil, err
+	}
+	return a.emit(a.advance(ctx))
 }
 
 func (a *dirActor) rejectFiles(ctx context.Context, rels []string) (*nodev1.Review, error) {
-	if err := a.ensureBaseline(ctx); err != nil {
+	if err := a.load(ctx); err != nil {
 		return nil, err
 	}
 	if a.tooLarge {
 		return a.computeReview(ctx)
 	}
-	if len(rels) == 0 {
-		cur, err := a.computeReview(ctx)
-		if err != nil {
-			return nil, err
-		}
-		for _, f := range cur.Files {
-			rels = append(rels, f.Path)
-		}
+	rels, err := a.orPending(ctx, rels)
+	if err != nil {
+		return nil, err
 	}
-
 	root, err := os.OpenRoot(a.dir)
 	if err != nil {
 		return nil, err
 	}
 	defer root.Close()
-
 	for _, rel := range rels {
-		baseBytes, baseExists, err := a.readBaseFull(ctx, rel)
+		base, ok, err := a.readBase(ctx, rel, whole)
 		if err != nil {
 			return nil, err
 		}
 		osRel := filepath.FromSlash(rel)
-		if !baseExists {
+		if !ok {
 			if err := root.Remove(osRel); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return nil, err
 			}
 			continue
 		}
+		info, err := root.Lstat(osRel)
+		keepPerm := err == nil && info.Mode().IsRegular()
 		perm := fs.FileMode(0o644)
-		preservePerm := false
-		if info, err := root.Lstat(osRel); err == nil && info.Mode().IsRegular() {
+		if keepPerm {
 			perm = info.Mode().Perm()
-			preservePerm = true
 		}
-		if err := files.WriteBytes(root, osRel, baseBytes, perm, preservePerm); err != nil {
+		if err := files.WriteBytes(root, osRel, base, perm, keepPerm); err != nil {
 			return nil, err
 		}
 	}
-
-	rev, err := a.computeReview(ctx)
-	if err != nil {
-		return nil, err
-	}
-	a.emitIfChanged(rev)
-	return rev, nil
+	return a.check(ctx)
 }
 
 func (a *dirActor) setReviewBase(ctx context.Context, rel, baseText, expectedBaseSHA string) (*nodev1.SetReviewBaseResponse, error) {
-	if err := a.ensureBaseline(ctx); err != nil {
+	if err := a.load(ctx); err != nil {
 		return nil, err
 	}
 	if a.tooLarge {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, "此目录无法审阅")
 	}
-	curBytes, curExists, err := a.readBaseFull(ctx, rel)
+	base, ok, err := a.readBase(ctx, rel, whole)
 	if err != nil {
 		return nil, err
 	}
-	var curSHA string
-	if curExists {
-		curSHA = files.SHA256(curBytes)
+	cur := ""
+	if ok {
+		cur = files.SHA256(base)
 	}
-	if curSHA != expectedBaseSHA {
+	if cur != expectedBaseSHA {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, "审阅基线已变化，请重新加载")
 	}
-
-	newSHA, err := a.mgr.blobs.put([]byte(baseText))
+	o := store.ReviewOverride{Path: rel, Present: true}
+	if o.BlobSHA, err = a.mgr.blobs.put([]byte(baseText)); err != nil {
+		return nil, err
+	}
+	if err := a.putOverrides(o); err != nil {
+		return nil, err
+	}
+	rev, err := a.emit(a.advance(ctx))
 	if err != nil {
 		return nil, err
 	}
-	o := store.ReviewOverride{Path: rel, Present: true, BlobSHA: newSHA}
-	a.overrides[rel] = o
-	if err := a.mgr.store.UpdateReviewOverrides(a.key, []store.ReviewOverride{o}, nil); err != nil {
-		return nil, err
-	}
-
-	rev, err := a.computeReview(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if a.mode == modeGit && len(rev.Files) == 0 {
-		if gt, isGit, err := findGit(ctx, a.dir); err == nil && isGit {
-			if err := a.buildGitBaseline(ctx, gt); err != nil {
-				return nil, err
-			}
-			rev, err = a.computeReview(ctx)
-			if err != nil {
-				return nil, err
-			}
-		}
-	}
-	a.emitIfChanged(rev)
-	return &nodev1.SetReviewBaseResponse{Review: rev, BaseSha256: newSHA}, nil
+	return &nodev1.SetReviewBaseResponse{Review: rev, BaseSha256: o.BlobSHA}, nil
 }
 
 func (a *dirActor) resetReview(ctx context.Context) (*nodev1.Review, error) {
 	if err := a.buildBaseline(ctx); err != nil {
 		return nil, err
 	}
-	a.loaded = true
-	rev, err := a.computeReview(ctx)
+	return a.check(ctx)
+}
+
+// writeFile writes rel. A file that matched its baseline keeps matching it:
+// what the person saves is no change to review.
+func (a *dirActor) writeFile(ctx context.Context, rel, text, expectedSHA string, force bool) (*nodev1.WriteFileResponse, error) {
+	if err := a.load(ctx); err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(a.dir)
 	if err != nil {
 		return nil, err
 	}
-	a.emitIfChanged(rev)
-	return rev, nil
-}
-
-func (a *dirActor) writeFile(ctx context.Context, rel, text, expectedSHA string, force bool) (*nodev1.WriteFileResponse, error) {
-	if err := a.ensureBaseline(ctx); err != nil {
-		return nil, err
-	}
-	matchedBefore := false
-	if !a.tooLarge {
-		baseBytes, baseExists, err := a.readBaseFull(ctx, rel)
+	defer root.Close()
+	matched := false
+	if !a.tooLarge && !(a.mode == modeSnapshot && snapshotIgnored(root, rel)) {
+		base, baseOK, err := a.readBase(ctx, rel, whole)
 		if err != nil {
 			return nil, err
 		}
-		root, err := os.OpenRoot(a.dir)
+		disk, diskOK, regular, err := readDisk(root, rel, whole)
 		if err != nil {
 			return nil, err
 		}
-		diskBytes, diskExists, regular, err := readDisk(root, rel)
-		root.Close()
-		if err == nil && (!diskExists || regular) {
-			matchedBefore = (!baseExists && !diskExists) || (baseExists && diskExists && bytes.Equal(baseBytes, diskBytes))
-		}
+		matched = baseOK == diskOK && (!diskOK || regular) && bytes.Equal(base, disk)
 	}
-
 	res, err := files.Write(a.dir, rel, text, expectedSHA, force)
 	if err != nil {
 		return nil, err
 	}
-
-	if !a.tooLarge && matchedBefore {
-		track := true
-		if a.mode == modeSnapshot {
-			track = !isSnapshotPathIgnored(a.dir, rel)
+	if matched {
+		if _, err := a.mgr.blobs.put([]byte(text)); err != nil {
+			return nil, err
 		}
-		if track {
-			if _, err := a.mgr.blobs.put([]byte(text)); err != nil {
-				return nil, err
-			}
-			o := store.ReviewOverride{Path: rel, Present: true, BlobSHA: res.Sha256}
-			a.overrides[rel] = o
-			if err := a.mgr.store.UpdateReviewOverrides(a.key, []store.ReviewOverride{o}, nil); err != nil {
-				return nil, err
-			}
+		if err := a.putOverrides(store.ReviewOverride{Path: rel, Present: true, BlobSHA: res.Sha256}); err != nil {
+			return nil, err
 		}
 	}
-
-	rev, err := a.computeReview(ctx)
-	if err != nil {
+	if _, err := a.check(ctx); err != nil {
 		return nil, err
 	}
-	a.emitIfChanged(rev)
 	return res, nil
 }
 
-func (a *dirActor) onTurnStart(ctx context.Context) (*nodev1.Review, error) {
+// advance takes the baseline anew when nothing awaits review.
+func (a *dirActor) advance(ctx context.Context) (*nodev1.Review, error) {
 	rev, err := a.computeReview(ctx)
 	if err != nil || len(rev.Files) > 0 {
 		return rev, err
@@ -1043,107 +839,61 @@ func (a *dirActor) onTurnStart(ctx context.Context) (*nodev1.Review, error) {
 	return a.computeReview(ctx)
 }
 
-func (a *dirActor) emitIfChanged(rev *nodev1.Review) {
-	if rev.Rev == a.lastEmittedRev {
-		return
+// check computes the review and emits ReviewChanged if it changed.
+func (a *dirActor) check(ctx context.Context) (*nodev1.Review, error) {
+	return a.emit(a.computeReview(ctx))
+}
+
+// emit emits ReviewChanged for rev unless it was emitted already.
+func (a *dirActor) emit(rev *nodev1.Review, err error) (*nodev1.Review, error) {
+	if err != nil || rev.Rev == a.lastEmittedRev {
+		return rev, err
 	}
 	a.lastEmittedRev = rev.Rev
-	var added, removed int32
+	ev := &nodev1.ReviewChanged{Workspace: rev.Workspace, Rev: rev.Rev, Files: int32(len(rev.Files))}
 	for _, f := range rev.Files {
-		added += f.Added
-		removed += f.Removed
+		ev.Added += f.Added
+		ev.Removed += f.Removed
 	}
-	a.mgr.publish(&nodev1.Event{Kind: &nodev1.Event_Review{Review: &nodev1.ReviewChanged{
-		Workspace: rev.Workspace,
-		Rev:       rev.Rev,
-		Files:     int32(len(rev.Files)),
-		Added:     added,
-		Removed:   removed,
-	}}})
+	a.mgr.publish(&nodev1.Event{Kind: &nodev1.Event_Review{Review: ev}})
+	return rev, nil
 }
 
-func readDisk(root *os.Root, rel string) (data []byte, exists, regular bool, err error) {
-	osRel := filepath.FromSlash(rel)
-	info, err := root.Lstat(osRel)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, false, false, nil
-	}
-	if err != nil {
-		return nil, false, false, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, true, false, nil
-	}
-	data, err = root.ReadFile(osRel)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, false, false, nil
-	}
-	return data, err == nil, true, err
-}
-
-func readDiskCapped(root *os.Root, rel string, limit int) (data []byte, exists, regular bool, err error) {
-	osRel := filepath.FromSlash(rel)
-	info, err := root.Lstat(osRel)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, false, false, nil
-	}
-	if err != nil {
-		return nil, false, false, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, true, false, nil
-	}
-	f, err := root.Open(osRel)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, false, false, nil
-	}
-	if err != nil {
-		return nil, false, false, err
+// readDisk reads at most limit bytes of rel. exists is true for anything
+// there, regular only for a regular file, which is all it reads.
+func readDisk(root *os.Root, rel string, limit int64) (data []byte, exists, regular bool, err error) {
+	f, exists, err := openRegular(root, rel)
+	if f == nil {
+		return nil, exists, false, err
 	}
 	defer f.Close()
-	data, err = io.ReadAll(io.LimitReader(f, int64(limit)+1))
-	return data, err == nil, true, err
+	data, err = io.ReadAll(io.LimitReader(f, limit))
+	return data, true, true, err
 }
 
-func hashDisk(root *os.Root, rel string) (string, error) {
-	osRel := filepath.FromSlash(rel)
-	f, err := root.Open(osRel)
-	if err != nil {
+// diskSum is the sha256 of rel, "" when it is no regular file.
+func diskSum(root *os.Root, rel string) (string, error) {
+	f, _, err := openRegular(root, rel)
+	if f == nil {
 		return "", err
 	}
 	defer f.Close()
 	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	_, err = io.Copy(h, f)
+	return hex.EncodeToString(h.Sum(nil)), err
 }
 
-// isSnapshotPathIgnored checks whether rel lies inside a builtinIgnored
-// directory or matches a .gitignore rule in an ancestor directory.
-func isSnapshotPathIgnored(dir, rel string) bool {
-	for seg := range strings.SplitSeq(rel, "/") {
-		if builtinIgnored[seg] {
-			return true
-		}
+// openRegular opens rel when it is a regular file; f is nil when it is not,
+// exists false when nothing is there.
+func openRegular(root *os.Root, rel string) (f *os.File, exists bool, err error) {
+	osRel := filepath.FromSlash(rel)
+	info, err := root.Lstat(osRel)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, false, nil
 	}
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return false
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, err == nil, err
 	}
-	defer root.Close()
-	rulesByDir := make(map[string][]ignoreRule)
-	for d := path.Dir(rel); ; d = path.Dir(d) {
-		giPath := ".gitignore"
-		if d != "." {
-			giPath = filepath.FromSlash(d + "/.gitignore")
-		}
-		if gi, err := root.ReadFile(giPath); err == nil {
-			rulesByDir[d] = parseGitignore(gi)
-		}
-		if d == "." {
-			break
-		}
-	}
-	return isIgnored(rulesByDir, rel, false)
+	f, err = root.Open(osRel)
+	return f, true, err
 }

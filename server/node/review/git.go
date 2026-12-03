@@ -5,54 +5,44 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"strconv"
 	"strings"
 
 	"connectrpc.com/connect/v2"
+
+	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 )
 
 // emptyTree is git's tree without files, used before the first commit.
 const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
-type gitTree struct {
-	root   string
-	prefix string // "" or ending in "/"
-	head   string // full 40-char commit hash, or "" before first commit
-}
-
-func (t gitTree) relPath(repoPath string) (string, bool) {
-	if t.prefix == "" {
-		return repoPath, true
-	}
-	return strings.CutPrefix(repoPath, t.prefix)
-}
-
-func (t gitTree) repoPath(rel string) string {
-	return t.prefix + rel
-}
-
-// runGit runs git in dir without taking optional locks and with permission bit
-// comparison disabled. It deliberately leaves the user's line-ending config
-// (core.autocrlf, .gitattributes) intact so diffs and cat-file --filters match
-// the checked-out on-disk form.
-func runGit(ctx context.Context, dir string, args ...string) ([]byte, error) {
-	full := append([]string{"-c", "core.quotepath=false", "-c", "color.ui=false", "-c", "core.fileMode=false"}, args...)
-	cmd := exec.CommandContext(ctx, "git", full...)
+// git runs git in dir, writing its output to stdout. It takes no optional
+// locks and ignores permission bits but keeps the user's line-ending
+// configuration (core.autocrlf, .gitattributes), so that diffs and
+// cat-file --filters match the files' form on disk. Paths are relative to dir.
+func git(ctx context.Context, dir string, stdout io.Writer, args ...string) error {
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.fileMode=false"}, args...)...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_LITERAL_PATHSPECS=1", "LC_ALL=C")
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
+	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
+	var stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = stdout, &stderr
 	if err := cmd.Run(); err != nil {
 		msg := strings.ToValidUTF8(strings.TrimSpace(stderr.String()), "\uFFFD")
-		return stdout.Bytes(), connect.NewError(connect.CodeFailedPrecondition, cmp.Or(msg, err.Error())).WithCause(err)
+		return connect.NewError(connect.CodeFailedPrecondition, cmp.Or(msg, err.Error())).WithCause(err)
 	}
-	return stdout.Bytes(), nil
+	return nil
 }
 
-func gitExitCode(err error) int {
+func runGit(ctx context.Context, dir string, args ...string) (string, error) {
+	var out strings.Builder
+	err := git(ctx, dir, &out, args...)
+	return out.String(), err
+}
+
+func exitCode(err error) int {
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		return exit.ExitCode()
@@ -60,230 +50,120 @@ func gitExitCode(err error) int {
 	return -1
 }
 
-// findGit locates the git work tree containing dir. ok is false when dir is
-// outside a git work tree or the git binary is not installed.
-func findGit(ctx context.Context, dir string) (gitTree, bool, error) {
-	out, err := runGit(ctx, dir, "rev-parse", "--show-toplevel", "--show-prefix", "--verify", "-q", "HEAD")
-	if errors.Is(err, exec.ErrNotFound) || gitExitCode(err) == 128 {
-		return gitTree{}, false, nil
+// findGit gives HEAD of the git work tree holding dir, "" before the first
+// commit. isGit is false when dir lies in no work tree or the node has no git.
+func findGit(ctx context.Context, dir string) (head string, isGit bool, err error) {
+	out, err := runGit(ctx, dir, "rev-parse", "--show-toplevel", "--verify", "-q", "HEAD")
+	switch {
+	case errors.Is(err, exec.ErrNotFound) || exitCode(err) == 128:
+		return "", false, nil
+	case exitCode(err) == 1: // no commit yet
+		return "", true, nil
+	case err != nil:
+		return "", false, err
 	}
-	if gitExitCode(err) == 1 {
-		// Unborn HEAD (before first commit).
-		err = nil
-	}
-	if err != nil {
-		return gitTree{}, false, err
-	}
-	lines := strings.Split(string(out), "\n")
-	return gitTree{
-		root:   strings.TrimSuffix(lines[0], "\r"),
-		prefix: strings.TrimSuffix(lines[1], "\r"),
-		head:   strings.TrimSuffix(lines[2], "\r"),
-	}, true, nil
+	_, head, _ = strings.Cut(out, "\n")
+	return strings.TrimSpace(head), true, nil
 }
 
-func commitExists(ctx context.Context, root, commit string) bool {
+func commitExists(ctx context.Context, dir, commit string) bool {
 	if commit == "" {
 		return true
 	}
-	_, err := runGit(ctx, root, "rev-parse", "--verify", "-q", commit+"^{commit}")
+	_, err := runGit(ctx, dir, "rev-parse", "--verify", "-q", commit+"^{commit}")
 	return err == nil
 }
 
-// gitStatusPaths returns all workspace-relative paths that currently differ
-// from HEAD or are untracked (including both sides of renames).
-func gitStatusPaths(ctx context.Context, dir string, gt gitTree) ([]string, error) {
-	out, err := runGit(ctx, dir, "status", "--porcelain=v2", "-z", "--untracked-files=all", "--", ".")
+// diffEntry is how git finds a file changed since a commit.
+type diffEntry struct {
+	kind           nodev1.FileChangeKind
+	srcOID         string
+	added, removed int32
+	binary         bool
+}
+
+// gitDiff tells how the files git tracks in dir differ on disk from commit.
+// Submodules are left out.
+func gitDiff(ctx context.Context, dir, commit string) (map[string]*diffEntry, error) {
+	out, err := runGit(ctx, dir, "diff", "--raw", "--numstat", "-z", "--no-renames", "--no-textconv", "--relative", cmp.Or(commit, emptyTree))
 	if err != nil {
 		return nil, err
 	}
-	seen := make(map[string]struct{})
-	var paths []string
-	add := func(repoPath string) {
-		rel, ok := gt.relPath(repoPath)
-		if !ok || rel == "" {
-			return
-		}
-		if _, dup := seen[rel]; !dup {
-			seen[rel] = struct{}{}
-			paths = append(paths, rel)
-		}
-	}
-	records := strings.Split(string(out), "\x00")
-	for i := 0; i < len(records); i++ {
-		rec := records[i]
-		if rec == "" {
-			continue
-		}
-		switch rec[0] {
-		case '1':
-			f := strings.SplitN(rec, " ", 9)
-			add(f[8])
-		case '2':
-			f := strings.SplitN(rec, " ", 10)
-			add(f[9])
+	diff := make(map[string]*diffEntry)
+	recs := strings.Split(out, "\x00")
+	for i := 0; i < len(recs)-1; i++ {
+		if meta, ok := strings.CutPrefix(recs[i], ":"); ok {
+			// The source and destination modes and objects and the status,
+			// then the path.
+			f := strings.Fields(meta)
 			i++
-			if i < len(records) {
-				add(records[i])
+			if f[0] == "160000" || f[1] == "160000" {
+				continue
 			}
-		case 'u':
-			f := strings.SplitN(rec, " ", 11)
-			add(f[10])
-		case '?':
-			add(rec[2:])
+			e := &diffEntry{kind: nodev1.FileChangeKind_FILE_CHANGE_KIND_UPDATE, srcOID: f[2]}
+			switch {
+			case f[0] == "000000":
+				e.kind = nodev1.FileChangeKind_FILE_CHANGE_KIND_ADD
+			case f[1] == "000000":
+				e.kind = nodev1.FileChangeKind_FILE_CHANGE_KIND_DELETE
+			}
+			diff[recs[i]] = e
+			continue
+		}
+		// Lines added and removed ("-" for a binary file), then the path.
+		added, rest, _ := strings.Cut(recs[i], "\t")
+		removed, p, _ := strings.Cut(rest, "\t")
+		if e := diff[p]; e != nil {
+			a, _ := strconv.Atoi(added)
+			r, _ := strconv.Atoi(removed)
+			e.added, e.removed, e.binary = int32(a), int32(r), added == "-"
 		}
 	}
-	return paths, nil
+	return diff, nil
 }
 
-type rawDiffEntry struct {
-	srcMode string
-	dstMode string
-	srcOID  string
-	status  byte
-}
-
-func gitDiffRaw(ctx context.Context, dir string, gt gitTree, baseCommit string) (map[string]rawDiffEntry, error) {
-	base := cmp.Or(baseCommit, emptyTree)
-	out, err := runGit(ctx, dir, "diff", "--raw", "-z", "--no-renames", base, "--", ".")
+// gitUntracked lists the files in dir git neither tracks nor ignores.
+func gitUntracked(ctx context.Context, dir string) ([]string, error) {
+	out, err := runGit(ctx, dir, "ls-files", "--others", "--exclude-standard", "-z")
 	if err != nil {
 		return nil, err
 	}
-	entries := make(map[string]rawDiffEntry)
-	records := strings.Split(string(out), "\x00")
-	for i := 0; i+1 < len(records); i += 2 {
-		meta := records[i]
-		if !strings.HasPrefix(meta, ":") {
-			break
-		}
-		fields := strings.Fields(meta[1:])
-		if len(fields) < 5 {
-			continue
-		}
-		if fields[0] == "160000" || fields[1] == "160000" {
-			continue
-		}
-		rel, ok := gt.relPath(records[i+1])
-		if !ok || rel == "" {
-			continue
-		}
-		entries[rel] = rawDiffEntry{
-			srcMode: fields[0],
-			dstMode: fields[1],
-			srcOID:  fields[2],
-			status:  fields[4][0],
-		}
-	}
-	return entries, nil
+	paths := strings.Split(out, "\x00")
+	return paths[:len(paths)-1], nil
 }
 
-type numstatEntry struct {
-	added   int32
-	removed int32
-	binary  bool
-}
-
-func gitDiffNumstat(ctx context.Context, dir string, gt gitTree, baseCommit string) (map[string]numstatEntry, error) {
-	base := cmp.Or(baseCommit, emptyTree)
-	out, err := runGit(ctx, dir, "diff", "--numstat", "-z", "--no-renames", "--no-textconv", base, "--", ".")
-	if err != nil {
-		return nil, err
-	}
-	stats := make(map[string]numstatEntry)
-	records := strings.Split(string(out), "\x00")
-	for i := 0; i < len(records)-1; i++ {
-		ins, rest, ok := strings.Cut(records[i], "\t")
-		if !ok {
-			continue
-		}
-		del, repoPath, ok := strings.Cut(rest, "\t")
-		if !ok {
-			continue
-		}
-		rel, ok := gt.relPath(repoPath)
-		if !ok || rel == "" {
-			continue
-		}
-		if ins == "-" {
-			stats[rel] = numstatEntry{binary: true}
-		} else {
-			a, _ := strconv.ParseInt(ins, 10, 32)
-			r, _ := strconv.ParseInt(del, 10, 32)
-			stats[rel] = numstatEntry{added: int32(a), removed: int32(r)}
-		}
-	}
-	return stats, nil
-}
-
-func gitUntracked(ctx context.Context, dir string, gt gitTree) ([]string, error) {
-	out, err := runGit(ctx, dir, "ls-files", "--others", "--exclude-standard", "--full-name", "-z", "--", ".")
-	if err != nil {
-		return nil, err
-	}
-	var paths []string
-	records := strings.Split(string(out), "\x00")
-	for i := 0; i < len(records)-1; i++ {
-		if rel, ok := gt.relPath(records[i]); ok && rel != "" {
-			paths = append(paths, rel)
-		}
-	}
-	return paths, nil
-}
-
-// gitCatFile returns the checked-out on-disk form of relPath at baseCommit
-// using `git cat-file --filters`.
-func gitCatFile(ctx context.Context, gt gitTree, baseCommit, relPath string) ([]byte, bool, error) {
-	if baseCommit == "" {
+// catFile reads at most limit bytes of rel as commit holds it, in the form a
+// checkout writes it to disk (git cat-file --filters).
+func catFile(ctx context.Context, dir, commit, rel string, limit int64) ([]byte, bool, error) {
+	if commit == "" {
 		return nil, false, nil
 	}
-	out, err := runGit(ctx, gt.root, "cat-file", "--filters", baseCommit+":"+gt.repoPath(relPath))
-	if err != nil {
-		if gitExitCode(err) == 128 {
-			return nil, false, nil
-		}
-		return nil, false, err
-	}
-	return out, true, nil
-}
-
-// gitCatFileCapped is gitCatFile stopping after limit+1 bytes so GetReviewFile
-// does not load huge blobs into memory.
-func gitCatFileCapped(ctx context.Context, gt gitTree, baseCommit, relPath string, limit int) ([]byte, bool, error) {
-	if baseCommit == "" {
+	out := &cappedBuf{limit: limit}
+	err := git(ctx, dir, out, "cat-file", "--filters", commit+":./"+rel)
+	switch {
+	case out.full:
+		return out.Bytes(), true, nil
+	case exitCode(err) == 128: // the commit lacks rel
 		return nil, false, nil
 	}
-	cmd := exec.CommandContext(ctx, "git", "-c", "core.quotepath=false", "-c", "color.ui=false", "-c", "core.fileMode=false",
-		"cat-file", "--filters", baseCommit+":"+gt.repoPath(relPath))
-	cmd.Dir = gt.root
-	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_LITERAL_PATHSPECS=1", "LC_ALL=C")
-	out := &cappedBuf{limit: limit + 1}
-	cmd.Stdout = out
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	err := cmd.Run()
-	if err != nil && !out.full {
-		if gitExitCode(err) == 128 {
-			return nil, false, nil
-		}
-		msg := strings.ToValidUTF8(strings.TrimSpace(stderr.String()), "\uFFFD")
-		return nil, false, connect.NewError(connect.CodeFailedPrecondition, cmp.Or(msg, err.Error())).WithCause(err)
-	}
-	return out.Bytes(), true, nil
+	return out.Bytes(), err == nil, err
 }
 
+// cappedBuf keeps the first limit bytes written to it and fails the write
+// that goes past them.
 type cappedBuf struct {
 	bytes.Buffer
-	limit int
+	limit int64
 	full  bool
 }
 
 var errCapped = errors.New("capped")
 
 func (c *cappedBuf) Write(b []byte) (int, error) {
-	if room := c.limit - c.Len(); len(b) > room {
+	if room := c.limit - int64(c.Len()); int64(len(b)) > room {
 		c.full = true
 		c.Buffer.Write(b[:room])
-		return room, errCapped
+		return int(room), errCapped
 	}
 	return c.Buffer.Write(b)
 }
