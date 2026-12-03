@@ -31,10 +31,12 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -86,6 +88,8 @@ private const val GRAPH_PAD = 24f
 private const val GRAPH_MIN_SCALE = 0.25f
 private const val GRAPH_MAX_SCALE = 3.0f
 private const val GRAPH_INITIAL_MAX_SCALE = 1.15f
+private const val GRAPH_NARROW_DP = 640f
+private const val GRAPH_NARROW_MIN_INITIAL_SCALE = 0.7f
 
 /**
  * Collapsed discussion tree card placed at the start of a discussion run.
@@ -219,6 +223,7 @@ private data class GraphNodeColors(
     val alpha: Float,
     val badgeText: String? = null,
     val badgeFill: Color = Color.Transparent,
+    val badgeStroke: Color = Color.Transparent,
     val badgeTextColor: Color = Color.Transparent,
     val pulsing: Boolean = false,
 )
@@ -261,11 +266,19 @@ fun DiscussionGraphDialog(
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     var fitted by remember { mutableStateOf(false) }
+    var selectedNodeId by remember { mutableStateOf<String?>(null) }
 
     fun fitToViewport(vw: Int, vh: Int) {
         if (vw <= 0 || vh <= 0) return
         val contentW = (max(graph.width, 1f) + GRAPH_PAD * 2f) * density
         val contentH = (max(graph.height, 1f) + GRAPH_PAD * 2f) * density
+        if (vw / density < GRAPH_NARROW_DP) {
+            val nextScale = min(max(vw / contentW, GRAPH_NARROW_MIN_INITIAL_SCALE), GRAPH_INITIAL_MAX_SCALE)
+                .coerceIn(GRAPH_MIN_SCALE, GRAPH_MAX_SCALE)
+            scale = nextScale
+            offset = Offset(GRAPH_PAD * density * nextScale, GRAPH_PAD * density * nextScale)
+            return
+        }
         val nextScale = min(vw / contentW, GRAPH_INITIAL_MAX_SCALE).coerceIn(GRAPH_MIN_SCALE, GRAPH_MAX_SCALE)
         val tx = if (contentW * nextScale < vw) {
             (vw - contentW * nextScale) / 2f + GRAPH_PAD * density * nextScale
@@ -299,6 +312,7 @@ fun DiscussionGraphDialog(
     }
 
     val nodeById = remember(graph.nodesList) { graph.nodesList.associateBy { it.id } }
+    val selectedNode = selectedNodeId?.let { nodeById[it] }
     val treeEdges = remember(graph.edgesList) { graph.edgesList.filter { it.kind == "tree" } }
     val crossEdges = remember(graph.edgesList) { graph.edgesList.filter { it.kind != "tree" } }
 
@@ -306,7 +320,6 @@ fun DiscussionGraphDialog(
     val strongTitleStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
     val subStyle = TextStyle(fontSize = 10.5.sp, color = cs.onSurfaceVariant)
     val badgeTextStyle = TextStyle(fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
-    val sessionPillStyle = TextStyle(fontSize = 9.5.sp, color = cs.onSurfaceVariant)
     val edgeLabelStyle = TextStyle(fontSize = 10.sp, color = cs.onSurface)
     val askMarkStyle = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold, color = extra.warning)
 
@@ -389,19 +402,12 @@ fun DiscussionGraphDialog(
                                 val gy = (tap.y - offset.y) / (scale * density)
                                 val hit = graph.nodesList.asReversed().firstOrNull { n ->
                                     gx >= n.x && gx <= n.x + n.w && gy >= n.y && gy <= n.y + n.h
-                                } ?: return@detectTapGestures
-
-                                val hasSession = hit.session.isNotBlank() && onOpenSession != null
-                                val inSessionPill = hasSession &&
-                                    gx >= hit.x + hit.w - 58f &&
-                                    gy >= hit.y + hit.h - 26f
-                                if (inSessionPill || (hit.itemId.isBlank() && hasSession)) {
-                                    onDismiss()
-                                    onOpenSession!!.invoke(nodeId, hit.session)
-                                } else if (hit.itemId.isNotBlank()) {
-                                    onDismiss()
-                                    onJumpToItem(hit.itemId)
                                 }
+                                val actionable = hit != null && (
+                                    hit.itemId.isNotBlank() ||
+                                        (hit.session.isNotBlank() && onOpenSession != null)
+                                    )
+                                selectedNodeId = if (actionable) hit!!.id else null
                             }
                         },
                 ) {
@@ -454,6 +460,15 @@ fun DiscussionGraphDialog(
                                     style = Stroke(width = 2.5f * u),
                                 )
                             }
+                            if (node.id == selectedNodeId) {
+                                drawRoundRect(
+                                    color = cs.primary,
+                                    topLeft = Offset(nx - 3f * u, ny - 3f * u),
+                                    size = Size(nw + 6f * u, nh + 6f * u),
+                                    cornerRadius = CornerRadius(13f * u, 13f * u),
+                                    style = Stroke(width = 2f * u),
+                                )
+                            }
 
                             drawRoundRect(
                                 color = style.fill.copy(alpha = style.fill.alpha * style.alpha),
@@ -504,13 +519,11 @@ fun DiscussionGraphDialog(
                                 }
 
                                 val textLeft = nx + (if (hasIcon) 32f else 11f) * u
-                                val hasSession = node.session.isNotBlank() && onOpenSession != null
                                 val topRightReserve = when {
                                     style.badgeText != null -> 46f * u
                                     style.pulsing -> 18f * u
                                     else -> 10f * u
                                 }
-                                val bottomRightReserve = if (hasSession) 58f * u else 10f * u
                                 val titleMaxPx = (nx + nw - textLeft - topRightReserve).toInt().coerceAtLeast(1)
                                 val tBase = if (node.kind == "topic" || node.kind == "stage") strongTitleStyle else titleStyle
                                 val titleLayout = textMeasurer.measure(
@@ -529,7 +542,7 @@ fun DiscussionGraphDialog(
                                 drawText(titleLayout, topLeft = Offset(textLeft, titleTop))
 
                                 if (hasSub) {
-                                    val subMaxPx = (nx + nw - textLeft - bottomRightReserve).toInt().coerceAtLeast(1)
+                                    val subMaxPx = (nx + nw - textLeft - 10f * u).toInt().coerceAtLeast(1)
                                     val subLayout = textMeasurer.measure(
                                         text = node.subtitle,
                                         style = subStyle.copy(color = cs.onSurfaceVariant.copy(alpha = style.alpha)),
@@ -557,10 +570,23 @@ fun DiscussionGraphDialog(
                                 val bx = nx + nw - bw - 6f * u
                                 val by = ny + 6f * u
                                 drawRoundRect(
-                                    color = style.badgeFill.copy(alpha = style.alpha),
+                                    color = extra.raised.copy(alpha = style.alpha),
                                     topLeft = Offset(bx, by),
                                     size = Size(bw, bh),
                                     cornerRadius = CornerRadius(bh / 2f, bh / 2f),
+                                )
+                                drawRoundRect(
+                                    color = style.badgeFill.copy(alpha = style.badgeFill.alpha * style.alpha),
+                                    topLeft = Offset(bx, by),
+                                    size = Size(bw, bh),
+                                    cornerRadius = CornerRadius(bh / 2f, bh / 2f),
+                                )
+                                drawRoundRect(
+                                    color = style.badgeStroke.copy(alpha = style.badgeStroke.alpha * style.alpha),
+                                    topLeft = Offset(bx, by),
+                                    size = Size(bw, bh),
+                                    cornerRadius = CornerRadius(bh / 2f, bh / 2f),
+                                    style = Stroke(width = 1f * u),
                                 )
                                 val bl = textMeasurer.measure(
                                     style.badgeText,
@@ -570,36 +596,6 @@ fun DiscussionGraphDialog(
                                 drawText(
                                     bl,
                                     topLeft = Offset(bx + (bw - bl.size.width) / 2f, by + (bh - bl.size.height) / 2f),
-                                )
-                            }
-
-                            // Child session pill
-                            if (node.session.isNotBlank() && onOpenSession != null) {
-                                val pw = 48f * u
-                                val ph = 16f * u
-                                val px = nx + nw - pw - 6f * u
-                                val py = ny + nh - ph - 5f * u
-                                drawRoundRect(
-                                    color = cs.background.copy(alpha = style.alpha),
-                                    topLeft = Offset(px, py),
-                                    size = Size(pw, ph),
-                                    cornerRadius = CornerRadius(ph / 2f, ph / 2f),
-                                )
-                                drawRoundRect(
-                                    color = extra.ring.copy(alpha = style.alpha),
-                                    topLeft = Offset(px, py),
-                                    size = Size(pw, ph),
-                                    cornerRadius = CornerRadius(ph / 2f, ph / 2f),
-                                    style = Stroke(width = 1f * u),
-                                )
-                                val pl = textMeasurer.measure(
-                                    "子会话 ↗",
-                                    style = sessionPillStyle.copy(color = cs.onSurfaceVariant.copy(alpha = style.alpha)),
-                                    maxLines = 1,
-                                )
-                                drawText(
-                                    pl,
-                                    topLeft = Offset(px + (pw - pl.size.width) / 2f, py + (ph - pl.size.height) / 2f),
                                 )
                             }
                         }
@@ -696,6 +692,71 @@ fun DiscussionGraphDialog(
                 }
             }
 
+            if (selectedNode != null) {
+                HorizontalDivider(color = extra.ring)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(extra.raised)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = selectedNode.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = cs.onSurface,
+                            )
+                            if (selectedNode.subtitle.isNotBlank()) {
+                                Text(
+                                    text = selectedNode.subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        IconButton(onClick = { selectedNodeId = null }, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Filled.Close, contentDescription = "取消选中", modifier = Modifier.size(16.dp))
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (selectedNode.itemId.isNotBlank()) {
+                            Button(
+                                onClick = {
+                                    onDismiss()
+                                    onJumpToItem(selectedNode.itemId)
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = CircleShape,
+                            ) {
+                                Text("跳到发言")
+                            }
+                        }
+                        if (selectedNode.session.isNotBlank() && onOpenSession != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    onDismiss()
+                                    onOpenSession(nodeId, selectedNode.session)
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = CircleShape,
+                            ) {
+                                Text("打开子会话")
+                            }
+                        }
+                    }
+                }
+            }
+
             HorizontalDivider(color = extra.ring)
 
             // Footer legend
@@ -763,6 +824,7 @@ private fun resolveNodeColors(
     var pulsing = false
     var badgeText: String? = null
     var badgeFill = Color.Transparent
+    var badgeStroke = Color.Transparent
     var badgeTextColor = Color.Transparent
 
     when (node.state) {
@@ -778,8 +840,9 @@ private fun resolveNodeColors(
             strokeWidth = 1.8f
             dashed = false
             badgeText = "失败"
-            badgeFill = cs.error
-            badgeTextColor = cs.onError
+            badgeFill = cs.error.copy(alpha = 0.16f)
+            badgeStroke = cs.error.copy(alpha = 0.45f)
+            badgeTextColor = cs.error
         }
         "winner" -> {
             fill = extra.success.copy(alpha = 0.14f)
@@ -787,8 +850,9 @@ private fun resolveNodeColors(
             strokeWidth = 2.2f
             dashed = false
             badgeText = "胜出"
-            badgeFill = extra.success
-            badgeTextColor = Color.White
+            badgeFill = extra.success.copy(alpha = 0.16f)
+            badgeStroke = extra.success.copy(alpha = 0.45f)
+            badgeTextColor = extra.success
         }
         "eliminated" -> {
             alpha = 0.48f
@@ -809,6 +873,7 @@ private fun resolveNodeColors(
         alpha = alpha,
         badgeText = badgeText,
         badgeFill = badgeFill,
+        badgeStroke = badgeStroke,
         badgeTextColor = badgeTextColor,
         pulsing = pulsing,
     )
