@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file molchuan/node/v1/preview.proto.
  */
 export const file_molchuan_node_v1_preview: GenFile = /*@__PURE__*/
-  fileDesc("Ch5tb2xjaHVhbi9ub2RlL3YxL3ByZXZpZXcucHJvdG8SEG1vbGNodWFuLm5vZGUudjEihQEKC0RpYWxSZXF1ZXN0EioKBG9wZW4YASABKAsyGi5tb2xjaHVhbi5ub2RlLnYxLkRpYWxPcGVuSAASDgoEZGF0YRgCIAEoDEgAEjIKC2Nsb3NlX3dyaXRlGAMgASgLMhsubW9sY2h1YW4ubm9kZS52MS5EaWFsQ2xvc2VIAEIGCgRraW5kIhgKCERpYWxPcGVuEgwKBHBvcnQYASABKA0iCwoJRGlhbENsb3NlIloKDERpYWxSZXNwb25zZRIOCgRkYXRhGAEgASgMSAASMgoLY2xvc2Vfd3JpdGUYAiABKAsyGy5tb2xjaHVhbi5ub2RlLnYxLkRpYWxDbG9zZUgAQgYKBGtpbmQyWwoOUHJldmlld1NlcnZpY2USSQoERGlhbBIdLm1vbGNodWFuLm5vZGUudjEuRGlhbFJlcXVlc3QaHi5tb2xjaHVhbi5ub2RlLnYxLkRpYWxSZXNwb25zZSgBMAFCzgEKFGNvbS5tb2xjaHVhbi5ub2RlLnYxQgxQcmV2aWV3UHJvdG9QAVpGZ2l0aHViLmNvbS8xbW9sY2h1YW4vMW1vbGNodWFuLWNvZGUvc2VydmVyL2dlbi9tb2xjaHVhbi9ub2RlL3YxO25vZGV2MaICA01OWKoCEE1vbGNodWFuLk5vZGUuVjHKAhBNb2xjaHVhblxOb2RlXFYx4gIcTW9sY2h1YW5cTm9kZVxWMVxHUEJNZXRhZGF0YeoCEk1vbGNodWFuOjpOb2RlOjpWMWIGcHJvdG8z");
+  fileDesc("Ch5tb2xjaHVhbi9ub2RlL3YxL3ByZXZpZXcucHJvdG8SEG1vbGNodWFuLm5vZGUudjEihQEKC0RpYWxSZXF1ZXN0EioKBG9wZW4YASABKAsyGi5tb2xjaHVhbi5ub2RlLnYxLkRpYWxPcGVuSAASDgoEZGF0YRgCIAEoDEgAEjIKC2Nsb3NlX3dyaXRlGAMgASgLMhsubW9sY2h1YW4ubm9kZS52MS5EaWFsQ2xvc2VIAEIGCgRraW5kIioKCERpYWxPcGVuEgwKBHBvcnQYASABKA0SEAoIYW5ub3RhdGUYAiABKAgiCwoJRGlhbENsb3NlIloKDERpYWxSZXNwb25zZRIOCgRkYXRhGAEgASgMSAASMgoLY2xvc2Vfd3JpdGUYAiABKAsyGy5tb2xjaHVhbi5ub2RlLnYxLkRpYWxDbG9zZUgAQgYKBGtpbmQyWwoOUHJldmlld1NlcnZpY2USSQoERGlhbBIdLm1vbGNodWFuLm5vZGUudjEuRGlhbFJlcXVlc3QaHi5tb2xjaHVhbi5ub2RlLnYxLkRpYWxSZXNwb25zZSgBMAFCzgEKFGNvbS5tb2xjaHVhbi5ub2RlLnYxQgxQcmV2aWV3UHJvdG9QAVpGZ2l0aHViLmNvbS8xbW9sY2h1YW4vMW1vbGNodWFuLWNvZGUvc2VydmVyL2dlbi9tb2xjaHVhbi9ub2RlL3YxO25vZGV2MaICA01OWKoCEE1vbGNodWFuLk5vZGUuVjHKAhBNb2xjaHVhblxOb2RlXFYx4gIcTW9sY2h1YW5cTm9kZVxWMVxHUEJNZXRhZGF0YeoCEk1vbGNodWFuOjpOb2RlOjpWMWIGcHJvdG8z");
 
 /**
  * @generated from message molchuan.node.v1.DialRequest
@@ -63,6 +63,15 @@ export type DialOpen = Message<"molchuan.node.v1.DialOpen"> & {
    * @generated from field: uint32 port = 1;
    */
   port: number;
+
+  /**
+   * When true, the node runs an HTTP/1.1 reverse proxy on this tunnel that
+   * injects the annotation script into text/html responses and serves
+   * /__molchuan/annotate.js, while passing WebSocket upgrades through.
+   *
+   * @generated from field: bool annotate = 2;
+   */
+  annotate: boolean;
 };
 
 /**

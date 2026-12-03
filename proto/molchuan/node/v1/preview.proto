@@ -46,6 +46,10 @@ message DialRequest {
 message DialOpen {
   // Loopback TCP port on the node (1-65535).
   uint32 port = 1;
+  // When true, the node runs an HTTP/1.1 reverse proxy on this tunnel that
+  // injects the annotation script into text/html responses and serves
+  // /__molchuan/annotate.js, while passing WebSocket upgrades through.
+  bool annotate = 2;
 }
 
 // DialClose signals that the sender has finished writing (TCP half-close).

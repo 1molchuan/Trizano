@@ -8,6 +8,7 @@ import { TaskState, type Session } from "@molchuan/proto/node/v1/session";
 import { TerminalState } from "@molchuan/proto/node/v1/terminal";
 import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
+import { openBrowserUrl } from "~/components/panes/browser/open";
 import { parseLauncherUrl } from "~/components/panes/browser/url";
 import { baseName, charPositions, dirName } from "~/components/panes/files/files";
 import { PANES } from "~/components/panes/registry";
@@ -19,6 +20,7 @@ import { keysOf } from "~/lib/keybindings";
 import { runScript, SCRIPT_ICONS } from "~/lib/scripts";
 import { cn, isComposing } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
+import { useForwardTabs } from "~/state/forwardTabs";
 import { isOpen, panes, useFiles, useLayout, wsKey, type PaneKind } from "~/state/panes";
 import { useAppStore, useTasks } from "~/state/store";
 import { attempt } from "~/state/toast";
@@ -54,7 +56,9 @@ export function NewTabLauncher({
       (t) => t.workspace === session.workspace && t.state === TerminalState.RUNNING,
     ).length,
   );
-  const browserTabCount = useAppStore((s) => Object.keys(s.nodes[nodeId]?.browserTabs ?? {}).length);
+  const streamTabCount = useAppStore((s) => Object.keys(s.nodes[nodeId]?.browserTabs ?? {}).length);
+  const forwardTabCount = useForwardTabs(nodeId).length;
+  const browserTabCount = streamTabCount + forwardTabCount;
   const workspaces = useAppStore((s) => s.nodes[nodeId]?.workspaces ?? {});
   const { ports } = useListeningPorts(nodeId);
   const sortedPorts = useMemo(() => sortListeningPorts(ports, session.workspace), [ports, session.workspace]);
@@ -96,13 +100,8 @@ export function NewTabLauncher({
     panes.openFile(scope, key, path);
   };
 
-  const openUrl = async (url: string, wsName = session.workspace) => {
-    const res = await attempt("无法打开浏览器标签", () =>
-      nodeApi(nodeId).browser.createTab({ workspace: wsName, url }),
-    );
-    if (res?.tab) {
-      panes.openBrowserTab(scope, nodeId, res.tab.name);
-    }
+  const openUrl = async (url: string, wsName = session.workspace, opts?: { title?: string; navigateExisting?: boolean }) => {
+    await openBrowserUrl(scope, nodeId, wsName, url, opts);
   };
 
   const badgeOf = (kind: PaneKind): { dot?: string; text?: string } => {
@@ -147,7 +146,7 @@ export function NewTabLauncher({
                 if (isComposing(e.nativeEvent)) return;
                 if (e.key === "Enter" && parsedUrl && hits.length === 0) {
                   e.preventDefault();
-                  void openUrl(parsedUrl);
+                  void openUrl(parsedUrl, session.workspace, { navigateExisting: true });
                   return;
                 }
                 if (hits.length === 0) return;
@@ -156,7 +155,7 @@ export function NewTabLauncher({
                   setActiveIdx((currentIdx + (e.key === "ArrowDown" ? 1 : hits.length - 1)) % hits.length);
                 } else if (e.key === "Enter") {
                   e.preventDefault();
-                  if (parsedUrl) void openUrl(parsedUrl);
+                  if (parsedUrl) void openUrl(parsedUrl, session.workspace, { navigateExisting: true });
                   else openFile(hits[currentIdx]!.path);
                 }
               }}
@@ -175,7 +174,7 @@ export function NewTabLauncher({
                 type="button"
                 role="option"
                 aria-selected={hits.length === 0}
-                onClick={() => void openUrl(parsedUrl)}
+                onClick={() => void openUrl(parsedUrl, session.workspace, { navigateExisting: true })}
                 className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg bg-accent/80 px-2.5 text-left text-foreground text-xs transition-colors hover:bg-accent"
               >
                 <GlobeIcon className="size-3.5 shrink-0 text-primary" />
@@ -325,7 +324,11 @@ export function NewTabLauncher({
                       <button
                         key={`${p.port}-${p.pid}`}
                         type="button"
-                        onClick={() => void openUrl(`http://127.0.0.1:${p.port}/`, p.workspace || session.workspace)}
+                        onClick={() =>
+                          void openUrl(`http://127.0.0.1:${p.port}/`, p.workspace || session.workspace, {
+                            title: p.name,
+                          })
+                        }
                         className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 text-left text-xs transition-colors hover:bg-accent"
                       >
                         <GlobeIcon className="size-3.5 shrink-0 text-subtle" />

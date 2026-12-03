@@ -1,4 +1,5 @@
 mod crypto;
+mod forward;
 mod proxy;
 mod standalone;
 mod store;
@@ -16,12 +17,14 @@ use tauri_plugin_notification::{NotificationExt, PermissionState};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::crypto::DeviceKey;
+use crate::forward::ForwardManager;
 use crate::proxy::{DesktopRuntime, NativeHooks};
 use crate::standalone::StandaloneManager;
 use crate::store::{DesktopMode, HubStore};
 
 struct DesktopAppState {
     standalone: Arc<StandaloneManager>,
+    forwards: Arc<ForwardManager>,
     quitting: AtomicBool,
     tray_status: Mutex<Option<MenuItem<tauri::Wry>>>,
     tray_web: Mutex<Option<MenuItem<tauri::Wry>>>,
@@ -231,6 +234,7 @@ pub fn run() {
             let hubs = Arc::new(HubStore::load(data_dir.join("hubs.json")));
             let resource_dir = app.path().resource_dir().ok();
             let standalone = Arc::new(StandaloneManager::new(data_dir.clone(), resource_dir));
+            let forwards = Arc::new(ForwardManager::new());
             let (host, device_title) = detect_device_names();
             let secret = generate_secret();
 
@@ -260,6 +264,7 @@ pub fn run() {
 
             app.manage(DesktopAppState {
                 standalone: standalone.clone(),
+                forwards: forwards.clone(),
                 quitting: AtomicBool::new(false),
                 tray_status: Mutex::new(Some(status_item)),
                 tray_web: Mutex::new(Some(web_item)),
@@ -299,6 +304,7 @@ pub fn run() {
                     "quit" => {
                         if let Some(st) = app.try_state::<DesktopAppState>() {
                             st.quitting.store(true, Ordering::SeqCst);
+                            st.forwards.stop_all();
                             st.standalone.stop();
                         }
                         app.exit(0);
@@ -333,6 +339,7 @@ pub fn run() {
                 hubs,
                 device_key,
                 standalone,
+                forwards,
                 hostname: host.clone(),
                 device_title: device_title.clone(),
                 secret: secret.clone(),
@@ -396,6 +403,7 @@ pub fn run() {
         RunEvent::ExitRequested { .. } => {
             if let Some(st) = app_handle.try_state::<DesktopAppState>() {
                 st.quitting.store(true, Ordering::SeqCst);
+                st.forwards.stop_all();
                 st.standalone.stop();
             }
         }

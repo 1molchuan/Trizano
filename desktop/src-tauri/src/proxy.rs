@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::future::Future;
 use std::net::SocketAddr;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -31,6 +32,7 @@ use tokio_tungstenite::tungstenite::{Error as TungError, Message as TungWsMsg};
 use url::Url;
 
 use crate::crypto::{verify_asn1_der, DeviceKey};
+use crate::forward::{ForwardManager, TunnelDialer, WsStream};
 use crate::standalone::StandaloneManager;
 use crate::store::{DesktopMode, DesktopStateSnapshot, Entry, EntryRef, HubStore, Route};
 
@@ -80,6 +82,7 @@ pub struct DesktopRuntime {
     pub hubs: Arc<HubStore>,
     pub device_key: Arc<DeviceKey>,
     pub standalone: Arc<StandaloneManager>,
+    pub forwards: Arc<ForwardManager>,
     pub hostname: String,
     pub device_title: String,
     pub secret: String,
@@ -174,6 +177,9 @@ pub async fn start(rt: DesktopRuntime) -> Result<u16, String> {
         )
         .route("/_desktop/focus", post(api_focus))
         .route("/_desktop/drag", post(api_drag))
+        .route("/_desktop/forwards", get(api_list_forwards))
+        .route("/_desktop/forwards/start", post(api_start_forward))
+        .route("/_desktop/forwards/stop", post(api_stop_forward))
         .fallback(any(dispatch))
         .layer(middleware::from_fn_with_state(
             state.clone(),
@@ -614,6 +620,77 @@ async fn api_drag(
     if let Some(ref hooks) = state.rt.native {
         hooks.start_dragging();
     }
+    Json(serde_json::json!({ "ok": true })).into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StartForwardReq {
+    node: String,
+    port: u16,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StopForwardReq {
+    port: u16,
+}
+
+struct ProxyTunnelDialer {
+    state: ProxyState,
+}
+
+impl TunnelDialer for ProxyTunnelDialer {
+    fn dial(&self, node: String) -> Pin<Box<dyn Future<Output = Result<WsStream, String>> + Send>> {
+        let state = self.state.clone();
+        Box::pin(async move {
+            let route = state
+                .rt
+                .hubs
+                .active_route()
+                .ok_or_else(|| "请先选择启动模式或配置 Hub 地址".to_string())?;
+            let path = format!("/nodes/{node}/molchuan.node.v1.PreviewService/Dial");
+            dial_upstream_ws(&state, &route, &path).await
+        })
+    }
+}
+
+async fn api_list_forwards(
+    State(state): State<ProxyState>,
+    headers: axum::http::HeaderMap,
+) -> Response {
+    if let Err(r) = check_secret(&state, &headers) {
+        return r;
+    }
+    Json(serde_json::json!({ "forwards": state.rt.forwards.list() })).into_response()
+}
+
+async fn api_start_forward(
+    State(state): State<ProxyState>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<StartForwardReq>,
+) -> Response {
+    if let Err(r) = check_secret(&state, &headers) {
+        return r;
+    }
+    let dialer: Arc<dyn TunnelDialer> = Arc::new(ProxyTunnelDialer {
+        state: state.clone(),
+    });
+    match state.rt.forwards.start(body.node, body.port, dialer).await {
+        Ok(entry) => Json(entry).into_response(),
+        Err(e) => json_err(StatusCode::CONFLICT, e),
+    }
+}
+
+async fn api_stop_forward(
+    State(state): State<ProxyState>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<StopForwardReq>,
+) -> Response {
+    if let Err(r) = check_secret(&state, &headers) {
+        return r;
+    }
+    state.rt.forwards.stop(body.port);
     Json(serde_json::json!({ "ok": true })).into_response()
 }
 
@@ -1238,13 +1315,12 @@ async fn proxy_websocket(state: ProxyState, ws: WebSocketUpgrade, parts: Parts) 
     })
 }
 
-async fn bridge_ws(
-    state: ProxyState,
-    route: Route,
-    client_ws: WebSocket,
-    path_and_query: String,
-) -> Result<(), String> {
-    let (dialed, checked) = via_group(&state, &route, |base| {
+async fn dial_upstream_ws(
+    state: &ProxyState,
+    route: &Route,
+    path_and_query: &str,
+) -> Result<WsStream, String> {
+    let (dialed, checked) = via_group(state, route, |base| {
         let ws_base = if let Some(rest) = base.strip_prefix("https://") {
             format!("wss://{rest}")
         } else if let Some(rest) = base.strip_prefix("http://") {
@@ -1283,10 +1359,20 @@ async fn bridge_ws(
     })
     .await?;
     let (upstream_ws, upstream_resp) = dialed?;
-    keep_ticket(&state, &route, upstream_resp.headers())?;
+    keep_ticket(state, route, upstream_resp.headers())?;
     if checked {
         tokio::spawn(refresh_entries(state.clone(), route.hub_id.clone()));
     }
+    Ok(upstream_ws)
+}
+
+async fn bridge_ws(
+    state: ProxyState,
+    route: Route,
+    client_ws: WebSocket,
+    path_and_query: String,
+) -> Result<(), String> {
+    let upstream_ws = dial_upstream_ws(&state, &route, &path_and_query).await?;
 
     let (mut client_tx, mut client_rx) = client_ws.split();
     let (mut upstream_tx, mut upstream_rx) = upstream_ws.split();
@@ -1464,6 +1550,7 @@ mod tests {
             hubs: hubs.clone(),
             device_key,
             standalone,
+            forwards: Arc::new(ForwardManager::new()),
             hostname: "TestMac".into(),
             device_title: "TestMac · Desktop".into(),
             secret: "test-secret-123".into(),

@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 
 import type { ListeningPort } from "@molchuan/proto/node/v1/port";
 
+import { openBrowserUrl } from "~/components/panes/browser/open";
 import { PaneEmpty } from "~/components/panes/PaneEmpty";
 import { PaneFrame } from "~/components/panes/PaneFrame";
 import type { PaneProps } from "~/components/panes/registry";
@@ -10,7 +11,6 @@ import { Button } from "~/components/ui/button";
 import { confirm } from "~/components/ui/confirm";
 import { Spinner } from "~/components/ui/spinner";
 import { nodeApi } from "~/rpc/client";
-import { panes } from "~/state/panes";
 import { useNode } from "~/state/store";
 import { attempt } from "~/state/toast";
 
@@ -28,15 +28,9 @@ export function ServicesPane({ scope, nodeId, workspace }: PaneProps) {
     const key = `open:${p.port}:${p.pid}`;
     setBusyKey(key);
     try {
-      const res = await attempt("无法打开浏览器标签", () =>
-        nodeApi(nodeId).browser.createTab({
-          workspace: p.workspace || workspace.name,
-          url: `http://127.0.0.1:${p.port}/`,
-        }),
-      );
-      if (res?.tab) {
-        panes.openBrowserTab(scope, nodeId, res.tab.name);
-      }
+      await openBrowserUrl(scope, nodeId, p.workspace || workspace.name, `http://127.0.0.1:${p.port}/`, {
+        title: p.name,
+      });
     } finally {
       setBusyKey(null);
     }

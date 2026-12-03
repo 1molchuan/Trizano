@@ -36,3 +36,27 @@ export function parseLauncherUrl(raw: string): string | null {
   if (!/^[a-zA-Z0-9.-]+$/.test(host)) return null;
   return `https://${s}`;
 }
+
+/**
+ * If raw is an http loopback URL with an explicit port (127.0.0.1:<port> or
+ * localhost:<port>), returns the port and normalized 127.0.0.1 URL for desktop
+ * port-forwarded rendering; otherwise returns null.
+ */
+export function parseLoopbackPort(raw: string): { port: number; url: string } | null {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "http:") return null;
+  const host = u.hostname.toLowerCase();
+  if (host !== "127.0.0.1" && host !== "localhost") return null;
+  if (!u.port) return null;
+  const port = Number(u.port);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+  return {
+    port,
+    url: `http://127.0.0.1:${port}${u.pathname}${u.search}${u.hash}`,
+  };
+}

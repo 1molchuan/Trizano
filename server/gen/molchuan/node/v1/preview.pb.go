@@ -125,7 +125,11 @@ func (*DialRequest_CloseWrite) isDialRequest_Kind() {}
 type DialOpen struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Loopback TCP port on the node (1-65535).
-	Port          uint32 `protobuf:"varint,1,opt,name=port,proto3" json:"port,omitempty"`
+	Port uint32 `protobuf:"varint,1,opt,name=port,proto3" json:"port,omitempty"`
+	// When true, the node runs an HTTP/1.1 reverse proxy on this tunnel that
+	// injects the annotation script into text/html responses and serves
+	// /__molchuan/annotate.js, while passing WebSocket upgrades through.
+	Annotate      bool `protobuf:"varint,2,opt,name=annotate,proto3" json:"annotate,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -165,6 +169,13 @@ func (x *DialOpen) GetPort() uint32 {
 		return x.Port
 	}
 	return 0
+}
+
+func (x *DialOpen) GetAnnotate() bool {
+	if x != nil {
+		return x.Annotate
+	}
+	return false
 }
 
 // DialClose signals that the sender has finished writing (TCP half-close).
@@ -299,9 +310,10 @@ const file_molchuan_node_v1_preview_proto_rawDesc = "" +
 	"\x04data\x18\x02 \x01(\fH\x00R\x04data\x12>\n" +
 	"\vclose_write\x18\x03 \x01(\v2\x1b.molchuan.node.v1.DialCloseH\x00R\n" +
 	"closeWriteB\x06\n" +
-	"\x04kind\"\x1e\n" +
+	"\x04kind\":\n" +
 	"\bDialOpen\x12\x12\n" +
-	"\x04port\x18\x01 \x01(\rR\x04port\"\v\n" +
+	"\x04port\x18\x01 \x01(\rR\x04port\x12\x1a\n" +
+	"\bannotate\x18\x02 \x01(\bR\bannotate\"\v\n" +
 	"\tDialClose\"l\n" +
 	"\fDialResponse\x12\x14\n" +
 	"\x04data\x18\x01 \x01(\fH\x00R\x04data\x12>\n" +
