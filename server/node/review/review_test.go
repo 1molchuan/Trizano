@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect/v2"
 
@@ -460,5 +461,83 @@ func TestWriteFileBaselineRule(t *testing.T) {
 	rf, err := mgr.GetReviewFile(ctx, "workspaces/w1", dir, "pending.txt")
 	if err != nil || rf.BaseText != "base\n" || rf.Text != "agent + user edit\n" {
 		t.Fatalf("pending GetReviewFile = %+v, %v", rf, err)
+	}
+}
+
+// A workspace below its repository's root: paths, diffs, baseline texts and
+// untracked files are all relative to the workspace.
+func TestGitSubdirectory(t *testing.T) {
+	ctx := context.Background()
+	repo := gitRepo(t, map[string]string{"top.txt": "t\n", "pkg/a.txt": "a\n"})
+	dir := filepath.Join(repo, "pkg")
+	mgr, _ := openManager(t)
+	if _, err := mgr.GetReview(ctx, "workspaces/w1", dir); err != nil {
+		t.Fatal(err)
+	}
+	writeDisk(t, dir, "a.txt", "A\n")
+	writeDisk(t, dir, "new.txt", "n\n")
+	writeDisk(t, dir, "pkg/deep.txt", "d\n")
+	writeDisk(t, repo, "top.txt", "T\n")
+
+	rev, err := mgr.GetReview(ctx, "workspaces/w1", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byPath := fileMap(rev)
+	if len(rev.Files) != 3 || byPath["a.txt"].GetKind() != nodev1.FileChangeKind_FILE_CHANGE_KIND_UPDATE ||
+		byPath["new.txt"].GetKind() != nodev1.FileChangeKind_FILE_CHANGE_KIND_ADD || byPath["pkg/deep.txt"].GetKind() != nodev1.FileChangeKind_FILE_CHANGE_KIND_ADD {
+		t.Fatalf("files = %v", rev.Files)
+	}
+	if rf, err := mgr.GetReviewFile(ctx, "workspaces/w1", dir, "a.txt"); err != nil || rf.BaseText != "a\n" || rf.Text != "A\n" {
+		t.Fatalf("GetReviewFile(a.txt) = %+v, %v", rf, err)
+	}
+	if _, err := mgr.RejectFiles(ctx, "workspaces/w1", dir, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := readDiskText(t, dir, "a.txt"); got != "a\n" {
+		t.Errorf("a.txt = %q", got)
+	}
+	if _, ok := readDiskText(t, dir, "pkg/deep.txt"); ok {
+		t.Errorf("pkg/deep.txt still exists")
+	}
+}
+
+// A caller that stops waiting shares nothing with the request the directory's
+// owner still serves (run with -race).
+func TestCanceledRequest(t *testing.T) {
+	dir := gitRepo(t, map[string]string{"a.txt": "a\n"})
+	mgr, _ := openManager(t)
+	for i := range 40 {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Duration(i%8)*time.Millisecond)
+		mgr.GetReview(ctx, "workspaces/w1", dir)
+		cancel()
+	}
+}
+
+// The baseline's commit pruned away: the baseline is taken anew from the disk
+// before anything reads from that commit, so a RejectFiles sent with the
+// list from before does not delete the file.
+func TestBaselineCommitGone(t *testing.T) {
+	ctx := context.Background()
+	dir := gitRepo(t, map[string]string{"x.txt": "v0\n"})
+	writeDisk(t, dir, "x.txt", "v1\n")
+	gitT(t, dir, "commit", "-qam", "c1")
+	mgr, _ := openManager(t)
+	if _, err := mgr.GetReview(ctx, "workspaces/w1", dir); err != nil {
+		t.Fatal(err)
+	}
+	gitT(t, dir, "reset", "-q", "--hard", "HEAD~1")
+	gitT(t, dir, "reflog", "expire", "--expire=now", "--all")
+	gitT(t, dir, "gc", "-q", "--prune=now")
+
+	rev, err := mgr.RejectFiles(ctx, "workspaces/w1", dir, []string{"x.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := readDiskText(t, dir, "x.txt"); !ok || got != "v0\n" {
+		t.Fatalf("x.txt = %q (%v)", got, ok)
+	}
+	if len(rev.Files) != 0 || rev.HeadDrifted {
+		t.Fatalf("review = %v", rev)
 	}
 }

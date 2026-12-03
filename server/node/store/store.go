@@ -796,12 +796,8 @@ func (s *Store) PutReviewBaseline(b ReviewBaseline, overrides []ReviewOverride) 
 	return tx.Commit()
 }
 
-// UpdateReviewOverrides upserts and deletes override entries for dir in one
-// transaction.
-func (s *Store) UpdateReviewOverrides(dir string, upserts []ReviewOverride, deletes []string) error {
-	if len(upserts) == 0 && len(deletes) == 0 {
-		return nil
-	}
+// UpdateReviewOverrides upserts override entries for dir in one transaction.
+func (s *Store) UpdateReviewOverrides(dir string, upserts []ReviewOverride) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -815,11 +811,6 @@ func (s *Store) UpdateReviewOverrides(dir string, upserts []ReviewOverride, dele
 		if _, err := tx.Exec(`INSERT INTO review_overrides (dir, path, present, blob_sha) VALUES (?, ?, ?, ?)
 			ON CONFLICT (dir, path) DO UPDATE SET present = excluded.present, blob_sha = excluded.blob_sha`,
 			dir, o.Path, p, o.BlobSHA); err != nil {
-			return err
-		}
-	}
-	for _, path := range deletes {
-		if _, err := tx.Exec(`DELETE FROM review_overrides WHERE dir = ? AND path = ?`, dir, path); err != nil {
 			return err
 		}
 	}

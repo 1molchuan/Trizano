@@ -136,8 +136,9 @@ func isIgnored(rulesByDir map[string][]ignoreRule, rel string, isDir bool) bool 
 	return ignored
 }
 
-// walkSnapshot walks dir, respecting builtinIgnored and any .gitignore files.
-// Returns errTooLarge if file count or any single file size exceeds the limits.
+// walkSnapshot reads the files of dir that neither builtinIgnored nor a
+// .gitignore leaves out. It fails with errTooLarge past maxSnapshotFiles
+// files or a file past maxSnapshotFileSize.
 func walkSnapshot(dir string) (map[string][]byte, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -145,60 +146,73 @@ func walkSnapshot(dir string) (map[string][]byte, error) {
 	}
 	defer root.Close()
 
-	rulesByDir := make(map[string][]ignoreRule)
+	rules := make(map[string][]ignoreRule)
 	snap := make(map[string][]byte)
-	var walkErr error
-
-	fs.WalkDir(root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
+	err = fs.WalkDir(root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
 			return nil
-		}
-		if p == "." {
-			if gi, err := root.ReadFile(".gitignore"); err == nil {
-				rulesByDir["."] = parseGitignore(gi)
-			}
-			return nil
-		}
-		if d.IsDir() {
-			if builtinIgnored[d.Name()] || isIgnored(rulesByDir, p, true) {
+		case p != "." && ignored(rules, p, d.IsDir()):
+			if d.IsDir() {
 				return fs.SkipDir
 			}
-			if gi, err := root.ReadFile(p + "/.gitignore"); err == nil {
-				rulesByDir[p] = parseGitignore(gi)
-			}
 			return nil
-		}
-		if !d.Type().IsRegular() {
+		case d.IsDir():
+			readIgnore(root, rules, p)
 			return nil
-		}
-		if builtinIgnored[d.Name()] || isIgnored(rulesByDir, p, false) {
+		case !d.Type().IsRegular():
 			return nil
-		}
-		if len(snap) >= maxSnapshotFiles {
-			walkErr = errTooLarge
-			return fs.SkipAll
+		case len(snap) >= maxSnapshotFiles:
+			return errTooLarge
 		}
 		info, err := d.Info()
 		if err != nil {
 			return nil
 		}
 		if info.Size() > maxSnapshotFileSize {
-			walkErr = errTooLarge
-			return fs.SkipAll
+			return errTooLarge
 		}
 		data, err := root.ReadFile(p)
 		if err != nil {
 			return nil
 		}
-		if int64(len(data)) > maxSnapshotFileSize {
-			walkErr = errTooLarge
-			return fs.SkipAll
-		}
 		snap[p] = data
 		return nil
 	})
-	if walkErr != nil {
-		return nil, walkErr
+	if err != nil {
+		return nil, err
 	}
 	return snap, nil
+}
+
+// ignored reports whether walkSnapshot leaves out p, a directory when dir,
+// given the rules of p's ancestors.
+func ignored(rules map[string][]ignoreRule, p string, dir bool) bool {
+	return builtinIgnored[path.Base(p)] || isIgnored(rules, p, dir)
+}
+
+// readIgnore reads the rules of dir's .gitignore, if it has one.
+func readIgnore(root *os.Root, rules map[string][]ignoreRule, dir string) {
+	if gi, err := root.ReadFile(path.Join(dir, ".gitignore")); err == nil {
+		rules[dir] = parseGitignore(gi)
+	}
+}
+
+// snapshotIgnored reports whether walkSnapshot leaves out rel, a file: it or
+// one of its directories is ignored.
+func snapshotIgnored(root *os.Root, rel string) bool {
+	rules := make(map[string][]ignoreRule)
+	readIgnore(root, rules, ".")
+	segs := strings.Split(rel, "/")
+	for i := range segs {
+		p := strings.Join(segs[:i+1], "/")
+		dir := i < len(segs)-1
+		if ignored(rules, p, dir) {
+			return true
+		}
+		if dir {
+			readIgnore(root, rules, p)
+		}
+	}
+	return false
 }

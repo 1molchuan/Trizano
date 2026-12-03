@@ -7,27 +7,31 @@ import (
 	"github.com/1molchuan/1molchuan-code/server/node/files"
 )
 
+// maxDiffCells bounds the work of counting changed lines: past it, every line
+// between the common start and end counts as changed.
 const maxDiffCells = 4_000_000
 
-// countLines counts lines in b the way git does: empty is 0, each '\n' ends a
-// line, and a trailing non-empty fragment counts as one more line.
-func countLines(b []byte) int32 {
-	if len(b) == 0 {
-		return 0
+// diffStats tells how disk differs from base; a side that is not there has ok
+// false.
+func diffStats(base []byte, baseOK bool, disk []byte, diskOK bool) (kind nodev1.FileChangeKind, added, removed int32, binary bool) {
+	kind = nodev1.FileChangeKind_FILE_CHANGE_KIND_UPDATE
+	switch {
+	case !baseOK:
+		kind = nodev1.FileChangeKind_FILE_CHANGE_KIND_ADD
+	case !diskOK:
+		kind = nodev1.FileChangeKind_FILE_CHANGE_KIND_DELETE
 	}
-	n := int32(bytes.Count(b, []byte{'\n'}))
-	if b[len(b)-1] != '\n' {
-		n++
+	if files.IsBinary(base, false) || files.IsBinary(disk, false) {
+		return kind, 0, 0, true
 	}
-	return n
+	added, removed = diffLines(base, disk)
+	return kind, added, removed, false
 }
 
+// splitLines splits b after each '\n'; the last line may lack one.
 func splitLines(b []byte) [][]byte {
-	if len(b) == 0 {
-		return nil
-	}
 	lines := bytes.SplitAfter(b, []byte{'\n'})
-	if len(lines) > 0 && len(lines[len(lines)-1]) == 0 {
+	if len(lines[len(lines)-1]) == 0 {
 		lines = lines[:len(lines)-1]
 	}
 	return lines
@@ -44,10 +48,7 @@ func diffLines(a, b []byte) (added, removed int32) {
 		la, lb = la[:len(la)-1], lb[:len(lb)-1]
 	}
 	na, nb := len(la), len(lb)
-	if na == 0 || nb == 0 {
-		return int32(nb), int32(na)
-	}
-	if na*nb > maxDiffCells {
+	if na == 0 || nb == 0 || na*nb > maxDiffCells {
 		return int32(nb), int32(na)
 	}
 	// Two-row LCS length DP.
@@ -66,27 +67,4 @@ func diffLines(a, b []byte) (added, removed int32) {
 	}
 	lcs := prev[nb]
 	return int32(nb - lcs), int32(na - lcs)
-}
-
-func diffStats(baseBytes []byte, baseExists bool, diskBytes []byte, diskExists bool) (kind nodev1.FileChangeKind, added, removed int32, binary bool) {
-	switch {
-	case !baseExists && diskExists:
-		kind = nodev1.FileChangeKind_FILE_CHANGE_KIND_ADD
-	case baseExists && !diskExists:
-		kind = nodev1.FileChangeKind_FILE_CHANGE_KIND_DELETE
-	default:
-		kind = nodev1.FileChangeKind_FILE_CHANGE_KIND_UPDATE
-	}
-	if (baseExists && files.IsBinary(baseBytes, false)) || (diskExists && files.IsBinary(diskBytes, false)) {
-		return kind, 0, 0, true
-	}
-	switch kind {
-	case nodev1.FileChangeKind_FILE_CHANGE_KIND_ADD:
-		return kind, countLines(diskBytes), 0, false
-	case nodev1.FileChangeKind_FILE_CHANGE_KIND_DELETE:
-		return kind, 0, countLines(baseBytes), false
-	default:
-		added, removed = diffLines(baseBytes, diskBytes)
-		return kind, added, removed, false
-	}
 }
