@@ -51,21 +51,31 @@ func (s browserService) AttachTab(ctx context.Context, stream nodev1connect.Brow
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
+	incoming := make(chan *nodev1.AttachTabRequest, 16)
 	recvErr := make(chan error, 1)
 	go func() {
-		defer cancel()
+		defer close(incoming)
 		for {
 			req, err := stream.Receive()
 			if err != nil {
-				if errors.Is(err, io.EOF) {
-					recvErr <- nil
-					return
+				if !errors.Is(err, io.EOF) {
+					recvErr <- err
 				}
-				recvErr <- err
 				return
 			}
-			_ = viewer.Handle(runCtx, req)
+			select {
+			case incoming <- req:
+			case <-runCtx.Done():
+				return
+			}
 		}
+	}()
+
+	inputErr := make(chan error, 1)
+	go func() {
+		err := viewer.RunInput(runCtx, incoming)
+		inputErr <- err
+		cancel()
 	}()
 
 	for {
@@ -76,6 +86,8 @@ func (s browserService) AttachTab(ctx context.Context, stream nodev1connect.Brow
 			}
 			select {
 			case err := <-recvErr:
+				return err
+			case err := <-inputErr:
 				return err
 			default:
 				return nil

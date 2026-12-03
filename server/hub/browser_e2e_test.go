@@ -114,7 +114,7 @@ func TestBrowserThroughHub(t *testing.T) {
 			Rect:           &nodev1.BrowserRect{X: 100, Y: 70},
 			WithScreenshot: true,
 		})
-		if err == nil && ann.Text == "Clicked!" {
+		if err == nil && ann.GetElement().GetText() == "Clicked!" {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -123,18 +123,18 @@ func TestBrowserThroughHub(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 
-	if ann.Source != "src/App.tsx:42" {
-		t.Errorf("source = %q, want %q", ann.Source, "src/App.tsx:42")
+	if ann.Element.Source != "src/App.tsx:42" {
+		t.Errorf("source = %q, want %q", ann.Element.Source, "src/App.tsx:42")
 	}
-	if ann.Selector != "#action-btn" {
-		t.Errorf("selector = %q, want %q", ann.Selector, "#action-btn")
+	if ann.Element.Selector != "#action-btn" {
+		t.Errorf("selector = %q, want %q", ann.Element.Selector, "#action-btn")
 	}
-	if ann.AttachmentId == "" {
-		t.Fatalf("expected non-empty attachment_id")
+	if ann.Screenshot == nil || ann.Screenshot.Id == "" {
+		t.Fatalf("expected screenshot attachment, got %v", ann.Screenshot)
 	}
 
 	// Verify the stored screenshot attachment is downloadable through the hub.
-	req, err := http.NewRequestWithContext(th.ctx, http.MethodGet, th.url+"/nodes/"+th.local+"/attachments/"+ann.AttachmentId, nil)
+	req, err := http.NewRequestWithContext(th.ctx, http.MethodGet, th.url+"/nodes/"+th.local+"/attachments/"+ann.Screenshot.Id, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

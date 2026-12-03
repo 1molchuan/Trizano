@@ -87,14 +87,13 @@ func (c *cdpClient) readLoop() {
 		}
 		var msg cdpMessage
 		if err := json.Unmarshal(data, &msg); err != nil {
-			continue
+			readErr = fmt.Errorf("decode cdp message: %w", err)
+			break
 		}
 		if msg.ID != 0 {
 			c.mu.Lock()
 			ch, ok := c.pending[msg.ID]
-			if ok {
-				delete(c.pending, msg.ID)
-			}
+			delete(c.pending, msg.ID)
 			c.mu.Unlock()
 			if ok {
 				var res cdpResponse
@@ -107,23 +106,25 @@ func (c *cdpClient) readLoop() {
 			}
 			continue
 		}
-		if msg.Method != "" && c.onEvent != nil {
+		if msg.Method != "" {
 			c.onEvent(msg.SessionID, msg.Method, msg.Params)
 		}
 	}
 
 	c.mu.Lock()
 	c.closed = true
-	c.err = readErr
+	if c.err == nil {
+		c.err = readErr
+	}
+	finalErr := c.err
 	for id, ch := range c.pending {
 		delete(c.pending, id)
-		ch <- cdpResponse{err: readErr}
+		ch <- cdpResponse{err: finalErr}
 	}
 	c.mu.Unlock()
+	c.cancel()
 	c.ws.CloseNow()
-	if c.onClose != nil {
-		c.onClose(readErr)
-	}
+	c.onClose(finalErr)
 }
 
 func (c *cdpClient) Call(ctx context.Context, sessionID, method string, params any, out any) error {
@@ -180,6 +181,17 @@ func (c *cdpClient) removePending(id int64) {
 	c.mu.Lock()
 	delete(c.pending, id)
 	c.mu.Unlock()
+}
+
+// fail closes the CDP connection with err so callers and the actor observe a
+// protocol failure instead of silently continuing.
+func (c *cdpClient) fail(err error) {
+	c.mu.Lock()
+	if c.err == nil {
+		c.err = err
+	}
+	c.mu.Unlock()
+	c.Close()
 }
 
 func (c *cdpClient) Close() {
