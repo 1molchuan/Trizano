@@ -27,6 +27,7 @@ function withTerminals(...terminals: ReturnType<typeof terminal>[]) {
         workspaces: {},
         sessions: {},
         terminals: Object.fromEntries(terminals.map((t) => [t.name, t])),
+        browserTabs: {},
         tasks: {},
         settings: undefined,
       },

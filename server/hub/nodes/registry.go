@@ -287,6 +287,10 @@ func (r *Registry) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		n.dialPreview(w, req, r.originPatterns)
 		return
 	}
+	if "/"+procedure == browserAttachProcedure && strings.EqualFold(req.Header.Get("Upgrade"), "websocket") {
+		n.attachBrowser(w, req, r.originPatterns)
+		return
+	}
 	n.proxy.ServeHTTP(w, req)
 }
 

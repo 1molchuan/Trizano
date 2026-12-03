@@ -1,15 +1,17 @@
 // Codex App inspired "New Tab" launcher for the right panel:
 // centered workspace file search + Quick Open pane cards + optional workspace scripts.
 
-import { SearchIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { GlobeIcon, SearchIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { TaskState, type Session } from "@molchuan/proto/node/v1/session";
 import { TerminalState } from "@molchuan/proto/node/v1/terminal";
 import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
+import { parseLauncherUrl } from "~/components/panes/browser/url";
 import { baseName, charPositions, dirName } from "~/components/panes/files/files";
 import { PANES } from "~/components/panes/registry";
+import { portSecondaryLabel, sortListeningPorts, useListeningPorts } from "~/components/panes/services/usePorts";
 import { Kbd } from "~/components/ui/kbd";
 import { fileIcon } from "~/lib/fileIcon";
 import { useCachedGitStatus } from "~/lib/git";
@@ -24,7 +26,7 @@ import { attempt } from "~/state/toast";
 const DEBOUNCE_MS = 80;
 const LIMIT = 20;
 
-const QUICK_OPEN_ORDER: PaneKind[] = ["terminal", "files", "diff", "tasks", "sidechat"];
+const QUICK_OPEN_ORDER: PaneKind[] = ["terminal", "files", "diff", "browser", "services", "tasks", "sidechat"];
 
 interface Hit {
   path: string;
@@ -52,12 +54,17 @@ export function NewTabLauncher({
       (t) => t.workspace === session.workspace && t.state === TerminalState.RUNNING,
     ).length,
   );
+  const browserTabCount = useAppStore((s) => Object.keys(s.nodes[nodeId]?.browserTabs ?? {}).length);
+  const workspaces = useAppStore((s) => s.nodes[nodeId]?.workspaces ?? {});
+  const { ports } = useListeningPorts(nodeId);
+  const sortedPorts = useMemo(() => sortListeningPorts(ports, session.workspace), [ports, session.workspace]);
 
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<Hit[]>([]);
   const [activeIdx, setActiveIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const q = query.trim();
+  const parsedUrl = useMemo(() => parseLauncherUrl(q), [q]);
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -89,6 +96,15 @@ export function NewTabLauncher({
     panes.openFile(scope, key, path);
   };
 
+  const openUrl = async (url: string, wsName = session.workspace) => {
+    const res = await attempt("无法打开浏览器标签", () =>
+      nodeApi(nodeId).browser.createTab({ workspace: wsName, url }),
+    );
+    if (res?.tab) {
+      panes.openBrowserTab(scope, nodeId, res.tab.name);
+    }
+  };
+
   const badgeOf = (kind: PaneKind): { dot?: string; text?: string } => {
     if (kind === "diff" && git && git.files.length > 0) {
       const text =
@@ -100,6 +116,12 @@ export function NewTabLauncher({
     }
     if (kind === "terminal" && activeTerminals > 0) {
       return { dot: "bg-success", text: `${activeTerminals} 活跃` };
+    }
+    if (kind === "browser" && browserTabCount > 0) {
+      return { text: `${browserTabCount} 个标签` };
+    }
+    if (kind === "services" && sortedPorts.length > 0) {
+      return { dot: "bg-success", text: `${sortedPorts.length} 个服务` };
     }
     if (kind === "files" && files.tabs.length > 0) {
       return { text: `${files.tabs.length} 个标签` };
@@ -123,17 +145,23 @@ export function NewTabLauncher({
               }}
               onKeyDown={(e) => {
                 if (isComposing(e.nativeEvent)) return;
+                if (e.key === "Enter" && parsedUrl && hits.length === 0) {
+                  e.preventDefault();
+                  void openUrl(parsedUrl);
+                  return;
+                }
                 if (hits.length === 0) return;
                 if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                   e.preventDefault();
                   setActiveIdx((currentIdx + (e.key === "ArrowDown" ? 1 : hits.length - 1)) % hits.length);
                 } else if (e.key === "Enter") {
                   e.preventDefault();
-                  openFile(hits[currentIdx]!.path);
+                  if (parsedUrl) void openUrl(parsedUrl);
+                  else openFile(hits[currentIdx]!.path);
                 }
               }}
-              placeholder="搜索工作区文件…"
-              aria-label="搜索工作区文件"
+              placeholder="搜索文件或输入 URL…"
+              aria-label="搜索文件或输入 URL"
               className="min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-muted-foreground"
             />
           </label>
@@ -141,8 +169,21 @@ export function NewTabLauncher({
 
         {/* Search results mode */}
         {q !== "" ? (
-          <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-1.5" role="listbox" aria-label="文件搜索结果">
-            {hits.length === 0 ? (
+          <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-1.5" role="listbox" aria-label="搜索结果">
+            {parsedUrl && (
+              <button
+                type="button"
+                role="option"
+                aria-selected={hits.length === 0}
+                onClick={() => void openUrl(parsedUrl)}
+                className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg bg-accent/80 px-2.5 text-left text-foreground text-xs transition-colors hover:bg-accent"
+              >
+                <GlobeIcon className="size-3.5 shrink-0 text-primary" />
+                <span className="shrink-0 font-medium">在浏览器中打开</span>
+                <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">{parsedUrl}</span>
+              </button>
+            )}
+            {hits.length === 0 && !parsedUrl ? (
               <p className="py-6 text-center text-muted-foreground text-xs">没有匹配的文件</p>
             ) : (
               hits.map((hit, i) => {
@@ -266,6 +307,35 @@ export function NewTabLauncher({
                       >
                         <Icon className="size-3.5 shrink-0 text-muted-foreground" />
                         <span>{script.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            {/* Dev servers listening on this node */}
+            {sortedPorts.length > 0 && (
+              <section className="flex flex-col gap-2">
+                <h3 className="px-0.5 font-medium text-muted-foreground text-xs">开发服务器</h3>
+                <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-1.5">
+                  {sortedPorts.map((p) => {
+                    const secondary = portSecondaryLabel(p, workspaces);
+                    return (
+                      <button
+                        key={`${p.port}-${p.pid}`}
+                        type="button"
+                        onClick={() => void openUrl(`http://127.0.0.1:${p.port}/`, p.workspace || session.workspace)}
+                        className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 text-left text-xs transition-colors hover:bg-accent"
+                      >
+                        <GlobeIcon className="size-3.5 shrink-0 text-subtle" />
+                        <span className="truncate font-medium text-foreground">{p.name}</span>
+                        {p.name !== `:${p.port}` && (
+                          <span className="shrink-0 font-mono text-muted-foreground tabular-nums">:{p.port}</span>
+                        )}
+                        {secondary && (
+                          <span className="ms-auto min-w-0 truncate text-[11px] text-muted-foreground">{secondary}</span>
+                        )}
                       </button>
                     );
                   })}

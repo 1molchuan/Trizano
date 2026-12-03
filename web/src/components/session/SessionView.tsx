@@ -134,6 +134,8 @@ export function SessionView({
   useCommand("pane.diff", () => panes.toggle(scope, "diff"), focused);
   useCommand("pane.tasks", () => panes.toggle(scope, "tasks"), focused);
   useCommand("pane.sidechat", () => panes.toggle(scope, "sidechat"), focused);
+  useCommand("pane.services", () => panes.toggle(scope, "services"), focused);
+  useCommand("pane.browser", () => panes.toggle(scope, "browser"), focused);
   useCommand("pane.toggleArea", () => panes.toggleArea(scope), focused);
   useCommand("pane.closeAll", () => panes.closeAll(scope), focused);
   useCommand("pane.maximize", () => panes.toggleMaximized(scope), focused);

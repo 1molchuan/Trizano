@@ -5,6 +5,7 @@ import { createStore, useStore, type StoreApi } from "zustand";
 import type { Entry, Pairing } from "@molchuan/proto/hub/v1/auth";
 import type { Node, NodeEnrollment } from "@molchuan/proto/hub/v1/node";
 import type { Agent, SlashCommand } from "@molchuan/proto/node/v1/agent";
+import type { BrowserTab } from "@molchuan/proto/node/v1/browser";
 import type { Item } from "@molchuan/proto/node/v1/item";
 import type { FileChangeTotals, Session, Task } from "@molchuan/proto/node/v1/session";
 import type { NodeSettings } from "@molchuan/proto/node/v1/system";
@@ -23,6 +24,7 @@ export interface NodeData {
   workspaces: Record<string, Workspace>;
   sessions: Record<string, Session>;
   terminals: Record<string, Terminal>;
+  browserTabs: Record<string, BrowserTab>;
   /** Tasks of every session, by Task.name. */
   tasks: Record<string, Task>;
   settings: NodeSettings | undefined;

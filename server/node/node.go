@@ -24,6 +24,7 @@ import (
 	"github.com/1molchuan/1molchuan-code/server/internal/eventlog"
 	"github.com/1molchuan/1molchuan-code/server/internal/orch"
 	"github.com/1molchuan/1molchuan-code/server/internal/version"
+	"github.com/1molchuan/1molchuan-code/server/node/browser"
 	"github.com/1molchuan/1molchuan-code/server/node/files"
 	"github.com/1molchuan/1molchuan-code/server/node/session"
 	"github.com/1molchuan/1molchuan-code/server/node/store"
@@ -55,6 +56,7 @@ type Node struct {
 	attachments *files.Attachments
 	sessions    *session.Manager
 	terminals   *terminal.Manager
+	browser     *browser.Manager
 	bridge      *controlBridge
 	health      *healthSampler
 	factories   map[string]factory
@@ -150,6 +152,7 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 		return res.Busy, nil
 	})
 	n.health = newHealthSampler(info.HomeDir)
+	n.browser = browser.NewManager(layout.BrowserProfile(), n.attachments, n.publish)
 	return n, nil
 }
 
@@ -169,6 +172,8 @@ func (n *Node) Handler() http.Handler {
 	nodev1connect.RegisterSessionServiceHandler(server, sessionService{n: n})
 	nodev1connect.RegisterTerminalServiceHandler(server, terminalService{n: n})
 	nodev1connect.RegisterPreviewServiceHandler(server, previewService{})
+	nodev1connect.RegisterPortServiceHandler(server, portService{n: n})
+	nodev1connect.RegisterBrowserServiceHandler(server, browserService{n: n})
 	nodev1connect.RegisterEventServiceHandler(server, eventService{n})
 	nodev1connect.RegisterFileServiceHandler(server, fileService{n: n})
 	nodev1connect.RegisterGitServiceHandler(server, gitService{n: n})
@@ -194,10 +199,19 @@ func (n *Node) OrchHandler() http.Handler {
 
 // Close stops every agent process and terminal and closes the store.
 func (n *Node) Close() error {
+	n.browser.Close()
 	n.health.Close()
 	n.terminals.Close()
 	n.sessions.Close()
 	return n.store.Close()
+}
+
+func (n *Node) excludedPortPIDs() map[int]bool {
+	out := map[int]bool{os.Getpid(): true}
+	for _, pid := range n.browser.PIDs() {
+		out[pid] = true
+	}
+	return out
 }
 
 func nodeInfo() (*nodev1.NodeInfo, error) {

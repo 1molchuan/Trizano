@@ -321,6 +321,7 @@ describe("Timeline", () => {
             agents: existing?.agents ?? [],
             workspaces: existing?.workspaces ?? {},
             terminals: existing?.terminals ?? {},
+            browserTabs: existing?.browserTabs ?? {},
             tasks: existing?.tasks ?? {},
             settings: existing?.settings,
             sessions: {
@@ -534,6 +535,7 @@ describe("Timeline", () => {
           agents: [],
           workspaces: {},
           terminals: {},
+          browserTabs: {},
           tasks: {
             "sessions/s6/tasks/a1": create(TaskSchema, {
               name: "sessions/s6/tasks/a1",

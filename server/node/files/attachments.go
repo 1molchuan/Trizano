@@ -1,6 +1,7 @@
 package files
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -102,6 +103,34 @@ func (a *Attachments) ServeHandler() http.Handler {
 		}
 		serveFile(w, r, f, info, att.Name, r.URL.Query().Get("download") == "1", "private, max-age=31536000, immutable")
 	})
+}
+
+// Save writes raw bytes as a new attachment and returns its stored metadata.
+func (a *Attachments) Save(rawName string, data []byte) (driver.Attachment, error) {
+	name := sanitizeAttachmentName(rawName)
+	id := ids.New()
+	slot := filepath.Join(a.dir, id)
+	if err := os.MkdirAll(slot, 0o700); err != nil {
+		return driver.Attachment{}, fileError(err)
+	}
+	root, err := os.OpenRoot(slot)
+	if err != nil {
+		os.RemoveAll(slot)
+		return driver.Attachment{}, fileError(err)
+	}
+	size, head, err := writeAtomic(root, ".", name, bytes.NewReader(data), maxAttachmentBytes)
+	root.Close()
+	if err != nil {
+		os.RemoveAll(slot)
+		return driver.Attachment{}, err
+	}
+	return driver.Attachment{
+		ID:       id,
+		Name:     name,
+		MimeType: mimeType(name, head),
+		Size:     size,
+		Path:     filepath.Join(slot, name),
+	}, nil
 }
 
 // Resolve returns the stored attachment's metadata and absolute path on disk.

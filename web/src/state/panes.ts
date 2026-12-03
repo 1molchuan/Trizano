@@ -9,8 +9,8 @@ import { create } from "zustand";
 
 import { isRecord, readJSON, writeJSON } from "~/lib/safeStorage";
 
-export type PaneKind = "tasks" | "terminal" | "diff" | "files" | "sidechat";
-const PANE_KINDS: readonly PaneKind[] = ["tasks", "terminal", "diff", "files", "sidechat"];
+export type PaneKind = "tasks" | "terminal" | "diff" | "files" | "sidechat" | "services" | "browser";
+const PANE_KINDS: readonly PaneKind[] = ["tasks", "terminal", "diff", "files", "sidechat", "services", "browser"];
 /**
  * A column's panes are its tabs, in order, active the one it shows; width
  * is px, 0 until the column is resized (the default is derived from the
@@ -48,6 +48,8 @@ export interface PanesState {
   files: Record<string, FilesState>;
   /** By wsKey: the terminal shown. */
   terminals: Record<string, string | null>;
+  /** By nodeId: the browser tab shown. */
+  browserTabs: Record<string, string | null>;
   /** By wsKey. */
   diffScope: Record<string, DiffScope>;
   /** By scope: when finished tasks were cleared, in ms. */
@@ -66,6 +68,7 @@ const initial: PanesState = {
   lastLayout: EMPTY_LAYOUT,
   files: {},
   terminals: {},
+  browserTabs: {},
   diffScope: {},
   tasksClearedAt: {},
 };
@@ -120,6 +123,7 @@ function panesOf(raw: unknown): PanesState | undefined {
     lastLayout: { ...(layoutFrom(raw.lastLayout) ?? EMPTY_LAYOUT), maximized: null },
     files: entriesOf(raw.files, isFiles),
     terminals: entriesOf(raw.terminals, (x): x is string | null => x === null || typeof x === "string"),
+    browserTabs: entriesOf(raw.browserTabs, (x): x is string | null => x === null || typeof x === "string"),
     diffScope: entriesOf(raw.diffScope, (x): x is DiffScope => typeof x === "string"),
     tasksClearedAt: entriesOf(raw.tasksClearedAt, isNumber),
   };
@@ -159,6 +163,10 @@ export function useFiles(wsKey: string): FilesState {
 
 export function useTerminal(wsKey: string): string | null {
   return usePanes((s) => s.terminals[wsKey] ?? null);
+}
+
+export function useBrowserTab(nodeId: string): string | null {
+  return usePanes((s) => s.browserTabs[nodeId] ?? null);
 }
 
 export function useDiffScope(wsKey: string): DiffScope {
@@ -415,6 +423,13 @@ export const panes = {
   },
   setTerminal(wsKey: string, name: string | null) {
     usePanes.setState((s) => ({ terminals: { ...s.terminals, [wsKey]: name } }));
+  },
+  openBrowserTab(scope: string, nodeId: string, name: string) {
+    panes.open(scope, "browser");
+    panes.setBrowserTab(nodeId, name);
+  },
+  setBrowserTab(nodeId: string, name: string | null) {
+    usePanes.setState((s) => ({ browserTabs: { ...s.browserTabs, [nodeId]: name } }));
   },
   setDiffScope(wsKey: string, scope: DiffScope) {
     usePanes.setState((s) => ({ diffScope: { ...s.diffScope, [wsKey]: scope } }));

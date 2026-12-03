@@ -14,6 +14,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Spinner } from "~/components/ui/spinner";
 import { optionChanges } from "~/lib/agentOptions";
 import { formatAnnotationsForPrompt, type TextAnnotation } from "~/lib/annotations";
+import { formatWebAnnotationsForPrompt } from "~/lib/webAnnotations";
 import { extractDelegationTokens, removeDelegationToken } from "~/lib/delegationTokens";
 import { isDiscussionSession, presetMeta } from "~/lib/discussion";
 import { fileIcon } from "~/lib/fileIcon";
@@ -34,8 +35,10 @@ import { timelineKey, useAppStore, useCommands, useNode } from "~/state/store";
 import { putSession } from "~/state/sync";
 import { useOverlay } from "~/state/overlay";
 import { attempt, toast } from "~/state/toast";
+import { useScopeWebAnnotations, webAnnotationsStore } from "~/state/webAnnotations";
 
 import { AnnotationDock } from "./AnnotationDock";
+import { WebAnnotationDock } from "./WebAnnotationDock";
 import { ChangesDock } from "./ChangesDock";
 import { useCommandMenu, type MenuSource } from "./CommandMenu";
 import { ContextRing } from "./ContextRing";
@@ -744,6 +747,7 @@ export function SessionComposer({
   const commands = useMemo(() => mergeSkillCommands(baseCommands, skills), [baseCommands, skills]);
   const api = nodeApi(nodeId).sessions;
   const scope = timelineKey(nodeId, session.name);
+  const webAnnotations = useScopeWebAnnotations(scope);
   const earlierChanges = useAppStore((s) => s.timelines[scope]?.earlierChanges);
   const serverQueue = session.queuedMessages ?? [];
   const queuedItems = useMemo<QueuedMessage[]>(
@@ -807,9 +811,16 @@ export function SessionComposer({
 
   /** Sends the annotations with the text; those added while it is on its way stay for the next message. */
   const sendWithAnnotations = async (t: string, atts: UploadedAttachment[], sendMode: SendMode) => {
-    const sent = annotations;
-    const ok = await send(formatAnnotationsForPrompt(sent, t), atts, sendMode);
-    if (ok) for (const a of sent) onRemoveAnnotation?.(a.id);
+    const sentText = annotations;
+    const sentWeb = webAnnotations;
+    const withTextAnns = formatAnnotationsForPrompt(sentText, t);
+    const webFormatted = formatWebAnnotationsForPrompt(sentWeb, withTextAnns);
+    const mergedAtts = [...webFormatted.attachments, ...atts];
+    const ok = await send(webFormatted.text, mergedAtts, sendMode);
+    if (ok) {
+      for (const a of sentText) onRemoveAnnotation?.(a.id);
+      for (const a of sentWeb) webAnnotationsStore.remove(scope, a.id);
+    }
     return ok;
   };
 
@@ -845,7 +856,7 @@ export function SessionComposer({
       attachments={attachments}
       onAttachmentsChange={setAttachments}
       uploadNodeId={nodeId}
-      hasExtraContent={annotations.length > 0}
+      hasExtraContent={annotations.length > 0 || webAnnotations.length > 0}
       above={
         <>
           <ChangesDock
@@ -858,6 +869,13 @@ export function SessionComposer({
               if (path) panes.showDiffFile(scope, key, path);
               else panes.open(scope, "diff");
             }}
+          />
+          <WebAnnotationDock
+            nodeId={nodeId}
+            annotations={webAnnotations}
+            onRemove={(id) => webAnnotationsStore.remove(scope, id)}
+            onRemoveScreenshot={(id) => webAnnotationsStore.removeScreenshot(scope, id)}
+            onClear={() => webAnnotationsStore.clear(scope)}
           />
           <AnnotationDock
             annotations={annotations}

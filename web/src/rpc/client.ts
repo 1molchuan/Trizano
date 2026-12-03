@@ -8,8 +8,10 @@ import { NodeService } from "@molchuan/proto/hub/v1/node";
 import { OrchestrationService } from "@molchuan/proto/hub/v1/orchestration";
 import { UsageService as HubUsageService } from "@molchuan/proto/hub/v1/usage";
 import { AgentService } from "@molchuan/proto/node/v1/agent";
+import { BrowserService } from "@molchuan/proto/node/v1/browser";
 import { FileService } from "@molchuan/proto/node/v1/file";
 import { GitService } from "@molchuan/proto/node/v1/git";
+import { PortService } from "@molchuan/proto/node/v1/port";
 import { SessionService } from "@molchuan/proto/node/v1/session";
 import { SystemService } from "@molchuan/proto/node/v1/system";
 import { TerminalService } from "@molchuan/proto/node/v1/terminal";
@@ -67,6 +69,8 @@ export interface NodeClients {
   workspaces: Client<typeof WorkspaceService>;
   sessions: Client<typeof SessionService>;
   terminals: Client<typeof TerminalService>;
+  ports: Client<typeof PortService>;
+  browser: Client<typeof BrowserService>;
   system: Client<typeof SystemService>;
   files: Client<typeof FileService>;
   git: Client<typeof GitService>;
@@ -85,6 +89,8 @@ export function nodeApi(nodeId: string): NodeClients {
       workspaces: make(WorkspaceService),
       sessions: make(SessionService),
       terminals: make(TerminalService),
+      ports: make(PortService),
+      browser: make(BrowserService),
       system: make(SystemService),
       files: make(FileService),
       git: make(GitService),

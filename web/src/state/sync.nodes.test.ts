@@ -51,6 +51,7 @@ vi.mock("~/rpc/client", async () => {
           listTasks: answer({ tasks: [] }),
         },
         terminals: { listTerminals: answer({ terminals: [] }) },
+        browser: { listTabs: answer({ tabs: [] }) },
         system: { getSettings: answer({ settings: undefined }) },
       };
     },

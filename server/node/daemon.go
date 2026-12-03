@@ -72,6 +72,9 @@ func (l Layout) Probe() string { return filepath.Join(l.Root, "probe") }
 // Attachments is where files attached to chat messages are stored.
 func (l Layout) Attachments() string { return filepath.Join(l.Root, "attachments") }
 
+// BrowserProfile is the persistent Chromium profile directory.
+func (l Layout) BrowserProfile() string { return filepath.Join(l.Root, "browser", "profile") }
+
 // ErrRunning is returned by Serve when another node daemon holds the layout.
 var ErrRunning = errors.New("a node daemon is already running")
 
