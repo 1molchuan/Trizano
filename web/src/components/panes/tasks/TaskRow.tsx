@@ -14,7 +14,7 @@ import { Markdown } from "~/components/Markdown";
 import { PanePlacementContext } from "~/components/panes/PaneFrame";
 import { useTimelineCtx } from "~/components/session/timeline/context";
 import { CopyButton } from "~/components/session/timeline/CopyButton";
-import { SubagentTrace } from "~/components/session/timeline/SubagentCard";
+import { SubagentTrace } from "~/components/session/timeline/SubagentTrace";
 import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { Spinner } from "~/components/ui/spinner";
@@ -97,7 +97,7 @@ export function TaskRow({ task, nodeId, scope, items }: { task: Task; nodeId: st
           {task.kind === TaskKind.SHELL && open && <TaskOutput nodeId={nodeId} name={task.name} running={running} />}
           <div className="flex items-center gap-2">
             {task.toolItem && items?.some((it) => it.id === task.toolItem) && <ShowInTimeline scope={scope} id={task.toolItem} />}
-            {running && <StopButton nodeId={nodeId} name={task.name} />}
+            {running && task.stoppable && <StopButton nodeId={nodeId} name={task.name} />}
           </div>
         </div>
       </CollapsiblePanel>

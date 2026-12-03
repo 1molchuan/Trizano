@@ -25,6 +25,7 @@ import { isMac } from "~/lib/platform";
 import { useSetting, type DeviceSettings } from "~/lib/settings";
 import { mergeSkillCommands, useWorkspaceSkills } from "~/lib/skills";
 import { clearStashedPrompts, removeStashedPrompt, stashPrompt, usePromptStash } from "~/lib/stash";
+import type { SubagentRef } from "~/lib/subagents";
 import { attachmentUrl, isImageMime, transferFiles, uploadAttachment, type UploadedAttachment } from "~/lib/uploads";
 import { cn, isComposing } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
@@ -48,6 +49,7 @@ import { usePendingPrompts, usePromptSlots, type AnswerFn, type MarkdownHandlers
 import { PlanToggle } from "./PlanToggle";
 import type { QueuedMessage } from "./queue";
 import { SendButton } from "./SendButton";
+import { SubagentsDock } from "./SubagentsDock";
 import { TelemetryBar } from "./TelemetryBar";
 
 export type { DraftAttachment };
@@ -724,6 +726,8 @@ export function SessionComposer({
   onHeightChange,
   side,
   markdown,
+  placeholder,
+  onOpenSubagent,
 }: {
   nodeId: string;
   session: Session;
@@ -740,6 +744,10 @@ export function SessionComposer({
   side?: SplitSide;
   /** What a prompt's markdown does with the files, commands and images it names. */
   markdown?: MarkdownHandlers;
+  /** Overrides the default idle/running placeholder (e.g. subagent follow-up). */
+  placeholder?: string;
+  /** Opens a running subagent from the "运行中 N" chip above the composer. */
+  onOpenSubagent?: (ref: SubagentRef) => void;
 }) {
   const agents = useNode(nodeId)?.agents ?? [];
   const baseCommands = useCommands(nodeId, session, agent);
@@ -842,6 +850,7 @@ export function SessionComposer({
     <Composer
       placeholder={
         slots.placeholder ??
+        placeholder ??
         (isDiscussion
           ? running
             ? "输入插话（Enter 排队，Alt+Enter 注入下一轮 · @ 参与者）"
@@ -859,17 +868,20 @@ export function SessionComposer({
       hasExtraContent={annotations.length > 0 || webAnnotations.length > 0}
       above={
         <>
-          <ChangesDock
-            items={items}
-            earlier={earlierChanges}
-            running={running}
-            onOpenDiff={(path) => {
-              const key = wsKey(nodeId, session.workspace);
-              panes.setDiffScope(key, "session");
-              if (path) panes.showDiffFile(scope, key, path);
-              else panes.open(scope, "diff");
-            }}
-          />
+          <div className="mb-1.5 flex flex-wrap items-center gap-1.5 empty:hidden">
+            {onOpenSubagent && <SubagentsDock nodeId={nodeId} session={session} onOpenSubagent={onOpenSubagent} />}
+            <ChangesDock
+              items={items}
+              earlier={earlierChanges}
+              running={running}
+              onOpenDiff={(path) => {
+                const key = wsKey(nodeId, session.workspace);
+                panes.setDiffScope(key, "session");
+                if (path) panes.showDiffFile(scope, key, path);
+                else panes.open(scope, "diff");
+              }}
+            />
+          </div>
           <WebAnnotationDock
             nodeId={nodeId}
             annotations={webAnnotations}
@@ -988,5 +1000,59 @@ export function SessionComposer({
         )
       }
     />
+  );
+}
+
+/**
+ * Read-only bar replacing SessionComposer while the subagent overlay shows a
+ * native subagent that cannot accept direct follow-up messages.
+ */
+export function ReadOnlySubagentComposer({
+  message,
+  onStop,
+  onHeightChange,
+}: {
+  message: string;
+  onStop?: () => Promise<void>;
+  onHeightChange: (px: number) => void;
+}) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [stopping, setStopping] = useState(false);
+
+  useLayoutEffect(() => {
+    const el = rootRef.current!;
+    const observer = new ResizeObserver(() => onHeightChange(el.offsetHeight));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [onHeightChange]);
+
+  return (
+    <div ref={rootRef} data-composer className="relative">
+      <div className="flex items-center gap-3 rounded-composer bg-card px-4 py-3 text-muted-foreground text-sm shadow-composer opacity-85">
+        <input
+          type="text"
+          readOnly
+          disabled
+          aria-label={message}
+          value={message}
+          className="min-w-0 flex-1 cursor-default bg-transparent text-muted-foreground text-sm outline-none"
+        />
+        {onStop && (
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            disabled={stopping}
+            onClick={() => {
+              setStopping(true);
+              void onStop().finally(() => setStopping(false));
+            }}
+            className="shrink-0"
+          >
+            停止
+          </Button>
+        )}
+      </div>
+    </div>
   );
 }
