@@ -1,7 +1,14 @@
 package node
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -64,7 +71,7 @@ func (s systemService) WatchHealth(ctx context.Context, req *nodev1.WatchHealthR
 	}
 }
 
-// shutdownDelay lets the Shutdown response reach the hub before the daemon exits.
+// shutdownDelay lets the Shutdown or InstallBuild response reach the hub before the daemon exits.
 const shutdownDelay = 200 * time.Millisecond
 
 func (s systemService) Shutdown(ctx context.Context, _ *nodev1.ShutdownRequest) (*nodev1.ShutdownResponse, error) {
@@ -77,9 +84,63 @@ func (s systemService) Shutdown(ctx context.Context, _ *nodev1.ShutdownRequest) 
 	return &nodev1.ShutdownResponse{}, nil
 }
 
-// InstallBuild installs the build an entry streams (decentralization-spec S17).
+// InstallBuild installs the build an entry streams, then has Serve return
+// Restart so main switches to it (decentralization-spec S17).
 func (s systemService) InstallBuild(ctx context.Context, stream nodev1connect.SystemServiceInstallBuildServerStream) (*nodev1.InstallBuildResponse, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, "InstallBuild 尚未实现")
+	first, err := stream.Receive()
+	if err != nil {
+		return nil, err
+	}
+	start := first.GetStart()
+	bin := filepath.Join(s.n.layout.Root, "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		return nil, err
+	}
+	tmp, err := os.CreateTemp(bin, ".molchuan-node-*")
+	if err != nil {
+		return nil, err
+	}
+	// After the rename there is nothing left to remove.
+	defer os.Remove(tmp.Name())
+	defer tmp.Close()
+	h := sha256.New()
+	var size uint64
+	for {
+		msg, err := stream.Receive()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		if _, err := io.MultiWriter(tmp, h).Write(msg.GetChunk()); err != nil {
+			return nil, err
+		}
+		size += uint64(len(msg.GetChunk()))
+	}
+	sum := h.Sum(nil)
+	build := hex.EncodeToString(sum)[:12]
+	if size != start.Size || !bytes.Equal(sum, start.Sha256) || build != start.Build {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "收到的程序与声明的不符（%d 字节，构建 %s）", size, build)
+	}
+	if err := tmp.Chmod(0o755); err != nil {
+		return nil, err
+	}
+	if err := tmp.Close(); err != nil {
+		return nil, err
+	}
+	dst := s.n.layout.BuildBin(build)
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return nil, err
+	}
+	if err := os.Rename(tmp.Name(), dst); err != nil {
+		return nil, err
+	}
+	s.n.restart.Store(&dst)
+	s.n.sessions.Close()
+	s.n.bridge.Shutdown()
+	time.AfterFunc(shutdownDelay, s.n.stop)
+	return &nodev1.InstallBuildResponse{}, nil
 }
 
 func (s systemService) OpenControlBridge(ctx context.Context, stream nodev1connect.SystemServiceOpenControlBridgeServerStream) error {

@@ -10,6 +10,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -38,7 +39,11 @@ const (
 )
 
 type Node struct {
-	stop func()
+	layout Layout
+	stop   func()
+	// restart is the program InstallBuild placed for main to switch to once
+	// Serve returns.
+	restart atomic.Pointer[string]
 	// connectors keep the reverse connections to the entries
 	// (decentralization-spec S9.2).
 	connectors  *connectors
@@ -84,6 +89,7 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 		return nil, err
 	}
 	n := &Node{
+		layout:      layout,
 		stop:        stop,
 		info:        info,
 		store:       st,

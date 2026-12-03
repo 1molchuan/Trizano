@@ -605,3 +605,8 @@ P0 不改持久化格式，在单入口形态下完成了安全边界收紧、�
 - 入口开放 `EntryService.SyncRoster`（`server/hub/entry_sync.go`，请求体上限 4 MiB，不需要设备登录），入口之间直接补齐名册，不再依赖节点转达。
 - 接收方依次校验时间戳（±5 分钟内）、绑定接收方公钥 SHA-256 的 P-256 签名（不通过返回 `Unauthenticated`），以及调用方公钥是否为当前名册中的有效 `ROLE_ENTRY` 成员（否则返回 `PermissionDenied`）；通过后调用 `entryRoster.merge` 合并并返回本入口持有的全部条。
 - 调用方对名册里除自己以外、`origin` 非空的每个有效入口发起同步并合并响应，时机为 hub 启动后一次、名册条集合变大时，以及之后每 10 分钟一次；失败只记警告日志，依赖集合只增的幂等性避免同步成环。
+
+### P2：反向节点自动更新
+
+- **入口推送**：反向节点按同一套 `shouldReplace` 规则与 `running`/`endsTurn` 检查判断更新（任一方是开发构建时仅由名册的根入口推送，免得两个入口来回替换）。有进行中的 turn 时显示 `pending_build` 等它结束；空闲时入口经 `SystemService.InstallBuild` 客户端流按 1 MiB 的块推送 `dist/` 里对应平台的程序，然后断开，等节点用新程序重连。
+- **节点安装与切换**：节点把收到的程序写进 `<root>/bin/` 下的临时文件，大小、`sha256` 和由 `sha256` 得出的构建 ID 都与声明一致才按构建 ID 改名到 `<root>/bin/<build>/molchuan-node`（0755），否则返回 `InvalidArgument`。随后按 `Shutdown` 流程停掉会话与控制桥，`Serve` 清理完锁和数据库后返回 `node.Restart{Exe}`，`cmd/molchuan-node` 在 Unix 上原地 `syscall.Exec`（进程号不变，systemd、launchd 察觉不到），在 Windows 上用新程序拉起分离的守护进程后退出。hub 代理拒绝客户端调用 `InstallBuild`（403），旧构建目录由新进程启动时的 `pruneBuilds` 回收。

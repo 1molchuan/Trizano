@@ -250,15 +250,16 @@ func (h *Hub) addSSHNode(n store.Node) *hubv1.Node {
 	})
 }
 
-func (h *Hub) expectedNodeBuild(goos, goarch string) (build, ver string) {
+func (h *Hub) expectedNodeBuild(goos, goarch string) (build, ver, path string, root bool) {
+	root = bytes.Equal(h.roster.root, h.auth.PublicKeySPKI())
 	if h.cfg.Dist.Dir != "" {
 		if bin, err := h.cfg.Dist.For(goos, goarch); err == nil {
 			b, err := buildid.Of(bin)
 			if err != nil {
 				slog.Warn("hash dist node binary", "bin", bin, "err", err)
-				return "", ""
+				return "", "", "", false
 			}
-			return b, version.Version
+			return b, version.Version, bin, root
 		} else if !errors.Is(err, os.ErrNotExist) {
 			slog.Warn("locate dist node binary", "os", goos, "arch", goarch, "err", err)
 		}
@@ -269,11 +270,11 @@ func (h *Hub) expectedNodeBuild(goos, goarch string) (build, ver string) {
 			if !errors.Is(err, os.ErrNotExist) {
 				slog.Warn("hash local node binary", "bin", h.cfg.Local.Bin, "err", err)
 			}
-			return "", ""
+			return "", "", "", false
 		}
-		return b, version.Version
+		return b, version.Version, h.cfg.Local.Bin, root
 	}
-	return "", ""
+	return "", "", "", false
 }
 
 // publish appends one of the entry's own events: a node's state or removal,

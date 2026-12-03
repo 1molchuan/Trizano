@@ -252,8 +252,8 @@ func (c approveCode) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// serveNode runs the node daemon of layout until the test ends.
-func serveNode(t *testing.T, bin string, layout node.Layout) {
+// serveNode runs the node daemon of layout until the test ends and returns its PID.
+func serveNode(t *testing.T, bin string, layout node.Layout) int {
 	t.Helper()
 	log, err := os.Create(layout.Log())
 	if err != nil {
@@ -268,6 +268,7 @@ func serveNode(t *testing.T, bin string, layout node.Layout) {
 	// Reaped at once, the daemon leaves no zombie for stopDaemon to wait on.
 	go cmd.Wait()
 	t.Cleanup(func() { stopDaemon(t, layout) })
+	return cmd.Process.Pid
 }
 
 // heldRoster evaluates the roster the node daemon of layout holds under

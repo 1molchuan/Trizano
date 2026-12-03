@@ -3,10 +3,14 @@ package nodes
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httputil"
+	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -27,6 +31,9 @@ const (
 	maxBackoff = 30 * time.Second
 	// A connection that stayed up this long resets the backoff.
 	stableAfter = time.Minute
+	// installChunkSize is the most program bytes a reverse node is sent in
+	// one InstallBuild message.
+	installChunkSize = 1 << 20
 )
 
 // A link can go silent without closing, as when the network under ssh goes
@@ -241,12 +248,21 @@ func (n *Node) connect(ctx context.Context) error {
 	// A daemon of another build is replaced right away when no turn runs on
 	// it; otherwise when its last running turn ends, not cutting one off.
 	pending := ""
+	var pushPath, pushVersion string
 	runningRef := buildRef{version: res.Info.Version, build: res.Info.Build}
 	if isReverse {
-		wantBuild, wantVer := rev.ExpectedBuild(res.Info.Os, res.Info.Arch)
-		if res.Info.Build != "" && shouldReplace(buildRef{version: wantVer, build: wantBuild}, runningRef) {
-			slog.Info("reverse node runs another build; update needed", "node", n.id, "running", res.Info.Build, "running_version", res.Info.Version, "hub", wantBuild, "hub_version", wantVer)
-			pending = wantBuild
+		wantBuild, wantVer, wantPath, isRoot := rev.ExpectedBuild(res.Info.Os, res.Info.Arch)
+		offer := buildRef{version: wantVer, build: wantBuild}
+		if res.Info.Build != "" && shouldReplace(offer, runningRef) && (isRoot || (version.IsRelease(wantVer) && version.IsRelease(res.Info.Version))) {
+			busy, err := running(ctx, client)
+			if err != nil {
+				return err
+			}
+			if !busy {
+				return n.installBuild(ctx, system, wantVer, wantPath)
+			}
+			slog.Info("reverse node runs another build; pushing after its turns end", "node", n.id, "running", res.Info.Build, "running_version", res.Info.Version, "hub", wantBuild, "hub_version", wantVer)
+			pending, pushPath, pushVersion = wantBuild, wantPath, wantVer
 		}
 	} else if shouldReplace(buildRef{version: link.Version, build: link.Build}, runningRef) {
 		busy, err := running(ctx, client)
@@ -289,7 +305,7 @@ func (n *Node) connect(ctx context.Context) error {
 		if msg.Event.GetRoster() != nil {
 			go n.onRoster().Changed(n.id)
 		}
-		if pending == "" || isReverse || !endsTurn(msg.Event) {
+		if pending == "" || !endsTurn(msg.Event) {
 			continue
 		}
 		busy, err := running(ctx, client)
@@ -297,6 +313,9 @@ func (n *Node) connect(ctx context.Context) error {
 			return err
 		}
 		if !busy {
+			if isReverse {
+				return n.installBuild(ctx, system, pushVersion, pushPath)
+			}
 			return n.replace(ctx, client, pending)
 		}
 	}
@@ -366,6 +385,40 @@ func (n *Node) replace(ctx context.Context, client *connect.Client, current stri
 			return errReplaced
 		}
 	}
+}
+
+// installBuild streams the node program at path to a reverse node, which
+// switches to it and reconnects (decentralization-spec S17).
+func (n *Node) installBuild(ctx context.Context, system nodev1connect.SystemServiceClient, ver, path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	sum := sha256.Sum256(data)
+	build := hex.EncodeToString(sum[:])[:12]
+	n.connecting("更新节点程序 " + build)
+	ctx, cancel := context.WithTimeout(ctx, installTimeout)
+	defer cancel()
+	stream, err := system.InstallBuild(ctx)
+	if err != nil {
+		return err
+	}
+	reqs := []*nodev1.InstallBuildRequest{{Kind: &nodev1.InstallBuildRequest_Start{Start: &nodev1.InstallBuildStart{
+		Version: ver, Build: build, Sha256: sum[:], Size: uint64(len(data)),
+	}}}}
+	for chunk := range slices.Chunk(data, installChunkSize) {
+		reqs = append(reqs, &nodev1.InstallBuildRequest{Kind: &nodev1.InstallBuildRequest_Chunk{Chunk: chunk}})
+	}
+	for _, req := range reqs {
+		// A node that refuses the build ends the stream; CloseAndReceive says why.
+		if stream.Send(req) != nil {
+			break
+		}
+	}
+	if _, err := stream.CloseAndReceive(); err != nil {
+		return err
+	}
+	return errReplaced
 }
 
 func (n *Node) online() bool {
