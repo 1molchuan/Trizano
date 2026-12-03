@@ -757,7 +757,7 @@ func (x *CaptureAnnotationRequest) GetWithScreenshot() bool {
 	return false
 }
 
-type AnnotationRegionItem struct {
+type AnnotatedElement struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Tag           string                 `protobuf:"bytes,1,opt,name=tag,proto3" json:"tag,omitempty"`
 	Text          string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
@@ -768,20 +768,20 @@ type AnnotationRegionItem struct {
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *AnnotationRegionItem) Reset() {
-	*x = AnnotationRegionItem{}
+func (x *AnnotatedElement) Reset() {
+	*x = AnnotatedElement{}
 	mi := &file_molchuan_node_v1_browser_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *AnnotationRegionItem) String() string {
+func (x *AnnotatedElement) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*AnnotationRegionItem) ProtoMessage() {}
+func (*AnnotatedElement) ProtoMessage() {}
 
-func (x *AnnotationRegionItem) ProtoReflect() protoreflect.Message {
+func (x *AnnotatedElement) ProtoReflect() protoreflect.Message {
 	mi := &file_molchuan_node_v1_browser_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -793,40 +793,40 @@ func (x *AnnotationRegionItem) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use AnnotationRegionItem.ProtoReflect.Descriptor instead.
-func (*AnnotationRegionItem) Descriptor() ([]byte, []int) {
+// Deprecated: Use AnnotatedElement.ProtoReflect.Descriptor instead.
+func (*AnnotatedElement) Descriptor() ([]byte, []int) {
 	return file_molchuan_node_v1_browser_proto_rawDescGZIP(), []int{9}
 }
 
-func (x *AnnotationRegionItem) GetTag() string {
+func (x *AnnotatedElement) GetTag() string {
 	if x != nil {
 		return x.Tag
 	}
 	return ""
 }
 
-func (x *AnnotationRegionItem) GetText() string {
+func (x *AnnotatedElement) GetText() string {
 	if x != nil {
 		return x.Text
 	}
 	return ""
 }
 
-func (x *AnnotationRegionItem) GetSelector() string {
+func (x *AnnotatedElement) GetSelector() string {
 	if x != nil {
 		return x.Selector
 	}
 	return ""
 }
 
-func (x *AnnotationRegionItem) GetComponent() string {
+func (x *AnnotatedElement) GetComponent() string {
 	if x != nil {
 		return x.Component
 	}
 	return ""
 }
 
-func (x *AnnotationRegionItem) GetSource() string {
+func (x *AnnotatedElement) GetSource() string {
 	if x != nil {
 		return x.Source
 	}
@@ -834,26 +834,19 @@ func (x *AnnotationRegionItem) GetSource() string {
 }
 
 type CaptureAnnotationResponse struct {
-	state              protoimpl.MessageState  `protogen:"open.v1"`
-	Url                string                  `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
-	ViewportWidth      uint32                  `protobuf:"varint,2,opt,name=viewport_width,json=viewportWidth,proto3" json:"viewport_width,omitempty"`
-	ViewportHeight     uint32                  `protobuf:"varint,3,opt,name=viewport_height,json=viewportHeight,proto3" json:"viewport_height,omitempty"`
-	Dpr                float32                 `protobuf:"fixed32,4,opt,name=dpr,proto3" json:"dpr,omitempty"`
-	Bounds             *BrowserRect            `protobuf:"bytes,5,opt,name=bounds,proto3" json:"bounds,omitempty"`
-	IsRegion           bool                    `protobuf:"varint,6,opt,name=is_region,json=isRegion,proto3" json:"is_region,omitempty"`
-	Tag                string                  `protobuf:"bytes,7,opt,name=tag,proto3" json:"tag,omitempty"`
-	Text               string                  `protobuf:"bytes,8,opt,name=text,proto3" json:"text,omitempty"`
-	Selector           string                  `protobuf:"bytes,9,opt,name=selector,proto3" json:"selector,omitempty"`
-	Component          string                  `protobuf:"bytes,10,opt,name=component,proto3" json:"component,omitempty"`
-	Source             string                  `protobuf:"bytes,11,opt,name=source,proto3" json:"source,omitempty"`
-	AncestorSelector   string                  `protobuf:"bytes,12,opt,name=ancestor_selector,json=ancestorSelector,proto3" json:"ancestor_selector,omitempty"`
-	Items              []*AnnotationRegionItem `protobuf:"bytes,13,rep,name=items,proto3" json:"items,omitempty"`
-	AttachmentId       string                  `protobuf:"bytes,14,opt,name=attachment_id,json=attachmentId,proto3" json:"attachment_id,omitempty"`
-	AttachmentName     string                  `protobuf:"bytes,15,opt,name=attachment_name,json=attachmentName,proto3" json:"attachment_name,omitempty"`
-	AttachmentSize     int64                   `protobuf:"varint,16,opt,name=attachment_size,json=attachmentSize,proto3" json:"attachment_size,omitempty"`
-	AttachmentMimeType string                  `protobuf:"bytes,17,opt,name=attachment_mime_type,json=attachmentMimeType,proto3" json:"attachment_mime_type,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Url            string                 `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
+	ViewportWidth  uint32                 `protobuf:"varint,2,opt,name=viewport_width,json=viewportWidth,proto3" json:"viewport_width,omitempty"`
+	ViewportHeight uint32                 `protobuf:"varint,3,opt,name=viewport_height,json=viewportHeight,proto3" json:"viewport_height,omitempty"`
+	Dpr            float32                `protobuf:"fixed32,4,opt,name=dpr,proto3" json:"dpr,omitempty"`
+	Bounds         *BrowserRect           `protobuf:"bytes,5,opt,name=bounds,proto3" json:"bounds,omitempty"`
+	// Populated for point-click annotations; unset for region drag annotations.
+	Element          *AnnotatedElement   `protobuf:"bytes,6,opt,name=element,proto3" json:"element,omitempty"`
+	AncestorSelector string              `protobuf:"bytes,7,opt,name=ancestor_selector,json=ancestorSelector,proto3" json:"ancestor_selector,omitempty"`
+	Items            []*AnnotatedElement `protobuf:"bytes,8,rep,name=items,proto3" json:"items,omitempty"`
+	Screenshot       *Attachment         `protobuf:"bytes,9,opt,name=screenshot,proto3" json:"screenshot,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *CaptureAnnotationResponse) Reset() {
@@ -921,46 +914,11 @@ func (x *CaptureAnnotationResponse) GetBounds() *BrowserRect {
 	return nil
 }
 
-func (x *CaptureAnnotationResponse) GetIsRegion() bool {
+func (x *CaptureAnnotationResponse) GetElement() *AnnotatedElement {
 	if x != nil {
-		return x.IsRegion
+		return x.Element
 	}
-	return false
-}
-
-func (x *CaptureAnnotationResponse) GetTag() string {
-	if x != nil {
-		return x.Tag
-	}
-	return ""
-}
-
-func (x *CaptureAnnotationResponse) GetText() string {
-	if x != nil {
-		return x.Text
-	}
-	return ""
-}
-
-func (x *CaptureAnnotationResponse) GetSelector() string {
-	if x != nil {
-		return x.Selector
-	}
-	return ""
-}
-
-func (x *CaptureAnnotationResponse) GetComponent() string {
-	if x != nil {
-		return x.Component
-	}
-	return ""
-}
-
-func (x *CaptureAnnotationResponse) GetSource() string {
-	if x != nil {
-		return x.Source
-	}
-	return ""
+	return nil
 }
 
 func (x *CaptureAnnotationResponse) GetAncestorSelector() string {
@@ -970,39 +928,18 @@ func (x *CaptureAnnotationResponse) GetAncestorSelector() string {
 	return ""
 }
 
-func (x *CaptureAnnotationResponse) GetItems() []*AnnotationRegionItem {
+func (x *CaptureAnnotationResponse) GetItems() []*AnnotatedElement {
 	if x != nil {
 		return x.Items
 	}
 	return nil
 }
 
-func (x *CaptureAnnotationResponse) GetAttachmentId() string {
+func (x *CaptureAnnotationResponse) GetScreenshot() *Attachment {
 	if x != nil {
-		return x.AttachmentId
+		return x.Screenshot
 	}
-	return ""
-}
-
-func (x *CaptureAnnotationResponse) GetAttachmentName() string {
-	if x != nil {
-		return x.AttachmentName
-	}
-	return ""
-}
-
-func (x *CaptureAnnotationResponse) GetAttachmentSize() int64 {
-	if x != nil {
-		return x.AttachmentSize
-	}
-	return 0
-}
-
-func (x *CaptureAnnotationResponse) GetAttachmentMimeType() string {
-	if x != nil {
-		return x.AttachmentMimeType
-	}
-	return ""
+	return nil
 }
 
 type BrowserViewport struct {
@@ -1784,7 +1721,7 @@ var File_molchuan_node_v1_browser_proto protoreflect.FileDescriptor
 
 const file_molchuan_node_v1_browser_proto_rawDesc = "" +
 	"\n" +
-	"\x1emolchuan/node/v1/browser.proto\x12\x10molchuan.node.v1\"\xaf\x02\n" +
+	"\x1emolchuan/node/v1/browser.proto\x12\x10molchuan.node.v1\x1a\x1bmolchuan/node/v1/item.proto\"\xaf\x02\n" +
 	"\n" +
 	"BrowserTab\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
@@ -1820,32 +1757,25 @@ const file_molchuan_node_v1_browser_proto_rawDesc = "" +
 	"\x18CaptureAnnotationRequest\x12\x10\n" +
 	"\x03tab\x18\x01 \x01(\tR\x03tab\x121\n" +
 	"\x04rect\x18\x02 \x01(\v2\x1d.molchuan.node.v1.BrowserRectR\x04rect\x12'\n" +
-	"\x0fwith_screenshot\x18\x03 \x01(\bR\x0ewithScreenshot\"\x8e\x01\n" +
-	"\x14AnnotationRegionItem\x12\x10\n" +
+	"\x0fwith_screenshot\x18\x03 \x01(\bR\x0ewithScreenshot\"\x8a\x01\n" +
+	"\x10AnnotatedElement\x12\x10\n" +
 	"\x03tag\x18\x01 \x01(\tR\x03tag\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x1a\n" +
 	"\bselector\x18\x03 \x01(\tR\bselector\x12\x1c\n" +
 	"\tcomponent\x18\x04 \x01(\tR\tcomponent\x12\x16\n" +
-	"\x06source\x18\x05 \x01(\tR\x06source\"\xef\x04\n" +
+	"\x06source\x18\x05 \x01(\tR\x06source\"\xa9\x03\n" +
 	"\x19CaptureAnnotationResponse\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12%\n" +
 	"\x0eviewport_width\x18\x02 \x01(\rR\rviewportWidth\x12'\n" +
 	"\x0fviewport_height\x18\x03 \x01(\rR\x0eviewportHeight\x12\x10\n" +
 	"\x03dpr\x18\x04 \x01(\x02R\x03dpr\x125\n" +
-	"\x06bounds\x18\x05 \x01(\v2\x1d.molchuan.node.v1.BrowserRectR\x06bounds\x12\x1b\n" +
-	"\tis_region\x18\x06 \x01(\bR\bisRegion\x12\x10\n" +
-	"\x03tag\x18\a \x01(\tR\x03tag\x12\x12\n" +
-	"\x04text\x18\b \x01(\tR\x04text\x12\x1a\n" +
-	"\bselector\x18\t \x01(\tR\bselector\x12\x1c\n" +
-	"\tcomponent\x18\n" +
-	" \x01(\tR\tcomponent\x12\x16\n" +
-	"\x06source\x18\v \x01(\tR\x06source\x12+\n" +
-	"\x11ancestor_selector\x18\f \x01(\tR\x10ancestorSelector\x12<\n" +
-	"\x05items\x18\r \x03(\v2&.molchuan.node.v1.AnnotationRegionItemR\x05items\x12#\n" +
-	"\rattachment_id\x18\x0e \x01(\tR\fattachmentId\x12'\n" +
-	"\x0fattachment_name\x18\x0f \x01(\tR\x0eattachmentName\x12'\n" +
-	"\x0fattachment_size\x18\x10 \x01(\x03R\x0eattachmentSize\x120\n" +
-	"\x14attachment_mime_type\x18\x11 \x01(\tR\x12attachmentMimeType\"\x81\x01\n" +
+	"\x06bounds\x18\x05 \x01(\v2\x1d.molchuan.node.v1.BrowserRectR\x06bounds\x12<\n" +
+	"\aelement\x18\x06 \x01(\v2\".molchuan.node.v1.AnnotatedElementR\aelement\x12+\n" +
+	"\x11ancestor_selector\x18\a \x01(\tR\x10ancestorSelector\x128\n" +
+	"\x05items\x18\b \x03(\v2\".molchuan.node.v1.AnnotatedElementR\x05items\x12<\n" +
+	"\n" +
+	"screenshot\x18\t \x01(\v2\x1c.molchuan.node.v1.AttachmentR\n" +
+	"screenshot\"\x81\x01\n" +
 	"\x0fBrowserViewport\x12\x14\n" +
 	"\x05width\x18\x01 \x01(\rR\x05width\x12\x16\n" +
 	"\x06height\x18\x02 \x01(\rR\x06height\x12\x10\n" +
@@ -1957,7 +1887,7 @@ var file_molchuan_node_v1_browser_proto_goTypes = []any{
 	(*CloseTabRequest)(nil),           // 10: molchuan.node.v1.CloseTabRequest
 	(*CloseTabResponse)(nil),          // 11: molchuan.node.v1.CloseTabResponse
 	(*CaptureAnnotationRequest)(nil),  // 12: molchuan.node.v1.CaptureAnnotationRequest
-	(*AnnotationRegionItem)(nil),      // 13: molchuan.node.v1.AnnotationRegionItem
+	(*AnnotatedElement)(nil),          // 13: molchuan.node.v1.AnnotatedElement
 	(*CaptureAnnotationResponse)(nil), // 14: molchuan.node.v1.CaptureAnnotationResponse
 	(*BrowserViewport)(nil),           // 15: molchuan.node.v1.BrowserViewport
 	(*BrowserNavAction)(nil),          // 16: molchuan.node.v1.BrowserNavAction
@@ -1967,41 +1897,44 @@ var file_molchuan_node_v1_browser_proto_goTypes = []any{
 	(*BrowserHitResult)(nil),          // 20: molchuan.node.v1.BrowserHitResult
 	(*AttachTabRequest)(nil),          // 21: molchuan.node.v1.AttachTabRequest
 	(*AttachTabResponse)(nil),         // 22: molchuan.node.v1.AttachTabResponse
+	(*Attachment)(nil),                // 23: molchuan.node.v1.Attachment
 }
 var file_molchuan_node_v1_browser_proto_depIdxs = []int32{
 	4,  // 0: molchuan.node.v1.ListTabsResponse.tabs:type_name -> molchuan.node.v1.BrowserTab
 	4,  // 1: molchuan.node.v1.CreateTabResponse.tab:type_name -> molchuan.node.v1.BrowserTab
 	5,  // 2: molchuan.node.v1.CaptureAnnotationRequest.rect:type_name -> molchuan.node.v1.BrowserRect
 	5,  // 3: molchuan.node.v1.CaptureAnnotationResponse.bounds:type_name -> molchuan.node.v1.BrowserRect
-	13, // 4: molchuan.node.v1.CaptureAnnotationResponse.items:type_name -> molchuan.node.v1.AnnotationRegionItem
-	0,  // 5: molchuan.node.v1.BrowserNavAction.kind:type_name -> molchuan.node.v1.BrowserNavKind
-	1,  // 6: molchuan.node.v1.BrowserMouseInput.kind:type_name -> molchuan.node.v1.BrowserMouseKind
-	2,  // 7: molchuan.node.v1.BrowserKeyInput.kind:type_name -> molchuan.node.v1.BrowserKeyKind
-	3,  // 8: molchuan.node.v1.BrowserFrame.format:type_name -> molchuan.node.v1.BrowserFrameFormat
-	5,  // 9: molchuan.node.v1.BrowserHitResult.rect:type_name -> molchuan.node.v1.BrowserRect
-	15, // 10: molchuan.node.v1.AttachTabRequest.viewport:type_name -> molchuan.node.v1.BrowserViewport
-	16, // 11: molchuan.node.v1.AttachTabRequest.nav:type_name -> molchuan.node.v1.BrowserNavAction
-	17, // 12: molchuan.node.v1.AttachTabRequest.mouse:type_name -> molchuan.node.v1.BrowserMouseInput
-	18, // 13: molchuan.node.v1.AttachTabRequest.key:type_name -> molchuan.node.v1.BrowserKeyInput
-	5,  // 14: molchuan.node.v1.AttachTabRequest.hit_test:type_name -> molchuan.node.v1.BrowserRect
-	19, // 15: molchuan.node.v1.AttachTabResponse.frame:type_name -> molchuan.node.v1.BrowserFrame
-	4,  // 16: molchuan.node.v1.AttachTabResponse.state:type_name -> molchuan.node.v1.BrowserTab
-	20, // 17: molchuan.node.v1.AttachTabResponse.hit:type_name -> molchuan.node.v1.BrowserHitResult
-	6,  // 18: molchuan.node.v1.BrowserService.ListTabs:input_type -> molchuan.node.v1.ListTabsRequest
-	8,  // 19: molchuan.node.v1.BrowserService.CreateTab:input_type -> molchuan.node.v1.CreateTabRequest
-	10, // 20: molchuan.node.v1.BrowserService.CloseTab:input_type -> molchuan.node.v1.CloseTabRequest
-	12, // 21: molchuan.node.v1.BrowserService.CaptureAnnotation:input_type -> molchuan.node.v1.CaptureAnnotationRequest
-	21, // 22: molchuan.node.v1.BrowserService.AttachTab:input_type -> molchuan.node.v1.AttachTabRequest
-	7,  // 23: molchuan.node.v1.BrowserService.ListTabs:output_type -> molchuan.node.v1.ListTabsResponse
-	9,  // 24: molchuan.node.v1.BrowserService.CreateTab:output_type -> molchuan.node.v1.CreateTabResponse
-	11, // 25: molchuan.node.v1.BrowserService.CloseTab:output_type -> molchuan.node.v1.CloseTabResponse
-	14, // 26: molchuan.node.v1.BrowserService.CaptureAnnotation:output_type -> molchuan.node.v1.CaptureAnnotationResponse
-	22, // 27: molchuan.node.v1.BrowserService.AttachTab:output_type -> molchuan.node.v1.AttachTabResponse
-	23, // [23:28] is the sub-list for method output_type
-	18, // [18:23] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	13, // 4: molchuan.node.v1.CaptureAnnotationResponse.element:type_name -> molchuan.node.v1.AnnotatedElement
+	13, // 5: molchuan.node.v1.CaptureAnnotationResponse.items:type_name -> molchuan.node.v1.AnnotatedElement
+	23, // 6: molchuan.node.v1.CaptureAnnotationResponse.screenshot:type_name -> molchuan.node.v1.Attachment
+	0,  // 7: molchuan.node.v1.BrowserNavAction.kind:type_name -> molchuan.node.v1.BrowserNavKind
+	1,  // 8: molchuan.node.v1.BrowserMouseInput.kind:type_name -> molchuan.node.v1.BrowserMouseKind
+	2,  // 9: molchuan.node.v1.BrowserKeyInput.kind:type_name -> molchuan.node.v1.BrowserKeyKind
+	3,  // 10: molchuan.node.v1.BrowserFrame.format:type_name -> molchuan.node.v1.BrowserFrameFormat
+	5,  // 11: molchuan.node.v1.BrowserHitResult.rect:type_name -> molchuan.node.v1.BrowserRect
+	15, // 12: molchuan.node.v1.AttachTabRequest.viewport:type_name -> molchuan.node.v1.BrowserViewport
+	16, // 13: molchuan.node.v1.AttachTabRequest.nav:type_name -> molchuan.node.v1.BrowserNavAction
+	17, // 14: molchuan.node.v1.AttachTabRequest.mouse:type_name -> molchuan.node.v1.BrowserMouseInput
+	18, // 15: molchuan.node.v1.AttachTabRequest.key:type_name -> molchuan.node.v1.BrowserKeyInput
+	5,  // 16: molchuan.node.v1.AttachTabRequest.hit_test:type_name -> molchuan.node.v1.BrowserRect
+	19, // 17: molchuan.node.v1.AttachTabResponse.frame:type_name -> molchuan.node.v1.BrowserFrame
+	4,  // 18: molchuan.node.v1.AttachTabResponse.state:type_name -> molchuan.node.v1.BrowserTab
+	20, // 19: molchuan.node.v1.AttachTabResponse.hit:type_name -> molchuan.node.v1.BrowserHitResult
+	6,  // 20: molchuan.node.v1.BrowserService.ListTabs:input_type -> molchuan.node.v1.ListTabsRequest
+	8,  // 21: molchuan.node.v1.BrowserService.CreateTab:input_type -> molchuan.node.v1.CreateTabRequest
+	10, // 22: molchuan.node.v1.BrowserService.CloseTab:input_type -> molchuan.node.v1.CloseTabRequest
+	12, // 23: molchuan.node.v1.BrowserService.CaptureAnnotation:input_type -> molchuan.node.v1.CaptureAnnotationRequest
+	21, // 24: molchuan.node.v1.BrowserService.AttachTab:input_type -> molchuan.node.v1.AttachTabRequest
+	7,  // 25: molchuan.node.v1.BrowserService.ListTabs:output_type -> molchuan.node.v1.ListTabsResponse
+	9,  // 26: molchuan.node.v1.BrowserService.CreateTab:output_type -> molchuan.node.v1.CreateTabResponse
+	11, // 27: molchuan.node.v1.BrowserService.CloseTab:output_type -> molchuan.node.v1.CloseTabResponse
+	14, // 28: molchuan.node.v1.BrowserService.CaptureAnnotation:output_type -> molchuan.node.v1.CaptureAnnotationResponse
+	22, // 29: molchuan.node.v1.BrowserService.AttachTab:output_type -> molchuan.node.v1.AttachTabResponse
+	25, // [25:30] is the sub-list for method output_type
+	20, // [20:25] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_molchuan_node_v1_browser_proto_init() }
@@ -2009,6 +1942,7 @@ func file_molchuan_node_v1_browser_proto_init() {
 	if File_molchuan_node_v1_browser_proto != nil {
 		return
 	}
+	file_molchuan_node_v1_item_proto_init()
 	file_molchuan_node_v1_browser_proto_msgTypes[17].OneofWrappers = []any{
 		(*AttachTabRequest_StartTab)(nil),
 		(*AttachTabRequest_Viewport)(nil),

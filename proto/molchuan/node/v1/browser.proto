@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package molchuan.node.v1;
 
+import "molchuan/node/v1/item.proto";
+
 option java_multiple_files = true;
 
 // BrowserService manages headless Chromium tabs on the node, streams frames to
@@ -71,7 +73,7 @@ message CaptureAnnotationRequest {
   bool with_screenshot = 3;
 }
 
-message AnnotationRegionItem {
+message AnnotatedElement {
   string tag = 1;
   string text = 2;
   string selector = 3;
@@ -85,18 +87,11 @@ message CaptureAnnotationResponse {
   uint32 viewport_height = 3;
   float dpr = 4;
   BrowserRect bounds = 5;
-  bool is_region = 6;
-  string tag = 7;
-  string text = 8;
-  string selector = 9;
-  string component = 10;
-  string source = 11;
-  string ancestor_selector = 12;
-  repeated AnnotationRegionItem items = 13;
-  string attachment_id = 14;
-  string attachment_name = 15;
-  int64 attachment_size = 16;
-  string attachment_mime_type = 17;
+  // Populated for point-click annotations; unset for region drag annotations.
+  AnnotatedElement element = 6;
+  string ancestor_selector = 7;
+  repeated AnnotatedElement items = 8;
+  Attachment screenshot = 9;
 }
 
 message BrowserViewport {
