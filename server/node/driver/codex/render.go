@@ -29,10 +29,11 @@ func renderItem(t *threadItem, completed bool) *nodev1.Item {
 		}
 		it.Body = &nodev1.Item_Reasoning{Reasoning: &nodev1.Reasoning{Text: text, Streaming: !completed}}
 	case "commandExecution":
+		kind, title := commandKindAndTitle(t.Command, t.CommandActions)
 		call := &nodev1.ToolCall{
 			Name:   t.Type,
-			Kind:   nodev1.ToolKind_TOOL_KIND_SHELL,
-			Title:  t.Command,
+			Kind:   kind,
+			Title:  title,
 			Status: toolStatus(t.Status),
 			Detail: &nodev1.ToolCall_Shell{Shell: &nodev1.ShellDetail{Command: t.Command, Cwd: t.Cwd, ExitCode: t.ExitCode}},
 		}
@@ -82,15 +83,6 @@ func renderItem(t *threadItem, completed bool) *nodev1.Item {
 		it.Body = &nodev1.Item_Tool{Tool: call}
 	case "collabAgentToolCall":
 		first, _, _ := strings.Cut(strings.TrimSpace(t.Prompt), "\n")
-		sub := &nodev1.SubagentDetail{
-			SubagentType: t.Tool,
-			Model:        t.Model,
-			Prompt:       t.Prompt,
-			Background:   t.Tool == "spawnAgent",
-		}
-		if len(t.ReceiverThreadIDs) > 0 {
-			sub.SubagentId = t.ReceiverThreadIDs[0]
-		}
 		var msgs []string
 		for _, id := range t.ReceiverThreadIDs {
 			if st, ok := t.AgentsStates[id]; ok && st.Message != nil && strings.TrimSpace(*st.Message) != "" {
@@ -104,15 +96,27 @@ func renderItem(t *threadItem, completed bool) *nodev1.Item {
 				}
 			}
 		}
-		if len(msgs) > 0 {
-			sub.Progress = msgs[len(msgs)-1]
-		}
 		call := &nodev1.ToolCall{
 			Name:   t.Tool,
-			Kind:   nodev1.ToolKind_TOOL_KIND_TASK,
+			Kind:   nodev1.ToolKind_TOOL_KIND_OTHER,
 			Title:  cmp.Or(first, t.Tool),
 			Status: toolStatus(t.Status),
-			Detail: &nodev1.ToolCall_Subagent{Subagent: sub},
+		}
+		if t.Tool == "spawnAgent" {
+			call.Kind = nodev1.ToolKind_TOOL_KIND_TASK
+			sub := &nodev1.SubagentDetail{
+				SubagentType: t.Tool,
+				Model:        t.Model,
+				Prompt:       t.Prompt,
+				Background:   true,
+			}
+			if len(t.ReceiverThreadIDs) > 0 {
+				sub.SubagentId = t.ReceiverThreadIDs[0]
+			}
+			if len(msgs) > 0 {
+				sub.Progress = msgs[len(msgs)-1]
+			}
+			call.Detail = &nodev1.ToolCall_Subagent{Subagent: sub}
 		}
 		if completed && len(msgs) > 0 {
 			call.Output = strings.Join(msgs, "\n\n")
@@ -134,6 +138,43 @@ func renderItem(t *threadItem, completed bool) *nodev1.Item {
 		return nil
 	}
 	return it
+}
+
+func commandKindAndTitle(cmd string, actions []commandAction) (nodev1.ToolKind, string) {
+	if len(actions) == 0 {
+		return nodev1.ToolKind_TOOL_KIND_SHELL, cmd
+	}
+	allRead, allSearch := true, true
+	for _, a := range actions {
+		switch a.Type {
+		case "read", "listFiles":
+			allSearch = false
+		case "search":
+			allRead = false
+		default:
+			allRead, allSearch = false, false
+		}
+	}
+	switch {
+	case allRead:
+		var labels []string
+		for _, a := range actions {
+			if l := cmp.Or(a.Path, a.Name); l != "" {
+				labels = append(labels, l)
+			}
+		}
+		return nodev1.ToolKind_TOOL_KIND_READ, cmp.Or(strings.Join(labels, ", "), cmd)
+	case allSearch:
+		var labels []string
+		for _, a := range actions {
+			if l := strings.TrimSpace(a.Query + " " + a.Path); l != "" {
+				labels = append(labels, l)
+			}
+		}
+		return nodev1.ToolKind_TOOL_KIND_SEARCH, cmp.Or(strings.Join(labels, ", "), cmd)
+	default:
+		return nodev1.ToolKind_TOOL_KIND_SHELL, cmd
+	}
 }
 
 func planItem(n *planNotification) *nodev1.Item {

@@ -816,8 +816,8 @@ func agyChildToolItem(id, parentToolID string, tc agyToolCall) *nodev1.Item {
 		switch call.Kind {
 		case nodev1.ToolKind_TOOL_KIND_SHELL:
 			cmd := stringField(clean, "CommandLine", "command", "command_line")
-			summary := stringField(clean, "toolSummary")
-			call.Title = cmp.Or(cmd, summary, tc.Name)
+			summary := stringField(clean, "toolSummary", "tool_summary", "description")
+			call.Title = cmp.Or(summary, cmd, tc.Name)
 			if cmd != "" {
 				call.Detail = &nodev1.ToolCall_Shell{Shell: &nodev1.ShellDetail{Command: cmd}}
 			}

@@ -284,10 +284,11 @@ type threadItem struct {
 	Content json.RawMessage `json:"content"`
 
 	// commandExecution
-	Command          string  `json:"command"`
-	Cwd              string  `json:"cwd"`
-	AggregatedOutput *string `json:"aggregatedOutput"`
-	ExitCode         *int32  `json:"exitCode"`
+	Command          string          `json:"command"`
+	Cwd              string          `json:"cwd"`
+	CommandActions   []commandAction `json:"commandActions"`
+	AggregatedOutput *string         `json:"aggregatedOutput"`
+	ExitCode         *int32          `json:"exitCode"`
 
 	// commandExecution, fileChange, mcpToolCall, collabAgentToolCall
 	Status string `json:"status"`
@@ -325,6 +326,14 @@ type threadItem struct {
 
 	// webSearch
 	Query string `json:"query"`
+}
+
+type commandAction struct {
+	Type    string `json:"type"`
+	Command string `json:"command"`
+	Name    string `json:"name"`
+	Path    string `json:"path"`
+	Query   string `json:"query"`
 }
 
 type agentState struct {

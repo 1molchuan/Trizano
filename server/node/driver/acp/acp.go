@@ -1447,6 +1447,7 @@ func (c *conn) updateTool(u *toolCallUpdate) *nodev1.ToolCall {
 			if json.Unmarshal(rawIn, &in) == nil {
 				cmd := firstPresent(in, "command", "CommandLine", "command_line", "commandLine")
 				cwd, _ := firstPresent(in, "cwd", "Cwd", "WorkingDirectory", "working_dir").(string)
+				desc, _ := firstPresent(in, "toolSummary", "tool_summary", "description").(string)
 				sh := call.GetShell()
 				if sh == nil {
 					sh = &nodev1.ShellDetail{}
@@ -1455,6 +1456,9 @@ func (c *conn) updateTool(u *toolCallUpdate) *nodev1.ToolCall {
 				sh.Command = commandText(cmd, call.Title)
 				if cwd != "" {
 					sh.Cwd = cwd
+				}
+				if desc != "" {
+					call.Title = desc
 				}
 			}
 		}

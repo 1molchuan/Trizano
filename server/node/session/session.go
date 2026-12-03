@@ -182,6 +182,7 @@ func (s *Session) recover() error {
 		}
 		if tid := s.lastUnclosedTurn(); tid != "" {
 			s.turn = tid
+			s.settleRunningTools(nodev1.TurnOutcome_TURN_OUTCOME_INTERRUPTED)
 			s.upsert(&nodev1.Item{
 				Id: "end-" + tid,
 				Body: &nodev1.Item_TurnEnd{TurnEnd: &nodev1.TurnEnd{
@@ -1339,6 +1340,7 @@ func (s *Session) turnEnded(err error, usage driver.Usage) {
 		state, errMsg = nodev1.SessionState_SESSION_STATE_FAILED, err.Error()
 		s.upsert(notice(nodev1.NoticeLevel_NOTICE_LEVEL_ERROR, errMsg))
 	}
+	s.settleRunningTools(end.Outcome)
 	s.upsert(&nodev1.Item{Id: "end-" + s.turn, Body: &nodev1.Item_TurnEnd{TurnEnd: end}})
 	ctxUsage := s.usage()
 	ctxUsage.CostUsd += cost
@@ -1456,6 +1458,36 @@ func (s *Session) cancelPrompts() {
 	}
 }
 
+// settleRunningTools closes tool items left RUNNING in the ending turn when it
+// was interrupted or failed, leaving tools bound to still-running Tasks alone.
+func (s *Session) settleRunningTools(outcome nodev1.TurnOutcome) {
+	var settled nodev1.ToolStatus
+	switch outcome {
+	case nodev1.TurnOutcome_TURN_OUTCOME_INTERRUPTED:
+		settled = nodev1.ToolStatus_TOOL_STATUS_CANCELED
+	case nodev1.TurnOutcome_TURN_OUTCOME_FAILED:
+		settled = nodev1.ToolStatus_TOOL_STATUS_FAILED
+	default:
+		return
+	}
+	// Tasks without a tool item (workflows) hold no item open.
+	runningTaskTools := make(map[string]bool)
+	for _, t := range s.tasks {
+		if t.State == nodev1.TaskState_TASK_STATE_RUNNING && t.ToolItem != "" {
+			runningTaskTools[t.ToolItem] = true
+		}
+	}
+	for _, it := range s.items {
+		if it.Turn != s.turn || it.GetTool().GetStatus() != nodev1.ToolStatus_TOOL_STATUS_RUNNING ||
+			runningTaskTools[it.Id] || runningTaskTools[it.ParentToolId] {
+			continue
+		}
+		cp := proto.Clone(it).(*nodev1.Item)
+		cp.GetTool().Status = settled
+		s.upsert(cp)
+	}
+}
+
 // upsertFromDriver guards against a driver subprocess reusing an item ID from
 // an earlier turn (e.g. JSON-RPC request id "perm-1" after a restart). Without
 // remapping, upsert would overwrite the old turn's item in place and bury a
@@ -1542,11 +1574,39 @@ func (s *Session) handleReadOnlyPromptLocked(it *nodev1.Item, driverID string) *
 	return answered
 }
 
+// RecordDelegation appends a completed TASK tool item pointing at a delegated
+// child session to the session's current turn.
+func (s *Session) RecordDelegation(ctx context.Context, childNodeID, childSession, title, agent, model, prompt string) error {
+	return s.do(ctx, func() error {
+		s.upsert(&nodev1.Item{
+			Id: "del-" + ids.New(),
+			Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
+				Name:   "delegate",
+				Kind:   nodev1.ToolKind_TOOL_KIND_TASK,
+				Title:  title,
+				Status: nodev1.ToolStatus_TOOL_STATUS_COMPLETED,
+				Detail: &nodev1.ToolCall_Subagent{Subagent: &nodev1.SubagentDetail{
+					NodeId:       childNodeID,
+					Session:      childSession,
+					SubagentType: agent,
+					Model:        model,
+					Prompt:       prompt,
+					Background:   true,
+				}},
+			}},
+		})
+		return nil
+	})
+}
+
 // upsert puts the item into the timeline, keeping its place and creation
 // time when it replaces one, and publishes the change.
 func (s *Session) upsert(it *nodev1.Item) {
 	i, exists := s.index[it.Id]
 	if exists {
+		if prev, cur := s.items[i].GetReasoning(), it.GetReasoning(); prev != nil && prev.Streaming && cur != nil && !cur.Streaming && cur.Duration == nil {
+			cur.Duration = durationpb.New(s.mgr.now().Sub(s.items[i].CreateTime.AsTime()))
+		}
 		it.Turn, it.CreateTime = s.items[i].Turn, s.items[i].CreateTime
 		s.items[i] = it
 	} else {
@@ -1556,7 +1616,7 @@ func (s *Session) upsert(it *nodev1.Item) {
 				turn = s.items[pi].Turn
 			}
 		}
-		it.Turn, it.CreateTime = turn, timestamppb.Now()
+		it.Turn, it.CreateTime = turn, timestamppb.New(s.mgr.now())
 		i = len(s.items)
 		s.index[it.Id] = i
 		s.items = append(s.items, it)
