@@ -102,7 +102,7 @@ class HubContractTest {
             assertTrue(molchuan("devices").contains("JVM test"))
 
             val store = Store(signedIn.hub)
-            val sync = launch { store.sync { account.refused(it) } }
+            val sync = launch { store.sync(account::refused) }
             val local = store.state.first { s ->
                 s.stream == Stream.LIVE && s.nodes.values.any { it.node.entryHost && it.node.state == NodeState.NODE_STATE_ONLINE }
             }.nodes.entries.first { it.value.node.entryHost }.key
@@ -249,7 +249,7 @@ class HubContractTest {
             // The old store's token is gone; a fresh one syncs, and stops for good once the device is revoked.
             sync.cancel()
             val fresh = Store(again.hub)
-            val resync = launch { fresh.sync { account.refused(it) } }
+            val resync = launch { fresh.sync(account::refused) }
             fresh.state.first { it.stream == Stream.LIVE && it.nodes[local]?.tasks?.containsKey(agentName) == true }
             molchuan("revoke", again.device.removePrefix("devices/"))
             resync.join()

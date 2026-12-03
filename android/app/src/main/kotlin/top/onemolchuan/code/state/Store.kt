@@ -36,6 +36,7 @@ import molchuan.node.v1.listAgentsRequest
 import molchuan.node.v1.listSessionsRequest
 import molchuan.node.v1.listTasksRequest
 import molchuan.node.v1.listWorkspacesRequest
+import top.onemolchuan.code.net.EntryMismatch
 import top.onemolchuan.code.net.Hub
 
 /** What the app knows about one node, all derived from the hub's API and event stream. */
@@ -70,9 +71,9 @@ fun timelineKey(nodeId: String, sessionName: String) = "$nodeId/$sessionName"
 
 /**
  * Keeps an AppState in step with the hub: one Watch stream for every node,
- * resumed after a reconnect from where the state stands in the entry's
- * events and in each node's, reloading whatever the entry or a node says it
- * could not replay.
+ * resumed after a reconnect, through the same entry or another, from where
+ * the state stands in the entry's events and in each node's, reloading
+ * whatever the entry or a node says it could not replay.
  */
 class Store(private val hub: Hub) {
     private val _state = MutableStateFlow(AppState())
@@ -84,10 +85,17 @@ class Store(private val hub: Hub) {
     /** Where the state stands in each node's events, by node name. */
     private val nodeCursors = mutableMapOf<String, Cursor>()
 
-    /** Syncs until cancelled; returns when the hub refuses the token. */
-    suspend fun sync(refused: (ConnectException) -> Unit) {
+    /**
+     * Syncs until cancelled, through the entry in use, switching to the next
+     * entry as Failover.next says: the state and the cursors stay, only where
+     * the requests go changes. Returns once every entry it reaches refuses
+     * the ticket.
+     */
+    suspend fun sync(refused: () -> Unit) {
         var backoff = MIN_BACKOFF_MS
+        var failover = Failover()
         while (true) {
+            val inUse = hub.entries.current
             try {
                 val stream = hub.events.watch()
                 stream.sendAndClose(watchRequest {
@@ -99,18 +107,30 @@ class Store(private val hub: Hub) {
                 stream.responseChannel().consumeEach { res ->
                     apply(res.event)
                     backoff = MIN_BACKOFF_MS
+                    failover = Failover()
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: ConnectException) {
-                if (e.code == Code.UNAUTHENTICATED) return refused(e)
             } catch (e: Exception) {
-                // A dropped connection: reconnect below.
+                when (val next = failover.next(hub.entries.list, inUse, attemptOf(e))) {
+                    Next.Lock -> return refused()
+                    is Next.Use -> {
+                        failover = next.failover
+                        if (next.entry != inUse) hub.entries.use(next.entry)
+                    }
+                }
             }
             _state.update { it.copy(stream = Stream.RECONNECTING) }
             delay(backoff)
             backoff = minOf(backoff * 2, MAX_BACKOFF_MS)
         }
+    }
+
+    /** How an attempt failed, by what failed it. */
+    private fun attemptOf(e: Exception) = when {
+        e is ConnectException && e.code == Code.UNAUTHENTICATED -> Attempt.REFUSED
+        e.cause is EntryMismatch -> Attempt.MISMATCH
+        else -> Attempt.UNREACHABLE
     }
 
     /** Takes the entries the entry in use lists: it lists them on connecting and when its roster changes. */

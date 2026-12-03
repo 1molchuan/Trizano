@@ -1,7 +1,5 @@
 package top.onemolchuan.code.auth
 
-import com.connectrpc.Code
-import com.connectrpc.ConnectException
 import com.connectrpc.getOrThrow
 import com.google.protobuf.ByteString
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -151,10 +149,8 @@ class Account(private val store: Settings, private val key: Signer) : Entries {
         dropToken()
     }
 
-    /** The hub refused the token: it expired or the device was revoked. */
-    fun refused(e: ConnectException) {
-        if (e.code == Code.UNAUTHENTICATED) dropToken()
-    }
+    /** Every entry the phone reached refused the ticket: it expired or the device was removed. */
+    fun refused() = dropToken()
 
     private fun dropToken() {
         store[TOKEN] = null
