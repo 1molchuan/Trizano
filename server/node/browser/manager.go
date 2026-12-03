@@ -23,6 +23,10 @@ import (
 //go:embed annotate.js
 var annotateScript string
 
+// AnnotateScript returns the embedded in-page element/region inspection script
+// shared by CDP streaming and desktop port-forwarded previews.
+func AnnotateScript() string { return annotateScript }
+
 const (
 	defaultWidth            = 1280
 	defaultHeight           = 800
