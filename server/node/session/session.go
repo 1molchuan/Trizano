@@ -1470,6 +1470,7 @@ func (s *Session) settleRunningTools(outcome nodev1.TurnOutcome) {
 	default:
 		return
 	}
+	// Tasks without a tool item (workflows) hold no item open.
 	runningTaskTools := make(map[string]bool)
 	for _, t := range s.tasks {
 		if t.State == nodev1.TaskState_TASK_STATE_RUNNING && t.ToolItem != "" {
@@ -1477,14 +1478,8 @@ func (s *Session) settleRunningTools(outcome nodev1.TurnOutcome) {
 		}
 	}
 	for _, it := range s.items {
-		if it.Turn != s.turn {
-			continue
-		}
-		call := it.GetTool()
-		if call == nil || call.Status != nodev1.ToolStatus_TOOL_STATUS_RUNNING {
-			continue
-		}
-		if runningTaskTools[it.Id] || (it.ParentToolId != "" && runningTaskTools[it.ParentToolId]) {
+		if it.Turn != s.turn || it.GetTool().GetStatus() != nodev1.ToolStatus_TOOL_STATUS_RUNNING ||
+			runningTaskTools[it.Id] || runningTaskTools[it.ParentToolId] {
 			continue
 		}
 		cp := proto.Clone(it).(*nodev1.Item)
@@ -1610,7 +1605,7 @@ func (s *Session) upsert(it *nodev1.Item) {
 	i, exists := s.index[it.Id]
 	if exists {
 		if prev, cur := s.items[i].GetReasoning(), it.GetReasoning(); prev != nil && prev.Streaming && cur != nil && !cur.Streaming && cur.Duration == nil {
-			cur.Duration = durationpb.New(max(s.mgr.now().Sub(s.items[i].CreateTime.AsTime()), 0))
+			cur.Duration = durationpb.New(s.mgr.now().Sub(s.items[i].CreateTime.AsTime()))
 		}
 		it.Turn, it.CreateTime = s.items[i].Turn, s.items[i].CreateTime
 		s.items[i] = it
