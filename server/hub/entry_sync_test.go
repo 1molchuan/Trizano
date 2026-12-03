@@ -25,22 +25,7 @@ func TestEntrySyncPushesNewDeviceWithoutNodes(t *testing.T) {
 	_, owner := pairDevice(t, a, "owner")
 	a.token = owner.Token
 
-	bDir, bOrigin := t.TempDir(), freeOrigin(t)
-	codes := make(approveCode, 1)
-	joined := make(chan error, 1)
-	go func() { joined <- hub.JoinEntry(a.ctx, bDir, a.url, bOrigin, codes) }()
-	var code string
-	select {
-	case code = <-codes:
-	case err := <-joined:
-		t.Fatalf("entry join ended before its code: %v", err)
-	}
-	if _, err := hubv1connect.NewNodeServiceClient(a.client("")).DecideNodeEnrollment(a.ctx, &hubv1.DecideNodeEnrollmentRequest{Enrollment: code, Code: code, Approve: true}); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-joined; err != nil {
-		t.Fatal(err)
-	}
+	bDir, bOrigin := joinEntry(t, a)
 	b := runHub(t, hub.Config{DataDir: bDir, Origin: bOrigin, NoLocalNode: true})
 	b.token = a.token
 
