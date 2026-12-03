@@ -100,17 +100,19 @@ class HubContractTest {
 
             val store = Store(signedIn.hub)
             val sync = launch { store.sync { account.refused(it) } }
-            store.state.first { it.stream == Stream.LIVE && it.nodes["local"]?.node?.state == NodeState.NODE_STATE_ONLINE }
+            val local = store.state.first { s ->
+                s.stream == Stream.LIVE && s.nodes.values.any { it.node.entryHost && it.node.state == NodeState.NODE_STATE_ONLINE }
+            }.nodes.entries.first { it.value.node.entryHost }.key
 
-            val api = signedIn.hub.node("local")
+            val api = signedIn.hub.node(local)
             val workspace = api.workspaces.createWorkspace(createWorkspaceRequest { path = File(work, "ws").apply { mkdirs() }.path }).getOrThrow().workspace
             val session = api.sessions.createSession(createSessionRequest {
                 this.workspace = workspace.name
                 agent = "claude"
                 text = "please run it"
             }).getOrThrow().session
-            store.loadTimeline("local", session.name)
-            val key = timelineKey("local", session.name)
+            store.loadTimeline(local, session.name)
+            val key = timelineKey(local, session.name)
             val prompt = store.state.first { s ->
                 s.timelines[key]?.items.orEmpty().any { it.bodyCase == Item.BodyCase.PROMPT && it.prompt.state == PromptState.PROMPT_STATE_PENDING }
             }.timelines[key]!!.items.first { it.bodyCase == Item.BodyCase.PROMPT }
@@ -120,7 +122,7 @@ class HubContractTest {
                 option = "allow"
             }).getOrThrow()
             val done = store.state.first { s ->
-                s.nodes["local"]?.sessions?.get(session.name)?.state == SessionState.SESSION_STATE_IDLE &&
+                s.nodes[local]?.sessions?.get(session.name)?.state == SessionState.SESSION_STATE_IDLE &&
                     s.timelines[key]?.items.orEmpty().any { it.bodyCase == Item.BodyCase.TEXT && it.text.text == "echo: please run it" && !it.text.streaming }
             }
             assertEquals("please run it", done.timelines[key]!!.items.first { it.bodyCase == Item.BodyCase.USER }.user.text)
@@ -144,12 +146,12 @@ class HubContractTest {
             val png = java.util.Base64.getDecoder().decode(
                 "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=",
             )
-            val uploaded = signedIn.hub.uploadAttachment("local", "dot.png", "image/png", png)
+            val uploaded = signedIn.hub.uploadAttachment(local, "dot.png", "image/png", png)
             assertTrue(uploaded.id.isNotBlank())
             assertEquals("dot.png", uploaded.name)
             assertEquals("image/png", uploaded.mimeType)
             assertEquals(png.size.toLong(), uploaded.size)
-            assertTrue(signedIn.hub.fetchAttachmentBytes("local", uploaded.id).contentEquals(png))
+            assertTrue(signedIn.hub.fetchAttachmentBytes(local, uploaded.id).contentEquals(png))
             api.sessions.sendMessage(sendMessageRequest {
                 this.session = session.name
                 text = "see attached"
@@ -164,7 +166,7 @@ class HubContractTest {
             assertEquals("dot.png", withAttachment.user.attachmentsList.first().name)
             assertEquals("image/png", withAttachment.user.attachmentsList.first().mimeType)
             store.state.first { s ->
-                s.nodes["local"]?.sessions?.get(session.name)?.state == SessionState.SESSION_STATE_IDLE &&
+                s.nodes[local]?.sessions?.get(session.name)?.state == SessionState.SESSION_STATE_IDLE &&
                     s.timelines[key]?.items.orEmpty().any { it.bodyCase == Item.BodyCase.TEXT && it.text.text == "echo: [image]\nsee attached" && !it.text.streaming }
             }
 
@@ -174,8 +176,8 @@ class HubContractTest {
                 agent = "claude"
                 text = "ask me"
             }).getOrThrow().session
-            store.loadTimeline("local", asked.name)
-            val askedKey = timelineKey("local", asked.name)
+            store.loadTimeline(local, asked.name)
+            val askedKey = timelineKey(local, asked.name)
             val question = store.state.first { s ->
                 s.timelines[askedKey]?.items.orEmpty().any { it.bodyCase == Item.BodyCase.PROMPT && it.prompt.questionsCount == 2 }
             }.timelines[askedKey]!!.items.first { it.bodyCase == Item.BodyCase.PROMPT }
@@ -198,12 +200,12 @@ class HubContractTest {
             val bgName = "${tasked.name}/tasks/b1"
             val agentName = "${tasked.name}/tasks/a1"
             val withTasks = store.state.first { s ->
-                val t = s.nodes["local"]?.tasks.orEmpty()
+                val t = s.nodes[local]?.tasks.orEmpty()
                 t[bgName]?.state == TaskState.TASK_STATE_RUNNING &&
                     t[agentName]?.state == TaskState.TASK_STATE_COMPLETED
             }
-            val bgTask = withTasks.nodes["local"]!!.tasks.getValue(bgName)
-            val agentTask = withTasks.nodes["local"]!!.tasks.getValue(agentName)
+            val bgTask = withTasks.nodes[local]!!.tasks.getValue(bgName)
+            val agentTask = withTasks.nodes[local]!!.tasks.getValue(agentName)
             assertEquals(TaskKind.TASK_KIND_SHELL, bgTask.kind)
             assertTrue(bgTask.background)
             assertEquals(TaskKind.TASK_KIND_AGENT, agentTask.kind)
@@ -214,17 +216,17 @@ class HubContractTest {
             assertTrue(taskOut.text.contains("ready"))
             api.sessions.stopTask(stopTaskRequest { name = bgName }).getOrThrow()
             store.state.first { s ->
-                s.nodes["local"]?.tasks?.get(bgName)?.state == TaskState.TASK_STATE_STOPPED
+                s.nodes[local]?.tasks?.get(bgName)?.state == TaskState.TASK_STATE_STOPPED
             }
 
             // Context Handoff and Hub Usage aggregation work end-to-end from Android.
             val handed = signedIn.hub.orchestration.handoffSession(handoffSessionRequest {
-                sourceNode = "local"
+                sourceNode = local
                 sourceSession = session.name
-                targetNode = "local"
+                targetNode = local
                 targetAgent = "claude"
             }).getOrThrow()
-            assertEquals("local", handed.targetNode)
+            assertEquals(local, handed.targetNode)
             assertEquals(session.name, handed.session.handoff.sourceSession)
             assertTrue(handed.session.handoff.preview.contains("<handoff_context>"))
 
@@ -242,7 +244,7 @@ class HubContractTest {
             sync.cancel()
             val fresh = Store(again.hub)
             val resync = launch { fresh.sync { account.refused(it) } }
-            fresh.state.first { it.stream == Stream.LIVE && it.nodes["local"]?.tasks?.containsKey(agentName) == true }
+            fresh.state.first { it.stream == Stream.LIVE && it.nodes[local]?.tasks?.containsKey(agentName) == true }
             molchuan("revoke", again.device.removePrefix("devices/"))
             resync.join()
             assertTrue(account.standing.value is Standing.Locked)

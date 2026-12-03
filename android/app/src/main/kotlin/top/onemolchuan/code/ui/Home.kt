@@ -939,12 +939,12 @@ private fun StreamDot(stream: Stream) {
     Box(Modifier.semantics { contentDescription = label }) { Dot(color, 7.dp) }
 }
 
-private fun nodeKindLabel(kind: NodeKind, name: String, transport: String): String = when (kind) {
+private fun nodeKindLabel(kind: NodeKind, entryHost: Boolean, transport: String): String = when (kind) {
     NodeKind.NODE_KIND_LOCAL -> "本机"
     NodeKind.NODE_KIND_REVERSE -> "主动接入"
     NodeKind.NODE_KIND_SSH -> "SSH"
     else -> when {
-        name == "nodes/local" -> "本机"
+        entryHost -> "本机"
         transport == "reverse" -> "主动接入"
         else -> "SSH"
     }
@@ -987,7 +987,7 @@ private fun NodeHeaderCard(data: NodeData, onClick: (() -> Unit)? = null) {
                 modifier = Modifier.weight(1f, fill = false),
             )
             Text(
-                nodeKindLabel(node.kind, node.name, node.transport),
+                nodeKindLabel(node.kind, node.entryHost, node.transport),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
