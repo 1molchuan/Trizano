@@ -6,6 +6,7 @@ import {
   DiscussionEntryKind,
   DiscussionVoteStatus,
   ItemSchema,
+  NoticeLevel,
   TurnOutcome,
 } from "@molchuan/proto/node/v1/item";
 import { DiscussionModeSchema, SessionSchema, SessionState } from "@molchuan/proto/node/v1/session";
@@ -149,6 +150,11 @@ describe("discussion helpers", () => {
         },
       }),
       create(ItemSchema, {
+        id: "n1",
+        turn: "t1",
+        body: { case: "notice", value: { level: NoticeLevel.INFO, text: "评分阶段结束" } },
+      }),
+      create(ItemSchema, {
         id: "end-t1",
         turn: "t1",
         body: { case: "turnEnd", value: { outcome: TurnOutcome.COMPLETED } },
@@ -158,6 +164,10 @@ describe("discussion helpers", () => {
     const rows = deriveRows(items, session);
     expect(rows.some((r) => r.kind === "discussion-progress")).toBe(true);
     expect(rows.some((r) => r.kind === "discussion-entry")).toBe(true);
+    // A moderator notice from room.say stays in the chat after the entry instead of folding into the work summary.
+    const entryRow = rows.findIndex((r) => r.kind === "discussion-entry");
+    const noticeRow = rows.findIndex((r) => r.kind === "notice" && r.item.id === "n1");
+    expect(noticeRow).toBeGreaterThan(entryRow);
     expect(searchMatches(items, "虚拟 Conn", false)).toEqual(["e1"]);
     expect(searchMatches(items, "方案B", false)).toEqual(["e1"]);
   });

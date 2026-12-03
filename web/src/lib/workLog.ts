@@ -21,6 +21,7 @@ import {
 } from "@molchuan/proto/node/v1/item";
 import { SessionState, TaskState, type Session, type Task } from "@molchuan/proto/node/v1/session";
 
+import { isDiscussionSession } from "./discussion";
 import { formatElapsed } from "./format";
 
 export type Row =
@@ -56,7 +57,7 @@ export function deriveRows(items: Item[], session: Session, tasks?: Task[]): Row
   return turns.flatMap((turn, i) => {
     const end = endOf(turn);
     const live = !end && i === turns.length - 1 && session.state === SessionState.RUNNING;
-    const rows = turnRows(turn, live, end !== undefined);
+    const rows = turnRows(turn, live, end !== undefined, isDiscussionSession(session));
     // While the turn waits on the person, the prompt it waits on says so.
     if (live) {
       const folded = foldLive(turn[0]!.turn, rows, runningTaskTools);
@@ -91,10 +92,10 @@ function endOf(turn: Item[]): TurnEnd | undefined {
  * The rows of one turn. Its final answer is the last text with no work after
  * it, or once the turn ended its last text, which a fold keeps in view.
  */
-function turnRows(all: Item[], live: boolean, ended: boolean): Row[] {
+function turnRows(all: Item[], live: boolean, ended: boolean, discussion: boolean): Row[] {
   const turn = all.filter(standsAlone(all));
   const lastTodos = turn.findLastIndex((it) => it.body.case === "todos");
-  const work = turn.map((it, i) => isWork(it, i === lastTodos));
+  const work = turn.map((it, i) => isWork(it, i === lastTodos, discussion));
   const lastText = turn.findLastIndex((it) => it.body.case === "text" && !it.body.value.plan);
   const hasWorkAfterLastText = lastText !== -1 && turn.slice(lastText + 1).some((it, off) => work[lastText + 1 + off] || isSubagentItem(it));
   const final = ended || !hasWorkAfterLastText ? lastText : -1;
@@ -130,7 +131,8 @@ function standsAlone(turn: Item[]): (it: Item) => boolean {
   return (it) => !asked.has(it.id);
 }
 
-function isWork(it: Item, lastTodos: boolean): boolean {
+// In a discussion room, info notices are the moderator speaking (room.say), so they stay in the chat.
+function isWork(it: Item, lastTodos: boolean, discussion: boolean): boolean {
   const b = it.body;
   switch (b.case) {
     case "reasoning":
@@ -138,7 +140,7 @@ function isWork(it: Item, lastTodos: boolean): boolean {
     case "tool":
       return b.value.kind !== ToolKind.TASK;
     case "notice":
-      return b.value.level === NoticeLevel.INFO && b.value.text !== COMPACTED;
+      return !discussion && b.value.level === NoticeLevel.INFO && b.value.text !== COMPACTED;
     case "prompt":
       return b.value.kind === PromptKind.TOOL_APPROVAL && b.value.state !== PromptState.PENDING;
     case "todos":

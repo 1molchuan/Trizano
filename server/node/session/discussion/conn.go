@@ -1400,9 +1400,6 @@ func (c *Conn) recordEntry(p *nodev1.DiscussionParticipant, rawText string, durM
 		body = strings.TrimSpace(rawText)
 	}
 	status := parsed.Status
-	if run.inFinale {
-		status = nodev1.DiscussionVoteStatus_DISCUSSION_VOTE_STATUS_PASS
-	}
 
 	c.entrySeq++
 	entryID := fmt.Sprintf("e%d", c.entrySeq)
