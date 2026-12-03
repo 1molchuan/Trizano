@@ -60,7 +60,7 @@ export function TurnFold({
           已工作 {formatDuration(seconds(end.duration))}
           {!empty && <Chevron open={open} className="text-current" />}
         </button>
-        <span className="ms-auto flex items-center gap-2.5">
+        <span className="ms-auto flex min-w-0 items-center gap-2.5 overflow-hidden">
           {end.costUsd > 0 && (
             <span className="text-muted-foreground text-xs tabular-nums opacity-0 transition-opacity group-hover/timeline-row:opacity-100 group-focus-within/timeline-row:opacity-100 pointer-coarse:not-group-focus-within/timeline-row:hidden">
               ${end.costUsd < 0.01 ? end.costUsd.toFixed(4) : end.costUsd.toFixed(2)} · {compactCount(tokens)} tokens
@@ -103,17 +103,17 @@ export function TurnFold({
               <span>交接</span>
             </button>
           )}
-          {stat && (
-            <button
-              type="button"
-              title="在差异窗格中查看本会话的改动"
-              onClick={showChanges}
-              className="cursor-pointer rounded-md px-1 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
-            >
-              <DiffStat adds={stat.adds} dels={stat.dels} />
-            </button>
-          )}
         </span>
+        {stat && (
+          <button
+            type="button"
+            title="在差异窗格中查看本会话的改动"
+            onClick={showChanges}
+            className="shrink-0 cursor-pointer rounded-md px-1 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
+          >
+            <DiffStat adds={stat.adds} dels={stat.dels} />
+          </button>
+        )}
       </div>
       {open && <div className="flex flex-col pt-4">{children}</div>}
     </div>

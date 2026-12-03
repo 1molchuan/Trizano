@@ -109,16 +109,20 @@ function useRefreshes(nodeId: string, workspace: string, key: string) {
   }, [key, running]);
 }
 
-/** Finds the most recent workspace FileChange in the current live turn, or null once the turn ends. */
-function latestTurnFileChange(
+/**
+ * The newest change to a workspace file in items, its key telling changes apart; with turnOnly, only one of the
+ * turn under way.
+ */
+function latestFileChange(
   items: readonly Item[] | undefined,
   workspace: Workspace,
   worktreePath: string,
+  turnOnly: boolean,
 ): { key: string; path: string } | null {
   if (!items || items.length === 0) return null;
   for (let i = items.length - 1; i >= 0; i--) {
     const it = items[i]!;
-    if (it.body.case === "turnEnd") return null;
+    if (turnOnly && it.body.case === "turnEnd") return null;
     if (it.body.case !== "tool") continue;
     const changes = changesOf(it.body.value);
     for (let j = changes.length - 1; j >= 0; j--) {
@@ -168,11 +172,12 @@ export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
   const reviewPaths = useMemo(() => reviewList.map((f) => f.path), [reviewList]);
   const items = useAppStore((s) => s.timelines[timelineKey(nodeId, session.name)]?.items);
   const running = session.state === SessionState.RUNNING;
-  const latestChange = useMemo(
-    () => (running ? latestTurnFileChange(items, workspace, session.worktreePath) : null),
+  // Followed even when it lands with the turn's end, as a quick agent's edits do.
+  const latestChange = useMemo(() => latestFileChange(items, workspace, session.worktreePath, false), [items, workspace, session.worktreePath]);
+  const editingPath = useMemo(
+    () => (running ? (latestFileChange(items, workspace, session.worktreePath, true)?.path ?? null) : null),
     [running, items, workspace, session.worktreePath],
   );
-  const editingPath = latestChange?.path ?? null;
   // A file outside the workspace shows read-only, apart from the tree.
   const external = files.active !== null && isExternalPath(files.active);
   const useEditor = !isMobile && !external;
@@ -224,7 +229,7 @@ export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
     setFloating(false);
   }, [narrow]);
 
-  // Follow new workspace FileChange items while the session runs in IDE mode.
+  // Follow the agent to the files it changes after the pane showed up, in IDE mode.
   const seenFollowRef = useRef<{ scope: string; key: string | null }>({ scope, key: latestChange?.key ?? null });
   useEffect(() => {
     if (seenFollowRef.current.scope !== scope) {
