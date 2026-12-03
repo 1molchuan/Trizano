@@ -5,6 +5,7 @@ import type { Node } from "@molchuan/proto/hub/v1/node";
 import type { Event as NodeEvent } from "@molchuan/proto/node/v1/event";
 import type { GetSessionViewResponse, Session } from "@molchuan/proto/node/v1/session";
 
+import { moveLocalPrefs } from "~/lib/prefs";
 import { hub, nodeApi } from "~/rpc/client";
 
 import { splitSession } from "./split";
@@ -124,6 +125,8 @@ async function reloadEntry() {
     hub.devices.listPairings({}),
     hub.nodes.listNodeEnrollments({}),
   ]);
+  const entryHost = nodes.find((n) => n.entryHost);
+  if (entryHost) moveLocalPrefs(nodeIdOf(entryHost.name));
   useAppStore.setState((s) => ({
     pairings,
     nodeEnrollments: enrollments,
