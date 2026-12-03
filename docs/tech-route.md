@@ -74,8 +74,8 @@ hub 和 node 都是 Go 写的静态二进制（`CGO_ENABLED=0`）。
 
 - `proto/` 用 buf 管理，生成三端代码：Go（`connectrpc.com/connect/v2`，handler 直接收发 proto 消息）、TS（`@connectrpc/connect-web` + `@bufbuild/protobuf`）、Kotlin（`connect-kotlin` + protobuf-kotlin）。
 - 对外 API 用 Connect 协议：unary 加 server-streaming 在 HTTP/1.1 上也能跑，对浏览器和隧道友好。默认 JSON 编码，抓包可读；安卓可以切 binary。
-- 终端 I/O：浏览器不支持 Connect 双向流，所以 hub 在 `/nodes/{node}/molchuan.node.v1.TerminalService/AttachTerminal` 这个过程路径上接受 WebSocket 升级。每条二进制消息就是一个 protobuf 编码的 `AttachTerminalRequest` 或 `AttachTerminalResponse`（start、input、resize / snapshot、output、exited）。这样不用另定帧格式，浏览器和安卓也共用同一套契约。hub 校验 `Origin`：要么与请求的 Host 相同，要么在 `--origin` 列表里。流结束时以 1000 关闭；重试也会同样失败的错误（终端不存在、被拒绝等）以 4400 加对应 HTTP 状态码关闭（如 4404），客户端据此停止重连并提示，其余错误以 1011 关闭后按退避重连。客户端在建连前缓存输入帧，start 之后立即补发。
-- hub 到 node 走 HTTP/2（h2c 跑在 ssh stdio 上），双向流可用，终端在这一段直接用 bidi stream。
+- 终端 I/O 与预览端口隧道：浏览器不支持 Connect 双向流，所以 hub 在 `/nodes/{node}/molchuan.node.v1.TerminalService/AttachTerminal` 和 `/nodes/{node}/molchuan.node.v1.PreviewService/Dial` 这两个过程路径上接受 WebSocket 升级。每条二进制消息就是一条 protobuf 编码的请求或响应（终端：`AttachTerminalRequest` / `AttachTerminalResponse`；预览隧道：`DialRequest` / `DialResponse`）。这样不用另定帧格式，各端共用同一套契约。hub 校验 `Origin`：要么与请求的 Host 相同，要么在 `--origin` 列表里。流结束时以 1000 关闭；重试也会同样失败的错误（终端不存在、端口未监听、被拒绝等）以 4400 加对应 HTTP 状态码关闭（如 4400、4404），客户端据此停止重连并提示，其余错误以 1011 关闭。终端客户端在建连前缓存输入帧，start 之后立即补发；预览隧道的接入约定见 §4.3 `PreviewService`。
+- hub 到 node 走 HTTP/2（h2c 跑在 ssh stdio 上），双向流可用，终端和预览隧道在这一段直接用 bidi stream。
 - 生成代码不手改。契约要变，只改 proto，并遵守 buf 的 breaking 检查。
 
 ### D3 按 URL 路径前缀路由到节点
@@ -158,7 +158,7 @@ Mac mini 上的 hub 仍由 launchd 托管，不依赖桌面端。细节见 §4.6
 |---|---|
 | `hub`（`hub.go`） | 组装各服务；把 `/nodes/{node}/` 反向代理到节点；为每个客户端的 `Watch` 按节点转发各节点的事件流（`events.go`），回放缓冲用 `internal/eventlog`（字节数加时间窗上限：hub 只装入口自己的事件，4 MiB、1 小时；节点 16 MiB、1 小时）。入口或某个节点续不上时，对应的 `hello` 的 `resumed` 为 false，客户端只重拉那一部分（即下文的 resync）。`roster.go` 持有入口的名册：升级时从旧的 `devices`、`nodes` 表生成第 1 纪元，之后配对、节点注册和移除都签条写进名册，并经节点的 `SyncRoster` 双向补齐（[decentralization-spec.md](decentralization-spec.md) S8） |
 | `hub/auth` | 身份密钥，hello 签名，配对，passkey（`go-webauthn/webauthn`），设备密钥登录，会话票据的签发、校验、续期与注销，吊销 |
-| `hub/nodes` | 节点注册表（来源是 `~/.ssh/config`、手动添加与节点主动注册）与连接监督；`Dialer`：`LocalDialer`（本机）、`RemoteDialer`（ssh、本机 WSL 分发、经 ssh 到 Windows 的 WSL 分发，§6）和 `ReverseDialer`（节点经 WebSocket 出站接入，§6.1）；安装与构建替换；终端 WebSocket 桥；控制桥（§5.5） |
+| `hub/nodes` | 节点注册表（来源是 `~/.ssh/config`、手动添加与节点主动注册）与连接监督；`Dialer`：`LocalDialer`（本机）、`RemoteDialer`（ssh、本机 WSL 分发、经 ssh 到 Windows 的 WSL 分发，§6）和 `ReverseDialer`（节点经 WebSocket 出站接入，§6.1）；安装与构建替换；终端与预览隧道 WebSocket 桥；控制桥（§5.5） |
 | `hub/sshx` | 用系统 OpenSSH 执行命令，ControlMaster 复用连接，ControlPath 放在 `<data>/ssh`。hub 在 Windows 上时不复用：Win32-OpenSSH 不支持 ControlMaster |
 | `hub/store` | SQLite `hub.db`（`modernc.org/sqlite`，无 CGO）：名册的条和根、设备在本入口的最近在线时间、节点的传输配置（kind、ssh 目标、WSL 分发、反向节点公钥与指纹、last_seen）、旧 token 哈希、本入口注销的票据、自定义模型价格。旧的 `devices` 表只在升级生成名册时读取。配对与节点注册请求只在内存里 |
 | `hub/webui` | 用 `go:embed`（`-tags embedweb`）提供 Web 的构建产物，`/assets/*` 设 `private, immutable` |
@@ -183,7 +183,7 @@ Mac mini 上的 hub 仍由 launchd 托管，不依赖桌面端。细节见 §4.6
 
 ```
 proto/molchuan/hub/v1    AuthService · NodeEnrollmentService · DeviceService · NodeService · EventService · OrchestrationService · UsageService
-proto/molchuan/node/v1   WorkspaceService · SessionService · AgentService · TerminalService · FileService · GitService
+proto/molchuan/node/v1   WorkspaceService · SessionService · AgentService · TerminalService · PreviewService · FileService · GitService
                          SystemService · UsageService · EventService；item.proto 是时间线的显示模型
 ```
 
@@ -212,6 +212,10 @@ hub 自己的服务（`molchuan.hub.v1`）：
   - 显示模型（`item.proto`）：除消息、思考、工具、提示卡片、用量外，新增 `DiscussionEntry`（群聊发言、立场、置信度与投票状态）和 `DiscussionProgress`（本轮就地刷新的参与者进度卡），不新增 RPC
 - **AgentService**：`ListAgents`（节点上可用的智能体及其探测到的模型、模式和选项）。守护进程启动时把登录环境的 PATH 并入自己的 PATH（Unix 读交互式登录 shell 的 `$PATH`，Windows 读注册表里系统和用户的 `Path`）；`refresh` 重新探测时再并一次，守护进程启动后才装的 CLI 也能找到
 - **TerminalService**：`CreateTerminal`（shell、智能体原生界面或脚本）、`ListTerminals`、`UpdateTerminal`、`KillTerminal`、`AttachTerminal`（双向流；浏览器经 hub 走 WS）。终端是 node 守护进程里的 PTY，跑用户的登录 shell，保留最近 256KB 输出。新接入的客户端先收到这段输出作为快照；跟不上输出的客户端会被断开，重连后从快照重新开始。多个客户端可以同时接入，尺寸以最后一次 resize 为准。有 tmux 时终端在守护进程升级替换后仍在，没有时随之结束
+- **PreviewService**：`Dial`（双向流；Tauri 和安卓经 hub 走 WS）。用途：把远端节点 `127.0.0.1:<port>` 上的开发服务器通过字节隧道映射到客户端本机同号端口 `127.0.0.1:<port>`，让 Tauri（本地 WebView / iframe 或系统浏览器）与安卓（本地 WebView）原生渲染与调试，节点不开端口、客户端只连 hub。Tauri 与安卓接入约定：
+  - **连接映射**：客户端在本地监听 `127.0.0.1:<port>`，每个 accepted 本地 TCP 连接独立打开一条到 `/nodes/{node}/molchuan.node.v1.PreviewService/Dial` 的 WebSocket（沿用已登录设备鉴权与 Origin 校验），每条二进制帧是一条 protobuf 编码的 `DialRequest` 或 `DialResponse`。
+  - **首帧与半关闭**：客户端建连后的第一帧必须是 `DialRequest{open: {port}}`（`port` 范围 `1–65535`，节点只拨自身 `127.0.0.1:<port>`，调用方不能指定主机）；之后双方收发 `data` 字节块。任意一方写完（TCP FIN）发送 `close_write` 做半关闭，另一方仍可继续读取，直到双方均关闭才正常结束（HTTP keep-alive 复用与 WebSocket 升级均原样工作）。
+  - **关闭码**：`1000` 表示双方正常半关闭完成；`1003` 表示客户端发来的帧不是 `DialRequest`；`4400`–`4404`（`4400` 加 HTTP 状态码）表示重试无意义的错误（如 `4400` 端口未监听或首帧/端口非法、`4401` 未认证、`4403` 无权限、`4404` 节点不存在），客户端应直接关闭本地 TCP 连接并提示原因、不重试；`1011` 表示瞬态或传输错误（如节点离线、上游连接中断）。
 - **FileService**：`ListDirectory`、`ReadFile`、`SearchFiles`（模糊搜索）、`ReadExternalFile`（只读打开工作区外的智能体产物：符号链接解析后须落在工作区、会话 Worktree 或 `~/.claude`、`~/.codex`、`~/.gemini`、`~/.agents`、`/tmp` 内，拒绝 `~/.ssh`、`*.pem`、`*.key`、`.env*` 等凭据，限 1 MiB）
 - **GitService**：`GetGitStatus`、`GetGitDiff`、`ListCommits`、`ListBranches`、`SwitchBranch`、`StageFiles`、`UnstageFiles`、`DiscardFiles`、`CommitChanges`、`PushBranch`
 - **SystemService**：`GetInfo`（含静态主机信息 `kernel`、`os_name`、`cpu_model`、`cpu_cores`、节点公钥 `public_key` 与最新健康快照）、`Shutdown`（构建替换用）、`GetSettings`、`UpdateSettings`、`GetHealth`、`WatchHealth`（server-stream，首帧回放 5 分钟环形缓冲历史，之后每 2 秒推送；`detail=true` 时附带网卡速率、各挂载点磁盘、Top CPU/内存聚合进程）、`OpenControlBridge`（hub 与节点之间的双向控制流，§5.5）、`SyncRoster`（与入口双向补齐名册条：节点收下自己没有的条，返回自己持有的全部条；根由属主通道首次设定，反向连接只能设定 `entries.json` 钉住的根，之后根不同返回 `PermissionDenied`；有新条时发 `RosterChanged` 事件，节点从名册里公钥等于自己的成员得知自己的 ID，被名册移除时停止全部反向连接器。见 [decentralization-spec.md](decentralization-spec.md) S7、S8.6）

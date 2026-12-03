@@ -168,6 +168,7 @@ func (n *Node) Handler() http.Handler {
 	nodev1connect.RegisterWorkspaceServiceHandler(server, workspaceService{n: n})
 	nodev1connect.RegisterSessionServiceHandler(server, sessionService{n: n})
 	nodev1connect.RegisterTerminalServiceHandler(server, terminalService{n: n})
+	nodev1connect.RegisterPreviewServiceHandler(server, previewService{})
 	nodev1connect.RegisterEventServiceHandler(server, eventService{n})
 	nodev1connect.RegisterFileServiceHandler(server, fileService{n: n})
 	nodev1connect.RegisterGitServiceHandler(server, gitService{n: n})
