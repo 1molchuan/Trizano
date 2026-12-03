@@ -17,6 +17,7 @@ export function AboutSettings() {
           const { node } = nodes[id]!;
           const info = node.state === NodeState.ONLINE ? node.info! : undefined;
           const update = pendingUpdate(node);
+          const baseDesc = info ? `节点 ${info.version} · 构建 ${info.build}` : "离线";
           return (
             <SettingsRow
               key={id}
@@ -24,10 +25,19 @@ export function AboutSettings() {
               title={
                 <>
                   {node.title}
-                  {update && <Badge variant="warning">{update}</Badge>}
+                  {update && <Badge variant="warning">待更新</Badge>}
                 </>
               }
-              description={info ? `节点 ${info.version} · 构建 ${info.build}` : "离线"}
+              description={
+                update ? (
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span>{baseDesc}</span>
+                    <span className="text-warning-foreground">{update}</span>
+                  </span>
+                ) : (
+                  baseDesc
+                )
+              }
             />
           );
         })}

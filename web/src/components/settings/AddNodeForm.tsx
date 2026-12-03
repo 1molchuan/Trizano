@@ -38,7 +38,7 @@ export function AddNodeForm({ onDone }: { onDone: () => void }) {
   const [copied, setCopied] = useState(false);
   const [adding, run] = useAction();
   // Only a hub on Windows has WSL distributions of its own.
-  const hubOnWindows = useAppStore((s) => s.nodes.local?.node.info?.os === "windows");
+  const hubOnWindows = useAppStore((s) => Object.values(s.nodes).some((n) => n.node.entryHost && n.node.info?.os === "windows"));
   const target = destination.trim();
   const wsl = distro.trim();
 
@@ -48,7 +48,7 @@ export function AddNodeForm({ onDone }: { onDone: () => void }) {
       (state) => {
         if (state.mode === "remote") {
           const active = state.hubs.find((h) => h.id === state.activeId);
-          if (active?.url) setHubUrl(active.url.replace(/\/+$/, ""));
+          if (active?.currentOrigin) setHubUrl(active.currentOrigin.replace(/\/+$/, ""));
         }
       },
       () => {},
@@ -122,7 +122,7 @@ export function AddNodeForm({ onDone }: { onDone: () => void }) {
         {mode === "reverse" ? (
           <div className="flex flex-col gap-3 text-sm">
             <label className="flex flex-col gap-1.5">
-              <span className="text-muted-foreground text-xs">Hub 对外地址（目标机器可访问的 HTTPS 地址）</span>
+              <span className="text-muted-foreground text-xs">任一入口的对外地址（目标机器可访问的 HTTPS 地址）</span>
               <Input
                 value={hubUrl}
                 onChange={(e) => setHubUrl(e.target.value)}
@@ -146,11 +146,11 @@ export function AddNodeForm({ onDone }: { onDone: () => void }) {
             <div className="flex flex-col gap-1 text-muted-foreground text-xs">
               <span>2. 将目标机器终端显示的 6 位验证码输入右上角审批卡片（或在安卓端输入 / Hub 命令行执行 <code className="font-mono text-foreground">molchuan approve &lt;6位码&gt;</code>）完成批准。</span>
               <span>
-                3. 注册完成后，在目标机器运行 <code className="font-mono text-foreground">molchuan-node serve --connect</code>{" "}
-                保持在线。
+                3. 注册完成后，在目标机器运行 <code className="font-mono text-foreground">molchuan-node serve</code>{" "}
+                保持在线，它会自动连上所有入口。
               </span>
               <span className="mt-1 text-[11px] text-muted-foreground/80">
-                安全提示：批准一个节点，就等于信任它能通过跨节点委派编排其他节点。Hub 所在本机已通过本机节点接入，无需再 join。
+                安全提示：批准一个节点，就等于信任它能通过跨节点委派编排其他节点。
               </span>
             </div>
           </div>

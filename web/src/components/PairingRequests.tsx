@@ -75,11 +75,12 @@ function NodeEnrollmentCard({ enrollment: e }: { enrollment: NodeEnrollment }) {
   const [busy, run] = useAction();
   const [code, setCode] = useState("");
   const canApprove = e.proven && code.length === 6;
-  const decide = (approve: boolean) =>
-    run(approve ? "无法批准节点" : "无法拒绝节点", (signal) =>
-      hub.nodes.decideNodeEnrollment({ enrollment: e.enrollment, approve, code: approve ? code : "" }, { signal }),
-    );
   const entry = e.role === EnrollmentRole.ENTRY;
+  const decide = (approve: boolean) =>
+    run(
+      approve ? (entry ? "无法批准入口" : "无法批准节点") : entry ? "无法拒绝入口" : "无法拒绝节点",
+      (signal) => hub.nodes.decideNodeEnrollment({ enrollment: e.enrollment, approve, code: approve ? code : "" }, { signal }),
+    );
   const meta = e.metadata;
   const hostLine = [
     meta?.user && meta?.hostname ? `${meta.user}@${meta.hostname}` : meta?.hostname || meta?.user,
@@ -91,7 +92,7 @@ function NodeEnrollmentCard({ enrollment: e }: { enrollment: NodeEnrollment }) {
     <div
       className="pointer-events-auto rounded-xl border border-primary/30 bg-popover px-4 py-3 text-popover-foreground shadow-lg/5"
       role="alertdialog"
-      aria-label={`${e.title} 请求注册为节点`}
+      aria-label={entry ? `${e.title} 请求作为入口加入` : `${e.title} 请求注册为节点`}
     >
       <div className="flex items-start gap-3">
         <ServerIcon className="mt-0.5 size-4 shrink-0 text-primary" />
@@ -100,7 +101,7 @@ function NodeEnrollmentCard({ enrollment: e }: { enrollment: NodeEnrollment }) {
             <Badge variant="secondary" className="shrink-0">
               {entry ? "入口" : "节点"}
             </Badge>
-            <p className="truncate font-medium text-sm">「{e.title}」请求接入</p>
+            <p className="truncate font-medium text-sm">{entry ? `「${e.title}」请求作为入口加入` : `「${e.title}」请求接入`}</p>
           </div>
           {hostLine && <p className="mt-0.5 break-words font-mono text-muted-foreground text-xs">{hostLine}</p>}
           <p className="mt-0.5 break-words text-muted-foreground text-xs">
@@ -117,15 +118,15 @@ function NodeEnrollmentCard({ enrollment: e }: { enrollment: NodeEnrollment }) {
               inputMode="numeric"
               autoComplete="one-time-code"
               maxLength={6}
-              placeholder="输入节点终端 6 位验证码"
-              aria-label="节点 6 位验证码"
+              placeholder={entry ? "输入新入口终端显示的 6 位验证码" : "输入节点终端 6 位验证码"}
+              aria-label={entry ? "新入口 6 位验证码" : "节点 6 位验证码"}
               className="h-8 font-mono tracking-[0.25em] placeholder:tracking-normal"
               disabled={busy || !e.proven}
             />
           </div>
           <p className="mt-1.5 text-[11px] text-muted-foreground/80">
             {entry
-              ? "批准一个入口，就等于信任它签名册：它能批准和移除设备、节点与入口。"
+              ? "批准后，这台入口也能签名册（批准或移除设备、节点和入口），请确认是你自己的机器。"
               : "批准后，该节点可经跨节点委派编排其他节点。"}
           </p>
         </div>
@@ -135,7 +136,7 @@ function NodeEnrollmentCard({ enrollment: e }: { enrollment: NodeEnrollment }) {
           拒绝
         </Button>
         <Button size="sm" onClick={() => void decide(true)} disabled={busy || !canApprove}>
-          {e.proven ? "允许接入" : "等待节点验证…"}
+          {e.proven ? "允许接入" : entry ? "等待对方验证…" : "等待节点验证…"}
         </Button>
       </div>
     </div>
