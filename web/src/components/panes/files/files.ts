@@ -52,6 +52,15 @@ export function baseName(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1);
 }
 
+/** Returns the next file awaiting review after currentPath in list order, or undefined when none other exists. */
+export function nextReviewFile(paths: readonly string[], currentPath: string): string | undefined {
+  if (paths.length === 0) return undefined;
+  const idx = paths.indexOf(currentPath);
+  if (idx === -1) return paths[0];
+  if (paths.length === 1) return undefined;
+  return paths[(idx + 1) % paths.length];
+}
+
 /** "" for a top-level entry. */
 export function dirName(path: string): string {
   return path.slice(0, Math.max(0, path.lastIndexOf("/")));
