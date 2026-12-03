@@ -1,6 +1,6 @@
 # Trizano 多入口与容灾：计划书
 
-> 状态：第三版（2026-12-02，基于 `cb8a839` / v0.5.14），按“够用就好”的原则收敛。P0 到 P1c 已于 2026-12-03 在分支 `feat/decentralization` 上落地，落地情况和实现中对规范的修正见 [tech-route.md](tech-route.md) §14 和规范本身；P2 的规范（S11.3、S16、S17）已写好，正在实施。字段、协议和算法的细节见配套的 [decentralization-spec.md](decentralization-spec.md)，下文的 S1–S17 指那里的章节。委员会第二版的完整设计保留在本分支的第一个提交 `89d12d1` 里，需要时可以查阅。文中 `文件:行号` 均指 `cb8a839`。
+> 状态：第三版（2026-12-02，基于 `cb8a839` / v0.5.14），按“够用就好”的原则收敛。P0 到 P1c 已于 2026-12-03 在分支 `feat/decentralization` 上落地，落地情况和实现中对规范的修正见 [tech-route.md](tech-route.md) §14 和规范本身；P2（Happy Eyeballs、入口之间同步名册、反向节点自动更新、VPS 入口部署指南）也已于同日落地。字段、协议和算法的细节见配套的 [decentralization-spec.md](decentralization-spec.md)，下文的 S1–S17 指那里的章节。委员会第二版的完整设计保留在本分支的第一个提交 `89d12d1` 里，需要时可以查阅。文中 `文件:行号` 均指 `cb8a839`。
 
 ## 一、要解决什么
 

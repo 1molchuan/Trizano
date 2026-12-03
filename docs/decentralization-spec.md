@@ -887,14 +887,14 @@ P0 里反向节点的构建不会自动替换，只显示 `pending_build`。这�
   message InstallBuildResponse {}
   ```
 
-- **入口什么时候推**：反向节点在线、按 S4.3 的 `shouldReplace` 判定需要替换、且没有进行中的 turn 时（复用 `server/hub/nodes/node.go` 里本机和 SSH 节点的 `running` 检查和 `endsTurn` 触发）。推送的程序是入口 `bin/dist` 里对应节点 os/arch 的那一个（`hub.go` 的 `expectedNodeBuild` 改为同时返回路径）。推送期间 `pending_build` 照常显示。
+- **入口什么时候推**：反向节点在线、按 S4.3 的 `shouldReplace` 判定需要替换、且没有进行中的 turn 时（复用 `server/hub/nodes/node.go` 里本机和 SSH 节点的 `running` 检查和 `endsTurn` 触发）。推送的程序是入口 `bin/dist` 里对应节点 os/arch 的那一个（`hub.go` 的 `expectedNodeBuild` 改为同时返回路径）。等 turn 结束期间显示 `pending_build`；开始推送后节点状态是“更新节点程序 <build>”，和 SSH 节点替换时一样。入口把程序整个读进内存，按 1 MiB 一块发送。
   - 任一方是开发构建（不是 `x.y.z` 正式版）时，只有名册的根入口推送。否则两个带着不同开发构建的入口会轮流把节点换成自己的那份。正式版只升不降，多个入口自然收敛到最高版本。
 - **节点怎么装**：
-  1. 把数据写到 `<root>/bin/<build>/molchuan-node`（Windows 加 `.exe`）旁的临时文件，校验大小、`sha256` 和构建 ID 都对得上后改名，权限 0755。任何一项不对返回 `InvalidArgument`，临时文件删除。
+  1. 把数据写进 `<root>/bin/` 下的临时文件，边写边算 `sha256`。大小、`sha256` 和由 `sha256` 得出的构建 ID 都与 `start` 一致时，按算出来的构建 ID 改名到 `<root>/bin/<build>/molchuan-node`（Windows 加 `.exe`），权限 0755；任何一项不对返回 `InvalidArgument`，临时文件删除。安装路径只用节点自己算出的构建 ID，不用对方声明的。
   2. 返回响应之后，按 `Shutdown` 的流程（关会话、关控制桥、延迟 `shutdownDelay` 后结束 `Serve`）退出 `Serve`，`Serve` 返回一个携带新程序路径的错误值（`node.Restart{Exe}`），由 `cmd/molchuan-node` 的 `main` 在 `Serve` 的清理（释放锁、关数据库）做完之后切换：
      - Unix：`syscall.Exec(新程序, [新程序, "serve", "--root", root], 当前环境)`。进程号不变，systemd、launchd 等服务管理器察觉不到，不会把它当成服务退出而去重启旧程序。
      - Windows：没有 exec，用新程序拉起分离的守护进程（`startDaemon` 改为接收程序路径），然后退出。
   3. 旧构建目录由新守护进程启动时的 `pruneBuilds` 回收（现有逻辑）。
   4. 服务管理器下次（比如开机）拉起的仍是最初安装的那个程序，入口会再推一次。不为此加启动跳转逻辑。
 - **权限**：`InstallBuild` 只给入口用，hub 代理要像 `Shutdown` 一样拒绝客户端调用（S3 的表）。
-- **测试**：入口给一个反向节点（子进程运行的 `molchuan-node serve`）推送另一份构建后，节点在新程序上重新连回来，进程号不变，`NodeInfo.build` 等于推送的构建；校验和不对时节点拒绝安装、继续用旧程序运行。
+- **测试**（`server/hub/install_unix_test.go`，进程号不变只在 Unix 上成立）：入口给一个反向节点（子进程运行的 `molchuan-node serve`）推送另一份构建后，节点在新程序上重新连回来，进程号不变，`NodeInfo.build` 等于推送的构建；校验和不对时节点拒绝安装、继续用旧程序运行。
