@@ -118,7 +118,7 @@ function NodeEnrollmentCard({ enrollment: e }: { enrollment: NodeEnrollment }) {
               inputMode="numeric"
               autoComplete="one-time-code"
               maxLength={6}
-              placeholder={entry ? "输入新入口终端显示的 6 位验证码" : "输入节点终端 6 位验证码"}
+              placeholder={entry ? "输入新入口的 6 位验证码" : "输入节点终端 6 位验证码"}
               aria-label={entry ? "新入口 6 位验证码" : "节点 6 位验证码"}
               className="h-8 font-mono tracking-[0.25em] placeholder:tracking-normal"
               disabled={busy || !e.proven}
