@@ -272,8 +272,8 @@ hub 自己的服务（`molchuan.hub.v1`）：
   - 一轮结束或出错，发"已完成 / 出错了"通知。
   - 在任何一端回应后，提醒都会自动撤掉。点通知直接打开对应会话。
 - 后来加的：流式 Markdown、工具调用分组、排队与插话、斜杠命令与技能、原生会话导入、用量页（顶栏「用量 | 服务器」分段切换，首页「N/M 台机器在线」与机器头可直达服务器总览；多机横向胶囊联动 `HorizontalPager`，按当前页与 `STARTED` 生命周期流式订阅 `WatchHealth(detail=true)`，Compose Canvas 绘制对标 Moshi 的折线/面积图）、图片查看、Git diff 与文件预览、品牌智能体图标、打包在 `assets/clawd/` 中的官方 Clawd 动画（整像素矩形块渲染）、仿 Claude Desktop 的右侧栏（环境与 Git 分支、上下文分类明细与文件展开、待办、后台任务与子代理详情页；手机为覆盖抽屉，宽度 ≥ 840dp 为常驻分栏），以及多智能体讨论室（新建页单智能体/讨论室切换与参与者配置、群聊发言与进度卡片、输入框 `@` 参与者补全与"立即总结"，参与者直连侧栏的子代理和任务区）。
-- 转发预览、服务列表与网页批注（`net/PreviewForwarder`、`state/WebAnnotations`、`ui/PreviewScreen`、`ui/SessionSidePanel`）：
-  - 转发器：在 `127.0.0.1:<port>` 严格按同号端口开 `ServerSocket`（被占用直接报错，不换随机端口），每条连接经 OkHttp WebSocket 连 hub 的 `/nodes/{node}/molchuan.node.v1.PreviewService/Dial`（沿用当前入口与票据鉴权），首帧发 `DialOpen{port, annotate: true}` 并双向转发及处理 `close_write` 半关闭；转发按引用计数持续到该端口全部预览页关闭，不扩展前台服务。`network_security_config.xml` 仅放行 `127.0.0.1` 与 `localhost` 的明文 HTTP。
+- 转发预览、服务列表与网页批注（`net/PreviewForwarder`、`state/WebAnnotations`、`ui/PreviewScreen`、`ui/PreviewAnnotationOverlay`、`ui/PreviewCapture`、`ui/SessionSidePanel`）：
+  - 转发器：在 `127.0.0.1:<port>` 严格按同号端口开 `ServerSocket`（被占用直接报错，不换随机端口），每条连接经 OkHttp WebSocket 连 hub 的 `/nodes/{node}/molchuan.node.v1.PreviewService/Dial`（沿用当前入口与票据鉴权），首帧发 `DialOpen{port, annotate: true}` 并双向转发及处理 `close_write` 半关闭；隧道异常关闭或拨号失败且尚未向本地 socket 写过数据时返回含中文原因的 `HTTP/1.1 502` 错误页；转发按引用计数持续到该端口全部预览页关闭，不扩展前台服务。`network_security_config.xml` 沿用原有配置，已允许明文。
   - 服务列表：会话右侧栏新增「服务」分区，仅在侧栏展示且处于 `STARTED` 生命周期时通过无读超时的 `PortService.WatchPorts` 流列出节点上的开发服务器（当前工作区置顶，显示名称、`:port` 及工作区名或 cwd 末级目录），支持「打开」预览和带二次确认的「停止」（`KillPort`）。会话页快捷栏与菜单也可直接选服务或输入端口打开预览。
   - 预览页与批注：全屏 Compose 页面用 WebView 加载 `http://127.0.0.1:<port>/`，顶栏提供返回、后退、前进、刷新、URL/标题展示（取自 `WebViewClient`/`WebChromeClient`）、系统浏览器打开（`ACTION_VIEW`）与批注开关。批注模式下覆盖一层 Compose 手势层，单击调 `window.__molchuanAnnotate.hit(x, y)`，长按拖动框选调 `region(rect)`（结合 WebView 缩放与 `visualViewport` 换算为 CSS px），选中后高亮并将 WebView 绘制成 Bitmap 裁剪（长边 ≤ 1024px）经 `/attachments` 上传；待发批注卡片挂在会话输入框上方，可单条去截图或删除，发送时按与 `web/src/lib/webAnnotations.ts` 一致的格式拼入正文和附件。
 - 尚未做：终端、添加工作区。
