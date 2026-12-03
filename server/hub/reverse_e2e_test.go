@@ -25,8 +25,7 @@ import (
 //  5. Owner removes the node; the hub closes the WS and the node enters REVOKED and backs off.
 func TestReverseNodeEnrollSessionAndRevoke(t *testing.T) {
 	bin := tools(t)
-	th := startHub(t, bin, hub.Config{})
-	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
+	th := startHub(t, bin, hub.Config{NoLocalNode: true})
 
 	revLayout := node.Layout{Root: t.TempDir()}
 	codeCh := make(chan string, 1)

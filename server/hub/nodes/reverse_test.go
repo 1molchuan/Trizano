@@ -24,6 +24,7 @@ type stubNodeSystem struct {
 	version       string
 	os            string
 	arch          string
+	busy          bool
 	shutdownCalls atomic.Int32
 	activeBridges atomic.Int32
 	maxBridges    atomic.Int32
@@ -93,10 +94,25 @@ func (c *closeTrackConn) Close() error {
 	return err
 }
 
+type stubNodeSessions struct {
+	nodev1connect.UnimplementedSessionServiceHandler
+	busy bool
+}
+
+func (s stubNodeSessions) ListSessions(context.Context, *nodev1.ListSessionsRequest) (*nodev1.ListSessionsResponse, error) {
+	if !s.busy {
+		return &nodev1.ListSessionsResponse{}, nil
+	}
+	return &nodev1.ListSessionsResponse{
+		Sessions: []*nodev1.Session{{State: nodev1.SessionState_SESSION_STATE_RUNNING}},
+	}, nil
+}
+
 func startStubH2Server(t *testing.T, sys *stubNodeSystem) (hubSide *closeTrackConn) {
 	t.Helper()
 	server := connect.NewServer()
 	nodev1connect.RegisterSystemServiceHandler(server, sys)
+	nodev1connect.RegisterSessionServiceHandler(server, stubNodeSessions{busy: sys.busy})
 	nodev1connect.RegisterEventServiceHandler(server, fakeEvents{})
 	mux := http.NewServeMux()
 	connecthttp.Mount(mux, server)
@@ -160,18 +176,18 @@ func TestReverseDialerReplacementAndRemove(t *testing.T) {
 	r := NewRegistry(func(*hubv1.Event) {}, nil)
 	t.Cleanup(r.Close)
 
-	rev := NewReverseDialer(func(goos, goarch string) (string, string) {
+	rev := NewReverseDialer(func(goos, goarch string) (string, string, string, bool) {
 		if goos == "linux" && goarch == "amd64" {
-			return "hubbuild1234", "0.5.4"
+			return "hubbuild1234", "0.5.4", "", false
 		}
-		return "", ""
+		return "", "", "", false
 	})
 	r.AddWithMeta(t.Context(), "rev1", "Rev 1", rev, NodeMeta{
 		KeyFingerprint: "sha256:1122334455667788",
 		OnSeen:         func(time.Time) { seenCount.Add(1) },
 	})
 
-	sys1 := &stubNodeSystem{build: "oldbuild9999", os: "linux", arch: "amd64", bridgeStarted: make(chan struct{}, 4)}
+	sys1 := &stubNodeSystem{build: "oldbuild9999", os: "linux", arch: "amd64", busy: true, bridgeStarted: make(chan struct{}, 4)}
 	conn1 := startStubH2Server(t, sys1)
 	if err := r.AcceptReverse("rev1", conn1); err != nil {
 		t.Fatalf("AcceptReverse #1: %v", err)

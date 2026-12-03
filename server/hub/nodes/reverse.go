@@ -11,10 +11,10 @@ import (
 // /nodes-connect. Unlike active dialers, it never initiates connections: the
 // node stays OFFLINE until Accept hands in a connection.
 type ReverseDialer struct {
-	// ExpectedBuild returns the hub's expected node build hash and version for
-	// os/arch, or empty strings when unknown. Reverse nodes are not
-	// auto-replaced; a newer build is only surfaced as pending_build.
-	ExpectedBuild func(goos, goarch string) (build, version string)
+	// ExpectedBuild returns the hub's expected node build hash, version, binary
+	// path for os/arch, and whether this entry is the roster's root, or empty
+	// strings when unknown.
+	ExpectedBuild func(goos, goarch string) (build, version, path string, root bool)
 
 	mu      sync.Mutex
 	active  net.Conn
@@ -25,9 +25,9 @@ type ReverseDialer struct {
 }
 
 // NewReverseDialer constructs a ReverseDialer ready to accept connections.
-func NewReverseDialer(expectedBuild func(goos, goarch string) (build, version string)) *ReverseDialer {
+func NewReverseDialer(expectedBuild func(goos, goarch string) (build, version, path string, root bool)) *ReverseDialer {
 	if expectedBuild == nil {
-		expectedBuild = func(string, string) (string, string) { return "", "" }
+		expectedBuild = func(string, string) (string, string, string, bool) { return "", "", "", false }
 	}
 	return &ReverseDialer{
 		ExpectedBuild: expectedBuild,
