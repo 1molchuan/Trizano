@@ -621,7 +621,8 @@ fun DiscussionGraphDialog(
                                 }
                             }
                             val dy = abs(y2 - y1)
-                            val bow = min(140f, 28f + dy * 0.22f)
+                            // Stays inside the right margin the node reserves (layout.go: min(160, 48 + 0.14 * span)).
+                            val bow = min(140f, 28f + dy * 0.14f)
                             val cx = baseRight + bow
 
                             val edgeColor = when (edge.kind) {

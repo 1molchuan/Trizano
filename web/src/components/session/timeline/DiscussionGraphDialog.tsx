@@ -102,7 +102,8 @@ function buildEdgePath(
     }
   }
   const dy = Math.abs(y2 - y1);
-  const bow = Math.min(140, 28 + dy * 0.22);
+  // Stays inside the right margin the node reserves (layout.go: min(160, 48 + 0.14 * span)).
+  const bow = Math.min(140, 28 + dy * 0.14);
   const cx = baseRight + bow;
   const d = `M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`;
   const apexX = 0.125 * x1 + 0.75 * cx + 0.125 * x2;
