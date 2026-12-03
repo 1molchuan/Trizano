@@ -4,7 +4,14 @@ import type { DesktopHub } from "~/lib/desktop";
 
 import { NEW_HUB, hubChoice } from "./SwitchToHubDialog";
 
-const hub = (id: string): DesktopHub => ({ id, title: id, url: `https://${id}.example.com`, hasToken: false });
+const hub = (id: string): DesktopHub => ({
+  id,
+  title: id,
+  url: `https://${id}.example.com`,
+  currentOrigin: `https://${id}.example.com`,
+  currentTitle: id,
+  hasToken: false,
+});
 
 describe("hubChoice", () => {
   it("defaults to the first saved hub, following the hubs as they change", () => {

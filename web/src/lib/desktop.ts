@@ -19,6 +19,8 @@ export interface DesktopHub {
   id: string;
   title: string;
   url: string;
+  currentOrigin: string;
+  currentTitle: string;
   deviceName?: string;
   hasToken: boolean;
 }
