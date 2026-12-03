@@ -3,6 +3,7 @@
 package hub
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -161,8 +162,12 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 		if h.localNode, err = h.localNodeID(hostname); err != nil {
 			return nil, err
 		}
-		// The node was "local" before it was named like the others.
-		h.nodes.SetRenamed(map[string]string{"local": h.localNode})
+		// Only the root entry's local node was "local" before it was named like
+		// the others (decentralization-spec S7.4); entries that joined later
+		// must not rename "local" to their own machine.
+		if bytes.Equal(h.roster.root, h.auth.PublicKeySPKI()) {
+			h.nodes.SetRenamed(map[string]string{"local": h.localNode})
+		}
 		h.nodes.Add(ctx, h.localNode, hostname, cfg.Local)
 	}
 	saved, err := st.Nodes()

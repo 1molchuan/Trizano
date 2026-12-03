@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"maps"
 	"net/http/httptest"
 	"testing"
 	"time"
 
 	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
 	rosterv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/roster/v1"
+	"github.com/1molchuan/1molchuan-code/server/hub/nodes"
 	"github.com/1molchuan/1molchuan-code/server/internal/roster"
 	"github.com/1molchuan/1molchuan-code/server/node"
 )
@@ -62,6 +64,44 @@ func TestEntryJoin(t *testing.T) {
 		if want[string(e.PublicKey)] != e.Origin {
 			t.Errorf("entry %v", e)
 		}
+	}
+}
+
+// TestOnlyRootEntryRenamesLocal verifies that only the roster's root entry
+// sends the one-time "local" rename in control bridge hellos; an entry that
+// joined later with a local node of its own does not (decentralization-spec S7.4).
+func TestOnlyRootEntryRenamesLocal(t *testing.T) {
+	a := rosterHub(t, Config{DataDir: t.TempDir(), Local: nodes.LocalDialer{Root: t.TempDir()}})
+	if got, want := a.nodes.Renamed(), map[string]string{"local": a.localNode}; !maps.Equal(got, want) {
+		t.Fatalf("root entry renamed = %v, want %v", got, want)
+	}
+	srv := httptest.NewServer(a.Handler())
+	t.Cleanup(srv.Close)
+	bDir := t.TempDir()
+	joined := make(chan error, 1)
+	go func() { joined <- JoinEntry(a.ctx, bDir, srv.URL, "", io.Discard) }()
+
+	var code string
+	for deadline := time.Now().Add(10 * time.Second); code == ""; time.Sleep(20 * time.Millisecond) {
+		for _, e := range a.enrollment.List(true) {
+			if e.Role == hubv1.EnrollmentRole_ENROLLMENT_ROLE_ENTRY {
+				code = e.Code
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no entry waits for approval")
+		}
+	}
+	if _, err := a.enrollment.Decide(code, code, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-joined; err != nil {
+		t.Fatal(err)
+	}
+
+	b := rosterHub(t, Config{DataDir: bDir, Local: nodes.LocalDialer{Root: t.TempDir()}})
+	if got := b.nodes.Renamed(); len(got) != 0 {
+		t.Errorf("joined entry renamed = %v, want empty", got)
 	}
 }
 
