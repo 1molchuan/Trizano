@@ -407,28 +407,35 @@ func (a *Auth) Wrap(next http.Handler, public func(path string) bool) http.Handl
 			writeError(w, r, err)
 			return
 		}
+		ctx, cancel := context.WithCancel(context.WithValue(ctx, deviceKey{}, device))
+		defer cancel()
+		req := &activeRequest{cancel: cancel}
+		if !a.track(device.ID, req) {
+			writeError(w, r, errUnauthenticated)
+			return
+		}
+		defer a.untrack(device.ID, req)
 		if renew {
 			if err := a.renew(w.Header(), device.ID, info); err != nil {
 				writeError(w, r, err)
 				return
 			}
 		}
-		ctx, cancel := context.WithCancel(context.WithValue(ctx, deviceKey{}, device))
-		defer cancel()
-		req := &activeRequest{cancel: cancel}
-		a.track(device.ID, req)
-		defer a.untrack(device.ID, req)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
-func (a *Auth) track(deviceID string, r *activeRequest) {
+func (a *Auth) track(deviceID string, r *activeRequest) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.roster.Current().FindID(rosterv1.Role_ROLE_DEVICE, deviceID) == nil {
+		return false
+	}
 	if a.active[deviceID] == nil {
 		a.active[deviceID] = make(map[*activeRequest]struct{})
 	}
 	a.active[deviceID][r] = struct{}{}
+	return true
 }
 
 func (a *Auth) untrack(deviceID string, r *activeRequest) {
