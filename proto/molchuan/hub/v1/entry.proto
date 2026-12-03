@@ -5,6 +5,8 @@ package molchuan.hub.v1;
 import "molchuan/roster/v1/roster.proto";
 
 option java_multiple_files = true;
+// The default outer class, Entry, would collide with auth.proto's message Entry.
+option java_outer_classname = "EntryServiceProto";
 
 // EntryService is how entries of one roster talk to each other directly. It
 // needs no device sign-in: the caller proves it is an entry of the roster by
