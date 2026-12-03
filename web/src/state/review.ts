@@ -1,8 +1,8 @@
-// Per-workspace review state, keyed by wsKey. ReviewChanged events update the
-// summary counts and rev at once; workspaces whose review is watched on screen
-// fetch the full Review via ReviewService.GetReview and reload on node reconnect.
+// What awaits review in each workspace, by wsKey (docs/ide.md §4). The
+// ReviewChanged events carry the counts; the list of files is fetched for the
+// workspaces a pane shows, when it starts showing one and whenever the review
+// changes.
 
-import { ConnectError } from "@connectrpc/connect";
 import { useEffect } from "react";
 import { create } from "zustand";
 
@@ -11,173 +11,90 @@ import type { Review } from "@molchuan/proto/node/v1/review";
 
 import { nodeApi } from "~/rpc/client";
 import { wsKey } from "~/state/panes";
-import { onAppStoreReset } from "~/state/store";
-import { attempt, toast } from "~/state/toast";
+import { onAppStoreReset, storeEpoch } from "~/state/store";
+import { attempt } from "~/state/toast";
 
 export interface ReviewEntry {
   rev: bigint;
   files: number;
   added: number;
   removed: number;
+  /** The files, for a workspace a pane shows. */
   review?: Review;
 }
 
-interface ReviewState {
-  byWs: Record<string, ReviewEntry>;
+export const useReviewStore = create<{ byWs: Record<string, ReviewEntry> }>(() => ({ byWs: {} }));
+
+/** By wsKey: the workspaces panes show, and how many panes show each. */
+const watched = new Map<string, { nodeId: string; workspace: string; count: number }>();
+
+function drop(keep: (key: string) => boolean) {
+  useReviewStore.setState((s) => ({ byWs: Object.fromEntries(Object.entries(s.byWs).filter(([k]) => keep(k))) }));
 }
 
-export const useReviewStore = create<ReviewState>(() => ({ byWs: {} }));
-
-interface Watched {
-  nodeId: string;
-  workspace: string;
-  count: number;
-}
-
-/** Workspaces currently viewed on screen, by wsKey. */
-const watched = new Map<string, Watched>();
-/** Latest fetch sequence per wsKey so slower responses never overwrite newer ones. */
-const reqSeq = new Map<string, number>();
-let epoch = 0;
-
-function bumpSeq(key: string): number {
-  const next = (reqSeq.get(key) ?? 0) + 1;
-  reqSeq.set(key, next);
-  return next;
-}
-
-/** Replaces a workspace's review entry with a full Review snapshot. */
-export function putReview(nodeId: string, review: Review) {
-  const key = wsKey(nodeId, review.workspace);
-  let added = 0;
-  let removed = 0;
-  for (const f of review.files) {
-    added += f.added;
-    removed += f.removed;
-  }
+/** Fetches a workspace's files; an answer older than what the store holds, or for a device signed out since, is dropped. */
+async function loadReview(nodeId: string, workspace: string) {
+  const epoch = storeEpoch();
+  const review = (await nodeApi(nodeId).review.getReview({ workspace })).review!;
+  const key = wsKey(nodeId, workspace);
+  const held = useReviewStore.getState().byWs[key]?.review;
+  if (epoch !== storeEpoch() || (held && held.rev > review.rev)) return;
+  const sum = (f: (x: Review["files"][number]) => number) => review.files.reduce((n, x) => n + f(x), 0);
   useReviewStore.setState((s) => ({
-    byWs: {
-      ...s.byWs,
-      [key]: { rev: review.rev, files: review.files.length, added, removed, review },
-    },
+    byWs: { ...s.byWs, [key]: { rev: review.rev, files: review.files.length, added: sum((x) => x.added), removed: sum((x) => x.removed), review } },
   }));
 }
 
-/** Applies a ReviewChanged event, and fetches the full Review when watched. */
+const load = (nodeId: string, workspace: string) => void attempt("无法加载待审阅的改动", () => loadReview(nodeId, workspace));
+
 export function applyReviewChanged(nodeId: string, ev: ReviewChanged) {
   const key = wsKey(nodeId, ev.workspace);
-  const held = useReviewStore.getState().byWs[key];
-  useReviewStore.setState((s) => ({
-    byWs: {
-      ...s.byWs,
-      [key]: {
-        ...(s.byWs[key]?.review ? { review: s.byWs[key]!.review } : {}),
-        rev: ev.rev,
-        files: ev.files,
-        added: ev.added,
-        removed: ev.removed,
-      },
-    },
-  }));
-  if (watched.has(key) && held?.review?.rev !== ev.rev) {
-    void attempt("无法加载审阅状态", () => loadReview(nodeId, ev.workspace));
-  }
+  useReviewStore.setState((s) => ({ byWs: { ...s.byWs, [key]: { ...s.byWs[key], rev: ev.rev, files: ev.files, added: ev.added, removed: ev.removed } } }));
+  if (watched.has(key)) load(nodeId, ev.workspace);
 }
 
-/** Fetches the full Review for one workspace and stores it unless superseded. */
-export async function loadReview(nodeId: string, workspace: string): Promise<void> {
-  const key = wsKey(nodeId, workspace);
-  const myEpoch = epoch;
-  const seq = bumpSeq(key);
-  const res = await nodeApi(nodeId).review.getReview({ workspace });
-  if (myEpoch !== epoch || reqSeq.get(key) !== seq) return;
-  if (res.review) putReview(nodeId, res.review);
-}
-
-/** Keeps a workspace's full Review loaded until the returned cleanup is called. */
+/** Keeps the workspace's files loaded until the returned function is called. */
 export function watchReview(nodeId: string, workspace: string): () => void {
   const key = wsKey(nodeId, workspace);
-  const existing = watched.get(key);
-  if (existing) {
-    existing.count += 1;
-  } else {
-    watched.set(key, { nodeId, workspace, count: 1 });
-    const held = useReviewStore.getState().byWs[key];
-    if (!held?.review || held.review.rev !== held.rev) {
-      void attempt("无法加载审阅状态", () => loadReview(nodeId, workspace));
-    }
-  }
+  const w = watched.get(key) ?? { nodeId, workspace, count: 0 };
+  watched.set(key, { ...w, count: w.count + 1 });
+  if (w.count === 0) load(nodeId, workspace);
   return () => {
-    const entry = watched.get(key);
-    if (!entry) return;
-    if (--entry.count === 0) watched.delete(key);
+    const count = watched.get(key)!.count - 1;
+    if (count === 0) watched.delete(key);
+    else watched.set(key, { ...w, count });
   };
 }
 
-/** Subscribes to a workspace's review state and keeps its full list fresh while mounted. */
 export function useReview(nodeId: string, workspace: string): ReviewEntry | undefined {
-  useEffect(() => (workspace ? watchReview(nodeId, workspace) : undefined), [nodeId, workspace]);
-  return useReviewStore((s) => (workspace ? s.byWs[wsKey(nodeId, workspace)] : undefined));
+  useEffect(() => watchReview(nodeId, workspace), [nodeId, workspace]);
+  return useReviewStore((s) => s.byWs[wsKey(nodeId, workspace)]);
 }
 
-/** Drops unwatched or removed workspaces of nodeId and reloads every watched one. */
-export async function reloadNodeReviews(nodeId: string, workspaces: Set<string>): Promise<void> {
-  const prefix = `${nodeId}/`;
-  const keep = (key: string) => {
-    const w = watched.get(key);
-    return w !== undefined && workspaces.has(w.workspace);
-  };
-  useReviewStore.setState((s) => {
-    const next: Record<string, ReviewEntry> = {};
-    for (const [k, v] of Object.entries(s.byWs)) {
-      if (!k.startsWith(prefix) || keep(k)) next[k] = v;
-      else bumpSeq(k);
-    }
-    return { byWs: next };
-  });
-  const toLoad = [...watched.values()].filter((w) => w.nodeId === nodeId && workspaces.has(w.workspace));
-  if (toLoad.length === 0) return;
-  const results = await Promise.allSettled(toLoad.map((w) => loadReview(nodeId, w.workspace)));
-  for (const r of results) {
-    if (r.status === "rejected") toast("无法加载审阅状态", ConnectError.from(r.reason).rawMessage, { tone: "error" });
-  }
+const shown = (nodeId: string, workspaces: Set<string>) => [...watched.values()].filter((w) => w.nodeId === nodeId && workspaces.has(w.workspace));
+
+/** A node that could not resume: forgets its reviews and loads those shown again. */
+export async function reloadNodeReviews(nodeId: string, workspaces: Set<string>) {
+  drop((k) => !k.startsWith(`${nodeId}/`));
+  await Promise.all(shown(nodeId, workspaces).map((w) => attempt("无法加载待审阅的改动", () => loadReview(nodeId, w.workspace))));
 }
 
-/** Loads watched reviews of nodeId that have not yet fetched their full Review. */
+/** A node back after a failed load: loads the shown reviews it lacks. */
 export function loadMissingReviews(nodeId: string, workspaces: Set<string>) {
   const { byWs } = useReviewStore.getState();
-  for (const [key, w] of watched) {
-    if (w.nodeId === nodeId && workspaces.has(w.workspace) && !byWs[key]?.review) {
-      void attempt("无法加载审阅状态", () => loadReview(nodeId, w.workspace));
-    }
-  }
+  for (const w of shown(nodeId, workspaces)) if (!byWs[wsKey(nodeId, w.workspace)]?.review) load(nodeId, w.workspace);
 }
 
 export function forgetWorkspaceReview(nodeId: string, workspace: string) {
   const key = wsKey(nodeId, workspace);
-  bumpSeq(key);
-  useReviewStore.setState((s) => {
-    if (!(key in s.byWs)) return s;
-    const { [key]: _, ...byWs } = s.byWs;
-    return { byWs };
-  });
+  drop((k) => k !== key);
 }
 
 export function forgetNodeReviews(nodeId: string) {
-  const prefix = `${nodeId}/`;
-  useReviewStore.setState((s) => {
-    const byWs: Record<string, ReviewEntry> = {};
-    for (const [k, v] of Object.entries(s.byWs)) {
-      if (k.startsWith(prefix)) bumpSeq(k);
-      else byWs[k] = v;
-    }
-    return { byWs };
-  });
+  drop((k) => !k.startsWith(`${nodeId}/`));
 }
 
 export function resetReviews() {
-  epoch += 1;
-  reqSeq.clear();
   useReviewStore.setState({ byWs: {} });
 }
 
