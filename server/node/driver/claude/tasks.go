@@ -168,7 +168,7 @@ func ensureSubagent(call *nodev1.ToolCall) *nodev1.SubagentDetail {
 func (c *conn) taskOf(id string) *nodev1.Task {
 	t, ok := c.tasks[id]
 	if !ok {
-		t = &nodev1.Task{Name: id, State: nodev1.TaskState_TASK_STATE_RUNNING, CreateTime: timestamppb.Now()}
+		t = &nodev1.Task{Name: id, State: nodev1.TaskState_TASK_STATE_RUNNING, CreateTime: timestamppb.Now(), Stoppable: true}
 		c.tasks[id] = t
 	}
 	return t
