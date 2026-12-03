@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -95,7 +96,18 @@ func runHub(t *testing.T, cfg hub.Config) *testHub {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(h.Handler())
+	srv := httptest.NewUnstartedServer(h.Handler())
+	if cfg.Origin != "" {
+		// An entry serves at the origin the roster lists, after a restart
+		// too.
+		ln, err := net.Listen("tcp", strings.TrimPrefix(cfg.Origin, "http://"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv.Listener.Close()
+		srv.Listener = ln
+	}
+	srv.Start()
 	adminLn, err := h.ListenAdmin()
 	if err != nil {
 		t.Fatal(err)
