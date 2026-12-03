@@ -25,6 +25,7 @@ import (
 
 	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
 	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1/hubv1connect"
+	rosterv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/roster/v1"
 	"github.com/1molchuan/1molchuan-code/server/hub/auth"
 	"github.com/1molchuan/1molchuan-code/server/hub/nodes"
 	"github.com/1molchuan/1molchuan-code/server/hub/sshx"
@@ -53,6 +54,9 @@ type Config struct {
 	// Origins are the web origins, like "https://code.example.com", that
 	// browsers may use passkeys from.
 	Origins []string
+	// Origin is the first origin the owner configured, which the entry's
+	// member of the roster carries; empty when there is none.
+	Origin string
 	// Local is how the hub runs the node on its own machine.
 	Local nodes.LocalDialer
 	// NoLocalNode disables registering or launching the local node.
@@ -71,6 +75,7 @@ type Hub struct {
 	lock              *os.File
 	store             *store.Store
 	auth              *auth.Auth
+	roster            *entryRoster
 	enrollment        *enrollmentManager
 	ssh               *sshx.Client
 	events            *eventlog.Log[*hubv1.Event]
@@ -132,6 +137,11 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	h.nodes.SetBridgeHandler(h.handleBridgeCall)
 	h.enrollment = newEnrollmentManager(h)
 	h.auth.SetCodeReserved(h.enrollment.HasCode)
+	if h.roster, err = newEntryRoster(h, h.auth.Key()); err != nil {
+		return nil, err
+	}
+	h.auth.SetRoster(h.roster)
+	h.nodes.SetRosterHooks(nodes.RosterHooks{Online: h.roster.nodeOnline, Changed: h.roster.sync})
 	if !cfg.NoLocalNode {
 		hostname, err := os.Hostname()
 		if err != nil {
@@ -380,11 +390,20 @@ func (s nodeService) RemoveNode(ctx context.Context, req *hubv1.RemoveNodeReques
 	if id == s.h.localNode {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, "本机节点不能移除")
 	}
-	s.h.enrollment.ClearNodeChallenges(id)
-	if err := s.h.nodes.Remove(id); err != nil {
-		return nil, err
+	// An ssh node that never reported its key is not on the roster.
+	if s.h.roster.Current().FindID(rosterv1.Role_ROLE_NODE, id) == nil {
+		return &hubv1.RemoveNodeResponse{}, s.h.dropNode(id)
 	}
-	return &hubv1.RemoveNodeResponse{}, s.h.store.DeleteNode(id)
+	return &hubv1.RemoveNodeResponse{}, s.h.roster.Remove(rosterv1.Role_ROLE_NODE, id)
+}
+
+// dropNode disconnects a node, forgets it and deletes its transport settings.
+func (h *Hub) dropNode(id string) error {
+	h.enrollment.ClearNodeChallenges(id)
+	if err := h.nodes.Remove(id); err != nil {
+		return err
+	}
+	return h.store.DeleteNode(id)
 }
 
 func (s nodeService) ListNodeEnrollments(ctx context.Context, _ *hubv1.ListNodeEnrollmentsRequest) (*hubv1.ListNodeEnrollmentsResponse, error) {
@@ -403,8 +422,9 @@ var slugUnsafe = regexp.MustCompile(`[^a-z0-9]+`)
 
 // freeID derives a node id from an ssh destination and WSL distribution,
 // e.g. "root@vps-hk" → "vps-hk", "win-pc" and "Ubuntu" → "win-pc-ubuntu",
-// "" and "Ubuntu" → "wsl-ubuntu". It checks both the live registry and the
-// persisted store so an ID is never collided across restarts or races.
+// "" and "Ubuntu" → "wsl-ubuntu". It checks the live registry, the roster's
+// nodes and the persisted store so an ID is never collided across restarts
+// or races.
 func (h *Hub) freeID(host, distro string) (string, error) {
 	if _, after, ok := strings.Cut(host, "@"); ok {
 		host = after
@@ -422,7 +442,7 @@ func (h *Hub) freeID(host, distro string) (string, error) {
 	}
 	id := base
 	for i := 2; ; i++ {
-		if !h.nodes.Has(id) {
+		if !h.nodes.Has(id) && h.roster.Current().FindID(rosterv1.Role_ROLE_NODE, id) == nil {
 			inStore, err := h.store.HasNode(id)
 			if err != nil {
 				return "", err

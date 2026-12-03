@@ -70,6 +70,17 @@ var migrations = []string{
 		device_id TEXT PRIMARY KEY,
 		last_seen INTEGER NOT NULL
 	);`,
+	// Devices come from the roster, so tokens no longer reference the
+	// devices table, which stays only for the roster's migration.
+	`CREATE TABLE tokens_roster (
+		hash      BLOB PRIMARY KEY,
+		device_id TEXT NOT NULL,
+		expires   INTEGER NOT NULL,
+		renewed   INTEGER NOT NULL
+	);
+	INSERT INTO tokens_roster SELECT hash, device_id, expires, renewed FROM tokens;
+	DROP TABLE tokens;
+	ALTER TABLE tokens_roster RENAME TO tokens;`,
 }
 
 type Store struct {
@@ -229,7 +240,8 @@ func (s *Store) DeleteNode(id string) error {
 	return err
 }
 
-// Device is a browser or app that may sign in.
+// Device is a row of the devices table, which the roster replaced: the
+// roster's migration reads it.
 type Device struct {
 	ID         string
 	Title      string
@@ -267,28 +279,29 @@ func (s *Store) Devices() ([]Device, error) {
 	return out, rows.Err()
 }
 
-// Device returns the device with the id, or sql.ErrNoRows.
-func (s *Store) Device(id string) (Device, error) {
-	return scanDevice(s.db.QueryRow(`SELECT `+deviceColumns+` FROM devices WHERE id = ?`, id))
-}
-
-func (s *Store) AddDevice(d Device) error {
-	_, err := s.db.Exec(`INSERT INTO devices (`+deviceColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		d.ID, d.Title, d.Kind, d.PublicKey, d.Credential, d.Created.UnixMilli(), d.LastSeen.UnixMilli())
+// SetDeviceSeen records when a device was last seen here.
+func (s *Store) SetDeviceSeen(id string, t time.Time) error {
+	_, err := s.db.Exec(`INSERT INTO device_seen (device_id, last_seen) VALUES (?, ?) ON CONFLICT (device_id) DO UPDATE SET last_seen = excluded.last_seen`, id, t.UnixMilli())
 	return err
 }
 
-// SetCredential replaces a passkey device's stored credential, whose sign
-// count moves with every login.
-func (s *Store) SetCredential(id string, credential []byte) error {
-	_, err := s.db.Exec(`UPDATE devices SET credential = ? WHERE id = ?`, credential, id)
-	return err
-}
-
-// DeleteDevice removes the device and its tokens.
-func (s *Store) DeleteDevice(id string) error {
-	_, err := s.db.Exec(`DELETE FROM devices WHERE id = ?`, id)
-	return err
+// DevicesSeen returns when each device seen here was last seen, by id.
+func (s *Store) DevicesSeen() (map[string]time.Time, error) {
+	rows, err := s.db.Query(`SELECT device_id, last_seen FROM device_seen`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[string]time.Time)
+	for rows.Next() {
+		var id string
+		var lastSeen int64
+		if err := rows.Scan(&id, &lastSeen); err != nil {
+			return nil, err
+		}
+		out[id] = time.UnixMilli(lastSeen)
+	}
+	return out, rows.Err()
 }
 
 func (s *Store) AddToken(hash []byte, deviceID string, expires time.Time) error {
@@ -307,16 +320,21 @@ func (s *Store) Token(hash []byte) (deviceID string, expires, renewed time.Time,
 
 // RenewToken moves a token's expiry and records the device as seen.
 func (s *Store) RenewToken(hash []byte, deviceID string, expires time.Time) error {
-	now := time.Now().UnixMilli()
-	if _, err := s.db.Exec(`UPDATE tokens SET expires = ?, renewed = ? WHERE hash = ?`, expires.UnixMilli(), now, hash); err != nil {
+	now := time.Now()
+	if _, err := s.db.Exec(`UPDATE tokens SET expires = ?, renewed = ? WHERE hash = ?`, expires.UnixMilli(), now.UnixMilli(), hash); err != nil {
 		return err
 	}
-	_, err := s.db.Exec(`UPDATE devices SET last_seen = ? WHERE id = ?`, now, deviceID)
-	return err
+	return s.SetDeviceSeen(deviceID, now)
 }
 
 func (s *Store) DeleteToken(hash []byte) error {
 	_, err := s.db.Exec(`DELETE FROM tokens WHERE hash = ?`, hash)
+	return err
+}
+
+// DeleteDeviceTokens deletes every token of a device.
+func (s *Store) DeleteDeviceTokens(deviceID string) error {
+	_, err := s.db.Exec(`DELETE FROM tokens WHERE device_id = ?`, deviceID)
 	return err
 }
 

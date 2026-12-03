@@ -23,6 +23,16 @@ import (
 // its OpenControlBridge stream.
 type BridgeHandler func(ctx context.Context, fromNodeID, method string, payload []byte) ([]byte, error)
 
+// RosterHooks keep the hub's roster in step with the nodes'
+// (decentralization-spec S8.6). Each is called on a goroutine of its own.
+type RosterHooks struct {
+	// Online is called with a node that came online.
+	Online func(*hubv1.Node)
+	// Changed is called with the id of a node whose events say its roster
+	// changed.
+	Changed func(id string)
+}
+
 // Registry holds the hub's nodes and proxies their APIs.
 type Registry struct {
 	publish func(*hubv1.Event)
@@ -32,12 +42,18 @@ type Registry struct {
 
 	mu     sync.Mutex
 	bridge BridgeHandler
+	roster RosterHooks
 	nodes  map[string]*Node
 	order  []string
 }
 
 func NewRegistry(publish func(*hubv1.Event), originPatterns []string) *Registry {
-	return &Registry{publish: publish, originPatterns: originPatterns, nodes: make(map[string]*Node)}
+	return &Registry{
+		publish:        publish,
+		originPatterns: originPatterns,
+		roster:         RosterHooks{Online: func(*hubv1.Node) {}, Changed: func(string) {}},
+		nodes:          make(map[string]*Node),
+	}
 }
 
 // SetBridgeHandler installs the callback that handles cross-node control calls
@@ -52,6 +68,20 @@ func (r *Registry) bridgeHandler() BridgeHandler {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.bridge
+}
+
+// SetRosterHooks installs the hooks that keep the hub's roster in step with
+// the nodes'.
+func (r *Registry) SetRosterHooks(h RosterHooks) {
+	r.mu.Lock()
+	r.roster = h
+	r.mu.Unlock()
+}
+
+func (r *Registry) rosterHooks() RosterHooks {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.roster
 }
 
 // Client returns a Connect client talking to node id over its active h2c link.
@@ -94,6 +124,7 @@ func (r *Registry) AddWithMeta(ctx context.Context, id, title string, d Dialer, 
 		dialer:         d,
 		publish:        r.publish,
 		onBridge:       r.bridgeHandler,
+		onRoster:       r.rosterHooks,
 		onSeen:         meta.OnSeen,
 		cancel:         cancel,
 		done:           make(chan struct{}),

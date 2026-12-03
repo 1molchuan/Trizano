@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -134,6 +135,9 @@ func TestDeviceAuth(t *testing.T) {
 			t.Fatalf("approved pairing: %v", res)
 		}
 		phone = res.SignIn.Device
+		if !hasDevice(t, th, phone.Name) {
+			t.Errorf("the roster does not list %s", phone.Name)
+		}
 		again, err := anon.AwaitPairing(ctx, &hubv1.AwaitPairingRequest{Pairing: start.Pairing})
 		if err != nil || again.SignIn != nil {
 			t.Errorf("a pairing signs in once: %v %v", again, err)
@@ -216,6 +220,9 @@ func TestDeviceAuth(t *testing.T) {
 		if connect.CodeOf(err) != connect.CodeNotFound {
 			t.Errorf("login of a revoked device: %v", err)
 		}
+		if hasDevice(t, th, phone.Name) {
+			t.Errorf("the roster still lists %s", phone.Name)
+		}
 	})
 
 	t.Run("logout ends the token", func(t *testing.T) {
@@ -228,6 +235,17 @@ func TestDeviceAuth(t *testing.T) {
 			t.Errorf("Me after logout: %v", err)
 		}
 	})
+}
+
+// hasDevice reports whether the hub's devices, which its roster lists, include
+// the device name.
+func hasDevice(t *testing.T, th *testHub, name string) bool {
+	t.Helper()
+	list, err := th.admin.ListDevices(th.ctx, &hubv1.ListDevicesRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return slices.ContainsFunc(list.Devices, func(d *hubv1.Device) bool { return d.Name == name })
 }
 
 // pairDevice pairs a new device key with the owner's approval.

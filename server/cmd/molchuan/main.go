@@ -4,6 +4,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -87,6 +88,7 @@ func main() {
 	err = run(*listen, hub.Config{
 		DataDir:     *dataDir,
 		Origins:     append([]string{"http://localhost:" + port}, origins...),
+		Origin:      cmp.Or(origins...),
 		Local:       nodes.LocalDialer{Bin: *nodeBin, Root: *nodeRoot},
 		NoLocalNode: *noLocalNode,
 		Dist:        nodes.Dist{Dir: *dist},

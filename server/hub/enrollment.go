@@ -27,6 +27,7 @@ import (
 
 	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
 	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1/hubv1connect"
+	rosterv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/roster/v1"
 	"github.com/1molchuan/1molchuan-code/server/hub/auth"
 	"github.com/1molchuan/1molchuan-code/server/hub/nodes"
 	"github.com/1molchuan/1molchuan-code/server/hub/store"
@@ -480,6 +481,17 @@ func (m *enrollmentManager) Decide(ref, code string, approve bool) (*hubv1.Node,
 		if err != nil {
 			return nil, err
 		}
+		if err := m.h.roster.Admit(&rosterv1.Member{
+			Role:       rosterv1.Role_ROLE_NODE,
+			Id:         id,
+			Title:      e.title,
+			PublicKey:  e.spki,
+			CreateTime: timestamppb.New(now),
+		}); err != nil {
+			return nil, err
+		}
+		// The roster says who the node is; the table keeps how this entry
+		// reaches it.
 		n := store.Node{
 			ID:             id,
 			Title:          e.title,
