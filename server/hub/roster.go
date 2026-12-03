@@ -335,6 +335,9 @@ func (r *entryRoster) cutOff(prev, next *roster.Roster) error {
 		// The local node of an entry started with --no-local-node is
 		// listed but not registered.
 		if next.FindID(rosterv1.Role_ROLE_NODE, m.ID) == nil && r.h.nodes.Has(m.ID) {
+			// Only the signed removal stops the node connecting to every
+			// entry, so it gets the removal before its link goes.
+			r.sync(m.ID)
 			if err := r.h.dropNode(m.ID); err != nil {
 				return err
 			}
