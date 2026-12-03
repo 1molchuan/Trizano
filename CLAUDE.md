@@ -73,7 +73,7 @@ cd desktop/src-tauri && cargo test                                     # 需要 
 - hub 有一把 P-256 身份密钥。安卓和桌面端配对时验 `Hello` 并钉住公钥，此后第一次向每个入口发票据前都先验它的 `Hello`；浏览器靠 HTTPS 同源。会话凭证是入口签发、各入口通用的票据（`mt1.` 前缀，超过 24 小时的在响应头 `X-Molchuan-Token` 里换发）。
 - 设备配对时会显示一个 6 位码，由已登录的设备或在 hub 上运行 `molchuan approve` 批准。
 - 浏览器用 passkey 登录，必须在 secure context 下，所以本机访问要用 `localhost`，不能用 `127.0.0.1`。安卓和桌面端用设备密钥签名登录。
-- 只有 `AuthService` 和静态资源不需要登录。
+- 只有 `AuthService`、`NodeEnrollmentService`、`EntryService`、`/nodes-connect` 和静态资源不需要设备登录。
 
 ### 客户端
 

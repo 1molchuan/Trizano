@@ -56,23 +56,7 @@ func TestTwoEntries(t *testing.T) {
 	})
 	_, doomed := pairDevice(t, a, "doomed")
 
-	bDir, bOrigin := t.TempDir(), freeOrigin(t)
-	codes := make(approveCode, 1)
-	joined := make(chan error, 1)
-	go func() { joined <- hub.JoinEntry(a.ctx, bDir, a.url, bOrigin, codes) }()
-	var code string
-	select {
-	case code = <-codes:
-	case err := <-joined:
-		t.Fatalf("entry join ended before its code: %v", err)
-	}
-	aNodes := hubv1connect.NewNodeServiceClient(a.client(""))
-	if _, err := aNodes.DecideNodeEnrollment(a.ctx, &hubv1.DecideNodeEnrollmentRequest{Enrollment: code, Code: code, Approve: true}); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-joined; err != nil {
-		t.Fatal(err)
-	}
+	bDir, bOrigin := joinEntry(t, a)
 	b := runHub(t, hub.Config{DataDir: bDir, Origin: bOrigin, NoLocalNode: true})
 	// The ticket A issued signs in at B (S10).
 	b.token = a.token
@@ -88,6 +72,7 @@ func TestTwoEntries(t *testing.T) {
 	nodeCodes := make(chan string, 1)
 	nodeJoined := make(chan error, 1)
 	var entries node.Entries
+	var code string
 	go func() {
 		var err error
 		entries, err = node.Join(b.ctx, nLayout, node.JoinOptions{
@@ -229,6 +214,29 @@ func freeOrigin(t *testing.T) string {
 	}
 	defer ln.Close()
 	return "http://" + ln.Addr().String()
+}
+
+// joinEntry joins a new entry to a's roster, approved on a, and returns its
+// data directory and origin for the test to run it with.
+func joinEntry(t *testing.T, a *testHub) (dir, origin string) {
+	t.Helper()
+	dir, origin = t.TempDir(), freeOrigin(t)
+	codes := make(approveCode, 1)
+	joined := make(chan error, 1)
+	go func() { joined <- hub.JoinEntry(a.ctx, dir, a.url, origin, codes) }()
+	var code string
+	select {
+	case code = <-codes:
+	case err := <-joined:
+		t.Fatalf("entry join ended before its code: %v", err)
+	}
+	if _, err := hubv1connect.NewNodeServiceClient(a.client("")).DecideNodeEnrollment(a.ctx, &hubv1.DecideNodeEnrollmentRequest{Enrollment: code, Code: code, Approve: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-joined; err != nil {
+		t.Fatal(err)
+	}
+	return dir, origin
 }
 
 // approveCode takes the output of an entry join and hands over the code it
