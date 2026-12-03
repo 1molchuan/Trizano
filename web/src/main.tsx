@@ -12,6 +12,7 @@ import { createRoot } from "react-dom/client";
 
 import { AppSidebar, SidebarCommands } from "~/components/AppSidebar";
 import { CommandPalette } from "~/components/CommandPalette";
+import { EntryFallbackBanner } from "~/components/EntryFallbackBanner";
 import { FilePicker } from "~/components/FilePicker";
 import { NewSession } from "~/components/NewSession";
 import { NotificationCoordinator } from "~/components/NotificationCoordinator";
@@ -74,6 +75,7 @@ const rootRoute = createRootRoute({
           <SidebarRail />
         </Sidebar>
         <SidebarInset className="min-h-0">
+          {!isDesktop() && <EntryFallbackBanner />}
           <Outlet />
         </SidebarInset>
         <SidebarCommands />

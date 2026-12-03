@@ -21,12 +21,11 @@ import type { NodeHealth } from "@molchuan/proto/node/v1/system";
 import { PendingUpdateBadge } from "~/components/NodeUpdate";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
-import { desktopDeviceTitle, desktopVersion, getDesktopState, isDesktop } from "~/lib/desktop";
+import { desktopDeviceTitle, desktopVersion, isDesktop } from "~/lib/desktop";
 import { formatBinaryRate, formatCompactUptime, percentOf, useNodeHealthStream } from "~/lib/health";
 import { cn } from "~/lib/utils";
 import { useAuth } from "~/state/auth";
 import { useAppStore } from "~/state/store";
-import { attempt } from "~/state/toast";
 
 import {
   buildTopology,
@@ -37,6 +36,7 @@ import {
   linkState,
   routeLabel,
   type Box,
+  type EntryRoot,
   type FlatTopoRow,
   type LinkState,
   type TopoNode,
@@ -76,9 +76,28 @@ const ZOOM_MAX = 1.8;
 const WIDE_BREAKPOINT = 720;
 
 export function MachinesMap({ selectedId, onSelect }: { selectedId: string | null; onSelect: (id: string) => void }) {
+  const stream = useAppStore((s) => s.stream);
   const order = useAppStore((s) => s.nodeOrder);
   const storeNodes = useAppStore((s) => s.nodes);
-  const route = useHubRoute();
+  const entries = useAppStore((s) => s.entries);
+  const desktopState = useAppStore((s) => s.desktopState);
+
+  const { currentOrigin, route } = useMemo(() => {
+    if (!isDesktop()) {
+      return { currentOrigin: window.location.origin, route: routeLabel(new URL(window.location.href)) };
+    }
+    if (!desktopState) return { currentOrigin: "", route: null };
+    const active = desktopState.mode === "remote" ? desktopState.hubs.find((h) => h.id === desktopState.activeId) : undefined;
+    if (desktopState.mode === "standalone" || !active) {
+      return { currentOrigin: desktopState.standalone.url, route: "本机" };
+    }
+    return { currentOrigin: active.currentOrigin, route: routeLabel(new URL(active.currentOrigin)) };
+  }, [desktopState]);
+
+  const entryRoot = useMemo<EntryRoot>(() => {
+    const matched = entries.find((e) => e.origin === currentOrigin);
+    return { title: matched?.title || "入口", origin: currentOrigin };
+  }, [entries, currentOrigin]);
 
   const nodesById = useMemo(() => {
     const out: Record<string, Node> = {};
@@ -89,7 +108,7 @@ export function MachinesMap({ selectedId, onSelect }: { selectedId: string | nul
     return out;
   }, [order, storeNodes]);
 
-  const tree = useMemo(() => buildTopology(nodesById, order), [nodesById, order]);
+  const tree = useMemo(() => buildTopology(nodesById, order, entryRoot), [nodesById, order, entryRoot]);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -101,7 +120,7 @@ export function MachinesMap({ selectedId, onSelect }: { selectedId: string | nul
     return () => observer.disconnect();
   }, []);
 
-  if (!tree) {
+  if (stream === "connecting" && order.length === 0) {
     return (
       <section ref={containerRef} className="flex items-center justify-center gap-2 rounded-card border border-border bg-card py-12 text-muted-foreground text-sm">
         <Spinner className="size-4" />
@@ -194,17 +213,21 @@ function WideTopologyCanvas({
               ))}
             </svg>
             <ClientCard at={layout.client} />
-            {layout.nodes.map((placed) => (
-              <MachineCanvasCard
-                key={placed.id}
-                nodeId={placed.id}
-                node={placed.node}
-                at={placed.at}
-                hub={placed.isHub}
-                selected={placed.id === selectedId}
-                onSelect={() => onSelect(placed.id)}
-              />
-            ))}
+            {layout.nodes.map((placed) =>
+              placed.node ? (
+                <MachineCanvasCard
+                  key={placed.id}
+                  nodeId={placed.id}
+                  node={placed.node}
+                  at={placed.at}
+                  hub={placed.isHub}
+                  selected={placed.id === selectedId}
+                  onSelect={() => onSelect(placed.id)}
+                />
+              ) : (
+                <EntryCanvasCard key={placed.id} entry={placed.entry!} at={placed.at} />
+              ),
+            )}
             {layout.edges.map(
               (e) =>
                 e.label && (
@@ -270,25 +293,44 @@ function NarrowTopologyList({
           <span>此设备通过 {route} 连接 Hub</span>
         </div>
       )}
-      {rows.map((row) => (
-        <NarrowMachineRow key={row.id} row={row} selected={row.id === selectedId} onSelect={() => onSelect(row.id)} />
-      ))}
+      {rows.map((row) =>
+        row.node ? (
+          <NarrowMachineRow key={row.id} row={row} node={row.node} selected={row.id === selectedId} onSelect={() => onSelect(row.id)} />
+        ) : (
+          <NarrowEntryRow key={row.id} entry={row.entry!} />
+        ),
+      )}
+    </div>
+  );
+}
+
+function NarrowEntryRow({ entry }: { entry: EntryRoot }) {
+  return (
+    <div className="flex w-full flex-col gap-1 rounded-xl border border-border bg-background/70 p-3 text-left">
+      <div className="flex items-center gap-2">
+        <span className={cn("size-2 shrink-0 rounded-full", LINKS.online.dot)} />
+        <span className="min-w-0 flex-1 truncate font-medium text-foreground text-sm">{entry.title}</span>
+        <span className="rounded-sm bg-accent px-1.5 py-0.5 text-[10px] text-muted-foreground">入口</span>
+      </div>
+      {entry.origin && <p className="truncate font-mono text-muted-foreground text-xs">{entry.origin}</p>}
     </div>
   );
 }
 
 function NarrowMachineRow({
   row,
+  node,
   selected,
   onSelect,
 }: {
   row: FlatTopoRow;
+  node: Node;
   selected: boolean;
   onSelect: () => void;
 }) {
-  const online = row.node.state === NodeState.ONLINE;
+  const online = node.state === NodeState.ONLINE;
   const { health } = useNodeHealthStream(row.id, online, false);
-  const current = health ?? row.node.info?.health;
+  const current = health ?? node.info?.health;
 
   return (
     <div style={{ paddingLeft: row.depth * 18 }} className="relative">
@@ -309,9 +351,9 @@ function NarrowMachineRow({
       >
         <div className="flex items-center gap-2">
           <span className={cn("size-2 shrink-0 rounded-full", LINKS[row.state].dot)} />
-          <span className="min-w-0 flex-1 truncate font-medium text-foreground text-sm">{row.node.title}</span>
+          <span className="min-w-0 flex-1 truncate font-medium text-foreground text-sm">{node.title}</span>
           {row.isHub && <span className="rounded-sm bg-accent px-1.5 py-0.5 text-[10px] text-muted-foreground">Hub</span>}
-          <PendingUpdateBadge node={row.node} />
+          <PendingUpdateBadge node={node} />
           {row.linkLabel && (
             <span className={cn("rounded-full border bg-background px-2 py-0.5 text-[10px]", LINKS[row.state].pill)}>
               {row.linkLabel}
@@ -331,7 +373,7 @@ function NarrowMachineRow({
           )
         ) : (
           <p className="truncate text-muted-foreground text-xs">
-            {row.state === "connecting" ? `${row.node.phase || "连接中"}…` : row.node.error || "离线"}
+            {row.state === "connecting" ? `${node.phase || "连接中"}…` : node.error || "离线"}
           </p>
         )}
       </button>
@@ -358,6 +400,30 @@ function ClientCard({ at }: { at: Box }) {
         <div className="truncate font-medium text-foreground text-xs">{title}</div>
         <div className="truncate text-[11px] text-muted-foreground">
           {desktop ? `桌面端 ${desktopVersion() ?? ""}` : "浏览器"}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function EntryCanvasCard({ entry, at }: { entry: EntryRoot; at: Box }) {
+  return (
+    <div
+      style={{ left: at.x, top: at.y, width: CARD.w, height: CARD.h }}
+      title={entry.origin || entry.title}
+      className="absolute flex flex-col justify-center gap-2 rounded-xl border border-border bg-card px-3 py-2.5 text-left shadow-xs/5"
+    >
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="relative flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+          <ServerIcon className="size-3.5" />
+          <span className={cn("absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-card", LINKS.online.dot)} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate font-medium text-foreground text-xs">{entry.title}</span>
+            <span className="shrink-0 rounded-sm bg-accent px-1 text-[10px] text-muted-foreground leading-4">入口</span>
+          </div>
+          {entry.origin && <div className="truncate font-mono text-[10px] text-muted-foreground">{entry.origin}</div>}
         </div>
       </div>
     </div>
@@ -479,17 +545,4 @@ function MiniMeter({ label, pct }: { label: string; pct: number }) {
       <UsageBar pct={pct} className="h-1" />
     </div>
   );
-}
-
-function useHubRoute(): string | null {
-  const [route, setRoute] = useState(() => (isDesktop() ? null : routeLabel(new URL(window.location.href))));
-  useEffect(() => {
-    if (!isDesktop()) return;
-    void attempt("无法读取桌面端状态", async () => {
-      const state = await getDesktopState();
-      const active = state.hubs.find((h) => h.id === state.activeId);
-      setRoute(state.mode === "standalone" || !active ? "本机" : routeLabel(new URL(active.url)));
-    });
-  }, []);
-  return route;
 }

@@ -14,20 +14,23 @@ import { cn } from "~/lib/utils";
 export function SettingsSection({
   id,
   title,
+  description,
   action,
   children,
 }: {
   id?: string;
   title: string;
+  description?: ReactNode;
   action?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <section id={id}>
-      <div className="mb-3 flex min-h-7 items-center justify-between gap-4 px-3 sm:px-4">
+      <div className={cn("flex min-h-7 items-center justify-between gap-4 px-3 sm:px-4", description ? "mb-1" : "mb-3")}>
         <h2 className="font-semibold text-base">{title}</h2>
         {action}
       </div>
+      {description && <p className="mb-3 px-3 text-muted-foreground text-xs sm:px-4">{description}</p>}
       <SettingsGroup>{children}</SettingsGroup>
     </section>
   );

@@ -171,6 +171,8 @@ pub struct PublicHub {
     pub id: String,
     pub title: String,
     pub url: String,
+    pub current_origin: String,
+    pub current_title: String,
     pub device_name: Option<String>,
     pub has_token: bool,
 }
@@ -360,12 +362,23 @@ impl HubStore {
         let hubs = guard
             .hubs
             .iter()
-            .map(|h| PublicHub {
-                id: h.id.clone(),
-                title: h.title.clone(),
-                url: h.url.clone(),
-                device_name: h.device_name.clone(),
-                has_token: h.token.as_deref().is_some_and(|t| !t.is_empty()),
+            .map(|h| {
+                let (current_origin, current_title) = match h.current {
+                    0 => (h.url.clone(), h.title.clone()),
+                    i => (
+                        h.entries[i - 1].origin.clone(),
+                        h.entries[i - 1].title.clone(),
+                    ),
+                };
+                PublicHub {
+                    id: h.id.clone(),
+                    title: h.title.clone(),
+                    url: h.url.clone(),
+                    current_origin,
+                    current_title,
+                    device_name: h.device_name.clone(),
+                    has_token: h.token.as_deref().is_some_and(|t| !t.is_empty()),
+                }
             })
             .collect();
         DesktopStateSnapshot {

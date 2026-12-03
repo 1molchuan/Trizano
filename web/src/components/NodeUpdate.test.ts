@@ -6,14 +6,14 @@ import { NodeKind, NodeSchema, NodeState } from "@molchuan/proto/hub/v1/node";
 import { pendingUpdate } from "./NodeUpdate";
 
 describe("pendingUpdate", () => {
-  it("says the hub updates a local or ssh node once its turns end", () => {
+  it("says the entry updates a local or ssh node once its turns end", () => {
     const node = create(NodeSchema, { state: NodeState.ONLINE, kind: NodeKind.SSH, pendingBuild: "13a8e8e1ab69" });
-    expect(pendingUpdate(node)).toBe("节点程序有新版本 13a8e8e1ab69，进行中的对话结束后自动更新");
+    expect(pendingUpdate(node)).toBe("节点有新版本（13a8e8e1ab69），当前对话结束后自动更新");
   });
 
-  it("says a reverse node is updated by hand", () => {
+  it("also says a reverse node updates automatically once its turns end", () => {
     const node = create(NodeSchema, { state: NodeState.ONLINE, kind: NodeKind.REVERSE, pendingBuild: "13a8e8e1ab69" });
-    expect(pendingUpdate(node)).toBe("节点程序有新版本 13a8e8e1ab69，需要在这台机器上手动更新");
+    expect(pendingUpdate(node)).toBe("节点有新版本（13a8e8e1ab69），当前对话结束后自动更新");
   });
 
   it("says nothing for a node on the hub's build or not online", () => {

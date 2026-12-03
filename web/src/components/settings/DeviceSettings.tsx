@@ -18,6 +18,7 @@ import { DeviceKind, type Device } from "@molchuan/proto/hub/v1/auth";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { confirm } from "~/components/ui/confirm";
+import { Dialog, DialogPopup } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
 import { Switch } from "~/components/ui/switch";
 import {
@@ -38,8 +39,10 @@ import { bootAndConnectStandalone, connectDesktopHub, type DesktopSignedIn } fro
 import { formatClock } from "~/lib/format";
 import { hub } from "~/rpc/client";
 import { signedInAt, useAuth } from "~/state/auth";
+import { useAppStore } from "~/state/store";
 import { attempt, toast } from "~/state/toast";
 
+import { AddEntryForm } from "./AddEntryForm";
 import { SettingsRow, SettingsSection } from "./SettingsSection";
 import { SwitchToHubDialog, type HubTarget } from "./SwitchToHubDialog";
 
@@ -47,18 +50,24 @@ import { SwitchToHubDialog, type HubTarget } from "./SwitchToHubDialog";
 export function DeviceSettings() {
   const me = useAuth((s) => s.me);
   const desktop = isDesktop();
+  const entries = useAppStore((s) => s.entries);
+  const rosterRev = useAppStore((s) => s.rosterRev);
+  const desktopState = useAppStore((s) => s.desktopState);
+  const setDesktopState = (s: DesktopState) => useAppStore.setState({ desktopState: s });
   const [devices, setDevices] = useState<Device[]>([]);
-  const [desktopState, setDesktopState] = useState<DesktopState | null>(null);
   const [busy, setBusy] = useState(false);
   const [portText, setPortText] = useState("47910");
   const [listenAll, setListenAll] = useState(false);
   const [addingHub, setAddingHub] = useState(false);
+  const [addingEntry, setAddingEntry] = useState(false);
   const [hubTitle, setHubTitle] = useState("");
   const [hubUrl, setHubUrl] = useState("https://");
   const [switching, setSwitching] = useState(false);
 
   const load = () => attempt("无法读取设备", async () => setDevices((await hub.devices.listDevices({})).devices));
-  useEffect(() => void load(), []);
+  useEffect(() => {
+    void load();
+  }, [rosterRev]);
   useEffect(() => {
     if (!desktop) return;
     void getDesktopState()
@@ -234,6 +243,10 @@ export function DeviceSettings() {
     }
   };
 
+  const activeHub = desktopState?.mode === "remote" ? desktopState.hubs.find((h) => h.id === desktopState.activeId) : undefined;
+  const showEntries = !desktop || Boolean(activeHub);
+  const currentOrigin = desktop ? (activeHub?.currentOrigin ?? "") : window.location.origin;
+
   return (
     <>
       {desktop && desktopState && (
@@ -396,8 +409,66 @@ export function DeviceSettings() {
           </SettingsSection>
         </>
       )}
+      {showEntries && (
+        <SettingsSection
+          id="entries"
+          title="入口"
+          description={
+            desktop
+              ? "入口是运行 Hub 的机器。有多个入口时，当前入口连不上会自动换到下一个，会话和登录不受影响。"
+              : "入口是运行 Hub 的机器，所有入口共享设备和节点。浏览器只连当前打开的地址，这个入口连不上时可以改开其他入口。"
+          }
+          action={
+            <Button size="xs" variant="outline" onClick={() => setAddingEntry(true)}>
+              <PlusIcon />
+              添加入口
+            </Button>
+          }
+        >
+          {entries.length > 0 ? (
+            entries.map((e) => (
+              <SettingsRow
+                key={e.name}
+                id={`entry-${e.name.slice(e.name.lastIndexOf("/") + 1)}`}
+                title={
+                  <>
+                    <ServerIcon className="size-4 text-muted-foreground" />
+                    {e.title}
+                    {e.origin === currentOrigin && <Badge variant="secondary">当前连接</Badge>}
+                  </>
+                }
+                description={<span className="font-mono">{e.origin}</span>}
+              />
+            ))
+          ) : (
+            <SettingsRow
+              id="entry-current"
+              title={
+                <>
+                  <ServerIcon className="size-4 text-muted-foreground" />
+                  当前入口
+                  <Badge variant="secondary">当前连接</Badge>
+                </>
+              }
+              description={
+                <>
+                  <span className="font-mono">{currentOrigin}</span> · 未配置对外地址
+                </>
+              }
+            />
+          )}
+          <Dialog open={addingEntry} onOpenChange={setAddingEntry}>
+            <DialogPopup className="sm:max-w-lg">
+              {addingEntry && (
+                <AddEntryForm entries={entries} currentOrigin={currentOrigin} onDone={() => setAddingEntry(false)} />
+              )}
+            </DialogPopup>
+          </Dialog>
+        </SettingsSection>
+      )}
       <p className="px-3 text-muted-foreground text-xs sm:px-4">
-        这些设备可以登录当前连接的 Hub。新设备（桌面端、手机端或浏览器）发起配对后，在已登录设备上点「批准」，或在 Hub 所在机器运行 <code className="font-mono">molchuan approve 配对码</code>。
+        这些设备对当前 Hub 的所有入口有效。新设备发起配对后，在已登录的设备上点「批准」，或在入口所在的机器上运行{" "}
+        <code className="font-mono">molchuan approve 配对码</code>。
       </p>
       <SettingsSection
         id="devices"

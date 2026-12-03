@@ -1,18 +1,15 @@
-import { NodeKind, NodeState, type Node } from "@molchuan/proto/hub/v1/node";
+import { NodeState, type Node } from "@molchuan/proto/hub/v1/node";
 
 import { Hint } from "~/components/ui/hint";
 import { cn } from "~/lib/utils";
 
 /**
- * What an online node running another build than the hub's waits for, or
- * nothing: the hub replaces the daemon of a local or ssh node as soon as no
- * turn runs there; a reverse node is updated by hand.
+ * What an online node running another build than the entry's waits for, or
+ * nothing: the entry replaces the daemon as soon as no turn runs there.
  */
 export function pendingUpdate(node: Node): string | undefined {
   if (node.state !== NodeState.ONLINE || !node.pendingBuild) return undefined;
-  return node.kind === NodeKind.REVERSE
-    ? `节点程序有新版本 ${node.pendingBuild}，需要在这台机器上手动更新`
-    : `节点程序有新版本 ${node.pendingBuild}，进行中的对话结束后自动更新`;
+  return `节点有新版本（${node.pendingBuild}），当前对话结束后自动更新`;
 }
 
 /** "待更新", told in full on hover, while the node waits for another build. */

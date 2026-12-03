@@ -2,7 +2,7 @@ import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { useEffect, useMemo } from "react";
 import { createStore, useStore, type StoreApi } from "zustand";
 
-import type { Pairing } from "@molchuan/proto/hub/v1/auth";
+import type { Entry, Pairing } from "@molchuan/proto/hub/v1/auth";
 import type { Node, NodeEnrollment } from "@molchuan/proto/hub/v1/node";
 import type { Agent, SlashCommand } from "@molchuan/proto/node/v1/agent";
 import type { Item } from "@molchuan/proto/node/v1/item";
@@ -11,6 +11,7 @@ import type { NodeSettings } from "@molchuan/proto/node/v1/system";
 import type { Terminal } from "@molchuan/proto/node/v1/terminal";
 import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
+import type { DesktopState } from "~/lib/desktop";
 import { resetInterrupted } from "~/lib/notifications";
 
 import { splitSession } from "./split";
@@ -52,6 +53,12 @@ export interface AppState {
   pairings: Pairing[];
   /** Reverse nodes waiting for the owner to approve enrollment. */
   nodeEnrollments: NodeEnrollment[];
+  /** Reachable entries of the roster, cached from DeviceService.ListEntries. */
+  entries: Entry[];
+  /** Incremented on every roster change event so device settings reload. */
+  rosterRev: number;
+  /** Latest desktop bridge state snapshot, refreshed on entry hello. */
+  desktopState: DesktopState | null;
 }
 
 const initialState: AppState = {
@@ -62,6 +69,9 @@ const initialState: AppState = {
   commands: {},
   pairings: [],
   nodeEnrollments: [],
+  entries: [],
+  rosterRev: 0,
+  desktopState: null,
 };
 
 const store = createStore<AppState>(() => initialState);
