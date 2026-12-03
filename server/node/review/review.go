@@ -343,10 +343,7 @@ func (a *dirActor) prepare(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		a.mode, a.baseCommit, a.overrides = b.Mode, b.BaseCommit, make(map[string]store.ReviewOverride, len(ovs))
-		for _, o := range ovs {
-			a.overrides[o.Path] = o
-		}
+		a.adopt(b.Mode, b.BaseCommit, ovs)
 	}
 	if a.mode != modeGit {
 		return nil
@@ -392,27 +389,9 @@ func (a *dirActor) buildGitBaseline(ctx context.Context, head string) error {
 	if err != nil {
 		return err
 	}
-	root, err := os.OpenRoot(a.dir)
+	ovs, err := a.overridesOf(union(slices.Collect(maps.Keys(diff)), untracked))
 	if err != nil {
 		return err
-	}
-	defer root.Close()
-	ovs := make(map[string]store.ReviewOverride)
-	for _, p := range slices.Concat(slices.Collect(maps.Keys(diff)), untracked) {
-		data, exists, regular, err := readDisk(root, p, whole)
-		if err != nil {
-			return err
-		}
-		if exists && !regular {
-			continue
-		}
-		o := store.ReviewOverride{Path: p, Present: exists}
-		if exists {
-			if o.BlobSHA, err = a.mgr.blobs.put(data); err != nil {
-				return err
-			}
-		}
-		ovs[p] = o
 	}
 	a.head = head
 	return a.setBaseline(modeGit, head, ovs)
@@ -427,24 +406,58 @@ func (a *dirActor) buildSnapshotBaseline() error {
 	if err != nil {
 		return err
 	}
-	ovs := make(map[string]store.ReviewOverride, len(snap))
+	var ovs []store.ReviewOverride
 	for p, data := range snap {
 		sha, err := a.mgr.blobs.put(data)
 		if err != nil {
 			return err
 		}
-		ovs[p] = store.ReviewOverride{Path: p, Present: true, BlobSHA: sha}
+		ovs = append(ovs, store.ReviewOverride{Path: p, Present: true, BlobSHA: sha})
 	}
 	return a.setBaseline(modeSnapshot, "", ovs)
 }
 
-func (a *dirActor) setBaseline(mode, commit string, ovs map[string]store.ReviewOverride) error {
-	b := store.ReviewBaseline{Dir: a.key, Mode: mode, BaseCommit: commit}
-	if err := a.mgr.store.PutReviewBaseline(b, slices.Collect(maps.Values(ovs))); err != nil {
+// overridesOf takes paths as they are on disk, leaving out what is there but
+// no regular file.
+func (a *dirActor) overridesOf(paths []string) ([]store.ReviewOverride, error) {
+	root, err := os.OpenRoot(a.dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	var ovs []store.ReviewOverride
+	for _, p := range paths {
+		data, exists, regular, err := readDisk(root, p, whole)
+		if err != nil {
+			return nil, err
+		}
+		if exists && !regular {
+			continue
+		}
+		o := store.ReviewOverride{Path: p, Present: exists}
+		if exists {
+			if o.BlobSHA, err = a.mgr.blobs.put(data); err != nil {
+				return nil, err
+			}
+		}
+		ovs = append(ovs, o)
+	}
+	return ovs, nil
+}
+
+func (a *dirActor) setBaseline(mode, commit string, ovs []store.ReviewOverride) error {
+	if err := a.mgr.store.PutReviewBaseline(store.ReviewBaseline{Dir: a.key, Mode: mode, BaseCommit: commit}, ovs); err != nil {
 		return err
 	}
-	a.mode, a.baseCommit, a.overrides, a.tooLarge = mode, commit, ovs, false
+	a.adopt(mode, commit, ovs)
 	return nil
+}
+
+func (a *dirActor) adopt(mode, commit string, ovs []store.ReviewOverride) {
+	a.mode, a.baseCommit, a.overrides, a.tooLarge = mode, commit, make(map[string]store.ReviewOverride, len(ovs)), false
+	for _, o := range ovs {
+		a.overrides[o.Path] = o
+	}
 }
 
 // setTooLarge marks the directory too large to snapshot: nothing is tracked.
@@ -543,9 +556,7 @@ func (a *dirActor) listGit(ctx context.Context, l *listing) error {
 		return err
 	}
 	defer root.Close()
-	cands := slices.Concat(slices.Collect(maps.Keys(diff)), untracked, slices.Collect(maps.Keys(a.overrides)))
-	slices.Sort(cands)
-	for _, p := range slices.Compact(cands) {
+	for _, p := range union(slices.Collect(maps.Keys(diff)), untracked, slices.Collect(maps.Keys(a.overrides))) {
 		d, inDiff := diff[p]
 		o, hasOv := a.overrides[p]
 		if inDiff && !hasOv {
@@ -591,9 +602,7 @@ func (a *dirActor) listSnapshot(l *listing) error {
 	if err != nil {
 		return err
 	}
-	cands := slices.Concat(slices.Collect(maps.Keys(snap)), slices.Collect(maps.Keys(a.overrides)))
-	slices.Sort(cands)
-	for _, p := range slices.Compact(cands) {
+	for _, p := range union(slices.Collect(maps.Keys(snap)), slices.Collect(maps.Keys(a.overrides))) {
 		disk, onDisk := snap[p]
 		sha := a.overrides[p].BlobSHA
 		if err := l.compare(p, sha, a.blob(sha), disk, onDisk); err != nil {
@@ -675,27 +684,9 @@ func (a *dirActor) acceptFiles(ctx context.Context, rels []string) (*nodev1.Revi
 	if err != nil {
 		return nil, err
 	}
-	root, err := os.OpenRoot(a.dir)
+	ovs, err := a.overridesOf(rels)
 	if err != nil {
 		return nil, err
-	}
-	defer root.Close()
-	var ovs []store.ReviewOverride
-	for _, rel := range rels {
-		data, exists, regular, err := readDisk(root, rel, whole)
-		if err != nil {
-			return nil, err
-		}
-		if exists && !regular {
-			continue
-		}
-		o := store.ReviewOverride{Path: rel, Present: exists}
-		if exists {
-			if o.BlobSHA, err = a.mgr.blobs.put(data); err != nil {
-				return nil, err
-			}
-		}
-		ovs = append(ovs, o)
 	}
 	if err := a.putOverrides(ovs...); err != nil {
 		return nil, err
@@ -845,6 +836,13 @@ func (a *dirActor) emit(rev *nodev1.Review, err error) (*nodev1.Review, error) {
 	}
 	a.mgr.publish(&nodev1.Event{Kind: &nodev1.Event_Review{Review: ev}})
 	return rev, nil
+}
+
+// union gives the paths of lists sorted, each once.
+func union(lists ...[]string) []string {
+	all := slices.Concat(lists...)
+	slices.Sort(all)
+	return slices.Compact(all)
 }
 
 // readDisk reads at most limit bytes of rel. exists is true for anything
