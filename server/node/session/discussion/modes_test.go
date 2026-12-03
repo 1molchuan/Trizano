@@ -51,18 +51,21 @@ def run(room):
       "title": "用户圆桌",
       "script": "modes/u.star",
       "roles": [{ "id": "member", "label": "成员", "minCount": 2, "maxCount": 6 }],
+      "defaults": { "maxRounds": 3 },
     },
     {
       "id": "oxford",
       "title": "用户辩论",
       "script": "modes/u.star",
       "roles": [{ "id": "member", "label": "成员", "minCount": 2 }],
+      "defaults": { "maxRounds": 3 },
     },
     {
       "id": "custom-u",
       "title": "用户自定义",
       "script": "modes/u.star",
       "roles": [{ "id": "member", "label": "成员", "minCount": 2 }],
+      "defaults": { "maxRounds": 3 },
     },
   ],
 }`)
@@ -75,12 +78,14 @@ def run(room):
       "title": "仓库辩论",
       "script": "modes/w.star",
       "roles": [{ "id": "debater", "label": "辩手", "minCount": 2 }],
+      "defaults": { "maxRounds": 3 },
     },
     {
       "id": "custom-w",
       "title": "仓库自定义",
       "script": "modes/w.star",
       "roles": [{ "id": "member", "label": "成员", "minCount": 2 }],
+      "defaults": { "maxRounds": 3 },
     },
   ]
 }`)
@@ -153,8 +158,8 @@ func TestLoadModesCheckErrors(t *testing.T) {
 		{
 			name: "unknown mode field",
 			manifest: `{ "modes": [
-				{ "id": "ok-sib", "title": "好模式", "script": "ok.star", "roles": [{"id": "m", "minCount": 2}] },
-				{ "id": "bad-field", "title": "坏字段", "script": "ok.star", "bogus": 1, "roles": [{"id": "m", "minCount": 2}] }
+				{ "id": "ok-sib", "title": "好模式", "script": "ok.star", "roles": [{"id": "m", "minCount": 2}], "defaults": {"maxRounds": 3} },
+				{ "id": "bad-field", "title": "坏字段", "script": "ok.star", "bogus": 1, "roles": [{"id": "m", "minCount": 2}], "defaults": {"maxRounds": 3} }
 			] }`,
 			scripts:      map[string]string{"ok.star": okScript},
 			wantID:       "bad-field",
@@ -164,7 +169,7 @@ func TestLoadModesCheckErrors(t *testing.T) {
 		{
 			name: "scriptSource forbidden in manifest",
 			manifest: `{ "modes": [
-				{ "id": "bad-src", "title": "禁源码", "script": "ok.star", "scriptSource": "def run(r): pass", "roles": [{"id": "m", "minCount": 2}] }
+				{ "id": "bad-src", "title": "禁源码", "script": "ok.star", "scriptSource": "def run(r): pass", "roles": [{"id": "m", "minCount": 2}], "defaults": {"maxRounds": 3} }
 			] }`,
 			scripts:    map[string]string{"ok.star": okScript},
 			wantID:     "bad-src",
@@ -173,7 +178,7 @@ func TestLoadModesCheckErrors(t *testing.T) {
 		{
 			name: "invalid mode id",
 			manifest: `{ "modes": [
-				{ "id": "Bad_ID!", "title": "坏ID", "script": "ok.star", "roles": [{"id": "m", "minCount": 2}] }
+				{ "id": "Bad_ID!", "title": "坏ID", "script": "ok.star", "roles": [{"id": "m", "minCount": 2}], "defaults": {"maxRounds": 3} }
 			] }`,
 			scripts:    map[string]string{"ok.star": okScript},
 			wantID:     "Bad_ID!",
@@ -182,7 +187,7 @@ func TestLoadModesCheckErrors(t *testing.T) {
 		{
 			name: "duplicate role id",
 			manifest: `{ "modes": [
-				{ "id": "dup-role", "title": "重角色", "script": "ok.star", "roles": [{"id": "m", "minCount": 1}, {"id": "m", "minCount": 1}] }
+				{ "id": "dup-role", "title": "重角色", "script": "ok.star", "roles": [{"id": "m", "minCount": 1}, {"id": "m", "minCount": 1}], "defaults": {"maxRounds": 3} }
 			] }`,
 			scripts:    map[string]string{"ok.star": okScript},
 			wantID:     "dup-role",
@@ -191,16 +196,25 @@ func TestLoadModesCheckErrors(t *testing.T) {
 		{
 			name: "minCount greater than maxCount",
 			manifest: `{ "modes": [
-				{ "id": "bad-bounds", "title": "坏人数", "script": "ok.star", "roles": [{"id": "m", "minCount": 3, "maxCount": 2}] }
+				{ "id": "bad-bounds", "title": "坏人数", "script": "ok.star", "roles": [{"id": "m", "minCount": 3, "maxCount": 2}], "defaults": {"maxRounds": 3} }
 			] }`,
 			scripts:    map[string]string{"ok.star": okScript},
 			wantID:     "bad-bounds",
 			wantSubstr: "minCount",
 		},
 		{
+			name: "missing defaults maxRounds",
+			manifest: `{ "modes": [
+				{ "id": "no-rounds", "title": "缺轮数", "script": "ok.star", "roles": [{"id": "m", "minCount": 2}] }
+			] }`,
+			scripts:    map[string]string{"ok.star": okScript},
+			wantID:     "no-rounds",
+			wantSubstr: "defaults.maxRounds 必须 ≥ 1",
+		},
+		{
 			name: "missing script file",
 			manifest: `{ "modes": [
-				{ "id": "no-script", "title": "缺脚本", "script": "missing.star", "roles": [{"id": "m", "minCount": 2}] }
+				{ "id": "no-script", "title": "缺脚本", "script": "missing.star", "roles": [{"id": "m", "minCount": 2}], "defaults": {"maxRounds": 3} }
 			] }`,
 			wantID:     "no-script",
 			wantSubstr: "读取脚本",
@@ -208,7 +222,7 @@ func TestLoadModesCheckErrors(t *testing.T) {
 		{
 			name: "starlark syntax error",
 			manifest: `{ "modes": [
-				{ "id": "bad-syntax", "title": "语法错", "script": "bad.star", "roles": [{"id": "m", "minCount": 2}] }
+				{ "id": "bad-syntax", "title": "语法错", "script": "bad.star", "roles": [{"id": "m", "minCount": 2}], "defaults": {"maxRounds": 3} }
 			] }`,
 			scripts:    map[string]string{"bad.star": "def run(room:\n    pass\n"},
 			wantID:     "bad-syntax",
@@ -217,7 +231,7 @@ func TestLoadModesCheckErrors(t *testing.T) {
 		{
 			name: "starlark resolve undefined name",
 			manifest: `{ "modes": [
-				{ "id": "undef-var", "title": "未定义", "script": "bad.star", "roles": [{"id": "m", "minCount": 2}] }
+				{ "id": "undef-var", "title": "未定义", "script": "bad.star", "roles": [{"id": "m", "minCount": 2}], "defaults": {"maxRounds": 3} }
 			] }`,
 			scripts:    map[string]string{"bad.star": "def run(room):\n    return missing_name\n"},
 			wantID:     "undef-var",
@@ -226,7 +240,7 @@ func TestLoadModesCheckErrors(t *testing.T) {
 		{
 			name: "starlark resolve illegal top-level control",
 			manifest: `{ "modes": [
-				{ "id": "top-if", "title": "顶层控制", "script": "bad.star", "roles": [{"id": "m", "minCount": 2}] }
+				{ "id": "top-if", "title": "顶层控制", "script": "bad.star", "roles": [{"id": "m", "minCount": 2}], "defaults": {"maxRounds": 3} }
 			] }`,
 			scripts:    map[string]string{"bad.star": "if True:\n    pass\ndef run(room):\n    pass\n"},
 			wantID:     "top-if",
@@ -235,7 +249,7 @@ func TestLoadModesCheckErrors(t *testing.T) {
 		{
 			name: "missing def run",
 			manifest: `{ "modes": [
-				{ "id": "no-run", "title": "缺run", "script": "bad.star", "roles": [{"id": "m", "minCount": 2}] }
+				{ "id": "no-run", "title": "缺run", "script": "bad.star", "roles": [{"id": "m", "minCount": 2}], "defaults": {"maxRounds": 3} }
 			] }`,
 			scripts:    map[string]string{"bad.star": "def helper(x):\n    return x\n"},
 			wantID:     "no-run",
@@ -244,7 +258,7 @@ func TestLoadModesCheckErrors(t *testing.T) {
 		{
 			name: "def run wrong arity",
 			manifest: `{ "modes": [
-				{ "id": "bad-run-arity", "title": "run参数错", "script": "bad.star", "roles": [{"id": "m", "minCount": 2}] }
+				{ "id": "bad-run-arity", "title": "run参数错", "script": "bad.star", "roles": [{"id": "m", "minCount": 2}], "defaults": {"maxRounds": 3} }
 			] }`,
 			scripts:    map[string]string{"bad.star": "def run(room, extra):\n    pass\n"},
 			wantID:     "bad-run-arity",
@@ -253,7 +267,7 @@ func TestLoadModesCheckErrors(t *testing.T) {
 		{
 			name: "def finale wrong arity",
 			manifest: `{ "modes": [
-				{ "id": "bad-finale-arity", "title": "finale参数错", "script": "bad.star", "roles": [{"id": "m", "minCount": 2}] }
+				{ "id": "bad-finale-arity", "title": "finale参数错", "script": "bad.star", "roles": [{"id": "m", "minCount": 2}], "defaults": {"maxRounds": 3} }
 			] }`,
 			scripts:    map[string]string{"bad.star": "def run(room):\n    pass\ndef finale():\n    pass\n"},
 			wantID:     "bad-finale-arity",
@@ -262,7 +276,7 @@ func TestLoadModesCheckErrors(t *testing.T) {
 		{
 			name: "load disallowed module",
 			manifest: `{ "modes": [
-				{ "id": "bad-load", "title": "非法load", "script": "bad.star", "roles": [{"id": "m", "minCount": 2}] }
+				{ "id": "bad-load", "title": "非法load", "script": "bad.star", "roles": [{"id": "m", "minCount": 2}], "defaults": {"maxRounds": 3} }
 			] }`,
 			scripts:    map[string]string{"bad.star": "load(\"other.star\", \"x\")\ndef run(room):\n    return x\n"},
 			wantID:     "bad-load",
@@ -271,7 +285,7 @@ func TestLoadModesCheckErrors(t *testing.T) {
 		{
 			name: "load unknown helper symbol",
 			manifest: `{ "modes": [
-				{ "id": "bad-sym", "title": "未知符号", "script": "bad.star", "roles": [{"id": "m", "minCount": 2}] }
+				{ "id": "bad-sym", "title": "未知符号", "script": "bad.star", "roles": [{"id": "m", "minCount": 2}], "defaults": {"maxRounds": 3} }
 			] }`,
 			scripts:    map[string]string{"bad.star": "load(\"@molchuan//discussion.star\", \"no_such_fn\")\ndef run(room):\n    return no_such_fn\n"},
 			wantID:     "bad-sym",

@@ -34,7 +34,7 @@
         }
       ],
       "defaults": {
-        "maxRounds": 4,
+        "maxRounds": 4,                 // 必填：≥ 1，脚本循环靠轮数上限兜底结束
         "maxWallSeconds": 1800,
         "maxCostUsd": 0
       }

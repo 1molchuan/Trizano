@@ -333,10 +333,11 @@ func validateModeFields(mode *nodev1.DiscussionMode) error {
 			return fmt.Errorf("角色 %q 的 minCount(%d) 大于 maxCount(%d)", r.Id, r.MinCount, r.MaxCount)
 		}
 	}
-	if d := mode.Defaults; d != nil {
-		if d.MaxRounds < 0 || d.MaxWallSeconds < 0 || d.MaxCostUsd < 0 {
-			return errors.New("defaults 中的预算字段不能为负数")
-		}
+	if mode.Defaults == nil || mode.Defaults.MaxRounds < 1 {
+		return errors.New("defaults.maxRounds 必须 ≥ 1")
+	}
+	if mode.Defaults.MaxWallSeconds < 0 || mode.Defaults.MaxCostUsd < 0 {
+		return errors.New("defaults 中的预算字段不能为负数")
 	}
 	return nil
 }
