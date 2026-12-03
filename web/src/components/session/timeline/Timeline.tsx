@@ -2,7 +2,7 @@
 // (MIT, see web/LICENSE-t3code).
 
 import { ArrowDownIcon } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { Agent } from "@molchuan/proto/node/v1/agent";
 import { WatchOutcome, type Item } from "@molchuan/proto/node/v1/item";
@@ -13,7 +13,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { useSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
 import { deriveRows, type Row } from "~/lib/workLog";
-import { useTasks } from "~/state/store";
+import { useDelegatedChildren, useTasks } from "~/state/store";
 
 import { AnsweredRow } from "./AnsweredRow";
 import { ApprovalRow } from "./ApprovalRow";
@@ -27,7 +27,7 @@ import { PlanCard } from "./PlanCard";
 import { SelectionMenu } from "./SelectionMenu";
 import { SubagentCard } from "./SubagentCard";
 import { TodosCard } from "./TodosCard";
-import { LiveFold, StoppedRow, TurnFold } from "./TurnFold";
+import { StoppedRow, TurnFold, WatchTurnRow } from "./TurnFold";
 import { anchorCache, anchorRow, restoreBy, type ScrollAnchor } from "./scrollAnchor";
 import { extractMinimapTurns, TurnMinimap, useMinimapRoom } from "./TurnMinimap";
 import { DisclosureContext, type DisclosureHost } from "./useDisclosureHold";
@@ -131,6 +131,50 @@ export function Timeline(props: {
   const [flashItemId, setFlashItemId] = useState<string>();
   const showReasoning = useSetting("showReasoning");
   const tasks = useTasks(nodeId, session.name);
+  const delegatedChildren = useDelegatedChildren(nodeId, session.name);
+  const runningDelegated = useMemo(() => {
+    const set = new Set<string>();
+    for (const child of delegatedChildren) {
+      if (child.session.state === SessionState.RUNNING) set.add(`${child.nodeId}/${child.session.name}`);
+    }
+    return set;
+  }, [delegatedChildren]);
+
+  const scrollKey = `${nodeId}/${session.name}`;
+
+  // Track the turn that transitions from live -> finished while this session stays mounted
+  // so it remains unfolded until the user switches sessions or starts the next turn.
+  let lastTurn: string | undefined;
+  let lastTurnHasEnd = false;
+  for (let i = (items?.length ?? 0) - 1; i >= 0; i--) {
+    const it = items![i]!;
+    if (it.parentToolId || (!it.turn && it.body.case === "notice")) continue;
+    if (lastTurn === undefined) lastTurn = it.turn;
+    if (it.turn !== lastTurn) break;
+    if (it.body.case === "turnEnd") lastTurnHasEnd = true;
+  }
+  const currentLiveTurn = session.state === SessionState.RUNNING && lastTurn && !lastTurnHasEnd ? lastTurn : undefined;
+  const [turnWatch, setTurnWatch] = useState<{ key: string; liveTurn?: string; unfoldedTurn?: string }>(() => ({
+    key: scrollKey,
+    liveTurn: currentLiveTurn,
+  }));
+  let nextTurnWatch = turnWatch;
+  if (turnWatch.key !== scrollKey) {
+    nextTurnWatch = { key: scrollKey, liveTurn: currentLiveTurn, unfoldedTurn: undefined };
+  } else if (currentLiveTurn !== undefined) {
+    if (turnWatch.liveTurn !== currentLiveTurn || (turnWatch.unfoldedTurn && turnWatch.unfoldedTurn !== currentLiveTurn)) {
+      nextTurnWatch = { key: scrollKey, liveTurn: currentLiveTurn, unfoldedTurn: undefined };
+    }
+  } else if (turnWatch.liveTurn !== undefined) {
+    nextTurnWatch = { key: scrollKey, liveTurn: undefined, unfoldedTurn: turnWatch.liveTurn };
+  } else if (turnWatch.unfoldedTurn !== undefined && lastTurn !== undefined && lastTurn !== turnWatch.unfoldedTurn) {
+    nextTurnWatch = { key: scrollKey, liveTurn: undefined, unfoldedTurn: undefined };
+  }
+  if (nextTurnWatch !== turnWatch) {
+    setTurnWatch(nextTurnWatch);
+  }
+  const keepUnfoldedTurn = nextTurnWatch.unfoldedTurn;
+
   const { childrenByParent, tasksByToolItem } = useMemo(() => {
     const byParent = new Map<string, Item[]>();
     for (const it of items ?? []) {
@@ -148,12 +192,13 @@ export function Timeline(props: {
   const rows = useMemo(
     () =>
       items &&
-      deriveRows(
-        showReasoning ? items : items.filter((it) => it.parentToolId || it.body.case !== "reasoning"),
-        session,
-        tasks,
-      ),
-    [items, session, showReasoning, tasks],
+      deriveRows(items, session, tasks, {
+        nodeId,
+        runningDelegated,
+        keepUnfoldedTurn,
+        showReasoning,
+      }),
+    [items, session, tasks, nodeId, runningDelegated, keepUnfoldedTurn, showReasoning],
   );
   const minimapTurns = useMemo(() => (items ? extractMinimapTurns(items, earlier) : []), [items, earlier]);
   // Numbered as the node numbers turns for rewind and fork.
@@ -228,7 +273,7 @@ export function Timeline(props: {
     const el = scroller.current?.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(itemId)}"]`);
     if (el) {
       pinned.current = false;
-      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.scrollIntoView({ behavior: "smooth", block: turnIdx !== undefined ? "start" : "center" });
       setFlashItemId(itemId);
       setTimeout(() => setFlashItemId((cur) => (cur === itemId ? undefined : cur)), 1500);
     }
@@ -248,7 +293,6 @@ export function Timeline(props: {
     return () => cancelAnimationFrame(raf);
   }, [scrollTarget, jumpToItem]);
 
-  const scrollKey = `${nodeId}/${session.name}`;
   const restored = useRef(false);
   // The height and earlier turns the layout last saw, to keep the view in
   // place when earlier turns load above it.
@@ -378,7 +422,7 @@ export function Timeline(props: {
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <div
           ref={scrollerRef}
-          className="chat-lane min-h-0 flex-1 overflow-y-auto overscroll-y-contain [mask-image:linear-gradient(to_bottom,transparent,black_1.5rem)] [overflow-anchor:none]"
+          className="chat-lane min-h-0 flex-1 overflow-y-auto overscroll-y-contain [overflow-anchor:none]"
           style={{ paddingBottom: bottomInset + 16 }}
           onScroll={(e) => handleScroll(e.currentTarget)}
           onWheel={(e) => {
@@ -391,14 +435,14 @@ export function Timeline(props: {
             pinned.current = false;
           }}
         >
-          <div ref={setContentEl} className="chat-content flex min-w-0 flex-col pt-6">
+          <div ref={setContentEl} className="chat-content flex min-w-0 flex-col pt-2">
             {session.handoff && <HandoffBanner nodeId={nodeId} handoff={session.handoff} />}
             {earlier > 0 && (
               <button
                 type="button"
                 disabled={loadingEarlier}
                 onClick={loadEarlier}
-                className="mx-auto mb-4 inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border px-3 py-1 text-muted-foreground text-xs hover:bg-accent hover:text-foreground disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
+                className="mx-auto mb-3 inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border px-3 py-1 text-muted-foreground text-xs hover:bg-accent hover:text-foreground disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
               >
                 {loadingEarlier ? (
                   <>
@@ -412,7 +456,7 @@ export function Timeline(props: {
             )}
             <DisclosureContext value={disclosure}>
               <JumpContext value={scrollTarget?.nonce ?? 0}>
-                <RowList
+                <TurnSections
                   rows={rows}
                   turnIndices={turnIndices}
                   highlightedItemId={highlightedItemId}
@@ -451,7 +495,12 @@ export function Timeline(props: {
   );
 }
 
-function RowList({
+/**
+ * Splits top-level rows into sticky turn sections: each real user message starts
+ * a new <section> and sticks at the top of the viewport until the next real user
+ * message pushes it away (auto-resumed watch turns remain under the same user box).
+ */
+function TurnSections({
   rows,
   turnIndices,
   highlightedItemId,
@@ -464,12 +513,67 @@ function RowList({
   flashItemId?: string;
   forceOpenItemId?: string;
 }) {
+  const sections: { key: string; rows: Row[] }[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]!;
+    if (row.kind === "user" || sections.length === 0) {
+      sections.push({ key: keyOf(row, i), rows: [row] });
+    } else {
+      sections.at(-1)!.rows.push(row);
+    }
+  }
+  return sections.map((section) => (
+    <section key={section.key} className="flex flex-col">
+      <RowList
+        rows={section.rows}
+        stickyUser
+        turnIndices={turnIndices}
+        highlightedItemId={highlightedItemId}
+        flashItemId={flashItemId}
+        forceOpenItemId={forceOpenItemId}
+      />
+    </section>
+  ));
+}
+
+function RowList({
+  rows,
+  stickyUser = false,
+  turnIndices,
+  highlightedItemId,
+  flashItemId,
+  forceOpenItemId,
+}: {
+  rows: Row[];
+  stickyUser?: boolean;
+  turnIndices: Map<string, number>;
+  highlightedItemId?: string;
+  flashItemId?: string;
+  forceOpenItemId?: string;
+}) {
   return rows.map((row, i) => {
     const id = itemIdOf(row);
+    if (stickyUser && row.kind === "user") {
+      return (
+        <Fragment key={keyOf(row, i)}>
+          {/* Non-sticky anchor keeps document-order coordinates monotonic for scroll anchoring and minimap jumps. */}
+          <div data-item-id={id} className="h-0 scroll-mt-2" aria-hidden />
+          <div className={cn("sticky top-0 z-10 bg-background pt-2 pb-2", id && id === flashItemId && "animate-quote-flash")}>
+            <RowView
+              row={row}
+              turnIndices={turnIndices}
+              highlightedItemId={highlightedItemId}
+              flashItemId={flashItemId}
+              forceOpenItemId={forceOpenItemId}
+            />
+          </div>
+        </Fragment>
+      );
+    }
     return (
       <div
         key={keyOf(row, i)}
-        className={cn(spacing[row.kind], id && id === flashItemId && "animate-quote-flash")}
+        className={cn(spacing[row.kind], "scroll-mt-16", id && id === flashItemId && "animate-quote-flash")}
         data-item-id={id}
       >
         <RowView
@@ -504,15 +608,29 @@ function RowView({
         row.item.body.case === "user" && (
           <UserRow
             nodeId={ctx.nodeId}
-            itemId={row.item.id}
             text={row.item.body.value.text}
             attachments={row.item.body.value.attachments}
-            watchCallbacks={row.item.body.value.watchCallbacks}
-            latestNeedsInputByChild={ctx.latestNeedsInputByChild}
-            parentRunning={ctx.session.state === SessionState.RUNNING}
             time={row.item.createTime}
           />
         )
+      );
+    case "subagents-finished":
+      return (
+        <WatchTurnRow
+          row={row}
+          turnIndex={turnIndices.get(row.turn)}
+          forceOpen={forceOpenItemId !== undefined && rowContainsItem(row, forceOpenItemId, ctx.childrenByParent)}
+        >
+          {row.rows && (
+            <RowList
+              rows={row.rows}
+              turnIndices={turnIndices}
+              highlightedItemId={highlightedItemId}
+              flashItemId={flashItemId}
+              forceOpenItemId={forceOpenItemId}
+            />
+          )}
+        </WatchTurnRow>
       );
     case "assistant":
       return (
@@ -522,6 +640,7 @@ function RowView({
             text={row.item.body.value.text}
             streaming={row.item.body.value.streaming}
             final={row.final}
+            turnIndex={turnIndices.get(row.item.turn || row.item.id)}
             highlighted={row.item.id === highlightedItemId}
             time={row.item.createTime}
           />
@@ -583,42 +702,29 @@ function RowView({
           />
         </TurnFold>
       );
-    case "live-fold":
-      return (
-        <LiveFold row={row} forceOpen={forceOpenItemId !== undefined && rowContainsItem(row, forceOpenItemId, ctx.childrenByParent)}>
-          <RowList
-            rows={row.rows}
-            turnIndices={turnIndices}
-            highlightedItemId={highlightedItemId}
-            flashItemId={flashItemId}
-            forceOpenItemId={forceOpenItemId}
-          />
-        </LiveFold>
-      );
     case "stopped":
       return <StoppedRow end={row.end} />;
     case "working":
-      return <WorkingRow since={row.since} waiting={ctx.session.attention} />;
+      return <WorkingRow phase={row.phase} />;
   }
 }
 
-// A message's hover chrome (time, copy) sits in the flow under it and counts as part of its gap.
 const spacing: Record<Row["kind"], string> = {
-  user: "pb-3",
-  assistant: "pb-4",
-  plan: "pb-4",
-  subagent: "pb-3",
-  work: "pb-2",
-  approval: "pb-4",
-  answered: "pb-4",
-  todos: "pb-4",
-  notice: "pb-4",
+  user: "pb-2",
+  "subagents-finished": "pb-2",
+  assistant: "pb-3",
+  plan: "pb-3",
+  subagent: "pb-2",
+  work: "pb-1",
+  approval: "pb-2",
+  answered: "pb-1",
+  todos: "pb-3",
+  notice: "pb-3",
   "discussion-entry": "pb-3.5",
   "discussion-progress": "pb-3",
-  "turn-fold": "pb-5",
-  "live-fold": "pb-3",
-  stopped: "pb-4",
-  working: "pb-1.5",
+  "turn-fold": "pb-2",
+  stopped: "pb-2",
+  working: "pb-1",
 };
 
 function keyOf(row: Row, i: number): string {
@@ -627,8 +733,6 @@ function keyOf(row: Row, i: number): string {
       return `work:${row.id}`;
     case "turn-fold":
       return `fold:${row.turn}`;
-    case "live-fold":
-      return `live:${row.turn}`;
     case "stopped":
     case "working":
       return `${row.kind}:${i}`;
@@ -643,7 +747,6 @@ function itemIdOf(row: Row): string | undefined {
     case "work":
       return row.entries[0]!.id;
     case "turn-fold":
-    case "live-fold":
     case "stopped":
     case "working":
       return undefined;
@@ -663,8 +766,9 @@ function rowContainsItem(row: Row, itemId: string, childrenByParent: Map<string,
     case "subagent":
       return row.item.id === itemId || (childrenByParent.get(row.item.id)?.some((c) => c.id === itemId) ?? false);
     case "turn-fold":
-    case "live-fold":
       return row.rows.some((r) => rowContainsItem(r, itemId, childrenByParent));
+    case "subagents-finished":
+      return row.item.id === itemId || (row.rows?.some((r) => rowContainsItem(r, itemId, childrenByParent)) ?? false);
     case "stopped":
     case "working":
       return false;
@@ -672,4 +776,3 @@ function rowContainsItem(row: Row, itemId: string, childrenByParent: Map<string,
       return row.item.id === itemId;
   }
 }
-

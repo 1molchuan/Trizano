@@ -5,29 +5,37 @@ import { timestampDate, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { ChevronRightIcon } from "lucide-react";
 import { createContext, use, useEffect, useState, type ReactNode } from "react";
 
-import { formatClock } from "~/lib/format";
+import { formatClock, formatRelativeTime } from "~/lib/format";
 import { useSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
 
 export interface LineProps {
   icon?: ReactNode;
   label: ReactNode;
+  /** Rendered immediately after the label text (e.g. a hover-reveal disclosure chevron). */
+  inlineTrailing?: ReactNode;
+  /** Rendered flush to the trailing edge of the row. */
   trailing?: ReactNode;
   /** Wrap the label instead of truncating it to one line. */
   wrap?: boolean;
 }
 
-export function WorkLine({ icon, label, trailing, wrap }: LineProps) {
+export function WorkLine({ icon, label, inlineTrailing, trailing, wrap }: LineProps) {
   return (
-    <div className={cn("flex min-h-6 min-w-0 gap-1.5 text-sm leading-relaxed", wrap ? "items-start" : "items-center")}>
-      <span className="flex size-6 shrink-0 items-center justify-center text-muted-foreground [&_svg]:size-4">{icon}</span>
-      <div className={cn("min-w-0 flex-1 text-subtle", !wrap && "truncate")}>{label}</div>
-      {trailing}
+    <div className={cn("flex min-h-5 min-w-0 gap-1.5 text-sm leading-6", wrap ? "items-start" : "items-center")}>
+      {icon && (
+        <span className="flex size-4 shrink-0 items-center justify-center text-muted-foreground [&_svg]:size-3.5">{icon}</span>
+      )}
+      <div className={cn("inline-flex min-w-0 max-w-full items-center gap-1 text-subtle", wrap && "items-start")}>
+        <span className={cn("min-w-0", !wrap && "truncate")}>{label}</span>
+        {inlineTrailing}
+      </div>
+      {trailing && <div className="ms-auto flex shrink-0 items-center gap-1.5">{trailing}</div>}
     </div>
   );
 }
 
-const rowClass = "group/timeline-row relative w-full min-w-0 rounded-md px-0.5 py-0.5 text-left";
+const rowClass = "group/timeline-row relative w-full min-w-0 rounded-md py-0.5 text-left";
 const focusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70";
 
 /**
@@ -61,15 +69,16 @@ export function LogRow({
       </div>
     );
   }
+  const showChevron = chevron ?? true;
   return (
     <div className={rowClass}>
       <button type="button" aria-expanded={open} onClick={toggle} className={cn("w-full cursor-pointer rounded-md text-left", focusRing)}>
         <WorkLine
           {...line}
-          trailing={
+          inlineTrailing={
             <>
-              {line.trailing}
-              {chevron && <Chevron open={open} />}
+              {line.inlineTrailing}
+              {showChevron && <Chevron open={open} hoverOnly />}
             </>
           }
         />
@@ -79,17 +88,24 @@ export function LogRow({
   );
 }
 
-export function Chevron({ open, className }: { open: boolean; className?: string }) {
+export function Chevron({ open, hoverOnly = false, className }: { open: boolean; hoverOnly?: boolean; className?: string }) {
   return (
     <ChevronRightIcon
-      className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform duration-150", open && "rotate-90", className)}
+      className={cn(
+        "size-3.5 shrink-0 text-muted-foreground transition-[transform,opacity] duration-150",
+        open && "rotate-90",
+        hoverOnly &&
+          !open &&
+          "opacity-0 group-hover/timeline-row:opacity-100 group-focus-within/timeline-row:opacity-100 pointer-coarse:opacity-100",
+        className,
+      )}
     />
   );
 }
 
-/** Expanded content under a work line, indented past its icon. */
+/** Expanded content under a work line. */
 export function WorkDetails({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn("ms-7 max-h-96 overflow-auto px-0.5 py-1 select-text", className)}>{children}</div>;
+  return <div className={cn("max-h-96 overflow-auto py-1 select-text", className)}>{children}</div>;
 }
 
 /** The row's time, shown while the row is hovered or focused. */
@@ -108,6 +124,26 @@ export function RowTime({ time, className }: { time: Timestamp | undefined; clas
       )}
     >
       {formatClock(date)}
+    </time>
+  );
+}
+
+/** Relative time ("刚刚", "3 分钟前") with full timestamp on hover; refreshes every minute. */
+export function RelativeTime({ time, className }: { time: Timestamp | undefined; className?: string }) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(id);
+  }, []);
+  if (!time) return null;
+  const date = timestampDate(time);
+  return (
+    <time
+      dateTime={date.toISOString()}
+      title={date.toLocaleString()}
+      className={cn("shrink-0 whitespace-nowrap text-muted-foreground/80 text-xs tabular-nums", className)}
+    >
+      {formatRelativeTime(date, now)}
     </time>
   );
 }

@@ -12,6 +12,7 @@ import {
   ToolKind,
   ToolStatus,
   TurnOutcome,
+  WatchOutcome,
   type Item,
 } from "@molchuan/proto/node/v1/item";
 import { SessionSchema, SessionState, TaskKind, TaskSchema, TaskState } from "@molchuan/proto/node/v1/session";
@@ -28,7 +29,8 @@ function item(turn: string, body: Body): Item {
 
 const user = (turn: string, text = "做点事") => item(turn, { case: "user", value: { text } });
 const text = (turn: string, t = "好的", plan = false) => item(turn, { case: "text", value: { text: t, plan } });
-const thought = (turn: string) => item(turn, { case: "reasoning", value: { text: "想想" } });
+const thought = (turn: string, ms?: number) =>
+  item(turn, { case: "reasoning", value: { text: "想想", ...(ms ? { duration: durationFromMs(ms) } : {}) } });
 const notice = (turn: string, level: NoticeLevel, t = "提示") => item(turn, { case: "notice", value: { level, text: t } });
 const todos = (turn: string, done: number, total: number) =>
   item(turn, {
@@ -82,24 +84,36 @@ const running = create(SessionSchema, { state: SessionState.RUNNING });
 const kinds = (rows: Row[]) => rows.map((r) => r.kind);
 
 describe("deriveRows", () => {
-  it("groups consecutive work entries and breaks on text, todos and pending prompts", () => {
+  it("merges consecutive same-bucket tools with sandwiched reasoning and breaks on text, different buckets, todos and pending prompts", () => {
     const rows = deriveRows(
       [
         user("t1"),
-        thought("t1"),
+        thought("t1", 2_000),
         tool("t1", ToolKind.READ, "a.ts"),
+        thought("t1", 1_000),
+        tool("t1", ToolKind.SEARCH, "foo"),
         text("t1", "先看看"),
-        tool("t1", ToolKind.SHELL, "ls"),
+        tool("t1", ToolKind.SHELL, "列出文件"),
+        thought("t1", 1_000),
+        tool("t1", ToolKind.SHELL, "运行测试"),
         notice("t1", NoticeLevel.INFO),
         todos("t1", 1, 3),
-        tool("t1", ToolKind.SHELL, "pwd"),
+        tool("t1", ToolKind.SHELL, "检查状态"),
         approval("t1", PromptState.PENDING),
       ],
       idle,
     );
-    expect(kinds(rows)).toEqual(["user", "work", "assistant", "work", "todos", "work", "approval"]);
+    expect(kinds(rows)).toEqual(["user", "work", "work", "assistant", "work", "work", "todos", "work", "approval"]);
     const groups = rows.filter((r) => r.kind === "work");
-    expect(groups.map((g) => g.entries.length)).toEqual([2, 2, 1]);
+    expect(groups.map((g) => [g.bucket, g.entries.length])).toEqual([
+      ["reasoning", 1],
+      ["explore", 3],
+      ["shell", 3],
+      ["misc", 1],
+      ["shell", 1],
+    ]);
+    expect(groups[1]!.summary).toEqual({ verb: "探索了", target: "a.ts、1 次搜索" });
+    expect(groups[2]!.summary).toEqual({ verb: "运行了", target: "2 条命令" });
   });
 
   it("breaks groups on warnings, errors and the compaction divider", () => {
@@ -217,40 +231,93 @@ describe("deriveRows", () => {
 
   it("shows only the last todo list; earlier ones become work entries", () => {
     const rows = deriveRows([user("t1"), todos("t1", 0, 5), tool("t1", ToolKind.READ, "a.ts"), todos("t1", 3, 5)], idle);
-    expect(kinds(rows)).toEqual(["user", "work", "todos"]);
+    expect(kinds(rows)).toEqual(["user", "work", "work", "todos"]);
     const work = rows[1] as Extract<Row, { kind: "work" }>;
     expect(entryLabel(work.entries[0]!).verb).toBe("更新了待办（0/5）");
   });
 
-  it("folds a running turn's steps behind their sum, ending with the working row", () => {
-    const first = user("t1");
+  it("keeps a running turn unfolded with flat steps, intermediate text, and a bottom status phase", () => {
     const rows = deriveRows(
-      [user("t0"), text("t0"), end("t0", TurnOutcome.COMPLETED), first, tool("t1", ToolKind.READ, "a.ts"), thought("t1")],
+      [
+        user("t0"),
+        text("t0"),
+        end("t0", TurnOutcome.COMPLETED),
+        user("t1"),
+        text("t1", "先看看"),
+        tool("t1", ToolKind.READ, "a.ts"),
+        text("t1", "看完了"),
+      ],
       running,
     );
-    expect(kinds(rows)).toEqual(["user", "turn-fold", "assistant", "user", "live-fold", "working"]);
-    expect(rows[4]).toMatchObject({ kind: "live-fold", turn: "t1", summary: "读取了 1 个文件", rows: [{ kind: "work", live: true }] });
-    expect(rows[5]).toEqual({ kind: "working", since: first.createTime });
+    expect(kinds(rows)).toEqual(["user", "turn-fold", "assistant", "user", "assistant", "work", "assistant", "working"]);
+    expect(rows.at(-1)).toEqual({ kind: "working", phase: "planning" });
   });
 
-  it("folds the texts between a running turn's steps but keeps the answer being written in view", () => {
-    const rows = deriveRows([user("t1"), text("t1", "先看看"), tool("t1", ToolKind.READ, "a.ts"), text("t1", "看完了")], running);
-    expect(kinds(rows)).toEqual(["user", "live-fold", "assistant", "working"]);
-    const fold = rows[1] as Extract<Row, { kind: "live-fold" }>;
-    expect(kinds(fold.rows)).toEqual(["assistant", "work"]);
+  it("keeps a just-finished turn unfolded while folding historical turns", () => {
+    const rows = deriveRows(
+      [
+        user("t0"),
+        tool("t0", ToolKind.READ, "old.ts"),
+        text("t0", "旧答复"),
+        end("t0", TurnOutcome.COMPLETED),
+        user("t1"),
+        tool("t1", ToolKind.READ, "new.ts"),
+        text("t1", "新答复"),
+        end("t1", TurnOutcome.COMPLETED),
+      ],
+      idle,
+      undefined,
+      { keepUnfoldedTurn: "t1" },
+    );
+    expect(kinds(rows)).toEqual(["user", "turn-fold", "assistant", "user", "work", "assistant"]);
   });
 
-  it("leaves a running turn with no steps yet unfolded", () => {
-    const rows = deriveRows([user("t1"), text("t1")], running);
-    expect(kinds(rows)).toEqual(["user", "assistant", "working"]);
+  it("emits cumulative subagents-finished headers for watch-callback turns and folds without a duplicate turn-fold", () => {
+    const watchTurn = (turn: string, sessions: string[]) =>
+      item(turn, {
+        case: "user",
+        value: {
+          text: "[molchuan watch]",
+          watchCallbacks: sessions.map((s) => ({
+            nodeId: "n1",
+            session: s,
+            title: s,
+            agent: "claude",
+            outcome: WatchOutcome.COMPLETED,
+          })),
+        },
+      });
+    const rows = deriveRows(
+      [
+        user("t1", "启动三个子代理"),
+        text("t1", "已启动"),
+        end("t1", TurnOutcome.COMPLETED),
+        watchTurn("t2", ["sessions/a", "sessions/b"]),
+        thought("t2", 1_000),
+        text("t2", "已完成两个"),
+        end("t2", TurnOutcome.COMPLETED),
+        watchTurn("t3", ["sessions/c"]),
+        text("t3", "全部完成"),
+        end("t3", TurnOutcome.COMPLETED),
+      ],
+      idle,
+      undefined,
+      { nodeId: "n1" },
+    );
+    expect(kinds(rows)).toEqual(["user", "turn-fold", "assistant", "subagents-finished", "assistant", "subagents-finished", "assistant"]);
+    const first = rows[3] as Extract<Row, { kind: "subagents-finished" }>;
+    const second = rows[5] as Extract<Row, { kind: "subagents-finished" }>;
+    expect(first.finishedCount).toBe(2);
+    expect(kinds(first.rows!)).toEqual(["work"]);
+    expect(second.finishedCount).toBe(3);
   });
 
   it("marks a group live while one of its tools runs", () => {
     const rows = deriveRows([user("t1"), tool("t1", ToolKind.SHELL, "make", ToolStatus.RUNNING), text("t1")], running);
-    expect(rows[1]).toMatchObject({ kind: "live-fold", rows: [{ kind: "work", live: true }] });
+    expect(rows[1]).toMatchObject({ kind: "work", live: true });
 
     const done = deriveRows([user("t1"), tool("t1", ToolKind.SHELL, "make"), text("t1")], running);
-    expect(done[1]).toMatchObject({ kind: "live-fold", rows: [{ kind: "work", live: false }] });
+    expect(done[1]).toMatchObject({ kind: "work", live: false });
   });
 
   it("keeps native subagents as first-class cards, hides their children from top-level rows, and keeps running background subagents unfolded", () => {
@@ -284,9 +351,10 @@ describe("deriveRows", () => {
       body: { case: "tool", value: { name: "Read", kind: ToolKind.READ, title: "acp.go", status: ToolStatus.RUNNING } },
     });
 
-    // While running, subagent stays outside live-fold and child items stay nested.
+    // While running, steps stay unfolded flat and working phase waits for subagent.
     const liveRows = deriveRows([user("t1"), tool("t1", ToolKind.READ, "a.ts"), parent, childThink, childRead], running);
-    expect(kinds(liveRows)).toEqual(["user", "live-fold", "subagent", "working"]);
+    expect(kinds(liveRows)).toEqual(["user", "work", "subagent", "working"]);
+    expect(liveRows[3]).toEqual({ kind: "working", phase: "waiting-subagent" });
 
     // Background subagent whose task is still running stays visible outside TurnFold after turn ends.
     const bgDoneTool = create(ItemSchema, {
@@ -338,21 +406,23 @@ describe("deriveRows", () => {
 });
 
 describe("summarize", () => {
-  it("names the top two kinds by priority and counts the rest", () => {
+  it("formats explore groups with file and search counts and switches tense when running", () => {
     const entries = [
       tool("t", ToolKind.READ, "a.ts"),
+      tool("t", ToolKind.READ, "a.ts"),
       tool("t", ToolKind.READ, "b.ts"),
-      tool("t", ToolKind.READ, "c.ts"),
-      tool("t", ToolKind.SHELL, "ls"),
-      tool("t", ToolKind.SHELL, "pwd"),
-      tool("t", ToolKind.OTHER, "mcp"),
+      tool("t", ToolKind.SEARCH, "foo"),
     ];
-    expect(summarize(entries).summary).toBe("运行了 2 条命令，读取了 3 个文件，等 1 个其他操作");
+    expect(summarize(entries).summary).toEqual({ verb: "探索了", target: "2 个文件、1 次搜索" });
+    expect(summarize([tool("t", ToolKind.READ, "dir/SKILL.md", ToolStatus.RUNNING)]).summary).toEqual({
+      verb: "正在探索",
+      target: "SKILL.md",
+    });
   });
 
   it("counts an answered approval with the tool it let through", () => {
-    const entries = [tool("t", ToolKind.SHELL, "echo hi"), approval("t", PromptState.ANSWERED, "allow")];
-    expect(summarize(entries).summary).toBe("运行了 1 条命令");
+    const entries = [tool("t", ToolKind.SHELL, "列出当前目录"), approval("t", PromptState.ANSWERED, "allow")];
+    expect(summarize(entries).summary).toEqual({ verb: "运行了", target: "列出当前目录" });
   });
 
   it("never says a turn took 0 seconds", () => {
@@ -360,28 +430,29 @@ describe("summarize", () => {
     expect(formatDuration(83)).toBe("1 分 23 秒");
   });
 
-  it("counts reads by distinct path", () => {
-    const entries = [tool("t", ToolKind.READ, "a.ts"), tool("t", ToolKind.READ, "a.ts"), tool("t", ToolKind.READ, "b.ts")];
-    expect(summarize(entries).summary).toBe("读取了 2 个文件");
-  });
-
-  it("calls a reasoning-only group thinking", () => {
-    expect(summarize([thought("t")]).summary).toBe("思考");
-    expect(summarize([thought("t"), thought("t"), thought("t")]).summary).toBe("思考（×3）");
+  it("formats reasoning with duration when present and without inventing one when absent", () => {
+    expect(summarize([thought("t")]).summary).toEqual({ verb: "已思考" });
+    expect(summarize([thought("t", 3_000)]).summary).toEqual({ verb: "已思考", target: "3 秒" });
   });
 
   it("sums diff lines and failures", () => {
     const entries = [
       edit("t", "a.ts", "--- a/a.ts\n+++ b/a.ts\n@@ -1,2 +1,3 @@\n-old\n+new\n+more\n ctx"),
       edit("t", "b.ts", "+x"),
-      tool("t", ToolKind.SHELL, "false", ToolStatus.FAILED),
     ];
-    expect(summarize(entries)).toEqual({ summary: "运行了 1 条命令，修改了 2 个文件", failed: 1, adds: 3, dels: 1 });
+    expect(summarize(entries)).toEqual({ summary: { verb: "修改了", target: "2 个文件" }, failed: 0, adds: 3, dels: 1 });
+    expect(summarize([tool("t", ToolKind.SHELL, "false", ToolStatus.FAILED)]).failed).toBe(1);
   });
 
-  it("never comes back empty for thoughts and decisions alone", () => {
-    expect(summarize([approval("t", PromptState.ANSWERED, "allow")]).summary).toBe("处理了 1 项审批");
-    expect(summarize([thought("t"), approval("t", PromptState.ANSWERED, "allow")]).summary).toBe("思考");
+  it("formats skill calls and standalone approvals", () => {
+    expect(summarize([tool("t", ToolKind.SKILL, "molchuan-delegation")]).summary).toEqual({
+      verb: "使用了",
+      target: "molchuan-delegation",
+    });
+    expect(summarize([approval("t", PromptState.ANSWERED, "allow")]).summary).toEqual({
+      verb: "已允许",
+      target: "允许使用 Bash？",
+    });
   });
 });
 

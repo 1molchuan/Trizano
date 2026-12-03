@@ -1,7 +1,6 @@
-import { MessageCircleQuestionIcon, ShieldCheckIcon, ShieldXIcon } from "lucide-react";
-
 import { PromptKind, type Item, type Prompt } from "@molchuan/proto/node/v1/item";
 
+import { cn } from "~/lib/utils";
 import { entryLabel, refused } from "~/lib/workLog";
 
 import { useGatedTool } from "./context";
@@ -12,14 +11,12 @@ import { LogRow, RowTime, WorkDetails } from "./WorkLog";
 export function AnsweredRow({ item, prompt }: { item: Item; prompt: Prompt }) {
   const label = entryLabel(item, useGatedTool(prompt.toolItem));
   const plan = prompt.kind === PromptKind.PLAN;
-  const Icon = refused(prompt) ? ShieldXIcon : prompt.kind === PromptKind.QUESTION ? MessageCircleQuestionIcon : ShieldCheckIcon;
   const line = (
     <LogRow
-      icon={<Icon />}
       label={
         <>
-          {label.verb}
-          {label.target && <span className="text-foreground/80"> {label.target}</span>}
+          <span className={cn(refused(prompt) ? "text-destructive-foreground" : "text-subtle")}>{label.verb}</span>
+          {label.target && <span className="text-muted-foreground"> {label.target}</span>}
         </>
       }
       trailing={<RowTime time={item.createTime} />}
@@ -37,7 +34,7 @@ export function AnsweredRow({ item, prompt }: { item: Item; prompt: Prompt }) {
   return (
     <div>
       {line}
-      <dl className="ms-7 flex flex-col gap-1 pb-1 text-xs">
+      <dl className="flex flex-col gap-1 pb-1 text-xs">
         {prompt.questions.map((q) => (
           <div key={q.question}>
             <dt className="text-muted-foreground">{q.question}</dt>

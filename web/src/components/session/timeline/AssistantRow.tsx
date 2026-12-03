@@ -1,19 +1,22 @@
 // After t3code apps/web/src/components/chat/TimelineAssistantRows.tsx (MIT, see web/LICENSE-t3code).
 
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import { GitForkIcon } from "lucide-react";
 
 import { Markdown } from "~/components/Markdown";
+import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
 
 import { CopyButton } from "./CopyButton";
 import { useTimelineCtx } from "./context";
-import { hoverReveal, RowTime } from "./WorkLog";
+import { RelativeTime } from "./WorkLog";
 
 export function AssistantRow({
   itemId,
   text,
   streaming,
   final,
+  turnIndex,
   highlighted = false,
   time,
 }: {
@@ -21,16 +24,17 @@ export function AssistantRow({
   text: string;
   streaming: boolean;
   final: boolean;
+  turnIndex?: number;
   highlighted?: boolean;
   time: Timestamp | undefined;
 }) {
-  const { onOpenFile, onRunCommand, resolveMediaUrl, onOpenSubagent } = useTimelineCtx();
+  const { onOpenFile, onRunCommand, resolveMediaUrl, onOpenSubagent, onFork } = useTimelineCtx();
   return (
     <div
       tabIndex={-1}
       data-assistant-item-id={itemId}
       className={cn(
-        "group/timeline-row min-w-0 rounded-lg px-1 outline-none transition-colors",
+        "group/timeline-row min-w-0 rounded-lg px-0.5 outline-none transition-colors",
         highlighted && "bg-info-surface/55 ring-1 ring-ring/50",
       )}
       data-streaming={streaming || undefined}
@@ -46,9 +50,20 @@ export function AssistantRow({
         className={cn(streaming && "*:transition-opacity *:duration-600 *:starting:opacity-0")}
       />
       {final && !streaming && (
-        <div className={cn(hoverReveal, "-ms-1 mt-1")}>
+        <div className="-ms-1 mt-1.5 flex items-center gap-1 text-muted-foreground/75">
           <CopyButton text={text} />
-          <RowTime time={time} className="opacity-100" />
+          {onFork && turnIndex !== undefined && (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              title={`从第 ${turnIndex} 轮分叉出新会话`}
+              aria-label={`从第 ${turnIndex} 轮分叉出新会话`}
+              onClick={() => onFork(turnIndex)}
+            >
+              <GitForkIcon className="size-3" />
+            </Button>
+          )}
+          <RelativeTime time={time} className="ms-0.5" />
         </div>
       )}
     </div>
