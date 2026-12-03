@@ -43,6 +43,9 @@ type Registry struct {
 	mu     sync.Mutex
 	bridge BridgeHandler
 	roster RosterHooks
+	// entry returns the key and roster id of the entry, which every control
+	// bridge hello carries (decentralization-spec S9.3).
+	entry func() (key []byte, id string)
 	// renamed are the one-time renames of node ids, old to new, that every
 	// control bridge hello carries (decentralization-spec S7.4).
 	renamed map[string]string
@@ -55,6 +58,7 @@ func NewRegistry(publish func(*hubv1.Event), originPatterns []string) *Registry 
 		publish:        publish,
 		originPatterns: originPatterns,
 		roster:         RosterHooks{Online: func(*hubv1.Node) {}, Changed: func(string) {}},
+		entry:          func() ([]byte, string) { return nil, "" },
 		nodes:          make(map[string]*Node),
 	}
 }
@@ -101,6 +105,21 @@ func (r *Registry) renamedIDs() map[string]string {
 	return r.renamed
 }
 
+// SetEntry sets what returns the entry's key, SPKI DER, and its id on the
+// roster, from which the nodes learn who opens a control bridge.
+func (r *Registry) SetEntry(entry func() (key []byte, id string)) {
+	r.mu.Lock()
+	r.entry = entry
+	r.mu.Unlock()
+}
+
+func (r *Registry) entryIdentity() ([]byte, string) {
+	r.mu.Lock()
+	entry := r.entry
+	r.mu.Unlock()
+	return entry()
+}
+
 // Client returns a Connect client talking to node id over its active h2c link.
 func (r *Registry) Client(id string) (*connect.Client, error) {
 	r.mu.Lock()
@@ -143,6 +162,7 @@ func (r *Registry) AddWithMeta(ctx context.Context, id, title string, d Dialer, 
 		onBridge:       r.bridgeHandler,
 		onRoster:       r.rosterHooks,
 		renamed:        r.renamedIDs,
+		entry:          r.entryIdentity,
 		onSeen:         meta.OnSeen,
 		cancel:         cancel,
 		done:           make(chan struct{}),

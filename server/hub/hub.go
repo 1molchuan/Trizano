@@ -141,6 +141,7 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	}
 	h.auth.SetRoster(h.roster)
 	h.nodes.SetRosterHooks(nodes.RosterHooks{Online: h.roster.nodeOnline, Changed: h.roster.sync})
+	h.nodes.SetEntry(h.roster.entry)
 	if !cfg.NoLocalNode {
 		hostname, err := os.Hostname()
 		if err != nil {

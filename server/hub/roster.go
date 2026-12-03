@@ -148,6 +148,16 @@ func slug(name string) string {
 // Current returns the members in effect.
 func (r *entryRoster) Current() *roster.Roster { return r.cur.Load() }
 
+// entry returns the entry's key and its id on the roster, empty once the
+// roster no longer lists the entry.
+func (r *entryRoster) entry() ([]byte, string) {
+	spki := r.h.auth.PublicKeySPKI()
+	if m := r.Current().FindKey(rosterv1.Role_ROLE_ENTRY, spki); m != nil {
+		return spki, m.ID
+	}
+	return spki, ""
+}
+
 // Admit signs a statement adding m and takes it in.
 func (r *entryRoster) Admit(m *rosterv1.Member) error {
 	return r.change(func(cur *roster.Roster) ([]*rosterv1.Signed, error) {
