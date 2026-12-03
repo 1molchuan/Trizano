@@ -29,7 +29,7 @@ tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-window-state = "2"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "net", "time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "net", "time", "io-util"] }
 tokio-tungstenite = { version = "0.26", features = ["rustls-tls-native-roots"] }
 url = "2"
 uuid = { version = "1", features = ["v4"] }
