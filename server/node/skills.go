@@ -61,6 +61,7 @@ You are running inside 1molchuan-code. The environment already provides:
 
 ## Recommended Workflow
 - For parallel tasks, launch all child sessions with ` + "`--watch`" + ` and finish your turn concisely; 1molchuan keeps each watch alive until that delegated turn (and any queued follow-ups) finishes, and coalesces callbacks into one follow-up turn once you are idle.
+- When reporting delegation status or results to the user, reference each child session with a Markdown link ` + "`[task name](molchuan-session://<node>/sessions/<id>)`" + ` (matching the watch callback format) so the client renders it as a clickable subagent link.
 - Use ` + "`--worktree <branch>`" + ` only when multiple agents will edit files concurrently in the same Git repository; read-only reviews should share the current workspace directly.
 - If a child reports ` + "`needs_input`" + `, the callback already lists the pending prompt title, ` + "`item`" + ` id, and option IDs so you can answer directly via ` + "`thread answer`" + ` (omitting ` + "`--option`" + ` selects the primary allow/submit option automatically) or ask the user. **The watch remains active after answering — do not re-run ` + "`thread watch`" + `.**
 - If a child reports ` + "`stalled`" + ` (no progress for 15 minutes), inspect it with ` + "`thread read <ref>`" + `, nudge it with ` + "`thread send`" + `, or stop it with ` + "`thread cancel`" + `; the watch still stays active until the turn ends or you call ` + "`thread unwatch <ref>`" + `.
