@@ -43,7 +43,10 @@ const (
 	CookieName = "molchuan_session"
 )
 
-var errUnauthenticated = connect.NewError(connect.CodeUnauthenticated, "需要登录")
+var (
+	errUnauthenticated = connect.NewError(connect.CodeUnauthenticated, "需要登录")
+	errLoggedOut       = connect.NewError(connect.CodeUnauthenticated, "已在这个入口退出登录，请重新登录")
+)
 
 // Roster lists the devices that may sign in (decentralization-spec S8.7).
 type Roster interface {
@@ -72,6 +75,9 @@ type Auth struct {
 	logins       map[string]*login
 	starts       []time.Time
 	active       map[string]map[*activeRequest]struct{}
+	// seen is when each device signed in with a ticket was last recorded
+	// as seen.
+	seen map[string]time.Time
 }
 
 // New loads the hub's identity key from keyPath, creating it on first use.
@@ -95,6 +101,9 @@ func New(keyPath string, st *store.Store, origins []string, publish func(*hubv1.
 			return nil, fmt.Errorf("origin %q: %w", origin, err)
 		}
 	}
+	if err := st.PruneTicketLogouts(time.Now()); err != nil {
+		return nil, err
+	}
 	sum := sha256.Sum256(spki)
 	return &Auth{
 		key:      key,
@@ -107,6 +116,7 @@ func New(keyPath string, st *store.Store, origins []string, publish func(*hubv1.
 		pairings: make(map[string]*pairing),
 		logins:   make(map[string]*login),
 		active:   make(map[string]map[*activeRequest]struct{}),
+		seen:     make(map[string]time.Time),
 	}, nil
 }
 
@@ -192,20 +202,17 @@ func (a *Auth) HasPairingCode(code string) bool {
 	return false
 }
 
-// issue creates a token for the device.
+// issue signs a ticket for the device (decentralization-spec S10.2).
 func (a *Auth) issue(device *roster.Member) (*hubv1.SignIn, error) {
-	raw := make([]byte, 32)
-	rand.Read(raw)
-	token := b64(raw)
-	expires := time.Now().Add(tokenTTL)
-	if err := a.store.AddToken(hashToken(token), device.ID, expires); err != nil {
+	ticket, t, err := roster.IssueTicket(a.key, device.ID, time.Now())
+	if err != nil {
 		return nil, err
 	}
 	d, err := a.deviceProto(device)
 	if err != nil {
 		return nil, err
 	}
-	return &hubv1.SignIn{Token: token, Device: d, ExpireTime: timestamppb.New(expires)}, nil
+	return &hubv1.SignIn{Token: ticket, Device: d, ExpireTime: t.ExpireTime}, nil
 }
 
 func hashToken(token string) []byte {
@@ -230,9 +237,77 @@ func tokenOf(authorization, cookies string) string {
 	return ""
 }
 
-// device returns the device a token belongs to while the roster lists it,
-// renewing the token at most once an hour.
+// device returns the device a token signs in: a ticket, or a legacy token
+// (decentralization-spec S10.3, S10.7).
 func (a *Auth) device(token string) (*roster.Member, error) {
+	if !strings.HasPrefix(token, roster.TicketPrefix) {
+		return a.tokenDevice(token)
+	}
+	now := time.Now()
+	cur := a.roster.Current()
+	t, err := a.ticket(token, cur, now)
+	if err != nil {
+		return nil, err
+	}
+	device := cur.FindID(rosterv1.Role_ROLE_DEVICE, t.Device)
+	return device, a.see(device.ID, now)
+}
+
+// ticket returns the ticket in token if this entry accepts it at now: an
+// entry cur lists signed it for a device cur lists, it has not expired and
+// it was not logged out here (decentralization-spec S10.3).
+func (a *Auth) ticket(token string, cur *roster.Roster, now time.Time) (*rosterv1.Ticket, error) {
+	t, err := roster.ParseTicket(token)
+	if err != nil {
+		return nil, err
+	}
+	if err := cur.CheckTicket(t, now); err != nil {
+		return nil, err
+	}
+	out, err := a.store.TicketLoggedOut(t.Id)
+	if err != nil {
+		return nil, err
+	}
+	if out {
+		return nil, errLoggedOut
+	}
+	return t, nil
+}
+
+// see records the device as seen at now, at most once an hour like the
+// renewal of legacy tokens does.
+func (a *Auth) see(deviceID string, now time.Time) error {
+	a.mu.Lock()
+	recent := now.Sub(a.seen[deviceID]) < renewEvery
+	if !recent {
+		a.seen[deviceID] = now
+	}
+	a.mu.Unlock()
+	if recent {
+		return nil
+	}
+	return a.store.SetDeviceSeen(deviceID, now)
+}
+
+// logout ends the request's token on this entry: an accepted ticket is
+// recorded as logged out until it expires, a legacy token is deleted
+// (decentralization-spec S10.6).
+func (a *Auth) logout(token string) error {
+	if !strings.HasPrefix(token, roster.TicketPrefix) {
+		return a.store.DeleteToken(hashToken(token))
+	}
+	t, err := a.ticket(token, a.roster.Current(), time.Now())
+	if err != nil {
+		return err
+	}
+	return a.store.AddTicketLogout(t.Id, t.ExpireTime.AsTime())
+}
+
+// tokenDevice returns the device a legacy token belongs to while the roster
+// lists it, renewing the token at most once an hour. Legacy tokens are good
+// until the next version, which drops this path (decentralization-spec
+// S10.7).
+func (a *Auth) tokenDevice(token string) (*roster.Member, error) {
 	if token == "" {
 		return nil, errUnauthenticated
 	}
@@ -415,7 +490,7 @@ func SessionCookie(token string, secure bool) string {
 		HttpOnly: true,
 		Secure:   secure,
 		SameSite: http.SameSiteStrictMode,
-		MaxAge:   int(tokenTTL.Seconds()),
+		MaxAge:   int(roster.TicketTTL.Seconds()),
 	}
 	if token == "" {
 		c.MaxAge = -1
