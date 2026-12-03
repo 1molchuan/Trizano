@@ -219,8 +219,9 @@ func mustSign(t *testing.T) func(*rosterv1.Signed, error) *rosterv1.Signed {
 	}
 }
 
+// activeLink is the bridge link of the entry that names no entry id.
 func activeLink(n *Node) *bridgeLink {
 	n.bridge.mu.Lock()
 	defer n.bridge.mu.Unlock()
-	return n.bridge.active
+	return n.bridge.links[""]
 }
