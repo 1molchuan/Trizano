@@ -58,6 +58,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -120,6 +121,12 @@ sealed interface Route {
         val initialTab: WorkspaceToolTab = WorkspaceToolTab.DIFF,
         val initialFilePath: String? = null,
     ) : Route
+    data class Preview(
+        val nodeId: String,
+        val sessionName: String,
+        val port: Int,
+        val title: String = "",
+    ) : Route
     data object Devices : Route
     data class Usage(val tab: UsageTab = UsageTab.USAGE, val initialNodeId: String? = null) : Route
 }
@@ -157,6 +164,9 @@ fun SignedInApp(app: MolchuanApp, standing: Standing.SignedIn, store: Store) {
         }
     }
     val snackbar = remember { SnackbarHostState() }
+    DisposableEffect(standing.hub) {
+        onDispose { standing.hub.previewForwarder.closeAll() }
+    }
     val lifecycle = LocalLifecycleOwner.current
     LaunchedEffect(store, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -187,6 +197,9 @@ fun SignedInApp(app: MolchuanApp, standing: Standing.SignedIn, store: Store) {
                 }
                 is Route.WorkspaceTools -> key(route.nodeId, route.workspace, route.initialTab, route.initialFilePath) {
                     WorkspaceToolsScreen(standing.hub, route, nav)
+                }
+                is Route.Preview -> key(route.nodeId, route.sessionName, route.port) {
+                    PreviewScreen(store, standing.hub, state, route, nav)
                 }
                 Route.Devices -> DevicesScreen(account, standing, nav)
                 is Route.Usage -> UsageScreen(standing.hub, state, route, nav)

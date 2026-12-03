@@ -59,6 +59,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DoNotDisturbOn
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Refresh
@@ -66,6 +67,7 @@ import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -95,13 +97,18 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.connectrpc.getOrThrow
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.consumeEach
 import kotlinx.coroutines.delay
 import molchuan.hub.v1.NodeState
 import molchuan.node.v1.ContextUsage
 import molchuan.node.v1.GitStatus
 import molchuan.node.v1.Item
+import molchuan.node.v1.ListeningPort
 import molchuan.node.v1.PromptOption
 import molchuan.node.v1.Session
 import molchuan.node.v1.SessionState
@@ -115,7 +122,9 @@ import molchuan.node.v1.ToolCall
 import molchuan.node.v1.Workspace
 import molchuan.node.v1.getGitStatusRequest
 import molchuan.node.v1.getTaskOutputRequest
+import molchuan.node.v1.killPortRequest
 import molchuan.node.v1.stopTaskRequest
+import molchuan.node.v1.watchPortsRequest
 import top.onemolchuan.code.net.Hub
 import top.onemolchuan.code.state.ContextCategoryRow
 import top.onemolchuan.code.state.ContextColorRole
@@ -188,6 +197,7 @@ fun SessionSidePanelOverlay(
     onDismiss: () -> Unit,
     onOpenFiles: (relPath: String?) -> Unit,
     onOpenDiff: () -> Unit,
+    onOpenPreview: (port: Int, title: String) -> Unit,
     onSendCompact: () -> Unit,
     onInspectTool: (ToolCall) -> Unit,
     onOpenSession: (targetNodeId: String, targetSession: String) -> Unit,
@@ -260,6 +270,10 @@ fun SessionSidePanelOverlay(
                         onDismiss()
                         onOpenDiff()
                     },
+                    onOpenPreview = { port, title ->
+                        onDismiss()
+                        onOpenPreview(port, title)
+                    },
                     onSendCompact = {
                         onDismiss()
                         onSendCompact()
@@ -296,6 +310,7 @@ fun SessionSidePanelContent(
     onClose: () -> Unit,
     onOpenFiles: (relPath: String?) -> Unit,
     onOpenDiff: () -> Unit,
+    onOpenPreview: (port: Int, title: String) -> Unit,
     onSendCompact: () -> Unit,
     onInspectTool: (ToolCall) -> Unit,
     onOpenSession: (targetNodeId: String, targetSession: String) -> Unit,
@@ -318,6 +333,7 @@ fun SessionSidePanelContent(
                 onClose = onClose,
                 onOpenFiles = onOpenFiles,
                 onOpenDiff = onOpenDiff,
+                onOpenPreview = onOpenPreview,
                 onSendCompact = onSendCompact,
                 onOpenSession = onOpenSession,
                 onOpenTask = { task ->
@@ -360,11 +376,14 @@ private fun SidePanelOverview(
     onClose: () -> Unit,
     onOpenFiles: (relPath: String?) -> Unit,
     onOpenDiff: () -> Unit,
+    onOpenPreview: (port: Int, title: String) -> Unit,
     onSendCompact: () -> Unit,
     onOpenSession: (targetNodeId: String, targetSession: String) -> Unit,
     onOpenTask: (Task) -> Unit,
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val attempt = rememberAttempt()
     val clearKey = "$nodeId/${session.name}"
     var clearedAt by remember(clearKey) { mutableLongStateOf(readClearedAt(context, clearKey)) }
 
@@ -383,6 +402,40 @@ private fun SidePanelOverview(
             gitError = reason(e)
         }
     }
+
+    val online = node.node.state == NodeState.NODE_STATE_ONLINE
+    var ports by remember(nodeId) { mutableStateOf<List<ListeningPort>>(emptyList()) }
+    var portsLoading by remember(nodeId) { mutableStateOf(true) }
+    var portsError by remember(nodeId) { mutableStateOf<String?>(null) }
+    var confirmStopPort by remember(nodeId) { mutableStateOf<ListeningPort?>(null) }
+    var killingPid by remember(nodeId) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(nodeId, online, lifecycleOwner) {
+        if (!online) {
+            ports = emptyList()
+            portsLoading = false
+            portsError = "节点离线"
+            return@LaunchedEffect
+        }
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            portsLoading = true
+            portsError = null
+            try {
+                val stream = hub.node(nodeId).ports.watchPorts()
+                stream.sendAndClose(watchPortsRequest {}).getOrThrow()
+                stream.responseChannel().consumeEach { res ->
+                    ports = res.portsList
+                    portsLoading = false
+                    portsError = null
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                portsLoading = false
+                portsError = reason(e)
+            }
+        }
+    }
+    val sortedPorts = remember(ports, session.workspace) { sortListeningPorts(ports, session.workspace) }
 
     val running = remember(tasks) { runningTasks(tasks) }
     val finished = remember(tasks, clearedAt) { finishedTasks(tasks, clearedAt) }
@@ -442,6 +495,20 @@ private fun SidePanelOverview(
                     gitError = gitError,
                     onOpenFiles = { onOpenFiles(null) },
                     onOpenDiff = onOpenDiff,
+                )
+            }
+
+            // 1b. Services (dev servers listening on this node)
+            item(key = "services") {
+                ServicesPanelSection(
+                    ports = sortedPorts,
+                    loading = portsLoading,
+                    error = portsError,
+                    currentWorkspace = session.workspace,
+                    workspaces = node.workspaces,
+                    killingPid = killingPid,
+                    onOpen = { p -> onOpenPreview(p.port, p.name) },
+                    onRequestStop = { p -> confirmStopPort = p },
                 )
             }
 
@@ -572,6 +639,182 @@ private fun SidePanelOverview(
                                     TextButton(onClick = { showAllFinished = true }) {
                                         Text("显示全部（${finished.size}）")
                                     }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    confirmStopPort?.let { p ->
+        val label = if (p.name.isNotBlank() && p.name != ":${p.port}") "${p.name} (:${p.port})" else ":${p.port}"
+        AlertDialog(
+            onDismissRequest = { confirmStopPort = null },
+            title = { Text("停止 $label？") },
+            text = { Text("将向进程 ${p.process.ifBlank { p.pid.toString() }}（PID ${p.pid}）发送停止信号。") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmStopPort = null
+                        killingPid = p.pid
+                        attempt("无法停止服务") {
+                            try {
+                                hub.node(nodeId).ports.killPort(killPortRequest { pid = p.pid }).getOrThrow()
+                            } finally {
+                                killingPid = null
+                            }
+                        }
+                    },
+                ) { Text("停止", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmStopPort = null }) { Text("取消") } },
+        )
+    }
+}
+
+internal fun sortListeningPorts(ports: List<ListeningPort>, currentWorkspace: String): List<ListeningPort> =
+    ports.sortedWith(
+        compareBy<ListeningPort> { if (it.workspace == currentWorkspace) 0 else 1 }
+            .thenBy { it.port },
+    )
+
+internal fun portSecondaryLabel(port: ListeningPort, workspaces: Map<String, Workspace>): String {
+    if (port.workspace.isNotEmpty()) {
+        workspaces[port.workspace]?.let { return it.title }
+    }
+    if (port.cwd.isEmpty()) return ""
+    val trimmed = port.cwd.trimEnd('/')
+    return trimmed.substringAfterLast('/', trimmed)
+}
+
+@Composable
+private fun ServicesPanelSection(
+    ports: List<ListeningPort>,
+    loading: Boolean,
+    error: String?,
+    currentWorkspace: String,
+    workspaces: Map<String, Workspace>,
+    killingPid: Int?,
+    onOpen: (ListeningPort) -> Unit,
+    onRequestStop: (ListeningPort) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("服务", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 2.dp))
+        SurfaceGroup {
+            when {
+                error != null -> {
+                    Text(
+                        error,
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                loading -> {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.6.dp)
+                        Muted("正在扫描开发服务器…")
+                    }
+                }
+                ports.isEmpty() -> {
+                    Muted(
+                        "当前节点没有正在监听的开发服务器",
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+                    )
+                }
+                else -> {
+                    ports.forEachIndexed { idx, p ->
+                        if (idx > 0) GroupDivider(12.dp)
+                        val isMine = p.workspace.isNotEmpty() && p.workspace == currentWorkspace
+                        val showPortSuffix = p.name != ":${p.port}"
+                        val secondary = portSecondaryLabel(p, workspaces)
+                        val killing = killingPid == p.pid
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        p.name,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (showPortSuffix) {
+                                        Text(
+                                            ":${p.port}",
+                                            style = Mono,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    if (isMine) {
+                                        Text(
+                                            "当前工作区",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                                        )
+                                    }
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        p.process.ifBlank { "PID ${p.pid}" },
+                                        modifier = Modifier.weight(1f, fill = false),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (secondary.isNotEmpty()) {
+                                        Text(
+                                            secondary,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                            TextButton(
+                                enabled = !killing,
+                                onClick = { onOpen(p) },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            ) {
+                                Icon(Icons.Outlined.Language, null, Modifier.size(14.dp))
+                                Spacer(Modifier.width(3.dp))
+                                Text("打开", style = MaterialTheme.typography.labelMedium)
+                            }
+                            TextButton(
+                                enabled = !killing,
+                                onClick = { onRequestStop(p) },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                            ) {
+                                if (killing) {
+                                    CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
+                                } else {
+                                    Text("停止", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
                                 }
                             }
                         }

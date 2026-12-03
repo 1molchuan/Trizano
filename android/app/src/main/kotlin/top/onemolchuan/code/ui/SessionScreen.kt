@@ -51,6 +51,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -68,6 +69,9 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.HideImage
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -119,11 +123,16 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.connectrpc.getOrThrow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.consumeEach
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -135,6 +144,7 @@ import molchuan.node.v1.AgentOption
 import molchuan.node.v1.ContextUsage
 import molchuan.node.v1.DiscussionParticipant
 import molchuan.node.v1.Item
+import molchuan.node.v1.ListeningPort
 import molchuan.node.v1.ModeLevel
 import molchuan.node.v1.QueuedMessage
 import molchuan.node.v1.SendMode
@@ -145,6 +155,7 @@ import molchuan.node.v1.SlashCommand
 import molchuan.node.v1.TaskState
 import molchuan.node.v1.ToolCall
 import molchuan.node.v1.ToolStatus
+import molchuan.node.v1.Workspace
 import molchuan.node.v1.answerPromptRequest
 import molchuan.node.v1.deleteQueuedMessageRequest
 import molchuan.node.v1.deleteSessionRequest
@@ -156,15 +167,19 @@ import molchuan.node.v1.regenerateSessionTitleRequest
 import molchuan.node.v1.sendMessageRequest
 import molchuan.node.v1.updateQueuedMessageRequest
 import molchuan.node.v1.updateSessionRequest
+import molchuan.node.v1.watchPortsRequest
 import top.onemolchuan.code.net.Hub
 import top.onemolchuan.code.net.UploadedAttachment
 import top.onemolchuan.code.state.AppState
 import top.onemolchuan.code.state.Store
 import top.onemolchuan.code.state.Stream
+import top.onemolchuan.code.state.WebAnnotation
+import top.onemolchuan.code.state.formatWebAnnotationsForPrompt
 import top.onemolchuan.code.state.sessionTasks
 import top.onemolchuan.code.state.timelineKey
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import kotlin.math.roundToInt
 
 /** One slash command or discovered cross-agent SKILL.md entry for the Composer `/` menu. */
 data class SlashMenuItem(
@@ -283,6 +298,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
     var showThinking by rememberSaveable { mutableStateOf(true) }
     var confirmDelete by remember { mutableStateOf(false) }
     var showHandoff by remember { mutableStateOf(false) }
+    var showPreviewPicker by remember { mutableStateOf(false) }
     var inspectingTool by remember { mutableStateOf<ToolCall?>(null) }
     var skills by remember(nodeId, session.workspace) { mutableStateOf<List<Skill>>(emptyList()) }
 
@@ -332,13 +348,26 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
         }
     }
 
-    suspend fun sendWithMode(text: String, attachments: List<String>, mode: SendMode): Boolean = try {
+    val webAnnotations = state.webAnnotations[timelineKey(nodeId, sessionName)].orEmpty()
+
+    suspend fun sendWithMode(
+        text: String,
+        attachments: List<String>,
+        mode: SendMode,
+        includeAnnotations: Boolean = false,
+    ): Boolean = try {
+        val pending = if (includeAnnotations) webAnnotations else emptyList()
+        val formatted = formatWebAnnotationsForPrompt(pending, text)
+        val finalAttachments = attachments + formatted.attachments.map { it.id }
         api.sendMessage(sendMessageRequest {
             this.session = session.name
-            this.text = text
-            this.attachments += attachments
+            this.text = formatted.text
+            this.attachments += finalAttachments
             this.mode = mode
         }).getOrThrow()
+        if (pending.isNotEmpty()) {
+            store.clearWebAnnotations(nodeId, session.name, pending.map { it.id }.toSet())
+        }
         lastTouchedMs = System.currentTimeMillis()
         true
     } catch (e: CancellationException) {
@@ -346,6 +375,10 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
     } catch (e: Exception) {
         snackbar.showSnackbar("发送失败：${reason(e)}")
         false
+    }
+
+    val openPreview: (Int, String) -> Unit = { port, title ->
+        nav.push(Route.Preview(nodeId = nodeId, sessionName = session.name, port = port, title = title))
     }
 
     val openWorkspaceTools: (WorkspaceToolTab, String?) -> Unit = { tab, initialPath ->
@@ -493,6 +526,12 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                                     PillChip(
                                         label = "文件",
                                         onClick = { openWorkspaceTools(WorkspaceToolTab.FILES, null) },
+                                        containerColor = extra.raised,
+                                        borderColor = extra.ring,
+                                    )
+                                    PillChip(
+                                        label = "预览",
+                                        onClick = { showPreviewPicker = true },
                                         containerColor = extra.raised,
                                         borderColor = extra.ring,
                                     )
@@ -748,6 +787,15 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
             val hasDiscussionEntries = remember(timeline?.items) {
                 timeline?.items?.any { it.bodyCase == Item.BodyCase.DISCUSSION } == true
             }
+            if (webAnnotations.isNotEmpty()) {
+                WebAnnotationDock(
+                    annotations = webAnnotations,
+                    onRemove = { id -> store.removeWebAnnotation(nodeId, session.name, id) },
+                    onRemoveScreenshot = { id -> store.dropWebAnnotationScreenshot(nodeId, session.name, id) },
+                    onClear = { store.clearWebAnnotations(nodeId, session.name) },
+                )
+            }
+
             Composer(
                 placeholder = when {
                     isDiscussion && running -> "插话将影响下一轮 · 长按立即注入 · @ 参与者"
@@ -758,6 +806,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                 running = running,
                 accentColor = if ((isClaude || isDiscussion) && !hasCustomAccent) extra.clayEmphasized else MaterialTheme.colorScheme.primary,
                 allowQueueWhileRunning = true,
+                extraHasContent = webAnnotations.isNotEmpty(),
                 commands = slashMenuItems,
                 mentionParticipants = if (isDiscussion && session.hasDiscussion()) session.discussion.participantsList else emptyList(),
                 discussionPreset = if (isDiscussion && session.hasDiscussion()) session.discussion.preset else "",
@@ -779,10 +828,15 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                     }
                 },
                 onSend = { text, attachments ->
-                    sendWithMode(text, attachments, if (running) SendMode.SEND_MODE_QUEUE else SendMode.SEND_MODE_UNSPECIFIED)
+                    sendWithMode(
+                        text,
+                        attachments,
+                        if (running) SendMode.SEND_MODE_QUEUE else SendMode.SEND_MODE_UNSPECIFIED,
+                        includeAnnotations = true,
+                    )
                 },
                 onSteer = { text, attachments ->
-                    sendWithMode(text, attachments, SendMode.SEND_MODE_STEER)
+                    sendWithMode(text, attachments, SendMode.SEND_MODE_STEER, includeAnnotations = true)
                 },
                 onStop = { attempt("无法中断") { api.interrupt(interruptRequest { this.session = session.name }).getOrThrow() } },
             ) {
@@ -873,6 +927,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                         onClose = { panelOpen = false },
                         onOpenFiles = { path -> openWorkspaceTools(WorkspaceToolTab.FILES, path) },
                         onOpenDiff = { openWorkspaceTools(WorkspaceToolTab.DIFF, null) },
+                        onOpenPreview = openPreview,
                         onSendCompact = {
                             scope.launch {
                                 sendWithMode("/compact", emptyList(), if (running) SendMode.SEND_MODE_QUEUE else SendMode.SEND_MODE_UNSPECIFIED)
@@ -919,6 +974,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                 onDismiss = { panelOpen = false },
                 onOpenFiles = { path -> openWorkspaceTools(WorkspaceToolTab.FILES, path) },
                 onOpenDiff = { openWorkspaceTools(WorkspaceToolTab.DIFF, null) },
+                onOpenPreview = openPreview,
                 onSendCompact = {
                     scope.launch {
                         sendWithMode("/compact", emptyList(), if (running) SendMode.SEND_MODE_QUEUE else SendMode.SEND_MODE_UNSPECIFIED)
@@ -1029,6 +1085,25 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
             onOpenFiles = {
                 sheetPage = null
                 openWorkspaceTools(WorkspaceToolTab.FILES, null)
+            },
+            onOpenPreview = {
+                sheetPage = null
+                showPreviewPicker = true
+            },
+        )
+    }
+
+    if (showPreviewPicker) {
+        PreviewPickerSheet(
+            hub = hub,
+            nodeId = nodeId,
+            online = node.node.state == NodeState.NODE_STATE_ONLINE,
+            currentWorkspace = session.workspace,
+            workspaces = node.workspaces,
+            onDismiss = { showPreviewPicker = false },
+            onOpenPort = { port, title ->
+                showPreviewPicker = false
+                openPreview(port, title)
             },
         )
     }
@@ -1273,6 +1348,7 @@ private fun SessionMenuSheet(
     onDelete: () -> Unit,
     onOpenDiff: () -> Unit,
     onOpenFiles: () -> Unit,
+    onOpenPreview: () -> Unit,
 ) {
     val visible = page != null
     val activePage = page ?: "menu"
@@ -1535,6 +1611,13 @@ private fun SessionMenuSheet(
                         note = "浏览工作区目录、搜索文件、预览代码 / Markdown / 图片",
                         chevron = true,
                         onClick = onOpenFiles,
+                    )
+                    GroupDivider(16.dp)
+                    GroupRow(
+                        title = "网页预览",
+                        note = "将节点开发服务器转发到本机渲染并做网页批注",
+                        chevron = true,
+                        onClick = onOpenPreview,
                     )
                     GroupDivider(16.dp)
                     GroupRow(
@@ -1876,6 +1959,7 @@ fun Composer(
     onStop: () -> Unit,
     onSteer: (suspend (text: String, attachments: List<String>) -> Boolean)? = null,
     allowQueueWhileRunning: Boolean = false,
+    extraHasContent: Boolean = false,
     commands: List<SlashMenuItem> = emptyList(),
     mentionParticipants: List<DiscussionParticipant> = emptyList(),
     discussionPreset: String = "",
@@ -1937,7 +2021,7 @@ fun Composer(
 
     val uploading = drafts.any { it.uploaded == null }
     val readyIds = drafts.mapNotNull { it.uploaded?.id }
-    val hasContent = text.isNotBlank() || readyIds.isNotEmpty()
+    val hasContent = text.isNotBlank() || readyIds.isNotEmpty() || extraHasContent
     val canSubmit = enabled && !sending && !uploading && hasContent
 
     val slashQuery = slashQueryOf(text)
@@ -2288,6 +2372,298 @@ private fun readUriBytes(resolver: ContentResolver, uri: Uri): ByteArray {
             out.write(buf, 0, n)
         }
         return out.toByteArray()
+    }
+}
+
+/**
+ * Pending web annotation cards docked above the Composer. Each card can have its
+ * cropped screenshot removed or be deleted individually before sending.
+ */
+@Composable
+private fun WebAnnotationDock(
+    annotations: List<WebAnnotation>,
+    onRemove: (String) -> Unit,
+    onRemoveScreenshot: (String) -> Unit,
+    onClear: () -> Unit,
+) {
+    val extra = LocalExtra.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                "网页批注 (${annotations.size})",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (annotations.size > 1) {
+                Text(
+                    "清空批注",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(onClick = onClear)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+        }
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(horizontal = 2.dp),
+        ) {
+            items(annotations.size, key = { annotations[it].id }) { idx ->
+                val ann = annotations[idx]
+                val title = ann.element?.let { el ->
+                    "<${el.tag}>${if (el.text.isNotEmpty()) " \"${el.text}\"" else ""}"
+                } ?: "框选区域 ${ann.bounds.width.roundToInt()}×${ann.bounds.height.roundToInt()}"
+                val detail = ann.element?.let { el ->
+                    el.source.ifEmpty { el.selector }
+                } ?: if (ann.ancestorSelector.isNotEmpty() &&
+                    !ann.ancestorSelector.equals("body", ignoreCase = true) &&
+                    !ann.ancestorSelector.equals("html", ignoreCase = true)
+                ) {
+                    ann.ancestorSelector
+                } else {
+                    "${ann.items.size} 个元素"
+                }
+                val hasShot = ann.includeScreenshot && ann.attachment != null
+
+                Row(
+                    Modifier
+                        .widthIn(min = 180.dp, max = 280.dp)
+                        .raisedSurface(ControlShape, lift = 2.dp)
+                        .padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (hasShot && ann.thumbnail != null) {
+                        Box(
+                            Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .border(1.dp, extra.rule, RoundedCornerShape(8.dp)),
+                        ) {
+                            Image(
+                                bitmap = ann.thumbnail,
+                                contentDescription = "批注 #${idx + 1} 截图",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            Box(
+                                Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(2.dp)
+                                    .size(16.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f))
+                                    .clickable { onRemoveScreenshot(ann.id) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Outlined.HideImage,
+                                    contentDescription = "移除批注 #${idx + 1} 的截图",
+                                    modifier = Modifier.size(10.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(16.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    "${idx + 1}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            Icon(
+                                Icons.Outlined.MyLocation,
+                                contentDescription = null,
+                                modifier = Modifier.size(12.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                title,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (detail.isNotEmpty()) {
+                            Text(
+                                detail,
+                                style = Mono,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (ann.comment.isNotBlank()) {
+                            Text(
+                                ann.comment,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (hasShot && ann.thumbnail == null) {
+                            Text(
+                                "去掉截图",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.clickable { onRemoveScreenshot(ann.id) },
+                            )
+                        }
+                    }
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = "删除网页批注 #${idx + 1}",
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clickable { onRemove(ann.id) }
+                            .padding(2.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Quick picker sheet opened from the session screen to jump into a node dev server preview. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PreviewPickerSheet(
+    hub: Hub,
+    nodeId: String,
+    online: Boolean,
+    currentWorkspace: String,
+    workspaces: Map<String, Workspace>,
+    onDismiss: () -> Unit,
+    onOpenPort: (port: Int, title: String) -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var ports by remember(nodeId) { mutableStateOf<List<ListeningPort>>(emptyList()) }
+    var loading by remember(nodeId) { mutableStateOf(true) }
+    var error by remember(nodeId) { mutableStateOf<String?>(null) }
+    var manualPort by remember { mutableStateOf("") }
+
+    LaunchedEffect(nodeId, online, lifecycleOwner) {
+        if (!online) {
+            ports = emptyList()
+            loading = false
+            error = "节点离线"
+            return@LaunchedEffect
+        }
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            loading = true
+            error = null
+            try {
+                val stream = hub.node(nodeId).ports.watchPorts()
+                stream.sendAndClose(watchPortsRequest {}).getOrThrow()
+                stream.responseChannel().consumeEach { res ->
+                    ports = res.portsList
+                    loading = false
+                    error = null
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                loading = false
+                error = reason(e)
+            }
+        }
+    }
+
+    val sorted = remember(ports, currentWorkspace) { sortListeningPorts(ports, currentWorkspace) }
+    val parsedPort = manualPort.trim().toIntOrNull()?.takeIf { it in 1..65535 }
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 18.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("网页预览", style = MaterialTheme.typography.titleMedium)
+
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = manualPort,
+                    onValueChange = { s -> manualPort = s.filter { it.isDigit() }.take(5) },
+                    placeholder = { Text("输入端口号，如 5173") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    shape = ControlShape,
+                    modifier = Modifier.weight(1f),
+                )
+                Button(
+                    enabled = parsedPort != null,
+                    shape = CircleShape,
+                    onClick = { parsedPort?.let { onOpenPort(it, ":$it") } },
+                ) { Text("打开") }
+            }
+
+            when {
+                error != null -> Text(error!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                loading -> Row(
+                    Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 1.6.dp)
+                    Muted("正在扫描开发服务器…")
+                }
+                sorted.isEmpty() -> Muted("当前节点没有检测到正在监听的开发服务器，可直接输入端口号打开。", Modifier.padding(vertical = 8.dp))
+                else -> SurfaceGroup {
+                    sorted.forEachIndexed { idx, p ->
+                        if (idx > 0) GroupDivider(12.dp)
+                        val showPort = p.name != ":${p.port}"
+                        val secondary = portSecondaryLabel(p, workspaces)
+                        val note = listOfNotNull(
+                            p.process.takeIf { it.isNotBlank() } ?: "PID ${p.pid}",
+                            secondary.takeIf { it.isNotEmpty() },
+                        ).joinToString(" · ")
+                        GroupRow(
+                            title = if (showPort) "${p.name} :${p.port}" else p.name,
+                            note = note,
+                            leading = { Icon(Icons.Outlined.Language, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary) },
+                            chevron = true,
+                            onClick = { onOpenPort(p.port, p.name) },
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
     }
 }
 
