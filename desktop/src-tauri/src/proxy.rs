@@ -147,6 +147,7 @@ pub async fn start(rt: DesktopRuntime) -> Result<u16, String> {
         .route("/_desktop/hubs/select", post(api_select_hub))
         .route("/_desktop/hubs/remove", post(api_remove_hub))
         .route("/_desktop/hubs/auth", post(api_set_hub_auth))
+        .route("/_desktop/hubs/pin", post(api_pin_hub))
         .route("/_desktop/hubs/clear-token", post(api_clear_hub_token))
         .route("/_desktop/device-key/public", get(api_device_key_public))
         .route("/_desktop/device-key/sign", post(api_device_key_sign))
@@ -372,6 +373,37 @@ async fn api_set_hub_auth(
     }
     if body.hub_id != "standalone" {
         tokio::spawn(refresh_entries(state.clone(), body.hub_id));
+    }
+    Json(state.rt.snapshot()).into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PinHubReq {
+    hub_id: String,
+}
+
+/// Pins the key of the entry a pairing goes to: the hub's current entry
+/// signs a fresh nonce, and the key it signed with is the one its Hello has
+/// to show before the ticket goes there.
+async fn api_pin_hub(
+    State(state): State<ProxyState>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<PinHubReq>,
+) -> Response {
+    if let Err(r) = check_secret(&state, &headers) {
+        return r;
+    }
+    let Some(route) = state.rt.hubs.hub_route(&body.hub_id) else {
+        return json_err(StatusCode::BAD_REQUEST, "指定的 Hub 不存在".to_string());
+    };
+    let origin = &route.entries[route.current].origin;
+    let key = match hello(&state.http, origin, None).await {
+        Ok(key) => key,
+        Err(e) => return json_err(StatusCode::BAD_GATEWAY, e),
+    };
+    if let Err(e) = state.rt.hubs.pin_key(&body.hub_id, origin, key) {
+        return json_err(StatusCode::BAD_REQUEST, e);
     }
     Json(state.rt.snapshot()).into_response()
 }
