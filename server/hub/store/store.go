@@ -81,6 +81,12 @@ var migrations = []string{
 	INSERT INTO tokens_roster SELECT hash, device_id, expires, renewed FROM tokens;
 	DROP TABLE tokens;
 	ALTER TABLE tokens_roster RENAME TO tokens;`,
+	// Tickets logged out on this entry, kept until they expire
+	// (decentralization-spec S10.6).
+	`CREATE TABLE ticket_logouts (
+		id      BLOB PRIMARY KEY,
+		expires INTEGER NOT NULL
+	);`,
 }
 
 type Store struct {
@@ -304,6 +310,11 @@ func (s *Store) DevicesSeen() (map[string]time.Time, error) {
 	return out, rows.Err()
 }
 
+// Tokens are the legacy session credential that tickets replace
+// (decentralization-spec S10.7). Entries no longer issue them; the next
+// version drops the table along with AddToken, Token, RenewToken,
+// DeleteToken and DeleteDeviceTokens.
+
 func (s *Store) AddToken(hash []byte, deviceID string, expires time.Time) error {
 	now := time.Now().UnixMilli()
 	_, err := s.db.Exec(`INSERT INTO tokens (hash, device_id, expires, renewed) VALUES (?, ?, ?, ?)`, hash, deviceID, expires.UnixMilli(), now)
@@ -335,6 +346,26 @@ func (s *Store) DeleteToken(hash []byte) error {
 // DeleteDeviceTokens deletes every token of a device.
 func (s *Store) DeleteDeviceTokens(deviceID string) error {
 	_, err := s.db.Exec(`DELETE FROM tokens WHERE device_id = ?`, deviceID)
+	return err
+}
+
+// AddTicketLogout records that the ticket with id, valid until expires, is
+// logged out here.
+func (s *Store) AddTicketLogout(id []byte, expires time.Time) error {
+	_, err := s.db.Exec(`INSERT OR IGNORE INTO ticket_logouts (id, expires) VALUES (?, ?)`, id, expires.UnixMilli())
+	return err
+}
+
+// TicketLoggedOut reports whether the ticket with id is logged out here.
+func (s *Store) TicketLoggedOut(id []byte) (bool, error) {
+	var out bool
+	err := s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM ticket_logouts WHERE id = ?)`, id).Scan(&out)
+	return out, err
+}
+
+// PruneTicketLogouts forgets the logouts of tickets expired by now.
+func (s *Store) PruneTicketLogouts(now time.Time) error {
+	_, err := s.db.Exec(`DELETE FROM ticket_logouts WHERE expires <= ?`, now.UnixMilli())
 	return err
 }
 
