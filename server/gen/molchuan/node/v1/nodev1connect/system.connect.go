@@ -40,6 +40,8 @@ const (
 	SystemServiceGetHealthProcedure = "/molchuan.node.v1.SystemService/GetHealth"
 	// SystemServiceWatchHealthProcedure is the procedure name of the SystemService's WatchHealth RPC.
 	SystemServiceWatchHealthProcedure = "/molchuan.node.v1.SystemService/WatchHealth"
+	// SystemServiceSyncRosterProcedure is the procedure name of the SystemService's SyncRoster RPC.
+	SystemServiceSyncRosterProcedure = "/molchuan.node.v1.SystemService/SyncRoster"
 )
 
 var (
@@ -92,6 +94,13 @@ var (
 			Procedure:  SystemServiceWatchHealthProcedure,
 		}
 	})
+	systemServiceSyncRosterSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_system_proto.Services().ByName("SystemService").Methods().ByName("SyncRoster"),
+			Procedure:  SystemServiceSyncRosterProcedure,
+		}
+	})
 )
 
 // SystemServiceClient is a client for the molchuan.node.v1.SystemService service.
@@ -113,6 +122,9 @@ type SystemServiceClient interface {
 	// Streams host health metrics at a regular interval; the first response carries
 	// recent history from the node's ring buffer for immediate chart rendering.
 	WatchHealth(context.Context, *v1.WatchHealthRequest) (SystemServiceWatchHealthClientStream, error)
+	// Merges the caller's roster statements with the node's: the node takes in
+	// those it lacks and answers with all it holds (decentralization-spec S8.6).
+	SyncRoster(context.Context, *v1.SyncRosterRequest) (*v1.SyncRosterResponse, error)
 }
 
 // NewSystemServiceClient constructs a client for the molchuan.node.v1.SystemService service.
@@ -198,6 +210,9 @@ type SystemServiceHandler interface {
 	// Streams host health metrics at a regular interval; the first response carries
 	// recent history from the node's ring buffer for immediate chart rendering.
 	WatchHealth(context.Context, *v1.WatchHealthRequest, SystemServiceWatchHealthServerStream) error
+	// Merges the caller's roster statements with the node's: the node takes in
+	// those it lacks and answers with all it holds (decentralization-spec S8.6).
+	SyncRoster(context.Context, *v1.SyncRosterRequest) (*v1.SyncRosterResponse, error)
 }
 
 // RegisterSystemServiceHandler registers svc as the molchuan.node.v1.SystemService implementation
@@ -212,6 +227,7 @@ func RegisterSystemServiceHandler(server *connect.Server, svc SystemServiceHandl
 		connect.Method{Spec: systemServiceOpenControlBridgeSpec(), Handler: adapter.openControlBridge},
 		connect.Method{Spec: systemServiceGetHealthSpec(), Handler: adapter.getHealth},
 		connect.Method{Spec: systemServiceWatchHealthSpec(), Handler: adapter.watchHealth},
+		connect.Method{Spec: systemServiceSyncRosterSpec(), Handler: adapter.syncRoster},
 	)
 }
 
@@ -287,6 +303,10 @@ func (UnimplementedSystemServiceHandler) WatchHealth(context.Context, *v1.WatchH
 	return connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SystemService.WatchHealth is not implemented")
 }
 
+func (UnimplementedSystemServiceHandler) SyncRoster(context.Context, *v1.SyncRosterRequest) (*v1.SyncRosterResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SystemService.SyncRoster is not implemented")
+}
+
 type systemServiceClient struct {
 	client *connect.Client
 }
@@ -345,6 +365,14 @@ func (c *systemServiceClient) WatchHealth(ctx context.Context, req *v1.WatchHeal
 		return SystemServiceWatchHealthClientStream{}, err
 	}
 	return SystemServiceWatchHealthClientStream{stream: stream}, nil
+}
+
+func (c *systemServiceClient) SyncRoster(ctx context.Context, req *v1.SyncRosterRequest) (*v1.SyncRosterResponse, error) {
+	var res v1.SyncRosterResponse
+	if err := c.client.CallUnary(ctx, systemServiceSyncRosterSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
 }
 
 type systemServiceHandler struct{ svc SystemServiceHandler }
@@ -419,4 +447,16 @@ func (h systemServiceHandler) watchHealth(ctx context.Context, _ connect.Spec, s
 		return err
 	}
 	return h.svc.WatchHealth(ctx, &req, SystemServiceWatchHealthServerStream{stream: stream})
+}
+
+func (h systemServiceHandler) syncRoster(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SyncRosterRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SyncRoster(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

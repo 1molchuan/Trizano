@@ -16,7 +16,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file molchuan/hub/v1/event.proto.
  */
 export const file_molchuan_hub_v1_event: GenFile = /*@__PURE__*/
-  fileDesc("Chttb2xjaHVhbi9odWIvdjEvZXZlbnQucHJvdG8SD21vbGNodWFuLmh1Yi52MSLFAQoMV2F0Y2hSZXF1ZXN0Eg0KBXNpbmNlGAEgASgEEiYKBWVudHJ5GAIgASgLMhcubW9sY2h1YW4uaHViLnYxLkN1cnNvchI3CgVub2RlcxgDIAMoCzIoLm1vbGNodWFuLmh1Yi52MS5XYXRjaFJlcXVlc3QuTm9kZXNFbnRyeRpFCgpOb2Rlc0VudHJ5EgsKA2tleRgBIAEoCRImCgV2YWx1ZRgCIAEoCzIXLm1vbGNodWFuLmh1Yi52MS5DdXJzb3I6AjgBIiMKBkN1cnNvchIMCgRib290GAEgASgJEgsKA3NlcRgCIAEoBCI2Cg1XYXRjaFJlc3BvbnNlEiUKBWV2ZW50GAEgASgLMhYubW9sY2h1YW4uaHViLnYxLkV2ZW50IocDCgVFdmVudBILCgNzZXEYASABKAQSJwoFaGVsbG8YCiABKAsyFi5tb2xjaHVhbi5odWIudjEuSGVsbG9IABIsCgRub2RlGAsgASgLMhwubW9sY2h1YW4uaHViLnYxLk5vZGVDaGFuZ2VkSAASMAoKbm9kZV9ldmVudBgMIAEoCzIaLm1vbGNodWFuLmh1Yi52MS5Ob2RlRXZlbnRIABIvCgloZWFydGJlYXQYDSABKAsyGi5tb2xjaHVhbi5odWIudjEuSGVhcnRiZWF0SAASNAoMbm9kZV9yZW1vdmVkGA4gASgLMhwubW9sY2h1YW4uaHViLnYxLk5vZGVSZW1vdmVkSAASNAoIcGFpcmluZ3MYDyABKAsyIC5tb2xjaHVhbi5odWIudjEuUGFpcmluZ3NDaGFuZ2VkSAASQwoQbm9kZV9lbnJvbGxtZW50cxgQIAEoCzInLm1vbGNodWFuLmh1Yi52MS5Ob2RlRW5yb2xsbWVudHNDaGFuZ2VkSABCBgoEa2luZCI9Cg9QYWlyaW5nc0NoYW5nZWQSKgoIcGFpcmluZ3MYASADKAsyGC5tb2xjaHVhbi5odWIudjEuUGFpcmluZyJOChZOb2RlRW5yb2xsbWVudHNDaGFuZ2VkEjQKC2Vucm9sbG1lbnRzGAEgAygLMh8ubW9sY2h1YW4uaHViLnYxLk5vZGVFbnJvbGxtZW50IgsKCUhlYXJ0YmVhdCImCgVIZWxsbxIPCgdyZXN1bWVkGAEgASgIEgwKBGJvb3QYAiABKAkiMgoLTm9kZUNoYW5nZWQSIwoEbm9kZRgBIAEoCzIVLm1vbGNodWFuLmh1Yi52MS5Ob2RlIhsKC05vZGVSZW1vdmVkEgwKBG5hbWUYASABKAkiQQoJTm9kZUV2ZW50EgwKBG5vZGUYASABKAkSJgoFZXZlbnQYAiABKAsyFy5tb2xjaHVhbi5ub2RlLnYxLkV2ZW50MlgKDEV2ZW50U2VydmljZRJICgVXYXRjaBIdLm1vbGNodWFuLmh1Yi52MS5XYXRjaFJlcXVlc3QaHi5tb2xjaHVhbi5odWIudjEuV2F0Y2hSZXNwb25zZTABQsUBChNjb20ubW9sY2h1YW4uaHViLnYxQgpFdmVudFByb3RvUAFaRGdpdGh1Yi5jb20vMW1vbGNodWFuLzFtb2xjaHVhbi1jb2RlL3NlcnZlci9nZW4vbW9sY2h1YW4vaHViL3YxO2h1YnYxogIDTUhYqgIPTW9sY2h1YW4uSHViLlYxygIPTW9sY2h1YW5cSHViXFYx4gIbTW9sY2h1YW5cSHViXFYxXEdQQk1ldGFkYXRh6gIRTW9sY2h1YW46Okh1Yjo6VjFiBnByb3RvMw", [file_molchuan_hub_v1_auth, file_molchuan_hub_v1_node, file_molchuan_node_v1_event]);
+  fileDesc("Chttb2xjaHVhbi9odWIvdjEvZXZlbnQucHJvdG8SD21vbGNodWFuLmh1Yi52MSLFAQoMV2F0Y2hSZXF1ZXN0Eg0KBXNpbmNlGAEgASgEEiYKBWVudHJ5GAIgASgLMhcubW9sY2h1YW4uaHViLnYxLkN1cnNvchI3CgVub2RlcxgDIAMoCzIoLm1vbGNodWFuLmh1Yi52MS5XYXRjaFJlcXVlc3QuTm9kZXNFbnRyeRpFCgpOb2Rlc0VudHJ5EgsKA2tleRgBIAEoCRImCgV2YWx1ZRgCIAEoCzIXLm1vbGNodWFuLmh1Yi52MS5DdXJzb3I6AjgBIiMKBkN1cnNvchIMCgRib290GAEgASgJEgsKA3NlcRgCIAEoBCI2Cg1XYXRjaFJlc3BvbnNlEiUKBWV2ZW50GAEgASgLMhYubW9sY2h1YW4uaHViLnYxLkV2ZW50IrkDCgVFdmVudBILCgNzZXEYASABKAQSJwoFaGVsbG8YCiABKAsyFi5tb2xjaHVhbi5odWIudjEuSGVsbG9IABIsCgRub2RlGAsgASgLMhwubW9sY2h1YW4uaHViLnYxLk5vZGVDaGFuZ2VkSAASMAoKbm9kZV9ldmVudBgMIAEoCzIaLm1vbGNodWFuLmh1Yi52MS5Ob2RlRXZlbnRIABIvCgloZWFydGJlYXQYDSABKAsyGi5tb2xjaHVhbi5odWIudjEuSGVhcnRiZWF0SAASNAoMbm9kZV9yZW1vdmVkGA4gASgLMhwubW9sY2h1YW4uaHViLnYxLk5vZGVSZW1vdmVkSAASNAoIcGFpcmluZ3MYDyABKAsyIC5tb2xjaHVhbi5odWIudjEuUGFpcmluZ3NDaGFuZ2VkSAASQwoQbm9kZV9lbnJvbGxtZW50cxgQIAEoCzInLm1vbGNodWFuLmh1Yi52MS5Ob2RlRW5yb2xsbWVudHNDaGFuZ2VkSAASMAoGcm9zdGVyGBEgASgLMh4ubW9sY2h1YW4uaHViLnYxLlJvc3RlckNoYW5nZWRIAEIGCgRraW5kIg8KDVJvc3RlckNoYW5nZWQiPQoPUGFpcmluZ3NDaGFuZ2VkEioKCHBhaXJpbmdzGAEgAygLMhgubW9sY2h1YW4uaHViLnYxLlBhaXJpbmciTgoWTm9kZUVucm9sbG1lbnRzQ2hhbmdlZBI0CgtlbnJvbGxtZW50cxgBIAMoCzIfLm1vbGNodWFuLmh1Yi52MS5Ob2RlRW5yb2xsbWVudCILCglIZWFydGJlYXQiJgoFSGVsbG8SDwoHcmVzdW1lZBgBIAEoCBIMCgRib290GAIgASgJIjIKC05vZGVDaGFuZ2VkEiMKBG5vZGUYASABKAsyFS5tb2xjaHVhbi5odWIudjEuTm9kZSIbCgtOb2RlUmVtb3ZlZBIMCgRuYW1lGAEgASgJIkEKCU5vZGVFdmVudBIMCgRub2RlGAEgASgJEiYKBWV2ZW50GAIgASgLMhcubW9sY2h1YW4ubm9kZS52MS5FdmVudDJYCgxFdmVudFNlcnZpY2USSAoFV2F0Y2gSHS5tb2xjaHVhbi5odWIudjEuV2F0Y2hSZXF1ZXN0Gh4ubW9sY2h1YW4uaHViLnYxLldhdGNoUmVzcG9uc2UwAULFAQoTY29tLm1vbGNodWFuLmh1Yi52MUIKRXZlbnRQcm90b1ABWkRnaXRodWIuY29tLzFtb2xjaHVhbi8xbW9sY2h1YW4tY29kZS9zZXJ2ZXIvZ2VuL21vbGNodWFuL2h1Yi92MTtodWJ2MaICA01IWKoCD01vbGNodWFuLkh1Yi5WMcoCD01vbGNodWFuXEh1YlxWMeICG01vbGNodWFuXEh1YlxWMVxHUEJNZXRhZGF0YeoCEU1vbGNodWFuOjpIdWI6OlYxYgZwcm90bzM", [file_molchuan_hub_v1_auth, file_molchuan_hub_v1_node, file_molchuan_node_v1_event]);
 
 /**
  * @generated from message molchuan.hub.v1.WatchRequest
@@ -151,6 +151,12 @@ export type Event = Message<"molchuan.hub.v1.Event"> & {
      */
     value: NodeEnrollmentsChanged;
     case: "nodeEnrollments";
+  } | {
+    /**
+     * @generated from field: molchuan.hub.v1.RosterChanged roster = 17;
+     */
+    value: RosterChanged;
+    case: "roster";
   } | { case: undefined; value?: undefined };
 };
 
@@ -160,6 +166,22 @@ export type Event = Message<"molchuan.hub.v1.Event"> & {
  */
 export const EventSchema: GenMessage<Event> = /*@__PURE__*/
   messageDesc(file_molchuan_hub_v1_event, 3);
+
+/**
+ * RosterChanged tells that the entry's roster changed: clients reload the
+ * devices it lists (decentralization-spec S8.6).
+ *
+ * @generated from message molchuan.hub.v1.RosterChanged
+ */
+export type RosterChanged = Message<"molchuan.hub.v1.RosterChanged"> & {
+};
+
+/**
+ * Describes the message molchuan.hub.v1.RosterChanged.
+ * Use `create(RosterChangedSchema)` to create a new message.
+ */
+export const RosterChangedSchema: GenMessage<RosterChanged> = /*@__PURE__*/
+  messageDesc(file_molchuan_hub_v1_event, 4);
 
 /**
  * PairingsChanged carries the pairings waiting for the owner, so a signed-in
@@ -179,7 +201,7 @@ export type PairingsChanged = Message<"molchuan.hub.v1.PairingsChanged"> & {
  * Use `create(PairingsChangedSchema)` to create a new message.
  */
 export const PairingsChangedSchema: GenMessage<PairingsChanged> = /*@__PURE__*/
-  messageDesc(file_molchuan_hub_v1_event, 4);
+  messageDesc(file_molchuan_hub_v1_event, 5);
 
 /**
  * NodeEnrollmentsChanged carries the reverse nodes waiting for approval.
@@ -198,7 +220,7 @@ export type NodeEnrollmentsChanged = Message<"molchuan.hub.v1.NodeEnrollmentsCha
  * Use `create(NodeEnrollmentsChangedSchema)` to create a new message.
  */
 export const NodeEnrollmentsChangedSchema: GenMessage<NodeEnrollmentsChanged> = /*@__PURE__*/
-  messageDesc(file_molchuan_hub_v1_event, 5);
+  messageDesc(file_molchuan_hub_v1_event, 6);
 
 /**
  * Heartbeat keeps idle streams alive through proxies. It is not replayed and
@@ -214,7 +236,7 @@ export type Heartbeat = Message<"molchuan.hub.v1.Heartbeat"> & {
  * Use `create(HeartbeatSchema)` to create a new message.
  */
 export const HeartbeatSchema: GenMessage<Heartbeat> = /*@__PURE__*/
-  messageDesc(file_molchuan_hub_v1_event, 6);
+  messageDesc(file_molchuan_hub_v1_event, 7);
 
 /**
  * Hello is the first event of every Watch. Its boot and seq are the cursor
@@ -244,7 +266,7 @@ export type Hello = Message<"molchuan.hub.v1.Hello"> & {
  * Use `create(HelloSchema)` to create a new message.
  */
 export const HelloSchema: GenMessage<Hello> = /*@__PURE__*/
-  messageDesc(file_molchuan_hub_v1_event, 7);
+  messageDesc(file_molchuan_hub_v1_event, 8);
 
 /**
  * @generated from message molchuan.hub.v1.NodeChanged
@@ -261,7 +283,7 @@ export type NodeChanged = Message<"molchuan.hub.v1.NodeChanged"> & {
  * Use `create(NodeChangedSchema)` to create a new message.
  */
 export const NodeChangedSchema: GenMessage<NodeChanged> = /*@__PURE__*/
-  messageDesc(file_molchuan_hub_v1_event, 8);
+  messageDesc(file_molchuan_hub_v1_event, 9);
 
 /**
  * @generated from message molchuan.hub.v1.NodeRemoved
@@ -278,7 +300,7 @@ export type NodeRemoved = Message<"molchuan.hub.v1.NodeRemoved"> & {
  * Use `create(NodeRemovedSchema)` to create a new message.
  */
 export const NodeRemovedSchema: GenMessage<NodeRemoved> = /*@__PURE__*/
-  messageDesc(file_molchuan_hub_v1_event, 9);
+  messageDesc(file_molchuan_hub_v1_event, 10);
 
 /**
  * NodeEvent relays an event of one node. A relayed node Hello with
@@ -305,7 +327,7 @@ export type NodeEvent = Message<"molchuan.hub.v1.NodeEvent"> & {
  * Use `create(NodeEventSchema)` to create a new message.
  */
 export const NodeEventSchema: GenMessage<NodeEvent> = /*@__PURE__*/
-  messageDesc(file_molchuan_hub_v1_event, 10);
+  messageDesc(file_molchuan_hub_v1_event, 11);
 
 /**
  * EventService merges every node's event stream into one, so a client

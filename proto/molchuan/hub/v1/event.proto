@@ -47,8 +47,13 @@ message Event {
     NodeRemoved node_removed = 14;
     PairingsChanged pairings = 15;
     NodeEnrollmentsChanged node_enrollments = 16;
+    RosterChanged roster = 17;
   }
 }
+
+// RosterChanged tells that the entry's roster changed: clients reload the
+// devices it lists (decentralization-spec S8.6).
+message RosterChanged {}
 
 // PairingsChanged carries the pairings waiting for the owner, so a signed-in
 // client can show the request with its code.

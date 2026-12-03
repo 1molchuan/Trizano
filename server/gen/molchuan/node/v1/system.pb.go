@@ -7,6 +7,7 @@
 package nodev1
 
 import (
+	v1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/roster/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
@@ -123,7 +124,9 @@ type NodeInfo struct {
 	// CPU model brand string, e.g. "AMD EPYC 9B45 128-Core Processor".
 	CpuModel string `protobuf:"bytes,12,opt,name=cpu_model,json=cpuModel,proto3" json:"cpu_model,omitempty"`
 	// Logical CPU core count.
-	CpuCores      uint32 `protobuf:"varint,13,opt,name=cpu_cores,json=cpuCores,proto3" json:"cpu_cores,omitempty"`
+	CpuCores uint32 `protobuf:"varint,13,opt,name=cpu_cores,json=cpuCores,proto3" json:"cpu_cores,omitempty"`
+	// SPKI DER of the node's key, which every node has (decentralization-spec S7.1).
+	PublicKey     []byte `protobuf:"bytes,14,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -247,6 +250,13 @@ func (x *NodeInfo) GetCpuCores() uint32 {
 		return x.CpuCores
 	}
 	return 0
+}
+
+func (x *NodeInfo) GetPublicKey() []byte {
+	if x != nil {
+		return x.PublicKey
+	}
+	return nil
 }
 
 type NodeHealth struct {
@@ -1355,8 +1365,12 @@ func (*OpenControlBridgeRequest_Hello) isOpenControlBridgeRequest_Kind() {}
 func (*OpenControlBridgeRequest_Reply) isOpenControlBridgeRequest_Kind() {}
 
 type BridgeHello struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	NodeId        string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	NodeId string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	// Fields 2 and 3 are kept for the entry's identity (decentralization-spec S9.3).
+	// One-time renames of node ids, old to new, that the node applies to what it
+	// stored (decentralization-spec S7.4).
+	Renamed       map[string]string `protobuf:"bytes,4,rep,name=renamed,proto3" json:"renamed,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1396,6 +1410,13 @@ func (x *BridgeHello) GetNodeId() string {
 		return x.NodeId
 	}
 	return ""
+}
+
+func (x *BridgeHello) GetRenamed() map[string]string {
+	if x != nil {
+		return x.Renamed
+	}
+	return nil
 }
 
 type BridgeReply struct {
@@ -1526,14 +1547,112 @@ func (x *OpenControlBridgeResponse) GetPayload() []byte {
 	return nil
 }
 
+type SyncRosterRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// SPKI DER of the roster's root key.
+	Root          []byte       `protobuf:"bytes,1,opt,name=root,proto3" json:"root,omitempty"`
+	Statements    []*v1.Signed `protobuf:"bytes,2,rep,name=statements,proto3" json:"statements,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SyncRosterRequest) Reset() {
+	*x = SyncRosterRequest{}
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SyncRosterRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SyncRosterRequest) ProtoMessage() {}
+
+func (x *SyncRosterRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SyncRosterRequest.ProtoReflect.Descriptor instead.
+func (*SyncRosterRequest) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *SyncRosterRequest) GetRoot() []byte {
+	if x != nil {
+		return x.Root
+	}
+	return nil
+}
+
+func (x *SyncRosterRequest) GetStatements() []*v1.Signed {
+	if x != nil {
+		return x.Statements
+	}
+	return nil
+}
+
+type SyncRosterResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Every statement the node holds.
+	Statements    []*v1.Signed `protobuf:"bytes,1,rep,name=statements,proto3" json:"statements,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SyncRosterResponse) Reset() {
+	*x = SyncRosterResponse{}
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SyncRosterResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SyncRosterResponse) ProtoMessage() {}
+
+func (x *SyncRosterResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_system_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SyncRosterResponse.ProtoReflect.Descriptor instead.
+func (*SyncRosterResponse) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_system_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *SyncRosterResponse) GetStatements() []*v1.Signed {
+	if x != nil {
+		return x.Statements
+	}
+	return nil
+}
+
 var File_molchuan_node_v1_system_proto protoreflect.FileDescriptor
 
 const file_molchuan_node_v1_system_proto_rawDesc = "" +
 	"\n" +
-	"\x1dmolchuan/node/v1/system.proto\x12\x10molchuan.node.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x10\n" +
+	"\x1dmolchuan/node/v1/system.proto\x12\x10molchuan.node.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1fmolchuan/roster/v1/roster.proto\"\x10\n" +
 	"\x0eGetInfoRequest\"A\n" +
 	"\x0fGetInfoResponse\x12.\n" +
-	"\x04info\x18\x01 \x01(\v2\x1a.molchuan.node.v1.NodeInfoR\x04info\"\x85\x03\n" +
+	"\x04info\x18\x01 \x01(\v2\x1a.molchuan.node.v1.NodeInfoR\x04info\"\xa4\x03\n" +
 	"\bNodeInfo\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x1a\n" +
 	"\bhostname\x18\x02 \x01(\tR\bhostname\x12\x0e\n" +
@@ -1549,7 +1668,9 @@ const file_molchuan_node_v1_system_proto_rawDesc = "" +
 	" \x01(\tR\x06kernel\x12\x17\n" +
 	"\aos_name\x18\v \x01(\tR\x06osName\x12\x1b\n" +
 	"\tcpu_model\x18\f \x01(\tR\bcpuModel\x12\x1b\n" +
-	"\tcpu_cores\x18\r \x01(\rR\bcpuCores\"\x87\x06\n" +
+	"\tcpu_cores\x18\r \x01(\rR\bcpuCores\x12\x1d\n" +
+	"\n" +
+	"public_key\x18\x0e \x01(\fR\tpublicKey\"\x87\x06\n" +
 	"\n" +
 	"NodeHealth\x12\x1f\n" +
 	"\vcpu_percent\x18\x01 \x01(\x01R\n" +
@@ -1630,9 +1751,13 @@ const file_molchuan_node_v1_system_proto_rawDesc = "" +
 	"\x18OpenControlBridgeRequest\x125\n" +
 	"\x05hello\x18\x01 \x01(\v2\x1d.molchuan.node.v1.BridgeHelloH\x00R\x05hello\x125\n" +
 	"\x05reply\x18\x02 \x01(\v2\x1d.molchuan.node.v1.BridgeReplyH\x00R\x05replyB\x06\n" +
-	"\x04kind\"&\n" +
+	"\x04kind\"\xa8\x01\n" +
 	"\vBridgeHello\x12\x17\n" +
-	"\anode_id\x18\x01 \x01(\tR\x06nodeId\"\x84\x01\n" +
+	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12D\n" +
+	"\arenamed\x18\x04 \x03(\v2*.molchuan.node.v1.BridgeHello.RenamedEntryR\arenamed\x1a:\n" +
+	"\fRenamedEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x84\x01\n" +
 	"\vBridgeReply\x12\x17\n" +
 	"\acall_id\x18\x01 \x01(\tR\x06callId\x12\x18\n" +
 	"\apayload\x18\x02 \x01(\fR\apayload\x12\x1d\n" +
@@ -1642,7 +1767,16 @@ const file_molchuan_node_v1_system_proto_rawDesc = "" +
 	"\x19OpenControlBridgeResponse\x12\x17\n" +
 	"\acall_id\x18\x01 \x01(\tR\x06callId\x12\x16\n" +
 	"\x06method\x18\x02 \x01(\tR\x06method\x12\x18\n" +
-	"\apayload\x18\x03 \x01(\fR\apayload2\x99\x05\n" +
+	"\apayload\x18\x03 \x01(\fR\apayload\"c\n" +
+	"\x11SyncRosterRequest\x12\x12\n" +
+	"\x04root\x18\x01 \x01(\fR\x04root\x12:\n" +
+	"\n" +
+	"statements\x18\x02 \x03(\v2\x1a.molchuan.roster.v1.SignedR\n" +
+	"statements\"P\n" +
+	"\x12SyncRosterResponse\x12:\n" +
+	"\n" +
+	"statements\x18\x01 \x03(\v2\x1a.molchuan.roster.v1.SignedR\n" +
+	"statements2\xf2\x05\n" +
 	"\rSystemService\x12N\n" +
 	"\aGetInfo\x12 .molchuan.node.v1.GetInfoRequest\x1a!.molchuan.node.v1.GetInfoResponse\x12Q\n" +
 	"\bShutdown\x12!.molchuan.node.v1.ShutdownRequest\x1a\".molchuan.node.v1.ShutdownResponse\x12Z\n" +
@@ -1650,7 +1784,9 @@ const file_molchuan_node_v1_system_proto_rawDesc = "" +
 	"\x0eUpdateSettings\x12'.molchuan.node.v1.UpdateSettingsRequest\x1a(.molchuan.node.v1.UpdateSettingsResponse\x12p\n" +
 	"\x11OpenControlBridge\x12*.molchuan.node.v1.OpenControlBridgeRequest\x1a+.molchuan.node.v1.OpenControlBridgeResponse(\x010\x01\x12T\n" +
 	"\tGetHealth\x12\".molchuan.node.v1.GetHealthRequest\x1a#.molchuan.node.v1.GetHealthResponse\x12\\\n" +
-	"\vWatchHealth\x12$.molchuan.node.v1.WatchHealthRequest\x1a%.molchuan.node.v1.WatchHealthResponse0\x01B\xcd\x01\n" +
+	"\vWatchHealth\x12$.molchuan.node.v1.WatchHealthRequest\x1a%.molchuan.node.v1.WatchHealthResponse0\x01\x12W\n" +
+	"\n" +
+	"SyncRoster\x12#.molchuan.node.v1.SyncRosterRequest\x1a$.molchuan.node.v1.SyncRosterResponseB\xcd\x01\n" +
 	"\x14com.molchuan.node.v1B\vSystemProtoP\x01ZFgithub.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1;nodev1\xa2\x02\x03MNX\xaa\x02\x10Molchuan.Node.V1\xca\x02\x10Molchuan\\Node\\V1\xe2\x02\x1cMolchuan\\Node\\V1\\GPBMetadata\xea\x02\x12Molchuan::Node::V1b\x06proto3"
 
 var (
@@ -1665,7 +1801,7 @@ func file_molchuan_node_v1_system_proto_rawDescGZIP() []byte {
 	return file_molchuan_node_v1_system_proto_rawDescData
 }
 
-var file_molchuan_node_v1_system_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
+var file_molchuan_node_v1_system_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
 var file_molchuan_node_v1_system_proto_goTypes = []any{
 	(*GetInfoRequest)(nil),            // 0: molchuan.node.v1.GetInfoRequest
 	(*GetInfoResponse)(nil),           // 1: molchuan.node.v1.GetInfoResponse
@@ -1691,14 +1827,18 @@ var file_molchuan_node_v1_system_proto_goTypes = []any{
 	(*BridgeHello)(nil),               // 21: molchuan.node.v1.BridgeHello
 	(*BridgeReply)(nil),               // 22: molchuan.node.v1.BridgeReply
 	(*OpenControlBridgeResponse)(nil), // 23: molchuan.node.v1.OpenControlBridgeResponse
-	nil,                               // 24: molchuan.node.v1.NodeSettings.AgentsEntry
-	(*timestamppb.Timestamp)(nil),     // 25: google.protobuf.Timestamp
+	(*SyncRosterRequest)(nil),         // 24: molchuan.node.v1.SyncRosterRequest
+	(*SyncRosterResponse)(nil),        // 25: molchuan.node.v1.SyncRosterResponse
+	nil,                               // 26: molchuan.node.v1.NodeSettings.AgentsEntry
+	nil,                               // 27: molchuan.node.v1.BridgeHello.RenamedEntry
+	(*timestamppb.Timestamp)(nil),     // 28: google.protobuf.Timestamp
+	(*v1.Signed)(nil),                 // 29: molchuan.roster.v1.Signed
 }
 var file_molchuan_node_v1_system_proto_depIdxs = []int32{
 	2,  // 0: molchuan.node.v1.GetInfoResponse.info:type_name -> molchuan.node.v1.NodeInfo
-	25, // 1: molchuan.node.v1.NodeInfo.start_time:type_name -> google.protobuf.Timestamp
+	28, // 1: molchuan.node.v1.NodeInfo.start_time:type_name -> google.protobuf.Timestamp
 	3,  // 2: molchuan.node.v1.NodeInfo.health:type_name -> molchuan.node.v1.NodeHealth
-	25, // 3: molchuan.node.v1.NodeHealth.sample_time:type_name -> google.protobuf.Timestamp
+	28, // 3: molchuan.node.v1.NodeHealth.sample_time:type_name -> google.protobuf.Timestamp
 	4,  // 4: molchuan.node.v1.NodeHealthDetail.net_interfaces:type_name -> molchuan.node.v1.NetInterface
 	5,  // 5: molchuan.node.v1.NodeHealthDetail.disks:type_name -> molchuan.node.v1.DiskUsage
 	6,  // 6: molchuan.node.v1.NodeHealthDetail.top_cpu:type_name -> molchuan.node.v1.ProcessUsage
@@ -1707,32 +1847,37 @@ var file_molchuan_node_v1_system_proto_depIdxs = []int32{
 	3,  // 9: molchuan.node.v1.WatchHealthResponse.health:type_name -> molchuan.node.v1.NodeHealth
 	7,  // 10: molchuan.node.v1.WatchHealthResponse.detail:type_name -> molchuan.node.v1.NodeHealthDetail
 	3,  // 11: molchuan.node.v1.WatchHealthResponse.history:type_name -> molchuan.node.v1.NodeHealth
-	24, // 12: molchuan.node.v1.NodeSettings.agents:type_name -> molchuan.node.v1.NodeSettings.AgentsEntry
+	26, // 12: molchuan.node.v1.NodeSettings.agents:type_name -> molchuan.node.v1.NodeSettings.AgentsEntry
 	14, // 13: molchuan.node.v1.GetSettingsResponse.settings:type_name -> molchuan.node.v1.NodeSettings
 	14, // 14: molchuan.node.v1.UpdateSettingsRequest.settings:type_name -> molchuan.node.v1.NodeSettings
 	14, // 15: molchuan.node.v1.UpdateSettingsResponse.settings:type_name -> molchuan.node.v1.NodeSettings
 	21, // 16: molchuan.node.v1.OpenControlBridgeRequest.hello:type_name -> molchuan.node.v1.BridgeHello
 	22, // 17: molchuan.node.v1.OpenControlBridgeRequest.reply:type_name -> molchuan.node.v1.BridgeReply
-	15, // 18: molchuan.node.v1.NodeSettings.AgentsEntry.value:type_name -> molchuan.node.v1.AgentSettings
-	0,  // 19: molchuan.node.v1.SystemService.GetInfo:input_type -> molchuan.node.v1.GetInfoRequest
-	12, // 20: molchuan.node.v1.SystemService.Shutdown:input_type -> molchuan.node.v1.ShutdownRequest
-	16, // 21: molchuan.node.v1.SystemService.GetSettings:input_type -> molchuan.node.v1.GetSettingsRequest
-	18, // 22: molchuan.node.v1.SystemService.UpdateSettings:input_type -> molchuan.node.v1.UpdateSettingsRequest
-	20, // 23: molchuan.node.v1.SystemService.OpenControlBridge:input_type -> molchuan.node.v1.OpenControlBridgeRequest
-	8,  // 24: molchuan.node.v1.SystemService.GetHealth:input_type -> molchuan.node.v1.GetHealthRequest
-	10, // 25: molchuan.node.v1.SystemService.WatchHealth:input_type -> molchuan.node.v1.WatchHealthRequest
-	1,  // 26: molchuan.node.v1.SystemService.GetInfo:output_type -> molchuan.node.v1.GetInfoResponse
-	13, // 27: molchuan.node.v1.SystemService.Shutdown:output_type -> molchuan.node.v1.ShutdownResponse
-	17, // 28: molchuan.node.v1.SystemService.GetSettings:output_type -> molchuan.node.v1.GetSettingsResponse
-	19, // 29: molchuan.node.v1.SystemService.UpdateSettings:output_type -> molchuan.node.v1.UpdateSettingsResponse
-	23, // 30: molchuan.node.v1.SystemService.OpenControlBridge:output_type -> molchuan.node.v1.OpenControlBridgeResponse
-	9,  // 31: molchuan.node.v1.SystemService.GetHealth:output_type -> molchuan.node.v1.GetHealthResponse
-	11, // 32: molchuan.node.v1.SystemService.WatchHealth:output_type -> molchuan.node.v1.WatchHealthResponse
-	26, // [26:33] is the sub-list for method output_type
-	19, // [19:26] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	27, // 18: molchuan.node.v1.BridgeHello.renamed:type_name -> molchuan.node.v1.BridgeHello.RenamedEntry
+	29, // 19: molchuan.node.v1.SyncRosterRequest.statements:type_name -> molchuan.roster.v1.Signed
+	29, // 20: molchuan.node.v1.SyncRosterResponse.statements:type_name -> molchuan.roster.v1.Signed
+	15, // 21: molchuan.node.v1.NodeSettings.AgentsEntry.value:type_name -> molchuan.node.v1.AgentSettings
+	0,  // 22: molchuan.node.v1.SystemService.GetInfo:input_type -> molchuan.node.v1.GetInfoRequest
+	12, // 23: molchuan.node.v1.SystemService.Shutdown:input_type -> molchuan.node.v1.ShutdownRequest
+	16, // 24: molchuan.node.v1.SystemService.GetSettings:input_type -> molchuan.node.v1.GetSettingsRequest
+	18, // 25: molchuan.node.v1.SystemService.UpdateSettings:input_type -> molchuan.node.v1.UpdateSettingsRequest
+	20, // 26: molchuan.node.v1.SystemService.OpenControlBridge:input_type -> molchuan.node.v1.OpenControlBridgeRequest
+	8,  // 27: molchuan.node.v1.SystemService.GetHealth:input_type -> molchuan.node.v1.GetHealthRequest
+	10, // 28: molchuan.node.v1.SystemService.WatchHealth:input_type -> molchuan.node.v1.WatchHealthRequest
+	24, // 29: molchuan.node.v1.SystemService.SyncRoster:input_type -> molchuan.node.v1.SyncRosterRequest
+	1,  // 30: molchuan.node.v1.SystemService.GetInfo:output_type -> molchuan.node.v1.GetInfoResponse
+	13, // 31: molchuan.node.v1.SystemService.Shutdown:output_type -> molchuan.node.v1.ShutdownResponse
+	17, // 32: molchuan.node.v1.SystemService.GetSettings:output_type -> molchuan.node.v1.GetSettingsResponse
+	19, // 33: molchuan.node.v1.SystemService.UpdateSettings:output_type -> molchuan.node.v1.UpdateSettingsResponse
+	23, // 34: molchuan.node.v1.SystemService.OpenControlBridge:output_type -> molchuan.node.v1.OpenControlBridgeResponse
+	9,  // 35: molchuan.node.v1.SystemService.GetHealth:output_type -> molchuan.node.v1.GetHealthResponse
+	11, // 36: molchuan.node.v1.SystemService.WatchHealth:output_type -> molchuan.node.v1.WatchHealthResponse
+	25, // 37: molchuan.node.v1.SystemService.SyncRoster:output_type -> molchuan.node.v1.SyncRosterResponse
+	30, // [30:38] is the sub-list for method output_type
+	22, // [22:30] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_molchuan_node_v1_system_proto_init() }
@@ -1750,7 +1895,7 @@ func file_molchuan_node_v1_system_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_molchuan_node_v1_system_proto_rawDesc), len(file_molchuan_node_v1_system_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   25,
+			NumMessages:   28,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -44,8 +44,13 @@ message Event {
     TaskChanged task = 20;
     SessionCommandsChanged commands = 21;
     SettingsChanged settings = 22;
+    RosterChanged roster = 23;
   }
 }
+
+// RosterChanged tells that the node took in roster statements it lacked, so
+// entries watching it sync theirs (decentralization-spec S8.6).
+message RosterChanged {}
 
 // Hello is the first event of every Watch. Its seq is where the caller
 // stands: watch again with since set to it and boot to its boot to resume.

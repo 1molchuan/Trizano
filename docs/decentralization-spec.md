@@ -341,7 +341,7 @@ cursors = {
 
   这些字段都在 proto blob 里（`server/node/store/store.go:20-63`），要解码、改写、再编码。
 - **不改写的**：交接文本里的 `nodeId/sessions/x`（`handoff.go:216`）和 watch 通知里的 `molchuan-session://…`（`watch.go:674-681`）。它们是给人和智能体看的文本，改不了；发布说明里写明。
-- **Web**：`web/src/components/machines/machinesLayout.ts:104,126,142,149,161,227` 里对 `"local"` 的特判，改为看入口 `Node` 上新增的 `bool entry_host = 15;`（这个节点和入口跑在同一台机器上，`proto/molchuan/hub/v1/node.proto`）。`prefs.ts:27` 按节点 ID 存的偏好，在改名时迁移一次。`CommandMenu.tsx:73` 和 `server/node/session/policy.go:184` 的 `local-self` 是另一个概念（指“本节点自己”），不动。
+- **Web**：`web/src/components/machines/machinesLayout.ts:104,126,142,149,161,227` 里对 `"local"` 的特判，改为看入口 `Node` 上新增的 `bool entry_host = 14;`（这个节点和入口跑在同一台机器上，`proto/molchuan/hub/v1/node.proto`）。`prefs.ts:27` 按节点 ID 存的偏好，在改名时迁移一次。`CommandMenu.tsx:73` 和 `server/node/session/policy.go:184` 的 `local-self` 是另一个概念（指“本节点自己”），不动。
 
 ---
 

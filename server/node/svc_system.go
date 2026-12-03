@@ -79,3 +79,8 @@ func (s systemService) Shutdown(ctx context.Context, _ *nodev1.ShutdownRequest) 
 func (s systemService) OpenControlBridge(ctx context.Context, stream nodev1connect.SystemServiceOpenControlBridgeServerStream) error {
 	return s.n.bridge.Serve(ctx, stream, s.n.sessions.SetLocalNodeID)
 }
+
+// SyncRoster awaits the node's roster (decentralization-spec S8.6, P1b).
+func (s systemService) SyncRoster(context.Context, *nodev1.SyncRosterRequest) (*nodev1.SyncRosterResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "节点还不支持名册同步")
+}

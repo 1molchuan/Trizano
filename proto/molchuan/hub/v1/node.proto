@@ -62,6 +62,8 @@ message Node {
   // with it as soon as no turn is running there; a reverse node has to be
   // updated by hand.
   string pending_build = 13;
+  // Whether the node runs on the entry's own machine (decentralization-spec S7.4).
+  bool entry_host = 14;
 }
 
 enum NodeKind {

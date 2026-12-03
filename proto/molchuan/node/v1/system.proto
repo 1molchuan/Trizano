@@ -3,6 +3,7 @@ syntax = "proto3";
 package molchuan.node.v1;
 
 import "google/protobuf/timestamp.proto";
+import "molchuan/roster/v1/roster.proto";
 
 option java_multiple_files = true;
 
@@ -25,6 +26,9 @@ service SystemService {
   // Streams host health metrics at a regular interval; the first response carries
   // recent history from the node's ring buffer for immediate chart rendering.
   rpc WatchHealth(WatchHealthRequest) returns (stream WatchHealthResponse);
+  // Merges the caller's roster statements with the node's: the node takes in
+  // those it lacks and answers with all it holds (decentralization-spec S8.6).
+  rpc SyncRoster(SyncRosterRequest) returns (SyncRosterResponse);
 }
 
 message GetInfoRequest {}
@@ -54,6 +58,8 @@ message NodeInfo {
   string cpu_model = 12;
   // Logical CPU core count.
   uint32 cpu_cores = 13;
+  // SPKI DER of the node's key, which every node has (decentralization-spec S7.1).
+  bytes public_key = 14;
 }
 
 message NodeHealth {
@@ -180,6 +186,10 @@ message OpenControlBridgeRequest {
 
 message BridgeHello {
   string node_id = 1;
+  // Fields 2 and 3 are kept for the entry's identity (decentralization-spec S9.3).
+  // One-time renames of node ids, old to new, that the node applies to what it
+  // stored (decentralization-spec S7.4).
+  map<string, string> renamed = 4;
 }
 
 message BridgeReply {
@@ -193,4 +203,15 @@ message OpenControlBridgeResponse {
   string call_id = 1;
   string method = 2;
   bytes payload = 3;
+}
+
+message SyncRosterRequest {
+  // SPKI DER of the roster's root key.
+  bytes root = 1;
+  repeated molchuan.roster.v1.Signed statements = 2;
+}
+
+message SyncRosterResponse {
+  // Every statement the node holds.
+  repeated molchuan.roster.v1.Signed statements = 1;
 }

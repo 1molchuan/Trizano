@@ -160,7 +160,9 @@ type Node struct {
 	// build it should run. The hub replaces the daemon of a local or ssh node
 	// with it as soon as no turn is running there; a reverse node has to be
 	// updated by hand.
-	PendingBuild  string `protobuf:"bytes,13,opt,name=pending_build,json=pendingBuild,proto3" json:"pending_build,omitempty"`
+	PendingBuild string `protobuf:"bytes,13,opt,name=pending_build,json=pendingBuild,proto3" json:"pending_build,omitempty"`
+	// Whether the node runs on the entry's own machine (decentralization-spec S7.4).
+	EntryHost     bool `protobuf:"varint,14,opt,name=entry_host,json=entryHost,proto3" json:"entry_host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -284,6 +286,13 @@ func (x *Node) GetPendingBuild() string {
 		return x.PendingBuild
 	}
 	return ""
+}
+
+func (x *Node) GetEntryHost() bool {
+	if x != nil {
+		return x.EntryHost
+	}
+	return false
 }
 
 type ListNodesRequest struct {
@@ -995,7 +1004,7 @@ var File_molchuan_hub_v1_node_proto protoreflect.FileDescriptor
 
 const file_molchuan_hub_v1_node_proto_rawDesc = "" +
 	"\n" +
-	"\x1amolchuan/hub/v1/node.proto\x12\x0fmolchuan.hub.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a molchuan/hub/v1/enrollment.proto\x1a\x1dmolchuan/node/v1/system.proto\"\xd5\x03\n" +
+	"\x1amolchuan/hub/v1/node.proto\x12\x0fmolchuan.hub.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a molchuan/hub/v1/enrollment.proto\x1a\x1dmolchuan/node/v1/system.proto\"\xf4\x03\n" +
 	"\x04Node\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1c\n" +
@@ -1011,7 +1020,9 @@ const file_molchuan_hub_v1_node_proto_rawDesc = "" +
 	" \x01(\x0e2\x19.molchuan.hub.v1.NodeKindR\x04kind\x12'\n" +
 	"\x0fkey_fingerprint\x18\v \x01(\tR\x0ekeyFingerprint\x12@\n" +
 	"\x0elast_seen_time\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\flastSeenTime\x12#\n" +
-	"\rpending_build\x18\r \x01(\tR\fpendingBuild\"\x12\n" +
+	"\rpending_build\x18\r \x01(\tR\fpendingBuild\x12\x1d\n" +
+	"\n" +
+	"entry_host\x18\x0e \x01(\bR\tentryHost\"\x12\n" +
 	"\x10ListNodesRequest\"@\n" +
 	"\x11ListNodesResponse\x12+\n" +
 	"\x05nodes\x18\x01 \x03(\v2\x15.molchuan.hub.v1.NodeR\x05nodes\"\x15\n" +
