@@ -22,7 +22,7 @@ func TestCodexThroughHub(t *testing.T) {
 	logPath := filepath.Join(t.TempDir(), "fakecodex.jsonl")
 	t.Setenv("FAKECODEX_LOG", logPath)
 	th := startHub(t, bin, hub.Config{})
-	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
 	a := probedAgent(t, th, "codex", 14)
 	if a.Warning == "" || !a.SupportsPlan || a.DefaultModel != "gpt-6.2-sol" {
 		t.Errorf("codex agent %v", a)
@@ -62,7 +62,7 @@ func TestACPThroughHub(t *testing.T) {
 	logPath := filepath.Join(t.TempDir(), "fakeacp.jsonl")
 	t.Setenv("FAKEACP_LOG", logPath)
 	th := startHub(t, bin, hub.Config{})
-	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
 	a := probedAgent(t, th, "opencode", 11)
 	if len(a.Modes) != 2 || a.DefaultMode != "build" {
 		t.Errorf("opencode modes %v, default %q", a.Modes, a.DefaultMode)
@@ -126,10 +126,10 @@ func TestImportACPThroughHub(t *testing.T) {
 	}
 	t.Setenv("FAKEACP_SESSIONS", keptPath)
 	th := startHub(t, bin, hub.Config{})
-	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
 	probedAgent(t, th, "opencode", 11)
 
-	api := th.client("/nodes/local")
+	api := th.client("/nodes/" + th.local)
 	ws, err := nodev1connect.NewWorkspaceServiceClient(api).CreateWorkspace(th.ctx, &nodev1.CreateWorkspaceRequest{Path: dir})
 	if err != nil {
 		t.Fatal(err)
@@ -192,7 +192,7 @@ func probedAgent(t *testing.T, th *testHub, id string, models int) *nodev1.Agent
 		}
 		return nil
 	}
-	res, err := nodev1connect.NewAgentServiceClient(th.client("/nodes/local")).ListAgents(th.ctx, &nodev1.ListAgentsRequest{})
+	res, err := nodev1connect.NewAgentServiceClient(th.client("/nodes/"+th.local)).ListAgents(th.ctx, &nodev1.ListAgentsRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,7 @@ func probedAgent(t *testing.T, th *testHub, id string, models int) *nodev1.Agent
 // turn to end and returns its view.
 func runSession(t *testing.T, th *testHub, req *nodev1.CreateSessionRequest) *nodev1.GetSessionViewResponse {
 	t.Helper()
-	api := th.client("/nodes/local")
+	api := th.client("/nodes/" + th.local)
 	ws, err := nodev1connect.NewWorkspaceServiceClient(api).CreateWorkspace(th.ctx, &nodev1.CreateWorkspaceRequest{Path: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)

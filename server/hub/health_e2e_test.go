@@ -15,9 +15,9 @@ import (
 // subsequent ticks, and that static NodeInfo fields are populated on connect.
 func TestWatchHealthThroughHub(t *testing.T) {
 	th := startHub(t, tools(t), hub.Config{})
-	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
 
-	system := nodev1connect.NewSystemServiceClient(th.client("/nodes/local"))
+	system := nodev1connect.NewSystemServiceClient(th.client("/nodes/" + th.local))
 
 	infoRes, err := system.GetInfo(th.ctx, &nodev1.GetInfoRequest{})
 	if err != nil {

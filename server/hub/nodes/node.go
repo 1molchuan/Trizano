@@ -56,6 +56,7 @@ type Node struct {
 	dialer         Dialer
 	publish        func(*hubv1.Event)
 	onBridge       func() BridgeHandler
+	renamed        func() map[string]string
 	onSeen         func(time.Time)
 	proxy          *httputil.ReverseProxy
 	cancel         context.CancelFunc
@@ -101,6 +102,8 @@ func (n *Node) proto() *hubv1.Node {
 		Kind:           dialerKind(n.dialer),
 		KeyFingerprint: n.keyFingerprint,
 		PendingBuild:   n.pendingBuild,
+		// The hub runs the node on its own machine.
+		EntryHost: dialerKind(n.dialer) == hubv1.NodeKind_NODE_KIND_LOCAL,
 	}
 	if !n.lastSeen.IsZero() {
 		node.LastSeenTime = timestamppb.New(n.lastSeen)
@@ -399,7 +402,7 @@ func (n *Node) serveBridgeOnce(ctx context.Context, system nodev1connect.SystemS
 	}
 	defer stream.Close()
 	if err := stream.Send(&nodev1.OpenControlBridgeRequest{
-		Kind: &nodev1.OpenControlBridgeRequest_Hello{Hello: &nodev1.BridgeHello{NodeId: n.id}},
+		Kind: &nodev1.OpenControlBridgeRequest_Hello{Hello: &nodev1.BridgeHello{NodeId: n.id, Renamed: n.renamed()}},
 	}); err != nil {
 		onHello()
 		return

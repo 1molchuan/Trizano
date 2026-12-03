@@ -17,10 +17,10 @@ import (
 // keeps waiting. A new hub shows both as the node left them.
 func TestNodeOutlivesHub(t *testing.T) {
 	th := startHub(t, tools(t), hub.Config{})
-	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
-	approved := createSession(t, th, "local", "please run it")
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
+	approved := createSession(t, th, th.local, "please run it")
 	approvedPrompt := pendingPrompt(t, th, approved)
-	waiting := createSession(t, th, "local", "please run it")
+	waiting := createSession(t, th, th.local, "please run it")
 	waitingPrompt := pendingPrompt(t, th, waiting)
 	th.stop()
 
@@ -39,8 +39,8 @@ func TestNodeOutlivesHub(t *testing.T) {
 	}
 
 	th = th.restart(t)
-	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
-	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/local"))
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
+	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/" + th.local))
 	view, err := sessions.GetSessionView(th.ctx, &nodev1.GetSessionViewRequest{Name: approved})
 	if err != nil {
 		t.Fatal(err)

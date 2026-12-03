@@ -18,16 +18,16 @@ import (
 // PowerShell on ConPTY through the hub's WebSocket.
 func TestWindowsSessionThroughHub(t *testing.T) {
 	th := startHub(t, tools(t), hub.Config{})
-	online := waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+	online := waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
 	if info := online.GetNode().GetNode().GetInfo(); info.GetOs() != "windows" || strings.Contains(info.GetHomeDir(), `\`) {
 		t.Fatalf("info %v", info)
 	}
 
-	name := createSession(t, th, "local", "hello on Windows")
+	name := createSession(t, th, th.local, "hello on Windows")
 	waitFor(t, th.events, "echo", itemText("echo: hello on Windows"))
 	waitFor(t, th.events, "session idle", sessionIdle(name))
 
-	api := th.client("/nodes/local")
+	api := th.client("/nodes/" + th.local)
 	ws, err := nodev1connect.NewWorkspaceServiceClient(api).CreateWorkspace(th.ctx, &nodev1.CreateWorkspaceRequest{Path: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +41,7 @@ func TestWindowsSessionThroughHub(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wsURL := "ws" + strings.TrimPrefix(th.url, "http") + "/nodes/local/molchuan.node.v1.TerminalService/AttachTerminal"
+	wsURL := "ws" + strings.TrimPrefix(th.url, "http") + "/nodes/" + th.local + "/molchuan.node.v1.TerminalService/AttachTerminal"
 	conn, _, err := websocket.Dial(th.ctx, wsURL, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + th.token}}})
 	if err != nil {
 		t.Fatal(err)

@@ -25,7 +25,7 @@ func TestFilesThroughHub(t *testing.T) {
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	th := startHub(t, tools(t), hub.Config{})
-	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
 
 	dir := t.TempDir()
 	for name, content := range map[string]string{
@@ -52,7 +52,7 @@ func TestFilesThroughHub(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	api := th.client("/nodes/local")
+	api := th.client("/nodes/" + th.local)
 	created, err := nodev1connect.NewWorkspaceServiceClient(api).CreateWorkspace(th.ctx, &nodev1.CreateWorkspaceRequest{Path: dir})
 	if err != nil {
 		t.Fatal(err)
@@ -87,7 +87,7 @@ func TestFilesThroughHub(t *testing.T) {
 	}
 
 	t.Run("raw bytes", func(t *testing.T) {
-		rawURL := th.url + "/nodes/local/raw?" + url.Values{"workspace": {workspace}, "path": {"docs/a.png"}}.Encode()
+		rawURL := th.url + "/nodes/" + th.local + "/raw?" + url.Values{"workspace": {workspace}, "path": {"docs/a.png"}}.Encode()
 		get := func(header http.Header) *http.Response {
 			t.Helper()
 			req, err := http.NewRequest("GET", rawURL, nil)
@@ -137,7 +137,7 @@ func TestFilesThroughHub(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		mediaURL := th.url + "/nodes/local/media?" + url.Values{"path": {imgPath}}.Encode()
+		mediaURL := th.url + "/nodes/" + th.local + "/media?" + url.Values{"path": {imgPath}}.Encode()
 		unauth, err := http.Get(mediaURL)
 		if err != nil {
 			t.Fatal(err)
@@ -159,7 +159,7 @@ func TestFilesThroughHub(t *testing.T) {
 			t.Errorf("media png: %d %q %d bytes", res.StatusCode, res.Header.Get("Content-Type"), len(got))
 		}
 
-		txtURL := th.url + "/nodes/local/media?" + url.Values{"path": {txtPath}}.Encode()
+		txtURL := th.url + "/nodes/" + th.local + "/media?" + url.Values{"path": {txtPath}}.Encode()
 		txtReq, _ := http.NewRequest("GET", txtURL, nil)
 		txtReq.Header.Set("Authorization", "Bearer "+th.token)
 		txtRes, err := http.DefaultClient.Do(txtReq)
@@ -174,7 +174,7 @@ func TestFilesThroughHub(t *testing.T) {
 
 	t.Run("upload workspace file and chat attachment", func(t *testing.T) {
 		// 1. Upload into workspace directory through POST /nodes/local/raw.
-		uploadURL := th.url + "/nodes/local/raw?" + url.Values{"workspace": {workspace}, "dir": {"docs"}, "name": {"uploaded.txt"}}.Encode()
+		uploadURL := th.url + "/nodes/" + th.local + "/raw?" + url.Values{"workspace": {workspace}, "dir": {"docs"}, "name": {"uploaded.txt"}}.Encode()
 		req, _ := http.NewRequest("POST", uploadURL, bytes.NewBufferString("uploaded content"))
 		req.Header.Set("Authorization", "Bearer "+th.token)
 		res, err := http.DefaultClient.Do(req)
@@ -192,7 +192,7 @@ func TestFilesThroughHub(t *testing.T) {
 
 		// 2. Upload a chat attachment through POST /nodes/local/attachments and fetch it back.
 		png := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
-		attReq, _ := http.NewRequest("POST", th.url+"/nodes/local/attachments?name=shot.png", bytes.NewReader(png))
+		attReq, _ := http.NewRequest("POST", th.url+"/nodes/"+th.local+"/attachments?name=shot.png", bytes.NewReader(png))
 		attReq.Header.Set("Authorization", "Bearer "+th.token)
 		attRes, err := http.DefaultClient.Do(attReq)
 		if err != nil {
@@ -211,7 +211,7 @@ func TestFilesThroughHub(t *testing.T) {
 		}
 
 		// Signed-out fetch is rejected; signed-in fetch returns the bytes.
-		unauth, err := http.Get(th.url + "/nodes/local/attachments/" + uploaded.ID)
+		unauth, err := http.Get(th.url + "/nodes/" + th.local + "/attachments/" + uploaded.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -219,7 +219,7 @@ func TestFilesThroughHub(t *testing.T) {
 		if unauth.StatusCode != http.StatusUnauthorized {
 			t.Errorf("unauth attachment fetch: %d", unauth.StatusCode)
 		}
-		getReq, _ := http.NewRequest("GET", th.url+"/nodes/local/attachments/"+uploaded.ID, nil)
+		getReq, _ := http.NewRequest("GET", th.url+"/nodes/"+th.local+"/attachments/"+uploaded.ID, nil)
 		getReq.Header.Set("Authorization", "Bearer "+th.token)
 		getRes, err := http.DefaultClient.Do(getReq)
 		if err != nil {

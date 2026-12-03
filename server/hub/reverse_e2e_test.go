@@ -26,7 +26,7 @@ import (
 func TestReverseNodeEnrollSessionAndRevoke(t *testing.T) {
 	bin := tools(t)
 	th := startHub(t, bin, hub.Config{})
-	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
 
 	revLayout := node.Layout{Root: t.TempDir()}
 	codeCh := make(chan string, 1)

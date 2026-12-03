@@ -25,9 +25,9 @@ func TestCommitteeDiscussionThroughHub(t *testing.T) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	th := startHub(t, bin, hub.Config{})
-	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
 
-	workspaces := nodev1connect.NewWorkspaceServiceClient(th.client("/nodes/local"))
+	workspaces := nodev1connect.NewWorkspaceServiceClient(th.client("/nodes/" + th.local))
 	wsRes, err := workspaces.CreateWorkspace(th.ctx, &nodev1.CreateWorkspaceRequest{
 		Path:  t.TempDir(),
 		Title: "discussion-ws",
@@ -36,7 +36,7 @@ func TestCommitteeDiscussionThroughHub(t *testing.T) {
 		t.Fatalf("CreateWorkspace: %v", err)
 	}
 
-	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/local"))
+	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/" + th.local))
 	created, err := sessions.CreateSession(th.ctx, &nodev1.CreateSessionRequest{
 		Workspace: wsRes.Workspace.Name,
 		Agent:     "discussion",
@@ -127,7 +127,7 @@ func TestCommitteeDiscussionThroughHub(t *testing.T) {
 	}
 
 	// Verify discussion room did NOT double-count into usage_records.
-	usage := nodev1connect.NewUsageServiceClient(th.client("/nodes/local"))
+	usage := nodev1connect.NewUsageServiceClient(th.client("/nodes/" + th.local))
 	uRes, err := usage.QueryUsage(th.ctx, &nodev1.QueryUsageRequest{})
 	if err != nil {
 		t.Fatalf("QueryUsage: %v", err)
@@ -150,9 +150,9 @@ func TestDiscussionApprovalBubblingThroughHub(t *testing.T) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	th := startHub(t, bin, hub.Config{})
-	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
 
-	workspaces := nodev1connect.NewWorkspaceServiceClient(th.client("/nodes/local"))
+	workspaces := nodev1connect.NewWorkspaceServiceClient(th.client("/nodes/" + th.local))
 	wsRes, err := workspaces.CreateWorkspace(th.ctx, &nodev1.CreateWorkspaceRequest{
 		Path:  t.TempDir(),
 		Title: "approval-ws",
@@ -161,7 +161,7 @@ func TestDiscussionApprovalBubblingThroughHub(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/local"))
+	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/" + th.local))
 	created, err := sessions.CreateSession(th.ctx, &nodev1.CreateSessionRequest{
 		Workspace: wsRes.Workspace.Name,
 		Agent:     "discussion",
@@ -241,10 +241,10 @@ func TestDiscussCLIViaParentWatchThroughHub(t *testing.T) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	th := startHub(t, bin, hub.Config{})
-	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
 
-	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/local"))
-	parentName := createSession(t, th, "local",
+	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/" + th.local))
+	parentName := createSession(t, th, th.local,
 		"molchuan-cli: discuss start --preset committee --title CLIDisc --max-rounds 1 --participant claude --participant codex --watch --topic 对比两种缓存方案")
 	waitFor(t, th.events, "parent initial turn ended", turnEnded(parentName))
 
@@ -299,9 +299,9 @@ func TestDiscussionClaudeBgAgentsThroughHub(t *testing.T) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	th := startHub(t, bin, hub.Config{})
-	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
 
-	workspaces := nodev1connect.NewWorkspaceServiceClient(th.client("/nodes/local"))
+	workspaces := nodev1connect.NewWorkspaceServiceClient(th.client("/nodes/" + th.local))
 	wsRes, err := workspaces.CreateWorkspace(th.ctx, &nodev1.CreateWorkspaceRequest{
 		Path:  t.TempDir(),
 		Title: "bg-agent-ws",
@@ -309,7 +309,7 @@ func TestDiscussionClaudeBgAgentsThroughHub(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/local"))
+	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/" + th.local))
 
 	// Part 1: Wait for both background subagent continuations to finish.
 	created, err := sessions.CreateSession(th.ctx, &nodev1.CreateSessionRequest{
@@ -460,9 +460,9 @@ func TestDiscussionACPReadOnlyPolicyThroughHub(t *testing.T) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	th := startHub(t, bin, hub.Config{})
-	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
 
-	workspaces := nodev1connect.NewWorkspaceServiceClient(th.client("/nodes/local"))
+	workspaces := nodev1connect.NewWorkspaceServiceClient(th.client("/nodes/" + th.local))
 	wsRes, err := workspaces.CreateWorkspace(th.ctx, &nodev1.CreateWorkspaceRequest{
 		Path:  t.TempDir(),
 		Title: "acp-ro-ws",
@@ -470,7 +470,7 @@ func TestDiscussionACPReadOnlyPolicyThroughHub(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/local"))
+	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/" + th.local))
 
 	// 1. shell-ro: 0 popups, 0 block notices, allow_once selected.
 	r1, err := sessions.CreateSession(th.ctx, &nodev1.CreateSessionRequest{

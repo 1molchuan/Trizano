@@ -32,8 +32,11 @@ type Registry struct {
 
 	mu     sync.Mutex
 	bridge BridgeHandler
-	nodes  map[string]*Node
-	order  []string
+	// renamed are the one-time renames of node ids, old to new, that every
+	// control bridge hello carries (decentralization-spec S7.4).
+	renamed map[string]string
+	nodes   map[string]*Node
+	order   []string
 }
 
 func NewRegistry(publish func(*hubv1.Event), originPatterns []string) *Registry {
@@ -52,6 +55,20 @@ func (r *Registry) bridgeHandler() BridgeHandler {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.bridge
+}
+
+// SetRenamed sets the renames of node ids, old to new, that the nodes apply
+// to what they stored.
+func (r *Registry) SetRenamed(renamed map[string]string) {
+	r.mu.Lock()
+	r.renamed = renamed
+	r.mu.Unlock()
+}
+
+func (r *Registry) renamedIDs() map[string]string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.renamed
 }
 
 // Client returns a Connect client talking to node id over its active h2c link.
@@ -94,6 +111,7 @@ func (r *Registry) AddWithMeta(ctx context.Context, id, title string, d Dialer, 
 		dialer:         d,
 		publish:        r.publish,
 		onBridge:       r.bridgeHandler,
+		renamed:        r.renamedIDs,
 		onSeen:         meta.OnSeen,
 		cancel:         cancel,
 		done:           make(chan struct{}),
