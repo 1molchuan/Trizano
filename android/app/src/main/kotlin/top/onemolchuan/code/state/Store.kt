@@ -387,7 +387,7 @@ class Store(private val hub: Hub) {
                 s.copy(timelines = s.timelines + (key to tl.copy(commands = ev.commands.commandsList)))
             }
             // Streaming browser tabs are web-only; Android uses local port-forwarded previews.
-            NodeEvent.KindCase.BROWSER_TAB, NodeEvent.KindCase.BROWSER_TAB_REMOVED -> {}
+            NodeEvent.KindCase.BROWSER_TAB, NodeEvent.KindCase.BROWSER_TAB_REMOVED, NodeEvent.KindCase.REVIEW -> {}
             else -> {}
         }
     }
