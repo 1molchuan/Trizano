@@ -159,7 +159,7 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
             val fresh = defaultDiscussionParticipants(m, agents)
             discParticipants = fresh
             discChairId = defaultDiscussionChairId(m, fresh)
-            discMaxRounds = m.defaults.maxRounds.takeIf { it > 0 } ?: 3
+            discMaxRounds = m.defaults.maxRounds
             appliedModeId = m.id
         }
     }
@@ -276,7 +276,7 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
                         onSelectMode = { nextMode ->
                             discModeId = nextMode.id
                             appliedModeId = nextMode.id
-                            discMaxRounds = nextMode.defaults.maxRounds.takeIf { it > 0 } ?: 3
+                            discMaxRounds = nextMode.defaults.maxRounds
                             val fresh = defaultDiscussionParticipants(nextMode, agents)
                             discParticipants = fresh
                             discChairId = defaultDiscussionChairId(nextMode, fresh)

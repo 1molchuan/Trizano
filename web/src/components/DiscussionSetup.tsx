@@ -204,10 +204,10 @@ export function DiscussionSetup({
               <input
                 type="number"
                 min={1}
-                max={Math.max(16, selectedMode.defaults?.maxRounds ?? 0)}
+                max={Math.max(16, selectedMode.defaults!.maxRounds)}
                 value={value.maxRounds}
                 onChange={(e) => {
-                  const cap = Math.max(16, selectedMode.defaults?.maxRounds ?? 0);
+                  const cap = Math.max(16, selectedMode.defaults!.maxRounds);
                   const n = Math.max(1, Math.min(cap, Number(e.target.value) || 1));
                   onChange({ ...value, maxRounds: n });
                 }}

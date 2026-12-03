@@ -197,7 +197,7 @@ export function defaultDiscussionForMode(mode: DiscussionMode, agents: readonly 
   return {
     preset: mode.id,
     title: "",
-    maxRounds: mode.defaults?.maxRounds || 3,
+    maxRounds: mode.defaults!.maxRounds,
     chairId: chair?.id ?? "p1",
     participants,
   };

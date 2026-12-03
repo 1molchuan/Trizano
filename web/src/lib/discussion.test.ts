@@ -90,6 +90,7 @@ describe("discussion helpers", () => {
         { id: "alpha", label: "甲方", minCount: 1, maxCount: 1 },
         { id: "beta", label: "乙方", minCount: 1, maxCount: 1 },
       ],
+      defaults: { maxRounds: 2 },
     });
     const duel = defaultDiscussionForMode(cappedNoChair, agents);
     expect(duel.participants.map((p) => p.role)).toEqual(["alpha", "beta"]);
