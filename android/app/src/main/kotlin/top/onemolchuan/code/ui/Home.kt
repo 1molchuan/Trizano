@@ -1232,9 +1232,8 @@ private fun NodeEnrollmentCard(standing: Standing.SignedIn, e: NodeEnrollment) {
     var code by rememberSaveable(e.enrollment) { mutableStateOf("") }
     val canApprove = e.proven && code.length == 6
     val entry = e.role == EnrollmentRole.ENROLLMENT_ROLE_ENTRY
-    fun decide(approve: Boolean) = attempt(
-        if (approve) (if (entry) "无法批准入口" else "无法批准节点") else (if (entry) "无法拒绝入口" else "无法拒绝节点"),
-    ) {
+    val what = if (entry) "入口" else "节点"
+    fun decide(approve: Boolean) = attempt(if (approve) "无法批准$what" else "无法拒绝$what") {
         standing.hub.nodes.decideNodeEnrollment(decideNodeEnrollmentRequest {
             enrollment = e.enrollment
             this.approve = approve

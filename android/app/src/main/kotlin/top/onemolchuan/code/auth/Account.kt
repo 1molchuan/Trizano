@@ -138,13 +138,16 @@ class Account(private val store: Settings, private val key: Signer) : Entries {
         }
     }
 
-    /** Signs in again with the device key, trying entries in order from the one in use. */
+    /**
+     * Signs in again with the device key at the first entry, from the one in
+     * use, that proves its key and starts the sign-in: one down or not yet
+     * holding the device's admission is passed over (decentralization-spec
+     * S18.1). Once the phone signed, a refusal ends it.
+     */
     suspend fun login() {
-        val all = list
-        val from = all.indexOfFirst { it.key == current.key }
-        val order = List(all.size) { all[(from + it) % all.size] }
-        var lastError: Exception? = null
-        for (entry in order) {
+        val from = list.indexOfFirst { it.key == current.key }
+        var failure: Exception? = null
+        for (entry in List(list.size) { list[(from + it) % list.size] }) {
             val auth = authAt(entry.origin)
             val start = try {
                 hello(auth, entry.key)
@@ -152,27 +155,20 @@ class Account(private val store: Settings, private val key: Signer) : Entries {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                lastError = e
+                failure = e
                 continue
             }
             val signature = key.sign(message("molchuan-login-v1", start.login, start.challenge), "登录 hub")
-            val signIn = try {
-                auth.finishLogin(finishLoginRequest {
-                    login = start.login
-                    this.signature = ByteString.copyFrom(signature)
-                }).getOrThrow().signIn
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                lastError = e
-                continue
-            }
-            if (entry != current) use(entry)
+            val signIn = auth.finishLogin(finishLoginRequest {
+                login = start.login
+                this.signature = ByteString.copyFrom(signature)
+            }).getOrThrow().signIn
+            use(entry)
             store[TOKEN] = signIn.token
             _standing.value = Standing.SignedIn(Hub(this), signIn.device.name)
             return
         }
-        throw lastError!!
+        throw failure!!
     }
 
     /** Ends the sign-in; the device stays paired. */
