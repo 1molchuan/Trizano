@@ -330,3 +330,42 @@ P1 三个包和 P5 已合并进 `feat/ide`，并在真实浏览器里过了一�
 测试（只写这些）：用 MyGo 的无窗口测试工具加一个 `httptest` 起的假节点（实现 `FileService` 和 `ReviewService` 的生成接口），覆盖：打开文件并编辑后保存，`WriteFile` 收到的期望哈希正确；对一个待审阅文件接受一块，`SetReviewBase` 收到的文本正确。
 
 验收：用户在 Mac mini 上运行 darwin/arm64 版本，连本机的节点和 hub。
+
+## 15. P3a 插件第一层：脚本绑定文件（`feat/ide-scripts`）
+
+用户对插件的要求是“留 hook”：编辑器本身很小，别人想加“运行 Python”“编译”之类的功能时也能做到。第一层不写代码，只写一份清单：现有的“工作区脚本”加上文件类型和文件变量，就能表达“对 `.py` 文件显示一个运行按钮，跑 `python3 ${file}`”。保存时自动触发、从输出里认出报错位置画到编辑器里（P3b）、清单表达不了时指向节点上的 Starlark 脚本（P3c）排在后面。
+
+契约已提交在 `feat/ide`：`ProjectScript` 增加 `extensions`、`source`，`WorkspaceService.ListScripts`，`CreateTerminalRequest` 增加 `file`、`line`；节点端 `ListScripts` 是返回 Unimplemented 的占位。
+
+### 清单文件
+
+工作区的 `.molchuan/scripts.json` 和节点根目录下的 `scripts.json`，格式相同：
+
+```json
+{
+  "scripts": [
+    { "id": "run-python", "name": "运行 Python", "command": "python3 ${file}", "extensions": [".py"], "icon": "play" },
+    { "id": "go-test", "name": "测试当前包", "command": "cd ${fileDirname} && go test ./...", "extensions": [".go"], "icon": "test" }
+  ]
+}
+```
+
+- `id`、`name`、`command` 必填；`icon` 取 `play`、`test`、`lint`、`build`、`debug`、`configure`，不填是 `play`；`extensions` 不填表示整个工作区的命令。
+- 同一个文件里 `id` 不能重复。文件不存在就是没有脚本；文件存在但读不成这个格式时，`ListScripts` 返回 INVALID_ARGUMENT，错误信息写明是哪个文件、哪一项、错在哪。
+- 清单里的命令和应用里配的脚本一样，只在用户点按钮时运行，所以不需要信任确认（自动触发的钩子在 P3b 才有，届时再加第 8 节的“手动开一次、记内容哈希”）。
+
+### 节点端
+
+1. `ListScripts`：按“应用里的、工作区清单里的、节点清单里的”顺序合并；清单里的脚本 `id` 加上 `repo:`、`node:` 前缀，`source` 填对应值。
+2. `CreateTerminal` 的 `script` 可以是三种来源中任何一种的 id。命令里的变量在输入 shell 之前替换：`${workspaceFolder}` 是工作区目录；`${file}` 是绝对路径、`${relativeFile}` 是相对工作区的路径、`${fileDirname}` 是所在目录的绝对路径、`${fileBasenameNoExtension}`、`${lineNumber}`。路径类的值按终端的 shell 加引号（POSIX shell 用单引号；Windows 的 PowerShell 用单引号并把 `'` 写成 `''`）。脚本用了文件变量而请求没给 `file` 时返回 INVALID_ARGUMENT。`file` 要在工作区内，沿用 `files` 的路径校验。
+
+### Web
+
+1. 脚本列表：新的 `useScripts(nodeId, workspace)` 调 `ListScripts`，工作区变化（`WorkspaceChanged`）和保存了 `.molchuan/scripts.json` 之后重新取。现有列出脚本的地方（命令面板、会话顶栏的运行菜单、新标签页启动器）改用它，清单来的脚本标出来源（“仓库”“本机”）。设置里的脚本编辑仍然只编辑应用里的那些，下面列出清单来的、只读，并说明它们在哪个文件里。
+2. 编辑区：标签栏右侧（“跟随”旁边）一个“运行”按钮，列出 `extensions` 匹配当前文件的脚本；只有一个时直接运行，多个时是下拉菜单。运行时带上当前文件和光标所在行，结果在终端面板里显示（IDE 模式下终端在第二列打开）。文件有未保存修改时先保存再运行。
+3. 运行按钮的快捷键 `mod+r`（被占用就换一个并说明）。
+
+### 测试（只写这些）
+
+- 节点：清单解析（正常、缺必填项、`id` 重复、不是 JSON）；三种来源合并的顺序和 id 前缀；变量替换和两种 shell 的引号（含路径里有空格和单引号）；用了文件变量却没给 `file`。
+- Web：按扩展名挑出当前文件可用的脚本；运行前先保存的顺序。

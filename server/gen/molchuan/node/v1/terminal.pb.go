@@ -356,7 +356,11 @@ type CreateTerminalRequest struct {
 	// person did: ProjectScript.id. The shell stays when the command ends.
 	Script string `protobuf:"bytes,4,opt,name=script,proto3" json:"script,omitempty"`
 	// Optional raw command line typed into the login shell once it prompts.
-	Command       string `protobuf:"bytes,5,opt,name=command,proto3" json:"command,omitempty"`
+	Command string `protobuf:"bytes,5,opt,name=command,proto3" json:"command,omitempty"`
+	// For a script with extensions: the file it runs on, relative to the
+	// workspace, and the line of it the person is on (1-based; 0 when none).
+	File          string `protobuf:"bytes,6,opt,name=file,proto3" json:"file,omitempty"`
+	Line          int32  `protobuf:"varint,7,opt,name=line,proto3" json:"line,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -424,6 +428,20 @@ func (x *CreateTerminalRequest) GetCommand() string {
 		return x.Command
 	}
 	return ""
+}
+
+func (x *CreateTerminalRequest) GetFile() string {
+	if x != nil {
+		return x.File
+	}
+	return ""
+}
+
+func (x *CreateTerminalRequest) GetLine() int32 {
+	if x != nil {
+		return x.Line
+	}
+	return 0
 }
 
 type CreateTerminalResponse struct {
@@ -970,13 +988,15 @@ const file_molchuan_node_v1_terminal_proto_rawDesc = "" +
 	"\x04rows\x18\x02 \x01(\rR\x04rows\"\x16\n" +
 	"\x14ListTerminalsRequest\"Q\n" +
 	"\x15ListTerminalsResponse\x128\n" +
-	"\tterminals\x18\x01 \x03(\v2\x1a.molchuan.node.v1.TerminalR\tterminals\"\xb1\x01\n" +
+	"\tterminals\x18\x01 \x03(\v2\x1a.molchuan.node.v1.TerminalR\tterminals\"\xd9\x01\n" +
 	"\x15CreateTerminalRequest\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x122\n" +
 	"\x04size\x18\x02 \x01(\v2\x1e.molchuan.node.v1.TerminalSizeR\x04size\x12\x14\n" +
 	"\x05agent\x18\x03 \x01(\tR\x05agent\x12\x16\n" +
 	"\x06script\x18\x04 \x01(\tR\x06script\x12\x18\n" +
-	"\acommand\x18\x05 \x01(\tR\acommand\"P\n" +
+	"\acommand\x18\x05 \x01(\tR\acommand\x12\x12\n" +
+	"\x04file\x18\x06 \x01(\tR\x04file\x12\x12\n" +
+	"\x04line\x18\a \x01(\x05R\x04line\"P\n" +
 	"\x16CreateTerminalResponse\x126\n" +
 	"\bterminal\x18\x01 \x01(\v2\x1a.molchuan.node.v1.TerminalR\bterminal\")\n" +
 	"\x13KillTerminalRequest\x12\x12\n" +

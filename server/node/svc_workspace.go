@@ -54,3 +54,8 @@ func (s workspaceService) CreateDirectory(ctx context.Context, req *nodev1.Creat
 	}
 	return &nodev1.CreateDirectoryResponse{Entry: entry}, nil
 }
+
+// ListScripts is implemented in P3a (docs/ide.md §13).
+func (s workspaceService) ListScripts(ctx context.Context, req *nodev1.ListScriptsRequest) (*nodev1.ListScriptsResponse, error) {
+	return nil, connect.Errorf(connect.CodeUnimplemented, "ListScripts 尚未实现")
+}
