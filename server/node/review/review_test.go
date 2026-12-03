@@ -462,3 +462,41 @@ func TestWriteFileBaselineRule(t *testing.T) {
 		t.Fatalf("pending GetReviewFile = %+v, %v", rf, err)
 	}
 }
+
+// A workspace below its repository's root: paths, diffs, baseline texts and
+// untracked files are all relative to the workspace.
+func TestGitSubdirectory(t *testing.T) {
+	ctx := context.Background()
+	repo := gitRepo(t, map[string]string{"top.txt": "t\n", "pkg/a.txt": "a\n"})
+	dir := filepath.Join(repo, "pkg")
+	mgr, _ := openManager(t)
+	if _, err := mgr.GetReview(ctx, "workspaces/w1", dir); err != nil {
+		t.Fatal(err)
+	}
+	writeDisk(t, dir, "a.txt", "A\n")
+	writeDisk(t, dir, "new.txt", "n\n")
+	writeDisk(t, dir, "pkg/deep.txt", "d\n")
+	writeDisk(t, repo, "top.txt", "T\n")
+
+	rev, err := mgr.GetReview(ctx, "workspaces/w1", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byPath := fileMap(rev)
+	if len(rev.Files) != 3 || byPath["a.txt"].GetKind() != nodev1.FileChangeKind_FILE_CHANGE_KIND_UPDATE ||
+		byPath["new.txt"].GetKind() != nodev1.FileChangeKind_FILE_CHANGE_KIND_ADD || byPath["pkg/deep.txt"].GetKind() != nodev1.FileChangeKind_FILE_CHANGE_KIND_ADD {
+		t.Fatalf("files = %v", rev.Files)
+	}
+	if rf, err := mgr.GetReviewFile(ctx, "workspaces/w1", dir, "a.txt"); err != nil || rf.BaseText != "a\n" || rf.Text != "A\n" {
+		t.Fatalf("GetReviewFile(a.txt) = %+v, %v", rf, err)
+	}
+	if _, err := mgr.RejectFiles(ctx, "workspaces/w1", dir, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := readDiskText(t, dir, "a.txt"); got != "a\n" {
+		t.Errorf("a.txt = %q", got)
+	}
+	if _, ok := readDiskText(t, dir, "pkg/deep.txt"); ok {
+		t.Errorf("pkg/deep.txt still exists")
+	}
+}

@@ -216,7 +216,7 @@ func gitDiffNumstat(ctx context.Context, dir string, gt gitTree, baseCommit stri
 }
 
 func gitUntracked(ctx context.Context, dir string, gt gitTree) ([]string, error) {
-	out, err := runGit(ctx, dir, "ls-files", "--others", "--exclude-standard", "-z", "--", ".")
+	out, err := runGit(ctx, dir, "ls-files", "--others", "--exclude-standard", "--full-name", "-z", "--", ".")
 	if err != nil {
 		return nil, err
 	}
