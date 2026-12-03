@@ -10,6 +10,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -38,7 +39,10 @@ const (
 )
 
 type Node struct {
-	stop func()
+	layout Layout
+	stop   func()
+	mu      sync.Mutex
+	restart string
 	// connectors keep the reverse connections to the entries
 	// (decentralization-spec S9.2).
 	connectors  *connectors
@@ -84,6 +88,7 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 		return nil, err
 	}
 	n := &Node{
+		layout:      layout,
 		stop:        stop,
 		info:        info,
 		store:       st,
@@ -183,6 +188,12 @@ func (n *Node) OrchHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("POST /internal/orch/{method}", orchHandler{n})
 	return mux
+}
+
+func (n *Node) restartExe() string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.restart
 }
 
 // Close stops every agent process and terminal and closes the store.

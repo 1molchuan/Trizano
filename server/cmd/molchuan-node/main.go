@@ -9,6 +9,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -78,6 +79,10 @@ func main() {
 	switch cmd {
 	case "serve":
 		err = node.Serve(ctx, layout)
+		var restart node.Restart
+		if errors.As(err, &restart) {
+			err = restartServe(restart.Exe, layout)
+		}
 	case "join":
 		if flags.NArg() != 1 {
 			fmt.Fprintln(os.Stderr, "usage: molchuan-node join [--root DIR] [--title NAME] [--allow-insecure-http] <hub-url>")

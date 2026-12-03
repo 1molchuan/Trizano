@@ -48,6 +48,15 @@ func (l Layout) OrchCLI() string {
 	}
 	return filepath.Join(l.Root, "orch", name)
 }
+
+// BuildBin is where InstallBuild places an executable for build.
+func (l Layout) BuildBin(build string) string {
+	name := "molchuan-node"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	return filepath.Join(l.Root, "bin", build, name)
+}
 func (l Layout) lock() string    { return filepath.Join(l.Root, "run", "node.lock") }
 func (l Layout) DB() string      { return filepath.Join(l.Root, "state.db") }
 func (l Layout) Log() string     { return filepath.Join(l.Root, "node.log") }
@@ -65,6 +74,12 @@ func (l Layout) Attachments() string { return filepath.Join(l.Root, "attachments
 
 // ErrRunning is returned by Serve when another node daemon holds the layout.
 var ErrRunning = errors.New("a node daemon is already running")
+
+// Restart is returned by Serve after InstallBuild places a new executable and
+// stops the daemon so main can hand off to it (decentralization-spec S17).
+type Restart struct{ Exe string }
+
+func (r Restart) Error() string { return "restart with " + r.Exe }
 
 // Serve runs the node daemon on the layout's unix sockets until ctx ends,
 // and also keeps an outbound reverse connection to each entry entries.json
@@ -166,6 +181,9 @@ func Serve(ctx context.Context, layout Layout) error {
 			<-orchDone
 			n.connectors.wait()
 			if ctx.Err() != nil {
+				if exe := n.restartExe(); exe != "" {
+					return Restart{Exe: exe}
+				}
 				return nil
 			}
 			return err
@@ -289,7 +307,11 @@ func dialDaemon(ctx context.Context, layout Layout) (*net.UnixConn, error) {
 	if conn, err := dial(layout); err == nil {
 		return conn, nil
 	}
-	if err := startDaemon(layout); err != nil {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	if err := StartDaemon(exe, layout); err != nil {
 		return nil, err
 	}
 	deadline := time.Now().Add(daemonStartTimeout)
@@ -313,13 +335,9 @@ func dial(layout Layout) (*net.UnixConn, error) {
 	return net.DialUnix("unix", nil, &net.UnixAddr{Name: layout.Socket(), Net: "unix"})
 }
 
-// startDaemon runs `molchuan-node serve` detached from the caller's session,
-// logging to the layout's log file.
-func startDaemon(layout Layout) error {
-	exe, err := os.Executable()
-	if err != nil {
-		return err
-	}
+// StartDaemon runs `exe serve` detached from the caller's session, logging to
+// the layout's log file.
+func StartDaemon(exe string, layout Layout) error {
 	if err := os.MkdirAll(layout.Root, 0o700); err != nil {
 		return err
 	}
