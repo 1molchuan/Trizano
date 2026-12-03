@@ -20,9 +20,19 @@ export interface Box {
 
 export type LinkState = "online" | "connecting" | "offline";
 
+export const ENTRY_ROOT_ID = "__entry__";
+
+export interface EntryRoot {
+  title: string;
+  origin: string;
+}
+
 export interface TopoNode {
   id: string;
-  node: Node;
+  /** Real node backing this card; undefined for an entry-only root. */
+  node?: Node;
+  /** Set when node is undefined: the current entry roots the tree. */
+  entry?: EntryRoot;
   /** Label shown on the incoming wire from its parent (empty for the root hub). */
   linkLabel: string;
   isHub: boolean;
@@ -31,7 +41,8 @@ export interface TopoNode {
 
 export interface PlacedTopoNode {
   id: string;
-  node: Node;
+  node?: Node;
+  entry?: EntryRoot;
   isHub: boolean;
   depth: number;
   at: Box;
@@ -57,7 +68,8 @@ export interface TopoLayout {
 
 export interface FlatTopoRow {
   id: string;
-  node: Node;
+  node?: Node;
+  entry?: EntryRoot;
   isHub: boolean;
   depth: number;
   linkLabel: string;
@@ -111,15 +123,15 @@ export function nodeLinkLabel(node: Node, nestedUnderHost: boolean): string {
 }
 
 /**
- * Builds the topology tree rooted at the hub's local node.
+ * Builds the topology tree rooted at the entry's local node, or at the current
+ * entry itself when the entry runs without a local node.
  * Remote Windows WSL nodes whose ssh_host also exists as a non-WSL SSH node
  * nest underneath that host to form a third tier; standalone remote WSL nodes
  * attach directly under the hub with an "SSH · WSL" link label.
  */
-export function buildTopology(nodesById: Record<string, Node>, order: string[]): TopoNode | null {
+export function buildTopology(nodesById: Record<string, Node>, order: string[], entry: EntryRoot): TopoNode {
   const hubId = order.find((id) => nodesById[id]?.entryHost);
-  if (!hubId) return null;
-  const localNode = nodesById[hubId]!;
+  const rootId = hubId ?? ENTRY_ROOT_ID;
 
   // Map sshHost -> non-WSL SSH node id so remote WSL distros can nest under their Windows host.
   const hostNodeBySSH = new Map<string, string>();
@@ -147,7 +159,7 @@ export function buildTopology(nodesById: Record<string, Node>, order: string[]):
     if (hostId) {
       pushChild(hostId, { id, node: n, nested: true });
     } else {
-      pushChild(hubId, { id, node: n, nested: false });
+      pushChild(rootId, { id, node: n, nested: false });
     }
   }
 
@@ -159,7 +171,14 @@ export function buildTopology(nodesById: Record<string, Node>, order: string[]):
     children: (childrenByParent.get(id) ?? []).map((c) => make(c.id, c.node, false, c.nested)),
   });
 
-  return make(hubId, localNode, true, false);
+  if (hubId) return make(hubId, nodesById[hubId]!, true, false);
+  return {
+    id: ENTRY_ROOT_ID,
+    entry,
+    isHub: true,
+    linkLabel: "",
+    children: (childrenByParent.get(ENTRY_ROOT_ID) ?? []).map((c) => make(c.id, c.node, false, c.nested)),
+  };
 }
 
 /** Computes 2D positions and wires for the wide-screen topology canvas. */
@@ -192,7 +211,7 @@ export function layoutTopology(root: TopoNode, clientToHubLabel: string): TopoLa
     if (depth > maxDepth) maxDepth = depth;
     const span = subtreeHeight.get(n.id)!;
     const at: Box = { x: colX(depth), y: top + (span - CARD.h) / 2 };
-    nodes.push({ id: n.id, node: n.node, isHub: n.isHub, depth, at });
+    nodes.push({ id: n.id, node: n.node, entry: n.entry, isHub: n.isHub, depth, at });
 
     if (n.children.length === 0) return;
     let childrenTotal = 0;
@@ -209,7 +228,7 @@ export function layoutTopology(root: TopoNode, clientToHubLabel: string): TopoLa
         id: `${n.id}->${child.id}`,
         from: n.id,
         to: child.id,
-        state: linkState(child.node.state),
+        state: linkState(child.node!.state),
         label: child.linkLabel,
         wire: wire(at.x + CARD.w, at.y + CARD.h / 2, childX, childY + CARD.h / 2),
       });
@@ -255,10 +274,11 @@ export function flattenTopology(root: TopoNode): FlatTopoRow[] {
     out.push({
       id: n.id,
       node: n.node,
+      entry: n.entry,
       isHub: n.isHub,
       depth,
       linkLabel: n.linkLabel,
-      state: linkState(n.node.state),
+      state: n.node ? linkState(n.node.state) : "online",
     });
     for (const c of n.children) walk(c, depth + 1);
   };

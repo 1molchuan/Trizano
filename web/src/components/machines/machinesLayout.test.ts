@@ -7,6 +7,7 @@ import {
   buildTopology,
   CARD,
   CLIENT,
+  ENTRY_ROOT_ID,
   flattenTopology,
   HEAD,
   layoutTopology,
@@ -15,6 +16,8 @@ import {
   routeLabel,
   wire,
 } from "./machinesLayout";
+
+const defaultEntry = { title: "入口", origin: "https://hub.example.com" };
 
 function makeNode(
   id: string,
@@ -50,7 +53,7 @@ describe("buildTopology & layoutTopology", () => {
       mac: makeNode("mac", { sshHost: "mac", kind: NodeKind.SSH }),
       home: makeNode("home", { kind: NodeKind.REVERSE, transport: "reverse" }),
     };
-    const tree = buildTopology(nodes, ["vps-89", "mac", "home"])!;
+    const tree = buildTopology(nodes, ["vps-89", "mac", "home"], defaultEntry);
     expect(tree.children.map((c) => [c.id, c.linkLabel])).toEqual([
       ["mac", "SSH"],
       ["home", "← 主动接入"],
@@ -77,7 +80,7 @@ describe("buildTopology & layoutTopology", () => {
       orphanWsl: makeNode("orphanWsl", { sshHost: "other-win", wslDistro: "Ubuntu", kind: NodeKind.SSH }),
       localWsl: makeNode("localWsl", { sshHost: "", wslDistro: "Ubuntu-22.04", kind: NodeKind.SSH }),
     };
-    const tree = buildTopology(nodes, ["mini", "win", "wsl1", "wsl2", "orphanWsl", "localWsl"])!;
+    const tree = buildTopology(nodes, ["mini", "win", "wsl1", "wsl2", "orphanWsl", "localWsl"], defaultEntry);
     expect(tree.children.map((c) => [c.id, c.linkLabel])).toEqual([
       ["win", "SSH"],
       ["orphanWsl", "SSH · WSL"],
@@ -109,10 +112,42 @@ describe("buildTopology & layoutTopology", () => {
   });
 
   it("omits remote columns when only the local hub node exists", () => {
-    const tree = buildTopology({ mini: hubNode("mini") }, ["mini"])!;
+    const tree = buildTopology({ mini: hubNode("mini") }, ["mini"], defaultEntry);
     const layout = layoutTopology(tree, "本机");
     expect(layout.columns.map((c) => c.title)).toEqual(["此设备", "Hub"]);
     expect(layout.nodes).toHaveLength(1);
+  });
+
+  it("roots the tree at the current entry with all machines underneath when no entryHost exists", () => {
+    const nodes: Record<string, Node> = {
+      mac: makeNode("mac", { sshHost: "mac", kind: NodeKind.SSH }),
+      home: makeNode("home", { kind: NodeKind.REVERSE, transport: "reverse" }),
+      win: makeNode("win", { sshHost: "win-pc", kind: NodeKind.SSH }),
+      wsl: makeNode("wsl", { sshHost: "win-pc", wslDistro: "Ubuntu", kind: NodeKind.SSH }),
+    };
+    const entry = { title: "VPS 入口", origin: "https://vps.example.com" };
+    const tree = buildTopology(nodes, ["mac", "home", "win", "wsl"], entry);
+    expect(tree.id).toBe(ENTRY_ROOT_ID);
+    expect(tree.node).toBeUndefined();
+    expect(tree.entry).toEqual(entry);
+    expect(tree.isHub).toBe(true);
+    expect(tree.children.map((c) => [c.id, c.linkLabel])).toEqual([
+      ["mac", "SSH"],
+      ["home", "← 主动接入"],
+      ["win", "SSH"],
+    ]);
+    expect(tree.children[2]!.children.map((c) => [c.id, c.linkLabel])).toEqual([["wsl", "WSL"]]);
+
+    const layout = layoutTopology(tree, "HTTPS");
+    expect(layout.columns.map((c) => c.title)).toEqual(["此设备", "Hub", "机器", "子环境"]);
+    expect(layout.edges[0]).toMatchObject({ id: `client->${ENTRY_ROOT_ID}`, label: "HTTPS" });
+    expect(flattenTopology(tree).map((r) => [r.id, r.depth, Boolean(r.node)])).toEqual([
+      [ENTRY_ROOT_ID, 0, false],
+      ["mac", 1, true],
+      ["home", 1, true],
+      ["win", 1, true],
+      ["wsl", 2, true],
+    ]);
   });
 });
 
