@@ -50,6 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -84,7 +85,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.connectrpc.getOrThrow
 import kotlinx.coroutines.launch
 import molchuan.hub.v1.EnrollmentRole
@@ -153,6 +157,17 @@ fun SignedInApp(app: MolchuanApp, standing: Standing.SignedIn, store: Store) {
         }
     }
     val snackbar = remember { SnackbarHostState() }
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(store, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            store.entrySwitched.collect { entry ->
+                snackbar.showSnackbar(
+                    "已切换到入口「${entry.title.ifBlank { entry.origin }}」",
+                    duration = SnackbarDuration.Short,
+                )
+            }
+        }
+    }
     var showAppearance by remember { mutableStateOf(false) }
     BackHandler(nav.canGoBack && !showAppearance) { nav.back() }
     BackHandler(showAppearance) { showAppearance = false }
@@ -1216,14 +1231,15 @@ private fun NodeEnrollmentCard(standing: Standing.SignedIn, e: NodeEnrollment) {
     val attempt = rememberAttempt()
     var code by rememberSaveable(e.enrollment) { mutableStateOf("") }
     val canApprove = e.proven && code.length == 6
-    fun decide(approve: Boolean) = attempt(if (approve) "无法批准节点" else "无法拒绝节点") {
+    val entry = e.role == EnrollmentRole.ENROLLMENT_ROLE_ENTRY
+    val what = if (entry) "入口" else "节点"
+    fun decide(approve: Boolean) = attempt(if (approve) "无法批准$what" else "无法拒绝$what") {
         standing.hub.nodes.decideNodeEnrollment(decideNodeEnrollmentRequest {
             enrollment = e.enrollment
             this.approve = approve
             if (approve) this.code = code
         }).getOrThrow()
     }
-    val entry = e.role == EnrollmentRole.ENROLLMENT_ROLE_ENTRY
     val meta = if (e.hasMetadata()) e.metadata else null
     val hostLine = buildList {
         val identity = listOfNotNull(
@@ -1251,7 +1267,11 @@ private fun NodeEnrollmentCard(standing: Standing.SignedIn, e: NodeEnrollment) {
                         .background(MaterialTheme.colorScheme.primary)
                         .padding(horizontal = 8.dp, vertical = 2.dp),
                 )
-                Text("「${e.title}」请求注册为${if (entry) "入口" else "节点"}", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                Text(
+                    if (entry) "「${e.title}」请求作为入口加入" else "「${e.title}」请求注册为节点",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
             }
             if (hostLine.isNotBlank()) {
                 Text(hostLine, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
@@ -1266,7 +1286,7 @@ private fun NodeEnrollmentCard(standing: Standing.SignedIn, e: NodeEnrollment) {
                 onValueChange = { raw -> code = raw.filter(Char::isDigit).take(6) },
                 enabled = e.proven,
                 singleLine = true,
-                label = { Text("输入节点终端 6 位验证码") },
+                label = { Text(if (entry) "输入新入口终端显示的 6 位验证码" else "输入节点终端 6 位验证码") },
                 textStyle = MaterialTheme.typography.titleMedium.copy(
                     fontFamily = FontFamily.Monospace,
                     letterSpacing = 4.sp,
@@ -1274,11 +1294,13 @@ private fun NodeEnrollmentCard(standing: Standing.SignedIn, e: NodeEnrollment) {
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth(),
             )
-            Muted(if (entry) "批准一个入口，就等于信任它签名册：它能批准和移除设备、节点与入口。" else "批准后，该节点可经跨节点委派编排其他节点。")
+            Muted(if (entry) "批准后，这台入口也能签名册（批准或移除设备、节点和入口），请确认是你自己的机器。" else "批准后，该节点可经跨节点委派编排其他节点。")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 OutlinedButton(onClick = { decide(false) }, shape = CircleShape) { Text("拒绝") }
                 Spacer(Modifier.width(8.dp))
-                Button(onClick = { decide(true) }, enabled = canApprove, shape = CircleShape) { Text(if (e.proven) "允许接入" else "等待节点验证…") }
+                Button(onClick = { decide(true) }, enabled = canApprove, shape = CircleShape) {
+                    Text(if (e.proven) "允许接入" else if (entry) "等待对方验证…" else "等待节点验证…")
+                }
             }
         }
     }
@@ -1319,7 +1341,7 @@ private fun AddNodeGuideCard(hubUrl: String) {
                     .background(extra.chip)
                     .padding(horizontal = 10.dp, vertical = 8.dp),
             )
-            Muted("批准后运行 molchuan-node serve --connect 保持在线。局域网明文 HTTP 需加 --allow-insecure-http。")
+            Muted("批准后运行 molchuan-node serve 保持在线。局域网明文 HTTP 需加 --allow-insecure-http。")
         }
     }
 }

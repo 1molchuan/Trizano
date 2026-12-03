@@ -3,13 +3,18 @@ package top.onemolchuan.code.state
 import com.connectrpc.Code
 import com.connectrpc.ConnectException
 import com.connectrpc.getOrThrow
+import com.google.protobuf.ByteString
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.consumeEach
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -37,6 +42,7 @@ import molchuan.node.v1.listSessionsRequest
 import molchuan.node.v1.listTasksRequest
 import molchuan.node.v1.listWorkspacesRequest
 import top.onemolchuan.code.net.EntryMismatch
+import top.onemolchuan.code.net.EntryRef
 import top.onemolchuan.code.net.Hub
 
 /** What the app knows about one node, all derived from the hub's API and event stream. */
@@ -78,6 +84,13 @@ fun timelineKey(nodeId: String, sessionName: String) = "$nodeId/$sessionName"
 class Store(private val hub: Hub) {
     private val _state = MutableStateFlow(AppState())
     val state: StateFlow<AppState> = _state.asStateFlow()
+
+    private val _entrySwitched = MutableSharedFlow<EntryRef>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    /** Emits the new entry when Watch connects to a different entry than the last one it connected to. */
+    val entrySwitched: SharedFlow<EntryRef> = _entrySwitched.asSharedFlow()
+
+    /** Key of the entry Watch last connected to; null before the first hello. */
+    private var connectedEntry: ByteString? = null
 
     /** Where the state stands in the entry's own events. Like the state, it goes with the Store, made for one sign-in. */
     private var entryCursor: Cursor? = null
@@ -149,6 +162,11 @@ class Store(private val hub: Hub) {
                     nodeCursors.keys.retainAll { nodeIdOf(it) in _state.value.nodes }
                 }
                 refreshEntries()
+                val entry = hub.entries.current
+                if (connectedEntry != null && connectedEntry != entry.key) {
+                    _entrySwitched.tryEmit(entry)
+                }
+                connectedEntry = entry.key
                 entryCursor = cursor {
                     boot = ev.hello.boot
                     seq = ev.seq
