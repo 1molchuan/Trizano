@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect/v2"
 
@@ -498,5 +499,17 @@ func TestGitSubdirectory(t *testing.T) {
 	}
 	if _, ok := readDiskText(t, dir, "pkg/deep.txt"); ok {
 		t.Errorf("pkg/deep.txt still exists")
+	}
+}
+
+// A caller that stops waiting shares nothing with the request the directory's
+// owner still serves (run with -race).
+func TestCanceledRequest(t *testing.T) {
+	dir := gitRepo(t, map[string]string{"a.txt": "a\n"})
+	mgr, _ := openManager(t)
+	for i := range 40 {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Duration(i%8)*time.Millisecond)
+		mgr.GetReview(ctx, "workspaces/w1", dir)
+		cancel()
 	}
 }

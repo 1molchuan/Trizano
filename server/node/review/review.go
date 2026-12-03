@@ -61,21 +61,15 @@ func NewManager(st *store.Store, blobsDir string, publish func(*nodev1.Event)) *
 	}
 }
 
-// Close stops all directory owner goroutines and waits for them to exit.
+// Close stops the directories' owners, waiting for the requests they serve.
 func (m *Manager) Close() {
 	m.mu.Lock()
-	if m.closed {
-		m.mu.Unlock()
-		return
-	}
 	m.closed = true
-	actors := make([]*dirActor, 0, len(m.dirs))
-	for _, a := range m.dirs {
-		actors = append(actors, a)
-	}
+	actors := slices.Collect(maps.Values(m.dirs))
 	m.mu.Unlock()
 	for _, a := range actors {
-		a.stop()
+		close(a.quit)
+		<-a.stopped
 	}
 }
 
@@ -87,38 +81,61 @@ func (m *Manager) actor(dir string) (*dirActor, error) {
 	if m.closed {
 		return nil, errClosed
 	}
-	if a, ok := m.dirs[key]; ok {
-		return a, nil
+	a := m.dirs[key]
+	if a == nil {
+		a = &dirActor{
+			mgr:       m,
+			dir:       clean,
+			key:       key,
+			cmds:      make(chan func()),
+			quit:      make(chan struct{}),
+			stopped:   make(chan struct{}),
+			overrides: make(map[string]store.ReviewOverride),
+		}
+		m.dirs[key] = a
+		go a.run()
 	}
-	a := &dirActor{
-		mgr:        m,
-		dir:        clean,
-		key:        key,
-		cmds:       make(chan actorCmd),
-		notifyWake: make(chan struct{}, 1),
-		quit:       make(chan struct{}),
-		stopped:    make(chan struct{}),
-		overrides:  make(map[string]store.ReviewOverride),
-	}
-	m.dirs[key] = a
-	go a.run()
 	return a, nil
+}
+
+type result[T any] struct {
+	v   T
+	err error
+}
+
+// call runs f on the owner of dir, the directory of workspace, and gives what
+// f gives. f's result comes back through a channel of its own, so a caller
+// that stops waiting shares nothing with f.
+func call[T any](ctx context.Context, m *Manager, workspace, dir string, f func(*dirActor, context.Context) (T, error)) (T, error) {
+	var zero T
+	a, err := m.actor(dir)
+	if err != nil {
+		return zero, err
+	}
+	done := make(chan result[T], 1)
+	cmd := func() {
+		a.workspace = workspace
+		v, err := f(a, ctx)
+		done <- result[T]{v, err}
+	}
+	select {
+	case a.cmds <- cmd:
+	case <-a.stopped:
+		return zero, errClosed
+	case <-ctx.Done():
+		return zero, ctx.Err()
+	}
+	select {
+	case r := <-done:
+		return r.v, r.err
+	case <-ctx.Done():
+		return zero, ctx.Err()
+	}
 }
 
 // GetReview returns the pending review summary for workspace at dir.
 func (m *Manager) GetReview(ctx context.Context, workspace, dir string) (*nodev1.Review, error) {
-	a, err := m.actor(dir)
-	if err != nil {
-		return nil, err
-	}
-	var out *nodev1.Review
-	err = a.do(ctx, func() error {
-		a.workspace = workspace
-		rev, err := a.computeReview(ctx)
-		out = rev
-		return err
-	})
-	return out, err
+	return call(ctx, m, workspace, dir, (*dirActor).computeReview)
 }
 
 // GetReviewFile returns both the baseline and current disk text of path.
@@ -127,18 +144,9 @@ func (m *Manager) GetReviewFile(ctx context.Context, workspace, dir, filePath st
 	if err != nil {
 		return nil, err
 	}
-	a, err := m.actor(dir)
-	if err != nil {
-		return nil, err
-	}
-	var out *nodev1.GetReviewFileResponse
-	err = a.do(ctx, func() error {
-		a.workspace = workspace
-		res, err := a.getReviewFile(ctx, rel)
-		out = res
-		return err
+	return call(ctx, m, workspace, dir, func(a *dirActor, ctx context.Context) (*nodev1.GetReviewFileResponse, error) {
+		return a.getReviewFile(ctx, rel)
 	})
-	return out, err
 }
 
 // AcceptFiles makes the disk state of paths (or every pending file when empty)
@@ -148,18 +156,9 @@ func (m *Manager) AcceptFiles(ctx context.Context, workspace, dir string, paths 
 	if err != nil {
 		return nil, err
 	}
-	a, err := m.actor(dir)
-	if err != nil {
-		return nil, err
-	}
-	var out *nodev1.Review
-	err = a.do(ctx, func() error {
-		a.workspace = workspace
-		rev, err := a.acceptFiles(ctx, rels)
-		out = rev
-		return err
+	return call(ctx, m, workspace, dir, func(a *dirActor, ctx context.Context) (*nodev1.Review, error) {
+		return a.acceptFiles(ctx, rels)
 	})
-	return out, err
 }
 
 // RejectFiles restores paths (or every pending file when empty) to their
@@ -169,18 +168,9 @@ func (m *Manager) RejectFiles(ctx context.Context, workspace, dir string, paths 
 	if err != nil {
 		return nil, err
 	}
-	a, err := m.actor(dir)
-	if err != nil {
-		return nil, err
-	}
-	var out *nodev1.Review
-	err = a.do(ctx, func() error {
-		a.workspace = workspace
-		rev, err := a.rejectFiles(ctx, rels)
-		out = rev
-		return err
+	return call(ctx, m, workspace, dir, func(a *dirActor, ctx context.Context) (*nodev1.Review, error) {
+		return a.rejectFiles(ctx, rels)
 	})
-	return out, err
 }
 
 // SetReviewBase sets one file's baseline text after verifying expectedBaseSHA.
@@ -189,34 +179,14 @@ func (m *Manager) SetReviewBase(ctx context.Context, workspace, dir, filePath, b
 	if err != nil {
 		return nil, err
 	}
-	a, err := m.actor(dir)
-	if err != nil {
-		return nil, err
-	}
-	var out *nodev1.SetReviewBaseResponse
-	err = a.do(ctx, func() error {
-		a.workspace = workspace
-		res, err := a.setReviewBase(ctx, rel, baseText, expectedBaseSHA)
-		out = res
-		return err
+	return call(ctx, m, workspace, dir, func(a *dirActor, ctx context.Context) (*nodev1.SetReviewBaseResponse, error) {
+		return a.setReviewBase(ctx, rel, baseText, expectedBaseSHA)
 	})
-	return out, err
 }
 
 // ResetReview rebuilds the directory's baseline from the current disk state.
 func (m *Manager) ResetReview(ctx context.Context, workspace, dir string) (*nodev1.Review, error) {
-	a, err := m.actor(dir)
-	if err != nil {
-		return nil, err
-	}
-	var out *nodev1.Review
-	err = a.do(ctx, func() error {
-		a.workspace = workspace
-		rev, err := a.resetReview(ctx)
-		out = rev
-		return err
-	})
-	return out, err
+	return call(ctx, m, workspace, dir, (*dirActor).resetReview)
 }
 
 // WriteFile writes a file through the directory's owner. If the file matched
@@ -227,66 +197,38 @@ func (m *Manager) WriteFile(ctx context.Context, workspace, dir, filePath, text,
 	if err != nil {
 		return nil, err
 	}
-	a, err := m.actor(dir)
-	if err != nil {
-		return nil, err
-	}
-	var out *nodev1.WriteFileResponse
-	err = a.do(ctx, func() error {
-		a.workspace = workspace
-		res, err := a.writeFile(ctx, filePath, rel, text, expectedSHA, force)
-		out = res
-		return err
+	return call(ctx, m, workspace, dir, func(a *dirActor, ctx context.Context) (*nodev1.WriteFileResponse, error) {
+		return a.writeFile(ctx, rel, text, expectedSHA, force)
 	})
-	return out, err
 }
 
 // OnTurnStart initializes or advances the baseline if nothing awaits review.
 func (m *Manager) OnTurnStart(ctx context.Context, workspace, dir string) {
-	a, err := m.actor(dir)
-	if err != nil {
-		return
-	}
-	if err := a.do(ctx, func() error {
-		a.workspace = workspace
-		return a.onTurnStart(ctx)
-	}); err != nil {
+	if _, err := call(ctx, m, workspace, dir, (*dirActor).onTurnStart); err != nil {
 		slog.Warn("review on turn start", "dir", dir, "err", err)
 	}
 }
 
-// NotifyFileChange schedules a debounced review check after a tool with
-// FileChanges completes.
+// NotifyFileChange checks dir notifyDebounce after a tool with FileChanges
+// completes, once for all the tools completing meanwhile.
 func (m *Manager) NotifyFileChange(workspace, dir string) {
 	a, err := m.actor(dir)
 	if err != nil {
 		return
 	}
-	ws := workspace
-	a.notifyWS.Store(&ws)
-	select {
-	case a.notifyWake <- struct{}{}:
-	default:
+	if a.checkDue.CompareAndSwap(false, true) {
+		time.AfterFunc(notifyDebounce, func() {
+			a.checkDue.Store(false)
+			m.OnTurnEnd(workspace, dir)
+		})
 	}
 }
 
 // OnTurnEnd checks the directory immediately when a turn ends and emits
 // ReviewChanged if anything changed.
 func (m *Manager) OnTurnEnd(workspace, dir string) {
-	a, err := m.actor(dir)
-	if err != nil {
-		return
-	}
-	if err := a.do(context.Background(), func() error {
-		a.workspace = workspace
-		rev, err := a.computeReview(context.Background())
-		if err != nil {
-			return err
-		}
-		a.emitIfChanged(rev)
-		return nil
-	}); err != nil {
-		slog.Warn("review on turn end", "dir", dir, "err", err)
+	if _, err := call(context.Background(), m, workspace, dir, (*dirActor).check); err != nil {
+		slog.Warn("review check", "dir", dir, "err", err)
 	}
 }
 
@@ -295,38 +237,22 @@ func (m *Manager) OnTurnEnd(workspace, dir string) {
 // otherwise the existing baseline is kept and ReviewChanged is emitted if
 // anything changed.
 func (m *Manager) RunGitOp(ctx context.Context, workspace, dir string, fn func() error) error {
-	a, err := m.actor(dir)
-	if err != nil {
-		return err
-	}
-	return a.do(ctx, func() error {
-		a.workspace = workspace
-		if err := a.ensureBaseline(ctx); err != nil {
-			return err
-		}
-		wasClean := false
-		if !a.tooLarge {
-			before, err := a.computeReview(ctx)
-			if err != nil {
-				return err
-			}
-			wasClean = len(before.Files) == 0 && !before.HeadDrifted
+	_, err := call(ctx, m, workspace, dir, func(a *dirActor, ctx context.Context) (*nodev1.Review, error) {
+		before, err := a.computeReview(ctx)
+		if err != nil {
+			return nil, err
 		}
 		if err := fn(); err != nil {
-			return err
+			return nil, err
 		}
-		if wasClean {
+		if len(before.Files) == 0 && !before.HeadDrifted {
 			if err := a.buildBaseline(ctx); err != nil {
-				return err
+				return nil, err
 			}
 		}
-		after, err := a.computeReview(ctx)
-		if err != nil {
-			return err
-		}
-		a.emitIfChanged(after)
-		return nil
+		return a.check(ctx)
 	})
+	return err
 }
 
 func resolveFile(dir, p string) (string, error) {
@@ -341,23 +267,15 @@ func resolveFile(dir, p string) (string, error) {
 }
 
 func resolveFiles(dir string, paths []string) ([]string, error) {
-	if len(paths) == 0 {
-		return nil, nil
-	}
-	out := make([]string, 0, len(paths))
-	for _, p := range paths {
+	rels := make([]string, len(paths))
+	for i, p := range paths {
 		rel, err := resolveFile(dir, p)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, rel)
+		rels[i] = rel
 	}
-	return out, nil
-}
-
-type actorCmd struct {
-	f    func() error
-	done chan error
+	return rels, nil
 }
 
 // dirActor is the single owner of one directory's review state.
@@ -367,14 +285,12 @@ type dirActor struct {
 	key       string
 	workspace string
 
-	cmds       chan actorCmd
-	notifyWake chan struct{}
-	notifyWS   atomic.Pointer[string]
-	quit       chan struct{}
-	stopped    chan struct{}
-	stopOnce   sync.Once
+	cmds    chan func()
+	quit    chan struct{}
+	stopped chan struct{}
+	// checkDue is set while a check NotifyFileChange asked for waits.
+	checkDue atomic.Bool
 
-	notifyTimer    *time.Timer
 	loaded         bool
 	mode           string
 	baseCommit     string
@@ -387,63 +303,24 @@ type dirActor struct {
 
 func (a *dirActor) run() {
 	defer close(a.stopped)
-	defer a.stopTimer()
 	for {
-		var timerC <-chan time.Time
-		if a.notifyTimer != nil {
-			timerC = a.notifyTimer.C
-		}
 		select {
-		case c := <-a.cmds:
-			c.done <- c.f()
-		case <-a.notifyWake:
-			if ws := a.notifyWS.Load(); ws != nil {
-				a.workspace = *ws
-			}
-			if a.notifyTimer == nil {
-				a.notifyTimer = time.NewTimer(notifyDebounce)
-			}
-		case <-timerC:
-			a.notifyTimer = nil
-			rev, err := a.computeReview(context.Background())
-			if err != nil {
-				slog.Warn("review debounced check", "dir", a.dir, "err", err)
-				continue
-			}
-			a.emitIfChanged(rev)
+		case f := <-a.cmds:
+			f()
 		case <-a.quit:
 			return
 		}
 	}
 }
 
-func (a *dirActor) stopTimer() {
-	if a.notifyTimer != nil {
-		a.notifyTimer.Stop()
-		a.notifyTimer = nil
+// check computes the review and emits ReviewChanged if it changed.
+func (a *dirActor) check(ctx context.Context) (*nodev1.Review, error) {
+	rev, err := a.computeReview(ctx)
+	if err != nil {
+		return nil, err
 	}
-}
-
-func (a *dirActor) stop() {
-	a.stopOnce.Do(func() { close(a.quit) })
-	<-a.stopped
-}
-
-func (a *dirActor) do(ctx context.Context, f func() error) error {
-	c := actorCmd{f: f, done: make(chan error, 1)}
-	select {
-	case a.cmds <- c:
-	case <-a.stopped:
-		return errClosed
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-	select {
-	case err := <-c.done:
-		return err
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+	a.emitIfChanged(rev)
+	return rev, nil
 }
 
 func (a *dirActor) ensureBaseline(ctx context.Context) error {
@@ -1104,7 +981,7 @@ func (a *dirActor) resetReview(ctx context.Context) (*nodev1.Review, error) {
 	return rev, nil
 }
 
-func (a *dirActor) writeFile(ctx context.Context, rawPath, rel, text, expectedSHA string, force bool) (*nodev1.WriteFileResponse, error) {
+func (a *dirActor) writeFile(ctx context.Context, rel, text, expectedSHA string, force bool) (*nodev1.WriteFileResponse, error) {
 	if err := a.ensureBaseline(ctx); err != nil {
 		return nil, err
 	}
@@ -1125,7 +1002,7 @@ func (a *dirActor) writeFile(ctx context.Context, rawPath, rel, text, expectedSH
 		}
 	}
 
-	res, err := files.Write(a.dir, rawPath, text, expectedSHA, force)
+	res, err := files.Write(a.dir, rel, text, expectedSHA, force)
 	if err != nil {
 		return nil, err
 	}
@@ -1155,31 +1032,19 @@ func (a *dirActor) writeFile(ctx context.Context, rawPath, rel, text, expectedSH
 	return res, nil
 }
 
-func (a *dirActor) onTurnStart(ctx context.Context) error {
-	if err := a.ensureBaseline(ctx); err != nil {
-		return err
-	}
-	if a.tooLarge {
-		return a.buildBaseline(ctx)
-	}
+func (a *dirActor) onTurnStart(ctx context.Context) (*nodev1.Review, error) {
 	rev, err := a.computeReview(ctx)
-	if err != nil {
-		return err
+	if err != nil || len(rev.Files) > 0 {
+		return rev, err
 	}
-	if len(rev.Files) == 0 {
-		if err := a.buildBaseline(ctx); err != nil {
-			return err
-		}
-		if _, err := a.computeReview(ctx); err != nil {
-			return err
-		}
+	if err := a.buildBaseline(ctx); err != nil {
+		return nil, err
 	}
-	return nil
+	return a.computeReview(ctx)
 }
 
 func (a *dirActor) emitIfChanged(rev *nodev1.Review) {
-	a.stopTimer()
-	if rev.Rev == a.lastEmittedRev || a.mgr.publish == nil {
+	if rev.Rev == a.lastEmittedRev {
 		return
 	}
 	a.lastEmittedRev = rev.Rev
