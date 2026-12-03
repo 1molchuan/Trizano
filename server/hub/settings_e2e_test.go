@@ -21,8 +21,8 @@ func TestSettingsThroughHub(t *testing.T) {
 	bin := tools(t)
 	build(t, filepath.Join(bin, "codex"), "./testdata/fakecodex")
 	th := startHub(t, bin, hub.Config{})
-	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
-	api := th.client("/nodes/local")
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
+	api := th.client("/nodes/" + th.local)
 	system := nodev1connect.NewSystemServiceClient(api)
 
 	got, err := system.GetSettings(th.ctx, &nodev1.GetSettingsRequest{})
@@ -68,8 +68,8 @@ func TestSettingsThroughHub(t *testing.T) {
 func TestScriptTerminalThroughHub(t *testing.T) {
 	t.Setenv("SHELL", "/bin/sh")
 	th := startHub(t, tools(t), hub.Config{})
-	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
-	api := th.client("/nodes/local")
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
+	api := th.client("/nodes/" + th.local)
 	workspaces := nodev1connect.NewWorkspaceServiceClient(api)
 	created, err := workspaces.CreateWorkspace(th.ctx, &nodev1.CreateWorkspaceRequest{Path: t.TempDir()})
 	if err != nil {
@@ -99,7 +99,7 @@ func TestScriptTerminalThroughHub(t *testing.T) {
 		t.Errorf("terminal %v", term.Terminal)
 	}
 
-	wsURL := "ws" + strings.TrimPrefix(th.url, "http") + "/nodes/local/molchuan.node.v1.TerminalService/AttachTerminal"
+	wsURL := "ws" + strings.TrimPrefix(th.url, "http") + "/nodes/" + th.local + "/molchuan.node.v1.TerminalService/AttachTerminal"
 	conn, _, err := websocket.Dial(th.ctx, wsURL, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + th.token}}})
 	if err != nil {
 		t.Fatal(err)

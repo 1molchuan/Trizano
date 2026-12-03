@@ -44,6 +44,8 @@ type testHub struct {
 	// stop closes the hub before the test ends, as if it crashed: the node
 	// daemon is a process of its own and keeps running.
 	stop func()
+	// local is the id of the node on the hub's machine.
+	local string
 }
 
 // client calls the hub API under path as the paired device.
@@ -73,6 +75,15 @@ func startHub(t *testing.T, bin string, cfg hub.Config) *testHub {
 	_, signIn := pairDevice(t, th, "test runner")
 	th.token = signIn.Token
 	th.events = watch(t, th.ctx, hubv1connect.NewEventServiceClient(th.client("")), &hubv1.WatchRequest{})
+	res, err := hubv1connect.NewNodeServiceClient(th.client("")).ListNodes(th.ctx, &hubv1.ListNodesRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range res.Nodes {
+		if n.EntryHost {
+			th.local = strings.TrimPrefix(n.Name, "nodes/")
+		}
+	}
 	return th
 }
 
@@ -117,7 +128,7 @@ func (th *testHub) restart(t *testing.T) *testHub {
 	t.Helper()
 	th.stop()
 	again := runHub(t, th.cfg)
-	again.token = th.token
+	again.token, again.local = th.token, th.local
 	again.events = watch(t, again.ctx, hubv1connect.NewEventServiceClient(again.client("")), &hubv1.WatchRequest{})
 	return again
 }
@@ -127,10 +138,10 @@ func (th *testHub) restart(t *testing.T) *testHub {
 // claude CLI.
 func TestSessionThroughHub(t *testing.T) {
 	th := startHub(t, tools(t), hub.Config{})
-	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
 
-	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/local"))
-	name := createSession(t, th, "local", "please run it")
+	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/" + th.local))
+	name := createSession(t, th, th.local, "please run it")
 
 	var promptID string
 	waitFor(t, th.events, "pending prompt", func(ev *hubv1.Event) bool {
@@ -307,9 +318,9 @@ func build(t *testing.T, out, pkg string, flags ...string) {
 // one with several choices, carried to the CLI as the tool's answers.
 func TestQuestionThroughHub(t *testing.T) {
 	th := startHub(t, tools(t), hub.Config{})
-	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
-	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/local"))
-	name := createSession(t, th, "local", "ask me")
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
+	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/" + th.local))
+	name := createSession(t, th, th.local, "ask me")
 
 	var prompt *nodev1.Item
 	waitFor(t, th.events, "pending question", func(ev *hubv1.Event) bool {
@@ -362,7 +373,7 @@ func claudeAgent(t *testing.T, th *testHub) *nodev1.Agent {
 		}
 		return nil
 	}
-	res, err := nodev1connect.NewAgentServiceClient(th.client("/nodes/local")).ListAgents(th.ctx, &nodev1.ListAgentsRequest{})
+	res, err := nodev1connect.NewAgentServiceClient(th.client("/nodes/"+th.local)).ListAgents(th.ctx, &nodev1.ListAgentsRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -379,7 +390,7 @@ func claudeAgent(t *testing.T, th *testHub) *nodev1.Agent {
 // in its initialize response.
 func TestAgentCatalogThroughHub(t *testing.T) {
 	th := startHub(t, tools(t), hub.Config{})
-	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
 	a := claudeAgent(t, th)
 	var models []string
 	for _, m := range a.Models {
@@ -400,10 +411,10 @@ func TestSessionSettingsThroughHub(t *testing.T) {
 	logPath := filepath.Join(t.TempDir(), "fakeclaude.jsonl")
 	t.Setenv("FAKECLAUDE_LOG", logPath)
 	th := startHub(t, tools(t), hub.Config{})
-	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
 	claudeAgent(t, th)
 
-	api := th.client("/nodes/local")
+	api := th.client("/nodes/" + th.local)
 	ws, err := nodev1connect.NewWorkspaceServiceClient(api).CreateWorkspace(th.ctx, &nodev1.CreateWorkspaceRequest{Path: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
@@ -451,14 +462,14 @@ func TestSessionSettingsThroughHub(t *testing.T) {
 
 func TestProxyBlocksHubOnlyNodeRPCs(t *testing.T) {
 	th := startHub(t, tools(t), hub.Config{})
-	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
 
 	for _, procedure := range []string{
 		nodev1connect.SystemServiceShutdownProcedure,
 		nodev1connect.SystemServiceOpenControlBridgeProcedure,
 		nodev1connect.SystemServiceSyncRosterProcedure,
 	} {
-		req, err := http.NewRequestWithContext(th.ctx, http.MethodPost, th.url+"/nodes/local"+procedure, strings.NewReader("{}"))
+		req, err := http.NewRequestWithContext(th.ctx, http.MethodPost, th.url+"/nodes/"+th.local+procedure, strings.NewReader("{}"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -475,7 +486,7 @@ func TestProxyBlocksHubOnlyNodeRPCs(t *testing.T) {
 	}
 
 	// Node must remain online and answer regular RPCs.
-	if _, err := nodev1connect.NewSystemServiceClient(th.client("/nodes/local")).GetInfo(th.ctx, &nodev1.GetInfoRequest{}); err != nil {
+	if _, err := nodev1connect.NewSystemServiceClient(th.client("/nodes/"+th.local)).GetInfo(th.ctx, &nodev1.GetInfoRequest{}); err != nil {
 		t.Fatalf("node GetInfo after blocked Shutdown: %v", err)
 	}
 }

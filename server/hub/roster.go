@@ -88,7 +88,7 @@ func (r *entryRoster) migrate() ([]byte, error) {
 	now := time.Now()
 	members := []*rosterv1.Member{{
 		Role:       rosterv1.Role_ROLE_ENTRY,
-		Id:         cmp.Or(slug(hostname), "entry"),
+		Id:         cmp.Or(slug(shortHostname(hostname)), "entry"),
 		Title:      hostname,
 		PublicKey:  root,
 		Origin:     r.h.cfg.Origin,
@@ -134,7 +134,13 @@ func (r *entryRoster) migrate() ([]byte, error) {
 	return root, r.h.store.SetMeta(rosterRootKey, root)
 }
 
-// slug turns a name into an id, e.g. "Mac-mini.local" → "mac-mini-local".
+// shortHostname is the hostname's first label: "Mac-mini" of "Mac-mini.local".
+func shortHostname(hostname string) string {
+	short, _, _ := strings.Cut(hostname, ".")
+	return short
+}
+
+// slug turns a name into an id, e.g. "Mac mini" → "mac-mini".
 func slug(name string) string {
 	return strings.Trim(slugUnsafe.ReplaceAllString(strings.ToLower(name), "-"), "-")
 }

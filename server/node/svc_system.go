@@ -77,7 +77,9 @@ func (s systemService) Shutdown(ctx context.Context, _ *nodev1.ShutdownRequest) 
 }
 
 func (s systemService) OpenControlBridge(ctx context.Context, stream nodev1connect.SystemServiceOpenControlBridgeServerStream) error {
-	return s.n.bridge.Serve(ctx, stream, s.n.roster.hello)
+	return s.n.bridge.Serve(ctx, stream, s.n.roster.hello, func(renamed map[string]string) error {
+		return s.n.sessions.RenameNodes(ctx, renamed)
+	})
 }
 
 func (s systemService) SyncRoster(ctx context.Context, req *nodev1.SyncRosterRequest) (*nodev1.SyncRosterResponse, error) {

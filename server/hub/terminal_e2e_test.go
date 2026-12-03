@@ -23,8 +23,8 @@ import (
 func TestTerminalThroughHub(t *testing.T) {
 	t.Setenv("SHELL", "/bin/sh")
 	th := startHub(t, tools(t), hub.Config{})
-	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
-	api := th.client("/nodes/local")
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
+	api := th.client("/nodes/" + th.local)
 	ws, err := nodev1connect.NewWorkspaceServiceClient(api).CreateWorkspace(th.ctx, &nodev1.CreateWorkspaceRequest{Path: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
@@ -37,7 +37,7 @@ func TestTerminalThroughHub(t *testing.T) {
 		t.Fatal(err)
 	}
 	name := created.Terminal.Name
-	wsURL := "ws" + strings.TrimPrefix(th.url, "http") + "/nodes/local/molchuan.node.v1.TerminalService/AttachTerminal"
+	wsURL := "ws" + strings.TrimPrefix(th.url, "http") + "/nodes/" + th.local + "/molchuan.node.v1.TerminalService/AttachTerminal"
 	bearer := http.Header{"Authorization": {"Bearer " + th.token}}
 
 	t.Run("signed out and cross-site sockets are refused", func(t *testing.T) {
@@ -186,8 +186,8 @@ func (c *terminalConn) outputUntilExit() *nodev1.TerminalExited {
 // interface, driven over the same WebSocket as a shell.
 func TestAgentTerminal(t *testing.T) {
 	th := startHub(t, tools(t), hub.Config{})
-	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
-	api := th.client("/nodes/local")
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
+	api := th.client("/nodes/" + th.local)
 	ws, err := nodev1connect.NewWorkspaceServiceClient(api).CreateWorkspace(th.ctx, &nodev1.CreateWorkspaceRequest{Path: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
@@ -204,7 +204,7 @@ func TestAgentTerminal(t *testing.T) {
 		t.Errorf("terminal %v", created.Terminal)
 	}
 
-	wsURL := "ws" + strings.TrimPrefix(th.url, "http") + "/nodes/local/molchuan.node.v1.TerminalService/AttachTerminal"
+	wsURL := "ws" + strings.TrimPrefix(th.url, "http") + "/nodes/" + th.local + "/molchuan.node.v1.TerminalService/AttachTerminal"
 	conn, _, err := websocket.Dial(th.ctx, wsURL, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + th.token}}})
 	if err != nil {
 		t.Fatal(err)
@@ -227,8 +227,8 @@ func TestAgentTerminal(t *testing.T) {
 func TestLargePaste(t *testing.T) {
 	t.Setenv("SHELL", "/bin/sh")
 	th := startHub(t, tools(t), hub.Config{})
-	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
-	api := th.client("/nodes/local")
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
+	api := th.client("/nodes/" + th.local)
 	ws, err := nodev1connect.NewWorkspaceServiceClient(api).CreateWorkspace(th.ctx, &nodev1.CreateWorkspaceRequest{Path: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
@@ -239,7 +239,7 @@ func TestLargePaste(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wsURL := "ws" + strings.TrimPrefix(th.url, "http") + "/nodes/local/molchuan.node.v1.TerminalService/AttachTerminal"
+	wsURL := "ws" + strings.TrimPrefix(th.url, "http") + "/nodes/" + th.local + "/molchuan.node.v1.TerminalService/AttachTerminal"
 	conn, _, err := websocket.Dial(th.ctx, wsURL, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + th.token}}})
 	if err != nil {
 		t.Fatal(err)

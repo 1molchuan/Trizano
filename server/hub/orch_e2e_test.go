@@ -14,10 +14,10 @@ import (
 
 func TestOrchestrationThroughHub(t *testing.T) {
 	th := startHub(t, tools(t), hub.Config{})
-	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
 
 	// External hub proxy must block /nodes/{id}/internal/* with 403.
-	req, _ := http.NewRequestWithContext(th.ctx, http.MethodPost, th.url+"/nodes/local/internal/orch/nodes.list", strings.NewReader("{}"))
+	req, _ := http.NewRequestWithContext(th.ctx, http.MethodPost, th.url+"/nodes/"+th.local+"/internal/orch/nodes.list", strings.NewReader("{}"))
 	req.Header.Set("Authorization", "Bearer "+th.token)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -29,8 +29,8 @@ func TestOrchestrationThroughHub(t *testing.T) {
 	}
 
 	// Start a parent session that delegates a watched child session via the real injected CLI.
-	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/local"))
-	parentName := createSession(t, th, "local", "molchuan-cli: delegate start --agent claude --task-name ChildAudit --watch --task sub_work")
+	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/" + th.local))
+	parentName := createSession(t, th, th.local, "molchuan-cli: delegate start --agent claude --task-name ChildAudit --watch --task sub_work")
 	waitFor(t, th.events, "parent initial turn ended", turnEnded(parentName))
 	initialView, err := sessions.GetSessionView(th.ctx, &nodev1.GetSessionViewRequest{Name: parentName})
 	if err != nil {
@@ -68,7 +68,7 @@ func TestOrchestrationThroughHub(t *testing.T) {
 			child = s
 		}
 	}
-	if child == nil || child.Title != "ChildAudit" || child.Parent.NodeId != "local" {
+	if child == nil || child.Title != "ChildAudit" || child.Parent.NodeId != th.local {
 		t.Fatalf("expected child session linked to %s, got %+v", parentName, list.Sessions)
 	}
 
@@ -86,7 +86,7 @@ func TestOrchestrationThroughHub(t *testing.T) {
 	}
 	var sawLocalNodeJSON bool
 	for _, it := range nodesView.Items {
-		if txt := it.GetText(); txt != nil && strings.Contains(txt.Text, `"localNodeId": "local"`) && strings.Contains(txt.Text, `"id": "local"`) {
+		if txt := it.GetText(); txt != nil && strings.Contains(txt.Text, `"localNodeId": "`+th.local+`"`) && strings.Contains(txt.Text, `"id": "`+th.local+`"`) {
 			sawLocalNodeJSON = true
 		}
 	}
@@ -128,15 +128,15 @@ func TestOrchestrationThroughHub(t *testing.T) {
 	// Test deterministic zero-LLM HandoffSession via Hub OrchestrationService.
 	orchAPI := hubv1connect.NewOrchestrationServiceClient(th.client(""))
 	handed, err := orchAPI.HandoffSession(th.ctx, &hubv1.HandoffSessionRequest{
-		SourceNode:    "local",
+		SourceNode:    th.local,
 		SourceSession: parentName,
-		TargetNode:    "local",
+		TargetNode:    th.local,
 		TargetAgent:   "claude",
 	})
 	if err != nil {
 		t.Fatalf("HandoffSession: %v", err)
 	}
-	if handed.TargetNode != "local" || handed.Session.GetHandoff().GetSourceSession() != parentName {
+	if handed.TargetNode != th.local || handed.Session.GetHandoff().GetSourceSession() != parentName {
 		t.Fatalf("handed = %+v", handed)
 	}
 	if !strings.Contains(handed.Session.Handoff.Preview, "<handoff_context>") {
@@ -170,12 +170,12 @@ func TestOrchestrationThroughHub(t *testing.T) {
 // of the session than it needs.
 func TestHandoffLongSession(t *testing.T) {
 	th := startHub(t, tools(t), hub.Config{})
-	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
 	// Four turns of 700 KiB, which the agent echoes: 5.6 MiB in all.
 	long := strings.Repeat("a long answer. ", 700<<10/15)
-	name := createSession(t, th, "local", long)
+	name := createSession(t, th, th.local, long)
 	waitFor(t, th.events, "first turn", turnEnded(name))
-	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/local"))
+	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/" + th.local))
 	for range 3 {
 		if _, err := sessions.SendMessage(th.ctx, &nodev1.SendMessageRequest{Session: name, Text: long}); err != nil {
 			t.Fatal(err)
@@ -184,7 +184,7 @@ func TestHandoffLongSession(t *testing.T) {
 	}
 
 	handed, err := hubv1connect.NewOrchestrationServiceClient(th.client("")).HandoffSession(th.ctx, &hubv1.HandoffSessionRequest{
-		SourceNode:    "local",
+		SourceNode:    th.local,
 		SourceSession: name,
 		TargetAgent:   "claude",
 	})
@@ -198,12 +198,12 @@ func TestHandoffLongSession(t *testing.T) {
 
 func TestWatchNeedsInputAnswerCompletedThroughHub(t *testing.T) {
 	th := startHub(t, tools(t), hub.Config{})
-	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
-	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/local"))
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
+	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/" + th.local))
 
 	// Parent delegates a child running `run` (triggers Bash approval prompt in fakeclaude)
 	// with --watch and a custom --note.
-	parentName := createSession(t, th, "local", "molchuan-cli: delegate start --agent claude --task-name ApprovalChild --watch --note keep-note --task run")
+	parentName := createSession(t, th, th.local, "molchuan-cli: delegate start --agent claude --task-name ApprovalChild --watch --note keep-note --task run")
 	waitFor(t, th.events, "parent initial turn ended", turnEnded(parentName))
 
 	// Parent wakes up with NEEDS_INPUT carrying prompt details and preserving --note.

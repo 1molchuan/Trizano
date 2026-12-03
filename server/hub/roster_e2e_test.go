@@ -23,7 +23,7 @@ import (
 // and the statement admitting the node itself.
 func TestRosterReachesTheNode(t *testing.T) {
 	th := startHub(t, tools(t), hub.Config{})
-	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
 	_, root, err := nodeauth.LoadKey(filepath.Join(th.dataDir, "identity.pem"))
 	if err != nil {
 		t.Fatal(err)

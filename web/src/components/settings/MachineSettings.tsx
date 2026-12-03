@@ -55,7 +55,7 @@ function nodeKindLabel(node: NodeData["node"]): string {
     case NodeKind.SSH:
       return "SSH";
     default:
-      if (node.name === "nodes/local") return "本机";
+      if (node.entryHost) return "本机";
       return node.transport === "reverse" ? "主动接入" : "SSH";
   }
 }
@@ -94,7 +94,7 @@ function MachineRow({ nodeId }: { nodeId: string }) {
       }
       description={<MachineState node={node} />}
       control={
-        nodeId !== "local" && (
+        !node.entryHost && (
           <Button size="xs" variant="ghost" className="text-destructive-foreground" onClick={() => void remove()}>
             移除
           </Button>

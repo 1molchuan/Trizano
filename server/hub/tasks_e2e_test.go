@@ -18,9 +18,9 @@ import (
 // completed.
 func TestTasksThroughHub(t *testing.T) {
 	th := startHub(t, tools(t), hub.Config{})
-	waitFor(t, th.events, "local node online", nodeOnline("nodes/local"))
-	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/local"))
-	name := createSession(t, th, "local", "bg with an agent")
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
+	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/" + th.local))
+	name := createSession(t, th, th.local, "bg with an agent")
 	waitFor(t, th.events, "the turn's end", turnEnded(name))
 	waitFor(t, th.events, "idle session", sessionIdle(name))
 

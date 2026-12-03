@@ -64,7 +64,7 @@ func TestDeviceAuth(t *testing.T) {
 		if connect.CodeOf(err) != connect.CodeUnauthenticated {
 			t.Errorf("ListNodes without a token: %v", err)
 		}
-		if status := post(t, th.url+"/nodes/local/molchuan.node.v1.AgentService/ListAgents", ""); status != http.StatusUnauthorized {
+		if status := post(t, th.url+"/nodes/"+th.local+"/molchuan.node.v1.AgentService/ListAgents", ""); status != http.StatusUnauthorized {
 			t.Errorf("node API without a token: %d", status)
 		}
 		if status := post(t, th.url+"/molchuan.hub.v1.NodeService/ListNodes", "molchuan_session=forged"); status != http.StatusUnauthorized {

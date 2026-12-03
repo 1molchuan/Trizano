@@ -101,7 +101,7 @@ export function routeLabel(url: URL): string {
 
 /** Label on the wire connecting a machine to its parent in the topology tree. */
 export function nodeLinkLabel(node: Node, nestedUnderHost: boolean): string {
-  if (node.kind === NodeKind.LOCAL || node.name === "nodes/local") return "本机";
+  if (node.kind === NodeKind.LOCAL || node.entryHost) return "本机";
   if (node.kind === NodeKind.REVERSE || node.transport === "reverse") return "← 主动接入";
   if (node.wslDistro) {
     if (!node.sshHost || nestedUnderHost) return "WSL";
@@ -117,13 +117,14 @@ export function nodeLinkLabel(node: Node, nestedUnderHost: boolean): string {
  * attach directly under the hub with an "SSH · WSL" link label.
  */
 export function buildTopology(nodesById: Record<string, Node>, order: string[]): TopoNode | null {
-  const localNode = nodesById.local;
-  if (!localNode) return null;
+  const hubId = order.find((id) => nodesById[id]?.entryHost);
+  if (!hubId) return null;
+  const localNode = nodesById[hubId]!;
 
   // Map sshHost -> non-WSL SSH node id so remote WSL distros can nest under their Windows host.
   const hostNodeBySSH = new Map<string, string>();
   for (const id of order) {
-    if (id === "local") continue;
+    if (id === hubId) continue;
     const n = nodesById[id];
     if (!n) continue;
     if (n.kind === NodeKind.SSH && n.sshHost && !n.wslDistro && !hostNodeBySSH.has(n.sshHost)) {
@@ -139,14 +140,14 @@ export function buildTopology(nodesById: Record<string, Node>, order: string[]):
   };
 
   for (const id of order) {
-    if (id === "local") continue;
+    if (id === hubId) continue;
     const n = nodesById[id];
     if (!n) continue;
     const hostId = n.kind === NodeKind.SSH && n.sshHost && n.wslDistro ? hostNodeBySSH.get(n.sshHost) : undefined;
     if (hostId) {
       pushChild(hostId, { id, node: n, nested: true });
     } else {
-      pushChild("local", { id, node: n, nested: false });
+      pushChild(hubId, { id, node: n, nested: false });
     }
   }
 
@@ -158,7 +159,7 @@ export function buildTopology(nodesById: Record<string, Node>, order: string[]):
     children: (childrenByParent.get(id) ?? []).map((c) => make(c.id, c.node, false, c.nested)),
   });
 
-  return make("local", localNode, true, false);
+  return make(hubId, localNode, true, false);
 }
 
 /** Computes 2D positions and wires for the wide-screen topology canvas. */
@@ -222,9 +223,9 @@ export function layoutTopology(root: TopoNode, clientToHubLabel: string): TopoLa
   const client: Box = { x: 0, y: HEAD + (body - CLIENT.h) / 2 };
   const hubPlaced = nodes[0]!;
   edges.unshift({
-    id: "client->local",
+    id: `client->${root.id}`,
     from: "client",
-    to: "local",
+    to: root.id,
     state: "online",
     label: clientToHubLabel,
     wire: wire(CLIENT.w, client.y + CLIENT.h / 2, hubPlaced.at.x, hubPlaced.at.y + CARD.h / 2),

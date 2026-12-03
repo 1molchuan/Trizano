@@ -18,26 +18,39 @@ import {
 
 function makeNode(
   id: string,
-  init: { title?: string; state?: NodeState; kind?: NodeKind; transport?: string; sshHost?: string; wslDistro?: string } = {},
+  init: {
+    title?: string;
+    state?: NodeState;
+    kind?: NodeKind;
+    transport?: string;
+    sshHost?: string;
+    wslDistro?: string;
+    entryHost?: boolean;
+  } = {},
 ): Node {
   return create(NodeSchema, {
     name: `nodes/${id}`,
     title: id,
     state: NodeState.ONLINE,
-    kind: id === "local" ? NodeKind.LOCAL : NodeKind.SSH,
-    transport: id === "local" ? "local" : `ssh ${id}`,
+    kind: NodeKind.SSH,
+    transport: `ssh ${id}`,
     ...init,
   });
+}
+
+/** The node on the hub's own machine. */
+function hubNode(id: string): Node {
+  return makeNode(id, { kind: NodeKind.LOCAL, transport: "local", entryHost: true });
 }
 
 describe("buildTopology & layoutTopology", () => {
   it("builds a two-tier tree when only local and direct machines exist", () => {
     const nodes: Record<string, Node> = {
-      local: makeNode("local", { title: "vps-89" }),
+      "vps-89": hubNode("vps-89"),
       mac: makeNode("mac", { sshHost: "mac", kind: NodeKind.SSH }),
       home: makeNode("home", { kind: NodeKind.REVERSE, transport: "reverse" }),
     };
-    const tree = buildTopology(nodes, ["local", "mac", "home"])!;
+    const tree = buildTopology(nodes, ["vps-89", "mac", "home"])!;
     expect(tree.children.map((c) => [c.id, c.linkLabel])).toEqual([
       ["mac", "SSH"],
       ["home", "← 主动接入"],
@@ -46,9 +59,9 @@ describe("buildTopology & layoutTopology", () => {
     const layout = layoutTopology(tree, "Tailscale");
     expect(layout.columns.map((c) => c.title)).toEqual(["此设备", "Hub", "机器"]);
     expect(layout.edges.map((e) => [e.id, e.label])).toEqual([
-      ["client->local", "Tailscale"],
-      ["local->mac", "SSH"],
-      ["local->home", "← 主动接入"],
+      ["client->vps-89", "Tailscale"],
+      ["vps-89->mac", "SSH"],
+      ["vps-89->home", "← 主动接入"],
     ]);
     const body = 2 * CARD.h + 16;
     expect(layout.height).toBe(HEAD + body);
@@ -57,14 +70,14 @@ describe("buildTopology & layoutTopology", () => {
 
   it("nests remote Windows WSL distros as a third tier when their SSH host is also a node", () => {
     const nodes: Record<string, Node> = {
-      local: makeNode("local"),
+      mini: hubNode("mini"),
       win: makeNode("win", { sshHost: "win-pc", kind: NodeKind.SSH }),
       wsl1: makeNode("wsl1", { sshHost: "win-pc", wslDistro: "Ubuntu-24.04", kind: NodeKind.SSH }),
       wsl2: makeNode("wsl2", { sshHost: "win-pc", wslDistro: "Debian", kind: NodeKind.SSH }),
       orphanWsl: makeNode("orphanWsl", { sshHost: "other-win", wslDistro: "Ubuntu", kind: NodeKind.SSH }),
       localWsl: makeNode("localWsl", { sshHost: "", wslDistro: "Ubuntu-22.04", kind: NodeKind.SSH }),
     };
-    const tree = buildTopology(nodes, ["local", "win", "wsl1", "wsl2", "orphanWsl", "localWsl"])!;
+    const tree = buildTopology(nodes, ["mini", "win", "wsl1", "wsl2", "orphanWsl", "localWsl"])!;
     expect(tree.children.map((c) => [c.id, c.linkLabel])).toEqual([
       ["win", "SSH"],
       ["orphanWsl", "SSH · WSL"],
@@ -86,7 +99,7 @@ describe("buildTopology & layoutTopology", () => {
     // Narrow-screen flattened list preserves hierarchy depths and link labels.
     const rows = flattenTopology(tree);
     expect(rows.map((r) => [r.id, r.depth, r.linkLabel])).toEqual([
-      ["local", 0, ""],
+      ["mini", 0, ""],
       ["win", 1, "SSH"],
       ["wsl1", 2, "WSL"],
       ["wsl2", 2, "WSL"],
@@ -96,7 +109,7 @@ describe("buildTopology & layoutTopology", () => {
   });
 
   it("omits remote columns when only the local hub node exists", () => {
-    const tree = buildTopology({ local: makeNode("local") }, ["local"])!;
+    const tree = buildTopology({ mini: hubNode("mini") }, ["mini"])!;
     const layout = layoutTopology(tree, "本机");
     expect(layout.columns.map((c) => c.title)).toEqual(["此设备", "Hub"]);
     expect(layout.nodes).toHaveLength(1);

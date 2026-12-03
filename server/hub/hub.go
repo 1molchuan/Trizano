@@ -44,7 +44,6 @@ const (
 	eventMaxBytes     = 4 << 20
 	eventMaxAge       = time.Hour
 	heartbeatInterval = 15 * time.Second
-	localNodeID       = "local"
 )
 
 type Config struct {
@@ -158,7 +157,11 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 		if h.localInstanceHash, err = nodeauth.InstanceHash(hostname, localRoot); err != nil {
 			return nil, fmt.Errorf("compute local node instance hash: %w", err)
 		}
-		h.localNode = localNodeID
+		if h.localNode, err = h.localNodeID(hostname); err != nil {
+			return nil, err
+		}
+		// The node was "local" before it was named like the others.
+		h.nodes.SetRenamed(map[string]string{"local": h.localNode})
 		h.nodes.Add(ctx, h.localNode, hostname, cfg.Local)
 	}
 	saved, err := st.Nodes()
@@ -173,6 +176,25 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 		}
 	}
 	return h, nil
+}
+
+// localNodeID returns the id of the node on the hub's own machine: one
+// freeID made of the hostname's first label the first time ("Mac-mini" of
+// "Mac-mini.local"), kept in the store from then on, as what the nodes
+// stored and the clients keep refer to it.
+func (h *Hub) localNodeID(hostname string) (string, error) {
+	stored, err := h.store.Meta("local_node_id")
+	if err != nil {
+		return "", err
+	}
+	if stored != nil {
+		return string(stored), nil
+	}
+	id, err := h.freeID(shortHostname(hostname), "")
+	if err != nil {
+		return "", err
+	}
+	return id, h.store.SetMeta("local_node_id", []byte(id))
 }
 
 // Close disconnects every node, ends the ssh master connections and closes
@@ -437,7 +459,7 @@ func (h *Hub) freeID(host, distro string) (string, error) {
 		name = host + "-" + distro
 	}
 	base := strings.Trim(slugUnsafe.ReplaceAllString(strings.ToLower(name), "-"), "-")
-	if base == "" || base == localNodeID {
+	if base == "" {
 		base = "node"
 	}
 	id := base

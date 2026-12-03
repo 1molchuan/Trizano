@@ -5,7 +5,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import type { Agent } from "@molchuan/proto/node/v1/agent";
 
 import { modelOf, pruneOptions, type OptionValues } from "./agentOptions";
-import { isRecord, parseJSON, readText, writeJSON } from "./safeStorage";
+import { isRecord, parseJSON, readText, removeItem, writeJSON, writeText } from "./safeStorage";
 
 export interface NewSessionPrefs {
   agent: string;
@@ -25,6 +25,18 @@ function subscribe(listener: () => void) {
 
 export function writePrefs(nodeId: string, prefs: NewSessionPrefs) {
   writeJSON(keyOf(nodeId), prefs);
+  for (const l of listeners) l();
+}
+
+/**
+ * Moves the prefs of the node on the hub's machine from "local", its id
+ * before it was named after its host, to its id now.
+ */
+export function moveLocalPrefs(nodeId: string) {
+  const raw = readText(keyOf("local"));
+  if (raw === null) return;
+  removeItem(keyOf("local"));
+  writeText(keyOf(nodeId), raw);
   for (const l of listeners) l();
 }
 
