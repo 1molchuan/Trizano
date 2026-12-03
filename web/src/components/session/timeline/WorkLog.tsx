@@ -46,18 +46,50 @@ export function useFold(forceOpen: boolean, initial = false): [open: boolean, to
   return [open, () => setOpen(!open)];
 }
 
-/** A work line; with details it toggles them open below itself. */
+/** A work line; with details it toggles them open below itself, or runs onClick while keeping a chevron for details. */
 export function LogRow({
   details,
   chevron,
   forceOpen = false,
+  onClick,
   ...line
-}: LineProps & { details?: ReactNode; chevron?: boolean; forceOpen?: boolean }) {
+}: LineProps & { details?: ReactNode; chevron?: boolean; forceOpen?: boolean; onClick?: () => void }) {
   const [open, toggle] = useFold(forceOpen);
-  if (details === undefined) {
+  if (details === undefined && !onClick) {
     return (
       <div className={rowClass}>
         <WorkLine {...line} />
+      </div>
+    );
+  }
+  if (onClick) {
+    return (
+      <div className={rowClass}>
+        <div className="flex min-w-0 items-center">
+          <button
+            type="button"
+            onClick={onClick}
+            className={cn("min-w-0 flex-1 cursor-pointer rounded-md text-left hover:bg-accent/50", focusRing)}
+          >
+            <WorkLine {...line} />
+          </button>
+          {details !== undefined && (
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-label={open ? "收起详情" : "展开详情"}
+              title={open ? "收起详情" : "展开详情"}
+              onClick={toggle}
+              className={cn(
+                "ms-0.5 flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
+                focusRing,
+              )}
+            >
+              <Chevron open={open} />
+            </button>
+          )}
+        </div>
+        {open && details}
       </div>
     );
   }
