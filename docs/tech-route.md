@@ -175,6 +175,8 @@ Mac mini 上的 hub 仍由 launchd 托管，不依赖桌面端。细节见 §4.6
 | `node/session` | 每个会话一个 actor goroutine，是该会话状态的唯一所有者；维护显示模型（items 和 rev），持久化 native handle。时间线只在用到时留在内存里：节点启动时只读会话行，有请求要用时间线才从库里载入；没有智能体进程的会话闲置 5 分钟后把它放掉（列出会话、置顶、归档、改名不会载入）。会话管理器负责智能体探测（结果按 CLI 版本缓存）、排队与插话、fork 与 rewind、交接、watch、原生会话导入（Claude Code、Codex 读 transcript，ACP 智能体经 `driver.Importer`，§5.3）、标题生成和用量回填（§5.4） |
 | `node/driver/*` | 智能体驱动，见 §5 |
 | `node/terminal` | PTY（`creack/pty`）上的登录 shell 和智能体原生界面；有 tmux 时持久化（将来可加 zellij、herdr，接口参考 Moshi 的 mux drivers） |
+| `node/ports` | 按需发现节点本机监听的开发服务器（Linux 读 `/proc/net/tcp{,6}` 与 `/proc/*/fd`，macOS 用 `lsof`，Windows 用 `netstat -ano` 加进程表），排除节点自身与托管 Chromium，仅保留归属工作区或 `GET /` 返回 `text/html` 的端口（探测结果按 `(port, pid)` 缓存），按 `<title>` / 工作区+框架 / 入口脚本起名；支持发 SIGTERM 停止进程 |
+| `node/browser` | 单一所有者 actor goroutine 管理节点浏览器状态：按需探测系统 Chromium/Chrome/Edge（不自动下载）并以 `--headless=new` 拉起（`sysproc` 托管进程树，0 标签 60 秒或无观察者 10 分钟关闭以省资源，休眠保留标签 URL）；自写基于 `coder/websocket` 的轻量 CDP 客户端（单连接 `flatten` 多路复用），支持 `Page.startScreencast` 2 帧背压串流、输入合批、自动应答 JS 弹窗、`window.open` 接管为新标签，以及 `go:embed` 嵌入的页内批注脚本（穿透 open Shadow DOM、Moshi 优先级源码定位、区域元素摘要、CDP 裁剪截图复用 `/attachments`） |
 | `node/files` | 浏览目录、读文件、模糊搜索、上传附件；所有路径经 `os.Root` 限制在工作区内，符号链接也越不出去。附件随会话走：消息发出或排队时在库里记下它属于哪个会话（fork 共享源会话的），删会话时删掉只有它有的附件；上传后一天还没随消息发出的，节点启动时清掉 |
 | `node/git` | 经 git CLI 读写：status、diff、log、分支、暂存、提交、推送、worktree |
 | `node/store` | SQLite：工作区、会话、items、任务、智能体目录、设置、watch、用量记录、终端、附件归属。行里存 protobuf 编码的消息，表结构不随字段变。时间线每条 item 单独提交，所以用 WAL 加 `synchronous=NORMAL`：提交不等落盘，断电可能丢最后几条，节点进程崩溃不会 |
@@ -183,8 +185,8 @@ Mac mini 上的 hub 仍由 launchd 托管，不依赖桌面端。细节见 §4.6
 
 ```
 proto/molchuan/hub/v1    AuthService · NodeEnrollmentService · DeviceService · NodeService · EventService · OrchestrationService · UsageService
-proto/molchuan/node/v1   WorkspaceService · SessionService · AgentService · TerminalService · PreviewService · FileService · GitService
-                         SystemService · UsageService · EventService；item.proto 是时间线的显示模型
+proto/molchuan/node/v1   WorkspaceService · SessionService · AgentService · TerminalService · PreviewService · PortService · BrowserService
+                         FileService · GitService · SystemService · UsageService · EventService；item.proto 是时间线的显示模型
 ```
 
 hub 自己的服务（`molchuan.hub.v1`）：
@@ -216,6 +218,8 @@ hub 自己的服务（`molchuan.hub.v1`）：
   - **连接映射**：客户端在本地监听 `127.0.0.1:<port>`，每个 accepted 本地 TCP 连接独立打开一条到 `/nodes/{node}/molchuan.node.v1.PreviewService/Dial` 的 WebSocket（沿用已登录设备鉴权与 Origin 校验），每条二进制帧是一条 protobuf 编码的 `DialRequest` 或 `DialResponse`。
   - **首帧与半关闭**：客户端建连后的第一帧必须是 `DialRequest{open: {port}}`（`port` 范围 `1–65535`，节点只拨自身 `127.0.0.1:<port>`，调用方不能指定主机）；之后双方收发 `data` 字节块。任意一方写完（TCP FIN）发送 `close_write` 做半关闭，另一方仍可继续读取，直到双方均关闭才正常结束（HTTP keep-alive 复用与 WebSocket 升级均原样工作）。
   - **关闭码**：`1000` 表示双方正常半关闭完成；`1003` 表示客户端发来的帧不是 `DialRequest`；`4400`–`4404`（`4400` 加 HTTP 状态码）表示重试无意义的错误（如 `4400` 端口未监听或首帧/端口非法、`4401` 未认证、`4403` 无权限、`4404` 节点不存在），客户端应直接关闭本地 TCP 连接并提示原因、不重试；`1011` 表示瞬态或传输错误（如节点离线、上游连接中断）。
+- **PortService**：`WatchPorts`（server-stream，只在有流打开时每 3 秒扫描，首帧全量、变化再推）、`KillPort`（SIGTERM / Windows 终止进程）
+- **BrowserService**：`ListTabs`、`CreateTab`（无浏览器返回 `FailedPrecondition` 加安装提示）、`CloseTab`、`AttachTab`（双向流；浏览器经 hub `/nodes/{node}/molchuan.node.v1.BrowserService/AttachTab` 走 WS 桥接，帧带 seq 与 ack 背压、输入合批、锁定预设或跟随活跃操作者视口）、`CaptureAnnotation`（点选或框选元素元数据 + 长边 ≤ 1024px 的裁剪 PNG 附件）；标签变化经 `EventService.Watch` 广播（`BrowserTabChanged` / `BrowserTabRemoved`）
 - **FileService**：`ListDirectory`、`ReadFile`、`SearchFiles`（模糊搜索）、`ReadExternalFile`（只读打开工作区外的智能体产物：符号链接解析后须落在工作区、会话 Worktree 或 `~/.claude`、`~/.codex`、`~/.gemini`、`~/.agents`、`/tmp` 内，拒绝 `~/.ssh`、`*.pem`、`*.key`、`.env*` 等凭据，限 1 MiB）
 - **GitService**：`GetGitStatus`、`GetGitDiff`、`ListCommits`、`ListBranches`、`SwitchBranch`、`StageFiles`、`UnstageFiles`、`DiscardFiles`、`CommitChanges`、`PushBranch`
 - **SystemService**：`GetInfo`（含静态主机信息 `kernel`、`os_name`、`cpu_model`、`cpu_cores`、节点公钥 `public_key` 与最新健康快照）、`Shutdown`（构建替换用）、`GetSettings`、`UpdateSettings`、`GetHealth`、`WatchHealth`（server-stream，首帧回放 5 分钟环形缓冲历史，之后每 2 秒推送；`detail=true` 时附带网卡速率、各挂载点磁盘、Top CPU/内存聚合进程）、`OpenControlBridge`（hub 与节点之间的双向控制流，§5.5）、`SyncRoster`（与入口双向补齐名册条：节点收下自己没有的条，返回自己持有的全部条；根由属主通道首次设定，反向连接只能设定 `entries.json` 钉住的根，之后根不同返回 `PermissionDenied`；有新条时发 `RosterChanged` 事件，节点从名册里公钥等于自己的成员得知自己的 ID，被名册移除时停止全部反向连接器。见 [decentralization-spec.md](decentralization-spec.md) S7、S8.6）
@@ -229,7 +233,7 @@ hub 自己的服务（`molchuan.hub.v1`）：
   - 侧栏：主导航（新会话、用量统计、机器节点 `/machines`）与 设备（在线状态、轻量 30 秒健康摘要）→ 工作区 → 会话；原生会话导入保留在新会话页顶栏，机器增删编辑仅保留在「设置 → 机器」
   - 机器总览页（`/machines`）：只读拓扑树（此设备 → Hub → 机器 → 远端 Windows 下的 WSL 第三层，标明本机 / SSH / WSL / `← 主动接入`，窄屏自动退化为带连线的缩进列表）与对标 Moshi 的实时探针详情（手写 SVG 折线/面积图、每核 CPU、内存与交换明细、网卡下行青/上行紫曲线、挂载点可用空间、Top 进程；经 `WatchHealth` 流式订阅，离页即断开，旧节点 `Unimplemented` 错误直接展示）
   - 主区：ChatView，包括时间线（进行中的一轮折叠成三级，外面显示总计）、工具调用分组、计划/提问卡片、讨论室群聊时间线（智能体品牌头像、角色、立场与置信度胶囊、点击跳到参与者子会话、就地刷新的轮次进度卡）、Composer（选智能体、模型、模式，排队与插话，`/` 命令和技能，`@` 文件或讨论室参与者，附件，讨论室"立即总结"）。新建会话页支持在单智能体与讨论室（选预设、配置参与者）之间切换。待批准的工具调用只在 Composer 上方的审批卡里操作（多条时可逐条切换，Enter 允许一次、Esc 拒绝），时间线里对应位置只显示一行只读状态，点击跳到审批卡
-  - 右侧：仿 Codex App 渐进式披露的标签化工作台（无常驻右缘图标轨，收起态 0px 边缘占位）。会话顶栏右上角放面板开关与事件驱动的 `+N −M` 改动胶囊；展开后开关移至最右列顶栏右上角，标签栏带 `+` 新标签按钮与布局菜单，空布局或点 `+` 时显示瞬态「新标签页」启动页（工作区文件模糊搜索、快速打开卡片、最近文件与工作区脚本）。默认一列，打开的窗格（后台任务、终端、更改、文件、侧栏对话）都是这一列的标签；需要并排时可以把标签拆到第二列（最多两列）。终端、文件、侧栏对话切到其他标签或启动页时保持挂载（终端连接不断），更改和后台任务切回时重新挂载。聊天区与工作台合计宽度不少于 900px 时并排停靠，否则浮在聊天上方；1024–1360px 的窗口打开工作台时临时收起左侧栏（不改保存的偏好），关闭后恢复。拖拽列宽和分屏比例期间直接改 DOM，松手才写入状态
+  - 右侧：仿 Codex App 渐进式披露的标签化工作台（无常驻右缘图标轨，收起态 0px 边缘占位）。会话顶栏右上角放面板开关与事件驱动的 `+N −M` 改动胶囊；展开后开关移至最右列顶栏右上角，标签栏带 `+` 新标签按钮与布局菜单，空布局或点 `+` 时显示瞬态「新标签页」启动页（搜索文件或直接输入 URL 打开浏览器、快速打开卡片、最近文件、工作区脚本与开发服务器列表）。默认一列，打开的窗格（后台任务、终端、更改、文件、侧栏对话、服务、浏览器）都是这一列的标签；需要并排时可以把标签拆到第二列（最多两列）。终端、文件、侧栏对话、浏览器切到其他标签或启动页时保持挂载（终端与浏览器连接不断），更改、后台任务、服务切回时重新挂载。浏览器窗格支持节点多标签切换、地址栏/导航、自动与预设视口（手机/平板/桌面）、隐藏 textarea 处理中文 IME 与粘贴、手机触控单击/拖滚，以及仿 Codex App 的批注模式（悬停高亮、点选元素或拖框选区、按住空格临时操作网页、编号图钉、批注卡片攒在 Composer 上方并可单条去掉截图，发送时拼成结构化文本连同图片附件一并发出）。聊天区与工作台合计宽度不少于 900px 时并排停靠，否则浮在聊天上方；1024–1360px 的窗口打开工作台时临时收起左侧栏（不改保存的偏好），关闭后恢复。拖拽列宽和分屏比例期间直接改 DOM，松手才写入状态
   - Esc 由统一的浮层栈仲裁（`web/src/state/overlay.ts`），每次只关闭最上面一层；Base UI 的弹窗、菜单、浮层自己处理 Esc，排在所有层之上。运行中的回合在输入框里按 Esc 直接停止，焦点不在输入框时要 1.5 秒内按两次
   - 终端也有全屏终端页
   - 用量页：按节点、智能体、模型和日期汇总 token 和费用（不再混放主机健康遥测）
