@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-import type { TextAnnotation } from "~/lib/annotations";
+import type { AnnotationLocation, TextAnnotation } from "~/lib/annotations";
 
 let annSeq = 0;
 const EMPTY: TextAnnotation[] = [];
@@ -16,8 +16,10 @@ export function useScopeAnnotations(scope: string): TextAnnotation[] {
 }
 
 export const annotationsStore = {
-  add(scope: string, itemId: string, quote: string, note: string) {
-    const entry: TextAnnotation = { id: `ann-${++annSeq}`, itemId, quote, note };
+  add(scope: string, itemId: string, quote: string, note: string, location?: AnnotationLocation) {
+    const entry: TextAnnotation = location
+      ? { id: `ann-${++annSeq}`, itemId, quote, note, location }
+      : { id: `ann-${++annSeq}`, itemId, quote, note };
     useAnnotationsStore.setState((s) => ({
       byScope: { ...s.byScope, [scope]: [...(s.byScope[scope] ?? EMPTY), entry] },
     }));
