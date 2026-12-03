@@ -105,7 +105,7 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 	n.review = review.NewManager(st, layout.ReviewBlobs(), n.publish)
 	n.terminals = terminal.NewManager(n.publish)
 	n.terminals.EnablePersistence(st, filepath.Join(filepath.Dir(layout.Socket()), "tmux.sock"))
-	if n.workspaces, err = loadWorkspaces(st, n.publish); err != nil {
+	if n.workspaces, err = loadWorkspaces(st, n.publish, layout.Scripts()); err != nil {
 		st.Close()
 		return nil, err
 	}

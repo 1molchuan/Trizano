@@ -19,7 +19,7 @@ func TestWorkspaceRealPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	w, err := loadWorkspaces(st, func(*nodev1.Event) {})
+	w, err := loadWorkspaces(st, func(*nodev1.Event) {}, filepath.Join(t.TempDir(), "scripts.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestUpdateWorkspace(t *testing.T) {
 	}
 	defer st.Close()
 	var events []*nodev1.Event
-	w, err := loadWorkspaces(st, func(ev *nodev1.Event) { events = append(events, ev) })
+	w, err := loadWorkspaces(st, func(ev *nodev1.Event) { events = append(events, ev) }, filepath.Join(t.TempDir(), "scripts.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestUpdateWorkspace(t *testing.T) {
 		t.Errorf("a script without a command: %v", err)
 	}
 
-	reloaded, err := loadWorkspaces(st, func(*nodev1.Event) {})
+	reloaded, err := loadWorkspaces(st, func(*nodev1.Event) {}, filepath.Join(t.TempDir(), "scripts.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestCreateWorkspaceTitle(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	w, err := loadWorkspaces(st, func(*nodev1.Event) {})
+	w, err := loadWorkspaces(st, func(*nodev1.Event) {}, filepath.Join(t.TempDir(), "scripts.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
