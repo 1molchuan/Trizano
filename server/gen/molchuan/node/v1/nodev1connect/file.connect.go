@@ -28,6 +28,8 @@ const (
 	FileServiceListDirectoryProcedure = "/molchuan.node.v1.FileService/ListDirectory"
 	// FileServiceReadFileProcedure is the procedure name of the FileService's ReadFile RPC.
 	FileServiceReadFileProcedure = "/molchuan.node.v1.FileService/ReadFile"
+	// FileServiceWriteFileProcedure is the procedure name of the FileService's WriteFile RPC.
+	FileServiceWriteFileProcedure = "/molchuan.node.v1.FileService/WriteFile"
 	// FileServiceSearchFilesProcedure is the procedure name of the FileService's SearchFiles RPC.
 	FileServiceSearchFilesProcedure = "/molchuan.node.v1.FileService/SearchFiles"
 	// FileServiceReadExternalFileProcedure is the procedure name of the FileService's ReadExternalFile
@@ -50,6 +52,13 @@ var (
 			Procedure:  FileServiceReadFileProcedure,
 		}
 	})
+	fileServiceWriteFileSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_file_proto.Services().ByName("FileService").Methods().ByName("WriteFile"),
+			Procedure:  FileServiceWriteFileProcedure,
+		}
+	})
 	fileServiceSearchFilesSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -70,6 +79,10 @@ var (
 type FileServiceClient interface {
 	ListDirectory(context.Context, *v1.ListDirectoryRequest) (*v1.ListDirectoryResponse, error)
 	ReadFile(context.Context, *v1.ReadFileRequest) (*v1.ReadFileResponse, error)
+	// Writes a text file of a workspace, making its directories as needed.
+	// Fails with FAILED_PRECONDITION when the file on disk is not the one the
+	// caller read (see WriteFileRequest.expected_sha256).
+	WriteFile(context.Context, *v1.WriteFileRequest) (*v1.WriteFileResponse, error)
 	// Fuzzy-matches the paths of a workspace's files and directories, as for an
 	// @ mention or a file picker. Files git ignores are left out.
 	SearchFiles(context.Context, *v1.SearchFilesRequest) (*v1.SearchFilesResponse, error)
@@ -92,6 +105,10 @@ func NewFileServiceClient(client *connect.Client) FileServiceClient {
 type FileServiceHandler interface {
 	ListDirectory(context.Context, *v1.ListDirectoryRequest) (*v1.ListDirectoryResponse, error)
 	ReadFile(context.Context, *v1.ReadFileRequest) (*v1.ReadFileResponse, error)
+	// Writes a text file of a workspace, making its directories as needed.
+	// Fails with FAILED_PRECONDITION when the file on disk is not the one the
+	// caller read (see WriteFileRequest.expected_sha256).
+	WriteFile(context.Context, *v1.WriteFileRequest) (*v1.WriteFileResponse, error)
 	// Fuzzy-matches the paths of a workspace's files and directories, as for an
 	// @ mention or a file picker. Files git ignores are left out.
 	SearchFiles(context.Context, *v1.SearchFilesRequest) (*v1.SearchFilesResponse, error)
@@ -111,6 +128,7 @@ func RegisterFileServiceHandler(server *connect.Server, svc FileServiceHandler) 
 	server.Register(
 		connect.Method{Spec: fileServiceListDirectorySpec(), Handler: adapter.listDirectory},
 		connect.Method{Spec: fileServiceReadFileSpec(), Handler: adapter.readFile},
+		connect.Method{Spec: fileServiceWriteFileSpec(), Handler: adapter.writeFile},
 		connect.Method{Spec: fileServiceSearchFilesSpec(), Handler: adapter.searchFiles},
 		connect.Method{Spec: fileServiceReadExternalFileSpec(), Handler: adapter.readExternalFile},
 	)
@@ -125,6 +143,10 @@ func (UnimplementedFileServiceHandler) ListDirectory(context.Context, *v1.ListDi
 
 func (UnimplementedFileServiceHandler) ReadFile(context.Context, *v1.ReadFileRequest) (*v1.ReadFileResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.FileService.ReadFile is not implemented")
+}
+
+func (UnimplementedFileServiceHandler) WriteFile(context.Context, *v1.WriteFileRequest) (*v1.WriteFileResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.FileService.WriteFile is not implemented")
 }
 
 func (UnimplementedFileServiceHandler) SearchFiles(context.Context, *v1.SearchFilesRequest) (*v1.SearchFilesResponse, error) {
@@ -150,6 +172,14 @@ func (c *fileServiceClient) ListDirectory(ctx context.Context, req *v1.ListDirec
 func (c *fileServiceClient) ReadFile(ctx context.Context, req *v1.ReadFileRequest) (*v1.ReadFileResponse, error) {
 	var res v1.ReadFileResponse
 	if err := c.client.CallUnary(ctx, fileServiceReadFileSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *fileServiceClient) WriteFile(ctx context.Context, req *v1.WriteFileRequest) (*v1.WriteFileResponse, error) {
+	var res v1.WriteFileResponse
+	if err := c.client.CallUnary(ctx, fileServiceWriteFileSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -191,6 +221,18 @@ func (h fileServiceHandler) readFile(ctx context.Context, _ connect.Spec, stream
 		return err
 	}
 	res, err := h.svc.ReadFile(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h fileServiceHandler) writeFile(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.WriteFileRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.WriteFile(ctx, &req)
 	if err != nil {
 		return err
 	}

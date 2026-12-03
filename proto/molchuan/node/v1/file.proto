@@ -16,6 +16,10 @@ option java_multiple_files = true;
 service FileService {
   rpc ListDirectory(ListDirectoryRequest) returns (ListDirectoryResponse);
   rpc ReadFile(ReadFileRequest) returns (ReadFileResponse);
+  // Writes a text file of a workspace, making its directories as needed.
+  // Fails with FAILED_PRECONDITION when the file on disk is not the one the
+  // caller read (see WriteFileRequest.expected_sha256).
+  rpc WriteFile(WriteFileRequest) returns (WriteFileResponse);
   // Fuzzy-matches the paths of a workspace's files and directories, as for an
   // @ mention or a file picker. Files git ignores are left out.
   rpc SearchFiles(SearchFilesRequest) returns (SearchFilesResponse);
@@ -69,6 +73,26 @@ message ReadFileResponse {
   bool binary = 4;
   // The file is longer than text.
   bool truncated = 5;
+  // Lowercase hex SHA-256 of the file's bytes; empty for a binary file and
+  // for one longer than text.
+  string sha256 = 6;
+}
+
+message WriteFileRequest {
+  string workspace = 1;
+  string path = 2;
+  // The file's whole new text, written as UTF-8.
+  string text = 3;
+  // The sha256 ReadFile or WriteFile last gave for the file; empty for a file
+  // that is to be created and must not exist yet.
+  string expected_sha256 = 4;
+  // Write over whatever is on disk; expected_sha256 is then not checked.
+  bool force = 5;
+}
+
+message WriteFileResponse {
+  FileInfo file = 1;
+  string sha256 = 2;
 }
 
 message ReadExternalFileRequest {

@@ -286,7 +286,10 @@ type ReadFileResponse struct {
 	Text   string `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
 	Binary bool   `protobuf:"varint,4,opt,name=binary,proto3" json:"binary,omitempty"`
 	// The file is longer than text.
-	Truncated     bool `protobuf:"varint,5,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	Truncated bool `protobuf:"varint,5,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	// Lowercase hex SHA-256 of the file's bytes; empty for a binary file and
+	// for one longer than text.
+	Sha256        string `protobuf:"bytes,6,opt,name=sha256,proto3" json:"sha256,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -356,6 +359,145 @@ func (x *ReadFileResponse) GetTruncated() bool {
 	return false
 }
 
+func (x *ReadFileResponse) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+type WriteFileRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Workspace string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	Path      string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	// The file's whole new text, written as UTF-8.
+	Text string `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	// The sha256 ReadFile or WriteFile last gave for the file; empty for a file
+	// that is to be created and must not exist yet.
+	ExpectedSha256 string `protobuf:"bytes,4,opt,name=expected_sha256,json=expectedSha256,proto3" json:"expected_sha256,omitempty"`
+	// Write over whatever is on disk; expected_sha256 is then not checked.
+	Force         bool `protobuf:"varint,5,opt,name=force,proto3" json:"force,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WriteFileRequest) Reset() {
+	*x = WriteFileRequest{}
+	mi := &file_molchuan_node_v1_file_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WriteFileRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WriteFileRequest) ProtoMessage() {}
+
+func (x *WriteFileRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_file_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WriteFileRequest.ProtoReflect.Descriptor instead.
+func (*WriteFileRequest) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_file_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *WriteFileRequest) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+func (x *WriteFileRequest) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *WriteFileRequest) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *WriteFileRequest) GetExpectedSha256() string {
+	if x != nil {
+		return x.ExpectedSha256
+	}
+	return ""
+}
+
+func (x *WriteFileRequest) GetForce() bool {
+	if x != nil {
+		return x.Force
+	}
+	return false
+}
+
+type WriteFileResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	File          *FileInfo              `protobuf:"bytes,1,opt,name=file,proto3" json:"file,omitempty"`
+	Sha256        string                 `protobuf:"bytes,2,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WriteFileResponse) Reset() {
+	*x = WriteFileResponse{}
+	mi := &file_molchuan_node_v1_file_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WriteFileResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WriteFileResponse) ProtoMessage() {}
+
+func (x *WriteFileResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_file_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WriteFileResponse.ProtoReflect.Descriptor instead.
+func (*WriteFileResponse) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_file_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *WriteFileResponse) GetFile() *FileInfo {
+	if x != nil {
+		return x.File
+	}
+	return nil
+}
+
+func (x *WriteFileResponse) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
 type ReadExternalFileRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Absolute, or "~/..." under the home directory of the node's user.
@@ -366,7 +508,7 @@ type ReadExternalFileRequest struct {
 
 func (x *ReadExternalFileRequest) Reset() {
 	*x = ReadExternalFileRequest{}
-	mi := &file_molchuan_node_v1_file_proto_msgTypes[5]
+	mi := &file_molchuan_node_v1_file_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -378,7 +520,7 @@ func (x *ReadExternalFileRequest) String() string {
 func (*ReadExternalFileRequest) ProtoMessage() {}
 
 func (x *ReadExternalFileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_file_proto_msgTypes[5]
+	mi := &file_molchuan_node_v1_file_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -391,7 +533,7 @@ func (x *ReadExternalFileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadExternalFileRequest.ProtoReflect.Descriptor instead.
 func (*ReadExternalFileRequest) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_file_proto_rawDescGZIP(), []int{5}
+	return file_molchuan_node_v1_file_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ReadExternalFileRequest) GetPath() string {
@@ -416,7 +558,7 @@ type ReadExternalFileResponse struct {
 
 func (x *ReadExternalFileResponse) Reset() {
 	*x = ReadExternalFileResponse{}
-	mi := &file_molchuan_node_v1_file_proto_msgTypes[6]
+	mi := &file_molchuan_node_v1_file_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -428,7 +570,7 @@ func (x *ReadExternalFileResponse) String() string {
 func (*ReadExternalFileResponse) ProtoMessage() {}
 
 func (x *ReadExternalFileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_file_proto_msgTypes[6]
+	mi := &file_molchuan_node_v1_file_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -441,7 +583,7 @@ func (x *ReadExternalFileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadExternalFileResponse.ProtoReflect.Descriptor instead.
 func (*ReadExternalFileResponse) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_file_proto_rawDescGZIP(), []int{6}
+	return file_molchuan_node_v1_file_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ReadExternalFileResponse) GetFile() *FileInfo {
@@ -484,7 +626,7 @@ type SearchFilesRequest struct {
 
 func (x *SearchFilesRequest) Reset() {
 	*x = SearchFilesRequest{}
-	mi := &file_molchuan_node_v1_file_proto_msgTypes[7]
+	mi := &file_molchuan_node_v1_file_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -496,7 +638,7 @@ func (x *SearchFilesRequest) String() string {
 func (*SearchFilesRequest) ProtoMessage() {}
 
 func (x *SearchFilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_file_proto_msgTypes[7]
+	mi := &file_molchuan_node_v1_file_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -509,7 +651,7 @@ func (x *SearchFilesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchFilesRequest.ProtoReflect.Descriptor instead.
 func (*SearchFilesRequest) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_file_proto_rawDescGZIP(), []int{7}
+	return file_molchuan_node_v1_file_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *SearchFilesRequest) GetWorkspace() string {
@@ -543,7 +685,7 @@ type SearchFilesResponse struct {
 
 func (x *SearchFilesResponse) Reset() {
 	*x = SearchFilesResponse{}
-	mi := &file_molchuan_node_v1_file_proto_msgTypes[8]
+	mi := &file_molchuan_node_v1_file_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -555,7 +697,7 @@ func (x *SearchFilesResponse) String() string {
 func (*SearchFilesResponse) ProtoMessage() {}
 
 func (x *SearchFilesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_file_proto_msgTypes[8]
+	mi := &file_molchuan_node_v1_file_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -568,7 +710,7 @@ func (x *SearchFilesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchFilesResponse.ProtoReflect.Descriptor instead.
 func (*SearchFilesResponse) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_file_proto_rawDescGZIP(), []int{8}
+	return file_molchuan_node_v1_file_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *SearchFilesResponse) GetMatches() []*FileMatch {
@@ -590,7 +732,7 @@ type FileMatch struct {
 
 func (x *FileMatch) Reset() {
 	*x = FileMatch{}
-	mi := &file_molchuan_node_v1_file_proto_msgTypes[9]
+	mi := &file_molchuan_node_v1_file_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -602,7 +744,7 @@ func (x *FileMatch) String() string {
 func (*FileMatch) ProtoMessage() {}
 
 func (x *FileMatch) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_file_proto_msgTypes[9]
+	mi := &file_molchuan_node_v1_file_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -615,7 +757,7 @@ func (x *FileMatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileMatch.ProtoReflect.Descriptor instead.
 func (*FileMatch) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_file_proto_rawDescGZIP(), []int{9}
+	return file_molchuan_node_v1_file_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *FileMatch) GetPath() string {
@@ -661,13 +803,23 @@ const file_molchuan_node_v1_file_proto_rawDesc = "" +
 	"\ttruncated\x18\x03 \x01(\bR\ttruncated\"C\n" +
 	"\x0fReadFileRequest\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x12\n" +
-	"\x04path\x18\x02 \x01(\tR\x04path\"\xa9\x01\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\"\xc1\x01\n" +
 	"\x10ReadFileResponse\x12.\n" +
 	"\x04file\x18\x01 \x01(\v2\x1a.molchuan.node.v1.FileInfoR\x04file\x12\x1b\n" +
 	"\tmime_type\x18\x02 \x01(\tR\bmimeType\x12\x12\n" +
 	"\x04text\x18\x03 \x01(\tR\x04text\x12\x16\n" +
 	"\x06binary\x18\x04 \x01(\bR\x06binary\x12\x1c\n" +
-	"\ttruncated\x18\x05 \x01(\bR\ttruncated\"-\n" +
+	"\ttruncated\x18\x05 \x01(\bR\ttruncated\x12\x16\n" +
+	"\x06sha256\x18\x06 \x01(\tR\x06sha256\"\x97\x01\n" +
+	"\x10WriteFileRequest\x12\x1c\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x12\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\x12\x12\n" +
+	"\x04text\x18\x03 \x01(\tR\x04text\x12'\n" +
+	"\x0fexpected_sha256\x18\x04 \x01(\tR\x0eexpectedSha256\x12\x14\n" +
+	"\x05force\x18\x05 \x01(\bR\x05force\"[\n" +
+	"\x11WriteFileResponse\x12.\n" +
+	"\x04file\x18\x01 \x01(\v2\x1a.molchuan.node.v1.FileInfoR\x04file\x12\x16\n" +
+	"\x06sha256\x18\x02 \x01(\tR\x06sha256\"-\n" +
 	"\x17ReadExternalFileRequest\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\"\x93\x01\n" +
 	"\x18ReadExternalFileResponse\x12.\n" +
@@ -684,10 +836,11 @@ const file_molchuan_node_v1_file_proto_rawDesc = "" +
 	"\tFileMatch\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1c\n" +
 	"\tdirectory\x18\x02 \x01(\bR\tdirectory\x12\x1c\n" +
-	"\tpositions\x18\x03 \x03(\x05R\tpositions2\x89\x03\n" +
+	"\tpositions\x18\x03 \x03(\x05R\tpositions2\xdf\x03\n" +
 	"\vFileService\x12`\n" +
 	"\rListDirectory\x12&.molchuan.node.v1.ListDirectoryRequest\x1a'.molchuan.node.v1.ListDirectoryResponse\x12Q\n" +
-	"\bReadFile\x12!.molchuan.node.v1.ReadFileRequest\x1a\".molchuan.node.v1.ReadFileResponse\x12Z\n" +
+	"\bReadFile\x12!.molchuan.node.v1.ReadFileRequest\x1a\".molchuan.node.v1.ReadFileResponse\x12T\n" +
+	"\tWriteFile\x12\".molchuan.node.v1.WriteFileRequest\x1a#.molchuan.node.v1.WriteFileResponse\x12Z\n" +
 	"\vSearchFiles\x12$.molchuan.node.v1.SearchFilesRequest\x1a%.molchuan.node.v1.SearchFilesResponse\x12i\n" +
 	"\x10ReadExternalFile\x12).molchuan.node.v1.ReadExternalFileRequest\x1a*.molchuan.node.v1.ReadExternalFileResponseB\xcb\x01\n" +
 	"\x14com.molchuan.node.v1B\tFileProtoP\x01ZFgithub.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1;nodev1\xa2\x02\x03MNX\xaa\x02\x10Molchuan.Node.V1\xca\x02\x10Molchuan\\Node\\V1\xe2\x02\x1cMolchuan\\Node\\V1\\GPBMetadata\xea\x02\x12Molchuan::Node::V1b\x06proto3"
@@ -704,40 +857,45 @@ func file_molchuan_node_v1_file_proto_rawDescGZIP() []byte {
 	return file_molchuan_node_v1_file_proto_rawDescData
 }
 
-var file_molchuan_node_v1_file_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_molchuan_node_v1_file_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_molchuan_node_v1_file_proto_goTypes = []any{
 	(*FileInfo)(nil),                 // 0: molchuan.node.v1.FileInfo
 	(*ListDirectoryRequest)(nil),     // 1: molchuan.node.v1.ListDirectoryRequest
 	(*ListDirectoryResponse)(nil),    // 2: molchuan.node.v1.ListDirectoryResponse
 	(*ReadFileRequest)(nil),          // 3: molchuan.node.v1.ReadFileRequest
 	(*ReadFileResponse)(nil),         // 4: molchuan.node.v1.ReadFileResponse
-	(*ReadExternalFileRequest)(nil),  // 5: molchuan.node.v1.ReadExternalFileRequest
-	(*ReadExternalFileResponse)(nil), // 6: molchuan.node.v1.ReadExternalFileResponse
-	(*SearchFilesRequest)(nil),       // 7: molchuan.node.v1.SearchFilesRequest
-	(*SearchFilesResponse)(nil),      // 8: molchuan.node.v1.SearchFilesResponse
-	(*FileMatch)(nil),                // 9: molchuan.node.v1.FileMatch
-	(*timestamppb.Timestamp)(nil),    // 10: google.protobuf.Timestamp
+	(*WriteFileRequest)(nil),         // 5: molchuan.node.v1.WriteFileRequest
+	(*WriteFileResponse)(nil),        // 6: molchuan.node.v1.WriteFileResponse
+	(*ReadExternalFileRequest)(nil),  // 7: molchuan.node.v1.ReadExternalFileRequest
+	(*ReadExternalFileResponse)(nil), // 8: molchuan.node.v1.ReadExternalFileResponse
+	(*SearchFilesRequest)(nil),       // 9: molchuan.node.v1.SearchFilesRequest
+	(*SearchFilesResponse)(nil),      // 10: molchuan.node.v1.SearchFilesResponse
+	(*FileMatch)(nil),                // 11: molchuan.node.v1.FileMatch
+	(*timestamppb.Timestamp)(nil),    // 12: google.protobuf.Timestamp
 }
 var file_molchuan_node_v1_file_proto_depIdxs = []int32{
-	10, // 0: molchuan.node.v1.FileInfo.modify_time:type_name -> google.protobuf.Timestamp
+	12, // 0: molchuan.node.v1.FileInfo.modify_time:type_name -> google.protobuf.Timestamp
 	0,  // 1: molchuan.node.v1.ListDirectoryResponse.directory:type_name -> molchuan.node.v1.FileInfo
 	0,  // 2: molchuan.node.v1.ListDirectoryResponse.entries:type_name -> molchuan.node.v1.FileInfo
 	0,  // 3: molchuan.node.v1.ReadFileResponse.file:type_name -> molchuan.node.v1.FileInfo
-	0,  // 4: molchuan.node.v1.ReadExternalFileResponse.file:type_name -> molchuan.node.v1.FileInfo
-	9,  // 5: molchuan.node.v1.SearchFilesResponse.matches:type_name -> molchuan.node.v1.FileMatch
-	1,  // 6: molchuan.node.v1.FileService.ListDirectory:input_type -> molchuan.node.v1.ListDirectoryRequest
-	3,  // 7: molchuan.node.v1.FileService.ReadFile:input_type -> molchuan.node.v1.ReadFileRequest
-	7,  // 8: molchuan.node.v1.FileService.SearchFiles:input_type -> molchuan.node.v1.SearchFilesRequest
-	5,  // 9: molchuan.node.v1.FileService.ReadExternalFile:input_type -> molchuan.node.v1.ReadExternalFileRequest
-	2,  // 10: molchuan.node.v1.FileService.ListDirectory:output_type -> molchuan.node.v1.ListDirectoryResponse
-	4,  // 11: molchuan.node.v1.FileService.ReadFile:output_type -> molchuan.node.v1.ReadFileResponse
-	8,  // 12: molchuan.node.v1.FileService.SearchFiles:output_type -> molchuan.node.v1.SearchFilesResponse
-	6,  // 13: molchuan.node.v1.FileService.ReadExternalFile:output_type -> molchuan.node.v1.ReadExternalFileResponse
-	10, // [10:14] is the sub-list for method output_type
-	6,  // [6:10] is the sub-list for method input_type
-	6,  // [6:6] is the sub-list for extension type_name
-	6,  // [6:6] is the sub-list for extension extendee
-	0,  // [0:6] is the sub-list for field type_name
+	0,  // 4: molchuan.node.v1.WriteFileResponse.file:type_name -> molchuan.node.v1.FileInfo
+	0,  // 5: molchuan.node.v1.ReadExternalFileResponse.file:type_name -> molchuan.node.v1.FileInfo
+	11, // 6: molchuan.node.v1.SearchFilesResponse.matches:type_name -> molchuan.node.v1.FileMatch
+	1,  // 7: molchuan.node.v1.FileService.ListDirectory:input_type -> molchuan.node.v1.ListDirectoryRequest
+	3,  // 8: molchuan.node.v1.FileService.ReadFile:input_type -> molchuan.node.v1.ReadFileRequest
+	5,  // 9: molchuan.node.v1.FileService.WriteFile:input_type -> molchuan.node.v1.WriteFileRequest
+	9,  // 10: molchuan.node.v1.FileService.SearchFiles:input_type -> molchuan.node.v1.SearchFilesRequest
+	7,  // 11: molchuan.node.v1.FileService.ReadExternalFile:input_type -> molchuan.node.v1.ReadExternalFileRequest
+	2,  // 12: molchuan.node.v1.FileService.ListDirectory:output_type -> molchuan.node.v1.ListDirectoryResponse
+	4,  // 13: molchuan.node.v1.FileService.ReadFile:output_type -> molchuan.node.v1.ReadFileResponse
+	6,  // 14: molchuan.node.v1.FileService.WriteFile:output_type -> molchuan.node.v1.WriteFileResponse
+	10, // 15: molchuan.node.v1.FileService.SearchFiles:output_type -> molchuan.node.v1.SearchFilesResponse
+	8,  // 16: molchuan.node.v1.FileService.ReadExternalFile:output_type -> molchuan.node.v1.ReadExternalFileResponse
+	12, // [12:17] is the sub-list for method output_type
+	7,  // [7:12] is the sub-list for method input_type
+	7,  // [7:7] is the sub-list for extension type_name
+	7,  // [7:7] is the sub-list for extension extendee
+	0,  // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_molchuan_node_v1_file_proto_init() }
@@ -751,7 +909,7 @@ func file_molchuan_node_v1_file_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_molchuan_node_v1_file_proto_rawDesc), len(file_molchuan_node_v1_file_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   10,
+			NumMessages:   12,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
