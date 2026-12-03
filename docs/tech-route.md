@@ -241,15 +241,17 @@ hub 自己的服务（`molchuan.hub.v1`）：
 - Kotlin 加 Jetpack Compose，不用 WebView。单个 `app` 模块，包 `top.onemolchuan.code`，minSdk 31（主人的 HarmonyOS 4.3 等于 Android 12）。
   - AGP、Kotlin、Compose 的版本和 ccd-android 一致，构建时尽量复用同一份 Gradle 缓存。
 - 契约：Gradle 的 protobuf 插件直接从仓库的 `proto/` 生成 java-lite、kotlin-lite 和 connect-kotlin 客户端，与 Go、TS 同源。生成器 `protoc-gen-connect-kotlin` 是一个自带依赖的 jar，经单独的 Gradle 配置解析后按路径交给插件。connect-kotlin 用 0.9.0，这是基于 Kotlin 2.2 的最后一个版本。
-- 网络层（`net/Hub`）：OkHttp 加 protobuf 二进制编码，token 由拦截器加在 `Authorization` 上。
+- 网络层（`net/Hub`）：OkHttp 加 protobuf 二进制编码。拦截器把每个请求改发到当前入口；本进程第一次向某个入口发请求前先调 `Hello`，公钥等于列表里这个入口的 key、时间戳与本机相差不超过 5 分钟，才在 `Authorization` 上带票据，否则这次请求失败。响应头里有 `X-Molchuan-Token` 就替换保存的票据。
   - 普通调用读超时 40 秒，容得下 25 秒的配对长轮询；事件流读超时 45 秒，hub 每 15 秒有心跳，超时就说明连接已死。
   - connect-kotlin 默认给每次调用 10 秒期限，已关掉，否则事件流和长轮询都会被它截断。
 - 账户（`auth/Account`）：
+  - 保存入口列表 `[{id, title, origin, key}]`、当前入口和票据；旧版保存的 `hub_url`、`hub_key` 升级时变成列表里唯一的一项。配对时列表里只有配对的入口，之后每次连上入口、收到 `RosterChanged` 都用 `ListEntries` 刷新：已经认识的入口保留手机用的地址，当前入口没被列出（名册里没有 origin）时留在最前面。
   - Hello 验签，并钉住配对时 hub 的公钥。
-  - 设备密钥配对，签名前要过指纹或锁屏；token 失效后用设备密钥重新登录。
-  - hub 拒绝 token 时退回"需要登录"。
+  - 设备密钥配对，签名前要过指纹或锁屏；token 失效后用设备密钥在当前入口重新登录。
+  - 所有连得上的入口都拒绝票据时才退回"需要登录"，因为某个入口可能还没同步到这台设备的加入条。
   - 签名和存储都是接口：`DeviceKey`（Keystore，BiometricPrompt）和 `SecureStore`（Keystore AES-GCM 加密的 SharedPreferences）是手机上的实现。
 - 同步（`state/Store`）：Web 端 `sync.ts` 和 `timeline.ts` 的直接移植。只在 App 处于前台（`STARTED`）时保持事件流，按入口和每个节点的游标续传（§7），按 `rev` 合并时间线，有缺口就重载。和 Web 一样，打开会话只拉最后 2 轮，顶部可以显示更早的轮次。
+  - 换入口：当前入口连续两次失败，或者拒绝票据、Hello 对不上，就按列表顺序换下一个（纯函数 `state/Failover`）。状态和游标都不动，事件流经新入口续上；全程不签名，不弹指纹。
 - 界面：
   - 首页：机器、工作区、会话，以及待批准的配对卡片。
   - 会话页：Markdown 回复、可展开的工具调用和 diff、批准卡片、待办、输入框、模型和模式切换。
