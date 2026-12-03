@@ -121,7 +121,14 @@ func (s deviceService) DecidePairing(ctx context.Context, req *hubv1.DecidePairi
 	return &hubv1.DecidePairingResponse{}, s.a.DecidePairing(req.Pairing, req.Approve)
 }
 
-// ListEntries awaits multiple entries (decentralization-spec S9.4, P1c).
+// ListEntries lists the roster's entries that clients can reach: those with
+// an origin (decentralization-spec S9.4).
 func (s deviceService) ListEntries(context.Context, *hubv1.ListEntriesRequest) (*hubv1.ListEntriesResponse, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, "入口列表尚未实现")
+	res := &hubv1.ListEntriesResponse{}
+	for _, m := range s.a.roster.Current().Members(rosterv1.Role_ROLE_ENTRY) {
+		if m.Proto.Origin != "" {
+			res.Entries = append(res.Entries, &hubv1.Entry{Name: "entries/" + m.ID, Title: m.Proto.Title, Origin: m.Proto.Origin, PublicKey: m.Proto.PublicKey})
+		}
+	}
+	return res, nil
 }
