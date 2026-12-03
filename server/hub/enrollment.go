@@ -354,9 +354,11 @@ func (s nodeEnrollmentService) StartNodeConnect(ctx context.Context, req *hubv1.
 
 	n, err := s.m.h.store.Node(req.NodeId)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, connect.NewError(connect.CodeNotFound, "节点不存在或已被吊销")
-	}
-	if err != nil {
+		var listed bool
+		if n, listed = s.m.h.listedNode(req.NodeId); !listed {
+			return nil, connect.NewError(connect.CodeNotFound, "节点不存在或已被吊销")
+		}
+	} else if err != nil {
 		return nil, err
 	}
 	if n.Kind != store.NodeKindReverse {
@@ -598,12 +600,15 @@ func (m *enrollmentManager) HandleNodeConnect(w http.ResponseWriter, r *http.Req
 	// Verify the node still exists and still owns the exact public key that
 	// minted this challenge (prevents revoked-key takeover after ID reuse).
 	n, err := m.h.store.Node(ch.nodeID)
-	if errors.Is(err, sql.ErrNoRows) {
-		w.Header().Set(nodeauth.HeaderRevoked, "1")
-		http.Error(w, "node revoked", http.StatusForbidden)
-		return
-	}
-	if err != nil {
+	unseen := errors.Is(err, sql.ErrNoRows)
+	if unseen {
+		var listed bool
+		if n, listed = m.h.listedNode(ch.nodeID); !listed {
+			w.Header().Set(nodeauth.HeaderRevoked, "1")
+			http.Error(w, "node revoked", http.StatusForbidden)
+			return
+		}
+	} else if err != nil {
 		slog.Error("lookup reverse node during connect", "node", ch.nodeID, "err", err)
 		http.Error(w, "internal store error", http.StatusInternalServerError)
 		return
@@ -623,6 +628,13 @@ func (m *enrollmentManager) HandleNodeConnect(w http.ResponseWriter, r *http.Req
 	if !nodeauth.Verify(ch.publicKey, msg, sig) {
 		http.Error(w, "invalid node signature", http.StatusForbidden)
 		return
+	}
+	if unseen {
+		if err := m.adopt(n); err != nil {
+			slog.Error("add a node of the roster", "node", n.ID, "err", err)
+			http.Error(w, "internal store error", http.StatusInternalServerError)
+			return
+		}
 	}
 
 	// Auth uses cryptographic P-256 signatures and inner mTLS (no cookies).
@@ -658,6 +670,40 @@ func (m *enrollmentManager) HandleNodeConnect(w http.ResponseWriter, r *http.Req
 	case <-r.Context().Done():
 		linkConn.Close()
 	}
+}
+
+// listedNode returns the transport settings for the reverse node the roster
+// lists under id, which another entry admitted and so this entry has no row
+// of (decentralization-spec S9.2), or false when the roster lists none.
+func (h *Hub) listedNode(id string) (store.Node, bool) {
+	m := h.roster.Current().FindID(rosterv1.Role_ROLE_NODE, id)
+	if m == nil {
+		return store.Node{}, false
+	}
+	return store.Node{
+		ID:             m.ID,
+		Title:          m.Proto.Title,
+		Kind:           store.NodeKindReverse,
+		PublicKey:      m.Proto.PublicKey,
+		KeyFingerprint: nodeauth.KeyFingerprint(m.Proto.PublicKey),
+	}, true
+}
+
+// adopt stores the transport settings of a node of the roster that just
+// proved its key here for the first time and registers it, like a reverse
+// node approved here; it leaves with the roster's remove.
+func (m *enrollmentManager) adopt(n store.Node) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	// A connection racing this one adopted it.
+	if m.h.nodes.Has(n.ID) {
+		return nil
+	}
+	if err := m.h.store.AddNode(n); err != nil {
+		return err
+	}
+	m.h.addReverseNode(n)
+	return nil
 }
 
 func (m *enrollmentManager) consumeChallenge(connectID string) (*connectChallenge, bool) {
