@@ -31,8 +31,10 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
+	rosterv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/roster/v1"
 	"github.com/1molchuan/1molchuan-code/server/hub/store"
 	"github.com/1molchuan/1molchuan-code/server/internal/nodeauth"
+	"github.com/1molchuan/1molchuan-code/server/internal/roster"
 )
 
 const (
@@ -43,6 +45,17 @@ const (
 
 var errUnauthenticated = connect.NewError(connect.CodeUnauthenticated, "需要登录")
 
+// Roster lists the devices that may sign in (decentralization-spec S8.7).
+type Roster interface {
+	// Current returns the members in effect.
+	Current() *roster.Roster
+	// Admit signs a statement adding m and takes it in.
+	Admit(m *rosterv1.Member) error
+	// Remove signs the statements taking out the member with role and id
+	// and takes them in. A device taken out has Cut called on it.
+	Remove(role rosterv1.Role, id string) error
+}
+
 type Auth struct {
 	key      *ecdsa.PrivateKey
 	spki     []byte
@@ -51,6 +64,7 @@ type Auth struct {
 	store    *store.Store
 	parties  map[string]*webauthn.WebAuthn
 	publish  func(*hubv1.Event)
+	roster   Roster
 
 	mu           sync.Mutex
 	codeReserved func(string) bool
@@ -148,6 +162,12 @@ func (a *Auth) TLSCert() tls.Certificate { return a.tlsCert }
 // Sign signs sha256(msg) with the hub's P-256 identity key.
 func (a *Auth) Sign(msg string) ([]byte, error) { return nodeauth.Sign(a.key, msg) }
 
+// Key returns the hub's identity key, which signs its roster statements.
+func (a *Auth) Key() *ecdsa.PrivateKey { return a.key }
+
+// SetRoster sets where devices are listed; call it before serving.
+func (a *Auth) SetRoster(r Roster) { a.roster = r }
+
 // ClientAddr returns the caller's address recorded by Auth.Wrap.
 func ClientAddr(ctx context.Context) string { return infoOf(ctx).remoteAddr }
 
@@ -173,7 +193,7 @@ func (a *Auth) HasPairingCode(code string) bool {
 }
 
 // issue creates a token for the device.
-func (a *Auth) issue(device store.Device) (*hubv1.SignIn, error) {
+func (a *Auth) issue(device *roster.Member) (*hubv1.SignIn, error) {
 	raw := make([]byte, 32)
 	rand.Read(raw)
 	token := b64(raw)
@@ -181,7 +201,11 @@ func (a *Auth) issue(device store.Device) (*hubv1.SignIn, error) {
 	if err := a.store.AddToken(hashToken(token), device.ID, expires); err != nil {
 		return nil, err
 	}
-	return &hubv1.SignIn{Token: token, Device: deviceProto(device), ExpireTime: timestamppb.New(expires)}, nil
+	d, err := a.deviceProto(device)
+	if err != nil {
+		return nil, err
+	}
+	return &hubv1.SignIn{Token: token, Device: d, ExpireTime: timestamppb.New(expires)}, nil
 }
 
 func hashToken(token string) []byte {
@@ -206,33 +230,37 @@ func tokenOf(authorization, cookies string) string {
 	return ""
 }
 
-// device returns the device a token belongs to, renewing the token at most
-// once an hour.
-func (a *Auth) device(token string) (store.Device, error) {
+// device returns the device a token belongs to while the roster lists it,
+// renewing the token at most once an hour.
+func (a *Auth) device(token string) (*roster.Member, error) {
 	if token == "" {
-		return store.Device{}, errUnauthenticated
+		return nil, errUnauthenticated
 	}
 	hash := hashToken(token)
 	id, _, renewed, err := a.store.Token(hash)
 	if errors.Is(err, sql.ErrNoRows) {
-		return store.Device{}, errUnauthenticated
+		return nil, errUnauthenticated
 	}
 	if err != nil {
-		return store.Device{}, err
+		return nil, err
+	}
+	device := a.roster.Current().FindID(rosterv1.Role_ROLE_DEVICE, id)
+	if device == nil {
+		return nil, errUnauthenticated
 	}
 	if time.Since(renewed) > renewEvery {
 		if err := a.store.RenewToken(hash, id, time.Now().Add(tokenTTL)); err != nil {
-			return store.Device{}, err
+			return nil, err
 		}
 	}
-	return a.store.Device(id)
+	return device, nil
 }
 
 type deviceKey struct{}
 
 // DeviceOf returns the signed-in device of a request that passed Wrap.
-func DeviceOf(ctx context.Context) (store.Device, bool) {
-	d, ok := ctx.Value(deviceKey{}).(store.Device)
+func DeviceOf(ctx context.Context) (*roster.Member, bool) {
+	d, ok := ctx.Value(deviceKey{}).(*roster.Member)
 	return d, ok
 }
 
@@ -301,12 +329,15 @@ func (a *Auth) untrack(deviceID string, r *activeRequest) {
 	}
 }
 
-// Revoke deletes a device with its tokens and ends its running requests.
+// Revoke takes a device off the roster, which cuts it off.
 func (a *Auth) Revoke(deviceID string) error {
-	if _, err := a.store.Device(deviceID); errors.Is(err, sql.ErrNoRows) {
-		return connect.Errorf(connect.CodeNotFound, "devices/%s not found", deviceID)
-	}
-	if err := a.store.DeleteDevice(deviceID); err != nil {
+	return a.roster.Remove(rosterv1.Role_ROLE_DEVICE, deviceID)
+}
+
+// Cut deletes the tokens of a device the roster no longer lists and ends its
+// running requests.
+func (a *Auth) Cut(deviceID string) error {
+	if err := a.store.DeleteDeviceTokens(deviceID); err != nil {
 		return err
 	}
 	a.mu.Lock()
@@ -392,14 +423,26 @@ func SessionCookie(token string, secure bool) string {
 	return c.String()
 }
 
-func deviceProto(d store.Device) *hubv1.Device {
-	return &hubv1.Device{
-		Name:         "devices/" + d.ID,
-		Title:        d.Title,
-		Kind:         hubv1.DeviceKind(d.Kind),
-		CreateTime:   timestamppb.New(d.Created),
-		LastSeenTime: timestamppb.New(d.LastSeen),
+// deviceProto describes a device with when it was last seen here.
+func (a *Auth) deviceProto(d *roster.Member) (*hubv1.Device, error) {
+	seen, err := a.store.DevicesSeen()
+	if err != nil {
+		return nil, err
 	}
+	return deviceProto(d, seen), nil
+}
+
+// deviceProto describes a device with when it was last seen here, if it was.
+func deviceProto(d *roster.Member, seen map[string]time.Time) *hubv1.Device {
+	kind := hubv1.DeviceKind_DEVICE_KIND_DEVICE_KEY
+	if d.Proto.Passkey != "" {
+		kind = hubv1.DeviceKind_DEVICE_KIND_PASSKEY
+	}
+	out := &hubv1.Device{Name: "devices/" + d.ID, Title: d.Proto.Title, Kind: kind, CreateTime: d.Proto.CreateTime}
+	if t, ok := seen[d.ID]; ok {
+		out.LastSeenTime = timestamppb.New(t)
+	}
+	return out
 }
 
 func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }

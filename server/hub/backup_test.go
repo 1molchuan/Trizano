@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/1molchuan/1molchuan-code/server/hub"
 	"github.com/1molchuan/1molchuan-code/server/hub/auth"
@@ -14,7 +13,7 @@ import (
 )
 
 // TestBackupRestore backs up a data directory holding an identity key and
-// one paired device, then restores it. The subtests run in order on the same
+// one node, then restores it. The subtests run in order on the same
 // directory, since each scrypt key derivation takes seconds under -race.
 func TestBackupRestore(t *testing.T) {
 	data := t.TempDir()
@@ -25,7 +24,7 @@ func TestBackupRestore(t *testing.T) {
 	if _, err := auth.New(filepath.Join(data, "identity.pem"), st, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.AddDevice(store.Device{ID: "phone", Title: "phone", Created: time.Now(), LastSeen: time.Now()}); err != nil {
+	if err := st.AddNode(store.Node{ID: "box", Title: "box", Kind: store.NodeKindSSH, SSHHost: "box"}); err != nil {
 		t.Fatal(err)
 	}
 	st.Close()
@@ -68,8 +67,8 @@ func TestBackupRestore(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer st.Close()
-		if _, err := st.Device("phone"); err != nil {
-			t.Errorf("restored device: %v", err)
+		if _, err := st.Node("box"); err != nil {
+			t.Errorf("restored node: %v", err)
 		}
 	})
 }

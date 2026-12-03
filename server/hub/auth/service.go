@@ -2,12 +2,15 @@ package auth
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"connectrpc.com/connect/v2"
 
 	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
 	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1/hubv1connect"
+	rosterv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/roster/v1"
+	"github.com/1molchuan/1molchuan-code/server/internal/roster"
 )
 
 // AuthService answers the hub's public AuthService.
@@ -28,7 +31,11 @@ func (s authService) Me(ctx context.Context, _ *hubv1.MeRequest) (*hubv1.MeRespo
 	if err != nil {
 		return nil, err
 	}
-	return &hubv1.MeResponse{Device: deviceProto(device)}, nil
+	d, err := s.a.deviceProto(device)
+	if err != nil {
+		return nil, err
+	}
+	return &hubv1.MeResponse{Device: d}, nil
 }
 
 func (s authService) StartPairing(ctx context.Context, req *hubv1.StartPairingRequest) (*hubv1.StartPairingResponse, error) {
@@ -81,14 +88,19 @@ func setCookie(ctx context.Context, token string) {
 
 type deviceService struct{ a *Auth }
 
+// ListDevices lists the roster's devices in the order they were paired.
 func (s deviceService) ListDevices(ctx context.Context, _ *hubv1.ListDevicesRequest) (*hubv1.ListDevicesResponse, error) {
-	devices, err := s.a.store.Devices()
+	seen, err := s.a.store.DevicesSeen()
 	if err != nil {
 		return nil, err
 	}
+	devices := slices.Clone(s.a.roster.Current().Members(rosterv1.Role_ROLE_DEVICE))
+	slices.SortStableFunc(devices, func(x, y *roster.Member) int {
+		return x.Proto.CreateTime.AsTime().Compare(y.Proto.CreateTime.AsTime())
+	})
 	res := &hubv1.ListDevicesResponse{}
 	for _, d := range devices {
-		res.Devices = append(res.Devices, deviceProto(d))
+		res.Devices = append(res.Devices, deviceProto(d, seen))
 	}
 	return res, nil
 }

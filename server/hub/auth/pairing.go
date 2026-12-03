@@ -6,9 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"math/big"
@@ -23,8 +21,9 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
-	"github.com/1molchuan/1molchuan-code/server/hub/store"
+	rosterv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/roster/v1"
 	"github.com/1molchuan/1molchuan-code/server/internal/ids"
+	"github.com/1molchuan/1molchuan-code/server/internal/roster"
 )
 
 const (
@@ -56,9 +55,10 @@ type pairing struct {
 	session    *webauthn.SessionData
 	credential *webauthn.Credential
 
-	proven  bool
-	state   hubv1.PairingState
-	device  store.Device
+	proven bool
+	state  hubv1.PairingState
+	// member is the device's roster member once approved.
+	member  *rosterv1.Member
 	decided chan struct{}
 }
 
@@ -111,8 +111,7 @@ func (a *Auth) StartPairing(req *hubv1.StartPairingRequest, info requestInfo) (*
 			return nil, err
 		}
 		p.kind, p.origin = hubv1.DeviceKind_DEVICE_KIND_PASSKEY, info.origin
-		p.device.ID = ids.New()
-		p.user = &passkeyUser{id: p.device.ID, title: req.Title}
+		p.user = &passkeyUser{id: ids.New(), title: req.Title}
 		creation, session, err := party.BeginRegistration(p.user,
 			webauthn.WithResidentKeyRequirement(protocol.ResidentKeyRequirementRequired),
 			webauthn.WithAuthenticatorSelection(protocol.AuthenticatorSelection{
@@ -209,16 +208,16 @@ func (a *Auth) DecidePairing(ref string, approve bool) error {
 		return connect.NewError(connect.CodeFailedPrecondition, "这台设备还没有完成验证，不能批准")
 	}
 	now := time.Now()
-	p.device.Title, p.device.Kind, p.device.Created, p.device.LastSeen = p.title, int32(p.kind), now, now
+	p.member = &rosterv1.Member{Role: rosterv1.Role_ROLE_DEVICE, Title: p.title, CreateTime: timestamppb.New(now)}
 	switch p.kind {
 	case hubv1.DeviceKind_DEVICE_KIND_DEVICE_KEY:
-		p.device.ID, p.device.PublicKey = ids.New(), p.spki
+		p.member.Id, p.member.PublicKey = ids.New(), p.spki
 	case hubv1.DeviceKind_DEVICE_KIND_PASSKEY:
 		cred, err := json.Marshal(p.credential)
 		if err != nil {
 			return err
 		}
-		p.device.Credential = cred
+		p.member.Id, p.member.Passkey = p.user.id, string(cred)
 	}
 	p.state = hubv1.PairingState_PAIRING_STATE_APPROVED
 	p.expires = now.Add(pairingTTL)
@@ -256,10 +255,13 @@ func (a *Auth) AwaitPairing(done <-chan struct{}, id string) (*hubv1.AwaitPairin
 	case hubv1.PairingState_PAIRING_STATE_APPROVED:
 		// The device joins when it collects its sign-in, so an approval it
 		// never collects leaves nothing behind.
-		if err := a.store.AddDevice(p.device); err != nil {
+		if err := a.roster.Admit(p.member); err != nil {
 			return nil, err
 		}
-		signIn, err := a.issue(p.device)
+		if err := a.store.SetDeviceSeen(p.member.Id, time.Now()); err != nil {
+			return nil, err
+		}
+		signIn, err := a.issue(a.admitted(p.member))
 		if err != nil {
 			return nil, err
 		}
@@ -269,6 +271,17 @@ func (a *Auth) AwaitPairing(done <-chan struct{}, id string) (*hubv1.AwaitPairin
 		delete(a.pairings, id)
 	}
 	return res, nil
+}
+
+// admitted returns the roster's member for the device m admitted: the
+// roster merges admissions of one device key into one member, whose id
+// comes from the admission with the smallest tag.
+func (a *Auth) admitted(m *rosterv1.Member) *roster.Member {
+	r := a.roster.Current()
+	if m.Passkey != "" {
+		return r.FindID(rosterv1.Role_ROLE_DEVICE, m.Id)
+	}
+	return r.FindKey(rosterv1.Role_ROLE_DEVICE, m.PublicKey)
 }
 
 // Pairings lists the pairings waiting for the owner.
@@ -339,7 +352,7 @@ func (a *Auth) publishPairingsLocked() {
 type login struct {
 	expires time.Time
 	// device keys
-	device    store.Device
+	device    *roster.Member
 	challenge []byte
 	// passkeys
 	origin  string
@@ -355,12 +368,9 @@ func (a *Auth) StartLogin(req *hubv1.StartLoginRequest, info requestInfo) (*hubv
 		if !ok {
 			return nil, connect.Errorf(connect.CodeInvalidArgument, "%q is not a device name", cred.Device)
 		}
-		device, err := a.store.Device(id)
-		if errors.Is(err, sql.ErrNoRows) || hubv1.DeviceKind(device.Kind) != hubv1.DeviceKind_DEVICE_KIND_DEVICE_KEY {
+		device := a.roster.Current().FindID(rosterv1.Role_ROLE_DEVICE, id)
+		if device == nil || device.Proto.Passkey != "" {
 			return nil, connect.NewError(connect.CodeNotFound, "这台设备没有配对，或已被移除")
-		}
-		if err != nil {
-			return nil, err
 		}
 		l.device, l.challenge = device, randomBytes(32)
 		res.ProofRequest = &hubv1.StartLoginResponse_Challenge{Challenge: l.challenge}
@@ -403,7 +413,7 @@ func (a *Auth) FinishLogin(req *hubv1.FinishLoginRequest, info requestInfo) (*hu
 		if l.challenge == nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, "this login expects a passkey")
 		}
-		pub, err := parseDeviceKey(l.device.PublicKey)
+		pub, err := parseDeviceKey(l.device.Proto.PublicKey)
 		if err != nil {
 			return nil, err
 		}
@@ -433,17 +443,15 @@ func (a *Auth) finishPasskeyLogin(l *login, assertion string) (*hubv1.SignIn, er
 	if err != nil {
 		return nil, err
 	}
-	var device store.Device
+	var device *roster.Member
 	unknown := false
-	user, cred, err := party.ValidatePasskeyLogin(func(_, userHandle []byte) (webauthn.User, error) {
-		var err error
-		device, err = a.store.Device(string(userHandle))
-		if errors.Is(err, sql.ErrNoRows) || hubv1.DeviceKind(device.Kind) != hubv1.DeviceKind_DEVICE_KIND_PASSKEY {
+	// The roster keeps the credential as approved, so its sign count does
+	// not move with logins.
+	_, _, err = party.ValidatePasskeyLogin(func(_, userHandle []byte) (webauthn.User, error) {
+		device = a.roster.Current().FindID(rosterv1.Role_ROLE_DEVICE, string(userHandle))
+		if device == nil || device.Proto.Passkey == "" {
 			unknown = true
 			return nil, fmt.Errorf("unknown passkey")
-		}
-		if err != nil {
-			return nil, err
 		}
 		return passkeyUserOf(device)
 	}, *l.session, parsed)
@@ -452,13 +460,6 @@ func (a *Auth) finishPasskeyLogin(l *login, assertion string) (*hubv1.SignIn, er
 	}
 	if err != nil {
 		return nil, connect.Errorf(connect.CodePermissionDenied, "passkey 验证失败：%v", err)
-	}
-	updated, err := json.Marshal(cred)
-	if err != nil {
-		return nil, err
-	}
-	if err := a.store.SetCredential(user.(*passkeyUser).id, updated); err != nil {
-		return nil, err
 	}
 	return a.issue(device)
 }
@@ -489,12 +490,12 @@ type passkeyUser struct {
 	credentials []webauthn.Credential
 }
 
-func passkeyUserOf(d store.Device) (*passkeyUser, error) {
+func passkeyUserOf(d *roster.Member) (*passkeyUser, error) {
 	var cred webauthn.Credential
-	if err := json.Unmarshal(d.Credential, &cred); err != nil {
+	if err := json.Unmarshal([]byte(d.Proto.Passkey), &cred); err != nil {
 		return nil, err
 	}
-	return &passkeyUser{id: d.ID, title: d.Title, credentials: []webauthn.Credential{cred}}, nil
+	return &passkeyUser{id: d.ID, title: d.Proto.Title, credentials: []webauthn.Credential{cred}}, nil
 }
 
 func (u *passkeyUser) WebAuthnID() []byte                         { return []byte(u.id) }
