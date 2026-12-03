@@ -26,7 +26,6 @@ import (
 	"github.com/1molchuan/1molchuan-code/server/internal/version"
 	"github.com/1molchuan/1molchuan-code/server/node/browser"
 	"github.com/1molchuan/1molchuan-code/server/node/files"
-	"github.com/1molchuan/1molchuan-code/server/node/ports"
 	"github.com/1molchuan/1molchuan-code/server/node/session"
 	"github.com/1molchuan/1molchuan-code/server/node/store"
 	"github.com/1molchuan/1molchuan-code/server/node/terminal"
@@ -57,7 +56,6 @@ type Node struct {
 	attachments *files.Attachments
 	sessions    *session.Manager
 	terminals   *terminal.Manager
-	ports       *ports.Watcher
 	browser     *browser.Manager
 	bridge      *controlBridge
 	health      *healthSampler
@@ -155,7 +153,6 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 	})
 	n.health = newHealthSampler(info.HomeDir)
 	n.browser = browser.NewManager(layout.BrowserProfile(), n.attachments, n.publish)
-	n.ports = ports.NewWatcher(n.workspaces.list, n.excludedPortPIDs)
 	return n, nil
 }
 
@@ -202,7 +199,6 @@ func (n *Node) OrchHandler() http.Handler {
 
 // Close stops every agent process and terminal and closes the store.
 func (n *Node) Close() error {
-	n.ports.Close()
 	n.browser.Close()
 	n.health.Close()
 	n.terminals.Close()

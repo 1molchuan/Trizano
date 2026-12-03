@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"os"
+	"time"
 
 	"connectrpc.com/connect/v2"
 
@@ -14,16 +15,33 @@ import (
 type portService struct{ n *Node }
 
 func (s portService) WatchPorts(ctx context.Context, _ *nodev1.WatchPortsRequest, stream nodev1connect.PortServiceWatchPortsServerStream) error {
-	ch, unsub := s.n.ports.Subscribe()
-	defer unsub()
+	list, err := ports.Scan(ctx, s.n.workspaces.list(), s.n.excludedPortPIDs())
+	if err != nil {
+		return err
+	}
+	if err := stream.Send(&nodev1.WatchPortsResponse{Ports: list}); err != nil {
+		return err
+	}
+	prev := list
+
+	ticker := time.NewTicker(ports.ScanInterval)
+	defer ticker.Stop()
 	for {
 		select {
-		case list := <-ch:
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+			list, err := ports.Scan(ctx, s.n.workspaces.list(), s.n.excludedPortPIDs())
+			if err != nil {
+				return err
+			}
+			if ports.Equal(prev, list) {
+				continue
+			}
+			prev = list
 			if err := stream.Send(&nodev1.WatchPortsResponse{Ports: list}); err != nil {
 				return err
 			}
-		case <-ctx.Done():
-			return ctx.Err()
 		}
 	}
 }

@@ -3,13 +3,13 @@
 package ports
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 )
@@ -40,17 +40,10 @@ func TestWatchPortsLinux(t *testing.T) {
 		{Name: "workspaces/parent", Path: parentSlash, Title: "Parent"},
 		{Name: "workspaces/exact", Path: cwdSlash, Title: "Exact"},
 	}
-	w := NewWatcher(func() []*nodev1.Workspace { return wsList }, nil)
-	defer w.Close()
 
-	ch, unsub := w.Subscribe()
-	defer unsub()
-
-	var list []*nodev1.ListeningPort
-	select {
-	case list = <-ch:
-	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for initial WatchPorts snapshot")
+	list, err := Scan(context.Background(), wsList, map[int]bool{})
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	byPort := make(map[uint32]*nodev1.ListeningPort, len(list))
@@ -89,5 +82,21 @@ func TestWatchPortsLinux(t *testing.T) {
 	}
 	if tp.Name == "Should Not Be Used" {
 		t.Errorf("text/plain response title should be ignored, got %q", tp.Name)
+	}
+
+	// Without matching workspaces, only the text/html listener is kept; non-HTML is filtered out.
+	noWS, err := Scan(context.Background(), nil, map[int]bool{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	noWSByPort := make(map[uint32]*nodev1.ListeningPort, len(noWS))
+	for _, p := range noWS {
+		noWSByPort[p.Port] = p
+	}
+	if _, ok := noWSByPort[htmlPort]; !ok {
+		t.Errorf("non-workspace text/html listener on port %d should be included", htmlPort)
+	}
+	if _, ok := noWSByPort[textPort]; ok {
+		t.Errorf("non-workspace text/plain listener on port %d should be excluded", textPort)
 	}
 }
