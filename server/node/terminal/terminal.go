@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -41,10 +42,11 @@ const (
 
 // Manager holds the node's terminals.
 type Manager struct {
-	publish    func(*nodev1.Event)
-	store      Store
-	tmuxBin    string
-	tmuxSocket string
+	publish         func(*nodev1.Event)
+	store           Store
+	tmuxBin         string
+	tmuxSocket      string
+	tmuxDefaultTerm string
 
 	mu    sync.Mutex
 	terms map[string]*Terminal
@@ -62,6 +64,7 @@ func (m *Manager) EnablePersistence(st Store, tmuxSocket string) {
 	m.tmuxSocket = tmuxSocket
 	if path, err := exec.LookPath("tmux"); err == nil && tmuxSocket != "" {
 		m.tmuxBin = path
+		m.tmuxDefaultTerm = probeTmuxDefaultTerminal()
 	}
 	if m.tmuxBin == "" || m.store == nil {
 		return
@@ -83,8 +86,18 @@ func (m *Manager) EnablePersistence(st Store, tmuxSocket string) {
 	}
 }
 
+func probeTmuxDefaultTerminal() string {
+	for _, name := range []string{"tmux-256color", "screen-256color"} {
+		if exec.Command("infocmp", name).Run() == nil {
+			return name
+		}
+	}
+	return ""
+}
+
 func (m *Manager) tmuxCmd(args ...string) *exec.Cmd {
-	full := append([]string{"-f", "/dev/null", "-S", m.tmuxSocket}, args...)
+	// -u forces UTF-8 even when the node daemon started without LANG/LC_* (e.g. LaunchAgent).
+	full := append([]string{"-u", "-f", "/dev/null", "-S", m.tmuxSocket}, args...)
 	return exec.Command(m.tmuxBin, full...)
 }
 
@@ -99,7 +112,7 @@ func (m *Manager) tmuxHasSession(name string) bool {
 func (m *Manager) reattachTmux(rec store.StoredTerminal) error {
 	cmd := m.tmuxCmd("attach-session", "-t", rec.TmuxSession)
 	cmd.Dir = rec.Dir
-	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor")
+	cmd.Env = terminalEnv(os.Environ(), runtime.GOOS)
 	proc, err := startPTY(cmd, size{Cols: 80, Rows: 24})
 	if err != nil {
 		return err
@@ -113,6 +126,7 @@ func (m *Manager) reattachTmux(rec store.StoredTerminal) error {
 		workspace:    rec.Workspace,
 		agent:        rec.Agent,
 		script:       rec.Script,
+		shell:        rec.Shell,
 		tmuxSession:  rec.TmuxSession,
 		tmuxExitFile: m.tmuxExitFile(rec.ID),
 		resizeTmux:   m.resizeTmuxWindow,
@@ -151,6 +165,7 @@ type Terminal struct {
 	workspace    string
 	agent        string
 	script       string
+	shell        string
 	tmuxSession  string // non-empty when backed by a persistent tmux session
 	tmuxExitFile string
 	resizeTmux   func(session string, ws size)
@@ -192,33 +207,49 @@ type Spec struct {
 	Line int32
 	// Command, when set, is typed into the login shell once it prompts.
 	Command string
+	// Shell, when set, names a shell id from ListShells. Empty uses the default.
+	Shell string
 }
 
-// Create starts the user's login shell in spec.Dir, or the agent's CLI, and
-// types the script or command into the shell. When tmux persistence is enabled,
+// Create starts the requested (or default) shell in spec.Dir, or the agent's CLI,
+// and types the script or command into the shell. When tmux persistence is enabled,
 // the session runs inside a detached tmux session that survives node restarts.
 func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
-	argv := loginShell()
+	if spec.Agent != nil && spec.Shell != "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "智能体终端不能指定 shell")
+	}
+	var (
+		argv     []string
+		title    string
+		shellID  string
+		extraEnv []string
+	)
+	if spec.Agent != nil {
+		title = spec.Agent.Title
+		argv = spec.Argv
+	} else {
+		sh, err := resolveShell(probeShells(), spec.Shell)
+		if err != nil {
+			return nil, err
+		}
+		argv = sh.Argv
+		title = sh.Title
+		shellID = sh.ID
+		extraEnv = sh.Env
+	}
 	initialCmd := strings.TrimSpace(spec.Command)
 	if spec.Script != nil {
+		title = spec.Script.Name
 		var err error
 		initialCmd, err = ExpandScriptCommand(spec.Script.Command, spec.Dir, spec.File, spec.Line, shellKind(argv[0]))
 		if err != nil {
 			return nil, err
 		}
 	}
-	title := strings.TrimSuffix(filepath.Base(argv[0]), ".exe")
-	if spec.Agent != nil {
-		title = spec.Agent.Title
-		argv = spec.Argv
-	}
-	if spec.Script != nil {
-		title = spec.Script.Name
-	}
 
 	id := ids.New()
 	ws := winsize(spec.Size)
-	env := append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor")
+	env := terminalEnv(append(os.Environ(), extraEnv...), runtime.GOOS)
 	var (
 		proc         ptyProcess
 		err          error
@@ -231,15 +262,27 @@ func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
 		exitFile := m.tmuxExitFile(id)
 		_ = os.Remove(exitFile)
 		_ = os.MkdirAll(filepath.Dir(m.tmuxSocket), 0o700)
-		// Configure global defaults on our isolated tmux server before creating
-		// the session so window-size and remain-on-exit apply from frame 0.
+		// Configure server defaults idempotently on every Create (the isolated
+		// tmux server may have been started by an older node build).
 		tmuxArgs := []string{
-			"new-session", "-d", "-s", candidate,
+			"start-server",
+			";", "set-option", "-s", "escape-time", "10",
+			";", "set-option", "-s", "-q", "terminal-overrides", "xterm-256color:Tc",
+		}
+		if m.tmuxDefaultTerm != "" {
+			tmuxArgs = append(tmuxArgs, ";", "set-option", "-g", "default-terminal", m.tmuxDefaultTerm)
+		}
+		tmuxArgs = append(tmuxArgs,
+			";", "new-session", "-d", "-s", candidate,
 			"-x", fmt.Sprintf("%d", ws.Cols),
 			"-y", fmt.Sprintf("%d", ws.Rows),
 			"-c", spec.Dir,
-			"--",
+			"-e", "COLORTERM=truecolor",
+		)
+		if lang := envValue(env, "LANG"); lang != "" {
+			tmuxArgs = append(tmuxArgs, "-e", "LANG="+lang)
 		}
+		tmuxArgs = append(tmuxArgs, "--")
 		tmuxArgs = append(tmuxArgs, argv...)
 		createCmd := m.tmuxCmd(tmuxArgs...)
 		createCmd.Env = env
@@ -250,8 +293,8 @@ func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
 				";", "set-option", "-w", "-t", candidate, "window-size", "latest",
 				";", "set-option", "-w", "-t", candidate, "remain-on-exit", "on",
 				";", "set-option", "-t", candidate, "history-limit", "20000",
-				// tmux before 3.3 has no allow-passthrough; unasked, it would end the list here.
-				";", "set-option", "-q", "-t", candidate, "allow-passthrough", "on",
+				// tmux before 3.3 has no allow-passthrough; -q prevents aborting the chain.
+				";", "set-option", "-q", "-w", "-t", candidate, "allow-passthrough", "on",
 				";", "set-hook", "-t", candidate, "pane-died", hook,
 			).Run()
 			attachCmd := m.tmuxCmd("attach-session", "-t", candidate)
@@ -280,6 +323,7 @@ func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
 		workspace:    spec.Workspace,
 		agent:        spec.Agent.GetId(),
 		script:       spec.Script.GetId(),
+		shell:        shellID,
 		tmuxSession:  tmuxSession,
 		tmuxExitFile: tmuxExitFile,
 		resizeTmux:   m.resizeTmuxWindow,
@@ -301,6 +345,7 @@ func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
 			Title:       title,
 			Agent:       t.agent,
 			Script:      t.script,
+			Shell:       t.shell,
 			TmuxSession: tmuxSession,
 			CreateTime:  now.UnixNano(),
 		}); perr != nil {
@@ -363,6 +408,7 @@ func (m *Manager) Rename(name, title string) (*nodev1.Terminal, error) {
 			Title:       title,
 			Agent:       t.agent,
 			Script:      t.script,
+			Shell:       t.shell,
 			TmuxSession: tmux,
 			CreateTime:  t.created.UnixNano(),
 		})
@@ -534,6 +580,7 @@ func (t *Terminal) proto() *nodev1.Terminal {
 		ExitCode:        t.exitCode,
 		CreateTime:      timestamppb.New(t.created),
 		Script:          t.script,
+		Shell:           t.shell,
 		Persistent:      t.tmuxSession != "",
 		Attention:       t.attention,
 		AttentionReason: t.attentionReason,

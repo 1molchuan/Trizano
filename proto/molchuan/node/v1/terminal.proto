@@ -10,6 +10,7 @@ option java_multiple_files = true;
 // daemon until it is killed, its shell exits or the daemon stops; any number
 // of clients can attach to it at once.
 service TerminalService {
+  rpc ListShells(ListShellsRequest) returns (ListShellsResponse);
   rpc ListTerminals(ListTerminalsRequest) returns (ListTerminalsResponse);
   rpc CreateTerminal(CreateTerminalRequest) returns (CreateTerminalResponse);
   // Ends the terminal's shell and forgets the terminal.
@@ -45,6 +46,21 @@ message Terminal {
   string attention_reason = 11;
   // True while a foreground command is running (OSC 133;C..D).
   bool busy = 12;
+  // Shell id from ListShells that started this terminal; empty for agent terminals.
+  string shell = 13;
+}
+
+// Shell is an available interactive shell probed on the node.
+message Shell {
+  string id = 1;
+  string title = 2;
+  bool is_default = 3;
+}
+
+message ListShellsRequest {}
+
+message ListShellsResponse {
+  repeated Shell shells = 1;
 }
 
 enum TerminalState {
@@ -80,6 +96,8 @@ message CreateTerminalRequest {
   // workspace, and the line of it the person is on (1-based; 0 when none).
   string file = 6;
   int32 line = 7;
+  // Optional shell id from ListShells; empty uses the node's default shell.
+  string shell = 8;
 }
 
 message CreateTerminalResponse {

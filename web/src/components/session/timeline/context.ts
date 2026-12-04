@@ -4,6 +4,7 @@ import type { Item } from "@molchuan/proto/node/v1/item";
 import type { Session, Task } from "@molchuan/proto/node/v1/session";
 
 import type { MediaUrlResolver } from "~/components/Markdown";
+import type { TerminalCommandMode } from "~/components/markdownCode";
 import type { AnswerFn } from "~/components/session/composer/PendingPromptPanel";
 import type { SubagentRef } from "~/lib/subagents";
 import { nodeApi } from "~/rpc/client";
@@ -28,8 +29,8 @@ export interface TimelineCtx {
   onRewind?: (toTurn: number) => void;
   /** Opens a workspace file in the Files pane at an optional 1-based line number. */
   onOpenFile?: (path: string, line?: number) => void;
-  /** Runs a shell command in the workspace terminal pane. */
-  onRunCommand?: (command: string) => void;
+  /** Inserts or runs a command in the workspace terminal pane. */
+  onRunCommand?: (command: string, mode?: TerminalCommandMode) => void;
   /** Scrolls the timeline to the given item id (unfolding folds if needed). */
   onJumpToItem?: (itemId: string) => void;
   /** Resolves local/workspace/`file://` image paths to node URLs for inline preview & lightbox. */

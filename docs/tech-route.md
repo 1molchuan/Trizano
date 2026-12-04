@@ -213,7 +213,7 @@ hub 自己的服务（`molchuan.hub.v1`）：
   - 其他：`ListSkills`、`ListDiscussionModes`（列出内置、用户级、仓库级讨论模式，坏模式带错误原文，§5.6）、`RegenerateSessionTitle`
   - 显示模型（`item.proto`）：思考带 `duration`（节点在思考由流式转为结束时按创建时间补上，导入或回放的没有）；`ToolKind` 有 `SKILL`；`SubagentDetail` 的 `node_id` / `session` 指向委派出的子会话，此类工具项只是指针，状态以子会话自身为准；`Task.stoppable` 由驱动声明能否单独停止（Claude 全部可以，Codex 只有后台 shell，ACP 不支持）。除消息、思考、工具、提示卡片、用量外，新增 `DiscussionEntry`（群聊发言、阶段名、立场、置信度、投票状态与模式自定义的输出字段）和 `DiscussionProgress`（本批就地刷新的参与者进度卡）
 - **AgentService**：`ListAgents`（节点上可用的智能体及其探测到的模型、模式和选项）。守护进程启动时把登录环境的 PATH 并入自己的 PATH（Unix 读交互式登录 shell 的 `$PATH`，Windows 读注册表里系统和用户的 `Path`）；`refresh` 重新探测时再并一次，守护进程启动后才装的 CLI 也能找到
-- **TerminalService**：`CreateTerminal`（shell、智能体原生界面或脚本）、`ListTerminals`、`UpdateTerminal`、`KillTerminal`、`AttachTerminal`（双向流；浏览器经 hub 走 WS）。终端是 node 守护进程里的 PTY，跑用户的登录 shell，保留最近 256KB 输出。新接入的客户端先收到这段输出作为快照；跟不上输出的客户端会被断开，重连后从快照重新开始。多个客户端可以同时接入，尺寸以最后一次 resize 为准。有 tmux 时终端在守护进程升级替换后仍在，没有时随之结束
+- **TerminalService**：`ListShells`（实时探测节点上可用的交互式 shell）、`CreateTerminal`（可选 shell、智能体原生界面或脚本）、`ListTerminals`、`UpdateTerminal`、`KillTerminal`、`AttachTerminal`（双向流；浏览器经 hub 走 WS）。终端是 node 守护进程里的 PTY，保留最近 256KB 输出；进程环境补齐 `TERM=xterm-256color`、`COLORTERM=truecolor` 及（Unix 未配置显式 locale 时的）UTF-8 `LANG`。新接入的客户端先收到这段输出作为快照（Web 端回放快照期间过滤 xterm.js 产生的查询应答，避免重复 DA/DSR 字节落入 shell；已知边界：多客户端同时在线时，实时输出中的终端查询仍可能被多个客户端各自应答一次）；跟不上输出的客户端会被断开，重连后从快照重新开始。多个客户端可以同时接入，尺寸以最后一次 resize 为准（注：OpenCode 等自适应 TUI 的侧边栏需要约 ≥120 列才会显示，实测 resize 后 tmux 内层 pane 与 xterm 尺寸一致，侧栏窗格较窄时可最大化窗格或打开全屏终端页）。有 tmux 时以 `-u` 启动并幂等配置 `escape-time 10`、24-bit Truecolor 与探测得到的 `default-terminal`，终端在守护进程升级替换后仍在，没有时随之结束
 - **PreviewService**：`Dial`（双向流；Tauri 和安卓经 hub 走 WS）。用途：把远端节点 `127.0.0.1:<port>` 上的开发服务器通过字节隧道映射到客户端本机同号端口 `127.0.0.1:<port>`，让 Tauri（本地 WebView / iframe 或系统浏览器）与安卓（本地 WebView）原生渲染与调试，节点不开端口、客户端只连 hub。Tauri 与安卓接入约定：
   - **连接映射**：客户端在本地监听 `127.0.0.1:<port>`，每个 accepted 本地 TCP 连接独立打开一条到 `/nodes/{node}/molchuan.node.v1.PreviewService/Dial` 的 WebSocket（沿用已登录设备鉴权与 Origin 校验），每条二进制帧是一条 protobuf 编码的 `DialRequest` 或 `DialResponse`。
   - **首帧与半关闭**：客户端建连后的第一帧必须是 `DialRequest{open: {port, annotate}}`（`port` 范围 `1–65535`，节点只拨自身 `127.0.0.1:<port>`，调用方不能指定主机）；之后双方收发 `data` 字节块。任意一方写完（TCP FIN）发送 `close_write` 做半关闭，另一方仍可继续读取，直到双方均关闭才正常结束（HTTP keep-alive 复用与 WebSocket 升级均原样工作）。
@@ -439,7 +439,7 @@ ACP 智能体（OpenCode、Antigravity 等）不读它们的私有存储（OpenC
 
 - 每个智能体进程和 hub 拉起的 ssh、`attach` 都由 `sysproc.Start` 放进自己的作业对象：先挂起启动，进了作业再恢复，它启动的进程逃不出去；结束或进程退出后关闭作业，留下的子进程一并结束。作业允许脱离（和 Win32-OpenSSH 一样），只有明确要求脱离的进程（守护进程）能离开。
 - 批处理文件（npm 装的 `claude.cmd` 之类）由 Windows 经 cmd.exe 运行，参数会被 cmd.exe 再解析一遍（BatBadBut）：任何位置的 `%`、换行，或引号外的 `& | < > ^` 都拒绝，并提示安装原生 .exe。
-- 终端跑在 ConPTY 伪控制台上（`node/terminal/pty_windows.go`），shell 依次找 pwsh、powershell、`%ComSpec%`。伪控制台的输出要等控制台关闭才结束，所以程序退出时关闭它；挂断就是关闭控制台，关了还不退出的程序过一段宽限期后连同作业一起结束。
+- 终端跑在 ConPTY 伪控制台上（`node/terminal/pty_windows.go`、`shells_windows.go`），`ListShells` 探测可用的 PowerShell 7（`pwsh`）、Windows PowerShell、Command Prompt（`%ComSpec%`）、Git Bash（注入 `CHERE_INVOKING=1` 保留工作目录）以及注册表 `Lxss` 中的非 Docker Desktop WSL 分发，默认按 pwsh → powershell → cmd 顺序选取。伪控制台的输出要等控制台关闭才结束，所以程序退出时关闭它；挂断就是关闭控制台，关了还不退出的程序过一段宽限期后连同作业一起结束。
 - 健康数据来自 `GetSystemTimes`、`GlobalMemoryStatusEx`、`GetDiskFreeSpaceEx`；Windows 没有平均负载。
 
 **已知限制**：

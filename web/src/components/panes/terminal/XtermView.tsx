@@ -10,14 +10,18 @@ import { useEffect, useRef, useState } from "react";
 import { create } from "@bufbuild/protobuf";
 import { TerminalSizeSchema, type TerminalSize } from "@molchuan/proto/node/v1/terminal";
 
+import { planTerminalInsert } from "~/components/panes/terminal/insert";
+import { terminalKeyAction } from "~/components/panes/terminal/keyHandler";
 import { pathLinks, type Cell } from "~/components/panes/terminal/pathLinks";
+import { isTerminalResponse } from "~/components/panes/terminal/replayFilter";
 import { attachTerminal, type TerminalStatus } from "~/components/panes/terminal/socket";
 import { xtermTheme } from "~/components/panes/terminal/xtermTheme";
 import { ContextMenu, ContextMenuItem, ContextMenuPopup, ContextMenuSeparator, ContextMenuTrigger } from "~/components/ui/context-menu";
 import { desktopOpenExternal, isDesktop } from "~/lib/desktop";
-import { matches, TERMINAL_FIND_KEYS } from "~/lib/keybindings";
 import { getSetting, onSettingsChange } from "~/lib/settings";
 import { attempt } from "~/state/toast";
+
+export type TerminalInsertResult = { ok: true } | { ok: false; reason: string };
 
 export interface XtermApi {
   clear(): void;
@@ -26,6 +30,8 @@ export interface XtermApi {
   selectAll(): void;
   selection(): string;
   paste(text: string): void;
+  /** Safely inserts text without executing it, checking bracketed paste mode. */
+  insert(text: string): TerminalInsertResult;
   send(data: string): void;
   search: SearchAddon;
 }
@@ -54,6 +60,12 @@ function settingsOptions(): ITerminalOptions {
  * so one per frame would hold typing up for seconds.
  */
 const RESIZE_MS = 150;
+
+/**
+ * How long to wait after the terminal's first output for the shell to enable
+ * bracketed paste mode (DECSET 2004) before falling back to plain-mode insert.
+ */
+const INSERT_GRACE_MS = 1200;
 
 /** Makes the paths a line of output shows clickable, over the cells they take: a CJK character takes two. */
 function pathLinkProvider(term: Terminal, open: (path: string, line?: number) => void) {
@@ -104,6 +116,8 @@ export function XtermView(p: {
   onFind?: () => void;
   /** How the connection stands, for a notice while it is down. */
   onStatus?: (status: TerminalStatus) => void;
+  /** Fired once the terminal is attached and has finished rendering its first non-empty snapshot or prompt output. */
+  onReady?: () => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const term = useRef<Terminal>(null);
@@ -149,14 +163,54 @@ export function XtermView(p: {
 
     const links = p.onOpenPath && pathLinkProvider(t, (path, line) => callbacks.current.onOpenPath!(path, line));
     t.attachCustomKeyEventHandler((e) => {
-      if (e.type !== "keydown" || !callbacks.current.onFind || !matches(e, TERMINAL_FIND_KEYS)) return true;
-      e.preventDefault();
-      callbacks.current.onFind();
-      return false;
+      const action = terminalKeyAction(e, {
+        hasSelection: t.hasSelection(),
+        canFind: !!callbacks.current.onFind,
+      });
+      switch (action) {
+        case "xterm":
+          return true;
+        case "find":
+          e.preventDefault();
+          callbacks.current.onFind!();
+          return false;
+        case "browser-paste":
+          return false;
+        case "copy":
+        case "copy-clear":
+          e.preventDefault();
+          void attempt("无法复制", () => navigator.clipboard.writeText(t.getSelection()));
+          if (action === "copy-clear") t.clearSelection();
+          return false;
+        case "consume":
+          e.preventDefault();
+          return false;
+      }
     });
 
     const size = () => create(TerminalSizeSchema, { cols: t.cols, rows: t.rows });
     const encoder = new TextEncoder();
+    // Counts in-flight snapshot writes so replayed DA/DSR/OSC queries do not send stale answers back to the PTY.
+    let replayPending = 0;
+    // Wait until snapshot replay finishes and either bracketed paste mode turns on
+    // or a short grace period elapses after first output (for shells without DECSET 2004).
+    let insertReady = false;
+    let graceTimer: ReturnType<typeof setTimeout> | undefined;
+    const notifyInsertReady = () => {
+      if (insertReady) return;
+      insertReady = true;
+      clearTimeout(graceTimer);
+      graceTimer = undefined;
+      callbacks.current.onReady?.();
+    };
+    const checkInsertReady = () => {
+      if (insertReady || replayPending > 0) return;
+      if (t.modes.bracketedPasteMode) {
+        notifyInsertReady();
+        return;
+      }
+      graceTimer ??= setTimeout(notifyInsertReady, INSERT_GRACE_MS);
+    };
     const socket = attachTerminal(
       nodeId,
       name,
@@ -164,16 +218,30 @@ export function XtermView(p: {
         size,
         snapshot: (data) => {
           t.reset();
-          t.write(data);
+          if (data.length === 0) return;
+          replayPending++;
+          t.write(data, () => {
+            replayPending = Math.max(0, replayPending - 1);
+            checkInsertReady();
+          });
         },
-        output: (data) => t.write(data),
+        output: (data) => {
+          if (!insertReady && data.length > 0) t.write(data, checkInsertReady);
+          else t.write(data);
+        },
         exited: (code) => t.write(`\r\n\x1b[2m[进程已退出，退出码 ${code}]\x1b[0m`),
         status: (status) => callbacks.current.onStatus?.(status),
       },
       ready,
     );
-    t.onData((data) => socket.input(encoder.encode(data)));
-    t.onBinary((data) => socket.input(Uint8Array.from(data, (c) => c.charCodeAt(0))));
+    t.onData((data) => {
+      if (replayPending > 0 && isTerminalResponse(data)) return;
+      socket.input(encoder.encode(data));
+    });
+    t.onBinary((data) => {
+      if (replayPending > 0) return;
+      socket.input(Uint8Array.from(data, (c) => c.charCodeAt(0)));
+    });
     // The screen follows the pane at once; the node hears the size it settled on at most every RESIZE_MS.
     let resizing: ReturnType<typeof setTimeout> | undefined;
     t.onResize(() => {
@@ -199,12 +267,20 @@ export function XtermView(p: {
       selectAll: () => t.selectAll(),
       selection: () => t.getSelection(),
       paste: (text) => t.paste(text),
+      insert: (text) => {
+        const plan = planTerminalInsert(text, t.modes.bracketedPasteMode);
+        if (plan.kind === "refuse") return { ok: false, reason: plan.reason };
+        if (plan.kind === "paste") t.paste(plan.text);
+        else socket.input(encoder.encode(plan.text));
+        return { ok: true };
+      },
       send: (data) => socket.input(encoder.encode(data)),
       search,
     });
 
     return () => {
       callbacks.current.onApi?.(undefined);
+      clearTimeout(graceTimer);
       clearTimeout(resizing);
       cancelAnimationFrame(frame);
       unsubscribe();

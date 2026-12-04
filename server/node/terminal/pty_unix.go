@@ -3,7 +3,6 @@
 package terminal
 
 import (
-	"cmp"
 	"errors"
 	"os"
 	"os/exec"
@@ -11,11 +10,6 @@ import (
 
 	"github.com/creack/pty"
 )
-
-// loginShell is the user's login shell.
-func loginShell() []string {
-	return []string{cmp.Or(os.Getenv("SHELL"), "/bin/sh"), "-l"}
-}
 
 // unixPTY is cmd on a pty, leading its session and process group.
 type unixPTY struct {

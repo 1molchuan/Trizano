@@ -56,6 +56,8 @@ export interface PanesState {
   terminals: Record<string, string | null>;
   /** By nodeId: the browser tab shown. */
   browserTabs: Record<string, string | null>;
+  /** By nodeId: the shell id last chosen for new terminals. */
+  terminalShells: Record<string, string>;
   /** By wsKey. */
   diffScope: Record<string, DiffScope>;
   /** By scope: when finished tasks were cleared, in ms. */
@@ -88,6 +90,7 @@ const initial: PanesState = {
   files: {},
   terminals: {},
   browserTabs: {},
+  terminalShells: {},
   diffScope: {},
   tasksClearedAt: {},
 };
@@ -151,6 +154,7 @@ function panesOf(raw: unknown): PanesState | undefined {
     files: entriesOf(raw.files, isFiles),
     terminals: entriesOf(raw.terminals, (x): x is string | null => x === null || typeof x === "string"),
     browserTabs: entriesOf(raw.browserTabs, (x): x is string | null => x === null || typeof x === "string"),
+    terminalShells: entriesOf(raw.terminalShells, (x): x is string => typeof x === "string"),
     diffScope: entriesOf(raw.diffScope, (x): x is DiffScope => typeof x === "string"),
     tasksClearedAt: entriesOf(raw.tasksClearedAt, isNumber),
   };
@@ -202,6 +206,10 @@ export function useTerminal(wsKey: string): string | null {
 
 export function useBrowserTab(nodeId: string): string | null {
   return usePanes((s) => s.browserTabs[nodeId] ?? null);
+}
+
+export function useTerminalShell(nodeId: string): string {
+  return usePanes((s) => s.terminalShells[nodeId] ?? "");
 }
 
 export function useDiffScope(wsKey: string): DiffScope {
@@ -564,6 +572,9 @@ export const panes = {
   setBrowserTab(nodeId: string, name: string | null) {
     usePanes.setState((s) => ({ browserTabs: { ...s.browserTabs, [nodeId]: name } }));
   },
+  setTerminalShell(nodeId: string, shell: string) {
+    usePanes.setState((s) => ({ terminalShells: { ...s.terminalShells, [nodeId]: shell } }));
+  },
   setDiffScope(wsKey: string, scope: DiffScope) {
     usePanes.setState((s) => ({ diffScope: { ...s.diffScope, [wsKey]: scope } }));
   },
@@ -571,10 +582,10 @@ export const panes = {
   clearCompletedTasks(scope: string, through: number) {
     usePanes.setState((s) => ({ tasksClearedAt: { ...s.tasksClearedAt, [scope]: through } }));
   },
-  /** Runs command in the workspace's terminal: in the terminal pane of scope, or the IDE window's panel while it shows the workspace. */
-  runTerminalCommand(scope: string, wsKey: string, command: string) {
+  /** Runs or inserts command in the workspace's terminal: in the terminal pane of scope, or the IDE window's panel while it shows the workspace. */
+  runTerminalCommand(scope: string, wsKey: string, command: string, mode: TerminalCommandMode = "run") {
     if (ideWindow?.wsKey !== wsKey) panes.open(scope, "terminal");
-    usePendingTerminalCmd.setState((s) => ({ [wsKey]: { command, nonce: (s[wsKey]?.nonce ?? 0) + 1 } }));
+    usePendingTerminalCmd.setState((s) => ({ [wsKey]: { command, mode, nonce: (s[wsKey]?.nonce ?? 0) + 1 } }));
   },
   consumeTerminalCommand(wsKey: string) {
     usePendingTerminalCmd.setState({ [wsKey]: null });
@@ -604,8 +615,11 @@ export const panes = {
 /** By wsKey, for this page only: the file, and the line of it, the diff pane is asked to show, until it takes it. */
 export const useDiffJump = create<Record<string, { path: string; line?: number; nonce: number } | null>>(() => ({}));
 
+export type TerminalCommandMode = "run" | "insert";
+
 export interface PendingTerminalCommand {
   command: string;
+  mode: TerminalCommandMode;
   nonce: number;
 }
 
