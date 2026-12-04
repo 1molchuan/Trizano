@@ -16,6 +16,7 @@ import { PaneButton, PanePlacementContext } from "~/components/panes/PaneFrame";
 import { PaneAreaToggle } from "~/components/panes/PaneToggle";
 import { PANES } from "~/components/panes/registry";
 import { StatusPill, type SessionStatus } from "~/components/SessionBits";
+import { Button } from "~/components/ui/button";
 import { ContextMenu, ContextMenuItem, ContextMenuPopup, ContextMenuSeparator, ContextMenuTrigger } from "~/components/ui/context-menu";
 import { Hint } from "~/components/ui/hint";
 import { Kbd } from "~/components/ui/kbd";
@@ -166,7 +167,14 @@ function ColumnHeader(
           onClick={() => panes.moveToOtherColumn(p.scope, column.active)}
         />
       )}
-      <PaneButton icon={p.lifted ? Minimize2Icon : Maximize2Icon} label={p.lifted ? "还原" : "最大化"} onClick={toggleMaximized} />
+      {p.lifted && p.layout.maximized === "diff" ? (
+        <Button variant="ghost" size="sm" onClick={toggleMaximized} className="shrink-0 text-subtle hover:text-foreground">
+          <Minimize2Icon />
+          退出全屏视图
+        </Button>
+      ) : (
+        <PaneButton icon={p.lifted ? Minimize2Icon : Maximize2Icon} label={p.lifted ? "还原" : "最大化"} onClick={toggleMaximized} />
+      )}
       <Menu>
         <Hint label="窗格布局" side="bottom">
           <MenuTrigger

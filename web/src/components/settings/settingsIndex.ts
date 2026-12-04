@@ -125,6 +125,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { id: "terminal-cursor-blink", title: "光标闪烁", section: "terminal", keywords: ["终端", "光标", "闪烁"] },
   { id: "terminal-scrollback", title: "回滚行数", section: "terminal", keywords: ["终端", "回滚", "历史", "scrollback"] },
   { id: "diff-layout", title: "布局", section: "diffs", keywords: ["差异", "统一", "并排", "diff"] },
+  { id: "diff-word-diff", title: "词级差异", section: "diffs", keywords: ["差异", "词级", "高亮", "word"] },
   { id: "diff-ignore-whitespace", title: "忽略空白改动", section: "diffs", keywords: ["差异", "空白", "空格"] },
   { id: "diff-collapsed", title: "文件默认折叠", section: "diffs", keywords: ["差异", "折叠"] },
   { id: "keybindings", title: "快捷键", section: "keybindings", keywords: ["快捷键", "键盘", "按键"] },

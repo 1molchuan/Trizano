@@ -39,7 +39,7 @@ import type { SubagentRef } from "~/lib/subagents";
 import { cn } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { annotationsStore, useScopeAnnotations } from "~/state/annotations";
-import { panes, useLayout, useTimelineJump, wsKey } from "~/state/panes";
+import { panes, useGitView, useLayout, usePaneViewOf, useTimelineJump, wsKey } from "~/state/panes";
 import { clampRatio, splitSession, useSideFocused, useSplitSession, type SplitSide } from "~/state/split";
 import { sessionIdOf, timelineKey, useAppStore, useNode, useSession, useTasks, useTimeline } from "~/state/store";
 import { loadTimeline, openTimeline, putSession } from "~/state/sync";
@@ -83,6 +83,8 @@ export function SessionView({
   const scope = timelineKey(nodeId, sessionName);
   const annotations = useScopeAnnotations(scope);
   const layout = useLayout(scope);
+  const paneView = usePaneViewOf(scope);
+  const gitView = useGitView(scope);
   const secondary = useSplitSession((s) => (embedded ? null : s.secondary));
   const splitRatio = useSplitSession((s) => s.ratio);
   const desktopWide = useMediaQuery("lg");
@@ -264,6 +266,9 @@ export function SessionView({
 
   const agent = node.agents.find((a) => a.id === session.agent);
   const isDiscussion = isDiscussionSession(session);
+  const gitFullscreen = layout.maximized === "diff" && !paneView.away && !paneView.launcher && paneView.mode !== "sheet";
+  const ownWorktree = gitView.worktree === undefined || gitView.worktree === session.worktreePath;
+  const floatComposer = gitFullscreen && ownWorktree;
 
   const primaryView = (
     <div
@@ -273,115 +278,138 @@ export function SessionView({
     >
       {/* The chat and the panes beside it: a maximized pane covers both, up to the work rail. */}
       <div ref={setMain} className="relative flex min-h-0 min-w-0 flex-1">
-        {/* Under a maximized pane the chat keeps its place and scroll, out of sight and reach. */}
-        <div className={cn("flex min-w-0 flex-1 flex-col", covered && "invisible")} inert={covered}>
-          <ChatHeader
-            nodeId={nodeId}
-            node={node}
-            session={session}
-            workspace={workspace}
-            scope={scope}
-            embedded={embedded}
-            canSplit={canSplit}
-            onHandoff={() => openHandoff(0)}
-            onSearch={() => setSearchOpen((o) => !o)}
-            onCloseSplit={onCloseSplit}
-          />
-          {!embedded && <MobileSessionTabs nodeId={nodeId} session={session} />}
-          <div ref={setSwipeEl} className="relative flex min-h-0 flex-1">
-            <TimelineSearchBar
-              open={searchOpen}
-              items={timeline?.items}
-              onClose={() => setSearchOpen(false)}
-              onSelectMatch={(itemId) => setScrollTarget({ itemId, nonce: Date.now() })}
-            />
-            <Timeline
+        {/* Keep the single composer mounted here; dropping relative lifts it to main above a maximized Git pane. */}
+        <div className={cn("flex min-w-0 flex-1 flex-col", !floatComposer && "relative")}>
+          {/* Under a maximized pane the chat keeps its place and scroll, out of sight and reach. */}
+          <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", covered && "invisible")} inert={covered}>
+            <ChatHeader
               nodeId={nodeId}
+              node={node}
               session={session}
-              agent={agent}
-              items={timeline?.items}
-              earlier={earlier}
-              onLoadEarlier={() => attempt("无法加载更早的对话", () => loadTimeline(nodeId, sessionName, true))}
-              onAnswer={handlers.onAnswer}
-              onHandoff={(cutoffTurn = 0) => openHandoff(cutoffTurn)}
-              onFork={isDiscussion ? undefined : (cutoffTurn) => void handleFork(cutoffTurn)}
-              onRewind={isDiscussion ? undefined : (toTurn) => void handleRewind(toTurn)}
-              onOpenFile={handlers.onOpenFile}
-              onRunCommand={handlers.onRunCommand}
-              resolveMediaUrl={handlers.resolveMediaUrl}
-              onOpenSubagent={setActiveSubagent}
-              onBackToBottom={takeBackToBottom}
-              highlightedItemId={highlightedItemId}
-              scrollTarget={scrollTarget}
-              onQuote={quote}
-              // A discussion room has no agent of its own for a side chat to start with.
-              onAskSide={isDiscussion ? undefined : (itemId, text) => askInSideChat(scope, itemId, text)}
-              bottomInset={composerHeight}
+              workspace={workspace}
+              scope={scope}
+              embedded={embedded}
+              canSplit={canSplit}
+              onHandoff={() => openHandoff(0)}
+              onSearch={() => setSearchOpen((o) => !o)}
+              onCloseSplit={onCloseSplit}
             />
-            {activeSubagent && (
-              <SubagentOverlay
-                subagent={activeSubagent}
-                parentNodeId={nodeId}
-                parentSession={session}
-                parentAgent={agent}
-                parentItems={timeline?.items}
-                parentHandlers={handlers}
-                scope={scope}
-                side={side}
-                bottomInset={composerHeight}
-                onOpenSubagent={setActiveSubagent}
-                onExpand={(childNodeId, childSession) => {
-                  setActiveSubagent(null);
-                  showMade(childNodeId, childSession);
-                }}
-                onClose={() => setActiveSubagent(null)}
+            {!embedded && <MobileSessionTabs nodeId={nodeId} session={session} />}
+            <div ref={setSwipeEl} className="relative flex min-h-0 flex-1">
+              <TimelineSearchBar
+                open={searchOpen}
+                items={timeline?.items}
+                onClose={() => setSearchOpen(false)}
+                onSelectMatch={(itemId) => setScrollTarget({ itemId, nonce: Date.now() })}
               />
+              <Timeline
+                nodeId={nodeId}
+                session={session}
+                agent={agent}
+                items={timeline?.items}
+                earlier={earlier}
+                onLoadEarlier={() => attempt("无法加载更早的对话", () => loadTimeline(nodeId, sessionName, true))}
+                onAnswer={handlers.onAnswer}
+                onHandoff={(cutoffTurn = 0) => openHandoff(cutoffTurn)}
+                onFork={isDiscussion ? undefined : (cutoffTurn) => void handleFork(cutoffTurn)}
+                onRewind={isDiscussion ? undefined : (toTurn) => void handleRewind(toTurn)}
+                onOpenFile={handlers.onOpenFile}
+                onRunCommand={handlers.onRunCommand}
+                resolveMediaUrl={handlers.resolveMediaUrl}
+                onOpenSubagent={setActiveSubagent}
+                onBackToBottom={takeBackToBottom}
+                highlightedItemId={highlightedItemId}
+                scrollTarget={scrollTarget}
+                onQuote={quote}
+                // A discussion room has no agent of its own for a side chat to start with.
+                onAskSide={isDiscussion ? undefined : (itemId, text) => askInSideChat(scope, itemId, text)}
+                bottomInset={composerHeight}
+              />
+              {activeSubagent && (
+                <SubagentOverlay
+                  subagent={activeSubagent}
+                  parentNodeId={nodeId}
+                  parentSession={session}
+                  parentAgent={agent}
+                  parentItems={timeline?.items}
+                  parentHandlers={handlers}
+                  scope={scope}
+                  side={side}
+                  bottomInset={composerHeight}
+                  onOpenSubagent={setActiveSubagent}
+                  onExpand={(childNodeId, childSession) => {
+                    setActiveSubagent(null);
+                    showMade(childNodeId, childSession);
+                  }}
+                  onClose={() => setActiveSubagent(null)}
+                />
+              )}
+            </div>
+          </div>
+          {/* The page shows through above the composer and is covered from its middle down, so nothing scrolls by beneath it. */}
+          <div
+            className={cn(
+              "chat-lane pointer-events-none absolute inset-x-0 bottom-0",
+              floatComposer
+                ? "z-40 pb-3"
+                : covered
+                  ? "invisible z-20 pb-2.5"
+                  : "z-20 bg-linear-to-t from-50% from-background to-transparent pb-2.5",
             )}
-            {/* The page shows through above the composer and is covered from its middle down, so nothing scrolls by beneath it. */}
-            <div className="chat-lane pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-linear-to-t from-50% from-background to-transparent pb-2.5">
-              <div className="chat-content pointer-events-auto">
-                {activeSubagent?.kind === "session" ? (
-                  <DelegatedSubagentComposer
-                    nodeId={activeSubagent.nodeId}
-                    sessionName={activeSubagent.session}
-                    scope={scope}
-                    side={side}
-                    onOpenSubagent={setActiveSubagent}
-                    onHeightChange={setComposerHeight}
-                  />
-                ) : activeSubagent?.kind === "native" ? (
-                  <NativeSubagentComposer
-                    nodeId={nodeId}
-                    sessionName={sessionName}
-                    toolItemId={activeSubagent.toolItem}
-                    onHeightChange={setComposerHeight}
-                  />
-                ) : (
-                  <SessionComposer
-                    nodeId={nodeId}
-                    session={session}
-                    agent={agent}
-                    items={timeline?.items}
-                    onAnswer={handlers.onAnswer}
-                    onReview={openReview}
-                    markdown={handlers}
-                    onHandoffAgent={(agentId) => openHandoff(0, agentId)}
-                    onOpenSubagent={setActiveSubagent}
-                    onBackToBottom={backToBottom}
-                    annotations={annotations}
-                    onJumpAnnotation={jumpToAnnotation}
-                    onHoverAnnotation={setHighlightedItemId}
-                    onRemoveAnnotation={(id) => annotationsStore.remove(scope, id)}
-                    onClearAnnotations={() => annotationsStore.clear(scope)}
-                    onHeightChange={setComposerHeight}
-                    side={side}
-                  />
-                )}
-              </div>
+            inert={covered && !floatComposer}
+          >
+            <div className="chat-content pointer-events-auto">
+              {activeSubagent?.kind === "session" ? (
+                <DelegatedSubagentComposer
+                  nodeId={activeSubagent.nodeId}
+                  sessionName={activeSubagent.session}
+                  scope={scope}
+                  side={side}
+                  onOpenSubagent={setActiveSubagent}
+                  onHeightChange={setComposerHeight}
+                />
+              ) : activeSubagent?.kind === "native" ? (
+                <NativeSubagentComposer
+                  nodeId={nodeId}
+                  sessionName={sessionName}
+                  toolItemId={activeSubagent.toolItem}
+                  onHeightChange={setComposerHeight}
+                />
+              ) : (
+                <SessionComposer
+                  nodeId={nodeId}
+                  session={session}
+                  agent={agent}
+                  items={timeline?.items}
+                  onAnswer={handlers.onAnswer}
+                  onReview={openReview}
+                  markdown={handlers}
+                  onHandoffAgent={(agentId) => openHandoff(0, agentId)}
+                  onOpenSubagent={setActiveSubagent}
+                  onBackToBottom={floatComposer ? undefined : backToBottom}
+                  annotations={annotations}
+                  onJumpAnnotation={jumpToAnnotation}
+                  onHoverAnnotation={setHighlightedItemId}
+                  onRemoveAnnotation={(id) => annotationsStore.remove(scope, id)}
+                  onClearAnnotations={() => annotationsStore.clear(scope)}
+                  onHeightChange={setComposerHeight}
+                  side={side}
+                />
+              )}
             </div>
           </div>
         </div>
         {mainWidth > 0 && <PaneArea scope={scope} nodeId={nodeId} session={session} workspace={workspace} agent={agent} width={mainWidth} />}
+        {gitFullscreen && !ownWorktree && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-40 flex justify-center px-4 pb-3">
+            <div className="pointer-events-auto flex items-center gap-3 rounded-full border border-border bg-card/95 py-1.5 ps-4 pe-2 text-xs shadow-panel backdrop-blur-md">
+              <span className="text-muted-foreground">正在查看其他 worktree</span>
+              <Button size="xs" variant="secondary" onClick={() => panes.showGit(scope, gitView.tab, session.worktreePath)}>
+                回到本会话的 worktree
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
       <HandoffDialog
         open={handoff.open}

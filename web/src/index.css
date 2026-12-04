@@ -126,6 +126,8 @@
   --color-warning-surface: var(--warning-surface);
   --color-diff-addition: var(--diff-addition);
   --color-diff-deletion: var(--diff-deletion);
+  --color-diff-addition-word: var(--diff-addition-word);
+  --color-diff-deletion-word: var(--diff-deletion-word);
   --color-diff-addition-foreground: var(--diff-addition-foreground);
   --color-diff-deletion-foreground: var(--diff-deletion-foreground);
   --color-card-fill: var(--card-fill);
@@ -320,6 +322,8 @@
 
   --diff-addition: #2f761333;
   --diff-deletion: #b533332e;
+  --diff-addition-word: #2f761366;
+  --diff-deletion-word: #b533335c;
   --diff-addition-foreground: #2f7613;
   --diff-deletion-foreground: #b53333;
   --diff-addition-sign: #005c08;
@@ -407,6 +411,8 @@
 
     --diff-addition: #65bb3033;
     --diff-deletion: #dd535333;
+    --diff-addition-word: #65bb3066;
+    --diff-deletion-word: #dd535366;
     --diff-addition-foreground: #65bb30;
     --diff-deletion-foreground: #fe8181;
     --diff-addition-sign: #65bb30;
@@ -481,6 +487,8 @@ html[data-theme="codex"] {
 
   --diff-addition: #16a34a24;
   --diff-deletion: #dc262622;
+  --diff-addition-word: #16a34a54;
+  --diff-deletion-word: #dc26264d;
   --diff-addition-foreground: #15803d;
   --diff-deletion-foreground: #b91c1c;
   --diff-addition-sign: #15803d;
@@ -548,6 +556,8 @@ html.dark[data-theme="codex"] {
 
   --diff-addition: #22c55e28;
   --diff-deletion: #ef44442b;
+  --diff-addition-word: #22c55e5c;
+  --diff-deletion-word: #ef444460;
   --diff-addition-foreground: #4ade80;
   --diff-deletion-foreground: #f87171;
   --diff-addition-sign: #4ade80;
@@ -601,6 +611,8 @@ html[data-theme="claude-code"] {
   --warning-surface: #fbb3151f;
   --diff-addition: #1e9e3c33;
   --diff-deletion: #cd205433;
+  --diff-addition-word: #1e9e3c66;
+  --diff-deletion-word: #cd205460;
   --diff-addition-foreground: #1e9e3c;
   --diff-deletion-foreground: #cd2054;
   --diff-addition-sign: #1e9e3c;
@@ -642,6 +654,8 @@ html.dark[data-theme="claude-code"] {
   --warning-surface: #fbb31514;
   --diff-addition: #32d74b33;
   --diff-deletion: #ff2c5633;
+  --diff-addition-word: #32d74b66;
+  --diff-deletion-word: #ff2c5666;
   --diff-addition-foreground: #32d74b;
   --diff-deletion-foreground: #ff2c56;
   --diff-addition-sign: #32d74b;
@@ -1007,14 +1021,30 @@ code {
 
 /* Shiki renders both themes into CSS variables; the page picks one. */
 .shiki,
+.shiki span,
+.shiki mark {
+  color: var(--shiki-light, inherit);
+}
+
+.shiki,
 .shiki span {
-  color: var(--shiki-light);
   background: transparent !important;
 }
 
 html.dark .shiki,
-html.dark .shiki span {
-  color: var(--shiki-dark);
+html.dark .shiki span,
+html.dark .shiki mark {
+  color: var(--shiki-dark, inherit);
+}
+
+.shiki mark.diff-word-add {
+  background: var(--diff-addition-word);
+  border-radius: 2px;
+}
+
+.shiki mark.diff-word-del {
+  background: var(--diff-deletion-word);
+  border-radius: 2px;
 }
 
 @layer components {
