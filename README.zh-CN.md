@@ -131,6 +131,7 @@ Trizano 直接调用各台机器上已经装好、登好账号的命令行工具
 | **日常使用** | [日常使用](https://github.com/1molchuan/Trizano/wiki/Daily-Use-zh) · [常见问题](https://github.com/1molchuan/Trizano/wiki/FAQ-zh) |
 | **自托管部署** | [部署与运维](https://github.com/1molchuan/Trizano/wiki/Deployment-zh) · [网络拓扑与数据路径](https://github.com/1molchuan/Trizano/wiki/Network-Topology-zh) · [多入口与容灾](https://github.com/1molchuan/Trizano/wiki/Multi-Entry-zh) · [安全模型](https://github.com/1molchuan/Trizano/wiki/Security-zh) |
 | **读代码与二次开发** | [架构总览](https://github.com/1molchuan/Trizano/wiki/Architecture-zh) · [事件同步](https://github.com/1molchuan/Trizano/wiki/Event-Sync-zh) · [节点内部机制](https://github.com/1molchuan/Trizano/wiki/Node-Internals-zh) · [节点工作台服务](https://github.com/1molchuan/Trizano/wiki/Node-Services-zh) · [智能体驱动](https://github.com/1molchuan/Trizano/wiki/Agent-Drivers-zh) · [多智能体编排](https://github.com/1molchuan/Trizano/wiki/Orchestration-zh) · [讨论室](https://github.com/1molchuan/Trizano/wiki/Discussion-Rooms-zh) · [客户端实现](https://github.com/1molchuan/Trizano/wiki/Client-Internals-zh) · [开发指南](https://github.com/1molchuan/Trizano/wiki/Development-zh) |
+| **项目与社区** | [参与贡献](https://github.com/1molchuan/Trizano/wiki/Contributing-zh) · [项目现状与路线图](https://github.com/1molchuan/Trizano/wiki/Roadmap-zh) |
 
 ## 开发构建
 

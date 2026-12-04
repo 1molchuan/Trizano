@@ -66,7 +66,7 @@ trizano-carbon devices            # List paired devices and their IDs
 trizano-carbon revoke <device-id> # Revoke immediately and disconnect across all Entries
 ```
 
-In a multi-entry setup, revocation is written to the Roster and propagates to every Entry automatically. See [Security Model](Security-zh.md) (Chinese) and [Multi-Entry & Failover](Multi-Entry-zh.md) (Chinese).
+In a multi-entry setup, revocation is written to the Roster and propagates to every Entry automatically. See [Security Model](Security.md) and [Multi-Entry & Failover](Multi-Entry.md).
 
 ---
 

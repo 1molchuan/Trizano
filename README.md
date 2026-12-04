@@ -107,7 +107,7 @@ Sessions can be forked, rewound, and imported from the agent's own history where
 
 - **Hub (`trizano-carbon`)** binds only to `127.0.0.1` (default port `47900`) behind HTTPS (Tailscale Serve, Cloudflare Tunnel, or Caddy). It handles auth, APIs, Web UI, and event aggregation — it never runs agents itself.
 - **Nodes (`trizano-h3`)** run on local, SSH, WSL, Windows, or NAT-behind Reverse Node hosts, owning agent processes, terminals, files, and Git.
-- **Single-entry routing**: Clients talk only to the Hub; requests route to each Node by path prefix (`/nodes/{node}/`). See [Architecture](https://github.com/1molchuan/Trizano/wiki/Architecture-zh) (Chinese) and [Network Topology](https://github.com/1molchuan/Trizano/wiki/Network-Topology-zh) (Chinese).
+- **Single-entry routing**: Clients talk only to the Hub; requests route to each Node by path prefix (`/nodes/{node}/`). See [Architecture](https://github.com/1molchuan/Trizano/wiki/Architecture) and [Network Topology](https://github.com/1molchuan/Trizano/wiki/Network-Topology).
 
 ## Quick Start
 
@@ -129,8 +129,9 @@ Full documentation lives on the [Trizano Wiki](https://github.com/1molchuan/Triz
 |---|---|
 | **First-time users** | [Getting Started](https://github.com/1molchuan/Trizano/wiki/Getting-Started) · [Core Concepts](https://github.com/1molchuan/Trizano/wiki/Concepts) |
 | **Daily workflow** | [Daily Use](https://github.com/1molchuan/Trizano/wiki/Daily-Use) · [FAQ](https://github.com/1molchuan/Trizano/wiki/FAQ) |
-| **Self-hosting & ops** | [Deployment](https://github.com/1molchuan/Trizano/wiki/Deployment) · [Network Topology](https://github.com/1molchuan/Trizano/wiki/Network-Topology-zh) (Chinese) · [Multi-Entry Failover](https://github.com/1molchuan/Trizano/wiki/Multi-Entry-zh) (Chinese) · [Security Model](https://github.com/1molchuan/Trizano/wiki/Security-zh) (Chinese) |
-| **Internals & contributing** | [Architecture](https://github.com/1molchuan/Trizano/wiki/Architecture-zh) (Chinese) · [Event Sync](https://github.com/1molchuan/Trizano/wiki/Event-Sync-zh) (Chinese) · [Node Internals](https://github.com/1molchuan/Trizano/wiki/Node-Internals-zh) (Chinese) · [Node Services](https://github.com/1molchuan/Trizano/wiki/Node-Services-zh) (Chinese) · [Agent Drivers](https://github.com/1molchuan/Trizano/wiki/Agent-Drivers-zh) (Chinese) · [Orchestration](https://github.com/1molchuan/Trizano/wiki/Orchestration-zh) (Chinese) · [Discussion Rooms](https://github.com/1molchuan/Trizano/wiki/Discussion-Rooms-zh) (Chinese) · [Client Internals](https://github.com/1molchuan/Trizano/wiki/Client-Internals-zh) (Chinese) · [Development Guide](https://github.com/1molchuan/Trizano/wiki/Development-zh) (Chinese) |
+| **Self-hosting & ops** | [Deployment](https://github.com/1molchuan/Trizano/wiki/Deployment) · [Network Topology](https://github.com/1molchuan/Trizano/wiki/Network-Topology) · [Multi-Entry Failover](https://github.com/1molchuan/Trizano/wiki/Multi-Entry) · [Security Model](https://github.com/1molchuan/Trizano/wiki/Security) |
+| **Internals & development** | [Architecture](https://github.com/1molchuan/Trizano/wiki/Architecture) · [Event Sync](https://github.com/1molchuan/Trizano/wiki/Event-Sync) · [Node Internals](https://github.com/1molchuan/Trizano/wiki/Node-Internals) · [Node Services](https://github.com/1molchuan/Trizano/wiki/Node-Services) · [Agent Drivers](https://github.com/1molchuan/Trizano/wiki/Agent-Drivers) · [Orchestration](https://github.com/1molchuan/Trizano/wiki/Orchestration) · [Discussion Rooms](https://github.com/1molchuan/Trizano/wiki/Discussion-Rooms) · [Client Internals](https://github.com/1molchuan/Trizano/wiki/Client-Internals) · [Development Guide](https://github.com/1molchuan/Trizano/wiki/Development) |
+| **Project & community** | [Contributing](https://github.com/1molchuan/Trizano/wiki/Contributing) · [Project Status & Roadmap](https://github.com/1molchuan/Trizano/wiki/Roadmap) |
 
 ## Development
 
@@ -161,7 +162,7 @@ make dev-web    # terminal 2: Vite dev server on localhost:5733 proxying API to 
 make build      # Hub with embedded Web UI, local Node, and 6-platform Node dist binaries in bin/
 ```
 
-Tests run against fake CLIs in `server/hub/testdata/` and do not invoke real agents. Edit contracts only in `proto/`, then run `make gen` and commit the generated files. See [Development Guide](https://github.com/1molchuan/Trizano/wiki/Development-zh) (Chinese).
+Tests run against fake CLIs in `server/hub/testdata/` and do not invoke real agents. Edit contracts only in `proto/`, then run `make gen` and commit the generated files. See [Development Guide](https://github.com/1molchuan/Trizano/wiki/Development).
 
 </details>
 
