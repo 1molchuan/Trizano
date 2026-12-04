@@ -96,6 +96,8 @@ export function Timeline(props: {
   onAskSide?: (itemId: string, quote: string) => void;
   /** Takes over the "back to bottom" pill: told how to go back while the view is far from the end. */
   onBackToBottom?: (back: (() => void) | undefined) => void;
+  /** Whether top-level user messages stick to the top while collapsed (disabled in subagent views). */
+  stickyUser?: boolean;
   bottomInset: number;
 }) {
   const {
@@ -119,6 +121,7 @@ export function Timeline(props: {
     onBackToBottom,
     bottomInset,
   } = props;
+  const stickyUser = (props.stickyUser ?? true) && !session.parent;
   const scroller = useRef<HTMLDivElement | null>(null);
   const [scrollerEl, setScrollerEl] = useState<HTMLDivElement | null>(null);
   const [contentEl, setContentEl] = useState<HTMLDivElement | null>(null);
@@ -377,12 +380,18 @@ export function Timeline(props: {
     scheduleMeasure(el);
   }, [rows, bottomInset, scrollKey, earlier]);
 
-  // Content that changes height between renders (an image loading, a fold opened) changes how far earlier turns
-  // arriving above must shift the view; the layout keeps the height it measures from current.
+  // Content that changes height between renders (an image loading, a fold opened, async highlighting)
+  // shifts earlier-turn anchoring and, while pinned, keeps the view at the end.
   useEffect(() => {
     if (!contentEl) return;
     const observer = new ResizeObserver(() => {
-      laidOut.current.height = scroller.current!.scrollHeight;
+      const el = scroller.current!;
+      if (pinned.current) {
+        el.scrollTop = el.scrollHeight;
+        lastTop.current = el.scrollTop;
+        scheduleMeasure(el);
+      }
+      laidOut.current.height = el.scrollHeight;
     });
     observer.observe(contentEl);
     return () => observer.disconnect();
@@ -459,6 +468,7 @@ export function Timeline(props: {
               <JumpContext value={effectiveScrollTarget?.nonce ?? 0}>
                 <TurnSections
                   rows={rows}
+                  stickyUser={stickyUser}
                   turnIndices={turnIndices}
                   highlightedItemId={highlightedItemId}
                   flashItemId={flashItemId}
@@ -490,12 +500,14 @@ export function Timeline(props: {
  */
 function TurnSections({
   rows,
+  stickyUser,
   turnIndices,
   highlightedItemId,
   flashItemId,
   forceOpenItemId,
 }: {
   rows: Row[];
+  stickyUser: boolean;
   turnIndices: Map<string, number>;
   highlightedItemId?: string;
   flashItemId?: string;
@@ -514,7 +526,7 @@ function TurnSections({
     <section key={section.key} className="flex flex-col">
       <RowList
         rows={section.rows}
-        stickyUser
+        stickyUser={stickyUser}
         turnIndices={turnIndices}
         highlightedItemId={highlightedItemId}
         flashItemId={flashItemId}
@@ -539,22 +551,22 @@ function RowList({
   flashItemId?: string;
   forceOpenItemId?: string;
 }) {
+  const ctx = useTimelineCtx();
   return rows.map((row, i) => {
     const id = itemIdOf(row);
-    if (stickyUser && row.kind === "user") {
+    if (stickyUser && row.kind === "user" && row.item.body.case === "user") {
       return (
         <Fragment key={keyOf(row, i)}>
           {/* Non-sticky anchor keeps document-order coordinates monotonic for scroll anchoring and minimap jumps. */}
           <div data-item-id={id} className="h-0 scroll-mt-2" aria-hidden />
-          <div className={cn("sticky top-0 z-10 bg-background pt-2 pb-2", id && id === flashItemId && "animate-quote-flash")}>
-            <RowView
-              row={row}
-              turnIndices={turnIndices}
-              highlightedItemId={highlightedItemId}
-              flashItemId={flashItemId}
-              forceOpenItemId={forceOpenItemId}
-            />
-          </div>
+          <UserRow
+            nodeId={ctx.nodeId}
+            text={row.item.body.value.text}
+            attachments={row.item.body.value.attachments}
+            time={row.item.createTime}
+            sticky
+            className={cn("pt-2 pb-2", id && id === flashItemId && "animate-quote-flash")}
+          />
         </Fragment>
       );
     }
