@@ -200,14 +200,12 @@ describe("onKeydown", () => {
     const shortcuts = vi.fn();
     const picker = vi.fn();
     const save = vi.fn();
-    const ide = vi.fn();
     const sidebar = vi.fn();
     const settings = vi.fn();
     kb.register("session.search", search);
     kb.register("shortcuts.show", shortcuts);
     kb.register("file.picker", picker);
     kb.register("file.save", save);
-    kb.register("ide.toggle", ide);
     kb.register("sidebar.toggle", sidebar);
     kb.register("settings.open", settings);
 
@@ -228,12 +226,10 @@ describe("onKeydown", () => {
     // Shell shortcuts still fire from inside the editor.
     kb.onKeydown(key({ key: "p", code: "KeyP", metaKey: true }));
     kb.onKeydown(key({ key: "s", code: "KeyS", metaKey: true }));
-    kb.onKeydown(key({ key: "e", code: "KeyE", metaKey: true }));
     kb.onKeydown(key({ key: "b", code: "KeyB", metaKey: true }));
     kb.onKeydown(key({ key: ",", code: "Comma", metaKey: true }));
     expect(picker).toHaveBeenCalledOnce();
     expect(save).toHaveBeenCalledOnce();
-    expect(ide).toHaveBeenCalledOnce();
     expect(sidebar).toHaveBeenCalledOnce();
     expect(settings).toHaveBeenCalledOnce();
   });

@@ -26,7 +26,6 @@ export type CommandId =
   | "pane.toggleArea"
   | "pane.closeAll"
   | "pane.maximize"
-  | "ide.toggle"
   | "editor.open"
   | "session.search"
   | "composer.model"
@@ -66,7 +65,6 @@ export const BINDINGS: Binding[] = [
   { command: "pane.toggleArea", keys: "mod+\\", title: "显示/收起工作区", group: "窗格", when: "always" },
   { command: "pane.closeAll", keys: "mod+alt+b", title: "关闭所有窗格", group: "窗格", when: "always" },
   { command: "pane.maximize", keys: "mod+alt+e", title: "最大化/还原当前窗格", group: "窗格", when: "always" },
-  { command: "ide.toggle", keys: "mod+e", title: "切换 IDE 模式", group: "窗格", when: "always" },
   { command: "file.save", keys: "mod+s", title: "保存当前文件", group: "窗格", when: "notTerminal" },
   { command: "composer.model", keys: "mod+shift+m", title: "模型选择器", group: "输入框", when: "notTerminal" },
   { command: "composer.mode", keys: "mod+shift+a", title: "权限模式", group: "输入框", when: "notTerminal" },

@@ -20,7 +20,7 @@ import {
   XIcon,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 
 import { ToolStatus, type Item, type ToolCall } from "@molchuan/proto/node/v1/item";
 import { TaskState, type Task } from "@molchuan/proto/node/v1/session";
@@ -40,9 +40,8 @@ import {
   thoughtPreview,
   type Category,
 } from "~/lib/workLog";
+import { InIdeWindow } from "~/components/ide/context";
 import { nodeApi } from "~/rpc/client";
-import { useIdeMode } from "~/state/panes";
-import { timelineKey } from "~/state/store";
 import { attempt } from "~/state/toast";
 
 import { useTimelineCtx } from "./context";
@@ -324,8 +323,7 @@ function SubagentStepRow({
   onOpenFile?: (path: string, line?: number) => void;
   resolveMediaUrl?: MediaUrlResolver;
 }) {
-  const { nodeId, session } = useTimelineCtx();
-  const ide = useIdeMode(nodeId && session ? timelineKey(nodeId, session.name) : "");
+  const ide = use(InIdeWindow);
   const b = item.body;
   if (b.case === "reasoning") {
     const preview = thoughtPreview(b.value.text);

@@ -15,10 +15,11 @@ import {
   XIcon,
   type LucideIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { use, type ReactNode } from "react";
 
 import { ToolStatus, type Item } from "@molchuan/proto/node/v1/item";
 
+import { InIdeWindow } from "~/components/ide/context";
 import { Markdown } from "~/components/Markdown";
 import { useSetting } from "~/lib/settings";
 import {
@@ -32,8 +33,6 @@ import {
   type WorkRow,
 } from "~/lib/workLog";
 import { cn } from "~/lib/utils";
-import { useIdeMode } from "~/state/panes";
-import { timelineKey } from "~/state/store";
 
 import { useTimelineCtx } from "./context";
 
@@ -130,8 +129,8 @@ function EntryList({ entries, live, forceOpenItemId }: { entries: Item[]; live: 
 
 /** One work entry: its line, and what it opens to. */
 function EntryRow({ item, active = false, forceOpen = false }: { item: Item; active?: boolean; forceOpen?: boolean }) {
-  const { nodeId, session, onOpenFile } = useTimelineCtx();
-  const ide = useIdeMode(nodeId && session ? timelineKey(nodeId, session.name) : "");
+  const { onOpenFile } = useTimelineCtx();
+  const ide = use(InIdeWindow);
   const b = item.body;
   if (b.case === "prompt") return <AnsweredRow item={item} prompt={b.value} />;
   const failed = b.case === "tool" && b.value.status === ToolStatus.FAILED;
