@@ -74,6 +74,6 @@ export function useSettingsEffects() {
   }, [root, codeWrap]);
   useEffect(() => {
     if (!supportsWindowButtonsTheme()) return;
-    void desktopSetWindowTheme(resolvedTheme).catch(() => {});
+    void desktopSetWindowTheme(resolvedTheme);
   }, [resolvedTheme]);
 }
