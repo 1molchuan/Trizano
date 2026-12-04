@@ -3,7 +3,7 @@
 // apps/web/src/components/files/ProjectFilePicker.tsx.
 
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import { useParams } from "@tanstack/react-router";
+import { useLocation, useParams } from "@tanstack/react-router";
 import { SearchIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -18,6 +18,7 @@ import { getSetting } from "~/lib/settings";
 import { isComposing } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { panes, useFiles, wsKey } from "~/state/panes";
+import { useFocusedContent } from "~/state/split";
 import { timelineKey, useAppStore, type NodeData } from "~/state/store";
 import { attempt, toast } from "~/state/toast";
 
@@ -32,10 +33,13 @@ interface Hit {
 
 export function FilePicker() {
   const params = useParams({ strict: false });
-  const nodeId = params.node;
-  const sessionName = params.session && `sessions/${params.session}`;
+  const pathname = useLocation({ select: (l) => l.pathname });
+  const inStage = pathname === "/" || pathname.startsWith("/s/");
+  const focused = useFocusedContent();
+  const nodeId = inStage ? (focused.kind === "session" ? focused.nodeId : undefined) : params.node;
+  const sessionName = inStage ? (focused.kind === "session" ? focused.sessionName : undefined) : undefined;
   const sessionWorkspace = useAppStore((s) => (nodeId && sessionName ? s.nodes[nodeId]?.sessions[sessionName]?.workspace : undefined));
-  // The IDE window names its workspace; a session's page, the session.
+  // The IDE window names its workspace; the split stage names the focused session.
   const workspace = params.workspace ? `workspaces/${params.workspace}` : sessionWorkspace;
   const here = nodeId && workspace && `${nodeId}/${sessionName ?? workspace}`;
   // Open for the session or IDE window it was opened in: leaving that closes it, also for coming back.
