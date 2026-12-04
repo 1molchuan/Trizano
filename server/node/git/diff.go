@@ -222,7 +222,7 @@ func parseNumstatOrdered(out []byte) []*nodev1.GitDiffFile {
 // add (git add -N), and git diffs the work tree against the copy. The work
 // tree's own index stays as it was. Nested repositories are left out.
 func untrackedDiff(ctx context.Context, t workTree, capBytes int, flags, paths []string) ([]byte, error) {
-	tmp, err := os.MkdirTemp("", "molchuan-index-")
+	tmp, err := os.MkdirTemp("", "trizano-index-")
 	if err != nil {
 		return nil, err
 	}

@@ -8,8 +8,8 @@
 
 ## 1. 文件位置与覆盖顺序
 
-- **仓库级**（可提交共享，优先级最高）：`<workspace>/.molchuan/discussion-modes.json`
-- **用户级**：`<node-root>/discussion-modes.json`（默认 `~/.1molchuan/node/discussion-modes.json`）
+- **仓库级**（可提交共享，优先级最高）：`<workspace>/.trizano/discussion-modes.json`
+- **用户级**：`<node-root>/discussion-modes.json`（默认 `~/.trizano/node/discussion-modes.json`）
 - **内置**：`committee`、`oxford`、`review`、`knockout`、`moderated`
 
 同 `id` 按 **仓库 > 用户 > 内置** 覆盖。`script` 路径相对于所在 `discussion-modes.json` 的目录。
@@ -100,10 +100,10 @@
 
 ### 3.4 辅助库
 
-`load` 仅允许加载内置辅助库 `@molchuan//discussion.star`：
+`load` 仅允许加载内置辅助库 `@trizano//discussion.star`：
 
 ```python
-load("@molchuan//discussion.star", "all_pass", "converged", "majority", "count", "can_stop")
+load("@trizano//discussion.star", "all_pass", "converged", "majority", "count", "can_stop")
 ```
 
 - `all_pass(entries)`：非空且全员 `STATUS == "PASS"`
@@ -115,7 +115,7 @@ load("@molchuan//discussion.star", "all_pass", "converged", "majority", "count",
 ## 4. 完整示例（内置 `committee`）
 
 ```python
-load("@molchuan//discussion.star", "all_pass", "converged", "can_stop")
+load("@trizano//discussion.star", "all_pass", "converged", "can_stop")
 
 META = {
     "STANCE": "text",
@@ -196,14 +196,14 @@ def finale(room):
 
 ```bash
 # 查看已发现的模式
-"$MOLCHUAN_CLI" discuss modes
+"$TRIZANO_CLI" discuss modes
 
 # 导出内置模式作为模板
-"$MOLCHUAN_CLI" discuss modes --dump committee
+"$TRIZANO_CLI" discuss modes --dump committee
 
 # 静态校验用户级与当前工作区的清单和脚本（有错退出码非 0）
-"$MOLCHUAN_CLI" discuss modes --check
+"$TRIZANO_CLI" discuss modes --check
 
 # 用假参与者零 token 试跑，打印阶段轨迹、可见条目与结束原因
-"$MOLCHUAN_CLI" discuss modes --dry-run my-mode [--participants claude,codex,...] [--seed N]
+"$TRIZANO_CLI" discuss modes --dry-run my-mode [--participants claude,codex,...] [--seed N]
 ```

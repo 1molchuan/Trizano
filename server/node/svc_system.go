@@ -96,7 +96,7 @@ func (s systemService) InstallBuild(ctx context.Context, stream nodev1connect.Sy
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		return nil, err
 	}
-	tmp, err := os.CreateTemp(bin, ".molchuan-node-*")
+	tmp, err := os.CreateTemp(bin, ".trizano-h3-*")
 	if err != nil {
 		return nil, err
 	}

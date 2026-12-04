@@ -179,7 +179,7 @@ func TestDiscussionSessionLifecycleAndPitfalls(t *testing.T) {
 	var sawRawHashMention bool
 	replyFn := func(c *discMockConn, in driver.Input) {
 		receivedPromptMu.Lock()
-		if strings.Contains(in.Text, "#claude") && !strings.Contains(in.Text, "[molchuan orchestration]") {
+		if strings.Contains(in.Text, "#claude") && !strings.Contains(in.Text, "[trizano orchestration]") {
 			sawRawHashMention = true
 		}
 		receivedPromptMu.Unlock()
@@ -461,7 +461,7 @@ func TestDiscussionNodeRestartRecovery(t *testing.T) {
 // 7. can_edit 角色的子会话不是只读
 func TestDiscussionCanEditRoleChildSessionNotReadOnly(t *testing.T) {
 	dir := t.TempDir()
-	modeDir := filepath.Join(dir, ".molchuan")
+	modeDir := filepath.Join(dir, ".trizano")
 	if err := os.MkdirAll(modeDir, 0o755); err != nil {
 		t.Fatal(err)
 	}

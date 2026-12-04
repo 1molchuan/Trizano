@@ -38,7 +38,7 @@ func runOrchCLI(ctx context.Context, cmd string, args []string) error {
 
 	case "delegate":
 		if len(args) == 0 || args[0] != "start" {
-			return errors.New("usage: molchuan-node delegate start --agent <id> --task <text> [flags]")
+			return errors.New("usage: trizano-h3 delegate start --agent <id> --task <text> [flags]")
 		}
 		fs := flag.NewFlagSet("delegate start", flag.ContinueOnError)
 		agent := fs.String("agent", "", "target agent id (e.g. claude, codex, antigravity)")
@@ -78,13 +78,13 @@ func runOrchCLI(ctx context.Context, cmd string, args []string) error {
 
 	case "thread":
 		if len(args) == 0 {
-			return errors.New("usage: molchuan-node thread list|read|wait|send|answer|cancel|archive|watch|unwatch|watches ...")
+			return errors.New("usage: trizano-h3 thread list|read|wait|send|answer|cancel|archive|watch|unwatch|watches ...")
 		}
 		return runThreadCLI(ctx, args[0], args[1:])
 
 	case "discuss":
 		if len(args) == 0 {
-			return errors.New("usage: molchuan-node discuss start|post|read|stop|modes ...")
+			return errors.New("usage: trizano-h3 discuss start|post|read|stop|modes ...")
 		}
 		return runDiscussCLI(ctx, args[0], args[1:])
 
@@ -114,7 +114,7 @@ func runThreadCLI(ctx context.Context, sub string, args []string) error {
 	case "read":
 		ref, rest, err := popRef(args)
 		if err != nil {
-			return errors.New("usage: molchuan-node thread read <ref> [--messages] [--from N] [--to M]")
+			return errors.New("usage: trizano-h3 thread read <ref> [--messages] [--from N] [--to M]")
 		}
 		fs := flag.NewFlagSet("thread read", flag.ContinueOnError)
 		messages := fs.Bool("messages", false, "include turn-by-turn messages")
@@ -139,7 +139,7 @@ func runThreadCLI(ctx context.Context, sub string, args []string) error {
 	case "wait":
 		ref, rest, err := popRef(args)
 		if err != nil {
-			return errors.New("usage: molchuan-node thread wait <ref> [--timeout 300s]")
+			return errors.New("usage: trizano-h3 thread wait <ref> [--timeout 300s]")
 		}
 		fs := flag.NewFlagSet("thread wait", flag.ContinueOnError)
 		timeout := fs.Duration("timeout", 5*time.Minute, "wait timeout")
@@ -172,7 +172,7 @@ func runThreadCLI(ctx context.Context, sub string, args []string) error {
 	case "send":
 		ref, rest, err := popRef(args)
 		if err != nil {
-			return errors.New("usage: molchuan-node thread send <ref> --text <msg> [--interrupt] [--watch]")
+			return errors.New("usage: trizano-h3 thread send <ref> --text <msg> [--interrupt] [--watch]")
 		}
 		fs := flag.NewFlagSet("thread send", flag.ContinueOnError)
 		text := fs.String("text", "", "message text")
@@ -202,7 +202,7 @@ func runThreadCLI(ctx context.Context, sub string, args []string) error {
 	case "answer":
 		ref, rest, err := popRef(args)
 		if err != nil {
-			return errors.New("usage: molchuan-node thread answer <ref> --item <id> [--option <id>] [--text ...] [--answers-json ...]")
+			return errors.New("usage: trizano-h3 thread answer <ref> --item <id> [--option <id>] [--text ...] [--answers-json ...]")
 		}
 		fs := flag.NewFlagSet("thread answer", flag.ContinueOnError)
 		itemID := fs.String("item", "", "prompt item id")
@@ -235,7 +235,7 @@ func runThreadCLI(ctx context.Context, sub string, args []string) error {
 	case "cancel":
 		ref, _, err := popRef(args)
 		if err != nil {
-			return errors.New("usage: molchuan-node thread cancel <ref>")
+			return errors.New("usage: trizano-h3 thread cancel <ref>")
 		}
 		nodeID, sess := splitSessionRef(ref)
 		var res orch.ThreadCancelResponse
@@ -250,7 +250,7 @@ func runThreadCLI(ctx context.Context, sub string, args []string) error {
 	case "archive":
 		ref, _, err := popRef(args)
 		if err != nil {
-			return errors.New("usage: molchuan-node thread archive <ref>")
+			return errors.New("usage: trizano-h3 thread archive <ref>")
 		}
 		nodeID, sess := splitSessionRef(ref)
 		var res orch.ThreadArchiveResponse
@@ -265,7 +265,7 @@ func runThreadCLI(ctx context.Context, sub string, args []string) error {
 	case "watch":
 		ref, rest, err := popRef(args)
 		if err != nil {
-			return errors.New("usage: molchuan-node thread watch <ref> [--note ...]")
+			return errors.New("usage: trizano-h3 thread watch <ref> [--note ...]")
 		}
 		fs := flag.NewFlagSet("thread watch", flag.ContinueOnError)
 		note := fs.String("note", "", "optional note")
@@ -296,7 +296,7 @@ func runThreadCLI(ctx context.Context, sub string, args []string) error {
 			return err
 		}
 		if ref == "" && *watchID == "" {
-			return errors.New("usage: molchuan-node thread unwatch <ref> | --id <watch-id> [--node <node-id>]")
+			return errors.New("usage: trizano-h3 thread unwatch <ref> | --id <watch-id> [--node <node-id>]")
 		}
 		nodeID, sess := "", ""
 		if ref != "" {
@@ -404,7 +404,7 @@ func runDiscussCLI(ctx context.Context, sub string, args []string) error {
 	case "post":
 		ref, rest, err := popRef(args)
 		if err != nil {
-			return errors.New("usage: molchuan-node discuss post <ref> --text <msg> [--steer] [--summarize] [--watch]")
+			return errors.New("usage: trizano-h3 discuss post <ref> --text <msg> [--steer] [--summarize] [--watch]")
 		}
 		fs := flag.NewFlagSet("discuss post", flag.ContinueOnError)
 		text := fs.String("text", "", "message text (supports @participant mentions)")
@@ -435,7 +435,7 @@ func runDiscussCLI(ctx context.Context, sub string, args []string) error {
 	case "read":
 		ref, _, err := popRef(args)
 		if err != nil {
-			return errors.New("usage: molchuan-node discuss read <ref>")
+			return errors.New("usage: trizano-h3 discuss read <ref>")
 		}
 		_, sess := splitSessionRef(ref)
 		var res orch.DiscussReadResponse
@@ -449,7 +449,7 @@ func runDiscussCLI(ctx context.Context, sub string, args []string) error {
 	case "stop":
 		ref, _, err := popRef(args)
 		if err != nil {
-			return errors.New("usage: molchuan-node discuss stop <ref>")
+			return errors.New("usage: trizano-h3 discuss stop <ref>")
 		}
 		_, sess := splitSessionRef(ref)
 		var res orch.DiscussStopResponse
@@ -470,7 +470,7 @@ func runDiscussCLI(ctx context.Context, sub string, args []string) error {
 
 func runDiscussModesCLI(args []string) error {
 	fs := flag.NewFlagSet("discuss modes", flag.ContinueOnError)
-	root := fs.String("root", "", "node state directory (default: parent of $MOLCHUAN_SOCKET or ~/.1molchuan/node)")
+	root := fs.String("root", "", "node state directory (default: parent of $TRIZANO_SOCKET or ~/.trizano/node)")
 	check := fs.Bool("check", false, "check user and workspace manifests/scripts and exit non-zero on error")
 	dump := fs.String("dump", "", "print manifest entry and script source for a mode id")
 	dryRun := fs.String("dry-run", "", "dry-run a mode locally with fake participants and print the trajectory")
@@ -487,7 +487,7 @@ func runDiscussModesCLI(args []string) error {
 
 	nodeRoot := *root
 	if nodeRoot == "" {
-		if sock := os.Getenv("MOLCHUAN_SOCKET"); sock != "" {
+		if sock := os.Getenv("TRIZANO_SOCKET"); sock != "" {
 			nodeRoot = filepath.Dir(filepath.Dir(sock))
 		} else if layout, err := node.DefaultLayout(); err == nil {
 			nodeRoot = layout.Root
@@ -583,7 +583,9 @@ func popRef(args []string) (string, []string, error) {
 
 // splitSessionRef parses "<node>/sessions/<id>" or "sessions/<id>".
 func splitSessionRef(ref string) (nodeID, session string) {
-	ref = strings.TrimPrefix(strings.TrimSpace(ref), "molchuan-session://")
+	ref = strings.TrimSpace(ref)
+	ref = strings.TrimPrefix(ref, "trizano-session://")
+	ref = strings.TrimPrefix(ref, "molchuan-session://")
 	if strings.HasPrefix(ref, "sessions/") {
 		return "", ref
 	}
@@ -594,10 +596,10 @@ func splitSessionRef(ref string) (nodeID, session string) {
 }
 
 func callOrch(ctx context.Context, method string, payload any, out any) error {
-	sock := os.Getenv("MOLCHUAN_SOCKET")
-	token := os.Getenv("MOLCHUAN_SESSION_TOKEN")
+	sock := os.Getenv("TRIZANO_SOCKET")
+	token := os.Getenv("TRIZANO_SESSION_TOKEN")
 	if sock == "" || token == "" {
-		return errors.New("MOLCHUAN_SOCKET 和 MOLCHUAN_SESSION_TOKEN 环境变量未设置（仅可在 1molchuan 会话内调用）")
+		return errors.New("TRIZANO_SOCKET 和 TRIZANO_SESSION_TOKEN 环境变量未设置（仅可在 Trizano 会话内调用）")
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {

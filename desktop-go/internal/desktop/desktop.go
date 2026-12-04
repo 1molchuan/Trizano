@@ -64,7 +64,7 @@ type NativeHooks interface {
 	SyncTrayWebURL(webURL string)
 }
 
-// Standalone manages the in-process local Hub and its companion molchuan-node
+// Standalone manages the in-process local Hub and its companion trizano-h3
 // helper (W3: internal/standalone.New(dataDir, resourceDir)).
 type Standalone interface {
 	Status(cfg store.StandaloneConfig) store.StandaloneStatus

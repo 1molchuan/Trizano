@@ -17,13 +17,13 @@ func TestMCPServerRoundTrip(t *testing.T) {
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
-		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"molchuan_nodes","arguments":{}}}`,
-		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"molchuan_delegate_start","arguments":{"agent":"codex","task":"run tests","watch":true}}}`,
-		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"molchuan_thread_cancel","arguments":{"ref":"vps-89/sessions/s9"}}}`,
-		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"molchuan_thread_unwatch","arguments":{"ref":"vps-89/sessions/s9"}}}`,
-		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"molchuan_discuss_start","arguments":{"preset":"committee","topic":"compare A vs B","participants":[{"agent":"claude"},{"agent":"codex"}],"watch":true}}}`,
-		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"molchuan_discuss_read","arguments":{"ref":"sessions/d1"}}}`,
-		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"molchuan_thread_archive","arguments":{"ref":"vps-89/sessions/s9"}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"trizano_nodes","arguments":{}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"trizano_delegate_start","arguments":{"agent":"codex","task":"run tests","watch":true}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"trizano_thread_cancel","arguments":{"ref":"vps-89/sessions/s9"}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"trizano_thread_unwatch","arguments":{"ref":"vps-89/sessions/s9"}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"trizano_discuss_start","arguments":{"preset":"committee","topic":"compare A vs B","participants":[{"agent":"claude"},{"agent":"codex"}],"watch":true}}}`,
+		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"trizano_discuss_read","arguments":{"ref":"sessions/d1"}}}`,
+		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"trizano_thread_archive","arguments":{"ref":"vps-89/sessions/s9"}}}`,
 	}, "\n") + "\n"
 
 	var (

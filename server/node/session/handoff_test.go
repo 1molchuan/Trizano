@@ -82,7 +82,7 @@ func TestBuildHandoffDeterministicBudgetAndAsymmetricTruncation(t *testing.T) {
 	if meta.OmittedTurns == 0 || !strings.Contains(text, "## Omitted Turns") {
 		t.Fatalf("expected omitted turns TOC, meta=%+v", meta)
 	}
-	if !strings.Contains(text, `"$MOLCHUAN_CLI" thread read vps-89/sessions/abc`) {
+	if !strings.Contains(text, `"$TRIZANO_CLI" thread read vps-89/sessions/abc`) {
 		t.Fatalf("missing CLI back-reference command")
 	}
 }

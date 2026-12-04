@@ -309,7 +309,7 @@ func WriteBytes(root *os.Root, rel string, data []byte, perm fs.FileMode, preser
 			return fileError(err)
 		}
 	}
-	tmp := filepath.Join(parent, ".molchuan-write-"+ids.New())
+	tmp := filepath.Join(parent, ".trizano-write-"+ids.New())
 	f, err := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, perm)
 	if err != nil {
 		return fileError(err)

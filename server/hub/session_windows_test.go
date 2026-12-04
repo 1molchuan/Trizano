@@ -36,7 +36,7 @@ func TestWindowsSessionThroughHub(t *testing.T) {
 		t.Errorf("workspace path %q", ws.Workspace.Path)
 	}
 	created, err := nodev1connect.NewTerminalServiceClient(api).CreateTerminal(th.ctx, &nodev1.CreateTerminalRequest{
-		Workspace: ws.Workspace.Name, Command: "[string]::Concat('molchuan-', 6*7)",
+		Workspace: ws.Workspace.Name, Command: "[string]::Concat('trizano-', 6*7)",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +50,7 @@ func TestWindowsSessionThroughHub(t *testing.T) {
 	tc := &terminalConn{t: t, ctx: th.ctx, conn: conn}
 	tc.send(&nodev1.AttachTerminalRequest{Kind: &nodev1.AttachTerminalRequest_Start{Start: &nodev1.AttachTerminalStart{Name: created.Terminal.Name}}})
 	tc.output = append(tc.output, tc.receive().GetSnapshot()...)
-	tc.outputUntil("molchuan-42")
+	tc.outputUntil("trizano-42")
 	tc.input("exit\r")
 	tc.outputUntilExit()
 

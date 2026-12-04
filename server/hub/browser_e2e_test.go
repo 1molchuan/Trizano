@@ -21,8 +21,8 @@ import (
 // TestBrowserThroughHub exercises CreateTab, AttachTab over the hub's WebSocket
 // bridge, mouse click forwarding, and CaptureAnnotation with a real Chromium.
 func TestBrowserThroughHub(t *testing.T) {
-	if os.Getenv("MOLCHUAN_TEST_BROWSER") != "1" {
-		t.Skip("set MOLCHUAN_TEST_BROWSER=1 to run real Chromium browser test")
+	if os.Getenv("TRIZANO_TEST_BROWSER") != "1" {
+		t.Skip("set TRIZANO_TEST_BROWSER=1 to run real Chromium browser test")
 	}
 
 	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

@@ -33,7 +33,7 @@ import (
 // in again later, and get cut off when the owner revokes it.
 func TestDeviceAuth(t *testing.T) {
 	bin := tools(t)
-	build(t, filepath.Join(bin, "molchuan"), "../cmd/molchuan")
+	build(t, filepath.Join(bin, "trizano-carbon"), "../cmd/trizano-carbon")
 	th := startHub(t, bin, hub.Config{})
 	ctx := th.ctx
 	anon := hubv1connect.NewAuthServiceClient(client(th.url, ""))
@@ -127,7 +127,7 @@ func TestDeviceAuth(t *testing.T) {
 		}()
 		listed := molchuan(t, bin, "pairings", "--data", th.dataDir)
 		if !strings.Contains(listed, start.Code) || !strings.Contains(listed, "Pixel") {
-			t.Errorf("molchuan pairings:\n%s", listed)
+			t.Errorf("trizano-carbon pairings:\n%s", listed)
 		}
 		molchuan(t, bin, "approve", "--data", th.dataDir, start.Code)
 		res := <-awaited
@@ -204,7 +204,7 @@ func TestDeviceAuth(t *testing.T) {
 		}()
 		devices := molchuan(t, bin, "devices", "--data", th.dataDir)
 		if !strings.Contains(devices, "Pixel") || !strings.Contains(devices, "test runner") {
-			t.Errorf("molchuan devices:\n%s", devices)
+			t.Errorf("trizano-carbon devices:\n%s", devices)
 		}
 		molchuan(t, bin, "revoke", "--data", th.dataDir, strings.TrimPrefix(phone.Name, "devices/"))
 		select {
@@ -305,9 +305,9 @@ func adminClient(socket string) hubv1connect.DeviceServiceClient {
 // molchuan runs an owner's command and returns its output.
 func molchuan(t *testing.T, bin string, args ...string) string {
 	t.Helper()
-	out, err := exec.Command(filepath.Join(bin, "molchuan"), args...).CombinedOutput()
+	out, err := exec.Command(filepath.Join(bin, "trizano-carbon"), args...).CombinedOutput()
 	if err != nil {
-		t.Fatalf("molchuan %s: %v\n%s", strings.Join(args, " "), err, out)
+		t.Fatalf("trizano-carbon %s: %v\n%s", strings.Join(args, " "), err, out)
 	}
 	return string(out)
 }

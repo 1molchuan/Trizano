@@ -178,7 +178,7 @@ func (a *Auth) FinishPairing(req *hubv1.FinishPairingRequest, info requestInfo) 
 	}
 	p.proven = true
 	slog.Info("a device waits for approval", "title", p.title, "from", p.remoteAddr, "code", p.code,
-		"approve", "molchuan approve "+p.code)
+		"approve", "trizano-carbon approve "+p.code)
 	a.publishPairingsLocked()
 	return nil
 }

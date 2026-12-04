@@ -1,4 +1,4 @@
-// Command molchuan is the 1molchuan-code hub: it serves the web UI and API
+// Command trizano-carbon is the Trizano hub: it serves the web UI and API
 // and drives the nodes. Its subcommands let the owner, on the hub's machine,
 // approve devices and sign them out.
 package main
@@ -23,16 +23,16 @@ import (
 )
 
 const usage = `usage:
-  molchuan [flags]                           run the hub
-  molchuan pairings                          list devices and nodes waiting for approval
-  molchuan approve CODE                      let the device or node showing CODE in
-  molchuan deny CODE                         turn the device or node showing CODE away
-  molchuan devices                           list the devices that may sign in
-  molchuan revoke DEVICE                     sign DEVICE out everywhere and remove it
-  molchuan backup [--data DIR] --out FILE    create an encrypted backup of the hub state
-  molchuan restore [--data DIR] --in FILE    restore the hub state from an encrypted backup
-  molchuan entry join URL [--origin ORIGIN]  join the roster of the entry at URL as another entry
-  molchuan roster reset [--drop NAME ...]    start a new roster epoch without the named members
+  trizano-carbon [flags]                           run the hub
+  trizano-carbon pairings                          list devices and nodes waiting for approval
+  trizano-carbon approve CODE                      let the device or node showing CODE in
+  trizano-carbon deny CODE                         turn the device or node showing CODE away
+  trizano-carbon devices                           list the devices that may sign in
+  trizano-carbon revoke DEVICE                     sign DEVICE out everywhere and remove it
+  trizano-carbon backup [--data DIR] --out FILE    create an encrypted backup of the hub state
+  trizano-carbon restore [--data DIR] --in FILE    restore the hub state from an encrypted backup
+  trizano-carbon entry join URL [--origin ORIGIN]  join the roster of the entry at URL as another entry
+  trizano-carbon roster reset [--drop NAME ...]    start a new roster epoch without the named members
                                              (devices/ID, nodes/ID, entries/ID); the hub must be
                                              stopped and this entry must hold the roster's root
 
@@ -44,7 +44,7 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	defaultData := filepath.Join(home, ".1molchuan", "hub")
+	defaultData := filepath.Join(home, ".trizano", "hub")
 	if len(os.Args) > 1 && os.Args[1][0] != '-' {
 		switch os.Args[1] {
 		case "backup":
@@ -85,13 +85,17 @@ func main() {
 	flag.Func("origin", "a web origin browsers reach the hub at, like https://code.example.com; repeatable (http://localhost:<port> of --listen is always allowed)",
 		func(s string) error { origins = append(origins, s); return nil })
 	dataDir := flag.String("data", defaultData, "the hub's state directory")
-	nodeBin := flag.String("node-bin", filepath.Join(exeDir, "molchuan-node"), "node program for this machine")
-	nodeRoot := flag.String("node-root", "", "state directory of this machine's node (default ~/.1molchuan/node)")
+	nodeBin := flag.String("node-bin", filepath.Join(exeDir, "trizano-h3"), "node program for this machine")
+	nodeRoot := flag.String("node-root", "", "state directory of this machine's node (default ~/.trizano/node)")
 	noLocalNode := flag.Bool("no-local-node", false, "do not start or register a local node on this machine")
-	dist := flag.String("node-dist", filepath.Join(exeDir, "dist"), "directory of molchuan-node_<os>_<arch> programs for ssh and WSL nodes")
-	remoteDir := flag.String("remote-dir", ".1molchuan", "where ssh and WSL nodes keep the node program and state, relative to the remote home")
+	dist := flag.String("node-dist", filepath.Join(exeDir, "dist"), "directory of trizano-h3_<os>_<arch> programs for ssh and WSL nodes")
+	remoteDir := flag.String("remote-dir", ".trizano", "where ssh and WSL nodes keep the node program and state, relative to the remote home")
 	sshConfig := flag.String("ssh-config", "", "ssh config file (default ~/.ssh/config)")
 	flag.Parse()
+
+	if err := hub.MigrateLegacyDataDir(*dataDir); err != nil {
+		fail(err)
+	}
 
 	_, port, err := net.SplitHostPort(*listen)
 	if err != nil {
@@ -150,6 +154,6 @@ func run(listen string, cfg hub.Config) error {
 }
 
 func fail(err error) {
-	fmt.Fprintln(os.Stderr, "molchuan:", err)
+	fmt.Fprintln(os.Stderr, "trizano-carbon:", err)
 	os.Exit(1)
 }

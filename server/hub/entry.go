@@ -89,7 +89,7 @@ func JoinEntry(ctx context.Context, dataDir, entryURL, origin string, out io.Wri
 	fmt.Fprintf(out, "  入口指纹: %s\n", nodeauth.KeyFingerprint(start.HubPublicKey))
 	fmt.Fprintf(out, "  本入口:   %s\n", hostname)
 	fmt.Fprintf(out, "  验证码:   %s\n", start.Code)
-	fmt.Fprintf(out, "请在已登录的 Web / 安卓端输入此 6 位验证码批准，或在该入口的机器上运行：\n  molchuan approve %s\n", start.Code)
+	fmt.Fprintf(out, "请在已登录的 Web / 安卓端输入此 6 位验证码批准，或在该入口的机器上运行：\n  trizano-carbon approve %s\n", start.Code)
 
 	var res *hubv1.AwaitNodeEnrollmentResponse
 	for res == nil || res.State == hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_PENDING {
@@ -101,7 +101,7 @@ func JoinEntry(ctx context.Context, dataDir, entryURL, origin string, out io.Wri
 	case hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_DENIED:
 		return errors.New("加入请求已被拒绝")
 	case hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_EXPIRED:
-		return errors.New("加入请求已过期，请重新运行 molchuan entry join")
+		return errors.New("加入请求已过期，请重新运行 trizano-carbon entry join")
 	}
 
 	set := roster.NewSet()
@@ -125,6 +125,6 @@ func JoinEntry(ctx context.Context, dataDir, entryURL, origin string, out io.Wri
 	if err := st.SetMeta(rosterRootKey, res.Root); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "已加入，本入口在名册里的 ID 是 %s。运行 molchuan 启动本入口。\n", me.ID)
+	fmt.Fprintf(out, "已加入，本入口在名册里的 ID 是 %s。运行 trizano-carbon 启动本入口。\n", me.ID)
 	return nil
 }

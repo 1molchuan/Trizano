@@ -54,7 +54,7 @@ func openTestMgr(t *testing.T, dbPath string, d *fakeDriver) *Manager {
 	}
 	t.Cleanup(m.Close)
 	m.SetLocalNodeID("local")
-	m.SetCLIEnv("/usr/bin/molchuan-node", "/tmp/node.sock")
+	m.SetCLIEnv("/usr/bin/trizano-h3", "/tmp/node.sock")
 	return m
 }
 

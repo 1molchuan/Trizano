@@ -70,7 +70,7 @@ func (d *Driver) probe(ctx context.Context) (*initializeResponse, *settingsRespo
 }
 
 func (d *Driver) probeControl(ctx context.Context, reqs []probeReq) error {
-	dir, err := os.MkdirTemp("", "molchuan-probe-")
+	dir, err := os.MkdirTemp("", "trizano-probe-")
 	if err != nil {
 		return err
 	}
