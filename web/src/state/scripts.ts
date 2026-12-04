@@ -1,6 +1,6 @@
-// Workspace scripts fetched via ListScripts (app + .molchuan/scripts.json +
+// Workspace scripts fetched via ListScripts (app + .trizano/scripts.json +
 // node scripts.json), cached by wsKey and reloaded on WorkspaceChanged or after
-// saving .molchuan/scripts.json.
+// saving .trizano/scripts.json.
 
 import { ConnectError } from "@connectrpc/connect";
 import { useEffect } from "react";

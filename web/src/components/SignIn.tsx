@@ -700,7 +700,7 @@ function PairingCode({ code, proven, desktop }: { code: string; proven: boolean;
       </p>
       <div className="rounded-lg border border-border bg-muted/40 p-2.5 text-xs">
         <p className="text-muted-foreground">在已登录的设备上点「批准」，或在 hub 所在的机器上运行：</p>
-        <code className="mt-1 block font-mono">molchuan approve {code}</code>
+        <code className="mt-1 block font-mono">trizano-carbon approve {code}</code>
       </div>
     </div>
   );

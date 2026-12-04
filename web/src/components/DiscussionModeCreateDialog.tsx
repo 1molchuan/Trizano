@@ -260,7 +260,7 @@ function CreateModeForm({
               />
             </label>
 
-            <p className="text-muted-foreground text-xs">文件将写入当前仓库 .molchuan/</p>
+            <p className="text-muted-foreground text-xs">文件将写入当前仓库 .trizano/</p>
 
             {error && <p className="text-destructive text-xs">{error}</p>}
           </form>

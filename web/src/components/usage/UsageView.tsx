@@ -54,7 +54,7 @@ export function csvCell(v: string | number | bigint): string {
 /** The export's file name, dated in the local time zone the hub buckets days by. */
 export function usageCsvName(range: RangeKey, now: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `molchuan-usage-${range}-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}.csv`;
+  return `trizano-usage-${range}-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}.csv`;
 }
 
 /** A bar's length in percent of max: nothing for no activity, otherwise at least floor so it stays visible. */

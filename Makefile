@@ -23,7 +23,7 @@ LDFLAGS = -X github.com/1molchuan/1molchuan-code/server/internal/version.Version
 
 # Build the node program for one platform into bin/dist, where the hub finds
 # the programs it installs on ssh nodes.
-node-dist = cd server && CGO_ENABLED=0 GOOS=$(1) GOARCH=$(2) go build -trimpath -ldflags '$(LDFLAGS)' -o ../bin/dist/molchuan-node_$(1)_$(2)$(if $(filter windows,$(1)),.exe) ./cmd/molchuan-node
+node-dist = cd server && CGO_ENABLED=0 GOOS=$(1) GOARCH=$(2) go build -trimpath -ldflags '$(LDFLAGS)' -o ../bin/dist/trizano-h3_$(1)_$(2)$(if $(filter windows,$(1)),.exe) ./cmd/trizano-h3
 
 dist:
 	$(call node-dist,linux,amd64)
@@ -36,32 +36,32 @@ dist:
 # Build into bin/: the hub with the web client embedded, the node program for
 # this machine, and the node programs for ssh nodes.
 build: web dist
-	cd server && go build -tags embedweb -ldflags '$(LDFLAGS)' -o ../bin/ ./cmd/molchuan
-	cd server && go build -ldflags '$(LDFLAGS)' -o ../bin/ ./cmd/molchuan-node
+	cd server && go build -tags embedweb -ldflags '$(LDFLAGS)' -o ../bin/ ./cmd/trizano-carbon
+	cd server && go build -ldflags '$(LDFLAGS)' -o ../bin/ ./cmd/trizano-h3
 
 # One archive per hub platform, holding the hub with the web client, this
 # machine's node program and the node programs for ssh nodes.
-hub-archive = rm -rf bin/pkg/molchuan_$(1)_$(2) && mkdir -p bin/pkg/molchuan_$(1)_$(2) \
-	&& cd server && CGO_ENABLED=0 GOOS=$(1) GOARCH=$(2) go build -trimpath -tags embedweb -ldflags '$(LDFLAGS)' -o ../bin/pkg/molchuan_$(1)_$(2)/ ./cmd/molchuan ./cmd/molchuan-node \
-	&& cd .. && cp -r bin/dist bin/pkg/molchuan_$(1)_$(2)/dist \
-	&& tar -C bin/pkg -czf bin/release/molchuan_$(VERSION)_$(1)_$(2).tar.gz molchuan_$(1)_$(2)
+hub-archive = rm -rf bin/pkg/trizano_$(1)_$(2) && mkdir -p bin/pkg/trizano_$(1)_$(2) \
+	&& cd server && CGO_ENABLED=0 GOOS=$(1) GOARCH=$(2) go build -trimpath -tags embedweb -ldflags '$(LDFLAGS)' -o ../bin/pkg/trizano_$(1)_$(2)/ ./cmd/trizano-carbon ./cmd/trizano-h3 \
+	&& cd .. && cp -r bin/dist bin/pkg/trizano_$(1)_$(2)/dist \
+	&& tar -C bin/pkg -czf bin/release/trizano_$(VERSION)_$(1)_$(2).tar.gz trizano_$(1)_$(2)
 
 # Archives for macOS and Linux hubs and the Android app, in bin/release.
 release: web dist android
 	rm -rf bin/release && mkdir -p bin/release
 	$(call hub-archive,darwin,arm64)
 	$(call hub-archive,linux,amd64)
-	cp android/app/build/outputs/apk/release/app-release.apk bin/release/molchuan_$(VERSION)_android.apk
+	cp android/app/build/outputs/apk/release/app-release.apk bin/release/trizano_$(VERSION)_android.apk
 	cd bin/release && sha256sum * > SHA256SUMS
 
 test:
-	cd server && go vet ./... && GOOS=windows go vet ./... && MOLCHUAN_TEST_SSHD=1 go test -race ./...
+	cd server && go vet ./... && GOOS=windows go vet ./... && TRIZANO_TEST_SSHD=1 go test -race ./...
 	pnpm --filter @molchuan/web typecheck
 
 # Run the hub on 127.0.0.1:47900 with a local node; pair with `make dev-web`,
 # whose origin may use passkeys too.
 dev: dist
-	cd server && go build -o ../bin/ ./cmd/molchuan-node && go run ./cmd/molchuan --node-bin ../bin/molchuan-node --node-dist ../bin/dist --origin http://localhost:5733
+	cd server && go build -o ../bin/ ./cmd/trizano-h3 && go run ./cmd/trizano-carbon --node-bin ../bin/trizano-h3 --node-dist ../bin/dist --origin http://localhost:5733
 
 # Vite on 127.0.0.1:5733, proxying the API to the hub.
 dev-web:

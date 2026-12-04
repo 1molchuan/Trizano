@@ -28,12 +28,12 @@ import { useNode } from "~/state/store";
 function matchWorkspaceModes(modes: readonly DiscussionModeInfo[], activePath: string): DiscussionModeInfo[] {
   const wsModes = modes.filter((m) => m.source === "workspace");
   if (activePath === WORKSPACE_MANIFEST_PATH) return wsModes;
-  const relToMolchuan = activePath.startsWith(".molchuan/") ? activePath.slice(".molchuan/".length) : "";
+  const relToConfig = activePath.startsWith(".trizano/") ? activePath.slice(".trizano/".length) : "";
   return wsModes.filter((info) => {
     if (info.mode?.script && workspaceModeScriptPath(info.mode.script) === activePath) return true;
     if (info.error !== "") {
       if (parseErrorLocation(info.error, activePath) !== null) return true;
-      if (relToMolchuan !== "" && info.error.includes(relToMolchuan)) return true;
+      if (relToConfig !== "" && info.error.includes(relToConfig)) return true;
     }
     return false;
   });
@@ -41,7 +41,7 @@ function matchWorkspaceModes(modes: readonly DiscussionModeInfo[], activePath: s
 
 /**
  * Compact validation and dry-run preview bar shown below the IDE breadcrumb
- * whenever editing `.molchuan/discussion-modes.json` or a workspace mode's `.star` script.
+ * whenever editing `.trizano/discussion-modes.json` or a workspace mode's `.star` script.
  */
 export function DiscussionModePreviewBar({
   nodeId,

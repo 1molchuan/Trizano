@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Packages the compiled Tauri v2 macOS release binary PLUS the embedded Go
-# `molchuan` Hub & `molchuan-node` sidecar binaries into a self-contained
+# `trizano-carbon` Hub & `trizano-h3` sidecar binaries into a self-contained
 # native .app bundle and compressed .dmg installer.
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 TAURI_DIR="$ROOT_DIR/desktop/src-tauri"
@@ -34,16 +34,16 @@ cp "$TAURI_DIR/icons/icon.icns" "$APP_DIR/Contents/Resources/icon.icns"
 # Bundle Go Hub + local node + cross-platform SSH node dist sidecars so Mode 1
 # (Standalone T3code-style desktop-first mode) works completely out of the box.
 SIDECAR_DIR="${SIDECAR_DIR:-$ROOT_DIR/bin/sidecars}"
-if [[ -x "$SIDECAR_DIR/molchuan" && -x "$SIDECAR_DIR/molchuan-node" ]]; then
+if [[ -x "$SIDECAR_DIR/trizano-carbon" && -x "$SIDECAR_DIR/trizano-h3" ]]; then
   echo "Bundling Go Hub & Node sidecars from $SIDECAR_DIR..."
-  cp "$SIDECAR_DIR/molchuan" "$APP_DIR/Contents/MacOS/molchuan"
-  cp "$SIDECAR_DIR/molchuan-node" "$APP_DIR/Contents/MacOS/molchuan-node"
-  chmod +x "$APP_DIR/Contents/MacOS/molchuan" "$APP_DIR/Contents/MacOS/molchuan-node"
+  cp "$SIDECAR_DIR/trizano-carbon" "$APP_DIR/Contents/MacOS/trizano-carbon"
+  cp "$SIDECAR_DIR/trizano-h3" "$APP_DIR/Contents/MacOS/trizano-h3"
+  chmod +x "$APP_DIR/Contents/MacOS/trizano-carbon" "$APP_DIR/Contents/MacOS/trizano-h3"
   if [[ -d "$SIDECAR_DIR/dist" ]]; then
     cp -R "$SIDECAR_DIR/dist" "$APP_DIR/Contents/MacOS/dist"
   fi
 else
-  echo "WARNING: Go sidecars not found in $SIDECAR_DIR; Mode 1 standalone will fall back to ~/.1molchuan/app"
+  echo "WARNING: Go sidecars not found in $SIDECAR_DIR; Mode 1 standalone will fall back to ~/.trizano/app"
 fi
 
 cat > "$APP_DIR/Contents/Info.plist" <<PLIST

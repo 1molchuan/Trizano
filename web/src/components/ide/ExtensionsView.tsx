@@ -1,5 +1,5 @@
 // The IDE window's "扩展" sidebar view (docs/ide.md §17.3 S1-B): lists
-// workspace (.molchuan/scripts.json) and node (scripts.json) scripts with
+// workspace (.trizano/scripts.json) and node (scripts.json) scripts with
 // one-click execution and config editing, using collapsible sections structured
 // for upcoming language server (S2-B) and agent capability (S4-B) groups.
 
@@ -19,7 +19,7 @@ import { panes, wsKey } from "~/state/panes";
 import { loadWorkspaceScripts, reloadWorkspaceScripts } from "~/state/scripts";
 import { toast } from "~/state/toast";
 
-const REPO_SCRIPTS_PATH = ".molchuan/scripts.json";
+const REPO_SCRIPTS_PATH = ".trizano/scripts.json";
 const REPO_SCRIPTS_TEMPLATE = `${JSON.stringify(
   {
     scripts: [

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Build the six cross-platform molchuan-node binaries and lay them out under
+# Build the six cross-platform trizano-h3 binaries and lay them out under
 # desktop-go/resources/ for `mygo build`:
-#   - resources/dist/molchuan-node_<os>_<arch>[.exe]  (shipped to every target)
-#   - resources/<os>-<arch>/molchuan-node[.exe]       (shipped to that target only)
+#   - resources/dist/trizano-h3_<os>_<arch>[.exe]  (shipped to every target)
+#   - resources/<os>-<arch>/trizano-h3[.exe]       (shipped to that target only)
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 DESKTOP_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -35,9 +35,9 @@ for target in "${TARGETS[@]}"; do
   if [[ "$goos" == "windows" ]]; then
     ext=".exe"
   fi
-  dist_bin="$RES_DIR/dist/molchuan-node_${goos}_${goarch}${ext}"
-  CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath -ldflags "$LDFLAGS" -o "$dist_bin" ./cmd/molchuan-node
+  dist_bin="$RES_DIR/dist/trizano-h3_${goos}_${goarch}${ext}"
+  CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath -ldflags "$LDFLAGS" -o "$dist_bin" ./cmd/trizano-h3
 
   mkdir -p "$RES_DIR/${goos}-${goarch}"
-  cp "$dist_bin" "$RES_DIR/${goos}-${goarch}/molchuan-node${ext}"
+  cp "$dist_bin" "$RES_DIR/${goos}-${goarch}/trizano-h3${ext}"
 done

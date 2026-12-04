@@ -70,7 +70,7 @@ function useDelegateOptions(source: MenuSource | undefined, trigger: Trigger | n
       if (query && !`${a.id} ${a.title}`.toLowerCase().includes(query)) continue;
       options.push({
         key: `agent:local:${a.id}`,
-        insert: `[#${a.title}](molchuan-delegate://local-self/${a.id}) `,
+        insert: `[#${a.title}](trizano-delegate://local-self/${a.id}) `,
         row: (
           <>
             <AgentIcon agent={a.id} className="size-4 shrink-0" />
@@ -92,7 +92,7 @@ function useDelegateOptions(source: MenuSource | undefined, trigger: Trigger | n
         if (query && !hay.includes(query)) continue;
         options.push({
           key: `agent:${nid}:${a.id}`,
-          insert: `[#${a.title} · ${n.node.title}](molchuan-delegate://${nid}/${a.id}) `,
+          insert: `[#${a.title} · ${n.node.title}](trizano-delegate://${nid}/${a.id}) `,
           row: (
             <>
               <AgentIcon agent={a.id} className="size-4 shrink-0" />
@@ -117,7 +117,7 @@ function useDelegateOptions(source: MenuSource | undefined, trigger: Trigger | n
         if (query && !`${s.title} ${s.agent} ${n.node.title}`.toLowerCase().includes(query)) continue;
         options.push({
           key: `session:${nid}/${s.name}`,
-          insert: `[@${s.title.replace(/[[\]()]/g, "")}](molchuan-session://${nid}/${s.name}) `,
+          insert: `[@${s.title.replace(/[[\]()]/g, "")}](trizano-session://${nid}/${s.name}) `,
           row: (
             <>
               <MessageSquareIcon className="size-3.5 shrink-0 text-muted-foreground" />

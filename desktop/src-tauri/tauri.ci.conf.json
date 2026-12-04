@@ -4,8 +4,8 @@
   },
   "bundle": {
     "externalBin": [
-      "binaries/molchuan",
-      "binaries/molchuan-node"
+      "binaries/trizano-carbon",
+      "binaries/trizano-h3"
     ],
     "resources": {
       "dist/*": "dist/"
