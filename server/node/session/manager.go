@@ -48,6 +48,18 @@ type Reviewer interface {
 	OnTurnEnd(workspace, dir string)
 }
 
+// RateLimits receives passive rate-limit updates and turn-end signals from sessions.
+type RateLimits interface {
+	Observe(agent string, limits *nodev1.AgentRateLimits)
+	OnTurnEnd(agent string)
+}
+
+// RateLimitDriver pairs an available agent id with its RateLimitReader driver.
+type RateLimitDriver struct {
+	ID     string
+	Reader driver.RateLimitReader
+}
+
 type delegationDefault struct {
 	model string
 	mode  string
@@ -59,6 +71,7 @@ type Manager struct {
 	workspaces  Workspaces
 	attachments Attachments
 	reviewer    Reviewer
+	rateLimits  RateLimits
 	order       []string
 	tokens      *TokenIssuer
 	watches     *watchManager
@@ -506,6 +519,47 @@ func (m *Manager) getReviewer() Reviewer {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.reviewer
+}
+
+// SetRateLimits wires the node's rate-limit tracker into session lifecycle hooks.
+func (m *Manager) SetRateLimits(r RateLimits) {
+	m.mu.Lock()
+	m.rateLimits = r
+	m.mu.Unlock()
+}
+
+func (m *Manager) getRateLimits() RateLimits {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.rateLimits
+}
+
+// RateLimitDrivers returns the enabled, installed agents whose driver
+// implements driver.RateLimitReader, in presentation order.
+func (m *Manager) RateLimitDrivers() []RateLimitDriver {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []RateLimitDriver
+	for _, id := range m.order {
+		if a := m.agents[id]; a == nil || a.UnavailableReason != "" {
+			continue
+		}
+		if r, ok := m.drivers[id].(driver.RateLimitReader); ok {
+			out = append(out, RateLimitDriver{ID: id, Reader: r})
+		}
+	}
+	return out
+}
+
+// RateLimitDriver returns the RateLimitReader for id when it is installed and enabled.
+func (m *Manager) RateLimitDriver(id string) driver.RateLimitReader {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if a := m.agents[id]; a == nil || a.UnavailableReason != "" {
+		return nil
+	}
+	r, _ := m.drivers[id].(driver.RateLimitReader)
+	return r
 }
 
 func (m *Manager) deliverRemoteWatch(ctx context.Context, nodeID, sessionName string, callbacks []*nodev1.WatchCallback) (bool, error) {

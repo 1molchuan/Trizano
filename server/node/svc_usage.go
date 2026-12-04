@@ -3,8 +3,6 @@ package node
 import (
 	"context"
 
-	"connectrpc.com/connect/v2"
-
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 )
 
@@ -25,6 +23,10 @@ func (s usageService) QueryUsage(ctx context.Context, req *nodev1.QueryUsageRequ
 	return &nodev1.QueryUsageResponse{Records: records}, nil
 }
 
-func (s usageService) GetRateLimits(context.Context, *nodev1.GetRateLimitsRequest) (*nodev1.GetRateLimitsResponse, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, "rate limits are not implemented yet")
+func (s usageService) GetRateLimits(ctx context.Context, req *nodev1.GetRateLimitsRequest) (*nodev1.GetRateLimitsResponse, error) {
+	agents, err := s.n.rateLimits.Get(ctx, req.Refresh)
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.GetRateLimitsResponse{Agents: agents}, nil
 }

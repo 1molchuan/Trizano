@@ -1267,6 +1267,10 @@ func (s *Session) apply(ev driver.Event) {
 	case driver.DiscussionConfigUpdate:
 		s.data.Discussion = proto.Clone(ev.Config).(*nodev1.DiscussionConfig)
 		s.changed()
+	case driver.RateLimits:
+		if rl := s.mgr.getRateLimits(); rl != nil && ev.Limits != nil {
+			rl.Observe(s.data.Agent, ev.Limits)
+		}
 	}
 }
 
@@ -1378,6 +1382,9 @@ func (s *Session) turnEnded(err error, usage driver.Usage, unconsumedSteers []st
 	s.data.LastTurnOutcome = end.Outcome
 	if r, dir := s.reviewTarget(); r != nil {
 		r.OnTurnEnd(s.data.Workspace, dir)
+	}
+	if rl := s.mgr.getRateLimits(); rl != nil && s.data.Agent != DiscussionAgentID {
+		rl.OnTurnEnd(s.data.Agent)
 	}
 	s.setState(state, errMsg)
 	s.interrupting = false
