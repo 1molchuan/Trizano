@@ -1,0 +1,216 @@
+# Daily Use
+
+> 🌐 **English** · [简体中文](Daily-Use-zh.md)
+
+This guide covers the features you will use every day—from timelines, message queuing, steering, and approvals to persistent terminals, review diffs, IDE mode, multi-session splits, live web annotations, host monitoring, client differences, and keyboard shortcuts.
+
+> [!NOTE]
+> The Trizano UI is currently in Chinese. Labels below show the English meaning followed by the exact Chinese text displayed in the interface.
+
+---
+
+## Conversation Timeline and Messaging
+
+![Main session timeline and composer](../assets/shots/session.png)
+
+### Reading the Timeline
+
+Every Session renders its history Turn by Turn:
+
+- **Active Turns expand inline**: You see elapsed thinking time (「已思考 N 秒」), while consecutive similar tool calls (such as multiple file reads or searches) group into a single live counter. The most recently finished Turn stays expanded until the next Turn starts or you leave the Session, after which historical Turns collapse into a single summary line (「已工作 …」) above the final reply.
+- **Sticky user prompts**: While scrolling through a long reply, the prompt for the current Turn pins to the top of the viewport for context.
+- **On-demand loading and search**: Opening a Session loads the latest 2 Turns; scroll to the top to load older Turns. Click the Session title or press `⌘/Ctrl+F` for **in-session search** (earlier Turns load automatically if needed).
+- **Subagent overlay**: When an agent delegates work to a Subagent session, a status card appears inline showing its progress. Click it to inspect the full Subagent stream or continue chatting in an overlay; the sidebar also displays parent/child Sessions as a tree alongside each Session's Git Worktree branch.
+
+![Subagent session tree and isolated Worktree branches](../assets/shots/subagents.png)
+
+### Sending, Queuing, and Steering
+
+The composer at the bottom supports:
+
+- **Quick inputs**: Type `/` to list agent slash commands and skills, or `@` to reference workspace files, Sessions, or Discussion Room participants. Paste or upload images and file attachments directly. Use the bottom-left controls to switch models (`⌘/Ctrl+Shift+M`), cycle permission modes (`⌘/Ctrl+Shift+A`), or toggle plan mode.
+- **Queuing**: While a Turn is running, the composer prompts **Continue typing (Enter to queue, Alt+Enter to steer immediately)** (「继续输入（回车排队，Alt+Enter 立即插话）」). Press `Enter` to add your message to the **Queued** (「排队中」) list above the composer; queued items send sequentially once the current Turn finishes. You can edit, remove, or click **Steer now** (「立即插话」) on any queued item.
+- **Mid-turn steering**: If an agent starts drifting or needs extra constraints, press `Alt+Enter` or click **Steer** (「插话」). Drivers with native steering (Claude Code, Codex, and Discussion Rooms) inject your instruction directly into the running Turn without aborting it; other drivers automatically cancel the current Turn and re-send immediately.
+- **Stopping a Turn**: Press `Esc` while focused in the composer to stop immediately; when focus is elsewhere, press `Esc` twice within 1.5 seconds.
+
+### Approvals and Questions
+
+Whenever an agent requests an **Approval** (to run a command or edit files), asks multi-choice **questions**, or waits for confirmation on a **plan**, the prompt docks directly above the composer:
+
+- Approval cards display **Approval required: …** (「需要批准：…」) and **Waiting for your approval** (「等待你的批准」), with buttons to deny, always allow, or allow once. Multiple pending requests can be cycled left and right.
+- When focus is outside the composer, press `Enter` to allow once or `Esc` to deny.
+- Multi-question cards step through each question with **Next** (「下一题」) and finish with **Submit** (「提交」).
+
+---
+
+## Terminals and Native Agent CLIs
+
+You can open a real interactive shell on any remote Node at any time:
+
+- **Three ways to open**: From a Workspace menu in the sidebar, the **Terminal** (「终端」) button in the **New Session** (「新会话」) header, or the **Terminal** (「终端」) pane in the right workbench (`` Ctrl+` `` to toggle, `` Ctrl+Shift+` `` for a new terminal).
+- **tmux persistence**: If `tmux` is installed on the Node host, Trizano places terminals inside a dedicated Node tmux session. Long builds, log tails, and interactive programs survive browser disconnects and automatic Node upgrades and reattach automatically. (Without `tmux`, terminals exit when the Node daemon restarts.)
+- **Native agent CLI**: To drop into an agent's own TUI, select **Open native CLI in terminal** (「在终端打开原版 CLI」) from the Session header menu or sidebar context menu. The Node opens a new terminal running that agent's interactive command.
+
+---
+
+## Right Workbench, Files, Git Diff, and Review
+
+On wide viewports, the top-right header includes the workbench toggle (`⌘/Ctrl+\`) and the `+N −M` diff badge. The workbench defaults to one column and can split into up to two side-by-side columns across 7 pane types:
+
+| Pane | Shortcut | Purpose |
+|---|---|---|
+| **Background Tasks** (「后台任务」) | `⌘/Ctrl+Shift+B` | Inspect and stop background commands/tasks spawned by agents |
+| **Terminal** (「终端」) | `` Ctrl+` `` | Remote Node shells and native CLIs (stays alive when switching tabs) |
+| **Git** (「Git」) | `⌘/Ctrl+Shift+G` | Diffs, staging, commits/pushes, Worktrees, and commit graph |
+| **Files** (「文件」) | `⌘/Ctrl+Shift+E` | Browse directory tree, edit files inline, and save (`⌘/Ctrl+S`) |
+| **Side Chat** (「侧栏对话」) | `⌘/Ctrl+Shift+K` | Quick side questions or forking a follow-up from current context |
+| **Services** (「服务」) | `⌘/Ctrl+Shift+V` | Auto-discovered dev server ports on the Node; open or stop in one click |
+| **Browser** (「浏览器」) | `⌘/Ctrl+Alt+W` | Preview dev pages and capture visual annotations (stays alive across tab switches) |
+
+### Files, Git Diff, and Worktrees
+
+- **File browsing and editing**: Press `⌘/Ctrl+P` to fuzzy-jump to any Workspace file. The built-in editor supports syntax highlighting, saving (`⌘/Ctrl+S`), and quoting selected lines into the composer.
+- **Git pane**: Provides three views—**Changes** (「变更」), **Worktrees** (「Worktrees」), and **Commit Graph** (「提交图」). Under **Changes**, filter by **All uncommitted changes** (「未提交的全部改动」), **Staged** (「已暂存」), **Unstaged** (「未暂存」), **Branch** (「分支」), **Pending review** (「待审阅」), or **Recent commits** (「最近的提交」). Stage or unstage by file or hunk, click **Discard changes in file** (「放弃此文件改动」), write a commit message, and click **Commit** (「提交」) (`⌘/Ctrl+Enter`) and push.
+- **Line-level code annotations**: Click the comment button beside any diff line, type your note, and click **Add annotation** (「加入批注」). Annotations queue above the composer and are sent with file paths and line numbers on your next message.
+- **Worktrees and Commit Graph**: To have two agents work on separate features in the same repository concurrently, pick a dedicated Git Worktree when creating a Session. The **Worktrees** and **Commit Graph** views show every Worktree, branch topology, dirty status, and attached active Sessions. Click any Worktree to inspect its diff, start a Session there, click **Return to this session's worktree** (「回到本会话的 worktree」), or safely prune Worktrees that have no unarchived Sessions.
+
+![Git commit graph and Worktree view with agent badges](../assets/shots/git-graph.png)
+
+### Review (Accept / Reject Changes)
+
+Each Node maintains an independent **review baseline** per Workspace. Every file modification—whether applied by an agent edit tool or produced by a shell script—accumulates into the pending review list so you can inspect everything in one pass.
+
+![Review baseline vs. Git staging area](../assets/review-vs-git-en.svg)
+
+- When unreviewed edits exist, an **N files to review** (「N 个文件待审阅」) bar appears above the composer with an expandable file list plus **View** (「查看」), **Reject all** (「全部拒绝」), and **Accept all** (「全部接受」).
+- Opening a file lets you act on each hunk individually: **Accept** (「接受」), **Reject** (「拒绝」), or **Reject with reason** (「拒绝并说明原因」), which reverts the hunk and drops a code reference into the composer so you can tell the agent what to do instead.
+- **Key distinction**: **Accept** only advances the review baseline ("I have inspected and approved this edit") and does **not** touch Git's staging area. **Reject** writes the baseline content back to disk (and deletes newly created files).
+
+---
+
+## IDE Mode and Multi-Session Splits
+
+### IDE Mode
+
+![Built-in Monaco IDE workbench mode](../assets/shots/ide.png)
+
+Click **IDE ↗** (「IDE ↗」) in the top-right Session header to switch to a VS Code–style engineering layout:
+
+- Left activity bar with five views: **Explorer** (「资源管理器」), **Search** (「搜索」), **Pending Review** (「待审阅」), **Source Control** (「源代码管理」), and **Extensions** (「扩展」);
+- Tabbed Monaco code editor in the center with a collapsible terminal drawer below;
+- Docked agent conversation pane on the right so you can steer the agent while reading code;
+- Layout and editor preferences are editable via the settings dialog or directly in JSON via **Open settings.json** (「打开 settings.json」) (or the command palette).
+
+### Multi-Session Splits
+
+In the standard wide conversation view (viewport width ≥ 900px, non-mobile), the main area supports up to **4 panes** in arbitrary split arrangements:
+
+- **Menu and shortcuts**: Open the **…** menu in a pane's top-right corner and choose **Split right** (「向右分屏」, `⌘/Ctrl+Alt+D`), **Split down** (「向下分屏」, `⌘/Ctrl+Alt+Shift+D`), or **Close pane** (「关闭面板」, `⌘/Ctrl+Alt+X`), or right-click a Session in the sidebar and choose **Open in right split** (「在右侧分屏打开」).
+- **Drag to split**: Drag any Session from the sidebar into the main area—dropping on the outer 25% of any edge previews and creates a split in that direction; dropping in the center replaces the target pane.
+- **Deduplication and persistence**: Clicking a Session that is already open in another pane moves focus there instead of opening a duplicate. Split layout and divider ratios persist locally across reloads.
+
+---
+
+## Dev Server Preview and Web Annotations
+
+When building web apps on a remote host, you do not need to set up manual SSH port forwarding:
+
+1. Open the **Services** (「服务」) pane in the right workbench. The Node automatically scans listening dev-server ports (labeled with process name and Workspace). Click **Open** (「打开」) to preview or **Stop** (「停止」) to terminate the process.
+2. The page opens inside the **Browser** (「浏览器」) pane:
+   - **Web client**: The Node launches headless Chromium on demand and streams the viewport to your browser, with mobile/tablet/desktop viewport toggles.
+   - **Desktop app**: Remote loopback dev servers are tunneled to the matching local port on your machine for native rendering and lower-latency interaction.
+3. Click **Annotate** (「批注」) in the browser toolbar to enter visual annotation mode:
+   - **Click an element** or **drag to box-select a region**, type your feedback, and click **Add annotation** (「添加批注」).
+   - **Hold Space** whenever you need to click buttons, scroll, or navigate normally; release Space to return to annotation mode.
+   - Annotations queue above the composer with element selectors and cropped screenshots (you can strip screenshots or remove items individually) and are sent with your next prompt.
+
+---
+
+## Machine Monitoring and Usage Analytics
+
+![Machine topology and live host metrics](../assets/shots/machines.png)
+
+- **Machines** (「机器节点」): Click **Machines** (「机器节点」) in the sidebar. The top half shows the live topology (`This device → Hub → Nodes`, including WSL distros nested under remote Windows hosts) and online status. Select any online Node to view per-core **CPU**, **Memory**, **Network** up/down throughput graphs, **Disk** mount availability, and process counts. To add, edit, or remove hosts, click **Manage machines** (「管理机器」) in the top-right (same as **Settings → Machines** / 「设置 → 机器」).
+- **Usage** (「用量统计」): Click **Usage** (「用量统计」) in the sidebar. The top card displays **Account quota** (「账号额度」) (remaining subscription window percentage and reset time per agent account). Below it are token totals, estimated cost, **Daily trend** (「每日趋势」), and **Per-model breakdown** (「按模型明细」) across **24 hours** (「24 小时」), **7 days** (「7 天」), **30 days** (「30 天」), and **All** (「全部」), with Node/agent filters, **Custom pricing** (「自定义价格」) overrides, and **Export CSV** (「导出 CSV」).
+
+---
+
+## Fork, Rewind, and Importing Local Sessions
+
+- **Fork**: Want to test a different approach from an earlier point without losing your current thread? Hover a historical reply and click the fork icon (branching a new Session from Turn N). The original Session stays intact. The **Side Chat** (「侧栏对话」) pane also offers **Fork follow-up from current context** (「基于当前上下文分叉追问」).
+- **Rewind**: Click **Rewind** (「回滚」) beside a historical Turn to discard all subsequent Turns and reset session state (unavailable while a Turn is actively running; use Fork if you want to keep the original history).
+- **Import local session**: Already started a conversation directly in a CLI? Click **Import local session** (「导入本机会话」) in the **New Session** (「新会话」) header. The Node scans native sessions in the current Workspace (supporting Claude Code, Codex, and ACP agents such as OpenCode and Antigravity); click **Import and take over** (「导入并接管」) to load its history and continue inside Trizano.
+
+---
+
+## Notifications
+
+- **Web and Desktop**: Whenever any Session awaits an approval, finishes a Turn, or encounters an error, Trizano fires OS notifications, optional sound alerts, in-app toasts, and tab-title / Dock / taskbar badges according to your settings. Closing the desktop window hides it to the system tray by default so background notifications keep arriving; clicking a notification restores and focuses the window.
+- **Android**: Because Trizano does not rely on Google Play Services (GMS), signing in starts a lightweight foreground service (persistent status bar entry: **Connected to hub** / 「已连接 hub」) to hold the event stream open. When the app is backgrounded, approvals and Turn completions raise instant notifications. **Approval notifications include inline Deny / Allow actions** so you can approve directly from the notification shade (allowing requires unlocking the device); handling an approval on any client immediately clears the notification everywhere.
+
+---
+
+## Client Comparison
+
+All three clients connect to the same Hub and share the same real-time state:
+
+| Capability | Desktop App | Browser (Web) | Android |
+|---|---|---|---|
+| Messaging, queuing, steering, Discussion Rooms | ✅ | ✅ | ✅ |
+| Approvals & question prompts | ✅ | ✅ | ✅ (including notification-shade actions) |
+| Session Fork & import local session | ✅ | ✅ | ✅ |
+| Session Rewind | ✅ | ✅ | ❌ |
+| Interactive terminal & "Open native CLI" | ✅ | ✅ | ❌ |
+| Files & Git Diff | ✅ Edit & commit | ✅ Edit & commit | Read-only view |
+| Review baseline (Accept/Reject) & Worktrees management | ✅ | ✅ | ❌ |
+| IDE mode & multi-session splits (up to 4 panes) | ✅ | ✅ | ❌ |
+| Dev server preview & web annotations | ✅ Local port tunnel | ✅ Headless Chromium stream | ✅ Local WebView + touch annotations |
+| Machine monitoring & usage analytics | ✅ | ✅ | ✅ |
+| Auth & multi-entry automatic failover | Device key · ✅ Auto-failover | Passkey · Single origin | Biometric device key · ✅ Auto-failover |
+| Standalone local endpoint (zero-server mode) | ✅ | — (can open local desktop web URL) | ❌ |
+| Background presence & OS notifications | ✅ System tray + badges | While tab is open | ✅ Foreground service (no GMS) |
+
+**Which client to pick**:
+- **Desktop App** for daily coding and multi-machine work: dedicated window, standalone mode, multi-entry failover, and local-port dev server preview.
+- **Browser (Web)** when working from another machine or without installing software: open your HTTPS URL, sign in with your passkey, and access nearly every desktop feature.
+- **Android** when away from your desk: no GMS dependency, direct notification-shade approvals, quick diff checks, and live host metrics.
+
+---
+
+## Keyboard Shortcuts
+
+In the table below, `mod` is `⌘` (Command) on macOS and `Ctrl` on Windows/Linux. Press `⌘/Ctrl+/` at any time to open the built-in shortcut reference.
+
+| Category | Shortcut | Action |
+|---|---|---|
+| **General** | `mod+K` | Open command palette |
+| | `mod+P` | Fuzzy jump to Workspace file |
+| | `mod+B` | Toggle left sidebar |
+| | `mod+O` | Open Workspace in preferred external editor |
+| | `mod+,` | Open Settings |
+| | `mod+/` | Show keyboard shortcuts |
+| **Sessions** | `mod+Shift+O` | New Session |
+| | `mod+Alt+[` / `mod+Alt+]` | Previous / next Session |
+| | `mod+F` | Search within Session |
+| **Right Workbench** | `mod+\` | Toggle right workbench |
+| | `` Ctrl+` `` | Open Terminal pane (`` Ctrl+Shift+` `` new terminal) |
+| | `mod+Shift+E` | Open Files pane |
+| | `mod+Shift+G` | Open Git pane |
+| | `mod+Shift+B` | Open Background Tasks pane |
+| | `mod+Shift+K` | Open Side Chat pane |
+| | `mod+Shift+V` | Open Services pane |
+| | `mod+Alt+W` | Open Browser pane |
+| | `mod+Alt+E` | Maximize / restore active pane |
+| | `mod+Alt+B` | Close all workbench panes |
+| **Splits & Editing** | `mod+Alt+D` | Split right |
+| | `mod+Alt+Shift+D` | Split down |
+| | `mod+Alt+X` | Close active split pane |
+| | `mod+S` | Save current file |
+| | `mod+R` | Run current file script |
+| | `Alt+←` / `Alt+→` | Navigate back / forward to previous edit location |
+| **Composer & Approvals** | `mod+Shift+M` | Open model picker |
+| | `mod+Shift+A` | Cycle permission mode |
+| | `mod+Shift+S` | Stash current draft |
+| | `Alt+Enter` | Steer running Turn immediately |
+| | `Esc` (in composer) / double `Esc` (outside) | Stop current Turn |
+| | `Enter` / `Esc` (pending approval, focus outside composer) | Allow once / Deny |
