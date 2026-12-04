@@ -520,16 +520,11 @@ export function summarize(
     case "reasoning": {
       if (entries.length === 1) return { summary: entryLabel(entries[0]!), failed, adds, dels };
       if (live) return { summary: { verb: "正在思考" }, failed, adds, dels };
-      let hasDuration = false;
-      let total = 0;
-      for (const it of entries) {
-        if (it.body.case === "reasoning" && it.body.value.duration) {
-          hasDuration = true;
-          total += seconds(it.body.value.duration);
-        }
-      }
-      const summary: EntryLabel = hasDuration ? { verb: "已思考", target: formatDuration(total) } : { verb: "已思考" };
-      return { summary, failed, adds, dels };
+      const durations = entries.flatMap((it) =>
+        it.body.case === "reasoning" && it.body.value.duration ? [seconds(it.body.value.duration)] : [],
+      );
+      const target = durations.length > 0 ? formatDuration(durations.reduce((a, b) => a + b)) : undefined;
+      return { summary: target ? { verb: "已思考", target } : { verb: "已思考" }, failed, adds, dels };
     }
     case "explore": {
       const reads = tools.filter((t) => t.kind === ToolKind.READ);
