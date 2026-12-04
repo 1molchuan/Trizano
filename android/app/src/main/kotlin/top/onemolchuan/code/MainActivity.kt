@@ -22,13 +22,13 @@ import top.onemolchuan.code.auth.Standing
 import top.onemolchuan.code.notify.ConnectionService
 import top.onemolchuan.code.ui.LocalClawd
 import top.onemolchuan.code.ui.LockedScreen
-import top.onemolchuan.code.ui.MolchuanTheme
+import top.onemolchuan.code.ui.TrizanoTheme
 import top.onemolchuan.code.ui.SetupScreen
 import top.onemolchuan.code.ui.SignedInApp
 import top.onemolchuan.code.ui.resolveTheme
 
 class MainActivity : FragmentActivity() {
-    private val app get() = application as MolchuanApp
+    private val app get() = application as TrizanoApp
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -43,7 +43,7 @@ class MainActivity : FragmentActivity() {
                 val style = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
                 enableEdgeToEdge(style, style)
             }
-            MolchuanTheme(config = appearance, store = app.appearance) {
+            TrizanoTheme(config = appearance, store = app.appearance) {
                 CompositionLocalProvider(LocalClawd provides app.clawd) {
                     Surface(
                         modifier = Modifier.fillMaxSize(),

@@ -136,39 +136,39 @@ import kotlinx.coroutines.channels.consumeEach
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import molchuan.hub.v1.NodeState
-import molchuan.hub.v1.handoffSessionRequest
-import molchuan.node.v1.Agent
-import molchuan.node.v1.AgentMode
-import molchuan.node.v1.AgentOption
-import molchuan.node.v1.ContextUsage
-import molchuan.node.v1.DiscussionMode
-import molchuan.node.v1.DiscussionParticipant
-import molchuan.node.v1.Item
-import molchuan.node.v1.ListeningPort
-import molchuan.node.v1.ModeLevel
-import molchuan.node.v1.QueuedMessage
-import molchuan.node.v1.SendMode
-import molchuan.node.v1.Session
-import molchuan.node.v1.SessionState
-import molchuan.node.v1.Skill
-import molchuan.node.v1.SlashCommand
-import molchuan.node.v1.TaskState
-import molchuan.node.v1.ToolCall
-import molchuan.node.v1.ToolStatus
-import molchuan.node.v1.Workspace
-import molchuan.node.v1.answerPromptRequest
-import molchuan.node.v1.deleteQueuedMessageRequest
-import molchuan.node.v1.deleteSessionRequest
-import molchuan.node.v1.forkSessionRequest
-import molchuan.node.v1.interruptRequest
-import molchuan.node.v1.listSkillsRequest
-import molchuan.node.v1.questionAnswer
-import molchuan.node.v1.regenerateSessionTitleRequest
-import molchuan.node.v1.sendMessageRequest
-import molchuan.node.v1.updateQueuedMessageRequest
-import molchuan.node.v1.updateSessionRequest
-import molchuan.node.v1.watchPortsRequest
+import trizano.hub.v1.NodeState
+import trizano.hub.v1.handoffSessionRequest
+import trizano.node.v1.Agent
+import trizano.node.v1.AgentMode
+import trizano.node.v1.AgentOption
+import trizano.node.v1.ContextUsage
+import trizano.node.v1.DiscussionMode
+import trizano.node.v1.DiscussionParticipant
+import trizano.node.v1.Item
+import trizano.node.v1.ListeningPort
+import trizano.node.v1.ModeLevel
+import trizano.node.v1.QueuedMessage
+import trizano.node.v1.SendMode
+import trizano.node.v1.Session
+import trizano.node.v1.SessionState
+import trizano.node.v1.Skill
+import trizano.node.v1.SlashCommand
+import trizano.node.v1.TaskState
+import trizano.node.v1.ToolCall
+import trizano.node.v1.ToolStatus
+import trizano.node.v1.Workspace
+import trizano.node.v1.answerPromptRequest
+import trizano.node.v1.deleteQueuedMessageRequest
+import trizano.node.v1.deleteSessionRequest
+import trizano.node.v1.forkSessionRequest
+import trizano.node.v1.interruptRequest
+import trizano.node.v1.listSkillsRequest
+import trizano.node.v1.questionAnswer
+import trizano.node.v1.regenerateSessionTitleRequest
+import trizano.node.v1.sendMessageRequest
+import trizano.node.v1.updateQueuedMessageRequest
+import trizano.node.v1.updateSessionRequest
+import trizano.node.v1.watchPortsRequest
 import top.onemolchuan.code.net.Hub
 import top.onemolchuan.code.net.UploadedAttachment
 import top.onemolchuan.code.state.AppState
@@ -428,7 +428,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
     }
     val timelineListState = rememberLazyListState()
     val timelineEntries = remember(timeline?.items) { timeline?.items?.let(::groupTimelineEntries) }
-    val answerPromptAction: (Item, molchuan.node.v1.PromptOption, List<List<String>>, String) -> Unit = { prompt, option, answers, feedback ->
+    val answerPromptAction: (Item, trizano.node.v1.PromptOption, List<List<String>>, String) -> Unit = { prompt, option, answers, feedback ->
         attempt("无法回应") {
             api.answerPrompt(answerPromptRequest {
                 this.session = session.name

@@ -1,14 +1,14 @@
 package top.onemolchuan.code
 
-import molchuan.node.v1.Agent
-import molchuan.node.v1.DiscussionBudget
-import molchuan.node.v1.DiscussionEntry
-import molchuan.node.v1.DiscussionEntryKind
-import molchuan.node.v1.DiscussionMode
-import molchuan.node.v1.DiscussionProgress
-import molchuan.node.v1.DiscussionRole
-import molchuan.node.v1.Item
-import molchuan.node.v1.ParticipantProgress
+import trizano.node.v1.Agent
+import trizano.node.v1.DiscussionBudget
+import trizano.node.v1.DiscussionEntry
+import trizano.node.v1.DiscussionEntryKind
+import trizano.node.v1.DiscussionMode
+import trizano.node.v1.DiscussionProgress
+import trizano.node.v1.DiscussionRole
+import trizano.node.v1.Item
+import trizano.node.v1.ParticipantProgress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue

@@ -11,23 +11,23 @@ import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import kotlin.concurrent.thread
-import molchuan.hub.v1.NodeState
-import molchuan.hub.v1.getUsageSummaryRequest
-import molchuan.hub.v1.handoffSessionRequest
-import molchuan.hub.v1.listEntriesRequest
-import molchuan.hub.v1.listNodesRequest
-import molchuan.node.v1.Item
-import molchuan.node.v1.PromptState
-import molchuan.node.v1.SessionState
-import molchuan.node.v1.TaskKind
-import molchuan.node.v1.TaskState
-import molchuan.node.v1.answerPromptRequest
-import molchuan.node.v1.createSessionRequest
-import molchuan.node.v1.createWorkspaceRequest
-import molchuan.node.v1.getTaskOutputRequest
-import molchuan.node.v1.questionAnswer
-import molchuan.node.v1.sendMessageRequest
-import molchuan.node.v1.stopTaskRequest
+import trizano.hub.v1.NodeState
+import trizano.hub.v1.getUsageSummaryRequest
+import trizano.hub.v1.handoffSessionRequest
+import trizano.hub.v1.listEntriesRequest
+import trizano.hub.v1.listNodesRequest
+import trizano.node.v1.Item
+import trizano.node.v1.PromptState
+import trizano.node.v1.SessionState
+import trizano.node.v1.TaskKind
+import trizano.node.v1.TaskState
+import trizano.node.v1.answerPromptRequest
+import trizano.node.v1.createSessionRequest
+import trizano.node.v1.createWorkspaceRequest
+import trizano.node.v1.getTaskOutputRequest
+import trizano.node.v1.questionAnswer
+import trizano.node.v1.sendMessageRequest
+import trizano.node.v1.stopTaskRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -57,7 +57,7 @@ import java.security.spec.ECGenParameterSpec
  */
 class HubContractTest {
     private val repo = File("../..").canonicalFile
-    private val work = Files.createTempDirectory("molchuan-android").toFile()
+    private val work = Files.createTempDirectory("trizano-android").toFile()
     private val port = ServerSocket(0).use { it.localPort }
     // An origin: WebAuthn takes no IP address.
     private val url = "http://localhost:$port"
@@ -103,9 +103,9 @@ class HubContractTest {
         withTimeout(60_000) {
             val account = Account(MemorySettings(), SoftwareKey())
             var code = ""
-            account.pair(url, "JVM test", onCode = { code = it }, onProven = { molchuan("approve", code) })
+            account.pair(url, "JVM test", onCode = { code = it }, onProven = { trizano("approve", code) })
             val signedIn = account.standing.value as Standing.SignedIn
-            assertTrue(molchuan("devices").contains("JVM test"))
+            assertTrue(trizano("devices").contains("JVM test"))
 
             val store = Store(signedIn.hub)
             val sync = launch { store.sync(account::refused) }
@@ -246,7 +246,7 @@ class HubContractTest {
             assertTrue(usage.totalTurns >= 2L)
             assertTrue(usage.byAgentList.any { it.key == "claude" })
 
-            // PreviewForwarder tunnels a node HTML server and injects /__molchuan/annotate.js.
+            // PreviewForwarder tunnels a node HTML server and injects /__trizano/annotate.js.
             val devHtml = "<!doctype html><html><head><title>Dev App</title></head><body><button id=\"go\">Go</button></body></html>"
             val devBytes = devHtml.toByteArray(Charsets.UTF_8)
             val devServer = ServerSocket().apply {
@@ -289,13 +289,13 @@ class HubContractTest {
                     }
                     assertTrue(
                         "Expected injected annotate.js script tag, got: $html",
-                        html.contains("""<script src="/__molchuan/annotate.js"></script>"""),
+                        html.contains("""<script src="/__trizano/annotate.js"></script>"""),
                     )
-                    val script = client.newCall(Request.Builder().url("http://127.0.0.1:$localPort/__molchuan/annotate.js").build()).execute().use { res ->
+                    val script = client.newCall(Request.Builder().url("http://127.0.0.1:$localPort/__trizano/annotate.js").build()).execute().use { res ->
                         assertEquals(200, res.code)
                         res.body!!.string()
                     }
-                    assertTrue(script.contains("__molchuanAnnotate"))
+                    assertTrue(script.contains("__trizanoAnnotate"))
                 }
             } finally {
                 devServer.close()
@@ -313,13 +313,13 @@ class HubContractTest {
             val fresh = Store(again.hub)
             val resync = launch { fresh.sync(account::refused) }
             fresh.state.first { it.stream == Stream.LIVE && it.nodes[local]?.tasks?.containsKey(agentName) == true }
-            molchuan("revoke", again.device.removePrefix("devices/"))
+            trizano("revoke", again.device.removePrefix("devices/"))
             resync.join()
             assertTrue(account.standing.value is Standing.Locked)
         }
     }
 
-    private fun molchuan(vararg args: String): String {
+    private fun trizano(vararg args: String): String {
         val cmd = args.first()
         return run(repo, File(repo, "bin/trizano-carbon").path, cmd, "--data", File(work, "hub").path, *args.drop(1).toTypedArray())
     }

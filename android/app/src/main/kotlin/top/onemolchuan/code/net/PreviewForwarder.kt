@@ -1,10 +1,10 @@
 package top.onemolchuan.code.net
 
 import com.google.protobuf.ByteString
-import molchuan.node.v1.DialResponse
-import molchuan.node.v1.dialClose
-import molchuan.node.v1.dialOpen
-import molchuan.node.v1.dialRequest
+import trizano.node.v1.DialResponse
+import trizano.node.v1.dialClose
+import trizano.node.v1.dialOpen
+import trizano.node.v1.dialRequest
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener

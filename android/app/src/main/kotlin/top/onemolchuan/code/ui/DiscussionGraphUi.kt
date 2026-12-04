@@ -75,9 +75,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import molchuan.node.v1.DiscussionGraph
-import molchuan.node.v1.GraphEdge
-import molchuan.node.v1.GraphNode
+import trizano.node.v1.DiscussionGraph
+import trizano.node.v1.GraphEdge
+import trizano.node.v1.GraphNode
 import top.onemolchuan.code.R
 import kotlin.math.abs
 import kotlin.math.max

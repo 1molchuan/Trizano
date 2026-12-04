@@ -1,4 +1,4 @@
-rootProject.name = "molchuan"
+rootProject.name = "trizano"
 
 pluginManagement {
     repositories {

@@ -71,7 +71,7 @@ data class AppearanceConfig(
 
 /** Persists free theme mode, surface preset, and custom system colors locally in SharedPreferences. */
 class AppearanceStore(context: Context) {
-    private val prefs = context.getSharedPreferences("molchuan_appearance", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences("trizano_appearance", Context.MODE_PRIVATE)
     private val _config = MutableStateFlow(read())
     val config: StateFlow<AppearanceConfig> = _config.asStateFlow()
 
@@ -410,7 +410,7 @@ val Mono: TextStyle by lazy {
 }
 
 @Composable
-fun MolchuanTheme(
+fun TrizanoTheme(
     config: AppearanceConfig = AppearanceConfig(),
     store: AppearanceStore? = null,
     content: @Composable () -> Unit,

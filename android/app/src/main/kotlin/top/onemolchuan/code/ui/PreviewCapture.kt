@@ -159,11 +159,11 @@ private suspend fun evalJs(webView: WebView, script: String): String? =
 /**
  * Converts WebView physical pixel coordinates to CSS layout-viewport pixels using
  * the WebView's visualViewport (falling back to WebView scale) and invokes
- * window.__molchuanAnnotate.hit(x, y).
+ * window.__trizanoAnnotate.hit(x, y).
  */
 private fun buildHitJs(pxX: Float, pxY: Float, viewW: Int, viewH: Int, scale: Float): String = """
 (() => {
-  const api = window.__molchuanAnnotate;
+  const api = window.__trizanoAnnotate;
   if (!api) return null;
   const vv = window.visualViewport;
   const vw = vv && vv.width > 0 ? vv.width : (window.innerWidth || ($viewW / $scale));
@@ -192,7 +192,7 @@ private fun buildHitJs(pxX: Float, pxY: Float, viewW: Int, viewH: Int, scale: Fl
 
 /**
  * Converts a dragged WebView physical pixel rectangle to CSS layout-viewport
- * pixels and invokes window.__molchuanAnnotate.region(rect).
+ * pixels and invokes window.__trizanoAnnotate.region(rect).
  */
 private fun buildRegionJs(
     leftPx: Float,
@@ -204,7 +204,7 @@ private fun buildRegionJs(
     scale: Float,
 ): String = """
 (() => {
-  const api = window.__molchuanAnnotate;
+  const api = window.__trizanoAnnotate;
   if (!api) return null;
   const vv = window.visualViewport;
   const vw = vv && vv.width > 0 ? vv.width : (window.innerWidth || ($viewW / $scale));
