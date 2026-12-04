@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { NodeState } from "@molchuan/proto/hub/v1/node";
 import { SessionState, type Session } from "@molchuan/proto/node/v1/session";
 
+import { IdeButton } from "~/components/ide/IdeButton";
 import { AgentIcon } from "~/components/AgentIcon";
 import { DiscussionSetup } from "~/components/DiscussionSetup";
 import { Composer } from "~/components/session/composer/Composer";
@@ -215,6 +216,7 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
             <span className="hidden truncate text-muted-foreground text-xs sm:inline">· {node.node.title}</span>
           )}
         </div>
+        {!isMobile && <IdeButton nodeId={nodeId} workspace={workspace?.name} />}
         {ready && (
           <div className="flex shrink-0 items-center gap-1">
             <Hint label="只读扫描并导入 ~/.claude 与 ~/.codex 下的原生 CLI 会话" side="bottom">

@@ -5,6 +5,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { TerminalState } from "@molchuan/proto/node/v1/terminal";
 
 import { AgentIcon } from "~/components/AgentIcon";
+import { IdeButton } from "~/components/ide/IdeButton";
 import { FindBar } from "~/components/panes/terminal/FindBar";
 import { MobileTerminalBar } from "~/components/panes/terminal/MobileTerminalBar";
 import { XtermView, type XtermApi } from "~/components/panes/terminal/XtermView";
@@ -73,6 +74,7 @@ export function TerminalPage({ nodeId, name }: { nodeId: string; name: string })
           </span>
         </span>
         <div className="flex-1" />
+        <IdeButton nodeId={nodeId} workspace={terminal.workspace} />
         <Button
           variant="ghost"
           size="icon-sm"
