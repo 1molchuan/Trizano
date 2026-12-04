@@ -1268,7 +1268,7 @@ func (s *Session) apply(ev driver.Event) {
 		s.data.Discussion = proto.Clone(ev.Config).(*nodev1.DiscussionConfig)
 		s.changed()
 	case driver.RateLimits:
-		if rl := s.mgr.getRateLimits(); rl != nil && ev.Limits != nil {
+		if rl := s.mgr.getRateLimits(); rl != nil {
 			rl.Observe(s.data.Agent, ev.Limits)
 		}
 	}

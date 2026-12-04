@@ -98,7 +98,7 @@ func usageToRateLimits(init *initializeResponse, u *usageResponse, now time.Time
 	if pct, ok := readSpendPercent(rl); ok {
 		out.Windows = append(out.Windows, &nodev1.RateLimitWindow{
 			Id:          "monthly_spend",
-			Name:        "Monthly spend",
+			Name:        "每月额外用量",
 			UsedPercent: pct,
 		})
 	}
