@@ -298,7 +298,7 @@ describe("deriveRows", () => {
       item(turn, {
         case: "user",
         value: {
-          text: "[molchuan watch]",
+          text: "[trizano watch]",
           watchCallbacks: sessions.map((s) => ({
             nodeId: "n1",
             session: s,
@@ -466,9 +466,9 @@ describe("summarize", () => {
   });
 
   it("formats skill calls and standalone approvals", () => {
-    expect(summarize([tool("t", ToolKind.SKILL, "molchuan-delegation")]).summary).toEqual({
+    expect(summarize([tool("t", ToolKind.SKILL, "trizano-delegation")]).summary).toEqual({
       verb: "使用了",
-      target: "molchuan-delegation",
+      target: "trizano-delegation",
     });
     expect(summarize([approval("t", PromptState.ANSWERED, "allow")]).summary).toEqual({
       verb: "已允许",

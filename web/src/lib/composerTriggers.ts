@@ -34,7 +34,7 @@ export function detectTrigger(text: string, caret: number): Trigger | null {
   if (mention) return { kind: "mention", query: mention[2]!, start: caret - mention[2]!.length - 1, end };
   // # or full-width ＃ summons agents & sessions — works directly after CJK characters without a space,
   // while avoiding URL/identifier fragments like foo#bar or http://x#y, markdown headings (##), and the
-  // delegation links already written ([#claude](molchuan-delegate://…)).
+  // delegation links already written ([#claude](trizano-delegate://…)).
   const delegate = /(^|[^a-zA-Z0-9_/.:#＃[])[#＃]([^\s#＃[\]()]*)$/.exec(before);
   if (delegate) return { kind: "delegate", query: delegate[2]!, start: caret - delegate[2]!.length - 1, end };
   return null;

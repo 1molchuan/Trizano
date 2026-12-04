@@ -1319,14 +1319,14 @@ private fun NodeEnrollmentCard(standing: Standing.SignedIn, e: NodeEnrollment) {
     }
 }
 
-/** Manual enrollment instructions for adding another machine via `molchuan-node join`. */
+/** Manual enrollment instructions for adding another machine via `trizano-h3 join`. */
 @Composable
 private fun AddNodeGuideCard(hubUrl: String) {
     val clipboard = LocalClipboardManager.current
     val snackbar = LocalSnackbar.current
     val scope = rememberCoroutineScope()
     val extra = LocalExtra.current
-    val cmd = "molchuan-node join ${hubUrl.trimEnd('/')}"
+    val cmd = "trizano-h3 join ${hubUrl.trimEnd('/')}"
     SurfaceGroup {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
@@ -1354,7 +1354,7 @@ private fun AddNodeGuideCard(hubUrl: String) {
                     .background(extra.chip)
                     .padding(horizontal = 10.dp, vertical = 8.dp),
             )
-            Muted("批准后运行 molchuan-node serve 保持在线。局域网明文 HTTP 需加 --allow-insecure-http。")
+            Muted("批准后运行 trizano-h3 serve 保持在线。局域网明文 HTTP 需加 --allow-insecure-http。")
         }
     }
 }

@@ -1,5 +1,5 @@
 [Unit]
-Description=Trizano (molchuan) Hub
+Description=Trizano Hub (trizano-carbon)
 After=network-online.target
 Wants=network-online.target
 
@@ -7,7 +7,7 @@ Wants=network-online.target
 Type=simple
 # Replace https://YOUR_DOMAIN_HERE with your external HTTPS origin.
 # Add --no-local-node on an entry-only VPS that does not run local agents.
-ExecStart=%h/.local/bin/molchuan --origin https://YOUR_DOMAIN_HERE
+ExecStart=%h/.local/bin/trizano-carbon --origin https://YOUR_DOMAIN_HERE
 Restart=on-failure
 RestartSec=5
 

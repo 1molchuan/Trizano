@@ -74,8 +74,8 @@ class HubContractTest {
     private fun launchHub(): Process {
         val fake = File(work, "fake")
         val hub = ProcessBuilder(
-            File(repo, "bin/molchuan").path, "--listen", "127.0.0.1:$port", "--origin", url, "--data", File(work, "hub").path,
-            "--node-bin", File(repo, "bin/molchuan-node").path, "--node-root", File(work, "node").path,
+            File(repo, "bin/trizano-carbon").path, "--listen", "127.0.0.1:$port", "--origin", url, "--data", File(work, "hub").path,
+            "--node-bin", File(repo, "bin/trizano-h3").path, "--node-root", File(work, "node").path,
         ).apply {
             environment()["PATH"] = "${fake.path}:${System.getenv("PATH")}"
             environment()["SHELL"] = "/bin/sh"
@@ -321,7 +321,7 @@ class HubContractTest {
 
     private fun molchuan(vararg args: String): String {
         val cmd = args.first()
-        return run(repo, File(repo, "bin/molchuan").path, cmd, "--data", File(work, "hub").path, *args.drop(1).toTypedArray())
+        return run(repo, File(repo, "bin/trizano-carbon").path, cmd, "--data", File(work, "hub").path, *args.drop(1).toTypedArray())
     }
 
     private fun run(dir: File, vararg cmd: String): String {

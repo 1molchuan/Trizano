@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Stage bundled molchuan-node resources and invoke `mygo build` with embedweb
+# Stage bundled trizano-h3 resources and invoke `mygo build` with embedweb
 # and the matching server version ldflag. Extra arguments are forwarded to
 # `mygo build` (e.g. -platform linux/amd64,windows/amd64).
 

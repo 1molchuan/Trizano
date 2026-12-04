@@ -105,7 +105,7 @@ fun SetupScreen(account: Account) {
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text("在已登录的浏览器里点「批准」，或在 Hub 机器上运行：", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("molchuan approve ${p.code}", style = Mono)
+                    Text("trizano-carbon approve ${p.code}", style = Mono)
                 }
                 TextButton(onClick = { job?.cancel() }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("取消") }
             }

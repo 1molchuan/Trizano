@@ -32,7 +32,7 @@ export function AddEntryForm({
 
   const existing = existingOrigin.trim().replace(/\/+$/, "") || "<已有入口地址>";
   const next = newOrigin.trim().replace(/\/+$/, "") || "<新入口地址>";
-  const joinCommand = `molchuan entry join ${existing} --origin ${next}`;
+  const joinCommand = `trizano-carbon entry join ${existing} --origin ${next}`;
 
   const copyJoin = async () => {
     try {
@@ -83,16 +83,16 @@ export function AddEntryForm({
         <div className="flex flex-col gap-1 text-muted-foreground text-xs">
           <span>
             2. 新机器会显示 6 位验证码，在已登录的设备上批准，或在已有入口的机器上运行{" "}
-            <code className="font-mono text-foreground">molchuan approve &lt;验证码&gt;</code>。
+            <code className="font-mono text-foreground">trizano-carbon approve &lt;验证码&gt;</code>。
           </span>
           <span>
             3. 批准后在新机器上启动入口：
-            <code className="font-mono text-foreground">molchuan --origin {next} --no-local-node</code>
+            <code className="font-mono text-foreground">trizano-carbon --origin {next} --no-local-node</code>
             （这台机器也要跑智能体的话，去掉 <code className="font-mono text-foreground">--no-local-node</code>）。
           </span>
           <span className="mt-1 text-[11px] text-muted-foreground/80">
             手机和桌面端会自动发现新入口，不用重新配对。第一个入口的密钥是名册的最终依据，记得用{" "}
-            <code className="font-mono">molchuan backup</code> 备份它。
+            <code className="font-mono">trizano-carbon backup</code> 备份它。
           </span>
         </div>
       </DialogPanel>

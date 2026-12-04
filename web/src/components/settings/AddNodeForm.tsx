@@ -25,7 +25,7 @@ function defaultTitle(destination: string, distro: string): string {
 type AddMode = "reverse" | "ssh";
 
 /**
- * Adds a machine either by reverse enrollment (`molchuan-node join <url>`) or
+ * Adds a machine either by reverse enrollment (`trizano-h3 join <url>`) or
  * over ssh / WSL, inside a dialog.
  */
 export function AddNodeForm({ onDone }: { onDone: () => void }) {
@@ -74,7 +74,7 @@ export function AddNodeForm({ onDone }: { onDone: () => void }) {
     if (res) onDone();
   };
 
-  const joinCommand = `molchuan-node join ${hubUrl}`;
+  const joinCommand = `trizano-h3 join ${hubUrl}`;
   const copyJoin = async () => {
     try {
       await navigator.clipboard.writeText(joinCommand);
@@ -144,9 +144,9 @@ export function AddNodeForm({ onDone }: { onDone: () => void }) {
               </span>
             </div>
             <div className="flex flex-col gap-1 text-muted-foreground text-xs">
-              <span>2. 将目标机器终端显示的 6 位验证码输入右上角审批卡片（或在安卓端输入 / Hub 命令行执行 <code className="font-mono text-foreground">molchuan approve &lt;6位码&gt;</code>）完成批准。</span>
+              <span>2. 将目标机器终端显示的 6 位验证码输入右上角审批卡片（或在安卓端输入 / Hub 命令行执行 <code className="font-mono text-foreground">trizano-carbon approve &lt;6位码&gt;</code>）完成批准。</span>
               <span>
-                3. 注册完成后，在目标机器运行 <code className="font-mono text-foreground">molchuan-node serve</code>{" "}
+                3. 注册完成后，在目标机器运行 <code className="font-mono text-foreground">trizano-h3 serve</code>{" "}
                 保持在线，它会自动连上所有入口。
               </span>
               <span className="mt-1 text-[11px] text-muted-foreground/80">

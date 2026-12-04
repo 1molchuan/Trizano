@@ -4,15 +4,15 @@ import type { DiscussionMode, DiscussionRole, Session } from "@molchuan/proto/no
 
 export const DISCUSSION_AGENT_ID = "discussion";
 
-export const WORKSPACE_MANIFEST_PATH = ".molchuan/discussion-modes.json";
+export const WORKSPACE_MANIFEST_PATH = ".trizano/discussion-modes.json";
 
 export function buildAuthorModePrompt(description: string): string {
-  return `先运行 \`"$MOLCHUAN_CLI" discuss modes --guide\` 了解写法，再在 \`.molchuan/\` 下新增一个讨论模式：${description}。写完运行 \`"$MOLCHUAN_CLI" discuss modes --check\` 和 \`"$MOLCHUAN_CLI" discuss modes --dry-run <id>\`，直到都通过。`;
+  return `先运行 \`"$TRIZANO_CLI" discuss modes --guide\` 了解写法，再在 \`.trizano/\` 下新增一个讨论模式：${description}。写完运行 \`"$TRIZANO_CLI" discuss modes --check\` 和 \`"$TRIZANO_CLI" discuss modes --dry-run <id>\`，直到都通过。`;
 }
 
 /** Resolves a workspace mode's manifest-relative script path to a workspace-relative path. */
 export function workspaceModeScriptPath(script: string): string {
-  const parts = [".molchuan"];
+  const parts = [".trizano"];
   for (const seg of script.replaceAll("\\", "/").split("/")) {
     if (seg === "..") parts.pop();
     else if (seg !== "." && seg !== "") parts.push(seg);
@@ -41,7 +41,7 @@ export function brokenModeEditTarget(errorText: string): { file: string; line?: 
   const match = errorText.match(/([A-Za-z0-9_./-]+\.star):(\d+)(?::(\d+))?/);
   if (!match) return { file: WORKSPACE_MANIFEST_PATH };
   const ref = match[1]!.replaceAll("\\", "/");
-  const file = ref.startsWith(".molchuan/") ? ref : workspaceModeScriptPath(ref);
+  const file = ref.startsWith(".trizano/") ? ref : workspaceModeScriptPath(ref);
   return { file, line: Number(match[2]) };
 }
 

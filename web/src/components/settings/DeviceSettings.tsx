@@ -468,7 +468,7 @@ export function DeviceSettings() {
       )}
       <p className="px-3 text-muted-foreground text-xs sm:px-4">
         这些设备对当前 Hub 的所有入口有效。新设备发起配对后，在已登录的设备上点「批准」，或在入口所在的机器上运行{" "}
-        <code className="font-mono">molchuan approve 配对码</code>。
+        <code className="font-mono">trizano-carbon approve 配对码</code>。
       </p>
       <SettingsSection
         id="devices"

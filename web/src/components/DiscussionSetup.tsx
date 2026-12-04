@@ -190,12 +190,12 @@ export function DiscussionSetup({
       fromUser
         ? {
             title: "复制到当前仓库以编辑",
-            description: `将在当前仓库 .molchuan/ 创建用户级模式「${name}」的副本，在这个仓库里替代用户级版本。之后对用户级版本的修改不会同步到这个副本，删除副本即可恢复使用用户级版本；已有讨论室不受影响。`,
+            description: `将在当前仓库 .trizano/ 创建用户级模式「${name}」的副本，在这个仓库里替代用户级版本。之后对用户级版本的修改不会同步到这个副本，删除副本即可恢复使用用户级版本；已有讨论室不受影响。`,
             action: "创建并编辑",
           }
         : {
             title: "自定义此模式",
-            description: `将在当前仓库 .molchuan/ 创建「${name}」的覆盖副本。后续内置模式更新不会自动合并，随时可「恢复默认」；已有讨论室不受影响。`,
+            description: `将在当前仓库 .trizano/ 创建「${name}」的覆盖副本。后续内置模式更新不会自动合并，随时可「恢复默认」；已有讨论室不受影响。`,
             action: "创建并编辑",
           },
     );
@@ -215,7 +215,7 @@ export function DiscussionSetup({
     if (!nodeId || !workspace) return;
     const yes = await confirm({
       title: "恢复默认",
-      description: `将从 .molchuan/discussion-modes.json 移除「${mode.title || mode.id}」的覆盖并恢复内置版本；已有讨论室不受影响。`,
+      description: `将从 .trizano/discussion-modes.json 移除「${mode.title || mode.id}」的覆盖并恢复内置版本；已有讨论室不受影响。`,
       action: "恢复默认",
       destructive: true,
     });
@@ -243,7 +243,7 @@ export function DiscussionSetup({
     if (!nodeId || !workspace) return;
     const yes = await confirm({
       title: "删除模式",
-      description: `将从 .molchuan/discussion-modes.json 删除「${mode.title || mode.id}」及其未被引用的脚本文件；已有讨论室不受影响。`,
+      description: `将从 .trizano/discussion-modes.json 删除「${mode.title || mode.id}」及其未被引用的脚本文件；已有讨论室不受影响。`,
       action: "删除",
       destructive: true,
     });
