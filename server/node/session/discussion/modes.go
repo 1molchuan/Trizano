@@ -355,6 +355,13 @@ func validateModeFields(mode *nodev1.DiscussionMode) error {
 func validateScript(filename string, src []byte) error {
 	file, err := StarlarkOptions.Parse(filename, src, 0)
 	if err != nil {
+		var synErr syntax.Error
+		if errors.As(err, &synErr) && strings.HasPrefix(synErr.Msg, "got newline") && synErr.Pos.Line > 1 {
+			lines := strings.Split(string(src), "\n")
+			prevLine := synErr.Pos.Line - 1
+			col := len([]rune(strings.TrimSuffix(lines[prevLine-1], "\r"))) + 1
+			return fmt.Errorf("脚本语法错误：%s:%d:%d: %s", synErr.Pos.Filename(), prevLine, col, synErr.Msg)
+		}
 		return fmt.Errorf("脚本语法错误：%v", err)
 	}
 	if err := resolve.File(file, func(string) bool { return false }, starlark.Universe.Has); err != nil {
@@ -533,12 +540,14 @@ func CreateMode(nodeRoot, workspaceDir string, req *nodev1.CreateDiscussionModeR
 }
 
 // DeleteMode removes a workspace mode from `<workspaceDir>/.molchuan/discussion-modes.json`
-// using a hujson Patch (preserving comments and formatting) and deletes its
-// script file when it lives inside `.molchuan/` and is unreferenced by siblings.
-func DeleteMode(workspaceDir, id string) error {
+// using a hujson Patch (preserving comments and formatting), removes the manifest
+// when no modes remain, deletes the script file when it lives inside `.molchuan/`
+// and is unreferenced by siblings, and prunes empty `.molchuan/modes/` and
+// `.molchuan/` directories. It returns the workspace-relative paths modified or deleted.
+func DeleteMode(workspaceDir, id string) ([]string, error) {
 	key := strings.ToLower(strings.TrimSpace(id))
 	if key == "" {
-		return connect.NewError(connect.CodeInvalidArgument, "模式 id 不能为空")
+		return nil, connect.NewError(connect.CodeInvalidArgument, "模式 id 不能为空")
 	}
 
 	cfgDir := filepath.Join(workspaceDir, ".molchuan")
@@ -546,14 +555,14 @@ func DeleteMode(workspaceDir, id string) error {
 	raw, err := os.ReadFile(manifestDisk)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return connect.Errorf(connect.CodeNotFound, "当前仓库不存在模式 %q", id)
+			return nil, connect.Errorf(connect.CodeNotFound, "当前仓库不存在模式 %q", id)
 		}
-		return connect.Errorf(connect.CodeInternal, "读取清单文件失败：%v", err)
+		return nil, connect.Errorf(connect.CodeInternal, "读取清单文件失败：%v", err)
 	}
 
 	doc, err := hujson.Parse(raw)
 	if err != nil {
-		return connect.Errorf(connect.CodeInvalidArgument, "清单 JSONC 语法错误：%v", err)
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "清单 JSONC 语法错误：%v", err)
 	}
 	std := doc.Clone()
 	std.Standardize()
@@ -565,7 +574,7 @@ func DeleteMode(workspaceDir, id string) error {
 		} `json:"modes"`
 	}
 	if err := json.Unmarshal(std.Pack(), &parsed); err != nil {
-		return connect.Errorf(connect.CodeInvalidArgument, "清单格式无效：%v", err)
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "清单格式无效：%v", err)
 	}
 
 	targetIdx := -1
@@ -578,15 +587,22 @@ func DeleteMode(workspaceDir, id string) error {
 		}
 	}
 	if targetIdx < 0 {
-		return connect.Errorf(connect.CodeNotFound, "当前仓库不存在模式 %q", id)
+		return nil, connect.Errorf(connect.CodeNotFound, "当前仓库不存在模式 %q", id)
 	}
 
-	patch := fmt.Sprintf(`[{"op":"remove","path":"/modes/%d"}]`, targetIdx)
-	if err := doc.Patch([]byte(patch)); err != nil {
-		return connect.Errorf(connect.CodeInternal, "更新清单失败：%v", err)
-	}
-	if err := os.WriteFile(manifestDisk, doc.Pack(), 0o644); err != nil {
-		return connect.Errorf(connect.CodeInternal, "写入清单文件失败：%v", err)
+	paths := []string{".molchuan/" + ManifestFilename}
+	if len(parsed.Modes) == 1 {
+		if err := os.Remove(manifestDisk); err != nil {
+			return nil, connect.Errorf(connect.CodeInternal, "删除清单文件失败：%v", err)
+		}
+	} else {
+		patch := fmt.Sprintf(`[{"op":"remove","path":"/modes/%d"}]`, targetIdx)
+		if err := doc.Patch([]byte(patch)); err != nil {
+			return nil, connect.Errorf(connect.CodeInternal, "更新清单失败：%v", err)
+		}
+		if err := os.WriteFile(manifestDisk, doc.Pack(), 0o644); err != nil {
+			return nil, connect.Errorf(connect.CodeInternal, "写入清单文件失败：%v", err)
+		}
 	}
 
 	if targetScript != "" {
@@ -605,13 +621,18 @@ func DeleteMode(workspaceDir, id string) error {
 				}
 			}
 			if !referenced {
-				if err := os.Remove(targetDisk); err != nil && !errors.Is(err, os.ErrNotExist) {
-					return connect.Errorf(connect.CodeInternal, "删除脚本文件失败：%v", err)
+				if err := os.Remove(targetDisk); err == nil {
+					paths = append(paths, ".molchuan/"+filepath.ToSlash(rel))
+				} else if !errors.Is(err, os.ErrNotExist) {
+					return nil, connect.Errorf(connect.CodeInternal, "删除脚本文件失败：%v", err)
 				}
 			}
 		}
 	}
-	return nil
+
+	_ = os.Remove(filepath.Join(cfgDir, "modes"))
+	_ = os.Remove(cfgDir)
+	return paths, nil
 }
 
 func appendManifestMode(manifestDisk string, rawEntry []byte) ([]byte, error) {

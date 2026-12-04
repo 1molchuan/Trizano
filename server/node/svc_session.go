@@ -210,10 +210,11 @@ func (s sessionService) CreateDiscussionMode(_ context.Context, req *nodev1.Crea
 }
 
 func (s sessionService) DeleteDiscussionMode(_ context.Context, req *nodev1.DeleteDiscussionModeRequest) (*nodev1.DeleteDiscussionModeResponse, error) {
-	if err := s.n.sessions.DeleteDiscussionMode(req); err != nil {
+	paths, err := s.n.sessions.DeleteDiscussionMode(req)
+	if err != nil {
 		return nil, err
 	}
-	return &nodev1.DeleteDiscussionModeResponse{}, nil
+	return &nodev1.DeleteDiscussionModeResponse{Paths: paths}, nil
 }
 
 func (s sessionService) RegenerateSessionTitle(ctx context.Context, req *nodev1.RegenerateSessionTitleRequest) (*nodev1.RegenerateSessionTitleResponse, error) {

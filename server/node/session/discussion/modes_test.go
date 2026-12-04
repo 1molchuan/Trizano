@@ -226,9 +226,9 @@ func TestLoadModesCheckErrors(t *testing.T) {
 			manifest: `{ "modes": [
 				{ "id": "bad-syntax", "title": "语法错", "script": "bad.star", "roles": [{"id": "m", "minCount": 2}], "defaults": {"maxRounds": 3} }
 			] }`,
-			scripts:    map[string]string{"bad.star": "def run(room:\n    pass\n"},
+			scripts:    map[string]string{"bad.star": "def run(room)\n    pass\n"},
 			wantID:     "bad-syntax",
-			wantSubstr: "脚本语法错误",
+			wantSubstr: "bad.star:1:14: got newline",
 		},
 		{
 			name: "starlark resolve undefined name",
@@ -360,11 +360,24 @@ func TestCreateAndDeleteModeOverrideBuiltin(t *testing.T) {
 		t.Fatalf("expected workspace committee with overrides_builtin=true, got %+v", comm)
 	}
 
-	if err := DeleteMode(wsDir, "committee"); err != nil {
+	paths, err := DeleteMode(wsDir, "committee")
+	if err != nil {
 		t.Fatalf("DeleteMode: %v", err)
 	}
 	if _, err := os.Stat(scriptDisk); !os.IsNotExist(err) {
 		t.Fatalf("expected unreferenced script %s to be deleted, stat err=%v", scriptDisk, err)
+	}
+	manifestDisk := filepath.Join(wsDir, filepath.FromSlash(res.ManifestPath))
+	if _, err := os.Stat(manifestDisk); !os.IsNotExist(err) {
+		t.Fatalf("expected empty manifest %s to be deleted, stat err=%v", manifestDisk, err)
+	}
+	cfgDir := filepath.Join(wsDir, ".molchuan")
+	if _, err := os.Stat(cfgDir); !os.IsNotExist(err) {
+		t.Fatalf("expected empty .molchuan dir %s to be deleted, stat err=%v", cfgDir, err)
+	}
+	wantPaths := []string{res.ManifestPath, res.ScriptPath}
+	if len(paths) != len(wantPaths) || paths[0] != wantPaths[0] || paths[1] != wantPaths[1] {
+		t.Fatalf("DeleteMode paths = %v, want %v", paths, wantPaths)
 	}
 
 	infos = LoadModes("", wsDir)

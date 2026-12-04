@@ -253,10 +253,10 @@ func (m *Manager) CreateDiscussionMode(req *nodev1.CreateDiscussionModeRequest) 
 }
 
 // DeleteDiscussionMode removes a workspace mode override or custom mode from `<workspace>/.molchuan/`.
-func (m *Manager) DeleteDiscussionMode(req *nodev1.DeleteDiscussionModeRequest) error {
+func (m *Manager) DeleteDiscussionMode(req *nodev1.DeleteDiscussionModeRequest) ([]string, error) {
 	wsDir, err := m.workspaces.Path(req.Workspace)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	return discussion.DeleteMode(wsDir, req.Id)
 }
