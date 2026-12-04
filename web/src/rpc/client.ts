@@ -12,6 +12,7 @@ import { BrowserService } from "@molchuan/proto/node/v1/browser";
 import { FileService } from "@molchuan/proto/node/v1/file";
 import { GitService } from "@molchuan/proto/node/v1/git";
 import { PortService } from "@molchuan/proto/node/v1/port";
+import { ReviewService } from "@molchuan/proto/node/v1/review";
 import { SessionService } from "@molchuan/proto/node/v1/session";
 import { SystemService } from "@molchuan/proto/node/v1/system";
 import { TerminalService } from "@molchuan/proto/node/v1/terminal";
@@ -74,6 +75,7 @@ export interface NodeClients {
   system: Client<typeof SystemService>;
   files: Client<typeof FileService>;
   git: Client<typeof GitService>;
+  review: Client<typeof ReviewService>;
 }
 
 const nodeClients = new Map<string, NodeClients>();
@@ -94,6 +96,7 @@ export function nodeApi(nodeId: string): NodeClients {
       system: make(SystemService),
       files: make(FileService),
       git: make(GitService),
+      review: make(ReviewService),
     };
     nodeClients.set(nodeId, clients);
   }

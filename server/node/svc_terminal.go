@@ -7,6 +7,7 @@ import (
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1/nodev1connect"
+	"github.com/1molchuan/1molchuan-code/server/node/files"
 	"github.com/1molchuan/1molchuan-code/server/node/terminal"
 )
 
@@ -34,6 +35,20 @@ func (s terminalService) CreateTerminal(ctx context.Context, req *nodev1.CreateT
 		if spec.Script, err = s.n.workspaces.script(req.Workspace, req.Script); err != nil {
 			return nil, err
 		}
+		if req.File != "" {
+			rel, err := files.Resolve(dir, req.File)
+			if err != nil {
+				return nil, err
+			}
+			if rel == "" {
+				return nil, connect.NewError(connect.CodeInvalidArgument, "文件路径不能为空")
+			}
+			spec.File = rel
+		}
+		if req.Line < 0 {
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "行号不能为负数：%d", req.Line)
+		}
+		spec.Line = req.Line
 	}
 	t, err := s.n.terminals.Create(spec)
 	if err != nil {

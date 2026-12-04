@@ -303,4 +303,65 @@ describe("panes", () => {
     const { usePanes, layoutOf } = await (vi.resetModules(), load());
     expect(layoutOf(usePanes.getState(), "a").columns[0]!.panes).toEqual(["files"]);
   });
+
+  it("tracks followAgent across followFile, manual tab switches in the IDE window, and re-enabling", async () => {
+    const { panes, usePanes, followAgentOf } = await load();
+    const key = "local/w";
+    const leave = panes.showIde(key, "a");
+
+    // Default on: following opens the file and keeps follow on.
+    expect(followAgentOf(usePanes.getState(), "a")).toBe(true);
+    panes.followFile("a", key, "a.ts");
+    expect(usePanes.getState().files[key]).toMatchObject({ tabs: ["a.ts"], active: "a.ts", hunkNonce: 1 });
+    expect(followAgentOf(usePanes.getState(), "a")).toBe(true);
+
+    // Manually opening another file or switching tabs pauses follow.
+    panes.openFile("a", key, "b.ts");
+    expect(usePanes.getState().files[key]).toMatchObject({ tabs: ["a.ts", "b.ts"], active: "b.ts" });
+    expect(followAgentOf(usePanes.getState(), "a")).toBe(false);
+    panes.followFile("a", key, "c.ts");
+    expect(usePanes.getState().files[key]!.active).toBe("b.ts");
+
+    // Re-enabling follow lets followFile switch tabs again; selectFile pauses it again.
+    panes.setFollowAgent("a", true);
+    panes.followFile("a", key, "c.ts");
+    expect(usePanes.getState().files[key]).toMatchObject({ tabs: ["a.ts", "b.ts", "c.ts"], active: "c.ts" });
+    panes.selectFile(key, "a.ts");
+    expect(usePanes.getState().files[key]!.active).toBe("a.ts");
+    expect(followAgentOf(usePanes.getState(), "a")).toBe(false);
+    leave();
+  });
+
+  it("reuses the preview tab until pinned by pinFile or showFile, and clears it when closed", async () => {
+    const { panes, usePanes } = await load();
+    const key = "local/w";
+    const files = () => usePanes.getState().files[key]!;
+
+    panes.showFile(key, "pinned.ts");
+    panes.previewFile(key, "a.ts");
+    expect(files()).toMatchObject({ tabs: ["pinned.ts", "a.ts"], active: "a.ts", preview: "a.ts" });
+
+    // Next preview replaces the unpinned preview tab in place.
+    panes.previewFile(key, "b.ts");
+    expect(files()).toMatchObject({ tabs: ["pinned.ts", "b.ts"], active: "b.ts", preview: "b.ts" });
+
+    // Previewing an already-pinned tab selects it without turning it into a preview or dropping the preview slot.
+    panes.previewFile(key, "pinned.ts");
+    expect(files()).toMatchObject({ tabs: ["pinned.ts", "b.ts"], active: "pinned.ts", preview: "b.ts" });
+
+    // Pinning via pinFile keeps the tab and frees the preview slot for the next preview.
+    panes.pinFile(key, "b.ts");
+    expect(files()).toMatchObject({ tabs: ["pinned.ts", "b.ts"], preview: undefined });
+    panes.previewFile(key, "c.ts");
+    expect(files()).toMatchObject({ tabs: ["pinned.ts", "b.ts", "c.ts"], active: "c.ts", preview: "c.ts" });
+
+    // Opening the preview tab explicitly via showFile pins it.
+    panes.showFile(key, "c.ts");
+    expect(files()).toMatchObject({ tabs: ["pinned.ts", "b.ts", "c.ts"], active: "c.ts", preview: undefined });
+
+    // Closing the preview tab clears preview.
+    panes.previewFile(key, "d.ts");
+    panes.closeFile(key, "d.ts");
+    expect(files()).toMatchObject({ tabs: ["pinned.ts", "b.ts", "c.ts"], active: "c.ts", preview: undefined });
+  });
 });

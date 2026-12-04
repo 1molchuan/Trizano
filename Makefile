@@ -1,6 +1,6 @@
 export PATH := /usr/local/go/bin:$(HOME)/go/bin:/opt/node24/bin:$(PATH)
 
-.PHONY: gen web dist build release test dev dev-web android android-test clean
+.PHONY: gen web dist build release test dev dev-web desktop-go android android-test clean
 
 # Regenerate Go and TS code from proto/.
 gen:
@@ -67,6 +67,11 @@ dev: dist
 dev-web:
 	pnpm --filter @molchuan/web dev
 
+# Build the MyGo desktop app with the web client and bundled node binaries.
+# Set DESKTOP_PLATFORM (e.g. linux/amd64,windows/amd64) to cross-build.
+desktop-go: web
+	./desktop-go/scripts/build.sh $(if $(DESKTOP_PLATFORM),-platform $(DESKTOP_PLATFORM))
+
 # The Android client, shrunk like a release; needs ANDROID_HOME or
 # android/local.properties.
 android:
@@ -77,4 +82,4 @@ android-test: build
 	cd android && ./gradlew :app:testDebugUnitTest
 
 clean:
-	rm -rf bin server/hub/webui/dist
+	rm -rf bin server/hub/webui/dist desktop-go/build desktop-go/resources

@@ -205,15 +205,28 @@ export function SessionView({
     [scope],
   );
 
-  // A note on a line of the diff pane leads there; any other to its message.
+  // A note on a file quote or diff line leads there; any other to its message.
   const sessionWorkspace = session?.workspace;
+  const openReview = useCallback(
+    (path?: string) => {
+      if (!sessionWorkspace) return;
+      if (path) panes.openFile(scope, wsKey(nodeId, sessionWorkspace), path);
+      else panes.open(scope, "files");
+    },
+    [nodeId, scope, sessionWorkspace],
+  );
   const jumpToAnnotation = useCallback(
     (itemId: string) => {
+      const ann = annotations.find((a) => a.itemId === itemId);
+      if (ann?.location && sessionWorkspace) {
+        panes.openFile(scope, wsKey(nodeId, sessionWorkspace), ann.location.path, ann.location.startLine);
+        return;
+      }
       const line = diffAnnotationLine(itemId);
       if (line && sessionWorkspace) panes.showDiffLine(scope, wsKey(nodeId, sessionWorkspace), line.path, line.line);
       else setScrollTarget({ itemId, nonce: Date.now() });
     },
-    [scope, nodeId, sessionWorkspace],
+    [annotations, scope, nodeId, sessionWorkspace],
   );
 
   // A pane (a task's "在时间线中查看") asks for an item through the store; the timeline unfolds what holds it.
@@ -301,6 +314,7 @@ export function SessionView({
                   agent={agent}
                   items={timeline?.items}
                   onAnswer={handlers.onAnswer}
+                  onReview={openReview}
                   markdown={handlers}
                   onHandoffAgent={(agentId) => openHandoff(0, agentId)}
                   annotations={annotations}

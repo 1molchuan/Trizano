@@ -281,3 +281,44 @@ func TestDetect(t *testing.T) {
 		t.Errorf("mime of a PNG without extension: %q", got)
 	}
 }
+
+func TestWrite(t *testing.T) {
+	dir := workspace(t, map[string]string{})
+
+	// Create a new file in a nested directory.
+	created, err := Write(dir, "sub/new.txt", "v1\n", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.File.Path != "sub/new.txt" || created.Sha256 != SHA256([]byte("v1\n")) {
+		t.Fatalf("created = %v", created)
+	}
+	// ReadFile returns the same sha256.
+	got, err := Read(dir, "sub/new.txt")
+	if err != nil || got.Sha256 != created.Sha256 || got.Text != "v1\n" {
+		t.Fatalf("Read = %v, %v", got, err)
+	}
+
+	// Overwrite with matching expected_sha256 succeeds.
+	updated, err := Write(dir, "sub/new.txt", "v2\n", created.Sha256, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Sha256 != SHA256([]byte("v2\n")) {
+		t.Fatalf("updated = %v", updated)
+	}
+
+	// Wrong expected_sha256 (or empty on existing file) fails with FAILED_PRECONDITION.
+	if _, err := Write(dir, "sub/new.txt", "v3\n", created.Sha256, false); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Errorf("stale hash: %v, want FailedPrecondition", err)
+	}
+	if _, err := Write(dir, "sub/new.txt", "v3\n", "", false); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Errorf("empty hash on existing: %v, want FailedPrecondition", err)
+	}
+
+	// force bypasses expected_sha256 check.
+	forced, err := Write(dir, "sub/new.txt", "v3\n", "wrong", true)
+	if err != nil || forced.Sha256 != SHA256([]byte("v3\n")) {
+		t.Fatalf("force write = %v, %v", forced, err)
+	}
+}

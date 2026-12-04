@@ -17,6 +17,10 @@ func mimeType(name string, head []byte) string {
 	return cmp.Or(mime.TypeByExtension(filepath.Ext(name)), http.DetectContentType(head))
 }
 
+// IsBinary reports whether head, the start of a file, is not text. cut says
+// the file goes on, so head may end in the middle of a character.
+func IsBinary(head []byte, cut bool) bool { return isBinary(head, cut) }
+
 // isBinary reports whether head, the start of a file, is not text. cut says
 // the file goes on, so head may end in the middle of a character.
 func isBinary(head []byte, cut bool) bool {

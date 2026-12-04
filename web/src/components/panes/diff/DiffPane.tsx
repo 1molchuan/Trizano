@@ -1,8 +1,9 @@
 // The diff pane: the workspace's uncommitted, staged or unstaged changes, a
-// commit's, or this session's own, with a collapsible DiffFileTree, Git write
+// commit's, or files awaiting review, with a collapsible DiffFileTree, Git write
 // operations (stage/unstage/discard/commit/push), hunk-level staging, and code
 // line annotations wired straight into AnnotationDock.
 
+import { create } from "@bufbuild/protobuf";
 import { ConnectError } from "@connectrpc/connect";
 import {
   ArrowUpIcon,
@@ -18,6 +19,8 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { GitChange, GitDiffScope, type Commit, type GitStatus } from "@molchuan/proto/node/v1/git";
+import { FileChangeKind } from "@molchuan/proto/node/v1/item";
+import { GetReviewFileResponseSchema, ReviewAvailability } from "@molchuan/proto/node/v1/review";
 
 import { DiffFileTree, type TreeSection } from "~/components/panes/diff/DiffFileTree";
 import { DiffFileView } from "~/components/panes/diff/DiffFileView";
@@ -41,7 +44,7 @@ import {
 import { Select, SelectGroup, SelectGroupLabel, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Spinner } from "~/components/ui/spinner";
 import { useWidth } from "~/hooks/useWidth";
-import { diffAnnotationId, hunkPatch, parsePatch, patchSections, sessionPatch, type DiffFile, type DiffHunk } from "~/lib/diff";
+import { diffAnnotationId, hunkPatch, parsePatch, patchSections, reviewDiffFile, type DiffFile, type DiffHunk } from "~/lib/diff";
 import {
   commitChanges,
   discardFiles,
@@ -60,8 +63,8 @@ import { isExternalPath, slashPath } from "~/lib/paths";
 import { nodeApi } from "~/rpc/client";
 import { annotationsStore } from "~/state/annotations";
 import { panes, useDiffJump, useDiffScope, wsKey, type DiffScope } from "~/state/panes";
-import { useNode, useTimeline } from "~/state/store";
-import { loadTimeline } from "~/state/sync";
+import { useReview } from "~/state/review";
+import { useNode } from "~/state/store";
 import { attempt, toast } from "~/state/toast";
 
 /** Below this width side by side would leave too little of each line. */
@@ -73,21 +76,21 @@ const SCOPES: { value: DiffScope; label: string; empty: string }[] = [
   { value: "all", label: "未提交的全部改动", empty: "没有未提交的改动" },
   { value: "staged", label: "已暂存", empty: "没有已暂存的改动" },
   { value: "unstaged", label: "未暂存", empty: "没有未暂存的改动" },
-  { value: "session", label: "本会话", empty: "本会话还没有改动文件" },
+  { value: "session", label: "待审阅", empty: "没有待审阅的改动" },
 ];
 
 type Result = { files: DiffFile[]; truncated: boolean } | { error: string };
 
-export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
+export function DiffPane({ scope, nodeId, workspace }: Pick<PaneProps, "scope" | "nodeId" | "workspace">) {
   const key = wsKey(nodeId, workspace.name);
   const node = useNode(nodeId)!.node;
   const git = useGitStatus(nodeId, workspace.name, { poll: true });
-  const outsideGit = git.status?.repository === false;
+  const outsideGit = git.status?.repository === false || (!!git.error && !git.status);
   const chosen = useDiffScope(key);
   const diffScope = outsideGit ? "session" : chosen;
   const [tick, setTick] = useState(0);
   const fetched = useGitFetched(nodeId, workspace.name);
-  const result = useDiff(nodeId, workspace.name, session.name, diffScope, git.status?.repository, fetched + tick);
+  const result = useDiff(nodeId, workspace.name, diffScope, git.status?.repository, fetched + tick);
   const files = result && "files" in result ? result.files : undefined;
 
   const collapsedSetting = useSetting("diffCollapsed");
@@ -273,7 +276,7 @@ export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
               ? { title: `已暂存 (${files.length})`, entries: entries(files.map((f) => f.path)), action: unstageAction }
               : { title: `未暂存 (${files.length})`, entries: entries(files.map((f) => f.path)), action: stageAction },
           ]
-        : [{ title: `已更改的文件 (${files.length})`, entries: entries(files.map((f) => f.path)) }];
+        : [{ title: `${diffScope === "session" ? "待审阅" : "已更改的文件"} (${files.length})`, entries: entries(files.map((f) => f.path)) }];
   // In all the changes a file staged and changed again since has hunks of both, which only their own scopes tell apart.
   const mixed = writableGit && diffScope === "all" && stagedPaths.some((p) => unstagedPaths.includes(p));
 
@@ -288,6 +291,7 @@ export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
             nodeId={nodeId}
             workspace={workspace.name}
             status={git.status}
+            outsideGit={outsideGit}
             value={diffScope}
             onChange={(s) => panes.setDiffScope(key, s)}
           />
@@ -383,7 +387,7 @@ export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
     >
       <div ref={setBody} className="absolute inset-0 flex min-h-0">
         <div ref={attachScroller} className="pane-scroll relative min-w-0 flex-1 overflow-y-auto">
-          {git.error && !git.status ? (
+          {diffScope !== "session" && git.error && !git.status ? (
             <PaneEmpty icon={DiffIcon}>{git.error}</PaneEmpty>
           ) : !result ? (
             <div className="flex h-full items-center justify-center">
@@ -392,7 +396,7 @@ export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
           ) : "error" in result ? (
             <PaneEmpty icon={DiffIcon}>{result.error}</PaneEmpty>
           ) : result.files.length === 0 ? (
-            <PaneEmpty icon={DiffIcon}>{emptyText(diffScope, outsideGit)}</PaneEmpty>
+            <PaneEmpty icon={DiffIcon}>{emptyText(diffScope)}</PaneEmpty>
           ) : (
             <>
               {result.files.map((file) => {
@@ -429,7 +433,11 @@ export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
                       annotationsStore.add(scope, diffAnnotationId(at.shown, lineNo), snippet, note);
                       toast("已加入批注栏", `${at.shown}:${lineNo}`, { tone: "success", duration: 2000 });
                     }}
-                    onOpenFile={file.change === "deleted" ? undefined : () => panes.openFile(scope, key, at.relative, firstLine(file))}
+                    onOpenFile={
+                      file.change === "deleted" && diffScope !== "session"
+                        ? undefined
+                        : () => panes.openFile(scope, key, at.relative, firstLine(file))
+                    }
                     onOpenEditor={
                       file.change === "deleted" || !canOpenIn ? undefined : () => openIn(editor, node, at.absolute, { line: firstLine(file) })
                     }
@@ -458,8 +466,7 @@ export function DiffPane({ scope, nodeId, session, workspace }: PaneProps) {
   );
 }
 
-function emptyText(scope: DiffScope, outsideGit: boolean): string {
-  if (outsideGit) return "这个工作区不在 git 仓库里";
+function emptyText(scope: DiffScope): string {
   return SCOPES.find((s) => s.value === scope)?.empty ?? "这个提交没有改动文件";
 }
 
@@ -471,23 +478,42 @@ function firstLine(file: DiffFile): number | undefined {
 function useDiff(
   nodeId: string,
   workspace: string,
-  sessionName: string,
   scope: DiffScope,
   repository: boolean | undefined,
   tick: number,
 ): Result | undefined {
-  const timeline = useTimeline(nodeId, sessionName);
-  const items = timeline?.items;
-  // The session's own changes are those of all its turns.
-  const earlier = timeline?.earlier ?? 0;
-  useEffect(() => {
-    if (scope === "session" && earlier > 0) void attempt("无法加载更早的对话", () => loadTimeline(nodeId, sessionName, true));
-  }, [scope, earlier, nodeId, sessionName]);
+  const review = useReview(nodeId, workspace)?.review;
   const ignoreWhitespace = useSetting("diffIgnoreWhitespace");
-  const own = useMemo(
-    () => (scope === "session" && items ? { files: parsePatch(sessionPatch(items)), truncated: false } : undefined),
-    [scope, items],
-  );
+  const reviewKey = `${nodeId}|${workspace}`;
+  const reviewRev = review?.rev;
+  const [reviewFetched, setReviewFetched] = useState<{ key: string; result: Result }>();
+
+  useEffect(() => {
+    if (scope !== "session" || !review || review.availability === ReviewAvailability.TOO_LARGE || review.files.length === 0) return;
+    let live = true;
+    Promise.all(
+      review.files.map(async (f) => {
+        if (f.binary) {
+          return reviewDiffFile(
+            f,
+            create(GetReviewFileResponseSchema, {
+              binary: true,
+              baseExists: f.kind !== FileChangeKind.ADD,
+              exists: f.kind !== FileChangeKind.DELETE,
+            }),
+          );
+        }
+        return reviewDiffFile(f, await nodeApi(nodeId).review.getReviewFile({ workspace, path: f.path }));
+      }),
+    ).then(
+      (files) => live && setReviewFetched({ key: reviewKey, result: { files, truncated: false } }),
+      (err) => live && setReviewFetched({ key: reviewKey, result: { error: ConnectError.from(err).rawMessage } }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [scope, reviewKey, reviewRev, review, nodeId, workspace, tick]);
+
   const request = `${nodeId}|${workspace}|${scope}|${ignoreWhitespace}`;
   const [fetched, setFetched] = useState<{ request: string; result: Result }>();
   // The files of the last patch by their section: a refetch parses only the
@@ -529,10 +555,23 @@ function useDiff(
     };
   }, [request, repository, tick]);
 
-  return scope === "session" ? own : fetched?.request === request ? fetched.result : undefined;
+  if (scope === "session") {
+    if (!review) return undefined;
+    if (review.availability === ReviewAvailability.TOO_LARGE) return { error: "此目录无法审阅" };
+    if (review.files.length === 0) return { files: [], truncated: false };
+    return reviewFetched?.key === reviewKey ? reviewFetched.result : undefined;
+  }
+  return fetched?.request === request ? fetched.result : undefined;
 }
 
-function ScopeSelect(p: { nodeId: string; workspace: string; status: GitStatus | undefined; value: DiffScope; onChange: (s: DiffScope) => void }) {
+function ScopeSelect(p: {
+  nodeId: string;
+  workspace: string;
+  status: GitStatus | undefined;
+  outsideGit: boolean;
+  value: DiffScope;
+  onChange: (s: DiffScope) => void;
+}) {
   const [commits, setCommits] = useState<Commit[]>([]);
   const head = p.status?.head;
   useEffect(() => {
@@ -546,7 +585,7 @@ function ScopeSelect(p: { nodeId: string; workspace: string; status: GitStatus |
     };
   }, [p.nodeId, p.workspace, head]);
 
-  const repository = p.status?.repository ?? true;
+  const repository = !p.outsideGit;
   const commitItems = commits.map((c) => ({ value: `commit:${c.sha}` as DiffScope, label: `${c.shortSha} ${c.subject}` }));
   const shown = p.value.startsWith("commit:") && !commitItems.some((c) => c.value === p.value);
   const items = [...SCOPES, ...commitItems, ...(shown ? [{ value: p.value, label: `提交 ${p.value.slice(7, 14)}` }] : [])];

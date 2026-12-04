@@ -186,7 +186,7 @@ Mac mini 上的 hub 仍由 launchd 托管，不依赖桌面端。细节见 §4.6
 ```
 proto/molchuan/hub/v1    AuthService · NodeEnrollmentService · DeviceService · NodeService · EventService · OrchestrationService · UsageService
 proto/molchuan/node/v1   WorkspaceService · SessionService · AgentService · TerminalService · PreviewService · PortService · BrowserService
-                         FileService · GitService · SystemService · UsageService · EventService；item.proto 是时间线的显示模型
+                         FileService · GitService · ReviewService · SystemService · UsageService · EventService；item.proto 是时间线的显示模型
 ```
 
 hub 自己的服务（`molchuan.hub.v1`）：
@@ -221,7 +221,8 @@ hub 自己的服务（`molchuan.hub.v1`）：
   - **关闭码**：`1000` 表示双方正常半关闭完成；`1003` 表示客户端发来的帧不是 `DialRequest`；`4400`–`4404`（`4400` 加 HTTP 状态码）表示重试无意义的错误（如 `4400` 端口未监听或首帧/端口非法、`4401` 未认证、`4403` 无权限、`4404` 节点不存在），客户端应直接关闭本地 TCP 连接并提示原因、不重试；`1011` 表示瞬态或传输错误（如节点离线、上游连接中断）。
 - **PortService**：`WatchPorts`（server-stream，只在有流打开时每 3 秒扫描，首帧全量、变化再推）、`KillPort`（SIGTERM / Windows 终止进程）
 - **BrowserService**：`ListTabs`、`CreateTab`（无浏览器返回 `FailedPrecondition` 加安装提示）、`CloseTab`、`AttachTab`（双向流；浏览器经 hub `/nodes/{node}/molchuan.node.v1.BrowserService/AttachTab` 走 WS 桥接，帧带 seq 与 ack 背压、输入合批、锁定预设或跟随活跃操作者视口）、`CaptureAnnotation`（点选或框选元素元数据 + 长边 ≤ 1024px 的裁剪 PNG 附件）；标签变化经 `EventService.Watch` 广播（`BrowserTabChanged` / `BrowserTabRemoved`）
-- **FileService**：`ListDirectory`、`ReadFile`、`SearchFiles`（模糊搜索）、`ReadExternalFile`（只读打开工作区外的智能体产物：符号链接解析后须落在工作区、会话 Worktree 或 `~/.claude`、`~/.codex`、`~/.gemini`、`~/.agents`、`/tmp` 内，拒绝 `~/.ssh`、`*.pem`、`*.key`、`.env*` 等凭据，限 1 MiB）
+- **FileService**：`ListDirectory`、`ReadFile`（文本带 `sha256`）、`WriteFile`（带期望哈希，对不上返回 `FailedPrecondition`；临时文件加改名，保留权限位）、`SearchFiles`（模糊搜索）、`ReadExternalFile`（只读打开工作区外的智能体产物：符号链接解析后须落在工作区、会话 Worktree 或 `~/.claude`、`~/.codex`、`~/.gemini`、`~/.agents`、`/tmp` 内，拒绝 `~/.ssh`、`*.pem`、`*.key`、`.env*` 等凭据，限 1 MiB）
+- **ReviewService**（docs/ide.md §5、§6）：`GetReview`、`GetReviewFile`、`AcceptFiles`、`RejectFiles`、`SetReviewBase`、`ResetReview`。按工作区目录跟踪“磁盘相对审阅基线”的改动，与是谁改的（编辑工具、shell、别的编辑器）无关。基线在一轮开始且没有待审阅改动时推进，多轮累积到用户接受；接受只动基线，不碰 git 暂存区；拒绝把基线写回磁盘。git 目录的基线是“提交号 + 建基线时已脏文件的覆盖表”（取内容用 `git cat-file --filters`），非 git 目录或没装 git 时用 Go 遍历快照，超过上限返回 `TOO_LARGE`。每个目录一个 owner goroutine（`server/node/review`），状态在 SQLite 和 `<root>/review/blobs/`。
 - **GitService**：`GetGitStatus`、`GetGitDiff`、`ListCommits`、`ListBranches`、`SwitchBranch`、`StageFiles`、`UnstageFiles`、`DiscardFiles`、`CommitChanges`、`PushBranch`
 - **SystemService**：`GetInfo`（含静态主机信息 `kernel`、`os_name`、`cpu_model`、`cpu_cores`、节点公钥 `public_key` 与最新健康快照）、`Shutdown`（构建替换用）、`GetSettings`、`UpdateSettings`、`GetHealth`、`WatchHealth`（server-stream，首帧回放 5 分钟环形缓冲历史，之后每 2 秒推送；`detail=true` 时附带网卡速率、各挂载点磁盘、Top CPU/内存聚合进程）、`OpenControlBridge`（hub 与节点之间的双向控制流，§5.5）、`SyncRoster`（与入口双向补齐名册条：节点收下自己没有的条，返回自己持有的全部条；根由属主通道首次设定，反向连接只能设定 `entries.json` 钉住的根，之后根不同返回 `PermissionDenied`；有新条时发 `RosterChanged` 事件，节点从名册里公钥等于自己的成员得知自己的 ID，被名册移除时停止全部反向连接器。见 [decentralization-spec.md](decentralization-spec.md) S7、S8.6）
 - **UsageService**：`QueryUsage`（按轮次记录的 token 和费用）
@@ -243,6 +244,7 @@ hub 自己的服务（`molchuan.hub.v1`）：
 - **视觉**：沿用 t3code 的 `index.css` token 结构、布局变量（topbar 高度、`--chat-content-max-width`）和组件密度。t3code 的 `TRADEMARK.md`（2026-11-23）主张名称、logo 和 visual trade dress，所以要换品牌名、logo、主色，字体也自选，不照抄 T3 标识（现状见 D9）。
 - **状态同步**：全局只有一条 `EventService.Watch` 流，所有视图从 store 派生。store 每次变化都会立即通知普通订阅者（如通知），而 React 视图每个任务只收到一次通知，一批事件只渲染一次。断线后带入口和各节点的游标重连；`resync` 时只重拉正在显示的时间线，其他打开过的时间线直接丢掉，等再次显示时加载。节点断线又续上后，补拉正在显示却没加载成功的时间线。
 - **时间线加载**：打开会话只拉最后 2 轮，顶部可以显示更早的轮次；时间线搜索、上下文里的产出文件和 Diff 的“本会话”范围需要全部轮次，用到时补拉；输入框上方的改动汇总用节点随视图返回的省略轮次改动合计（`earlier_changes`），不必补拉。轮次按节点编号，前面省略的轮数作为偏移，回滚、分叉用的轮次编号不受影响。store 里已有的时间线由事件流保持最新，再次打开同一个会话时不重新拉取。
+- **IDE 模式**（docs/ide.md）：会话顶栏的“IDE”按钮（`⌘E`）把同一个会话切成仿 Cursor 的三段：对话收窄在左，文件面板加宽在中（标签页里是懒加载的 Monaco，单独分包，Shiki 出颜色），文件树在右；待审阅的文件以单栏红绿视图打开，逐块接受/拒绝和底部审阅条。智能体改文件时编辑器跟随；输入框上方的摘要条显示待审阅文件数和“查看 / 全部接受 / 全部拒绝”；“更改”面板的“待审阅”范围读 `ReviewService`。手机不加载 Monaco。
 - **通知**：会话等你回应、一轮完成或出错时，在页面内提示，并按设置发系统通知（浏览器用 Notification API，桌面端走 §4.6 的原生通知）。
 
 ### 4.5 Android（`android/`）
@@ -483,6 +485,7 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
   - 没有事件时 hub 每 10 秒发一次 `heartbeat`，`seq` 为 0，客户端只用它判断连接是否还活着。
 - **客户端**（Web 的 `state/sync.ts`、安卓的 `state/Store`）：在内存里记入口游标和每个节点的游标，重连时原样带上，随本地状态一起清空。每应用一个事件就把对应的游标往前挪，心跳不挪。入口续不上时只重拉入口状态（节点列表、配对、注册请求）；某个节点续不上，或者上次重拉它失败了，就重拉这个节点，重拉只取正在显示的时间线的最后几轮；节点续上了就只补拉正在显示却缺了的时间线。所以 hub 重启或换一个入口后，节点事件照样续上，只有入口状态重拉；浏览器或手机休眠一小时以内回来，只要节点的事件没超过它的回放窗口，也能续上。
 - **任意端操作，全端同步**：消息发送、排队消息、权限应答都以 node 上的状态为准，经事件流广播。一个设备上的批准会让其他设备上的同一张卡片消失。
+- **审阅**：节点在带 `FileChange` 的工具条目完成后（同一目录 300 毫秒内合并）、一轮结束、`WriteFile`、接受/拒绝/设基线/重建基线、节点自己执行的 git 操作之后检查工作区目录，待审阅列表变了就发 `ReviewChanged`（只带计数和 `rev`）；客户端只为正在显示的工作区用 `GetReview` 取完整列表。安卓端忽略这个事件。
 - **大负载**：附件和图片不进事件，经节点的 `/attachments`、`/raw`、`/media` 端点另行拉取。长工具输出目前仍完整放在 item 里，按引用拉取还没做；长会话靠只加载最后几轮来减轻首次打开的负担（§4.4）。
 
 ## 8. 授权

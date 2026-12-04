@@ -14,6 +14,7 @@ import {
   isRelativeRef,
   joinPath,
   listingKey,
+  nextReviewFile,
   rawUrl,
   relativePath,
   takeExternal,
@@ -200,5 +201,16 @@ describe("Windows paths", () => {
     expect(parentDir("C:/Users")).toBe("C:/");
     expect(parentDir("C:/Users/me")).toBe("C:/Users");
     expect(parentDir("/srv")).toBe("/");
+  });
+});
+
+describe("nextReviewFile", () => {
+  it("picks the next pending review file in list order and wraps around", () => {
+    expect(nextReviewFile([], "a.ts")).toBeUndefined();
+    expect(nextReviewFile(["a.ts"], "a.ts")).toBeUndefined();
+    expect(nextReviewFile(["a.ts", "b.ts", "c.ts"], "a.ts")).toBe("b.ts");
+    expect(nextReviewFile(["a.ts", "b.ts", "c.ts"], "b.ts")).toBe("c.ts");
+    expect(nextReviewFile(["a.ts", "b.ts", "c.ts"], "c.ts")).toBe("a.ts");
+    expect(nextReviewFile(["a.ts", "b.ts"], "other.ts")).toBe("a.ts");
   });
 });

@@ -36,6 +36,19 @@ func (s fileService) ReadFile(ctx context.Context, req *nodev1.ReadFileRequest) 
 	return files.Read(dir, req.Path)
 }
 
+func (s fileService) WriteFile(ctx context.Context, req *nodev1.WriteFileRequest) (*nodev1.WriteFileResponse, error) {
+	dir, err := s.n.workspaces.Path(req.Workspace)
+	if err != nil {
+		return nil, err
+	}
+	res, err := s.n.review.WriteFile(ctx, req.Workspace, dir, req.Path, req.Text, req.ExpectedSha256, req.Force)
+	if err != nil {
+		return nil, err
+	}
+	fileIndex.Invalidate(dir)
+	return res, nil
+}
+
 // ReadExternalFile reads a file outside the workspaces from where agents
 // write: their own directories, the workspaces and the sessions' worktrees.
 func (s fileService) ReadExternalFile(ctx context.Context, req *nodev1.ReadExternalFileRequest) (*nodev1.ReadExternalFileResponse, error) {
@@ -69,6 +82,26 @@ func (s fileService) SearchFiles(ctx context.Context, req *nodev1.SearchFilesReq
 		return nil, err
 	}
 	return &nodev1.SearchFilesResponse{Matches: matches}, nil
+}
+
+func (s fileService) SearchContent(ctx context.Context, req *nodev1.SearchContentRequest) (*nodev1.SearchContentResponse, error) {
+	dir, err := s.n.workspaces.Path(req.Workspace)
+	if err != nil {
+		return nil, err
+	}
+	maxMatches, err := limit(req.MaxMatches, 500)
+	if err != nil {
+		return nil, err
+	}
+	return fileIndex.SearchContent(ctx, dir, files.GrepOptions{
+		Query:         req.Query,
+		Regex:         req.Regex,
+		CaseSensitive: req.CaseSensitive,
+		WholeWord:     req.WholeWord,
+		IncludeGlob:   req.IncludeGlob,
+		ExcludeGlob:   req.ExcludeGlob,
+		MaxMatches:    maxMatches,
+	})
 }
 
 // limit is a request's limit on how many it lists, def when 0.

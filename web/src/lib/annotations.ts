@@ -1,8 +1,27 @@
+export interface AnnotationLocation {
+  path: string;
+  /** 1-based, both included. */
+  startLine: number;
+  endLine: number;
+}
+
 export interface TextAnnotation {
   id: string;
   itemId: string;
   quote: string;
   note: string;
+  location?: AnnotationLocation;
+}
+
+/** Formats a file location as "path:Lstart-Lend" (or "path:Lline" for a single line). */
+export function formatAnnotationLocation(loc: AnnotationLocation): string {
+  return loc.startLine === loc.endLine ? `${loc.path}:L${loc.startLine}` : `${loc.path}:L${loc.startLine}-L${loc.endLine}`;
+}
+
+function codeFence(text: string): string {
+  let max = 2;
+  for (const m of text.matchAll(/`{3,}/g)) max = Math.max(max, m[0].length);
+  return "`".repeat(max + 1);
 }
 
 /** Short single-line excerpt for numbered annotation chips. */
@@ -20,13 +39,20 @@ export function formatAnnotationsForPrompt(annotations: TextAnnotation[], userTe
   const trimmed = userText.trim();
   if (annotations.length === 0) return trimmed;
   const blocks = annotations.map((a, idx) => {
+    const header = annotations.length > 1 ? `[引用 #${idx + 1}]` : "[引用]";
+    const note = a.note.trim();
+    if (a.location) {
+      const loc = formatAnnotationLocation(a.location);
+      const code = a.quote.replace(/\n$/, "");
+      const fence = codeFence(code);
+      const block = `${header} ${loc}\n${fence}\n${code}\n${fence}`;
+      return note ? `${block}\n批注：${note}` : block;
+    }
     const quoted = a.quote
       .trim()
       .split("\n")
       .map((line) => `> ${line}`)
       .join("\n");
-    const header = annotations.length > 1 ? `[引用 #${idx + 1}]` : "[引用]";
-    const note = a.note.trim();
     return note ? `${header}\n${quoted}\n批注：${note}` : `${header}\n${quoted}`;
   });
   const body = blocks.join("\n\n");

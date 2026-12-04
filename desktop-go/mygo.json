@@ -1,0 +1,26 @@
+{
+  "name": "Trizano",
+  "slug": "trizano",
+  "identifier": "top.onemolchuan.code.desktop",
+  "version": "0.6.0",
+  "icon": "../desktop/src-tauri/icons/icon.png",
+  "main": "./cmd/trizano",
+  "out": "build",
+  "macos": {
+    "minimumSystemVersion": "12.0",
+    "infoPlist": {
+      "LSApplicationCategoryType": "public.app-category.developer-tools",
+      "NSAppTransportSecurity": {
+        "NSAllowsLocalNetworking": true
+      }
+    }
+  },
+  "linux": {
+    "maintainer": "1molchuan",
+    "comment": "Trizano multi-machine AI coding workstation",
+    "categories": ["Development"],
+    "depends": ["libayatana-appindicator3-1"],
+    "command": "trizano",
+    "formats": ["deb", "rpm"]
+  }
+}

@@ -16,7 +16,7 @@ import {
   UploadIcon,
   WrapTextIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { use, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 
 import { useWidth } from "~/hooks/useWidth";
 
@@ -24,27 +24,16 @@ import { SessionState } from "@molchuan/proto/node/v1/session";
 import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
 import { PaneEmpty } from "~/components/panes/PaneEmpty";
-import { PaneButton, PaneFrame } from "~/components/panes/PaneFrame";
-import { PaneTabs } from "~/components/panes/PaneTabs";
+import { PaneButton, PaneFrame, PanePlacementContext } from "~/components/panes/PaneFrame";
 import type { PaneProps } from "~/components/panes/registry";
 import { ResizeHandle } from "~/components/panes/ResizeHandle";
 import { FileBreadcrumb } from "~/components/panes/files/FileBreadcrumb";
 import { FileMenuItems } from "~/components/panes/files/FileMenuItems";
-import { FilePreview } from "~/components/panes/files/FilePreview";
+import { FileTabs } from "~/components/panes/files/FileTabs";
 import { FileTree } from "~/components/panes/files/FileTree";
-import {
-  absolutePath,
-  baseName,
-  dirName,
-  fileTarget,
-  filesView,
-  isRelativeRef,
-  joinPath,
-  rawUrl,
-  relativeTo,
-  useFilesView,
-  useVersion,
-} from "~/components/panes/files/files";
+import { RunButton } from "~/components/panes/files/RunButton";
+import { closeFileTab, ExternalPath, OpenFile, saveFile, useEditingPath, useEditsFile, useRefreshes } from "~/components/panes/files/FileEditor";
+import { dirName, filesView, rawUrl, useFilesView } from "~/components/panes/files/files";
 import { copyText } from "~/components/session/SessionActions";
 import {
   Menu,
@@ -59,47 +48,33 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "~/components/ui/menu";
-import { fileIcon, isMarkdown } from "~/lib/fileIcon";
+import { isMarkdown } from "~/lib/fileIcon";
+import { useCommand } from "~/lib/keybindings";
 import { editorOf, openIn, useCanOpenIn } from "~/lib/openIn";
 import { setSetting, useSetting } from "~/lib/settings";
 import { transferFiles } from "~/lib/uploads";
 import { cn } from "~/lib/utils";
 import { isExternalPath } from "~/lib/paths";
 import { DEFAULT_FILES, panes, useFiles, usePanes, wsKey, type FilesState } from "~/state/panes";
-import { useAppStore, useNode } from "~/state/store";
+import { useReview } from "~/state/review";
+import { timelineKey, useAppStore, useNode } from "~/state/store";
 
 const TREE_MIN = 160;
 const TREE_MAX = 640;
 /** Below this (a phone) the preview and the tree do not both fit: the tree floats over the preview while asked for. */
 const SIDE_BY_SIDE_MIN = 440;
 
-/** The workspace's running sessions, as one string that changes when one starts or stops. */
-function useRunning(nodeId: string, workspace: string): string {
-  return useAppStore((s) =>
-    Object.values(s.nodes[nodeId]?.sessions ?? {})
-      .filter((x) => x.workspace === workspace && x.state === SessionState.RUNNING)
-      .map((x) => x.name)
-      .join(" "),
-  );
-}
-
-/** Refreshes whenever a session of the workspace ends its turn: that is when agents have changed files. */
-function useRefreshes(nodeId: string, workspace: string, key: string) {
-  const running = useRunning(nodeId, workspace);
-  const before = useRef(running);
-  useEffect(() => {
-    const now = running.split(" ");
-    if (before.current.split(" ").some((name) => name !== "" && !now.includes(name))) filesView.refresh(key);
-    before.current = running;
-  }, [key, running]);
-}
-
 export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
   const key = wsKey(nodeId, workspace.name);
   const files = useFiles(key);
+  const placement = use(PanePlacementContext);
+  const review = useReview(nodeId, workspace.name);
+  const reviewList = review?.review?.files ?? [];
+  const reviewFiles = useMemo(() => new Map(reviewList.map((f) => [f.path, f])), [reviewList]);
+  const items = useAppStore((s) => s.timelines[timelineKey(nodeId, session.name)]?.items);
+  const editingPath = useEditingPath(items, workspace, session.worktreePath, session.state === SessionState.RUNNING);
   // A file outside the workspace shows read-only, apart from the tree.
   const external = files.active !== null && isExternalPath(files.active);
-  const version = useVersion(key);
   const [sourceAsked, setSourceAsked] = useState(false);
   // A file opened at a line shows its source, a Markdown file too, until its rendering is asked for.
   const source = sourceAsked || files.line !== undefined;
@@ -132,16 +107,21 @@ export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
 
   const hasDraggedFiles = (e: DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
 
-  // The tree goes beside the preview, as Claude Desktop has it, unless the pane is too narrow (a phone): there the
-  // preview shows alone, or the tree when no file is open; the tree button floats it over the preview, and opening
-  // a file puts it away.
+  // The tree goes beside the editor, unless the pane is too narrow (a phone): the tree folds into its toggle
+  // button and floats over the editor when opened.
   const [body, setBody] = useState<HTMLDivElement | null>(null);
   const width = useWidth(body);
   const narrow = width > 0 && width < SIDE_BY_SIDE_MIN;
   const [floating, setFloating] = useState(false);
+  useEffect(() => {
+    setFloating(false);
+  }, [narrow]);
   const treeShown = narrow ? floating || !files.active : files.tree;
   const place = !narrow ? "beside" : files.active ? "over" : "alone";
   const showTree = (shown: boolean) => (narrow ? setFloating(shown) : set({ tree: shown }));
+
+  const paneActive = placement.mode === "sheet" || placement.active;
+  useCommand("file.save", () => saveFile(key, files.active!), useEditsFile(files.active) && paneActive);
 
   const showInTree = (path: string) => {
     const reveal = () => filesView.reveal(key, path, path !== files.active);
@@ -156,15 +136,6 @@ export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
     setFloating(false);
   };
 
-  /** A link of the Markdown file from leads from where that file is: a workspace path opens in the tree, any other read-only. */
-  const openLink = (from: string, ref: string, line?: number) => {
-    // Joined from where the file really is, so a ".." past the workspace's top leads out of it instead of stopping there.
-    const base = isExternalPath(from) ? from : absolutePath(workspace, from);
-    const to = isRelativeRef(ref) ? joinPath(dirName(base), ref) : ref;
-    const target = fileTarget(workspace, "", to);
-    if (target.path !== "") open(target.path, line);
-  };
-
   // The tree is drawn no wider than its max-w lets it: the drag starts from what shows and stops where it stops.
   // While dragged the width goes to the tree directly; the store takes the final one.
   const treeRef = useRef<HTMLDivElement>(null);
@@ -176,17 +147,22 @@ export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
 
   const tabs =
     files.tabs.length > 0 ? (
-      <PaneTabs
-        label="打开的文件"
-        tabs={files.tabs.map((path) => ({ id: path, label: baseName(path), title: path, icon: fileIcon(path) }))}
-        active={files.active}
-        onSelect={(path) => set({ active: path, line: undefined })}
-        onClose={(path) => panes.closeFile(key, path)}
-      />
+      <div className="flex min-w-0 flex-1 items-center gap-1">
+        <FileTabs
+          wsKey={key}
+          tabs={files.tabs}
+          active={files.active}
+          editingPath={editingPath}
+          reviewFiles={reviewFiles}
+          onSelect={(path) => panes.selectFile(key, path)}
+          onClose={(path) => void closeFileTab(key, path)}
+        />
+        {files.active && !external && <RunButton nodeId={nodeId} scope={scope} workspace={workspace} path={files.active} active={paneActive} />}
+      </div>
     ) : undefined;
 
   const toolbar = (
-    <div className="flex h-11 shrink-0 items-center gap-1 border-divider border-b ps-2 pe-2">
+    <div className="flex h-8 shrink-0 items-center gap-1 border-divider border-b ps-2 pe-1.5">
       {external ? (
         <ExternalPath path={files.active!} worktree={session.worktreePath} />
       ) : (
@@ -265,16 +241,7 @@ export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
         {(files.active || !narrow) && (
           <div className="relative min-w-0 flex-1" onPointerDown={() => setFloating(false)}>
             {files.active ? (
-              <FilePreview
-                nodeId={nodeId}
-                workspace={workspace}
-                path={files.active}
-                line={files.line}
-                lineNonce={files.lineNonce}
-                version={version}
-                source={source}
-                onOpenLink={openLink}
-              />
+              <OpenFile nodeId={nodeId} workspace={workspace} files={{ ...files, active: files.active }} scope={scope} review={review} source={source} onOpen={open} />
             ) : (
               <PaneEmpty icon={FolderTreeIcon} action={files.tree ? undefined : { label: "显示文件树", run: () => showTree(true) }}>
                 {files.tree ? "在文件树里选择一个文件。" : "没有打开的文件。"}
@@ -306,7 +273,18 @@ export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
             )}
             style={{ width: { beside: `${files.treeWidth}px`, over: `min(${files.treeWidth}px, 85%)`, alone: undefined }[place] }}
           >
-            <FileTree nodeId={nodeId} wsKey={key} workspace={workspace} active={files.active} onOpen={open} onPickUpload={pickUpload} />
+            <FileTree
+              nodeId={nodeId}
+              wsKey={key}
+              workspace={workspace}
+              active={files.active}
+              onOpen={(path, preview) => {
+                if (preview) panes.previewFile(key, path);
+                else open(path);
+                setFloating(false);
+              }}
+              onPickUpload={pickUpload}
+            />
           </div>
         )}
       </div>
@@ -374,21 +352,6 @@ function FilesMenu(props: {
         </MenuItem>
       </MenuPopup>
     </Menu>
-  );
-}
-
-/** In place of the breadcrumb for a file outside the workspace: what it is, and its whole path. */
-function ExternalPath({ path, worktree }: { path: string; worktree: string }) {
-  const inWorktree = worktree !== "" && relativeTo(worktree, path) !== null;
-  return (
-    <div className="flex min-w-0 items-center gap-2" title={`${path}（只读）`}>
-      <span className="shrink-0 rounded-md border border-border bg-accent/60 px-1.5 py-0.5 text-[11px] text-muted-foreground">
-        {inWorktree ? "Worktree" : "外部文件"}
-      </span>
-      <span className="min-w-0 truncate text-[13px] text-subtle" dir="rtl">
-        <bdi>{path}</bdi>
-      </span>
-    </div>
   );
 }
 

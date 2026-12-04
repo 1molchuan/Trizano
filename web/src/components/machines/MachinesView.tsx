@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 
 import { NodeState } from "@molchuan/proto/hub/v1/node";
 
+import { IdeButton } from "~/components/ide/IdeButton";
 import { useOpenSettings } from "~/components/settings/navigation";
 import { Button } from "~/components/ui/button";
 import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
@@ -64,6 +65,7 @@ export function MachinesView() {
             <Settings2Icon className="size-3.5" />
             <span>管理机器</span>
           </Button>
+          {!isMobile && <IdeButton />}
         </div>
       </header>
 

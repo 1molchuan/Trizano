@@ -16,9 +16,16 @@ option java_multiple_files = true;
 service FileService {
   rpc ListDirectory(ListDirectoryRequest) returns (ListDirectoryResponse);
   rpc ReadFile(ReadFileRequest) returns (ReadFileResponse);
+  // Writes a text file of a workspace, making its directories as needed.
+  // Fails with FAILED_PRECONDITION when the file on disk is not the one the
+  // caller read (see WriteFileRequest.expected_sha256).
+  rpc WriteFile(WriteFileRequest) returns (WriteFileResponse);
   // Fuzzy-matches the paths of a workspace's files and directories, as for an
   // @ mention or a file picker. Files git ignores are left out.
   rpc SearchFiles(SearchFilesRequest) returns (SearchFilesResponse);
+  // Searches text files of a workspace for lines matching query. Binary files,
+  // files over 1 MiB, and files git ignores are skipped.
+  rpc SearchContent(SearchContentRequest) returns (SearchContentResponse);
   // Reads a file outside the workspaces, as for a plan or report an agent
   // wrote to ~/.claude/plans or /tmp. Where its symlinks lead must lie in a
   // workspace, a session's worktree or a directory agents write to
@@ -69,6 +76,26 @@ message ReadFileResponse {
   bool binary = 4;
   // The file is longer than text.
   bool truncated = 5;
+  // Lowercase hex SHA-256 of the file's bytes; empty for a binary file and
+  // for one longer than text.
+  string sha256 = 6;
+}
+
+message WriteFileRequest {
+  string workspace = 1;
+  string path = 2;
+  // The file's whole new text, written as UTF-8.
+  string text = 3;
+  // The sha256 ReadFile or WriteFile last gave for the file; empty for a file
+  // that is to be created and must not exist yet.
+  string expected_sha256 = 4;
+  // Write over whatever is on disk; expected_sha256 is then not checked.
+  bool force = 5;
+}
+
+message WriteFileResponse {
+  FileInfo file = 1;
+  string sha256 = 2;
 }
 
 message ReadExternalFileRequest {
@@ -103,4 +130,44 @@ message FileMatch {
   bool directory = 2;
   // Byte offsets into path of the characters that matched, for highlighting.
   repeated int32 positions = 3;
+}
+
+message SearchContentRequest {
+  string workspace = 1;
+  string query = 2;
+  bool regex = 3;
+  bool case_sensitive = 4;
+  bool whole_word = 5;
+  // Comma-separated glob patterns matching relative paths to include.
+  string include_glob = 6;
+  // Comma-separated glob patterns matching relative paths to exclude.
+  string exclude_glob = 7;
+  // Maximum number of matches returned across the workspace; 500 when 0.
+  int32 max_matches = 8;
+}
+
+message SearchContentResponse {
+  // Files with matches, sorted by path.
+  repeated ContentMatchGroup files = 1;
+  // True when more matches exist beyond max_matches.
+  bool truncated = 2;
+}
+
+message ContentMatchGroup {
+  string path = 1;
+  repeated LineMatch matches = 2;
+}
+
+message LineMatch {
+  // 1-based line number.
+  int32 line = 1;
+  // Line text without trailing CR/LF.
+  string text = 2;
+  // UTF-8 byte ranges [start, end) into text for each match on this line.
+  repeated IntRange ranges = 3;
+}
+
+message IntRange {
+  int32 start = 1;
+  int32 end = 2;
 }

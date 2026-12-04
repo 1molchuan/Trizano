@@ -2,8 +2,9 @@
 // apps/web/src/components/CommandPalette.tsx, CommandPalette.logic.ts and CommandPaletteResults.tsx.
 
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import { useNavigate, useParams } from "@tanstack/react-router";
+import { useMatches, useNavigate, useParams } from "@tanstack/react-router";
 import {
+  CommandIcon,
   FileSearchIcon,
   FolderPlusIcon,
   GaugeIcon,
@@ -12,11 +13,13 @@ import {
   PanelRightCloseIcon,
   PanelRightIcon,
   PencilIcon,
+  PlayIcon,
   SearchIcon,
   ServerIcon,
   Settings2Icon,
   SquarePenIcon,
   SunIcon,
+  TerminalIcon,
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -35,12 +38,13 @@ import { SETTINGS_INDEX, sectionOf } from "~/components/settings/settingsIndex";
 import { allSessions, sortPlaced, sortedWorkspaces } from "~/components/sidebar/model";
 import { Kbd } from "~/components/ui/kbd";
 import { setTheme, useTheme } from "~/hooks/useTheme";
+import { IDE_MENUS, useIdeCommands, type IdeMenuId } from "~/lib/commands";
 import { fuzzyMatch } from "~/lib/fuzzy";
 import { keysOf, matches, run as runCommand, useCommand, type CommandId } from "~/lib/keybindings";
-import { runScript, SCRIPT_ICONS } from "~/lib/scripts";
+import { runScript, SCRIPT_ICONS, SCRIPT_SOURCE_LABELS, useScripts, workspaceScripts } from "~/lib/scripts";
 import { useSetting } from "~/lib/settings";
 import { cn, isComposing } from "~/lib/utils";
-import { panes } from "~/state/panes";
+import { panes, wsKey } from "~/state/panes";
 import { sessionIdOf, timelineKey, useAppStore, useNode } from "~/state/store";
 
 interface Item {
@@ -110,21 +114,59 @@ export function CommandPalette() {
   );
 }
 
-/** The palette's contents: with a session open, its panes, actions and scripts too. */
+/** The palette's contents: with a session or IDE route open, its commands and scripts too. */
 function Palette({ run }: { run: Run }) {
   const params = useParams({ strict: false });
+  const inIde = useMatches({ select: (ms) => ms.some((m) => m.routeId.startsWith("/ide")) });
   const nodeId = params.node;
   const session = useAppStore((s) => (nodeId && params.session ? s.nodes[nodeId]?.sessions[`sessions/${params.session}`] : undefined));
   const [renaming, setRenaming] = useState<Session>();
+  if (inIde) return <IdePalette nodeId={nodeId} workspaceId={params.workspace} run={run} />;
   if (nodeId && renaming) return <Rename session={renaming} onDone={(title) => run(() => renameSession(nodeId, renaming, title))} />;
   if (nodeId && session) return <SessionPalette nodeId={nodeId} session={session} run={run} onRename={() => setRenaming(session)} />;
   return <Results here={[]} run={run} />;
+}
+
+const MENU_LABELS = new Map(IDE_MENUS.map((m) => [m.id, m.label]));
+
+function ideMenuIcon(menu: IdeMenuId): ReactNode {
+  if (menu === "run") return <PlayIcon />;
+  if (menu === "terminal") return <TerminalIcon />;
+  if (menu === "help") return <Settings2Icon />;
+  return <CommandIcon />;
+}
+
+function IdePalette({ nodeId, workspaceId, run }: { nodeId: string | undefined; workspaceId: string | undefined; run: Run }) {
+  const workspace = useAppStore((s) => (nodeId && workspaceId ? s.nodes[nodeId]?.workspaces[`workspaces/${workspaceId}`] : undefined));
+  const target = useMemo(
+    () => (nodeId && workspace ? { nodeId, workspace, scope: `ide:${wsKey(nodeId, workspace.name)}` } : undefined),
+    [nodeId, workspace],
+  );
+  const commands = useIdeCommands(target);
+  const here: Item[] = commands
+    .filter((c) => c.palette !== false && !c.disabled)
+    .map((c) => {
+      const menuLabel = MENU_LABELS.get(c.menu)!;
+      return {
+        id: `ide:${c.id}`,
+        title: `${menuLabel}: ${c.title}`,
+        hint: c.hint,
+        keywords: [menuLabel, ...(c.keywords ?? [])],
+        icon: ideMenuIcon(c.menu),
+        keys: c.keys,
+        trailing: c.badge ? <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">{c.badge}</span> : undefined,
+        run: c.run,
+      };
+    });
+  return <Results here={here} run={run} omitSettingsShortcuts />;
 }
 
 function SessionPalette({ nodeId, session, run, onRename }: { nodeId: string; session: Session; run: Run; onRename: () => void }) {
   const actions = useSessionActions(nodeId, session, { onRename });
   // A workspace removed under its sessions takes its scripts with it.
   const workspace = useNode(nodeId)!.workspaces[session.workspace];
+  const { scripts: allScripts } = useScripts(nodeId, workspace?.name);
+  const wsScripts = workspaceScripts(allScripts);
   const scope = timelineKey(nodeId, session.name);
   const here: Item[] = [
     commandItem("session.search", "会话内搜索", SearchIcon, ["查找"]),
@@ -145,12 +187,15 @@ function SessionPalette({ nodeId, session, run, onRename }: { nodeId: string; se
       run: a.run,
     })),
     ...(workspace
-      ? workspace.scripts.map((script) => {
+      ? wsScripts.map((script) => {
           const Icon = SCRIPT_ICONS[script.icon];
+          const source = SCRIPT_SOURCE_LABELS[script.source];
           return {
             id: `script:${script.id}`,
             title: `运行 ${script.name}`,
             hint: script.command,
+            keywords: source ? [source] : undefined,
+            trailing: source ? <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">{source}</span> : undefined,
             icon: <Icon />,
             run: () => void runScript(nodeId, scope, workspace, script),
           };
@@ -163,14 +208,18 @@ function SessionPalette({ nodeId, session, run, onRename }: { nodeId: string; se
 const RECENT = 8;
 const LIMIT = 10;
 
-function Results({ here, run }: { here: Item[]; run: Run }) {
+function Results({ here, run, omitSettingsShortcuts }: { here: Item[]; run: Run; omitSettingsShortcuts?: boolean }) {
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const list = useRef<HTMLDivElement>(null);
   const sessions = useSessionItems();
   const workspaces = useWorkspaceItems();
   const settings = useSettingItems();
-  const actions = [...useGeneralItems(), ...here];
+  const general = useGeneralItems();
+  const actions = [
+    ...(omitSettingsShortcuts ? general.filter((i) => i.id !== "command:settings.open" && i.id !== "command:shortcuts.show") : general),
+    ...here,
+  ];
 
   const q = query.trim();
   const groups = (

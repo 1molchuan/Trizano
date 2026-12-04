@@ -101,19 +101,37 @@ export function DiffFileView(p: DiffFileProps) {
           <button
             type="button"
             aria-expanded={!p.collapsed}
+            aria-label={p.collapsed ? `展开 ${p.shown}` : `折叠 ${p.shown}`}
             onClick={p.onToggle}
-            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md text-start outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <ChevronRightIcon className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", !p.collapsed && "rotate-90")} />
+            <ChevronRightIcon className={cn("size-3.5 transition-transform", !p.collapsed && "rotate-90")} />
+          </button>
+          <button
+            type="button"
+            onClick={p.onOpenFile ?? p.onToggle}
+            title={file.fromPath ? `${file.fromPath} → ${file.path}` : p.onOpenFile ? `在编辑区打开 ${file.path}` : file.path}
+            className={cn(
+              "flex min-w-0 cursor-pointer items-center gap-2 rounded-md text-start outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              p.onOpenFile && "hover:underline",
+            )}
+          >
             <Icon className="size-3.5 shrink-0 text-subtle" />
-            <span className="min-w-0 truncate" title={file.fromPath ? `${file.fromPath} → ${file.path}` : file.path}>
+            <span className="min-w-0 truncate">
               <span className="text-muted-foreground">{p.shown.slice(0, slash + 1)}</span>
               {p.shown.slice(slash + 1)}
             </span>
-            <span title={title} className={cn("w-3 shrink-0 text-center font-mono font-semibold text-[11px]", color)}>
-              {letter}
-            </span>
-            {!file.binary && <DiffStat adds={file.adds} dels={file.dels} className="ms-auto shrink-0 ps-2" />}
+          </button>
+          <span title={title} className={cn("w-3 shrink-0 text-center font-mono font-semibold text-[11px]", color)}>
+            {letter}
+          </span>
+          <button
+            type="button"
+            aria-label={p.collapsed ? `展开 ${p.shown}` : `折叠 ${p.shown}`}
+            onClick={p.onToggle}
+            className="flex h-full min-w-2 flex-1 cursor-pointer items-center justify-end outline-none"
+          >
+            {!file.binary && <DiffStat adds={file.adds} dels={file.dels} className="shrink-0 ps-2" />}
           </button>
           {p.onStageFile && <PaneButton icon={PlusIcon} label="暂存此文件" disabled={p.busy} onClick={p.onStageFile} />}
           {p.onUnstageFile && <PaneButton icon={MinusIcon} label="取消暂存此文件" disabled={p.busy} onClick={p.onUnstageFile} />}
@@ -188,6 +206,7 @@ interface HunksProps extends Commenting {
 
 function FileBody({ split, ...p }: HunksProps & { split: boolean }) {
   if (p.file.binary) return <Note>二进制文件，无法显示差异</Note>;
+  if (p.file.truncated) return <Note>文件过大，无法显示差异</Note>;
   if (p.file.hunks.length === 0) return <Note>{p.file.change === "renamed" ? "只是重命名，内容没有变化" : "内容没有变化"}</Note>;
   return split ? <SplitHunks {...p} /> : <UnifiedHunks {...p} />;
 }

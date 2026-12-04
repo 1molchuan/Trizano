@@ -25,6 +25,7 @@ import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
 import { useStartSession } from "~/components/AppSidebar";
 import { AgentIcon } from "~/components/AgentIcon";
+import { IdeButton } from "~/components/ide/IdeButton";
 import { GitChangesChip, PaneAreaToggle, PaneMenu } from "~/components/panes/PaneToggle";
 import { StatusPill, useSessionStatus } from "~/components/SessionBits";
 import { splitCandidates } from "~/components/sidebar/model";
@@ -47,13 +48,11 @@ import {
 import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
 import { isMacDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
 import { isDiscussionSession, presetMeta } from "~/lib/discussion";
-import { BINDINGS, keysLabel } from "~/lib/keybindings";
+import { keysLabel, keysOf } from "~/lib/keybindings";
 import { cn, isComposing } from "~/lib/utils";
 import { useLayout, usePaneViewOf } from "~/state/panes";
 import { splitSession, useSplitSession } from "~/state/split";
 import { sessionIdOf, useAppStore, type NodeData } from "~/state/store";
-
-const keysOf = (command: "sidebar.toggle" | "session.new" | "session.search") => BINDINGS.find((b) => b.command === command)!.keys;
 
 const crumbChip =
   "inline-flex shrink-0 items-center gap-1 rounded-full border border-border/80 bg-card/80 px-2 py-0.5 text-[11px] text-muted-foreground";
@@ -181,6 +180,7 @@ export function ChatHeader(props: {
         {status && <StatusPill status={status} />}
         {!embedded && <GitChangesChip scope={scope} nodeId={nodeId} workspace={session.workspace} />}
         {!embedded && <OpenInButton nodeId={nodeId} node={node} workspace={workspace} scope={scope} root={session.worktreePath || workspace.path} />}
+        {!embedded && !isMobile && <IdeButton nodeId={nodeId} workspace={session.workspace} session={session.name} />}
         {!embedded && <PaneMenu scope={scope} />}
         {showHeaderToggle && <PaneAreaToggle scope={scope} nodeId={nodeId} session={session} expanded={areaShown} />}
         {embedded && onCloseSplit && (

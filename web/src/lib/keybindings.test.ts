@@ -90,16 +90,20 @@ describe("keysLabel", () => {
   it("uses symbols on a Mac and names elsewhere", async () => {
     expect((await on("mac")).keysLabel("mod+shift+[")).toBe("⌘⇧[");
     expect((await on("mac")).keysLabel("ctrl+`")).toBe("⌃`");
+    expect((await on("mac")).keysLabel("alt+arrowleft")).toBe("⌥←");
     expect((await on("windows")).keysLabel("mod+shift+[")).toBe("Ctrl+Shift+[");
     expect((await on("windows")).keysLabel("mod+alt+e")).toBe("Ctrl+Alt+E");
+    expect((await on("windows")).keysLabel("alt+arrowright")).toBe("Alt+→");
   });
 });
 
 describe("onKeydown", () => {
-  /** The document with focus inside a terminal or not, under a modal dialog or not. */
-  const focus = (terminal: boolean, modal = false) =>
+  /** The document with focus inside a terminal or editor or neither, under a modal dialog or not. */
+  const focus = (terminal: boolean, modal = false, editor = false) =>
     vi.stubGlobal("document", {
-      activeElement: { closest: (sel: string) => (terminal && sel === "[data-terminal]" ? {} : null) },
+      activeElement: {
+        closest: (sel: string) => ((terminal && sel === "[data-terminal]") || (editor && sel === "[data-editor]") ? {} : null),
+      },
       querySelectorAll: () => (modal ? [{ contains: () => false }] : []),
     });
 
@@ -190,5 +194,51 @@ describe("onKeydown", () => {
     const e = key({ key: "p", code: "KeyP", ctrlKey: true });
     kb.onKeydown(e);
     expect(e.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it("yields mod+f, mod+/, and mod+k to Monaco in the editor while keeping shell shortcuts", async () => {
+    const { kb, palette } = await setup("mac");
+    const search = vi.fn();
+    const shortcuts = vi.fn();
+    const newSession = vi.fn();
+    const picker = vi.fn();
+    const save = vi.fn();
+    const sidebar = vi.fn();
+    const settings = vi.fn();
+    kb.register("session.search", search);
+    kb.register("shortcuts.show", shortcuts);
+    kb.register("session.new", newSession);
+    kb.register("file.picker", picker);
+    kb.register("file.save", save);
+    kb.register("sidebar.toggle", sidebar);
+    kb.register("settings.open", settings);
+
+    focus(false, false, true);
+    const find = key({ key: "f", code: "KeyF", metaKey: true });
+    const comment = key({ key: "/", code: "Slash", metaKey: true });
+    const chord = key({ key: "k", code: "KeyK", metaKey: true });
+    const symbol = key({ key: "o", code: "KeyO", metaKey: true, shiftKey: true });
+    kb.onKeydown(find);
+    kb.onKeydown(comment);
+    kb.onKeydown(chord);
+    kb.onKeydown(symbol);
+    expect(search).not.toHaveBeenCalled();
+    expect(shortcuts).not.toHaveBeenCalled();
+    expect(palette).not.toHaveBeenCalled();
+    expect(newSession).not.toHaveBeenCalled();
+    expect(find.preventDefault).not.toHaveBeenCalled();
+    expect(comment.preventDefault).not.toHaveBeenCalled();
+    expect(chord.preventDefault).not.toHaveBeenCalled();
+    expect(symbol.preventDefault).not.toHaveBeenCalled();
+
+    // Shell shortcuts still fire from inside the editor.
+    kb.onKeydown(key({ key: "p", code: "KeyP", metaKey: true }));
+    kb.onKeydown(key({ key: "s", code: "KeyS", metaKey: true }));
+    kb.onKeydown(key({ key: "b", code: "KeyB", metaKey: true }));
+    kb.onKeydown(key({ key: ",", code: "Comma", metaKey: true }));
+    expect(picker).toHaveBeenCalledOnce();
+    expect(save).toHaveBeenCalledOnce();
+    expect(sidebar).toHaveBeenCalledOnce();
+    expect(settings).toHaveBeenCalledOnce();
   });
 });

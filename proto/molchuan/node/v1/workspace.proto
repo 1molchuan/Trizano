@@ -19,6 +19,11 @@ service WorkspaceService {
   // something of that name is there.
   rpc CreateDirectory(CreateDirectoryRequest) returns (CreateDirectoryResponse);
   rpc UpdateWorkspace(UpdateWorkspaceRequest) returns (UpdateWorkspaceResponse);
+  // The workspace's scripts from every source: the app's (Workspace.scripts),
+  // then those of the workspace's .molchuan/scripts.json, then those of the
+  // node's scripts.json in its root. Fails with INVALID_ARGUMENT, naming the
+  // file and what is wrong, when a scripts.json cannot be read as such.
+  rpc ListScripts(ListScriptsRequest) returns (ListScriptsResponse);
 }
 
 message Workspace {
@@ -35,12 +40,38 @@ message Workspace {
 }
 
 message ProjectScript {
-  // Given by the node to a new script; keep it when updating one.
+  // Given by the node to a new script; keep it when updating one. Scripts of
+  // a scripts.json have "repo:" or "node:" before the id the file gives.
   string id = 1;
   string name = 2;
-  // A shell command line, run in the workspace's directory.
+  // A shell command line, run in the workspace's directory. It may use
+  // ${workspaceFolder} and, for a script with extensions, ${file},
+  // ${relativeFile}, ${fileDirname}, ${fileBasenameNoExtension} and
+  // ${lineNumber}, which the node puts in quoted for the terminal's shell.
   string command = 3;
   ScriptIcon icon = 4;
+  // The files it runs on, by extension with its dot (".py"): the editor
+  // offers it for them. Empty for a command of the whole workspace.
+  repeated string extensions = 5;
+  // Where it is defined; only the app's are changed with UpdateWorkspace.
+  ScriptSource source = 6;
+}
+
+enum ScriptSource {
+  // Defined in the app and kept with the workspace.
+  SCRIPT_SOURCE_UNSPECIFIED = 0;
+  // From the workspace's .molchuan/scripts.json.
+  SCRIPT_SOURCE_REPOSITORY = 1;
+  // From the node's scripts.json, for every workspace of the node.
+  SCRIPT_SOURCE_NODE = 2;
+}
+
+message ListScriptsRequest {
+  string workspace = 1;
+}
+
+message ListScriptsResponse {
+  repeated ProjectScript scripts = 1;
 }
 
 enum ScriptIcon {

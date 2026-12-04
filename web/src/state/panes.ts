@@ -32,11 +32,15 @@ export type DiffScope = "all" | "staged" | "unstaged" | "session" | `commit:${st
 export interface FilesState {
   tabs: string[];
   active: string | null;
+  /** The one tab opened in preview mode (italic); replaced by the next preview until pinned. */
+  preview?: string;
   tree: boolean;
   treeSide: "left" | "right";
   treeWidth: number;
   line?: number;
   lineNonce?: number;
+  /** Bumped when opening or following a file without a line, so review mode scrolls to its first hunk. */
+  hunkNonce?: number;
 }
 
 export interface PanesState {
@@ -44,6 +48,8 @@ export interface PanesState {
   layouts: Record<string, PaneLayout & { touched: number }>;
   /** What a conversation never laid out opens with. */
   lastLayout: PaneLayout;
+  /** By scope: whether the IDE window's editor follows the files the agent of that session changes (default true). */
+  followAgent: Record<string, boolean>;
   /** By wsKey. */
   files: Record<string, FilesState>;
   /** By wsKey: the terminal shown. */
@@ -57,6 +63,18 @@ export interface PanesState {
 }
 
 export const MAX_COLUMNS = 2;
+
+/**
+ * For this page only: what the IDE window shows, the workspace whose files,
+ * terminal commands and diff jumps go to it instead of a session's panes, and
+ * the scope of the agent panel's session, whose following picks made there pause.
+ */
+let ideWindow: { wsKey: string; scope: string | undefined } | null = null;
+
+/** Pauses following the agent in the IDE window when it shows wsKey and a pick there switched files. */
+function pausedFollow(s: PanesState, wsKey: string, switched: boolean): Partial<PanesState> {
+  return switched && ideWindow?.wsKey === wsKey && ideWindow.scope ? { followAgent: { ...s.followAgent, [ideWindow.scope]: false } } : {};
+}
 const MAX_LAYOUTS = 200;
 const STORAGE_KEY = "molchuan:panes:v1";
 
@@ -66,6 +84,7 @@ export const DEFAULT_FILES: FilesState = { tabs: [], active: null, tree: true, t
 const initial: PanesState = {
   layouts: {},
   lastLayout: EMPTY_LAYOUT,
+  followAgent: {},
   files: {},
   terminals: {},
   browserTabs: {},
@@ -103,7 +122,14 @@ function layoutFrom(v: unknown): PaneLayout | undefined {
 }
 
 function isFiles(v: unknown): v is FilesState {
-  return isRecord(v) && isStrings(v.tabs) && (v.active === null || typeof v.active === "string") && typeof v.tree === "boolean" && isNumber(v.treeWidth);
+  return (
+    isRecord(v) &&
+    isStrings(v.tabs) &&
+    (v.active === null || typeof v.active === "string") &&
+    (v.preview === undefined || typeof v.preview === "string") &&
+    typeof v.tree === "boolean" &&
+    isNumber(v.treeWidth)
+  );
 }
 
 /** The entries of a stored record that check accepts. */
@@ -121,6 +147,7 @@ function panesOf(raw: unknown): PanesState | undefined {
   return {
     layouts: Object.fromEntries(layouts),
     lastLayout: { ...(layoutFrom(raw.lastLayout) ?? EMPTY_LAYOUT), maximized: null },
+    followAgent: entriesOf(raw.followAgent, (x): x is boolean => typeof x === "boolean"),
     files: entriesOf(raw.files, isFiles),
     terminals: entriesOf(raw.terminals, (x): x is string | null => x === null || typeof x === "string"),
     browserTabs: entriesOf(raw.browserTabs, (x): x is string | null => x === null || typeof x === "string"),
@@ -155,6 +182,14 @@ export function layoutOf(state: PanesState, scope: string): PaneLayout {
 
 export function useLayout(scope: string): PaneLayout {
   return usePanes((s) => layoutOf(s, scope));
+}
+
+export function followAgentOf(state: PanesState, scope: string): boolean {
+  return state.followAgent[scope] ?? true;
+}
+
+export function useFollowAgent(scope: string): boolean {
+  return usePanes((s) => followAgentOf(s, scope));
 }
 
 export function useFiles(wsKey: string): FilesState {
@@ -398,21 +433,119 @@ export const panes = {
   resizeColumns(scope: string, widths: number[]) {
     setLayout(scope, (l) => ({ ...l, columns: l.columns.map((c, j) => ({ ...c, width: widths[j]! })) }));
   },
-  openFile(scope: string, wsKey: string, path: string, line?: number) {
-    panes.open(scope, "files");
+  setFollowAgent(scope: string, on: boolean) {
+    usePanes.setState((s) => (followAgentOf(s, scope) === on ? s : { followAgent: { ...s.followAgent, [scope]: on } }));
+  },
+  /** Shows a file the agent of scope changed in the IDE window's editor, unless following it is paused. */
+  followFile(scope: string, wsKey: string, path: string) {
+    if (!followAgentOf(usePanes.getState(), scope)) return;
     setFilesOf(wsKey, (f) => ({
       tabs: f.tabs.includes(path) ? f.tabs : [...f.tabs, path],
       active: path,
-      line,
-      lineNonce: line !== undefined ? (f.lineNonce ?? 0) + 1 : f.lineNonce,
+      preview: f.preview === path ? undefined : f.preview,
+      line: undefined,
+      hunkNonce: (f.hunkNonce ?? 0) + 1,
     }));
   },
-  closeFile(wsKey: string, path: string) {
-    setFilesOf(wsKey, (f) => {
-      const i = f.tabs.indexOf(path);
-      const tabs = f.tabs.filter((t) => t !== path);
-      return { tabs, active: f.active === path ? (tabs[i] ?? tabs.at(-1) ?? null) : f.active, line: undefined };
+  /** Opens path in the workspace's single preview tab (italic), replacing any previous unpinned preview tab. */
+  previewFile(wsKey: string, path: string) {
+    usePanes.setState((s) => {
+      const f = s.files[wsKey] ?? DEFAULT_FILES;
+      const switched = f.active !== null && f.active !== path;
+      const existing = f.tabs.includes(path);
+      const replaceAt = !existing && f.preview !== undefined ? f.tabs.indexOf(f.preview) : -1;
+      const tabs = existing
+        ? f.tabs
+        : replaceAt !== -1
+          ? f.tabs.map((t, i) => (i === replaceAt ? path : t))
+          : [...f.tabs, path];
+      return {
+        files: {
+          ...s.files,
+          [wsKey]: {
+            ...f,
+            tabs,
+            active: path,
+            preview: existing ? f.preview : path,
+            line: undefined,
+            hunkNonce: (f.hunkNonce ?? 0) + 1,
+          },
+        },
+        ...pausedFollow(s, wsKey, switched),
+      };
     });
+  },
+  /** Pins the preview tab if it currently holds path. */
+  pinFile(wsKey: string, path: string) {
+    usePanes.setState((s) => {
+      const f = s.files[wsKey];
+      if (!f || f.preview !== path) return s;
+      return { files: { ...s.files, [wsKey]: { ...f, preview: undefined } } };
+    });
+  },
+  /** Switches to an open tab by hand, which in the IDE window pauses following the agent. */
+  selectFile(wsKey: string, path: string) {
+    usePanes.setState((s) => {
+      const f = s.files[wsKey] ?? DEFAULT_FILES;
+      return {
+        files: { ...s.files, [wsKey]: { ...f, active: path, line: undefined } },
+        ...pausedFollow(s, wsKey, f.active !== path),
+      };
+    });
+  },
+  /** Opens a file in the files pane of scope, or in the IDE window's editor while that shows the workspace. */
+  openFile(scope: string, wsKey: string, path: string, line?: number) {
+    if (ideWindow?.wsKey !== wsKey) panes.open(scope, "files");
+    panes.showFile(wsKey, path, line);
+  },
+  /** Makes path the workspace's file shown, at line; in the IDE window, showing another than the one shown pauses following the agent. */
+  showFile(wsKey: string, path: string, line?: number) {
+    usePanes.setState((s) => {
+      const f = s.files[wsKey] ?? DEFAULT_FILES;
+      const switched = f.active !== null && f.active !== path;
+      return {
+        files: {
+          ...s.files,
+          [wsKey]: {
+            ...f,
+            tabs: f.tabs.includes(path) ? f.tabs : [...f.tabs, path],
+            active: path,
+            preview: f.preview === path ? undefined : f.preview,
+            line,
+            lineNonce: line !== undefined ? (f.lineNonce ?? 0) + 1 : f.lineNonce,
+            hunkNonce: line === undefined ? (f.hunkNonce ?? 0) + 1 : f.hunkNonce,
+          },
+        },
+        ...pausedFollow(s, wsKey, switched),
+      };
+    });
+  },
+  /** The IDE window shows the workspace of wsKey, and the session of scope in its agent panel, until the returned function is called. */
+  showIde(wsKey: string, scope: string | undefined): () => void {
+    ideWindow = { wsKey, scope };
+    return () => {
+      ideWindow = null;
+    };
+  },
+  /** Whether the IDE window currently shows the workspace of wsKey. */
+  isIde(wsKey: string): boolean {
+    return ideWindow?.wsKey === wsKey;
+  },
+  closeFiles(wsKey: string, paths: readonly string[]) {
+    const drop = new Set(paths);
+    setFilesOf(wsKey, (f) => {
+      const tabs = f.tabs.filter((t) => !drop.has(t));
+      let active = f.active;
+      if (active !== null && drop.has(active)) {
+        const i = f.tabs.indexOf(active);
+        active = f.tabs.slice(i + 1).find((t) => !drop.has(t)) ?? tabs.at(-1) ?? null;
+      }
+      const preview = f.preview !== undefined && drop.has(f.preview) ? undefined : f.preview;
+      return { tabs, active, preview, line: active === f.active ? f.line : undefined };
+    });
+  },
+  closeFile(wsKey: string, path: string) {
+    panes.closeFiles(wsKey, [path]);
   },
   setFiles(wsKey: string, patch: Partial<FilesState>) {
     setFilesOf(wsKey, () => patch);
@@ -438,8 +571,9 @@ export const panes = {
   clearCompletedTasks(scope: string, through: number) {
     usePanes.setState((s) => ({ tasksClearedAt: { ...s.tasksClearedAt, [scope]: through } }));
   },
+  /** Runs command in the workspace's terminal: in the terminal pane of scope, or the IDE window's panel while it shows the workspace. */
   runTerminalCommand(scope: string, wsKey: string, command: string) {
-    panes.open(scope, "terminal");
+    if (ideWindow?.wsKey !== wsKey) panes.open(scope, "terminal");
     usePendingTerminalCmd.setState((s) => ({ [wsKey]: { command, nonce: (s[wsKey]?.nonce ?? 0) + 1 } }));
   },
   consumeTerminalCommand(wsKey: string) {
@@ -452,14 +586,14 @@ export const panes = {
   consumeTimelineJump(scope: string) {
     useTimelineJump.setState({ [scope]: null });
   },
-  /** Opens the diff pane of scope at line of path, a path as the pane shows it. */
+  /** Opens the diff pane of scope at line of path, a path as the pane shows it; in the IDE window, its source control. */
   showDiffLine(scope: string, wsKey: string, path: string, line: number) {
-    panes.open(scope, "diff");
+    if (ideWindow?.wsKey !== wsKey) panes.open(scope, "diff");
     useDiffJump.setState((s) => ({ [wsKey]: { path, line, nonce: (s[wsKey]?.nonce ?? 0) + 1 } }));
   },
-  /** Opens the diff pane of scope at the top of path: as the pane shows it, or as a tool wrote it (absolute or relative). */
+  /** Opens the diff pane of scope at the top of path: as the pane shows it, or as a tool wrote it (absolute or relative); in the IDE window, its source control. */
   showDiffFile(scope: string, wsKey: string, path: string) {
-    panes.open(scope, "diff");
+    if (ideWindow?.wsKey !== wsKey) panes.open(scope, "diff");
     useDiffJump.setState((s) => ({ [wsKey]: { path, nonce: (s[wsKey]?.nonce ?? 0) + 1 } }));
   },
   consumeDiffJump(wsKey: string) {

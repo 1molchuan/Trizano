@@ -9,6 +9,14 @@ import { getDesktopState, isDesktop } from "~/lib/desktop";
 import { moveLocalPrefs } from "~/lib/prefs";
 import { hub, nodeApi } from "~/rpc/client";
 
+import {
+  applyReviewChanged,
+  forgetNodeReviews,
+  forgetWorkspaceReview,
+  loadMissingReviews,
+  reloadNodeReviews,
+} from "./review";
+import { forgetNodeScripts, forgetWorkspaceScripts, reloadNodeScripts, reloadWorkspaceScripts } from "./scripts";
 import { splitSession } from "./split";
 import {
   behind,
@@ -200,6 +208,8 @@ function nodeRemoved(id: string) {
   behind.delete(id);
   cancelFetches((k) => k.startsWith(`${id}/`));
   splitSession.forget(id);
+  forgetNodeReviews(id);
+  forgetNodeScripts(id);
   useAppStore.setState((s) => {
     const { [id]: _, ...nodes } = s.nodes;
     const kept = ([k]: [string, unknown]) => !k.startsWith(`${id}/`);
@@ -260,6 +270,9 @@ export async function reloadNode(nodeId: string) {
   // A timeline that fails to load leaves the node loaded; its view shows it missing until the node says hello again.
   const loads = await Promise.allSettled(shownSessions(nodeId).filter((name) => names.has(name)).map((name) => loadTimeline(nodeId, name)));
   for (const r of loads) if (r.status === "rejected") toast("无法打开会话", ConnectError.from(r.reason).rawMessage, { tone: "error" });
+  const wsNames = new Set(workspaces.workspaces.map((w) => w.name));
+  reloadNodeScripts(nodeId, wsNames);
+  await reloadNodeReviews(nodeId, wsNames);
 }
 
 /**
@@ -267,10 +280,12 @@ export async function reloadNode(nodeId: string) {
  * like one whose loading failed while the node was away.
  */
 function loadMissing(nodeId: string) {
-  const sessions = useAppStore.getState().nodes[nodeId]?.sessions ?? {};
+  const node = useAppStore.getState().nodes[nodeId];
+  const sessions = node?.sessions ?? {};
   for (const name of shownSessions(nodeId)) {
     if (sessions[name]) void attempt("无法打开会话", () => openTimeline(nodeId, name));
   }
+  loadMissingReviews(nodeId, new Set(Object.keys(node?.workspaces ?? {})));
 }
 
 /** Asks the node to probe its agents' catalogs again; the answer and later changes land in the store. */
@@ -393,8 +408,11 @@ async function applyNodeEvent(nodeId: string, ev: NodeEvent) {
         ...n,
         workspaces: { ...n.workspaces, [kind.value.workspace!.name]: kind.value.workspace! },
       }));
+      reloadWorkspaceScripts(nodeId, kind.value.workspace!.name);
       return;
     case "workspaceRemoved":
+      forgetWorkspaceReview(nodeId, kind.value.name);
+      forgetWorkspaceScripts(nodeId, kind.value.name);
       updateNode(nodeId, (n) => {
         const { [kind.value.name]: _, ...workspaces } = n.workspaces;
         return { ...n, workspaces };
@@ -449,6 +467,9 @@ async function applyNodeEvent(nodeId: string, ev: NodeEvent) {
       return;
     case "settings":
       updateNode(nodeId, (n) => ({ ...n, settings: kind.value.settings }));
+      return;
+    case "review":
+      applyReviewChanged(nodeId, kind.value);
       return;
   }
 }

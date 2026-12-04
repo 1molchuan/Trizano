@@ -42,6 +42,9 @@ const (
 	// WorkspaceServiceUpdateWorkspaceProcedure is the procedure name of the WorkspaceService's
 	// UpdateWorkspace RPC.
 	WorkspaceServiceUpdateWorkspaceProcedure = "/molchuan.node.v1.WorkspaceService/UpdateWorkspace"
+	// WorkspaceServiceListScriptsProcedure is the procedure name of the WorkspaceService's ListScripts
+	// RPC.
+	WorkspaceServiceListScriptsProcedure = "/molchuan.node.v1.WorkspaceService/ListScripts"
 )
 
 var (
@@ -87,6 +90,13 @@ var (
 			Procedure:  WorkspaceServiceUpdateWorkspaceProcedure,
 		}
 	})
+	workspaceServiceListScriptsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_workspace_proto.Services().ByName("WorkspaceService").Methods().ByName("ListScripts"),
+			Procedure:  WorkspaceServiceListScriptsProcedure,
+		}
+	})
 )
 
 // WorkspaceServiceClient is a client for the molchuan.node.v1.WorkspaceService service.
@@ -102,6 +112,11 @@ type WorkspaceServiceClient interface {
 	// something of that name is there.
 	CreateDirectory(context.Context, *v1.CreateDirectoryRequest) (*v1.CreateDirectoryResponse, error)
 	UpdateWorkspace(context.Context, *v1.UpdateWorkspaceRequest) (*v1.UpdateWorkspaceResponse, error)
+	// The workspace's scripts from every source: the app's (Workspace.scripts),
+	// then those of the workspace's .molchuan/scripts.json, then those of the
+	// node's scripts.json in its root. Fails with INVALID_ARGUMENT, naming the
+	// file and what is wrong, when a scripts.json cannot be read as such.
+	ListScripts(context.Context, *v1.ListScriptsRequest) (*v1.ListScriptsResponse, error)
 }
 
 // NewWorkspaceServiceClient constructs a client for the molchuan.node.v1.WorkspaceService service.
@@ -123,6 +138,11 @@ type WorkspaceServiceHandler interface {
 	// something of that name is there.
 	CreateDirectory(context.Context, *v1.CreateDirectoryRequest) (*v1.CreateDirectoryResponse, error)
 	UpdateWorkspace(context.Context, *v1.UpdateWorkspaceRequest) (*v1.UpdateWorkspaceResponse, error)
+	// The workspace's scripts from every source: the app's (Workspace.scripts),
+	// then those of the workspace's .molchuan/scripts.json, then those of the
+	// node's scripts.json in its root. Fails with INVALID_ARGUMENT, naming the
+	// file and what is wrong, when a scripts.json cannot be read as such.
+	ListScripts(context.Context, *v1.ListScriptsRequest) (*v1.ListScriptsResponse, error)
 }
 
 // RegisterWorkspaceServiceHandler registers svc as the molchuan.node.v1.WorkspaceService
@@ -136,6 +156,7 @@ func RegisterWorkspaceServiceHandler(server *connect.Server, svc WorkspaceServic
 		connect.Method{Spec: workspaceServiceBrowseDirectorySpec(), Handler: adapter.browseDirectory},
 		connect.Method{Spec: workspaceServiceCreateDirectorySpec(), Handler: adapter.createDirectory},
 		connect.Method{Spec: workspaceServiceUpdateWorkspaceSpec(), Handler: adapter.updateWorkspace},
+		connect.Method{Spec: workspaceServiceListScriptsSpec(), Handler: adapter.listScripts},
 	)
 }
 
@@ -164,6 +185,10 @@ func (UnimplementedWorkspaceServiceHandler) CreateDirectory(context.Context, *v1
 
 func (UnimplementedWorkspaceServiceHandler) UpdateWorkspace(context.Context, *v1.UpdateWorkspaceRequest) (*v1.UpdateWorkspaceResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.WorkspaceService.UpdateWorkspace is not implemented")
+}
+
+func (UnimplementedWorkspaceServiceHandler) ListScripts(context.Context, *v1.ListScriptsRequest) (*v1.ListScriptsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.WorkspaceService.ListScripts is not implemented")
 }
 
 type workspaceServiceClient struct {
@@ -213,6 +238,14 @@ func (c *workspaceServiceClient) CreateDirectory(ctx context.Context, req *v1.Cr
 func (c *workspaceServiceClient) UpdateWorkspace(ctx context.Context, req *v1.UpdateWorkspaceRequest) (*v1.UpdateWorkspaceResponse, error) {
 	var res v1.UpdateWorkspaceResponse
 	if err := c.client.CallUnary(ctx, workspaceServiceUpdateWorkspaceSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *workspaceServiceClient) ListScripts(ctx context.Context, req *v1.ListScriptsRequest) (*v1.ListScriptsResponse, error) {
+	var res v1.ListScriptsResponse
+	if err := c.client.CallUnary(ctx, workspaceServiceListScriptsSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -286,6 +319,18 @@ func (h workspaceServiceHandler) updateWorkspace(ctx context.Context, _ connect.
 		return err
 	}
 	res, err := h.svc.UpdateWorkspace(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h workspaceServiceHandler) listScripts(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListScriptsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListScripts(ctx, &req)
 	if err != nil {
 		return err
 	}

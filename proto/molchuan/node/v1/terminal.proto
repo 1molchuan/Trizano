@@ -76,6 +76,10 @@ message CreateTerminalRequest {
   string script = 4;
   // Optional raw command line typed into the login shell once it prompts.
   string command = 5;
+  // For a script with extensions: the file it runs on, relative to the
+  // workspace, and the line of it the person is on (1-based; 0 when none).
+  string file = 6;
+  int32 line = 7;
 }
 
 message CreateTerminalResponse {

@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Highlighter } from "shiki";
 
-const THEMES = { light: "github-light", dark: "github-dark-dimmed" } as const;
+export const SHIKI_THEMES = { light: "github-light", dark: "github-dark-dimmed" } as const;
 /** Code that keeps changing (a streaming reply) is highlighted again at most this often. */
 const STREAM_THROTTLE_MS = 100;
 
@@ -23,11 +23,16 @@ function plain(code: string): string[] {
 
 /** The highlighter, created once; one that failed to start is created afresh next time. */
 function getHighlighter(shiki: typeof import("shiki")): Promise<Highlighter> {
-  highlighter ??= shiki.createHighlighter({ themes: Object.values(THEMES), langs: [] }).catch((err: unknown) => {
+  highlighter ??= shiki.createHighlighter({ themes: Object.values(SHIKI_THEMES), langs: [] }).catch((err: unknown) => {
     highlighter = undefined;
     throw err;
   });
   return highlighter;
+}
+
+/** Shared Shiki highlighter reused by the Monaco editor. */
+export async function sharedHighlighter(): Promise<Highlighter> {
+  return getHighlighter(await import("shiki"));
 }
 
 /** One HTML string per line of code; plain escaped lines for a language Shiki does not know. */
@@ -39,7 +44,7 @@ export async function highlightLines(code: string, lang: string | undefined): Pr
   const language = name as keyof typeof shiki.bundledLanguages;
   const h = await getHighlighter(shiki);
   await h.loadLanguage(language);
-  const { tokens } = h.codeToTokens(code, { lang: language, themes: THEMES, defaultColor: false });
+  const { tokens } = h.codeToTokens(code, { lang: language, themes: SHIKI_THEMES, defaultColor: false });
   return tokens.map((line) =>
     line
       .map((t) => {

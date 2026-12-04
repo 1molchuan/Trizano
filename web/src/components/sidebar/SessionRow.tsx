@@ -470,7 +470,7 @@ function RenameInput({ title, onDone }: { title: string; onDone: (title: string)
   );
 }
 
-function Ago({ time }: { time: Timestamp | undefined }) {
+export function Ago({ time }: { time: Timestamp | undefined }) {
   const now = useMinute();
   if (!time) return null;
   return <span className="text-muted-foreground text-xs tabular-nums">{ago(now - Number(time.seconds) * 1000)}</span>;

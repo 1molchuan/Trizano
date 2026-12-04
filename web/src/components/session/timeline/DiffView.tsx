@@ -33,10 +33,11 @@ export function DiffView({ change }: { change: FileChange }) {
   const { adds, dels } = diffStat(change.unifiedDiff);
   const { copyToClipboard, isCopied } = useCopyToClipboard();
   const CopyMark = isCopied ? CheckIcon : CopyIcon;
-  const { nodeId, session } = useTimelineCtx();
+  const { nodeId, session, onOpenFile } = useTimelineCtx();
   const root = useAppStore((s) => (nodeId && session ? s.nodes[nodeId]?.workspaces[session.workspace]?.path : undefined));
-  const openFile =
-    root && nodeId && session
+  const openFile = onOpenFile
+    ? () => onOpenFile(change.path)
+    : root && nodeId && session
       ? () => panes.openFile(timelineKey(nodeId, session.name), wsKey(nodeId, session.workspace), relativeTo(root, change.path))
       : undefined;
   return (

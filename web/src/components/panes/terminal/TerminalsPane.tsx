@@ -63,9 +63,15 @@ const autoCreating = new Set<string>();
 
 /**
  * The workspace's shells, in tabs: Claude Desktop's terminal pane. A pane
- * opened on a workspace without one starts one.
+ * opened on a workspace without one starts one. The IDE window may show it
+ * with no session, whose worktree paths it would otherwise open.
  */
-export function TerminalsPane({ scope, nodeId, session, workspace }: PaneProps) {
+export function TerminalsPane({
+  scope,
+  nodeId,
+  session,
+  workspace,
+}: Pick<PaneProps, "scope" | "nodeId" | "workspace"> & { session: PaneProps["session"] | undefined }) {
   const key = wsKey(nodeId, workspace.name);
   const all = useAppStore((s) => s.nodes[nodeId]?.terminals ?? NONE);
   // A restarted terminal keeps the place of the one it replaced.
@@ -83,7 +89,7 @@ export function TerminalsPane({ scope, nodeId, session, workspace }: PaneProps) 
   const [attachment, setAttachment] = useState(0);
   // Of the view it came from: a terminal switched to starts with no notice.
   const [status, setStatus] = useState<{ of: string; status: TerminalStatus }>();
-  const { onOpenFile } = useSessionHandlers(nodeId, session.name, scope);
+  const { onOpenFile } = useSessionHandlers(nodeId, session?.name ?? "", scope);
   const [renaming, setRenaming] = useState(false);
   const [finding, setFinding] = useState(false);
   const [starting, setStarting] = useState(false);

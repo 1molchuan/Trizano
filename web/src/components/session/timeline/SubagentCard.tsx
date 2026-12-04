@@ -20,7 +20,7 @@ import {
   XIcon,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 
 import { ToolStatus, type Item, type ToolCall } from "@molchuan/proto/node/v1/item";
 import { TaskState, type Task } from "@molchuan/proto/node/v1/session";
@@ -40,12 +40,13 @@ import {
   thoughtPreview,
   type Category,
 } from "~/lib/workLog";
+import { InIdeWindow } from "~/components/ide/context";
 import { nodeApi } from "~/rpc/client";
 import { attempt } from "~/state/toast";
 
 import { useTimelineCtx } from "./context";
 import { DiffStat } from "./DiffView";
-import { ToolDetail } from "./ToolDetail";
+import { ToolDetail, toolFileOf } from "./ToolDetail";
 import { useDisclosureHold } from "./useDisclosureHold";
 import { Chevron, LogRow, useFold, WorkDetails } from "./WorkLog";
 
@@ -322,6 +323,7 @@ function SubagentStepRow({
   onOpenFile?: (path: string, line?: number) => void;
   resolveMediaUrl?: MediaUrlResolver;
 }) {
+  const ide = use(InIdeWindow);
   const b = item.body;
   if (b.case === "reasoning") {
     const preview = thoughtPreview(b.value.text);
@@ -363,6 +365,7 @@ function SubagentStepRow({
     const active = call.status === ToolStatus.RUNNING;
     const failed = call.status === ToolStatus.FAILED;
     const stat = sumStats(changesOf(call));
+    const file = ide && onOpenFile ? toolFileOf(call) : undefined;
     return (
       <LogRow
         icon={active ? <Spinner className="size-3.5 text-info" /> : <Icon />}
@@ -384,6 +387,7 @@ function SubagentStepRow({
           </>
         }
         details={<ToolDetail call={call} />}
+        onClick={file ? () => onOpenFile!(file.path, file.line) : undefined}
       />
     );
   }

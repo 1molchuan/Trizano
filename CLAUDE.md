@@ -85,6 +85,7 @@ cd desktop/src-tauri && cargo test                                     # 需要 
   - 把 `/molchuan.*` 和 `/nodes/*` 反向代理到当前的 hub，并注入保存的 token。
 
   桌面端有两种模式：standalone 由 `standalone.rs` 拉起安装包里附带的 `molchuan` 和 `molchuan-node` 两个 sidecar；remote 连接已有的 hub。
+- **MyGo 桌面端**（`desktop-go/`，迁移中，计划见 `docs/desktop-go.md`）：要取代 Tauri 版。独立 Go 模块，`replace` 引用 `server`；MyGo 窗口里一个 WebView 跑同一份网页，`internal/proxy` 对齐上面那套 47801 服务和 `/_desktop/*` 契约，`internal/standalone` 在进程内跑 hub（只附带 `molchuan-node`），数据目录沿用 Tauri 的 `top.onemolchuan.code.desktop`。`CGO_ENABLED=0` 交叉编译，`make desktop-go` 或 `desktop-go/scripts/build.sh` 出包，CI 是手动触发的 `.github/workflows/desktop-go.yml`。两版不要同时运行（抢 47801 端口和 `hub.lock`）。
 
 ## 工程约定
 

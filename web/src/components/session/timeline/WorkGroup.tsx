@@ -15,10 +15,11 @@ import {
   XIcon,
   type LucideIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { use, type ReactNode } from "react";
 
 import { ToolStatus, type Item } from "@molchuan/proto/node/v1/item";
 
+import { InIdeWindow } from "~/components/ide/context";
 import { Markdown } from "~/components/Markdown";
 import { useSetting } from "~/lib/settings";
 import {
@@ -38,7 +39,7 @@ import { useTimelineCtx } from "./context";
 import { AnsweredRow } from "./AnsweredRow";
 import { DiffStat } from "./DiffView";
 import { TodosCard } from "./TodosCard";
-import { ToolDetail } from "./ToolDetail";
+import { ToolDetail, toolFileOf } from "./ToolDetail";
 import { useDisclosureHold } from "./useDisclosureHold";
 import { Chevron, LogRow, RowTime, useFold, WorkDetails, WorkLine } from "./WorkLog";
 
@@ -128,10 +129,13 @@ function EntryList({ entries, live, forceOpenItemId }: { entries: Item[]; live: 
 
 /** One work entry: its line, and what it opens to. */
 function EntryRow({ item, active = false, forceOpen = false }: { item: Item; active?: boolean; forceOpen?: boolean }) {
+  const { onOpenFile } = useTimelineCtx();
+  const ide = use(InIdeWindow);
   const b = item.body;
   if (b.case === "prompt") return <AnsweredRow item={item} prompt={b.value} />;
   const failed = b.case === "tool" && b.value.status === ToolStatus.FAILED;
   const stat = b.case === "tool" ? sumStats(changesOf(b.value)) : { adds: 0, dels: 0 };
+  const file = ide && onOpenFile && b.case === "tool" ? toolFileOf(b.value) : undefined;
   return (
     <LogRow
       icon={<EntryIcon item={item} />}
@@ -144,6 +148,7 @@ function EntryRow({ item, active = false, forceOpen = false }: { item: Item; act
       }
       details={detailsOf(item)}
       forceOpen={forceOpen}
+      onClick={file ? () => onOpenFile!(file.path, file.line) : undefined}
     />
   );
 }

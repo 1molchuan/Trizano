@@ -1,0 +1,113 @@
+name: Desktop (MyGo)
+
+on:
+  # While the MyGo shell lives on feat/ide, a manual dispatch cannot find this file on main.
+  push:
+    branches: [feat/ide]
+    paths: ["desktop-go/**", ".github/workflows/desktop-go.yml"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Override app version (defaults to desktop-go/mygo.json)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build-linux-windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop-go/go.mod
+          cache-dependency-path: |
+            server/go.sum
+            desktop-go/go.sum
+
+      - name: Install NSIS for Windows installer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nsis
+
+      - name: Install workspace dependencies and build Web UI
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @molchuan/web build
+
+      - name: Vet and test desktop-go
+        working-directory: desktop-go
+        run: |
+          go vet ./...
+          GOOS=windows go vet ./...
+          GOOS=darwin go vet ./...
+          go test -race ./...
+
+      - name: Build Linux and Windows packages
+        env:
+          VERSION: ${{ inputs.version }}
+        run: ./desktop-go/scripts/build.sh -platform linux/amd64,windows/amd64
+
+      - name: Upload Linux packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: trizano-desktop-go-linux-x64
+          path: |
+            desktop-go/build/linux-amd64/*.deb
+            desktop-go/build/linux-amd64/*.rpm
+            desktop-go/build/linux-amd64/*.tar.gz
+            desktop-go/build/linux-amd64/install.sh
+          if-no-files-found: error
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: trizano-desktop-go-windows-x64
+          path: desktop-go/build/windows-amd64/*-setup-*.exe
+          if-no-files-found: error
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop-go/go.mod
+          cache-dependency-path: |
+            server/go.sum
+            desktop-go/go.sum
+
+      - name: Install workspace dependencies and build Web UI
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @molchuan/web build
+
+      - name: Build macOS app and DMG
+        env:
+          VERSION: ${{ inputs.version }}
+        run: ./desktop-go/scripts/build.sh -platform darwin/arm64
+
+      - name: Upload macOS DMG
+        uses: actions/upload-artifact@v4
+        with:
+          name: trizano-desktop-go-macos-arm64
+          path: desktop-go/build/darwin-arm64/*.dmg
+          if-no-files-found: error

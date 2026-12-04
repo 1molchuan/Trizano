@@ -10,11 +10,13 @@ const blockClass =
   "overflow-auto whitespace-pre-wrap break-all rounded-lg bg-code px-3 py-2 font-mono text-code-foreground text-xs leading-5";
 
 /** The file a read or edit works on, and the line a read starts at. */
-function fileOf(call: ToolCall): { path: string; line?: number } | undefined {
+export function toolFileOf(call: ToolCall): { path: string; line?: number } | undefined {
   if (call.kind !== ToolKind.READ && call.kind !== ToolKind.EDIT) return undefined;
+  const firstChange = changesOf(call)[0];
+  if (firstChange?.path) return { path: firstChange.path };
   const input = call.input ?? {};
   const path = input.file_path ?? input.notebook_path ?? input.path;
-  if (typeof path !== "string") return undefined;
+  if (typeof path !== "string" || path === "") return undefined;
   return { path, line: typeof input.offset === "number" ? input.offset : undefined };
 }
 
@@ -41,7 +43,7 @@ export function ToolDetail({ call }: { call: ToolCall }) {
       </div>
     );
   }
-  const file = fileOf(call);
+  const file = toolFileOf(call);
   return (
     <div className="ms-7 flex max-h-96 flex-col gap-1.5 overflow-auto py-1 select-text">
       {file && (

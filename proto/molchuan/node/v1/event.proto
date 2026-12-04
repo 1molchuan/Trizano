@@ -48,7 +48,21 @@ message Event {
     RosterChanged roster = 23;
     BrowserTabChanged browser_tab = 24;
     BrowserTabRemoved browser_tab_removed = 25;
+    ReviewChanged review = 26;
   }
+}
+
+// ReviewChanged tells that what awaits review in a workspace changed: files
+// changed on disk, or the baseline moved. Clients that show the review read
+// it again with ReviewService.GetReview.
+message ReviewChanged {
+  string workspace = 1;
+  // The review's rev after the change.
+  uint64 rev = 2;
+  // How many files await review, and their added and removed lines.
+  int32 files = 3;
+  int32 added = 4;
+  int32 removed = 5;
 }
 
 // RosterChanged tells that the node took in roster statements it lacked, so

@@ -28,8 +28,12 @@ const (
 	FileServiceListDirectoryProcedure = "/molchuan.node.v1.FileService/ListDirectory"
 	// FileServiceReadFileProcedure is the procedure name of the FileService's ReadFile RPC.
 	FileServiceReadFileProcedure = "/molchuan.node.v1.FileService/ReadFile"
+	// FileServiceWriteFileProcedure is the procedure name of the FileService's WriteFile RPC.
+	FileServiceWriteFileProcedure = "/molchuan.node.v1.FileService/WriteFile"
 	// FileServiceSearchFilesProcedure is the procedure name of the FileService's SearchFiles RPC.
 	FileServiceSearchFilesProcedure = "/molchuan.node.v1.FileService/SearchFiles"
+	// FileServiceSearchContentProcedure is the procedure name of the FileService's SearchContent RPC.
+	FileServiceSearchContentProcedure = "/molchuan.node.v1.FileService/SearchContent"
 	// FileServiceReadExternalFileProcedure is the procedure name of the FileService's ReadExternalFile
 	// RPC.
 	FileServiceReadExternalFileProcedure = "/molchuan.node.v1.FileService/ReadExternalFile"
@@ -50,11 +54,25 @@ var (
 			Procedure:  FileServiceReadFileProcedure,
 		}
 	})
+	fileServiceWriteFileSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_file_proto.Services().ByName("FileService").Methods().ByName("WriteFile"),
+			Procedure:  FileServiceWriteFileProcedure,
+		}
+	})
 	fileServiceSearchFilesSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
 			Schema:     v1.File_molchuan_node_v1_file_proto.Services().ByName("FileService").Methods().ByName("SearchFiles"),
 			Procedure:  FileServiceSearchFilesProcedure,
+		}
+	})
+	fileServiceSearchContentSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_file_proto.Services().ByName("FileService").Methods().ByName("SearchContent"),
+			Procedure:  FileServiceSearchContentProcedure,
 		}
 	})
 	fileServiceReadExternalFileSpec = sync.OnceValue(func() connect.Spec {
@@ -70,9 +88,16 @@ var (
 type FileServiceClient interface {
 	ListDirectory(context.Context, *v1.ListDirectoryRequest) (*v1.ListDirectoryResponse, error)
 	ReadFile(context.Context, *v1.ReadFileRequest) (*v1.ReadFileResponse, error)
+	// Writes a text file of a workspace, making its directories as needed.
+	// Fails with FAILED_PRECONDITION when the file on disk is not the one the
+	// caller read (see WriteFileRequest.expected_sha256).
+	WriteFile(context.Context, *v1.WriteFileRequest) (*v1.WriteFileResponse, error)
 	// Fuzzy-matches the paths of a workspace's files and directories, as for an
 	// @ mention or a file picker. Files git ignores are left out.
 	SearchFiles(context.Context, *v1.SearchFilesRequest) (*v1.SearchFilesResponse, error)
+	// Searches text files of a workspace for lines matching query. Binary files,
+	// files over 1 MiB, and files git ignores are skipped.
+	SearchContent(context.Context, *v1.SearchContentRequest) (*v1.SearchContentResponse, error)
 	// Reads a file outside the workspaces, as for a plan or report an agent
 	// wrote to ~/.claude/plans or /tmp. Where its symlinks lead must lie in a
 	// workspace, a session's worktree or a directory agents write to
@@ -92,9 +117,16 @@ func NewFileServiceClient(client *connect.Client) FileServiceClient {
 type FileServiceHandler interface {
 	ListDirectory(context.Context, *v1.ListDirectoryRequest) (*v1.ListDirectoryResponse, error)
 	ReadFile(context.Context, *v1.ReadFileRequest) (*v1.ReadFileResponse, error)
+	// Writes a text file of a workspace, making its directories as needed.
+	// Fails with FAILED_PRECONDITION when the file on disk is not the one the
+	// caller read (see WriteFileRequest.expected_sha256).
+	WriteFile(context.Context, *v1.WriteFileRequest) (*v1.WriteFileResponse, error)
 	// Fuzzy-matches the paths of a workspace's files and directories, as for an
 	// @ mention or a file picker. Files git ignores are left out.
 	SearchFiles(context.Context, *v1.SearchFilesRequest) (*v1.SearchFilesResponse, error)
+	// Searches text files of a workspace for lines matching query. Binary files,
+	// files over 1 MiB, and files git ignores are skipped.
+	SearchContent(context.Context, *v1.SearchContentRequest) (*v1.SearchContentResponse, error)
 	// Reads a file outside the workspaces, as for a plan or report an agent
 	// wrote to ~/.claude/plans or /tmp. Where its symlinks lead must lie in a
 	// workspace, a session's worktree or a directory agents write to
@@ -111,7 +143,9 @@ func RegisterFileServiceHandler(server *connect.Server, svc FileServiceHandler) 
 	server.Register(
 		connect.Method{Spec: fileServiceListDirectorySpec(), Handler: adapter.listDirectory},
 		connect.Method{Spec: fileServiceReadFileSpec(), Handler: adapter.readFile},
+		connect.Method{Spec: fileServiceWriteFileSpec(), Handler: adapter.writeFile},
 		connect.Method{Spec: fileServiceSearchFilesSpec(), Handler: adapter.searchFiles},
+		connect.Method{Spec: fileServiceSearchContentSpec(), Handler: adapter.searchContent},
 		connect.Method{Spec: fileServiceReadExternalFileSpec(), Handler: adapter.readExternalFile},
 	)
 }
@@ -127,8 +161,16 @@ func (UnimplementedFileServiceHandler) ReadFile(context.Context, *v1.ReadFileReq
 	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.FileService.ReadFile is not implemented")
 }
 
+func (UnimplementedFileServiceHandler) WriteFile(context.Context, *v1.WriteFileRequest) (*v1.WriteFileResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.FileService.WriteFile is not implemented")
+}
+
 func (UnimplementedFileServiceHandler) SearchFiles(context.Context, *v1.SearchFilesRequest) (*v1.SearchFilesResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.FileService.SearchFiles is not implemented")
+}
+
+func (UnimplementedFileServiceHandler) SearchContent(context.Context, *v1.SearchContentRequest) (*v1.SearchContentResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.FileService.SearchContent is not implemented")
 }
 
 func (UnimplementedFileServiceHandler) ReadExternalFile(context.Context, *v1.ReadExternalFileRequest) (*v1.ReadExternalFileResponse, error) {
@@ -155,9 +197,25 @@ func (c *fileServiceClient) ReadFile(ctx context.Context, req *v1.ReadFileReques
 	return &res, nil
 }
 
+func (c *fileServiceClient) WriteFile(ctx context.Context, req *v1.WriteFileRequest) (*v1.WriteFileResponse, error) {
+	var res v1.WriteFileResponse
+	if err := c.client.CallUnary(ctx, fileServiceWriteFileSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
 func (c *fileServiceClient) SearchFiles(ctx context.Context, req *v1.SearchFilesRequest) (*v1.SearchFilesResponse, error) {
 	var res v1.SearchFilesResponse
 	if err := c.client.CallUnary(ctx, fileServiceSearchFilesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *fileServiceClient) SearchContent(ctx context.Context, req *v1.SearchContentRequest) (*v1.SearchContentResponse, error) {
+	var res v1.SearchContentResponse
+	if err := c.client.CallUnary(ctx, fileServiceSearchContentSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -197,12 +255,36 @@ func (h fileServiceHandler) readFile(ctx context.Context, _ connect.Spec, stream
 	return stream.Send(res)
 }
 
+func (h fileServiceHandler) writeFile(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.WriteFileRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.WriteFile(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
 func (h fileServiceHandler) searchFiles(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
 	var req v1.SearchFilesRequest
 	if err := stream.Receive(&req); err != nil {
 		return err
 	}
 	res, err := h.svc.SearchFiles(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h fileServiceHandler) searchContent(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SearchContentRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SearchContent(ctx, &req)
 	if err != nil {
 		return err
 	}

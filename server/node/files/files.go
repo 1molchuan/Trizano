@@ -7,6 +7,8 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"io/fs"
@@ -20,14 +22,32 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+	"github.com/1molchuan/1molchuan-code/server/internal/ids"
 )
 
 const (
 	// maxEntries is how many entries a listing holds.
 	maxEntries = 5000
-	// maxText is how much of a file ReadFile returns.
-	maxText = 1 << 20
+	// MaxText is how much of a file ReadFile returns.
+	MaxText = 1 << 20
+	maxText = MaxText
 )
+
+// SHA256 returns the lowercase hex SHA-256 of b.
+func SHA256(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// Resolve validates path stays inside dir and returns it slash-separated,
+// relative to dir ("" for dir itself).
+func Resolve(dir, path string) (string, error) {
+	rel, err := resolve(dir, path)
+	if err != nil {
+		return "", err
+	}
+	return slash(rel), nil
+}
 
 // resolve makes a request path relative to root: a relative path as given,
 // an absolute one when it lies under root.
@@ -212,8 +232,111 @@ func Read(dir, path string) (*nodev1.ReadFileResponse, error) {
 	res.MimeType = mimeType(rel, head)
 	if res.Binary = isBinary(head, res.Truncated); !res.Binary {
 		res.Text = string(trimCut(head, res.Truncated))
+		if !res.Truncated {
+			res.Sha256 = SHA256(head)
+		}
 	}
 	return res, nil
+}
+
+// Write writes text to path in the workspace at dir via a temporary file and
+// rename, creating parent directories as needed and keeping the file's
+// existing permission bits. Unless force is true, expectedSHA must match the
+// file's current SHA-256 (empty when creating a new file).
+func Write(dir, path, text, expectedSHA string, force bool) (*nodev1.WriteFileResponse, error) {
+	root, rel, err := openRoot(dir, path)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	if rel == "." {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "文件路径不能为空")
+	}
+
+	perm := fs.FileMode(0o644)
+	existed := false
+	info, err := root.Stat(rel)
+	if err == nil {
+		if info.IsDir() {
+			return nil, connect.Errorf(connect.CodeFailedPrecondition, "%s 是目录", slash(rel))
+		}
+		if !info.Mode().IsRegular() {
+			return nil, connect.Errorf(connect.CodeFailedPrecondition, "%s 不是普通文件", slash(rel))
+		}
+		existed = true
+		perm = info.Mode().Perm()
+		if !force {
+			if expectedSHA == "" {
+				return nil, connect.Errorf(connect.CodeFailedPrecondition, "%s 已存在", slash(rel))
+			}
+			cur, err := root.ReadFile(rel)
+			if err != nil {
+				return nil, fileError(err)
+			}
+			if SHA256(cur) != expectedSHA {
+				return nil, connect.Errorf(connect.CodeFailedPrecondition, "%s 已被修改，请重新加载", slash(rel))
+			}
+		}
+	} else if errors.Is(err, fs.ErrNotExist) {
+		if !force && expectedSHA != "" {
+			return nil, connect.Errorf(connect.CodeFailedPrecondition, "%s 已不存在", slash(rel))
+		}
+	} else {
+		return nil, fileError(err)
+	}
+
+	data := []byte(text)
+	if err := WriteBytes(root, rel, data, perm, existed); err != nil {
+		return nil, err
+	}
+	l, err := root.Lstat(rel)
+	if err != nil {
+		return nil, fileError(err)
+	}
+	return &nodev1.WriteFileResponse{
+		File:   describe(root, rel, l),
+		Sha256: SHA256(data),
+	}, nil
+}
+
+// WriteBytes atomically writes data to rel inside root, creating parent
+// directories as needed. When preservePerm is true it chmods the temp file to
+// perm so umask does not strip existing permission bits.
+func WriteBytes(root *os.Root, rel string, data []byte, perm fs.FileMode, preservePerm bool) error {
+	parent := filepath.Dir(rel)
+	if parent != "." {
+		if err := root.MkdirAll(parent, 0o755); err != nil {
+			return fileError(err)
+		}
+	}
+	tmp := filepath.Join(parent, ".molchuan-write-"+ids.New())
+	f, err := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, perm)
+	if err != nil {
+		return fileError(err)
+	}
+	keep := false
+	defer func() {
+		if !keep {
+			f.Close()
+			root.Remove(tmp)
+		}
+	}()
+	if preservePerm {
+		if err := f.Chmod(perm); err != nil {
+			return fileError(err)
+		}
+	}
+	if _, err := f.Write(data); err != nil {
+		return fileError(err)
+	}
+	if err := f.Close(); err != nil {
+		return fileError(err)
+	}
+	if err := root.Rename(tmp, rel); err != nil {
+		return fileError(err)
+	}
+	keep = true
+	return nil
 }
 
 // git runs git in dir with stdin as its input.
