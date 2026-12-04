@@ -120,6 +120,22 @@ export interface DraftDiscussion {
   participants: DraftParticipant[];
 }
 
+/** Builds the DiscussionConfig payload shared by CreateSession and PreviewDiscussion. */
+export function toDiscussionConfig(draft: DraftDiscussion) {
+  return {
+    preset: draft.preset,
+    maxRounds: draft.maxRounds,
+    chairParticipantId: draft.chairId,
+    participants: draft.participants.map((p) => ({
+      id: p.id,
+      name: p.name.trim(),
+      agent: p.agent,
+      model: p.model,
+      role: p.role,
+    })),
+  };
+}
+
 export function minParticipantsForMode(mode: DiscussionMode): number {
   const sum = mode.roles.reduce((acc, r) => acc + r.minCount, 0);
   return Math.max(2, sum);

@@ -1,9 +1,13 @@
+import { ConnectError } from "@connectrpc/connect";
 import { AlertCircleIcon, CrownIcon, PlusIcon, SparklesIcon, Trash2Icon, UsersIcon } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 
 import type { Agent } from "@molchuan/proto/node/v1/agent";
+import type { DiscussionGraph } from "@molchuan/proto/node/v1/item";
 import type { DiscussionMode, DiscussionModeInfo } from "@molchuan/proto/node/v1/session";
 
 import { AgentIcon } from "~/components/AgentIcon";
+import { DiscussionGraphCard } from "~/components/session/timeline/DiscussionGraphCard";
 import { Button } from "~/components/ui/button";
 import {
   defaultDiscussionForMode,
@@ -12,17 +16,23 @@ import {
   modeHasEditableRole,
   modeSourceLabel,
   pickDefaultRole,
+  toDiscussionConfig,
   validateDiscussionParticipants,
   type DraftDiscussion,
   type DraftParticipant,
 } from "~/lib/discussion";
 import { cn } from "~/lib/utils";
+import { nodeApi } from "~/rpc/client";
+
+const PREVIEW_DEBOUNCE_MS = 400;
 
 /**
  * Compact Claude-warm configuration surface for launching a multi-agent
  * discussion room from the New Session page.
  */
 export function DiscussionSetup({
+  nodeId,
+  workspace,
   agents,
   modes,
   loading,
@@ -32,6 +42,8 @@ export function DiscussionSetup({
   onChange,
   onAuthorMode,
 }: {
+  nodeId: string | undefined;
+  workspace: string | undefined;
   agents: Agent[];
   modes: DiscussionModeInfo[];
   loading: boolean;
@@ -47,6 +59,52 @@ export function DiscussionSetup({
   const maxParticipants = selectedMode ? maxParticipantsForMode(selectedMode) : null;
   const validationError =
     selectedMode && value ? validateDiscussionParticipants(selectedMode, value.participants) : null;
+
+  const [preview, setPreview] = useState<{
+    graph: DiscussionGraph | undefined;
+    error: string | null;
+    loading: boolean;
+  }>({ graph: undefined, error: null, loading: false });
+
+  const previewPayload = useMemo(
+    () => (nodeId && workspace && value ? toDiscussionConfig(value) : null),
+    [nodeId, workspace, value?.preset, value?.maxRounds, value?.chairId, value?.participants],
+  );
+  const previewKey = useMemo(
+    () => (previewPayload ? JSON.stringify({ nodeId, workspace, discussion: previewPayload }) : ""),
+    [nodeId, workspace, previewPayload],
+  );
+
+  // Clear stale preview when switching machine or workspace.
+  useEffect(() => {
+    setPreview({ graph: undefined, error: null, loading: false });
+  }, [nodeId, workspace]);
+
+  // Debounce PreviewDiscussion requests by 400ms while preserving the previous graph during loads.
+  useEffect(() => {
+    if (!previewKey || !nodeId || !workspace || !previewPayload) {
+      setPreview({ graph: undefined, error: null, loading: false });
+      return;
+    }
+    let cancelled = false;
+    setPreview((prev) => ({ ...prev, loading: true }));
+    const timer = setTimeout(() => {
+      void nodeApi(nodeId)
+        .sessions.previewDiscussion({ workspace, discussion: previewPayload })
+        .then((res) => {
+          if (cancelled) return;
+          setPreview({ graph: res.graph!, error: null, loading: false });
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          setPreview((prev) => ({ ...prev, error: ConnectError.from(err).rawMessage, loading: false }));
+        });
+    }, PREVIEW_DEBOUNCE_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [previewKey]);
 
   const switchMode = (mode: DiscussionMode) => {
     onSelectMode(mode);
@@ -336,6 +394,17 @@ export function DiscussionSetup({
               </Button>
             )}
           </div>
+
+          <DiscussionGraphCard
+            graph={preview.graph}
+            title="流程预览"
+            note="示意，实际以讨论为准"
+            buttonLabel="查看流程图"
+            dialogTitle="流程预览（示意）"
+            error={preview.error}
+            loading={preview.loading}
+            className="mt-3 bg-background/60"
+          />
         </>
       )}
     </div>

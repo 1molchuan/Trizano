@@ -38,6 +38,7 @@ import {
   DISCUSSION_AGENT_ID,
   defaultDiscussionForMode,
   modeHasEditableRole,
+  toDiscussionConfig,
   validateDiscussionParticipants,
   type DraftDiscussion,
 } from "~/lib/discussion";
@@ -215,18 +216,7 @@ export function NewSession({
           text,
           attachments: attachments.map((a) => a.id),
           worktreePath,
-          discussion: {
-            preset: discussionDraft.preset,
-            maxRounds: discussionDraft.maxRounds,
-            chairParticipantId: discussionDraft.chairId,
-            participants: discussionDraft.participants.map((p) => ({
-              id: p.id,
-              name: p.name.trim(),
-              agent: p.agent,
-              model: p.model,
-              role: p.role,
-            })),
-          },
+          discussion: toDiscussionConfig(discussionDraft),
         }),
       );
       if (!res) return false;
@@ -414,6 +404,8 @@ export function NewSession({
 
           {sessionKind === "discussion" && (
             <DiscussionSetup
+              nodeId={nodeId}
+              workspace={workspace?.name}
               agents={agents}
               modes={discussionModes}
               loading={modesLoading}
