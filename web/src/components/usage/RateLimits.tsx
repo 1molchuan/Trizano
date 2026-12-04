@@ -37,7 +37,6 @@ function useRateLimitsState() {
   const barAccounts = useMemo(() => selectBarAccounts(accounts), [accounts]);
 
   const refresh = async () => {
-    if (refreshing) return;
     setRefreshing(true);
     try {
       await refreshRateLimits();
@@ -127,7 +126,7 @@ export function RateLimitAccountCard({
       {limits.status === RateLimitStatus.ERROR && (
         <div className="flex items-start gap-1.5 rounded-md bg-warning-surface px-2 py-1 text-[11px] text-warning-foreground">
           <AlertTriangleIcon className="mt-0.5 size-3 shrink-0" />
-          <span className="min-w-0 break-words">{limits.error || "获取额度失败"}</span>
+          <span className="min-w-0 break-words">{limits.error}</span>
         </div>
       )}
 
