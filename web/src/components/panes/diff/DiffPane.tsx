@@ -667,17 +667,6 @@ function statusFileChange(f: GitFile, scope: "all" | "staged" | "unstaged"): Tre
   return gitChangeKind(f.staged !== GitChange.UNSPECIFIED ? f.staged : f.unstaged);
 }
 
-function reviewFilesPatch(files: DiffFile[]): string {
-  return files
-    .filter((f) => !f.binary && !f.truncated && f.hunks.length > 0)
-    .map((f) => {
-      const from = f.change === "added" ? "/dev/null" : `a/${f.path}`;
-      const to = f.change === "deleted" ? "/dev/null" : `b/${f.path}`;
-      return `diff --git a/${f.path} b/${f.path}\n--- ${from}\n+++ ${to}\n${f.hunks.map((h) => h.raw).join("")}`;
-    })
-    .join("");
-}
-
 function gitApplyCommand(patch: string): string {
   let marker = "EOF";
   while (patch.split("\n").includes(marker)) marker += "_EOF";
@@ -793,7 +782,7 @@ function useDiff(
         return reviewDiffFile(f, await nodeApi(nodeId).review.getReviewFile({ workspace, path: f.path }));
       }),
     ).then(
-      (files) => live && setReviewFetched({ key: reviewKey, result: { files, patch: reviewFilesPatch(files), truncated: false } }),
+      (files) => live && setReviewFetched({ key: reviewKey, result: { files, patch: "", truncated: false } }),
       (err) => live && setReviewFetched({ key: reviewKey, result: { error: ConnectError.from(err).rawMessage } }),
     );
     return () => {
