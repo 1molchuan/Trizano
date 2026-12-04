@@ -579,6 +579,14 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 		c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, n.Error.Message+"（重试中）"))
 	case "skills/changed":
 		c.goEmit(c.loadSkills)
+	case "account/rateLimits/updated":
+		var n rateLimitsNotification
+		if err := json.Unmarshal(params, &n); err != nil {
+			return err
+		}
+		if lim := notificationRateLimits(&n.RateLimits, time.Now()); lim != nil {
+			c.emit(driver.RateLimits{Limits: lim})
+		}
 	}
 	return nil
 }

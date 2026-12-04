@@ -77,6 +77,48 @@ type accountResponse struct {
 	RequiresOpenaiAuth bool            `json:"requiresOpenaiAuth"`
 }
 
+type accountInfo struct {
+	Type     string `json:"type"`
+	Email    string `json:"email"`
+	PlanType string `json:"planType"`
+}
+
+type rateLimitsReadResponse struct {
+	RateLimits          *rateLimitSnapshot            `json:"rateLimits"`
+	RateLimitsByLimitID map[string]*rateLimitSnapshot `json:"rateLimitsByLimitId"`
+}
+
+type rateLimitsNotification struct {
+	RateLimits rateLimitSnapshot `json:"rateLimits"`
+}
+
+type rateLimitSnapshot struct {
+	LimitID         string             `json:"limitId"`
+	LimitName       string             `json:"limitName"`
+	PlanType        string             `json:"planType"`
+	Primary         *rateLimitWindow   `json:"primary"`
+	Secondary       *rateLimitWindow   `json:"secondary"`
+	Credits         *creditsSnapshot   `json:"credits"`
+	IndividualLimit *spendControlLimit `json:"individualLimit"`
+}
+
+type rateLimitWindow struct {
+	UsedPercent        float64 `json:"usedPercent"`
+	WindowDurationMins int32   `json:"windowDurationMins"`
+	ResetsAt           int64   `json:"resetsAt"`
+}
+
+type creditsSnapshot struct {
+	HasCredits bool   `json:"hasCredits"`
+	Unlimited  bool   `json:"unlimited"`
+	Balance    string `json:"balance"`
+}
+
+type spendControlLimit struct {
+	RemainingPercent float64 `json:"remainingPercent"`
+	ResetsAt         int64   `json:"resetsAt"`
+}
+
 type collaborationModeListResponse struct {
 	Data []struct {
 		Name string `json:"name"`

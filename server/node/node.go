@@ -59,6 +59,7 @@ type Node struct {
 	sessions    *session.Manager
 	terminals   *terminal.Manager
 	browser     *browser.Manager
+	rateLimits  *rateLimits
 	bridge      *controlBridge
 	health      *healthSampler
 	factories   map[string]factory
@@ -161,6 +162,8 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 	})
 	n.health = newHealthSampler(info.HomeDir)
 	n.browser = browser.NewManager(layout.BrowserProfile(), n.attachments, n.publish)
+	n.rateLimits = newRateLimits(n.sessions, n.publish)
+	n.sessions.SetRateLimits(n.rateLimits)
 	return n, nil
 }
 
@@ -212,6 +215,7 @@ func (n *Node) Close() error {
 	n.health.Close()
 	n.terminals.Close()
 	n.sessions.Close()
+	n.rateLimits.Close()
 	n.review.Close()
 	return n.store.Close()
 }

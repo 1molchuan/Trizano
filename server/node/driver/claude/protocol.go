@@ -48,6 +48,9 @@ type message struct {
 
 	// type "control_response"
 	Response *controlResponse `json:"response"`
+
+	// type "rate_limit_event"
+	RateLimitInfo *rateLimitInfo `json:"rate_limit_info"`
 }
 
 type modelUsage struct {
@@ -243,6 +246,64 @@ type initializeResponse struct {
 	CurrentPermissionMode  string         `json:"current_permission_mode"`
 	FastModeState          string         `json:"fast_mode_state"`           // off|cooldown|on
 	FastModeDisabledReason string         `json:"fast_mode_disabled_reason"` // sdk_opt_in_required, …
+	Account                *accountInfo   `json:"account"`
+}
+
+type accountInfo struct {
+	Email            string `json:"email"`
+	SubscriptionType string `json:"subscriptionType"`
+}
+
+type rateLimitInfo struct {
+	Status        string   `json:"status"`
+	RateLimitType string   `json:"rateLimitType"`
+	Utilization   *float64 `json:"utilization"` // 0-1
+	ResetsAt      *int64   `json:"resetsAt"`    // epoch seconds
+}
+
+// usageResponse is the part of get_usage this driver reads.
+type usageResponse struct {
+	SubscriptionType    *string          `json:"subscription_type"`
+	RateLimitsAvailable bool             `json:"rate_limits_available"`
+	RateLimits          *usageRateLimits `json:"rate_limits"`
+}
+
+type usageRateLimits struct {
+	FiveHour    *usageWindow        `json:"five_hour"`
+	SevenDay    *usageWindow        `json:"seven_day"`
+	ModelScoped []modelScopedWindow `json:"model_scoped"`
+	Spend       *usageSpend         `json:"spend"`
+	ExtraUsage  *usageExtra         `json:"extra_usage"`
+}
+
+type usageWindow struct {
+	Utilization *float64 `json:"utilization"` // 0-100
+	ResetsAt    *string  `json:"resets_at"`   // RFC3339
+}
+
+type modelScopedWindow struct {
+	DisplayName string   `json:"display_name"`
+	Utilization *float64 `json:"utilization"` // 0-100
+	ResetsAt    *string  `json:"resets_at"`   // RFC3339
+}
+
+type usageSpend struct {
+	Enabled bool        `json:"enabled"`
+	Used    *spendMoney `json:"used"`
+	Limit   *spendMoney `json:"limit"`
+}
+
+type spendMoney struct {
+	AmountMinor *float64 `json:"amount_minor"`
+	Currency    string   `json:"currency"`
+	Exponent    *int     `json:"exponent"`
+}
+
+type usageExtra struct {
+	IsEnabled    bool     `json:"is_enabled"`
+	UsedCredits  *float64 `json:"used_credits"`
+	MonthlyLimit *float64 `json:"monthly_limit"`
+	Utilization  *float64 `json:"utilization"`
 }
 
 type slashCommand struct {

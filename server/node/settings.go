@@ -78,6 +78,12 @@ func (n *Node) UpdateSettings(ctx context.Context, next *nodev1.NodeSettings) (*
 	for _, id := range changed {
 		n.sessions.Reprobe(id)
 	}
+	for id := range n.factories {
+		if next.Agents[id].GetCommand() != prev.Agents[id].GetCommand() ||
+			next.Agents[id].GetDisabled() != prev.Agents[id].GetDisabled() {
+			n.rateLimits.RefreshAgent(id)
+		}
+	}
 	n.publish(&nodev1.Event{Kind: &nodev1.Event_Settings{Settings: &nodev1.SettingsChanged{Settings: next}}})
 	return next, nil
 }

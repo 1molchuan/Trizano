@@ -237,6 +237,10 @@ type Commands struct{ List []*nodev1.SlashCommand }
 // (bound participant child sessions and delta cursors).
 type DiscussionConfigUpdate struct{ Config *nodev1.DiscussionConfig }
 
+// RateLimits reports updated rate-limit windows observed on a running
+// conversation; the node merges it into the agent's latest snapshot.
+type RateLimits struct{ Limits *nodev1.AgentRateLimits }
+
 func (Upsert) event()                 {}
 func (Delta) event()                  {}
 func (Handle) event()                 {}
@@ -247,6 +251,7 @@ func (TurnEnded) event()              {}
 func (TaskUpdate) event()             {}
 func (Commands) event()               {}
 func (DiscussionConfigUpdate) event() {}
+func (RateLimits) event()             {}
 
 // Tasks is a Conn whose agent runs tasks that can be stopped and read. Its
 // methods are called from the session's goroutine like Conn's; each channel
@@ -292,6 +297,11 @@ type Rollbacker interface {
 type Importer interface {
 	Conversations(ctx context.Context, cwd string) ([]Conversation, error)
 	Read(ctx context.Context, cwd, handle string) ([]*nodev1.Item, error)
+}
+
+// RateLimitReader is a Driver whose agent reports its account's rate limits.
+type RateLimitReader interface {
+	ReadRateLimits(ctx context.Context) (*nodev1.AgentRateLimits, error)
 }
 
 // Conversation is one an agent keeps.

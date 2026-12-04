@@ -46,32 +46,50 @@ func (d *Driver) Probe(ctx context.Context) (*nodev1.Agent, error) {
 	return agent, nil
 }
 
-var errAnswered = errors.New("both requests answered")
+var errAnswered = errors.New("all requests answered")
+
+type probeReq struct {
+	id  string
+	req any
+	dst any
+}
 
 func (d *Driver) probe(ctx context.Context) (*initializeResponse, *settingsResponse, error) {
-	dir, err := os.MkdirTemp("", "molchuan-probe-")
-	if err != nil {
-		return nil, nil, err
-	}
-	defer os.RemoveAll(dir)
-	p, err := proc.StartWithEnv(dir, probeEnv, d.Bin, probeArgs...)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer p.Close()
-	defer context.AfterFunc(ctx, func() { p.Close() })()
-
 	var (
 		init     initializeResponse
 		settings settingsResponse
 	)
-	replies := map[string]any{"probe-init": &init, "probe-settings": &settings}
-	err = errors.Join(
-		p.WriteJSON(outgoingControlRequest{Type: "control_request", RequestID: "probe-init", Request: initializeRequest}),
-		p.WriteJSON(outgoingControlRequest{Type: "control_request", RequestID: "probe-settings", Request: getSettingsRequest}),
-	)
+	err := d.probeControl(ctx, []probeReq{
+		{id: "probe-init", req: initializeRequest, dst: &init},
+		{id: "probe-settings", req: getSettingsRequest, dst: &settings},
+	})
 	if err != nil {
 		return nil, nil, err
+	}
+	return &init, &settings, nil
+}
+
+func (d *Driver) probeControl(ctx context.Context, reqs []probeReq) error {
+	dir, err := os.MkdirTemp("", "molchuan-probe-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	p, err := proc.StartWithEnv(dir, probeEnv, d.Bin, probeArgs...)
+	if err != nil {
+		return err
+	}
+	defer p.Close()
+	defer context.AfterFunc(ctx, func() { p.Close() })()
+
+	replies := make(map[string]any, len(reqs))
+	var writeErr error
+	for _, r := range reqs {
+		replies[r.id] = r.dst
+		writeErr = errors.Join(writeErr, p.WriteJSON(outgoingControlRequest{Type: "control_request", RequestID: r.id, Request: r.req}))
+	}
+	if writeErr != nil {
+		return writeErr
 	}
 	err = p.ReadLines(func(line []byte) error {
 		var m message
@@ -100,12 +118,12 @@ func (d *Driver) probe(ctx context.Context) (*initializeResponse, *settingsRespo
 	})
 	switch {
 	case errors.Is(err, errAnswered):
-		return &init, &settings, nil
+		return nil
 	case ctx.Err() != nil:
-		return nil, nil, ctx.Err()
+		return ctx.Err()
 	case err != nil:
-		return nil, nil, err
+		return err
 	}
 	p.Close()
-	return nil, nil, errors.Join(errors.New("claude exited without answering"), p.Wait())
+	return errors.Join(errors.New("claude exited without answering"), p.Wait())
 }
