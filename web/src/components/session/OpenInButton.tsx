@@ -16,7 +16,7 @@ import { Kbd } from "~/components/ui/kbd";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { BINDINGS } from "~/lib/keybindings";
 import { EDITORS, editorOf, openIn, useCanOpenIn } from "~/lib/openIn";
-import { runScript, SCRIPT_ICONS } from "~/lib/scripts";
+import { runScript, SCRIPT_ICONS, SCRIPT_SOURCE_LABELS, useScripts, workspaceScripts } from "~/lib/scripts";
 import { setSetting, useSetting } from "~/lib/settings";
 import { panes } from "~/state/panes";
 import type { NodeData } from "~/state/store";
@@ -29,7 +29,9 @@ function tildePath(path: string, home: string | undefined): string {
 /** root is the directory the session works in: its worktree when it has one, else the workspace's. */
 export function OpenInButton({ nodeId, node, workspace, scope, root }: { nodeId: string; node: NodeData; workspace: Workspace; scope: string; root: string }) {
   const editor = editorOf(useSetting("editor"));
-  const [scripts, setScripts] = useState<"edit" | "add">();
+  const [scriptsDialog, setScriptsDialog] = useState<"edit" | "add">();
+  const { scripts: allScripts } = useScripts(nodeId, workspace.name);
+  const wsScripts = workspaceScripts(allScripts);
   if (!useCanOpenIn()) return null;
   const open = (id = editor.id) => openIn(id, node.node, root, { directory: true });
   const place = root === workspace.path ? "工作区" : "Worktree";
@@ -101,21 +103,23 @@ export function OpenInButton({ nodeId, node, workspace, scope, root }: { nodeId:
           <MenuSeparator />
           <MenuGroup>
             <MenuGroupLabel>项目脚本</MenuGroupLabel>
-            {workspace.scripts.map((script) => {
+            {wsScripts.map((script) => {
               const Icon = SCRIPT_ICONS[script.icon];
+              const source = SCRIPT_SOURCE_LABELS[script.source];
               return (
-                <MenuItem key={script.id} onClick={() => void runScript(nodeId, scope, workspace, script)}>
+                <MenuItem key={script.id} title={script.command} onClick={() => void runScript(nodeId, scope, workspace, script)}>
                   <Icon />
-                  <span className="truncate">运行 {script.name}</span>
+                  <span className="min-w-0 flex-1 truncate">运行 {script.name}</span>
+                  {source && <span className="ms-auto shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{source}</span>}
                 </MenuItem>
               );
             })}
-            <MenuItem onClick={() => setScripts("add")}>
+            <MenuItem onClick={() => setScriptsDialog("add")}>
               <PlusIcon />
               添加项目脚本
             </MenuItem>
-            {workspace.scripts.length > 0 && (
-              <MenuItem onClick={() => setScripts("edit")}>
+            {allScripts.length > 0 && (
+              <MenuItem onClick={() => setScriptsDialog("edit")}>
                 <PencilIcon />
                 编辑脚本…
               </MenuItem>
@@ -131,9 +135,9 @@ export function OpenInButton({ nodeId, node, workspace, scope, root }: { nodeId:
       <ScriptDialog
         nodeId={nodeId}
         workspace={workspace}
-        open={scripts !== undefined}
-        onOpenChange={(open) => !open && setScripts(undefined)}
-        initialAdd={scripts === "add"}
+        open={scriptsDialog !== undefined}
+        onOpenChange={(open) => !open && setScriptsDialog(undefined)}
+        initialAdd={scriptsDialog === "add"}
       />
     </div>
   );

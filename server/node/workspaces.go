@@ -21,19 +21,25 @@ import (
 
 // workspaces are the directories sessions run in.
 type workspaces struct {
-	store   *store.Store
-	publish func(*nodev1.Event)
+	store       *store.Store
+	publish     func(*nodev1.Event)
+	nodeScripts string
 
 	mu   sync.Mutex
 	byID map[string]*nodev1.Workspace
 }
 
-func loadWorkspaces(st *store.Store, publish func(*nodev1.Event)) (*workspaces, error) {
+func loadWorkspaces(st *store.Store, publish func(*nodev1.Event), nodeScripts string) (*workspaces, error) {
 	list, err := st.Workspaces()
 	if err != nil {
 		return nil, err
 	}
-	w := &workspaces{store: st, publish: publish, byID: make(map[string]*nodev1.Workspace, len(list))}
+	w := &workspaces{
+		store:       st,
+		publish:     publish,
+		nodeScripts: nodeScripts,
+		byID:        make(map[string]*nodev1.Workspace, len(list)),
+	}
 	for _, ws := range list {
 		id, _ := ids.ID("workspaces", ws.Name)
 		// Written before paths were given with forward slashes on Windows.
@@ -147,6 +153,7 @@ func (w *workspaces) update(name string, title *string, scripts *nodev1.ProjectS
 		ws.Scripts = scripts.Scripts
 		for _, sc := range ws.Scripts {
 			sc.Id = cmp.Or(sc.Id, ids.New())
+			sc.Source = nodev1.ScriptSource_SCRIPT_SOURCE_UNSPECIFIED
 		}
 	}
 	if err := w.store.PutWorkspace(id, ws); err != nil {
@@ -157,17 +164,51 @@ func (w *workspaces) update(name string, title *string, scripts *nodev1.ProjectS
 	return ws, nil
 }
 
-// script returns the workspace's script with the id.
+// listScripts merges scripts from the app, the workspace's .molchuan/scripts.json,
+// and the node's scripts.json in that order.
+func (w *workspaces) listScripts(name string) ([]*nodev1.ProjectScript, error) {
+	ws, err := w.get(name)
+	if err != nil {
+		return nil, err
+	}
+	repo, err := loadScriptManifest(filepath.Join(ws.Path, ".molchuan", "scripts.json"), "repo:", nodev1.ScriptSource_SCRIPT_SOURCE_REPOSITORY)
+	if err != nil {
+		return nil, err
+	}
+	nodeList, err := loadScriptManifest(w.nodeScripts, "node:", nodev1.ScriptSource_SCRIPT_SOURCE_NODE)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*nodev1.ProjectScript, 0, len(ws.Scripts)+len(repo)+len(nodeList))
+	out = append(out, ws.Scripts...)
+	out = append(out, repo...)
+	out = append(out, nodeList...)
+	return out, nil
+}
+
+// script returns the workspace's script with id from whichever source owns it.
 func (w *workspaces) script(name, id string) (*nodev1.ProjectScript, error) {
 	ws, err := w.get(name)
 	if err != nil {
 		return nil, err
 	}
-	i := slices.IndexFunc(ws.Scripts, func(sc *nodev1.ProjectScript) bool { return sc.Id == id })
+	var list []*nodev1.ProjectScript
+	switch {
+	case strings.HasPrefix(id, "repo:"):
+		list, err = loadScriptManifest(filepath.Join(ws.Path, ".molchuan", "scripts.json"), "repo:", nodev1.ScriptSource_SCRIPT_SOURCE_REPOSITORY)
+	case strings.HasPrefix(id, "node:"):
+		list, err = loadScriptManifest(w.nodeScripts, "node:", nodev1.ScriptSource_SCRIPT_SOURCE_NODE)
+	default:
+		list = ws.Scripts
+	}
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(list, func(sc *nodev1.ProjectScript) bool { return sc.Id == id })
 	if i < 0 {
 		return nil, connect.Errorf(connect.CodeNotFound, "%s has no script %q", name, id)
 	}
-	return ws.Scripts[i], nil
+	return list[i], nil
 }
 
 func (w *workspaces) delete(name string) error {

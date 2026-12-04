@@ -37,7 +37,7 @@ import { Kbd } from "~/components/ui/kbd";
 import { setTheme, useTheme } from "~/hooks/useTheme";
 import { fuzzyMatch } from "~/lib/fuzzy";
 import { keysOf, matches, run as runCommand, useCommand, type CommandId } from "~/lib/keybindings";
-import { runScript, SCRIPT_ICONS } from "~/lib/scripts";
+import { runScript, SCRIPT_ICONS, SCRIPT_SOURCE_LABELS, useScripts, workspaceScripts } from "~/lib/scripts";
 import { useSetting } from "~/lib/settings";
 import { cn, isComposing } from "~/lib/utils";
 import { panes } from "~/state/panes";
@@ -125,6 +125,8 @@ function SessionPalette({ nodeId, session, run, onRename }: { nodeId: string; se
   const actions = useSessionActions(nodeId, session, { onRename });
   // A workspace removed under its sessions takes its scripts with it.
   const workspace = useNode(nodeId)!.workspaces[session.workspace];
+  const { scripts: allScripts } = useScripts(nodeId, workspace?.name);
+  const wsScripts = workspaceScripts(allScripts);
   const scope = timelineKey(nodeId, session.name);
   const here: Item[] = [
     commandItem("session.search", "会话内搜索", SearchIcon, ["查找"]),
@@ -145,12 +147,15 @@ function SessionPalette({ nodeId, session, run, onRename }: { nodeId: string; se
       run: a.run,
     })),
     ...(workspace
-      ? workspace.scripts.map((script) => {
+      ? wsScripts.map((script) => {
           const Icon = SCRIPT_ICONS[script.icon];
+          const source = SCRIPT_SOURCE_LABELS[script.source];
           return {
             id: `script:${script.id}`,
             title: `运行 ${script.name}`,
             hint: script.command,
+            keywords: source ? [source] : undefined,
+            trailing: source ? <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">{source}</span> : undefined,
             icon: <Icon />,
             run: () => void runScript(nodeId, scope, workspace, script),
           };

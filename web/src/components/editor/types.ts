@@ -63,6 +63,8 @@ export interface EditorModels {
   dirtyPaths(wsKey: string): string[];
   /** Writes the file to the node; rejects as WriteFile does. */
   save(wsKey: string, path: string): Promise<void>;
+  /** 1-based line the cursor is on, or 0 when the model is not open. */
+  cursorLine(wsKey: string, path: string): number;
   /** Drops the file's model and what was not saved of it. */
   close(wsKey: string, path: string): void;
 }

@@ -186,6 +186,10 @@ type Spec struct {
 	Argv  []string
 	// Script, when set, is typed into the login shell as if the person did.
 	Script *nodev1.ProjectScript
+	// File (slash-separated, relative to Dir) and 1-based Line (0 when none)
+	// expand file variables in Script.Command before typing it into the shell.
+	File string
+	Line int32
 	// Command, when set, is typed into the login shell once it prompts.
 	Command string
 }
@@ -195,6 +199,14 @@ type Spec struct {
 // the session runs inside a detached tmux session that survives node restarts.
 func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
 	argv := loginShell()
+	initialCmd := strings.TrimSpace(spec.Command)
+	if spec.Script != nil {
+		var err error
+		initialCmd, err = ExpandScriptCommand(spec.Script.Command, spec.Dir, spec.File, spec.Line, shellKind(argv[0]))
+		if err != nil {
+			return nil, err
+		}
+	}
 	title := strings.TrimSuffix(filepath.Base(argv[0]), ".exe")
 	if spec.Agent != nil {
 		title = spec.Agent.Title
@@ -301,10 +313,6 @@ func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
 	m.mu.Unlock()
 	go m.run(t)
 
-	initialCmd := strings.TrimSpace(spec.Command)
-	if spec.Script != nil {
-		initialCmd = spec.Script.Command
-	}
 	if initialCmd != "" {
 		// Typed before the shell's prompt, the line would be echoed by the
 		// tty and again by the shell's line editor. The shell runs it and

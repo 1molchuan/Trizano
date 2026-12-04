@@ -17,7 +17,7 @@ import { Kbd } from "~/components/ui/kbd";
 import { fileIcon } from "~/lib/fileIcon";
 import { useCachedGitStatus } from "~/lib/git";
 import { keysOf } from "~/lib/keybindings";
-import { runScript, SCRIPT_ICONS } from "~/lib/scripts";
+import { runScript, SCRIPT_ICONS, SCRIPT_SOURCE_LABELS, useScripts, workspaceScripts } from "~/lib/scripts";
 import { cn, isComposing } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { useForwardTabs } from "~/state/forwardTabs";
@@ -62,6 +62,8 @@ export function NewTabLauncher({
   const workspaces = useAppStore((s) => s.nodes[nodeId]?.workspaces ?? {});
   const { ports } = useListeningPorts(nodeId);
   const sortedPorts = useMemo(() => sortListeningPorts(ports, session.workspace), [ports, session.workspace]);
+  const { scripts: allScripts } = useScripts(nodeId, workspace.name);
+  const wsScripts = useMemo(() => workspaceScripts(allScripts), [allScripts]);
 
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<Hit[]>([]);
@@ -290,12 +292,13 @@ export function NewTabLauncher({
             )}
 
             {/* Workspace scripts when configured */}
-            {workspace.scripts.length > 0 && (
+            {wsScripts.length > 0 && (
               <section className="flex flex-col gap-2">
                 <h3 className="px-0.5 font-medium text-muted-foreground text-xs">工作区脚本</h3>
                 <div className="flex flex-wrap gap-1.5">
-                  {workspace.scripts.map((script) => {
+                  {wsScripts.map((script) => {
                     const Icon = SCRIPT_ICONS[script.icon];
+                    const source = SCRIPT_SOURCE_LABELS[script.source];
                     return (
                       <button
                         key={script.id}
@@ -306,6 +309,7 @@ export function NewTabLauncher({
                       >
                         <Icon className="size-3.5 shrink-0 text-muted-foreground" />
                         <span>{script.name}</span>
+                        {source && <span className="rounded bg-muted px-1 py-0.5 text-[10px] text-muted-foreground">{source}</span>}
                       </button>
                     );
                   })}

@@ -31,6 +31,7 @@ import { FileBreadcrumb } from "~/components/panes/files/FileBreadcrumb";
 import { FileMenuItems } from "~/components/panes/files/FileMenuItems";
 import { FileTabs } from "~/components/panes/files/FileTabs";
 import { FileTree } from "~/components/panes/files/FileTree";
+import { RunButton } from "~/components/panes/files/RunButton";
 import { closeFileTab, ExternalPath, OpenFile, saveFile, useEditingPath, useEditsFile, useRefreshes } from "~/components/panes/files/FileEditor";
 import { dirName, filesView, rawUrl, useFilesView } from "~/components/panes/files/files";
 import { copyText } from "~/components/session/SessionActions";
@@ -146,15 +147,18 @@ export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
 
   const tabs =
     files.tabs.length > 0 ? (
-      <FileTabs
-        wsKey={key}
-        tabs={files.tabs}
-        active={files.active}
-        editingPath={editingPath}
-        reviewFiles={reviewFiles}
-        onSelect={(path) => panes.selectFile(key, path)}
-        onClose={(path) => void closeFileTab(key, path)}
-      />
+      <div className="flex min-w-0 flex-1 items-center gap-1">
+        <FileTabs
+          wsKey={key}
+          tabs={files.tabs}
+          active={files.active}
+          editingPath={editingPath}
+          reviewFiles={reviewFiles}
+          onSelect={(path) => panes.selectFile(key, path)}
+          onClose={(path) => void closeFileTab(key, path)}
+        />
+        {files.active && !external && <RunButton nodeId={nodeId} scope={scope} workspace={workspace} path={files.active} active={paneActive} />}
+      </div>
     ) : undefined;
 
   const toolbar = (

@@ -78,7 +78,7 @@ func TestWindowsWorkspaceSlashes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	w, err := loadWorkspaces(st, func(*nodev1.Event) {})
+	w, err := loadWorkspaces(st, func(*nodev1.Event) {}, filepath.Join(t.TempDir(), "scripts.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestWindowsWorkspaceSlashes(t *testing.T) {
 	if err := st.PutWorkspace("legacy", &nodev1.Workspace{Name: "workspaces/legacy", Path: `C:\Users\me\app`}); err != nil {
 		t.Fatal(err)
 	}
-	w, err = loadWorkspaces(st, func(*nodev1.Event) {})
+	w, err = loadWorkspaces(st, func(*nodev1.Event) {}, filepath.Join(t.TempDir(), "scripts.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

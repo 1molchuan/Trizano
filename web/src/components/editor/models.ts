@@ -7,6 +7,7 @@ import { useSyncExternalStore } from "react";
 
 import type { EditorModels } from "~/components/editor/types";
 import { nodeApi } from "~/rpc/client";
+import { reloadWorkspaceScripts } from "~/state/scripts";
 
 export interface TextModelLike {
   getValue(): string;
@@ -31,6 +32,7 @@ export interface ModelEntry<M extends TextModelLike = TextModelLike> {
   sha256: string;
   savedVersionId: number;
   dirty: boolean;
+  cursorLine: number;
   viewState: unknown;
   conflict: ConflictKind | null;
   diskText: string | null;
@@ -107,6 +109,7 @@ export class ModelPool<M extends TextModelLike = TextModelLike> {
       sha256: opts.sha256,
       savedVersionId,
       dirty: false,
+      cursorLine: 1,
       viewState: null,
       conflict: null,
       diskText: null,
@@ -145,6 +148,15 @@ export class ModelPool<M extends TextModelLike = TextModelLike> {
 
   isDirty(wsKey: string, path: string): boolean {
     return this.entries.get(modelKey(wsKey, path))?.dirty ?? false;
+  }
+
+  cursorLine(wsKey: string, path: string): number {
+    return this.entries.get(modelKey(wsKey, path))?.cursorLine ?? 0;
+  }
+
+  setCursorLine(wsKey: string, path: string, line: number) {
+    const entry = this.entries.get(modelKey(wsKey, path));
+    if (entry) entry.cursorLine = line;
   }
 
   conflictOf(wsKey: string, path: string): ConflictKind | null {
@@ -206,6 +218,9 @@ export class ModelPool<M extends TextModelLike = TextModelLike> {
       entry.diskText = null;
       entry.diskSha256 = null;
       this.emit();
+      if (entry.path === ".molchuan/scripts.json") {
+        reloadWorkspaceScripts(entry.nodeId, entry.workspace);
+      }
     } catch (err) {
       if (ConnectError.from(err).code === Code.FailedPrecondition) {
         entry.conflict = "save-conflict";
@@ -239,6 +254,9 @@ export const editorModels: EditorModels = {
   },
   save(wsKey, path) {
     return modelPool.save(wsKey, path);
+  },
+  cursorLine(wsKey, path) {
+    return modelPool.cursorLine(wsKey, path);
   },
   close(wsKey, path) {
     modelPool.close(wsKey, path);
