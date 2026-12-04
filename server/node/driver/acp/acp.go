@@ -104,8 +104,8 @@ func (d *Driver) Interactive() []string { return []string{d.agent.Command} }
 
 func (d *Driver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, error) {
 	env := append(append([]string(nil), d.agent.Env...), spec.Env...)
-	cliPath := envValue(spec.Env, "MOLCHUAN_CLI")
-	socketPath := envValue(spec.Env, "MOLCHUAN_SOCKET")
+	cliPath := envValue(spec.Env, "TRIZANO_CLI")
+	socketPath := envValue(spec.Env, "TRIZANO_SOCKET")
 	extraDirs := orchExtraDirs(cliPath, socketPath, spec.Cwd)
 	skipPermissions := d.agent.ID == "antigravity" && spec.Settings.Mode == antigravitySkipPermissionsMode
 	launchArgs := buildLaunchArgs(d.agent, extraDirs, skipPermissions)
@@ -148,9 +148,9 @@ func envValue(env []string, key string) string {
 	return ""
 }
 
-// orchExtraDirs returns the narrow runtime directories containing MOLCHUAN_CLI
-// and MOLCHUAN_SOCKET so sandboxed ACP agents (such as agy) can invoke
-// "$MOLCHUAN_CLI" on the first attempt without failing and retrying outside the
+// orchExtraDirs returns the narrow runtime directories containing TRIZANO_CLI
+// and TRIZANO_SOCKET so sandboxed ACP agents (such as agy) can invoke
+// "$TRIZANO_CLI" on the first attempt without failing and retrying outside the
 // sandbox. Standard system directories, /, $HOME, and ancestors of cwd are
 // never added.
 func orchExtraDirs(cliPath, socketPath, cwd string) []string {
@@ -186,8 +186,8 @@ func orchExtraDirs(cliPath, socketPath, cwd string) []string {
 	return dirs
 }
 
-const antigravityDelegationPrompt = `This session runs inside 1molchuan-code.
-When delegating or inspecting child sessions, invoke "$MOLCHUAN_CLI" with the inherited MOLCHUAN_CLI, MOLCHUAN_SOCKET, MOLCHUAN_SESSION, and MOLCHUAN_SESSION_TOKEN environment variables (the CLI binary and runtime socket directories are mounted into the session sandbox, so run "$MOLCHUAN_CLI" directly inside the sandbox without BypassSandbox unless it fails). Never print MOLCHUAN_SESSION_TOKEN.`
+const antigravityDelegationPrompt = `This session runs inside Trizano.
+When delegating or inspecting child sessions, invoke "$TRIZANO_CLI" with the inherited TRIZANO_CLI, TRIZANO_SOCKET, TRIZANO_SESSION, and TRIZANO_SESSION_TOKEN environment variables (the CLI binary and runtime socket directories are mounted into the session sandbox, so run "$TRIZANO_CLI" directly inside the sandbox without BypassSandbox unless it fails). Never print TRIZANO_SESSION_TOKEN.`
 
 func antigravitySupportsSystemPromptAppend(raw json.RawMessage) bool {
 	if len(raw) == 0 {
@@ -295,7 +295,7 @@ func newConn(w rpc.Writer, exited <-chan struct{}, spec driver.Spec) *conn {
 		connID:              ids.New()[:8],
 		peer:                rpc.New(w, exited, "2.0"),
 		spec:                spec,
-		cliPath:             envValue(spec.Env, "MOLCHUAN_CLI"),
+		cliPath:             envValue(spec.Env, "TRIZANO_CLI"),
 		events:              make(chan driver.Event, 256),
 		ready:               make(chan struct{}),
 		subagentCtx:         subCtx,
@@ -380,7 +380,7 @@ func initialize(ctx context.Context, peer *rpc.Peer, caps clientCapabilities) (i
 	raw, err := peer.CallContext(ctx, "initialize", initializeParams{
 		ProtocolVersion:    protocolVersion,
 		ClientCapabilities: caps,
-		ClientInfo:         implementation{Name: "molchuan", Title: "1molchuan-code", Version: version.Version},
+		ClientInfo:         implementation{Name: "trizano", Title: "Trizano", Version: version.Version},
 	})
 	if err != nil {
 		return init, fmt.Errorf("initialize: %w", err)
@@ -934,7 +934,7 @@ func (c *conn) Request(id json.RawMessage, method string, params json.RawMessage
 	case "elicitation/create", "session/elicitation", "_session/elicitation":
 		return c.handleElicitation(id, method, params)
 	default:
-		return c.peer.ReplyError(id, rpc.MethodNotFound, "1molchuan-code does not handle "+method)
+		return c.peer.ReplyError(id, rpc.MethodNotFound, "Trizano does not handle "+method)
 	}
 }
 
@@ -966,9 +966,9 @@ func (c *conn) handlePermission(id json.RawMessage, params json.RawMessage) erro
 		}
 	}
 
-	// Auto-approve clean invocations of 1molchuan's own authenticated orchestration CLI
+	// Auto-approve clean invocations of Trizano's own authenticated orchestration CLI
 	// (nodes/delegate/thread) so multi-agent coordination never spams the user with
-	// redundant approval dialogs when an agent invokes "$MOLCHUAN_CLI".
+	// redundant approval dialogs when an agent invokes "$TRIZANO_CLI".
 	if !c.spec.ReadOnly && allowOnceID != "" && c.cliPath != "" && call.Kind == nodev1.ToolKind_TOOL_KIND_SHELL {
 		c.mu.Lock()
 		mode := c.mode

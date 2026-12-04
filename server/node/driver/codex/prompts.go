@@ -114,7 +114,7 @@ func (c *conn) Request(id json.RawMessage, method string, params json.RawMessage
 			return c.peer.Reply(id, elicitation.Cancel())
 		}
 	default:
-		return c.peer.ReplyError(id, rpc.MethodNotFound, "1molchuan-code does not handle "+method)
+		return c.peer.ReplyError(id, rpc.MethodNotFound, "Trizano does not handle "+method)
 	}
 	it := &nodev1.Item{Id: c.promptID(id), Body: &nodev1.Item_Prompt{Prompt: prompt}}
 	c.items[it.Id] = it

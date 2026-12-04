@@ -1,4 +1,4 @@
-load("@molchuan//discussion.star", "all_pass", "can_stop")
+load("@trizano//discussion.star", "all_pass", "can_stop")
 
 META = {
     "STANCE": "text",

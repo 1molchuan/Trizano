@@ -19,11 +19,11 @@ import (
 )
 
 // Dist is a directory of the node program built for each platform, named
-// molchuan-node_<goos>_<goarch>, with .exe for Windows.
+// trizano-h3_<goos>_<goarch>, with .exe for Windows.
 type Dist struct{ Dir string }
 
 func (d Dist) For(goos, goarch string) (string, error) {
-	name := fmt.Sprintf("molchuan-node_%s_%s", goos, goarch)
+	name := fmt.Sprintf("trizano-h3_%s_%s", goos, goarch)
 	if goos == "windows" {
 		name += ".exe"
 	}
@@ -140,7 +140,7 @@ func (d *RemoteDialer) dial(ctx context.Context, phase func(string)) (*Link, err
 	}
 	build := sum[:12]
 	dir := path.Join(root, "bin", build)
-	remoteBin := path.Join(dir, "molchuan-node")
+	remoteBin := path.Join(dir, "trizano-h3")
 
 	installed, err := d.installed(ctx, remoteBin)
 	if err != nil {

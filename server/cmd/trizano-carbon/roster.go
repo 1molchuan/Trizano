@@ -9,7 +9,7 @@ import (
 	"github.com/1molchuan/1molchuan-code/server/hub"
 )
 
-// runRoster runs `molchuan roster reset`.
+// runRoster runs `trizano-carbon roster reset`.
 func runRoster(defaultData string, args []string) error {
 	if len(args) == 0 || args[0] != "reset" {
 		fmt.Fprint(os.Stderr, usage)
@@ -22,7 +22,7 @@ func runRoster(defaultData string, args []string) error {
 		func(s string) error { drop = append(drop, s); return nil })
 	fs.Parse(args[1:])
 	if fs.NArg() != 0 {
-		return errors.New("usage: molchuan roster reset [--data DIR] [--drop devices/ID|nodes/ID|entries/ID ...]")
+		return errors.New("usage: trizano-carbon roster reset [--data DIR] [--drop devices/ID|nodes/ID|entries/ID ...]")
 	}
 	r, err := hub.ResetRoster(*dataDir, drop)
 	if err != nil {

@@ -283,7 +283,7 @@ func (s nodeEnrollmentService) FinishNodeEnrollment(ctx context.Context, req *hu
 	e.proven = true
 	slog.Info("a node waits for approval", "role", e.role, "title", e.title, "host", e.metadata.Hostname,
 		"os", e.metadata.Os, "arch", e.metadata.Arch, "from", e.remoteAddr,
-		"code", e.code, "approve", "molchuan approve "+e.code)
+		"code", e.code, "approve", "trizano-carbon approve "+e.code)
 	s.m.publishEnrollmentsLocked()
 	return &hubv1.FinishNodeEnrollmentResponse{
 		State: hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_PENDING,

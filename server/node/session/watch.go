@@ -668,7 +668,7 @@ func turnOutcomeToWatch(o nodev1.TurnOutcome) nodev1.WatchOutcome {
 // child sessions need input, appear stalled, or finish their turn.
 func FormatWatchNotice(callbacks []*nodev1.WatchCallback) string {
 	var b strings.Builder
-	b.WriteString("[molchuan watch] Read each watched session's result via \"$MOLCHUAN_CLI\" thread read <ref>, then continue:\n")
+	b.WriteString("[trizano watch] Read each watched session's result via \"$TRIZANO_CLI\" thread read <ref>, then continue:\n")
 	for _, cb := range callbacks {
 		ref := cb.Session
 		if cb.NodeId != "" {
@@ -678,7 +678,7 @@ func FormatWatchNotice(callbacks []*nodev1.WatchCallback) string {
 		if title == "" {
 			title = ref
 		}
-		fmt.Fprintf(&b, "\n- [%s](molchuan-session://%s): %s", title, ref, watchOutcomeLabel(cb.Outcome))
+		fmt.Fprintf(&b, "\n- [%s](trizano-session://%s): %s", title, ref, watchOutcomeLabel(cb.Outcome))
 		if cb.Note != "" {
 			fmt.Fprintf(&b, " (%s)", cb.Note)
 		}

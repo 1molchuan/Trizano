@@ -67,7 +67,7 @@ func (d *Driver) probe(ctx context.Context) (*probed, error) {
 }
 
 func (d *Driver) withAppServer(ctx context.Context, fn func(peer *rpc.Peer, dir string) error) error {
-	dir, err := os.MkdirTemp("", "molchuan-probe-")
+	dir, err := os.MkdirTemp("", "trizano-probe-")
 	if err != nil {
 		return err
 	}
@@ -88,7 +88,7 @@ func (d *Driver) withAppServer(ctx context.Context, fn func(peer *rpc.Peer, dir 
 
 func initialize(ctx context.Context, peer *rpc.Peer) error {
 	if _, err := peer.CallContext(ctx, "initialize", initializeParams{
-		ClientInfo:   clientInfo{Name: "molchuan", Title: "1molchuan-code", Version: version.Version},
+		ClientInfo:   clientInfo{Name: "trizano", Title: "Trizano", Version: version.Version},
 		Capabilities: capabilities{ExperimentalAPI: true, OptOutNotificationMethods: []string{"turn/diff/updated"}},
 	}); err != nil {
 		return fmt.Errorf("codex initialize: %w", err)
@@ -110,7 +110,7 @@ type refuser struct{ peer *rpc.Peer }
 func (r refuser) Notification(string, json.RawMessage) error { return nil }
 
 func (r refuser) Request(id json.RawMessage, method string, _ json.RawMessage) error {
-	return r.peer.ReplyError(id, rpc.MethodNotFound, "1molchuan-code does not handle "+method)
+	return r.peer.ReplyError(id, rpc.MethodNotFound, "Trizano does not handle "+method)
 }
 
 var effortTitles = map[string]string{

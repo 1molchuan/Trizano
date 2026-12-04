@@ -313,7 +313,7 @@ func TestMigrateTerminalShell(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`INSERT INTO terminals (id, workspace, dir, title, agent, script, tmux_session, create_time)
-		VALUES ('t1', 'workspaces/w', '/tmp', 'zsh', '', '', 'molchuan-t1', 100)`); err != nil {
+		VALUES ('t1', 'workspaces/w', '/tmp', 'zsh', '', '', 'trizano-t1', 100)`); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
@@ -330,7 +330,7 @@ func TestMigrateTerminalShell(t *testing.T) {
 		Dir:         "/tmp",
 		Title:       "bash",
 		Shell:       "bash",
-		TmuxSession: "molchuan-t2",
+		TmuxSession: "trizano-t2",
 		CreateTime:  200,
 	}); err != nil {
 		t.Fatal(err)

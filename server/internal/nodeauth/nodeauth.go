@@ -177,7 +177,7 @@ func LoadOrCreateKey(path string) (*ecdsa.PrivateKey, []byte, error) {
 // parent directory fsync so credentials survive power loss or crash.
 func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, ".molchuan-tmp-*")
+	tmp, err := os.CreateTemp(dir, ".trizano-tmp-*")
 	if err != nil {
 		return err
 	}

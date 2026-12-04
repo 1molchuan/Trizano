@@ -164,14 +164,14 @@ func (w *workspaces) update(name string, title *string, scripts *nodev1.ProjectS
 	return ws, nil
 }
 
-// listScripts merges scripts from the app, the workspace's .molchuan/scripts.json,
+// listScripts merges scripts from the app, the workspace's .trizano/scripts.json,
 // and the node's scripts.json in that order.
 func (w *workspaces) listScripts(name string) ([]*nodev1.ProjectScript, error) {
 	ws, err := w.get(name)
 	if err != nil {
 		return nil, err
 	}
-	repo, err := loadScriptManifest(filepath.Join(ws.Path, ".molchuan", "scripts.json"), "repo:", nodev1.ScriptSource_SCRIPT_SOURCE_REPOSITORY)
+	repo, err := loadScriptManifest(filepath.Join(ws.Path, ".trizano", "scripts.json"), "repo:", nodev1.ScriptSource_SCRIPT_SOURCE_REPOSITORY)
 	if err != nil {
 		return nil, err
 	}
@@ -195,7 +195,7 @@ func (w *workspaces) script(name, id string) (*nodev1.ProjectScript, error) {
 	var list []*nodev1.ProjectScript
 	switch {
 	case strings.HasPrefix(id, "repo:"):
-		list, err = loadScriptManifest(filepath.Join(ws.Path, ".molchuan", "scripts.json"), "repo:", nodev1.ScriptSource_SCRIPT_SOURCE_REPOSITORY)
+		list, err = loadScriptManifest(filepath.Join(ws.Path, ".trizano", "scripts.json"), "repo:", nodev1.ScriptSource_SCRIPT_SOURCE_REPOSITORY)
 	case strings.HasPrefix(id, "node:"):
 		list, err = loadScriptManifest(w.nodeScripts, "node:", nodev1.ScriptSource_SCRIPT_SOURCE_NODE)
 	default:

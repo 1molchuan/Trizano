@@ -8,7 +8,7 @@ import (
 )
 
 func TestInstallManagedSkillRespectsUserEdits(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "molchuan-delegation")
+	dir := filepath.Join(t.TempDir(), "trizano-delegation")
 	if err := installManagedSkill(dir, "v1 content"); err != nil {
 		t.Fatal(err)
 	}

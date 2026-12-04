@@ -234,7 +234,7 @@ func Join(ctx context.Context, layout Layout, opts JoinOptions) (Entries, error)
 		fmt.Fprintf(out, "  节点名:   %s\n", title)
 		fmt.Fprintf(out, "  系统:     %s/%s (%s@%s)\n", runtime.GOOS, runtime.GOARCH, username, hostname)
 		fmt.Fprintf(out, "  验证码:   %s\n", startRes.Code)
-		fmt.Fprintf(out, "请在 Web / 安卓端输入此 6 位验证码批准，或在 Hub 机器上运行：\n  molchuan approve %s\n", startRes.Code)
+		fmt.Fprintf(out, "请在 Web / 安卓端输入此 6 位验证码批准，或在 Hub 机器上运行：\n  trizano-carbon approve %s\n", startRes.Code)
 		if opts.OnCode != nil {
 			opts.OnCode(startRes.Code, hubFP)
 		}
@@ -252,7 +252,7 @@ func Join(ctx context.Context, layout Layout, opts JoinOptions) (Entries, error)
 			case hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_DENIED:
 				return Entries{}, errors.New("节点注册请求已被拒绝")
 			case hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_EXPIRED:
-				return Entries{}, errors.New("节点注册请求已过期，请重新运行 molchuan-node join")
+				return Entries{}, errors.New("节点注册请求已过期，请重新运行 trizano-h3 join")
 			default:
 				continue
 			}
@@ -269,9 +269,9 @@ func Join(ctx context.Context, layout Layout, opts JoinOptions) (Entries, error)
 	}
 	fmt.Fprintf(out, "注册成功！节点 ID: %s\n配置已写入: %s\n", nodeID, layout.Entries())
 	if def, err := DefaultLayout(); err == nil && def.Root == layout.Root {
-		fmt.Fprintf(out, "运行以下命令启动节点并连接到 Hub：\n  molchuan-node serve\n")
+		fmt.Fprintf(out, "运行以下命令启动节点并连接到 Hub：\n  trizano-h3 serve\n")
 	} else {
-		fmt.Fprintf(out, "运行以下命令启动节点并连接到 Hub：\n  molchuan-node serve --root %s\n", layout.Root)
+		fmt.Fprintf(out, "运行以下命令启动节点并连接到 Hub：\n  trizano-h3 serve --root %s\n", layout.Root)
 	}
 	return e, nil
 }

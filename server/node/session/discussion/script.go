@@ -154,7 +154,7 @@ func runScriptPhase(
 	thread.SetMaxExecutionSteps(maxStarlarkSteps)
 	var loadedHelper starlark.StringDict
 	thread.Load = func(th *starlark.Thread, module string) (starlark.StringDict, error) {
-		if module != HelperModule {
+		if !isHelperModule(module) {
 			return nil, fmt.Errorf("disallowed load %q", module)
 		}
 		if loadedHelper != nil {

@@ -29,20 +29,20 @@ import (
 // Layout is where a node keeps its files.
 type Layout struct{ Root string }
 
-// DefaultLayout is ~/.1molchuan/node.
+// DefaultLayout is ~/.trizano/node.
 func DefaultLayout() (Layout, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return Layout{}, err
 	}
-	return Layout{Root: filepath.Join(home, ".1molchuan", "node")}, nil
+	return Layout{Root: filepath.Join(home, ".trizano", "node")}, nil
 }
 
 func (l Layout) Socket() string     { return filepath.Join(l.Root, "run", "node.sock") }
 func (l Layout) OrchDir() string    { return filepath.Join(l.Root, "orch") }
 func (l Layout) OrchSocket() string { return filepath.Join(l.Root, "orch", "s.sock") }
 func (l Layout) OrchCLI() string {
-	name := "molchuan-node"
+	name := "trizano-h3"
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
@@ -51,7 +51,7 @@ func (l Layout) OrchCLI() string {
 
 // BuildBin is where InstallBuild places an executable for build.
 func (l Layout) BuildBin(build string) string {
-	name := "molchuan-node"
+	name := "trizano-h3"
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
@@ -95,6 +95,17 @@ func (r Restart) Error() string { return "restart with " + r.Exe }
 // and the roster name until the roster removes the node. Every
 // connection carries HTTP/2 without TLS (prior knowledge).
 func Serve(ctx context.Context, layout Layout) error {
+	legacyRunning, err := MigrateLegacyRoot(layout)
+	if err != nil {
+		return err
+	}
+	if legacyRunning {
+		legacy, err := legacyLayout()
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("旧版节点还在运行（%s），先用旧程序 stop 停掉它", legacy.Root)
+	}
 	if err := os.MkdirAll(filepath.Dir(layout.Socket()), 0o700); err != nil {
 		return err
 	}
@@ -212,7 +223,18 @@ func copyOrchCLI(dst string) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(dst, data, 0o700)
+	if err := writeFileAtomic(dst, data, 0o700); err != nil {
+		return err
+	}
+	legacyName := "molchuan-node"
+	if runtime.GOOS == "windows" {
+		legacyName += ".exe"
+	}
+	legacy := filepath.Join(filepath.Dir(dst), legacyName)
+	if err := os.Remove(legacy); err != nil && !errors.Is(err, os.ErrNotExist) {
+		slog.Warn("remove legacy orch CLI", "path", legacy, "err", err)
+	}
+	return nil
 }
 
 // lockWait is how long a starting daemon waits for the one before it, which
@@ -299,9 +321,25 @@ const daemonStartTimeout = 15 * time.Second
 // first when none is running. The hub reaches a node by running attach,
 // locally or over ssh.
 func Attach(ctx context.Context, layout Layout, stdin io.Reader, stdout io.Writer) error {
-	conn, err := dialDaemon(ctx, layout)
+	legacyRunning, err := MigrateLegacyRoot(layout)
 	if err != nil {
 		return err
+	}
+	var conn *net.UnixConn
+	if legacyRunning {
+		legacy, err := legacyLayout()
+		if err != nil {
+			return err
+		}
+		conn, err = dial(legacy)
+		if err != nil {
+			return err
+		}
+	} else {
+		conn, err = dialDaemon(ctx, layout)
+		if err != nil {
+			return err
+		}
 	}
 	defer conn.Close()
 	go func() {

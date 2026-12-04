@@ -25,7 +25,7 @@ func Backup(dataDir, outPath, passphrase string) error {
 	if err != nil {
 		return err
 	}
-	snapDir, err := os.MkdirTemp("", "molchuan-backup-*")
+	snapDir, err := os.MkdirTemp("", "trizano-backup-*")
 	if err != nil {
 		return err
 	}

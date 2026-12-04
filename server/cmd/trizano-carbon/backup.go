@@ -11,7 +11,7 @@ import (
 	"github.com/1molchuan/1molchuan-code/server/hub"
 )
 
-const backupPassphraseEnv = "MOLCHUAN_BACKUP_PASSPHRASE"
+const backupPassphraseEnv = "TRIZANO_BACKUP_PASSPHRASE"
 
 func runBackup(defaultData string, args []string) error {
 	fs := flag.NewFlagSet("backup", flag.ExitOnError)
@@ -19,7 +19,7 @@ func runBackup(defaultData string, args []string) error {
 	outFile := fs.String("out", "", "output backup archive file")
 	fs.Parse(args)
 	if *outFile == "" || fs.NArg() != 0 {
-		return errors.New("usage: molchuan backup [--data DIR] --out FILE")
+		return errors.New("usage: trizano-carbon backup [--data DIR] --out FILE")
 	}
 	pass, err := readPassphrase(true)
 	if err != nil {
@@ -39,7 +39,7 @@ func runRestore(defaultData string, args []string) error {
 	force := fs.Bool("force", false, "move existing non-empty data directory aside before restoring")
 	fs.Parse(args)
 	if *inFile == "" || fs.NArg() != 0 {
-		return errors.New("usage: molchuan restore [--data DIR] --in FILE [--force]")
+		return errors.New("usage: trizano-carbon restore [--data DIR] --in FILE [--force]")
 	}
 	pass, err := readPassphrase(false)
 	if err != nil {

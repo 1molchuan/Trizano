@@ -29,9 +29,9 @@ Get-ChildItem -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss' -Erro
 `
 
 const (
-	probeWindowsMark = "__MOLCHUAN_WINDOWS__"
-	probeShellMark   = "__MOLCHUAN_SHELL__"
-	probeWSLMark     = "__MOLCHUAN_WSL__"
+	probeWindowsMark = "__TRIZANO_WINDOWS__"
+	probeShellMark   = "__TRIZANO_SHELL__"
+	probeWSLMark     = "__TRIZANO_WSL__"
 )
 
 // powerShellCommand is a command line that runs script in Windows

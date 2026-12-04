@@ -37,7 +37,7 @@ var scriptIcons = map[string]nodev1.ScriptIcon{
 	"configure": nodev1.ScriptIcon_SCRIPT_ICON_CONFIGURE,
 }
 
-// loadScriptManifest parses a workspace (.molchuan/scripts.json) or node
+// loadScriptManifest parses a workspace (.trizano/scripts.json) or node
 // (scripts.json) manifest file. A missing file means no scripts.
 func loadScriptManifest(path, prefix string, source nodev1.ScriptSource) ([]*nodev1.ProjectScript, error) {
 	data, err := os.ReadFile(path)

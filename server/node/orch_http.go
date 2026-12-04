@@ -17,7 +17,7 @@ import (
 const maxOrchBodyBytes = 2 << 20
 
 // orchHandler serves POST /internal/orch/{method} on the node's orch unix
-// socket (<root>/orch/s.sock) for agent subprocesses running `molchuan-node
+// socket (<root>/orch/s.sock) for agent subprocesses running `trizano-h3
 // delegate|thread ...`. Every request is authenticated with a session-bound
 // HMAC token.
 type orchHandler struct{ n *Node }

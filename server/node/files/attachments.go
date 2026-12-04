@@ -147,7 +147,7 @@ func (a *Attachments) Resolve(id string) (driver.Attachment, error) {
 		return driver.Attachment{}, fileError(err)
 	}
 	for _, e := range entries {
-		if e.IsDir() || strings.HasPrefix(e.Name(), ".molchuan-upload-") {
+		if e.IsDir() || strings.HasPrefix(e.Name(), ".trizano-upload-") {
 			continue
 		}
 		name := e.Name()
@@ -214,7 +214,7 @@ func sanitizeAttachmentName(raw string) string {
 		raw = raw[i+1:]
 	}
 	raw = strings.TrimSpace(strings.ReplaceAll(raw, "\x00", ""))
-	if raw == "" || raw == "." || raw == ".." || strings.HasPrefix(raw, ".molchuan-upload-") {
+	if raw == "" || raw == "." || raw == ".." || strings.HasPrefix(raw, ".trizano-upload-") {
 		return "file"
 	}
 	return raw

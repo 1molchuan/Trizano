@@ -26,8 +26,13 @@ const (
 	// ManifestFilename is the JSONC manifest listing discussion modes.
 	ManifestFilename = "discussion-modes.json"
 	// HelperModule is the only Starlark module that mode scripts may load in P1.
-	HelperModule = "@molchuan//discussion.star"
+	HelperModule       = "@trizano//discussion.star"
+	legacyHelperModule = "@molchuan//discussion.star"
 )
+
+func isHelperModule(mod string) bool {
+	return mod == HelperModule || mod == legacyHelperModule
+}
 
 // StarlarkOptions configures the Starlark dialect used by discussion mode scripts.
 var StarlarkOptions = syntax.FileOptions{
@@ -76,7 +81,7 @@ func Guide() string {
 	return string(b)
 }
 
-// HelperScript returns the embedded `@molchuan//discussion.star` source.
+// HelperScript returns the embedded `@trizano//discussion.star` source.
 func HelperScript() string {
 	b, err := builtinModesFS.ReadFile("modes/discussion.star")
 	if err != nil {
@@ -86,7 +91,7 @@ func HelperScript() string {
 }
 
 // LoadModes reads discussion modes from built-in assets, `<nodeRoot>/discussion-modes.json`,
-// and `<workspaceDir>/.molchuan/discussion-modes.json`, overriding by id with
+// and `<workspaceDir>/.trizano/discussion-modes.json`, overriding by id with
 // precedence workspace > user > builtin. Invalid entries are returned with a
 // non-empty Error without affecting sibling modes.
 func LoadModes(nodeRoot, workspaceDir string) []*nodev1.DiscussionModeInfo {
@@ -126,7 +131,7 @@ func LoadModes(nodeRoot, workspaceDir string) []*nodev1.DiscussionModeInfo {
 		merge(loadDiskModes(filepath.Join(nodeRoot, ManifestFilename), "user"))
 	}
 	if workspaceDir != "" {
-		merge(loadDiskModes(filepath.Join(workspaceDir, ".molchuan", ManifestFilename), "workspace"))
+		merge(loadDiskModes(filepath.Join(workspaceDir, ".trizano", ManifestFilename), "workspace"))
 	}
 	return out
 }
@@ -375,7 +380,7 @@ func validateScript(filename string, src []byte) error {
 		switch s := stmt.(type) {
 		case *syntax.LoadStmt:
 			mod, ok := s.Module.Value.(string)
-			if !ok || mod != HelperModule {
+			if !ok || !isHelperModule(mod) {
 				return fmt.Errorf("%s: load 仅允许加载 %q（收到 %q）", s.Load.String(), HelperModule, s.Module.Raw)
 			}
 			for _, sym := range s.From {
@@ -416,7 +421,7 @@ func isSingleParamDef(def *syntax.DefStmt) bool {
 }
 
 // CreateMode writes either a workspace override of a built-in/user mode or a
-// brand-new workspace mode into `<workspaceDir>/.molchuan/`.
+// brand-new workspace mode into `<workspaceDir>/.trizano/`.
 func CreateMode(nodeRoot, workspaceDir string, req *nodev1.CreateDiscussionModeRequest) (*nodev1.CreateDiscussionModeResponse, error) {
 	infos := LoadModes(nodeRoot, workspaceDir)
 	from := strings.ToLower(strings.TrimSpace(req.From))
@@ -502,8 +507,8 @@ func CreateMode(nodeRoot, workspaceDir string, req *nodev1.CreateDiscussionModeR
 	}
 
 	scriptRel := "modes/" + strings.ReplaceAll(id, "-", "_") + ".star"
-	wsScriptPath := ".molchuan/" + scriptRel
-	cfgDir := filepath.Join(workspaceDir, ".molchuan")
+	wsScriptPath := ".trizano/" + scriptRel
+	cfgDir := filepath.Join(workspaceDir, ".trizano")
 	scriptDisk := filepath.Join(cfgDir, filepath.FromSlash(scriptRel))
 	if _, err := os.Stat(scriptDisk); err == nil {
 		return nil, connect.Errorf(connect.CodeAlreadyExists, "脚本文件 %q 已存在", wsScriptPath)
@@ -533,24 +538,24 @@ func CreateMode(nodeRoot, workspaceDir string, req *nodev1.CreateDiscussionModeR
 	}
 
 	return &nodev1.CreateDiscussionModeResponse{
-		ManifestPath: ".molchuan/" + ManifestFilename,
+		ManifestPath: ".trizano/" + ManifestFilename,
 		ScriptPath:   wsScriptPath,
 		Id:           id,
 	}, nil
 }
 
-// DeleteMode removes a workspace mode from `<workspaceDir>/.molchuan/discussion-modes.json`
+// DeleteMode removes a workspace mode from `<workspaceDir>/.trizano/discussion-modes.json`
 // using a hujson Patch (preserving comments and formatting), removes the manifest
-// when no modes remain, deletes the script file when it lives inside `.molchuan/`
-// and is unreferenced by siblings, and prunes empty `.molchuan/modes/` and
-// `.molchuan/` directories. It returns the workspace-relative paths modified or deleted.
+// when no modes remain, deletes the script file when it lives inside `.trizano/`
+// and is unreferenced by siblings, and prunes empty `.trizano/modes/` and
+// `.trizano/` directories. It returns the workspace-relative paths modified or deleted.
 func DeleteMode(workspaceDir, id string) ([]string, error) {
 	key := strings.ToLower(strings.TrimSpace(id))
 	if key == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, "模式 id 不能为空")
 	}
 
-	cfgDir := filepath.Join(workspaceDir, ".molchuan")
+	cfgDir := filepath.Join(workspaceDir, ".trizano")
 	manifestDisk := filepath.Join(cfgDir, ManifestFilename)
 	raw, err := os.ReadFile(manifestDisk)
 	if err != nil {
@@ -590,7 +595,7 @@ func DeleteMode(workspaceDir, id string) ([]string, error) {
 		return nil, connect.Errorf(connect.CodeNotFound, "当前仓库不存在模式 %q", id)
 	}
 
-	paths := []string{".molchuan/" + ManifestFilename}
+	paths := []string{".trizano/" + ManifestFilename}
 	if len(parsed.Modes) == 1 {
 		if err := os.Remove(manifestDisk); err != nil {
 			return nil, connect.Errorf(connect.CodeInternal, "删除清单文件失败：%v", err)
@@ -622,7 +627,7 @@ func DeleteMode(workspaceDir, id string) ([]string, error) {
 			}
 			if !referenced {
 				if err := os.Remove(targetDisk); err == nil {
-					paths = append(paths, ".molchuan/"+filepath.ToSlash(rel))
+					paths = append(paths, ".trizano/"+filepath.ToSlash(rel))
 				} else if !errors.Is(err, os.ErrNotExist) {
 					return nil, connect.Errorf(connect.CodeInternal, "删除脚本文件失败：%v", err)
 				}

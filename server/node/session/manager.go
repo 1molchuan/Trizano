@@ -494,7 +494,7 @@ func (m *Manager) LocalNodeID() string {
 }
 
 // SetCLIEnv configures the environment variables injected into agent
-// subprocesses so they can invoke `molchuan-node delegate/thread`.
+// subprocesses so they can invoke `trizano-h3 delegate/thread`.
 func (m *Manager) SetCLIEnv(cliPath, socketPath string) {
 	m.mu.Lock()
 	m.cliPath, m.socketPath = cliPath, socketPath
@@ -580,13 +580,13 @@ func (m *Manager) sessionEnv(sessionName string, hopCount int) []string {
 		return nil
 	}
 	env := []string{
-		"MOLCHUAN_CLI=" + cliPath,
-		"MOLCHUAN_SOCKET=" + socketPath,
-		"MOLCHUAN_SESSION=" + sessionName,
-		"MOLCHUAN_SESSION_TOKEN=" + m.tokens.Issue(sessionName, hopCount),
+		"TRIZANO_CLI=" + cliPath,
+		"TRIZANO_SOCKET=" + socketPath,
+		"TRIZANO_SESSION=" + sessionName,
+		"TRIZANO_SESSION_TOKEN=" + m.tokens.Issue(sessionName, hopCount),
 	}
 	if localID != "" {
-		env = append(env, "MOLCHUAN_NODE="+localID)
+		env = append(env, "TRIZANO_NODE="+localID)
 	}
 	return env
 }

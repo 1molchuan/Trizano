@@ -60,7 +60,7 @@ var exe = map[bool]string{true: ".exe"}[runtime.GOOS == "windows"]
 func tools(t *testing.T) string {
 	t.Helper()
 	bin := t.TempDir()
-	build(t, filepath.Join(bin, "molchuan-node"+exe), "../cmd/molchuan-node")
+	build(t, filepath.Join(bin, "trizano-h3"+exe), "../cmd/trizano-h3")
 	build(t, filepath.Join(bin, "claude"+exe), "./testdata/fakeclaude")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return bin
@@ -71,7 +71,7 @@ func startHub(t *testing.T, bin string, cfg hub.Config) *testHub {
 	local := node.Layout{Root: t.TempDir()}
 	t.Cleanup(func() { stopDaemon(t, local) })
 	cfg.DataDir = t.TempDir()
-	cfg.Local = nodes.LocalDialer{Bin: filepath.Join(bin, "molchuan-node"+exe), Root: local.Root}
+	cfg.Local = nodes.LocalDialer{Bin: filepath.Join(bin, "trizano-h3"+exe), Root: local.Root}
 	th := runHub(t, cfg)
 	_, signIn := pairDevice(t, th, "test runner")
 	th.token = signIn.Token

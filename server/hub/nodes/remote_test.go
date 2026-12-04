@@ -51,8 +51,8 @@ func TestCommand(t *testing.T) {
 	}
 
 	sshWSL := &RemoteDialer{SSH: ssh, Host: "win-pc", Distro: "Ubuntu"}
-	cmd, err = sshWSL.command(t.Context(), "dd", "of=/home/me/.1molchuan/bin/0123456789ab/molchuan-node.partial", "bs=65536")
-	if want := "wsl.exe -d Ubuntu --exec dd of=/home/me/.1molchuan/bin/0123456789ab/molchuan-node.partial bs=65536"; err != nil || tail(cmd) != want {
+	cmd, err = sshWSL.command(t.Context(), "dd", "of=/home/me/.trizano/bin/0123456789ab/trizano-h3.partial", "bs=65536")
+	if want := "wsl.exe -d Ubuntu --exec dd of=/home/me/.trizano/bin/0123456789ab/trizano-h3.partial bs=65536"; err != nil || tail(cmd) != want {
 		t.Errorf("ssh WSL command %q, %v; want %s", cmd.Args, err, want)
 	}
 	// cmd.exe would take these apart: no quoting serves it and PowerShell.
@@ -83,7 +83,7 @@ func TestPowerShellCommand(t *testing.T) {
 }
 
 func TestParseWindowsProbe(t *testing.T) {
-	w, err := parseWindowsProbe("#< CLIXML\r\n__MOLCHUAN_WINDOWS__ ARM64\r\n__MOLCHUAN_SHELL__ \r\n__MOLCHUAN_WSL__ Ubuntu-24.04\r\n__MOLCHUAN_WSL__ docker-desktop-data\r\n__MOLCHUAN_WSL__ Debian\r\n")
+	w, err := parseWindowsProbe("#< CLIXML\r\n__TRIZANO_WINDOWS__ ARM64\r\n__TRIZANO_SHELL__ \r\n__TRIZANO_WSL__ Ubuntu-24.04\r\n__TRIZANO_WSL__ docker-desktop-data\r\n__TRIZANO_WSL__ Debian\r\n")
 	if err != nil || w.arch != "ARM64" || w.shell != "" || !slices.Equal(w.distros, []string{"Ubuntu-24.04", "Debian"}) {
 		t.Fatalf("probe %+v, %v", w, err)
 	}
@@ -122,8 +122,8 @@ func TestWindowsHostAnswers(t *testing.T) {
 
 func TestWindowsDir(t *testing.T) {
 	for in, want := range map[string][2]string{
-		".1molchuan":         {".1molchuan", `.\.1molchuan`},
-		"~/.1molchuan":       {".1molchuan", `.\.1molchuan`},
+		".trizano":         {".trizano", `.\.trizano`},
+		"~/.trizano":       {".trizano", `.\.trizano`},
 		"C:/Users/me/remote": {"/C:/Users/me/remote", `C:\Users\me\remote`},
 		`c:\temp\remote`:    {"/C:/temp/remote", `C:\temp\remote`},
 	} {
@@ -132,7 +132,7 @@ func TestWindowsDir(t *testing.T) {
 			t.Errorf("%q: sftp %q, cmd %q, %v; want %q", in, d.sftp(), d.cmd(), err, want)
 		}
 	}
-	for _, in := range []string{"/srv/molchuan", "my dir", "a&b", "C:/Program Files/x"} {
+	for _, in := range []string{"/srv/trizano", "my dir", "a&b", "C:/Program Files/x"} {
 		if _, err := parseWindowsDir(in); err == nil {
 			t.Errorf("took %q", in)
 		}
@@ -143,40 +143,40 @@ func TestWindowsDir(t *testing.T) {
 // names it when whole. A local path, like the desktop app's under Program
 // Files, is quoted for sftp.
 func TestUploadBatch(t *testing.T) {
-	relative, _ := parseWindowsDir(".1molchuan")
-	got := uploadBatch("/Users/me/Library/Application Support/Trizano/dist/molchuan-node_windows_amd64.exe", relative.join("bin", "0123456789ab", "molchuan-node.exe"))
-	want := `-mkdir .1molchuan
--mkdir .1molchuan/bin
--mkdir .1molchuan/bin/0123456789ab
-put "/Users/me/Library/Application Support/Trizano/dist/molchuan-node_windows_amd64.exe" .1molchuan/bin/0123456789ab/molchuan-node.exe.partial
-rename .1molchuan/bin/0123456789ab/molchuan-node.exe.partial .1molchuan/bin/0123456789ab/molchuan-node.exe
+	relative, _ := parseWindowsDir(".trizano")
+	got := uploadBatch("/Users/me/Library/Application Support/Trizano/dist/trizano-h3_windows_amd64.exe", relative.join("bin", "0123456789ab", "trizano-h3.exe"))
+	want := `-mkdir .trizano
+-mkdir .trizano/bin
+-mkdir .trizano/bin/0123456789ab
+put "/Users/me/Library/Application Support/Trizano/dist/trizano-h3_windows_amd64.exe" .trizano/bin/0123456789ab/trizano-h3.exe.partial
+rename .trizano/bin/0123456789ab/trizano-h3.exe.partial .trizano/bin/0123456789ab/trizano-h3.exe
 `
 	if got != want {
 		t.Errorf("batch:\n%s\nwant:\n%s", got, want)
 	}
-	absolute, _ := parseWindowsDir("C:/molchuan")
-	program := absolute.join("bin", "0123456789ab", "molchuan-node.exe")
-	if got := uploadBatch("/dist/x.exe", program); !strings.HasPrefix(got, "-mkdir /C:/molchuan\n-mkdir /C:/molchuan/bin\n") || !strings.Contains(got, "rename /C:/molchuan/bin/0123456789ab/molchuan-node.exe.partial /C:/molchuan/bin/0123456789ab/molchuan-node.exe\n") {
+	absolute, _ := parseWindowsDir("C:/trizano")
+	program := absolute.join("bin", "0123456789ab", "trizano-h3.exe")
+	if got := uploadBatch("/dist/x.exe", program); !strings.HasPrefix(got, "-mkdir /C:/trizano\n-mkdir /C:/trizano/bin\n") || !strings.Contains(got, "rename /C:/trizano/bin/0123456789ab/trizano-h3.exe.partial /C:/trizano/bin/0123456789ab/trizano-h3.exe\n") {
 		t.Errorf("absolute batch:\n%s", got)
 	}
-	if program.cmd() != `C:\molchuan\bin\0123456789ab\molchuan-node.exe` {
+	if program.cmd() != `C:\trizano\bin\0123456789ab\trizano-h3.exe` {
 		t.Errorf("attach runs %s", program.cmd())
 	}
 	// On a hub on Windows the path has backslashes, which sftp unescapes.
-	if q := sshx.SFTPQuote(`C:\Program Files\Trizano\dist\molchuan-node_windows_amd64.exe`); q != `"C:\\Program Files\\Trizano\\dist\\molchuan-node_windows_amd64.exe"` {
+	if q := sshx.SFTPQuote(`C:\Program Files\Trizano\dist\trizano-h3_windows_amd64.exe`); q != `"C:\\Program Files\\Trizano\\dist\\trizano-h3_windows_amd64.exe"` {
 		t.Errorf("quoted %s", q)
 	}
 }
 
 func TestDistFor(t *testing.T) {
 	dir := t.TempDir()
-	for _, name := range []string{"molchuan-node_linux_amd64", "molchuan-node_windows_amd64.exe"} {
+	for _, name := range []string{"trizano-h3_linux_amd64", "trizano-h3_windows_amd64.exe"} {
 		os.WriteFile(filepath.Join(dir, name), nil, 0o700)
 	}
-	if path, err := (Dist{Dir: dir}).For("windows", "amd64"); err != nil || filepath.Base(path) != "molchuan-node_windows_amd64.exe" {
+	if path, err := (Dist{Dir: dir}).For("windows", "amd64"); err != nil || filepath.Base(path) != "trizano-h3_windows_amd64.exe" {
 		t.Errorf("windows: %s, %v", path, err)
 	}
-	if path, err := (Dist{Dir: dir}).For("linux", "amd64"); err != nil || filepath.Base(path) != "molchuan-node_linux_amd64" {
+	if path, err := (Dist{Dir: dir}).For("linux", "amd64"); err != nil || filepath.Base(path) != "trizano-h3_linux_amd64" {
 		t.Errorf("linux: %s, %v", path, err)
 	}
 }

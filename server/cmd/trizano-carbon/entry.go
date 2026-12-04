@@ -12,7 +12,7 @@ import (
 	"github.com/1molchuan/1molchuan-code/server/hub"
 )
 
-// runEntry runs `molchuan entry join`.
+// runEntry runs `trizano-carbon entry join`.
 func runEntry(defaultData string, args []string) error {
 	if len(args) == 0 || args[0] != "join" {
 		fmt.Fprint(os.Stderr, usage)
@@ -26,7 +26,7 @@ func runEntry(defaultData string, args []string) error {
 	url := fs.Arg(0)
 	fs.Parse(fs.Args()[min(1, fs.NArg()):])
 	if url == "" || fs.NArg() != 0 {
-		return errors.New("usage: molchuan entry join URL [--data DIR] [--origin ORIGIN]")
+		return errors.New("usage: trizano-carbon entry join URL [--data DIR] [--origin ORIGIN]")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

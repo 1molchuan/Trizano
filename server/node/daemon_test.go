@@ -116,9 +116,9 @@ func TestServeCreatesNodeKey(t *testing.T) {
 // which is this test binary, as TestOrchSocketAgent.
 func TestOrchSocket(t *testing.T) {
 	fakeClaude(t)
-	t.Setenv("MOLCHUAN_TEST_ORCH_AGENT", "1")
+	t.Setenv("TRIZANO_TEST_ORCH_AGENT", "1")
 	layout := serveDaemon(t)
-	name := startSession(t, layout, "molchuan-cli: -test.run=^TestOrchSocketAgent$")
+	name := startSession(t, layout, "trizano-cli: -test.run=^TestOrchSocketAgent$")
 	var out string
 	eventually(t, "the CLI to exit", func() bool {
 		out = admin(t, layout, "show", name)
@@ -132,13 +132,13 @@ func TestOrchSocket(t *testing.T) {
 // TestOrchSocketAgent calls the daemon with the environment an agent gets:
 // orch/s.sock serves the orchestration endpoints and none of node.v1.
 func TestOrchSocketAgent(t *testing.T) {
-	if os.Getenv("MOLCHUAN_TEST_ORCH_AGENT") == "" {
+	if os.Getenv("TRIZANO_TEST_ORCH_AGENT") == "" {
 		t.Skip("run by TestOrchSocket")
 	}
 	client := &http.Client{Transport: &http2.Transport{
 		AllowHTTP: true,
 		DialTLSContext: func(context.Context, string, string, *tls.Config) (net.Conn, error) {
-			return net.Dial("unix", os.Getenv("MOLCHUAN_SOCKET"))
+			return net.Dial("unix", os.Getenv("TRIZANO_SOCKET"))
 		},
 	}}
 	for path, want := range map[string]int{
@@ -146,7 +146,7 @@ func TestOrchSocketAgent(t *testing.T) {
 		nodev1connect.SystemServiceGetInfoProcedure: http.StatusNotFound,
 	} {
 		req, _ := http.NewRequest(http.MethodPost, "http://node"+path, strings.NewReader("{}"))
-		req.Header.Set("Authorization", "Bearer "+os.Getenv("MOLCHUAN_SESSION_TOKEN"))
+		req.Header.Set("Authorization", "Bearer "+os.Getenv("TRIZANO_SESSION_TOKEN"))
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := client.Do(req)
 		if err != nil {

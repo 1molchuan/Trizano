@@ -258,7 +258,7 @@ func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
 	)
 
 	if m.tmuxBin != "" && m.store != nil {
-		candidate := "molchuan-" + id
+		candidate := "trizano-" + id
 		exitFile := m.tmuxExitFile(id)
 		_ = os.Remove(exitFile)
 		_ = os.MkdirAll(filepath.Dir(m.tmuxSocket), 0o700)

@@ -17,7 +17,7 @@ import (
 )
 
 func TestHelperHoldHubLock(t *testing.T) {
-	hubDir := os.Getenv("MOLCHUAN_TEST_HOLD_LOCK_DIR")
+	hubDir := os.Getenv("TRIZANO_TEST_HOLD_LOCK_DIR")
 	if hubDir == "" {
 		return
 	}
@@ -46,9 +46,9 @@ func TestStartCleansStaleTauriLock(t *testing.T) {
 	m, _ := newTestManager(t)
 	hubDir := m.hubDataDir()
 
-	// Spawn a child holding hub.lock + hub.pid like a crashed Tauri molchuan sidecar.
+	// Spawn a child holding hub.lock + hub.pid like a crashed Tauri trizano-carbon sidecar.
 	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperHoldHubLock$")
-	cmd.Env = append(os.Environ(), "MOLCHUAN_TEST_HOLD_LOCK_DIR="+hubDir)
+	cmd.Env = append(os.Environ(), "TRIZANO_TEST_HOLD_LOCK_DIR="+hubDir)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)

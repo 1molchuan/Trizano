@@ -1,10 +1,10 @@
-// Command molchuan-node is the per-machine daemon of 1molchuan-code.
+// Command trizano-h3 is the per-machine daemon of Trizano.
 //
-//	molchuan-node serve                   run the daemon in the foreground
-//	molchuan-node join <hub-url>          enroll this machine with a hub
-//	molchuan-node attach                  bridge stdio to the daemon, starting it if needed
-//	molchuan-node stop                    have the daemon stop its agents and exit, if it runs
-//	molchuan-node admin <subcommand>      owner emergency CLI over node.sock
+//	trizano-h3 serve                   run the daemon in the foreground
+//	trizano-h3 join <hub-url>          enroll this machine with a hub
+//	trizano-h3 attach                  bridge stdio to the daemon, starting it if needed
+//	trizano-h3 stop                    have the daemon stop its agents and exit, if it runs
+//	trizano-h3 admin <subcommand>      owner emergency CLI over node.sock
 package main
 
 import (
@@ -50,7 +50,7 @@ func main() {
 	}
 
 	flags := flag.NewFlagSet(cmd, flag.ExitOnError)
-	root := flags.String("root", "", "state directory (default ~/.1molchuan/node)")
+	root := flags.String("root", "", "state directory (default ~/.trizano/node)")
 	var joinTitle *string
 	var allowInsecureHTTP *bool
 	switch cmd {
@@ -85,7 +85,7 @@ func main() {
 		}
 	case "join":
 		if flags.NArg() != 1 {
-			fmt.Fprintln(os.Stderr, "usage: molchuan-node join [--root DIR] [--title NAME] [--allow-insecure-http] <hub-url>")
+			fmt.Fprintln(os.Stderr, "usage: trizano-h3 join [--root DIR] [--title NAME] [--allow-insecure-http] <hub-url>")
 			os.Exit(2)
 		}
 		_, err = node.Join(ctx, layout, node.JoinOptions{
@@ -107,7 +107,7 @@ func main() {
 }
 
 // reorderFlagsFirst lets flags appear after the positional hub URL in
-// `molchuan-node join https://hub --allow-insecure-http --root /tmp/node`.
+// `trizano-h3 join https://hub --allow-insecure-http --root /tmp/node`.
 func reorderFlagsFirst(args []string, takesValue map[string]bool) []string {
 	var flags, pos []string
 	for i := 0; i < len(args); i++ {
@@ -131,11 +131,11 @@ func reorderFlagsFirst(args []string, takesValue map[string]bool) []string {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: molchuan-node serve|join|attach|stop|admin|nodes|delegate|thread|discuss|mcp ...")
+	fmt.Fprintln(os.Stderr, "usage: trizano-h3 serve|join|attach|stop|admin|nodes|delegate|thread|discuss|mcp ...")
 	os.Exit(2)
 }
 
 func fail(err error) {
-	fmt.Fprintln(os.Stderr, "molchuan-node:", err)
+	fmt.Fprintln(os.Stderr, "trizano-h3:", err)
 	os.Exit(1)
 }

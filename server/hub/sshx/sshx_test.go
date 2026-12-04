@@ -61,7 +61,7 @@ func TestQuote(t *testing.T) {
 	cases := map[string]string{
 		"plain":            "'plain'",
 		"it's":             `'it'\''s'`,
-		"~/.1molchuan/bin": "~/'.1molchuan/bin'",
+		"~/.trizano/bin": "~/'.trizano/bin'",
 		"/abs path":        "'/abs path'",
 	}
 	for in, want := range cases {

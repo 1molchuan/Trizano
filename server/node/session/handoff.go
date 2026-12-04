@@ -245,7 +245,7 @@ func BuildHandoff(in HandoffInput) (string, *nodev1.SessionHandoff, error) {
 		fmt.Fprintf(&header, "cwd: %s\n", in.SourceCwd)
 	}
 	fmt.Fprintf(&header, "turns: %d/%d\n", cutoff, len(all))
-	fmt.Fprintf(&header, "read_more: \"$MOLCHUAN_CLI\" thread read %s --messages --from <n> --to <m>\n", ref)
+	fmt.Fprintf(&header, "read_more: \"$TRIZANO_CLI\" thread read %s --messages --from <n> --to <m>\n", ref)
 	if latestPlan != "" {
 		header.WriteString("\n## Active Plan\n")
 		header.WriteString(truncateHeadUTF8(strings.TrimSpace(latestPlan), maxHandoffPlanBytes))
