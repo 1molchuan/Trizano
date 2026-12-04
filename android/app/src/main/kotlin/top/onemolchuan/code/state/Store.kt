@@ -32,10 +32,12 @@ import molchuan.hub.v1.listNodesRequest
 import molchuan.hub.v1.listPairingsRequest
 import molchuan.hub.v1.watchRequest
 import molchuan.node.v1.Agent
+import molchuan.node.v1.AgentRateLimits
 import molchuan.node.v1.Event as NodeEvent
 import molchuan.node.v1.Session
 import molchuan.node.v1.Task
 import molchuan.node.v1.Workspace
+import molchuan.node.v1.getRateLimitsRequest
 import molchuan.node.v1.getSessionViewRequest
 import molchuan.node.v1.listAgentsRequest
 import molchuan.node.v1.listSessionsRequest
@@ -53,6 +55,8 @@ data class NodeData(
     val sessions: Map<String, Session> = emptyMap(),
     /** Tasks of every session, by Task.name. */
     val tasks: Map<String, Task> = emptyMap(),
+    /** Latest account rate limits reported by each agent on this node, by agent id. */
+    val rateLimits: Map<String, AgentRateLimits> = emptyMap(),
     /** How often the node has said hello: a screen loads its timeline again after one, if missing. */
     val hellos: Int = 0,
 )
@@ -268,16 +272,19 @@ class Store(private val hub: Hub) {
         val workspacesDef = async { api.workspaces.listWorkspaces(listWorkspacesRequest {}).getOrThrow().workspacesList }
         val sessionsDef = async { api.sessions.listSessions(listSessionsRequest {}).getOrThrow().sessionsList }
         val tasksDef = async { api.sessions.listTasks(listTasksRequest {}).getOrThrow().tasksList }
+        val rateLimitsDef = async { api.usage.getRateLimits(getRateLimitsRequest {}).getOrThrow().agentsList }
         val agents = agentsDef.await()
         val workspaces = workspacesDef.await()
         val sessions = sessionsDef.await()
         val tasks = tasksDef.await()
+        val rateLimits = rateLimitsDef.await()
         updateNode(nodeId) {
             it.copy(
                 agents = agents,
                 workspaces = workspaces.associateBy { w -> w.name },
                 sessions = sessions.associateBy { x -> x.name },
                 tasks = tasks.associateBy { t -> t.name },
+                rateLimits = rateLimits.associateBy { r -> r.agent },
             )
         }
         val prefix = "$nodeId/"
@@ -385,6 +392,10 @@ class Store(private val hub: Hub) {
                 val key = timelineKey(nodeId, ev.commands.session)
                 val tl = s.timelines[key] ?: return@update s
                 s.copy(timelines = s.timelines + (key to tl.copy(commands = ev.commands.commandsList)))
+            }
+            NodeEvent.KindCase.RATE_LIMITS -> updateNode(nodeId) {
+                val limits = ev.rateLimits.limits
+                it.copy(rateLimits = it.rateLimits + (limits.agent to limits))
             }
             // Streaming browser tabs are web-only; Android uses local port-forwarded previews.
             NodeEvent.KindCase.BROWSER_TAB, NodeEvent.KindCase.BROWSER_TAB_REMOVED, NodeEvent.KindCase.REVIEW -> {}
