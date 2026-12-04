@@ -61,7 +61,7 @@ func (m *Manager) DiscoverNative(ctx context.Context, workspace string) ([]*node
 }
 
 // ImportNative imports (or refreshes when req.Refresh is true) a discovered
-// native conversation into a resumable molchuan session.
+// native conversation into a resumable Trizano session.
 func (m *Manager) ImportNative(ctx context.Context, req *nodev1.ImportNativeSessionRequest) (*nodev1.Session, int32, error) {
 	wsDir, err := m.workspaces.Path(req.Workspace)
 	if err != nil {

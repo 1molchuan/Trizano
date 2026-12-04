@@ -1,110 +1,84 @@
 # Trizano
 
-多设备、多会话、多智能体的统一 AI 编程工作台（Logo 取自正四面体 `CT₄` 分子构型：中心 `C` 代表人与中枢，四周 4 个氚原子 `T` 代表协同的分布式多机节点）。桌面端（Tauri v2，支持「本机独立端点衍生本地 Web」与「同步远端 Hub」双模式）、浏览器 Web 端与 Kotlin 原生安卓客户端实时同步，统一驱动 Claude Code、Codex、Antigravity、Gemini CLI、OpenCode 等智能体。
+自托管的多机编码智能体工作台。一台常开的机器跑 hub，各台电脑、服务器、WSL 和 Windows 主机各跑一个节点；Claude Code、Codex、Antigravity、OpenCode、GitHub Copilot 在节点上干活，你用浏览器、安卓手机或桌面端随时随地统一指挥，各端实时同步。
 
-当前状态：本机与 SSH 多机节点、Claude / Codex / ACP（Antigravity、Gemini CLI、OpenCode、Copilot）驱动、Web 面板与终端、设备配对与 passkey 登录、Kotlin 原生安卓客户端（含后台通知与通知内批准）已可用；任一智能体也可以直接在终端里打开它自己的原生界面，进度见[里程碑](docs/tech-route.md#12-里程碑)。
+名字和 Logo 取自正四面体 `CT₄` 分子：中心的碳原子代表人与中枢（hub），四周的氚原子代表分布在各处、协同工作的节点。
 
-![会话界面](docs/screenshots/m1-session.png)
+**完整文档见 [Wiki](https://github.com/1molchuan/Trizano/wiki)**（源文件在 [`docs/wiki/`](docs/wiki/Home.md)）。
 
-## 文档
+## 能做什么
 
-- [docs/demand.txt](docs/demand.txt)：原始需求
-- [docs/tech-route.md](docs/tech-route.md)：技术路线（架构、关键决策、协议、授权、里程碑）
-- [docs/references.md](docs/references.md)：参考仓库调研（借鉴点、许可证窗口、fork 基点）
+- **一处管所有机器**：本机、SSH 服务器、WSL 分发、Windows 原生主机，以及藏在 NAT 后、主动连回来的机器，都在同一个侧栏里。远端节点程序由 hub 自动安装和升级。
+- **统一驾驶各家智能体**：模型、思考力度、Fast、权限模式都从各家 CLI 实时探测，不写死。也可以在终端里直接打开智能体自己的原生界面。
+- **随时接手**：在电脑上发起的会话，出门后用手机继续；批准、提问、排队消息、中途插话各端同步。安卓不依赖 Google 推送，后台照样收通知、在通知里直接批准。
+- **工作台**：终端（tmux 持久化）、文件与 diff、独立于 git 暂存区的审阅基线、Git worktree 视图、仿 Cursor 的 IDE 窗口、开发服务器预览与页面批注、托管浏览器、机器监控、用量与订阅额度统计。
+- **多智能体协作**：智能体可以把子任务委派给本机或其他机器上的另一个智能体，完成后自动回报；讨论室让几个智能体按脚本化流程讨论同一个问题（委员会、正反方辩论、评审、淘汰赛等），流程可以自己写。
+- **多入口容灾**：可以有好几台入口机器共用一份名册，家里那台关机了，客户端自动切到另一台继续用。
+- **登录**：浏览器用 passkey，安卓和桌面端用设备密钥；新设备要由已登录的设备或命令行批准 6 位配对码。
 
-## 组成
+## 架构一览
 
-| 目录 | 语言 | 说明 |
-|---|---|---|
-| `proto/` | Protobuf | 唯一的契约来源，`make gen` 生成 Go 和 TS 代码 |
-| `server/cmd/molchuan` | Go | hub：Web 界面、hub API、把 `/nodes/{node}/` 代理到节点、合并各节点事件流 |
-| `server/cmd/molchuan-node` | Go | node：每台机器一个守护进程，监听 unix socket；`attach` 子命令把 stdio 接到守护进程，没在运行就先拉起 |
-| `server/node/driver/*` | Go | 智能体驱动：`claude`（stream-json 控制协议）、`codex`（app-server JSON-RPC）、`acp`（Agent Client Protocol） |
-| `server/node/terminal` | Go | 终端：PTY 上的登录 shell，快照加实时输出，多客户端同时接入 |
-| `server/hub/auth` | Go | 授权：hub 身份密钥、设备配对审批、passkey 与设备密钥登录、token、吊销 |
-| `android/` | Kotlin / Compose | 安卓原生客户端：设备密钥加指纹登录，同步、会话、批准、设备管理 |
-| `web/` | TypeScript / React | Web 客户端，fork 自 t3code `v0.0.22`，保留其设计系统 |
-| `packages/proto-ts` | TypeScript | 生成的 TS 契约代码 |
+```mermaid
+flowchart LR
+    subgraph C["客户端"]
+        W["浏览器"]
+        A["安卓"]
+        D["桌面端"]
+    end
+    P["HTTPS（Tailscale Serve / Cloudflare Tunnel / Caddy）"]
+    H["hub：127.0.0.1:47900"]
+    subgraph N["节点"]
+        N1["本机"]
+        N2["SSH / WSL / Windows"]
+        N3["反向节点（NAT 后）"]
+    end
+    W --> P
+    A --> P
+    D --> P
+    P --> H
+    H -->|"attach 的 stdio"| N1
+    H -->|"ssh 的 stdio"| N2
+    N3 -->|"出站 WebSocket"| H
+```
+
+hub 只监听本机回环地址，负责登录授权、API、网页和事件汇总，自己不跑智能体。节点负责智能体进程、终端、文件和 git。客户端只和 hub 通信，hub 按路径前缀 `/nodes/{node}/` 把请求转给对应节点。详见 Wiki 的 [网络拓扑与数据路径](docs/wiki/Network-Topology.md) 和 [架构总览](docs/wiki/Architecture.md)。
+
+## 快速开始
+
+三条上手路径，按需选一条（详细步骤见 [快速开始](docs/wiki/Getting-Started.md)）：
+
+1. **只在这台电脑上用**：从 [Releases](https://github.com/1molchuan/Trizano/releases) 下载桌面端安装包，选「本机独立端点」。它会在进程内跑 hub 和本机节点，并自动完成配对。
+2. **一台常开机器做 hub，浏览器和手机随时访问**：在那台机器上部署 `trizano-carbon`（launchd / systemd 模板在 [`deploy/`](deploy/README.md)），用 Tailscale Serve 或 Cloudflare Tunnel 套上 HTTPS，并用 `--origin` 声明对外地址，然后在网页上把其他机器添加为节点。见 [部署与运维](docs/wiki/Deployment.md)。
+3. **已经有 hub**：浏览器打开 hub 地址配对（本机访问要用 `localhost`，不能用 `127.0.0.1`），或安装 Releases 里的安卓 APK、用桌面端的 remote 模式。第一台设备在 hub 上运行 `trizano-carbon approve <6 位码>` 批准，之后的设备在已登录的设备上点批准即可。
+
+智能体用的是各台机器上已安装、已登录的 `claude`、`codex`、`agy`、`opencode`、`copilot` 命令，Trizano 不代管账号。
+
+## 仓库结构
+
+| 目录 | 内容 |
+|---|---|
+| `proto/` | 唯一的契约来源（Protobuf + Connect），`make gen` 生成 Go 和 TS 代码 |
+| `server/` | Go：hub（`cmd/trizano-carbon`、`hub/`）、节点（`cmd/trizano-h3`、`node/`）、智能体驱动（`node/driver/`） |
+| `web/` | Web 客户端（React 19 + Vite + Tailwind v4），fork 自 t3code `v0.0.22` |
+| `android/` | Kotlin + Compose 原生安卓客户端 |
+| `desktop-go/` | 默认桌面端（MyGo），内嵌同一份网页，可在进程内跑 hub |
+| `desktop/` | 备用桌面端（Tauri v2） |
+| `deploy/` | hub 与节点的 launchd / systemd 常驻模板 |
+| `docs/` | Wiki 源文件（`docs/wiki/`）和设计文档（`docs/tech-route.md` 等） |
 
 ## 开发
 
-依赖：Go 1.27、Node 24、pnpm 12、buf。
+依赖 Go 1.27、Node 24、pnpm 12、buf；安卓另需 JDK 17 和 Android SDK。
 
 ```bash
 pnpm install
+make test       # go vet（含 GOOS=windows）、go test -race、web 类型检查
+make dev        # 终端一：hub 监听 127.0.0.1:47900 并拉起本机节点
+make dev-web    # 终端二：Vite 监听 localhost:5733，API 代理给 hub
+make build      # 内嵌网页的 hub、本机节点和 6 个平台的节点分发包，输出到 bin/
 ```
 
-```bash
-make test
-```
-
-开发时开两个终端：一个跑 hub（`127.0.0.1:47900`，自动拉起本机节点），一个跑 Vite（`http://localhost:5733`，API 代理到 hub）。
-
-```bash
-make dev
-```
-
-```bash
-make dev-web
-```
-
-构建内嵌 Web 界面的 hub 和节点二进制，输出到 `bin/`：
-
-```bash
-make build
-```
-
-```bash
-bin/molchuan
-```
-
-然后打开 `http://localhost:47900`（passkey 不能绑在 IP 上，所以不要用 `127.0.0.1`）。第一次打开时点「配对这台设备」，浏览器会创建 passkey 并显示一个 6 位码，在 hub 所在的机器上批准它：
-
-```bash
-bin/molchuan approve 123456
-```
-
-之后新设备可以在已登录的浏览器里直接批准。`bin/molchuan devices` 列出已配对的设备，`bin/molchuan revoke <设备>` 移除设备并立即断开它的连接。
-
-从其他电脑访问时，用 Cloudflare Tunnel、Tailscale Serve 或反向代理给 `127.0.0.1:47900` 套上 HTTPS，并把对外地址告诉 hub：
-
-```bash
-bin/molchuan --origin https://code.example.com
-```
-
-智能体用的是各台机器上已安装、已登录的 `claude`、`codex`、`agy`、`gemini`、`opencode`、`copilot` 命令。
-
-## 安卓客户端
-
-依赖：JDK 17、Android SDK（设置 `ANDROID_HOME`，或在 `android/local.properties` 写 `sdk.dir`）。构建开启 R8 缩减的安装包，输出 `android/app/build/outputs/apk/release/app-release.apk`：
-
-```bash
-make android
-```
-
-App 里填 hub 的对外地址（如 `https://code.example.com`），用指纹或锁屏确认后会显示 6 位码，在 hub 上批准：
-
-```bash
-bin/molchuan approve 123456
-```
-
-用 Kotlin 客户端驱动真实 hub 的契约测试（先 `make build`）：
-
-```bash
-make android-test
-```
-
-## 参考仓库
-
-运行下面这组命令，把参考仓库克隆到 `references/`（已 gitignore）。`ccd-android` 是私有库，需要先用 `gh auth login` 登录：
-
-```bash
-mkdir -p references && cd references
-gh repo clone 1molchuan/ccd-android
-git clone --filter=blob:none https://github.com/getpaseo/paseo.git
-git clone --filter=blob:none https://github.com/stablyai/orca.git
-git clone --filter=blob:none https://github.com/pingdotgg/t3code.git
-```
+测试不调用真实智能体，用的是 `server/hub/testdata/` 里的假 CLI。改契约只改 `proto/`，再运行 `make gen`；生成的代码会提交，不要手改。更多见 [开发指南](docs/wiki/Development.md)。
 
 ## 许可
 

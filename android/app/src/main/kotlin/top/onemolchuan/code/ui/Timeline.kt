@@ -1176,8 +1176,8 @@ private fun QuestionForm(prompt: Prompt, answer: (PromptOption, List<List<String
     }
 }
 
-private val DELEGATE_LINK_RE = Regex("""\[([^\]]+)]\(molchuan-delegate://[^)]+\)""")
-private val SESSION_LINK_RE = Regex("""\[([^\]]+)]\(molchuan-session://[^)]+\)""")
+private val DELEGATE_LINK_RE = Regex("""\[([^\]]+)]\((?:trizano|molchuan)-delegate://[^)]+\)""")
+private val SESSION_LINK_RE = Regex("""\[([^\]]+)]\((?:trizano|molchuan)-session://[^)]+\)""")
 
 private fun formatDelegationText(raw: String): String = raw
     .replace(DELEGATE_LINK_RE) { m ->

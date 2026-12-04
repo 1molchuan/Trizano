@@ -243,7 +243,7 @@ func (m *Manager) PreviewDiscussion(req *nodev1.PreviewDiscussionRequest) (*node
 	return res.Graph, nil
 }
 
-// CreateDiscussionMode writes a workspace override or new custom mode into `<workspace>/.molchuan/`.
+// CreateDiscussionMode writes a workspace override or new custom mode into `<workspace>/.trizano/`.
 func (m *Manager) CreateDiscussionMode(req *nodev1.CreateDiscussionModeRequest) (*nodev1.CreateDiscussionModeResponse, error) {
 	wsDir, err := m.workspaces.Path(req.Workspace)
 	if err != nil {
@@ -252,7 +252,7 @@ func (m *Manager) CreateDiscussionMode(req *nodev1.CreateDiscussionModeRequest) 
 	return discussion.CreateMode(m.NodeRoot(), wsDir, req)
 }
 
-// DeleteDiscussionMode removes a workspace mode override or custom mode from `<workspace>/.molchuan/`.
+// DeleteDiscussionMode removes a workspace mode override or custom mode from `<workspace>/.trizano/`.
 func (m *Manager) DeleteDiscussionMode(req *nodev1.DeleteDiscussionModeRequest) ([]string, error) {
 	wsDir, err := m.workspaces.Path(req.Workspace)
 	if err != nil {

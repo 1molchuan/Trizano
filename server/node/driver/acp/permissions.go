@@ -10,7 +10,7 @@ import (
 
 // sessionAllowPrefix marks a synthetic driver-level ALLOW_ALWAYS option added
 // when an ACP agent (such as agy 1.5.x) only offers allow_once + reject_once.
-const sessionAllowPrefix = "__molchuan_session_allow__:"
+const sessionAllowPrefix = "__trizano_session_allow__:"
 
 const maxSecurityWarningRunes = 512
 
@@ -89,7 +89,7 @@ var multiSubcommandCLIs = map[string]bool{
 	"buf": true, "tauri": true, "gradle": true, "gradlew": true, "brew": true,
 	"apt": true, "apt-get": true, "systemctl": true, "uv": true, "pip": true, "pip3": true,
 	"poetry": true, "bazel": true, "blaze": true, "adb": true, "fastboot": true,
-	"molchuan": true, "molchuan-node": true, "agy": true, "claude": true, "codex": true,
+	"trizano-carbon": true, "trizano-h3": true, "agy": true, "claude": true, "codex": true,
 	"opencode": true, "cmake": true, "mvn": true, "dotnet": true, "rustup": true,
 	"gcloud": true, "aws": true, "az": true, "terraform": true, "flyctl": true,
 	"wrangler": true, "tailscale": true,
@@ -122,17 +122,17 @@ var scriptInterpreters = map[string]bool{
 // unsafeSubcommands are mutating or destructive subcommands that should never
 // generalize across arguments.
 var unsafeSubcommands = map[string]map[string]bool{
-	"git":           {"push": true, "reset": true, "clean": true, "rebase": true, "checkout": true, "branch": true, "tag": true, "rm": true},
-	"docker":        {"rm": true, "rmi": true, "system": true, "volume": true, "prune": true},
-	"kubectl":       {"delete": true, "apply": true, "patch": true, "replace": true, "exec": true},
-	"helm":          {"uninstall": true, "delete": true, "upgrade": true, "install": true},
-	"terraform":     {"apply": true, "destroy": true, "import": true},
-	"systemctl":     {"start": true, "stop": true, "restart": true, "reload": true, "enable": true, "disable": true},
-	"molchuan-node": {"serve": true, "attach": true, "stop": true, "join": true, "admin": true},
+	"git":        {"push": true, "reset": true, "clean": true, "rebase": true, "checkout": true, "branch": true, "tag": true, "rm": true},
+	"docker":     {"rm": true, "rmi": true, "system": true, "volume": true, "prune": true},
+	"kubectl":    {"delete": true, "apply": true, "patch": true, "replace": true, "exec": true},
+	"helm":       {"uninstall": true, "delete": true, "upgrade": true, "install": true},
+	"terraform":  {"apply": true, "destroy": true, "import": true},
+	"systemctl":  {"start": true, "stop": true, "restart": true, "reload": true, "enable": true, "disable": true},
+	"trizano-h3": {"serve": true, "attach": true, "stop": true, "join": true, "admin": true},
 }
 
 // molchuanOrchSubcommands are the authenticated local orchestration subcommands
-// exposed by $MOLCHUAN_CLI for multi-agent coordination.
+// exposed by $TRIZANO_CLI for multi-agent coordination.
 var molchuanOrchSubcommands = map[string]bool{
 	"nodes":    true,
 	"delegate": true,
@@ -140,7 +140,7 @@ var molchuanOrchSubcommands = map[string]bool{
 }
 
 // isMolchuanOrchInvocation reports whether cmd is a clean single invocation of
-// $MOLCHUAN_CLI (or the session's injected cliPath) calling one of the
+// $TRIZANO_CLI (or the session's injected cliPath) calling one of the
 // orchestration subcommands, with no shell control operators, redirections,
 // subshells, or extra variable expansions in its arguments.
 func isMolchuanOrchInvocation(cmd, cliPath string) (sub string, ok bool) {
@@ -163,10 +163,10 @@ func isMolchuanOrchInvocation(cmd, cliPath string) (sub string, ok bool) {
 
 func stripMolchuanCLILead(cmd, cliPath string) (string, bool) {
 	prefixes := []string{
-		`"$MOLCHUAN_CLI"`,
-		`"${MOLCHUAN_CLI}"`,
-		`$MOLCHUAN_CLI`,
-		`${MOLCHUAN_CLI}`,
+		`"$TRIZANO_CLI"`,
+		`"${TRIZANO_CLI}"`,
+		`$TRIZANO_CLI`,
+		`${TRIZANO_CLI}`,
 	}
 	if cliPath != "" {
 		prefixes = append(prefixes, `"`+cliPath+`"`, `'`+cliPath+`'`, cliPath)
@@ -223,8 +223,8 @@ func shellSessionRule(cmd string, bypassSandbox bool, cliPath string) sessionAll
 
 	if sub, ok := isMolchuanOrchInvocation(cmd, cliPath); ok {
 		return sessionAllowRule{
-			Key:   "shell:prefix:" + tier + ":molchuan-node " + sub,
-			Label: "本会话内允许同类命令（" + tierNote + "molchuan-node " + sub + " …）",
+			Key:   "shell:prefix:" + tier + ":trizano-h3 " + sub,
+			Label: "本会话内允许同类命令（" + tierNote + "trizano-h3 " + sub + " …）",
 		}
 	}
 

@@ -262,7 +262,7 @@ describe("Composer", () => {
         running={false}
         onSend={async () => true}
         footer={null}
-        text="请让 [#Codex · Mac](molchuan-delegate://mac/codex) 跑一下测试"
+        text="请让 [#Codex · Mac](trizano-delegate://mac/codex) 跑一下测试"
         onTextChange={() => undefined}
       />,
     );

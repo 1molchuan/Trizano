@@ -37,7 +37,7 @@ func (d *RemoteDialer) dialWindows(ctx context.Context, phase func(string), win 
 	if err != nil {
 		return nil, err
 	}
-	program := root.join("bin", build, "molchuan-node.exe")
+	program := root.join("bin", build, "trizano-h3.exe")
 
 	installed, err := d.installedOnWindows(ctx, program)
 	if err != nil {
@@ -65,7 +65,7 @@ func (d *RemoteDialer) dialWindows(ctx context.Context, phase func(string), win 
 	return &Link{Conn: conn, Build: build, Version: version.Version}, nil
 }
 
-const installedMark = "__MOLCHUAN_INSTALLED__"
+const installedMark = "__TRIZANO_INSTALLED__"
 
 // installedOnWindows tells whether the node program is at program.
 func (d *RemoteDialer) installedOnWindows(ctx context.Context, program windowsDir) (bool, error) {
@@ -92,7 +92,7 @@ func uploadBatch(bin string, program windowsDir) string {
 }
 
 // windowsDir is a path on a Windows machine: relative to the home
-// directory, as .1molchuan, or absolute, as C:/molchuan.
+// directory, as .trizano, or absolute, as C:/trizano.
 type windowsDir struct {
 	// drive is like "C:" for an absolute path, empty for a relative one.
 	drive string
@@ -134,7 +134,7 @@ func (d windowsDir) join(elems ...string) windowsDir {
 }
 
 // sftp is the path as Win32-OpenSSH's sftp-server takes it: relative, or
-// /C:/molchuan.
+// /C:/trizano.
 func (d windowsDir) sftp() string {
 	if d.drive == "" {
 		return strings.Join(d.parts, "/")
@@ -143,8 +143,8 @@ func (d windowsDir) sftp() string {
 }
 
 // cmd is the path as cmd.exe and PowerShell take it on a command line:
-// .\.1molchuan\... (PowerShell runs no program by a bare relative name, and
-// reads .1molchuan as a number), or C:\molchuan\... .
+// .\.trizano\... (PowerShell runs no program by a bare relative name, and
+// reads .trizano as a number), or C:\trizano\... .
 func (d windowsDir) cmd() string {
 	if d.drive == "" {
 		return `.\` + strings.Join(d.parts, `\`)

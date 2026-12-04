@@ -67,12 +67,12 @@ import top.onemolchuan.code.state.NodeData
 const val DISCUSSION_AGENT_ID = "discussion"
 
 const val AUTHOR_MODE_PROMPT =
-    "先运行 `\"\$MOLCHUAN_CLI\" discuss modes --guide` 了解写法，再在 `.molchuan/` 下新增一个讨论模式：（在这里描述你想要的玩法）。写完运行 `\"\$MOLCHUAN_CLI\" discuss modes --check` 和 `\"\$MOLCHUAN_CLI\" discuss modes --dry-run <id>`，直到都通过。"
+    "先运行 `\"\$TRIZANO_CLI\" discuss modes --guide` 了解写法，再在 `.trizano/` 下新增一个讨论模式：（在这里描述你想要的玩法）。写完运行 `\"\$TRIZANO_CLI\" discuss modes --check` 和 `\"\$TRIZANO_CLI\" discuss modes --dry-run <id>`，直到都通过。"
 
 fun editDiscussionModePrompt(modeId: String, isBuiltin: Boolean): String = if (isBuiltin) {
-    "先运行 `\"\$MOLCHUAN_CLI\" discuss modes --guide` 了解写法，先在 `.molchuan/` 下为内置模式 $modeId 创建同 id 的覆盖版，再修改 `.molchuan/` 下 id 为 $modeId 的讨论模式：（在这里描述要改什么）。改完运行 `\"\$MOLCHUAN_CLI\" discuss modes --check` 和 `\"\$MOLCHUAN_CLI\" discuss modes --dry-run $modeId`，直到都通过。"
+    "先运行 `\"\$TRIZANO_CLI\" discuss modes --guide` 了解写法，先在 `.trizano/` 下为内置模式 $modeId 创建同 id 的覆盖版，再修改 `.trizano/` 下 id 为 $modeId 的讨论模式：（在这里描述要改什么）。改完运行 `\"\$TRIZANO_CLI\" discuss modes --check` 和 `\"\$TRIZANO_CLI\" discuss modes --dry-run $modeId`，直到都通过。"
 } else {
-    "先运行 `\"\$MOLCHUAN_CLI\" discuss modes --guide` 了解写法，再修改 `.molchuan/` 下 id 为 $modeId 的讨论模式：（在这里描述要改什么）。改完运行 `\"\$MOLCHUAN_CLI\" discuss modes --check` 和 `\"\$MOLCHUAN_CLI\" discuss modes --dry-run $modeId`，直到都通过。"
+    "先运行 `\"\$TRIZANO_CLI\" discuss modes --guide` 了解写法，再修改 `.trizano/` 下 id 为 $modeId 的讨论模式：（在这里描述要改什么）。改完运行 `\"\$TRIZANO_CLI\" discuss modes --check` 和 `\"\$TRIZANO_CLI\" discuss modes --dry-run $modeId`，直到都通过。"
 }
 
 private val BUILTIN_FIELD_KEYS = setOf("STANCE", "CONFIDENCE", "STATUS")

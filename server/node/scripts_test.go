@@ -100,7 +100,7 @@ func TestListScriptsMerge(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	repoManifestDir := filepath.Join(wsDir, ".molchuan")
+	repoManifestDir := filepath.Join(wsDir, ".trizano")
 	if err := os.MkdirAll(repoManifestDir, 0o755); err != nil {
 		t.Fatal(err)
 	}

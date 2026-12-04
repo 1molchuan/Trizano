@@ -35,7 +35,7 @@ func TestPruneBuilds(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exe := filepath.Join(root, build, "molchuan-node")
+	exe := filepath.Join(root, build, "trizano-h3")
 	if err := os.Rename(program, exe); err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestPruneBuilds(t *testing.T) {
 	}
 
 	// A program outside a build directory leaves its directory alone.
-	other := filepath.Join(t.TempDir(), "molchuan-node")
+	other := filepath.Join(t.TempDir(), "trizano-h3")
 	os.WriteFile(other, []byte("node program"), 0o700)
 	os.Mkdir(filepath.Join(filepath.Dir(other), "dddddddddddd"), 0o700)
 	pruneBuilds(other)

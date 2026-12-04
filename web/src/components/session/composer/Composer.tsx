@@ -371,7 +371,7 @@ export function Composer({
               try {
                 const parsed = JSON.parse(rawSession) as { nodeId: string; sessionName: string; title: string };
                 const cleanTitle = (parsed.title || parsed.sessionName).replace(/[\[\]()]/g, "");
-                insertAtCaret(`[@${cleanTitle}](molchuan-session://${parsed.nodeId}/${parsed.sessionName}) `);
+                insertAtCaret(`[@${cleanTitle}](trizano-session://${parsed.nodeId}/${parsed.sessionName}) `);
                 return;
               } catch {
                 // ignore malformed drag payload

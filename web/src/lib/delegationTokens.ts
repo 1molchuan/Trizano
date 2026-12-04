@@ -24,7 +24,7 @@ export type DelegationToken = DelegateToken | SessionToken;
 export type TextSegment = { kind: "text"; text: string } | DelegationToken;
 
 const TOKEN_RE =
-  /\[#([^\]]+)\]\(molchuan-delegate:\/\/([^/\s)]+)\/([^?\s)]+)(?:\?ws=([^\s)]+))?\)|\[@([^\]]+)\]\(molchuan-session:\/\/([^/\s)]+)\/(sessions\/[^\s)]+)\)/g;
+  /\[#([^\]]+)\]\((?:trizano|molchuan)-delegate:\/\/([^/\s)]+)\/([^?\s)]+)(?:\?ws=([^\s)]+))?\)|\[@([^\]]+)\]\((?:trizano|molchuan)-session:\/\/([^/\s)]+)\/(sessions\/[^\s)]+)\)/g;
 
 /** Splits text into plain text spans and structured delegation / session-reference tokens. */
 export function parseDelegationSegments(text: string): TextSegment[] {

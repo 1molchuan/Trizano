@@ -156,7 +156,7 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 			if err != nil {
 				return nil, fmt.Errorf("resolve local node root: %w", err)
 			}
-			localRoot = filepath.Join(home, ".1molchuan", "node")
+			localRoot = filepath.Join(home, ".trizano", "node")
 		}
 		if h.localInstanceHash, err = nodeauth.InstanceHash(hostname, localRoot); err != nil {
 			return nil, fmt.Errorf("compute local node instance hash: %w", err)

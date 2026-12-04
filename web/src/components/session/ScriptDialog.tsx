@@ -144,7 +144,7 @@ function ScriptForm(props: Parameters<typeof ScriptDialog>[0] & { added: React.R
               </p>
             )}
             {repoScripts.length > 0 && (
-              <ManifestScriptGroup title="仓库脚本（只读）" file=".molchuan/scripts.json" scripts={repoScripts} />
+              <ManifestScriptGroup title="仓库脚本（只读）" file=".trizano/scripts.json" scripts={repoScripts} />
             )}
             {nodeScripts.length > 0 && (
               <ManifestScriptGroup title="本机脚本（只读）" file="节点根目录 scripts.json" scripts={nodeScripts} />
@@ -153,7 +153,7 @@ function ScriptForm(props: Parameters<typeof ScriptDialog>[0] & { added: React.R
         )}
         {!manifestError && repoScripts.length === 0 && nodeScripts.length === 0 && (
           <p className="mt-1 border-divider border-t pt-2.5 text-muted-foreground text-xs">
-            也可以在工作区 <code className="font-mono">.molchuan/scripts.json</code> 或节点根目录 <code className="font-mono">scripts.json</code> 中定义只读脚本。
+            也可以在工作区 <code className="font-mono">.trizano/scripts.json</code> 或节点根目录 <code className="font-mono">scripts.json</code> 中定义只读脚本。
           </p>
         )}
       </DialogPanel>

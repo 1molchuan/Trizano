@@ -64,7 +64,7 @@ func (d LocalDialer) Dial(ctx context.Context, phase func(string)) (*Link, error
 }
 
 // attachCommand starts cmd, whose stdio is attached to a node daemon:
-// `molchuan-node attach`, locally, over ssh or in WSL.
+// `trizano-h3 attach`, locally, over ssh or in WSL.
 func attachCommand(cmd *exec.Cmd) (net.Conn, error) {
 	stdinR, stdinW, err := os.Pipe()
 	if err != nil {

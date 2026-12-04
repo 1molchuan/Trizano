@@ -140,14 +140,14 @@ func TestRewriteDelegationMentions(t *testing.T) {
 	}
 
 	// Full-width CJK hash without preceding space triggers rewrite.
-	got := RewriteDelegationMentions("请让＃agy 排查前端问题，并让 [#Claude Code](molchuan-delegate://vps-89/claude?ws=workspaces/w1) 审查接口", known)
+	got := RewriteDelegationMentions("请让＃agy 排查前端问题，并让 [#Claude Code](trizano-delegate://vps-89/claude?ws=workspaces/w1) 审查接口", known)
 	if !strings.Contains(got, "agent=antigravity") {
 		t.Fatalf("missing antigravity mention: %q", got)
 	}
 	if !strings.Contains(got, "agent=claude --node vps-89 --workspace workspaces/w1") {
 		t.Fatalf("missing remote claude mention: %q", got)
 	}
-	if strings.Contains(got, "molchuan-delegate://") {
+	if strings.Contains(got, "trizano-delegate://") {
 		t.Fatalf("raw chip URL should be stripped: %q", got)
 	}
 

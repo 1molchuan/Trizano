@@ -99,7 +99,7 @@ func runMCPServer(ctx context.Context, r io.Reader, w io.Writer, invoke orchInvo
 		if len(req.ID) == 0 || strings.TrimSpace(string(req.ID)) == "null" {
 			continue
 		}
-		// Dispatch tools/call concurrently so long-running waits (molchuan_thread_wait)
+		// Dispatch tools/call concurrently so long-running waits (trizano_thread_wait)
 		// never head-of-line block ping or parallel tool calls.
 		if req.Method == "tools/call" {
 			wg.Add(1)
@@ -132,7 +132,7 @@ func handleMCPRequest(ctx context.Context, req rpcRequest, invoke orchInvoker) r
 					"tools": map[string]any{},
 				},
 				"serverInfo": map[string]any{
-					"name":    "molchuan-orchestration",
+					"name":    "trizano-orchestration",
 					"version": version.Version,
 				},
 			},
@@ -190,11 +190,11 @@ func dispatchMCPTool(ctx context.Context, name string, rawArgs json.RawMessage, 
 		rawArgs = json.RawMessage("{}")
 	}
 	switch name {
-	case "molchuan_nodes":
+	case "trizano_nodes":
 		var res orch.NodesListResponse
 		return res, invoke(ctx, orch.MethodNodesList, struct{}{}, &res)
 
-	case "molchuan_delegate_start":
+	case "trizano_delegate_start":
 		var args struct {
 			Agent          string `json:"agent"`
 			Task           string `json:"task"`
@@ -226,7 +226,7 @@ func dispatchMCPTool(ctx context.Context, name string, rawArgs json.RawMessage, 
 			Note:            args.Note,
 		}, &res)
 
-	case "molchuan_thread_list":
+	case "trizano_thread_list":
 		var args struct {
 			Node          string `json:"node"`
 			ParentSession string `json:"parentSession"`
@@ -240,7 +240,7 @@ func dispatchMCPTool(ctx context.Context, name string, rawArgs json.RawMessage, 
 			ParentSession: args.ParentSession,
 		}, &res)
 
-	case "molchuan_thread_read":
+	case "trizano_thread_read":
 		var args struct {
 			Ref             string `json:"ref"`
 			IncludeMessages bool   `json:"includeMessages"`
@@ -260,7 +260,7 @@ func dispatchMCPTool(ctx context.Context, name string, rawArgs json.RawMessage, 
 			ToTurn:          args.ToTurn,
 		}, &res)
 
-	case "molchuan_thread_wait":
+	case "trizano_thread_wait":
 		var args struct {
 			Ref        string `json:"ref"`
 			TimeoutSec int    `json:"timeoutSec"`
@@ -295,7 +295,7 @@ func dispatchMCPTool(ctx context.Context, name string, rawArgs json.RawMessage, 
 			}
 		}
 
-	case "molchuan_thread_send":
+	case "trizano_thread_send":
 		var args struct {
 			Ref       string `json:"ref"`
 			Text      string `json:"text"`
@@ -317,7 +317,7 @@ func dispatchMCPTool(ctx context.Context, name string, rawArgs json.RawMessage, 
 			Note:       args.Note,
 		}, &res)
 
-	case "molchuan_thread_answer":
+	case "trizano_thread_answer":
 		var args struct {
 			Ref     string     `json:"ref"`
 			Item    string     `json:"item"`
@@ -339,7 +339,7 @@ func dispatchMCPTool(ctx context.Context, name string, rawArgs json.RawMessage, 
 			Answers:    args.Answers,
 		}, &res)
 
-	case "molchuan_thread_cancel":
+	case "trizano_thread_cancel":
 		var args struct {
 			Ref string `json:"ref"`
 		}
@@ -353,7 +353,7 @@ func dispatchMCPTool(ctx context.Context, name string, rawArgs json.RawMessage, 
 			Session:    sess,
 		}, &res)
 
-	case "molchuan_thread_archive":
+	case "trizano_thread_archive":
 		var args struct {
 			Ref string `json:"ref"`
 		}
@@ -367,7 +367,7 @@ func dispatchMCPTool(ctx context.Context, name string, rawArgs json.RawMessage, 
 			Session:    sess,
 		}, &res)
 
-	case "molchuan_thread_watch":
+	case "trizano_thread_watch":
 		var args struct {
 			Ref  string `json:"ref"`
 			Note string `json:"note"`
@@ -383,7 +383,7 @@ func dispatchMCPTool(ctx context.Context, name string, rawArgs json.RawMessage, 
 			Note:       args.Note,
 		}, &res)
 
-	case "molchuan_thread_unwatch":
+	case "trizano_thread_unwatch":
 		var args struct {
 			Ref     string `json:"ref"`
 			WatchID string `json:"watchId"`
@@ -406,11 +406,11 @@ func dispatchMCPTool(ctx context.Context, name string, rawArgs json.RawMessage, 
 			WatchID:    args.WatchID,
 		}, &res)
 
-	case "molchuan_thread_watches":
+	case "trizano_thread_watches":
 		var res orch.ThreadWatchesResponse
 		return res, invoke(ctx, orch.MethodThreadWatches, struct{}{}, &res)
 
-	case "molchuan_discuss_start":
+	case "trizano_discuss_start":
 		var args struct {
 			Preset             string                        `json:"preset"`
 			Title              string                        `json:"title"`
@@ -442,7 +442,7 @@ func dispatchMCPTool(ctx context.Context, name string, rawArgs json.RawMessage, 
 			Note:               args.Note,
 		}, &res)
 
-	case "molchuan_discuss_post":
+	case "trizano_discuss_post":
 		var args struct {
 			Ref       string `json:"ref"`
 			Text      string `json:"text"`
@@ -465,7 +465,7 @@ func dispatchMCPTool(ctx context.Context, name string, rawArgs json.RawMessage, 
 			Note:      args.Note,
 		}, &res)
 
-	case "molchuan_discuss_read":
+	case "trizano_discuss_read":
 		var args struct {
 			Ref string `json:"ref"`
 		}
@@ -478,7 +478,7 @@ func dispatchMCPTool(ctx context.Context, name string, rawArgs json.RawMessage, 
 			Session: sess,
 		}, &res)
 
-	case "molchuan_discuss_stop":
+	case "trizano_discuss_stop":
 		var args struct {
 			Ref string `json:"ref"`
 		}
@@ -510,17 +510,17 @@ func mcpTools() []mcpTool {
 
 	return []mcpTool{
 		{
-			Name:        "molchuan_nodes",
-			Description: "List online machines, workspaces, and available coding agents connected to the 1molchuan hub.",
+			Name:        "trizano_nodes",
+			Description: "List online machines, workspaces, and available coding agents connected to the Trizano hub.",
 			InputSchema: obj(map[string]any{}),
 		},
 		{
-			Name:        "molchuan_delegate_start",
+			Name:        "trizano_delegate_start",
 			Description: "Delegate a sub-task to a coding agent on the current node or a remote node (1-hop max), optionally in an isolated git worktree and with automatic completion watch.",
 			InputSchema: obj(map[string]any{
 				"agent":          str("Target agent id (e.g. claude, codex, antigravity, opencode, copilot)."),
 				"task":           str("Self-contained task prompt for the delegated session."),
-				"node":           str("Optional target node id from molchuan_nodes (defaults to current node)."),
+				"node":           str("Optional target node id from trizano_nodes (defaults to current node)."),
 				"workspace":      str("Optional target workspace resource name."),
 				"model":          str("Optional model override."),
 				"mode":           str("Optional permission mode override."),
@@ -532,7 +532,7 @@ func mcpTools() []mcpTool {
 			}, "agent", "task"),
 		},
 		{
-			Name:        "molchuan_thread_list",
+			Name:        "trizano_thread_list",
 			Description: "List sessions on this node or a target node, optionally filtered by parent session.",
 			InputSchema: obj(map[string]any{
 				"node":          str("Optional target node id."),
@@ -540,7 +540,7 @@ func mcpTools() []mcpTool {
 			}),
 		},
 		{
-			Name:        "molchuan_thread_read",
+			Name:        "trizano_thread_read",
 			Description: "Read a session's latest result, pending questions, or a 1-based turn range.",
 			InputSchema: obj(map[string]any{
 				"ref":             str("Session reference (sessions/<id> or <node>/sessions/<id>)."),
@@ -550,7 +550,7 @@ func mcpTools() []mcpTool {
 			}, "ref"),
 		},
 		{
-			Name:        "molchuan_thread_wait",
+			Name:        "trizano_thread_wait",
 			Description: "Wait for a delegated session to reach idle/failed/needs-input state.",
 			InputSchema: obj(map[string]any{
 				"ref":        str("Session reference (sessions/<id> or <node>/sessions/<id>)."),
@@ -558,7 +558,7 @@ func mcpTools() []mcpTool {
 			}, "ref"),
 		},
 		{
-			Name:        "molchuan_thread_send",
+			Name:        "trizano_thread_send",
 			Description: "Send a follow-up message to a delegated session.",
 			InputSchema: obj(map[string]any{
 				"ref":       str("Session reference."),
@@ -569,7 +569,7 @@ func mcpTools() []mcpTool {
 			}, "ref", "text"),
 		},
 		{
-			Name:        "molchuan_thread_answer",
+			Name:        "trizano_thread_answer",
 			Description: "Answer a pending approval, plan, or question prompt on a delegated session.",
 			InputSchema: obj(map[string]any{
 				"ref":    str("Session reference."),
@@ -587,21 +587,21 @@ func mcpTools() []mcpTool {
 			}, "ref", "item"),
 		},
 		{
-			Name:        "molchuan_thread_cancel",
+			Name:        "trizano_thread_cancel",
 			Description: "Interrupt a running turn on a delegated session.",
 			InputSchema: obj(map[string]any{
 				"ref": str("Session reference."),
 			}, "ref"),
 		},
 		{
-			Name:        "molchuan_thread_archive",
+			Name:        "trizano_thread_archive",
 			Description: "Archive a finished child session spawned by this session and release its idle agent process.",
 			InputSchema: obj(map[string]any{
 				"ref": str("Session reference (sessions/<id> or <node>/sessions/<id>)."),
 			}, "ref"),
 		},
 		{
-			Name:        "molchuan_thread_watch",
+			Name:        "trizano_thread_watch",
 			Description: "Subscribe to a session's active turn until completion (intermediate needs_input and stall notices do not consume the watch).",
 			InputSchema: obj(map[string]any{
 				"ref":  str("Session reference."),
@@ -609,7 +609,7 @@ func mcpTools() []mcpTool {
 			}, "ref"),
 		},
 		{
-			Name:        "molchuan_thread_unwatch",
+			Name:        "trizano_thread_unwatch",
 			Description: "Cancel an active or undeliverable watch subscription by session reference or watchId.",
 			InputSchema: obj(map[string]any{
 				"ref":     str("Session reference (sessions/<id> or <node>/sessions/<id>)."),
@@ -618,12 +618,12 @@ func mcpTools() []mcpTool {
 			}),
 		},
 		{
-			Name:        "molchuan_thread_watches",
+			Name:        "trizano_thread_watches",
 			Description: "List active delegation watches registered by this session.",
 			InputSchema: obj(map[string]any{}),
 		},
 		{
-			Name:        "molchuan_discuss_start",
+			Name:        "trizano_discuss_start",
 			Description: "Start a multi-agent discussion room on the current node with a deterministic moderator (blind round -> cross-examine -> chair synthesis). All participants default to read-only.",
 			InputSchema: obj(map[string]any{
 				"preset":             str("Discussion mode id (default: committee; see `discuss modes`)."),
@@ -652,7 +652,7 @@ func mcpTools() []mcpTool {
 			}, "topic", "participants"),
 		},
 		{
-			Name:        "molchuan_discuss_post",
+			Name:        "trizano_discuss_post",
 			Description: "Post a follow-up, mid-round steer, @mention, or immediate synthesis request to a discussion room.",
 			InputSchema: obj(map[string]any{
 				"ref":       str("Discussion room session reference (sessions/<id>)."),
@@ -664,14 +664,14 @@ func mcpTools() []mcpTool {
 			}, "ref"),
 		},
 		{
-			Name:        "molchuan_discuss_read",
+			Name:        "trizano_discuss_read",
 			Description: "Read a discussion room's state, participants, structured entries (with stance/confidence/status), chair synthesis, and pending questions.",
 			InputSchema: obj(map[string]any{
 				"ref": str("Discussion room session reference (sessions/<id>)."),
 			}, "ref"),
 		},
 		{
-			Name:        "molchuan_discuss_stop",
+			Name:        "trizano_discuss_stop",
 			Description: "Stop an active discussion room turn.",
 			InputSchema: obj(map[string]any{
 				"ref": str("Discussion room session reference (sessions/<id>)."),

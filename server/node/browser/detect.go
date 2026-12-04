@@ -11,11 +11,11 @@ import (
 
 // detectBinary resolves the Chromium/Chrome/Edge binary without downloading.
 func detectBinary() (string, error) {
-	if env := os.Getenv("MOLCHUAN_BROWSER_BIN"); env != "" {
+	if env := os.Getenv("TRIZANO_BROWSER_BIN"); env != "" {
 		if info, err := os.Stat(env); err == nil && !info.IsDir() {
 			return env, nil
 		}
-		return "", connect.Errorf(connect.CodeFailedPrecondition, "环境变量 MOLCHUAN_BROWSER_BIN 指定的浏览器不存在：%s", env)
+		return "", connect.Errorf(connect.CodeFailedPrecondition, "环境变量 TRIZANO_BROWSER_BIN 指定的浏览器不存在：%s", env)
 	}
 
 	for _, p := range platformCandidates() {
@@ -83,10 +83,10 @@ func pathNames() []string {
 func installHint() string {
 	switch runtime.GOOS {
 	case "darwin":
-		return "未找到可用的浏览器（Chrome / Chromium / Edge）。请安装 Google Chrome 或通过 brew install --cask chromium 安装，也可通过 MOLCHUAN_BROWSER_BIN 指定路径。"
+		return "未找到可用的浏览器（Chrome / Chromium / Edge）。请安装 Google Chrome 或通过 brew install --cask chromium 安装，也可通过 TRIZANO_BROWSER_BIN 指定路径。"
 	case "windows":
-		return "未找到可用的浏览器（Edge / Chrome）。请安装 Microsoft Edge 或 Google Chrome，也可通过 MOLCHUAN_BROWSER_BIN 指定路径。"
+		return "未找到可用的浏览器（Edge / Chrome）。请安装 Microsoft Edge 或 Google Chrome，也可通过 TRIZANO_BROWSER_BIN 指定路径。"
 	default:
-		return "未找到可用的浏览器（Chromium / Chrome / Edge）。请先安装浏览器（例如 apt install chromium fonts-noto-cjk，安装 fonts-noto-cjk 可避免中文显示为方块），也可通过 MOLCHUAN_BROWSER_BIN 指定路径。"
+		return "未找到可用的浏览器（Chromium / Chrome / Edge）。请先安装浏览器（例如 apt install chromium fonts-noto-cjk，安装 fonts-noto-cjk 可避免中文显示为方块），也可通过 TRIZANO_BROWSER_BIN 指定路径。"
 	}
 }

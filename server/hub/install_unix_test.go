@@ -30,8 +30,8 @@ import (
 func TestReverseNodeAutoUpdate(t *testing.T) {
 	bin := tools(t)
 	distDir := t.TempDir()
-	distBin := filepath.Join(distDir, fmt.Sprintf("molchuan-node_%s_%s%s", runtime.GOOS, runtime.GOARCH, exe))
-	build(t, distBin, "../cmd/molchuan-node", "-ldflags", "-X github.com/1molchuan/1molchuan-code/server/internal/version.Version=0.1.0-new")
+	distBin := filepath.Join(distDir, fmt.Sprintf("trizano-h3_%s_%s%s", runtime.GOOS, runtime.GOARCH, exe))
+	build(t, distBin, "../cmd/trizano-h3", "-ldflags", "-X github.com/1molchuan/1molchuan-code/server/internal/version.Version=0.1.0-new")
 	newBuild, err := buildid.Of(distBin)
 	if err != nil {
 		t.Fatal(err)

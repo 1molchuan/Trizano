@@ -81,8 +81,8 @@ func TestTerminalThroughHub(t *testing.T) {
 	}
 
 	first, _ := attach(&nodev1.TerminalSize{Cols: 100, Rows: 30})
-	first.input("echo molchuan-$((6*7))\n")
-	first.outputUntil("molchuan-42")
+	first.input("echo trizano-$((6*7))\n")
+	first.outputUntil("trizano-42")
 	first.input("stty size\n")
 	first.outputUntil("30 100")
 	first.send(&nodev1.AttachTerminalRequest{Kind: &nodev1.AttachTerminalRequest_Resize{Resize: &nodev1.TerminalSize{Cols: 120, Rows: 40}}})
@@ -90,7 +90,7 @@ func TestTerminalThroughHub(t *testing.T) {
 	first.outputUntil("40 120")
 
 	second, snapshot := attach(nil)
-	if !bytes.Contains(snapshot, []byte("molchuan-42")) {
+	if !bytes.Contains(snapshot, []byte("trizano-42")) {
 		t.Errorf("snapshot lacks earlier output:\n%q", snapshot)
 	}
 

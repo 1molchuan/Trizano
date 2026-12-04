@@ -96,12 +96,12 @@ jobs:
           mkdir -p desktop/src-tauri/binaries
           cd server
           CGO_ENABLED=0 GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} go build -trimpath -tags embedweb -ldflags "${VER_LDFLAG}" \
-            -o "../desktop/src-tauri/binaries/molchuan-${{ matrix.target_triple }}${{ matrix.ext }}" ./cmd/molchuan
+            -o "../desktop/src-tauri/binaries/trizano-carbon-${{ matrix.target_triple }}${{ matrix.ext }}" ./cmd/trizano-carbon
           CGO_ENABLED=0 GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} go build -trimpath -ldflags "${VER_LDFLAG}" \
-            -o "../desktop/src-tauri/binaries/molchuan-node-${{ matrix.target_triple }}${{ matrix.ext }}" ./cmd/molchuan-node
+            -o "../desktop/src-tauri/binaries/trizano-h3-${{ matrix.target_triple }}${{ matrix.ext }}" ./cmd/trizano-h3
           if [[ "${{ matrix.ext }}" == "" ]]; then
-            chmod +x "../desktop/src-tauri/binaries/molchuan-${{ matrix.target_triple }}" \
-                     "../desktop/src-tauri/binaries/molchuan-node-${{ matrix.target_triple }}"
+            chmod +x "../desktop/src-tauri/binaries/trizano-carbon-${{ matrix.target_triple }}" \
+                     "../desktop/src-tauri/binaries/trizano-h3-${{ matrix.target_triple }}"
           fi
           # The node programs the bundled hub installs on Linux machines, WSL
           # distributions and Windows machines; bundle.resources ships them
@@ -109,10 +109,10 @@ jobs:
           mkdir -p ../desktop/src-tauri/dist
           for arch in amd64 arm64; do
             CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w ${VER_LDFLAG}" \
-              -o "../desktop/src-tauri/dist/molchuan-node_linux_$arch" ./cmd/molchuan-node
+              -o "../desktop/src-tauri/dist/trizano-h3_linux_$arch" ./cmd/trizano-h3
           done
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w ${VER_LDFLAG}" \
-            -o "../desktop/src-tauri/dist/molchuan-node_windows_amd64.exe" ./cmd/molchuan-node
+            -o "../desktop/src-tauri/dist/trizano-h3_windows_amd64.exe" ./cmd/trizano-h3
 
       - name: Run Desktop Rust unit tests
         shell: bash

@@ -26,15 +26,15 @@ import (
 // TestSSHNode adds a machine over ssh — a throwaway sshd on 127.0.0.1 — and
 // checks that the hub installs the node program, runs a session there, and
 // replaces the daemon when the hub ships another build. It starts daemons,
-// so it runs only with MOLCHUAN_TEST_SSHD=1.
+// so it runs only with TRIZANO_TEST_SSHD=1.
 func TestSSHNode(t *testing.T) {
-	if os.Getenv("MOLCHUAN_TEST_SSHD") != "1" {
-		t.Skip("set MOLCHUAN_TEST_SSHD=1 to run a temporary sshd")
+	if os.Getenv("TRIZANO_TEST_SSHD") != "1" {
+		t.Skip("set TRIZANO_TEST_SSHD=1 to run a temporary sshd")
 	}
 	dir := t.TempDir()
 	dist := filepath.Join(dir, "dist")
-	distBin := filepath.Join(dist, fmt.Sprintf("molchuan-node_%s_%s", runtime.GOOS, runtime.GOARCH))
-	build(t, distBin, "../cmd/molchuan-node")
+	distBin := filepath.Join(dist, fmt.Sprintf("trizano-h3_%s_%s", runtime.GOOS, runtime.GOARCH))
+	build(t, distBin, "../cmd/trizano-h3")
 
 	bin := tools(t)
 	sshConfig := startSSHD(t, dir, bin)
@@ -82,7 +82,7 @@ func TestSSHNode(t *testing.T) {
 	// Ship another build: re-adding the machine installs it. The daemon,
 	// whose sessions survive in its state directory, keeps serving while the
 	// turn runs, its pending build shown, and is replaced once the turn ends.
-	build(t, distBin, "../cmd/molchuan-node", "-ldflags", "-X github.com/1molchuan/1molchuan-code/server/internal/version.Version=0.1.0-next")
+	build(t, distBin, "../cmd/trizano-h3", "-ldflags", "-X github.com/1molchuan/1molchuan-code/server/internal/version.Version=0.1.0-next")
 	nextBuild, _ := buildid.Of(distBin)
 	if nextBuild == firstBuild {
 		t.Fatal("rebuild kept the build id")
@@ -236,7 +236,7 @@ func TestSSHNodeErrorInLegacyEncoding(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	th := startHub(t, bin, hub.Config{Dist: nodes.Dist{Dir: t.TempDir()}, RemoteDir: ".1molchuan"})
+	th := startHub(t, bin, hub.Config{Dist: nodes.Dist{Dir: t.TempDir()}, RemoteDir: ".trizano"})
 	hello := waitFor(t, th.events, "hello", func(ev *hubv1.Event) bool { return ev.GetHello() != nil })
 	nodesAPI := hubv1connect.NewNodeServiceClient(th.client(""))
 	if _, err := nodesAPI.AddNode(th.ctx, &hubv1.AddNodeRequest{SshHost: "win-pc"}); err != nil {

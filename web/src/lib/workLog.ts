@@ -206,7 +206,7 @@ function endOf(turn: Item[]): TurnEnd | undefined {
 /**
  * The rows of one turn: consecutive tools in the same semantic bucket merge into
  * one group; reasoning sandwiched between same-bucket tools stays out of the group
- * and appears in order right after it, while leading/trailing reasoning stands alone.
+ * and appears in order right after it, and adjacent reasoning rows merge into one.
  */
 function turnRows(
   all: Item[],
@@ -235,15 +235,22 @@ function turnRows(
     leadingApprovals = [];
   };
 
+  const pushReasoning = (entries: Item[]) => {
+    const prev = rows.at(-1);
+    if (prev?.kind === "work" && prev.bucket === "reasoning") {
+      rows[rows.length - 1] = makeWorkRow([...prev.entries, ...entries], "reasoning");
+    } else {
+      rows.push(makeWorkRow(entries, "reasoning"));
+    }
+  };
+
   const flushCurrentAndBetween = () => {
     if (current) {
       rows.push(makeWorkRow(current.entries, current.bucket));
       current = undefined;
     }
     if (between.length > 0) {
-      for (const it of between) {
-        rows.push(makeWorkRow([it], "reasoning"));
-      }
+      pushReasoning(between);
       between = [];
     }
   };
@@ -259,7 +266,7 @@ function turnRows(
         between.push(it);
       } else {
         flushLeadingApprovals();
-        rows.push(makeWorkRow([it], "reasoning"));
+        pushReasoning([it]);
       }
       return;
     }
@@ -511,8 +518,13 @@ export function summarize(
 
   switch (bucket) {
     case "reasoning": {
-      const summary = entries.length === 1 ? entryLabel(entries[0]!) : { verb: live ? "正在思考" : "已思考" };
-      return { summary, failed, adds, dels };
+      if (entries.length === 1) return { summary: entryLabel(entries[0]!), failed, adds, dels };
+      if (live) return { summary: { verb: "正在思考" }, failed, adds, dels };
+      const durations = entries.flatMap((it) =>
+        it.body.case === "reasoning" && it.body.value.duration ? [seconds(it.body.value.duration)] : [],
+      );
+      const target = durations.length > 0 ? formatDuration(durations.reduce((a, b) => a + b)) : undefined;
+      return { summary: target ? { verb: "已思考", target } : { verb: "已思考" }, failed, adds, dels };
     }
     case "explore": {
       const reads = tools.filter((t) => t.kind === ToolKind.READ);

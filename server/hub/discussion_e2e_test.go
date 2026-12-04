@@ -18,7 +18,7 @@ import (
 // covering blind answers, cross-examination, and chair synthesis.
 func TestCommitteeDiscussionThroughHub(t *testing.T) {
 	bin := t.TempDir()
-	build(t, filepath.Join(bin, "molchuan-node"+exe), "../cmd/molchuan-node")
+	build(t, filepath.Join(bin, "trizano-h3"+exe), "../cmd/trizano-h3")
 	build(t, filepath.Join(bin, "claude"+exe), "./testdata/fakeclaude")
 	build(t, filepath.Join(bin, "codex"+exe), "./testdata/fakecodex")
 	build(t, filepath.Join(bin, "opencode"+exe), "./testdata/fakeacp")
@@ -144,7 +144,7 @@ func TestCommitteeDiscussionThroughHub(t *testing.T) {
 // as a proxy Prompt and answering it unblocks the discussion to completion.
 func TestDiscussionApprovalBubblingThroughHub(t *testing.T) {
 	bin := t.TempDir()
-	build(t, filepath.Join(bin, "molchuan-node"+exe), "../cmd/molchuan-node")
+	build(t, filepath.Join(bin, "trizano-h3"+exe), "../cmd/trizano-h3")
 	build(t, filepath.Join(bin, "claude"+exe), "./testdata/fakeclaude")
 	build(t, filepath.Join(bin, "codex"+exe), "./testdata/fakecodex")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -235,7 +235,7 @@ func TestDiscussionApprovalBubblingThroughHub(t *testing.T) {
 // once the discussion room finishes synthesis.
 func TestDiscussCLIViaParentWatchThroughHub(t *testing.T) {
 	bin := t.TempDir()
-	build(t, filepath.Join(bin, "molchuan-node"+exe), "../cmd/molchuan-node")
+	build(t, filepath.Join(bin, "trizano-h3"+exe), "../cmd/trizano-h3")
 	build(t, filepath.Join(bin, "claude"+exe), "./testdata/fakeclaude")
 	build(t, filepath.Join(bin, "codex"+exe), "./testdata/fakecodex")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -245,7 +245,7 @@ func TestDiscussCLIViaParentWatchThroughHub(t *testing.T) {
 
 	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/" + th.local))
 	parentName := createSession(t, th, th.local,
-		"molchuan-cli: discuss start --preset committee --title CLIDisc --max-rounds 1 --participant claude --participant codex --watch --topic 对比两种缓存方案")
+		"trizano-cli: discuss start --preset committee --title CLIDisc --max-rounds 1 --participant claude --participant codex --watch --topic 对比两种缓存方案")
 	waitFor(t, th.events, "parent initial turn ended", turnEnded(parentName))
 
 	var roomSession string
@@ -266,7 +266,7 @@ func TestDiscussCLIViaParentWatchThroughHub(t *testing.T) {
 
 	if _, err := sessions.SendMessage(th.ctx, &nodev1.SendMessageRequest{
 		Session: parentName,
-		Text:    "molchuan-cli: discuss read " + roomSession,
+		Text:    "trizano-cli: discuss read " + roomSession,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +293,7 @@ func TestDiscussCLIViaParentWatchThroughHub(t *testing.T) {
 //     subagents and settles both the room and participant cleanly to IDLE.
 func TestDiscussionClaudeBgAgentsThroughHub(t *testing.T) {
 	bin := t.TempDir()
-	build(t, filepath.Join(bin, "molchuan-node"+exe), "../cmd/molchuan-node")
+	build(t, filepath.Join(bin, "trizano-h3"+exe), "../cmd/trizano-h3")
 	build(t, filepath.Join(bin, "claude"+exe), "./testdata/fakeclaude")
 	build(t, filepath.Join(bin, "codex"+exe), "./testdata/fakecodex")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -454,7 +454,7 @@ func TestDiscussionClaudeBgAgentsThroughHub(t *testing.T) {
 //   - ask-user: bubbled to the discussion room as a question prompt for the user.
 func TestDiscussionACPReadOnlyPolicyThroughHub(t *testing.T) {
 	bin := t.TempDir()
-	build(t, filepath.Join(bin, "molchuan-node"+exe), "../cmd/molchuan-node")
+	build(t, filepath.Join(bin, "trizano-h3"+exe), "../cmd/trizano-h3")
 	build(t, filepath.Join(bin, "opencode"+exe), "./testdata/fakeacp")
 	build(t, filepath.Join(bin, "codex"+exe), "./testdata/fakecodex")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -627,7 +627,7 @@ func TestDiscussionACPReadOnlyPolicyThroughHub(t *testing.T) {
 // room.say notices, and finale synthesis.
 func TestCustomDiscussionModeThroughHub(t *testing.T) {
 	bin := t.TempDir()
-	build(t, filepath.Join(bin, "molchuan-node"+exe), "../cmd/molchuan-node")
+	build(t, filepath.Join(bin, "trizano-h3"+exe), "../cmd/trizano-h3")
 	build(t, filepath.Join(bin, "claude"+exe), "./testdata/fakeclaude")
 	build(t, filepath.Join(bin, "codex"+exe), "./testdata/fakecodex")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -636,7 +636,7 @@ func TestCustomDiscussionModeThroughHub(t *testing.T) {
 	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
 
 	wsDir := t.TempDir()
-	cfgDir := filepath.Join(wsDir, ".molchuan")
+	cfgDir := filepath.Join(wsDir, ".trizano")
 	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
 		t.Fatal(err)
 	}

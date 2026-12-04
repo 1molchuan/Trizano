@@ -258,7 +258,7 @@ export class ModelPool<M extends TextModelLike = TextModelLike> {
       entry.diskSha256 = null;
       this.emit();
       for (const listener of this.saveListeners) listener(wsKey, path);
-      if (entry.path === ".molchuan/scripts.json") {
+      if (entry.path === ".trizano/scripts.json") {
         reloadWorkspaceScripts(entry.nodeId, entry.workspace);
       }
     } catch (err) {

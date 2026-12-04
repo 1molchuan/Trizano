@@ -197,7 +197,7 @@ describe("Timeline", () => {
           item("t1", {
             case: "user",
             value: {
-              text: "[molchuan watch] child done",
+              text: "[trizano watch] child done",
               watchCallbacks: [
                 {
                   nodeId: "vps-89",
@@ -333,7 +333,7 @@ describe("Timeline", () => {
       item(turn, {
         case: "user",
         value: {
-          text: `[molchuan watch] ${note}`,
+          text: `[trizano watch] ${note}`,
           watchCallbacks: [{ nodeId, session, title, agent: "claude", outcome: WatchOutcome.NEEDS_INPUT, note }],
         },
       });
@@ -389,7 +389,7 @@ describe("Timeline", () => {
         item("t2", {
           case: "user",
           value: {
-            text: "[molchuan watch] done",
+            text: "[trizano watch] done",
             watchCallbacks: [
               { nodeId: "", session: "sessions/c3", title: "后台任务", agent: "claude", outcome: WatchOutcome.COMPLETED, note: "ok" },
             ],
@@ -419,7 +419,7 @@ describe("Timeline", () => {
         item("t1", {
           case: "user",
           value: {
-            text: "[molchuan watch] stalled",
+            text: "[trizano watch] stalled",
             watchCallbacks: [
               {
                 nodeId: "",

@@ -9,26 +9,26 @@ import (
 )
 
 const managedDelegationSkill = `---
-name: molchuan-delegation
-description: Delegate parallel sub-tasks to other coding agents (Claude, Codex, Antigravity, OpenCode, Copilot) on this machine or remote machines connected to the 1molchuan hub, read session results, and watch for completion.
+name: trizano-delegation
+description: Delegate parallel sub-tasks to other coding agents (Claude, Codex, Antigravity, OpenCode, Copilot) on this machine or remote machines connected to the Trizano hub, read session results, and watch for completion.
 ---
 
-# 1molchuan Multi-Agent Orchestration
+# Trizano Multi-Agent Orchestration
 
-You are running inside 1molchuan-code. The environment already provides:
-- ` + "`$MOLCHUAN_CLI`" + ` — path to the orchestration CLI
-- ` + "`$MOLCHUAN_SOCKET`" + `, ` + "`$MOLCHUAN_SESSION`" + `, ` + "`$MOLCHUAN_SESSION_TOKEN`" + ` — bound to your current session
+You are running inside Trizano. The environment already provides:
+- ` + "`$TRIZANO_CLI`" + ` — path to the orchestration CLI
+- ` + "`$TRIZANO_SOCKET`" + `, ` + "`$TRIZANO_SESSION`" + `, ` + "`$TRIZANO_SESSION_TOKEN`" + ` — bound to your current session
 
 ## Core Commands
 
 1. **Discover machines, workspaces, and agents**
    ` + "```bash" + `
-   "$MOLCHUAN_CLI" nodes
+   "$TRIZANO_CLI" nodes
    ` + "```" + `
 
 2. **Delegate a task as a real child session** (pass ` + "`--watch`" + ` to subscribe until the delegated turn finishes — intermediate ` + "`needs_input`" + ` and ` + "`stalled`" + ` notices do not consume the watch)
    ` + "```bash" + `
-   "$MOLCHUAN_CLI" delegate start \
+   "$TRIZANO_CLI" delegate start \
      --agent claude \
      --task-name "Audit webhook verification" \
      --watch \
@@ -41,32 +41,32 @@ You are running inside 1molchuan-code. The environment already provides:
 
 3. **List and inspect sessions or earlier turns** (` + "`<ref>`" + ` is ` + "`sessions/<id>`" + ` or ` + "`<node>/sessions/<id>`" + `)
    ` + "```bash" + `
-   "$MOLCHUAN_CLI" thread list [--node <node-id>] [--parent <sessions/...>]
-   "$MOLCHUAN_CLI" thread read <ref>
-   "$MOLCHUAN_CLI" thread read <ref> --messages --from 1 --to 5
+   "$TRIZANO_CLI" thread list [--node <node-id>] [--parent <sessions/...>]
+   "$TRIZANO_CLI" thread read <ref>
+   "$TRIZANO_CLI" thread read <ref> --messages --from 1 --to 5
    ` + "```" + `
 
 4. **Follow up, answer a child's approval/question, wait, cancel, or manage watches**
    ` + "```bash" + `
-   "$MOLCHUAN_CLI" thread send <ref> --watch [--interrupt] [--note "..."] --text "Please also add a regression test."
-   "$MOLCHUAN_CLI" thread answer <ref> --item <item-id> [--option <option-id>] [--text "..."] [--answers-json '[["Option A"]]']
-   "$MOLCHUAN_CLI" thread wait <ref> [--timeout 300s]
-   "$MOLCHUAN_CLI" thread cancel <ref>
-   "$MOLCHUAN_CLI" thread archive <ref>
-   "$MOLCHUAN_CLI" thread watch <ref> [--note "..."]
-   "$MOLCHUAN_CLI" thread unwatch <ref>
-   "$MOLCHUAN_CLI" thread watches
+   "$TRIZANO_CLI" thread send <ref> --watch [--interrupt] [--note "..."] --text "Please also add a regression test."
+   "$TRIZANO_CLI" thread answer <ref> --item <item-id> [--option <option-id>] [--text "..."] [--answers-json '[["Option A"]]']
+   "$TRIZANO_CLI" thread wait <ref> [--timeout 300s]
+   "$TRIZANO_CLI" thread cancel <ref>
+   "$TRIZANO_CLI" thread archive <ref>
+   "$TRIZANO_CLI" thread watch <ref> [--note "..."]
+   "$TRIZANO_CLI" thread unwatch <ref>
+   "$TRIZANO_CLI" thread watches
    ` + "```" + `
 
-   (For MCP-native tools, ` + "`\"$MOLCHUAN_CLI\" mcp`" + ` also exposes the same orchestration commands over stdio JSON-RPC.)
+   (For MCP-native tools, ` + "`\"$TRIZANO_CLI\" mcp`" + ` also exposes the same orchestration commands over stdio JSON-RPC.)
 
 ## Recommended Workflow
-- For parallel tasks, launch all child sessions with ` + "`--watch`" + ` and finish your turn concisely; 1molchuan keeps each watch alive until that delegated turn (and any queued follow-ups) finishes, and coalesces callbacks into one follow-up turn once you are idle.
-- When reporting delegation status or results to the user, reference each child session with a Markdown link ` + "`[task name](molchuan-session://<node>/sessions/<id>)`" + ` (matching the watch callback format) so the client renders it as a clickable subagent link.
+- For parallel tasks, launch all child sessions with ` + "`--watch`" + ` and finish your turn concisely; Trizano keeps each watch alive until that delegated turn (and any queued follow-ups) finishes, and coalesces callbacks into one follow-up turn once you are idle.
+- When reporting delegation status or results to the user, reference each child session with a Markdown link ` + "`[task name](trizano-session://<node>/sessions/<id>)`" + ` (matching the watch callback format) so the client renders it as a clickable subagent link.
 - Use ` + "`--worktree <branch>`" + ` only when multiple agents will edit files concurrently in the same Git repository; read-only reviews should share the current workspace directly.
 - If a child reports ` + "`needs_input`" + `, the callback already lists the pending prompt title, ` + "`item`" + ` id, and option IDs so you can answer directly via ` + "`thread answer`" + ` (omitting ` + "`--option`" + ` selects the primary allow/submit option automatically) or ask the user. **The watch remains active after answering — do not re-run ` + "`thread watch`" + `.**
 - If a child reports ` + "`stalled`" + ` (no progress for 15 minutes), inspect it with ` + "`thread read <ref>`" + `, nudge it with ` + "`thread send`" + `, or stop it with ` + "`thread cancel`" + `; the watch still stays active until the turn ends or you call ` + "`thread unwatch <ref>`" + `.
-- After reading a child's result with ` + "`thread read`" + `, confirming no follow-up is needed, and verifying it is not a failure awaiting investigation, archive it via ` + "`thread archive <ref>`" + ` to release its idle process; users can still open archived sessions via ` + "`molchuan-session://`" + ` links.
+- After reading a child's result with ` + "`thread read`" + `, confirming no follow-up is needed, and verifying it is not a failure awaiting investigation, archive it via ` + "`thread archive <ref>`" + ` to release its idle process; users can still open archived sessions via ` + "`trizano-session://`" + ` links.
 
 ## Multi-Agent Discussion Rooms
 
@@ -74,7 +74,7 @@ When you want multiple agents on this node to independently analyze a design, de
 
 1. **Start a discussion room with ` + "`--watch`" + `** (presets: ` + "`committee`" + `, ` + "`oxford`" + ` [pro/con/judge], ` + "`review`" + ` [author/reviewer]):
    ` + "```bash" + `
-   "$MOLCHUAN_CLI" discuss start \
+   "$TRIZANO_CLI" discuss start \
      --preset committee \
      --title "Auth redesign review" \
      --participant claude \
@@ -84,36 +84,66 @@ When you want multiple agents on this node to independently analyze a design, de
      --topic "Compare JWT vs opaque session tokens for our hub API."
    ` + "```" + `
    - Repeatable ` + "`--participant agent[:model[:role[:name]]]`" + ` or ` + "`--participants-json '[...]'" + ` configures participants (min 2; same node).
-   - End your turn concisely after starting with ` + "`--watch`" + `; 1molchuan will wake you automatically when the chair finishes synthesis (or if a participant triggers ` + "`needs_input`" + `, which you can answer on the room ref via ` + "`thread answer`" + `).
+   - End your turn concisely after starting with ` + "`--watch`" + `; Trizano will wake you automatically when the chair finishes synthesis (or if a participant triggers ` + "`needs_input`" + `, which you can answer on the room ref via ` + "`thread answer`" + `).
 
 2. **Read the synthesis & entries, follow up, summarize early, or stop**:
    ` + "```bash" + `
-   "$MOLCHUAN_CLI" discuss read <ref>
-   "$MOLCHUAN_CLI" discuss post <ref> --watch --text "What about mobile offline refresh?"
-   "$MOLCHUAN_CLI" discuss post <ref> --steer --text "Please also consider Windows compatibility."
-   "$MOLCHUAN_CLI" discuss post <ref> --summarize --watch
-   "$MOLCHUAN_CLI" discuss stop <ref>
+   "$TRIZANO_CLI" discuss read <ref>
+   "$TRIZANO_CLI" discuss post <ref> --watch --text "What about mobile offline refresh?"
+   "$TRIZANO_CLI" discuss post <ref> --steer --text "Please also consider Windows compatibility."
+   "$TRIZANO_CLI" discuss post <ref> --summarize --watch
+   "$TRIZANO_CLI" discuss stop <ref>
    ` + "```" + `
 `
 
-const managedSkillMarker = ".molchuan-sha256"
+const (
+	managedSkillMarker       = ".trizano-sha256"
+	legacyManagedSkillMarker = ".molchuan-sha256"
+)
 
-// ensureDelegationSkills writes the managed molchuan-delegation SKILL.md into
+// ensureDelegationSkills writes the managed trizano-delegation SKILL.md into
 // standard agent skill directories under homeDir, skipping any file that the
-// user manually customized.
+// user manually customized, then removes unmodified legacy molchuan-delegation
+// directories.
 func ensureDelegationSkills(homeDir string) {
 	if homeDir == "" {
 		return
 	}
-	dirs := []string{
-		filepath.Join(homeDir, ".agents", "skills", "molchuan-delegation"),
-		filepath.Join(homeDir, ".claude", "skills", "molchuan-delegation"),
+	roots := []string{
+		filepath.Join(homeDir, ".agents", "skills"),
+		filepath.Join(homeDir, ".claude", "skills"),
 	}
-	for _, dir := range dirs {
+	for _, root := range roots {
+		dir := filepath.Join(root, "trizano-delegation")
 		if err := installManagedSkill(dir, managedDelegationSkill); err != nil {
 			slog.Warn("install managed delegation skill", "dir", dir, "err", err)
+			continue
+		}
+		removeLegacyManagedSkill(filepath.Join(root, "molchuan-delegation"))
+	}
+}
+
+// removeLegacyManagedSkill removes a molchuan-delegation directory that still
+// holds exactly the SKILL.md a node of the old name installed, leaving any
+// directory the user edited or added files to.
+func removeLegacyManagedSkill(dir string) {
+	skillPath := filepath.Join(dir, "SKILL.md")
+	markerPath := filepath.Join(dir, legacyManagedSkillMarker)
+	content, err := os.ReadFile(skillPath)
+	if err != nil {
+		return
+	}
+	if recorded, err := os.ReadFile(markerPath); err != nil || sha256Hex(content) != string(recorded) {
+		return
+	}
+	for _, p := range []string{skillPath, markerPath} {
+		if err := os.Remove(p); err != nil {
+			slog.Warn("remove legacy delegation skill", "path", p, "err", err)
+			return
 		}
 	}
+	// Fails, as intended, when the user added files of their own.
+	os.Remove(dir)
 }
 
 func installManagedSkill(dir, content string) error {
@@ -143,7 +173,7 @@ func installManagedSkill(dir, content string) error {
 }
 
 func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".molchuan-skill-*")
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".trizano-skill-*")
 	if err != nil {
 		return err
 	}

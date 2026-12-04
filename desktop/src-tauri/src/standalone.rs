@@ -20,7 +20,7 @@ pub struct BundledBins {
     pub dist: PathBuf,
 }
 
-/// Manages the desktop-owned standalone local `molchuan` Hub + `molchuan-node`
+/// Manages the desktop-owned standalone local `trizano-carbon` Hub + `trizano-h3`
 /// endpoint (Mode 1 — T3code-style desktop-first mode that also exposes a full
 /// local Web UI at `http://localhost:<port>`, which the Hub always accepts as
 /// a passkey origin; an IP origin is not a valid WebAuthn RP ID).
@@ -61,14 +61,14 @@ impl StandaloneManager {
 
     pub fn find_binaries(&self) -> Option<BundledBins> {
         let exe_name = if cfg!(windows) {
-            "molchuan.exe"
+            "trizano-carbon.exe"
         } else {
-            "molchuan"
+            "trizano-carbon"
         };
         let node_name = if cfg!(windows) {
-            "molchuan-node.exe"
+            "trizano-h3.exe"
         } else {
-            "molchuan-node"
+            "trizano-h3"
         };
 
         let mut candidates: Vec<PathBuf> = Vec::new();
@@ -82,7 +82,7 @@ impl StandaloneManager {
             }
         }
         if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
-            candidates.push(PathBuf::from(home).join(".1molchuan").join("app"));
+            candidates.push(PathBuf::from(home).join(".trizano").join("app"));
         }
 
         for dir in candidates {
@@ -97,7 +97,7 @@ impl StandaloneManager {
     }
 
     /// The bundle's `dist/` among its resources, else the one beside the
-    /// programs, as in `~/.1molchuan/app`.
+    /// programs, as in `~/.trizano/app`.
     fn find_dist(resource_dir: Option<&Path>, bins_dir: &Path) -> PathBuf {
         resource_dir
             .map(|r| r.join("dist"))
@@ -168,7 +168,7 @@ impl StandaloneManager {
         }
 
         let bins = self.find_binaries().ok_or_else(|| {
-            "未找到内嵌的本机服务端（molchuan / molchuan-node），请确认使用完整安装包".to_string()
+            "未找到内嵌的本机服务端（trizano-carbon / trizano-h3），请确认使用完整安装包".to_string()
         })?;
 
         let hub_dir = self.hub_data_dir();
@@ -286,7 +286,7 @@ impl StandaloneManager {
     }
 
     /// Stops the local node daemon, which outlives the hub that started it:
-    /// `molchuan-node stop` has it stop its agents and exit, if it runs.
+    /// `trizano-h3 stop` has it stop its agents and exit, if it runs.
     pub fn stop_node(&self) -> Result<(), String> {
         let Some(bins) = self.find_binaries() else {
             return Ok(());
@@ -313,7 +313,7 @@ impl StandaloneManager {
     }
 
     /// Automatically approves a DeviceKey pairing code against the desktop's OWN
-    /// standalone local Hub via its local admin socket (`molchuan approve`).
+    /// standalone local Hub via its local admin socket (`trizano-carbon approve`).
     pub fn auto_approve(&self, code: &str) -> Result<(), String> {
         let trimmed = code.trim();
         if trimmed.is_empty() {
@@ -321,7 +321,7 @@ impl StandaloneManager {
         }
         let bins = self
             .find_binaries()
-            .ok_or_else(|| "未找到本机 molchuan 命令".to_string())?;
+            .ok_or_else(|| "未找到本机 trizano-carbon 命令".to_string())?;
         let hub_dir = self.hub_data_dir();
 
         let mut cmd = Command::new(&bins.hub);
@@ -393,7 +393,7 @@ async fn stop_stale_hub(hub_dir: &Path) -> Result<(), String> {
         return Ok(());
     }
     let pid = fs::read_to_string(hub_dir.join("hub.pid")).map_err(|e| {
-        format!("上次运行的本机 Hub 还占用着数据目录，读不到它的进程号（{e}），请在任务管理器里结束 molchuan 后重试")
+        format!("上次运行的本机 Hub 还占用着数据目录，读不到它的进程号（{e}），请在任务管理器里结束 trizano-carbon 后重试")
     })?;
     let pid = pid.trim();
     kill_pid(pid);

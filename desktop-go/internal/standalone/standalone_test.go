@@ -27,7 +27,7 @@ func newTestManager(t *testing.T) (*Manager, string) {
 	t.Helper()
 	dataDir := t.TempDir()
 	resourceDir := t.TempDir()
-	nodeName := "molchuan-node"
+	nodeName := "trizano-h3"
 	if runtime.GOOS == "windows" {
 		nodeName += ".exe"
 	}

@@ -77,7 +77,7 @@ func TestScriptTerminalThroughHub(t *testing.T) {
 	}
 	updated, err := workspaces.UpdateWorkspace(th.ctx, &nodev1.UpdateWorkspaceRequest{
 		Name:    created.Workspace.Name,
-		Scripts: &nodev1.ProjectScripts{Scripts: []*nodev1.ProjectScript{{Name: "回答", Command: "echo molchuan-$((6*7))"}}},
+		Scripts: &nodev1.ProjectScripts{Scripts: []*nodev1.ProjectScript{{Name: "回答", Command: "echo trizano-$((6*7))"}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +108,7 @@ func TestScriptTerminalThroughHub(t *testing.T) {
 	tc := &terminalConn{t: t, ctx: th.ctx, conn: conn}
 	tc.send(&nodev1.AttachTerminalRequest{Kind: &nodev1.AttachTerminalRequest_Start{Start: &nodev1.AttachTerminalStart{Name: term.Terminal.Name}}})
 	tc.output = tc.receive().GetSnapshot()
-	tc.outputUntil("molchuan-42")
+	tc.outputUntil("trizano-42")
 
 	if _, err := terminals.UpdateTerminal(th.ctx, &nodev1.UpdateTerminalRequest{Name: term.Terminal.Name, Title: "开发服务器"}); err != nil {
 		t.Fatal(err)

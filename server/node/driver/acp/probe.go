@@ -199,7 +199,7 @@ func (pr *probe) remove(init initializeResult, sessionID string) {
 
 // Request declines what the agent asks; a probe runs no turn.
 func (pr *probe) Request(id json.RawMessage, method string, _ json.RawMessage) error {
-	return pr.peer.ReplyError(id, rpc.MethodNotFound, "1molchuan-code does not handle "+method)
+	return pr.peer.ReplyError(id, rpc.MethodNotFound, "Trizano does not handle "+method)
 }
 
 func (pr *probe) Notification(method string, params json.RawMessage) error {
