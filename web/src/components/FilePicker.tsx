@@ -1,4 +1,4 @@
-// Go to a file of the open session's workspace by name (mod+p), after t3code's
+// Go to a file of the open session's or IDE window's workspace by name (mod+p), after t3code's
 // ProjectFilePicker (MIT License, see web/LICENSE-t3code):
 // apps/web/src/components/files/ProjectFilePicker.tsx.
 
@@ -7,7 +7,6 @@ import { useParams } from "@tanstack/react-router";
 import { SearchIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import type { Session } from "@molchuan/proto/node/v1/session";
 import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
 import { absolutePath, baseName, charPositions, dirName } from "~/components/panes/files/files";
@@ -34,14 +33,17 @@ interface Hit {
 export function FilePicker() {
   const params = useParams({ strict: false });
   const nodeId = params.node;
-  const session = useAppStore((s) => (nodeId && params.session ? s.nodes[nodeId]?.sessions[`sessions/${params.session}`] : undefined));
-  const here = session && `${nodeId}/${session.name}`;
-  // Open for the session it was opened in: leaving that session closes it, also for coming back.
+  const sessionName = params.session && `sessions/${params.session}`;
+  const sessionWorkspace = useAppStore((s) => (nodeId && sessionName ? s.nodes[nodeId]?.sessions[sessionName]?.workspace : undefined));
+  // The IDE window names its workspace; a session's page, the session.
+  const workspace = params.workspace ? `workspaces/${params.workspace}` : sessionWorkspace;
+  const here = nodeId && workspace && `${nodeId}/${sessionName ?? workspace}`;
+  // Open for the session or IDE window it was opened in: leaving that closes it, also for coming back.
   const [openFor, setOpenFor] = useState<string>();
   if (openFor !== undefined && openFor !== here) setOpenFor(undefined);
   const open = openFor !== undefined && openFor === here;
   const toggle = () => setOpenFor(open ? undefined : here);
-  useCommand("file.picker", () => (here ? toggle() : toast("先打开一个会话")));
+  useCommand("file.picker", () => (here ? toggle() : toast("先打开一个会话或项目")));
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={(o) => setOpenFor(o ? here : undefined)}>
@@ -57,34 +59,42 @@ export function FilePicker() {
           }}
           className="fixed top-[14dvh] left-1/2 z-50 flex w-[min(560px,92vw)] -translate-x-1/2 flex-col overflow-hidden rounded-2xl bg-popover text-popover-foreground shadow-panel outline-none transition-[opacity,scale] duration-150 data-ending-style:scale-98 data-ending-style:opacity-0 data-starting-style:scale-98 data-starting-style:opacity-0"
         >
-          {nodeId && session && <Picker nodeId={nodeId} session={session} onDone={() => setOpenFor(undefined)} />}
+          {nodeId && workspace && (
+            <Picker
+              nodeId={nodeId}
+              workspaceName={workspace}
+              // In the IDE window a file opens in its editor; on a session's page, in the session's files pane.
+              onOpen={(key, path) => (sessionName ? panes.openFile(timelineKey(nodeId, sessionName), key, path) : panes.showFile(key, path))}
+              onDone={() => setOpenFor(undefined)}
+            />
+          )}
         </DialogPrimitive.Popup>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
   );
 }
 
-function Picker({ nodeId, session, onDone }: { nodeId: string; session: Session; onDone: () => void }) {
-  const node = useAppStore((s) => s.nodes[nodeId]!);
-  const workspace = node.workspaces[session.workspace];
-  if (!workspace) return <p className="py-8 text-center text-muted-foreground text-sm">这个会话的工作区已不存在，没有文件可找</p>;
-  return <Search nodeId={nodeId} session={session} node={node} workspace={workspace} onDone={onDone} />;
+function Picker(props: { nodeId: string; workspaceName: string; onOpen: (key: string, path: string) => void; onDone: () => void }) {
+  const node = useAppStore((s) => s.nodes[props.nodeId]!);
+  const workspace = node.workspaces[props.workspaceName];
+  if (!workspace) return <p className="py-8 text-center text-muted-foreground text-sm">这个工作区已不存在，没有文件可找</p>;
+  return <Search nodeId={props.nodeId} node={node} workspace={workspace} onOpen={props.onOpen} onDone={props.onDone} />;
 }
 
 function Search({
   nodeId,
-  session,
   node,
   workspace,
+  onOpen,
   onDone,
 }: {
   nodeId: string;
-  session: Session;
   node: NodeData;
   workspace: Workspace;
+  onOpen: (key: string, path: string) => void;
   onDone: () => void;
 }) {
-  const key = wsKey(nodeId, session.workspace);
+  const key = wsKey(nodeId, workspace.name);
   const tabs = useFiles(key).tabs;
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<Hit[]>([]);
@@ -96,7 +106,7 @@ function Search({
     if (q === "") return;
     let live = true;
     const timer = setTimeout(async () => {
-      const res = await attempt("无法查找文件", () => nodeApi(nodeId).files.searchFiles({ workspace: session.workspace, query: q, limit: LIMIT }));
+      const res = await attempt("无法查找文件", () => nodeApi(nodeId).files.searchFiles({ workspace: workspace.name, query: q, limit: LIMIT }));
       if (!live || !res) return;
       setFound(res.matches.filter((m) => !m.directory).map((m) => ({ path: m.path, positions: charPositions(m.path, m.positions) })));
       setActive(0);
@@ -105,7 +115,7 @@ function Search({
       live = false;
       clearTimeout(timer);
     };
-  }, [nodeId, session.workspace, q]);
+  }, [nodeId, workspace.name, q]);
 
   const hits: Hit[] = q === "" ? tabs.map((path) => ({ path, positions: [] })) : found;
   const current = Math.min(active, hits.length - 1);
@@ -117,7 +127,7 @@ function Search({
   const pick = (hit: Hit, inEditor: boolean) => {
     onDone();
     if (inEditor) openIn(getSetting("editor"), node.node, absolutePath(workspace, hit.path), {});
-    else panes.openFile(timelineKey(nodeId, session.name), key, hit.path);
+    else onOpen(key, hit.path);
   };
 
   return (

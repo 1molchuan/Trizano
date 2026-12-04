@@ -52,6 +52,8 @@ export interface EditorTabProps {
   onRejectWithReason?: (hunk: RejectedHunk) => void;
   /** Called when the user types in the editor. */
   onUserEdit?: () => void;
+  /** Called with the cursor's 1-based line and column when the editor shows and whenever the cursor moves. */
+  onCursor?: (line: number, column: number) => void;
 }
 
 /** The open files' models, which outlive the tabs' components. */

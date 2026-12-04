@@ -6,9 +6,9 @@
 
 import { Link } from "@tanstack/react-router";
 import {
+  ArrowUpRightIcon,
   CheckIcon,
   ChevronDownIcon,
-  Code2Icon,
   Columns2Icon,
   CornerUpLeftIcon,
   GitBranchIcon,
@@ -26,6 +26,7 @@ import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
 import { useStartSession } from "~/components/AppSidebar";
 import { AgentIcon } from "~/components/AgentIcon";
+import { ideLink } from "~/components/ide/route";
 import { GitChangesChip, PaneAreaToggle, PaneMenu } from "~/components/panes/PaneToggle";
 import { StatusPill, useSessionStatus } from "~/components/SessionBits";
 import { splitCandidates } from "~/components/sidebar/model";
@@ -50,7 +51,7 @@ import { isMacDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
 import { isDiscussionSession, presetMeta } from "~/lib/discussion";
 import { keysLabel, keysOf } from "~/lib/keybindings";
 import { cn, isComposing } from "~/lib/utils";
-import { panes, useIdeMode, useLayout, usePaneViewOf, wsKey } from "~/state/panes";
+import { useLayout, usePaneViewOf } from "~/state/panes";
 import { splitSession, useSplitSession } from "~/state/split";
 import { sessionIdOf, useAppStore, type NodeData } from "~/state/store";
 
@@ -73,7 +74,6 @@ export function ChatHeader(props: {
   const status = useSessionStatus(nodeId, session);
   const { open: sidebarOpen, isMobile } = useSidebar();
   const layout = useLayout(scope);
-  const ide = useIdeMode(scope);
   const { away, launcher, mode } = usePaneViewOf(scope);
   const areaShown = (layout.columns.length > 0 || launcher) && !away;
   // While the panel is docked beside the chat, its own rightmost column header holds the toggle button.
@@ -182,22 +182,14 @@ export function ChatHeader(props: {
         {!embedded && <GitChangesChip scope={scope} nodeId={nodeId} workspace={session.workspace} />}
         {!embedded && <OpenInButton nodeId={nodeId} node={node} workspace={workspace} scope={scope} root={session.worktreePath || workspace.path} />}
         {!embedded && !isMobile && (
-          <Hint label={<HintKeys text={ide ? "退出 IDE 模式" : "进入 IDE 模式"} keys={keysOf("ide.toggle")} />} side="bottom">
-            <button
-              type="button"
-              aria-label={ide ? "退出 IDE 模式" : "进入 IDE 模式"}
-              aria-pressed={ide}
-              onClick={() => panes.toggleIde(scope, wsKey(nodeId, session.workspace), sidebarOpen)}
-              className={cn(
-                "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring max-md:hidden",
-                ide
-                  ? "border-border-strong bg-selected text-foreground"
-                  : "border-border/80 bg-card/80 text-muted-foreground hover:bg-accent hover:text-foreground",
-              )}
+          <Hint label="在 IDE 窗口中打开这个会话的工作区" side="bottom">
+            <Link
+              {...ideLink(nodeId, session.workspace, session.name)}
+              className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-0.5 rounded-md px-2 text-muted-foreground text-xs outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:hidden"
             >
-              <Code2Icon className="size-3.5 shrink-0" />
-              <span>IDE</span>
-            </button>
+              IDE
+              <ArrowUpRightIcon className="size-3.5 shrink-0" />
+            </Link>
           </Hint>
         )}
         {!embedded && <PaneMenu scope={scope} />}

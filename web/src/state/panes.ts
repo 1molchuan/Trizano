@@ -8,7 +8,6 @@
 import { create } from "zustand";
 
 import { isRecord, readJSON, writeJSON } from "~/lib/safeStorage";
-import { splitSession, useSplitSession } from "./split";
 
 export type PaneKind = "tasks" | "terminal" | "diff" | "files" | "sidechat" | "services" | "browser";
 const PANE_KINDS: readonly PaneKind[] = ["tasks", "terminal", "diff", "files", "sidechat", "services", "browser"];
@@ -42,23 +41,12 @@ export interface FilesState {
   hunkNonce?: number;
 }
 
-export interface IdeSaved {
-  layout: PaneLayout;
-  away: boolean;
-  sidebarOpen: boolean;
-  wsKey: string;
-  tree: boolean;
-  treeSide: FilesState["treeSide"];
-}
-
 export interface PanesState {
   /** By scope, the newest MAX_LAYOUTS kept. */
   layouts: Record<string, PaneLayout & { touched: number }>;
   /** What a conversation never laid out opens with. */
   lastLayout: PaneLayout;
-  /** By scope: the layout and sidebar state saved when entering IDE mode. */
-  ide: Record<string, IdeSaved>;
-  /** By scope: whether IDE mode follows files modified by the running agent (default true). */
+  /** By scope: whether the IDE window's editor follows the files the agent of that session changes (default true). */
   followAgent: Record<string, boolean>;
   /** By wsKey. */
   files: Record<string, FilesState>;
@@ -73,6 +61,18 @@ export interface PanesState {
 }
 
 export const MAX_COLUMNS = 2;
+
+/**
+ * For this page only: what the IDE window shows, the workspace whose files,
+ * terminal commands and diff jumps go to it instead of a session's panes, and
+ * the scope of the agent panel's session, whose following picks made there pause.
+ */
+let ideWindow: { wsKey: string; scope: string | undefined } | null = null;
+
+/** Pauses following the agent in the IDE window when it shows wsKey and a pick there switched files. */
+function pausedFollow(s: PanesState, wsKey: string, switched: boolean): Partial<PanesState> {
+  return switched && ideWindow?.wsKey === wsKey && ideWindow.scope ? { followAgent: { ...s.followAgent, [ideWindow.scope]: false } } : {};
+}
 const MAX_LAYOUTS = 200;
 const STORAGE_KEY = "molchuan:panes:v1";
 
@@ -82,7 +82,6 @@ export const DEFAULT_FILES: FilesState = { tabs: [], active: null, tree: true, t
 const initial: PanesState = {
   layouts: {},
   lastLayout: EMPTY_LAYOUT,
-  ide: {},
   followAgent: {},
   files: {},
   terminals: {},
@@ -124,21 +123,6 @@ function isFiles(v: unknown): v is FilesState {
   return isRecord(v) && isStrings(v.tabs) && (v.active === null || typeof v.active === "string") && typeof v.tree === "boolean" && isNumber(v.treeWidth);
 }
 
-function ideSavedFrom(v: unknown): IdeSaved | undefined {
-  if (
-    !isRecord(v) ||
-    typeof v.away !== "boolean" ||
-    typeof v.sidebarOpen !== "boolean" ||
-    typeof v.wsKey !== "string" ||
-    typeof v.tree !== "boolean" ||
-    (v.treeSide !== "left" && v.treeSide !== "right")
-  ) {
-    return undefined;
-  }
-  const layout = layoutFrom(v.layout);
-  return layout ? { layout, away: v.away, sidebarOpen: v.sidebarOpen, wsKey: v.wsKey, tree: v.tree, treeSide: v.treeSide } : undefined;
-}
-
 /** The entries of a stored record that check accepts. */
 function entriesOf<T>(v: unknown, check: (x: unknown) => x is T): Record<string, T> {
   return isRecord(v) ? (Object.fromEntries(Object.entries(v).filter(([, x]) => check(x))) as Record<string, T>) : {};
@@ -151,14 +135,9 @@ function panesOf(raw: unknown): PanesState | undefined {
     const layout = layoutFrom(x);
     return layout && isRecord(x) && isNumber(x.touched) ? [[scope, { ...layout, touched: x.touched }] as const] : [];
   });
-  const ide = Object.entries(isRecord(raw.ide) ? raw.ide : {}).flatMap(([scope, x]) => {
-    const saved = ideSavedFrom(x);
-    return saved ? [[scope, saved] as const] : [];
-  });
   return {
     layouts: Object.fromEntries(layouts),
     lastLayout: { ...(layoutFrom(raw.lastLayout) ?? EMPTY_LAYOUT), maximized: null },
-    ide: Object.fromEntries(ide),
     followAgent: entriesOf(raw.followAgent, (x): x is boolean => typeof x === "boolean"),
     files: entriesOf(raw.files, isFiles),
     terminals: entriesOf(raw.terminals, (x): x is string | null => x === null || typeof x === "string"),
@@ -194,14 +173,6 @@ export function layoutOf(state: PanesState, scope: string): PaneLayout {
 
 export function useLayout(scope: string): PaneLayout {
   return usePanes((s) => layoutOf(s, scope));
-}
-
-export function useIdeMode(scope: string): boolean {
-  return usePanes((s) => scope in s.ide);
-}
-
-export function useIdeSaved(scope: string): IdeSaved | undefined {
-  return usePanes((s) => s.ide[scope]);
 }
 
 export function followAgentOf(state: PanesState, scope: string): boolean {
@@ -434,60 +405,6 @@ export const panes = {
     setLayout(scope, () => EMPTY_LAYOUT);
     setView(scope, { launcher: false });
   },
-  /** Enters IDE mode for scope: closes split view, remembers current layout & sidebar, opens a single files column with right-side tree. */
-  enterIde(scope: string, key: string, sidebarOpen: boolean) {
-    const state = usePanes.getState();
-    if (scope in state.ide) return;
-    splitSession.close();
-    const { touched: _, ...prevLayout } = state.layouts[scope] ?? { ...state.lastLayout, touched: 0 };
-    const prevAway = usePaneView.getState()[scope]?.away ?? false;
-    const prevFiles = state.files[key] ?? DEFAULT_FILES;
-    const saved: IdeSaved = {
-      layout: prevLayout,
-      away: prevAway,
-      sidebarOpen,
-      wsKey: key,
-      tree: prevFiles.tree,
-      treeSide: prevFiles.treeSide,
-    };
-    const filesColId = prevLayout.columns.find((c) => c.panes.includes("files"))?.id ?? 0;
-    const ideLayout: PaneLayout = {
-      columns: [{ id: filesColId, panes: ["files"], active: "files", width: 0 }],
-      maximized: null,
-      lastColumn: 0,
-    };
-    usePanes.setState((s) => ({
-      layouts: trimmed({ ...s.layouts, [scope]: { ...ideLayout, touched: Date.now() } }),
-      ide: { ...s.ide, [scope]: saved },
-      files: { ...s.files, [key]: { ...(s.files[key] ?? DEFAULT_FILES), tree: true, treeSide: "right" } },
-    }));
-    setView(scope, { latest: "files", away: false, launcher: false });
-  },
-  /** Exits IDE mode for scope, restoring its saved layout and file tree placement while keeping open tabs. */
-  exitIde(scope: string): IdeSaved | undefined {
-    const saved = usePanes.getState().ide[scope];
-    if (!saved) return undefined;
-    usePanes.setState((s) => {
-      const { [scope]: _, ...ide } = s.ide;
-      const curFiles = s.files[saved.wsKey] ?? DEFAULT_FILES;
-      return {
-        layouts: trimmed({ ...s.layouts, [scope]: { ...saved.layout, touched: Date.now() } }),
-        ide,
-        files: { ...s.files, [saved.wsKey]: { ...curFiles, tree: saved.tree, treeSide: saved.treeSide } },
-      };
-    });
-    setView(scope, { away: saved.away, launcher: false });
-    return saved;
-  },
-  toggleIde(scope: string, key: string, sidebarOpen: boolean) {
-    if (scope in usePanes.getState().ide) panes.exitIde(scope);
-    else panes.enterIde(scope, key, sidebarOpen);
-  },
-  /** Exits IDE mode in every scope (used when opening a split session). */
-  exitAllIde(): IdeSaved[] {
-    const scopes = Object.keys(usePanes.getState().ide);
-    return scopes.flatMap((scope) => panes.exitIde(scope) ?? []);
-  },
   /** Maximizes kind's column showing kind, or with null restores it. */
   maximize(scope: string, kind: PaneKind | null) {
     setLayout(scope, (l) => (kind ? { ...placed(l, kind), maximized: kind } : { ...l, maximized: null }));
@@ -508,36 +425,35 @@ export const panes = {
     setLayout(scope, (l) => ({ ...l, columns: l.columns.map((c, j) => ({ ...c, width: widths[j]! })) }));
   },
   setFollowAgent(scope: string, on: boolean) {
-    usePanes.setState((s) =>
-      followAgentOf(s, scope) === on ? s : { followAgent: { ...s.followAgent, [scope]: on } },
-    );
+    usePanes.setState((s) => (followAgentOf(s, scope) === on ? s : { followAgent: { ...s.followAgent, [scope]: on } }));
   },
-  /** Opens a file modified by the running agent when IDE mode and follow are both on. */
-  followFile(scope: string, wsKey: string, path: string): boolean {
-    const state = usePanes.getState();
-    if (!(scope in state.ide) || !followAgentOf(state, scope)) return false;
-    panes.open(scope, "files");
+  /** Shows a file the agent of scope changed in the IDE window's editor, unless following it is paused. */
+  followFile(scope: string, wsKey: string, path: string) {
+    if (!followAgentOf(usePanes.getState(), scope)) return;
     setFilesOf(wsKey, (f) => ({
       tabs: f.tabs.includes(path) ? f.tabs : [...f.tabs, path],
       active: path,
       line: undefined,
       hunkNonce: (f.hunkNonce ?? 0) + 1,
     }));
-    return true;
   },
-  /** Switches to an open tab manually; pauses agent follow in IDE mode. */
-  selectFile(scope: string, wsKey: string, path: string) {
+  /** Switches to an open tab by hand, which in the IDE window pauses following the agent. */
+  selectFile(wsKey: string, path: string) {
     usePanes.setState((s) => {
       const f = s.files[wsKey] ?? DEFAULT_FILES;
-      const switched = f.active !== path;
       return {
         files: { ...s.files, [wsKey]: { ...f, active: path, line: undefined } },
-        ...(switched && scope in s.ide ? { followAgent: { ...s.followAgent, [scope]: false } } : {}),
+        ...pausedFollow(s, wsKey, f.active !== path),
       };
     });
   },
+  /** Opens a file in the files pane of scope, or in the IDE window's editor while that shows the workspace. */
   openFile(scope: string, wsKey: string, path: string, line?: number) {
-    panes.open(scope, "files");
+    if (ideWindow?.wsKey !== wsKey) panes.open(scope, "files");
+    panes.showFile(wsKey, path, line);
+  },
+  /** Makes path the workspace's file shown, at line; in the IDE window, showing another than the one shown pauses following the agent. */
+  showFile(wsKey: string, path: string, line?: number) {
     usePanes.setState((s) => {
       const f = s.files[wsKey] ?? DEFAULT_FILES;
       const switched = f.active !== null && f.active !== path;
@@ -553,9 +469,16 @@ export const panes = {
             hunkNonce: line === undefined ? (f.hunkNonce ?? 0) + 1 : f.hunkNonce,
           },
         },
-        ...(switched && scope in s.ide ? { followAgent: { ...s.followAgent, [scope]: false } } : {}),
+        ...pausedFollow(s, wsKey, switched),
       };
     });
+  },
+  /** The IDE window shows the workspace of wsKey, and the session of scope in its agent panel, until the returned function is called. */
+  showIde(wsKey: string, scope: string | undefined): () => void {
+    ideWindow = { wsKey, scope };
+    return () => {
+      ideWindow = null;
+    };
   },
   closeFile(wsKey: string, path: string) {
     setFilesOf(wsKey, (f) => {
@@ -588,8 +511,9 @@ export const panes = {
   clearCompletedTasks(scope: string, through: number) {
     usePanes.setState((s) => ({ tasksClearedAt: { ...s.tasksClearedAt, [scope]: through } }));
   },
+  /** Runs command in the workspace's terminal: in the terminal pane of scope, or the IDE window's panel while it shows the workspace. */
   runTerminalCommand(scope: string, wsKey: string, command: string) {
-    panes.open(scope, "terminal");
+    if (ideWindow?.wsKey !== wsKey) panes.open(scope, "terminal");
     usePendingTerminalCmd.setState((s) => ({ [wsKey]: { command, nonce: (s[wsKey]?.nonce ?? 0) + 1 } }));
   },
   consumeTerminalCommand(wsKey: string) {
@@ -602,14 +526,14 @@ export const panes = {
   consumeTimelineJump(scope: string) {
     useTimelineJump.setState({ [scope]: null });
   },
-  /** Opens the diff pane of scope at line of path, a path as the pane shows it. */
+  /** Opens the diff pane of scope at line of path, a path as the pane shows it; in the IDE window, its source control. */
   showDiffLine(scope: string, wsKey: string, path: string, line: number) {
-    panes.open(scope, "diff");
+    if (ideWindow?.wsKey !== wsKey) panes.open(scope, "diff");
     useDiffJump.setState((s) => ({ [wsKey]: { path, line, nonce: (s[wsKey]?.nonce ?? 0) + 1 } }));
   },
-  /** Opens the diff pane of scope at the top of path: as the pane shows it, or as a tool wrote it (absolute or relative). */
+  /** Opens the diff pane of scope at the top of path: as the pane shows it, or as a tool wrote it (absolute or relative); in the IDE window, its source control. */
   showDiffFile(scope: string, wsKey: string, path: string) {
-    panes.open(scope, "diff");
+    if (ideWindow?.wsKey !== wsKey) panes.open(scope, "diff");
     useDiffJump.setState((s) => ({ [wsKey]: { path, nonce: (s[wsKey]?.nonce ?? 0) + 1 } }));
   },
   consumeDiffJump(wsKey: string) {
@@ -633,8 +557,3 @@ export function usePendingTerminalCommand(wsKey: string): PendingTerminalCommand
 
 /** By scope, for this page only: the item a pane asked the conversation to scroll to, until the conversation takes it. */
 export const useTimelineJump = create<Record<string, { itemId: string; nonce: number } | null>>(() => ({}));
-
-// Split view and IDE mode are mutually exclusive: opening a split session exits IDE mode.
-useSplitSession.subscribe((s) => {
-  if (s.secondary && Object.keys(usePanes.getState().ide).length > 0) panes.exitAllIde();
-});

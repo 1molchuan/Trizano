@@ -189,6 +189,7 @@ export default function EditorView(props: EditorTabProps) {
     onNextReviewFile,
     onRejectWithReason,
     onUserEdit,
+    onCursor,
   } = props;
   const tabKey = `${wsKey}\0${path}`;
 
@@ -229,6 +230,8 @@ export default function EditorView(props: EditorTabProps) {
   onRejectWithReasonRef.current = onRejectWithReason;
   const onUserEditRef = useRef(onUserEdit);
   onUserEditRef.current = onUserEdit;
+  const onCursorRef = useRef(onCursor);
+  onCursorRef.current = onCursor;
   const lastRevealNonceRef = useRef(revealHunkNonce ?? 0);
   const pendingRevealHunkRef = useRef((revealHunkNonce ?? 0) > 0 && !getEntry(wsKey, path)?.viewState);
 
@@ -749,6 +752,8 @@ export default function EditorView(props: EditorTabProps) {
     if (entry.viewState) {
       activeEditor.restoreViewState(entry.viewState as monaco.editor.ICodeEditorViewState);
     }
+    const at = activeEditor.getPosition()!;
+    onCursorRef.current?.(at.lineNumber, at.column);
 
     activeEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
       void actionsRef.current.handleSave();
@@ -783,6 +788,7 @@ export default function EditorView(props: EditorTabProps) {
       }),
       activeEditor.onDidChangeCursorSelection((e) => {
         setHasSelection(!e.selection.isEmpty());
+        onCursorRef.current?.(e.selection.positionLineNumber, e.selection.positionColumn);
         if (mode === "review" && hunksRef.current.length > 0) {
           const idx = findHunkIndexAtLine(hunksRef.current, e.selection.positionLineNumber);
           if (idx >= 0 && idx !== activeHunkRef.current) {

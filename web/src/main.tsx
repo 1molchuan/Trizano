@@ -5,6 +5,8 @@ import {
   createRoute,
   createRouter,
   redirect,
+  useLocation,
+  useMatches,
   useNavigate,
 } from "@tanstack/react-router";
 import { StrictMode, useEffect } from "react";
@@ -14,6 +16,8 @@ import { AppSidebar, SidebarCommands } from "~/components/AppSidebar";
 import { CommandPalette } from "~/components/CommandPalette";
 import { EntryFallbackBanner } from "~/components/EntryFallbackBanner";
 import { FilePicker } from "~/components/FilePicker";
+import { IdeWindow } from "~/components/ide/IdeWindow";
+import { idePlace, ideSearch, rememberAgentsPage } from "~/components/ide/route";
 import { NewSession } from "~/components/NewSession";
 import { NotificationCoordinator } from "~/components/NotificationCoordinator";
 import { PairingRequests } from "~/components/PairingRequests";
@@ -57,28 +61,42 @@ const rootRoute = createRootRoute({
   component: function Root() {
     const { settings } = rootRoute.useSearch();
     const openSettings = useOpenSettings();
+    const href = useLocation({ select: (l) => l.href });
+    // The IDE window is the whole window: it has no app sidebar (docs/ide.md §16.1).
+    const ide = useMatches({ select: (matches) => matches.some((m) => m.routeId.startsWith("/ide")) });
+    // The IDE window goes back to the Agents window's page shown last.
+    useEffect(() => rememberAgentsPage(href), [href]);
     useCommand("settings.open", () => openSettings("general"));
     useCommand("shortcuts.show", () => openSettings("keybindings"));
     return (
       <SidebarProvider className="min-h-0! flex-1" defaultOpen>
-        <Sidebar
-          side="left"
-          collapsible="offcanvas"
-          className="border-sidebar-border border-r bg-sidebar text-sidebar-foreground"
-          resizable={{
-            minWidth: SIDEBAR_MIN_WIDTH,
-            shouldAcceptWidth: ({ nextWidth, wrapper }) => wrapper.clientWidth - nextWidth >= MAIN_MIN_WIDTH,
-            storageKey: SIDEBAR_WIDTH_KEY,
-          }}
-        >
-          <AppSidebar />
-          <SidebarRail />
-        </Sidebar>
-        <SidebarInset className="min-h-0">
-          {!isDesktop() && <EntryFallbackBanner />}
-          <Outlet />
-        </SidebarInset>
-        <SidebarCommands />
+        {ide ? (
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            {!isDesktop() && <EntryFallbackBanner />}
+            <Outlet />
+          </div>
+        ) : (
+          <>
+            <Sidebar
+              side="left"
+              collapsible="offcanvas"
+              className="border-sidebar-border border-r bg-sidebar text-sidebar-foreground"
+              resizable={{
+                minWidth: SIDEBAR_MIN_WIDTH,
+                shouldAcceptWidth: ({ nextWidth, wrapper }) => wrapper.clientWidth - nextWidth >= MAIN_MIN_WIDTH,
+                storageKey: SIDEBAR_WIDTH_KEY,
+              }}
+            >
+              <AppSidebar />
+              <SidebarRail />
+            </Sidebar>
+            <SidebarInset className="min-h-0">
+              {!isDesktop() && <EntryFallbackBanner />}
+              <Outlet />
+            </SidebarInset>
+            <SidebarCommands />
+          </>
+        )}
         <PairingRequests />
         <CommandPalette />
         <FilePicker />
@@ -124,6 +142,21 @@ const terminalRoute = createRoute({
   component: function TerminalRoute() {
     const { node, terminal } = terminalRoute.useParams();
     return <TerminalPage nodeId={node} name={`terminals/${terminal}`} />;
+  },
+});
+
+const ideWelcomeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/ide",
+  component: () => <IdeWindow place={undefined} />,
+});
+
+const ideRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/ide/$node/$workspace",
+  validateSearch: ideSearch,
+  component: function IdePage() {
+    return <IdeWindow place={idePlace(ideRoute.useParams(), ideRoute.useSearch())} />;
   },
 });
 
@@ -185,7 +218,17 @@ function NotFound() {
 }
 
 const router = createRouter({
-  routeTree: rootRoute.addChildren([indexRoute, sessionRoute, terminalRoute, usageRoute, machinesRoute, settingsRoute, settingsSectionRoute]),
+  routeTree: rootRoute.addChildren([
+    indexRoute,
+    sessionRoute,
+    terminalRoute,
+    ideWelcomeRoute,
+    ideRoute,
+    usageRoute,
+    machinesRoute,
+    settingsRoute,
+    settingsSectionRoute,
+  ]),
   defaultNotFoundComponent: NotFound,
 });
 

@@ -34,7 +34,7 @@ import { getSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { annotationsStore, useScopeAnnotations } from "~/state/annotations";
-import { panes, useIdeSaved, useLayout, useTimelineJump, wsKey } from "~/state/panes";
+import { panes, useLayout, useTimelineJump, wsKey } from "~/state/panes";
 import { clampRatio, splitSession, useSideFocused, useSplitSession, type SplitSide } from "~/state/split";
 import { sessionIdOf, timelineKey, useAppStore, useNode, useSession, useTimeline } from "~/state/store";
 import { loadTimeline, openTimeline, putSession } from "~/state/sync";
@@ -56,8 +56,7 @@ export function SessionView({
   const session = useSession(nodeId, sessionName);
   const timeline = useTimeline(nodeId, sessionName);
   const live = useAppStore((s) => s.stream === "live");
-  const sidebar = useSidebar();
-  const { setOpenMobile } = sidebar;
+  const { setOpenMobile } = useSidebar();
   const [composerHeight, setComposerHeight] = useState(0);
   const [handoff, setHandoff] = useState<{ open: boolean; cutoffTurn: number; agentId?: string }>({ open: false, cutoffTurn: 0 });
   const [searchOpen, setSearchOpen] = useState(false);
@@ -76,7 +75,6 @@ export function SessionView({
   const scope = timelineKey(nodeId, sessionName);
   const annotations = useScopeAnnotations(scope);
   const layout = useLayout(scope);
-  const ideSaved = useIdeSaved(scope);
   const secondary = useSplitSession((s) => (embedded ? null : s.secondary));
   const splitRatio = useSplitSession((s) => s.ratio);
   const desktopWide = useMediaQuery("lg");
@@ -103,20 +101,6 @@ export function SessionView({
     if (!workspaceName) return;
     return watchGit(nodeId, workspaceName);
   }, [nodeId, workspaceName]);
-
-  // Entering IDE mode collapses the sidebar; exiting (including via split view) restores what was saved.
-  const sidebarRef = useRef(sidebar);
-  sidebarRef.current = sidebar;
-  const prevIdeRef = useRef(ideSaved);
-  useEffect(() => {
-    if (embedded || sidebarRef.current.isMobile) return;
-    if (ideSaved && !prevIdeRef.current) sidebarRef.current.setOpen(false, false);
-    else if (!ideSaved && prevIdeRef.current) sidebarRef.current.setOpen(prevIdeRef.current.sidebarOpen, false);
-    prevIdeRef.current = ideSaved;
-  }, [embedded, ideSaved]);
-  useEffect(() => {
-    if (!embedded && !sidebarRef.current.isMobile && prevIdeRef.current) sidebarRef.current.setOpen(false, false);
-  }, [embedded]);
 
   // Entering split view parks any open panes cleanly so they do not float over the left composer;
   // the right work rail keeps them one click away. The split's other side starts with its panes away too:
@@ -155,11 +139,6 @@ export function SessionView({
   useCommand("pane.toggleArea", () => panes.toggleArea(scope), focused);
   useCommand("pane.closeAll", () => panes.closeAll(scope), focused);
   useCommand("pane.maximize", () => panes.toggleMaximized(scope), focused);
-  useCommand(
-    "ide.toggle",
-    () => panes.toggleIde(scope, wsKey(nodeId, session!.workspace), sidebarRef.current.open),
-    !embedded && !sidebar.isMobile && !!session,
-  );
   useCommand("session.search", () => setSearchOpen((o) => !o), focused);
   useCommand(
     "editor.open",
@@ -231,12 +210,10 @@ export function SessionView({
   const openReview = useCallback(
     (path?: string) => {
       if (!sessionWorkspace) return;
-      const key = wsKey(nodeId, sessionWorkspace);
-      if (!embedded && !sidebarRef.current.isMobile) panes.enterIde(scope, key, sidebarRef.current.open);
-      if (path) panes.openFile(scope, key, path);
+      if (path) panes.openFile(scope, wsKey(nodeId, sessionWorkspace), path);
       else panes.open(scope, "files");
     },
-    [embedded, nodeId, scope, sessionWorkspace],
+    [nodeId, scope, sessionWorkspace],
   );
   const jumpToAnnotation = useCallback(
     (itemId: string) => {
