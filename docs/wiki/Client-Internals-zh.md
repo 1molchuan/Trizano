@@ -1,6 +1,6 @@
 # 客户端实现
 
-> 🌐 English version not available yet · **简体中文**
+> 🌐 [English](Client-Internals.md) · **简体中文**
 
 本页介绍 Trizano 三个客户端（Web、Kotlin 安卓、桌面端）的技术栈、模块结构与关键实现细节，面向需要修改前端、移动端或桌面端外壳的开发者。事件同步的状态机见 [事件同步](Event-Sync-zh.md)，登录与票据机制见 [安全与授权](Security-zh.md)。
 
@@ -11,7 +11,7 @@ Web 端是所有桌面浏览体验与桌面端 WebView 共用的同一套单页�
 ### 基线、许可与技术栈
 
 - **上游基线**：fork 自 t3code `v0.0.22`，保留了 `web/src/components/ui/`（基于 `@base-ui/react` 的无样式原语与 shadcn 风格封装）和 `web/src/index.css` 的主题 CSS token 与布局变量；业务组件与状态管理已全部重写，直接消费 `@molchuan/proto` 生成的类型。
-- **许可与品牌边界**：仓库必须保留 `web/LICENSE-t3code`（MIT 版权声明），不使用 T3 的品牌名称、图标与视觉资产。
+- **许可与品牌边界**：项目整体采用 AGPL-3.0 许可，仓库保留 `web/LICENSE-t3code`（MIT 版权声明），不使用 T3 的品牌名称、图标与视觉资产。
 - **核心依赖（`web/package.json`）**：React 19、Vite 8、TanStack Router、Tailwind CSS v4（`@tailwindcss/vite`）、zustand 5、`@connectrpc/connect-web` + `@bufbuild/protobuf`、`@xterm/xterm` 6、`monaco-editor` + `shiki` / `@shikijs/monaco`。
 - **路径别名与构建输出**：`web/tsconfig.json` 将 `~/*` 映射到 `web/src/*`；`web/vite.config.ts` 开发时在 `127.0.0.1:5733` 启动并把 `/molchuan.hub.v1.` 和 `/nodes/`（含 WebSocket）代理到 `TRIZANO_HUB`（默认 `http://127.0.0.1:47900`）。`vite build` 将产物输出到 `server/hub/webui/dist`，由 hub（`-tags embedweb`）和桌面端（复用 `server/hub/webui`）共同打包；`server/hub/webui/webui.go` 为 `/assets/*` 设置 `Cache-Control: private, max-age=31536000, immutable`，未带 `embedweb` 构建时只返回开发提示。
 
@@ -37,6 +37,8 @@ Web 端是所有桌面浏览体验与桌面端 WebView 共用的同一套单页�
 
 ### Monaco IDE 与分屏实现
 
+![内置 Monaco IDE 界面](../assets/shots/ide.png)
+
 - **独立 IDE 窗口与懒加载 Monaco**：路由 `/ide` 与 `/ide/$node/$workspace` 渲染全窗口的 `IdeWindow`（隐藏应用左侧栏，手机端直接提示在电脑使用，不加载编辑器）。`Workbench.tsx` 采用类 VS Code 布局：活动栏 + 主侧栏（资源管理器、搜索、源码管理、审阅、扩展）、中央编辑器区 + 底部终端面板、另一侧的智能体对话栏和底部状态栏。编辑器入口 `web/src/components/editor/index.tsx` 用 `React.lazy` 延迟加载 `EditorView.tsx`，`vite.config.ts` 通过 `rolldownOptions.output.codeSplitting` 将 Monaco 单独拆进 `monaco` chunk；`monaco-core.ts` 按需导入编辑功能并跳过内置 Monarch 语法，改由 `monaco.ts` 接入共享 Shiki 实例（`@shikijs/monaco`）完成语法着色，同时仅按需加载 JSON worker 与各语言的 `LanguageConfiguration`。
 - **二叉分屏树（`web/src/state/split.ts`）**：Agents 窗口由 `SplitStage` 渲染，路由 `/` 与 `/s/$node/$session` 挂在同一个无路径布局路由 `_stage` 下（`web/src/main.tsx`），切换聚焦分屏时不会卸载整棵树，地址栏只镜像当前聚焦叶子。分屏树最多 `MAX_PANES = 4` 个叶子（会话或内嵌新建页），分支比例限制在 `[0.15, 0.85]` 且保证每个叶子不小于 `320×260` px，布局持久化到 `localStorage`（键 `molchuan:split:v1`）。支持从侧栏拖入会话按落点分屏或替换，快捷键为 `mod+alt+d`（向右分屏）、`mod+alt+shift+d`（向下分屏）、`mod+alt+x`（关闭当前面板）；同一会话在树里不重复打开，窗口宽度小于 `SPLIT_MIN_STAGE_WIDTH = 900` px 或手机端自动退化为仅展示聚焦块。
 
@@ -59,7 +61,7 @@ Web 端是所有桌面浏览体验与桌面端 WebView 共用的同一套单页�
 ### 网络层、状态同步与无 GMS 后台通知
 
 - **网络与多入口（`net/Hub.kt`、`auth/Account.kt`）**：使用 OkHttp + `GoogleJavaLiteProtobufStrategy`（protobuf 二进制编码），关闭 connect-kotlin 默认的每次调用 10 秒超时（`timeoutOracle = { null }`），改为由不同用途的 OkHttpClient 分别控制超时：普通 unary 40 秒（覆盖 25 秒配对长轮询）、事件流 25 秒（配合 hub 10 秒心跳判死流）、`WatchPorts` 与 WebSocket 0 毫秒（不因空闲断开，WebSocket 附带 20 秒 ping）、附件与文件传输 120 秒。拦截器在首次向某个入口发送票据前强制执行 `Hello` 验签与公钥比对（时钟偏差不超过 5 分钟），响应头出现 `X-Molchuan-Token` 时自动落盘续期；多入口重连通过 `raceEntries`（250 ms 错峰竞速）和 `state/Failover.kt` 自动切换。
-- **应用级 Store 与无 GMS 前台服务**：因为目标华为手机没有 GMS，应用不依赖 FCM 或 passkey（登录改用 Android Keystore P-256 设备密钥 + `BiometricPrompt`）。`MolchuanApp.kt` 持有与当前登录绑定的全局 `Store`，登录后 `MainActivity.kt` 启动 `ConnectionService` 前台服务（`notify/ConnectionService.kt`，类型 `FOREGROUND_SERVICE_TYPE_DATA_SYNC`，常驻低优先级通知频道 `connection`），由它持续运行 `store.sync()` 并监听状态变化。App 切到后台（`!app.foreground.value`）时：
+- **应用级 Store 与无 GMS 前台服务**：由于很多安卓手机（例如不带 Google 服务的机型）没有 GMS，应用不依赖 FCM 或 passkey（登录改用 Android Keystore P-256 设备密钥 + `BiometricPrompt`）。`MolchuanApp.kt` 持有与当前登录绑定的全局 `Store`，登录后 `MainActivity.kt` 启动 `ConnectionService` 前台服务（`notify/ConnectionService.kt`，类型 `FOREGROUND_SERVICE_TYPE_DATA_SYNC`，常驻低优先级通知频道 `connection`），由它持续运行 `store.sync()` 并监听状态变化。App 切到后台（`!app.foreground.value`）时：
   - 非委派子会话的 `session.attention` 变为 `true` 时，拉取待决 `Prompt` 并发高优先级通知（`waiting` 频道）；工具批准和计划卡片直接在通知栏提供「允许 / 拒绝」按钮（由 `PromptActionReceiver` 调 `AnswerPrompt`，其中允许选项设置 `setAuthenticationRequired(true)` 要求手机已解锁），提问类则点通知进入会话作答。
   - 会话从运行态结束或失败时发 `done` 频道通知；任意一端处理完待批准项后，原提醒通知自动撤销。
 
@@ -99,7 +101,7 @@ flowchart LR
 
 ### 数据目录与 47801 本地回环代理
 
-- **数据目录（`internal/store/paths.go`）**：应用标识固定为 `top.onemolchuan.code.desktop`（沿用早先 Tauri 版桌面端，已有 `device_key.pem`、`hubs.json`、`standalone-hub/` 和 `standalone-node/` 可以直接读取）：
+- **数据目录（`internal/store/paths.go`）**：应用标识为保持向后兼容固定为 `top.onemolchuan.code.desktop`（早期版本创建的 `device_key.pem`、`hubs.json`、`standalone-hub/` 和 `standalone-node/` 可以直接沿用）：
   - macOS：`~/Library/Application Support/top.onemolchuan.code.desktop`
   - Windows：`%APPDATA%\top.onemolchuan.code.desktop`
   - Linux：`$XDG_DATA_HOME/top.onemolchuan.code.desktop`（默认 `~/.local/share/top.onemolchuan.code.desktop`）

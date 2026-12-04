@@ -1,6 +1,6 @@
 # 讨论室
 
-> 🌐 English version not available yet · **简体中文**
+> 🌐 [English](Discussion-Rooms.md) · **简体中文**
 
 本文介绍 Trizano 的多智能体讨论室：它与普通委派的区别、底层架构与批准代理机制、五种内置模式、三层配置覆盖与 Starlark 脚本原语、CLI/MCP 入口以及 Web 端新建与编辑模式的完整工作流，适合想深度使用或定制多智能体协作的开发者与用户阅读。
 
@@ -174,7 +174,9 @@ trizano-h3 discuss modes --dry-run my-mode --participants claude,codex,opencode 
 
 ## Web 端新建与编辑讨论模式
 
-Web 端把「发现与启动」放在新建会话页，把「编辑与实时验证」放在内置 IDE 中（第一期仅编辑仓库级 `.trizano/`；已开房间因快照冻结不受修改影响）：
+![讨论室配置页](../assets/shots/discussion.png)
+
+Web 端把「发现与启动」放在新建会话页，把「编辑与实时验证」放在内置 IDE 中（目前仅编辑仓库级 `.trizano/`；已开房间因快照冻结不受修改影响）：
 
 1. **建房页模式网格与卡片菜单**（`web/src/components/DiscussionSetup.tsx`）：
    - 切换至「讨论室」后经 `ListDiscussionModes` 加载全部模式，标出来源角标（`内置` / `用户` / `仓库` / 覆盖内置时的 `已自定义`）及 `可写` 标记，并经 `PreviewDiscussion`（400ms 防抖）展示流程示意树。
