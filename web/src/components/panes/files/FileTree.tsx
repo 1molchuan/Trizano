@@ -168,7 +168,7 @@ export function FileTree(props: {
                 entry.directory
                   ? undefined
                   : (e) => {
-                      e.dataTransfer.setData("application/x-molchuan-file", entry.path);
+                      e.dataTransfer.setData("application/x-trizano-file", entry.path);
                       e.dataTransfer.setData("text/plain", `@${entry.path}`);
                       e.dataTransfer.effectAllowed = "copy";
                     }

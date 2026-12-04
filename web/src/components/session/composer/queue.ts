@@ -17,7 +17,7 @@ export interface QueuedMessage {
 const queues = new Map<string, QueuedMessage[]>();
 const listeners = new Set<() => void>();
 
-const storageKey = (scope: string) => `molchuan:queue:${scope}`;
+const storageKey = (scope: string) => `trizano:queue:${scope}`;
 
 function normalize(raw: unknown): QueuedMessage[] | undefined {
   if (!Array.isArray(raw)) return undefined;

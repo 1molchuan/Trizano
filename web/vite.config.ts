@@ -23,7 +23,7 @@ export default defineConfig({
     port: Number(process.env.PORT ?? 5733),
     strictPort: true,
     proxy: {
-      "/molchuan.hub.v1.": hub,
+      "/trizano.hub.v1.": hub,
       "/nodes/": { target: hub, ws: true },
     },
   },

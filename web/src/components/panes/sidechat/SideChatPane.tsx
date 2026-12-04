@@ -42,7 +42,7 @@ import { attempt } from "~/state/toast";
 const FOLLOW_PX = 48;
 
 /** The side session of a conversation, kept in this tab across a reload. */
-const sideKey = (scope: string) => `molchuan:sidechat:${scope}`;
+const sideKey = (scope: string) => `trizano:sidechat:${scope}`;
 
 /** Where the excerpts picked to ask about in the side chat of a conversation wait for the question. */
 const quotesScope = (scope: string) => `sidechat:${scope}`;
