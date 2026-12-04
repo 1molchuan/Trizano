@@ -32,7 +32,9 @@ export type CommandId =
   | "composer.model"
   | "composer.mode"
   | "composer.stash"
-  | "terminal.new";
+  | "terminal.new"
+  | "nav.back"
+  | "nav.forward";
 
 export interface Binding {
   command: CommandId;
@@ -72,6 +74,8 @@ export const BINDINGS: Binding[] = [
   { command: "composer.mode", keys: "mod+shift+a", title: "权限模式", group: "输入框", when: "notTerminal" },
   { command: "composer.stash", keys: "mod+shift+s", title: "暂存草稿", group: "输入框", when: "notTerminal" },
   { command: "terminal.new", keys: "ctrl+shift+`", title: "新终端", group: "终端", when: "always" },
+  { command: "nav.back", keys: "alt+arrowleft", title: "返回上一个编辑位置", group: "窗格", when: "notTerminal" },
+  { command: "nav.forward", keys: "alt+arrowright", title: "前进到下一个编辑位置", group: "窗格", when: "notTerminal" },
 ];
 
 /** The keys a command's shortcut takes. */
@@ -101,6 +105,10 @@ const CODES: Record<string, string> = {
   "\\": "Backslash",
   "-": "Minus",
   "=": "Equal",
+  arrowleft: "ArrowLeft",
+  arrowright: "ArrowRight",
+  arrowup: "ArrowUp",
+  arrowdown: "ArrowDown",
 };
 
 function codeOf(key: string): string {
@@ -130,12 +138,20 @@ export const TERMINAL_FIND_KEYS = isMac ? "mod+f" : "ctrl+shift+f";
 const MAC_SYMBOLS: Record<string, string> = { mod: "⌘", ctrl: "⌃", alt: "⌥", shift: "⇧", meta: "⌘" };
 const NAMES: Record<string, string> = { mod: "Ctrl", ctrl: "Ctrl", alt: "Alt", shift: "Shift", meta: "Win" };
 
+const KEY_NAMES: Record<string, string> = {
+  arrowleft: "←",
+  arrowright: "→",
+  arrowup: "↑",
+  arrowdown: "↓",
+};
+
 /** The keys as caps: ["⌘", "⇧", "["] on a Mac, ["Ctrl", "Shift", "["] elsewhere. */
 export function keyCaps(keys: string): string[] {
   const parts = keys.split("+");
   const key = parts.pop()!;
   const names = isMac ? MAC_SYMBOLS : NAMES;
-  return [...parts.map((p) => names[p]!), key.length === 1 ? key.toUpperCase() : key[0]!.toUpperCase() + key.slice(1)];
+  const cap = KEY_NAMES[key] ?? (key.length === 1 ? key.toUpperCase() : key[0]!.toUpperCase() + key.slice(1));
+  return [...parts.map((p) => names[p]!), cap];
 }
 
 /** "⌘⇧[" on a Mac, "Ctrl+Shift+[" elsewhere. */
@@ -183,8 +199,8 @@ function inEditor(): boolean {
   return document.activeElement?.closest("[data-editor]") != null;
 }
 
-// Keys yielded to Monaco while focus is inside the editor (find, toggle comment, chord prefix).
-const EDITOR_KEYS = new Set(["mod+f", "mod+/", "mod+k"]);
+// Keys yielded to Monaco while focus is inside the editor (find/replace, comment, chord, goto line/symbol).
+const EDITOR_KEYS = new Set(["mod+f", "mod+h", "mod+alt+f", "mod+/", "mod+k", "ctrl+g", "mod+shift+o"]);
 
 // Popovers and sheets are dialogs too but leave the page usable (a sheet is the phone's sidebar or
 // the narrow window's panes, which the shortcuts drive), so they do not count.
