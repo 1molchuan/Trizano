@@ -27,7 +27,7 @@ export function ReviewBar(props: {
     <div
       role="toolbar"
       aria-label="审阅操作"
-      className="pointer-events-auto absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-0.5 rounded-xl border border-border-line bg-popover/92 px-1.5 py-1 text-xs shadow-panel backdrop-blur-md"
+      className="pointer-events-auto absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-0.5 whitespace-nowrap rounded-xl border border-border-line bg-popover/92 px-1.5 py-1 text-xs shadow-panel backdrop-blur-md"
     >
       <button
         type="button"
@@ -81,7 +81,7 @@ export function ReviewBar(props: {
             type="button"
             disabled={busy}
             onClick={props.onNextFile}
-            className="inline-flex h-6 cursor-pointer items-center gap-0.5 rounded-md px-2 font-medium text-foreground transition-colors hover:bg-accent disabled:pointer-events-none disabled:opacity-50"
+            className="inline-flex h-6 cursor-pointer items-center gap-0.5 whitespace-nowrap rounded-md px-2 font-medium text-foreground transition-colors hover:bg-accent disabled:pointer-events-none disabled:opacity-50"
           >
             下一个文件
             <ChevronRightIcon className="size-3.5 text-subtle" />
