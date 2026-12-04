@@ -81,13 +81,15 @@
 
 Trizano 直接调用各台机器上已经装好、登好账号的命令行工具，不代管你的模型账号，也不碰你的 API Key。
 
-| 智能体 | CLI 命令 | 驱动协议 | 主要能力 |
-|---|---|---|---|
-| **Claude Code** | `claude` | 原生 `stream-json` + 控制协议 | 实时探测模型/思考力度/Fast/权限、中途插话、分叉、额度读取、后台任务、导入本机会话 |
-| **Codex** | `codex` | `codex app-server` JSON-RPC | 实时探测模型/权限、中途插话、分叉、回滚、额度读取、导入本机会话 |
-| **Antigravity** | `agy` | ACP v1（`agy acp`） | 实时探测模型/模式、导入本机会话、沙箱内调用编排命令 |
-| **OpenCode** | `opencode` | ACP v1（`opencode acp`） | 实时探测模型/模式、导入本机会话 |
-| **GitHub Copilot** | `copilot` | ACP v1（`copilot --acp`） | 实时探测模型/模式、导入本机会话 |
+| 智能体 | CLI 命令 | 驱动协议 |
+|---|---|---|
+| **Claude Code** | `claude` | `stream-json` 加控制协议 |
+| **Codex** | `codex` | `codex app-server` JSON-RPC |
+| **Antigravity** | `agy` | ACP（`agy acp`） |
+| **OpenCode** | `opencode` | ACP（`opencode acp`） |
+| **GitHub Copilot** | `copilot` | ACP（`copilot --acp`） |
+
+会话可以分叉、回滚；CLI 自己留有历史记录的，还能把它导入进来接着聊。Claude Code 和 Codex 另外能显示账号额度，也能在一轮进行中插话。
 
 ### 客户端
 
@@ -169,7 +171,7 @@ make build      # 内嵌网页的 Hub、本机节点和 6 个平台的节点分�
 - **第三方代码与字体**：
   - `web/` 包含 fork 自 [pingdotgg/t3code](https://github.com/pingdotgg/t3code) 的 MIT 许可代码，见 [`web/LICENSE-t3code`](web/LICENSE-t3code)。
   - 内置字体位于 [`web/public/fonts/`](web/public/fonts/)：[Maple Mono](https://github.com/subframe7536/maple-font)（SIL OFL 1.1，[`LICENSE-MapleMono.txt`](web/public/fonts/LICENSE-MapleMono.txt)）与 Nerd Fonts Symbols（MIT，[`LICENSE-NerdFontsSymbols.txt`](web/public/fonts/LICENSE-NerdFontsSymbols.txt)）。
-- **设计启发**：在架构与交互设计上受到 [t3code](https://github.com/pingdotgg/t3code)、[Paseo](https://github.com/getpaseo/paseo)、[Orca](https://github.com/stablyai/orca)、CodexHost 和 [Moshi](https://getmoshi.app) 的启发。
+- **设计启发**：在架构与交互设计上受到 [t3code](https://github.com/pingdotgg/t3code)、[Paseo](https://github.com/getpaseo/paseo)、[Orca](https://github.com/stablyai/orca)、[CodexHost](https://github.com/BytePioneer-AI/codex-host) 和 Moshi 的启发。
 
 ---
 

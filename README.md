@@ -81,13 +81,15 @@
 
 Trizano drives the agent CLIs already installed and signed in on each machine — it never stores or proxies your model accounts or API keys.
 
-| Agent | CLI Command | Driver Protocol | Notable Capabilities |
-|---|---|---|---|
-| **Claude Code** | `claude` | Native `stream-json` + control | Live models/effort/fast/permissions, mid-turn steer, fork, rate limits, background tasks, native session import |
-| **Codex** | `codex` | `codex app-server` JSON-RPC | Live models/permissions, mid-turn steer, fork, rewind, rate limits, native session import |
-| **Antigravity** | `agy` | ACP v1 (`agy acp`) | Live models/modes, native session import, sandboxed orchestration CLI |
-| **OpenCode** | `opencode` | ACP v1 (`opencode acp`) | Live models/modes, native session import |
-| **GitHub Copilot** | `copilot` | ACP v1 (`copilot --acp`) | Live models/modes, native session import |
+| Agent | CLI command | Driver protocol |
+|---|---|---|
+| **Claude Code** | `claude` | `stream-json` with the control protocol |
+| **Codex** | `codex` | `codex app-server` JSON-RPC |
+| **Antigravity** | `agy` | ACP (`agy acp`) |
+| **OpenCode** | `opencode` | ACP (`opencode acp`) |
+| **GitHub Copilot** | `copilot` | ACP (`copilot --acp`) |
+
+Sessions can be forked, rewound, and imported from the agent's own history where the CLI keeps one. Claude Code and Codex additionally report account rate limits and accept messages mid-turn.
 
 ### Clients
 
@@ -169,7 +171,7 @@ Tests run against fake CLIs in `server/hub/testdata/` and do not invoke real age
 - **Third-party code & fonts**:
   - `web/` includes MIT-licensed code forked from [pingdotgg/t3code](https://github.com/pingdotgg/t3code) — see [`web/LICENSE-t3code`](web/LICENSE-t3code).
   - Bundled fonts in [`web/public/fonts/`](web/public/fonts/): [Maple Mono](https://github.com/subframe7536/maple-font) (SIL OFL 1.1, [`LICENSE-MapleMono.txt`](web/public/fonts/LICENSE-MapleMono.txt)) and Nerd Fonts Symbols (MIT, [`LICENSE-NerdFontsSymbols.txt`](web/public/fonts/LICENSE-NerdFontsSymbols.txt)).
-- **Design inspiration**: Inspired by [t3code](https://github.com/pingdotgg/t3code), [Paseo](https://github.com/getpaseo/paseo), [Orca](https://github.com/stablyai/orca), CodexHost, and [Moshi](https://getmoshi.app).
+- **Design inspiration**: Inspired by [t3code](https://github.com/pingdotgg/t3code), [Paseo](https://github.com/getpaseo/paseo), [Orca](https://github.com/stablyai/orca), [CodexHost](https://github.com/BytePioneer-AI/codex-host), and Moshi.
 
 ---
 
