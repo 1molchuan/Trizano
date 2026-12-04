@@ -1,0 +1,24 @@
+//go:build !windows
+
+package standalone
+
+import (
+	"errors"
+	"os"
+	"syscall"
+)
+
+func tryLockFile(f *os.File) (bool, error) {
+	err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	if err == nil {
+		return true, nil
+	}
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return false, nil
+	}
+	return false, err
+}
+
+func terminatePID(pid int) {
+	_ = syscall.Kill(pid, syscall.SIGTERM)
+}

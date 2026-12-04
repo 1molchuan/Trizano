@@ -5,12 +5,16 @@ go 1.27.4
 replace github.com/1molchuan/1molchuan-code/server => ../server
 
 require (
+	connectrpc.com/connect/v2 v2.0.2
 	github.com/1molchuan/1molchuan-code/server v0.0.0-00010101000000-000000000000
 	github.com/coder/websocket v1.8.15
+	golang.org/x/sys v0.50.0
 )
 
 require (
-	connectrpc.com/connect/v2 v2.0.2 // indirect
+	filippo.io/age v1.4.0 // indirect
+	filippo.io/hpke v0.4.0 // indirect
+	github.com/creack/pty v1.1.24 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/fxamacker/cbor/v2 v2.9.4 // indirect
 	github.com/go-viper/mapstructure/v2 v2.5.0 // indirect
@@ -26,7 +30,8 @@ require (
 	github.com/tinylib/msgp v1.6.4 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
 	golang.org/x/crypto v0.59.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
+	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 	modernc.org/libc v1.80.1 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
