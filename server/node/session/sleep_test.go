@@ -200,3 +200,36 @@ func TestArchiveClosesIdleConn(t *testing.T) {
 	conn1.emit(driver.TurnEnded{})
 	waitState(t, s, nodev1.SessionState_SESSION_STATE_IDLE)
 }
+
+// TestIdleAgentCloses lets an agent process sit idle past agentIdle: it is
+// closed, and the next message starts the agent again. A session in a turn
+// keeps its process however long the turn takes.
+func TestIdleAgentCloses(t *testing.T) {
+	idle := agentIdle
+	agentIdle = 50 * time.Millisecond
+	t.Cleanup(func() { agentIdle = idle })
+
+	d := &fakeDriver{catalog: testCatalog()}
+	m := newManager(t, d)
+	s, _ := create(t, m, &nodev1.CreateSessionRequest{Text: "hello"})
+	waitState(t, s, nodev1.SessionState_SESSION_STATE_IDLE)
+	closed := func(i int) bool {
+		c := d.conn(i)
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		return c.closed
+	}
+	eventually(t, "the idle agent to close", func() bool { return closed(0) && asleep(s) })
+
+	if err := s.Send(t.Context(), "long", nil); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, s, nodev1.SessionState_SESSION_STATE_RUNNING)
+	time.Sleep(3 * agentIdle)
+	if closed(1) {
+		t.Fatal("an agent in a turn was closed")
+	}
+	d.conn(1).emit(driver.TurnEnded{})
+	waitState(t, s, nodev1.SessionState_SESSION_STATE_IDLE)
+	eventually(t, "the agent to close after its turn", func() bool { return closed(1) })
+}
