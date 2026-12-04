@@ -26,6 +26,20 @@ export function markSeen(nodeId: string, sessionName: string, rev: bigint) {
   for (const listener of listeners) listener();
 }
 
+/** Marks multiple sessions seen in a single notification pass. */
+export function markManySeen(entries: ReadonlyArray<{ nodeId: string; sessionName: string; rev: bigint }>) {
+  let changed = false;
+  for (const { nodeId, sessionName, rev } of entries) {
+    const k = key(nodeId, sessionName);
+    if (readText(k) === String(rev)) continue;
+    writeText(k, String(rev));
+    changed = true;
+  }
+  if (!changed) return;
+  revision += 1;
+  for (const listener of listeners) listener();
+}
+
 /**
  * The session finished a turn after this device last showed it. A session
  * this device never opened counts as seen, so old history is not flagged.

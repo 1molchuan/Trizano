@@ -1,4 +1,4 @@
-import { SearchIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
+import { CheckCheckIcon, SearchIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Hint } from "~/components/ui/hint";
@@ -28,10 +28,14 @@ export function SidebarSearch({
   value,
   onChange,
   activityCount = 0,
+  completedCount = 0,
+  onMarkAllRead,
 }: {
   value: string;
   onChange: (value: string) => void;
   activityCount?: number;
+  completedCount?: number;
+  onMarkAllRead?: () => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -69,6 +73,18 @@ export function SidebarSearch({
           {activityOnly ? "活跃与待处理" : "会话"}
         </span>
         <div className="ms-auto flex items-center gap-0.5">
+          {!activityOnly && completedCount > 0 && onMarkAllRead && (
+            <Hint label={`一键已读（${completedCount} 个已完成）`}>
+              <button
+                type="button"
+                aria-label="一键已读"
+                onClick={onMarkAllRead}
+                className="flex size-6.5 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <CheckCheckIcon className="size-3.5" />
+              </button>
+            </Hint>
+          )}
           <Hint label="搜索会话 (/)">
             <button
               type="button"
