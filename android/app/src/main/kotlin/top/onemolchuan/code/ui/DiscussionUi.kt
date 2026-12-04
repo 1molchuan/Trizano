@@ -37,8 +37,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import molchuan.node.v1.Agent
+import molchuan.node.v1.DiscussionConfig
 import molchuan.node.v1.DiscussionEntry
 import molchuan.node.v1.DiscussionEntryKind
+import molchuan.node.v1.DiscussionGraph
 import molchuan.node.v1.DiscussionMode
 import molchuan.node.v1.DiscussionModeInfo
 import molchuan.node.v1.DiscussionProgress
@@ -47,6 +49,8 @@ import molchuan.node.v1.DiscussionVoteStatus
 import molchuan.node.v1.Item
 import molchuan.node.v1.Session
 import molchuan.node.v1.SessionState
+import molchuan.node.v1.discussionConfig
+import molchuan.node.v1.discussionParticipant
 import top.onemolchuan.code.net.Hub
 import top.onemolchuan.code.state.NodeData
 
@@ -119,6 +123,27 @@ data class DraftDiscussionParticipant(
     val model: String,
     val role: String,
 )
+
+/** Builds the DiscussionConfig payload shared by CreateSession and PreviewDiscussion. */
+fun buildDiscussionConfig(
+    presetId: String,
+    maxRounds: Int,
+    chairId: String,
+    participants: List<DraftDiscussionParticipant>,
+): DiscussionConfig = discussionConfig {
+    this.preset = presetId
+    this.maxRounds = maxRounds
+    this.chairParticipantId = chairId
+    this.participants += participants.map { p ->
+        discussionParticipant {
+            this.id = p.id
+            this.name = p.name.trim()
+            this.agent = p.agent
+            this.model = p.model
+            this.role = p.role
+        }
+    }
+}
 
 fun minParticipantsForMode(mode: DiscussionMode): Int =
     maxOf(2, mode.rolesList.sumOf { it.minCount })
@@ -231,6 +256,9 @@ fun DiscussionSetupSection(
     maxRounds: Int,
     chairId: String,
     participants: List<DraftDiscussionParticipant>,
+    previewGraph: DiscussionGraph?,
+    previewError: String?,
+    previewLoading: Boolean,
     onSelectMode: (DiscussionMode) -> Unit,
     onAuthorMode: () -> Unit,
     onTitleChange: (String) -> Unit,
@@ -572,6 +600,16 @@ fun DiscussionSetupSection(
                     }
                 }
             }
+
+            DiscussionGraphCard(
+                graph = previewGraph,
+                title = "流程预览",
+                note = "示意，实际以讨论为准",
+                buttonLabel = "查看流程图",
+                dialogTitle = "流程预览（示意）",
+                error = previewError,
+                loading = previewLoading,
+            )
         }
     }
 }

@@ -55,22 +55,23 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.connectrpc.getOrThrow
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import molchuan.hub.v1.Device
 import molchuan.hub.v1.DeviceKind
 import molchuan.hub.v1.NodeState
 import molchuan.hub.v1.listDevicesRequest
 import molchuan.hub.v1.revokeDeviceRequest
+import molchuan.node.v1.DiscussionGraph
 import molchuan.node.v1.DiscussionModeInfo
 import molchuan.node.v1.NativeSession
 import molchuan.node.v1.Skill
 import molchuan.node.v1.createSessionRequest
-import molchuan.node.v1.discussionConfig
-import molchuan.node.v1.discussionParticipant
 import molchuan.node.v1.discoverNativeSessionsRequest
 import molchuan.node.v1.importNativeSessionRequest
 import molchuan.node.v1.listDiscussionModesRequest
 import molchuan.node.v1.listSkillsRequest
+import molchuan.node.v1.previewDiscussionRequest
 import top.onemolchuan.code.auth.Account
 import top.onemolchuan.code.auth.Standing
 import top.onemolchuan.code.net.Hub
@@ -104,6 +105,9 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
     var discParticipants by remember(nodeId) { mutableStateOf<List<DraftDiscussionParticipant>>(emptyList()) }
     var discChairId by remember(nodeId) { mutableStateOf("") }
     var appliedModeId by remember(nodeId) { mutableStateOf("") }
+    var previewGraph by remember(nodeId, chosenWorkspace) { mutableStateOf<DiscussionGraph?>(null) }
+    var previewError by remember(nodeId, chosenWorkspace) { mutableStateOf<String?>(null) }
+    var previewLoading by remember(nodeId, chosenWorkspace) { mutableStateOf(false) }
     val enabledAgentIdsKey = agents.filter { it.unavailableReason.isEmpty() }.joinToString(",") { it.id }
     val validDiscModes = remember(discModes) { discModes.filter { it.error.isEmpty() && it.hasMode() } }
     val selectedDiscMode = validDiscModes.firstOrNull { it.mode.id == discModeId }?.mode
@@ -161,6 +165,46 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
             discChairId = defaultDiscussionChairId(m, fresh)
             discMaxRounds = m.defaults.maxRounds
             appliedModeId = m.id
+        }
+    }
+
+    // Debounce PreviewDiscussion requests by 400ms while preserving the previous graph during loads.
+    LaunchedEffect(
+        discussionMode,
+        nodeId,
+        chosenWorkspace,
+        selectedDiscMode?.id,
+        discMaxRounds,
+        discChairId,
+        discParticipants,
+    ) {
+        if (!discussionMode) return@LaunchedEffect
+        val nid = nodeId
+        val ws = chosenWorkspace
+        val modeObj = selectedDiscMode
+        if (nid == null || ws == null || modeObj == null || discParticipants.isEmpty()) {
+            previewGraph = null
+            previewError = null
+            previewLoading = false
+            return@LaunchedEffect
+        }
+        previewLoading = true
+        delay(400L)
+        try {
+            val res = hub.node(nid).sessions.previewDiscussion(
+                previewDiscussionRequest {
+                    this.workspace = ws
+                    this.discussion = buildDiscussionConfig(modeObj.id, discMaxRounds, discChairId, discParticipants)
+                },
+            ).getOrThrow()
+            previewGraph = res.graph
+            previewError = null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            previewError = reason(e)
+        } finally {
+            previewLoading = false
         }
     }
 
@@ -273,6 +317,9 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
                         maxRounds = discMaxRounds,
                         chairId = discChairId,
                         participants = discParticipants,
+                        previewGraph = previewGraph,
+                        previewError = previewError,
+                        previewLoading = previewLoading,
                         onSelectMode = { nextMode ->
                             discModeId = nextMode.id
                             appliedModeId = nextMode.id
@@ -431,20 +478,7 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
                             this.title = discTitle.trim()
                             this.text = text
                             this.attachments += attachments
-                            this.discussion = discussionConfig {
-                                this.preset = modeObj.id
-                                this.maxRounds = discMaxRounds
-                                this.chairParticipantId = discChairId
-                                this.participants += discParticipants.map { p ->
-                                    discussionParticipant {
-                                        this.id = p.id
-                                        this.name = p.name.trim()
-                                        this.agent = p.agent
-                                        this.model = p.model
-                                        this.role = p.role
-                                    }
-                                }
-                            }
+                            this.discussion = buildDiscussionConfig(modeObj.id, discMaxRounds, discChairId, discParticipants)
                         }).getOrThrow().session
                     } else {
                         hub.node(targetNode).sessions.createSession(createSessionRequest {

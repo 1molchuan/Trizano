@@ -92,20 +92,26 @@ private const val GRAPH_NARROW_DP = 640f
 private const val GRAPH_NARROW_MIN_INITIAL_SCALE = 0.7f
 
 /**
- * Collapsed discussion tree card placed at the start of a discussion run.
- * Displays horizontally scrollable stage pills, stage/entry counts, and a button
- * to open the full-screen interactive discussion tree dialog.
+ * Collapsed discussion tree card reused in both the timeline (per-run tree)
+ * and the room setup page (debounced flow preview).
  */
 @Composable
 fun DiscussionGraphCard(
-    nodeId: String,
-    graph: DiscussionGraph,
-    onJumpToItem: (String) -> Unit,
+    graph: DiscussionGraph?,
+    nodeId: String? = null,
+    onJumpToItem: ((String) -> Unit)? = null,
     onOpenSession: ((targetNodeId: String, targetSession: String) -> Unit)? = null,
+    title: String = "讨论树",
+    note: String? = null,
+    buttonLabel: String = "查看讨论树",
+    dialogTitle: String = title,
+    error: String? = null,
+    loading: Boolean = false,
 ) {
     val extra = LocalExtra.current
     var dialogOpen by remember { mutableStateOf(false) }
-    val hasActive = graph.activeStage in 0 until graph.stagesCount
+    val hasGraph = error == null && graph != null
+    val hasActive = hasGraph && graph!!.activeStage in 0 until graph.stagesCount
 
     Column(
         Modifier
@@ -128,27 +134,49 @@ fun DiscussionGraphCard(
                 modifier = Modifier.size(16.dp),
             )
             Column(Modifier.weight(1f)) {
-                Text(
-                    "讨论树",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Medium,
-                )
-                Text(
-                    "${graph.stagesCount} 个阶段 · ${graph.entryCount} 条发言",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    if (!note.isNullOrBlank()) {
+                        Text(
+                            note,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (hasGraph) {
+                    Text(
+                        "${graph!!.stagesCount} 个阶段 · ${graph.entryCount} 条发言",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (hasGraph) {
+                PillChip(
+                    label = buttonLabel,
+                    onClick = { dialogOpen = true },
+                    textColor = ClaudeClay,
+                    containerColor = ClaudeClay.copy(alpha = 0.12f),
+                    borderColor = ClaudeClay.copy(alpha = 0.35f),
                 )
             }
-            PillChip(
-                label = "查看讨论树",
-                onClick = { dialogOpen = true },
-                textColor = ClaudeClay,
-                containerColor = ClaudeClay.copy(alpha = 0.12f),
-                borderColor = ClaudeClay.copy(alpha = 0.35f),
-            )
         }
 
-        if (graph.stagesCount > 0) {
+        if (error != null) {
+            Text(
+                text = error,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        } else if (hasGraph && graph!!.stagesCount > 0) {
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -201,14 +229,17 @@ fun DiscussionGraphCard(
                     }
                 }
             }
+        } else if (loading) {
+            Muted("正在生成流程预览…")
         }
     }
 
-    if (dialogOpen) {
+    if (dialogOpen && graph != null) {
         DiscussionGraphDialog(
-            nodeId = nodeId,
             graph = graph,
             onDismiss = { dialogOpen = false },
+            title = dialogTitle,
+            nodeId = nodeId,
             onJumpToItem = onJumpToItem,
             onOpenSession = onOpenSession,
         )
@@ -230,11 +261,12 @@ private data class GraphNodeColors(
 
 @Composable
 fun DiscussionGraphDialog(
-    nodeId: String,
     graph: DiscussionGraph,
     onDismiss: () -> Unit,
-    onJumpToItem: (String) -> Unit,
-    onOpenSession: ((targetNodeId: String, targetSession: String) -> Unit)?,
+    title: String = "讨论树",
+    nodeId: String? = null,
+    onJumpToItem: ((String) -> Unit)? = null,
+    onOpenSession: ((targetNodeId: String, targetSession: String) -> Unit)? = null,
 ) {
     val extra = LocalExtra.current
     val cs = MaterialTheme.colorScheme
@@ -349,7 +381,7 @@ fun DiscussionGraphDialog(
                     modifier = Modifier.size(18.dp),
                 )
                 Column(Modifier.weight(1f)) {
-                    Text("讨论树", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Text(
                         "${graph.stagesCount} 个阶段 · ${graph.entryCount} 条发言",
                         style = MaterialTheme.typography.labelSmall,
@@ -403,11 +435,7 @@ fun DiscussionGraphDialog(
                                 val hit = graph.nodesList.asReversed().firstOrNull { n ->
                                     gx >= n.x && gx <= n.x + n.w && gy >= n.y && gy <= n.y + n.h
                                 }
-                                val actionable = hit != null && (
-                                    hit.itemId.isNotBlank() ||
-                                        (hit.session.isNotBlank() && onOpenSession != null)
-                                    )
-                                selectedNodeId = if (actionable) hit!!.id else null
+                                selectedNodeId = hit?.id
                             }
                         },
                 ) {
@@ -725,32 +753,36 @@ fun DiscussionGraphDialog(
                             Icon(Icons.Filled.Close, contentDescription = "取消选中", modifier = Modifier.size(16.dp))
                         }
                     }
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (selectedNode.itemId.isNotBlank()) {
-                            Button(
-                                onClick = {
-                                    onDismiss()
-                                    onJumpToItem(selectedNode.itemId)
-                                },
-                                modifier = Modifier.weight(1f),
-                                shape = CircleShape,
-                            ) {
-                                Text("跳到发言")
+                    val canJump = selectedNode.itemId.isNotBlank() && onJumpToItem != null
+                    val canOpenSession = selectedNode.session.isNotBlank() && onOpenSession != null && nodeId != null
+                    if (canJump || canOpenSession) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (canJump) {
+                                Button(
+                                    onClick = {
+                                        onDismiss()
+                                        onJumpToItem!!.invoke(selectedNode.itemId)
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    shape = CircleShape,
+                                ) {
+                                    Text("跳到发言")
+                                }
                             }
-                        }
-                        if (selectedNode.session.isNotBlank() && onOpenSession != null) {
-                            OutlinedButton(
-                                onClick = {
-                                    onDismiss()
-                                    onOpenSession(nodeId, selectedNode.session)
-                                },
-                                modifier = Modifier.weight(1f),
-                                shape = CircleShape,
-                            ) {
-                                Text("打开子会话")
+                            if (canOpenSession) {
+                                OutlinedButton(
+                                    onClick = {
+                                        onDismiss()
+                                        onOpenSession!!.invoke(nodeId!!, selectedNode.session)
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    shape = CircleShape,
+                                ) {
+                                    Text("打开子会话")
+                                }
                             }
                         }
                     }
