@@ -1,7 +1,7 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 
 import type { Event as HubEvent } from "@molchuan/proto/hub/v1/event";
-import type { Node } from "@molchuan/proto/hub/v1/node";
+import { NodeState, type Node } from "@molchuan/proto/hub/v1/node";
 import type { Event as NodeEvent } from "@molchuan/proto/node/v1/event";
 import type { GetSessionViewResponse, Session } from "@molchuan/proto/node/v1/session";
 
@@ -196,7 +196,7 @@ async function catchUp(nodeIds: string[]) {
 }
 
 function emptyNodeData(node: Node): NodeData {
-  return { node, agents: [], workspaces: {}, sessions: {}, terminals: {}, browserTabs: {}, tasks: {}, settings: undefined };
+  return { node, agents: [], workspaces: {}, sessions: {}, terminals: {}, browserTabs: {}, tasks: {}, settings: undefined, rateLimits: {} };
 }
 
 function nodeChanged(node: Node) {
@@ -233,7 +233,7 @@ function nodeRemoved(id: string) {
 export async function reloadNode(nodeId: string) {
   const epoch = storeEpoch();
   const api = nodeApi(nodeId);
-  const [agents, workspaces, sessions, terminals, browserTabs, tasks, settings] = await Promise.all([
+  const [agents, workspaces, sessions, terminals, browserTabs, tasks, settings, rateLimits] = await Promise.all([
     api.agents.listAgents({}),
     api.workspaces.listWorkspaces({}),
     api.sessions.listSessions({}),
@@ -241,6 +241,7 @@ export async function reloadNode(nodeId: string) {
     api.browser.listTabs({}),
     api.sessions.listTasks({}),
     api.system.getSettings({}),
+    api.usage.getRateLimits({}),
   ]);
   // The device signed out, or the hub forgot the node, while it answered.
   if (epoch !== storeEpoch() || !useAppStore.getState().nodes[nodeId]) return;
@@ -258,6 +259,7 @@ export async function reloadNode(nodeId: string) {
           browserTabs: Object.fromEntries(browserTabs.tabs.map((t) => [t.name, t])),
           tasks: Object.fromEntries(tasks.tasks.map((t) => [t.name, t])),
           settings: settings.settings,
+          rateLimits: Object.fromEntries(rateLimits.agents.map((r) => [r.agent, r])),
         },
       },
     };
@@ -295,6 +297,23 @@ function loadMissing(nodeId: string) {
 export async function refreshAgents(nodeId: string) {
   const { agents } = await nodeApi(nodeId).agents.listAgents({ refresh: true });
   updateNode(nodeId, (n) => ({ ...n, agents }));
+}
+
+/** Asks every online node to query its agents' account rate limits again; answers land in the store. */
+export async function refreshRateLimits() {
+  const { nodes, nodeOrder } = useAppStore.getState();
+  const online = nodeOrder.filter((id) => nodes[id]?.node.state === NodeState.ONLINE);
+  const results = await Promise.allSettled(
+    online.map(async (id) => {
+      const epoch = storeEpoch();
+      const { agents } = await nodeApi(id).usage.getRateLimits({ refresh: true });
+      if (epoch !== storeEpoch()) return;
+      updateNode(id, (n) => ({ ...n, rateLimits: Object.fromEntries(agents.map((r) => [r.agent, r])) }));
+    }),
+  );
+  for (const r of results) {
+    if (r.status === "rejected") toast("无法刷新额度", ConnectError.from(r.reason).rawMessage, { tone: "error" });
+  }
 }
 
 /** Takes a session snapshot an RPC answered with, unless the event stream already brought a newer one. */
@@ -474,6 +493,11 @@ async function applyNodeEvent(nodeId: string, ev: NodeEvent) {
     case "review":
       applyReviewChanged(nodeId, kind.value);
       return;
+    case "rateLimits": {
+      const limits = kind.value.limits!;
+      updateNode(nodeId, (n) => ({ ...n, rateLimits: { ...n.rateLimits, [limits.agent]: limits } }));
+      return;
+    }
   }
 }
 

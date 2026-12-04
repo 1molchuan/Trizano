@@ -37,11 +37,12 @@ const (
 // DesktopInfo is serialized into window.__MOLCHUAN_DESKTOP_INFO__ by the
 // WebView preload script (matching web/src/lib/desktop.ts).
 type DesktopInfo struct {
-	Platform    string `json:"platform"`
-	Version     string `json:"version"`
-	Hostname    string `json:"hostname,omitempty"`
-	DeviceTitle string `json:"deviceTitle,omitempty"`
-	Secret      string `json:"secret,omitempty"`
+	Platform       string `json:"platform"`
+	Version        string `json:"version"`
+	Hostname       string `json:"hostname,omitempty"`
+	DeviceTitle    string `json:"deviceTitle,omitempty"`
+	Secret         string `json:"secret,omitempty"`
+	CustomTitleBar bool   `json:"customTitleBar,omitempty"`
 }
 
 // NativeHooks bridges /_desktop/* control calls to the MyGo native shell (W4).
@@ -57,6 +58,7 @@ type NativeHooks interface {
 	NotificationPermission() (NotificationPermission, error)
 	RequestNotificationPermission() (NotificationPermission, error)
 	FocusWindow()
+	SetWindowButtonsTheme(theme string)
 	// SyncTrayWebURL updates the tray's local web UI menu item; an empty webURL
 	// marks standalone as stopped.
 	SyncTrayWebURL(webURL string)

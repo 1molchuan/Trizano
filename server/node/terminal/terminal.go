@@ -334,6 +334,8 @@ func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
 		spoke:        make(chan struct{}),
 		done:         make(chan struct{}),
 		viewers:      make(map[chan []byte]struct{}),
+		lastCols:     ws.Cols,
+		lastRows:     ws.Rows,
 		osc:          newOSCScanner(),
 		onStatus:     m.publishTerminal,
 	}

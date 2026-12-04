@@ -8,7 +8,7 @@ import { EventSchema as NodeEventSchema } from "@molchuan/proto/node/v1/event";
 import { ItemSchema } from "@molchuan/proto/node/v1/item";
 import { GetSessionViewResponseSchema, SessionSchema, type GetSessionViewResponse } from "@molchuan/proto/node/v1/session";
 
-import { splitSession, useSplitSession } from "./split";
+import { findSessionLeaf, splitSession, useSplitSession } from "./split";
 import { resetAppStore, showTimeline, useAppStore, type NodeData } from "./store";
 import { loadTimeline, reloadNode, runSync } from "./sync";
 import { useToastStore } from "./toast";
@@ -49,6 +49,7 @@ vi.mock("~/rpc/client", () => ({
     terminals: { listTerminals: async () => ({ terminals: [] }) },
     browser: { listTabs: async () => ({ tabs: [] }) },
     system: { getSettings: async () => ({ settings: undefined }) },
+    usage: { getRateLimits: async () => ({ agents: [] }) },
   }),
 }));
 
@@ -63,6 +64,7 @@ const nodeData = (): NodeData => ({
   browserTabs: {},
   tasks: {},
   settings: undefined,
+  rateLimits: {},
 });
 const view = (rev: bigint, earlierTurns = 0): GetSessionViewResponse =>
   create(GetSessionViewResponseSchema, {
@@ -129,7 +131,7 @@ describe("loadTimeline", () => {
     const node = nodeData();
     node.sessions = { [name]: create(SessionSchema, { name }) };
     useAppStore.setState({ nodes: { n1: node } });
-    splitSession.open("n1", name);
+    splitSession.openBeside("n1", name);
     const loading = loadTimeline("n1", name);
     rpc.events = [...hellos, nodeEvent(2n, { case: "sessionRemoved", value: { name } })];
     const sync = new AbortController();
@@ -141,7 +143,7 @@ describe("loadTimeline", () => {
     sync.abort();
     expect(useAppStore.getState().timelines[key]).toBeUndefined();
     expect(useAppStore.getState().nodes.n1!.sessions[name]).toBeUndefined();
-    expect(useSplitSession.getState().secondary).toBeNull();
+    expect(findSessionLeaf(useSplitSession.getState().root, "n1", name)).toBeUndefined();
   });
 
   it("drops the answer that comes after the device signed out", async () => {

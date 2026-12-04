@@ -1,6 +1,7 @@
 // Adapted from t3code (MIT License, see web/LICENSE-t3code): apps/web/src/components/chat/ComposerModelEffort.tsx (ComposerPickerFooter).
 
 import { TriangleAlertIcon, WorkflowIcon, ZapIcon } from "lucide-react";
+import type { ReactNode } from "react";
 
 import type { AgentOption } from "@molchuan/proto/node/v1/agent";
 
@@ -15,15 +16,17 @@ export function PickerFooter({
   layout,
   values,
   warning,
+  action,
   onChange,
 }: {
   layout: OptionLayout;
   values: OptionValues;
   warning: string;
+  action?: ReactNode;
   onChange: (id: string, value: string) => void;
 }) {
   const { speed, toggles, switches } = layout;
-  if (!speed && toggles.length === 0 && switches.length === 0 && !warning) return null;
+  if (!speed && toggles.length === 0 && switches.length === 0 && !warning && !action) return null;
   return (
     <div className="flex flex-wrap items-center gap-2 border-border border-t bg-foreground/[0.03] px-3 py-2">
       {speed && <Speed option={speed} value={valueOf(speed, values)} onPick={(v) => onChange(speed.id, v)} />}
@@ -53,6 +56,7 @@ export function PickerFooter({
           </span>
         </span>
       )}
+      {action && <div className={warning ? "shrink-0" : "ms-auto shrink-0"}>{action}</div>}
     </div>
   );
 }

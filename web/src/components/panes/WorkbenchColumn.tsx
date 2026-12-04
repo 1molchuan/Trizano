@@ -22,7 +22,7 @@ import { Hint } from "~/components/ui/hint";
 import { Kbd } from "~/components/ui/kbd";
 import { Menu, MenuItem, MenuPopup, MenuShortcut, MenuTrigger } from "~/components/ui/menu";
 import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
-import { isMacDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
+import { hasCustomTitleBar, onDesktopDragMouseDown } from "~/lib/desktop";
 import { keysLabel, keysOf } from "~/lib/keybindings";
 import { cn } from "~/lib/utils";
 import { canMoveToOtherColumn, panes, type PaneKind, type PaneLayout } from "~/state/panes";
@@ -41,6 +41,12 @@ interface ColumnProps {
   showLauncher?: boolean;
   /** Shows the Codex-style top-right collapse button on the rightmost column. */
   showAreaToggle?: boolean;
+  /** Whether the header sits along the top edge of the window (draggable on custom titlebar). */
+  flushTop?: boolean;
+  /** Whether a maximized header touches the window's top-left edge. */
+  flushLeft?: boolean;
+  /** Whether the rightmost column touches the window's top-right edge. */
+  flushRight?: boolean;
   status?: SessionStatus;
   pane: (kind: PaneKind) => ReactNode;
 }
@@ -90,24 +96,32 @@ function ColumnHeader(
   const column = p.layout.columns[p.index]!;
   const { open: sidebarOpen, isMobile } = useSidebar();
   const sidebarAway = isMobile || !sidebarOpen;
-  // The header is title bar on a Mac too; maximized with the sidebar away, it starts past the traffic lights.
-  const titleBar = isMacDesktop();
+  // On desktop with a custom title bar, the header is draggable and double-click maximizes the window.
+  const titleBar = hasCustomTitleBar();
+  const drag = titleBar && (p.flushTop ?? true);
   const toggleMaximized = () => panes.maximize(p.scope, p.lifted ? null : column.active);
   const split = p.canSplit && !p.lifted && !p.launcherActive;
   const showToggle = p.showAreaToggle || p.lifted;
+  const flushStart = (p.flushLeft ?? true) && p.lifted && sidebarAway;
+  const flushEnd = (p.flushRight ?? true) && showToggle;
   return (
     <header
-      data-tauri-drag-region={titleBar ? "" : undefined}
-      onMouseDown={titleBar ? onDesktopDragMouseDown : undefined}
-      onDoubleClick={(e) => {
-        if (!(e.target as Element).closest("button, input, [role=tab]")) toggleMaximized();
-      }}
+      data-tauri-drag-region={drag ? "" : undefined}
+      onMouseDown={drag ? onDesktopDragMouseDown : undefined}
+      onDoubleClick={
+        drag
+          ? undefined
+          : (e) => {
+              if (!(e.target as Element).closest("button, input, [role=tab]")) toggleMaximized();
+            }
+      }
       className={cn(
         "@container/pane-header hairline-b flex h-(--pane-header-height) shrink-0 items-center gap-1 border-divider border-b ps-1.5 pe-2",
-        titleBar && p.lifted && sidebarAway && "ps-[78px]",
+        titleBar && flushStart && "titlebar-inset-start",
+        titleBar && flushEnd && "titlebar-inset-end",
       )}
     >
-      {p.lifted && sidebarAway && (
+      {flushStart && (
         <Hint
           label={
             <span className="flex items-center gap-2">

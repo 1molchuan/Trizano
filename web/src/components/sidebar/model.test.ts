@@ -48,6 +48,7 @@ function node(id: string, workspaces: string[], sessions: Session[]): NodeData {
     browserTabs: {},
     tasks: {},
     settings: undefined,
+    rateLimits: {},
   };
 }
 
@@ -173,27 +174,34 @@ describe("sidebar model", () => {
   it("lists a machine's matches only, and nothing for a machine without any", () => {
     const withTerminal: NodeData = {
       ...nodes.a,
-      terminals: { "terminals/t": create(TerminalSchema, { name: "terminals/t", title: "claude shell", agent: "claude", workspace: "workspaces/w2" }) },
+      terminals: {
+        "terminals/t": create(TerminalSchema, { name: "terminals/t", title: "claude shell", agent: "claude", workspace: "workspaces/w2" }),
+        "terminals/s": create(TerminalSchema, { name: "terminals/s", title: "zsh", agent: "", workspace: "workspaces/w1" }),
+      },
     };
     const none = new Set<string>();
-    expect(nodeFolderLists("a", withTerminal, "activity", "", none).shown.map((w) => w.name)).toEqual(["workspaces/w1", "workspaces/w2"]);
+    const all = nodeFolderLists("a", withTerminal, "activity", "", none);
+    expect(all.shown.map((w) => w.name)).toEqual(["workspaces/w1", "workspaces/w2"]);
+    expect(all.terminals.get("workspaces/w1")!.map((t) => t.name)).toEqual(["terminals/s"]);
+    expect(all.terminals.get("workspaces/w2")!.map((t) => t.name)).toEqual(["terminals/t"]);
     const found = nodeFolderLists("a", withTerminal, "activity", "shell", none);
     expect(found.shown.map((w) => w.name)).toEqual(["workspaces/w2"]);
     expect(found.sessions.size).toBe(0);
+    expect(nodeFolderLists("a", withTerminal, "activity", "zsh", none).shown.map((w) => w.name)).toEqual(["workspaces/w1"]);
     expect(nodeFolderLists("a", withTerminal, "activity", "OLD", none).sessions.get("workspaces/w1")!.map((s) => s.name)).toEqual(["sessions/old"]);
     expect(nodeFolderLists("b", nodes.b, "activity", "shell", none).shown).toEqual([]);
     const offline = { ...nodes.b, node: create(NodeSchema, { name: "nodes/off", state: NodeState.OFFLINE }), workspaces: {}, sessions: {} };
     expect(nodeFolderLists("off", offline, "activity", "wait", none).shown).toEqual([]);
   });
 
-  it("offers every other listed session for a split, most recently active first", () => {
+  it("offers every listed session not already open in the split tree, most recently active first", () => {
     const many = {
       c: node("c", ["workspaces/w"], Array.from({ length: 20 }, (_, i) => session(`s${i}`, "workspaces/w", i))),
       d: node("d", ["workspaces/w"], [session("remote", "workspaces/w", 30), session("hidden", "workspaces/w", 40, archived)]),
     };
-    const offered = splitCandidates(many, ["c", "d"], "c", "sessions/s19");
-    expect(offered).toHaveLength(20);
-    expect(ids(offered).slice(0, 3)).toEqual(["remote", "s18", "s17"]);
+    const offered = splitCandidates(many, ["c", "d"], new Set(["c/sessions/s19", "d/sessions/remote"]));
+    expect(offered).toHaveLength(19);
+    expect(ids(offered).slice(0, 3)).toEqual(["s18", "s17", "s16"]);
     expect(offered.at(-1)!.session.title).toBe("s0");
   });
 });

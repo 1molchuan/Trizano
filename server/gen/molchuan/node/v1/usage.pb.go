@@ -22,6 +22,61 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type RateLimitStatus int32
+
+const (
+	RateLimitStatus_RATE_LIMIT_STATUS_UNSPECIFIED RateLimitStatus = 0
+	RateLimitStatus_RATE_LIMIT_STATUS_OK          RateLimitStatus = 1
+	// The account has no subscription limits: it is billed per use, as with an
+	// API key. windows is empty.
+	RateLimitStatus_RATE_LIMIT_STATUS_USAGE_BILLED RateLimitStatus = 2
+	// The last ask failed; windows and update_time are from the one before.
+	RateLimitStatus_RATE_LIMIT_STATUS_ERROR RateLimitStatus = 3
+)
+
+// Enum value maps for RateLimitStatus.
+var (
+	RateLimitStatus_name = map[int32]string{
+		0: "RATE_LIMIT_STATUS_UNSPECIFIED",
+		1: "RATE_LIMIT_STATUS_OK",
+		2: "RATE_LIMIT_STATUS_USAGE_BILLED",
+		3: "RATE_LIMIT_STATUS_ERROR",
+	}
+	RateLimitStatus_value = map[string]int32{
+		"RATE_LIMIT_STATUS_UNSPECIFIED":  0,
+		"RATE_LIMIT_STATUS_OK":           1,
+		"RATE_LIMIT_STATUS_USAGE_BILLED": 2,
+		"RATE_LIMIT_STATUS_ERROR":        3,
+	}
+)
+
+func (x RateLimitStatus) Enum() *RateLimitStatus {
+	p := new(RateLimitStatus)
+	*p = x
+	return p
+}
+
+func (x RateLimitStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (RateLimitStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_molchuan_node_v1_usage_proto_enumTypes[0].Descriptor()
+}
+
+func (RateLimitStatus) Type() protoreflect.EnumType {
+	return &file_molchuan_node_v1_usage_proto_enumTypes[0]
+}
+
+func (x RateLimitStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use RateLimitStatus.Descriptor instead.
+func (RateLimitStatus) EnumDescriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_usage_proto_rawDescGZIP(), []int{0}
+}
+
 type UsageRecord struct {
 	state              protoimpl.MessageState `protogen:"open.v1"`
 	Id                 string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -258,6 +313,354 @@ func (x *QueryUsageResponse) GetRecords() []*UsageRecord {
 	return nil
 }
 
+type GetRateLimitsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Refresh       bool                   `protobuf:"varint,1,opt,name=refresh,proto3" json:"refresh,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetRateLimitsRequest) Reset() {
+	*x = GetRateLimitsRequest{}
+	mi := &file_molchuan_node_v1_usage_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetRateLimitsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetRateLimitsRequest) ProtoMessage() {}
+
+func (x *GetRateLimitsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_usage_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetRateLimitsRequest.ProtoReflect.Descriptor instead.
+func (*GetRateLimitsRequest) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_usage_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *GetRateLimitsRequest) GetRefresh() bool {
+	if x != nil {
+		return x.Refresh
+	}
+	return false
+}
+
+type GetRateLimitsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// One per agent that reports its account's limits; agents with no way to
+	// tell them are absent.
+	Agents        []*AgentRateLimits `protobuf:"bytes,1,rep,name=agents,proto3" json:"agents,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetRateLimitsResponse) Reset() {
+	*x = GetRateLimitsResponse{}
+	mi := &file_molchuan_node_v1_usage_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetRateLimitsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetRateLimitsResponse) ProtoMessage() {}
+
+func (x *GetRateLimitsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_usage_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetRateLimitsResponse.ProtoReflect.Descriptor instead.
+func (*GetRateLimitsResponse) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_usage_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *GetRateLimitsResponse) GetAgents() []*AgentRateLimits {
+	if x != nil {
+		return x.Agents
+	}
+	return nil
+}
+
+// AgentRateLimits is what one agent on this node tells of its account's limits.
+type AgentRateLimits struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Agent string                 `protobuf:"bytes,1,opt,name=agent,proto3" json:"agent,omitempty"`
+	// Identifies the account across nodes: its email when the agent tells it.
+	// Empty when it does not; clients then keep it apart per node.
+	AccountKey string `protobuf:"bytes,2,opt,name=account_key,json=accountKey,proto3" json:"account_key,omitempty"`
+	// Shown for the account: its email, else the plan.
+	AccountLabel string `protobuf:"bytes,3,opt,name=account_label,json=accountLabel,proto3" json:"account_label,omitempty"`
+	// The plan as the agent names it, e.g. "pro", "max". Empty when unknown.
+	Plan   string          `protobuf:"bytes,4,opt,name=plan,proto3" json:"plan,omitempty"`
+	Status RateLimitStatus `protobuf:"varint,5,opt,name=status,proto3,enum=molchuan.node.v1.RateLimitStatus" json:"status,omitempty"`
+	// Why asking failed, for RATE_LIMIT_STATUS_ERROR.
+	Error   string             `protobuf:"bytes,6,opt,name=error,proto3" json:"error,omitempty"`
+	Windows []*RateLimitWindow `protobuf:"bytes,7,rep,name=windows,proto3" json:"windows,omitempty"`
+	// Set when the agent reports credits beside the windows.
+	Credits *RateLimitCredits `protobuf:"bytes,8,opt,name=credits,proto3" json:"credits,omitempty"`
+	// When the windows were learned.
+	UpdateTime    *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AgentRateLimits) Reset() {
+	*x = AgentRateLimits{}
+	mi := &file_molchuan_node_v1_usage_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AgentRateLimits) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AgentRateLimits) ProtoMessage() {}
+
+func (x *AgentRateLimits) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_usage_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AgentRateLimits.ProtoReflect.Descriptor instead.
+func (*AgentRateLimits) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_usage_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *AgentRateLimits) GetAgent() string {
+	if x != nil {
+		return x.Agent
+	}
+	return ""
+}
+
+func (x *AgentRateLimits) GetAccountKey() string {
+	if x != nil {
+		return x.AccountKey
+	}
+	return ""
+}
+
+func (x *AgentRateLimits) GetAccountLabel() string {
+	if x != nil {
+		return x.AccountLabel
+	}
+	return ""
+}
+
+func (x *AgentRateLimits) GetPlan() string {
+	if x != nil {
+		return x.Plan
+	}
+	return ""
+}
+
+func (x *AgentRateLimits) GetStatus() RateLimitStatus {
+	if x != nil {
+		return x.Status
+	}
+	return RateLimitStatus_RATE_LIMIT_STATUS_UNSPECIFIED
+}
+
+func (x *AgentRateLimits) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+func (x *AgentRateLimits) GetWindows() []*RateLimitWindow {
+	if x != nil {
+		return x.Windows
+	}
+	return nil
+}
+
+func (x *AgentRateLimits) GetCredits() *RateLimitCredits {
+	if x != nil {
+		return x.Credits
+	}
+	return nil
+}
+
+func (x *AgentRateLimits) GetUpdateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdateTime
+	}
+	return nil
+}
+
+// RateLimitWindow is one limit that resets on a rolling window.
+type RateLimitWindow struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Stable for the agent, e.g. "five_hour", "seven_day", "codex/primary".
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// The limit's own name when it is not the account's main limit, e.g. a
+	// model's. Empty for the main limits.
+	Name          string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	WindowMinutes int32  `protobuf:"varint,3,opt,name=window_minutes,json=windowMinutes,proto3" json:"window_minutes,omitempty"`
+	// 0 to 100.
+	UsedPercent   float64                `protobuf:"fixed64,4,opt,name=used_percent,json=usedPercent,proto3" json:"used_percent,omitempty"`
+	ResetTime     *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=reset_time,json=resetTime,proto3" json:"reset_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RateLimitWindow) Reset() {
+	*x = RateLimitWindow{}
+	mi := &file_molchuan_node_v1_usage_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RateLimitWindow) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RateLimitWindow) ProtoMessage() {}
+
+func (x *RateLimitWindow) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_usage_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RateLimitWindow.ProtoReflect.Descriptor instead.
+func (*RateLimitWindow) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_usage_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *RateLimitWindow) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *RateLimitWindow) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *RateLimitWindow) GetWindowMinutes() int32 {
+	if x != nil {
+		return x.WindowMinutes
+	}
+	return 0
+}
+
+func (x *RateLimitWindow) GetUsedPercent() float64 {
+	if x != nil {
+		return x.UsedPercent
+	}
+	return 0
+}
+
+func (x *RateLimitWindow) GetResetTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ResetTime
+	}
+	return nil
+}
+
+type RateLimitCredits struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	HasCredits bool                   `protobuf:"varint,1,opt,name=has_credits,json=hasCredits,proto3" json:"has_credits,omitempty"`
+	Unlimited  bool                   `protobuf:"varint,2,opt,name=unlimited,proto3" json:"unlimited,omitempty"`
+	// As the agent formats it.
+	Balance       string `protobuf:"bytes,3,opt,name=balance,proto3" json:"balance,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RateLimitCredits) Reset() {
+	*x = RateLimitCredits{}
+	mi := &file_molchuan_node_v1_usage_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RateLimitCredits) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RateLimitCredits) ProtoMessage() {}
+
+func (x *RateLimitCredits) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_usage_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RateLimitCredits.ProtoReflect.Descriptor instead.
+func (*RateLimitCredits) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_usage_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *RateLimitCredits) GetHasCredits() bool {
+	if x != nil {
+		return x.HasCredits
+	}
+	return false
+}
+
+func (x *RateLimitCredits) GetUnlimited() bool {
+	if x != nil {
+		return x.Unlimited
+	}
+	return false
+}
+
+func (x *RateLimitCredits) GetBalance() string {
+	if x != nil {
+		return x.Balance
+	}
+	return ""
+}
+
 var File_molchuan_node_v1_usage_proto protoreflect.FileDescriptor
 
 const file_molchuan_node_v1_usage_proto_rawDesc = "" +
@@ -284,10 +687,44 @@ const file_molchuan_node_v1_usage_proto_rawDesc = "" +
 	"\x05until\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x05until\x12\x14\n" +
 	"\x05agent\x18\x03 \x01(\tR\x05agent\"M\n" +
 	"\x12QueryUsageResponse\x127\n" +
-	"\arecords\x18\x01 \x03(\v2\x1d.molchuan.node.v1.UsageRecordR\arecords2g\n" +
+	"\arecords\x18\x01 \x03(\v2\x1d.molchuan.node.v1.UsageRecordR\arecords\"0\n" +
+	"\x14GetRateLimitsRequest\x12\x18\n" +
+	"\arefresh\x18\x01 \x01(\bR\arefresh\"R\n" +
+	"\x15GetRateLimitsResponse\x129\n" +
+	"\x06agents\x18\x01 \x03(\v2!.molchuan.node.v1.AgentRateLimitsR\x06agents\"\x8a\x03\n" +
+	"\x0fAgentRateLimits\x12\x14\n" +
+	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x1f\n" +
+	"\vaccount_key\x18\x02 \x01(\tR\n" +
+	"accountKey\x12#\n" +
+	"\raccount_label\x18\x03 \x01(\tR\faccountLabel\x12\x12\n" +
+	"\x04plan\x18\x04 \x01(\tR\x04plan\x129\n" +
+	"\x06status\x18\x05 \x01(\x0e2!.molchuan.node.v1.RateLimitStatusR\x06status\x12\x14\n" +
+	"\x05error\x18\x06 \x01(\tR\x05error\x12;\n" +
+	"\awindows\x18\a \x03(\v2!.molchuan.node.v1.RateLimitWindowR\awindows\x12<\n" +
+	"\acredits\x18\b \x01(\v2\".molchuan.node.v1.RateLimitCreditsR\acredits\x12;\n" +
+	"\vupdate_time\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"updateTime\"\xba\x01\n" +
+	"\x0fRateLimitWindow\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12%\n" +
+	"\x0ewindow_minutes\x18\x03 \x01(\x05R\rwindowMinutes\x12!\n" +
+	"\fused_percent\x18\x04 \x01(\x01R\vusedPercent\x129\n" +
+	"\n" +
+	"reset_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\tresetTime\"k\n" +
+	"\x10RateLimitCredits\x12\x1f\n" +
+	"\vhas_credits\x18\x01 \x01(\bR\n" +
+	"hasCredits\x12\x1c\n" +
+	"\tunlimited\x18\x02 \x01(\bR\tunlimited\x12\x18\n" +
+	"\abalance\x18\x03 \x01(\tR\abalance*\x8f\x01\n" +
+	"\x0fRateLimitStatus\x12!\n" +
+	"\x1dRATE_LIMIT_STATUS_UNSPECIFIED\x10\x00\x12\x18\n" +
+	"\x14RATE_LIMIT_STATUS_OK\x10\x01\x12\"\n" +
+	"\x1eRATE_LIMIT_STATUS_USAGE_BILLED\x10\x02\x12\x1b\n" +
+	"\x17RATE_LIMIT_STATUS_ERROR\x10\x032\xc9\x01\n" +
 	"\fUsageService\x12W\n" +
 	"\n" +
-	"QueryUsage\x12#.molchuan.node.v1.QueryUsageRequest\x1a$.molchuan.node.v1.QueryUsageResponseB\xcc\x01\n" +
+	"QueryUsage\x12#.molchuan.node.v1.QueryUsageRequest\x1a$.molchuan.node.v1.QueryUsageResponse\x12`\n" +
+	"\rGetRateLimits\x12&.molchuan.node.v1.GetRateLimitsRequest\x1a'.molchuan.node.v1.GetRateLimitsResponseB\xcc\x01\n" +
 	"\x14com.molchuan.node.v1B\n" +
 	"UsageProtoP\x01ZFgithub.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1;nodev1\xa2\x02\x03MNX\xaa\x02\x10Molchuan.Node.V1\xca\x02\x10Molchuan\\Node\\V1\xe2\x02\x1cMolchuan\\Node\\V1\\GPBMetadata\xea\x02\x12Molchuan::Node::V1b\x06proto3"
 
@@ -303,25 +740,40 @@ func file_molchuan_node_v1_usage_proto_rawDescGZIP() []byte {
 	return file_molchuan_node_v1_usage_proto_rawDescData
 }
 
-var file_molchuan_node_v1_usage_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_molchuan_node_v1_usage_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_molchuan_node_v1_usage_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_molchuan_node_v1_usage_proto_goTypes = []any{
-	(*UsageRecord)(nil),           // 0: molchuan.node.v1.UsageRecord
-	(*QueryUsageRequest)(nil),     // 1: molchuan.node.v1.QueryUsageRequest
-	(*QueryUsageResponse)(nil),    // 2: molchuan.node.v1.QueryUsageResponse
-	(*timestamppb.Timestamp)(nil), // 3: google.protobuf.Timestamp
+	(RateLimitStatus)(0),          // 0: molchuan.node.v1.RateLimitStatus
+	(*UsageRecord)(nil),           // 1: molchuan.node.v1.UsageRecord
+	(*QueryUsageRequest)(nil),     // 2: molchuan.node.v1.QueryUsageRequest
+	(*QueryUsageResponse)(nil),    // 3: molchuan.node.v1.QueryUsageResponse
+	(*GetRateLimitsRequest)(nil),  // 4: molchuan.node.v1.GetRateLimitsRequest
+	(*GetRateLimitsResponse)(nil), // 5: molchuan.node.v1.GetRateLimitsResponse
+	(*AgentRateLimits)(nil),       // 6: molchuan.node.v1.AgentRateLimits
+	(*RateLimitWindow)(nil),       // 7: molchuan.node.v1.RateLimitWindow
+	(*RateLimitCredits)(nil),      // 8: molchuan.node.v1.RateLimitCredits
+	(*timestamppb.Timestamp)(nil), // 9: google.protobuf.Timestamp
 }
 var file_molchuan_node_v1_usage_proto_depIdxs = []int32{
-	3, // 0: molchuan.node.v1.UsageRecord.create_time:type_name -> google.protobuf.Timestamp
-	3, // 1: molchuan.node.v1.QueryUsageRequest.since:type_name -> google.protobuf.Timestamp
-	3, // 2: molchuan.node.v1.QueryUsageRequest.until:type_name -> google.protobuf.Timestamp
-	0, // 3: molchuan.node.v1.QueryUsageResponse.records:type_name -> molchuan.node.v1.UsageRecord
-	1, // 4: molchuan.node.v1.UsageService.QueryUsage:input_type -> molchuan.node.v1.QueryUsageRequest
-	2, // 5: molchuan.node.v1.UsageService.QueryUsage:output_type -> molchuan.node.v1.QueryUsageResponse
-	5, // [5:6] is the sub-list for method output_type
-	4, // [4:5] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	9,  // 0: molchuan.node.v1.UsageRecord.create_time:type_name -> google.protobuf.Timestamp
+	9,  // 1: molchuan.node.v1.QueryUsageRequest.since:type_name -> google.protobuf.Timestamp
+	9,  // 2: molchuan.node.v1.QueryUsageRequest.until:type_name -> google.protobuf.Timestamp
+	1,  // 3: molchuan.node.v1.QueryUsageResponse.records:type_name -> molchuan.node.v1.UsageRecord
+	6,  // 4: molchuan.node.v1.GetRateLimitsResponse.agents:type_name -> molchuan.node.v1.AgentRateLimits
+	0,  // 5: molchuan.node.v1.AgentRateLimits.status:type_name -> molchuan.node.v1.RateLimitStatus
+	7,  // 6: molchuan.node.v1.AgentRateLimits.windows:type_name -> molchuan.node.v1.RateLimitWindow
+	8,  // 7: molchuan.node.v1.AgentRateLimits.credits:type_name -> molchuan.node.v1.RateLimitCredits
+	9,  // 8: molchuan.node.v1.AgentRateLimits.update_time:type_name -> google.protobuf.Timestamp
+	9,  // 9: molchuan.node.v1.RateLimitWindow.reset_time:type_name -> google.protobuf.Timestamp
+	2,  // 10: molchuan.node.v1.UsageService.QueryUsage:input_type -> molchuan.node.v1.QueryUsageRequest
+	4,  // 11: molchuan.node.v1.UsageService.GetRateLimits:input_type -> molchuan.node.v1.GetRateLimitsRequest
+	3,  // 12: molchuan.node.v1.UsageService.QueryUsage:output_type -> molchuan.node.v1.QueryUsageResponse
+	5,  // 13: molchuan.node.v1.UsageService.GetRateLimits:output_type -> molchuan.node.v1.GetRateLimitsResponse
+	12, // [12:14] is the sub-list for method output_type
+	10, // [10:12] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_molchuan_node_v1_usage_proto_init() }
@@ -334,13 +786,14 @@ func file_molchuan_node_v1_usage_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_molchuan_node_v1_usage_proto_rawDesc), len(file_molchuan_node_v1_usage_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   3,
+			NumEnums:      1,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
 		GoTypes:           file_molchuan_node_v1_usage_proto_goTypes,
 		DependencyIndexes: file_molchuan_node_v1_usage_proto_depIdxs,
+		EnumInfos:         file_molchuan_node_v1_usage_proto_enumTypes,
 		MessageInfos:      file_molchuan_node_v1_usage_proto_msgTypes,
 	}.Build()
 	File_molchuan_node_v1_usage_proto = out.File

@@ -17,6 +17,7 @@ import { filesView } from "~/components/panes/files/files";
 import { Hint } from "~/components/ui/hint";
 import { Kbd } from "~/components/ui/kbd";
 import { Menu, MenuCheckboxItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
+import { isIdeSettingsPath } from "~/lib/ideSettings";
 import { keysOf, useCommand } from "~/lib/keybindings";
 import { isExternalPath } from "~/lib/paths";
 import { setSetting, useSetting } from "~/lib/settings";
@@ -69,7 +70,7 @@ export function EditorArea(props: {
             onSelect={(path) => panes.selectFile(key, path)}
             onClose={(path) => void closeFileTab(key, path)}
           />
-          {files.active && !isExternalPath(files.active) && (
+          {files.active && !isExternalPath(files.active) && !isIdeSettingsPath(files.active) && (
             <RunButton nodeId={nodeId} scope={props.scope ?? `ide:${key}`} workspace={workspace} path={files.active} active />
           )}
           {props.scope !== undefined && <FollowToggle scope={props.scope} />}
@@ -78,7 +79,14 @@ export function EditorArea(props: {
       {files.active ? (
         <>
           <div className="flex h-6 shrink-0 items-center gap-1 ps-2.5 pe-1">
-            {isExternalPath(files.active) ? (
+            {isIdeSettingsPath(files.active) ? (
+              <div className="flex min-w-0 items-center gap-2" title={files.active}>
+                <span className="shrink-0 rounded-md border border-border bg-accent/60 px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                  本机设置
+                </span>
+                <span className="min-w-0 truncate text-[13px] text-subtle">settings.json</span>
+              </div>
+            ) : isExternalPath(files.active) ? (
               <ExternalPath path={files.active} worktree={props.worktreePath} />
             ) : (
               <FileBreadcrumb path={files.active} workspaceTitle={workspace.title} onPick={showInTree} />
@@ -150,7 +158,7 @@ function FileMenu(props: { nodeId: string; workspace: Workspace; path: string; l
         <EllipsisIcon />
       </MenuTrigger>
       <MenuPopup align="end" className="w-56">
-        {!isExternalPath(props.path) && (
+        {!isExternalPath(props.path) && !isIdeSettingsPath(props.path) && (
           <>
             <FileMenuItems nodeId={props.nodeId} workspace={props.workspace} path={props.path} line={props.line} />
             <MenuSeparator />

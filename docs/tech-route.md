@@ -205,7 +205,7 @@ hub 自己的服务（`molchuan.hub.v1`）：
 
 - **WorkspaceService**：`ListWorkspaces`、`CreateWorkspace`（已有目录，可带显示名；路径已是工作区时原样返回，不改名）、`UpdateWorkspace`、`DeleteWorkspace`、`BrowseDirectory`（路径可写成 `~` 或 `~/…`；每个条目带绝对路径 `path`；Windows 上 `"/"` 列出各盘符，盘符根的上一级就是它）、`CreateDirectory`（在已有目录里新建一级子目录，名字照原样使用；重名返回 `ALREADY_EXISTS`；Windows 上拒绝以点或空格结尾的名字，因为系统会悄悄去掉它们）
 - **SessionService**：
-  - 基本：`ListSessions`、`CreateSession`（传入 `discussion` 配置即可创建 `agent = "discussion"` 的多智能体讨论室，§5.6；可传 `worktree_branch` 新建隔离 worktree 或互斥的 `worktree_path` 绑定该工作区仓库下已有非 prunable worktree）、`GetSessionView`（可以只取最后几轮，并告知前面省略了几轮）、`SendMessage`（立即发送、排队或插话；讨论室支持 `/summarize` 立即总结）、`Interrupt`、`AnswerPrompt`（批准、提问、计划卡片以及讨论室冒泡的代理批准回应）、`UpdateSession`（标题、模型、模式、选项、置顶、归档；讨论室拒绝修改模型/模式/计划/选项）、`DeleteSession`（删除讨论室时默认归档参与者子会话）
+  - 基本：`ListSessions`、`CreateSession`（传入 `discussion` 配置即可创建 `agent = "discussion"` 的多智能体讨论室，§5.6；可传 `worktree_branch` 新建隔离 worktree 或互斥的 `worktree_path` 绑定该工作区仓库下已有非 prunable worktree）、`GetSessionView`（可以只取最后几轮，并告知前面省略了几轮）、`SendMessage`（立即发送、排队或插话；讨论室支持 `/summarize` 立即总结）、`Interrupt`、`AnswerPrompt`（批准、提问、计划卡片以及讨论室冒泡的代理批准回应）、`UpdateSession`（标题、模型、模式、选项、置顶、归档；归档不在运行的会话会关掉其智能体进程并放掉时间线，归档讨论室连带归档参与者；讨论室拒绝修改模型/模式/计划/选项）、`DeleteSession`（删除讨论室时默认归档参与者子会话）
   - 排队消息：`UpdateQueuedMessage`、`DeleteQueuedMessage`
   - 后台任务：`ListTasks`、`StopTask`、`GetTaskOutput`
   - 历史：`ForkSession`、`RewindSession`、`DiscoverNativeSessions`、`ImportNativeSession`
@@ -225,7 +225,7 @@ hub 自己的服务（`molchuan.hub.v1`）：
 - **ReviewService**（docs/ide.md §5、§6）：`GetReview`、`GetReviewFile`、`AcceptFiles`、`RejectFiles`、`SetReviewBase`、`ResetReview`。按工作区目录跟踪“磁盘相对审阅基线”的改动，与是谁改的（编辑工具、shell、别的编辑器）无关。基线在一轮开始且没有待审阅改动时推进，多轮累积到用户接受；接受只动基线，不碰 git 暂存区；拒绝把基线写回磁盘。git 目录的基线是“提交号 + 建基线时已脏文件的覆盖表”（取内容用 `git cat-file --filters`），非 git 目录或没装 git 时用 Go 遍历快照，超过上限返回 `TOO_LARGE`。每个目录一个 owner goroutine（`server/node/review`），状态在 SQLite 和 `<root>/review/blobs/`。
 - **GitService**：`GetGitStatus`、`GetGitDiff`（含 `GIT_DIFF_SCOPE_BRANCH`：`merge-base base_ref HEAD` 到工作树及未跟踪文件）、`GetGitDiffSummary`（与 `GetGitDiff` 分段同序的文件清单与行数，不受 4 MiB 限制）、`ListCommits`（带 `parents`、`all_refs` 全分支拓扑图及 `skip`/`has_more` 分页）、`ListBranches`、`SwitchBranch`（运行中会话护栏精确到目标 worktree）、`StageFiles`、`UnstageFiles`、`DiscardFiles`、`CommitChanges`、`PushBranch`、`ListWorktrees`（主树在前、其余按路径排序，附轻量状态、最长前缀归属的 `workspaces` 与 `default_base_ref`）、`RemoveWorktree`（支持 `force`、`delete_branch` 和 prunable prune，拒绝主树、锁定或存在运行中/未归档会话的 worktree）。单树请求均带可选 `worktree`：空字符串为工作区自身，非空须在入口精确命中该工作区仓库 `git worktree list --porcelain -z` 中的非 prunable 路径，否则返回 `INVALID_ARGUMENT`
 - **SystemService**：`GetInfo`（含静态主机信息 `kernel`、`os_name`、`cpu_model`、`cpu_cores`、节点公钥 `public_key` 与最新健康快照）、`Shutdown`（构建替换用）、`GetSettings`、`UpdateSettings`、`GetHealth`、`WatchHealth`（server-stream，首帧回放 5 分钟环形缓冲历史，之后每 2 秒推送；`detail=true` 时附带网卡速率、各挂载点磁盘、Top CPU/内存聚合进程）、`OpenControlBridge`（hub 与节点之间的双向控制流，§5.5）、`SyncRoster`（与入口双向补齐名册条：节点收下自己没有的条，返回自己持有的全部条；根由属主通道首次设定，反向连接只能设定 `entries.json` 钉住的根，之后根不同返回 `PermissionDenied`；有新条时发 `RosterChanged` 事件，节点从名册里公钥等于自己的成员得知自己的 ID，被名册移除时停止全部反向连接器。见 [decentralization-spec.md](decentralization-spec.md) S7、S8.6）
-- **UsageService**：`QueryUsage`（按轮次记录的 token 和费用）
+- **UsageService**：`QueryUsage`（按轮次记录的 token 和费用）、`GetRateLimits`（各智能体账号的订阅额度窗口：用量百分比、窗口长度、重置时间，`refresh` 时先重新问一遍；API 计费账号为 `USAGE_BILLED`；只有能经 CLI 报额度的驱动出现在结果里）
 - **EventService**：`Watch{since, boot}` server-stream，事件见 D4
 
 ### 4.4 Web（`web/`，fork 自 t3code）
@@ -240,7 +240,10 @@ hub 自己的服务（`molchuan.hub.v1`）：
   - 终端也有全屏终端页
   - 用量页：按节点、智能体、模型和日期汇总 token 和费用（不再混放主机健康遥测）
   - 命令面板和可自定义的快捷键
-  - 设置：常规、外观、对话、新会话、智能体、机器、工作区、终端、Diff、编辑器、快捷键、设备、归档、关于
+  - 设置：常规、外观、对话、新会话、智能体、机器、IDE、工作区、终端、Diff、编辑器、快捷键、设备、归档、关于。IDE 一节的布局与内置编辑器偏好和 IDE 里的虚拟 `molchuan-settings://settings.json`（VS Code 键名，懒加载 Monaco JSON Schema 校验，不认识的键原样保留）是同一份本机设置
+  - 多屏：Agents 窗口是一棵分屏树（`state/split.ts`，最多 4 块，叶子是会话或内嵌的新建会话，存 localStorage），`/` 与 `/s/$node/$session` 由同一个 `SplitStage` 渲染，网址只镜像聚焦的那块；每块顶栏「…」菜单与 `mod+alt+d` / `mod+alt+shift+d` / `mod+alt+x` 向右、向下分屏和关闭；从侧栏拖会话进来按落点分屏或替换；同一会话不重复开；手机或窄于 900px 只显示聚焦块
+  - 普通终端：终端只挂在（机器，工作区）上，新建会话页「终端」和侧栏工作区菜单直接开 shell，侧栏按工作区列出存活终端；智能体原生 CLI 入口叫「原版 CLI」
+  - 桌面端标题栏：MyGo 在 Windows/Linux 用 `TitleBarHidden`（按钮区高 36px），网页按 `--mygo-titlebar-inset-left/right` 给贴窗口边缘的顶栏留白并挂拖动区，`/_desktop/window-theme` 让系统窗口按钮随应用深浅色
 - **视觉**：沿用 t3code 的 `index.css` token 结构、布局变量（topbar 高度、`--chat-content-max-width`）和组件密度。t3code 的 `TRADEMARK.md`（2026-11-23）主张名称、logo 和 visual trade dress，所以要换品牌名、logo、主色，字体也自选，不照抄 T3 标识（现状见 D9）。
 - **状态同步**：全局只有一条 `EventService.Watch` 流，所有视图从 store 派生。store 每次变化都会立即通知普通订阅者（如通知），而 React 视图每个任务只收到一次通知，一批事件只渲染一次。断线后带入口和各节点的游标重连；`resync` 时只重拉正在显示的时间线，其他打开过的时间线直接丢掉，等再次显示时加载。节点断线又续上后，补拉正在显示却没加载成功的时间线。
 - **时间线加载**：打开会话只拉最后 2 轮，顶部可以显示更早的轮次；时间线搜索、上下文里的产出文件和 Diff 的“本会话”范围需要全部轮次，用到时补拉；输入框上方的改动汇总用节点随视图返回的省略轮次改动合计（`earlier_changes`），不必补拉。轮次按节点编号，前面省略的轮数作为偏移，回滚、分叉用的轮次编号不受影响。store 里已有的时间线由事件流保持最新，再次打开同一个会话时不重新拉取。
@@ -373,6 +376,7 @@ ACP 智能体（OpenCode、Antigravity 等）不读它们的私有存储（OpenC
 - **后台任务**：CLI 在后台跑的 shell、子智能体等映射成 task，可以列出、停止、读输出的末尾。Claude 的一轮在主 `result` 时若还有后台**子代理**（`TASK_KIND_AGENT` 且 `background`）在跑，驱动不结束这一轮：子代理完成后 CLI 会以 `origin=task-notification` 自动续写，续写的 `result` 到来且已无存活后台子代理时才发 `TurnEnded`，用量按各次 `result` 累加。所以会话、watch 和讨论室看到的结束就是真正的结束；等待期间可以插话，中断会连带 `stop_task` 停掉后台子代理，我们自己停掉最后一个后台子代理时当场结束本轮。后台 shell 不挡本轮结束。一轮以中断或失败结束时，节点把本轮仍是 RUNNING、且没绑在运行中 task 上的工具项收口为 CANCELED / FAILED，时间线不会一直显示“正在运行”。
 - **标题**：新会话自动生成简短标题，可以在节点设置里关掉或追加指令，也可以手动重新生成。
 - **技能**：`ListSkills` 发现全局和工作区内的 `SKILL.md`，供 Composer 的 `/` 菜单使用。
+- **额度**：驱动可选实现 `driver.RateLimitReader`：Claude 用短命 CLI（与探测同参数，`disableAllHooks`）发 stream-json `get_usage`，运行中会话收 `rate_limit_event`；Codex 用短命 `codex app-server` 调 `account/read` + `account/rateLimits/read`，运行中会话收 `account/rateLimits/updated`。节点的 `rateLimits`（`node/rate_limits.go`）是唯一 owner，节点启动、每轮结束、收到被动事件、`GetRateLimits{refresh}` 时更新，内容变了才发 `RateLimitsChanged`；读取失败保留上次窗口并置 `ERROR`。不定时轮询、不读钥匙串、不调未公开 HTTP。客户端按（智能体，`account_key`）跨节点合并，侧栏底部和 IDE 状态栏显示配速条，浮层与用量页列全部窗口。
 - **用量**：节点按轮次记录 token、费用和耗时（`usage_records`），旧会话在启动时从历史 item 幂等回填。价格来自离线内置的价格快照（`internal/pricing`），可以在 hub 上自定义覆盖；hub 的 `UsageService` 汇总所有在线节点。
 
 ### 5.5 多智能体编排
@@ -380,7 +384,7 @@ ACP 智能体（OpenCode、Antigravity 等）不读它们的私有存储（OpenC
 会话里的智能体可以把子任务委派给本机或其他机器上的智能体：
 
 - **注入**：节点给每个智能体进程注入 `MOLCHUAN_CLI`（`<root>/orch/molchuan-node` 副本）、`MOLCHUAN_SOCKET`（`<root>/orch/s.sock`）、`MOLCHUAN_SESSION`、`MOLCHUAN_SESSION_TOKEN`，接入 hub 后还有 `MOLCHUAN_NODE`。token 是绑定会话和跳数的 HMAC。节点还会把托管的 `molchuan-delegation` 技能写进 `~/.claude/skills` 和 `~/.agents/skills`，用户改过的不覆盖。
-- **入口**：智能体调用 `molchuan-node nodes|delegate|thread ...`，或经 `molchuan-node mcp`（stdio 上的 MCP server）调用同样的命令，可以查看机器与智能体、派生子会话、读取子会话的轮次和结果、跟进消息、回答子会话的批准和提问、等待、取消。这些请求只发到智能体通道 `<root>/orch/s.sock` 上的 `POST /internal/orch/{method}`（`node/orch_http.go`，主通道和反向连接均不再挂载该路由），方法和消息定义在 `internal/orch`。ACP 沙箱仅挂载 `<root>/orch/`，`unsafeSubcommands` 把 `molchuan-node` 的 `serve|attach|stop|join|admin` 排除在会话级自动泛化之外。hub 的反向代理对外拒绝 `/nodes/{node}/internal/*`、`SystemService/Shutdown`、`SystemService/OpenControlBridge` 和 `SystemService/SyncRoster`（403）。
+- **入口**：智能体调用 `molchuan-node nodes|delegate|thread ...`，或经 `molchuan-node mcp`（stdio 上的 MCP server）调用同样的命令，可以查看机器与智能体、派生子会话、读取子会话的轮次和结果、跟进消息、回答子会话的批准和提问、等待、取消、归档（`thread archive` / `molchuan_thread_archive`：只能归档自己派生且不在运行的子会话，跨节点由 hub 凭桥接来源节点核对 `parent`；`thread list` 默认不列已归档）。这些请求只发到智能体通道 `<root>/orch/s.sock` 上的 `POST /internal/orch/{method}`（`node/orch_http.go`，主通道和反向连接均不再挂载该路由），方法和消息定义在 `internal/orch`。ACP 沙箱仅挂载 `<root>/orch/`，`unsafeSubcommands` 把 `molchuan-node` 的 `serve|attach|stop|join|admin` 排除在会话级自动泛化之外。hub 的反向代理对外拒绝 `/nodes/{node}/internal/*`、`SystemService/Shutdown`、`SystemService/OpenControlBridge` 和 `SystemService/SyncRoster`（403）。
 - **跨节点**：节点连上 hub 后，hub 打开一条 `SystemService.OpenControlBridge` 双向流。目标是其他节点的调用经这条流交给 hub，再由 hub 调用目标节点；目标节点暂时不在注册表时返回可重试的 `Unavailable`（不误判为永久消失）。节点按入口各保留一条控制桥（以 hello 的 `entry_id` 区分，同一入口重开只替换自己那条），出站调用按 hello 从新到旧依次尝试，某个入口返回 `Unavailable` 就换下一个。跨节点最多一跳（`MaxCrossNodeHops`），防止委派成环。
 - **权限与隔离**：子会话的权限模式按父会话的"姿态"映射到目标智能体的模式（`node/session/policy.go`），节点设置里也可以给每个智能体指定委派时的默认模型和模式。多个子会话并行改同一仓库时，可以各开一个 git worktree（`<repo>.worktrees/<branch>`）。
 - **watch**：委派或跟进时带 `--watch`（先 `SendMessage` 拿到单调 `turn_seq`，再按 `armed_turn` 订阅），节点以按状态对账（level-triggered reconcile）的方式持续跟踪该轮直到结束（含自动排队的后续轮次），并支持 `thread unwatch` / `UnwatchSession` 主动退订。中途的批准/提问（`needs_input`，回调详情里直接带问题与选项 ID）和 15 分钟无进展（`stalled`，按会话进展时间判断，不再按墙钟硬超时）都只是中间通知，不消耗订阅，回答后无需重挂；仅在终态（`completed`/`failed`/`interrupted`）送达后删除订阅。watch 存在节点库里，超过 6 小时投递窗口或遇永久错误时标为 `undeliverable` 保留最近 50 条。

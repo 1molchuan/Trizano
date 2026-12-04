@@ -6,12 +6,13 @@ import type { GetUsageSummaryResponse, ModelPrice, UsageBucket } from "@molchuan
 
 import { AgentIcon } from "~/components/AgentIcon";
 import { IdeButton } from "~/components/ide/IdeButton";
+import { UsageRateLimitsSection } from "~/components/usage/RateLimits";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
 import { Spinner } from "~/components/ui/spinner";
 import { useSidebarSwipe } from "~/hooks/useSwipeDrawers";
-import { isMacDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
+import { hasCustomTitleBar, onDesktopDragMouseDown } from "~/lib/desktop";
 import { cn } from "~/lib/utils";
 import { hub } from "~/rpc/client";
 import { useAppStore } from "~/state/store";
@@ -165,15 +166,16 @@ export function UsageView() {
   );
 
   const sidebarAway = isMobile || !sidebarOpen;
-  const macDesktop = isMacDesktop();
+  const titleBar = hasCustomTitleBar();
   return (
     <div ref={setPage} className="flex min-h-0 flex-1 flex-col bg-background">
       <header
-        data-tauri-drag-region={macDesktop ? "" : undefined}
-        onMouseDown={macDesktop ? onDesktopDragMouseDown : undefined}
+        data-tauri-drag-region={titleBar ? "" : undefined}
+        onMouseDown={titleBar ? onDesktopDragMouseDown : undefined}
         className={cn(
           "glass-header hairline-b flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-divider border-b px-3 sm:px-4",
-          macDesktop && sidebarAway && "ps-[78px] sm:ps-[78px]",
+          titleBar && sidebarAway && "titlebar-inset-start",
+          titleBar && "titlebar-inset-end",
         )}
       >
         {sidebarAway && <SidebarTrigger className="size-7 text-muted-foreground hover:text-foreground" />}
@@ -197,6 +199,7 @@ export function UsageView() {
 
       <div className="pane-scroll min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-8">
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-5">
+          <UsageRateLimitsSection />
           {/* Filters */}
           <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex rounded-lg border border-border bg-card p-0.5">

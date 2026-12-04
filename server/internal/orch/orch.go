@@ -16,6 +16,7 @@ const (
 	MethodThreadSend    = "thread.send"
 	MethodThreadAnswer  = "thread.answer"
 	MethodThreadCancel  = "thread.cancel"
+	MethodThreadArchive = "thread.archive"
 	MethodThreadWatch   = "thread.watch"
 	MethodThreadUnwatch = "thread.unwatch"
 	MethodThreadWatches = "thread.watches"
@@ -203,6 +204,19 @@ type ThreadCancelRequest struct {
 
 type ThreadCancelResponse struct {
 	OK bool `json:"ok"`
+}
+
+type ThreadArchiveRequest struct {
+	TargetNode    string `json:"targetNode,omitempty"`
+	Session       string `json:"session"`
+	CallerNodeID  string `json:"callerNodeId,omitempty"`
+	CallerSession string `json:"callerSession,omitempty"`
+}
+
+type ThreadArchiveResponse struct {
+	NodeID   string `json:"nodeId"`
+	Session  string `json:"session"`
+	Archived bool   `json:"archived"`
 }
 
 type ThreadWatchRequest struct {

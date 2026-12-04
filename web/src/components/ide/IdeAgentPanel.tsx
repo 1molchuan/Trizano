@@ -4,8 +4,9 @@
 // composer that starts a new one. Files its messages open go to the files of
 // the workspace (panes.openFile), which the IDE window's editor shows.
 
+import { useNavigate } from "@tanstack/react-router";
 import { CheckIcon, ChevronDownIcon, PlusIcon } from "lucide-react";
-import { useEffect, useMemo, useState, type JSX, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type JSX, type ReactNode } from "react";
 
 import type { Agent } from "@molchuan/proto/node/v1/agent";
 import type { Session } from "@molchuan/proto/node/v1/session";
@@ -17,6 +18,8 @@ import { Composer, SessionComposer } from "~/components/session/composer/Compose
 import { ModelPicker } from "~/components/session/composer/ModelPicker";
 import { ModeMenu } from "~/components/session/composer/ModeMenu";
 import { PlanToggle } from "~/components/session/composer/PlanToggle";
+import { DelegatedSubagentComposer, NativeSubagentComposer } from "~/components/session/composer/SubagentComposers";
+import { SubagentOverlay } from "~/components/session/timeline/SubagentOverlay";
 import { Timeline } from "~/components/session/timeline/Timeline";
 import { useSessionHandlers } from "~/components/session/useSessionHandlers";
 import { Ago } from "~/components/sidebar/SessionRow";
@@ -28,12 +31,13 @@ import { diffAnnotationLine } from "~/lib/diff";
 import { usePrefs, type NewSessionPrefs } from "~/lib/prefs";
 import { markSeen } from "~/lib/seen";
 import { mergeSkillCommands, useWorkspaceSkills } from "~/lib/skills";
+import type { SubagentRef } from "~/lib/subagents";
 import type { UploadedAttachment } from "~/lib/uploads";
 import { nodeApi } from "~/rpc/client";
 import { annotationsStore, useScopeAnnotations } from "~/state/annotations";
 import { updateDraft, useDraft } from "~/state/drafts";
 import { panes, wsKey } from "~/state/panes";
-import { timelineKey, useAppStore, useNode, useSession, useTimeline } from "~/state/store";
+import { sessionIdOf, timelineKey, useAppStore, useNode, useSession, useTimeline } from "~/state/store";
 import { loadTimeline, openTimeline, putSession } from "~/state/sync";
 import { attempt } from "~/state/toast";
 
@@ -112,6 +116,7 @@ function SessionLine({ nodeId, session, current }: { nodeId: string; session: Se
 
 /** The chat column of SessionView, narrowed to the panel: the timeline under the composer, without the panes. */
 function PanelChat({ nodeId, agents, sessionName }: { nodeId: string; agents: Agent[]; sessionName: string }) {
+  const navigate = useNavigate();
   const session = useSession(nodeId, sessionName);
   const timeline = useTimeline(nodeId, sessionName);
   const live = useAppStore((s) => s.stream === "live");
@@ -119,6 +124,9 @@ function PanelChat({ nodeId, agents, sessionName }: { nodeId: string; agents: Ag
   const annotations = useScopeAnnotations(scope);
   const handlers = useSessionHandlers(nodeId, sessionName, scope);
   const [composerHeight, setComposerHeight] = useState(0);
+  const [activeSubagent, setActiveSubagent] = useState<SubagentRef | null>(null);
+  const [backToBottom, setBackToBottom] = useState<() => void>();
+  const takeBackToBottom = useCallback((back: (() => void) | undefined) => setBackToBottom(() => back), []);
   const [highlightedItemId, setHighlightedItemId] = useState<string>();
   const [scrollTarget, setScrollTarget] = useState<{ itemId: string; nonce: number }>();
 
@@ -144,7 +152,7 @@ function PanelChat({ nodeId, agents, sessionName }: { nodeId: string; agents: Ag
   };
 
   return (
-    <div className="relative flex min-h-0 flex-1 [&_.chat-lane]:px-3">
+    <div className="@container/chat-panel relative flex min-h-0 min-w-0 flex-1 [&_.chat-lane]:px-4">
       <Timeline
         nodeId={nodeId}
         session={session}
@@ -156,28 +164,67 @@ function PanelChat({ nodeId, agents, sessionName }: { nodeId: string; agents: Ag
         onOpenFile={handlers.onOpenFile}
         onRunCommand={handlers.onRunCommand}
         resolveMediaUrl={handlers.resolveMediaUrl}
+        onOpenSubagent={setActiveSubagent}
+        onBackToBottom={takeBackToBottom}
         highlightedItemId={highlightedItemId}
         scrollTarget={scrollTarget}
         onQuote={(itemId, quote) => annotationsStore.add(scope, itemId, quote, "")}
         bottomInset={composerHeight}
       />
-      <div className="chat-lane pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-linear-to-t from-50% from-background to-transparent pb-2.5">
+      {activeSubagent && (
+        <SubagentOverlay
+          subagent={activeSubagent}
+          parentNodeId={nodeId}
+          parentSession={session}
+          parentAgent={agent}
+          parentItems={timeline?.items}
+          parentHandlers={handlers}
+          scope={scope}
+          bottomInset={composerHeight}
+          onOpenSubagent={setActiveSubagent}
+          onExpand={(childNodeId, childSession) => {
+            setActiveSubagent(null);
+            void navigate({ to: "/s/$node/$session", params: { node: childNodeId, session: sessionIdOf(childSession) } });
+          }}
+          onClose={() => setActiveSubagent(null)}
+        />
+      )}
+      <div className="chat-lane pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-linear-to-t from-50% from-background to-transparent pb-3">
         <div className="chat-content pointer-events-auto">
-          <SessionComposer
-            nodeId={nodeId}
-            session={session}
-            agent={agent}
-            items={timeline?.items}
-            onAnswer={handlers.onAnswer}
-            onReview={(path) => (path ? panes.openFile(scope, key, path) : panes.open(scope, "files"))}
-            markdown={handlers}
-            annotations={annotations}
-            onJumpAnnotation={jumpToAnnotation}
-            onHoverAnnotation={setHighlightedItemId}
-            onRemoveAnnotation={(id) => annotationsStore.remove(scope, id)}
-            onClearAnnotations={() => annotationsStore.clear(scope)}
-            onHeightChange={setComposerHeight}
-          />
+          {activeSubagent?.kind === "session" ? (
+            <DelegatedSubagentComposer
+              nodeId={activeSubagent.nodeId}
+              sessionName={activeSubagent.session}
+              scope={scope}
+              onOpenSubagent={setActiveSubagent}
+              onHeightChange={setComposerHeight}
+            />
+          ) : activeSubagent?.kind === "native" ? (
+            <NativeSubagentComposer
+              nodeId={nodeId}
+              sessionName={sessionName}
+              toolItemId={activeSubagent.toolItem}
+              onHeightChange={setComposerHeight}
+            />
+          ) : (
+            <SessionComposer
+              nodeId={nodeId}
+              session={session}
+              agent={agent}
+              items={timeline?.items}
+              onAnswer={handlers.onAnswer}
+              onReview={(path) => (path ? panes.openFile(scope, key, path) : panes.open(scope, "files"))}
+              markdown={handlers}
+              onOpenSubagent={setActiveSubagent}
+              onBackToBottom={backToBottom}
+              annotations={annotations}
+              onJumpAnnotation={jumpToAnnotation}
+              onHoverAnnotation={setHighlightedItemId}
+              onRemoveAnnotation={(id) => annotationsStore.remove(scope, id)}
+              onClearAnnotations={() => annotationsStore.clear(scope)}
+              onHeightChange={setComposerHeight}
+            />
+          )}
         </div>
       </div>
     </div>
@@ -221,7 +268,7 @@ function NewChat({
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col px-3 pb-2.5">
+    <div className="flex min-h-0 flex-1 flex-col px-4 pb-3">
       <div className="flex min-h-0 flex-1 flex-col justify-center gap-4 overflow-y-auto py-4">
         <p className="text-center text-muted-foreground text-sm">在「{workspace.title}」中开始新对话</p>
         {sessions.length > 0 && (

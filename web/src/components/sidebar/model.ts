@@ -107,7 +107,7 @@ export function matching<T extends { title: string }>(groups: Map<string, T[]>, 
 }
 
 /**
- * What a machine's folder lists: its top-level sessions and agent terminals by
+ * What a machine's folder lists: its top-level sessions and live terminals by
  * workspace, and the workspaces it shows. A search keeps only the matches and
  * the workspaces holding them, so a machine with none shows nothing.
  */
@@ -117,15 +117,22 @@ export function nodeFolderLists(nodeId: string, data: NodeData, sort: SessionSor
   const sessions = query
     ? matching(grouped, query)
     : new Map([...grouped].map(([ws, list]) => [ws, list.filter((s) => !nested.has(sessionKey(nodeId, s.name)))] as const));
-  const terminals = matching(groupByWorkspace(Object.values(data.terminals).filter((t) => t.agent !== "")), query);
+  const terminals = matching(
+    groupByWorkspace(
+      Object.values(data.terminals).sort(
+        (a, b) => (a.createTime ? timestampMs(a.createTime) : 0) - (b.createTime ? timestampMs(b.createTime) : 0),
+      ),
+    ),
+    query,
+  );
   const shown = query ? workspaces.filter((ws) => sessions.has(ws.name) || terminals.has(ws.name)) : workspaces;
   return { workspaces, sessions, terminals, shown };
 }
 
-/** Every listed session but the given one, most recently active first: what a split view can show beside it. */
-export function splitCandidates(nodes: Record<string, NodeData>, nodeOrder: string[], nodeId: string, sessionName: string): Placed[] {
+/** Every listed session not already open in the split tree, most recently active first. */
+export function splitCandidates(nodes: Record<string, NodeData>, nodeOrder: string[], openKeys: ReadonlySet<string>): Placed[] {
   return sortPlaced(
-    allSessions(nodes, nodeOrder).filter((p) => !(p.nodeId === nodeId && p.session.name === sessionName)),
+    allSessions(nodes, nodeOrder).filter((p) => !openKeys.has(sessionKey(p.nodeId, p.session.name))),
     "activity",
   );
 }
@@ -242,21 +249,25 @@ export function sidebarOrder(
   sort: SessionSort,
   runningShelf: boolean,
   view: Pick<SidebarView, "query" | "folded" | "more"> & Partial<Pick<SidebarView, "expandedParents">>,
+  hideChildSessions = false,
 ): Placed[] {
   const query = view.query.trim();
   const found = (s: Session) => matchesQuery(s.title, query);
+  const index = buildDelegationIndex(nodes, nodeOrder, sort);
   const { pinned, running } = shelves(
-    allSessions(nodes, nodeOrder).filter((p) => found(p.session)),
+    allSessions(nodes, nodeOrder).filter(
+      (p) => found(p.session) && (!hideChildSessions || query !== "" || !index.nested.has(sessionKey(p.nodeId, p.session.name))),
+    ),
     sort,
     runningShelf,
   );
   const shelved = new Set(running.map((p) => sessionKey(p.nodeId, p.session.name)));
-  const index = buildDelegationIndex(nodes, nodeOrder, sort);
   const expanded = view.expandedParents ?? {};
 
   const walkTree = (placed: Placed): Placed[] => {
     const k = sessionKey(placed.nodeId, placed.session.name);
     const out: Placed[] = shelved.has(k) ? [] : [placed];
+    if (hideChildSessions && !query) return out;
     const kids = index.childrenByParent.get(k) ?? [];
     const stats = subtreeStats(k, index);
     const open = expanded[k] ?? (stats.running > 0 || stats.waiting > 0);

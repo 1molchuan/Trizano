@@ -22,3 +22,11 @@ func (s usageService) QueryUsage(ctx context.Context, req *nodev1.QueryUsageRequ
 	}
 	return &nodev1.QueryUsageResponse{Records: records}, nil
 }
+
+func (s usageService) GetRateLimits(ctx context.Context, req *nodev1.GetRateLimitsRequest) (*nodev1.GetRateLimitsResponse, error) {
+	agents, err := s.n.rateLimits.Get(ctx, req.Refresh)
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.GetRateLimitsResponse{Agents: agents}, nil
+}

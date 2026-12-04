@@ -1,33 +1,44 @@
-import { ActivityIcon, CircleDotIcon, SearchIcon, XIcon } from "lucide-react";
+import { SearchIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Hint } from "~/components/ui/hint";
+import {
+  Menu,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
+  MenuTrigger,
+} from "~/components/ui/menu";
 import { useSidebar } from "~/components/ui/sidebar";
 import { modalOpen } from "~/lib/keybindings";
+import { setSetting, useSetting } from "~/lib/settings";
 import { cn, isComposing } from "~/lib/utils";
 
+import type { SessionSort } from "./model";
 import { sidebarView, useSidebarView } from "./view";
 
 /**
- * CodexHost-style compact "会话" section header with inline Search / Activity / Tree-style toggles.
+ * Compact "会话" section header with inline Search toggle and View dropdown.
  * Pressing "/" anywhere outside a text field opens and focuses the search bar.
  */
 export function SidebarSearch({
   value,
   onChange,
   activityCount = 0,
-  hasTree = false,
 }: {
   value: string;
   onChange: (value: string) => void;
   activityCount?: number;
-  hasTree?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const [searchOpen, setSearchOpen] = useState(value !== "");
   const activityOnly = useSidebarView((s) => s.activityOnly);
-  const treeStyle = useSidebarView((s) => s.treeStyle);
+  const sessionSort = useSetting("sessionSort");
+  const hideChildSessions = useSetting("hideChildSessions");
   const { state, isMobile } = useSidebar();
   // Collapsed on a desktop, the sidebar is still mounted, out of view.
   const collapsed = useRef(false);
@@ -77,39 +88,83 @@ export function SidebarSearch({
               <SearchIcon className="size-3.5" />
             </button>
           </Hint>
-          <Hint label={activityOnly ? "返回全部会话" : "仅看活跃与待处理（Activity）"}>
-            <button
-              type="button"
-              aria-pressed={activityOnly}
-              aria-label="切换活跃会话视图"
-              onClick={() => sidebarView.toggleActivity()}
-              className={cn(
-                "relative flex size-6.5 cursor-pointer items-center justify-center rounded-md transition-colors",
-                activityOnly
-                  ? "bg-sidebar-selected text-sidebar-foreground"
-                  : "text-sidebar-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
-              )}
-            >
-              <ActivityIcon className="size-3.5" />
-              {activityCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 flex size-3.5 items-center justify-center rounded-full bg-clay font-semibold text-[9px] text-white tabular-nums">
-                  {activityCount > 9 ? "9+" : activityCount}
-                </span>
-              )}
-            </button>
-          </Hint>
-          {hasTree && !activityOnly && (
-            <Hint label={treeStyle === "summary" ? "子会话折叠：摘要行（点击切换状态环）" : "子会话折叠：状态环（点击切换摘要行）"}>
-              <button
-                type="button"
-                aria-label="切换子会话折叠样式"
-                onClick={() => sidebarView.toggleTreeStyle()}
-                className="flex size-6.5 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
+          <Menu>
+            <Hint label="视图">
+              <MenuTrigger
+                aria-label="视图"
+                className={cn(
+                  "relative flex size-6.5 cursor-pointer items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-sidebar-accent",
+                  activityOnly
+                    ? "bg-sidebar-selected text-sidebar-foreground"
+                    : "text-sidebar-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
+                )}
               >
-                <CircleDotIcon className={cn("size-3.5", treeStyle === "ring" && "text-clay")} />
-              </button>
+                <SlidersHorizontalIcon className="size-3.5" />
+                {activityCount > 0 ? (
+                  <span className="absolute -top-0.5 -right-0.5 flex size-3.5 items-center justify-center rounded-full bg-clay font-semibold text-[9px] text-white tabular-nums">
+                    {activityCount > 9 ? "9+" : activityCount}
+                  </span>
+                ) : (
+                  (activityOnly || hideChildSessions) && (
+                    <span className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-clay" />
+                  )
+                )}
+              </MenuTrigger>
             </Hint>
-          )}
+            <MenuPopup align="end" className="w-48">
+              <MenuGroup>
+                <MenuGroupLabel>筛选</MenuGroupLabel>
+                <MenuRadioGroup
+                  value={activityOnly ? "activity" : "all"}
+                  onValueChange={(v) => sidebarView.setActivityOnly(v === "activity")}
+                >
+                  <MenuRadioItem value="all" closeOnClick>
+                    全部会话
+                  </MenuRadioItem>
+                  <MenuRadioItem value="activity" closeOnClick>
+                    <span className="flex w-full items-center justify-between gap-2">
+                      <span>活跃与待处理</span>
+                      {activityCount > 0 && (
+                        <span className="rounded-full bg-clay/15 px-1.5 font-medium text-[11px] text-clay tabular-nums">
+                          {activityCount}
+                        </span>
+                      )}
+                    </span>
+                  </MenuRadioItem>
+                </MenuRadioGroup>
+              </MenuGroup>
+              <MenuSeparator />
+              <MenuGroup>
+                <MenuGroupLabel>排序</MenuGroupLabel>
+                <MenuRadioGroup
+                  value={sessionSort}
+                  onValueChange={(v) => setSetting("sessionSort", v as SessionSort)}
+                >
+                  <MenuRadioItem value="activity" closeOnClick>
+                    最近活跃
+                  </MenuRadioItem>
+                  <MenuRadioItem value="created" closeOnClick>
+                    创建时间
+                  </MenuRadioItem>
+                </MenuRadioGroup>
+              </MenuGroup>
+              <MenuSeparator />
+              <MenuGroup>
+                <MenuGroupLabel>子会话</MenuGroupLabel>
+                <MenuRadioGroup
+                  value={hideChildSessions ? "hide" : "show"}
+                  onValueChange={(v) => setSetting("hideChildSessions", v === "hide")}
+                >
+                  <MenuRadioItem value="show" closeOnClick>
+                    显示子会话
+                  </MenuRadioItem>
+                  <MenuRadioItem value="hide" closeOnClick>
+                    隐藏子会话
+                  </MenuRadioItem>
+                </MenuRadioGroup>
+              </MenuGroup>
+            </MenuPopup>
+          </Menu>
         </div>
       </div>
       {showingInput && (

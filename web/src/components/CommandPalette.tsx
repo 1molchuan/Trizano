@@ -2,8 +2,9 @@
 // apps/web/src/components/CommandPalette.tsx, CommandPalette.logic.ts and CommandPaletteResults.tsx.
 
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import { useMatches, useNavigate, useParams } from "@tanstack/react-router";
+import { useLocation, useMatches, useNavigate, useParams } from "@tanstack/react-router";
 import {
+  Columns2Icon,
   CommandIcon,
   FileSearchIcon,
   FolderPlusIcon,
@@ -14,12 +15,14 @@ import {
   PanelRightIcon,
   PencilIcon,
   PlayIcon,
+  Rows2Icon,
   SearchIcon,
   ServerIcon,
   Settings2Icon,
   SquarePenIcon,
   SunIcon,
   TerminalIcon,
+  XIcon,
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -45,6 +48,7 @@ import { runScript, SCRIPT_ICONS, SCRIPT_SOURCE_LABELS, useScripts, workspaceScr
 import { useSetting } from "~/lib/settings";
 import { cn, isComposing } from "~/lib/utils";
 import { panes, wsKey } from "~/state/panes";
+import { MAX_PANES, countLeaves, useFocusedContent, useSplitSession } from "~/state/split";
 import { sessionIdOf, timelineKey, useAppStore, useNode } from "~/state/store";
 
 interface Item {
@@ -114,17 +118,29 @@ export function CommandPalette() {
   );
 }
 
-/** The palette's contents: with a session or IDE route open, its commands and scripts too. */
+/** The palette's contents: with a focused session or IDE route open, its commands and scripts too. */
 function Palette({ run }: { run: Run }) {
   const params = useParams({ strict: false });
+  const pathname = useLocation({ select: (l) => l.pathname });
   const inIde = useMatches({ select: (ms) => ms.some((m) => m.routeId.startsWith("/ide")) });
-  const nodeId = params.node;
-  const session = useAppStore((s) => (nodeId && params.session ? s.nodes[nodeId]?.sessions[`sessions/${params.session}`] : undefined));
+  const inStage = pathname === "/" || pathname.startsWith("/s/");
+  const focused = useFocusedContent();
+  const leafCount = useSplitSession((s) => countLeaves(s.root));
+  const nodeId = inStage ? (focused.kind === "session" ? focused.nodeId : undefined) : params.node;
+  const sessionName = inStage && focused.kind === "session" ? focused.sessionName : undefined;
+  const session = useAppStore((s) => (nodeId && sessionName ? s.nodes[nodeId]?.sessions[sessionName] : undefined));
   const [renaming, setRenaming] = useState<Session>();
-  if (inIde) return <IdePalette nodeId={nodeId} workspaceId={params.workspace} run={run} />;
+  const splitItems: Item[] = inStage
+    ? [
+        { ...commandItem("split.right", "向右分屏", Columns2Icon, ["多屏", "分屏"]), disabled: leafCount >= MAX_PANES },
+        { ...commandItem("split.down", "向下分屏", Rows2Icon, ["多屏", "分屏"]), disabled: leafCount >= MAX_PANES },
+        { ...commandItem("split.close", "关闭当前面板", XIcon, ["多屏", "分屏"]), disabled: leafCount <= 1 },
+      ]
+    : [];
+  if (inIde) return <IdePalette nodeId={params.node} workspaceId={params.workspace} run={run} />;
   if (nodeId && renaming) return <Rename session={renaming} onDone={(title) => run(() => renameSession(nodeId, renaming, title))} />;
-  if (nodeId && session) return <SessionPalette nodeId={nodeId} session={session} run={run} onRename={() => setRenaming(session)} />;
-  return <Results here={[]} run={run} />;
+  if (nodeId && session) return <SessionPalette nodeId={nodeId} session={session} extra={splitItems} run={run} onRename={() => setRenaming(session)} />;
+  return <Results here={splitItems} run={run} />;
 }
 
 const MENU_LABELS = new Map(IDE_MENUS.map((m) => [m.id, m.label]));
@@ -161,7 +177,7 @@ function IdePalette({ nodeId, workspaceId, run }: { nodeId: string | undefined; 
   return <Results here={here} run={run} omitSettingsShortcuts />;
 }
 
-function SessionPalette({ nodeId, session, run, onRename }: { nodeId: string; session: Session; run: Run; onRename: () => void }) {
+function SessionPalette({ nodeId, session, extra, run, onRename }: { nodeId: string; session: Session; extra: Item[]; run: Run; onRename: () => void }) {
   const actions = useSessionActions(nodeId, session, { onRename });
   // A workspace removed under its sessions takes its scripts with it.
   const workspace = useNode(nodeId)!.workspaces[session.workspace];
@@ -170,6 +186,7 @@ function SessionPalette({ nodeId, session, run, onRename }: { nodeId: string; se
   const scope = timelineKey(nodeId, session.name);
   const here: Item[] = [
     commandItem("session.search", "会话内搜索", SearchIcon, ["查找"]),
+    ...extra,
     ...PANE_KINDS.map((kind) => {
       const { title, icon: Icon, command } = PANES[kind];
       return { id: `pane:${kind}`, title: `显示${title}窗格`, icon: <Icon />, keys: keysOf(command), run: () => panes.open(scope, kind) };

@@ -2,6 +2,7 @@
 // search and the command palette.
 
 import {
+  AppWindowIcon,
   ArchiveIcon,
   BotIcon,
   CodeXmlIcon,
@@ -29,6 +30,7 @@ export type SettingsSectionId =
   | "agents"
   | "new-session"
   | "workspaces"
+  | "ide"
   | "editor"
   | "machines"
   | "devices"
@@ -63,6 +65,7 @@ export const SECTION_GROUPS: { title?: string; sections: SettingsSectionInfo[] }
   {
     title: "代码",
     sections: [
+      { id: "ide", title: "IDE", icon: AppWindowIcon },
       { id: "workspaces", title: "工作区", icon: FolderTreeIcon },
       { id: "editor", title: "编辑器", icon: CodeXmlIcon },
     ],
@@ -101,6 +104,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { id: "in-app-notifications", title: "应用内通知", section: "general", keywords: ["通知", "提示", "toast"] },
   { id: "session-sort", title: "会话排序", section: "general", keywords: ["侧栏", "排序", "最近活动", "创建时间"] },
   { id: "running-shelf", title: "进行中分组", section: "general", keywords: ["侧栏", "进行中", "运行"] },
+  { id: "hide-child-sessions", title: "隐藏子会话", section: "general", keywords: ["侧栏", "子会话", "委派"] },
   { id: "confirm-archive", title: "归档前确认", section: "general", keywords: ["确认", "归档"] },
   { id: "confirm-delete", title: "删除前确认", section: "general", keywords: ["确认", "删除", "移除"] },
   { id: "confirm-terminal-close", title: "关闭终端前确认", section: "general", keywords: ["确认", "终端", "关闭"] },
@@ -132,10 +136,16 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { id: "agents", title: "智能体", section: "agents", keywords: ["启用", "停用", "可执行文件", "路径", "重新探测", "claude", "codex"] },
   { id: "new-session", title: "默认智能体与模型", section: "new-session", keywords: ["新会话", "模型", "模式", "计划"] },
   { id: "workspaces", title: "工作区", section: "workspaces", keywords: ["工作区", "项目", "脚本", "重命名", "删除"] },
-  { id: "editor-tab-size", title: "缩进宽度", section: "editor", keywords: ["内置编辑器", "缩进", "tab", "空格"] },
-  { id: "editor-insert-spaces", title: "使用空格缩进", section: "editor", keywords: ["内置编辑器", "缩进", "tab", "空格", "制表符"] },
-  { id: "editor-minimap", title: "小地图", section: "editor", keywords: ["内置编辑器", "小地图", "minimap", "缩略图"] },
-  { id: "editor-sticky-scroll", title: "粘性滚动", section: "editor", keywords: ["内置编辑器", "粘性滚动", "sticky", "大纲"] },
+  { id: "ide-activity-bar-location", title: "活动栏位置", section: "ide", keywords: ["ide", "活动栏", "侧栏", "左侧", "顶部", "隐藏", "settings.json"] },
+  { id: "ide-side-bar-location", title: "主侧栏位置", section: "ide", keywords: ["ide", "主侧栏", "左侧", "右侧", "布局", "settings.json"] },
+  { id: "ide-status-bar-visible", title: "显示状态栏", section: "ide", keywords: ["ide", "状态栏", "底部", "settings.json"] },
+  { id: "ide-menu-bar-visibility", title: "菜单栏显示", section: "ide", keywords: ["ide", "菜单栏", "紧凑", "隐藏", "settings.json"] },
+  { id: "ide-aux-default-visible", title: "默认显示对话栏", section: "ide", keywords: ["ide", "对话栏", "智能体", "侧栏", "settings.json"] },
+  { id: "ide-panel-default-visible", title: "默认显示终端面板", section: "ide", keywords: ["ide", "终端面板", "底部面板", "settings.json"] },
+  { id: "editor-tab-size", title: "缩进宽度", section: "ide", keywords: ["内置编辑器", "缩进", "tab", "空格"] },
+  { id: "editor-insert-spaces", title: "使用空格缩进", section: "ide", keywords: ["内置编辑器", "缩进", "tab", "空格", "制表符"] },
+  { id: "editor-minimap", title: "小地图", section: "ide", keywords: ["内置编辑器", "小地图", "minimap", "缩略图"] },
+  { id: "editor-sticky-scroll", title: "粘性滚动", section: "ide", keywords: ["内置编辑器", "粘性滚动", "sticky", "大纲"] },
   { id: "editor", title: "首选编辑器", section: "editor", keywords: ["编辑器", "VS Code", "Cursor", "Windsurf", "Zed", "打开"] },
   { id: "editor-hosts", title: "SSH 主机", section: "editor", keywords: ["编辑器", "ssh", "主机", "Remote-SSH"] },
   { id: "machines", title: "机器", section: "machines", keywords: ["机器", "节点", "添加机器", "移除", "ssh"] },

@@ -26,13 +26,14 @@ import { ModelPicker } from "~/components/session/composer/ModelPicker";
 import { ModeMenu } from "~/components/session/composer/ModeMenu";
 import { PlanToggle } from "~/components/session/composer/PlanToggle";
 import { ImportNativeDialog } from "~/components/session/ImportNativeDialog";
+import { SplitPaneMenu, useSplitPane } from "~/components/session/SplitStage";
 import { WorkspaceDialog } from "~/components/WorkspaceDialog";
 import { Button } from "~/components/ui/button";
 import { Hint } from "~/components/ui/hint";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
 import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
 import { useSidebarSwipe } from "~/hooks/useSwipeDrawers";
-import { isMacDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
+import { hasCustomTitleBar, onDesktopDragMouseDown } from "~/lib/desktop";
 import {
   AUTHOR_MODE_PROMPT,
   DISCUSSION_AGENT_ID,
@@ -78,17 +79,24 @@ export function NewSession({
   nodeHint,
   workspaceHint,
   worktreeHint,
+  paneId,
+  embedded = false,
+  onCreated,
 }: {
   nodeHint?: string;
   workspaceHint?: string;
   worktreeHint?: string;
+  paneId?: string;
+  embedded?: boolean;
+  onCreated?: (nodeId: string, sessionName: string) => void;
 }) {
   const nodes = useAppStore((s) => s.nodes);
   const nodeOrder = useAppStore((s) => s.nodeOrder);
   const navigate = useNavigate();
+  const pane = useSplitPane();
   const { open: sidebarOpen, isMobile } = useSidebar();
   const [page, setPage] = useState<HTMLDivElement | null>(null);
-  useSidebarSwipe(page);
+  useSidebarSwipe(embedded ? null : page);
   const onlineIds = nodeOrder.filter((id) => nodes[id]!.node.state === NodeState.ONLINE);
 
   const [nodeChoice, setNodeChoice] = useState<string | undefined>(nodeHint);
@@ -231,7 +239,8 @@ export function NewSession({
       );
       if (!res) return false;
       putSession(nodeId, res.session!);
-      void navigate({ to: "/s/$node/$session", params: { node: nodeId, session: sessionIdOf(res.session!.name) } });
+      if (onCreated) onCreated(nodeId, res.session!.name);
+      else void navigate({ to: "/s/$node/$session", params: { node: nodeId, session: sessionIdOf(res.session!.name) } });
       return true;
     }
     if (!choice) return false;
@@ -247,14 +256,22 @@ export function NewSession({
     if (!res) return false;
     // The session view finds it in the store at once, instead of after its created event comes by.
     putSession(nodeId, res.session!);
-    void navigate({ to: "/s/$node/$session", params: { node: nodeId, session: sessionIdOf(res.session!.name) } });
+    if (onCreated) onCreated(nodeId, res.session!.name);
+    else void navigate({ to: "/s/$node/$session", params: { node: nodeId, session: sessionIdOf(res.session!.name) } });
     return true;
   };
 
+  /** Opens a plain shell terminal in the selected workspace. */
+  const openTerminal = async () => {
+    if (!nodeId || !workspace) return;
+    const res = await attempt("无法打开终端", () => nodeApi(nodeId).terminals.createTerminal({ workspace: workspace.name }));
+    if (res) void navigate({ to: "/t/$node/$terminal", params: { node: nodeId, terminal: res.terminal!.name.slice("terminals/".length) } });
+  };
+
   /** Runs the agent's own CLI in a terminal instead of a structured session. */
-  const openNative = async () => {
-    if (!nodeId || !workspace || !agent) return;
-    const res = await attempt("无法打开终端", () => nodeApi(nodeId).terminals.createTerminal({ workspace: workspace.name, agent: agent.id }));
+  const openNative = async (agentId: string) => {
+    if (!nodeId || !workspace) return;
+    const res = await attempt("无法打开终端", () => nodeApi(nodeId).terminals.createTerminal({ workspace: workspace.name, agent: agentId }));
     if (res) void navigate({ to: "/t/$node/$terminal", params: { node: nodeId, terminal: res.terminal!.name.slice("terminals/".length) } });
   };
 
@@ -276,53 +293,70 @@ export function NewSession({
           ? "这台机器上没有可用的智能体"
           : `向 ${agent.title} 描述你的任务…（# 跨机委派 · @ 文件 · / 命令与 Skill）`;
 
-  const macDesktop = isMacDesktop();
+  const sidebarAway = pane.atTopLeft && (isMobile || !sidebarOpen);
+  const titleBar = hasCustomTitleBar();
+  const drag = titleBar && pane.atTop;
   return (
-    <div ref={setPage} className="flex min-h-0 flex-1 flex-col bg-background">
+    <div ref={setPage} className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
       {/* Unified Codex Desktop topbar */}
       <header
-        data-tauri-drag-region={macDesktop ? "" : undefined}
-        onMouseDown={macDesktop ? onDesktopDragMouseDown : undefined}
+        data-tauri-drag-region={drag ? "" : undefined}
+        onMouseDown={drag ? onDesktopDragMouseDown : undefined}
         className={cn(
-          "glass-header hairline-b flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-divider border-b px-3 sm:px-4",
-          macDesktop && !sidebarOpen && "ps-[78px] sm:ps-[78px]",
+          "glass-header hairline-b @container/header flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-divider border-b px-3 sm:px-4",
+          titleBar && sidebarAway && "titlebar-inset-start",
+          titleBar && pane.atTopRight && "titlebar-inset-end",
         )}
       >
-        {(isMobile || !sidebarOpen) && <SidebarTrigger className="size-7 text-muted-foreground hover:text-foreground" />}
+        {sidebarAway && <SidebarTrigger className="size-7 text-muted-foreground hover:text-foreground" />}
         <div className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">
           <FolderIcon className="size-3.5 shrink-0 text-muted-foreground" />
           <span className="truncate font-medium text-foreground">{workspace?.title ?? "新会话"}</span>
           {node && (
-            <span className="hidden truncate text-muted-foreground text-xs sm:inline">· {node.node.title}</span>
+            <span className={cn("hidden truncate text-muted-foreground text-xs", embedded ? "@lg/header:inline" : "sm:inline")}>
+              · {node.node.title}
+            </span>
           )}
         </div>
-        {!isMobile && <IdeButton nodeId={nodeId} workspace={workspace?.name} />}
-        {ready && (
+        {!embedded && !isMobile && <IdeButton nodeId={nodeId} workspace={workspace?.name} />}
+        {!embedded && (ready || (node && workspace)) && (
           <div className="flex shrink-0 items-center gap-1">
-            <Hint label="只读扫描并导入 ~/.claude 与 ~/.codex 下的原生 CLI 会话" side="bottom">
-              <Button variant="ghost" size="chip" className="text-muted-foreground hover:text-foreground" onClick={() => setImporting(true)}>
-                <DownloadIcon />
-                <span className="hidden sm:inline">导入本机会话</span>
-              </Button>
-            </Hint>
-            <Hint label="在独立终端直接启动原版 CLI" side="bottom">
-              <Button variant="ghost" size="chip" className="text-muted-foreground hover:text-foreground" onClick={() => void openNative()}>
-                <SquareTerminalIcon />
-                <span className="hidden sm:inline">原生终端</span>
-              </Button>
-            </Hint>
+            {ready && (
+              <Hint label="只读扫描并导入 ~/.claude 与 ~/.codex 下的原生 CLI 会话" side="bottom">
+                <Button variant="ghost" size="chip" className="text-muted-foreground hover:text-foreground" onClick={() => setImporting(true)}>
+                  <DownloadIcon />
+                  <span className="hidden sm:inline">导入本机会话</span>
+                </Button>
+              </Hint>
+            )}
+            {node && workspace && (
+              <Hint label="在当前工作区打开终端" side="bottom">
+                <Button variant="ghost" size="chip" className="text-muted-foreground hover:text-foreground" onClick={() => void openTerminal()}>
+                  <SquareTerminalIcon />
+                  <span className="hidden sm:inline">终端</span>
+                </Button>
+              </Hint>
+            )}
           </div>
         )}
+        <SplitPaneMenu />
       </header>
 
-      <div className="chat-lane flex min-h-0 flex-1 flex-col overflow-y-auto pb-10 before:block before:shrink-0 before:basis-[max(2rem,calc(38%-6rem))] before:content-['']">
+      <div
+        className={cn(
+          "chat-lane flex min-h-0 flex-1 flex-col overflow-y-auto pb-10 before:block before:shrink-0 before:content-['']",
+          embedded ? "before:basis-[max(1rem,calc(30%-5rem))]" : "before:basis-[max(2rem,calc(38%-6rem))]",
+        )}
+      >
         <div className="chat-content">
           {/* Clean Codex App centerpiece */}
-          <div className="mb-7 flex flex-col items-center gap-3 text-center">
-            <div className="flex size-10 items-center justify-center rounded-2xl border border-border/80 bg-card shadow-xs">
-              <img src="/favicon.svg" alt="" className="size-6" />
-            </div>
-            <h1 className="font-medium text-[26px] text-foreground tracking-tight sm:text-[30px] sm:leading-tight">
+          <div className={cn("flex flex-col items-center text-center", embedded ? "mb-5 gap-2" : "mb-7 gap-3")}>
+            {!embedded && (
+              <div className="flex size-10 items-center justify-center rounded-2xl border border-border/80 bg-card shadow-xs">
+                <img src="/favicon.svg" alt="" className="size-6" />
+              </div>
+            )}
+            <h1 className={cn("font-medium text-foreground tracking-tight", embedded ? "text-xl" : "text-[26px] sm:text-[30px] sm:leading-tight")}>
               {greeting()}
             </h1>
             {/* Inline subtle workspace target selector */}
@@ -437,6 +471,7 @@ export function NewSession({
             disabled={!ready}
             uploadNodeId={ready ? nodeId : undefined}
             onSend={start}
+            paneId={paneId}
             menu={nodeId && workspace && ready ? { nodeId, workspace: workspace.name, commands: sessionKind === "discussion" ? [] : mergedCommands } : undefined}
             footer={
               sessionKind === "discussion" ? (
@@ -459,12 +494,14 @@ export function NewSession({
                       nodeId={nodeId}
                       agents={agents}
                       value={choice}
+                      paneId={paneId}
+                      onOpenNativeCli={workspace ? (a) => void openNative(a.id) : undefined}
                       onChange={(next) => {
                         const switched = agents.find((a) => a.id === next.agent)!;
                         choose(next.agent === choice.agent ? next : { ...next, mode: switched.defaultMode, plan: false });
                       }}
                     />
-                    <ModeMenu agent={agent} value={choice.mode} onChange={(mode) => choose({ mode })} />
+                    <ModeMenu agent={agent} value={choice.mode} onChange={(mode) => choose({ mode })} paneId={paneId} />
                     <PlanToggle agent={agent} value={choice.plan} onChange={(plan) => choose({ plan })} />
                   </>
                 )
@@ -472,15 +509,17 @@ export function NewSession({
             }
           />
 
-          <p className="mt-3 text-center text-[11px] text-muted-foreground/70">
-            <kbd className="rounded bg-accent px-1 py-0.5 font-mono text-[10px]">#</kbd> 跨机委派 ·{" "}
-            <kbd className="rounded bg-accent px-1 py-0.5 font-mono text-[10px]">@</kbd> 文件引用 ·{" "}
-            <kbd className="rounded bg-accent px-1 py-0.5 font-mono text-[10px]">/</kbd> 命令与 Skill ·{" "}
-            <kbd className="rounded bg-accent px-1 py-0.5 font-mono text-[10px]">{paletteKeys}</kbd> 命令面板
-          </p>
+          {!embedded && (
+            <p className="mt-3 text-center text-[11px] text-muted-foreground/70">
+              <kbd className="rounded bg-accent px-1 py-0.5 font-mono text-[10px]">#</kbd> 跨机委派 ·{" "}
+              <kbd className="rounded bg-accent px-1 py-0.5 font-mono text-[10px]">@</kbd> 文件引用 ·{" "}
+              <kbd className="rounded bg-accent px-1 py-0.5 font-mono text-[10px]">/</kbd> 命令与 Skill ·{" "}
+              <kbd className="rounded bg-accent px-1 py-0.5 font-mono text-[10px]">{paletteKeys}</kbd> 命令面板
+            </p>
+          )}
 
           {/* Clean recent sessions quick-resume strip */}
-          {recentSessions.length > 0 && (
+          {!embedded && recentSessions.length > 0 && (
             <div className="mt-9">
               <div className="mb-2 flex items-center justify-between px-1">
                 <span className="font-medium text-xs text-muted-foreground">最近会话</span>
@@ -540,6 +579,7 @@ export function NewSession({
           nodeId={nodeId}
           workspaceName={workspace.name}
           workspaceTitle={workspace.title}
+          onOpened={onCreated}
         />
       )}
     </div>

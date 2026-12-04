@@ -63,6 +63,13 @@ export function GeneralSettings() {
           setting="runningShelf"
           control={<SettingSwitch setting="runningShelf" aria-label="进行中分组" />}
         />
+        <SettingsRow
+          id="hide-child-sessions"
+          title="隐藏子会话"
+          description="不在侧栏中展开或显示由主会话派生的子会话。"
+          setting="hideChildSessions"
+          control={<SettingSwitch setting="hideChildSessions" aria-label="隐藏子会话" />}
+        />
       </SettingsSection>
       <SettingsSection title="确认">
         <SettingsRow

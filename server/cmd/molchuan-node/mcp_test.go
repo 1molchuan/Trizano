@@ -23,6 +23,7 @@ func TestMCPServerRoundTrip(t *testing.T) {
 		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"molchuan_thread_unwatch","arguments":{"ref":"vps-89/sessions/s9"}}}`,
 		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"molchuan_discuss_start","arguments":{"preset":"committee","topic":"compare A vs B","participants":[{"agent":"claude"},{"agent":"codex"}],"watch":true}}}`,
 		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"molchuan_discuss_read","arguments":{"ref":"sessions/d1"}}}`,
+		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"molchuan_thread_archive","arguments":{"ref":"vps-89/sessions/s9"}}}`,
 	}, "\n") + "\n"
 
 	var (
@@ -51,6 +52,13 @@ func TestMCPServerRoundTrip(t *testing.T) {
 			return nil
 		case orch.MethodThreadCancel:
 			return errors.New("session not running")
+		case orch.MethodThreadArchive:
+			req := body.(orch.ThreadArchiveRequest)
+			if req.TargetNode != "vps-89" || req.Session != "sessions/s9" {
+				t.Errorf("unexpected archive req: %+v", req)
+			}
+			*(out.(*orch.ThreadArchiveResponse)) = orch.ThreadArchiveResponse{NodeID: "vps-89", Session: "sessions/s9", Archived: true}
+			return nil
 		case orch.MethodThreadUnwatch:
 			req := body.(orch.ThreadUnwatchRequest)
 			if req.TargetNode != "vps-89" || req.Session != "sessions/s9" {
@@ -87,10 +95,10 @@ func TestMCPServerRoundTrip(t *testing.T) {
 		t.Fatalf("runMCPServer: %v", err)
 	}
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	if len(lines) != 8 {
-		t.Fatalf("got %d responses, want 8:\n%s", len(lines), out.String())
+	if len(lines) != 9 {
+		t.Fatalf("got %d responses, want 9:\n%s", len(lines), out.String())
 	}
-	if len(called) != 6 {
+	if len(called) != 7 {
 		t.Fatalf("called = %v", called)
 	}
 	byID := map[string]string{}
@@ -103,7 +111,7 @@ func TestMCPServerRoundTrip(t *testing.T) {
 		}
 		byID[string(env.ID)] = line
 	}
-	// Verify tools/list returns all 15 tools (11 thread/delegate + 4 discuss).
+	// Verify tools/list returns all 16 tools (12 thread/delegate + 4 discuss).
 	var listResp struct {
 		Result struct {
 			Tools []mcpTool `json:"tools"`
@@ -112,8 +120,8 @@ func TestMCPServerRoundTrip(t *testing.T) {
 	if err := json.Unmarshal([]byte(byID["2"]), &listResp); err != nil {
 		t.Fatal(err)
 	}
-	if len(listResp.Result.Tools) != 15 {
-		t.Fatalf("tools count = %d, want 15", len(listResp.Result.Tools))
+	if len(listResp.Result.Tools) != 16 {
+		t.Fatalf("tools count = %d, want 16", len(listResp.Result.Tools))
 	}
 	// Verify error tool call sets isError: true cleanly.
 	var errResp struct {

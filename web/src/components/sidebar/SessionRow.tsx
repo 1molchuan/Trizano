@@ -2,8 +2,8 @@
 // apps/web/src/components/sidebar/SidebarThreadRow.tsx.
 
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import { Link, useParams } from "@tanstack/react-router";
-import { ArchiveIcon, ChevronDownIcon, GitBranchIcon, SparklesIcon, SquareTerminalIcon } from "lucide-react";
+import { Link, useLocation } from "@tanstack/react-router";
+import { ArchiveIcon, ChevronDownIcon, GitBranchIcon, SparklesIcon } from "lucide-react";
 import {
   cloneElement,
   useEffect,
@@ -17,7 +17,6 @@ import {
 } from "react";
 
 import type { Session } from "@molchuan/proto/node/v1/session";
-import type { Terminal } from "@molchuan/proto/node/v1/terminal";
 
 import { AgentIcon } from "~/components/AgentIcon";
 import { StatusPill, useSessionStatus } from "~/components/SessionBits";
@@ -27,17 +26,17 @@ import { ContextMenu, ContextMenuPopup, ContextMenuTrigger } from "~/components/
 import { Hint } from "~/components/ui/hint";
 import { useSetting } from "~/lib/settings";
 import { cn, isComposing } from "~/lib/utils";
+import { useFocusedContent } from "~/state/split";
 import { sessionIdOf, useNode } from "~/state/store";
 
 import { MAX_TREE_DEPTH, type ChildStats } from "./model";
-import { sidebarView, type TreeCollapseStyle } from "./view";
 
 /**
  * A session in the sidebar: right click for its actions (renaming among
  * them), double click the title of the one shown to rename it, hover for the
  * archive button. Supports nested delegation
- * tree rows with single-paint curved SVG connectors and summary/ring collapsed
- * child indicators; descendants deeper than MAX_TREE_DEPTH keep its indent.
+ * tree rows with single-paint curved SVG connectors and collapsed child
+ * summary rows; descendants deeper than MAX_TREE_DEPTH keep its indent.
  */
 export function SessionRow({
   nodeId,
@@ -49,7 +48,6 @@ export function SessionRow({
   childStats,
   childrenOpen = false,
   onToggleChildren,
-  treeStyle = "summary",
   remoteNodeTitle,
 }: {
   nodeId: string;
@@ -61,12 +59,13 @@ export function SessionRow({
   childStats?: ChildStats;
   childrenOpen?: boolean;
   onToggleChildren?: () => void;
-  treeStyle?: TreeCollapseStyle;
   remoteNodeTitle?: string;
 }) {
-  const params = useParams({ strict: false });
+  const pathname = useLocation({ select: (l) => l.pathname });
+  const inStage = pathname === "/" || pathname.startsWith("/s/");
+  const focused = useFocusedContent();
   const id = sessionIdOf(session.name);
-  const active = params.node === nodeId && params.session === id;
+  const active = inStage && focused.kind === "session" && focused.nodeId === nodeId && focused.sessionName === session.name;
   const status = useSessionStatus(nodeId, session);
   const [renaming, setRenaming] = useState(false);
   const actions = useSessionActions(nodeId, session, { onRename: () => setRenaming(true) });
@@ -103,12 +102,7 @@ export function SessionRow({
     );
   }
 
-  const icon =
-    hasChildren && !childrenOpen && treeStyle === "ring" ? (
-      <ChildRingIcon agent={session.agent} stats={childStats!} dimmed={!status} />
-    ) : (
-      <AgentIcon agent={session.agent} className={cn(!status && "opacity-60")} />
-    );
+  const icon = <AgentIcon agent={session.agent} className={cn(!status && "opacity-60")} />;
 
   const metaBadges =
     remoteNodeTitle || session.worktreeBranch ? (
@@ -178,9 +172,9 @@ export function SessionRow({
           <SessionActionItems actions={actions} />
         </ContextMenuPopup>
       </ContextMenu>
-      {hasChildren && !childrenOpen && treeStyle === "summary" && onToggleChildren && (
+      {hasChildren && !childrenOpen && onToggleChildren && (
         <li
-          className="group/summary relative flex list-none items-center gap-1 pe-2"
+          className="relative flex list-none items-center gap-1 pe-2"
           style={{ paddingInlineStart: `${40 + indentPx}px` }}
         >
           {/* The collapsed children hang off the row as one more child, the lines of its ancestors going on past it. */}
@@ -198,48 +192,9 @@ export function SessionRow({
             {childStats!.waiting > 0 && <span className="text-warning-foreground">· {childStats!.waiting} 待处理</span>}
             {childStats!.running > 0 && <span className="text-primary">· {childStats!.running} 运行中</span>}
           </button>
-          <button
-            type="button"
-            title="切换为图标状态环样式"
-            onClick={() => sidebarView.toggleTreeStyle()}
-            className="shrink-0 cursor-pointer rounded px-1 text-[10px] text-muted-foreground opacity-0 transition-opacity hover:bg-sidebar-accent hover:text-foreground group-hover/summary:opacity-100 pointer-coarse:opacity-100"
-          >
-            环状
-          </button>
         </li>
       )}
     </>
-  );
-}
-
-/** 22px priority SVG status ring wrapping a collapsed parent's 14px agent icon. */
-function ChildRingIcon({ agent, stats, dimmed }: { agent: string; stats: ChildStats; dimmed: boolean }) {
-  const ringClass =
-    stats.waiting > 0
-      ? "stroke-warning"
-      : stats.running > 0
-        ? "stroke-primary"
-        : "stroke-muted-foreground/45";
-  const dashed = stats.waiting === 0 && stats.running === 0;
-  return (
-    <span
-      className="relative inline-flex size-[22px] shrink-0 items-center justify-center"
-      title={`${stats.total} 个子会话${stats.waiting ? ` · ${stats.waiting} 待处理` : ""}${stats.running ? ` · ${stats.running} 运行中` : ""}`}
-    >
-      <svg className={cn("pointer-events-none absolute inset-0 size-[22px]", stats.running > 0 && "animate-spin [animation-duration:4s]")} viewBox="0 0 22 22">
-        <circle
-          cx="11"
-          cy="11"
-          r="9.5"
-          fill="none"
-          strokeWidth="1.5"
-          strokeDasharray={dashed ? "2.5 2.5" : stats.running > 0 ? "38 22" : undefined}
-          strokeLinecap="round"
-          className={ringClass}
-        />
-      </svg>
-      <AgentIcon agent={agent} className={cn("size-3.5", dimmed && "opacity-75")} />
-    </span>
   );
 }
 
@@ -284,43 +239,6 @@ function TreeConnector({ depth, isLast, ancestorsLast, leaf = false }: { depth: 
         />
       </svg>
     </>
-  );
-}
-
-/** An agent's own CLI running in a terminal of the workspace. */
-export function TerminalRow({ nodeId, terminal }: { nodeId: string; terminal: Terminal }) {
-  const params = useParams({ strict: false });
-  const id = terminal.name.slice("terminals/".length);
-  return (
-    <Row
-      link={<Link to="/t/$node/$terminal" params={{ node: nodeId, terminal: id }} />}
-      active={params.node === nodeId && params.terminal === id}
-      icon={<AgentIcon agent={terminal.agent} />}
-      title={terminal.title}
-      meta={
-        <span className="flex items-center gap-1.5">
-          {terminal.attention ? (
-            <span
-              title={terminal.attentionReason || "终端需要关注"}
-              className="size-2 shrink-0 rounded-full bg-warning status-pulse"
-              aria-label="终端需要关注"
-            />
-          ) : terminal.busy ? (
-            <span
-              title="命令执行中"
-              className="size-1.5 shrink-0 rounded-full bg-clay status-pulse"
-              aria-label="命令执行中"
-            />
-          ) : null}
-          <span title={terminal.persistent ? "持久化 tmux 原生界面" : "原生界面"}>
-            <SquareTerminalIcon
-              className={cn("size-3.5 shrink-0", terminal.persistent ? "text-clay/80" : "text-muted-foreground")}
-              aria-label="原生界面"
-            />
-          </span>
-        </span>
-      }
-    />
   );
 }
 

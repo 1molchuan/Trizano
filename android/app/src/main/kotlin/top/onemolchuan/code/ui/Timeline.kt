@@ -672,6 +672,8 @@ fun HandoffBannerCard(
     }
 }
 
+private const val USER_BUBBLE_COLLAPSED_LINES = 4
+
 @Composable
 private fun UserBubble(
     hub: Hub,
@@ -709,15 +711,40 @@ private fun UserBubble(
         }
         if (user.text.isNotBlank()) {
             val extra = LocalExtra.current
-            Text(
-                formatDelegationText(user.text),
+            val formatted = remember(user.text) { formatDelegationText(user.text) }
+            var expanded by rememberSaveable { mutableStateOf(false) }
+            var overflowed by remember(user.text) { mutableStateOf(false) }
+            Column(
                 Modifier.widthIn(max = 320.dp)
                     .clip(RoundedCornerShape(20.dp))
                     .background(extra.bubble)
+                    .animateContentSize()
                     .padding(horizontal = 15.dp, vertical = 10.dp),
-                style = MaterialTheme.typography.bodyLarge,
-                color = extra.bubbleText,
-            )
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    formatted,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = extra.bubbleText,
+                    maxLines = if (expanded) Int.MAX_VALUE else USER_BUBBLE_COLLAPSED_LINES,
+                    overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { result ->
+                        if (!expanded) overflowed = result.hasVisualOverflow
+                    },
+                )
+                if (overflowed || expanded) {
+                    Text(
+                        if (expanded) "收起" else "展开",
+                        Modifier.align(Alignment.End)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { expanded = !expanded }
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = extra.bubbleText.copy(alpha = 0.8f),
+                    )
+                }
+            }
         }
     }
 }

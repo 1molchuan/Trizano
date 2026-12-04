@@ -1,6 +1,6 @@
 // Adapted from t3code (MIT License, see web/LICENSE-t3code): apps/web/src/components/chat/ProviderModelPicker.tsx.
 
-import { WorkflowIcon, ZapIcon } from "lucide-react";
+import { SquareTerminalIcon, WorkflowIcon, ZapIcon } from "lucide-react";
 import { useRef, useState, type KeyboardEvent, type RefObject } from "react";
 
 import { timestampMs } from "@bufbuild/protobuf/wkt";
@@ -26,7 +26,7 @@ import {
 } from "~/lib/agentOptions";
 import { useCommand } from "~/lib/keybindings";
 import { isComposing } from "~/lib/utils";
-import { useSideFocused, type SplitSide } from "~/state/split";
+import { usePaneFocused } from "~/state/split";
 import { refreshAgents } from "~/state/sync";
 import { attempt } from "~/state/toast";
 
@@ -65,20 +65,22 @@ export function ModelPicker({
   agents,
   lockedAgent,
   onHandoffAgent,
+  onOpenNativeCli,
   value,
   onChange,
   busy,
-  side,
+  paneId,
 }: {
   nodeId: string;
   agents: Agent[]; // every agent of the node, unavailable ones too
   lockedAgent?: string; // a session switches agent via Context Handoff when onHandoffAgent is passed
   onHandoffAgent?: (agentId: string) => void;
+  onOpenNativeCli?: (agent: Agent) => void;
   value: ModelChoice;
   onChange: (next: ModelChoice) => void;
   busy?: boolean;
-  /** Of a split, the focused side's picker opens on the shortcut. */
-  side?: SplitSide;
+  /** Of a split, the focused pane's picker opens on the shortcut. */
+  paneId?: string;
 }) {
   const [open, setOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -89,7 +91,7 @@ export function ModelPicker({
     setOpen(next);
     if (next && stale(agents)) void attempt("无法刷新智能体目录", () => refreshAgents(nodeId));
   };
-  useCommand("composer.model", () => onOpenChange(!open), useSideFocused(side));
+  useCommand("composer.model", () => onOpenChange(!open), usePaneFocused(paneId));
   const model = agent && modelOf(agent, value.model);
   const title = `${agent?.title ?? value.agent} · ${model ? shortModelTitle(model) : value.model || "默认模型"}`;
 
@@ -121,6 +123,7 @@ export function ModelPicker({
           agents={agents}
           lockedAgent={lockedAgent}
           onHandoffAgent={onHandoffAgent}
+          onOpenNativeCli={onOpenNativeCli}
           value={value}
           onChange={onChange}
           onClose={() => setOpen(false)}
@@ -153,6 +156,7 @@ function PickerBody({
   agents,
   lockedAgent,
   onHandoffAgent,
+  onOpenNativeCli,
   value,
   onChange,
   onClose,
@@ -162,6 +166,7 @@ function PickerBody({
   agents: Agent[];
   lockedAgent: string | undefined;
   onHandoffAgent?: (agentId: string) => void;
+  onOpenNativeCli?: (agent: Agent) => void;
   value: ModelChoice;
   onChange: (next: ModelChoice) => void;
   onClose: () => void;
@@ -281,7 +286,30 @@ function PickerBody({
           <EffortColumn model={modelOf(targetAgent, target.model)} layout={layout} values={target.options} onChange={setOption} />
         </div>
       </div>
-      <PickerFooter layout={layout} values={target.options} warning={targetAgent.warning} onChange={setOption} />
+      <PickerFooter
+        layout={layout}
+        values={target.options}
+        warning={targetAgent.warning}
+        action={
+          onOpenNativeCli && agent.unavailableReason === "" ? (
+            <Hint label={`在独立终端启动 ${agent.title} 原版 CLI`}>
+              <Button
+                variant="ghost"
+                size="xs"
+                className="text-muted-foreground hover:text-foreground"
+                onClick={() => {
+                  onClose();
+                  onOpenNativeCli(agent);
+                }}
+              >
+                <SquareTerminalIcon />
+                原版 CLI
+              </Button>
+            </Hint>
+          ) : undefined
+        }
+        onChange={setOption}
+      />
     </div>
   );
 }

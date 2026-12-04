@@ -104,6 +104,7 @@ func Start(rt desktop.Runtime) (*Server, error) {
 	mux.HandleFunc("GET /_desktop/notify/permission", s.requireSecret(s.apiNotifyPermission))
 	mux.HandleFunc("POST /_desktop/notify/request-permission", s.requireSecret(s.apiNotifyRequestPermission))
 	mux.HandleFunc("POST /_desktop/focus", s.requireSecret(s.apiFocus))
+	mux.HandleFunc("POST /_desktop/window-theme", s.requireSecret(s.apiSetWindowTheme))
 	mux.HandleFunc("POST /_desktop/drag", s.requireSecret(s.apiDrag))
 	mux.HandleFunc("GET /_desktop/forwards", s.requireSecret(s.apiListForwards))
 	mux.HandleFunc("POST /_desktop/forwards/start", s.requireSecret(s.apiStartForward))
@@ -469,6 +470,23 @@ func (s *Server) apiNotifyRequestPermission(w http.ResponseWriter, _ *http.Reque
 
 func (s *Server) apiFocus(w http.ResponseWriter, _ *http.Request) {
 	s.rt.Native.FocusWindow()
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) apiSetWindowTheme(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Theme string `json:"theme"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	switch body.Theme {
+	case "light", "dark", "system":
+	default:
+		writeJSONError(w, http.StatusBadRequest, "invalid theme")
+		return
+	}
+	s.rt.Native.SetWindowButtonsTheme(body.Theme)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

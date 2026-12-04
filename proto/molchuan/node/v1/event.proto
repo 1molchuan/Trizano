@@ -8,6 +8,7 @@ import "molchuan/node/v1/item.proto";
 import "molchuan/node/v1/session.proto";
 import "molchuan/node/v1/system.proto";
 import "molchuan/node/v1/terminal.proto";
+import "molchuan/node/v1/usage.proto";
 import "molchuan/node/v1/workspace.proto";
 
 option java_multiple_files = true;
@@ -49,7 +50,13 @@ message Event {
     BrowserTabChanged browser_tab = 24;
     BrowserTabRemoved browser_tab_removed = 25;
     ReviewChanged review = 26;
+    RateLimitsChanged rate_limits = 27;
   }
+}
+
+// RateLimitsChanged carries an agent's account limits after they changed.
+message RateLimitsChanged {
+  AgentRateLimits limits = 1;
 }
 
 // ReviewChanged tells that what awaits review in a workspace changed: files

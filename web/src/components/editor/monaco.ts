@@ -17,7 +17,10 @@ import { buildMonacoTheme, readCssVars } from "./theme";
 export { monaco };
 
 self.MonacoEnvironment = {
-  getWorker: () => new EditorWorker(),
+  getWorker: (_id, label) =>
+    label === "json"
+      ? import("monaco-esm/language/json/json.worker.js?worker").then((m) => new m.default())
+      : new EditorWorker(),
 };
 
 const JSON_CONF: monaco.languages.LanguageConfiguration = {
@@ -164,6 +167,7 @@ const registeredLangs = new Set<string>(["plaintext"]);
 const pendingLangs = new Map<string, Promise<string>>();
 
 let readyPromise: Promise<Highlighter> | undefined;
+let jsonSchemaPromise: Promise<void> | undefined;
 let themeObserverStarted = false;
 
 function currentThemeId(): string {
@@ -247,6 +251,32 @@ export async function ensureLanguageId(langId: string): Promise<string> {
     pendingLangs.set(candidate, inflight);
   }
   return inflight;
+}
+
+/** Lazily loads Monaco's JSON language service and binds a JSON Schema to uri without eagerly pulling json.worker. */
+export function ensureJsonSchema(uri: string, schema: Record<string, unknown>): Promise<void> {
+  jsonSchemaPromise ??= (async () => {
+    const alreadyActive = registeredLangs.has("json");
+    const { jsonDefaults } = await import("monaco-esm/language/json/monaco.contribution.js");
+    jsonDefaults.setModeConfiguration({ ...jsonDefaults.modeConfiguration, tokens: false });
+    jsonDefaults.setDiagnosticsOptions({
+      validate: true,
+      allowComments: false,
+      comments: "error",
+      trailingCommas: "error",
+      schemaValidation: "error",
+      enableSchemaRequest: false,
+      schemas: [{ uri: "molchuan-settings://schema.json", fileMatch: [uri], schema }],
+    });
+    if (alreadyActive) {
+      const { setupMode } = await import("monaco-esm/languages/features/json/jsonMode.js");
+      setupMode(jsonDefaults);
+    }
+  })().catch((err: unknown) => {
+    jsonSchemaPromise = undefined;
+    throw err;
+  });
+  return jsonSchemaPromise;
 }
 
 /** Resolves the file's Shiki language id (path first, then shebang), lazily loading its grammar and Monaco configuration. */

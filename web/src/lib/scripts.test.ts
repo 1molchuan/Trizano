@@ -40,6 +40,7 @@ function withTerminals(...terminals: ReturnType<typeof terminal>[]) {
         browserTabs: {},
         tasks: {},
         settings: undefined,
+        rateLimits: {},
       },
     },
   });

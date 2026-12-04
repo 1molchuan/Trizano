@@ -25,6 +25,7 @@ import {
 } from "~/components/panes/files/files";
 import { confirm } from "~/components/ui/confirm";
 import { useIsMobile } from "~/hooks/useMediaQuery";
+import { isIdeSettingsPath } from "~/lib/ideSettings";
 import { isExternalPath } from "~/lib/paths";
 import { changesOf } from "~/lib/workLog";
 import { annotationsStore } from "~/state/annotations";
@@ -106,6 +107,7 @@ export async function closeFileTab(key: string, path: string) {
 /** Saves the file; a conflict with the disk the editor shows itself. */
 export function saveFile(key: string, path: string) {
   void editorModels.save(key, path).catch((err) => {
+    if (isIdeSettingsPath(path)) return;
     const e = ConnectError.from(err);
     if (e.code !== Code.FailedPrecondition) toast("保存失败", e.rawMessage, { tone: "error" });
   });
@@ -163,7 +165,8 @@ export function OpenFile(props: {
   const box = useRef<HTMLDivElement>(null);
   const reviewList = review?.review?.files ?? [];
   const external = isExternalPath(path);
-  const nextReview = external ? undefined : nextReviewFile(reviewList.map((f) => f.path), path);
+  const virtualSettings = isIdeSettingsPath(path);
+  const nextReview = external || virtualSettings ? undefined : nextReviewFile(reviewList.map((f) => f.path), path);
 
   /** A link of the Markdown file from leads from where that file is: a workspace path opens in the tree, any other read-only. */
   const openLink = (from: string, ref: string, line?: number) => {
@@ -198,9 +201,9 @@ export function OpenFile(props: {
         line={files.line}
         lineNonce={files.lineNonce}
         revealHunkNonce={files.hunkNonce}
-        reviewing={reviewList.some((f) => f.path === path)}
+        reviewing={!virtualSettings && reviewList.some((f) => f.path === path)}
         reviewRev={Number(review?.rev ?? 0n)}
-        fallback={preview}
+        fallback={virtualSettings ? null : preview}
         onQuote={(q) =>
           scope !== undefined &&
           annotationsStore.add(scope, `file:${q.path}:${q.startLine}-${q.endLine}`, q.text, "", {

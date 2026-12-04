@@ -19,7 +19,7 @@ import { markSeen } from "~/lib/seen";
 import type { SubagentRef } from "~/lib/subagents";
 import { nativeSubagentState } from "~/lib/subagentStatus";
 import { useOverlay } from "~/state/overlay";
-import { sideFocused, type SplitSide } from "~/state/split";
+import { paneFocused } from "~/state/split";
 import { useAppStore, useNode, useSession, useTasks, useTimeline } from "~/state/store";
 import { loadTimeline, openTimeline } from "~/state/sync";
 import { attempt } from "~/state/toast";
@@ -34,7 +34,7 @@ export function SubagentOverlay({
   parentItems,
   parentHandlers,
   scope,
-  side,
+  paneId,
   bottomInset,
   onOpenSubagent,
   onExpand,
@@ -47,20 +47,20 @@ export function SubagentOverlay({
   parentItems: Item[] | undefined;
   parentHandlers: ReturnType<typeof useSessionHandlers>;
   scope: string;
-  side?: SplitSide;
+  paneId?: string;
   bottomInset: number;
   onOpenSubagent: (ref: SubagentRef) => void;
   onExpand: (nodeId: string, sessionName: string) => void;
   onClose: () => void;
 }) {
-  useOverlay("pane", true, onClose, () => sideFocused(side));
+  useOverlay("pane", true, onClose, () => paneFocused(paneId));
 
   return (
-    <div className="absolute inset-0 z-[15]">
+    <div className="@container/subagent-overlay absolute inset-0 z-[15]">
       <div aria-hidden className="absolute inset-0 bg-background/60 backdrop-blur-[1px]" onClick={onClose} />
       {/* Leave room at the top for the sticky user message and stop cleanly above the composer. */}
       <div
-        className="chat-lane pointer-events-none absolute inset-x-0 top-14 flex flex-col"
+        className="chat-lane pointer-events-none absolute inset-x-0 top-2 flex flex-col @max-[32rem]/subagent-overlay:px-2! @[32rem]/subagent-overlay:top-14"
         style={{ bottom: Math.max(bottomInset, 0) + 8 }}
       >
         <div className="chat-content pointer-events-auto flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-panel">
@@ -140,7 +140,7 @@ function OverlayFrame({
           </Button>
         </div>
       </header>
-      <div className="relative flex min-h-0 flex-1 flex-col bg-background [&_.chat-lane]:px-3 sm:[&_.chat-lane]:px-4">
+      <div className="relative flex min-h-0 flex-1 flex-col bg-background [&_.chat-lane]:px-3! @[32rem]/subagent-overlay:[&_.chat-lane]:px-4!">
         {children}
       </div>
     </>
@@ -198,6 +198,7 @@ function DelegatedOverlayContent({
           onRunCommand={handlers.onRunCommand}
           resolveMediaUrl={handlers.resolveMediaUrl}
           onOpenSubagent={onOpenSubagent}
+          stickyUser={false}
           bottomInset={12}
         />
       )}
@@ -302,6 +303,7 @@ function NativeOverlayContent({
           onRunCommand={parentHandlers.onRunCommand}
           resolveMediaUrl={parentHandlers.resolveMediaUrl}
           onOpenSubagent={onOpenSubagent}
+          stickyUser={false}
           bottomInset={12}
         />
     </OverlayFrame>

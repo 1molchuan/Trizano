@@ -13,6 +13,7 @@ export interface DesktopInfo {
   hostname?: string;
   deviceTitle?: string;
   secret?: string;
+  customTitleBar?: boolean;
 }
 
 export interface DesktopHub {
@@ -62,8 +63,13 @@ export function desktopPlatform(): DesktopPlatform | null {
   return typeof window !== "undefined" ? (window.__MOLCHUAN_DESKTOP_INFO__?.platform ?? null) : null;
 }
 
-export function isMacDesktop(): boolean {
-  return desktopPlatform() === "macos";
+export function hasCustomTitleBar(): boolean {
+  const info = typeof window !== "undefined" ? window.__MOLCHUAN_DESKTOP_INFO__ : undefined;
+  return Boolean(info && (info.customTitleBar || info.platform === "macos"));
+}
+
+export function supportsWindowButtonsTheme(): boolean {
+  return typeof window !== "undefined" && Boolean(window.__MOLCHUAN_DESKTOP_INFO__?.customTitleBar);
 }
 
 export function desktopVersion(): string | null {
@@ -277,6 +283,10 @@ export async function desktopRequestNotificationPermission(): Promise<Notificati
 
 export async function desktopFocusWindow(): Promise<void> {
   await desktopRequest("/_desktop/focus", { method: "POST" });
+}
+
+export async function desktopSetWindowTheme(theme: "light" | "dark" | "system"): Promise<void> {
+  await desktopRequest("/_desktop/window-theme", { body: { theme } });
 }
 
 export function onDesktopDragMouseDown(e: MouseEvent<HTMLElement>) {

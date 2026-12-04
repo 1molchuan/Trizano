@@ -142,6 +142,7 @@ type Event struct {
 	//	*Event_BrowserTab
 	//	*Event_BrowserTabRemoved
 	//	*Event_Review
+	//	*Event_RateLimits
 	Kind          isEvent_Kind `protobuf_oneof:"kind"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -344,6 +345,15 @@ func (x *Event) GetReview() *ReviewChanged {
 	return nil
 }
 
+func (x *Event) GetRateLimits() *RateLimitsChanged {
+	if x != nil {
+		if x, ok := x.Kind.(*Event_RateLimits); ok {
+			return x.RateLimits
+		}
+	}
+	return nil
+}
+
 type isEvent_Kind interface {
 	isEvent_Kind()
 }
@@ -416,6 +426,10 @@ type Event_Review struct {
 	Review *ReviewChanged `protobuf:"bytes,26,opt,name=review,proto3,oneof"`
 }
 
+type Event_RateLimits struct {
+	RateLimits *RateLimitsChanged `protobuf:"bytes,27,opt,name=rate_limits,json=rateLimits,proto3,oneof"`
+}
+
 func (*Event_Hello) isEvent_Kind() {}
 
 func (*Event_Workspace) isEvent_Kind() {}
@@ -450,6 +464,53 @@ func (*Event_BrowserTabRemoved) isEvent_Kind() {}
 
 func (*Event_Review) isEvent_Kind() {}
 
+func (*Event_RateLimits) isEvent_Kind() {}
+
+// RateLimitsChanged carries an agent's account limits after they changed.
+type RateLimitsChanged struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Limits        *AgentRateLimits       `protobuf:"bytes,1,opt,name=limits,proto3" json:"limits,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RateLimitsChanged) Reset() {
+	*x = RateLimitsChanged{}
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RateLimitsChanged) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RateLimitsChanged) ProtoMessage() {}
+
+func (x *RateLimitsChanged) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RateLimitsChanged.ProtoReflect.Descriptor instead.
+func (*RateLimitsChanged) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *RateLimitsChanged) GetLimits() *AgentRateLimits {
+	if x != nil {
+		return x.Limits
+	}
+	return nil
+}
+
 // ReviewChanged tells that what awaits review in a workspace changed: files
 // changed on disk, or the baseline moved. Clients that show the review read
 // it again with ReviewService.GetReview.
@@ -468,7 +529,7 @@ type ReviewChanged struct {
 
 func (x *ReviewChanged) Reset() {
 	*x = ReviewChanged{}
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[3]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -480,7 +541,7 @@ func (x *ReviewChanged) String() string {
 func (*ReviewChanged) ProtoMessage() {}
 
 func (x *ReviewChanged) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[3]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -493,7 +554,7 @@ func (x *ReviewChanged) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReviewChanged.ProtoReflect.Descriptor instead.
 func (*ReviewChanged) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{3}
+	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ReviewChanged) GetWorkspace() string {
@@ -541,7 +602,7 @@ type RosterChanged struct {
 
 func (x *RosterChanged) Reset() {
 	*x = RosterChanged{}
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[4]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -553,7 +614,7 @@ func (x *RosterChanged) String() string {
 func (*RosterChanged) ProtoMessage() {}
 
 func (x *RosterChanged) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[4]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -566,7 +627,7 @@ func (x *RosterChanged) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RosterChanged.ProtoReflect.Descriptor instead.
 func (*RosterChanged) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{4}
+	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{5}
 }
 
 // Hello is the first event of every Watch. Its seq is where the caller
@@ -584,7 +645,7 @@ type Hello struct {
 
 func (x *Hello) Reset() {
 	*x = Hello{}
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[5]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -596,7 +657,7 @@ func (x *Hello) String() string {
 func (*Hello) ProtoMessage() {}
 
 func (x *Hello) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[5]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -609,7 +670,7 @@ func (x *Hello) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Hello.ProtoReflect.Descriptor instead.
 func (*Hello) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{5}
+	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *Hello) GetResumed() bool {
@@ -637,7 +698,7 @@ type AgentsChanged struct {
 
 func (x *AgentsChanged) Reset() {
 	*x = AgentsChanged{}
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[6]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -649,7 +710,7 @@ func (x *AgentsChanged) String() string {
 func (*AgentsChanged) ProtoMessage() {}
 
 func (x *AgentsChanged) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[6]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -662,7 +723,7 @@ func (x *AgentsChanged) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentsChanged.ProtoReflect.Descriptor instead.
 func (*AgentsChanged) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{6}
+	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *AgentsChanged) GetAgents() []*Agent {
@@ -681,7 +742,7 @@ type WorkspaceChanged struct {
 
 func (x *WorkspaceChanged) Reset() {
 	*x = WorkspaceChanged{}
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[7]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -693,7 +754,7 @@ func (x *WorkspaceChanged) String() string {
 func (*WorkspaceChanged) ProtoMessage() {}
 
 func (x *WorkspaceChanged) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[7]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -706,7 +767,7 @@ func (x *WorkspaceChanged) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkspaceChanged.ProtoReflect.Descriptor instead.
 func (*WorkspaceChanged) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{7}
+	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *WorkspaceChanged) GetWorkspace() *Workspace {
@@ -725,7 +786,7 @@ type WorkspaceRemoved struct {
 
 func (x *WorkspaceRemoved) Reset() {
 	*x = WorkspaceRemoved{}
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[8]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -737,7 +798,7 @@ func (x *WorkspaceRemoved) String() string {
 func (*WorkspaceRemoved) ProtoMessage() {}
 
 func (x *WorkspaceRemoved) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[8]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -750,7 +811,7 @@ func (x *WorkspaceRemoved) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkspaceRemoved.ProtoReflect.Descriptor instead.
 func (*WorkspaceRemoved) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{8}
+	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *WorkspaceRemoved) GetName() string {
@@ -769,7 +830,7 @@ type TerminalChanged struct {
 
 func (x *TerminalChanged) Reset() {
 	*x = TerminalChanged{}
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[9]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -781,7 +842,7 @@ func (x *TerminalChanged) String() string {
 func (*TerminalChanged) ProtoMessage() {}
 
 func (x *TerminalChanged) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[9]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -794,7 +855,7 @@ func (x *TerminalChanged) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalChanged.ProtoReflect.Descriptor instead.
 func (*TerminalChanged) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{9}
+	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *TerminalChanged) GetTerminal() *Terminal {
@@ -813,7 +874,7 @@ type TerminalRemoved struct {
 
 func (x *TerminalRemoved) Reset() {
 	*x = TerminalRemoved{}
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[10]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -825,7 +886,7 @@ func (x *TerminalRemoved) String() string {
 func (*TerminalRemoved) ProtoMessage() {}
 
 func (x *TerminalRemoved) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[10]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -838,7 +899,7 @@ func (x *TerminalRemoved) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalRemoved.ProtoReflect.Descriptor instead.
 func (*TerminalRemoved) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{10}
+	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *TerminalRemoved) GetName() string {
@@ -857,7 +918,7 @@ type SessionChanged struct {
 
 func (x *SessionChanged) Reset() {
 	*x = SessionChanged{}
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[11]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -869,7 +930,7 @@ func (x *SessionChanged) String() string {
 func (*SessionChanged) ProtoMessage() {}
 
 func (x *SessionChanged) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[11]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -882,7 +943,7 @@ func (x *SessionChanged) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionChanged.ProtoReflect.Descriptor instead.
 func (*SessionChanged) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{11}
+	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *SessionChanged) GetSession() *Session {
@@ -901,7 +962,7 @@ type SessionRemoved struct {
 
 func (x *SessionRemoved) Reset() {
 	*x = SessionRemoved{}
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[12]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -913,7 +974,7 @@ func (x *SessionRemoved) String() string {
 func (*SessionRemoved) ProtoMessage() {}
 
 func (x *SessionRemoved) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[12]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -926,7 +987,7 @@ func (x *SessionRemoved) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionRemoved.ProtoReflect.Descriptor instead.
 func (*SessionRemoved) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{12}
+	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *SessionRemoved) GetName() string {
@@ -951,7 +1012,7 @@ type ItemsChanged struct {
 
 func (x *ItemsChanged) Reset() {
 	*x = ItemsChanged{}
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[13]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -963,7 +1024,7 @@ func (x *ItemsChanged) String() string {
 func (*ItemsChanged) ProtoMessage() {}
 
 func (x *ItemsChanged) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[13]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -976,7 +1037,7 @@ func (x *ItemsChanged) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ItemsChanged.ProtoReflect.Descriptor instead.
 func (*ItemsChanged) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{13}
+	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ItemsChanged) GetSession() string {
@@ -1020,7 +1081,7 @@ type ItemDelta struct {
 
 func (x *ItemDelta) Reset() {
 	*x = ItemDelta{}
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[14]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1032,7 +1093,7 @@ func (x *ItemDelta) String() string {
 func (*ItemDelta) ProtoMessage() {}
 
 func (x *ItemDelta) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[14]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1045,7 +1106,7 @@ func (x *ItemDelta) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ItemDelta.ProtoReflect.Descriptor instead.
 func (*ItemDelta) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{14}
+	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ItemDelta) GetSession() string {
@@ -1087,7 +1148,7 @@ type TaskChanged struct {
 
 func (x *TaskChanged) Reset() {
 	*x = TaskChanged{}
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[15]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1099,7 +1160,7 @@ func (x *TaskChanged) String() string {
 func (*TaskChanged) ProtoMessage() {}
 
 func (x *TaskChanged) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[15]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1112,7 +1173,7 @@ func (x *TaskChanged) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskChanged.ProtoReflect.Descriptor instead.
 func (*TaskChanged) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{15}
+	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *TaskChanged) GetTask() *Task {
@@ -1134,7 +1195,7 @@ type SessionCommandsChanged struct {
 
 func (x *SessionCommandsChanged) Reset() {
 	*x = SessionCommandsChanged{}
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[16]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1146,7 +1207,7 @@ func (x *SessionCommandsChanged) String() string {
 func (*SessionCommandsChanged) ProtoMessage() {}
 
 func (x *SessionCommandsChanged) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[16]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1159,7 +1220,7 @@ func (x *SessionCommandsChanged) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionCommandsChanged.ProtoReflect.Descriptor instead.
 func (*SessionCommandsChanged) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{16}
+	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *SessionCommandsChanged) GetSession() string {
@@ -1185,7 +1246,7 @@ type SettingsChanged struct {
 
 func (x *SettingsChanged) Reset() {
 	*x = SettingsChanged{}
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[17]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1197,7 +1258,7 @@ func (x *SettingsChanged) String() string {
 func (*SettingsChanged) ProtoMessage() {}
 
 func (x *SettingsChanged) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[17]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1210,7 +1271,7 @@ func (x *SettingsChanged) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SettingsChanged.ProtoReflect.Descriptor instead.
 func (*SettingsChanged) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{17}
+	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *SettingsChanged) GetSettings() *NodeSettings {
@@ -1229,7 +1290,7 @@ type BrowserTabChanged struct {
 
 func (x *BrowserTabChanged) Reset() {
 	*x = BrowserTabChanged{}
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[18]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1241,7 +1302,7 @@ func (x *BrowserTabChanged) String() string {
 func (*BrowserTabChanged) ProtoMessage() {}
 
 func (x *BrowserTabChanged) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[18]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1254,7 +1315,7 @@ func (x *BrowserTabChanged) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserTabChanged.ProtoReflect.Descriptor instead.
 func (*BrowserTabChanged) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{18}
+	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *BrowserTabChanged) GetTab() *BrowserTab {
@@ -1273,7 +1334,7 @@ type BrowserTabRemoved struct {
 
 func (x *BrowserTabRemoved) Reset() {
 	*x = BrowserTabRemoved{}
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[19]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1285,7 +1346,7 @@ func (x *BrowserTabRemoved) String() string {
 func (*BrowserTabRemoved) ProtoMessage() {}
 
 func (x *BrowserTabRemoved) ProtoReflect() protoreflect.Message {
-	mi := &file_molchuan_node_v1_event_proto_msgTypes[19]
+	mi := &file_molchuan_node_v1_event_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1298,7 +1359,7 @@ func (x *BrowserTabRemoved) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserTabRemoved.ProtoReflect.Descriptor instead.
 func (*BrowserTabRemoved) Descriptor() ([]byte, []int) {
-	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{19}
+	return file_molchuan_node_v1_event_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *BrowserTabRemoved) GetName() string {
@@ -1312,12 +1373,12 @@ var File_molchuan_node_v1_event_proto protoreflect.FileDescriptor
 
 const file_molchuan_node_v1_event_proto_rawDesc = "" +
 	"\n" +
-	"\x1cmolchuan/node/v1/event.proto\x12\x10molchuan.node.v1\x1a\x1cmolchuan/node/v1/agent.proto\x1a\x1emolchuan/node/v1/browser.proto\x1a\x1bmolchuan/node/v1/item.proto\x1a\x1emolchuan/node/v1/session.proto\x1a\x1dmolchuan/node/v1/system.proto\x1a\x1fmolchuan/node/v1/terminal.proto\x1a molchuan/node/v1/workspace.proto\"8\n" +
+	"\x1cmolchuan/node/v1/event.proto\x12\x10molchuan.node.v1\x1a\x1cmolchuan/node/v1/agent.proto\x1a\x1emolchuan/node/v1/browser.proto\x1a\x1bmolchuan/node/v1/item.proto\x1a\x1emolchuan/node/v1/session.proto\x1a\x1dmolchuan/node/v1/system.proto\x1a\x1fmolchuan/node/v1/terminal.proto\x1a\x1cmolchuan/node/v1/usage.proto\x1a molchuan/node/v1/workspace.proto\"8\n" +
 	"\fWatchRequest\x12\x14\n" +
 	"\x05since\x18\x01 \x01(\x04R\x05since\x12\x12\n" +
 	"\x04boot\x18\x02 \x01(\tR\x04boot\">\n" +
 	"\rWatchResponse\x12-\n" +
-	"\x05event\x18\x01 \x01(\v2\x17.molchuan.node.v1.EventR\x05event\"\x80\t\n" +
+	"\x05event\x18\x01 \x01(\v2\x17.molchuan.node.v1.EventR\x05event\"\xc8\t\n" +
 	"\x05Event\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x04R\x03seq\x12/\n" +
 	"\x05hello\x18\n" +
@@ -1338,8 +1399,12 @@ const file_molchuan_node_v1_event_proto_rawDesc = "" +
 	"\vbrowser_tab\x18\x18 \x01(\v2#.molchuan.node.v1.BrowserTabChangedH\x00R\n" +
 	"browserTab\x12U\n" +
 	"\x13browser_tab_removed\x18\x19 \x01(\v2#.molchuan.node.v1.BrowserTabRemovedH\x00R\x11browserTabRemoved\x129\n" +
-	"\x06review\x18\x1a \x01(\v2\x1f.molchuan.node.v1.ReviewChangedH\x00R\x06reviewB\x06\n" +
-	"\x04kind\"\x85\x01\n" +
+	"\x06review\x18\x1a \x01(\v2\x1f.molchuan.node.v1.ReviewChangedH\x00R\x06review\x12F\n" +
+	"\vrate_limits\x18\x1b \x01(\v2#.molchuan.node.v1.RateLimitsChangedH\x00R\n" +
+	"rateLimitsB\x06\n" +
+	"\x04kind\"N\n" +
+	"\x11RateLimitsChanged\x129\n" +
+	"\x06limits\x18\x01 \x01(\v2!.molchuan.node.v1.AgentRateLimitsR\x06limits\"\x85\x01\n" +
 	"\rReviewChanged\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x10\n" +
 	"\x03rev\x18\x02 \x01(\x04R\x03rev\x12\x14\n" +
@@ -1402,73 +1467,77 @@ func file_molchuan_node_v1_event_proto_rawDescGZIP() []byte {
 	return file_molchuan_node_v1_event_proto_rawDescData
 }
 
-var file_molchuan_node_v1_event_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_molchuan_node_v1_event_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
 var file_molchuan_node_v1_event_proto_goTypes = []any{
 	(*WatchRequest)(nil),           // 0: molchuan.node.v1.WatchRequest
 	(*WatchResponse)(nil),          // 1: molchuan.node.v1.WatchResponse
 	(*Event)(nil),                  // 2: molchuan.node.v1.Event
-	(*ReviewChanged)(nil),          // 3: molchuan.node.v1.ReviewChanged
-	(*RosterChanged)(nil),          // 4: molchuan.node.v1.RosterChanged
-	(*Hello)(nil),                  // 5: molchuan.node.v1.Hello
-	(*AgentsChanged)(nil),          // 6: molchuan.node.v1.AgentsChanged
-	(*WorkspaceChanged)(nil),       // 7: molchuan.node.v1.WorkspaceChanged
-	(*WorkspaceRemoved)(nil),       // 8: molchuan.node.v1.WorkspaceRemoved
-	(*TerminalChanged)(nil),        // 9: molchuan.node.v1.TerminalChanged
-	(*TerminalRemoved)(nil),        // 10: molchuan.node.v1.TerminalRemoved
-	(*SessionChanged)(nil),         // 11: molchuan.node.v1.SessionChanged
-	(*SessionRemoved)(nil),         // 12: molchuan.node.v1.SessionRemoved
-	(*ItemsChanged)(nil),           // 13: molchuan.node.v1.ItemsChanged
-	(*ItemDelta)(nil),              // 14: molchuan.node.v1.ItemDelta
-	(*TaskChanged)(nil),            // 15: molchuan.node.v1.TaskChanged
-	(*SessionCommandsChanged)(nil), // 16: molchuan.node.v1.SessionCommandsChanged
-	(*SettingsChanged)(nil),        // 17: molchuan.node.v1.SettingsChanged
-	(*BrowserTabChanged)(nil),      // 18: molchuan.node.v1.BrowserTabChanged
-	(*BrowserTabRemoved)(nil),      // 19: molchuan.node.v1.BrowserTabRemoved
-	(*Agent)(nil),                  // 20: molchuan.node.v1.Agent
-	(*Workspace)(nil),              // 21: molchuan.node.v1.Workspace
-	(*Terminal)(nil),               // 22: molchuan.node.v1.Terminal
-	(*Session)(nil),                // 23: molchuan.node.v1.Session
-	(*Item)(nil),                   // 24: molchuan.node.v1.Item
-	(*Task)(nil),                   // 25: molchuan.node.v1.Task
-	(*SlashCommand)(nil),           // 26: molchuan.node.v1.SlashCommand
-	(*NodeSettings)(nil),           // 27: molchuan.node.v1.NodeSettings
-	(*BrowserTab)(nil),             // 28: molchuan.node.v1.BrowserTab
+	(*RateLimitsChanged)(nil),      // 3: molchuan.node.v1.RateLimitsChanged
+	(*ReviewChanged)(nil),          // 4: molchuan.node.v1.ReviewChanged
+	(*RosterChanged)(nil),          // 5: molchuan.node.v1.RosterChanged
+	(*Hello)(nil),                  // 6: molchuan.node.v1.Hello
+	(*AgentsChanged)(nil),          // 7: molchuan.node.v1.AgentsChanged
+	(*WorkspaceChanged)(nil),       // 8: molchuan.node.v1.WorkspaceChanged
+	(*WorkspaceRemoved)(nil),       // 9: molchuan.node.v1.WorkspaceRemoved
+	(*TerminalChanged)(nil),        // 10: molchuan.node.v1.TerminalChanged
+	(*TerminalRemoved)(nil),        // 11: molchuan.node.v1.TerminalRemoved
+	(*SessionChanged)(nil),         // 12: molchuan.node.v1.SessionChanged
+	(*SessionRemoved)(nil),         // 13: molchuan.node.v1.SessionRemoved
+	(*ItemsChanged)(nil),           // 14: molchuan.node.v1.ItemsChanged
+	(*ItemDelta)(nil),              // 15: molchuan.node.v1.ItemDelta
+	(*TaskChanged)(nil),            // 16: molchuan.node.v1.TaskChanged
+	(*SessionCommandsChanged)(nil), // 17: molchuan.node.v1.SessionCommandsChanged
+	(*SettingsChanged)(nil),        // 18: molchuan.node.v1.SettingsChanged
+	(*BrowserTabChanged)(nil),      // 19: molchuan.node.v1.BrowserTabChanged
+	(*BrowserTabRemoved)(nil),      // 20: molchuan.node.v1.BrowserTabRemoved
+	(*AgentRateLimits)(nil),        // 21: molchuan.node.v1.AgentRateLimits
+	(*Agent)(nil),                  // 22: molchuan.node.v1.Agent
+	(*Workspace)(nil),              // 23: molchuan.node.v1.Workspace
+	(*Terminal)(nil),               // 24: molchuan.node.v1.Terminal
+	(*Session)(nil),                // 25: molchuan.node.v1.Session
+	(*Item)(nil),                   // 26: molchuan.node.v1.Item
+	(*Task)(nil),                   // 27: molchuan.node.v1.Task
+	(*SlashCommand)(nil),           // 28: molchuan.node.v1.SlashCommand
+	(*NodeSettings)(nil),           // 29: molchuan.node.v1.NodeSettings
+	(*BrowserTab)(nil),             // 30: molchuan.node.v1.BrowserTab
 }
 var file_molchuan_node_v1_event_proto_depIdxs = []int32{
 	2,  // 0: molchuan.node.v1.WatchResponse.event:type_name -> molchuan.node.v1.Event
-	5,  // 1: molchuan.node.v1.Event.hello:type_name -> molchuan.node.v1.Hello
-	7,  // 2: molchuan.node.v1.Event.workspace:type_name -> molchuan.node.v1.WorkspaceChanged
-	8,  // 3: molchuan.node.v1.Event.workspace_removed:type_name -> molchuan.node.v1.WorkspaceRemoved
-	11, // 4: molchuan.node.v1.Event.session:type_name -> molchuan.node.v1.SessionChanged
-	12, // 5: molchuan.node.v1.Event.session_removed:type_name -> molchuan.node.v1.SessionRemoved
-	13, // 6: molchuan.node.v1.Event.items:type_name -> molchuan.node.v1.ItemsChanged
-	14, // 7: molchuan.node.v1.Event.delta:type_name -> molchuan.node.v1.ItemDelta
-	6,  // 8: molchuan.node.v1.Event.agents:type_name -> molchuan.node.v1.AgentsChanged
-	9,  // 9: molchuan.node.v1.Event.terminal:type_name -> molchuan.node.v1.TerminalChanged
-	10, // 10: molchuan.node.v1.Event.terminal_removed:type_name -> molchuan.node.v1.TerminalRemoved
-	15, // 11: molchuan.node.v1.Event.task:type_name -> molchuan.node.v1.TaskChanged
-	16, // 12: molchuan.node.v1.Event.commands:type_name -> molchuan.node.v1.SessionCommandsChanged
-	17, // 13: molchuan.node.v1.Event.settings:type_name -> molchuan.node.v1.SettingsChanged
-	4,  // 14: molchuan.node.v1.Event.roster:type_name -> molchuan.node.v1.RosterChanged
-	18, // 15: molchuan.node.v1.Event.browser_tab:type_name -> molchuan.node.v1.BrowserTabChanged
-	19, // 16: molchuan.node.v1.Event.browser_tab_removed:type_name -> molchuan.node.v1.BrowserTabRemoved
-	3,  // 17: molchuan.node.v1.Event.review:type_name -> molchuan.node.v1.ReviewChanged
-	20, // 18: molchuan.node.v1.AgentsChanged.agents:type_name -> molchuan.node.v1.Agent
-	21, // 19: molchuan.node.v1.WorkspaceChanged.workspace:type_name -> molchuan.node.v1.Workspace
-	22, // 20: molchuan.node.v1.TerminalChanged.terminal:type_name -> molchuan.node.v1.Terminal
-	23, // 21: molchuan.node.v1.SessionChanged.session:type_name -> molchuan.node.v1.Session
-	24, // 22: molchuan.node.v1.ItemsChanged.upsert:type_name -> molchuan.node.v1.Item
-	25, // 23: molchuan.node.v1.TaskChanged.task:type_name -> molchuan.node.v1.Task
-	26, // 24: molchuan.node.v1.SessionCommandsChanged.commands:type_name -> molchuan.node.v1.SlashCommand
-	27, // 25: molchuan.node.v1.SettingsChanged.settings:type_name -> molchuan.node.v1.NodeSettings
-	28, // 26: molchuan.node.v1.BrowserTabChanged.tab:type_name -> molchuan.node.v1.BrowserTab
-	0,  // 27: molchuan.node.v1.EventService.Watch:input_type -> molchuan.node.v1.WatchRequest
-	1,  // 28: molchuan.node.v1.EventService.Watch:output_type -> molchuan.node.v1.WatchResponse
-	28, // [28:29] is the sub-list for method output_type
-	27, // [27:28] is the sub-list for method input_type
-	27, // [27:27] is the sub-list for extension type_name
-	27, // [27:27] is the sub-list for extension extendee
-	0,  // [0:27] is the sub-list for field type_name
+	6,  // 1: molchuan.node.v1.Event.hello:type_name -> molchuan.node.v1.Hello
+	8,  // 2: molchuan.node.v1.Event.workspace:type_name -> molchuan.node.v1.WorkspaceChanged
+	9,  // 3: molchuan.node.v1.Event.workspace_removed:type_name -> molchuan.node.v1.WorkspaceRemoved
+	12, // 4: molchuan.node.v1.Event.session:type_name -> molchuan.node.v1.SessionChanged
+	13, // 5: molchuan.node.v1.Event.session_removed:type_name -> molchuan.node.v1.SessionRemoved
+	14, // 6: molchuan.node.v1.Event.items:type_name -> molchuan.node.v1.ItemsChanged
+	15, // 7: molchuan.node.v1.Event.delta:type_name -> molchuan.node.v1.ItemDelta
+	7,  // 8: molchuan.node.v1.Event.agents:type_name -> molchuan.node.v1.AgentsChanged
+	10, // 9: molchuan.node.v1.Event.terminal:type_name -> molchuan.node.v1.TerminalChanged
+	11, // 10: molchuan.node.v1.Event.terminal_removed:type_name -> molchuan.node.v1.TerminalRemoved
+	16, // 11: molchuan.node.v1.Event.task:type_name -> molchuan.node.v1.TaskChanged
+	17, // 12: molchuan.node.v1.Event.commands:type_name -> molchuan.node.v1.SessionCommandsChanged
+	18, // 13: molchuan.node.v1.Event.settings:type_name -> molchuan.node.v1.SettingsChanged
+	5,  // 14: molchuan.node.v1.Event.roster:type_name -> molchuan.node.v1.RosterChanged
+	19, // 15: molchuan.node.v1.Event.browser_tab:type_name -> molchuan.node.v1.BrowserTabChanged
+	20, // 16: molchuan.node.v1.Event.browser_tab_removed:type_name -> molchuan.node.v1.BrowserTabRemoved
+	4,  // 17: molchuan.node.v1.Event.review:type_name -> molchuan.node.v1.ReviewChanged
+	3,  // 18: molchuan.node.v1.Event.rate_limits:type_name -> molchuan.node.v1.RateLimitsChanged
+	21, // 19: molchuan.node.v1.RateLimitsChanged.limits:type_name -> molchuan.node.v1.AgentRateLimits
+	22, // 20: molchuan.node.v1.AgentsChanged.agents:type_name -> molchuan.node.v1.Agent
+	23, // 21: molchuan.node.v1.WorkspaceChanged.workspace:type_name -> molchuan.node.v1.Workspace
+	24, // 22: molchuan.node.v1.TerminalChanged.terminal:type_name -> molchuan.node.v1.Terminal
+	25, // 23: molchuan.node.v1.SessionChanged.session:type_name -> molchuan.node.v1.Session
+	26, // 24: molchuan.node.v1.ItemsChanged.upsert:type_name -> molchuan.node.v1.Item
+	27, // 25: molchuan.node.v1.TaskChanged.task:type_name -> molchuan.node.v1.Task
+	28, // 26: molchuan.node.v1.SessionCommandsChanged.commands:type_name -> molchuan.node.v1.SlashCommand
+	29, // 27: molchuan.node.v1.SettingsChanged.settings:type_name -> molchuan.node.v1.NodeSettings
+	30, // 28: molchuan.node.v1.BrowserTabChanged.tab:type_name -> molchuan.node.v1.BrowserTab
+	0,  // 29: molchuan.node.v1.EventService.Watch:input_type -> molchuan.node.v1.WatchRequest
+	1,  // 30: molchuan.node.v1.EventService.Watch:output_type -> molchuan.node.v1.WatchResponse
+	30, // [30:31] is the sub-list for method output_type
+	29, // [29:30] is the sub-list for method input_type
+	29, // [29:29] is the sub-list for extension type_name
+	29, // [29:29] is the sub-list for extension extendee
+	0,  // [0:29] is the sub-list for field type_name
 }
 
 func init() { file_molchuan_node_v1_event_proto_init() }
@@ -1482,6 +1551,7 @@ func file_molchuan_node_v1_event_proto_init() {
 	file_molchuan_node_v1_session_proto_init()
 	file_molchuan_node_v1_system_proto_init()
 	file_molchuan_node_v1_terminal_proto_init()
+	file_molchuan_node_v1_usage_proto_init()
 	file_molchuan_node_v1_workspace_proto_init()
 	file_molchuan_node_v1_event_proto_msgTypes[2].OneofWrappers = []any{
 		(*Event_Hello)(nil),
@@ -1501,6 +1571,7 @@ func file_molchuan_node_v1_event_proto_init() {
 		(*Event_BrowserTab)(nil),
 		(*Event_BrowserTabRemoved)(nil),
 		(*Event_Review)(nil),
+		(*Event_RateLimits)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -1508,7 +1579,7 @@ func file_molchuan_node_v1_event_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_molchuan_node_v1_event_proto_rawDesc), len(file_molchuan_node_v1_event_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   20,
+			NumMessages:   21,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

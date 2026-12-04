@@ -32,6 +32,7 @@ import molchuan.node.v1.GitServiceClient
 import molchuan.node.v1.PortServiceClient
 import molchuan.node.v1.SessionServiceClient
 import molchuan.node.v1.SystemServiceClient
+import molchuan.node.v1.UsageServiceClient as NodeUsageServiceClient
 import molchuan.node.v1.WorkspaceServiceClient
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -147,6 +148,7 @@ class Hub(val entries: Entries) {
             git = GitServiceClient(node),
             ports = PortServiceClient(quietNode),
             system = SystemServiceClient(node),
+            usage = NodeUsageServiceClient(node),
         )
     }
 
@@ -389,6 +391,7 @@ class NodeApi(
     val git: GitServiceClient,
     val ports: PortServiceClient,
     val system: SystemServiceClient,
+    val usage: NodeUsageServiceClient,
 )
 
 private fun parseUploadedAttachment(json: String): UploadedAttachment {

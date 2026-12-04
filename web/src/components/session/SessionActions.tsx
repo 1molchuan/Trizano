@@ -3,7 +3,7 @@
 // follows t3code (MIT License, see web/LICENSE-t3code):
 // apps/web/src/components/threadActionMenu.logic.ts.
 
-import { useNavigate, useParams } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
@@ -31,7 +31,7 @@ import { editorOf, openIn, useCanOpenIn } from "~/lib/openIn";
 import { isDiscussionSession } from "~/lib/discussion";
 import { getSetting, useSetting } from "~/lib/settings";
 import { nodeApi } from "~/rpc/client";
-import { splitSession } from "~/state/split";
+import { MAX_PANES, countLeaves, findSessionLeaf, splitSession, useSplitSession } from "~/state/split";
 import { sessionIdOf, useNode } from "~/state/store";
 import { putSession } from "~/state/sync";
 import { attempt, toast } from "~/state/toast";
@@ -138,7 +138,11 @@ export function useSessionActions(
   const editor = useSetting("editor");
   const canOpenIn = useCanOpenIn();
   const navigate = useNavigate();
-  const params = useParams({ strict: false });
+  const pathname = useLocation({ select: (l) => l.pathname });
+  const splitRoot = useSplitSession((s) => s.root);
+  const inStage = pathname === "/" || pathname.startsWith("/s/");
+  const alreadyOpen = findSessionLeaf(splitRoot, nodeId, session.name) !== undefined;
+  const splitFull = countLeaves(splitRoot) >= MAX_PANES && !alreadyOpen;
   // The session's own checkout; none when its workspace was removed under it.
   const root = session.worktreePath || node.workspaces[session.workspace]?.path;
   const agent = node.agents.find((a) => a.id === session.agent);
@@ -152,7 +156,7 @@ export function useSessionActions(
     if (res) void navigate({ to: "/t/$node/$terminal", params: { node: nodeId, terminal: res.terminal!.name.slice("terminals/".length) } });
   };
   const remove = async () => {
-    if ((await removeSession(nodeId, session)) && params.node === nodeId && params.session === id) void navigate({ to: "/" });
+    if (await removeSession(nodeId, session)) splitSession.forget(nodeId, session.name);
   };
 
   const actions: (SessionAction | false)[] = [
@@ -169,7 +173,11 @@ export function useSessionActions(
       id: "split-open",
       label: "在右侧分屏打开",
       icon: Columns2Icon,
-      run: () => splitSession.open(nodeId, session.name),
+      disabled: splitFull,
+      run: () => {
+        splitSession.openBeside(nodeId, session.name);
+        if (!inStage) void navigate({ to: "/s/$node/$session", params: { node: nodeId, session: id } });
+      },
     },
     session.pinned
       ? { id: "unpin", label: "取消置顶", icon: PinOffIcon, run: () => setPinned(nodeId, session, false) }
@@ -188,7 +196,7 @@ export function useSessionActions(
       },
     !isDiscussionSession(session) && {
       id: "native",
-      label: "在终端打开原生界面",
+      label: "在终端打开原版 CLI",
       icon: SquareTerminalIcon,
       disabled: !agent || agent.unavailableReason !== "",
       run: () => void openNative(),

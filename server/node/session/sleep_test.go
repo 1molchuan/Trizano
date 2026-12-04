@@ -148,3 +148,55 @@ func TestStreamedTextSurvivesStop(t *testing.T) {
 		t.Errorf("stored timeline %q", got)
 	}
 }
+
+func TestArchiveClosesIdleConn(t *testing.T) {
+	d := &fakeDriver{catalog: testCatalog()}
+	m := newManager(t, d)
+
+	s, created := create(t, m, &nodev1.CreateSessionRequest{Text: "hello"})
+	waitState(t, s, nodev1.SessionState_SESSION_STATE_IDLE)
+	conn0 := d.conn(0)
+	if asleep(s) {
+		t.Fatal("idle session with open conn should be awake")
+	}
+
+	yes := true
+	updated, err := s.Update(t.Context(), &nodev1.UpdateSessionRequest{Name: created.Name, Archived: &yes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.ArchiveTime == nil {
+		t.Fatal("expected archive_time to be set")
+	}
+	d.mu.Lock()
+	closed0 := conn0.closed
+	d.mu.Unlock()
+	if !closed0 {
+		t.Fatal("archiving an idle session did not close its agent conn")
+	}
+	if !asleep(s) {
+		t.Fatal("archiving an idle session did not put its timeline to sleep")
+	}
+
+	// Archiving a running session keeps its agent process alive.
+	if err := s.Send(t.Context(), "long", nil); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, s, nodev1.SessionState_SESSION_STATE_RUNNING)
+	conn1 := d.conn(1)
+	updated, err = s.Update(t.Context(), &nodev1.UpdateSessionRequest{Name: created.Name, Archived: &yes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.ArchiveTime == nil {
+		t.Fatal("expected archive_time to be set on running session")
+	}
+	d.mu.Lock()
+	closed1 := conn1.closed
+	d.mu.Unlock()
+	if closed1 {
+		t.Fatal("archiving a running session must not close its agent conn")
+	}
+	conn1.emit(driver.TurnEnded{})
+	waitState(t, s, nodev1.SessionState_SESSION_STATE_IDLE)
+}
