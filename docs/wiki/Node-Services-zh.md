@@ -1,6 +1,6 @@
 # 节点工作台服务
 
-> 🌐 English version not available yet · **简体中文**
+> 🌐 [English](Node-Services.md) · **简体中文**
 
 本页列出 `proto/molchuan/node/v1/*.proto` 定义的全部节点服务，并逐一拆解节点为客户端提供的工作台能力——文件、审阅基线、Git 与 worktree、端口发现、预览隧道、托管浏览器、主机遥测、用量与订阅额度、项目脚本，以及节点上的非 RPC HTTP 端点。适合查阅节点 API 契约或修改对应服务的开发者。
 
@@ -46,6 +46,8 @@
 3. 若上述未命中，再通过 `git rev-parse --git-common-dir` 检查是否与某个已注册工作区共享仓库的关联 worktree。
 
 ## 审阅基线（`ReviewService`）
+
+![审阅基线与 Git 暂存区的区别](../assets/review-vs-git-zh.svg)
 
 `ReviewService`（`server/node/svc_review.go`、`server/node/review/`）按工作区目录跟踪“当前磁盘相对上次接受基线”的全部变更，完全独立于 git 暂存区，且不区分变更来源（智能体编辑工具、shell 命令或外部编辑器）。
 
