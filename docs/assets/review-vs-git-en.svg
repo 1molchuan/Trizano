@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 480" width="1080" height="480" fill="none">
+  <defs>
+    <linearGradient id="g-terra" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#F29F7A"/>
+      <stop offset="100%" stop-color="#D97757"/>
+    </linearGradient>
+    <linearGradient id="g-teal" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#3FC076"/>
+      <stop offset="100%" stop-color="#2E83FF"/>
+    </linearGradient>
+    <linearGradient id="g-violet" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#B58FFF"/>
+      <stop offset="100%" stop-color="#6C56EB"/>
+    </linearGradient>
+    <linearGradient id="g-tri" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#F29F7A"/>
+      <stop offset="50%" stop-color="#3FC076"/>
+      <stop offset="100%" stop-color="#B58FFF"/>
+    </linearGradient>
+    <radialGradient id="glow-violet" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#6C56EB" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#0D0E11" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow-teal" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#3FC076" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#0D0E11" stop-opacity="0"/>
+    </radialGradient>
+    <marker id="arr-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#7A8198"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#3FC076"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#2E83FF"/>
+    </marker>
+    <marker id="arr-terra" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#D97757"/>
+    </marker>
+    <marker id="arr-violet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#B58FFF"/>
+    </marker>
+  </defs>
+  <style>
+    .t { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Liberation Sans', Helvetica, Arial, sans-serif; }
+    .m { font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace; }
+  </style>
+  <rect x="0.75" y="0.75" width="1078.5" height="478.5" rx="16" fill="#0D0E11" stroke="#262934" stroke-width="1.5"/>
+  <rect x="36" y="28" width="4" height="22" rx="2" fill="url(#g-tri)"/>
+  <text x="50" y="45" class="t" font-size="19" font-weight="700" fill="#F3F4F8">Review Baseline vs. Git Staging Area</text>
+  <text x="50" y="67" class="t" font-size="12.5" fill="#A6ACBE">Trizano tracks agent and script edits against a per-directory baseline — completely separate from git add.</text>
+
+  <!-- Left: Edits -> Working Tree -->
+  <rect x="36" y="206" width="166" height="96" rx="12" fill="#16181F" stroke="#262934" stroke-width="1.2"/>
+  <text x="119" y="238" text-anchor="middle" class="t" font-size="14" font-weight="700" fill="#F3F4F8">Edits on Disk</text>
+  <text x="119" y="262" text-anchor="middle" class="t" font-size="11.5" fill="#A6ACBE">Agent tools, shell</text>
+  <text x="119" y="280" text-anchor="middle" class="t" font-size="11.5" fill="#A6ACBE">or manual edits</text>
+
+  <line x1="202" y1="254" x2="236" y2="254" stroke="#7A8198" stroke-width="2" marker-end="url(#arr-muted)"/>
+
+  <!-- Shared Working Tree (Disk) -->
+  <rect x="242" y="192" width="188" height="124" rx="13" fill="#1C1F29" stroke="#D97757" stroke-opacity="0.65" stroke-width="1.5"/>
+  <rect x="254" y="192" width="164" height="3.5" rx="1.75" fill="url(#g-terra)"/>
+  <text x="336" y="234" text-anchor="middle" class="t" font-size="15.5" font-weight="700" fill="#F3F4F8">Working Tree</text>
+  <text x="336" y="258" text-anchor="middle" class="t" font-size="12" fill="#A6ACBE">Current files on disk</text>
+    <rect x="264" y="274" width="144" height="24" rx="12.0" fill="#0D0E11" stroke="#353A4A" stroke-width="1"/>
+  <text x="336.0" y="289.85" text-anchor="middle" class="t" font-size="11" font-weight="600" fill="#F29F7A">Diff vs. both tracks</text>
+
+  <!-- Branch arrows from Working Tree to Top (Review) and Bottom (Git) -->
+  <path d="M 430 226 C 464 226, 464 188, 502 188" stroke="#B58FFF" stroke-width="2" marker-end="url(#arr-violet)"/>
+  <path d="M 430 282 C 464 282, 464 340, 502 340" stroke="#2E83FF" stroke-width="2" marker-end="url(#arr-blue)"/>
+
+  <!-- TOP RAIL: Trizano Review Baseline -->
+  <rect x="508" y="120" width="536" height="162" rx="14" fill="#16181F" stroke="#6C56EB" stroke-opacity="0.65" stroke-width="1.3"/>
+    <rect x="524" y="132" width="280" height="22" rx="11.0" fill="#201B33" stroke="#6C56EB" stroke-width="1"/>
+  <text x="664.0" y="146.57" text-anchor="middle" class="t" font-size="10.2" font-weight="600" fill="#B58FFF">TRIZANO REVIEW BASELINE (INDEPENDENT)</text>
+  <text x="524" y="176" class="t" font-size="15" font-weight="700" fill="#F3F4F8">Per-Directory Baseline</text>
+  <text x="524" y="196" class="t" font-size="11.5" fill="#A6ACBE">Git mode: commit + dirty overrides  ·  Non-git: snapshot</text>
+
+  <!-- Accept Box -->
+  <rect x="524" y="210" width="248" height="58" rx="9" fill="#13221D" stroke="#3FC076" stroke-opacity="0.55" stroke-width="1.1"/>
+  <text x="536" y="231" class="t" font-size="12.5" font-weight="700" fill="#3FC076">✓  Accept (file or hunk)</text>
+  <text x="536" y="252" class="t" font-size="10.8" fill="#A6ACBE">Advances baseline — disk &amp; Git untouched</text>
+
+  <!-- Reject Box -->
+  <rect x="782" y="210" width="248" height="58" rx="9" fill="#26191A" stroke="#D97757" stroke-opacity="0.6" stroke-width="1.1"/>
+  <text x="794" y="231" class="t" font-size="12.5" font-weight="700" fill="#F29F7A">↩  Reject (file or hunk)</text>
+  <text x="794" y="252" class="t" font-size="10.8" fill="#A6ACBE">Restores baseline (deletes new files)</text>
+
+  <!-- Reject writes back to disk arrow (generous clearance below subtitle) -->
+  <path d="M 906 210 C 906 175, 906 104, 620 104 C 362 104, 336 126, 336 186" stroke="#D97757" stroke-opacity="0.78" stroke-width="1.7" stroke-dasharray="5 3.5" marker-end="url(#arr-terra)"/>
+  <rect x="530" y="92" width="208" height="22" rx="11" fill="#241916" stroke="#D97757" stroke-opacity="0.5" stroke-width="1"/>
+  <text x="634" y="106.5" text-anchor="middle" class="t" font-size="10.5" font-weight="650" fill="#F29F7A">Only Reject writes back to disk</text>
+
+  <!-- BOTTOM RAIL: Standard Git Workflow -->
+  <rect x="508" y="298" width="536" height="100" rx="14" fill="#16181F" stroke="#2E83FF" stroke-opacity="0.45" stroke-width="1.3"/>
+    <rect x="524" y="310" width="306" height="22" rx="11.0" fill="#142033" stroke="#2E83FF" stroke-width="1"/>
+  <text x="677.0" y="324.57" text-anchor="middle" class="t" font-size="10.2" font-weight="600" fill="#2E83FF">STANDARD GIT WORKFLOW (UNTOUCHED BY ACCEPT)</text>
+
+  <rect x="524" y="340" width="218" height="46" rx="9" fill="#0D0E11" stroke="#353A4A" stroke-width="1"/>
+  <text x="538" y="359" class="t" font-size="13" font-weight="700" fill="#F3F4F8">Git Staging (Index)</text>
+  <text x="538" y="376" class="m" font-size="10.8" fill="#2E83FF">git add / Stage hunks</text>
+
+  <line x1="744" y1="363" x2="800" y2="363" stroke="#2E83FF" stroke-width="2" marker-end="url(#arr-blue)"/>
+
+  <rect x="808" y="340" width="222" height="46" rx="9" fill="#0D0E11" stroke="#353A4A" stroke-width="1"/>
+  <text x="822" y="359" class="t" font-size="13" font-weight="700" fill="#F3F4F8">Git Commit</text>
+  <text x="822" y="376" class="m" font-size="10.8" fill="#3FC076">git commit &amp; push</text>
+
+  <!-- Bottom Summary Strip -->
+  <rect x="36" y="416" width="492" height="44" rx="10" fill="#16181F" stroke="#6C56EB" stroke-opacity="0.4" stroke-width="1"/>
+  <text x="54" y="442" class="t" font-size="11.8" font-weight="700" fill="#B58FFF">Review Baseline answers:</text>
+  <text x="204" y="442" class="t" font-size="11.8" fill="#A6ACBE">&quot;Have I inspected what changed since my last check?&quot;</text>
+
+  <rect x="552" y="416" width="492" height="44" rx="10" fill="#16181F" stroke="#2E83FF" stroke-opacity="0.4" stroke-width="1"/>
+  <text x="570" y="442" class="t" font-size="11.8" font-weight="700" fill="#2E83FF">Git Staging answers:</text>
+  <text x="694" y="442" class="t" font-size="11.8" fill="#A6ACBE">&quot;Which exact hunks belong in my next git commit?&quot;</text>
+</svg>

@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 475" width="1080" height="475" fill="none">
+  <defs>
+    <linearGradient id="g-terra" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#F29F7A"/>
+      <stop offset="100%" stop-color="#D97757"/>
+    </linearGradient>
+    <linearGradient id="g-teal" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#3FC076"/>
+      <stop offset="100%" stop-color="#2E83FF"/>
+    </linearGradient>
+    <linearGradient id="g-violet" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#B58FFF"/>
+      <stop offset="100%" stop-color="#6C56EB"/>
+    </linearGradient>
+    <linearGradient id="g-tri" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#F29F7A"/>
+      <stop offset="50%" stop-color="#3FC076"/>
+      <stop offset="100%" stop-color="#B58FFF"/>
+    </linearGradient>
+    <radialGradient id="glow-violet" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#6C56EB" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#0D0E11" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow-teal" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#3FC076" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#0D0E11" stop-opacity="0"/>
+    </radialGradient>
+    <marker id="arr-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#7A8198"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#3FC076"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#2E83FF"/>
+    </marker>
+    <marker id="arr-terra" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#D97757"/>
+    </marker>
+    <marker id="arr-violet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#B58FFF"/>
+    </marker>
+  </defs>
+  <style>
+    .t { font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Segoe UI', sans-serif; }
+    .m { font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace; }
+  </style>
+  <rect x="0.75" y="0.75" width="1078.5" height="473.5" rx="16" fill="#0D0E11" stroke="#262934" stroke-width="1.5"/>
+  <rect x="36" y="28" width="4" height="22" rx="2" fill="url(#g-tri)"/>
+  <text x="50" y="45" class="t" font-size="19" font-weight="700" fill="#F3F4F8">节点接入方式对比：Hub 主动连出 vs 反向节点连回</text>
+  <text x="50" y="67" class="t" font-size="12.5" fill="#A6ACBE">两种方式最终承载同一套 h2c 通道；远端无需预装运行时，节点不对外监听 TCP 端口。</text>
+
+  <!-- TOP BAND: MODE A -->
+  <rect x="36" y="96" width="1008" height="172" rx="14" fill="#16181F" stroke="#262934" stroke-width="1.3"/>
+  <rect x="36" y="108" width="4" height="148" rx="2" fill="#D97757"/>
+    <rect x="56" y="110" width="172" height="24" rx="12.0" fill="#291D19" stroke="#D97757" stroke-width="1"/>
+  <text x="142.0" y="125.78" text-anchor="middle" class="t" font-size="10.8" font-weight="600" fill="#F29F7A">方式 A · Hub 主动连出</text>
+  <text x="242" y="126" class="t" font-size="12" fill="#A6ACBE">适合本机，或 Hub 可经 OpenSSH / Tailscale 直达的机器</text>
+
+  <rect x="56" y="150" width="176" height="96" rx="11" fill="#1C1F29" stroke="#6C56EB" stroke-opacity="0.6" stroke-width="1.2"/>
+  <text x="144" y="182" text-anchor="middle" class="t" font-size="15" font-weight="700" fill="#F3F4F8">Hub</text>
+  <text x="144" y="202" text-anchor="middle" class="m" font-size="11.5" fill="#B58FFF">trizano-carbon</text>
+  <text x="144" y="226" text-anchor="middle" class="t" font-size="11" fill="#7A8198">主动发起连接</text>
+
+  <!-- Arrow Hub -> 4 Nodes (solid terracotta shaft) -->
+  <line x1="238" y1="198" x2="394" y2="198" stroke="#D97757" stroke-width="2.4" marker-end="url(#arr-terra)"/>
+  <text x="315" y="185" text-anchor="middle" class="m" font-size="11.5" font-weight="600" fill="#F29F7A">stdio → h2c</text>
+  <text x="315" y="218" text-anchor="middle" class="t" font-size="11" fill="#A6ACBE">自动分发 trizano-h3</text>
+
+  <!-- 2x2 Grid of 4 Dial-out Node Types -->
+  <rect x="404" y="146" width="302" height="48" rx="9" fill="#0D0E11" stroke="#3FC076" stroke-opacity="0.4" stroke-width="1"/>
+  <text x="418" y="166" class="t" font-size="12.5" font-weight="700" fill="#F3F4F8">本机节点</text>
+  <text x="418" y="184" class="m" font-size="10.8" fill="#3FC076">attach ⇄ run/node.sock</text>
+
+  <rect x="720" y="146" width="302" height="48" rx="9" fill="#0D0E11" stroke="#D97757" stroke-opacity="0.45" stroke-width="1"/>
+  <text x="734" y="166" class="t" font-size="12.5" font-weight="700" fill="#F3F4F8">SSH 节点（Linux / macOS）</text>
+  <text x="734" y="184" class="m" font-size="10.8" fill="#F29F7A">ssh -T → attach (ControlMaster)</text>
+
+  <rect x="404" y="204" width="302" height="48" rx="9" fill="#0D0E11" stroke="#2E83FF" stroke-opacity="0.4" stroke-width="1"/>
+  <text x="418" y="224" class="t" font-size="12.5" font-weight="700" fill="#F3F4F8">WSL 分发节点</text>
+  <text x="418" y="242" class="m" font-size="10.8" fill="#2E83FF">[ssh] wsl.exe -d &lt;distro&gt; --exec</text>
+
+  <rect x="720" y="204" width="302" height="48" rx="9" fill="#0D0E11" stroke="#6C56EB" stroke-opacity="0.45" stroke-width="1"/>
+  <text x="734" y="224" class="t" font-size="12.5" font-weight="700" fill="#F3F4F8">Windows 原生节点</text>
+  <text x="734" y="242" class="m" font-size="10.8" fill="#B58FFF">ssh cmd/PS + sftp → attach</text>
+
+  <!-- BOTTOM BAND: MODE B -->
+  <rect x="36" y="284" width="1008" height="170" rx="14" fill="#16181F" stroke="#262934" stroke-width="1.3"/>
+  <rect x="36" y="296" width="4" height="146" rx="2" fill="#6C56EB"/>
+    <rect x="56" y="298" width="264" height="24" rx="12.0" fill="#201B33" stroke="#6C56EB" stroke-width="1"/>
+  <text x="188.0" y="313.78" text-anchor="middle" class="t" font-size="10.8" font-weight="600" fill="#B58FFF">方式 B · 反向节点主动连回（穿透 NAT）</text>
+  <text x="334" y="314" class="t" font-size="12" fill="#A6ACBE">无需公网 IP、无需端口转发、无需开启 sshd</text>
+
+  <rect x="56" y="338" width="176" height="96" rx="11" fill="#1C1F29" stroke="#6C56EB" stroke-opacity="0.6" stroke-width="1.2"/>
+  <text x="144" y="370" text-anchor="middle" class="t" font-size="15" font-weight="700" fill="#F3F4F8">Hub + HTTPS</text>
+  <text x="144" y="390" text-anchor="middle" class="m" font-size="11.5" fill="#3FC076">/nodes-connect</text>
+  <text x="144" y="414" text-anchor="middle" class="t" font-size="11" fill="#7A8198">接受已批准节点连入</text>
+
+  <!-- Firewall dashed barrier (behind arrow) -->
+  <line x1="490" y1="348" x2="490" y2="438" stroke="#D97757" stroke-opacity="0.7" stroke-width="2" stroke-dasharray="5 4"/>
+  <rect x="440" y="328" width="100" height="20" rx="4" fill="#291D19" stroke="#D97757" stroke-opacity="0.6" stroke-width="1"/>
+  <text x="490" y="341.5" text-anchor="middle" class="t" font-size="9.5" font-weight="700" fill="#F29F7A">NAT / 防火墙</text>
+
+  <!-- Reverse arrow FROM Node (right) THROUGH Firewall TO Hub (left) (solid violet shaft!) -->
+  <line x1="566" y1="388" x2="242" y2="388" stroke="#B58FFF" stroke-width="2.6" marker-end="url(#arr-violet)"/>
+  <text x="358" y="375" text-anchor="middle" class="m" font-size="11.5" font-weight="600" fill="#B58FFF">主动出站 WS /nodes-connect</text>
+  <text x="358" y="409" text-anchor="middle" class="t" font-size="11.5" fill="#3FC076">钉公钥双向 TLS 1.3 + h2c</text>
+
+  <!-- Reverse Node card on Right (x=572..1022, w=450) -->
+  <rect x="572" y="336" width="450" height="102" rx="11" fill="#0D0E11" stroke="#6C56EB" stroke-opacity="0.65" stroke-width="1.2"/>
+  <text x="588" y="358" class="t" font-size="13.5" font-weight="700" fill="#F3F4F8">反向节点（trizano-h3）</text>
+  <text x="1006" y="358" text-anchor="end" class="t" font-size="11" fill="#7A8198">例：家里或公司内网的 win-pc / gpu-box</text>
+  <line x1="588" y1="368" x2="1006" y2="368" stroke="#262934" stroke-width="1"/>
+  <text x="588" y="391" class="m" font-size="11.2" font-weight="600" fill="#F29F7A">1. trizano-h3 join https://...</text>
+  <text x="812" y="391" class="t" font-size="11" fill="#A6ACBE">核对 6 位码批准 → 写入 entries.json</text>
+  <text x="588" y="418" class="m" font-size="11.2" font-weight="600" fill="#3FC076">2. trizano-h3 serve</text>
+  <text x="812" y="418" class="t" font-size="11" fill="#A6ACBE">常驻并自动连向名册中所有入口</text>
+</svg>
