@@ -214,7 +214,7 @@ export function NewSession({
           title: discussionDraft.title.trim(),
           text,
           attachments: attachments.map((a) => a.id),
-          ...(worktreePath ? { worktreePath } : {}),
+          worktreePath,
           discussion: {
             preset: discussionDraft.preset,
             maxRounds: discussionDraft.maxRounds,
@@ -241,7 +241,7 @@ export function NewSession({
         ...choice,
         text,
         attachments: attachments.map((a) => a.id),
-        ...(worktreePath ? { worktreePath } : {}),
+        worktreePath,
       }),
     );
     if (!res) return false;

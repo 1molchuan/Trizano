@@ -13,7 +13,7 @@ import {
   RefreshCwIcon,
   Trash2Icon,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import type { Worktree } from "@molchuan/proto/node/v1/git";
 import type { Session } from "@molchuan/proto/node/v1/session";
@@ -21,7 +21,7 @@ import type { Session } from "@molchuan/proto/node/v1/session";
 import { AgentIcon } from "~/components/AgentIcon";
 import { GitTabs } from "~/components/panes/diff/GitTabs";
 import { RemoveWorktreeDialog } from "~/components/panes/diff/RemoveWorktreeDialog";
-import { isViewedWorktree, removeDisabledReason, worktreeArg, worktreeSessions } from "~/components/panes/diff/worktrees";
+import { removeDisabledReason, worktreeArg, worktreeSessions } from "~/components/panes/diff/worktrees";
 import { PaneEmpty } from "~/components/panes/PaneEmpty";
 import { PaneButton, PaneFrame } from "~/components/panes/PaneFrame";
 import type { PaneProps } from "~/components/panes/registry";
@@ -31,7 +31,7 @@ import { Button } from "~/components/ui/button";
 import { Hint } from "~/components/ui/hint";
 import { Spinner } from "~/components/ui/spinner";
 import { formatRelativeTime } from "~/lib/format";
-import { loadWorktrees, useWorktrees, worktreeOf } from "~/lib/git";
+import { useWorktrees, worktreeOf } from "~/lib/git";
 import { cn } from "~/lib/utils";
 import { panes } from "~/state/panes";
 import { sessionIdOf, useAppStore } from "~/state/store";
@@ -39,19 +39,10 @@ import { sessionIdOf, useAppStore } from "~/state/store";
 const EMPTY_WORKTREES: Worktree[] = [];
 
 export function WorktreesView({ scope, nodeId, session, workspace, worktree }: PaneProps & { worktree: string }) {
-  const { list, error } = useWorktrees(nodeId, workspace.name);
+  const { list, error, refresh: refreshList } = useWorktrees(nodeId, workspace.name);
   const nodeSessions = useAppStore((s) => s.nodes[nodeId]?.sessions);
   const navigate = useNavigate();
   const [removingPath, setRemovingPath] = useState<string | null>(null);
-
-  const refreshing = useRef(false);
-  const refreshList = useCallback(() => {
-    if (refreshing.current) return;
-    refreshing.current = true;
-    void loadWorktrees(nodeId, workspace.name).finally(() => {
-      refreshing.current = false;
-    });
-  }, [nodeId, workspace.name]);
 
   // Refresh when the window comes back to the foreground; no polling.
   useEffect(() => {
@@ -71,13 +62,8 @@ export function WorktreesView({ scope, nodeId, session, workspace, worktree }: P
     () => worktreeSessions(worktrees, Object.values(nodeSessions ?? {})),
     [worktrees, nodeSessions],
   );
-  const sessionWt = useMemo(() => worktreeOf(worktrees, session), [worktrees, session]);
-  const viewedWt = useMemo(
-    () => worktrees.find((w) => isViewedWorktree(w, worktree, workspace.name)),
-    [worktrees, worktree, workspace.name],
-  );
-  const viewingOwn = sessionWt && viewedWt ? sessionWt.path === viewedWt.path : worktree === session.worktreePath;
-  const ownArg = sessionWt ? worktreeArg(sessionWt, workspace.name) : session.worktreePath;
+  const sessionWt = worktreeOf(worktrees, session);
+  const viewingOwn = worktree === session.worktreePath;
   const removingWt = removingPath ? (worktrees.find((w) => w.path === removingPath) ?? null) : null;
 
   return (
@@ -97,7 +83,7 @@ export function WorktreesView({ scope, nodeId, session, workspace, worktree }: P
             size="xs"
             disabled={viewingOwn}
             className="ms-auto shrink-0"
-            onClick={() => panes.showGit(scope, "changes", ownArg)}
+            onClick={() => panes.showGit(scope, "changes", session.worktreePath)}
           >
             <CornerUpLeftIcon className="size-3" />
             回到本会话的 worktree
@@ -125,10 +111,10 @@ export function WorktreesView({ scope, nodeId, session, workspace, worktree }: P
             )}
             {worktrees.map((wt) => {
               const wtSessions = sessionsByPath.get(wt.path) ?? [];
-              const viewed = isViewedWorktree(wt, worktree, workspace.name);
+              const arg = worktreeArg(wt, workspace.name);
+              const viewed = arg === worktree;
               const isOwn = sessionWt?.path === wt.path;
               const disabledReason = removeDisabledReason(wt, wtSessions);
-              const arg = worktreeArg(wt, workspace.name);
               return (
                 <WorktreeCard
                   key={wt.path}
@@ -159,6 +145,7 @@ export function WorktreesView({ scope, nodeId, session, workspace, worktree }: P
       </div>
 
       <RemoveWorktreeDialog
+        key={removingPath}
         scope={scope}
         nodeId={nodeId}
         workspaceName={workspace.name}

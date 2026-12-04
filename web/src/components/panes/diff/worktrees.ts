@@ -13,11 +13,6 @@ export function worktreeArg(wt: Worktree, workspaceName: string): string {
   return wt.workspaces.includes(workspaceName) ? "" : wt.path;
 }
 
-/** Whether wt is the work tree currently shown by the Git pane. */
-export function isViewedWorktree(wt: Worktree, viewedWorktree: string, workspaceName: string): boolean {
-  return viewedWorktree === "" ? wt.workspaces.includes(workspaceName) : wt.path === viewedWorktree;
-}
-
 /** Groups unarchived sessions by their work tree path, running or waiting first and most recently updated first. */
 export function worktreeSessions(worktrees: Worktree[], sessions: Iterable<Session>): Map<string, Session[]> {
   const byPath = new Map<string, Session[]>();

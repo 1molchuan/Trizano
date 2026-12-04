@@ -7,7 +7,7 @@ import { SessionSchema, SessionState, type Session } from "@molchuan/proto/node/
 
 vi.mock("~/rpc/client", () => ({}));
 
-const { isViewedWorktree, removeDisabledReason, worktreeArg, worktreeSessions } = await import("./worktrees");
+const { removeDisabledReason, worktreeSessions } = await import("./worktrees");
 
 function wt(init: MessageInitShape<typeof WorktreeSchema>): Worktree {
   return create(WorktreeSchema, init);
@@ -16,24 +16,6 @@ function wt(init: MessageInitShape<typeof WorktreeSchema>): Worktree {
 function sess(init: MessageInitShape<typeof SessionSchema>): Session {
   return create(SessionSchema, { workspace: "workspaces/w1", state: SessionState.IDLE, ...init });
 }
-
-describe("worktreeArg and isViewedWorktree", () => {
-  const main = wt({ path: "/repo", main: true, workspaces: ["workspaces/w1"] });
-  const linked = wt({ path: "/repo/.wt/feat", workspaces: [] });
-
-  it("uses empty string for the worktree holding the workspace so review stays available", () => {
-    expect(worktreeArg(main, "workspaces/w1")).toBe("");
-    expect(worktreeArg(linked, "workspaces/w1")).toBe("/repo/.wt/feat");
-    expect(worktreeArg(main, "workspaces/other")).toBe("/repo");
-  });
-
-  it("identifies the currently viewed worktree for both empty string and explicit path", () => {
-    expect(isViewedWorktree(main, "", "workspaces/w1")).toBe(true);
-    expect(isViewedWorktree(linked, "", "workspaces/w1")).toBe(false);
-    expect(isViewedWorktree(linked, "/repo/.wt/feat", "workspaces/w1")).toBe(true);
-    expect(isViewedWorktree(main, "/repo/.wt/feat", "workspaces/w1")).toBe(false);
-  });
-});
 
 describe("worktreeSessions", () => {
   const main = wt({ path: "/repo", main: true, workspaces: ["workspaces/w1"] });

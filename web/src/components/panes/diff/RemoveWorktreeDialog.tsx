@@ -1,10 +1,10 @@
 // Confirmation dialog for removing a linked git worktree: archives any bound
 // unarchived sessions first, then calls RemoveWorktree and refreshes the list.
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import type { Worktree } from "@molchuan/proto/node/v1/git";
-import { SessionState, type Session } from "@molchuan/proto/node/v1/session";
+import type { Session } from "@molchuan/proto/node/v1/session";
 
 import { AgentIcon } from "~/components/AgentIcon";
 import { StatusDot, useSessionStatus } from "~/components/SessionBits";
@@ -24,7 +24,7 @@ import { removeWorktree } from "~/lib/git";
 import { nodeApi } from "~/rpc/client";
 import { panes } from "~/state/panes";
 import { putSession } from "~/state/sync";
-import { attempt, toast } from "~/state/toast";
+import { attempt } from "~/state/toast";
 
 export function RemoveWorktreeDialog({
   scope,
@@ -49,13 +49,6 @@ export function RemoveWorktreeDialog({
   const [deleteBranch, setDeleteBranch] = useState(false);
   const [removing, setRemoving] = useState(false);
 
-  useEffect(() => {
-    setForce(false);
-    setDeleteBranch(false);
-  }, [worktree?.path]);
-
-  const hasRunning = sessions.some((s) => s.state === SessionState.RUNNING);
-
   const handleConfirm = async () => {
     if (!worktree) return;
     setRemoving(true);
@@ -67,15 +60,11 @@ export function RemoveWorktreeDialog({
         if (!res) return;
         putSession(nodeId, res.session!);
       }
-      const ok = await removeWorktree(nodeId, workspaceName, worktree.path, {
-        force,
-        deleteBranch: worktree.branch ? deleteBranch : false,
-      });
+      const ok = await removeWorktree(nodeId, workspaceName, worktree.path, { force, deleteBranch });
       if (!ok) return;
       if (viewedWorktree === worktree.path) {
         panes.showGit(scope, "worktrees", currentSession.worktreePath === worktree.path ? "" : currentSession.worktreePath);
       }
-      toast("已移除 Worktree", worktree.branch || worktree.path, { tone: "success", duration: 2500 });
       onClose();
     } finally {
       setRemoving(false);
@@ -115,7 +104,6 @@ export function RemoveWorktreeDialog({
                     <DialogSessionItem key={s.name} nodeId={nodeId} session={s} />
                   ))}
                 </ul>
-                {hasRunning && <p className="text-destructive-foreground">存在运行中的会话，请先停止后再移除。</p>}
               </div>
             )}
 
@@ -159,7 +147,7 @@ export function RemoveWorktreeDialog({
 
           <AlertDialogFooter>
             <AlertDialogClose render={<Button variant="ghost" disabled={removing} />}>取消</AlertDialogClose>
-            <Button variant="destructive" disabled={removing || hasRunning} onClick={() => void handleConfirm()}>
+            <Button variant="destructive" disabled={removing} onClick={() => void handleConfirm()}>
               {removing && <Spinner className="size-3.5" />}
               {removing ? "正在移除…" : "移除"}
             </Button>
