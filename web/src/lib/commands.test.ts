@@ -44,6 +44,7 @@ function makeCtx(overrides: Partial<IdeCommandContext> = {}): IdeCommandContext 
       newTerminal: vi.fn(),
       openShortcuts: vi.fn(),
       openSettings: vi.fn(),
+      openSettingsJson: vi.fn(),
     },
     ...overrides,
   };

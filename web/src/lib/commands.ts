@@ -11,6 +11,7 @@ import { useNavHistory } from "~/components/ide/history";
 import { ideLayout, useIdeLayout, type IdeView } from "~/components/ide/layout";
 import { closeFileTab, saveFile } from "~/components/panes/files/FileEditor";
 import { confirm } from "~/components/ui/confirm";
+import { IDE_SETTINGS_URI } from "~/lib/ideSettings";
 import { keysOf, run as runCommand } from "~/lib/keybindings";
 import { isExternalPath } from "~/lib/paths";
 import { isMac } from "~/lib/platform";
@@ -84,6 +85,7 @@ export interface IdeCommandContext {
     newTerminal(): void;
     openShortcuts(): void;
     openSettings(): void;
+    openSettingsJson(): void;
   };
 }
 
@@ -207,6 +209,15 @@ export function buildIdeCommands(ctx: IdeCommandContext): IdeCommand[] {
     // Help
     { id: "help.shortcuts", menu: "help", group: 1, title: "快捷键", keys: keysOf("shortcuts.show"), run: a.openShortcuts },
     { id: "help.settings", menu: "help", group: 1, title: "设置", keys: keysOf("settings.open"), keywords: ["偏好", "选项"], run: a.openSettings },
+    {
+      id: "help.settingsJson",
+      menu: "help",
+      group: 1,
+      title: "打开 settings.json",
+      keywords: ["settings.json", "json", "偏好", "配置"],
+      disabled: !ctx.hasWorkspace,
+      run: a.openSettingsJson,
+    },
   ];
   return commands;
 }
@@ -327,6 +338,7 @@ export function useIdeCommands(target: IdeTarget | undefined): IdeCommand[] {
           newTerminal: () => runCommand("terminal.new"),
           openShortcuts: () => runCommand("shortcuts.show"),
           openSettings: () => runCommand("settings.open"),
+          openSettingsJson: () => target && panes.showFile(key, IDE_SETTINGS_URI),
         },
       }),
     [target, key, active, hasEditor, files.tabs.length, nav.canBack, nav.canForward, layout.sidebar, layout.panel, layout.aux, codeWrap, minimap, fileScripts, wsScripts],

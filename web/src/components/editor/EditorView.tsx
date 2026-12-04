@@ -2,13 +2,14 @@
 // (docs/ide.md §7, §12, §13).
 
 import { Code, ConnectError } from "@connectrpc/connect";
-import { FileQuestionIcon, MessageSquareQuoteIcon } from "lucide-react";
+import { AlertCircleIcon, FileQuestionIcon, MessageSquareQuoteIcon } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { PaneEmpty } from "~/components/panes/PaneEmpty";
 import { Skeleton } from "~/components/ui/skeleton";
+import { IDE_SETTINGS_URI, ideSettingsSchema, isIdeSettingsPath, serializeIdeSettings } from "~/lib/ideSettings";
 import { isMac } from "~/lib/platform";
-import { useSetting } from "~/lib/settings";
+import { onSettingsChange, useSetting } from "~/lib/settings";
 import { nodeApi } from "~/rpc/client";
 import { panes } from "~/state/panes";
 import { toast } from "~/state/toast";
@@ -17,7 +18,7 @@ import "./editor.css";
 import { acceptHunk, readLinesText, replaceLinesEdit, resolveEditorMode, type HunkChange } from "./hunks";
 import { firstLineOf } from "./language";
 import { editorUriString, modelPool, type ConflictKind, type ModelEntry } from "./models";
-import { ensureLanguage, ensureLanguageId, ensureMonacoReady, monaco } from "./monaco";
+import { ensureJsonSchema, ensureLanguage, ensureLanguageId, ensureMonacoReady, monaco } from "./monaco";
 import { bindActiveEditor } from "./monaco-bridge";
 import { ConflictBanner, ReviewBar } from "./ReviewBar";
 import type { EditorTabProps } from "./types";
@@ -81,7 +82,9 @@ function getOrCreateModel(
   text: string,
   lang: string,
 ): monaco.editor.ITextModel {
-  const uri = monaco.Uri.parse(editorUriString(scheme, nodeId, workspace, path));
+  const uri = monaco.Uri.parse(
+    scheme === "molchuan" && isIdeSettingsPath(path) ? IDE_SETTINGS_URI : editorUriString(scheme, nodeId, workspace, path),
+  );
   const existing = monaco.editor.getModel(uri);
   if (existing) {
     if (existing.getValue() !== text) existing.setValue(text);
@@ -222,6 +225,11 @@ export default function EditorView(props: EditorTabProps) {
     () => modelPool.conflictOf(wsKey, path),
     () => null,
   );
+  const saveError: string | null = useSyncExternalStore(
+    modelPool.subscribe,
+    () => modelPool.saveErrorOf(wsKey, path),
+    () => null,
+  );
 
   const hostRef = useRef<HTMLDivElement>(null);
   const codeEditorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
@@ -290,6 +298,19 @@ export default function EditorView(props: EditorTabProps) {
 
     const fetchContent = async () => {
       await ensureMonacoReady();
+      if (isIdeSettingsPath(path)) {
+        await ensureJsonSchema(IDE_SETTINGS_URI, ideSettingsSchema());
+        return {
+          binary: false,
+          truncated: false,
+          mimeType: "application/json",
+          text: serializeIdeSettings(),
+          sha256: "",
+          baseText: "",
+          baseExists: false,
+          baseSha256: "",
+        };
+      }
       if (reviewing) {
         const res = await nodeApi(nodeId).review.getReviewFile({ workspace, path });
         return {
@@ -327,7 +348,11 @@ export default function EditorView(props: EditorTabProps) {
 
         const large = isLargeText(data.text) || (reviewing && isLargeText(data.baseText));
         const override = getEntry(wsKey, path)?.languageOverride;
-        const lang = override ? await ensureLanguageId(override) : await ensureLanguage(path, large, firstLineOf(data.text));
+        const lang = isIdeSettingsPath(path)
+          ? await ensureLanguageId("json")
+          : override
+            ? await ensureLanguageId(override)
+            : await ensureLanguage(path, large, firstLineOf(data.text));
         if (cancelled) return;
 
         let entry = getEntry(wsKey, path);
@@ -390,6 +415,25 @@ export default function EditorView(props: EditorTabProps) {
     };
   }, [nodeId, workspace, wsKey, path, tabKey, reviewing, reviewRev]);
 
+  // Keep a clean settings.json tab in sync when preferences change from the UI.
+  useEffect(() => {
+    if (!isIdeSettingsPath(path)) return;
+    return onSettingsChange(() => {
+      const entry = getEntry(wsKey, path);
+      if (!entry || entry.dirty) return;
+      const next = serializeIdeSettings();
+      if (next === entry.model.getValue()) return;
+      const active = codeEditorRef.current;
+      const savedScroll = active?.getModel() === entry.model ? active.getScrollTop() : undefined;
+      const savedView = active?.getModel() === entry.model ? active.saveViewState() : undefined;
+      modelPool.syncFromDisk(wsKey, path, next, "");
+      if (active && active.getModel() === entry.model) {
+        if (savedView) active.restoreViewState(savedView);
+        if (savedScroll !== undefined) active.setScrollTop(savedScroll);
+      }
+    });
+  }, [wsKey, path]);
+
   // Actions shared between Monaco keybindings, hunk widgets, and floating review bar.
   const activeCodeEditor = () => diffEditorRef.current?.getModifiedEditor() ?? codeEditorRef.current;
 
@@ -412,7 +456,9 @@ export default function EditorView(props: EditorTabProps) {
     try {
       await modelPool.save(wsKey, path, force);
     } catch (err) {
-      toast("保存失败", ConnectError.from(err).rawMessage, { tone: "error" });
+      if (!isIdeSettingsPath(path)) {
+        toast("保存失败", ConnectError.from(err).rawMessage, { tone: "error" });
+      }
     }
   };
 
@@ -984,6 +1030,12 @@ export default function EditorView(props: EditorTabProps) {
 
   return (
     <div data-editor="" className="relative flex h-full min-h-0 flex-col bg-background">
+      {saveError && (
+        <div role="alert" className="flex shrink-0 items-center gap-2 border-destructive/40 border-b bg-destructive/10 px-3 py-1.5 text-destructive text-xs">
+          <AlertCircleIcon className="size-3.5 shrink-0" />
+          <span className="min-w-0 flex-1 truncate">无法保存 settings.json：{saveError}</span>
+        </div>
+      )}
       {conflict && (
         <ConflictBanner
           conflict={conflict}

@@ -20,6 +20,7 @@ import {
   ContextMenuTrigger,
 } from "~/components/ui/context-menu";
 import { fileIcon } from "~/lib/fileIcon";
+import { isIdeSettingsPath } from "~/lib/ideSettings";
 import { isExternalPath } from "~/lib/paths";
 import { cn } from "~/lib/utils";
 import { panes, usePanes } from "~/state/panes";
@@ -195,8 +196,12 @@ function FileTab({
         <ContextMenuItem disabled={rightPaths.length === 0} onClick={() => void closeTabs(wsKey, rightPaths)}>
           关闭右侧
         </ContextMenuItem>
-        <ContextMenuSeparator />
-        <ContextMenuItem onClick={() => void copyText(path, "已复制相对路径")}>复制相对路径</ContextMenuItem>
+        {!isIdeSettingsPath(path) && (
+          <>
+            <ContextMenuSeparator />
+            <ContextMenuItem onClick={() => void copyText(path, "已复制相对路径")}>复制相对路径</ContextMenuItem>
+          </>
+        )}
       </ContextMenuPopup>
     </ContextMenu>
   );
