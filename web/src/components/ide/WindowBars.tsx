@@ -9,7 +9,7 @@ import { agentsTarget, lastAgentsPage, type IdePlace } from "~/components/ide/ro
 import { useOpenSettings } from "~/components/settings/navigation";
 import { Hint } from "~/components/ui/hint";
 import type { IdeCommand } from "~/lib/commands";
-import { isMacDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
+import { hasCustomTitleBar, onDesktopDragMouseDown } from "~/lib/desktop";
 import { keysLabel, keysOf } from "~/lib/keybindings";
 import { cn } from "~/lib/utils";
 import { useAppStore } from "~/state/store";
@@ -34,27 +34,34 @@ export function TitleBar({
 }) {
   const navigate = useNavigate();
   const openSettings = useOpenSettings();
-  const titleBar = isMacDesktop();
+  const titleBar = hasCustomTitleBar();
   const headerRef = useRef<HTMLElement>(null);
-  const collapseAt = titleBar ? 980 : 900;
   const [compact, setCompact] = useState(false);
 
   useEffect(() => {
     const el = headerRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const sync = () => setCompact(el.clientWidth > 0 && el.clientWidth < collapseAt);
+    // Measure usable inner width so left/right titlebar control insets are accounted for.
+    const sync = () => {
+      const cs = getComputedStyle(el);
+      const pad = (Number.parseFloat(cs.paddingLeft) || 0) + (Number.parseFloat(cs.paddingRight) || 0);
+      setCompact(el.clientWidth > 0 && el.clientWidth - pad < 884);
+    };
     sync();
     const ro = new ResizeObserver(sync);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [collapseAt]);
+  }, [titleBar]);
 
   return (
     <header
       ref={headerRef}
       data-tauri-drag-region={titleBar ? "" : undefined}
       onMouseDown={titleBar ? onDesktopDragMouseDown : undefined}
-      className={cn("flex h-9 shrink-0 items-center gap-1 border-divider border-b bg-sidebar px-2", titleBar && "ps-[78px]")}
+      className={cn(
+        "flex h-9 shrink-0 items-center gap-1 border-divider border-b bg-sidebar px-2",
+        titleBar && "titlebar-inset-start titlebar-inset-end",
+      )}
     >
       <img src="/favicon.svg" alt="" className="mx-1 size-4 shrink-0" />
       <MenuBar commands={commands} compact={compact} />

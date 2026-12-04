@@ -13,7 +13,7 @@ import { Button } from "~/components/ui/button";
 import { confirm } from "~/components/ui/confirm";
 import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
 import { Spinner } from "~/components/ui/spinner";
-import { isMacDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
+import { hasCustomTitleBar, onDesktopDragMouseDown } from "~/lib/desktop";
 import { keysLabel, TERMINAL_FIND_KEYS } from "~/lib/keybindings";
 import { getSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
@@ -102,14 +102,15 @@ export function TerminalPage({ nodeId, name }: { nodeId: string; name: string })
 function PageHeader({ children }: { children?: ReactNode }) {
   const { isMobile, open } = useSidebar();
   const sidebarAway = isMobile || !open;
-  const titleBar = isMacDesktop();
+  const titleBar = hasCustomTitleBar();
   return (
     <header
       data-tauri-drag-region={titleBar ? "" : undefined}
       onMouseDown={titleBar ? onDesktopDragMouseDown : undefined}
       className={cn(
         "flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-divider border-b px-3",
-        titleBar && sidebarAway && "ps-[78px]",
+        titleBar && sidebarAway && "titlebar-inset-start",
+        titleBar && "titlebar-inset-end",
       )}
     >
       {sidebarAway && <SidebarTrigger className="size-7 text-muted-foreground hover:text-foreground" />}

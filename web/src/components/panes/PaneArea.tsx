@@ -20,13 +20,13 @@ import { useSessionStatus, type SessionStatus } from "~/components/SessionBits";
 import { Sheet, SheetPopup, SheetTitle } from "~/components/ui/sheet";
 import { useSidebar } from "~/components/ui/sidebar";
 import { useIsMobile } from "~/hooks/useMediaQuery";
-import { isMacDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
+import { hasCustomTitleBar, onDesktopDragMouseDown } from "~/lib/desktop";
 import { cn } from "~/lib/utils";
 import { useOverlay } from "~/state/overlay";
 import { columnOf, currentPane, panes, setView, useLayout, usePaneView, usePaneViewOf, type PaneKind, type PaneLayout } from "~/state/panes";
 
 /** width is the room for the chat and the panes together. */
-export function PaneArea({ width, ...props }: PaneProps & { width: number }) {
+export function PaneArea({ width, flushLeft = true, flushRight = true, ...props }: PaneProps & { width: number; flushLeft?: boolean; flushRight?: boolean }) {
   const { scope } = props;
   const layout = useLayout(scope);
   const { away, launcher } = usePaneViewOf(scope);
@@ -61,7 +61,7 @@ export function PaneArea({ width, ...props }: PaneProps & { width: number }) {
   // Desktop empty-layout "New Tab" launcher (Codex App img8).
   if (!hasPanes && launcher) {
     const launcherView = (
-      <EmptyLauncherColumn scope={scope} nodeId={props.nodeId} session={props.session} workspace={props.workspace} />
+      <EmptyLauncherColumn scope={scope} nodeId={props.nodeId} session={props.session} workspace={props.workspace} flushRight={flushRight} />
     );
     if (mode === "overlay") {
       return (
@@ -122,6 +122,8 @@ export function PaneArea({ width, ...props }: PaneProps & { width: number }) {
             canSplit={false}
             showLauncher={launcher}
             showAreaToggle
+            flushLeft={flushLeft}
+            flushRight={flushRight}
             status={status}
             pane={pane}
           />
@@ -139,6 +141,8 @@ export function PaneArea({ width, ...props }: PaneProps & { width: number }) {
       layout={layout}
       width={width}
       launcher={launcher}
+      flushLeft={flushLeft}
+      flushRight={flushRight}
       status={status}
       pane={pane}
     />
@@ -150,14 +154,18 @@ function EmptyLauncherColumn({
   nodeId,
   session,
   workspace,
-}: Pick<PaneProps, "scope" | "nodeId" | "session" | "workspace">) {
-  const titleBar = isMacDesktop();
+  flushRight,
+}: Pick<PaneProps, "scope" | "nodeId" | "session" | "workspace"> & { flushRight: boolean }) {
+  const titleBar = hasCustomTitleBar();
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
       <header
         data-tauri-drag-region={titleBar ? "" : undefined}
         onMouseDown={titleBar ? onDesktopDragMouseDown : undefined}
-        className="hairline-b flex h-(--pane-header-height) shrink-0 items-center gap-1 border-divider border-b ps-1.5 pe-2"
+        className={cn(
+          "hairline-b flex h-(--pane-header-height) shrink-0 items-center gap-1 border-divider border-b ps-1.5 pe-2",
+          titleBar && flushRight && "titlebar-inset-end",
+        )}
       >
         <div
           data-selected=""
@@ -196,6 +204,8 @@ function Columns(p: {
   layout: PaneLayout;
   width: number;
   launcher: boolean;
+  flushLeft: boolean;
+  flushRight: boolean;
   status?: SessionStatus;
   pane: (kind: PaneKind) => ReactNode;
 }) {
@@ -230,6 +240,8 @@ function Columns(p: {
           canSplit={canSplit}
           showLauncher={p.launcher && i === p.layout.lastColumn}
           showAreaToggle={i === p.layout.columns.length - 1}
+          flushLeft={p.flushLeft}
+          flushRight={p.flushRight}
           status={p.status}
           pane={p.pane}
         />

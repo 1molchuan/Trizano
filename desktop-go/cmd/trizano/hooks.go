@@ -57,6 +57,23 @@ func (h *nativeHooks) FocusWindow() {
 	h.shell.focusWindow()
 }
 
+func (h *nativeHooks) SetWindowButtonsTheme(theme string) {
+	win := h.shell.win.Load()
+	if win == nil {
+		return
+	}
+	var src mygo.ThemeSource
+	switch theme {
+	case "dark":
+		src = mygo.ThemeDark
+	case "light":
+		src = mygo.ThemeLight
+	default:
+		src = mygo.ThemeSystem
+	}
+	win.SetWindowButtonsTheme(src)
+}
+
 func (h *nativeHooks) SyncTrayWebURL(webURL string) {
 	h.shell.setTrayWebURL(webURL)
 }

@@ -11,7 +11,7 @@ import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, Dia
 import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
 import { Spinner } from "~/components/ui/spinner";
 import { useSidebarSwipe } from "~/hooks/useSwipeDrawers";
-import { isMacDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
+import { hasCustomTitleBar, onDesktopDragMouseDown } from "~/lib/desktop";
 import { cn } from "~/lib/utils";
 import { hub } from "~/rpc/client";
 import { useAppStore } from "~/state/store";
@@ -165,15 +165,16 @@ export function UsageView() {
   );
 
   const sidebarAway = isMobile || !sidebarOpen;
-  const macDesktop = isMacDesktop();
+  const titleBar = hasCustomTitleBar();
   return (
     <div ref={setPage} className="flex min-h-0 flex-1 flex-col bg-background">
       <header
-        data-tauri-drag-region={macDesktop ? "" : undefined}
-        onMouseDown={macDesktop ? onDesktopDragMouseDown : undefined}
+        data-tauri-drag-region={titleBar ? "" : undefined}
+        onMouseDown={titleBar ? onDesktopDragMouseDown : undefined}
         className={cn(
           "glass-header hairline-b flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-divider border-b px-3 sm:px-4",
-          macDesktop && sidebarAway && "ps-[78px] sm:ps-[78px]",
+          titleBar && sidebarAway && "titlebar-inset-start",
+          titleBar && "titlebar-inset-end",
         )}
       >
         {sidebarAway && <SidebarTrigger className="size-7 text-muted-foreground hover:text-foreground" />}

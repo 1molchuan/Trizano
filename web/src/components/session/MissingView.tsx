@@ -4,7 +4,7 @@ import { HouseIcon } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
 import { Spinner } from "~/components/ui/spinner";
-import { isMacDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
+import { hasCustomTitleBar, onDesktopDragMouseDown } from "~/lib/desktop";
 import { cn } from "~/lib/utils";
 
 /**
@@ -15,7 +15,7 @@ import { cn } from "~/lib/utils";
 export function MissingView({ loading, message }: { loading: boolean; message: string }) {
   const { open, isMobile } = useSidebar();
   const sidebarAway = isMobile || !open;
-  const titleBar = isMacDesktop();
+  const titleBar = hasCustomTitleBar();
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <header
@@ -23,7 +23,8 @@ export function MissingView({ loading, message }: { loading: boolean; message: s
         onMouseDown={titleBar ? onDesktopDragMouseDown : undefined}
         className={cn(
           "glass-header flex h-(--workspace-topbar-height) shrink-0 items-center border-divider border-b px-3",
-          titleBar && sidebarAway && "ps-[78px]",
+          titleBar && sidebarAway && "titlebar-inset-start",
+          titleBar && "titlebar-inset-end",
         )}
       >
         {sidebarAway && <SidebarTrigger className="-ms-1 size-7 text-muted-foreground hover:text-foreground" />}

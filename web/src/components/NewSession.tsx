@@ -32,7 +32,7 @@ import { Hint } from "~/components/ui/hint";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
 import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
 import { useSidebarSwipe } from "~/hooks/useSwipeDrawers";
-import { isMacDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
+import { hasCustomTitleBar, onDesktopDragMouseDown } from "~/lib/desktop";
 import {
   AUTHOR_MODE_PROMPT,
   DISCUSSION_AGENT_ID,
@@ -276,16 +276,18 @@ export function NewSession({
           ? "这台机器上没有可用的智能体"
           : `向 ${agent.title} 描述你的任务…（# 跨机委派 · @ 文件 · / 命令与 Skill）`;
 
-  const macDesktop = isMacDesktop();
+  const sidebarAway = isMobile || !sidebarOpen;
+  const titleBar = hasCustomTitleBar();
   return (
     <div ref={setPage} className="flex min-h-0 flex-1 flex-col bg-background">
       {/* Unified Codex Desktop topbar */}
       <header
-        data-tauri-drag-region={macDesktop ? "" : undefined}
-        onMouseDown={macDesktop ? onDesktopDragMouseDown : undefined}
+        data-tauri-drag-region={titleBar ? "" : undefined}
+        onMouseDown={titleBar ? onDesktopDragMouseDown : undefined}
         className={cn(
           "glass-header hairline-b flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-divider border-b px-3 sm:px-4",
-          macDesktop && !sidebarOpen && "ps-[78px] sm:ps-[78px]",
+          titleBar && sidebarAway && "titlebar-inset-start",
+          titleBar && "titlebar-inset-end",
         )}
       >
         {(isMobile || !sidebarOpen) && <SidebarTrigger className="size-7 text-muted-foreground hover:text-foreground" />}
