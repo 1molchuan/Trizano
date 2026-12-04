@@ -158,7 +158,7 @@ function PanelChat({ nodeId, agents, sessionName }: { nodeId: string; agents: Ag
         resolveMediaUrl={handlers.resolveMediaUrl}
         highlightedItemId={highlightedItemId}
         scrollTarget={scrollTarget}
-        onAddAnnotation={(itemId, quote, note) => annotationsStore.add(scope, itemId, quote, note)}
+        onQuote={(itemId, quote) => annotationsStore.add(scope, itemId, quote, "")}
         bottomInset={composerHeight}
       />
       <div className="chat-lane pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-linear-to-t from-50% from-background to-transparent pb-2.5">

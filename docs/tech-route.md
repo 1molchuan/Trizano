@@ -161,7 +161,7 @@ Mac mini 上的 hub 仍由 launchd 托管，不依赖桌面端。细节见 §4.6
 | `hub/nodes` | 节点注册表（来源是 `~/.ssh/config`、手动添加与节点主动注册）与连接监督；`Dialer`：`LocalDialer`（本机）、`RemoteDialer`（ssh、本机 WSL 分发、经 ssh 到 Windows 的 WSL 分发，§6）和 `ReverseDialer`（节点经 WebSocket 出站接入，§6.1）；安装与构建替换；终端与预览隧道 WebSocket 桥；控制桥（§5.5） |
 | `hub/sshx` | 用系统 OpenSSH 执行命令，ControlMaster 复用连接，ControlPath 放在 `<data>/ssh`。hub 在 Windows 上时不复用：Win32-OpenSSH 不支持 ControlMaster |
 | `hub/store` | SQLite `hub.db`（`modernc.org/sqlite`，无 CGO）：名册的条和根、设备在本入口的最近在线时间、节点的传输配置（kind、ssh 目标、WSL 分发、反向节点公钥与指纹、last_seen）、旧 token 哈希、本入口注销的票据、自定义模型价格。旧的 `devices` 表只在升级生成名册时读取。配对与节点注册请求只在内存里 |
-| `hub/webui` | 用 `go:embed`（`-tags embedweb`）提供 Web 的构建产物，`/assets/*` 设 `private, immutable` |
+| `hub/webui` | 用 `go:embed`（`-tags embedweb`）提供 Web 的构建产物，`/assets/*` 设 `private, immutable`。Web 收到入口换了 `boot` 的 `hello`（hub 重启过）时重新取 `index.html`，入口脚本和页面正在跑的不同就常驻提示“Trizano 已更新”并给刷新按钮（`web/src/lib/webBuild.ts`）；桌面端自带 Web 资源，不会触发 |
 | `orch.go`、`usage.go` | 跨节点交接（`OrchestrationService`）和委派转发；汇总各节点的用量与费用（`UsageService`） |
 | 管理 socket | `<data>/admin.sock`，数据目录是 0700，所以只有 hub 所在的用户能连。挂载 `DeviceService` 与 `NodeService`，`molchuan pairings / approve / deny / devices / revoke` 走它，同时支持审批设备配对和节点注册，不需要另外的管理令牌 |
 
@@ -369,7 +369,7 @@ ACP 智能体（OpenCode、Antigravity 等）不读它们的私有存储（OpenC
 这些功能在 `node/session` 里实现，对所有驱动一致，驱动有原生能力时优先用原生的：
 
 - **排队与插话**：会话忙时新消息排在节点上（`Session.queued_messages`），所有端同步可见，可以编辑、删除或提升为插话。插话优先用 `Steerer`；驱动不支持时，校验轮次 id 后中断当前轮次再重发。
-- **fork 与 rewind**：从某个已完成的轮次分叉出新会话，或把空闲会话退回到某一轮。Claude 用 `--fork-session`，Codex 用 `thread/fork` 和 `thread/revert`（先用 `thread/turns/list` 数出要退到哪一轮之前）。Web 的"侧栏对话"可以从主会话 fork 出一个旁支会话。
+- **fork 与 rewind**：从某个已完成的轮次分叉出新会话，或把空闲会话退回到某一轮。Claude 用 `--fork-session`，Codex 用 `thread/fork` 和 `thread/revert`（先用 `thread/turns/list` 数出要退到哪一轮之前）。Web 的"侧栏对话"可以从主会话 fork 出一个旁支会话；在助手回复里划词后选"在侧栏对话中提问"，片段会挂在侧栏输入框上方（"N 个已选文本片段"），随下一条问题发出，还没有侧栏会话时新建一个（讨论室不提供这个入口）。
 - **后台任务**：CLI 在后台跑的 shell、子智能体等映射成 task，可以列出、停止、读输出的末尾。Claude 的一轮在主 `result` 时若还有后台**子代理**（`TASK_KIND_AGENT` 且 `background`）在跑，驱动不结束这一轮：子代理完成后 CLI 会以 `origin=task-notification` 自动续写，续写的 `result` 到来且已无存活后台子代理时才发 `TurnEnded`，用量按各次 `result` 累加。所以会话、watch 和讨论室看到的结束就是真正的结束；等待期间可以插话，中断会连带 `stop_task` 停掉后台子代理，我们自己停掉最后一个后台子代理时当场结束本轮。后台 shell 不挡本轮结束。一轮以中断或失败结束时，节点把本轮仍是 RUNNING、且没绑在运行中 task 上的工具项收口为 CANCELED / FAILED，时间线不会一直显示“正在运行”。
 - **标题**：新会话自动生成简短标题，可以在节点设置里关掉或追加指令，也可以手动重新生成。
 - **技能**：`ListSkills` 发现全局和工作区内的 `SKILL.md`，供 Composer 的 `/` 菜单使用。

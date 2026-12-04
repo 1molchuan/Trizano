@@ -1,5 +1,16 @@
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowUpIcon, ExternalLinkIcon, GitForkIcon, MessageCircleIcon, PlusIcon, ShieldQuestionIcon, SquareIcon } from "lucide-react";
+import {
+  ArrowUpIcon,
+  ChevronDownIcon,
+  ExternalLinkIcon,
+  GitForkIcon,
+  MessageCircleIcon,
+  PlusIcon,
+  QuoteIcon,
+  ShieldQuestionIcon,
+  SquareIcon,
+  XIcon,
+} from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { PromptState } from "@molchuan/proto/node/v1/item";
@@ -13,13 +24,16 @@ import { usePendingPrompts, usePromptSlots } from "~/components/session/composer
 import { useSessionHandlers } from "~/components/session/useSessionHandlers";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
+import { annotationExcerpt, formatAnnotationsForPrompt, type TextAnnotation } from "~/lib/annotations";
 import { markInterrupted } from "~/lib/notifications";
 import { readText, removeItem, writeText } from "~/lib/safeStorage";
 import { markSeen } from "~/lib/seen";
 import { useSetting } from "~/lib/settings";
 import { cn, isComposing } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
+import { annotationsStore, useScopeAnnotations } from "~/state/annotations";
 import { unsentText, updateDraft, useDraft, type PromptDraft } from "~/state/drafts";
+import { panes, usePaneViewOf } from "~/state/panes";
 import { sessionIdOf, timelineKey, useNode, useSession, useTimeline } from "~/state/store";
 import { openTimeline, putSession } from "~/state/sync";
 import { attempt } from "~/state/toast";
@@ -29,6 +43,15 @@ const FOLLOW_PX = 48;
 
 /** The side session of a conversation, kept in this tab across a reload. */
 const sideKey = (scope: string) => `molchuan:sidechat:${scope}`;
+
+/** Where the excerpts picked to ask about in the side chat of a conversation wait for the question. */
+const quotesScope = (scope: string) => `sidechat:${scope}`;
+
+/** Opens the side chat of scope with a quote from the conversation attached to its next question. */
+export function askInSideChat(scope: string, itemId: string, quote: string) {
+  annotationsStore.add(quotesScope(scope), itemId, quote, "");
+  panes.open(scope, "sidechat");
+}
 
 /**
  * Lightweight Side-Chat pane: lets the user ask clarifying questions or branch
@@ -47,7 +70,16 @@ export function SideChatPane({ scope, nodeId, session, workspace }: PaneProps) {
   const inFlight = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const sendShortcut = useSetting("sendShortcut");
+  const quotes = useScopeAnnotations(quotesScope(scope));
+  const asked = usePaneViewOf(scope).asked === "sidechat";
+
+  useEffect(() => {
+    if (!asked) return;
+    inputRef.current!.focus();
+    panes.focused(scope);
+  }, [asked, scope]);
 
   useEffect(() => {
     setSideName(readText(sideKey(scope), "session") ?? undefined);
@@ -113,10 +145,14 @@ export function SideChatPane({ scope, nodeId, session, workspace }: PaneProps) {
     setSideName(undefined);
   };
 
-  /** Sends once at a time, and not while the side agent works: the button stops it then. */
+  /**
+   * Sends once at a time, and not while the side agent works: the button stops it then.
+   * The excerpts go with the question; those picked while it is on its way stay for the next one.
+   */
   const send = async () => {
-    const text = draft.trim();
-    if (!text || inFlight.current || running) return;
+    if (!draft.trim() || inFlight.current || running) return;
+    const sent = quotes;
+    const text = formatAnnotationsForPrompt(sent, draft);
     inFlight.current = true;
     setBusy(true);
     try {
@@ -139,6 +175,7 @@ export function SideChatPane({ scope, nodeId, session, workspace }: PaneProps) {
       }
       pinned.current = true;
       updateDraft(draftScope, (d) => ({ ...d, text: unsentText(d.text, draft) }));
+      for (const q of sent) annotationsStore.remove(quotesScope(scope), q.id);
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -261,11 +298,13 @@ export function SideChatPane({ scope, nodeId, session, workspace }: PaneProps) {
         </div>
 
         <div className="border-divider border-t p-2">
+          {quotes.length > 0 && <SideQuotes scope={scope} quotes={quotes} />}
           {slots.attached && (
             <div className="max-h-[50%] overflow-y-auto rounded-t-xl border border-input border-b-0 bg-card pb-2 text-xs">{slots.attached}</div>
           )}
           <div className={cn("flex items-end gap-1.5 rounded-xl border border-input bg-card px-2.5 py-1.5", slots.attached && "rounded-t-none")}>
             <textarea
+              ref={inputRef}
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
@@ -275,7 +314,16 @@ export function SideChatPane({ scope, nodeId, session, workspace }: PaneProps) {
                 else void send();
               }}
               rows={1}
-              placeholder={slots.placeholder ?? (running ? "侧栏智能体正在工作…" : sideName ? "继续侧栏追问…" : "输入独立问题，回车发送…")}
+              placeholder={
+                slots.placeholder ??
+                (running
+                  ? "侧栏智能体正在工作…"
+                  : quotes.length > 0
+                    ? "就所选片段提问…"
+                    : sideName
+                      ? "继续侧栏追问…"
+                      : "输入独立问题，回车发送…")
+              }
               className="field-sizing-content max-h-28 min-h-7 flex-1 resize-none bg-transparent py-1 text-xs leading-relaxed outline-none placeholder:text-placeholder"
             />
             {slots.primary ??
@@ -299,5 +347,68 @@ export function SideChatPane({ scope, nodeId, session, workspace }: PaneProps) {
         </div>
       </div>
     </PaneFrame>
+  );
+}
+
+/**
+ * The excerpts the next question is about, folded into one chip that opens
+ * their list; each leads back to where it was said in the conversation.
+ */
+function SideQuotes({ scope, quotes }: { scope: string; quotes: TextAnnotation[] }) {
+  const [open, setOpen] = useState(false);
+  const mode = usePaneViewOf(scope).mode;
+  const jump = (itemId: string) => {
+    // A pane over the conversation steps aside so the jump shows.
+    if (mode !== "columns") panes.setAway(scope, true);
+    panes.showInTimeline(scope, itemId);
+  };
+
+  return (
+    <div className="mb-1.5 flex flex-col gap-1">
+      {open && (
+        <ul aria-label="已选文本片段" className="flex max-h-40 flex-col gap-0.5 overflow-y-auto rounded-lg border border-border bg-card p-1">
+          {quotes.map((q) => (
+            <li key={q.id} className="flex items-center gap-1">
+              <button
+                type="button"
+                title={q.quote}
+                onClick={() => jump(q.itemId)}
+                className="min-w-0 flex-1 cursor-pointer truncate rounded px-1.5 py-1 text-left text-[11px] text-foreground/90 hover:bg-accent"
+              >
+                {annotationExcerpt(q.quote, 80)}
+              </button>
+              <button
+                type="button"
+                aria-label="移除片段"
+                onClick={() => annotationsStore.remove(quotesScope(scope), q.id)}
+                className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
+              >
+                <XIcon className="size-3" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex items-center gap-0.5 self-start rounded-lg border border-border bg-card py-0.5 ps-2 pe-0.5 text-[11px]">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+          className="inline-flex cursor-pointer items-center gap-1.5 text-foreground"
+        >
+          <QuoteIcon className="size-3 text-muted-foreground" />
+          <span>{quotes.length} 个已选文本片段</span>
+          <ChevronDownIcon className={cn("size-3 text-muted-foreground transition-transform", open && "rotate-180")} />
+        </button>
+        <button
+          type="button"
+          aria-label="移除全部片段"
+          onClick={() => annotationsStore.clear(quotesScope(scope))}
+          className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
+        >
+          <XIcon className="size-3" />
+        </button>
+      </div>
+    </div>
   );
 }

@@ -92,7 +92,8 @@ export function Timeline(props: {
   onOpenSubagent?: TimelineCtx["onOpenSubagent"];
   highlightedItemId?: string;
   scrollTarget?: { itemId: string; nonce: number };
-  onAddAnnotation?: (itemId: string, quote: string, note: string) => void;
+  onQuote?: (itemId: string, quote: string) => void;
+  onAskSide?: (itemId: string, quote: string) => void;
   /** Takes over the "back to bottom" pill: told how to go back while the view is far from the end. */
   onBackToBottom?: (back: (() => void) | undefined) => void;
   bottomInset: number;
@@ -113,7 +114,8 @@ export function Timeline(props: {
     onOpenSubagent,
     highlightedItemId,
     scrollTarget,
-    onAddAnnotation,
+    onQuote,
+    onAskSide,
     onBackToBottom,
     bottomInset,
   } = props;
@@ -467,7 +469,7 @@ export function Timeline(props: {
           </div>
         </div>
         {minimapRoom && <TurnMinimap turns={minimapTurns} activeIndex={activeTurn} onJump={jumpToItem} />}
-        <SelectionMenu containerRef={scroller} onAdd={onAddAnnotation} />
+        <SelectionMenu containerRef={scroller} onQuote={onQuote} onAskSide={onAskSide} />
         {far && !onBackToBottom && (
           <BackToBottom
             attention={session.attention}

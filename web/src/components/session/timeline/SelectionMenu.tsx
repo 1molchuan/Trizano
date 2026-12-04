@@ -1,8 +1,5 @@
-import { CheckIcon, MessageSquarePlusIcon, QuoteIcon, XIcon } from "lucide-react";
+import { MessageCircleIcon, QuoteIcon } from "lucide-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
-
-import { Button } from "~/components/ui/button";
-import { isComposing } from "~/lib/utils";
 
 interface SelectionTarget {
   itemId: string;
@@ -27,43 +24,43 @@ function findAssistantItemId(node: Node | null): string | null {
 /**
  * Floating action bar shown when selecting text inside an assistant response:
  * sits above the selection on desktop and below on coarse touch screens to
- * avoid the OS native copy menu.
+ * avoid the OS native copy menu. The quote goes to the composer, or to the
+ * side chat to ask about it there.
  */
 export function SelectionMenu({
   containerRef,
-  onAdd,
+  onQuote,
+  onAskSide,
 }: {
   containerRef: RefObject<HTMLDivElement | null>;
-  onAdd?: (itemId: string, quote: string, note: string) => void;
+  onQuote?: (itemId: string, quote: string) => void;
+  onAskSide?: (itemId: string, quote: string) => void;
 }) {
   const [target, setTarget] = useState<SelectionTarget | null>(null);
-  const [annotating, setAnnotating] = useState(false);
-  const [note, setNote] = useState("");
   const menuRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!onAdd) return;
+    if (!onQuote) return;
     const readSelection = () => {
       const container = containerRef.current;
       const sel = window.getSelection();
       if (!container || !sel || sel.isCollapsed || sel.rangeCount === 0) {
-        if (!annotating) setTarget(null);
+        setTarget(null);
         return;
       }
       const quote = sel.toString().trim();
       if (quote.length < 2) {
-        if (!annotating) setTarget(null);
+        setTarget(null);
         return;
       }
       const range = sel.getRangeAt(0);
       if (!container.contains(range.commonAncestorContainer)) {
-        if (!annotating) setTarget(null);
+        setTarget(null);
         return;
       }
       const itemId = findAssistantItemId(range.startContainer) ?? findAssistantItemId(range.commonAncestorContainer);
       if (!itemId) {
-        if (!annotating) setTarget(null);
+        setTarget(null);
         return;
       }
       const rect = range.getBoundingClientRect();
@@ -78,20 +75,15 @@ export function SelectionMenu({
     const onPointerUp = () => requestAnimationFrame(readSelection);
     const onSelectionChange = () => {
       const sel = window.getSelection();
-      if ((!sel || sel.isCollapsed) && !annotating) setTarget(null);
+      if (!sel || sel.isCollapsed) setTarget(null);
     };
     const onPointerDown = (e: PointerEvent) => {
       if (menuRef.current?.contains(e.target as Node)) return;
-      setAnnotating(false);
-      setNote("");
       setTarget(null);
     };
-    // The bar sits where the selection was, so the timeline scrolling it away closes the bar. A note being
-    // written outlives the scroll: output streaming in, a terminal or another pane scrolling leave it be.
+    // The bar sits where the selection was, so the timeline scrolling it away closes the bar.
     const scroller = containerRef.current!;
-    const onScroll = () => {
-      if (!annotating) setTarget(null);
-    };
+    const onScroll = () => setTarget(null);
 
     document.addEventListener("pointerup", onPointerUp);
     document.addEventListener("selectionchange", onSelectionChange);
@@ -103,23 +95,17 @@ export function SelectionMenu({
       document.removeEventListener("pointerdown", onPointerDown);
       scroller.removeEventListener("scroll", onScroll);
     };
-  }, [containerRef, onAdd, annotating]);
+  }, [containerRef, onQuote]);
 
-  useEffect(() => {
-    if (annotating) inputRef.current?.focus();
-  }, [annotating]);
+  if (!target || !onQuote) return null;
 
-  if (!target || !onAdd) return null;
-
-  const commit = (text: string) => {
-    onAdd(target.itemId, target.quote, text.trim());
+  const commit = (to: (itemId: string, quote: string) => void) => {
+    to(target.itemId, target.quote);
     window.getSelection()?.removeAllRanges();
-    setAnnotating(false);
-    setNote("");
     setTarget(null);
   };
 
-  const half = annotating ? 168 : 116;
+  const half = onAskSide ? 128 : 60;
   const clampedX =
     window.innerWidth <= half * 2 + 24
       ? window.innerWidth / 2
@@ -131,72 +117,28 @@ export function SelectionMenu({
       role="toolbar"
       aria-label="划词操作"
       style={{ left: clampedX, top: target.y }}
-      onPointerDown={(e) => {
-        // Keep selection intact when clicking buttons inside the toolbar.
-        if ((e.target as HTMLElement).tagName !== "INPUT") e.preventDefault();
-      }}
+      // Keep the selection intact when clicking the buttons.
+      onPointerDown={(e) => e.preventDefault()}
       className="glass-surface fixed z-40 flex max-w-[calc(100vw-24px)] -translate-x-1/2 items-center gap-1 rounded-full border border-border/80 p-1 shadow-panel"
     >
-      {annotating ? (
-        <form
-          className="flex items-center gap-1 ps-2 pe-0.5"
-          onSubmit={(e) => {
-            e.preventDefault();
-            commit(note);
-          }}
-        >
-          <input
-            ref={inputRef}
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            onKeyDown={(e) => {
-              // Enter and Esc while picking a word belong to the IME: the form's submit waits for the note.
-              if (isComposing(e.nativeEvent)) {
-                if (e.key === "Enter") e.preventDefault();
-                return;
-              }
-              if (e.key === "Escape") {
-                setAnnotating(false);
-                setNote("");
-              }
-            }}
-            placeholder="输入批注，回车确认…"
-            className="h-7 w-48 bg-transparent text-foreground text-xs outline-none placeholder:text-muted-foreground sm:w-60"
-          />
-          <Button type="submit" size="icon-xs" variant="ghost" aria-label="确认批注">
-            <CheckIcon className="size-3.5 text-success-foreground" />
-          </Button>
-          <Button
-            type="button"
-            size="icon-xs"
-            variant="ghost"
-            aria-label="取消批注"
-            onClick={() => {
-              setAnnotating(false);
-              setNote("");
-            }}
-          >
-            <XIcon className="size-3.5" />
-          </Button>
-        </form>
-      ) : (
+      <button
+        type="button"
+        onClick={() => commit(onQuote)}
+        className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-foreground text-xs font-medium transition-colors hover:bg-accent"
+      >
+        <QuoteIcon className="size-3.5 text-clay" />
+        <span>加入对话</span>
+      </button>
+      {onAskSide && (
         <>
-          <button
-            type="button"
-            onClick={() => commit("")}
-            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-foreground text-xs font-medium transition-colors hover:bg-accent"
-          >
-            <QuoteIcon className="size-3.5 text-clay" />
-            <span>加入对话</span>
-          </button>
           <span className="h-4 w-px bg-divider" aria-hidden />
           <button
             type="button"
-            onClick={() => setAnnotating(true)}
+            onClick={() => commit(onAskSide)}
             className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-foreground text-xs font-medium transition-colors hover:bg-accent"
           >
-            <MessageSquarePlusIcon className="size-3.5 text-info-foreground" />
-            <span>添加批注</span>
+            <MessageCircleIcon className="size-3.5 text-info-foreground" />
+            <span>在侧栏对话中提问</span>
           </button>
         </>
       )}
