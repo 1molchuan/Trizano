@@ -2,7 +2,7 @@
 
 import { timestampMs, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { Link } from "@tanstack/react-router";
-import { DownloadIcon, MessageSquareIcon } from "lucide-react";
+import { ChevronDownIcon, DownloadIcon, MessageSquareIcon } from "lucide-react";
 import { Fragment, useState } from "react";
 
 import type { Attachment } from "@molchuan/proto/node/v1/item";
@@ -61,6 +61,8 @@ export function UserRow({
     .join("");
   const long = isLongText(plainCopyText);
   const collapsed = long && !expanded;
+  const compactImages = images.length > 0 && !expanded;
+  const compactFiles = files.length > 0 && !expanded;
 
   return (
     <div
@@ -72,7 +74,13 @@ export function UserRow({
       )}
     >
       {images.length > 0 && (
-        <div className={cn("flex w-full flex-wrap justify-start gap-2", fresh && "animate-user-bubble-enter")}>
+        <div
+          className={cn(
+            "flex w-full justify-start",
+            compactImages ? "flex-nowrap items-center gap-1.5 overflow-x-auto overflow-y-hidden" : "flex-wrap gap-2",
+            fresh && "animate-user-bubble-enter",
+          )}
+        >
           {images.map((img) => (
             <button
               key={img.id}
@@ -86,15 +94,40 @@ export function UserRow({
                 })
               }
               title={img.name}
-              className="group/img overflow-hidden rounded-xl border border-border/70 bg-card shadow-xs transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className={cn(
+                "group/img shrink-0 overflow-hidden border border-border/70 bg-card shadow-xs transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                compactImages ? "size-12 rounded-lg sm:size-14" : "rounded-xl",
+              )}
             >
-              <img src={attachmentUrl(nodeId, img.id)} alt={img.name} className="max-h-52 max-w-64 cursor-zoom-in object-cover" />
+              <img
+                src={attachmentUrl(nodeId, img.id)}
+                alt={img.name}
+                className={cn("cursor-zoom-in object-cover", compactImages ? "size-full" : "max-h-52 max-w-64")}
+              />
             </button>
           ))}
+          {compactImages && !long && (
+            <button
+              type="button"
+              onClick={() => setExpanded(true)}
+              aria-label="展开图片"
+              title="展开图片"
+              className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 text-muted-foreground text-xs transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <ChevronDownIcon className="size-3.5 shrink-0" />
+              <span>展开</span>
+            </button>
+          )}
         </div>
       )}
       {files.length > 0 && (
-        <div className={cn("flex w-full flex-wrap justify-start gap-1.5", fresh && "animate-user-bubble-enter")}>
+        <div
+          className={cn(
+            "flex w-full justify-start gap-1.5",
+            compactFiles ? "flex-nowrap items-center overflow-x-auto overflow-y-hidden" : "flex-wrap",
+            fresh && "animate-user-bubble-enter",
+          )}
+        >
           {files.map((f) => {
             const Icon = fileIcon(f.name);
             return (
@@ -103,7 +136,7 @@ export function UserRow({
                 href={attachmentUrl(nodeId, f.id, { download: true })}
                 download={f.name}
                 title={f.name}
-                className="flex h-8 max-w-60 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-foreground text-xs transition-colors hover:bg-accent"
+                className="flex h-8 max-w-60 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-foreground text-xs transition-colors hover:bg-accent"
               >
                 <Icon className="size-3.5 shrink-0 text-subtle" />
                 <span className="min-w-0 truncate">{f.name}</span>
@@ -112,6 +145,18 @@ export function UserRow({
               </a>
             );
           })}
+          {compactFiles && files.length > 3 && !long && images.length === 0 && (
+            <button
+              type="button"
+              onClick={() => setExpanded(true)}
+              aria-label="展开附件"
+              title="展开附件"
+              className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 text-muted-foreground text-xs transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <ChevronDownIcon className="size-3.5 shrink-0" />
+              <span>展开</span>
+            </button>
+          )}
         </div>
       )}
       {text && (
@@ -157,7 +202,7 @@ export function UserRow({
           )}
         </div>
       )}
-      {long && (
+      {(long || expanded) && (
         <Button variant="ghost" size="xs" onClick={() => setExpanded(!expanded)}>
           {expanded ? "收起" : "展开"}
         </Button>

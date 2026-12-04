@@ -397,7 +397,7 @@ export function Composer({
           </div>
         )}
         {attachments.length > 0 && (
-          <div className="flex flex-wrap gap-2 px-4 pt-3">
+          <div className="flex max-h-36 flex-wrap gap-2 overflow-y-auto px-4 pt-3">
             {attachments.map((a) => (
               <AttachmentChip key={a.key} item={a} nodeId={uploadNodeId} onRemove={() => removeAttachment(a.key)} />
             ))}
