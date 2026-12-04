@@ -18,9 +18,10 @@ import { DiffStat } from "~/components/session/timeline/DiffView";
 import { Button } from "~/components/ui/button";
 import { splitRows, type DiffFile, type DiffHunk, type DiffLine } from "~/lib/diff";
 import { fileIcon, langOf } from "~/lib/fileIcon";
-import { useHighlightedLines } from "~/lib/highlight";
+import { renderTokens, useHighlightedTokens, type HighlightToken } from "~/lib/highlight";
 import { useSetting } from "~/lib/settings";
 import { cn, isComposing } from "~/lib/utils";
+import { hunkWordDiffs, overlayRanges, renderDiffSpans } from "~/lib/wordDiff";
 
 /** Past this many changed lines a file is shown plain, and only once asked for. */
 const HIGHLIGHT_MAX = 2000;
@@ -215,11 +216,38 @@ function Note({ children }: { children: string }) {
   return <p className="px-3 py-2 text-muted-foreground text-xs">{children}</p>;
 }
 
-function useLineHtml(file: DiffFile): Map<DiffLine, string> {
-  const lines = useMemo(() => file.hunks.flatMap((h) => h.lines), [file]);
-  const code = useMemo(() => lines.map((l) => l.text).join("\n"), [lines]);
-  const html = useHighlightedLines(code, file.adds + file.dels > HIGHLIGHT_MAX ? undefined : langOf(file.path));
-  return useMemo(() => new Map(lines.map((l, i) => [l, html[i]!])), [lines, html]);
+function useLineHtml(file: DiffFile): { old: Map<DiffLine, string>; new: Map<DiffLine, string> } {
+  const wordDiff = useSetting("diffWordDiff");
+  const { oldLines, newLines, oldCode, newCode } = useMemo(() => {
+    const all = file.hunks.flatMap((h) => h.lines);
+    const oldLines = all.filter((l) => l.kind !== "add");
+    const newLines = all.filter((l) => l.kind !== "del");
+    return {
+      oldLines,
+      newLines,
+      oldCode: oldLines.map((l) => l.text).join("\n"),
+      newCode: newLines.map((l) => l.text).join("\n"),
+    };
+  }, [file]);
+  const lang = file.adds + file.dels > HIGHLIGHT_MAX ? undefined : langOf(file.path);
+  const oldTokens = useHighlightedTokens(oldCode, oldLines.length > 0 ? lang : undefined);
+  const newTokens = useHighlightedTokens(newCode, newLines.length > 0 ? lang : undefined);
+  const ranges = useMemo(() => (wordDiff ? hunkWordDiffs(file.hunks) : undefined), [file, wordDiff]);
+
+  return useMemo(() => {
+    const render = (lines: DiffLine[], tokens: HighlightToken[][], side: "del" | "add") =>
+      new Map(
+        lines.map((l, i) => {
+          const lineTokens = tokens[i]!;
+          const diff = l.kind === side ? ranges?.get(l) : undefined;
+          return [l, diff ? renderDiffSpans(overlayRanges(lineTokens, diff), side) : renderTokens(lineTokens)];
+        }),
+      );
+    return {
+      old: render(oldLines, oldTokens, "del"),
+      new: render(newLines, newTokens, "add"),
+    };
+  }, [oldLines, newLines, oldTokens, newTokens, ranges]);
 }
 
 function HunkHeader({
@@ -359,7 +387,7 @@ function UnifiedHunks({ file, busy, onStageHunk, onUnstageHunk, onAnnotateLine, 
                     <div className={NUMBER}>{l.new}</div>
                     <div className="min-w-0 pe-3">
                       <span className={cn("inline-block w-4 select-none text-center", SIGN_COLOR[l.kind])}>{SIGN[l.kind]}</span>
-                      <span className="shiki" dangerouslySetInnerHTML={{ __html: html.get(l)! }} />
+                      <span className="shiki" dangerouslySetInnerHTML={{ __html: (l.kind === "del" ? html.old : html.new).get(l)! }} />
                     </div>
                   </div>
                   {isLineOf(comment, l.old, l.new) && onAnnotateLine && (
@@ -390,7 +418,7 @@ function SplitHunks({ file, busy, onStageHunk, onUnstageHunk, onAnnotateLine, co
                   <Side
                     line={row.left}
                     number={row.left?.old}
-                    html={html}
+                    html={html.old}
                     onComment={
                       onAnnotateLine && row.left?.old
                         ? () => setComment({ key: `o${row.left!.old}`, lineNo: row.left!.old!, text: row.left!.text, note: "" })
@@ -400,7 +428,7 @@ function SplitHunks({ file, busy, onStageHunk, onUnstageHunk, onAnnotateLine, co
                   <Side
                     line={row.right}
                     number={row.right?.new}
-                    html={html}
+                    html={html.new}
                     divided
                     onComment={
                       onAnnotateLine && row.right?.new

@@ -20,6 +20,13 @@ export function DiffSettings() {
         }
       />
       <SettingsRow
+        id="diff-word-diff"
+        title="词级差异"
+        description="在改动行内高亮具体增删的词元。"
+        setting="diffWordDiff"
+        control={<SettingSwitch setting="diffWordDiff" aria-label="词级差异" />}
+      />
+      <SettingsRow
         id="diff-ignore-whitespace"
         title="忽略空白改动"
         description="只改了空格、缩进或换行的行不算改动。"

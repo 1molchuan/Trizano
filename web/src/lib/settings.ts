@@ -32,6 +32,7 @@ export interface DeviceSettings {
   terminalScrollback: 1000 | 5000 | 10000 | 50000;
   diffLayout: "unified" | "split";
   diffIgnoreWhitespace: boolean;
+  diffWordDiff: boolean;
   diffCollapsed: boolean;
   editorTabSize: 2 | 4 | 8;
   editorInsertSpaces: boolean;
@@ -66,6 +67,7 @@ export const DEFAULT_SETTINGS: DeviceSettings = {
   terminalScrollback: 5000,
   diffLayout: "unified",
   diffIgnoreWhitespace: false,
+  diffWordDiff: true,
   diffCollapsed: false,
   editorTabSize: 2,
   editorInsertSpaces: true,

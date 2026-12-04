@@ -627,6 +627,7 @@ function ScopeSelect(p: {
 
 function DiffMenu({ onFoldAll }: { onFoldAll: (collapsed: boolean) => void }) {
   const layout = useSetting("diffLayout");
+  const wordDiff = useSetting("diffWordDiff");
   const ignoreWhitespace = useSetting("diffIgnoreWhitespace");
   return (
     <Menu>
@@ -645,6 +646,9 @@ function DiffMenu({ onFoldAll }: { onFoldAll: (collapsed: boolean) => void }) {
           <MenuRadioItem value="split">并排</MenuRadioItem>
         </MenuRadioGroup>
         <MenuSeparator />
+        <MenuCheckboxItem checked={wordDiff} onCheckedChange={(v) => setSetting("diffWordDiff", v)}>
+          词级差异
+        </MenuCheckboxItem>
         <MenuCheckboxItem checked={ignoreWhitespace} onCheckedChange={(v) => setSetting("diffIgnoreWhitespace", v)}>
           忽略空白
         </MenuCheckboxItem>
