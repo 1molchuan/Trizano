@@ -2,8 +2,8 @@
 // @generated from file molchuan/node/v1/usage.proto (package molchuan.node.v1, syntax proto3)
 /* eslint-disable */
 
-import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
-import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
+import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
 import type { Message } from "@bufbuild/protobuf";
@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file molchuan/node/v1/usage.proto.
  */
 export const file_molchuan_node_v1_usage: GenFile = /*@__PURE__*/
-  fileDesc("Chxtb2xjaHVhbi9ub2RlL3YxL3VzYWdlLnByb3RvEhBtb2xjaHVhbi5ub2RlLnYxIqMCCgtVc2FnZVJlY29yZBIKCgJpZBgBIAEoCRIPCgdzZXNzaW9uGAIgASgJEg0KBWFnZW50GAMgASgJEg0KBW1vZGVsGAQgASgJEhQKDGlucHV0X3Rva2VucxgFIAEoAxIVCg1vdXRwdXRfdG9rZW5zGAYgASgDEhkKEWNhY2hlX3JlYWRfdG9rZW5zGAcgASgDEhoKEmNhY2hlX3dyaXRlX3Rva2VucxgIIAEoAxIQCghjb3N0X3VzZBgJIAEoARITCgtkdXJhdGlvbl9tcxgKIAEoAxIdChVvdXRwdXRfdG9rZW5zX3Blcl9zZWMYCyABKAESLwoLY3JlYXRlX3RpbWUYDCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIngKEVF1ZXJ5VXNhZ2VSZXF1ZXN0EikKBXNpbmNlGAEgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIpCgV1bnRpbBgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDQoFYWdlbnQYAyABKAkiRAoSUXVlcnlVc2FnZVJlc3BvbnNlEi4KB3JlY29yZHMYASADKAsyHS5tb2xjaHVhbi5ub2RlLnYxLlVzYWdlUmVjb3JkMmcKDFVzYWdlU2VydmljZRJXCgpRdWVyeVVzYWdlEiMubW9sY2h1YW4ubm9kZS52MS5RdWVyeVVzYWdlUmVxdWVzdBokLm1vbGNodWFuLm5vZGUudjEuUXVlcnlVc2FnZVJlc3BvbnNlQswBChRjb20ubW9sY2h1YW4ubm9kZS52MUIKVXNhZ2VQcm90b1ABWkZnaXRodWIuY29tLzFtb2xjaHVhbi8xbW9sY2h1YW4tY29kZS9zZXJ2ZXIvZ2VuL21vbGNodWFuL25vZGUvdjE7bm9kZXYxogIDTU5YqgIQTW9sY2h1YW4uTm9kZS5WMcoCEE1vbGNodWFuXE5vZGVcVjHiAhxNb2xjaHVhblxOb2RlXFYxXEdQQk1ldGFkYXRh6gISTW9sY2h1YW46Ok5vZGU6OlYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
+  fileDesc("Chxtb2xjaHVhbi9ub2RlL3YxL3VzYWdlLnByb3RvEhBtb2xjaHVhbi5ub2RlLnYxIqMCCgtVc2FnZVJlY29yZBIKCgJpZBgBIAEoCRIPCgdzZXNzaW9uGAIgASgJEg0KBWFnZW50GAMgASgJEg0KBW1vZGVsGAQgASgJEhQKDGlucHV0X3Rva2VucxgFIAEoAxIVCg1vdXRwdXRfdG9rZW5zGAYgASgDEhkKEWNhY2hlX3JlYWRfdG9rZW5zGAcgASgDEhoKEmNhY2hlX3dyaXRlX3Rva2VucxgIIAEoAxIQCghjb3N0X3VzZBgJIAEoARITCgtkdXJhdGlvbl9tcxgKIAEoAxIdChVvdXRwdXRfdG9rZW5zX3Blcl9zZWMYCyABKAESLwoLY3JlYXRlX3RpbWUYDCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIngKEVF1ZXJ5VXNhZ2VSZXF1ZXN0EikKBXNpbmNlGAEgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIpCgV1bnRpbBgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDQoFYWdlbnQYAyABKAkiRAoSUXVlcnlVc2FnZVJlc3BvbnNlEi4KB3JlY29yZHMYASADKAsyHS5tb2xjaHVhbi5ub2RlLnYxLlVzYWdlUmVjb3JkIicKFEdldFJhdGVMaW1pdHNSZXF1ZXN0Eg8KB3JlZnJlc2gYASABKAgiSgoVR2V0UmF0ZUxpbWl0c1Jlc3BvbnNlEjEKBmFnZW50cxgBIAMoCzIhLm1vbGNodWFuLm5vZGUudjEuQWdlbnRSYXRlTGltaXRzIrYCCg9BZ2VudFJhdGVMaW1pdHMSDQoFYWdlbnQYASABKAkSEwoLYWNjb3VudF9rZXkYAiABKAkSFQoNYWNjb3VudF9sYWJlbBgDIAEoCRIMCgRwbGFuGAQgASgJEjEKBnN0YXR1cxgFIAEoDjIhLm1vbGNodWFuLm5vZGUudjEuUmF0ZUxpbWl0U3RhdHVzEg0KBWVycm9yGAYgASgJEjIKB3dpbmRvd3MYByADKAsyIS5tb2xjaHVhbi5ub2RlLnYxLlJhdGVMaW1pdFdpbmRvdxIzCgdjcmVkaXRzGAggASgLMiIubW9sY2h1YW4ubm9kZS52MS5SYXRlTGltaXRDcmVkaXRzEi8KC3VwZGF0ZV90aW1lGAkgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCKJAQoPUmF0ZUxpbWl0V2luZG93EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSFgoOd2luZG93X21pbnV0ZXMYAyABKAUSFAoMdXNlZF9wZXJjZW50GAQgASgBEi4KCnJlc2V0X3RpbWUYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIksKEFJhdGVMaW1pdENyZWRpdHMSEwoLaGFzX2NyZWRpdHMYASABKAgSEQoJdW5saW1pdGVkGAIgASgIEg8KB2JhbGFuY2UYAyABKAkqjwEKD1JhdGVMaW1pdFN0YXR1cxIhCh1SQVRFX0xJTUlUX1NUQVRVU19VTlNQRUNJRklFRBAAEhgKFFJBVEVfTElNSVRfU1RBVFVTX09LEAESIgoeUkFURV9MSU1JVF9TVEFUVVNfVVNBR0VfQklMTEVEEAISGwoXUkFURV9MSU1JVF9TVEFUVVNfRVJST1IQAzLJAQoMVXNhZ2VTZXJ2aWNlElcKClF1ZXJ5VXNhZ2USIy5tb2xjaHVhbi5ub2RlLnYxLlF1ZXJ5VXNhZ2VSZXF1ZXN0GiQubW9sY2h1YW4ubm9kZS52MS5RdWVyeVVzYWdlUmVzcG9uc2USYAoNR2V0UmF0ZUxpbWl0cxImLm1vbGNodWFuLm5vZGUudjEuR2V0UmF0ZUxpbWl0c1JlcXVlc3QaJy5tb2xjaHVhbi5ub2RlLnYxLkdldFJhdGVMaW1pdHNSZXNwb25zZULMAQoUY29tLm1vbGNodWFuLm5vZGUudjFCClVzYWdlUHJvdG9QAVpGZ2l0aHViLmNvbS8xbW9sY2h1YW4vMW1vbGNodWFuLWNvZGUvc2VydmVyL2dlbi9tb2xjaHVhbi9ub2RlL3YxO25vZGV2MaICA01OWKoCEE1vbGNodWFuLk5vZGUuVjHKAhBNb2xjaHVhblxOb2RlXFYx4gIcTW9sY2h1YW5cTm9kZVxWMVxHUEJNZXRhZGF0YeoCEk1vbGNodWFuOjpOb2RlOjpWMWIGcHJvdG8z", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message molchuan.node.v1.UsageRecord
@@ -131,7 +131,228 @@ export const QueryUsageResponseSchema: GenMessage<QueryUsageResponse> = /*@__PUR
   messageDesc(file_molchuan_node_v1_usage, 2);
 
 /**
- * UsageService exposes persisted per-turn token and cost usage recorded by this node.
+ * @generated from message molchuan.node.v1.GetRateLimitsRequest
+ */
+export type GetRateLimitsRequest = Message<"molchuan.node.v1.GetRateLimitsRequest"> & {
+  /**
+   * @generated from field: bool refresh = 1;
+   */
+  refresh: boolean;
+};
+
+/**
+ * Describes the message molchuan.node.v1.GetRateLimitsRequest.
+ * Use `create(GetRateLimitsRequestSchema)` to create a new message.
+ */
+export const GetRateLimitsRequestSchema: GenMessage<GetRateLimitsRequest> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_usage, 3);
+
+/**
+ * @generated from message molchuan.node.v1.GetRateLimitsResponse
+ */
+export type GetRateLimitsResponse = Message<"molchuan.node.v1.GetRateLimitsResponse"> & {
+  /**
+   * One per agent that reports its account's limits; agents with no way to
+   * tell them are absent.
+   *
+   * @generated from field: repeated molchuan.node.v1.AgentRateLimits agents = 1;
+   */
+  agents: AgentRateLimits[];
+};
+
+/**
+ * Describes the message molchuan.node.v1.GetRateLimitsResponse.
+ * Use `create(GetRateLimitsResponseSchema)` to create a new message.
+ */
+export const GetRateLimitsResponseSchema: GenMessage<GetRateLimitsResponse> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_usage, 4);
+
+/**
+ * AgentRateLimits is what one agent on this node tells of its account's limits.
+ *
+ * @generated from message molchuan.node.v1.AgentRateLimits
+ */
+export type AgentRateLimits = Message<"molchuan.node.v1.AgentRateLimits"> & {
+  /**
+   * @generated from field: string agent = 1;
+   */
+  agent: string;
+
+  /**
+   * Identifies the account across nodes: its email when the agent tells it.
+   * Empty when it does not; clients then keep it apart per node.
+   *
+   * @generated from field: string account_key = 2;
+   */
+  accountKey: string;
+
+  /**
+   * Shown for the account: its email, else the plan.
+   *
+   * @generated from field: string account_label = 3;
+   */
+  accountLabel: string;
+
+  /**
+   * The plan as the agent names it, e.g. "pro", "max". Empty when unknown.
+   *
+   * @generated from field: string plan = 4;
+   */
+  plan: string;
+
+  /**
+   * @generated from field: molchuan.node.v1.RateLimitStatus status = 5;
+   */
+  status: RateLimitStatus;
+
+  /**
+   * Why asking failed, for RATE_LIMIT_STATUS_ERROR.
+   *
+   * @generated from field: string error = 6;
+   */
+  error: string;
+
+  /**
+   * @generated from field: repeated molchuan.node.v1.RateLimitWindow windows = 7;
+   */
+  windows: RateLimitWindow[];
+
+  /**
+   * Set when the agent reports credits beside the windows.
+   *
+   * @generated from field: molchuan.node.v1.RateLimitCredits credits = 8;
+   */
+  credits?: RateLimitCredits | undefined;
+
+  /**
+   * When the windows were learned.
+   *
+   * @generated from field: google.protobuf.Timestamp update_time = 9;
+   */
+  updateTime?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message molchuan.node.v1.AgentRateLimits.
+ * Use `create(AgentRateLimitsSchema)` to create a new message.
+ */
+export const AgentRateLimitsSchema: GenMessage<AgentRateLimits> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_usage, 5);
+
+/**
+ * RateLimitWindow is one limit that resets on a rolling window.
+ *
+ * @generated from message molchuan.node.v1.RateLimitWindow
+ */
+export type RateLimitWindow = Message<"molchuan.node.v1.RateLimitWindow"> & {
+  /**
+   * Stable for the agent, e.g. "five_hour", "seven_day", "codex/primary".
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The limit's own name when it is not the account's main limit, e.g. a
+   * model's. Empty for the main limits.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: int32 window_minutes = 3;
+   */
+  windowMinutes: number;
+
+  /**
+   * 0 to 100.
+   *
+   * @generated from field: double used_percent = 4;
+   */
+  usedPercent: number;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp reset_time = 5;
+   */
+  resetTime?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message molchuan.node.v1.RateLimitWindow.
+ * Use `create(RateLimitWindowSchema)` to create a new message.
+ */
+export const RateLimitWindowSchema: GenMessage<RateLimitWindow> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_usage, 6);
+
+/**
+ * @generated from message molchuan.node.v1.RateLimitCredits
+ */
+export type RateLimitCredits = Message<"molchuan.node.v1.RateLimitCredits"> & {
+  /**
+   * @generated from field: bool has_credits = 1;
+   */
+  hasCredits: boolean;
+
+  /**
+   * @generated from field: bool unlimited = 2;
+   */
+  unlimited: boolean;
+
+  /**
+   * As the agent formats it.
+   *
+   * @generated from field: string balance = 3;
+   */
+  balance: string;
+};
+
+/**
+ * Describes the message molchuan.node.v1.RateLimitCredits.
+ * Use `create(RateLimitCreditsSchema)` to create a new message.
+ */
+export const RateLimitCreditsSchema: GenMessage<RateLimitCredits> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_usage, 7);
+
+/**
+ * @generated from enum molchuan.node.v1.RateLimitStatus
+ */
+export enum RateLimitStatus {
+  /**
+   * @generated from enum value: RATE_LIMIT_STATUS_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: RATE_LIMIT_STATUS_OK = 1;
+   */
+  OK = 1,
+
+  /**
+   * The account has no subscription limits: it is billed per use, as with an
+   * API key. windows is empty.
+   *
+   * @generated from enum value: RATE_LIMIT_STATUS_USAGE_BILLED = 2;
+   */
+  USAGE_BILLED = 2,
+
+  /**
+   * The last ask failed; windows and update_time are from the one before.
+   *
+   * @generated from enum value: RATE_LIMIT_STATUS_ERROR = 3;
+   */
+  ERROR = 3,
+}
+
+/**
+ * Describes the enum molchuan.node.v1.RateLimitStatus.
+ */
+export const RateLimitStatusSchema: GenEnum<RateLimitStatus> = /*@__PURE__*/
+  enumDesc(file_molchuan_node_v1_usage, 0);
+
+/**
+ * UsageService exposes persisted per-turn token and cost usage recorded by this
+ * node, and the rate limits of the accounts its agents are signed in with.
  *
  * @generated from service molchuan.node.v1.UsageService
  */
@@ -143,6 +364,17 @@ export const UsageService: GenService<{
     methodKind: "unary";
     input: typeof QueryUsageRequestSchema;
     output: typeof QueryUsageResponseSchema;
+  },
+  /**
+   * GetRateLimits returns what the node last learned of each agent's account
+   * limits. refresh asks the agents again first.
+   *
+   * @generated from rpc molchuan.node.v1.UsageService.GetRateLimits
+   */
+  getRateLimits: {
+    methodKind: "unary";
+    input: typeof GetRateLimitsRequestSchema;
+    output: typeof GetRateLimitsResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_molchuan_node_v1_usage, 0);

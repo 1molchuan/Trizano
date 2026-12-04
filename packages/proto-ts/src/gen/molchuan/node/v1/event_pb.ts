@@ -16,6 +16,8 @@ import type { NodeSettings } from "./system_pb";
 import { file_molchuan_node_v1_system } from "./system_pb";
 import type { Terminal } from "./terminal_pb";
 import { file_molchuan_node_v1_terminal } from "./terminal_pb";
+import type { AgentRateLimits } from "./usage_pb";
+import { file_molchuan_node_v1_usage } from "./usage_pb";
 import type { Workspace } from "./workspace_pb";
 import { file_molchuan_node_v1_workspace } from "./workspace_pb";
 import type { Message } from "@bufbuild/protobuf";
@@ -24,7 +26,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file molchuan/node/v1/event.proto.
  */
 export const file_molchuan_node_v1_event: GenFile = /*@__PURE__*/
-  fileDesc("Chxtb2xjaHVhbi9ub2RlL3YxL2V2ZW50LnByb3RvEhBtb2xjaHVhbi5ub2RlLnYxIisKDFdhdGNoUmVxdWVzdBINCgVzaW5jZRgBIAEoBBIMCgRib290GAIgASgJIjcKDVdhdGNoUmVzcG9uc2USJgoFZXZlbnQYASABKAsyFy5tb2xjaHVhbi5ub2RlLnYxLkV2ZW50IsQHCgVFdmVudBILCgNzZXEYASABKAQSKAoFaGVsbG8YCiABKAsyFy5tb2xjaHVhbi5ub2RlLnYxLkhlbGxvSAASNwoJd29ya3NwYWNlGAsgASgLMiIubW9sY2h1YW4ubm9kZS52MS5Xb3Jrc3BhY2VDaGFuZ2VkSAASPwoRd29ya3NwYWNlX3JlbW92ZWQYDCABKAsyIi5tb2xjaHVhbi5ub2RlLnYxLldvcmtzcGFjZVJlbW92ZWRIABIzCgdzZXNzaW9uGA0gASgLMiAubW9sY2h1YW4ubm9kZS52MS5TZXNzaW9uQ2hhbmdlZEgAEjsKD3Nlc3Npb25fcmVtb3ZlZBgOIAEoCzIgLm1vbGNodWFuLm5vZGUudjEuU2Vzc2lvblJlbW92ZWRIABIvCgVpdGVtcxgPIAEoCzIeLm1vbGNodWFuLm5vZGUudjEuSXRlbXNDaGFuZ2VkSAASLAoFZGVsdGEYECABKAsyGy5tb2xjaHVhbi5ub2RlLnYxLkl0ZW1EZWx0YUgAEjEKBmFnZW50cxgRIAEoCzIfLm1vbGNodWFuLm5vZGUudjEuQWdlbnRzQ2hhbmdlZEgAEjUKCHRlcm1pbmFsGBIgASgLMiEubW9sY2h1YW4ubm9kZS52MS5UZXJtaW5hbENoYW5nZWRIABI9ChB0ZXJtaW5hbF9yZW1vdmVkGBMgASgLMiEubW9sY2h1YW4ubm9kZS52MS5UZXJtaW5hbFJlbW92ZWRIABItCgR0YXNrGBQgASgLMh0ubW9sY2h1YW4ubm9kZS52MS5UYXNrQ2hhbmdlZEgAEjwKCGNvbW1hbmRzGBUgASgLMigubW9sY2h1YW4ubm9kZS52MS5TZXNzaW9uQ29tbWFuZHNDaGFuZ2VkSAASNQoIc2V0dGluZ3MYFiABKAsyIS5tb2xjaHVhbi5ub2RlLnYxLlNldHRpbmdzQ2hhbmdlZEgAEjEKBnJvc3RlchgXIAEoCzIfLm1vbGNodWFuLm5vZGUudjEuUm9zdGVyQ2hhbmdlZEgAEjoKC2Jyb3dzZXJfdGFiGBggASgLMiMubW9sY2h1YW4ubm9kZS52MS5Ccm93c2VyVGFiQ2hhbmdlZEgAEkIKE2Jyb3dzZXJfdGFiX3JlbW92ZWQYGSABKAsyIy5tb2xjaHVhbi5ub2RlLnYxLkJyb3dzZXJUYWJSZW1vdmVkSAASMQoGcmV2aWV3GBogASgLMh8ubW9sY2h1YW4ubm9kZS52MS5SZXZpZXdDaGFuZ2VkSABCBgoEa2luZCJeCg1SZXZpZXdDaGFuZ2VkEhEKCXdvcmtzcGFjZRgBIAEoCRILCgNyZXYYAiABKAQSDQoFZmlsZXMYAyABKAUSDQoFYWRkZWQYBCABKAUSDwoHcmVtb3ZlZBgFIAEoBSIPCg1Sb3N0ZXJDaGFuZ2VkIiYKBUhlbGxvEg8KB3Jlc3VtZWQYASABKAgSDAoEYm9vdBgCIAEoCSI4Cg1BZ2VudHNDaGFuZ2VkEicKBmFnZW50cxgBIAMoCzIXLm1vbGNodWFuLm5vZGUudjEuQWdlbnQiQgoQV29ya3NwYWNlQ2hhbmdlZBIuCgl3b3Jrc3BhY2UYASABKAsyGy5tb2xjaHVhbi5ub2RlLnYxLldvcmtzcGFjZSIgChBXb3Jrc3BhY2VSZW1vdmVkEgwKBG5hbWUYASABKAkiPwoPVGVybWluYWxDaGFuZ2VkEiwKCHRlcm1pbmFsGAEgASgLMhoubW9sY2h1YW4ubm9kZS52MS5UZXJtaW5hbCIfCg9UZXJtaW5hbFJlbW92ZWQSDAoEbmFtZRgBIAEoCSI8Cg5TZXNzaW9uQ2hhbmdlZBIqCgdzZXNzaW9uGAEgASgLMhkubW9sY2h1YW4ubm9kZS52MS5TZXNzaW9uIh4KDlNlc3Npb25SZW1vdmVkEgwKBG5hbWUYASABKAkiZAoMSXRlbXNDaGFuZ2VkEg8KB3Nlc3Npb24YASABKAkSCwoDcmV2GAIgASgEEiYKBnVwc2VydBgDIAMoCzIWLm1vbGNodWFuLm5vZGUudjEuSXRlbRIOCgZyZW1vdmUYBCADKAkiRQoJSXRlbURlbHRhEg8KB3Nlc3Npb24YASABKAkSCwoDcmV2GAIgASgEEgwKBGl0ZW0YAyABKAkSDAoEdGV4dBgEIAEoCSIzCgtUYXNrQ2hhbmdlZBIkCgR0YXNrGAEgASgLMhYubW9sY2h1YW4ubm9kZS52MS5UYXNrIlsKFlNlc3Npb25Db21tYW5kc0NoYW5nZWQSDwoHc2Vzc2lvbhgBIAEoCRIwCghjb21tYW5kcxgCIAMoCzIeLm1vbGNodWFuLm5vZGUudjEuU2xhc2hDb21tYW5kIkMKD1NldHRpbmdzQ2hhbmdlZBIwCghzZXR0aW5ncxgBIAEoCzIeLm1vbGNodWFuLm5vZGUudjEuTm9kZVNldHRpbmdzIj4KEUJyb3dzZXJUYWJDaGFuZ2VkEikKA3RhYhgBIAEoCzIcLm1vbGNodWFuLm5vZGUudjEuQnJvd3NlclRhYiIhChFCcm93c2VyVGFiUmVtb3ZlZBIMCgRuYW1lGAEgASgJMloKDEV2ZW50U2VydmljZRJKCgVXYXRjaBIeLm1vbGNodWFuLm5vZGUudjEuV2F0Y2hSZXF1ZXN0Gh8ubW9sY2h1YW4ubm9kZS52MS5XYXRjaFJlc3BvbnNlMAFCzAEKFGNvbS5tb2xjaHVhbi5ub2RlLnYxQgpFdmVudFByb3RvUAFaRmdpdGh1Yi5jb20vMW1vbGNodWFuLzFtb2xjaHVhbi1jb2RlL3NlcnZlci9nZW4vbW9sY2h1YW4vbm9kZS92MTtub2RldjGiAgNNTliqAhBNb2xjaHVhbi5Ob2RlLlYxygIQTW9sY2h1YW5cTm9kZVxWMeICHE1vbGNodWFuXE5vZGVcVjFcR1BCTWV0YWRhdGHqAhJNb2xjaHVhbjo6Tm9kZTo6VjFiBnByb3RvMw", [file_molchuan_node_v1_agent, file_molchuan_node_v1_browser, file_molchuan_node_v1_item, file_molchuan_node_v1_session, file_molchuan_node_v1_system, file_molchuan_node_v1_terminal, file_molchuan_node_v1_workspace]);
+  fileDesc("Chxtb2xjaHVhbi9ub2RlL3YxL2V2ZW50LnByb3RvEhBtb2xjaHVhbi5ub2RlLnYxIisKDFdhdGNoUmVxdWVzdBINCgVzaW5jZRgBIAEoBBIMCgRib290GAIgASgJIjcKDVdhdGNoUmVzcG9uc2USJgoFZXZlbnQYASABKAsyFy5tb2xjaHVhbi5ub2RlLnYxLkV2ZW50IoAICgVFdmVudBILCgNzZXEYASABKAQSKAoFaGVsbG8YCiABKAsyFy5tb2xjaHVhbi5ub2RlLnYxLkhlbGxvSAASNwoJd29ya3NwYWNlGAsgASgLMiIubW9sY2h1YW4ubm9kZS52MS5Xb3Jrc3BhY2VDaGFuZ2VkSAASPwoRd29ya3NwYWNlX3JlbW92ZWQYDCABKAsyIi5tb2xjaHVhbi5ub2RlLnYxLldvcmtzcGFjZVJlbW92ZWRIABIzCgdzZXNzaW9uGA0gASgLMiAubW9sY2h1YW4ubm9kZS52MS5TZXNzaW9uQ2hhbmdlZEgAEjsKD3Nlc3Npb25fcmVtb3ZlZBgOIAEoCzIgLm1vbGNodWFuLm5vZGUudjEuU2Vzc2lvblJlbW92ZWRIABIvCgVpdGVtcxgPIAEoCzIeLm1vbGNodWFuLm5vZGUudjEuSXRlbXNDaGFuZ2VkSAASLAoFZGVsdGEYECABKAsyGy5tb2xjaHVhbi5ub2RlLnYxLkl0ZW1EZWx0YUgAEjEKBmFnZW50cxgRIAEoCzIfLm1vbGNodWFuLm5vZGUudjEuQWdlbnRzQ2hhbmdlZEgAEjUKCHRlcm1pbmFsGBIgASgLMiEubW9sY2h1YW4ubm9kZS52MS5UZXJtaW5hbENoYW5nZWRIABI9ChB0ZXJtaW5hbF9yZW1vdmVkGBMgASgLMiEubW9sY2h1YW4ubm9kZS52MS5UZXJtaW5hbFJlbW92ZWRIABItCgR0YXNrGBQgASgLMh0ubW9sY2h1YW4ubm9kZS52MS5UYXNrQ2hhbmdlZEgAEjwKCGNvbW1hbmRzGBUgASgLMigubW9sY2h1YW4ubm9kZS52MS5TZXNzaW9uQ29tbWFuZHNDaGFuZ2VkSAASNQoIc2V0dGluZ3MYFiABKAsyIS5tb2xjaHVhbi5ub2RlLnYxLlNldHRpbmdzQ2hhbmdlZEgAEjEKBnJvc3RlchgXIAEoCzIfLm1vbGNodWFuLm5vZGUudjEuUm9zdGVyQ2hhbmdlZEgAEjoKC2Jyb3dzZXJfdGFiGBggASgLMiMubW9sY2h1YW4ubm9kZS52MS5Ccm93c2VyVGFiQ2hhbmdlZEgAEkIKE2Jyb3dzZXJfdGFiX3JlbW92ZWQYGSABKAsyIy5tb2xjaHVhbi5ub2RlLnYxLkJyb3dzZXJUYWJSZW1vdmVkSAASMQoGcmV2aWV3GBogASgLMh8ubW9sY2h1YW4ubm9kZS52MS5SZXZpZXdDaGFuZ2VkSAASOgoLcmF0ZV9saW1pdHMYGyABKAsyIy5tb2xjaHVhbi5ub2RlLnYxLlJhdGVMaW1pdHNDaGFuZ2VkSABCBgoEa2luZCJGChFSYXRlTGltaXRzQ2hhbmdlZBIxCgZsaW1pdHMYASABKAsyIS5tb2xjaHVhbi5ub2RlLnYxLkFnZW50UmF0ZUxpbWl0cyJeCg1SZXZpZXdDaGFuZ2VkEhEKCXdvcmtzcGFjZRgBIAEoCRILCgNyZXYYAiABKAQSDQoFZmlsZXMYAyABKAUSDQoFYWRkZWQYBCABKAUSDwoHcmVtb3ZlZBgFIAEoBSIPCg1Sb3N0ZXJDaGFuZ2VkIiYKBUhlbGxvEg8KB3Jlc3VtZWQYASABKAgSDAoEYm9vdBgCIAEoCSI4Cg1BZ2VudHNDaGFuZ2VkEicKBmFnZW50cxgBIAMoCzIXLm1vbGNodWFuLm5vZGUudjEuQWdlbnQiQgoQV29ya3NwYWNlQ2hhbmdlZBIuCgl3b3Jrc3BhY2UYASABKAsyGy5tb2xjaHVhbi5ub2RlLnYxLldvcmtzcGFjZSIgChBXb3Jrc3BhY2VSZW1vdmVkEgwKBG5hbWUYASABKAkiPwoPVGVybWluYWxDaGFuZ2VkEiwKCHRlcm1pbmFsGAEgASgLMhoubW9sY2h1YW4ubm9kZS52MS5UZXJtaW5hbCIfCg9UZXJtaW5hbFJlbW92ZWQSDAoEbmFtZRgBIAEoCSI8Cg5TZXNzaW9uQ2hhbmdlZBIqCgdzZXNzaW9uGAEgASgLMhkubW9sY2h1YW4ubm9kZS52MS5TZXNzaW9uIh4KDlNlc3Npb25SZW1vdmVkEgwKBG5hbWUYASABKAkiZAoMSXRlbXNDaGFuZ2VkEg8KB3Nlc3Npb24YASABKAkSCwoDcmV2GAIgASgEEiYKBnVwc2VydBgDIAMoCzIWLm1vbGNodWFuLm5vZGUudjEuSXRlbRIOCgZyZW1vdmUYBCADKAkiRQoJSXRlbURlbHRhEg8KB3Nlc3Npb24YASABKAkSCwoDcmV2GAIgASgEEgwKBGl0ZW0YAyABKAkSDAoEdGV4dBgEIAEoCSIzCgtUYXNrQ2hhbmdlZBIkCgR0YXNrGAEgASgLMhYubW9sY2h1YW4ubm9kZS52MS5UYXNrIlsKFlNlc3Npb25Db21tYW5kc0NoYW5nZWQSDwoHc2Vzc2lvbhgBIAEoCRIwCghjb21tYW5kcxgCIAMoCzIeLm1vbGNodWFuLm5vZGUudjEuU2xhc2hDb21tYW5kIkMKD1NldHRpbmdzQ2hhbmdlZBIwCghzZXR0aW5ncxgBIAEoCzIeLm1vbGNodWFuLm5vZGUudjEuTm9kZVNldHRpbmdzIj4KEUJyb3dzZXJUYWJDaGFuZ2VkEikKA3RhYhgBIAEoCzIcLm1vbGNodWFuLm5vZGUudjEuQnJvd3NlclRhYiIhChFCcm93c2VyVGFiUmVtb3ZlZBIMCgRuYW1lGAEgASgJMloKDEV2ZW50U2VydmljZRJKCgVXYXRjaBIeLm1vbGNodWFuLm5vZGUudjEuV2F0Y2hSZXF1ZXN0Gh8ubW9sY2h1YW4ubm9kZS52MS5XYXRjaFJlc3BvbnNlMAFCzAEKFGNvbS5tb2xjaHVhbi5ub2RlLnYxQgpFdmVudFByb3RvUAFaRmdpdGh1Yi5jb20vMW1vbGNodWFuLzFtb2xjaHVhbi1jb2RlL3NlcnZlci9nZW4vbW9sY2h1YW4vbm9kZS92MTtub2RldjGiAgNNTliqAhBNb2xjaHVhbi5Ob2RlLlYxygIQTW9sY2h1YW5cTm9kZVxWMeICHE1vbGNodWFuXE5vZGVcVjFcR1BCTWV0YWRhdGHqAhJNb2xjaHVhbjo6Tm9kZTo6VjFiBnByb3RvMw", [file_molchuan_node_v1_agent, file_molchuan_node_v1_browser, file_molchuan_node_v1_item, file_molchuan_node_v1_session, file_molchuan_node_v1_system, file_molchuan_node_v1_terminal, file_molchuan_node_v1_usage, file_molchuan_node_v1_workspace]);
 
 /**
  * @generated from message molchuan.node.v1.WatchRequest
@@ -185,6 +187,12 @@ export type Event = Message<"molchuan.node.v1.Event"> & {
      */
     value: ReviewChanged;
     case: "review";
+  } | {
+    /**
+     * @generated from field: molchuan.node.v1.RateLimitsChanged rate_limits = 27;
+     */
+    value: RateLimitsChanged;
+    case: "rateLimits";
   } | { case: undefined; value?: undefined };
 };
 
@@ -194,6 +202,25 @@ export type Event = Message<"molchuan.node.v1.Event"> & {
  */
 export const EventSchema: GenMessage<Event> = /*@__PURE__*/
   messageDesc(file_molchuan_node_v1_event, 2);
+
+/**
+ * RateLimitsChanged carries an agent's account limits after they changed.
+ *
+ * @generated from message molchuan.node.v1.RateLimitsChanged
+ */
+export type RateLimitsChanged = Message<"molchuan.node.v1.RateLimitsChanged"> & {
+  /**
+   * @generated from field: molchuan.node.v1.AgentRateLimits limits = 1;
+   */
+  limits?: AgentRateLimits | undefined;
+};
+
+/**
+ * Describes the message molchuan.node.v1.RateLimitsChanged.
+ * Use `create(RateLimitsChangedSchema)` to create a new message.
+ */
+export const RateLimitsChangedSchema: GenMessage<RateLimitsChanged> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_event, 3);
 
 /**
  * ReviewChanged tells that what awaits review in a workspace changed: files
@@ -238,7 +265,7 @@ export type ReviewChanged = Message<"molchuan.node.v1.ReviewChanged"> & {
  * Use `create(ReviewChangedSchema)` to create a new message.
  */
 export const ReviewChangedSchema: GenMessage<ReviewChanged> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_event, 3);
+  messageDesc(file_molchuan_node_v1_event, 4);
 
 /**
  * RosterChanged tells that the node took in roster statements it lacked, so
@@ -254,7 +281,7 @@ export type RosterChanged = Message<"molchuan.node.v1.RosterChanged"> & {
  * Use `create(RosterChangedSchema)` to create a new message.
  */
 export const RosterChangedSchema: GenMessage<RosterChanged> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_event, 4);
+  messageDesc(file_molchuan_node_v1_event, 5);
 
 /**
  * Hello is the first event of every Watch. Its seq is where the caller
@@ -284,7 +311,7 @@ export type Hello = Message<"molchuan.node.v1.Hello"> & {
  * Use `create(HelloSchema)` to create a new message.
  */
 export const HelloSchema: GenMessage<Hello> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_event, 5);
+  messageDesc(file_molchuan_node_v1_event, 6);
 
 /**
  * AgentsChanged carries the node's agents after what one offers changed,
@@ -304,7 +331,7 @@ export type AgentsChanged = Message<"molchuan.node.v1.AgentsChanged"> & {
  * Use `create(AgentsChangedSchema)` to create a new message.
  */
 export const AgentsChangedSchema: GenMessage<AgentsChanged> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_event, 6);
+  messageDesc(file_molchuan_node_v1_event, 7);
 
 /**
  * @generated from message molchuan.node.v1.WorkspaceChanged
@@ -321,7 +348,7 @@ export type WorkspaceChanged = Message<"molchuan.node.v1.WorkspaceChanged"> & {
  * Use `create(WorkspaceChangedSchema)` to create a new message.
  */
 export const WorkspaceChangedSchema: GenMessage<WorkspaceChanged> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_event, 7);
+  messageDesc(file_molchuan_node_v1_event, 8);
 
 /**
  * @generated from message molchuan.node.v1.WorkspaceRemoved
@@ -338,7 +365,7 @@ export type WorkspaceRemoved = Message<"molchuan.node.v1.WorkspaceRemoved"> & {
  * Use `create(WorkspaceRemovedSchema)` to create a new message.
  */
 export const WorkspaceRemovedSchema: GenMessage<WorkspaceRemoved> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_event, 8);
+  messageDesc(file_molchuan_node_v1_event, 9);
 
 /**
  * @generated from message molchuan.node.v1.TerminalChanged
@@ -355,7 +382,7 @@ export type TerminalChanged = Message<"molchuan.node.v1.TerminalChanged"> & {
  * Use `create(TerminalChangedSchema)` to create a new message.
  */
 export const TerminalChangedSchema: GenMessage<TerminalChanged> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_event, 9);
+  messageDesc(file_molchuan_node_v1_event, 10);
 
 /**
  * @generated from message molchuan.node.v1.TerminalRemoved
@@ -372,7 +399,7 @@ export type TerminalRemoved = Message<"molchuan.node.v1.TerminalRemoved"> & {
  * Use `create(TerminalRemovedSchema)` to create a new message.
  */
 export const TerminalRemovedSchema: GenMessage<TerminalRemoved> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_event, 10);
+  messageDesc(file_molchuan_node_v1_event, 11);
 
 /**
  * @generated from message molchuan.node.v1.SessionChanged
@@ -389,7 +416,7 @@ export type SessionChanged = Message<"molchuan.node.v1.SessionChanged"> & {
  * Use `create(SessionChangedSchema)` to create a new message.
  */
 export const SessionChangedSchema: GenMessage<SessionChanged> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_event, 11);
+  messageDesc(file_molchuan_node_v1_event, 12);
 
 /**
  * @generated from message molchuan.node.v1.SessionRemoved
@@ -406,7 +433,7 @@ export type SessionRemoved = Message<"molchuan.node.v1.SessionRemoved"> & {
  * Use `create(SessionRemovedSchema)` to create a new message.
  */
 export const SessionRemovedSchema: GenMessage<SessionRemoved> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_event, 12);
+  messageDesc(file_molchuan_node_v1_event, 13);
 
 /**
  * ItemsChanged moves the session to rev. Callers holding rev-1 apply it;
@@ -443,7 +470,7 @@ export type ItemsChanged = Message<"molchuan.node.v1.ItemsChanged"> & {
  * Use `create(ItemsChangedSchema)` to create a new message.
  */
 export const ItemsChangedSchema: GenMessage<ItemsChanged> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_event, 13);
+  messageDesc(file_molchuan_node_v1_event, 14);
 
 /**
  * ItemDelta streams text into an item, see the item types for which field.
@@ -477,7 +504,7 @@ export type ItemDelta = Message<"molchuan.node.v1.ItemDelta"> & {
  * Use `create(ItemDeltaSchema)` to create a new message.
  */
 export const ItemDeltaSchema: GenMessage<ItemDelta> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_event, 14);
+  messageDesc(file_molchuan_node_v1_event, 15);
 
 /**
  * TaskChanged carries a task after it started or changed. Tasks go with
@@ -497,7 +524,7 @@ export type TaskChanged = Message<"molchuan.node.v1.TaskChanged"> & {
  * Use `create(TaskChangedSchema)` to create a new message.
  */
 export const TaskChangedSchema: GenMessage<TaskChanged> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_event, 15);
+  messageDesc(file_molchuan_node_v1_event, 16);
 
 /**
  * SessionCommandsChanged carries a conversation's slash commands once its
@@ -522,7 +549,7 @@ export type SessionCommandsChanged = Message<"molchuan.node.v1.SessionCommandsCh
  * Use `create(SessionCommandsChangedSchema)` to create a new message.
  */
 export const SessionCommandsChangedSchema: GenMessage<SessionCommandsChanged> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_event, 16);
+  messageDesc(file_molchuan_node_v1_event, 17);
 
 /**
  * @generated from message molchuan.node.v1.SettingsChanged
@@ -539,7 +566,7 @@ export type SettingsChanged = Message<"molchuan.node.v1.SettingsChanged"> & {
  * Use `create(SettingsChangedSchema)` to create a new message.
  */
 export const SettingsChangedSchema: GenMessage<SettingsChanged> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_event, 17);
+  messageDesc(file_molchuan_node_v1_event, 18);
 
 /**
  * @generated from message molchuan.node.v1.BrowserTabChanged
@@ -556,7 +583,7 @@ export type BrowserTabChanged = Message<"molchuan.node.v1.BrowserTabChanged"> & 
  * Use `create(BrowserTabChangedSchema)` to create a new message.
  */
 export const BrowserTabChangedSchema: GenMessage<BrowserTabChanged> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_event, 18);
+  messageDesc(file_molchuan_node_v1_event, 19);
 
 /**
  * @generated from message molchuan.node.v1.BrowserTabRemoved
@@ -573,7 +600,7 @@ export type BrowserTabRemoved = Message<"molchuan.node.v1.BrowserTabRemoved"> & 
  * Use `create(BrowserTabRemovedSchema)` to create a new message.
  */
 export const BrowserTabRemovedSchema: GenMessage<BrowserTabRemoved> = /*@__PURE__*/
-  messageDesc(file_molchuan_node_v1_event, 19);
+  messageDesc(file_molchuan_node_v1_event, 20);
 
 /**
  * EventService streams every change on the node.
