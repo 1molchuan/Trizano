@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 405" width="1080" height="405" fill="none">
+  <defs>
+    <linearGradient id="g-terra" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#F29F7A"/>
+      <stop offset="100%" stop-color="#D97757"/>
+    </linearGradient>
+    <linearGradient id="g-teal" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#3FC076"/>
+      <stop offset="100%" stop-color="#2E83FF"/>
+    </linearGradient>
+    <linearGradient id="g-violet" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#B58FFF"/>
+      <stop offset="100%" stop-color="#6C56EB"/>
+    </linearGradient>
+    <linearGradient id="g-tri" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#F29F7A"/>
+      <stop offset="50%" stop-color="#3FC076"/>
+      <stop offset="100%" stop-color="#B58FFF"/>
+    </linearGradient>
+    <radialGradient id="glow-violet" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#6C56EB" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#0D0E11" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow-teal" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#3FC076" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#0D0E11" stop-opacity="0"/>
+    </radialGradient>
+    <marker id="arr-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#7A8198"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#3FC076"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#2E83FF"/>
+    </marker>
+    <marker id="arr-terra" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#D97757"/>
+    </marker>
+    <marker id="arr-violet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#B58FFF"/>
+    </marker>
+  </defs>
+  <style>
+    .t { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Liberation Sans', Helvetica, Arial, sans-serif; }
+    .m { font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace; }
+  </style>
+  <rect x="0.75" y="0.75" width="1078.5" height="403.5" rx="16" fill="#0D0E11" stroke="#262934" stroke-width="1.5"/>
+  <rect x="36" y="28" width="4" height="22" rx="2" fill="url(#g-tri)"/>
+  <text x="50" y="45" class="t" font-size="19" font-weight="700" fill="#F3F4F8">Choose Your Starting Path</text>
+  <text x="50" y="67" class="t" font-size="12.5" fill="#A6ACBE">Start locally in one minute, host an always-on Hub for remote &amp; mobile use, or pair with a Hub you already run.</text>
+  <!-- Card 1 -->
+  <rect x="36" y="96" width="320" height="278" rx="14" fill="#16181F" stroke="#262934" stroke-width="1.3"/>
+  <rect x="48" y="96" width="296" height="3.5" rx="1.75" fill="url(#g-terra)"/>
+  <text x="58" y="132" class="m" font-size="12" font-weight="700" fill="#F29F7A">01</text>
+    <rect x="162" y="114" width="172" height="24" rx="12.0" fill="#291D19" stroke="#D97757" stroke-width="1"/>
+  <text x="248.0" y="129.675" text-anchor="middle" class="t" font-size="10.5" font-weight="600" fill="#F29F7A">FASTEST · ~1 MIN</text>
+  <text x="58" y="168" class="t" font-size="16.5" font-weight="700" fill="#F3F4F8">Standalone Desktop</text>
+  <text x="58" y="192" class="t" font-size="12" fill="#A6ACBE">Try on this computer only — no server or domain.</text>
+  <line x1="58" y1="210" x2="334" y2="210" stroke="#262934" stroke-width="1"/>
+  <circle cx="66" cy="234" r="8" fill="#291D19" stroke="#D97757" stroke-opacity="0.6" stroke-width="1"/>
+  <text x="66" y="237.5" text-anchor="middle" class="m" font-size="10" font-weight="700" fill="#F29F7A">1</text>
+  <text x="84" y="238" class="t" font-size="12" fill="#F3F4F8">Install Desktop (macOS / Win / Linux)</text>
+  <circle cx="66" cy="268" r="8" fill="#291D19" stroke="#D97757" stroke-opacity="0.6" stroke-width="1"/>
+  <text x="66" y="271.5" text-anchor="middle" class="m" font-size="10" font-weight="700" fill="#F29F7A">2</text>
+  <text x="84" y="272" class="t" font-size="12" fill="#F3F4F8">Select &quot;Local Standalone&quot; (port 47910)</text>
+  <circle cx="66" cy="302" r="8" fill="#291D19" stroke="#D97757" stroke-opacity="0.6" stroke-width="1"/>
+  <text x="66" y="305.5" text-anchor="middle" class="m" font-size="10" font-weight="700" fill="#F29F7A">3</text>
+  <text x="84" y="306" class="t" font-size="12" fill="#F3F4F8">In-process Hub auto-pairs — ready to use</text>
+  <rect x="52" y="332" width="288" height="28" rx="8" fill="#1C1F29"/>
+  <text x="196.0" y="350" text-anchor="middle" class="t" font-size="11.5" fill="#7A8198">Great for solo local evaluation</text>
+  <!-- Card 2 -->
+  <rect x="380" y="96" width="320" height="278" rx="14" fill="#16181F" stroke="#262934" stroke-width="1.3"/>
+  <rect x="392" y="96" width="296" height="3.5" rx="1.75" fill="url(#g-teal)"/>
+  <text x="402" y="132" class="m" font-size="12" font-weight="700" fill="#3FC076">02</text>
+    <rect x="506" y="114" width="172" height="24" rx="12.0" fill="#142621" stroke="#3FC076" stroke-width="1"/>
+  <text x="592.0" y="129.675" text-anchor="middle" class="t" font-size="10.5" font-weight="600" fill="#3FC076">MULTI-MACHINE · ~5 MIN</text>
+  <text x="402" y="168" class="t" font-size="16.5" font-weight="700" fill="#F3F4F8">Always-On Hub + Mobile</text>
+  <text x="402" y="192" class="t" font-size="12" fill="#A6ACBE">Host Hub on a Mac mini or VPS; use anywhere.</text>
+  <line x1="402" y1="210" x2="678" y2="210" stroke="#262934" stroke-width="1"/>
+  <circle cx="410" cy="234" r="8" fill="#142621" stroke="#3FC076" stroke-opacity="0.6" stroke-width="1"/>
+  <text x="410" y="237.5" text-anchor="middle" class="m" font-size="10" font-weight="700" fill="#3FC076">1</text>
+  <text x="428" y="238" class="t" font-size="12" fill="#F3F4F8">Run trizano-carbon --origin https://...</text>
+  <circle cx="410" cy="268" r="8" fill="#142621" stroke="#3FC076" stroke-opacity="0.6" stroke-width="1"/>
+  <text x="410" y="271.5" text-anchor="middle" class="m" font-size="10" font-weight="700" fill="#3FC076">2</text>
+  <text x="428" y="272" class="t" font-size="12" fill="#F3F4F8">Add HTTPS (Tailscale / CF Tunnel / Caddy)</text>
+  <circle cx="410" cy="302" r="8" fill="#142621" stroke="#3FC076" stroke-opacity="0.6" stroke-width="1"/>
+  <text x="410" y="305.5" text-anchor="middle" class="m" font-size="10" font-weight="700" fill="#3FC076">3</text>
+  <text x="428" y="306" class="t" font-size="12" fill="#F3F4F8">Approve first device via CLI, add nodes</text>
+  <rect x="396" y="332" width="288" height="28" rx="8" fill="#1C1F29"/>
+  <text x="540.0" y="350" text-anchor="middle" class="t" font-size="11.5" fill="#7A8198">Recommended for daily multi-machine use</text>
+  <!-- Card 3 -->
+  <rect x="724" y="96" width="320" height="278" rx="14" fill="#16181F" stroke="#262934" stroke-width="1.3"/>
+  <rect x="736" y="96" width="296" height="3.5" rx="1.75" fill="url(#g-violet)"/>
+  <text x="746" y="132" class="m" font-size="12" font-weight="700" fill="#B58FFF">03</text>
+    <rect x="850" y="114" width="172" height="24" rx="12.0" fill="#201B33" stroke="#6C56EB" stroke-width="1"/>
+  <text x="936.0" y="129.675" text-anchor="middle" class="t" font-size="10.5" font-weight="600" fill="#B58FFF">ADD CLIENT · ~1 MIN</text>
+  <text x="746" y="168" class="t" font-size="16.5" font-weight="700" fill="#F3F4F8">Connect to Existing Hub</text>
+  <text x="746" y="192" class="t" font-size="12" fill="#A6ACBE">Already have a Hub URL? Pair another device.</text>
+  <line x1="746" y1="210" x2="1022" y2="210" stroke="#262934" stroke-width="1"/>
+  <circle cx="754" cy="234" r="8" fill="#201B33" stroke="#6C56EB" stroke-opacity="0.6" stroke-width="1"/>
+  <text x="754" y="237.5" text-anchor="middle" class="m" font-size="10" font-weight="700" fill="#B58FFF">1</text>
+  <text x="772" y="238" class="t" font-size="12" fill="#F3F4F8">Web: open HTTPS URL &amp; create passkey</text>
+  <circle cx="754" cy="268" r="8" fill="#201B33" stroke="#6C56EB" stroke-opacity="0.6" stroke-width="1"/>
+  <text x="754" y="271.5" text-anchor="middle" class="m" font-size="10" font-weight="700" fill="#B58FFF">2</text>
+  <text x="772" y="272" class="t" font-size="12" fill="#F3F4F8">Android / Desktop: enter URL &amp; device key</text>
+  <circle cx="754" cy="302" r="8" fill="#201B33" stroke="#6C56EB" stroke-opacity="0.6" stroke-width="1"/>
+  <text x="754" y="305.5" text-anchor="middle" class="m" font-size="10" font-weight="700" fill="#B58FFF">3</text>
+  <text x="772" y="306" class="t" font-size="12" fill="#F3F4F8">Match 6-digit code &amp; approve on old device</text>
+  <rect x="740" y="332" width="288" height="28" rx="8" fill="#1C1F29"/>
+  <text x="884.0" y="350" text-anchor="middle" class="t" font-size="11.5" fill="#7A8198">Web · Desktop · Android stay in sync</text>
+</svg>

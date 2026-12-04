@@ -1,0 +1,161 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 520" width="1080" height="520" fill="none">
+  <defs>
+    <linearGradient id="g-terra" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#F29F7A"/>
+      <stop offset="100%" stop-color="#D97757"/>
+    </linearGradient>
+    <linearGradient id="g-teal" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#3FC076"/>
+      <stop offset="100%" stop-color="#2E83FF"/>
+    </linearGradient>
+    <linearGradient id="g-violet" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#B58FFF"/>
+      <stop offset="100%" stop-color="#6C56EB"/>
+    </linearGradient>
+    <linearGradient id="g-tri" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#F29F7A"/>
+      <stop offset="50%" stop-color="#3FC076"/>
+      <stop offset="100%" stop-color="#B58FFF"/>
+    </linearGradient>
+    <radialGradient id="glow-violet" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#6C56EB" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#0D0E11" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow-teal" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#3FC076" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#0D0E11" stop-opacity="0"/>
+    </radialGradient>
+    <marker id="arr-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#7A8198"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#3FC076"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#2E83FF"/>
+    </marker>
+    <marker id="arr-terra" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#D97757"/>
+    </marker>
+    <marker id="arr-violet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#B58FFF"/>
+    </marker>
+  </defs>
+  <style>
+    .t { font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Segoe UI', sans-serif; }
+    .m { font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace; }
+  </style>
+  <rect x="0.75" y="0.75" width="1078.5" height="518.5" rx="16" fill="#0D0E11" stroke="#262934" stroke-width="1.5"/>
+  <rect x="36" y="28" width="4" height="22" rx="2" fill="url(#g-tri)"/>
+  <text x="50" y="45" class="t" font-size="19" font-weight="700" fill="#F3F4F8">Trizano 整体架构</text>
+  <text x="50" y="67" class="t" font-size="12.5" fill="#A6ACBE">所有客户端仅经 HTTPS 连接 Hub；节点不对外开端口，统一通过 h2c 通道承载智能体与工作台服务。</text>
+
+  <!-- Ambient Hub glow -->
+  <ellipse cx="534" cy="272" rx="140" ry="122" fill="url(#glow-violet)"/>
+
+  <!-- Column headers -->
+  <text x="36" y="108" class="t" font-size="11" font-weight="700" letter-spacing="0.5" fill="#7A8198">三种客户端（只连 Hub）</text>
+  <text x="322" y="108" text-anchor="middle" class="t" font-size="11" font-weight="700" letter-spacing="0.5" fill="#7A8198">HTTPS 入口</text>
+  <text x="534" y="108" text-anchor="middle" class="t" font-size="11" font-weight="700" letter-spacing="0.5" fill="#7A8198">中枢 Hub</text>
+  <text x="774" y="108" class="t" font-size="11" font-weight="700" letter-spacing="0.5" fill="#7A8198">节点 · trizano-h3（不对外开端口）</text>
+
+  <!-- Left: 3 Client cards (x=36..244, w=208) -->
+  <rect x="36" y="124" width="208" height="84" rx="12" fill="#16181F" stroke="#262934" stroke-width="1.2"/>
+  <rect x="36" y="138" width="3.5" height="56" rx="1.75" fill="#2E83FF"/>
+  <circle cx="62" cy="154" r="11" fill="#1C2630" stroke="#2E83FF" stroke-opacity="0.5" stroke-width="1"/>
+  <circle cx="62" cy="154" r="5.5" stroke="#2E83FF" stroke-width="1.3"/>
+  <line x1="56.5" y1="154" x2="67.5" y2="154" stroke="#2E83FF" stroke-width="1.1"/>
+  <text x="82" y="159" class="t" font-size="14" font-weight="650" fill="#F3F4F8">Web 浏览器</text>
+  <text x="52" y="189" class="t" font-size="11.5" fill="#A6ACBE">Passkey · Connect + 3 条 WS</text>
+
+  <rect x="36" y="226" width="208" height="84" rx="12" fill="#16181F" stroke="#262934" stroke-width="1.2"/>
+  <rect x="36" y="240" width="3.5" height="56" rx="1.75" fill="#D97757"/>
+  <circle cx="62" cy="256" r="11" fill="#2A1F1C" stroke="#D97757" stroke-opacity="0.55" stroke-width="1"/>
+  <rect x="56" y="251" width="12" height="8.5" rx="1.5" stroke="#F29F7A" stroke-width="1.3"/>
+  <line x1="58.5" y1="262.5" x2="65.5" y2="262.5" stroke="#F29F7A" stroke-width="1.3" stroke-linecap="round"/>
+  <text x="82" y="261" class="t" font-size="14" font-weight="650" fill="#F3F4F8">桌面端（MyGo）</text>
+  <text x="52" y="291" class="t" font-size="11.5" fill="#A6ACBE">本地代理 :47801 / 单机内置 Hub</text>
+
+  <rect x="36" y="328" width="208" height="84" rx="12" fill="#16181F" stroke="#262934" stroke-width="1.2"/>
+  <rect x="36" y="342" width="3.5" height="56" rx="1.75" fill="#6C56EB"/>
+  <circle cx="62" cy="358" r="11" fill="#221E33" stroke="#6C56EB" stroke-opacity="0.6" stroke-width="1"/>
+  <rect x="58" y="351.5" width="8" height="13" rx="1.6" stroke="#B58FFF" stroke-width="1.3"/>
+  <circle cx="62" cy="362" r="0.8" fill="#B58FFF"/>
+  <text x="82" y="363" class="t" font-size="14" font-weight="650" fill="#F3F4F8">Android 原生端</text>
+  <text x="52" y="393" class="t" font-size="11.5" fill="#A6ACBE">设备密钥 · 无 GMS · 后台通知</text>
+
+  <!-- Clients -> HTTPS Gateway paths -->
+  <path d="M 244 166 C 264 166, 256 244, 274 244" stroke="#2E83FF" stroke-opacity="0.75" stroke-width="1.7" marker-end="url(#arr-blue)"/>
+  <line x1="244" y1="268" x2="274" y2="268" stroke="#F29F7A" stroke-opacity="0.85" stroke-width="1.7" marker-end="url(#arr-terra)"/>
+  <path d="M 244 370 C 264 370, 256 292, 274 292" stroke="#B58FFF" stroke-opacity="0.75" stroke-width="1.7" marker-end="url(#arr-violet)"/>
+
+  <!-- Middle-Left: HTTPS Gateway (x=278..366, w=88) -->
+  <rect x="278" y="196" width="88" height="144" rx="12" fill="#1C1F29" stroke="#3FC076" stroke-opacity="0.45" stroke-width="1.2" stroke-dasharray="4 3"/>
+  <path d="M 322 210 L 331 214 V 221 C 331 226.5 327 230 322 232 C 317 230 313 226.5 313 221 V 214 Z" fill="#172A24" stroke="#3FC076" stroke-width="1.4"/>
+  <text x="322" y="251" text-anchor="middle" class="t" font-size="11.5" font-weight="700" fill="#3FC076">HTTPS / WSS</text>
+  <line x1="292" y1="262" x2="352" y2="262" stroke="#262934" stroke-width="1"/>
+  <text x="322" y="281" text-anchor="middle" class="t" font-size="10.5" fill="#A6ACBE">Tailscale Serve</text>
+  <text x="322" y="299" text-anchor="middle" class="t" font-size="10.5" fill="#A6ACBE">Cloudflare</text>
+  <text x="322" y="317" text-anchor="middle" class="t" font-size="10.5" fill="#A6ACBE">Caddy</text>
+
+  <!-- Gateway -> Hub arrow (solid color so horizontal line renders!) -->
+  <line x1="366" y1="268" x2="408" y2="268" stroke="#3FC076" stroke-width="2.2" marker-end="url(#arr-teal)"/>
+
+  <!-- Center: Hub Card (x=414..654, w=240) -->
+  <rect x="414" y="146" width="240" height="244" rx="14" fill="#16181F" stroke="url(#g-violet)" stroke-width="1.6"/>
+  <circle cx="444" cy="178" r="14" fill="#1E1C2E" stroke="#B58FFF" stroke-opacity="0.45" stroke-width="1"/>
+  <line x1="444" y1="179" x2="444" y2="169" stroke="#F29F7A" stroke-width="1.6" stroke-linecap="round"/>
+  <line x1="444" y1="179" x2="435.5" y2="183.5" stroke="#3FC076" stroke-width="1.6" stroke-linecap="round"/>
+  <line x1="444" y1="179" x2="451" y2="186" stroke="#B58FFF" stroke-width="1.8" stroke-linecap="round"/>
+  <circle cx="444" cy="179" r="1.8" fill="#F3F4F8"/>
+
+  <text x="468" y="176" class="t" font-size="17" font-weight="700" fill="#F3F4F8">Hub</text>
+  <text x="468" y="194" class="m" font-size="12" fill="#B58FFF">trizano-carbon</text>
+
+    <rect x="428" y="210" width="212" height="26" rx="13.0" fill="#12141B" stroke="#2E3245" stroke-width="1"/>
+  <text x="534.0" y="226.85" text-anchor="middle" class="t" font-size="11" font-weight="600" fill="#F29F7A">仅监听本机 127.0.0.1:47900</text>
+
+  <line x1="430" y1="252" x2="638" y2="252" stroke="#262934" stroke-width="1"/>
+
+  <circle cx="439" cy="277" r="3" fill="#F29F7A"/>
+  <text x="451" y="281" class="t" font-size="11.8" fill="#A6ACBE">鉴权、名册与 /nodes/* 代理</text>
+
+  <circle cx="439" cy="307" r="3" fill="#3FC076"/>
+  <text x="451" y="311" class="t" font-size="11.8" fill="#A6ACBE">事件流转发与跨节点委派桥</text>
+
+  <circle cx="439" cy="337" r="3" fill="#B58FFF"/>
+  <text x="451" y="341" class="t" font-size="11.8" fill="#A6ACBE">内嵌 Web 界面 · admin.sock</text>
+
+  <text x="534" y="373" text-anchor="middle" class="t" font-size="10.8" fill="#7A8198">Hub 本身不直接运行编码智能体</text>
+
+  <!-- Hub <-> Nodes arrows (spacious 120px channel: x=654..774) -->
+  <path d="M 654 206 C 700 206, 712 166, 768 166" stroke="#3FC076" stroke-width="2" marker-end="url(#arr-teal)"/>
+  <text x="714" y="155" text-anchor="middle" class="t" font-size="10.5" font-weight="600" fill="#3FC076">Hub 主动连出</text>
+
+  <line x1="654" y1="268" x2="768" y2="268" stroke="#D97757" stroke-width="2" marker-end="url(#arr-terra)"/>
+  <text x="714" y="257" text-anchor="middle" class="t" font-size="10.5" font-weight="600" fill="#F29F7A">SSH / WSL 连出</text>
+
+  <path d="M 772 370 C 718 370, 706 330, 658 330" stroke="#B58FFF" stroke-width="2.2" stroke-dasharray="6 3.5" marker-end="url(#arr-violet)"/>
+  <text x="714" y="391" text-anchor="middle" class="t" font-size="10.5" font-weight="600" fill="#B58FFF">节点主动连回</text>
+
+  <!-- Right: 3 Node cards (x=774..1044, w=270) -->
+  <rect x="774" y="124" width="270" height="84" rx="12" fill="#16181F" stroke="#3FC076" stroke-opacity="0.4" stroke-width="1.2"/>
+  <text x="792" y="156" class="t" font-size="14" font-weight="650" fill="#F3F4F8">本机节点</text>
+  <text x="792" y="182" class="t" font-size="11.2" fill="#A6ACBE">attach ⇄ run/node.sock（stdio → h2c）</text>
+
+  <rect x="774" y="226" width="270" height="84" rx="12" fill="#16181F" stroke="#D97757" stroke-opacity="0.45" stroke-width="1.2"/>
+  <text x="792" y="258" class="t" font-size="14" font-weight="650" fill="#F3F4F8">SSH / WSL / Windows 节点</text>
+  <text x="792" y="284" class="t" font-size="11.2" fill="#A6ACBE">ssh / wsl.exe → attach（stdio → h2c）</text>
+
+  <rect x="774" y="328" width="270" height="84" rx="12" fill="#16181F" stroke="#6C56EB" stroke-opacity="0.6" stroke-width="1.3"/>
+  <text x="792" y="360" class="t" font-size="14" font-weight="650" fill="#F3F4F8">反向节点（NAT 后）</text>
+  <text x="792" y="386" class="t" font-size="11.2" fill="#A6ACBE">主动出站 WS /nodes-connect + 双向 TLS 1.3</text>
+
+  <!-- Bottom Legend Bar -->
+  <rect x="36" y="446" width="1008" height="44" rx="10" fill="#16181F" stroke="#262934" stroke-width="1"/>
+  <line x1="58" y1="468" x2="94" y2="468" stroke="#3FC076" stroke-width="2" marker-end="url(#arr-teal)"/>
+  <text x="104" y="472" class="t" font-size="12" fill="#A6ACBE">Hub / 客户端主动发起（Connect / stdio → h2c）</text>
+
+  <line x1="454" y1="468" x2="490" y2="468" stroke="#B58FFF" stroke-width="2" stroke-dasharray="5 3" marker-start="url(#arr-violet)"/>
+  <text x="502" y="472" class="t" font-size="12" fill="#A6ACBE">反向节点主动出站（穿透 NAT，钉公钥双向 TLS 1.3）</text>
+</svg>
