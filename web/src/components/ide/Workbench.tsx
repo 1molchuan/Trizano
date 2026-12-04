@@ -31,7 +31,7 @@ import { StatusBar, TitleBar } from "~/components/ide/WindowBars";
 import { ideLayout, useIdeLayout, type IdeLayout, type IdeView } from "~/components/ide/layout";
 import { ideLink, type IdePlace } from "~/components/ide/route";
 import { ExplorerView, GitView, ReviewView, SearchView } from "~/components/ide/views";
-import { latestFileChange, useEditingPath, useRefreshes } from "~/components/panes/files/OpenFile";
+import { latestFileChange, useEditingPath, useRefreshes } from "~/components/panes/files/FileEditor";
 import { ResizeHandle } from "~/components/panes/ResizeHandle";
 import { TerminalsPane } from "~/components/panes/terminal/TerminalsPane";
 import { PanePlacementContext } from "~/components/panes/PaneFrame";

@@ -31,7 +31,7 @@ import { FileBreadcrumb } from "~/components/panes/files/FileBreadcrumb";
 import { FileMenuItems } from "~/components/panes/files/FileMenuItems";
 import { FileTabs } from "~/components/panes/files/FileTabs";
 import { FileTree } from "~/components/panes/files/FileTree";
-import { closeFileTab, ExternalPath, OpenFile, saveFile, useEditingPath, useEditsFile, useRefreshes } from "~/components/panes/files/OpenFile";
+import { closeFileTab, ExternalPath, OpenFile, saveFile, useEditingPath, useEditsFile, useRefreshes } from "~/components/panes/files/FileEditor";
 import { dirName, filesView, rawUrl, useFilesView } from "~/components/panes/files/files";
 import { copyText } from "~/components/session/SessionActions";
 import {

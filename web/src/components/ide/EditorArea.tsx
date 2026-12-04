@@ -11,7 +11,7 @@ import { ideLayout } from "~/components/ide/layout";
 import { FileBreadcrumb } from "~/components/panes/files/FileBreadcrumb";
 import { FileMenuItems } from "~/components/panes/files/FileMenuItems";
 import { FileTabs } from "~/components/panes/files/FileTabs";
-import { closeFileTab, ExternalPath, OpenFile, saveFile, useEditsFile } from "~/components/panes/files/OpenFile";
+import { closeFileTab, ExternalPath, OpenFile, saveFile, useEditsFile } from "~/components/panes/files/FileEditor";
 import { filesView } from "~/components/panes/files/files";
 import { Hint } from "~/components/ui/hint";
 import { Kbd } from "~/components/ui/kbd";
