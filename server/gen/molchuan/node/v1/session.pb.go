@@ -1445,7 +1445,9 @@ func (x *DeleteDiscussionModeRequest) GetId() string {
 }
 
 type DeleteDiscussionModeResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Workspace-relative paths modified or deleted (manifest and script).
+	Paths         []string `protobuf:"bytes,1,rep,name=paths,proto3" json:"paths,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1478,6 +1480,13 @@ func (x *DeleteDiscussionModeResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use DeleteDiscussionModeResponse.ProtoReflect.Descriptor instead.
 func (*DeleteDiscussionModeResponse) Descriptor() ([]byte, []int) {
 	return file_molchuan_node_v1_session_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *DeleteDiscussionModeResponse) GetPaths() []string {
+	if x != nil {
+		return x.Paths
+	}
+	return nil
 }
 
 type DiscussionParticipant struct {
@@ -5954,8 +5963,9 @@ const file_molchuan_node_v1_session_proto_rawDesc = "" +
 	"\x02id\x18\x03 \x01(\tR\x02id\"K\n" +
 	"\x1bDeleteDiscussionModeRequest\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x0e\n" +
-	"\x02id\x18\x02 \x01(\tR\x02id\"\x1e\n" +
-	"\x1cDeleteDiscussionModeResponse\"\xd9\x02\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\"4\n" +
+	"\x1cDeleteDiscussionModeResponse\x12\x14\n" +
+	"\x05paths\x18\x01 \x03(\tR\x05paths\"\xd9\x02\n" +
 	"\x15DiscussionParticipant\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x17\n" +

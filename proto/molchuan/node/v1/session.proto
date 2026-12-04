@@ -224,7 +224,10 @@ message DeleteDiscussionModeRequest {
   string id = 2;
 }
 
-message DeleteDiscussionModeResponse {}
+message DeleteDiscussionModeResponse {
+  // Workspace-relative paths modified or deleted (manifest and script).
+  repeated string paths = 1;
+}
 
 message DiscussionParticipant {
   // Stable participant id inside the room, e.g. "p1".
