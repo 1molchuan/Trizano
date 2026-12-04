@@ -29,7 +29,7 @@ Trizano 已用于日常多机编码智能体协作，以下能力均已实现并
 在把 Trizano 投入日常或自托管使用前，可以先了解以下现状与边界：
 
 - **界面目前只有中文**：Web、桌面端和安卓端的界面文案及错误提示目前都只有中文。英文 Wiki 页面会在英文说明旁附带界面对应的中文标签。
-- **Hub 预编译发行包从 `v0.9.1` 起提供**：包含 `trizano-carbon`、`trizano-h3` 和 `dist/` 的 Hub 压缩包（`trizano_<版本>_<系统>_<架构>.tar.gz`，覆盖 `linux/amd64`、`linux/arm64`、`darwin/arm64`、`darwin/amd64`）从 `v0.9.1` 开始随 GitHub Release 发布；更早的 Release 标签里只附带了桌面端安装包和安卓 APK。
+- **Hub 预编译发行包从 `v0.10.0` 起提供**：包含 `trizano-carbon`、`trizano-h3` 和 `dist/` 的 Hub 压缩包（`trizano_<版本>_<系统>_<架构>.tar.gz`，覆盖 `linux/amd64`、`linux/arm64`、`darwin/arm64`、`darwin/amd64`）从 `v0.10.0` 开始随 GitHub Release 发布；更早的 Release 标签里只附带了桌面端安装包和安卓 APK。
 - **桌面端安装包平台与签名范围**：CI 自动构建 macOS Apple Silicon（`darwin/arm64` `.dmg`）、Windows `x64`（`*-setup-*.exe`）和 Linux `x64`（`.deb`、`.rpm`、`.tar.gz`、`install.sh`）安装包；目前不预构建 Intel Mac 和 Linux `arm64` 桌面安装包，且 macOS / Windows 安装包未做商业代码签名与公证（首次打开会触发系统安全提示）。
 - **安卓端分发渠道与功能边界**：安卓 APK（`trizano_<版本>_android.apk`，要求 Android 12+ / API 31+）仅在 GitHub Releases 直接分发，未上架 Google Play 或 F-Droid。移动端侧重随时监控、对话插话、审批、讨论室和只读查看文件/Diff；交互式终端、IDE 模式、会话回滚与审阅基线仅在 Web 和桌面端提供（完整三端对比见 [日常使用](Daily-Use-zh.md)）。
 - **单人维护**：项目目前由作者一人在业余时间维护，issue 响应、Bug 修复和 PR 评审均尽力而为，不承诺商业级 SLA。

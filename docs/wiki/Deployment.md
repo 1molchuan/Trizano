@@ -65,7 +65,7 @@ On SSH and WSL Nodes, `<remote-dir>` (default `~/.trizano`) is split into two su
 
 ## Getting the Binaries
 
-Starting with **v0.9.1**, every GitHub Release includes prebuilt Hub archives: `trizano_<version>_linux_amd64.tar.gz`, `linux_arm64`, `darwin_arm64`, and `darwin_amd64`. Each archive contains `trizano-carbon`, the local Node `trizano-h3`, and `dist/` (`trizano-h3_<os>_<arch>`, which the Hub uses to install and upgrade SSH, WSL, Windows, and Reverse Nodes). Keep all three in the **same directory**, because `trizano-carbon` looks beside itself for `trizano-h3` and `dist/` by default (`--node-bin` and `--node-dist`). You can also build the same `bin/` layout from source with `make build`.
+Starting with **v0.10.0**, every GitHub Release includes prebuilt Hub archives: `trizano_<version>_linux_amd64.tar.gz`, `linux_arm64`, `darwin_arm64`, and `darwin_amd64`. Each archive contains `trizano-carbon`, the local Node `trizano-h3`, and `dist/` (`trizano-h3_<os>_<arch>`, which the Hub uses to install and upgrade SSH, WSL, Windows, and Reverse Nodes). Keep all three in the **same directory**, because `trizano-carbon` looks beside itself for `trizano-h3` and `dist/` by default (`--node-bin` and `--node-dist`). You can also build the same `bin/` layout from source with `make build`.
 
 ## Persistent Service Templates
 
