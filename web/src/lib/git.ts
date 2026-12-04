@@ -202,6 +202,26 @@ export function worktreeOf(worktrees: Worktree[], session: Session): Worktree | 
   return worktrees.find((w) => (session.worktreePath ? w.path === session.worktreePath : w.workspaces.includes(session.workspace)));
 }
 
+/** Removes a linked work tree and reloads the repository's work tree list; false when it failed, which a toast says. */
+export async function removeWorktree(
+  nodeId: string,
+  workspace: string,
+  worktree: string,
+  opts?: { force?: boolean; deleteBranch?: boolean },
+): Promise<boolean> {
+  const res = await attempt("无法移除 worktree", () =>
+    nodeApi(nodeId).git.removeWorktree({
+      workspace,
+      worktree,
+      force: opts?.force ?? false,
+      deleteBranch: opts?.deleteBranch ?? false,
+    }),
+  );
+  if (!res) return false;
+  await loadWorktrees(nodeId, workspace);
+  return true;
+}
+
 /** Checks out branch, or creates it from HEAD; the node answers with the new status. Undefined when it failed, which a toast says. */
 export async function switchBranch(
   nodeId: string,

@@ -1,6 +1,18 @@
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowUpRightIcon, ChevronDownIcon, DownloadIcon, FolderIcon, MessageSquareIcon, PlusIcon, ServerIcon, SquareTerminalIcon, UsersIcon } from "lucide-react";
+import {
+  ArrowUpRightIcon,
+  ChevronDownIcon,
+  DownloadIcon,
+  FolderIcon,
+  GitBranchIcon,
+  MessageSquareIcon,
+  PlusIcon,
+  ServerIcon,
+  SquareTerminalIcon,
+  UsersIcon,
+  XIcon,
+} from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { NodeState } from "@molchuan/proto/hub/v1/node";
@@ -62,7 +74,15 @@ function shortAgo(ms: number): string {
  * Codex App / CodexHost inspired New Session home: unified top bar,
  * clean centered workspace selector + elevated composer, and recent sessions strip.
  */
-export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; workspaceHint?: string }) {
+export function NewSession({
+  nodeHint,
+  workspaceHint,
+  worktreeHint,
+}: {
+  nodeHint?: string;
+  workspaceHint?: string;
+  worktreeHint?: string;
+}) {
   const nodes = useAppStore((s) => s.nodes);
   const nodeOrder = useAppStore((s) => s.nodeOrder);
   const navigate = useNavigate();
@@ -78,6 +98,7 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
   const workspaces = node ? Object.values(node.workspaces) : [];
   const [workspaceChoice, setWorkspaceChoice] = useState<string | undefined>(workspaceHint);
   const workspace = workspaces.find((w) => w.name === workspaceChoice) ?? workspaces[0];
+  const [worktreePath, setWorktreePath] = useState(worktreeHint ?? "");
 
   const agents = node?.agents ?? [];
   const choice = resolvePrefs(usePrefs(nodeId ?? ""), agents);
@@ -193,6 +214,7 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
           title: discussionDraft.title.trim(),
           text,
           attachments: attachments.map((a) => a.id),
+          worktreePath,
           discussion: {
             preset: discussionDraft.preset,
             maxRounds: discussionDraft.maxRounds,
@@ -214,7 +236,13 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
     }
     if (!choice) return false;
     const res = await attempt("无法创建会话", () =>
-      nodeApi(nodeId).sessions.createSession({ workspace: workspace.name, ...choice, text, attachments: attachments.map((a) => a.id) }),
+      nodeApi(nodeId).sessions.createSession({
+        workspace: workspace.name,
+        ...choice,
+        text,
+        attachments: attachments.map((a) => a.id),
+        worktreePath,
+      }),
     );
     if (!res) return false;
     // The session view finds it in the store at once, instead of after its created event comes by.
@@ -307,6 +335,7 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
                 onChange={(id) => {
                   setNodeChoice(id);
                   setWorkspaceChoice(undefined);
+                  setWorktreePath("");
                 }}
               />
               <span aria-hidden className="text-muted-foreground/40">/</span>
@@ -315,7 +344,10 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
                 label="选择工作区"
                 value={workspace?.name}
                 options={workspaces.map((w) => ({ id: w.name, title: w.title }))}
-                onChange={setWorkspaceChoice}
+                onChange={(w) => {
+                  setWorkspaceChoice(w);
+                  setWorktreePath("");
+                }}
               />
               {node && (
                 <Hint label="添加新的工作区目录">
@@ -331,6 +363,24 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
                 </Hint>
               )}
             </div>
+            {worktreePath && (
+              <div
+                className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-primary/30 bg-primary/8 px-2.5 py-1 text-xs text-foreground"
+                title={worktreePath}
+              >
+                <GitBranchIcon className="size-3.5 shrink-0 text-primary" />
+                <span className="shrink-0 text-muted-foreground">将在 Worktree 中新建：</span>
+                <span className="min-w-0 max-w-[min(28rem,65vw)] truncate font-mono text-[11px]">{worktreePath}</span>
+                <button
+                  type="button"
+                  aria-label="取消指定 Worktree"
+                  onClick={() => setWorktreePath("")}
+                  className="-me-1 flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
+                >
+                  <XIcon className="size-3" />
+                </button>
+              </div>
+            )}
             {/* Mode switch: Single Agent vs Discussion Room */}
             <div className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-card/70 p-0.5 text-xs">
               <button
@@ -477,7 +527,10 @@ export function NewSession({ nodeHint, workspaceHint }: { nodeHint?: string; wor
           nodeTitle={node.node.title}
           open={adding}
           onOpenChange={setAdding}
-          onCreated={setWorkspaceChoice}
+          onCreated={(w) => {
+            setWorkspaceChoice(w);
+            setWorktreePath("");
+          }}
         />
       )}
       {node && nodeId && workspace && (
