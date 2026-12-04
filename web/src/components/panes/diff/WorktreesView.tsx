@@ -91,7 +91,7 @@ export function WorktreesView({ scope, nodeId, session, workspace, worktree }: P
         </div>
       }
     >
-      <div className="pane-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <div className="pane-scroll flex min-h-0 flex-1 flex-col overflow-y-auto" style={{ paddingBottom: "var(--composer-float, 0px)" }}>
         {!list && !error ? (
           <div className="flex flex-1 items-center justify-center">
             <Spinner />

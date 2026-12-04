@@ -209,7 +209,7 @@ export async function removeWorktree(
   worktree: string,
   opts?: { force?: boolean; deleteBranch?: boolean },
 ): Promise<boolean> {
-  const res = await attempt("无法移除 worktree", () =>
+  const res = await attempt("移除 worktree 时出错", () =>
     nodeApi(nodeId).git.removeWorktree({
       workspace,
       worktree,
@@ -217,9 +217,9 @@ export async function removeWorktree(
       deleteBranch: opts?.deleteBranch ?? false,
     }),
   );
-  if (!res) return false;
+  // A branch git refused to delete still leaves the work tree removed.
   await loadWorktrees(nodeId, workspace);
-  return true;
+  return !!res;
 }
 
 /** Checks out branch, or creates it from HEAD; the node answers with the new status. Undefined when it failed, which a toast says. */

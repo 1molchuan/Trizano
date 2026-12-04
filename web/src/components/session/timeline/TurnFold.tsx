@@ -283,7 +283,7 @@ function TurnActions({ end, turnIndex }: { end: TurnEnd; turnIndex?: number }) {
       {stat && (
         <button
           type="button"
-          title="在差异窗格中查看本会话的改动"
+          title="在Git 窗格中查看本会话的改动"
           onClick={showChanges}
           className={cn(
             "shrink-0 cursor-pointer rounded-md px-1 hover:bg-accent focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70",

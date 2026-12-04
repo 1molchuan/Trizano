@@ -5,7 +5,7 @@
 
 import { useNavigate } from "@tanstack/react-router";
 import { XIcon } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 
 import { TaskState } from "@molchuan/proto/node/v1/session";
 
@@ -277,7 +277,12 @@ export function SessionView({
       onFocusCapture={side && (() => splitSession.focus(side))}
     >
       {/* The chat and the panes beside it: a maximized pane covers both, up to the work rail. */}
-      <div ref={setMain} className="relative flex min-h-0 min-w-0 flex-1">
+      {/* A composer floating over the maximized Git pane: its views scroll their ends out from under it. */}
+      <div
+        ref={setMain}
+        className="relative flex min-h-0 min-w-0 flex-1"
+        style={{ "--composer-float": floatComposer ? `${composerHeight + 12}px` : "0px" } as CSSProperties}
+      >
         {/* Keep the single composer mounted here; dropping relative lifts it to main above a maximized Git pane. */}
         <div className={cn("flex min-w-0 flex-1 flex-col", !floatComposer && "relative")}>
           {/* Under a maximized pane the chat keeps its place and scroll, out of sight and reach. */}

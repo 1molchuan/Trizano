@@ -296,7 +296,7 @@ export function CommitGraphView({ scope, nodeId, workspace, worktree }: PaneProp
     body = <PaneEmpty icon={GitBranchIcon}>暂无提交记录</PaneEmpty>;
   } else {
     body = (
-      <div ref={attachScroller} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+      <div ref={attachScroller} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden" style={{ paddingBottom: "var(--composer-float, 0px)" }}>
         <div role="list" aria-label="提交图">
           {entry.commits.map((commit, i) => {
             const row = entry.rows[i]!;

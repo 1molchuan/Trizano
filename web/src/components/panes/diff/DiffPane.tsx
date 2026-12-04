@@ -552,7 +552,7 @@ export function DiffPane({ scope, nodeId, workspace, worktree }: Pick<PaneProps,
               </div>
             </div>
           )}
-          <div ref={attachScroller} className="pane-scroll relative min-w-0 flex-1 overflow-y-auto">
+          <div ref={attachScroller} className="pane-scroll relative min-w-0 flex-1 overflow-y-auto" style={{ paddingBottom: "var(--composer-float, 0px)" }}>
             {diffScope !== "session" && git.error && !git.status ? (
               <PaneEmpty icon={DiffIcon}>{git.error}</PaneEmpty>
             ) : missingBase ? (

@@ -7,7 +7,7 @@ export function DiffSettings() {
       <SettingsRow
         id="diff-layout"
         title="布局"
-        description="差异窗格的显示方式；窗格窄于 768px 时总是统一。"
+        description="Git 窗格的显示方式；窗格窄于 768px 时总是统一。"
         setting="diffLayout"
         control={
           <SettingSegmented
@@ -36,7 +36,7 @@ export function DiffSettings() {
       <SettingsRow
         id="diff-collapsed"
         title="文件默认折叠"
-        description="差异窗格里每个文件一开始折叠，只显示文件名和增删行数。"
+        description="Git 窗格里每个文件一开始折叠，只显示文件名和增删行数。"
         setting="diffCollapsed"
         control={<SettingSwitch setting="diffCollapsed" aria-label="文件默认折叠" />}
       />

@@ -278,7 +278,7 @@ function SessionChangesBar({
         openOnHover
         delay={250}
         closeDelay={150}
-        aria-label={`在差异窗格查看全部 ${summary.files} 个文件的改动`}
+        aria-label={`在Git 窗格查看全部 ${summary.files} 个文件的改动`}
         onClick={() => show()}
         onFocus={(e) => e.currentTarget.matches(":focus-visible") && setOpen(true)}
         className="glass-surface inline-flex cursor-pointer items-center gap-2 rounded-full border border-border/80 px-3 py-1 text-xs shadow-panel-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent"

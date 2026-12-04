@@ -146,16 +146,18 @@ func RemoveWorktree(ctx context.Context, repoDir, worktreePath string, force, de
 			args = append(args, "--force")
 		}
 		if _, err = run(ctx, repoDir, append(args, "--", worktreePath)...); err != nil {
-			err = connect.Errorf(connect.CodeFailedPrecondition, "Worktree 存在未提交改动或无法清理，已保留目录 %s：%v", worktreePath, err)
+			err = connect.Errorf(connect.CodeFailedPrecondition, "Worktree 存在未提交改动或无法清理，已保留目录 %s：%s", worktreePath, err.(*connect.Error).Message())
 		}
 	}
 	if err != nil {
 		return err
 	}
 	if deleteBranch && wt.Branch != "" {
-		_, err = run(ctx, repoDir, "-c", "core.fsmonitor=false", "branch", "-d", "--", wt.Branch)
+		if _, err := run(ctx, repoDir, "-c", "core.fsmonitor=false", "branch", "-d", "--", wt.Branch); err != nil {
+			return connect.Errorf(connect.CodeFailedPrecondition, "Worktree 已移除，但没有删除分支 %s：%s", wt.Branch, err.(*connect.Error).Message())
+		}
 	}
-	return err
+	return nil
 }
 
 // LookupWorktree finds worktree (exact match after Clean+ToSlash) among all
