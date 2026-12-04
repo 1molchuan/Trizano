@@ -18,7 +18,7 @@ Issue：https://github.com/1molchuan/1molchuan-code/issues/8 （正文 8 条，�
 - 第 5 条：长用户消息在所有会话里都折叠成 4 行；子代理视图（`session.parent` 或子代理浮层）不吸顶，主会话只在折叠态吸顶；安卓同步。
 - 第 6 条：只走 CLI 协议（Claude stream-json `get_usage` / `rate_limit_event`，Codex app-server `account/rateLimits/read` / `account/rateLimits/updated`），不读钥匙串、不调未公开 HTTP；ACP 智能体不显示；不做定时轮询——节点启动时、每轮结束后、收到被动事件时、客户端手动刷新时更新。
 - 第 7 条：终端必须选工作区（不放宽节点校验）；侧栏列出所有存活终端（普通 shell 和智能体终端用图标区分）。
-- 第 8 条（第二批）：最多 4 块；同一会话不重复开，点侧栏已开的会话就聚焦它，否则替换当前面板；快捷键第二批再定。
+- 第 8 条（第二批）：最多 4 块；同一会话不重复开，点侧栏已开的会话就聚焦它，否则替换当前面板；快捷键 `mod+alt+d` / `mod+alt+shift+d` / `mod+alt+x`（见第 8 节）。
 - 第 9 条：菜单文案"打开文件夹…"；建好后直接切过去。
 
 ### 0.3 基础提交（`feat/issue8-polish`）
@@ -101,7 +101,19 @@ Issue：https://github.com/1molchuan/1molchuan-code/issues/8 （正文 8 条，�
 - 测试：只改因过滤变化必须改的现有测试。
 
 ## 8. Cursor 式多屏（第二批 M 包，shots 14–16）
-详见报告 F。第一批合流后再细化规格。
+详见报告 F（F 的结论在第一批合流后依然成立；行号以合流后的代码为准）。基于第一批合流结果（`feat/issue8-polish`），分支 `feat/i8-split`。
+
+- 数据模型：`web/src/state/split.ts` 重写为分屏树，唯一 owner。`Branch { dir: "row" | "col", ratio, a, b } | Leaf { id, content: { kind: "session", nodeId, sessionName } | { kind: "new" } }` + `focusedId`；存 localStorage（参照 `state/panes.ts` 的防抖写法）。最多 4 块，单块不小于 320×260，放不下时分屏入口置灰。同一会话不重复开：打开或拖入已在某块里的会话，就聚焦那块。会话或节点被删时折叠掉那块（沿用现在的 `forget`），最后一块被删就退回一块"新建会话"。
+- 渲染与路由：新 `components/session/SplitStage.tsx` 递归画树，分隔条复用 `panes/ResizeHandle.tsx`；把分屏容器从 `SessionView.tsx` 内部上提到路由层，`/` 和 `/s/$node/$session` 都由它渲染。路由只镜像聚焦的那块：点击或聚焦某块就 `navigate(..., { replace: true })`；只有一块时外观和现在完全一样。侧栏点会话：已开就聚焦，否则替换当前聚焦块。
+- 叶子是"新建会话"：`NewSession` 加内嵌模式（精简顶栏、不显示"最近会话"），创建成功后原地把这块换成新会话。
+- 面板菜单：每块顶栏右上角加"…"（会话块在 `ChatHeader`，新建块在内嵌 `NewSession` 顶栏）：向右分屏 / 向下分屏 / 关闭面板，新开的一块是"新建会话"。
+- 快捷键（`lib/keybindings.ts`，全平台同一套，避开浏览器占用的 Ctrl+D/Ctrl+W 和已用的 `mod+alt+w`）：`split.right` = `mod+alt+d`，`split.down` = `mod+alt+shift+d`，`split.close` = `mod+alt+x`，`when: "notTerminal"`，作用于聚焦块。
+- 拖拽：叶子容器接收侧栏已有的 `application/x-molchuan-session` 拖拽，四边 25% 区域高亮表示在该方向分屏、中间表示替换；拖到输入框里仍是插入会话引用（`Composer` 那边阻止冒泡）。
+- 焦点：把 `SplitSide` 换成叶子 id，现有用 `useSideFocused` / `sideFocused` 的地方（`SessionView`、`Composer`、`ContextRing`、`ModeMenu`、`ModelPicker`、`PendingPromptPanel`、`SubagentOverlay`、`ChatHeader`、`SessionActions`）跟着改；报告 F 指出 `PaneArea.tsx`、`TimelineSearchBar.tsx` 的 Esc 没看焦点，`CommandPalette`、`FilePicker`、`AppSidebar` 只读路由参数，一并改成跟随聚焦块。
+- 右侧工作台：每块仍按自己的 scope 独立；多于一块时默认收起工作台（`setAway`），窄块用浮层模式。IDE 窗口不受影响。
+- 手机端（`useIsMobile()` 或宽度不足 900）：只渲染聚焦块，隐藏分屏入口，不清空保存的树。
+- 第一批里第 1 条的标题栏留白：多块时只有贴窗口右上角的那块顶栏加右留白、贴左上角的（侧栏收起时）加左留白。
+- 测试：重写 `state/split.test.ts`（分屏、关闭折叠、上限、同一会话聚焦而不重复、forget）；改因接口变化必须改的现有测试（`sync.isolation.test.ts`、`keybindings.test.ts`、`sidebar/model.test.ts` 等）。
 
 ## 9. IDE 新增工作区（I 包，shot 17）
 详见报告 A §9。要点：`IdeWindow` 顶层挂"先选机器再选路径"弹窗（只有一台在线机器时跳过选择，离线机器置灰），文件菜单和命令面板加"打开文件夹…"，`ProjectPicker` 底部加"添加工作区…"，复用 `WorkspaceDialog`；建好后等新工作区进 store 再跳转（避免闪"找不到这个项目"）。不加测试。
