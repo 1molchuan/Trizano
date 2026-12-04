@@ -1,6 +1,10 @@
 name: Desktop (MyGo)
 
 on:
+  # While the MyGo shell lives on feat/ide, a manual dispatch cannot find this file on main.
+  push:
+    branches: [feat/ide]
+    paths: ["desktop-go/**", ".github/workflows/desktop-go.yml"]
   workflow_dispatch:
     inputs:
       version:
