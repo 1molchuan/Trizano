@@ -55,7 +55,7 @@ func TestEntrySyncRejectsUnlistedEntry(t *testing.T) {
 	}
 	ts := time.Now().UnixMilli()
 	sum := sha256.Sum256(bSPKI)
-	sig, err := nodeauth.Sign(stranger, fmt.Sprintf("molchuan-entry-sync-v1\n%s\n%d", nodeauth.B64(sum[:]), ts))
+	sig, err := nodeauth.Sign(stranger, fmt.Sprintf("trizano-entry-sync-v1\n%s\n%d", nodeauth.B64(sum[:]), ts))
 	if err != nil {
 		t.Fatal(err)
 	}

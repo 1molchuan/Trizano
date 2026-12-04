@@ -99,7 +99,7 @@ func TestScriptTerminalThroughHub(t *testing.T) {
 		t.Errorf("terminal %v", term.Terminal)
 	}
 
-	wsURL := "ws" + strings.TrimPrefix(th.url, "http") + "/nodes/" + th.local + "/molchuan.node.v1.TerminalService/AttachTerminal"
+	wsURL := "ws" + strings.TrimPrefix(th.url, "http") + "/nodes/" + th.local + "/trizano.node.v1.TerminalService/AttachTerminal"
 	conn, _, err := websocket.Dial(th.ctx, wsURL, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + th.token}}})
 	if err != nil {
 		t.Fatal(err)

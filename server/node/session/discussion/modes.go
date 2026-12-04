@@ -26,13 +26,8 @@ const (
 	// ManifestFilename is the JSONC manifest listing discussion modes.
 	ManifestFilename = "discussion-modes.json"
 	// HelperModule is the only Starlark module that mode scripts may load in P1.
-	HelperModule       = "@trizano//discussion.star"
-	legacyHelperModule = "@molchuan//discussion.star"
+	HelperModule = "@trizano//discussion.star"
 )
-
-func isHelperModule(mod string) bool {
-	return mod == HelperModule || mod == legacyHelperModule
-}
 
 // StarlarkOptions configures the Starlark dialect used by discussion mode scripts.
 var StarlarkOptions = syntax.FileOptions{
@@ -380,7 +375,7 @@ func validateScript(filename string, src []byte) error {
 		switch s := stmt.(type) {
 		case *syntax.LoadStmt:
 			mod, ok := s.Module.Value.(string)
-			if !ok || !isHelperModule(mod) {
+			if !ok || mod != HelperModule {
 				return fmt.Errorf("%s: load 仅允许加载 %q（收到 %q）", s.Load.String(), HelperModule, s.Module.Raw)
 			}
 			for _, sym := range s.From {

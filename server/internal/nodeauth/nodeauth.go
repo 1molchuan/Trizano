@@ -31,15 +31,15 @@ import (
 const (
 	// HeaderConnectID and HeaderNodeSignature authenticate GET /nodes-connect
 	// before upgrading to WebSocket.
-	HeaderConnectID     = "X-Molchuan-Connect-Id"
-	HeaderNodeSignature = "X-Molchuan-Node-Signature"
+	HeaderConnectID     = "X-Trizano-Connect-Id"
+	HeaderNodeSignature = "X-Trizano-Node-Signature"
 	// HeaderRevoked is set to "1" on HTTP 403 responses from /nodes-connect
 	// strictly when the hub confirms the node record is deleted or its key no
 	// longer matches, distinguishing permanent revocation from proxy/WAF 403s.
-	HeaderRevoked = "X-Molchuan-Revoked"
+	HeaderRevoked = "X-Trizano-Revoked"
 
 	// ALPN is negotiated by the inner mTLS 1.3 tunnel carried inside WebSocket.
-	ALPN = "molchuan-node-h2"
+	ALPN = "trizano-node-h2"
 
 	// MaxPublicKeyBytes bounds P-256 SubjectPublicKeyInfo DER (91 bytes).
 	MaxPublicKeyBytes = 128
@@ -72,24 +72,24 @@ func HubKeyHash(hubSPKI []byte) string {
 
 // HelloMessage formats the hub identity proof signed by the hub key.
 func HelloMessage(nonce []byte, ts int64) string {
-	return fmt.Sprintf("molchuan-hello-v1\n%s\n%d", B64(nonce), ts)
+	return fmt.Sprintf("trizano-hello-v1\n%s\n%d", B64(nonce), ts)
 }
 
 // EnrollNodeMessage formats the enrollment proof signed by the node key, bound
 // to the target hub's public key hash.
 func EnrollNodeMessage(enrollment string, challenge, hubSPKI []byte) string {
-	return fmt.Sprintf("molchuan-node-enroll-v2\n%s\n%s\n%s", enrollment, B64(challenge), HubKeyHash(hubSPKI))
+	return fmt.Sprintf("trizano-node-enroll-v2\n%s\n%s\n%s", enrollment, B64(challenge), HubKeyHash(hubSPKI))
 }
 
 // ConnectHubMessage formats the reverse-connect proof signed by the hub key.
 func ConnectHubMessage(connectID string, clientNonce, challenge []byte) string {
-	return fmt.Sprintf("molchuan-connect-hub-v1\n%s\n%s\n%s", connectID, B64(clientNonce), B64(challenge))
+	return fmt.Sprintf("trizano-connect-hub-v1\n%s\n%s\n%s", connectID, B64(clientNonce), B64(challenge))
 }
 
 // ConnectNodeMessage formats the reverse-connect proof signed by the node key,
 // bound to the target hub's public key hash.
 func ConnectNodeMessage(nodeID, connectID string, challenge, hubSPKI []byte) string {
-	return fmt.Sprintf("molchuan-connect-node-v2\n%s\n%s\n%s\n%s", nodeID, connectID, B64(challenge), HubKeyHash(hubSPKI))
+	return fmt.Sprintf("trizano-connect-node-v2\n%s\n%s\n%s\n%s", nodeID, connectID, B64(challenge), HubKeyHash(hubSPKI))
 }
 
 // ParseP256PublicKey validates and parses a P-256 SPKI DER public key.

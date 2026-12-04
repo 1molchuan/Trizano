@@ -180,7 +180,7 @@ func (s *Server) dispatch(w http.ResponseWriter, r *http.Request) {
 }
 
 func isHubAPIPath(path string) bool {
-	return strings.HasPrefix(path, "/molchuan.") || strings.HasPrefix(path, "/nodes/")
+	return strings.HasPrefix(path, "/trizano.") || strings.HasPrefix(path, "/nodes/")
 }
 
 func writeText(w http.ResponseWriter, status int, msg string) {

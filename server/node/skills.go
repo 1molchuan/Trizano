@@ -96,15 +96,11 @@ When you want multiple agents on this node to independently analyze a design, de
    ` + "```" + `
 `
 
-const (
-	managedSkillMarker       = ".trizano-sha256"
-	legacyManagedSkillMarker = ".molchuan-sha256"
-)
+const managedSkillMarker = ".trizano-sha256"
 
 // ensureDelegationSkills writes the managed trizano-delegation SKILL.md into
 // standard agent skill directories under homeDir, skipping any file that the
-// user manually customized, then removes unmodified legacy molchuan-delegation
-// directories.
+// user manually customized.
 func ensureDelegationSkills(homeDir string) {
 	if homeDir == "" {
 		return
@@ -119,31 +115,7 @@ func ensureDelegationSkills(homeDir string) {
 			slog.Warn("install managed delegation skill", "dir", dir, "err", err)
 			continue
 		}
-		removeLegacyManagedSkill(filepath.Join(root, "molchuan-delegation"))
 	}
-}
-
-// removeLegacyManagedSkill removes a molchuan-delegation directory that still
-// holds exactly the SKILL.md a node of the old name installed, leaving any
-// directory the user edited or added files to.
-func removeLegacyManagedSkill(dir string) {
-	skillPath := filepath.Join(dir, "SKILL.md")
-	markerPath := filepath.Join(dir, legacyManagedSkillMarker)
-	content, err := os.ReadFile(skillPath)
-	if err != nil {
-		return
-	}
-	if recorded, err := os.ReadFile(markerPath); err != nil || sha256Hex(content) != string(recorded) {
-		return
-	}
-	for _, p := range []string{skillPath, markerPath} {
-		if err := os.Remove(p); err != nil {
-			slog.Warn("remove legacy delegation skill", "path", p, "err", err)
-			return
-		}
-	}
-	// Fails, as intended, when the user added files of their own.
-	os.Remove(dir)
 }
 
 func installManagedSkill(dir, content string) error {

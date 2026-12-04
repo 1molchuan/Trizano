@@ -93,10 +93,6 @@ func main() {
 	sshConfig := flag.String("ssh-config", "", "ssh config file (default ~/.ssh/config)")
 	flag.Parse()
 
-	if err := hub.MigrateLegacyDataDir(*dataDir); err != nil {
-		fail(err)
-	}
-
 	_, port, err := net.SplitHostPort(*listen)
 	if err != nil {
 		fail(err)

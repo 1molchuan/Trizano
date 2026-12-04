@@ -52,7 +52,7 @@ func TestBrowserThroughHub(t *testing.T) {
 	}
 	tabName := created.Tab.Name
 
-	wsURL := "ws" + strings.TrimPrefix(th.url, "http") + "/nodes/" + th.local + "/molchuan.node.v1.BrowserService/AttachTab"
+	wsURL := "ws" + strings.TrimPrefix(th.url, "http") + "/nodes/" + th.local + "/trizano.node.v1.BrowserService/AttachTab"
 	conn, _, err := websocket.Dial(th.ctx, wsURL, &websocket.DialOptions{
 		HTTPHeader: http.Header{"Authorization": {"Bearer " + th.token}},
 	})

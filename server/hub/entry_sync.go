@@ -30,10 +30,10 @@ type entryService struct{ h *Hub }
 var _ hubv1connect.EntryServiceHandler = entryService{}
 
 // entrySyncMessage formats the proof a calling entry signs with its identity
-// key (proto/molchuan/hub/v1/entry.proto).
+// key (proto/trizano/hub/v1/entry.proto).
 func entrySyncMessage(receiverSPKI []byte, ts int64) string {
 	sum := sha256.Sum256(receiverSPKI)
-	return fmt.Sprintf("molchuan-entry-sync-v1\n%s\n%d", nodeauth.B64(sum[:]), ts)
+	return fmt.Sprintf("trizano-entry-sync-v1\n%s\n%d", nodeauth.B64(sum[:]), ts)
 }
 
 func (s entryService) SyncRoster(ctx context.Context, req *hubv1.SyncRosterRequest) (*hubv1.SyncRosterResponse, error) {

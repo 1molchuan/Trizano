@@ -503,7 +503,7 @@ func (v *Viewer) hitTest(ctx context.Context, x, y float32) error {
 		return err
 	}
 	var hit jsHitResult
-	expr := fmt.Sprintf("window.__molchuanAnnotate.hit(%v, %v)", x, y)
+	expr := fmt.Sprintf("window.__trizanoAnnotate.hit(%v, %v)", x, y)
 	if err := evalJSON(ctx, cdp, sid, expr, &hit); err != nil {
 		return err
 	}

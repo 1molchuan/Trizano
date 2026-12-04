@@ -3,6 +3,7 @@ package hub
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
 	"database/sql"
 	"net/http"
 	"path/filepath"
@@ -285,5 +286,111 @@ func TestRosterReset(t *testing.T) {
 	st.Close()
 	if _, err := ResetRoster(other, nil); err == nil {
 		t.Error("an entry that is not the root started an epoch")
+	}
+}
+
+// TestRosterLegacyDomainMigration verifies that a root entry upgrades stored
+// statements from the pre-v0.10.0 signing domain into a fresh epoch without
+// resurrecting removed members, leaving only new-domain statements in hub.db.
+// Remove after v0.10.0: tests one-time legacy roster domain migration.
+func TestRosterLegacyDomainMigration(t *testing.T) {
+	signLegacy := func(key *ecdsa.PrivateKey, signer []byte, st *rosterv1.Statement) *roster.Verified {
+		t.Helper()
+		body, err := proto.Marshal(st)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sig, err := nodeauth.Sign(key, roster.LegacyStatementContext+string(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, err := roster.VerifyLegacy(&rosterv1.Signed{Body: body, Signer: signer, Signature: sig})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+
+	dataDir := t.TempDir()
+	rootKey, rootSPKI, err := nodeauth.LoadOrCreateKey(filepath.Join(dataDir, "identity.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, keptKey := newTestKey(t)
+	_, revokedKey := newTestKey(t)
+
+	now := timestamppb.New(time.Now())
+	epoch1 := signLegacy(rootKey, rootSPKI, &rosterv1.Statement{
+		Version:    roster.Version,
+		Epoch:      1,
+		CreateTime: now,
+		Kind: &rosterv1.Statement_EpochStart{EpochStart: &rosterv1.Epoch{
+			Members: []*rosterv1.Member{
+				{Role: rosterv1.Role_ROLE_ENTRY, Id: "home", PublicKey: rootSPKI, CreateTime: now},
+				{Role: rosterv1.Role_ROLE_DEVICE, Id: "kept", Title: "Kept", PublicKey: keptKey, CreateTime: now},
+			},
+		}},
+	})
+	addRevoked := signLegacy(rootKey, rootSPKI, &rosterv1.Statement{
+		Version:    roster.Version,
+		Epoch:      1,
+		CreateTime: now,
+		Kind: &rosterv1.Statement_Add{Add: &rosterv1.Add{
+			Member: &rosterv1.Member{Role: rosterv1.Role_ROLE_DEVICE, Id: "revoked", Title: "Revoked", PublicKey: revokedKey, CreateTime: now},
+		}},
+	})
+	removeRevoked := signLegacy(rootKey, rootSPKI, &rosterv1.Statement{
+		Version:    roster.Version,
+		Epoch:      1,
+		CreateTime: now,
+		Kind: &rosterv1.Statement_Remove{Remove: &rosterv1.Remove{
+			Tags: [][]byte{addRevoked.ID[:]},
+		}},
+	})
+
+	st, err := store.Open(filepath.Join(dataDir, "hub.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetMeta(rosterRootKey, rootSPKI); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []*roster.Verified{epoch1, addRevoked, removeRevoked} {
+		if err := st.AddRosterStatement(v.ID[:], v.Signed); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st.Close()
+
+	h := rosterHub(t, Config{DataDir: dataDir, NoLocalNode: true})
+	r := h.roster.Current()
+	if r.Epoch != 2 {
+		t.Fatalf("epoch = %d, want 2", r.Epoch)
+	}
+	if !r.IsEntry(rootSPKI) {
+		t.Error("root entry missing after migration")
+	}
+	if m := r.FindID(rosterv1.Role_ROLE_DEVICE, "kept"); m == nil || !bytes.Equal(m.Proto.PublicKey, keptKey) {
+		t.Errorf("kept device = %v, want present", m)
+	}
+	if m := r.FindID(rosterv1.Role_ROLE_DEVICE, "revoked"); m != nil {
+		t.Errorf("revoked device resurrected: %v", m)
+	}
+	if m := r.FindKey(rosterv1.Role_ROLE_DEVICE, revokedKey); m != nil {
+		t.Errorf("revoked device key resurrected: %v", m)
+	}
+
+	stmts, err := h.store.RosterStatements()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stmts) != 1 {
+		t.Fatalf("stored statements = %d, want 1", len(stmts))
+	}
+	if _, err := roster.Verify(stmts[0]); err != nil {
+		t.Errorf("stored statement failed new-domain Verify: %v", err)
+	}
+	if _, err := roster.VerifyLegacy(stmts[0]); err == nil {
+		t.Error("stored statement unexpectedly verified under legacy domain")
 	}
 }

@@ -210,7 +210,7 @@ func handleSignedHello(key *store.DeviceKey, skew, delay time.Duration) http.Han
 			return
 		}
 		ts := time.Now().Add(skew).UnixMilli()
-		msg := fmt.Sprintf("molchuan-hello-v1\n%s\n%s",
+		msg := fmt.Sprintf("trizano-hello-v1\n%s\n%s",
 			base64.RawURLEncoding.EncodeToString(req.Nonce),
 			strconv.FormatInt(ts, 10),
 		)
@@ -238,11 +238,11 @@ func TestProxySecurityAndControlAPI(t *testing.T) {
 	entryKey := newEntryKey(t, "entry")
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/molchuan.hub.v1.AuthService/Hello":
+		case "/trizano.hub.v1.AuthService/Hello":
 			handleSignedHello(entryKey, 0, 0)(w, r)
-		case "/molchuan.hub.v1.AuthService/Me":
+		case "/trizano.hub.v1.AuthService/Me":
 			_, _ = w.Write([]byte(r.Header.Get("Authorization")))
-		case "/molchuan.hub.v1.DeviceService/ListEntries":
+		case "/trizano.hub.v1.DeviceService/ListEntries":
 			_, _ = w.Write([]byte(`{"entries":[]}`))
 		default:
 			http.NotFound(w, r)
@@ -285,7 +285,7 @@ func TestProxySecurityAndControlAPI(t *testing.T) {
 	}
 
 	// 3. DNS rebinding (wrong Host) and cross-origin requests are rejected with 403.
-	meURL := env.srv.Origin() + "/molchuan.hub.v1.AuthService/Me"
+	meURL := env.srv.Origin() + "/trizano.hub.v1.AuthService/Me"
 	req, _ := http.NewRequest(http.MethodPost, meURL, nil)
 	req.Host = fmt.Sprintf("evil.example:%d", env.srv.Port())
 	resp, err = env.client.Do(req)
@@ -398,14 +398,14 @@ func TestProxyHelloVerifyAndPin(t *testing.T) {
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/molchuan.hub.v1.AuthService/Hello":
+		case "/trizano.hub.v1.AuthService/Hello":
 			handleSignedHello(currentKey.Load(), 0, 0)(w, r)
-		case "/molchuan.hub.v1.AuthService/Me":
+		case "/trizano.hub.v1.AuthService/Me":
 			if r.Header.Get("Authorization") != "" {
 				tokenLeaked.Store(true)
 			}
 			w.WriteHeader(http.StatusOK)
-		case "/molchuan.hub.v1.DeviceService/ListEntries":
+		case "/trizano.hub.v1.DeviceService/ListEntries":
 			_, _ = w.Write([]byte(`{"entries":[]}`))
 		default:
 			http.NotFound(w, r)
@@ -428,11 +428,11 @@ func TestProxyHelloVerifyAndPin(t *testing.T) {
 
 	// Swap entry identity key to impostor before setting token and proxying.
 	currentKey.Store(impostorKey)
-	if err := env.hubs.SetHubAuth(snap.ActiveID, "mt1.secret", "devices/d1"); err != nil {
+	if err := env.hubs.SetHubAuth(snap.ActiveID, "tt1.secret", "devices/d1"); err != nil {
 		t.Fatal(err)
 	}
 
-	resp, err = env.client.Post(env.srv.Origin()+"/molchuan.hub.v1.AuthService/Me", "application/json", strings.NewReader("{}"))
+	resp, err = env.client.Post(env.srv.Origin()+"/trizano.hub.v1.AuthService/Me", "application/json", strings.NewReader("{}"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -457,14 +457,14 @@ func TestProxyMultiEntryFailover(t *testing.T) {
 	mkEntry := func(tag string, key *store.DeviceKey, helloDelay time.Duration) *httptest.Server {
 		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
-			case "/molchuan.hub.v1.AuthService/Hello":
+			case "/trizano.hub.v1.AuthService/Hello":
 				handleSignedHello(key, 0, helloDelay)(w, r)
-			case "/molchuan.hub.v1.AuthService/Me":
+			case "/trizano.hub.v1.AuthService/Me":
 				_, _ = fmt.Fprintf(w, "%s|%s", tag, r.Header.Get("Authorization"))
-			case "/molchuan.hub.v1.DeviceService/ListEntries":
+			case "/trizano.hub.v1.DeviceService/ListEntries":
 				w.Header().Set("Content-Type", "application/json")
 				_, _ = w.Write([]byte(listEntriesResp.Load().(string)))
-			case "/molchuan.hub.v1.EventService/Watch":
+			case "/trizano.hub.v1.EventService/Watch":
 				// Emit a single Connect JSON envelope carrying RosterChanged.
 				payload := []byte(`{"event":{"roster":{}}}`)
 				hdr := make([]byte, 5)
@@ -514,7 +514,7 @@ func TestProxyMultiEntryFailover(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := env.hubs.SetHubAuth(hubID, "mt1.tok", "devices/d1"); err != nil {
+	if err := env.hubs.SetHubAuth(hubID, "tt1.tok", "devices/d1"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -531,26 +531,26 @@ func TestProxyMultiEntryFailover(t *testing.T) {
 	listEntriesResp.Store(string(listPayload))
 
 	// 1. First request goes to current entry A.
-	resp, err := env.client.Post(env.srv.Origin()+"/molchuan.hub.v1.AuthService/Me", "application/json", strings.NewReader("{}"))
+	resp, err := env.client.Post(env.srv.Origin()+"/trizano.hub.v1.AuthService/Me", "application/json", strings.NewReader("{}"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	got, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || string(got) != "A|Bearer mt1.tok" {
-		t.Fatalf("first Me = (%d, %q), want (200, A|Bearer mt1.tok)", resp.StatusCode, string(got))
+	if resp.StatusCode != http.StatusOK || string(got) != "A|Bearer tt1.tok" {
+		t.Fatalf("first Me = (%d, %q), want (200, A|Bearer tt1.tok)", resp.StatusCode, string(got))
 	}
 
 	// 2. Entry A shuts down -> next request fails over to entry B and updates Current.
 	entryA.Close()
-	resp, err = env.client.Post(env.srv.Origin()+"/molchuan.hub.v1.AuthService/Me", "application/json", strings.NewReader("{}"))
+	resp, err = env.client.Post(env.srv.Origin()+"/trizano.hub.v1.AuthService/Me", "application/json", strings.NewReader("{}"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	got, _ = io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || string(got) != "B|Bearer mt1.tok" {
-		t.Fatalf("failover Me = (%d, %q), want (200, B|Bearer mt1.tok)", resp.StatusCode, string(got))
+	if resp.StatusCode != http.StatusOK || string(got) != "B|Bearer tt1.tok" {
+		t.Fatalf("failover Me = (%d, %q), want (200, B|Bearer tt1.tok)", resp.StatusCode, string(got))
 	}
 	route, _ = env.hubs.ActiveRoute()
 	if route.Entries[route.Current].Origin != entryBURL {
@@ -586,7 +586,7 @@ func TestProxyMultiEntryFailover(t *testing.T) {
 	})
 	listEntriesResp.Store(string(updatedList))
 
-	resp, err = env.client.Post(env.srv.Origin()+"/molchuan.hub.v1.EventService/Watch", "application/connect+json", strings.NewReader(""))
+	resp, err = env.client.Post(env.srv.Origin()+"/trizano.hub.v1.EventService/Watch", "application/connect+json", strings.NewReader(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -632,19 +632,19 @@ func TestProxyMultiEntryFailover(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := raceEnv.hubs.SetHubAuth(rRoute.HubID, "mt1.race", "devices/d1"); err != nil {
+	if err := raceEnv.hubs.SetHubAuth(rRoute.HubID, "tt1.race", "devices/d1"); err != nil {
 		t.Fatal(err)
 	}
 
 	start := time.Now()
-	resp, err = raceEnv.client.Post(raceEnv.srv.Origin()+"/molchuan.hub.v1.AuthService/Me", "application/json", strings.NewReader("{}"))
+	resp, err = raceEnv.client.Post(raceEnv.srv.Origin()+"/trizano.hub.v1.AuthService/Me", "application/json", strings.NewReader("{}"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	got, _ = io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || string(got) != "B|Bearer mt1.race" {
-		t.Fatalf("race Me = (%d, %q), want (200, B|Bearer mt1.race)", resp.StatusCode, string(got))
+	if resp.StatusCode != http.StatusOK || string(got) != "B|Bearer tt1.race" {
+		t.Fatalf("race Me = (%d, %q), want (200, B|Bearer tt1.race)", resp.StatusCode, string(got))
 	}
 	if elapsed := time.Since(start); elapsed >= 1500*time.Millisecond {
 		t.Fatalf("Happy-Eyeballs race took %v, expected < 1.5s", elapsed)
@@ -656,15 +656,15 @@ func TestProxyTicketRenewalPersisted(t *testing.T) {
 	entryKey := newEntryKey(t, "renew")
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/molchuan.hub.v1.AuthService/Hello":
+		case "/trizano.hub.v1.AuthService/Hello":
 			handleSignedHello(entryKey, 0, 0)(w, r)
-		case "/molchuan.hub.v1.DeviceService/ListDevices":
-			w.Header().Set("X-Molchuan-Token", "mt1.renewed")
+		case "/trizano.hub.v1.DeviceService/ListDevices":
+			w.Header().Set("X-Trizano-Token", "tt1.renewed")
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{}`))
-		case "/molchuan.hub.v1.AuthService/Me":
+		case "/trizano.hub.v1.AuthService/Me":
 			_, _ = w.Write([]byte(r.Header.Get("Authorization")))
-		case "/molchuan.hub.v1.DeviceService/ListEntries":
+		case "/trizano.hub.v1.DeviceService/ListEntries":
 			_, _ = w.Write([]byte(`{"entries":[]}`))
 		default:
 			http.NotFound(w, r)
@@ -676,12 +676,12 @@ func TestProxyTicketRenewalPersisted(t *testing.T) {
 		t.Fatal(err)
 	}
 	route, _ := env.hubs.ActiveRoute()
-	if err := env.hubs.SetHubAuth(route.HubID, "mt1.initial", "devices/d1"); err != nil {
+	if err := env.hubs.SetHubAuth(route.HubID, "tt1.initial", "devices/d1"); err != nil {
 		t.Fatal(err)
 	}
 
-	// Upstream returns X-Molchuan-Token -> stripped from page response, saved to disk.
-	resp, err := env.client.Post(env.srv.Origin()+"/molchuan.hub.v1.DeviceService/ListDevices", "application/json", strings.NewReader("{}"))
+	// Upstream returns X-Trizano-Token -> stripped from page response, saved to disk.
+	resp, err := env.client.Post(env.srv.Origin()+"/trizano.hub.v1.DeviceService/ListDevices", "application/json", strings.NewReader("{}"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -689,8 +689,8 @@ func TestProxyTicketRenewalPersisted(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("ListDevices status = %d, want 200", resp.StatusCode)
 	}
-	if got := resp.Header.Get("X-Molchuan-Token"); got != "" {
-		t.Fatalf("X-Molchuan-Token leaked to page: %q", got)
+	if got := resp.Header.Get("X-Trizano-Token"); got != "" {
+		t.Fatalf("X-Trizano-Token leaked to page: %q", got)
 	}
 
 	// Reload hubs.json from disk to verify persistence.
@@ -699,18 +699,18 @@ func TestProxyTicketRenewalPersisted(t *testing.T) {
 		t.Fatal(err)
 	}
 	persisted, _ := reloaded.ActiveRoute()
-	if persisted.Token != "mt1.renewed" {
-		t.Fatalf("persisted token = %q, want mt1.renewed", persisted.Token)
+	if persisted.Token != "tt1.renewed" {
+		t.Fatalf("persisted token = %q, want tt1.renewed", persisted.Token)
 	}
 
 	// Subsequent request uses the renewed token.
-	resp, err = env.client.Post(env.srv.Origin()+"/molchuan.hub.v1.AuthService/Me", "application/json", strings.NewReader("{}"))
+	resp, err = env.client.Post(env.srv.Origin()+"/trizano.hub.v1.AuthService/Me", "application/json", strings.NewReader("{}"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if string(body) != "Bearer mt1.renewed" {
-		t.Fatalf("Me auth after renewal = %q, want Bearer mt1.renewed", string(body))
+	if string(body) != "Bearer tt1.renewed" {
+		t.Fatalf("Me auth after renewal = %q, want Bearer tt1.renewed", string(body))
 	}
 }

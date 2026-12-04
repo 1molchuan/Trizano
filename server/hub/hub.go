@@ -326,7 +326,7 @@ func public(path string) bool {
 		path == "/nodes-connect" {
 		return true
 	}
-	return !strings.HasPrefix(path, "/molchuan.") && !strings.HasPrefix(path, "/nodes/")
+	return !strings.HasPrefix(path, "/trizano.") && !strings.HasPrefix(path, "/nodes/")
 }
 
 // AdminHandler serves DeviceService and NodeService to the owner on the admin socket.

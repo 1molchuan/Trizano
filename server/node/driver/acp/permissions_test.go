@@ -294,7 +294,7 @@ func TestInterruptEmitsCanceledForPendingPrompts(t *testing.T) {
 	}
 }
 
-func TestMolchuanOrchAutoApproveAndInjectionGuards(t *testing.T) {
+func TestTrizanoOrchAutoApproveAndInjectionGuards(t *testing.T) {
 	cli := "/root/.trizano/bin/abc123/trizano-h3"
 
 	// Clean invocations match both env var and literal cliPath.
@@ -305,7 +305,7 @@ func TestMolchuanOrchAutoApproveAndInjectionGuards(t *testing.T) {
 		`"$TRIZANO_CLI" thread answer vps-89/sessions/s1 --item perm-1 --option allow`,
 		cli + ` thread watch vps-89/sessions/s1`,
 	} {
-		if sub, ok := isMolchuanOrchInvocation(cmd, cli); !ok || sub == "" {
+		if sub, ok := isTrizanoOrchInvocation(cmd, cli); !ok || sub == "" {
 			t.Errorf("expected clean orchestration invocation to match: %q (sub=%q ok=%v)", cmd, sub, ok)
 		}
 		raw, _ := json.Marshal(map[string]any{"CommandLine": cmd, "BypassSandbox": true})
@@ -328,7 +328,7 @@ func TestMolchuanOrchAutoApproveAndInjectionGuards(t *testing.T) {
 		`"$TRIZANO_CLI" daemon`,
 		`echo "$TRIZANO_CLI" nodes`,
 	} {
-		if sub, ok := isMolchuanOrchInvocation(cmd, cli); ok {
+		if sub, ok := isTrizanoOrchInvocation(cmd, cli); ok {
 			t.Errorf("unsafe command MUST NOT match orchestration auto-approve: %q (sub=%q)", cmd, sub)
 		}
 	}

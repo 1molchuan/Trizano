@@ -114,7 +114,7 @@ func TestFilesThroughHub(t *testing.T) {
 		}
 		for name, header := range map[string]http.Header{
 			"bearer": {"Authorization": {"Bearer " + th.token}},
-			"cookie": {"Cookie": {"molchuan_session=" + th.token}},
+			"cookie": {"Cookie": {"trizano_session=" + th.token}},
 		} {
 			res := get(header)
 			if res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "image/png" ||

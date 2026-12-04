@@ -155,8 +155,10 @@ type DelegationMention struct {
 
 var (
 	// Matches composer-inserted chips like [#Claude Code](trizano-delegate://vps-89/claude?ws=workspaces/1)
+	// Remove after v0.10.0: drop legacy molchuan-delegate:// alternation.
 	chipDelegateRe = regexp.MustCompile(`\[#([^\]]+)\]\((?:trizano|molchuan)-delegate://([^/\s)]+)/([^?\s)]+)(?:\?ws=([^\s)]+))?\)`)
 	// Matches composer-inserted session chips like [@Title](trizano-session://vps-89/sessions/abc)
+	// Remove after v0.10.0: drop legacy molchuan-session:// alternation.
 	chipSessionRe = regexp.MustCompile(`\[@([^\]]+)\]\((?:trizano|molchuan)-session://([^/\s)]+)/(sessions/[^\s)]+)\)`)
 	// Matches plain #agent or ＃agent (also directly after CJK characters without requiring a space,
 	// while avoiding URL/identifier fragments like foo#claude or example.com#codex).
