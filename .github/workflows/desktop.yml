@@ -13,6 +13,38 @@ jobs:
   build-desktop-go:
     uses: ./.github/workflows/desktop-go.yml
 
+  # Hub archives (trizano-carbon, trizano-h3 and the node programs in dist/)
+  # for macOS and Linux machines that run the hub.
+  build-hub:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+
+      - name: Build hub archives
+        run: |
+          pnpm install --frozen-lockfile
+          make hub-release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trizano-hub
+          path: bin/release/*.tar.gz
+          if-no-files-found: error
+
   build-android:
     runs-on: ubuntu-latest
     steps:
@@ -70,7 +102,7 @@ jobs:
           if-no-files-found: error
 
   publish-release:
-    needs: [build-desktop-go, build-android]
+    needs: [build-desktop-go, build-hub, build-android]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:

@@ -51,7 +51,7 @@ Trizano 就像一间「编码智能体控制室」：你在一块统一的界面
 
 如果你有一台常开的 Mac mini 或 Linux VPS，最省事的 HTTPS 方案是 **Tailscale Serve**（无需买域名、无需开公网端口，流量只在你的私网内流转）：
 
-1. **下载程序**：从 GitHub Releases 下载对应平台的 `trizano-carbon`（Hub）和 `trizano-h3`（节点），放到同一目录（例如 `~/.local/bin/`）并加上执行权限 `chmod +x trizano-carbon trizano-h3`。
+1. **下载程序**：从 GitHub Releases 下载这台机器对应的 Hub 包，例如 Linux x64 是 `trizano_<版本>_linux_amd64.tar.gz`，Apple Silicon 的 Mac 是 `trizano_<版本>_darwin_arm64.tar.gz`。解压后的目录里有 `trizano-carbon`（Hub）、`trizano-h3`（本机节点）和 `dist/`（给其他机器装节点用），三者放在一起别拆开，下面的命令都在这个目录里运行。
 2. **开私网 HTTPS**：在常开机器上把本机 `47900` 端口挂到 Tailscale Serve：
 
 ```bash
@@ -63,14 +63,14 @@ tailscale serve --bg http://127.0.0.1:47900
 3. **启动 Hub**：把上面的地址填进 `--origin`：
 
 ```bash
-trizano-carbon --origin https://mac-mini.tailnet.ts.net
+./trizano-carbon --origin https://mac-mini.tailnet.ts.net
 ```
 
 4. **发起首次配对**：在同一 Tailscale 网络下的浏览器打开 `https://mac-mini.tailnet.ts.net`（或在安卓手机安装 APK 填入该地址），点击配对，记下屏幕上的 **6 位验证码**。
 5. **在终端里批准**：在运行 Hub 的机器另开一个终端窗口执行：
 
 ```bash
-trizano-carbon approve 123456
+./trizano-carbon approve 123456
 ```
 
 几秒内浏览器或手机就会自动进入主界面。

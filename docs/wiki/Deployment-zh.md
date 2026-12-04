@@ -63,6 +63,10 @@ hub 与节点的状态彼此独立，分别默认保存在 `~/.trizano/hub` 和 
 
 SSH 与 WSL 节点在远端机器的 `<remote-dir>`（默认 `~/.trizano`）下分为两块：`bin/<build>/trizano-h3` 放不可变版本程序，`node/` 即上述节点状态目录。
 
+## 获取程序
+
+从 v0.9.1 起，每个版本的 GitHub Release 里都有 Hub 包：`trizano_<版本>_linux_amd64.tar.gz`、`linux_arm64`、`darwin_arm64`、`darwin_amd64`。包里有 `trizano-carbon`、本机节点 `trizano-h3` 和 `dist/`（`trizano-h3_<os>_<arch>`，Hub 用它们给 SSH、WSL、Windows 和反向节点安装或升级节点程序）。三者要放在同一个目录：`trizano-carbon` 默认在自己旁边找 `trizano-h3` 和 `dist/`（对应 `--node-bin`、`--node-dist` 的默认值）。也可以从源码 `make build` 得到同样的 `bin/` 布局。
+
 ## 常驻服务模板
 
 仓库 `deploy/` 提供了 macOS（`launchd`）和 Linux（`systemd` 用户级单元）的常驻服务模板，按需复制并替换其中的域名与用户名即可。

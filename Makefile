@@ -46,11 +46,17 @@ hub-archive = rm -rf bin/pkg/trizano_$(1)_$(2) && mkdir -p bin/pkg/trizano_$(1)_
 	&& cd .. && cp -r bin/dist bin/pkg/trizano_$(1)_$(2)/dist \
 	&& tar -C bin/pkg -czf bin/release/trizano_$(VERSION)_$(1)_$(2).tar.gz trizano_$(1)_$(2)
 
-# Archives for macOS and Linux hubs and the Android app, in bin/release.
-release: web dist android
+# Hub archives for macOS and Linux, in bin/release; the release workflow
+# attaches them to the GitHub Release.
+hub-release: web dist
 	rm -rf bin/release && mkdir -p bin/release
-	$(call hub-archive,darwin,arm64)
 	$(call hub-archive,linux,amd64)
+	$(call hub-archive,linux,arm64)
+	$(call hub-archive,darwin,arm64)
+	$(call hub-archive,darwin,amd64)
+
+# The hub archives and the Android app, in bin/release.
+release: hub-release android
 	cp android/app/build/outputs/apk/release/app-release.apk bin/release/trizano_$(VERSION)_android.apk
 	cd bin/release && sha256sum * > SHA256SUMS
 
