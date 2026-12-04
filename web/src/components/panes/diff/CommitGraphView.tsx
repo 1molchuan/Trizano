@@ -14,6 +14,7 @@ import type { Session } from "@molchuan/proto/node/v1/session";
 
 import { AgentIcon } from "~/components/AgentIcon";
 import { GitTabs } from "~/components/panes/diff/GitTabs";
+import { worktreeSessions } from "~/components/panes/diff/worktrees";
 import { PaneEmpty } from "~/components/panes/PaneEmpty";
 import { PaneButton, PaneFrame } from "~/components/panes/PaneFrame";
 import type { PaneProps } from "~/components/panes/registry";
@@ -21,7 +22,7 @@ import { StatusDot, useSessionStatus } from "~/components/SessionBits";
 import { Spinner } from "~/components/ui/spinner";
 import { laneColor, layoutCommits, type GraphRow, type GraphState } from "~/lib/commitGraph";
 import { formatRelativeTime } from "~/lib/format";
-import { gitKey, useGitStatus, useWorktrees, worktreeOf } from "~/lib/git";
+import { gitKey, useGitStatus, useWorktrees } from "~/lib/git";
 import { cn } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { panes, useDiffScope, wsKey } from "~/state/panes";
@@ -216,20 +217,7 @@ export function CommitGraphView({ scope, nodeId, workspace, worktree }: PaneProp
   );
 
   const worktreesByHead = useMemo(() => {
-    const byPath = new Map<string, Session[]>();
-    if (nodeSessions && worktrees.length > 0) {
-      for (const s of Object.values(nodeSessions)) {
-        if (s.archiveTime) continue;
-        const wt = worktreeOf(worktrees, s);
-        if (!wt) continue;
-        let list = byPath.get(wt.path);
-        if (!list) {
-          list = [];
-          byPath.set(wt.path, list);
-        }
-        list.push(s);
-      }
-    }
+    const byPath = worktreeSessions(worktrees, Object.values(nodeSessions ?? {}));
     const byHead = new Map<string, WorktreeItem[]>();
     for (const wt of worktrees) {
       if (!wt.head) continue;
@@ -280,6 +268,8 @@ export function CommitGraphView({ scope, nodeId, workspace, worktree }: PaneProp
   );
 
   const selectedSha = diffScope.startsWith("commit:") ? diffScope.slice("commit:".length) : undefined;
+  // Every row's lanes take the width of the widest, so the subjects line up.
+  const columns = useMemo(() => Math.max(1, ...(entry?.rows ?? []).map((r) => r.columns)), [entry?.rows]);
 
   let body;
   if (repository === false) {
@@ -319,6 +309,7 @@ export function CommitGraphView({ scope, nodeId, workspace, worktree }: PaneProp
                 nodeId={nodeId}
                 commit={commit}
                 row={row}
+                columns={columns}
                 isHead={isHead}
                 selected={commit.sha === selectedSha}
                 remoteBranches={entry.remoteBranches}
@@ -388,6 +379,7 @@ const CommitRow = memo(function CommitRow(p: {
   nodeId: string;
   commit: Commit;
   row: GraphRow;
+  columns: number;
   isHead: boolean;
   selected: boolean;
   remoteBranches: ReadonlySet<string>;
@@ -395,7 +387,7 @@ const CommitRow = memo(function CommitRow(p: {
   onSelect: (sha: string) => void;
   onOpenSession: (sessionName: string) => void;
 }) {
-  const { nodeId, commit, row, isHead, selected, remoteBranches, worktrees, onSelect, onOpenSession } = p;
+  const { nodeId, commit, row, columns, isHead, selected, remoteBranches, worktrees, onSelect, onOpenSession } = p;
   return (
     <div
       role="button"
@@ -413,7 +405,7 @@ const CommitRow = memo(function CommitRow(p: {
         selected ? "bg-accent-selected" : "hover:bg-accent/60",
       )}
     >
-      <LaneSvg row={row} isHead={isHead} />
+      <LaneSvg row={row} columns={columns} isHead={isHead} />
       {worktrees.map(({ worktree: wt, sessions }) => (
         <span
           key={wt.path}
@@ -479,8 +471,8 @@ function SessionChip({ nodeId, session, onOpen }: { nodeId: string; session: Ses
   );
 }
 
-function LaneSvg({ row, isHead }: { row: GraphRow; isHead: boolean }) {
-  const width = (row.columns - 1) * LANE_WIDTH + LANE_PAD * 2;
+function LaneSvg({ row, columns, isHead }: { row: GraphRow; columns: number; isHead: boolean }) {
+  const width = (columns - 1) * LANE_WIDTH + LANE_PAD * 2;
   const cy = ROW_HEIGHT / 2;
   const xOf = (col: number) => LANE_PAD + col * LANE_WIDTH;
   const nodeX = xOf(row.col);
