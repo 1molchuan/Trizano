@@ -10,10 +10,10 @@ Web 端是所有桌面浏览体验与桌面端 WebView 共用的同一套单页�
 
 ### 基线、许可与技术栈
 
-- **上游基线**：fork 自 t3code `v0.0.22`，保留了 `web/src/components/ui/`（基于 `@base-ui/react` 的无样式原语与 shadcn 风格封装）和 `web/src/index.css` 的主题 CSS token 与布局变量；业务组件与状态管理已全部重写，直接消费 `@molchuan/proto` 生成的类型。
+- **上游基线**：fork 自 t3code `v0.0.22`，保留了 `web/src/components/ui/`（基于 `@base-ui/react` 的无样式原语与 shadcn 风格封装）和 `web/src/index.css` 的主题 CSS token 与布局变量；业务组件与状态管理已全部重写，直接消费 `@trizano/proto` 生成的类型。
 - **许可与品牌边界**：项目整体采用 AGPL-3.0 许可，仓库保留 `web/LICENSE-t3code`（MIT 版权声明），不使用 T3 的品牌名称、图标与视觉资产。
 - **核心依赖（`web/package.json`）**：React 19、Vite 8、TanStack Router、Tailwind CSS v4（`@tailwindcss/vite`）、zustand 5、`@connectrpc/connect-web` + `@bufbuild/protobuf`、`@xterm/xterm` 6、`monaco-editor` + `shiki` / `@shikijs/monaco`。
-- **路径别名与构建输出**：`web/tsconfig.json` 将 `~/*` 映射到 `web/src/*`；`web/vite.config.ts` 开发时在 `127.0.0.1:5733` 启动并把 `/molchuan.hub.v1.` 和 `/nodes/`（含 WebSocket）代理到 `TRIZANO_HUB`（默认 `http://127.0.0.1:47900`）。`vite build` 将产物输出到 `server/hub/webui/dist`，由 hub（`-tags embedweb`）和桌面端（复用 `server/hub/webui`）共同打包；`server/hub/webui/webui.go` 为 `/assets/*` 设置 `Cache-Control: private, max-age=31536000, immutable`，未带 `embedweb` 构建时只返回开发提示。
+- **路径别名与构建输出**：`web/tsconfig.json` 将 `~/*` 映射到 `web/src/*`；`web/vite.config.ts` 开发时在 `127.0.0.1:5733` 启动并把 `/trizano.hub.v1.` 和 `/nodes/`（含 WebSocket）代理到 `TRIZANO_HUB`（默认 `http://127.0.0.1:47900`）。`vite build` 将产物输出到 `server/hub/webui/dist`，由 hub（`-tags embedweb`）和桌面端（复用 `server/hub/webui`）共同打包；`server/hub/webui/webui.go` 为 `/assets/*` 设置 `Cache-Control: private, max-age=31536000, immutable`，未带 `embedweb` 构建时只返回开发提示。
 
 ### RPC Transport 与目录结构
 
@@ -40,7 +40,7 @@ Web 端是所有桌面浏览体验与桌面端 WebView 共用的同一套单页�
 ![内置 Monaco IDE 界面](../assets/shots/ide.png)
 
 - **独立 IDE 窗口与懒加载 Monaco**：路由 `/ide` 与 `/ide/$node/$workspace` 渲染全窗口的 `IdeWindow`（隐藏应用左侧栏，手机端直接提示在电脑使用，不加载编辑器）。`Workbench.tsx` 采用类 VS Code 布局：活动栏 + 主侧栏（资源管理器、搜索、源码管理、审阅、扩展）、中央编辑器区 + 底部终端面板、另一侧的智能体对话栏和底部状态栏。编辑器入口 `web/src/components/editor/index.tsx` 用 `React.lazy` 延迟加载 `EditorView.tsx`，`vite.config.ts` 通过 `rolldownOptions.output.codeSplitting` 将 Monaco 单独拆进 `monaco` chunk；`monaco-core.ts` 按需导入编辑功能并跳过内置 Monarch 语法，改由 `monaco.ts` 接入共享 Shiki 实例（`@shikijs/monaco`）完成语法着色，同时仅按需加载 JSON worker 与各语言的 `LanguageConfiguration`。
-- **二叉分屏树（`web/src/state/split.ts`）**：Agents 窗口由 `SplitStage` 渲染，路由 `/` 与 `/s/$node/$session` 挂在同一个无路径布局路由 `_stage` 下（`web/src/main.tsx`），切换聚焦分屏时不会卸载整棵树，地址栏只镜像当前聚焦叶子。分屏树最多 `MAX_PANES = 4` 个叶子（会话或内嵌新建页），分支比例限制在 `[0.15, 0.85]` 且保证每个叶子不小于 `320×260` px，布局持久化到 `localStorage`（键 `molchuan:split:v1`）。支持从侧栏拖入会话按落点分屏或替换，快捷键为 `mod+alt+d`（向右分屏）、`mod+alt+shift+d`（向下分屏）、`mod+alt+x`（关闭当前面板）；同一会话在树里不重复打开，窗口宽度小于 `SPLIT_MIN_STAGE_WIDTH = 900` px 或手机端自动退化为仅展示聚焦块。
+- **二叉分屏树（`web/src/state/split.ts`）**：Agents 窗口由 `SplitStage` 渲染，路由 `/` 与 `/s/$node/$session` 挂在同一个无路径布局路由 `_stage` 下（`web/src/main.tsx`），切换聚焦分屏时不会卸载整棵树，地址栏只镜像当前聚焦叶子。分屏树最多 `MAX_PANES = 4` 个叶子（会话或内嵌新建页），分支比例限制在 `[0.15, 0.85]` 且保证每个叶子不小于 `320×260` px，布局持久化到 `localStorage`（键 `trizano:split:v1`）。支持从侧栏拖入会话按落点分屏或替换，快捷键为 `mod+alt+d`（向右分屏）、`mod+alt+shift+d`（向下分屏）、`mod+alt+x`（关闭当前面板）；同一会话在树里不重复打开，窗口宽度小于 `SPLIT_MIN_STAGE_WIDTH = 900` px 或手机端自动退化为仅展示聚焦块。
 
 ## 安卓客户端（`android/`）
 
@@ -60,8 +60,8 @@ Web 端是所有桌面浏览体验与桌面端 WebView 共用的同一套单页�
 
 ### 网络层、状态同步与无 GMS 后台通知
 
-- **网络与多入口（`net/Hub.kt`、`auth/Account.kt`）**：使用 OkHttp + `GoogleJavaLiteProtobufStrategy`（protobuf 二进制编码），关闭 connect-kotlin 默认的每次调用 10 秒超时（`timeoutOracle = { null }`），改为由不同用途的 OkHttpClient 分别控制超时：普通 unary 40 秒（覆盖 25 秒配对长轮询）、事件流 25 秒（配合 hub 10 秒心跳判死流）、`WatchPorts` 与 WebSocket 0 毫秒（不因空闲断开，WebSocket 附带 20 秒 ping）、附件与文件传输 120 秒。拦截器在首次向某个入口发送票据前强制执行 `Hello` 验签与公钥比对（时钟偏差不超过 5 分钟），响应头出现 `X-Molchuan-Token` 时自动落盘续期；多入口重连通过 `raceEntries`（250 ms 错峰竞速）和 `state/Failover.kt` 自动切换。
-- **应用级 Store 与无 GMS 前台服务**：由于很多安卓手机（例如不带 Google 服务的机型）没有 GMS，应用不依赖 FCM 或 passkey（登录改用 Android Keystore P-256 设备密钥 + `BiometricPrompt`）。`MolchuanApp.kt` 持有与当前登录绑定的全局 `Store`，登录后 `MainActivity.kt` 启动 `ConnectionService` 前台服务（`notify/ConnectionService.kt`，类型 `FOREGROUND_SERVICE_TYPE_DATA_SYNC`，常驻低优先级通知频道 `connection`），由它持续运行 `store.sync()` 并监听状态变化。App 切到后台（`!app.foreground.value`）时：
+- **网络与多入口（`net/Hub.kt`、`auth/Account.kt`）**：使用 OkHttp + `GoogleJavaLiteProtobufStrategy`（protobuf 二进制编码），关闭 connect-kotlin 默认的每次调用 10 秒超时（`timeoutOracle = { null }`），改为由不同用途的 OkHttpClient 分别控制超时：普通 unary 40 秒（覆盖 25 秒配对长轮询）、事件流 25 秒（配合 hub 10 秒心跳判死流）、`WatchPorts` 与 WebSocket 0 毫秒（不因空闲断开，WebSocket 附带 20 秒 ping）、附件与文件传输 120 秒。拦截器在首次向某个入口发送票据前强制执行 `Hello` 验签与公钥比对（时钟偏差不超过 5 分钟），响应头出现 `X-Trizano-Token` 时自动落盘续期；多入口重连通过 `raceEntries`（250 ms 错峰竞速）和 `state/Failover.kt` 自动切换。
+- **应用级 Store 与无 GMS 前台服务**：由于很多安卓手机（例如不带 Google 服务的机型）没有 GMS，应用不依赖 FCM 或 passkey（登录改用 Android Keystore P-256 设备密钥 + `BiometricPrompt`）。`TrizanoApp.kt` 持有与当前登录绑定的全局 `Store`，登录后 `MainActivity.kt` 启动 `ConnectionService` 前台服务（`notify/ConnectionService.kt`，类型 `FOREGROUND_SERVICE_TYPE_DATA_SYNC`，常驻低优先级通知频道 `connection`），由它持续运行 `store.sync()` 并监听状态变化。App 切到后台（`!app.foreground.value`）时：
   - 非委派子会话的 `session.attention` 变为 `true` 时，拉取待决 `Prompt` 并发高优先级通知（`waiting` 频道）；工具批准和计划卡片直接在通知栏提供「允许 / 拒绝」按钮（由 `PromptActionReceiver` 调 `AnswerPrompt`，其中允许选项设置 `setAuthenticationRequired(true)` 要求手机已解锁），提问类则点通知进入会话作答。
   - 会话从运行态结束或失败时发 `done` 频道通知；任意一端处理完待批准项后，原提醒通知自动撤销。
 
@@ -71,7 +71,7 @@ Web 端是所有桌面浏览体验与桌面端 WebView 共用的同一套单页�
 
 - 调用 `acquire(nodeId, remotePort)` 在本机 `127.0.0.1:<port>` 上严格绑定同号 `ServerSocket`；端口已被其他进程或节点占用时直接抛 `IOException`，绝不回退随机端口，以保证页面 `Host`、CORS、Cookie 和 OAuth 回调一致。
 - 通过 `Lease` 引用计数管理生命周期：同一 `(nodeId, remotePort)` 可复用监听，全部预览页关闭释放最后一个 `Lease` 时停止监听并关闭连接，不依赖额外前台服务。
-- 每条接入的本地 TCP 连接独立通过 `Hub.dialPreviewSocket` 打开一条到 `/nodes/{node}/molchuan.node.v1.PreviewService/Dial` 的 WebSocket，首帧发送 `DialRequest{open: {port, annotate: true}}`，随后双向转发 `data` 字节帧并传递 `close_write` 半关闭；隧道在尚未向本地 socket 写出数据前失败或异常关闭时，直接向 WebView 返回带中文错误原因的 `HTTP/1.1 502 Bad Gateway` 页面。
+- 每条接入的本地 TCP 连接独立通过 `Hub.dialPreviewSocket` 打开一条到 `/nodes/{node}/trizano.node.v1.PreviewService/Dial` 的 WebSocket，首帧发送 `DialRequest{open: {port, annotate: true}}`，随后双向转发 `data` 字节帧并传递 `close_write` 半关闭；隧道在尚未向本地 socket 写出数据前失败或异常关闭时，直接向 WebView 返回带中文错误原因的 `HTTP/1.1 502 Bad Gateway` 页面。
 
 ## 桌面端（`desktop-go/`，MyGo）
 
@@ -91,8 +91,8 @@ flowchart LR
     WV -->|"校验 Host / Origin"| P
     P --> UI
     P --> CTRL
-    P -->|"/molchuan.* 与 /nodes/* (注入票据)"| SH
-    P -->|"/molchuan.* 与 /nodes/* (注入票据)"| RH
+    P -->|"/trizano.* 与 /nodes/* (注入票据)"| SH
+    P -->|"/trizano.* 与 /nodes/* (注入票据)"| RH
     SH --> LN
     CTRL -->|"/_desktop/forwards/*"| FWD
     FWD -->|"PreviewService.Dial WS"| SH
@@ -108,8 +108,8 @@ flowchart LR
 - **本地服务与来源校验（`internal/proxy/proxy.go`）**：启动时优先绑定 `127.0.0.1:47801`（`desktop.PreferredProxyPort`，固定端口以便 WebView 按 origin 持久保存 `localStorage` 设置与布局），端口被占用时自动退回到 `127.0.0.1:0` 随机端口。最外层中间件 `requireWindow` 检查 `r.Host` 必须精确等于本服务监听地址，且若携带 `Origin` 头则必须唯一并等于本服务 origin，否则直接返回 403，阻断 DNS rebinding 与跨站访问。
 - **三项职责**：
   1. **静态网页**：其余路径交由 `server/hub/webui.Handler()` 提供（打包时传 `-tags=embedweb`）。
-  2. **`/_desktop/*` 控制 API**：进程启动时生成 32 字节随机 hex 作为 secret（`cmd/trizano/main.go`），通过 `PreloadScript` 注入 `window.__MOLCHUAN_DESKTOP_INFO__`；每个 `/_desktop/*` 接口经 `requireSecret` 用 `subtle.ConstantTimeCompare` 校验请求头 `X-Molchuan-Desktop-Secret`。Web 侧的封装位于 `web/src/lib/desktop.ts`，涵盖模式与 hub 管理、standalone 启停与自动审批、设备密钥公钥与签名、外部链接、角标、通知及权限、窗口聚焦、标题栏按钮主题和端口转发。
-  3. **上游反向代理（`internal/proxy/upstream.go`）**：将 `/molchuan.*` 和 `/nodes/*`（包括 HTTP 与 WebSocket）转发给当前活跃 hub，剥离页面侧 `Cookie`/`Authorization` 并注入保存的 `Authorization: Bearer <token>`，将 `Origin` 重写为目标入口的 origin；响应头里的 `Set-Cookie` 与 `X-Molchuan-Token` 会被剥离（后者用于静默续期落盘，不暴露给页面）。
+  2. **`/_desktop/*` 控制 API**：进程启动时生成 32 字节随机 hex 作为 secret（`cmd/trizano/main.go`），通过 `PreloadScript` 注入 `window.__TRIZANO_DESKTOP_INFO__`；每个 `/_desktop/*` 接口经 `requireSecret` 用 `subtle.ConstantTimeCompare` 校验请求头 `X-Trizano-Desktop-Secret`。Web 侧的封装位于 `web/src/lib/desktop.ts`，涵盖模式与 hub 管理、standalone 启停与自动审批、设备密钥公钥与签名、外部链接、角标、通知及权限、窗口聚焦、标题栏按钮主题和端口转发。
+  3. **上游反向代理（`internal/proxy/upstream.go`）**：将 `/trizano.*` 和 `/nodes/*`（包括 HTTP 与 WebSocket）转发给当前活跃 hub，剥离页面侧 `Cookie`/`Authorization` 并注入保存的 `Authorization: Bearer <token>`，将 `Origin` 重写为目标入口的 origin；响应头里的 `Set-Cookie` 与 `X-Trizano-Token` 会被剥离（后者用于静默续期落盘，不暴露给页面）。
 
 ### Standalone 与 Remote 双模式
 

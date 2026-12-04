@@ -208,7 +208,7 @@ TRIZANO_BACKUP_PASSPHRASE='你的强口令' trizano-carbon backup --out ~/trizan
 trizano-carbon restore [--data ~/.trizano/hub] --in ~/trizano-hub.age [--force]
 ```
 
-恢复流程会先校验文件头（`molchuan-backup-v1`）并用口令完整解密，口令错误或文件损坏时不会触碰现有数据目录。备份**不包含** `~/.ssh` 私钥、各节点上的会话状态（`~/.trizano/node/state.db`）以及客户端本地配置。多入口部署时尤其要异地备份**根入口**，原因见 [多入口与容灾](Multi-Entry-zh.md)。
+恢复流程会先校验文件头（`trizano-backup-v1`）并用口令完整解密，口令错误或文件损坏时不会触碰现有数据目录。备份**不包含** `~/.ssh` 私钥、各节点上的会话状态（`~/.trizano/node/state.db`）以及客户端本地配置。多入口部署时尤其要异地备份**根入口**，原因见 [多入口与容灾](Multi-Entry-zh.md)。
 
 ## 管理命令
 
@@ -228,16 +228,17 @@ hub 运行期间，本机属主可通过 `trizano-carbon` 的管理子命令经 
 
 日常升级只需替换 hub 机器上的 `trizano-carbon`、本机 `trizano-h3` 以及同目录 `dist/` 中的跨平台节点程序，再重启 hub 即可；无需逐台登录远端机器手动替换节点。hub 重连后会自动对比节点上报的版本号与构建哈希：双方都是发布版本（`MAJOR.MINOR.PATCH`）时**只升不降**，任一方是开发构建则按哈希替换（反向节点的开发构建仅由名册根入口推送）。节点空闲时会立刻完成升级（本机/SSH 节点由新构建接管重启，反向节点由入口推送后原地切换）；若有正在运行的轮次则先标记为待更新，等最后一轮结束后自动替换，旧构建目录由节点启动时自行清理。构建号、进程替换与回收细节见 [节点内部](Node-Internals-zh.md)。
 
-### 从旧名字（`molchuan`）升级
+### 升级到 v0.10.0（不兼容旧版）
 
-v0.8.0 及更早的版本里，hub 程序叫 `molchuan`，节点程序叫 `molchuan-node`，数据放在 `~/.1molchuan/`。新版本改名为 `trizano-carbon` 和 `trizano-h3`，数据目录改为 `~/.trizano/`。已配对的设备、名册、会话历史都会保留，客户端不用重新配对。
+v0.10.0 把协议层里的旧名 molchuan 也换掉了（接口路径、HTTP 头、签名格式），旧版的客户端和节点连不上新 hub，所以这一次要整体升级：
 
-- **hub**：先停掉旧的 `molchuan`，再用 `trizano-carbon` 启动（launchd / systemd 换成新模板）。数据目录用默认位置时，`trizano-carbon` 第一次启动会把 `~/.1molchuan/hub` 整个挪到 `~/.trizano/hub`；旧 hub 还在运行就拒绝启动。用 `--data` 指定了别的目录则不做迁移，原样使用。
-- **本机、SSH、WSL、Windows 节点**：不用手动处理。新 hub 会把 `trizano-h3` 装到远端的 `~/.trizano/bin/<构建>/`。旧节点守护进程还在运行时，新程序先把连接转给旧守护进程，hub 按上面的升级规则替换它：空闲就立刻换，有进行中的轮次就等最后一轮结束。替换时旧守护进程退出，`~/.1molchuan/node` 被挪到 `~/.trizano/node`，旧的 `~/.1molchuan/bin` 被删除。手动 `trizano-h3 serve` 时如果旧守护进程还在运行，会报错退出，先用旧程序 `molchuan-node stop` 停掉它。
-- **反向节点**：入口推送新构建后，它继续在原来的 `~/.1molchuan/node` 下运行，不迁移。想换成新目录，就停掉旧服务，按 [反向节点](#反向节点trizano-h3-join--serve) 一节装上 `trizano-h3.service` 并去掉 `--root` 启动，第一次启动时会自动迁移。
-- **托管技能**：节点会写入新的 `trizano-delegation` 技能；旧的 `molchuan-delegation` 如果没被你改过，会被删除。
-- **仓库里的 `.molchuan/` 目录**（自定义讨论模式、项目脚本）不会自动改名，请手动改成 `.trizano/`。讨论模式脚本里的 `load("@molchuan//discussion.star", …)` 仍然可用，新写的脚本请用 `@trizano//discussion.star`。
-- 智能体环境变量从 `MOLCHUAN_*` 改为 `TRIZANO_*`，节点替换后新启动的智能体进程自动拿到新变量。
+1. 停掉旧 hub。
+2. 用**旧程序**停掉每台机器上的节点守护进程：`trizano-h3 stop`，或者结束 `~/.trizano/node/run/node.lock` 里记下的进程。新版 hub 听不懂旧节点的协议，没法自动替换它们，所以这一步要手动做。
+3. 部署并启动新版 hub。名册会自动改用新的签名格式，已配对的设备不用重新配对（多入口部署先升级名册根入口）。hub 会给各节点装上新程序，节点第一次启动时清掉旧名册，再由 hub 同步新的。
+4. 客户端：浏览器点一次 passkey 重新登录；桌面端升级到 v0.10.0 后会自动重新登录；安卓升级后要重新配对一次（设备密钥换了新的别名）。
+5. 旧的 `trizano-carbon backup` 备份文件新版不能恢复，升级完重新备份一次。
+
+v0.8.0 及更早的部署（程序还叫 `molchuan`）要先升级到 v0.9.x 完成数据目录迁移，再升级到 v0.10.0。
 
 ## 相关页面
 

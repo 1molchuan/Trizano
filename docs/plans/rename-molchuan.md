@@ -1,5 +1,7 @@
 # molchuan 名字出现频率与替换评估
 
+> 2026-12-04 第二阶段（v0.10.0）：仓库开源前，用户决定把协议层也改掉。proto 包 `trizano.*.v1`、Go 模块 `github.com/1molchuan/trizano`、npm `@trizano/*`、HTTP 头 `X-Trizano-*`、签名域 `trizano-*`、票据前缀 `tt1.` 等全部换新，做一次不兼容的集中升级；名册用根密钥签新纪元迁移，安卓重新配对一次。只保留 `top.onemolchuan.*` 和 GitHub 账号名 `1molchuan`。下文第三层“建议不改”的结论已被这次决定取代。
+
 统计时间 2026-12-04，基于 v0.8.0（`e1f028f`）。统计范围是 git 跟踪的文件，不含 `references/`、`pnpm-lock.yaml`、`go.sum`，匹配不区分大小写。
 
 ## 总量

@@ -44,7 +44,7 @@ make test
 
 ```bash
 # Web unit tests
-pnpm --filter @molchuan/web test
+pnpm --filter @trizano/web test
 
 # MyGo desktop client (vet across Linux, Windows, macOS + race tests)
 cd desktop-go && go vet ./... && GOOS=windows go vet ./... && GOOS=darwin go vet ./... && go test -race ./...
@@ -62,7 +62,7 @@ Two cross-platform details to keep in mind:
 
 ## Changing API Contracts (`proto/` + `make gen`)
 
-Protobuf under `proto/` (`molchuan.hub.v1`, `molchuan.node.v1`, `molchuan.roster.v1`) is the single source of truth for Hub, Node, and all three clients.
+Protobuf under `proto/` (`trizano.hub.v1`, `trizano.node.v1`, `trizano.roster.v1`) is the single source of truth for Hub, Node, and all three clients.
 
 1. Edit `.proto` files under `proto/` only—never hand-edit generated code.
 2. Run `make gen`, which executes `buf lint` and `buf generate` to regenerate `server/gen/` (Go + Connect) and `packages/proto-ts/src/gen/` (TypeScript). Android generates Kotlin/Java-lite directly from `proto/` at Gradle build time.
@@ -71,8 +71,8 @@ Protobuf under `proto/` (`molchuan.hub.v1`, `molchuan.node.v1`, `molchuan.roster
 
 Notes on contracts and compatibility:
 
-- Because the Hub transparently proxies `/nodes/{node}/<procedure>` without decoding payloads, adding a new RPC to `molchuan.node.v1` normally requires no Hub routing changes.
-- Legacy `molchuan` wire and storage identifiers—proto package names (`molchuan.*.v1`), HTTP headers (`X-Molchuan-*`), cookie (`molchuan_session`), signature domain strings (`molchuan-pair-v1`, etc.), Android package ID (`top.onemolchuan.code`), and Desktop identifier (`top.onemolchuan.code.desktop`)—are intentionally preserved so existing clients and pairings keep working. Do not rename them.
+- Because the Hub transparently proxies `/nodes/{node}/<procedure>` without decoding payloads, adding a new RPC to `trizano.node.v1` normally requires no Hub routing changes.
+- Legacy `molchuan` wire and storage identifiers—proto package names (`molchuan.*.v1`), HTTP headers (`X-Trizano-*`), cookie (`trizano_session`), signature domain strings (`trizano-pair-v1`, etc.), Android package ID (`top.onemolchuan.code`), and Desktop identifier (`top.onemolchuan.code.desktop`)—are intentionally preserved so existing clients and pairings keep working. Do not rename them.
 
 ---
 

@@ -46,9 +46,9 @@ flowchart TB
 
 A Roster is an **append-only set of signed statements** that defines the active set of authorized devices, Nodes, and Entries. Because Entries and Nodes only take the set union and run a deterministic evaluator, they converge to the exact same membership regardless of the order in which statements arrive.
 
-The contract is defined in `proto/molchuan/roster/v1/roster.proto`, with evaluation implemented in `server/internal/roster/eval.go`:
+The contract is defined in `proto/trizano/roster/v1/roster.proto`, with evaluation implemented in `server/internal/roster/eval.go`:
 
-- **Three statement types (`Statement`)**: Each statement is signed with its issuer's P-256 identity private key into a `Signed` envelope (signing payload `"molchuan-roster-v1\n" || body`; raw bytes are stored verbatim and never re-serialized):
+- **Three statement types (`Statement`)**: Each statement is signed with its issuer's P-256 identity private key into a `Signed` envelope (signing payload `"trizano-roster-v1\n" || body`; raw bytes are stored verbatim and never re-serialized):
   - `Epoch`: Starts a new Roster epoch with an initial member list. **Only the root key can sign an `Epoch`.**
   - `Add`: Admits a member (`ROLE_DEVICE`, `ROLE_NODE`, or `ROLE_ENTRY`) with its role, ID, display name, public key (or frozen WebAuthn credential JSON for passkey devices), and external `origin` (for Entries).
   - `Remove`: Removes a member by listing all of its active `Add` tags (`tags`).
@@ -101,8 +101,8 @@ Note the two `--origin` flags: `entry join --origin` publishes the URL in the Ro
 
 Roster statements propagate across Entries and Nodes over two complementary paths, so every reachable participant converges even when some direct links are blocked:
 
-1. **Entry ↔ Entry direct sync (`EntryService.SyncRoster`)**: Defined in `proto/molchuan/hub/v1/entry.proto` and implemented in `server/hub/entry_sync.go`.
-   - Requires no device ticket; request size cap is `4 MiB`. The caller sends its public key, a millisecond timestamp, a P-256 signature over `"molchuan-entry-sync-v1\n" || b64(sha256(receiver_spki)) || "\n" || ts`, and its full statement set.
+1. **Entry ↔ Entry direct sync (`EntryService.SyncRoster`)**: Defined in `proto/trizano/hub/v1/entry.proto` and implemented in `server/hub/entry_sync.go`.
+   - Requires no device ticket; request size cap is `4 MiB`. The caller sends its public key, a millisecond timestamp, a P-256 signature over `"trizano-entry-sync-v1\n" || b64(sha256(receiver_spki)) || "\n" || ts`, and its full statement set.
    - The receiver checks the timestamp skew (±5 minutes), verifies the signature, confirms the caller's public key is an active `ROLE_ENTRY` member in its Roster, merges incoming statements, and returns its own full statement set.
    - Triggered immediately on Hub startup, immediately whenever the local statement set grows (pushed to every other active Entry with an `origin`), and periodically every **10 minutes**. Set union is idempotent, preventing sync storms and loops.
 2. **Entry ↔ Node bidirectional sync (`SystemService.SyncRoster`)**: Implemented in `server/hub/roster.go` and `server/node/roster.go`.
@@ -121,14 +121,14 @@ Legacy `<root>/hub.json` files are automatically converted to `entries.json` (us
 Once the daemon starts, `connectors` (`server/node/connect.go`) maintains outbound links automatically from the Roster:
 - **Concurrent multi-Entry links**: Spawns one Reverse connector per active Entry with a non-empty `origin`. Local and SSH Nodes also open Reverse connections to **other** Entries once they sync the Roster—you do not need to reconfigure SSH on newly added Entries.
 - **No duplicate links**: While an Entry holds an active owner-channel control bridge (local or SSH) to the Node, the Node automatically pauses its Reverse connector to that same Entry and resumes it if the owner channel drops.
-- **Removal and backoff**: If the synced Roster removes this Node, the daemon immediately stops all Reverse connectors (while keeping local `run/node.sock` running). If a single Entry does not recognize the Node during handshake (`StartNodeConnect` returns `NotFound`, or `/nodes-connect` returns `403` with `X-Molchuan-Revoked: 1`), the Node backs off for **5 minutes** on that Entry only and retries—accommodating a newly enrolled Node whose Roster update has not yet reached that Entry.
+- **Removal and backoff**: If the synced Roster removes this Node, the daemon immediately stops all Reverse connectors (while keeping local `run/node.sock` running). If a single Entry does not recognize the Node during handshake (`StartNodeConnect` returns `NotFound`, or `/nodes-connect` returns `403` with `X-Trizano-Revoked: 1`), the Node backs off for **5 minutes** on that Entry only and retries—accommodating a newly enrolled Node whose Roster update has not yet reached that Entry.
 - **Cross-Node delegation failover**: Nodes track one `OpenControlBridge` stream per `entry_id` (`server/node/bridge.go`). When issuing a cross-Node delegation call, the Node tries Entries ordered by most recent hello and automatically fails over to the next Entry on `Unavailable`.
 
 ## Why Session Tickets Work Across Entries
 
-A session credential issued on login or pairing is not an opaque session ID stored in one Entry's database. It is a self-contained `molchuan.roster.v1.Ticket` signed by the issuing Entry's `identity.pem` (`mt1.<body>.<sig>`, valid for 30 days; see `server/internal/roster/ticket.go`).
+A session credential issued on login or pairing is not an opaque session ID stored in one Entry's database. It is a self-contained `trizano.roster.v1.Ticket` signed by the issuing Entry's `identity.pem` (`tt1.<body>.<sig>`, valid for 30 days; see `server/internal/roster/ticket.go`).
 
-Any Entry receiving an `mt1.` ticket validates four conditions offline against its local Roster:
+Any Entry receiving an `tt1.` ticket validates four conditions offline against its local Roster:
 1. The ticket signature matches the embedded `issuer` public key.
 2. `issuer` is an active `ROLE_ENTRY` member in the current Roster.
 3. `device` is an active `ROLE_DEVICE` member in the current Roster.

@@ -2,11 +2,11 @@
 
 > 🌐 [English](Node-Services.md) · **简体中文**
 
-本页列出 `proto/molchuan/node/v1/*.proto` 定义的全部节点服务，并逐一拆解节点为客户端提供的工作台能力——文件、审阅基线、Git 与 worktree、端口发现、预览隧道、托管浏览器、主机遥测、用量与订阅额度、项目脚本，以及节点上的非 RPC HTTP 端点。适合查阅节点 API 契约或修改对应服务的开发者。
+本页列出 `proto/trizano/node/v1/*.proto` 定义的全部节点服务，并逐一拆解节点为客户端提供的工作台能力——文件、审阅基线、Git 与 worktree、端口发现、预览隧道、托管浏览器、主机遥测、用量与订阅额度、项目脚本，以及节点上的非 RPC HTTP 端点。适合查阅节点 API 契约或修改对应服务的开发者。
 
 ## 节点服务总览
 
-节点 `n.Handler()`（`server/node/node.go`）在属主通道和反向连接上挂载以下全部 13 个 `molchuan.node.v1` 服务，客户端通过 `/nodes/{node}/<procedure>` 访问：
+节点 `n.Handler()`（`server/node/node.go`）在属主通道和反向连接上挂载以下全部 13 个 `trizano.node.v1` 服务，客户端通过 `/nodes/{node}/<procedure>` 访问：
 
 | 服务 | Proto 文件 | 核心职责 | 详述位置 |
 |---|---|---|---|
@@ -87,7 +87,7 @@ flowchart LR
     subgraph Path1["路径 A：桌面端 / 安卓本地端口转发"]
         PClient["客户端本地监听 127.0.0.1:PORT"]
         PHub["hub WS: PreviewService/Dial"]
-        PNode["node previewService (annotate=true 时经 net.Pipe 注入 /__molchuan/annotate.js)"]
+        PNode["node previewService (annotate=true 时经 net.Pipe 注入 /__trizano/annotate.js)"]
         PClient <-->|"WS 二进制 Protobuf"| PHub <-->|"h2c bidi"| PNode <-->|"TCP"| DevSrv
     end
 
@@ -113,8 +113,8 @@ flowchart LR
 
 `PreviewService`（`server/node/svc_preview.go`）只包含一条双向流 RPC `Dial`，用于把远端节点 `127.0.0.1:<port>` 映射为桌面端或安卓本机同号端口，节点无需对外开放端口。
 
-- **协议与半关闭**：客户端经 hub WebSocket（`/nodes/{node}/molchuan.node.v1.PreviewService/Dial`）建连，首帧必须发送 `DialOpen{port, annotate}`（端口限 `1–65535`，主机写死 `127.0.0.1` 不可指定）。后续收发 `data` 字节块，任意一端写完发送 `close_write` 实现 TCP 半关闭，双端均 EOF 后流才正常关闭，因此 HTTP keep-alive 与 WebSocket 升级可原样透传。
-- **批注脚本注入（`annotate=true`）**：节点通过 `net.Pipe` 将流接到单连接 `http.Server` 跑 HTTP/1.1 反向代理；对文档/iframe 请求删除 `Accept-Encoding`，对未压缩的 `text/html` 响应在 `<head>` 标签后（无 `<head>` 则在开头）注入 `<script src="/__molchuan/annotate.js"></script>`，并移除 `Content-Length` 与 `Content-Security-Policy`；同时直接响应 `GET /__molchuan/annotate.js`，输出共享的 `annotate.js` 与 `server/node/preview_bridge.js`（在 iframe 中通过 `postMessage` 响应父窗口的点选/框选、导航与地址变化事件）。
+- **协议与半关闭**：客户端经 hub WebSocket（`/nodes/{node}/trizano.node.v1.PreviewService/Dial`）建连，首帧必须发送 `DialOpen{port, annotate}`（端口限 `1–65535`，主机写死 `127.0.0.1` 不可指定）。后续收发 `data` 字节块，任意一端写完发送 `close_write` 实现 TCP 半关闭，双端均 EOF 后流才正常关闭，因此 HTTP keep-alive 与 WebSocket 升级可原样透传。
+- **批注脚本注入（`annotate=true`）**：节点通过 `net.Pipe` 将流接到单连接 `http.Server` 跑 HTTP/1.1 反向代理；对文档/iframe 请求删除 `Accept-Encoding`，对未压缩的 `text/html` 响应在 `<head>` 标签后（无 `<head>` 则在开头）注入 `<script src="/__trizano/annotate.js"></script>`，并移除 `Content-Length` 与 `Content-Security-Policy`；同时直接响应 `GET /__trizano/annotate.js`，输出共享的 `annotate.js` 与 `server/node/preview_bridge.js`（在 iframe 中通过 `postMessage` 响应父窗口的点选/框选、导航与地址变化事件）。
 
 ### 托管浏览器（`BrowserService`）
 
@@ -137,7 +137,7 @@ flowchart LR
 
 ## 用量统计与订阅额度（`UsageService`）
 
-token/费用统计与账号订阅额度分布在节点 `molchuan.node.v1.UsageService` 与 hub `molchuan.hub.v1.UsageService` 两层协作：
+token/费用统计与账号订阅额度分布在节点 `trizano.node.v1.UsageService` 与 hub `trizano.hub.v1.UsageService` 两层协作：
 
 - **节点侧用量持久化（`QueryUsage`）**：每个普通会话轮次结束时，节点将 token、费用、耗时与生成吞吐写入 SQLite `usage_records`（讨论室本身不写，避免与参与者子会话重复统计）；`QueryUsage` 按 `since`/`until`/`agent` 返回原始记录。
 - **节点侧订阅额度（`GetRateLimits`、`server/node/rate_limits.go`）**：`rateLimits` 单 owner actor 负责向实现 `driver.RateLimitReader` 的驱动读取订阅窗口，只在节点启动、每轮结束、运行中会话收到被动额度事件及 `GetRateLimits{refresh: true}` 时更新（单次超时 20 秒，从不定时轮询）；内容变化才发 `RateLimitsChanged` 事件。API 计费账号标为 `RATE_LIMIT_STATUS_USAGE_BILLED`；读取失败时保留上次有效窗口并置 `RATE_LIMIT_STATUS_ERROR`。

@@ -149,7 +149,7 @@ Trizano 允许将节点本机在面板外启动过的历史对话导入为普通
 驱动层把底层 CLI 输出翻译为 `driver.Event`，会话 actor 在 `Session.apply()`（`server/node/session/session.go`）里完成归一化、合批、持久化与广播：
 
 1. **驱动事件类型**：`Upsert`（新增或整体替换条目）、`Delta`（向指定条目追加流式文本）、`Handle`（持久化原生续接句柄）、`Catalog`/`Selection`（更新目录与当前选中项）、`Context`（上下文窗口占用）、`TaskUpdate`、`Commands`、`RateLimits`、`TurnEnded`（结轮并汇总 token/费用/吞吐率）。
-2. **统一 `Item` 模型**（`proto/molchuan/node/v1/item.proto`）：每个条目带会话内唯一 `id`、所属 `turn`、创建时间及可选 `parent_tool_id`（用于把原生子代理内部步骤归属到父工具调用下）；`body` 为 `UserMessage`、`AssistantText`、`Reasoning`（流式结束时节点自动补算思考耗时 `duration`）、`ToolCall`（含 `ShellDetail`、`FileChangesDetail`、`SubagentDetail`）、`Prompt`（工具批准、提问、计划）、`TodoList`、`Notice`、`TurnEnd` 以及讨论室专用条目。
+2. **统一 `Item` 模型**（`proto/trizano/node/v1/item.proto`）：每个条目带会话内唯一 `id`、所属 `turn`、创建时间及可选 `parent_tool_id`（用于把原生子代理内部步骤归属到父工具调用下）；`body` 为 `UserMessage`、`AssistantText`、`Reasoning`（流式结束时节点自动补算思考耗时 `duration`）、`ToolCall`（含 `ShellDetail`、`FileChangesDetail`、`SubagentDetail`）、`Prompt`（工具批准、提问、计划）、`TodoList`、`Notice`、`TurnEnd` 以及讨论室专用条目。
 3. **50ms 流式攒批**：`Delta` 文本不会逐字广播，而是暂存在内存缓冲中，最多攒 `streamWindow = 50ms` 后按条目合并成一条 `ItemDelta` 事件发送；若期间收到非 `Delta` 事件或外部请求则立即刷出，确保流式增量与 `rev` 顺序严格一致。
 
 ## 如何接入一个新的 ACP 智能体

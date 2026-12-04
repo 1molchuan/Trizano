@@ -209,7 +209,7 @@ TRIZANO_BACKUP_PASSPHRASE='your-strong-passphrase' trizano-carbon backup --out ~
 trizano-carbon restore [--data ~/.trizano/hub] --in ~/trizano-hub.age [--force]
 ```
 
-Restore validates the `molchuan-backup-v1` header and decrypts the archive completely before touching the target directory, so a wrong passphrase or corrupted file leaves existing data untouched. Backups do **not** include `~/.ssh` private keys, per-Node session databases (`~/.trizano/node/state.db`), or local client configs. In multi-Entry deployments, always keep an off-site backup of the **root Entry**—see [Multi-Entry & Failover](Multi-Entry.md).
+Restore validates the `trizano-backup-v1` header and decrypts the archive completely before touching the target directory, so a wrong passphrase or corrupted file leaves existing data untouched. Backups do **not** include `~/.ssh` private keys, per-Node session databases (`~/.trizano/node/state.db`), or local client configs. In multi-Entry deployments, always keep an off-site backup of the **root Entry**—see [Multi-Entry & Failover](Multi-Entry.md).
 
 ## Management Commands
 
@@ -229,16 +229,17 @@ Two additional offline/initialization subcommands—`trizano-carbon entry join` 
 
 For routine upgrades, replace `trizano-carbon`, the local `trizano-h3`, and the cross-platform binaries in `dist/` on the Hub host, then restart the Hub—you do not need to log into remote machines manually. On reconnect, the Hub compares each Node's reported version and build hash: between release versions (`MAJOR.MINOR.PATCH`), Nodes **only upgrade forward**; if either side is a dev build, replacement follows the build hash (dev builds for Reverse Nodes are pushed only by the Roster root Entry). Idle Nodes upgrade immediately (local/SSH Nodes hand off to the new build; Reverse Nodes receive the push and switch in place). If any Turn is active, the Node is marked pending update and upgrades automatically as soon as the last active Turn finishes. Old build directories are cleaned up automatically on Node startup. See [Node Internals](Node-Internals.md) for build hash and process handoff details.
 
-### Upgrading from the Legacy `molchuan` Name (v0.8.0 and Earlier)
+### Upgrading to v0.10.0 (Breaking)
 
-Versions up to v0.8.0 named the binaries `molchuan` (Hub) and `molchuan-node` (Node) and stored state under `~/.1molchuan/`. Current versions use `trizano-carbon`, `trizano-h3`, and `~/.trizano/`. Paired devices, the Roster, and Session history are preserved—clients do not need to re-pair.
+v0.10.0 renames the remaining legacy `molchuan` identifiers in the protocol layer (RPC paths, HTTP headers, signing domains). Older clients and Nodes cannot talk to a v0.10.0 Hub, so upgrade everything in one go:
 
-- **Hub**: Stop the old `molchuan` process first, switch your `launchd` / `systemd` unit to the new template, and start `trizano-carbon`. When using the default data directory, `trizano-carbon` automatically moves `~/.1molchuan/hub` to `~/.trizano/hub` on first launch (and refuses to start if the old Hub is still running). Custom `--data` paths are used as-is without migration.
-- **Local, SSH, WSL, and Windows Nodes**: Handled automatically. The new Hub installs `trizano-h3` under `~/.trizano/bin/<build>/`. While the old daemon is still running, the new binary forwards the connection to it, and the Hub upgrades it under the rules above (immediately if idle, or once the last active Turn completes). During handoff, the old daemon exits, `~/.1molchuan/node` is moved to `~/.trizano/node`, and `~/.1molchuan/bin` is deleted. If you run `trizano-h3 serve` manually while an old daemon is still running, it exits with an error—stop the old daemon first with `molchuan-node stop`.
-- **Reverse Nodes**: After an Entry pushes the new build, the Node continues running in `~/.1molchuan/node` without moving its directory. To switch to `~/.trizano/node`, stop the old service, install `trizano-h3.service` as shown in [Reverse Node](#reverse-node-trizano-h3-join--serve) without `--root`, and start it—migration runs automatically on first launch.
-- **Managed skills**: Nodes write the new `trizano-delegation` skill and remove the old `molchuan-delegation` skill if you have not modified it.
-- **Per-repository `.molchuan/` directories** (custom discussion modes and project scripts): Not renamed automatically—rename them to `.trizano/` manually. Existing `load("@molchuan//discussion.star", …)` calls remain supported, but new scripts should use `@trizano//discussion.star`.
-- **Environment variables**: Agent subprocess variables changed from `MOLCHUAN_*` to `TRIZANO_*` and take effect automatically for new agent processes after Node replacement.
+1. Stop the old Hub.
+2. Stop the Node daemon on every machine with the **old** binary: `trizano-h3 stop`, or kill the process whose PID is in `~/.trizano/node/run/node.lock`. The new Hub cannot replace old Nodes automatically because they speak the old protocol.
+3. Deploy and start the new Hub. The Roster is re-signed under the new signing domain automatically, so paired devices do not need to pair again (in multi-entry setups, upgrade the Roster root Entry first). The Hub installs the new Node binary on each machine; on first start each Node drops its old Roster statements and receives the new ones from the Hub.
+4. Clients: browsers sign in again with their passkey; the desktop app signs in again by itself after upgrading to v0.10.0; Android must pair once more (its device key moved to a new keystore alias).
+5. Backups made with `trizano-carbon backup` before v0.10.0 cannot be restored by v0.10.0; take a new backup after upgrading.
+
+Deployments on v0.8.0 or earlier (binaries still named `molchuan`) must upgrade to v0.9.x first to migrate their data directories, then to v0.10.0.
 
 ## Related Pages
 

@@ -44,7 +44,7 @@ make test
 
 ```bash
 # Web 单元测试
-pnpm --filter @molchuan/web test
+pnpm --filter @trizano/web test
 
 # MyGo 桌面端（三平台 go vet 与竞态测试）
 cd desktop-go && go vet ./... && GOOS=windows go vet ./... && GOOS=darwin go vet ./... && go test -race ./...
@@ -62,7 +62,7 @@ cd android && ./gradlew :app:testDebugUnitTest
 
 ## 修改接口契约（`proto/` + `make gen`）
 
-`proto/` 目录（`molchuan.hub.v1`、`molchuan.node.v1`、`molchuan.roster.v1`）是 Hub、节点和三端客户端唯一的接口契约来源。
+`proto/` 目录（`trizano.hub.v1`、`trizano.node.v1`、`trizano.roster.v1`）是 Hub、节点和三端客户端唯一的接口契约来源。
 
 1. 改接口只改 `proto/` 下的 `.proto` 文件，禁止手改任何生成代码。
 2. 运行 `make gen`（依次执行 `buf lint` 和 `buf generate`），重新生成 `server/gen/`（Go + Connect）和 `packages/proto-ts/src/gen/`（TypeScript）。安卓端不提交生成代码，由 Gradle 构建时直接读取 `proto/` 生成。
@@ -71,8 +71,8 @@ cd android && ./gradlew :app:testDebugUnitTest
 
 几点契约注意：
 
-- Hub 按 `/nodes/{node}/<procedure>` 原样透传节点请求，不解码消息体，因此给 `molchuan.node.v1` 新增 RPC 通常不需要改 Hub 路由。
-- 协议和持久化层故意保留了旧名 `molchuan`（proto 包名 `molchuan.*.v1`、HTTP 头 `X-Molchuan-*`、Cookie `molchuan_session`、签名域串 `molchuan-pair-v1` 等、安卓包名 `top.onemolchuan.code`、桌面端标识 `top.onemolchuan.code.desktop`），改动会断开已装客户端或让已有配对失效，不要重命名。
+- Hub 按 `/nodes/{node}/<procedure>` 原样透传节点请求，不解码消息体，因此给 `trizano.node.v1` 新增 RPC 通常不需要改 Hub 路由。
+- 协议和持久化层故意保留了旧名 `molchuan`（proto 包名 `molchuan.*.v1`、HTTP 头 `X-Trizano-*`、Cookie `trizano_session`、签名域串 `trizano-pair-v1` 等、安卓包名 `top.onemolchuan.code`、桌面端标识 `top.onemolchuan.code.desktop`），改动会断开已装客户端或让已有配对失效，不要重命名。
 
 ---
 

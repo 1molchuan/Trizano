@@ -1,4 +1,4 @@
-# Trizano（1molchuan-code）技术路线
+# Trizano 技术路线
 
 > 状态：按 v0.8.0 修订。M1–M6 已完成，后来加的多智能体编排、用量统计、多入口容灾、自定义讨论模式与桌面端也已落地，见 §12。原始需求见 [demand.txt](demand.txt)，参考仓库调研见 [references.md](references.md)。多入口与容灾方案见 [decentralization.md](decentralization.md)，规范见 [decentralization-spec.md](decentralization-spec.md)。
 
@@ -74,15 +74,15 @@ hub 和 node 都是 Go 写的静态二进制（`CGO_ENABLED=0`）。
 
 - `proto/` 用 buf 管理，生成三端代码：Go（`connectrpc.com/connect/v2`，handler 直接收发 proto 消息）、TS（`@connectrpc/connect-web` + `@bufbuild/protobuf`）、Kotlin（`connect-kotlin` + protobuf-kotlin）。
 - 对外 API 用 Connect 协议：unary 加 server-streaming 在 HTTP/1.1 上也能跑，对浏览器和隧道友好。默认 JSON 编码，抓包可读；安卓可以切 binary。
-- 终端 I/O 与预览端口隧道：浏览器不支持 Connect 双向流，所以 hub 在 `/nodes/{node}/molchuan.node.v1.TerminalService/AttachTerminal` 和 `/nodes/{node}/molchuan.node.v1.PreviewService/Dial` 这两个过程路径上接受 WebSocket 升级。每条二进制消息就是一条 protobuf 编码的请求或响应（终端：`AttachTerminalRequest` / `AttachTerminalResponse`；预览隧道：`DialRequest` / `DialResponse`）。这样不用另定帧格式，各端共用同一套契约。hub 校验 `Origin`：要么与请求的 Host 相同，要么在 `--origin` 列表里。流结束时以 1000 关闭；重试也会同样失败的错误（终端不存在、端口未监听、被拒绝等）以 4400 加对应 HTTP 状态码关闭（如 4400、4404），客户端据此停止重连并提示，其余错误以 1011 关闭。终端客户端在建连前缓存输入帧，start 之后立即补发；预览隧道的接入约定见 §4.3 `PreviewService`。
+- 终端 I/O 与预览端口隧道：浏览器不支持 Connect 双向流，所以 hub 在 `/nodes/{node}/trizano.node.v1.TerminalService/AttachTerminal` 和 `/nodes/{node}/trizano.node.v1.PreviewService/Dial` 这两个过程路径上接受 WebSocket 升级。每条二进制消息就是一条 protobuf 编码的请求或响应（终端：`AttachTerminalRequest` / `AttachTerminalResponse`；预览隧道：`DialRequest` / `DialResponse`）。这样不用另定帧格式，各端共用同一套契约。hub 校验 `Origin`：要么与请求的 Host 相同，要么在 `--origin` 列表里。流结束时以 1000 关闭；重试也会同样失败的错误（终端不存在、端口未监听、被拒绝等）以 4400 加对应 HTTP 状态码关闭（如 4400、4404），客户端据此停止重连并提示，其余错误以 1011 关闭。终端客户端在建连前缓存输入帧，start 之后立即补发；预览隧道的接入约定见 §4.3 `PreviewService`。
 - hub 到 node 走 HTTP/2（h2c 跑在 ssh stdio 上），双向流可用，终端和预览隧道在这一段直接用 bidi stream。
 - 生成代码不手改。契约要变，只改 proto，并遵守 buf 的 breaking 检查。
 
 ### D3 按 URL 路径前缀路由到节点
 
 - 契约分两层：
-  - `molchuan.node.v1`：节点自己的 API，资源名在节点内部，如 `sessions/{id}`、`workspaces/{id}`。
-  - `molchuan.hub.v1`：hub 自己的 API，包括授权与设备、节点列表、合并后的事件流、跨节点交接和用量汇总。
+  - `trizano.node.v1`：节点自己的 API，资源名在节点内部，如 `sessions/{id}`、`workspaces/{id}`。
+  - `trizano.hub.v1`：hub 自己的 API，包括授权与设备、节点列表、合并后的事件流、跨节点交接和用量汇总。
 - hub 把 `/nodes/{node}/<procedure>` 原样反向代理到该节点，只去掉路径前缀，不解码消息体，所以 unary、server-stream 和以后的接口都自动可用，路由层不随方法增加。节点上的几个普通 HTTP 端点也走同一前缀：上传附件（`/attachments`）、读写原始文件（`/raw`）、图片预览（`/media`）。
 - 客户端为每个节点建一个 base URL 为 `/nodes/{node}` 的 Connect transport。全局唯一的键是 (节点 id, 资源名)。
 - hub 的事件流用 `NodeEvent{node, event}` 包装节点事件，客户端由此知道每条事件属于哪个节点。
@@ -184,13 +184,13 @@ Mac mini 上的 hub 仍由 launchd 托管，不依赖桌面端。细节见 §4.6
 ### 4.3 契约（`proto/`）
 
 ```
-proto/molchuan/hub/v1    AuthService · NodeEnrollmentService · EntryService · DeviceService · NodeService · EventService · OrchestrationService · UsageService
-proto/molchuan/node/v1   WorkspaceService · SessionService · AgentService · TerminalService · PreviewService · PortService · BrowserService
+proto/trizano/hub/v1    AuthService · NodeEnrollmentService · EntryService · DeviceService · NodeService · EventService · OrchestrationService · UsageService
+proto/trizano/node/v1   WorkspaceService · SessionService · AgentService · TerminalService · PreviewService · PortService · BrowserService
                          FileService · GitService · ReviewService · SystemService · UsageService · EventService；item.proto 是时间线的显示模型
-proto/molchuan/roster/v1 名册声明与会话票据（Signed · Statement · Member · Ticket，无 RPC 服务）
+proto/trizano/roster/v1 名册声明与会话票据（Signed · Statement · Member · Ticket，无 RPC 服务）
 ```
 
-hub 自己的服务（`molchuan.hub.v1`）：
+hub 自己的服务（`trizano.hub.v1`）：
 
 - **AuthService**：`Hello`、`Me`、`StartPairing`、`FinishPairing`、`AwaitPairing`、`StartLogin`、`FinishLogin`、`Logout`
 - **NodeEnrollmentService**（公开，仅服务节点入网与连接握手）：`StartNodeEnrollment`、`FinishNodeEnrollment`、`AwaitNodeEnrollment`、`StartNodeConnect`
@@ -203,7 +203,7 @@ hub 自己的服务（`molchuan.hub.v1`）：
 
 **路径约定**：节点给出的绝对路径一律用正斜杠，Windows 上写作 `C:/Users/me/app`（工作区、家目录、浏览目录、worktree、原生会话、技能、智能体程序路径，以及智能体报来的文件改动和命令目录，都在节点出口转换）；节点收的路径两种分隔符都认。旧版本存下的 `C:\…` 工作区和 worktree 路径在加载时转换。客户端把 `/`、`~/` 和 `C:/` 开头的路径当作绝对路径，智能体正文里写的 `C:\…` 先转成正斜杠再打开（Web 的 `lib/paths.ts`）。
 
-节点的服务（`molchuan.node.v1`，经 `/nodes/{node}/` 访问）：
+节点的服务（`trizano.node.v1`，经 `/nodes/{node}/` 访问）：
 
 - **WorkspaceService**：`ListWorkspaces`、`CreateWorkspace`（已有目录，可带显示名；路径已是工作区时原样返回，不改名）、`UpdateWorkspace`、`DeleteWorkspace`、`BrowseDirectory`（路径可写成 `~` 或 `~/…`；每个条目带绝对路径 `path`；Windows 上 `"/"` 列出各盘符，盘符根的上一级就是它）、`CreateDirectory`（在已有目录里新建一级子目录，名字照原样使用；重名返回 `ALREADY_EXISTS`；Windows 上拒绝以点或空格结尾的名字，因为系统会悄悄去掉它们）、`ListScripts`（列出工作区配置与自动探测的脚本）
 - **SessionService**：
@@ -217,12 +217,12 @@ hub 自己的服务（`molchuan.hub.v1`）：
 - **AgentService**：`ListAgents`（节点上可用的智能体及其探测到的模型、模式和选项）。守护进程启动时把登录环境的 PATH 并入自己的 PATH（Unix 读交互式登录 shell 的 `$PATH`，Windows 读注册表里系统和用户的 `Path`）；`refresh` 重新探测时再并一次，守护进程启动后才装的 CLI 也能找到
 - **TerminalService**：`ListShells`（实时探测节点上可用的交互式 shell）、`CreateTerminal`（可选 shell、智能体原生界面或脚本）、`ListTerminals`、`UpdateTerminal`、`KillTerminal`、`AttachTerminal`（双向流；浏览器经 hub 走 WS）。终端是 node 守护进程里的 PTY，保留最近 256KB 输出；进程环境补齐 `TERM=xterm-256color`、`COLORTERM=truecolor` 及（Unix 未配置显式 locale 时的）UTF-8 `LANG`。新接入的客户端先收到这段输出作为快照（Web 端回放快照期间过滤 xterm.js 产生的查询应答，避免重复 DA/DSR 字节落入 shell；已知边界：多客户端同时在线时，实时输出中的终端查询仍可能被多个客户端各自应答一次）；跟不上输出的客户端会被断开，重连后从快照重新开始。多个客户端可以同时接入，尺寸以最后一次 resize 为准（注：OpenCode 等自适应 TUI 的侧边栏需要约 ≥120 列才会显示，实测 resize 后 tmux 内层 pane 与 xterm 尺寸一致，侧栏窗格较窄时可最大化窗格或打开全屏终端页）。有 tmux 时以 `-u` 启动并幂等配置 `escape-time 10`、24-bit Truecolor 与探测得到的 `default-terminal`，终端在守护进程升级替换后仍在，没有时随之结束
 - **PreviewService**：`Dial`（双向流；桌面端和安卓经 hub 走 WS）。用途：把远端节点 `127.0.0.1:<port>` 上的开发服务器通过字节隧道映射到客户端本机同号端口 `127.0.0.1:<port>`，让桌面端（本地 WebView / iframe 或系统浏览器）与安卓（本地 WebView）原生渲染与调试，节点不开端口、客户端只连 hub。桌面端与安卓接入约定：
-  - **连接映射**：客户端在本地监听 `127.0.0.1:<port>`，每个 accepted 本地 TCP 连接独立打开一条到 `/nodes/{node}/molchuan.node.v1.PreviewService/Dial` 的 WebSocket（沿用已登录设备鉴权与 Origin 校验），每条二进制帧是一条 protobuf 编码的 `DialRequest` 或 `DialResponse`。
+  - **连接映射**：客户端在本地监听 `127.0.0.1:<port>`，每个 accepted 本地 TCP 连接独立打开一条到 `/nodes/{node}/trizano.node.v1.PreviewService/Dial` 的 WebSocket（沿用已登录设备鉴权与 Origin 校验），每条二进制帧是一条 protobuf 编码的 `DialRequest` 或 `DialResponse`。
   - **首帧与半关闭**：客户端建连后的第一帧必须是 `DialRequest{open: {port, annotate}}`（`port` 范围 `1–65535`，节点只拨自身 `127.0.0.1:<port>`，调用方不能指定主机）；之后双方收发 `data` 字节块。任意一方写完（TCP FIN）发送 `close_write` 做半关闭，另一方仍可继续读取，直到双方均关闭才正常结束（HTTP keep-alive 复用与 WebSocket 升级均原样工作）。
-  - **批注注入与转发桥（`annotate=true`）**：当 `DialOpen.annotate` 为 true 时，节点通过 `net.Pipe` 接单连接 `http.Server` 跑 HTTP/1.1 反向代理（WebSocket 升级透传，文档/iframe 请求去掉 `Accept-Encoding`）；对未压缩的 `text/html` 响应在 `<head>` 后（无 `<head>` 则在最前）注入 `<script src="/__molchuan/annotate.js"></script>`，并移除 `Content-Length` 与 `Content-Security-Policy`。`GET /__molchuan/annotate.js` 由节点直接返回 `annotate.js` 加转发桥 `preview_bridge.js`（仅在 `window.parent !== window` 时生效）：父窗口发 `{molchuan: 1, id, op: "hit" | "region", ...}` 时返回 `{molchuan: 1, id, result}`；支持 `op: "back" | "forward" | "reload" | "location"`；页面加载及 `pushState`/`replaceState`/`popstate`/`hashchange`/标题变化时主动向父窗口推送 `{molchuan: 1, type: "location", url, title, canGoBack, canGoForward}`。
+  - **批注注入与转发桥（`annotate=true`）**：当 `DialOpen.annotate` 为 true 时，节点通过 `net.Pipe` 接单连接 `http.Server` 跑 HTTP/1.1 反向代理（WebSocket 升级透传，文档/iframe 请求去掉 `Accept-Encoding`）；对未压缩的 `text/html` 响应在 `<head>` 后（无 `<head>` 则在最前）注入 `<script src="/__trizano/annotate.js"></script>`，并移除 `Content-Length` 与 `Content-Security-Policy`。`GET /__trizano/annotate.js` 由节点直接返回 `annotate.js` 加转发桥 `preview_bridge.js`（仅在 `window.parent !== window` 时生效）：父窗口发 `{trizano: 1, id, op: "hit" | "region", ...}` 时返回 `{molchuan: 1, id, result}`；支持 `op: "back" | "forward" | "reload" | "location"`；页面加载及 `pushState`/`replaceState`/`popstate`/`hashchange`/标题变化时主动向父窗口推送 `{molchuan: 1, type: "location", url, title, canGoBack, canGoForward}`。
   - **关闭码**：`1000` 表示双方正常半关闭完成；`1003` 表示客户端发来的帧不是 `DialRequest`；`4400`–`4404`（`4400` 加 HTTP 状态码）表示重试无意义的错误（如 `4400` 端口未监听或首帧/端口非法、`4401` 未认证、`4403` 无权限、`4404` 节点不存在），客户端应直接关闭本地 TCP 连接并提示原因、不重试；`1011` 表示瞬态或传输错误（如节点离线、上游连接中断）。
 - **PortService**：`WatchPorts`（server-stream，只在有流打开时每 3 秒扫描，首帧全量、变化再推）、`KillPort`（SIGTERM / Windows 终止进程）
-- **BrowserService**：`ListTabs`、`CreateTab`（无浏览器返回 `FailedPrecondition` 加安装提示）、`CloseTab`、`AttachTab`（双向流；浏览器经 hub `/nodes/{node}/molchuan.node.v1.BrowserService/AttachTab` 走 WS 桥接，帧带 seq 与 ack 背压、输入合批、锁定预设或跟随活跃操作者视口）、`CaptureAnnotation`（点选或框选元素元数据 + 长边 ≤ 1024px 的裁剪 PNG 附件）；标签变化经 `EventService.Watch` 广播（`BrowserTabChanged` / `BrowserTabRemoved`）
+- **BrowserService**：`ListTabs`、`CreateTab`（无浏览器返回 `FailedPrecondition` 加安装提示）、`CloseTab`、`AttachTab`（双向流；浏览器经 hub `/nodes/{node}/trizano.node.v1.BrowserService/AttachTab` 走 WS 桥接，帧带 seq 与 ack 背压、输入合批、锁定预设或跟随活跃操作者视口）、`CaptureAnnotation`（点选或框选元素元数据 + 长边 ≤ 1024px 的裁剪 PNG 附件）；标签变化经 `EventService.Watch` 广播（`BrowserTabChanged` / `BrowserTabRemoved`）
 - **FileService**：`ListDirectory`、`ReadFile`（文本带 `sha256`）、`WriteFile`（带期望哈希，对不上返回 `FailedPrecondition`；临时文件加改名，保留权限位）、`SearchFiles`（模糊搜索）、`SearchContent`（工作区内文本内容搜索，支持大小写、全词、正则和 glob 过滤）、`ReadExternalFile`（只读打开工作区外的智能体产物：符号链接解析后须落在工作区、会话 Worktree 或 `~/.claude`、`~/.codex`、`~/.gemini`、`~/.agents`、`/tmp` 内，未命中时再按 `git rev-parse --git-common-dir` 放行与任一工作区同属一个仓库的关联 worktree，仍拒绝 `~/.ssh`、`*.pem`、`*.key`、`.env*` 等凭据，限 1 MiB）
 - **ReviewService**（docs/ide.md §5、§6）：`GetReview`、`GetReviewFile`、`AcceptFiles`、`RejectFiles`、`SetReviewBase`、`ResetReview`。按工作区目录跟踪“磁盘相对审阅基线”的改动，与是谁改的（编辑工具、shell、别的编辑器）无关。基线在一轮开始且没有待审阅改动时推进，多轮累积到用户接受；接受只动基线，不碰 git 暂存区；拒绝把基线写回磁盘。git 目录的基线是“提交号 + 建基线时已脏文件的覆盖表”（取内容用 `git cat-file --filters`），非 git 目录或没装 git 时用 Go 遍历快照，超过上限返回 `TOO_LARGE`。每个目录一个 owner goroutine（`server/node/review`），状态在 SQLite 和 `<root>/review/blobs/`。
 - **GitService**：`GetGitStatus`、`GetGitDiff`（含 `GIT_DIFF_SCOPE_BRANCH`：`merge-base base_ref HEAD` 到工作树及未跟踪文件）、`GetGitDiffSummary`（与 `GetGitDiff` 分段同序的文件清单与行数，不受 4 MiB 限制）、`ListCommits`（带 `parents`、`all_refs` 全分支拓扑图及 `skip`/`has_more` 分页）、`ListBranches`、`SwitchBranch`（运行中会话护栏精确到目标 worktree）、`StageFiles`、`UnstageFiles`、`DiscardFiles`、`CommitChanges`、`PushBranch`、`ListWorktrees`（主树在前、其余按路径排序，附轻量状态、最长前缀归属的 `workspaces` 与 `default_base_ref`）、`RemoveWorktree`（支持 `force`、`delete_branch` 和 prunable prune，拒绝主树、锁定或存在运行中/未归档会话的 worktree）。单树请求均带可选 `worktree`：空字符串为工作区自身，非空须在入口精确命中该工作区仓库 `git worktree list --porcelain -z` 中的非 prunable 路径，否则返回 `INVALID_ARGUMENT`
@@ -242,7 +242,7 @@ hub 自己的服务（`molchuan.hub.v1`）：
   - 终端也有全屏终端页
   - 用量页：按节点、智能体、模型和日期汇总 token 和费用（不再混放主机健康遥测）
   - 命令面板和可自定义的快捷键
-  - 设置：常规、外观、对话、新会话、智能体、机器、IDE、工作区、终端、Diff、编辑器、快捷键、设备、归档、关于。IDE 一节的布局与内置编辑器偏好和 IDE 里的虚拟 `molchuan-settings://settings.json`（VS Code 键名，懒加载 Monaco JSON Schema 校验，不认识的键原样保留）是同一份本机设置
+  - 设置：常规、外观、对话、新会话、智能体、机器、IDE、工作区、终端、Diff、编辑器、快捷键、设备、归档、关于。IDE 一节的布局与内置编辑器偏好和 IDE 里的虚拟 `trizano-settings://settings.json`（VS Code 键名，懒加载 Monaco JSON Schema 校验，不认识的键原样保留）是同一份本机设置
   - 多屏：Agents 窗口是一棵分屏树（`state/split.ts`，最多 4 块，叶子是会话或内嵌的新建会话，存 localStorage），`/` 与 `/s/$node/$session` 由同一个 `SplitStage` 渲染，网址只镜像聚焦的那块；每块顶栏「…」菜单与 `mod+alt+d` / `mod+alt+shift+d` / `mod+alt+x` 向右、向下分屏和关闭；从侧栏拖会话进来按落点分屏或替换；同一会话不重复开；手机或窄于 900px 只显示聚焦块
   - 普通终端：终端只挂在（机器，工作区）上，新建会话页「终端」和侧栏工作区菜单直接开 shell，侧栏按工作区列出存活终端；智能体原生 CLI 入口叫「原版 CLI」
   - 桌面端标题栏：MyGo 在 Windows/Linux 用 `TitleBarHidden`（按钮区高 36px），网页按 `--mygo-titlebar-inset-left/right` 给贴窗口边缘的顶栏留白并挂拖动区，`/_desktop/window-theme` 让系统窗口按钮随应用深浅色
@@ -254,10 +254,10 @@ hub 自己的服务（`molchuan.hub.v1`）：
 
 ### 4.5 Android（`android/`）
 
-- Kotlin 加 Jetpack Compose（原生界面，仅在开发服务器预览页用 WebView 渲染本机转发页面）。单个 `app` 模块，包 `top.onemolchuan.code`，minSdk 31（主人的 HarmonyOS 4.3 等于 Android 12）。
+- Kotlin 加 Jetpack Compose（原生界面，仅在开发服务器预览页用 WebView 渲染本机转发页面）。单个 `app` 模块，包 `top.onemolchuan.code`，minSdk 31（例如 HarmonyOS 4.3 对应 Android 12）。
   - AGP、Kotlin、Compose 的版本和 ccd-android 一致，构建时尽量复用同一份 Gradle 缓存。
 - 契约：Gradle 的 protobuf 插件直接从仓库的 `proto/` 生成 java-lite、kotlin-lite 和 connect-kotlin 客户端，与 Go、TS 同源。生成器 `protoc-gen-connect-kotlin` 是一个自带依赖的 jar，经单独的 Gradle 配置解析后按路径交给插件。connect-kotlin 用 0.9.0，这是基于 Kotlin 2.2 的最后一个版本。
-- 网络层（`net/Hub`）：OkHttp 加 protobuf 二进制编码。拦截器把每个请求改发到当前入口；本进程第一次向某个入口发请求前先调 `Hello`，公钥等于列表里这个入口的 key、时间戳与本机相差不超过 5 分钟，才在 `Authorization` 上带票据，否则这次请求失败。响应头里有 `X-Molchuan-Token` 就替换保存的票据。
+- 网络层（`net/Hub`）：OkHttp 加 protobuf 二进制编码。拦截器把每个请求改发到当前入口；本进程第一次向某个入口发请求前先调 `Hello`，公钥等于列表里这个入口的 key、时间戳与本机相差不超过 5 分钟，才在 `Authorization` 上带票据，否则这次请求失败。响应头里有 `X-Trizano-Token` 就替换保存的票据。
   - 普通调用读超时 40 秒，容得下 25 秒的配对长轮询；事件流读超时 25 秒，hub 每 10 秒有心跳，超时就说明连接已死（留出一次心跳迟到的余量）。
   - connect-kotlin 默认给每次调用 10 秒期限，已关掉，否则事件流和长轮询都会被它截断。
 - 账户（`auth/Account`）：
@@ -280,9 +280,9 @@ hub 自己的服务（`molchuan.hub.v1`）：
   - 在任何一端回应后，提醒都会自动撤掉。点通知直接打开对应会话。
 - 后来加的：流式 Markdown、工具调用分组、排队与插话、斜杠命令与技能、原生会话导入、用量页（顶栏「用量 | 服务器」分段切换，首页「N/M 台机器在线」与机器头可直达服务器总览；多机横向胶囊联动 `HorizontalPager`，按当前页与 `STARTED` 生命周期流式订阅 `WatchHealth(detail=true)`，Compose Canvas 绘制对标 Moshi 的折线/面积图）、图片查看、Git diff 与文件预览、品牌智能体图标、打包在 `assets/clawd/` 中的官方 Clawd 动画（整像素矩形块渲染）、仿 Claude Desktop 的右侧栏（环境与 Git 分支、上下文分类明细与文件展开、待办、后台任务与子代理详情页；手机为覆盖抽屉，宽度 ≥ 840dp 为常驻分栏），以及多智能体讨论室（新建页单智能体/讨论室切换与参与者配置、群聊发言与进度卡片、输入框 `@` 参与者补全与"立即总结"，参与者直连侧栏的子代理和任务区）。
 - 转发预览、服务列表与网页批注（`net/PreviewForwarder`、`state/WebAnnotations`、`ui/PreviewScreen`、`ui/PreviewAnnotationOverlay`、`ui/PreviewCapture`、`ui/SessionSidePanel`）：
-  - 转发器：在 `127.0.0.1:<port>` 严格按同号端口开 `ServerSocket`（被占用直接报错，不换随机端口），每条连接经 OkHttp WebSocket 连 hub 的 `/nodes/{node}/molchuan.node.v1.PreviewService/Dial`（沿用当前入口与票据鉴权），首帧发 `DialOpen{port, annotate: true}` 并双向转发及处理 `close_write` 半关闭；隧道异常关闭或拨号失败且尚未向本地 socket 写过数据时返回含中文原因的 `HTTP/1.1 502` 错误页；转发按引用计数持续到该端口全部预览页关闭，不扩展前台服务。`network_security_config.xml` 沿用原有配置，已允许明文。
+  - 转发器：在 `127.0.0.1:<port>` 严格按同号端口开 `ServerSocket`（被占用直接报错，不换随机端口），每条连接经 OkHttp WebSocket 连 hub 的 `/nodes/{node}/trizano.node.v1.PreviewService/Dial`（沿用当前入口与票据鉴权），首帧发 `DialOpen{port, annotate: true}` 并双向转发及处理 `close_write` 半关闭；隧道异常关闭或拨号失败且尚未向本地 socket 写过数据时返回含中文原因的 `HTTP/1.1 502` 错误页；转发按引用计数持续到该端口全部预览页关闭，不扩展前台服务。`network_security_config.xml` 沿用原有配置，已允许明文。
   - 服务列表：会话右侧栏新增「服务」分区，仅在侧栏展示且处于 `STARTED` 生命周期时通过无读超时的 `PortService.WatchPorts` 流列出节点上的开发服务器（当前工作区置顶，显示名称、`:port` 及工作区名或 cwd 末级目录），支持「打开」预览和带二次确认的「停止」（`KillPort`）。会话页快捷栏与菜单也可直接选服务或输入端口打开预览。
-  - 预览页与批注：全屏 Compose 页面用 WebView 加载 `http://127.0.0.1:<port>/`，顶栏提供返回、后退、前进、刷新、URL/标题展示（取自 `WebViewClient`/`WebChromeClient`）、系统浏览器打开（`ACTION_VIEW`）与批注开关。批注模式下覆盖一层 Compose 手势层，单击调 `window.__molchuanAnnotate.hit(x, y)`，长按拖动框选调 `region(rect)`（结合 WebView 缩放与 `visualViewport` 换算为 CSS px），选中后高亮并将 WebView 绘制成 Bitmap 裁剪（长边 ≤ 1024px）经 `/attachments` 上传；待发批注卡片挂在会话输入框上方，可单条去截图或删除，发送时按与 `web/src/lib/webAnnotations.ts` 一致的格式拼入正文和附件。
+  - 预览页与批注：全屏 Compose 页面用 WebView 加载 `http://127.0.0.1:<port>/`，顶栏提供返回、后退、前进、刷新、URL/标题展示（取自 `WebViewClient`/`WebChromeClient`）、系统浏览器打开（`ACTION_VIEW`）与批注开关。批注模式下覆盖一层 Compose 手势层，单击调 `window.__trizanoAnnotate.hit(x, y)`，长按拖动框选调 `region(rect)`（结合 WebView 缩放与 `visualViewport` 换算为 CSS px），选中后高亮并将 WebView 绘制成 Bitmap 裁剪（长边 ≤ 1024px）经 `/attachments` 上传；待发批注卡片挂在会话输入框上方，可单条去截图或删除，发送时按与 `web/src/lib/webAnnotations.ts` 一致的格式拼入正文和附件。
 - 尚未做：终端、添加工作区。
 - 用户的华为机没有 GMS，所以不依赖 FCM 和 passkey，后台通知完全靠前台服务保持的事件流。
 
@@ -293,9 +293,9 @@ ccd 补丁要解决的是：Claude Desktop 的前端被锁在 Electron 里。本
 - **数据目录（`internal/store/paths.go`）**：应用标识固定为 `top.onemolchuan.code.desktop`（沿用早先 Tauri 版桌面端，已有 `device_key.pem`、`hubs.json`、`standalone-hub/` 和 `standalone-node/` 可以直接读）。
 - **本地代理（`internal/proxy/proxy.go`、`upstream.go`）**：在固定的 loopback 端口 47801 上起一个本地 HTTP 服务，窗口加载它。端口固定是因为 WebView 按 origin 保存 Web 端的本机设置和布局；被占用时退回随机端口。代理会给转发的请求加上票据，所以只接受窗口自己的页面发来的请求：`Host` 不是它自己的（DNS rebinding）或 `Origin` 是别的站点的一律 403。它做三件事：
   - 提供复用 `server/hub/webui`（`-tags embedweb`）内嵌的 Web 构建产物（`server/hub/webui/dist`）。
-  - 提供 `/_desktop/*` 控制 API：模式与 hub 列表、standalone 启停与自动审批、设备密钥签名、系统通知及其权限、角标、打开外部链接、窗口聚焦、标题栏按钮主题、窗口拖动，以及本机端口转发（`GET /_desktop/forwards`、`POST /_desktop/forwards/start`、`POST /_desktop/forwards/stop`）。请求要带每次启动随机生成的 secret（经 `PreloadScript` 注入 `window.__MOLCHUAN_DESKTOP_INFO__`，请求头 `X-Molchuan-Desktop-Secret`），Web 侧的封装在 `web/src/lib/desktop.ts`。
+  - 提供 `/_desktop/*` 控制 API：模式与 hub 列表、standalone 启停与自动审批、设备密钥签名、系统通知及其权限、角标、打开外部链接、窗口聚焦、标题栏按钮主题、窗口拖动，以及本机端口转发（`GET /_desktop/forwards`、`POST /_desktop/forwards/start`、`POST /_desktop/forwards/stop`）。请求要带每次启动随机生成的 secret（经 `PreloadScript` 注入 `window.__TRIZANO_DESKTOP_INFO__`，请求头 `X-Trizano-Desktop-Secret`），Web 侧的封装在 `web/src/lib/desktop.ts`。
   - **本机端口转发（`internal/forward/forward.go`）**：桌面端打开开发服务器或 loopback URL（`http://127.0.0.1:<port>` / `localhost:<port>`）时走转发而非串流。转发器固定监听同号 `127.0.0.1:<port>`（端口被占用直接返回 409 报错，不换随机端口，保证 Host/CORS/OAuth 回调一致），每个本地 TCP 连接经当前入口打开一条带票据的 `PreviewService.Dial` WebSocket（首帧 `annotate=true`，直接使用 `server/gen` 的 `nodev1.DialRequest`/`DialResponse` 编解码，支持 `close_write` 半关闭与中文 502 错误页），持续到关闭标签或退出应用。浏览器窗格以客户端本地内存标签用 iframe 渲染，复用批注覆盖层（经转发桥 `postMessage` 命中/框选，仅发文本不附截图），并提供一键在系统浏览器打开；非 loopback 的外部 URL 在桌面端仍走节点串流。
-  - 把 `/molchuan.*` 和 `/nodes/*`（含三条 WebSocket）反向代理到当前的 hub，注入保存的票据，并把 `Origin` 换成上游入口的。远端 hub 是一组入口：用户填的地址排第一，名册里的其他入口排在后面，当前入口连不上就按顺序换下一个（建连或故障恢复时错开 250 ms 竞速 `Hello`）；本进程第一次把票据发给某个入口之前先验它的 Hello，公钥要等于配对时钉住的或名册列出的；入口续期的 `X-Molchuan-Token` 由代理保存，不转给页面。入口列表在登录后、每次验过新入口后，以及 Watch 流里出现 `RosterChanged` 时，经 `ListEntries` 刷新（[decentralization-spec.md](decentralization-spec.md) S11.2）。
+  - 把 `/trizano.*` 和 `/nodes/*`（含三条 WebSocket）反向代理到当前的 hub，注入保存的票据，并把 `Origin` 换成上游入口的。远端 hub 是一组入口：用户填的地址排第一，名册里的其他入口排在后面，当前入口连不上就按顺序换下一个（建连或故障恢复时错开 250 ms 竞速 `Hello`）；本进程第一次把票据发给某个入口之前先验它的 Hello，公钥要等于配对时钉住的或名册列出的；入口续期的 `X-Trizano-Token` 由代理保存，不转给页面。入口列表在登录后、每次验过新入口后，以及 Watch 流里出现 `RosterChanged` 时，经 `ListEntries` 刷新（[decentralization-spec.md](decentralization-spec.md) S11.2）。
 - **登录**：用设备密钥。P-256 密钥存在应用数据目录的 `device_key.pem`（`internal/store/crypto.go`），签名格式与安卓相同（§8）。standalone 模式下，配对码由桌面端直接经进程内 `h.AdminHandler()` 调用 `DecidePairing` 批准，不需要外部子进程。
 - **standalone（`internal/standalone/standalone.go`）**：`Manager` 选端口（默认 47910，被占用时向上顺延探测最多 25 个），直接在应用进程内调用 `hub.New` 起 hub 并拉起随包的本机 `trizano-h3`，数据放在应用数据目录下各自的子目录（`standalone-hub/`、`standalone-node/`）。默认只监听 127.0.0.1，可选监听 0.0.0.0 供局域网访问。停止 standalone 时先停进程内 hub，再经 `node.Stop` 停掉它拉起的节点守护进程（守护进程本来会比 hub 活得久）；应用退出和改设置重启时只停 hub。hub 运行时持有数据目录里的 `hub.lock`，并把进程号写进 `hub.pid`；启动 standalone 前发现锁被占着（上次崩溃或被强杀留下的进程），就按 `hub.pid` 结束那个进程，等锁释放后再启动。Windows 上节点守护进程用 `CREATE_NO_WINDOW` 启动，拥有一个没有窗口的控制台，它拉起的智能体及其子进程共用这个控制台，不会弹出黑框。
 - **外壳、托盘与通知（`cmd/trizano/`）**：应用通过 `mygo.App.RequestSingleInstanceLock()` 保证单实例，窗口关到托盘后再次打开只会唤出已有的窗口。托盘显示待确认和运行中的会话数，有待确认时设应用角标；系统通知通过 `mygo.NewNotification` 发送（macOS 通过 `purego/objc` 调用 `UNUserNotificationCenter` 管理通知权限），点击通知聚焦窗口。预载脚本注入 CSS 把 `[data-drag-region]` 映射为 `--app-region: drag` 实现自定义标题栏拖动。
@@ -469,21 +469,21 @@ hub 发布包和桌面安装包内附带 `trizano-h3` 的 linux-amd64、linux-ar
 
 除由 hub 主动经 SSH/WSL 连接外，NAT 后或未开 sshd 的机器可以主动出站连接 hub（不引入独立中继；要求节点能访问 hub 的 HTTPS 入口、Cloudflare Tunnel、Tailscale Serve 或局域网地址）：
 
-- **传输与内层双向 TLS**：标准 WebSocket（`github.com/coder/websocket`），通过 `websocket.NetConn` 在 WebSocket 二进制帧内再跑一层**钉住公钥的双向 TLS 1.3**（ALPN `molchuan-node-h2`，两端均用各自的长期 P-256 身份密钥生成临时自签证书，并在 `VerifyPeerCertificate` 中对对端 SPKI DER 做常量时间比对），其上再承载既有 h2c 双向流，不引入 yamux。即使局域网使用 `--allow-insecure-http` 或外层 TLS 经反向代理/隧道终结，通道本身仍受端到端加密和双向身份绑定保护。两端均设置 `SetReadLimit(-1)`，且 `NetConn` 的 context 生命周期与连接绑定。保活由 hub 侧 `http2.Transport` 既有的 `ReadIdleTimeout`（10 秒）/ `PingTimeout`（5 秒）加上节点侧每 30 秒一次 `ws.Ping`（10 秒超时）共同保证，可穿透 Cloudflare 约 100 秒的空闲断开。
+- **传输与内层双向 TLS**：标准 WebSocket（`github.com/coder/websocket`），通过 `websocket.NetConn` 在 WebSocket 二进制帧内再跑一层**钉住公钥的双向 TLS 1.3**（ALPN `trizano-node-h2`，两端均用各自的长期 P-256 身份密钥生成临时自签证书，并在 `VerifyPeerCertificate` 中对对端 SPKI DER 做常量时间比对），其上再承载既有 h2c 双向流，不引入 yamux。即使局域网使用 `--allow-insecure-http` 或外层 TLS 经反向代理/隧道终结，通道本身仍受端到端加密和双向身份绑定保护。两端均设置 `SetReadLimit(-1)`，且 `NetConn` 的 context 生命周期与连接绑定。保活由 hub 侧 `http2.Transport` 既有的 `ReadIdleTimeout`（10 秒）/ `PingTimeout`（5 秒）加上节点侧每 30 秒一次 `ws.Ping`（10 秒超时）共同保证，可穿透 Cloudflare 约 100 秒的空闲断开。
 - **身份隔离与代理剥离**：
   - 新增公开服务 `NodeEnrollmentService`（限制单次请求体 ≤ 8 KiB），节点永远拿不到 `store.Device` 的登录 token，也无法调用 `DeviceService`、`NodeService` 或其他 `/nodes/*` 路径；它只能凭自己的 P-256 节点密钥接成单个 `Node` 的后端。审批接口 `ListNodeEnrollments` / `DecideNodeEnrollment` 归属 `NodeService` 并同步挂到 `admin.sock`，因此 Web、安卓和 `trizano-carbon approve <code>` 均可批准节点。
-  - hub 反向代理 `/nodes/<id>/*` 到任何节点（含本机、SSH、反向节点）前一律剥离 `Authorization` 与 `Cookie` 请求头，响应端一律移除 `Set-Cookie` 和 `X-Molchuan-Token` 并强制设置 `X-Content-Type-Options: nosniff`、`Content-Security-Policy: sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'`、`Cross-Origin-Resource-Policy: same-origin`，防止被攻陷的节点窃取设备 token 或在 hub 同源下注入脚本。
+  - hub 反向代理 `/nodes/<id>/*` 到任何节点（含本机、SSH、反向节点）前一律剥离 `Authorization` 与 `Cookie` 请求头，响应端一律移除 `Set-Cookie` 和 `X-Trizano-Token` 并强制设置 `X-Content-Type-Options: nosniff`、`Content-Security-Policy: sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'`、`Cross-Origin-Resource-Policy: same-origin`，防止被攻陷的节点窃取设备 token 或在 hub 同源下注入脚本。
 - **交互式注册（`trizano-h3 join <url>`）**：
   1. 在 `<root>/node_key.pem`（0600，原子写并 fsync 文件与父目录）生成或读取 P-256 节点密钥。默认仅允许 `https://`（loopback 地址 `localhost`/`127.0.0.1`/`::1` 例外）；局域网明文 HTTP 必须显式传 `--allow-insecure-http`。若本地已有 `entries.json`（旧版的 `hub.json` 先迁移过去），按钉住的名册根严格校验（不允许静默切换 hub，读取损坏文件直接报错）。
-  2. 调用 `StartNodeEnrollment`，响应携带 hub 用自身身份密钥签发的 `molchuan-hello-v1` 证明；节点校验并钉住 hub 公钥，首次连接打印 hub 指纹。
-  3. 节点用自身私钥签名绑定 hub 公钥的 `molchuan-node-enroll-v2\n{enrollment}\n{b64(challenge)}\n{sha256(hub_spki)}` 调用 `FinishNodeEnrollment`（若同一公钥已注册为活跃反向节点，则幂等直接返回原 `node_id`；重复提交已证明的注册直接幂等返回，不重复广播事件）。
-  4. 终端显示 6 位验证码和机器信息。为防跨页面误点与钓鱼审批，公开 `ListNodeEnrollments` 和 `NodeEnrollmentsChanged` 事件流不携带 6 位码（仅本机 `admin.sock` 保留供 `trizano-carbon pairings` 查看）；主人在 Web/安卓审批卡片中**手动输入节点终端的 6 位码**或在本机运行 `trizano-carbon approve <code>` 批准（连续输错 5 次自动作废）。节点通过 `AwaitNodeEnrollment` 长轮询拿到 `node_id`，以 0600 权限原子写入 `<root>/entries.json`：`root` 是该 hub 的公钥，`bootstrap` 记下 origin、hub 公钥和 `node_id`（名册同步下来之前，节点用这个 ID 连接）。
+  2. 调用 `StartNodeEnrollment`，响应携带 hub 用自身身份密钥签发的 `trizano-hello-v1` 证明；节点校验并钉住 hub 公钥，首次连接打印 hub 指纹。
+  3. 节点用自身私钥签名绑定 hub 公钥的 `trizano-node-enroll-v2\n{enrollment}\n{b64(challenge)}\n{sha256(hub_spki)}` 调用 `FinishNodeEnrollment`（若同一公钥已注册为活跃反向节点，则幂等直接返回原 `node_id`；重复提交已证明的注册直接幂等返回，不重复广播事件）。
+  4. 终端显示 6 位验证码和机器信息。为防跨页面误点与钓鱼审批，公开 `ListNodeEnrollments` 和 `NodeEnrollmentsChanged` 事件流不携带 6 位码（仅本机 `admin.sock` 保留供 `trizano-carbon pairings` 查看）；你在 Web/安卓审批卡片中**手动输入节点终端的 6 位码**或在本机运行 `trizano-carbon approve <code>` 批准（连续输错 5 次自动作废）。节点通过 `AwaitNodeEnrollment` 长轮询拿到 `node_id`，以 0600 权限原子写入 `<root>/entries.json`：`root` 是该 hub 的公钥，`bootstrap` 记下 origin、hub 公钥和 `node_id`（名册同步下来之前，节点用这个 ID 连接）。
   5. 限速与防滥用：待审批槽位（最多 5 个）和全局注册速率（20 次 / 10 分钟）仅统计已证明的注册，未证明请求单独限制（内存上限 64、单 IP 10 次 / 10 分钟），防止单方刷 `StartNodeEnrollment` 耗尽配额；6 位码在设备配对与节点注册间互斥去重。
 - **连接握手与重连（`trizano-h3 serve`）**：
-  1. `serve` 启动时若只有旧的 `<root>/hub.json`，先迁移成 `entries.json` 再删掉它。之后按名册里全部有效、`origin` 非空的入口各起一个反向连接器（还没有名册时只连 `bootstrap`），名册变化时启停相应的连接器；某个入口的控制桥正经属主通道连着本节点时（hello 的 `entry_key` 等于它的公钥），暂停对它的反向连接器，那条控制桥断开后恢复（`--connect` 保留为无效果的已废弃参数，兼容已有服务单元；经 `attach` 拉起的守护进程同样会恢复反向连接）。节点使用守护进程启动时生成或读取的 `<root>/node_key.pem`（所有节点都有节点密钥）并调用 `StartNodeConnect{node_id, client_nonce}`（单节点最多 8 个、全局最多 1024 个未消费 challenge，单 IP 每分钟最多 60 次）；hub 为该节点签发一次性 32 字节 challenge（30 秒有效，并记录当前节点 SPKI）并用 hub 身份密钥签名 `molchuan-connect-hub-v1\n{connect_id}\n{b64(client_nonce)}\n{b64(challenge)}`。
-  2. 节点先用目标入口的公钥验签（不匹配直接拒绝连接），再以节点私钥签名绑定 hub 公钥的 `molchuan-connect-node-v2\n{node_id}\n{connect_id}\n{b64(challenge)}\n{sha256(hub_spki)}`，携带 `X-Molchuan-Connect-Id` 与 `X-Molchuan-Node-Signature` 请求 `GET /nodes-connect`。
-  3. hub 在 WebSocket `Upgrade` 之前原子消费 challenge、校验数据库中的节点仍存在且公钥与签发 challenge 时一致，并验签：缺失/畸形头返回 `400`，challenge 未知/过期（如 hub 重启或慢网超时）返回可重试的 `409 Conflict`，数据库错误返回 `500`，节点已删除或类型/公钥不匹配返回 `403` 并附带 `X-Molchuan-Revoked: 1`；**签名无效仅返回 `403`（不带 `X-Molchuan-Revoked`）**，避免时钟、代理改写或 bug 误触发永久停连。Upgrade 完成后再执行内层双向 TLS 1.3 握手（15 秒超时），通过后接入该节点的 `ReverseDialer`。
-  4. 节点侧在 `DISCONNECTED`、`HANDSHAKING`、`CONNECTED` 间切换，断线按 1 秒到 30 秒指数退避加 ±25% 抖动重连，稳定在线 60 秒后重置退避；**仅**在 `StartNodeConnect` 返回 `NOT_FOUND` 或 `/nodes-connect` 返回 `403` 且携带 `X-Molchuan-Revoked: 1` 时进入 `REVOKED`，只对这个入口退避 5 分钟再试，不再永久停止（普通 WAF 403、签名错误 403、代理 401、409、5xx 均按瞬态错误退避重试）；名册把本节点移除时停止全部反向连接器，守护进程继续服务本机 socket。
+  1. `serve` 启动时若只有旧的 `<root>/hub.json`，先迁移成 `entries.json` 再删掉它。之后按名册里全部有效、`origin` 非空的入口各起一个反向连接器（还没有名册时只连 `bootstrap`），名册变化时启停相应的连接器；某个入口的控制桥正经属主通道连着本节点时（hello 的 `entry_key` 等于它的公钥），暂停对它的反向连接器，那条控制桥断开后恢复（`--connect` 保留为无效果的已废弃参数，兼容已有服务单元；经 `attach` 拉起的守护进程同样会恢复反向连接）。节点使用守护进程启动时生成或读取的 `<root>/node_key.pem`（所有节点都有节点密钥）并调用 `StartNodeConnect{node_id, client_nonce}`（单节点最多 8 个、全局最多 1024 个未消费 challenge，单 IP 每分钟最多 60 次）；hub 为该节点签发一次性 32 字节 challenge（30 秒有效，并记录当前节点 SPKI）并用 hub 身份密钥签名 `trizano-connect-hub-v1\n{connect_id}\n{b64(client_nonce)}\n{b64(challenge)}`。
+  2. 节点先用目标入口的公钥验签（不匹配直接拒绝连接），再以节点私钥签名绑定 hub 公钥的 `trizano-connect-node-v2\n{node_id}\n{connect_id}\n{b64(challenge)}\n{sha256(hub_spki)}`，携带 `X-Trizano-Connect-Id` 与 `X-Trizano-Node-Signature` 请求 `GET /nodes-connect`。
+  3. hub 在 WebSocket `Upgrade` 之前原子消费 challenge、校验数据库中的节点仍存在且公钥与签发 challenge 时一致，并验签：缺失/畸形头返回 `400`，challenge 未知/过期（如 hub 重启或慢网超时）返回可重试的 `409 Conflict`，数据库错误返回 `500`，节点已删除或类型/公钥不匹配返回 `403` 并附带 `X-Trizano-Revoked: 1`；**签名无效仅返回 `403`（不带 `X-Trizano-Revoked`）**，避免时钟、代理改写或 bug 误触发永久停连。Upgrade 完成后再执行内层双向 TLS 1.3 握手（15 秒超时），通过后接入该节点的 `ReverseDialer`。
+  4. 节点侧在 `DISCONNECTED`、`HANDSHAKING`、`CONNECTED` 间切换，断线按 1 秒到 30 秒指数退避加 ±25% 抖动重连，稳定在线 60 秒后重置退避；**仅**在 `StartNodeConnect` 返回 `NOT_FOUND` 或 `/nodes-connect` 返回 `403` 且携带 `X-Trizano-Revoked: 1` 时进入 `REVOKED`，只对这个入口退避 5 分钟再试，不再永久停止（普通 WAF 403、签名错误 403、代理 401、409、5xx 均按瞬态错误退避重试）；名册把本节点移除时停止全部反向连接器，守护进程继续服务本机 socket。
 - **hub 侧监督与限制**：
   - `ReverseDialer` 无连接时保持 `OFFLINE`（不显示“连接中”），仅在新连接到达后的握手阶段短暂显示“握手中”；新连接到达时立即关闭旧连接，防止两条 h2c 并发抢占节点上同一个入口的控制桥。
   - 移除节点时先取消节点监控循环再关闭当前 WebSocket，并清空未消费的 connect challenge；分配新节点 ID 时同时检查内存注册表与数据库避免碰撞。发现反向节点构建与 hub 不同时，按同一套只升不降规则自动更新：有进行中的对话时在 `Node.pending_build` 里记下目标构建，等空闲后由入口经 `SystemService.InstallBuild` 推送新程序，节点校验落盘并原地重启（见 §14）。
@@ -508,14 +508,14 @@ hub 发布包和桌面安装包内附带 `trizano-h3` 的 linux-amd64、linux-ar
 
 | 环节 | 设计 |
 |---|---|
-| hub 身份 | P-256 密钥，存在 `<data>/identity.pem`（PKCS#8，0600）。`instanceId = sha256(spki)` 的前 16 个十六进制位。hub 通过 `Hello` 签发 `molchuan-hello-v1\n{base64url nonce}\n{ts}` 证明自身身份；安卓和桌面端在配对时验签并钉住公钥，此后第一次向每个入口发送票据前都先验它的 `Hello`（公钥对得上、时钟相差不超过 5 分钟）；浏览器依赖 HTTPS 同源，不做这一步（见 [decentralization-spec.md](decentralization-spec.md) S11） |
-| 配对 | `StartPairing{title, passkey 或 device_key}` 返回配对 id、6 位码和证明要求（passkey 的创建参数，或设备密钥要签的 challenge）；`FinishPairing` 交上证明；主人在已登录设备的批准卡片或 hub 上的 `trizano-carbon approve <code>` 核对码后批准；客户端用 `AwaitPairing` 长轮询（每次最多 25 秒），批准后直接拿到会话票据。只有交过证明的配对能被批准。设备在取走登录的那一刻才签进名册，批准了却没取走的配对不留痕迹。限制：3 分钟有效，同时最多 3 个待处理，10 分钟内最多发起 10 次 |
-| 首台设备 | 和其他设备一样配对，由主人在 Mac mini 上运行 `trizano-carbon approve <code>` 批准。hub 日志会打印待批准的码和这条命令。不设免审批的引导码 |
+| hub 身份 | P-256 密钥，存在 `<data>/identity.pem`（PKCS#8，0600）。`instanceId = sha256(spki)` 的前 16 个十六进制位。hub 通过 `Hello` 签发 `trizano-hello-v1\n{base64url nonce}\n{ts}` 证明自身身份；安卓和桌面端在配对时验签并钉住公钥，此后第一次向每个入口发送票据前都先验它的 `Hello`（公钥对得上、时钟相差不超过 5 分钟）；浏览器依赖 HTTPS 同源，不做这一步（见 [decentralization-spec.md](decentralization-spec.md) S11） |
+| 配对 | `StartPairing{title, passkey 或 device_key}` 返回配对 id、6 位码和证明要求（passkey 的创建参数，或设备密钥要签的 challenge）；`FinishPairing` 交上证明；你在已登录设备的批准卡片或 hub 上的 `trizano-carbon approve <code>` 核对码后批准；客户端用 `AwaitPairing` 长轮询（每次最多 25 秒），批准后直接拿到会话票据。只有交过证明的配对能被批准。设备在取走登录的那一刻才签进名册，批准了却没取走的配对不留痕迹。限制：3 分钟有效，同时最多 3 个待处理，10 分钟内最多发起 10 次 |
+| 首台设备 | 和其他设备一样配对，由你在 hub 所在机器上运行 `trizano-carbon approve <code>` 批准。hub 日志会打印待批准的码和这条命令。不设免审批的引导码 |
 | 浏览器 | WebAuthn passkey，要求 user verification 和 resident key，由平台认证器完成指纹、Touch ID、Windows Hello 验证。每个 passkey 单独算一台设备，user handle 就是设备 id，登录用可发现凭据，不需要先输入用户名。名册里保存批准时的凭据，登录后不再写回签名计数。rpId 取 origin 的主机名；允许的 origin 由 `--origin` 配置，默认只有 `http://localhost:<port>`。IP 地址不能做 rpId，所以本机要用 localhost 打开 |
-| 安卓 | Keystore secp256r1 密钥，`setUserAuthenticationParameters(0, BIOMETRIC_STRONG or DEVICE_CREDENTIAL)`，每次登录签名都走 BiometricPrompt 的 CryptoObject。配对签 `molchuan-pair-v1\n{pairing}\n{base64url challenge}`，登录签 `molchuan-login-v1\n{login}\n{base64url challenge}` |
+| 安卓 | Keystore secp256r1 密钥，`setUserAuthenticationParameters(0, BIOMETRIC_STRONG or DEVICE_CREDENTIAL)`，每次登录签名都走 BiometricPrompt 的 CryptoObject。配对签 `trizano-pair-v1\n{pairing}\n{base64url challenge}`，登录签 `trizano-login-v1\n{login}\n{base64url challenge}` |
 | 桌面端 | 同样用设备密钥：P-256 密钥存在应用数据目录的 `device_key.pem`，签名格式与安卓相同，没有生物识别。standalone 模式下由桌面端直接经进程内管理 handler 批准自己的配对（§4.6） |
-| 会话票据 | 入口用 `identity.pem` 签发的 `molchuan.roster.v1.Ticket`（设备 ID、签发入口的公钥、签发与过期时间、16 字节随机 ID），字符串形式 `mt1.<body>.<sig>`，放在 `SignIn.token` 里，30 天有效。每个请求都验签，并要求签发入口和设备都在当前名册里、没过期、没在本入口注销过，所以同一名册下任何入口签发的票据都通用。签发超过 24 小时的票据由本入口换发一张，放在响应头 `X-Molchuan-Token` 里，请求带 cookie 时同时 `Set-Cookie`；事件流和终端 WS 在建立时续期。`Logout` 把票据 ID 记进本入口的 `ticket_logouts`（启动时清掉过期的），只在本入口生效。用 `Authorization: Bearer` 或 `HttpOnly; SameSite=Strict` cookie 携带；登录和配对的响应会设置 cookie，安卓忽略它（[decentralization-spec.md](decentralization-spec.md) S10） |
-| 旧 token | P1c 之前签发的 32 字节随机数，库里只存其 sha256，30 天滑动续期，最多每小时续一次。兼容分支仍在（`hub/auth/auth.go`），每次请求都在 `X-Molchuan-Token` 里换发一张票据，待后续清理 |
+| 会话票据 | 入口用 `identity.pem` 签发的 `trizano.roster.v1.Ticket`（设备 ID、签发入口的公钥、签发与过期时间、16 字节随机 ID），字符串形式 `tt1.<body>.<sig>`，放在 `SignIn.token` 里，30 天有效。每个请求都验签，并要求签发入口和设备都在当前名册里、没过期、没在本入口注销过，所以同一名册下任何入口签发的票据都通用。签发超过 24 小时的票据由本入口换发一张，放在响应头 `X-Trizano-Token` 里，请求带 cookie 时同时 `Set-Cookie`；事件流和终端 WS 在建立时续期。`Logout` 把票据 ID 记进本入口的 `ticket_logouts`（启动时清掉过期的），只在本入口生效。用 `Authorization: Bearer` 或 `HttpOnly; SameSite=Strict` cookie 携带；登录和配对的响应会设置 cookie，安卓忽略它（[decentralization-spec.md](decentralization-spec.md) S10） |
+| 旧 token | P1c 之前签发的 32 字节随机数，库里只存其 sha256，30 天滑动续期，最多每小时续一次。兼容分支仍在（`hub/auth/auth.go`），每次请求都在 `X-Trizano-Token` 里换发一张票据，待后续清理 |
 | 吊销 | 吊销设备时签一条名册移除条；设备一从名册消失（本入口移除的，或从节点同步来的），它的票据在所有入口都校验不过，本入口删除它的旧 token，并取消它所有进行中的请求，事件流和终端 WS 立即断开 |
 | 设备类型 | `passkey`、`device key`。管理身份不是设备，而是能打开管理 socket 的本机用户。反向注册的节点在名册里是节点成员而不是设备，永远拿不到设备 token，只能凭 P-256 节点密钥经 `NodeEnrollmentService` 和 `/nodes-connect` 接成单个 `Node` 的后端（§6.1） |
 | 公开路径 | 只有 `AuthService`、`NodeEnrollmentService`、`EntryService`、`GET /nodes-connect` 和 Web 静态资源不需要设备登录；其余 hub API 和 `/nodes/` 下的节点 API 都要（代理到节点前一律剥离 `Authorization` 与 `Cookie`）。其中 `EntryService` 校验入口在名册中的 P-256 签名（§14），`/nodes-connect` 在 WebSocket Upgrade 前完成单次 challenge 消费与节点 P-256 验签，Upgrade 后再做钉住公钥的双向 TLS 1.3。来源 IP 提取仅当 TCP 对端为 loopback（本机反代/隧道）时信任 `X-Forwarded-For` 最右侧合法 IP，直连非 loopback 时一律忽略所有转发头；且来源 IP 仅用于显示与限速，不参与任何授权判断 |
@@ -525,9 +525,9 @@ hub 发布包和桌面安装包内附带 `trizano-h3` 的 linux-amd64、linux-ar
 ## 9. 仓库布局
 
 ```
-1molchuan-code/
-├─ proto/                       buf 模块：molchuan/hub/v1、molchuan/node/v1、molchuan/roster/v1
-├─ server/                      Go module：github.com/1molchuan/1molchuan-code/server
+trizano/
+├─ proto/                       buf 模块：trizano/hub/v1、trizano/node/v1、trizano/roster/v1
+├─ server/                      Go module：github.com/1molchuan/trizano/server
 │  ├─ cmd/trizano-carbon/             hub 与管理子命令（approve/deny/devices/revoke/backup/restore；-tags embedweb 时内嵌 Web）
 │  ├─ cmd/trizano-h3/        节点守护进程（serve / attach / join / stop / admin）与委派 CLI（nodes / delegate / thread / discuss / mcp）
 │  ├─ hub/                      hub.go · enrollment.go · backup.go · orch.go · usage.go · auth · nodes · sshx · store · webui · testdata（假 CLI）
@@ -595,7 +595,7 @@ hub 发布包和桌面安装包内附带 `trizano-h3` 的 linux-amd64、linux-ar
 
 ## 14. 容灾与网状
 
-单入口（hub）宕机时，各节点上的智能体会话与终端仍在运行，但主人会失去所有远控入口。多入口与容灾路线把 hub 降为可随时增减的可丢弃入口角色，分 P0、P1a、P1b、P1c、P2 五期推进；完整方案见 [decentralization.md](decentralization.md)，协议与实现细节见 [decentralization-spec.md](decentralization-spec.md)。
+单入口（hub）宕机时，各节点上的智能体会话与终端仍在运行，但你会失去所有远控入口。多入口与容灾路线把 hub 降为可随时增减的可丢弃入口角色，分 P0、P1a、P1b、P1c、P2 五期推进；完整方案见 [decentralization.md](decentralization.md)，协议与实现细节见 [decentralization-spec.md](decentralization-spec.md)。
 
 ### P0 落地结果（修补与基建）
 
@@ -603,7 +603,7 @@ P0 不改持久化格式，在单入口形态下完成了安全边界收紧、�
 
 - **本地通道与沙箱隔离**：智能体编排 socket 迁至 `<root>/orch/s.sock`，守护进程启动时原子复制自身到 `<root>/orch/trizano-h3`（0700），`OrchHandler()` 只开放 `POST /internal/orch/{method}`，主 Handler 与反向连接均移除该路由；ACP 沙箱仅挂载 `<root>/orch/`，`unsafeSubcommands` 将 `trizano-h3` 的 `serve|attach|stop|join|admin` 排除出自动泛化。
 - **代理拦截与属主关闭权限**：hub 反向代理拒绝客户端调用 `SystemService/Shutdown`、`SystemService/OpenControlBridge` 与 `SystemService/SyncRoster`（403）；节点仅在属主 unix socket（`run/node.sock`）上接受 `Shutdown`，反向连接与 `orch/s.sock` 返回 `PermissionDenied`。
-- **反向连接与跨节点容错**：`/nodes-connect` 签名无效仅返回 `403`（不再附带 `X-Molchuan-Revoked`），节点退避重试而不永久停连；`serve` 只要发现 `<root>/hub.json` 就自动启动反向连接器（`--connect` 保留为已废弃的空操作参数），经 `attach` 重启后反向连接不会丢失；跨节点控制桥遇到未知目标节点时返回可重试的 `Unavailable`，使 watch 投递留在 6 小时重试窗口内。
+- **反向连接与跨节点容错**：`/nodes-connect` 签名无效仅返回 `403`（不再附带 `X-Trizano-Revoked`），节点退避重试而不永久停连；`serve` 只要发现 `<root>/hub.json` 就自动启动反向连接器（`--connect` 保留为已废弃的空操作参数），经 `attach` 重启后反向连接不会丢失；跨节点控制桥遇到未知目标节点时返回可重试的 `Unavailable`，使 watch 投递留在 6 小时重试窗口内。
 - **版本注入与只升不降**：`Makefile` 与桌面端 CI 通过 `-ldflags` 统一注入 `internal/version.Version`；发布版本（`MAJOR.MINOR.PATCH`）之间只升不降，避免不同版本的入口来回降级替换节点守护进程；开发构建继续按哈希替换。
 - **纯入口模式、应急 CLI 与加密备份**：`trizano-carbon --no-local-node` 支持不挂本机节点的纯入口部署；`trizano-h3 admin` 直连 `run/node.sock`，在所有入口不可用时查看会话和待批准的条目、回答、发消息、取消当前轮次（关闭守护进程仍用 `trizano-h3 stop`）；`trizano-carbon backup` 打包 `identity.pem` 和用 SQLite `VACUUM INTO` 拷出的 `hub.db` 快照，这就是数据目录里的全部状态（其余是 `hub.lock`、`hub.pid`、`admin.sock` 和 `ssh/`），用 `age` scrypt 口令加密，hub 运行中也能备份；`trizano-carbon restore` 在 hub 运行时拒绝执行，先解密再动数据目录（口令错误时数据目录不变），`--force` 时把旧目录改名为 `<DIR>.bak-<时间>`；`deploy/` 提供 macOS launchd、Linux systemd 用户级单元和 Tailscale Serve / Cloudflare Tunnel 配置说明。
 
@@ -619,7 +619,7 @@ P0 不改持久化格式，在单入口形态下完成了安全边界收紧、�
 - **第二个入口加入**：新机器运行 `trizano-carbon entry join <已有入口的 URL> [--origin <对外地址>]`，走节点注册的同一套流程（角色为入口），在已有入口上批准后拿到名册的根和全部条，此后用 `trizano-carbon` 启动即可。批准入口等于信任它签名册，审批卡片上有提示。
 - **节点连所有入口**：节点的配置从 `hub.json` 换成 `entries.json`（名册的根和注册时经过的入口，旧文件启动时自动迁移），按名册向每个带地址的入口各起一个反向连接器；某个入口正经本机或 SSH 管着这个节点时，暂停对它的反向连接。入口按名册接纳别的入口批准过的节点，但不会把自己的本机节点当反向节点。名册移除本节点时停掉全部连接器，某个入口不认它时只对那个入口退避 5 分钟。
 - **控制桥按入口分槽**：`BridgeHello` 带入口身份，节点为每个入口保留一条控制桥，出站的跨节点调用按最近的 hello 依次尝试，某个入口返回 `Unavailable` 就换下一个。
-- **会话票据**：登录得到入口签发的票据（`mt1.` 前缀），名册里任何入口都认；超过 24 小时的请求在响应头 `X-Molchuan-Token` 里换发新票，带 cookie 的同时更新 cookie；注销只在本入口生效；旧 token 在过渡期内仍可用并自动换成票据。hub 代理会剥掉节点响应里的 `X-Molchuan-Token`。
+- **会话票据**：登录得到入口签发的票据（`tt1.` 前缀），名册里任何入口都认；超过 24 小时的请求在响应头 `X-Trizano-Token` 里换发新票，带 cookie 的同时更新 cookie；注销只在本入口生效；旧 token 在过渡期内仍可用并自动换成票据。hub 代理会剥掉节点响应里的 `X-Trizano-Token`。
 - **客户端切换入口**：安卓和桌面端保存入口列表（来自 `DeviceService.ListEntries`，名册变化时刷新），第一次向某个入口发票据前先验 `Hello`，连不上就换下一个，切换时状态和事件游标都保留，不需要重新签名。
 - **名册换代**：`trizano-carbon roster reset [--drop devices/ID|nodes/ID|entries/ID ...]` 在根入口上开新纪元（hub 须停止），用于某个入口被攻破后的恢复。
 
