@@ -111,7 +111,7 @@ type ProxyServer interface {
 }
 
 // Runtime bundles the shared dependencies passed into internal/proxy.Start.
-// Native may be nil in headless tests.
+// Headless tests pass a fake NativeHooks.
 type Runtime struct {
 	Hubs        *store.HubStore
 	DeviceKey   *store.DeviceKey
@@ -127,12 +127,10 @@ type Runtime struct {
 func (rt *Runtime) Snapshot() store.DesktopStateSnapshot {
 	cfg := rt.Hubs.StandaloneConfig()
 	st := rt.Standalone.Status(cfg)
-	if rt.Native != nil {
-		if st.Running {
-			rt.Native.SyncTrayWebURL(st.WebURL)
-		} else {
-			rt.Native.SyncTrayWebURL("")
-		}
+	if st.Running {
+		rt.Native.SyncTrayWebURL(st.WebURL)
+	} else {
+		rt.Native.SyncTrayWebURL("")
 	}
 	return rt.Hubs.Snapshot(st, rt.DeviceKey.PublicKeySPKIB64(), rt.Hostname, rt.DeviceTitle)
 }
