@@ -4,9 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目
 
-Trizano（仓库与 Go 模块名 `1molchuan-code`，代码里的标识符多为 `molchuan`）：一台常开的 hub 统一管理多台机器上的编码智能体（Claude Code、Codex，以及走 ACP 的 agy、opencode、copilot 等），客户端有 Web、Kotlin 原生安卓和 Tauri v2 桌面端，各端实时同步。
+Trizano（仓库与 Go 模块名 `1molchuan-code`，代码里的标识符多为 `molchuan`）：一台常开的 hub 统一管理多台机器上的编码智能体（Claude Code、Codex，以及走 ACP 的 agy、opencode、copilot 等），客户端有 Web、Kotlin 原生安卓和桌面端（默认 MyGo 版 `desktop-go/`，Tauri 版 `desktop/` 备用），各端实时同步。
 
-设计文档在 `docs/tech-route.md`（按 v0.5.3 修订），包括关键决策、各服务的 RPC 列表、驱动层、多智能体编排、授权和里程碑。改了架构或加了大功能时，同步更新它。
+设计文档在 `docs/tech-route.md`（按 v0.8.0 修订），包括关键决策、各服务的 RPC 列表、驱动层、多智能体编排、授权和里程碑。面向使用者和开发者的说明在 wiki，源文件是 `docs/wiki/*.md`，用 `scripts/publish-wiki.sh` 推送到 GitHub wiki。改了架构、加了大功能或改了用户能看到的行为时，同步更新这两处。
 
 文档、UI 文案和面向用户的错误信息用中文；代码注释和 commit message 用英文，commit 用 Conventional Commits（如 `feat(approval): ...`）。
 
@@ -22,9 +22,9 @@ export PATH=/usr/local/go/bin:$HOME/go/bin:/opt/node24/bin:$PATH
 |---|---|
 | `pnpm install` | 安装 workspace（`web`、`packages/proto-ts`）的依赖 |
 | `make gen` | `buf lint` 加 `buf generate`：从 `proto/` 生成 `server/gen`（Go + connect-go）和 `packages/proto-ts/src/gen`（TS）。生成的代码会提交，不要手改 |
-| `make test` | 依次跑 `go vet`、`GOOS=windows go vet`、`MOLCHUAN_TEST_SSHD=1 go test -race ./...`（会起一个临时 sshd）和 web 的 `tsc --noEmit` |
+| `make test` | 依次跑 `go vet`、`GOOS=windows go vet`、`MOLCHUAN_TEST_SSHD=1 go test -race ./...`（会起一个临时 sshd）和 web 的 `tsc --noEmit`；不含 `desktop-go`（它的 vet 和 test 在 CI 的 `desktop-go.yml` 里跑） |
 | `make dev` 和 `make dev-web` | 开两个终端分别跑：hub 监听 `127.0.0.1:47900` 并拉起本机 node；Vite 监听 `localhost:5733`，把 `/molchuan.hub.v1.*` 和 `/nodes/` 代理给 hub |
-| `make build` | 构建 web 并内嵌进 hub（`-tags embedweb`），另外构建本机 node 和四个平台的 `bin/dist/molchuan-node_<os>_<arch>` |
+| `make build` | 构建 web 并内嵌进 hub（`-tags embedweb`），另外构建本机 node 和六个平台（linux、darwin、windows × amd64、arm64）的 `bin/dist/molchuan-node_<os>_<arch>` |
 | `make android` / `make android-test` | 构建安卓 release APK。`android-test` 先跑 `make build`，再用 Kotlin 客户端驱动 `bin/molchuan` 跑契约测试（`HubContractTest`） |
 
 单独跑一部分测试：
@@ -49,7 +49,7 @@ cd desktop/src-tauri && cargo test                                     # 需要 
 
 - **hub**（`server/cmd/molchuan`、`server/hub`）：对外的唯一入口，只监听 127.0.0.1。从外网访问靠 Tailscale Serve、Cloudflare Tunnel 等提供 HTTPS，并用 `--origin` 声明对外地址；纯入口部署可加 `--no-local-node`。hub 负责授权、hub API（`molchuan.hub.v1`）、静态 Web、节点管理和事件聚合，自己不跑智能体。`molchuan approve|deny|pairings|devices|revoke` 通过 `<data>/admin.sock` 和正在运行的 hub 通信，`molchuan backup|restore` 提供 age 加密备份与恢复，`molchuan entry join <url>` 让新机器作为第二个入口加入已有入口的名册，`molchuan roster reset` 在根入口上开名册的新纪元（hub 须停止）。
 - **node**（`server/cmd/molchuan-node`、`server/node`）：每台机器一个守护进程，属主通道监听 `~/.1molchuan/node/run/node.sock`（0600，`SystemService.Shutdown` 仅认此通道），智能体编排通道监听 `~/.1molchuan/node/orch/s.sock`（0600，仅开放 `/internal/orch/*`，CLI 副本位于 `orch/molchuan-node`）。它负责智能体进程、PTY 终端（可放进 tmux；Windows 上是 ConPTY）、文件、git 和 worktree，状态存在 SQLite（`modernc.org/sqlite`，不需要 CGO）。`attach` 子命令把 stdio 桥接到 `run/node.sock`，守护进程没在运行就先拉起；`serve` 按 `entries.json` 和名册向每个带地址的入口各起一个反向连接器（旧的 `hub.json` 启动时自动迁移，`--connect` 已废弃）；`molchuan-node admin` 提供不经 hub 的属主应急 CLI（查看会话和待批准条目、回答、发消息、取消当前轮次，只输出文本；关闭守护进程用 `stop`）。hub 通过 `ssh <host> …/molchuan-node attach` 在 ssh 的 stdio 上跑 h2c 连接远端节点；连本机节点走同一条代码路径，只是换了 Dialer（`hub/nodes/dial.go`）。WSL 分发也是节点：`RemoteDialer`（`hub/nodes/remote.go`）在 `attach` 前面加 `wsl.exe -d <distro> --exec`（hub 在 Windows 上）或 `ssh <host> wsl.exe -d <distro> --exec`（远端 Windows），引导的每一步只跑一个程序加纯字符参数，不跑 shell 脚本。经 ssh 的探测失败时用 PowerShell 探测是不是 Windows 机器（`winprobe.go`）：没填分发就直接在 Windows 上跑节点（`windows.go`，SFTP 上传、守护进程脱离 OpenSSH 会话的作业对象）。Windows 上的进程树靠作业对象管理（`internal/sysproc`），细节见 tech-route §6。
-- **按路径前缀路由**：hub 把 `/nodes/{node}/<procedure>` 去掉前缀后原样反向代理给节点，不解码消息体，所以给 `molchuan.node.v1` 加 RPC 不用改 hub；代理层对外拒绝 `internal/*`、`SystemService/Shutdown`、`SystemService/OpenControlBridge`、`SystemService/SyncRoster` 和 `SystemService/InstallBuild`（403）。客户端为每个节点建一个 base URL 为 `/nodes/{node}` 的 Connect transport（见 `web/src/rpc/client.ts`）。终端 I/O 是例外：浏览器通过 WebSocket 连 hub 上的 `TerminalService/AttachTerminal`，每帧是一条 protobuf 消息，hub 再把它桥接到节点的 bidi stream。
+- **按路径前缀路由**：hub 把 `/nodes/{node}/<procedure>` 去掉前缀后原样反向代理给节点，不解码消息体，所以给 `molchuan.node.v1` 加 RPC 不用改 hub；代理层对外拒绝 `internal/*`、`SystemService/Shutdown`、`SystemService/OpenControlBridge`、`SystemService/SyncRoster` 和 `SystemService/InstallBuild`（403）。客户端为每个节点建一个 base URL 为 `/nodes/{node}` 的 Connect transport（见 `web/src/rpc/client.ts`）。双向流是例外：`TerminalService/AttachTerminal`、`PreviewService/Dial`、`BrowserService/AttachTab` 由客户端通过 WebSocket 连 hub，每帧是一条 protobuf 消息，hub 再把它桥接到节点的 bidi stream。
 - **构建替换**：节点的“构建”指 node 可执行文件的哈希，同时通过 `-ldflags` 注入 `internal/version.Version`。远端节点的程序装在 `<remote-dir>/bin/<build>/`（反向节点装在 `<root>/bin/<build>/`），一个构建一个不可变目录，旧构建由守护进程启动时自己回收（`node/builds.go`）。hub 连上节点后，两边都是发布版本时只升不降（版本更高才替换，版本相同或更低不降级），任一边是开发构建则按哈希替换（反向节点的开发构建仅由名册的根入口推送）；需要替换且没有进行中的 turn 时，本机/SSH 节点调 `SystemService.Shutdown` 再用新构建 `attach` 拉起，反向节点则由入口经 `SystemService.InstallBuild` 推送程序并由节点校验后原地切换（Unix 上 `syscall.Exec` 保持 PID 不变，Windows 上拉起分离进程后退出），有进行中的 turn 就先沿用旧的，等最后一条 turn 结束再换（见 `hub/nodes/node.go`）。所以改了 node 端代码后，`bin/dist/*` 也要一起重建。
 - **事件同步**：节点上每个会话是一个 actor goroutine（`node/session/session.go`），run goroutine 以外的代码都通过 `do` 把操作投递给它。时间线 item 带会话内单调递增的 `rev`；节点有自己的 `node_seq` 和回放窗口，每次启动换一个 `boot`，hub 的回放窗口只装它自己的事件（节点状态、配对、注册请求）。客户端只开一条 `EventService.Watch`，带入口的游标和每个节点的 `{boot, seq}` 游标，hub 为每个在线节点另开一条节点流转发（`hub/events.go`）：入口的 `hello` 续不上就重拉入口状态，某个节点的 `hello` 续不上就只重拉这个节点；某个会话的 `rev` 断档，就只重拉这个会话。Web 的 `web/src/state/sync.ts`、`timeline.ts` 和安卓的 `state/Store` 是同一套逻辑的两份实现，改了一边要同步另一边。
 - **显示模型在节点端归一化**：各驱动的事件统一转换成 `proto/molchuan/node/v1/item.proto` 里的 item，客户端只负责渲染。
