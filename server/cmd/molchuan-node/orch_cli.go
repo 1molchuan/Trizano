@@ -78,7 +78,7 @@ func runOrchCLI(ctx context.Context, cmd string, args []string) error {
 
 	case "thread":
 		if len(args) == 0 {
-			return errors.New("usage: molchuan-node thread list|read|wait|send|answer|cancel|watch|unwatch|watches ...")
+			return errors.New("usage: molchuan-node thread list|read|wait|send|answer|cancel|archive|watch|unwatch|watches ...")
 		}
 		return runThreadCLI(ctx, args[0], args[1:])
 
@@ -240,6 +240,21 @@ func runThreadCLI(ctx context.Context, sub string, args []string) error {
 		nodeID, sess := splitSessionRef(ref)
 		var res orch.ThreadCancelResponse
 		if err := callOrch(ctx, orch.MethodThreadCancel, orch.ThreadCancelRequest{
+			TargetNode: nodeID,
+			Session:    sess,
+		}, &res); err != nil {
+			return err
+		}
+		return printJSON(res)
+
+	case "archive":
+		ref, _, err := popRef(args)
+		if err != nil {
+			return errors.New("usage: molchuan-node thread archive <ref>")
+		}
+		nodeID, sess := splitSessionRef(ref)
+		var res orch.ThreadArchiveResponse
+		if err := callOrch(ctx, orch.MethodThreadArchive, orch.ThreadArchiveRequest{
 			TargetNode: nodeID,
 			Session:    sess,
 		}, &res); err != nil {
