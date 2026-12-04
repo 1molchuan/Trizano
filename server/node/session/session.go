@@ -45,6 +45,11 @@ type command struct {
 // timeline in memory after it was last asked for anything.
 var timelineIdle = 5 * time.Minute
 
+// agentIdle is how long a session out of a turn, with no task running, keeps
+// its agent process after the agent last reported or the session was last
+// asked for anything. The next message starts the agent again from its handle.
+var agentIdle = 30 * time.Minute
+
 // Session is one conversation. Its fields after mgr are owned by the run
 // goroutine; every other goroutine goes through do.
 type Session struct {
@@ -70,7 +75,9 @@ type Session struct {
 	// unsaved are the items streamed into since they were stored.
 	unsaved map[string]bool
 	// idle fires once the session was left alone for timelineIdle.
-	idle             *time.Timer
+	idle *time.Timer
+	// agentIdle fires once the agent process was left alone for agentIdle.
+	agentIdle        *time.Timer
 	driverToSession  map[string]string
 	sessionToDriver  map[string]string
 	conn             driver.Conn
@@ -115,6 +122,7 @@ func newSession(m *Manager, data *nodev1.Session, handle, pendingContext string,
 		pendingContext: pendingContext,
 		tasks:          make(map[string]*nodev1.Task, len(tasks)),
 		idle:           time.NewTimer(timelineIdle),
+		agentIdle:      time.NewTimer(agentIdle),
 	}
 	for _, t := range tasks {
 		s.tasks[taskID(t.Name)] = t
@@ -136,6 +144,7 @@ func (s *Session) wake() error {
 		}
 	}
 	s.idle.Reset(timelineIdle)
+	s.agentIdle.Reset(agentIdle)
 	return nil
 }
 
@@ -255,9 +264,12 @@ func (s *Session) run() {
 		}
 		// An agent process reports into the timeline whenever it likes, so
 		// only a session without one sleeps.
-		var idle <-chan time.Time
+		var idle, agentIdled <-chan time.Time
 		if s.index != nil && s.conn == nil {
 			idle = s.idle.C
+		}
+		if s.conn != nil {
+			agentIdled = s.agentIdle.C
 		}
 		select {
 		case c := <-s.cmds:
@@ -271,6 +283,7 @@ func (s *Session) run() {
 			c.done <- c.f()
 		case ev, ok := <-events:
 			s.idle.Reset(timelineIdle)
+			s.agentIdle.Reset(agentIdle)
 			if !ok {
 				s.flushStreamed()
 				s.connExited()
@@ -284,6 +297,11 @@ func (s *Session) run() {
 			s.flushStreamed()
 		case <-idle:
 			s.sleep()
+		case <-agentIdled:
+			if s.data.State != nodev1.SessionState_SESSION_STATE_RUNNING && !s.taskRunning() {
+				s.closeConn()
+				s.sleep()
+			}
 		case <-s.quit:
 			if s.conn != nil {
 				s.closeConn()
@@ -1478,6 +1496,15 @@ func (s *Session) turnEnded(err error, usage driver.Usage, unconsumedSteers []st
 
 // connExited handles the agent process ending. It is started again on the
 // next message, resuming the conversation by its handle.
+func (s *Session) taskRunning() bool {
+	for _, t := range s.tasks {
+		if t.State == nodev1.TaskState_TASK_STATE_RUNNING {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Session) connExited() {
 	err := s.conn.Err()
 	s.conn = nil
