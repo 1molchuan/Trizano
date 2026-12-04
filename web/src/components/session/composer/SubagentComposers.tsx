@@ -8,7 +8,6 @@ import { useSessionHandlers } from "~/components/session/useSessionHandlers";
 import type { SubagentRef } from "~/lib/subagents";
 import { nodeApi } from "~/rpc/client";
 import { panes, wsKey } from "~/state/panes";
-import type { SplitSide } from "~/state/split";
 import { useNode, useSession, useTasks, useTimeline } from "~/state/store";
 import { attempt } from "~/state/toast";
 
@@ -16,14 +15,14 @@ export function DelegatedSubagentComposer({
   nodeId,
   sessionName,
   scope,
-  side,
+  paneId,
   onOpenSubagent,
   onHeightChange,
 }: {
   nodeId: string;
   sessionName: string;
   scope: string;
-  side?: SplitSide;
+  paneId?: string;
   onOpenSubagent: (ref: SubagentRef) => void;
   onHeightChange: (px: number) => void;
 }) {
@@ -50,7 +49,7 @@ export function DelegatedSubagentComposer({
       placeholder="继续和子代理对话"
       onOpenSubagent={onOpenSubagent}
       onHeightChange={onHeightChange}
-      side={side}
+      paneId={paneId}
     />
   );
 }

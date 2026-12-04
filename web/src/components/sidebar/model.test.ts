@@ -194,14 +194,14 @@ describe("sidebar model", () => {
     expect(nodeFolderLists("off", offline, "activity", "wait", none).shown).toEqual([]);
   });
 
-  it("offers every other listed session for a split, most recently active first", () => {
+  it("offers every listed session not already open in the split tree, most recently active first", () => {
     const many = {
       c: node("c", ["workspaces/w"], Array.from({ length: 20 }, (_, i) => session(`s${i}`, "workspaces/w", i))),
       d: node("d", ["workspaces/w"], [session("remote", "workspaces/w", 30), session("hidden", "workspaces/w", 40, archived)]),
     };
-    const offered = splitCandidates(many, ["c", "d"], "c", "sessions/s19");
-    expect(offered).toHaveLength(20);
-    expect(ids(offered).slice(0, 3)).toEqual(["remote", "s18", "s17"]);
+    const offered = splitCandidates(many, ["c", "d"], new Set(["c/sessions/s19", "d/sessions/remote"]));
+    expect(offered).toHaveLength(19);
+    expect(ids(offered).slice(0, 3)).toEqual(["s18", "s17", "s16"]);
     expect(offered.at(-1)!.session.title).toBe("s0");
   });
 });

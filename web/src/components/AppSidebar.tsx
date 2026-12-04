@@ -1,4 +1,4 @@
-import { Link, useLocation, useNavigate, useParams } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { BarChart3Icon, PlusIcon, ServerIcon, SquarePenIcon } from "lucide-react";
 import { useEffect, useMemo, useRef } from "react";
 
@@ -19,6 +19,7 @@ import { useCommand } from "~/lib/keybindings";
 import { isUnseenCompletion, useSeenRevision } from "~/lib/seen";
 import { getSetting, useSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
+import { focusedLeaf, useFocusedContent, useSplitSession } from "~/state/split";
 import { sessionIdOf, useAppStore } from "~/state/store";
 
 export function AppSidebar() {
@@ -127,14 +128,16 @@ function useAwayOnNavigate() {
   }, [href, setOpenMobile]);
 }
 
-/** Opens the new session page, starting from the place of the session on screen. */
+/** Opens the new session page, starting from the place of the focused session on screen. */
 export function useStartSession(): () => void {
   const navigate = useNavigate();
-  const params = useParams({ strict: false });
-  const workspace = useAppStore((s) =>
-    params.node && params.session ? s.nodes[params.node]?.sessions[`sessions/${params.session}`]?.workspace : undefined,
-  );
-  return () => void navigate({ to: "/", search: workspace ? { node: params.node, workspace } : {} });
+  const pathname = useLocation({ select: (l) => l.pathname });
+  const inStage = pathname === "/" || pathname.startsWith("/s/");
+  const focused = useFocusedContent();
+  const nodeId = inStage && focused.kind === "session" ? focused.nodeId : undefined;
+  const sessionName = inStage && focused.kind === "session" ? focused.sessionName : undefined;
+  const workspace = useAppStore((s) => (nodeId && sessionName ? s.nodes[nodeId]?.sessions[sessionName]?.workspace : undefined));
+  return () => void navigate({ to: "/", search: nodeId && workspace ? { node: nodeId, workspace } : {} });
 }
 
 /**
@@ -145,7 +148,8 @@ export function useStartSession(): () => void {
 export function SidebarCommands() {
   const { toggleSidebar } = useSidebar();
   const navigate = useNavigate();
-  const params = useParams({ strict: false });
+  const pathname = useLocation({ select: (l) => l.pathname });
+  const inStage = pathname === "/" || pathname.startsWith("/s/");
   const startSession = useStartSession();
 
   const step = (by: 1 | -1) => {
@@ -158,7 +162,8 @@ export function SidebarCommands() {
       useSidebarView.getState(),
       getSetting("hideChildSessions"),
     );
-    const at = order.findIndex((p) => p.nodeId === params.node && sessionIdOf(p.session.name) === params.session);
+    const cur = inStage ? focusedLeaf(useSplitSession.getState()).content : undefined;
+    const at = cur?.kind === "session" ? order.findIndex((p) => p.nodeId === cur.nodeId && p.session.name === cur.sessionName) : -1;
     const next = order[at === -1 ? (by === 1 ? 0 : order.length - 1) : at + by];
     if (next) void navigate({ to: "/s/$node/$session", params: { node: next.nodeId, session: sessionIdOf(next.session.name) } });
   };

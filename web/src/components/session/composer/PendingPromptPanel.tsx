@@ -13,7 +13,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { cn, isComposing } from "~/lib/utils";
 import type { PromptDraft } from "~/state/drafts";
 import { isTopOverlay, useOverlay } from "~/state/overlay";
-import { sideFocused, type SplitSide } from "~/state/split";
+import { paneFocused } from "~/state/split";
 
 /** Answers a prompt; resolves to whether the node took the answer. */
 export type AnswerFn = (item: Item, option: string, answers?: string[][], text?: string) => Promise<boolean>;
@@ -119,7 +119,7 @@ export function usePromptSlots({
   setHeld,
   onAnswer,
   markdown = {},
-  side,
+  paneId,
 }: {
   item: Item | undefined;
   /** The way to the other pending prompts, when the caller shows one of several. */
@@ -131,8 +131,8 @@ export function usePromptSlots({
   setHeld: (f: (held: Draft | undefined) => Draft) => void;
   onAnswer: AnswerFn;
   markdown?: MarkdownHandlers;
-  /** The split side the composer is on: its keys act while that side is focused. */
-  side?: SplitSide;
+  /** The split pane the composer is in: its keys act while that pane is focused. */
+  paneId?: string;
 }): PromptSlots {
   const [answering, setAnswering] = useState<string>(); // the prompt an answer went to
   const prompt = item?.body.case === "prompt" ? item.body.value : undefined;
@@ -179,10 +179,10 @@ export function usePromptSlots({
       ),
     };
   })();
-  useDigitShortcuts(slots?.choose);
+  useDigitShortcuts(slots?.choose, paneId);
   // Esc denies a waiting approval, and Enter allows it once, while no field has the keys and nothing is open over it.
-  useOverlay("approval", slots?.deny !== undefined, () => slots!.deny!(), () => !typing() && sideFocused(side));
-  useEnterAllows(slots?.allow);
+  useOverlay("approval", slots?.deny !== undefined, () => slots!.deny!(), () => !typing() && paneFocused(paneId));
+  useEnterAllows(slots?.allow, paneId);
   return slots ?? {};
 }
 
@@ -193,7 +193,7 @@ const typing = () => document.activeElement?.closest(TEXT_FIELD) != null;
 const CONTROL = `${TEXT_FIELD}, button, a[href], [role=button], [role=tab], [role=menuitem], [role=option], [role=checkbox], [role=radio]`;
 
 /** Enter allows the shown approval once, while it is what Esc would answer too and no control has the keyboard. */
-function useEnterAllows(allow: (() => void) | undefined) {
+function useEnterAllows(allow: (() => void) | undefined, paneId: string | undefined) {
   const latest = useRef(allow);
   useEffect(() => {
     latest.current = allow;
@@ -203,13 +203,13 @@ function useEnterAllows(allow: (() => void) | undefined) {
     if (!on) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Enter" || e.defaultPrevented || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || isComposing(e)) return;
-      if ((e.target as Element).closest(CONTROL) || !isTopOverlay("approval")) return;
+      if (!paneFocused(paneId) || (e.target as Element).closest(CONTROL) || !isTopOverlay("approval")) return;
       e.preventDefault();
       latest.current?.();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [on]);
+  }, [on, paneId]);
 }
 
 /** ‹ 1 / N ›: the shown prompt among those waiting. */
@@ -230,11 +230,11 @@ function PendingSwitcher({ nav }: { nav: PendingNav }) {
 }
 
 /** Keys 1–9 pick a choice, unless the person is typing somewhere. */
-function useDigitShortcuts(choose: ((i: number) => void) | undefined) {
+function useDigitShortcuts(choose: ((i: number) => void) | undefined, paneId: string | undefined) {
   useEffect(() => {
     if (!choose) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !paneFocused(paneId)) return;
       const target = e.target as HTMLElement;
       if (target.isContentEditable || target.closest("input, textarea, select, [role=dialog], [data-slot$=popup]")) return;
       const digit = Number.parseInt(e.key, 10);
@@ -244,7 +244,7 @@ function useDigitShortcuts(choose: ((i: number) => void) | undefined) {
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [choose]);
+  }, [choose, paneId]);
 }
 
 interface SlotArgs {

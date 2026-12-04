@@ -2,7 +2,7 @@
 // apps/web/src/components/sidebar/SidebarThreadRow.tsx.
 
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import { Link, useParams } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { ArchiveIcon, ChevronDownIcon, GitBranchIcon, SparklesIcon } from "lucide-react";
 import {
   cloneElement,
@@ -26,6 +26,7 @@ import { ContextMenu, ContextMenuPopup, ContextMenuTrigger } from "~/components/
 import { Hint } from "~/components/ui/hint";
 import { useSetting } from "~/lib/settings";
 import { cn, isComposing } from "~/lib/utils";
+import { useFocusedContent } from "~/state/split";
 import { sessionIdOf, useNode } from "~/state/store";
 
 import { MAX_TREE_DEPTH, type ChildStats } from "./model";
@@ -60,9 +61,11 @@ export function SessionRow({
   onToggleChildren?: () => void;
   remoteNodeTitle?: string;
 }) {
-  const params = useParams({ strict: false });
+  const pathname = useLocation({ select: (l) => l.pathname });
+  const inStage = pathname === "/" || pathname.startsWith("/s/");
+  const focused = useFocusedContent();
   const id = sessionIdOf(session.name);
-  const active = params.node === nodeId && params.session === id;
+  const active = inStage && focused.kind === "session" && focused.nodeId === nodeId && focused.sessionName === session.name;
   const status = useSessionStatus(nodeId, session);
   const [renaming, setRenaming] = useState(false);
   const actions = useSessionActions(nodeId, session, { onRename: () => setRenaming(true) });

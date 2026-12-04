@@ -31,14 +31,20 @@ export function ImportNativeDialog({
   nodeId,
   workspaceName,
   workspaceTitle,
+  onOpened,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   nodeId: string;
   workspaceName: string;
   workspaceTitle: string;
+  onOpened?: (nodeId: string, sessionName: string) => void;
 }) {
   const navigate = useNavigate();
+  const openSession = (sessionName: string) => {
+    if (onOpened) onOpened(nodeId, sessionName);
+    else void navigate({ to: "/s/$node/$session", params: { node: nodeId, session: sessionIdOf(sessionName) } });
+  };
   const agents = useNode(nodeId)?.agents;
   const [list, setList] = useState<NativeSession[]>([]);
   const [loading, setLoading] = useState(false);
@@ -78,10 +84,7 @@ export function ImportNativeDialog({
       toast("已导入原生会话", `共载入 ${res.importedItems} 条记录，可直接继续对话`, { tone: "success", duration: 3000 });
     }
     onOpenChange(false);
-    void navigate({
-      to: "/s/$node/$session",
-      params: { node: nodeId, session: sessionIdOf(res.session.name) },
-    });
+    openSession(res.session.name);
   };
 
   return (
@@ -163,10 +166,7 @@ export function ImportNativeDialog({
                             size="xs"
                             onClick={() => {
                               onOpenChange(false);
-                              void navigate({
-                                to: "/s/$node/$session",
-                                params: { node: nodeId, session: sessionIdOf(ns.importedSession) },
-                              });
+                              openSession(ns.importedSession);
                             }}
                           >
                             <ExternalLinkIcon className="size-3" />

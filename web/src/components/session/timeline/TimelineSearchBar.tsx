@@ -7,6 +7,7 @@ import { Button } from "~/components/ui/button";
 import { useSetting } from "~/lib/settings";
 import { isComposing } from "~/lib/utils";
 import { useOverlay } from "~/state/overlay";
+import { paneFocused } from "~/state/split";
 
 function searchableText(it: Item): string {
   switch (it.body.case) {
@@ -56,11 +57,13 @@ export function matchIndex(matches: string[], selected: { id: string; at: number
 export function TimelineSearchBar({
   open,
   items,
+  paneId,
   onClose,
   onSelectMatch,
 }: {
   open: boolean;
   items: Item[] | undefined;
+  paneId?: string;
   onClose: () => void;
   onSelectMatch: (itemId: string) => void;
 }) {
@@ -88,8 +91,8 @@ export function TimelineSearchBar({
     if (open && first !== undefined) onSelectMatch(first);
   }, [query, open]);
 
-  // Esc closes the bar from anywhere, once whatever is open over it has closed.
-  useOverlay("bar", open, onClose);
+  // Esc closes the bar from anywhere in the focused pane, once whatever is open over it has closed.
+  useOverlay("bar", open, onClose, () => paneFocused(paneId));
 
   if (!open) return null;
 

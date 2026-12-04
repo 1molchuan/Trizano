@@ -84,6 +84,17 @@ describe("matches", () => {
     expect(win.matches(key({ key: "\\", code: "Backslash", ctrlKey: true }), "mod+\\")).toBe(true);
     expect(win.keysLabel("mod+\\")).toBe("Ctrl+\\");
   });
+
+  it("matches the multi-pane split shortcuts across platforms", async () => {
+    const mac = await on("mac");
+    expect(mac.matches(key({ key: "∂", code: "KeyD", metaKey: true, altKey: true }), mac.keysOf("split.right"))).toBe(true);
+    expect(mac.matches(key({ key: "Î", code: "KeyD", metaKey: true, altKey: true, shiftKey: true }), mac.keysOf("split.down"))).toBe(true);
+    expect(mac.matches(key({ key: "≈", code: "KeyX", metaKey: true, altKey: true }), mac.keysOf("split.close"))).toBe(true);
+    const win = await on("windows");
+    expect(win.matches(key({ key: "d", code: "KeyD", ctrlKey: true, altKey: true }), win.keysOf("split.right"))).toBe(true);
+    expect(win.matches(key({ key: "D", code: "KeyD", ctrlKey: true, altKey: true, shiftKey: true }), win.keysOf("split.down"))).toBe(true);
+    expect(win.matches(key({ key: "x", code: "KeyX", ctrlKey: true, altKey: true }), win.keysOf("split.close"))).toBe(true);
+  });
 });
 
 describe("keysLabel", () => {
