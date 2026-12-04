@@ -16,6 +16,7 @@ const MAX_SCALE = 3;
 const INITIAL_MAX_SCALE = 1.15;
 const NARROW_WIDTH_PX = 640;
 const NARROW_MIN_INITIAL_SCALE = 0.7;
+const DESKTOP_FIT_ALL_MIN_SCALE = 0.6;
 const DRAG_THRESHOLD_PX = 5;
 
 interface ViewportTransform {
@@ -31,18 +32,25 @@ function clamp(v: number, min: number, max: number): number {
 function fitTransform(graph: DiscussionGraph, vw: number, vh: number): ViewportTransform {
   const contentW = Math.max(graph.width, 1) + CANVAS_PAD * 2;
   const contentH = Math.max(graph.height, 1) + CANVAS_PAD * 2;
+  const fitW = vw / contentW;
   if (vw < NARROW_WIDTH_PX) {
     const scale = clamp(
-      Math.min(Math.max(vw / contentW, NARROW_MIN_INITIAL_SCALE), INITIAL_MAX_SCALE),
+      Math.min(Math.max(fitW, NARROW_MIN_INITIAL_SCALE), INITIAL_MAX_SCALE),
       MIN_SCALE,
       MAX_SCALE,
     );
     return { tx: CANVAS_PAD * scale, ty: CANVAS_PAD * scale, scale };
   }
-  const scale = clamp(Math.min(vw / contentW, INITIAL_MAX_SCALE), MIN_SCALE, MAX_SCALE);
+  const fitAll = Math.min(fitW, vh / contentH);
+  if (fitAll >= DESKTOP_FIT_ALL_MIN_SCALE) {
+    const scale = clamp(Math.min(fitAll, INITIAL_MAX_SCALE), MIN_SCALE, MAX_SCALE);
+    const tx = contentW * scale < vw ? (vw - contentW * scale) / 2 + CANVAS_PAD * scale : CANVAS_PAD * scale;
+    const ty = contentH * scale < vh ? (vh - contentH * scale) / 2 + CANVAS_PAD * scale : CANVAS_PAD * scale;
+    return { tx, ty, scale };
+  }
+  const scale = clamp(Math.min(fitW, INITIAL_MAX_SCALE), MIN_SCALE, MAX_SCALE);
   const tx = contentW * scale < vw ? (vw - contentW * scale) / 2 + CANVAS_PAD * scale : CANVAS_PAD * scale;
-  const ty = contentH * scale < vh ? (vh - contentH * scale) / 2 + CANVAS_PAD * scale : CANVAS_PAD * scale;
-  return { tx, ty, scale };
+  return { tx, ty: CANVAS_PAD * scale, scale };
 }
 
 function useCoarsePointer(): boolean {

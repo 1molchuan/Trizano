@@ -68,6 +68,7 @@ const ALIASES: Record<string, string> = {
   timer: "systemd",
   gql: "graphql",
   svg: "xml",
+  star: "python",
 };
 
 /** Shiki language ids whose VS Code Seti languageIds key differs. */

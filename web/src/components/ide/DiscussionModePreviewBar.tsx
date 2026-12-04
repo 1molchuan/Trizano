@@ -193,119 +193,133 @@ export function DiscussionModePreviewBar({
     <>
       <div
         className={cn(
-          "flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b px-2.5 py-1.5 text-xs",
+          "@container/mode-bar flex shrink-0 flex-col gap-1 border-b px-2.5 py-1.5 text-xs",
           error
             ? "border-destructive/30 bg-error-surface text-destructive-foreground"
             : "border-divider bg-sidebar/65 text-foreground",
         )}
       >
-        {matched.length > 1 && (
-          <select
-            aria-label="选择预览模式"
-            value={activeInfo?.mode?.id ?? ""}
-            onChange={(e) => setPickedId(e.target.value)}
-            className="max-w-40 truncate rounded-md border border-border/80 bg-background/80 px-1.5 py-0.5 text-foreground text-xs outline-none focus:border-clay/50"
-          >
-            {matched.map((info, idx) => {
-              const id = info.mode?.id ?? "";
-              const label = info.mode?.title || id || `条目 ${idx + 1}`;
-              return (
-                <option key={`${id}:${idx}`} value={id}>
-                  {label}
-                </option>
-              );
-            })}
-          </select>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          {matched.length > 1 && (
+            <select
+              aria-label="选择预览模式"
+              value={activeInfo?.mode?.id ?? ""}
+              onChange={(e) => setPickedId(e.target.value)}
+              className="max-w-40 truncate rounded-md border border-border/80 bg-background/80 px-1.5 py-0.5 text-foreground text-xs outline-none focus:border-clay/50"
+            >
+              {matched.map((info, idx) => {
+                const id = info.mode?.id ?? "";
+                const label = info.mode?.title || id || `条目 ${idx + 1}`;
+                return (
+                  <option key={`${id}:${idx}`} value={id}>
+                    {label}
+                  </option>
+                );
+              })}
+            </select>
+          )}
+
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+            {loading ? (
+              <>
+                <Spinner className="size-3 shrink-0" />
+                <span className="text-muted-foreground">
+                  正在校验并试跑「{activeTitle}」…
+                </span>
+              </>
+            ) : error ? (
+              errorLoc ? (
+                <button
+                  type="button"
+                  onClick={() => jumpToError(errorLoc)}
+                  title={`跳转到第 ${errorLoc.line} 行，第 ${errorLoc.column} 列`}
+                  className="min-w-0 cursor-pointer break-words text-left underline-offset-2 hover:underline"
+                >
+                  ⚠ {error}
+                </button>
+              ) : (
+                <span className="min-w-0 break-words">⚠ {error}</span>
+              )
+            ) : graph ? (
+              <span className="inline-flex items-center gap-1 font-medium">
+                <span className="text-success-foreground">✓</span>
+                <span>{activeTitle}</span>
+              </span>
+            ) : null}
+
+            {dirty && (
+              <span className="shrink-0 rounded-full border border-amber-500/35 bg-amber-500/12 px-1.5 py-0.5 text-[10px] text-amber-700 dark:text-amber-300">
+                未保存（保存后刷新预览）
+              </span>
+            )}
+          </div>
+
+          <div className="ms-auto flex shrink-0 flex-wrap items-center gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="chip"
+              disabled={loading}
+              onClick={() => setRunSeq((n) => n + 1)}
+              className="h-6 gap-1 px-2 text-xs"
+            >
+              <RotateCwIcon className="size-3" />
+              <span>重新试跑</span>
+            </Button>
+            {!loading && !error && graph && activeMode && (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="chip"
+                  onClick={() => setDialogOpen(true)}
+                  className="h-6 gap-1 border-clay/35 px-2 text-clay text-xs hover:bg-clay/10"
+                >
+                  <GitForkIcon className="size-3" />
+                  <span>查看流程图</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="chip"
+                  onClick={() =>
+                    void navigate({
+                      to: "/",
+                      search: {
+                        node: nodeId,
+                        workspace: workspace.name,
+                        kind: "discussion",
+                        mode: activeMode.id,
+                      },
+                    })
+                  }
+                  className="h-6 gap-0.5 px-2 text-xs"
+                >
+                  <span>去建房试用</span>
+                  <ArrowUpRightIcon className="size-3" />
+                </Button>
+                <span className="hidden ps-1 text-[11px] text-muted-foreground @[48rem]/mode-bar:inline">
+                  仅影响新建讨论室
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+
+        {!loading && !error && graph && graph.stages.length > 0 && (
+          <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[11px] text-muted-foreground">
+            {graph.stages.map((stage, idx) => (
+              <span key={`${idx}:${stage}`} className="inline-flex items-center gap-1">
+                {idx > 0 && (
+                  <span aria-hidden className="text-muted-foreground/55">
+                    →
+                  </span>
+                )}
+                <span>{stage}</span>
+              </span>
+            ))}
+          </div>
         )}
-
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          {loading ? (
-            <>
-              <Spinner className="size-3 shrink-0" />
-              <span className="truncate text-muted-foreground">
-                正在校验并试跑「{activeTitle}」…
-              </span>
-            </>
-          ) : error ? (
-            errorLoc ? (
-              <button
-                type="button"
-                onClick={() => jumpToError(errorLoc)}
-                title={`跳转到第 ${errorLoc.line} 行，第 ${errorLoc.column} 列`}
-                className="min-w-0 cursor-pointer truncate text-left underline-offset-2 hover:underline"
-              >
-                ⚠ {error}
-              </button>
-            ) : (
-              <span className="min-w-0 truncate" title={error}>
-                ⚠ {error}
-              </span>
-            )
-          ) : graph ? (
-            <span className="min-w-0 truncate" title={`${activeTitle} · ${graph.stages.join(" → ")}`}>
-              <span className="font-medium text-success-foreground">✓</span>{" "}
-              <span className="font-medium">{activeTitle}</span>
-              {graph.stages.length > 0 && (
-                <span className="text-muted-foreground"> · {graph.stages.join(" → ")}</span>
-              )}
-            </span>
-          ) : null}
-
-          {dirty && (
-            <span className="shrink-0 rounded-full border border-amber-500/35 bg-amber-500/12 px-1.5 py-0.5 text-[10px] text-amber-700 dark:text-amber-300">
-              未保存（保存后刷新预览）
-            </span>
-          )}
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1">
-          <Button
-            type="button"
-            variant="ghost"
-            size="chip"
-            disabled={loading}
-            onClick={() => setRunSeq((n) => n + 1)}
-            className="h-6 gap-1 px-2 text-xs"
-          >
-            <RotateCwIcon className="size-3" />
-            <span>重新试跑</span>
-          </Button>
-          {!loading && !error && graph && activeMode && (
-            <>
-              <Button
-                type="button"
-                variant="outline"
-                size="chip"
-                onClick={() => setDialogOpen(true)}
-                className="h-6 gap-1 border-clay/35 px-2 text-clay text-xs hover:bg-clay/10"
-              >
-                <GitForkIcon className="size-3" />
-                <span>查看流程图</span>
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="chip"
-                onClick={() =>
-                  void navigate({
-                    to: "/",
-                    search: {
-                      node: nodeId,
-                      workspace: workspace.name,
-                      kind: "discussion",
-                      mode: activeMode.id,
-                    },
-                  })
-                }
-                className="h-6 gap-0.5 px-2 text-xs"
-              >
-                <span>去建房试用</span>
-                <ArrowUpRightIcon className="size-3" />
-              </Button>
-              <span className="ps-1 text-[11px] text-muted-foreground">仅影响新建讨论室</span>
-            </>
-          )}
-        </div>
       </div>
 
       {graph && (

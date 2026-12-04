@@ -30,6 +30,7 @@ import {
 } from "~/lib/discussion";
 import { cn } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
+import { acceptUnreviewedPaths, pendingReviewPaths, watchReview } from "~/state/review";
 import { attempt } from "~/state/toast";
 
 const PREVIEW_DEBOUNCE_MS = 400;
@@ -100,6 +101,9 @@ export function DiscussionSetup({
     () => (previewPayload ? JSON.stringify({ nodeId, workspace, modesVersion, discussion: previewPayload }) : ""),
     [nodeId, workspace, modesVersion, previewPayload],
   );
+
+  // Keep the workspace's pending review list loaded so mode create/delete only auto-accepts newly touched files.
+  useEffect(() => (nodeId && workspace ? watchReview(nodeId, workspace) : undefined), [nodeId, workspace]);
 
   // Clear stale preview when switching machine or workspace.
   useEffect(() => {
@@ -194,9 +198,12 @@ export function DiscussionSetup({
           },
     );
     if (!yes) return;
-    const res = await attempt("无法创建覆盖副本", () =>
-      nodeApi(nodeId).sessions.createDiscussionMode({ workspace, from: mode.id, override: true }),
-    );
+    const res = await attempt("无法创建覆盖副本", async () => {
+      const pendingBefore = await pendingReviewPaths(nodeId, workspace);
+      const created = await nodeApi(nodeId).sessions.createDiscussionMode({ workspace, from: mode.id, override: true });
+      await acceptUnreviewedPaths(nodeId, workspace, pendingBefore, [created.manifestPath, created.scriptPath]);
+      return created;
+    });
     if (!res) return;
     onModesChanged();
     void navigate(ideLink(nodeId, workspace, undefined, { file: res.scriptPath, mode: res.id }));
@@ -211,9 +218,12 @@ export function DiscussionSetup({
       destructive: true,
     });
     if (!yes) return;
-    const res = await attempt("无法恢复默认", () =>
-      nodeApi(nodeId).sessions.deleteDiscussionMode({ workspace, id: mode.id }),
-    );
+    const res = await attempt("无法恢复默认", async () => {
+      const pendingBefore = await pendingReviewPaths(nodeId, workspace);
+      const deleted = await nodeApi(nodeId).sessions.deleteDiscussionMode({ workspace, id: mode.id });
+      await acceptUnreviewedPaths(nodeId, workspace, pendingBefore, deleted.paths);
+      return deleted;
+    });
     if (res) onModesChanged();
   };
 
@@ -226,9 +236,12 @@ export function DiscussionSetup({
       destructive: true,
     });
     if (!yes) return;
-    const res = await attempt("无法删除模式", () =>
-      nodeApi(nodeId).sessions.deleteDiscussionMode({ workspace, id: mode.id }),
-    );
+    const res = await attempt("无法删除模式", async () => {
+      const pendingBefore = await pendingReviewPaths(nodeId, workspace);
+      const deleted = await nodeApi(nodeId).sessions.deleteDiscussionMode({ workspace, id: mode.id });
+      await acceptUnreviewedPaths(nodeId, workspace, pendingBefore, deleted.paths);
+      return deleted;
+    });
     if (res) onModesChanged();
   };
 

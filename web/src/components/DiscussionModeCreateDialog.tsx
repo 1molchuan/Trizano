@@ -22,6 +22,7 @@ import { cn } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { updateDraft } from "~/state/drafts";
 import { wsKey } from "~/state/panes";
+import { acceptUnreviewedPaths, pendingReviewPaths } from "~/state/review";
 
 export type CreateModeTab = "agent" | "manual";
 
@@ -140,6 +141,7 @@ function CreateModeForm({
     setCreating(true);
     setError(null);
     try {
+      const pendingBefore = await pendingReviewPaths(nodeId, workspace);
       const res = await nodeApi(nodeId).sessions.createDiscussionMode({
         workspace,
         from: template,
@@ -147,6 +149,7 @@ function CreateModeForm({
         id: trimmedId,
         title: trimmedTitle,
       });
+      await acceptUnreviewedPaths(nodeId, workspace, pendingBefore, [res.manifestPath, res.scriptPath]);
       onCreated();
       onCancel();
       void navigate(ideLink(nodeId, workspace, undefined, { file: res.scriptPath, mode: res.id }));
