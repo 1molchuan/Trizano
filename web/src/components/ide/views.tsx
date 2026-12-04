@@ -15,6 +15,7 @@ import { PanePlacementContext } from "~/components/panes/PaneFrame";
 import { acceptAllReview, rejectAllReview, ReviewFileList } from "~/components/session/composer/ChangesDock";
 import { Hint } from "~/components/ui/hint";
 import { Spinner } from "~/components/ui/spinner";
+import { consumeNewFileSignal, useNewFileSignal } from "~/lib/commands";
 import { fileIcon } from "~/lib/fileIcon";
 import { cn, isComposing } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
@@ -57,6 +58,12 @@ export function ViewButton({ label, onClick, children, className }: { label: str
 export function ExplorerView({ nodeId, workspace, active }: { nodeId: string; workspace: Workspace; active: string | null }) {
   const key = wsKey(nodeId, workspace.name);
   const [creating, setCreating] = useState<string | null>(null);
+  const newFileSignal = useNewFileSignal();
+  useEffect(() => {
+    if (newFileSignal?.wsKey !== key) return;
+    consumeNewFileSignal();
+    setCreating(pickedFolder());
+  }, [newFileSignal, key]);
 
   /** The folder a new file goes in: the one picked in the tree, or the picked file's. */
   const pickedFolder = () => {
