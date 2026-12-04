@@ -1,6 +1,6 @@
 # 网络拓扑与数据路径
 
-> 🌐 English version not available yet · **简体中文**
+> 🌐 [English](Network-Topology.md) · **简体中文**
 
 本页展示 Trizano 从客户端到各节点的端到端网络架构、各类连接的传输与认证方式、hub 反向代理与 WebSocket 桥接机制、桌面端本地代理和跨节点委派链路，适合需要规划网络防火墙、排查连接问题或理解内部通信的读者。
 
@@ -150,7 +150,7 @@ sequenceDiagram
 
 ## 端口与 Socket 速查表
 
-下表列出 Trizano 运行期涉及的所有默认 TCP 端口与 Unix socket（均在源码中核实）：
+下表列出 Trizano 运行期涉及的所有默认 TCP 端口与 Unix socket：
 
 | 地址 / 路径 | 所属进程 | 监听方式 | 说明 |
 |---|---|---|---|

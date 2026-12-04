@@ -1,6 +1,6 @@
 # 安全模型
 
-> 🌐 English version not available yet · **简体中文**
+> 🌐 [English](Security.md) · **简体中文**
 
 本页说明 Trizano 的身份认证、设备配对、会话票据、代理隔离、节点通道权限与威胁模型，适合评估自托管暴露面和排查鉴权问题的运维与安全读者。Trizano 定位为**个人自托管工具**，安全设计追求适度、清晰、无复杂外部依赖——重点把边界划清，讲明白它防什么、不防什么。
 
@@ -15,11 +15,13 @@ hub 通过公开接口 `AuthService.Hello(nonce)` 证明自己持有该私钥：
 
 ## 设备配对与 6 位码
 
-新设备无法自助注册，必须通过 6 位验证码经主人显式批准后才能进入名册（`server/hub/auth/pairing.go`）：
+![设备配对三步流程](../assets/pairing-flow-zh.svg)
+
+新设备无法自助注册，必须通过 6 位验证码经你显式批准后才能进入名册（`server/hub/auth/pairing.go`）：
 
 1. 客户端调用 `AuthService.StartPairing` 提交设备名与凭据类型（`passkey` 或 `device_key`），获得配对 ID、随机 6 位码与证明要求（WebAuthn 创建参数或 32 字节 challenge）。
 2. 客户端完成本地证明后调用 `AuthService.FinishPairing` 提交签名或 passkey 凭据。**只有通过证明（`proven = true`）的配对才能被批准**，同时 hub 日志会打印来源 IP、6 位码和批准命令 `trizano-carbon approve <code>`。
-3. 主人在任一已登录设备的配对审批卡点击批准，或在 hub 本机运行 `trizano-carbon approve <code>`。
+3. 你在任一已登录设备的配对审批卡点击批准，或在 hub 本机运行 `trizano-carbon approve <code>`。
 4. 客户端通过 `AuthService.AwaitPairing` 长轮询（每次最多等待 25 秒）领取 `SignIn`。设备是在取走登录结果的那一刻才签进名册的——批准了却从未取走的配对过期后不留痕迹。
 
 **配对与节点注册的限速与防钓鱼区别**：
@@ -28,7 +30,7 @@ hub 通过公开接口 `AuthService.Hello(nonce)` 证明自己持有该私钥：
 |---|---|---|
 | 有效期 | 3 分钟 | 3 分钟 |
 | 并发与速率限制 | 同时最多 3 个待处理；10 分钟内最多发起 10 次 | 已证明待审批最多 5 个、10 分钟全局最多 20 次；未证明内存上限 64、单 IP 10 分钟最多 10 次；请求体上限 8 KiB |
-| 6 位码可见性 | 公开审批接口可见，由主人核对后点批准 | 公开 `ListNodeEnrollments` 与事件流**不返回 6 位码**，主人必须在 Web/安卓审批卡**手动输入节点终端显示的 6 位码**（连续输错 5 次自动作废），防跨页误点与钓鱼审批；仅本机 `admin.sock` 返回码供 `trizano-carbon pairings` 查看 |
+| 6 位码可见性 | 公开审批接口可见，由你核对后点批准 | 公开 `ListNodeEnrollments` 与事件流**不返回 6 位码**，你必须在 Web/安卓审批卡**手动输入节点终端显示的 6 位码**（连续输错 5 次自动作废），防跨页误点与钓鱼审批；仅本机 `admin.sock` 返回码供 `trizano-carbon pairings` 查看 |
 | 验证码互斥 | 设备配对与节点注册共享去重检查，不会撞码 | 同左 |
 
 ## 两种设备登录方式
@@ -115,3 +117,7 @@ hub 的鉴权中间件（`server/hub/hub.go`）采用默认拒绝策略：除明
 6. **SSH 连接可被同用户复用**：非 Windows hub 启用了 `ControlMaster=auto` / `ControlPersist=10m`，hub 所在机器上的同用户其他进程可以复用 `<data>/ssh/` 里的控制连接。
 7. **会话票据是 30 天持有者凭证**：一旦票据被窃取，在过期前可直接冒用；补救方式是在任一入口**吊销该设备**（仅执行 `Logout` 只在当前入口失效）。
 8. **名册是最终一致的**：发生网络分区时，处于孤立状态的入口会延迟获知某设备或节点的移除事件；网络恢复并完成名册同步后会立刻切断其活跃连接。
+
+## 报告安全漏洞
+
+如果你发现了安全漏洞，请勿提交公开 issue，请通过 GitHub 仓库的 **Private vulnerability reporting** 私下报告。安全修复仅面向最新发布版本提供。

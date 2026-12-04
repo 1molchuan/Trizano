@@ -1,6 +1,6 @@
 # 多入口与容灾
 
-> 🌐 English version not available yet · **简体中文**
+> 🌐 [English](Multi-Entry.md) · **简体中文**
 
 本页解释 Trizano 的多入口架构：如何用名册把多台 hub 机器组成高可用入口组、节点和客户端如何自动发现并切换入口、票据为何跨入口通用，以及入口故障或私钥泄露时如何处理，适合需要多入口容灾部署的运维人员。
 
@@ -18,7 +18,7 @@ flowchart TB
     end
 
     subgraph Entries["入口组（共享同一份名册）"]
-        E1["入口 A（根入口，https://mac.tailnet.ts.net）"]
+        E1["入口 A（根入口，https://mac-mini.tailnet.ts.net）"]
         E2["入口 B（VPS 纯入口，https://code2.example.com）"]
     end
 
