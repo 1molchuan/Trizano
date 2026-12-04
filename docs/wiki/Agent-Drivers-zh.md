@@ -1,6 +1,6 @@
 # 智能体驱动
 
-> 🌐 English version not available yet · **简体中文**
+> 🌐 [English](Agent-Drivers.md) · **简体中文**
 
 本文介绍 Trizano 节点侧的智能体驱动层设计，涵盖 `driver.Driver` 核心与扩展接口、三种内置驱动实现、能力与额度探测、原生会话导入、空闲回收、事件归一化以及接入新 ACP 智能体的步骤，适合开发者与需要深度定制智能体的用户阅读。
 

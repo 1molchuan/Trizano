@@ -1,12 +1,12 @@
 # 开发指南
 
-> 🌐 English version not available yet · **简体中文**
+> 🌐 [English](Development.md) · **简体中文**
 
 本页整理 Trizano 的本地工具链要求、Makefile 目标、测试体系、契约代码生成、工程约定与发版流程，面向参与仓库开发与发布的开发者。整体架构与目录布局见 [架构概览](Architecture-zh.md)。
 
 ## 工具链与 PATH
 
-请确保 `go`、`pnpm`、`buf` 以及 `protoc-gen-go`、`protoc-gen-connect-go` 已安装并在 `PATH` 上。仓库的 `Makefile` 会在执行目标时把 `/usr/local/go/bin`、`$HOME/go/bin` 和 `/opt/node24/bin` 拼到 `PATH` 最前面；在终端里直接调用工具时，请按本机安装路径配置好 `PATH`。
+请确保 `go`、`pnpm`、`buf` 以及 `protoc-gen-go`、`protoc-gen-connect-go` 已安装并在你的 `PATH` 中。仓库的 `Makefile` 会在执行目标前自动把常见安装路径 `/usr/local/go/bin`、`$HOME/go/bin` 和 `/opt/node24/bin` 拼到 `PATH` 最前面；如果在终端里直接调用这些命令，请按你的本机安装位置配置好 `PATH`。
 
 | 工具 / 运行时 | 仓库要求 | 来源核实 | 用途 |
 |---|---|---|---|
@@ -33,7 +33,8 @@ pnpm install
 | `make web` | 运行 `pnpm --filter @molchuan/web build`（`tsc --noEmit && vite build`），输出到 `server/hub/webui/dist` |
 | `make dist` | 以 `CGO_ENABLED=0` 交叉编译 6 个平台的 `trizano-h3`（`linux`/`darwin`/`windows` × `amd64`/`arm64`）到 `bin/dist/` |
 | `make build` | 依次执行 `web`、`dist`，再编译内嵌 Web 的 `bin/trizano-carbon`（`-tags embedweb`）和本机 `bin/trizano-h3` |
-| `make release` | 依次执行 `web`、`dist`、`android`，把 `darwin/arm64` 与 `linux/amd64` 的 hub 发行包、APK 及 `SHA256SUMS` 打进 `bin/release/` |
+| `make hub-release` | 依次执行 `web`、`dist`，把 `linux/amd64`、`linux/arm64`、`darwin/arm64`、`darwin/amd64` 四个平台的 hub 发行包（含 `trizano-carbon`、`trizano-h3` 与 `dist/`）打进 `bin/release/` |
+| `make release` | 依次执行 `hub-release`、`android`，收集全部四个平台的 hub 发行包、Release APK 及 `SHA256SUMS` 到 `bin/release/` |
 | `make test` | 在 `server/` 下依次运行 `go vet ./...`、`GOOS=windows go vet ./...`、`TRIZANO_TEST_SSHD=1 go test -race ./...`，再运行 `pnpm --filter @molchuan/web typecheck` |
 | `make dev` | 先执行 `dist`，构建本机 `bin/trizano-h3` 并启动 `trizano-carbon`（监听 `127.0.0.1:47900`，`--origin http://localhost:5733`） |
 | `make dev-web` | 启动 Vite 开发服务器（`127.0.0.1:5733`），代理 `/molchuan.hub.v1.` 和 `/nodes/` 到 hub；与 `make dev` 开两个终端配对使用 |
@@ -98,11 +99,11 @@ Protobuf 是 hub、节点和三端客户端的唯一契约源，改接口只改 
 - **外部字节进入 proto 前保证合法 UTF-8**：外部进程（SSH、智能体 CLI、git、终端 OSC）的输出在写入 proto3 `string` 前统一用 `strings.ToValidUTF8(s, "\uFFFD")` 清理，按字节截断须落在 UTF-8 字符边界上，避免单条非法字节打断整条事件流。
 - **能力从 CLI 探测，不写死**：模型列表、思考力度、模式、选项与订阅额度一律由驱动从 CLI 实时探测并按 CLI 版本缓存，不在前后端硬编码模型或模式清单（见 [智能体驱动](Agent-Drivers-zh.md)）。
 - **保留扩展接口**：删减或替换功能时保留既有的扩展边界（`driver.Driver`、`nodes.Dialer` 等）。
-- **语言与提交格式**：代码注释和 git commit message 使用英文，commit 严格采用 Conventional Commits 格式（如 `feat(approval): ...`、`fix(sync): ...`、`docs(wiki): ...`）；文档、界面文案与面向用户的错误提示使用中文。
+- **语言与提交格式**：代码注释和 git commit message 使用英文，commit 严格采用 Conventional Commits 格式（如 `feat(approval): ...`、`fix(sync): ...`、`docs(wiki): ...`）；界面文案、面向用户的错误提示与仓库内设计文档使用中文，README 与 wiki 维护中英双语版本并同步更新。
 
 ## 发版流程
 
-推送 `v*` 标签会自动触发 `.github/workflows/desktop.yml` 完成全平台桌面安装包与安卓 APK 的构建和发布，发版前需同步更新各处版本号。
+推送 `v*` 标签会自动触发 `.github/workflows/desktop.yml` 完成全平台桌面安装包、hub 发行包与安卓 APK 的构建和发布，发版前需同步更新客户端版本号（`trizano-carbon` 与 `trizano-h3` 的版本号由 git 标签经 `Makefile` 的 `VERSION` 自动注入）。
 
 ### 1. 同步更新版本号
 
@@ -115,13 +116,14 @@ Protobuf 是 hub、节点和三端客户端的唯一契约源，改接口只改 
 
 ### 2. 打标签触发 CI 与产物命名
 
-提交版本号更新后推送 `v<version>` 标签（例如 `v0.8.0`），`.github/workflows/desktop.yml` 并行执行两个构建任务，全部通过后由 `publish-release` 创建或更新同名 GitHub Release（`gh release upload --clobber`）：
+提交版本号更新后推送 `v<version>` 标签（例如 `v0.9.1`），`.github/workflows/desktop.yml` 并行执行三个构建任务，全部通过后由 `publish-release` 创建或更新同名 GitHub Release（`gh release upload --clobber`）：
 
 - **桌面端（MyGo，调用 `.github/workflows/desktop-go.yml`）**：
   - Ubuntu runner 先在 `desktop-go/` 运行三平台 `go vet` 与 `go test -race ./...`，再交叉产出 Linux（`.deb`、`.rpm`、`.tar.gz`、`install.sh`）和 Windows 安装程序（`*-setup-*.exe`）。
   - macOS runner 产出 `darwin/arm64` 的 `.dmg`。
   - 日常推送到 `main` 且修改 `desktop-go/**` 或 `.github/workflows/desktop-go.yml` 时也会自动触发该 workflow（但不创建 Release）。
-- **安卓 Release APK**：在 `ubuntu-latest` 上使用 JDK 17 运行 `./gradlew :app:assembleRelease`，产物命名为 `trizano_<version>_android.apk`。
+- **Hub 发行包（`build-hub`）**：在 `ubuntu-latest` 上运行 `make hub-release`，产出 `linux/amd64`、`linux/arm64`、`darwin/arm64`、`darwin/amd64` 的 `trizano_<version>_<os>_<arch>.tar.gz`（内含 `trizano-carbon`、`trizano-h3` 及 6 平台 `dist/`）。
+- **安卓 Release APK（`build-android`）**：在 `ubuntu-latest` 上使用 JDK 17 运行 `./gradlew :app:assembleRelease`，产物命名为 `trizano_<version>_android.apk`。
 
 ### 3. 安卓签名 Secrets
 

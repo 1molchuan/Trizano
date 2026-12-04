@@ -1,6 +1,6 @@
 # 多智能体编排
 
-> 🌐 English version not available yet · **简体中文**
+> 🌐 [English](Orchestration.md) · **简体中文**
 
 本文介绍 Trizano 的多智能体委派与跨节点编排机制，包括注入环境与托管技能、`trizano-h3` 编排 CLI 与内置 MCP 服务、智能体编排通道鉴权与跳数控制、跨节点转发桥、watch 回调、worktree 隔离、跨节点交接与只读拦截策略，适合开发者与进阶用户阅读。
 
@@ -85,17 +85,19 @@ flowchart LR
 
 # 3. 跨节点委派到另一台机器（需在目标节点有多个工作区时指定 --workspace）
 "$TRIZANO_CLI" delegate start \
-  --node vps-gpu --workspace workspaces/ml-app \
+  --node gpu-box --workspace workspaces/ml-app \
   --agent codex --watch \
   --task "运行基准测试并汇总显存占用。"
 
 # 4. 读取子会话结果、回应批准并归档
-"$TRIZANO_CLI" thread read vps-gpu/sessions/abc123 --messages --from 1 --to 3
-"$TRIZANO_CLI" thread answer vps-gpu/sessions/abc123 --item perm-1 --option allow
-"$TRIZANO_CLI" thread archive vps-gpu/sessions/abc123
+"$TRIZANO_CLI" thread read gpu-box/sessions/abc123 --messages --from 1 --to 3
+"$TRIZANO_CLI" thread answer gpu-box/sessions/abc123 --item perm-1 --option allow
+"$TRIZANO_CLI" thread archive gpu-box/sessions/abc123
 ```
 
 托管技能同时约定：父智能体向用户汇报结果时使用 `[任务名](trizano-session://<node>/sessions/<id>)` 链接，客户端会渲染为带实时状态且可点击查看子会话时间线的胶囊。
+
+![子会话树与独立 Worktree 分支](../assets/shots/subagents.png)
 
 ## 内置 MCP Server：`trizano-h3 mcp`
 
