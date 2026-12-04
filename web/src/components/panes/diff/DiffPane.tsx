@@ -1,5 +1,5 @@
-// The diff pane: the workspace's uncommitted, staged or unstaged changes, a
-// commit's, or files awaiting review, with a collapsible DiffFileTree, Git write
+// The Git pane's changes view: a work tree's uncommitted, staged or unstaged
+// changes, a commit's, or files awaiting review, with a collapsible DiffFileTree, Git write
 // operations (stage/unstage/discard/commit/push), hunk-level staging, and code
 // line annotations wired straight into AnnotationDock.
 
@@ -24,6 +24,7 @@ import { GetReviewFileResponseSchema, ReviewAvailability } from "@molchuan/proto
 
 import { DiffFileTree, type TreeSection } from "~/components/panes/diff/DiffFileTree";
 import { DiffFileView } from "~/components/panes/diff/DiffFileView";
+import { GitTabs } from "~/components/panes/diff/GitTabs";
 import { jumpTarget } from "~/components/panes/diff/diffTree";
 import { PaneEmpty } from "~/components/panes/PaneEmpty";
 import { PaneButton, PaneFrame } from "~/components/panes/PaneFrame";
@@ -81,16 +82,18 @@ const SCOPES: { value: DiffScope; label: string; empty: string }[] = [
 
 type Result = { files: DiffFile[]; truncated: boolean } | { error: string };
 
-export function DiffPane({ scope, nodeId, workspace }: Pick<PaneProps, "scope" | "nodeId" | "workspace">) {
+/** worktree is a Worktree.path, or "" for the workspace's own work tree, the only one with files awaiting review. */
+export function DiffPane({ scope, nodeId, workspace, worktree }: Pick<PaneProps, "scope" | "nodeId" | "workspace"> & { worktree: string }) {
   const key = wsKey(nodeId, workspace.name);
   const node = useNode(nodeId)!.node;
-  const git = useGitStatus(nodeId, workspace.name, { poll: true });
+  const git = useGitStatus(nodeId, workspace.name, worktree, { poll: true });
   const outsideGit = git.status?.repository === false || (!!git.error && !git.status);
+  const reviewable = worktree === "";
   const chosen = useDiffScope(key);
-  const diffScope = outsideGit ? "session" : chosen;
+  const diffScope = outsideGit ? "session" : chosen === "session" && !reviewable ? "all" : chosen;
   const [tick, setTick] = useState(0);
-  const fetched = useGitFetched(nodeId, workspace.name);
-  const result = useDiff(nodeId, workspace.name, diffScope, git.status?.repository, fetched + tick);
+  const fetched = useGitFetched(nodeId, workspace.name, worktree);
+  const result = useDiff(nodeId, workspace.name, worktree, diffScope, git.status?.repository, fetched + tick);
   const files = result && "files" in result ? result.files : undefined;
 
   const collapsedSetting = useSetting("diffCollapsed");
@@ -159,12 +162,12 @@ export function DiffPane({ scope, nodeId, workspace }: Pick<PaneProps, "scope" |
   };
 
   const handleStage = (paths?: string[], all = false) =>
-    void runGitAction(() => stageFiles(nodeId, workspace.name, { paths, all }));
+    void runGitAction(() => stageFiles(nodeId, workspace.name, worktree, { paths, all }));
 
   // A rename is unstaged with the path it came from, or the index keeps that one deleted.
   const handleUnstage = (paths?: string[], all = false) =>
     void runGitAction(() =>
-      unstageFiles(nodeId, workspace.name, {
+      unstageFiles(nodeId, workspace.name, worktree, {
         paths: paths?.flatMap((p) => {
           const from = statusByPath.get(p)?.fromPath;
           return from ? [from, p] : [p];
@@ -181,24 +184,24 @@ export function DiffPane({ scope, nodeId, workspace }: Pick<PaneProps, "scope" |
       destructive: true,
     });
     if (!ok) return;
-    await runGitAction(() => discardFiles(nodeId, workspace.name, { paths: [path] }));
+    await runGitAction(() => discardFiles(nodeId, workspace.name, worktree, { paths: [path] }));
   };
 
   const handleStageHunk = (file: DiffFile, hunk: DiffHunk) =>
-    void runGitAction(() => stageFiles(nodeId, workspace.name, { patch: hunkPatch(file, hunk) }));
+    void runGitAction(() => stageFiles(nodeId, workspace.name, worktree, { patch: hunkPatch(file, hunk) }));
 
   const handleUnstageHunk = (file: DiffFile, hunk: DiffHunk) =>
-    void runGitAction(() => unstageFiles(nodeId, workspace.name, { patch: hunkPatch(file, hunk) }));
+    void runGitAction(() => unstageFiles(nodeId, workspace.name, worktree, { patch: hunkPatch(file, hunk) }));
 
   const handleCommit = async () => {
     const msg = commitMsg.trim();
     if (!msg) return;
     await runGitAction(async () => {
       if (stagedFiles.length === 0 && unstagedFiles.length > 0) {
-        const st = await stageFiles(nodeId, workspace.name, { all: true });
+        const st = await stageFiles(nodeId, workspace.name, worktree, { all: true });
         if (!st) return;
       }
-      const res = await commitChanges(nodeId, workspace.name, msg);
+      const res = await commitChanges(nodeId, workspace.name, worktree, msg);
       if (res) {
         setCommitMsg("");
         toast("已创建提交", res.sha ? `${res.sha} · ${msg}` : msg, { tone: "success", duration: 2500 });
@@ -209,7 +212,7 @@ export function DiffPane({ scope, nodeId, workspace }: Pick<PaneProps, "scope" |
   const handlePush = async () => {
     await runGitAction(async () => {
       const setUpstream = !git.status?.upstream;
-      const res = await pushBranch(nodeId, workspace.name, setUpstream);
+      const res = await pushBranch(nodeId, workspace.name, worktree, setUpstream);
       if (res) toast("推送成功", res.output || git.status?.branch || "已推送到远端", { tone: "success", duration: 2500 });
     });
   };
@@ -284,14 +287,17 @@ export function DiffPane({ scope, nodeId, workspace }: Pick<PaneProps, "scope" |
     <PaneFrame
       scope={scope}
       kind="diff"
-      title="更改"
+      title="Git"
+      tabs={<GitTabs scope={scope} tab="changes" />}
       actions={
         <>
           <ScopeSelect
             nodeId={nodeId}
             workspace={workspace.name}
+            worktree={worktree}
             status={git.status}
             outsideGit={outsideGit}
+            reviewable={reviewable}
             value={diffScope}
             onChange={(s) => panes.setDiffScope(key, s)}
           />
@@ -478,6 +484,7 @@ function firstLine(file: DiffFile): number | undefined {
 function useDiff(
   nodeId: string,
   workspace: string,
+  worktree: string,
   scope: DiffScope,
   repository: boolean | undefined,
   tick: number,
@@ -514,7 +521,7 @@ function useDiff(
     };
   }, [scope, reviewKey, reviewRev, review, nodeId, workspace, tick]);
 
-  const request = `${nodeId}|${workspace}|${scope}|${ignoreWhitespace}`;
+  const request = `${nodeId}|${workspace}|${worktree}|${scope}|${ignoreWhitespace}`;
   const [fetched, setFetched] = useState<{ request: string; result: Result }>();
   // The files of the last patch by their section: a refetch parses only the
   // files that changed and keeps the others as they were, so their views keep
@@ -528,7 +535,7 @@ function useDiff(
     const commit = scope.startsWith("commit:") ? scope.slice("commit:".length) : "";
     const gitScope = scope === "staged" ? GitDiffScope.STAGED : scope === "unstaged" ? GitDiffScope.UNSTAGED : GitDiffScope.UNSPECIFIED;
     nodeApi(nodeId)
-      .git.getGitDiff({ workspace, scope: gitScope, commit, ignoreWhitespace })
+      .git.getGitDiff({ workspace, worktree, scope: gitScope, commit, ignoreWhitespace })
       .then(
         (res) => {
           if (!live) return;
@@ -567,8 +574,10 @@ function useDiff(
 function ScopeSelect(p: {
   nodeId: string;
   workspace: string;
+  worktree: string;
   status: GitStatus | undefined;
   outsideGit: boolean;
+  reviewable: boolean;
   value: DiffScope;
   onChange: (s: DiffScope) => void;
 }) {
@@ -577,13 +586,13 @@ function ScopeSelect(p: {
   useEffect(() => {
     if (!head) return;
     let live = true;
-    void attempt("无法列出提交", () => nodeApi(p.nodeId).git.listCommits({ workspace: p.workspace, limit: 20 })).then(
+    void attempt("无法列出提交", () => nodeApi(p.nodeId).git.listCommits({ workspace: p.workspace, worktree: p.worktree, limit: 20 })).then(
       (res) => live && res && setCommits(res.commits),
     );
     return () => {
       live = false;
     };
-  }, [p.nodeId, p.workspace, head]);
+  }, [p.nodeId, p.workspace, p.worktree, head]);
 
   const repository = !p.outsideGit;
   const commitItems = commits.map((c) => ({ value: `commit:${c.sha}` as DiffScope, label: `${c.shortSha} ${c.subject}` }));
@@ -597,7 +606,7 @@ function ScopeSelect(p: {
       </SelectTrigger>
       <SelectPopup align="end" className="max-w-80">
         {SCOPES.map((s) => (
-          <SelectItem key={s.value} value={s.value} disabled={!repository && s.value !== "session"}>
+          <SelectItem key={s.value} value={s.value} disabled={s.value === "session" ? !p.reviewable : !repository}>
             {s.label}
           </SelectItem>
         ))}

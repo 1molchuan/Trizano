@@ -98,6 +98,10 @@ const (
 	GitDiffScope_GIT_DIFF_SCOPE_STAGED GitDiffScope = 1
 	// The work tree against the index, untracked files included.
 	GitDiffScope_GIT_DIFF_SCOPE_UNSTAGED GitDiffScope = 2
+	// The work tree, untracked files included, against where HEAD forked from
+	// base_ref (git merge-base base_ref HEAD): the branch's commits and the
+	// changes not committed yet. FAILED_PRECONDITION when they share no commit.
+	GitDiffScope_GIT_DIFF_SCOPE_BRANCH GitDiffScope = 3
 )
 
 // Enum value maps for GitDiffScope.
@@ -106,11 +110,13 @@ var (
 		0: "GIT_DIFF_SCOPE_UNSPECIFIED",
 		1: "GIT_DIFF_SCOPE_STAGED",
 		2: "GIT_DIFF_SCOPE_UNSTAGED",
+		3: "GIT_DIFF_SCOPE_BRANCH",
 	}
 	GitDiffScope_value = map[string]int32{
 		"GIT_DIFF_SCOPE_UNSPECIFIED": 0,
 		"GIT_DIFF_SCOPE_STAGED":      1,
 		"GIT_DIFF_SCOPE_UNSTAGED":    2,
+		"GIT_DIFF_SCOPE_BRANCH":      3,
 	}
 )
 
@@ -372,6 +378,7 @@ func (x *GitFile) GetBinary() bool {
 type GetGitStatusRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Workspace     string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	Worktree      string                 `protobuf:"bytes,2,opt,name=worktree,proto3" json:"worktree,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -409,6 +416,13 @@ func (*GetGitStatusRequest) Descriptor() ([]byte, []int) {
 func (x *GetGitStatusRequest) GetWorkspace() string {
 	if x != nil {
 		return x.Workspace
+	}
+	return ""
+}
+
+func (x *GetGitStatusRequest) GetWorktree() string {
+	if x != nil {
+		return x.Worktree
 	}
 	return ""
 }
@@ -466,9 +480,12 @@ type GetGitDiffRequest struct {
 	// The change this commit made instead; scope is then ignored.
 	Commit string `protobuf:"bytes,4,opt,name=commit,proto3" json:"commit,omitempty"`
 	// Leave out changes in whitespace alone (git diff -w).
-	IgnoreWhitespace bool `protobuf:"varint,5,opt,name=ignore_whitespace,json=ignoreWhitespace,proto3" json:"ignore_whitespace,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	IgnoreWhitespace bool   `protobuf:"varint,5,opt,name=ignore_whitespace,json=ignoreWhitespace,proto3" json:"ignore_whitespace,omitempty"`
+	Worktree         string `protobuf:"bytes,6,opt,name=worktree,proto3" json:"worktree,omitempty"`
+	// The ref GIT_DIFF_SCOPE_BRANCH compares with, e.g. "origin/main".
+	BaseRef       string `protobuf:"bytes,7,opt,name=base_ref,json=baseRef,proto3" json:"base_ref,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetGitDiffRequest) Reset() {
@@ -536,6 +553,20 @@ func (x *GetGitDiffRequest) GetIgnoreWhitespace() bool {
 	return false
 }
 
+func (x *GetGitDiffRequest) GetWorktree() string {
+	if x != nil {
+		return x.Worktree
+	}
+	return ""
+}
+
+func (x *GetGitDiffRequest) GetBaseRef() string {
+	if x != nil {
+		return x.BaseRef
+	}
+	return ""
+}
+
 type GetGitDiffResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// A git patch: "diff --git" sections, one per file.
@@ -598,7 +629,9 @@ type Commit struct {
 	Author   string                 `protobuf:"bytes,4,opt,name=author,proto3" json:"author,omitempty"`
 	Time     *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=time,proto3" json:"time,omitempty"`
 	// Branches and tags pointing at it, e.g. "HEAD -> main", "origin/main".
-	Refs          []string `protobuf:"bytes,6,rep,name=refs,proto3" json:"refs,omitempty"`
+	Refs []string `protobuf:"bytes,6,rep,name=refs,proto3" json:"refs,omitempty"`
+	// Full shas of its parents: none for a root commit, two or more for a merge.
+	Parents       []string `protobuf:"bytes,7,rep,name=parents,proto3" json:"parents,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -675,13 +708,26 @@ func (x *Commit) GetRefs() []string {
 	return nil
 }
 
+func (x *Commit) GetParents() []string {
+	if x != nil {
+		return x.Parents
+	}
+	return nil
+}
+
 type ListCommitsRequest struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	Workspace string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
 	// HEAD when empty.
 	Ref string `protobuf:"bytes,2,opt,name=ref,proto3" json:"ref,omitempty"`
 	// 50 when 0.
-	Limit         int32 `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
+	Limit    int32  `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
+	Worktree string `protobuf:"bytes,4,opt,name=worktree,proto3" json:"worktree,omitempty"`
+	// The commits of every local and remote branch, every tag and HEAD instead
+	// of ref's, children always before their parents (git log --date-order).
+	AllRefs bool `protobuf:"varint,5,opt,name=all_refs,json=allRefs,proto3" json:"all_refs,omitempty"`
+	// Commits to leave out from the start, for the next page.
+	Skip          int32 `protobuf:"varint,6,opt,name=skip,proto3" json:"skip,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -737,9 +783,32 @@ func (x *ListCommitsRequest) GetLimit() int32 {
 	return 0
 }
 
+func (x *ListCommitsRequest) GetWorktree() string {
+	if x != nil {
+		return x.Worktree
+	}
+	return ""
+}
+
+func (x *ListCommitsRequest) GetAllRefs() bool {
+	if x != nil {
+		return x.AllRefs
+	}
+	return false
+}
+
+func (x *ListCommitsRequest) GetSkip() int32 {
+	if x != nil {
+		return x.Skip
+	}
+	return 0
+}
+
 type ListCommitsResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Commits       []*Commit              `protobuf:"bytes,1,rep,name=commits,proto3" json:"commits,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Commits []*Commit              `protobuf:"bytes,1,rep,name=commits,proto3" json:"commits,omitempty"`
+	// More commits follow the last one.
+	HasMore       bool `protobuf:"varint,2,opt,name=has_more,json=hasMore,proto3" json:"has_more,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -779,6 +848,13 @@ func (x *ListCommitsResponse) GetCommits() []*Commit {
 		return x.Commits
 	}
 	return nil
+}
+
+func (x *ListCommitsResponse) GetHasMore() bool {
+	if x != nil {
+		return x.HasMore
+	}
+	return false
 }
 
 type Branch struct {
@@ -861,6 +937,7 @@ func (x *Branch) GetCommitTime() *timestamppb.Timestamp {
 type ListBranchesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Workspace     string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	Worktree      string                 `protobuf:"bytes,2,opt,name=worktree,proto3" json:"worktree,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -898,6 +975,13 @@ func (*ListBranchesRequest) Descriptor() ([]byte, []int) {
 func (x *ListBranchesRequest) GetWorkspace() string {
 	if x != nil {
 		return x.Workspace
+	}
+	return ""
+}
+
+func (x *ListBranchesRequest) GetWorktree() string {
+	if x != nil {
+		return x.Worktree
 	}
 	return ""
 }
@@ -954,7 +1038,8 @@ type SwitchBranchRequest struct {
 	// new local branch tracking it.
 	Branch string `protobuf:"bytes,2,opt,name=branch,proto3" json:"branch,omitempty"`
 	// Create the branch from HEAD.
-	Create        bool `protobuf:"varint,3,opt,name=create,proto3" json:"create,omitempty"`
+	Create        bool   `protobuf:"varint,3,opt,name=create,proto3" json:"create,omitempty"`
+	Worktree      string `protobuf:"bytes,4,opt,name=worktree,proto3" json:"worktree,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1010,6 +1095,13 @@ func (x *SwitchBranchRequest) GetCreate() bool {
 	return false
 }
 
+func (x *SwitchBranchRequest) GetWorktree() string {
+	if x != nil {
+		return x.Worktree
+	}
+	return ""
+}
+
 type SwitchBranchResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Status        *GitStatus             `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
@@ -1063,6 +1155,7 @@ type StageFilesRequest struct {
 	All bool `protobuf:"varint,3,opt,name=all,proto3" json:"all,omitempty"`
 	// Optional unified diff patch to apply to the index (hunk-level staging).
 	Patch         string `protobuf:"bytes,4,opt,name=patch,proto3" json:"patch,omitempty"`
+	Worktree      string `protobuf:"bytes,5,opt,name=worktree,proto3" json:"worktree,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1125,6 +1218,13 @@ func (x *StageFilesRequest) GetPatch() string {
 	return ""
 }
 
+func (x *StageFilesRequest) GetWorktree() string {
+	if x != nil {
+		return x.Worktree
+	}
+	return ""
+}
+
 type StageFilesResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Status        *GitStatus             `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
@@ -1176,6 +1276,7 @@ type UnstageFilesRequest struct {
 	All       bool                   `protobuf:"varint,3,opt,name=all,proto3" json:"all,omitempty"`
 	// Optional unified diff patch to reverse-apply from the index.
 	Patch         string `protobuf:"bytes,4,opt,name=patch,proto3" json:"patch,omitempty"`
+	Worktree      string `protobuf:"bytes,5,opt,name=worktree,proto3" json:"worktree,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1238,6 +1339,13 @@ func (x *UnstageFilesRequest) GetPatch() string {
 	return ""
 }
 
+func (x *UnstageFilesRequest) GetWorktree() string {
+	if x != nil {
+		return x.Worktree
+	}
+	return ""
+}
+
 type UnstageFilesResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Status        *GitStatus             `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
@@ -1286,6 +1394,7 @@ type DiscardFilesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Workspace     string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
 	Paths         []string               `protobuf:"bytes,2,rep,name=paths,proto3" json:"paths,omitempty"`
+	Worktree      string                 `protobuf:"bytes,3,opt,name=worktree,proto3" json:"worktree,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1332,6 +1441,13 @@ func (x *DiscardFilesRequest) GetPaths() []string {
 		return x.Paths
 	}
 	return nil
+}
+
+func (x *DiscardFilesRequest) GetWorktree() string {
+	if x != nil {
+		return x.Worktree
+	}
+	return ""
 }
 
 type DiscardFilesResponse struct {
@@ -1383,6 +1499,7 @@ type CommitChangesRequest struct {
 	Workspace     string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
 	Message       string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
 	Amend         bool                   `protobuf:"varint,3,opt,name=amend,proto3" json:"amend,omitempty"`
+	Worktree      string                 `protobuf:"bytes,4,opt,name=worktree,proto3" json:"worktree,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1436,6 +1553,13 @@ func (x *CommitChangesRequest) GetAmend() bool {
 		return x.Amend
 	}
 	return false
+}
+
+func (x *CommitChangesRequest) GetWorktree() string {
+	if x != nil {
+		return x.Worktree
+	}
+	return ""
 }
 
 type CommitChangesResponse struct {
@@ -1494,6 +1618,7 @@ type PushBranchRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Workspace     string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
 	SetUpstream   bool                   `protobuf:"varint,2,opt,name=set_upstream,json=setUpstream,proto3" json:"set_upstream,omitempty"`
+	Worktree      string                 `protobuf:"bytes,3,opt,name=worktree,proto3" json:"worktree,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1540,6 +1665,13 @@ func (x *PushBranchRequest) GetSetUpstream() bool {
 		return x.SetUpstream
 	}
 	return false
+}
+
+func (x *PushBranchRequest) GetWorktree() string {
+	if x != nil {
+		return x.Worktree
+	}
+	return ""
 }
 
 type PushBranchResponse struct {
@@ -1594,6 +1726,604 @@ func (x *PushBranchResponse) GetStatus() *GitStatus {
 	return nil
 }
 
+type Worktree struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Absolute top of the work tree, with forward slashes like every path the
+	// node gives: what a request's worktree takes.
+	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	// Empty when HEAD is detached.
+	Branch string `protobuf:"bytes,2,opt,name=branch,proto3" json:"branch,omitempty"`
+	// Full commit of HEAD; empty before the first commit.
+	Head        string                 `protobuf:"bytes,3,opt,name=head,proto3" json:"head,omitempty"`
+	HeadSubject string                 `protobuf:"bytes,4,opt,name=head_subject,json=headSubject,proto3" json:"head_subject,omitempty"`
+	HeadTime    *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=head_time,json=headTime,proto3" json:"head_time,omitempty"`
+	// The repository's main work tree, which cannot be removed.
+	Main       bool   `protobuf:"varint,6,opt,name=main,proto3" json:"main,omitempty"`
+	Locked     bool   `protobuf:"varint,7,opt,name=locked,proto3" json:"locked,omitempty"`
+	LockReason string `protobuf:"bytes,8,opt,name=lock_reason,json=lockReason,proto3" json:"lock_reason,omitempty"`
+	// Its directory is gone; git worktree prune, or RemoveWorktree, forgets it.
+	Prunable bool `protobuf:"varint,9,opt,name=prunable,proto3" json:"prunable,omitempty"`
+	// e.g. "origin/main"; empty without an upstream.
+	Upstream string `protobuf:"bytes,10,opt,name=upstream,proto3" json:"upstream,omitempty"`
+	Ahead    int32  `protobuf:"varint,11,opt,name=ahead,proto3" json:"ahead,omitempty"`
+	Behind   int32  `protobuf:"varint,12,opt,name=behind,proto3" json:"behind,omitempty"`
+	// Files changed, staged or not, and untracked files.
+	ChangedFiles int32 `protobuf:"varint,13,opt,name=changed_files,json=changedFiles,proto3" json:"changed_files,omitempty"`
+	// The node's workspaces whose directory lies in this work tree and in no
+	// work tree nested deeper inside it, by resource name.
+	Workspaces    []string `protobuf:"bytes,14,rep,name=workspaces,proto3" json:"workspaces,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Worktree) Reset() {
+	*x = Worktree{}
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Worktree) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Worktree) ProtoMessage() {}
+
+func (x *Worktree) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Worktree.ProtoReflect.Descriptor instead.
+func (*Worktree) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_git_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *Worktree) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *Worktree) GetBranch() string {
+	if x != nil {
+		return x.Branch
+	}
+	return ""
+}
+
+func (x *Worktree) GetHead() string {
+	if x != nil {
+		return x.Head
+	}
+	return ""
+}
+
+func (x *Worktree) GetHeadSubject() string {
+	if x != nil {
+		return x.HeadSubject
+	}
+	return ""
+}
+
+func (x *Worktree) GetHeadTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.HeadTime
+	}
+	return nil
+}
+
+func (x *Worktree) GetMain() bool {
+	if x != nil {
+		return x.Main
+	}
+	return false
+}
+
+func (x *Worktree) GetLocked() bool {
+	if x != nil {
+		return x.Locked
+	}
+	return false
+}
+
+func (x *Worktree) GetLockReason() string {
+	if x != nil {
+		return x.LockReason
+	}
+	return ""
+}
+
+func (x *Worktree) GetPrunable() bool {
+	if x != nil {
+		return x.Prunable
+	}
+	return false
+}
+
+func (x *Worktree) GetUpstream() string {
+	if x != nil {
+		return x.Upstream
+	}
+	return ""
+}
+
+func (x *Worktree) GetAhead() int32 {
+	if x != nil {
+		return x.Ahead
+	}
+	return 0
+}
+
+func (x *Worktree) GetBehind() int32 {
+	if x != nil {
+		return x.Behind
+	}
+	return 0
+}
+
+func (x *Worktree) GetChangedFiles() int32 {
+	if x != nil {
+		return x.ChangedFiles
+	}
+	return 0
+}
+
+func (x *Worktree) GetWorkspaces() []string {
+	if x != nil {
+		return x.Workspaces
+	}
+	return nil
+}
+
+type ListWorktreesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Workspace     string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListWorktreesRequest) Reset() {
+	*x = ListWorktreesRequest{}
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListWorktreesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListWorktreesRequest) ProtoMessage() {}
+
+func (x *ListWorktreesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListWorktreesRequest.ProtoReflect.Descriptor instead.
+func (*ListWorktreesRequest) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_git_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *ListWorktreesRequest) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+type ListWorktreesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The main work tree first, then the linked ones by path.
+	Worktrees []*Worktree `protobuf:"bytes,1,rep,name=worktrees,proto3" json:"worktrees,omitempty"`
+	// What a branch compares with by default: the branch origin/HEAD points
+	// at, else a local main or master; empty when there is none.
+	DefaultBaseRef string `protobuf:"bytes,2,opt,name=default_base_ref,json=defaultBaseRef,proto3" json:"default_base_ref,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ListWorktreesResponse) Reset() {
+	*x = ListWorktreesResponse{}
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListWorktreesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListWorktreesResponse) ProtoMessage() {}
+
+func (x *ListWorktreesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListWorktreesResponse.ProtoReflect.Descriptor instead.
+func (*ListWorktreesResponse) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_git_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *ListWorktreesResponse) GetWorktrees() []*Worktree {
+	if x != nil {
+		return x.Worktrees
+	}
+	return nil
+}
+
+func (x *ListWorktreesResponse) GetDefaultBaseRef() string {
+	if x != nil {
+		return x.DefaultBaseRef
+	}
+	return ""
+}
+
+type RemoveWorktreeRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Workspace string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	// Worktree.path of a linked work tree.
+	Worktree string `protobuf:"bytes,2,opt,name=worktree,proto3" json:"worktree,omitempty"`
+	// Remove it with changes not committed too (git worktree remove --force).
+	Force bool `protobuf:"varint,3,opt,name=force,proto3" json:"force,omitempty"`
+	// Delete its branch as well; git refuses a branch not merged (git branch -d).
+	DeleteBranch  bool `protobuf:"varint,4,opt,name=delete_branch,json=deleteBranch,proto3" json:"delete_branch,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoveWorktreeRequest) Reset() {
+	*x = RemoveWorktreeRequest{}
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoveWorktreeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoveWorktreeRequest) ProtoMessage() {}
+
+func (x *RemoveWorktreeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoveWorktreeRequest.ProtoReflect.Descriptor instead.
+func (*RemoveWorktreeRequest) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_git_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *RemoveWorktreeRequest) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+func (x *RemoveWorktreeRequest) GetWorktree() string {
+	if x != nil {
+		return x.Worktree
+	}
+	return ""
+}
+
+func (x *RemoveWorktreeRequest) GetForce() bool {
+	if x != nil {
+		return x.Force
+	}
+	return false
+}
+
+func (x *RemoveWorktreeRequest) GetDeleteBranch() bool {
+	if x != nil {
+		return x.DeleteBranch
+	}
+	return false
+}
+
+type RemoveWorktreeResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoveWorktreeResponse) Reset() {
+	*x = RemoveWorktreeResponse{}
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoveWorktreeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoveWorktreeResponse) ProtoMessage() {}
+
+func (x *RemoveWorktreeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoveWorktreeResponse.ProtoReflect.Descriptor instead.
+func (*RemoveWorktreeResponse) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_git_proto_rawDescGZIP(), []int{28}
+}
+
+type GetGitDiffSummaryRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Workspace string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	Worktree  string                 `protobuf:"bytes,2,opt,name=worktree,proto3" json:"worktree,omitempty"`
+	Scope     GitDiffScope           `protobuf:"varint,3,opt,name=scope,proto3,enum=molchuan.node.v1.GitDiffScope" json:"scope,omitempty"`
+	// The change this commit made instead; scope is then ignored.
+	Commit string `protobuf:"bytes,4,opt,name=commit,proto3" json:"commit,omitempty"`
+	// The ref GIT_DIFF_SCOPE_BRANCH compares with.
+	BaseRef          string `protobuf:"bytes,5,opt,name=base_ref,json=baseRef,proto3" json:"base_ref,omitempty"`
+	IgnoreWhitespace bool   `protobuf:"varint,6,opt,name=ignore_whitespace,json=ignoreWhitespace,proto3" json:"ignore_whitespace,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *GetGitDiffSummaryRequest) Reset() {
+	*x = GetGitDiffSummaryRequest{}
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetGitDiffSummaryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetGitDiffSummaryRequest) ProtoMessage() {}
+
+func (x *GetGitDiffSummaryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetGitDiffSummaryRequest.ProtoReflect.Descriptor instead.
+func (*GetGitDiffSummaryRequest) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_git_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *GetGitDiffSummaryRequest) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+func (x *GetGitDiffSummaryRequest) GetWorktree() string {
+	if x != nil {
+		return x.Worktree
+	}
+	return ""
+}
+
+func (x *GetGitDiffSummaryRequest) GetScope() GitDiffScope {
+	if x != nil {
+		return x.Scope
+	}
+	return GitDiffScope_GIT_DIFF_SCOPE_UNSPECIFIED
+}
+
+func (x *GetGitDiffSummaryRequest) GetCommit() string {
+	if x != nil {
+		return x.Commit
+	}
+	return ""
+}
+
+func (x *GetGitDiffSummaryRequest) GetBaseRef() string {
+	if x != nil {
+		return x.BaseRef
+	}
+	return ""
+}
+
+func (x *GetGitDiffSummaryRequest) GetIgnoreWhitespace() bool {
+	if x != nil {
+		return x.IgnoreWhitespace
+	}
+	return false
+}
+
+type GitDiffFile struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Path  string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	// The path before a rename or copy.
+	FromPath string    `protobuf:"bytes,2,opt,name=from_path,json=fromPath,proto3" json:"from_path,omitempty"`
+	Change   GitChange `protobuf:"varint,3,opt,name=change,proto3,enum=molchuan.node.v1.GitChange" json:"change,omitempty"`
+	// 0 for binary files.
+	Insertions    int32 `protobuf:"varint,4,opt,name=insertions,proto3" json:"insertions,omitempty"`
+	Deletions     int32 `protobuf:"varint,5,opt,name=deletions,proto3" json:"deletions,omitempty"`
+	Binary        bool  `protobuf:"varint,6,opt,name=binary,proto3" json:"binary,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GitDiffFile) Reset() {
+	*x = GitDiffFile{}
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GitDiffFile) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GitDiffFile) ProtoMessage() {}
+
+func (x *GitDiffFile) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GitDiffFile.ProtoReflect.Descriptor instead.
+func (*GitDiffFile) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_git_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *GitDiffFile) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *GitDiffFile) GetFromPath() string {
+	if x != nil {
+		return x.FromPath
+	}
+	return ""
+}
+
+func (x *GitDiffFile) GetChange() GitChange {
+	if x != nil {
+		return x.Change
+	}
+	return GitChange_GIT_CHANGE_UNSPECIFIED
+}
+
+func (x *GitDiffFile) GetInsertions() int32 {
+	if x != nil {
+		return x.Insertions
+	}
+	return 0
+}
+
+func (x *GitDiffFile) GetDeletions() int32 {
+	if x != nil {
+		return x.Deletions
+	}
+	return 0
+}
+
+func (x *GitDiffFile) GetBinary() bool {
+	if x != nil {
+		return x.Binary
+	}
+	return false
+}
+
+type GetGitDiffSummaryResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// In the order GetGitDiff gives their sections.
+	Files []*GitDiffFile `protobuf:"bytes,1,rep,name=files,proto3" json:"files,omitempty"`
+	// Sums over files.
+	Insertions    int32 `protobuf:"varint,2,opt,name=insertions,proto3" json:"insertions,omitempty"`
+	Deletions     int32 `protobuf:"varint,3,opt,name=deletions,proto3" json:"deletions,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetGitDiffSummaryResponse) Reset() {
+	*x = GetGitDiffSummaryResponse{}
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetGitDiffSummaryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetGitDiffSummaryResponse) ProtoMessage() {}
+
+func (x *GetGitDiffSummaryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_molchuan_node_v1_git_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetGitDiffSummaryResponse.ProtoReflect.Descriptor instead.
+func (*GetGitDiffSummaryResponse) Descriptor() ([]byte, []int) {
+	return file_molchuan_node_v1_git_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *GetGitDiffSummaryResponse) GetFiles() []*GitDiffFile {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
+func (x *GetGitDiffSummaryResponse) GetInsertions() int32 {
+	if x != nil {
+		return x.Insertions
+	}
+	return 0
+}
+
+func (x *GetGitDiffSummaryResponse) GetDeletions() int32 {
+	if x != nil {
+		return x.Deletions
+	}
+	return 0
+}
+
 var File_molchuan_node_v1_git_proto protoreflect.FileDescriptor
 
 const file_molchuan_node_v1_git_proto_rawDesc = "" +
@@ -1625,82 +2355,149 @@ const file_molchuan_node_v1_git_proto_rawDesc = "" +
 	"insertions\x18\x05 \x01(\x05R\n" +
 	"insertions\x12\x1c\n" +
 	"\tdeletions\x18\x06 \x01(\x05R\tdeletions\x12\x16\n" +
-	"\x06binary\x18\a \x01(\bR\x06binary\"3\n" +
+	"\x06binary\x18\a \x01(\bR\x06binary\"O\n" +
 	"\x13GetGitStatusRequest\x12\x1c\n" +
-	"\tworkspace\x18\x01 \x01(\tR\tworkspace\"K\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x1a\n" +
+	"\bworktree\x18\x02 \x01(\tR\bworktree\"K\n" +
 	"\x14GetGitStatusResponse\x123\n" +
-	"\x06status\x18\x01 \x01(\v2\x1b.molchuan.node.v1.GitStatusR\x06status\"\xc0\x01\n" +
+	"\x06status\x18\x01 \x01(\v2\x1b.molchuan.node.v1.GitStatusR\x06status\"\xf7\x01\n" +
 	"\x11GetGitDiffRequest\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x124\n" +
 	"\x05scope\x18\x03 \x01(\x0e2\x1e.molchuan.node.v1.GitDiffScopeR\x05scope\x12\x16\n" +
 	"\x06commit\x18\x04 \x01(\tR\x06commit\x12+\n" +
-	"\x11ignore_whitespace\x18\x05 \x01(\bR\x10ignoreWhitespace\"U\n" +
+	"\x11ignore_whitespace\x18\x05 \x01(\bR\x10ignoreWhitespace\x12\x1a\n" +
+	"\bworktree\x18\x06 \x01(\tR\bworktree\x12\x19\n" +
+	"\bbase_ref\x18\a \x01(\tR\abaseRef\"U\n" +
 	"\x12GetGitDiffResponse\x12!\n" +
 	"\funified_diff\x18\x01 \x01(\tR\vunifiedDiff\x12\x1c\n" +
-	"\ttruncated\x18\x02 \x01(\bR\ttruncated\"\xad\x01\n" +
+	"\ttruncated\x18\x02 \x01(\bR\ttruncated\"\xc7\x01\n" +
 	"\x06Commit\x12\x10\n" +
 	"\x03sha\x18\x01 \x01(\tR\x03sha\x12\x1b\n" +
 	"\tshort_sha\x18\x02 \x01(\tR\bshortSha\x12\x18\n" +
 	"\asubject\x18\x03 \x01(\tR\asubject\x12\x16\n" +
 	"\x06author\x18\x04 \x01(\tR\x06author\x12.\n" +
 	"\x04time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x04time\x12\x12\n" +
-	"\x04refs\x18\x06 \x03(\tR\x04refs\"Z\n" +
+	"\x04refs\x18\x06 \x03(\tR\x04refs\x12\x18\n" +
+	"\aparents\x18\a \x03(\tR\aparents\"\xa5\x01\n" +
 	"\x12ListCommitsRequest\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x10\n" +
 	"\x03ref\x18\x02 \x01(\tR\x03ref\x12\x14\n" +
-	"\x05limit\x18\x03 \x01(\x05R\x05limit\"I\n" +
+	"\x05limit\x18\x03 \x01(\x05R\x05limit\x12\x1a\n" +
+	"\bworktree\x18\x04 \x01(\tR\bworktree\x12\x19\n" +
+	"\ball_refs\x18\x05 \x01(\bR\aallRefs\x12\x12\n" +
+	"\x04skip\x18\x06 \x01(\x05R\x04skip\"d\n" +
 	"\x13ListCommitsResponse\x122\n" +
-	"\acommits\x18\x01 \x03(\v2\x18.molchuan.node.v1.CommitR\acommits\"\xa7\x01\n" +
+	"\acommits\x18\x01 \x03(\v2\x18.molchuan.node.v1.CommitR\acommits\x12\x19\n" +
+	"\bhas_more\x18\x02 \x01(\bR\ahasMore\"\xa7\x01\n" +
 	"\x06Branch\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
 	"\x06remote\x18\x02 \x01(\bR\x06remote\x12\x18\n" +
 	"\acurrent\x18\x03 \x01(\bR\acurrent\x12\x1a\n" +
 	"\bupstream\x18\x04 \x01(\tR\bupstream\x12;\n" +
 	"\vcommit_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"commitTime\"3\n" +
+	"commitTime\"O\n" +
 	"\x13ListBranchesRequest\x12\x1c\n" +
-	"\tworkspace\x18\x01 \x01(\tR\tworkspace\"L\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x1a\n" +
+	"\bworktree\x18\x02 \x01(\tR\bworktree\"L\n" +
 	"\x14ListBranchesResponse\x124\n" +
-	"\bbranches\x18\x01 \x03(\v2\x18.molchuan.node.v1.BranchR\bbranches\"c\n" +
+	"\bbranches\x18\x01 \x03(\v2\x18.molchuan.node.v1.BranchR\bbranches\"\x7f\n" +
 	"\x13SwitchBranchRequest\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x16\n" +
 	"\x06branch\x18\x02 \x01(\tR\x06branch\x12\x16\n" +
-	"\x06create\x18\x03 \x01(\bR\x06create\"K\n" +
+	"\x06create\x18\x03 \x01(\bR\x06create\x12\x1a\n" +
+	"\bworktree\x18\x04 \x01(\tR\bworktree\"K\n" +
 	"\x14SwitchBranchResponse\x123\n" +
-	"\x06status\x18\x01 \x01(\v2\x1b.molchuan.node.v1.GitStatusR\x06status\"o\n" +
+	"\x06status\x18\x01 \x01(\v2\x1b.molchuan.node.v1.GitStatusR\x06status\"\x8b\x01\n" +
 	"\x11StageFilesRequest\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x14\n" +
 	"\x05paths\x18\x02 \x03(\tR\x05paths\x12\x10\n" +
 	"\x03all\x18\x03 \x01(\bR\x03all\x12\x14\n" +
-	"\x05patch\x18\x04 \x01(\tR\x05patch\"I\n" +
+	"\x05patch\x18\x04 \x01(\tR\x05patch\x12\x1a\n" +
+	"\bworktree\x18\x05 \x01(\tR\bworktree\"I\n" +
 	"\x12StageFilesResponse\x123\n" +
-	"\x06status\x18\x01 \x01(\v2\x1b.molchuan.node.v1.GitStatusR\x06status\"q\n" +
+	"\x06status\x18\x01 \x01(\v2\x1b.molchuan.node.v1.GitStatusR\x06status\"\x8d\x01\n" +
 	"\x13UnstageFilesRequest\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x14\n" +
 	"\x05paths\x18\x02 \x03(\tR\x05paths\x12\x10\n" +
 	"\x03all\x18\x03 \x01(\bR\x03all\x12\x14\n" +
-	"\x05patch\x18\x04 \x01(\tR\x05patch\"K\n" +
+	"\x05patch\x18\x04 \x01(\tR\x05patch\x12\x1a\n" +
+	"\bworktree\x18\x05 \x01(\tR\bworktree\"K\n" +
 	"\x14UnstageFilesResponse\x123\n" +
-	"\x06status\x18\x01 \x01(\v2\x1b.molchuan.node.v1.GitStatusR\x06status\"I\n" +
+	"\x06status\x18\x01 \x01(\v2\x1b.molchuan.node.v1.GitStatusR\x06status\"e\n" +
 	"\x13DiscardFilesRequest\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x14\n" +
-	"\x05paths\x18\x02 \x03(\tR\x05paths\"K\n" +
+	"\x05paths\x18\x02 \x03(\tR\x05paths\x12\x1a\n" +
+	"\bworktree\x18\x03 \x01(\tR\bworktree\"K\n" +
 	"\x14DiscardFilesResponse\x123\n" +
-	"\x06status\x18\x01 \x01(\v2\x1b.molchuan.node.v1.GitStatusR\x06status\"d\n" +
+	"\x06status\x18\x01 \x01(\v2\x1b.molchuan.node.v1.GitStatusR\x06status\"\x80\x01\n" +
 	"\x14CommitChangesRequest\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x12\x14\n" +
-	"\x05amend\x18\x03 \x01(\bR\x05amend\"~\n" +
+	"\x05amend\x18\x03 \x01(\bR\x05amend\x12\x1a\n" +
+	"\bworktree\x18\x04 \x01(\tR\bworktree\"~\n" +
 	"\x15CommitChangesResponse\x120\n" +
 	"\x06commit\x18\x01 \x01(\v2\x18.molchuan.node.v1.CommitR\x06commit\x123\n" +
-	"\x06status\x18\x02 \x01(\v2\x1b.molchuan.node.v1.GitStatusR\x06status\"T\n" +
+	"\x06status\x18\x02 \x01(\v2\x1b.molchuan.node.v1.GitStatusR\x06status\"p\n" +
 	"\x11PushBranchRequest\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12!\n" +
-	"\fset_upstream\x18\x02 \x01(\bR\vsetUpstream\"a\n" +
+	"\fset_upstream\x18\x02 \x01(\bR\vsetUpstream\x12\x1a\n" +
+	"\bworktree\x18\x03 \x01(\tR\bworktree\"a\n" +
 	"\x12PushBranchResponse\x12\x16\n" +
 	"\x06output\x18\x01 \x01(\tR\x06output\x123\n" +
-	"\x06status\x18\x02 \x01(\v2\x1b.molchuan.node.v1.GitStatusR\x06status*\xef\x01\n" +
+	"\x06status\x18\x02 \x01(\v2\x1b.molchuan.node.v1.GitStatusR\x06status\"\x9e\x03\n" +
+	"\bWorktree\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x16\n" +
+	"\x06branch\x18\x02 \x01(\tR\x06branch\x12\x12\n" +
+	"\x04head\x18\x03 \x01(\tR\x04head\x12!\n" +
+	"\fhead_subject\x18\x04 \x01(\tR\vheadSubject\x127\n" +
+	"\thead_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\bheadTime\x12\x12\n" +
+	"\x04main\x18\x06 \x01(\bR\x04main\x12\x16\n" +
+	"\x06locked\x18\a \x01(\bR\x06locked\x12\x1f\n" +
+	"\vlock_reason\x18\b \x01(\tR\n" +
+	"lockReason\x12\x1a\n" +
+	"\bprunable\x18\t \x01(\bR\bprunable\x12\x1a\n" +
+	"\bupstream\x18\n" +
+	" \x01(\tR\bupstream\x12\x14\n" +
+	"\x05ahead\x18\v \x01(\x05R\x05ahead\x12\x16\n" +
+	"\x06behind\x18\f \x01(\x05R\x06behind\x12#\n" +
+	"\rchanged_files\x18\r \x01(\x05R\fchangedFiles\x12\x1e\n" +
+	"\n" +
+	"workspaces\x18\x0e \x03(\tR\n" +
+	"workspaces\"4\n" +
+	"\x14ListWorktreesRequest\x12\x1c\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace\"{\n" +
+	"\x15ListWorktreesResponse\x128\n" +
+	"\tworktrees\x18\x01 \x03(\v2\x1a.molchuan.node.v1.WorktreeR\tworktrees\x12(\n" +
+	"\x10default_base_ref\x18\x02 \x01(\tR\x0edefaultBaseRef\"\x8c\x01\n" +
+	"\x15RemoveWorktreeRequest\x12\x1c\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x1a\n" +
+	"\bworktree\x18\x02 \x01(\tR\bworktree\x12\x14\n" +
+	"\x05force\x18\x03 \x01(\bR\x05force\x12#\n" +
+	"\rdelete_branch\x18\x04 \x01(\bR\fdeleteBranch\"\x18\n" +
+	"\x16RemoveWorktreeResponse\"\xea\x01\n" +
+	"\x18GetGitDiffSummaryRequest\x12\x1c\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x1a\n" +
+	"\bworktree\x18\x02 \x01(\tR\bworktree\x124\n" +
+	"\x05scope\x18\x03 \x01(\x0e2\x1e.molchuan.node.v1.GitDiffScopeR\x05scope\x12\x16\n" +
+	"\x06commit\x18\x04 \x01(\tR\x06commit\x12\x19\n" +
+	"\bbase_ref\x18\x05 \x01(\tR\abaseRef\x12+\n" +
+	"\x11ignore_whitespace\x18\x06 \x01(\bR\x10ignoreWhitespace\"\xc9\x01\n" +
+	"\vGitDiffFile\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1b\n" +
+	"\tfrom_path\x18\x02 \x01(\tR\bfromPath\x123\n" +
+	"\x06change\x18\x03 \x01(\x0e2\x1b.molchuan.node.v1.GitChangeR\x06change\x12\x1e\n" +
+	"\n" +
+	"insertions\x18\x04 \x01(\x05R\n" +
+	"insertions\x12\x1c\n" +
+	"\tdeletions\x18\x05 \x01(\x05R\tdeletions\x12\x16\n" +
+	"\x06binary\x18\x06 \x01(\bR\x06binary\"\x8e\x01\n" +
+	"\x19GetGitDiffSummaryResponse\x123\n" +
+	"\x05files\x18\x01 \x03(\v2\x1d.molchuan.node.v1.GitDiffFileR\x05files\x12\x1e\n" +
+	"\n" +
+	"insertions\x18\x02 \x01(\x05R\n" +
+	"insertions\x12\x1c\n" +
+	"\tdeletions\x18\x03 \x01(\x05R\tdeletions*\xef\x01\n" +
 	"\tGitChange\x12\x1a\n" +
 	"\x16GIT_CHANGE_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13GIT_CHANGE_MODIFIED\x10\x01\x12\x14\n" +
@@ -1710,11 +2507,12 @@ const file_molchuan_node_v1_git_proto_rawDesc = "" +
 	"\x11GIT_CHANGE_COPIED\x10\x05\x12\x1b\n" +
 	"\x17GIT_CHANGE_TYPE_CHANGED\x10\x06\x12\x18\n" +
 	"\x14GIT_CHANGE_UNTRACKED\x10\a\x12\x19\n" +
-	"\x15GIT_CHANGE_CONFLICTED\x10\b*f\n" +
+	"\x15GIT_CHANGE_CONFLICTED\x10\b*\x81\x01\n" +
 	"\fGitDiffScope\x12\x1e\n" +
 	"\x1aGIT_DIFF_SCOPE_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15GIT_DIFF_SCOPE_STAGED\x10\x01\x12\x1b\n" +
-	"\x17GIT_DIFF_SCOPE_UNSTAGED\x10\x022\xb0\a\n" +
+	"\x17GIT_DIFF_SCOPE_UNSTAGED\x10\x02\x12\x19\n" +
+	"\x15GIT_DIFF_SCOPE_BRANCH\x10\x032\xe5\t\n" +
 	"\n" +
 	"GitService\x12]\n" +
 	"\fGetGitStatus\x12%.molchuan.node.v1.GetGitStatusRequest\x1a&.molchuan.node.v1.GetGitStatusResponse\x12W\n" +
@@ -1729,7 +2527,10 @@ const file_molchuan_node_v1_git_proto_rawDesc = "" +
 	"\fDiscardFiles\x12%.molchuan.node.v1.DiscardFilesRequest\x1a&.molchuan.node.v1.DiscardFilesResponse\x12`\n" +
 	"\rCommitChanges\x12&.molchuan.node.v1.CommitChangesRequest\x1a'.molchuan.node.v1.CommitChangesResponse\x12W\n" +
 	"\n" +
-	"PushBranch\x12#.molchuan.node.v1.PushBranchRequest\x1a$.molchuan.node.v1.PushBranchResponseB\xca\x01\n" +
+	"PushBranch\x12#.molchuan.node.v1.PushBranchRequest\x1a$.molchuan.node.v1.PushBranchResponse\x12`\n" +
+	"\rListWorktrees\x12&.molchuan.node.v1.ListWorktreesRequest\x1a'.molchuan.node.v1.ListWorktreesResponse\x12c\n" +
+	"\x0eRemoveWorktree\x12'.molchuan.node.v1.RemoveWorktreeRequest\x1a(.molchuan.node.v1.RemoveWorktreeResponse\x12l\n" +
+	"\x11GetGitDiffSummary\x12*.molchuan.node.v1.GetGitDiffSummaryRequest\x1a+.molchuan.node.v1.GetGitDiffSummaryResponseB\xca\x01\n" +
 	"\x14com.molchuan.node.v1B\bGitProtoP\x01ZFgithub.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1;nodev1\xa2\x02\x03MNX\xaa\x02\x10Molchuan.Node.V1\xca\x02\x10Molchuan\\Node\\V1\xe2\x02\x1cMolchuan\\Node\\V1\\GPBMetadata\xea\x02\x12Molchuan::Node::V1b\x06proto3"
 
 var (
@@ -1745,35 +2546,43 @@ func file_molchuan_node_v1_git_proto_rawDescGZIP() []byte {
 }
 
 var file_molchuan_node_v1_git_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_molchuan_node_v1_git_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
+var file_molchuan_node_v1_git_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
 var file_molchuan_node_v1_git_proto_goTypes = []any{
-	(GitChange)(0),                // 0: molchuan.node.v1.GitChange
-	(GitDiffScope)(0),             // 1: molchuan.node.v1.GitDiffScope
-	(*GitStatus)(nil),             // 2: molchuan.node.v1.GitStatus
-	(*GitFile)(nil),               // 3: molchuan.node.v1.GitFile
-	(*GetGitStatusRequest)(nil),   // 4: molchuan.node.v1.GetGitStatusRequest
-	(*GetGitStatusResponse)(nil),  // 5: molchuan.node.v1.GetGitStatusResponse
-	(*GetGitDiffRequest)(nil),     // 6: molchuan.node.v1.GetGitDiffRequest
-	(*GetGitDiffResponse)(nil),    // 7: molchuan.node.v1.GetGitDiffResponse
-	(*Commit)(nil),                // 8: molchuan.node.v1.Commit
-	(*ListCommitsRequest)(nil),    // 9: molchuan.node.v1.ListCommitsRequest
-	(*ListCommitsResponse)(nil),   // 10: molchuan.node.v1.ListCommitsResponse
-	(*Branch)(nil),                // 11: molchuan.node.v1.Branch
-	(*ListBranchesRequest)(nil),   // 12: molchuan.node.v1.ListBranchesRequest
-	(*ListBranchesResponse)(nil),  // 13: molchuan.node.v1.ListBranchesResponse
-	(*SwitchBranchRequest)(nil),   // 14: molchuan.node.v1.SwitchBranchRequest
-	(*SwitchBranchResponse)(nil),  // 15: molchuan.node.v1.SwitchBranchResponse
-	(*StageFilesRequest)(nil),     // 16: molchuan.node.v1.StageFilesRequest
-	(*StageFilesResponse)(nil),    // 17: molchuan.node.v1.StageFilesResponse
-	(*UnstageFilesRequest)(nil),   // 18: molchuan.node.v1.UnstageFilesRequest
-	(*UnstageFilesResponse)(nil),  // 19: molchuan.node.v1.UnstageFilesResponse
-	(*DiscardFilesRequest)(nil),   // 20: molchuan.node.v1.DiscardFilesRequest
-	(*DiscardFilesResponse)(nil),  // 21: molchuan.node.v1.DiscardFilesResponse
-	(*CommitChangesRequest)(nil),  // 22: molchuan.node.v1.CommitChangesRequest
-	(*CommitChangesResponse)(nil), // 23: molchuan.node.v1.CommitChangesResponse
-	(*PushBranchRequest)(nil),     // 24: molchuan.node.v1.PushBranchRequest
-	(*PushBranchResponse)(nil),    // 25: molchuan.node.v1.PushBranchResponse
-	(*timestamppb.Timestamp)(nil), // 26: google.protobuf.Timestamp
+	(GitChange)(0),                    // 0: molchuan.node.v1.GitChange
+	(GitDiffScope)(0),                 // 1: molchuan.node.v1.GitDiffScope
+	(*GitStatus)(nil),                 // 2: molchuan.node.v1.GitStatus
+	(*GitFile)(nil),                   // 3: molchuan.node.v1.GitFile
+	(*GetGitStatusRequest)(nil),       // 4: molchuan.node.v1.GetGitStatusRequest
+	(*GetGitStatusResponse)(nil),      // 5: molchuan.node.v1.GetGitStatusResponse
+	(*GetGitDiffRequest)(nil),         // 6: molchuan.node.v1.GetGitDiffRequest
+	(*GetGitDiffResponse)(nil),        // 7: molchuan.node.v1.GetGitDiffResponse
+	(*Commit)(nil),                    // 8: molchuan.node.v1.Commit
+	(*ListCommitsRequest)(nil),        // 9: molchuan.node.v1.ListCommitsRequest
+	(*ListCommitsResponse)(nil),       // 10: molchuan.node.v1.ListCommitsResponse
+	(*Branch)(nil),                    // 11: molchuan.node.v1.Branch
+	(*ListBranchesRequest)(nil),       // 12: molchuan.node.v1.ListBranchesRequest
+	(*ListBranchesResponse)(nil),      // 13: molchuan.node.v1.ListBranchesResponse
+	(*SwitchBranchRequest)(nil),       // 14: molchuan.node.v1.SwitchBranchRequest
+	(*SwitchBranchResponse)(nil),      // 15: molchuan.node.v1.SwitchBranchResponse
+	(*StageFilesRequest)(nil),         // 16: molchuan.node.v1.StageFilesRequest
+	(*StageFilesResponse)(nil),        // 17: molchuan.node.v1.StageFilesResponse
+	(*UnstageFilesRequest)(nil),       // 18: molchuan.node.v1.UnstageFilesRequest
+	(*UnstageFilesResponse)(nil),      // 19: molchuan.node.v1.UnstageFilesResponse
+	(*DiscardFilesRequest)(nil),       // 20: molchuan.node.v1.DiscardFilesRequest
+	(*DiscardFilesResponse)(nil),      // 21: molchuan.node.v1.DiscardFilesResponse
+	(*CommitChangesRequest)(nil),      // 22: molchuan.node.v1.CommitChangesRequest
+	(*CommitChangesResponse)(nil),     // 23: molchuan.node.v1.CommitChangesResponse
+	(*PushBranchRequest)(nil),         // 24: molchuan.node.v1.PushBranchRequest
+	(*PushBranchResponse)(nil),        // 25: molchuan.node.v1.PushBranchResponse
+	(*Worktree)(nil),                  // 26: molchuan.node.v1.Worktree
+	(*ListWorktreesRequest)(nil),      // 27: molchuan.node.v1.ListWorktreesRequest
+	(*ListWorktreesResponse)(nil),     // 28: molchuan.node.v1.ListWorktreesResponse
+	(*RemoveWorktreeRequest)(nil),     // 29: molchuan.node.v1.RemoveWorktreeRequest
+	(*RemoveWorktreeResponse)(nil),    // 30: molchuan.node.v1.RemoveWorktreeResponse
+	(*GetGitDiffSummaryRequest)(nil),  // 31: molchuan.node.v1.GetGitDiffSummaryRequest
+	(*GitDiffFile)(nil),               // 32: molchuan.node.v1.GitDiffFile
+	(*GetGitDiffSummaryResponse)(nil), // 33: molchuan.node.v1.GetGitDiffSummaryResponse
+	(*timestamppb.Timestamp)(nil),     // 34: google.protobuf.Timestamp
 }
 var file_molchuan_node_v1_git_proto_depIdxs = []int32{
 	3,  // 0: molchuan.node.v1.GitStatus.files:type_name -> molchuan.node.v1.GitFile
@@ -1781,9 +2590,9 @@ var file_molchuan_node_v1_git_proto_depIdxs = []int32{
 	0,  // 2: molchuan.node.v1.GitFile.unstaged:type_name -> molchuan.node.v1.GitChange
 	2,  // 3: molchuan.node.v1.GetGitStatusResponse.status:type_name -> molchuan.node.v1.GitStatus
 	1,  // 4: molchuan.node.v1.GetGitDiffRequest.scope:type_name -> molchuan.node.v1.GitDiffScope
-	26, // 5: molchuan.node.v1.Commit.time:type_name -> google.protobuf.Timestamp
+	34, // 5: molchuan.node.v1.Commit.time:type_name -> google.protobuf.Timestamp
 	8,  // 6: molchuan.node.v1.ListCommitsResponse.commits:type_name -> molchuan.node.v1.Commit
-	26, // 7: molchuan.node.v1.Branch.commit_time:type_name -> google.protobuf.Timestamp
+	34, // 7: molchuan.node.v1.Branch.commit_time:type_name -> google.protobuf.Timestamp
 	11, // 8: molchuan.node.v1.ListBranchesResponse.branches:type_name -> molchuan.node.v1.Branch
 	2,  // 9: molchuan.node.v1.SwitchBranchResponse.status:type_name -> molchuan.node.v1.GitStatus
 	2,  // 10: molchuan.node.v1.StageFilesResponse.status:type_name -> molchuan.node.v1.GitStatus
@@ -1792,31 +2601,42 @@ var file_molchuan_node_v1_git_proto_depIdxs = []int32{
 	8,  // 13: molchuan.node.v1.CommitChangesResponse.commit:type_name -> molchuan.node.v1.Commit
 	2,  // 14: molchuan.node.v1.CommitChangesResponse.status:type_name -> molchuan.node.v1.GitStatus
 	2,  // 15: molchuan.node.v1.PushBranchResponse.status:type_name -> molchuan.node.v1.GitStatus
-	4,  // 16: molchuan.node.v1.GitService.GetGitStatus:input_type -> molchuan.node.v1.GetGitStatusRequest
-	6,  // 17: molchuan.node.v1.GitService.GetGitDiff:input_type -> molchuan.node.v1.GetGitDiffRequest
-	9,  // 18: molchuan.node.v1.GitService.ListCommits:input_type -> molchuan.node.v1.ListCommitsRequest
-	12, // 19: molchuan.node.v1.GitService.ListBranches:input_type -> molchuan.node.v1.ListBranchesRequest
-	14, // 20: molchuan.node.v1.GitService.SwitchBranch:input_type -> molchuan.node.v1.SwitchBranchRequest
-	16, // 21: molchuan.node.v1.GitService.StageFiles:input_type -> molchuan.node.v1.StageFilesRequest
-	18, // 22: molchuan.node.v1.GitService.UnstageFiles:input_type -> molchuan.node.v1.UnstageFilesRequest
-	20, // 23: molchuan.node.v1.GitService.DiscardFiles:input_type -> molchuan.node.v1.DiscardFilesRequest
-	22, // 24: molchuan.node.v1.GitService.CommitChanges:input_type -> molchuan.node.v1.CommitChangesRequest
-	24, // 25: molchuan.node.v1.GitService.PushBranch:input_type -> molchuan.node.v1.PushBranchRequest
-	5,  // 26: molchuan.node.v1.GitService.GetGitStatus:output_type -> molchuan.node.v1.GetGitStatusResponse
-	7,  // 27: molchuan.node.v1.GitService.GetGitDiff:output_type -> molchuan.node.v1.GetGitDiffResponse
-	10, // 28: molchuan.node.v1.GitService.ListCommits:output_type -> molchuan.node.v1.ListCommitsResponse
-	13, // 29: molchuan.node.v1.GitService.ListBranches:output_type -> molchuan.node.v1.ListBranchesResponse
-	15, // 30: molchuan.node.v1.GitService.SwitchBranch:output_type -> molchuan.node.v1.SwitchBranchResponse
-	17, // 31: molchuan.node.v1.GitService.StageFiles:output_type -> molchuan.node.v1.StageFilesResponse
-	19, // 32: molchuan.node.v1.GitService.UnstageFiles:output_type -> molchuan.node.v1.UnstageFilesResponse
-	21, // 33: molchuan.node.v1.GitService.DiscardFiles:output_type -> molchuan.node.v1.DiscardFilesResponse
-	23, // 34: molchuan.node.v1.GitService.CommitChanges:output_type -> molchuan.node.v1.CommitChangesResponse
-	25, // 35: molchuan.node.v1.GitService.PushBranch:output_type -> molchuan.node.v1.PushBranchResponse
-	26, // [26:36] is the sub-list for method output_type
-	16, // [16:26] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	34, // 16: molchuan.node.v1.Worktree.head_time:type_name -> google.protobuf.Timestamp
+	26, // 17: molchuan.node.v1.ListWorktreesResponse.worktrees:type_name -> molchuan.node.v1.Worktree
+	1,  // 18: molchuan.node.v1.GetGitDiffSummaryRequest.scope:type_name -> molchuan.node.v1.GitDiffScope
+	0,  // 19: molchuan.node.v1.GitDiffFile.change:type_name -> molchuan.node.v1.GitChange
+	32, // 20: molchuan.node.v1.GetGitDiffSummaryResponse.files:type_name -> molchuan.node.v1.GitDiffFile
+	4,  // 21: molchuan.node.v1.GitService.GetGitStatus:input_type -> molchuan.node.v1.GetGitStatusRequest
+	6,  // 22: molchuan.node.v1.GitService.GetGitDiff:input_type -> molchuan.node.v1.GetGitDiffRequest
+	9,  // 23: molchuan.node.v1.GitService.ListCommits:input_type -> molchuan.node.v1.ListCommitsRequest
+	12, // 24: molchuan.node.v1.GitService.ListBranches:input_type -> molchuan.node.v1.ListBranchesRequest
+	14, // 25: molchuan.node.v1.GitService.SwitchBranch:input_type -> molchuan.node.v1.SwitchBranchRequest
+	16, // 26: molchuan.node.v1.GitService.StageFiles:input_type -> molchuan.node.v1.StageFilesRequest
+	18, // 27: molchuan.node.v1.GitService.UnstageFiles:input_type -> molchuan.node.v1.UnstageFilesRequest
+	20, // 28: molchuan.node.v1.GitService.DiscardFiles:input_type -> molchuan.node.v1.DiscardFilesRequest
+	22, // 29: molchuan.node.v1.GitService.CommitChanges:input_type -> molchuan.node.v1.CommitChangesRequest
+	24, // 30: molchuan.node.v1.GitService.PushBranch:input_type -> molchuan.node.v1.PushBranchRequest
+	27, // 31: molchuan.node.v1.GitService.ListWorktrees:input_type -> molchuan.node.v1.ListWorktreesRequest
+	29, // 32: molchuan.node.v1.GitService.RemoveWorktree:input_type -> molchuan.node.v1.RemoveWorktreeRequest
+	31, // 33: molchuan.node.v1.GitService.GetGitDiffSummary:input_type -> molchuan.node.v1.GetGitDiffSummaryRequest
+	5,  // 34: molchuan.node.v1.GitService.GetGitStatus:output_type -> molchuan.node.v1.GetGitStatusResponse
+	7,  // 35: molchuan.node.v1.GitService.GetGitDiff:output_type -> molchuan.node.v1.GetGitDiffResponse
+	10, // 36: molchuan.node.v1.GitService.ListCommits:output_type -> molchuan.node.v1.ListCommitsResponse
+	13, // 37: molchuan.node.v1.GitService.ListBranches:output_type -> molchuan.node.v1.ListBranchesResponse
+	15, // 38: molchuan.node.v1.GitService.SwitchBranch:output_type -> molchuan.node.v1.SwitchBranchResponse
+	17, // 39: molchuan.node.v1.GitService.StageFiles:output_type -> molchuan.node.v1.StageFilesResponse
+	19, // 40: molchuan.node.v1.GitService.UnstageFiles:output_type -> molchuan.node.v1.UnstageFilesResponse
+	21, // 41: molchuan.node.v1.GitService.DiscardFiles:output_type -> molchuan.node.v1.DiscardFilesResponse
+	23, // 42: molchuan.node.v1.GitService.CommitChanges:output_type -> molchuan.node.v1.CommitChangesResponse
+	25, // 43: molchuan.node.v1.GitService.PushBranch:output_type -> molchuan.node.v1.PushBranchResponse
+	28, // 44: molchuan.node.v1.GitService.ListWorktrees:output_type -> molchuan.node.v1.ListWorktreesResponse
+	30, // 45: molchuan.node.v1.GitService.RemoveWorktree:output_type -> molchuan.node.v1.RemoveWorktreeResponse
+	33, // 46: molchuan.node.v1.GitService.GetGitDiffSummary:output_type -> molchuan.node.v1.GetGitDiffSummaryResponse
+	34, // [34:47] is the sub-list for method output_type
+	21, // [21:34] is the sub-list for method input_type
+	21, // [21:21] is the sub-list for extension type_name
+	21, // [21:21] is the sub-list for extension extendee
+	0,  // [0:21] is the sub-list for field type_name
 }
 
 func init() { file_molchuan_node_v1_git_proto_init() }
@@ -1830,7 +2650,7 @@ func file_molchuan_node_v1_git_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_molchuan_node_v1_git_proto_rawDesc), len(file_molchuan_node_v1_git_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   24,
+			NumMessages:   32,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -45,7 +45,7 @@ const POPOVER_ITEM = "flex h-7 w-full min-w-0 cursor-pointer items-center gap-2 
 
 export function ScmView({ nodeId, workspace }: { nodeId: string; workspace: Workspace }) {
   const key = wsKey(nodeId, workspace.name);
-  const git = useGitStatus(nodeId, workspace.name, { poll: true });
+  const git = useGitStatus(nodeId, workspace.name, "", { poll: true });
   const status = git.status;
   const active = useFiles(key).active;
   const review = useReview(nodeId, workspace.name);
@@ -86,16 +86,16 @@ export function ScmView({ nodeId, workspace }: { nodeId: string; workspace: Work
     if (!amend && !trimmed) return;
     await runGit(async () => {
       if (!amend && staged.length === 0 && unstaged.length > 0) {
-        const st = await stageFiles(nodeId, workspace.name, { all: true });
+        const st = await stageFiles(nodeId, workspace.name, "", { all: true });
         if (!st) return;
       }
-      const res = await commitChanges(nodeId, workspace.name, trimmed, amend);
+      const res = await commitChanges(nodeId, workspace.name, "", trimmed, amend);
       if (!res) return;
       setMessage("");
       const detail = res.sha ? (trimmed ? `${res.sha} · ${trimmed}` : res.sha) : trimmed;
       toast(amend ? "已修补上次提交" : "已创建提交", detail, { tone: "success", duration: 2500 });
       if (andPush && res.status?.branch) {
-        const pushed = await pushBranch(nodeId, workspace.name, !res.status.upstream);
+        const pushed = await pushBranch(nodeId, workspace.name, "", !res.status.upstream);
         if (pushed) toast("推送成功", pushed.output || res.status.branch, { tone: "success", duration: 2500 });
       }
     });
@@ -104,14 +104,14 @@ export function ScmView({ nodeId, workspace }: { nodeId: string; workspace: Work
   const push = () =>
     void runGit(async () => {
       const st = status!;
-      const res = await pushBranch(nodeId, workspace.name, !st.upstream);
+      const res = await pushBranch(nodeId, workspace.name, "", !st.upstream);
       if (res) toast("推送成功", res.output || st.branch || "已推送到远端", { tone: "success", duration: 2500 });
     });
 
-  const stage = (paths?: string[], all = false) => void runGit(() => stageFiles(nodeId, workspace.name, { paths, all }));
+  const stage = (paths?: string[], all = false) => void runGit(() => stageFiles(nodeId, workspace.name, "", { paths, all }));
 
   const unstage = (file?: GitFile) =>
-    void runGit(() => unstageFiles(nodeId, workspace.name, file ? { paths: unstagePaths(file) } : { all: true }));
+    void runGit(() => unstageFiles(nodeId, workspace.name, "", file ? { paths: unstagePaths(file) } : { all: true }));
 
   const discardOne = async (file: GitFile) => {
     const isUntracked = file.unstaged === GitChange.UNTRACKED && file.staged === GitChange.UNSPECIFIED;
@@ -123,7 +123,7 @@ export function ScmView({ nodeId, workspace }: { nodeId: string; workspace: Work
     });
     if (!ok) return;
     await runGit(async () => {
-      if (await discardFiles(nodeId, workspace.name, { paths: [file.path] })) filesView.refresh(key);
+      if (await discardFiles(nodeId, workspace.name, "", { paths: [file.path] })) filesView.refresh(key);
     });
   };
 
@@ -141,7 +141,7 @@ export function ScmView({ nodeId, workspace }: { nodeId: string; workspace: Work
     });
     if (!ok) return;
     await runGit(async () => {
-      if (await discardFiles(nodeId, workspace.name, { paths })) filesView.refresh(key);
+      if (await discardFiles(nodeId, workspace.name, "", { paths })) filesView.refresh(key);
     });
   };
 
@@ -490,7 +490,7 @@ function BranchPickerBody(p: {
 
   const choose = (name: string, create = false) =>
     void p.runGit(async () => {
-      const next = await switchBranch(p.nodeId, p.workspace, name, create);
+      const next = await switchBranch(p.nodeId, p.workspace, "", name, create);
       if (!next) return;
       filesView.refresh(p.wsKey);
       p.onClose();

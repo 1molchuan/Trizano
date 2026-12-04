@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file molchuan/node/v1/git.proto.
  */
 export const file_molchuan_node_v1_git: GenFile = /*@__PURE__*/
-  fileDesc("Chptb2xjaHVhbi9ub2RlL3YxL2dpdC5wcm90bxIQbW9sY2h1YW4ubm9kZS52MSLdAQoJR2l0U3RhdHVzEhIKCnJlcG9zaXRvcnkYASABKAgSDAoEcm9vdBgCIAEoCRIOCgZwcmVmaXgYAyABKAkSDgoGYnJhbmNoGAQgASgJEgwKBGhlYWQYBSABKAkSEAoIdXBzdHJlYW0YBiABKAkSDQoFYWhlYWQYByABKAUSDgoGYmVoaW5kGAggASgFEigKBWZpbGVzGAkgAygLMhkubW9sY2h1YW4ubm9kZS52MS5HaXRGaWxlEhIKCmluc2VydGlvbnMYCiABKAUSEQoJZGVsZXRpb25zGAsgASgFIr0BCgdHaXRGaWxlEgwKBHBhdGgYASABKAkSEQoJZnJvbV9wYXRoGAIgASgJEisKBnN0YWdlZBgDIAEoDjIbLm1vbGNodWFuLm5vZGUudjEuR2l0Q2hhbmdlEi0KCHVuc3RhZ2VkGAQgASgOMhsubW9sY2h1YW4ubm9kZS52MS5HaXRDaGFuZ2USEgoKaW5zZXJ0aW9ucxgFIAEoBRIRCglkZWxldGlvbnMYBiABKAUSDgoGYmluYXJ5GAcgASgIIigKE0dldEdpdFN0YXR1c1JlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJIkMKFEdldEdpdFN0YXR1c1Jlc3BvbnNlEisKBnN0YXR1cxgBIAEoCzIbLm1vbGNodWFuLm5vZGUudjEuR2l0U3RhdHVzIo4BChFHZXRHaXREaWZmUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDAoEcGF0aBgCIAEoCRItCgVzY29wZRgDIAEoDjIeLm1vbGNodWFuLm5vZGUudjEuR2l0RGlmZlNjb3BlEg4KBmNvbW1pdBgEIAEoCRIZChFpZ25vcmVfd2hpdGVzcGFjZRgFIAEoCCI9ChJHZXRHaXREaWZmUmVzcG9uc2USFAoMdW5pZmllZF9kaWZmGAEgASgJEhEKCXRydW5jYXRlZBgCIAEoCCKBAQoGQ29tbWl0EgsKA3NoYRgBIAEoCRIRCglzaG9ydF9zaGEYAiABKAkSDwoHc3ViamVjdBgDIAEoCRIOCgZhdXRob3IYBCABKAkSKAoEdGltZRgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDAoEcmVmcxgGIAMoCSJDChJMaXN0Q29tbWl0c1JlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEgsKA3JlZhgCIAEoCRINCgVsaW1pdBgDIAEoBSJAChNMaXN0Q29tbWl0c1Jlc3BvbnNlEikKB2NvbW1pdHMYASADKAsyGC5tb2xjaHVhbi5ub2RlLnYxLkNvbW1pdCJ6CgZCcmFuY2gSDAoEbmFtZRgBIAEoCRIOCgZyZW1vdGUYAiABKAgSDwoHY3VycmVudBgDIAEoCBIQCgh1cHN0cmVhbRgEIAEoCRIvCgtjb21taXRfdGltZRgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiKAoTTGlzdEJyYW5jaGVzUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkiQgoUTGlzdEJyYW5jaGVzUmVzcG9uc2USKgoIYnJhbmNoZXMYASADKAsyGC5tb2xjaHVhbi5ub2RlLnYxLkJyYW5jaCJIChNTd2l0Y2hCcmFuY2hSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIOCgZicmFuY2gYAiABKAkSDgoGY3JlYXRlGAMgASgIIkMKFFN3aXRjaEJyYW5jaFJlc3BvbnNlEisKBnN0YXR1cxgBIAEoCzIbLm1vbGNodWFuLm5vZGUudjEuR2l0U3RhdHVzIlEKEVN0YWdlRmlsZXNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRINCgVwYXRocxgCIAMoCRILCgNhbGwYAyABKAgSDQoFcGF0Y2gYBCABKAkiQQoSU3RhZ2VGaWxlc1Jlc3BvbnNlEisKBnN0YXR1cxgBIAEoCzIbLm1vbGNodWFuLm5vZGUudjEuR2l0U3RhdHVzIlMKE1Vuc3RhZ2VGaWxlc1JlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEg0KBXBhdGhzGAIgAygJEgsKA2FsbBgDIAEoCBINCgVwYXRjaBgEIAEoCSJDChRVbnN0YWdlRmlsZXNSZXNwb25zZRIrCgZzdGF0dXMYASABKAsyGy5tb2xjaHVhbi5ub2RlLnYxLkdpdFN0YXR1cyI3ChNEaXNjYXJkRmlsZXNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRINCgVwYXRocxgCIAMoCSJDChREaXNjYXJkRmlsZXNSZXNwb25zZRIrCgZzdGF0dXMYASABKAsyGy5tb2xjaHVhbi5ub2RlLnYxLkdpdFN0YXR1cyJJChRDb21taXRDaGFuZ2VzUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDwoHbWVzc2FnZRgCIAEoCRINCgVhbWVuZBgDIAEoCCJuChVDb21taXRDaGFuZ2VzUmVzcG9uc2USKAoGY29tbWl0GAEgASgLMhgubW9sY2h1YW4ubm9kZS52MS5Db21taXQSKwoGc3RhdHVzGAIgASgLMhsubW9sY2h1YW4ubm9kZS52MS5HaXRTdGF0dXMiPAoRUHVzaEJyYW5jaFJlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEhQKDHNldF91cHN0cmVhbRgCIAEoCCJRChJQdXNoQnJhbmNoUmVzcG9uc2USDgoGb3V0cHV0GAEgASgJEisKBnN0YXR1cxgCIAEoCzIbLm1vbGNodWFuLm5vZGUudjEuR2l0U3RhdHVzKu8BCglHaXRDaGFuZ2USGgoWR0lUX0NIQU5HRV9VTlNQRUNJRklFRBAAEhcKE0dJVF9DSEFOR0VfTU9ESUZJRUQQARIUChBHSVRfQ0hBTkdFX0FEREVEEAISFgoSR0lUX0NIQU5HRV9ERUxFVEVEEAMSFgoSR0lUX0NIQU5HRV9SRU5BTUVEEAQSFQoRR0lUX0NIQU5HRV9DT1BJRUQQBRIbChdHSVRfQ0hBTkdFX1RZUEVfQ0hBTkdFRBAGEhgKFEdJVF9DSEFOR0VfVU5UUkFDS0VEEAcSGQoVR0lUX0NIQU5HRV9DT05GTElDVEVEEAgqZgoMR2l0RGlmZlNjb3BlEh4KGkdJVF9ESUZGX1NDT1BFX1VOU1BFQ0lGSUVEEAASGQoVR0lUX0RJRkZfU0NPUEVfU1RBR0VEEAESGwoXR0lUX0RJRkZfU0NPUEVfVU5TVEFHRUQQAjKwBwoKR2l0U2VydmljZRJdCgxHZXRHaXRTdGF0dXMSJS5tb2xjaHVhbi5ub2RlLnYxLkdldEdpdFN0YXR1c1JlcXVlc3QaJi5tb2xjaHVhbi5ub2RlLnYxLkdldEdpdFN0YXR1c1Jlc3BvbnNlElcKCkdldEdpdERpZmYSIy5tb2xjaHVhbi5ub2RlLnYxLkdldEdpdERpZmZSZXF1ZXN0GiQubW9sY2h1YW4ubm9kZS52MS5HZXRHaXREaWZmUmVzcG9uc2USWgoLTGlzdENvbW1pdHMSJC5tb2xjaHVhbi5ub2RlLnYxLkxpc3RDb21taXRzUmVxdWVzdBolLm1vbGNodWFuLm5vZGUudjEuTGlzdENvbW1pdHNSZXNwb25zZRJdCgxMaXN0QnJhbmNoZXMSJS5tb2xjaHVhbi5ub2RlLnYxLkxpc3RCcmFuY2hlc1JlcXVlc3QaJi5tb2xjaHVhbi5ub2RlLnYxLkxpc3RCcmFuY2hlc1Jlc3BvbnNlEl0KDFN3aXRjaEJyYW5jaBIlLm1vbGNodWFuLm5vZGUudjEuU3dpdGNoQnJhbmNoUmVxdWVzdBomLm1vbGNodWFuLm5vZGUudjEuU3dpdGNoQnJhbmNoUmVzcG9uc2USVwoKU3RhZ2VGaWxlcxIjLm1vbGNodWFuLm5vZGUudjEuU3RhZ2VGaWxlc1JlcXVlc3QaJC5tb2xjaHVhbi5ub2RlLnYxLlN0YWdlRmlsZXNSZXNwb25zZRJdCgxVbnN0YWdlRmlsZXMSJS5tb2xjaHVhbi5ub2RlLnYxLlVuc3RhZ2VGaWxlc1JlcXVlc3QaJi5tb2xjaHVhbi5ub2RlLnYxLlVuc3RhZ2VGaWxlc1Jlc3BvbnNlEl0KDERpc2NhcmRGaWxlcxIlLm1vbGNodWFuLm5vZGUudjEuRGlzY2FyZEZpbGVzUmVxdWVzdBomLm1vbGNodWFuLm5vZGUudjEuRGlzY2FyZEZpbGVzUmVzcG9uc2USYAoNQ29tbWl0Q2hhbmdlcxImLm1vbGNodWFuLm5vZGUudjEuQ29tbWl0Q2hhbmdlc1JlcXVlc3QaJy5tb2xjaHVhbi5ub2RlLnYxLkNvbW1pdENoYW5nZXNSZXNwb25zZRJXCgpQdXNoQnJhbmNoEiMubW9sY2h1YW4ubm9kZS52MS5QdXNoQnJhbmNoUmVxdWVzdBokLm1vbGNodWFuLm5vZGUudjEuUHVzaEJyYW5jaFJlc3BvbnNlQsoBChRjb20ubW9sY2h1YW4ubm9kZS52MUIIR2l0UHJvdG9QAVpGZ2l0aHViLmNvbS8xbW9sY2h1YW4vMW1vbGNodWFuLWNvZGUvc2VydmVyL2dlbi9tb2xjaHVhbi9ub2RlL3YxO25vZGV2MaICA01OWKoCEE1vbGNodWFuLk5vZGUuVjHKAhBNb2xjaHVhblxOb2RlXFYx4gIcTW9sY2h1YW5cTm9kZVxWMVxHUEJNZXRhZGF0YeoCEk1vbGNodWFuOjpOb2RlOjpWMWIGcHJvdG8z", [file_google_protobuf_timestamp]);
+  fileDesc("Chptb2xjaHVhbi9ub2RlL3YxL2dpdC5wcm90bxIQbW9sY2h1YW4ubm9kZS52MSLdAQoJR2l0U3RhdHVzEhIKCnJlcG9zaXRvcnkYASABKAgSDAoEcm9vdBgCIAEoCRIOCgZwcmVmaXgYAyABKAkSDgoGYnJhbmNoGAQgASgJEgwKBGhlYWQYBSABKAkSEAoIdXBzdHJlYW0YBiABKAkSDQoFYWhlYWQYByABKAUSDgoGYmVoaW5kGAggASgFEigKBWZpbGVzGAkgAygLMhkubW9sY2h1YW4ubm9kZS52MS5HaXRGaWxlEhIKCmluc2VydGlvbnMYCiABKAUSEQoJZGVsZXRpb25zGAsgASgFIr0BCgdHaXRGaWxlEgwKBHBhdGgYASABKAkSEQoJZnJvbV9wYXRoGAIgASgJEisKBnN0YWdlZBgDIAEoDjIbLm1vbGNodWFuLm5vZGUudjEuR2l0Q2hhbmdlEi0KCHVuc3RhZ2VkGAQgASgOMhsubW9sY2h1YW4ubm9kZS52MS5HaXRDaGFuZ2USEgoKaW5zZXJ0aW9ucxgFIAEoBRIRCglkZWxldGlvbnMYBiABKAUSDgoGYmluYXJ5GAcgASgIIjoKE0dldEdpdFN0YXR1c1JlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEhAKCHdvcmt0cmVlGAIgASgJIkMKFEdldEdpdFN0YXR1c1Jlc3BvbnNlEisKBnN0YXR1cxgBIAEoCzIbLm1vbGNodWFuLm5vZGUudjEuR2l0U3RhdHVzIrIBChFHZXRHaXREaWZmUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDAoEcGF0aBgCIAEoCRItCgVzY29wZRgDIAEoDjIeLm1vbGNodWFuLm5vZGUudjEuR2l0RGlmZlNjb3BlEg4KBmNvbW1pdBgEIAEoCRIZChFpZ25vcmVfd2hpdGVzcGFjZRgFIAEoCBIQCgh3b3JrdHJlZRgGIAEoCRIQCghiYXNlX3JlZhgHIAEoCSI9ChJHZXRHaXREaWZmUmVzcG9uc2USFAoMdW5pZmllZF9kaWZmGAEgASgJEhEKCXRydW5jYXRlZBgCIAEoCCKSAQoGQ29tbWl0EgsKA3NoYRgBIAEoCRIRCglzaG9ydF9zaGEYAiABKAkSDwoHc3ViamVjdBgDIAEoCRIOCgZhdXRob3IYBCABKAkSKAoEdGltZRgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDAoEcmVmcxgGIAMoCRIPCgdwYXJlbnRzGAcgAygJInUKEkxpc3RDb21taXRzUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSCwoDcmVmGAIgASgJEg0KBWxpbWl0GAMgASgFEhAKCHdvcmt0cmVlGAQgASgJEhAKCGFsbF9yZWZzGAUgASgIEgwKBHNraXAYBiABKAUiUgoTTGlzdENvbW1pdHNSZXNwb25zZRIpCgdjb21taXRzGAEgAygLMhgubW9sY2h1YW4ubm9kZS52MS5Db21taXQSEAoIaGFzX21vcmUYAiABKAgiegoGQnJhbmNoEgwKBG5hbWUYASABKAkSDgoGcmVtb3RlGAIgASgIEg8KB2N1cnJlbnQYAyABKAgSEAoIdXBzdHJlYW0YBCABKAkSLwoLY29tbWl0X3RpbWUYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIjoKE0xpc3RCcmFuY2hlc1JlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEhAKCHdvcmt0cmVlGAIgASgJIkIKFExpc3RCcmFuY2hlc1Jlc3BvbnNlEioKCGJyYW5jaGVzGAEgAygLMhgubW9sY2h1YW4ubm9kZS52MS5CcmFuY2giWgoTU3dpdGNoQnJhbmNoUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDgoGYnJhbmNoGAIgASgJEg4KBmNyZWF0ZRgDIAEoCBIQCgh3b3JrdHJlZRgEIAEoCSJDChRTd2l0Y2hCcmFuY2hSZXNwb25zZRIrCgZzdGF0dXMYASABKAsyGy5tb2xjaHVhbi5ub2RlLnYxLkdpdFN0YXR1cyJjChFTdGFnZUZpbGVzUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDQoFcGF0aHMYAiADKAkSCwoDYWxsGAMgASgIEg0KBXBhdGNoGAQgASgJEhAKCHdvcmt0cmVlGAUgASgJIkEKElN0YWdlRmlsZXNSZXNwb25zZRIrCgZzdGF0dXMYASABKAsyGy5tb2xjaHVhbi5ub2RlLnYxLkdpdFN0YXR1cyJlChNVbnN0YWdlRmlsZXNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRINCgVwYXRocxgCIAMoCRILCgNhbGwYAyABKAgSDQoFcGF0Y2gYBCABKAkSEAoId29ya3RyZWUYBSABKAkiQwoUVW5zdGFnZUZpbGVzUmVzcG9uc2USKwoGc3RhdHVzGAEgASgLMhsubW9sY2h1YW4ubm9kZS52MS5HaXRTdGF0dXMiSQoTRGlzY2FyZEZpbGVzUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDQoFcGF0aHMYAiADKAkSEAoId29ya3RyZWUYAyABKAkiQwoURGlzY2FyZEZpbGVzUmVzcG9uc2USKwoGc3RhdHVzGAEgASgLMhsubW9sY2h1YW4ubm9kZS52MS5HaXRTdGF0dXMiWwoUQ29tbWl0Q2hhbmdlc1JlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEg8KB21lc3NhZ2UYAiABKAkSDQoFYW1lbmQYAyABKAgSEAoId29ya3RyZWUYBCABKAkibgoVQ29tbWl0Q2hhbmdlc1Jlc3BvbnNlEigKBmNvbW1pdBgBIAEoCzIYLm1vbGNodWFuLm5vZGUudjEuQ29tbWl0EisKBnN0YXR1cxgCIAEoCzIbLm1vbGNodWFuLm5vZGUudjEuR2l0U3RhdHVzIk4KEVB1c2hCcmFuY2hSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIUCgxzZXRfdXBzdHJlYW0YAiABKAgSEAoId29ya3RyZWUYAyABKAkiUQoSUHVzaEJyYW5jaFJlc3BvbnNlEg4KBm91dHB1dBgBIAEoCRIrCgZzdGF0dXMYAiABKAsyGy5tb2xjaHVhbi5ub2RlLnYxLkdpdFN0YXR1cyKcAgoIV29ya3RyZWUSDAoEcGF0aBgBIAEoCRIOCgZicmFuY2gYAiABKAkSDAoEaGVhZBgDIAEoCRIUCgxoZWFkX3N1YmplY3QYBCABKAkSLQoJaGVhZF90aW1lGAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIMCgRtYWluGAYgASgIEg4KBmxvY2tlZBgHIAEoCBITCgtsb2NrX3JlYXNvbhgIIAEoCRIQCghwcnVuYWJsZRgJIAEoCBIQCgh1cHN0cmVhbRgKIAEoCRINCgVhaGVhZBgLIAEoBRIOCgZiZWhpbmQYDCABKAUSFQoNY2hhbmdlZF9maWxlcxgNIAEoBRISCgp3b3Jrc3BhY2VzGA4gAygJIikKFExpc3RXb3JrdHJlZXNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCSJgChVMaXN0V29ya3RyZWVzUmVzcG9uc2USLQoJd29ya3RyZWVzGAEgAygLMhoubW9sY2h1YW4ubm9kZS52MS5Xb3JrdHJlZRIYChBkZWZhdWx0X2Jhc2VfcmVmGAIgASgJImIKFVJlbW92ZVdvcmt0cmVlUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSEAoId29ya3RyZWUYAiABKAkSDQoFZm9yY2UYAyABKAgSFQoNZGVsZXRlX2JyYW5jaBgEIAEoCCIYChZSZW1vdmVXb3JrdHJlZVJlc3BvbnNlIqsBChhHZXRHaXREaWZmU3VtbWFyeVJlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEhAKCHdvcmt0cmVlGAIgASgJEi0KBXNjb3BlGAMgASgOMh4ubW9sY2h1YW4ubm9kZS52MS5HaXREaWZmU2NvcGUSDgoGY29tbWl0GAQgASgJEhAKCGJhc2VfcmVmGAUgASgJEhkKEWlnbm9yZV93aGl0ZXNwYWNlGAYgASgIIpIBCgtHaXREaWZmRmlsZRIMCgRwYXRoGAEgASgJEhEKCWZyb21fcGF0aBgCIAEoCRIrCgZjaGFuZ2UYAyABKA4yGy5tb2xjaHVhbi5ub2RlLnYxLkdpdENoYW5nZRISCgppbnNlcnRpb25zGAQgASgFEhEKCWRlbGV0aW9ucxgFIAEoBRIOCgZiaW5hcnkYBiABKAgicAoZR2V0R2l0RGlmZlN1bW1hcnlSZXNwb25zZRIsCgVmaWxlcxgBIAMoCzIdLm1vbGNodWFuLm5vZGUudjEuR2l0RGlmZkZpbGUSEgoKaW5zZXJ0aW9ucxgCIAEoBRIRCglkZWxldGlvbnMYAyABKAUq7wEKCUdpdENoYW5nZRIaChZHSVRfQ0hBTkdFX1VOU1BFQ0lGSUVEEAASFwoTR0lUX0NIQU5HRV9NT0RJRklFRBABEhQKEEdJVF9DSEFOR0VfQURERUQQAhIWChJHSVRfQ0hBTkdFX0RFTEVURUQQAxIWChJHSVRfQ0hBTkdFX1JFTkFNRUQQBBIVChFHSVRfQ0hBTkdFX0NPUElFRBAFEhsKF0dJVF9DSEFOR0VfVFlQRV9DSEFOR0VEEAYSGAoUR0lUX0NIQU5HRV9VTlRSQUNLRUQQBxIZChVHSVRfQ0hBTkdFX0NPTkZMSUNURUQQCCqBAQoMR2l0RGlmZlNjb3BlEh4KGkdJVF9ESUZGX1NDT1BFX1VOU1BFQ0lGSUVEEAASGQoVR0lUX0RJRkZfU0NPUEVfU1RBR0VEEAESGwoXR0lUX0RJRkZfU0NPUEVfVU5TVEFHRUQQAhIZChVHSVRfRElGRl9TQ09QRV9CUkFOQ0gQAzLlCQoKR2l0U2VydmljZRJdCgxHZXRHaXRTdGF0dXMSJS5tb2xjaHVhbi5ub2RlLnYxLkdldEdpdFN0YXR1c1JlcXVlc3QaJi5tb2xjaHVhbi5ub2RlLnYxLkdldEdpdFN0YXR1c1Jlc3BvbnNlElcKCkdldEdpdERpZmYSIy5tb2xjaHVhbi5ub2RlLnYxLkdldEdpdERpZmZSZXF1ZXN0GiQubW9sY2h1YW4ubm9kZS52MS5HZXRHaXREaWZmUmVzcG9uc2USWgoLTGlzdENvbW1pdHMSJC5tb2xjaHVhbi5ub2RlLnYxLkxpc3RDb21taXRzUmVxdWVzdBolLm1vbGNodWFuLm5vZGUudjEuTGlzdENvbW1pdHNSZXNwb25zZRJdCgxMaXN0QnJhbmNoZXMSJS5tb2xjaHVhbi5ub2RlLnYxLkxpc3RCcmFuY2hlc1JlcXVlc3QaJi5tb2xjaHVhbi5ub2RlLnYxLkxpc3RCcmFuY2hlc1Jlc3BvbnNlEl0KDFN3aXRjaEJyYW5jaBIlLm1vbGNodWFuLm5vZGUudjEuU3dpdGNoQnJhbmNoUmVxdWVzdBomLm1vbGNodWFuLm5vZGUudjEuU3dpdGNoQnJhbmNoUmVzcG9uc2USVwoKU3RhZ2VGaWxlcxIjLm1vbGNodWFuLm5vZGUudjEuU3RhZ2VGaWxlc1JlcXVlc3QaJC5tb2xjaHVhbi5ub2RlLnYxLlN0YWdlRmlsZXNSZXNwb25zZRJdCgxVbnN0YWdlRmlsZXMSJS5tb2xjaHVhbi5ub2RlLnYxLlVuc3RhZ2VGaWxlc1JlcXVlc3QaJi5tb2xjaHVhbi5ub2RlLnYxLlVuc3RhZ2VGaWxlc1Jlc3BvbnNlEl0KDERpc2NhcmRGaWxlcxIlLm1vbGNodWFuLm5vZGUudjEuRGlzY2FyZEZpbGVzUmVxdWVzdBomLm1vbGNodWFuLm5vZGUudjEuRGlzY2FyZEZpbGVzUmVzcG9uc2USYAoNQ29tbWl0Q2hhbmdlcxImLm1vbGNodWFuLm5vZGUudjEuQ29tbWl0Q2hhbmdlc1JlcXVlc3QaJy5tb2xjaHVhbi5ub2RlLnYxLkNvbW1pdENoYW5nZXNSZXNwb25zZRJXCgpQdXNoQnJhbmNoEiMubW9sY2h1YW4ubm9kZS52MS5QdXNoQnJhbmNoUmVxdWVzdBokLm1vbGNodWFuLm5vZGUudjEuUHVzaEJyYW5jaFJlc3BvbnNlEmAKDUxpc3RXb3JrdHJlZXMSJi5tb2xjaHVhbi5ub2RlLnYxLkxpc3RXb3JrdHJlZXNSZXF1ZXN0GicubW9sY2h1YW4ubm9kZS52MS5MaXN0V29ya3RyZWVzUmVzcG9uc2USYwoOUmVtb3ZlV29ya3RyZWUSJy5tb2xjaHVhbi5ub2RlLnYxLlJlbW92ZVdvcmt0cmVlUmVxdWVzdBooLm1vbGNodWFuLm5vZGUudjEuUmVtb3ZlV29ya3RyZWVSZXNwb25zZRJsChFHZXRHaXREaWZmU3VtbWFyeRIqLm1vbGNodWFuLm5vZGUudjEuR2V0R2l0RGlmZlN1bW1hcnlSZXF1ZXN0GisubW9sY2h1YW4ubm9kZS52MS5HZXRHaXREaWZmU3VtbWFyeVJlc3BvbnNlQsoBChRjb20ubW9sY2h1YW4ubm9kZS52MUIIR2l0UHJvdG9QAVpGZ2l0aHViLmNvbS8xbW9sY2h1YW4vMW1vbGNodWFuLWNvZGUvc2VydmVyL2dlbi9tb2xjaHVhbi9ub2RlL3YxO25vZGV2MaICA01OWKoCEE1vbGNodWFuLk5vZGUuVjHKAhBNb2xjaHVhblxOb2RlXFYx4gIcTW9sY2h1YW5cTm9kZVxWMVxHUEJNZXRhZGF0YeoCEk1vbGNodWFuOjpOb2RlOjpWMWIGcHJvdG8z", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message molchuan.node.v1.GitStatus
@@ -159,6 +159,11 @@ export type GetGitStatusRequest = Message<"molchuan.node.v1.GetGitStatusRequest"
    * @generated from field: string workspace = 1;
    */
   workspace: string;
+
+  /**
+   * @generated from field: string worktree = 2;
+   */
+  worktree: string;
 };
 
 /**
@@ -219,6 +224,18 @@ export type GetGitDiffRequest = Message<"molchuan.node.v1.GetGitDiffRequest"> & 
    * @generated from field: bool ignore_whitespace = 5;
    */
   ignoreWhitespace: boolean;
+
+  /**
+   * @generated from field: string worktree = 6;
+   */
+  worktree: string;
+
+  /**
+   * The ref GIT_DIFF_SCOPE_BRANCH compares with, e.g. "origin/main".
+   *
+   * @generated from field: string base_ref = 7;
+   */
+  baseRef: string;
 };
 
 /**
@@ -289,6 +306,13 @@ export type Commit = Message<"molchuan.node.v1.Commit"> & {
    * @generated from field: repeated string refs = 6;
    */
   refs: string[];
+
+  /**
+   * Full shas of its parents: none for a root commit, two or more for a merge.
+   *
+   * @generated from field: repeated string parents = 7;
+   */
+  parents: string[];
 };
 
 /**
@@ -320,6 +344,26 @@ export type ListCommitsRequest = Message<"molchuan.node.v1.ListCommitsRequest"> 
    * @generated from field: int32 limit = 3;
    */
   limit: number;
+
+  /**
+   * @generated from field: string worktree = 4;
+   */
+  worktree: string;
+
+  /**
+   * The commits of every local and remote branch, every tag and HEAD instead
+   * of ref's, children always before their parents (git log --date-order).
+   *
+   * @generated from field: bool all_refs = 5;
+   */
+  allRefs: boolean;
+
+  /**
+   * Commits to leave out from the start, for the next page.
+   *
+   * @generated from field: int32 skip = 6;
+   */
+  skip: number;
 };
 
 /**
@@ -337,6 +381,13 @@ export type ListCommitsResponse = Message<"molchuan.node.v1.ListCommitsResponse"
    * @generated from field: repeated molchuan.node.v1.Commit commits = 1;
    */
   commits: Commit[];
+
+  /**
+   * More commits follow the last one.
+   *
+   * @generated from field: bool has_more = 2;
+   */
+  hasMore: boolean;
 };
 
 /**
@@ -393,6 +444,11 @@ export type ListBranchesRequest = Message<"molchuan.node.v1.ListBranchesRequest"
    * @generated from field: string workspace = 1;
    */
   workspace: string;
+
+  /**
+   * @generated from field: string worktree = 2;
+   */
+  worktree: string;
 };
 
 /**
@@ -444,6 +500,11 @@ export type SwitchBranchRequest = Message<"molchuan.node.v1.SwitchBranchRequest"
    * @generated from field: bool create = 3;
    */
   create: boolean;
+
+  /**
+   * @generated from field: string worktree = 4;
+   */
+  worktree: string;
 };
 
 /**
@@ -499,6 +560,11 @@ export type StageFilesRequest = Message<"molchuan.node.v1.StageFilesRequest"> & 
    * @generated from field: string patch = 4;
    */
   patch: string;
+
+  /**
+   * @generated from field: string worktree = 5;
+   */
+  worktree: string;
 };
 
 /**
@@ -550,6 +616,11 @@ export type UnstageFilesRequest = Message<"molchuan.node.v1.UnstageFilesRequest"
    * @generated from field: string patch = 4;
    */
   patch: string;
+
+  /**
+   * @generated from field: string worktree = 5;
+   */
+  worktree: string;
 };
 
 /**
@@ -589,6 +660,11 @@ export type DiscardFilesRequest = Message<"molchuan.node.v1.DiscardFilesRequest"
    * @generated from field: repeated string paths = 2;
    */
   paths: string[];
+
+  /**
+   * @generated from field: string worktree = 3;
+   */
+  worktree: string;
 };
 
 /**
@@ -633,6 +709,11 @@ export type CommitChangesRequest = Message<"molchuan.node.v1.CommitChangesReques
    * @generated from field: bool amend = 3;
    */
   amend: boolean;
+
+  /**
+   * @generated from field: string worktree = 4;
+   */
+  worktree: string;
 };
 
 /**
@@ -677,6 +758,11 @@ export type PushBranchRequest = Message<"molchuan.node.v1.PushBranchRequest"> & 
    * @generated from field: bool set_upstream = 2;
    */
   setUpstream: boolean;
+
+  /**
+   * @generated from field: string worktree = 3;
+   */
+  worktree: string;
 };
 
 /**
@@ -707,6 +793,324 @@ export type PushBranchResponse = Message<"molchuan.node.v1.PushBranchResponse"> 
  */
 export const PushBranchResponseSchema: GenMessage<PushBranchResponse> = /*@__PURE__*/
   messageDesc(file_molchuan_node_v1_git, 23);
+
+/**
+ * @generated from message molchuan.node.v1.Worktree
+ */
+export type Worktree = Message<"molchuan.node.v1.Worktree"> & {
+  /**
+   * Absolute top of the work tree, with forward slashes like every path the
+   * node gives: what a request's worktree takes.
+   *
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * Empty when HEAD is detached.
+   *
+   * @generated from field: string branch = 2;
+   */
+  branch: string;
+
+  /**
+   * Full commit of HEAD; empty before the first commit.
+   *
+   * @generated from field: string head = 3;
+   */
+  head: string;
+
+  /**
+   * @generated from field: string head_subject = 4;
+   */
+  headSubject: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp head_time = 5;
+   */
+  headTime?: Timestamp | undefined;
+
+  /**
+   * The repository's main work tree, which cannot be removed.
+   *
+   * @generated from field: bool main = 6;
+   */
+  main: boolean;
+
+  /**
+   * @generated from field: bool locked = 7;
+   */
+  locked: boolean;
+
+  /**
+   * @generated from field: string lock_reason = 8;
+   */
+  lockReason: string;
+
+  /**
+   * Its directory is gone; git worktree prune, or RemoveWorktree, forgets it.
+   *
+   * @generated from field: bool prunable = 9;
+   */
+  prunable: boolean;
+
+  /**
+   * e.g. "origin/main"; empty without an upstream.
+   *
+   * @generated from field: string upstream = 10;
+   */
+  upstream: string;
+
+  /**
+   * @generated from field: int32 ahead = 11;
+   */
+  ahead: number;
+
+  /**
+   * @generated from field: int32 behind = 12;
+   */
+  behind: number;
+
+  /**
+   * Files changed, staged or not, and untracked files.
+   *
+   * @generated from field: int32 changed_files = 13;
+   */
+  changedFiles: number;
+
+  /**
+   * The node's workspaces whose directory lies in this work tree and in no
+   * work tree nested deeper inside it, by resource name.
+   *
+   * @generated from field: repeated string workspaces = 14;
+   */
+  workspaces: string[];
+};
+
+/**
+ * Describes the message molchuan.node.v1.Worktree.
+ * Use `create(WorktreeSchema)` to create a new message.
+ */
+export const WorktreeSchema: GenMessage<Worktree> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_git, 24);
+
+/**
+ * @generated from message molchuan.node.v1.ListWorktreesRequest
+ */
+export type ListWorktreesRequest = Message<"molchuan.node.v1.ListWorktreesRequest"> & {
+  /**
+   * @generated from field: string workspace = 1;
+   */
+  workspace: string;
+};
+
+/**
+ * Describes the message molchuan.node.v1.ListWorktreesRequest.
+ * Use `create(ListWorktreesRequestSchema)` to create a new message.
+ */
+export const ListWorktreesRequestSchema: GenMessage<ListWorktreesRequest> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_git, 25);
+
+/**
+ * @generated from message molchuan.node.v1.ListWorktreesResponse
+ */
+export type ListWorktreesResponse = Message<"molchuan.node.v1.ListWorktreesResponse"> & {
+  /**
+   * The main work tree first, then the linked ones by path.
+   *
+   * @generated from field: repeated molchuan.node.v1.Worktree worktrees = 1;
+   */
+  worktrees: Worktree[];
+
+  /**
+   * What a branch compares with by default: the branch origin/HEAD points
+   * at, else a local main or master; empty when there is none.
+   *
+   * @generated from field: string default_base_ref = 2;
+   */
+  defaultBaseRef: string;
+};
+
+/**
+ * Describes the message molchuan.node.v1.ListWorktreesResponse.
+ * Use `create(ListWorktreesResponseSchema)` to create a new message.
+ */
+export const ListWorktreesResponseSchema: GenMessage<ListWorktreesResponse> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_git, 26);
+
+/**
+ * @generated from message molchuan.node.v1.RemoveWorktreeRequest
+ */
+export type RemoveWorktreeRequest = Message<"molchuan.node.v1.RemoveWorktreeRequest"> & {
+  /**
+   * @generated from field: string workspace = 1;
+   */
+  workspace: string;
+
+  /**
+   * Worktree.path of a linked work tree.
+   *
+   * @generated from field: string worktree = 2;
+   */
+  worktree: string;
+
+  /**
+   * Remove it with changes not committed too (git worktree remove --force).
+   *
+   * @generated from field: bool force = 3;
+   */
+  force: boolean;
+
+  /**
+   * Delete its branch as well; git refuses a branch not merged (git branch -d).
+   *
+   * @generated from field: bool delete_branch = 4;
+   */
+  deleteBranch: boolean;
+};
+
+/**
+ * Describes the message molchuan.node.v1.RemoveWorktreeRequest.
+ * Use `create(RemoveWorktreeRequestSchema)` to create a new message.
+ */
+export const RemoveWorktreeRequestSchema: GenMessage<RemoveWorktreeRequest> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_git, 27);
+
+/**
+ * @generated from message molchuan.node.v1.RemoveWorktreeResponse
+ */
+export type RemoveWorktreeResponse = Message<"molchuan.node.v1.RemoveWorktreeResponse"> & {
+};
+
+/**
+ * Describes the message molchuan.node.v1.RemoveWorktreeResponse.
+ * Use `create(RemoveWorktreeResponseSchema)` to create a new message.
+ */
+export const RemoveWorktreeResponseSchema: GenMessage<RemoveWorktreeResponse> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_git, 28);
+
+/**
+ * @generated from message molchuan.node.v1.GetGitDiffSummaryRequest
+ */
+export type GetGitDiffSummaryRequest = Message<"molchuan.node.v1.GetGitDiffSummaryRequest"> & {
+  /**
+   * @generated from field: string workspace = 1;
+   */
+  workspace: string;
+
+  /**
+   * @generated from field: string worktree = 2;
+   */
+  worktree: string;
+
+  /**
+   * @generated from field: molchuan.node.v1.GitDiffScope scope = 3;
+   */
+  scope: GitDiffScope;
+
+  /**
+   * The change this commit made instead; scope is then ignored.
+   *
+   * @generated from field: string commit = 4;
+   */
+  commit: string;
+
+  /**
+   * The ref GIT_DIFF_SCOPE_BRANCH compares with.
+   *
+   * @generated from field: string base_ref = 5;
+   */
+  baseRef: string;
+
+  /**
+   * @generated from field: bool ignore_whitespace = 6;
+   */
+  ignoreWhitespace: boolean;
+};
+
+/**
+ * Describes the message molchuan.node.v1.GetGitDiffSummaryRequest.
+ * Use `create(GetGitDiffSummaryRequestSchema)` to create a new message.
+ */
+export const GetGitDiffSummaryRequestSchema: GenMessage<GetGitDiffSummaryRequest> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_git, 29);
+
+/**
+ * @generated from message molchuan.node.v1.GitDiffFile
+ */
+export type GitDiffFile = Message<"molchuan.node.v1.GitDiffFile"> & {
+  /**
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * The path before a rename or copy.
+   *
+   * @generated from field: string from_path = 2;
+   */
+  fromPath: string;
+
+  /**
+   * @generated from field: molchuan.node.v1.GitChange change = 3;
+   */
+  change: GitChange;
+
+  /**
+   * 0 for binary files.
+   *
+   * @generated from field: int32 insertions = 4;
+   */
+  insertions: number;
+
+  /**
+   * @generated from field: int32 deletions = 5;
+   */
+  deletions: number;
+
+  /**
+   * @generated from field: bool binary = 6;
+   */
+  binary: boolean;
+};
+
+/**
+ * Describes the message molchuan.node.v1.GitDiffFile.
+ * Use `create(GitDiffFileSchema)` to create a new message.
+ */
+export const GitDiffFileSchema: GenMessage<GitDiffFile> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_git, 30);
+
+/**
+ * @generated from message molchuan.node.v1.GetGitDiffSummaryResponse
+ */
+export type GetGitDiffSummaryResponse = Message<"molchuan.node.v1.GetGitDiffSummaryResponse"> & {
+  /**
+   * In the order GetGitDiff gives their sections.
+   *
+   * @generated from field: repeated molchuan.node.v1.GitDiffFile files = 1;
+   */
+  files: GitDiffFile[];
+
+  /**
+   * Sums over files.
+   *
+   * @generated from field: int32 insertions = 2;
+   */
+  insertions: number;
+
+  /**
+   * @generated from field: int32 deletions = 3;
+   */
+  deletions: number;
+};
+
+/**
+ * Describes the message molchuan.node.v1.GetGitDiffSummaryResponse.
+ * Use `create(GetGitDiffSummaryResponseSchema)` to create a new message.
+ */
+export const GetGitDiffSummaryResponseSchema: GenMessage<GetGitDiffSummaryResponse> = /*@__PURE__*/
+  messageDesc(file_molchuan_node_v1_git, 31);
 
 /**
  * @generated from enum molchuan.node.v1.GitChange
@@ -790,6 +1194,15 @@ export enum GitDiffScope {
    * @generated from enum value: GIT_DIFF_SCOPE_UNSTAGED = 2;
    */
   UNSTAGED = 2,
+
+  /**
+   * The work tree, untracked files included, against where HEAD forked from
+   * base_ref (git merge-base base_ref HEAD): the branch's commits and the
+   * changes not committed yet. FAILED_PRECONDITION when they share no commit.
+   *
+   * @generated from enum value: GIT_DIFF_SCOPE_BRANCH = 3;
+   */
+  BRANCH = 3,
 }
 
 /**
@@ -801,6 +1214,10 @@ export const GitDiffScopeSchema: GenEnum<GitDiffScope> = /*@__PURE__*/
 /**
  * GitService reads the git work tree a workspace lies in, through the git CLI
  * on the node. Paths are relative to the work tree's top, GitStatus.root.
+ *
+ * A request's worktree, when set, names another work tree of the workspace's
+ * repository instead: a Worktree.path from ListWorktrees. Any other path fails
+ * with INVALID_ARGUMENT.
  *
  * @generated from service molchuan.node.v1.GitService
  */
@@ -887,6 +1304,39 @@ export const GitService: GenService<{
     methodKind: "unary";
     input: typeof PushBranchRequestSchema;
     output: typeof PushBranchResponseSchema;
+  },
+  /**
+   * The work trees of the workspace's repository.
+   *
+   * @generated from rpc molchuan.node.v1.GitService.ListWorktrees
+   */
+  listWorktrees: {
+    methodKind: "unary";
+    input: typeof ListWorktreesRequestSchema;
+    output: typeof ListWorktreesResponseSchema;
+  },
+  /**
+   * Removes a linked work tree. Fails with FAILED_PRECONDITION for the main
+   * work tree, a locked one, one a session not archived works in, and with
+   * git's own message when git refuses.
+   *
+   * @generated from rpc molchuan.node.v1.GitService.RemoveWorktree
+   */
+  removeWorktree: {
+    methodKind: "unary";
+    input: typeof RemoveWorktreeRequestSchema;
+    output: typeof RemoveWorktreeResponseSchema;
+  },
+  /**
+   * The files a diff touches, without their patches: what GetGitDiff answers
+   * for the whole tree, never cut short.
+   *
+   * @generated from rpc molchuan.node.v1.GitService.GetGitDiffSummary
+   */
+  getGitDiffSummary: {
+    methodKind: "unary";
+    input: typeof GetGitDiffSummaryRequestSchema;
+    output: typeof GetGitDiffSummaryResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_molchuan_node_v1_git, 0);

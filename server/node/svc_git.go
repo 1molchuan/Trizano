@@ -169,3 +169,17 @@ func (s gitService) PushBranch(ctx context.Context, req *nodev1.PushBranchReques
 	}
 	return &nodev1.PushBranchResponse{Output: out, Status: st}, nil
 }
+
+// Placeholders until the worktree view lands (docs/plans/issue6-git-worktree.md).
+
+func (s gitService) ListWorktrees(context.Context, *nodev1.ListWorktreesRequest) (*nodev1.ListWorktreesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "尚未实现")
+}
+
+func (s gitService) RemoveWorktree(context.Context, *nodev1.RemoveWorktreeRequest) (*nodev1.RemoveWorktreeResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "尚未实现")
+}
+
+func (s gitService) GetGitDiffSummary(context.Context, *nodev1.GetGitDiffSummaryRequest) (*nodev1.GetGitDiffSummaryResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "尚未实现")
+}

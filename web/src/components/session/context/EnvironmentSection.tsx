@@ -65,7 +65,7 @@ export function EnvironmentSection({ at }: { at: ContextScope }) {
 }
 
 function BranchRow({ at }: { at: ContextScope }) {
-  const { status, error } = useGitStatus(at.nodeId, at.session.workspace);
+  const { status, error } = useGitStatus(at.nodeId, at.session.workspace, at.session.worktreePath);
   if (!status?.repository) {
     return (
       <div title={error} className={cn(ROW, "text-muted-foreground hover:bg-transparent")}>

@@ -105,10 +105,11 @@ export function SessionView({
 
   // Keep git status fresh (event-driven, no polling) so ChatHeader can surface "+N −M" diff chips.
   const workspaceName = session?.workspace;
+  const worktree = session?.worktreePath ?? "";
   useEffect(() => {
     if (!workspaceName) return;
-    return watchGit(nodeId, workspaceName);
-  }, [nodeId, workspaceName]);
+    return watchGit(nodeId, workspaceName, worktree);
+  }, [nodeId, workspaceName, worktree]);
 
   // Entering split view parks any open panes cleanly so they do not float over the left composer;
   // the right work rail keeps them one click away. The split's other side starts with its panes away too:

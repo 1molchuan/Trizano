@@ -21,6 +21,7 @@ const ITEM = "flex h-8 w-full min-w-0 items-center gap-2 rounded-lg px-2.5 text-
 /** The workspace's branches to switch to, a new branch, and the way to its changes. */
 export function BranchMenu({ at }: { at: ContextScope }) {
   const workspace = at.session.workspace;
+  const worktree = at.session.worktreePath;
   const [branches, setBranches] = useState<Branch[]>();
   const [query, setQuery] = useState("");
   const [creating, setCreating] = useState(false);
@@ -29,17 +30,17 @@ export function BranchMenu({ at }: { at: ContextScope }) {
   const mobile = useIsMobile();
 
   useEffect(() => {
-    void attempt("无法列出分支", () => nodeApi(at.nodeId).git.listBranches({ workspace })).then((res) => res && setBranches(res.branches));
-  }, [at.nodeId, workspace]);
+    void attempt("无法列出分支", () => nodeApi(at.nodeId).git.listBranches({ workspace, worktree })).then((res) => res && setBranches(res.branches));
+  }, [at.nodeId, workspace, worktree]);
 
   const shown = branches?.filter((b) => b.name.toLowerCase().includes(query.toLowerCase())) ?? [];
 
   const choose = async (name: string) => {
     if (!(await confirm({ title: `切换到分支 ${name}？`, action: "切换" }))) return;
-    if (await switchBranch(at.nodeId, workspace, name)) at.close();
+    if (await switchBranch(at.nodeId, workspace, worktree, name)) at.close();
   };
   const create = async () => {
-    if (await switchBranch(at.nodeId, workspace, query.trim(), true)) at.close();
+    if (await switchBranch(at.nodeId, workspace, worktree, query.trim(), true)) at.close();
   };
 
   return (

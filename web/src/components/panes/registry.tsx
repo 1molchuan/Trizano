@@ -1,5 +1,5 @@
 import {
-  DiffIcon,
+  GitBranchIcon,
   FolderIcon,
   GlobeIcon,
   ListIcon,
@@ -15,7 +15,7 @@ import type { Session } from "@molchuan/proto/node/v1/session";
 import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
 import { BrowserPane } from "~/components/panes/browser/BrowserPane";
-import { DiffPane } from "~/components/panes/diff/DiffPane";
+import { GitPane } from "~/components/panes/diff/GitPane";
 import { FilesPane } from "~/components/panes/files/FilesPane";
 import { ServicesPane } from "~/components/panes/services/ServicesPane";
 import { SideChatPane } from "~/components/panes/sidechat/SideChatPane";
@@ -44,7 +44,7 @@ export const PANES: Record<
 > = {
   tasks: { title: "后台任务", icon: ListIcon, command: "pane.tasks", retain: false, component: TasksPane },
   terminal: { title: "终端", icon: SquareTerminalIcon, command: "pane.terminal", retain: true, component: TerminalsPane },
-  diff: { title: "更改", icon: DiffIcon, command: "pane.diff", retain: false, component: DiffPane },
+  diff: { title: "Git", icon: GitBranchIcon, command: "pane.diff", retain: false, component: GitPane },
   files: { title: "文件", icon: FolderIcon, command: "pane.files", retain: true, component: FilesPane },
   sidechat: { title: "侧栏对话", icon: MessageCircleIcon, command: "pane.sidechat", retain: true, component: SideChatPane },
   services: { title: "服务", icon: ServerIcon, command: "pane.services", retain: false, component: ServicesPane },
