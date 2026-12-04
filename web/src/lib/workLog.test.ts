@@ -84,7 +84,7 @@ const running = create(SessionSchema, { state: SessionState.RUNNING });
 const kinds = (rows: Row[]) => rows.map((r) => r.kind);
 
 describe("deriveRows", () => {
-  it("merges consecutive same-bucket tools with sandwiched reasoning and breaks on text, different buckets, todos and pending prompts", () => {
+  it("merges consecutive same-bucket tools, moves sandwiched reasoning after the group, and breaks on text, different buckets, todos and pending prompts", () => {
     const rows = deriveRows(
       [
         user("t1"),
@@ -103,17 +103,38 @@ describe("deriveRows", () => {
       ],
       idle,
     );
-    expect(kinds(rows)).toEqual(["user", "work", "work", "assistant", "work", "work", "todos", "work", "approval"]);
+    expect(kinds(rows)).toEqual(["user", "work", "work", "work", "assistant", "work", "work", "work", "todos", "work", "approval"]);
     const groups = rows.filter((r) => r.kind === "work");
     expect(groups.map((g) => [g.bucket, g.entries.length])).toEqual([
       ["reasoning", 1],
-      ["explore", 3],
-      ["shell", 3],
+      ["explore", 2],
+      ["reasoning", 1],
+      ["shell", 2],
+      ["reasoning", 1],
       ["misc", 1],
       ["shell", 1],
     ]);
     expect(groups[1]!.summary).toEqual({ verb: "探索了", target: "a.ts、1 次搜索" });
-    expect(groups[2]!.summary).toEqual({ verb: "运行了", target: "2 条命令" });
+    expect(groups[3]!.summary).toEqual({ verb: "运行了", target: "2 条命令" });
+  });
+
+  it("moves sandwiched reasoning after its tool group in order while keeping leading and trailing reasoning standalone", () => {
+    const leading = thought("t1", 1_000);
+    const cmd1 = tool("t1", ToolKind.SHELL, "echo 1");
+    const mid1 = thought("t1", 2_000);
+    const cmd2 = tool("t1", ToolKind.SHELL, "echo 2");
+    const mid2 = thought("t1", 3_000);
+    const cmd3 = tool("t1", ToolKind.SHELL, "echo 3");
+    const trailing = thought("t1", 4_000);
+    const rows = deriveRows([user("t1"), leading, cmd1, mid1, cmd2, mid2, cmd3, trailing], idle);
+    const groups = rows.filter((r) => r.kind === "work");
+    expect(groups.map((g) => [g.bucket, g.entries.map((e) => e.id)])).toEqual([
+      ["reasoning", [leading.id]],
+      ["shell", [cmd1.id, cmd2.id, cmd3.id]],
+      ["reasoning", [mid1.id]],
+      ["reasoning", [mid2.id]],
+      ["reasoning", [trailing.id]],
+    ]);
   });
 
   it("breaks groups on warnings, errors and the compaction divider", () => {
