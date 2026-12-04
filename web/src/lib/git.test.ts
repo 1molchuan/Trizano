@@ -8,13 +8,19 @@ import { useAppStore, type NodeData } from "~/state/store";
 
 const getGitStatus = vi.hoisted(() => vi.fn());
 const switchBranchRpc = vi.hoisted(() => vi.fn());
-vi.mock("~/rpc/client", () => ({ nodeApi: () => ({ git: { getGitStatus, switchBranch: switchBranchRpc } }) }));
+const listWorktreesRpc = vi.hoisted(() => vi.fn());
+const removeWorktreeRpc = vi.hoisted(() => vi.fn());
+vi.mock("~/rpc/client", () => ({
+  nodeApi: () => ({
+    git: { getGitStatus, switchBranch: switchBranchRpc, listWorktrees: listWorktreesRpc, removeWorktree: removeWorktreeRpc },
+  }),
+}));
 vi.mock("~/state/toast", () => ({ attempt: (_: string, run: () => Promise<unknown>) => run().catch(() => undefined) }));
 
 vi.stubGlobal("window", Object.assign(new EventTarget(), { localStorage: { getItem: () => null, setItem: () => {} } }));
 vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }));
 
-const { switchBranch, watchGit } = await import("./git");
+const { removeWorktree, switchBranch, watchGit } = await import("./git");
 
 const status = (branch: string) => create(GitStatusSchema, { repository: true, branch });
 const session = (state: SessionState, rev: bigint, workspace = "workspaces/w") =>
@@ -102,5 +108,25 @@ describe("switchBranch", () => {
     expect(switchBranchRpc).toHaveBeenCalledWith({ workspace: "workspaces/w", worktree: "", branch: "feature", create: undefined });
     switchBranchRpc.mockRejectedValueOnce(new Error("busy"));
     expect(await switchBranch("n", "workspaces/w", "", "x", true)).toBeUndefined();
+  });
+});
+
+describe("removeWorktree", () => {
+  it("removes a worktree and reloads the list, or returns false on failure", async () => {
+    removeWorktreeRpc.mockResolvedValueOnce({});
+    listWorktreesRpc.mockResolvedValueOnce({ worktrees: [], defaultBaseRef: "" });
+    expect(await removeWorktree("n", "workspaces/w", "/repo/.wt/a", { force: true, deleteBranch: false })).toBe(true);
+    expect(removeWorktreeRpc).toHaveBeenCalledWith({
+      workspace: "workspaces/w",
+      worktree: "/repo/.wt/a",
+      force: true,
+      deleteBranch: false,
+    });
+    expect(listWorktreesRpc).toHaveBeenCalledWith({ workspace: "workspaces/w" });
+
+    listWorktreesRpc.mockClear();
+    removeWorktreeRpc.mockRejectedValueOnce(new Error("dirty"));
+    expect(await removeWorktree("n", "workspaces/w", "/repo/.wt/a")).toBe(false);
+    expect(listWorktreesRpc).not.toHaveBeenCalled();
   });
 });
