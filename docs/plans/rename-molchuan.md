@@ -42,7 +42,8 @@
 
 ## 建议
 
-1. 先定新名字。建议：命令 `trizano`、`trizano-node`，目录 `~/.trizano/`，环境变量 `TRIZANO_*`，技能 `trizano-delegation`，链接 `trizano-session://`，仓库配置目录 `.trizano/`。
+1. 新名字（2026-12-04 用户拍板）：中心（hub）程序叫 `trizano-carbon`，边缘（节点）程序叫 `trizano-h3`，取自 Logo 的 `CT₄` 构型：中心碳原子是 hub，四周的氚（³H）原子是节点。由此带出：`server/cmd/trizano-carbon`、`server/cmd/trizano-h3`，节点分发包 `bin/dist/trizano-h3_<os>_<arch>`，智能体通道里的 CLI 副本 `orch/trizano-h3`，配对提示 `trizano-carbon approve <码>`，反向节点 `trizano-h3 join <url>`。
+   其余名字待定，建议：目录 `~/.trizano/`，环境变量 `TRIZANO_*`，技能 `trizano-delegation`，链接 `trizano-session://`，仓库配置目录 `.trizano/`。
 2. 第一步只改第一层加文档，同时做迁移：启动时把旧数据目录改名过去；客户端继续识别旧的链接 scheme；清理旧技能目录；构建替换认得旧程序名。改完以后，日常使用里只剩两处还能看到 `molchuan`：浏览器开发者工具里的 RPC 路径，以及安卓系统设置里的包名。
 3. 第二步（可选）机械替换第二层：Go 模块路径、npm 作用域、代码标识符。
 4. 第三层不动。确实想改的话，留到下一次不要求兼容旧客户端的大版本再做。
