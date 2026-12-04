@@ -1,6 +1,9 @@
 // Slim Monaco entry: all editor features from monaco-editor/esm/vs/editor/editor.main.js,
 // omitting built-in Monarch language registrations and language services (docs/ide.md §7).
 
+// Monaco's own strings in Chinese, like the rest of the UI; it must load before any module that localizes.
+import "monaco-esm/nls/lang/zh-cn.js";
+
 import "monaco-esm/editor/contrib/anchorSelect/browser/anchorSelect.js";
 import "monaco-esm/editor/contrib/bracketMatching/browser/bracketMatching.js";
 import "monaco-esm/editor/contrib/caretOperations/browser/transpose.js";
