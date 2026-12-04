@@ -205,6 +205,17 @@ func (s sessionService) PreviewDiscussion(_ context.Context, req *nodev1.Preview
 	return &nodev1.PreviewDiscussionResponse{Graph: graph}, nil
 }
 
+func (s sessionService) CreateDiscussionMode(_ context.Context, req *nodev1.CreateDiscussionModeRequest) (*nodev1.CreateDiscussionModeResponse, error) {
+	return s.n.sessions.CreateDiscussionMode(req)
+}
+
+func (s sessionService) DeleteDiscussionMode(_ context.Context, req *nodev1.DeleteDiscussionModeRequest) (*nodev1.DeleteDiscussionModeResponse, error) {
+	if err := s.n.sessions.DeleteDiscussionMode(req); err != nil {
+		return nil, err
+	}
+	return &nodev1.DeleteDiscussionModeResponse{}, nil
+}
+
 func (s sessionService) RegenerateSessionTitle(ctx context.Context, req *nodev1.RegenerateSessionTitleRequest) (*nodev1.RegenerateSessionTitleResponse, error) {
 	sess, err := s.n.sessions.Get(req.Name)
 	if err != nil {

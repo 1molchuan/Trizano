@@ -243,6 +243,24 @@ func (m *Manager) PreviewDiscussion(req *nodev1.PreviewDiscussionRequest) (*node
 	return res.Graph, nil
 }
 
+// CreateDiscussionMode writes a workspace override or new custom mode into `<workspace>/.molchuan/`.
+func (m *Manager) CreateDiscussionMode(req *nodev1.CreateDiscussionModeRequest) (*nodev1.CreateDiscussionModeResponse, error) {
+	wsDir, err := m.workspaces.Path(req.Workspace)
+	if err != nil {
+		return nil, err
+	}
+	return discussion.CreateMode(m.NodeRoot(), wsDir, req)
+}
+
+// DeleteDiscussionMode removes a workspace mode override or custom mode from `<workspace>/.molchuan/`.
+func (m *Manager) DeleteDiscussionMode(req *nodev1.DeleteDiscussionModeRequest) error {
+	wsDir, err := m.workspaces.Path(req.Workspace)
+	if err != nil {
+		return err
+	}
+	return discussion.DeleteMode(wsDir, req.Id)
+}
+
 func (m *Manager) createDiscussion(ctx context.Context, req *nodev1.CreateSessionRequest) (*nodev1.Session, error) {
 	if req.Model != "" || req.Mode != "" || req.Plan || len(req.Options) > 0 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, "讨论室不支持设置单个模型或模式")

@@ -92,11 +92,21 @@ func HelperScript() string {
 func LoadModes(nodeRoot, workspaceDir string) []*nodev1.DiscussionModeInfo {
 	var out []*nodev1.DiscussionModeInfo
 	indexByID := make(map[string]int)
+	builtins := loadBuiltinModes()
+	builtinIDs := make(map[string]bool, len(builtins))
+	for _, info := range builtins {
+		if id := info.GetMode().GetId(); id != "" {
+			builtinIDs[id] = true
+		}
+	}
 
 	merge := func(layer []*nodev1.DiscussionModeInfo) {
 		seenInLayer := make(map[string]bool, len(layer))
 		for _, info := range layer {
 			id := info.GetMode().GetId()
+			if info.Source != "builtin" && builtinIDs[id] {
+				info.OverridesBuiltin = true
+			}
 			if id == "" || seenInLayer[id] {
 				out = append(out, info)
 				continue
@@ -111,7 +121,7 @@ func LoadModes(nodeRoot, workspaceDir string) []*nodev1.DiscussionModeInfo {
 		}
 	}
 
-	merge(loadBuiltinModes())
+	merge(builtins)
 	if nodeRoot != "" {
 		merge(loadDiskModes(filepath.Join(nodeRoot, ManifestFilename), "user"))
 	}
@@ -396,4 +406,244 @@ func isSingleParamDef(def *syntax.DefStmt) bool {
 	}
 	_, ok := def.Params[0].(*syntax.Ident)
 	return ok
+}
+
+// CreateMode writes either a workspace override of a built-in/user mode or a
+// brand-new workspace mode into `<workspaceDir>/.molchuan/`.
+func CreateMode(nodeRoot, workspaceDir string, req *nodev1.CreateDiscussionModeRequest) (*nodev1.CreateDiscussionModeResponse, error) {
+	infos := LoadModes(nodeRoot, workspaceDir)
+	from := strings.ToLower(strings.TrimSpace(req.From))
+
+	var (
+		id          string
+		entry       *nodev1.DiscussionMode
+		scriptBytes []byte
+	)
+
+	if req.Override {
+		if from == "" {
+			return nil, connect.NewError(connect.CodeInvalidArgument, "覆盖模式时必须指定模板 id（from）")
+		}
+		var match *nodev1.DiscussionModeInfo
+		for _, info := range infos {
+			if info.GetMode().GetId() == from {
+				match = info
+				break
+			}
+		}
+		if match == nil {
+			return nil, connect.Errorf(connect.CodeNotFound, "模板模式 %q 不存在", req.From)
+		}
+		if match.Source == "workspace" {
+			return nil, connect.Errorf(connect.CodeAlreadyExists, "当前仓库已存在模式 %q", from)
+		}
+		mode, err := ResolveMode(infos, from)
+		if err != nil {
+			return nil, err
+		}
+		id = mode.Id
+		entry = proto.Clone(mode).(*nodev1.DiscussionMode)
+		scriptBytes = []byte(mode.ScriptSource)
+	} else {
+		id = strings.TrimSpace(req.Id)
+		if !modeIDRe.MatchString(id) {
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "模式 id %q 不合法（需匹配 ^[a-z0-9][a-z0-9_-]{0,63}$）", id)
+		}
+		title := strings.TrimSpace(req.Title)
+		if title == "" {
+			return nil, connect.NewError(connect.CodeInvalidArgument, "模式名称不能为空")
+		}
+		for _, info := range infos {
+			if info.GetMode().GetId() == id {
+				return nil, connect.Errorf(connect.CodeAlreadyExists, "模式 id %q 已存在", id)
+			}
+		}
+		if from == "" {
+			src, err := builtinModesFS.ReadFile("modes/skeleton.star")
+			if err != nil {
+				panic(fmt.Sprintf("read embedded skeleton.star: %v", err))
+			}
+			entry = &nodev1.DiscussionMode{
+				Id:          id,
+				Title:       title,
+				Description: "自定义讨论模式。",
+				Roles: []*nodev1.DiscussionRole{
+					{
+						Id:       "member",
+						Label:    "成员",
+						Prompt:   "你是讨论成员。请独立思考并基于事实或代码依据发表观点。",
+						MinCount: 2,
+						MaxCount: 6,
+					},
+				},
+				Defaults: &nodev1.DiscussionBudget{
+					MaxRounds:      3,
+					MaxWallSeconds: 1800,
+				},
+			}
+			scriptBytes = src
+		} else {
+			tmpl, err := ResolveMode(infos, from)
+			if err != nil {
+				return nil, err
+			}
+			entry = proto.Clone(tmpl).(*nodev1.DiscussionMode)
+			entry.Id = id
+			entry.Title = title
+			scriptBytes = []byte(tmpl.ScriptSource)
+		}
+	}
+
+	scriptRel := "modes/" + strings.ReplaceAll(id, "-", "_") + ".star"
+	wsScriptPath := ".molchuan/" + scriptRel
+	cfgDir := filepath.Join(workspaceDir, ".molchuan")
+	scriptDisk := filepath.Join(cfgDir, filepath.FromSlash(scriptRel))
+	if _, err := os.Stat(scriptDisk); err == nil {
+		return nil, connect.Errorf(connect.CodeAlreadyExists, "脚本文件 %q 已存在", wsScriptPath)
+	}
+
+	entry.Script = scriptRel
+	entry.ScriptSource = ""
+	rawEntry, err := protojson.Marshal(entry)
+	if err != nil {
+		return nil, connect.Errorf(connect.CodeInternal, "序列化模式配置失败：%v", err)
+	}
+
+	manifestDisk := filepath.Join(cfgDir, ManifestFilename)
+	outManifest, err := appendManifestMode(manifestDisk, rawEntry)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := os.MkdirAll(filepath.Dir(scriptDisk), 0o755); err != nil {
+		return nil, connect.Errorf(connect.CodeInternal, "创建目录失败：%v", err)
+	}
+	if err := os.WriteFile(scriptDisk, scriptBytes, 0o644); err != nil {
+		return nil, connect.Errorf(connect.CodeInternal, "写入脚本文件失败：%v", err)
+	}
+	if err := os.WriteFile(manifestDisk, outManifest, 0o644); err != nil {
+		return nil, connect.Errorf(connect.CodeInternal, "写入清单文件失败：%v", err)
+	}
+
+	return &nodev1.CreateDiscussionModeResponse{
+		ManifestPath: ".molchuan/" + ManifestFilename,
+		ScriptPath:   wsScriptPath,
+		Id:           id,
+	}, nil
+}
+
+// DeleteMode removes a workspace mode from `<workspaceDir>/.molchuan/discussion-modes.json`
+// using a hujson Patch (preserving comments and formatting) and deletes its
+// script file when it lives inside `.molchuan/` and is unreferenced by siblings.
+func DeleteMode(workspaceDir, id string) error {
+	key := strings.ToLower(strings.TrimSpace(id))
+	if key == "" {
+		return connect.NewError(connect.CodeInvalidArgument, "模式 id 不能为空")
+	}
+
+	cfgDir := filepath.Join(workspaceDir, ".molchuan")
+	manifestDisk := filepath.Join(cfgDir, ManifestFilename)
+	raw, err := os.ReadFile(manifestDisk)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return connect.Errorf(connect.CodeNotFound, "当前仓库不存在模式 %q", id)
+		}
+		return connect.Errorf(connect.CodeInternal, "读取清单文件失败：%v", err)
+	}
+
+	doc, err := hujson.Parse(raw)
+	if err != nil {
+		return connect.Errorf(connect.CodeInvalidArgument, "清单 JSONC 语法错误：%v", err)
+	}
+	std := doc.Clone()
+	std.Standardize()
+
+	var parsed struct {
+		Modes []struct {
+			ID     string `json:"id"`
+			Script string `json:"script"`
+		} `json:"modes"`
+	}
+	if err := json.Unmarshal(std.Pack(), &parsed); err != nil {
+		return connect.Errorf(connect.CodeInvalidArgument, "清单格式无效：%v", err)
+	}
+
+	targetIdx := -1
+	var targetScript string
+	for i, m := range parsed.Modes {
+		if m.ID == key {
+			targetIdx = i
+			targetScript = m.Script
+			break
+		}
+	}
+	if targetIdx < 0 {
+		return connect.Errorf(connect.CodeNotFound, "当前仓库不存在模式 %q", id)
+	}
+
+	patch := fmt.Sprintf(`[{"op":"remove","path":"/modes/%d"}]`, targetIdx)
+	if err := doc.Patch([]byte(patch)); err != nil {
+		return connect.Errorf(connect.CodeInternal, "更新清单失败：%v", err)
+	}
+	if err := os.WriteFile(manifestDisk, doc.Pack(), 0o644); err != nil {
+		return connect.Errorf(connect.CodeInternal, "写入清单文件失败：%v", err)
+	}
+
+	if targetScript != "" {
+		targetDisk := filepath.Clean(filepath.Join(cfgDir, filepath.FromSlash(targetScript)))
+		rel, rerr := filepath.Rel(cfgDir, targetDisk)
+		inside := rerr == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+		if inside {
+			referenced := false
+			for i, m := range parsed.Modes {
+				if i == targetIdx || m.Script == "" {
+					continue
+				}
+				if filepath.Clean(filepath.Join(cfgDir, filepath.FromSlash(m.Script))) == targetDisk {
+					referenced = true
+					break
+				}
+			}
+			if !referenced {
+				if err := os.Remove(targetDisk); err != nil && !errors.Is(err, os.ErrNotExist) {
+					return connect.Errorf(connect.CodeInternal, "删除脚本文件失败：%v", err)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func appendManifestMode(manifestDisk string, rawEntry []byte) ([]byte, error) {
+	raw, err := os.ReadFile(manifestDisk)
+	if errors.Is(err, os.ErrNotExist) {
+		doc := struct {
+			Modes []json.RawMessage `json:"modes"`
+		}{Modes: []json.RawMessage{rawEntry}}
+		out, merr := json.MarshalIndent(doc, "", "  ")
+		if merr != nil {
+			return nil, connect.Errorf(connect.CodeInternal, "序列化清单失败：%v", merr)
+		}
+		return append(out, '\n'), nil
+	}
+	if err != nil {
+		return nil, connect.Errorf(connect.CodeInternal, "读取清单文件失败：%v", err)
+	}
+
+	doc, err := hujson.Parse(raw)
+	if err != nil {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "清单 JSONC 语法错误：%v", err)
+	}
+	prettyEntry, err := json.MarshalIndent(json.RawMessage(rawEntry), "    ", "  ")
+	if err != nil {
+		return nil, connect.Errorf(connect.CodeInternal, "序列化模式配置失败：%v", err)
+	}
+	patch := fmt.Sprintf(`[{"op":"add","path":"/modes/-","value":%s}]`, prettyEntry)
+	if err := doc.Patch([]byte(patch)); err != nil {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "追加模式到清单失败：%v", err)
+	}
+	if arr, ok := doc.Find("/modes").Value.(*hujson.Array); ok && len(arr.Elements) > 0 {
+		arr.Elements[len(arr.Elements)-1].BeforeExtra = hujson.Extra("\n    ")
+	}
+	return doc.Pack(), nil
 }

@@ -4,6 +4,8 @@
 1. **清单文件 `discussion-modes.json`**（JSONC，支持注释与尾逗号）——声明模式元数据、角色约束、默认预算和脚本路径。
 2. **Starlark 脚本（`.star`）**——用 Python 风格语法组合原语，决定讨论怎么进行。
 
+建房页和 IDE 可以直接新建、覆盖和编辑模式，也可以按以下格式手动维护文件。
+
 ## 1. 文件位置与覆盖顺序
 
 - **仓库级**（可提交共享，优先级最高）：`<workspace>/.molchuan/discussion-modes.json`
