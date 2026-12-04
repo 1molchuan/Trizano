@@ -1,6 +1,6 @@
 # 节点内部机制
 
-> 🌐 English version not available yet · **简体中文**
+> 🌐 [English](Node-Internals.md) · **简体中文**
 
 本页深入剖析节点守护进程 `trizano-h3` 的内部结构：双 socket 隔离、全部子命令、会话 actor 模型、终端与 SQLite 状态库、构建替换流程，以及 SSH / WSL / Windows 原生节点的引导与进程管理机制。适合需要调试或修改节点端代码的开发者。
 
@@ -140,6 +140,8 @@ flowchart LR
 - **旧构建回收（`server/node/builds.go`）**：新守护进程启动拿到锁后调用 `pruneBuilds(exe)`。若自身位于以自己 12 位构建哈希命名的 `bin/<build>/` 目录中，则扫描同级所有 12 位十六进制构建目录，按修改时间仅保留**当前构建与最近一个旧构建**（便于回滚或等待旧进程收尾），其余全部删除。
 
 ## SSH 引导、WSL 与 Windows 原生节点
+
+![Hub 主动连出与反向节点连接模式](../assets/node-modes-zh.svg)
 
 `RemoteDialer`（`server/hub/nodes/remote.go`）统一负责普通 SSH 主机、本机 WSL、远端 Windows 上的 WSL 以及远端 Windows 原生节点的探测、安装与接入。
 

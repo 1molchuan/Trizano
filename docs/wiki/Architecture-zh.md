@@ -1,8 +1,8 @@
 # 架构总览
 
-> 🌐 English version not available yet · **简体中文**
+> 🌐 [English](Architecture.md) · **简体中文**
 
-本页介绍 Trizano 的进程划分、契约与路由机制、显示模型归一化、仓库目录布局、关键设计决策以及保留的扩展接口，适合准备阅读或修改 Trizano 源码的开发者。
+本页介绍 Trizano 的进程划分、契约与路由机制、显示模型归一化、仓库目录布局、关键设计决策以及扩展接口与模块边界，适合准备阅读或修改 Trizano 源码的开发者。
 
 ## 进程划分
 
@@ -146,26 +146,26 @@ hub 对节点 API 采用无解码反向代理，因此向 `molchuan.node.v1` 新
 
 ## 关键设计决策摘要
 
-以下 10 条决策构成了 Trizano 的技术主线（相对早期设计已按当前代码状态更新）：
+以下 10 条核心决策构成了 Trizano 的架构基础：
 
-1. **D1 后端 Go、Web TypeScript、安卓 Kotlin**：hub 与 node 均为 `CGO_ENABLED=0` 静态二进制，远端机器零运行时依赖，一条命令交叉编译六平台产物（`linux`/`darwin`/`windows` × `amd64`/`arm64`）；只有 TS SDK 的智能体可通过轻量 ACP sidecar 接入。
-2. **D2 Protobuf 单一契约 + Connect 协议**：三端同源生成；常规接口走 Connect（HTTP/1.1 友好），浏览器侧的终端、预览端口隧道、托管浏览器三条双向流通过 hub WebSocket 承载原始 Protobuf 帧，不另造私有帧协议。
-3. **D3 按路径前缀路由**：hub 剥离 `/nodes/{node}` 后直接透传，不解包业务消息体，避免路由层随节点 RPC 膨胀；事件流由 hub 包装为 `NodeEvent` 分发。
-4. **D4 节点端归一化显示模型**：智能体协议版本细节留在节点驱动层，输出统一为 `item.proto`；客户端专注渲染与交互。
-5. **D5 统一 h2c 承载的节点连接**：本机（`LocalDialer`）与远端 SSH/WSL/原生 Windows（`RemoteDialer`）统一经 `trizano-h3 attach` 的 stdio 跑 h2c（不要求远端开端口或端口转发）；NAT 后机器则通过 `ReverseDialer` 经出站 WebSocket `/nodes-connect` 内嵌钉住公钥的双向 TLS 1.3 承载同一套 h2c。详见 [网络拓扑](Network-Topology-zh.md)。
-6. **D6 不可变版本化构建与无感替换**：节点二进制按内容哈希安装到 `bin/<build>/`；发布版之间只升不降，开发构建按哈希替换；有进行中轮次时推迟到最后一条轮次结束再替换；本机/SSH 节点 `Shutdown` 后重新 `attach`，反向节点经 `InstallBuild` 推送并原地切换；旧构建由守护进程启动时自行清理。
-7. **D7 会话存活与恢复**：结构化驱动持久化 `native_handle`，节点重启后用各 CLI 原生恢复机制续接；Unix 节点安装 tmux 时，终端运行在专用 tmux socket 下，可跨守护进程升级存活。
-8. **D8 身份钉扎与跨入口票据授权**：hub 持有 P-256 身份密钥，浏览器用 passkey（依赖 HTTPS secure context），桌面与安卓用设备密钥并钉扎入口公钥；登录后颁发 `mt1.` 签名票据，同一名册内各入口通用。详见 [安全模型](Security-zh.md)。
-9. **D9 Web 前端复用 t3code 设计系统、重写业务层**：基于 t3code `v0.0.22` 保留 `components/ui` 原语与 CSS token 结构，彻底重写业务组件以直接消费 `packages/proto-ts` 契约，并替换全部品牌资源。
-10. **D10 桌面端用 MyGo（`desktop-go/`）**：不捆绑 Chromium 以控制安装包体积；本地 `47801` 代理复用同一份 Web 前端与 `/_desktop/*` 控制接口。直接引用 `server` 模块在进程内运行 standalone hub（只需附带 `trizano-h3`），数据目录沿用早先 Tauri 版桌面端的 `top.onemolchuan.code.desktop`，支持全平台 `CGO_ENABLED=0` 交叉编译。
+1. **后端 Go、Web TypeScript、Android Kotlin**：hub 与 node 均为 `CGO_ENABLED=0` 静态二进制，远端机器零运行时依赖，一条命令交叉编译六平台产物（`linux`/`darwin`/`windows` × `amd64`/`arm64`）；只有 TS SDK 的智能体可通过轻量 ACP sidecar 接入。
+2. **Protobuf 单一契约 + Connect 协议**：三端同源生成；常规接口走 Connect（HTTP/1.1 友好），浏览器侧的终端、预览端口隧道、托管浏览器三条双向流通过 hub WebSocket 承载原始 Protobuf 帧，不另造私有帧协议。
+3. **按路径前缀路由**：hub 剥离 `/nodes/{node}` 后直接透传，不解包业务消息体，避免路由层随节点 RPC 膨胀；事件流由 hub 包装为 `NodeEvent` 分发。
+4. **节点端归一化显示模型**：智能体协议版本细节留在节点驱动层，输出统一为 `item.proto`；客户端专注渲染与交互。
+5. **统一 h2c 承载的节点连接**：本机（`LocalDialer`）与远端 SSH/WSL/原生 Windows（`RemoteDialer`）统一经 `trizano-h3 attach` 的 stdio 跑 h2c（不要求远端开端口或端口转发）；NAT 后机器则通过 `ReverseDialer` 经出站 WebSocket `/nodes-connect` 内嵌钉住公钥的双向 TLS 1.3 承载同一套 h2c。详见 [网络拓扑](Network-Topology-zh.md)。
+6. **不可变版本化构建与无感替换**：节点二进制按内容哈希安装到 `bin/<build>/`；发布版之间只升不降，开发构建按哈希替换；有进行中轮次时推迟到最后一条轮次结束再替换；本机/SSH 节点 `Shutdown` 后重新 `attach`，反向节点经 `InstallBuild` 推送并原地切换；旧构建由守护进程启动时自行清理。
+7. **会话存活与恢复**：结构化驱动持久化 `native_handle`，节点重启后用各 CLI 原生恢复机制续接；Unix 节点安装 tmux 时，终端运行在专用 tmux socket 下，可跨守护进程升级存活。
+8. **身份钉扎与跨入口票据授权**：hub 持有 P-256 身份密钥，浏览器用 passkey（依赖 HTTPS secure context），桌面与安卓用设备密钥并钉扎入口公钥；登录后颁发 `mt1.` 签名票据，同一名册内各入口通用。详见 [安全模型](Security-zh.md)。
+9. **Web 前端复用 t3code 设计系统、重写业务层**：基于 t3code `v0.0.22` 保留 `components/ui` 原语与 CSS token 结构，彻底重写业务组件以直接消费 `packages/proto-ts` 契约，并替换全部品牌资源。
+10. **桌面端采用 MyGo（`desktop-go/`）**：不捆绑 Chromium 以控制安装包体积；本地 `47801` 代理复用同一份 Web 前端与 `/_desktop/*` 控制接口。直接引用 `server` 模块在进程内运行 standalone hub（只需附带 `trizano-h3`），数据目录沿用 `top.onemolchuan.code.desktop`（兼容早期桌面版本），支持全平台 `CGO_ENABLED=0` 交叉编译。
 
-## 删减时保留的扩展接口
+## 扩展接口与模块边界
 
-在精简需求或重构时，以下抽象边界被刻意保留以支撑后续扩展：
+Trizano 在核心路径上保持了清晰的扩展边界，便于接入新智能体、新传输方式或其他客户端能力：
 
 - **智能体驱动与可选能力接口（`server/node/driver/driver.go`）**：
   - 核心接口 `Driver`（`Agent`、`Probe`、`Start`、`Interactive`）与 `Conn`（`Events`、`Err`、`Send`、`Interrupt`、`Answer`、`Apply`、`Close`），目前由 `claude`、`codex`、`acp` 三种驱动实现，新增智能体只需实现接口或注册 ACP 项。
   - `Driver` 可选扩展接口：`Importer`（原生会话列举与导入）、`RateLimitReader`（账号订阅额度读取）。
   - `Conn` 可选能力接口（会话层按类型断言启用）：`Tasks`（后台任务控制与输出）、`Steerer`（轮次中插话）、`WatchReceiver`（运行中直收监控回调，供讨论室驱动参与者）、`Forker`（原生分叉）、`Rollbacker`（原生回退）。详见 [智能体驱动层](Agent-Drivers-zh.md)。
 - **节点传输抽象（`server/hub/nodes/dial.go`）**：`Dialer` 接口（`Dial`、`Transport`、`Reset`）将连接方式与监督/代理/事件解耦，现有 `LocalDialer`、`RemoteDialer`、`ReverseDialer` 三种实现，预留未来接入其他传输通道的扩展位。
-- **尚未抽接口但保持清晰边界的模块**：登录认证方式（passkey / 设备密钥 / `admin.sock`）、客户端通知（完全从事件流状态派生）、终端持久化后端（当前为 tmux，保留扩展其他复用器的落点）以及 Web 侧命令面板、设置分区与多智能体选择器结构。
+- **尚未抽象为独立接口、但保持清晰边界的模块**：登录认证方式（passkey / 设备密钥 / `admin.sock`）、客户端通知（完全从事件流状态派生）、终端持久化后端（当前为 tmux，保留扩展其他复用器的落点）以及 Web 侧命令面板、设置分区与多智能体选择器结构。

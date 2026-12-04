@@ -1,6 +1,6 @@
 # 事件同步
 
-> 🌐 English version not available yet · **简体中文**
+> 🌐 [English](Event-Sync.md) · **简体中文**
 
 本页说明 Trizano 从节点会话 actor 产出事件、经 hub 单流聚合转发，到 Web 与安卓客户端增量合并和分级重拉的完整同步机制，面向阅读或修改同步逻辑的开发者。
 
@@ -105,6 +105,6 @@ Web 与安卓各自实现了一套同构的状态同步器，核心状态机和 
 两份实现按端侧形态存在少量合理差异：
 
 - **Web 端**：有 `oncePerTask` 渲染合并、`fetching.missed` 拉取期间事件暂存、`showTimeline` 引用计数清理隐藏时间线，并消费终端、串流浏览器标签和审阅（`ReviewChanged`）事件。
-- **安卓端**：直接忽略 `BROWSER_TAB`、`BROWSER_TAB_REMOVED`、`REVIEW` 事件（安卓用本地转发预览，无串流浏览器与 IDE 审阅）；事件流由应用级前台服务 `ConnectionService` 持续驱动（见 [客户端实现](Client-Internals-zh.md)），断连时结合 `Failover` 和 `raceEntries` 在多个入口间无缝切换且保留全部游标（见 [多入口与容灾](Multi-Entry-zh.md)）。
+- **安卓端**：直接忽略 `BROWSER_TAB`、`BROWSER_TAB_REMOVED`、`REVIEW` 事件（安卓用本地转发预览，无串流浏览器与 IDE 审阅）；事件流由应用级前台服务 `ConnectionService` 持续驱动（见 [客户端实现](Client-Internals-zh.md)），断连时结合 `Failover` 和 `raceEntries` 在多个入口间自动切换且保留全部游标（见 [多入口与容灾](Multi-Entry-zh.md)）。
 
 改动 `proto/molchuan/hub/v1/event.proto`、`proto/molchuan/node/v1/event.proto`、`GetSessionView` 语义或任一端的重拉规则时，务必同时检查上述两套文件并补齐双端测试。
