@@ -8,10 +8,9 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ReviewAvailability } from "@molchuan/proto/node/v1/review";
 import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
-import { DiffPane } from "~/components/panes/diff/DiffPane";
+import { ScmView } from "~/components/ide/ScmView";
 import { FileTree } from "~/components/panes/files/FileTree";
 import { baseName, charPositions, dirName, filesView, listingKey, useFilesView } from "~/components/panes/files/files";
-import { PanePlacementContext } from "~/components/panes/PaneFrame";
 import { acceptAllReview, rejectAllReview, ReviewFileList } from "~/components/session/composer/ChangesDock";
 import { Hint } from "~/components/ui/hint";
 import { Spinner } from "~/components/ui/spinner";
@@ -230,16 +229,7 @@ export function ReviewView({ nodeId, workspace, review }: { nodeId: string; work
   );
 }
 
-/** Source control: the changes pane's git, its actions in a row under the view's title. */
-export function GitView({ scope, nodeId, workspace }: { scope: string; nodeId: string; workspace: Workspace }) {
-  const [actions, setActions] = useState<HTMLElement | null>(null);
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      <ViewHeader title="源代码管理" />
-      <div ref={setActions} className="flex h-8 shrink-0 items-center gap-0.5 px-2" />
-      <PanePlacementContext value={{ mode: "columns", active: true, actions }}>
-        <DiffPane scope={scope} nodeId={nodeId} workspace={workspace} />
-      </PanePlacementContext>
-    </div>
-  );
+/** Source control: Cursor-style SCM view (docs/ide.md §17.3 S1-E). */
+export function GitView({ nodeId, workspace }: { nodeId: string; workspace: Workspace }) {
+  return <ScmView nodeId={nodeId} workspace={workspace} />;
 }

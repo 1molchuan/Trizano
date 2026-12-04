@@ -166,7 +166,7 @@ export function Workbench({ place, workspace, picker }: { place: IdePlace; works
               {layout.view === "files" && <ExplorerView nodeId={nodeId} workspace={workspace} active={active} />}
               {layout.view === "search" && <SearchView nodeId={nodeId} workspace={workspace} />}
               {layout.view === "review" && <ReviewView nodeId={nodeId} workspace={workspace} review={review} />}
-              {layout.view === "git" && <GitView scope={paneScope} nodeId={nodeId} workspace={workspace} />}
+              {layout.view === "git" && <GitView nodeId={nodeId} workspace={workspace} />}
             </div>
             <ResizeHandle
               orientation="vertical"
