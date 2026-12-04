@@ -53,6 +53,40 @@ function nodesOf(dir: Dir, prefix: string): TreeNode[] {
   return [...dirs.sort(byName), ...files.sort(byName)];
 }
 
+/** Thresholds past which the diff pane shows one file at a time. */
+export const LARGE_DIFF_FILES = 40;
+export const LARGE_DIFF_LINES = 3000;
+
+export function isLargeDiff(files: number, lines: number): boolean {
+  return files > LARGE_DIFF_FILES || lines > LARGE_DIFF_LINES;
+}
+
+/** The file ids of nodes in the order the tree shows them. */
+export function treeFileIds(nodes: TreeNode[]): string[] {
+  return nodes.flatMap((n) => (n.kind === "dir" ? treeFileIds(n.children) : [n.id]));
+}
+
+/** Unique file ids across tree sections in the order the tree shows them. */
+export function orderedFileIds(sections: readonly { entries: TreeEntry[] }[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const s of sections) {
+    for (const id of treeFileIds(buildDiffTree(s.entries))) {
+      if (!seen.has(id)) {
+        seen.add(id);
+        out.push(id);
+      }
+    }
+  }
+  return out;
+}
+
+/** The file before or after current in order, or undefined at either end. */
+export function adjacentFile(order: readonly string[], current: string, delta: -1 | 1): string | undefined {
+  const i = order.indexOf(current);
+  return i === -1 ? undefined : order[i + delta];
+}
+
 /** The folders of nodes, nested ones too, by path. */
 export function dirPaths(nodes: TreeNode[]): string[] {
   return nodes.flatMap((n) => (n.kind === "dir" ? [n.path, ...dirPaths(n.children)] : []));
