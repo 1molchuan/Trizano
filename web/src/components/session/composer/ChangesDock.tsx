@@ -281,13 +281,13 @@ function SessionChangesBar({
         aria-label={`在Git 窗格查看全部 ${summary.files} 个文件的改动`}
         onClick={() => show()}
         onFocus={(e) => e.currentTarget.matches(":focus-visible") && setOpen(true)}
-        className="glass-surface inline-flex cursor-pointer items-center gap-2 rounded-full border border-border/80 px-3 py-1 text-xs shadow-panel-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent"
+        className="glass-surface inline-flex max-w-full min-w-0 cursor-pointer items-center gap-2 rounded-full border border-border/80 px-3 py-1 text-xs shadow-panel-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent"
       >
-        <span className={cn("size-1.5 rounded-full", running ? "bg-clay status-pulse" : "bg-success")} />
+        <span className={cn("size-1.5 shrink-0 rounded-full", running ? "bg-clay status-pulse" : "bg-success")} />
         <FileDiffIcon className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="font-medium text-foreground tabular-nums">{summary.files} 个文件变更</span>
+        <span className="shrink-0 font-medium text-foreground tabular-nums">{summary.files} 个文件变更</span>
         <Stat adds={summary.adds} dels={summary.dels} />
-        {base && <span className="hidden max-w-44 truncate text-muted-foreground sm:inline">· {base}</span>}
+        {base && <span className="hidden min-w-0 max-w-44 truncate text-muted-foreground sm:inline @max-[28rem]/chat-panel:hidden">· {base}</span>}
       </PopoverTrigger>
       <PopoverPopup side="top" align="start" tooltipStyle className="w-80 max-w-[calc(100vw-2rem)]">
         <ChangedFileList files={sessionChangedFiles(items, earlier)} onOpen={show} />
