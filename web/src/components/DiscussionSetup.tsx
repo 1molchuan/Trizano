@@ -10,6 +10,7 @@ import type { DiscussionMode, DiscussionModeInfo } from "@molchuan/proto/node/v1
 import { AgentIcon } from "~/components/AgentIcon";
 import { DiscussionModeCreateDialog, type CreateModeTab } from "~/components/DiscussionModeCreateDialog";
 import { ideLink } from "~/components/ide/route";
+import { closeFileTab } from "~/components/panes/files/FileEditor";
 import { DiscussionGraphCard } from "~/components/session/timeline/DiscussionGraphCard";
 import { Button } from "~/components/ui/button";
 import { confirm } from "~/components/ui/confirm";
@@ -30,6 +31,7 @@ import {
 } from "~/lib/discussion";
 import { cn } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
+import { wsKey } from "~/state/panes";
 import { acceptUnreviewedPaths, pendingReviewPaths, watchReview } from "~/state/review";
 import { attempt } from "~/state/toast";
 
@@ -224,7 +226,17 @@ export function DiscussionSetup({
       await acceptUnreviewedPaths(nodeId, workspace, pendingBefore, deleted.paths);
       return deleted;
     });
-    if (res) onModesChanged();
+    if (!res) return;
+    await closeRemovedTabs(res.paths);
+    onModesChanged();
+  };
+
+  // The node removes the script, and the manifest too once the workspace has no mode left: close their editor tabs.
+  const closeRemovedTabs = async (paths: readonly string[]) => {
+    const lastWorkspaceMode = modes.filter((m) => m.source === "workspace").length === 1;
+    for (const p of paths) {
+      if (p.endsWith(".star") || lastWorkspaceMode) await closeFileTab(wsKey(nodeId!, workspace!), p);
+    }
   };
 
   const deleteCustomMode = async (mode: DiscussionMode) => {
@@ -242,7 +254,9 @@ export function DiscussionSetup({
       await acceptUnreviewedPaths(nodeId, workspace, pendingBefore, deleted.paths);
       return deleted;
     });
-    if (res) onModesChanged();
+    if (!res) return;
+    await closeRemovedTabs(res.paths);
+    onModesChanged();
   };
 
   return (

@@ -51,10 +51,8 @@ async function loadReview(nodeId: string, workspace: string) {
 }
 
 /** Paths currently awaiting review in workspace; reuses the store when up to date, otherwise fetches once. */
+// Asks the node every time: it recomputes the review on request, so a file changed on disk outside a turn counts too.
 export async function pendingReviewPaths(nodeId: string, workspace: string): Promise<Set<string>> {
-  const entry = useReviewStore.getState().byWs[wsKey(nodeId, workspace)];
-  if (entry?.review && entry.review.rev >= entry.rev) return new Set(entry.review.files.map((f) => f.path));
-  if (entry && entry.files === 0) return new Set();
   const { review } = await nodeApi(nodeId).review.getReview({ workspace });
   putReview(nodeId, workspace, review!);
   return new Set(review!.files.map((f) => f.path));

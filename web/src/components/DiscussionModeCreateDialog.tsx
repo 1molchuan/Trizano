@@ -26,8 +26,12 @@ import { acceptUnreviewedPaths, pendingReviewPaths } from "~/state/review";
 
 export type CreateModeTab = "agent" | "manual";
 
-function defaultModeId(templateId: string): string {
-  return templateId ? `${templateId}-custom` : "my-mode";
+function defaultModeId(templateId: string, modes: readonly DiscussionMode[]): string {
+  const base = templateId ? `${templateId}-custom` : "my-mode";
+  const taken = new Set(modes.map((m) => m.id));
+  let id = base;
+  for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+  return id;
 }
 
 export function DiscussionModeCreateDialog({
@@ -103,15 +107,15 @@ function CreateModeForm({
   // Manual template tab state
   const [template, setTemplate] = useState(initialTemplate);
   const [title, setTitle] = useState("");
-  const [modeId, setModeId] = useState(() => defaultModeId(initialTemplate));
+  const [modeId, setModeId] = useState(() => defaultModeId(initialTemplate, validModes));
   const [idTouched, setIdTouched] = useState(false);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleTemplateChange = (nextTemplate: string) => {
     setTemplate(nextTemplate);
-    if (!idTouched || modeId === defaultModeId(template)) {
-      setModeId(defaultModeId(nextTemplate));
+    if (!idTouched || modeId === defaultModeId(template, validModes)) {
+      setModeId(defaultModeId(nextTemplate, validModes));
       setIdTouched(false);
     }
     setError(null);
@@ -251,7 +255,7 @@ function CreateModeForm({
                   setIdTouched(true);
                   setError(null);
                 }}
-                placeholder={defaultModeId(template)}
+                placeholder={defaultModeId(template, validModes)}
                 className="font-mono"
               />
             </label>
