@@ -172,11 +172,9 @@ export function ScmView({ nodeId, workspace }: { nodeId: string; workspace: Work
         <>
           <div className="flex h-8 shrink-0 items-center gap-1.5 border-divider border-b px-2.5 text-xs">
             <BranchPicker nodeId={nodeId} workspace={workspace.name} wsKey={key} status={status} busy={busy} runGit={runGit} />
-            {status.upstream && (status.ahead > 0 || status.behind > 0) && (
-              <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums" title={`上游分支：${status.upstream}`}>
-                {status.ahead > 0 && `↑${status.ahead}`}
-                {status.ahead > 0 && status.behind > 0 && " "}
-                {status.behind > 0 && `↓${status.behind}`}
+            {status.upstream && status.behind > 0 && (
+              <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums" title={`落后上游 ${status.upstream} ${status.behind} 个提交`}>
+                ↓{status.behind}
               </span>
             )}
             <Button
@@ -206,22 +204,21 @@ export function ScmView({ nodeId, workspace }: { nodeId: string; workspace: Work
               }}
               className="block max-h-36 min-h-[52px] w-full resize-none rounded-md border border-input bg-background px-2 py-1.5 text-[13px] leading-snug outline-none placeholder:text-placeholder focus:border-ring"
             />
-            <div className="mt-1.5 flex h-7 w-full items-stretch overflow-hidden rounded-md bg-primary text-primary-foreground shadow-xs">
+            <div className="mt-1.5 flex h-7 w-full items-stretch overflow-hidden rounded-md">
               <button
                 type="button"
                 disabled={!canCommit}
                 onClick={() => void commit(false, false)}
-                className="flex min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 px-2 font-medium text-xs outline-none transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-50"
+                className="flex min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 bg-primary px-2 font-medium text-primary-foreground text-xs outline-none transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-50"
               >
                 <CheckIcon className="size-3.5 shrink-0" />
                 提交
               </button>
-              <span className="w-px shrink-0 bg-primary-foreground/20" />
               <Menu>
                 <MenuTrigger
                   aria-label="更多提交选项"
                   disabled={busy}
-                  className="flex w-7 shrink-0 cursor-pointer items-center justify-center outline-none transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-50 data-popup-open:bg-primary/85"
+                  className="flex w-7 shrink-0 cursor-pointer items-center justify-center border-primary-foreground/20 border-s bg-primary text-primary-foreground outline-none transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-50 data-popup-open:bg-primary/85"
                 >
                   <ChevronDownIcon className="size-3.5" />
                 </MenuTrigger>
