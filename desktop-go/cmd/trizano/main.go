@@ -158,11 +158,12 @@ func (s *shell) start(dataDir string) error {
 	}
 
 	preload := buildPreloadScript(desktop.DesktopInfo{
-		Platform:    desktopPlatform(),
-		Version:     appVersion(),
-		Hostname:    host,
-		DeviceTitle: deviceTitle,
-		Secret:      secret,
+		Platform:       desktopPlatform(),
+		Version:        appVersion(),
+		Hostname:       host,
+		DeviceTitle:    deviceTitle,
+		Secret:         secret,
+		CustomTitleBar: true,
 	})
 
 	origin := srv.Origin()
@@ -182,6 +183,9 @@ func (s *shell) start(dataDir string) error {
 	}
 	if runtime.GOOS == "darwin" {
 		opts.TitleBarStyle = mygo.TitleBarHiddenInset
+	} else {
+		opts.TitleBarStyle = mygo.TitleBarHidden
+		opts.TitleBarHeight = 36
 	}
 
 	win := mygo.NewWindow(opts)
@@ -232,7 +236,7 @@ func buildPreloadScript(info desktop.DesktopInfo) string {
 	return fmt.Sprintf(`window.__MOLCHUAN_DESKTOP_INFO__ = %s;
 (() => {
   const css = '[data-tauri-drag-region]:not([data-tauri-drag-region="false"]) { --app-region: drag; }\n' +
-    '[data-tauri-drag-region="false"], [role="button"], [role="menuitem"] { --app-region: no-drag; }';
+    '[data-tauri-drag-region="false"], [role="button"], [role="menuitem"], [role="tab"] { --app-region: no-drag; }';
   const attach = () => {
     if (document.adoptedStyleSheets) {
       const sheet = new CSSStyleSheet();

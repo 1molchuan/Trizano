@@ -46,7 +46,7 @@ import {
   MenuTrigger,
 } from "~/components/ui/menu";
 import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
-import { isMacDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
+import { hasCustomTitleBar, onDesktopDragMouseDown } from "~/lib/desktop";
 import { isDiscussionSession } from "~/lib/discussion";
 import { keysLabel, keysOf } from "~/lib/keybindings";
 import { cn, isComposing } from "~/lib/utils";
@@ -64,12 +64,13 @@ export function ChatHeader(props: {
   workspace: Workspace;
   scope: string;
   embedded?: boolean;
+  flushRight?: boolean;
   canSplit?: boolean;
   onHandoff: () => void;
   onSearch: () => void;
   onCloseSplit?: () => void;
 }) {
-  const { nodeId, node, session, workspace, scope, embedded = false, canSplit = false, onHandoff, onSearch, onCloseSplit } = props;
+  const { nodeId, node, session, workspace, scope, embedded = false, flushRight = true, canSplit = false, onHandoff, onSearch, onCloseSplit } = props;
   const status = useSessionStatus(nodeId, session);
   const { open: sidebarOpen, isMobile } = useSidebar();
   const layout = useLayout(scope);
@@ -80,8 +81,8 @@ export function ChatHeader(props: {
   const startSession = useStartSession();
   const parentSessionId = session.parent?.session ? sessionIdOf(session.parent.session) : "";
   const parentNodeId = session.parent?.nodeId || nodeId;
-  // On a Mac the header is title bar too; with the sidebar away it starts past the traffic lights.
-  const titleBar = isMacDesktop() && !embedded;
+  // On desktop with a custom title bar, the header is draggable; inset only the edges flush with the window.
+  const titleBar = hasCustomTitleBar();
   // With the sidebar away its toggle and "new session" come here, as CodexHost puts them by the traffic lights.
   const sidebarAway = !embedded && (isMobile || !sidebarOpen);
 
@@ -91,7 +92,8 @@ export function ChatHeader(props: {
       onMouseDown={titleBar ? onDesktopDragMouseDown : undefined}
       className={cn(
         "glass-header hairline-b @container/header flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-divider border-b px-3",
-        titleBar && sidebarAway && "ps-[78px]",
+        titleBar && sidebarAway && "titlebar-inset-start",
+        titleBar && flushRight && showHeaderToggle && "titlebar-inset-end",
       )}
     >
       {sidebarAway && (

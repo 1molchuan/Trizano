@@ -2,6 +2,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
+import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal, type ITerminalOptions } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { ClipboardPasteIcon, CopyIcon, EraserIcon, TextSelectIcon } from "lucide-react";
@@ -52,6 +53,17 @@ function settingsOptions(): ITerminalOptions {
     fontSize: getSetting("terminalFontSize"),
     scrollback: getSetting("terminalScrollback"),
   };
+}
+
+/** Loads the terminal's web fonts (matching @font-face in index.css) before xterm measures cell widths. */
+function loadTerminalFonts(fontSize: number, fontFamily: string): Promise<unknown> {
+  const specs = [
+    `${fontSize}px ${fontFamily}`,
+    `${fontSize}px "Maple Mono"`,
+    `700 ${fontSize}px "Maple Mono"`,
+    `${fontSize}px "Symbols Nerd Font Mono"`,
+  ];
+  return Promise.all([...specs.map((spec) => document.fonts.load(spec).catch(() => {})), document.fonts.ready]);
 }
 
 /**
@@ -127,14 +139,15 @@ export function XtermView(p: {
   const { nodeId, name, autoFocus } = p;
 
   useEffect(() => {
+    const initial = settingsOptions();
     const t = new Terminal({
       allowProposedApi: true,
       cursorInactiveStyle: "outline",
-      lineHeight: 1.2,
+      lineHeight: 1.0,
       drawBoldTextInBrightColors: false,
       macOptionIsMeta: true,
       theme: xtermTheme(),
-      ...settingsOptions(),
+      ...initial,
     });
     const fit = new FitAddon();
     const search = new SearchAddon();
@@ -143,10 +156,11 @@ export function XtermView(p: {
     t.loadAddon(new WebLinksAddon((_, uri) => openUrl(uri)));
     t.loadAddon(new Unicode11Addon());
     t.unicode.activeVersion = "11";
-    t.open(host.current!);
     term.current = t;
 
     // Fitted only while shown: a hidden pane measures 0×0, which fits to 2×1 and would squash the shell's lines.
+    let disposed = false;
+    let opened = false;
     let shown!: () => void;
     const sized = new Promise<void>((resolve) => (shown = resolve));
     let frame = 0;
@@ -154,12 +168,34 @@ export function XtermView(p: {
       const { width, height } = entry!.contentRect;
       if (width === 0 || height === 0) return;
       shown();
+      if (!opened) return;
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => fit.fit());
     });
     resized.observe(host.current!);
-    // Attached once the screen has its size, measured in the web font: the start tells the node how big to make the pty.
-    const ready = Promise.all([sized, document.fonts.ready]).then(() => term.current === t && fit.fit());
+
+    // Forces xterm's CharSizeService to re-measure and redraw when a font face finishes loading late.
+    const remeasure = () => {
+      if (disposed || !opened) return;
+      const family = t.options.fontFamily;
+      t.options.fontFamily = family === "monospace" ? "ui-monospace" : "monospace";
+      t.options.fontFamily = family;
+      t.clearTextureAtlas();
+      if (host.current!.clientWidth > 0 && host.current!.clientHeight > 0) fit.fit();
+    };
+    document.fonts.addEventListener("loadingdone", remeasure);
+
+    // Open and attach once sized and measured in the web font: the start tells the node how big to make the pty.
+    const ready = Promise.all([sized, loadTerminalFonts(initial.fontSize!, initial.fontFamily!)]).then(() => {
+      if (disposed) return;
+      t.open(host.current!);
+      opened = true;
+      const webgl = new WebglAddon();
+      webgl.onContextLoss(() => webgl.dispose());
+      t.loadAddon(webgl);
+      fit.fit();
+      if (callbacks.current.autoFocus && !touch()) t.focus();
+    });
 
     const links = p.onOpenPath && pathLinkProvider(t, (path, line) => callbacks.current.onOpenPath!(path, line));
     t.attachCustomKeyEventHandler((e) => {
@@ -254,8 +290,11 @@ export function XtermView(p: {
     const themed = new MutationObserver(() => (t.options.theme = xtermTheme()));
     themed.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-theme"] });
     const unsubscribe = onSettingsChange(() => {
-      t.options = settingsOptions();
-      if (host.current!.clientWidth > 0) fit.fit();
+      const next = settingsOptions();
+      t.options = next;
+      if (opened && host.current!.clientWidth > 0 && host.current!.clientHeight > 0) {
+        void loadTerminalFonts(next.fontSize!, next.fontFamily!).then(remeasure);
+      }
     });
 
     callbacks.current.onApi?.({
@@ -279,10 +318,12 @@ export function XtermView(p: {
     });
 
     return () => {
+      disposed = true;
       callbacks.current.onApi?.(undefined);
       clearTimeout(graceTimer);
       clearTimeout(resizing);
       cancelAnimationFrame(frame);
+      document.fonts.removeEventListener("loadingdone", remeasure);
       unsubscribe();
       themed.disconnect();
       resized.disconnect();
@@ -316,9 +357,9 @@ export function XtermView(p: {
   return (
     <ContextMenu onOpenChange={(open) => open && setSelected(term.current!.hasSelection())}>
       <ContextMenuTrigger
-        render={<div data-terminal={name} className="h-full w-full bg-(--terminal-background) px-3 pt-3 pb-1" />}
+        render={<div data-terminal={name} className="h-full w-full overflow-hidden bg-(--terminal-background) px-3 pt-3 pb-1" />}
       >
-        <div ref={host} className="h-full w-full" />
+        <div ref={host} className="h-full w-full overflow-hidden" />
       </ContextMenuTrigger>
       <ContextMenuPopup className="w-40">
         <ContextMenuItem disabled={!selected} onClick={copy}>

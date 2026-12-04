@@ -32,7 +32,7 @@ import { Hint } from "~/components/ui/hint";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
 import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
 import { useSidebarSwipe } from "~/hooks/useSwipeDrawers";
-import { isMacDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
+import { hasCustomTitleBar, onDesktopDragMouseDown } from "~/lib/desktop";
 import {
   AUTHOR_MODE_PROMPT,
   DISCUSSION_AGENT_ID,
@@ -251,10 +251,17 @@ export function NewSession({
     return true;
   };
 
+  /** Opens a plain shell terminal in the selected workspace. */
+  const openTerminal = async () => {
+    if (!nodeId || !workspace) return;
+    const res = await attempt("无法打开终端", () => nodeApi(nodeId).terminals.createTerminal({ workspace: workspace.name }));
+    if (res) void navigate({ to: "/t/$node/$terminal", params: { node: nodeId, terminal: res.terminal!.name.slice("terminals/".length) } });
+  };
+
   /** Runs the agent's own CLI in a terminal instead of a structured session. */
-  const openNative = async () => {
-    if (!nodeId || !workspace || !agent) return;
-    const res = await attempt("无法打开终端", () => nodeApi(nodeId).terminals.createTerminal({ workspace: workspace.name, agent: agent.id }));
+  const openNative = async (agentId: string) => {
+    if (!nodeId || !workspace) return;
+    const res = await attempt("无法打开终端", () => nodeApi(nodeId).terminals.createTerminal({ workspace: workspace.name, agent: agentId }));
     if (res) void navigate({ to: "/t/$node/$terminal", params: { node: nodeId, terminal: res.terminal!.name.slice("terminals/".length) } });
   };
 
@@ -276,16 +283,18 @@ export function NewSession({
           ? "这台机器上没有可用的智能体"
           : `向 ${agent.title} 描述你的任务…（# 跨机委派 · @ 文件 · / 命令与 Skill）`;
 
-  const macDesktop = isMacDesktop();
+  const sidebarAway = isMobile || !sidebarOpen;
+  const titleBar = hasCustomTitleBar();
   return (
     <div ref={setPage} className="flex min-h-0 flex-1 flex-col bg-background">
       {/* Unified Codex Desktop topbar */}
       <header
-        data-tauri-drag-region={macDesktop ? "" : undefined}
-        onMouseDown={macDesktop ? onDesktopDragMouseDown : undefined}
+        data-tauri-drag-region={titleBar ? "" : undefined}
+        onMouseDown={titleBar ? onDesktopDragMouseDown : undefined}
         className={cn(
           "glass-header hairline-b flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-divider border-b px-3 sm:px-4",
-          macDesktop && !sidebarOpen && "ps-[78px] sm:ps-[78px]",
+          titleBar && sidebarAway && "titlebar-inset-start",
+          titleBar && "titlebar-inset-end",
         )}
       >
         {(isMobile || !sidebarOpen) && <SidebarTrigger className="size-7 text-muted-foreground hover:text-foreground" />}
@@ -297,20 +306,24 @@ export function NewSession({
           )}
         </div>
         {!isMobile && <IdeButton nodeId={nodeId} workspace={workspace?.name} />}
-        {ready && (
+        {(ready || (node && workspace)) && (
           <div className="flex shrink-0 items-center gap-1">
-            <Hint label="只读扫描并导入 ~/.claude 与 ~/.codex 下的原生 CLI 会话" side="bottom">
-              <Button variant="ghost" size="chip" className="text-muted-foreground hover:text-foreground" onClick={() => setImporting(true)}>
-                <DownloadIcon />
-                <span className="hidden sm:inline">导入本机会话</span>
-              </Button>
-            </Hint>
-            <Hint label="在独立终端直接启动原版 CLI" side="bottom">
-              <Button variant="ghost" size="chip" className="text-muted-foreground hover:text-foreground" onClick={() => void openNative()}>
-                <SquareTerminalIcon />
-                <span className="hidden sm:inline">原生终端</span>
-              </Button>
-            </Hint>
+            {ready && (
+              <Hint label="只读扫描并导入 ~/.claude 与 ~/.codex 下的原生 CLI 会话" side="bottom">
+                <Button variant="ghost" size="chip" className="text-muted-foreground hover:text-foreground" onClick={() => setImporting(true)}>
+                  <DownloadIcon />
+                  <span className="hidden sm:inline">导入本机会话</span>
+                </Button>
+              </Hint>
+            )}
+            {node && workspace && (
+              <Hint label="在当前工作区打开终端" side="bottom">
+                <Button variant="ghost" size="chip" className="text-muted-foreground hover:text-foreground" onClick={() => void openTerminal()}>
+                  <SquareTerminalIcon />
+                  <span className="hidden sm:inline">终端</span>
+                </Button>
+              </Hint>
+            )}
           </div>
         )}
       </header>
@@ -459,6 +472,7 @@ export function NewSession({
                       nodeId={nodeId}
                       agents={agents}
                       value={choice}
+                      onOpenNativeCli={workspace ? (a) => void openNative(a.id) : undefined}
                       onChange={(next) => {
                         const switched = agents.find((a) => a.id === next.agent)!;
                         choose(next.agent === choice.agent ? next : { ...next, mode: switched.defaultMode, plan: false });

@@ -35,7 +35,7 @@ import { HintHost } from "~/components/ui/hint";
 import { Sidebar, SidebarInset, SidebarProvider, SidebarRail, SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
 import { Spinner } from "~/components/ui/spinner";
 import { useSettingsEffects } from "~/hooks/useSettingsEffects";
-import { getDesktopState, isDesktop, isMacDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
+import { getDesktopState, hasCustomTitleBar, isDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
 import { bootAndConnectStandalone, connectDesktopHub } from "~/lib/desktopAuth";
 import { useCommand } from "~/lib/keybindings";
 import { cn } from "~/lib/utils";
@@ -196,7 +196,7 @@ function NotFound() {
   const navigate = useNavigate();
   const { isMobile, open } = useSidebar();
   const sidebarAway = isMobile || !open;
-  const titleBar = isMacDesktop();
+  const titleBar = hasCustomTitleBar();
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-background">
       <header
@@ -204,7 +204,8 @@ function NotFound() {
         onMouseDown={titleBar ? onDesktopDragMouseDown : undefined}
         className={cn(
           "glass-header hairline-b flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-divider border-b px-3",
-          titleBar && sidebarAway && "ps-[78px]",
+          titleBar && sidebarAway && "titlebar-inset-start",
+          titleBar && "titlebar-inset-end",
         )}
       >
         {sidebarAway && <SidebarTrigger className="size-7 text-muted-foreground hover:text-foreground" />}
@@ -308,7 +309,7 @@ function AuthGate() {
 function Connecting() {
   return (
     <main className="relative flex flex-1 flex-col items-center justify-center gap-3 bg-background p-4">
-      {isMacDesktop() && (
+      {hasCustomTitleBar() && (
         <div data-tauri-drag-region onMouseDown={onDesktopDragMouseDown} className="fixed inset-x-0 top-0 h-10" />
       )}
       <div className="flex items-center gap-2">

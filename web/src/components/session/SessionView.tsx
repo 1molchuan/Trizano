@@ -28,6 +28,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { useSwipeDrawers } from "~/hooks/useSwipeDrawers";
 import { useWidth } from "~/hooks/useWidth";
+import { hasCustomTitleBar, onDesktopDragMouseDown } from "~/lib/desktop";
 import { diffAnnotationLine } from "~/lib/diff";
 import { isDiscussionSession } from "~/lib/discussion";
 import { watchGit } from "~/lib/git";
@@ -250,11 +251,19 @@ export function SessionView({
 
   if (!node || !session || !workspace) {
     if (!embedded) return <MissingView loading={!live} message="找不到这个会话" />;
+    const titleBar = hasCustomTitleBar();
     const missing = <div className="flex flex-1 items-center justify-center text-muted-foreground text-sm">{live ? "找不到这个会话" : <Spinner />}</div>;
     // The split's side keeps a way out: the session it showed may have been deleted, or its machine removed.
     return (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="glass-header flex h-(--workspace-topbar-height) shrink-0 items-center justify-end border-divider border-b px-3">
+        <header
+          data-tauri-drag-region={titleBar ? "" : undefined}
+          onMouseDown={titleBar ? onDesktopDragMouseDown : undefined}
+          className={cn(
+            "glass-header flex h-(--workspace-topbar-height) shrink-0 items-center justify-end border-divider border-b px-3",
+            titleBar && "titlebar-inset-end",
+          )}
+        >
           <Button variant="ghost" size="icon-xs" aria-label="关闭分屏" onClick={() => (onCloseSplit ?? splitSession.close)()}>
             <XIcon className="size-3.5" />
           </Button>
@@ -269,6 +278,7 @@ export function SessionView({
   const gitFullscreen = layout.maximized === "diff" && !paneView.away && !paneView.launcher && paneView.mode !== "sheet";
   const ownWorktree = gitView.worktree === undefined || gitView.worktree === session.worktreePath;
   const floatComposer = gitFullscreen && ownWorktree;
+  const flushRight = embedded || !showSplit;
 
   const primaryView = (
     <div
@@ -294,6 +304,7 @@ export function SessionView({
               workspace={workspace}
               scope={scope}
               embedded={embedded}
+              flushRight={flushRight}
               canSplit={canSplit}
               onHandoff={() => openHandoff(0)}
               onSearch={() => setSearchOpen((o) => !o)}
@@ -404,7 +415,18 @@ export function SessionView({
             </div>
           </div>
         </div>
-        {mainWidth > 0 && <PaneArea scope={scope} nodeId={nodeId} session={session} workspace={workspace} agent={agent} width={mainWidth} />}
+        {mainWidth > 0 && (
+          <PaneArea
+            scope={scope}
+            nodeId={nodeId}
+            session={session}
+            workspace={workspace}
+            agent={agent}
+            width={mainWidth}
+            flushLeft={!embedded}
+            flushRight={flushRight}
+          />
+        )}
         {gitFullscreen && !ownWorktree && (
           <div className="pointer-events-none absolute inset-x-0 bottom-0 z-40 flex justify-center px-4 pb-3">
             <div className="pointer-events-auto flex items-center gap-3 rounded-full border border-border bg-card/95 py-1.5 ps-4 pe-2 text-xs shadow-panel backdrop-blur-md">

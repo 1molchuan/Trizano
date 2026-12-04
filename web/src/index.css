@@ -1320,6 +1320,19 @@ html.dark .shiki mark {
   box-shadow: 0 1px 2px rgb(0 0 0 / 4%);
 }
 
+/* Desktop custom title-bar insets: keep header content clear of system window
+   controls (traffic lights on macOS, caption buttons on Windows/Linux). MyGo
+   populates --mygo-titlebar-inset-left/right (0px in fullscreen); Tauri macOS
+   leaves them unset and falls back to 78px on the leading edge. Unlayered so
+   they beat responsive padding utilities such as sm:px-4. */
+.titlebar-inset-start {
+  padding-inline-start: calc(var(--mygo-titlebar-inset-left, 66px) + 0.75rem);
+}
+
+.titlebar-inset-end {
+  padding-inline-end: calc(var(--mygo-titlebar-inset-right, 0px) + 0.75rem);
+}
+
 /* Highlight pulse when jumping from an annotation chip back to its source message. */
 @keyframes quote-flash {
   0% {

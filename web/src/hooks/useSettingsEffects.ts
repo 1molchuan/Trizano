@@ -3,6 +3,8 @@
 
 import { useEffect } from "react";
 
+import { useTheme } from "~/hooks/useTheme";
+import { desktopSetWindowTheme, supportsWindowButtonsTheme } from "~/lib/desktop";
 import { useSetting, type DeviceSettings } from "~/lib/settings";
 
 const CHAT_WIDTH: Record<DeviceSettings["chatWidth"], string> = {
@@ -51,6 +53,7 @@ export function useSettingsEffects() {
   const codeFontSize = useSetting("codeFontSize");
   const codeFontFamily = useSetting("codeFontFamily");
   const codeWrap = useSetting("codeWrap");
+  const { resolvedTheme } = useTheme();
   const root = document.documentElement;
 
   useEffect(() => {
@@ -69,4 +72,8 @@ export function useSettingsEffects() {
   useEffect(() => {
     root.toggleAttribute("data-code-wrap", codeWrap);
   }, [root, codeWrap]);
+  useEffect(() => {
+    if (!supportsWindowButtonsTheme()) return;
+    void desktopSetWindowTheme(resolvedTheme).catch(() => {});
+  }, [resolvedTheme]);
 }

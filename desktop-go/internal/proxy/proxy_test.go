@@ -38,6 +38,7 @@ type fakeNative struct {
 	lastBadge   [2]uint32
 	openedURL   string
 	focused     bool
+	windowTheme string
 	permission  desktop.NotificationPermission
 }
 
@@ -80,6 +81,12 @@ func (f *fakeNative) RequestNotificationPermission() (desktop.NotificationPermis
 func (f *fakeNative) FocusWindow() {
 	f.mu.Lock()
 	f.focused = true
+	f.mu.Unlock()
+}
+
+func (f *fakeNative) SetWindowButtonsTheme(theme string) {
+	f.mu.Lock()
+	f.windowTheme = theme
 	f.mu.Unlock()
 }
 

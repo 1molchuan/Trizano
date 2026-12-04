@@ -28,9 +28,9 @@ import {
   desktopPublicKeyBytes,
   desktopSignBytes,
   getDesktopState,
+  hasCustomTitleBar,
   isDesktop,
   isHubUrl,
-  isMacDesktop,
   onDesktopDragMouseDown,
   pinDesktopHub,
   removeDesktopHub,
@@ -268,7 +268,7 @@ function DesktopSignIn({ connectionError }: { connectionError?: string }) {
 
   return (
     <main className="relative flex min-h-0 flex-1 items-center-safe justify-center overflow-y-auto bg-background p-4">
-      {isMacDesktop() && (
+      {hasCustomTitleBar() && (
         <div
           data-tauri-drag-region
           onMouseDown={onDesktopDragMouseDown}

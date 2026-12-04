@@ -3,7 +3,7 @@
 
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { Link, useParams } from "@tanstack/react-router";
-import { ArchiveIcon, ChevronDownIcon, GitBranchIcon, SparklesIcon, SquareTerminalIcon } from "lucide-react";
+import { ArchiveIcon, ChevronDownIcon, GitBranchIcon, SparklesIcon } from "lucide-react";
 import {
   cloneElement,
   useEffect,
@@ -17,7 +17,6 @@ import {
 } from "react";
 
 import type { Session } from "@molchuan/proto/node/v1/session";
-import type { Terminal } from "@molchuan/proto/node/v1/terminal";
 
 import { AgentIcon } from "~/components/AgentIcon";
 import { StatusPill, useSessionStatus } from "~/components/SessionBits";
@@ -284,43 +283,6 @@ function TreeConnector({ depth, isLast, ancestorsLast, leaf = false }: { depth: 
         />
       </svg>
     </>
-  );
-}
-
-/** An agent's own CLI running in a terminal of the workspace. */
-export function TerminalRow({ nodeId, terminal }: { nodeId: string; terminal: Terminal }) {
-  const params = useParams({ strict: false });
-  const id = terminal.name.slice("terminals/".length);
-  return (
-    <Row
-      link={<Link to="/t/$node/$terminal" params={{ node: nodeId, terminal: id }} />}
-      active={params.node === nodeId && params.terminal === id}
-      icon={<AgentIcon agent={terminal.agent} />}
-      title={terminal.title}
-      meta={
-        <span className="flex items-center gap-1.5">
-          {terminal.attention ? (
-            <span
-              title={terminal.attentionReason || "终端需要关注"}
-              className="size-2 shrink-0 rounded-full bg-warning status-pulse"
-              aria-label="终端需要关注"
-            />
-          ) : terminal.busy ? (
-            <span
-              title="命令执行中"
-              className="size-1.5 shrink-0 rounded-full bg-clay status-pulse"
-              aria-label="命令执行中"
-            />
-          ) : null}
-          <span title={terminal.persistent ? "持久化 tmux 原生界面" : "原生界面"}>
-            <SquareTerminalIcon
-              className={cn("size-3.5 shrink-0", terminal.persistent ? "text-clay/80" : "text-muted-foreground")}
-              aria-label="原生界面"
-            />
-          </span>
-        </span>
-      }
-    />
   );
 }
 
