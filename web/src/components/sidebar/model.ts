@@ -217,6 +217,43 @@ export function subtreeStats(parentKey: string, index: DelegationIndex): ChildSt
   return { total, running, waiting };
 }
 
+export interface ActivityGroups {
+  /** Waiting for approval/input or currently running. */
+  working: Placed[];
+  /** Finished turns not yet viewed on this device. */
+  completed: Placed[];
+}
+
+/**
+ * Splits the activity view into two distinct sections — active work (waiting or
+ * running) and unseen completed sessions — each ordered by urgency then recency.
+ */
+export function activityGroups(
+  nodes: Record<string, NodeData>,
+  nodeOrder: string[],
+  query: string,
+  isUnread?: (nodeId: string, session: Session) => boolean,
+): ActivityGroups {
+  const q = query.trim();
+  const working: Placed[] = [];
+  const completed: Placed[] = [];
+  const urgency = (p: Placed): number => {
+    if (p.session.attention && !hasActiveParent(p.nodeId, p.session, nodes)) return 0;
+    if (p.session.attention || p.session.state === SessionState.RUNNING) return 1;
+    if (isUnread?.(p.nodeId, p.session)) return 2;
+    return 3;
+  };
+  for (const p of allSessions(nodes, nodeOrder)) {
+    if (q && !matchesQuery(p.session.title, q)) continue;
+    const u = urgency(p);
+    if (u < 2) working.push(p);
+    else if (u === 2) completed.push(p);
+  }
+  working.sort((a, b) => urgency(a) - urgency(b) || timeOf(b.session, "activity") - timeOf(a.session, "activity"));
+  completed.sort((a, b) => timeOf(b.session, "activity") - timeOf(a.session, "activity"));
+  return { working, completed };
+}
+
 /**
  * Activity view list: sessions waiting for approval, currently running, or
  * matching the unread predicate, ordered strictly by urgency then recency.
@@ -227,16 +264,8 @@ export function activitySessions(
   query: string,
   isUnread?: (nodeId: string, session: Session) => boolean,
 ): Placed[] {
-  const q = query.trim();
-  const urgency = (p: Placed): number => {
-    if (p.session.attention && !hasActiveParent(p.nodeId, p.session, nodes)) return 0;
-    if (p.session.attention || p.session.state === SessionState.RUNNING) return 1;
-    if (isUnread?.(p.nodeId, p.session)) return 2;
-    return 3;
-  };
-  return allSessions(nodes, nodeOrder)
-    .filter((p) => urgency(p) < 3 && (!q || matchesQuery(p.session.title, q)))
-    .sort((a, b) => urgency(a) - urgency(b) || timeOf(b.session, "activity") - timeOf(a.session, "activity"));
+  const { working, completed } = activityGroups(nodes, nodeOrder, query, isUnread);
+  return [...working, ...completed];
 }
 
 /**

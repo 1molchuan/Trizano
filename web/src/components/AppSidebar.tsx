@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { BarChart3Icon, PlusIcon, ServerIcon, SquarePenIcon } from "lucide-react";
+import { BarChart3Icon, CheckCheckIcon, PlusIcon, ServerIcon, SquarePenIcon } from "lucide-react";
 import { useEffect, useMemo, useRef } from "react";
 
 import { NodeState } from "@molchuan/proto/hub/v1/node";
@@ -11,12 +11,12 @@ import { SessionShelves } from "~/components/sidebar/SessionShelves";
 import { SidebarFooter, useArchiveUndoShortcut } from "~/components/sidebar/SidebarFooter";
 import { SidebarHeader } from "~/components/sidebar/SidebarHeader";
 import { SidebarSearch } from "~/components/sidebar/SidebarSearch";
-import { activitySessions, buildDelegationIndex, sidebarOrder } from "~/components/sidebar/model";
+import { activityGroups, buildDelegationIndex, sessionKey, sidebarOrder, subtreeStats } from "~/components/sidebar/model";
 import { sidebarView, useSidebarView } from "~/components/sidebar/view";
 import { Button } from "~/components/ui/button";
 import { SidebarContent, useSidebar } from "~/components/ui/sidebar";
 import { useCommand } from "~/lib/keybindings";
-import { isUnseenCompletion, useSeenRevision } from "~/lib/seen";
+import { isUnseenCompletion, markManySeen, useSeenRevision } from "~/lib/seen";
 import { getSetting, useSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
 import { focusedLeaf, useFocusedContent, useSplitSession } from "~/state/split";
@@ -35,10 +35,15 @@ export function AppSidebar() {
   const trimmed = query.trim();
 
   const delegation = useMemo(() => buildDelegationIndex(nodes, nodeOrder, sort), [nodes, nodeOrder, sort]);
-  const active = useMemo(() => {
+  const activity = useMemo(() => {
     void seenRev;
-    return activitySessions(nodes, nodeOrder, trimmed, isUnseenCompletion);
+    return activityGroups(nodes, nodeOrder, trimmed, isUnseenCompletion);
   }, [nodes, nodeOrder, trimmed, seenRev]);
+  const activityCount = activity.working.length + activity.completed.length;
+
+  const markAllCompletedSeen = () => {
+    markManySeen(activity.completed.map((p) => ({ nodeId: p.nodeId, sessionName: p.session.name, rev: p.session.rev })));
+  };
 
   const onlineCount = nodeOrder.filter((id) => nodes[id]?.node.state === NodeState.ONLINE).length;
 
@@ -76,20 +81,82 @@ export function AppSidebar() {
         </Link>
       </nav>
       <div className="mx-3 mt-2 border-sidebar-border/80 border-t" />
-      <SidebarSearch value={query} onChange={sidebarView.search} activityCount={active.length} />
+      <SidebarSearch
+        value={query}
+        onChange={sidebarView.search}
+        activityCount={activityCount}
+        completedCount={activity.completed.length}
+        onMarkAllRead={markAllCompletedSeen}
+      />
       <SidebarContent className="gap-3 px-2 pt-0.5 pb-2">
         {activityOnly ? (
-          <section className="flex flex-col gap-0.5" aria-label="活跃与待处理会话">
-            {active.length === 0 ? (
+          activityCount === 0 ? (
+            <section className="flex flex-col gap-0.5" aria-label="活跃与待处理会话">
               <p className="px-(--sidebar-row-content-inset) py-4 text-center text-muted-foreground text-xs">暂无运行中或待处理的会话</p>
-            ) : (
-              <ul className="flex flex-col gap-px">
-                {active.map((p) => (
-                  <SessionRow key={`${p.nodeId}/${p.session.name}`} nodeId={p.nodeId} session={p.session} place />
-                ))}
-              </ul>
-            )}
-          </section>
+            </section>
+          ) : (
+            <>
+              {activity.working.length > 0 && (
+                <section className="flex flex-col gap-0.5" aria-label="工作中">
+                  <div className="flex h-7 items-center gap-1.5 px-(--sidebar-row-content-inset)">
+                    <span className="size-1.5 shrink-0 rounded-full bg-sky-500 dark:bg-sky-300/80" aria-hidden />
+                    <h2 className="font-medium text-sidebar-muted-foreground text-xs">工作中</h2>
+                    <span className="text-[11px] text-sidebar-muted-foreground/80 tabular-nums">{activity.working.length}</span>
+                  </div>
+                  <ul className="flex flex-col gap-px">
+                    {activity.working.map((p) => {
+                      const key = sessionKey(p.nodeId, p.session.name);
+                      return (
+                        <SessionRow
+                          key={key}
+                          nodeId={p.nodeId}
+                          session={p.session}
+                          place
+                          showRole
+                          roleChildCount={subtreeStats(key, delegation).total}
+                        />
+                      );
+                    })}
+                  </ul>
+                </section>
+              )}
+              {activity.working.length > 0 && activity.completed.length > 0 && (
+                <div className="mx-2 border-sidebar-border/70 border-t" role="separator" />
+              )}
+              {activity.completed.length > 0 && (
+                <section className="flex flex-col gap-0.5" aria-label="已完成">
+                  <div className="flex h-7 items-center gap-1.5 px-(--sidebar-row-content-inset)">
+                    <span className="size-1.5 shrink-0 rounded-full bg-emerald-500 dark:bg-emerald-300/90" aria-hidden />
+                    <h2 className="font-medium text-sidebar-muted-foreground text-xs">已完成</h2>
+                    <span className="text-[11px] text-sidebar-muted-foreground/80 tabular-nums">{activity.completed.length}</span>
+                    <button
+                      type="button"
+                      onClick={markAllCompletedSeen}
+                      className="ms-auto inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[11px] text-sidebar-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <CheckCheckIcon className="size-3 shrink-0" />
+                      <span>一键已读</span>
+                    </button>
+                  </div>
+                  <ul className="flex flex-col gap-px">
+                    {activity.completed.map((p) => {
+                      const key = sessionKey(p.nodeId, p.session.name);
+                      return (
+                        <SessionRow
+                          key={key}
+                          nodeId={p.nodeId}
+                          session={p.session}
+                          place
+                          showRole
+                          roleChildCount={subtreeStats(key, delegation).total}
+                        />
+                      );
+                    })}
+                  </ul>
+                </section>
+              )}
+            </>
+          )
         ) : (
           <>
             <SessionShelves query={trimmed} delegation={delegation} />

@@ -24,10 +24,11 @@ import { SessionActionItems, renameSession, setArchived, useSessionActions } fro
 import { Button } from "~/components/ui/button";
 import { ContextMenu, ContextMenuPopup, ContextMenuTrigger } from "~/components/ui/context-menu";
 import { Hint } from "~/components/ui/hint";
+import { isDelegatedSession } from "~/lib/notifications";
 import { useSetting } from "~/lib/settings";
 import { cn, isComposing } from "~/lib/utils";
 import { useFocusedContent } from "~/state/split";
-import { sessionIdOf, useNode } from "~/state/store";
+import { sessionIdOf, useAppStore, useNode } from "~/state/store";
 
 import { MAX_TREE_DEPTH, type ChildStats } from "./model";
 
@@ -42,6 +43,8 @@ export function SessionRow({
   nodeId,
   session,
   place = false,
+  showRole = false,
+  roleChildCount = 0,
   depth = 0,
   isLastChild = false,
   ancestorsLast = [],
@@ -53,6 +56,8 @@ export function SessionRow({
   nodeId: string;
   session: Session;
   place?: boolean;
+  showRole?: boolean;
+  roleChildCount?: number;
   depth?: number;
   isLastChild?: boolean;
   ancestorsLast?: boolean[];
@@ -105,8 +110,9 @@ export function SessionRow({
   const icon = <AgentIcon agent={session.agent} className={cn(!status && "opacity-60")} />;
 
   const metaBadges =
-    remoteNodeTitle || session.worktreeBranch ? (
+    showRole || remoteNodeTitle || session.worktreeBranch ? (
       <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground leading-none">
+        {showRole && <AgentRoleBadge nodeId={nodeId} session={session} childCount={roleChildCount} />}
         {remoteNodeTitle && (
           <span className="truncate rounded bg-accent px-1 py-0.5 text-[10px] text-foreground/80">{remoteNodeTitle}</span>
         )}
@@ -160,7 +166,7 @@ export function SessionRow({
               icon={icon}
               title={session.title}
               titleGenerating={session.titleGenerating}
-              subtitle={place ? <Place nodeId={nodeId} session={session} /> : metaBadges}
+              subtitle={place ? <Place nodeId={nodeId} session={session} showRole={showRole} roleChildCount={roleChildCount} /> : metaBadges}
               onTitleDoubleClick={renameShown}
               meta={status ? <StatusPill status={status} /> : <Ago time={session.updateTime} />}
               action={<ArchiveButton onArchive={() => void setArchived(nodeId, session, true)} />}
@@ -242,11 +248,65 @@ function TreeConnector({ depth, isLast, ancestorsLast, leaf = false }: { depth: 
   );
 }
 
-function Place({ nodeId, session }: { nodeId: string; session: Session }) {
-  const node = useNode(nodeId)!;
+/** Distinguishes top-level main agents from delegated subagents in flat session lists. */
+export function AgentRoleBadge({
+  nodeId,
+  session,
+  childCount = 0,
+}: {
+  nodeId: string;
+  session: Session;
+  childCount?: number;
+}) {
+  const subagent = isDelegatedSession(session);
+  const parentTitle = useAppStore((s) => {
+    if (!session.parent?.session) return undefined;
+    const parentNodeId = session.parent.nodeId || nodeId;
+    return s.nodes[parentNodeId]?.sessions[session.parent.session]?.title;
+  });
+  const label = subagent ? "子代理" : "主代理";
+  const tip = subagent
+    ? parentTitle
+      ? `子代理 · 主代理：${parentTitle}`
+      : "子代理"
+    : childCount > 0
+      ? `主代理 · ${childCount} 个子代理`
+      : "主代理";
   return (
-    <span className="block truncate text-muted-foreground text-xs">
-      {node.node.title} / {node.workspaces[session.workspace]?.title ?? session.workspace}
+    <span
+      title={tip}
+      className={cn(
+        "inline-flex shrink-0 items-center rounded px-1 py-px font-medium text-[10px] leading-tight",
+        subagent
+          ? "border border-sidebar-border bg-sidebar-accent/70 text-sidebar-muted-foreground"
+          : "border border-clay/25 bg-clay/12 text-clay-foreground",
+      )}
+    >
+      {label}
+    </span>
+  );
+}
+
+function Place({
+  nodeId,
+  session,
+  showRole = false,
+  roleChildCount = 0,
+}: {
+  nodeId: string;
+  session: Session;
+  showRole?: boolean;
+  roleChildCount?: number;
+}) {
+  const node = useNode(nodeId)!;
+  const location = `${node.node.title} / ${node.workspaces[session.workspace]?.title ?? session.workspace}`;
+  if (!showRole) {
+    return <span className="block truncate text-muted-foreground text-xs">{location}</span>;
+  }
+  return (
+    <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs">
+      <AgentRoleBadge nodeId={nodeId} session={session} childCount={roleChildCount} />
+      <span className="min-w-0 truncate">{location}</span>
     </span>
   );
 }

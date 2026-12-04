@@ -3,7 +3,7 @@ import { useMemo } from "react";
 import { useSetting } from "~/lib/settings";
 import { useAppStore } from "~/state/store";
 
-import { allSessions, matchesQuery, sessionKey, shelves, type DelegationIndex, type Placed } from "./model";
+import { allSessions, matchesQuery, sessionKey, shelves, subtreeStats, type DelegationIndex, type Placed } from "./model";
 import { SessionRow } from "./SessionRow";
 import { SessionTreeBranch } from "./WorkspaceFolder";
 
@@ -23,7 +23,7 @@ export function SessionShelves({ query, delegation }: { query: string; delegatio
   return (
     <>
       <Shelf title="置顶" sessions={pinned} delegation={delegation} searching={query !== ""} />
-      <Shelf title="进行中" sessions={running} />
+      <Shelf title="进行中" sessions={running} roleDelegation={delegation} />
     </>
   );
 }
@@ -32,11 +32,13 @@ function Shelf({
   title,
   sessions,
   delegation,
+  roleDelegation,
   searching = false,
 }: {
   title: string;
   sessions: Placed[];
   delegation?: DelegationIndex;
+  roleDelegation?: DelegationIndex;
   searching?: boolean;
 }) {
   if (sessions.length === 0) return null;
@@ -46,10 +48,11 @@ function Shelf({
         {title}
       </h2>
       <ul className="flex flex-col gap-px">
-        {sessions.map((p) =>
-          delegation ? (
+        {sessions.map((p) => {
+          const key = sessionKey(p.nodeId, p.session.name);
+          return delegation ? (
             <SessionTreeBranch
-              key={`${p.nodeId}/${p.session.name}`}
+              key={key}
               placed={p}
               parentNodeId={p.nodeId}
               delegation={delegation}
@@ -59,9 +62,16 @@ function Shelf({
               place
             />
           ) : (
-            <SessionRow key={`${p.nodeId}/${p.session.name}`} nodeId={p.nodeId} session={p.session} place />
-          ),
-        )}
+            <SessionRow
+              key={key}
+              nodeId={p.nodeId}
+              session={p.session}
+              place
+              showRole
+              roleChildCount={roleDelegation ? subtreeStats(key, roleDelegation).total : 0}
+            />
+          );
+        })}
       </ul>
     </section>
   );
