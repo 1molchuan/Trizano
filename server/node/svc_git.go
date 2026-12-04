@@ -5,6 +5,7 @@ import (
 	"context"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"connectrpc.com/connect/v2"
 
@@ -17,8 +18,34 @@ import (
 
 type gitService struct{ n *Node }
 
+// resolveGitDir validates workspace and, when worktree is non-empty, requires
+// it to exactly match a non-prunable worktree of that workspace's repository.
+func (s gitService) resolveGitDir(ctx context.Context, workspace, worktree string) (string, error) {
+	dir, err := s.n.workspaces.Path(workspace)
+	if err != nil {
+		return "", err
+	}
+	if worktree == "" {
+		return dir, nil
+	}
+	wt, err := git.ResolveWorktree(ctx, dir, worktree)
+	if err != nil {
+		return "", err
+	}
+	return wt.Path, nil
+}
+
+// runGitOp routes mutations on the workspace itself through the review manager
+// so pending reviews stay aligned; linked worktrees bypass review tracking.
+func (s gitService) runGitOp(ctx context.Context, workspace, dir, worktree string, fn func() error) error {
+	if worktree == "" && s.n.review != nil {
+		return s.n.review.RunGitOp(ctx, workspace, dir, fn)
+	}
+	return fn()
+}
+
 func (s gitService) GetGitStatus(ctx context.Context, req *nodev1.GetGitStatusRequest) (*nodev1.GetGitStatusResponse, error) {
-	dir, err := s.n.workspaces.Path(req.Workspace)
+	dir, err := s.resolveGitDir(ctx, req.Workspace, req.Worktree)
 	if err != nil {
 		return nil, err
 	}
@@ -30,21 +57,32 @@ func (s gitService) GetGitStatus(ctx context.Context, req *nodev1.GetGitStatusRe
 }
 
 func (s gitService) GetGitDiff(ctx context.Context, req *nodev1.GetGitDiffRequest) (*nodev1.GetGitDiffResponse, error) {
-	dir, err := s.n.workspaces.Path(req.Workspace)
+	dir, err := s.resolveGitDir(ctx, req.Workspace, req.Worktree)
 	if err != nil {
 		return nil, err
 	}
 	return git.Diff(ctx, dir, req)
 }
 
+func (s gitService) GetGitDiffSummary(ctx context.Context, req *nodev1.GetGitDiffSummaryRequest) (*nodev1.GetGitDiffSummaryResponse, error) {
+	dir, err := s.resolveGitDir(ctx, req.Workspace, req.Worktree)
+	if err != nil {
+		return nil, err
+	}
+	return git.DiffSummary(ctx, dir, req)
+}
+
 func (s gitService) ListCommits(ctx context.Context, req *nodev1.ListCommitsRequest) (*nodev1.ListCommitsResponse, error) {
-	dir, err := s.n.workspaces.Path(req.Workspace)
+	dir, err := s.resolveGitDir(ctx, req.Workspace, req.Worktree)
 	if err != nil {
 		return nil, err
 	}
 	n, err := limit(req.Limit, 50)
 	if err != nil {
 		return nil, err
+	}
+	if req.Skip < 0 {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "skip 不能是负数：%d", req.Skip)
 	}
 	commits, hasMore, err := git.Commits(ctx, dir, cmp.Or(req.Ref, "HEAD"), req.AllRefs, n, int(req.Skip))
 	if err != nil {
@@ -54,7 +92,7 @@ func (s gitService) ListCommits(ctx context.Context, req *nodev1.ListCommitsRequ
 }
 
 func (s gitService) ListBranches(ctx context.Context, req *nodev1.ListBranchesRequest) (*nodev1.ListBranchesResponse, error) {
-	dir, err := s.n.workspaces.Path(req.Workspace)
+	dir, err := s.resolveGitDir(ctx, req.Workspace, req.Worktree)
 	if err != nil {
 		return nil, err
 	}
@@ -65,10 +103,10 @@ func (s gitService) ListBranches(ctx context.Context, req *nodev1.ListBranchesRe
 	return &nodev1.ListBranchesResponse{Branches: branches}, nil
 }
 
-// SwitchBranch refuses while an agent works anywhere in the work tree: its
+// SwitchBranch refuses while an agent works in the target work tree: its
 // changes would land on the other branch.
 func (s gitService) SwitchBranch(ctx context.Context, req *nodev1.SwitchBranchRequest) (*nodev1.SwitchBranchResponse, error) {
-	dir, err := s.n.workspaces.Path(req.Workspace)
+	dir, err := s.resolveGitDir(ctx, req.Workspace, req.Worktree)
 	if err != nil {
 		return nil, err
 	}
@@ -76,20 +114,24 @@ func (s gitService) SwitchBranch(ctx context.Context, req *nodev1.SwitchBranchRe
 	if err != nil {
 		return nil, err
 	}
+	targetRoot := filepath.ToSlash(filepath.Clean(root))
 	if slices.ContainsFunc(s.n.sessions.List(), func(sess *nodev1.Session) bool {
 		if sess.State != nodev1.SessionState_SESSION_STATE_RUNNING {
 			return false
 		}
-		path := sess.WorktreePath
-		if path == "" {
-			path, _ = s.n.workspaces.Path(sess.Workspace)
+		if sess.WorktreePath != "" {
+			return filepath.ToSlash(filepath.Clean(sess.WorktreePath)) == targetRoot
 		}
-		rel, err := filepath.Rel(root, path)
-		return err == nil && filepath.IsLocal(rel)
+		wsPath, err := s.n.workspaces.Path(sess.Workspace)
+		if err != nil || !hasPathPrefix(filepath.ToSlash(filepath.Clean(wsPath)), targetRoot) {
+			return false
+		}
+		sessRoot, err := git.Root(ctx, wsPath)
+		return err == nil && filepath.ToSlash(filepath.Clean(sessRoot)) == targetRoot
 	}) {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, "有会话正在工作，等它结束再切换分支")
 	}
-	if err := s.n.review.RunGitOp(ctx, req.Workspace, dir, func() error {
+	if err := s.runGitOp(ctx, req.Workspace, dir, req.Worktree, func() error {
 		return git.Switch(ctx, dir, req.Branch, req.Create)
 	}); err != nil {
 		return nil, err
@@ -102,7 +144,7 @@ func (s gitService) SwitchBranch(ctx context.Context, req *nodev1.SwitchBranchRe
 }
 
 func (s gitService) StageFiles(ctx context.Context, req *nodev1.StageFilesRequest) (*nodev1.StageFilesResponse, error) {
-	dir, err := s.n.workspaces.Path(req.Workspace)
+	dir, err := s.resolveGitDir(ctx, req.Workspace, req.Worktree)
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +156,7 @@ func (s gitService) StageFiles(ctx context.Context, req *nodev1.StageFilesReques
 }
 
 func (s gitService) UnstageFiles(ctx context.Context, req *nodev1.UnstageFilesRequest) (*nodev1.UnstageFilesResponse, error) {
-	dir, err := s.n.workspaces.Path(req.Workspace)
+	dir, err := s.resolveGitDir(ctx, req.Workspace, req.Worktree)
 	if err != nil {
 		return nil, err
 	}
@@ -126,12 +168,12 @@ func (s gitService) UnstageFiles(ctx context.Context, req *nodev1.UnstageFilesRe
 }
 
 func (s gitService) DiscardFiles(ctx context.Context, req *nodev1.DiscardFilesRequest) (*nodev1.DiscardFilesResponse, error) {
-	dir, err := s.n.workspaces.Path(req.Workspace)
+	dir, err := s.resolveGitDir(ctx, req.Workspace, req.Worktree)
 	if err != nil {
 		return nil, err
 	}
 	var st *nodev1.GitStatus
-	if err := s.n.review.RunGitOp(ctx, req.Workspace, dir, func() error {
+	if err := s.runGitOp(ctx, req.Workspace, dir, req.Worktree, func() error {
 		var err error
 		st, err = git.Discard(ctx, dir, req.Paths)
 		return err
@@ -142,13 +184,13 @@ func (s gitService) DiscardFiles(ctx context.Context, req *nodev1.DiscardFilesRe
 }
 
 func (s gitService) CommitChanges(ctx context.Context, req *nodev1.CommitChangesRequest) (*nodev1.CommitChangesResponse, error) {
-	dir, err := s.n.workspaces.Path(req.Workspace)
+	dir, err := s.resolveGitDir(ctx, req.Workspace, req.Worktree)
 	if err != nil {
 		return nil, err
 	}
 	var c *nodev1.Commit
 	var st *nodev1.GitStatus
-	if err := s.n.review.RunGitOp(ctx, req.Workspace, dir, func() error {
+	if err := s.runGitOp(ctx, req.Workspace, dir, req.Worktree, func() error {
 		var err error
 		c, st, err = git.Commit(ctx, dir, req.Message, req.Amend)
 		return err
@@ -159,7 +201,7 @@ func (s gitService) CommitChanges(ctx context.Context, req *nodev1.CommitChanges
 }
 
 func (s gitService) PushBranch(ctx context.Context, req *nodev1.PushBranchRequest) (*nodev1.PushBranchResponse, error) {
-	dir, err := s.n.workspaces.Path(req.Workspace)
+	dir, err := s.resolveGitDir(ctx, req.Workspace, req.Worktree)
 	if err != nil {
 		return nil, err
 	}
@@ -170,16 +212,69 @@ func (s gitService) PushBranch(ctx context.Context, req *nodev1.PushBranchReques
 	return &nodev1.PushBranchResponse{Output: out, Status: st}, nil
 }
 
-// Placeholders until the worktree view lands (docs/plans/issue6-git-worktree.md).
-
-func (s gitService) ListWorktrees(context.Context, *nodev1.ListWorktreesRequest) (*nodev1.ListWorktreesResponse, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, "尚未实现")
+func (s gitService) ListWorktrees(ctx context.Context, req *nodev1.ListWorktreesRequest) (*nodev1.ListWorktreesResponse, error) {
+	dir, err := s.resolveGitDir(ctx, req.Workspace, "")
+	if err != nil {
+		return nil, err
+	}
+	wts, base, err := git.ListWorktrees(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, ws := range s.n.workspaces.list() {
+		wsPath := filepath.ToSlash(filepath.Clean(ws.Path))
+		var best *nodev1.Worktree
+		for _, wt := range wts {
+			if hasPathPrefix(wsPath, wt.Path) && (best == nil || len(wt.Path) > len(best.Path)) {
+				best = wt
+			}
+		}
+		if best != nil {
+			best.Workspaces = append(best.Workspaces, ws.Name)
+		}
+	}
+	return &nodev1.ListWorktreesResponse{Worktrees: wts, DefaultBaseRef: base}, nil
 }
 
-func (s gitService) RemoveWorktree(context.Context, *nodev1.RemoveWorktreeRequest) (*nodev1.RemoveWorktreeResponse, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, "尚未实现")
+func (s gitService) RemoveWorktree(ctx context.Context, req *nodev1.RemoveWorktreeRequest) (*nodev1.RemoveWorktreeResponse, error) {
+	wsDir, err := s.resolveGitDir(ctx, req.Workspace, "")
+	if err != nil {
+		return nil, err
+	}
+	wt, err := git.LookupWorktree(ctx, wsDir, req.Worktree)
+	if err != nil {
+		return nil, err
+	}
+	if err := wt.Removable(); err != nil {
+		return nil, err
+	}
+	var unarchived bool
+	for _, sess := range s.n.sessions.List() {
+		if sess.WorktreePath == "" || filepath.ToSlash(filepath.Clean(sess.WorktreePath)) != wt.Path {
+			continue
+		}
+		if sess.State == nodev1.SessionState_SESSION_STATE_RUNNING {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, "该 worktree 上有正在运行的会话，请先停止后再移除")
+		}
+		if sess.ArchiveTime == nil {
+			unarchived = true
+		}
+	}
+	if unarchived {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "该 worktree 上有未归档的会话，请先归档后再移除")
+	}
+	if err := git.RemoveWorktree(ctx, wsDir, wt.Path, req.Force, req.DeleteBranch); err != nil {
+		return nil, err
+	}
+	return &nodev1.RemoveWorktreeResponse{}, nil
 }
 
-func (s gitService) GetGitDiffSummary(context.Context, *nodev1.GetGitDiffSummaryRequest) (*nodev1.GetGitDiffSummaryResponse, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, "尚未实现")
+func hasPathPrefix(path, prefix string) bool {
+	if path == prefix {
+		return true
+	}
+	if strings.HasSuffix(prefix, "/") {
+		return strings.HasPrefix(path, prefix)
+	}
+	return strings.HasPrefix(path, prefix+"/")
 }

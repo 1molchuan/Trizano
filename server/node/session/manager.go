@@ -859,8 +859,20 @@ func (m *Manager) createSession(ctx context.Context, req *nodev1.CreateSessionRe
 	}
 
 	var wtPath, wtBranch string
-	if strings.TrimSpace(req.WorktreeBranch) != "" {
+	var createdWT bool
+	hasWTBranch := strings.TrimSpace(req.WorktreeBranch) != ""
+	hasWTPath := req.WorktreePath != ""
+	if hasWTBranch && hasWTPath {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "worktree_branch 和 worktree_path 不能同时指定")
+	}
+	if hasWTBranch {
 		wt, err := git.CreateWorktree(ctx, wsPath, req.WorktreeBranch, req.WorktreeBase)
+		if err != nil {
+			return nil, err
+		}
+		wtPath, wtBranch, createdWT = wt.Path, wt.Branch, true
+	} else if hasWTPath {
+		wt, err := git.ResolveWorktree(ctx, wsPath, req.WorktreePath)
 		if err != nil {
 			return nil, err
 		}
@@ -893,14 +905,14 @@ func (m *Manager) createSession(ctx context.Context, req *nodev1.CreateSessionRe
 	s := newSession(m, data, "", req.PendingContext, nil)
 	s.titleLocked = strings.TrimSpace(req.Title) != ""
 	if err := m.store.PutSession(s.id, data, ""); err != nil {
-		if wtPath != "" {
+		if createdWT {
 			_ = git.RemoveWorktree(ctx, wsPath, wtPath, false, false)
 		}
 		return nil, err
 	}
 	if err := cmp.Or(m.store.PutPendingContext(s.id, req.PendingContext), m.store.PutAttachments(s.id, req.Attachments)); err != nil {
 		_ = m.store.DeleteSession(s.id)
-		if wtPath != "" {
+		if createdWT {
 			_ = git.RemoveWorktree(ctx, wsPath, wtPath, false, false)
 		}
 		return nil, err

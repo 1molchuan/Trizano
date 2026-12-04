@@ -5,11 +5,14 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"connectrpc.com/connect/v2"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/node/files"
+	"github.com/1molchuan/1molchuan-code/server/node/git"
 )
 
 // The Connect handlers of FileService and the raw bytes beside it. They only
@@ -50,14 +53,16 @@ func (s fileService) WriteFile(ctx context.Context, req *nodev1.WriteFileRequest
 }
 
 // ReadExternalFile reads a file outside the workspaces from where agents
-// write: their own directories, the workspaces and the sessions' worktrees.
+// write: their own directories, the workspaces, the sessions' worktrees, or
+// another linked worktree sharing a workspace repository's git common dir.
 func (s fileService) ReadExternalFile(ctx context.Context, req *nodev1.ReadExternalFileRequest) (*nodev1.ReadExternalFileResponse, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	roots := files.AgentDirs(home)
-	for _, ws := range s.n.workspaces.list() {
+	wss := s.n.workspaces.list()
+	for _, ws := range wss {
 		roots = append(roots, ws.Path)
 	}
 	for _, sess := range s.n.sessions.List() {
@@ -65,7 +70,39 @@ func (s fileService) ReadExternalFile(ctx context.Context, req *nodev1.ReadExter
 			roots = append(roots, sess.WorktreePath)
 		}
 	}
-	return files.ReadExternal(home, req.Path, roots)
+	res, err := files.ReadExternal(home, req.Path, roots)
+	if connect.CodeOf(err) != connect.CodePermissionDenied {
+		return res, err
+	}
+	if wtRoot := linkedWorktreeRoot(ctx, home, req.Path, wss); wtRoot != "" {
+		return files.ReadExternal(home, req.Path, []string{wtRoot})
+	}
+	return nil, err
+}
+
+func linkedWorktreeRoot(ctx context.Context, home, path string, wss []*nodev1.Workspace) string {
+	if path == "~" || strings.HasPrefix(path, "~/") {
+		path = filepath.Join(home, path[1:])
+	}
+	real, err := filepath.EvalSymlinks(filepath.Clean(filepath.FromSlash(path)))
+	if err != nil {
+		return ""
+	}
+	dir := filepath.Dir(real)
+	common, err := git.CommonDir(ctx, dir)
+	if err != nil || common == "" {
+		return ""
+	}
+	for _, ws := range wss {
+		if wsCommon, err := git.CommonDir(ctx, ws.Path); err == nil && wsCommon == common {
+			root, err := git.Root(ctx, dir)
+			if err != nil {
+				return ""
+			}
+			return root
+		}
+	}
+	return ""
 }
 
 func (s fileService) SearchFiles(ctx context.Context, req *nodev1.SearchFilesRequest) (*nodev1.SearchFilesResponse, error) {
