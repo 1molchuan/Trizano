@@ -122,12 +122,12 @@ var scriptInterpreters = map[string]bool{
 // unsafeSubcommands are mutating or destructive subcommands that should never
 // generalize across arguments.
 var unsafeSubcommands = map[string]map[string]bool{
-	"git":           {"push": true, "reset": true, "clean": true, "rebase": true, "checkout": true, "branch": true, "tag": true, "rm": true},
-	"docker":        {"rm": true, "rmi": true, "system": true, "volume": true, "prune": true},
-	"kubectl":       {"delete": true, "apply": true, "patch": true, "replace": true, "exec": true},
-	"helm":          {"uninstall": true, "delete": true, "upgrade": true, "install": true},
-	"terraform":     {"apply": true, "destroy": true, "import": true},
-	"systemctl":     {"start": true, "stop": true, "restart": true, "reload": true, "enable": true, "disable": true},
+	"git":        {"push": true, "reset": true, "clean": true, "rebase": true, "checkout": true, "branch": true, "tag": true, "rm": true},
+	"docker":     {"rm": true, "rmi": true, "system": true, "volume": true, "prune": true},
+	"kubectl":    {"delete": true, "apply": true, "patch": true, "replace": true, "exec": true},
+	"helm":       {"uninstall": true, "delete": true, "upgrade": true, "install": true},
+	"terraform":  {"apply": true, "destroy": true, "import": true},
+	"systemctl":  {"start": true, "stop": true, "restart": true, "reload": true, "enable": true, "disable": true},
 	"trizano-h3": {"serve": true, "attach": true, "stop": true, "join": true, "admin": true},
 }
 

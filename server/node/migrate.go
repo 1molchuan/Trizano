@@ -72,13 +72,9 @@ func MigrateLegacyRoot(layout Layout) (legacyRunning bool, err error) {
 	if err := os.RemoveAll(legacyBin); err != nil {
 		slog.Warn("remove legacy node bin directory", "dir", legacyBin, "err", err)
 	}
-	if entries, err := os.ReadDir(legacyParent); err != nil {
-		slog.Warn("read legacy directory", "dir", legacyParent, "err", err)
-	} else if len(entries) == 0 {
-		if err := os.Remove(legacyParent); err != nil {
-			slog.Warn("remove empty legacy directory", "dir", legacyParent, "err", err)
-		}
-	}
+	// Fails, as intended, while ~/.1molchuan still holds something else, like
+	// a deployment's app/ directory.
+	os.Remove(legacyParent)
 	return false, nil
 }
 

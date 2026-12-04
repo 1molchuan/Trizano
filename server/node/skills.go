@@ -3,7 +3,6 @@ package node
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -124,41 +123,27 @@ func ensureDelegationSkills(homeDir string) {
 	}
 }
 
+// removeLegacyManagedSkill removes a molchuan-delegation directory that still
+// holds exactly the SKILL.md a node of the old name installed, leaving any
+// directory the user edited or added files to.
 func removeLegacyManagedSkill(dir string) {
 	skillPath := filepath.Join(dir, "SKILL.md")
 	markerPath := filepath.Join(dir, legacyManagedSkillMarker)
 	content, err := os.ReadFile(skillPath)
 	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			slog.Warn("read legacy delegation skill", "path", skillPath, "err", err)
-		}
 		return
 	}
-	recorded, err := os.ReadFile(markerPath)
-	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			slog.Warn("read legacy delegation skill marker", "path", markerPath, "err", err)
-		}
+	if recorded, err := os.ReadFile(markerPath); err != nil || sha256Hex(content) != string(recorded) {
 		return
 	}
-	if sha256Hex(content) != string(recorded) {
-		return
-	}
-	if err := os.Remove(skillPath); err != nil {
-		slog.Warn("remove legacy delegation skill", "path", skillPath, "err", err)
-		return
-	}
-	if err := os.Remove(markerPath); err != nil {
-		slog.Warn("remove legacy delegation skill marker", "path", markerPath, "err", err)
-		return
-	}
-	if entries, err := os.ReadDir(dir); err != nil {
-		slog.Warn("read legacy delegation skill dir", "dir", dir, "err", err)
-	} else if len(entries) == 0 {
-		if err := os.Remove(dir); err != nil {
-			slog.Warn("remove legacy delegation skill dir", "dir", dir, "err", err)
+	for _, p := range []string{skillPath, markerPath} {
+		if err := os.Remove(p); err != nil {
+			slog.Warn("remove legacy delegation skill", "path", p, "err", err)
+			return
 		}
 	}
+	// Fails, as intended, when the user added files of their own.
+	os.Remove(dir)
 }
 
 func installManagedSkill(dir, content string) error {
