@@ -85,7 +85,7 @@ cd desktop/src-tauri && cargo test                                     # 需要 
   - 把 `/molchuan.*` 和 `/nodes/*` 反向代理到当前的 hub，并注入保存的 token。
 
   桌面端有两种模式：standalone 由 `standalone.rs` 拉起安装包里附带的 `molchuan` 和 `molchuan-node` 两个 sidecar；remote 连接已有的 hub。
-- **MyGo 桌面端**（`desktop-go/`，迁移中，计划见 `docs/desktop-go.md`）：要取代 Tauri 版。独立 Go 模块，`replace` 引用 `server`；MyGo 窗口里一个 WebView 跑同一份网页，`internal/proxy` 对齐上面那套 47801 服务和 `/_desktop/*` 契约，`internal/standalone` 在进程内跑 hub（只附带 `molchuan-node`），数据目录沿用 Tauri 的 `top.onemolchuan.code.desktop`。`CGO_ENABLED=0` 交叉编译，`make desktop-go` 或 `desktop-go/scripts/build.sh` 出包，CI 是手动触发的 `.github/workflows/desktop-go.yml`。两版不要同时运行（抢 47801 端口和 `hub.lock`）。
+- **MyGo 桌面端**（`desktop-go/`，计划见 `docs/desktop-go.md`）：v0.7.0 起是默认桌面端，Tauri 版只作备用。独立 Go 模块，`replace` 引用 `server`；MyGo 窗口里一个 WebView 跑同一份网页，`internal/proxy` 对齐上面那套 47801 服务和 `/_desktop/*` 契约，`internal/standalone` 在进程内跑 hub（只附带 `molchuan-node`），数据目录沿用 Tauri 的 `top.onemolchuan.code.desktop`。`CGO_ENABLED=0` 交叉编译，`make desktop-go` 或 `desktop-go/scripts/build.sh` 出包，CI 是 `.github/workflows/desktop-go.yml`（main 上改到 `desktop-go/` 时自动跑，也可手动触发，发版流水线也调用它）。两版不要同时运行（抢 47801 端口和 `hub.lock`）。
 
 ## 工程约定
 
@@ -99,7 +99,7 @@ cd desktop/src-tauri && cargo test                                     # 需要 
 
 ## 发版
 
-桌面端的版本号在 5 个地方：
+Tauri 桌面端的版本号在 5 个地方（MyGo 桌面端的在 `desktop-go/mygo.json`，一起改）：
 
 - `desktop/package.json`
 - `desktop/src-tauri/tauri.conf.json`
@@ -107,4 +107,4 @@ cd desktop/src-tauri && cargo test                                     # 需要 
 - `desktop/src-tauri/Cargo.lock` 里 `molchuan-desktop` 条目
 - `desktop/scripts/bundle-macos.sh` 里的 `VERSION:-x`
 
-推送 `v*` 标签会触发 `.github/workflows/desktop.yml`，构建 macOS、Windows、Linux 安装包以及 Android Release APK（`trizano_<version>_android.apk`），并上传到同名 Release。发版时同步更新 `android/app/build.gradle.kts` 里的 `versionName` 和 `versionCode`；若在仓库 Secrets 中配置了 `ANDROID_KEYSTORE_BASE64`（可选配合 `ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`），CI 会用固定 keystore 签名以支持手机端无痛覆盖升级，否则回退到 debug keystore。
+推送 `v*` 标签会触发 `.github/workflows/desktop.yml`，构建 macOS、Windows、Linux 安装包以及 Android Release APK（`trizano_<version>_android.apk`），并上传到同名 Release。桌面安装包默认是 MyGo 版（调用 `desktop-go.yml`）；Tauri 版的文件名带 `trizano-tauri` 前缀，作为备用。发版时同步更新 `android/app/build.gradle.kts` 里的 `versionName` 和 `versionCode`；若在仓库 Secrets 中配置了 `ANDROID_KEYSTORE_BASE64`（可选配合 `ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`），CI 会用固定 keystore 签名以支持手机端无痛覆盖升级，否则回退到 debug keystore。

@@ -10,6 +10,11 @@ permissions:
   contents: write
 
 jobs:
+  # The default desktop packages: the MyGo shell.
+  build-desktop-go:
+    uses: ./.github/workflows/desktop-go.yml
+
+  # The Tauri desktop, kept as a fallback; its files are named trizano-tauri*.
   build-desktop:
     strategy:
       fail-fast: false
@@ -137,7 +142,7 @@ jobs:
             -srcfolder dmg-stage \
             -ov \
             -format UDZO \
-            "../release-assets/trizano_${VERSION}_macos_arm64.dmg"
+            "../release-assets/trizano-tauri_${VERSION}_macos_arm64.dmg"
           rm -rf dmg-stage
           ls -lh "$APP_DIR/Contents/MacOS" ../release-assets
 
@@ -153,6 +158,7 @@ jobs:
           mkdir -p ../release-assets
           cp src-tauri/target/release/bundle/nsis/*.exe ../release-assets/
           cp src-tauri/target/release/bundle/msi/*.msi ../release-assets/
+          for f in ../release-assets/Trizano*; do b=$(basename "$f"); mv "$f" "../release-assets/trizano-tauri${b#Trizano}"; done
           ls -lh ../release-assets
 
       - name: Build Tauri v2 desktop bundle (Linux)
@@ -171,12 +177,13 @@ jobs:
           cp src-tauri/target/release/bundle/deb/*.deb ../release-assets/
           cp src-tauri/target/release/bundle/rpm/*.rpm ../release-assets/
           cp src-tauri/target/release/bundle/appimage/*.AppImage ../release-assets/
+          for f in ../release-assets/Trizano*; do b=$(basename "$f"); mv "$f" "../release-assets/trizano-tauri${b#Trizano}"; done
           ls -lh ../release-assets
 
       - name: Upload platform installers
         uses: actions/upload-artifact@v4
         with:
-          name: trizano-desktop-${{ matrix.os_tag }}
+          name: trizano-desktop-tauri-${{ matrix.os_tag }}
           path: release-assets/*
           if-no-files-found: error
 
@@ -237,7 +244,7 @@ jobs:
           if-no-files-found: error
 
   publish-release:
-    needs: [build-desktop, build-android]
+    needs: [build-desktop-go, build-desktop, build-android]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:

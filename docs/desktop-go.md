@@ -93,3 +93,4 @@ desktop-go/
 - 并存期 `desktop/`（Tauri）不动，MyGo 版用独立 workflow 出测试包，不进正式 Release。两者读写同一个数据目录，不要同时运行（会抢 `47801` 端口和 `hub.lock`）。
 - 切换门槛，三个平台都过：首次单机建站和配对；远端多入口 hub 与断线切换；终端；预览端口转发和批注；文件上传、拖放；粘贴图片和文本；关闭到托盘、二次启动唤起；通知和点击聚焦；角标；macOS 标题栏拖动和双击缩放。Linux 桌面用户少，至少在一台 Ubuntu 桌面上过一遍。
 - 首个正式版改发 MyGo 版，稳定一两个小版本后，单独删 `desktop/`、去掉 `desktop.yml` 里的 Rust 部分，同步 CLAUDE.md 和 `docs/tech-route.md`。
+- 2026-12-04 用户在 Mac 上用过 MyGo 测试版后决定提前切换：“之后都统一用 mygo”。v0.7.0 起 Release 的桌面安装包默认是 MyGo 版（`desktop.yml` 调用 `desktop-go.yml`），Tauri 版改名带 `trizano-tauri` 前缀，作为备用继续出包；什么时候删 `desktop/` 另行决定。
