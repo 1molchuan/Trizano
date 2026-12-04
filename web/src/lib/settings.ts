@@ -33,6 +33,10 @@ export interface DeviceSettings {
   diffLayout: "unified" | "split";
   diffIgnoreWhitespace: boolean;
   diffCollapsed: boolean;
+  editorTabSize: 2 | 4 | 8;
+  editorInsertSpaces: boolean;
+  editorMinimap: boolean;
+  editorStickyScroll: boolean;
   editor: EditorId;
   /** nodeId → the host name this device's ssh config reaches the node by. */
   editorHosts: Record<string, string>;
@@ -63,6 +67,10 @@ export const DEFAULT_SETTINGS: DeviceSettings = {
   diffLayout: "unified",
   diffIgnoreWhitespace: false,
   diffCollapsed: false,
+  editorTabSize: 2,
+  editorInsertSpaces: true,
+  editorMinimap: false,
+  editorStickyScroll: true,
   editor: "vscode",
   editorHosts: {},
 };
