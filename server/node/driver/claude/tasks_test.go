@@ -20,10 +20,10 @@ func TestTasks(t *testing.T) {
 	)
 	a1 := func(tokens int64, toolUses int32, summary string, background bool, state nodev1.TaskState) *nodev1.Task {
 		return &nodev1.Task{Name: "a1", Kind: agent, Title: "Explore the store", ToolItem: "toolu_a", Background: background,
-			State: state, Summary: summary, Tokens: tokens, ToolUses: toolUses}
+			State: state, Summary: summary, Tokens: tokens, ToolUses: toolUses, Stoppable: true}
 	}
 	b1 := func(summary string, state nodev1.TaskState) *nodev1.Task {
-		return &nodev1.Task{Name: "b1", Kind: shell, Title: "Run the dev server", ToolItem: "toolu_b", Background: true, State: state, Summary: summary}
+		return &nodev1.Task{Name: "b1", Kind: shell, Title: "Run the dev server", ToolItem: "toolu_b", Background: true, State: state, Summary: summary, Stoppable: true}
 	}
 	want := []*nodev1.Task{
 		a1(0, 0, "", false, running),
@@ -35,9 +35,9 @@ func TestTasks(t *testing.T) {
 		b1("", running),
 		b1("", stopped),
 		b1("Run the dev server was stopped", stopped),
-		{Name: "w1", Title: "spec", State: running},
+		{Name: "w1", Title: "spec", State: running, Stoppable: true},
 		// background_tasks_changed: x9 has not started.
-		{Name: "w1", Title: "spec", State: running, Background: true},
+		{Name: "w1", Title: "spec", State: running, Background: true, Stoppable: true},
 	}
 	if len(events) != len(want) {
 		t.Fatalf("%d events, want %d: %#v", len(events), len(want), events)

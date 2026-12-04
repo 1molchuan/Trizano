@@ -144,6 +144,9 @@ func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, 
 			if err := h.n.bridge.Call(ctx, method, req, &res); err != nil {
 				return nil, err
 			}
+			if err := parentSess.RecordDelegation(ctx, res.NodeID, res.Session, res.Title, res.Agent, res.Model, req.Task); err != nil {
+				return nil, err
+			}
 			return res, nil
 		}
 
@@ -212,6 +215,9 @@ func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, 
 			}
 			out.WatchID = wres.WatchId
 			out.WatchState = orch.WatchStateString(wres.State)
+		}
+		if err := parentSess.RecordDelegation(ctx, out.NodeID, out.Session, out.Title, out.Agent, out.Model, req.Task); err != nil {
+			return nil, err
 		}
 		return out, nil
 

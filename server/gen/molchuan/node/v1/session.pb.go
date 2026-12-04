@@ -2515,7 +2515,9 @@ type Task struct {
 	ToolUses   int32                  `protobuf:"varint,9,opt,name=tool_uses,json=toolUses,proto3" json:"tool_uses,omitempty"`
 	CreateTime *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
 	// Set once state is no longer RUNNING.
-	EndTime       *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=end_time,json=endTime,proto3" json:"end_time,omitempty"`
+	EndTime *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=end_time,json=endTime,proto3" json:"end_time,omitempty"`
+	// SessionService.StopTask can stop it on its own, as the driver declares.
+	Stoppable     bool `protobuf:"varint,12,opt,name=stoppable,proto3" json:"stoppable,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2625,6 +2627,13 @@ func (x *Task) GetEndTime() *timestamppb.Timestamp {
 		return x.EndTime
 	}
 	return nil
+}
+
+func (x *Task) GetStoppable() bool {
+	if x != nil {
+		return x.Stoppable
+	}
+	return false
 }
 
 type ListTasksRequest struct {
@@ -5270,7 +5279,7 @@ const file_molchuan_node_v1_session_proto_rawDesc = "" +
 	"\x14DeleteSessionRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12'\n" +
 	"\x0fremove_worktree\x18\x02 \x01(\bR\x0eremoveWorktree\"\x17\n" +
-	"\x15DeleteSessionResponse\"\x93\x03\n" +
+	"\x15DeleteSessionResponse\"\xb1\x03\n" +
 	"\x04Task\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12.\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x1a.molchuan.node.v1.TaskKindR\x04kind\x12\x14\n" +
@@ -5286,7 +5295,8 @@ const file_molchuan_node_v1_session_proto_rawDesc = "" +
 	"\vcreate_time\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"createTime\x125\n" +
-	"\bend_time\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\aendTime\",\n" +
+	"\bend_time\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\aendTime\x12\x1c\n" +
+	"\tstoppable\x18\f \x01(\bR\tstoppable\",\n" +
 	"\x10ListTasksRequest\x12\x18\n" +
 	"\asession\x18\x01 \x01(\tR\asession\"A\n" +
 	"\x11ListTasksResponse\x12,\n" +

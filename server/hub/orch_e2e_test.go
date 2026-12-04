@@ -325,3 +325,55 @@ func TestWatchNeedsInputAnswerCompletedThroughHub(t *testing.T) {
 		}
 	}
 }
+
+func TestDelegateStartRecordsParentTaskItem(t *testing.T) {
+	th := startHub(t, tools(t), hub.Config{})
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
+	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/" + th.local))
+
+	parentName := createSession(t, th, th.local, "molchuan-cli: delegate start --agent claude --task-name ChildAudit --task sub_work")
+	waitFor(t, th.events, "parent turn ended", turnEnded(parentName))
+
+	list, err := sessions.ListSessions(th.ctx, &nodev1.ListSessionsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var child *nodev1.Session
+	for _, s := range list.Sessions {
+		if s.GetParent().GetSession() == parentName {
+			child = s
+		}
+	}
+	if child == nil {
+		t.Fatalf("expected delegated child session for %s, got %+v", parentName, list.Sessions)
+	}
+
+	view, err := sessions.GetSessionView(th.ctx, &nodev1.GetSessionViewRequest{Name: parentName})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var userTurn string
+	var delItem *nodev1.Item
+	for _, it := range view.Items {
+		if it.GetUser() != nil && userTurn == "" {
+			userTurn = it.Turn
+		}
+		if call := it.GetTool(); call != nil && call.Kind == nodev1.ToolKind_TOOL_KIND_TASK && call.GetSubagent().GetSession() != "" {
+			delItem = it
+		}
+	}
+	if delItem == nil {
+		t.Fatalf("expected delegation TASK item in parent timeline, got %+v", view.Items)
+	}
+	call := delItem.GetTool()
+	sub := call.GetSubagent()
+	if delItem.Turn != userTurn {
+		t.Errorf("delegation item turn = %q, want %q", delItem.Turn, userTurn)
+	}
+	if call.Title != "ChildAudit" || call.Status != nodev1.ToolStatus_TOOL_STATUS_COMPLETED {
+		t.Errorf("delegation tool = %v", call)
+	}
+	if sub.NodeId != th.local || sub.Session != child.Name || sub.SubagentType != "claude" || sub.Prompt != "sub_work" || !sub.Background {
+		t.Errorf("delegation subagent = %v", sub)
+	}
+}

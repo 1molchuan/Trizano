@@ -254,7 +254,7 @@ func (c *conn) listTerminals() {
 			if _, ok := c.tasks[term.ProcessID]; !ok {
 				t := &nodev1.Task{
 					Name: term.ProcessID, Kind: nodev1.TaskKind_TASK_KIND_SHELL, Title: term.Command, State: running,
-					ToolItem: term.ItemID, Background: true, CreateTime: timestamppb.Now(),
+					ToolItem: term.ItemID, Background: true, CreateTime: timestamppb.Now(), Stoppable: true,
 				}
 				c.tasks[term.ProcessID] = t
 				changed = append(changed, t)

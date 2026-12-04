@@ -36,6 +36,7 @@ type toolInput struct {
 	AgentType       string `json:"agent_type"`
 	Name            string `json:"name"`
 	Model           string `json:"model"`
+	Skill           string `json:"skill"`
 	RunInBackground bool   `json:"run_in_background"`
 	Todos           []struct {
 		Content string `json:"content"`
@@ -58,8 +59,11 @@ func toolItem(id, name string, raw json.RawMessage) *nodev1.Item {
 	switch name {
 	case "Bash":
 		call.Kind = nodev1.ToolKind_TOOL_KIND_SHELL
-		call.Title = in.Command
+		call.Title = firstNonEmpty(in.Description, in.Command)
 		call.Detail = &nodev1.ToolCall_Shell{Shell: &nodev1.ShellDetail{Command: in.Command}}
+	case "Skill":
+		call.Kind = nodev1.ToolKind_TOOL_KIND_SKILL
+		call.Title = firstNonEmpty(in.Skill, name)
 	case "Read", "NotebookRead":
 		call.Kind = nodev1.ToolKind_TOOL_KIND_READ
 		call.Title = firstNonEmpty(in.FilePath, in.NotebookPath)

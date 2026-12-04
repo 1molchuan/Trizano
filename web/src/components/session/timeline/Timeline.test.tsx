@@ -41,6 +41,18 @@ vi.mock("~/state/store", async (importOriginal) => {
     ),
     useTasks: (nodeId: string, sessionName: string) =>
       Object.values(actual.useAppStore.getState().nodes[nodeId]?.tasks ?? {}).filter((t) => t.name.startsWith(`${sessionName}/tasks/`)),
+    useDelegatedChildren: (nodeId: string, sessionName: string) => {
+      const children: { nodeId: string; session: (typeof actual.useAppStore.getState extends () => infer S ? S : never)["nodes"][string]["sessions"][string] }[] = [];
+      for (const [childNode, data] of Object.entries(actual.useAppStore.getState().nodes)) {
+        for (const session of Object.values(data.sessions)) {
+          const parent = session.parent;
+          if (parent?.session === sessionName && (parent.nodeId || childNode) === nodeId) {
+            children.push({ nodeId: childNode, session });
+          }
+        }
+      }
+      return children;
+    },
   };
 });
 
@@ -100,22 +112,21 @@ describe("Timeline", () => {
         },
       }),
     ]);
-    expect(html).toContain("运行了 1 条命令");
+    expect(html).toContain("正在运行");
+    expect(html).toContain("pnpm i");
     expect(html).toContain("需要批准：允许使用 Bash？");
     // Answered only in the card over the composer: here no buttons to answer it twice.
     expect(html).toContain("等待批准 · 前往下方确认");
     expect(html).not.toContain("仅允许本次");
     expect(html).not.toContain("本会话内总是允许");
-    expect(html).toMatch(/正在工作 \d+ /);
+    expect(html).toContain("正在规划下一步");
     expect(html).not.toContain("working-mark");
   });
 
-  it("shows the working row in plain text, or what it waits on", () => {
-    vi.useFakeTimers({ now: Date.UTC(2026, 10, 29, 8, 0, 12) });
-    const since = timestampFromMs(Date.UTC(2026, 10, 29, 8, 0, 0));
-    expect(renderToStaticMarkup(<WorkingRow since={since} waiting={false} />)).toContain("正在工作 12 秒");
-    expect(renderToStaticMarkup(<WorkingRow since={since} waiting />)).toContain("等待你的确认");
-    vi.useRealTimers();
+  it("shows the shimmering working row for each phase", () => {
+    expect(renderToStaticMarkup(<WorkingRow phase="thinking" />)).toContain("正在思考");
+    expect(renderToStaticMarkup(<WorkingRow phase="planning" />)).toContain("正在规划下一步");
+    expect(renderToStaticMarkup(<WorkingRow phase="waiting-subagent" />)).toContain("等待子代理");
   });
 
   it("leaves thoughts out when the settings say so", () => {
@@ -125,28 +136,31 @@ describe("Timeline", () => {
     });
     const items = [
       item("t1", { case: "user", value: { text: "想一想" } }),
-      item("t1", { case: "reasoning", value: { text: "先看目录结构" } }),
+      item("t1", { case: "reasoning", value: { text: "先看目录结构", duration: durationFromMs(2_000) } }),
     ];
-    expect(render(SessionState.IDLE, items)).toContain("先看目录结构");
+    const shown = render(SessionState.IDLE, items);
+    expect(shown).toContain("已思考");
+    expect(shown).toContain("2 秒");
     setSetting("showReasoning", false);
-    expect(render(SessionState.IDLE, items)).not.toContain("先看目录结构");
+    expect(render(SessionState.IDLE, items)).not.toContain("已思考");
     resetSettings();
     vi.unstubAllGlobals();
   });
 
-  it("folds a running turn behind the sum of its steps", () => {
+  it("keeps a running turn flat and groups consecutive explore tools with live tense", () => {
     const html = render(SessionState.RUNNING, [
       item("t1", { case: "user", value: { text: "检查代码" } }),
-      item("t1", { case: "reasoning", value: { text: "**先看前端组件**\n检查 Composer 和 FilesPane" } }),
+      item("t1", { case: "reasoning", value: { text: "**先看前端组件**\n检查 Composer 和 FilesPane", duration: durationFromMs(1_000) } }),
       item("t1", { case: "tool", value: { name: "Read", kind: ToolKind.READ, title: "Composer.tsx", status: ToolStatus.COMPLETED } }),
       item("t1", { case: "tool", value: { name: "Read", kind: ToolKind.READ, title: "FilesPane.tsx", status: ToolStatus.COMPLETED } }),
       item("t1", { case: "tool", value: { name: "Read", kind: ToolKind.READ, title: "raw.go", status: ToolStatus.RUNNING } }),
     ]);
-    expect(html).toContain("读取了 3 个文件");
+    expect(html).toContain("已思考");
+    expect(html).toContain("正在探索");
+    expect(html).toContain("3 个文件");
     expect(html).toContain('aria-expanded="false"');
-    expect(html).not.toContain("先看前端组件");
     expect(html).not.toContain("Composer.tsx");
-    expect(html).toMatch(/正在工作 \d+ /);
+    expect(html).toContain("正在规划下一步");
   });
 
   it("offers to carry out the latest plan once a plan-mode turn rests", () => {
@@ -159,7 +173,7 @@ describe("Timeline", () => {
     expect(render(SessionState.IDLE, items, false)).not.toContain("按计划执行");
   });
 
-  it("renders watch callback pill cards, handoff banner, and turn handoff action", () => {
+  it("renders subagents-finished header for watch callback turns, handoff banner, and turn handoff action", () => {
     const html = renderToStaticMarkup(
       <Timeline
         nodeId="n1"
@@ -208,10 +222,9 @@ describe("Timeline", () => {
     );
     expect(html).toContain("已交接第 3/5 轮上下文");
     expect(html).toContain("源会话");
+    expect(html).toContain("已完成 1 个子代理");
     expect(html).toContain("修复后端接口");
-    expect(html).toContain("已完成");
-    expect(html).toContain("tests passed");
-    expect(html).toContain("打开会话");
+    expect(html).not.toContain("已工作");
     expect(html).toContain("从第 1 轮交接上下文");
   });
 
@@ -237,7 +250,7 @@ describe("Timeline", () => {
     expect(html).toContain("从第 4 轮交接上下文");
   });
 
-  it("renders native subagent card with live thinking preview and expandable trace without leaking children to top level", () => {
+  it("renders a native subagent as its title, type and what it does now, its steps kept for the overlay", () => {
     const subParent = create(ItemSchema, {
       id: "sub-card-1",
       turn: "t1",
@@ -280,32 +293,14 @@ describe("Timeline", () => {
 
     const items = [item("t1", { case: "user", value: { text: "并行分析权限系统" } }), subParent, childThink, childTool];
 
-    // Collapsed by default: shows role badge, title, tool count, tokens, and shimmering live activity preview.
-    const collapsed = render(SessionState.RUNNING, items);
-    expect(collapsed).toContain("Explore");
-    expect(collapsed).toContain("排查权限审批流");
-    expect(collapsed).toContain("2 次工具");
-    expect(collapsed).toContain("3,400");
-    expect(collapsed).toContain("正在对比 ACP 和 Claude 的权限规则");
-    expect(collapsed).not.toContain("permissions.go");
-
-    // Expanded (via expandWorkGroups): shows model badge, background badge, prompt button, and child trace steps.
-    const held = new Map<string, string>();
-    vi.stubGlobal("window", {
-      localStorage: { getItem: (k: string) => held.get(k) ?? null, setItem: (k: string, v: string) => void held.set(k, v), removeItem: () => {} },
-    });
-    setSetting("expandWorkGroups", true);
-    const expanded = render(SessionState.RUNNING, items);
-    expect(expanded).toContain("claude-haiku-4-5");
-    expect(expanded).toContain("后台运行");
-    expect(expanded).toContain("查看任务指令");
-    expect(expanded).toContain("permissions.go");
-    expect(expanded).toContain("思考中…");
-    resetSettings();
-    vi.unstubAllGlobals();
+    const html = render(SessionState.RUNNING, items);
+    expect(html).toContain("Explore");
+    expect(html).toContain("排查权限审批流");
+    expect(html).toContain("正在规划下一步");
+    expect(html).not.toContain("permissions.go");
   });
 
-  describe("WatchCallbackRow NEEDS_INPUT live state", () => {
+  describe("WatchTurnRow NEEDS_INPUT and STALLED live state", () => {
     afterEach(() => {
       resetAppStore();
     });
@@ -342,18 +337,18 @@ describe("Timeline", () => {
         },
       });
 
-    it("shows live waiting badge only for the latest callback when child attention is true, and adapts when parent is running", () => {
+    it("shows live waiting status only for the latest callback when child attention is true, and adapts when parent is running", () => {
       putChild("n1", "sessions/c1", true);
       const items = [needsInputItem("t1", "", "sessions/c1", "实现单测", "允许运行 pnpm test？")];
 
       const idleHtml = render(SessionState.IDLE, items);
       expect(idleHtml).toContain("等待回答");
-      expect(idleHtml).toContain("bg-amber-500/15");
+      expect(idleHtml).toContain("text-warning-foreground");
       expect(idleHtml).not.toContain("已处理");
 
       const runningHtml = render(SessionState.RUNNING, items);
       expect(runningHtml).toContain("主代理处理中");
-      expect(runningHtml).toContain("bg-amber-500/15");
+      expect(runningHtml).toContain("text-warning-foreground");
     });
 
     it("transitions to muted resolved state once child attention becomes false", () => {
@@ -362,10 +357,9 @@ describe("Timeline", () => {
 
       const html = render(SessionState.IDLE, items);
       expect(html).toContain("已处理");
-      expect(html).toContain("bg-emerald-500/10");
       expect(html).toContain("text-muted-foreground");
       expect(html).not.toContain("等待回答");
-      expect(html).not.toContain("bg-amber-500/15");
+      expect(html).not.toContain("text-warning-foreground");
     });
 
     it("marks superseded NEEDS_INPUT callbacks as resolved while keeping only the latest live", () => {
@@ -404,22 +398,22 @@ describe("Timeline", () => {
 
       const html = render(SessionState.IDLE, items);
       expect(html).toContain("已处理");
-      expect(html).toContain("已完成");
+      expect(html).toContain("已完成 1 个子代理");
       expect(html).not.toContain("等待回答");
-      expect(html).not.toContain("bg-amber-500/15");
+      expect(html).not.toContain("text-warning-foreground");
     });
 
-    it("shows neutral past-tense badge when the child session no longer exists", () => {
+    it("shows neutral past-tense text when the child session no longer exists", () => {
       const items = [needsInputItem("t1", "vps-89", "sessions/deleted", "已删除子会话", "允许执行？")];
 
       const html = render(SessionState.IDLE, items);
       expect(html).toContain("已请求确认");
-      expect(html).toContain("bg-muted text-muted-foreground");
+      expect(html).toContain("text-muted-foreground");
       expect(html).not.toContain("等待回答");
-      expect(html).not.toContain("bg-amber-500/15");
+      expect(html).not.toContain("text-warning-foreground");
     });
 
-    it("renders STALLED watch callbacks with the stalled warning badge and preserves note without leaking detail", () => {
+    it("renders STALLED watch callbacks with warning tone and preserves note without leaking detail", () => {
       const items = [
         item("t1", {
           case: "user",
@@ -442,7 +436,7 @@ describe("Timeline", () => {
 
       const html = render(SessionState.IDLE, items);
       expect(html).toContain("长时间无进展");
-      expect(html).toContain("bg-amber-500/15");
+      expect(html).toContain("text-warning-foreground");
       expect(html).toContain("release-check");
       expect(html).not.toContain("15 分钟没有新进展");
     });
@@ -521,7 +515,7 @@ describe("Timeline", () => {
     expect(html).toContain("group-hover/timeline-row:disabled:opacity-40");
   });
 
-  it("offers to stop a running subagent from its folded card", () => {
+  it("offers to stop a running subagent its driver can stop", () => {
     const sub = create(ItemSchema, {
       id: "sub-stop",
       turn: "t1",
@@ -541,6 +535,7 @@ describe("Timeline", () => {
               name: "sessions/s6/tasks/a1",
               state: TaskState.RUNNING,
               toolItem: "sub-stop",
+              stoppable: true,
               createTime: timestampFromMs(Date.UTC(2026, 10, 29, 8, 0, 1)),
             }),
           },
@@ -562,7 +557,6 @@ describe("Timeline", () => {
       />,
     );
     resetAppStore();
-    expect(html).toContain('aria-expanded="false"');
     expect(html).toContain("停止");
   });
 });

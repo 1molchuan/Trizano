@@ -205,7 +205,7 @@ func TestTurn(t *testing.T) {
 	}
 
 	tool := upsert().GetTool()
-	if tool.Kind != nodev1.ToolKind_TOOL_KIND_SHELL || tool.Title != "ls" || tool.Status != nodev1.ToolStatus_TOOL_STATUS_RUNNING {
+	if tool.Kind != nodev1.ToolKind_TOOL_KIND_SHELL || tool.Title != "List files" || tool.GetShell().GetCommand() != "ls" || tool.Status != nodev1.ToolStatus_TOOL_STATUS_RUNNING {
 		t.Fatalf("tool %v", tool)
 	}
 

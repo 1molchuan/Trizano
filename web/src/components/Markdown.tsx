@@ -16,15 +16,20 @@ import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 
+import { SessionState } from "@molchuan/proto/node/v1/session";
+
+import { SubagentDoneMark, SubagentSpinner } from "~/components/SubagentMarks";
 import { confirm } from "~/components/ui/confirm";
 import { Dialog, DialogPopup } from "~/components/ui/dialog";
 import { ImageLightbox, type ImageLightboxTarget } from "~/components/ui/ImageLightbox";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { desktopOpenExternal, isDesktop } from "~/lib/desktop";
 import { isImagePath } from "~/lib/fileIcon";
+import type { SubagentRef } from "~/lib/subagents";
 import { useHighlightedLines } from "~/lib/highlight";
 import { cn } from "~/lib/utils";
 import { isExternalPath, slashPath } from "~/lib/paths";
+import { useSession } from "~/state/store";
 
 type CodeElement = ReactElement<{ className?: string; children?: string }>;
 
@@ -32,6 +37,8 @@ export type MediaUrlResolver = (path: string, opts?: { download?: boolean }) => 
 
 interface MarkdownActions {
   onOpenFile?: (path: string, line?: number) => void;
+  /** Opens a `molchuan-session://` link to a delegated child session in the subagent overlay. */
+  onOpenSubagent?: (ref: SubagentRef) => void;
   onRunCommand?: (command: string) => void;
   resolveMediaUrl?: MediaUrlResolver;
   onPreviewImage?: (target: ImageLightboxTarget) => void;
@@ -53,15 +60,23 @@ const FILE_REF_RE =
 const MIME_RE = /^(?:application|text|image|audio|video|font|multipart|message|model)\/(?:[\w-]+|(?:vnd|x|prs)[.-][\w.+-]+|[\w.-]+\+[\w.-]+)$/i;
 const FILE_EXT_RE = /\.[a-zA-Z0-9]{1,8}$/;
 const EXTERNAL_PROTO_RE = /^(https?:|mailto:|tel:|javascript:|data:|blob:|#)/i;
+const SESSION_LINK_RE = /^molchuan-session:\/\/([^/\s]+)\/(sessions\/[^\s#?]+)$/i;
+
+/** Parses `molchuan-session://<node>/sessions/<id>` links to delegated child sessions. */
+function parseSubagentLinkHref(href: string | undefined): { nodeId: string; session: string } | undefined {
+  const m = SESSION_LINK_RE.exec(href ?? "");
+  return m ? { nodeId: m[1]!, session: m[2]! } : undefined;
+}
 
 /**
- * Lets `file://` links and paths through, which react-markdown's default
- * sanitizer strips to "", and inline `data:image/` sources other than SVG.
+ * Lets `file://` and `molchuan-session://` links through, which react-markdown's
+ * default sanitizer strips to "", and inline `data:image/` sources other than SVG.
  * A link never gets a `data:` URL.
  */
 export function markdownUrlTransform(url: string, key?: string): string {
   const trimmed = url.trim();
   if (/^file:\/\//i.test(trimmed)) return trimmed;
+  if (key !== "src" && /^molchuan-session:\/\//i.test(trimmed)) return trimmed;
   if (key === "src" && /^data:image\//i.test(trimmed) && !/^data:image\/svg/i.test(trimmed)) return trimmed;
   if (/^[A-Za-z]:[\\/]/.test(trimmed)) return trimmed;
   return defaultUrlTransform(url);
@@ -434,8 +449,63 @@ function InlineCode({ node: _node, className, children, ...props }: ComponentPro
   );
 }
 
+function SubagentSessionLink({
+  nodeId,
+  sessionName,
+  href,
+  onOpenSubagent,
+  onClick,
+  className,
+  children,
+  ...props
+}: ComponentProps<"a"> & {
+  nodeId: string;
+  sessionName: string;
+  href: string;
+  onOpenSubagent: (ref: SubagentRef) => void;
+}) {
+  const session = useSession(nodeId, sessionName);
+  return (
+    <a
+      {...props}
+      href={href}
+      onClick={(e) => {
+        onClick?.(e);
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+        e.preventDefault();
+        onOpenSubagent({ kind: "session", nodeId, session: sessionName });
+      }}
+      className={cn(
+        "inline-flex cursor-pointer items-center gap-1 align-baseline font-medium text-info-foreground no-underline hover:underline",
+        className,
+      )}
+    >
+      {session?.state === SessionState.RUNNING ? <SubagentSpinner className="size-3" /> : <SubagentDoneMark />}
+      <span>{children}</span>
+    </a>
+  );
+}
+
 function MarkdownLink({ node: _node, href, children, onClick, ...props }: ComponentProps<"a"> & { node?: unknown }) {
-  const { onOpenFile, resolveMediaUrl, onPreviewImage } = use(MarkdownActionsContext);
+  const { onOpenFile, onOpenSubagent, resolveMediaUrl, onPreviewImage } = use(MarkdownActionsContext);
+
+  // 0. A delegated child session's link opens it in the subagent overlay, where there is one.
+  const subagentLink = onOpenSubagent && parseSubagentLinkHref(href);
+  if (subagentLink) {
+    return (
+      <SubagentSessionLink
+        {...props}
+        href={href!}
+        nodeId={subagentLink.nodeId}
+        sessionName={subagentLink.session}
+        onOpenSubagent={onOpenSubagent}
+        onClick={onClick}
+      >
+        {children}
+      </SubagentSessionLink>
+    );
+  }
+
   const local = parseLocalLinkHref(href);
 
   // 1. Local or `file://` image link -> open full-size ImageLightbox immediately.
@@ -653,18 +723,20 @@ export function Markdown({
   onOpenFile,
   onRunCommand,
   resolveMediaUrl,
+  onOpenSubagent,
 }: {
   text: string;
   className?: string;
   streaming?: boolean;
   onOpenFile?: (path: string, line?: number) => void;
+  onOpenSubagent?: (ref: SubagentRef) => void;
   onRunCommand?: (command: string) => void;
   resolveMediaUrl?: MediaUrlResolver;
 }) {
   const [preview, setPreview] = useState<ImageLightboxTarget | null>(null);
   const actions = useMemo(
-    () => ({ onOpenFile, onRunCommand, resolveMediaUrl, onPreviewImage: setPreview }),
-    [onOpenFile, onRunCommand, resolveMediaUrl],
+    () => ({ onOpenFile, onRunCommand, resolveMediaUrl, onOpenSubagent, onPreviewImage: setPreview }),
+    [onOpenFile, onRunCommand, resolveMediaUrl, onOpenSubagent],
   );
   // A reply that streamed stays in blocks once it is done, so nothing it drew is mounted again.
   const [streamed, setStreamed] = useState(streaming);

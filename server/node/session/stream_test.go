@@ -2,7 +2,9 @@ package session
 
 import (
 	"slices"
+	"sync"
 	"testing"
+	"time"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/node/driver"
@@ -152,5 +154,69 @@ func TestViewLastTurns(t *testing.T) {
 	}
 	if all, _ := s.View(t.Context(), 5); all.EarlierTurns != 0 || len(all.Items) != len(full.Items) {
 		t.Errorf("five of three turns: %d earlier, %d items", all.EarlierTurns, len(all.Items))
+	}
+}
+
+// A reasoning item that finishes streaming live records its duration from its
+// create time; a non-streaming reasoning item keeps duration unset.
+func TestReasoningDuration(t *testing.T) {
+	d := &fakeDriver{catalog: testCatalog()}
+	m := newManager(t, d)
+	var mu sync.Mutex
+	now := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
+	m.setClock(func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return now
+	})
+
+	s, _ := create(t, m, &nodev1.CreateSessionRequest{Text: "long"})
+	c := d.conn(0)
+	c.emit(driver.Upsert{Item: &nodev1.Item{
+		Id:   "r1",
+		Body: &nodev1.Item_Reasoning{Reasoning: &nodev1.Reasoning{Streaming: true}},
+	}})
+	eventually(t, "streaming reasoning stored", func() bool {
+		v, _ := s.View(t.Context(), 0)
+		return slices.ContainsFunc(v.Items, func(it *nodev1.Item) bool { return it.Id == "r1" })
+	})
+
+	mu.Lock()
+	now = now.Add(3 * time.Second)
+	mu.Unlock()
+
+	c.emit(
+		driver.Upsert{Item: &nodev1.Item{
+			Id:   "r1",
+			Body: &nodev1.Item_Reasoning{Reasoning: &nodev1.Reasoning{Text: "thought", Streaming: false}},
+		}},
+		driver.Upsert{Item: &nodev1.Item{
+			Id:   "r-replay",
+			Body: &nodev1.Item_Reasoning{Reasoning: &nodev1.Reasoning{Text: "replayed", Streaming: false}},
+		}},
+	)
+	eventually(t, "finished reasoning items", func() bool {
+		v, _ := s.View(t.Context(), 0)
+		return slices.ContainsFunc(v.Items, func(it *nodev1.Item) bool { return it.Id == "r-replay" })
+	})
+
+	v, err := s.View(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r1, rReplay *nodev1.Reasoning
+	for _, it := range v.Items {
+		switch it.Id {
+		case "r1":
+			r1 = it.GetReasoning()
+		case "r-replay":
+			rReplay = it.GetReasoning()
+		}
+	}
+	if r1 == nil || r1.Duration == nil || r1.Duration.AsDuration() != 3*time.Second {
+		t.Fatalf("r1 reasoning = %v, want duration 3s", r1)
+	}
+	if rReplay == nil || rReplay.Duration != nil {
+		t.Fatalf("r-replay reasoning = %v, want nil duration", rReplay)
 	}
 }

@@ -1,64 +1,30 @@
 // Work groups after t3code apps/web/src/components/chat/TimelineWorkGroupRows.tsx and
 // TimelineWorkEntryRow.tsx (MIT, see web/LICENSE-t3code).
 
-import {
-  BotIcon,
-  BrainIcon,
-  EyeIcon,
-  GlobeIcon,
-  InfoIcon,
-  ListTodoIcon,
-  SearchIcon,
-  SquarePenIcon,
-  TerminalIcon,
-  WrenchIcon,
-  XIcon,
-  type LucideIcon,
-} from "lucide-react";
+import { XIcon } from "lucide-react";
 import { use, type ReactNode } from "react";
 
-import { ToolStatus, type Item } from "@molchuan/proto/node/v1/item";
+import { ToolKind, ToolStatus, type Item } from "@molchuan/proto/node/v1/item";
 
 import { InIdeWindow } from "~/components/ide/context";
 import { Markdown } from "~/components/Markdown";
 import { useSetting } from "~/lib/settings";
-import {
-  categoryOf,
-  changesOf,
-  entryLabel,
-  primaryCategory,
-  sumStats,
-  type Category,
-  type EntryLabel,
-  type WorkRow,
-} from "~/lib/workLog";
 import { cn } from "~/lib/utils";
-
-import { useTimelineCtx } from "./context";
+import { changesOf, entryLabel, sumStats, type EntryLabel, type WorkRow } from "~/lib/workLog";
 
 import { AnsweredRow } from "./AnsweredRow";
+import { useTimelineCtx } from "./context";
 import { DiffStat } from "./DiffView";
 import { TodosCard } from "./TodosCard";
 import { ToolDetail, toolFileOf } from "./ToolDetail";
 import { useDisclosureHold } from "./useDisclosureHold";
-import { Chevron, LogRow, RowTime, useFold, WorkDetails, WorkLine } from "./WorkLog";
-
-const icons: Record<Category | "reasoning", LucideIcon> = {
-  shell: TerminalIcon,
-  read: EyeIcon,
-  edit: SquarePenIcon,
-  search: SearchIcon,
-  fetch: GlobeIcon,
-  task: BotIcon,
-  other: WrenchIcon,
-  reasoning: BrainIcon,
-};
+import { Chevron, LogRow, useFold, WorkDetails, WorkLine } from "./WorkLog";
 
 /** A work group; the entry a search or a link jumps to opens, with the group around it. */
 export function WorkGroup({ row, forceOpenItemId }: { row: WorkRow; forceOpenItemId?: string }) {
   if (row.entries.length === 1) {
     const only = row.entries[0]!;
-    return <EntryRow item={only} active={row.live} forceOpen={only.id === forceOpenItemId} />;
+    return <EntryRow item={only} labelOverride={row.summary} active={row.live} forceOpen={only.id === forceOpenItemId} />;
   }
   return <GroupHeader row={row} forceOpenItemId={forceOpenItemId} />;
 }
@@ -68,24 +34,17 @@ function GroupHeader({ row, forceOpenItemId }: { row: WorkRow; forceOpenItemId?:
   const expand = useSetting("expandWorkGroups");
   const [open, toggle] = useFold(row.entries.some((e) => e.id === forceOpenItemId), expand);
   const hold = useDisclosureHold(toggle);
-  const Icon = icons[primaryCategory(row.entries)];
   return (
-    <Foldable open={open} onToggle={hold} entries={row.entries} live={row.live} forceOpenItemId={forceOpenItemId}>
+    <Foldable open={open} onToggle={hold} entries={row.entries} forceOpenItemId={forceOpenItemId}>
       <WorkLine
-        icon={<Icon />}
         label={
           <>
-            {row.summary}
+            <WorkLabel label={row.summary} active={row.live} failed={row.failed > 0 && !row.live} />
             {row.failed > 0 && <span className="text-destructive-foreground">（{row.failed} 个失败）</span>}
           </>
         }
-        trailing={
-          <>
-            {row.adds + row.dels > 0 && <DiffStat adds={row.adds} dels={row.dels} />}
-            <RowTime time={row.entries[0]!.createTime} />
-            <Chevron open={open} />
-          </>
-        }
+        inlineTrailing={<Chevron open={open} hoverOnly />}
+        trailing={row.adds + row.dels > 0 ? <DiffStat adds={row.adds} dels={row.dels} /> : undefined}
       />
     </Foldable>
   );
@@ -96,12 +55,11 @@ function Foldable(props: {
   open: boolean;
   onToggle: (e: { currentTarget: Element }) => void;
   entries: Item[];
-  live: boolean;
   forceOpenItemId?: string;
   children: ReactNode;
 }) {
   return (
-    <div className="group/timeline-row relative w-full min-w-0 rounded-md px-0.5 py-0.5 text-left">
+    <div className="group/timeline-row relative w-full min-w-0 rounded-md py-0.5 text-left">
       <button
         type="button"
         aria-expanded={props.open}
@@ -110,17 +68,17 @@ function Foldable(props: {
       >
         {props.children}
       </button>
-      {props.open && <EntryList entries={props.entries} live={props.live} forceOpenItemId={props.forceOpenItemId} />}
+      {props.open && <EntryList entries={props.entries} forceOpenItemId={props.forceOpenItemId} />}
     </div>
   );
 }
 
-function EntryList({ entries, live, forceOpenItemId }: { entries: Item[]; live: boolean; forceOpenItemId?: string }) {
+function EntryList({ entries, forceOpenItemId }: { entries: Item[]; forceOpenItemId?: string }) {
   return (
-    <div className="ms-3 flex flex-col gap-0.5 border-divider border-s py-1 ps-3">
+    <div className="flex flex-col gap-0.5 pt-0.5">
       {entries.map((it) => (
         <div key={it.id} data-item-id={it.id}>
-          <EntryRow item={it} active={live} forceOpen={it.id === forceOpenItemId} />
+          <EntryRow item={it} active={isActive(it)} forceOpen={it.id === forceOpenItemId} />
         </div>
       ))}
     </div>
@@ -128,7 +86,17 @@ function EntryList({ entries, live, forceOpenItemId }: { entries: Item[]; live: 
 }
 
 /** One work entry: its line, and what it opens to. */
-function EntryRow({ item, active = false, forceOpen = false }: { item: Item; active?: boolean; forceOpen?: boolean }) {
+function EntryRow({
+  item,
+  labelOverride,
+  active = false,
+  forceOpen = false,
+}: {
+  item: Item;
+  labelOverride?: EntryLabel;
+  active?: boolean;
+  forceOpen?: boolean;
+}) {
   const { onOpenFile } = useTimelineCtx();
   const ide = use(InIdeWindow);
   const b = item.body;
@@ -136,15 +104,17 @@ function EntryRow({ item, active = false, forceOpen = false }: { item: Item; act
   const failed = b.case === "tool" && b.value.status === ToolStatus.FAILED;
   const stat = b.case === "tool" ? sumStats(changesOf(b.value)) : { adds: 0, dels: 0 };
   const file = ide && onOpenFile && b.case === "tool" ? toolFileOf(b.value) : undefined;
+  const label = labelOverride ?? entryLabel(item);
   return (
     <LogRow
-      icon={<EntryIcon item={item} />}
-      label={<EntryText label={entryLabel(item)} active={active && isActive(item)} failed={failed} />}
+      label={<WorkLabel label={label} active={active && isActive(item)} failed={failed} />}
       trailing={
-        <>
-          {stat.adds + stat.dels > 0 && <DiffStat adds={stat.adds} dels={stat.dels} />}
-          {failed && <XIcon className="size-3 shrink-0 text-destructive-foreground" />}
-        </>
+        stat.adds + stat.dels > 0 || failed ? (
+          <>
+            {stat.adds + stat.dels > 0 && <DiffStat adds={stat.adds} dels={stat.dels} />}
+            {failed && <XIcon className="size-3 shrink-0 text-destructive-foreground" />}
+          </>
+        ) : undefined
       }
       details={detailsOf(item)}
       forceOpen={forceOpen}
@@ -157,6 +127,9 @@ function detailsOf(item: Item): ReactNode {
   const b = item.body;
   switch (b.case) {
     case "tool":
+      if (b.value.kind === ToolKind.SKILL && !b.value.output && (!b.value.input || Object.keys(b.value.input).length === 0)) {
+        return undefined;
+      }
       return <ToolDetail call={b.value} />;
     case "reasoning":
       return b.value.text ? <ReasoningDetails text={b.value.text} /> : undefined;
@@ -180,22 +153,15 @@ function ReasoningDetails({ text }: { text: string }) {
   );
 }
 
-function EntryIcon({ item }: { item: Item }) {
-  const b = item.body;
-  const Icon =
-    b.case === "tool" ? icons[categoryOf(b.value)] : b.case === "todos" ? ListTodoIcon : b.case === "notice" ? InfoIcon : BrainIcon;
-  return <Icon />;
-}
-
-/** Verb, then target. A live label shimmers as one run of text, so it carries no colors of its own. */
-function EntryText({ label, active = false, failed = false }: { label: EntryLabel; active?: boolean; failed?: boolean }) {
+/** Dual-gray hierarchy: lighter verb, darker target. A live label shimmers as one run of text. */
+function WorkLabel({ label, active = false, failed = false }: { label: EntryLabel; active?: boolean; failed?: boolean }) {
   return (
     <span className={cn(active && "shimmer-text")}>
-      <span className={cn(failed && "text-destructive-foreground")}>{label.verb}</span>
+      <span className={cn(failed ? "text-destructive-foreground" : !active && "text-subtle")}>{label.verb}</span>
       {label.target && (
         <>
           {" "}
-          <span className={cn(label.code && "font-mono text-[0.9em]", !active && "text-foreground/80")}>{label.target}</span>
+          <span className={cn(!active && "text-muted-foreground")}>{label.target}</span>
         </>
       )}
     </span>

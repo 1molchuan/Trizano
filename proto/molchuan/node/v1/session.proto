@@ -413,6 +413,8 @@ message Task {
   google.protobuf.Timestamp create_time = 10;
   // Set once state is no longer RUNNING.
   google.protobuf.Timestamp end_time = 11;
+  // SessionService.StopTask can stop it on its own, as the driver declares.
+  bool stoppable = 12;
 }
 
 enum TaskKind {

@@ -144,6 +144,73 @@ func TestTasks(t *testing.T) {
 	}
 }
 
+// Interrupting a turn settles leftover RUNNING tools to CANCELED while leaving
+// tools bound to a still-running Task (and its child tools) untouched.
+func TestSettleRunningToolsOnInterrupt(t *testing.T) {
+	d := &fakeDriver{catalog: testCatalog()}
+	m := newManager(t, d)
+	s, _ := create(t, m, &nodev1.CreateSessionRequest{Text: "long"})
+	c := d.conn(0)
+	c.emit(
+		driver.Upsert{Item: &nodev1.Item{
+			Id: "fg-tool",
+			Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
+				Name: "Bash", Kind: nodev1.ToolKind_TOOL_KIND_SHELL, Status: nodev1.ToolStatus_TOOL_STATUS_RUNNING,
+			}},
+		}},
+		driver.Upsert{Item: &nodev1.Item{
+			Id: "bg-tool",
+			Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
+				Name: "Agent", Kind: nodev1.ToolKind_TOOL_KIND_TASK, Status: nodev1.ToolStatus_TOOL_STATUS_RUNNING,
+			}},
+		}},
+		driver.TaskUpdate{Task: &nodev1.Task{
+			Name:       "bg-1",
+			Kind:       nodev1.TaskKind_TASK_KIND_AGENT,
+			ToolItem:   "bg-tool",
+			Background: true,
+			State:      nodev1.TaskState_TASK_STATE_RUNNING,
+			CreateTime: timestamppb.Now(),
+		}},
+		driver.Upsert{Item: &nodev1.Item{
+			Id:           "bg-child",
+			ParentToolId: "bg-tool",
+			Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
+				Name: "Bash", Kind: nodev1.ToolKind_TOOL_KIND_SHELL, Status: nodev1.ToolStatus_TOOL_STATUS_RUNNING,
+			}},
+		}},
+	)
+	eventually(t, "tools and task recorded", func() bool {
+		v, _ := s.View(t.Context(), 0)
+		return len(m.ListTasks("")) == 1 && slices.ContainsFunc(v.Items, func(it *nodev1.Item) bool { return it.Id == "bg-child" })
+	})
+
+	if err := s.Interrupt(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, s, nodev1.SessionState_SESSION_STATE_IDLE)
+
+	v, err := s.View(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status := map[string]nodev1.ToolStatus{}
+	for _, it := range v.Items {
+		if call := it.GetTool(); call != nil {
+			status[it.Id] = call.Status
+		}
+	}
+	if status["fg-tool"] != nodev1.ToolStatus_TOOL_STATUS_CANCELED {
+		t.Errorf("fg-tool status = %v, want CANCELED", status["fg-tool"])
+	}
+	if status["bg-tool"] != nodev1.ToolStatus_TOOL_STATUS_RUNNING {
+		t.Errorf("bg-tool status = %v, want RUNNING", status["bg-tool"])
+	}
+	if status["bg-child"] != nodev1.ToolStatus_TOOL_STATUS_RUNNING {
+		t.Errorf("bg-child status = %v, want RUNNING", status["bg-child"])
+	}
+}
+
 // A node that stopped left tasks RUNNING: they load STOPPED. Without an
 // agent process a task cannot be stopped or read.
 func TestStoredTasks(t *testing.T) {

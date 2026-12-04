@@ -31,6 +31,20 @@ export function formatClock(date: Date, now = new Date()): string {
   return date.toDateString() === now.toDateString() ? time : `${date.getMonth() + 1}月${date.getDate()}日 ${time}`;
 }
 
+/** Relative time for reply footers: "刚刚", "3 分钟前", "2 小时前", "4 天前", then date. */
+export function formatRelativeTime(date: Date, now = new Date()): string {
+  const diffSec = Math.floor((now.getTime() - date.getTime()) / 1000);
+  if (diffSec < 60) return "刚刚";
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `${mins} 分钟前`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours} 小时前`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days} 天前`;
+  const year = date.getFullYear() === now.getFullYear() ? "" : `${date.getFullYear()}年`;
+  return `${year}${date.getMonth() + 1}月${date.getDate()}日`;
+}
+
 function clockOf(date: Date): string {
   switch (getSetting("timeFormat")) {
     case "system":

@@ -7,13 +7,16 @@ import { useNavigate } from "@tanstack/react-router";
 import { XIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { TaskState } from "@molchuan/proto/node/v1/session";
+
 import { PaneArea } from "~/components/panes/PaneArea";
 import { ResizeHandle } from "~/components/panes/ResizeHandle";
 import { ChatHeader } from "~/components/session/ChatHeader";
 import { HandoffDialog } from "~/components/session/HandoffDialog";
 import { MissingView } from "~/components/session/MissingView";
 import { MobileSessionTabs } from "~/components/session/MobileSessionTabs";
-import { SessionComposer } from "~/components/session/composer/Composer";
+import { ReadOnlySubagentComposer, SessionComposer } from "~/components/session/composer/Composer";
+import { SubagentOverlay } from "~/components/session/timeline/SubagentOverlay";
 import { Timeline } from "~/components/session/timeline/Timeline";
 import { TimelineSearchBar } from "~/components/session/timeline/TimelineSearchBar";
 import { useSessionHandlers } from "~/components/session/useSessionHandlers";
@@ -31,12 +34,13 @@ import { useCommand } from "~/lib/keybindings";
 import { openIn, useCanOpenIn } from "~/lib/openIn";
 import { markSeen } from "~/lib/seen";
 import { getSetting } from "~/lib/settings";
+import type { SubagentRef } from "~/lib/subagents";
 import { cn } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { annotationsStore, useScopeAnnotations } from "~/state/annotations";
 import { panes, useLayout, useTimelineJump, wsKey } from "~/state/panes";
 import { clampRatio, splitSession, useSideFocused, useSplitSession, type SplitSide } from "~/state/split";
-import { sessionIdOf, timelineKey, useAppStore, useNode, useSession, useTimeline } from "~/state/store";
+import { sessionIdOf, timelineKey, useAppStore, useNode, useSession, useTasks, useTimeline } from "~/state/store";
 import { loadTimeline, openTimeline, putSession } from "~/state/sync";
 import { attempt, toast } from "~/state/toast";
 
@@ -58,6 +62,9 @@ export function SessionView({
   const live = useAppStore((s) => s.stream === "live");
   const { setOpenMobile } = useSidebar();
   const [composerHeight, setComposerHeight] = useState(0);
+  const [activeSubagent, setActiveSubagent] = useState<SubagentRef | null>(null);
+  const [backToBottom, setBackToBottom] = useState<() => void>();
+  const takeBackToBottom = useCallback((back: (() => void) | undefined) => setBackToBottom(() => back), []);
   const [handoff, setHandoff] = useState<{ open: boolean; cutoffTurn: number; agentId?: string }>({ open: false, cutoffTurn: 0 });
   const [searchOpen, setSearchOpen] = useState(false);
   // Search looks through the whole conversation.
@@ -118,6 +125,10 @@ export function SessionView({
     left: { open: () => setOpenMobile(true), close: () => setOpenMobile(false) },
     right: { open: () => panes.reveal(scope), close: () => panes.setAway(scope, true) },
   });
+
+  useEffect(() => {
+    setActiveSubagent(null);
+  }, [nodeId, sessionName]);
 
   useEffect(() => {
     if (live && node) void attempt("无法打开会话", () => openTimeline(nodeId, sessionName));
@@ -233,6 +244,7 @@ export function SessionView({
   const paneJump = useTimelineJump((s) => s[scope]);
   useEffect(() => {
     if (!paneJump) return;
+    setActiveSubagent(null);
     setScrollTarget({ itemId: paneJump.itemId, nonce: Date.now() });
     panes.consumeTimelineJump(scope);
   }, [paneJump, scope]);
@@ -300,31 +312,72 @@ export function SessionView({
               onOpenFile={handlers.onOpenFile}
               onRunCommand={handlers.onRunCommand}
               resolveMediaUrl={handlers.resolveMediaUrl}
+              onOpenSubagent={setActiveSubagent}
+              onBackToBottom={takeBackToBottom}
               highlightedItemId={highlightedItemId}
               scrollTarget={scrollTarget}
               onAddAnnotation={addAnnotation}
               bottomInset={composerHeight}
             />
+            {activeSubagent && (
+              <SubagentOverlay
+                subagent={activeSubagent}
+                parentNodeId={nodeId}
+                parentSession={session}
+                parentAgent={agent}
+                parentItems={timeline?.items}
+                parentHandlers={handlers}
+                scope={scope}
+                side={side}
+                bottomInset={composerHeight}
+                onOpenSubagent={setActiveSubagent}
+                onExpand={(childNodeId, childSession) => {
+                  setActiveSubagent(null);
+                  showMade(childNodeId, childSession);
+                }}
+                onClose={() => setActiveSubagent(null)}
+              />
+            )}
             {/* The page shows through above the composer and is covered from its middle down, so nothing scrolls by beneath it. */}
             <div className="chat-lane pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-linear-to-t from-50% from-background to-transparent pb-2.5">
               <div className="chat-content pointer-events-auto">
-                <SessionComposer
-                  nodeId={nodeId}
-                  session={session}
-                  agent={agent}
-                  items={timeline?.items}
-                  onAnswer={handlers.onAnswer}
-                  onReview={openReview}
-                  markdown={handlers}
-                  onHandoffAgent={(agentId) => openHandoff(0, agentId)}
-                  annotations={annotations}
-                  onJumpAnnotation={jumpToAnnotation}
-                  onHoverAnnotation={setHighlightedItemId}
-                  onRemoveAnnotation={(id) => annotationsStore.remove(scope, id)}
-                  onClearAnnotations={() => annotationsStore.clear(scope)}
-                  onHeightChange={setComposerHeight}
-                  side={side}
-                />
+                {activeSubagent?.kind === "session" ? (
+                  <DelegatedSubagentComposer
+                    nodeId={activeSubagent.nodeId}
+                    sessionName={activeSubagent.session}
+                    scope={scope}
+                    side={side}
+                    onOpenSubagent={setActiveSubagent}
+                    onHeightChange={setComposerHeight}
+                  />
+                ) : activeSubagent?.kind === "native" ? (
+                  <NativeSubagentComposer
+                    nodeId={nodeId}
+                    sessionName={sessionName}
+                    toolItemId={activeSubagent.toolItem}
+                    onHeightChange={setComposerHeight}
+                  />
+                ) : (
+                  <SessionComposer
+                    nodeId={nodeId}
+                    session={session}
+                    agent={agent}
+                    items={timeline?.items}
+                    onAnswer={handlers.onAnswer}
+                    onReview={openReview}
+                    markdown={handlers}
+                    onHandoffAgent={(agentId) => openHandoff(0, agentId)}
+                    onOpenSubagent={setActiveSubagent}
+                    onBackToBottom={backToBottom}
+                    annotations={annotations}
+                    onJumpAnnotation={jumpToAnnotation}
+                    onHoverAnnotation={setHighlightedItemId}
+                    onRemoveAnnotation={(id) => annotationsStore.remove(scope, id)}
+                    onClearAnnotations={() => annotationsStore.clear(scope)}
+                    onHeightChange={setComposerHeight}
+                    side={side}
+                  />
+                )}
               </div>
             </div>
           </div>
@@ -377,5 +430,78 @@ export function SessionView({
         )}
       </div>
     </div>
+  );
+}
+
+function DelegatedSubagentComposer({
+  nodeId,
+  sessionName,
+  scope,
+  side,
+  onOpenSubagent,
+  onHeightChange,
+}: {
+  nodeId: string;
+  sessionName: string;
+  scope: string;
+  side?: SplitSide;
+  onOpenSubagent: (ref: SubagentRef) => void;
+  onHeightChange: (px: number) => void;
+}) {
+  const node = useNode(nodeId);
+  const session = useSession(nodeId, sessionName);
+  const timeline = useTimeline(nodeId, sessionName);
+  const handlers = useSessionHandlers(nodeId, sessionName, scope);
+  const agent = node?.agents.find((a) => a.id === session?.agent);
+
+  if (!session) {
+    return <ReadOnlySubagentComposer message="子代理会话不可用，关闭浮层后可在主会话继续" onHeightChange={onHeightChange} />;
+  }
+
+  return (
+    <SessionComposer
+      key={`${nodeId}/${sessionName}`}
+      nodeId={nodeId}
+      session={session}
+      agent={agent}
+      items={timeline?.items}
+      onAnswer={handlers.onAnswer}
+      onReview={(path) => (path ? panes.openFile(scope, wsKey(nodeId, session.workspace), path) : panes.open(scope, "files"))}
+      markdown={handlers}
+      placeholder="继续和子代理对话"
+      onOpenSubagent={onOpenSubagent}
+      onHeightChange={onHeightChange}
+      side={side}
+    />
+  );
+}
+
+function NativeSubagentComposer({
+  nodeId,
+  sessionName,
+  toolItemId,
+  onHeightChange,
+}: {
+  nodeId: string;
+  sessionName: string;
+  toolItemId: string;
+  onHeightChange: (px: number) => void;
+}) {
+  const tasks = useTasks(nodeId, sessionName);
+  const task = tasks.find((t) => t.toolItem === toolItemId);
+  const canStop = task?.state === TaskState.RUNNING && task.stoppable;
+
+  return (
+    <ReadOnlySubagentComposer
+      message="原生子代理不支持直接追问，关闭浮层后可在主会话继续"
+      onStop={
+        canStop
+          ? async () => {
+              await attempt("无法停止子代理", () => nodeApi(nodeId).sessions.stopTask({ name: task.name }));
+            }
+          : undefined
+      }
+      onHeightChange={onHeightChange}
+    />
   );
 }

@@ -1,8 +1,9 @@
-// Turns a session's items into timeline rows: work entries grouped and
-// summarized, finished turns folded behind "已工作 …" (after t3code's
-// MessagesTimeline.logic.ts and client-runtime work-log/presentation.ts).
+// Turns a session's items into timeline rows: consecutive same-bucket tools
+// grouped with live tense & counts, running turns and just-finished turns kept
+// unfolded, and historical completed turns folded behind "已工作 …" or
+// "已完成 N 个子代理".
 
-import type { Duration, Timestamp } from "@bufbuild/protobuf/wkt";
+import type { Duration } from "@bufbuild/protobuf/wkt";
 
 import {
   NoticeLevel,
@@ -13,22 +14,54 @@ import {
   ToolKind,
   ToolStatus,
   TurnOutcome,
+  WatchOutcome,
   type FileChange,
   type Item,
   type Prompt,
   type ToolCall,
   type TurnEnd,
+  type WatchCallback,
 } from "@molchuan/proto/node/v1/item";
-import { SessionState, TaskState, type Session, type Task } from "@molchuan/proto/node/v1/session";
+import { SessionState, TaskKind, TaskState, type Session, type Task } from "@molchuan/proto/node/v1/session";
 
 import { formatElapsed } from "./format";
 
+export type WorkBucket = "shell" | "explore" | "edit" | "fetch" | "skill" | "other" | "reasoning" | "misc";
+export type ToolBucket = "shell" | "explore" | "edit" | "fetch" | "skill" | "other";
+export type WorkingPhase = "thinking" | "planning" | "waiting-subagent";
+
+/** A single work entry or group header: lighter-gray verb, darker-gray target. */
+export interface EntryLabel {
+  verb: string;
+  target?: string;
+  code?: boolean;
+}
+
 export type Row =
   | { kind: "user"; item: Item }
+  | {
+      kind: "subagents-finished";
+      item: Item;
+      turn: string;
+      finishedCount: number;
+      callbacks: WatchCallback[];
+      end?: TurnEnd;
+      rows?: Row[];
+    }
   | { kind: "assistant"; item: Item; final: boolean }
   | { kind: "plan"; item: Item }
   | { kind: "subagent"; item: Item }
-  | { kind: "work"; id: string; entries: Item[]; live: boolean; summary: string; failed: number; adds: number; dels: number }
+  | {
+      kind: "work";
+      id: string;
+      bucket: WorkBucket;
+      entries: Item[];
+      live: boolean;
+      summary: EntryLabel;
+      failed: number;
+      adds: number;
+      dels: number;
+    }
   | { kind: "approval"; item: Item }
   | { kind: "answered"; item: Item }
   | { kind: "todos"; item: Item }
@@ -36,41 +69,122 @@ export type Row =
   | { kind: "discussion-entry"; item: Item }
   | { kind: "discussion-progress"; item: Item }
   | { kind: "turn-fold"; turn: string; end: TurnEnd; rows: Row[] }
-  | { kind: "live-fold"; turn: string; rows: Row[]; summary: string; failed: number; adds: number; dels: number }
   | { kind: "stopped"; end: TurnEnd }
-  | { kind: "working"; since: Timestamp };
+  | { kind: "working"; phase: WorkingPhase };
 
 export type WorkRow = Extract<Row, { kind: "work" }>;
-export type LiveFoldRow = Extract<Row, { kind: "live-fold" }>;
+export type SubagentsFinishedRow = Extract<Row, { kind: "subagents-finished" }>;
+
+export interface DeriveOptions {
+  /** The shown session's node, which watch callbacks from the same node leave out. */
+  nodeId: string;
+  /** Running delegated child sessions, as `${nodeId}/${session}`. */
+  runningDelegated: ReadonlySet<string>;
+  /** A turn that ended while shown, which stays unfolded until another turn starts. */
+  keepUnfoldedTurn: string | undefined;
+  /** Whether finished thoughts are rows. */
+  showReasoning: boolean;
+}
+
+const SHOWN_ALONE: DeriveOptions = { nodeId: "", runningDelegated: new Set(), keepUnfoldedTurn: undefined, showReasoning: true };
 
 /** The notice Claude's compact_boundary becomes; drawn as a divider, never grouped. */
 export const COMPACTED = "上下文已压缩";
 
-export function deriveRows(items: Item[], session: Session, tasks?: Task[]): Row[] {
+export function isTerminalWatchOutcome(outcome: WatchOutcome): boolean {
+  return (
+    outcome === WatchOutcome.COMPLETED ||
+    outcome === WatchOutcome.FAILED ||
+    outcome === WatchOutcome.INTERRUPTED ||
+    outcome === WatchOutcome.TIMED_OUT
+  );
+}
+
+export function deriveRows(items: Item[], session: Session, tasks: Task[] = [], options = SHOWN_ALONE): Row[] {
+  const { nodeId, runningDelegated, keepUnfoldedTurn, showReasoning } = options;
+
   const rootItems = items.filter((it) => !it.parentToolId);
   const runningTaskTools = new Set<string>();
-  for (const t of tasks ?? []) {
+  for (const t of tasks) {
     if (t.state === TaskState.RUNNING && t.toolItem) runningTaskTools.add(t.toolItem);
   }
   const turns = splitTurns(rootItems);
+  const finishedWatchChildren = new Set<string>();
+
   return turns.flatMap((turn, i) => {
+    const turnId = turn[0]!.turn;
     const end = endOf(turn);
     const live = !end && i === turns.length - 1 && session.state === SessionState.RUNNING;
-    const rows = turnRows(turn, live, end !== undefined);
-    // While the turn waits on the person, the prompt it waits on says so.
-    if (live) {
-      const folded = foldLive(turn[0]!.turn, rows, runningTaskTools);
-      return session.attention ? folded : [...folded, { kind: "working", since: turn[0]!.createTime! }];
+
+    const watchUser = turn.find((it) => it.body.case === "user" && it.body.value.watchCallbacks.length > 0);
+    let finishedCount = 0;
+    if (watchUser && watchUser.body.case === "user") {
+      let sawTerminal = false;
+      for (const cb of watchUser.body.value.watchCallbacks) {
+        if (isTerminalWatchOutcome(cb.outcome)) {
+          sawTerminal = true;
+          finishedWatchChildren.add(`${cb.nodeId || nodeId}/${cb.session}`);
+        }
+      }
+      if (sawTerminal) finishedCount = finishedWatchChildren.size;
+    } else if (turn.some((it) => it.body.case === "user")) {
+      finishedWatchChildren.clear();
     }
+
+    const rows = turnRows(turn, live, end !== undefined, showReasoning, finishedCount);
+
+    if (live) {
+      if (session.attention) return rows;
+      const phase = workingPhaseOf(turn, tasks, runningTaskTools, runningDelegated);
+      return [...rows, { kind: "working", phase }];
+    }
+
     switch (end?.outcome) {
-      case TurnOutcome.COMPLETED:
-        return fold(rows, runningTaskTools, (hidden) => ({ kind: "turn-fold", turn: turn[0]!.turn, end, rows: hidden }));
+      case TurnOutcome.COMPLETED: {
+        if (keepUnfoldedTurn && turnId === keepUnfoldedTurn) return rows;
+        const watchHeader = rows.find((r): r is SubagentsFinishedRow => r.kind === "subagents-finished");
+        if (watchHeader) {
+          const rest = rows.filter((r) => r !== watchHeader);
+          const kept = rest.filter((r) => stays(r, runningTaskTools, runningDelegated));
+          const hidden = rest.filter((r) => !stays(r, runningTaskTools, runningDelegated));
+          return [{ ...watchHeader, end, rows: hidden }, ...kept];
+        }
+        return fold(rows, runningTaskTools, runningDelegated, (hidden) => ({
+          kind: "turn-fold",
+          turn: turnId,
+          end,
+          rows: hidden,
+        }));
+      }
       case TurnOutcome.INTERRUPTED:
         return [...rows, { kind: "stopped", end }];
       default:
         return rows;
     }
   });
+}
+
+function workingPhaseOf(
+  turn: Item[],
+  tasks: Task[],
+  runningTaskTools: Set<string>,
+  runningDelegated: ReadonlySet<string>,
+): WorkingPhase {
+  if (turn.some((it) => it.body.case === "reasoning" && it.body.value.streaming)) return "thinking";
+
+  const hasStreamingText = turn.some((it) => it.body.case === "text" && it.body.value.streaming);
+  const hasRunningRegularTool = turn.some(
+    (it) => it.body.case === "tool" && it.body.value.kind !== ToolKind.TASK && it.body.value.status === ToolStatus.RUNNING,
+  );
+  const hasRunningSubagent =
+    runningDelegated.size > 0 ||
+    tasks.some((t) => t.state === TaskState.RUNNING && t.kind === TaskKind.AGENT) ||
+    turn.some((it) => isSubagentItem(it) && isSubagentRunning(it, runningTaskTools, runningDelegated));
+
+  if (!hasStreamingText && !hasRunningRegularTool && hasRunningSubagent) return "waiting-subagent";
+
+  const hasProgress = turn.some((it) => it.body.case !== "user" || it.body.value.watchCallbacks.length > 0);
+  return hasProgress ? "planning" : "thinking";
 }
 
 function splitTurns(items: Item[]): Item[][] {
@@ -88,38 +202,124 @@ function endOf(turn: Item[]): TurnEnd | undefined {
 }
 
 /**
- * The rows of one turn. Its final answer is the last text with no work after
- * it, or once the turn ended its last text, which a fold keeps in view.
+ * The rows of one turn: consecutive tools in the same semantic bucket merge into
+ * one group; reasoning items sandwiched between two same-bucket tools join that
+ * group, while trailing/leading reasoning stands alone.
  */
-function turnRows(all: Item[], live: boolean, ended: boolean): Row[] {
+function turnRows(all: Item[], live: boolean, ended: boolean, showReasoning: boolean, finishedCount: number): Row[] {
   const turn = all.filter(standsAlone(all));
   const lastTodos = turn.findLastIndex((it) => it.body.case === "todos");
-  const work = turn.map((it, i) => isWork(it, i === lastTodos));
   const lastText = turn.findLastIndex((it) => it.body.case === "text" && !it.body.value.plan);
-  const hasWorkAfterLastText = lastText !== -1 && turn.slice(lastText + 1).some((it, off) => work[lastText + 1 + off] || isSubagentItem(it));
+  const hasWorkAfterLastText =
+    lastText !== -1 &&
+    turn.slice(lastText + 1).some((it, off) => isWork(it, lastText + 1 + off === lastTodos) || isSubagentItem(it));
   const final = ended || !hasWorkAfterLastText ? lastText : -1;
 
   const rows: Row[] = [];
-  let group: Item[] = [];
-  const flush = (trailing: boolean) => {
-    if (group.length > 0) rows.push(workRow(group, trailing && live));
-    group = [];
+  let current: { bucket: ToolBucket; entries: Item[] } | undefined;
+  let between: Item[] = [];
+  let leadingApprovals: Item[] = [];
+
+  const flushLeadingApprovals = () => {
+    if (leadingApprovals.length === 0) return;
+    rows.push(makeWorkRow(leadingApprovals, "misc"));
+    leadingApprovals = [];
   };
+
+  const flushCurrentAndBetween = () => {
+    if (current) {
+      rows.push(makeWorkRow(current.entries, current.bucket));
+      current = undefined;
+    }
+    if (between.length > 0) {
+      for (const it of between) {
+        rows.push(makeWorkRow([it], it.body.case === "reasoning" ? "reasoning" : "misc"));
+      }
+      between = [];
+    }
+  };
+
   turn.forEach((it, i) => {
-    if (work[i]) {
-      group.push(it);
+    const b = it.body;
+
+    // Live streaming reasoning is surfaced in the bottom WorkingRow instead of its own line.
+    if (b.case === "reasoning") {
+      if (live && b.value.streaming) return;
+      if (!showReasoning) return;
+      if (current) {
+        between.push(it);
+      } else {
+        flushLeadingApprovals();
+        rows.push(makeWorkRow([it], "reasoning"));
+      }
       return;
     }
-    flush(false);
-    const row = rowOf(it, i === final);
+
+    // Regular tools merge by semantic bucket; sandwiched reasoning joins the group.
+    if (b.case === "tool" && b.value.kind !== ToolKind.TASK) {
+      const bucket = bucketOf(b.value);
+      if (current && current.bucket === bucket) {
+        if (between.length > 0) {
+          current.entries.push(...between);
+          between = [];
+        }
+        current.entries.push(it);
+      } else {
+        flushCurrentAndBetween();
+        current = { bucket, entries: [...leadingApprovals, it] };
+        leadingApprovals = [];
+      }
+      return;
+    }
+
+    // Answered tool approvals stay attached to their adjacent tool group.
+    if (b.case === "prompt" && b.value.kind === PromptKind.TOOL_APPROVAL && b.value.state !== PromptState.PENDING) {
+      if (current && between.length === 0) {
+        current.entries.push(it);
+      } else if (current) {
+        between.push(it);
+      } else {
+        leadingApprovals.push(it);
+      }
+      return;
+    }
+
+    // Standalone work entries (earlier todos, info notices).
+    if (isWork(it, i === lastTodos)) {
+      flushCurrentAndBetween();
+      flushLeadingApprovals();
+      rows.push(makeWorkRow([it], "misc"));
+      return;
+    }
+
+    // Non-work rows break any open group.
+    flushCurrentAndBetween();
+    flushLeadingApprovals();
+    const row = rowOf(it, i === final, finishedCount);
     if (row) rows.push(row);
   });
-  flush(true);
+
+  flushCurrentAndBetween();
+  flushLeadingApprovals();
   return rows;
 }
 
 function isSubagentItem(it: Item): boolean {
   return it.body.case === "tool" && it.body.value.kind === ToolKind.TASK;
+}
+
+function isSubagentRunning(
+  it: Item,
+  runningTaskTools: Set<string>,
+  runningDelegated: ReadonlySet<string>,
+): boolean {
+  if (it.body.case !== "tool") return false;
+  const call = it.body.value;
+  if (call.detail.case === "subagent" && call.detail.value.session) {
+    const sub = call.detail.value;
+    return runningDelegated.has(`${sub.nodeId}/${sub.session}`);
+  }
+  return runningTaskTools.has(it.id) || call.status === ToolStatus.RUNNING;
 }
 
 /** A question or a plan stands for the tool call that asked it. */
@@ -150,10 +350,19 @@ function isWork(it: Item, lastTodos: boolean): boolean {
 
 /** The row of an item that is not a work entry. Pending questions and plans
  * belong to the panel above the composer, so they only end a group. */
-function rowOf(it: Item, final: boolean): Row | undefined {
+function rowOf(it: Item, final: boolean, finishedCount: number): Row | undefined {
   const b = it.body;
   switch (b.case) {
     case "user":
+      if (b.value.watchCallbacks.length > 0) {
+        return {
+          kind: "subagents-finished",
+          item: it,
+          turn: it.turn,
+          finishedCount,
+          callbacks: b.value.watchCallbacks,
+        };
+      }
       return { kind: "user", item: it };
     case "text":
       return b.value.plan ? { kind: "plan", item: it } : { kind: "assistant", item: it, final };
@@ -175,32 +384,45 @@ function rowOf(it: Item, final: boolean): Row | undefined {
   }
 }
 
-function workRow(entries: Item[], trailing: boolean): WorkRow {
-  const running = entries.some((it) => it.body.case === "tool" && it.body.value.status === ToolStatus.RUNNING);
-  return { kind: "work", id: entries[0]!.id, entries, live: trailing || running, ...summarize(entries) };
-}
-
-/** A running turn folds its steps so far, and the texts between them, behind their sum. */
-function foldLive(turn: string, rows: Row[], runningTaskTools: Set<string>): Row[] {
-  const hiddenRows = rows.filter((r) => !stays(r, runningTaskTools));
-  const entries = hiddenRows.flatMap((r) => (r.kind === "work" ? r.entries : r.kind === "subagent" ? [r.item] : []));
-  if (entries.length === 0) return rows;
-  return fold(rows, runningTaskTools, (hidden) => ({ kind: "live-fold", turn, rows: hidden, ...summarize(entries) }));
+function makeWorkRow(entries: Item[], bucket: WorkBucket): WorkRow {
+  const live = entries.some(
+    (it) =>
+      (it.body.case === "tool" && it.body.value.status === ToolStatus.RUNNING) ||
+      (it.body.case === "reasoning" && it.body.value.streaming),
+  );
+  return {
+    kind: "work",
+    id: entries[0]!.id,
+    bucket,
+    entries,
+    live,
+    ...summarize(entries, bucket, live),
+  };
 }
 
 /** A fold keeps the turn's final answer, active subagents, plans, errors and todos in view; the rest goes behind it. */
-function fold(rows: Row[], runningTaskTools: Set<string>, behind: (hidden: Row[]) => Row): Row[] {
-  const kept = rows.filter((r) => stays(r, runningTaskTools));
+function fold(
+  rows: Row[],
+  runningTaskTools: Set<string>,
+  runningDelegated: ReadonlySet<string>,
+  behind: (hidden: Row[]) => Row,
+): Row[] {
+  const kept = rows.filter((r) => stays(r, runningTaskTools, runningDelegated));
   return [
     ...kept.filter((r) => r.kind === "user"),
-    behind(rows.filter((r) => !stays(r, runningTaskTools))),
+    behind(rows.filter((r) => !stays(r, runningTaskTools, runningDelegated))),
     ...kept.filter((r) => r.kind !== "user"),
   ];
 }
 
-function stays(r: Row, runningTaskTools: Set<string>): boolean {
+function stays(
+  r: Row,
+  runningTaskTools: Set<string>,
+  runningDelegated: ReadonlySet<string>,
+): boolean {
   switch (r.kind) {
     case "user":
+    case "subagents-finished":
     case "approval":
     case "plan":
     case "todos":
@@ -208,10 +430,7 @@ function stays(r: Row, runningTaskTools: Set<string>): boolean {
     case "discussion-progress":
       return true;
     case "subagent":
-      return (
-        runningTaskTools.has(r.item.id) ||
-        (r.item.body.case === "tool" && r.item.body.value.status === ToolStatus.RUNNING)
-      );
+      return isSubagentRunning(r.item, runningTaskTools, runningDelegated);
     case "assistant":
       return r.final;
     case "answered":
@@ -225,19 +444,6 @@ function stays(r: Row, runningTaskTools: Set<string>): boolean {
 }
 
 export type Category = "shell" | "edit" | "read" | "search" | "fetch" | "task" | "other";
-
-/** Summary priority, highest first. */
-const categories: Category[] = ["task", "shell", "edit", "read", "search", "fetch", "other"];
-
-const groupLabels: Record<Category, (n: number) => string> = {
-  shell: (n) => `运行了 ${n} 条命令`,
-  edit: (n) => `修改了 ${n} 个文件`,
-  read: (n) => `读取了 ${n} 个文件`,
-  search: (n) => `搜索了 ${n} 次`,
-  fetch: (n) => `联网 ${n} 次`,
-  task: (n) => `派出 ${n} 个子智能体`,
-  other: (n) => `调用了 ${n} 个工具`,
-};
 
 export function categoryOf(call: ToolCall): Category {
   switch (call.kind) {
@@ -258,40 +464,100 @@ export function categoryOf(call: ToolCall): Category {
   }
 }
 
-/** The category a group's header icon shows: its highest-priority tool, or reasoning. */
-export function primaryCategory(entries: Item[]): Category | "reasoning" {
-  const present = new Set(toolsOf(entries).map(categoryOf));
-  return categories.find((c) => present.has(c)) ?? "reasoning";
+export function bucketOf(call: ToolCall): ToolBucket {
+  switch (call.kind) {
+    case ToolKind.SHELL:
+      return "shell";
+    case ToolKind.READ:
+    case ToolKind.SEARCH:
+      return "explore";
+    case ToolKind.EDIT:
+      return "edit";
+    case ToolKind.FETCH:
+      return "fetch";
+    case ToolKind.SKILL:
+      return "skill";
+    default:
+      return "other";
+  }
 }
 
-export function summarize(entries: Item[]): { summary: string; failed: number; adds: number; dels: number } {
+function inferBucket(entries: Item[]): WorkBucket {
+  const firstTool = toolsOf(entries)[0];
+  if (firstTool) return bucketOf(firstTool);
+  if (entries.every((it) => it.body.case === "reasoning")) return "reasoning";
+  return "misc";
+}
+
+export function summarize(
+  entries: Item[],
+  bucket = inferBucket(entries),
+  live = entries.some((it) => it.body.case === "tool" && it.body.value.status === ToolStatus.RUNNING),
+): { summary: EntryLabel; failed: number; adds: number; dels: number } {
   const tools = toolsOf(entries);
   const failed = tools.filter((t) => t.status === ToolStatus.FAILED).length;
   const { adds, dels } = sumStats(tools.flatMap(changesOf));
-  const thoughts = entries.filter((it) => it.body.case === "reasoning").length;
-  // Answered approvals count with the tool they let through.
-  const decisions = entries.filter((it) => it.body.case === "prompt").length;
-  const thinking = thoughts === 1 ? "思考" : `思考（×${thoughts}）`;
-  if (thoughts === entries.length) return { summary: thinking, failed, adds, dels };
 
-  const byCategory = new Map<Category, ToolCall[]>();
-  for (const t of tools) {
-    const c = categoryOf(t);
-    byCategory.set(c, [...(byCategory.get(c) ?? []), t]);
+  switch (bucket) {
+    case "reasoning": {
+      const summary = entries.length === 1 ? entryLabel(entries[0]!) : { verb: live ? "正在思考" : "已思考" };
+      return { summary, failed, adds, dels };
+    }
+    case "explore": {
+      const reads = tools.filter((t) => t.kind === ToolKind.READ);
+      const searches = tools.filter((t) => t.kind === ToolKind.SEARCH).length;
+      const readPaths = distinctPaths(reads);
+      const parts: string[] = [];
+      if (readPaths.length === 1) parts.push(basename(readPaths[0]!));
+      else if (readPaths.length > 1) parts.push(`${readPaths.length} 个文件`);
+      else if (reads.length > 0) parts.push(`${reads.length} 个文件`);
+      if (searches > 0) parts.push(`${searches} 次搜索`);
+      return {
+        summary: { verb: live ? "正在探索" : "探索了", ...(parts.length > 0 ? { target: parts.join("、") } : {}) },
+        failed,
+        adds,
+        dels,
+      };
+    }
+    case "shell": {
+      const verb = live ? "正在运行" : "运行了";
+      const target = tools.length === 1 ? shellTitle(tools[0]!) : `${tools.length} 条命令`;
+      return { summary: { verb, ...(target ? { target } : {}) }, failed, adds, dels };
+    }
+    case "edit": {
+      const verb = live ? "正在修改" : "修改了";
+      const paths = distinctPaths(tools);
+      const target = paths.length === 1 ? basename(paths[0]!) : `${paths.length || tools.length} 个文件`;
+      return { summary: { verb, target }, failed, adds, dels };
+    }
+    case "fetch": {
+      const verb = live ? "正在访问" : "访问了";
+      const target = tools.length === 1 ? tools[0]!.title : `${tools.length} 次`;
+      return { summary: { verb, ...(target ? { target } : {}) }, failed, adds, dels };
+    }
+    case "skill": {
+      const verb = live ? "正在使用" : "使用了";
+      const target = tools.length === 1 ? tools[0]!.title || tools[0]!.name : `${tools.length} 个技能`;
+      return { summary: { verb, target }, failed, adds, dels };
+    }
+    case "other": {
+      const verb = live ? "正在使用" : "使用了";
+      const target = tools.length === 1 ? tools[0]!.title || tools[0]!.name : `${tools.length} 个工具`;
+      return { summary: { verb, target }, failed, adds, dels };
+    }
+    case "misc": {
+      const summary = entries.length === 1 ? entryLabel(entries[0]!) : { verb: "处理了", target: `${entries.length} 项操作` };
+      return { summary, failed, adds, dels };
+    }
   }
-  const selected = categories.filter((c) => byCategory.has(c)).slice(0, 2);
-  const labels = selected.map((c) => groupLabels[c](countOf(c, byCategory.get(c)!)));
-  const rest = entries.length - thoughts - decisions - selected.reduce((n, c) => n + byCategory.get(c)!.length, 0);
-  if (rest > 0) labels.push(labels.length > 0 ? `等 ${rest} 个其他操作` : `${rest} 个其他操作`);
-  // Only thoughts and decisions on tools in other groups: say what there is.
-  if (labels.length === 0) return { summary: thoughts > 0 ? thinking : `处理了 ${decisions} 项审批`, failed, adds, dels };
-  return { summary: labels.join("，"), failed, adds, dels };
 }
 
-/** Reads and edits count distinct files; everything else counts calls. */
-function countOf(category: Category, calls: ToolCall[]): number {
-  if (category !== "read" && category !== "edit") return calls.length;
-  return new Set(calls.flatMap(pathsOf)).size;
+function shellTitle(call: ToolCall): string {
+  return call.title || (call.detail.case === "shell" ? call.detail.value.command : "");
+}
+
+function distinctPaths(calls: ToolCall[]): string[] {
+  return [...new Set(calls.flatMap(pathsOf).filter(Boolean))];
 }
 
 function toolsOf(entries: Item[]): ToolCall[] {
@@ -362,13 +628,6 @@ const toolVerbs: Record<Category, [running: string, done: string]> = {
   other: ["正在使用", "使用了"],
 };
 
-/** A single work entry's line: what happened, then to what. `code` targets read as code. */
-export interface EntryLabel {
-  verb: string;
-  target?: string;
-  code?: boolean;
-}
-
 /** `tool` is the call a prompt gated, when the timeline still holds it. */
 export function entryLabel(it: Item, tool?: ToolCall): EntryLabel {
   const b = it.body;
@@ -376,8 +635,9 @@ export function entryLabel(it: Item, tool?: ToolCall): EntryLabel {
     case "tool":
       return toolLabel(b.value);
     case "reasoning": {
-      const preview = thoughtPreview(b.value.text);
-      return { verb: b.value.streaming ? "思考中…" : "思考", ...(preview ? { target: preview } : {}) };
+      if (b.value.streaming) return { verb: "正在思考" };
+      const dur = b.value.duration ? formatDuration(seconds(b.value.duration)) : undefined;
+      return dur ? { verb: "已思考", target: dur } : { verb: "已思考" };
     }
     case "notice":
       return { verb: b.value.text };
@@ -395,20 +655,24 @@ export function entryLabel(it: Item, tool?: ToolCall): EntryLabel {
 }
 
 function toolLabel(call: ToolCall): EntryLabel {
+  const running = call.status === ToolStatus.RUNNING;
+  if (call.kind === ToolKind.SKILL) {
+    return { verb: running ? "正在使用" : "使用了", target: call.title || call.name };
+  }
   const category = categoryOf(call);
-  const verb = toolVerbs[category][call.status === ToolStatus.RUNNING ? 0 : 1];
+  const verb = toolVerbs[category][running ? 0 : 1];
   switch (category) {
     case "shell":
-      return { verb, target: call.detail.case === "shell" ? call.detail.value.command : call.title, code: true };
+      return { verb, target: shellTitle(call) };
     case "search":
-      return { verb, target: call.title, code: true };
+      return { verb, target: call.title };
     case "read":
     case "edit": {
       const paths = pathsOf(call);
       return { verb, target: paths.length > 1 ? `${paths.length} 个文件` : basename(paths[0]!) };
     }
     case "other":
-      return { verb, target: call.name };
+      return { verb, target: call.title || call.name };
     default:
       return { verb, target: call.title };
   }
