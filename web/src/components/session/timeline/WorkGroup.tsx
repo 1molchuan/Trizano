@@ -22,11 +22,28 @@ import { Chevron, LogRow, useFold, WorkDetails, WorkLine } from "./WorkLog";
 
 /** A work group; the entry a search or a link jumps to opens, with the group around it. */
 export function WorkGroup({ row, forceOpenItemId }: { row: WorkRow; forceOpenItemId?: string }) {
+  if (row.bucket === "reasoning") {
+    return <ReasoningGroup row={row} forceOpenItemId={forceOpenItemId} />;
+  }
   if (row.entries.length === 1) {
     const only = row.entries[0]!;
     return <EntryRow item={only} labelOverride={row.summary} active={row.live} forceOpen={only.id === forceOpenItemId} />;
   }
   return <GroupHeader row={row} forceOpenItemId={forceOpenItemId} />;
+}
+
+/** One or more adjacent reasoning entries shown under a single "已思考 …" row. */
+function ReasoningGroup({ row, forceOpenItemId }: { row: WorkRow; forceOpenItemId?: string }) {
+  const segments = row.entries.flatMap((it) =>
+    it.body.case === "reasoning" && it.body.value.text ? [{ id: it.id, text: it.body.value.text }] : [],
+  );
+  return (
+    <LogRow
+      label={<WorkLabel label={row.summary} active={row.live} />}
+      details={segments.length > 0 ? <ReasoningDetails segments={segments} /> : undefined}
+      forceOpen={row.entries.some((e) => e.id === forceOpenItemId)}
+    />
+  );
 }
 
 /** A group's summary, opening to its entries; open from the start when the settings say so. */
@@ -132,7 +149,7 @@ function detailsOf(item: Item): ReactNode {
       }
       return <ToolDetail call={b.value} />;
     case "reasoning":
-      return b.value.text ? <ReasoningDetails text={b.value.text} /> : undefined;
+      return b.value.text ? <ReasoningDetails segments={[{ id: item.id, text: b.value.text }]} /> : undefined;
     case "todos":
       return (
         <WorkDetails>
@@ -144,11 +161,19 @@ function detailsOf(item: Item): ReactNode {
   }
 }
 
-function ReasoningDetails({ text }: { text: string }) {
+function ReasoningDetails({ segments }: { segments: { id: string; text: string }[] }) {
   const { onOpenFile, resolveMediaUrl } = useTimelineCtx();
   return (
     <WorkDetails>
-      <Markdown text={text} onOpenFile={onOpenFile} resolveMediaUrl={resolveMediaUrl} className="text-muted-foreground text-sm" />
+      {segments.map((seg, i) => (
+        <div
+          key={seg.id}
+          data-item-id={segments.length > 1 ? seg.id : undefined}
+          className={cn(i > 0 && "mt-2 border-divider/60 border-t pt-2")}
+        >
+          <Markdown text={seg.text} onOpenFile={onOpenFile} resolveMediaUrl={resolveMediaUrl} className="text-muted-foreground text-sm" />
+        </div>
+      ))}
     </WorkDetails>
   );
 }

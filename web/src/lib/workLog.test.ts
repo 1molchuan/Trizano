@@ -131,10 +131,30 @@ describe("deriveRows", () => {
     expect(groups.map((g) => [g.bucket, g.entries.map((e) => e.id)])).toEqual([
       ["reasoning", [leading.id]],
       ["shell", [cmd1.id, cmd2.id, cmd3.id]],
-      ["reasoning", [mid1.id]],
-      ["reasoning", [mid2.id]],
-      ["reasoning", [trailing.id]],
+      ["reasoning", [mid1.id, mid2.id, trailing.id]],
     ]);
+  });
+
+  it("merges adjacent reasoning rows after a tool group and sums their durations", () => {
+    const cmd1 = tool("t1", ToolKind.SHELL, "echo 1");
+    const t1 = thought("t1", 2_000);
+    const cmd2 = tool("t1", ToolKind.SHELL, "echo 2");
+    const t2 = thought("t1", 3_000);
+    const cmd3 = tool("t1", ToolKind.SHELL, "echo 3");
+    const t3 = thought("t1", 4_000);
+    const rows = deriveRows([user("t1"), cmd1, t1, cmd2, t2, cmd3, t3], idle);
+    expect(kinds(rows)).toEqual(["user", "work", "work"]);
+    const groups = rows.filter((r) => r.kind === "work");
+    expect(groups[0]).toMatchObject({
+      bucket: "shell",
+      entries: [cmd1, cmd2, cmd3],
+      summary: { verb: "运行了", target: "3 条命令" },
+    });
+    expect(groups[1]).toMatchObject({
+      bucket: "reasoning",
+      entries: [t1, t2, t3],
+      summary: { verb: "已思考", target: "9 秒" },
+    });
   });
 
   it("breaks groups on warnings, errors and the compaction divider", () => {
