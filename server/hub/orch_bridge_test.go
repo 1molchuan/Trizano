@@ -41,6 +41,9 @@ type fakeBridgeNode struct {
 	lastDelivered *nodev1.DeliverWatchNoticeRequest
 	deliverErr    error
 	watches       []*nodev1.SessionWatch
+	summaries     map[string]*nodev1.Session
+	listSessions  []*nodev1.Session
+	lastUpdate    *nodev1.UpdateSessionRequest
 }
 
 func (f *fakeBridgeNode) GetInfo(context.Context, *nodev1.GetInfoRequest) (*nodev1.GetInfoResponse, error) {
@@ -132,6 +135,30 @@ func (f *fakeBridgeNode) DeliverWatchNotice(_ context.Context, req *nodev1.Deliv
 	}
 	f.lastDelivered = req
 	return &nodev1.DeliverWatchNoticeResponse{Busy: false}, nil
+}
+
+func (f *fakeBridgeNode) ReadSessionSummary(_ context.Context, req *nodev1.ReadSessionSummaryRequest) (*nodev1.ReadSessionSummaryResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	s, ok := f.summaries[req.Session]
+	if !ok {
+		return nil, connect.NewError(connect.CodeNotFound, "session not found")
+	}
+	return &nodev1.ReadSessionSummaryResponse{Session: s}, nil
+}
+
+func (f *fakeBridgeNode) UpdateSession(_ context.Context, req *nodev1.UpdateSessionRequest) (*nodev1.UpdateSessionResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastUpdate = req
+	f.calls = append(f.calls, "UpdateSession:"+req.Name)
+	return &nodev1.UpdateSessionResponse{Session: &nodev1.Session{Name: req.Name}}, nil
+}
+
+func (f *fakeBridgeNode) ListSessions(context.Context, *nodev1.ListSessionsRequest) (*nodev1.ListSessionsResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return &nodev1.ListSessionsResponse{Sessions: f.listSessions}, nil
 }
 
 type pipeDialer struct{ handler http.Handler }
@@ -387,6 +414,78 @@ func TestWatchDeliveryRetriesAbsentTargetNode(t *testing.T) {
 	fake.mu.Unlock()
 	if w := notify("sessions/deleted-parent"); w.Status != "undeliverable" {
 		t.Fatalf("watch %v for a missing session, want undeliverable", w)
+	}
+}
+
+func TestCrossNodeThreadArchiveAndList(t *testing.T) {
+	h, fake, addPeer := bridgeHub(t)
+	addPeer()
+
+	fake.mu.Lock()
+	fake.summaries = map[string]*nodev1.Session{
+		"sessions/own": {
+			Name:   "sessions/own",
+			State:  nodev1.SessionState_SESSION_STATE_IDLE,
+			Parent: &nodev1.SessionParent{NodeId: "local", Session: "sessions/parent-1"},
+		},
+		"sessions/other-node": {
+			Name:   "sessions/other-node",
+			State:  nodev1.SessionState_SESSION_STATE_IDLE,
+			Parent: &nodev1.SessionParent{NodeId: "other", Session: "sessions/parent-1"},
+		},
+		"sessions/running": {
+			Name:   "sessions/running",
+			State:  nodev1.SessionState_SESSION_STATE_RUNNING,
+			Parent: &nodev1.SessionParent{NodeId: "local", Session: "sessions/parent-1"},
+		},
+	}
+	fake.listSessions = []*nodev1.Session{
+		{Name: "sessions/active", Title: "active"},
+		{Name: "sessions/archived", Title: "archived", ArchiveTime: timestamppb.Now()},
+	}
+	fake.mu.Unlock()
+
+	call := func(sess string) error {
+		payload, _ := json.Marshal(orch.ThreadArchiveRequest{
+			TargetNode:    "peer",
+			Session:       sess,
+			CallerNodeID:  "local",
+			CallerSession: "sessions/parent-1",
+		})
+		_, err := h.handleBridgeCall(t.Context(), "local", orch.MethodThreadArchive, payload)
+		return err
+	}
+
+	if err := call("sessions/own"); err != nil {
+		t.Fatalf("own child archive failed: %v", err)
+	}
+	fake.mu.Lock()
+	if fake.lastUnwatch == nil || fake.lastUnwatch.Session != "sessions/own" || fake.lastUnwatch.NotifyNodeId != "local" {
+		t.Fatalf("lastUnwatch = %+v", fake.lastUnwatch)
+	}
+	if fake.lastUpdate == nil || fake.lastUpdate.Name != "sessions/own" || !fake.lastUpdate.GetArchived() {
+		t.Fatalf("lastUpdate = %+v", fake.lastUpdate)
+	}
+	fake.mu.Unlock()
+
+	if err := call("sessions/other-node"); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Fatalf("other-node err = %v, want PermissionDenied", err)
+	}
+	if err := call("sessions/running"); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("running err = %v, want FailedPrecondition", err)
+	}
+
+	listPayload, _ := json.Marshal(orch.ThreadListRequest{TargetNode: "peer"})
+	raw, err := h.handleBridgeCall(t.Context(), "local", orch.MethodThreadList, listPayload)
+	if err != nil {
+		t.Fatalf("thread.list: %v", err)
+	}
+	var listed orch.ThreadListResponse
+	if err := json.Unmarshal(raw, &listed); err != nil {
+		t.Fatal(err)
+	}
+	if len(listed.Threads) != 1 || listed.Threads[0].Session != "sessions/active" {
+		t.Fatalf("thread.list = %+v, want only sessions/active", listed.Threads)
 	}
 }
 

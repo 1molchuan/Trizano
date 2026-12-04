@@ -13,6 +13,7 @@ export interface DeviceSettings {
   inAppNotifications: boolean;
   sessionSort: "activity" | "created";
   runningShelf: boolean;
+  hideChildSessions: boolean;
   confirmArchive: boolean;
   confirmDelete: boolean;
   confirmTerminalClose: boolean;
@@ -54,6 +55,7 @@ export const DEFAULT_SETTINGS: DeviceSettings = {
   inAppNotifications: true,
   sessionSort: "activity",
   runningShelf: true,
+  hideChildSessions: false,
   confirmArchive: false,
   confirmDelete: true,
   confirmTerminalClose: true,

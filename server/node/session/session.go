@@ -1080,6 +1080,12 @@ func (s *Session) Update(ctx context.Context, req *nodev1.UpdateSessionRequest) 
 				s.data.ArchiveTime = nil
 				if *req.Archived {
 					s.data.ArchiveTime = timestamppb.Now()
+					if s.data.State != nodev1.SessionState_SESSION_STATE_RUNNING {
+						if s.conn != nil {
+							s.closeConn()
+						}
+						s.sleep()
+					}
 				}
 			}
 			if req.Title != nil {
@@ -1090,7 +1096,15 @@ func (s *Session) Update(ctx context.Context, req *nodev1.UpdateSessionRequest) 
 			out = proto.Clone(s.data).(*nodev1.Session)
 			return nil
 		})
-		return out, err
+		if err != nil {
+			return nil, err
+		}
+		if req.Archived != nil && *req.Archived && out.State != nodev1.SessionState_SESSION_STATE_RUNNING {
+			if err := s.mgr.archiveDiscussionParticipants(ctx, out.Name, out.Discussion); err != nil {
+				return out, err
+			}
+		}
+		return out, nil
 	}
 	agent, err := s.mgr.agent(s.data.Agent)
 	if err != nil {
@@ -1141,6 +1155,12 @@ func (s *Session) Update(ctx context.Context, req *nodev1.UpdateSessionRequest) 
 			s.titleNeedsRefine = false
 			s.titleGenSeq++
 			s.data.TitleGenerating = false
+		}
+		if req.Archived != nil && *req.Archived && s.data.State != nodev1.SessionState_SESSION_STATE_RUNNING {
+			if s.conn != nil {
+				s.closeConn()
+			}
+			s.sleep()
 		}
 		if talks(req) {
 			s.changed()

@@ -52,6 +52,7 @@ You are running inside 1molchuan-code. The environment already provides:
    "$MOLCHUAN_CLI" thread answer <ref> --item <item-id> [--option <option-id>] [--text "..."] [--answers-json '[["Option A"]]']
    "$MOLCHUAN_CLI" thread wait <ref> [--timeout 300s]
    "$MOLCHUAN_CLI" thread cancel <ref>
+   "$MOLCHUAN_CLI" thread archive <ref>
    "$MOLCHUAN_CLI" thread watch <ref> [--note "..."]
    "$MOLCHUAN_CLI" thread unwatch <ref>
    "$MOLCHUAN_CLI" thread watches
@@ -65,6 +66,7 @@ You are running inside 1molchuan-code. The environment already provides:
 - Use ` + "`--worktree <branch>`" + ` only when multiple agents will edit files concurrently in the same Git repository; read-only reviews should share the current workspace directly.
 - If a child reports ` + "`needs_input`" + `, the callback already lists the pending prompt title, ` + "`item`" + ` id, and option IDs so you can answer directly via ` + "`thread answer`" + ` (omitting ` + "`--option`" + ` selects the primary allow/submit option automatically) or ask the user. **The watch remains active after answering — do not re-run ` + "`thread watch`" + `.**
 - If a child reports ` + "`stalled`" + ` (no progress for 15 minutes), inspect it with ` + "`thread read <ref>`" + `, nudge it with ` + "`thread send`" + `, or stop it with ` + "`thread cancel`" + `; the watch still stays active until the turn ends or you call ` + "`thread unwatch <ref>`" + `.
+- After reading a child's result with ` + "`thread read`" + `, confirming no follow-up is needed, and verifying it is not a failure awaiting investigation, archive it via ` + "`thread archive <ref>`" + ` to release its idle process; users can still open archived sessions via ` + "`molchuan-session://`" + ` links.
 
 ## Multi-Agent Discussion Rooms
 

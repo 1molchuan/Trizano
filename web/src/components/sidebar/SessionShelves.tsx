@@ -3,7 +3,7 @@ import { useMemo } from "react";
 import { useSetting } from "~/lib/settings";
 import { useAppStore } from "~/state/store";
 
-import { allSessions, matchesQuery, shelves, type DelegationIndex, type Placed } from "./model";
+import { allSessions, matchesQuery, sessionKey, shelves, type DelegationIndex, type Placed } from "./model";
 import { SessionRow } from "./SessionRow";
 import { SessionTreeBranch } from "./WorkspaceFolder";
 
@@ -13,10 +13,13 @@ export function SessionShelves({ query, delegation }: { query: string; delegatio
   const nodeOrder = useAppStore((s) => s.nodeOrder);
   const sort = useSetting("sessionSort");
   const runningShelf = useSetting("runningShelf");
+  const hideChildSessions = useSetting("hideChildSessions");
   const { pinned, running } = useMemo(() => {
-    const all = allSessions(nodes, nodeOrder).filter((p) => matchesQuery(p.session.title, query));
+    const all = allSessions(nodes, nodeOrder).filter(
+      (p) => matchesQuery(p.session.title, query) && (!hideChildSessions || query !== "" || !delegation.nested.has(sessionKey(p.nodeId, p.session.name))),
+    );
     return shelves(all, sort, runningShelf);
-  }, [nodes, nodeOrder, sort, runningShelf, query]);
+  }, [nodes, nodeOrder, sort, runningShelf, query, hideChildSessions, delegation.nested]);
   return (
     <>
       <Shelf title="置顶" sessions={pinned} delegation={delegation} searching={query !== ""} />

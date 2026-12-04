@@ -353,6 +353,20 @@ func dispatchMCPTool(ctx context.Context, name string, rawArgs json.RawMessage, 
 			Session:    sess,
 		}, &res)
 
+	case "molchuan_thread_archive":
+		var args struct {
+			Ref string `json:"ref"`
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return nil, err
+		}
+		nodeID, sess := splitSessionRef(args.Ref)
+		var res orch.ThreadArchiveResponse
+		return res, invoke(ctx, orch.MethodThreadArchive, orch.ThreadArchiveRequest{
+			TargetNode: nodeID,
+			Session:    sess,
+		}, &res)
+
 	case "molchuan_thread_watch":
 		var args struct {
 			Ref  string `json:"ref"`
@@ -577,6 +591,13 @@ func mcpTools() []mcpTool {
 			Description: "Interrupt a running turn on a delegated session.",
 			InputSchema: obj(map[string]any{
 				"ref": str("Session reference."),
+			}, "ref"),
+		},
+		{
+			Name:        "molchuan_thread_archive",
+			Description: "Archive a finished child session spawned by this session and release its idle agent process.",
+			InputSchema: obj(map[string]any{
+				"ref": str("Session reference (sessions/<id> or <node>/sessions/<id>)."),
 			}, "ref"),
 		},
 		{

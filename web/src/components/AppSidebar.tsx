@@ -75,7 +75,7 @@ export function AppSidebar() {
         </Link>
       </nav>
       <div className="mx-3 mt-2 border-sidebar-border/80 border-t" />
-      <SidebarSearch value={query} onChange={sidebarView.search} activityCount={active.length} hasTree={delegation.nested.size > 0} />
+      <SidebarSearch value={query} onChange={sidebarView.search} activityCount={active.length} />
       <SidebarContent className="gap-3 px-2 pt-0.5 pb-2">
         {activityOnly ? (
           <section className="flex flex-col gap-0.5" aria-label="活跃与待处理会话">
@@ -150,7 +150,14 @@ export function SidebarCommands() {
 
   const step = (by: 1 | -1) => {
     const { nodes, nodeOrder } = useAppStore.getState();
-    const order = sidebarOrder(nodes, nodeOrder, getSetting("sessionSort"), getSetting("runningShelf"), useSidebarView.getState());
+    const order = sidebarOrder(
+      nodes,
+      nodeOrder,
+      getSetting("sessionSort"),
+      getSetting("runningShelf"),
+      useSidebarView.getState(),
+      getSetting("hideChildSessions"),
+    );
     const at = order.findIndex((p) => p.nodeId === params.node && sessionIdOf(p.session.name) === params.session);
     const next = order[at === -1 ? (by === 1 ? 0 : order.length - 1) : at + by];
     if (next) void navigate({ to: "/s/$node/$session", params: { node: next.nodeId, session: sessionIdOf(next.session.name) } });

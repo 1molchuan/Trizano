@@ -60,6 +60,7 @@ func isOrchMutationMethod(method string) bool {
 		orch.MethodThreadSend,
 		orch.MethodThreadAnswer,
 		orch.MethodThreadCancel,
+		orch.MethodThreadArchive,
 		orch.MethodThreadWatch:
 		return true
 	default:
@@ -234,6 +235,9 @@ func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, 
 		list := h.n.sessions.List()
 		out := orch.ThreadListResponse{}
 		for _, s := range list {
+			if s.ArchiveTime != nil {
+				continue
+			}
 			if req.ParentSession != "" && s.GetParent().GetSession() != req.ParentSession {
 				continue
 			}
@@ -365,6 +369,56 @@ func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, 
 			return nil, err
 		}
 		return orch.ThreadCancelResponse{OK: true}, nil
+
+	case orch.MethodThreadArchive:
+		var req orch.ThreadArchiveRequest
+		if err := json.NewDecoder(body).Decode(&req); err != nil {
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "无效请求：%v", err)
+		}
+		if strings.TrimSpace(req.Session) == "" {
+			return nil, connect.NewError(connect.CodeInvalidArgument, "session 不能为空")
+		}
+		if isRemote(req.TargetNode) {
+			req.CallerNodeID = localID
+			req.CallerSession = claims.Session
+			var res orch.ThreadArchiveResponse
+			if err := h.n.bridge.Call(ctx, method, req, &res); err != nil {
+				return nil, err
+			}
+			return res, nil
+		}
+		s, err := h.n.sessions.Get(req.Session)
+		if err != nil {
+			return nil, err
+		}
+		snap, err := s.Snapshot(ctx)
+		if err != nil {
+			return nil, err
+		}
+		p := snap.GetParent()
+		if p == nil || p.Session != claims.Session || (p.NodeId != "" && p.NodeId != localID) {
+			return nil, connect.NewError(connect.CodePermissionDenied, "只能归档当前会话派生的子会话")
+		}
+		if snap.State == nodev1.SessionState_SESSION_STATE_RUNNING {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, "子会话仍在运行，请先等待完成或使用 thread cancel 停止后再归档")
+		}
+		if _, err := h.n.sessions.Unwatch(&nodev1.UnwatchSessionRequest{
+			Session:       req.Session,
+			NotifyNodeId:  localID,
+			NotifySession: claims.Session,
+		}); err != nil {
+			return nil, err
+		}
+		if snap.ArchiveTime == nil {
+			archived := true
+			if _, err := s.Update(ctx, &nodev1.UpdateSessionRequest{
+				Name:     req.Session,
+				Archived: &archived,
+			}); err != nil {
+				return nil, err
+			}
+		}
+		return orch.ThreadArchiveResponse{NodeID: localID, Session: req.Session, Archived: true}, nil
 
 	case orch.MethodThreadWatch:
 		var req orch.ThreadWatchRequest

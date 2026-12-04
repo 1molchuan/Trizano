@@ -283,6 +283,9 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 		}
 		out := orch.ThreadListResponse{}
 		for _, s := range list.Sessions {
+			if s.ArchiveTime != nil {
+				continue
+			}
 			if req.ParentSession != "" && s.GetParent().GetSession() != req.ParentSession {
 				continue
 			}
@@ -412,6 +415,52 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 			return nil, err
 		}
 		return json.Marshal(orch.ThreadCancelResponse{OK: true})
+
+	case orch.MethodThreadArchive:
+		var req orch.ThreadArchiveRequest
+		if err := json.Unmarshal(payload, &req); err != nil {
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "无效请求：%v", err)
+		}
+		if strings.TrimSpace(req.Session) == "" {
+			return nil, connect.NewError(connect.CodeInvalidArgument, "session 不能为空")
+		}
+		c, err := h.bridgeNodeClient(req.TargetNode)
+		if err != nil {
+			return nil, err
+		}
+		api := nodev1connect.NewSessionServiceClient(c)
+		sum, err := api.ReadSessionSummary(ctx, &nodev1.ReadSessionSummaryRequest{Session: req.Session})
+		if err != nil {
+			return nil, err
+		}
+		p := sum.Session.GetParent()
+		if p == nil || p.NodeId != fromNodeID || p.Session != req.CallerSession {
+			return nil, connect.NewError(connect.CodePermissionDenied, "只能归档当前会话派生的子会话")
+		}
+		if sum.Session.State == nodev1.SessionState_SESSION_STATE_RUNNING {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, "子会话仍在运行，请先等待完成或使用 thread cancel 停止后再归档")
+		}
+		if _, err := api.UnwatchSession(ctx, &nodev1.UnwatchSessionRequest{
+			Session:       req.Session,
+			NotifyNodeId:  fromNodeID,
+			NotifySession: req.CallerSession,
+		}); err != nil {
+			return nil, err
+		}
+		if sum.Session.ArchiveTime == nil {
+			archived := true
+			if _, err := api.UpdateSession(ctx, &nodev1.UpdateSessionRequest{
+				Name:     req.Session,
+				Archived: &archived,
+			}); err != nil {
+				return nil, err
+			}
+		}
+		return json.Marshal(orch.ThreadArchiveResponse{
+			NodeID:   req.TargetNode,
+			Session:  req.Session,
+			Archived: true,
+		})
 
 	case orch.MethodThreadWatch:
 		var req orch.ThreadWatchRequest
