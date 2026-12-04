@@ -8,9 +8,9 @@ Trizano（GitHub 仓库 `1molchuan/Trizano`，Go 模块路径仍是 `github.com/
 
 命名：hub 程序叫 `trizano-carbon`，节点程序叫 `trizano-h3`，数据目录 `~/.trizano/{hub,node}`，环境变量 `TRIZANO_*`。协议和持久化层故意保留旧名 `molchuan`，改了会断开已装的客户端或让配对失效，不要改：proto 包 `molchuan.*.v1`、签名域串（如 `molchuan-pair-v1`）、HTTP 头 `X-Molchuan-*`、Cookie `molchuan_session`、`window.__MOLCHUAN_DESKTOP_INFO__`、预览批注桥、安卓包名 `top.onemolchuan.code`。Go 模块路径、npm 作用域 `@molchuan/*` 和部分代码标识符也还是旧名。旧名迁移的来龙去脉见 `docs/plans/rename-molchuan.md`。
 
-设计文档在 `docs/tech-route.md`（按 v0.8.0 修订），包括关键决策、各服务的 RPC 列表、驱动层、多智能体编排、授权和里程碑。面向使用者和开发者的说明在 wiki，源文件是 `docs/wiki/*.md`，用 `scripts/publish-wiki.sh` 推送到 GitHub wiki。改了架构、加了大功能或改了用户能看到的行为时，同步更新这两处。
+设计文档在 `docs/tech-route.md`（按 v0.8.0 修订），包括关键决策、各服务的 RPC 列表、驱动层、多智能体编排、授权和里程碑。面向使用者和开发者的说明在 wiki，源文件是 `docs/wiki/*.md`（英文页用默认文件名，中文页加 `-zh` 后缀；图片在 `docs/assets/`，页面里写 `../assets/…`），用 `scripts/publish-wiki.sh` 连图片一起推送到 GitHub wiki。改了架构、加了大功能或改了用户能看到的行为时，同步更新这两处。`README.md`（英文）和 `README.zh-CN.md`（中文）章节一一对应，改一份就同步另一份。项目以 AGPL-3.0 开源（`LICENSE`），`web/` 里 t3code 的代码保留其 MIT 声明（`web/LICENSE-t3code`）。
 
-文档、UI 文案和面向用户的错误信息用中文；代码注释和 commit message 用英文，commit 用 Conventional Commits（如 `feat(approval): ...`）。
+设计文档、中文 wiki、UI 文案和面向用户的错误信息用中文，英文 README 和英文 wiki 用英文；代码注释和 commit message 用英文，commit 用 Conventional Commits（如 `feat(approval): ...`）。
 
 ## 命令
 

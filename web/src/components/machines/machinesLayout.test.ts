@@ -162,7 +162,7 @@ describe("wire and labels", () => {
 
   it("formats route, link, and state labels", () => {
     expect(routeLabel(new URL("http://localhost:5733/"))).toBe("本机");
-    expect(routeLabel(new URL("https://mac.tail351ef3.ts.net:47900/"))).toBe("Tailscale");
+    expect(routeLabel(new URL("https://mac.tail1234.ts.net:47900/"))).toBe("Tailscale");
     expect(routeLabel(new URL("https://code.example.com/"))).toBe("HTTPS");
     expect(nodeLinkLabel(makeNode("r", { kind: NodeKind.REVERSE, transport: "reverse" }), false)).toBe("← 主动接入");
     expect(linkState(NodeState.ONLINE)).toBe("online");
