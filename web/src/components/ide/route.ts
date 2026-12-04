@@ -6,10 +6,22 @@ import { sessionIdOf } from "~/state/store";
 export interface IdeSearch {
   /** The id of the session the agent panel shows. */
   session?: string;
+  /** Workspace-relative file path to open in the editor on entry. */
+  file?: string;
+  /** Optional 1-based line to reveal when opening `file`. */
+  line?: number;
+  /** Optional discussion mode id to preselect in the mode preview bar. */
+  mode?: string;
 }
 
 export function ideSearch(search: Record<string, unknown>): IdeSearch {
-  return typeof search.session === "string" ? { session: search.session } : {};
+  const line = typeof search.line === "number" ? search.line : typeof search.line === "string" ? Number(search.line) : NaN;
+  return {
+    ...(typeof search.session === "string" ? { session: search.session } : {}),
+    ...(typeof search.file === "string" && search.file !== "" ? { file: search.file } : {}),
+    ...(Number.isInteger(line) && line > 0 ? { line } : {}),
+    ...(typeof search.mode === "string" && search.mode !== "" ? { mode: search.mode } : {}),
+  };
 }
 
 /** The project /ide/$node/$workspace?session= opens: the node, and the workspace's and the session's resource names. */
@@ -17,6 +29,9 @@ export interface IdePlace {
   nodeId: string;
   workspace: string;
   session: string | undefined;
+  file?: string;
+  line?: number;
+  mode?: string;
 }
 
 export function idePlace(params: { node: string; workspace: string }, search: IdeSearch): IdePlace {
@@ -24,15 +39,28 @@ export function idePlace(params: { node: string; workspace: string }, search: Id
     nodeId: params.node,
     workspace: `workspaces/${params.workspace}`,
     session: search.session === undefined ? undefined : `sessions/${search.session}`,
+    ...(search.file !== undefined ? { file: search.file } : {}),
+    ...(search.line !== undefined ? { line: search.line } : {}),
+    ...(search.mode !== undefined ? { mode: search.mode } : {}),
   };
 }
 
 /** The IDE window on a workspace, its agent panel showing session. */
-export function ideLink(nodeId: string, workspace: string, session?: string) {
+export function ideLink(
+  nodeId: string,
+  workspace: string,
+  session?: string,
+  opts?: { file?: string; line?: number; mode?: string },
+) {
   return {
     to: "/ide/$node/$workspace",
     params: { node: nodeId, workspace: workspace.slice("workspaces/".length) },
-    search: session === undefined ? {} : { session: sessionIdOf(session) },
+    search: {
+      ...(session !== undefined ? { session: sessionIdOf(session) } : {}),
+      ...(opts?.file ? { file: opts.file } : {}),
+      ...(opts?.line !== undefined && opts.line > 0 ? { line: opts.line } : {}),
+      ...(opts?.mode ? { mode: opts.mode } : {}),
+    },
   } as const;
 }
 

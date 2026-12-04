@@ -57,6 +57,7 @@ export function editorUriString(scheme: "molchuan" | "molchuan-base", nodeId: st
 export class ModelPool<M extends TextModelLike = TextModelLike> {
   private readonly entries = new Map<string, ModelEntry<M>>();
   private readonly listeners = new Set<() => void>();
+  private readonly saveListeners = new Set<(wsKey: string, path: string) => void>();
   private tick = 0;
 
   constructor(private readonly maxModels = DEFAULT_MAX_MODELS) {}
@@ -65,6 +66,13 @@ export class ModelPool<M extends TextModelLike = TextModelLike> {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
+    };
+  };
+
+  onSaved = (listener: (wsKey: string, path: string) => void): (() => void) => {
+    this.saveListeners.add(listener);
+    return () => {
+      this.saveListeners.delete(listener);
     };
   };
 
@@ -225,6 +233,7 @@ export class ModelPool<M extends TextModelLike = TextModelLike> {
       entry.diskText = null;
       entry.diskSha256 = null;
       this.emit();
+      for (const listener of this.saveListeners) listener(wsKey, path);
       if (entry.path === ".molchuan/scripts.json") {
         reloadWorkspaceScripts(entry.nodeId, entry.workspace);
       }
@@ -261,6 +270,9 @@ export const editorModels: EditorModels = {
   },
   save(wsKey, path) {
     return modelPool.save(wsKey, path);
+  },
+  onSaved(listener) {
+    return modelPool.onSaved(listener);
   },
   cursorLine(wsKey, path) {
     return modelPool.cursorLine(wsKey, path);

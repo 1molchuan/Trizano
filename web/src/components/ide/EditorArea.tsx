@@ -7,6 +7,7 @@ import { useMemo } from "react";
 
 import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
+import { DiscussionModePreviewBar } from "~/components/ide/DiscussionModePreviewBar";
 import { ideLayout } from "~/components/ide/layout";
 import { FileBreadcrumb } from "~/components/panes/files/FileBreadcrumb";
 import { FileMenuItems } from "~/components/panes/files/FileMenuItems";
@@ -41,6 +42,7 @@ export function EditorArea(props: {
   worktreePath: string;
   review: ReviewEntry | undefined;
   editingPath: string | null;
+  initialMode?: string;
   onCursor: (at: { path: string; line: number; column: number }) => void;
 }) {
   const { nodeId, workspace, review } = props;
@@ -85,6 +87,13 @@ export function EditorArea(props: {
             )}
             <FileMenu nodeId={nodeId} workspace={workspace} path={files.active} line={files.line} />
           </div>
+          <DiscussionModePreviewBar
+            nodeId={nodeId}
+            workspace={workspace}
+            wsKey={key}
+            path={files.active}
+            initialMode={props.initialMode}
+          />
           <div className="relative min-h-0 flex-1">
             <OpenFile
               nodeId={nodeId}

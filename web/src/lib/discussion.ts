@@ -4,8 +4,46 @@ import type { DiscussionMode, DiscussionRole, Session } from "@molchuan/proto/no
 
 export const DISCUSSION_AGENT_ID = "discussion";
 
-export const AUTHOR_MODE_PROMPT =
-  '先运行 `"$MOLCHUAN_CLI" discuss modes --guide` 了解写法，再在 `.molchuan/` 下新增一个讨论模式：（在这里描述你想要的玩法）。写完运行 `"$MOLCHUAN_CLI" discuss modes --check` 和 `"$MOLCHUAN_CLI" discuss modes --dry-run <id>`，直到都通过。';
+export const WORKSPACE_MANIFEST_PATH = ".molchuan/discussion-modes.json";
+
+export function buildAuthorModePrompt(description: string): string {
+  return `先运行 \`"$MOLCHUAN_CLI" discuss modes --guide\` 了解写法，再在 \`.molchuan/\` 下新增一个讨论模式：${description}。写完运行 \`"$MOLCHUAN_CLI" discuss modes --check\` 和 \`"$MOLCHUAN_CLI" discuss modes --dry-run <id>\`，直到都通过。`;
+}
+
+/** Resolves a workspace mode's manifest-relative script path to a workspace-relative path. */
+export function workspaceModeScriptPath(script: string): string {
+  const parts = [".molchuan"];
+  for (const seg of script.replaceAll("\\", "/").split("/")) {
+    if (seg === "..") parts.pop();
+    else if (seg !== "." && seg !== "") parts.push(seg);
+  }
+  return parts.join("/");
+}
+
+/** Extracts line and column when an error message contains `<file>:<line>[:<col>]` referring to `activePath`. */
+export function parseErrorLocation(errorText: string, activePath: string): { line: number; column: number } | null {
+  const re = /([^\s:'"()：]+):(\d+)(?::(\d+))?/g;
+  for (const m of errorText.matchAll(re)) {
+    const ref = m[1]!.replaceAll("\\", "/");
+    if (
+      ref === activePath ||
+      activePath.endsWith(`/${ref}`) ||
+      workspaceModeScriptPath(ref) === activePath
+    ) {
+      return { line: Number(m[2]), column: m[3] ? Number(m[3]) : 1 };
+    }
+  }
+  return null;
+}
+
+/** Picks the file (and optional line) to open in the IDE when repairing a broken workspace mode. */
+export function brokenModeEditTarget(errorText: string): { file: string; line?: number } {
+  const match = errorText.match(/([A-Za-z0-9_./-]+\.star):(\d+)(?::(\d+))?/);
+  if (!match) return { file: WORKSPACE_MANIFEST_PATH };
+  const ref = match[1]!.replaceAll("\\", "/");
+  const file = ref.startsWith(".molchuan/") ? ref : workspaceModeScriptPath(ref);
+  return { file, line: Number(match[2]) };
+}
 
 const BUILTIN_FIELD_KEYS = new Set(["STANCE", "CONFIDENCE", "STATUS"]);
 
@@ -13,7 +51,8 @@ export function isDiscussionSession(session: Session | undefined): boolean {
   return session?.agent === DISCUSSION_AGENT_ID;
 }
 
-export function modeSourceLabel(source: string): string {
+export function modeSourceLabel(source: string, overridesBuiltin = false): string {
+  if (source === "workspace" && overridesBuiltin) return "已自定义";
   switch (source) {
     case "builtin":
       return "内置";

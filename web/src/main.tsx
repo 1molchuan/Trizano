@@ -111,6 +111,8 @@ interface NewSessionSearch {
   node?: string;
   workspace?: string;
   worktree?: string;
+  kind?: "discussion";
+  mode?: string;
 }
 
 const indexRoute = createRoute({
@@ -120,11 +122,22 @@ const indexRoute = createRoute({
     ...(typeof search.node === "string" ? { node: search.node } : {}),
     ...(typeof search.workspace === "string" ? { workspace: search.workspace } : {}),
     ...(typeof search.worktree === "string" && search.worktree !== "" ? { worktree: search.worktree } : {}),
+    ...(search.kind === "discussion" ? { kind: "discussion" as const } : {}),
+    ...(typeof search.mode === "string" && search.mode !== "" ? { mode: search.mode } : {}),
   }),
   component: function IndexPage() {
-    const { node, workspace, worktree } = indexRoute.useSearch();
-    // Remount when the sidebar picks another place, so the choices start from it.
-    return <NewSession key={`${node}/${workspace}/${worktree ?? ""}`} nodeHint={node} workspaceHint={workspace} worktreeHint={worktree} />;
+    const { node, workspace, worktree, kind, mode } = indexRoute.useSearch();
+    // Remount when the sidebar or IDE link picks another place or discussion mode, so choices start from it.
+    return (
+      <NewSession
+        key={`${node}/${workspace}/${worktree ?? ""}/${kind ?? ""}/${mode ?? ""}`}
+        nodeHint={node}
+        workspaceHint={workspace}
+        worktreeHint={worktree}
+        kindHint={kind}
+        modeHint={mode}
+      />
+    );
   },
 });
 
