@@ -198,6 +198,7 @@ function DelegatedOverlayContent({
           onRunCommand={handlers.onRunCommand}
           resolveMediaUrl={handlers.resolveMediaUrl}
           onOpenSubagent={onOpenSubagent}
+          stickyUser={false}
           bottomInset={12}
         />
       )}
@@ -302,6 +303,7 @@ function NativeOverlayContent({
           onRunCommand={parentHandlers.onRunCommand}
           resolveMediaUrl={parentHandlers.resolveMediaUrl}
           onOpenSubagent={onOpenSubagent}
+          stickyUser={false}
           bottomInset={12}
         />
     </OverlayFrame>

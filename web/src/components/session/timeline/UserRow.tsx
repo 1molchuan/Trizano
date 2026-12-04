@@ -20,36 +20,57 @@ import { sessionIdOf } from "~/state/store";
 import { CopyButton } from "./CopyButton";
 import { hoverReveal, RowTime } from "./WorkLog";
 
-const LONG_CHARS = 1200;
+const LONG_CHARS = 240;
+const LONG_LINES = 4;
 /** Messages younger than this pop in; older ones are history being loaded. */
 const FRESH_MS = 5000;
+
+function isLongText(text: string): boolean {
+  if (text.length > LONG_CHARS) return true;
+  let lines = 1;
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) === 10 && ++lines > LONG_LINES) return true;
+  }
+  return false;
+}
 
 export function UserRow({
   nodeId,
   text,
   attachments = [],
   time,
+  sticky = false,
+  className,
 }: {
   nodeId: string;
   text: string;
   attachments?: Attachment[];
   time: Timestamp | undefined;
+  sticky?: boolean;
+  className?: string;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [preview, setPreview] = useState<ImageLightboxTarget | null>(null);
   const [fresh] = useState(() => time !== undefined && Date.now() - timestampMs(time) < FRESH_MS);
 
-  const long = text.length > LONG_CHARS;
-  const collapsed = long && !expanded;
   const images = attachments.filter((a) => isImageMime(a.mimeType));
   const files = attachments.filter((a) => !isImageMime(a.mimeType));
   const segments = text ? parseDelegationSegments(text) : [];
   const plainCopyText = segments
     .map((seg) => (seg.kind === "text" ? seg.text : seg.kind === "delegate" ? `#${seg.label}` : `@${seg.label}`))
     .join("");
+  const long = isLongText(plainCopyText);
+  const collapsed = long && !expanded;
 
   return (
-    <div tabIndex={-1} className="group/timeline-row relative flex w-full flex-col items-start gap-1.5 outline-none">
+    <div
+      tabIndex={-1}
+      className={cn(
+        "group/timeline-row relative flex w-full flex-col items-start gap-1.5 outline-none",
+        sticky && !expanded && "sticky top-0 z-10 bg-background",
+        className,
+      )}
+    >
       {images.length > 0 && (
         <div className={cn("flex w-full flex-wrap justify-start gap-2", fresh && "animate-user-bubble-enter")}>
           {images.map((img) => (
@@ -96,37 +117,38 @@ export function UserRow({
       {text && (
         <div
           className={cn(
-            "relative w-full select-text whitespace-pre-wrap break-words rounded-xl border border-border bg-card px-3.5 py-2.5 text-left text-[15px] text-foreground leading-[22px]",
+            "relative w-full select-text rounded-xl border border-border bg-card px-3.5 py-2.5 text-left text-[15px] text-foreground leading-[22px]",
             fresh && "animate-user-bubble-enter",
-            collapsed && "max-h-64 overflow-hidden [mask-image:linear-gradient(to_bottom,black_calc(100%-3rem),transparent)]",
           )}
         >
-          {segments.map((seg, i) => {
-            if (seg.kind === "text") return <Fragment key={i}>{seg.text}</Fragment>;
-            if (seg.kind === "delegate") {
+          <div className={cn("whitespace-pre-wrap break-words", collapsed && "line-clamp-4")}>
+            {segments.map((seg, i) => {
+              if (seg.kind === "text") return <Fragment key={i}>{seg.text}</Fragment>;
+              if (seg.kind === "delegate") {
+                return (
+                  <span
+                    key={i}
+                    className="mx-0.5 inline-flex items-center gap-1 rounded-md border border-border/70 bg-background/70 px-1.5 py-0.5 align-baseline font-medium text-foreground text-xs"
+                  >
+                    <AgentIcon agent={seg.agentId} className="size-3.5 shrink-0" />
+                    <span>#{seg.label}</span>
+                  </span>
+                );
+              }
+              const targetId = sessionIdOf(seg.sessionName);
               return (
-                <span
+                <Link
                   key={i}
-                  className="mx-0.5 inline-flex items-center gap-1 rounded-md border border-border/70 bg-background/70 px-1.5 py-0.5 align-baseline font-medium text-foreground text-xs"
+                  to="/s/$node/$session"
+                  params={{ node: seg.nodeId || nodeId, session: targetId }}
+                  className="mx-0.5 inline-flex items-center gap-1 rounded-md border border-border/70 bg-background/70 px-1.5 py-0.5 align-baseline font-medium text-primary text-xs hover:bg-accent"
                 >
-                  <AgentIcon agent={seg.agentId} className="size-3.5 shrink-0" />
-                  <span>#{seg.label}</span>
-                </span>
+                  <MessageSquareIcon className="size-3 shrink-0" />
+                  <span>@{seg.label}</span>
+                </Link>
               );
-            }
-            const targetId = sessionIdOf(seg.sessionName);
-            return (
-              <Link
-                key={i}
-                to="/s/$node/$session"
-                params={{ node: seg.nodeId || nodeId, session: targetId }}
-                className="mx-0.5 inline-flex items-center gap-1 rounded-md border border-border/70 bg-background/70 px-1.5 py-0.5 align-baseline font-medium text-primary text-xs hover:bg-accent"
-              >
-                <MessageSquareIcon className="size-3 shrink-0" />
-                <span>@{seg.label}</span>
-              </Link>
-            );
-          })}
+            })}
+          </div>
           {(time || plainCopyText) && (
             <div className={cn(hoverReveal, "absolute top-1.5 right-2 rounded-md bg-card/90 px-1 backdrop-blur-xs")}>
               <RowTime time={time} className="opacity-100" />

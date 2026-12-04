@@ -205,8 +205,8 @@ function endOf(turn: Item[]): TurnEnd | undefined {
 
 /**
  * The rows of one turn: consecutive tools in the same semantic bucket merge into
- * one group; reasoning items sandwiched between two same-bucket tools join that
- * group, while trailing/leading reasoning stands alone.
+ * one group; reasoning sandwiched between same-bucket tools stays out of the group
+ * and appears in order right after it, while leading/trailing reasoning stands alone.
  */
 function turnRows(
   all: Item[],
@@ -242,7 +242,7 @@ function turnRows(
     }
     if (between.length > 0) {
       for (const it of between) {
-        rows.push(makeWorkRow([it], it.body.case === "reasoning" ? "reasoning" : "misc"));
+        rows.push(makeWorkRow([it], "reasoning"));
       }
       between = [];
     }
@@ -264,13 +264,13 @@ function turnRows(
       return;
     }
 
-    // Regular tools merge by semantic bucket; sandwiched reasoning joins the group.
+    // Regular tools merge by semantic bucket; sandwiched reasoning stays deferred after the group.
     if (b.case === "tool" && b.value.kind !== ToolKind.TASK) {
       const bucket = bucketOf(b.value);
       if (current && current.bucket === bucket) {
-        if (between.length > 0) {
-          current.entries.push(...between);
-          between = [];
+        if (leadingApprovals.length > 0) {
+          current.entries.push(...leadingApprovals);
+          leadingApprovals = [];
         }
         current.entries.push(it);
       } else {
@@ -285,8 +285,6 @@ function turnRows(
     if (b.case === "prompt" && b.value.kind === PromptKind.TOOL_APPROVAL && b.value.state !== PromptState.PENDING) {
       if (current && between.length === 0) {
         current.entries.push(it);
-      } else if (current) {
-        between.push(it);
       } else {
         leadingApprovals.push(it);
       }
