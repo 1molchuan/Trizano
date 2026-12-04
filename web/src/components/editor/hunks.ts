@@ -1,6 +1,21 @@
 // Pure text transformations and Monaco edit builders for accepting or rejecting
 // individual diff hunks (docs/ide.md §5.5).
 
+export type EditorMode = "normal" | "review" | "review-new" | "disk-diff";
+
+/** Chooses which editor widget shows a file: disk-conflict diff, inline review diff, new-file green review, or plain editor. */
+export function resolveEditorMode(opts: {
+  viewingDiskDiff: boolean;
+  hasDiskText: boolean;
+  reviewing: boolean;
+  hasBaseModel: boolean;
+  baseExists: boolean;
+}): EditorMode {
+  if (opts.viewingDiskDiff && opts.hasDiskText) return "disk-diff";
+  if (!opts.reviewing || !opts.hasBaseModel) return "normal";
+  return opts.baseExists ? "review" : "review-new";
+}
+
 export interface HunkChange {
   readonly originalStartLineNumber: number;
   readonly originalEndLineNumber: number;

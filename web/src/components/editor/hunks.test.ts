@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { acceptHunk, rejectHunk, type HunkChange } from "./hunks";
+import { acceptHunk, rejectHunk, resolveEditorMode, type HunkChange } from "./hunks";
 
 describe("acceptHunk and rejectHunk", () => {
   it("handles a modification hunk in the middle", () => {
@@ -107,5 +107,22 @@ describe("acceptHunk and rejectHunk", () => {
     };
     expect(acceptHunk("a\nb", "a\nB", modifyEnd)).toBe("a\nB");
     expect(rejectHunk("a\nb", "a\nB", modifyEnd)).toBe("a\nb");
+  });
+});
+
+describe("resolveEditorMode", () => {
+  it("picks review-new for newly created files without a baseline and review for modified files", () => {
+    expect(
+      resolveEditorMode({ viewingDiskDiff: false, hasDiskText: false, reviewing: true, hasBaseModel: true, baseExists: false }),
+    ).toBe("review-new");
+    expect(
+      resolveEditorMode({ viewingDiskDiff: false, hasDiskText: false, reviewing: true, hasBaseModel: true, baseExists: true }),
+    ).toBe("review");
+    expect(
+      resolveEditorMode({ viewingDiskDiff: false, hasDiskText: false, reviewing: false, hasBaseModel: true, baseExists: false }),
+    ).toBe("normal");
+    expect(
+      resolveEditorMode({ viewingDiskDiff: true, hasDiskText: true, reviewing: true, hasBaseModel: true, baseExists: false }),
+    ).toBe("disk-diff");
   });
 });

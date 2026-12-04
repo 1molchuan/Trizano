@@ -47,8 +47,11 @@ export function readCssVars(root: Element = document.documentElement): CssVars {
   return vars;
 }
 
+const DARK_BRACKETS = ["#ffd700", "#da70d6", "#179fff", "#7ee787", "#ffa657", "#d2a8ff"] as const;
+const LIGHT_BRACKETS = ["#0431fa", "#319331", "#7b3814", "#8250df", "#bf3989", "#0550ae"] as const;
+
 /** Maps hex CSS variables from index.css to Monaco workbench/editor color keys. */
-export function buildMonacoColors(vars: CssVars): Record<string, string> {
+export function buildMonacoColors(vars: CssVars, dark: boolean): Record<string, string> {
   const colors: Record<string, string> = {};
   const set = (key: string, value: string | undefined) => {
     if (value) colors[key] = value;
@@ -98,6 +101,11 @@ export function buildMonacoColors(vars: CssVars): Record<string, string> {
   set("diffEditor.unchangedRegionForeground", vars["--muted-foreground"]);
   set("diffEditor.unchangedCodeBackground", vars["--accent"]);
 
+  const brackets = dark ? DARK_BRACKETS : LIGHT_BRACKETS;
+  for (let i = 0; i < brackets.length; i++) {
+    colors[`editorBracketHighlight.foreground${i + 1}`] = brackets[i]!;
+  }
+
   return colors;
 }
 
@@ -112,7 +120,7 @@ export function buildMonacoTheme(
     rules: baseTheme.rules,
     colors: {
       ...baseTheme.colors,
-      ...buildMonacoColors(vars),
+      ...buildMonacoColors(vars, baseTheme.base !== "vs"),
     },
   };
 }

@@ -10,6 +10,16 @@
   box-shadow: inset 3px 0 0 var(--diff-deletion-foreground);
 }
 
+/* Whole-file green review decorations for newly created files (no baseline). */
+.ide-new-file-line {
+  background: var(--diff-addition);
+}
+
+.ide-new-file-gutter {
+  background: var(--diff-addition);
+  box-shadow: inset 3px 0 0 var(--diff-addition-foreground);
+}
+
 .ide-hunk-actions {
   display: inline-flex;
   align-items: center;

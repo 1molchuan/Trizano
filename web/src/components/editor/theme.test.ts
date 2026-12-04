@@ -46,7 +46,7 @@ const DARK_VARS: CssVars = {
 
 describe("theme variable mapping to Monaco theme", () => {
   it("maps index.css light and dark variables to editor and diff colors", () => {
-    const lightColors = buildMonacoColors(LIGHT_VARS);
+    const lightColors = buildMonacoColors(LIGHT_VARS, false);
     expect(lightColors["editor.background"]).toBe("#ffffff");
     expect(lightColors["editor.foreground"]).toBe("#111318");
     expect(lightColors["editorLineNumber.foreground"]).toBe("#6b7280");
@@ -57,13 +57,18 @@ describe("theme variable mapping to Monaco theme", () => {
     expect(lightColors["diffEditorOverview.insertedForeground"]).toBe("#15803d");
     expect(lightColors["diffEditorOverview.removedForeground"]).toBe("#b91c1c");
 
-    const darkColors = buildMonacoColors(DARK_VARS);
+    const darkColors = buildMonacoColors(DARK_VARS, true);
     expect(darkColors["editor.background"]).toBe("#141518");
     expect(darkColors["editor.foreground"]).toBe("#eceef2");
     expect(darkColors["diffEditor.insertedLineBackground"]).toBe("#22c55e28");
     expect(darkColors["diffEditor.removedLineBackground"]).toBe("#ef44442b");
     expect(darkColors["diffEditor.insertedTextBackground"]).toBe("#4ade8048");
     expect(darkColors["diffEditor.removedTextBackground"]).toBe("#f8717148");
+    for (let i = 1; i <= 6; i++) {
+      expect(lightColors[`editorBracketHighlight.foreground${i}`]).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(darkColors[`editorBracketHighlight.foreground${i}`]).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(darkColors[`editorBracketHighlight.foreground${i}`]).not.toBe(lightColors[`editorBracketHighlight.foreground${i}`]);
+    }
   });
 
   it("preserves Shiki token rules while overriding theme colors", () => {

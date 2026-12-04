@@ -13,7 +13,7 @@ import { nodeApi } from "~/rpc/client";
 import { toast } from "~/state/toast";
 
 import "./editor.css";
-import { acceptHunk, readLinesText, replaceLinesEdit, type HunkChange } from "./hunks";
+import { acceptHunk, readLinesText, replaceLinesEdit, resolveEditorMode, type HunkChange } from "./hunks";
 import { editorUriString, modelPool, type ConflictKind, type ModelEntry } from "./models";
 import { ensureLanguage, ensureMonacoReady, monaco } from "./monaco";
 import { ConflictBanner, ReviewBar } from "./ReviewBar";
@@ -30,7 +30,6 @@ const MOD_Y = isMac ? "⌘Y" : "Ctrl+Y";
 const MOD_L = isMac ? "⌘L" : "Ctrl+L";
 
 type MonacoEntry = ModelEntry<monaco.editor.ITextModel>;
-type EditorMode = "normal" | "review" | "disk-diff";
 
 type LoadState =
   | { status: "loading"; key: string }
@@ -196,6 +195,10 @@ export default function EditorView(props: EditorTabProps) {
   const codeFontSize = useSetting("codeFontSize");
   const codeFontFamily = useSetting("codeFontFamily");
   const codeWrap = useSetting("codeWrap");
+  const editorTabSize = useSetting("editorTabSize");
+  const editorInsertSpaces = useSetting("editorInsertSpaces");
+  const editorMinimap = useSetting("editorMinimap");
+  const editorStickyScroll = useSetting("editorStickyScroll");
 
   const [load, setLoad] = useState<LoadState>(() => {
     const existing = getEntry(wsKey, path);
@@ -440,8 +443,26 @@ export default function EditorView(props: EditorTabProps) {
   const rejectSingleHunk = async (change: HunkChange, withReason = false) => {
     if (busyRef.current) return;
     const entry = getEntry(wsKey, path);
+    if (!entry) return;
+    if (!entry.baseExists) {
+      setBusyState(true);
+      try {
+        const lineCount = entry.model.getLineCount();
+        const rejectedText = withReason ? entry.model.getValue() : "";
+        await nodeApi(nodeId).review.rejectFiles({ workspace, paths: [path] });
+        modelPool.syncFromDisk(wsKey, path, "", "");
+        if (withReason && onRejectWithReasonRef.current) {
+          onRejectWithReasonRef.current({ path, startLine: 1, endLine: lineCount, original: "", modified: rejectedText });
+        }
+      } catch (err) {
+        toast("拒绝文件失败", ConnectError.from(err).rawMessage, { tone: "error" });
+      } finally {
+        setBusyState(false);
+      }
+      return;
+    }
     const modified = diffEditorRef.current?.getModifiedEditor();
-    if (!entry?.baseModel || !modified) return;
+    if (!entry.baseModel || !modified) return;
     setBusyState(true);
     try {
       const wasDirty = entry.dirty;
@@ -537,7 +558,7 @@ export default function EditorView(props: EditorTabProps) {
 
   const jumpToHunk = (index: number) => {
     const changes = hunksRef.current;
-    const editor = diffEditorRef.current?.getModifiedEditor();
+    const editor = activeCodeEditor();
     const model = editor?.getModel();
     if (!editor || !model || changes.length === 0) return;
     const wrapped = ((index % changes.length) + changes.length) % changes.length;
@@ -607,19 +628,22 @@ export default function EditorView(props: EditorTabProps) {
     acceptSingleHunk,
     rejectSingleHunk,
     acceptAllHunks,
+    rejectAllHunks,
     openRejectMenu,
   });
-  actionsRef.current = { quoteSelection, handleSave, acceptSingleHunk, rejectSingleHunk, acceptAllHunks, openRejectMenu };
+  actionsRef.current = { quoteSelection, handleSave, acceptSingleHunk, rejectSingleHunk, acceptAllHunks, rejectAllHunks, openRejectMenu };
 
   const isReady = load.status === "ready" && load.key === tabKey;
   const isLarge = isReady && load.large;
   const currentEntry = isReady ? getEntry(wsKey, path) : undefined;
-  const mode: EditorMode =
-    viewingDiskDiff && currentEntry?.diskText !== null
-      ? "disk-diff"
-      : reviewing && currentEntry?.baseModel != null
-        ? "review"
-        : "normal";
+  const mode = resolveEditorMode({
+    viewingDiskDiff,
+    hasDiskText: currentEntry !== undefined && currentEntry.diskText !== null,
+    reviewing,
+    hasBaseModel: currentEntry?.baseModel != null,
+    baseExists: currentEntry?.baseExists ?? false,
+  });
+  const isReviewMode = mode === "review" || mode === "review-new";
 
   // Mount and tear down the Monaco editor / diff editor when file or mode changes.
   useEffect(() => {
@@ -631,15 +655,20 @@ export default function EditorView(props: EditorTabProps) {
       fontFamily: editorFontFamily(),
       fontSize: codeFontSize,
       wordWrap: isLarge ? "off" : codeWrap ? "on" : "off",
-      minimap: { enabled: false },
-      stickyScroll: { enabled: true },
+      tabSize: editorTabSize,
+      insertSpaces: editorInsertSpaces,
+      detectIndentation: false,
+      minimap: { enabled: editorMinimap },
+      stickyScroll: { enabled: editorStickyScroll, defaultModel: "outlineModel" },
+      bracketPairColorization: { enabled: true },
+      guides: { bracketPairs: "active", indentation: true },
       smoothScrolling: true,
       automaticLayout: true,
       scrollBeyondLastLine: false,
       maxTokenizationLineLength: MAX_LINE_LENGTH,
       lineNumbersMinChars: 4,
       renderLineHighlight: "line",
-      padding: { top: 8, bottom: mode === "review" ? 56 : 16 },
+      padding: { top: 8, bottom: isReviewMode ? 56 : 16 },
     };
 
     const disposables: { dispose(): void }[] = [];
@@ -647,11 +676,63 @@ export default function EditorView(props: EditorTabProps) {
     let rafId = 0;
     let shownWidgets: monaco.editor.IContentWidget[] = [];
 
-    if (mode === "normal") {
+    if (mode === "normal" || mode === "review-new") {
       const ed = monaco.editor.create(hostRef.current, { ...common, model: entry.model });
       codeEditorRef.current = ed;
       diffEditorRef.current = null;
       activeEditor = ed;
+
+      if (mode === "review-new") {
+        const decorations = ed.createDecorationsCollection();
+        const wholeHunk = {
+          originalStartLineNumber: 1,
+          originalEndLineNumber: 0,
+          modifiedStartLineNumber: 1,
+          modifiedEndLineNumber: entry.model.getLineCount(),
+        };
+        const widget = buildHunkWidget(
+          ed,
+          wholeHunk,
+          () => void actionsRef.current.rejectAllHunks(),
+          () => void actionsRef.current.acceptAllHunks(),
+          onRejectWithReasonRef.current ? (h, rect) => actionsRef.current.openRejectMenu(h, rect) : undefined,
+        );
+        const syncNewFile = () => {
+          const lineCount = entry.model.getLineCount();
+          wholeHunk.modifiedEndLineNumber = lineCount;
+          decorations.set([
+            {
+              range: new monaco.Range(1, 1, lineCount, 1),
+              options: {
+                isWholeLine: true,
+                className: "ide-new-file-line",
+                marginClassName: "ide-new-file-gutter",
+                overviewRuler: {
+                  color: { id: "diffEditorOverview.insertedForeground" },
+                  position: monaco.editor.OverviewRulerLane.Full,
+                },
+              },
+            },
+          ]);
+          hunksRef.current = [wholeHunk];
+          setHunkCount(1);
+          setActiveHunk(0);
+          activeHunkRef.current = 0;
+          ed.layoutContentWidget(widget);
+        };
+        ed.addContentWidget(widget);
+        syncNewFile();
+        disposables.push(
+          ed.onDidChangeModelContent(syncNewFile),
+          ed.onDidScrollChange(() => setRejectMenu(null)),
+          {
+            dispose: () => {
+              decorations.clear();
+              ed.removeContentWidget(widget);
+            },
+          },
+        );
+      }
     } else {
       const diff = monaco.editor.createDiffEditor(hostRef.current, {
         ...common,
@@ -762,7 +843,17 @@ export default function EditorView(props: EditorTabProps) {
     activeEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyL, () => {
       actionsRef.current.quoteSelection();
     });
-    if (mode === "review") {
+    if (mode === "review-new") {
+      activeEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyY, () => {
+        void actionsRef.current.acceptAllHunks();
+      });
+      activeEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyN, () => {
+        void actionsRef.current.rejectAllHunks();
+      });
+      activeEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
+        void actionsRef.current.acceptAllHunks();
+      });
+    } else if (mode === "review") {
       const currentHunk = (): HunkChange | undefined => {
         const changes = hunksRef.current;
         if (changes.length === 0) return undefined;
@@ -822,7 +913,7 @@ export default function EditorView(props: EditorTabProps) {
     };
   }, [isReady, tabKey, wsKey, path, mode, isLarge]);
 
-  // Update live typography and word-wrap options without recreating the editor.
+  // Update live editor options without recreating the editor.
   useEffect(() => {
     const editor = activeCodeEditor();
     if (!editor) return;
@@ -830,8 +921,14 @@ export default function EditorView(props: EditorTabProps) {
       fontFamily: editorFontFamily(),
       fontSize: codeFontSize,
       wordWrap: isLarge ? "off" : codeWrap ? "on" : "off",
+      minimap: { enabled: editorMinimap },
+      stickyScroll: { enabled: editorStickyScroll, defaultModel: "outlineModel" },
     });
-  }, [codeFontSize, codeFontFamily, codeWrap, isLarge, isReady, mode]);
+    editor.getModel()?.updateOptions({
+      tabSize: editorTabSize,
+      insertSpaces: editorInsertSpaces,
+    });
+  }, [codeFontSize, codeFontFamily, codeWrap, editorTabSize, editorInsertSpaces, editorMinimap, editorStickyScroll, isLarge, isReady, mode]);
 
   // Reveal the first hunk when following or jumping to a file without a specific line.
   useEffect(() => {
@@ -932,7 +1029,7 @@ export default function EditorView(props: EditorTabProps) {
             </button>
           </div>
         )}
-        {mode === "review" && (
+        {isReviewMode && (
           <ReviewBar
             activeIndex={activeHunk}
             hunkCount={hunkCount}
