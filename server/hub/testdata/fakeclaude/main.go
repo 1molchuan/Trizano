@@ -134,7 +134,10 @@ func control(msg map[string]any) {
 	case "initialize":
 		// Claude Code 2.1.321 asks its UI to render before it answers.
 		emit(map[string]any{"type": "system", "subtype": "ui_invalidate", "event": "ui.render", "session_id": state.session})
-		init := map[string]any{"commands": commands, "models": models, "current_permission_mode": state.mode, "fast_mode_state": onOff(state.fast)}
+		init := map[string]any{
+			"commands": commands, "models": models, "current_permission_mode": state.mode, "fast_mode_state": onOff(state.fast),
+			"account": map[string]any{"email": "dev@example.com", "subscriptionType": "max"},
+		}
 		if !state.fast {
 			init["fast_mode_disabled_reason"] = "sdk_opt_in_required"
 		}
@@ -166,6 +169,8 @@ func control(msg map[string]any) {
 		status()
 	case "get_context_usage":
 		success(contextUsage())
+	case "get_usage":
+		success(rateLimits())
 	case "stop_task":
 		id := req["task_id"].(string)
 		taskMu.Lock()
@@ -264,6 +269,17 @@ func contextUsage() map[string]any {
 		},
 		"skills":               map[string]any{"totalSkills": 6, "includedSkills": 4, "tokens": 2865, "skillFrontmatter": []any{}},
 		"autoCompactThreshold": 767000, "isAutoCompactEnabled": true,
+	}
+}
+
+func rateLimits() map[string]any {
+	return map[string]any{
+		"subscription_type":     "max",
+		"rate_limits_available": true,
+		"rate_limits": map[string]any{
+			"five_hour": map[string]any{"utilization": 42, "resets_at": "2026-12-04T14:00:00Z"},
+			"seven_day": map[string]any{"utilization": 18, "resets_at": "2026-12-10T00:00:00Z"},
+		},
 	}
 }
 
@@ -419,6 +435,15 @@ func reply(in *bufio.Scanner, turn int, text string) {
 	if strings.Contains(text, "edit") {
 		edit(msgID, turn)
 	}
+	emit(map[string]any{
+		"type": "rate_limit_event",
+		"rate_limit_info": map[string]any{
+			"status":        "allowed",
+			"rateLimitType": "five_hour",
+			"utilization":   0.45,
+			"resetsAt":      1796392800,
+		},
+	})
 	result(turn, "echo: "+text)
 }
 

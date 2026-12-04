@@ -170,7 +170,16 @@ func handle(m message) {
 	case "config/read":
 		respond(m.ID, map[string]any{"config": probe["config/read"], "origins": map[string]any{}})
 	case "account/read":
-		respond(m.ID, probe["account/read"])
+		if email := os.Getenv("FAKECODEX_EMAIL"); email != "" {
+			respond(m.ID, map[string]any{
+				"account":            map[string]any{"type": "chatgpt", "email": email, "planType": "pro"},
+				"requiresOpenaiAuth": true,
+			})
+		} else {
+			respond(m.ID, probe["account/read"])
+		}
+	case "account/rateLimits/read":
+		respond(m.ID, rateLimits())
 	case "collaborationMode/list":
 		respond(m.ID, probe["collaborationMode/list"])
 	case "thread/start", "thread/resume":
@@ -233,6 +242,30 @@ func handle(m message) {
 		notify("thread/reverted", map[string]any{"threadId": thread["id"]})
 	default:
 		emit(map[string]any{"id": m.ID, "error": map[string]any{"code": -32601, "message": "fakecodex does not handle " + m.Method}})
+	}
+}
+
+func rateLimits() map[string]any {
+	main := map[string]any{
+		"limitId":   "codex",
+		"limitName": nil,
+		"planType":  "pro",
+		"primary":   map[string]any{"usedPercent": 12, "windowDurationMins": 300, "resetsAt": 1796392800},
+		"secondary": map[string]any{"usedPercent": 24, "windowDurationMins": 10080, "resetsAt": 1796887683},
+		"credits":   map[string]any{"hasCredits": false, "unlimited": false, "balance": "0"},
+	}
+	spark := map[string]any{
+		"limitId":   "codex_bengalfox",
+		"limitName": "GPT-5.3-Codex-Spark",
+		"planType":  "pro",
+		"primary":   map[string]any{"usedPercent": 5, "windowDurationMins": 300, "resetsAt": 1796392800},
+	}
+	return map[string]any{
+		"rateLimits": main,
+		"rateLimitsByLimitId": map[string]any{
+			"codex":           main,
+			"codex_bengalfox": spark,
+		},
 	}
 }
 
@@ -393,6 +426,13 @@ func (t turn) run(text string) {
 	t.item("item/completed", map[string]any{"type": "agentMessage", "id": item, "text": reply})
 	usage := map[string]any{"totalTokens": 1500, "inputTokens": 1200, "cachedInputTokens": 0, "outputTokens": 300, "reasoningOutputTokens": 0}
 	t.notify("thread/tokenUsage/updated", map[string]any{"turnId": t.id, "tokenUsage": map[string]any{"last": usage, "total": usage, "modelContextWindow": 272000}})
+	notify("account/rateLimits/updated", map[string]any{
+		"rateLimits": map[string]any{
+			"limitId":  "codex",
+			"planType": "pro",
+			"primary":  map[string]any{"usedPercent": 18, "windowDurationMins": 300, "resetsAt": 1796392800},
+		},
+	})
 	t.notify("turn/completed", map[string]any{"turn": map[string]any{"id": t.id, "items": []any{}, "status": "completed"}})
 }
 

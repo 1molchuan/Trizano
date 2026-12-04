@@ -535,7 +535,7 @@ func fakeLog(t *testing.T, path string) (argv []string, requests []map[string]an
 			t.Fatalf("log line %q: %v", line, err)
 		}
 		switch {
-		case slices.Contains(entry.Argv, "--permission-mode"):
+		case slices.Contains(entry.Argv, "--permission-mode") && !slices.Contains(entry.Argv, "--no-session-persistence"):
 			argv = entry.Argv
 		case entry.Type == "control_request":
 			requests = append(requests, entry.Request)
