@@ -11,7 +11,7 @@ Web 端是所有桌面浏览体验与桌面端 WebView 共用的同一套单页�
 - **上游基线**：fork 自 t3code `v0.0.22`，保留了 `web/src/components/ui/`（基于 `@base-ui/react` 的无样式原语与 shadcn 风格封装）和 `web/src/index.css` 的主题 CSS token 与布局变量；业务组件与状态管理已全部重写，直接消费 `@molchuan/proto` 生成的类型。
 - **许可与品牌边界**：仓库必须保留 `web/LICENSE-t3code`（MIT 版权声明），不使用 T3 的品牌名称、图标与视觉资产。
 - **核心依赖（`web/package.json`）**：React 19、Vite 8、TanStack Router、Tailwind CSS v4（`@tailwindcss/vite`）、zustand 5、`@connectrpc/connect-web` + `@bufbuild/protobuf`、`@xterm/xterm` 6、`monaco-editor` + `shiki` / `@shikijs/monaco`。
-- **路径别名与构建输出**：`web/tsconfig.json` 将 `~/*` 映射到 `web/src/*`；`web/vite.config.ts` 开发时在 `127.0.0.1:5733` 启动并把 `/molchuan.hub.v1.` 和 `/nodes/`（含 WebSocket）代理到 `MOLCHUAN_HUB`（默认 `http://127.0.0.1:47900`）。`vite build` 将产物输出到 `server/hub/webui/dist`，由 hub（`-tags embedweb`）、MyGo 桌面端（复用 `server/hub/webui`）和 Tauri 桌面端（`RustEmbed`）共同打包；`server/hub/webui/webui.go` 为 `/assets/*` 设置 `Cache-Control: private, max-age=31536000, immutable`，未带 `embedweb` 构建时只返回开发提示。
+- **路径别名与构建输出**：`web/tsconfig.json` 将 `~/*` 映射到 `web/src/*`；`web/vite.config.ts` 开发时在 `127.0.0.1:5733` 启动并把 `/molchuan.hub.v1.` 和 `/nodes/`（含 WebSocket）代理到 `TRIZANO_HUB`（默认 `http://127.0.0.1:47900`）。`vite build` 将产物输出到 `server/hub/webui/dist`，由 hub（`-tags embedweb`）、MyGo 桌面端（复用 `server/hub/webui`）和 Tauri 桌面端（`RustEmbed`）共同打包；`server/hub/webui/webui.go` 为 `/assets/*` 设置 `Cache-Control: private, max-age=31536000, immutable`，未带 `embedweb` 构建时只返回开发提示。
 
 ### RPC Transport 与目录结构
 
@@ -80,7 +80,7 @@ flowchart LR
     UI["内嵌 Web 资源 (server/hub/webui)"]
     CTRL["/_desktop/* 控制 API (校验 secret)"]
     SH["同进程 Standalone Hub (默认 47910)"]
-    LN["本机节点进程 (molchuan-node)"]
+    LN["本机节点进程 (trizano-h3)"]
     RH["远端入口组 (Hello 钉扎 / 250ms 竞速)"]
     FWD["预览转发 127.0.0.1:port (internal/forward)"]
 
@@ -109,11 +109,11 @@ flowchart LR
 
 ### Standalone 与 Remote 双模式
 
-- **Standalone 模式（`internal/standalone/standalone.go`）**：直接在桌面进程内调用 `hub.New` 启动 HTTP/h2c 服务，无需额外的 `molchuan` sidecar 二进制；数据放在 `<dataDir>/standalone-hub/`，本机节点数据放在 `<dataDir>/standalone-node/`。
+- **Standalone 模式（`internal/standalone/standalone.go`）**：直接在桌面进程内调用 `hub.New` 启动 HTTP/h2c 服务，无需额外的 `trizano-carbon` sidecar 二进制；数据放在 `<dataDir>/standalone-hub/`，本机节点数据放在 `<dataDir>/standalone-node/`。
   - 默认监听 `127.0.0.1:47910`（`store.DefaultStandalonePort`），端口冲突时向上顺延探测最多 25 个端口；开启局域网访问（`listenAll = true`）后改为监听 `0.0.0.0:<port>`。
   - 启动前检查 `standalone-hub/hub.lock` 与 `hub.pid`，发现遗留锁时按 PID 终止旧进程并等待锁释放。
   - `AutoApprove` 直接经内存中的 `handlerTransport` 调用 `h.AdminHandler()` 的 `DecidePairing`，无需拉起子进程。
-  - 安装包通过 `desktop-go/scripts/stage-resources.sh` 只附带本机 `molchuan-node`（`resources/<os>-<arch>/`）和 6 个目标平台的 `resources/dist/molchuan-node_<os>_<arch>[.exe]`（供本机 hub 安装远端 SSH/WSL/Windows 节点）。切到 remote 模式调 `/_desktop/standalone/stop` 时会先停 hub 再通过 `node.Stop` 停掉本机节点；仅退出桌面应用时只停 hub。
+  - 安装包通过 `desktop-go/scripts/stage-resources.sh` 只附带本机 `trizano-h3`（`resources/<os>-<arch>/`）和 6 个目标平台的 `resources/dist/trizano-h3_<os>_<arch>[.exe]`（供本机 hub 安装远端 SSH/WSL/Windows 节点）。切到 remote 模式调 `/_desktop/standalone/stop` 时会先停 hub 再通过 `node.Stop` 停掉本机节点；仅退出桌面应用时只停 hub。
 - **Remote 模式**：连接外部已有 hub（支持在 `hubs.json` 保存多个 hub 组，每组包含用户填写的地址和 `ListEntries` 同步到的名册入口）。首次向远端入口发送票据前通过 `Hello` 校验并钉扎公钥（时钟偏差 ≤ 5 分钟）；多入口首次建连或故障恢复时以 250 ms 错峰竞速 `raceHello`；代理还会在 `EventService/Watch` 响应流上挂载 `rosterTap`，收到 `RosterChanged` 时后台刷新入口列表。
 
 ### 原生外壳与预览转发
@@ -127,5 +127,5 @@ flowchart LR
 
 `desktop/` 保留作为备用桌面端（发布产物带 `trizano-tauri` 前缀），与 MyGo 版共享完全相同的 `/_desktop/*` 契约、网页产物和数据目录 `top.onemolchuan.code.desktop`。
 
-- **实现差异**：Rust 端在 `desktop/src-tauri/src/` 中用 `axum` 跑同样的 47801 本地代理（`proxy.rs`），用 `RustEmbed` 内嵌 `server/hub/webui/dist`，`forward.rs` 实现同号端口预览转发；`standalone.rs` 通过拉起随包附带的 `molchuan` 和 `molchuan-node` 两个独立 sidecar 运行单机模式（自动审批调 `molchuan approve` 子进程）。
+- **实现差异**：Rust 端在 `desktop/src-tauri/src/` 中用 `axum` 跑同样的 47801 本地代理（`proxy.rs`），用 `RustEmbed` 内嵌 `server/hub/webui/dist`，`forward.rs` 实现同号端口预览转发；`standalone.rs` 通过拉起随包附带的 `trizano-carbon` 和 `trizano-h3` 两个独立 sidecar 运行单机模式（自动审批调 `trizano-carbon approve` 子进程）。
 - **并存注意**：两版桌面端读写同一个数据目录并默认争用 `47801` 端口与 `standalone-hub/hub.lock`，不要同时运行。

@@ -29,18 +29,18 @@ pnpm install
 |---|---|
 | `make gen` | 运行 `buf lint` 与 `buf generate`，从 `proto/` 重新生成 `server/gen` 和 `packages/proto-ts/src/gen` |
 | `make web` | 运行 `pnpm --filter @molchuan/web build`（`tsc --noEmit && vite build`），输出到 `server/hub/webui/dist` |
-| `make dist` | 以 `CGO_ENABLED=0` 交叉编译 6 个平台的 `molchuan-node`（`linux`/`darwin`/`windows` × `amd64`/`arm64`）到 `bin/dist/` |
-| `make build` | 依次执行 `web`、`dist`，再编译内嵌 Web 的 `bin/molchuan`（`-tags embedweb`）和本机 `bin/molchuan-node` |
+| `make dist` | 以 `CGO_ENABLED=0` 交叉编译 6 个平台的 `trizano-h3`（`linux`/`darwin`/`windows` × `amd64`/`arm64`）到 `bin/dist/` |
+| `make build` | 依次执行 `web`、`dist`，再编译内嵌 Web 的 `bin/trizano-carbon`（`-tags embedweb`）和本机 `bin/trizano-h3` |
 | `make release` | 依次执行 `web`、`dist`、`android`，把 `darwin/arm64` 与 `linux/amd64` 的 hub 发行包、APK 及 `SHA256SUMS` 打进 `bin/release/` |
-| `make test` | 在 `server/` 下依次运行 `go vet ./...`、`GOOS=windows go vet ./...`、`MOLCHUAN_TEST_SSHD=1 go test -race ./...`，再运行 `pnpm --filter @molchuan/web typecheck` |
-| `make dev` | 先执行 `dist`，构建本机 `bin/molchuan-node` 并启动 `molchuan`（监听 `127.0.0.1:47900`，`--origin http://localhost:5733`） |
+| `make test` | 在 `server/` 下依次运行 `go vet ./...`、`GOOS=windows go vet ./...`、`TRIZANO_TEST_SSHD=1 go test -race ./...`，再运行 `pnpm --filter @molchuan/web typecheck` |
+| `make dev` | 先执行 `dist`，构建本机 `bin/trizano-h3` 并启动 `trizano-carbon`（监听 `127.0.0.1:47900`，`--origin http://localhost:5733`） |
 | `make dev-web` | 启动 Vite 开发服务器（`127.0.0.1:5733`），代理 `/molchuan.hub.v1.` 和 `/nodes/` 到 hub；与 `make dev` 开两个终端配对使用 |
 | `make desktop-go` | 先执行 `web`，再调用 `desktop-go/scripts/build.sh` 打包 MyGo 桌面端；可传 `DESKTOP_PLATFORM=linux/amd64,windows/amd64` 交叉打包 |
 | `make android` | 在 `android/` 下执行 `./gradlew :app:assembleRelease` 构建开启 R8 缩减的 Release APK |
-| `make android-test` | 先执行 `build`，再运行 `./gradlew :app:testDebugUnitTest`（含驱动真实 `bin/molchuan` 的 `HubContractTest`） |
+| `make android-test` | 先执行 `build`，再运行 `./gradlew :app:testDebugUnitTest`（含驱动真实 `bin/trizano-carbon` 的 `HubContractTest`） |
 | `make clean` | 删除 `bin`、`server/hub/webui/dist`、`desktop-go/build`、`desktop-go/resources` |
 
-> 不带 `-tags embedweb` 编译出来的 `molchuan` 不提供 Web 界面（`server/hub/webui/webui.go` 只返回一句开发提示），开发时统一访问 `http://localhost:5733`。
+> 不带 `-tags embedweb` 编译出来的 `trizano-carbon` 不提供 Web 界面（`server/hub/webui/webui.go` 只返回一句开发提示），开发时统一访问 `http://localhost:5733`。
 
 ## 测试体系
 
@@ -75,7 +75,7 @@ cd desktop/src-tauri && cargo test
 
 - **假智能体 CLI（`server/hub/testdata/`）**：端到端测试把 `fakeclaude`、`fakecodex`、`fakeacp` 通过 `go build` 编译成名为 `claude`、`codex`、`opencode` 的临时可执行文件放到 `t.TempDir()`，并将该目录插到 `PATH` 最前面（见 `server/hub/e2e_test.go`、`agents_e2e_test.go`、`discussion_e2e_test.go`）。
 - **WSL / PowerShell 模拟器**：`server/hub/testdata/fakewsl` 和 `fakepowershell` 冒充 Windows 上的 `wsl.exe` 与 PowerShell，使 `server/hub/wsl_e2e_test.go` 能在 Linux 上完整测试 WSL 节点的探测、安装与会话。
-- **临时 sshd 测试**：`TestSSHNode`（`server/hub/ssh_e2e_test.go`）和 `TestSSHWSLNode`（`server/hub/wsl_e2e_test.go`）会在 `127.0.0.1` 启动临时 `sshd` 并拉起节点守护进程，只在环境变量 `MOLCHUAN_TEST_SSHD=1` 时运行（`make test` 已默认开启）。
+- **临时 sshd 测试**：`TestSSHNode`（`server/hub/ssh_e2e_test.go`）和 `TestSSHWSLNode`（`server/hub/wsl_e2e_test.go`）会在 `127.0.0.1` 启动临时 `sshd` 并拉起节点守护进程，只在环境变量 `TRIZANO_TEST_SSHD=1` 时运行（`make test` 已默认开启）。
 - **Windows 编译检查与平台测试文件**：`make test` 会跑 `GOOS=windows go vet ./...` 保证 Windows 交叉编译不破坏。仅适用于 Unix 的测试放入 `*_unix_test.go`（加 `//go:build !windows`），Windows 专用测试放入 `*_windows_test.go`。CI 工作流 `.github/workflows/windows.yml` 会在 `windows-latest` 上运行 `go test -count=1 -run "^TestWindows" ./...`，并在本机 OpenSSH Server 下依次以 `cmd.exe`、Windows PowerShell、PowerShell 7 为默认 shell 运行 `TestWindowsSSHNode`。
 - **Claude 驱动非 root 约定**：`server/node/driver/claude/main_test.go` 的 `TestMain` 将包变量 `asRoot` 置为 `false` 以覆盖常规普通用户行为；root 运行时的拒绝分支由 `server/node/driver/claude/catalog_test.go` 的 `TestRoot` 专门覆盖。
 

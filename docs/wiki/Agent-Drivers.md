@@ -94,7 +94,7 @@ ACP 驱动实现 Agent Client Protocol v1 客户端，与 `codex` 共用 `server
 - **会话打开与恢复**：`initialize` 后优先按能力选择 `session/resume`，其次 `session/load`（加载期间忽略历史回放 `session/update`，避免重复写入节点已持久化的条目），均不可用或失败时降级为 `session/new` 并发出警告提示。
 - **权限与表单**：客户端不声明文件系统和终端代理能力，智能体使用自有工具，需要授权时发 `session/request_permission`（及可选 `elicitation` 表单）映射为 `Prompt` 卡片；轮次结束或中断时按协议取消未决请求。
 - **配置协商**：解析 `configOptions`（`category` 或 `id` 为 `model`/`mode`/`thought_level`/`thinking`/`model_config` 等，兼容旧版 `models`/`modes`），通过 `driver.Catalog` 与 `driver.Selection` 动态更新可用目录。
-- **Antigravity 专项适配**：自动将 `<root>/orch/` 目录经 `--add-dir` 传入沙箱以便直接调用 `"$MOLCHUAN_CLI"`，支持通过 `systemPrompt.append` 注入编排指引，并提供 `dangerously-skip-permissions` 模式（切换时返回 `ErrRestart` 以重启并续接）。
+- **Antigravity 专项适配**：自动将 `<root>/orch/` 目录经 `--add-dir` 传入沙箱以便直接调用 `"$TRIZANO_CLI"`，支持通过 `systemPrompt.append` 注入编排指引，并提供 `dangerously-skip-permissions` 模式（切换时返回 `ErrRestart` 以重启并续接）。
 
 ### 共用 JSON-RPC 层（`server/node/driver/rpc/rpc.go`）
 
@@ -160,4 +160,4 @@ Trizano 允许将节点本机在面板外启动过的历史对话导入为普通
    - 若该智能体在 `session/prompt` 返回的 `usage.inputTokens` 不含缓存 token 且未提供 `totalTokens`，在 `acp.go` 的 `normalizeACPUsage()` 中补充其 `agentID` 处理。
 3. **注册 `#agent` 委派别名（按需）**：在 `server/node/session/policy.go` 的 `builtinAgentIDs`（及可选 `aliases`）中加入该智能体 ID，使跨节点 `#node/agent` 提及改写能够识别。
 4. **补充客户端品牌图标（可选）**：Web 端在 `web/src/components/AgentIcon.tsx`、安卓端在 `android/app/src/main/kotlin/top/onemolchuan/code/ui/AgentBrand.kt` 为该 ID 添加图标；未添加时会回退到通用图标。
-5. **重新构建与测试**：按 [开发指南](Development.md) 重新构建 `molchuan-node`（含 `bin/dist/*`）并验证 `Probe`、对话、审批与导入流程。
+5. **重新构建与测试**：按 [开发指南](Development.md) 重新构建 `trizano-h3`（含 `bin/dist/*`）并验证 `Probe`、对话、审批与导入流程。

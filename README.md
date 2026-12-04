@@ -48,8 +48,8 @@ hub 只监听本机回环地址，负责登录授权、API、网页和事件汇�
 三条上手路径，按需选一条（详细步骤见 [快速开始](docs/wiki/Getting-Started.md)）：
 
 1. **只在这台电脑上用**：从 [Releases](https://github.com/1molchuan/Trizano/releases) 下载桌面端安装包，选「本机独立端点」。它会在进程内跑 hub 和本机节点，并自动完成配对。
-2. **一台常开机器做 hub，浏览器和手机随时访问**：在那台机器上部署 `molchuan`（launchd / systemd 模板在 [`deploy/`](deploy/README.md)），用 Tailscale Serve 或 Cloudflare Tunnel 套上 HTTPS，并用 `--origin` 声明对外地址，然后在网页上把其他机器添加为节点。见 [部署与运维](docs/wiki/Deployment.md)。
-3. **已经有 hub**：浏览器打开 hub 地址配对（本机访问要用 `localhost`，不能用 `127.0.0.1`），或安装 Releases 里的安卓 APK、用桌面端的 remote 模式。第一台设备在 hub 上运行 `molchuan approve <6 位码>` 批准，之后的设备在已登录的设备上点批准即可。
+2. **一台常开机器做 hub，浏览器和手机随时访问**：在那台机器上部署 `trizano-carbon`（launchd / systemd 模板在 [`deploy/`](deploy/README.md)），用 Tailscale Serve 或 Cloudflare Tunnel 套上 HTTPS，并用 `--origin` 声明对外地址，然后在网页上把其他机器添加为节点。见 [部署与运维](docs/wiki/Deployment.md)。
+3. **已经有 hub**：浏览器打开 hub 地址配对（本机访问要用 `localhost`，不能用 `127.0.0.1`），或安装 Releases 里的安卓 APK、用桌面端的 remote 模式。第一台设备在 hub 上运行 `trizano-carbon approve <6 位码>` 批准，之后的设备在已登录的设备上点批准即可。
 
 智能体用的是各台机器上已安装、已登录的 `claude`、`codex`、`agy`、`opencode`、`copilot` 命令，Trizano 不代管账号。
 
@@ -58,7 +58,7 @@ hub 只监听本机回环地址，负责登录授权、API、网页和事件汇�
 | 目录 | 内容 |
 |---|---|
 | `proto/` | 唯一的契约来源（Protobuf + Connect），`make gen` 生成 Go 和 TS 代码 |
-| `server/` | Go：hub（`cmd/molchuan`、`hub/`）、节点（`cmd/molchuan-node`、`node/`）、智能体驱动（`node/driver/`） |
+| `server/` | Go：hub（`cmd/trizano-carbon`、`hub/`）、节点（`cmd/trizano-h3`、`node/`）、智能体驱动（`node/driver/`） |
 | `web/` | Web 客户端（React 19 + Vite + Tailwind v4），fork 自 t3code `v0.0.22` |
 | `android/` | Kotlin + Compose 原生安卓客户端 |
 | `desktop-go/` | 默认桌面端（MyGo），内嵌同一份网页，可在进程内跑 hub |

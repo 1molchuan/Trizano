@@ -11,7 +11,7 @@
 **解决方法**：
 
 - **本机访问**：把地址栏里的 `127.0.0.1` 改成 `localhost`，打开 `http://localhost:47900`（桌面端单机衍生 Web 默认是 `http://localhost:47910`）。
-- **远程或局域网访问**：不要用 `http://<IP>:47900`，请通过 Tailscale Serve（MagicDNS 域名）、Cloudflare Tunnel 或 Caddy 配好 HTTPS 域名，并把该地址写进 `molchuan --origin`，详见 [部署](Deployment.md)。
+- **远程或局域网访问**：不要用 `http://<IP>:47900`，请通过 Tailscale Serve（MagicDNS 域名）、Cloudflare Tunnel 或 Caddy 配好 HTTPS 域名，并把该地址写进 `trizano-carbon --origin`，详见 [部署](Deployment.md)。
 - 如果浏览器提示版本过旧，请升级到 Chrome 132+、Safari 18.4+ 或支持 `PublicKeyCredential.parseCreationOptionsFromJSON` 的现代浏览器。
 
 ---
@@ -20,7 +20,7 @@
 
 不需要手动重启。
 
-每台节点连上 hub 时，都会上报当前运行的 `molchuan-node` 版本号和构建哈希（见 `server/hub/nodes/node.go`）：
+每台节点连上 hub 时，都会上报当前运行的 `trizano-h3` 版本号和构建哈希（见 `server/hub/nodes/node.go`）：
 
 - 当 hub 发现自己手里的节点程序更新（两边都是正式发布版时**只升不降**，更高版本才替换；任一边是开发构建时只要哈希不同就替换），但该节点上**此刻正有会话在运行轮次**，hub 不会强行打断正在干活的智能体，而是先继续沿用旧程序，并在界面上给节点挂一个 **「待更新」** 徽章（悬停提示「节点有新版本（`<构建哈希>`），当前对话结束后自动更新」，见 `web/src/components/NodeUpdate.tsx`）。
 - hub 会持续监听该节点的事件流，一旦最后一个运行中的轮次结束（或会话被删除），hub 会立即自动完成升级替换：本机/SSH 节点由 hub 触发退出并用新构建重新拉起，反向节点由入口把新程序流式推过去原地切换（Unix 上保持 PID 不变）。替换期间节点状态会短暂显示「更新节点程序 …」。
@@ -34,14 +34,14 @@
 先打开左侧栏的 **「机器节点」**（`/machines`）或 **设置 → 机器**，节点卡片下方会直接显示 hub 记录的最近一次连接错误信息（`node.error`）。再按节点接入类型逐项排查：
 
 1. **本机节点**：
-   - 查看节点日志 `~/.1molchuan/node/node.log`（桌面端单机模式在应用数据目录下的 `standalone-node/node.log`），看守护进程是否启动报错。
-   - 确认启动 `molchuan` 时没有加 `--no-local-node`，且同目录或 `--node-bin` 指定的 `molchuan-node` 文件存在并有执行权限。
+   - 查看节点日志 `~/.trizano/node/node.log`（桌面端单机模式在应用数据目录下的 `standalone-node/node.log`），看守护进程是否启动报错。
+   - 确认启动 `trizano-carbon` 时没有加 `--no-local-node`，且同目录或 `--node-bin` 指定的 `trizano-h3` 文件存在并有执行权限。
 2. **SSH / WSL 节点**：
    - 在运行 hub 的机器上直接执行 `ssh <目标主机>`，验证能否免密登录且不会卡在交互提示（首次连接主机指纹确认、密码输入或双因素提示都会让自动连接失败）。
-   - 检查 hub 机器的 `dist/` 目录下是否有对应目标系统架构的 `molchuan-node_<os>_<arch>` 文件。
-   - 登录到目标机器查看 `~/.1molchuan/node/node.log`。
-3. **反向节点（`molchuan-node join` / `serve`）**：
-   - 登录到节点机器，检查 `molchuan-node serve` 进程是否在运行（若用 Linux systemd 管理，执行 `systemctl --user status molchuan-node.service` 和 `journalctl --user -u molchuan-node.service -n 50`）。
+   - 检查 hub 机器的 `dist/` 目录下是否有对应目标系统架构的 `trizano-h3_<os>_<arch>` 文件。
+   - 登录到目标机器查看 `~/.trizano/node/node.log`。
+3. **反向节点（`trizano-h3 join` / `serve`）**：
+   - 登录到节点机器，检查 `trizano-h3 serve` 进程是否在运行（若用 Linux systemd 管理，执行 `systemctl --user status trizano-h3.service` 和 `journalctl --user -u trizano-h3.service -n 50`）。
    - 在节点机器上用 `curl -I <入口 HTTPS 地址>` 确认网络能到达入口（若入口只走 Tailscale，节点也必须在同一个 tailnet 里）。
    - 确认这个节点没有在其他入口的名册里被移除——被名册移除的反向节点会自动停止全部反向连接器。
 
@@ -102,46 +102,46 @@ sudo sysctl --system
 
 | 组件 / 部署方式 | 默认数据目录 | 日志位置 / 查看方式 |
 |---|---|---|
-| 独立部署 hub（macOS launchd 模板） | `~/.1molchuan/hub` | `~/Library/Logs/molchuan.log`（见 `deploy/launchd/top.onemolchuan.molchuan.plist`） |
-| 独立部署 hub（Linux systemd 模板） | `~/.1molchuan/hub` | `journalctl --user -u molchuan.service -f`（见 `deploy/systemd/molchuan.service`） |
-| 节点守护进程（本机 / SSH / 反向） | `~/.1molchuan/node` | `~/.1molchuan/node/node.log`（见 `server/node/daemon.go`） |
-| 反向节点（Linux systemd 模板） | `~/.1molchuan/node` | `journalctl --user -u molchuan-node.service -f`（同时参考 `~/.1molchuan/node/node.log`） |
+| 独立部署 hub（macOS launchd 模板） | `~/.trizano/hub` | `~/Library/Logs/trizano-carbon.log`（见 `deploy/launchd/top.onemolchuan.trizano-carbon.plist`） |
+| 独立部署 hub（Linux systemd 模板） | `~/.trizano/hub` | `journalctl --user -u trizano-carbon.service -f`（见 `deploy/systemd/trizano-carbon.service`） |
+| 节点守护进程（本机 / SSH / 反向） | `~/.trizano/node` | `~/.trizano/node/node.log`（见 `server/node/daemon.go`） |
+| 反向节点（Linux systemd 模板） | `~/.trizano/node` | `journalctl --user -u trizano-h3.service -f`（同时参考 `~/.trizano/node/node.log`） |
 | 桌面端（macOS） | `~/Library/Application Support/top.onemolchuan.code.desktop` | 单机模式节点日志：`.../standalone-node/node.log` |
 | 桌面端（Windows） | `%APPDATA%\top.onemolchuan.code.desktop` | 单机模式节点日志：`...\standalone-node\node.log` |
 | 桌面端（Linux） | `$XDG_DATA_HOME/top.onemolchuan.code.desktop`（默认 `~/.local/share/top.onemolchuan.code.desktop`） | 单机模式节点日志：`.../standalone-node/node.log` |
 
 > [!TIP]
-> 桌面端单机模式的 hub 数据放在应用数据目录下的 `standalone-hub/`，与独立命令行部署的 `~/.1molchuan/hub` 彼此隔离。
+> 桌面端单机模式的 hub 数据放在应用数据目录下的 `standalone-hub/`，与独立命令行部署的 `~/.trizano/hub` 彼此隔离。
 
 ---
 
 ## hub 挂了连不上网页，怎么直接操作节点上正在跑的会话？
 
-hub 宕机或网络中断时，各台机器上的 `molchuan-node` 守护进程和里面的智能体依然在运行。你可以直接 SSH 登录到节点机器，使用属主应急命令 `molchuan-node admin` 直连本机属主通道 `~/.1molchuan/node/run/node.sock`，完全不经过 hub 查看进度、批准卡住的工具调用、继续发消息或取消当前轮次（实现见 `server/node/admin_cli.go`）。
+hub 宕机或网络中断时，各台机器上的 `trizano-h3` 守护进程和里面的智能体依然在运行。你可以直接 SSH 登录到节点机器，使用属主应急命令 `trizano-h3 admin` 直连本机属主通道 `~/.trizano/node/run/node.sock`，完全不经过 hub 查看进度、批准卡住的工具调用、继续发消息或取消当前轮次（实现见 `server/node/admin_cli.go`）。
 
 ```bash
 # 1. 列出当前节点上的所有会话（ID、状态、智能体、标题）
-molchuan-node admin sessions
+trizano-h3 admin sessions
 
 # 2. 查看某个会话最近的 20 条记录（可用 --last 改条数，会话名可省略 sessions/ 前缀）
-molchuan-node admin show --last 30 <session>
+trizano-h3 admin show --last 30 <session>
 
 # 3. 列出所有正在等待批准或提问的条目（会打印会话名、条目 ID 和可用选项 ID）
-molchuan-node admin prompts
+trizano-h3 admin prompts
 
 # 4. 回答某条待处理请求（--option 省略时默认允许/提交，提问类可附 --text）
-molchuan-node admin answer --option <选项ID> <session> <条目ID>
-molchuan-node admin answer --text "同意，按方案 A 执行" <session> <条目ID>
+trizano-h3 admin answer --option <选项ID> <session> <条目ID>
+trizano-h3 admin answer --text "同意，按方案 A 执行" <session> <条目ID>
 
 # 5. 向会话发一条新消息
-molchuan-node admin send --text "先跑一遍单元测试" <session>
+trizano-h3 admin send --text "先跑一遍单元测试" <session>
 
 # 6. 取消某个会话正在运行的当前轮次
-molchuan-node admin cancel <session>
+trizano-h3 admin cancel <session>
 ```
 
 补充说明：
 
-- 如果节点不是装在默认 `~/.1molchuan/node`（例如桌面端单机模式的 `standalone-node`），在 `admin` 后面加上 `--root <目录>`，如 `molchuan-node admin --root /path/to/node sessions`。
-- `molchuan-node admin` 永远不会自动拉起未运行的守护进程；如果节点守护进程本身已经退出，请先排查 `node.log`。
-- 需要彻底停掉节点守护进程及其下所有智能体时，运行 `molchuan-node stop`（同样支持 `--root`）。
+- 如果节点不是装在默认 `~/.trizano/node`（例如桌面端单机模式的 `standalone-node`），在 `admin` 后面加上 `--root <目录>`，如 `trizano-h3 admin --root /path/to/node sessions`。
+- `trizano-h3 admin` 永远不会自动拉起未运行的守护进程；如果节点守护进程本身已经退出，请先排查 `node.log`。
+- 需要彻底停掉节点守护进程及其下所有智能体时，运行 `trizano-h3 stop`（同样支持 `--root`）。

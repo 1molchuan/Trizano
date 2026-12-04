@@ -116,7 +116,7 @@ flowchart LR
 
 `BrowserService`（`server/node/svc_browser.go`、`server/node/browser/`）让任意客户端（尤其是纯 Web 浏览器或访问外网 URL 时）直接操控运行在节点上的无头浏览器。
 
-- **进程管理与生命周期**：`browser.Manager` 以单 owner actor 管理 Chromium 实例与标签页。按需探测系统已安装的 Chrome / Chromium / Edge（支持环境变量 `MOLCHUAN_BROWSER_BIN`，绝不自动下载，未安装时返回 `FAILED_PRECONDITION` 与平台安装指引），以 `--headless=new --remote-debugging-port=0` 在持久化目录 `<root>/browser/profile` 下拉起（root 运行自动加 `--no-sandbox`），纳入 `sysproc.Group` 托管进程树。无标签持续 60 秒或无观察者持续 10 分钟后自动关闭浏览器省资源（休眠时保留标签 URL）。
+- **进程管理与生命周期**：`browser.Manager` 以单 owner actor 管理 Chromium 实例与标签页。按需探测系统已安装的 Chrome / Chromium / Edge（支持环境变量 `TRIZANO_BROWSER_BIN`，绝不自动下载，未安装时返回 `FAILED_PRECONDITION` 与平台安装指引），以 `--headless=new --remote-debugging-port=0` 在持久化目录 `<root>/browser/profile` 下拉起（root 运行自动加 `--no-sandbox`），纳入 `sysproc.Group` 托管进程树。无标签持续 60 秒或无观察者持续 10 分钟后自动关闭浏览器省资源（休眠时保留标签 URL）。
 - **CDP 串流与批注**：内置基于 `coder/websocket` 的轻量 `cdpClient`，在单条浏览器 WebSocket 上使用 `flatten` 会话多路复用；通过 `Page.startScreencast` 串流画面，以递增 `seq` 与客户端 `frame_ack` 保持最多 2 帧在途背压，键鼠输入 16 ms 合批；内置 `annotate.js` 穿透 open Shadow DOM 定位源码与组件。标签变更经 `EventService.Watch` 广播 `BrowserTabChanged` / `BrowserTabRemoved`。
 - **RPC**：`ListTabs`、`CreateTab`、`CloseTab`、`AttachTab`（双向流，经 hub WS 桥接，承载视口、导航、键鼠、文本输入、`hit_test` 与帧回执）、`CaptureAnnotation`（点选或框选返回 DOM/组件/源码信息，勾选 `with_screenshot` 时裁剪长边 ≤ 1024 px 的 PNG 并直接保存为 `/attachments` 附件）。
 
@@ -147,7 +147,7 @@ token/费用统计与账号订阅额度分布在节点 `molchuan.node.v1.UsageSe
 
 - **三层来源与合并顺序**：`WorkspaceService.ListScripts` 按顺序返回三类脚本：
   1. 工作区自身在应用内保存的脚本（通过 `UpdateWorkspace` 增删改，`SCRIPT_SOURCE_UNSPECIFIED`）；
-  2. 仓库级清单 `<workspace>/.molchuan/scripts.json`（ID 自动加 `repo:` 前缀，`SCRIPT_SOURCE_REPOSITORY`）；
+  2. 仓库级清单 `<workspace>/.trizano/scripts.json`（ID 自动加 `repo:` 前缀，`SCRIPT_SOURCE_REPOSITORY`）；
   3. 节点级清单 `<root>/scripts.json`（对本节点所有工作区生效，ID 自动加 `node:` 前缀，`SCRIPT_SOURCE_NODE`）。
 - **校验规则**：清单文件不存在视为无脚本；存在但 JSON 非法，或条目缺少必填项 `id`/`name`/`command`、`id` 重复、`icon` 非法（允许 `play`/`test`/`lint`/`build`/`debug`/`configure`）、`extensions` 未以 `.` 开头时，直接返回带文件路径与行项说明的 `INVALID_ARGUMENT`。
 - **变量展开**：经 `TerminalService.CreateTerminal` 运行脚本时，节点自动展开 `${workspaceFolder}`，并在带文件上下文时展开 `${file}`、`${relativeFile}`、`${fileDirname}`、`${fileBasenameNoExtension}` 与 `${lineNumber}`，按目标终端（POSIX shell 或 PowerShell）自动完成单引号转义；若脚本含文件变量却未传文件参数则直接报错。

@@ -55,42 +55,42 @@ flowchart TB
 - **级联保护**：移除一个入口时，如果某些正常设备或节点只由这个入口批准过，`Roster.Remove` 会自动生成对应的 `Remove` 声明并由当前入口补签 `Add` 声明把那些无辜成员重新接住，避免移除一台旧入口误杀它曾批准的成员。
 - **单入口平滑迁移**：旧单入口升级后首次启动时，`server/hub/roster.go` 会自动以本机 `identity.pem` 为根、从旧的 `devices` 和 `nodes` 表生成第 1 纪元名册，之后所有配对、节点注册和吊销都写入名册。
 
-## 根入口与 `molchuan roster reset`
+## 根入口与 `trizano-carbon roster reset`
 
 第一个初始化名册的入口是整个名册的**根入口**，它的 `identity.pem` 公钥作为 `roster_root` 写入所有入口和节点的数据库。平时根入口和普通入口权力相同（都能签 `Add` / `Remove` 和会话票据），但只有持有根密钥的机器能签发新纪元（`Epoch`）。
 
-当某个入口被攻破、私钥泄露，且你担心它已偷偷签入未知设备或入口时，除了在其余入口将其移除外，还可以用根入口开启新纪元彻底清理（`server/cmd/molchuan/roster.go`、`server/hub/roster.go`）：
+当某个入口被攻破、私钥泄露，且你担心它已偷偷签入未知设备或入口时，除了在其余入口将其移除外，还可以用根入口开启新纪元彻底清理（`server/cmd/trizano-carbon/roster.go`、`server/hub/roster.go`）：
 
 ```bash
 # 1. 先停止根入口上的 hub（hub 运行时 admin.sock 可连通，命令会拒绝执行）
 # 2. 在根入口上执行，--drop 可重复多次，格式为 devices/ID、nodes/ID 或 entries/ID
-molchuan roster reset [--data ~/.1molchuan/hub] --drop entries/<被攻破入口ID>
+trizano-carbon roster reset [--data ~/.trizano/hub] --drop entries/<被攻破入口ID>
 
 # 3. 重新启动根入口 hub，它会自动把新纪元同步给所有在线节点与其余入口
 ```
 
-> 根入口机器损坏后，其他入口仍可正常提供日常服务，但你将永远失去开启新纪元的能力。因此务必使用 `molchuan backup` 定期把根入口的 `identity.pem` 与 `hub.db` 加密备份到其他地方，见 [部署与运维](Deployment.md)。
+> 根入口机器损坏后，其他入口仍可正常提供日常服务，但你将永远失去开启新纪元的能力。因此务必使用 `trizano-carbon backup` 定期把根入口的 `identity.pem` 与 `hub.db` 加密备份到其他地方，见 [部署与运维](Deployment.md)。
 
-## 新增入口（`molchuan entry join`）
+## 新增入口（`trizano-carbon entry join`）
 
-在第二台机器（例如一台公网 VPS）上加入已有入口的名册，流程与反向节点注册共用 `NodeEnrollmentService`（`Role = ENROLLMENT_ROLE_ENTRY`），实现位于 `server/cmd/molchuan/entry.go` 和 `server/hub/entry.go`：
+在第二台机器（例如一台公网 VPS）上加入已有入口的名册，流程与反向节点注册共用 `NodeEnrollmentService`（`Role = ENROLLMENT_ROLE_ENTRY`），实现位于 `server/cmd/trizano-carbon/entry.go` 和 `server/hub/entry.go`：
 
 1. **准备对外 HTTPS 地址**：先在这台机器上配好 Tailscale Serve、Cloudflare Tunnel 或 Caddy，确保所有节点和客户端都能访问到它的 HTTPS 地址（例如 `https://code2.example.com`）。
 2. **在空数据目录执行加入**：
 
 ```bash
-molchuan entry join https://已有入口地址 --origin https://code2.example.com [--data DIR]
+trizano-carbon entry join https://已有入口地址 --origin https://code2.example.com [--data DIR]
 ```
 
 如果目标 `--data` 目录里已经有名册，命令会拒绝执行；该机器曾跑过独立 hub 时请指定新的 `--data` 目录，或在确认废弃旧状态后清空。命令会验证已有入口的 `Hello` 签名，打印 6 位验证码。
-3. **批准加入**：在已有入口的 Web/安卓审批卡片输入 6 位码，或在已有入口本机运行 `molchuan approve <6 位码>`。**批准一个入口即信任它签名册和签发会话票据**，只批准你完全信任的机器。
+3. **批准加入**：在已有入口的 Web/安卓审批卡片输入 6 位码，或在已有入口本机运行 `trizano-carbon approve <6 位码>`。**批准一个入口即信任它签名册和签发会话票据**，只批准你完全信任的机器。
 4. **启动新入口**：批准完成后，新入口会校验收到的名册中确实包含自己，将 `roster_root` 与全部名册声明写入 `hub.db`。随后按常规方式启动（如 VPS 不跑本机智能体则加 `--no-local-node`）：
 
 ```bash
-molchuan --origin https://code2.example.com --no-local-node [--data DIR]
+trizano-carbon --origin https://code2.example.com --no-local-node [--data DIR]
 ```
 
-注意两个 `--origin` 的分工：`entry join --origin` 把地址登记进名册，让节点和客户端知道去哪里连这台入口；启动参数 `molchuan --origin` 决定浏览器可以用哪些源地址登录和使用 WebSocket。两者通常填写相同的 HTTPS 地址。
+注意两个 `--origin` 的分工：`entry join --origin` 把地址登记进名册，让节点和客户端知道去哪里连这台入口；启动参数 `trizano-carbon --origin` 决定浏览器可以用哪些源地址登录和使用 WebSocket。两者通常填写相同的 HTTPS 地址。
 
 ## 名册同步机制
 
@@ -109,9 +109,9 @@ molchuan --origin https://code2.example.com --no-local-node [--data DIR]
 
 节点连向多入口的配置保存在 `<root>/entries.json`（`0600`，见 `server/node/join.go`），里面记录两件事：
 - `root`：名册的根公钥（SPKI DER）。
-- `bootstrap`：最初执行 `molchuan-node join` 时经过的引导入口（`origin`、`public_key`、`node_id`），在节点尚未同步到完整名册前使用。
+- `bootstrap`：最初执行 `trizano-h3 join` 时经过的引导入口（`origin`、`public_key`、`node_id`），在节点尚未同步到完整名册前使用。
 
-旧版本遗留的 `<root>/hub.json` 会在 `molchuan-node serve` 或 `join` 启动时自动转换为 `entries.json`（原 hub 公钥同时作为 `root` 和 `bootstrap.public_key`）并删除旧文件。
+旧版本遗留的 `<root>/hub.json` 会在 `trizano-h3 serve` 或 `join` 启动时自动转换为 `entries.json`（原 hub 公钥同时作为 `root` 和 `bootstrap.public_key`）并删除旧文件。
 
 守护进程启动后，`connectors`（`server/node/connect.go`）会自动按名册维护出站连接：
 - **多路并发接入**：为名册中每一个 `origin` 非空的有效入口各起一个反向连接器；本机节点和 SSH 节点在同步到名册后，也会主动向名册里的**其他**入口发起反向连接，因此无需在新入口上重新配置 SSH。

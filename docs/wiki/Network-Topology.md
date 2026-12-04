@@ -15,9 +15,9 @@ flowchart LR
     end
 
     Proxy["HTTPS 反代 / 隧道（Tailscale Serve · Cloudflare Tunnel · Caddy）"]
-    Hub["入口 hub (molchuan)：127.0.0.1:47900 · admin.sock"]
+    Hub["入口 hub (trizano-carbon)：127.0.0.1:47900 · admin.sock"]
 
-    subgraph Nodes["节点 (molchuan-node)"]
+    subgraph Nodes["节点 (trizano-h3)"]
         Local["本机节点：attach ⇄ run/node.sock"]
         SSH["SSH 节点 (Linux/macOS)：ssh stdio ⇄ attach"]
         WSL["WSL 分发节点：[ssh] wsl.exe --exec attach"]
@@ -49,13 +49,13 @@ Trizano 按网络位置将连接分为客户端接入和五类节点接入，每
 
 ### hub → 本机节点
 
-由 hub 主动发起（`LocalDialer`，`server/hub/nodes/dial.go`）。hub 直接拉起子进程 `molchuan-node attach`，`attach` 连接 `~/.1molchuan/node/run/node.sock`（若守护进程未运行则先将其以分离进程拉起），把子进程的 stdin/stdout 桥接到该 Unix socket，hub 在这条 stdio 管道上运行 h2c 客户端。
+由 hub 主动发起（`LocalDialer`，`server/hub/nodes/dial.go`）。hub 直接拉起子进程 `trizano-h3 attach`，`attach` 连接 `~/.trizano/node/run/node.sock`（若守护进程未运行则先将其以分离进程拉起），把子进程的 stdin/stdout 桥接到该 Unix socket，hub 在这条 stdio 管道上运行 h2c 客户端。
 
 - **认证**：依赖本机文件系统权限——节点目录为 `0700`，`run/node.sock` 权限为 `0600`，仅当前操作系统用户可连接，该通道同时带有“属主通道”标记。
 
 ### hub → SSH 节点（Linux / macOS）
 
-由 hub 主动发起（`RemoteDialer`，`server/hub/nodes/remote.go`）。hub 调用系统 `ssh -T`（Unix 上启用 `ControlMaster=auto`、`ControlPersist=10m`，socket 位于 `<data>/ssh/%C`，见 `server/hub/sshx/sshx.go`）在远端执行 `<remote-dir>/bin/<build>/molchuan-node attach --root <remote-dir>/node`。hub 将 ssh 子进程的 stdin/stdout 封装为 `net.Conn` 并在上面跑 h2c。
+由 hub 主动发起（`RemoteDialer`，`server/hub/nodes/remote.go`）。hub 调用系统 `ssh -T`（Unix 上启用 `ControlMaster=auto`、`ControlPersist=10m`，socket 位于 `<data>/ssh/%C`，见 `server/hub/sshx/sshx.go`）在远端执行 `<remote-dir>/bin/<build>/trizano-h3 attach --root <remote-dir>/node`。hub 将 ssh 子进程的 stdin/stdout 封装为 `net.Conn` 并在上面跑 h2c。
 
 - **认证**：完全复用 OpenSSH 的密钥、`ssh-agent`、`~/.ssh/config` 与远端文件权限。
 - **保活与断线恢复**：h2c 空闲 10 秒发送 ping，5 秒无应答或写入超时即断开连接，hub 关闭该主机的 `ControlMaster` 后按 1 秒到 30 秒指数退避重连（连接稳定 1 分钟后重置退避，见 `server/hub/nodes/node.go`）。
@@ -63,12 +63,12 @@ Trizano 按网络位置将连接分为客户端接入和五类节点接入，每
 ### hub → WSL 分发节点
 
 由 hub 主动发起，同样复用 `RemoteDialer` 的 stdio + h2c 链路：
-- hub 在 Windows 本机时，直接运行 `wsl.exe -d <distro> --exec <remote-dir>/bin/<build>/molchuan-node attach --root <remote-dir>/node`（附带 `WSL_UTF8=1`）。
+- hub 在 Windows 本机时，直接运行 `wsl.exe -d <distro> --exec <remote-dir>/bin/<build>/trizano-h3 attach --root <remote-dir>/node`（附带 `WSL_UTF8=1`）。
 - 远端 Windows 机器上的 WSL，经 `ssh <host> wsl.exe -d <distro> --exec …` 启动。认证仍依赖本机权限或 OpenSSH。
 
 ### hub → Windows 原生节点
 
-由 hub 主动发起（`server/hub/nodes/windows.go`）。安装和升级走 `sftp -b -`；运行期由 hub 经 OpenSSH 执行 `.\.1molchuan\bin\<build>\molchuan-node.exe attach --root .\.1molchuan\node`（支持 `cmd.exe`、Windows PowerShell、PowerShell 7），在 stdio 上跑 h2c。认证依赖 OpenSSH。
+由 hub 主动发起（`server/hub/nodes/windows.go`）。安装和升级走 `sftp -b -`；运行期由 hub 经 OpenSSH 执行 `.\.trizano\bin\<build>\trizano-h3.exe attach --root .\.trizano\node`（支持 `cmd.exe`、Windows PowerShell、PowerShell 7），在 stdio 上跑 h2c。认证依赖 OpenSSH。
 
 ### 反向节点 → hub
 
@@ -127,9 +127,9 @@ hub 不为节点 API 编写逐个方法转发代码，而是在 `server/hub/node
 ```mermaid
 sequenceDiagram
     participant Agent as 源节点智能体进程
-    participant SrcNode as 源节点 (molchuan-node)
-    participant Hub as 入口 hub (molchuan)
-    participant DstNode as 目标节点 (molchuan-node)
+    participant SrcNode as 源节点 (trizano-h3)
+    participant Hub as 入口 hub (trizano-carbon)
+    participant DstNode as 目标节点 (trizano-h3)
 
     Note over SrcNode,Hub: 节点上线时 hub 已主动打开 SystemService.OpenControlBridge 双向流
 
@@ -152,13 +152,13 @@ sequenceDiagram
 
 | 地址 / 路径 | 所属进程 | 监听方式 | 说明 |
 |---|---|---|---|
-| `127.0.0.1:47900` | `molchuan`（hub） | TCP loopback | hub 默认 Web UI 与 API 端口，可通过 `--listen` 修改（`server/cmd/molchuan/main.go`） |
+| `127.0.0.1:47900` | `trizano-carbon`（hub） | TCP loopback | hub 默认 Web UI 与 API 端口，可通过 `--listen` 修改（`server/cmd/trizano-carbon/main.go`） |
 | `127.0.0.1:47910` | 桌面端 standalone 内置 hub | TCP loopback（可选 `0.0.0.0`） | 桌面端单机模式内置 hub 默认端口，可在设置中调整，被占时顺延探测（`desktop-go/internal/store/store.go`） |
 | `127.0.0.1:47801` | 桌面端本地代理 | TCP loopback | 桌面端 WebView 本地代理默认端口，被占时自动退回随机端口（`desktop-go/internal/desktop/desktop.go`） |
 | `127.0.0.1:5733` | Vite 开发服务器 | TCP loopback | 仅开发期 `make dev-web` 使用，代理 `/molchuan.hub.v1.` 和 `/nodes/` 到 `47900`（`web/vite.config.ts`） |
 | `127.0.0.1:<port>` | 桌面端 / 安卓预览转发器 | TCP loopback | 预览远端开发服务器时按需监听的同号端口，经 `PreviewService/Dial` 隧道转发 |
-| `~/.1molchuan/hub/admin.sock` | `molchuan`（hub） | Unix socket | 属主管理通道，位于 `0700` 数据目录内，挂载 `DeviceService` 与 `NodeService`（`server/hub/hub.go`） |
-| `~/.1molchuan/hub/ssh/%C` | OpenSSH 客户端 | Unix socket | SSH `ControlMaster` 复用 socket，Windows 上不创建（`server/hub/sshx/sshx.go`） |
-| `~/.1molchuan/node/run/node.sock` | `molchuan-node` | Unix socket（`0600`） | 节点属主通道（h2c），供 `attach`、`stop`、`admin` 使用，`Shutdown` 仅认此通道（`server/node/daemon.go`） |
-| `~/.1molchuan/node/orch/s.sock` | `molchuan-node` | Unix socket（`0600`） | 智能体编排通道（h2c），仅挂载 `POST /internal/orch/{method}`，供沙箱内智能体使用（`server/node/daemon.go`） |
-| `~/.1molchuan/node/run/tmux.sock` | `tmux`（由节点管理） | Unix socket | 主机有 `tmux` 时用于持久化终端会话的专用 socket（`server/node/node.go`） |
+| `~/.trizano/hub/admin.sock` | `trizano-carbon`（hub） | Unix socket | 属主管理通道，位于 `0700` 数据目录内，挂载 `DeviceService` 与 `NodeService`（`server/hub/hub.go`） |
+| `~/.trizano/hub/ssh/%C` | OpenSSH 客户端 | Unix socket | SSH `ControlMaster` 复用 socket，Windows 上不创建（`server/hub/sshx/sshx.go`） |
+| `~/.trizano/node/run/node.sock` | `trizano-h3` | Unix socket（`0600`） | 节点属主通道（h2c），供 `attach`、`stop`、`admin` 使用，`Shutdown` 仅认此通道（`server/node/daemon.go`） |
+| `~/.trizano/node/orch/s.sock` | `trizano-h3` | Unix socket（`0600`） | 智能体编排通道（h2c），仅挂载 `POST /internal/orch/{method}`，供沙箱内智能体使用（`server/node/daemon.go`） |
+| `~/.trizano/node/run/tmux.sock` | `tmux`（由节点管理） | Unix socket | 主机有 `tmux` 时用于持久化终端会话的专用 socket（`server/node/node.go`） |

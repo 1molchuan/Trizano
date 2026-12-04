@@ -18,7 +18,7 @@ flowchart LR
     U --> P3["路径三：连到已有的 hub"]
 
     P1 --> D1["选「本机独立端点」\n自动初始化并登录"]
-    P2 --> D2["部署 molchuan + HTTPS\n见 部署指南"]
+    P2 --> D2["部署 trizano-carbon + HTTPS\n见 部署指南"]
     P3 --> D3["浏览器 / 安卓 / 桌面端\n输入地址并 6 位码配对"]
 ```
 
@@ -26,7 +26,7 @@ flowchart LR
 
 如果你只想先在当前这台电脑上用，不想折腾服务器和域名，直接安装 Trizano 桌面端即可。
 
-Trizano 默认提供 MyGo 版桌面端（源码见 `desktop-go/`），在「本机独立端点」（standalone）模式下会直接在应用进程内运行一个 hub，并拉起随包附带的本机 `molchuan-node` 节点（见 `desktop-go/internal/standalone/standalone.go`），开箱即用。
+Trizano 默认提供 MyGo 版桌面端（源码见 `desktop-go/`），在「本机独立端点」（standalone）模式下会直接在应用进程内运行一个 hub，并拉起随包附带的本机 `trizano-h3` 节点（见 `desktop-go/internal/standalone/standalone.go`），开箱即用。
 
 1. 前往 GitHub 仓库 `1molchuan/Trizano` 的 **Releases** 页面下载对应系统的安装包（文件名与格式见 `.github/workflows/desktop.yml` 和 `.github/workflows/desktop-go.yml`）：
 
@@ -46,7 +46,7 @@ Trizano 默认提供 MyGo 版桌面端（源码见 `desktop-go/`），在「本�
 
 ### 路径二：一台常开机器跑 hub，浏览器和手机随时访问
 
-如果你有一台常开的 Mac mini 或 Linux VPS，希望把家里电脑和多台服务器统一起来、出门用手机也能操控，可以在那台常开机器上独立部署 `molchuan`（hub），再通过 Tailscale Serve、Cloudflare Tunnel 或 Caddy 配好 HTTPS 地址并设置 `--origin`，最后用浏览器、手机或桌面端接入。
+如果你有一台常开的 Mac mini 或 Linux VPS，希望把家里电脑和多台服务器统一起来、出门用手机也能操控，可以在那台常开机器上独立部署 `trizano-carbon`（hub），再通过 Tailscale Serve、Cloudflare Tunnel 或 Caddy 配好 HTTPS 地址并设置 `--origin`，最后用浏览器、手机或桌面端接入。
 
 详细的服务安装、常驻模板、HTTPS 配置和添加远程节点步骤，见 [部署](Deployment.md)。
 
@@ -72,10 +72,10 @@ Trizano 默认提供 MyGo 版桌面端（源码见 `desktop-go/`），在「本�
 
 ```bash
 # 查看当前等待批准的请求（可选）
-molchuan pairings
+trizano-carbon pairings
 
 # 用屏幕上显示的 6 位码批准
-molchuan approve 123456
+trizano-carbon approve 123456
 ```
 
 批准后几秒内，新设备就会自动签发凭据并进入主界面。之后再次登录时，浏览器点 **「用 passkey 登录」**、安卓点 **「验证指纹并登录」**、桌面端点 **「使用当前设备密钥登录」** 即可，不再需要重新配对。关于密钥钉扎与安全模型详见 [安全与授权](Security.md)。
