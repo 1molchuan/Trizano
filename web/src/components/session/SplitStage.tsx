@@ -471,7 +471,7 @@ function SplitLeafView({
     [leaf.id, isMulti, singleOnly, canSplitRight, canSplitDown, edges.top, edges.left, edges.right],
   );
 
-  const hasSessionDrag = (e: DragEvent) => Array.from(e.dataTransfer.types).includes("application/x-molchuan-session");
+  const hasSessionDrag = (e: DragEvent) => Array.from(e.dataTransfer.types).includes("application/x-trizano-session");
 
   const onDragOver = (e: DragEvent<HTMLDivElement>) => {
     if (!hasSessionDrag(e)) return;
@@ -491,7 +491,7 @@ function SplitLeafView({
   const onDrop = (e: DragEvent<HTMLDivElement>) => {
     const zone = dropZone;
     setDropZone(null);
-    const raw = e.dataTransfer.getData("application/x-molchuan-session");
+    const raw = e.dataTransfer.getData("application/x-trizano-session");
     if (!raw) return;
     e.preventDefault();
     const target = parseSessionDrag(raw);

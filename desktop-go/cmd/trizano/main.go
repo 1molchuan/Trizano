@@ -18,11 +18,11 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"github.com/1molchuan/1molchuan-code/desktop-go/internal/desktop"
-	"github.com/1molchuan/1molchuan-code/desktop-go/internal/forward"
-	"github.com/1molchuan/1molchuan-code/desktop-go/internal/proxy"
-	"github.com/1molchuan/1molchuan-code/desktop-go/internal/standalone"
-	"github.com/1molchuan/1molchuan-code/desktop-go/internal/store"
+	"github.com/1molchuan/trizano/desktop-go/internal/desktop"
+	"github.com/1molchuan/trizano/desktop-go/internal/forward"
+	"github.com/1molchuan/trizano/desktop-go/internal/proxy"
+	"github.com/1molchuan/trizano/desktop-go/internal/standalone"
+	"github.com/1molchuan/trizano/desktop-go/internal/store"
 )
 
 const appName = "Trizano"
@@ -233,7 +233,7 @@ func buildPreloadScript(info desktop.DesktopInfo) string {
 	if err != nil {
 		panic(err)
 	}
-	return fmt.Sprintf(`window.__MOLCHUAN_DESKTOP_INFO__ = %s;
+	return fmt.Sprintf(`window.__TRIZANO_DESKTOP_INFO__ = %s;
 (() => {
   const css = '[data-drag-region]:not([data-drag-region="false"]) { --app-region: drag; }\n' +
     '[data-drag-region="false"], [role="button"], [role="menuitem"], [role="tab"] { --app-region: no-drag; }';

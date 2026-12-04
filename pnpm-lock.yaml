@@ -209,15 +209,15 @@ importers:
       '@connectrpc/connect-web':
         specifier: ^2.3.0
         version: 2.3.0(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.3.0(@bufbuild/protobuf@2.17.0))
-      '@molchuan/proto':
-        specifier: workspace:*
-        version: link:../packages/proto-ts
       '@shikijs/monaco':
         specifier: ^4.6.0
         version: 4.6.0
       '@tanstack/react-router':
         specifier: ^1.170.46
         version: 1.170.46(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@trizano/proto':
+        specifier: workspace:*
+        version: link:../packages/proto-ts
       '@xterm/addon-fit':
         specifier: ^0.11.0
         version: 0.11.0

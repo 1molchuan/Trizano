@@ -22,10 +22,10 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { NodeState } from "@molchuan/proto/hub/v1/node";
-import type { Item } from "@molchuan/proto/node/v1/item";
-import { SessionState, type Session } from "@molchuan/proto/node/v1/session";
-import type { Workspace } from "@molchuan/proto/node/v1/workspace";
+import { NodeState } from "@trizano/proto/hub/v1/node";
+import type { Item } from "@trizano/proto/node/v1/item";
+import { SessionState, type Session } from "@trizano/proto/node/v1/session";
+import type { Workspace } from "@trizano/proto/node/v1/workspace";
 
 import { activeEditor, EDITOR_LANGUAGES, languageLabel, useEditorStatus, type EditorStatus, type EolKind } from "~/components/editor";
 import { EditorArea } from "~/components/ide/EditorArea";

@@ -9,10 +9,10 @@ import (
 	"connectrpc.com/connect/v2"
 	"github.com/coder/websocket"
 
-	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
-	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1/nodev1connect"
-	"github.com/1molchuan/1molchuan-code/server/hub"
+	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/gen/trizano/node/v1/nodev1connect"
+	"github.com/1molchuan/trizano/server/hub"
 )
 
 // TestSettingsThroughHub turns an agent off in the node's settings and sees
@@ -99,7 +99,7 @@ func TestScriptTerminalThroughHub(t *testing.T) {
 		t.Errorf("terminal %v", term.Terminal)
 	}
 
-	wsURL := "ws" + strings.TrimPrefix(th.url, "http") + "/nodes/" + th.local + "/molchuan.node.v1.TerminalService/AttachTerminal"
+	wsURL := "ws" + strings.TrimPrefix(th.url, "http") + "/nodes/" + th.local + "/trizano.node.v1.TerminalService/AttachTerminal"
 	conn, _, err := websocket.Dial(th.ctx, wsURL, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + th.token}}})
 	if err != nil {
 		t.Fatal(err)

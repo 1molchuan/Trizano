@@ -4,8 +4,8 @@
 // task working, waiting or done takes them from STATUS. Which agent it is
 // shows only in AgentIcon.
 
-import { PromptKind, PromptState, type Item } from "@molchuan/proto/node/v1/item";
-import { SessionState, type Session } from "@molchuan/proto/node/v1/session";
+import { PromptKind, PromptState, type Item } from "@trizano/proto/node/v1/item";
+import { SessionState, type Session } from "@trizano/proto/node/v1/session";
 
 import { useUnseenCompletion } from "~/lib/seen";
 import { cn } from "~/lib/utils";

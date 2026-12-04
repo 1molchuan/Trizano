@@ -18,9 +18,9 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
-	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1/nodev1connect"
-	"github.com/1molchuan/1molchuan-code/server/node/browser"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/gen/trizano/node/v1/nodev1connect"
+	"github.com/1molchuan/trizano/server/node/browser"
 )
 
 // wsaeconnrefused is Winsock's "connection refused"; on Windows
@@ -28,8 +28,8 @@ import (
 const wsaeconnrefused = syscall.Errno(10061)
 
 const (
-	annotateScriptPath = "/__molchuan/annotate.js"
-	annotateScriptTag  = `<script src="/__molchuan/annotate.js"></script>`
+	annotateScriptPath = "/__trizano/annotate.js"
+	annotateScriptTag  = `<script src="/__trizano/annotate.js"></script>`
 )
 
 //go:embed preview_bridge.js
@@ -40,7 +40,7 @@ var (
 	headTagRe           = regexp.MustCompile(`(?i)<head(\s[^>]*)?>`)
 )
 
-// previewService implements molchuan.node.v1.PreviewService: a byte tunnel to
+// previewService implements trizano.node.v1.PreviewService: a byte tunnel to
 // a loopback port on this node, optionally running an HTTP/1.1 reverse proxy
 // that injects the in-page annotation script.
 type previewService struct{}

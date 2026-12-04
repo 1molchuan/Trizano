@@ -47,7 +47,7 @@ Trizano 按网络位置将连接分为客户端接入和五类节点接入，每
 
 由客户端主动发起。外网经 Tailscale Serve、Cloudflare Tunnel 或 Caddy 终结 TLS 后转发至 `127.0.0.1:47900`；本机访问也可直连 `http://localhost:47900`。常规 RPC 与服务端流使用 Connect 协议（HTTP/1.1 或 h2c 均可），双向流（终端、预览、浏览器）走 WebSocket。
 
-- **认证**：浏览器通过 WebAuthn passkey 登录，后续携带 `molchuan_session` cookie（`HttpOnly; SameSite=Strict`）或 `Authorization: Bearer`；安卓与桌面端通过 P-256 设备密钥签名登录，配对时钉住 hub 公钥，每次进程首次向入口发 `mt1.` 票据前先验 `AuthService.Hello`。详细流程见 [安全模型](Security-zh.md)。
+- **认证**：浏览器通过 WebAuthn passkey 登录，后续携带 `trizano_session` cookie（`HttpOnly; SameSite=Strict`）或 `Authorization: Bearer`；安卓与桌面端通过 P-256 设备密钥签名登录，配对时钉住 hub 公钥，每次进程首次向入口发 `tt1.` 票据前先验 `AuthService.Hello`。详细流程见 [安全模型](Security-zh.md)。
 
 ### hub → 本机节点
 
@@ -77,8 +77,8 @@ Trizano 按网络位置将连接分为客户端接入和五类节点接入，每
 由节点守护进程主动出站发起（`ReverseConnector`，`server/node/connect.go` 与 `server/hub/enrollment.go`），可穿透 NAT、反向代理和 Cloudflare Tunnel：
 
 1. **握手取 challenge**：节点调用公开 RPC `NodeEnrollmentService.StartNodeConnect`，发送 `node_id`、32 字节 `client_nonce` 及本节点持有的名册声明；hub 返回一次性 `connect_id`、32 字节 `challenge`（30 秒有效）以及用 hub 私钥签名的证明。
-2. **验签升级 WebSocket**：节点用钉住的入口公钥验签通过后，以节点私钥签名绑定 hub 公钥的 `molchuan-connect-node-v2` 消息，携带 `X-Molchuan-Connect-Id` 和 `X-Molchuan-Node-Signature` 请求 `GET /nodes-connect`；hub 原子消费 challenge 并验签通过后升级为标准 WebSocket。
-3. **内层双向 TLS 1.3 + h2c**：在 WebSocket 二进制帧内再跑一层**钉住双方长期 P-256 公钥的双向 TLS 1.3**（ALPN `molchuan-node-h2`，15 秒握手超时），内层再承载 h2c 服务端，由 hub 的 `ReverseDialer` 作为 h2c 客户端复用所有节点 RPC。
+2. **验签升级 WebSocket**：节点用钉住的入口公钥验签通过后，以节点私钥签名绑定 hub 公钥的 `trizano-connect-node-v2` 消息，携带 `X-Trizano-Connect-Id` 和 `X-Trizano-Node-Signature` 请求 `GET /nodes-connect`；hub 原子消费 challenge 并验签通过后升级为标准 WebSocket。
+3. **内层双向 TLS 1.3 + h2c**：在 WebSocket 二进制帧内再跑一层**钉住双方长期 P-256 公钥的双向 TLS 1.3**（ALPN `trizano-node-h2`，15 秒握手超时），内层再承载 h2c 服务端，由 hub 的 `ReverseDialer` 作为 h2c 客户端复用所有节点 RPC。
 4. **保活**：hub 侧 h2c 保持 10 秒空闲 ping / 5 秒超时，节点侧另加每 30 秒一次 `ws.Ping`（10 秒超时），可避免 Cloudflare 等代理约 100 秒空闲断连。
 
 ## 按路径前缀反向代理与三条 WebSocket 双向流
@@ -97,9 +97,9 @@ hub 不为节点 API 编写逐个方法转发代码，而是在 `server/hub/node
 
 | 过程路径（位于 `/nodes/{node}` 下） | 消息类型 | 用途 | 源码 |
 |---|---|---|---|
-| `/molchuan.node.v1.TerminalService/AttachTerminal` | `AttachTerminalRequest` / `AttachTerminalResponse` | PTY 终端与智能体原生 TUI 的实时输入输出与 resize | `server/hub/nodes/terminal.go` |
-| `/molchuan.node.v1.PreviewService/Dial` | `DialRequest` / `DialResponse` | 将远端节点 `127.0.0.1:<port>` 的开发服务器字节流隧道映射到客户端本机同号端口，支持 `close_write` 半关闭 | `server/hub/nodes/preview.go` |
-| `/molchuan.node.v1.BrowserService/AttachTab` | `AttachTabRequest` / `AttachTabResponse` | 节点托管无头浏览器的画面帧串流与键鼠/触控输入 | `server/hub/nodes/browser.go` |
+| `/trizano.node.v1.TerminalService/AttachTerminal` | `AttachTerminalRequest` / `AttachTerminalResponse` | PTY 终端与智能体原生 TUI 的实时输入输出与 resize | `server/hub/nodes/terminal.go` |
+| `/trizano.node.v1.PreviewService/Dial` | `DialRequest` / `DialResponse` | 将远端节点 `127.0.0.1:<port>` 的开发服务器字节流隧道映射到客户端本机同号端口，支持 `close_write` 半关闭 | `server/hub/nodes/preview.go` |
+| `/trizano.node.v1.BrowserService/AttachTab` | `AttachTabRequest` / `AttachTabResponse` | 节点托管无头浏览器的画面帧串流与键鼠/触控输入 | `server/hub/nodes/browser.go` |
 
 三条隧道共用同一套桥接约定：
 - **Origin 校验与帧格式**：仅允许与请求 `Host` 同源或命中 hub `--origin` 列表的来源；取消默认 32 KiB 帧大小限制（`SetReadLimit(-1)`）；每条二进制 WebSocket 帧对应一条未加额外封包的 protobuf 消息。
@@ -107,7 +107,7 @@ hub 不为节点 API 编写逐个方法转发代码，而是在 `server/hub/node
 
 ## 事件流
 
-客户端全局只向 hub 打开一条服务端流 `molchuan.hub.v1.EventService/Watch`，随请求带上入口游标和各节点的 `{boot, seq}` 游标。hub 自身只缓存入口级事件（节点上下线、配对、注册请求、名册变动），同时为每个在线节点向节点侧另开一条 `node.v1.EventService/Watch`，把节点事件包装成 `node_event` 转发给客户端，空闲时每 10 秒发送一次 `heartbeat`。游标续传、回放窗口与分级重拉详见 [事件与同步](Event-Sync-zh.md)。
+客户端全局只向 hub 打开一条服务端流 `trizano.hub.v1.EventService/Watch`，随请求带上入口游标和各节点的 `{boot, seq}` 游标。hub 自身只缓存入口级事件（节点上下线、配对、注册请求、名册变动），同时为每个在线节点向节点侧另开一条 `node.v1.EventService/Watch`，把节点事件包装成 `node_event` 转发给客户端，空闲时每 10 秒发送一次 `heartbeat`。游标续传、回放窗口与分级重拉详见 [事件与同步](Event-Sync-zh.md)。
 
 ## 桌面端 47801 本地代理
 
@@ -117,8 +117,8 @@ hub 不为节点 API 编写逐个方法转发代码，而是在 `server/hub/node
 - **窗口隔离**：校验每个请求的 `Host` 必须等于自身监听地址，存在 `Origin` 头时必须等于自身 `http://127.0.0.1:<port>`，否则返回 `403`，阻断 DNS rebinding 与跨站访问。
 - **三项职责**：
   1. 提供内嵌的 Web 静态资源。
-  2. 提供 `/_desktop/*` 控制接口（模式切换、standalone 内置 hub 启停、设备密钥签名、原生通知与角标、本机预览端口转发等），所有调用必须携带每次启动随机生成的请求头 `X-Molchuan-Desktop-Secret`。
-  3. 将 `/molchuan.*` 和 `/nodes/*`（含三条 WebSocket）反向代理到当前入口，自动注入本地保存的 `mt1.` 票据、剥离响应中的 `Set-Cookie` 与 `X-Molchuan-Token`（续期票据由代理拦截保存），并在多入口模式下负责 `Hello` 验签与故障切换。
+  2. 提供 `/_desktop/*` 控制接口（模式切换、standalone 内置 hub 启停、设备密钥签名、原生通知与角标、本机预览端口转发等），所有调用必须携带每次启动随机生成的请求头 `X-Trizano-Desktop-Secret`。
+  3. 将 `/trizano.*` 和 `/nodes/*`（含三条 WebSocket）反向代理到当前入口，自动注入本地保存的 `tt1.` 票据、剥离响应中的 `Set-Cookie` 与 `X-Trizano-Token`（续期票据由代理拦截保存），并在多入口模式下负责 `Hello` 验签与故障切换。
 
 桌面端还内置了预览端口转发器（`desktop-go/internal/forward`）：打开开发服务器预览时在客户端本机监听同号 `127.0.0.1:<port>`（占用即报错、不换端口，以保持 CORS / OAuth 回调一致），每条本地 TCP 连接打开一条到 hub 的 `PreviewService/Dial` WebSocket 隧道。
 
@@ -157,7 +157,7 @@ sequenceDiagram
 | `127.0.0.1:47900` | `trizano-carbon`（hub） | TCP loopback | hub 默认 Web UI 与 API 端口，可通过 `--listen` 修改（`server/cmd/trizano-carbon/main.go`） |
 | `127.0.0.1:47910` | 桌面端 standalone 内置 hub | TCP loopback（可选 `0.0.0.0`） | 桌面端单机模式内置 hub 默认端口，可在设置中调整，被占时顺延探测（`desktop-go/internal/store/store.go`） |
 | `127.0.0.1:47801` | 桌面端本地代理 | TCP loopback | 桌面端 WebView 本地代理默认端口，被占时自动退回随机端口（`desktop-go/internal/desktop/desktop.go`） |
-| `127.0.0.1:5733` | Vite 开发服务器 | TCP loopback | 仅开发期 `make dev-web` 使用，代理 `/molchuan.hub.v1.` 和 `/nodes/` 到 `47900`（`web/vite.config.ts`） |
+| `127.0.0.1:5733` | Vite 开发服务器 | TCP loopback | 仅开发期 `make dev-web` 使用，代理 `/trizano.hub.v1.` 和 `/nodes/` 到 `47900`（`web/vite.config.ts`） |
 | `127.0.0.1:<port>` | 桌面端 / 安卓预览转发器 | TCP loopback | 预览远端开发服务器时按需监听的同号端口，经 `PreviewService/Dial` 隧道转发 |
 | `~/.trizano/hub/admin.sock` | `trizano-carbon`（hub） | Unix socket | 属主管理通道，位于 `0700` 数据目录内，挂载 `DeviceService` 与 `NodeService`（`server/hub/hub.go`） |
 | `~/.trizano/hub/ssh/%C` | OpenSSH 客户端 | Unix socket | SSH `ControlMaster` 复用 socket，Windows 上不创建（`server/hub/sshx/sshx.go`） |

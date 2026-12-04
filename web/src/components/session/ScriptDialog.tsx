@@ -4,7 +4,7 @@
 import { PlusIcon, Trash2Icon } from "lucide-react";
 import { useRef, useState } from "react";
 
-import { ScriptIcon, ScriptSource, type ProjectScript, type Workspace } from "@molchuan/proto/node/v1/workspace";
+import { ScriptIcon, ScriptSource, type ProjectScript, type Workspace } from "@trizano/proto/node/v1/workspace";
 
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog";

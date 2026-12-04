@@ -11,7 +11,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
 var viewerSeq atomic.Uint64
@@ -503,7 +503,7 @@ func (v *Viewer) hitTest(ctx context.Context, x, y float32) error {
 		return err
 	}
 	var hit jsHitResult
-	expr := fmt.Sprintf("window.__molchuanAnnotate.hit(%v, %v)", x, y)
+	expr := fmt.Sprintf("window.__trizanoAnnotate.hit(%v, %v)", x, y)
 	if err := evalJSON(ctx, cdp, sid, expr, &hit); err != nil {
 		return err
 	}

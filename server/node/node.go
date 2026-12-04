@@ -1,5 +1,5 @@
 // Package node is the per-machine daemon: it runs agent sessions and serves
-// the molchuan.node.v1 API to the hub.
+// the trizano.node.v1 API to the hub.
 package node
 
 import (
@@ -18,18 +18,18 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
-	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1/nodev1connect"
-	"github.com/1molchuan/1molchuan-code/server/internal/buildid"
-	"github.com/1molchuan/1molchuan-code/server/internal/eventlog"
-	"github.com/1molchuan/1molchuan-code/server/internal/orch"
-	"github.com/1molchuan/1molchuan-code/server/internal/version"
-	"github.com/1molchuan/1molchuan-code/server/node/browser"
-	"github.com/1molchuan/1molchuan-code/server/node/files"
-	"github.com/1molchuan/1molchuan-code/server/node/review"
-	"github.com/1molchuan/1molchuan-code/server/node/session"
-	"github.com/1molchuan/1molchuan-code/server/node/store"
-	"github.com/1molchuan/1molchuan-code/server/node/terminal"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/gen/trizano/node/v1/nodev1connect"
+	"github.com/1molchuan/trizano/server/internal/buildid"
+	"github.com/1molchuan/trizano/server/internal/eventlog"
+	"github.com/1molchuan/trizano/server/internal/orch"
+	"github.com/1molchuan/trizano/server/internal/version"
+	"github.com/1molchuan/trizano/server/node/browser"
+	"github.com/1molchuan/trizano/server/node/files"
+	"github.com/1molchuan/trizano/server/node/review"
+	"github.com/1molchuan/trizano/server/node/session"
+	"github.com/1molchuan/trizano/server/node/store"
+	"github.com/1molchuan/trizano/server/node/terminal"
 )
 
 const (

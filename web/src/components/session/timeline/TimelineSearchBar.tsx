@@ -1,7 +1,7 @@
 import { ChevronDownIcon, ChevronUpIcon, SearchIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import type { Item } from "@molchuan/proto/node/v1/item";
+import type { Item } from "@trizano/proto/node/v1/item";
 
 import { Button } from "~/components/ui/button";
 import { useSetting } from "~/lib/settings";

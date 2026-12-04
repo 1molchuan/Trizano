@@ -1,11 +1,11 @@
 package top.onemolchuan.code.state
 
 import com.google.protobuf.Timestamp
-import molchuan.node.v1.Item
-import molchuan.node.v1.ItemDelta
-import molchuan.node.v1.ItemsChanged
-import molchuan.node.v1.Session
-import molchuan.node.v1.SlashCommand
+import trizano.node.v1.Item
+import trizano.node.v1.ItemDelta
+import trizano.node.v1.ItemsChanged
+import trizano.node.v1.Session
+import trizano.node.v1.SlashCommand
 
 /**
  * An opened session's items and reported slash commands at revision rev.

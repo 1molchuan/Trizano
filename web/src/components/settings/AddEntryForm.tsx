@@ -1,7 +1,7 @@
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { useState } from "react";
 
-import type { Entry } from "@molchuan/proto/hub/v1/auth";
+import type { Entry } from "@trizano/proto/hub/v1/auth";
 
 import { Button } from "~/components/ui/button";
 import { DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogTitle } from "~/components/ui/dialog";

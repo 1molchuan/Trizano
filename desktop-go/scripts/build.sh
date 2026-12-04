@@ -20,7 +20,7 @@ else
   MYGO=(go run "github.com/egoist/mygo/cmd/mygo@${MYGO_VERSION}")
 fi
 
-VER_LDFLAG="-X github.com/1molchuan/1molchuan-code/server/internal/version.Version=${VERSION}"
+VER_LDFLAG="-X github.com/1molchuan/trizano/server/internal/version.Version=${VERSION}"
 
 cd "$DESKTOP_DIR"
 GOFLAGS="${GOFLAGS:+${GOFLAGS} }-tags=embedweb" \

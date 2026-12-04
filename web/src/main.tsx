@@ -45,7 +45,7 @@ import { runSync } from "~/state/sync";
 import "~/hooks/useTheme";
 import "./index.css";
 
-const SIDEBAR_WIDTH_KEY = "molchuan:sidebar-width";
+const SIDEBAR_WIDTH_KEY = "trizano:sidebar-width";
 const SIDEBAR_MIN_WIDTH = 13 * 16;
 const MAIN_MIN_WIDTH = 40 * 16;
 

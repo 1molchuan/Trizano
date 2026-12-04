@@ -13,14 +13,14 @@ import (
 	"testing"
 	"time"
 
-	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
-	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1/hubv1connect"
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
-	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1/nodev1connect"
-	"github.com/1molchuan/1molchuan-code/server/hub"
-	"github.com/1molchuan/1molchuan-code/server/hub/nodes"
-	"github.com/1molchuan/1molchuan-code/server/internal/buildid"
-	"github.com/1molchuan/1molchuan-code/server/node"
+	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
+	"github.com/1molchuan/trizano/server/gen/trizano/hub/v1/hubv1connect"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/gen/trizano/node/v1/nodev1connect"
+	"github.com/1molchuan/trizano/server/hub"
+	"github.com/1molchuan/trizano/server/hub/nodes"
+	"github.com/1molchuan/trizano/server/internal/buildid"
+	"github.com/1molchuan/trizano/server/node"
 )
 
 // TestSSHNode adds a machine over ssh — a throwaway sshd on 127.0.0.1 — and
@@ -82,7 +82,7 @@ func TestSSHNode(t *testing.T) {
 	// Ship another build: re-adding the machine installs it. The daemon,
 	// whose sessions survive in its state directory, keeps serving while the
 	// turn runs, its pending build shown, and is replaced once the turn ends.
-	build(t, distBin, "../cmd/trizano-h3", "-ldflags", "-X github.com/1molchuan/1molchuan-code/server/internal/version.Version=0.1.0-next")
+	build(t, distBin, "../cmd/trizano-h3", "-ldflags", "-X github.com/1molchuan/trizano/server/internal/version.Version=0.1.0-next")
 	nextBuild, _ := buildid.Of(distBin)
 	if nextBuild == firstBuild {
 		t.Fatal("rebuild kept the build id")

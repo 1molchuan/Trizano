@@ -5,8 +5,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/1molchuan/1molchuan-code/server/internal/ids"
-	"github.com/1molchuan/1molchuan-code/server/node/files"
+	"github.com/1molchuan/trizano/server/internal/ids"
+	"github.com/1molchuan/trizano/server/node/files"
 )
 
 // blobStore stores immutable baseline file contents addressed by SHA-256 under

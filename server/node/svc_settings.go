@@ -4,7 +4,7 @@ import (
 	"cmp"
 	"context"
 
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
 // The settings methods of systemService: GetSettings, UpdateSettings. They

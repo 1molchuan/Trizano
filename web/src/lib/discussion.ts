@@ -1,6 +1,6 @@
-import type { Agent } from "@molchuan/proto/node/v1/agent";
-import { DiscussionEntryKind, DiscussionVoteStatus, type DiscussionEntry } from "@molchuan/proto/node/v1/item";
-import type { DiscussionMode, DiscussionRole, Session } from "@molchuan/proto/node/v1/session";
+import type { Agent } from "@trizano/proto/node/v1/agent";
+import { DiscussionEntryKind, DiscussionVoteStatus, type DiscussionEntry } from "@trizano/proto/node/v1/item";
+import type { DiscussionMode, DiscussionRole, Session } from "@trizano/proto/node/v1/session";
 
 export const DISCUSSION_AGENT_ID = "discussion";
 

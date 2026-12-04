@@ -2,7 +2,7 @@ import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { BarChart3Icon, CoinsIcon, DownloadIcon, PlusIcon, RefreshCwIcon, SlidersHorizontalIcon, Trash2Icon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import type { GetUsageSummaryResponse, ModelPrice, UsageBucket } from "@molchuan/proto/hub/v1/usage";
+import type { GetUsageSummaryResponse, ModelPrice, UsageBucket } from "@trizano/proto/hub/v1/usage";
 
 import { AgentIcon } from "~/components/AgentIcon";
 import { IdeButton } from "~/components/ide/IdeButton";

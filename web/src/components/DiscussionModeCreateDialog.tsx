@@ -3,7 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { FileCode2Icon, SparklesIcon } from "lucide-react";
 import { useState } from "react";
 
-import type { DiscussionMode } from "@molchuan/proto/node/v1/session";
+import type { DiscussionMode } from "@trizano/proto/node/v1/session";
 
 import { ideLayout } from "~/components/ide/layout";
 import { ideLink } from "~/components/ide/route";

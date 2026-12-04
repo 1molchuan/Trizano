@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
 
-import { GetUsageSummaryResponseSchema } from "@molchuan/proto/hub/v1/usage";
+import { GetUsageSummaryResponseSchema } from "@trizano/proto/hub/v1/usage";
 
 vi.mock("~/rpc/client", () => ({ hub: {} }));
 

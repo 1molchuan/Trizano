@@ -7,11 +7,11 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
-	"github.com/1molchuan/1molchuan-code/server/node/driver"
-	"github.com/1molchuan/1molchuan-code/server/node/driver/acp"
-	"github.com/1molchuan/1molchuan-code/server/node/driver/claude"
-	"github.com/1molchuan/1molchuan-code/server/node/driver/codex"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/node/driver"
+	"github.com/1molchuan/trizano/server/node/driver/acp"
+	"github.com/1molchuan/trizano/server/node/driver/claude"
+	"github.com/1molchuan/trizano/server/node/driver/codex"
 )
 
 // factory makes an agent's driver that runs command, or the agent's usual

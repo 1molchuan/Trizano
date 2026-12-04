@@ -3,9 +3,9 @@
 import { BookmarkIcon, ClockIcon, MessageSquareIcon, PaperclipIcon, SparklesIcon, Trash2Icon, UsersIcon, XIcon, ZapIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useOptimistic, useRef, useState, useTransition, type DragEvent, type ReactNode } from "react";
 
-import type { Agent } from "@molchuan/proto/node/v1/agent";
-import type { Item } from "@molchuan/proto/node/v1/item";
-import { SendMode, SessionState, type Session, type UpdateSessionRequest } from "@molchuan/proto/node/v1/session";
+import type { Agent } from "@trizano/proto/node/v1/agent";
+import type { Item } from "@trizano/proto/node/v1/item";
+import { SendMode, SessionState, type Session, type UpdateSessionRequest } from "@trizano/proto/node/v1/session";
 
 import { AgentIcon } from "~/components/AgentIcon";
 import { Button } from "~/components/ui/button";
@@ -295,7 +295,7 @@ export function Composer({
 
   const dragKind = (e: DragEvent): false | "files" | "ref" => {
     const types = Array.from(e.dataTransfer.types);
-    if (types.includes("application/x-molchuan-session") || types.includes("application/x-molchuan-file")) return "ref";
+    if (types.includes("application/x-trizano-session") || types.includes("application/x-trizano-file")) return "ref";
     if (canAttach && types.includes("Files")) return "files";
     return false;
   };
@@ -366,7 +366,7 @@ export function Composer({
           dragDepth.current = 0;
           setDragging(false);
           if (kind === "ref") {
-            const rawSession = e.dataTransfer.getData("application/x-molchuan-session");
+            const rawSession = e.dataTransfer.getData("application/x-trizano-session");
             if (rawSession) {
               try {
                 const parsed = JSON.parse(rawSession) as { nodeId: string; sessionName: string; title: string };
@@ -377,7 +377,7 @@ export function Composer({
                 // ignore malformed drag payload
               }
             }
-            const filePath = e.dataTransfer.getData("application/x-molchuan-file");
+            const filePath = e.dataTransfer.getData("application/x-trizano-file");
             if (filePath) {
               insertAtCaret(`@${filePath} `);
               return;

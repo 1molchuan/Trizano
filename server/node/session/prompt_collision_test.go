@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
-	"github.com/1molchuan/1molchuan-code/server/node/driver"
-	"github.com/1molchuan/1molchuan-code/server/node/store"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/node/driver"
+	"github.com/1molchuan/trizano/server/node/store"
 )
 
 type collisionDriver struct {

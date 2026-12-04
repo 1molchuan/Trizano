@@ -2,7 +2,7 @@
 // of the message, files after an @ that starts a word.
 // Follows t3code (MIT License, see web/LICENSE-t3code): apps/web/src/composer-logic.ts.
 
-import type { SlashCommand } from "@molchuan/proto/node/v1/agent";
+import type { SlashCommand } from "@trizano/proto/node/v1/agent";
 
 /** start is the trigger character's index; end is where its word ends, which may be past the caret. */
 export type Trigger = { kind: "slash" | "mention" | "delegate"; query: string; start: number; end: number };

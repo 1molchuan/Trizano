@@ -47,7 +47,7 @@ Connections split into client-to-Hub access and five Node access modes. Below is
 
 Initiated by the client. External traffic terminates TLS at Tailscale Serve, Cloudflare Tunnel, or Caddy and forwards to `127.0.0.1:47900`; local access can connect directly to `http://localhost:47900`. Unary RPCs and server streams use Connect (over HTTP/1.1 or h2c), while bidirectional streams (terminal, preview, browser) use WebSockets.
 
-- **Authentication**: Browsers sign in with WebAuthn passkeys and send either the `molchuan_session` cookie (`HttpOnly; SameSite=Strict`) or `Authorization: Bearer`. Android and desktop clients authenticate by signing with a local P-256 device key, pin the Hub's public key during pairing, and verify `AuthService.Hello` before sending an `mt1.` ticket to an Entry for the first time in a process. See [Security Model](Security.md) for the full flow.
+- **Authentication**: Browsers sign in with WebAuthn passkeys and send either the `trizano_session` cookie (`HttpOnly; SameSite=Strict`) or `Authorization: Bearer`. Android and desktop clients authenticate by signing with a local P-256 device key, pin the Hub's public key during pairing, and verify `AuthService.Hello` before sending an `tt1.` ticket to an Entry for the first time in a process. See [Security Model](Security.md) for the full flow.
 
 ### Hub → Local Node
 
@@ -77,8 +77,8 @@ Initiated by the Hub (`server/hub/nodes/windows.go`). Installs and upgrades tran
 Initiated outbound by the Node daemon (`ReverseConnector`, `server/node/connect.go` and `server/hub/enrollment.go`), traversing NAT, reverse proxies, and Cloudflare Tunnel:
 
 1. **Challenge handshake**: The Node calls the public RPC `NodeEnrollmentService.StartNodeConnect` with its `node_id`, a 32-byte `client_nonce`, and its locally held Roster statements. The Hub returns a one-time `connect_id`, a 32-byte `challenge` (valid for 30 s), and a proof signed by the Hub's private key.
-2. **Signature verification and WebSocket upgrade**: After verifying the Hub's signature against its pinned Entry public key, the Node signs a `molchuan-connect-node-v2` message bound to the Hub's public key and sends `GET /nodes-connect` with `X-Molchuan-Connect-Id` and `X-Molchuan-Node-Signature`. The Hub atomically consumes the challenge, verifies the Node's signature, and upgrades the connection to a standard WebSocket.
-3. **Inner mutual TLS 1.3 + h2c**: Inside the WebSocket binary frames, both sides establish **mutual TLS 1.3 pinned to their long-term P-256 public keys** (ALPN `molchuan-node-h2`, 15 s handshake timeout). Inside that TLS tunnel, the Node serves h2c and the Hub's `ReverseDialer` acts as the h2c client for all Node RPCs.
+2. **Signature verification and WebSocket upgrade**: After verifying the Hub's signature against its pinned Entry public key, the Node signs a `trizano-connect-node-v2` message bound to the Hub's public key and sends `GET /nodes-connect` with `X-Trizano-Connect-Id` and `X-Trizano-Node-Signature`. The Hub atomically consumes the challenge, verifies the Node's signature, and upgrades the connection to a standard WebSocket.
+3. **Inner mutual TLS 1.3 + h2c**: Inside the WebSocket binary frames, both sides establish **mutual TLS 1.3 pinned to their long-term P-256 public keys** (ALPN `trizano-node-h2`, 15 s handshake timeout). Inside that TLS tunnel, the Node serves h2c and the Hub's `ReverseDialer` acts as the h2c client for all Node RPCs.
 4. **Keepalive**: The Hub's h2c layer keeps its 10 s idle ping / 5 s timeout, and the Node additionally sends a `ws.Ping` every 30 s (10 s timeout) to stay well below proxy idle cutoffs such as Cloudflare's ~100 s timeout.
 
 ## Path-Prefix Reverse Proxy and Three WebSocket Bridges
@@ -97,9 +97,9 @@ Browsers (and Android/desktop clients speaking standard WebSockets) cannot initi
 
 | Procedure path (under `/nodes/{node}`) | Message types | Purpose | Source |
 |---|---|---|---|
-| `/molchuan.node.v1.TerminalService/AttachTerminal` | `AttachTerminalRequest` / `AttachTerminalResponse` | Interactive I/O and resize events for PTY terminals and native agent TUIs | `server/hub/nodes/terminal.go` |
-| `/molchuan.node.v1.PreviewService/Dial` | `DialRequest` / `DialResponse` | Tunnels TCP byte streams from remote `127.0.0.1:<port>` dev servers to the same local port on the client, including `close_write` half-close | `server/hub/nodes/preview.go` |
-| `/molchuan.node.v1.BrowserService/AttachTab` | `AttachTabRequest` / `AttachTabResponse` | Frame streaming and mouse/keyboard/touch input for the Node's managed headless browser | `server/hub/nodes/browser.go` |
+| `/trizano.node.v1.TerminalService/AttachTerminal` | `AttachTerminalRequest` / `AttachTerminalResponse` | Interactive I/O and resize events for PTY terminals and native agent TUIs | `server/hub/nodes/terminal.go` |
+| `/trizano.node.v1.PreviewService/Dial` | `DialRequest` / `DialResponse` | Tunnels TCP byte streams from remote `127.0.0.1:<port>` dev servers to the same local port on the client, including `close_write` half-close | `server/hub/nodes/preview.go` |
+| `/trizano.node.v1.BrowserService/AttachTab` | `AttachTabRequest` / `AttachTabResponse` | Frame streaming and mouse/keyboard/touch input for the Node's managed headless browser | `server/hub/nodes/browser.go` |
 
 All three bridges follow the same conventions:
 - **Origin checks and framing**: Only origins matching the request `Host` or the Hub's `--origin` list are allowed. The default 32 KiB read limit is removed (`SetReadLimit(-1)`). Each binary WebSocket frame holds one raw protobuf message with no extra framing.
@@ -107,7 +107,7 @@ All three bridges follow the same conventions:
 
 ## Event Stream
 
-Each client maintains a single server-streaming RPC to the Hub: `molchuan.hub.v1.EventService/Watch`, carrying its Entry cursor and per-Node `{boot, seq}` cursors. The Hub buffers only Entry-level events (Node online/offline, pairings, enrollments, Roster changes) and opens one `node.v1.EventService/Watch` stream to each online Node, wrapping incoming events as `node_event` messages and emitting a `heartbeat` every 10 s when idle. See [Event Sync](Event-Sync.md) for cursor resume, replay windows, and tiered catch-up.
+Each client maintains a single server-streaming RPC to the Hub: `trizano.hub.v1.EventService/Watch`, carrying its Entry cursor and per-Node `{boot, seq}` cursors. The Hub buffers only Entry-level events (Node online/offline, pairings, enrollments, Roster changes) and opens one `node.v1.EventService/Watch` stream to each online Node, wrapping incoming events as `node_event` messages and emitting a `heartbeat` every 10 s when idle. See [Event Sync](Event-Sync.md) for cursor resume, replay windows, and tiered catch-up.
 
 ## Desktop Local Proxy (`47801`)
 
@@ -117,8 +117,8 @@ The desktop app (`desktop-go/internal/proxy/proxy.go`, `upstream.go`) embeds the
 - **Window isolation**: Every request's `Host` must match the proxy's own listen address, and any `Origin` header must match `http://127.0.0.1:<port>`, or the proxy returns `403`—blocking DNS rebinding and cross-site requests.
 - **Three responsibilities**:
   1. Serves the embedded static web assets.
-  2. Exposes `/_desktop/*` control endpoints (mode switching, standalone embedded Hub lifecycle, device-key signing, native notifications and badges, local preview port forwarding), all requiring the per-launch random `X-Molchuan-Desktop-Secret` header.
-  3. Reverse-proxies `/molchuan.*` and `/nodes/*` (including the three WebSocket bridges) to the active Entry, injects the locally stored `mt1.` ticket, strips `Set-Cookie` and `X-Molchuan-Token` from responses (saving renewed tickets locally), and handles `Hello` verification and multi-Entry failover.
+  2. Exposes `/_desktop/*` control endpoints (mode switching, standalone embedded Hub lifecycle, device-key signing, native notifications and badges, local preview port forwarding), all requiring the per-launch random `X-Trizano-Desktop-Secret` header.
+  3. Reverse-proxies `/trizano.*` and `/nodes/*` (including the three WebSocket bridges) to the active Entry, injects the locally stored `tt1.` ticket, strips `Set-Cookie` and `X-Trizano-Token` from responses (saving renewed tickets locally), and handles `Hello` verification and multi-Entry failover.
 
 The desktop app also bundles a preview port forwarder (`desktop-go/internal/forward`): opening a remote dev-server preview binds the exact same `127.0.0.1:<port>` locally (failing rather than remapping if occupied, so CORS and OAuth redirect URLs remain consistent), tunneling each local TCP connection over a `PreviewService/Dial` WebSocket to the Hub.
 
@@ -157,7 +157,7 @@ All default TCP ports and Unix sockets used by Trizano at runtime:
 | `127.0.0.1:47900` | `trizano-carbon` (Hub) | TCP loopback | Default Hub web UI and API port; configurable with `--listen` (`server/cmd/trizano-carbon/main.go`) |
 | `127.0.0.1:47910` | Desktop standalone embedded Hub | TCP loopback (optional `0.0.0.0`) | Default port for desktop standalone mode; configurable in settings, increments automatically if busy (`desktop-go/internal/store/store.go`) |
 | `127.0.0.1:47801` | Desktop local proxy | TCP loopback | Default WebView proxy port; falls back to a random port if busy (`desktop-go/internal/desktop/desktop.go`) |
-| `127.0.0.1:5733` | Vite dev server | TCP loopback | Development only (`make dev-web`); proxies `/molchuan.hub.v1.` and `/nodes/` to `47900` (`web/vite.config.ts`) |
+| `127.0.0.1:5733` | Vite dev server | TCP loopback | Development only (`make dev-web`); proxies `/trizano.hub.v1.` and `/nodes/` to `47900` (`web/vite.config.ts`) |
 | `127.0.0.1:<port>` | Desktop / Android preview forwarder | TCP loopback | Bound on demand to match the remote dev server port, tunneled via `PreviewService/Dial` |
 | `~/.trizano/hub/admin.sock` | `trizano-carbon` (Hub) | Unix socket | Owner admin channel inside the `0700` data directory; serves `DeviceService` and `NodeService` (`server/hub/hub.go`) |
 | `~/.trizano/hub/ssh/%C` | OpenSSH client | Unix socket | SSH `ControlMaster` multiplexing sockets; not created on Windows (`server/hub/sshx/sshx.go`) |

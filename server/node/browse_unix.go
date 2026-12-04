@@ -2,7 +2,7 @@
 
 package node
 
-import nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+import nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 
 // rootsPath is what stands above the filesystem's root: nothing on Unix.
 const rootsPath = ""

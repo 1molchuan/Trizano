@@ -15,7 +15,7 @@ import (
 	"filippo.io/age"
 )
 
-const backupHeader = "molchuan-backup-v1\n"
+const backupHeader = "trizano-backup-v1\n"
 
 // Backup writes the hub's state in dataDir, identity.pem and a consistent
 // snapshot of hub.db, to a new file at outPath: backupHeader, then a tar
@@ -115,7 +115,7 @@ func Restore(dataDir, inPath, passphrase string, force bool) error {
 		return fmt.Errorf("读取备份文件头失败: %w", err)
 	}
 	if string(header) != backupHeader {
-		return fmt.Errorf("%s 不是 molchuan-backup-v1 格式的备份", inPath)
+		return fmt.Errorf("%s 不是 trizano-backup-v1 格式的备份", inPath)
 	}
 	id, err := age.NewScryptIdentity(passphrase)
 	if err != nil {

@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/1molchuan/1molchuan-code/server/internal/ids"
+	"github.com/1molchuan/trizano/server/internal/ids"
 )
 
 const maxUploadBytes = 100 << 20

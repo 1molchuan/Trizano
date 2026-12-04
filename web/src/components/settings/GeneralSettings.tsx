@@ -191,7 +191,7 @@ function NotificationsRow() {
       } else {
         new Notification("Trizano 测试通知", {
           body: "权限审批和对话完成提醒已就绪。",
-          tag: "molchuan-test",
+          tag: "trizano-test",
           icon: "/favicon.svg",
         });
         toast("已发送浏览器测试通知", undefined, { tone: "success" });

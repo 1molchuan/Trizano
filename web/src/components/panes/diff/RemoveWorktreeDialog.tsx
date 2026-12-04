@@ -3,8 +3,8 @@
 
 import { useState } from "react";
 
-import type { Worktree } from "@molchuan/proto/node/v1/git";
-import type { Session } from "@molchuan/proto/node/v1/session";
+import type { Worktree } from "@trizano/proto/node/v1/git";
+import type { Session } from "@trizano/proto/node/v1/session";
 
 import { AgentIcon } from "~/components/AgentIcon";
 import { StatusDot, useSessionStatus } from "~/components/SessionBits";

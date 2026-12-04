@@ -31,14 +31,19 @@ import (
 	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/proto"
 
-	rosterv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/roster/v1"
-	"github.com/1molchuan/1molchuan-code/server/internal/nodeauth"
+	rosterv1 "github.com/1molchuan/trizano/server/gen/trizano/roster/v1"
+	"github.com/1molchuan/trizano/server/internal/nodeauth"
 )
 
 // Version is the only statement format version this package reads.
 const Version = 1
 
-const statementContext = "molchuan-roster-v1\n"
+const (
+	statementContext = "trizano-roster-v1\n"
+	// LegacyStatementContext is the pre-v0.10.0 roster signing domain.
+	// Remove after v0.10.0: one-time migration from molchuan-roster-v1.
+	LegacyStatementContext = "molchuan-roster-v1\n"
+)
 
 // ErrNewerFormat fails a whole sync that carries a statement this program
 // cannot read; skipping it could evaluate a different roster than peers do.
@@ -105,11 +110,21 @@ func sign(key *ecdsa.PrivateKey, st *rosterv1.Statement) (*Verified, error) {
 // InvalidArgument and rejects s alone; ErrNewerFormat must fail the whole
 // sync.
 func Verify(s *rosterv1.Signed) (*Verified, error) {
+	return verify(s, statementContext)
+}
+
+// VerifyLegacy checks s against the pre-v0.10.0 roster signing domain.
+// Remove after v0.10.0: one-time migration from molchuan-roster-v1.
+func VerifyLegacy(s *rosterv1.Signed) (*Verified, error) {
+	return verify(s, LegacyStatementContext)
+}
+
+func verify(s *rosterv1.Signed, ctx string) (*Verified, error) {
 	pub, err := nodeauth.ParseP256PublicKey(s.GetSigner())
 	if err != nil {
 		return nil, connect.Errorf(connect.CodeInvalidArgument, "名册条的签名者不是 P-256 公钥：%v", err)
 	}
-	input := signingInput(s.GetBody())
+	input := ctx + string(s.GetBody())
 	if !nodeauth.Verify(pub, input, s.GetSignature()) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, "名册条的签名不对")
 	}

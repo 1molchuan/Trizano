@@ -17,23 +17,23 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.selects.onTimeout
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
-import molchuan.hub.v1.AuthServiceClient
-import molchuan.hub.v1.DeviceServiceClient
-import molchuan.hub.v1.Entry
-import molchuan.hub.v1.EventServiceClient
-import molchuan.hub.v1.HelloResponse
-import molchuan.hub.v1.NodeServiceClient
-import molchuan.hub.v1.OrchestrationServiceClient
-import molchuan.hub.v1.UsageServiceClient
-import molchuan.hub.v1.helloRequest
-import molchuan.node.v1.AgentServiceClient
-import molchuan.node.v1.FileServiceClient
-import molchuan.node.v1.GitServiceClient
-import molchuan.node.v1.PortServiceClient
-import molchuan.node.v1.SessionServiceClient
-import molchuan.node.v1.SystemServiceClient
-import molchuan.node.v1.UsageServiceClient as NodeUsageServiceClient
-import molchuan.node.v1.WorkspaceServiceClient
+import trizano.hub.v1.AuthServiceClient
+import trizano.hub.v1.DeviceServiceClient
+import trizano.hub.v1.Entry
+import trizano.hub.v1.EventServiceClient
+import trizano.hub.v1.HelloResponse
+import trizano.hub.v1.NodeServiceClient
+import trizano.hub.v1.OrchestrationServiceClient
+import trizano.hub.v1.UsageServiceClient
+import trizano.hub.v1.helloRequest
+import trizano.node.v1.AgentServiceClient
+import trizano.node.v1.FileServiceClient
+import trizano.node.v1.GitServiceClient
+import trizano.node.v1.PortServiceClient
+import trizano.node.v1.SessionServiceClient
+import trizano.node.v1.SystemServiceClient
+import trizano.node.v1.UsageServiceClient as NodeUsageServiceClient
+import trizano.node.v1.WorkspaceServiceClient
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
@@ -157,7 +157,7 @@ class Hub(val entries: Entries) {
         val url = baseUrl.toHttpUrl().newBuilder()
             .addPathSegment("nodes")
             .addPathSegment(nodeId)
-            .addPathSegment("molchuan.node.v1.PreviewService")
+            .addPathSegment("trizano.node.v1.PreviewService")
             .addPathSegment("Dial")
             .build()
         return webSockets.newWebSocket(Request.Builder().url(url).build(), listener)
@@ -281,7 +281,7 @@ class Hub(val entries: Entries) {
 }
 
 /** The header an entry renews the ticket in. */
-private const val RENEWED_TOKEN = "X-Molchuan-Token"
+private const val RENEWED_TOKEN = "X-Trizano-Token"
 
 private const val CLOCK_SKEW_MS = 5 * 60_000L
 private const val HAPPY_EYEBALLS_DELAY_MS = 250L
@@ -365,7 +365,7 @@ suspend fun hello(auth: AuthServiceClient, key: ByteString?): HelloResponse {
     val signed = try {
         Signature.getInstance("SHA256withECDSA").run {
             initVerify(KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(res.publicKey.toByteArray())))
-            update("molchuan-hello-v1\n${Base64.getUrlEncoder().withoutPadding().encodeToString(nonce)}\n${res.timestamp}".toByteArray())
+            update("trizano-hello-v1\n${Base64.getUrlEncoder().withoutPadding().encodeToString(nonce)}\n${res.timestamp}".toByteArray())
             verify(res.signature.toByteArray())
         }
     } catch (e: GeneralSecurityException) {

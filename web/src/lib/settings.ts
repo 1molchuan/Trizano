@@ -91,7 +91,7 @@ export const DEFAULT_SETTINGS: DeviceSettings = {
   editorHosts: {},
 };
 
-const STORAGE_KEY = "molchuan:settings:v1";
+const STORAGE_KEY = "trizano:settings:v1";
 const listeners = new Set<() => void>();
 let current: DeviceSettings | undefined;
 

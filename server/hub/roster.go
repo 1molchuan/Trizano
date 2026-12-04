@@ -20,13 +20,13 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
-	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1/nodev1connect"
-	rosterv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/roster/v1"
-	"github.com/1molchuan/1molchuan-code/server/hub/store"
-	"github.com/1molchuan/1molchuan-code/server/internal/nodeauth"
-	"github.com/1molchuan/1molchuan-code/server/internal/roster"
+	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/gen/trizano/node/v1/nodev1connect"
+	rosterv1 "github.com/1molchuan/trizano/server/gen/trizano/roster/v1"
+	"github.com/1molchuan/trizano/server/hub/store"
+	"github.com/1molchuan/trizano/server/internal/nodeauth"
+	"github.com/1molchuan/trizano/server/internal/roster"
 )
 
 // rosterRootKey is the meta key of the roster's root, SPKI DER.
@@ -65,10 +65,60 @@ func newEntryRoster(h *Hub, key *ecdsa.PrivateKey) (*entryRoster, error) {
 	}
 	r.root = root
 	if r.set, err = storedSet(h.store); err != nil {
-		return nil, err
+		// Remove after v0.10.0: one-time migration from legacy roster signing domain.
+		r.set, err = r.migrateLegacyDomain(err)
+		if err != nil {
+			return nil, err
+		}
 	}
 	r.cur.Store(roster.Evaluate(root, r.set))
 	return r, nil
+}
+
+// migrateLegacyDomain upgrades a root entry's roster_statements signed under
+// the pre-v0.10.0 signing domain into a fresh epoch under the new domain.
+// Remove after v0.10.0: one-time migration from legacy roster signing domain.
+func (r *entryRoster) migrateLegacyDomain(verifyErr error) (*roster.Set, error) {
+	spki, err := x509.MarshalPKIXPublicKey(&r.key.PublicKey)
+	if err != nil || !bytes.Equal(r.root, spki) {
+		return nil, verifyErr
+	}
+	stored, err := r.h.store.RosterStatements()
+	if err != nil {
+		return nil, err
+	}
+	legacySet := roster.NewSet()
+	for _, s := range stored {
+		v, err := roster.VerifyLegacy(s)
+		if err != nil {
+			return nil, verifyErr
+		}
+		legacySet.Add(v)
+	}
+	cur := roster.Evaluate(r.root, legacySet)
+	var members []*rosterv1.Member
+	for _, role := range []rosterv1.Role{rosterv1.Role_ROLE_DEVICE, rosterv1.Role_ROLE_NODE, rosterv1.Role_ROLE_ENTRY} {
+		for _, m := range cur.Members(role) {
+			p := proto.CloneOf(m.Proto)
+			p.Id = m.ID
+			members = append(members, p)
+		}
+	}
+	epoch, err := roster.NewEpoch(r.key, cur.Epoch+1, members, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	v, err := roster.Verify(epoch)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.h.store.ReplaceRosterStatements([]store.RosterStatement{{ID: v.ID[:], Signed: epoch}}); err != nil {
+		return nil, err
+	}
+	slog.Info("migrated legacy roster statements to new signing domain", "epoch", cur.Epoch+1, "members", len(members))
+	set := roster.NewSet()
+	set.Add(v)
+	return set, nil
 }
 
 // storedSet reads the statements st holds.

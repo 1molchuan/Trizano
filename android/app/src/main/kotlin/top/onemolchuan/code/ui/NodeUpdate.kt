@@ -1,7 +1,7 @@
 package top.onemolchuan.code.ui
 
-import molchuan.hub.v1.Node
-import molchuan.hub.v1.NodeState
+import trizano.hub.v1.Node
+import trizano.hub.v1.NodeState
 
 /**
  * What an online node running another build than the hub's waits for, or

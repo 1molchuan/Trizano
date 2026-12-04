@@ -1,6 +1,6 @@
 import { CheckCircle2Icon, CircleIcon } from "lucide-react";
 
-import { TodoState, type Todo } from "@molchuan/proto/node/v1/item";
+import { TodoState, type Todo } from "@trizano/proto/node/v1/item";
 
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";

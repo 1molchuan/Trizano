@@ -2,22 +2,22 @@ import { Code, ConnectError, createClient, type Client, type Interceptor } from 
 import { createConnectTransport } from "@connectrpc/connect-web";
 import type { DescService } from "@bufbuild/protobuf";
 
-import { AuthService, DeviceService } from "@molchuan/proto/hub/v1/auth";
-import { EventService as HubEventService } from "@molchuan/proto/hub/v1/event";
-import { NodeService } from "@molchuan/proto/hub/v1/node";
-import { OrchestrationService } from "@molchuan/proto/hub/v1/orchestration";
-import { UsageService as HubUsageService } from "@molchuan/proto/hub/v1/usage";
-import { AgentService } from "@molchuan/proto/node/v1/agent";
-import { BrowserService } from "@molchuan/proto/node/v1/browser";
-import { FileService } from "@molchuan/proto/node/v1/file";
-import { GitService } from "@molchuan/proto/node/v1/git";
-import { PortService } from "@molchuan/proto/node/v1/port";
-import { ReviewService } from "@molchuan/proto/node/v1/review";
-import { SessionService } from "@molchuan/proto/node/v1/session";
-import { SystemService } from "@molchuan/proto/node/v1/system";
-import { TerminalService } from "@molchuan/proto/node/v1/terminal";
-import { UsageService } from "@molchuan/proto/node/v1/usage";
-import { WorkspaceService } from "@molchuan/proto/node/v1/workspace";
+import { AuthService, DeviceService } from "@trizano/proto/hub/v1/auth";
+import { EventService as HubEventService } from "@trizano/proto/hub/v1/event";
+import { NodeService } from "@trizano/proto/hub/v1/node";
+import { OrchestrationService } from "@trizano/proto/hub/v1/orchestration";
+import { UsageService as HubUsageService } from "@trizano/proto/hub/v1/usage";
+import { AgentService } from "@trizano/proto/node/v1/agent";
+import { BrowserService } from "@trizano/proto/node/v1/browser";
+import { FileService } from "@trizano/proto/node/v1/file";
+import { GitService } from "@trizano/proto/node/v1/git";
+import { PortService } from "@trizano/proto/node/v1/port";
+import { ReviewService } from "@trizano/proto/node/v1/review";
+import { SessionService } from "@trizano/proto/node/v1/session";
+import { SystemService } from "@trizano/proto/node/v1/system";
+import { TerminalService } from "@trizano/proto/node/v1/terminal";
+import { UsageService } from "@trizano/proto/node/v1/usage";
+import { WorkspaceService } from "@trizano/proto/node/v1/workspace";
 
 import { useAuth } from "~/state/auth";
 

@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
 // sessionAllowPrefix marks a synthetic driver-level ALLOW_ALWAYS option added
@@ -131,20 +131,20 @@ var unsafeSubcommands = map[string]map[string]bool{
 	"trizano-h3": {"serve": true, "attach": true, "stop": true, "join": true, "admin": true},
 }
 
-// molchuanOrchSubcommands are the authenticated local orchestration subcommands
+// trizanoOrchSubcommands are the authenticated local orchestration subcommands
 // exposed by $TRIZANO_CLI for multi-agent coordination.
-var molchuanOrchSubcommands = map[string]bool{
+var trizanoOrchSubcommands = map[string]bool{
 	"nodes":    true,
 	"delegate": true,
 	"thread":   true,
 }
 
-// isMolchuanOrchInvocation reports whether cmd is a clean single invocation of
+// isTrizanoOrchInvocation reports whether cmd is a clean single invocation of
 // $TRIZANO_CLI (or the session's injected cliPath) calling one of the
 // orchestration subcommands, with no shell control operators, redirections,
 // subshells, or extra variable expansions in its arguments.
-func isMolchuanOrchInvocation(cmd, cliPath string) (sub string, ok bool) {
-	rest, matched := stripMolchuanCLILead(strings.TrimSpace(cmd), cliPath)
+func isTrizanoOrchInvocation(cmd, cliPath string) (sub string, ok bool) {
+	rest, matched := stripTrizanoCLILead(strings.TrimSpace(cmd), cliPath)
 	if !matched {
 		return "", false
 	}
@@ -155,13 +155,13 @@ func isMolchuanOrchInvocation(cmd, cliPath string) (sub string, ok bool) {
 	if !ok || len(args) == 0 {
 		return "", false
 	}
-	if !molchuanOrchSubcommands[args[0]] {
+	if !trizanoOrchSubcommands[args[0]] {
 		return "", false
 	}
 	return args[0], true
 }
 
-func stripMolchuanCLILead(cmd, cliPath string) (string, bool) {
+func stripTrizanoCLILead(cmd, cliPath string) (string, bool) {
 	prefixes := []string{
 		`"$TRIZANO_CLI"`,
 		`"${TRIZANO_CLI}"`,
@@ -221,7 +221,7 @@ func shellSessionRule(cmd string, bypassSandbox bool, cliPath string) sessionAll
 		tierNote = "无沙箱："
 	}
 
-	if sub, ok := isMolchuanOrchInvocation(cmd, cliPath); ok {
+	if sub, ok := isTrizanoOrchInvocation(cmd, cliPath); ok {
 		return sessionAllowRule{
 			Key:   "shell:prefix:" + tier + ":trizano-h3 " + sub,
 			Label: "本会话内允许同类命令（" + tierNote + "trizano-h3 " + sub + " …）",

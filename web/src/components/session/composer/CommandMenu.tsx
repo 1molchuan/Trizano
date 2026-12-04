@@ -3,10 +3,10 @@
 import { MessageSquareIcon, ServerIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
-import { NodeState } from "@molchuan/proto/hub/v1/node";
-import type { SlashCommand } from "@molchuan/proto/node/v1/agent";
-import type { FileMatch } from "@molchuan/proto/node/v1/file";
-import type { DiscussionMode, DiscussionParticipant } from "@molchuan/proto/node/v1/session";
+import { NodeState } from "@trizano/proto/hub/v1/node";
+import type { SlashCommand } from "@trizano/proto/node/v1/agent";
+import type { FileMatch } from "@trizano/proto/node/v1/file";
+import type { DiscussionMode, DiscussionParticipant } from "@trizano/proto/node/v1/session";
 
 import { AgentIcon } from "~/components/AgentIcon";
 import { applyCompletion, charPositions, detectTrigger, rankCommands, type Trigger } from "~/lib/composerTriggers";

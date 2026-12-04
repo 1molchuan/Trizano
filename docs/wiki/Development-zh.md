@@ -30,14 +30,14 @@ pnpm install
 | 目标 | 实际行为 |
 |---|---|
 | `make gen` | 运行 `buf lint` 与 `buf generate`，从 `proto/` 重新生成 `server/gen` 和 `packages/proto-ts/src/gen` |
-| `make web` | 运行 `pnpm --filter @molchuan/web build`（`tsc --noEmit && vite build`），输出到 `server/hub/webui/dist` |
+| `make web` | 运行 `pnpm --filter @trizano/web build`（`tsc --noEmit && vite build`），输出到 `server/hub/webui/dist` |
 | `make dist` | 以 `CGO_ENABLED=0` 交叉编译 6 个平台的 `trizano-h3`（`linux`/`darwin`/`windows` × `amd64`/`arm64`）到 `bin/dist/` |
 | `make build` | 依次执行 `web`、`dist`，再编译内嵌 Web 的 `bin/trizano-carbon`（`-tags embedweb`）和本机 `bin/trizano-h3` |
 | `make hub-release` | 依次执行 `web`、`dist`，把 `linux/amd64`、`linux/arm64`、`darwin/arm64`、`darwin/amd64` 四个平台的 hub 发行包（含 `trizano-carbon`、`trizano-h3` 与 `dist/`）打进 `bin/release/` |
 | `make release` | 依次执行 `hub-release`、`android`，收集全部四个平台的 hub 发行包、Release APK 及 `SHA256SUMS` 到 `bin/release/` |
-| `make test` | 在 `server/` 下依次运行 `go vet ./...`、`GOOS=windows go vet ./...`、`TRIZANO_TEST_SSHD=1 go test -race ./...`，再运行 `pnpm --filter @molchuan/web typecheck` |
+| `make test` | 在 `server/` 下依次运行 `go vet ./...`、`GOOS=windows go vet ./...`、`TRIZANO_TEST_SSHD=1 go test -race ./...`，再运行 `pnpm --filter @trizano/web typecheck` |
 | `make dev` | 先执行 `dist`，构建本机 `bin/trizano-h3` 并启动 `trizano-carbon`（监听 `127.0.0.1:47900`，`--origin http://localhost:5733`） |
-| `make dev-web` | 启动 Vite 开发服务器（`127.0.0.1:5733`），代理 `/molchuan.hub.v1.` 和 `/nodes/` 到 hub；与 `make dev` 开两个终端配对使用 |
+| `make dev-web` | 启动 Vite 开发服务器（`127.0.0.1:5733`），代理 `/trizano.hub.v1.` 和 `/nodes/` 到 hub；与 `make dev` 开两个终端配对使用 |
 | `make desktop-go` | 先执行 `web`，再调用 `desktop-go/scripts/build.sh` 打包 MyGo 桌面端；可传 `DESKTOP_PLATFORM=linux/amd64,windows/amd64` 交叉打包 |
 | `make android` | 在 `android/` 下执行 `./gradlew :app:assembleRelease` 构建开启 R8 缩减的 Release APK |
 | `make android-test` | 先执行 `build`，再运行 `./gradlew :app:testDebugUnitTest`（含驱动真实 `bin/trizano-carbon` 的 `HubContractTest`） |
@@ -64,8 +64,8 @@ cd server && go test -run TestName ./node/driver/claude/
 cd desktop-go && go vet ./... && GOOS=windows go vet ./... && GOOS=darwin go vet ./... && go test -race ./...
 
 # Web 单元测试（vitest，不在 make test 里）
-pnpm --filter @molchuan/web test
-pnpm --filter @molchuan/web exec vitest run src/lib/diff.test.ts
+pnpm --filter @trizano/web test
+pnpm --filter @trizano/web exec vitest run src/lib/diff.test.ts
 
 # 安卓单元测试
 cd android && ./gradlew :app:testDebugUnitTest --tests '*AgentBrandTest'
@@ -83,10 +83,10 @@ cd android && ./gradlew :app:testDebugUnitTest --tests '*AgentBrandTest'
 
 Protobuf 是 hub、节点和三端客户端的唯一契约源，改接口只改 `proto/` 再执行 `make gen`，禁止手改生成文件。
 
-- **契约目录**：`proto/molchuan/hub/v1/`、`proto/molchuan/node/v1/`、`proto/molchuan/roster/v1/`。
+- **契约目录**：`proto/trizano/hub/v1/`、`proto/trizano/node/v1/`、`proto/trizano/roster/v1/`。
 - **生成产物**：`buf.gen.yaml` 生成两份提交进仓库的代码——`server/gen/`（`protoc-gen-go` + `protoc-gen-connect-go`）和 `packages/proto-ts/src/gen/`（`protoc-gen-es`）。安卓端不提交生成代码，Gradle 在编译时直接读取 `proto/` 生成。
 - **兼容性检查**：`buf.yaml` 启用了 `STANDARD` lint 规则与 `FILE` 级 breaking 检查，删除字段或破坏已有 wire 兼容会导致检查失败。
-- **路由免改原则**：由于 hub 按 `/nodes/{node}/<procedure>` 原样透传节点请求，给 `molchuan.node.v1` 新增 RPC 通常只需改 `proto/`、`make gen` 并在 `server/node/` 实现 handler，无需改动 hub 路由（见 [架构概览](Architecture-zh.md)）。
+- **路由免改原则**：由于 hub 按 `/nodes/{node}/<procedure>` 原样透传节点请求，给 `trizano.node.v1` 新增 RPC 通常只需改 `proto/`、`make gen` 并在 `server/node/` 实现 handler，无需改动 hub 路由（见 [架构概览](Architecture-zh.md)）。
 
 ## 工程约定
 

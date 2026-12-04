@@ -4,7 +4,7 @@
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 
-import { SessionState, type Session } from "@molchuan/proto/node/v1/session";
+import { SessionState, type Session } from "@trizano/proto/node/v1/session";
 
 import {
   desktopNotificationPermission,
@@ -32,7 +32,7 @@ import { toast, type ToastTone } from "~/state/toast";
 
 const TONE: Record<NoticeKind, ToastTone> = { input: "warning", completed: "success", failed: "error" };
 const TITLE = "Trizano";
-const WEB_PERMISSION_PROMPT_KEY = "molchuan:notify-permission-prompted";
+const WEB_PERMISSION_PROMPT_KEY = "trizano:notify-permission-prompted";
 
 /**
  * Tells the person when a session on any machine finishes, fails or waits

@@ -5,9 +5,9 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { ChevronDownIcon, CodeXmlIcon, CopyIcon, DownloadIcon, FolderIcon, ListChecksIcon, PlusIcon, SquarePenIcon, SquareTerminalIcon, Trash2Icon } from "lucide-react";
 import { useState, type ReactElement } from "react";
 
-import type { Session } from "@molchuan/proto/node/v1/session";
-import type { Terminal } from "@molchuan/proto/node/v1/terminal";
-import type { Workspace } from "@molchuan/proto/node/v1/workspace";
+import type { Session } from "@trizano/proto/node/v1/session";
+import type { Terminal } from "@trizano/proto/node/v1/terminal";
+import type { Workspace } from "@trizano/proto/node/v1/workspace";
 
 import { ImportNativeDialog } from "~/components/session/ImportNativeDialog";
 import { copyText } from "~/components/session/SessionActions";

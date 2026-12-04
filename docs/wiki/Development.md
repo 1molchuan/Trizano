@@ -30,14 +30,14 @@ Common build, development, and test workflows are consolidated in the root `Make
 | Target | Behavior |
 |---|---|
 | `make gen` | Runs `buf lint` and `buf generate`, regenerating `server/gen` and `packages/proto-ts/src/gen` from `proto/` |
-| `make web` | Runs `pnpm --filter @molchuan/web build` (`tsc --noEmit && vite build`), writing output to `server/hub/webui/dist` |
+| `make web` | Runs `pnpm --filter @trizano/web build` (`tsc --noEmit && vite build`), writing output to `server/hub/webui/dist` |
 | `make dist` | Cross-compiles `trizano-h3` with `CGO_ENABLED=0` for all 6 platforms (`linux`/`darwin`/`windows` × `amd64`/`arm64`) into `bin/dist/` |
 | `make build` | Runs `web` and `dist`, then builds `bin/trizano-carbon` with embedded Web UI (`-tags embedweb`) and host `bin/trizano-h3` |
 | `make hub-release` | Runs `web` and `dist`, then packages Hub release tarballs (`trizano-carbon`, `trizano-h3`, and `dist/`) for `linux/amd64`, `linux/arm64`, `darwin/arm64`, and `darwin/amd64` into `bin/release/` |
 | `make release` | Runs `hub-release` and `android`, collecting all four Hub tarballs, the Release APK, and `SHA256SUMS` into `bin/release/` |
-| `make test` | Runs `go vet ./...`, `GOOS=windows go vet ./...`, and `TRIZANO_TEST_SSHD=1 go test -race ./...` in `server/`, followed by `pnpm --filter @molchuan/web typecheck` |
+| `make test` | Runs `go vet ./...`, `GOOS=windows go vet ./...`, and `TRIZANO_TEST_SSHD=1 go test -race ./...` in `server/`, followed by `pnpm --filter @trizano/web typecheck` |
 | `make dev` | Runs `dist`, builds host `bin/trizano-h3`, and starts `trizano-carbon` on `127.0.0.1:47900` with `--origin http://localhost:5733` |
-| `make dev-web` | Starts the Vite dev server on `127.0.0.1:5733`, proxying `/molchuan.hub.v1.` and `/nodes/` to the Hub; pair with `make dev` in a second terminal |
+| `make dev-web` | Starts the Vite dev server on `127.0.0.1:5733`, proxying `/trizano.hub.v1.` and `/nodes/` to the Hub; pair with `make dev` in a second terminal |
 | `make desktop-go` | Runs `web`, then invokes `desktop-go/scripts/build.sh` to package the MyGo desktop app; pass `DESKTOP_PLATFORM=linux/amd64,windows/amd64` to cross-package |
 | `make android` | Runs `./gradlew :app:assembleRelease` in `android/` to produce an R8-shrunk Release APK |
 | `make android-test` | Runs `build`, then executes `./gradlew :app:testDebugUnitTest` (including `HubContractTest` driving the real `bin/trizano-carbon`) |
@@ -64,8 +64,8 @@ cd server && go test -run TestName ./node/driver/claude/
 cd desktop-go && go vet ./... && GOOS=windows go vet ./... && GOOS=darwin go vet ./... && go test -race ./...
 
 # Web unit tests (vitest, not included in make test)
-pnpm --filter @molchuan/web test
-pnpm --filter @molchuan/web exec vitest run src/lib/diff.test.ts
+pnpm --filter @trizano/web test
+pnpm --filter @trizano/web exec vitest run src/lib/diff.test.ts
 
 # Android unit tests
 cd android && ./gradlew :app:testDebugUnitTest --tests '*AgentBrandTest'
@@ -83,10 +83,10 @@ cd android && ./gradlew :app:testDebugUnitTest --tests '*AgentBrandTest'
 
 Protobuf is the single source of truth shared by the Hub, Nodes, and all three clients. Edit `proto/` and run `make gen`—never edit generated files by hand.
 
-- **Schema directories**: `proto/molchuan/hub/v1/`, `proto/molchuan/node/v1/`, and `proto/molchuan/roster/v1/`.
+- **Schema directories**: `proto/trizano/hub/v1/`, `proto/trizano/node/v1/`, and `proto/trizano/roster/v1/`.
 - **Generated outputs**: `buf.gen.yaml` generates two checked-in trees—`server/gen/` (`protoc-gen-go` + `protoc-gen-connect-go`) and `packages/proto-ts/src/gen/` (`protoc-gen-es`). Android does not commit generated code; Gradle generates it directly from `proto/` at build time.
 - **Compatibility checks**: `buf.yaml` enables `STANDARD` lint rules and `FILE`-level breaking-change detection. Removing fields or breaking wire compatibility fails `make gen`.
-- **Zero-routing-change rule**: Because the Hub reverse-proxies `/nodes/{node}/<procedure>` verbatim to Nodes, adding a new RPC to `molchuan.node.v1` typically only requires editing `proto/`, running `make gen`, and implementing the handler in `server/node/`—no Hub routing changes needed (see [Architecture](Architecture.md)).
+- **Zero-routing-change rule**: Because the Hub reverse-proxies `/nodes/{node}/<procedure>` verbatim to Nodes, adding a new RPC to `trizano.node.v1` typically only requires editing `proto/`, running `make gen`, and implementing the handler in `server/node/`—no Hub routing changes needed (see [Architecture](Architecture.md)).
 
 ## Engineering Conventions
 

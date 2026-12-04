@@ -10,8 +10,8 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	rosterv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/roster/v1"
-	"github.com/1molchuan/1molchuan-code/server/internal/nodeauth"
+	rosterv1 "github.com/1molchuan/trizano/server/gen/trizano/roster/v1"
+	"github.com/1molchuan/trizano/server/internal/nodeauth"
 )
 
 func issue(t *testing.T, k testKey, device string) (string, *rosterv1.Ticket) {
@@ -47,7 +47,7 @@ func must(s string, _ *rosterv1.Ticket) string { return s }
 
 // ticketString encodes body and sig the way IssueTicket does.
 func ticketString(body, sig []byte) string {
-	return "mt1." + base64.RawURLEncoding.EncodeToString(body) + "." + base64.RawURLEncoding.EncodeToString(sig)
+	return "tt1." + base64.RawURLEncoding.EncodeToString(body) + "." + base64.RawURLEncoding.EncodeToString(sig)
 }
 
 func TestTicketRejectsBadSignature(t *testing.T) {
@@ -72,9 +72,9 @@ func TestTicketRejectsBadSignature(t *testing.T) {
 		return sig
 	}
 	for name, s := range map[string]string{
-		"tampered body":  "mt1." + base64.RawURLEncoding.EncodeToString(tamperedBody) + "." + parts[2],
-		"other key":      ticketString(body, sign(other, "molchuan-ticket-v1\n"+string(body))),
-		"roster context": ticketString(body, sign(x, "molchuan-roster-v1\n"+string(body))),
+		"tampered body":  "tt1." + base64.RawURLEncoding.EncodeToString(tamperedBody) + "." + parts[2],
+		"other key":      ticketString(body, sign(other, "trizano-ticket-v1\n"+string(body))),
+		"roster context": ticketString(body, sign(x, "trizano-roster-v1\n"+string(body))),
 		"legacy token":   parts[1],
 	} {
 		t.Run(name, func(t *testing.T) {

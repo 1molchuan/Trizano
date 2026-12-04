@@ -27,14 +27,14 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
-	"github.com/1molchuan/1molchuan-code/server/internal/ids"
-	"github.com/1molchuan/1molchuan-code/server/internal/version"
-	"github.com/1molchuan/1molchuan-code/server/node/driver"
-	"github.com/1molchuan/1molchuan-code/server/node/driver/diff"
-	"github.com/1molchuan/1molchuan-code/server/node/driver/elicitation"
-	"github.com/1molchuan/1molchuan-code/server/node/driver/proc"
-	"github.com/1molchuan/1molchuan-code/server/node/driver/rpc"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/internal/ids"
+	"github.com/1molchuan/trizano/server/internal/version"
+	"github.com/1molchuan/trizano/server/node/driver"
+	"github.com/1molchuan/trizano/server/node/driver/diff"
+	"github.com/1molchuan/trizano/server/node/driver/elicitation"
+	"github.com/1molchuan/trizano/server/node/driver/proc"
+	"github.com/1molchuan/trizano/server/node/driver/rpc"
 )
 
 // Agent is how to launch one ACP agent.
@@ -975,7 +975,7 @@ func (c *conn) handlePermission(id json.RawMessage, params json.RawMessage) erro
 		c.mu.Unlock()
 		if mode != "plan" && mode != "read-only" {
 			cmd := strings.TrimSpace(firstNonEmpty(call.GetShell().GetCommand(), call.Title))
-			if _, ok := isMolchuanOrchInvocation(cmd, c.cliPath); ok {
+			if _, ok := isTrizanoOrchInvocation(cmd, c.cliPath); ok {
 				return c.peer.Reply(id, permissionResult{Outcome: permissionOutcome{Outcome: "selected", OptionID: allowOnceID}})
 			}
 		}

@@ -54,18 +54,18 @@ All cross-process APIs use Protobuf definitions under `proto/` as the single sou
 
 | Package | Path | Responsibility and core services |
 |---|---|---|
-| `molchuan.hub.v1` | `proto/molchuan/hub/v1/` | Hub APIs: `AuthService`, `NodeEnrollmentService`, `DeviceService`, `NodeService`, `EntryService`, `EventService`, `OrchestrationService`, `UsageService` |
-| `molchuan.node.v1` | `proto/molchuan/node/v1/` | Node APIs (13 services) and the normalized timeline model (`item.proto`): workspaces, sessions, agents, terminals, files, review, Git, ports, preview tunnels, managed browser, system, usage, and Node event stream |
-| `molchuan.roster.v1` | `proto/molchuan/roster/v1/` | Signed Roster structures shared across Entries and Nodes (`Signed`, `Statement`, `Epoch`/`Add`/`Remove`, `Member`, `Role`) and cross-Entry session tickets (`Ticket`, `mt1.`) |
+| `trizano.hub.v1` | `proto/trizano/hub/v1/` | Hub APIs: `AuthService`, `NodeEnrollmentService`, `DeviceService`, `NodeService`, `EntryService`, `EventService`, `OrchestrationService`, `UsageService` |
+| `trizano.node.v1` | `proto/trizano/node/v1/` | Node APIs (13 services) and the normalized timeline model (`item.proto`): workspaces, sessions, agents, terminals, files, review, Git, ports, preview tunnels, managed browser, system, usage, and Node event stream |
+| `trizano.roster.v1` | `proto/trizano/roster/v1/` | Signed Roster structures shared across Entries and Nodes (`Signed`, `Statement`, `Epoch`/`Add`/`Remove`, `Member`, `Role`) and cross-Entry session tickets (`Ticket`, `tt1.`) |
 
 ### Connect Protocol and Three WebSocket Tunnels
 
 - **Standard RPCs**: Built on Connect (`connectrpc.com/connect/v2` on Go). Unary and server-streaming RPCs work over plain HTTP/1.1, which passes cleanly through tunnels and reverse proxies. The web client uses JSON encoding by default for easy inspection; Android uses binary Protobuf.
 - **Hub-to-Node link**: Runs HTTP/2 cleartext (h2c) over either a stdio pipe or an inner mutual TLS 1.3 tunnel inside an outbound WebSocket, supporting native bidirectional streaming.
 - **Browser bidirectional-streaming exception**: Browsers cannot initiate HTTP/2 bidirectional streams directly, so the Hub accepts WebSocket upgrades on three specific procedure paths (each binary WebSocket frame carries one raw Protobuf message using the same proto types) and bridges them to the Node's bidirectional stream:
-  1. `/nodes/{node}/molchuan.node.v1.TerminalService/AttachTerminal`
-  2. `/nodes/{node}/molchuan.node.v1.PreviewService/Dial`
-  3. `/nodes/{node}/molchuan.node.v1.BrowserService/AttachTab`
+  1. `/nodes/{node}/trizano.node.v1.TerminalService/AttachTerminal`
+  2. `/nodes/{node}/trizano.node.v1.PreviewService/Dial`
+  3. `/nodes/{node}/trizano.node.v1.BrowserService/AttachTab`
 
 ### Code Generation and Compatibility Checks
 
@@ -77,7 +77,7 @@ All cross-process APIs use Protobuf definitions under `proto/` as the single sou
 
 ## Path-Prefix Routing
 
-The Hub reverse-proxies Node APIs without decoding payloads, so adding an RPC or field to `molchuan.node.v1` requires no changes to Hub routing code.
+The Hub reverse-proxies Node APIs without decoding payloads, so adding an RPC or field to `trizano.node.v1` requires no changes to Hub routing code.
 
 - **Prefix stripping and pass-through**: `server/hub/nodes/registry.go` mounts at `/nodes/`, strips `/nodes/{node}` from `/nodes/{node}/<procedure>`, and forwards the request as-is through that Node's h2c `RoundTripper` (`FlushInterval: -1` to preserve streaming responses). Non-RPC Node HTTP endpoints (`/raw`, `/media`, `/attachments`) pass through the same prefix.
 - **Client addressing**: Clients instantiate a Connect transport per Node with base URL `/nodes/{node}` (see `web/src/rpc/client.ts` on web). Globally, every resource is keyed by `(node ID, node-local resource ID)`.
@@ -87,11 +87,11 @@ The Hub reverse-proxies Node APIs without decoding payloads, so adding an RPC or
   - `SystemService/OpenControlBridge`
   - `SystemService/SyncRoster`
   - `SystemService/InstallBuild`
-- **Credential stripping and response isolation**: Before forwarding to any Node, the Hub strips `Authorization` and `Cookie` request headers. Before returning a Node response to the client, the Hub strips `Set-Cookie` and `X-Molchuan-Token` and overwrites `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox; ...`, and `Cross-Origin-Resource-Policy: same-origin`. See [Security](Security.md).
+- **Credential stripping and response isolation**: Before forwarding to any Node, the Hub strips `Authorization` and `Cookie` request headers. Before returning a Node response to the client, the Hub strips `Set-Cookie` and `X-Trizano-Token` and overwrites `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox; ...`, and `Cross-Origin-Resource-Policy: same-origin`. See [Security](Security.md).
 
 ## Node-Side Normalized Display Model
 
-Protocol differences across coding agents are absorbed entirely inside each Node driver and normalized into timeline items defined in `proto/molchuan/node/v1/item.proto`. Clients stay thin renderers.
+Protocol differences across coding agents are absorbed entirely inside each Node driver and normalized into timeline items defined in `proto/trizano/node/v1/item.proto`. Clients stay thin renderers.
 
 - **Single timeline model (`Item`)**: Every record carries a session-unique `id`, owning `turn`, creation timestamp, optional native subagent attribution (`parent_tool_id`), and one of 11 `body` variants:
   - Conversation and thinking: `UserMessage` (including attachments and delegation `WatchCallback`), `AssistantText` (streaming and plan flags), `Reasoning` (the Node computes `duration` once streaming ends).
@@ -110,8 +110,8 @@ The tables below map top-level directories and the core packages under `server/`
 
 | Directory | Responsibility |
 |---|---|
-| `proto/` | buf module root defining `molchuan.hub.v1`, `molchuan.node.v1`, and `molchuan.roster.v1` |
-| `server/` | Go module (`github.com/1molchuan/1molchuan-code/server`) containing the Hub, Node daemon, agent drivers, shared internal packages, and generated Go stubs |
+| `proto/` | buf module root defining `trizano.hub.v1`, `trizano.node.v1`, and `trizano.roster.v1` |
+| `server/` | Go module (`github.com/1molchuan/trizano/server`) containing the Hub, Node daemon, agent drivers, shared internal packages, and generated Go stubs |
 | `web/` | React + Vite + Tailwind v4 web frontend (forked from t3code `v0.0.22`, keeping UI primitives while rewriting all business logic), built into `server/hub/webui/dist` |
 | `packages/proto-ts/` | TypeScript Protobuf / Connect code generated by `make gen` |
 | `android/` | Native Kotlin + Jetpack Compose Android client (single `app` module, applicationId `top.onemolchuan.code`, `minSdk` 31) |
@@ -126,7 +126,7 @@ The tables below map top-level directories and the core packages under `server/`
 | `server/cmd/trizano-carbon/` | Hub entrypoint and admin subcommands (`approve`/`deny`/`pairings`/`devices`/`revoke`/`backup`/`restore`/`entry join`/`roster reset`) |
 | `server/cmd/trizano-h3/` | Node daemon entrypoint (`serve`/`join`/`attach`/`stop`/`admin`), orchestration CLI (`nodes`/`delegate`/`thread`/`discuss`), and built-in `mcp` server |
 | `server/hub/` | Hub assembly (`hub.go`), event fan-out (`events.go`), Node enrollment (`enrollment.go`), Roster management and Entry sync (`roster.go`, `entry.go`, `entry_sync.go`), cross-Node delegation and handoff (`orch.go`), usage aggregation (`usage.go`), encrypted backups (`backup.go`), and end-to-end tests with fake CLIs (`testdata/`) |
-| `server/hub/auth/` | P-256 identity key, signed `Hello`, pairing approval, WebAuthn passkeys, device-key login, and `mt1.` ticket signing/verification |
+| `server/hub/auth/` | P-256 identity key, signed `Hello`, pairing approval, WebAuthn passkeys, device-key login, and `tt1.` ticket signing/verification |
 | `server/hub/nodes/` | Node registry and `/nodes/` reverse proxy (`registry.go`), supervision and build replacement (`node.go`), three `Dialer` implementations (`dial.go`, `remote.go`, `reverse.go`), Windows probing and SFTP bootstrap (`winprobe.go`, `windows.go`), and the three WebSocket bridges (`terminal.go`, `preview.go`, `browser.go`) |
 | `server/hub/sshx/` | System OpenSSH wrapper, POSIX/SFTP quoting, and `ControlMaster` multiplexing |
 | `server/hub/store/` | Hub SQLite persistence layer (`hub.db`) |
@@ -155,7 +155,7 @@ Ten core decisions shape Trizano's stack and system boundaries:
 5. **Unified h2c transport across all Node modes**: Local (`LocalDialer`) and SSH/WSL/native-Windows (`RemoteDialer`) Nodes all run h2c over `trizano-h3 attach` stdio—no listening ports or port forwarding required on remote hosts. Machines behind NAT use `ReverseDialer` to carry the exact same h2c channel inside pinned mutual TLS 1.3 over an outbound WebSocket to `/nodes-connect`. See [Network Topology](Network-Topology.md).
 6. **Immutable versioned builds and non-disruptive replacement**: Node binaries are installed under content-hashed `bin/<build>/` directories. Release builds only upgrade forward; dev builds replace on hash mismatch. If any Turn is running, replacement waits until the last active Turn completes. Local/SSH Nodes `Shutdown` and re-`attach`, while Reverse Nodes receive the binary via `InstallBuild` and switch in place. Old builds are pruned on startup.
 7. **Session survivability and recovery**: Structured drivers persist `native_handle` so Sessions resume via each CLI's native mechanism after a Node restart. On Unix hosts with `tmux` installed, terminals run on a dedicated tmux socket and survive daemon upgrades.
-8. **Pinned identity and cross-Entry tickets**: Each Hub holds a P-256 identity key. Browsers authenticate with passkeys (requiring an HTTPS secure context), while desktop and Android clients use device keys and pin the Entry's public key. Login issues signed `mt1.` tickets valid across every Entry in the same Roster. See [Security](Security.md).
+8. **Pinned identity and cross-Entry tickets**: Each Hub holds a P-256 identity key. Browsers authenticate with passkeys (requiring an HTTPS secure context), while desktop and Android clients use device keys and pin the Entry's public key. Login issues signed `tt1.` tickets valid across every Entry in the same Roster. See [Security](Security.md).
 9. **Web UI built on t3code primitives with a rewritten app layer**: Forked from t3code `v0.0.22`, preserving `components/ui` primitives and CSS token structure while rewriting all application logic to speak `packages/proto-ts` directly and replacing all branding assets.
 10. **Desktop app powered by MyGo (`desktop-go/`)**: Avoids bundling Chromium to keep installer size small. A local `47801` proxy serves the same web frontend and `/_desktop/*` control endpoints. It imports the `server` module directly to run an in-process standalone Hub (shipping only `trizano-h3`), stores data under `top.onemolchuan.code.desktop` (preserving compatibility with earlier desktop releases), and cross-compiles with `CGO_ENABLED=0`.
 

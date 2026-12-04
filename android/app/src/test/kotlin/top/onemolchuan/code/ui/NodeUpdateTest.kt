@@ -1,8 +1,8 @@
 package top.onemolchuan.code.ui
 
-import molchuan.hub.v1.Node
-import molchuan.hub.v1.NodeKind
-import molchuan.hub.v1.NodeState
+import trizano.hub.v1.Node
+import trizano.hub.v1.NodeKind
+import trizano.hub.v1.NodeState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

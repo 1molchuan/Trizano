@@ -31,7 +31,7 @@ interface StoredGeometry {
   panelHeight: number;
 }
 
-const KEY = "molchuan:ide-layout:v1";
+const KEY = "trizano:ide-layout:v1";
 const DEFAULT_GEOMETRY: StoredGeometry = { view: "files", sidebar: true, sidebarWidth: 260, auxWidth: 420, panelHeight: 260 };
 
 /** Stored transient geometry, when it has this version's shape. */

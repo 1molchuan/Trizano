@@ -18,31 +18,31 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import molchuan.hub.v1.Cursor
-import molchuan.hub.v1.Event as HubEvent
-import molchuan.hub.v1.Node
-import molchuan.hub.v1.NodeEnrollment
-import molchuan.hub.v1.NodeState
-import molchuan.hub.v1.Pairing
-import molchuan.hub.v1.copy
-import molchuan.hub.v1.cursor
-import molchuan.hub.v1.listEntriesRequest
-import molchuan.hub.v1.listNodeEnrollmentsRequest
-import molchuan.hub.v1.listNodesRequest
-import molchuan.hub.v1.listPairingsRequest
-import molchuan.hub.v1.watchRequest
-import molchuan.node.v1.Agent
-import molchuan.node.v1.AgentRateLimits
-import molchuan.node.v1.Event as NodeEvent
-import molchuan.node.v1.Session
-import molchuan.node.v1.Task
-import molchuan.node.v1.Workspace
-import molchuan.node.v1.getRateLimitsRequest
-import molchuan.node.v1.getSessionViewRequest
-import molchuan.node.v1.listAgentsRequest
-import molchuan.node.v1.listSessionsRequest
-import molchuan.node.v1.listTasksRequest
-import molchuan.node.v1.listWorkspacesRequest
+import trizano.hub.v1.Cursor
+import trizano.hub.v1.Event as HubEvent
+import trizano.hub.v1.Node
+import trizano.hub.v1.NodeEnrollment
+import trizano.hub.v1.NodeState
+import trizano.hub.v1.Pairing
+import trizano.hub.v1.copy
+import trizano.hub.v1.cursor
+import trizano.hub.v1.listEntriesRequest
+import trizano.hub.v1.listNodeEnrollmentsRequest
+import trizano.hub.v1.listNodesRequest
+import trizano.hub.v1.listPairingsRequest
+import trizano.hub.v1.watchRequest
+import trizano.node.v1.Agent
+import trizano.node.v1.AgentRateLimits
+import trizano.node.v1.Event as NodeEvent
+import trizano.node.v1.Session
+import trizano.node.v1.Task
+import trizano.node.v1.Workspace
+import trizano.node.v1.getRateLimitsRequest
+import trizano.node.v1.getSessionViewRequest
+import trizano.node.v1.listAgentsRequest
+import trizano.node.v1.listSessionsRequest
+import trizano.node.v1.listTasksRequest
+import trizano.node.v1.listWorkspacesRequest
 import top.onemolchuan.code.net.EntryMismatch
 import top.onemolchuan.code.net.EntryRef
 import top.onemolchuan.code.net.Hub

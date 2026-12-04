@@ -66,20 +66,20 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import molchuan.node.v1.Commit
-import molchuan.node.v1.FileInfo
-import molchuan.node.v1.FileMatch
-import molchuan.node.v1.GitChange
-import molchuan.node.v1.GitDiffScope
-import molchuan.node.v1.GitFile
-import molchuan.node.v1.GitStatus
-import molchuan.node.v1.ReadFileResponse
-import molchuan.node.v1.getGitDiffRequest
-import molchuan.node.v1.getGitStatusRequest
-import molchuan.node.v1.listCommitsRequest
-import molchuan.node.v1.listDirectoryRequest
-import molchuan.node.v1.readFileRequest
-import molchuan.node.v1.searchFilesRequest
+import trizano.node.v1.Commit
+import trizano.node.v1.FileInfo
+import trizano.node.v1.FileMatch
+import trizano.node.v1.GitChange
+import trizano.node.v1.GitDiffScope
+import trizano.node.v1.GitFile
+import trizano.node.v1.GitStatus
+import trizano.node.v1.ReadFileResponse
+import trizano.node.v1.getGitDiffRequest
+import trizano.node.v1.getGitStatusRequest
+import trizano.node.v1.listCommitsRequest
+import trizano.node.v1.listDirectoryRequest
+import trizano.node.v1.readFileRequest
+import trizano.node.v1.searchFilesRequest
 import top.onemolchuan.code.net.Hub
 
 enum class WorkspaceToolTab(val label: String) {

@@ -18,8 +18,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/1molchuan/1molchuan-code/server/hub"
-	"github.com/1molchuan/1molchuan-code/server/hub/nodes"
+	"github.com/1molchuan/trizano/server/hub"
+	"github.com/1molchuan/trizano/server/hub/nodes"
 )
 
 const usage = `usage:
@@ -92,10 +92,6 @@ func main() {
 	remoteDir := flag.String("remote-dir", ".trizano", "where ssh and WSL nodes keep the node program and state, relative to the remote home")
 	sshConfig := flag.String("ssh-config", "", "ssh config file (default ~/.ssh/config)")
 	flag.Parse()
-
-	if err := hub.MigrateLegacyDataDir(*dataDir); err != nil {
-		fail(err)
-	}
 
 	_, port, err := net.SplitHostPort(*listen)
 	if err != nil {

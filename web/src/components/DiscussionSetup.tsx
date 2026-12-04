@@ -3,9 +3,9 @@ import { useNavigate } from "@tanstack/react-router";
 import { AlertCircleIcon, CrownIcon, EllipsisIcon, PlusIcon, Trash2Icon, UsersIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
-import type { Agent } from "@molchuan/proto/node/v1/agent";
-import type { DiscussionGraph } from "@molchuan/proto/node/v1/item";
-import type { DiscussionMode, DiscussionModeInfo } from "@molchuan/proto/node/v1/session";
+import type { Agent } from "@trizano/proto/node/v1/agent";
+import type { DiscussionGraph } from "@trizano/proto/node/v1/item";
+import type { DiscussionMode, DiscussionModeInfo } from "@trizano/proto/node/v1/session";
 
 import { AgentIcon } from "~/components/AgentIcon";
 import { DiscussionModeCreateDialog, type CreateModeTab } from "~/components/DiscussionModeCreateDialog";

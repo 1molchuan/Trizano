@@ -4,7 +4,7 @@
 
 import { useSyncExternalStore } from "react";
 
-import { SessionState } from "@molchuan/proto/node/v1/session";
+import { SessionState } from "@trizano/proto/node/v1/session";
 
 import { isRecord, readJSON, removeItem, writeJSON } from "~/lib/safeStorage";
 import type { UploadedAttachment } from "~/lib/uploads";
@@ -17,7 +17,7 @@ export interface QueuedMessage {
 const queues = new Map<string, QueuedMessage[]>();
 const listeners = new Set<() => void>();
 
-const storageKey = (scope: string) => `molchuan:queue:${scope}`;
+const storageKey = (scope: string) => `trizano:queue:${scope}`;
 
 function normalize(raw: unknown): QueuedMessage[] | undefined {
   if (!Array.isArray(raw)) return undefined;

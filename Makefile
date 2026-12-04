@@ -9,7 +9,7 @@ gen:
 
 # Build the web client into server/hub/webui/dist.
 web:
-	pnpm --filter @molchuan/web build
+	pnpm --filter @trizano/web build
 
 VERSION ?= $(shell \
 	if tag=$$(git describe --tags --match 'v*' --exact-match 2>/dev/null); then \
@@ -19,7 +19,7 @@ VERSION ?= $(shell \
 	else \
 		printf '0.0.0-dev'; \
 	fi)
-LDFLAGS = -X github.com/1molchuan/1molchuan-code/server/internal/version.Version=$(VERSION)
+LDFLAGS = -X github.com/1molchuan/trizano/server/internal/version.Version=$(VERSION)
 
 # Build the node program for one platform into bin/dist, where the hub finds
 # the programs it installs on ssh nodes.
@@ -62,7 +62,7 @@ release: hub-release android
 
 test:
 	cd server && go vet ./... && GOOS=windows go vet ./... && TRIZANO_TEST_SSHD=1 go test -race ./...
-	pnpm --filter @molchuan/web typecheck
+	pnpm --filter @trizano/web typecheck
 
 # Run the hub on 127.0.0.1:47900 with a local node; pair with `make dev-web`,
 # whose origin may use passkeys too.
@@ -71,7 +71,7 @@ dev: dist
 
 # Vite on 127.0.0.1:5733, proxying the API to the hub.
 dev-web:
-	pnpm --filter @molchuan/web dev
+	pnpm --filter @trizano/web dev
 
 # Build the MyGo desktop app with the web client and bundled node binaries.
 # Set DESKTOP_PLATFORM (e.g. linux/amd64,windows/amd64) to cross-build.

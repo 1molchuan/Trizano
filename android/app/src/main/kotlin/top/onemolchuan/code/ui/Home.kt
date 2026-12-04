@@ -92,16 +92,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.connectrpc.getOrThrow
 import kotlinx.coroutines.launch
-import molchuan.hub.v1.EnrollmentRole
-import molchuan.hub.v1.NodeEnrollment
-import molchuan.hub.v1.NodeKind
-import molchuan.hub.v1.NodeState
-import molchuan.hub.v1.Pairing
-import molchuan.hub.v1.decideNodeEnrollmentRequest
-import molchuan.hub.v1.decidePairingRequest
-import molchuan.node.v1.Session
-import molchuan.node.v1.SessionState
-import top.onemolchuan.code.MolchuanApp
+import trizano.hub.v1.EnrollmentRole
+import trizano.hub.v1.NodeEnrollment
+import trizano.hub.v1.NodeKind
+import trizano.hub.v1.NodeState
+import trizano.hub.v1.Pairing
+import trizano.hub.v1.decideNodeEnrollmentRequest
+import trizano.hub.v1.decidePairingRequest
+import trizano.node.v1.Session
+import trizano.node.v1.SessionState
+import top.onemolchuan.code.TrizanoApp
 import top.onemolchuan.code.auth.Standing
 import top.onemolchuan.code.state.AppState
 import top.onemolchuan.code.state.NodeData
@@ -151,7 +151,7 @@ private enum class HomeViewMode { STATUS, MACHINE }
 
 /** The signed-in app, on the store the ConnectionService keeps in step with the hub. */
 @Composable
-fun SignedInApp(app: MolchuanApp, standing: Standing.SignedIn, store: Store) {
+fun SignedInApp(app: TrizanoApp, standing: Standing.SignedIn, store: Store) {
     val account = app.account
     val state by store.state.collectAsStateWithLifecycle()
     val stack = remember { mutableStateListOf<Route>(Route.Home) }

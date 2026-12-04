@@ -5,7 +5,7 @@ import (
 	"errors"
 	"maps"
 
-	"github.com/1molchuan/1molchuan-code/server/node/driver"
+	"github.com/1molchuan/trizano/server/node/driver"
 )
 
 var (

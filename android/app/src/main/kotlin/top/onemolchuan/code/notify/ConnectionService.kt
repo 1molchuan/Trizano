@@ -18,16 +18,16 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import molchuan.node.v1.Item
-import molchuan.node.v1.PromptKind
-import molchuan.node.v1.PromptOptionKind
-import molchuan.node.v1.PromptState
-import molchuan.node.v1.Session
-import molchuan.node.v1.SessionState
-import molchuan.node.v1.answerPromptRequest
-import molchuan.node.v1.getSessionViewRequest
+import trizano.node.v1.Item
+import trizano.node.v1.PromptKind
+import trizano.node.v1.PromptOptionKind
+import trizano.node.v1.PromptState
+import trizano.node.v1.Session
+import trizano.node.v1.SessionState
+import trizano.node.v1.answerPromptRequest
+import trizano.node.v1.getSessionViewRequest
 import top.onemolchuan.code.MainActivity
-import top.onemolchuan.code.MolchuanApp
+import top.onemolchuan.code.TrizanoApp
 import top.onemolchuan.code.R
 import top.onemolchuan.code.auth.Standing
 import top.onemolchuan.code.state.Store
@@ -39,14 +39,14 @@ import top.onemolchuan.code.state.timelineKey
  * notification even when the app is not on screen.
  */
 class ConnectionService : Service() {
-    private lateinit var app: MolchuanApp
+    private lateinit var app: TrizanoApp
     private var job: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
-        app = application as MolchuanApp
+        app = application as TrizanoApp
         channels(this)
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val ongoing = NotificationCompat.Builder(this, CHANNEL_CONNECTION)
@@ -173,7 +173,7 @@ class ConnectionService : Service() {
 /** Answers a prompt from its notification's Allow or Deny. */
 class PromptActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val app = context.applicationContext as MolchuanApp
+        val app = context.applicationContext as TrizanoApp
         val hub = (app.account.standing.value as? Standing.SignedIn)?.hub ?: return
         val node = intent.getStringExtra(ConnectionService.EXTRA_NODE) ?: return
         val session = intent.getStringExtra(ConnectionService.EXTRA_SESSION) ?: return

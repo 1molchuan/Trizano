@@ -54,18 +54,18 @@ flowchart TB
 
 | 包名 | 路径 | 职责与核心服务 |
 |---|---|---|
-| `molchuan.hub.v1` | `proto/molchuan/hub/v1/` | hub 自身 API：`AuthService`、`NodeEnrollmentService`、`DeviceService`、`NodeService`、`EntryService`、`EventService`、`OrchestrationService`、`UsageService` |
-| `molchuan.node.v1` | `proto/molchuan/node/v1/` | 节点 API（13 个服务）及时间线归一化模型 `item.proto`，包括工作区、会话、智能体、终端、文件、审阅、Git、端口、预览、托管浏览器、系统、用量与节点事件流 |
-| `molchuan.roster.v1` | `proto/molchuan/roster/v1/` | 多入口与节点共享的签名名册数据结构（`Signed`、`Statement`、`Epoch`/`Add`/`Remove`、`Member`、`Role`）与跨入口会话票据 `Ticket`（`mt1.`） |
+| `trizano.hub.v1` | `proto/trizano/hub/v1/` | hub 自身 API：`AuthService`、`NodeEnrollmentService`、`DeviceService`、`NodeService`、`EntryService`、`EventService`、`OrchestrationService`、`UsageService` |
+| `trizano.node.v1` | `proto/trizano/node/v1/` | 节点 API（13 个服务）及时间线归一化模型 `item.proto`，包括工作区、会话、智能体、终端、文件、审阅、Git、端口、预览、托管浏览器、系统、用量与节点事件流 |
+| `trizano.roster.v1` | `proto/trizano/roster/v1/` | 多入口与节点共享的签名名册数据结构（`Signed`、`Statement`、`Epoch`/`Add`/`Remove`、`Member`、`Role`）与跨入口会话票据 `Ticket`（`tt1.`） |
 
 ### Connect 协议与三条 WebSocket 隧道
 
 - **常规 RPC**：采用 Connect 协议（Go 端为 `connectrpc.com/connect/v2`），unary 与 server-streaming 在 HTTP/1.1 上即可工作，穿透隧道与反向代理无障碍。Web 默认 JSON 编码便于调试，Android 使用 Protobuf 二进制编码。
 - **hub 到节点链路**：跑在 stdio 管道或出站 WebSocket 内层双向 TLS 1.3 之上的 HTTP/2（h2c），天然支持双向流。
 - **浏览器到 hub 的双向流例外**：浏览器无法直接发 HTTP/2 双向流，因此 hub 在以下三个过程路径上接受 WebSocket 升级（每条二进制帧即为一条 Protobuf 消息，复用同一套 proto 定义），再桥接到节点的双向流：
-  1. `/nodes/{node}/molchuan.node.v1.TerminalService/AttachTerminal`
-  2. `/nodes/{node}/molchuan.node.v1.PreviewService/Dial`
-  3. `/nodes/{node}/molchuan.node.v1.BrowserService/AttachTab`
+  1. `/nodes/{node}/trizano.node.v1.TerminalService/AttachTerminal`
+  2. `/nodes/{node}/trizano.node.v1.PreviewService/Dial`
+  3. `/nodes/{node}/trizano.node.v1.BrowserService/AttachTab`
 
 ### 代码生成与兼容性检查
 
@@ -77,7 +77,7 @@ flowchart TB
 
 ## 按路径前缀路由
 
-hub 对节点 API 采用无解码反向代理，因此向 `molchuan.node.v1` 新增 RPC 或字段时无需修改 hub 路由代码。
+hub 对节点 API 采用无解码反向代理，因此向 `trizano.node.v1` 新增 RPC 或字段时无需修改 hub 路由代码。
 
 - **前缀剥离与透传**：`server/hub/nodes/registry.go` 挂载在 `/nodes/` 下，将 `/nodes/{node}/<procedure>` 中的 `/nodes/{node}` 剥离后，通过对应 `Node` 的 h2c `RoundTripper` 原样转发到节点（`FlushInterval: -1`，兼容流式响应）。节点的非 RPC HTTP 端点（`/raw`、`/media`、`/attachments`）也经同一前缀透传。
 - **客户端寻址**：客户端为每个节点构造 base URL 为 `/nodes/{node}` 的 Connect transport（Web 见 `web/src/rpc/client.ts`），资源全局键为 `(节点 ID, 节点内资源名)`。
@@ -87,11 +87,11 @@ hub 对节点 API 采用无解码反向代理，因此向 `molchuan.node.v1` 新
   - `SystemService/OpenControlBridge`
   - `SystemService/SyncRoster`
   - `SystemService/InstallBuild`
-- **凭据剥离与响应隔离**：转发到任意节点前，hub 强制删除请求头 `Authorization` 与 `Cookie`；节点响应返回前，hub 删除 `Set-Cookie` 与 `X-Molchuan-Token`，并强制覆写 `X-Content-Type-Options: nosniff`、`Content-Security-Policy: sandbox; ...` 与 `Cross-Origin-Resource-Policy: same-origin`。详见 [安全模型](Security-zh.md)。
+- **凭据剥离与响应隔离**：转发到任意节点前，hub 强制删除请求头 `Authorization` 与 `Cookie`；节点响应返回前，hub 删除 `Set-Cookie` 与 `X-Trizano-Token`，并强制覆写 `X-Content-Type-Options: nosniff`、`Content-Security-Policy: sandbox; ...` 与 `Cross-Origin-Resource-Policy: same-origin`。详见 [安全模型](Security-zh.md)。
 
 ## 显示模型在节点端归一化
 
-各编码智能体的原始协议差异全部消化在节点驱动层，统一转换为 `proto/molchuan/node/v1/item.proto` 定义的时间线条目，客户端只做薄渲染。
+各编码智能体的原始协议差异全部消化在节点驱动层，统一转换为 `proto/trizano/node/v1/item.proto` 定义的时间线条目，客户端只做薄渲染。
 
 - **单一时间线模型 `Item`**：每条记录带有会话内唯一 `id`、所属 `turn`、创建时间、可选的原生子代理归属 `parent_tool_id`，以及 11 种 `body` 之一：
   - 对话与思考：`UserMessage`（含附件与委派回调 `WatchCallback`）、`AssistantText`（流式标记与计划标记）、`Reasoning`（流式结束后节点补算思考时长 `duration`）。
@@ -110,8 +110,8 @@ hub 对节点 API 采用无解码反向代理，因此向 `molchuan.node.v1` 新
 
 | 目录 | 职责 |
 |---|---|
-| `proto/` | buf 模块根，定义 `molchuan.hub.v1`、`molchuan.node.v1`、`molchuan.roster.v1` 全部契约 |
-| `server/` | Go 模块（`github.com/1molchuan/1molchuan-code/server`），包含 hub、node 守护进程、驱动层、共享内部包与生成的 Go 桩代码 |
+| `proto/` | buf 模块根，定义 `trizano.hub.v1`、`trizano.node.v1`、`trizano.roster.v1` 全部契约 |
+| `server/` | Go 模块（`github.com/1molchuan/trizano/server`），包含 hub、node 守护进程、驱动层、共享内部包与生成的 Go 桩代码 |
 | `web/` | React + Vite + Tailwind v4 Web 前端（fork 自 t3code `v0.0.22`，保留 UI 原语，重写全部业务），构建输出到 `server/hub/webui/dist` |
 | `packages/proto-ts/` | `make gen` 生成的 TypeScript Protobuf / Connect 代码包 |
 | `android/` | Kotlin + Jetpack Compose 原生安卓客户端（单 `app` 模块，包名 `top.onemolchuan.code`，minSdk 31） |
@@ -126,7 +126,7 @@ hub 对节点 API 采用无解码反向代理，因此向 `molchuan.node.v1` 新
 | `server/cmd/trizano-carbon/` | hub 入口与运维子命令（`approve`/`deny`/`pairings`/`devices`/`revoke`/`backup`/`restore`/`entry join`/`roster reset`） |
 | `server/cmd/trizano-h3/` | 节点守护进程入口（`serve`/`join`/`attach`/`stop`/`admin`）、编排 CLI（`nodes`/`delegate`/`thread`/`discuss`）与内置 `mcp` server |
 | `server/hub/` | hub 核心组装（`hub.go`）、事件转发（`events.go`）、节点注册入网（`enrollment.go`）、名册管理与入口间同步（`roster.go`、`entry.go`、`entry_sync.go`）、跨节点委派与交接（`orch.go`）、用量汇总（`usage.go`）、加密备份（`backup.go`）及端到端测试与假 CLI（`testdata/`） |
-| `server/hub/auth/` | P-256 身份密钥、`Hello` 签名、配对审批、WebAuthn passkey、设备密钥登录与 `mt1.` 票据签发校验 |
+| `server/hub/auth/` | P-256 身份密钥、`Hello` 签名、配对审批、WebAuthn passkey、设备密钥登录与 `tt1.` 票据签发校验 |
 | `server/hub/nodes/` | 节点注册表与 `/nodes/` 反向代理（`registry.go`）、连接监督与构建替换（`node.go`）、三类 `Dialer`（`dial.go`、`remote.go`、`reverse.go`）、Windows 探测与 SFTP 引导（`winprobe.go`、`windows.go`）以及三条 WS 桥（`terminal.go`、`preview.go`、`browser.go`） |
 | `server/hub/sshx/` | 系统 OpenSSH 命令包装、POSIX/SFTP 引号转义与 ControlMaster 复用 |
 | `server/hub/store/` | hub 的 SQLite 持久化层（`hub.db`） |
@@ -155,7 +155,7 @@ hub 对节点 API 采用无解码反向代理，因此向 `molchuan.node.v1` 新
 5. **统一 h2c 承载的节点连接**：本机（`LocalDialer`）与远端 SSH/WSL/原生 Windows（`RemoteDialer`）统一经 `trizano-h3 attach` 的 stdio 跑 h2c（不要求远端开端口或端口转发）；NAT 后机器则通过 `ReverseDialer` 经出站 WebSocket `/nodes-connect` 内嵌钉住公钥的双向 TLS 1.3 承载同一套 h2c。详见 [网络拓扑](Network-Topology-zh.md)。
 6. **不可变版本化构建与无感替换**：节点二进制按内容哈希安装到 `bin/<build>/`；发布版之间只升不降，开发构建按哈希替换；有进行中轮次时推迟到最后一条轮次结束再替换；本机/SSH 节点 `Shutdown` 后重新 `attach`，反向节点经 `InstallBuild` 推送并原地切换；旧构建由守护进程启动时自行清理。
 7. **会话存活与恢复**：结构化驱动持久化 `native_handle`，节点重启后用各 CLI 原生恢复机制续接；Unix 节点安装 tmux 时，终端运行在专用 tmux socket 下，可跨守护进程升级存活。
-8. **身份钉扎与跨入口票据授权**：hub 持有 P-256 身份密钥，浏览器用 passkey（依赖 HTTPS secure context），桌面与安卓用设备密钥并钉扎入口公钥；登录后颁发 `mt1.` 签名票据，同一名册内各入口通用。详见 [安全模型](Security-zh.md)。
+8. **身份钉扎与跨入口票据授权**：hub 持有 P-256 身份密钥，浏览器用 passkey（依赖 HTTPS secure context），桌面与安卓用设备密钥并钉扎入口公钥；登录后颁发 `tt1.` 签名票据，同一名册内各入口通用。详见 [安全模型](Security-zh.md)。
 9. **Web 前端复用 t3code 设计系统、重写业务层**：基于 t3code `v0.0.22` 保留 `components/ui` 原语与 CSS token 结构，彻底重写业务组件以直接消费 `packages/proto-ts` 契约，并替换全部品牌资源。
 10. **桌面端采用 MyGo（`desktop-go/`）**：不捆绑 Chromium 以控制安装包体积；本地 `47801` 代理复用同一份 Web 前端与 `/_desktop/*` 控制接口。直接引用 `server` 模块在进程内运行 standalone hub（只需附带 `trizano-h3`），数据目录沿用 `top.onemolchuan.code.desktop`（兼容早期桌面版本），支持全平台 `CGO_ENABLED=0` 交叉编译。
 

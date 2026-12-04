@@ -10,9 +10,9 @@ import {
 } from "lucide-react";
 import type { JSX } from "react";
 
-import type { Agent } from "@molchuan/proto/node/v1/agent";
-import type { Session } from "@molchuan/proto/node/v1/session";
-import type { Workspace } from "@molchuan/proto/node/v1/workspace";
+import type { Agent } from "@trizano/proto/node/v1/agent";
+import type { Session } from "@trizano/proto/node/v1/session";
+import type { Workspace } from "@trizano/proto/node/v1/workspace";
 
 import { BrowserPane } from "~/components/panes/browser/BrowserPane";
 import { GitPane } from "~/components/panes/diff/GitPane";

@@ -2,7 +2,7 @@ import { CheckIcon, CopyIcon, ServerIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { ConnectError } from "@connectrpc/connect";
-import type { SshHost } from "@molchuan/proto/hub/v1/node";
+import type { SshHost } from "@trizano/proto/hub/v1/node";
 
 import { Button } from "~/components/ui/button";
 import { DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogTitle } from "~/components/ui/dialog";

@@ -6,15 +6,15 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import molchuan.hub.v1.Entry
-import molchuan.hub.v1.PairingState
-import molchuan.hub.v1.SignIn
-import molchuan.hub.v1.awaitPairingRequest
-import molchuan.hub.v1.finishLoginRequest
-import molchuan.hub.v1.finishPairingRequest
-import molchuan.hub.v1.logoutRequest
-import molchuan.hub.v1.startLoginRequest
-import molchuan.hub.v1.startPairingRequest
+import trizano.hub.v1.Entry
+import trizano.hub.v1.PairingState
+import trizano.hub.v1.SignIn
+import trizano.hub.v1.awaitPairingRequest
+import trizano.hub.v1.finishLoginRequest
+import trizano.hub.v1.finishPairingRequest
+import trizano.hub.v1.logoutRequest
+import trizano.hub.v1.startLoginRequest
+import trizano.hub.v1.startPairingRequest
 import org.json.JSONArray
 import org.json.JSONObject
 import top.onemolchuan.code.net.Entries
@@ -121,7 +121,7 @@ class Account(private val store: Settings, private val key: Signer) : Entries {
             deviceKey = ByteString.copyFrom(key.publicKey())
         }).getOrThrow()
         onCode(start.code)
-        val signature = key.sign(message("molchuan-pair-v1", start.pairing, start.challenge), "确认与 hub 配对")
+        val signature = key.sign(message("trizano-pair-v1", start.pairing, start.challenge), "确认与 hub 配对")
         auth.finishPairing(finishPairingRequest {
             pairing = start.pairing
             this.signature = ByteString.copyFrom(signature)
@@ -158,7 +158,7 @@ class Account(private val store: Settings, private val key: Signer) : Entries {
                 failure = e
                 continue
             }
-            val signature = key.sign(message("molchuan-login-v1", start.login, start.challenge), "登录 hub")
+            val signature = key.sign(message("trizano-login-v1", start.login, start.challenge), "登录 hub")
             val signIn = auth.finishLogin(finishLoginRequest {
                 login = start.login
                 this.signature = ByteString.copyFrom(signature)

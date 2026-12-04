@@ -78,26 +78,26 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import molchuan.node.v1.Attachment
-import molchuan.node.v1.DiscussionMode
-import molchuan.node.v1.FileChangeKind
-import molchuan.node.v1.Item
-import molchuan.node.v1.NoticeLevel
-import molchuan.node.v1.Prompt
-import molchuan.node.v1.PromptKind
-import molchuan.node.v1.PromptOption
-import molchuan.node.v1.PromptOptionKind
-import molchuan.node.v1.PromptState
-import molchuan.node.v1.SessionHandoff
-import molchuan.node.v1.Task
-import molchuan.node.v1.TodoState
-import molchuan.node.v1.ToolCall
-import molchuan.node.v1.ToolStatus
-import molchuan.node.v1.TurnEnd
-import molchuan.node.v1.TurnOutcome
-import molchuan.node.v1.UserMessage
-import molchuan.node.v1.WatchCallback
-import molchuan.node.v1.WatchOutcome
+import trizano.node.v1.Attachment
+import trizano.node.v1.DiscussionMode
+import trizano.node.v1.FileChangeKind
+import trizano.node.v1.Item
+import trizano.node.v1.NoticeLevel
+import trizano.node.v1.Prompt
+import trizano.node.v1.PromptKind
+import trizano.node.v1.PromptOption
+import trizano.node.v1.PromptOptionKind
+import trizano.node.v1.PromptState
+import trizano.node.v1.SessionHandoff
+import trizano.node.v1.Task
+import trizano.node.v1.TodoState
+import trizano.node.v1.ToolCall
+import trizano.node.v1.ToolStatus
+import trizano.node.v1.TurnEnd
+import trizano.node.v1.TurnOutcome
+import trizano.node.v1.UserMessage
+import trizano.node.v1.WatchCallback
+import trizano.node.v1.WatchOutcome
 import top.onemolchuan.code.net.Hub
 import top.onemolchuan.code.state.SubagentActivityKind
 import top.onemolchuan.code.state.SubagentVisualState
@@ -1176,6 +1176,7 @@ private fun QuestionForm(prompt: Prompt, answer: (PromptOption, List<List<String
     }
 }
 
+// Remove after v0.10.0: legacy molchuan-{delegate,session}:// links in historical conversations.
 private val DELEGATE_LINK_RE = Regex("""\[([^\]]+)]\((?:trizano|molchuan)-delegate://[^)]+\)""")
 private val SESSION_LINK_RE = Regex("""\[([^\]]+)]\((?:trizano|molchuan)-session://[^)]+\)""")
 

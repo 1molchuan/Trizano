@@ -9,8 +9,8 @@ import { GitBranchIcon, GitForkIcon, RefreshCwIcon, TagIcon } from "lucide-react
 import { memo, useCallback, useEffect, useMemo, useRef, type UIEvent } from "react";
 import { create } from "zustand";
 
-import type { Commit, Worktree } from "@molchuan/proto/node/v1/git";
-import type { Session } from "@molchuan/proto/node/v1/session";
+import type { Commit, Worktree } from "@trizano/proto/node/v1/git";
+import type { Session } from "@trizano/proto/node/v1/session";
 
 import { AgentIcon } from "~/components/AgentIcon";
 import { GitTabs } from "~/components/panes/diff/GitTabs";

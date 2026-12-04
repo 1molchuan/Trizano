@@ -13,10 +13,10 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
-	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1/nodev1connect"
-	"github.com/1molchuan/1molchuan-code/server/hub"
+	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/gen/trizano/node/v1/nodev1connect"
+	"github.com/1molchuan/trizano/server/hub"
 )
 
 // TestFilesThroughHub reads a workspace's files and git state the way the
@@ -114,7 +114,7 @@ func TestFilesThroughHub(t *testing.T) {
 		}
 		for name, header := range map[string]http.Header{
 			"bearer": {"Authorization": {"Bearer " + th.token}},
-			"cookie": {"Cookie": {"molchuan_session=" + th.token}},
+			"cookie": {"Cookie": {"trizano_session=" + th.token}},
 		} {
 			res := get(header)
 			if res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "image/png" ||

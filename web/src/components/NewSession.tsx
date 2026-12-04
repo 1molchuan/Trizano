@@ -15,8 +15,8 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { NodeState } from "@molchuan/proto/hub/v1/node";
-import { SessionState, type DiscussionMode, type DiscussionModeInfo, type Session } from "@molchuan/proto/node/v1/session";
+import { NodeState } from "@trizano/proto/hub/v1/node";
+import { SessionState, type DiscussionMode, type DiscussionModeInfo, type Session } from "@trizano/proto/node/v1/session";
 
 import { IdeButton } from "~/components/ide/IdeButton";
 import { AgentIcon } from "~/components/AgentIcon";

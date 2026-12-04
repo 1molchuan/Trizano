@@ -5,9 +5,9 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { useEffect, useMemo, useRef } from "react";
 
-import type { Item } from "@molchuan/proto/node/v1/item";
-import { SessionState } from "@molchuan/proto/node/v1/session";
-import type { Workspace } from "@molchuan/proto/node/v1/workspace";
+import type { Item } from "@trizano/proto/node/v1/item";
+import { SessionState } from "@trizano/proto/node/v1/session";
+import type { Workspace } from "@trizano/proto/node/v1/workspace";
 
 import { EditorTab, editorModels, type RejectedHunk } from "~/components/editor";
 import { FilePreview } from "~/components/panes/files/FilePreview";

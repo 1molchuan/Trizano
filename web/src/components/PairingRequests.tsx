@@ -1,9 +1,9 @@
 import { KeyRoundIcon, LaptopIcon, ServerIcon, SmartphoneIcon } from "lucide-react";
 import { useState } from "react";
 
-import { DeviceKind, type Pairing } from "@molchuan/proto/hub/v1/auth";
-import { EnrollmentRole } from "@molchuan/proto/hub/v1/enrollment";
-import type { NodeEnrollment } from "@molchuan/proto/hub/v1/node";
+import { DeviceKind, type Pairing } from "@trizano/proto/hub/v1/auth";
+import { EnrollmentRole } from "@trizano/proto/hub/v1/enrollment";
+import type { NodeEnrollment } from "@trizano/proto/hub/v1/node";
 
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";

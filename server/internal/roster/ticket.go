@@ -11,18 +11,18 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	rosterv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/roster/v1"
-	"github.com/1molchuan/1molchuan-code/server/internal/nodeauth"
+	rosterv1 "github.com/1molchuan/trizano/server/gen/trizano/roster/v1"
+	"github.com/1molchuan/trizano/server/internal/nodeauth"
 )
 
 const (
 	// TicketPrefix starts every ticket string; other bearer strings are
 	// legacy tokens (S10.7).
-	TicketPrefix = "mt1."
+	TicketPrefix = "tt1."
 	// TicketTTL is how long a ticket is valid after issue.
 	TicketTTL = 30 * 24 * time.Hour
 
-	ticketContext = "molchuan-ticket-v1\n"
+	ticketContext = "trizano-ticket-v1\n"
 )
 
 // IssueTicket signs a ticket for device with key, the issuing entry's

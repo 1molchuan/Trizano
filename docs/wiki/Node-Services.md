@@ -2,11 +2,11 @@
 
 > 🌐 **English** · [简体中文](Node-Services-zh.md)
 
-This page lists all Node RPC services defined under `proto/molchuan/node/v1/*.proto` and walks through the workbench capabilities a Node exposes to clients—files, review baselines, Git and worktrees, port discovery, preview tunnels, managed headless browser, host telemetry, usage and subscription rate limits, project scripts, and non-RPC HTTP endpoints. It is aimed at developers inspecting Node API contracts or modifying these services.
+This page lists all Node RPC services defined under `proto/trizano/node/v1/*.proto` and walks through the workbench capabilities a Node exposes to clients—files, review baselines, Git and worktrees, port discovery, preview tunnels, managed headless browser, host telemetry, usage and subscription rate limits, project scripts, and non-RPC HTTP endpoints. It is aimed at developers inspecting Node API contracts or modifying these services.
 
 ## Service Overview
 
-`n.Handler()` (`server/node/node.go`) mounts all 13 `molchuan.node.v1` services on both the owner socket and reverse connections. Clients reach them via `/nodes/{node}/<procedure>`:
+`n.Handler()` (`server/node/node.go`) mounts all 13 `trizano.node.v1` services on both the owner socket and reverse connections. Clients reach them via `/nodes/{node}/<procedure>`:
 
 | Service | Proto file | Core responsibility | Detailed in |
 |---|---|---|---|
@@ -87,7 +87,7 @@ flowchart LR
     subgraph Path1["Path A: Desktop / Android local port forwarding"]
         PClient["Client binds 127.0.0.1:PORT locally"]
         PHub["Hub WS: PreviewService/Dial"]
-        PNode["Node previewService (injects /__molchuan/annotate.js via net.Pipe when annotate=true)"]
+        PNode["Node previewService (injects /__trizano/annotate.js via net.Pipe when annotate=true)"]
         PClient <-->|"WS binary Protobuf"| PHub <-->|"h2c bidi"| PNode <-->|"TCP"| DevSrv
     end
 
@@ -113,8 +113,8 @@ flowchart LR
 
 `PreviewService` (`server/node/svc_preview.go`) exposes a single bidirectional streaming RPC, `Dial`, which maps a remote Node's `127.0.0.1:<port>` to the same port locally on desktop or Android without opening any network port on the Node.
 
-- **Protocol and half-close**: Clients connect via Hub WebSocket (`/nodes/{node}/molchuan.node.v1.PreviewService/Dial`) and must send `DialOpen{port, annotate}` as the first message (`port` in `1–65535`; target host is hardcoded to `127.0.0.1`). Subsequent messages carry `data` byte chunks; either side sends `close_write` for TCP half-close, and the stream closes cleanly only once both sides reach EOF—preserving HTTP keep-alive and WebSocket upgrades transparently.
-- **Annotation script injection (`annotate=true`)**: The Node pipes the stream via `net.Pipe` into a single-connection HTTP/1.1 reverse proxy (`http.Server`). For document/iframe requests it strips `Accept-Encoding`; for uncompressed `text/html` responses it injects `<script src="/__molchuan/annotate.js"></script>` right after `<head>` (or at the start if `<head>` is absent) and strips `Content-Length` and `Content-Security-Policy`. It also serves `GET /__molchuan/annotate.js` directly by combining the shared `annotate.js` with `server/node/preview_bridge.js` (which handles click/marquee selection, navigation, and URL updates via `postMessage` inside the iframe).
+- **Protocol and half-close**: Clients connect via Hub WebSocket (`/nodes/{node}/trizano.node.v1.PreviewService/Dial`) and must send `DialOpen{port, annotate}` as the first message (`port` in `1–65535`; target host is hardcoded to `127.0.0.1`). Subsequent messages carry `data` byte chunks; either side sends `close_write` for TCP half-close, and the stream closes cleanly only once both sides reach EOF—preserving HTTP keep-alive and WebSocket upgrades transparently.
+- **Annotation script injection (`annotate=true`)**: The Node pipes the stream via `net.Pipe` into a single-connection HTTP/1.1 reverse proxy (`http.Server`). For document/iframe requests it strips `Accept-Encoding`; for uncompressed `text/html` responses it injects `<script src="/__trizano/annotate.js"></script>` right after `<head>` (or at the start if `<head>` is absent) and strips `Content-Length` and `Content-Security-Policy`. It also serves `GET /__trizano/annotate.js` directly by combining the shared `annotate.js` with `server/node/preview_bridge.js` (which handles click/marquee selection, navigation, and URL updates via `postMessage` inside the iframe).
 
 ### Managed Browser (`BrowserService`)
 
@@ -137,7 +137,7 @@ Host telemetry is driven by the single-owner `healthSampler` actor (`server/node
 
 ## Usage Accounting and Subscription Rate Limits (`UsageService`)
 
-Token/cost tracking and subscription quota windows span `molchuan.node.v1.UsageService` on Nodes and `molchuan.hub.v1.UsageService` on the Hub:
+Token/cost tracking and subscription quota windows span `trizano.node.v1.UsageService` on Nodes and `trizano.hub.v1.UsageService` on the Hub:
 
 - **Node usage persistence (`QueryUsage`)**: At the end of every regular Session Turn, the Node writes tokens, cost, duration, and throughput into SQLite `usage_records` (Discussion Room coordinator Turns are excluded to avoid double-counting participant subagent Sessions). `QueryUsage` returns raw records filtered by `since`, `until`, and `agent`.
 - **Node subscription rate limits (`GetRateLimits`, `server/node/rate_limits.go`)**: The single-owner `rateLimits` actor reads quota windows from drivers implementing `driver.RateLimitReader`. It refreshes only on Node startup, Turn completion, passive rate-limit events from active Sessions, and explicit `GetRateLimits{refresh: true}` calls (20 s timeout per call, never polled on a timer), emitting `RateLimitsChanged` only when values change. Usage-billed API accounts report `RATE_LIMIT_STATUS_USAGE_BILLED`; read failures retain the last valid window and report `RATE_LIMIT_STATUS_ERROR`.

@@ -2,7 +2,7 @@
 // Follows the t3code environments map aesthetic (MIT License, see web/LICENSE-t3code):
 // this device -> hub (local node) -> directly connected machines -> nested remote WSL distros.
 
-import { NodeKind, NodeState, type Node } from "@molchuan/proto/hub/v1/node";
+import { NodeKind, NodeState, type Node } from "@trizano/proto/hub/v1/node";
 
 export const CLIENT = { w: 152, h: 64 };
 export const CARD = { w: 236, h: 108 };

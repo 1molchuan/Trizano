@@ -9,7 +9,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/1molchuan/1molchuan-code/server/hub"
+	"github.com/1molchuan/trizano/server/hub"
 )
 
 // runEntry runs `trizano-carbon entry join`.

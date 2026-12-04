@@ -9,7 +9,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	rosterv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/roster/v1"
+	rosterv1 "github.com/1molchuan/trizano/server/gen/trizano/roster/v1"
 )
 
 // migrations[i] moves the database from user_version i to i+1.
@@ -454,4 +454,31 @@ func (s *Store) RosterStatements() ([]*rosterv1.Signed, error) {
 func (s *Store) AddRosterStatement(id []byte, st *rosterv1.Signed) error {
 	_, err := s.db.Exec(`INSERT OR IGNORE INTO roster_statements (id, body, signer, signature) VALUES (?, ?, ?, ?)`, id, st.Body, st.Signer, st.Signature)
 	return err
+}
+
+// RosterStatement pairs a statement ID with its signed payload.
+// Remove after v0.10.0: used only by one-time legacy roster domain migration.
+type RosterStatement struct {
+	ID     []byte
+	Signed *rosterv1.Signed
+}
+
+// ReplaceRosterStatements replaces every row in roster_statements in one transaction.
+// Remove after v0.10.0: one-time migration from legacy roster signing domain.
+func (s *Store) ReplaceRosterStatements(stmts []RosterStatement) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM roster_statements`); err != nil {
+		return err
+	}
+	for _, st := range stmts {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO roster_statements (id, body, signer, signature) VALUES (?, ?, ?, ?)`,
+			st.ID, st.Signed.Body, st.Signed.Signer, st.Signed.Signature); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }

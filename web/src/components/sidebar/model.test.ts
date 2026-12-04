@@ -2,14 +2,14 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { describe, expect, it } from "vitest";
 
-import { NodeSchema } from "@molchuan/proto/hub/v1/node";
-import { SessionSchema, SessionState, type Session } from "@molchuan/proto/node/v1/session";
-import { WorkspaceSchema } from "@molchuan/proto/node/v1/workspace";
+import { NodeSchema } from "@trizano/proto/hub/v1/node";
+import { SessionSchema, SessionState, type Session } from "@trizano/proto/node/v1/session";
+import { WorkspaceSchema } from "@trizano/proto/node/v1/workspace";
 
 import type { NodeData } from "~/state/store";
 
-import { NodeState } from "@molchuan/proto/hub/v1/node";
-import { TerminalSchema } from "@molchuan/proto/node/v1/terminal";
+import { NodeState } from "@trizano/proto/hub/v1/node";
+import { TerminalSchema } from "@trizano/proto/node/v1/terminal";
 
 import {
   MAX_TREE_DEPTH,

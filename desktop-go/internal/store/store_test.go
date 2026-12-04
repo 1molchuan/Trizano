@@ -17,7 +17,7 @@ func TestLoadTauriHubsJSONRoundTrip(t *testing.T) {
     "port": 47912,
     "listenAll": true,
     "deviceName": "devices/d0",
-    "token": "mt1.local-ticket"
+    "token": "tt1.local-ticket"
   },
   "activeId": "hub-1",
   "hubs": [
@@ -36,7 +36,7 @@ func TestLoadTauriHubsJSONRoundTrip(t *testing.T) {
       "title": "Mac mini",
       "url": "https://entry-a.example.com",
       "deviceName": "devices/d1",
-      "token": "mt1.remote-ticket",
+      "token": "tt1.remote-ticket",
       "key": "spki-key-a",
       "entries": [
         {
@@ -61,7 +61,7 @@ func TestLoadTauriHubsJSONRoundTrip(t *testing.T) {
 		if s.Mode() != ModeRemote {
 			t.Fatalf("mode = %q, want remote", s.Mode())
 		}
-		if sc := s.StandaloneConfig(); sc != (StandaloneConfig{Port: 47912, ListenAll: true, DeviceName: "devices/d0", Token: "mt1.local-ticket"}) {
+		if sc := s.StandaloneConfig(); sc != (StandaloneConfig{Port: 47912, ListenAll: true, DeviceName: "devices/d0", Token: "tt1.local-ticket"}) {
 			t.Fatalf("standalone = %+v", sc)
 		}
 
@@ -72,7 +72,7 @@ func TestLoadTauriHubsJSONRoundTrip(t *testing.T) {
 				{Origin: "https://entry-b.example.com", Key: "spki-key-b"},
 			},
 			Current: 1,
-			Token:   "mt1.remote-ticket",
+			Token:   "tt1.remote-ticket",
 		}
 		gotRoute, ok := s.ActiveRoute()
 		if !ok || !reflect.DeepEqual(gotRoute, wantRoute) {
@@ -101,7 +101,7 @@ func TestLoadTauriHubsJSONRoundTrip(t *testing.T) {
 		if !ok || !reflect.DeepEqual(got2, wantRoute) {
 			t.Fatalf("reloaded ActiveRoute = (%+v, %v), want (%+v, true)", got2, ok, wantRoute)
 		}
-		if sc := reloaded.StandaloneConfig(); sc != (StandaloneConfig{Port: 47912, ListenAll: true, DeviceName: "devices/d0", Token: "mt1.local-ticket"}) {
+		if sc := reloaded.StandaloneConfig(); sc != (StandaloneConfig{Port: 47912, ListenAll: true, DeviceName: "devices/d0", Token: "tt1.local-ticket"}) {
 			t.Fatalf("reloaded standalone = %+v", sc)
 		}
 		snap := reloaded.Snapshot(StandaloneStatus{Port: 47912}, "pk", "host", "host · Linux 桌面端")
@@ -115,7 +115,7 @@ func TestLoadTauriHubsJSONRoundTrip(t *testing.T) {
 
 	t.Run("legacy v0.4.5 hubs.json migrates to remote mode", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "hubs.json")
-		legacy := `{"activeId":"h1","hubs":[{"id":"h1","title":"Mac mini","url":"https://code.1molchuan.top","deviceName":"devices/d1","token":"tok-old"}]}`
+		legacy := `{"activeId":"h1","hubs":[{"id":"h1","title":"Mac mini","url":"https://code.example.com","deviceName":"devices/d1","token":"tok-old"}]}`
 		if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -133,7 +133,7 @@ func TestLoadTauriHubsJSONRoundTrip(t *testing.T) {
 		route, ok := s.ActiveRoute()
 		want := Route{
 			HubID:   "h1",
-			Entries: []Entry{{Origin: "https://code.1molchuan.top"}},
+			Entries: []Entry{{Origin: "https://code.example.com"}},
 			Current: 0,
 			Token:   "tok-old",
 		}

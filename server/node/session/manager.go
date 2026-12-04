@@ -20,13 +20,13 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
-	"github.com/1molchuan/1molchuan-code/server/internal/ids"
-	"github.com/1molchuan/1molchuan-code/server/internal/pricing"
-	"github.com/1molchuan/1molchuan-code/server/node/driver"
-	"github.com/1molchuan/1molchuan-code/server/node/git"
-	"github.com/1molchuan/1molchuan-code/server/node/session/discussion"
-	"github.com/1molchuan/1molchuan-code/server/node/store"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/internal/ids"
+	"github.com/1molchuan/trizano/server/internal/pricing"
+	"github.com/1molchuan/trizano/server/node/driver"
+	"github.com/1molchuan/trizano/server/node/git"
+	"github.com/1molchuan/trizano/server/node/session/discussion"
+	"github.com/1molchuan/trizano/server/node/store"
 )
 
 // Workspaces resolves workspace names to directories.

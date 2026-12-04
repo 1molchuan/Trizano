@@ -20,10 +20,10 @@ import (
 	"github.com/go-webauthn/webauthn/webauthn"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
-	rosterv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/roster/v1"
-	"github.com/1molchuan/1molchuan-code/server/internal/ids"
-	"github.com/1molchuan/1molchuan-code/server/internal/roster"
+	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
+	rosterv1 "github.com/1molchuan/trizano/server/gen/trizano/roster/v1"
+	"github.com/1molchuan/trizano/server/internal/ids"
+	"github.com/1molchuan/trizano/server/internal/roster"
 )
 
 const (
@@ -149,7 +149,7 @@ func (a *Auth) FinishPairing(req *hubv1.FinishPairingRequest, info requestInfo) 
 		if p.kind != hubv1.DeviceKind_DEVICE_KIND_DEVICE_KEY {
 			return connect.NewError(connect.CodeInvalidArgument, "this pairing expects a passkey")
 		}
-		msg := fmt.Sprintf("molchuan-pair-v1\n%s\n%s", p.id, b64(p.challenge))
+		msg := fmt.Sprintf("trizano-pair-v1\n%s\n%s", p.id, b64(p.challenge))
 		if !verify(p.publicKey, msg, proof.Signature) {
 			return connect.NewError(connect.CodePermissionDenied, "签名不对")
 		}
@@ -417,7 +417,7 @@ func (a *Auth) FinishLogin(req *hubv1.FinishLoginRequest, info requestInfo) (*hu
 		if err != nil {
 			return nil, err
 		}
-		if !verify(pub, fmt.Sprintf("molchuan-login-v1\n%s\n%s", req.Login, b64(l.challenge)), proof.Signature) {
+		if !verify(pub, fmt.Sprintf("trizano-login-v1\n%s\n%s", req.Login, b64(l.challenge)), proof.Signature) {
 			return nil, connect.NewError(connect.CodePermissionDenied, "签名不对")
 		}
 		return a.issue(l.device)

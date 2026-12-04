@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/1molchuan/1molchuan-code/server/hub"
+	"github.com/1molchuan/trizano/server/hub"
 )
 
 // runRoster runs `trizano-carbon roster reset`.

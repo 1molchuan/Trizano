@@ -13,7 +13,7 @@ import (
 	"testing"
 	"unicode/utf16"
 
-	"github.com/1molchuan/1molchuan-code/server/hub/sshx"
+	"github.com/1molchuan/trizano/server/hub/sshx"
 )
 
 func TestPlatform(t *testing.T) {

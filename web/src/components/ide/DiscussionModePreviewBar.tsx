@@ -3,9 +3,9 @@ import { useNavigate } from "@tanstack/react-router";
 import { ArrowUpRightIcon, GitForkIcon, RotateCwIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
-import type { DiscussionGraph } from "@molchuan/proto/node/v1/item";
-import type { DiscussionModeInfo } from "@molchuan/proto/node/v1/session";
-import type { Workspace } from "@molchuan/proto/node/v1/workspace";
+import type { DiscussionGraph } from "@trizano/proto/node/v1/item";
+import type { DiscussionModeInfo } from "@trizano/proto/node/v1/session";
+import type { Workspace } from "@trizano/proto/node/v1/workspace";
 
 import { activeEditor, editorModels } from "~/components/editor";
 import { useVersion } from "~/components/panes/files/files";

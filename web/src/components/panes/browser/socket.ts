@@ -12,7 +12,7 @@ import {
   type BrowserFrame,
   type BrowserHitResult,
   type BrowserTab,
-} from "@molchuan/proto/node/v1/browser";
+} from "@trizano/proto/node/v1/browser";
 
 const MIN_BACKOFF_MS = 500;
 const MAX_BACKOFF_MS = 8_000;
@@ -55,7 +55,7 @@ function closedForGood(code: number): boolean {
  * BrowserService.AttachTab, carrying binary protobuf messages.
  */
 export function attachBrowserTab(nodeId: string, tabName: string, sink: BrowserSink): BrowserSocket {
-  const url = new URL(`/nodes/${nodeId}/molchuan.node.v1.BrowserService/AttachTab`, window.location.href);
+  const url = new URL(`/nodes/${nodeId}/trizano.node.v1.BrowserService/AttachTab`, window.location.href);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
 
   let ws: WebSocket | undefined;

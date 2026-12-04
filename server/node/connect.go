@@ -19,11 +19,11 @@ import (
 	"github.com/coder/websocket"
 	"golang.org/x/net/http2"
 
-	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
-	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1/hubv1connect"
-	rosterv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/roster/v1"
-	"github.com/1molchuan/1molchuan-code/server/internal/nodeauth"
-	"github.com/1molchuan/1molchuan-code/server/internal/roster"
+	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
+	"github.com/1molchuan/trizano/server/gen/trizano/hub/v1/hubv1connect"
+	rosterv1 "github.com/1molchuan/trizano/server/gen/trizano/roster/v1"
+	"github.com/1molchuan/trizano/server/internal/nodeauth"
+	"github.com/1molchuan/trizano/server/internal/roster"
 )
 
 const (
@@ -88,7 +88,7 @@ func (c *ReverseConnector) Run(ctx context.Context, handler http.Handler) {
 		c.setState(ConnectStateRevoked, fmt.Errorf("入口公钥无效: %w", err))
 		return
 	}
-	nodeCert, err := nodeauth.SelfSignedCert(c.Key, "molchuan-node")
+	nodeCert, err := nodeauth.SelfSignedCert(c.Key, "trizano-h3")
 	if err != nil {
 		c.setState(ConnectStateDisconnected, fmt.Errorf("生成节点 TLS 证书失败: %w", err))
 		return
@@ -213,7 +213,7 @@ func (c *ReverseConnector) connectOnce(
 	dialCancel()
 	if err != nil {
 		// Enter REVOKED strictly when the hub confirms revocation via
-		// X-Molchuan-Revoked: 1. Expired challenges (409), proxy/WAF 403s, and
+		// X-Trizano-Revoked: 1. Expired challenges (409), proxy/WAF 403s, and
 		// 5xx errors stay retryable.
 		if resp != nil && resp.StatusCode == http.StatusForbidden && resp.Header.Get(nodeauth.HeaderRevoked) == "1" {
 			return time.Time{}, fmt.Errorf("%w (HTTP %d)", errRevoked, resp.StatusCode)

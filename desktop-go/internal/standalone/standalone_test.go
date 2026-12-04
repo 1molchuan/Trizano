@@ -16,11 +16,11 @@ import (
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
 
-	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
-	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1/hubv1connect"
-	"github.com/1molchuan/1molchuan-code/server/hub"
+	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
+	"github.com/1molchuan/trizano/server/gen/trizano/hub/v1/hubv1connect"
+	"github.com/1molchuan/trizano/server/hub"
 
-	"github.com/1molchuan/1molchuan-code/desktop-go/internal/store"
+	"github.com/1molchuan/trizano/desktop-go/internal/store"
 )
 
 func newTestManager(t *testing.T) (*Manager, string) {
@@ -113,7 +113,7 @@ func TestStartResponds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Hello: %v", err)
 	}
-	msg := fmt.Sprintf("molchuan-hello-v1\n%s\n%d", base64.RawURLEncoding.EncodeToString(nonce), hello.Timestamp)
+	msg := fmt.Sprintf("trizano-hello-v1\n%s\n%d", base64.RawURLEncoding.EncodeToString(nonce), hello.Timestamp)
 	if err := store.VerifyASN1DER(hello.PublicKey, []byte(msg), hello.Signature); err != nil {
 		t.Fatalf("Hello signature verification failed: %v", err)
 	}
@@ -147,7 +147,7 @@ func TestDeviceKeyPairing(t *testing.T) {
 		t.Fatalf("StartPairing: %v", err)
 	}
 
-	msg := fmt.Sprintf("molchuan-pair-v1\n%s\n%s", start.Pairing, base64.RawURLEncoding.EncodeToString(start.GetChallenge()))
+	msg := fmt.Sprintf("trizano-pair-v1\n%s\n%s", start.Pairing, base64.RawURLEncoding.EncodeToString(start.GetChallenge()))
 	sig, err := key.SignASN1DER([]byte(msg))
 	if err != nil {
 		t.Fatalf("SignASN1DER: %v", err)

@@ -12,10 +12,10 @@ import (
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
 
-	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
-	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1/hubv1connect"
-	rosterv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/roster/v1"
-	"github.com/1molchuan/1molchuan-code/server/internal/nodeauth"
+	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
+	"github.com/1molchuan/trizano/server/gen/trizano/hub/v1/hubv1connect"
+	rosterv1 "github.com/1molchuan/trizano/server/gen/trizano/roster/v1"
+	"github.com/1molchuan/trizano/server/internal/nodeauth"
 )
 
 const (
@@ -30,10 +30,10 @@ type entryService struct{ h *Hub }
 var _ hubv1connect.EntryServiceHandler = entryService{}
 
 // entrySyncMessage formats the proof a calling entry signs with its identity
-// key (proto/molchuan/hub/v1/entry.proto).
+// key (proto/trizano/hub/v1/entry.proto).
 func entrySyncMessage(receiverSPKI []byte, ts int64) string {
 	sum := sha256.Sum256(receiverSPKI)
-	return fmt.Sprintf("molchuan-entry-sync-v1\n%s\n%d", nodeauth.B64(sum[:]), ts)
+	return fmt.Sprintf("trizano-entry-sync-v1\n%s\n%d", nodeauth.B64(sum[:]), ts)
 }
 
 func (s entryService) SyncRoster(ctx context.Context, req *hubv1.SyncRosterRequest) (*hubv1.SyncRosterResponse, error) {

@@ -7,7 +7,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { ChevronDownIcon, ChevronRightIcon, FileCode2Icon, FilePlusIcon, PlayIcon, RefreshCwIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import { ScriptSource, type ProjectScript, type Workspace } from "@molchuan/proto/node/v1/workspace";
+import { ScriptSource, type ProjectScript, type Workspace } from "@trizano/proto/node/v1/workspace";
 
 import { editorModels } from "~/components/editor";
 import { ViewButton, ViewHeader } from "~/components/ide/views";

@@ -23,9 +23,9 @@ import (
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
 
-	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
-	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1/hubv1connect"
-	"github.com/1molchuan/1molchuan-code/server/hub"
+	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
+	"github.com/1molchuan/trizano/server/gen/trizano/hub/v1/hubv1connect"
+	"github.com/1molchuan/trizano/server/hub"
 )
 
 // TestDeviceAuth walks a device key through what the Android app does:
@@ -48,7 +48,7 @@ func TestDeviceAuth(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		msg := fmt.Sprintf("molchuan-hello-v1\n%s\n%d", b64(nonce), res.Timestamp)
+		msg := fmt.Sprintf("trizano-hello-v1\n%s\n%d", b64(nonce), res.Timestamp)
 		digest := sha256.Sum256([]byte(msg))
 		if !ecdsa.VerifyASN1(pub.(*ecdsa.PublicKey), digest[:], res.Signature) {
 			t.Error("hello signature does not verify")
@@ -64,10 +64,10 @@ func TestDeviceAuth(t *testing.T) {
 		if connect.CodeOf(err) != connect.CodeUnauthenticated {
 			t.Errorf("ListNodes without a token: %v", err)
 		}
-		if status := post(t, th.url+"/nodes/"+th.local+"/molchuan.node.v1.AgentService/ListAgents", ""); status != http.StatusUnauthorized {
+		if status := post(t, th.url+"/nodes/"+th.local+"/trizano.node.v1.AgentService/ListAgents", ""); status != http.StatusUnauthorized {
 			t.Errorf("node API without a token: %d", status)
 		}
-		if status := post(t, th.url+"/molchuan.hub.v1.NodeService/ListNodes", "molchuan_session=forged"); status != http.StatusUnauthorized {
+		if status := post(t, th.url+"/trizano.hub.v1.NodeService/ListNodes", "trizano_session=forged"); status != http.StatusUnauthorized {
 			t.Errorf("forged cookie: %d", status)
 		}
 	})
@@ -80,7 +80,7 @@ func TestDeviceAuth(t *testing.T) {
 		}
 		_, err := anon.FinishPairing(ctx, &hubv1.FinishPairingRequest{
 			Pairing: start.Pairing,
-			Proof:   &hubv1.FinishPairingRequest_Signature{Signature: sign(t, newKey(t), "molchuan-pair-v1\n"+start.Pairing+"\n"+b64(start.GetChallenge()))},
+			Proof:   &hubv1.FinishPairingRequest_Signature{Signature: sign(t, newKey(t), "trizano-pair-v1\n"+start.Pairing+"\n"+b64(start.GetChallenge()))},
 		})
 		if connect.CodeOf(err) != connect.CodePermissionDenied {
 			t.Errorf("signature by another key: %v", err)
@@ -125,11 +125,11 @@ func TestDeviceAuth(t *testing.T) {
 			}
 			awaited <- res
 		}()
-		listed := molchuan(t, bin, "pairings", "--data", th.dataDir)
+		listed := trizano(t, bin, "pairings", "--data", th.dataDir)
 		if !strings.Contains(listed, start.Code) || !strings.Contains(listed, "Pixel") {
 			t.Errorf("trizano-carbon pairings:\n%s", listed)
 		}
-		molchuan(t, bin, "approve", "--data", th.dataDir, start.Code)
+		trizano(t, bin, "approve", "--data", th.dataDir, start.Code)
 		res := <-awaited
 		if res.GetState() != hubv1.PairingState_PAIRING_STATE_APPROVED || res.GetSignIn().GetToken() == "" {
 			t.Fatalf("approved pairing: %v", res)
@@ -156,17 +156,17 @@ func TestDeviceAuth(t *testing.T) {
 		callCtx, call := connect.NewClientContext(ctx)
 		res, err := anon.FinishLogin(callCtx, &hubv1.FinishLoginRequest{
 			Login: start.Login,
-			Proof: &hubv1.FinishLoginRequest_Signature{Signature: sign(t, key, "molchuan-login-v1\n"+start.Login+"\n"+b64(start.GetChallenge()))},
+			Proof: &hubv1.FinishLoginRequest_Signature{Signature: sign(t, key, "trizano-login-v1\n"+start.Login+"\n"+b64(start.GetChallenge()))},
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
 		token = res.SignIn.Token
 		cookie := call.ResponseHeader().Get("Set-Cookie")
-		if !strings.Contains(cookie, "molchuan_session="+token) || !strings.Contains(cookie, "HttpOnly") || !strings.Contains(cookie, "SameSite=Strict") {
+		if !strings.Contains(cookie, "trizano_session="+token) || !strings.Contains(cookie, "HttpOnly") || !strings.Contains(cookie, "SameSite=Strict") {
 			t.Errorf("Set-Cookie: %s", cookie)
 		}
-		if status := post(t, th.url+"/molchuan.hub.v1.NodeService/ListNodes", "molchuan_session="+token); status != http.StatusOK {
+		if status := post(t, th.url+"/trizano.hub.v1.NodeService/ListNodes", "trizano_session="+token); status != http.StatusOK {
 			t.Errorf("ListNodes with the cookie: %d", status)
 		}
 		me, err := hubv1connect.NewAuthServiceClient(client(th.url, token)).Me(ctx, &hubv1.MeRequest{})
@@ -176,7 +176,7 @@ func TestDeviceAuth(t *testing.T) {
 		// A challenge is good for one try.
 		_, err = anon.FinishLogin(ctx, &hubv1.FinishLoginRequest{
 			Login: start.Login,
-			Proof: &hubv1.FinishLoginRequest_Signature{Signature: sign(t, key, "molchuan-login-v1\n"+start.Login+"\n"+b64(start.GetChallenge()))},
+			Proof: &hubv1.FinishLoginRequest_Signature{Signature: sign(t, key, "trizano-login-v1\n"+start.Login+"\n"+b64(start.GetChallenge()))},
 		})
 		if connect.CodeOf(err) != connect.CodeNotFound {
 			t.Errorf("replayed login: %v", err)
@@ -202,11 +202,11 @@ func TestDeviceAuth(t *testing.T) {
 				}
 			}
 		}()
-		devices := molchuan(t, bin, "devices", "--data", th.dataDir)
+		devices := trizano(t, bin, "devices", "--data", th.dataDir)
 		if !strings.Contains(devices, "Pixel") || !strings.Contains(devices, "test runner") {
 			t.Errorf("trizano-carbon devices:\n%s", devices)
 		}
-		molchuan(t, bin, "revoke", "--data", th.dataDir, strings.TrimPrefix(phone.Name, "devices/"))
+		trizano(t, bin, "revoke", "--data", th.dataDir, strings.TrimPrefix(phone.Name, "devices/"))
 		select {
 		case <-ended:
 		case <-time.After(5 * time.Second):
@@ -285,7 +285,7 @@ func finishPairing(t *testing.T, ctx context.Context, api hubv1connect.AuthServi
 	t.Helper()
 	_, err := api.FinishPairing(ctx, &hubv1.FinishPairingRequest{
 		Pairing: start.Pairing,
-		Proof:   &hubv1.FinishPairingRequest_Signature{Signature: sign(t, key, "molchuan-pair-v1\n"+start.Pairing+"\n"+b64(start.GetChallenge()))},
+		Proof:   &hubv1.FinishPairingRequest_Signature{Signature: sign(t, key, "trizano-pair-v1\n"+start.Pairing+"\n"+b64(start.GetChallenge()))},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -302,8 +302,8 @@ func adminClient(socket string) hubv1connect.DeviceServiceClient {
 	return hubv1connect.NewDeviceServiceClient(connect.NewClient(connecthttp.NewTransport(httpClient, "http://hub")))
 }
 
-// molchuan runs an owner's command and returns its output.
-func molchuan(t *testing.T, bin string, args ...string) string {
+// trizano runs an owner's command and returns its output.
+func trizano(t *testing.T, bin string, args ...string) string {
 	t.Helper()
 	out, err := exec.Command(filepath.Join(bin, "trizano-carbon"), args...).CombinedOutput()
 	if err != nil {

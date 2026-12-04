@@ -30,11 +30,11 @@ import (
 	"github.com/go-webauthn/webauthn/webauthn"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
-	rosterv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/roster/v1"
-	"github.com/1molchuan/1molchuan-code/server/hub/store"
-	"github.com/1molchuan/1molchuan-code/server/internal/nodeauth"
-	"github.com/1molchuan/1molchuan-code/server/internal/roster"
+	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
+	rosterv1 "github.com/1molchuan/trizano/server/gen/trizano/roster/v1"
+	"github.com/1molchuan/trizano/server/hub/store"
+	"github.com/1molchuan/trizano/server/internal/nodeauth"
+	"github.com/1molchuan/trizano/server/internal/roster"
 )
 
 const (
@@ -42,10 +42,10 @@ const (
 	renewEvery = time.Hour
 	// renewAfter is the age past which a ticket is renewed.
 	renewAfter = 24 * time.Hour
-	CookieName = "molchuan_session"
+	CookieName = "trizano_session"
 	// TicketHeader carries a fresh ticket that replaces the one the client
 	// sent (decentralization-spec S10.4).
-	TicketHeader = "X-Molchuan-Token"
+	TicketHeader = "X-Trizano-Token"
 )
 
 var (
@@ -96,7 +96,7 @@ func New(keyPath string, st *store.Store, origins []string, publish func(*hubv1.
 	if err != nil {
 		return nil, err
 	}
-	cert, err := nodeauth.SelfSignedCert(key, "molchuan-hub")
+	cert, err := nodeauth.SelfSignedCert(key, "trizano-carbon")
 	if err != nil {
 		return nil, err
 	}

@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/1molchuan/1molchuan-code/server/internal/orch"
-	"github.com/1molchuan/1molchuan-code/server/internal/version"
+	"github.com/1molchuan/trizano/server/internal/orch"
+	"github.com/1molchuan/trizano/server/internal/version"
 )
 
 const mcpProtocolVersion = "2024-11-05"

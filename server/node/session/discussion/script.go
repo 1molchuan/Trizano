@@ -10,7 +10,7 @@ import (
 	"go.starlark.net/starlark"
 	"go.starlark.net/syntax"
 
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
 const maxStarlarkSteps uint64 = 1_000_000
@@ -154,7 +154,7 @@ func runScriptPhase(
 	thread.SetMaxExecutionSteps(maxStarlarkSteps)
 	var loadedHelper starlark.StringDict
 	thread.Load = func(th *starlark.Thread, module string) (starlark.StringDict, error) {
-		if !isHelperModule(module) {
+		if module != HelperModule {
 			return nil, fmt.Errorf("disallowed load %q", module)
 		}
 		if loadedHelper != nil {

@@ -65,11 +65,11 @@ flowchart LR
 节点严格隔离“节点属主/入口管理面”与“智能体子进程编排面”，两者监听不同的 Unix socket 且挂载完全不同的 HTTP Handler（`server/node/daemon.go`、`server/node/node.go`）：
 
 - **属主通道 `run/node.sock`（0600）**：
-  - 挂载 `n.Handler()`，开放全部 13 个 `molchuan.node.v1` Connect 服务以及 `/raw`、`/media`、`/attachments` 非 RPC 端点。
+  - 挂载 `n.Handler()`，开放全部 13 个 `trizano.node.v1` Connect 服务以及 `/raw`、`/media`、`/attachments` 非 RPC 端点。
   - 经该通道进入的请求上下文会打上 `ownerKey` 标记（`withOwner`）。`SystemService.Shutdown` **只认属主通道**，反向连接或编排通道调用会直接返回 `PermissionDenied`。
   - `OpenControlBridge` 在属主通道收到某入口的 `BridgeHello` 时，会自动暂停对该入口的反向连接器，避免同一入口建立双连接。
 - **智能体通道 `orch/s.sock`（0600）**：
-  - 挂载 `n.OrchHandler()`，**仅开放** `POST /internal/orch/{method}`，不暴露任何 `molchuan.node.v1` 管理或文件接口。
+  - 挂载 `n.OrchHandler()`，**仅开放** `POST /internal/orch/{method}`，不暴露任何 `trizano.node.v1` 管理或文件接口。
   - 节点向智能体子进程注入 `TRIZANO_CLI`（指向 `orch/trizano-h3`）与 `TRIZANO_SOCKET`（指向 `orch/s.sock`）。沙箱化的智能体只需挂载 `orch/` 目录即可完成委派与讨论室编排，无法触及 `run/node.sock` 强关守护进程或篡改节点配置。
 
 ## 子命令一览

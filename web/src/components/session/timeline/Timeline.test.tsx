@@ -3,7 +3,7 @@ import { durationFromMs, timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { NodeSchema } from "@molchuan/proto/hub/v1/node";
+import { NodeSchema } from "@trizano/proto/hub/v1/node";
 import {
   ItemSchema,
   PromptKind,
@@ -13,8 +13,8 @@ import {
   ToolStatus,
   TurnOutcome,
   WatchOutcome,
-} from "@molchuan/proto/node/v1/item";
-import { SessionSchema, SessionState, TaskSchema, TaskState } from "@molchuan/proto/node/v1/session";
+} from "@trizano/proto/node/v1/item";
+import { SessionSchema, SessionState, TaskSchema, TaskState } from "@trizano/proto/node/v1/session";
 
 import { resetSettings, setSetting } from "~/lib/settings";
 import { resetAppStore, useAppStore } from "~/state/store";

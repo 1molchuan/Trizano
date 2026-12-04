@@ -2,16 +2,16 @@ import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { useEffect, useMemo } from "react";
 import { createStore, useStore, type StoreApi } from "zustand";
 
-import type { Entry, Pairing } from "@molchuan/proto/hub/v1/auth";
-import type { Node, NodeEnrollment } from "@molchuan/proto/hub/v1/node";
-import type { Agent, SlashCommand } from "@molchuan/proto/node/v1/agent";
-import type { BrowserTab } from "@molchuan/proto/node/v1/browser";
-import type { Item } from "@molchuan/proto/node/v1/item";
-import type { FileChangeTotals, Session, Task } from "@molchuan/proto/node/v1/session";
-import type { NodeSettings } from "@molchuan/proto/node/v1/system";
-import type { Terminal } from "@molchuan/proto/node/v1/terminal";
-import type { AgentRateLimits } from "@molchuan/proto/node/v1/usage";
-import type { Workspace } from "@molchuan/proto/node/v1/workspace";
+import type { Entry, Pairing } from "@trizano/proto/hub/v1/auth";
+import type { Node, NodeEnrollment } from "@trizano/proto/hub/v1/node";
+import type { Agent, SlashCommand } from "@trizano/proto/node/v1/agent";
+import type { BrowserTab } from "@trizano/proto/node/v1/browser";
+import type { Item } from "@trizano/proto/node/v1/item";
+import type { FileChangeTotals, Session, Task } from "@trizano/proto/node/v1/session";
+import type { NodeSettings } from "@trizano/proto/node/v1/system";
+import type { Terminal } from "@trizano/proto/node/v1/terminal";
+import type { AgentRateLimits } from "@trizano/proto/node/v1/usage";
+import type { Workspace } from "@trizano/proto/node/v1/workspace";
 
 import type { DesktopState } from "~/lib/desktop";
 import { resetInterrupted } from "~/lib/notifications";

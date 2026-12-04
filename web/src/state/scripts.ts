@@ -6,7 +6,7 @@ import { ConnectError } from "@connectrpc/connect";
 import { useEffect } from "react";
 import { create } from "zustand";
 
-import type { ProjectScript } from "@molchuan/proto/node/v1/workspace";
+import type { ProjectScript } from "@trizano/proto/node/v1/workspace";
 
 import { nodeApi } from "~/rpc/client";
 import { wsKey } from "~/state/panes";

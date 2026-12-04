@@ -1,9 +1,9 @@
 import { CheckIcon, ChevronRightIcon, FileDiffIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
-import type { Item } from "@molchuan/proto/node/v1/item";
-import { ReviewAvailability, type ReviewFile } from "@molchuan/proto/node/v1/review";
-import type { FileChangeTotals } from "@molchuan/proto/node/v1/session";
+import type { Item } from "@trizano/proto/node/v1/item";
+import { ReviewAvailability, type ReviewFile } from "@trizano/proto/node/v1/review";
+import type { FileChangeTotals } from "@trizano/proto/node/v1/session";
 
 import { confirm } from "~/components/ui/confirm";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";

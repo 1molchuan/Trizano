@@ -48,7 +48,7 @@ jobs:
       - name: Install workspace dependencies and build Web UI
         run: |
           pnpm install --frozen-lockfile
-          pnpm --filter @molchuan/web build
+          pnpm --filter @trizano/web build
 
       - name: Vet and test desktop-go
         working-directory: desktop-go
@@ -103,7 +103,7 @@ jobs:
       - name: Install workspace dependencies and build Web UI
         run: |
           pnpm install --frozen-lockfile
-          pnpm --filter @molchuan/web build
+          pnpm --filter @trizano/web build
 
       - name: Build macOS app and DMG
         env:

@@ -65,11 +65,11 @@ On startup, the daemon also merges the login environment `PATH` (reading `$PATH`
 The Node enforces a hard boundary between the owner/Entry management surface and the agent orchestration surface by serving them on separate Unix sockets with completely distinct HTTP handlers (`server/node/daemon.go`, `server/node/node.go`):
 
 - **Owner socket `run/node.sock` (`0600`)**:
-  - Mounts `n.Handler()`, exposing all 13 `molchuan.node.v1` Connect services plus `/raw`, `/media`, and `/attachments`.
+  - Mounts `n.Handler()`, exposing all 13 `trizano.node.v1` Connect services plus `/raw`, `/media`, and `/attachments`.
   - Requests arriving on this socket carry an `ownerKey` context marker (`withOwner`). `SystemService.Shutdown` **only accepts the owner socket**; calls over a reverse connection or the orchestration socket fail with `PermissionDenied`.
   - When `OpenControlBridge` receives a `BridgeHello` for an Entry over the owner socket, the Node automatically pauses its reverse connector to that same Entry so duplicate connections are never maintained.
 - **Agent socket `orch/s.sock` (`0600`)**:
-  - Mounts `n.OrchHandler()`, exposing **only** `POST /internal/orch/{method}`—no `molchuan.node.v1` management or file endpoints are reachable here.
+  - Mounts `n.OrchHandler()`, exposing **only** `POST /internal/orch/{method}`—no `trizano.node.v1` management or file endpoints are reachable here.
   - The Node injects `TRIZANO_CLI` (pointing to `orch/trizano-h3`) and `TRIZANO_SOCKET` (pointing to `orch/s.sock`) into agent subprocesses. Sandboxed agents only need `orch/` mounted to run delegation and Discussion Room orchestration, and cannot reach `run/node.sock` to shut down the daemon or alter Node configuration.
 
 ## Subcommands

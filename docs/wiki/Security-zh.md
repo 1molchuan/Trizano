@@ -8,7 +8,7 @@
 
 每个 hub 在首次启动时生成一把长期 ECDSA P-256 身份私钥，存放在 `<data>/identity.pem`（PKCS#8 PEM，权限 `0600`，见 `server/hub/auth/auth.go`）。其公钥 SPKI DER 的 SHA-256 前 16 位十六进制字符作为 `instance_id`。
 
-hub 通过公开接口 `AuthService.Hello(nonce)` 证明自己持有该私钥：使用身份私钥对 `"molchuan-hello-v1\n" || b64(nonce) || "\n" || ts` 签名并返回公钥、毫秒时间戳与签名。
+hub 通过公开接口 `AuthService.Hello(nonce)` 证明自己持有该私钥：使用身份私钥对 `"trizano-hello-v1\n" || b64(nonce) || "\n" || ts` 签名并返回公钥、毫秒时间戳与签名。
 
 - **安卓端与桌面端**：首次配对时校验 `Hello` 签名并钉住该入口的公钥；此后每个进程首次向任意入口发送会话票据前，都会先调一次 `Hello`，要求返回公钥与钉住值（或名册中该入口的公钥）一致、且时间戳与本机相差不超过 **5 分钟**，验证不通过绝不发送票据。
 - **浏览器**：依赖 HTTPS 同源机制与浏览器证书体系，不做 `Hello` 公钥钉扎。
@@ -38,14 +38,14 @@ hub 通过公开接口 `AuthService.Hello(nonce)` 证明自己持有该私钥：
 已配对设备的票据过期或主动退出后，可通过原凭据重新登录（`StartLogin` 的 challenge 2 分钟有效），不需要重新配对：
 
 - **浏览器 Passkey（WebAuthn）**：注册与登录均强制要求 `ResidentKey = required` 和 `UserVerification = required`（由 Touch ID、指纹、Windows Hello 等平台认证器核验）。每个 passkey 独立作为一台设备，`user handle` 即设备 ID，登录采用可发现凭据无需输入用户名，名册冻结保存批准时的凭据 JSON，登录后不回写签名计数。WebAuthn 的 `RPID` 取自 `--origin` 的主机名，要求处于安全上下文且不能是纯 IP，因此本机打开必须用 `http://localhost:<port>`（不能用 `127.0.0.1`），远程必须走 HTTPS 并配置 `--origin`。
-- **设备密钥签名（安卓端与桌面端）**：使用客户端本地 P-256 密钥对，配对时对 `molchuan-pair-v1\n{pairing}\n{b64(challenge)}` 签名，登录时对 `molchuan-login-v1\n{login}\n{b64(challenge)}` 签名。安卓端将私钥存放在系统 Keystore 并要求 `BIOMETRIC_STRONG` 或 `DEVICE_CREDENTIAL`，每次签名经过 `BiometricPrompt`；桌面端将私钥保存在应用数据目录的 `device_key.pem`（无生物识别）。
+- **设备密钥签名（安卓端与桌面端）**：使用客户端本地 P-256 密钥对，配对时对 `trizano-pair-v1\n{pairing}\n{b64(challenge)}` 签名，登录时对 `trizano-login-v1\n{login}\n{b64(challenge)}` 签名。安卓端将私钥存放在系统 Keystore 并要求 `BIOMETRIC_STRONG` 或 `DEVICE_CREDENTIAL`，每次签名经过 `BiometricPrompt`；桌面端将私钥保存在应用数据目录的 `device_key.pem`（无生物识别）。
 
 ## 会话票据、换发、注销与吊销
 
-登录和配对成功后，入口用自身 `identity.pem` 签发一张自包含的 `molchuan.roster.v1.Ticket`（`server/internal/roster/ticket.go`、`server/hub/auth/auth.go`）：
+登录和配对成功后，入口用自身 `identity.pem` 签发一张自包含的 `trizano.roster.v1.Ticket`（`server/internal/roster/ticket.go`、`server/hub/auth/auth.go`）：
 
-- **格式与有效期**：字符串形式为 `mt1.<base64url(body)>.<base64url(sig)>`，内含设备 ID、签发入口公钥、签发时间、过期时间和 16 字节随机 ID，有效期 **30 天**。客户端通过 `Authorization: Bearer <ticket>` 或浏览器 cookie `molchuan_session`（`HttpOnly; SameSite=Strict`，直连 TLS 或反代带 `X-Forwarded-Proto: https` 时附带 `Secure`）携带。
-- **自动换发**：每个已认证请求验签通过后，若票据签发时间已超过 **24 小时**，当前入口会自动签发一张新票据放在响应头 `X-Molchuan-Token` 中返回（请求走 cookie 时同时下发新的 `Set-Cookie`）；事件流和 WebSocket 在建连握手响应头中完成换发。安卓客户端和桌面端本地代理收到 `X-Molchuan-Token` 后自动替换本地保存的票据。过渡期旧版 32 字节随机 token 仍兼容，每次请求都会在 `X-Molchuan-Token` 中换发为 `mt1.` 票据。
+- **格式与有效期**：字符串形式为 `tt1.<base64url(body)>.<base64url(sig)>`，内含设备 ID、签发入口公钥、签发时间、过期时间和 16 字节随机 ID，有效期 **30 天**。客户端通过 `Authorization: Bearer <ticket>` 或浏览器 cookie `trizano_session`（`HttpOnly; SameSite=Strict`，直连 TLS 或反代带 `X-Forwarded-Proto: https` 时附带 `Secure`）携带。
+- **自动换发**：每个已认证请求验签通过后，若票据签发时间已超过 **24 小时**，当前入口会自动签发一张新票据放在响应头 `X-Trizano-Token` 中返回（请求走 cookie 时同时下发新的 `Set-Cookie`）；事件流和 WebSocket 在建连握手响应头中完成换发。安卓客户端和桌面端本地代理收到 `X-Trizano-Token` 后自动替换本地保存的票据。过渡期旧版 32 字节随机 token 仍兼容，每次请求都会在 `X-Trizano-Token` 中换发为 `tt1.` 票据。
 - **注销（`AuthService.Logout`）**：将票据的 16 字节随机 ID 记入当前入口 `hub.db` 的 `ticket_logouts` 表（有效期同票据过期时间，hub 启动时清理已过期条目），并清除浏览器 cookie。**注销只在当前入口生效**，不会同步到其他入口。
 - **吊销（`RevokeDevice` / `trizano-carbon revoke`）**：在名册中签发移除声明，设备从名册移除后：
   1. 本入口立即删除该设备的旧 token，调用 `Auth.Cut` 取消其全部活跃请求的上下文，事件流与终端/预览/浏览器 WebSocket 立刻断开，后续任何携带其票据的请求均返回 `Unauthenticated`。
@@ -55,17 +55,17 @@ hub 通过公开接口 `AuthService.Hello(nonce)` 证明自己持有该私钥：
 
 ## 免登录接口与代理安全边界
 
-hub 的鉴权中间件（`server/hub/hub.go`）采用默认拒绝策略：除明确放行的公开路径外，所有 `/molchuan.*` 和 `/nodes/*` 请求都必须通过已登录设备票据校验。
+hub 的鉴权中间件（`server/hub/hub.go`）采用默认拒绝策略：除明确放行的公开路径外，所有 `/trizano.*` 和 `/nodes/*` 请求都必须通过已登录设备票据校验。
 
 ### 免设备登录路径
 
 | 路径 | 用途与自身防护 |
 |---|---|
-| `/molchuan.hub.v1.AuthService/*` | `Hello`、配对、登录、注销与 `Me`（`Me` 内部自行校验票据） |
-| `/molchuan.hub.v1.NodeEnrollmentService/*` | 反向节点/新入口注册与连接握手；单次请求体上限 **8 KiB**，带 IP 与全局限速 |
-| `/molchuan.hub.v1.EntryService/*` | 入口间 `SyncRoster`；请求体上限 **4 MiB**，校验 ±5 分钟时间戳、绑定接收方公钥的 P-256 签名及名册内有效入口身份 |
-| `GET /nodes-connect` | 反向节点 WebSocket 入口；Upgrade 前原子消费一次性 challenge（30 秒有效，单节点上限 8、全局 1024、单 IP 60 次/分）并验节点签名，Upgrade 后在 WS 内再跑钉住双方 P-256 公钥的双向 TLS 1.3（ALPN `molchuan-node-h2`） |
-| 非 `/molchuan.` 且非 `/nodes/` 路径 | 内嵌的静态 Web UI 资源 |
+| `/trizano.hub.v1.AuthService/*` | `Hello`、配对、登录、注销与 `Me`（`Me` 内部自行校验票据） |
+| `/trizano.hub.v1.NodeEnrollmentService/*` | 反向节点/新入口注册与连接握手；单次请求体上限 **8 KiB**，带 IP 与全局限速 |
+| `/trizano.hub.v1.EntryService/*` | 入口间 `SyncRoster`；请求体上限 **4 MiB**，校验 ±5 分钟时间戳、绑定接收方公钥的 P-256 签名及名册内有效入口身份 |
+| `GET /nodes-connect` | 反向节点 WebSocket 入口；Upgrade 前原子消费一次性 challenge（30 秒有效，单节点上限 8、全局 1024、单 IP 60 次/分）并验节点签名，Upgrade 后在 WS 内再跑钉住双方 P-256 公钥的双向 TLS 1.3（ALPN `trizano-node-h2`） |
+| 非 `/trizano.` 且非 `/nodes/` 路径 | 内嵌的静态 Web UI 资源 |
 
 ### 代理层对外 403 列表与节点响应隔离
 
@@ -79,7 +79,7 @@ hub 的鉴权中间件（`server/hub/hub.go`）采用默认拒绝策略：除明
    - `SystemService/InstallBuild`（仅限 hub 自身给反向节点推送构建更新）
 2. **凭证剥离与响应沙箱化**：
    - 转发请求给任何节点（含本机、SSH、反向节点）前，hub 一律删除 `Authorization` 和 `Cookie` 请求头，被攻陷的节点无法窃取用户的设备票据或 session cookie。
-   - 节点返回响应后，hub 一律删除 `Set-Cookie` 与 `X-Molchuan-Token`（防止恶意节点篡改用户会话或下发伪造票据），并强制覆盖三项安全响应头：
+   - 节点返回响应后，hub 一律删除 `Set-Cookie` 与 `X-Trizano-Token`（防止恶意节点篡改用户会话或下发伪造票据），并强制覆盖三项安全响应头：
      - `X-Content-Type-Options: nosniff`
      - `Content-Security-Policy: sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'`
      - `Cross-Origin-Resource-Policy: same-origin`
@@ -93,7 +93,7 @@ hub 的鉴权中间件（`server/hub/hub.go`）采用默认拒绝策略：除明
   - 属主通道 `~/.trizano/node/run/node.sock`（`0600`）：服务 `attach`、`stop`、`trizano-h3 admin`，只有经此通道进来的请求带有属主标记，才能调用 `SystemService.Shutdown` 或首次设定名册根。
   - 智能体编排通道 `~/.trizano/node/orch/s.sock`（`0600`）：独立 `OrchHandler()` 只开放 `POST /internal/orch/{method}`（请求体上限 `2 MiB`），主通道与反向连接均不挂载该路由；同时守护进程把自身复制到 `orch/trizano-h3`（`0700`），沙箱内运行的智能体只需挂载 `orch/` 目录即可使用编排 CLI，触碰不到 `run/node.sock`、`state.db` 或 `node_key.pem`。
 - **智能体会话 HMAC token（`server/node/session/token.go`）**：节点每次启动生成 32 字节随机内存密钥，为每个会话签发 `mc_<base64url(session|hop)>.<HMAC-SHA256>` 并通过 `TRIZANO_SESSION_TOKEN` 注入智能体进程。每次调用 `/internal/orch/*` 都经恒定时间校验，防止子进程伪造其他会话身份或篡改跨节点跳数（上限 `MaxCrossNodeHops = 1`）；只读会话与讨论室参与者还会被禁止发起任何写类编排操作。
-- **桌面端本地代理**：`127.0.0.1:47801` 仅放行与自身匹配的 `Host` 和 `Origin`（防 DNS rebinding 与跨站请求），`/_desktop/*` 控制端点额外要求校验每次启动随机生成的 `X-Molchuan-Desktop-Secret`。
+- **桌面端本地代理**：`127.0.0.1:47801` 仅放行与自身匹配的 `Host` 和 `Origin`（防 DNS rebinding 与跨站请求），`/_desktop/*` 控制端点额外要求校验每次启动随机生成的 `X-Trizano-Desktop-Secret`。
 
 ## 威胁模型：防什么、不防什么
 

@@ -46,9 +46,9 @@ flowchart TB
 
 名册是一组**只增不减的签名声明集合**，用来确定当前有哪些有效设备、有效节点和有效入口。因为只做集合并集与确定性求值，不同入口和节点无论以何种顺序收到声明，最终算出的成员集合完全一致。
 
-契约定义在 `proto/molchuan/roster/v1/roster.proto`，求值逻辑位于 `server/internal/roster/eval.go`：
+契约定义在 `proto/trizano/roster/v1/roster.proto`，求值逻辑位于 `server/internal/roster/eval.go`：
 
-- **三类声明（`Statement`）**：每条声明用签发者的 P-256 身份私钥签成 `Signed`（签名载荷为 `"molchuan-roster-v1\n" || body`，原始字节保存永不重序列化）：
+- **三类声明（`Statement`）**：每条声明用签发者的 P-256 身份私钥签成 `Signed`（签名载荷为 `"trizano-roster-v1\n" || body`，原始字节保存永不重序列化）：
   - `Epoch`：开启新的名册纪元并列出初始成员，**只有根密钥可以签发**。
   - `Add`：加入一名成员（`ROLE_DEVICE`、`ROLE_NODE` 或 `ROLE_ENTRY`），包含角色、ID、显示名、公钥（passkey 设备则是冻结的 WebAuthn 凭据 JSON）和入口的对外 `origin`。
   - `Remove`：按成员所有有效加入标签（`tags`）将其移除。
@@ -100,8 +100,8 @@ trizano-carbon --origin https://code2.example.com --no-local-node [--data DIR]
 
 名册在入口之间、入口与节点之间通过两条互补的通道双向补齐，保证即便部分链路隔离，只要网络连通最终都会收敛到同一份声明集合：
 
-1. **入口 ↔ 入口直连同步（`EntryService.SyncRoster`）**：定义在 `proto/molchuan/hub/v1/entry.proto`，实现于 `server/hub/entry_sync.go`。
-   - 该接口免设备登录，请求体上限 `4 MiB`。调用方携带自身公钥、毫秒时间戳、用自身私钥对 `"molchuan-entry-sync-v1\n" || b64(sha256(receiver_spki)) || "\n" || ts` 的 P-256 签名及本机持有的全部声明。
+1. **入口 ↔ 入口直连同步（`EntryService.SyncRoster`）**：定义在 `proto/trizano/hub/v1/entry.proto`，实现于 `server/hub/entry_sync.go`。
+   - 该接口免设备登录，请求体上限 `4 MiB`。调用方携带自身公钥、毫秒时间戳、用自身私钥对 `"trizano-entry-sync-v1\n" || b64(sha256(receiver_spki)) || "\n" || ts` 的 P-256 签名及本机持有的全部声明。
    - 接收方校验时间戳偏差（±5 分钟内）、验证签名并确认调用方公钥属于当前名册中的有效 `ROLE_ENTRY` 成员，随后合并声明并返回本机持有的全部声明。
    - 触发时机：hub 启动时立即同步一次；每次本地名册声明集合增长时立即推送给名册中所有其他带 `origin` 的有效入口；此后每 **10 分钟**定时同步一次。由于集合合并是幂等的，不会产生同步风暴或死循环。
 2. **入口 ↔ 节点双向同步（`SystemService.SyncRoster`）**：实现于 `server/hub/roster.go` 与 `server/node/roster.go`。
@@ -120,14 +120,14 @@ trizano-carbon --origin https://code2.example.com --no-local-node [--data DIR]
 守护进程启动后，`connectors`（`server/node/connect.go`）会自动按名册维护出站连接：
 - **多路并发接入**：为名册中每一个 `origin` 非空的有效入口各起一个反向连接器；本机节点和 SSH 节点在同步到名册后，也会主动向名册里的**其他**入口发起反向连接，因此无需在新入口上重新配置 SSH。
 - **避免双连**：当某个入口正通过属主通道（本机或 SSH）打开控制桥连着本节点时，节点会自动暂停对该入口的反向连接器，等属主通道断开后再恢复。
-- **移除与退避**：一旦同步到的名册把本节点移除，守护进程立即停止全部反向连接器（同时继续服务本机 `run/node.sock`）；如果某个入口在握手时报告不认识本节点（`StartNodeConnect` 返回 `NotFound`，或 `/nodes-connect` 返回带 `X-Molchuan-Revoked: 1` 的 `403`），节点不会永久停连，而是仅对该入口退避 **5 分钟**后重试，兼容新加入节点尚未同步到该入口的场景。
+- **移除与退避**：一旦同步到的名册把本节点移除，守护进程立即停止全部反向连接器（同时继续服务本机 `run/node.sock`）；如果某个入口在握手时报告不认识本节点（`StartNodeConnect` 返回 `NotFound`，或 `/nodes-connect` 返回带 `X-Trizano-Revoked: 1` 的 `403`），节点不会永久停连，而是仅对该入口退避 **5 分钟**后重试，兼容新加入节点尚未同步到该入口的场景。
 - **跨节点委派容灾**：节点按 `entry_id` 为每个入口各维护一条 `OpenControlBridge` 控制桥（`server/node/bridge.go`），发起跨节点委派时按最近收到 hello 的顺序依次尝试，遇到某入口返回 `Unavailable` 自动换下一条。
 
 ## 会话票据为何各入口通用
 
-登录或配对得到的会话凭证不是存在单个入口数据库里的随机 session ID，而是一张由签发入口用自身 `identity.pem` 签名的自包含 `molchuan.roster.v1.Ticket`（字符串形式 `mt1.<body>.<sig>`，30 天有效，见 `server/internal/roster/ticket.go`）。
+登录或配对得到的会话凭证不是存在单个入口数据库里的随机 session ID，而是一张由签发入口用自身 `identity.pem` 签名的自包含 `trizano.roster.v1.Ticket`（字符串形式 `tt1.<body>.<sig>`，30 天有效，见 `server/internal/roster/ticket.go`）。
 
-任意入口收到携带 `mt1.` 票据的请求时，完全基于本地名册即可离线校验四项条件：
+任意入口收到携带 `tt1.` 票据的请求时，完全基于本地名册即可离线校验四项条件：
 1. 票据签名与票据内 `issuer` 公钥匹配；
 2. `issuer` 是当前名册里的有效 `ROLE_ENTRY` 成员；
 3. `device` 是当前名册里的有效 `ROLE_DEVICE` 成员；

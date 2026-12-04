@@ -12,7 +12,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 /** Small private settings, each value sealed with a Keystore AES-GCM key. */
 class SecureStore(context: Context) : Settings {
-    private val prefs = context.getSharedPreferences("molchuan", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences("trizano", Context.MODE_PRIVATE)
     private val keystore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 
     private fun key(): SecretKey = keystore.getKey(ALIAS, null) as SecretKey? ?: KeyGenerator
@@ -45,7 +45,7 @@ class SecureStore(context: Context) : Settings {
     }
 
     private companion object {
-        const val ALIAS = "molchuan-store-key"
+        const val ALIAS = "trizano-store-key"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val IV_SIZE = 12
     }
