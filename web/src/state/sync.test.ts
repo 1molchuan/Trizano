@@ -71,6 +71,7 @@ vi.mock("~/rpc/client", () => ({
     terminals: { listTerminals: async () => ({ terminals: [] }) },
     browser: { listTabs: async () => ({ tabs: [] }) },
     system: { getSettings: async () => ({ settings: undefined }) },
+    usage: { getRateLimits: async () => ({ agents: [] }) },
   }),
 }));
 
@@ -84,6 +85,7 @@ const nodeData = (): NodeData => ({
   browserTabs: {},
   tasks: {},
   settings: undefined,
+  rateLimits: {},
 });
 const hello = (seq: bigint) => create(HubEventSchema, { seq, kind: { case: "hello", value: { resumed: true } } });
 const text = (id: string, t: string) => create(ItemSchema, { id, turn: "t1", body: { case: "text", value: { text: t } } });

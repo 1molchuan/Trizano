@@ -44,6 +44,7 @@ import { PanePlacementContext } from "~/components/panes/PaneFrame";
 import { Hint } from "~/components/ui/hint";
 import { Menu, MenuCheckboxItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
+import { StatusBarRateLimits } from "~/components/usage/RateLimits";
 import { useIdeCommands } from "~/lib/commands";
 import { useGitStatus } from "~/lib/git";
 import { keysOf, useCommand, keysLabel } from "~/lib/keybindings";
@@ -341,6 +342,7 @@ export function Workbench({ place, workspace, picker }: { place: IdePlace; works
             </span>
           )
         )}
+        <StatusBarRateLimits />
       </StatusBar>
     </>
   );

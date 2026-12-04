@@ -16,6 +16,7 @@ import { ReviewService } from "@molchuan/proto/node/v1/review";
 import { SessionService } from "@molchuan/proto/node/v1/session";
 import { SystemService } from "@molchuan/proto/node/v1/system";
 import { TerminalService } from "@molchuan/proto/node/v1/terminal";
+import { UsageService } from "@molchuan/proto/node/v1/usage";
 import { WorkspaceService } from "@molchuan/proto/node/v1/workspace";
 
 import { useAuth } from "~/state/auth";
@@ -76,6 +77,7 @@ export interface NodeClients {
   files: Client<typeof FileService>;
   git: Client<typeof GitService>;
   review: Client<typeof ReviewService>;
+  usage: Client<typeof UsageService>;
 }
 
 const nodeClients = new Map<string, NodeClients>();
@@ -97,6 +99,7 @@ export function nodeApi(nodeId: string): NodeClients {
       files: make(FileService),
       git: make(GitService),
       review: make(ReviewService),
+      usage: make(UsageService),
     };
     nodeClients.set(nodeId, clients);
   }
