@@ -141,13 +141,14 @@ function focusSessionComposer(from: HTMLElement | null) {
 
 /**
  * The workspace's open file: in the editor, whose quotes and "拒绝并说明原因"
- * go to the composer of scope, or read-only in the preview.
+ * go to the composer of scope (with none, there are neither), or read-only in
+ * the preview.
  */
 export function OpenFile(props: {
   nodeId: string;
   workspace: Workspace;
   files: FilesState & { active: string };
-  scope: string;
+  scope: string | undefined;
   review: ReviewEntry | undefined;
   /** Markdown as source rather than rendered. */
   source: boolean;
@@ -201,6 +202,7 @@ export function OpenFile(props: {
         reviewRev={Number(review?.rev ?? 0n)}
         fallback={preview}
         onQuote={(q) =>
+          scope !== undefined &&
           annotationsStore.add(scope, `file:${q.path}:${q.startLine}-${q.endLine}`, q.text, "", {
             path: q.path,
             startLine: q.startLine,
@@ -209,14 +211,18 @@ export function OpenFile(props: {
         }
         hasNextReviewFile={nextReview !== undefined}
         onNextReviewFile={nextReview ? () => onOpen(nextReview) : undefined}
-        onRejectWithReason={(h) => {
-          annotationsStore.add(scope, `reject:${h.path}:${h.startLine}-${h.endLine}`, formatRejectedHunkQuote(h), "已拒绝此处改动", {
-            path: h.path,
-            startLine: h.startLine,
-            endLine: h.endLine,
-          });
-          requestAnimationFrame(() => focusSessionComposer(box.current));
-        }}
+        onRejectWithReason={
+          scope === undefined
+            ? undefined
+            : (h) => {
+                annotationsStore.add(scope, `reject:${h.path}:${h.startLine}-${h.endLine}`, formatRejectedHunkQuote(h), "已拒绝此处改动", {
+                  path: h.path,
+                  startLine: h.startLine,
+                  endLine: h.endLine,
+                });
+                requestAnimationFrame(() => focusSessionComposer(box.current));
+              }
+        }
         onUserEdit={props.onUserEdit}
         onCursor={props.onCursor}
       />

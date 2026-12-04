@@ -43,7 +43,7 @@ import { keysOf, useCommand, keysLabel } from "~/lib/keybindings";
 import { openIn, useCanOpenIn } from "~/lib/openIn";
 import { getSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
-import { panes, useFiles, wsKey } from "~/state/panes";
+import { panes, useDiffJump, useFiles, usePendingTerminalCommand, wsKey } from "~/state/panes";
 import { useReview } from "~/state/review";
 import { timelineKey, useAppStore, useNode, useSession, useTimeline } from "~/state/store";
 import { openTimeline } from "~/state/sync";
@@ -67,15 +67,25 @@ export function Workbench({ place, workspace, picker }: { place: IdePlace; works
   const node = useNode(nodeId)!;
   const layout = useIdeLayout();
   const session = useSession(nodeId, place.session ?? "");
-  // Quotes and notes go to the chat the panel shows; with none shown, they wait for the window's own.
-  const scope = place.session ? timelineKey(nodeId, place.session) : `ide:${key}`;
+  // The chat the panel shows: quotes and notes go to it, its agent is followed. The panes need a scope even with none.
+  const scope = place.session && timelineKey(nodeId, place.session);
+  const paneScope = scope ?? `ide:${key}`;
   const review = useReview(nodeId, workspace.name);
   const git = useGitStatus(nodeId, workspace.name).status;
   const active = useFiles(key).active;
   const [cursor, setCursor] = useState<{ path: string; line: number; column: number }>();
   const canOpenIn = useCanOpenIn();
   const openSettings = useOpenSettings();
-  useEffect(() => panes.showIde(key), [key]);
+  useEffect(() => panes.showIde(key, scope), [key, scope]);
+  // The chat's "在终端运行" and its notes on diff lines come here, to the terminal panel and source control.
+  const pendingCommand = usePendingTerminalCommand(key);
+  useEffect(() => {
+    if (pendingCommand) ideLayout.set({ panel: true });
+  }, [pendingCommand]);
+  const diffJump = useDiffJump((s) => s[key]);
+  useEffect(() => {
+    if (diffJump) ideLayout.set({ view: "git", sidebar: true });
+  }, [diffJump]);
   useRefreshes(nodeId, workspace.name, key);
   const items = useTimeline(nodeId, place.session ?? "")?.items;
   useFollow(place, workspace, items);
@@ -156,7 +166,7 @@ export function Workbench({ place, workspace, picker }: { place: IdePlace; works
               {layout.view === "files" && <ExplorerView nodeId={nodeId} workspace={workspace} active={active} />}
               {layout.view === "search" && <SearchView nodeId={nodeId} workspace={workspace} />}
               {layout.view === "review" && <ReviewView nodeId={nodeId} workspace={workspace} review={review} />}
-              {layout.view === "git" && <GitView scope={scope} nodeId={nodeId} workspace={workspace} />}
+              {layout.view === "git" && <GitView scope={paneScope} nodeId={nodeId} workspace={workspace} />}
             </div>
             <ResizeHandle
               orientation="vertical"
@@ -185,7 +195,7 @@ export function Workbench({ place, workspace, picker }: { place: IdePlace; works
                 onCommit={(offset) => ideLayout.set({ panelHeight: panelAt(offset) })}
               />
               <div ref={panelRef} className="flex min-h-0 flex-col" style={{ height: layout.panelHeight }}>
-                <TerminalPanel scope={scope} nodeId={nodeId} workspace={workspace} session={session} />
+                <TerminalPanel scope={paneScope} nodeId={nodeId} workspace={workspace} session={session} />
               </div>
             </div>
           )}
@@ -273,7 +283,7 @@ function useFollow(place: IdePlace, workspace: Workspace, items: Item[] | undefi
     }
     if (now === seen.current.key) return;
     seen.current.key = now;
-    if (latest) panes.followFile(key, latest.path);
+    if (latest) panes.followFile(timelineKey(place.nodeId, place.session), key, latest.path);
   }, [key, place.session, items, latest]);
 }
 

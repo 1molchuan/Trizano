@@ -35,8 +35,8 @@ const HINTS: { title: string; keys: string }[] = [
 export function EditorArea(props: {
   nodeId: string;
   workspace: Workspace;
-  /** Where quotes and "拒绝并说明原因" go: the agent panel's session. */
-  scope: string;
+  /** The agent panel's session: quotes and "拒绝并说明原因" go to it, its agent is followed. */
+  scope: string | undefined;
   worktreePath: string;
   review: ReviewEntry | undefined;
   editingPath: string | null;
@@ -68,7 +68,7 @@ export function EditorArea(props: {
             onSelect={(path) => panes.selectFile(key, path)}
             onClose={(path) => void closeFileTab(key, path)}
           />
-          <FollowToggle wsKey={key} />
+          {props.scope !== undefined && <FollowToggle scope={props.scope} />}
         </div>
       )}
       {files.active ? (
@@ -90,7 +90,7 @@ export function EditorArea(props: {
               review={review}
               source={files.line !== undefined}
               onOpen={(path, line) => panes.showFile(key, path, line)}
-              onUserEdit={() => panes.setFollowAgent(key, false)}
+              onUserEdit={() => props.scope !== undefined && panes.setFollowAgent(props.scope, false)}
               onCursor={(line, column) => props.onCursor({ path: files.active!, line, column })}
             />
           </div>
@@ -115,14 +115,14 @@ export function EditorArea(props: {
 }
 
 /** "跟随": whether the editor goes to each file the agent changes; picking a file by hand pauses it. */
-function FollowToggle({ wsKey: key }: { wsKey: string }) {
-  const on = useFollowAgent(key);
+function FollowToggle({ scope }: { scope: string }) {
+  const on = useFollowAgent(scope);
   return (
     <Hint label={on ? "正在跟随智能体修改的文件（点击暂停）" : "已暂停跟随智能体（点击开启）"} side="bottom">
       <button
         type="button"
         aria-pressed={on}
-        onClick={() => panes.setFollowAgent(key, !on)}
+        onClick={() => panes.setFollowAgent(scope, !on)}
         className={cn(
           "ms-auto inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
           on ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/70 hover:text-foreground",
