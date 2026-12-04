@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GetUsageSummaryResponse, ModelPrice, UsageBucket } from "@molchuan/proto/hub/v1/usage";
 
 import { AgentIcon } from "~/components/AgentIcon";
+import { IdeButton } from "~/components/ide/IdeButton";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
@@ -190,6 +191,7 @@ export function UsageView() {
           <Button variant="ghost" size="icon-xs" aria-label="刷新" onClick={() => void load()}>
             <RefreshCwIcon className={cn("size-3.5", loading && "animate-spin")} />
           </Button>
+          {!isMobile && <IdeButton />}
         </div>
       </header>
 

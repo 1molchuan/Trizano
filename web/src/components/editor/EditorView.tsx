@@ -15,8 +15,10 @@ import { toast } from "~/state/toast";
 
 import "./editor.css";
 import { acceptHunk, readLinesText, replaceLinesEdit, resolveEditorMode, type HunkChange } from "./hunks";
+import { firstLineOf } from "./language";
 import { editorUriString, modelPool, type ConflictKind, type ModelEntry } from "./models";
-import { ensureLanguage, ensureMonacoReady, monaco } from "./monaco";
+import { ensureLanguage, ensureLanguageId, ensureMonacoReady, monaco } from "./monaco";
+import { bindActiveEditor } from "./monaco-bridge";
 import { ConflictBanner, ReviewBar } from "./ReviewBar";
 import type { EditorTabProps } from "./types";
 
@@ -324,7 +326,8 @@ export default function EditorView(props: EditorTabProps) {
         }
 
         const large = isLargeText(data.text) || (reviewing && isLargeText(data.baseText));
-        const lang = await ensureLanguage(path, large);
+        const override = getEntry(wsKey, path)?.languageOverride;
+        const lang = override ? await ensureLanguageId(override) : await ensureLanguage(path, large, firstLineOf(data.text));
         if (cancelled) return;
 
         let entry = getEntry(wsKey, path);
@@ -876,6 +879,7 @@ export default function EditorView(props: EditorTabProps) {
     }
 
     disposables.push(
+      bindActiveEditor(wsKey, path, activeEditor, entry),
       activeEditor.onDidChangeModelContent((e) => {
         if (!e.isFlush && !busyRef.current) {
           panes.pinFile(wsKey, path);

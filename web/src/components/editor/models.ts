@@ -33,6 +33,7 @@ export interface ModelEntry<M extends TextModelLike = TextModelLike> {
   savedVersionId: number;
   dirty: boolean;
   cursorLine: number;
+  languageOverride: string | null;
   viewState: unknown;
   conflict: ConflictKind | null;
   diskText: string | null;
@@ -110,6 +111,7 @@ export class ModelPool<M extends TextModelLike = TextModelLike> {
       savedVersionId,
       dirty: false,
       cursorLine: 1,
+      languageOverride: null,
       viewState: null,
       conflict: null,
       diskText: null,
@@ -157,6 +159,11 @@ export class ModelPool<M extends TextModelLike = TextModelLike> {
   setCursorLine(wsKey: string, path: string, line: number) {
     const entry = this.entries.get(modelKey(wsKey, path));
     if (entry) entry.cursorLine = line;
+  }
+
+  setLanguageOverride(wsKey: string, path: string, language: string | null) {
+    const entry = this.entries.get(modelKey(wsKey, path));
+    if (entry) entry.languageOverride = language;
   }
 
   conflictOf(wsKey: string, path: string): ConflictKind | null {

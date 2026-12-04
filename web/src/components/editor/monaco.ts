@@ -8,9 +8,9 @@ import type { BundledLanguage, Highlighter } from "shiki";
 
 import EditorWorker from "monaco-esm/editor/editor.worker.js?worker";
 
-import { langOf } from "~/lib/fileIcon";
 import { SHIKI_THEMES, sharedHighlighter } from "~/lib/highlight";
 
+import { detectLanguage } from "./language";
 import * as monaco from "./monaco-core";
 import { buildMonacoTheme, readCssVars } from "./theme";
 
@@ -220,11 +220,10 @@ async function loadConf(langId: string): Promise<monaco.languages.LanguageConfig
   return loader ? (await loader()).conf : undefined;
 }
 
-/** Resolves the file's Shiki language id, lazily loading its grammar and Monaco language configuration. */
-export async function ensureLanguage(path: string, plainOnly = false): Promise<string> {
-  if (plainOnly) return "plaintext";
-  const candidate = langOf(path)?.trim().toLowerCase();
-  if (!candidate) return "plaintext";
+/** Loads a specific Shiki language grammar and Monaco language configuration on demand. */
+export async function ensureLanguageId(langId: string): Promise<string> {
+  const candidate = langId.trim().toLowerCase();
+  if (!candidate || candidate === "plaintext") return "plaintext";
   const shiki = await import("shiki");
   if (!Object.hasOwn(shiki.bundledLanguages, candidate)) return "plaintext";
   if (registeredLangs.has(candidate)) return candidate;
@@ -248,4 +247,11 @@ export async function ensureLanguage(path: string, plainOnly = false): Promise<s
     pendingLangs.set(candidate, inflight);
   }
   return inflight;
+}
+
+/** Resolves the file's Shiki language id (path first, then shebang), lazily loading its grammar and Monaco configuration. */
+export async function ensureLanguage(path: string, plainOnly = false, firstLine?: string): Promise<string> {
+  if (plainOnly) return "plaintext";
+  const candidate = detectLanguage(path, firstLine);
+  return candidate ? ensureLanguageId(candidate) : "plaintext";
 }
