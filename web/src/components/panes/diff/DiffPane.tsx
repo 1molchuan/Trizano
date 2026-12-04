@@ -81,7 +81,7 @@ const SCOPES: { value: DiffScope; label: string; empty: string }[] = [
 
 type Result = { files: DiffFile[]; truncated: boolean } | { error: string };
 
-export function DiffPane({ scope, nodeId, workspace }: PaneProps) {
+export function DiffPane({ scope, nodeId, workspace }: Pick<PaneProps, "scope" | "nodeId" | "workspace">) {
   const key = wsKey(nodeId, workspace.name);
   const node = useNode(nodeId)!.node;
   const git = useGitStatus(nodeId, workspace.name, { poll: true });

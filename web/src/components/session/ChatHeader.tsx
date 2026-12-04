@@ -6,6 +6,7 @@
 
 import { Link } from "@tanstack/react-router";
 import {
+  ArrowUpRightIcon,
   CheckIcon,
   ChevronDownIcon,
   Columns2Icon,
@@ -25,6 +26,7 @@ import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
 import { useStartSession } from "~/components/AppSidebar";
 import { AgentIcon } from "~/components/AgentIcon";
+import { ideLink } from "~/components/ide/route";
 import { GitChangesChip, PaneAreaToggle, PaneMenu } from "~/components/panes/PaneToggle";
 import { StatusPill, useSessionStatus } from "~/components/SessionBits";
 import { splitCandidates } from "~/components/sidebar/model";
@@ -179,6 +181,17 @@ export function ChatHeader(props: {
         {status && <StatusPill status={status} />}
         {!embedded && <GitChangesChip scope={scope} nodeId={nodeId} workspace={session.workspace} />}
         {!embedded && <OpenInButton nodeId={nodeId} node={node} workspace={workspace} scope={scope} root={session.worktreePath || workspace.path} />}
+        {!embedded && !isMobile && (
+          <Hint label="在 IDE 窗口中打开这个会话的工作区" side="bottom">
+            <Link
+              {...ideLink(nodeId, session.workspace, session.name)}
+              className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-0.5 rounded-md px-2 text-muted-foreground text-xs outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:hidden"
+            >
+              IDE
+              <ArrowUpRightIcon className="size-3.5 shrink-0" />
+            </Link>
+          </Hint>
+        )}
         {!embedded && <PaneMenu scope={scope} />}
         {showHeaderToggle && <PaneAreaToggle scope={scope} nodeId={nodeId} session={session} expanded={areaShown} />}
         {embedded && onCloseSplit && (

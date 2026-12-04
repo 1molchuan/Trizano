@@ -1,0 +1,164 @@
+// The IDE window's editor group: the open files as tabs, the open file's
+// path, and the file in the editor; with none open, the shortcuts to start
+// from, as VS Code's empty editor shows them.
+
+import { EllipsisIcon, LocateFixedIcon, WrapTextIcon } from "lucide-react";
+import { useMemo } from "react";
+
+import type { Workspace } from "@molchuan/proto/node/v1/workspace";
+
+import { ideLayout } from "~/components/ide/layout";
+import { FileBreadcrumb } from "~/components/panes/files/FileBreadcrumb";
+import { FileMenuItems } from "~/components/panes/files/FileMenuItems";
+import { FileTabs } from "~/components/panes/files/FileTabs";
+import { closeFileTab, ExternalPath, OpenFile, saveFile, useEditsFile } from "~/components/panes/files/OpenFile";
+import { filesView } from "~/components/panes/files/files";
+import { Hint } from "~/components/ui/hint";
+import { Kbd } from "~/components/ui/kbd";
+import { Menu, MenuCheckboxItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
+import { keysOf, useCommand } from "~/lib/keybindings";
+import { isExternalPath } from "~/lib/paths";
+import { setSetting, useSetting } from "~/lib/settings";
+import { cn } from "~/lib/utils";
+import { panes, useFiles, useFollowAgent, wsKey } from "~/state/panes";
+import type { ReviewEntry } from "~/state/review";
+
+const HINTS: { title: string; keys: string }[] = [
+  { title: "跳转到文件", keys: keysOf("file.picker") },
+  { title: "命令面板", keys: keysOf("palette.toggle") },
+  { title: "切换终端", keys: keysOf("pane.terminal") },
+  { title: "显示/隐藏侧栏", keys: keysOf("sidebar.toggle") },
+  { title: "选区加入对话", keys: "mod+l" },
+  { title: "保存文件", keys: keysOf("file.save") },
+];
+
+export function EditorArea(props: {
+  nodeId: string;
+  workspace: Workspace;
+  /** Where quotes and "拒绝并说明原因" go: the agent panel's session. */
+  scope: string;
+  worktreePath: string;
+  review: ReviewEntry | undefined;
+  editingPath: string | null;
+  onCursor: (at: { path: string; line: number; column: number }) => void;
+}) {
+  const { nodeId, workspace, review } = props;
+  const key = wsKey(nodeId, workspace.name);
+  const files = useFiles(key);
+  const reviewList = review?.review?.files ?? [];
+  const reviewFiles = useMemo(() => new Map(reviewList.map((f) => [f.path, f])), [reviewList]);
+  const edits = useEditsFile(files.active);
+  useCommand("file.save", () => saveFile(key, files.active!), edits);
+
+  const showInTree = (path: string) => {
+    ideLayout.set({ view: "files", sidebar: true });
+    requestAnimationFrame(() => filesView.reveal(key, path, path !== files.active));
+  };
+
+  return (
+    <section aria-label="编辑器" className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+      {files.tabs.length > 0 && (
+        <div className="flex h-9 shrink-0 items-center gap-1 border-divider border-b bg-sidebar ps-1 pe-1.5">
+          <FileTabs
+            wsKey={key}
+            tabs={files.tabs}
+            active={files.active}
+            editingPath={props.editingPath}
+            reviewFiles={reviewFiles}
+            onSelect={(path) => panes.selectFile(key, path)}
+            onClose={(path) => void closeFileTab(key, path)}
+          />
+          <FollowToggle wsKey={key} />
+        </div>
+      )}
+      {files.active ? (
+        <>
+          <div className="flex h-6 shrink-0 items-center gap-1 ps-2.5 pe-1">
+            {isExternalPath(files.active) ? (
+              <ExternalPath path={files.active} worktree={props.worktreePath} />
+            ) : (
+              <FileBreadcrumb path={files.active} workspaceTitle={workspace.title} onPick={showInTree} />
+            )}
+            <FileMenu nodeId={nodeId} workspace={workspace} path={files.active} line={files.line} />
+          </div>
+          <div className="relative min-h-0 flex-1">
+            <OpenFile
+              nodeId={nodeId}
+              workspace={workspace}
+              files={{ ...files, active: files.active }}
+              scope={props.scope}
+              review={review}
+              source={files.line !== undefined}
+              onOpen={(path, line) => panes.showFile(key, path, line)}
+              onUserEdit={() => panes.setFollowAgent(key, false)}
+              onCursor={(line, column) => props.onCursor({ path: files.active!, line, column })}
+            />
+          </div>
+        </>
+      ) : (
+        <div className="flex flex-1 flex-col items-center justify-center gap-6 text-muted-foreground text-[13px]">
+          <img src="/favicon.svg" alt="" className="size-20 opacity-15 grayscale" />
+          <dl className="grid grid-cols-[auto_auto] items-center gap-x-6 gap-y-2.5">
+            {HINTS.map((h) => (
+              <div key={h.title} className="contents">
+                <dt className="text-end">{h.title}</dt>
+                <dd>
+                  <Kbd keys={h.keys} />
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** "跟随": whether the editor goes to each file the agent changes; picking a file by hand pauses it. */
+function FollowToggle({ wsKey: key }: { wsKey: string }) {
+  const on = useFollowAgent(key);
+  return (
+    <Hint label={on ? "正在跟随智能体修改的文件（点击暂停）" : "已暂停跟随智能体（点击开启）"} side="bottom">
+      <button
+        type="button"
+        aria-pressed={on}
+        onClick={() => panes.setFollowAgent(key, !on)}
+        className={cn(
+          "ms-auto inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+          on ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/70 hover:text-foreground",
+        )}
+      >
+        <LocateFixedIcon className={cn("size-3.5", on && "text-primary")} />
+        跟随
+      </button>
+    </Hint>
+  );
+}
+
+function FileMenu(props: { nodeId: string; workspace: Workspace; path: string; line?: number }) {
+  const wrap = useSetting("codeWrap");
+  return (
+    <Menu>
+      <MenuTrigger
+        aria-label="更多文件操作"
+        className="ms-auto flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground data-popup-open:bg-accent [&_svg]:size-3.5"
+      >
+        <EllipsisIcon />
+      </MenuTrigger>
+      <MenuPopup align="end" className="w-56">
+        {!isExternalPath(props.path) && (
+          <>
+            <FileMenuItems nodeId={props.nodeId} workspace={props.workspace} path={props.path} line={props.line} />
+            <MenuSeparator />
+          </>
+        )}
+        <MenuCheckboxItem variant="switch" checked={wrap} onCheckedChange={(on) => setSetting("codeWrap", on)}>
+          <span className="flex items-center gap-2">
+            <WrapTextIcon className="-mx-0.5 size-4 opacity-80" />
+            自动换行
+          </span>
+        </MenuCheckboxItem>
+      </MenuPopup>
+    </Menu>
+  );
+}

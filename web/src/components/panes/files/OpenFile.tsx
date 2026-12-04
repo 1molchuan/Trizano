@@ -153,6 +153,7 @@ export function OpenFile(props: {
   source: boolean;
   onOpen: (path: string, line?: number) => void;
   onUserEdit?: () => void;
+  onCursor?: (line: number, column: number) => void;
 }) {
   const { nodeId, workspace, files, scope, review, onOpen } = props;
   const key = wsKey(nodeId, workspace.name);
@@ -217,6 +218,7 @@ export function OpenFile(props: {
           requestAnimationFrame(() => focusSessionComposer(box.current));
         }}
         onUserEdit={props.onUserEdit}
+        onCursor={props.onCursor}
       />
     </div>
   );
