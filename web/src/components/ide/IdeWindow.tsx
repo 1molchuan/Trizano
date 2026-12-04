@@ -5,7 +5,7 @@
 
 import { Link, useNavigate } from "@tanstack/react-router";
 import { FolderOpenIcon, FolderPlusIcon, MonitorIcon, ServerIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { NodeState } from "@molchuan/proto/hub/v1/node";
 
@@ -20,6 +20,7 @@ import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuTrigger } fro
 import { Spinner } from "~/components/ui/spinner";
 import { WorkspaceDialog } from "~/components/WorkspaceDialog";
 import { useIsMobile } from "~/hooks/useMediaQuery";
+import { registerProjectPickerOpener, useIdeCommands } from "~/lib/commands";
 import { useAppStore, useNode } from "~/state/store";
 
 const RECENT = 5;
@@ -50,6 +51,9 @@ function DesktopWindow({ place }: { place: IdePlace | undefined }) {
   const live = useAppStore((s) => s.stream === "live");
   const label = workspace ? `${workspace.title} · ${node!.node.title}` : "打开项目…";
   const picker = <ProjectPicker label={label} open={picking} onOpenChange={setPicking} />;
+  const welcomeCommands = useIdeCommands(undefined);
+
+  useEffect(() => registerProjectPickerOpener(() => setPicking(true)), []);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-background text-foreground">
@@ -57,7 +61,9 @@ function DesktopWindow({ place }: { place: IdePlace | undefined }) {
         <Workbench key={`${place.nodeId}/${place.workspace}`} place={place} workspace={workspace} picker={picker} />
       ) : (
         <>
-          <TitleBar place={place}>{picker}</TitleBar>
+          <TitleBar place={place} commands={welcomeCommands}>
+            {picker}
+          </TitleBar>
           {place && !live ? (
             <div className="flex flex-1 items-center justify-center">
               <Spinner />

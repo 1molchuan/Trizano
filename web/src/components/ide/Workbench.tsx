@@ -5,7 +5,9 @@
 
 import { useNavigate } from "@tanstack/react-router";
 import {
+  ArrowLeftIcon,
   ArrowLeftRightIcon,
+  ArrowRightIcon,
   CircleDotIcon,
   EllipsisIcon,
   FilesIcon,
@@ -14,7 +16,6 @@ import {
   PanelLeftIcon,
   PanelRightIcon,
   SearchIcon,
-  Settings2Icon,
   XIcon,
   type LucideIcon,
 } from "lucide-react";
@@ -25,7 +26,9 @@ import type { Item } from "@molchuan/proto/node/v1/item";
 import { SessionState, type Session } from "@molchuan/proto/node/v1/session";
 import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
+import { activeEditor, EDITOR_LANGUAGES, languageLabel, useEditorStatus, type EditorStatus, type EolKind } from "~/components/editor";
 import { EditorArea } from "~/components/ide/EditorArea";
+import { navHistory, useNavHistory, type NavLocation } from "~/components/ide/history";
 import { IdeAgentPanel } from "~/components/ide/IdeAgentPanel";
 import { StatusBar, TitleBar } from "~/components/ide/WindowBars";
 import { ideLayout, useIdeLayout, type IdeLayout, type IdeView } from "~/components/ide/layout";
@@ -35,14 +38,16 @@ import { latestFileChange, useEditingPath, useRefreshes } from "~/components/pan
 import { ResizeHandle } from "~/components/panes/ResizeHandle";
 import { TerminalsPane } from "~/components/panes/terminal/TerminalsPane";
 import { PanePlacementContext } from "~/components/panes/PaneFrame";
-import { useOpenSettings } from "~/components/settings/navigation";
 import { Hint } from "~/components/ui/hint";
-import { Menu, MenuCheckboxItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
+import { Menu, MenuCheckboxItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
+import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
+import { useIdeCommands } from "~/lib/commands";
 import { useGitStatus } from "~/lib/git";
 import { keysOf, useCommand, keysLabel } from "~/lib/keybindings";
 import { openIn, useCanOpenIn } from "~/lib/openIn";
 import { getSetting } from "~/lib/settings";
-import { cn } from "~/lib/utils";
+import { cn, isComposing } from "~/lib/utils";
+import { nodeApi } from "~/rpc/client";
 import { panes, useDiffJump, useFiles, usePendingTerminalCommand, wsKey } from "~/state/panes";
 import { useReview } from "~/state/review";
 import { timelineKey, useAppStore, useNode, useSession, useTimeline } from "~/state/store";
@@ -74,8 +79,34 @@ export function Workbench({ place, workspace, picker }: { place: IdePlace; works
   const git = useGitStatus(nodeId, workspace.name).status;
   const active = useFiles(key).active;
   const [cursor, setCursor] = useState<{ path: string; line: number; column: number }>();
+  const editorStatus = useEditorStatus();
+  const activeEditorStatus = editorStatus && editorStatus.wsKey === key && editorStatus.path === active ? editorStatus : null;
   const canOpenIn = useCanOpenIn();
-  const openSettings = useOpenSettings();
+  const nav = useNavHistory(key);
+  const navSuppressRef = useRef<{ loc: NavLocation; until: number } | null>(null);
+  const ideTarget = useMemo(() => ({ nodeId, workspace, scope: paneScope }), [nodeId, workspace, paneScope]);
+  const commands = useIdeCommands(ideTarget);
+
+  const handleCursor = (at: { path: string; line: number; column: number }) => {
+    setCursor(at);
+    const sup = navSuppressRef.current;
+    if (sup && Date.now() < sup.until && sup.loc.path === at.path) {
+      navSuppressRef.current = null;
+      return;
+    }
+    navHistory.record(key, at);
+  };
+
+  const jumpHistory = (loc: NavLocation | undefined) => {
+    if (!loc) return;
+    navSuppressRef.current = { loc, until: Date.now() + 500 };
+    if (loc.path === active && activeEditor.status()?.path === loc.path) {
+      activeEditor.revealPosition(loc.line, loc.column);
+    } else {
+      panes.showFile(key, loc.path, loc.line);
+    }
+  };
+
   useEffect(() => panes.showIde(key, scope), [key, scope]);
   // The chat's "在终端运行" and its notes on diff lines come here, to the terminal panel and source control.
   const pendingCommand = usePendingTerminalCommand(key);
@@ -92,16 +123,28 @@ export function Workbench({ place, workspace, picker }: { place: IdePlace; works
   const running = session?.state === SessionState.RUNNING;
   const editingPath = useEditingPath(items, workspace, session?.worktreePath ?? "", running);
 
+  // Once shown, the terminals stay mounted while the panel is folded, as their connections do.
+  const [panelMounted, setPanelMounted] = useState(layout.panel);
+  if (layout.panel && !panelMounted) setPanelMounted(true);
+
+  const newTerminal = () => {
+    const had = Object.values(useAppStore.getState().nodes[nodeId]?.terminals ?? {}).some((t) => t.workspace === workspace.name && t.agent === "");
+    ideLayout.set({ panel: true });
+    if (!panelMounted && !had) return;
+    void attempt("无法新建终端", () => nodeApi(nodeId).terminals.createTerminal({ workspace: workspace.name })).then((res) => {
+      if (res?.terminal) panes.setTerminal(key, res.terminal.name);
+    });
+  };
+
   useCommand("sidebar.toggle", () => ideLayout.toggle("sidebar"));
   useCommand("pane.terminal", () => ideLayout.toggle("panel"));
   useCommand("pane.toggleArea", () => ideLayout.toggle("aux"));
   useCommand("pane.files", () => ideLayout.set({ view: "files", sidebar: true }));
   useCommand("pane.diff", () => ideLayout.set({ view: "git", sidebar: true }));
   useCommand("editor.open", () => openIn(getSetting("editor"), node.node, workspace.path, { directory: true }), canOpenIn);
-
-  // Once shown, the terminals stay mounted while the panel is folded, as their connections do.
-  const [panelMounted, setPanelMounted] = useState(layout.panel);
-  if (layout.panel && !panelMounted) setPanelMounted(true);
+  useCommand("nav.back", () => jumpHistory(navHistory.back(key)));
+  useCommand("nav.forward", () => jumpHistory(navHistory.forward(key)));
+  useCommand("terminal.new", newTerminal, !layout.panel);
 
   const sidebarRef = useRef<HTMLDivElement>(null);
   const auxRef = useRef<HTMLDivElement>(null);
@@ -119,6 +162,7 @@ export function Workbench({ place, workspace, picker }: { place: IdePlace; works
         type="button"
         aria-label={label}
         aria-pressed={on}
+        data-tauri-drag-region="false"
         onClick={run}
         className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:text-foreground [&_svg]:size-4"
       >
@@ -132,6 +176,35 @@ export function Workbench({ place, workspace, picker }: { place: IdePlace; works
     <>
       <TitleBar
         place={place}
+        commands={commands}
+        nav={
+          <>
+            <Hint label={`返回 · ${keysLabel(keysOf("nav.back"))}`} side="bottom">
+              <button
+                type="button"
+                aria-label="返回"
+                data-tauri-drag-region="false"
+                disabled={!nav.canBack}
+                onClick={() => jumpHistory(navHistory.back(key))}
+                className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-35 [&_svg]:size-3.5"
+              >
+                <ArrowLeftIcon />
+              </button>
+            </Hint>
+            <Hint label={`前进 · ${keysLabel(keysOf("nav.forward"))}`} side="bottom">
+              <button
+                type="button"
+                aria-label="前进"
+                data-tauri-drag-region="false"
+                disabled={!nav.canForward}
+                onClick={() => jumpHistory(navHistory.forward(key))}
+                className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-35 [&_svg]:size-3.5"
+              >
+                <ArrowRightIcon />
+              </button>
+            </Hint>
+          </>
+        }
         actions={
           <>
             {layoutButton("主侧栏", PrimaryIcon, layout.sidebar, () => ideLayout.toggle("sidebar"), keysOf("sidebar.toggle"))}
@@ -140,6 +213,7 @@ export function Workbench({ place, workspace, picker }: { place: IdePlace; works
             <Menu>
               <MenuTrigger
                 aria-label="布局选项"
+                data-tauri-drag-region="false"
                 className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground data-popup-open:bg-accent [&_svg]:size-4"
               >
                 <EllipsisIcon />
@@ -159,14 +233,16 @@ export function Workbench({ place, workspace, picker }: { place: IdePlace; works
         {picker}
       </TitleBar>
       <div className={cn("flex min-h-0 flex-1", layout.swapped && "flex-row-reverse")}>
-        <ActivityBar layout={layout} reviewFiles={review?.files ?? 0} gitFiles={git?.files.length ?? 0} onSettings={() => openSettings("general")} />
         {layout.sidebar && (
           <>
             <div ref={sidebarRef} className="flex min-w-0 shrink-0 flex-col bg-sidebar" style={{ width: layout.sidebarWidth }}>
-              {layout.view === "files" && <ExplorerView nodeId={nodeId} workspace={workspace} active={active} />}
-              {layout.view === "search" && <SearchView nodeId={nodeId} workspace={workspace} />}
-              {layout.view === "review" && <ReviewView nodeId={nodeId} workspace={workspace} review={review} />}
-              {layout.view === "git" && <GitView scope={paneScope} nodeId={nodeId} workspace={workspace} />}
+              <ActivityBar layout={layout} reviewFiles={review?.files ?? 0} gitFiles={git?.files.length ?? 0} />
+              <div className="min-h-0 flex-1">
+                {layout.view === "files" && <ExplorerView nodeId={nodeId} workspace={workspace} active={active} />}
+                {layout.view === "search" && <SearchView nodeId={nodeId} workspace={workspace} />}
+                {layout.view === "review" && <ReviewView nodeId={nodeId} workspace={workspace} review={review} />}
+                {layout.view === "git" && <GitView scope={paneScope} nodeId={nodeId} workspace={workspace} />}
+              </div>
             </div>
             <ResizeHandle
               orientation="vertical"
@@ -184,7 +260,7 @@ export function Workbench({ place, workspace, picker }: { place: IdePlace; works
             worktreePath={session?.worktreePath ?? ""}
             review={review}
             editingPath={editingPath}
-            onCursor={setCursor}
+            onCursor={handleCursor}
           />
           {panelMounted && (
             <div className={cn("flex shrink-0 flex-col", !layout.panel && "hidden")}>
@@ -250,10 +326,15 @@ export function Workbench({ place, workspace, picker }: { place: IdePlace; works
           </span>
         )}
         <span className="flex-1" />
-        {cursor && cursor.path === active && (
-          <span className="px-1.5 tabular-nums">
-            行 {cursor.line}，列 {cursor.column}
-          </span>
+        {activeEditorStatus ? (
+          <EditorStatusItems status={activeEditorStatus} />
+        ) : (
+          cursor &&
+          cursor.path === active && (
+            <span className="px-1.5 tabular-nums">
+              行 {cursor.line}，列 {cursor.column}
+            </span>
+          )
         )}
       </StatusBar>
     </>
@@ -287,32 +368,29 @@ function useFollow(place: IdePlace, workspace: Workspace, items: Item[] | undefi
   }, [key, place.session, items, latest]);
 }
 
-function ActivityBar(p: { layout: IdeLayout; reviewFiles: number; gitFiles: number; onSettings: () => void }) {
+function ActivityBar(p: { layout: IdeLayout; reviewFiles: number; gitFiles: number }) {
   const badge = (view: IdeView) => (view === "review" ? p.reviewFiles : view === "git" ? p.gitFiles : 0);
   return (
-    <nav
-      aria-label="活动栏"
-      className={cn("flex w-11 shrink-0 flex-col items-center gap-0.5 border-divider bg-sidebar py-1", p.layout.swapped ? "border-s" : "border-e")}
-    >
+    <nav aria-label="活动栏" className="flex h-9 shrink-0 items-center gap-0.5 border-divider border-b bg-sidebar px-1.5">
       {VIEWS.map(({ view, title, icon: Icon, keys }) => {
         const on = p.layout.sidebar && p.layout.view === view;
         const count = badge(view);
         return (
-          <Hint key={view} label={keys ? `${title} · ${keysLabel(keys)}` : title} side={p.layout.swapped ? "left" : "right"}>
+          <Hint key={view} label={keys ? `${title} · ${keysLabel(keys)}` : title} side="bottom">
             <button
               type="button"
               aria-label={title}
               aria-pressed={on}
               onClick={() => ideLayout.showView(view)}
               className={cn(
-                "relative flex size-11 cursor-pointer items-center justify-center text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&_svg]:size-[22px]",
+                "relative flex h-9 w-8 cursor-pointer items-center justify-center text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&_svg]:size-4",
                 on && "text-foreground",
               )}
             >
-              {on && <span className={cn("absolute inset-y-1.5 w-0.5 rounded-full bg-foreground", p.layout.swapped ? "end-0" : "start-0")} />}
-              <Icon strokeWidth={1.5} />
+              <Icon strokeWidth={1.6} />
+              {on && <span className="absolute inset-x-1.5 bottom-0 h-0.5 rounded-full bg-foreground" />}
               {count > 0 && (
-                <span className="absolute end-1.5 bottom-1.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-info px-1 font-semibold text-[9px] text-white tabular-nums">
+                <span className="absolute end-0.5 top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-info px-1 font-semibold text-[9px] text-white tabular-nums">
                   {count > 99 ? "99+" : count}
                 </span>
               )}
@@ -320,18 +398,152 @@ function ActivityBar(p: { layout: IdeLayout; reviewFiles: number; gitFiles: numb
           </Hint>
         );
       })}
-      <div className="flex-1" />
-      <Hint label="设置" side={p.layout.swapped ? "left" : "right"}>
-        <button
-          type="button"
-          aria-label="设置"
-          onClick={p.onSettings}
-          className="flex size-11 cursor-pointer items-center justify-center text-muted-foreground outline-none hover:text-foreground [&_svg]:size-[22px]"
-        >
-          <Settings2Icon strokeWidth={1.5} />
-        </button>
-      </Hint>
     </nav>
+  );
+}
+
+const STATUS_BTN =
+  "flex h-full cursor-pointer items-center px-1.5 outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent data-popup-open:text-foreground";
+
+function EditorStatusItems({ status }: { status: EditorStatus }) {
+  return (
+    <>
+      <button
+        type="button"
+        title="转到行 (⌃G)"
+        onClick={() => activeEditor.trigger("editor.action.gotoLine")}
+        className={cn(STATUS_BTN, "tabular-nums")}
+      >
+        行 {status.line}，列 {status.column}
+      </button>
+      <Menu>
+        <MenuTrigger aria-label="切换缩进" title="缩进设置" className={cn(STATUS_BTN, "tabular-nums")}>
+          {status.insertSpaces ? `空格: ${status.tabSize}` : `制表符: ${status.tabSize}`}
+        </MenuTrigger>
+        <MenuPopup side="top" align="end" className="w-44">
+          <MenuRadioGroup
+            value={status.insertSpaces ? "spaces" : "tabs"}
+            onValueChange={(v) => activeEditor.setIndentation({ insertSpaces: v === "spaces" })}
+          >
+            <MenuRadioItem value="spaces" className="min-h-7 py-1 text-[13px]">
+              使用空格缩进
+            </MenuRadioItem>
+            <MenuRadioItem value="tabs" className="min-h-7 py-1 text-[13px]">
+              使用制表符缩进
+            </MenuRadioItem>
+          </MenuRadioGroup>
+          <MenuSeparator />
+          <MenuRadioGroup
+            value={String(status.tabSize)}
+            onValueChange={(v) => activeEditor.setIndentation({ tabSize: Number(v) })}
+          >
+            {[2, 4, 8].map((n) => (
+              <MenuRadioItem key={n} value={String(n)} className="min-h-7 py-1 text-[13px] tabular-nums">
+                缩进大小：{n}
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+        </MenuPopup>
+      </Menu>
+      <span className="px-1.5" title="文件编码（固定 UTF-8）">
+        UTF-8
+      </span>
+      <Menu>
+        <MenuTrigger aria-label="切换换行符" title="行尾序列" className={STATUS_BTN}>
+          {status.eol}
+        </MenuTrigger>
+        <MenuPopup side="top" align="end" className="w-32">
+          <MenuRadioGroup value={status.eol} onValueChange={(v) => activeEditor.setEol(v as EolKind)}>
+            <MenuRadioItem value="LF" className="min-h-7 py-1 text-[13px]">
+              LF
+            </MenuRadioItem>
+            <MenuRadioItem value="CRLF" className="min-h-7 py-1 text-[13px]">
+              CRLF
+            </MenuRadioItem>
+          </MenuRadioGroup>
+        </MenuPopup>
+      </Menu>
+      <LanguagePicker language={status.language} />
+    </>
+  );
+}
+
+function LanguagePicker({ language }: { language: string }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState(0);
+  const q = query.trim().toLowerCase();
+  const shown = q === "" ? EDITOR_LANGUAGES : EDITOR_LANGUAGES.filter((l) => l.label.toLowerCase().includes(q) || l.id.includes(q));
+  const current = Math.min(active, shown.length - 1);
+
+  const pick = (id: string) => {
+    setOpen(false);
+    setQuery("");
+    void activeEditor.setLanguage(id);
+  };
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o);
+        if (o) {
+          setQuery("");
+          setActive(0);
+        }
+      }}
+    >
+      <PopoverTrigger aria-label="切换语言模式" title="选择语言模式" className={STATUS_BTN}>
+        {languageLabel(language)}
+      </PopoverTrigger>
+      <PopoverPopup side="top" align="end" className="w-60 [&_[data-slot=popover-viewport]]:p-0">
+        <div className="flex flex-col">
+          <label className="flex h-9 shrink-0 items-center gap-2 border-divider border-b px-2.5 text-[13px]">
+            <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" />
+            <input
+              autoFocus
+              value={query}
+              placeholder="搜索语言模式…"
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setActive(0);
+              }}
+              onKeyDown={(e) => {
+                if (isComposing(e.nativeEvent) || shown.length === 0) return;
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setActive((current + (e.key === "ArrowDown" ? 1 : shown.length - 1)) % shown.length);
+                } else if (e.key === "Enter") {
+                  e.preventDefault();
+                  pick(shown[current]!.id);
+                }
+              }}
+              className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground"
+            />
+          </label>
+          <div role="listbox" aria-label="语言模式" className="pane-scroll max-h-64 overflow-y-auto p-1">
+            {shown.length === 0 && <p className="py-4 text-center text-muted-foreground text-xs">没有匹配的语言</p>}
+            {shown.map((l, i) => (
+              <button
+                key={l.id}
+                type="button"
+                role="option"
+                aria-selected={i === current}
+                onMouseMove={() => setActive(i)}
+                onClick={() => pick(l.id)}
+                className={cn(
+                  "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-[13px] outline-none",
+                  i === current && "bg-accent",
+                )}
+              >
+                <span className="truncate">{l.label}</span>
+                <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{l.id}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </PopoverPopup>
+    </Popover>
   );
 }
 
