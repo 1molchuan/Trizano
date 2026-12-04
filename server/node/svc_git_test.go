@@ -42,13 +42,17 @@ type holdingConn struct {
 	once   sync.Once
 }
 
-func (c *holdingConn) Events() <-chan driver.Event                { return c.events }
-func (c *holdingConn) Err() error                                 { return nil }
-func (c *holdingConn) Send(driver.Input) error                    { return nil }
-func (c *holdingConn) Answer(*nodev1.Item, string, string) error  { return nil }
-func (c *holdingConn) Apply(driver.Settings) <-chan error         { ch := make(chan error, 1); ch <- nil; return ch }
-func (c *holdingConn) Interrupt() error                           { return c.Close() }
-func (c *holdingConn) Close() error                               { c.once.Do(func() { close(c.events) }); return nil }
+func (c *holdingConn) Events() <-chan driver.Event               { return c.events }
+func (c *holdingConn) Err() error                                { return nil }
+func (c *holdingConn) Send(driver.Input) error                   { return nil }
+func (c *holdingConn) Answer(*nodev1.Item, string, string) error { return nil }
+func (c *holdingConn) Apply(driver.Settings) <-chan error {
+	ch := make(chan error, 1)
+	ch <- nil
+	return ch
+}
+func (c *holdingConn) Interrupt() error { return c.Close() }
+func (c *holdingConn) Close() error     { c.once.Do(func() { close(c.events) }); return nil }
 
 func openGitTestNode(t *testing.T) *Node {
 	t.Helper()

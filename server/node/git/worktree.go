@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -122,55 +121,41 @@ func CheckWorktreeClean(ctx context.Context, worktreePath string) error {
 	return nil
 }
 
-// RemoveWorktree removes a linked git worktree. When the directory is already
-// absent (or prunable) it prunes stale metadata; when force is false it refuses
-// dirty worktrees; when deleteBranch is true it deletes the worktree's branch
-// with `git branch -d` after removal.
+// RemoveWorktree removes a linked git worktree: with --force when force,
+// pruning its record when its directory is gone, and deleting its branch with
+// git branch -d when deleteBranch. One git no longer lists is removed already.
 func RemoveWorktree(ctx context.Context, repoDir, worktreePath string, force, deleteBranch bool) error {
-	worktreePath = strings.TrimSpace(worktreePath)
-	if worktreePath == "" {
-		return nil
+	entries, err := parseWorktrees(ctx, repoDir)
+	if err != nil {
+		return err
 	}
 	want := filepath.ToSlash(filepath.Clean(worktreePath))
-	var branch string
-	var prunable bool
-	if entries, err := parseWorktrees(ctx, repoDir); err == nil {
-		for _, e := range entries {
-			if e.Path == want {
-				if err := e.Removable(); err != nil {
-					return err
-				}
-				branch = e.Branch
-				prunable = e.Prunable
-				break
-			}
-		}
+	i := slices.IndexFunc(entries, func(e WorktreeInfo) bool { return e.Path == want })
+	if i < 0 {
+		return nil
 	}
-	if _, err := os.Lstat(worktreePath); prunable || os.IsNotExist(err) {
-		if _, err := run(ctx, repoDir, "-c", "core.fsmonitor=false", "worktree", "prune"); err != nil {
-			return err
-		}
+	wt := entries[i]
+	if err := wt.Removable(); err != nil {
+		return err
+	}
+	if wt.Prunable {
+		_, err = run(ctx, repoDir, "-c", "core.fsmonitor=false", "worktree", "prune")
 	} else {
 		args := []string{"-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "worktree", "remove"}
 		if force {
 			args = append(args, "--force")
 		}
-		args = append(args, "--", worktreePath)
-		if _, err := run(ctx, repoDir, args...); err != nil {
-			msg := err.Error()
-			var ce *connect.Error
-			if errors.As(err, &ce) {
-				msg = ce.Message()
-			}
-			return connect.Errorf(connect.CodeFailedPrecondition, "无法移除 Worktree %s：%s", worktreePath, msg)
+		if _, err = run(ctx, repoDir, append(args, "--", worktreePath)...); err != nil {
+			err = connect.Errorf(connect.CodeFailedPrecondition, "Worktree 存在未提交改动或无法清理，已保留目录 %s：%v", worktreePath, err)
 		}
 	}
-	if deleteBranch && branch != "" {
-		if _, err := run(ctx, repoDir, "-c", "core.fsmonitor=false", "branch", "-d", "--", branch); err != nil {
-			return err
-		}
+	if err != nil {
+		return err
 	}
-	return nil
+	if deleteBranch && wt.Branch != "" {
+		_, err = run(ctx, repoDir, "-c", "core.fsmonitor=false", "branch", "-d", "--", wt.Branch)
+	}
+	return err
 }
 
 // LookupWorktree finds worktree (exact match after Clean+ToSlash) among all
@@ -284,11 +269,7 @@ func ListWorktrees(ctx context.Context, repoDir string) ([]*nodev1.Worktree, str
 	if firstErr != nil {
 		return nil, "", firstErr
 	}
-	if len(wts) > 1 {
-		slices.SortFunc(wts[1:], func(a, b *nodev1.Worktree) int {
-			return cmp.Compare(a.Path, b.Path)
-		})
-	}
+	slices.SortFunc(wts[1:], func(a, b *nodev1.Worktree) int { return cmp.Compare(a.Path, b.Path) })
 	return wts, defaultBaseRef(ctx, repoDir), nil
 }
 
@@ -401,9 +382,6 @@ func mainWorktreeRoot(ctx context.Context, dir string) (string, error) {
 	entries, err := parseWorktrees(ctx, dir)
 	if err != nil {
 		return "", connect.Errorf(connect.CodeFailedPrecondition, "%s 不是有效的 git 仓库：%v", dir, err)
-	}
-	if len(entries) == 0 {
-		return "", connect.Errorf(connect.CodeFailedPrecondition, "无法确定 %s 的主仓库目录", dir)
 	}
 	return filepath.FromSlash(entries[0].Path), nil
 }

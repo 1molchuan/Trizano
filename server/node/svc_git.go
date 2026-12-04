@@ -3,7 +3,6 @@ package node
 import (
 	"cmp"
 	"context"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -38,7 +37,7 @@ func (s gitService) resolveGitDir(ctx context.Context, workspace, worktree strin
 // runGitOp routes mutations on the workspace itself through the review manager
 // so pending reviews stay aligned; linked worktrees bypass review tracking.
 func (s gitService) runGitOp(ctx context.Context, workspace, dir, worktree string, fn func() error) error {
-	if worktree == "" && s.n.review != nil {
+	if worktree == "" {
 		return s.n.review.RunGitOp(ctx, workspace, dir, fn)
 	}
 	return fn()
@@ -114,20 +113,15 @@ func (s gitService) SwitchBranch(ctx context.Context, req *nodev1.SwitchBranchRe
 	if err != nil {
 		return nil, err
 	}
-	targetRoot := filepath.ToSlash(filepath.Clean(root))
 	if slices.ContainsFunc(s.n.sessions.List(), func(sess *nodev1.Session) bool {
 		if sess.State != nodev1.SessionState_SESSION_STATE_RUNNING {
 			return false
 		}
 		if sess.WorktreePath != "" {
-			return filepath.ToSlash(filepath.Clean(sess.WorktreePath)) == targetRoot
+			return sess.WorktreePath == root
 		}
-		wsPath, err := s.n.workspaces.Path(sess.Workspace)
-		if err != nil || !hasPathPrefix(filepath.ToSlash(filepath.Clean(wsPath)), targetRoot) {
-			return false
-		}
-		sessRoot, err := git.Root(ctx, wsPath)
-		return err == nil && filepath.ToSlash(filepath.Clean(sessRoot)) == targetRoot
+		wsPath, _ := s.n.workspaces.Path(sess.Workspace)
+		return hasPathPrefix(wsPath, root)
 	}) {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, "有会话正在工作，等它结束再切换分支")
 	}
@@ -222,10 +216,9 @@ func (s gitService) ListWorktrees(ctx context.Context, req *nodev1.ListWorktrees
 		return nil, err
 	}
 	for _, ws := range s.n.workspaces.list() {
-		wsPath := filepath.ToSlash(filepath.Clean(ws.Path))
 		var best *nodev1.Worktree
 		for _, wt := range wts {
-			if hasPathPrefix(wsPath, wt.Path) && (best == nil || len(wt.Path) > len(best.Path)) {
+			if hasPathPrefix(ws.Path, wt.Path) && (best == nil || len(wt.Path) > len(best.Path)) {
 				best = wt
 			}
 		}
@@ -245,12 +238,9 @@ func (s gitService) RemoveWorktree(ctx context.Context, req *nodev1.RemoveWorktr
 	if err != nil {
 		return nil, err
 	}
-	if err := wt.Removable(); err != nil {
-		return nil, err
-	}
 	var unarchived bool
 	for _, sess := range s.n.sessions.List() {
-		if sess.WorktreePath == "" || filepath.ToSlash(filepath.Clean(sess.WorktreePath)) != wt.Path {
+		if sess.WorktreePath != wt.Path {
 			continue
 		}
 		if sess.State == nodev1.SessionState_SESSION_STATE_RUNNING {
@@ -269,12 +259,7 @@ func (s gitService) RemoveWorktree(ctx context.Context, req *nodev1.RemoveWorktr
 	return &nodev1.RemoveWorktreeResponse{}, nil
 }
 
+// hasPathPrefix says whether path is prefix or lies inside it; both have forward slashes.
 func hasPathPrefix(path, prefix string) bool {
-	if path == prefix {
-		return true
-	}
-	if strings.HasSuffix(prefix, "/") {
-		return strings.HasPrefix(path, prefix)
-	}
-	return strings.HasPrefix(path, prefix+"/")
+	return path == prefix || strings.HasPrefix(path, prefix+"/")
 }
