@@ -177,13 +177,22 @@ export function DiscussionSetup({
     onChange({ ...value, participants: next, chairId });
   };
 
-  const overrideMode = async (mode: DiscussionMode) => {
+  const overrideMode = async (mode: DiscussionMode, fromUser: boolean) => {
     if (!nodeId || !workspace) return;
-    const yes = await confirm({
-      title: "自定义此模式",
-      description: `将在当前仓库 .molchuan/ 创建「${mode.title || mode.id}」的覆盖副本。后续内置模式更新不会自动合并，随时可「恢复默认」；已有讨论室不受影响。`,
-      action: "创建并编辑",
-    });
+    const name = mode.title || mode.id;
+    const yes = await confirm(
+      fromUser
+        ? {
+            title: "复制到当前仓库以编辑",
+            description: `将在当前仓库 .molchuan/ 创建用户级模式「${name}」的副本，在这个仓库里替代用户级版本。之后对用户级版本的修改不会同步到这个副本，删除副本即可恢复使用用户级版本；已有讨论室不受影响。`,
+            action: "创建并编辑",
+          }
+        : {
+            title: "自定义此模式",
+            description: `将在当前仓库 .molchuan/ 创建「${name}」的覆盖副本。后续内置模式更新不会自动合并，随时可「恢复默认」；已有讨论室不受影响。`,
+            action: "创建并编辑",
+          },
+    );
     if (!yes) return;
     const res = await attempt("无法创建覆盖副本", () =>
       nodeApi(nodeId).sessions.createDiscussionMode({ workspace, from: mode.id, override: true }),
@@ -356,7 +365,7 @@ export function DiscussionSetup({
                       <MenuPopup align="end" className="w-48">
                         {info.source === "builtin" && (
                           <>
-                            <MenuItem onClick={() => void overrideMode(mode)}>自定义此模式</MenuItem>
+                            <MenuItem onClick={() => void overrideMode(mode, false)}>自定义此模式</MenuItem>
                             <MenuItem
                               onClick={() =>
                                 setCreateDialog({ open: true, tab: "manual", template: mode.id })
@@ -401,7 +410,7 @@ export function DiscussionSetup({
                         )}
                         {info.source === "user" && (
                           <>
-                            <MenuItem onClick={() => void overrideMode(mode)}>复制到当前仓库以编辑</MenuItem>
+                            <MenuItem onClick={() => void overrideMode(mode, true)}>复制到当前仓库以编辑</MenuItem>
                             <MenuSeparator />
                             <p className="px-2 py-1 text-[11px] text-muted-foreground">
                               用户级配置位于工作区外
