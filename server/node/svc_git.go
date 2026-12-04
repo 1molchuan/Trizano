@@ -46,11 +46,11 @@ func (s gitService) ListCommits(ctx context.Context, req *nodev1.ListCommitsRequ
 	if err != nil {
 		return nil, err
 	}
-	commits, err := git.Commits(ctx, dir, cmp.Or(req.Ref, "HEAD"), n)
+	commits, hasMore, err := git.Commits(ctx, dir, cmp.Or(req.Ref, "HEAD"), req.AllRefs, n, int(req.Skip))
 	if err != nil {
 		return nil, err
 	}
-	return &nodev1.ListCommitsResponse{Commits: commits}, nil
+	return &nodev1.ListCommitsResponse{Commits: commits, HasMore: hasMore}, nil
 }
 
 func (s gitService) ListBranches(ctx context.Context, req *nodev1.ListBranchesRequest) (*nodev1.ListBranchesResponse, error) {
