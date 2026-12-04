@@ -6,6 +6,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeftRightIcon,
+  BlocksIcon,
   CircleDotIcon,
   EllipsisIcon,
   FilesIcon,
@@ -26,6 +27,7 @@ import { SessionState, type Session } from "@molchuan/proto/node/v1/session";
 import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
 import { EditorArea } from "~/components/ide/EditorArea";
+import { ExtensionsView } from "~/components/ide/ExtensionsView";
 import { IdeAgentPanel } from "~/components/ide/IdeAgentPanel";
 import { StatusBar, TitleBar } from "~/components/ide/WindowBars";
 import { ideLayout, useIdeLayout, type IdeLayout, type IdeView } from "~/components/ide/layout";
@@ -58,6 +60,7 @@ const VIEWS: { view: IdeView; title: string; icon: LucideIcon; keys?: string }[]
   { view: "search", title: "搜索", icon: SearchIcon },
   { view: "review", title: "待审阅", icon: CircleDotIcon },
   { view: "git", title: "源代码管理", icon: GitBranchIcon, keys: keysOf("pane.diff") },
+  { view: "extensions", title: "扩展", icon: BlocksIcon },
 ];
 
 export function Workbench({ place, workspace, picker }: { place: IdePlace; workspace: Workspace; picker: ReactNode }) {
@@ -167,6 +170,7 @@ export function Workbench({ place, workspace, picker }: { place: IdePlace; works
               {layout.view === "search" && <SearchView nodeId={nodeId} workspace={workspace} />}
               {layout.view === "review" && <ReviewView nodeId={nodeId} workspace={workspace} review={review} />}
               {layout.view === "git" && <GitView scope={paneScope} nodeId={nodeId} workspace={workspace} />}
+              {layout.view === "extensions" && <ExtensionsView scope={paneScope} nodeId={nodeId} workspace={workspace} active={active} />}
             </div>
             <ResizeHandle
               orientation="vertical"

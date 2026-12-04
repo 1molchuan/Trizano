@@ -6,8 +6,8 @@ import { create } from "zustand";
 
 import { isRecord, readJSON, writeJSON } from "~/lib/safeStorage";
 
-export type IdeView = "files" | "search" | "review" | "git";
-const VIEWS: readonly IdeView[] = ["files", "search", "review", "git"];
+export type IdeView = "files" | "search" | "review" | "git" | "extensions";
+const VIEWS: readonly IdeView[] = ["files", "search", "review", "git", "extensions"];
 
 export interface IdeLayout {
   view: IdeView;
