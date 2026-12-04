@@ -60,6 +60,7 @@ const FILE_REF_RE =
 const MIME_RE = /^(?:application|text|image|audio|video|font|multipart|message|model)\/(?:[\w-]+|(?:vnd|x|prs)[.-][\w.+-]+|[\w.-]+\+[\w.-]+)$/i;
 const FILE_EXT_RE = /\.[a-zA-Z0-9]{1,8}$/;
 const EXTERNAL_PROTO_RE = /^(https?:|mailto:|tel:|javascript:|data:|blob:|#)/i;
+// Remove after v0.10.0: drop legacy molchuan-session:// link compatibility.
 const SESSION_LINK_RE = /^(?:trizano|molchuan)-session:\/\/([^/\s]+)\/(sessions\/[^\s#?]+)$/i;
 
 /** Parses `trizano-session://<node>/sessions/<id>` (and legacy scheme) links to delegated child sessions. */
@@ -76,6 +77,7 @@ function parseSubagentLinkHref(href: string | undefined): { nodeId: string; sess
 export function markdownUrlTransform(url: string, key?: string): string {
   const trimmed = url.trim();
   if (/^file:\/\//i.test(trimmed)) return trimmed;
+  // Remove after v0.10.0: drop legacy molchuan-session:// link compatibility.
   if (key !== "src" && /^(?:trizano|molchuan)-session:\/\//i.test(trimmed)) return trimmed;
   if (key === "src" && /^data:image\//i.test(trimmed) && !/^data:image\/svg/i.test(trimmed)) return trimmed;
   if (/^[A-Za-z]:[\\/]/.test(trimmed)) return trimmed;

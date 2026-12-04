@@ -282,12 +282,12 @@ describe("queue", () => {
 
   it("keeps each session's queue in sessionStorage", () => {
     setQueue("n1/sessions/a", [{ text: "一" }, { text: "二" }]);
-    expect(stored.get("molchuan:queue:n1/sessions/a")).toBe('[{"text":"一"},{"text":"二"}]');
+    expect(stored.get("trizano:queue:n1/sessions/a")).toBe('[{"text":"一"},{"text":"二"}]');
     expect(queueOf("n1/sessions/a")).toEqual([{ text: "一" }, { text: "二" }]);
     setQueue("n1/sessions/a", []);
-    expect(stored.has("molchuan:queue:n1/sessions/a")).toBe(false);
+    expect(stored.has("trizano:queue:n1/sessions/a")).toBe(false);
     // Legacy string[] format in sessionStorage still upgrades cleanly.
-    stored.set("molchuan:queue:n1/sessions/b", '["刷新前写的"]');
+    stored.set("trizano:queue:n1/sessions/b", '["刷新前写的"]');
     expect(queueOf("n1/sessions/b")).toEqual([{ text: "刷新前写的" }]);
   });
 

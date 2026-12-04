@@ -73,7 +73,7 @@ describe("panes", () => {
 
   it("reads layouts kept before columns had tabs, showing each column's bottom pane", async () => {
     held.set(
-      "molchuan:panes:v1",
+      "trizano:panes:v1",
       JSON.stringify({
         layouts: {
           a: {

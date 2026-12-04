@@ -137,7 +137,7 @@ export function SessionRow({
               draggable
               onDragStart={(e) => {
                 e.dataTransfer.setData(
-                  "application/x-molchuan-session",
+                  "application/x-trizano-session",
                   JSON.stringify({ nodeId, sessionName: session.name, title: session.title }),
                 );
                 e.dataTransfer.setData("text/plain", session.title);

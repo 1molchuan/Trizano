@@ -4,8 +4,8 @@
 import { isRecord, readJSON, removeItem, writeJSON } from "./safeStorage";
 import { DEFAULT_SETTINGS, getSettings, updateSettings, type DeviceSettings } from "./settings";
 
-export const IDE_SETTINGS_URI = "molchuan-settings://settings.json";
-const EXTRA_STORAGE_KEY = "molchuan:ide-settings-extra:v1";
+export const IDE_SETTINGS_URI = "trizano-settings://settings.json";
+const EXTRA_STORAGE_KEY = "trizano:ide-settings-extra:v1";
 
 export function isIdeSettingsPath(path: string): boolean {
   return path === IDE_SETTINGS_URI;
@@ -104,7 +104,7 @@ const ENTRIES: readonly EntrySpec[] = [
 
 const ENTRY_BY_JSON_KEY = new Map<string, EntrySpec>(ENTRIES.map((e) => [e.jsonKey, e]));
 
-/** JSON Schema for Monaco's lazy JSON validator on molchuan-settings://settings.json. */
+/** JSON Schema for Monaco's lazy JSON validator on trizano-settings://settings.json. */
 export function ideSettingsSchema(): Record<string, unknown> {
   return {
     type: "object",

@@ -61,7 +61,7 @@ describe("files outside the workspace", () => {
   });
 
   it("are read once for the tab that opens them", () => {
-    const file = { $typeName: "molchuan.node.v1.ReadExternalFileResponse", mimeType: "text/markdown", text: "# hi", binary: false } as never;
+    const file = { $typeName: "trizano.node.v1.ReadExternalFileResponse", mimeType: "text/markdown", text: "# hi", binary: false } as never;
     holdExternal("n1", "/tmp/a.md", file);
     expect(takeExternal("n1", "/tmp/a.md")).toBe(file);
     expect(takeExternal("n1", "/tmp/a.md")).toBeUndefined();

@@ -51,7 +51,7 @@ export function modelKey(wsKey: string, path: string): string {
 }
 
 /** Stable URI encoding node, workspace, and relative path for future LSP wiring (docs/ide.md §7). */
-export function editorUriString(scheme: "molchuan" | "molchuan-base", nodeId: string, workspace: string, path: string): string {
+export function editorUriString(scheme: "trizano" | "trizano-base", nodeId: string, workspace: string, path: string): string {
   const encodedPath = path.split("/").map(encodeURIComponent).join("/");
   return `${scheme}://${encodeURIComponent(nodeId)}/${encodeURIComponent(workspace)}/${encodedPath}`;
 }

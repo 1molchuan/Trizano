@@ -234,7 +234,7 @@ function DesktopSignIn({ connectionError }: { connectionError?: string }) {
       const start = await hub.auth.startPairing({ title: nameToSend, credential: { case: "deviceKey", value: spki } }, { signal });
       setStep({ kind: "pairing", code: start.code, proven: false });
       const challenge = start.proofRequest.case === "challenge" ? start.proofRequest.value : new Uint8Array();
-      const msg = new TextEncoder().encode(`molchuan-pair-v1\n${start.pairing}\n${bytesToBase64Url(challenge)}`);
+      const msg = new TextEncoder().encode(`trizano-pair-v1\n${start.pairing}\n${bytesToBase64Url(challenge)}`);
       const sig = await desktopSignBytes(msg);
       await hub.auth.finishPairing({ pairing: start.pairing, proof: { case: "signature", value: sig } }, { signal });
       setStep({ kind: "pairing", code: start.code, proven: true });

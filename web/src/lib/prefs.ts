@@ -15,7 +15,7 @@ export interface NewSessionPrefs {
   options: OptionValues;
 }
 
-const keyOf = (nodeId: string) => `molchuan:new-session:${nodeId}`;
+const keyOf = (nodeId: string) => `trizano:new-session:${nodeId}`;
 const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void) {

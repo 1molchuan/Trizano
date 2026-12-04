@@ -14,7 +14,7 @@ import { fileIcon } from "~/lib/fileIcon";
 import { readNumber, writeNumber } from "~/lib/storage";
 import { cn } from "~/lib/utils";
 
-const WIDTH_KEY = "molchuan:diff-tree-width";
+const WIDTH_KEY = "trizano:diff-tree-width";
 const WIDTH_MIN = 180;
 const WIDTH_MAX = 480;
 const KEY_STEP = 16;

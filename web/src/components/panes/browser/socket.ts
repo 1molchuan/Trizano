@@ -55,7 +55,7 @@ function closedForGood(code: number): boolean {
  * BrowserService.AttachTab, carrying binary protobuf messages.
  */
 export function attachBrowserTab(nodeId: string, tabName: string, sink: BrowserSink): BrowserSocket {
-  const url = new URL(`/nodes/${nodeId}/molchuan.node.v1.BrowserService/AttachTab`, window.location.href);
+  const url = new URL(`/nodes/${nodeId}/trizano.node.v1.BrowserService/AttachTab`, window.location.href);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
 
   let ws: WebSocket | undefined;

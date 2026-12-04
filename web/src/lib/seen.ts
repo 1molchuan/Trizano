@@ -11,7 +11,7 @@ const listeners = new Set<() => void>();
 let revision = 0;
 
 function key(nodeId: string, sessionName: string): string {
-  return `molchuan:seen:${nodeId}/${sessionName.slice("sessions/".length)}`;
+  return `trizano:seen:${nodeId}/${sessionName.slice("sessions/".length)}`;
 }
 
 function seenRev(nodeId: string, sessionName: string): bigint | undefined {

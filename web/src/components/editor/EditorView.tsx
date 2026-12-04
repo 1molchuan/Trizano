@@ -75,7 +75,7 @@ function getEntry(wsKey: string, path: string): MonacoEntry | undefined {
 }
 
 function getOrCreateModel(
-  scheme: "molchuan" | "molchuan-base",
+  scheme: "trizano" | "trizano-base",
   nodeId: string,
   workspace: string,
   path: string,
@@ -83,7 +83,7 @@ function getOrCreateModel(
   lang: string,
 ): monaco.editor.ITextModel {
   const uri = monaco.Uri.parse(
-    scheme === "molchuan" && isIdeSettingsPath(path) ? IDE_SETTINGS_URI : editorUriString(scheme, nodeId, workspace, path),
+    scheme === "trizano" && isIdeSettingsPath(path) ? IDE_SETTINGS_URI : editorUriString(scheme, nodeId, workspace, path),
   );
   const existing = monaco.editor.getModel(uri);
   if (existing) {
@@ -357,9 +357,9 @@ export default function EditorView(props: EditorTabProps) {
 
         let entry = getEntry(wsKey, path);
         if (!entry) {
-          const model = getOrCreateModel("molchuan", nodeId, workspace, path, data.text, lang);
+          const model = getOrCreateModel("trizano", nodeId, workspace, path, data.text, lang);
           const baseModel = reviewing
-            ? getOrCreateModel("molchuan-base", nodeId, workspace, path, data.baseText, lang)
+            ? getOrCreateModel("trizano-base", nodeId, workspace, path, data.baseText, lang)
             : null;
           entry = modelPool.register({
             nodeId,
@@ -375,7 +375,7 @@ export default function EditorView(props: EditorTabProps) {
         } else {
           if (reviewing) {
             if (!entry.baseModel) {
-              entry.baseModel = getOrCreateModel("molchuan-base", nodeId, workspace, path, data.baseText, lang);
+              entry.baseModel = getOrCreateModel("trizano-base", nodeId, workspace, path, data.baseText, lang);
             } else if (entry.baseModel.getValue() !== data.baseText) {
               entry.baseModel.setValue(data.baseText);
             }
