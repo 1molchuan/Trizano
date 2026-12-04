@@ -572,3 +572,60 @@ def run(room):
 		t.Fatalf("expected read-only role child session to have ReadOnly=true")
 	}
 }
+
+func TestPreviewDiscussionCommittee(t *testing.T) {
+	dir := t.TempDir()
+	st := openStore(t)
+	newMock := func(id, title string) *discMockDriver {
+		return &discMockDriver{
+			agentInfo: &nodev1.Agent{
+				Id:           id,
+				Title:        title,
+				Version:      "1.0",
+				DefaultModel: "m1",
+				DefaultMode:  "default",
+			},
+		}
+	}
+
+	mgr, err := NewManager(context.Background(), st, func(*nodev1.Event) {}, discTestWS{"workspaces/1": dir}, discTestAtt{},
+		map[string]driver.Driver{
+			"claude":   newMock("claude", "Claude"),
+			"codex":    newMock("codex", "Codex"),
+			"opencode": newMock("opencode", "OpenCode"),
+		},
+		[]string{"claude", "codex", "opencode"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mgr.Close()
+	mgr.SetLocalNodeID("local")
+	mgr.SetTitleGenerator(nil)
+
+	graph, err := mgr.PreviewDiscussion(&nodev1.PreviewDiscussionRequest{
+		Workspace: "workspaces/1",
+		Discussion: &nodev1.DiscussionConfig{
+			Preset: "committee",
+			Participants: []*nodev1.DiscussionParticipant{
+				{Agent: "claude", Name: "Claude"},
+				{Agent: "codex", Name: "Codex"},
+				{Agent: "opencode", Name: "OpenCode"},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("PreviewDiscussion: %v", err)
+	}
+	if len(graph.Stages) < 2 {
+		t.Fatalf("stages = %v, want at least 2", graph.Stages)
+	}
+	if graph.Stages[0] != "独立盲答" || graph.Stages[len(graph.Stages)-1] != "主席总结" {
+		t.Fatalf("stages = %v, want 独立盲答 ... 主席总结", graph.Stages)
+	}
+	for _, n := range graph.Nodes {
+		if n.ItemId != "" || n.Session != "" {
+			t.Fatalf("preview node leaked item_id or session: %+v", n)
+		}
+	}
+	t.Logf("committee 3-participant preview: stages=%v nodes=%d", graph.Stages, len(graph.Nodes))
+}

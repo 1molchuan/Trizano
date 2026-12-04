@@ -197,6 +197,14 @@ func (s sessionService) ListDiscussionModes(ctx context.Context, req *nodev1.Lis
 	return &nodev1.ListDiscussionModesResponse{Modes: discussion.LoadModes(s.n.layout.Root, wsDir)}, nil
 }
 
+func (s sessionService) PreviewDiscussion(_ context.Context, req *nodev1.PreviewDiscussionRequest) (*nodev1.PreviewDiscussionResponse, error) {
+	graph, err := s.n.sessions.PreviewDiscussion(req)
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.PreviewDiscussionResponse{Graph: graph}, nil
+}
+
 func (s sessionService) RegenerateSessionTitle(ctx context.Context, req *nodev1.RegenerateSessionTitleRequest) (*nodev1.RegenerateSessionTitleResponse, error) {
 	sess, err := s.n.sessions.Get(req.Name)
 	if err != nil {
