@@ -35,45 +35,55 @@ func (d *Driver) Probe(ctx context.Context) (*nodev1.Agent, error) {
 }
 
 func (d *Driver) probe(ctx context.Context) (*probed, error) {
-	dir, err := os.MkdirTemp("", "molchuan-probe-")
+	var r probed
+	err := d.withAppServer(ctx, func(peer *rpc.Peer, dir string) error {
+		for cursor := (*string)(nil); ; {
+			var page modelListResponse
+			if err := callInto(ctx, peer, "model/list", modelListParams{IncludeHidden: true, Cursor: cursor}, &page); err != nil {
+				return err
+			}
+			r.models = append(r.models, page.Data...)
+			if cursor = page.NextCursor; cursor == nil {
+				break
+			}
+		}
+		var cfg configReadResponse
+		if err := callInto(ctx, peer, "config/read", configReadParams{}, &cfg); err != nil {
+			return err
+		}
+		r.config = cfg.Config
+		if err := callInto(ctx, peer, "account/read", struct{}{}, &r.account); err != nil {
+			return err
+		}
+		// Optional endpoints on older or restricted app-server builds.
+		_ = callInto(ctx, peer, "collaborationMode/list", struct{}{}, &r.collab)
+		r.skills, _ = listSkills(ctx, peer, dir)
+		return nil
+	})
 	if err != nil {
 		return nil, err
+	}
+	return &r, nil
+}
+
+func (d *Driver) withAppServer(ctx context.Context, fn func(peer *rpc.Peer, dir string) error) error {
+	dir, err := os.MkdirTemp("", "molchuan-probe-")
+	if err != nil {
+		return err
 	}
 	defer os.RemoveAll(dir)
 	p, err := proc.Start(dir, d.Bin, "app-server")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer p.Close()
 	peer := rpc.New(p, p.Exited(), "")
 	go p.ReadLines(func(line []byte) error { return peer.Dispatch(line, refuser{peer}) })
 
 	if err := initialize(ctx, peer); err != nil {
-		return nil, err
+		return err
 	}
-	var r probed
-	for cursor := (*string)(nil); ; {
-		var page modelListResponse
-		if err := callInto(ctx, peer, "model/list", modelListParams{IncludeHidden: true, Cursor: cursor}, &page); err != nil {
-			return nil, err
-		}
-		r.models = append(r.models, page.Data...)
-		if cursor = page.NextCursor; cursor == nil {
-			break
-		}
-	}
-	var cfg configReadResponse
-	if err := callInto(ctx, peer, "config/read", configReadParams{}, &cfg); err != nil {
-		return nil, err
-	}
-	r.config = cfg.Config
-	if err := callInto(ctx, peer, "account/read", struct{}{}, &r.account); err != nil {
-		return nil, err
-	}
-	// Optional endpoints on older or restricted app-server builds.
-	_ = callInto(ctx, peer, "collaborationMode/list", struct{}{}, &r.collab)
-	r.skills, _ = listSkills(ctx, peer, dir)
-	return &r, nil
+	return fn(peer, dir)
 }
 
 func initialize(ctx context.Context, peer *rpc.Peer) error {

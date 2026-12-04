@@ -28,6 +28,10 @@ import (
 type Driver struct {
 	// Bin is the claude executable.
 	Bin string
+
+	// overageName caches the first model-scoped display name from get_usage so
+	// streamed seven_day_overage_included events map to the same window id.
+	overageName atomic.Pointer[string]
 }
 
 // New runs command, or claude when it is empty.
@@ -64,6 +68,7 @@ func (d *Driver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, erro
 		return nil, err
 	}
 	c := newConn(p, spec.Settings)
+	c.overageName = &d.overageName
 	c.resumed = spec.Resume != ""
 	if !spec.Fork {
 		c.emit(driver.Handle{Value: session})
@@ -163,12 +168,13 @@ type streamState struct {
 }
 
 type conn struct {
-	p       process
-	events  chan driver.Event
-	err     error
-	exited  chan struct{}
-	nextID  atomic.Int64
-	resumed bool
+	p           process
+	events      chan driver.Event
+	err         error
+	exited      chan struct{}
+	nextID      atomic.Int64
+	resumed     bool
+	overageName *atomic.Pointer[string]
 
 	mu      sync.Mutex
 	pending map[string]pendingPermission
@@ -574,6 +580,10 @@ func (c *conn) handle(line []byte) error {
 		return c.controlRequest(m.RequestID, m.Request)
 	case "control_cancel_request":
 		c.cancelRequest(m.RequestID)
+	case "rate_limit_event":
+		if lim := c.rateLimitEvent(m.RateLimitInfo); lim != nil {
+			c.emit(driver.RateLimits{Limits: lim})
+		}
 	case "control_response":
 		if m.Response == nil {
 			return nil
