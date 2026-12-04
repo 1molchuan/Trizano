@@ -138,6 +138,7 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 		st.Close()
 		return nil, err
 	}
+	n.sessions.SetNodeRoot(layout.Root)
 	n.sessions.SetCLIEnv(layout.OrchCLI(), layout.OrchSocket())
 	n.sessions.SetRemoteWatchDeliverer(func(ctx context.Context, targetNodeID, targetSession string, callbacks []*nodev1.WatchCallback) (bool, error) {
 		req := orch.WatchDeliverRequest{TargetNode: targetNodeID, TargetSession: targetSession}

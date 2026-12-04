@@ -1,0 +1,138 @@
+{
+  "modes": [
+    {
+      "id": "committee",
+      "title": "圆桌会诊",
+      "description": "多智能体先独立盲答，再基于增量发言交叉质询，最后由主席综合共识、分歧与建议。",
+      "script": "committee.star",
+      "roles": [
+        {
+          "id": "member",
+          "label": "成员",
+          "prompt": "你是圆桌讨论成员。请独立思考、基于代码或逻辑证据发表观点；交叉质询时聚焦实质分歧，没有新证据不轻易附和他人。",
+          "minCount": 2,
+          "maxCount": 6
+        }
+      ],
+      "defaults": {
+        "maxRounds": 3,
+        "maxWallSeconds": 1800
+      }
+    },
+    {
+      "id": "oxford",
+      "title": "正反辩论",
+      "description": "正反方先各自独立立论，再展开交锋质询，最后由中立裁判依据证据裁决。",
+      "script": "oxford.star",
+      "roles": [
+        {
+          "id": "pro",
+          "label": "正方",
+          "prompt": "你是正方辩手。坚持为正方方案寻找最强论据与事实支撑，积极回应并反驳反方质疑；除非存在无法反驳的硬性反证，否则不得倒戈或和稀泥。",
+          "minCount": 1,
+          "maxCount": 2
+        },
+        {
+          "id": "con",
+          "label": "反方",
+          "prompt": "你是反方辩手。重点质疑正方方案的隐含前提、边界风险与替代成本，给出具体证据；除非存在无法反驳的硬性反证，否则不得轻易附和正方。",
+          "minCount": 1,
+          "maxCount": 2
+        },
+        {
+          "id": "judge",
+          "label": "裁判",
+          "prompt": "你是中立裁判。客观评估正反双方提供的代码与逻辑证据，保留少数派关键论据，给出清晰裁决。",
+          "isChair": true,
+          "minCount": 1,
+          "maxCount": 1
+        }
+      ],
+      "defaults": {
+        "maxRounds": 3,
+        "maxWallSeconds": 1800
+      }
+    },
+    {
+      "id": "review",
+      "title": "方案评审",
+      "description": "主讲人先陈述方案，多位评审者独立盲审后再答辩复审，最后输出评审结论清单（全员只读）。",
+      "script": "review.star",
+      "roles": [
+        {
+          "id": "author",
+          "label": "主讲人",
+          "prompt": "你是方案主讲人（当前只读分析，不改动工作区文件）。清晰说明设计目标、关键权衡与边界条件，认真核实评审者提出的每一项问题。",
+          "isChair": true,
+          "minCount": 1,
+          "maxCount": 1
+        },
+        {
+          "id": "reviewer",
+          "label": "评审者",
+          "prompt": "你是严格的技术评审者（只读分析）。重点排查架构隐患、并发安全、边界条件与可维护性问题，尽量引用文件路径与行号；若已无阻塞问题请将 STATUS 设为 PASS。",
+          "minCount": 1,
+          "maxCount": 4
+        }
+      ],
+      "defaults": {
+        "maxRounds": 4,
+        "maxWallSeconds": 1800
+      }
+    },
+    {
+      "id": "knockout",
+      "title": "方案淘汰赛",
+      "description": "多位选手两两对决淘汰，每场由中立裁判选出胜者晋级，直至决出最终冠军方案。",
+      "script": "knockout.star",
+      "roles": [
+        {
+          "id": "contender",
+          "label": "选手",
+          "prompt": "你是方案淘汰赛选手。提出清晰可落地的方案并给出代码或事实依据；面对对手上一场的晋级方案时，直指其薄弱环节并给出更有说服力的改进。",
+          "minCount": 2,
+          "maxCount": 8
+        },
+        {
+          "id": "judge",
+          "label": "裁判",
+          "prompt": "你是中立裁判。客观权衡同组两位选手方案的可行性、风险与取舍，给出简明评语并果断裁定胜者晋级。",
+          "isChair": true,
+          "minCount": 1,
+          "maxCount": 1
+        }
+      ],
+      "defaults": {
+        "maxRounds": 16,
+        "maxWallSeconds": 3600
+      }
+    },
+    {
+      "id": "moderated",
+      "title": "主持人点名",
+      "description": "由主持人掌控讨论节奏，逐轮点名最合适的成员发言，适合需要聚焦议程的深度探讨。",
+      "script": "moderated.star",
+      "roles": [
+        {
+          "id": "host",
+          "label": "主持人",
+          "prompt": "你是讨论主持人。负责拆解议题、收拢焦点并决定下一位发言成员；在每轮结合最新发言指出待解的关键问题，问题充分收敛时给出 DONE: true。",
+          "isChair": true,
+          "minCount": 1,
+          "maxCount": 1
+        },
+        {
+          "id": "member",
+          "label": "成员",
+          "prompt": "你是受邀发言成员。紧扣主持人提出的具体问题和最新讨论进展，给出有代码或事实支撑的清晰回应。",
+          "minCount": 2,
+          "maxCount": 6
+        }
+      ],
+      "defaults": {
+        "maxRounds": 12,
+        "maxWallSeconds": 1800
+      }
+    }
+  ]
+}

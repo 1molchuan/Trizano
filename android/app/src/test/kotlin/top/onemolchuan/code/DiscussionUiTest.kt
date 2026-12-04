@@ -1,9 +1,12 @@
 package top.onemolchuan.code
 
 import molchuan.node.v1.Agent
+import molchuan.node.v1.DiscussionBudget
 import molchuan.node.v1.DiscussionEntry
 import molchuan.node.v1.DiscussionEntryKind
+import molchuan.node.v1.DiscussionMode
 import molchuan.node.v1.DiscussionProgress
+import molchuan.node.v1.DiscussionRole
 import molchuan.node.v1.Item
 import molchuan.node.v1.ParticipantProgress
 import org.junit.Assert.assertEquals
@@ -16,21 +19,41 @@ import top.onemolchuan.code.ui.agentShortName
 import top.onemolchuan.code.ui.applyMentionCompletion
 import top.onemolchuan.code.ui.defaultDiscussionChairId
 import top.onemolchuan.code.ui.defaultDiscussionParticipants
-import top.onemolchuan.code.ui.discussionPresetMeta
 import top.onemolchuan.code.ui.discussionRoleLabel
 import top.onemolchuan.code.ui.groupTimelineEntries
 import top.onemolchuan.code.ui.mentionQueryOf
 
 class DiscussionUiTest {
+    private val committeeMode = DiscussionMode.newBuilder()
+        .setId("committee")
+        .setTitle("圆桌会诊")
+        .addRoles(DiscussionRole.newBuilder().setId("member").setLabel("成员").setMinCount(2).setMaxCount(6))
+        .setDefaults(DiscussionBudget.newBuilder().setMaxRounds(3))
+        .build()
+
+    private val oxfordMode = DiscussionMode.newBuilder()
+        .setId("oxford")
+        .setTitle("正反辩论")
+        .addRoles(DiscussionRole.newBuilder().setId("pro").setLabel("正方").setMinCount(1).setMaxCount(2))
+        .addRoles(DiscussionRole.newBuilder().setId("con").setLabel("反方").setMinCount(1).setMaxCount(2))
+        .addRoles(DiscussionRole.newBuilder().setId("judge").setLabel("裁判").setIsChair(true).setMinCount(1).setMaxCount(1))
+        .setDefaults(DiscussionBudget.newBuilder().setMaxRounds(3))
+        .build()
+
+    private val reviewMode = DiscussionMode.newBuilder()
+        .setId("review")
+        .setTitle("方案评审")
+        .addRoles(DiscussionRole.newBuilder().setId("author").setLabel("主讲人").setIsChair(true).setMinCount(1).setMaxCount(1))
+        .addRoles(DiscussionRole.newBuilder().setId("reviewer").setLabel("评审者").setMinCount(1).setMaxCount(4))
+        .setDefaults(DiscussionBudget.newBuilder().setMaxRounds(4))
+        .build()
+
     @Test
     fun discussionBrandAndPresets() {
         assertEquals("讨论室", agentProductName("discussion"))
         assertEquals("讨论室", agentShortName("discussion"))
-        assertEquals("圆桌会诊", discussionPresetMeta("committee").title)
-        assertEquals("正反辩论", discussionPresetMeta("oxford").title)
-        assertEquals("方案评审", discussionPresetMeta("review").title)
-        assertEquals("裁判", discussionRoleLabel("oxford", "judge"))
-        assertEquals("主讲人", discussionRoleLabel("review", "author"))
+        assertEquals("裁判", discussionRoleLabel(oxfordMode, "judge"))
+        assertEquals("主讲人", discussionRoleLabel(reviewMode, "author"))
     }
 
     @Test
@@ -54,17 +77,17 @@ class DiscussionUiTest {
             Agent.newBuilder().setId("opencode").setTitle("OpenCode").setDefaultModel("big-pickle").build(),
         )
 
-        val oxford = defaultDiscussionParticipants("oxford", agents)
+        val oxford = defaultDiscussionParticipants(oxfordMode, agents)
         assertEquals(listOf("pro", "con", "judge"), oxford.map { it.role })
-        assertEquals("p3", defaultDiscussionChairId("oxford", oxford))
+        assertEquals("p3", defaultDiscussionChairId(oxfordMode, oxford))
 
-        val review = defaultDiscussionParticipants("review", agents)
+        val review = defaultDiscussionParticipants(reviewMode, agents)
         assertEquals(listOf("author", "reviewer", "reviewer"), review.map { it.role })
-        assertEquals("p1", defaultDiscussionChairId("review", review))
+        assertEquals("p1", defaultDiscussionChairId(reviewMode, review))
 
-        val committee = defaultDiscussionParticipants("committee", agents)
+        val committee = defaultDiscussionParticipants(committeeMode, agents)
         assertEquals(3, committee.size)
-        assertEquals("p1", defaultDiscussionChairId("committee", committee))
+        assertEquals("p1", defaultDiscussionChairId(committeeMode, committee))
     }
 
     @Test

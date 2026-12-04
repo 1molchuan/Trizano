@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import { NodeState } from "@molchuan/proto/hub/v1/node";
 import type { SlashCommand } from "@molchuan/proto/node/v1/agent";
 import type { FileMatch } from "@molchuan/proto/node/v1/file";
-import type { DiscussionParticipant } from "@molchuan/proto/node/v1/session";
+import type { DiscussionMode, DiscussionParticipant } from "@molchuan/proto/node/v1/session";
 
 import { AgentIcon } from "~/components/AgentIcon";
 import { applyCompletion, charPositions, detectTrigger, rankCommands, type Trigger } from "~/lib/composerTriggers";
@@ -22,7 +22,7 @@ export interface MenuSource {
   workspace: string;
   commands: SlashCommand[];
   participants?: DiscussionParticipant[];
-  discussionPreset?: string;
+  discussionMode?: DiscussionMode;
 }
 
 interface Option {
@@ -151,7 +151,7 @@ function commandOption(c: SlashCommand): Option {
   };
 }
 
-function participantOption(p: DiscussionParticipant, preset?: string): Option {
+function participantOption(p: DiscussionParticipant, mode: DiscussionMode): Option {
   const label = p.name || p.id;
   return {
     key: `participant:${p.id}`,
@@ -161,7 +161,7 @@ function participantOption(p: DiscussionParticipant, preset?: string): Option {
         <AgentIcon agent={p.agent} className="size-4 shrink-0" />
         <span className="min-w-0 flex-1 truncate font-medium">{label}</span>
         <span className="shrink-0 rounded-full bg-clay/10 px-1.5 py-0.5 text-[11px] text-clay">
-          {roleLabel(preset, p.role)}
+          {roleLabel(mode, p.role)}
         </span>
       </>
     ),
@@ -221,12 +221,13 @@ export function useCommandMenu(
   const matches = useMatches(source, shown);
   const delegateOptions = useDelegateOptions(source, shown);
   const participantOptions = useMemo(() => {
-    if (shown?.kind !== "mention" || !source?.participants?.length) return [];
+    if (shown?.kind !== "mention" || !source?.participants?.length || !source.discussionMode) return [];
+    const mode = source.discussionMode;
     const q = shown.query.toLowerCase();
     return source.participants
       .filter((p) => !q || `${p.name} ${p.id} ${p.agent} ${p.role}`.toLowerCase().includes(q))
-      .map((p) => participantOption(p, source.discussionPreset));
-  }, [shown?.kind, shown?.query, source?.participants, source?.discussionPreset]);
+      .map((p) => participantOption(p, mode));
+  }, [shown?.kind, shown?.query, source?.participants, source?.discussionMode]);
   const options =
     shown?.kind === "slash"
       ? rankCommands(source!.commands, shown.query).map(commandOption)

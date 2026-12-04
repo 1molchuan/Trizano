@@ -24,6 +24,7 @@ import {
 } from "@molchuan/proto/node/v1/item";
 import { SessionState, TaskKind, TaskState, type Session, type Task } from "@molchuan/proto/node/v1/session";
 
+import { isDiscussionSession } from "./discussion";
 import { formatElapsed } from "./format";
 
 export type WorkBucket = "shell" | "explore" | "edit" | "fetch" | "skill" | "other" | "reasoning" | "misc";
@@ -68,6 +69,7 @@ export type Row =
   | { kind: "notice"; item: Item }
   | { kind: "discussion-entry"; item: Item }
   | { kind: "discussion-progress"; item: Item }
+  | { kind: "discussion-graph"; item: Item }
   | { kind: "turn-fold"; turn: string; end: TurnEnd; rows: Row[] }
   | { kind: "stopped"; end: TurnEnd }
   | { kind: "working"; phase: WorkingPhase };
@@ -131,7 +133,7 @@ export function deriveRows(items: Item[], session: Session, tasks: Task[] = [], 
       finishedWatchChildren.clear();
     }
 
-    const rows = turnRows(turn, live, end !== undefined, showReasoning, finishedCount);
+    const rows = turnRows(turn, live, end !== undefined, showReasoning, finishedCount, isDiscussionSession(session));
 
     if (live) {
       if (session.attention) return rows;
@@ -206,13 +208,20 @@ function endOf(turn: Item[]): TurnEnd | undefined {
  * one group; reasoning items sandwiched between two same-bucket tools join that
  * group, while trailing/leading reasoning stands alone.
  */
-function turnRows(all: Item[], live: boolean, ended: boolean, showReasoning: boolean, finishedCount: number): Row[] {
+function turnRows(
+  all: Item[],
+  live: boolean,
+  ended: boolean,
+  showReasoning: boolean,
+  finishedCount: number,
+  discussion: boolean,
+): Row[] {
   const turn = all.filter(standsAlone(all));
   const lastTodos = turn.findLastIndex((it) => it.body.case === "todos");
   const lastText = turn.findLastIndex((it) => it.body.case === "text" && !it.body.value.plan);
   const hasWorkAfterLastText =
     lastText !== -1 &&
-    turn.slice(lastText + 1).some((it, off) => isWork(it, lastText + 1 + off === lastTodos) || isSubagentItem(it));
+    turn.slice(lastText + 1).some((it, off) => isWork(it, lastText + 1 + off === lastTodos, discussion) || isSubagentItem(it));
   const final = ended || !hasWorkAfterLastText ? lastText : -1;
 
   const rows: Row[] = [];
@@ -285,7 +294,7 @@ function turnRows(all: Item[], live: boolean, ended: boolean, showReasoning: boo
     }
 
     // Standalone work entries (earlier todos, info notices).
-    if (isWork(it, i === lastTodos)) {
+    if (isWork(it, i === lastTodos, discussion)) {
       flushCurrentAndBetween();
       flushLeadingApprovals();
       rows.push(makeWorkRow([it], "misc"));
@@ -330,7 +339,8 @@ function standsAlone(turn: Item[]): (it: Item) => boolean {
   return (it) => !asked.has(it.id);
 }
 
-function isWork(it: Item, lastTodos: boolean): boolean {
+// In a discussion room, info notices are the moderator speaking (room.say), so they stay in the chat.
+function isWork(it: Item, lastTodos: boolean, discussion: boolean): boolean {
   const b = it.body;
   switch (b.case) {
     case "reasoning":
@@ -338,7 +348,7 @@ function isWork(it: Item, lastTodos: boolean): boolean {
     case "tool":
       return b.value.kind !== ToolKind.TASK;
     case "notice":
-      return b.value.level === NoticeLevel.INFO && b.value.text !== COMPACTED;
+      return !discussion && b.value.level === NoticeLevel.INFO && b.value.text !== COMPACTED;
     case "prompt":
       return b.value.kind === PromptKind.TOOL_APPROVAL && b.value.state !== PromptState.PENDING;
     case "todos":
@@ -379,6 +389,8 @@ function rowOf(it: Item, final: boolean, finishedCount: number): Row | undefined
       return { kind: "discussion-entry", item: it };
     case "discussionProgress":
       return { kind: "discussion-progress", item: it };
+    case "discussionGraph":
+      return { kind: "discussion-graph", item: it };
     default:
       return undefined;
   }
@@ -428,6 +440,7 @@ function stays(
     case "todos":
     case "discussion-entry":
     case "discussion-progress":
+    case "discussion-graph":
       return true;
     case "subagent":
       return isSubagentRunning(r.item, runningTaskTools, runningDelegated);

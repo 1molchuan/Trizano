@@ -217,9 +217,12 @@ type Usage struct {
 }
 
 // TurnEnded closes the turn Send started. Err is nil when it completed.
+// UnconsumedSteers carries mid-turn steers accepted by the driver that the run
+// ended without delivering, so the session can enqueue them as follow-up turns.
 type TurnEnded struct {
-	Err   error
-	Usage Usage
+	Err              error
+	Usage            Usage
+	UnconsumedSteers []string
 }
 
 // TaskUpdate creates or replaces one of the conversation's tasks, whole.

@@ -79,6 +79,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import molchuan.node.v1.Attachment
+import molchuan.node.v1.DiscussionMode
 import molchuan.node.v1.FileChangeKind
 import molchuan.node.v1.Item
 import molchuan.node.v1.NoticeLevel
@@ -133,6 +134,7 @@ fun groupTimelineEntries(items: List<Item>): List<TimelineEntry> {
     }
     for (it in items) {
         if (it.parentToolId.isNotEmpty()) continue
+        if (it.bodyCase == Item.BodyCase.BODY_NOT_SET) continue
         if (it.bodyCase == Item.BodyCase.TOOL && !isSubagentItem(it)) {
             toolBuf += it
         } else {
@@ -155,10 +157,11 @@ fun TimelineItem(
     item: Item,
     workspace: String? = null,
     showThinking: Boolean = true,
-    discussionPreset: String = "",
+    discussionMode: DiscussionMode? = null,
     tasksByToolItem: Map<String, Task> = emptyMap(),
     childrenByParent: Map<String, List<Item>> = emptyMap(),
     onOpenSession: ((targetNodeId: String, targetSession: String) -> Unit)? = null,
+    onJumpToItem: ((String) -> Unit)? = null,
     onInspectTool: ((ToolCall) -> Unit)? = null,
     onOpenSubagent: ((Item) -> Unit)? = null,
     answer: (Item, PromptOption, List<List<String>>, String) -> Unit,
@@ -216,12 +219,18 @@ fun TimelineItem(
             nodeId = nodeId,
             workspace = workspace,
             entry = item.discussion,
-            presetId = discussionPreset,
+            mode = discussionMode!!,
             onOpenSession = onOpenSession,
         )
         Item.BodyCase.DISCUSSION_PROGRESS -> DiscussionProgressCard(
             nodeId = nodeId,
             progress = item.discussionProgress,
+            onOpenSession = onOpenSession,
+        )
+        Item.BodyCase.DISCUSSION_GRAPH -> DiscussionGraphCard(
+            nodeId = nodeId,
+            graph = item.discussionGraph,
+            onJumpToItem = onJumpToItem ?: {},
             onOpenSession = onOpenSession,
         )
         else -> {}

@@ -140,28 +140,28 @@ func TestPresetValidation(t *testing.T) {
 	}
 
 	// Default committee with 2 participants gets ids, names, roles, and chair.
-	cfg, preset, err := NormalizeAndValidateConfig(&nodev1.DiscussionConfig{
+	cfg, err := NormalizeAndValidateConfig(&nodev1.DiscussionConfig{
 		Participants: []*nodev1.DiscussionParticipant{
 			{Agent: "claude"},
 			{Agent: "codex"},
 		},
-	}, "local", resolve)
+	}, mustBuiltinMode(t, "committee"), "local", resolve)
 	if err != nil {
 		t.Fatalf("committee valid: %v", err)
 	}
-	if preset.ID != "committee" || cfg.ChairParticipantId != "p1" || cfg.Participants[0].Role != "member" {
+	if cfg.ModeSnapshot.Id != "committee" || cfg.ChairParticipantId != "p1" || cfg.Participants[0].Role != "member" {
 		t.Fatalf("unexpected normalized committee: %+v", cfg)
 	}
 
 	// Oxford requires pro + con + judge, and sets judge as chair.
-	oxCfg, _, err := NormalizeAndValidateConfig(&nodev1.DiscussionConfig{
+	oxCfg, err := NormalizeAndValidateConfig(&nodev1.DiscussionConfig{
 		Preset: "oxford",
 		Participants: []*nodev1.DiscussionParticipant{
 			{Agent: "claude"},
 			{Agent: "codex"},
 			{Agent: "opencode"},
 		},
-	}, "local", resolve)
+	}, mustBuiltinMode(t, "oxford"), "local", resolve)
 	if err != nil {
 		t.Fatalf("oxford valid: %v", err)
 	}
@@ -170,37 +170,56 @@ func TestPresetValidation(t *testing.T) {
 	}
 
 	// Review P1 roles must all have CanEdit == false.
-	revPreset, ok := LookupPreset("review")
-	if !ok {
-		t.Fatal("review preset missing")
-	}
-	for _, r := range revPreset.Roles {
+	revMode := mustBuiltinMode(t, "review")
+	for _, r := range revMode.Roles {
 		if r.CanEdit {
-			t.Fatalf("P1 review role %q must be read-only (CanEdit=false)", r.ID)
+			t.Fatalf("P1 review role %q must be read-only (CanEdit=false)", r.Id)
 		}
 	}
 
 	// Reject remote participant in P1.
-	if _, _, err := NormalizeAndValidateConfig(&nodev1.DiscussionConfig{
+	if _, err := NormalizeAndValidateConfig(&nodev1.DiscussionConfig{
 		Preset: "committee",
 		Participants: []*nodev1.DiscussionParticipant{
 			{Agent: "claude", NodeId: "remote-box"},
 			{Agent: "codex"},
 		},
-	}, "local", resolve); connect.CodeOf(err) != connect.CodeInvalidArgument {
+	}, mustBuiltinMode(t, "committee"), "local", resolve); connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("expected InvalidArgument for remote node, got %v", err)
 	}
 
 	// Reject nested discussion participant.
-	if _, _, err := NormalizeAndValidateConfig(&nodev1.DiscussionConfig{
+	if _, err := NormalizeAndValidateConfig(&nodev1.DiscussionConfig{
 		Preset: "committee",
 		Participants: []*nodev1.DiscussionParticipant{
 			{Agent: "discussion"},
 			{Agent: "codex"},
 		},
-	}, "local", resolve); connect.CodeOf(err) != connect.CodeInvalidArgument {
+	}, mustBuiltinMode(t, "committee"), "local", resolve); connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("expected InvalidArgument for nested discussion, got %v", err)
 	}
+}
+
+func mustBuiltinMode(t *testing.T, id string) *nodev1.DiscussionMode {
+	t.Helper()
+	mode, ok := BuiltinMode(id)
+	if !ok {
+		t.Fatalf("builtin mode %q not found", id)
+	}
+	return mode
+}
+
+func newTestConn(t *testing.T, opts Options) (*Conn, error) {
+	t.Helper()
+	if opts.Config.ModeSnapshot == nil {
+		id := opts.Config.Preset
+		if id == "" {
+			id = "committee"
+		}
+		opts.Config = proto.Clone(opts.Config).(*nodev1.DiscussionConfig)
+		opts.Config.ModeSnapshot = mustBuiltinMode(t, id)
+	}
+	return NewConn(opts)
 }
 
 // fakeBackend drives discussion.Conn deterministically in unit tests.
@@ -462,7 +481,7 @@ func TestStateMachineCommitteeAndDeltaCursor(t *testing.T) {
 		}
 	}
 
-	conn, err := NewConn(Options{
+	conn, err := newTestConn(t, Options{
 		RoomSession: "sessions/room1",
 		Workspace:   "workspaces/1",
 		Config:      cfg,
@@ -550,7 +569,7 @@ func TestStoppingConditions(t *testing.T) {
 				fb.complete(p, "总结完成", 50, 0.01)
 			}
 		}
-		conn, _ := NewConn(Options{RoomSession: "sessions/r", Workspace: "workspaces/1", Config: cfg, Backend: fb})
+		conn, _ := newTestConn(t, Options{RoomSession: "sessions/r", Workspace: "workspaces/1", Config: cfg, Backend: fb})
 		defer conn.Close()
 		fb.conn = conn
 		_ = conn.Send(driver.Input{Text: "议题"})
@@ -595,7 +614,7 @@ func TestStoppingConditions(t *testing.T) {
 				fb.complete(p, "一致结论", 50, 0.01)
 			}
 		}
-		conn, _ := NewConn(Options{RoomSession: "sessions/r", Workspace: "workspaces/1", Config: cfg, Backend: fb})
+		conn, _ := newTestConn(t, Options{RoomSession: "sessions/r", Workspace: "workspaces/1", Config: cfg, Backend: fb})
 		defer conn.Close()
 		fb.conn = conn
 		_ = conn.Send(driver.Input{Text: "议题"})
@@ -631,7 +650,7 @@ func TestStoppingConditions(t *testing.T) {
 			}
 			fb.complete(p, "发言\n<!-- discussion-meta -->\nSTANCE: "+p.spec.ParticipantID+"\nSTATUS: CONTINUE", 50, 0.04)
 		}
-		conn, _ := NewConn(Options{RoomSession: "sessions/r", Workspace: "workspaces/1", Config: cfg, Backend: fb})
+		conn, _ := newTestConn(t, Options{RoomSession: "sessions/r", Workspace: "workspaces/1", Config: cfg, Backend: fb})
 		defer conn.Close()
 		fb.conn = conn
 		_ = conn.Send(driver.Input{Text: "议题"})
@@ -695,7 +714,7 @@ func TestApprovalBubblingAndDirectChildAnswer(t *testing.T) {
 		}
 	}
 
-	conn, err := NewConn(Options{
+	conn, err := newTestConn(t, Options{
 		RoomSession: "sessions/room",
 		Workspace:   "workspaces/1",
 		Config:      cfg,
@@ -788,7 +807,7 @@ func TestSingleFailureContinuesAndAllFailureAborts(t *testing.T) {
 			}
 			fb.complete(p, "正常输出", 40, 0.01)
 		}
-		conn, _ := NewConn(Options{RoomSession: "sessions/r", Workspace: "workspaces/1", Config: cfg, Backend: fb})
+		conn, _ := newTestConn(t, Options{RoomSession: "sessions/r", Workspace: "workspaces/1", Config: cfg, Backend: fb})
 		defer conn.Close()
 		fb.conn = conn
 		_ = conn.Send(driver.Input{Text: "议题"})
@@ -825,7 +844,7 @@ func TestSingleFailureContinuesAndAllFailureAborts(t *testing.T) {
 		fb.onSend = func(p *fakeParticipant, _ string, _ int64) {
 			fb.fail(p, "boom")
 		}
-		conn, _ := NewConn(Options{RoomSession: "sessions/r", Workspace: "workspaces/1", Config: cfg, Backend: fb})
+		conn, _ := newTestConn(t, Options{RoomSession: "sessions/r", Workspace: "workspaces/1", Config: cfg, Backend: fb})
 		defer conn.Close()
 		fb.conn = conn
 		_ = conn.Send(driver.Input{Text: "议题"})
@@ -859,7 +878,7 @@ func TestSteerSummarizeAndInterrupt(t *testing.T) {
 				fb.complete(p, "提前总结完成", 30, 0.01)
 			}
 		}
-		conn, _ := NewConn(Options{RoomSession: "sessions/r", Workspace: "workspaces/1", Config: cfg, Backend: fb})
+		conn, _ := newTestConn(t, Options{RoomSession: "sessions/r", Workspace: "workspaces/1", Config: cfg, Backend: fb})
 		defer conn.Close()
 		fb.conn = conn
 
@@ -900,7 +919,7 @@ func TestSteerSummarizeAndInterrupt(t *testing.T) {
 		fb.onSend = func(_ *fakeParticipant, _ string, _ int64) {
 			started <- struct{}{}
 		}
-		conn, _ := NewConn(Options{RoomSession: "sessions/r", Workspace: "workspaces/1", Config: cfg, Backend: fb})
+		conn, _ := newTestConn(t, Options{RoomSession: "sessions/r", Workspace: "workspaces/1", Config: cfg, Backend: fb})
 		defer conn.Close()
 		fb.conn = conn
 
@@ -943,7 +962,7 @@ func TestSteerSummarizeAndInterrupt(t *testing.T) {
 				fb.complete(p, "总结", 20, 0.01)
 			}
 		}
-		conn, _ := NewConn(Options{RoomSession: "sessions/r", Workspace: "workspaces/1", Config: cfg, Backend: fb})
+		conn, _ := newTestConn(t, Options{RoomSession: "sessions/r", Workspace: "workspaces/1", Config: cfg, Backend: fb})
 		defer conn.Close()
 		fb.conn = conn
 
@@ -986,7 +1005,7 @@ func TestOxfordAndReviewPresets(t *testing.T) {
 			}
 			fb.complete(p, p.spec.ParticipantID+" 论点\n<!-- discussion-meta -->\nSTANCE: "+p.spec.ParticipantID+"\nSTATUS: CONTINUE", 30, 0.01)
 		}
-		conn, _ := NewConn(Options{RoomSession: "sessions/ox", Workspace: "workspaces/1", Config: cfg, Backend: fb})
+		conn, _ := newTestConn(t, Options{RoomSession: "sessions/ox", Workspace: "workspaces/1", Config: cfg, Backend: fb})
 		defer conn.Close()
 		fb.conn = conn
 		_ = conn.Send(driver.Input{Text: "是否采用微服务"})
@@ -1033,7 +1052,7 @@ func TestOxfordAndReviewPresets(t *testing.T) {
 			}
 			fb.complete(p, "发言-"+p.spec.ParticipantID+"\n<!-- discussion-meta -->\nSTANCE: 待复核\nSTATUS: CONTINUE", 30, 0.01)
 		}
-		conn, _ := NewConn(Options{RoomSession: "sessions/rev", Workspace: "workspaces/1", Config: cfg, Backend: fb})
+		conn, _ := newTestConn(t, Options{RoomSession: "sessions/rev", Workspace: "workspaces/1", Config: cfg, Backend: fb})
 		defer conn.Close()
 		fb.conn = conn
 		_ = conn.Send(driver.Input{Text: "评审讨论室方案"})
@@ -1067,7 +1086,7 @@ func TestSingleMentionDirect(t *testing.T) {
 	fb.onSend = func(p *fakeParticipant, _ string, _ int64) {
 		fb.complete(p, "仅回复 Bob 的部分", 20, 0.01)
 	}
-	conn, _ := NewConn(Options{RoomSession: "sessions/m", Workspace: "workspaces/1", Config: cfg, Backend: fb})
+	conn, _ := newTestConn(t, Options{RoomSession: "sessions/m", Workspace: "workspaces/1", Config: cfg, Backend: fb})
 	defer conn.Close()
 	fb.conn = conn
 

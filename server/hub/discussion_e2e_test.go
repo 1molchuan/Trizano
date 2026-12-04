@@ -620,3 +620,171 @@ func TestDiscussionACPReadOnlyPolicyThroughHub(t *testing.T) {
 		t.Fatalf("expected [ask-user:opt_backend] in OpenCode entry, items=%+v", v3.Items)
 	}
 }
+
+// TestCustomDiscussionModeThroughHub runs a workspace-level custom Starlark
+// discussion mode through a real hub and node daemon using fakeclaude and
+// fakecodex, verifying ListDiscussionModes discovery, custom stages/fields,
+// room.say notices, and finale synthesis.
+func TestCustomDiscussionModeThroughHub(t *testing.T) {
+	bin := t.TempDir()
+	build(t, filepath.Join(bin, "molchuan-node"+exe), "../cmd/molchuan-node")
+	build(t, filepath.Join(bin, "claude"+exe), "./testdata/fakeclaude")
+	build(t, filepath.Join(bin, "codex"+exe), "./testdata/fakecodex")
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	th := startHub(t, bin, hub.Config{})
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
+
+	wsDir := t.TempDir()
+	cfgDir := filepath.Join(wsDir, ".molchuan")
+	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{
+  "modes": [
+    {
+      "id": "red_blue",
+      "title": "红蓝推演",
+      "description": "工作区自定义红蓝对抗模式",
+      "script": "red_blue.star",
+      "roles": [
+        { "id": "red", "label": "红方", "prompt": "你是红方攻击者。", "minCount": 1 },
+        { "id": "blue", "label": "蓝方", "prompt": "你是蓝方防守者。", "minCount": 1 }
+      ],
+      "defaults": { "maxRounds": 4 }
+    }
+  ]
+}`
+	script := `def run(room):
+    room.stage("红方出招")
+    red = [p for p in room.participants if p.role == "red"]
+    room.ask(
+        who=red,
+        see="none",
+        prompt="给出攻击面分析。\n<!-- discussion-meta -->\nRISK: high",
+        outputs={"RISK": ["low", "high"]},
+    )
+    room.stage("蓝方应对")
+    blue = [p for p in room.participants if p.role == "blue"]
+    room.ask(
+        who=blue,
+        see="new",
+        prompt="给出防御方案。",
+    )
+    room.say("推演阶段结束")
+
+def finale(room):
+    room.stage("复盘裁决")
+    room.ask(
+        who=[room.chair],
+        see="all",
+        prompt="输出最终复盘结论。",
+    )
+`
+	if err := os.WriteFile(filepath.Join(cfgDir, "discussion-modes.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfgDir, "red_blue.star"), []byte(script), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	workspaces := nodev1connect.NewWorkspaceServiceClient(th.client("/nodes/" + th.local))
+	wsRes, err := workspaces.CreateWorkspace(th.ctx, &nodev1.CreateWorkspaceRequest{
+		Path:  wsDir,
+		Title: "custom-mode-ws",
+	})
+	if err != nil {
+		t.Fatalf("CreateWorkspace: %v", err)
+	}
+
+	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/" + th.local))
+	modesRes, err := sessions.ListDiscussionModes(th.ctx, &nodev1.ListDiscussionModesRequest{
+		Workspace: wsRes.Workspace.Name,
+	})
+	if err != nil {
+		t.Fatalf("ListDiscussionModes: %v", err)
+	}
+	var found *nodev1.DiscussionModeInfo
+	for _, m := range modesRes.Modes {
+		if m.GetMode().GetId() == "red_blue" {
+			found = m
+			break
+		}
+	}
+	if found == nil {
+		t.Fatalf("custom mode red_blue not listed: %+v", modesRes.Modes)
+	}
+	if found.Source != "workspace" || found.Error != "" {
+		t.Fatalf("red_blue source=%q err=%q, want workspace & empty", found.Source, found.Error)
+	}
+
+	created, err := sessions.CreateSession(th.ctx, &nodev1.CreateSessionRequest{
+		Workspace: wsRes.Workspace.Name,
+		Agent:     "discussion",
+		Title:     "自定义红蓝推演",
+		Text:      "评估接口鉴权设计",
+		Discussion: &nodev1.DiscussionConfig{
+			Preset: "red_blue",
+			Participants: []*nodev1.DiscussionParticipant{
+				{Id: "p1", Name: "Claude 红方", Agent: "claude", Role: "red"},
+				{Id: "p2", Name: "Codex 蓝方", Agent: "codex", Role: "blue"},
+			},
+			ChairParticipantId: "p2",
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateSession(custom discussion): %v", err)
+	}
+	roomName := created.Session.Name
+
+	waitFor(t, th.events, "custom discussion turn ended", turnEnded(roomName))
+	waitFor(t, th.events, "custom discussion idle", sessionIdle(roomName))
+
+	view, err := sessions.GetSessionView(th.ctx, &nodev1.GetSessionViewRequest{Name: roomName})
+	if err != nil {
+		t.Fatalf("GetSessionView: %v", err)
+	}
+	if view.Session.State != nodev1.SessionState_SESSION_STATE_IDLE {
+		t.Fatalf("room state = %v (err=%q), want IDLE", view.Session.State, view.Session.Error)
+	}
+	snap := view.Session.GetDiscussion().GetModeSnapshot()
+	if snap.GetId() != "red_blue" || snap.GetTitle() != "红蓝推演" || snap.GetScriptSource() == "" {
+		t.Fatalf("unexpected mode snapshot: %+v", snap)
+	}
+
+	var stages []string
+	var redRisk string
+	var synthStage, synthParticipant string
+	var sawSayNotice bool
+	for _, it := range view.Items {
+		if e := it.GetDiscussion(); e != nil {
+			if e.EntryId == "" {
+				t.Errorf("discussion entry missing entry_id: %+v", e)
+			}
+			stages = append(stages, e.StageName)
+			if e.StageName == "红方出招" && e.ParticipantId == "p1" {
+				redRisk = e.Fields["RISK"]
+			}
+			if e.Kind == nodev1.DiscussionEntryKind_DISCUSSION_ENTRY_KIND_SYNTHESIS {
+				synthStage = e.StageName
+				synthParticipant = e.ParticipantId
+			}
+		}
+		if n := it.GetNotice(); n != nil && strings.Contains(n.Text, "推演阶段结束") {
+			sawSayNotice = true
+		}
+	}
+
+	if len(stages) != 3 || stages[0] != "红方出招" || stages[1] != "蓝方应对" || stages[2] != "复盘裁决" {
+		t.Fatalf("stages = %v, want [红方出招 蓝方应对 复盘裁决]", stages)
+	}
+	if redRisk != "high" {
+		t.Fatalf("red RISK field = %q, want high", redRisk)
+	}
+	if synthStage != "复盘裁决" || synthParticipant != "p2" {
+		t.Fatalf("synthesis stage=%q participant=%q, want 复盘裁决 / p2", synthStage, synthParticipant)
+	}
+	if !sawSayNotice {
+		t.Fatalf("expected room.say notice in items")
+	}
+}

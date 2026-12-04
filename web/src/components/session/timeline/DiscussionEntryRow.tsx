@@ -12,7 +12,8 @@ import { AgentIcon } from "~/components/AgentIcon";
 import { Markdown } from "~/components/Markdown";
 import {
   confidenceLabel,
-  entryKindLabel,
+  entryStageLabel,
+  extraEntryFields,
   roleLabel,
   voteStatusLabel,
 } from "~/lib/discussion";
@@ -37,11 +38,12 @@ export function DiscussionEntryRow({
 }) {
   const { nodeId, session, onOpenFile, onRunCommand, resolveMediaUrl } = useTimelineCtx();
   const isSynthesis = entry.kind === DiscussionEntryKind.SYNTHESIS;
-  const presetId = session.discussion?.preset;
-  const roleText = roleLabel(presetId, entry.role);
-  const kindText = entryKindLabel(entry.kind);
+  const mode = session.discussion!.modeSnapshot!;
+  const roleText = roleLabel(mode, entry.role);
+  const stageText = entryStageLabel(entry);
   const confText = confidenceLabel(entry.confidence);
   const statusText = voteStatusLabel(entry.status);
+  const extraFields = extraEntryFields(entry);
   const targetNode = entry.nodeId || nodeId;
   const targetSessionId = entry.session ? sessionIdOf(entry.session) : "";
   const durSeconds = Number(entry.durationMs) / 1000;
@@ -76,7 +78,7 @@ export function DiscussionEntryRow({
           {isSynthesis && (
             <span className="inline-flex items-center gap-1 rounded-full bg-clay/15 px-2 py-0.5 font-medium text-[11px] text-clay">
               <CrownIcon className="size-3" />
-              <span>主席总结</span>
+              <span>{stageText}</span>
             </span>
           )}
           {roleText && (
@@ -86,7 +88,7 @@ export function DiscussionEntryRow({
           )}
           {!isSynthesis && (
             <span className="rounded-full bg-accent/80 px-2 py-0.5 text-[11px] text-muted-foreground">
-              {entry.round > 0 ? `第 ${entry.round} 轮 · ${kindText}` : kindText}
+              {entry.round > 0 ? `第 ${entry.round} 轮 · ${stageText}` : stageText}
             </span>
           )}
           {entry.model && (
@@ -109,8 +111,8 @@ export function DiscussionEntryRow({
         )}
       </div>
 
-      {/* Stance, confidence and PASS/BLOCKED capsules */}
-      {(entry.stance || confText || statusText) && (
+      {/* Stance, confidence, PASS/BLOCKED and custom output field capsules */}
+      {(entry.stance || confText || statusText || extraFields.length > 0) && (
         <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
           {entry.stance && (
             <span className="inline-flex items-center gap-1 rounded-full border border-clay/30 bg-clay/10 px-2.5 py-0.5 font-medium text-[11px] text-clay">
@@ -146,6 +148,15 @@ export function DiscussionEntryRow({
               {statusText}
             </span>
           )}
+          {extraFields.map(([key, val]) => (
+            <span
+              key={key}
+              className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-accent/60 px-2 py-0.5 text-[11px]"
+            >
+              <span className="font-mono text-muted-foreground">{key}:</span>
+              <span className="text-foreground">{val}</span>
+            </span>
+          ))}
         </div>
       )}
 

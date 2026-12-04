@@ -2,6 +2,7 @@ package session
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -111,22 +112,40 @@ func formatDiscussionEntryForTurn(e *nodev1.DiscussionEntry) string {
 	if e.Kind == nodev1.DiscussionEntryKind_DISCUSSION_ENTRY_KIND_SYNTHESIS {
 		fmt.Fprintf(&header, "### [%s · 主席总结]", name)
 	} else {
-		kindLabel := "发言"
-		switch e.Kind {
-		case nodev1.DiscussionEntryKind_DISCUSSION_ENTRY_KIND_BLIND:
-			kindLabel = "独立盲答"
-		case nodev1.DiscussionEntryKind_DISCUSSION_ENTRY_KIND_CROSS_EXAMINE:
-			kindLabel = "交叉质询"
-		case nodev1.DiscussionEntryKind_DISCUSSION_ENTRY_KIND_VOTE:
-			kindLabel = "表态"
-		}
-		fmt.Fprintf(&header, "### [%s · 第%d轮 %s]", name, e.Round, kindLabel)
-		if e.Stance != "" {
-			fmt.Fprintf(&header, "（立场：%s", e.Stance)
-			if e.Confidence != "" {
-				fmt.Fprintf(&header, "，置信度：%s", e.Confidence)
+		stageLabel := strings.TrimSpace(e.StageName)
+		if stageLabel == "" {
+			stageLabel = "发言"
+			switch e.Kind {
+			case nodev1.DiscussionEntryKind_DISCUSSION_ENTRY_KIND_BLIND:
+				stageLabel = "独立盲答"
+			case nodev1.DiscussionEntryKind_DISCUSSION_ENTRY_KIND_CROSS_EXAMINE:
+				stageLabel = "交叉质询"
+			case nodev1.DiscussionEntryKind_DISCUSSION_ENTRY_KIND_VOTE:
+				stageLabel = "表态"
 			}
-			header.WriteString("）")
+		}
+		fmt.Fprintf(&header, "### [%s · 第%d轮 %s]", name, e.Round, stageLabel)
+		var meta []string
+		if e.Stance != "" {
+			meta = append(meta, "立场："+e.Stance)
+		}
+		if e.Confidence != "" {
+			meta = append(meta, "置信度："+e.Confidence)
+		}
+		var extraKeys []string
+		for k := range e.Fields {
+			switch strings.ToUpper(k) {
+			case "STANCE", "CONFIDENCE", "STATUS":
+				continue
+			}
+			extraKeys = append(extraKeys, k)
+		}
+		sort.Strings(extraKeys)
+		for _, k := range extraKeys {
+			meta = append(meta, k+"："+e.Fields[k])
+		}
+		if len(meta) > 0 {
+			fmt.Fprintf(&header, "（%s）", strings.Join(meta, "，"))
 		}
 	}
 	return header.String() + "\n" + strings.TrimSpace(e.Text)

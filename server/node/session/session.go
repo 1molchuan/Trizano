@@ -1248,7 +1248,7 @@ func (s *Session) apply(ev driver.Event) {
 		s.handle = ev.Value
 		s.mgr.persistSession(s.id, s.data, s.handle)
 	case driver.TurnEnded:
-		s.turnEnded(ev.Err, ev.Usage)
+		s.turnEnded(ev.Err, ev.Usage, ev.UnconsumedSteers)
 	case driver.Catalog:
 		s.mgr.learn(s.data.Agent, ev)
 	case driver.Selection:
@@ -1300,7 +1300,7 @@ func (s *Session) usage() *nodev1.ContextUsage {
 
 // turnEnded closes the turn with a TurnEnd item. A failed turn also gets a
 // notice that carries the error.
-func (s *Session) turnEnded(err error, usage driver.Usage) {
+func (s *Session) turnEnded(err error, usage driver.Usage, unconsumedSteers []string) {
 	s.save()
 	s.cancelPrompts()
 	s.driverToSession = nil
@@ -1404,6 +1404,20 @@ func (s *Session) turnEnded(err error, usage driver.Usage) {
 		s.pendingSteer = nil
 	}
 
+	if len(unconsumedSteers) > 0 {
+		requeued := make([]*nodev1.QueuedMessage, len(unconsumedSteers))
+		for i, text := range unconsumedSteers {
+			requeued[i] = &nodev1.QueuedMessage{
+				Id:         ids.New(),
+				Text:       text,
+				Mode:       nodev1.SendMode_SEND_MODE_QUEUE,
+				CreateTime: timestamppb.Now(),
+			}
+		}
+		s.data.QueuedMessages = append(requeued, s.data.QueuedMessages...)
+		s.publish()
+	}
+
 	// Priority 2: auto-drain server-side queue after a clean COMPLETED turn.
 	if end.Outcome == nodev1.TurnOutcome_TURN_OUTCOME_COMPLETED && len(s.data.QueuedMessages) > 0 {
 		q := s.data.QueuedMessages[0]
@@ -1451,7 +1465,7 @@ func (s *Session) connExited() {
 	if err != nil {
 		msg += "：" + err.Error()
 	}
-	s.turnEnded(errors.New(msg), driver.Usage{})
+	s.turnEnded(errors.New(msg), driver.Usage{}, nil)
 }
 
 func (s *Session) cancelPrompts() {

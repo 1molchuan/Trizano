@@ -19,6 +19,7 @@ import { AssistantRow } from "./AssistantRow";
 import { BackToBottom } from "./BackToBottom";
 import { runPlan, TimelineContext, useTimelineCtx, type TimelineCtx } from "./context";
 import { DiscussionEntryRow } from "./DiscussionEntryRow";
+import { DiscussionGraphCard } from "./DiscussionGraphCard";
 import { DiscussionProgressRow } from "./DiscussionProgressRow";
 import { HandoffBanner } from "./HandoffBanner";
 import { NoticeRow } from "./NoticeRow";
@@ -131,6 +132,11 @@ export function Timeline(props: {
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const minimapRoom = useMinimapRoom(scrollerEl, contentEl);
   const [flashItemId, setFlashItemId] = useState<string>();
+  const [localJumpTarget, setLocalJumpTarget] = useState<{ itemId: string; nonce: number }>();
+  const effectiveScrollTarget =
+    localJumpTarget && (!scrollTarget || localJumpTarget.nonce >= scrollTarget.nonce)
+      ? localJumpTarget
+      : scrollTarget;
   const showReasoning = useSetting("showReasoning");
   const tasks = useTasks(nodeId, session.name);
   const delegatedChildren = useDelegatedChildren(nodeId, session.name);
@@ -210,6 +216,27 @@ export function Timeline(props: {
     }
     return map;
   }, [items, nodeId]);
+  const jumpToItem = useCallback((itemId: string, turnIdx?: number): boolean => {
+    const el = scroller.current?.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(itemId)}"]`);
+    if (el) {
+      pinned.current = false;
+      el.scrollIntoView({ behavior: "smooth", block: turnIdx !== undefined ? "start" : "center" });
+      setFlashItemId(itemId);
+      setTimeout(() => setFlashItemId((cur) => (cur === itemId ? undefined : cur)), 1500);
+    }
+    if (turnIdx !== undefined) setActiveTurn(turnIdx);
+    return el !== null;
+  }, []);
+
+  const requestJumpToItem = useCallback(
+    (itemId: string) => {
+      if (!jumpToItem(itemId)) {
+        setLocalJumpTarget({ itemId, nonce: Date.now() });
+      }
+    },
+    [jumpToItem],
+  );
+
   const ctx = useMemo(
     () => ({
       nodeId,
@@ -220,6 +247,7 @@ export function Timeline(props: {
       onRewind,
       onOpenFile,
       onRunCommand,
+      onJumpToItem: requestJumpToItem,
       resolveMediaUrl,
       onOpenSubagent,
       byId: new Map(items?.map((it) => [it.id, it])),
@@ -237,6 +265,7 @@ export function Timeline(props: {
       onRewind,
       onOpenFile,
       onRunCommand,
+      requestJumpToItem,
       resolveMediaUrl,
       onOpenSubagent,
       items,
@@ -247,29 +276,17 @@ export function Timeline(props: {
     ],
   );
 
-  const jumpToItem = useCallback((itemId: string, turnIdx?: number): boolean => {
-    const el = scroller.current?.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(itemId)}"]`);
-    if (el) {
-      pinned.current = false;
-      el.scrollIntoView({ behavior: "smooth", block: turnIdx !== undefined ? "start" : "center" });
-      setFlashItemId(itemId);
-      setTimeout(() => setFlashItemId((cur) => (cur === itemId ? undefined : cur)), 1500);
-    }
-    if (turnIdx !== undefined) setActiveTurn(turnIdx);
-    return el !== null;
-  }, []);
-
   useEffect(() => {
-    if (!scrollTarget) return;
+    if (!effectiveScrollTarget) return;
     // The target may sit in folds that open for it through forceOpenItemId, a render each: look again for a few frames.
     let raf = 0;
     let frames = 0;
     const look = () => {
-      if (!jumpToItem(scrollTarget.itemId) && ++frames < 10) raf = requestAnimationFrame(look);
+      if (!jumpToItem(effectiveScrollTarget.itemId) && ++frames < 10) raf = requestAnimationFrame(look);
     };
     look();
     return () => cancelAnimationFrame(raf);
-  }, [scrollTarget, jumpToItem]);
+  }, [effectiveScrollTarget, jumpToItem]);
 
   const restored = useRef(false);
   // The height and earlier turns the layout last saw, to keep the view in
@@ -437,13 +454,13 @@ export function Timeline(props: {
               </button>
             )}
             <DisclosureContext value={disclosure}>
-              <JumpContext value={scrollTarget?.nonce ?? 0}>
+              <JumpContext value={effectiveScrollTarget?.nonce ?? 0}>
                 <TurnSections
                   rows={rows}
                   turnIndices={turnIndices}
                   highlightedItemId={highlightedItemId}
                   flashItemId={flashItemId}
-                  forceOpenItemId={scrollTarget?.itemId}
+                  forceOpenItemId={effectiveScrollTarget?.itemId}
                 />
               </JumpContext>
             </DisclosureContext>
@@ -650,6 +667,8 @@ function RowView({
       );
     case "discussion-progress":
       return row.item.body.case === "discussionProgress" && <DiscussionProgressRow progress={row.item.body.value} />;
+    case "discussion-graph":
+      return row.item.body.case === "discussionGraph" && <DiscussionGraphCard graph={row.item.body.value} />;
     case "turn-fold":
       return (
         <TurnFold
@@ -687,6 +706,7 @@ const spacing: Record<Row["kind"], string> = {
   notice: "pb-3",
   "discussion-entry": "pb-3.5",
   "discussion-progress": "pb-3",
+  "discussion-graph": "pb-3",
   "turn-fold": "pb-2",
   stopped: "pb-2",
   working: "pb-1",

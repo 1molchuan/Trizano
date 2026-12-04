@@ -12,7 +12,6 @@ import (
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/node/driver"
-	"github.com/1molchuan/1molchuan-code/server/node/session/discussion"
 	"github.com/1molchuan/1molchuan-code/server/node/store"
 )
 
@@ -693,5 +692,4 @@ func TestSuspicious_RestartSettlesRunningProgressCard(t *testing.T) {
 			}
 		}
 	}
-	_ = discussion.Preset{}
 }

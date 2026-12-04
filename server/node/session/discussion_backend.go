@@ -48,7 +48,13 @@ func (b *localDiscussionBackend) CreateParticipant(ctx context.Context, spec dis
 	}
 	defModel, _ := b.mgr.DelegationDefault(agent.Id)
 	model := ResolveDelegationModel(agent, spec.Model, defModel)
-	mode, plan := ResolveDiscussionMode(agent, spec.Mode, spec.CanEdit)
+	var mode string
+	var plan bool
+	if spec.CanEdit {
+		mode = cmp.Or(spec.Mode, agent.DefaultMode)
+	} else {
+		mode, plan = ResolveDiscussionMode(agent, spec.Mode, false)
+	}
 
 	title := spec.ParticipantName
 	if spec.RoleLabel != "" {
@@ -185,14 +191,27 @@ func (b *localDiscussionBackend) WaitIdle(ctx context.Context, _, sessionName st
 }
 
 func (m *Manager) createDiscussion(ctx context.Context, req *nodev1.CreateSessionRequest) (*nodev1.Session, error) {
-	if _, err := m.workspaces.Path(req.Workspace); err != nil {
+	wsDir, err := m.workspaces.Path(req.Workspace)
+	if err != nil {
 		return nil, err
 	}
 	if req.Model != "" || req.Mode != "" || req.Plan || len(req.Options) > 0 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, "讨论室不支持设置单个模型或模式")
 	}
+	if req.Discussion == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "创建讨论室必须提供 discussion 配置")
+	}
 
-	cfg, preset, err := discussion.NormalizeAndValidateConfig(req.Discussion, m.LocalNodeID(), func(agentID string) (string, error) {
+	modeID := strings.TrimSpace(req.Discussion.Preset)
+	if modeID == "" {
+		modeID = "committee"
+	}
+	mode, err := discussion.ResolveMode(discussion.LoadModes(m.NodeRoot(), wsDir), modeID)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg, err := discussion.NormalizeAndValidateConfig(req.Discussion, mode, m.LocalNodeID(), func(agentID string) (string, error) {
 		a, err := m.agent(agentID)
 		if err != nil {
 			return "", err
@@ -238,7 +257,7 @@ func (m *Manager) createDiscussion(ctx context.Context, req *nodev1.CreateSessio
 		if strings.TrimSpace(req.Text) != "" || len(resolved) > 0 {
 			title = titleFrom(req.Text, resolved)
 		} else {
-			title = preset.Title
+			title = mode.Title
 		}
 	}
 

@@ -25,6 +25,7 @@ import (
 	"github.com/1molchuan/1molchuan-code/server/internal/pricing"
 	"github.com/1molchuan/1molchuan-code/server/node/driver"
 	"github.com/1molchuan/1molchuan-code/server/node/git"
+	"github.com/1molchuan/1molchuan-code/server/node/session/discussion"
 	"github.com/1molchuan/1molchuan-code/server/node/store"
 )
 
@@ -87,6 +88,7 @@ type Manager struct {
 
 	// Orchestration wiring set by the node daemon & hub control bridge.
 	localNodeID string
+	nodeRoot    string
 	cliPath     string
 	socketPath  string
 	remoteWatch WatchDeliverer
@@ -201,6 +203,11 @@ func (m *Manager) load() error {
 	for _, s := range stored {
 		id := idOf(s.Session.Name)
 		upgrade(s.Session)
+		if migrateDiscussionSnapshot(s.Session) {
+			if err := m.store.PutSession(id, s.Session, s.Handle); err != nil {
+				return err
+			}
+		}
 		if passes < timelinePasses {
 			items, err := m.store.Items(id)
 			if err != nil {
@@ -319,6 +326,32 @@ func upgrade(data *nodev1.Session) {
 	// Paths had backslashes on Windows before the node gave them with
 	// forward slashes.
 	data.WorktreePath = filepath.ToSlash(data.WorktreePath)
+}
+
+// migrateDiscussionSnapshot backfills ModeSnapshot on pre-#5 discussion rooms
+// from the built-in mode catalog so clients and Conn always see a snapshot.
+func migrateDiscussionSnapshot(data *nodev1.Session) bool {
+	if data.Agent != DiscussionAgentID || data.Discussion.ModeSnapshot != nil {
+		return false
+	}
+	// Pre-#5 rooms were validated against the built-in presets at creation.
+	data.Discussion.ModeSnapshot, _ = discussion.BuiltinMode(data.Discussion.Preset)
+	return true
+}
+
+// SetNodeRoot configures the node's state root directory (for reading
+// user-level discussion-modes.json).
+func (m *Manager) SetNodeRoot(dir string) {
+	m.mu.Lock()
+	m.nodeRoot = dir
+	m.mu.Unlock()
+}
+
+// NodeRoot returns the node's state root directory, or empty when unset.
+func (m *Manager) NodeRoot() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.nodeRoot
 }
 
 // RefreshAgents asks every driver's CLI for its version and returns the

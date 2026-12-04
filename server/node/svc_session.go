@@ -5,6 +5,7 @@ import (
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 	"github.com/1molchuan/1molchuan-code/server/node/session"
+	"github.com/1molchuan/1molchuan-code/server/node/session/discussion"
 )
 
 // The Connect handlers of SessionService. They only translate requests; the
@@ -182,6 +183,18 @@ func (s sessionService) ListSkills(ctx context.Context, req *nodev1.ListSkillsRe
 		wsDir = dir
 	}
 	return &nodev1.ListSkillsResponse{Skills: session.DiscoverSkills(s.n.info.HomeDir, wsDir)}, nil
+}
+
+func (s sessionService) ListDiscussionModes(ctx context.Context, req *nodev1.ListDiscussionModesRequest) (*nodev1.ListDiscussionModesResponse, error) {
+	var wsDir string
+	if req.Workspace != "" {
+		dir, err := s.n.workspaces.Path(req.Workspace)
+		if err != nil {
+			return nil, err
+		}
+		wsDir = dir
+	}
+	return &nodev1.ListDiscussionModesResponse{Modes: discussion.LoadModes(s.n.layout.Root, wsDir)}, nil
 }
 
 func (s sessionService) RegenerateSessionTitle(ctx context.Context, req *nodev1.RegenerateSessionTitleRequest) (*nodev1.RegenerateSessionTitleResponse, error) {

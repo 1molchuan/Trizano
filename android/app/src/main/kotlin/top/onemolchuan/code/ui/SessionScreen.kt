@@ -142,6 +142,7 @@ import molchuan.node.v1.Agent
 import molchuan.node.v1.AgentMode
 import molchuan.node.v1.AgentOption
 import molchuan.node.v1.ContextUsage
+import molchuan.node.v1.DiscussionMode
 import molchuan.node.v1.DiscussionParticipant
 import molchuan.node.v1.Item
 import molchuan.node.v1.ListeningPort
@@ -395,8 +396,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
 
     val headerSub = buildList {
         if (isDiscussion && session.hasDiscussion()) {
-            val preset = discussionPresetMeta(session.discussion.preset)
-            add("${preset.title} · ${session.discussion.participantsCount}人")
+            add("${session.discussion.modeSnapshot.title} · ${session.discussion.participantsCount}人")
         } else {
             add(agentShortName(session.agent, agent?.title.orEmpty()))
         }
@@ -574,8 +574,9 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                                         showThinking = showThinking,
                                         tasksByToolItem = tasksByToolItem,
                                         childrenByParent = childrenByParent,
-                                        discussionPreset = if (isDiscussion && session.hasDiscussion()) session.discussion.preset else "",
+                                        discussionMode = if (isDiscussion && session.hasDiscussion()) session.discussion.modeSnapshot else null,
                                         onOpenSession = pushSession,
+                                        onJumpToItem = locateInTimeline,
                                         onInspectTool = { inspectingTool = it },
                                         onOpenSubagent = openSubagentDetail,
                                         answer = answerPromptAction,
@@ -809,7 +810,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                 extraHasContent = webAnnotations.isNotEmpty(),
                 commands = slashMenuItems,
                 mentionParticipants = if (isDiscussion && session.hasDiscussion()) session.discussion.participantsList else emptyList(),
-                discussionPreset = if (isDiscussion && session.hasDiscussion()) session.discussion.preset else "",
+                discussionMode = if (isDiscussion && session.hasDiscussion()) session.discussion.modeSnapshot else null,
                 hub = hub,
                 nodeId = nodeId,
                 onTypingActivity = { focused, typed ->
@@ -841,9 +842,8 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                 onStop = { attempt("无法中断") { api.interrupt(interruptRequest { this.session = session.name }).getOrThrow() } },
             ) {
                 if (isDiscussion && session.hasDiscussion()) {
-                    val preset = discussionPresetMeta(session.discussion.preset)
                     PillChip(
-                        label = "${preset.title} · ${session.discussion.participantsCount}人",
+                        label = "${session.discussion.modeSnapshot.title} · ${session.discussion.participantsCount}人",
                         onClick = {
                             drawerOpen = false
                             panelPage = SidePanelPage.Overview
@@ -1960,9 +1960,11 @@ fun Composer(
     onSteer: (suspend (text: String, attachments: List<String>) -> Boolean)? = null,
     allowQueueWhileRunning: Boolean = false,
     extraHasContent: Boolean = false,
+    text: String? = null,
+    onTextChange: ((String) -> Unit)? = null,
     commands: List<SlashMenuItem> = emptyList(),
     mentionParticipants: List<DiscussionParticipant> = emptyList(),
-    discussionPreset: String = "",
+    discussionMode: DiscussionMode? = null,
     enabled: Boolean = true,
     accentColor: Color = MaterialTheme.colorScheme.primary,
     onTypingActivity: ((focused: Boolean, typed: Boolean) -> Unit)? = null,
@@ -1970,7 +1972,11 @@ fun Composer(
     nodeId: String? = null,
     options: @Composable () -> Unit,
 ) {
-    var text by rememberSaveable { mutableStateOf("") }
+    var ownText by rememberSaveable { mutableStateOf("") }
+    val currentText = text ?: ownText
+    val setText: (String) -> Unit = { next ->
+        if (onTextChange != null) onTextChange(next) else ownText = next
+    }
     var sending by remember { mutableStateOf(false) }
     val drafts = remember(nodeId) { mutableStateListOf<DraftAttachment>() }
     var nextKey by remember { mutableStateOf(0L) }
@@ -2021,10 +2027,10 @@ fun Composer(
 
     val uploading = drafts.any { it.uploaded == null }
     val readyIds = drafts.mapNotNull { it.uploaded?.id }
-    val hasContent = text.isNotBlank() || readyIds.isNotEmpty() || extraHasContent
+    val hasContent = currentText.isNotBlank() || readyIds.isNotEmpty() || extraHasContent
     val canSubmit = enabled && !sending && !uploading && hasContent
 
-    val slashQuery = slashQueryOf(text)
+    val slashQuery = slashQueryOf(currentText)
     val matchedCommands = remember(slashQuery, commands) {
         if (slashQuery == null) emptyList()
         else commands.filter {
@@ -2034,7 +2040,7 @@ fun Composer(
         }.take(8)
     }
 
-    val mentionQuery = if (mentionParticipants.isNotEmpty() && matchedCommands.isEmpty()) mentionQueryOf(text) else null
+    val mentionQuery = if (mentionParticipants.isNotEmpty() && matchedCommands.isEmpty()) mentionQueryOf(currentText) else null
     val matchedMentions = remember(mentionQuery, mentionParticipants) {
         if (mentionQuery == null) emptyList()
         else mentionParticipants.filter { p ->
@@ -2047,7 +2053,7 @@ fun Composer(
 
     fun dispatch(action: suspend (String, List<String>) -> Boolean) {
         if (!canSubmit) return
-        val trimmed = text.trim()
+        val trimmed = currentText.trim()
         val ids = readyIds.toList()
         sending = true
         scope.launch {
@@ -2057,7 +2063,7 @@ fun Composer(
                 sending = false
             }
             if (ok) {
-                text = ""
+                setText("")
                 drafts.clear()
             }
         }
@@ -2078,7 +2084,7 @@ fun Composer(
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .clickable { text = "/${cmd.name} " }
+                            .clickable { setText("/${cmd.name} ") }
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -2116,7 +2122,7 @@ fun Composer(
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clickable { text = applyMentionCompletion(text, displayName) }
+                            .clickable { setText(applyMentionCompletion(currentText, displayName)) }
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -2132,7 +2138,7 @@ fun Composer(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            discussionRoleLabel(discussionPreset, p.role),
+                            discussionMode?.let { discussionRoleLabel(it, p.role) }.orEmpty(),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -2169,9 +2175,9 @@ fun Composer(
                 contentAlignment = Alignment.CenterStart,
             ) {
                 BasicTextField(
-                    value = text,
+                    value = currentText,
                     onValueChange = {
-                        text = it
+                        setText(it)
                         onTypingActivity?.invoke(true, true)
                     },
                     enabled = enabled,
@@ -2188,7 +2194,7 @@ fun Composer(
                         },
                     decorationBox = { inner ->
                         Box {
-                            if (text.isEmpty()) {
+                            if (currentText.isEmpty()) {
                                 Text(
                                     placeholder,
                                     style = MaterialTheme.typography.bodyLarge,
@@ -2201,7 +2207,7 @@ fun Composer(
                 )
             }
 
-            if (running && allowQueueWhileRunning && text.isNotBlank() && !text.startsWith("/")) {
+            if (running && allowQueueWhileRunning && currentText.isNotBlank() && !currentText.startsWith("/")) {
                 Text(
                     "发送将自动排队 · 长按发送按钮立即插话",
                     Modifier.padding(horizontal = 16.dp).padding(bottom = 4.dp),

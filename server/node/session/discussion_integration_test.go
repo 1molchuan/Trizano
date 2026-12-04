@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -454,5 +455,120 @@ func TestDiscussionNodeRestartRecovery(t *testing.T) {
 		t.Fatalf("participants were not reused across restart: got %q/%q want %q/%q",
 			afterSnap.Discussion.Participants[0].Session, afterSnap.Discussion.Participants[1].Session,
 			childSessions[0], childSessions[1])
+	}
+}
+
+// 7. can_edit 角色的子会话不是只读
+func TestDiscussionCanEditRoleChildSessionNotReadOnly(t *testing.T) {
+	dir := t.TempDir()
+	modeDir := filepath.Join(dir, ".molchuan")
+	if err := os.MkdirAll(modeDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(modeDir, "edit.star"), []byte(`
+def run(room):
+    room.stage("实现与评审")
+    room.ask(room.participants, "开始工作", see = "none")
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(modeDir, "discussion-modes.json"), []byte(`{
+  "modes": [{
+    "id": "pair-edit",
+    "title": "可写结对",
+    "script": "edit.star",
+    "roles": [
+      { "id": "editor", "label": "实现者", "canEdit": true, "minCount": 1, "maxCount": 1 },
+      { "id": "reviewer", "label": "评审者", "canEdit": false, "minCount": 1, "maxCount": 1 }
+    ],
+    "defaults": { "maxRounds": 1, "maxWallSeconds": 300 }
+  }]
+}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	st := openStore(t)
+	newMock := func(id string) *discMockDriver {
+		return &discMockDriver{
+			agentInfo: &nodev1.Agent{
+				Id:           id,
+				Title:        id,
+				Version:      "1.0",
+				DefaultModel: "m1",
+				DefaultMode:  "default",
+				Modes: []*nodev1.AgentMode{
+					{Id: "read-only", Level: nodev1.ModeLevel_MODE_LEVEL_READ_ONLY},
+					{Id: "default", Level: nodev1.ModeLevel_MODE_LEVEL_ASK},
+				},
+			},
+			onSend: func(c *discMockConn, _ driver.Input) {
+				c.events <- driver.Upsert{Item: &nodev1.Item{
+					Id:   "t1",
+					Body: &nodev1.Item_Text{Text: &nodev1.AssistantText{Text: "完成"}},
+				}}
+				c.events <- driver.TurnEnded{}
+			},
+		}
+	}
+
+	mgr, err := NewManager(context.Background(), st, func(*nodev1.Event) {}, discTestWS{"workspaces/1": dir}, discTestAtt{},
+		map[string]driver.Driver{"claude": newMock("claude"), "codex": newMock("codex")}, []string{"claude", "codex"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mgr.Close()
+	mgr.SetLocalNodeID("local")
+	mgr.SetTitleGenerator(nil)
+
+	room, err := mgr.Create(context.Background(), &nodev1.CreateSessionRequest{
+		Workspace: "workspaces/1",
+		Agent:     DiscussionAgentID,
+		Title:     "可写角色测试",
+		Text:      "实现特性",
+		Discussion: &nodev1.DiscussionConfig{
+			Preset: "pair-edit",
+			Participants: []*nodev1.DiscussionParticipant{
+				{Agent: "claude", Name: "Editor", Role: "editor"},
+				{Agent: "codex", Name: "Reviewer", Role: "reviewer"},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	roomSess, _ := mgr.Get(room.Name)
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		s := roomSess.snapshot()
+		if s.State != nodev1.SessionState_SESSION_STATE_RUNNING {
+			if s.State == nodev1.SessionState_SESSION_STATE_FAILED {
+				t.Fatalf("discussion failed: %s", s.Error)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for can_edit discussion")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	snap := roomSess.snapshot()
+	editorChild, err := mgr.Get(snap.Discussion.Participants[0].Session)
+	if err != nil {
+		t.Fatalf("get editor child: %v", err)
+	}
+	reviewerChild, err := mgr.Get(snap.Discussion.Participants[1].Session)
+	if err != nil {
+		t.Fatalf("get reviewer child: %v", err)
+	}
+	if editorChild.snapshot().ReadOnly {
+		t.Fatalf("expected can_edit role child session to have ReadOnly=false")
+	}
+	if editorChild.snapshot().Mode != "default" {
+		t.Fatalf("expected can_edit role child mode=default, got %q", editorChild.snapshot().Mode)
+	}
+	if !reviewerChild.snapshot().ReadOnly {
+		t.Fatalf("expected read-only role child session to have ReadOnly=true")
 	}
 }
