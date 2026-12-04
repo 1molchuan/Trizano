@@ -21,7 +21,7 @@ import top.onemolchuan.code.ui.AppearanceStore
 import top.onemolchuan.code.ui.Sprite
 import top.onemolchuan.code.ui.loadClawdAssets
 
-class MolchuanApp : Application() {
+class TrizanoApp : Application() {
     /** The activity on screen, which the fingerprint prompt needs. */
     var activity: FragmentActivity? = null
 
@@ -32,7 +32,7 @@ class MolchuanApp : Application() {
     val opening = MutableStateFlow<Pair<String, String>?>(null)
 
     private val uncaughtHandler = CoroutineExceptionHandler { _, throwable ->
-        Log.e("MolchuanApp", "Uncaught coroutine exception", throwable)
+        Log.e("TrizanoApp", "Uncaught coroutine exception", throwable)
     }
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + uncaughtHandler)

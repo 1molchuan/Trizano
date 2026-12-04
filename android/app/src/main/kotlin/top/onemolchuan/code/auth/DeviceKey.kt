@@ -71,6 +71,6 @@ class DeviceKey(private val activity: () -> FragmentActivity?) : Signer {
     }
 
     private companion object {
-        const val ALIAS = "molchuan-device-key"
+        const val ALIAS = "trizano-device-key"
     }
 }

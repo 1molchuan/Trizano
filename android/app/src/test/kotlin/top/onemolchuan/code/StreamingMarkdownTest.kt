@@ -1,10 +1,10 @@
 package top.onemolchuan.code
 
-import molchuan.node.v1.item
-import molchuan.node.v1.skill
-import molchuan.node.v1.slashCommand
-import molchuan.node.v1.toolCall
-import molchuan.node.v1.userMessage
+import trizano.node.v1.item
+import trizano.node.v1.skill
+import trizano.node.v1.slashCommand
+import trizano.node.v1.toolCall
+import trizano.node.v1.userMessage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

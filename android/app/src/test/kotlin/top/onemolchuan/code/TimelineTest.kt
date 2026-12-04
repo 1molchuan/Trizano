@@ -1,8 +1,8 @@
 package top.onemolchuan.code
 
 import com.google.protobuf.Timestamp
-import molchuan.node.v1.Item
-import molchuan.node.v1.ItemsChanged
+import trizano.node.v1.Item
+import trizano.node.v1.ItemsChanged
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import top.onemolchuan.code.state.Step

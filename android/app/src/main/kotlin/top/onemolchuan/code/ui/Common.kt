@@ -27,8 +27,8 @@ import com.connectrpc.ConnectException
 import com.google.protobuf.Timestamp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import molchuan.node.v1.Session
-import molchuan.node.v1.SessionState
+import trizano.node.v1.Session
+import trizano.node.v1.SessionState
 
 val LocalSnackbar = compositionLocalOf<SnackbarHostState> { error("no snackbar host") }
 

@@ -106,27 +106,27 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.consumeEach
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
-import molchuan.hub.v1.NodeState
-import molchuan.node.v1.ContextUsage
-import molchuan.node.v1.GitStatus
-import molchuan.node.v1.Item
-import molchuan.node.v1.ListeningPort
-import molchuan.node.v1.PromptOption
-import molchuan.node.v1.Session
-import molchuan.node.v1.SessionState
-import molchuan.node.v1.SlashCommand
-import molchuan.node.v1.Task
-import molchuan.node.v1.TaskKind
-import molchuan.node.v1.TaskState
-import molchuan.node.v1.Todo
-import molchuan.node.v1.TodoState
-import molchuan.node.v1.ToolCall
-import molchuan.node.v1.Workspace
-import molchuan.node.v1.getGitStatusRequest
-import molchuan.node.v1.getTaskOutputRequest
-import molchuan.node.v1.killPortRequest
-import molchuan.node.v1.stopTaskRequest
-import molchuan.node.v1.watchPortsRequest
+import trizano.hub.v1.NodeState
+import trizano.node.v1.ContextUsage
+import trizano.node.v1.GitStatus
+import trizano.node.v1.Item
+import trizano.node.v1.ListeningPort
+import trizano.node.v1.PromptOption
+import trizano.node.v1.Session
+import trizano.node.v1.SessionState
+import trizano.node.v1.SlashCommand
+import trizano.node.v1.Task
+import trizano.node.v1.TaskKind
+import trizano.node.v1.TaskState
+import trizano.node.v1.Todo
+import trizano.node.v1.TodoState
+import trizano.node.v1.ToolCall
+import trizano.node.v1.Workspace
+import trizano.node.v1.getGitStatusRequest
+import trizano.node.v1.getTaskOutputRequest
+import trizano.node.v1.killPortRequest
+import trizano.node.v1.stopTaskRequest
+import trizano.node.v1.watchPortsRequest
 import top.onemolchuan.code.net.Hub
 import top.onemolchuan.code.state.ContextCategoryRow
 import top.onemolchuan.code.state.ContextColorRole
@@ -165,10 +165,10 @@ sealed interface SidePanelPage {
 }
 
 private fun readClearedAt(context: Context, key: String): Long =
-    context.getSharedPreferences("molchuan_tasks_cleared", Context.MODE_PRIVATE).getLong(key, 0L)
+    context.getSharedPreferences("trizano_tasks_cleared", Context.MODE_PRIVATE).getLong(key, 0L)
 
 private fun writeClearedAt(context: Context, key: String, ts: Long) {
-    context.getSharedPreferences("molchuan_tasks_cleared", Context.MODE_PRIVATE)
+    context.getSharedPreferences("trizano_tasks_cleared", Context.MODE_PRIVATE)
         .edit()
         .putLong(key, ts)
         .apply()
