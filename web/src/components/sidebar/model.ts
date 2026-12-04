@@ -129,10 +129,10 @@ export function nodeFolderLists(nodeId: string, data: NodeData, sort: SessionSor
   return { workspaces, sessions, terminals, shown };
 }
 
-/** Every listed session but the given one, most recently active first: what a split view can show beside it. */
-export function splitCandidates(nodes: Record<string, NodeData>, nodeOrder: string[], nodeId: string, sessionName: string): Placed[] {
+/** Every listed session not already open in the split tree, most recently active first. */
+export function splitCandidates(nodes: Record<string, NodeData>, nodeOrder: string[], openKeys: ReadonlySet<string>): Placed[] {
   return sortPlaced(
-    allSessions(nodes, nodeOrder).filter((p) => !(p.nodeId === nodeId && p.session.name === sessionName)),
+    allSessions(nodes, nodeOrder).filter((p) => !openKeys.has(sessionKey(p.nodeId, p.session.name))),
     "activity",
   );
 }

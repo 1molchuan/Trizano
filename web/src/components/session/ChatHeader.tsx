@@ -28,7 +28,7 @@ import { AgentIcon } from "~/components/AgentIcon";
 import { IdeButton } from "~/components/ide/IdeButton";
 import { GitChangesChip, PaneAreaToggle, PaneMenu } from "~/components/panes/PaneToggle";
 import { StatusPill, useSessionStatus } from "~/components/SessionBits";
-import { splitCandidates } from "~/components/sidebar/model";
+import { sessionKey, splitCandidates } from "~/components/sidebar/model";
 import { OpenInButton } from "~/components/session/OpenInButton";
 import { renameSession, SessionActionItems, useSessionActions } from "~/components/session/SessionActions";
 import { Button } from "~/components/ui/button";
@@ -292,7 +292,7 @@ function SplitMenu({ nodeId, session }: { nodeId: string; session: Session }) {
   const allNodes = useAppStore((s) => s.nodes);
   const nodeOrder = useAppStore((s) => s.nodeOrder);
   const candidates = useMemo(
-    () => splitCandidates(allNodes, nodeOrder, nodeId, session.name),
+    () => splitCandidates(allNodes, nodeOrder, new Set([sessionKey(nodeId, session.name)])),
     [allNodes, nodeOrder, nodeId, session.name],
   );
 
