@@ -425,10 +425,10 @@ function EditorStatusItems({ status }: { status: EditorStatus }) {
             value={status.insertSpaces ? "spaces" : "tabs"}
             onValueChange={(v) => activeEditor.setIndentation({ insertSpaces: v === "spaces" })}
           >
-            <MenuRadioItem value="spaces" className="min-h-7 py-1 text-[13px]">
+            <MenuRadioItem value="spaces" closeOnClick className="min-h-7 py-1 text-[13px]">
               使用空格缩进
             </MenuRadioItem>
-            <MenuRadioItem value="tabs" className="min-h-7 py-1 text-[13px]">
+            <MenuRadioItem value="tabs" closeOnClick className="min-h-7 py-1 text-[13px]">
               使用制表符缩进
             </MenuRadioItem>
           </MenuRadioGroup>
@@ -438,7 +438,7 @@ function EditorStatusItems({ status }: { status: EditorStatus }) {
             onValueChange={(v) => activeEditor.setIndentation({ tabSize: Number(v) })}
           >
             {[2, 4, 8].map((n) => (
-              <MenuRadioItem key={n} value={String(n)} className="min-h-7 py-1 text-[13px] tabular-nums">
+              <MenuRadioItem key={n} value={String(n)} closeOnClick className="min-h-7 py-1 text-[13px] tabular-nums">
                 缩进大小：{n}
               </MenuRadioItem>
             ))}
@@ -454,10 +454,10 @@ function EditorStatusItems({ status }: { status: EditorStatus }) {
         </MenuTrigger>
         <MenuPopup side="top" align="end" className="w-32">
           <MenuRadioGroup value={status.eol} onValueChange={(v) => activeEditor.setEol(v as EolKind)}>
-            <MenuRadioItem value="LF" className="min-h-7 py-1 text-[13px]">
+            <MenuRadioItem value="LF" closeOnClick className="min-h-7 py-1 text-[13px]">
               LF
             </MenuRadioItem>
-            <MenuRadioItem value="CRLF" className="min-h-7 py-1 text-[13px]">
+            <MenuRadioItem value="CRLF" closeOnClick className="min-h-7 py-1 text-[13px]">
               CRLF
             </MenuRadioItem>
           </MenuRadioGroup>

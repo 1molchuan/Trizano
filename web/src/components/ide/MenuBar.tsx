@@ -30,6 +30,7 @@ function renderMenuItems(items: IdeCommand[]) {
           <MenuCheckboxItem
             checked={cmd.checked}
             disabled={cmd.disabled}
+            closeOnClick
             data-tauri-drag-region="false"
             onCheckedChange={() => cmd.run()}
             className="min-h-7 py-1 text-[13px]"
