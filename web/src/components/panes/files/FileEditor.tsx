@@ -203,7 +203,7 @@ export function OpenFile(props: {
         revealHunkNonce={files.hunkNonce}
         reviewing={!virtualSettings && reviewList.some((f) => f.path === path)}
         reviewRev={Number(review?.rev ?? 0n)}
-        fallback={preview}
+        fallback={virtualSettings ? null : preview}
         onQuote={(q) =>
           scope !== undefined &&
           annotationsStore.add(scope, `file:${q.path}:${q.startLine}-${q.endLine}`, q.text, "", {

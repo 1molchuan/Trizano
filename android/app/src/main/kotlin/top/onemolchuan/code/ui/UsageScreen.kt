@@ -478,7 +478,7 @@ private fun RateLimitAccountCard(account: RateLimitAccount, nowMs: Long) {
     val limits = account.limits
     val extra = LocalExtra.current
     val title = limits.accountLabel.ifEmpty { agentShortName(limits.agent) }
-    val showCredits = limits.hasCredits() && (limits.credits.hasCredits || limits.credits.unlimited || limits.credits.balance.isNotEmpty())
+    val showCredits = limits.hasCredits() && (limits.credits.hasCredits || limits.credits.unlimited)
 
     SurfaceGroup {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

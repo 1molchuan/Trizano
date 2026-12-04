@@ -102,7 +102,7 @@ export function RateLimitAccountCard({
   const { limits } = account;
   const title = limits.accountLabel || agentLabel(limits.agent);
   const credits = limits.credits;
-  const showCredits = Boolean(credits && (credits.hasCredits || credits.unlimited || credits.balance));
+  const showCredits = Boolean(credits && (credits.hasCredits || credits.unlimited));
 
   return (
     <div className={cn("flex flex-col gap-2.5 rounded-lg border border-border bg-card p-3", className)}>

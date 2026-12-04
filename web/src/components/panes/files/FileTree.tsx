@@ -12,6 +12,7 @@ import { FileMenuItems } from "~/components/panes/files/FileMenuItems";
 import { baseName, dirName, filesView, listingKey, useExpanded, useFilesView, useVersion } from "~/components/panes/files/files";
 import { ContextMenu, ContextMenuPopup, ContextMenuTrigger } from "~/components/ui/context-menu";
 import { fileIcon } from "~/lib/fileIcon";
+import { isIdeSettingsPath } from "~/lib/ideSettings";
 import { transferFiles } from "~/lib/uploads";
 import { cn } from "~/lib/utils";
 
@@ -68,7 +69,7 @@ export function FileTree(props: {
   }, [nodeId, key, workspace.name, expanded, version]);
 
   useEffect(() => {
-    if (active === null) return;
+    if (active === null || isIdeSettingsPath(active)) return;
     filesView.reveal(key, active);
     scrollPending.current = true;
   }, [key, active]);
