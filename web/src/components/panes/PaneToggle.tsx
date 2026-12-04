@@ -19,8 +19,8 @@ import { useTasks } from "~/state/store";
  * Compact "+N −M" diff pill shown in ChatHeader once the workspace has uncommitted changes.
  * Clicking opens the diff pane directly.
  */
-export function GitChangesChip({ scope, nodeId, workspace }: { scope: string; nodeId: string; workspace: string }) {
-  const status = useCachedGitStatus(nodeId, workspace);
+export function GitChangesChip({ scope, nodeId, workspace, worktree }: { scope: string; nodeId: string; workspace: string; worktree: string }) {
+  const status = useCachedGitStatus(nodeId, workspace, worktree);
   if (!status || !status.repository || status.files.length === 0) return null;
 
   const hasLines = status.insertions > 0 || status.deletions > 0;

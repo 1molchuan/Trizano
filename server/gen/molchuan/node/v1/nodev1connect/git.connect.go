@@ -44,6 +44,13 @@ const (
 	GitServiceCommitChangesProcedure = "/molchuan.node.v1.GitService/CommitChanges"
 	// GitServicePushBranchProcedure is the procedure name of the GitService's PushBranch RPC.
 	GitServicePushBranchProcedure = "/molchuan.node.v1.GitService/PushBranch"
+	// GitServiceListWorktreesProcedure is the procedure name of the GitService's ListWorktrees RPC.
+	GitServiceListWorktreesProcedure = "/molchuan.node.v1.GitService/ListWorktrees"
+	// GitServiceRemoveWorktreeProcedure is the procedure name of the GitService's RemoveWorktree RPC.
+	GitServiceRemoveWorktreeProcedure = "/molchuan.node.v1.GitService/RemoveWorktree"
+	// GitServiceGetGitDiffSummaryProcedure is the procedure name of the GitService's GetGitDiffSummary
+	// RPC.
+	GitServiceGetGitDiffSummaryProcedure = "/molchuan.node.v1.GitService/GetGitDiffSummary"
 )
 
 var (
@@ -117,6 +124,27 @@ var (
 			Procedure:  GitServicePushBranchProcedure,
 		}
 	})
+	gitServiceListWorktreesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_git_proto.Services().ByName("GitService").Methods().ByName("ListWorktrees"),
+			Procedure:  GitServiceListWorktreesProcedure,
+		}
+	})
+	gitServiceRemoveWorktreeSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_git_proto.Services().ByName("GitService").Methods().ByName("RemoveWorktree"),
+			Procedure:  GitServiceRemoveWorktreeProcedure,
+		}
+	})
+	gitServiceGetGitDiffSummarySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_git_proto.Services().ByName("GitService").Methods().ByName("GetGitDiffSummary"),
+			Procedure:  GitServiceGetGitDiffSummaryProcedure,
+		}
+	})
 )
 
 // GitServiceClient is a client for the molchuan.node.v1.GitService service.
@@ -133,6 +161,15 @@ type GitServiceClient interface {
 	DiscardFiles(context.Context, *v1.DiscardFilesRequest) (*v1.DiscardFilesResponse, error)
 	CommitChanges(context.Context, *v1.CommitChangesRequest) (*v1.CommitChangesResponse, error)
 	PushBranch(context.Context, *v1.PushBranchRequest) (*v1.PushBranchResponse, error)
+	// The work trees of the workspace's repository.
+	ListWorktrees(context.Context, *v1.ListWorktreesRequest) (*v1.ListWorktreesResponse, error)
+	// Removes a linked work tree. Fails with FAILED_PRECONDITION for the main
+	// work tree, a locked one, one a session not archived works in, and with
+	// git's own message when git refuses.
+	RemoveWorktree(context.Context, *v1.RemoveWorktreeRequest) (*v1.RemoveWorktreeResponse, error)
+	// The files a diff touches, without their patches: what GetGitDiff answers
+	// for the whole tree, never cut short.
+	GetGitDiffSummary(context.Context, *v1.GetGitDiffSummaryRequest) (*v1.GetGitDiffSummaryResponse, error)
 }
 
 // NewGitServiceClient constructs a client for the molchuan.node.v1.GitService service. Multiple
@@ -155,6 +192,15 @@ type GitServiceHandler interface {
 	DiscardFiles(context.Context, *v1.DiscardFilesRequest) (*v1.DiscardFilesResponse, error)
 	CommitChanges(context.Context, *v1.CommitChangesRequest) (*v1.CommitChangesResponse, error)
 	PushBranch(context.Context, *v1.PushBranchRequest) (*v1.PushBranchResponse, error)
+	// The work trees of the workspace's repository.
+	ListWorktrees(context.Context, *v1.ListWorktreesRequest) (*v1.ListWorktreesResponse, error)
+	// Removes a linked work tree. Fails with FAILED_PRECONDITION for the main
+	// work tree, a locked one, one a session not archived works in, and with
+	// git's own message when git refuses.
+	RemoveWorktree(context.Context, *v1.RemoveWorktreeRequest) (*v1.RemoveWorktreeResponse, error)
+	// The files a diff touches, without their patches: what GetGitDiff answers
+	// for the whole tree, never cut short.
+	GetGitDiffSummary(context.Context, *v1.GetGitDiffSummaryRequest) (*v1.GetGitDiffSummaryResponse, error)
 }
 
 // RegisterGitServiceHandler registers svc as the molchuan.node.v1.GitService implementation on
@@ -172,6 +218,9 @@ func RegisterGitServiceHandler(server *connect.Server, svc GitServiceHandler) {
 		connect.Method{Spec: gitServiceDiscardFilesSpec(), Handler: adapter.discardFiles},
 		connect.Method{Spec: gitServiceCommitChangesSpec(), Handler: adapter.commitChanges},
 		connect.Method{Spec: gitServicePushBranchSpec(), Handler: adapter.pushBranch},
+		connect.Method{Spec: gitServiceListWorktreesSpec(), Handler: adapter.listWorktrees},
+		connect.Method{Spec: gitServiceRemoveWorktreeSpec(), Handler: adapter.removeWorktree},
+		connect.Method{Spec: gitServiceGetGitDiffSummarySpec(), Handler: adapter.getGitDiffSummary},
 	)
 }
 
@@ -216,6 +265,18 @@ func (UnimplementedGitServiceHandler) CommitChanges(context.Context, *v1.CommitC
 
 func (UnimplementedGitServiceHandler) PushBranch(context.Context, *v1.PushBranchRequest) (*v1.PushBranchResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.GitService.PushBranch is not implemented")
+}
+
+func (UnimplementedGitServiceHandler) ListWorktrees(context.Context, *v1.ListWorktreesRequest) (*v1.ListWorktreesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.GitService.ListWorktrees is not implemented")
+}
+
+func (UnimplementedGitServiceHandler) RemoveWorktree(context.Context, *v1.RemoveWorktreeRequest) (*v1.RemoveWorktreeResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.GitService.RemoveWorktree is not implemented")
+}
+
+func (UnimplementedGitServiceHandler) GetGitDiffSummary(context.Context, *v1.GetGitDiffSummaryRequest) (*v1.GetGitDiffSummaryResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.GitService.GetGitDiffSummary is not implemented")
 }
 
 type gitServiceClient struct {
@@ -297,6 +358,30 @@ func (c *gitServiceClient) CommitChanges(ctx context.Context, req *v1.CommitChan
 func (c *gitServiceClient) PushBranch(ctx context.Context, req *v1.PushBranchRequest) (*v1.PushBranchResponse, error) {
 	var res v1.PushBranchResponse
 	if err := c.client.CallUnary(ctx, gitServicePushBranchSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *gitServiceClient) ListWorktrees(ctx context.Context, req *v1.ListWorktreesRequest) (*v1.ListWorktreesResponse, error) {
+	var res v1.ListWorktreesResponse
+	if err := c.client.CallUnary(ctx, gitServiceListWorktreesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *gitServiceClient) RemoveWorktree(ctx context.Context, req *v1.RemoveWorktreeRequest) (*v1.RemoveWorktreeResponse, error) {
+	var res v1.RemoveWorktreeResponse
+	if err := c.client.CallUnary(ctx, gitServiceRemoveWorktreeSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *gitServiceClient) GetGitDiffSummary(ctx context.Context, req *v1.GetGitDiffSummaryRequest) (*v1.GetGitDiffSummaryResponse, error) {
+	var res v1.GetGitDiffSummaryResponse
+	if err := c.client.CallUnary(ctx, gitServiceGetGitDiffSummarySpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -418,6 +503,42 @@ func (h gitServiceHandler) pushBranch(ctx context.Context, _ connect.Spec, strea
 		return err
 	}
 	res, err := h.svc.PushBranch(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h gitServiceHandler) listWorktrees(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListWorktreesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListWorktrees(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h gitServiceHandler) removeWorktree(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RemoveWorktreeRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RemoveWorktree(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h gitServiceHandler) getGitDiffSummary(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetGitDiffSummaryRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetGitDiffSummary(ctx, &req)
 	if err != nil {
 		return err
 	}

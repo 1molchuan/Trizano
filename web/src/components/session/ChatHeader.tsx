@@ -178,7 +178,7 @@ export function ChatHeader(props: {
       </ol>
       <div className="flex shrink-0 items-center gap-1.5">
         {status && <StatusPill status={status} />}
-        {!embedded && <GitChangesChip scope={scope} nodeId={nodeId} workspace={session.workspace} />}
+        {!embedded && <GitChangesChip scope={scope} nodeId={nodeId} workspace={session.workspace} worktree={session.worktreePath} />}
         {!embedded && <OpenInButton nodeId={nodeId} node={node} workspace={workspace} scope={scope} root={session.worktreePath || workspace.path} />}
         {!embedded && !isMobile && <IdeButton nodeId={nodeId} workspace={session.workspace} session={session.name} />}
         {!embedded && <PaneMenu scope={scope} />}

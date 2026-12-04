@@ -1859,7 +1859,10 @@ type CreateSessionRequest struct {
 	// Discussion room configuration when agent == "discussion".
 	Discussion *DiscussionConfig `protobuf:"bytes,15,opt,name=discussion,proto3" json:"discussion,omitempty"`
 	// When true, the session enforces a read-only tool policy and blocks mutations.
-	ReadOnly      bool `protobuf:"varint,16,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
+	ReadOnly bool `protobuf:"varint,16,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
+	// Runs the session in this linked work tree of the workspace's repository,
+	// a Worktree.path from GitService.ListWorktrees; not with worktree_branch.
+	WorktreePath  string `protobuf:"bytes,17,opt,name=worktree_path,json=worktreePath,proto3" json:"worktree_path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2004,6 +2007,13 @@ func (x *CreateSessionRequest) GetReadOnly() bool {
 		return x.ReadOnly
 	}
 	return false
+}
+
+func (x *CreateSessionRequest) GetWorktreePath() string {
+	if x != nil {
+		return x.WorktreePath
+	}
+	return ""
 }
 
 type CreateSessionResponse struct {
@@ -5648,7 +5658,7 @@ const file_molchuan_node_v1_session_proto_rawDesc = "" +
 	"\x06tokens\x18\x02 \x01(\x03R\x06tokens\"\x15\n" +
 	"\x13ListSessionsRequest\"M\n" +
 	"\x14ListSessionsResponse\x125\n" +
-	"\bsessions\x18\x01 \x03(\v2\x19.molchuan.node.v1.SessionR\bsessions\"\xac\x05\n" +
+	"\bsessions\x18\x01 \x03(\v2\x19.molchuan.node.v1.SessionR\bsessions\"\xd1\x05\n" +
 	"\x14CreateSessionRequest\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x14\n" +
 	"\x05agent\x18\x02 \x01(\tR\x05agent\x12\x14\n" +
@@ -5668,7 +5678,8 @@ const file_molchuan_node_v1_session_proto_rawDesc = "" +
 	"\n" +
 	"discussion\x18\x0f \x01(\v2\".molchuan.node.v1.DiscussionConfigR\n" +
 	"discussion\x12\x1b\n" +
-	"\tread_only\x18\x10 \x01(\bR\breadOnly\x1a:\n" +
+	"\tread_only\x18\x10 \x01(\bR\breadOnly\x12#\n" +
+	"\rworktree_path\x18\x11 \x01(\tR\fworktreePath\x1a:\n" +
 	"\fOptionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"L\n" +

@@ -1,4 +1,5 @@
-// The git status of workspaces, one shared copy per workspace. The node
+// The git status of work trees, one shared copy per workspace and work tree
+// (worktree "" being the workspace's own, else a Worktree.path). The node
 // pushes no git changes (spec §2.2), so the status is fetched when it likely
 // changed: when someone starts watching, when the window comes back, when a
 // session of the workspace ends a turn or edits during one, after a branch
@@ -9,8 +10,8 @@ import { ConnectError } from "@connectrpc/connect";
 import { useCallback, useEffect } from "react";
 import { create } from "zustand";
 
-import { GitStatusSchema, type GitStatus } from "@molchuan/proto/node/v1/git";
-import { SessionState } from "@molchuan/proto/node/v1/session";
+import { GitStatusSchema, type GitStatus, type ListWorktreesResponse, type Worktree } from "@molchuan/proto/node/v1/git";
+import { SessionState, type Session } from "@molchuan/proto/node/v1/session";
 
 import { nodeApi } from "~/rpc/client";
 import { wsKey } from "~/state/panes";
@@ -33,13 +34,14 @@ const SETTLE_MS = 1_500;
 interface Watched {
   nodeId: string;
   workspace: string;
+  worktree: string;
   watchers: number;
   loading: boolean;
   again: boolean;
   settle?: ReturnType<typeof setTimeout>;
 }
 
-/** The workspaces someone shows, by wsKey. Only these are kept fresh. */
+/** The work trees someone shows, by gitKey. Only these are kept fresh. */
 const watched = new Map<string, Watched>();
 
 async function load(w: Watched) {
@@ -48,9 +50,9 @@ async function load(w: Watched) {
     return;
   }
   w.loading = true;
-  const key = wsKey(w.nodeId, w.workspace);
+  const key = gitKey(w.nodeId, w.workspace, w.worktree);
   try {
-    const { status } = await nodeApi(w.nodeId).git.getGitStatus({ workspace: w.workspace });
+    const { status } = await nodeApi(w.nodeId).git.getGitStatus({ workspace: w.workspace, worktree: w.worktree });
     put(key, status, true);
   } catch (err) {
     put(key, useGit.getState()[key]?.status, false, ConnectError.from(err).rawMessage);
@@ -82,7 +84,7 @@ function onSessions(s: AppState, prev: AppState) {
     if (!sessions || sessions === before) continue;
     for (const session of Object.values(sessions)) {
       const old = before?.[session.name];
-      if (session.workspace !== w.workspace || old === session) continue;
+      if (session.workspace !== w.workspace || session.worktreePath !== w.worktree || old === session) continue;
       if (old?.state === SessionState.RUNNING && session.state !== SessionState.RUNNING) {
         clearTimeout(w.settle);
         void load(w);
@@ -107,11 +109,16 @@ function listen() {
   useAppStore.subscribe(onSessions);
 }
 
-/** Keeps a workspace's status fresh until the returned function is called; the first watcher fetches it. */
-export function watchGit(nodeId: string, workspace: string): () => void {
+/** The key of a work tree's status: worktree "" is the workspace's own. */
+export function gitKey(nodeId: string, workspace: string, worktree: string): string {
+  return `${wsKey(nodeId, workspace)}|${worktree}`;
+}
+
+/** Keeps a work tree's status fresh until the returned function is called; the first watcher fetches it. */
+export function watchGit(nodeId: string, workspace: string, worktree: string): () => void {
   if (!listening) listen();
-  const key = wsKey(nodeId, workspace);
-  const w = watched.get(key) ?? { nodeId, workspace, watchers: 0, loading: false, again: false };
+  const key = gitKey(nodeId, workspace, worktree);
+  const w = watched.get(key) ?? { nodeId, workspace, worktree, watchers: 0, loading: false, again: false };
   if (w.watchers++ === 0) {
     watched.set(key, w);
     void load(w);
@@ -123,9 +130,9 @@ export function watchGit(nodeId: string, workspace: string): () => void {
   };
 }
 
-/** The status last fetched for whoever watches the workspace, fetching none of its own. */
-export function useCachedGitStatus(nodeId: string, workspace: string): GitStatus | undefined {
-  return useGit((s) => s[wsKey(nodeId, workspace)]?.status);
+/** The status last fetched for whoever watches the work tree, fetching none of its own. */
+export function useCachedGitStatus(nodeId: string, workspace: string, worktree: string): GitStatus | undefined {
+  return useGit((s) => s[gitKey(nodeId, workspace, worktree)]?.status);
 }
 
 /**
@@ -133,21 +140,22 @@ export function useCachedGitStatus(nodeId: string, workspace: string): GitStatus
  * as many lines leaves the status as it was; whoever shows the content (the
  * diff pane) reads it again on every fetch instead.
  */
-export function useGitFetched(nodeId: string, workspace: string): number {
-  return useGit((s) => s[wsKey(nodeId, workspace)]?.fetched ?? 0);
+export function useGitFetched(nodeId: string, workspace: string, worktree: string): number {
+  return useGit((s) => s[gitKey(nodeId, workspace, worktree)]?.fetched ?? 0);
 }
 
 export function useGitStatus(
   nodeId: string,
   workspace: string,
+  worktree: string,
   opts?: { poll?: boolean },
 ): { status: GitStatus | undefined; error: string | undefined; refresh(): void } {
-  const key = wsKey(nodeId, workspace);
+  const key = gitKey(nodeId, workspace, worktree);
   const status = useGit((s) => s[key]?.status);
   const error = useGit((s) => s[key]?.error);
   const poll = opts?.poll ?? false;
 
-  useEffect(() => watchGit(nodeId, workspace), [nodeId, workspace]);
+  useEffect(() => watchGit(nodeId, workspace, worktree), [nodeId, workspace, worktree]);
 
   // Between a workspace switch and its watch taking effect, nothing is watched under the key yet.
   const refresh = useCallback(() => {
@@ -164,92 +172,156 @@ export function useGitStatus(
   return { status, error, refresh };
 }
 
+/** By wsKey: the work trees of the workspace's repository as last fetched. */
+const useWorktreeLists = create<Record<string, { list?: ListWorktreesResponse; error?: string }>>(() => ({}));
+
+/** Fetches the work trees of the workspace's repository again for everyone who shows them. */
+export async function loadWorktrees(nodeId: string, workspace: string): Promise<void> {
+  const key = wsKey(nodeId, workspace);
+  try {
+    const list = await nodeApi(nodeId).git.listWorktrees({ workspace });
+    useWorktreeLists.setState({ [key]: { list } });
+  } catch (err) {
+    useWorktreeLists.setState((s) => ({ [key]: { list: s[key]?.list, error: ConnectError.from(err).rawMessage } }));
+  }
+}
+
+/** The work trees of the workspace's repository, fetched when first shown and on refresh. */
+export function useWorktrees(
+  nodeId: string,
+  workspace: string,
+): { list: ListWorktreesResponse | undefined; error: string | undefined; refresh(): void } {
+  const entry = useWorktreeLists((s) => s[wsKey(nodeId, workspace)]);
+  useEffect(() => void loadWorktrees(nodeId, workspace), [nodeId, workspace]);
+  const refresh = useCallback(() => void loadWorktrees(nodeId, workspace), [nodeId, workspace]);
+  return { list: entry?.list, error: entry?.error, refresh };
+}
+
+/** The work tree a session works in: its own linked one, else the one holding its workspace. */
+export function worktreeOf(worktrees: Worktree[], session: Session): Worktree | undefined {
+  return worktrees.find((w) => (session.worktreePath ? w.path === session.worktreePath : w.workspaces.includes(session.workspace)));
+}
+
+/** Removes a linked work tree and reloads the repository's work tree list; false when it failed, which a toast says. */
+export async function removeWorktree(
+  nodeId: string,
+  workspace: string,
+  worktree: string,
+  opts?: { force?: boolean; deleteBranch?: boolean },
+): Promise<boolean> {
+  const res = await attempt("移除 worktree 时出错", () =>
+    nodeApi(nodeId).git.removeWorktree({
+      workspace,
+      worktree,
+      force: opts?.force ?? false,
+      deleteBranch: opts?.deleteBranch ?? false,
+    }),
+  );
+  // A branch git refused to delete still leaves the work tree removed.
+  await loadWorktrees(nodeId, workspace);
+  return !!res;
+}
+
 /** Checks out branch, or creates it from HEAD; the node answers with the new status. Undefined when it failed, which a toast says. */
-export async function switchBranch(nodeId: string, workspace: string, branch: string, create?: boolean): Promise<GitStatus | undefined> {
+export async function switchBranch(
+  nodeId: string,
+  workspace: string,
+  worktree: string,
+  branch: string,
+  create?: boolean,
+): Promise<GitStatus | undefined> {
   const res = await attempt(create ? "无法创建分支" : "无法切换分支", () =>
-    nodeApi(nodeId).git.switchBranch({ workspace, branch, create }),
+    nodeApi(nodeId).git.switchBranch({ workspace, worktree, branch, create }),
   );
   if (!res) return undefined;
-  put(wsKey(nodeId, workspace), res.status, true);
+  put(gitKey(nodeId, workspace, worktree), res.status, true);
   return res.status;
 }
 
 export async function stageFiles(
   nodeId: string,
   workspace: string,
+  worktree: string,
   opts: { paths?: string[]; all?: boolean; patch?: string },
 ): Promise<GitStatus | undefined> {
   const res = await attempt("暂存失败", () =>
     nodeApi(nodeId).git.stageFiles({
       workspace,
+      worktree,
       paths: opts.paths ?? [],
       all: opts.all ?? false,
       patch: opts.patch ?? "",
     }),
   );
   if (!res) return undefined;
-  put(wsKey(nodeId, workspace), res.status, true);
+  put(gitKey(nodeId, workspace, worktree), res.status, true);
   return res.status;
 }
 
 export async function unstageFiles(
   nodeId: string,
   workspace: string,
+  worktree: string,
   opts: { paths?: string[]; all?: boolean; patch?: string },
 ): Promise<GitStatus | undefined> {
   const res = await attempt("取消暂存失败", () =>
     nodeApi(nodeId).git.unstageFiles({
       workspace,
+      worktree,
       paths: opts.paths ?? [],
       all: opts.all ?? false,
       patch: opts.patch ?? "",
     }),
   );
   if (!res) return undefined;
-  put(wsKey(nodeId, workspace), res.status, true);
+  put(gitKey(nodeId, workspace, worktree), res.status, true);
   return res.status;
 }
 
 export async function discardFiles(
   nodeId: string,
   workspace: string,
+  worktree: string,
   opts: { paths: string[] },
 ): Promise<GitStatus | undefined> {
   const res = await attempt("放弃改动失败", () =>
     nodeApi(nodeId).git.discardFiles({
       workspace,
+      worktree,
       paths: opts.paths,
     }),
   );
   if (!res) return undefined;
-  put(wsKey(nodeId, workspace), res.status, true);
+  put(gitKey(nodeId, workspace, worktree), res.status, true);
   return res.status;
 }
 
 export async function commitChanges(
   nodeId: string,
   workspace: string,
+  worktree: string,
   message: string,
   amend = false,
 ): Promise<{ sha?: string; status?: GitStatus } | undefined> {
   const res = await attempt("提交失败", () =>
-    nodeApi(nodeId).git.commitChanges({ workspace, message, amend }),
+    nodeApi(nodeId).git.commitChanges({ workspace, worktree, message, amend }),
   );
   if (!res) return undefined;
-  put(wsKey(nodeId, workspace), res.status, true);
+  put(gitKey(nodeId, workspace, worktree), res.status, true);
   return { sha: res.commit?.shortSha, status: res.status };
 }
 
 export async function pushBranch(
   nodeId: string,
   workspace: string,
+  worktree: string,
   setUpstream = false,
 ): Promise<{ output: string; status?: GitStatus } | undefined> {
   const res = await attempt("推送失败", () =>
-    nodeApi(nodeId).git.pushBranch({ workspace, setUpstream }),
+    nodeApi(nodeId).git.pushBranch({ workspace, worktree, setUpstream }),
   );
   if (!res) return undefined;
-  put(wsKey(nodeId, workspace), res.status, true);
+  put(gitKey(nodeId, workspace, worktree), res.status, true);
   return { output: res.output, status: res.status };
 }
 

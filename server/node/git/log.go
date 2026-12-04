@@ -11,13 +11,27 @@ import (
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 )
 
-// Commits lists at most limit commits reachable from ref, newest first.
-func Commits(ctx context.Context, dir, ref string, limit int) ([]*nodev1.Commit, error) {
-	out, err := run(ctx, dir, "log", "--no-show-signature", "-n", strconv.Itoa(limit), "--format=%H%x1f%h%x1f%s%x1f%an%x1f%at%x1f%D%x1e", "--end-of-options", ref, "--")
-	if err != nil {
-		return nil, err
+// Commits lists at most limit commits (skipping skip), either across all
+// branches, remotes, tags and HEAD (--date-order) when allRefs is true, or
+// reachable from ref otherwise. hasMore reports whether more commits follow.
+func Commits(ctx context.Context, dir, ref string, allRefs bool, limit, skip int) (commits []*nodev1.Commit, hasMore bool, err error) {
+	args := []string{
+		"log", "--no-show-signature",
+		"-n", strconv.Itoa(limit + 1),
+		"--format=%H%x1f%h%x1f%s%x1f%an%x1f%at%x1f%D%x1f%P%x1e",
 	}
-	var commits []*nodev1.Commit
+	if skip > 0 {
+		args = append(args, "--skip="+strconv.Itoa(skip))
+	}
+	if allRefs {
+		args = append(args, "--date-order", "--branches", "--remotes", "--tags", "HEAD", "--")
+	} else {
+		args = append(args, "--end-of-options", ref, "--")
+	}
+	out, err := run(ctx, dir, args...)
+	if err != nil {
+		return nil, false, err
+	}
 	for rec := range strings.SplitSeq(string(out), "\x1e") {
 		// git ends each record with a newline after the separator.
 		if rec = strings.TrimPrefix(rec, "\n"); rec == "" {
@@ -28,9 +42,16 @@ func Commits(ctx context.Context, dir, ref string, limit int) ([]*nodev1.Commit,
 		if f[5] != "" {
 			c.Refs = strings.Split(f[5], ", ")
 		}
+		if f[6] != "" {
+			c.Parents = strings.Fields(f[6])
+		}
 		commits = append(commits, c)
 	}
-	return commits, nil
+	if len(commits) > limit {
+		hasMore = true
+		commits = commits[:limit]
+	}
+	return commits, hasMore, nil
 }
 
 // Branches lists the local branches, then the remote ones, each most

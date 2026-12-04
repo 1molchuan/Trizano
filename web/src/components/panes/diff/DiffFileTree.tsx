@@ -10,7 +10,6 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BADGE } from "~/components/panes/diff/DiffFileView";
 import { buildDiffTree, sectionAt, type TreeEntry, type TreeNode } from "~/components/panes/diff/diffTree";
 import { DiffStat } from "~/components/session/timeline/DiffView";
-import type { DiffFile } from "~/lib/diff";
 import { fileIcon } from "~/lib/fileIcon";
 import { readNumber, writeNumber } from "~/lib/storage";
 import { cn } from "~/lib/utils";
@@ -20,6 +19,12 @@ const WIDTH_MIN = 180;
 const WIDTH_MAX = 480;
 const KEY_STEP = 16;
 const clampWidth = (w: number) => Math.round(Math.min(WIDTH_MAX, Math.max(WIDTH_MIN, w)));
+
+export interface TreeFile {
+  change: keyof typeof BADGE;
+  adds: number;
+  dels: number;
+}
 
 export interface TreeSection {
   title: string;
@@ -31,12 +36,14 @@ export interface TreeSection {
 export function DiffFileTree(p: {
   sections: TreeSection[];
   /** The diff's files by their path, for their change and counts. */
-  files: Map<string, DiffFile>;
+  files: Map<string, TreeFile>;
   untracked: Set<string>;
   filter: string;
   onFilter: (filter: string) => void;
   /** The diff's scroller, whose sections ([data-diff-file], children of a positioned scroller) say which file is at the top. */
   scroller: HTMLElement | null;
+  /** Explicit active file in single-file mode; when unset, the file at the top of scroller is marked. */
+  active?: string;
   busy: boolean;
   note?: ReactNode;
   onSelect: (id: string) => void;
@@ -53,7 +60,8 @@ export function DiffFileTree(p: {
       if (!next.delete(key)) next.add(key);
       return next;
     });
-  const current = useTopFile(p.scroller, p.files);
+  const top = useTopFile(p.active !== undefined ? null : p.scroller, p.files);
+  const current = p.active ?? top;
 
   const commit = (w: number) => {
     setWidth(w);
@@ -139,7 +147,7 @@ export function DiffFileTree(p: {
  * frame while it scrolls; it changes, and the tree draws again, only when
  * another file comes to the top.
  */
-function useTopFile(scroller: HTMLElement | null, files: Map<string, DiffFile>): string | undefined {
+function useTopFile(scroller: HTMLElement | null, files: Map<string, TreeFile>): string | undefined {
   const [top, setTop] = useState<string>();
   useEffect(() => {
     if (!scroller) return;

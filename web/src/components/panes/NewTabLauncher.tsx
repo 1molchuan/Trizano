@@ -49,7 +49,7 @@ export function NewTabLauncher({
   const key = wsKey(nodeId, session.workspace);
   const layout = useLayout(scope);
   const files = useFiles(key);
-  const git = useCachedGitStatus(nodeId, session.workspace);
+  const git = useCachedGitStatus(nodeId, session.workspace, session.worktreePath);
   const runningTasks = useTasks(nodeId, session.name).filter((t) => t.state === TaskState.RUNNING).length;
   const activeTerminals = useAppStore((s) =>
     Object.values(s.nodes[nodeId]?.terminals ?? {}).filter(

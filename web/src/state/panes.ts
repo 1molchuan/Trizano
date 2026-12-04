@@ -28,7 +28,14 @@ export interface PaneLayout {
   maximized: PaneKind | null;
   lastColumn: number;
 }
-export type DiffScope = "all" | "staged" | "unstaged" | "session" | `commit:${string}`;
+export type DiffScope = "all" | "staged" | "unstaged" | "session" | "branch" | `commit:${string}`;
+/** The views of the Git pane. */
+export type GitTab = "changes" | "worktrees" | "graph";
+/** What a session's Git pane shows: worktree undefined is the session's own work tree, "" the workspace's. */
+export interface GitView {
+  tab: GitTab;
+  worktree?: string;
+}
 export interface FilesState {
   tabs: string[];
   active: string | null;
@@ -60,6 +67,8 @@ export interface PanesState {
   terminalShells: Record<string, string>;
   /** By wsKey. */
   diffScope: Record<string, DiffScope>;
+  /** By gitKey: the ref the "branch" diff scope compares with, ListWorktreesResponse.default_base_ref when unset. */
+  diffBase: Record<string, string>;
   /** By scope: when finished tasks were cleared, in ms. */
   tasksClearedAt: Record<string, number>;
 }
@@ -92,6 +101,7 @@ const initial: PanesState = {
   browserTabs: {},
   terminalShells: {},
   diffScope: {},
+  diffBase: {},
   tasksClearedAt: {},
 };
 
@@ -156,6 +166,7 @@ function panesOf(raw: unknown): PanesState | undefined {
     browserTabs: entriesOf(raw.browserTabs, (x): x is string | null => x === null || typeof x === "string"),
     terminalShells: entriesOf(raw.terminalShells, (x): x is string => typeof x === "string"),
     diffScope: entriesOf(raw.diffScope, (x): x is DiffScope => typeof x === "string"),
+    diffBase: entriesOf(raw.diffBase, (x): x is string => typeof x === "string"),
     tasksClearedAt: entriesOf(raw.tasksClearedAt, isNumber),
   };
 }
@@ -214,6 +225,18 @@ export function useTerminalShell(nodeId: string): string {
 
 export function useDiffScope(wsKey: string): DiffScope {
   return usePanes((s) => s.diffScope[wsKey] ?? "all");
+}
+
+export function useDiffBase(gitKey: string): string | undefined {
+  return usePanes((s) => s.diffBase[gitKey]);
+}
+
+/** By scope, for this page only: a work tree picked in another session's pane says nothing here. */
+const useGitViews = create<Record<string, GitView>>(() => ({}));
+const DEFAULT_GIT_VIEW: GitView = { tab: "changes" };
+
+export function useGitView(scope: string): GitView {
+  return useGitViews((s) => s[scope] ?? DEFAULT_GIT_VIEW);
 }
 
 export function useTasksClearedAt(scope: string): number {
@@ -577,6 +600,13 @@ export const panes = {
   },
   setDiffScope(wsKey: string, scope: DiffScope) {
     usePanes.setState((s) => ({ diffScope: { ...s.diffScope, [wsKey]: scope } }));
+  },
+  setDiffBase(gitKey: string, ref: string) {
+    usePanes.setState((s) => ({ diffBase: { ...s.diffBase, [gitKey]: ref } }));
+  },
+  /** Switches the Git pane of scope to tab, and to another work tree when worktree is given. */
+  showGit(scope: string, tab: GitTab, worktree?: string) {
+    useGitViews.setState((s) => ({ [scope]: { tab, worktree: worktree ?? s[scope]?.worktree } }));
   },
   /** Hides the finished tasks that ended at or before through, a time on the node's clock (see finishedTasks). */
   clearCompletedTasks(scope: string, through: number) {

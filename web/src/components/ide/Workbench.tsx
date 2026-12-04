@@ -80,7 +80,7 @@ export function Workbench({ place, workspace, picker }: { place: IdePlace; works
   const scope = place.session && timelineKey(nodeId, place.session);
   const paneScope = scope ?? `ide:${key}`;
   const review = useReview(nodeId, workspace.name);
-  const git = useGitStatus(nodeId, workspace.name).status;
+  const git = useGitStatus(nodeId, workspace.name, "").status;
   const active = useFiles(key).active;
   const [cursor, setCursor] = useState<{ path: string; line: number; column: number }>();
   const editorStatus = useEditorStatus();

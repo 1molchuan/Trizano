@@ -217,7 +217,7 @@ func Commit(ctx context.Context, dir, message string, amend bool) (*nodev1.Commi
 	if _, err := runWrite(ctx, wt.root, nil, args...); err != nil {
 		return nil, nil, err
 	}
-	commits, err := Commits(ctx, dir, "HEAD", 1)
+	commits, _, err := Commits(ctx, dir, "HEAD", false, 1, 0)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -8,6 +8,10 @@ option java_multiple_files = true;
 
 // GitService reads the git work tree a workspace lies in, through the git CLI
 // on the node. Paths are relative to the work tree's top, GitStatus.root.
+//
+// A request's worktree, when set, names another work tree of the workspace's
+// repository instead: a Worktree.path from ListWorktrees. Any other path fails
+// with INVALID_ARGUMENT.
 service GitService {
   rpc GetGitStatus(GetGitStatusRequest) returns (GetGitStatusResponse);
   rpc GetGitDiff(GetGitDiffRequest) returns (GetGitDiffResponse);
@@ -21,6 +25,15 @@ service GitService {
   rpc DiscardFiles(DiscardFilesRequest) returns (DiscardFilesResponse);
   rpc CommitChanges(CommitChangesRequest) returns (CommitChangesResponse);
   rpc PushBranch(PushBranchRequest) returns (PushBranchResponse);
+  // The work trees of the workspace's repository.
+  rpc ListWorktrees(ListWorktreesRequest) returns (ListWorktreesResponse);
+  // Removes a linked work tree. Fails with FAILED_PRECONDITION for the main
+  // work tree, a locked one, one a session not archived works in, and with
+  // git's own message when git refuses.
+  rpc RemoveWorktree(RemoveWorktreeRequest) returns (RemoveWorktreeResponse);
+  // The files a diff touches, without their patches: what GetGitDiff answers
+  // for the whole tree, never cut short.
+  rpc GetGitDiffSummary(GetGitDiffSummaryRequest) returns (GetGitDiffSummaryResponse);
 }
 
 message GitStatus {
@@ -73,6 +86,7 @@ enum GitChange {
 
 message GetGitStatusRequest {
   string workspace = 1;
+  string worktree = 2;
 }
 
 message GetGitStatusResponse {
@@ -86,6 +100,10 @@ enum GitDiffScope {
   GIT_DIFF_SCOPE_STAGED = 1;
   // The work tree against the index, untracked files included.
   GIT_DIFF_SCOPE_UNSTAGED = 2;
+  // The work tree, untracked files included, against where HEAD forked from
+  // base_ref (git merge-base base_ref HEAD): the branch's commits and the
+  // changes not committed yet. FAILED_PRECONDITION when they share no commit.
+  GIT_DIFF_SCOPE_BRANCH = 3;
 }
 
 message GetGitDiffRequest {
@@ -97,6 +115,9 @@ message GetGitDiffRequest {
   string commit = 4;
   // Leave out changes in whitespace alone (git diff -w).
   bool ignore_whitespace = 5;
+  string worktree = 6;
+  // The ref GIT_DIFF_SCOPE_BRANCH compares with, e.g. "origin/main".
+  string base_ref = 7;
 }
 
 message GetGitDiffResponse {
@@ -114,6 +135,8 @@ message Commit {
   google.protobuf.Timestamp time = 5;
   // Branches and tags pointing at it, e.g. "HEAD -> main", "origin/main".
   repeated string refs = 6;
+  // Full shas of its parents: none for a root commit, two or more for a merge.
+  repeated string parents = 7;
 }
 
 message ListCommitsRequest {
@@ -122,10 +145,18 @@ message ListCommitsRequest {
   string ref = 2;
   // 50 when 0.
   int32 limit = 3;
+  string worktree = 4;
+  // The commits of every local and remote branch, every tag and HEAD instead
+  // of ref's, children always before their parents (git log --date-order).
+  bool all_refs = 5;
+  // Commits to leave out from the start, for the next page.
+  int32 skip = 6;
 }
 
 message ListCommitsResponse {
   repeated Commit commits = 1;
+  // More commits follow the last one.
+  bool has_more = 2;
 }
 
 message Branch {
@@ -139,6 +170,7 @@ message Branch {
 
 message ListBranchesRequest {
   string workspace = 1;
+  string worktree = 2;
 }
 
 message ListBranchesResponse {
@@ -153,6 +185,7 @@ message SwitchBranchRequest {
   string branch = 2;
   // Create the branch from HEAD.
   bool create = 3;
+  string worktree = 4;
 }
 
 message SwitchBranchResponse {
@@ -167,6 +200,7 @@ message StageFilesRequest {
   bool all = 3;
   // Optional unified diff patch to apply to the index (hunk-level staging).
   string patch = 4;
+  string worktree = 5;
 }
 
 message StageFilesResponse {
@@ -179,6 +213,7 @@ message UnstageFilesRequest {
   bool all = 3;
   // Optional unified diff patch to reverse-apply from the index.
   string patch = 4;
+  string worktree = 5;
 }
 
 message UnstageFilesResponse {
@@ -188,6 +223,7 @@ message UnstageFilesResponse {
 message DiscardFilesRequest {
   string workspace = 1;
   repeated string paths = 2;
+  string worktree = 3;
 }
 
 message DiscardFilesResponse {
@@ -198,6 +234,7 @@ message CommitChangesRequest {
   string workspace = 1;
   string message = 2;
   bool amend = 3;
+  string worktree = 4;
 }
 
 message CommitChangesResponse {
@@ -208,9 +245,91 @@ message CommitChangesResponse {
 message PushBranchRequest {
   string workspace = 1;
   bool set_upstream = 2;
+  string worktree = 3;
 }
 
 message PushBranchResponse {
   string output = 1;
   GitStatus status = 2;
+}
+
+message Worktree {
+  // Absolute top of the work tree, with forward slashes like every path the
+  // node gives: what a request's worktree takes.
+  string path = 1;
+  // Empty when HEAD is detached.
+  string branch = 2;
+  // Full commit of HEAD; empty before the first commit.
+  string head = 3;
+  string head_subject = 4;
+  google.protobuf.Timestamp head_time = 5;
+  // The repository's main work tree, which cannot be removed.
+  bool main = 6;
+  bool locked = 7;
+  string lock_reason = 8;
+  // Its directory is gone; git worktree prune, or RemoveWorktree, forgets it.
+  bool prunable = 9;
+  // e.g. "origin/main"; empty without an upstream.
+  string upstream = 10;
+  int32 ahead = 11;
+  int32 behind = 12;
+  // Files changed, staged or not, and untracked files.
+  int32 changed_files = 13;
+  // The node's workspaces whose directory lies in this work tree and in no
+  // work tree nested deeper inside it, by resource name.
+  repeated string workspaces = 14;
+}
+
+message ListWorktreesRequest {
+  string workspace = 1;
+}
+
+message ListWorktreesResponse {
+  // The main work tree first, then the linked ones by path.
+  repeated Worktree worktrees = 1;
+  // What a branch compares with by default: the branch origin/HEAD points
+  // at, else a local main or master; empty when there is none.
+  string default_base_ref = 2;
+}
+
+message RemoveWorktreeRequest {
+  string workspace = 1;
+  // Worktree.path of a linked work tree.
+  string worktree = 2;
+  // Remove it with changes not committed too (git worktree remove --force).
+  bool force = 3;
+  // Delete its branch as well; git refuses a branch not merged (git branch -d).
+  bool delete_branch = 4;
+}
+
+message RemoveWorktreeResponse {}
+
+message GetGitDiffSummaryRequest {
+  string workspace = 1;
+  string worktree = 2;
+  GitDiffScope scope = 3;
+  // The change this commit made instead; scope is then ignored.
+  string commit = 4;
+  // The ref GIT_DIFF_SCOPE_BRANCH compares with.
+  string base_ref = 5;
+  bool ignore_whitespace = 6;
+}
+
+message GitDiffFile {
+  string path = 1;
+  // The path before a rename or copy.
+  string from_path = 2;
+  GitChange change = 3;
+  // 0 for binary files.
+  int32 insertions = 4;
+  int32 deletions = 5;
+  bool binary = 6;
+}
+
+message GetGitDiffSummaryResponse {
+  // In the order GetGitDiff gives their sections.
+  repeated GitDiffFile files = 1;
+  // Sums over files.
+  int32 insertions = 2;
+  int32 deletions = 3;
 }

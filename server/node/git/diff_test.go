@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/proto"
 
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
@@ -234,5 +235,83 @@ func TestDiffLegacyEncoding(t *testing.T) {
 	res := diff(t, dir, &nodev1.GetGitDiffRequest{})
 	if _, err := proto.Marshal(res); err != nil || !strings.Contains(res.UnifiedDiff, "+// �") {
 		t.Fatalf("patch %q: %v", res.UnifiedDiff, err)
+	}
+}
+
+func TestDiffBranchScopeAndSummary(t *testing.T) {
+	dir := repo(t)
+	commit(t, dir, "base", map[string]string{"base.txt": "line1\n", "rename.txt": "same\n"})
+	gitT(t, dir, "checkout", "-q", "-b", "feat")
+	commit(t, dir, "feat commit", map[string]string{"committed.txt": "c1\nc2\n"})
+
+	// Advance main after fork: branch diff against main must exclude main's new commits.
+	gitT(t, dir, "checkout", "-q", "main")
+	commit(t, dir, "main only", map[string]string{"main-only.txt": "m\n"})
+
+	gitT(t, dir, "checkout", "-q", "feat")
+	write(t, dir, "base.txt", "line1\nline2\n")
+	gitT(t, dir, "mv", "rename.txt", "renamed.txt")
+	write(t, dir, "untracked.txt", "u1\nu2\nu3\n")
+
+	patchRes := diff(t, dir, &nodev1.GetGitDiffRequest{
+		Scope:   nodev1.GitDiffScope_GIT_DIFF_SCOPE_BRANCH,
+		BaseRef: "main",
+	})
+	wantOrder := []string{"base.txt", "committed.txt", "rename.txt", "untracked.txt"}
+	if got := diffFiles(patchRes.UnifiedDiff); !slices.Equal(got, wantOrder) {
+		t.Fatalf("branch diff files = %v, want %v", got, wantOrder)
+	}
+	if strings.Contains(patchRes.UnifiedDiff, "main-only.txt") {
+		t.Fatalf("branch diff leaked main-only.txt")
+	}
+
+	sum, err := DiffSummary(ctx, dir, &nodev1.GetGitDiffSummaryRequest{
+		Scope:   nodev1.GitDiffScope_GIT_DIFF_SCOPE_BRANCH,
+		BaseRef: "main",
+	})
+	if err != nil {
+		t.Fatalf("DiffSummary: %v", err)
+	}
+	var sumPaths []string
+	for _, f := range sum.Files {
+		sumPaths = append(sumPaths, f.Path)
+	}
+	if wantSum := []string{"base.txt", "committed.txt", "renamed.txt", "untracked.txt"}; !slices.Equal(sumPaths, wantSum) {
+		t.Fatalf("summary paths = %v, want %v", sumPaths, wantSum)
+	}
+	if sum.Files[0].Change != nodev1.GitChange_GIT_CHANGE_MODIFIED || sum.Files[0].Insertions != 1 || sum.Files[0].Deletions != 0 {
+		t.Errorf("base.txt summary = %+v", sum.Files[0])
+	}
+	if sum.Files[1].Change != nodev1.GitChange_GIT_CHANGE_ADDED || sum.Files[1].Insertions != 2 {
+		t.Errorf("committed.txt summary = %+v", sum.Files[1])
+	}
+	if sum.Files[2].Change != nodev1.GitChange_GIT_CHANGE_RENAMED || sum.Files[2].FromPath != "rename.txt" {
+		t.Errorf("renamed.txt summary = %+v", sum.Files[2])
+	}
+	if sum.Files[3].Change != nodev1.GitChange_GIT_CHANGE_UNTRACKED || sum.Files[3].Insertions != 3 {
+		t.Errorf("untracked.txt summary = %+v", sum.Files[3])
+	}
+	if sum.Insertions != 6 || sum.Deletions != 0 {
+		t.Errorf("totals = +%d -%d, want +6 -0", sum.Insertions, sum.Deletions)
+	}
+
+	// Commit summary matches single commit.
+	commitSum, err := DiffSummary(ctx, dir, &nodev1.GetGitDiffSummaryRequest{Commit: "HEAD"})
+	if err != nil {
+		t.Fatalf("DiffSummary commit: %v", err)
+	}
+	if len(commitSum.Files) != 1 || commitSum.Files[0].Path != "committed.txt" || commitSum.Insertions != 2 {
+		t.Errorf("commit summary = %+v", commitSum)
+	}
+
+	// Orphan branch with no common ancestor returns FailedPrecondition.
+	gitT(t, dir, "checkout", "-q", "--orphan", "orphan-branch")
+	gitT(t, dir, "rm", "-rf", "-q", ".")
+	commit(t, dir, "orphan", map[string]string{"o.txt": "o\n"})
+	if _, err := Diff(ctx, dir, &nodev1.GetGitDiffRequest{
+		Scope:   nodev1.GitDiffScope_GIT_DIFF_SCOPE_BRANCH,
+		BaseRef: "main",
+	}); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("orphan branch diff err = %v, want FailedPrecondition", err)
 	}
 }

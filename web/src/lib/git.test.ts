@@ -36,9 +36,9 @@ afterEach(() => vi.useRealTimers());
 
 describe("watchGit", () => {
   it("fetches for the first watcher only, and again when the window comes back", async () => {
-    const stop = [watchGit("n", "workspaces/w"), watchGit("n", "workspaces/w")];
+    const stop = [watchGit("n", "workspaces/w", ""), watchGit("n", "workspaces/w", "")];
     expect(getGitStatus).toHaveBeenCalledTimes(1);
-    expect(getGitStatus).toHaveBeenCalledWith({ workspace: "workspaces/w" });
+    expect(getGitStatus).toHaveBeenCalledWith({ workspace: "workspaces/w", worktree: "" });
     await flush();
     window.dispatchEvent(new Event("focus"));
     expect(getGitStatus).toHaveBeenCalledTimes(2);
@@ -48,7 +48,7 @@ describe("watchGit", () => {
   });
 
   it("fetches when a session of the workspace ends its turn, and after its edits settle during one", async () => {
-    const stop = watchGit("n", "workspaces/w");
+    const stop = watchGit("n", "workspaces/w", "");
     await flush();
     setSession(session(SessionState.RUNNING, 2n));
     setSession(session(SessionState.RUNNING, 3n));
@@ -69,7 +69,7 @@ describe("watchGit", () => {
   it("fetches once more when asked during a fetch", async () => {
     let answer!: (v: unknown) => void;
     getGitStatus.mockReturnValueOnce(new Promise((r) => (answer = r)));
-    const stop = watchGit("n", "workspaces/w");
+    const stop = watchGit("n", "workspaces/w", "");
     setSession(session(SessionState.RUNNING, 2n));
     setSession(session(SessionState.IDLE, 3n));
     setSession(session(SessionState.RUNNING, 4n));
@@ -84,7 +84,7 @@ describe("watchGit", () => {
 
 describe("coming back to the window", () => {
   it("fetches once though both focus and visibilitychange say so", async () => {
-    const stop = watchGit("n", "workspaces/w");
+    const stop = watchGit("n", "workspaces/w", "");
     await flush();
     window.dispatchEvent(new Event("focus"));
     document.dispatchEvent(new Event("visibilitychange"));
@@ -98,9 +98,9 @@ describe("coming back to the window", () => {
 describe("switchBranch", () => {
   it("returns the node's new status, or undefined when it refused", async () => {
     switchBranchRpc.mockResolvedValueOnce({ status: status("feature") });
-    expect((await switchBranch("n", "workspaces/w", "feature"))?.branch).toBe("feature");
-    expect(switchBranchRpc).toHaveBeenCalledWith({ workspace: "workspaces/w", branch: "feature", create: undefined });
+    expect((await switchBranch("n", "workspaces/w", "", "feature"))?.branch).toBe("feature");
+    expect(switchBranchRpc).toHaveBeenCalledWith({ workspace: "workspaces/w", worktree: "", branch: "feature", create: undefined });
     switchBranchRpc.mockRejectedValueOnce(new Error("busy"));
-    expect(await switchBranch("n", "workspaces/w", "x", true)).toBeUndefined();
+    expect(await switchBranch("n", "workspaces/w", "", "x", true)).toBeUndefined();
   });
 });

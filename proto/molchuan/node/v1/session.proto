@@ -327,6 +327,9 @@ message CreateSessionRequest {
   DiscussionConfig discussion = 15;
   // When true, the session enforces a read-only tool policy and blocks mutations.
   bool read_only = 16;
+  // Runs the session in this linked work tree of the workspace's repository,
+  // a Worktree.path from GitService.ListWorktrees; not with worktree_branch.
+  string worktree_path = 17;
 }
 
 message CreateSessionResponse {
