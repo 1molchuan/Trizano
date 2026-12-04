@@ -315,6 +315,8 @@ P1 三个包和 P5 已合并进 `feat/ide`，并在真实浏览器里过了一�
 
 ### 14.2 P5 原生桌面端的混合窗口验证（`feat/ide-native`）
 
+（2026-12-04：验证完成。桌面端改为只换外壳的 MyGo 版，见 `docs/desktop-go.md`；`desktop-native/` 原型已删除，代码在 git 历史里。）
+
 目的是让用户在 Mac 上亲手比较原生编辑器的手感和两种引擎的接缝，决定桌面端要不要从 Tauri 迁过去。代码可以在验证后丢弃，所以只做最小的能用版本。
 
 范围：新目录 `desktop-native/`，一个独立的 Go 模块（`github.com/1molchuan/1molchuan-code/desktop-native`），用 `replace` 引用本仓的 `server` 模块以使用生成的 Connect 客户端；依赖 `github.com/egoist/mygo` v0.11.1。不改 `server/`、`web/`、`desktop/` 下的任何文件。

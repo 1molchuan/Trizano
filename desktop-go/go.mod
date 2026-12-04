@@ -8,6 +8,8 @@ require (
 	connectrpc.com/connect/v2 v2.0.2
 	github.com/1molchuan/1molchuan-code/server v0.0.0-00010101000000-000000000000
 	github.com/coder/websocket v1.8.15
+	github.com/ebitengine/purego v0.11.1
+	github.com/egoist/mygo v0.11.1
 	golang.org/x/sys v0.50.0
 	google.golang.org/protobuf v1.36.12
 )
