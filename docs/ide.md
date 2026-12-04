@@ -1,6 +1,6 @@
 # IDE 模式技术路线
 
-状态：P0 到 P2 和 P5 已完成，合并在 `feat/ide`，2026-12-03。由 Claude Code 与 Antigravity 协商一致，按用户的两条要求实施：外观尽量复刻 Cursor（第 12 节）；既要网页显示也要原生显示，桌面端走“原生编辑器加网页对话”的混合窗口（第 14 节）。第 8 节的各项按默认做法执行。还没做的：G0 真机验收（第 10 节）、合并回 `main`、部署，这三件由用户决定；P3 插件、P4 语言服务排在后面。
+状态：P0 到 P2 和 P5 已完成，合并在 `feat/ide`，2026-12-03。由 Claude Code 与 Antigravity 协商一致，按用户的两条要求实施：外观尽量复刻 Cursor（第 12 节）；既要网页显示也要原生显示，桌面端走“原生编辑器加网页对话”的混合窗口（第 14 节）。第 8 节的各项按默认做法执行。还没做的：G0 真机验收（第 10 节）、合并回 `main`、部署，这三件由用户决定。P3a（第 15 节）已合入；对齐 Cursor 的第二轮（含 P3b、语言服务、插件中心）见第 17 节。
 
 执行方式：工作包优先派给 Antigravity；它的服务过载（503）时重试一次，再失败就改派给 Claude 会话，在同一个 worktree 里接着做。
 
@@ -157,8 +157,8 @@ hub 按路径前缀原样转发，不需要改。
 | P1-B | Web：Monaco 编辑和审阅组件（懒加载、worker、Shiki、主题、对比视图加逐块按钮、model 池、大文件兜底） | P0 | vitest 覆盖 model 池的未保存判定和改动块区间；测加载体积 |
 | P1-C | Web：`FilesPane` 接入编辑器、IDE 预设、与分屏互斥、快捷键焦点规则、引用带文件位置 | P0 | vitest 覆盖布局状态、尺寸计算、快捷键规则；`tsc --noEmit` |
 | P2 | 合流：`ReviewChanged` 与跟随、文件链接和工具卡片跳编辑器、`DiffPane` 的“本会话”改读审阅列表、保存冲突界面、安卓端事件流兼容 | P1 全部 | 经 hub 的端到端测试：三种假智能体改文件，到事件、审阅、接受拒绝、保存；`make android-test` |
-| P3 | 插件：工作区脚本演进成声明式清单，表达不了的指向节点上的 Starlark 脚本；报错位置回显到编辑器 | P2 | 独立契约与集成测试 |
-| P4 | 语言服务：节点上按“工作区 + 语言”复用语言服务器进程，经双向流透传给 Monaco 自带的 LSP 客户端 | P2 | 独立契约与集成测试 |
+| P3 | （已由第 17 节细化）插件：工作区脚本演进成声明式清单，表达不了的指向节点上的 Starlark 脚本；报错位置回显到编辑器 | P2 | 独立契约与集成测试 |
+| P4 | （已由第 17 节改写：一条流一个语言服务器进程，浏览器端用轻量 LSP 客户端）语言服务 | P2 | 独立契约与集成测试 |
 | P5 | 原生桌面端的混合窗口验证（第 14 节）：MyGo 原生编辑器和文件树，左侧嵌网页对话 | P0（代码）；P1-A 合并后连真实节点 | 三个平台都能交叉编译；用户在 Mac 上试中文输入、滚动、审阅和两种引擎的接缝 |
 
 P2 完成后同步更新 `docs/tech-route.md`（§4.3 的服务列表、§4.4 Web、§7 事件）。
@@ -425,3 +425,215 @@ P1 三个包和 P5 已合并进 `feat/ide`，并在真实浏览器里过了一�
 - **W2 对话面板**（`feat/ide-agent-panel`）：16.3，只改 `web/src/components/ide/IdeAgentPanel.tsx` 及它需要的新文件；需要的会话组件改动要小，并在报告里写明。
 
 测试：W1 的路由参数解析和“Agents 窗口”返回目标的计算；W2 的会话下拉排序和“新对话”默认智能体的选择。两包都要用真实浏览器（临时 hub）截图验收：欢迎页、打开项目后的工作台、红绿审阅、对话面板发消息，深浅两种主题。
+
+## 17. 对齐 Cursor：第二轮
+
+状态：2026-12-04 由 Claude Code 与 Antigravity 两轮协商定稿，取代第 9 节里 P3、P4 两行的粗略安排。起因是用户看了部署版后的原话：“高亮呢？默认新建会话中没有切换按钮吗？自己参考一下 cursor 官方的图 然后弥补一下不足 另外插件呢？和 cursor 差的还非常非常远”。前两件已修好（按文件名和所在目录识别语言；新建会话页、终端页加 `IDE ↗`），P3a（第 15 节）也已合进 `feat/ide`，本节在此基础上展开。调研材料和两轮草稿在仓库外的 `/root/1molchuan-work/ide-plan2/`。
+
+### 17.1 结论与取舍
+
+围绕“外观复刻 Cursor、编辑器轻巧、代码智能与插件不掉队、远端节点仍是单 Go 二进制”，本轮确认五条路线取舍：
+
+1. **不引入 `@codingame/monaco-vscode-api` 和 `openvscode-server`。**
+   实测 `@codingame/monaco-vscode-api@41.0.0`（MIT，对应 VS Code `1.148.0`）与官方 `monaco-editor@0.58.0` 互斥（必须用 `@codingame/monaco-vscode-editor-api` 别名替换，破坏现有 `monaco-core.ts` 精简入口），最小构建即 **8.75 MB raw / 2.38 MB gzip**（现状 1.16 MB gzip 的两倍以上）；`monaco-languageclient@11.0.3` 强依赖 `mvapi@^37.6.0` 等 42 个子包（129 MB `node_modules`），同样无法共存。在远端跑 Node 扩展还需在每台机器维护 150–250 MB 含 Node.js 的 `openvscode-server`，与单 Go 二进制节点冲突。重度 VS Code 扩展继续保留“在外部编辑器（Cursor/VS Code/Zed）中打开”。
+
+2. **代码智能走“节点探测式原生 LSP + 浏览器轻量 LSP 客户端 + JSON 内置 worker”。**
+   - 浏览器端仅新增 `vscode-languageserver-protocol@3.17.5` 与 `vscode-jsonrpc@8.2.1`（实测 **181 KB raw / 37.9 KB gzip**），直接挂在现有 Monaco 0.58 的 `monaco.languages.register*Provider` 上。
+   - JSON 一律走 Monaco 内置 `json.worker`（实测 **470 KB raw / 135 KB gzip**），不接 JSON LSP，不存在“无 LSP 才回退”分支；`ts.worker`（6.96 MB raw / 1.50 MB gzip 且看不到远端 `node_modules`）一律不启用。
+   - 第一版 LSP 保持极简：**一条 `AttachLsp` 流对应一个语言服务器子进程，流结束进程即结束，owner 就是这条流**；不做多客户端共享、进程池与空闲计时，不做 `.molchuan/lsp.json` 覆盖，只用内置探测表从节点 `PATH` 动态探测。
+
+3. **运行/编译钩子走 P3a → P3b，并把 `.vscode/tasks.json` 归并为同一套脚本来源。**
+   P3a 已合入，阶段一把它接进 IDE 窗口并在活动栏挂出“扩展”视图；阶段三的 P3b 补齐输出流、问题匹配器、保存钩子和 `.vscode/tasks.json` 只读解析（仅 `shell`/`process` 任务，作为 `ListScripts` 的第四种只读来源，复用同一 `ProjectScript` 模型、变量替换表和 `$go`/`$tsc`/`$gcc`/`$python`/`$eslint` 问题匹配器名，不造两套系统）。
+
+4. **插件中心拆两步，不重造各家 CLI 的安装器。**
+   经核查 Cursor 3.32.25 解包包（`product.json` 与 `molten/dist/engine/plugins-worker.cjs`），Cursor 的“插件”分两层：IDE 侧 VS Code 扩展（Open VSX 镜像 + 远端 `cursor-server`）与智能体侧 Cursor Plugins（`.cursor-plugin`/`.claude-plugin` 打包 Rules、Skills、MCP、Hooks、Subagents）。
+   实测本机四家 CLI 均自带 `plugin` 和 `mcp` 管理子命令：
+   - `claude`：`plugin list [--json] [--available]`、`install/uninstall/enable/disable/update`、`marketplace`；`mcp list/get/add/add-json/remove`
+   - `codex`：`plugin list/add/remove/marketplace`；`mcp list/get/add/remove`
+   - `opencode`：`plugin list/add/check/update/remove`；`mcp list/add/auth/logout`
+   - `agy`：`plugin list [--json]`、`install/uninstall/enable/disable/import/validate`；`mcp list/add/remove/enable/disable`
+   因此阶段四第一版只做**只读发现 + IDE 内打开编辑**；第二版“安装/启停/卸载”单独设计，能委派给各家 CLI 的从 CLI 探测后委派，仅跨智能体共享的 `~/.agents/skills` 与工作区文件由节点直接处理。
+
+5. **内容搜索只留纯 Go 一条路径。**
+   复用 `server/node/files/index.go` 的 `git ls-files` / `walk` 文件枚举与忽略规则，不写“探测 `rg` + Go 兜底”两套实现。在 `/root/1molchuan-code/references/zed`（4,407 个文件、91.0 MB、`GOMAXPROCS=6`）实测：
+   - 文件列表：冷 136 ms，热 12 ms（`Index` 已有 15 秒缓存）；
+   - 常见字面量 `"workspace"`：限 500 命中 **3.0 ms**（36 文件、564 命中），全量 43,742 命中 **61 ms**（冷 306 ms）；
+   - 稀缺字面量 `"StickyScroll"`（扫全库 91 MB）：**69 ms**；
+   - 正则 `pub fn [a-z_]+workspace`（扫全库 91 MB）：**256 ms**；
+   且开发机本身未装 `rg`。纯 Go 单路径跨四平台一致、零外部依赖且性能足够。
+
+### 17.2 差距清单（只列要做的项）
+
+对照 Cursor 3.32.25 截图（欢迎页、编辑参考图、Agents 窗口）与当前 `feat/ide` 现状：
+
+- **[已完成] 按文件名识别语言**：`.git/config`、`Makefile`、`Dockerfile`、`.gitignore`、`COMMIT_EDITMSG`、`.env.*` 等已识别；阶段一再补 shebang 首行识别与状态栏手动覆盖语言。
+- **[已完成] Agents 窗口的 `IDE ↗`**：会话页、新建会话页、终端页共用 `IdeButton`；阶段一补 `/usage` 与 `/machines`。
+- **顶部菜单栏与导航历史（S1-A）**：IDE 标题栏左侧加“文件/编辑/选择/查看/转到/运行/终端/帮助”下拉菜单（窄宽折成 `☰`），与命令面板共用一份命令表，只放真实可用的命令；加编辑位置前进/后退按钮（`Alt+←/→`）。
+- **活动栏横排在主侧栏顶部（S1-A）**：对齐 Cursor 编辑参考图，5 个图标（资源管理器/搜索/待审阅/源代码管理/扩展）横排在主侧栏顶部，省出 44 px 宽度；不做切回竖排的开关。
+- **状态栏补齐与 IDE 命令面板（S1-A）**：状态栏右侧补缩进（可点切换）、固定 `UTF-8`（已核实 `server/node/files/detect.go:26-31` 与 `files.go:288` 仅读写 UTF-8，非 UTF-8 一律判为二进制）、换行符（`LF`/`CRLF` 可点转换）、语言模式（可点覆盖当前文件）；命令面板识别 `/ide` 路由，暴露 IDE 命令与工作区脚本。
+- **扩展视图与 P3a 脚本接入 IDE 窗口（S1-B）**：P3a 已合进 `feat/ide`（运行按钮抽成了 `panes/files/RunButton.tsx`），活动栏新增“扩展”视图列出工作区与本机脚本（一键运行、打开或创建 `.molchuan/scripts.json`），编辑器标签栏右侧挂运行按钮与 `mod+r`。
+- **全仓库内容搜索（S1-C）**：节点新增纯 Go `FileService.SearchContent`，侧栏搜索视图改为全仓库内容搜索（大小写/正则/全字/包含与排除 glob，按文件折叠展示命中行，点击跳行）；文件名搜索继续归 `⌘P`。
+- **Seti 文件图标主题（S1-D）**：从 `microsoft/vscode` 开源仓库取 `extensions/theme-seti`（MIT 许可，保留 `web/LICENSE-seti`），实测 `seti.woff` 37.3 KB + `vs-seti-icon-theme.json` 7.9 KB gzip（共 ~45 KB），替代现有 4 种通用图标。
+- **编辑器视觉打磨与新文件审阅修补（S1-D）**：补齐深/浅 6 级括号配色、缩进与括号参考线、粘性滚动默认走 `outlineModel`；修复审阅新文件（`baseExists === false`）顶部多出一行红色空行的 bug（见 `h4-Makefile.png`），改为整文件绿色显示。
+- **预览标签与内置编辑器设置（S1-D）**：标签栏支持单击斜体预览标签、双击或编辑固定与右键菜单；设置弹窗新增“内置编辑器”分组。
+- **Cursor 式 SCM 源代码管理视图（S1-E）**：复用已有 `GitService`（`StageFiles`/`UnstageFiles`/`DiscardFiles`/`CommitChanges`/`PushBranch`/`ListBranches`/`SwitchBranch`），做成提交框 + 提交/Amend + 分支切换/推送 + “暂存的更改 / 更改”两组 + 单文件暂存/取消暂存/撤销按钮。
+- **LSP 代码智能、侧栏大纲、面包屑符号、“问题”面板（阶段二）**：底部面板在这时加上“问题”标签，状态栏加 `⊗ E ⚠ W`；节点按内置表探测原生 LSP，浏览器轻量直连 LSP 客户端提供诊断、侧栏 `大纲` 折叠区、面包屑符号链、悬停、跳转定义（后续同客户端追加补全/引用/格式化/重命名）；JSON 固定走 `json.worker`。
+- **跨节点智能体能力只读视图（阶段四第一版）**：列出各节点与工作区的 Skills、Rules、MCP、Hooks 及各 CLI 已装插件，Agents 窗口侧栏与 IDE“扩展”视图共用，点本地文件直接在 IDE 编辑器打开编辑。
+- **P3b 任务钩子与 `.vscode/tasks.json`（阶段三）**：底部面板加“输出”标签，支持输出流写进去、问题匹配器将报错画进编辑器红线、`onSave` 钩子（按内容哈希首次确认）、只读兼容 `.vscode/tasks.json`。
+- **右侧多对话标签与审阅完善（阶段三）**：辅助侧栏顶栏升级为多对话标签页 + 历史下拉 + `+` 新建；待审阅时面包屑右侧补“全部接受 / 下一个文件”，`ReviewView` 顶部补 `head_drifted` 提示与重建基线按钮。
+
+不做（本轮明确排除）：VS Code 扩展宿主、活动栏竖排切换开关、非 UTF-8 编码转换、LSP 进程池/共享复用与 `.molchuan/lsp.json`；以下留 P2：双编辑组轻拆分、独立 worktree 审阅、欢迎页 `Clone repo`、文件 Git 时间线。
+
+### 17.3 分期与工作包
+
+总顺序：**阶段一（5 包立即并行，不设全局 `S1-Proto` 卡点） → 阶段二（LSP）与阶段四第一版（智能体能力只读）并行 → 阶段三（P3b 与多对话标签/审阅收尾） → 阶段四第二版（CLI 委派安装，另行定稿）**。
+
+| 阶段 | 工作包 | 依赖 | 并行组 | 契约改动 |
+| --- | --- | --- | --- | --- |
+| 一 | `S1-A` 外壳/菜单栏/横排活动栏/状态栏/命令面板 | 无 | 组 1（5 路并行） | 无 |
+| 一 | `S1-B` P3a 接入 IDE 窗口 + 扩展视图 | 无 | 组 1 | 无（复用已有 `ListScripts`） |
+| 一 | `S1-C` 全仓库内容搜索（纯 Go 单路径） | 无 | 组 1 | `file.proto` 增 `SearchContent` |
+| 一 | `S1-D` 编辑器/Seti 图标/预览标签/设置/新文件审阅 | 无 | 组 1 | 无 |
+| 一 | `S1-E` Cursor 式 SCM 视图 | 无 | 组 1 | 无（复用已有 `GitService`） |
+| 二 | `S2-Proto` `lsp.proto` + hub WS 桥 | 阶段一 | 前置（0.5 天） | 新增 `lsp.proto` |
+| 二 | `S2-A` 节点 LSP 执行器、`S2-B` Web LSP 客户端/大纲/JSON worker | `S2-Proto` | 组 2（与阶段四第一版并行） | 无 |
+| 四a | `S4-Proto` `plugin.proto`（只读） | 阶段一 | 前置（0.5 天） | 新增 `plugin.proto` |
+| 四a | `S4-A` 节点能力扫描与 CLI 探测、`S4-B` Web 智能体能力页 | `S4-Proto` | 组 2（与阶段二并行） | 无 |
+| 三 | `S3-A` P3b 输出/匹配器/保存钩子/`.vscode/tasks.json`、`S3-B` 多对话标签/审阅 | 阶段一（排在组 2 后） | 组 3（2 路并行） | `S3-A` 改 `workspace.proto` |
+
+#### 阶段一 `Workbench.tsx` 文件分片约定
+
+避免并行合并冲突，各包在 `Workbench.tsx` 仅碰约定片区：
+- `S1-A`：标题栏（`TitleBar`/`MenuBar`/前进后退）、横排活动栏容器（移进主侧栏顶部）、状态栏；
+- `S1-D`：不碰 `Workbench.tsx`；
+- `S1-B`：仅在 `VIEWS` 数组中新增 `extensions` 条目与渲染分支；
+- `S1-E`：仅替换 `GitView` 的渲染组件为 `ScmView`；
+- `S1-C`：不碰 `Workbench.tsx`。
+
+#### S1-A 外壳、菜单栏、横排活动栏、状态栏与命令面板（`feat/ide-shell`）
+
+- **范围**：`web/src/components/ide/`（`WindowBars.tsx`、新增 `MenuBar.tsx`、新增 `history.ts`、`Workbench.tsx` 标题栏/活动栏/状态栏片区）、`web/src/lib/commands.ts`（新，统一命令注册表）、`web/src/lib/keybindings.ts`、`web/src/components/CommandPalette.tsx`、`web/src/components/usage/UsageView.tsx`、`web/src/components/machines/MachinesView.tsx`。
+- **菜单栏（与命令面板共用 `commands.ts`，只放真有命令）**：
+  - `文件`：新建文件、打开项目、保存、自动保存开关、关闭当前标签、关闭全部标签；
+  - `编辑`：撤销、重做、查找、替换；
+  - `选择`：全选、选择下一个相同词、向下添加光标；
+  - `查看`：命令面板、资源管理器、搜索、待审阅、源代码管理、扩展、主侧栏、底部面板、对话面板、自动换行、小地图；
+  - `转到`：返回、前进、转到文件（`⌘P`）、转到行（`⌃G`）、转到符号（`⌘⇧O`）；
+  - `运行`：运行当前文件（`mod+r`）、运行任务；
+  - `终端`：新建终端、切换终端面板；
+  - `帮助`：快捷键、设置。
+  标题栏宽度不足时自动折成 `☰` 下拉；macOS Tauri 桌面端菜单项带 `data-tauri-drag-region="false"`。
+- **活动栏与状态栏**：活动栏迁至主侧栏顶部横排（去掉左侧 44 px 竖条，无竖排开关）。标题栏加编辑位置前进/后退（`Alt+←/→`）与设置图标。状态栏右侧补缩进（点击切换 `tabSize`/`insertSpaces`）、固定 `UTF-8`、换行符（`LF`/`CRLF` 转换）、语言模式（点击弹出语言选择器按 model 覆盖高亮，并补 shebang 首行识别）。`/usage` 与 `/machines` 顶栏补 `IdeButton`；审查 `EDITOR_KEYS` 放行查找替换/跳行/跳符号。
+- **必要测试与实测**：vitest 覆盖导航栈前进/后退与截断、shebang 与手动语言覆盖、IDE 路由命令表生成；真实浏览器（深/浅主题）截图验收菜单栏与窄宽折叠、横排活动栏、状态栏切换、`/usage` 与 `/machines` 跳 IDE。
+
+#### S1-B 合流 P3a 脚本与“扩展”活动栏视图（`feat/ide-extensions-v1`）
+
+- **范围**：P3a 已由 Claude Code 合进 `feat/ide`，冲突已解：运行按钮抽成 `web/src/components/panes/files/RunButton.tsx`，Agents 窗口的文件面板在用；P3a 里给旧“会话内 IDE 预设”开终端列的分支已删，`panes.openTerminal` 回到原样。本包改 `web/src/components/ide/EditorArea.tsx`（标签栏挂 `RunButton`）、`web/src/lib/scripts.ts` 的 `runScript`（IDE 窗口里在底部终端面板打开，而不是开终端窗格）、新增 `web/src/components/ide/ExtensionsView.tsx`、`Workbench.tsx`（仅 `VIEWS`）。不改 proto。
+- **接口与内容**：`EditorArea` 标签栏右侧（“跟随”旁）挂运行按钮与 `mod+r`，脏文件先保存再拉起底部终端执行；活动栏新增“扩展”视图，第一版分“工作区脚本（`.molchuan/scripts.json`）”与“本机脚本（`scripts.json`）”两组，支持一键运行与在编辑器打开/创建配置文件，折叠分组结构直接为阶段二“语言服务”和阶段四“智能体能力”留好插槽。
+- **必要测试与实测**：既有的脚本测试保持通过；真实浏览器实测在“扩展”视图创建 `.molchuan/scripts.json`、打开 `.py`/`.go` 按 `mod+r` 弹出底部终端运行。
+
+#### S1-C 全仓库内容搜索（自带 `file.proto` 契约）（`feat/ide-grep`）
+
+- **范围**：`proto/molchuan/node/v1/file.proto` + `make gen`、`server/node/files/grep.go`（新）、`server/node/svc_files.go`、`web/src/components/ide/views.tsx`（仅 `SearchView`）。
+- **契约（`file.proto`）**：
+  ```protobuf
+  rpc SearchContent(SearchContentRequest) returns (SearchContentResponse);
+  // Request: workspace, query, regex, case_sensitive, whole_word,
+  //          include_glob, exclude_glob, max_matches (default 500)
+  // Response: repeated ContentMatchGroup files { path, repeated LineMatch matches { line, text, repeated IntRange ranges } },
+  //           bool truncated
+  ```
+- **实现**：纯 Go 单路径，复用 `files.Index` 候选列表、`os.Root` 越界防护和 `IsBinary`（跳过二进制与 >1 MiB 文件），`GOMAXPROCS` 并发扫描，达到 `max_matches` 立即提前结束；非法正则返回 `INVALID_ARGUMENT`。Web `SearchView` 改全文搜索（大小写/正则/全字/包含排除框），按文件折叠展示命中行和关键词高亮，点击 `panes.showFile(key, path, line)`。
+- **必要测试与实测**：`buf lint`、`buf breaking`；Go 测试覆盖字面量/正则/大小写/全字/glob 过滤/忽略目录与二进制跳过/上限截断/非法正则、`GOOS=windows go vet`；真实浏览器实测搜索标识符点击跳行。
+
+#### S1-D 编辑器打磨、Seti 图标、预览标签与设置（`feat/ide-editor-polish`）
+
+- **范围**：`web/src/components/editor/`（`EditorView.tsx`、`theme.ts`、`editor.css`）、`web/src/components/panes/files/FileTabs.tsx`、`web/src/state/panes.ts`、`web/src/lib/fileIcon.ts`、`web/src/assets/seti/`（`seti.woff`、`vs-seti-icon-theme.json`）+ `web/LICENSE-seti`、`web/src/lib/settings.ts`、`web/src/components/settings/EditorSettings.tsx`。
+- **内容**：
+  1. **Seti 图标**：直接取自 `microsoft/vscode` 的 `extensions/theme-seti`（MIT，保留 `web/LICENSE-seti`），按文件名、扩展名和深浅色渲染彩色图标，同步生效于文件树、标签页、搜索结果和文件选择器。
+  2. **编辑器打磨与新文件审阅修复**：`theme.ts` 补深/浅 6 级 `editorBracketHighlight.foreground1..6`；`EditorView` 显式开 `bracketPairColorization`、`guides: { bracketPairs: "active", indentation: true }`、`stickyScroll: { enabled: true, defaultModel: "outlineModel" }`。审阅模式且 `baseExists === false`（新文件）时用普通 `codeEditor` 加整文件浅绿行装饰 + 绿边栏 + 单块“拒绝/接受”浮条与底部 `ReviewBar`，消除顶部红色空行。
+  3. **预览标签与右键菜单**：`FilesState` 增 `preview?: string`，单击文件树复用斜体预览标签，双击或编辑固定；标签右键支持关闭/关闭其他/关闭右侧/复制相对路径。
+  4. **编辑器设置**：`settings.ts` 与 `EditorSettings.tsx` 增内置编辑器项（`editorTabSize`、`editorInsertSpaces`、`editorMinimap`、`editorStickyScroll`），只加接得上的项。
+- **必要测试与实测**：vitest 覆盖 Seti 查表（无扩展名/扩展名/深浅色）、预览标签复用与固定、新文件审阅判定；真实浏览器（深/浅主题）截图验收 Seti 图标、彩色括号、新建 `Makefile` 整绿无红空行。
+
+#### S1-E Cursor 式 SCM 源代码管理视图（`feat/ide-scm`）
+
+- **范围**：新增 `web/src/components/ide/ScmView.tsx`、`web/src/components/ide/views.tsx`（`GitView` 改渲染 `ScmView`）。不改 proto，不动 Agents 窗口的 `DiffPane`。
+- **内容**：复用 `GitService` 实现提交消息输入框 + 提交/Amend 按钮、分支切换与推送按钮、“暂存的更改 (N)”与“更改 (M)”两折叠组（带整组暂存/取消暂存），每行悬停显示打开文件、暂存 `+`、取消暂存 `−`、撤销（带确认）；点击文件在编辑区打开该文件或差异。
+- **必要测试与实测**：vitest 覆盖 `GitFile` 按 `staged`/`unstaged` 拆两组与状态字母映射；真实浏览器在临时 git 仓库实测改文件→暂存→提交→推送状态与撤销确认。
+
+---
+
+#### 阶段二：语言能力（与阶段四第一版并行）
+
+##### S2-Proto 契约与 hub WS 桥（`feat/ide-lsp-proto`）
+
+- **范围**：新增 `proto/molchuan/node/v1/lsp.proto` + `make gen`、`server/hub/nodes/lsp.go`（仿 `terminal.go` 约 70 行，不解码 JSON-RPC）、`server/hub/nodes/registry.go`（注册 `/molchuan.node.v1.LspService/AttachLsp` WS 转发）。桌面端 `proxy.rs` 无需改动。
+- **接口**：
+  ```protobuf
+  service LspService {
+    rpc ListLanguageServers(ListLanguageServersRequest) returns (ListLanguageServersResponse);
+    rpc AttachLsp(stream AttachLspRequest) returns (stream AttachLspResponse);
+  }
+  // AttachLspRequest: oneof { OpenLsp open (workspace, language); bytes message; }
+  // AttachLspResponse: oneof { LspReady ready (root_uri); bytes message; }
+  ```
+
+##### S2-A 节点端 LSP 执行器（`feat/ide-lsp-node`）
+
+- **范围**：`server/node/lsp/`（新：内置探测表、stdio `Content-Length` 帧编解码、子进程启停）、`server/node/svc_lsp.go`、`server/node/node.go`、`server/hub/lsp_e2e_test.go`。
+- **内置探测表（动态查 `PATH`，不写死）**：Go（`gopls`）、TS/JS（`vtsls --stdio` → `typescript-language-server --stdio`）、Python（`basedpyright-langserver --stdio` → `pyright-langserver --stdio` → `pylsp`）、Rust（`rust-analyzer`）、C/C++（`clangd`）、YAML（`yaml-language-server --stdio`）、Bash（`bash-language-server start`）、Markdown（`marksman server`）、Lua（`lua-language-server`）。不处理 JSON，不读 `.molchuan/lsp.json`。
+- **生命周期**：**一条 `AttachLsp` 流独占一个子进程，流结束即终止进程树**（Windows 走 `internal/sysproc` 作业对象）；不做共享池、引用计数与空闲计时。
+- **必要测试**：用假 LSP（`testdata/fakelsp`）跑单元 + 经 hub 的 `TestLspThroughHub`（`initialize` → `didOpen` → 收到诊断 → `hover` → 关流确认进程退出）；`GOOS=windows go vet`。
+
+##### S2-B Web 轻量 LSP 客户端、大纲、面包屑符号与 JSON Worker（`feat/ide-lsp-web`）
+
+- **范围**：`web/package.json`（只增 `vscode-languageserver-protocol`、`vscode-jsonrpc`）、`web/src/components/editor/lsp/`（新）、`web/src/components/editor/monaco.ts`（接入 `json.worker`）、`web/src/components/ide/views.tsx`（`ExplorerView` 底部折叠 `大纲` 区）、`web/src/components/panes/files/FileBreadcrumb.tsx`（符号路径）、`web/src/components/ide/ExtensionsView.tsx`（加“语言服务”分组）、`web/src/state/diagnostics.ts`（新，诊断的唯一 owner）、`web/src/components/ide/BottomPanel.tsx`（新，从 `Workbench.tsx` 的终端面板拆出，加“问题”标签）、`Workbench.tsx`（状态栏 `⊗ E ⚠ W` 与 LSP 指示）。
+- **内容**：
+  1. 懒加载在编辑器分包内；打开对应语言文件且节点探测可用时建立一条 `AttachLsp` 连接，同步 `didOpen`/`didChange`/`didSave`/`didClose`。
+  2. 首版注册 `publishDiagnostics`（同步写 Monaco markers 与 `diagnostics.ts`，“问题”标签按文件分组、点击跳行，状态栏计数可点开它）、`DocumentSymbolProvider`（驱动侧栏大纲、面包屑符号、粘性滚动、`⌘⇧O`）、`HoverProvider`、`DefinitionProvider`（跨文件打开标签，工作区外走 `ReadExternalFile` 只读）；二批再补补全/引用/格式化/重命名。
+  3. JSON 文件一律走 Monaco 内置 `json.worker`（+135 KB gzip），不调节点 LSP。
+- **必要测试与实测**：vitest 覆盖 0/1-based 坐标转换、`molchuan://`↔`file://` URI 映射与符号路径提取；`vite build` 确认主入口不含 Monaco/LSP 且编辑器增量 <200 KB gzip；真实浏览器连本机节点（`gopls` + `json.worker`）截图验收 `.go` 与 `.json` 的大纲、面包屑符号、悬停、跳转定义、错误红线与“问题”面板跳转。
+
+---
+
+#### 阶段四（第一版）：跨节点智能体能力只读视图（与阶段二并行）
+
+##### S4-Proto 契约（`feat/plugins-proto`）
+
+- **范围**：新增 `proto/molchuan/node/v1/plugin.proto` + `make gen`。
+- **接口**：`PluginService.ListCapabilities(ListCapabilitiesRequest{workspace})` 返回用户级与工作区级的 5 类条目：`skills`、`rules`、`mcp_servers`、`hooks`、`agent_plugins`（每条含名称、来源智能体/路径、作用域、启停状态、描述与 `editable_path`）。
+
+##### S4-A 节点端能力扫描与 CLI 只读探测（`feat/plugins-read-node`）
+
+- **范围**：`server/node/plugins/`（新）、`server/node/driver/`（为各驱动补充可选的只读插件/MCP 列表探测）、`server/node/svc_plugin.go`、`server/node/node.go`。
+- **内容**：扫描工作区与用户目录中的标准资产（`SKILL.md`、`CLAUDE.md`/`AGENTS.md`/`.cursor/rules/*.mdc`、`.mcp.json`、`hooks.json`、`.cursor-plugin`/`.claude-plugin` 清单）；按节点已安装 CLI 探测并只读列出插件与 MCP（如 `claude plugin list --json`、`agy plugin list --json`、`codex plugin list`、`opencode plugin list`），失败返回错误不静默吞错。
+- **必要测试**：Go 测试覆盖目录扫描与假 CLI 输出解析、`GOOS=windows go vet`。
+
+##### S4-B Web 智能体能力页与 IDE 扩展视图接入（`feat/plugins-read-web`）
+
+- **范围**：`web/src/components/plugins/`（新）、`web/src/components/AppSidebar.tsx`（新增“插件与能力”导航，对齐 Cursor `Customize`）、`web/src/components/ide/ExtensionsView.tsx`（新增“智能体能力”分组）、`web/src/main.tsx`（新增 `/plugins` 路由）。
+- **内容**：工作区外的用户级配置（`~/.claude/settings.json`、`~/.agents/skills/*/SKILL.md` 等）第一版只读打开（沿用 `ReadExternalFile`），写回等第二版和安装一起设计。Agents 窗口 `/plugins` 跨节点展示全部 Skills/Rules/MCP/Hooks 与各 CLI 已装插件；IDE“扩展”视图展示当前节点与工作区条目；点击带 `editable_path` 的文件在 IDE 编辑器中打开（工作区内可编辑，工作区外只读）。
+- **必要测试与实测**：vitest 覆盖跨节点聚合与筛选；真实浏览器连本机节点截图验收：可见托管 `molchuan-delegation` 技能、工作区 `CLAUDE.md` 与本机已装 CLI 插件，点开直接在 IDE 编辑器打开。
+
+---
+
+#### 阶段三：P3b 任务钩子（含 `.vscode/tasks.json`）+ 右侧多对话标签与审阅完善
+
+##### S3-A P3b 输出流、问题匹配器、保存钩子与 `.vscode/tasks.json`（`feat/ide-p3b`）
+
+- **范围**：`proto/molchuan/node/v1/workspace.proto`（`ProjectScript` 增 `output_mode`、`problem_matcher`、`on_save`，`ScriptSource` 增 `VSCODE`；新增流式 `RunScript` RPC）+ `make gen`、`server/node/scripts.go`、`server/node/tasks_vscode.go`（新）、`server/node/matcher.go`（新）、`web/src/components/ide/`（`BottomPanel` 加“输出”标签按通道显示脚本输出，匹配出的报错写进 `diagnostics.ts`；`onSave` 信任确认弹窗）。
+- **`.vscode/tasks.json` 归并规则**：只做 `ListScripts` 的一个只读输入源（约 120 行 Go JSONC 解析，id 加 `vscode:` 前缀，`source: VSCODE`），只读 `type` 为 `shell`/`process` 的任务，跳过其他扩展专用类型；变量替换与 P3a 共用（补 `${fileBasename}`、`${fileExtname}`）；内置问题匹配器统一采用 VS Code 命名（`$go`、`$tsc`、`$gcc`、`$python`、`$eslint`），在 `.molchuan/scripts.json` 和 `.vscode/tasks.json` 通用，零重复执行引擎与 UI。
+- **自动触发安全**：`onSave` 钩子按“工作区路径 + `scripts.json` SHA-256”校验信任记录，未信任时弹出一次性确认。
+- **必要测试与实测**：Go 测试覆盖 `.vscode/tasks.json` 解析（注释/尾逗号、忽略非 shell/process、变量替换）、5 种内置问题匹配器、内容哈希信任校验；真实浏览器实测保存带错 `.go`/`.py` 文件在“输出”面板出日志并在编辑器与“问题”面板画红线跳转。
+
+##### S3-B 右侧多对话标签与审阅体验收尾（`feat/ide-chat-tabs`）
+
+- **范围**：`web/src/components/ide/IdeAgentPanel.tsx`、`agentPanel.ts`、`EditorArea.tsx`、`views.tsx`（`ReviewView`）。
+- **内容**：辅助侧栏顶栏升级为多对话标签页（按工作区持久化打开列表，保留历史时钟下拉与 `+` 新建）；待审阅时面包屑右侧显示紧凑“全部接受 / 下一个文件”；`head_drifted` 时在 `ReviewView` 顶部显示“HEAD 已变化 · 以当前状态重建基线”。
+- **必要测试与实测**：vitest 覆盖多对话标签状态管理；真实浏览器实测双标签切换保草稿、`head_drifted` 提示与重建基线。
+
+### 17.4 尚未定稿的问题
+
+1. **阶段四第二版（插件/MCP 安装、启停与卸载）**：四家 CLI 均有原生子命令，但参数与非交互确认机制各异（例如 `claude plugin install` 对声明命令要求 `--accept-command <sha256>` 或 `-y`），且跨智能体共享的 `~/.agents/skills` 不归任何单一 CLI。需单独设计：哪些操作从 CLI 探测后委派、如何安全呈现命令确认、以及仅针对共享 Skills/工作区文件的节点直装边界。
+2. **P2 后续项排期**：双编辑组并排轻拆分、独立 worktree 审阅、欢迎页 `Clone repo`、文件 Git 时间线，待阶段二和阶段四第一版上线后再按真机反馈定序。
