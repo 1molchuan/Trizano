@@ -1,5 +1,5 @@
 // Package node is the per-machine daemon: it runs agent sessions and serves
-// the molchuan.node.v1 API to the hub.
+// the trizano.node.v1 API to the hub.
 package node
 
 import (

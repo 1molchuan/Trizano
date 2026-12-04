@@ -38,7 +38,7 @@ func TestTerminalThroughHub(t *testing.T) {
 		t.Fatal(err)
 	}
 	name := created.Terminal.Name
-	wsURL := "ws" + strings.TrimPrefix(th.url, "http") + "/nodes/" + th.local + "/molchuan.node.v1.TerminalService/AttachTerminal"
+	wsURL := "ws" + strings.TrimPrefix(th.url, "http") + "/nodes/" + th.local + "/trizano.node.v1.TerminalService/AttachTerminal"
 	bearer := http.Header{"Authorization": {"Bearer " + th.token}}
 
 	t.Run("signed out and cross-site sockets are refused", func(t *testing.T) {
@@ -205,7 +205,7 @@ func TestAgentTerminal(t *testing.T) {
 		t.Errorf("terminal %v", created.Terminal)
 	}
 
-	wsURL := "ws" + strings.TrimPrefix(th.url, "http") + "/nodes/" + th.local + "/molchuan.node.v1.TerminalService/AttachTerminal"
+	wsURL := "ws" + strings.TrimPrefix(th.url, "http") + "/nodes/" + th.local + "/trizano.node.v1.TerminalService/AttachTerminal"
 	conn, _, err := websocket.Dial(th.ctx, wsURL, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + th.token}}})
 	if err != nil {
 		t.Fatal(err)
@@ -240,7 +240,7 @@ func TestLargePaste(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wsURL := "ws" + strings.TrimPrefix(th.url, "http") + "/nodes/" + th.local + "/molchuan.node.v1.TerminalService/AttachTerminal"
+	wsURL := "ws" + strings.TrimPrefix(th.url, "http") + "/nodes/" + th.local + "/trizano.node.v1.TerminalService/AttachTerminal"
 	conn, _, err := websocket.Dial(th.ctx, wsURL, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + th.token}}})
 	if err != nil {
 		t.Fatal(err)
@@ -303,7 +303,7 @@ func TestTmuxUTF8WithoutLocale(t *testing.T) {
 		t.Fatalf("expected tmux-backed persistent terminal")
 	}
 
-	wsURL := "ws" + strings.TrimPrefix(th.url, "http") + "/nodes/" + th.local + "/molchuan.node.v1.TerminalService/AttachTerminal"
+	wsURL := "ws" + strings.TrimPrefix(th.url, "http") + "/nodes/" + th.local + "/trizano.node.v1.TerminalService/AttachTerminal"
 	conn, _, err := websocket.Dial(th.ctx, wsURL, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + th.token}}})
 	if err != nil {
 		t.Fatal(err)

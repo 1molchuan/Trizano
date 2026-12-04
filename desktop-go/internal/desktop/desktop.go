@@ -18,7 +18,7 @@ import (
 
 const (
 	// SecretHeader authenticates every /_desktop/* control call from the WebView.
-	SecretHeader = "X-Molchuan-Desktop-Secret"
+	SecretHeader = "X-Trizano-Desktop-Secret"
 
 	// PreferredProxyPort keeps the WebView origin (and localStorage) stable across launches.
 	PreferredProxyPort uint16 = 47801
@@ -34,7 +34,7 @@ const (
 	PermissionDefault NotificationPermission = "default"
 )
 
-// DesktopInfo is serialized into window.__MOLCHUAN_DESKTOP_INFO__ by the
+// DesktopInfo is serialized into window.__TRIZANO_DESKTOP_INFO__ by the
 // WebView preload script (matching web/src/lib/desktop.ts).
 type DesktopInfo struct {
 	Platform       string `json:"platform"`

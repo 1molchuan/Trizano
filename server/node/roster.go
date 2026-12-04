@@ -54,7 +54,19 @@ func openRoster(st *store.Store, publish func(*nodev1.Event), sessions *session.
 	for _, s := range stored {
 		v, err := roster.Verify(s)
 		if err != nil {
-			return nil, err
+			// Remove after v0.10.0: clear legacy-domain statements while keeping
+			// roster_root so SyncRoster from the hub replaces them with the new epoch.
+			for _, ls := range stored {
+				if _, lerr := roster.VerifyLegacy(ls); lerr != nil {
+					return nil, err
+				}
+			}
+			if cerr := st.ClearRosterStatements(); cerr != nil {
+				return nil, cerr
+			}
+			slog.Info("cleared legacy roster statements; awaiting SyncRoster from hub")
+			set = roster.NewSet()
+			break
 		}
 		set.Add(v)
 	}

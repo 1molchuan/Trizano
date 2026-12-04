@@ -975,7 +975,7 @@ func (c *conn) handlePermission(id json.RawMessage, params json.RawMessage) erro
 		c.mu.Unlock()
 		if mode != "plan" && mode != "read-only" {
 			cmd := strings.TrimSpace(firstNonEmpty(call.GetShell().GetCommand(), call.Title))
-			if _, ok := isMolchuanOrchInvocation(cmd, c.cliPath); ok {
+			if _, ok := isTrizanoOrchInvocation(cmd, c.cliPath); ok {
 				return c.peer.Reply(id, permissionResult{Outcome: permissionOutcome{Outcome: "selected", OptionID: allowOnceID}})
 			}
 		}

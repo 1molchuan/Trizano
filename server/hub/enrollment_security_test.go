@@ -243,7 +243,7 @@ func TestSecurityChallengeKeyBindingTransientErrorsAndCaps(t *testing.T) {
 		nodeauth.HeaderNodeSignature: {base64.RawURLEncoding.EncodeToString(sigOldKey)},
 	}})
 	if err == nil || resp == nil || resp.StatusCode != http.StatusForbidden || resp.Header.Get(nodeauth.HeaderRevoked) != "1" {
-		t.Errorf("revoked keyA against reused ID: resp=%v (revoked hdr=%q) err=%v, want 403 + X-Molchuan-Revoked: 1",
+		t.Errorf("revoked keyA against reused ID: resp=%v (revoked hdr=%q) err=%v, want 403 + X-Trizano-Revoked: 1",
 			resp, resp.Header.Get(nodeauth.HeaderRevoked), err)
 	}
 

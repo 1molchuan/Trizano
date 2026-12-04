@@ -242,7 +242,7 @@ func TestReverseConnectorRevokedVsTransientErrors(t *testing.T) {
 		backsOff(t, srv, &calls)
 	})
 
-	t.Run("HTTP 403 with X-Molchuan-Revoked: 1 backs off", func(t *testing.T) {
+	t.Run("HTTP 403 with X-Trizano-Revoked: 1 backs off", func(t *testing.T) {
 		var calls atomic.Int32
 		srv := newFakeHub(t, &fakeEnrollServer{
 			onStartConnect: func(req *hubv1.StartNodeConnectRequest) (*hubv1.StartNodeConnectResponse, error) {
