@@ -98,7 +98,7 @@ Aside from standalone desktop mode (which auto-approves itself), every new clien
 2. Confirm the code matches, then approve using either method:
    - **An already-signed-in client**: An approval banner appears at the top of any signed-in browser, desktop, or Android client. Verify the details and click **Approve** (「批准」).
    - **First device on a fresh Hub**: Run `trizano-carbon pairings` (optional, to list pending requests) and `trizano-carbon approve <6-digit-code>` in a terminal on the Hub host.
-3. Within seconds, the new client opens the main view. Subsequent logins use your passkey, biometrics, or local device key without re-pairing. See [Security Model](Security-zh.md) (Chinese) for details on keys and credentials.
+3. Within seconds, the new client opens the main view. Subsequent logins use your passkey, biometrics, or local device key without re-pairing. See [Security Model](Security.md) for details on keys and credentials.
 
 > [!IMPORTANT]
 > **When opening a local Hub in a browser, always use `http://localhost:47900` (or `http://localhost:47910` for standalone desktop)—never `http://127.0.0.1`**. Browser security rules disallow binding WebAuthn passkeys to raw IP addresses, so `127.0.0.1` will block login. For remote access, always use an HTTPS domain or Tailscale Serve URL.
@@ -159,5 +159,5 @@ When an agent modifies files, a `+N −M` diff badge appears in the top-right he
 - **Understand the architecture**: Read [Concepts](Concepts.md) for a concise overview of Hubs, Nodes, Workspaces, Sessions, and Reverse Nodes.
 - **Learn the everyday workflow**: See [Daily Use](Daily-Use.md) for queuing and steering, persistent tmux terminals, IDE mode, multi-session splits, web preview annotations, and the full shortcut reference.
 - **Connect more machines or phones**: Go to [Deployment](Deployment.md) for service templates and SSH, WSL, Windows, and Reverse Node setup.
-- **Coordinate multiple agents**: Explore [Discussion Rooms](Discussion-Rooms-zh.md) (Chinese) and [Multi-Agent Orchestration](Orchestration-zh.md) (Chinese).
+- **Coordinate multiple agents**: Explore [Discussion Rooms](Discussion-Rooms.md) and [Multi-Agent Orchestration](Orchestration.md).
 - **Hit a snag or missing CLI?**: Check [FAQ](FAQ.md).

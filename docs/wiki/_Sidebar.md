@@ -1,11 +1,43 @@
 **English**
 
-- [Home](Home.md)
+**[Home](Home.md)**
+
+**Getting Started**
+
 - [Getting Started](Getting-Started.md)
-- [Concepts](Concepts.md)
+- [Core Concepts](Concepts.md)
 - [Daily Use](Daily-Use.md)
-- [Deployment](Deployment.md)
-- [FAQ](FAQ.md)
+- [FAQ & Troubleshooting](FAQ.md)
+
+**Deployment & Networking**
+
+- [Deployment & Operations](Deployment.md)
+- [Network Topology](Network-Topology.md)
+- [Multi-Entry & Failover](Multi-Entry.md)
+- [Security Model](Security.md)
+
+**Architecture & Nodes**
+
+- [Architecture](Architecture.md)
+- [Event Sync](Event-Sync.md)
+- [Node Internals](Node-Internals.md)
+- [Node Services](Node-Services.md)
+
+**Agents**
+
+- [Agent Drivers](Agent-Drivers.md)
+- [Multi-Agent Orchestration](Orchestration.md)
+- [Discussion Rooms](Discussion-Rooms.md)
+
+**Clients & Development**
+
+- [Client Internals](Client-Internals.md)
+- [Development Guide](Development.md)
+
+**Project & Community**
+
+- [Contributing](Contributing.md)
+- [Project Status & Roadmap](Roadmap.md)
 
 ---
 
@@ -44,3 +76,8 @@
 
 - [客户端实现](Client-Internals-zh.md)
 - [开发指南](Development-zh.md)
+
+**项目与社区**
+
+- [参与贡献](Contributing-zh.md)
+- [项目现状与路线图](Roadmap-zh.md)

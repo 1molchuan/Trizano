@@ -16,26 +16,26 @@ The name comes from the tetrahedral `CT₄` molecule: a carbon atom at the cente
 
 ![Trizano System Architecture](../assets/arch-en.svg)
 
-## Where to Start
+## Where to Start (By Role)
 
-| Goal | Recommended Reading |
+| Reader Role | Recommended Reading |
 |---|---|
-| **First run (5 minutes)** | Follow [Getting Started](Getting-Started.md) to pick a setup path and send your first task, then read [Concepts](Concepts.md) to see how Hubs, Nodes, Workspaces, and Sessions fit together. |
-| **Day-to-day workflow** | [Daily Use](Daily-Use.md) covers the timeline, queuing and steering, approvals, persistent terminals, review diffs, IDE mode, web annotations, client differences, and keyboard shortcuts. Check [FAQ](FAQ.md) first when troubleshooting. |
-| **Self-hosting & operations** | [Deployment](Deployment.md) covers release binaries, common flags, service templates, HTTPS, adding Nodes, and upgrades. For deeper operational detail, see [Network Topology](Network-Topology-zh.md) (Chinese), [Multi-Entry & Failover](Multi-Entry-zh.md) (Chinese), and [Security Model](Security-zh.md) (Chinese). |
-| **Architecture & source code** | See the internals index below. |
+| **First-time user (5 minutes)** | Follow [Getting Started](Getting-Started.md) to pick a setup path and send your first task, then read [Core Concepts](Concepts.md) to see how Hubs, Nodes, Workspaces, and Sessions fit together. |
+| **Daily user** | [Daily Use](Daily-Use.md) covers the timeline, queuing and steering, approvals, persistent terminals, review diffs, IDE mode, web annotations, client differences, and keyboard shortcuts. Check [FAQ & Troubleshooting](FAQ.md) first when troubleshooting. |
+| **Self-hoster & operator** | [Deployment & Operations](Deployment.md) covers release binaries, flags, service templates, HTTPS, adding Nodes, backup/restore, and upgrades; [Network Topology](Network-Topology.md) maps every connection; [Multi-Entry & Failover](Multi-Entry.md) explains active/standby Entries; [Security Model](Security.md) states what is and is not defended. |
+| **Evaluating the project** | Read [Project Status & Roadmap](Roadmap.md) for what works today, known limitations (such as current UI language and release packaging), and planned direction. |
+| **Contributor & developer** | Start with [Contributing](Contributing.md) for issue guidelines, commit/doc conventions, engineering rules, and AGPL-3.0 licensing, then use [Development Guide](Development.md) and the architecture index below. |
 
-### Architecture & Internals (Chinese)
+## Architecture & Internals Index
 
-The deep-dive technical reference pages are currently available in Chinese:
-
-- **System Overview**: [Architecture](Architecture-zh.md) (Chinese), [Event Sync](Event-Sync-zh.md) (Chinese)
-- **Node Daemon**: [Node Internals](Node-Internals-zh.md) (Chinese), [Node Services](Node-Services-zh.md) (Chinese)
-- **Agents**: [Agent Drivers](Agent-Drivers-zh.md) (Chinese), [Multi-Agent Orchestration](Orchestration-zh.md) (Chinese), [Discussion Rooms](Discussion-Rooms-zh.md) (Chinese)
-- **Clients & Development**: [Client Internals](Client-Internals-zh.md) (Chinese), [Development Guide](Development-zh.md) (Chinese)
+- **System Overview**: [Architecture](Architecture.md), [Event Sync](Event-Sync.md)
+- **Node Daemon**: [Node Internals](Node-Internals.md), [Node Services](Node-Services.md)
+- **Agents**: [Agent Drivers](Agent-Drivers.md), [Multi-Agent Orchestration](Orchestration.md), [Discussion Rooms](Discussion-Rooms.md)
+- **Clients & Development**: [Client Internals](Client-Internals.md), [Development Guide](Development.md)
+- **Project & Community**: [Contributing](Contributing.md), [Project Status & Roadmap](Roadmap.md)
 
 ## Other Documentation
 
-Design documents for specific subsystems (technical roadmap, multi-entry design, discussion modes, IDE mode, etc.) live in the repository's `docs/` directory. The Wiki documents how Trizano works today and how to use it; design docs capture historical rationale. When the two diverge, the code and the Wiki take precedence.
+Topic-specific design documents (`docs/tech-route.md`, `docs/decentralization.md`, `docs/decentralization-spec.md`, `docs/discussion-modes.md`, `docs/ide.md`, etc.) live in the repository's `docs/` directory and are written in **Chinese**. The Wiki documents how Trizano works today and how to use it; design docs capture historical rationale. When the two diverge, the code and the Wiki take precedence.
 
-Wiki source files live under `docs/wiki/` in the repository and are reviewed alongside code changes. Submit documentation edits there directly.
+Wiki source files live under `docs/wiki/` in the repository and are reviewed alongside code changes. See [Contributing](Contributing.md) for how to submit documentation edits.

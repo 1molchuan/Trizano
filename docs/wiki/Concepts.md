@@ -66,20 +66,20 @@ Nodes connect to the Hub in one of two directions:
 
 ### Delegation and Subagent Sessions
 
-When a task is too broad for one context—or needs a tool or environment on a different machine—an agent can delegate a subtask to another agent on the same Node or any other online Node. This creates a **Subagent session**. The Node automatically provides orchestration tools and instructions to the agent, and when the Subagent session finishes, its result is delivered back to the parent Session. See [Multi-Agent Orchestration](Orchestration-zh.md) (Chinese).
+When a task is too broad for one context—or needs a tool or environment on a different machine—an agent can delegate a subtask to another agent on the same Node or any other online Node. This creates a **Subagent session**. The Node automatically provides orchestration tools and instructions to the agent, and when the Subagent session finishes, its result is delivered back to the parent Session. See [Multi-Agent Orchestration](Orchestration.md).
 
 ### Discussion Room
 
-A **Discussion Room** is a multi-agent Session: instead of a one-on-one chat, you bring several agents (for example Claude Code, Codex, and Antigravity with distinct roles) into a shared thread. They follow built-in or custom workflows to take turns, critique proposals, vote, and synthesize a conclusion. You can interject at any time or send `/summarize` to wrap up early. See [Discussion Rooms](Discussion-Rooms-zh.md) (Chinese).
+A **Discussion Room** is a multi-agent Session: instead of a one-on-one chat, you bring several agents (for example Claude Code, Codex, and Antigravity with distinct roles) into a shared thread. They follow built-in or custom workflows to take turns, critique proposals, vote, and synthesize a conclusion. You can interject at any time or send `/summarize` to wrap up early. See [Discussion Rooms](Discussion-Rooms.md).
 
 ### Entry and Roster
 
 - **Entry**: A Hub instance that clients connect to. In a single-Hub deployment, "Hub" and "Entry" are the same thing. If you run two Hubs for active/standby redundancy—say one on `mac-mini` at home and one on `vps-1` in the cloud—each is an **Entry**. If your home power or internet drops, desktop and Android clients automatically fail over to the cloud Entry.
-- **Roster**: A cryptographically signed directory shared across Entries that records every authorized client device, Node, and Entry. Approving a new phone or revoking a lost device on one Entry updates the Roster and propagates across all Entries and Nodes automatically. See [Multi-Entry & Failover](Multi-Entry-zh.md) (Chinese).
+- **Roster**: A cryptographically signed directory shared across Entries that records every authorized client device, Node, and Entry. Approving a new phone or revoking a lost device on one Entry updates the Roster and propagates across all Entries and Nodes automatically. See [Multi-Entry & Failover](Multi-Entry.md).
 
 ### Builds and Auto-Update
 
-Every Node reports its `trizano-h3` version and build fingerprint (first 12 characters of its SHA-256) when connecting. Whenever the Hub carries a newer Node binary, it automatically upgrades the Node as soon as no Turns are actively running—keeping Hub and Node protocols aligned without manual SSH maintenance. See [Node Internals](Node-Internals-zh.md) (Chinese).
+Every Node reports its `trizano-h3` version and build fingerprint (first 12 characters of its SHA-256) when connecting. Whenever the Hub carries a newer Node binary, it automatically upgrades the Node as soon as no Turns are actively running—keeping Hub and Node protocols aligned without manual SSH maintenance. See [Node Internals](Node-Internals.md).
 
 ---
 
@@ -101,4 +101,4 @@ Here is how those pieces work together in practice:
 
 - Already installed and ready to learn the daily features: read [Daily Use](Daily-Use.md).
 - Ready to deploy an always-on Hub and add remote hosts: read [Deployment](Deployment.md).
-- Want the low-level protocol and topology details: see [Architecture](Architecture-zh.md) (Chinese) and [Network Topology](Network-Topology-zh.md) (Chinese).
+- Want the low-level protocol and topology details: see [Architecture](Architecture.md) and [Network Topology](Network-Topology.md).
