@@ -9,6 +9,7 @@ import { TerminalState } from "@molchuan/proto/node/v1/terminal";
 import { ScriptIcon, ScriptSource, type ProjectScript, type Workspace } from "@molchuan/proto/node/v1/workspace";
 
 import { editorModels } from "~/components/editor";
+import { ideLayout } from "~/components/ide/layout";
 import { nodeApi } from "~/rpc/client";
 import { panes, wsKey } from "~/state/panes";
 import { useAppStore } from "~/state/store";
@@ -60,10 +61,20 @@ export interface RunScriptOptions {
   line?: number;
 }
 
+function showTerminal(scope: string, key: string, name: string) {
+  if (panes.isIde(key)) {
+    panes.setTerminal(key, name);
+    ideLayout.set({ panel: true });
+    return;
+  }
+  panes.openTerminal(scope, key, name);
+}
+
 /**
- * Runs script in a terminal pane. For workspace commands, focuses an already
- * running terminal of that script; for file-bound runs, saves unsaved editor
- * edits first and starts a fresh terminal with file and line.
+ * Runs script in a terminal pane, or the IDE window's bottom terminal panel.
+ * For workspace commands, focuses an already running terminal of that script;
+ * for file-bound runs, saves unsaved editor edits first and starts a fresh
+ * terminal with file and line.
  */
 export async function runScript(
   nodeId: string,
@@ -91,15 +102,15 @@ export async function runScript(
         line: opts.line ?? 0,
       }),
     );
-    if (res) panes.openTerminal(scope, key, res.terminal!.name);
+    if (res) showTerminal(scope, key, res.terminal!.name);
     return;
   }
   const running = Object.values(useAppStore.getState().nodes[nodeId]!.terminals).find(
     (t) => t.workspace === workspace.name && t.script === script.id && t.state === TerminalState.RUNNING,
   );
-  if (running) return panes.openTerminal(scope, key, running.name);
+  if (running) return showTerminal(scope, key, running.name);
   const res = await attempt(`无法运行「${script.name}」`, () =>
     nodeApi(nodeId).terminals.createTerminal({ workspace: workspace.name, script: script.id }),
   );
-  if (res) panes.openTerminal(scope, key, res.terminal!.name);
+  if (res) showTerminal(scope, key, res.terminal!.name);
 }

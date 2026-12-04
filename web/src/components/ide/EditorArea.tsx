@@ -11,6 +11,7 @@ import { ideLayout } from "~/components/ide/layout";
 import { FileBreadcrumb } from "~/components/panes/files/FileBreadcrumb";
 import { FileMenuItems } from "~/components/panes/files/FileMenuItems";
 import { FileTabs } from "~/components/panes/files/FileTabs";
+import { RunButton } from "~/components/panes/files/RunButton";
 import { closeFileTab, ExternalPath, OpenFile, saveFile, useEditsFile } from "~/components/panes/files/FileEditor";
 import { filesView } from "~/components/panes/files/files";
 import { Hint } from "~/components/ui/hint";
@@ -68,6 +69,9 @@ export function EditorArea(props: {
             onSelect={(path) => panes.selectFile(key, path)}
             onClose={(path) => void closeFileTab(key, path)}
           />
+          {files.active && !isExternalPath(files.active) && (
+            <RunButton nodeId={nodeId} scope={props.scope ?? `ide:${key}`} workspace={workspace} path={files.active} active />
+          )}
           {props.scope !== undefined && <FollowToggle scope={props.scope} />}
         </div>
       )}
@@ -124,7 +128,7 @@ function FollowToggle({ scope }: { scope: string }) {
         aria-pressed={on}
         onClick={() => panes.setFollowAgent(scope, !on)}
         className={cn(
-          "ms-auto inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+          "inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
           on ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/70 hover:text-foreground",
         )}
       >
