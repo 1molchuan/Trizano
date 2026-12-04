@@ -9,15 +9,16 @@ import { CheckIcon, ChevronDownIcon, PlusIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type JSX, type ReactNode } from "react";
 
 import type { Agent } from "@molchuan/proto/node/v1/agent";
-import { TaskState, type Session } from "@molchuan/proto/node/v1/session";
+import type { Session } from "@molchuan/proto/node/v1/session";
 import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
 import { AgentIcon } from "~/components/AgentIcon";
 import { StatusDot, useSessionStatus } from "~/components/SessionBits";
-import { Composer, ReadOnlySubagentComposer, SessionComposer } from "~/components/session/composer/Composer";
+import { Composer, SessionComposer } from "~/components/session/composer/Composer";
 import { ModelPicker } from "~/components/session/composer/ModelPicker";
 import { ModeMenu } from "~/components/session/composer/ModeMenu";
 import { PlanToggle } from "~/components/session/composer/PlanToggle";
+import { DelegatedSubagentComposer, NativeSubagentComposer } from "~/components/session/composer/SubagentComposers";
 import { SubagentOverlay } from "~/components/session/timeline/SubagentOverlay";
 import { Timeline } from "~/components/session/timeline/Timeline";
 import { useSessionHandlers } from "~/components/session/useSessionHandlers";
@@ -36,7 +37,7 @@ import { nodeApi } from "~/rpc/client";
 import { annotationsStore, useScopeAnnotations } from "~/state/annotations";
 import { updateDraft, useDraft } from "~/state/drafts";
 import { panes, wsKey } from "~/state/panes";
-import { sessionIdOf, timelineKey, useAppStore, useNode, useSession, useTasks, useTimeline } from "~/state/store";
+import { sessionIdOf, timelineKey, useAppStore, useNode, useSession, useTimeline } from "~/state/store";
 import { loadTimeline, openTimeline, putSession } from "~/state/sync";
 import { attempt } from "~/state/toast";
 
@@ -191,7 +192,7 @@ function PanelChat({ nodeId, agents, sessionName }: { nodeId: string; agents: Ag
       <div className="chat-lane pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-linear-to-t from-50% from-background to-transparent pb-3">
         <div className="chat-content pointer-events-auto">
           {activeSubagent?.kind === "session" ? (
-            <PanelDelegatedComposer
+            <DelegatedSubagentComposer
               nodeId={activeSubagent.nodeId}
               sessionName={activeSubagent.session}
               scope={scope}
@@ -199,7 +200,7 @@ function PanelChat({ nodeId, agents, sessionName }: { nodeId: string; agents: Ag
               onHeightChange={setComposerHeight}
             />
           ) : activeSubagent?.kind === "native" ? (
-            <PanelNativeComposer
+            <NativeSubagentComposer
               nodeId={nodeId}
               sessionName={sessionName}
               toolItemId={activeSubagent.toolItem}
@@ -227,76 +228,6 @@ function PanelChat({ nodeId, agents, sessionName }: { nodeId: string; agents: Ag
         </div>
       </div>
     </div>
-  );
-}
-
-function PanelDelegatedComposer({
-  nodeId,
-  sessionName,
-  scope,
-  onOpenSubagent,
-  onHeightChange,
-}: {
-  nodeId: string;
-  sessionName: string;
-  scope: string;
-  onOpenSubagent: (ref: SubagentRef) => void;
-  onHeightChange: (px: number) => void;
-}) {
-  const node = useNode(nodeId);
-  const session = useSession(nodeId, sessionName);
-  const timeline = useTimeline(nodeId, sessionName);
-  const handlers = useSessionHandlers(nodeId, sessionName, scope);
-  const agent = node?.agents.find((a) => a.id === session?.agent);
-
-  if (!session) {
-    return <ReadOnlySubagentComposer message="子代理会话不可用，关闭浮层后可在主会话继续" onHeightChange={onHeightChange} />;
-  }
-
-  return (
-    <SessionComposer
-      key={`${nodeId}/${sessionName}`}
-      nodeId={nodeId}
-      session={session}
-      agent={agent}
-      items={timeline?.items}
-      onAnswer={handlers.onAnswer}
-      onReview={(path) => (path ? panes.openFile(scope, wsKey(nodeId, session.workspace), path) : panes.open(scope, "files"))}
-      markdown={handlers}
-      placeholder="继续和子代理对话"
-      onOpenSubagent={onOpenSubagent}
-      onHeightChange={onHeightChange}
-    />
-  );
-}
-
-function PanelNativeComposer({
-  nodeId,
-  sessionName,
-  toolItemId,
-  onHeightChange,
-}: {
-  nodeId: string;
-  sessionName: string;
-  toolItemId: string;
-  onHeightChange: (px: number) => void;
-}) {
-  const tasks = useTasks(nodeId, sessionName);
-  const task = tasks.find((t) => t.toolItem === toolItemId);
-  const canStop = task?.state === TaskState.RUNNING && task.stoppable;
-
-  return (
-    <ReadOnlySubagentComposer
-      message="原生子代理不支持直接追问，关闭浮层后可在主会话继续"
-      onStop={
-        canStop
-          ? async () => {
-              await attempt("无法停止子代理", () => nodeApi(nodeId).sessions.stopTask({ name: task.name }));
-            }
-          : undefined
-      }
-      onHeightChange={onHeightChange}
-    />
   );
 }
 
