@@ -95,7 +95,7 @@ const SCOPES: { value: DiffScope; label: string; empty: string }[] = [
   { value: "session", label: "待审阅", empty: "没有待审阅的改动" },
 ];
 
-type Result = { files: DiffFile[]; truncated: boolean } | { error: string };
+type Result = { files: DiffFile[]; patch: string; truncated: boolean } | { error: string };
 
 interface DiffSummary {
   files: (TreeFile & { path: string })[];
@@ -189,8 +189,9 @@ export function DiffPane({ scope, nodeId, workspace, worktree }: Pick<PaneProps,
     fetched + tick,
   );
   const result: Result | undefined =
-    diffScope !== "session" && gitSummary?.files.length === 0 ? { files: [], truncated: false } : fetchedDiff;
+    diffScope !== "session" && gitSummary?.files.length === 0 ? { files: [], patch: "", truncated: false } : fetchedDiff;
   const files = result && "files" in result ? result.files : undefined;
+  const patch = result && "patch" in result ? result.patch : "";
 
   const collapsedSetting = useSetting("diffCollapsed");
   const [fold, setFold] = useState(() => ({ all: collapsedSetting, flipped: new Set<string>() }));
@@ -401,6 +402,14 @@ export function DiffPane({ scope, nodeId, workspace, worktree }: Pick<PaneProps,
   // In all the changes a file staged and changed again since has hunks of both, which only their own scopes tell apart.
   const mixed = writableGit && diffScope === "all" && stagedPaths.some((p) => unstagedPaths.includes(p));
 
+  const copyGitApply = patch
+    ? () =>
+        void attempt("无法复制 git apply 命令", async () => {
+          await navigator.clipboard.writeText(gitApplyCommand(patch));
+          toast("已复制 git apply 命令", undefined, { tone: "success", duration: 2000 });
+        })
+    : undefined;
+
   return (
     <PaneFrame
       scope={scope}
@@ -425,7 +434,7 @@ export function DiffPane({ scope, nodeId, workspace, worktree }: Pick<PaneProps,
               setTick((t) => t + 1);
             }}
           />
-          <DiffMenu onFoldAll={(all) => setFold({ all, flipped: new Set() })} />
+          <DiffMenu onFoldAll={(all) => setFold({ all, flipped: new Set() })} onCopyGitApply={copyGitApply} />
         </>
       }
       toolbar={
@@ -658,6 +667,24 @@ function statusFileChange(f: GitFile, scope: "all" | "staged" | "unstaged"): Tre
   return gitChangeKind(f.staged !== GitChange.UNSPECIFIED ? f.staged : f.unstaged);
 }
 
+function reviewFilesPatch(files: DiffFile[]): string {
+  return files
+    .filter((f) => !f.binary && !f.truncated && f.hunks.length > 0)
+    .map((f) => {
+      const from = f.change === "added" ? "/dev/null" : `a/${f.path}`;
+      const to = f.change === "deleted" ? "/dev/null" : `b/${f.path}`;
+      return `diff --git a/${f.path} b/${f.path}\n--- ${from}\n+++ ${to}\n${f.hunks.map((h) => h.raw).join("")}`;
+    })
+    .join("");
+}
+
+function gitApplyCommand(patch: string): string {
+  let marker = "EOF";
+  while (patch.split("\n").includes(marker)) marker += "_EOF";
+  const body = patch.endsWith("\n") ? patch : `${patch}\n`;
+  return `git apply <<'${marker}'\n${body}${marker}`;
+}
+
 function emptyText(scope: DiffScope): string {
   return SCOPES.find((s) => s.value === scope)?.empty ?? "这个提交没有改动文件";
 }
@@ -766,7 +793,7 @@ function useDiff(
         return reviewDiffFile(f, await nodeApi(nodeId).review.getReviewFile({ workspace, path: f.path }));
       }),
     ).then(
-      (files) => live && setReviewFetched({ key: reviewKey, result: { files, truncated: false } }),
+      (files) => live && setReviewFetched({ key: reviewKey, result: { files, patch: reviewFilesPatch(files), truncated: false } }),
       (err) => live && setReviewFetched({ key: reviewKey, result: { error: ConnectError.from(err).rawMessage } }),
     );
     return () => {
@@ -809,7 +836,7 @@ function useDiff(
             return file;
           });
           parsed.current = next;
-          setFetched({ request, result: { files, truncated: res.truncated } });
+          setFetched({ request, result: { files, patch: res.unifiedDiff, truncated: res.truncated } });
         },
         (err) => {
           if (!live) return;
@@ -825,7 +852,7 @@ function useDiff(
   if (scope === "session") {
     if (!review) return undefined;
     if (review.availability === ReviewAvailability.TOO_LARGE) return { error: "此目录无法审阅" };
-    if (review.files.length === 0) return { files: [], truncated: false };
+    if (review.files.length === 0) return { files: [], patch: "", truncated: false };
     return reviewFetched?.key === reviewKey ? reviewFetched.result : undefined;
   }
   return ready && fetched?.request === request ? fetched.result : undefined;
@@ -952,7 +979,7 @@ function ScopeSelect(p: {
   );
 }
 
-function DiffMenu({ onFoldAll }: { onFoldAll: (collapsed: boolean) => void }) {
+function DiffMenu({ onFoldAll, onCopyGitApply }: { onFoldAll: (collapsed: boolean) => void; onCopyGitApply?: () => void }) {
   const layout = useSetting("diffLayout");
   const ignoreWhitespace = useSetting("diffIgnoreWhitespace");
   return (
@@ -963,7 +990,7 @@ function DiffMenu({ onFoldAll }: { onFoldAll: (collapsed: boolean) => void }) {
       >
         <EllipsisIcon />
       </MenuTrigger>
-      <MenuPopup align="end" className="w-44">
+      <MenuPopup align="end" className="w-48">
         <MenuItem onClick={() => onFoldAll(false)}>全部展开</MenuItem>
         <MenuItem onClick={() => onFoldAll(true)}>全部折叠</MenuItem>
         <MenuSeparator />
@@ -975,6 +1002,10 @@ function DiffMenu({ onFoldAll }: { onFoldAll: (collapsed: boolean) => void }) {
         <MenuCheckboxItem checked={ignoreWhitespace} onCheckedChange={(v) => setSetting("diffIgnoreWhitespace", v)}>
           忽略空白
         </MenuCheckboxItem>
+        <MenuSeparator />
+        <MenuItem disabled={!onCopyGitApply} onClick={onCopyGitApply}>
+          复制 git apply 命令
+        </MenuItem>
       </MenuPopup>
     </Menu>
   );
