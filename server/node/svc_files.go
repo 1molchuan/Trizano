@@ -84,6 +84,26 @@ func (s fileService) SearchFiles(ctx context.Context, req *nodev1.SearchFilesReq
 	return &nodev1.SearchFilesResponse{Matches: matches}, nil
 }
 
+func (s fileService) SearchContent(ctx context.Context, req *nodev1.SearchContentRequest) (*nodev1.SearchContentResponse, error) {
+	dir, err := s.n.workspaces.Path(req.Workspace)
+	if err != nil {
+		return nil, err
+	}
+	maxMatches, err := limit(req.MaxMatches, 500)
+	if err != nil {
+		return nil, err
+	}
+	return fileIndex.SearchContent(ctx, dir, files.GrepOptions{
+		Query:         req.Query,
+		Regex:         req.Regex,
+		CaseSensitive: req.CaseSensitive,
+		WholeWord:     req.WholeWord,
+		IncludeGlob:   req.IncludeGlob,
+		ExcludeGlob:   req.ExcludeGlob,
+		MaxMatches:    maxMatches,
+	})
+}
+
 // limit is a request's limit on how many it lists, def when 0.
 func limit(n int32, def int) (int, error) {
 	if n < 0 {

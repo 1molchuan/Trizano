@@ -32,6 +32,8 @@ const (
 	FileServiceWriteFileProcedure = "/molchuan.node.v1.FileService/WriteFile"
 	// FileServiceSearchFilesProcedure is the procedure name of the FileService's SearchFiles RPC.
 	FileServiceSearchFilesProcedure = "/molchuan.node.v1.FileService/SearchFiles"
+	// FileServiceSearchContentProcedure is the procedure name of the FileService's SearchContent RPC.
+	FileServiceSearchContentProcedure = "/molchuan.node.v1.FileService/SearchContent"
 	// FileServiceReadExternalFileProcedure is the procedure name of the FileService's ReadExternalFile
 	// RPC.
 	FileServiceReadExternalFileProcedure = "/molchuan.node.v1.FileService/ReadExternalFile"
@@ -66,6 +68,13 @@ var (
 			Procedure:  FileServiceSearchFilesProcedure,
 		}
 	})
+	fileServiceSearchContentSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_file_proto.Services().ByName("FileService").Methods().ByName("SearchContent"),
+			Procedure:  FileServiceSearchContentProcedure,
+		}
+	})
 	fileServiceReadExternalFileSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -86,6 +95,9 @@ type FileServiceClient interface {
 	// Fuzzy-matches the paths of a workspace's files and directories, as for an
 	// @ mention or a file picker. Files git ignores are left out.
 	SearchFiles(context.Context, *v1.SearchFilesRequest) (*v1.SearchFilesResponse, error)
+	// Searches text files of a workspace for lines matching query. Binary files,
+	// files over 1 MiB, and files git ignores are skipped.
+	SearchContent(context.Context, *v1.SearchContentRequest) (*v1.SearchContentResponse, error)
 	// Reads a file outside the workspaces, as for a plan or report an agent
 	// wrote to ~/.claude/plans or /tmp. Where its symlinks lead must lie in a
 	// workspace, a session's worktree or a directory agents write to
@@ -112,6 +124,9 @@ type FileServiceHandler interface {
 	// Fuzzy-matches the paths of a workspace's files and directories, as for an
 	// @ mention or a file picker. Files git ignores are left out.
 	SearchFiles(context.Context, *v1.SearchFilesRequest) (*v1.SearchFilesResponse, error)
+	// Searches text files of a workspace for lines matching query. Binary files,
+	// files over 1 MiB, and files git ignores are skipped.
+	SearchContent(context.Context, *v1.SearchContentRequest) (*v1.SearchContentResponse, error)
 	// Reads a file outside the workspaces, as for a plan or report an agent
 	// wrote to ~/.claude/plans or /tmp. Where its symlinks lead must lie in a
 	// workspace, a session's worktree or a directory agents write to
@@ -130,6 +145,7 @@ func RegisterFileServiceHandler(server *connect.Server, svc FileServiceHandler) 
 		connect.Method{Spec: fileServiceReadFileSpec(), Handler: adapter.readFile},
 		connect.Method{Spec: fileServiceWriteFileSpec(), Handler: adapter.writeFile},
 		connect.Method{Spec: fileServiceSearchFilesSpec(), Handler: adapter.searchFiles},
+		connect.Method{Spec: fileServiceSearchContentSpec(), Handler: adapter.searchContent},
 		connect.Method{Spec: fileServiceReadExternalFileSpec(), Handler: adapter.readExternalFile},
 	)
 }
@@ -151,6 +167,10 @@ func (UnimplementedFileServiceHandler) WriteFile(context.Context, *v1.WriteFileR
 
 func (UnimplementedFileServiceHandler) SearchFiles(context.Context, *v1.SearchFilesRequest) (*v1.SearchFilesResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.FileService.SearchFiles is not implemented")
+}
+
+func (UnimplementedFileServiceHandler) SearchContent(context.Context, *v1.SearchContentRequest) (*v1.SearchContentResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.FileService.SearchContent is not implemented")
 }
 
 func (UnimplementedFileServiceHandler) ReadExternalFile(context.Context, *v1.ReadExternalFileRequest) (*v1.ReadExternalFileResponse, error) {
@@ -188,6 +208,14 @@ func (c *fileServiceClient) WriteFile(ctx context.Context, req *v1.WriteFileRequ
 func (c *fileServiceClient) SearchFiles(ctx context.Context, req *v1.SearchFilesRequest) (*v1.SearchFilesResponse, error) {
 	var res v1.SearchFilesResponse
 	if err := c.client.CallUnary(ctx, fileServiceSearchFilesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *fileServiceClient) SearchContent(ctx context.Context, req *v1.SearchContentRequest) (*v1.SearchContentResponse, error) {
+	var res v1.SearchContentResponse
+	if err := c.client.CallUnary(ctx, fileServiceSearchContentSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -245,6 +273,18 @@ func (h fileServiceHandler) searchFiles(ctx context.Context, _ connect.Spec, str
 		return err
 	}
 	res, err := h.svc.SearchFiles(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h fileServiceHandler) searchContent(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SearchContentRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SearchContent(ctx, &req)
 	if err != nil {
 		return err
 	}
