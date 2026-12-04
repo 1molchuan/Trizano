@@ -48,6 +48,7 @@ function node(id: string, workspaces: string[], sessions: Session[]): NodeData {
     browserTabs: {},
     tasks: {},
     settings: undefined,
+    rateLimits: {},
   };
 }
 

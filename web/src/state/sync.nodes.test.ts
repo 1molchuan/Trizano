@@ -53,6 +53,7 @@ vi.mock("~/rpc/client", async () => {
         terminals: { listTerminals: answer({ terminals: [] }) },
         browser: { listTabs: answer({ tabs: [] }) },
         system: { getSettings: answer({ settings: undefined }) },
+        usage: { getRateLimits: answer({ agents: [] }) },
       };
     },
   };

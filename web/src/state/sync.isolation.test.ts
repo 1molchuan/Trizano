@@ -49,6 +49,7 @@ vi.mock("~/rpc/client", () => ({
     terminals: { listTerminals: async () => ({ terminals: [] }) },
     browser: { listTabs: async () => ({ tabs: [] }) },
     system: { getSettings: async () => ({ settings: undefined }) },
+    usage: { getRateLimits: async () => ({ agents: [] }) },
   }),
 }));
 
@@ -63,6 +64,7 @@ const nodeData = (): NodeData => ({
   browserTabs: {},
   tasks: {},
   settings: undefined,
+  rateLimits: {},
 });
 const view = (rev: bigint, earlierTurns = 0): GetSessionViewResponse =>
   create(GetSessionViewResponseSchema, {

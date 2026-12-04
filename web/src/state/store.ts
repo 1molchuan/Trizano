@@ -10,6 +10,7 @@ import type { Item } from "@molchuan/proto/node/v1/item";
 import type { FileChangeTotals, Session, Task } from "@molchuan/proto/node/v1/session";
 import type { NodeSettings } from "@molchuan/proto/node/v1/system";
 import type { Terminal } from "@molchuan/proto/node/v1/terminal";
+import type { AgentRateLimits } from "@molchuan/proto/node/v1/usage";
 import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 
 import type { DesktopState } from "~/lib/desktop";
@@ -28,6 +29,8 @@ export interface NodeData {
   /** Tasks of every session, by Task.name. */
   tasks: Record<string, Task>;
   settings: NodeSettings | undefined;
+  /** Latest account rate limits reported by each agent on this node, by agent id. */
+  rateLimits: Record<string, AgentRateLimits>;
 }
 
 /** An opened session's timeline at revision rev. */

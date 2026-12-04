@@ -319,6 +319,7 @@ describe("Timeline", () => {
             browserTabs: existing?.browserTabs ?? {},
             tasks: existing?.tasks ?? {},
             settings: existing?.settings,
+            rateLimits: existing?.rateLimits ?? {},
             sessions: {
               ...existing?.sessions,
               [sessionName]: create(SessionSchema, { name: sessionName, state, attention }),
@@ -541,6 +542,7 @@ describe("Timeline", () => {
           },
           sessions: {},
           settings: undefined,
+          rateLimits: {},
         },
       },
     });
