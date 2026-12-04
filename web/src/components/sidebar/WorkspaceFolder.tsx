@@ -2,7 +2,7 @@
 // apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx.
 
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ChevronDownIcon, CodeXmlIcon, CopyIcon, DownloadIcon, FolderIcon, ListChecksIcon, PlusIcon, SquarePenIcon, Trash2Icon } from "lucide-react";
+import { ChevronDownIcon, CodeXmlIcon, CopyIcon, DownloadIcon, FolderIcon, ListChecksIcon, PlusIcon, SquarePenIcon, SquareTerminalIcon, Trash2Icon } from "lucide-react";
 import { useState, type ReactElement } from "react";
 
 import type { Session } from "@molchuan/proto/node/v1/session";
@@ -24,7 +24,8 @@ import { useAppStore, useNode } from "~/state/store";
 import { attempt } from "~/state/toast";
 
 import { SHOWN, sessionKey, subtreeStats, type DelegationIndex, type Placed } from "./model";
-import { SessionRow, TerminalRow } from "./SessionRow";
+import { SessionRow } from "./SessionRow";
+import { TerminalRow } from "./TerminalRow";
 import { folderKey, sidebarView, useSidebarView } from "./view";
 
 /** A workspace with its sessions (nested delegation trees) and agent terminals. */
@@ -38,15 +39,21 @@ export function WorkspaceFolder(props: {
   searching: boolean;
 }) {
   const { nodeId, workspace, sessions, terminals, delegation, searching } = props;
+  const navigate = useNavigate();
   const key = folderKey(nodeId, workspace.name);
   const collapsed = useSidebarView((s) => s.folded[key] ?? false);
   const all = useSidebarView((s) => s.more[key] ?? false);
   const shown = searching || all ? sessions : sessions.slice(0, SHOWN);
   const open = searching || !collapsed;
 
+  const openTerminal = async () => {
+    const res = await attempt("无法打开终端", () => nodeApi(nodeId).terminals.createTerminal({ workspace: workspace.name }));
+    if (res) void navigate({ to: "/t/$node/$terminal", params: { node: nodeId, terminal: res.terminal!.name.slice("terminals/".length) } });
+  };
+
   return (
     <li className="group/workspace-folder relative list-none">
-      <WorkspaceMenu nodeId={nodeId} workspace={workspace}>
+      <WorkspaceMenu nodeId={nodeId} workspace={workspace} onOpenTerminal={() => void openTerminal()}>
         <button
           type="button"
           aria-expanded={open}
@@ -62,7 +69,17 @@ export function WorkspaceFolder(props: {
           <ChevronDownIcon className={cn("size-3 shrink-0 text-sidebar-muted-foreground transition-transform", !open && "-rotate-90")} />
         </button>
       </WorkspaceMenu>
-      <span className="absolute top-1 right-6 opacity-0 focus-within:opacity-100 group-hover/workspace-folder:opacity-100 pointer-coarse:opacity-100">
+      <span className="absolute top-1 right-6 flex items-center gap-0.5 opacity-0 focus-within:opacity-100 group-hover/workspace-folder:opacity-100 pointer-coarse:opacity-100">
+        <Hint label="打开终端">
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label={`在 ${workspace.title} 打开终端`}
+            onClick={() => void openTerminal()}
+          >
+            <SquareTerminalIcon />
+          </Button>
+        </Hint>
         <Hint label="新会话">
           <Button
             variant="ghost"
@@ -170,7 +187,17 @@ export function SessionTreeBranch({
 }
 
 /** The workspace header's context menu. */
-function WorkspaceMenu({ nodeId, workspace, children }: { nodeId: string; workspace: Workspace; children: ReactElement }) {
+function WorkspaceMenu({
+  nodeId,
+  workspace,
+  onOpenTerminal,
+  children,
+}: {
+  nodeId: string;
+  workspace: Workspace;
+  onOpenTerminal: () => void;
+  children: ReactElement;
+}) {
   const node = useNode(nodeId)!;
   const editor = useSetting("editor");
   const canOpenIn = useCanOpenIn();
@@ -198,6 +225,10 @@ function WorkspaceMenu({ nodeId, workspace, children }: { nodeId: string; worksp
           <ContextMenuItem onClick={() => void navigate({ to: "/", search: { node: nodeId, workspace: workspace.name } })}>
             <SquarePenIcon />
             在此新建会话
+          </ContextMenuItem>
+          <ContextMenuItem onClick={onOpenTerminal}>
+            <SquareTerminalIcon />
+            打开终端
           </ContextMenuItem>
           {canOpenIn && (
             <ContextMenuItem onClick={() => openIn(editor, node.node, workspace.path, { directory: true })}>

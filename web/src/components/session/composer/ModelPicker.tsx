@@ -1,6 +1,6 @@
 // Adapted from t3code (MIT License, see web/LICENSE-t3code): apps/web/src/components/chat/ProviderModelPicker.tsx.
 
-import { WorkflowIcon, ZapIcon } from "lucide-react";
+import { SquareTerminalIcon, WorkflowIcon, ZapIcon } from "lucide-react";
 import { useRef, useState, type KeyboardEvent, type RefObject } from "react";
 
 import { timestampMs } from "@bufbuild/protobuf/wkt";
@@ -65,6 +65,7 @@ export function ModelPicker({
   agents,
   lockedAgent,
   onHandoffAgent,
+  onOpenNativeCli,
   value,
   onChange,
   busy,
@@ -74,6 +75,7 @@ export function ModelPicker({
   agents: Agent[]; // every agent of the node, unavailable ones too
   lockedAgent?: string; // a session switches agent via Context Handoff when onHandoffAgent is passed
   onHandoffAgent?: (agentId: string) => void;
+  onOpenNativeCli?: (agent: Agent) => void;
   value: ModelChoice;
   onChange: (next: ModelChoice) => void;
   busy?: boolean;
@@ -121,6 +123,7 @@ export function ModelPicker({
           agents={agents}
           lockedAgent={lockedAgent}
           onHandoffAgent={onHandoffAgent}
+          onOpenNativeCli={onOpenNativeCli}
           value={value}
           onChange={onChange}
           onClose={() => setOpen(false)}
@@ -153,6 +156,7 @@ function PickerBody({
   agents,
   lockedAgent,
   onHandoffAgent,
+  onOpenNativeCli,
   value,
   onChange,
   onClose,
@@ -162,6 +166,7 @@ function PickerBody({
   agents: Agent[];
   lockedAgent: string | undefined;
   onHandoffAgent?: (agentId: string) => void;
+  onOpenNativeCli?: (agent: Agent) => void;
   value: ModelChoice;
   onChange: (next: ModelChoice) => void;
   onClose: () => void;
@@ -281,7 +286,30 @@ function PickerBody({
           <EffortColumn model={modelOf(targetAgent, target.model)} layout={layout} values={target.options} onChange={setOption} />
         </div>
       </div>
-      <PickerFooter layout={layout} values={target.options} warning={targetAgent.warning} onChange={setOption} />
+      <PickerFooter
+        layout={layout}
+        values={target.options}
+        warning={targetAgent.warning}
+        action={
+          onOpenNativeCli && agent.unavailableReason === "" ? (
+            <Hint label={`在独立终端启动 ${agent.title} 原版 CLI`}>
+              <Button
+                variant="ghost"
+                size="xs"
+                className="text-muted-foreground hover:text-foreground"
+                onClick={() => {
+                  onClose();
+                  onOpenNativeCli(agent);
+                }}
+              >
+                <SquareTerminalIcon />
+                原版 CLI
+              </Button>
+            </Hint>
+          ) : undefined
+        }
+        onChange={setOption}
+      />
     </div>
   );
 }

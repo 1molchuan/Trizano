@@ -188,7 +188,7 @@ export function useSessionActions(
       },
     !isDiscussionSession(session) && {
       id: "native",
-      label: "在终端打开原生界面",
+      label: "在终端打开原版 CLI",
       icon: SquareTerminalIcon,
       disabled: !agent || agent.unavailableReason !== "",
       run: () => void openNative(),

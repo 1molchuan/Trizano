@@ -107,7 +107,7 @@ export function matching<T extends { title: string }>(groups: Map<string, T[]>, 
 }
 
 /**
- * What a machine's folder lists: its top-level sessions and agent terminals by
+ * What a machine's folder lists: its top-level sessions and live terminals by
  * workspace, and the workspaces it shows. A search keeps only the matches and
  * the workspaces holding them, so a machine with none shows nothing.
  */
@@ -117,7 +117,14 @@ export function nodeFolderLists(nodeId: string, data: NodeData, sort: SessionSor
   const sessions = query
     ? matching(grouped, query)
     : new Map([...grouped].map(([ws, list]) => [ws, list.filter((s) => !nested.has(sessionKey(nodeId, s.name)))] as const));
-  const terminals = matching(groupByWorkspace(Object.values(data.terminals).filter((t) => t.agent !== "")), query);
+  const terminals = matching(
+    groupByWorkspace(
+      Object.values(data.terminals).sort(
+        (a, b) => (a.createTime ? timestampMs(a.createTime) : 0) - (b.createTime ? timestampMs(b.createTime) : 0),
+      ),
+    ),
+    query,
+  );
   const shown = query ? workspaces.filter((ws) => sessions.has(ws.name) || terminals.has(ws.name)) : workspaces;
   return { workspaces, sessions, terminals, shown };
 }

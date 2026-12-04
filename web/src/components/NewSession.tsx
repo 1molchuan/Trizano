@@ -251,10 +251,17 @@ export function NewSession({
     return true;
   };
 
+  /** Opens a plain shell terminal in the selected workspace. */
+  const openTerminal = async () => {
+    if (!nodeId || !workspace) return;
+    const res = await attempt("无法打开终端", () => nodeApi(nodeId).terminals.createTerminal({ workspace: workspace.name }));
+    if (res) void navigate({ to: "/t/$node/$terminal", params: { node: nodeId, terminal: res.terminal!.name.slice("terminals/".length) } });
+  };
+
   /** Runs the agent's own CLI in a terminal instead of a structured session. */
-  const openNative = async () => {
-    if (!nodeId || !workspace || !agent) return;
-    const res = await attempt("无法打开终端", () => nodeApi(nodeId).terminals.createTerminal({ workspace: workspace.name, agent: agent.id }));
+  const openNative = async (agentId: string) => {
+    if (!nodeId || !workspace) return;
+    const res = await attempt("无法打开终端", () => nodeApi(nodeId).terminals.createTerminal({ workspace: workspace.name, agent: agentId }));
     if (res) void navigate({ to: "/t/$node/$terminal", params: { node: nodeId, terminal: res.terminal!.name.slice("terminals/".length) } });
   };
 
@@ -299,20 +306,24 @@ export function NewSession({
           )}
         </div>
         {!isMobile && <IdeButton nodeId={nodeId} workspace={workspace?.name} />}
-        {ready && (
+        {(ready || (node && workspace)) && (
           <div className="flex shrink-0 items-center gap-1">
-            <Hint label="只读扫描并导入 ~/.claude 与 ~/.codex 下的原生 CLI 会话" side="bottom">
-              <Button variant="ghost" size="chip" className="text-muted-foreground hover:text-foreground" onClick={() => setImporting(true)}>
-                <DownloadIcon />
-                <span className="hidden sm:inline">导入本机会话</span>
-              </Button>
-            </Hint>
-            <Hint label="在独立终端直接启动原版 CLI" side="bottom">
-              <Button variant="ghost" size="chip" className="text-muted-foreground hover:text-foreground" onClick={() => void openNative()}>
-                <SquareTerminalIcon />
-                <span className="hidden sm:inline">原生终端</span>
-              </Button>
-            </Hint>
+            {ready && (
+              <Hint label="只读扫描并导入 ~/.claude 与 ~/.codex 下的原生 CLI 会话" side="bottom">
+                <Button variant="ghost" size="chip" className="text-muted-foreground hover:text-foreground" onClick={() => setImporting(true)}>
+                  <DownloadIcon />
+                  <span className="hidden sm:inline">导入本机会话</span>
+                </Button>
+              </Hint>
+            )}
+            {node && workspace && (
+              <Hint label="在当前工作区打开终端" side="bottom">
+                <Button variant="ghost" size="chip" className="text-muted-foreground hover:text-foreground" onClick={() => void openTerminal()}>
+                  <SquareTerminalIcon />
+                  <span className="hidden sm:inline">终端</span>
+                </Button>
+              </Hint>
+            )}
           </div>
         )}
       </header>
@@ -461,6 +472,7 @@ export function NewSession({
                       nodeId={nodeId}
                       agents={agents}
                       value={choice}
+                      onOpenNativeCli={workspace ? (a) => void openNative(a.id) : undefined}
                       onChange={(next) => {
                         const switched = agents.find((a) => a.id === next.agent)!;
                         choose(next.agent === choice.agent ? next : { ...next, mode: switched.defaultMode, plan: false });
