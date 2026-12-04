@@ -134,6 +134,8 @@ code.example.com {
 
 ## 添加节点
 
+![Hub 主动连出与 NAT 后反向节点对比](../assets/node-modes-zh.svg)
+
 Trizano 支持五种节点接入方式：前四种由 hub 主动发起连接（在 Web 设置的「机器」页或通过 `NodeService.AddNode` 添加），第五种由节点主动出站连接 hub。
 
 ### 本机节点
@@ -236,3 +238,10 @@ v0.8.0 及更早的版本里，hub 程序叫 `molchuan`，节点程序叫 `molch
 - **托管技能**：节点会写入新的 `trizano-delegation` 技能；旧的 `molchuan-delegation` 如果没被你改过，会被删除。
 - **仓库里的 `.molchuan/` 目录**（自定义讨论模式、项目脚本）不会自动改名，请手动改成 `.trizano/`。讨论模式脚本里的 `load("@molchuan//discussion.star", …)` 仍然可用，新写的脚本请用 `@trizano//discussion.star`。
 - 智能体环境变量从 `MOLCHUAN_*` 改为 `TRIZANO_*`，节点替换后新启动的智能体进程自动拿到新变量。
+
+## 相关页面
+
+- [网络拓扑与数据路径](Network-Topology-zh.md) — 各类客户端与节点的连接路径、WebSocket 桥接与默认端口
+- [多入口与容灾](Multi-Entry-zh.md) — 多入口部署、名册同步、自动故障切换与根入口恢复
+- [安全模型](Security-zh.md) — 身份认证、配对机制、票据换发、代理隔离与威胁模型
+- [节点内部](Node-Internals-zh.md) — 构建哈希、节点原地升级与 `trizano-h3 admin` 应急管理

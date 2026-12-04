@@ -1,56 +1,79 @@
-# Deployment
+# Deployment & Operations
 
 > 🌐 **English** · [简体中文](Deployment-zh.md)
 
-This condensed guide covers deploying a self-hosted Trizano Hub (`trizano-carbon`), exposing it over HTTPS, running it as a background service, adding Nodes (`trizano-h3`), and upgrading—including migrating from the legacy `molchuan` binary names.
+This page covers deploying, configuring, connecting Nodes to, backing up, administering, and upgrading the Trizano Hub (`trizano-carbon`) and Node daemon (`trizano-h3`). It is intended for users self-hosting and operating Trizano day to day.
 
-For the full operational reference (data directory layout, encrypted `backup`/`restore`, and all `trizano-carbon` admin commands), see [Deployment & Operations](Deployment-zh.md) (Chinese).
+## Startup Flags
 
----
+By default, `trizano-carbon` binds only to loopback (`127.0.0.1:47900`), leaving external access to an HTTPS reverse proxy or tunnel in front of it. All startup flags are defined in `server/cmd/trizano-carbon/main.go`:
+
+| Flag | Default | Purpose |
+|---|---|---|
+| `--listen` | `127.0.0.1:47900` | Listen address for the web UI and API (supports both HTTP/1.1 and h2c) |
+| `--origin` | *(none, repeatable)* | External HTTPS origin browsers use to reach the Hub (e.g. `https://code.example.com`). Local `http://localhost:<port>` is always allowed automatically. |
+| `--data` | `~/.trizano/hub` | Hub state directory (also accepted by management subcommands) |
+| `--node-bin` | `<dir of trizano-carbon>/trizano-h3` | Node binary path for the local Node |
+| `--node-root` | *(empty; defaults to `~/.trizano/node`)* | State directory for the local Node |
+| `--no-local-node` | `false` | Do not register or start a local Node—use for entry-only deployments |
+| `--node-dist` | `<dir of trizano-carbon>/dist` | Cross-platform Node binary directory containing `trizano-h3_<os>_<arch>` (`.exe` on Windows) for SSH, WSL, Windows native, and Reverse Node updates |
+| `--remote-dir` | `.trizano` | Directory on SSH and WSL Nodes for binaries and state (relative to the remote home directory, or an absolute path) |
+| `--ssh-config` | *(empty; defaults to `~/.ssh/config`)* | SSH config file used for host discovery and SSH connections |
+
+When multiple `--origin` flags are provided, browsers can sign in with passkeys and open WebSockets on every listed origin. The **first** `--origin` is published in the Roster as this Entry's external URL for Node and client discovery; see [Multi-Entry & Failover](Multi-Entry.md).
+
+## Data Directory Layout
+
+Hub and Node state live independently under `~/.trizano/hub` and `~/.trizano/node` by default, both created with mode `0700`.
+
+### Hub Directory (`~/.trizano/hub`)
+
+Only `identity.pem` and `hub.db` require persistent backups; all other files are runtime state (see `server/hub/hub.go`):
+
+| Path | Mode | Purpose |
+|---|---|---|
+| `identity.pem` | `0600` | Hub P-256 identity private key (PKCS#8 PEM); also the Roster root key for a single-Entry deployment or the first Entry |
+| `hub.db` | SQLite | Stores Roster statements, the Roster root, device last-seen timestamps, Node transport configs, logged-out tickets, and custom model pricing |
+| `admin.sock` | Unix socket | Local management channel used by `trizano-carbon approve\|deny\|pairings\|devices\|revoke` |
+| `hub.lock` / `hub.pid` | `0600` | Exclusive single-instance lock and current PID, preventing two Hubs from sharing one data directory |
+| `ssh/` | `0700` | OpenSSH `ControlMaster` multiplexing socket directory (`ControlPath=<data>/ssh/%C`, not enabled on Windows) |
+
+### Node Directory (`~/.trizano/node`)
+
+All Node daemon state, agent Sessions, and local sockets live under `--root` (see `server/node/daemon.go`):
+
+| Path | Mode | Purpose |
+|---|---|---|
+| `state.db` | SQLite | Workspaces, Sessions, timelines, tasks, usage records, watches, terminal metadata, and local Roster copy |
+| `node_key.pem` | `0600` | Node's own P-256 identity private key (generated for local, SSH, and Reverse Nodes alike) |
+| `entries.json` | `0600` | Roster root public key and bootstrap Entry saved by Reverse Nodes; legacy `hub.json` is migrated and deleted on startup |
+| `node.log` | `0600` | Background daemon stdout and stderr log |
+| `run/node.sock` | `0600` | Owner-channel Unix socket used by `attach`, `stop`, and `trizano-h3 admin` |
+| `run/node.lock` | `0600` | Exclusive daemon lock that also records the current PID |
+| `run/tmux.sock` | Unix socket | Dedicated `tmux` socket for persistent terminals when `tmux` is installed on the host |
+| `orch/s.sock` | `0600` | Dedicated agent orchestration socket exposing only `/internal/orch/*` |
+| `orch/trizano-h3` | `0700` | Copy of the daemon binary written at startup for sandboxed agents to invoke (`.exe` on Windows) |
+| `bin/<build>/` | `0755` | Immutable build directory used when Entries push updates to a Reverse Node |
+| `attachments/` | — | Session message attachment storage |
+| `review/blobs/` | — | Content-addressed file objects for review baselines |
+| `browser/profile/` | — | Persistent profile directory for the managed headless browser |
+| `probe/` | — | Working directory for probing agent CLI capabilities |
+| `scripts.json` | — | Node-level shared project scripts manifest |
+| `discussion-modes.json` | — | Optional user-level custom discussion mode manifest |
+
+On SSH and WSL Nodes, `<remote-dir>` (default `~/.trizano`) is split into two subtrees: `bin/<build>/trizano-h3` holds immutable versioned binaries, and `node/` is the Node state directory described above.
 
 ## Getting the Binaries
 
-Starting with **v0.9.1**, every GitHub Release includes prebuilt Hub archives:
+Starting with **v0.9.1**, every GitHub Release includes prebuilt Hub archives: `trizano_<version>_linux_amd64.tar.gz`, `linux_arm64`, `darwin_arm64`, and `darwin_amd64`. Each archive contains `trizano-carbon`, the local Node `trizano-h3`, and `dist/` (`trizano-h3_<os>_<arch>`, which the Hub uses to install and upgrade SSH, WSL, Windows, and Reverse Nodes). Keep all three in the **same directory**, because `trizano-carbon` looks beside itself for `trizano-h3` and `dist/` by default (`--node-bin` and `--node-dist`). You can also build the same `bin/` layout from source with `make build`.
 
-- `trizano_<version>_linux_amd64.tar.gz`
-- `trizano_<version>_linux_arm64.tar.gz`
-- `trizano_<version>_darwin_arm64.tar.gz`
-- `trizano_<version>_darwin_amd64.tar.gz`
+## Persistent Service Templates
 
-Each archive contains:
-- `trizano-carbon` — the Hub binary
-- `trizano-h3` — the local Node binary for the same platform
-- `dist/` — cross-platform Node binaries (`trizano-h3_<os>_<arch>`, with `.exe` for Windows) that the Hub uploads automatically to SSH, WSL, Windows, and Reverse Nodes
-
-Keep `trizano-carbon`, `trizano-h3`, and `dist/` in the **same directory**, since `trizano-carbon` looks beside itself for the latter two by default. You can also produce the same `bin/` layout from source with `make build`.
-
----
-
-## Common Startup Flags
-
-`trizano-carbon` binds only to loopback (`127.0.0.1:47900`) by default and expects an HTTPS reverse proxy or tunnel in front of it.
-
-| Flag | Default | Description |
-|---|---|---|
-| `--listen` | `127.0.0.1:47900` | Listen address for the web UI and API (HTTP/1.1 + h2c) |
-| `--origin` | *(none, repeatable)* | External HTTPS origin browsers use to reach the Hub (e.g. `https://code.example.com`). Local `http://localhost:<port>` is always allowed automatically. |
-| `--data` | `~/.trizano/hub` | Hub state directory (also accepted by management subcommands) |
-| `--no-local-node` | `false` | Do not register or start a local Node—use on entry-only hosts |
-| `--node-bin` | `<dir of trizano-carbon>/trizano-h3` | Path to the local Node binary |
-| `--node-dist` | `<dir of trizano-carbon>/dist` | Directory of cross-platform `trizano-h3_<os>_<arch>` binaries for remote Nodes |
-| `--ssh-config` | `~/.ssh/config` | SSH config file used for host discovery and SSH connections |
-
-When multiple `--origin` flags are provided, browsers may authenticate with passkeys on any listed origin, and the **first** `--origin` is published in the Roster as this Entry's external URL. For the complete flag list (`--node-root`, `--remote-dir`) and `~/.trizano/hub` / `~/.trizano/node` directory layouts, see [Deployment & Operations](Deployment-zh.md) (Chinese).
-
----
-
-## Running as a Persistent Service
-
-Ready-to-use templates live under `deploy/` in the repository.
+Ready-to-use service templates for macOS (`launchd`) and Linux (`systemd` user units) live under `deploy/` in the repository. Copy the relevant template and replace the placeholder domain and username.
 
 ### macOS (`launchd`)
 
-Place `trizano-carbon`, `trizano-h3`, and `dist/` in `/usr/local/bin/`, then copy `deploy/launchd/top.onemolchuan.trizano-carbon.plist`:
+The template is `deploy/launchd/top.onemolchuan.trizano-carbon.plist`. Place `trizano-carbon` (along with `trizano-h3` and `dist/` as needed) in `/usr/local/bin/`, then copy the plist into your user LaunchAgents directory:
 
 ```bash
 mkdir -p ~/Library/LaunchAgents ~/Library/Logs
@@ -58,11 +81,11 @@ cp deploy/launchd/top.onemolchuan.trizano-carbon.plist ~/Library/LaunchAgents/
 ```
 
 Edit `~/Library/LaunchAgents/top.onemolchuan.trizano-carbon.plist`:
-- Replace `https://YOUR_DOMAIN_HERE` with your external HTTPS origin (add additional `--origin` pairs if needed).
-- Replace `/Users/YOUR_USER/Library/Logs/trizano-carbon.log` in both `StandardOutPath` and `StandardErrorPath` with your real home path (`launchd` does not expand `~`).
-- Append `<string>--no-local-node</string>` inside `ProgramArguments` for an entry-only host.
+- Replace `https://YOUR_DOMAIN_HERE` after `--origin` with your external HTTPS origin (add more `--origin` pairs if needed).
+- Replace `/Users/YOUR_USER/Library/Logs/trizano-carbon.log` in both `StandardOutPath` and `StandardErrorPath` with your actual home directory path (`launchd` does not expand `~`).
+- For an entry-only host that does not run a local Node, append `<string>--no-local-node</string>` inside `ProgramArguments`.
 
-Load, inspect logs, and reload after edits:
+The template sets `RunAtLoad` and `KeepAlive` by default. Load, inspect logs, and reload after edits:
 
 ```bash
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/top.onemolchuan.trizano-carbon.plist
@@ -73,16 +96,16 @@ launchctl bootout gui/$(id -u)/top.onemolchuan.trizano-carbon
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/top.onemolchuan.trizano-carbon.plist
 ```
 
-### Linux (`systemd` User Service)
+### Linux (`systemd` User Unit)
 
-Install `trizano-carbon`, `trizano-h3`, and `dist/` into `~/.local/bin/`, then copy `deploy/systemd/trizano-carbon.service`:
+The template is `deploy/systemd/trizano-carbon.service`, which launches `%h/.local/bin/trizano-carbon` with `Restart=on-failure` and `RestartSec=5`. Install `trizano-carbon` (plus `trizano-h3` and `dist/` as needed) into `~/.local/bin/`, then copy the unit file:
 
 ```bash
 mkdir -p ~/.config/systemd/user
 cp deploy/systemd/trizano-carbon.service ~/.config/systemd/user/
 ```
 
-Edit `~/.config/systemd/user/trizano-carbon.service` to replace `https://YOUR_DOMAIN_HERE` (and append `--no-local-node` to `ExecStart` on an entry-only VPS). Then enable the service and user lingering so it stays up across logouts and reboots:
+Edit `~/.config/systemd/user/trizano-carbon.service` to replace `https://YOUR_DOMAIN_HERE`; on an entry-only host, append `--no-local-node` to `ExecStart`. Enable the unit and user lingering so it stays running across logouts and reboots:
 
 ```bash
 systemctl --user daemon-reload
@@ -91,102 +114,135 @@ sudo loginctl enable-linger "$USER"
 journalctl --user -u trizano-carbon.service -f
 ```
 
----
-
 ## HTTPS and Entry-Only Deployment
 
-Browser passkeys require a secure context (HTTPS or `localhost`), so remote access always goes through an HTTPS front end matching `--origin`:
+Browser passkeys require a secure context (HTTPS or `localhost`), so remote access to the Hub must sit behind an HTTPS reverse proxy or tunnel whose external URL matches `--origin`:
 
-- **Tailscale Serve** *(recommended, private to your tailnet)*:
-  ```bash
-  tailscale serve --bg http://127.0.0.1:47900
-  ```
-  Pass the printed `https://<host>.<tailnet>.ts.net` URL to `--origin`.
-- **Cloudflare Tunnel** *(public HTTPS without opening ports or owning a public IP)*:
-  Point your hostname to `http://127.0.0.1:47900` in `~/.cloudflared/config.yml` or the Zero Trust dashboard, run `cloudflared tunnel run`, and pass `https://<your-domain>` to `--origin`.
-- **Caddy** *(public VPS with your own domain)*:
-  Disable response buffering so streaming events arrive immediately (WebSockets work out of the box):
-  ```caddyfile
-  code.example.com {
-      reverse_proxy 127.0.0.1:47900 {
-          flush_interval -1
-      }
-  }
-  ```
+- **Tailscale Serve (recommended, restricted to your tailnet)**: Run `tailscale serve --bg http://127.0.0.1:47900` and pass the assigned `https://<host>.<tailnet>.ts.net` URL to `--origin`.
+- **Cloudflare Tunnel (public HTTPS without a public IP or open ports)**: Map your hostname to `http://127.0.0.1:47900` in `~/.cloudflared/config.yml` or the Zero Trust dashboard, run `cloudflared tunnel run`, and pass `https://<your-domain>` to `--origin`.
+- **Caddy (public IP with your own domain)**: Configure `/etc/caddy/Caddyfile` with response buffering disabled so streaming events arrive immediately (Caddy handles WebSockets automatically):
 
-**Entry-only VPS (`--no-local-node`)**: If a lightweight cloud VPS serves only as a Hub Entry without running coding agents locally, start it with `--no-local-node`. You do not need a local `trizano-h3` binary, though keeping `dist/` next to `trizano-carbon` still allows the Entry to push automatic updates to Reverse Nodes. For redundant multi-entry failover, see [Multi-Entry & Failover](Multi-Entry-zh.md) (Chinese).
+```caddyfile
+code.example.com {
+	reverse_proxy 127.0.0.1:47900 {
+		flush_interval -1
+	}
+}
+```
 
----
+**Entry-only deployment (`--no-local-node`)**: If a lightweight VPS serves strictly as a Hub Entry without running coding agents locally, start `trizano-carbon` with `--no-local-node`. You do not need a local `trizano-h3` binary and no local Node is registered. Keep `dist/` beside `trizano-carbon` if you still want this Entry to push automatic updates to Reverse Nodes.
 
 ## Adding Nodes
 
 ![Outbound Hub-connected nodes vs. Reverse Nodes behind NAT](../assets/node-modes-en.svg)
 
-Trizano supports five Node types. The first four are dialed outbound by the Hub and configured in **Settings → Machines** (「设置 → 机器」); the fifth dials back to the Hub from behind NAT.
+Trizano supports five Node connection modes. The first four are dialed outbound by the Hub (configured in **Settings → Machines** (「设置 → 机器」) or via `NodeService.AddNode`), while the fifth dials outbound from the Node back to the Hub.
 
-### 1. Local Node
-Registered automatically when `trizano-carbon` starts without `--no-local-node` (Node ID derived from the host's short hostname, e.g. `Mac-mini.local` → `mac-mini`). Cannot be removed while enabled.
+### Local Node
 
-### 2. SSH Node (Linux / macOS)
-Uses your system OpenSSH client—reusing `~/.ssh/config`, `ProxyJump`, `ssh-agent`, keys, and `ControlMaster` multiplexing. Add a host from the discovered SSH list or enter `[user@]host`.
+Unless `--no-local-node` is set, the Hub automatically registers its own host as the local Node on startup (the ID is the lowercase slug of the first hostname label, e.g. `Mac-mini.local` → `mac-mini`, persisted in `hub.db` as `local_node_id`). `LocalDialer` (`server/hub/nodes/dial.go`) runs `<node-bin> attach` to start and connect to the local daemon. The local Node cannot be removed while enabled.
 
-On first connect, the Hub automatically detects `uname -sm`, uploads the matching binary from `dist/` over SSH (no SFTP or remote runtime needed), verifies its SHA-256, and starts `trizano-h3 attach`. Make sure passwordless SSH works cleanly with no interactive prompts.
+### SSH Node (Linux / macOS)
 
-### 3. WSL Distro Node
-Uses the same automatic upload and attach pipeline via `wsl.exe -d <distro> --exec`:
-- **Hub on Windows**: Leave the SSH target empty and enter only the WSL distro name.
-- **WSL on a remote Windows host**: Fill in both the SSH target and the WSL distro name.
+The Hub connects to remote hosts using the system OpenSSH client—reusing `~/.ssh/config`, `ProxyJump`, `ssh-agent`, and keys—with `ControlMaster=auto` (`ControlPersist=10m`, except when the Hub runs on Windows; see `server/hub/sshx/sshx.go`). In the UI, pick a host discovered by `ListSshHosts` or enter `[user@]host` directly.
 
-### 4. Windows Native Node
-Add a Windows host as an SSH node without a WSL distro. When `uname -sm` fails, the Hub automatically probes PowerShell, uploads `trizano-h3.exe` over SFTP, and launches the daemon detached from the OpenSSH job object.
+`RemoteDialer` (`server/hub/nodes/remote.go`) handles first-time setup automatically with no remote runtime prerequisites and no SFTP dependency:
+1. Runs `uname -sm` to detect OS and architecture (30 s timeout), selects `trizano-h3_<os>_<arch>` from `--node-dist`, and computes the first 12 hex characters of its SHA-256 as the build ID.
+2. Checks whether `<remote-dir>/bin/<build>/trizano-h3` already exists via `test -x`. If missing, streams it with `dd of=….partial bs=65536` (5 min timeout), runs `chmod 700`, verifies `sha256sum` (`shasum -a 256` on macOS), and atomically moves it into place with `mv`.
+3. Executes `<remote-dir>/bin/<build>/trizano-h3 attach --root <remote-dir>/node` and establishes an h2c connection over its stdio.
 
-Requirements and caveats:
-- Remote OpenSSH `DefaultShell` must be `cmd.exe`, Windows PowerShell, or PowerShell 7 (not Git Bash), and the `sshd` SFTP subsystem must be enabled.
-- Windows Credential Manager / DPAPI is unavailable under Win32-OpenSSH public-key logins (affects GCM-backed `git push` / `gh`, not file-based agent credentials). Windows has no `tmux`, so terminals do not survive daemon restarts, and the socket path under `--root` must stay under 108 bytes.
+### WSL Distro Node
 
-### 5. Reverse Node (`trizano-h3 join` + `serve`)
-For hosts behind NAT, without a public IP, or where you do not want to expose `sshd`:
+A WSL distribution connects as an independent Node using the same `RemoteDialer` install-and-attach pipeline prefixed with `wsl.exe -d <distro> --exec`:
+- **Hub running on Windows**: Leave the SSH target blank and enter only the WSL distro name; the Hub runs `wsl.exe -d <distro> --exec …` locally (with `WSL_UTF8=1`).
+- **WSL on a remote Windows host**: Fill in both the SSH target and the WSL distro name; the Hub runs `ssh <host> wsl.exe -d <distro> --exec …`.
 
-1. **Register the Node once**:
-   ```bash
-   trizano-h3 join https://code.example.com --title gpu-box
-   ```
-   (`https://` is required except for loopback; pass `--allow-insecure-http` only for plain-HTTP LANs.) The command generates `~/.trizano/node/node_key.pem`, pins the Hub's identity key, and prints a 6-digit code.
-2. **Approve**: Enter the 6-digit code in any signed-in client, or run `trizano-carbon approve <6-digit-code>` on the Hub host. Once approved, the Node saves the Roster root and bootstrap Entry to `~/.trizano/node/entries.json`. (To re-join a different Hub later, delete `entries.json` first.)
-3. **Run persistently**: Execute `trizano-h3 serve`, or install the Linux user service template `deploy/systemd/trizano-h3.service`:
-   ```bash
-   cp deploy/systemd/trizano-h3.service ~/.config/systemd/user/
-   systemctl --user daemon-reload
-   systemctl --user enable --now trizano-h3.service
-   sudo loginctl enable-linger "$USER"
-   ```
+Because Windows OpenSSH passes command lines through its default shell first, each step executes a single binary with plain-character arguments (`A-Za-z0-9._/=-`)—never shell scripts—and queries `printenv HOME` to obtain the absolute home path inside the distro. Distro names must match `^[A-Za-z0-9._-]{1,64}$`.
 
----
+### Windows Native Node
+
+When you add an SSH Node with no WSL distro and remote `uname -sm` fails (for a reason other than an SSH exit code 255 disconnect), the Hub automatically runs a PowerShell probe (`server/hub/nodes/winprobe.go`) to check whether the target is Windows and collect its CPU architecture, OpenSSH `DefaultShell`, and installed WSL distros. Confirmed Windows hosts are handled by `server/hub/nodes/windows.go`:
+- **Prerequisites**: Remote OpenSSH `DefaultShell` must be `cmd.exe`, Windows PowerShell, or PowerShell 7 (shells like Git Bash rewrite command lines; the Hub returns an explicit error pointing to `HKLM\SOFTWARE\OpenSSH\DefaultShell`), and `sshd` must have the SFTP subsystem enabled.
+- **Install and launch**: Checks whether the build exists via PowerShell `Test-Path`; if missing, uploads `.partial` using `sftp -b -` with incremental `-mkdir` and `rename` to `trizano-h3.exe`. It then launches `.\.trizano\bin\<build>\trizano-h3.exe attach --root .\.trizano\node` (or an absolute `C:\…` path). When spawning the daemon, the Node detaches from the OpenSSH job object so it stays alive in the background.
+- **Caveats**: Under Win32-OpenSSH public-key logins, Windows Credential Manager and DPAPI are unavailable (affecting `git push` or `gh` when backed by Git Credential Manager, but not file-based agent credentials). Windows lacks `tmux`, so terminals do not persist across daemon restarts. The Unix socket path under `--root` must stay shorter than 108 bytes.
+
+### Reverse Node (`trizano-h3 join` + `serve`)
+
+Use Reverse Nodes for machines behind NAT, without a public IP, or where you do not want to expose `sshd`. The Node initiates an outbound connection to the Hub (see `server/node/join.go`, `server/cmd/trizano-h3/main.go`).
+
+1. **Initial enrollment**: Run on the target machine:
+
+```bash
+trizano-h3 join https://code.example.com [--title gpu-box] [--root ~/.trizano/node]
+```
+
+Only `https://` URLs are accepted by default (except loopback `localhost` / `127.0.0.1` / `::1`); pass `--allow-insecure-http` explicitly for plain-HTTP LAN setups. The command generates `<root>/node_key.pem`, verifies and pins the Hub's identity public key, and prints a 6-digit verification code.
+2. **Approve**: Enter the 6-digit code manually in the approval card on any signed-in web or Android client, or run `trizano-carbon approve <6-digit-code>` on the Hub host. Once approved, the Node writes the Roster root and bootstrap Entry to `<root>/entries.json` (`0600`). If the machine is already pinned to a different Hub, delete `entries.json` manually before joining a new Hub.
+3. **Run persistently**: Start `trizano-h3 serve` (passing `--root` if you used a custom directory). On Linux, use the `deploy/systemd/trizano-h3.service` template:
+
+```bash
+cp deploy/systemd/trizano-h3.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now trizano-h3.service
+sudo loginctl enable-linger "$USER"
+```
+
+The legacy `--connect` flag from older service units is deprecated (kept as a no-op for backward compatibility); `serve` automatically connects to every Entry with a configured origin in `entries.json` and the Roster.
+
+## Backup and Restore
+
+All persistent Hub state resides in `<data>/identity.pem` and `<data>/hub.db`. `trizano-carbon backup` and `trizano-carbon restore` package them using `age` scrypt passphrase encryption and support live online backups while the Hub is running (`server/hub/backup.go`, `server/cmd/trizano-carbon/backup.go`).
+
+```bash
+# Online backup (SQLite VACUUM INTO consistent snapshot + age passphrase encryption)
+trizano-carbon backup [--data ~/.trizano/hub] --out ~/trizano-hub.age
+
+# Non-interactive usage (e.g. cron jobs) via environment variable
+TRIZANO_BACKUP_PASSPHRASE='your-strong-passphrase' trizano-carbon backup --out ~/trizano-hub.age
+```
+
+**Stop the Hub before restoring** (the command checks `admin.sock` and refuses to run if the Hub is still active):
+
+```bash
+# Restores directly into an empty target directory; pass --force for a non-empty directory
+# (the previous directory is moved to <DIR>.bak-YYYYMMDD-HHMMSS)
+trizano-carbon restore [--data ~/.trizano/hub] --in ~/trizano-hub.age [--force]
+```
+
+Restore validates the `molchuan-backup-v1` header and decrypts the archive completely before touching the target directory, so a wrong passphrase or corrupted file leaves existing data untouched. Backups do **not** include `~/.ssh` private keys, per-Node session databases (`~/.trizano/node/state.db`), or local client configs. In multi-Entry deployments, always keep an off-site backup of the **root Entry**—see [Multi-Entry & Failover](Multi-Entry.md).
+
+## Management Commands
+
+While the Hub is running, the local owner can manage device pairings, Node/Entry enrollments, and authorized devices via `trizano-carbon` subcommands over `<data>/admin.sock` (`server/cmd/trizano-carbon/admin.go`). Every subcommand accepts `--data DIR` for non-default data directories:
+
+| Command | Purpose |
+|---|---|
+| `trizano-carbon pairings` | List all pending device pairings and Node/Entry enrollments (with 6-digit code, source IP, proof status, and remaining TTL) |
+| `trizano-carbon approve <CODE>` | Approve a device pairing, Reverse Node enrollment, or new Entry join by 6-digit code (or request ID) |
+| `trizano-carbon deny <CODE>` | Reject the corresponding pairing or enrollment request |
+| `trizano-carbon devices` | List all authorized devices in the Roster with type, pairing time, and last-seen time on this Entry |
+| `trizano-carbon revoke <DEVICE>` | Revoke a device (`<ID>` or `devices/<ID>`), removing it from the Roster and immediately disconnecting all active sessions |
+
+Two additional offline/initialization subcommands—`trizano-carbon entry join` and `trizano-carbon roster reset`—are documented in [Multi-Entry & Failover](Multi-Entry.md). If all Entries are unreachable, you can inspect Sessions and approve tool calls directly on a Node with `trizano-h3 admin`; see [Node Internals](Node-Internals.md).
 
 ## Upgrading
 
-For routine upgrades, replace `trizano-carbon`, the local `trizano-h3`, and `dist/` on the Hub host, then restart the Hub. You do not need to SSH into remote Nodes manually:
-
-- On reconnect, the Hub compares each Node's version and build hash. Between release versions (`MAJOR.MINOR.PATCH`), Nodes only upgrade forward; dev builds replace by hash.
-- Idle Nodes upgrade immediately. Nodes with active Turns show an **Update pending** (「待更新」) badge and upgrade automatically as soon as their last active Turn finishes.
+For routine upgrades, replace `trizano-carbon`, the local `trizano-h3`, and the cross-platform binaries in `dist/` on the Hub host, then restart the Hub—you do not need to log into remote machines manually. On reconnect, the Hub compares each Node's reported version and build hash: between release versions (`MAJOR.MINOR.PATCH`), Nodes **only upgrade forward**; if either side is a dev build, replacement follows the build hash (dev builds for Reverse Nodes are pushed only by the Roster root Entry). Idle Nodes upgrade immediately (local/SSH Nodes hand off to the new build; Reverse Nodes receive the push and switch in place). If any Turn is active, the Node is marked pending update and upgrades automatically as soon as the last active Turn finishes. Old build directories are cleaned up automatically on Node startup. See [Node Internals](Node-Internals.md) for build hash and process handoff details.
 
 ### Upgrading from the Legacy `molchuan` Name (v0.8.0 and Earlier)
 
-Versions up to v0.8.0 used the binaries `molchuan` (Hub) and `molchuan-node` (Node) with data under `~/.1molchuan/`. Current versions use `trizano-carbon`, `trizano-h3`, and `~/.trizano/`. Paired devices, the Roster, and session history are preserved—clients do not need to re-pair.
+Versions up to v0.8.0 named the binaries `molchuan` (Hub) and `molchuan-node` (Node) and stored state under `~/.1molchuan/`. Current versions use `trizano-carbon`, `trizano-h3`, and `~/.trizano/`. Paired devices, the Roster, and Session history are preserved—clients do not need to re-pair.
 
-- **Hub**: Stop the old `molchuan` process first, switch your `launchd` / `systemd` unit to the new template, and start `trizano-carbon`. With the default data directory, `trizano-carbon` automatically moves `~/.1molchuan/hub` to `~/.trizano/hub` on first start (and refuses to start if the old Hub is still running). Custom `--data` paths are used as-is without migration.
-- **Local, SSH, WSL, and Windows Nodes**: Handled automatically. The new Hub installs `trizano-h3` under `~/.trizano/bin/<build>/`, waits for any active Turns on the old daemon to finish, stops the old daemon, moves `~/.1molchuan/node` to `~/.trizano/node`, and cleans up `~/.1molchuan/bin`. (If running `trizano-h3 serve` manually while an old daemon is still up, stop the old one first with `molchuan-node stop`.)
-- **Reverse Nodes**: Pushing a new build keeps the daemon running in its existing `~/.1molchuan/node` directory. To move to `~/.trizano/node`, stop the old service, install `trizano-h3.service`, and start it without `--root`—it migrates automatically on first launch.
-- **Managed skills**: Nodes write the new `trizano-delegation` skill and remove unmodified copies of `molchuan-delegation`.
-- **Per-repository `.molchuan/` directories**: Custom discussion modes and project scripts under `.molchuan/` are **not** renamed automatically—rename the directory to `.trizano/` manually. Existing `load("@molchuan//discussion.star", …)` statements remain compatible, but new scripts should use `@trizano//discussion.star`.
-- **Environment variables**: Agent subprocess environment variables changed from `MOLCHUAN_*` to `TRIZANO_*` and take effect automatically for new agent processes after Node upgrade.
+- **Hub**: Stop the old `molchuan` process first, switch your `launchd` / `systemd` unit to the new template, and start `trizano-carbon`. When using the default data directory, `trizano-carbon` automatically moves `~/.1molchuan/hub` to `~/.trizano/hub` on first launch (and refuses to start if the old Hub is still running). Custom `--data` paths are used as-is without migration.
+- **Local, SSH, WSL, and Windows Nodes**: Handled automatically. The new Hub installs `trizano-h3` under `~/.trizano/bin/<build>/`. While the old daemon is still running, the new binary forwards the connection to it, and the Hub upgrades it under the rules above (immediately if idle, or once the last active Turn completes). During handoff, the old daemon exits, `~/.1molchuan/node` is moved to `~/.trizano/node`, and `~/.1molchuan/bin` is deleted. If you run `trizano-h3 serve` manually while an old daemon is still running, it exits with an error—stop the old daemon first with `molchuan-node stop`.
+- **Reverse Nodes**: After an Entry pushes the new build, the Node continues running in `~/.1molchuan/node` without moving its directory. To switch to `~/.trizano/node`, stop the old service, install `trizano-h3.service` as shown in [Reverse Node](#reverse-node-trizano-h3-join--serve) without `--root`, and start it—migration runs automatically on first launch.
+- **Managed skills**: Nodes write the new `trizano-delegation` skill and remove the old `molchuan-delegation` skill if you have not modified it.
+- **Per-repository `.molchuan/` directories** (custom discussion modes and project scripts): Not renamed automatically—rename them to `.trizano/` manually. Existing `load("@molchuan//discussion.star", …)` calls remain supported, but new scripts should use `@trizano//discussion.star`.
+- **Environment variables**: Agent subprocess variables changed from `MOLCHUAN_*` to `TRIZANO_*` and take effect automatically for new agent processes after Node replacement.
 
----
+## Related Pages
 
-## Further Reading (Chinese)
-
-- [Deployment & Operations (Full Reference)](Deployment-zh.md) (Chinese) — complete flag reference, Hub/Node data directory layouts, `trizano-carbon backup` / `restore`, and `trizano-carbon` admin CLI (`pairings`, `approve`, `deny`, `devices`, `revoke`)
-- [Network Topology & Data Paths](Network-Topology-zh.md) (Chinese) — exact connection paths for every client and Node type
-- [Multi-Entry & Failover](Multi-Entry-zh.md) (Chinese) — running active/standby Entries and Roster recovery
-- [Security Model](Security-zh.md) (Chinese) — authentication, Roster signatures, and threat model
-- [Node Internals](Node-Internals-zh.md) (Chinese) — build hashes, in-place upgrades, and `trizano-h3 admin`
+- [Network Topology & Data Paths](Network-Topology.md) — connection paths, WebSocket bridges, and default ports across clients and Nodes
+- [Multi-Entry & Failover](Multi-Entry.md) — multi-Entry setup, Roster sync, automatic client failover, and root Entry recovery
+- [Security Model](Security.md) — authentication, pairing rules, ticket renewal, proxy isolation, and threat model
+- [Node Internals](Node-Internals.md) — build hashes, in-place upgrades, and `trizano-h3 admin` emergency access
