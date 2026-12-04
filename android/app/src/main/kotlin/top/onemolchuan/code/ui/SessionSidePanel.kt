@@ -86,6 +86,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -104,6 +105,7 @@ import com.connectrpc.getOrThrow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.consumeEach
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import molchuan.hub.v1.NodeState
 import molchuan.node.v1.ContextUsage
 import molchuan.node.v1.GitStatus
@@ -1494,11 +1496,15 @@ private fun SidePanelDetail(
     var stopping by remember(task?.name) { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
+    var initialScrolled by remember(taskName, toolItemId) { mutableStateOf(false) }
     val atBottom = !listState.canScrollForward
-    LaunchedEffect(children.size, children.lastOrNull(), running) {
-        if (running && atBottom && children.isNotEmpty()) {
-            val count = listState.layoutInfo.totalItemsCount
-            if (count > 0) listState.scrollToItem(count - 1, Int.MAX_VALUE)
+    LaunchedEffect(taskName, toolItemId, children.size, children.lastOrNull(), running) {
+        if (children.isEmpty()) return@LaunchedEffect
+        if (!initialScrolled || (running && atBottom)) {
+            val count = listState.layoutInfo.totalItemsCount.takeIf { it > 0 }
+                ?: snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > 0 }
+            listState.scrollToItem(count - 1, Int.MAX_VALUE)
+            initialScrolled = true
         }
     }
 
