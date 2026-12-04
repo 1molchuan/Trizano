@@ -1,6 +1,6 @@
 # Trizano（1molchuan-code）技术路线
 
-> 状态：按 v0.5.3（2026-11-30）的实现修订。M1–M6 已完成（M6 里实时旁观面板外的会话还没做），后来加的多智能体编排、用量统计和 Tauri 桌面端也已落地，见 §12。原始需求见 [demand.txt](demand.txt)，参考仓库调研见 [references.md](references.md)。下一步的多入口与容灾计划见 [decentralization.md](decentralization.md)，规范见 [decentralization-spec.md](decentralization-spec.md)。
+> 状态：按 v0.8.0 修订。M1–M6 已完成，后来加的多智能体编排、用量统计、多入口容灾、自定义讨论模式与桌面端也已落地，见 §12。原始需求见 [demand.txt](demand.txt)，参考仓库调研见 [references.md](references.md)。多入口与容灾方案见 [decentralization.md](decentralization.md)，规范见 [decentralization-spec.md](decentralization-spec.md)。
 
 ## 1. 目标
 
@@ -35,7 +35,7 @@
  │  ├ 节点管理：SSH 引导 · 安装 · 版本 · 连接监督           │
  │  ├ 事件总线：入口游标 · 按节点游标转发 · resync          │
  │  └ 控制桥：跨节点委派与交接 · 用量汇总                   │
- │        │ unix socket（本机直连）                         │
+ │        │ molchuan-node attach（stdio 跑 h2c）            │
  │ molchuan-node（本机节点）                                │
  └────────┼─────────────────────────────────────────────────┘
           │ ssh <host> ~/.1molchuan/bin/<build>/molchuan-node attach
@@ -105,7 +105,7 @@ hub 和 node 都是 Go 写的静态二进制（`CGO_ENABLED=0`）。
 - 连接命令是 `ssh <host> ~/.1molchuan/bin/<build>/molchuan-node attach --root ~/.1molchuan/node`。`attach` 把 stdio 桥接到 node 守护进程的 unix socket，守护进程不在就先拉起再桥接。hub 把这个 ssh 子进程的 stdin/stdout 当作 `net.Conn`，在上面跑 h2c。
 - 网络断开时 ssh 的连接可能不关闭，只是不再收发数据；ssh 自己的保活要将近一分钟才放弃。所以 hub 给这条 h2c 连接开了心跳：空闲 10 秒发 ping，5 秒内没有回应或写不出数据就关闭连接，进行中的请求随之失败，hub 重新拨号。连接意外断开后，hub 先结束这台主机的 ControlMaster 再重连，免得新的 ssh 又卡在失效的 TCP 连接上。
 - 好处：远端不开端口，也不要求 sshd 允许端口转发。这是 orca 的 "stdio bridge" 思路，但由同一个 Go 二进制完成，不依赖远端有 Node。
-- Mac mini 本机的 node 直接连 unix socket，代码路径和远端一致，只换一个 `Dialer`。
+- Mac mini 本机的 node 也走同一条 `attach` stdio 路径（`LocalDialer` 与远端共用 `attachCommand`，在 stdio 上跑 h2c），只少了外层 `ssh`。
 - WSL 分发里的 node 走同一条 stdio 路径，只是 `attach` 前面换成 `wsl.exe -d <distro> --exec`（本机）或 `ssh <host> wsl.exe -d <distro> --exec`（远端 Windows），见 §6。
 
 ### D6 不可变的版本化安装
@@ -184,16 +184,18 @@ Mac mini 上的 hub 仍由 launchd 托管，不依赖桌面端。细节见 §4.6
 ### 4.3 契约（`proto/`）
 
 ```
-proto/molchuan/hub/v1    AuthService · NodeEnrollmentService · DeviceService · NodeService · EventService · OrchestrationService · UsageService
+proto/molchuan/hub/v1    AuthService · NodeEnrollmentService · EntryService · DeviceService · NodeService · EventService · OrchestrationService · UsageService
 proto/molchuan/node/v1   WorkspaceService · SessionService · AgentService · TerminalService · PreviewService · PortService · BrowserService
                          FileService · GitService · ReviewService · SystemService · UsageService · EventService；item.proto 是时间线的显示模型
+proto/molchuan/roster/v1 名册声明与会话票据（Signed · Statement · Member · Ticket，无 RPC 服务）
 ```
 
 hub 自己的服务（`molchuan.hub.v1`）：
 
 - **AuthService**：`Hello`、`Me`、`StartPairing`、`FinishPairing`、`AwaitPairing`、`StartLogin`、`FinishLogin`、`Logout`
 - **NodeEnrollmentService**（公开，仅服务节点入网与连接握手）：`StartNodeEnrollment`、`FinishNodeEnrollment`、`AwaitNodeEnrollment`、`StartNodeConnect`
-- **DeviceService**：`ListDevices`、`RevokeDevice`、`ListPairings`、`DecidePairing`
+- **EntryService**（公开，入口间凭名册公钥签名鉴权）：`SyncRoster`（§14）
+- **DeviceService**：`ListDevices`、`RevokeDevice`、`ListPairings`、`DecidePairing`、`ListEntries`
 - **NodeService**：`ListNodes`、`ListSshHosts`、`AddNode`、`RemoveNode`、`ListNodeEnrollments`、`DecideNodeEnrollment`。`AddNode` 收 ssh 目标和可选的 WSL 分发（§6）；主动注册节点通过 `NodeEnrollmentService` 发起并经 `DecideNodeEnrollment` 批准（§6.1）。`Node` 带 `kind`（`LOCAL`/`SSH`/`REVERSE`）、`key_fingerprint` 和 `last_seen_time`。探测、安装和升级在连接时自动完成，没有单独的接口
 - **OrchestrationService**：`HandoffSession`（跨节点交接，§5.5）
 - **UsageService**：`GetUsageSummary`（汇总各节点）、`GetPricing`、`SetPricing`（自定义模型价格）
@@ -203,14 +205,14 @@ hub 自己的服务（`molchuan.hub.v1`）：
 
 节点的服务（`molchuan.node.v1`，经 `/nodes/{node}/` 访问）：
 
-- **WorkspaceService**：`ListWorkspaces`、`CreateWorkspace`（已有目录，可带显示名；路径已是工作区时原样返回，不改名）、`UpdateWorkspace`、`DeleteWorkspace`、`BrowseDirectory`（路径可写成 `~` 或 `~/…`；每个条目带绝对路径 `path`；Windows 上 `"/"` 列出各盘符，盘符根的上一级就是它）、`CreateDirectory`（在已有目录里新建一级子目录，名字照原样使用；重名返回 `ALREADY_EXISTS`；Windows 上拒绝以点或空格结尾的名字，因为系统会悄悄去掉它们）
+- **WorkspaceService**：`ListWorkspaces`、`CreateWorkspace`（已有目录，可带显示名；路径已是工作区时原样返回，不改名）、`UpdateWorkspace`、`DeleteWorkspace`、`BrowseDirectory`（路径可写成 `~` 或 `~/…`；每个条目带绝对路径 `path`；Windows 上 `"/"` 列出各盘符，盘符根的上一级就是它）、`CreateDirectory`（在已有目录里新建一级子目录，名字照原样使用；重名返回 `ALREADY_EXISTS`；Windows 上拒绝以点或空格结尾的名字，因为系统会悄悄去掉它们）、`ListScripts`（列出工作区配置与自动探测的脚本）
 - **SessionService**：
   - 基本：`ListSessions`、`CreateSession`（传入 `discussion` 配置即可创建 `agent = "discussion"` 的多智能体讨论室，§5.6；可传 `worktree_branch` 新建隔离 worktree 或互斥的 `worktree_path` 绑定该工作区仓库下已有非 prunable worktree）、`GetSessionView`（可以只取最后几轮，并告知前面省略了几轮）、`SendMessage`（立即发送、排队或插话；讨论室支持 `/summarize` 立即总结）、`Interrupt`、`AnswerPrompt`（批准、提问、计划卡片以及讨论室冒泡的代理批准回应）、`UpdateSession`（标题、模型、模式、选项、置顶、归档；归档不在运行的会话会关掉其智能体进程并放掉时间线，归档讨论室连带归档参与者；讨论室拒绝修改模型/模式/计划/选项）、`DeleteSession`（删除讨论室时默认归档参与者子会话）
   - 排队消息：`UpdateQueuedMessage`、`DeleteQueuedMessage`
   - 后台任务：`ListTasks`、`StopTask`、`GetTaskOutput`
   - 历史：`ForkSession`、`RewindSession`、`DiscoverNativeSessions`、`ImportNativeSession`
   - 编排：`BuildHandoffContext`、`HandoffSession`、`ReadSessionSummary`、`WatchSession`、`UnwatchSession`、`ListWatches`、`DeliverWatchNotice`
-  - 其他：`ListSkills`、`ListDiscussionModes`（列出内置、用户级、仓库级讨论模式，坏模式带错误原文，§5.6）、`RegenerateSessionTitle`
+  - 其他：`ListSkills`、`ListDiscussionModes`（列出内置、用户级、仓库级讨论模式，坏模式带错误原文，§5.6）、`PreviewDiscussion`、`CreateDiscussionMode`、`DeleteDiscussionMode`、`RegenerateSessionTitle`
   - 显示模型（`item.proto`）：思考带 `duration`（节点在思考由流式转为结束时按创建时间补上，导入或回放的没有）；`ToolKind` 有 `SKILL`；`SubagentDetail` 的 `node_id` / `session` 指向委派出的子会话，此类工具项只是指针，状态以子会话自身为准；`Task.stoppable` 由驱动声明能否单独停止（Claude 全部可以，Codex 只有后台 shell，ACP 不支持）。除消息、思考、工具、提示卡片、用量外，新增 `DiscussionEntry`（群聊发言、阶段名、立场、置信度、投票状态与模式自定义的输出字段）和 `DiscussionProgress`（本批就地刷新的参与者进度卡）
 - **AgentService**：`ListAgents`（节点上可用的智能体及其探测到的模型、模式和选项）。守护进程启动时把登录环境的 PATH 并入自己的 PATH（Unix 读交互式登录 shell 的 `$PATH`，Windows 读注册表里系统和用户的 `Path`）；`refresh` 重新探测时再并一次，守护进程启动后才装的 CLI 也能找到
 - **TerminalService**：`ListShells`（实时探测节点上可用的交互式 shell）、`CreateTerminal`（可选 shell、智能体原生界面或脚本）、`ListTerminals`、`UpdateTerminal`、`KillTerminal`、`AttachTerminal`（双向流；浏览器经 hub 走 WS）。终端是 node 守护进程里的 PTY，保留最近 256KB 输出；进程环境补齐 `TERM=xterm-256color`、`COLORTERM=truecolor` 及（Unix 未配置显式 locale 时的）UTF-8 `LANG`。新接入的客户端先收到这段输出作为快照（Web 端回放快照期间过滤 xterm.js 产生的查询应答，避免重复 DA/DSR 字节落入 shell；已知边界：多客户端同时在线时，实时输出中的终端查询仍可能被多个客户端各自应答一次）；跟不上输出的客户端会被断开，重连后从快照重新开始。多个客户端可以同时接入，尺寸以最后一次 resize 为准（注：OpenCode 等自适应 TUI 的侧边栏需要约 ≥120 列才会显示，实测 resize 后 tmux 内层 pane 与 xterm 尺寸一致，侧栏窗格较窄时可最大化窗格或打开全屏终端页）。有 tmux 时以 `-u` 启动并幂等配置 `escape-time 10`、24-bit Truecolor 与探测得到的 `default-terminal`，终端在守护进程升级替换后仍在，没有时随之结束
@@ -221,10 +223,10 @@ hub 自己的服务（`molchuan.hub.v1`）：
   - **关闭码**：`1000` 表示双方正常半关闭完成；`1003` 表示客户端发来的帧不是 `DialRequest`；`4400`–`4404`（`4400` 加 HTTP 状态码）表示重试无意义的错误（如 `4400` 端口未监听或首帧/端口非法、`4401` 未认证、`4403` 无权限、`4404` 节点不存在），客户端应直接关闭本地 TCP 连接并提示原因、不重试；`1011` 表示瞬态或传输错误（如节点离线、上游连接中断）。
 - **PortService**：`WatchPorts`（server-stream，只在有流打开时每 3 秒扫描，首帧全量、变化再推）、`KillPort`（SIGTERM / Windows 终止进程）
 - **BrowserService**：`ListTabs`、`CreateTab`（无浏览器返回 `FailedPrecondition` 加安装提示）、`CloseTab`、`AttachTab`（双向流；浏览器经 hub `/nodes/{node}/molchuan.node.v1.BrowserService/AttachTab` 走 WS 桥接，帧带 seq 与 ack 背压、输入合批、锁定预设或跟随活跃操作者视口）、`CaptureAnnotation`（点选或框选元素元数据 + 长边 ≤ 1024px 的裁剪 PNG 附件）；标签变化经 `EventService.Watch` 广播（`BrowserTabChanged` / `BrowserTabRemoved`）
-- **FileService**：`ListDirectory`、`ReadFile`（文本带 `sha256`）、`WriteFile`（带期望哈希，对不上返回 `FailedPrecondition`；临时文件加改名，保留权限位）、`SearchFiles`（模糊搜索）、`ReadExternalFile`（只读打开工作区外的智能体产物：符号链接解析后须落在工作区、会话 Worktree 或 `~/.claude`、`~/.codex`、`~/.gemini`、`~/.agents`、`/tmp` 内，未命中时再按 `git rev-parse --git-common-dir` 放行与任一工作区同属一个仓库的关联 worktree，仍拒绝 `~/.ssh`、`*.pem`、`*.key`、`.env*` 等凭据，限 1 MiB）
+- **FileService**：`ListDirectory`、`ReadFile`（文本带 `sha256`）、`WriteFile`（带期望哈希，对不上返回 `FailedPrecondition`；临时文件加改名，保留权限位）、`SearchFiles`（模糊搜索）、`SearchContent`（工作区内文本内容搜索，支持大小写、全词、正则和 glob 过滤）、`ReadExternalFile`（只读打开工作区外的智能体产物：符号链接解析后须落在工作区、会话 Worktree 或 `~/.claude`、`~/.codex`、`~/.gemini`、`~/.agents`、`/tmp` 内，未命中时再按 `git rev-parse --git-common-dir` 放行与任一工作区同属一个仓库的关联 worktree，仍拒绝 `~/.ssh`、`*.pem`、`*.key`、`.env*` 等凭据，限 1 MiB）
 - **ReviewService**（docs/ide.md §5、§6）：`GetReview`、`GetReviewFile`、`AcceptFiles`、`RejectFiles`、`SetReviewBase`、`ResetReview`。按工作区目录跟踪“磁盘相对审阅基线”的改动，与是谁改的（编辑工具、shell、别的编辑器）无关。基线在一轮开始且没有待审阅改动时推进，多轮累积到用户接受；接受只动基线，不碰 git 暂存区；拒绝把基线写回磁盘。git 目录的基线是“提交号 + 建基线时已脏文件的覆盖表”（取内容用 `git cat-file --filters`），非 git 目录或没装 git 时用 Go 遍历快照，超过上限返回 `TOO_LARGE`。每个目录一个 owner goroutine（`server/node/review`），状态在 SQLite 和 `<root>/review/blobs/`。
 - **GitService**：`GetGitStatus`、`GetGitDiff`（含 `GIT_DIFF_SCOPE_BRANCH`：`merge-base base_ref HEAD` 到工作树及未跟踪文件）、`GetGitDiffSummary`（与 `GetGitDiff` 分段同序的文件清单与行数，不受 4 MiB 限制）、`ListCommits`（带 `parents`、`all_refs` 全分支拓扑图及 `skip`/`has_more` 分页）、`ListBranches`、`SwitchBranch`（运行中会话护栏精确到目标 worktree）、`StageFiles`、`UnstageFiles`、`DiscardFiles`、`CommitChanges`、`PushBranch`、`ListWorktrees`（主树在前、其余按路径排序，附轻量状态、最长前缀归属的 `workspaces` 与 `default_base_ref`）、`RemoveWorktree`（支持 `force`、`delete_branch` 和 prunable prune，拒绝主树、锁定或存在运行中/未归档会话的 worktree）。单树请求均带可选 `worktree`：空字符串为工作区自身，非空须在入口精确命中该工作区仓库 `git worktree list --porcelain -z` 中的非 prunable 路径，否则返回 `INVALID_ARGUMENT`
-- **SystemService**：`GetInfo`（含静态主机信息 `kernel`、`os_name`、`cpu_model`、`cpu_cores`、节点公钥 `public_key` 与最新健康快照）、`Shutdown`（构建替换用）、`GetSettings`、`UpdateSettings`、`GetHealth`、`WatchHealth`（server-stream，首帧回放 5 分钟环形缓冲历史，之后每 2 秒推送；`detail=true` 时附带网卡速率、各挂载点磁盘、Top CPU/内存聚合进程）、`OpenControlBridge`（hub 与节点之间的双向控制流，§5.5）、`SyncRoster`（与入口双向补齐名册条：节点收下自己没有的条，返回自己持有的全部条；根由属主通道首次设定，反向连接只能设定 `entries.json` 钉住的根，之后根不同返回 `PermissionDenied`；有新条时发 `RosterChanged` 事件，节点从名册里公钥等于自己的成员得知自己的 ID，被名册移除时停止全部反向连接器。见 [decentralization-spec.md](decentralization-spec.md) S7、S8.6）
+- **SystemService**：`GetInfo`（含静态主机信息 `kernel`、`os_name`、`cpu_model`、`cpu_cores`、节点公钥 `public_key` 与最新健康快照）、`Shutdown`（构建替换用）、`GetSettings`、`UpdateSettings`、`GetHealth`、`WatchHealth`（server-stream，首帧回放 5 分钟环形缓冲历史，之后每 2 秒推送；`detail=true` 时附带网卡速率、各挂载点磁盘、Top CPU/内存聚合进程）、`OpenControlBridge`（hub 与节点之间的双向控制流，§5.5）、`SyncRoster`（与入口双向补齐名册条：节点收下自己没有的条，返回自己持有的全部条；根由属主通道首次设定，反向连接只能设定 `entries.json` 钉住的根，之后根不同返回 `PermissionDenied`；有新条时发 `RosterChanged` 事件，节点从名册里公钥等于自己的成员得知自己的 ID，被名册移除时停止全部反向连接器。见 [decentralization-spec.md](decentralization-spec.md) S7、S8.6）、`InstallBuild`（客户端流，入口在反向节点空闲时推送新构建，节点校验落盘后原地重启，§14）
 - **UsageService**：`QueryUsage`（按轮次记录的 token 和费用）、`GetRateLimits`（各智能体账号的订阅额度窗口：用量百分比、窗口长度、重置时间，`refresh` 时先重新问一遍；API 计费账号为 `USAGE_BILLED`；只有能经 CLI 报额度的驱动出现在结果里）
 - **EventService**：`Watch{since, boot}` server-stream，事件见 D4
 
@@ -235,7 +237,7 @@ hub 自己的服务（`molchuan.hub.v1`）：
   - 侧栏：主导航（新会话、用量统计、机器节点 `/machines`）与 设备（在线状态、轻量 30 秒健康摘要）→ 工作区 → 会话；原生会话导入保留在新会话页顶栏，机器增删编辑仅保留在「设置 → 机器」
   - 机器总览页（`/machines`）：只读拓扑树（此设备 → Hub → 机器 → 远端 Windows 下的 WSL 第三层，标明本机 / SSH / WSL / `← 主动接入`，窄屏自动退化为带连线的缩进列表）与对标 Moshi 的实时探针详情（手写 SVG 折线/面积图、每核 CPU、内存与交换明细、网卡下行青/上行紫曲线、挂载点可用空间、Top 进程；经 `WatchHealth` 流式订阅，离页即断开，旧节点 `Unimplemented` 错误直接展示）
   - 主区：ChatView，包括时间线（对齐 Cursor：进行中的一轮全部平铺，连续同类工具按 shell / 探索（读+搜）/ 编辑 / 联网 / 技能合并成一行并实时计数，进行中用现在时加闪烁、结束后改过去时，思考显示“已思考 N 秒”，轮底一行闪烁状态（正在思考 / 正在规划下一步 / 等待子代理）；在当前视图里结束的一轮保持展开，等下一轮开始或切走会话后才和历史轮一样收进“已工作 …”，只留最后一条回复；watch 回调触发的续跑轮以“已完成 N 个子代理”为轮头；用户消息按轮吸顶）、子代理两行行（标题、类型、此刻在做的事，悬停可停止，点开在对话区上方的浮层里看它的完整时间线，委派子会话还能在浮层里继续对话；输入框上方“运行中 N”）、工具调用分组、计划/提问卡片、讨论室群聊时间线（智能体品牌头像、角色、立场与置信度胶囊、点击跳到参与者子会话、就地刷新的轮次进度卡）、Composer（选智能体、模型、模式，排队与插话，`/` 命令和技能，`@` 文件或讨论室参与者，附件，讨论室"立即总结"）。新建会话页支持在单智能体与讨论室之间切换；讨论室从节点的 `ListDiscussionModes` 选模式（标出来源和可写角色，坏模式置灰并显示错误原文）、配置参与者，也可以一键开普通会话让智能体帮忙写新模式。待批准的工具调用只在 Composer 上方的审批卡里操作（多条时可逐条切换，Enter 允许一次、Esc 拒绝），时间线里对应位置只显示一行只读状态，点击跳到审批卡
-  - 右侧：仿 Codex App 渐进式披露的标签化工作台（无常驻右缘图标轨，收起态 0px 边缘占位）。会话顶栏右上角放面板开关与事件驱动的 `+N −M` 改动胶囊；展开后开关移至最右列顶栏右上角，标签栏带 `+` 新标签按钮与布局菜单，空布局或点 `+` 时显示瞬态「新标签页」启动页（搜索文件或直接输入 URL 打开浏览器、快速打开卡片、最近文件、工作区脚本与开发服务器列表）。默认一列，打开的窗格（后台任务、终端、更改、文件、侧栏对话、服务、浏览器）都是这一列的标签；需要并排时可以把标签拆到第二列（最多两列）。终端、文件、侧栏对话、浏览器切到其他标签或启动页时保持挂载（终端与浏览器连接不断），更改、后台任务、服务切回时重新挂载。浏览器窗格支持节点多标签切换、地址栏/导航、自动与预设视口（手机/平板/桌面）、隐藏 textarea 处理中文 IME 与粘贴、手机触控单击/拖滚，以及仿 Codex App 的批注模式（悬停高亮、点选元素或拖框选区、按住空格临时操作网页、编号图钉、批注卡片攒在 Composer 上方并可单条去掉截图，发送时拼成结构化文本连同图片附件一并发出）。聊天区与工作台合计宽度不少于 900px 时并排停靠，否则浮在聊天上方；1024–1360px 的窗口打开工作台时临时收起左侧栏（不改保存的偏好），关闭后恢复。拖拽列宽和分屏比例期间直接改 DOM，松手才写入状态
+  - 右侧：仿 Codex App 渐进式披露的标签化工作台（无常驻右缘图标轨，收起态 0px 边缘占位）。会话顶栏右上角放面板开关与事件驱动的 `+N −M` 改动胶囊；展开后开关移至最右列顶栏右上角，标签栏带 `+` 新标签按钮与布局菜单，空布局或点 `+` 时显示瞬态「新标签页」启动页（搜索文件或直接输入 URL 打开浏览器、快速打开卡片、最近文件、工作区脚本与开发服务器列表）。默认一列，打开的窗格（后台任务、终端、Git（含「变更」「Worktrees」「提交图」子标签）、文件、侧栏对话、服务、浏览器）都是这一列的标签；需要并排时可以把标签拆到第二列（最多两列）。终端、文件、侧栏对话、浏览器切到其他标签或启动页时保持挂载（终端与浏览器连接不断），Git、后台任务、服务切回时重新挂载。浏览器窗格支持节点多标签切换、地址栏/导航、自动与预设视口（手机/平板/桌面）、隐藏 textarea 处理中文 IME 与粘贴、手机触控单击/拖滚，以及仿 Codex App 的批注模式（悬停高亮、点选元素或拖框选区、按住空格临时操作网页、编号图钉、批注卡片攒在 Composer 上方并可单条去掉截图，发送时拼成结构化文本连同图片附件一并发出）。聊天区与工作台合计宽度不少于 900px 时并排停靠，否则浮在聊天上方；1024–1360px 的窗口打开工作台时临时收起左侧栏（不改保存的偏好），关闭后恢复。拖拽列宽和分屏比例期间直接改 DOM，松手才写入状态
   - Esc 由统一的浮层栈仲裁（`web/src/state/overlay.ts`），每次只关闭最上面一层；Base UI 的弹窗、菜单、浮层自己处理 Esc，排在所有层之上。运行中的回合在输入框里按 Esc 直接停止，焦点不在输入框时要 1.5 秒内按两次
   - 终端也有全屏终端页
   - 用量页：按节点、智能体、模型和日期汇总 token 和费用（不再混放主机健康遥测）
@@ -246,8 +248,8 @@ hub 自己的服务（`molchuan.hub.v1`）：
   - 桌面端标题栏：MyGo 在 Windows/Linux 用 `TitleBarHidden`（按钮区高 36px），网页按 `--mygo-titlebar-inset-left/right` 给贴窗口边缘的顶栏留白并挂拖动区，`/_desktop/window-theme` 让系统窗口按钮随应用深浅色
 - **视觉**：沿用 t3code 的 `index.css` token 结构、布局变量（topbar 高度、`--chat-content-max-width`）和组件密度。t3code 的 `TRADEMARK.md`（2026-11-23）主张名称、logo 和 visual trade dress，所以要换品牌名、logo、主色，字体也自选，不照抄 T3 标识（现状见 D9）。
 - **状态同步**：全局只有一条 `EventService.Watch` 流，所有视图从 store 派生。store 每次变化都会立即通知普通订阅者（如通知），而 React 视图每个任务只收到一次通知，一批事件只渲染一次。断线后带入口和各节点的游标重连；`resync` 时只重拉正在显示的时间线，其他打开过的时间线直接丢掉，等再次显示时加载。节点断线又续上后，补拉正在显示却没加载成功的时间线。
-- **时间线加载**：打开会话只拉最后 2 轮，顶部可以显示更早的轮次；时间线搜索、上下文里的产出文件和 Diff 的“本会话”范围需要全部轮次，用到时补拉；输入框上方的改动汇总用节点随视图返回的省略轮次改动合计（`earlier_changes`），不必补拉。轮次按节点编号，前面省略的轮数作为偏移，回滚、分叉用的轮次编号不受影响。store 里已有的时间线由事件流保持最新，再次打开同一个会话时不重新拉取。
-- **IDE 模式**（docs/ide.md）：会话顶栏的“IDE”按钮（`⌘E`）把同一个会话切成仿 Cursor 的三段：对话收窄在左，文件面板加宽在中（标签页里是懒加载的 Monaco，单独分包，Shiki 出颜色），文件树在右；待审阅的文件以单栏红绿视图打开，逐块接受/拒绝和底部审阅条。智能体改文件时编辑器跟随；输入框上方的摘要条显示待审阅文件数和“查看 / 全部接受 / 全部拒绝”；“更改”面板的“待审阅”范围读 `ReviewService`。手机不加载 Monaco。
+- **时间线加载**：打开会话只拉最后 2 轮，顶部点「显示更早的 N 轮对话」可加载更早轮次；时间线搜索与上下文弹窗里的产出文件需要全部轮次，用到时补拉（Git 面板的“待审阅”范围读 `ReviewService`，不触发补拉）；输入框上方的改动汇总用节点随视图返回的省略轮次改动合计（`earlier_changes`），不必补拉。轮次按节点编号，前面省略的轮数作为偏移，回滚、分叉用的轮次编号不受影响。store 里已有的时间线由事件流保持最新，再次打开同一个会话时不重新拉取。
+- **IDE 窗口**（docs/ide.md）：独立全窗口路由 `/ide`（欢迎页）与 `/ide/$node/$workspace`（无应用侧栏，经顶栏「IDE ↗」进入，不设 `⌘E` 快捷键），按 VS Code 工作台布局组织：一侧活动栏与主侧栏（文件树、搜索、源代码管理、审阅、扩展），中间是编辑区（懒加载的 Monaco，单独分包，Shiki 出颜色）叠在底部终端面板之上，另一侧是智能体对话栏，底部为状态栏；待审阅文件支持单栏红绿视图、逐块接受/拒绝与审阅条。智能体改文件时编辑器跟随；输入框上方的摘要条显示待审阅文件数和“查看 / 全部接受 / 全部拒绝”；Git 面板「变更」视图的“待审阅”范围读 `ReviewService`。手机不加载 Monaco。
 - **通知**：会话等你回应、一轮完成或出错时，在页面内提示，并按设置发系统通知（浏览器用 Notification API，桌面端走 §4.6 的原生通知）。
 
 ### 4.5 Android（`android/`）
@@ -264,7 +266,7 @@ hub 自己的服务（`molchuan.hub.v1`）：
   - 设备密钥配对，签名前要过指纹或锁屏；token 失效后用设备密钥在当前入口重新登录。
   - 所有连得上的入口都拒绝票据时才退回"需要登录"，因为某个入口可能还没同步到这台设备的加入条。
   - 签名和存储都是接口：`DeviceKey`（Keystore，BiometricPrompt）和 `SecureStore`（Keystore AES-GCM 加密的 SharedPreferences）是手机上的实现。
-- 同步（`state/Store`）：Web 端 `sync.ts` 和 `timeline.ts` 的直接移植。只在 App 处于前台（`STARTED`）时保持事件流，按入口和每个节点的游标续传（§7），按 `rev` 合并时间线，有缺口就重载。和 Web 一样，打开会话只拉最后 2 轮，顶部可以显示更早的轮次。节点事件流里的串流浏览器事件（`browser_tab`、`browser_tab_removed`）安卓端直接忽略。
+- 同步（`state/Store`）：Web 端 `sync.ts` 和 `timeline.ts` 的直接移植。登录后由 `ConnectionService` 前台服务在前后台持续保持事件流，按入口和每个节点的游标续传（§7），按 `rev` 合并时间线，有缺口就重载。和 Web 一样，打开会话只拉最后 2 轮，顶部可以显示更早的轮次。节点事件流里的串流浏览器事件（`browser_tab`、`browser_tab_removed`）安卓端直接忽略。
   - 换入口：当前入口连续两次失败，或者拒绝票据、Hello 对不上，就按列表顺序换下一个（纯函数 `state/Failover`）。状态和游标都不动，事件流经新入口续上；全程不签名，不弹指纹。
 - 界面：
   - 首页：机器、工作区、会话，以及待批准的配对卡片。
@@ -296,7 +298,7 @@ ccd 补丁要解决的是：Claude Desktop 的前端被锁在 Electron 里。本
 - **登录**：用设备密钥。P-256 密钥存在应用数据目录的 `device_key.pem`，签名格式与安卓相同（§8）。standalone 模式下，配对码由桌面端直接调用本机的 `molchuan approve --data <dir>` 批准。
 - **standalone**：`StandaloneManager`（`standalone.rs`）选端口，拉起随包的 `molchuan` 和 `molchuan-node`，数据放在应用数据目录下各自的子目录。默认只监听 127.0.0.1，可选监听 0.0.0.0 供局域网访问。停止 standalone 时结束 hub 进程，再用 `molchuan-node stop` 停掉它拉起的节点守护进程（守护进程本来会比 hub 活得久）；应用退出和改设置重启时只结束 hub。hub 运行时持有数据目录里的 `hub.lock`，并把进程号写进 `hub.pid`；启动 standalone 前发现锁被占着（上次崩溃或被强杀留下的 hub），就按 `hub.pid` 结束那个进程，等锁释放后再启动。应用是单实例的（`tauri-plugin-single-instance`），窗口关到托盘后再次打开只会唤出已有的窗口。Windows 上节点守护进程用 `CREATE_NO_WINDOW` 启动，拥有一个没有窗口的控制台，它拉起的智能体及其子进程共用这个控制台，不会弹出黑框。
 - **托盘与通知**：托盘显示待确认和运行中的会话数，有待确认时设应用角标；系统通知默认开启，由桌面端管理通知权限。
-- **构建**：推 `v*` 标签时，CI（`.github/workflows/desktop.yml`）为 macOS arm64、Windows x64、Linux x64 构建安装包，Go sidecar 一并交叉编译。安装包还经 `bundle.resources` 带上 `dist/molchuan-node_linux_{amd64,arm64}` 和 `dist/molchuan-node_windows_amd64.exe`（`-s -w` 控制体积），standalone 的 hub 用它们安装 Linux 机器、WSL 分发和 Windows 机器上的节点；`StandaloneManager` 先在 Tauri 的资源目录（Windows 是安装目录，macOS 是 `Contents/Resources`，Linux 是 `/usr/lib/Trizano`）里找 `dist/`，再找 sidecar 旁边的。
+- **构建**：推 `v*` 标签时，CI（`.github/workflows/desktop.yml` 调用 `.github/workflows/desktop-go.yml`）为 macOS arm64、Windows x64、Linux x64 构建安装包：默认安装包为 MyGo 桌面端（`desktop-go/`），通过 `desktop-go/scripts/stage-resources.sh` 随包附带全部 6 平台节点程序（`dist/molchuan-node_{linux,darwin,windows}_{amd64,arm64}`，Windows 带 `.exe`，`-s -w` 控制体积）；同时保留 Tauri v2 安装包（`desktop/`，产物名 `trizano-tauri*`）作备选，经 `bundle.resources` 附带 3 平台子集（`linux_{amd64,arm64}` 与 `windows_amd64.exe`），供 standalone 的 hub 安装远端节点。
 
 托管在 Mac mini 上的 hub 只绑 127.0.0.1，对外暴露由用户自选的隧道或反代完成，推荐 Cloudflare Tunnel 或 Tailscale Serve，因为它们自带 HTTPS。ccd 的经验照用：静态资源设 `private`，避免被 CDN 边缘缓存后绕过登录；事件流设心跳和断线回放；单 host 连接数要控制，所以事件只走一条流。
 
@@ -329,9 +331,14 @@ type Importer interface {
     Conversations(ctx context.Context, cwd string) ([]Conversation, error)
     Read(ctx context.Context, cwd, handle string) ([]*nodev1.Item, error) // 按 Upsert 的形状给出，不带轮次和时间
 }
+
+// 可选：能经 CLI 查询账号订阅额度窗口的驱动实现（§5.4）
+type RateLimitReader interface {
+    ReadRateLimits(ctx context.Context) (*nodev1.AgentRateLimits, error)
+}
 ```
 
-`Conn` 还可以选择实现几个能力接口，会话层用类型断言判断：`Tasks`（停止后台任务、读输出）、`Steerer`（轮次中插话，如 Codex `turn/steer`、Claude `priority="now"`、讨论室插话与 `/summarize`）、`WatchReceiver`（直接接收 `watchManager` 投递的监控事件，供讨论室驱动参与者轮次）、`Forker`（如 Codex `thread/fork`）、`Rollbacker`（如 Codex `thread/revert`）。
+会话层和节点层用类型断言检测可选能力接口：`Driver` 可选实现 `Importer`、`RateLimitReader`；`Conn` 可选实现 `Tasks`（停止后台任务、读输出）、`Steerer`（轮次中插话，如 Codex `turn/steer`、Claude `priority="now"`、讨论室插话与 `/summarize`）、`WatchReceiver`（直接接收 `watchManager` 投递的监控事件，供讨论室驱动参与者轮次）、`Forker`（如 Codex `thread/fork`）、`Rollbacker`（如 Codex `thread/revert`）。
 
 ### 5.2 内置驱动
 
@@ -347,7 +354,7 @@ type Importer interface {
 - Codex 和 ACP 共用 `node/driver/rpc`：JSON-RPC 请求与应答配对、通知分发，Codex 不带 `"jsonrpc"` 字段，ACP 带 `"2.0"`。
 - 客户端不声明文件系统和终端能力，智能体用自己的工具，需要授权时走 `session/request_permission`，映射成提示卡片；中断时按协议把未决的授权回复为 cancelled。
 - 恢复会话用 `session/load`；它会重放历史，这期间的 `session/update` 全部忽略，因为节点已经存着这些 item。
-- 模型和模式按会话协商（`configOptions` 里 category 为 model 的选项，或旧的 `models`），驱动发出 `Options` 事件；节点记住每个智能体最近一次的目录，用 `AgentsChanged` 推给客户端，之后新建会话就能直接选模型。
+- 模型和模式按会话协商（`configOptions` 里 category 为 model 的选项，或旧的 `models`），驱动发出 `driver.Catalog`（可用目录）和 `driver.Selection`（当前选中值）事件；节点记住每个智能体最近一次的目录，用 `AgentsChanged` 推给客户端，之后新建会话就能直接选模型。
 
 `acp` 预置的注册项：
 
@@ -359,11 +366,11 @@ type Importer interface {
 
 Qwen Code（`qwen --acp`）、Grok（`grok agent stdio`）等也说 ACP，但还没预置。Claude 和 Codex 也能经 ACP 适配器（`@agentclientprotocol/claude-agent-acp`、`codex-acp`）接入，作为原生驱动出问题时的备选。
 
-### 5.3 `observe` 模式（做了只读导入）
+### 5.3 原生会话发现与导入
 
-这是 Moshi 的思路：读取在面板外启动的会话落盘的 transcript（`~/.claude/projects/**/*.jsonl`、`~/.codex/sessions/**`），按智能体各自的 reducer 归一化成同一套 items，就能在面板里旁观和接管。Moshi Go 的二进制里能看到每种智能体各有一个 `*TranscriptReducer`，说明这条路可行。它是闭源软件，只借鉴思路，不碰代码。
+当前没有实时旁观面板外会话的 `observe` 模式，实现的是发现与导入（`DiscoverNativeSessions` / `ImportNativeSession`），把在面板外启动的原生会话导入成面板里可续聊的会话：
 
-已实现的部分：`DiscoverNativeSessions` 只读扫描这两个目录里属于该工作区的 transcript，不起子进程；`ImportNativeSession` 把选中的一个导入（或刷新）成面板里可续接的会话，之后用原生句柄 resume。尚未做：实时旁观面板外正在运行的会话。
+- **Claude Code 与 Codex**：借鉴 Moshi 读取本地 transcript 的思路，`DiscoverNativeSessions` 只读扫描 `~/.claude/projects/**/*.jsonl` 与 `~/.codex/sessions/**` 中属于该工作区的记录，不起子进程；`ImportNativeSession` 把选中的会话按各自 reducer 归一化成 items 导入（或刷新），之后用原生句柄 resume。
 
 ACP 智能体（OpenCode、Antigravity 等）不读它们的私有存储（OpenCode 的 SQLite 表结构随版本变），而是走协议：驱动实现 `driver.Importer`，起一个智能体进程，用 `session/list` 列出该目录的会话（有的智能体连父目录的也列，会话层按工作区过滤），用 `session/load` 让它回放历史，回放经过和实时会话同一套转换成 items，用户消息开启一轮。智能体没声明 `list` 和 `loadSession` 就没有可导入的；要先登录的也不列（登录提示由探测给出）。回放里智能体没命名的 item 按位置命名，所以“同步最新”再读一遍时旧的 item 编号不变。导入后续聊走 `session/resume`。
 
@@ -384,9 +391,9 @@ ACP 智能体（OpenCode、Antigravity 等）不读它们的私有存储（OpenC
 会话里的智能体可以把子任务委派给本机或其他机器上的智能体：
 
 - **注入**：节点给每个智能体进程注入 `MOLCHUAN_CLI`（`<root>/orch/molchuan-node` 副本）、`MOLCHUAN_SOCKET`（`<root>/orch/s.sock`）、`MOLCHUAN_SESSION`、`MOLCHUAN_SESSION_TOKEN`，接入 hub 后还有 `MOLCHUAN_NODE`。token 是绑定会话和跳数的 HMAC。节点还会把托管的 `molchuan-delegation` 技能写进 `~/.claude/skills` 和 `~/.agents/skills`，用户改过的不覆盖。
-- **入口**：智能体调用 `molchuan-node nodes|delegate|thread ...`，或经 `molchuan-node mcp`（stdio 上的 MCP server）调用同样的命令，可以查看机器与智能体、派生子会话、读取子会话的轮次和结果、跟进消息、回答子会话的批准和提问、等待、取消、归档（`thread archive` / `molchuan_thread_archive`：只能归档自己派生且不在运行的子会话，跨节点由 hub 凭桥接来源节点核对 `parent`；`thread list` 默认不列已归档）。这些请求只发到智能体通道 `<root>/orch/s.sock` 上的 `POST /internal/orch/{method}`（`node/orch_http.go`，主通道和反向连接均不再挂载该路由），方法和消息定义在 `internal/orch`。ACP 沙箱仅挂载 `<root>/orch/`，`unsafeSubcommands` 把 `molchuan-node` 的 `serve|attach|stop|join|admin` 排除在会话级自动泛化之外。hub 的反向代理对外拒绝 `/nodes/{node}/internal/*`、`SystemService/Shutdown`、`SystemService/OpenControlBridge` 和 `SystemService/SyncRoster`（403）。
+- **入口**：智能体调用 `molchuan-node nodes|delegate|thread ...`，或经 `molchuan-node mcp`（stdio 上的 MCP server）调用同样的命令，可以查看机器与智能体、派生子会话、读取子会话的轮次和结果、跟进消息、回答子会话的批准和提问、等待、取消、归档（`thread archive` / `molchuan_thread_archive`：只能归档自己派生且不在运行的子会话，跨节点由 hub 凭桥接来源节点核对 `parent`；`thread list` 默认不列已归档）。这些请求只发到智能体通道 `<root>/orch/s.sock` 上的 `POST /internal/orch/{method}`（`node/orch_http.go`，主通道和反向连接均不再挂载该路由），方法和消息定义在 `internal/orch`。ACP 沙箱仅挂载 `<root>/orch/`，`unsafeSubcommands` 把 `molchuan-node` 的 `serve|attach|stop|join|admin` 排除在会话级自动泛化之外。hub 的反向代理对外拒绝 `/nodes/{node}/internal/*`、`SystemService/Shutdown`、`SystemService/OpenControlBridge`、`SystemService/SyncRoster` 和 `SystemService/InstallBuild`（403）。
 - **跨节点**：节点连上 hub 后，hub 打开一条 `SystemService.OpenControlBridge` 双向流。目标是其他节点的调用经这条流交给 hub，再由 hub 调用目标节点；目标节点暂时不在注册表时返回可重试的 `Unavailable`（不误判为永久消失）。节点按入口各保留一条控制桥（以 hello 的 `entry_id` 区分，同一入口重开只替换自己那条），出站调用按 hello 从新到旧依次尝试，某个入口返回 `Unavailable` 就换下一个。跨节点最多一跳（`MaxCrossNodeHops`），防止委派成环。
-- **权限与隔离**：子会话的权限模式按父会话的"姿态"映射到目标智能体的模式（`node/session/policy.go`），节点设置里也可以给每个智能体指定委派时的默认模型和模式。多个子会话并行改同一仓库时，可以各开一个 git worktree（`<repo>.worktrees/<branch>`）。
+- **权限与隔离**：子会话的权限模式由 `ResolveDelegationMode`（`node/session/policy.go`）按优先级决定：显式 `--mode` > 节点设置里该智能体的委派默认模式 > 目标智能体的 `PostureAuto` / `PostureAutoEdit`（不会静默升级到 `PostureFullAuto`）> 目标默认模式，不再按父会话模式映射；节点设置里也可以指定委派时的默认模型。多个子会话并行改同一仓库时，可以各开一个 git worktree（`<repo>.worktrees/<branch>`）。
 - **watch**：委派或跟进时带 `--watch`（先 `SendMessage` 拿到单调 `turn_seq`，再按 `armed_turn` 订阅），节点以按状态对账（level-triggered reconcile）的方式持续跟踪该轮直到结束（含自动排队的后续轮次），并支持 `thread unwatch` / `UnwatchSession` 主动退订。中途的批准/提问（`needs_input`，回调详情里直接带问题与选项 ID）和 15 分钟无进展（`stalled`，按会话进展时间判断，不再按墙钟硬超时）都只是中间通知，不消耗订阅，回答后无需重挂；仅在终态（`completed`/`failed`/`interrupted`）送达后删除订阅。watch 存在节点库里，超过 6 小时投递窗口或遇永久错误时标为 `undeliverable` 保留最近 50 条。
 - **父时间线里的子代理**：`delegate.start` 成功后（本机和跨节点两条路径），节点往父会话当前轮写一条 `TOOL_KIND_TASK` 工具项（`SubagentDetail.node_id` / `session` 指向子会话、状态 COMPLETED），客户端据此把委派子会话和原生子代理画成同一种子代理行，实时状态读子会话本身；托管技能要求智能体在回复里用 `[任务名](molchuan-session://<node>/sessions/<id>)` 指代子会话，客户端渲染成带状态图标、点开浮层的链接。
 - **交接（handoff）**：不调用 LLM，按确定的规则把会话已完成的轮次打包成不超过 16KB 的 `<handoff_context>`，在同一节点或另一节点上用另一个智能体开新会话（`OrchestrationService.HandoffSession`）。
@@ -402,7 +409,7 @@ ACP 智能体（OpenCode、Antigravity 等）不读它们的私有存储（OpenC
 - **讨论树**：每个 run 在时间线开头有一条原地 upsert 的 `DiscussionGraph` item（`dgraph-<run id>`，`@` 单人定向不发）。节点端按执行轨迹建树：议题 → 阶段访问 → 分组（显式 `group` 或同阶段多次 `ask` 时才有，同名合并，默认名为「第 N 轮」）→ 发言和 `ask_user`；正在发言的人先占 `active` 节点，中断或失败当场标 `failed`。交叉边有 `reply`（按 `@` 推断，连到被提及者在本条可见范围内最近的一条）、`link`、`advance`。`layout.go` 算从左往右的整齐树（固定 200×56 方框、所有叶子对齐到同一列，右侧给外凸弧线留边距），每次变化整体重算；客户端只负责画：时间线里是阶段胶囊加「查看讨论树」的收起卡片，弹窗里 Web 用 SVG、安卓用 Compose Canvas 画全图，支持平移缩放，点发言节点跳回时间线条目，点「子会话」打开参与者会话。`--dry-run` 末尾用同一棵树打出 ASCII 版；建房页通过 `PreviewDiscussion` RPC 复用 `DryRunConfig`（固定种子、清空 `item_id`/`session`）返回流程示意树。
 - **编辑入口**：建房页负责发现和启动，IDE 负责编辑和验证（设计见 [discussion-modes-editing.md](discussion-modes-editing.md)）。模式网格末尾有「新建自定义模式」卡片（「让智能体帮我写」或「手动从模板创建」），每张卡片的「⋯」菜单提供「自定义此模式」（`CreateDiscussionMode` 的 `override`：在仓库 `.molchuan/` 写同 id 覆盖版，`overrides_builtin` 时角标显示「已自定义」）、「基于此新建模式」、「在 IDE 中编辑」、「恢复默认」/「删除模式」（`DeleteDiscussionMode`）。节点用 hujson Patch 追加或删除清单条目，保留注释和格式，脚本写到 `.molchuan/modes/<id>.star`，空白骨架是内置的 `modes/skeleton.star`。IDE 路由支持 `?file=&mode=&line=`；编辑器打开仓库清单或其引用的 `.star` 时，面包屑下方的模式预览条在打开和每次保存后重跑 `ListDiscussionModes` 与 `PreviewDiscussion`，显示阶段链或错误原文（可点击跳行），并提供「查看流程图」和「去建房试用 ↗」（新建会话页 `?kind=discussion&mode=`）。第一期只编辑仓库级模式；安卓只提供「让智能体修改此模式」。
 - **只读与可写角色**：默认只读，只读参与者建成 `Session.read_only` 的子会话，`ResolveDiscussionMode` 优先选真只读模式（Codex `read-only` 沙箱、OpenCode `plan`），没有就选逐项询问模式（Claude `default`、Antigravity `default`），不开计划模式；Claude 另加 `--disallowedTools Edit,Write,NotebookEdit`。`canEdit` 角色的子会话不设只读，模式取参与者指定的或智能体默认的，批准照常冒泡。
-- **只读会话的审批由节点代答**：`read_only` 会话的待批准项在 session 层同步处理，不翻 `Attention`、不打扰用户：读、搜索、抓取类工具和 `internal/shellro` 判定为只读的 shell 命令（引号感知切段，白名单程序加危险参数黑名单，拒绝重定向、命令替换、越沙箱）选「允许一次」；编辑、写类命令、未知工具和计划确认自动拒绝并附说明；只有提问透传给用户。自动拒绝按轮次计数，讨论室在该参与者交卷时发一条轻提示。`read_only` 会话不能切到可写或自动放行模式；讨论室参与者和 `read_only` 会话不能经编排接口委派、监听或控制其他会话（`delegate`、`discuss start|post|stop`、`thread send|answer|cancel|watch` 返回 PermissionDenied）。
+- **只读会话的审批由节点代答**：`read_only` 会话的待批准项在 session 层同步处理，不翻 `Attention`、不打扰用户：读、搜索、抓取类工具和 `internal/shellro` 判定为只读的 shell 命令（引号感知切段，白名单程序加危险参数黑名单，拒绝重定向、命令替换、越沙箱）选「允许一次」；编辑、写类命令、未知工具和计划确认自动拒绝并附说明；只有提问透传给用户。自动拒绝按轮次计数，讨论室在该参与者交卷时发一条轻提示。`read_only` 会话不能切到可写或自动放行模式；讨论室参与者和 `read_only` 会话不能经编排接口委派、监听或控制其他会话（`delegate`、`discuss start|post|stop`、`thread send|answer|cancel|archive|watch` 返回 PermissionDenied）。
 - **批准冒泡与插话**：参与者触发批准或提问时，讨论室收到 `needs_input` 回调并在自身时间线发出一条代理 `Prompt`；用户在讨论室回答会转发回子会话，若用户直接在子会话回答，代理 `Prompt` 自动作废。讨论进行中支持随时插话（`SendMessage` + `SEND_MODE_STEER`，支持 `@参与者` 仅唤醒被提及成员）或发送 `/summarize` 立即跳转主席总结。
 - **边界约束**：讨论室跳过 `RewriteDelegationMentions`（包含投喂给参与者的 `<discussion_context>` 提示）；讨论室自身轮次不写 `usage_records`（避免与参与者子会话重复计费，仅实时聚合费用与 token 用于展示与预算上限）；`ExtractTurns` 识别 `DiscussionEntry` 以支持向编码智能体 handoff；明确拒绝 `ForkSession`、`RewindSession`、原生终端以及 `UpdateSession` 修改 `model`/`mode`/`plan`/`options`；删除讨论室时默认归档参与者子会话而不硬删。
 - **编排入口**：除 Web/Android 直接调 `CreateSession` 外，还经 `/internal/orch/discuss.{start,post,read,stop}`、CLI（`molchuan-node discuss start|post|read|stop`）与 MCP（`molchuan_discuss_{start,post,read,stop}`）开放给其他智能体调用（`start` 和 `post` 支持 `--watch`），并在托管技能 `molchuan-delegation` 中附带用法说明。`molchuan-node discuss modes` 在本地运行、不需要会话 token：列出模式；`--check` 静态校验用户级和当前目录的清单与脚本；`--dump <id>` 打印清单条目和脚本；`--dry-run <id>` 用真实引擎配假参与者跑完整个脚本，按 `outputs` 随机作答，打出阶段轨迹、每人看到的条目和结束原因，不花 token；`--guide` 打印写法说明。写法说明随二进制按需读取，不进托管技能。
@@ -455,7 +462,7 @@ ACP 智能体（OpenCode、Antigravity 等）不读它们的私有存储（OpenC
 
 **WSL 的 PATH**：WSL 给程序继承的 PATH 里带着 Windows 的目录（`/mnt/c/...`），排在登录 shell 加的目录（nvm、`~/.local/bin`）前面，Windows 上装的同名 npm shim 会抢先。节点在 WSL 里（有 `WSL_DISTRO_NAME`，或内核版本带 microsoft/WSL）时，合并完 PATH 后把 `/mnt/<盘符>` 下的目录挪到最后；其他系统仍是继承的 PATH 优先。
 
-hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-amd64、darwin-arm64、windows-amd64、windows-arm64 六个产物（Windows 的带 `.exe`）；桌面安装包带两个 linux 产物和 windows-amd64（§4.6）。
+hub 发布包和默认 MyGo 桌面安装包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-amd64、darwin-arm64、windows-amd64、windows-arm64 六个产物（Windows 的带 `.exe`）；备选 Tauri 桌面安装包带两个 linux 产物和 windows-amd64（§4.6）。
 
 ### 6.1 主动注册与反向连接
 
@@ -478,9 +485,9 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
   4. 节点侧在 `DISCONNECTED`、`HANDSHAKING`、`CONNECTED` 间切换，断线按 1 秒到 30 秒指数退避加 ±25% 抖动重连，稳定在线 60 秒后重置退避；**仅**在 `StartNodeConnect` 返回 `NOT_FOUND` 或 `/nodes-connect` 返回 `403` 且携带 `X-Molchuan-Revoked: 1` 时进入 `REVOKED`，只对这个入口退避 5 分钟再试，不再永久停止（普通 WAF 403、签名错误 403、代理 401、409、5xx 均按瞬态错误退避重试）；名册把本节点移除时停止全部反向连接器，守护进程继续服务本机 socket。
 - **hub 侧监督与限制**：
   - `ReverseDialer` 无连接时保持 `OFFLINE`（不显示“连接中”），仅在新连接到达后的握手阶段短暂显示“握手中”；新连接到达时立即关闭旧连接，防止两条 h2c 并发抢占节点上同一个入口的控制桥。
-  - 移除节点时先取消节点监控循环再关闭当前 WebSocket，并清空未消费的 connect challenge；分配新节点 ID 时同时检查内存注册表与数据库避免碰撞。发现反向节点构建与 hub 不同时，第一期不自动替换，只在 `Node.pending_build` 里给出应运行的构建，客户端提示需要手动更新。
+  - 移除节点时先取消节点监控循环再关闭当前 WebSocket，并清空未消费的 connect challenge；分配新节点 ID 时同时检查内存注册表与数据库避免碰撞。发现反向节点构建与 hub 不同时，按同一套只升不降规则自动更新：有进行中的对话时在 `Node.pending_build` 里记下目标构建，等空闲后由入口经 `SystemService.InstallBuild` 推送新程序，节点校验落盘并原地重启（见 §14）。
   - hub 所在本机仍固定使用 `LocalDialer`，拒绝将本机同一 `--root` 再次 `join` 到本机 hub（避免双连接争抢 `node.sock`）。
-- **安全与委派信任边界**：**批准一个节点，就等于信任它能通过跨节点委派编排其他节点**（跨节点控制桥的 `MaxCrossNodeHops=1` 防成环，不阻止已批准节点向本机或其他节点发起一跳委派）。Web 和安卓审批卡片与本节均明确提示此边界。第二期预留预授权 join key 与一键安装脚本，第三期预留 `supervise` 与空闲自更新。
+- **安全与委派信任边界**：**批准一个节点，就等于信任它能通过跨节点委派编排其他节点**（跨节点控制桥的 `MaxCrossNodeHops=1` 防成环，不阻止已批准节点向本机或其他节点发起一跳委派）。Web 和安卓审批卡片与本节均明确提示此边界。第二期预留预授权 join key 与一键安装脚本，第三期预留 `supervise`。
 
 ## 7. 事件与同步
 
@@ -507,10 +514,10 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 | 安卓 | Keystore secp256r1 密钥，`setUserAuthenticationParameters(0, BIOMETRIC_STRONG or DEVICE_CREDENTIAL)`，每次登录签名都走 BiometricPrompt 的 CryptoObject。配对签 `molchuan-pair-v1\n{pairing}\n{base64url challenge}`，登录签 `molchuan-login-v1\n{login}\n{base64url challenge}` |
 | 桌面端 | 同样用设备密钥：P-256 密钥存在应用数据目录的 `device_key.pem`，签名格式与安卓相同，没有生物识别。standalone 模式下由桌面端在本机执行 `molchuan approve` 批准自己的配对（§4.6） |
 | 会话票据 | 入口用 `identity.pem` 签发的 `molchuan.roster.v1.Ticket`（设备 ID、签发入口的公钥、签发与过期时间、16 字节随机 ID），字符串形式 `mt1.<body>.<sig>`，放在 `SignIn.token` 里，30 天有效。每个请求都验签，并要求签发入口和设备都在当前名册里、没过期、没在本入口注销过，所以同一名册下任何入口签发的票据都通用。签发超过 24 小时的票据由本入口换发一张，放在响应头 `X-Molchuan-Token` 里，请求带 cookie 时同时 `Set-Cookie`；事件流和终端 WS 在建立时续期。`Logout` 把票据 ID 记进本入口的 `ticket_logouts`（启动时清掉过期的），只在本入口生效。用 `Authorization: Bearer` 或 `HttpOnly; SameSite=Strict` cookie 携带；登录和配对的响应会设置 cookie，安卓忽略它（[decentralization-spec.md](decentralization-spec.md) S10） |
-| 旧 token | P1c 之前签发的 32 字节随机数，库里只存其 sha256，30 天滑动续期，最多每小时续一次。仍然可用，每次请求都在 `X-Molchuan-Token` 里换发一张票据；下一个版本删除 |
+| 旧 token | P1c 之前签发的 32 字节随机数，库里只存其 sha256，30 天滑动续期，最多每小时续一次。兼容分支仍在（`hub/auth/auth.go`），每次请求都在 `X-Molchuan-Token` 里换发一张票据，待后续清理 |
 | 吊销 | 吊销设备时签一条名册移除条；设备一从名册消失（本入口移除的，或从节点同步来的），它的票据在所有入口都校验不过，本入口删除它的旧 token，并取消它所有进行中的请求，事件流和终端 WS 立即断开 |
 | 设备类型 | `passkey`、`device key`。管理身份不是设备，而是能打开管理 socket 的本机用户。反向注册的节点在名册里是节点成员而不是设备，永远拿不到设备 token，只能凭 P-256 节点密钥经 `NodeEnrollmentService` 和 `/nodes-connect` 接成单个 `Node` 的后端（§6.1） |
-| 公开路径 | 只有 `AuthService`、`NodeEnrollmentService`、`GET /nodes-connect` 和 Web 静态资源不需要设备登录；其余 hub API 和 `/nodes/` 下的节点 API 都要（代理到节点前一律剥离 `Authorization` 与 `Cookie`）。其中 `/nodes-connect` 在 WebSocket Upgrade 前完成单次 challenge 消费与节点 P-256 验签，Upgrade 后再做钉住公钥的双向 TLS 1.3。来源 IP 提取仅当 TCP 对端为 loopback（本机反代/隧道）时信任 `X-Forwarded-For` 最右侧合法 IP，直连非 loopback 时一律忽略所有转发头；且来源 IP 仅用于显示与限速，不参与任何授权判断 |
+| 公开路径 | 只有 `AuthService`、`NodeEnrollmentService`、`EntryService`、`GET /nodes-connect` 和 Web 静态资源不需要设备登录；其余 hub API 和 `/nodes/` 下的节点 API 都要（代理到节点前一律剥离 `Authorization` 与 `Cookie`）。其中 `EntryService` 校验入口在名册中的 P-256 签名（§14），`/nodes-connect` 在 WebSocket Upgrade 前完成单次 challenge 消费与节点 P-256 验签，Upgrade 后再做钉住公钥的双向 TLS 1.3。来源 IP 提取仅当 TCP 对端为 loopback（本机反代/隧道）时信任 `X-Forwarded-For` 最右侧合法 IP，直连非 loopback 时一律忽略所有转发头；且来源 IP 仅用于显示与限速，不参与任何授权判断 |
 
 远程访问：hub 仍只监听 `127.0.0.1:47900`，由 Cloudflare Tunnel、Tailscale Serve 或反向代理提供 HTTPS，并在启动 hub 时加上对外地址，例如 `molchuan --origin https://code.example.com`。
 
@@ -518,18 +525,19 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 
 ```
 1molchuan-code/
-├─ proto/                       buf 模块：molchuan/hub/v1、molchuan/node/v1
+├─ proto/                       buf 模块：molchuan/hub/v1、molchuan/node/v1、molchuan/roster/v1
 ├─ server/                      Go module：github.com/1molchuan/1molchuan-code/server
 │  ├─ cmd/molchuan/             hub 与管理子命令（approve/deny/devices/revoke/backup/restore；-tags embedweb 时内嵌 Web）
 │  ├─ cmd/molchuan-node/        节点守护进程（serve / attach / join / stop / admin）与委派 CLI（nodes / delegate / thread / discuss / mcp）
 │  ├─ hub/                      hub.go · enrollment.go · backup.go · orch.go · usage.go · auth · nodes · sshx · store · webui · testdata（假 CLI）
-│  ├─ node/                     守护进程与各服务 · join / connect / admin_cli · session（含 discussion 引擎）· driver/{claude,codex,acp,rpc,proc,diff,elicitation} · terminal · files · git · store
-│  ├─ internal/                 nodeauth（共享加密/内层 mTLS/原子写）· orch（委派消息）· eventlog · pricing · buildid · ids · sysproc · version
+│  ├─ node/                     守护进程与各服务 · join / connect / admin_cli · session（含 discussion 引擎）· driver/{claude,codex,acp,rpc,proc,diff,elicitation} · terminal · browser · ports · review · files · git · store
+│  ├─ internal/                 nodeauth（共享加密/内层 mTLS/原子写）· roster · shellro · orch（委派消息）· eventlog · pricing · buildid · ids · sysproc · version
 │  └─ gen/                      buf 生成的 Go 代码
 ├─ web/                         fork 自 t3code v0.0.22 的 apps/web（保留历史），构建到 server/hub/webui/dist
 ├─ packages/proto-ts/           buf 生成的 TS 代码
 ├─ android/                     Kotlin + Compose
-├─ desktop/                     Tauri v2 桌面端（src-tauri 是 Rust 代码）
+├─ desktop-go/                  MyGo 桌面端（默认发行安装包）
+├─ desktop/                     Tauri v2 桌面端（src-tauri 是 Rust 代码，保留作备选）
 ├─ deploy/                      launchd 与 systemd 用户级常驻服务模板及反代指南
 ├─ docs/
 └─ references/                  参考仓库（已 gitignore）
@@ -540,7 +548,7 @@ hub 发布包内附带 `molchuan-node` 的 linux-amd64、linux-arm64、darwin-am
 | 扩展点 | 现有实现 | 预留 |
 |---|---|---|
 | `driver.Driver`，以及 `Conn` 的可选能力接口 | claude、codex、acp | cursor、opencode 专用驱动、pi、observe |
-| `nodes.Dialer`（node 连接） | local（unix socket）、remote（ssh、WSL、ssh 加 WSL、ssh 到原生 Windows） | relay、tailscale |
+| `nodes.Dialer`（node 连接） | local（本机 `attach`）、remote（ssh、WSL、ssh 加 WSL、ssh 到原生 Windows）、reverse（出站 WebSocket） | relay、tailscale |
 | 登录方式 | passkey、设备密钥、管理 socket（还没抽成接口） | oidc、agent 设备 |
 | 通知 | 由事件流里的会话状态和未决 item 推出：Web 和桌面端的系统通知、安卓前台服务的通知（还没抽成接口） | FCM、ntfy、webhook |
 | 终端持久化 | tmux（还没抽成接口） | zellij、herdr |
