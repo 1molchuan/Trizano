@@ -21,6 +21,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { WorkspaceDialog } from "~/components/WorkspaceDialog";
 import { useIsMobile } from "~/hooks/useMediaQuery";
 import { registerProjectPickerOpener, useIdeCommands } from "~/lib/commands";
+import { useSetting } from "~/lib/settings";
 import { useAppStore, useNode } from "~/state/store";
 
 const RECENT = 5;
@@ -46,6 +47,7 @@ export function IdeWindow({ place }: { place: IdePlace | undefined }) {
 
 function DesktopWindow({ place }: { place: IdePlace | undefined }) {
   const [picking, setPicking] = useState(false);
+  const statusBarVisible = useSetting("ideStatusBarVisible");
   const node = useNode(place?.nodeId ?? "");
   const workspace = place && node?.workspaces[place.workspace];
   const live = useAppStore((s) => s.stream === "live");
@@ -78,7 +80,7 @@ function DesktopWindow({ place }: { place: IdePlace | undefined }) {
           ) : (
             <Welcome onOpenProject={() => setPicking(true)} />
           )}
-          <StatusBar />
+          {statusBarVisible && <StatusBar />}
         </>
       )}
     </div>

@@ -38,6 +38,12 @@ export interface DeviceSettings {
   editorInsertSpaces: boolean;
   editorMinimap: boolean;
   editorStickyScroll: boolean;
+  ideActivityBarLocation: "top" | "default" | "hidden";
+  ideSideBarLocation: "left" | "right";
+  ideStatusBarVisible: boolean;
+  ideMenuBarVisibility: "classic" | "compact" | "hidden";
+  ideAuxDefaultVisible: boolean;
+  idePanelDefaultVisible: boolean;
   editor: EditorId;
   /** nodeId → the host name this device's ssh config reaches the node by. */
   editorHosts: Record<string, string>;
@@ -73,6 +79,12 @@ export const DEFAULT_SETTINGS: DeviceSettings = {
   editorInsertSpaces: true,
   editorMinimap: false,
   editorStickyScroll: true,
+  ideActivityBarLocation: "top",
+  ideSideBarLocation: "left",
+  ideStatusBarVisible: true,
+  ideMenuBarVisibility: "classic",
+  ideAuxDefaultVisible: true,
+  idePanelDefaultVisible: false,
   editor: "vscode",
   editorHosts: {},
 };
@@ -128,6 +140,10 @@ export function onSettingsChange(listener: () => void): () => void {
   };
 }
 
+export function getSettings(): DeviceSettings {
+  return settings();
+}
+
 export function getSetting<K extends keyof DeviceSettings>(key: K): DeviceSettings[K] {
   return settings()[key];
 }
@@ -143,6 +159,10 @@ export function useSettings(): DeviceSettings {
 
 export function setSetting<K extends keyof DeviceSettings>(key: K, value: DeviceSettings[K]) {
   save({ ...settings(), [key]: value });
+}
+
+export function updateSettings(patch: Partial<DeviceSettings>) {
+  save({ ...settings(), ...patch });
 }
 
 export function isDefault(key: keyof DeviceSettings): boolean {

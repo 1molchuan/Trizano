@@ -48,7 +48,7 @@ import { useIdeCommands } from "~/lib/commands";
 import { useGitStatus } from "~/lib/git";
 import { keysOf, useCommand, keysLabel } from "~/lib/keybindings";
 import { openIn, useCanOpenIn } from "~/lib/openIn";
-import { getSetting } from "~/lib/settings";
+import { getSetting, setSetting, useSetting } from "~/lib/settings";
 import { cn, isComposing } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { panes, useDiffJump, useFiles, usePendingTerminalCommand, wsKey } from "~/state/panes";
@@ -75,6 +75,10 @@ export function Workbench({ place, workspace, picker }: { place: IdePlace; works
   const navigate = useNavigate();
   const node = useNode(nodeId)!;
   const layout = useIdeLayout();
+  const activityBarLocation = useSetting("ideActivityBarLocation");
+  const sideBarLocation = useSetting("ideSideBarLocation");
+  const statusBarVisible = useSetting("ideStatusBarVisible");
+  const swapped = sideBarLocation === "right";
   const session = useSession(nodeId, place.session ?? "");
   // The chat the panel shows: quotes and notes go to it, its agent is followed. The panes need a scope even with none.
   const scope = place.session && timelineKey(nodeId, place.session);
@@ -156,8 +160,8 @@ export function Workbench({ place, workspace, picker }: { place: IdePlace; works
   const bodyRef = useRef<HTMLDivElement>(null);
   // Dragged right or down is positive; a sidebar on the right grows when dragged left.
   const clamp = (v: number, min: number, max: number) => Math.round(Math.max(min, Math.min(max, v)));
-  const sidebarAt = (offset: number) => clamp(layout.sidebarWidth + (layout.swapped ? -offset : offset), SIDEBAR.min, SIDEBAR.max);
-  const auxAt = (offset: number) => clamp(layout.auxWidth + (layout.swapped ? offset : -offset), AUX.min, AUX.max);
+  const sidebarAt = (offset: number) => clamp(layout.sidebarWidth + (swapped ? -offset : offset), SIDEBAR.min, SIDEBAR.max);
+  const auxAt = (offset: number) => clamp(layout.auxWidth + (swapped ? offset : -offset), AUX.min, AUX.max);
   const panelAt = (offset: number) => clamp(layout.panelHeight - offset, PANEL_MIN, bodyRef.current!.clientHeight * 0.75);
 
   const layoutButton = (label: string, Icon: LucideIcon, on: boolean, run: () => void, keys?: string) => (
@@ -174,7 +178,7 @@ export function Workbench({ place, workspace, picker }: { place: IdePlace; works
       </button>
     </Hint>
   );
-  const [PrimaryIcon, AuxIcon] = layout.swapped ? [PanelRightIcon, PanelLeftIcon] : [PanelLeftIcon, PanelRightIcon];
+  const [PrimaryIcon, AuxIcon] = swapped ? [PanelRightIcon, PanelLeftIcon] : [PanelLeftIcon, PanelRightIcon];
 
   return (
     <>
@@ -223,7 +227,11 @@ export function Workbench({ place, workspace, picker }: { place: IdePlace; works
                 <EllipsisIcon />
               </MenuTrigger>
               <MenuPopup align="end" className="w-60">
-                <MenuCheckboxItem variant="switch" checked={layout.swapped} onCheckedChange={(swapped) => ideLayout.set({ swapped })}>
+                <MenuCheckboxItem
+                  variant="switch"
+                  checked={swapped}
+                  onCheckedChange={(on) => setSetting("ideSideBarLocation", on ? "right" : "left")}
+                >
                   <span className="flex items-center gap-2">
                     <ArrowLeftRightIcon className="-mx-0.5 size-4 opacity-80" />
                     对话在左、文件在右
@@ -236,11 +244,16 @@ export function Workbench({ place, workspace, picker }: { place: IdePlace; works
       >
         {picker}
       </TitleBar>
-      <div className={cn("flex min-h-0 flex-1", layout.swapped && "flex-row-reverse")}>
+      <div className={cn("flex min-h-0 flex-1", swapped && "flex-row-reverse")}>
+        {activityBarLocation === "default" && (
+          <ActivityBar layout={layout} orientation="side" swapped={swapped} reviewFiles={review?.files ?? 0} gitFiles={git?.files.length ?? 0} />
+        )}
         {layout.sidebar && (
           <>
             <div ref={sidebarRef} className="flex min-w-0 shrink-0 flex-col bg-sidebar" style={{ width: layout.sidebarWidth }}>
-              <ActivityBar layout={layout} reviewFiles={review?.files ?? 0} gitFiles={git?.files.length ?? 0} />
+              {activityBarLocation === "top" && (
+                <ActivityBar layout={layout} orientation="top" swapped={swapped} reviewFiles={review?.files ?? 0} gitFiles={git?.files.length ?? 0} />
+              )}
               <div className="min-h-0 flex-1">
                 {layout.view === "files" && <ExplorerView nodeId={nodeId} workspace={workspace} active={active} />}
                 {layout.view === "search" && <SearchView nodeId={nodeId} workspace={workspace} />}
@@ -303,45 +316,47 @@ export function Workbench({ place, workspace, picker }: { place: IdePlace; works
           />
         </aside>
       </div>
-      <StatusBar>
-        <span className="flex items-center gap-1.5 px-1.5" title={node.node.transport}>
-          <span className={cn("size-1.5 rounded-full", node.node.state === NodeState.ONLINE ? "bg-success" : "bg-muted-foreground/50")} />
-          {node.node.title}
-        </span>
-        {git?.repository && git.branch && (
-          <span className="flex items-center gap-1 px-1.5">
-            <GitBranchIcon className="size-3" />
-            {git.branch}
+      {statusBarVisible && (
+        <StatusBar>
+          <span className="flex items-center gap-1.5 px-1.5" title={node.node.transport}>
+            <span className={cn("size-1.5 rounded-full", node.node.state === NodeState.ONLINE ? "bg-success" : "bg-muted-foreground/50")} />
+            {node.node.title}
           </span>
-        )}
-        {review !== undefined && review.files > 0 && (
-          <button
-            type="button"
-            onClick={() => ideLayout.set({ view: "review", sidebar: true })}
-            className="flex h-full cursor-pointer items-center gap-1 px-1.5 hover:bg-accent hover:text-foreground"
-          >
-            <CircleDotIcon className="size-3" />
-            {review.files} 个文件待审阅
-          </button>
-        )}
-        {running && (
-          <span className="flex items-center gap-1.5 px-1.5">
-            <span className="size-1.5 rounded-full bg-clay status-pulse" />
-            智能体正在工作
-          </span>
-        )}
-        <span className="flex-1" />
-        {activeEditorStatus ? (
-          <EditorStatusItems status={activeEditorStatus} />
-        ) : (
-          cursor &&
-          cursor.path === active && (
-            <span className="px-1.5 tabular-nums">
-              行 {cursor.line}，列 {cursor.column}
+          {git?.repository && git.branch && (
+            <span className="flex items-center gap-1 px-1.5">
+              <GitBranchIcon className="size-3" />
+              {git.branch}
             </span>
-          )
-        )}
-      </StatusBar>
+          )}
+          {review !== undefined && review.files > 0 && (
+            <button
+              type="button"
+              onClick={() => ideLayout.set({ view: "review", sidebar: true })}
+              className="flex h-full cursor-pointer items-center gap-1 px-1.5 hover:bg-accent hover:text-foreground"
+            >
+              <CircleDotIcon className="size-3" />
+              {review.files} 个文件待审阅
+            </button>
+          )}
+          {running && (
+            <span className="flex items-center gap-1.5 px-1.5">
+              <span className="size-1.5 rounded-full bg-clay status-pulse" />
+              智能体正在工作
+            </span>
+          )}
+          <span className="flex-1" />
+          {activeEditorStatus ? (
+            <EditorStatusItems status={activeEditorStatus} />
+          ) : (
+            cursor &&
+            cursor.path === active && (
+              <span className="px-1.5 tabular-nums">
+                行 {cursor.line}，列 {cursor.column}
+              </span>
+            )
+          )}
+        </StatusBar>
+      )}
     </>
   );
 }
@@ -373,29 +388,49 @@ function useFollow(place: IdePlace, workspace: Workspace, items: Item[] | undefi
   }, [key, place.session, items, latest]);
 }
 
-function ActivityBar(p: { layout: IdeLayout; reviewFiles: number; gitFiles: number }) {
+function ActivityBar(p: { layout: IdeLayout; orientation: "top" | "side"; swapped: boolean; reviewFiles: number; gitFiles: number }) {
   const badge = (view: IdeView) => (view === "review" ? p.reviewFiles : view === "git" ? p.gitFiles : 0);
+  const vertical = p.orientation === "side";
   return (
-    <nav aria-label="活动栏" className="flex h-9 shrink-0 items-center gap-0.5 border-divider border-b bg-sidebar px-1.5">
+    <nav
+      aria-label="活动栏"
+      className={cn(
+        "flex shrink-0 items-center gap-0.5 border-divider bg-sidebar",
+        vertical ? cn("w-11 flex-col py-1.5", p.swapped ? "border-l" : "border-r") : "h-9 border-b px-1.5",
+      )}
+    >
       {VIEWS.map(({ view, title, icon: Icon, keys }) => {
         const on = p.layout.sidebar && p.layout.view === view;
         const count = badge(view);
         return (
-          <Hint key={view} label={keys ? `${title} · ${keysLabel(keys)}` : title} side="bottom">
+          <Hint key={view} label={keys ? `${title} · ${keysLabel(keys)}` : title} side={vertical ? (p.swapped ? "left" : "right") : "bottom"}>
             <button
               type="button"
               aria-label={title}
               aria-pressed={on}
               onClick={() => ideLayout.showView(view)}
               className={cn(
-                "relative flex h-9 w-8 cursor-pointer items-center justify-center text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&_svg]:size-4",
+                "relative flex cursor-pointer items-center justify-center text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&_svg]:size-4",
+                vertical ? "h-10 w-11" : "h-9 w-8",
                 on && "text-foreground",
               )}
             >
               <Icon strokeWidth={1.6} />
-              {on && <span className="absolute inset-x-1.5 bottom-0 h-0.5 rounded-full bg-foreground" />}
+              {on && (
+                <span
+                  className={cn(
+                    "absolute rounded-full bg-foreground",
+                    vertical ? cn("inset-y-2 w-0.5", p.swapped ? "right-0" : "left-0") : "inset-x-1.5 bottom-0 h-0.5",
+                  )}
+                />
+              )}
               {count > 0 && (
-                <span className="absolute end-0.5 top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-info px-1 font-semibold text-[9px] text-white tabular-nums">
+                <span
+                  className={cn(
+                    "absolute flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-info px-1 font-semibold text-[9px] text-white tabular-nums",
+                    vertical ? "end-1.5 top-1.5" : "end-0.5 top-1",
+                  )}
+                >
                   {count > 99 ? "99+" : count}
                 </span>
               )}

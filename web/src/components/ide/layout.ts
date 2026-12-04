@@ -1,10 +1,11 @@
-// How the IDE window is laid out (docs/ide.md §16.2): which view the primary
-// sidebar shows, what is shown and how big, and which side each sidebar is
-// on. Kept in localStorage, one layout for every project.
+// Transient IDE window state (docs/ide.md §16.2): which view the primary
+// sidebar shows, whether sidebars/panel are currently open, and their live
+// sizes. Persistent layout preferences live in DeviceSettings (lib/settings.ts).
 
 import { create } from "zustand";
 
 import { isRecord, readJSON, writeJSON } from "~/lib/safeStorage";
+import { getSetting } from "~/lib/settings";
 
 export type IdeView = "files" | "search" | "review" | "git" | "extensions";
 const VIEWS: readonly IdeView[] = ["files", "search", "review", "git", "extensions"];
@@ -20,22 +21,54 @@ export interface IdeLayout {
   /** The bottom panel, with the terminals. */
   panel: boolean;
   panelHeight: number;
-  /** The primary sidebar on the right and the chat on the left; Cursor has it the other way round. */
-  swapped: boolean;
+}
+
+interface StoredGeometry {
+  view: IdeView;
+  sidebar: boolean;
+  sidebarWidth: number;
+  auxWidth: number;
+  panelHeight: number;
 }
 
 const KEY = "molchuan:ide-layout:v1";
-const DEFAULT: IdeLayout = { view: "files", sidebar: true, sidebarWidth: 260, aux: true, auxWidth: 420, panel: false, panelHeight: 260, swapped: false };
+const DEFAULT_GEOMETRY: StoredGeometry = { view: "files", sidebar: true, sidebarWidth: 260, auxWidth: 420, panelHeight: 260 };
 
-/** A stored layout, when it has this version's shape. */
-function layoutOf(raw: unknown): IdeLayout | undefined {
+/** Stored transient geometry, when it has this version's shape. */
+function geometryOf(raw: unknown): StoredGeometry | undefined {
   if (!isRecord(raw) || !VIEWS.includes(raw.view as IdeView)) return undefined;
-  const fits = (Object.keys(DEFAULT) as (keyof IdeLayout)[]).every((k) => typeof raw[k] === typeof DEFAULT[k]);
-  return fits ? (raw as unknown as IdeLayout) : undefined;
+  const fits = (Object.keys(DEFAULT_GEOMETRY) as (keyof StoredGeometry)[]).every(
+    (k) => typeof raw[k] === typeof DEFAULT_GEOMETRY[k],
+  );
+  if (!fits) return undefined;
+  return {
+    view: raw.view as IdeView,
+    sidebar: raw.sidebar as boolean,
+    sidebarWidth: raw.sidebarWidth as number,
+    auxWidth: raw.auxWidth as number,
+    panelHeight: raw.panelHeight as number,
+  };
 }
 
-export const useIdeLayout = create<IdeLayout>(() => readJSON(KEY, layoutOf) ?? DEFAULT);
-useIdeLayout.subscribe((s) => writeJSON(KEY, s));
+function initialLayout(): IdeLayout {
+  const geom = readJSON(KEY, geometryOf) ?? DEFAULT_GEOMETRY;
+  return {
+    ...geom,
+    aux: getSetting("ideAuxDefaultVisible"),
+    panel: getSetting("idePanelDefaultVisible"),
+  };
+}
+
+export const useIdeLayout = create<IdeLayout>(initialLayout);
+useIdeLayout.subscribe((s) =>
+  writeJSON(KEY, {
+    view: s.view,
+    sidebar: s.sidebar,
+    sidebarWidth: s.sidebarWidth,
+    auxWidth: s.auxWidth,
+    panelHeight: s.panelHeight,
+  } satisfies StoredGeometry),
+);
 
 export const ideLayout = {
   set(patch: Partial<IdeLayout>) {
