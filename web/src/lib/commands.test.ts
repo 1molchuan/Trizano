@@ -25,6 +25,7 @@ function makeCtx(overrides: Partial<IdeCommandContext> = {}): IdeCommandContext 
     actions: {
       newFile: vi.fn(),
       openProject: vi.fn(),
+      openFolder: vi.fn(),
       saveFile: vi.fn(),
       closeTab: vi.fn(),
       closeAllTabs: vi.fn(),

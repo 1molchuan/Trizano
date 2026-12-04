@@ -66,6 +66,7 @@ export interface IdeCommandContext {
   actions: {
     newFile(): void;
     openProject(): void;
+    openFolder(): void;
     saveFile(): void;
     closeTab(): void;
     closeAllTabs(): void;
@@ -98,6 +99,7 @@ export function buildIdeCommands(ctx: IdeCommandContext): IdeCommand[] {
     // File
     { id: "file.new", menu: "file", group: 1, title: "新建文件", keywords: ["new", "创建"], disabled: !ctx.hasWorkspace, run: a.newFile },
     { id: "file.openProject", menu: "file", group: 1, title: "打开项目…", keywords: ["切换项目", "工作区", "open"], run: a.openProject },
+    { id: "file.openFolder", menu: "file", group: 1, title: "打开文件夹…", keywords: ["添加工作区", "新建工作区", "folder", "workspace"], run: a.openFolder },
     { id: "file.save", menu: "file", group: 2, title: "保存", keys: keysOf("file.save"), keywords: ["save"], disabled: !ctx.hasEditor, run: a.saveFile },
     { id: "file.closeTab", menu: "file", group: 3, title: "关闭当前标签", keywords: ["close", "tab"], disabled: !ctx.hasActiveTab, run: a.closeTab },
     { id: "file.closeAllTabs", menu: "file", group: 3, title: "关闭全部标签", keywords: ["close all"], disabled: ctx.tabCount === 0, run: a.closeAllTabs },
@@ -237,6 +239,19 @@ export function openProjectPicker() {
   projectPickerOpener?.();
 }
 
+let addWorkspaceOpener: (() => void) | undefined;
+
+export function registerAddWorkspaceOpener(open: () => void): () => void {
+  addWorkspaceOpener = open;
+  return () => {
+    if (addWorkspaceOpener === open) addWorkspaceOpener = undefined;
+  };
+}
+
+export function openAddWorkspace() {
+  addWorkspaceOpener?.();
+}
+
 export const useNewFileSignal = create<{ wsKey: string; nonce: number } | null>(() => null);
 
 export function requestNewFile(key: string) {
@@ -308,6 +323,7 @@ export function useIdeCommands(target: IdeTarget | undefined): IdeCommand[] {
         actions: {
           newFile: () => target && requestNewFile(key),
           openProject: openProjectPicker,
+          openFolder: openAddWorkspace,
           saveFile: () => target && active && saveFile(key, active),
           closeTab: () => target && active && void closeFileTab(key, active),
           closeAllTabs: () => target && void closeAllFileTabs(key),
