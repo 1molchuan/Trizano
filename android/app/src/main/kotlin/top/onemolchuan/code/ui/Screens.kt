@@ -310,6 +310,7 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
                 item(key = "discussion-setup") {
                     DiscussionSetupSection(
                         agents = agents,
+                        hasWorkspace = chosenWorkspace != null,
                         modes = discModes,
                         modesLoading = discModesLoading,
                         selectedMode = selectedDiscMode,
@@ -331,6 +332,13 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
                         onAuthorMode = {
                             discussionMode = false
                             draftText = AUTHOR_MODE_PROMPT
+                        },
+                        onEditMode = { info ->
+                            discussionMode = false
+                            draftText = editDiscussionModePrompt(
+                                modeId = info.mode.id,
+                                isBuiltin = info.source == "builtin",
+                            )
                         },
                         onTitleChange = { discTitle = it },
                         onMaxRoundsChange = { discMaxRounds = it },
