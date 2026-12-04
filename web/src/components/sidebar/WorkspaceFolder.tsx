@@ -129,9 +129,9 @@ export function SessionTreeBranch({
 }) {
   const key = sessionKey(placed.nodeId, placed.session.name);
   const expanded = useSidebarView((s) => s.expandedParents[key]);
-  const treeStyle = useSidebarView((s) => s.treeStyle);
+  const hideChildSessions = useSetting("hideChildSessions");
   const nodes = useAppStore((s) => s.nodes);
-  const kids = searching ? [] : (delegation.childrenByParent.get(key) ?? []);
+  const kids = searching || hideChildSessions ? [] : (delegation.childrenByParent.get(key) ?? []);
   const stats = kids.length > 0 ? subtreeStats(key, delegation) : undefined;
   const open = expanded ?? (stats !== undefined && (stats.running > 0 || stats.waiting > 0));
   const remoteTitle = depth > 0 && placed.nodeId !== parentNodeId ? (nodes[placed.nodeId]?.node.title ?? placed.nodeId) : undefined;
@@ -149,7 +149,6 @@ export function SessionTreeBranch({
         childStats={stats}
         childrenOpen={open}
         onToggleChildren={kids.length > 0 ? () => sidebarView.setParentExpanded(key, !open) : undefined}
-        treeStyle={treeStyle}
         remoteNodeTitle={remoteTitle}
       />
       {open &&

@@ -242,21 +242,25 @@ export function sidebarOrder(
   sort: SessionSort,
   runningShelf: boolean,
   view: Pick<SidebarView, "query" | "folded" | "more"> & Partial<Pick<SidebarView, "expandedParents">>,
+  hideChildSessions = false,
 ): Placed[] {
   const query = view.query.trim();
   const found = (s: Session) => matchesQuery(s.title, query);
+  const index = buildDelegationIndex(nodes, nodeOrder, sort);
   const { pinned, running } = shelves(
-    allSessions(nodes, nodeOrder).filter((p) => found(p.session)),
+    allSessions(nodes, nodeOrder).filter(
+      (p) => found(p.session) && (!hideChildSessions || query !== "" || !index.nested.has(sessionKey(p.nodeId, p.session.name))),
+    ),
     sort,
     runningShelf,
   );
   const shelved = new Set(running.map((p) => sessionKey(p.nodeId, p.session.name)));
-  const index = buildDelegationIndex(nodes, nodeOrder, sort);
   const expanded = view.expandedParents ?? {};
 
   const walkTree = (placed: Placed): Placed[] => {
     const k = sessionKey(placed.nodeId, placed.session.name);
     const out: Placed[] = shelved.has(k) ? [] : [placed];
+    if (hideChildSessions && !query) return out;
     const kids = index.childrenByParent.get(k) ?? [];
     const stats = subtreeStats(k, index);
     const open = expanded[k] ?? (stats.running > 0 || stats.waiting > 0);
