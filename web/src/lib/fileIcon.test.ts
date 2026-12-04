@@ -27,6 +27,11 @@ describe("langOf", () => {
     expect(langOf("Dockerfile")).toBe("dockerfile");
     expect(langOf("a/Makefile")).toBe("makefile");
     expect(langOf("LICENSE")).toBeUndefined();
-    expect(langOf(".gitignore")).toBeUndefined();
+    expect(langOf(".gitignore")).toBe("ini");
+    expect(langOf("repo/.git/config")).toBe("ini");
+    expect(langOf("/home/u/.ssh/config")).toBe("ssh-config");
+    expect(langOf("config")).toBeUndefined();
+    expect(langOf(".git/COMMIT_EDITMSG")).toBe("git-commit");
+    expect(langOf("web/.env.local")).toBe("dotenv");
   });
 });

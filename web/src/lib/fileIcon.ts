@@ -13,16 +13,46 @@ const CODE = new Set(
   ).split(" "),
 );
 
-/** Files known by their whole name. */
+/** Files known by their whole name. Ignore lists have no Shiki grammar; ini colors their comments. */
 const NAMED: Record<string, string> = {
   makefile: "makefile",
   gnumakefile: "makefile",
+  "cmakelists.txt": "cmake",
   dockerfile: "dockerfile",
   containerfile: "dockerfile",
   justfile: "just",
+  jenkinsfile: "groovy",
+  gemfile: "ruby",
+  rakefile: "ruby",
+  vagrantfile: "ruby",
+  codeowners: "codeowners",
   ".bashrc": "bash",
+  ".bash_profile": "bash",
+  ".profile": "bash",
   ".zshrc": "zsh",
+  ".zprofile": "zsh",
+  ".vimrc": "viml",
   ".env": "dotenv",
+  ".gitconfig": "ini",
+  ".gitmodules": "ini",
+  ".gitattributes": "ini",
+  ".gitignore": "ini",
+  ".dockerignore": "ini",
+  ".editorconfig": "ini",
+  ".npmrc": "ini",
+  ".babelrc": "json",
+  ".prettierrc": "json",
+  commit_editmsg: "git-commit",
+  merge_msg: "git-commit",
+  tag_editmsg: "git-commit",
+  "git-rebase-todo": "git-rebase",
+  "nginx.conf": "nginx",
+};
+
+/** Files known by their parent directory and name. */
+const NAMED_IN_DIR: Record<string, string> = {
+  ".git/config": "ini",
+  ".ssh/config": "ssh-config",
 };
 
 /** Extensions Shiki knows under another name. */
@@ -37,6 +67,8 @@ const ALIASES: Record<string, string> = {
   htm: "html",
   conf: "ini",
   cfg: "ini",
+  service: "systemd",
+  timer: "systemd",
   gql: "graphql",
   svg: "xml",
 };
@@ -72,6 +104,9 @@ export function fileIcon(path: string): LucideIcon {
 export function langOf(path: string): string | undefined {
   const name = nameOf(path);
   if (name in NAMED) return NAMED[name];
+  const inDir = path.toLowerCase().split("/").slice(-2).join("/");
+  if (inDir in NAMED_IN_DIR) return NAMED_IN_DIR[inDir];
+  if (name.startsWith(".env.")) return "dotenv";
   const ext = extOf(path);
   return ext === "" ? undefined : (ALIASES[ext] ?? ext);
 }
