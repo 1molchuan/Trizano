@@ -4,7 +4,10 @@ go 1.27.4
 
 replace github.com/1molchuan/1molchuan-code/server => ../server
 
-require github.com/1molchuan/1molchuan-code/server v0.0.0-00010101000000-000000000000
+require (
+	github.com/1molchuan/1molchuan-code/server v0.0.0-00010101000000-000000000000
+	github.com/coder/websocket v1.8.15
+)
 
 require (
 	connectrpc.com/connect/v2 v2.0.2 // indirect
