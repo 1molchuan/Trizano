@@ -480,6 +480,10 @@ export const panes = {
       ideWindow = null;
     };
   },
+  /** Whether the IDE window currently shows the workspace of wsKey. */
+  isIde(wsKey: string): boolean {
+    return ideWindow?.wsKey === wsKey;
+  },
   closeFile(wsKey: string, path: string) {
     setFilesOf(wsKey, (f) => {
       const i = f.tabs.indexOf(path);
