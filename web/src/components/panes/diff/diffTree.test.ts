@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { buildDiffTree, dirPaths, jumpTarget, sectionAt, type TreeEntry, type TreeNode } from "./diffTree";
+import {
+  adjacentFile,
+  buildDiffTree,
+  dirPaths,
+  isLargeDiff,
+  jumpTarget,
+  LARGE_DIFF_FILES,
+  LARGE_DIFF_LINES,
+  orderedFileIds,
+  sectionAt,
+  type TreeEntry,
+  type TreeNode,
+} from "./diffTree";
 
 const entries = (...paths: string[]): TreeEntry[] => paths.map((path) => ({ id: path, path }));
 
@@ -77,5 +89,33 @@ describe("sectionAt", () => {
 
   it("names the first when all start below", () => {
     expect(sectionAt(2, (i) => [50, 100][i]!, 10)).toBe(0);
+  });
+});
+
+describe("single-file navigation", () => {
+  it("steps through prev and next in file tree order across sections without duplicates", () => {
+    const sections = [
+      { entries: entries("src/b.ts", "src/a/x.ts", "README.md") },
+      { entries: entries("src/b.ts", "docs/guide.md") },
+    ];
+    const order = orderedFileIds(sections);
+    // Folders before files within each section, then remaining files from later sections.
+    expect(order).toEqual(["src/a/x.ts", "src/b.ts", "README.md", "docs/guide.md"]);
+
+    // Walking forward with next visits every file in tree order and stops at the end.
+    const walked: string[] = [];
+    for (let cur: string | undefined = order[0]; cur; cur = adjacentFile(order, cur, 1)) walked.push(cur);
+    expect(walked).toEqual(order);
+
+    // Walking backward with prev reverses the exact same order and stops at the start.
+    const reversed: string[] = [];
+    for (let cur: string | undefined = order.at(-1); cur; cur = adjacentFile(order, cur, -1)) reversed.push(cur);
+    expect(reversed).toEqual([...order].reverse());
+  });
+
+  it("enters single-file mode only when file count or changed lines exceed the thresholds", () => {
+    expect(isLargeDiff(LARGE_DIFF_FILES, LARGE_DIFF_LINES)).toBe(false);
+    expect(isLargeDiff(LARGE_DIFF_FILES + 1, 0)).toBe(true);
+    expect(isLargeDiff(1, LARGE_DIFF_LINES + 1)).toBe(true);
   });
 });
