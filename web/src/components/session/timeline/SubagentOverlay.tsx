@@ -19,7 +19,7 @@ import { markSeen } from "~/lib/seen";
 import type { SubagentRef } from "~/lib/subagents";
 import { nativeSubagentState } from "~/lib/subagentStatus";
 import { useOverlay } from "~/state/overlay";
-import { sideFocused, type SplitSide } from "~/state/split";
+import { paneFocused } from "~/state/split";
 import { useAppStore, useNode, useSession, useTasks, useTimeline } from "~/state/store";
 import { loadTimeline, openTimeline } from "~/state/sync";
 import { attempt } from "~/state/toast";
@@ -34,7 +34,7 @@ export function SubagentOverlay({
   parentItems,
   parentHandlers,
   scope,
-  side,
+  paneId,
   bottomInset,
   onOpenSubagent,
   onExpand,
@@ -47,13 +47,13 @@ export function SubagentOverlay({
   parentItems: Item[] | undefined;
   parentHandlers: ReturnType<typeof useSessionHandlers>;
   scope: string;
-  side?: SplitSide;
+  paneId?: string;
   bottomInset: number;
   onOpenSubagent: (ref: SubagentRef) => void;
   onExpand: (nodeId: string, sessionName: string) => void;
   onClose: () => void;
 }) {
-  useOverlay("pane", true, onClose, () => sideFocused(side));
+  useOverlay("pane", true, onClose, () => paneFocused(paneId));
 
   return (
     <div className="@container/subagent-overlay absolute inset-0 z-[15]">

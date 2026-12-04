@@ -6,7 +6,6 @@
 
 import { Link } from "@tanstack/react-router";
 import {
-  CheckIcon,
   ChevronDownIcon,
   Columns2Icon,
   CornerUpLeftIcon,
@@ -28,9 +27,10 @@ import { AgentIcon } from "~/components/AgentIcon";
 import { IdeButton } from "~/components/ide/IdeButton";
 import { GitChangesChip, PaneAreaToggle, PaneMenu } from "~/components/panes/PaneToggle";
 import { StatusPill, useSessionStatus } from "~/components/SessionBits";
-import { sessionKey, splitCandidates } from "~/components/sidebar/model";
+import { splitCandidates } from "~/components/sidebar/model";
 import { OpenInButton } from "~/components/session/OpenInButton";
 import { renameSession, SessionActionItems, useSessionActions } from "~/components/session/SessionActions";
+import { SplitPaneMenu, useSplitPane } from "~/components/session/SplitStage";
 import { Button } from "~/components/ui/button";
 import { Hint } from "~/components/ui/hint";
 import { Kbd } from "~/components/ui/kbd";
@@ -51,7 +51,7 @@ import { isDiscussionSession } from "~/lib/discussion";
 import { keysLabel, keysOf } from "~/lib/keybindings";
 import { cn, isComposing } from "~/lib/utils";
 import { useLayout, usePaneViewOf } from "~/state/panes";
-import { splitSession, useSplitSession } from "~/state/split";
+import { sessionKeysInTree, splitSession, useSplitSession } from "~/state/split";
 import { sessionIdOf, useAppStore, type NodeData } from "~/state/store";
 
 const crumbChip =
@@ -63,14 +63,11 @@ export function ChatHeader(props: {
   session: Session;
   workspace: Workspace;
   scope: string;
-  embedded?: boolean;
-  flushRight?: boolean;
-  canSplit?: boolean;
   onHandoff: () => void;
   onSearch: () => void;
-  onCloseSplit?: () => void;
 }) {
-  const { nodeId, node, session, workspace, scope, embedded = false, flushRight = true, canSplit = false, onHandoff, onSearch, onCloseSplit } = props;
+  const { nodeId, node, session, workspace, scope, onHandoff, onSearch } = props;
+  const pane = useSplitPane();
   const status = useSessionStatus(nodeId, session);
   const { open: sidebarOpen, isMobile } = useSidebar();
   const layout = useLayout(scope);
@@ -81,19 +78,20 @@ export function ChatHeader(props: {
   const startSession = useStartSession();
   const parentSessionId = session.parent?.session ? sessionIdOf(session.parent.session) : "";
   const parentNodeId = session.parent?.nodeId || nodeId;
-  // On desktop with a custom title bar, the header is draggable; inset only the edges flush with the window.
+  // On desktop with a custom title bar, only headers along the top edge drag; inset only window corners.
   const titleBar = hasCustomTitleBar();
-  // With the sidebar away its toggle and "new session" come here, as CodexHost puts them by the traffic lights.
-  const sidebarAway = !embedded && (isMobile || !sidebarOpen);
+  const drag = titleBar && pane.atTop;
+  // With the sidebar away its toggle and "new session" come here on the top-left pane.
+  const sidebarAway = pane.atTopLeft && (isMobile || !sidebarOpen);
 
   return (
     <header
-      data-tauri-drag-region={titleBar ? "" : undefined}
-      onMouseDown={titleBar ? onDesktopDragMouseDown : undefined}
+      data-tauri-drag-region={drag ? "" : undefined}
+      onMouseDown={drag ? onDesktopDragMouseDown : undefined}
       className={cn(
         "glass-header hairline-b @container/header flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-divider border-b px-3",
         titleBar && sidebarAway && "titlebar-inset-start",
-        titleBar && flushRight && showHeaderToggle && "titlebar-inset-end",
+        titleBar && pane.atTopRight && showHeaderToggle && "titlebar-inset-end",
       )}
     >
       {sidebarAway && (
@@ -147,7 +145,7 @@ export function ChatHeader(props: {
           </li>
         )}
         <li className="flex min-w-10 flex-1 items-center gap-2">
-          <TitleMenu nodeId={nodeId} session={session} embedded={embedded} canSplit={canSplit} onHandoff={onHandoff} onSearch={onSearch} />
+          <TitleMenu nodeId={nodeId} session={session} onHandoff={onHandoff} onSearch={onSearch} />
           {isDiscussionSession(session) && session.discussion && (
             <span className={cn(crumbChip, "hidden border-clay/30 bg-clay/10 text-clay @2xl/header:inline-flex")}>
               <span>
@@ -180,18 +178,16 @@ export function ChatHeader(props: {
       </ol>
       <div className="flex shrink-0 items-center gap-1.5">
         {status && <StatusPill status={status} />}
-        {!embedded && <GitChangesChip scope={scope} nodeId={nodeId} workspace={session.workspace} worktree={session.worktreePath} />}
-        {!embedded && <OpenInButton nodeId={nodeId} node={node} workspace={workspace} scope={scope} root={session.worktreePath || workspace.path} />}
-        {!embedded && !isMobile && <IdeButton nodeId={nodeId} workspace={session.workspace} session={session.name} />}
-        {!embedded && <PaneMenu scope={scope} />}
+        <div className={cn("contents", pane.isMulti && "hidden @md/header:contents")}>
+          <GitChangesChip scope={scope} nodeId={nodeId} workspace={session.workspace} worktree={session.worktreePath} />
+          <PaneMenu scope={scope} />
+        </div>
+        <div className={cn("contents", pane.isMulti && "hidden @lg/header:contents")}>
+          <OpenInButton nodeId={nodeId} node={node} workspace={workspace} scope={scope} root={session.worktreePath || workspace.path} />
+          {!isMobile && <IdeButton nodeId={nodeId} workspace={session.workspace} session={session.name} />}
+        </div>
         {showHeaderToggle && <PaneAreaToggle scope={scope} nodeId={nodeId} session={session} expanded={areaShown} />}
-        {embedded && onCloseSplit && (
-          <Hint label="关闭分屏" side="bottom">
-            <Button variant="ghost" size="icon-xs" aria-label="关闭分屏" onClick={onCloseSplit}>
-              <XIcon className="size-3.5" />
-            </Button>
-          </Hint>
-        )}
+        <SplitPaneMenu />
       </div>
     </header>
   );
@@ -213,12 +209,11 @@ function HintKeys({ text, keys }: { text: string; keys: string }) {
 function TitleMenu(props: {
   nodeId: string;
   session: Session;
-  embedded: boolean;
-  canSplit: boolean;
   onHandoff: () => void;
   onSearch: () => void;
 }) {
-  const { nodeId, session, embedded, canSplit, onHandoff, onSearch } = props;
+  const { nodeId, session, onHandoff, onSearch } = props;
+  const pane = useSplitPane();
   const [renaming, setRenaming] = useState(false);
   // Closing the menu gives focus back to the title, unless it closed for the rename field, which takes it.
   const renamePicked = useRef(false);
@@ -276,9 +271,9 @@ function TitleMenu(props: {
         <MenuItem onClick={onSearch}>
           <SearchIcon />
           会话内搜索
-          {!embedded && <MenuShortcut>{keysLabel(keysOf("session.search"))}</MenuShortcut>}
+          <MenuShortcut>{keysLabel(keysOf("session.search"))}</MenuShortcut>
         </MenuItem>
-        {canSplit && <SplitMenu nodeId={nodeId} session={session} />}
+        {!pane.singleOnly && <SplitMenu />}
         <MenuSeparator />
         <SessionActionItems actions={actions} />
       </MenuPopup>
@@ -286,28 +281,29 @@ function TitleMenu(props: {
   );
 }
 
-/** Another session to show beside this one, most recently active first, or the split view closed. */
-function SplitMenu({ nodeId, session }: { nodeId: string; session: Session }) {
-  const splitTarget = useSplitSession((s) => s.secondary);
+/** Another session to open beside this pane, most recently active first, or close this pane. */
+function SplitMenu() {
+  const pane = useSplitPane();
+  const splitRoot = useSplitSession((s) => s.root);
   const allNodes = useAppStore((s) => s.nodes);
   const nodeOrder = useAppStore((s) => s.nodeOrder);
   const candidates = useMemo(
-    () => splitCandidates(allNodes, nodeOrder, new Set([sessionKey(nodeId, session.name)])),
-    [allNodes, nodeOrder, nodeId, session.name],
+    () => splitCandidates(allNodes, nodeOrder, sessionKeysInTree(splitRoot)),
+    [allNodes, nodeOrder, splitRoot],
   );
 
   return (
     <MenuSub>
       <MenuSubTrigger>
         <Columns2Icon />
-        {splitTarget ? "分屏对比" : "与另一会话分屏对比"}
+        {pane.isMulti ? "分屏对比" : "与另一会话分屏对比"}
       </MenuSubTrigger>
       <MenuSubPopup className="max-h-72 w-64">
-        {splitTarget && (
+        {pane.canClose && (
           <>
-            <MenuItem onClick={() => splitSession.close()}>
+            <MenuItem onClick={pane.closePane}>
               <XIcon />
-              关闭右侧分屏
+              关闭当前面板
             </MenuItem>
             <MenuSeparator />
           </>
@@ -315,17 +311,17 @@ function SplitMenu({ nodeId, session }: { nodeId: string; session: Session }) {
         {candidates.length === 0 ? (
           <MenuItem disabled>没有其他可分屏的活跃会话</MenuItem>
         ) : (
-          candidates.map(({ nodeId: cid, session: s }) => {
-            const active = splitTarget?.nodeId === cid && splitTarget?.sessionName === s.name;
-            return (
-              <MenuItem key={`${cid}/${s.name}`} onClick={() => splitSession.open(cid, s.name)}>
-                <AgentIcon agent={s.agent} className="size-3.5 shrink-0" />
-                <span className="min-w-0 flex-1 truncate">{s.title}</span>
-                {active && <CheckIcon className="size-3.5 shrink-0 text-primary" aria-label="当前分屏" />}
-                <span className="shrink-0 text-[10px] text-muted-foreground">{allNodes[cid]!.node.title}</span>
-              </MenuItem>
-            );
-          })
+          candidates.map(({ nodeId: cid, session: s }) => (
+            <MenuItem
+              key={`${cid}/${s.name}`}
+              disabled={!pane.canSplitRight}
+              onClick={() => splitSession.split(pane.paneId, "row", { content: { kind: "session", nodeId: cid, sessionName: s.name } })}
+            >
+              <AgentIcon agent={s.agent} className="size-3.5 shrink-0" />
+              <span className="min-w-0 flex-1 truncate">{s.title}</span>
+              <span className="shrink-0 text-[10px] text-muted-foreground">{allNodes[cid]!.node.title}</span>
+            </MenuItem>
+          ))
         )}
       </MenuSubPopup>
     </MenuSub>

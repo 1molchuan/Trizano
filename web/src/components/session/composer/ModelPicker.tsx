@@ -26,7 +26,7 @@ import {
 } from "~/lib/agentOptions";
 import { useCommand } from "~/lib/keybindings";
 import { isComposing } from "~/lib/utils";
-import { useSideFocused, type SplitSide } from "~/state/split";
+import { usePaneFocused } from "~/state/split";
 import { refreshAgents } from "~/state/sync";
 import { attempt } from "~/state/toast";
 
@@ -69,7 +69,7 @@ export function ModelPicker({
   value,
   onChange,
   busy,
-  side,
+  paneId,
 }: {
   nodeId: string;
   agents: Agent[]; // every agent of the node, unavailable ones too
@@ -79,8 +79,8 @@ export function ModelPicker({
   value: ModelChoice;
   onChange: (next: ModelChoice) => void;
   busy?: boolean;
-  /** Of a split, the focused side's picker opens on the shortcut. */
-  side?: SplitSide;
+  /** Of a split, the focused pane's picker opens on the shortcut. */
+  paneId?: string;
 }) {
   const [open, setOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -91,7 +91,7 @@ export function ModelPicker({
     setOpen(next);
     if (next && stale(agents)) void attempt("无法刷新智能体目录", () => refreshAgents(nodeId));
   };
-  useCommand("composer.model", () => onOpenChange(!open), useSideFocused(side));
+  useCommand("composer.model", () => onOpenChange(!open), usePaneFocused(paneId));
   const model = agent && modelOf(agent, value.model);
   const title = `${agent?.title ?? value.agent} · ${model ? shortModelTitle(model) : value.model || "默认模型"}`;
 

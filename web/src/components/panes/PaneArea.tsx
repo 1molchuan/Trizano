@@ -24,9 +24,17 @@ import { hasCustomTitleBar, onDesktopDragMouseDown } from "~/lib/desktop";
 import { cn } from "~/lib/utils";
 import { useOverlay } from "~/state/overlay";
 import { columnOf, currentPane, panes, setView, useLayout, usePaneView, usePaneViewOf, type PaneKind, type PaneLayout } from "~/state/panes";
+import { paneFocused } from "~/state/split";
 
 /** width is the room for the chat and the panes together. */
-export function PaneArea({ width, flushLeft = true, flushRight = true, ...props }: PaneProps & { width: number; flushLeft?: boolean; flushRight?: boolean }) {
+export function PaneArea({
+  width,
+  paneId,
+  flushTop = true,
+  flushLeft = true,
+  flushRight = true,
+  ...props
+}: PaneProps & { width: number; paneId?: string; flushTop?: boolean; flushLeft?: boolean; flushRight?: boolean }) {
   const { scope } = props;
   const layout = useLayout(scope);
   const { away, launcher } = usePaneViewOf(scope);
@@ -48,11 +56,16 @@ export function PaneArea({ width, flushLeft = true, flushRight = true, ...props 
     setView(scope, { mode });
   }, [measured, mode, scope]);
 
-  // Esc restores a maximized pane, or sends the floating column / empty launcher away.
-  useOverlay("pane", shown && mode !== "sheet" && (layout.maximized !== null || mode === "overlay" || (!hasPanes && launcher)), () => {
-    if (layout.maximized) panes.maximize(scope, null);
-    else panes.setAway(scope, true);
-  });
+  // Esc restores a maximized pane, or sends the floating column / empty launcher away, for the focused split pane only.
+  useOverlay(
+    "pane",
+    shown && mode !== "sheet" && (layout.maximized !== null || mode === "overlay" || (!hasPanes && launcher)),
+    () => {
+      if (layout.maximized) panes.maximize(scope, null);
+      else panes.setAway(scope, true);
+    },
+    () => paneFocused(paneId),
+  );
 
   useFoldedSidebar(scope, shown && mode !== "sheet");
 
@@ -61,7 +74,14 @@ export function PaneArea({ width, flushLeft = true, flushRight = true, ...props 
   // Desktop empty-layout "New Tab" launcher (Codex App img8).
   if (!hasPanes && launcher) {
     const launcherView = (
-      <EmptyLauncherColumn scope={scope} nodeId={props.nodeId} session={props.session} workspace={props.workspace} flushRight={flushRight} />
+      <EmptyLauncherColumn
+        scope={scope}
+        nodeId={props.nodeId}
+        session={props.session}
+        workspace={props.workspace}
+        flushTop={flushTop}
+        flushRight={flushRight}
+      />
     );
     if (mode === "overlay") {
       return (
@@ -122,6 +142,7 @@ export function PaneArea({ width, flushLeft = true, flushRight = true, ...props 
             canSplit={false}
             showLauncher={launcher}
             showAreaToggle
+            flushTop={flushTop}
             flushLeft={flushLeft}
             flushRight={flushRight}
             status={status}
@@ -141,6 +162,7 @@ export function PaneArea({ width, flushLeft = true, flushRight = true, ...props 
       layout={layout}
       width={width}
       launcher={launcher}
+      flushTop={flushTop}
       flushLeft={flushLeft}
       flushRight={flushRight}
       status={status}
@@ -154,14 +176,16 @@ function EmptyLauncherColumn({
   nodeId,
   session,
   workspace,
+  flushTop,
   flushRight,
-}: Pick<PaneProps, "scope" | "nodeId" | "session" | "workspace"> & { flushRight: boolean }) {
+}: Pick<PaneProps, "scope" | "nodeId" | "session" | "workspace"> & { flushTop: boolean; flushRight: boolean }) {
   const titleBar = hasCustomTitleBar();
+  const drag = titleBar && flushTop;
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
       <header
-        data-tauri-drag-region={titleBar ? "" : undefined}
-        onMouseDown={titleBar ? onDesktopDragMouseDown : undefined}
+        data-tauri-drag-region={drag ? "" : undefined}
+        onMouseDown={drag ? onDesktopDragMouseDown : undefined}
         className={cn(
           "hairline-b flex h-(--pane-header-height) shrink-0 items-center gap-1 border-divider border-b ps-1.5 pe-2",
           titleBar && flushRight && "titlebar-inset-end",
@@ -204,6 +228,7 @@ function Columns(p: {
   layout: PaneLayout;
   width: number;
   launcher: boolean;
+  flushTop: boolean;
   flushLeft: boolean;
   flushRight: boolean;
   status?: SessionStatus;
@@ -240,6 +265,7 @@ function Columns(p: {
           canSplit={canSplit}
           showLauncher={p.launcher && i === p.layout.lastColumn}
           showAreaToggle={i === p.layout.columns.length - 1}
+          flushTop={p.flushTop}
           flushLeft={p.flushLeft}
           flushRight={p.flushRight}
           status={p.status}

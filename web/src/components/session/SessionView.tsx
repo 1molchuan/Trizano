@@ -4,17 +4,15 @@
 // the work rail that opens them, mirroring the sidebar.
 
 import { useNavigate } from "@tanstack/react-router";
-import { XIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 
-
 import { PaneArea } from "~/components/panes/PaneArea";
-import { ResizeHandle } from "~/components/panes/ResizeHandle";
 import { askInSideChat } from "~/components/panes/sidechat/SideChatPane";
 import { ChatHeader } from "~/components/session/ChatHeader";
 import { HandoffDialog } from "~/components/session/HandoffDialog";
 import { MissingView } from "~/components/session/MissingView";
 import { MobileSessionTabs } from "~/components/session/MobileSessionTabs";
+import { SplitPaneMenu, useSplitPane } from "~/components/session/SplitStage";
 import { SessionComposer } from "~/components/session/composer/Composer";
 import { DelegatedSubagentComposer, NativeSubagentComposer } from "~/components/session/composer/SubagentComposers";
 import { SubagentOverlay } from "~/components/session/timeline/SubagentOverlay";
@@ -23,9 +21,8 @@ import { TimelineSearchBar } from "~/components/session/timeline/TimelineSearchB
 import { useSessionHandlers } from "~/components/session/useSessionHandlers";
 import { Button } from "~/components/ui/button";
 import { confirm } from "~/components/ui/confirm";
-import { useSidebar } from "~/components/ui/sidebar";
+import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
 import { Spinner } from "~/components/ui/spinner";
-import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { useSwipeDrawers } from "~/hooks/useSwipeDrawers";
 import { useWidth } from "~/hooks/useWidth";
 import { hasCustomTitleBar, onDesktopDragMouseDown } from "~/lib/desktop";
@@ -41,7 +38,7 @@ import { cn } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { annotationsStore, useScopeAnnotations } from "~/state/annotations";
 import { panes, useGitView, useLayout, usePaneViewOf, useTimelineJump, wsKey } from "~/state/panes";
-import { clampRatio, splitSession, useSideFocused, useSplitSession, type SplitSide } from "~/state/split";
+import { splitSession, usePaneFocused } from "~/state/split";
 import { sessionIdOf, timelineKey, useAppStore, useNode, useSession, useTimeline } from "~/state/store";
 import { loadTimeline, openTimeline, putSession } from "~/state/sync";
 import { attempt, toast } from "~/state/toast";
@@ -49,20 +46,19 @@ import { attempt, toast } from "~/state/toast";
 export function SessionView({
   nodeId,
   sessionName,
-  embedded = false,
-  onCloseSplit,
+  paneId,
 }: {
   nodeId: string;
   sessionName: string;
-  embedded?: boolean;
-  onCloseSplit?: () => void;
+  paneId?: string;
 }) {
   const navigate = useNavigate();
   const node = useNode(nodeId);
   const session = useSession(nodeId, sessionName);
   const timeline = useTimeline(nodeId, sessionName);
   const live = useAppStore((s) => s.stream === "live");
-  const { setOpenMobile } = useSidebar();
+  const { open: sidebarOpen, isMobile, setOpenMobile } = useSidebar();
+  const pane = useSplitPane();
   const [composerHeight, setComposerHeight] = useState(0);
   const [activeSubagent, setActiveSubagent] = useState<SubagentRef | null>(null);
   const [backToBottom, setBackToBottom] = useState<() => void>();
@@ -77,34 +73,18 @@ export function SessionView({
   const [highlightedItemId, setHighlightedItemId] = useState<string>();
   const [scrollTarget, setScrollTarget] = useState<{ itemId: string; nonce: number }>();
   const [main, setMain] = useState<HTMLDivElement | null>(null);
-  const [splitHost, setSplitHost] = useState<HTMLDivElement | null>(null);
   const [swipeEl, setSwipeEl] = useState<HTMLDivElement | null>(null);
   const mainWidth = useWidth(main);
-  const splitHostWidth = useWidth(splitHost);
   const scope = timelineKey(nodeId, sessionName);
   const annotations = useScopeAnnotations(scope);
   const layout = useLayout(scope);
   const paneView = usePaneViewOf(scope);
   const gitView = useGitView(scope);
-  const secondary = useSplitSession((s) => (embedded ? null : s.secondary));
-  const splitRatio = useSplitSession((s) => s.ratio);
-  const desktopWide = useMediaQuery("lg");
-  const showSplit =
-    !embedded &&
-    secondary !== null &&
-    !(secondary.nodeId === nodeId && secondary.sessionName === sessionName) &&
-    (splitHostWidth === 0 || splitHostWidth >= 900);
-  const canSplit = !embedded && (showSplit || (splitHostWidth > 0 ? splitHostWidth >= 900 : desktopWide));
   const workspace = session && node?.workspaces[session.workspace];
   const canOpenIn = useCanOpenIn();
   const covered = layout.maximized !== null;
-  // The side of a split this view is; shortcuts and Esc act on the side last clicked or focused into.
-  const side: SplitSide | undefined = embedded ? "secondary" : showSplit ? "primary" : undefined;
-  const focused = useSideFocused(side);
+  const focused = usePaneFocused(paneId);
   const handlers = useSessionHandlers(nodeId, sessionName, scope);
-  const primaryBox = useRef<HTMLDivElement>(null);
-  const secondaryBox = useRef<HTMLDivElement>(null);
-  const ratioAt = (offset: number) => clampRatio(splitRatio + offset / splitHostWidth);
 
   // Keep git status fresh (event-driven, no polling) so ChatHeader can surface "+N −M" diff chips.
   const workspaceName = session?.workspace;
@@ -114,16 +94,15 @@ export function SessionView({
     return watchGit(nodeId, workspaceName, worktree);
   }, [nodeId, workspaceName, worktree]);
 
-  // Entering split view parks any open panes cleanly so they do not float over the left composer;
-  // the right work rail keeps them one click away. The split's other side starts with its panes away too:
-  // they open within it when its messages open a file, a diff or a terminal.
-  const wasSplitRef = useRef(false);
+  // Entering multi-pane split parks any open workbench panes cleanly so they do not crowd narrow panes;
+  // they remain one click away in the header and open as overlays when the pane is narrow.
+  const wasMultiRef = useRef(false);
   useEffect(() => {
-    if ((embedded || showSplit) && !wasSplitRef.current) {
+    if (pane.isMulti && !wasMultiRef.current) {
       panes.setAway(scope, true);
     }
-    wasSplitRef.current = embedded || showSplit;
-  }, [embedded, scope, showSplit]);
+    wasMultiRef.current = pane.isMulti;
+  }, [pane.isMulti, scope]);
 
   useSwipeDrawers(swipeEl, {
     enabled: !covered,
@@ -162,13 +141,13 @@ export function SessionView({
     focused && canOpenIn && !!workspace,
   );
 
-  /** A session made from this one shows where this one does: in the main view, or on the split's side. */
+  /** A session made from this one replaces this pane in place (or focuses it if already open). */
   const showMade = useCallback(
     (madeNode: string, madeSession: string) => {
-      if (embedded) splitSession.open(madeNode, madeSession);
+      if (paneId) splitSession.replace(paneId, { kind: "session", nodeId: madeNode, sessionName: madeSession });
       else void navigate({ to: "/s/$node/$session", params: { node: madeNode, session: sessionIdOf(madeSession) } });
     },
-    [embedded, navigate],
+    [paneId, navigate],
   );
 
   const openHandoff = useCallback((cutoffTurn = 0, agentId?: string) => {
@@ -250,23 +229,25 @@ export function SessionView({
   }, [paneJump, scope]);
 
   if (!node || !session || !workspace) {
-    if (!embedded) return <MissingView loading={!live} message="找不到这个会话" />;
+    if (!pane.isMulti) return <MissingView loading={!live} message="找不到这个会话" />;
     const titleBar = hasCustomTitleBar();
+    const sidebarAway = pane.atTopLeft && (isMobile || !sidebarOpen);
+    const drag = titleBar && pane.atTop;
     const missing = <div className="flex flex-1 items-center justify-center text-muted-foreground text-sm">{live ? "找不到这个会话" : <Spinner />}</div>;
-    // The split's side keeps a way out: the session it showed may have been deleted, or its machine removed.
     return (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header
-          data-tauri-drag-region={titleBar ? "" : undefined}
-          onMouseDown={titleBar ? onDesktopDragMouseDown : undefined}
+          data-tauri-drag-region={drag ? "" : undefined}
+          onMouseDown={drag ? onDesktopDragMouseDown : undefined}
           className={cn(
-            "glass-header flex h-(--workspace-topbar-height) shrink-0 items-center justify-end border-divider border-b px-3",
-            titleBar && "titlebar-inset-end",
+            "glass-header flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-divider border-b px-3",
+            titleBar && sidebarAway && "titlebar-inset-start",
+            titleBar && pane.atTopRight && "titlebar-inset-end",
           )}
         >
-          <Button variant="ghost" size="icon-xs" aria-label="关闭分屏" onClick={() => (onCloseSplit ?? splitSession.close)()}>
-            <XIcon className="size-3.5" />
-          </Button>
+          {sidebarAway && <SidebarTrigger className="-ms-1 size-7 text-muted-foreground hover:text-foreground" />}
+          <div className="flex-1" />
+          <SplitPaneMenu />
         </header>
         {missing}
       </div>
@@ -278,14 +259,9 @@ export function SessionView({
   const gitFullscreen = layout.maximized === "diff" && !paneView.away && !paneView.launcher && paneView.mode !== "sheet";
   const ownWorktree = gitView.worktree === undefined || gitView.worktree === session.worktreePath;
   const floatComposer = gitFullscreen && ownWorktree;
-  const flushRight = embedded || !showSplit;
 
-  const primaryView = (
-    <div
-      className={cn("relative flex min-h-0 min-w-0 flex-1 bg-background", side && focused && "shadow-[inset_0_2px_0_var(--color-primary)]")}
-      onPointerDownCapture={side && (() => splitSession.focus(side))}
-      onFocusCapture={side && (() => splitSession.focus(side))}
-    >
+  return (
+    <div className="relative flex min-h-0 min-w-0 flex-1 bg-background">
       {/* The chat and the panes beside it: a maximized pane covers both, up to the work rail. */}
       {/* A composer floating over the maximized Git pane: its views scroll their ends out from under it. */}
       <div
@@ -303,18 +279,15 @@ export function SessionView({
               session={session}
               workspace={workspace}
               scope={scope}
-              embedded={embedded}
-              flushRight={flushRight}
-              canSplit={canSplit}
               onHandoff={() => openHandoff(0)}
               onSearch={() => setSearchOpen((o) => !o)}
-              onCloseSplit={onCloseSplit}
             />
-            {!embedded && <MobileSessionTabs nodeId={nodeId} session={session} />}
+            {!pane.isMulti && <MobileSessionTabs nodeId={nodeId} session={session} />}
             <div ref={setSwipeEl} className="relative flex min-h-0 flex-1">
               <TimelineSearchBar
                 open={searchOpen}
                 items={timeline?.items}
+                paneId={paneId}
                 onClose={() => setSearchOpen(false)}
                 onSelectMatch={(itemId) => setScrollTarget({ itemId, nonce: Date.now() })}
               />
@@ -350,7 +323,7 @@ export function SessionView({
                   parentItems={timeline?.items}
                   parentHandlers={handlers}
                   scope={scope}
-                  side={side}
+                  paneId={paneId}
                   bottomInset={composerHeight}
                   onOpenSubagent={setActiveSubagent}
                   onExpand={(childNodeId, childSession) => {
@@ -380,7 +353,7 @@ export function SessionView({
                   nodeId={activeSubagent.nodeId}
                   sessionName={activeSubagent.session}
                   scope={scope}
-                  side={side}
+                  paneId={paneId}
                   onOpenSubagent={setActiveSubagent}
                   onHeightChange={setComposerHeight}
                 />
@@ -409,7 +382,7 @@ export function SessionView({
                   onRemoveAnnotation={(id) => annotationsStore.remove(scope, id)}
                   onClearAnnotations={() => annotationsStore.clear(scope)}
                   onHeightChange={setComposerHeight}
-                  side={side}
+                  paneId={paneId}
                 />
               )}
             </div>
@@ -423,8 +396,10 @@ export function SessionView({
             workspace={workspace}
             agent={agent}
             width={mainWidth}
-            flushLeft={!embedded}
-            flushRight={flushRight}
+            paneId={paneId}
+            flushTop={pane.atTop}
+            flushLeft={pane.atTopLeft}
+            flushRight={pane.atTopRight}
           />
         )}
         {gitFullscreen && !ownWorktree && (
@@ -447,42 +422,6 @@ export function SessionView({
         initialAgentId={handoff.agentId}
         onCreated={showMade}
       />
-    </div>
-  );
-
-  if (embedded) return primaryView;
-
-  return (
-    <div className="flex min-h-0 min-w-0 flex-1">
-      <div ref={setSplitHost} className="flex min-h-0 min-w-0 flex-1">
-        <div ref={primaryBox} className="flex min-h-0 min-w-0" style={showSplit ? { flexBasis: `${splitRatio * 100}%` } : { flex: 1 }}>
-          {primaryView}
-        </div>
-        {showSplit && secondary && (
-          <>
-            {/* The sides follow the drag in the DOM; the split keeps the ratio once, when it ends. */}
-            <ResizeHandle
-              orientation="vertical"
-              label="调整分屏比例"
-              onDrag={(offset) => {
-                const ratio = ratioAt(offset);
-                primaryBox.current!.style.flexBasis = `${ratio * 100}%`;
-                secondaryBox.current!.style.flexBasis = `${(1 - ratio) * 100}%`;
-              }}
-              onCommit={(offset) => splitSession.setRatio(ratioAt(offset))}
-            />
-            <div ref={secondaryBox} className="flex min-h-0 min-w-0 border-divider border-l" style={{ flexBasis: `${(1 - splitRatio) * 100}%` }}>
-              <SessionView
-                key={`${secondary.nodeId}/${secondary.sessionName}`}
-                nodeId={secondary.nodeId}
-                sessionName={secondary.sessionName}
-                embedded
-                onCloseSplit={() => splitSession.close()}
-              />
-            </div>
-          </>
-        )}
-      </div>
     </div>
   );
 }

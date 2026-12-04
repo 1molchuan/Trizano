@@ -18,11 +18,10 @@ import { EntryFallbackBanner } from "~/components/EntryFallbackBanner";
 import { FilePicker } from "~/components/FilePicker";
 import { IdeWindow } from "~/components/ide/IdeWindow";
 import { idePlace, ideSearch, rememberAgentsPage } from "~/components/ide/route";
-import { NewSession } from "~/components/NewSession";
 import { NotificationCoordinator } from "~/components/NotificationCoordinator";
 import { PairingRequests } from "~/components/PairingRequests";
 import { SignIn } from "~/components/SignIn";
-import { SessionView } from "~/components/session/SessionView";
+import { SplitStage } from "~/components/session/SplitStage";
 import { useOpenSettings } from "~/components/settings/navigation";
 import { SettingsModal } from "~/components/settings/SettingsModal";
 import { TerminalPage } from "~/components/terminal/TerminalPage";
@@ -113,29 +112,29 @@ interface NewSessionSearch {
   worktree?: string;
 }
 
-const indexRoute = createRoute({
+// Pathless layout route shared by `/` and `/s/$node/$session` so switching
+// focus between a session pane and a new-session pane never unmounts SplitStage.
+const stageRoute = createRoute({
   getParentRoute: () => rootRoute,
+  id: "_stage",
+  component: SplitStage,
+});
+
+const indexRoute = createRoute({
+  getParentRoute: () => stageRoute,
   path: "/",
   validateSearch: (search: Record<string, unknown>): NewSessionSearch => ({
     ...(typeof search.node === "string" ? { node: search.node } : {}),
     ...(typeof search.workspace === "string" ? { workspace: search.workspace } : {}),
     ...(typeof search.worktree === "string" && search.worktree !== "" ? { worktree: search.worktree } : {}),
   }),
-  component: function IndexPage() {
-    const { node, workspace, worktree } = indexRoute.useSearch();
-    // Remount when the sidebar picks another place, so the choices start from it.
-    return <NewSession key={`${node}/${workspace}/${worktree ?? ""}`} nodeHint={node} workspaceHint={workspace} worktreeHint={worktree} />;
-  },
+  component: () => null,
 });
 
 const sessionRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => stageRoute,
   path: "/s/$node/$session",
-  component: function SessionPage() {
-    const { node, session } = sessionRoute.useParams();
-    // Remount per session, so scroll position and draft stay with the session they belong to.
-    return <SessionView key={`${node}/${session}`} nodeId={node} sessionName={`sessions/${session}`} />;
-  },
+  component: () => null,
 });
 
 const terminalRoute = createRoute({
@@ -222,8 +221,7 @@ function NotFound() {
 
 const router = createRouter({
   routeTree: rootRoute.addChildren([
-    indexRoute,
-    sessionRoute,
+    stageRoute.addChildren([indexRoute, sessionRoute]),
     terminalRoute,
     ideWelcomeRoute,
     ideRoute,

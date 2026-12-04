@@ -41,9 +41,11 @@ interface ColumnProps {
   showLauncher?: boolean;
   /** Shows the Codex-style top-right collapse button on the rightmost column. */
   showAreaToggle?: boolean;
-  /** Whether a maximized header touches the window's left edge (false in secondary split). */
+  /** Whether the header sits along the top edge of the window (draggable on custom titlebar). */
+  flushTop?: boolean;
+  /** Whether a maximized header touches the window's top-left edge. */
   flushLeft?: boolean;
-  /** Whether the rightmost column touches the window's right edge (false in primary split). */
+  /** Whether the rightmost column touches the window's top-right edge. */
   flushRight?: boolean;
   status?: SessionStatus;
   pane: (kind: PaneKind) => ReactNode;
@@ -96,6 +98,7 @@ function ColumnHeader(
   const sidebarAway = isMobile || !sidebarOpen;
   // On desktop with a custom title bar, the header is draggable and double-click maximizes the window.
   const titleBar = hasCustomTitleBar();
+  const drag = titleBar && (p.flushTop ?? true);
   const toggleMaximized = () => panes.maximize(p.scope, p.lifted ? null : column.active);
   const split = p.canSplit && !p.lifted && !p.launcherActive;
   const showToggle = p.showAreaToggle || p.lifted;
@@ -103,10 +106,10 @@ function ColumnHeader(
   const flushEnd = (p.flushRight ?? true) && showToggle;
   return (
     <header
-      data-tauri-drag-region={titleBar ? "" : undefined}
-      onMouseDown={titleBar ? onDesktopDragMouseDown : undefined}
+      data-tauri-drag-region={drag ? "" : undefined}
+      onMouseDown={drag ? onDesktopDragMouseDown : undefined}
       onDoubleClick={
-        titleBar
+        drag
           ? undefined
           : (e) => {
               if (!(e.target as Element).closest("button, input, [role=tab]")) toggleMaximized();

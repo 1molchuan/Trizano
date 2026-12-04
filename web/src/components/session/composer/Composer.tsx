@@ -32,7 +32,7 @@ import { cn, isComposing } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { panes, wsKey } from "~/state/panes";
 import { unsentText, updateDraft, useDraft, type DraftAttachment, type PromptDraft } from "~/state/drafts";
-import { sideFocused, useSideFocused, type SplitSide } from "~/state/split";
+import { paneFocused, usePaneFocused } from "~/state/split";
 import { timelineKey, useAppStore, useCommands, useNode } from "~/state/store";
 import { putSession } from "~/state/sync";
 import { useOverlay } from "~/state/overlay";
@@ -97,7 +97,7 @@ export function Composer({
   onSubmit,
   menu,
   queued,
-  side,
+  paneId,
 }: {
   placeholder: string;
   running: boolean;
@@ -121,8 +121,8 @@ export function Composer({
   onSubmit?: (() => void) | undefined;
   menu?: MenuSource; // the / and @ menus draw from it
   queued?: { items: QueuedMessage[]; onEdit(i: number): Promise<void>; onRemove(i: number): void; onSteer?(i: number): void };
-  /** The split side it is on: shortcuts, and Esc outside any field, act on the focused side only. */
-  side?: SplitSide;
+  /** The split pane it belongs to: shortcuts, and Esc outside any field, act on the focused pane only. */
+  paneId?: string;
 }) {
   const [ownText, setOwnText] = useState("");
   const text = heldText ?? ownText;
@@ -138,7 +138,7 @@ export function Composer({
   const inFlight = useRef(false);
   const latestAttachments = useRef(attachments);
   latestAttachments.current = attachments;
-  const focusedSide = useSideFocused(side);
+  const focusedPane = usePaneFocused(paneId);
   const [stashOpen, setStashOpen] = useState(false);
   const stashes = usePromptStash();
   const sendShortcut = useSetting("sendShortcut");
@@ -166,7 +166,7 @@ export function Composer({
       toast("草稿已暂存", "可在输入框左下角书签图标中随时取回", { tone: "success", duration: 2200 });
     }
   };
-  useCommand("composer.stash", stashCurrent, !disabled && !onSubmit && focusedSide);
+  useCommand("composer.stash", stashCurrent, !disabled && !onSubmit && focusedPane);
 
   const commandMenu = useCommandMenu(menu, text, caret, (next) => {
     setText(next.text);
@@ -209,7 +209,7 @@ export function Composer({
     () => {
       const focus = document.activeElement;
       if (rootRef.current!.contains(focus)) return true;
-      return !focus?.closest("input, textarea, select, [contenteditable]") && !rootRef.current!.closest("[data-pane]") && sideFocused(side);
+      return !focus?.closest("input, textarea, select, [contenteditable]") && !rootRef.current!.closest("[data-pane]") && paneFocused(paneId);
     },
   );
 
@@ -341,6 +341,7 @@ export function Composer({
           const kind = dragKind(e);
           if (!kind || disabled) return;
           e.preventDefault();
+          e.stopPropagation();
           dragDepth.current++;
           setDragging(kind);
         }}
@@ -348,6 +349,7 @@ export function Composer({
           const kind = dragKind(e);
           if (!kind || disabled) return;
           e.preventDefault();
+          e.stopPropagation();
           e.dataTransfer.dropEffect = "copy";
         }}
         onDragLeave={(e) => {
@@ -360,6 +362,7 @@ export function Composer({
           const kind = dragKind(e);
           if (!kind || disabled) return;
           e.preventDefault();
+          e.stopPropagation();
           dragDepth.current = 0;
           setDragging(false);
           if (kind === "ref") {
@@ -726,7 +729,7 @@ export function SessionComposer({
   onRemoveAnnotation,
   onClearAnnotations,
   onHeightChange,
-  side,
+  paneId,
   markdown,
   placeholder,
   onOpenSubagent,
@@ -745,7 +748,7 @@ export function SessionComposer({
   onRemoveAnnotation?: (id: string) => void;
   onClearAnnotations?: () => void;
   onHeightChange?: (px: number) => void;
-  side?: SplitSide;
+  paneId?: string;
   /** What a prompt's markdown does with the files, commands and images it names. */
   markdown?: MarkdownHandlers;
   /** Overrides the default idle/running placeholder (e.g. subagent follow-up). */
@@ -849,7 +852,7 @@ export function SessionComposer({
     setHeld: setPromptDraft,
     onAnswer,
     markdown,
-    side,
+    paneId,
   });
 
   return (
@@ -930,7 +933,7 @@ export function SessionComposer({
             }
           : {}),
       }}
-      side={side}
+      paneId={paneId}
       queued={{
         items: queuedItems,
         // Back into the input only once out of the queue: a message the turn's end took meanwhile was sent and stays sent.
@@ -985,7 +988,7 @@ export function SessionComposer({
               <SparklesIcon className="size-3" />
               <span>{summarizing ? "正在触发总结…" : "立即总结"}</span>
             </Button>
-            <ContextRing nodeId={nodeId} session={session} items={items} commands={commands} onSend={(t) => void send(t)} className="ms-auto" side={side} />
+            <ContextRing nodeId={nodeId} session={session} items={items} commands={commands} onSend={(t) => void send(t)} className="ms-auto" paneId={paneId} />
           </>
         ) : (
           <>
@@ -997,15 +1000,15 @@ export function SessionComposer({
               value={choice}
               onChange={setChoice}
               busy={choiceBusy}
-              side={side}
+              paneId={paneId}
             />
             {agent && (
               <>
-                <ModeMenu agent={agent} value={mode} onChange={setMode} busy={modeBusy} side={side} />
+                <ModeMenu agent={agent} value={mode} onChange={setMode} busy={modeBusy} paneId={paneId} />
                 <PlanToggle agent={agent} value={plan} onChange={setPlan} busy={planBusy} />
               </>
             )}
-            <ContextRing nodeId={nodeId} session={session} items={items} commands={commands} onSend={(t) => void send(t)} className="ms-auto" side={side} />
+            <ContextRing nodeId={nodeId} session={session} items={items} commands={commands} onSend={(t) => void send(t)} className="ms-auto" paneId={paneId} />
           </>
         )
       }
