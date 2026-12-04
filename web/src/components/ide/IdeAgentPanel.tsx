@@ -45,8 +45,8 @@ export interface IdeAgentPanelProps {
   workspace: string;
   /** The session's resource name, "sessions/…"; undefined before one is chosen or created. */
   session: string | undefined;
-  /** Shows another session of the workspace, or the one just created. */
-  onSession: (session: string) => void;
+  /** Shows another session of the workspace or the one just created; undefined for "新对话". */
+  onSession: (session: string | undefined) => void;
 }
 
 export function IdeAgentPanel({ nodeId, workspace, session, onSession }: IdeAgentPanelProps): JSX.Element {
@@ -54,24 +54,17 @@ export function IdeAgentPanel({ nodeId, workspace, session, onSession }: IdeAgen
   const live = useAppStore((s) => s.stream === "live");
   const sessions = useMemo(() => workspaceSessions(Object.values(node?.sessions ?? {}), workspace), [node?.sessions, workspace]);
   const current = useSession(nodeId, session ?? "");
-  // "新对话" shows the composer that starts one; the session shown stays the caller's until it is created.
-  const [drafting, setDrafting] = useState(false);
-  const show = (name: string) => {
-    setDrafting(false);
-    onSession(name);
-  };
   // The machine's workspaces come with the rest of its state, before the stream is live.
   const ws = node?.workspaces[workspace];
   if (!node || !ws) return <Notice>{live ? "找不到这个工作区" : <Spinner />}</Notice>;
-  const fresh = drafting || session === undefined;
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col bg-background">
       <header className="flex h-9 shrink-0 items-center gap-1 border-divider border-b ps-1.5 pe-1">
         <Menu>
           <MenuTrigger className="group/title inline-flex h-7 min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-left text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent">
-            {!fresh && current && <AgentIcon agent={current.agent} className="size-3.5" />}
-            <span className="min-w-0 truncate font-medium text-foreground">{fresh ? "新对话" : (current?.title ?? "找不到这个会话")}</span>
+            {current && <AgentIcon agent={current.agent} className="size-3.5" />}
+            <span className="min-w-0 truncate font-medium text-foreground">{session === undefined ? "新对话" : (current?.title ?? "找不到这个会话")}</span>
             <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground/70 group-hover/title:text-foreground" />
           </MenuTrigger>
           <MenuPopup align="start" className="max-h-80 w-72">
@@ -79,21 +72,21 @@ export function IdeAgentPanel({ nodeId, workspace, session, onSession }: IdeAgen
               <MenuItem disabled>这个工作区还没有对话</MenuItem>
             ) : (
               sessions.map((s) => (
-                <MenuItem key={s.name} onClick={() => show(s.name)}>
-                  <SessionLine nodeId={nodeId} session={s} current={!fresh && s.name === session} />
+                <MenuItem key={s.name} onClick={() => onSession(s.name)}>
+                  <SessionLine nodeId={nodeId} session={s} current={s.name === session} />
                 </MenuItem>
               ))
             )}
           </MenuPopup>
         </Menu>
         <Hint label="新对话" side="bottom">
-          <Button variant="ghost" size="icon-xs" className="ms-auto" aria-label="新对话" onClick={() => setDrafting(true)}>
+          <Button variant="ghost" size="icon-xs" className="ms-auto" aria-label="新对话" onClick={() => onSession(undefined)}>
             <PlusIcon />
           </Button>
         </Hint>
       </header>
-      {fresh ? (
-        <NewChat nodeId={nodeId} agents={node.agents} workspace={ws} sessions={sessions} onShow={show} />
+      {session === undefined ? (
+        <NewChat nodeId={nodeId} agents={node.agents} workspace={ws} sessions={sessions} onShow={onSession} />
       ) : (
         <PanelChat key={session} nodeId={nodeId} agents={node.agents} sessionName={session} />
       )}
