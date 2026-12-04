@@ -56,6 +56,8 @@ service SessionService {
   rpc ListSkills(ListSkillsRequest) returns (ListSkillsResponse);
   // Lists built-in, user, and workspace discussion modes, including broken ones with their error.
   rpc ListDiscussionModes(ListDiscussionModesRequest) returns (ListDiscussionModesResponse);
+  // Runs the mode with fake participants (like `discuss modes --dry-run`) and returns the resulting tree as an illustration.
+  rpc PreviewDiscussion(PreviewDiscussionRequest) returns (PreviewDiscussionResponse);
   // Regenerates a concise session title from its conversation history.
   rpc RegenerateSessionTitle(RegenerateSessionTitleRequest) returns (RegenerateSessionTitleResponse);
 }
@@ -179,6 +181,16 @@ message ListDiscussionModesRequest {
 
 message ListDiscussionModesResponse {
   repeated DiscussionModeInfo modes = 1;
+}
+
+message PreviewDiscussionRequest {
+  string workspace = 1;
+  // Same shape CreateSession takes.
+  DiscussionConfig discussion = 2;
+}
+
+message PreviewDiscussionResponse {
+  DiscussionGraph graph = 1;
 }
 
 message DiscussionParticipant {
