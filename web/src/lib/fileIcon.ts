@@ -1,17 +1,14 @@
-// A file's icon and highlighting language, both read from its name. The icons
-// are the four Claude Desktop's file tree uses (research2/desktop-panes.md §6.4).
+// A file's Seti icon and highlighting language, both read from its name.
+// Seti font and icon theme come from microsoft/vscode extensions/theme-seti (MIT, web/LICENSE-seti).
 
-import { CodeXmlIcon, FileIcon, FileImageIcon, FilePenLineIcon, type LucideIcon } from "lucide-react";
+import { createElement, type ComponentType, type CSSProperties } from "react";
+
+import "~/assets/seti/seti.css";
+import setiTheme from "~/assets/seti/vs-seti-icon-theme.json";
+import { cn } from "~/lib/utils";
 
 const IMAGE = new Set(["png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "ico", "bmp", "tif", "tiff", "heic", "heif"]);
 const MARKDOWN = new Set(["md", "markdown", "mdx"]);
-const CODE = new Set(
-  (
-    "go mod sum ts tsx mts cts js jsx mjs cjs json jsonc json5 yaml yml toml ini conf cfg env proto kt kts java scala groovy gradle " +
-    "py rb php pl lua r swift m mm dart rs zig c h cc cpp cxx hpp hh cs fs ex exs erl hs ml clj sh bash zsh fish ps1 bat " +
-    "css scss sass less html htm xml xsl vue svelte astro sql graphql gql tf hcl nix lock dockerfile makefile cmake vim"
-  ).split(" "),
-);
 
 /** Files known by their whole name. Ignore lists have no Shiki grammar; ini colors their comments. */
 const NAMED: Record<string, string> = {
@@ -73,6 +70,66 @@ const ALIASES: Record<string, string> = {
   svg: "xml",
 };
 
+/** Shiki language ids whose VS Code Seti languageIds key differs. */
+const SHIKI_TO_SETI_LANG: Record<string, string> = {
+  ts: "typescript",
+  tsx: "typescriptreact",
+  js: "javascript",
+  mjs: "javascript",
+  cjs: "javascript",
+  jsx: "javascriptreact",
+  py: "python",
+  rs: "rust",
+  rb: "ruby",
+  cs: "csharp",
+  fs: "fsharp",
+  md: "markdown",
+  mdx: "markdown",
+  yml: "yaml",
+  sh: "shellscript",
+  bash: "shellscript",
+  zsh: "shellscript",
+  fish: "shellscript",
+  ps1: "powershell",
+  kt: "kotlin",
+  kts: "kotlin",
+  pl: "perl",
+  ex: "elixir",
+  exs: "elixir",
+  hs: "haskell",
+  clj: "clojure",
+  tf: "terraform",
+  hcl: "terraform",
+  ml: "ocaml",
+  ini: "properties",
+  viml: "properties",
+};
+
+const IGNORE_FILES = new Set([".gitignore", ".dockerignore", ".npmignore", ".eslintignore", ".prettierignore", ".cursorignore"]);
+const DOCKER_COMPOSE = /^(?:docker-)?compose(?:\.[^/]+)?\.ya?ml$/;
+
+interface SetiTable {
+  file: string;
+  fileNames: Record<string, string>;
+  fileExtensions: Record<string, string>;
+  languageIds: Record<string, string>;
+}
+
+interface SetiThemeJson extends SetiTable {
+  iconDefinitions: Record<string, { fontCharacter: string; fontColor?: string }>;
+  light: SetiTable;
+}
+
+const SETI = setiTheme as SetiThemeJson;
+
+export interface SetiIcon {
+  id: string;
+  glyph: string;
+  color: string | undefined;
+}
+
+export type FileIconComponent = ComponentType<{ className?: string }>;
+
 function nameOf(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1).toLowerCase();
 }
@@ -92,14 +149,6 @@ export function isImagePath(path: string): boolean {
   return IMAGE.has(extOf(clean));
 }
 
-export function fileIcon(path: string): LucideIcon {
-  const ext = extOf(path);
-  if (IMAGE.has(ext)) return FileImageIcon;
-  if (MARKDOWN.has(ext)) return FilePenLineIcon;
-  if (CODE.has(ext)) return CodeXmlIcon;
-  return FileIcon;
-}
-
 /** The Shiki language id the name suggests; highlight.ts falls back to plain text for one Shiki does not know. */
 export function langOf(path: string): string | undefined {
   const name = nameOf(path);
@@ -109,4 +158,59 @@ export function langOf(path: string): string | undefined {
   if (name.startsWith(".env.")) return "dotenv";
   const ext = extOf(path);
   return ext === "" ? undefined : (ALIASES[ext] ?? ext);
+}
+
+function setiLangOf(path: string, name: string): string | undefined {
+  if (IGNORE_FILES.has(name)) return "ignore";
+  if (DOCKER_COMPOSE.test(name)) return "dockercompose";
+  const lang = langOf(path);
+  return lang === undefined ? undefined : (SHIKI_TO_SETI_LANG[lang] ?? lang);
+}
+
+function lookupSetiId(path: string, table: SetiTable, fallback?: SetiTable): string {
+  const name = nameOf(path);
+  const byName = table.fileNames[name] ?? fallback?.fileNames[name];
+  if (byName) return byName;
+  for (let i = name.indexOf("."); i !== -1; i = name.indexOf(".", i + 1)) {
+    const ext = name.slice(i + 1);
+    const byExt = table.fileExtensions[ext] ?? fallback?.fileExtensions[ext];
+    if (byExt) return byExt;
+  }
+  const lang = setiLangOf(path, name);
+  if (lang) {
+    const byLang = table.languageIds[lang] ?? fallback?.languageIds[lang];
+    if (byLang) return byLang;
+  }
+  return table.file;
+}
+
+/** Resolves the Seti icon id, glyph character, and hex color for path under dark or light theme. */
+export function setiIconOf(path: string, theme: "dark" | "light" = "dark"): SetiIcon {
+  const id = theme === "light" ? lookupSetiId(path, SETI.light, SETI) : lookupSetiId(path, SETI);
+  const def = SETI.iconDefinitions[id]!;
+  return {
+    id,
+    glyph: String.fromCodePoint(parseInt(def.fontCharacter.slice(1), 16)),
+    color: def.fontColor,
+  };
+}
+
+const iconComponents = new Map<string, FileIconComponent>();
+
+export function fileIcon(path: string): FileIconComponent {
+  const dark = setiIconOf(path, "dark");
+  const light = setiIconOf(path, "light");
+  const key = `${dark.id}:${light.id}`;
+  let Comp = iconComponents.get(key);
+  if (!Comp) {
+    const style = {
+      "--seti-dark": dark.color ?? "currentColor",
+      "--seti-light": light.color ?? "currentColor",
+    } as CSSProperties;
+    Comp = function SetiFileIcon({ className }) {
+      return createElement("span", { "aria-hidden": true, className: cn("seti-icon", className), style }, dark.glyph);
+    };
+    iconComponents.set(key, Comp);
+  }
+  return Comp;
 }
