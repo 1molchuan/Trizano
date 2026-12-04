@@ -13,7 +13,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/1molchuan/1molchuan-code/desktop-go/internal/store"
+	"github.com/1molchuan/trizano/desktop-go/internal/store"
 )
 
 const (

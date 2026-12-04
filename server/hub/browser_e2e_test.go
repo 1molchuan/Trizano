@@ -13,9 +13,9 @@ import (
 	"github.com/coder/websocket"
 	"google.golang.org/protobuf/proto"
 
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
-	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1/nodev1connect"
-	"github.com/1molchuan/1molchuan-code/server/hub"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/gen/trizano/node/v1/nodev1connect"
+	"github.com/1molchuan/trizano/server/hub"
 )
 
 // TestBrowserThroughHub exercises CreateTab, AttachTab over the hub's WebSocket

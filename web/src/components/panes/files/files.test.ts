@@ -1,7 +1,7 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Workspace } from "@molchuan/proto/node/v1/workspace";
+import type { Workspace } from "@trizano/proto/node/v1/workspace";
 
 import {
   ancestors,

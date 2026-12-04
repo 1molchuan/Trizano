@@ -7,7 +7,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"golang.org/x/sys/windows"
 
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
 // rootsPath stands above the drives' roots, which it lists.

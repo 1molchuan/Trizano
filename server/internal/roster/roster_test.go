@@ -8,8 +8,8 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
-	rosterv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/roster/v1"
-	"github.com/1molchuan/1molchuan-code/server/internal/nodeauth"
+	rosterv1 "github.com/1molchuan/trizano/server/gen/trizano/roster/v1"
+	"github.com/1molchuan/trizano/server/internal/nodeauth"
 )
 
 // signRaw signs an arbitrary body over an arbitrary signing input.

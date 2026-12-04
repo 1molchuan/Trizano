@@ -7,7 +7,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { FolderOpenIcon, FolderPlusIcon, MonitorIcon, ServerIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { NodeState } from "@molchuan/proto/hub/v1/node";
+import { NodeState } from "@trizano/proto/hub/v1/node";
 
 import { InIdeWindow } from "~/components/ide/context";
 import { ProjectPicker, useProjects } from "~/components/ide/ProjectPicker";

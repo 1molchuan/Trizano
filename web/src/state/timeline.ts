@@ -1,8 +1,8 @@
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 
-import type { ItemDelta, ItemsChanged } from "@molchuan/proto/node/v1/event";
-import type { Item } from "@molchuan/proto/node/v1/item";
-import type { Session } from "@molchuan/proto/node/v1/session";
+import type { ItemDelta, ItemsChanged } from "@trizano/proto/node/v1/event";
+import type { Item } from "@trizano/proto/node/v1/item";
+import type { Session } from "@trizano/proto/node/v1/session";
 
 import type { SessionTimeline } from "./store";
 

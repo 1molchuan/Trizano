@@ -4,7 +4,7 @@ import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon, Shie
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { create } from "zustand";
 
-import { PromptKind, PromptOptionKind, PromptState, type Item, type Prompt, type PromptOption } from "@molchuan/proto/node/v1/item";
+import { PromptKind, PromptOptionKind, PromptState, type Item, type Prompt, type PromptOption } from "@trizano/proto/node/v1/item";
 
 import { Markdown } from "~/components/Markdown";
 import { Button } from "~/components/ui/button";

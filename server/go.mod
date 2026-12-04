@@ -1,4 +1,4 @@
-module github.com/1molchuan/1molchuan-code/server
+module github.com/1molchuan/trizano/server
 
 go 1.27.4
 

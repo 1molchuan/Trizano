@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/1molchuan/1molchuan-code/server/internal/buildid"
-	"github.com/1molchuan/1molchuan-code/server/internal/sysproc"
-	"github.com/1molchuan/1molchuan-code/server/internal/version"
+	"github.com/1molchuan/trizano/server/internal/buildid"
+	"github.com/1molchuan/trizano/server/internal/sysproc"
+	"github.com/1molchuan/trizano/server/internal/version"
 )
 
 // Link is a byte stream to a node daemon, attached by a program of a known build.

@@ -2,7 +2,7 @@
 
 import { useMemo, useSyncExternalStore } from "react";
 
-import type { Agent } from "@molchuan/proto/node/v1/agent";
+import type { Agent } from "@trizano/proto/node/v1/agent";
 
 import { modelOf, pruneOptions, type OptionValues } from "./agentOptions";
 import { isRecord, parseJSON, readText, removeItem, writeJSON, writeText } from "./safeStorage";

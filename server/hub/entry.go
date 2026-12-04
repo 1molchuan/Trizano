@@ -14,13 +14,13 @@ import (
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
 
-	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
-	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1/hubv1connect"
-	rosterv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/roster/v1"
-	"github.com/1molchuan/1molchuan-code/server/hub/store"
-	"github.com/1molchuan/1molchuan-code/server/internal/nodeauth"
-	"github.com/1molchuan/1molchuan-code/server/internal/roster"
-	"github.com/1molchuan/1molchuan-code/server/internal/version"
+	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
+	"github.com/1molchuan/trizano/server/gen/trizano/hub/v1/hubv1connect"
+	rosterv1 "github.com/1molchuan/trizano/server/gen/trizano/roster/v1"
+	"github.com/1molchuan/trizano/server/hub/store"
+	"github.com/1molchuan/trizano/server/internal/nodeauth"
+	"github.com/1molchuan/trizano/server/internal/roster"
+	"github.com/1molchuan/trizano/server/internal/version"
 )
 
 // JoinEntry has the entry on dataDir join the roster of the entry at

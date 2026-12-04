@@ -15,10 +15,10 @@ import (
 	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/coder/websocket"
 
-	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
-	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1/hubv1connect"
-	"github.com/1molchuan/1molchuan-code/server/hub/store"
-	"github.com/1molchuan/1molchuan-code/server/internal/nodeauth"
+	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
+	"github.com/1molchuan/trizano/server/gen/trizano/hub/v1/hubv1connect"
+	"github.com/1molchuan/trizano/server/hub/store"
+	"github.com/1molchuan/trizano/server/internal/nodeauth"
 )
 
 func TestSecurityEnrollmentValidationNoAmplificationAndCodeRequired(t *testing.T) {

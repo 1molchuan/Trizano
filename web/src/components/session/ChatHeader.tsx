@@ -19,8 +19,8 @@ import {
 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 
-import type { Session } from "@molchuan/proto/node/v1/session";
-import type { Workspace } from "@molchuan/proto/node/v1/workspace";
+import type { Session } from "@trizano/proto/node/v1/session";
+import type { Workspace } from "@trizano/proto/node/v1/workspace";
 
 import { useStartSession } from "~/components/AppSidebar";
 import { AgentIcon } from "~/components/AgentIcon";

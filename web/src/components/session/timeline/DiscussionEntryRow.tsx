@@ -6,7 +6,7 @@ import {
   DiscussionEntryKind,
   DiscussionVoteStatus,
   type DiscussionEntry,
-} from "@molchuan/proto/node/v1/item";
+} from "@trizano/proto/node/v1/item";
 
 import { AgentIcon } from "~/components/AgentIcon";
 import { Markdown } from "~/components/Markdown";

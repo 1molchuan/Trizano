@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/1molchuan/1molchuan-code/server/hub/sshx"
-	"github.com/1molchuan/1molchuan-code/server/internal/buildid"
-	"github.com/1molchuan/1molchuan-code/server/internal/version"
+	"github.com/1molchuan/trizano/server/hub/sshx"
+	"github.com/1molchuan/trizano/server/internal/buildid"
+	"github.com/1molchuan/trizano/server/internal/version"
 )
 
 // Dist is a directory of the node program built for each platform, named

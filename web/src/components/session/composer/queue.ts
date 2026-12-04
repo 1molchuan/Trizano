@@ -4,7 +4,7 @@
 
 import { useSyncExternalStore } from "react";
 
-import { SessionState } from "@molchuan/proto/node/v1/session";
+import { SessionState } from "@trizano/proto/node/v1/session";
 
 import { isRecord, readJSON, removeItem, writeJSON } from "~/lib/safeStorage";
 import type { UploadedAttachment } from "~/lib/uploads";

@@ -3,7 +3,7 @@ package session
 import (
 	"testing"
 
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
 // The paths an agent on Windows gives a tool call reach clients with forward

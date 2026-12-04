@@ -5,9 +5,9 @@
 
 import { ConnectError } from "@connectrpc/connect";
 
-import type { Node } from "@molchuan/proto/hub/v1/node";
-import type { Session } from "@molchuan/proto/node/v1/session";
-import type { Workspace } from "@molchuan/proto/node/v1/workspace";
+import type { Node } from "@trizano/proto/hub/v1/node";
+import type { Session } from "@trizano/proto/node/v1/session";
+import type { Workspace } from "@trizano/proto/node/v1/workspace";
 
 import { fileTarget, holdExternal } from "~/components/panes/files/files";
 import { copyText } from "~/components/session/SessionActions";

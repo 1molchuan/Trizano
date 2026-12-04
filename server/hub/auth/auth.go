@@ -30,11 +30,11 @@ import (
 	"github.com/go-webauthn/webauthn/webauthn"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
-	rosterv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/roster/v1"
-	"github.com/1molchuan/1molchuan-code/server/hub/store"
-	"github.com/1molchuan/1molchuan-code/server/internal/nodeauth"
-	"github.com/1molchuan/1molchuan-code/server/internal/roster"
+	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
+	rosterv1 "github.com/1molchuan/trizano/server/gen/trizano/roster/v1"
+	"github.com/1molchuan/trizano/server/hub/store"
+	"github.com/1molchuan/trizano/server/internal/nodeauth"
+	"github.com/1molchuan/trizano/server/internal/roster"
 )
 
 const (

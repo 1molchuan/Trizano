@@ -21,12 +21,12 @@ import (
 	"github.com/coder/websocket"
 	"google.golang.org/protobuf/encoding/protojson"
 
-	"github.com/1molchuan/1molchuan-code/desktop-go/internal/desktop"
-	"github.com/1molchuan/1molchuan-code/desktop-go/internal/forward"
-	"github.com/1molchuan/1molchuan-code/desktop-go/internal/proxy"
-	"github.com/1molchuan/1molchuan-code/desktop-go/internal/store"
-	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
-	"github.com/1molchuan/1molchuan-code/server/hub"
+	"github.com/1molchuan/trizano/desktop-go/internal/desktop"
+	"github.com/1molchuan/trizano/desktop-go/internal/forward"
+	"github.com/1molchuan/trizano/desktop-go/internal/proxy"
+	"github.com/1molchuan/trizano/desktop-go/internal/store"
+	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
+	"github.com/1molchuan/trizano/server/hub"
 )
 
 const testSecret = "test-secret-123"

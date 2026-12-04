@@ -7,11 +7,11 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
-	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1/hubv1connect"
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
-	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1/nodev1connect"
-	"github.com/1molchuan/1molchuan-code/server/hub/nodes"
+	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
+	"github.com/1molchuan/trizano/server/gen/trizano/hub/v1/hubv1connect"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/gen/trizano/node/v1/nodev1connect"
+	"github.com/1molchuan/trizano/server/hub/nodes"
 )
 
 // A node's Watch that failed before its hello is opened again after a pause

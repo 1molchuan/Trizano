@@ -19,10 +19,10 @@ import (
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
 
-	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
-	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1/hubv1connect"
-	"github.com/1molchuan/1molchuan-code/server/internal/nodeauth"
-	"github.com/1molchuan/1molchuan-code/server/internal/version"
+	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
+	"github.com/1molchuan/trizano/server/gen/trizano/hub/v1/hubv1connect"
+	"github.com/1molchuan/trizano/server/internal/nodeauth"
+	"github.com/1molchuan/trizano/server/internal/version"
 )
 
 // Entries is what <root>/entries.json (0600) holds (decentralization-spec

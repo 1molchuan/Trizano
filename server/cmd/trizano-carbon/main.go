@@ -18,8 +18,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/1molchuan/1molchuan-code/server/hub"
-	"github.com/1molchuan/1molchuan-code/server/hub/nodes"
+	"github.com/1molchuan/trizano/server/hub"
+	"github.com/1molchuan/trizano/server/hub/nodes"
 )
 
 const usage = `usage:

@@ -1,6 +1,6 @@
 import { FolderIcon, GitBranchIcon, SquareTerminalIcon } from "lucide-react";
 
-import { NodeState } from "@molchuan/proto/hub/v1/node";
+import { NodeState } from "@trizano/proto/hub/v1/node";
 
 import { Popover, PopoverTrigger } from "~/components/ui/popover";
 import { useGitStatus } from "~/lib/git";

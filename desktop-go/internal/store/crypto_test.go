@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
-	"github.com/1molchuan/1molchuan-code/server/hub/auth"
-	hubstore "github.com/1molchuan/1molchuan-code/server/hub/store"
+	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
+	"github.com/1molchuan/trizano/server/hub/auth"
+	hubstore "github.com/1molchuan/trizano/server/hub/store"
 )
 
 func TestDeviceKeyVerifiedByHubAuth(t *testing.T) {

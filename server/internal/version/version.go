@@ -1,5 +1,5 @@
 // Package version reports and compares build versions. Release versions are
-// injected via -ldflags "-X github.com/1molchuan/1molchuan-code/server/internal/version.Version=…".
+// injected via -ldflags "-X github.com/1molchuan/trizano/server/internal/version.Version=…".
 package version
 
 import (

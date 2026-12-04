@@ -16,7 +16,7 @@ import {
   type ReactNode,
 } from "react";
 
-import type { Session } from "@molchuan/proto/node/v1/session";
+import type { Session } from "@trizano/proto/node/v1/session";
 
 import { AgentIcon } from "~/components/AgentIcon";
 import { StatusPill, useSessionStatus } from "~/components/SessionBits";

@@ -2,9 +2,9 @@ import { create } from "@bufbuild/protobuf";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-import { SlashCommandSchema } from "@molchuan/proto/node/v1/agent";
-import { ItemSchema, PromptKind, PromptOptionKind, PromptState } from "@molchuan/proto/node/v1/item";
-import { QueuedMessageSchema, SessionSchema, SessionState } from "@molchuan/proto/node/v1/session";
+import { SlashCommandSchema } from "@trizano/proto/node/v1/agent";
+import { ItemSchema, PromptKind, PromptOptionKind, PromptState } from "@trizano/proto/node/v1/item";
+import { QueuedMessageSchema, SessionSchema, SessionState } from "@trizano/proto/node/v1/session";
 
 import { claude, codex } from "~/lib/__fixtures__/agents";
 

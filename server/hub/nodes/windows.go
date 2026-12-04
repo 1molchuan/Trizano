@@ -7,9 +7,9 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/1molchuan/1molchuan-code/server/hub/sshx"
-	"github.com/1molchuan/1molchuan-code/server/internal/buildid"
-	"github.com/1molchuan/1molchuan-code/server/internal/version"
+	"github.com/1molchuan/trizano/server/hub/sshx"
+	"github.com/1molchuan/trizano/server/internal/buildid"
+	"github.com/1molchuan/trizano/server/internal/version"
 )
 
 // dialWindows reaches a node running on the Windows machine at Host

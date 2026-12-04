@@ -3,7 +3,7 @@ package terminal
 import (
 	"connectrpc.com/connect/v2"
 
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
 // shellSpec describes a probed interactive shell on the node.

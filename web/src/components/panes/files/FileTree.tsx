@@ -5,8 +5,8 @@
 import { ChevronRightIcon } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
-import type { FileInfo } from "@molchuan/proto/node/v1/file";
-import type { Workspace } from "@molchuan/proto/node/v1/workspace";
+import type { FileInfo } from "@trizano/proto/node/v1/file";
+import type { Workspace } from "@trizano/proto/node/v1/workspace";
 
 import { FileMenuItems } from "~/components/panes/files/FileMenuItems";
 import { baseName, dirName, filesView, listingKey, useExpanded, useFilesView, useVersion } from "~/components/panes/files/files";

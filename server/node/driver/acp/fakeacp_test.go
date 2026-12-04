@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/1molchuan/1molchuan-code/server/node/driver"
+	"github.com/1molchuan/trizano/server/node/driver"
 )
 
 // fakeOpenCode builds the hub's fake ACP agent as a driver, logging to the

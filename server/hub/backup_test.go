@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/1molchuan/1molchuan-code/server/hub"
-	"github.com/1molchuan/1molchuan-code/server/hub/auth"
-	"github.com/1molchuan/1molchuan-code/server/hub/store"
+	"github.com/1molchuan/trizano/server/hub"
+	"github.com/1molchuan/trizano/server/hub/auth"
+	"github.com/1molchuan/trizano/server/hub/store"
 )
 
 // TestBackupRestore backs up a data directory holding an identity key and

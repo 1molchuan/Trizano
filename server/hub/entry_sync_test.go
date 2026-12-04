@@ -11,10 +11,10 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
-	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1/hubv1connect"
-	"github.com/1molchuan/1molchuan-code/server/hub"
-	"github.com/1molchuan/1molchuan-code/server/internal/nodeauth"
+	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
+	"github.com/1molchuan/trizano/server/gen/trizano/hub/v1/hubv1connect"
+	"github.com/1molchuan/trizano/server/hub"
+	"github.com/1molchuan/trizano/server/internal/nodeauth"
 )
 
 // TestEntrySyncPushesNewDeviceWithoutNodes runs two entries with no nodes

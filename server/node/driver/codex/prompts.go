@@ -8,9 +8,9 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
-	"github.com/1molchuan/1molchuan-code/server/node/driver/elicitation"
-	"github.com/1molchuan/1molchuan-code/server/node/driver/rpc"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/node/driver/elicitation"
+	"github.com/1molchuan/trizano/server/node/driver/rpc"
 )
 
 // Request handles Codex asking the client: approvals, questions and MCP

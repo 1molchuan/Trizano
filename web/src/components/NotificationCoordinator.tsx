@@ -4,7 +4,7 @@
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 
-import { SessionState, type Session } from "@molchuan/proto/node/v1/session";
+import { SessionState, type Session } from "@trizano/proto/node/v1/session";
 
 import {
   desktopNotificationPermission,

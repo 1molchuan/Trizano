@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/1molchuan/1molchuan-code/desktop-go/internal/desktop"
-	"github.com/1molchuan/1molchuan-code/desktop-go/internal/store"
-	"github.com/1molchuan/1molchuan-code/server/hub/webui"
+	"github.com/1molchuan/trizano/desktop-go/internal/desktop"
+	"github.com/1molchuan/trizano/desktop-go/internal/store"
+	"github.com/1molchuan/trizano/server/hub/webui"
 )
 
 var _ desktop.ProxyServer = (*Server)(nil)

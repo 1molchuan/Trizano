@@ -1,4 +1,4 @@
-import { NodeState } from "@molchuan/proto/hub/v1/node";
+import { NodeState } from "@trizano/proto/hub/v1/node";
 
 import { pendingUpdate } from "~/components/NodeUpdate";
 import { Badge } from "~/components/ui/badge";

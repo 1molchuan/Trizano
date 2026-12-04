@@ -18,11 +18,11 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"github.com/1molchuan/1molchuan-code/desktop-go/internal/desktop"
-	"github.com/1molchuan/1molchuan-code/desktop-go/internal/forward"
-	"github.com/1molchuan/1molchuan-code/desktop-go/internal/proxy"
-	"github.com/1molchuan/1molchuan-code/desktop-go/internal/standalone"
-	"github.com/1molchuan/1molchuan-code/desktop-go/internal/store"
+	"github.com/1molchuan/trizano/desktop-go/internal/desktop"
+	"github.com/1molchuan/trizano/desktop-go/internal/forward"
+	"github.com/1molchuan/trizano/desktop-go/internal/proxy"
+	"github.com/1molchuan/trizano/desktop-go/internal/standalone"
+	"github.com/1molchuan/trizano/desktop-go/internal/store"
 )
 
 const appName = "Trizano"

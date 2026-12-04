@@ -13,7 +13,7 @@ import {
 import { useEffect, useState } from "react";
 
 import { ConnectError } from "@connectrpc/connect";
-import { DeviceKind, type Device } from "@molchuan/proto/hub/v1/auth";
+import { DeviceKind, type Device } from "@trizano/proto/hub/v1/auth";
 
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";

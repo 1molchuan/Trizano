@@ -12,7 +12,7 @@ import {
   type BrowserFrame,
   type BrowserHitResult,
   type BrowserTab,
-} from "@molchuan/proto/node/v1/browser";
+} from "@trizano/proto/node/v1/browser";
 
 const MIN_BACKOFF_MS = 500;
 const MAX_BACKOFF_MS = 8_000;

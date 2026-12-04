@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
-	"github.com/1molchuan/1molchuan-code/server/node/driver"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/node/driver"
 )
 
 func TestAgyTwoTierAllowAndSessionAutoApprove(t *testing.T) {

@@ -12,9 +12,9 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
-	"github.com/1molchuan/1molchuan-code/server/internal/ids"
-	"github.com/1molchuan/1molchuan-code/server/node/driver"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/internal/ids"
+	"github.com/1molchuan/trizano/server/node/driver"
 )
 
 // Fork branches a session at req.CutoffTurn (0 = latest completed turn).

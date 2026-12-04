@@ -11,11 +11,11 @@ import (
 	"connectrpc.com/connect/v2/connecthttp"
 	"golang.org/x/net/http2"
 
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
-	"github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1/nodev1connect"
-	"github.com/1molchuan/1molchuan-code/server/hub"
-	"github.com/1molchuan/1molchuan-code/server/internal/nodeauth"
-	"github.com/1molchuan/1molchuan-code/server/node"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/gen/trizano/node/v1/nodev1connect"
+	"github.com/1molchuan/trizano/server/hub"
+	"github.com/1molchuan/trizano/server/internal/nodeauth"
+	"github.com/1molchuan/trizano/server/node"
 )
 
 // TestRosterReachesTheNode checks that the entry's roster lands on its node:

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/1molchuan/1molchuan-code/server/hub/nodes"
-	"github.com/1molchuan/1molchuan-code/server/hub/store"
+	"github.com/1molchuan/trizano/server/hub/nodes"
+	"github.com/1molchuan/trizano/server/hub/store"
 )
 
 // TestLocalNodeID names the node on the hub's machine after the hostname,

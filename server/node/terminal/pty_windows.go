@@ -11,7 +11,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"github.com/1molchuan/1molchuan-code/server/internal/sysproc"
+	"github.com/1molchuan/trizano/server/internal/sysproc"
 )
 
 // conPTY is a program on a ConPTY pseudo console, in a job with what it

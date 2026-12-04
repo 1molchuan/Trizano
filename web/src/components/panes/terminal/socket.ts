@@ -6,7 +6,7 @@ import {
   AttachTerminalStartSchema,
   type AttachTerminalRequest,
   type TerminalSize,
-} from "@molchuan/proto/node/v1/terminal";
+} from "@trizano/proto/node/v1/terminal";
 
 const MIN_BACKOFF_MS = 500;
 const MAX_BACKOFF_MS = 8_000;

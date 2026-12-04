@@ -13,7 +13,7 @@ RES_DIR="${RESOURCES_DIR:-$DESKTOP_DIR/resources}"
 
 VERSION="${1:-${VERSION:-$(sed -nE 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' "$DESKTOP_DIR/mygo.json" | head -n 1)}}"
 VERSION="${VERSION#v}"
-LDFLAGS="-s -w -X github.com/1molchuan/1molchuan-code/server/internal/version.Version=${VERSION}"
+LDFLAGS="-s -w -X github.com/1molchuan/trizano/server/internal/version.Version=${VERSION}"
 
 TARGETS=(
   linux/amd64

@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/1molchuan/1molchuan-code/server/internal/sysproc"
+	"github.com/1molchuan/trizano/server/internal/sysproc"
 )
 
 func TestMigrateLegacyRoot(t *testing.T) {

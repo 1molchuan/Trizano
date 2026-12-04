@@ -2,8 +2,8 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ItemSchema, PromptKind, PromptState } from "@molchuan/proto/node/v1/item";
-import { SessionSchema, SessionState } from "@molchuan/proto/node/v1/session";
+import { ItemSchema, PromptKind, PromptState } from "@trizano/proto/node/v1/item";
+import { SessionSchema, SessionState } from "@trizano/proto/node/v1/session";
 
 import {
   countWaitingSessions,

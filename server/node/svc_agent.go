@@ -3,7 +3,7 @@ package node
 import (
 	"context"
 
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
 // The Connect handlers of AgentService. They only translate requests; the

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
-	"github.com/1molchuan/1molchuan-code/server/node/driver"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/node/driver"
 )
 
 func customScriptMode(id, script string, roles []*nodev1.DiscussionRole, maxRounds int32) *nodev1.DiscussionMode {

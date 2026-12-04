@@ -8,7 +8,7 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/1molchuan/1molchuan-code/server/hub"
+	"github.com/1molchuan/trizano/server/hub"
 )
 
 const backupPassphraseEnv = "TRIZANO_BACKUP_PASSPHRASE"

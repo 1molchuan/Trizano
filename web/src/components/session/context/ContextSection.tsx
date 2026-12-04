@@ -1,5 +1,5 @@
-import type { SlashCommand } from "@molchuan/proto/node/v1/agent";
-import { SessionState } from "@molchuan/proto/node/v1/session";
+import type { SlashCommand } from "@trizano/proto/node/v1/agent";
+import { SessionState } from "@trizano/proto/node/v1/session";
 
 import { Button } from "~/components/ui/button";
 import { breakdown } from "~/lib/contextCategories";

@@ -11,7 +11,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 	"github.com/egoist/mygo"
 
-	"github.com/1molchuan/1molchuan-code/desktop-go/internal/desktop"
+	"github.com/1molchuan/trizano/desktop-go/internal/desktop"
 )
 
 const (

@@ -3,9 +3,9 @@
 import { BookmarkIcon, ClockIcon, MessageSquareIcon, PaperclipIcon, SparklesIcon, Trash2Icon, UsersIcon, XIcon, ZapIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useOptimistic, useRef, useState, useTransition, type DragEvent, type ReactNode } from "react";
 
-import type { Agent } from "@molchuan/proto/node/v1/agent";
-import type { Item } from "@molchuan/proto/node/v1/item";
-import { SendMode, SessionState, type Session, type UpdateSessionRequest } from "@molchuan/proto/node/v1/session";
+import type { Agent } from "@trizano/proto/node/v1/agent";
+import type { Item } from "@trizano/proto/node/v1/item";
+import { SendMode, SessionState, type Session, type UpdateSessionRequest } from "@trizano/proto/node/v1/session";
 
 import { AgentIcon } from "~/components/AgentIcon";
 import { Button } from "~/components/ui/button";

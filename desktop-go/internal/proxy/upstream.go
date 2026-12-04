@@ -24,8 +24,8 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/1molchuan/1molchuan-code/desktop-go/internal/store"
-	hubv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/hub/v1"
+	"github.com/1molchuan/trizano/desktop-go/internal/store"
+	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
 )
 
 const (

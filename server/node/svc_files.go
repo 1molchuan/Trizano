@@ -10,9 +10,9 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
-	"github.com/1molchuan/1molchuan-code/server/node/files"
-	"github.com/1molchuan/1molchuan-code/server/node/git"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/node/files"
+	"github.com/1molchuan/trizano/server/node/git"
 )
 
 // The Connect handlers of FileService and the raw bytes beside it. They only

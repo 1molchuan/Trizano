@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/1molchuan/1molchuan-code/server/internal/buildid"
+	"github.com/1molchuan/trizano/server/internal/buildid"
 )
 
 func TestPruneBuilds(t *testing.T) {

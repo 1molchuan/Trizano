@@ -21,10 +21,10 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
-	"github.com/1molchuan/1molchuan-code/server/internal/orch"
-	"github.com/1molchuan/1molchuan-code/server/node"
-	"github.com/1molchuan/1molchuan-code/server/node/session/discussion"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/internal/orch"
+	"github.com/1molchuan/trizano/server/node"
+	"github.com/1molchuan/trizano/server/node/session/discussion"
 )
 
 func runOrchCLI(ctx context.Context, cmd string, args []string) error {

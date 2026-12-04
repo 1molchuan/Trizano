@@ -2,8 +2,8 @@ import { create } from "@bufbuild/protobuf";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { NodeSchema } from "@molchuan/proto/hub/v1/node";
-import { SessionSchema, SessionState } from "@molchuan/proto/node/v1/session";
+import { NodeSchema } from "@trizano/proto/hub/v1/node";
+import { SessionSchema, SessionState } from "@trizano/proto/node/v1/session";
 
 import { resetAppStore, useAppStore } from "~/state/store";
 

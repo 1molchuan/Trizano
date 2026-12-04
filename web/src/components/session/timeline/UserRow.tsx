@@ -5,7 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { ChevronDownIcon, DownloadIcon, MessageSquareIcon } from "lucide-react";
 import { Fragment, useState } from "react";
 
-import type { Attachment } from "@molchuan/proto/node/v1/item";
+import type { Attachment } from "@trizano/proto/node/v1/item";
 
 import { AgentIcon } from "~/components/AgentIcon";
 import { Button } from "~/components/ui/button";

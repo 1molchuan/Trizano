@@ -34,8 +34,8 @@ export PATH=/usr/local/go/bin:$HOME/go/bin:/opt/node24/bin:$PATH
 ```bash
 cd server && go test -race -run TestSessionThroughHub ./hub/          # 经 hub 的端到端测试
 cd server && go test -run TestName ./node/driver/claude/
-pnpm --filter @molchuan/web test                                       # vitest，不在 make test 里
-pnpm --filter @molchuan/web exec vitest run src/lib/diff.test.ts
+pnpm --filter @trizano/web test                                       # vitest，不在 make test 里
+pnpm --filter @trizano/web exec vitest run src/lib/diff.test.ts
 cd android && ./gradlew :app:testDebugUnitTest --tests '*AgentBrandTest'
 ```
 

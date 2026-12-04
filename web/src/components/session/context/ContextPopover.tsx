@@ -6,9 +6,9 @@ import { CodeXmlIcon, HistoryIcon } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { create } from "zustand";
 
-import type { SlashCommand } from "@molchuan/proto/node/v1/agent";
-import type { Item } from "@molchuan/proto/node/v1/item";
-import type { Session } from "@molchuan/proto/node/v1/session";
+import type { SlashCommand } from "@trizano/proto/node/v1/agent";
+import type { Item } from "@trizano/proto/node/v1/item";
+import type { Session } from "@trizano/proto/node/v1/session";
 
 import { PopoverPopup } from "~/components/ui/popover";
 import { Spinner } from "~/components/ui/spinner";

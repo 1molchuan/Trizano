@@ -12,7 +12,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	rosterv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/roster/v1"
+	rosterv1 "github.com/1molchuan/trizano/server/gen/trizano/roster/v1"
 )
 
 // Member is one effective member of a roster.

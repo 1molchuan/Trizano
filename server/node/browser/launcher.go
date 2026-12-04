@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/1molchuan/1molchuan-code/server/internal/sysproc"
+	"github.com/1molchuan/trizano/server/internal/sysproc"
 )
 
 const launchTimeout = 15 * time.Second

@@ -1,7 +1,7 @@
 // Pure SCM helpers for the IDE's source control view: splitting git status
 // entries into staged and unstaged groups and mapping GitChange to badges.
 
-import { GitChange, type GitFile } from "@molchuan/proto/node/v1/git";
+import { GitChange, type GitFile } from "@trizano/proto/node/v1/git";
 
 export type ScmChange = Exclude<GitChange, GitChange.UNSPECIFIED>;
 

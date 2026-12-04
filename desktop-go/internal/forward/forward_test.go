@@ -17,9 +17,9 @@ import (
 	"github.com/coder/websocket"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/1molchuan/1molchuan-code/desktop-go/internal/desktop"
-	"github.com/1molchuan/1molchuan-code/desktop-go/internal/forward"
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+	"github.com/1molchuan/trizano/desktop-go/internal/desktop"
+	"github.com/1molchuan/trizano/desktop-go/internal/forward"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
 func TestForwardTCPAndWebSocketRoundTrip(t *testing.T) {

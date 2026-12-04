@@ -13,8 +13,8 @@ import {
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { PromptState } from "@molchuan/proto/node/v1/item";
-import { SessionState } from "@molchuan/proto/node/v1/session";
+import { PromptState } from "@trizano/proto/node/v1/item";
+import { SessionState } from "@trizano/proto/node/v1/session";
 
 import { Markdown } from "~/components/Markdown";
 import { PaneButton, PaneFrame } from "~/components/panes/PaneFrame";

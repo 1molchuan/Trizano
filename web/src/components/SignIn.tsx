@@ -12,7 +12,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 
 import { ConnectError } from "@connectrpc/connect";
-import { PairingState } from "@molchuan/proto/hub/v1/auth";
+import { PairingState } from "@trizano/proto/hub/v1/auth";
 
 import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";

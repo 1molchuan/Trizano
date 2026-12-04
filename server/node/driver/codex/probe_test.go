@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
 // fixture is what Codex 0.172.0 answered on a Mac without a login.

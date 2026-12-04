@@ -2,8 +2,8 @@ import { create } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { describe, expect, it } from "vitest";
 
-import { ItemsChangedSchema } from "@molchuan/proto/node/v1/event";
-import { ItemSchema } from "@molchuan/proto/node/v1/item";
+import { ItemsChangedSchema } from "@trizano/proto/node/v1/event";
+import { ItemSchema } from "@trizano/proto/node/v1/item";
 
 import { applyItems } from "./timeline";
 

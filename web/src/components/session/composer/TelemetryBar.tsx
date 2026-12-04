@@ -1,4 +1,4 @@
-import type { ContextUsage } from "@molchuan/proto/node/v1/session";
+import type { ContextUsage } from "@trizano/proto/node/v1/session";
 
 export interface TelemetryParts {
   contextPct?: string;

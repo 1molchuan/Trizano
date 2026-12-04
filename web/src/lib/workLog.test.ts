@@ -14,8 +14,8 @@ import {
   TurnOutcome,
   WatchOutcome,
   type Item,
-} from "@molchuan/proto/node/v1/item";
-import { SessionSchema, SessionState, TaskKind, TaskSchema, TaskState } from "@molchuan/proto/node/v1/session";
+} from "@trizano/proto/node/v1/item";
+import { SessionSchema, SessionState, TaskKind, TaskSchema, TaskState } from "@trizano/proto/node/v1/session";
 
 import { COMPACTED, deriveRows, diffStat, entryLabel, formatDuration, liveSubagentActivity, summarize, type Row } from "./workLog";
 

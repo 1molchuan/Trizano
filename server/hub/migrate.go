@@ -9,7 +9,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/1molchuan/1molchuan-code/server/internal/sysproc"
+	"github.com/1molchuan/trizano/server/internal/sysproc"
 )
 
 // MigrateLegacyDataDir moves ~/.1molchuan/hub to ~/.trizano/hub when dataDir

@@ -16,7 +16,7 @@ import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 
-import { SessionState } from "@molchuan/proto/node/v1/session";
+import { SessionState } from "@trizano/proto/node/v1/session";
 
 import { codeBlockActions, prepareTerminalCommand, type TerminalCommandMode } from "~/components/markdownCode";
 import { SubagentDoneMark, SubagentSpinner } from "~/components/SubagentMarks";

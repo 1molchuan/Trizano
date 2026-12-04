@@ -8,8 +8,8 @@
 import { Columns2Icon, EllipsisIcon, Maximize2Icon, Minimize2Icon, PlusIcon, XIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import type { Session } from "@molchuan/proto/node/v1/session";
-import type { Workspace } from "@molchuan/proto/node/v1/workspace";
+import type { Session } from "@trizano/proto/node/v1/session";
+import type { Workspace } from "@trizano/proto/node/v1/workspace";
 
 import { NewTabLauncher } from "~/components/panes/NewTabLauncher";
 import { PaneButton, PanePlacementContext } from "~/components/panes/PaneFrame";

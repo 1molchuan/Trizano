@@ -7,11 +7,11 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
-	rosterv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/roster/v1"
-	"github.com/1molchuan/1molchuan-code/server/internal/roster"
-	"github.com/1molchuan/1molchuan-code/server/node/session"
-	"github.com/1molchuan/1molchuan-code/server/node/store"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	rosterv1 "github.com/1molchuan/trizano/server/gen/trizano/roster/v1"
+	"github.com/1molchuan/trizano/server/internal/roster"
+	"github.com/1molchuan/trizano/server/node/session"
+	"github.com/1molchuan/trizano/server/node/store"
 )
 
 // rosterRootKey is the meta key the roster's root is stored under.

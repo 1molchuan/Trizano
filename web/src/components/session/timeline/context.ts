@@ -1,7 +1,7 @@
 import { createContext, use } from "react";
 
-import type { Item } from "@molchuan/proto/node/v1/item";
-import type { Session, Task } from "@molchuan/proto/node/v1/session";
+import type { Item } from "@trizano/proto/node/v1/item";
+import type { Session, Task } from "@trizano/proto/node/v1/session";
 
 import type { MediaUrlResolver } from "~/components/Markdown";
 import type { TerminalCommandMode } from "~/components/markdownCode";

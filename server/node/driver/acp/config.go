@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"strconv"
 
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
-	"github.com/1molchuan/1molchuan-code/server/node/driver"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/node/driver"
 )
 
 // emptyChoice stands for a choice whose ACP value is "", which an option id

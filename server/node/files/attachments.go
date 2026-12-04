@@ -13,8 +13,8 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	"github.com/1molchuan/1molchuan-code/server/internal/ids"
-	"github.com/1molchuan/1molchuan-code/server/node/driver"
+	"github.com/1molchuan/trizano/server/internal/ids"
+	"github.com/1molchuan/trizano/server/node/driver"
 )
 
 const maxAttachmentBytes = 50 << 20

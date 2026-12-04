@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/1molchuan/1molchuan-code/server/internal/orch"
+	"github.com/1molchuan/trizano/server/internal/orch"
 )
 
 func TestMCPServerRoundTrip(t *testing.T) {

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
 func makeCompletedTurn(n int, user, assistant string, edits ...string) []*nodev1.Item {

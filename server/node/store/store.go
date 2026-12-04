@@ -12,8 +12,8 @@ import (
 	"google.golang.org/protobuf/proto"
 	_ "modernc.org/sqlite"
 
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
-	rosterv1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/roster/v1"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	rosterv1 "github.com/1molchuan/trizano/server/gen/trizano/roster/v1"
 )
 
 // migrations[v] brings a database from user_version v to v+1.

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	"github.com/1molchuan/1molchuan-code/server/hub/sshx"
+	"github.com/1molchuan/trizano/server/hub/sshx"
 )
 
 // windowsProbe is the PowerShell script that tells about a Windows machine.

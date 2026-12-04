@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 
-import { SlashCommandSchema } from "@molchuan/proto/node/v1/agent";
+import { SlashCommandSchema } from "@trizano/proto/node/v1/agent";
 
 import { applyCompletion, charPositions, detectTrigger, rankCommands } from "./composerTriggers";
 

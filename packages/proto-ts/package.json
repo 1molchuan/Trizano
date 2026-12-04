@@ -1,9 +1,9 @@
 {
-  "name": "@molchuan/proto",
+  "name": "@trizano/proto",
   "private": true,
   "type": "module",
   "exports": {
-    "./*": "./src/gen/molchuan/*_pb.ts"
+    "./*": "./src/gen/trizano/*_pb.ts"
   },
   "dependencies": {
     "@bufbuild/protobuf": "^2"

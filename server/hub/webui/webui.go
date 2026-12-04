@@ -17,7 +17,7 @@ func Handler() http.Handler {
 	if dist == nil {
 		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-			w.Write([]byte("这个 hub 没有内嵌 Web 界面：开发时运行 `pnpm --filter @molchuan/web dev`，或用 -tags embedweb 构建。\n"))
+			w.Write([]byte("这个 hub 没有内嵌 Web 界面：开发时运行 `pnpm --filter @trizano/web dev`，或用 -tags embedweb 构建。\n"))
 		})
 	}
 	files := http.FileServerFS(dist)

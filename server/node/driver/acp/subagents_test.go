@@ -11,8 +11,8 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
-	"github.com/1molchuan/1molchuan-code/server/node/driver"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/node/driver"
 )
 
 func createAgySummaryDB(t *testing.T, homeDir, childID, parentID, status string) *sql.DB {

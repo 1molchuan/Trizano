@@ -1,6 +1,6 @@
 import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
-import { AuthService, PairingState, type Device, type SignIn } from "@molchuan/proto/hub/v1/auth";
+import { AuthService, PairingState, type Device, type SignIn } from "@trizano/proto/hub/v1/auth";
 
 import {
   autoApproveStandalonePairing,
