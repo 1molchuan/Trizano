@@ -110,6 +110,7 @@ const rootRoute = createRootRoute({
 interface NewSessionSearch {
   node?: string;
   workspace?: string;
+  worktree?: string;
 }
 
 const indexRoute = createRoute({
@@ -118,11 +119,12 @@ const indexRoute = createRoute({
   validateSearch: (search: Record<string, unknown>): NewSessionSearch => ({
     ...(typeof search.node === "string" ? { node: search.node } : {}),
     ...(typeof search.workspace === "string" ? { workspace: search.workspace } : {}),
+    ...(typeof search.worktree === "string" && search.worktree !== "" ? { worktree: search.worktree } : {}),
   }),
   component: function IndexPage() {
-    const { node, workspace } = indexRoute.useSearch();
+    const { node, workspace, worktree } = indexRoute.useSearch();
     // Remount when the sidebar picks another place, so the choices start from it.
-    return <NewSession key={`${node}/${workspace}`} nodeHint={node} workspaceHint={workspace} />;
+    return <NewSession key={`${node}/${workspace}/${worktree ?? ""}`} nodeHint={node} workspaceHint={workspace} worktreeHint={worktree} />;
   },
 });
 
