@@ -117,9 +117,10 @@ export function GeneralSettings() {
 }
 
 /**
- * System notifications use the native Tauri notification plugin on Desktop,
- * or the browser Notification API on HTTPS Web pages (iOS Safari only has
- * them once added to the home screen).
+ * System notifications use the native desktop notification API via
+ * `/_desktop/notify` (MyGo `mygo.NewNotification`) on Desktop, or the browser
+ * Notification API on HTTPS Web pages (iOS Safari only has them once added to
+ * the home screen).
  */
 function NotificationsRow() {
   const value = useSetting("notifications");

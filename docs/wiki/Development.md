@@ -13,7 +13,7 @@
 | pnpm | `12.23.0` | 根目录 `package.json`（`packageManager`） | 管理 `web` 与 `packages/*` workspace 依赖（见 `pnpm-workspace.yaml`） |
 | buf 与 Go protoc 插件 | buf v2、`protoc-gen-go`、`protoc-gen-connect-go` | `buf.yaml`、`buf.gen.yaml` | 校验并从 `proto/` 生成 Go / TS 契约代码（TS 插件 `@bufbuild/protoc-gen-es` 随 `pnpm install` 安装） |
 | JDK 与 Android SDK（可选） | JDK 17、Android `compileSdk 36` | `android/app/build.gradle.kts` | 构建与测试安卓客户端（配置 `ANDROID_HOME` 或 `android/local.properties`） |
-| 桌面打包工具（可选） | Linux 上需 `nsis`（出 Windows 安装包）；macOS 上需 `hdiutil`（出 `.dmg`）；Tauri 备用版需 Rust stable 与 GTK/WebKit 开发库 | `.github/workflows/desktop-go.yml`、`desktop.yml` | 打包本地桌面安装包 |
+| 桌面打包工具（可选） | Linux 上需 `nsis`（出 Windows 安装包）；macOS 上需 `hdiutil`（出 `.dmg`） | `.github/workflows/desktop-go.yml`、`desktop.yml` | 打包本地桌面安装包 |
 
 首次拉取仓库后先安装前端 workspace 依赖：
 
@@ -66,9 +66,6 @@ pnpm --filter @molchuan/web exec vitest run src/lib/diff.test.ts
 
 # 安卓单元测试
 cd android && ./gradlew :app:testDebugUnitTest --tests '*AgentBrandTest'
-
-# Tauri 备用版 Rust 测试（Linux 需 GTK/WebKit 开发库，通常由 CI 执行）
-cd desktop/src-tauri && cargo test
 ```
 
 ### 假 CLI、SSH 与跨平台测试机制
@@ -107,27 +104,21 @@ Protobuf 是 hub、节点和三端客户端的唯一契约源，改接口只改 
 
 ### 1. 同步更新版本号
 
-发版提交需统一更新以下 7 处版本号：
+发版提交需统一更新以下 2 处版本号：
 
 | 端 | 文件 | 字段 / 位置 |
 |---|---|---|
-| MyGo 桌面端（默认） | `desktop-go/mygo.json` | `"version"` |
+| 桌面端（MyGo） | `desktop-go/mygo.json` | `"version"` |
 | 安卓 | `android/app/build.gradle.kts` | `versionName` 与递增后的 `versionCode` |
-| Tauri 备用版（1/5） | `desktop/package.json` | `"version"` |
-| Tauri 备用版（2/5） | `desktop/src-tauri/tauri.conf.json` | `"version"` |
-| Tauri 备用版（3/5） | `desktop/src-tauri/Cargo.toml` | `[package]` 下的 `version` |
-| Tauri 备用版（4/5） | `desktop/src-tauri/Cargo.lock` | `name = "molchuan-desktop"` 对应的 `version` |
-| Tauri 备用版（5/5） | `desktop/scripts/bundle-macos.sh` | `VERSION="${VERSION:-<version>}"` |
 
 ### 2. 打标签触发 CI 与产物命名
 
-提交版本号更新后推送 `v<version>` 标签（例如 `v0.8.0`），`.github/workflows/desktop.yml` 并行执行三个构建任务，全部通过后由 `publish-release` 创建或更新同名 GitHub Release（`gh release upload --clobber`）：
+提交版本号更新后推送 `v<version>` 标签（例如 `v0.8.0`），`.github/workflows/desktop.yml` 并行执行两个构建任务，全部通过后由 `publish-release` 创建或更新同名 GitHub Release（`gh release upload --clobber`）：
 
-- **默认桌面端（MyGo，调用 `.github/workflows/desktop-go.yml`）**：
+- **桌面端（MyGo，调用 `.github/workflows/desktop-go.yml`）**：
   - Ubuntu runner 先在 `desktop-go/` 运行三平台 `go vet` 与 `go test -race ./...`，再交叉产出 Linux（`.deb`、`.rpm`、`.tar.gz`、`install.sh`）和 Windows 安装程序（`*-setup-*.exe`）。
   - macOS runner 产出 `darwin/arm64` 的 `.dmg`。
   - 日常推送到 `main` 且修改 `desktop-go/**` 或 `.github/workflows/desktop-go.yml` 时也会自动触发该 workflow（但不创建 Release）。
-- **备用桌面端（Tauri）**：在 macOS arm64、Windows x64、Ubuntu 22.04 上先跑 `cargo test`，再产出并统一重命名为 `trizano-tauri` 前缀（例如 `trizano-tauri_<version>_macos_arm64.dmg`、Windows `.exe`/`.msi`、Linux `.deb`/`.rpm`/`.AppImage`）。
 - **安卓 Release APK**：在 `ubuntu-latest` 上使用 JDK 17 运行 `./gradlew :app:assembleRelease`，产物命名为 `trizano_<version>_android.apk`。
 
 ### 3. 安卓签名 Secrets

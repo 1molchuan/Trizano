@@ -611,7 +611,7 @@ function MarkdownLink({ node: _node, href, children, onClick, ...props }: Compon
     );
   }
 
-  // 4. External http(s) links open in a new tab (or OS default browser on Tauri desktop).
+  // 4. External http(s) links open in a new tab (or OS default browser on desktop).
   const isHttp = !!href && /^https?:\/\//i.test(href);
   return (
     <a

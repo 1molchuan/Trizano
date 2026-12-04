@@ -203,7 +203,7 @@ function NotFound() {
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-background">
       <header
-        data-tauri-drag-region={titleBar ? "" : undefined}
+        data-drag-region={titleBar ? "" : undefined}
         onMouseDown={titleBar ? onDesktopDragMouseDown : undefined}
         className={cn(
           "glass-header hairline-b flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-divider border-b px-3",
@@ -312,7 +312,7 @@ function Connecting() {
   return (
     <main className="relative flex flex-1 flex-col items-center justify-center gap-3 bg-background p-4">
       {hasCustomTitleBar() && (
-        <div data-tauri-drag-region onMouseDown={onDesktopDragMouseDown} className="fixed inset-x-0 top-0 h-10" />
+        <div data-drag-region onMouseDown={onDesktopDragMouseDown} className="fixed inset-x-0 top-0 h-10" />
       )}
       <div className="flex items-center gap-2">
         <img src="/favicon.svg" alt="" className="size-7" />

@@ -55,7 +55,7 @@ type Step =
 
 /**
  * Browser: Passkey sign-in & pairing.
- * Desktop (Tauri v2): Desktop-first dual-mode onboarding & connection screen:
+ * Desktop: Desktop-first dual-mode onboarding & connection screen:
  *   Mode 1 — 本机独立端点（T3code 模式，自带 Hub + Node 并衍生本地 127.0.0.1 Web 端）
  *   Mode 2 — 连接已有 Hub / 同步现有 Web（自定义任意链接 + 当前设备 P-256 密钥配对）
  */
@@ -270,7 +270,7 @@ function DesktopSignIn({ connectionError }: { connectionError?: string }) {
     <main className="relative flex min-h-0 flex-1 items-center-safe justify-center overflow-y-auto bg-background p-4">
       {hasCustomTitleBar() && (
         <div
-          data-tauri-drag-region
+          data-drag-region
           onMouseDown={onDesktopDragMouseDown}
           className="fixed inset-x-0 top-0 h-10"
         />

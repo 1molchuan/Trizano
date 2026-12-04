@@ -170,7 +170,7 @@ export function UsageView() {
   return (
     <div ref={setPage} className="flex min-h-0 flex-1 flex-col bg-background">
       <header
-        data-tauri-drag-region={titleBar ? "" : undefined}
+        data-drag-region={titleBar ? "" : undefined}
         onMouseDown={titleBar ? onDesktopDragMouseDown : undefined}
         className={cn(
           "glass-header hairline-b flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-divider border-b px-3 sm:px-4",

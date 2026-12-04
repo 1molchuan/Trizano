@@ -235,8 +235,8 @@ func buildPreloadScript(info desktop.DesktopInfo) string {
 	}
 	return fmt.Sprintf(`window.__MOLCHUAN_DESKTOP_INFO__ = %s;
 (() => {
-  const css = '[data-tauri-drag-region]:not([data-tauri-drag-region="false"]) { --app-region: drag; }\n' +
-    '[data-tauri-drag-region="false"], [role="button"], [role="menuitem"], [role="tab"] { --app-region: no-drag; }';
+  const css = '[data-drag-region]:not([data-drag-region="false"]) { --app-region: drag; }\n' +
+    '[data-drag-region="false"], [role="button"], [role="menuitem"], [role="tab"] { --app-region: no-drag; }';
   const attach = () => {
     if (document.adoptedStyleSheets) {
       const sheet = new CSSStyleSheet();

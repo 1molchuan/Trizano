@@ -59,21 +59,6 @@
 
 ---
 
-## MyGo 版和 Tauri 版两个桌面端可以同时打开吗？
-
-不可以。
-
-从 v0.7.0 起 MyGo 版（`desktop-go/`）是默认桌面端，Tauri 版（`desktop/`）仅作备用。为了让你切换版本时无缝继承设备密钥、已配对的 hub 列表和单机模式数据，两版刻意共用同一个应用数据目录 `top.onemolchuan.code.desktop`（见 `desktop-go/internal/store/paths.go`）。
-
-如果两个版本同时开着，会出现两处冲突：
-
-1. 抢占本地代理端口 `47801`，后打开的那个会退回随机端口导致前端偏好重置。
-2. 抢占单机模式的 `standalone-hub/hub.lock` 文件锁（`server/hub/hub.go`、`desktop-go/internal/standalone/standalone.go`），两个单机 hub 不能同时读写同一份 `hub.db`。
-
-**解决方法**：切换版本前，先在系统托盘右键把正在运行的那个版本彻底退出。如果是上次异常崩溃残留了锁文件，MyGo 版启动单机模式时会读取 `hub.pid` 尝试结束残留进程并自动清理锁。
-
----
-
 ## OpenCode 探测超时（45 秒）是怎么回事？
 
 节点探测 ACP 智能体（如 OpenCode、Antigravity、GitHub Copilot）时，超时上限为 45 秒（见 `server/node/session/manager.go` 的 `acpProbeTimeout`），探测过程中会启动 `opencode acp` 打开一个临时会话读取模型列表（见 `server/node/driver/acp/probe.go`）。

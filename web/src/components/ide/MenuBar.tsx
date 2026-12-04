@@ -31,7 +31,7 @@ function renderMenuItems(items: IdeCommand[]) {
             checked={cmd.checked}
             disabled={cmd.disabled}
             closeOnClick
-            data-tauri-drag-region="false"
+            data-drag-region="false"
             onCheckedChange={() => cmd.run()}
             className="min-h-7 py-1 text-[13px]"
           >
@@ -43,7 +43,7 @@ function renderMenuItems(items: IdeCommand[]) {
         ) : (
           <MenuItem
             disabled={cmd.disabled}
-            data-tauri-drag-region="false"
+            data-drag-region="false"
             onClick={() => cmd.run()}
             className="min-h-7 py-1 text-[13px]"
           >
@@ -71,7 +71,7 @@ export function MenuBar({ commands, compact }: { commands: IdeCommand[]; compact
       <Menu>
         <MenuTrigger
           aria-label="菜单"
-          data-tauri-drag-region="false"
+          data-drag-region="false"
           className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent data-popup-open:text-foreground [&_svg]:size-4"
         >
           <MenuIcon />
@@ -79,7 +79,7 @@ export function MenuBar({ commands, compact }: { commands: IdeCommand[]; compact
         <MenuPopup align="start" sideOffset={4} className="w-40">
           {IDE_MENUS.map((m) => (
             <MenuSub key={m.id}>
-              <MenuSubTrigger data-tauri-drag-region="false" className="min-h-7 py-1 text-[13px]">
+              <MenuSubTrigger data-drag-region="false" className="min-h-7 py-1 text-[13px]">
                 {m.label}
               </MenuSubTrigger>
               <MenuSubPopup className="w-60">{renderMenuItems(byMenu.get(m.id)!)}</MenuSubPopup>
@@ -99,7 +99,7 @@ export function MenuBar({ commands, compact }: { commands: IdeCommand[]; compact
           onOpenChange={(open) => setOpenMenu(open ? m.id : openMenu === m.id ? null : openMenu)}
         >
           <MenuTrigger
-            data-tauri-drag-region="false"
+            data-drag-region="false"
             onMouseEnter={() => {
               if (openMenu !== null && openMenu !== m.id) setOpenMenu(m.id);
             }}

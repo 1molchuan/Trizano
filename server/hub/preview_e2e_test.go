@@ -23,7 +23,7 @@ import (
 )
 
 // TestPreviewTunnelThroughHub exercises PreviewService.Dial end to end through
-// the hub's WebSocket bridge with a local TCP listener acting like Tauri's port
+// the hub's WebSocket bridge with a local TCP listener acting like the desktop port
 // forwarder: HTTP keep-alive reuse, WebSocket HMR echo, and 44xx close on a
 // closed port.
 func TestPreviewTunnelThroughHub(t *testing.T) {
@@ -59,7 +59,7 @@ func TestPreviewTunnelThroughHub(t *testing.T) {
 	wsURL := "ws" + strings.TrimPrefix(th.url, "http") + "/nodes/" + th.local + "/molchuan.node.v1.PreviewService/Dial"
 	bearer := http.Header{"Authorization": {"Bearer " + th.token}}
 
-	// Local TCP listener playing the role of Tauri's port forwarder: one hub
+	// Local TCP listener playing the role of the desktop port forwarder: one hub
 	// WebSocket tunnel per accepted local TCP connection.
 	localLn, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

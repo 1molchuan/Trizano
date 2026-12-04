@@ -109,7 +109,7 @@ hub 不为节点 API 编写逐个方法转发代码，而是在 `server/hub/node
 
 ## 桌面端 47801 本地代理
 
-桌面端（默认 MyGo 版 `desktop-go/internal/proxy/proxy.go`、`upstream.go`，备用 Tauri 版 `desktop/src-tauri/src/proxy.rs`）内嵌同一份 Web 前端，并在 loopback 上启动本地 HTTP 服务，WebView 直接加载该本地地址：
+桌面端（`desktop-go/internal/proxy/proxy.go`、`upstream.go`）内嵌同一份 Web 前端，并在 loopback 上启动本地 HTTP 服务，WebView 直接加载该本地地址：
 
 - **端口策略**：优先绑定 `127.0.0.1:47801`（保持固定的 origin 以持久化 Web 端 `localStorage` 设置），若 `47801` 已被占用则自动退回随机可用端口，不会启动失败。
 - **窗口隔离**：校验每个请求的 `Host` 必须等于自身监听地址，存在 `Origin` 头时必须等于自身 `http://127.0.0.1:<port>`，否则返回 `403`，阻断 DNS rebinding 与跨站访问。

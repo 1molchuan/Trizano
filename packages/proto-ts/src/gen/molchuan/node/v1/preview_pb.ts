@@ -132,7 +132,7 @@ export const DialResponseSchema: GenMessage<DialResponse> = /*@__PURE__*/
 
 /**
  * PreviewService opens raw TCP byte tunnels to loopback ports on this node so
- * Tauri and Android clients can expose a remote dev server at the same local
+ * desktop and Android clients can expose a remote dev server at the same local
  * 127.0.0.1:<port> without opening any port on the node.
  *
  * @generated from service molchuan.node.v1.PreviewService

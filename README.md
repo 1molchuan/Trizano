@@ -61,8 +61,7 @@ hub 只监听本机回环地址，负责登录授权、API、网页和事件汇�
 | `server/` | Go：hub（`cmd/trizano-carbon`、`hub/`）、节点（`cmd/trizano-h3`、`node/`）、智能体驱动（`node/driver/`） |
 | `web/` | Web 客户端（React 19 + Vite + Tailwind v4），fork 自 t3code `v0.0.22` |
 | `android/` | Kotlin + Compose 原生安卓客户端 |
-| `desktop-go/` | 默认桌面端（MyGo），内嵌同一份网页，可在进程内跑 hub |
-| `desktop/` | 备用桌面端（Tauri v2） |
+| `desktop-go/` | 桌面端（MyGo），内嵌同一份网页，可在进程内跑 hub |
 | `deploy/` | hub 与节点的 launchd / systemd 常驻模板 |
 | `docs/` | Wiki 源文件（`docs/wiki/`）和设计文档（`docs/tech-route.md` 等） |
 

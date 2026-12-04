@@ -229,7 +229,7 @@ export function Workbench({ place, workspace, picker }: { place: IdePlace; works
         type="button"
         aria-label={label}
         aria-pressed={on}
-        data-tauri-drag-region="false"
+        data-drag-region="false"
         onClick={run}
         className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:text-foreground [&_svg]:size-4"
       >
@@ -250,7 +250,7 @@ export function Workbench({ place, workspace, picker }: { place: IdePlace; works
               <button
                 type="button"
                 aria-label="返回"
-                data-tauri-drag-region="false"
+                data-drag-region="false"
                 disabled={!nav.canBack}
                 onClick={() => jumpHistory(navHistory.back(key))}
                 className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-35 [&_svg]:size-3.5"
@@ -262,7 +262,7 @@ export function Workbench({ place, workspace, picker }: { place: IdePlace; works
               <button
                 type="button"
                 aria-label="前进"
-                data-tauri-drag-region="false"
+                data-drag-region="false"
                 disabled={!nav.canForward}
                 onClick={() => jumpHistory(navHistory.forward(key))}
                 className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-35 [&_svg]:size-3.5"
@@ -280,7 +280,7 @@ export function Workbench({ place, workspace, picker }: { place: IdePlace; works
             <Menu>
               <MenuTrigger
                 aria-label="布局选项"
-                data-tauri-drag-region="false"
+                data-drag-region="false"
                 className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground data-popup-open:bg-accent [&_svg]:size-4"
               >
                 <EllipsisIcon />

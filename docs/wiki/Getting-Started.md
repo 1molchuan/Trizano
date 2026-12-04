@@ -26,15 +26,15 @@ flowchart LR
 
 如果你只想先在当前这台电脑上用，不想折腾服务器和域名，直接安装 Trizano 桌面端即可。
 
-Trizano 默认提供 MyGo 版桌面端（源码见 `desktop-go/`），在「本机独立端点」（standalone）模式下会直接在应用进程内运行一个 hub，并拉起随包附带的本机 `trizano-h3` 节点（见 `desktop-go/internal/standalone/standalone.go`），开箱即用。
+Trizano 桌面端基于 MyGo 构建（源码见 `desktop-go/`），在「本机独立端点」（standalone）模式下会直接在应用进程内运行一个 hub，并拉起随包附带的本机 `trizano-h3` 节点（见 `desktop-go/internal/standalone/standalone.go`），开箱即用。
 
 1. 前往 GitHub 仓库 `1molchuan/Trizano` 的 **Releases** 页面下载对应系统的安装包（文件名与格式见 `.github/workflows/desktop.yml` 和 `.github/workflows/desktop-go.yml`）：
 
-| 平台 | 默认安装包（MyGo 版） | 备用安装包（Tauri 版） |
-|---|---|---|
-| macOS (Apple Silicon / arm64) | `.dmg` 镜像（不含 `trizano-tauri` 前缀） | `trizano-tauri_<version>_macos_arm64.dmg` |
-| Windows (x64) | `*-setup-*.exe` 安装程序 | `trizano-tauri*.exe` / `trizano-tauri*.msi` |
-| Linux (x64) | `.deb`、`.rpm`、`.tar.gz` 与 `install.sh` | `trizano-tauri*.deb` / `*.rpm` / `*.AppImage` |
+| 平台 | 安装包 |
+|---|---|
+| macOS (Apple Silicon / arm64) | `.dmg` 镜像 |
+| Windows (x64) | `*-setup-*.exe` 安装程序 |
+| Linux (x64) | `.deb`、`.rpm`、`.tar.gz` 与 `install.sh` |
 
 > [!NOTE]
 > Linux 运行桌面端需要系统装有 WebKitGTK 4.1（Debian/Ubuntu 包名 `libwebkit2gtk-4.1-0`，Fedora 包名 `webkit2gtk4.1`）和托盘库 `libayatana-appindicator3-1`；Windows 需要系统已安装 Microsoft Edge WebView2 运行时。

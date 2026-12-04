@@ -46,7 +46,7 @@ func TestStartCleansStaleTauriLock(t *testing.T) {
 	m, _ := newTestManager(t)
 	hubDir := m.hubDataDir()
 
-	// Spawn a child holding hub.lock + hub.pid like a crashed Tauri trizano-carbon sidecar.
+	// Spawn a child holding hub.lock + hub.pid like a crashed trizano-carbon process (e.g. from the retired Tauri desktop).
 	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperHoldHubLock$")
 	cmd.Env = append(os.Environ(), "TRIZANO_TEST_HOLD_LOCK_DIR="+hubDir)
 	stdout, err := cmd.StdoutPipe()
