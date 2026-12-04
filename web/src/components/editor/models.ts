@@ -6,6 +6,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { useSyncExternalStore } from "react";
 
 import type { EditorModels } from "~/components/editor/types";
+import { isIdeSettingsPath, saveIdeSettingsJson } from "~/lib/ideSettings";
 import { nodeApi } from "~/rpc/client";
 import { reloadWorkspaceScripts } from "~/state/scripts";
 
@@ -36,6 +37,7 @@ export interface ModelEntry<M extends TextModelLike = TextModelLike> {
   languageOverride: string | null;
   viewState: unknown;
   conflict: ConflictKind | null;
+  saveError: string | null;
   diskText: string | null;
   diskSha256: string | null;
   lastUsed: number;
@@ -45,7 +47,7 @@ export interface ModelEntry<M extends TextModelLike = TextModelLike> {
 const DEFAULT_MAX_MODELS = 32;
 
 export function modelKey(wsKey: string, path: string): string {
-  return `${wsKey}\0${path}`;
+  return isIdeSettingsPath(path) ? path : `${wsKey}\0${path}`;
 }
 
 /** Stable URI encoding node, workspace, and relative path for future LSP wiring (docs/ide.md §7). */
@@ -114,6 +116,7 @@ export class ModelPool<M extends TextModelLike = TextModelLike> {
       languageOverride: null,
       viewState: null,
       conflict: null,
+      saveError: null,
       diskText: null,
       diskSha256: null,
       lastUsed: ++this.tick,
@@ -121,7 +124,9 @@ export class ModelPool<M extends TextModelLike = TextModelLike> {
     };
     entry.subscription = opts.model.onDidChangeContent(() => {
       const nextDirty = entry.model.getAlternativeVersionId() !== entry.savedVersionId;
-      if (nextDirty !== entry.dirty) {
+      const hadError = entry.saveError !== null;
+      entry.saveError = null;
+      if (nextDirty !== entry.dirty || hadError) {
         entry.dirty = nextDirty;
         this.emit();
       }
@@ -170,10 +175,14 @@ export class ModelPool<M extends TextModelLike = TextModelLike> {
     return this.entries.get(modelKey(wsKey, path))?.conflict ?? null;
   }
 
+  saveErrorOf(wsKey: string, path: string): string | null {
+    return this.entries.get(modelKey(wsKey, path))?.saveError ?? null;
+  }
+
   dirtyPaths(wsKey: string): string[] {
     const paths: string[] = [];
     for (const entry of this.entries.values()) {
-      if (entry.wsKey === wsKey && entry.dirty) paths.push(entry.path);
+      if ((entry.wsKey === wsKey || isIdeSettingsPath(entry.path)) && entry.dirty) paths.push(entry.path);
     }
     return paths;
   }
@@ -187,6 +196,7 @@ export class ModelPool<M extends TextModelLike = TextModelLike> {
     entry.savedVersionId = entry.model.getAlternativeVersionId();
     entry.dirty = false;
     entry.conflict = null;
+    entry.saveError = null;
     entry.diskText = null;
     entry.diskSha256 = null;
     this.emit();
@@ -210,6 +220,20 @@ export class ModelPool<M extends TextModelLike = TextModelLike> {
     const entry = this.entries.get(modelKey(wsKey, path));
     if (!entry) return;
     const version = entry.model.getAlternativeVersionId();
+    if (isIdeSettingsPath(entry.path)) {
+      try {
+        saveIdeSettingsJson(entry.model.getValue());
+        entry.savedVersionId = version;
+        entry.dirty = entry.model.getAlternativeVersionId() !== version;
+        entry.saveError = null;
+        this.emit();
+        return;
+      } catch (err) {
+        entry.saveError = err instanceof Error ? err.message : String(err);
+        this.emit();
+        throw err;
+      }
+    }
     try {
       const res = await nodeApi(entry.nodeId).files.writeFile({
         workspace: entry.workspace,

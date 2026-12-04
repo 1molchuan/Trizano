@@ -432,7 +432,7 @@ export function Timeline(props: {
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <div
           ref={scrollerRef}
-          className="chat-lane min-h-0 flex-1 overflow-y-auto overscroll-y-contain [overflow-anchor:none]"
+          className="chat-lane min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-contain [overflow-anchor:none]"
           style={{ paddingBottom: bottomInset + 16 }}
           onScroll={(e) => handleScroll(e.currentTarget)}
           onWheel={(e) => {
@@ -523,7 +523,7 @@ function TurnSections({
     }
   }
   return sections.map((section) => (
-    <section key={section.key} className="flex flex-col">
+    <section key={section.key} className="flex min-w-0 flex-col">
       <RowList
         rows={section.rows}
         stickyUser={stickyUser}
@@ -573,7 +573,7 @@ function RowList({
     return (
       <div
         key={keyOf(row, i)}
-        className={cn(spacing[row.kind], "scroll-mt-16", id && id === flashItemId && "animate-quote-flash")}
+        className={cn(spacing[row.kind], "min-w-0 scroll-mt-16", id && id === flashItemId && "animate-quote-flash")}
         data-item-id={id}
       >
         <RowView

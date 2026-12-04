@@ -3,7 +3,7 @@
 
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { useNavigate } from "@tanstack/react-router";
-import { ChevronDownIcon, FolderIcon, SearchIcon } from "lucide-react";
+import { ChevronDownIcon, FolderIcon, FolderPlusIcon, SearchIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { NodeState } from "@molchuan/proto/hub/v1/node";
@@ -12,6 +12,7 @@ import type { Workspace } from "@molchuan/proto/node/v1/workspace";
 import { ideLink } from "~/components/ide/route";
 import { listed } from "~/components/sidebar/model";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
+import { openAddWorkspace } from "~/lib/commands";
 import { cn, isComposing } from "~/lib/utils";
 import { useAppStore, type NodeData } from "~/state/store";
 
@@ -123,6 +124,19 @@ function ProjectList({ onDone }: { onDone: () => void }) {
             </span>
           </button>
         ))}
+      </div>
+      <div className="border-divider border-t p-1">
+        <button
+          type="button"
+          onClick={() => {
+            onDone();
+            openAddWorkspace();
+          }}
+          className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:bg-accent focus-visible:text-foreground"
+        >
+          <FolderPlusIcon className="size-3.5 shrink-0" />
+          <span>添加工作区…</span>
+        </button>
       </div>
     </div>
   );

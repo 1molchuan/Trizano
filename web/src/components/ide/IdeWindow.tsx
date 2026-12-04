@@ -16,14 +16,35 @@ import { StatusBar, TitleBar } from "~/components/ide/WindowBars";
 import { Workbench } from "~/components/ide/Workbench";
 import { useOpenSettings } from "~/components/settings/navigation";
 import { Button } from "~/components/ui/button";
-import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
+import { Dialog, DialogDescription, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 import { Spinner } from "~/components/ui/spinner";
 import { WorkspaceDialog } from "~/components/WorkspaceDialog";
 import { useIsMobile } from "~/hooks/useMediaQuery";
-import { registerProjectPickerOpener, useIdeCommands } from "~/lib/commands";
+import { registerAddWorkspaceOpener, registerProjectPickerOpener, useIdeCommands } from "~/lib/commands";
+import { useSetting } from "~/lib/settings";
+import { cn } from "~/lib/utils";
 import { useAppStore, useNode } from "~/state/store";
+import { toast } from "~/state/toast";
 
 const RECENT = 5;
+
+/** Waits for sync.ts to deliver a newly created workspace into the store before navigating to it. */
+function waitForWorkspace(nodeId: string, workspaceName: string): Promise<boolean> {
+  if (useAppStore.getState().nodes[nodeId]?.workspaces[workspaceName]) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const unsub = useAppStore.subscribe((s) => {
+      if (s.nodes[nodeId]?.workspaces[workspaceName]) {
+        clearTimeout(timer);
+        unsub();
+        resolve(true);
+      }
+    });
+    const timer = setTimeout(() => {
+      unsub();
+      resolve(false);
+    }, 5000);
+  });
+}
 
 export function IdeWindow({ place }: { place: IdePlace | undefined }) {
   if (useIsMobile()) {
@@ -45,7 +66,12 @@ export function IdeWindow({ place }: { place: IdePlace | undefined }) {
 }
 
 function DesktopWindow({ place }: { place: IdePlace | undefined }) {
+  const navigate = useNavigate();
   const [picking, setPicking] = useState(false);
+  const [adding, setAdding] = useState<{ step: "node" } | { step: "dir"; nodeId: string } | null>(null);
+  const statusBarVisible = useSetting("ideStatusBarVisible");
+  const nodes = useAppStore((s) => s.nodes);
+  const nodeOrder = useAppStore((s) => s.nodeOrder);
   const node = useNode(place?.nodeId ?? "");
   const workspace = place && node?.workspaces[place.workspace];
   const live = useAppStore((s) => s.stream === "live");
@@ -53,7 +79,26 @@ function DesktopWindow({ place }: { place: IdePlace | undefined }) {
   const picker = <ProjectPicker label={label} open={picking} onOpenChange={setPicking} />;
   const welcomeCommands = useIdeCommands(undefined);
 
+  const startAddWorkspace = () => {
+    const state = useAppStore.getState();
+    const online = state.nodeOrder.filter((id) => state.nodes[id]!.node.state === NodeState.ONLINE);
+    if (online.length === 0) {
+      toast("没有在线的机器", "请先在机器页面连接至少一台机器。", { tone: "error" });
+      return;
+    }
+    if (online.length === 1) {
+      setAdding({ step: "dir", nodeId: online[0]! });
+      return;
+    }
+    setAdding({ step: "node" });
+  };
+
   useEffect(() => registerProjectPickerOpener(() => setPicking(true)), []);
+  useEffect(() => registerAddWorkspaceOpener(startAddWorkspace), []);
+
+  const openCreated = (nodeId: string, workspaceName: string) => {
+    void waitForWorkspace(nodeId, workspaceName).then(() => void navigate(ideLink(nodeId, workspaceName)));
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-background text-foreground">
@@ -76,24 +121,62 @@ function DesktopWindow({ place }: { place: IdePlace | undefined }) {
               </Button>
             </main>
           ) : (
-            <Welcome onOpenProject={() => setPicking(true)} />
+            <Welcome onOpenProject={() => setPicking(true)} onAddWorkspace={startAddWorkspace} />
           )}
-          <StatusBar />
+          {statusBarVisible && <StatusBar />}
         </>
+      )}
+      {adding?.step === "node" && (
+        <Dialog open onOpenChange={(open) => !open && setAdding(null)}>
+          <DialogPopup className="sm:max-w-sm">
+            <DialogHeader>
+              <DialogTitle>选择机器</DialogTitle>
+              <DialogDescription>选择要打开文件夹的机器。</DialogDescription>
+            </DialogHeader>
+            <DialogPanel className="flex flex-col gap-1">
+              {nodeOrder.map((id) => {
+                const n = nodes[id]!.node;
+                const online = n.state === NodeState.ONLINE;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    disabled={!online}
+                    onClick={() => setAdding({ step: "dir", nodeId: id })}
+                    className={cn(
+                      "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm outline-none transition-colors",
+                      online ? "cursor-pointer hover:bg-accent focus-visible:bg-accent" : "cursor-not-allowed opacity-45",
+                    )}
+                  >
+                    <ServerIcon className="size-4 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0 flex-1 truncate">{n.title}</span>
+                    {!online && <span className="shrink-0 text-muted-foreground text-xs">离线</span>}
+                  </button>
+                );
+              })}
+            </DialogPanel>
+          </DialogPopup>
+        </Dialog>
+      )}
+      {adding?.step === "dir" && (
+        <WorkspaceDialog
+          nodeId={adding.nodeId}
+          nodeTitle={nodes[adding.nodeId]!.node.title}
+          open
+          onOpenChange={(open) => !open && setAdding(null)}
+          onCreated={(ws) => openCreated(adding.nodeId, ws)}
+        />
       )}
     </div>
   );
 }
 
 /** Cursor's welcome page: the mark, three ways in, and the projects worked on last. */
-function Welcome({ onOpenProject }: { onOpenProject: () => void }) {
+function Welcome({ onOpenProject, onAddWorkspace }: { onOpenProject: () => void; onAddWorkspace: () => void }) {
   const navigate = useNavigate();
   const openSettings = useOpenSettings();
   const projects = useProjects();
-  const nodes = useAppStore((s) => s.nodes);
-  const nodeOrder = useAppStore((s) => s.nodeOrder);
   const [all, setAll] = useState(false);
-  const [adding, setAdding] = useState<string>();
   const card =
     "flex h-[72px] w-40 cursor-pointer flex-col items-start justify-between rounded-lg border border-border/60 bg-card/60 p-3 text-left text-[13px] outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent [&_svg]:size-4 [&_svg]:text-muted-foreground";
 
@@ -114,23 +197,10 @@ function Welcome({ onOpenProject }: { onOpenProject: () => void }) {
             <FolderOpenIcon />
             打开项目
           </button>
-          <Menu>
-            <MenuTrigger className={card}>
-              <FolderPlusIcon />
-              新建工作区
-            </MenuTrigger>
-            <MenuPopup align="start">
-              <MenuGroup>
-                <MenuGroupLabel>在哪台机器上</MenuGroupLabel>
-                {nodeOrder.map((id) => (
-                  <MenuItem key={id} disabled={nodes[id]!.node.state !== NodeState.ONLINE} onClick={() => setAdding(id)}>
-                    <ServerIcon />
-                    {nodes[id]!.node.title}
-                  </MenuItem>
-                ))}
-              </MenuGroup>
-            </MenuPopup>
-          </Menu>
+          <button type="button" className={card} onClick={onAddWorkspace}>
+            <FolderPlusIcon />
+            打开文件夹
+          </button>
           <button type="button" className={card} onClick={() => void navigate({ to: "/machines" })}>
             <ServerIcon />
             连接机器
@@ -164,15 +234,6 @@ function Welcome({ onOpenProject }: { onOpenProject: () => void }) {
           </section>
         )}
       </div>
-      {adding && (
-        <WorkspaceDialog
-          nodeId={adding}
-          nodeTitle={nodes[adding]!.node.title}
-          open
-          onOpenChange={(open) => !open && setAdding(undefined)}
-          onCreated={(workspace) => void navigate(ideLink(adding, workspace))}
-        />
-      )}
     </main>
   );
 }

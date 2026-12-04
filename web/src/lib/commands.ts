@@ -11,6 +11,7 @@ import { useNavHistory } from "~/components/ide/history";
 import { ideLayout, useIdeLayout, type IdeView } from "~/components/ide/layout";
 import { closeFileTab, saveFile } from "~/components/panes/files/FileEditor";
 import { confirm } from "~/components/ui/confirm";
+import { IDE_SETTINGS_URI } from "~/lib/ideSettings";
 import { keysOf, run as runCommand } from "~/lib/keybindings";
 import { isExternalPath } from "~/lib/paths";
 import { isMac } from "~/lib/platform";
@@ -65,6 +66,7 @@ export interface IdeCommandContext {
   actions: {
     newFile(): void;
     openProject(): void;
+    openFolder(): void;
     saveFile(): void;
     closeTab(): void;
     closeAllTabs(): void;
@@ -84,6 +86,7 @@ export interface IdeCommandContext {
     newTerminal(): void;
     openShortcuts(): void;
     openSettings(): void;
+    openSettingsJson(): void;
   };
 }
 
@@ -96,6 +99,7 @@ export function buildIdeCommands(ctx: IdeCommandContext): IdeCommand[] {
     // File
     { id: "file.new", menu: "file", group: 1, title: "新建文件", keywords: ["new", "创建"], disabled: !ctx.hasWorkspace, run: a.newFile },
     { id: "file.openProject", menu: "file", group: 1, title: "打开项目…", keywords: ["切换项目", "工作区", "open"], run: a.openProject },
+    { id: "file.openFolder", menu: "file", group: 1, title: "打开文件夹…", keywords: ["添加工作区", "新建工作区", "folder", "workspace"], run: a.openFolder },
     { id: "file.save", menu: "file", group: 2, title: "保存", keys: keysOf("file.save"), keywords: ["save"], disabled: !ctx.hasEditor, run: a.saveFile },
     { id: "file.closeTab", menu: "file", group: 3, title: "关闭当前标签", keywords: ["close", "tab"], disabled: !ctx.hasActiveTab, run: a.closeTab },
     { id: "file.closeAllTabs", menu: "file", group: 3, title: "关闭全部标签", keywords: ["close all"], disabled: ctx.tabCount === 0, run: a.closeAllTabs },
@@ -207,6 +211,15 @@ export function buildIdeCommands(ctx: IdeCommandContext): IdeCommand[] {
     // Help
     { id: "help.shortcuts", menu: "help", group: 1, title: "快捷键", keys: keysOf("shortcuts.show"), run: a.openShortcuts },
     { id: "help.settings", menu: "help", group: 1, title: "设置", keys: keysOf("settings.open"), keywords: ["偏好", "选项"], run: a.openSettings },
+    {
+      id: "help.settingsJson",
+      menu: "help",
+      group: 1,
+      title: "打开 settings.json",
+      keywords: ["settings.json", "json", "偏好", "配置"],
+      disabled: !ctx.hasWorkspace,
+      run: a.openSettingsJson,
+    },
   ];
   return commands;
 }
@@ -224,6 +237,19 @@ export function registerProjectPickerOpener(open: () => void): () => void {
 
 export function openProjectPicker() {
   projectPickerOpener?.();
+}
+
+let addWorkspaceOpener: (() => void) | undefined;
+
+export function registerAddWorkspaceOpener(open: () => void): () => void {
+  addWorkspaceOpener = open;
+  return () => {
+    if (addWorkspaceOpener === open) addWorkspaceOpener = undefined;
+  };
+}
+
+export function openAddWorkspace() {
+  addWorkspaceOpener?.();
 }
 
 export const useNewFileSignal = create<{ wsKey: string; nonce: number } | null>(() => null);
@@ -297,6 +323,7 @@ export function useIdeCommands(target: IdeTarget | undefined): IdeCommand[] {
         actions: {
           newFile: () => target && requestNewFile(key),
           openProject: openProjectPicker,
+          openFolder: openAddWorkspace,
           saveFile: () => target && active && saveFile(key, active),
           closeTab: () => target && active && void closeFileTab(key, active),
           closeAllTabs: () => target && void closeAllFileTabs(key),
@@ -327,6 +354,7 @@ export function useIdeCommands(target: IdeTarget | undefined): IdeCommand[] {
           newTerminal: () => runCommand("terminal.new"),
           openShortcuts: () => runCommand("shortcuts.show"),
           openSettings: () => runCommand("settings.open"),
+          openSettingsJson: () => target && panes.showFile(key, IDE_SETTINGS_URI),
         },
       }),
     [target, key, active, hasEditor, files.tabs.length, nav.canBack, nav.canForward, layout.sidebar, layout.panel, layout.aux, codeWrap, minimap, fileScripts, wsScripts],

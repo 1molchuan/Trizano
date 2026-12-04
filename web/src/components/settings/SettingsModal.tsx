@@ -10,6 +10,7 @@ import { Button } from "~/components/ui/button";
 import { confirm } from "~/components/ui/confirm";
 import { Dialog, DialogBackdrop, DialogPortal } from "~/components/ui/dialog";
 import { isDefaultTheme, resetTheme, useTheme } from "~/hooks/useTheme";
+import { clearExtraIdeSettings } from "~/lib/ideSettings";
 import { DEFAULT_SETTINGS, isDefault, resetSettings, useSettings } from "~/lib/settings";
 
 import { AboutSettings } from "./AboutSettings";
@@ -22,6 +23,7 @@ import { DeviceSettings } from "./DeviceSettings";
 import { DiffSettings } from "./DiffSettings";
 import { EditorSettings } from "./EditorSettings";
 import { GeneralSettings } from "./GeneralSettings";
+import { IdeSettings } from "./IdeSettings";
 import { KeybindingSettings } from "./KeybindingSettings";
 import { MachineSettings } from "./MachineSettings";
 import { useCloseSettings, useOpenSettings } from "./navigation";
@@ -41,6 +43,7 @@ const PAGES: Record<SettingsSectionId, ComponentType> = {
   agents: AgentSettingsPage,
   "new-session": NewSessionSettings,
   workspaces: WorkspaceSettings,
+  ide: IdeSettings,
   editor: EditorSettings,
   machines: MachineSettings,
   devices: DeviceSettings,
@@ -123,6 +126,7 @@ function RestoreButton({ onRestored }: { onRestored: () => void }) {
         });
         if (!yes) return;
         resetSettings();
+        clearExtraIdeSettings();
         resetTheme();
         onRestored();
       }}

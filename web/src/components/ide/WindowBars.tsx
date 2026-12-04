@@ -11,6 +11,7 @@ import { Hint } from "~/components/ui/hint";
 import type { IdeCommand } from "~/lib/commands";
 import { hasCustomTitleBar, onDesktopDragMouseDown } from "~/lib/desktop";
 import { keysLabel, keysOf } from "~/lib/keybindings";
+import { useSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
 import { useAppStore } from "~/state/store";
 
@@ -34,6 +35,7 @@ export function TitleBar({
 }) {
   const navigate = useNavigate();
   const openSettings = useOpenSettings();
+  const menuBarVisibility = useSetting("ideMenuBarVisibility");
   const titleBar = hasCustomTitleBar();
   const headerRef = useRef<HTMLElement>(null);
   const [compact, setCompact] = useState(false);
@@ -64,7 +66,7 @@ export function TitleBar({
       )}
     >
       <img src="/favicon.svg" alt="" className="mx-1 size-4 shrink-0" />
-      <MenuBar commands={commands} compact={compact} />
+      {menuBarVisibility !== "hidden" && <MenuBar commands={commands} compact={menuBarVisibility === "compact" || compact} />}
       {nav && <div className="ms-1 flex shrink-0 items-center gap-0.5">{nav}</div>}
       <div className="flex min-w-0 flex-1 items-center justify-center px-2">{children}</div>
       <div className="flex shrink-0 items-center gap-0.5">
