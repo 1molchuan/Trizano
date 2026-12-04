@@ -4,11 +4,16 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 
 	"connectrpc.com/connect/v2"
+
+	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 )
 
 // Worktree describes an isolated git worktree created for a delegated session.
@@ -16,6 +21,32 @@ type Worktree struct {
 	Path       string
 	Branch     string
 	BaseCommit string
+}
+
+// WorktreeInfo is one entry from `git worktree list --porcelain -z`.
+type WorktreeInfo struct {
+	Path       string
+	Branch     string
+	Head       string
+	Main       bool
+	Locked     bool
+	LockReason string
+	Prunable   bool
+	Bare       bool
+}
+
+// Removable reports why the worktree cannot be removed, or nil if it may be.
+func (w WorktreeInfo) Removable() error {
+	if w.Main {
+		return connect.NewError(connect.CodeFailedPrecondition, "不能移除主 worktree")
+	}
+	if w.Locked {
+		if w.LockReason != "" {
+			return connect.Errorf(connect.CodeFailedPrecondition, "worktree 已锁定（%s），不能移除", w.LockReason)
+		}
+		return connect.NewError(connect.CodeFailedPrecondition, "worktree 已锁定，不能移除")
+	}
+	return nil
 }
 
 // CreateWorktree creates a new git worktree on a fresh branch rooted at
@@ -91,41 +122,290 @@ func CheckWorktreeClean(ctx context.Context, worktreePath string) error {
 	return nil
 }
 
-// RemoveWorktree safely removes a previously created linked git worktree.
-// If the worktree directory is already absent it prunes stale metadata; if it
-// has uncommitted or untracked changes it refuses without destroying data.
-func RemoveWorktree(ctx context.Context, repoDir, worktreePath string) error {
+// RemoveWorktree removes a linked git worktree. When the directory is already
+// absent (or prunable) it prunes stale metadata; when force is false it refuses
+// dirty worktrees; when deleteBranch is true it deletes the worktree's branch
+// with `git branch -d` after removal.
+func RemoveWorktree(ctx context.Context, repoDir, worktreePath string, force, deleteBranch bool) error {
 	worktreePath = strings.TrimSpace(worktreePath)
 	if worktreePath == "" {
 		return nil
 	}
-	if _, err := os.Lstat(worktreePath); os.IsNotExist(err) {
-		_, _ = run(ctx, repoDir, "-c", "core.fsmonitor=false", "worktree", "prune")
-		return nil
+	want := filepath.ToSlash(filepath.Clean(worktreePath))
+	var branch string
+	var prunable bool
+	if entries, err := parseWorktrees(ctx, repoDir); err == nil {
+		for _, e := range entries {
+			if e.Path == want {
+				if err := e.Removable(); err != nil {
+					return err
+				}
+				branch = e.Branch
+				prunable = e.Prunable
+				break
+			}
+		}
 	}
-	if _, err := run(ctx, repoDir, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
-		"worktree", "remove", worktreePath); err != nil {
-		return connect.Errorf(connect.CodeFailedPrecondition, "Worktree 存在未提交改动或无法清理，已保留目录 %s：%v", worktreePath, err)
+	if _, err := os.Lstat(worktreePath); prunable || os.IsNotExist(err) {
+		if _, err := run(ctx, repoDir, "-c", "core.fsmonitor=false", "worktree", "prune"); err != nil {
+			return err
+		}
+	} else {
+		args := []string{"-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "worktree", "remove"}
+		if force {
+			args = append(args, "--force")
+		}
+		args = append(args, "--", worktreePath)
+		if _, err := run(ctx, repoDir, args...); err != nil {
+			msg := err.Error()
+			var ce *connect.Error
+			if errors.As(err, &ce) {
+				msg = ce.Message()
+			}
+			return connect.Errorf(connect.CodeFailedPrecondition, "无法移除 Worktree %s：%s", worktreePath, msg)
+		}
+	}
+	if deleteBranch && branch != "" {
+		if _, err := run(ctx, repoDir, "-c", "core.fsmonitor=false", "branch", "-d", "--", branch); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+// LookupWorktree finds worktree (exact match after Clean+ToSlash) among all
+// non-bare entries of the repository at repoDir, including prunable ones.
+func LookupWorktree(ctx context.Context, repoDir, worktree string) (WorktreeInfo, error) {
+	if worktree == "" {
+		return WorktreeInfo{}, connect.NewError(connect.CodeInvalidArgument, "worktree 路径不能为空")
+	}
+	entries, err := parseWorktrees(ctx, repoDir)
+	if exitCode(err) == 128 {
+		return WorktreeInfo{}, connect.Errorf(connect.CodeInvalidArgument, "worktree %q 不属于当前工作区仓库", worktree)
+	}
+	if err != nil {
+		return WorktreeInfo{}, err
+	}
+	want := filepath.ToSlash(filepath.Clean(worktree))
+	for _, e := range entries {
+		if !e.Bare && e.Path == want {
+			return e, nil
+		}
+	}
+	return WorktreeInfo{}, connect.Errorf(connect.CodeInvalidArgument, "worktree %q 不属于当前工作区仓库", worktree)
+}
+
+// ResolveWorktree resolves worktree to an existing (non-prunable, non-bare)
+// worktree of the repository at repoDir.
+func ResolveWorktree(ctx context.Context, repoDir, worktree string) (WorktreeInfo, error) {
+	wt, err := LookupWorktree(ctx, repoDir, worktree)
+	if err != nil {
+		return WorktreeInfo{}, err
+	}
+	if wt.Prunable {
+		return WorktreeInfo{}, connect.Errorf(connect.CodeInvalidArgument, "worktree %q 目录不存在", worktree)
+	}
+	return wt, nil
+}
+
+// ListWorktrees lists the repository's worktrees (main first, then linked ones
+// sorted by path), populates lightweight status with up to 4 concurrent git
+// calls, and detects the default base ref for branch diffs.
+func ListWorktrees(ctx context.Context, repoDir string) ([]*nodev1.Worktree, string, error) {
+	entries, err := parseWorktrees(ctx, repoDir)
+	if err != nil {
+		return nil, "", err
+	}
+	wts := make([]*nodev1.Worktree, 0, len(entries))
+	bare := make([]bool, 0, len(entries))
+	seenSHA := make(map[string]bool)
+	var shas []string
+	for _, e := range entries {
+		wt := &nodev1.Worktree{
+			Path:       e.Path,
+			Branch:     e.Branch,
+			Head:       e.Head,
+			Main:       e.Main,
+			Locked:     e.Locked,
+			LockReason: e.LockReason,
+			Prunable:   e.Prunable,
+		}
+		wts = append(wts, wt)
+		bare = append(bare, e.Bare)
+		if e.Head != "" && !seenSHA[e.Head] {
+			seenSHA[e.Head] = true
+			shas = append(shas, e.Head)
+		}
+	}
+	if len(shas) > 0 {
+		info, err := headCommitInfo(ctx, repoDir, shas)
+		if err != nil {
+			return nil, "", err
+		}
+		for _, wt := range wts {
+			if c, ok := info[wt.Head]; ok {
+				wt.HeadSubject = c.subject
+				wt.HeadTime = unix(c.timeStr)
+			}
+		}
+	}
+	const maxConcurrent = 4
+	sem := make(chan struct{}, maxConcurrent)
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var firstErr error
+	for i, wt := range wts {
+		if wt.Prunable || bare[i] {
+			continue
+		}
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(wt *nodev1.Worktree) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			out, err := run(ctx, wt.Path, "-c", "core.fsmonitor=false", "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=normal")
+			if err != nil {
+				mu.Lock()
+				if firstErr == nil {
+					firstErr = err
+				}
+				mu.Unlock()
+				return
+			}
+			st := &nodev1.GitStatus{}
+			parseStatus(out, st)
+			wt.Upstream = st.Upstream
+			wt.Ahead = st.Ahead
+			wt.Behind = st.Behind
+			wt.ChangedFiles = int32(len(st.Files))
+		}(wt)
+	}
+	wg.Wait()
+	if firstErr != nil {
+		return nil, "", firstErr
+	}
+	if len(wts) > 1 {
+		slices.SortFunc(wts[1:], func(a, b *nodev1.Worktree) int {
+			return cmp.Compare(a.Path, b.Path)
+		})
+	}
+	return wts, defaultBaseRef(ctx, repoDir), nil
+}
+
+type headMeta struct {
+	subject string
+	timeStr string
+}
+
+func headCommitInfo(ctx context.Context, dir string, shas []string) (map[string]headMeta, error) {
+	args := append([]string{"log", "--no-walk", "--ignore-missing", "--no-show-signature", "--format=%H%x1f%s%x1f%at%x1e"}, shas...)
+	out, err := run(ctx, dir, args...)
+	if err != nil {
+		return nil, err
+	}
+	res := make(map[string]headMeta, len(shas))
+	for rec := range strings.SplitSeq(string(out), "\x1e") {
+		if rec = strings.TrimPrefix(rec, "\n"); rec == "" {
+			continue
+		}
+		f := strings.Split(rec, "\x1f")
+		if len(f) >= 3 {
+			res[f[0]] = headMeta{subject: f[1], timeStr: f[2]}
+		}
+	}
+	return res, nil
+}
+
+func defaultBaseRef(ctx context.Context, dir string) string {
+	if out, err := run(ctx, dir, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"); err == nil {
+		if ref := strings.TrimSpace(string(out)); ref != "" {
+			return ref
+		}
+	}
+	for _, name := range []string{"main", "master"} {
+		if exists(ctx, dir, "refs/heads/"+name) {
+			return name
+		}
+	}
+	return ""
+}
+
+// CommonDir returns the canonicalized forward-slash path of the repository's
+// git common directory for dir, or "" when dir is not inside a git work tree.
+func CommonDir(ctx context.Context, dir string) (string, error) {
+	out, err := run(ctx, dir, "rev-parse", "--git-common-dir")
+	if exitCode(err) == 128 {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	p := strings.TrimSpace(string(out))
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(dir, p)
+	}
+	if real, err := filepath.EvalSymlinks(p); err == nil {
+		p = real
+	}
+	return filepath.ToSlash(filepath.Clean(p)), nil
+}
+
+func parseWorktrees(ctx context.Context, dir string) ([]WorktreeInfo, error) {
+	out, err := run(ctx, dir, "-c", "core.fsmonitor=false", "worktree", "list", "--porcelain", "-z")
+	if err != nil {
+		return nil, err
+	}
+	var entries []WorktreeInfo
+	var cur WorktreeInfo
+	flush := func() {
+		if cur.Path == "" {
+			return
+		}
+		cur.Main = len(entries) == 0
+		entries = append(entries, cur)
+		cur = WorktreeInfo{}
+	}
+	for tok := range bytes.SplitSeq(out, []byte{0}) {
+		s := string(tok)
+		if s == "" {
+			flush()
+			continue
+		}
+		switch {
+		case strings.HasPrefix(s, "worktree "):
+			cur.Path = filepath.ToSlash(filepath.Clean(strings.TrimPrefix(s, "worktree ")))
+		case strings.HasPrefix(s, "HEAD "):
+			if sha := strings.TrimPrefix(s, "HEAD "); strings.Trim(sha, "0") != "" {
+				cur.Head = sha
+			}
+		case strings.HasPrefix(s, "branch "):
+			cur.Branch = strings.TrimPrefix(strings.TrimPrefix(s, "branch "), "refs/heads/")
+		case s == "locked":
+			cur.Locked = true
+		case strings.HasPrefix(s, "locked "):
+			cur.Locked = true
+			cur.LockReason = strings.TrimPrefix(s, "locked ")
+		case s == "prunable" || strings.HasPrefix(s, "prunable "):
+			cur.Prunable = true
+		case s == "bare":
+			cur.Bare = true
+		}
+	}
+	flush()
+	return entries, nil
 }
 
 // mainWorktreeRoot returns the main repository root even when dir is a
 // subdirectory or a linked worktree.
 func mainWorktreeRoot(ctx context.Context, dir string) (string, error) {
-	out, err := run(ctx, dir, "-c", "core.fsmonitor=false", "worktree", "list", "--porcelain", "-z")
+	entries, err := parseWorktrees(ctx, dir)
 	if err != nil {
 		return "", connect.Errorf(connect.CodeFailedPrecondition, "%s 不是有效的 git 仓库：%v", dir, err)
 	}
-	for entry := range bytes.SplitSeq(out, []byte{0}) {
-		if path, ok := bytes.CutPrefix(entry, []byte("worktree ")); ok {
-			p := string(path)
-			if p != "" {
-				return p, nil
-			}
-		}
+	if len(entries) == 0 {
+		return "", connect.Errorf(connect.CodeFailedPrecondition, "无法确定 %s 的主仓库目录", dir)
 	}
-	return "", connect.Errorf(connect.CodeFailedPrecondition, "无法确定 %s 的主仓库目录", dir)
+	return filepath.FromSlash(entries[0].Path), nil
 }
 
 func checkCleanGitState(ctx context.Context, dir string) error {

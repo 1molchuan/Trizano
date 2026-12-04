@@ -894,14 +894,14 @@ func (m *Manager) createSession(ctx context.Context, req *nodev1.CreateSessionRe
 	s.titleLocked = strings.TrimSpace(req.Title) != ""
 	if err := m.store.PutSession(s.id, data, ""); err != nil {
 		if wtPath != "" {
-			_ = git.RemoveWorktree(ctx, wsPath, wtPath)
+			_ = git.RemoveWorktree(ctx, wsPath, wtPath, false, false)
 		}
 		return nil, err
 	}
 	if err := cmp.Or(m.store.PutPendingContext(s.id, req.PendingContext), m.store.PutAttachments(s.id, req.Attachments)); err != nil {
 		_ = m.store.DeleteSession(s.id)
 		if wtPath != "" {
-			_ = git.RemoveWorktree(ctx, wsPath, wtPath)
+			_ = git.RemoveWorktree(ctx, wsPath, wtPath, false, false)
 		}
 		return nil, err
 	}
@@ -1100,7 +1100,7 @@ func (m *Manager) Delete(ctx context.Context, name string, removeWorktree bool) 
 	// The worktree goes last: one that cannot be removed leaves its directory
 	// behind, not a session that is stopped but still listed.
 	if removeWorktree && snap.WorktreePath != "" {
-		if err := git.RemoveWorktree(ctx, repoDir, snap.WorktreePath); err != nil {
+		if err := git.RemoveWorktree(ctx, repoDir, snap.WorktreePath, false, false); err != nil {
 			var kept *connect.Error // which says the directory was kept, and why
 			errors.As(err, &kept)
 			return connect.Errorf(kept.Code(), "会话已删除。%s", kept.Message())
