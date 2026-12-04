@@ -38,7 +38,7 @@ export function FileTree(props: {
   wsKey: string;
   workspace: Workspace;
   active: string | null;
-  onOpen: (path: string) => void;
+  onOpen: (path: string, preview: boolean) => void;
   onPickUpload?: (dir: string) => void;
 }) {
   const { nodeId, wsKey: key, workspace, active, onPickUpload } = props;
@@ -82,10 +82,10 @@ export function FileTree(props: {
     scrolledTo.current = cursor;
   }, [at, cursor]);
 
-  const activate = (entry: FileInfo) => {
+  const activate = (entry: FileInfo, preview: boolean) => {
     filesView.setCursor(key, entry.path);
     if (entry.directory) filesView.toggle(key, entry.path);
-    else props.onOpen(entry.path);
+    else props.onOpen(entry.path, preview);
   };
 
   const move = (to: string) => {
@@ -109,7 +109,7 @@ export function FileTree(props: {
       if (current.directory && open.has(current.path)) filesView.collapse(key, current.path);
       else if (dirName(current.path) !== "") move(dirName(current.path));
     } else if (e.key === "Enter") {
-      activate(current);
+      activate(current, false);
     } else {
       return;
     }
@@ -172,7 +172,8 @@ export function FileTree(props: {
                       e.dataTransfer.effectAllowed = "copy";
                     }
               }
-            onClick={() => activate(entry)}
+            onClick={() => activate(entry, true)}
+            onDoubleClick={() => !entry.directory && props.onOpen(entry.path, false)}
             onDragOver={(e) => {
               if (!Array.from(e.dataTransfer.types).includes("Files")) return;
               e.preventDefault();

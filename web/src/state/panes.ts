@@ -32,6 +32,8 @@ export type DiffScope = "all" | "staged" | "unstaged" | "session" | `commit:${st
 export interface FilesState {
   tabs: string[];
   active: string | null;
+  /** The one tab opened in preview mode (italic); replaced by the next preview until pinned. */
+  preview?: string;
   tree: boolean;
   treeSide: "left" | "right";
   treeWidth: number;
@@ -120,7 +122,14 @@ function layoutFrom(v: unknown): PaneLayout | undefined {
 }
 
 function isFiles(v: unknown): v is FilesState {
-  return isRecord(v) && isStrings(v.tabs) && (v.active === null || typeof v.active === "string") && typeof v.tree === "boolean" && isNumber(v.treeWidth);
+  return (
+    isRecord(v) &&
+    isStrings(v.tabs) &&
+    (v.active === null || typeof v.active === "string") &&
+    (v.preview === undefined || typeof v.preview === "string") &&
+    typeof v.tree === "boolean" &&
+    isNumber(v.treeWidth)
+  );
 }
 
 /** The entries of a stored record that check accepts. */
@@ -433,9 +442,46 @@ export const panes = {
     setFilesOf(wsKey, (f) => ({
       tabs: f.tabs.includes(path) ? f.tabs : [...f.tabs, path],
       active: path,
+      preview: f.preview === path ? undefined : f.preview,
       line: undefined,
       hunkNonce: (f.hunkNonce ?? 0) + 1,
     }));
+  },
+  /** Opens path in the workspace's single preview tab (italic), replacing any previous unpinned preview tab. */
+  previewFile(wsKey: string, path: string) {
+    usePanes.setState((s) => {
+      const f = s.files[wsKey] ?? DEFAULT_FILES;
+      const switched = f.active !== null && f.active !== path;
+      const existing = f.tabs.includes(path);
+      const replaceAt = !existing && f.preview !== undefined ? f.tabs.indexOf(f.preview) : -1;
+      const tabs = existing
+        ? f.tabs
+        : replaceAt !== -1
+          ? f.tabs.map((t, i) => (i === replaceAt ? path : t))
+          : [...f.tabs, path];
+      return {
+        files: {
+          ...s.files,
+          [wsKey]: {
+            ...f,
+            tabs,
+            active: path,
+            preview: existing ? f.preview : path,
+            line: undefined,
+            hunkNonce: (f.hunkNonce ?? 0) + 1,
+          },
+        },
+        ...pausedFollow(s, wsKey, switched),
+      };
+    });
+  },
+  /** Pins the preview tab if it currently holds path. */
+  pinFile(wsKey: string, path: string) {
+    usePanes.setState((s) => {
+      const f = s.files[wsKey];
+      if (!f || f.preview !== path) return s;
+      return { files: { ...s.files, [wsKey]: { ...f, preview: undefined } } };
+    });
   },
   /** Switches to an open tab by hand, which in the IDE window pauses following the agent. */
   selectFile(wsKey: string, path: string) {
@@ -464,6 +510,7 @@ export const panes = {
             ...f,
             tabs: f.tabs.includes(path) ? f.tabs : [...f.tabs, path],
             active: path,
+            preview: f.preview === path ? undefined : f.preview,
             line,
             lineNonce: line !== undefined ? (f.lineNonce ?? 0) + 1 : f.lineNonce,
             hunkNonce: line === undefined ? (f.hunkNonce ?? 0) + 1 : f.hunkNonce,
@@ -480,12 +527,21 @@ export const panes = {
       ideWindow = null;
     };
   },
-  closeFile(wsKey: string, path: string) {
+  closeFiles(wsKey: string, paths: readonly string[]) {
+    const drop = new Set(paths);
     setFilesOf(wsKey, (f) => {
-      const i = f.tabs.indexOf(path);
-      const tabs = f.tabs.filter((t) => t !== path);
-      return { tabs, active: f.active === path ? (tabs[i] ?? tabs.at(-1) ?? null) : f.active, line: undefined };
+      const tabs = f.tabs.filter((t) => !drop.has(t));
+      let active = f.active;
+      if (active !== null && drop.has(active)) {
+        const i = f.tabs.indexOf(active);
+        active = f.tabs.slice(i + 1).find((t) => !drop.has(t)) ?? tabs.at(-1) ?? null;
+      }
+      const preview = f.preview !== undefined && drop.has(f.preview) ? undefined : f.preview;
+      return { tabs, active, preview, line: active === f.active ? f.line : undefined };
     });
+  },
+  closeFile(wsKey: string, path: string) {
+    panes.closeFiles(wsKey, [path]);
   },
   setFiles(wsKey: string, patch: Partial<FilesState>) {
     setFilesOf(wsKey, () => patch);

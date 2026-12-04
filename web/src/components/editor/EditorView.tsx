@@ -10,6 +10,7 @@ import { Skeleton } from "~/components/ui/skeleton";
 import { isMac } from "~/lib/platform";
 import { useSetting } from "~/lib/settings";
 import { nodeApi } from "~/rpc/client";
+import { panes } from "~/state/panes";
 import { toast } from "~/state/toast";
 
 import "./editor.css";
@@ -876,7 +877,10 @@ export default function EditorView(props: EditorTabProps) {
 
     disposables.push(
       activeEditor.onDidChangeModelContent((e) => {
-        if (!e.isFlush && !busyRef.current) onUserEditRef.current?.();
+        if (!e.isFlush && !busyRef.current) {
+          panes.pinFile(wsKey, path);
+          onUserEditRef.current?.();
+        }
       }),
       activeEditor.onDidChangeCursorSelection((e) => {
         entry.cursorLine = e.selection.positionLineNumber;

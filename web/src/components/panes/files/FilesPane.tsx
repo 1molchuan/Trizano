@@ -273,7 +273,18 @@ export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
             )}
             style={{ width: { beside: `${files.treeWidth}px`, over: `min(${files.treeWidth}px, 85%)`, alone: undefined }[place] }}
           >
-            <FileTree nodeId={nodeId} wsKey={key} workspace={workspace} active={files.active} onOpen={open} onPickUpload={pickUpload} />
+            <FileTree
+              nodeId={nodeId}
+              wsKey={key}
+              workspace={workspace}
+              active={files.active}
+              onOpen={(path, preview) => {
+                if (preview) panes.previewFile(key, path);
+                else open(path);
+                setFloating(false);
+              }}
+              onPickUpload={pickUpload}
+            />
           </div>
         )}
       </div>

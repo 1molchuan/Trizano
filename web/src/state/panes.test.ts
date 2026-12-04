@@ -331,4 +331,37 @@ describe("panes", () => {
     expect(followAgentOf(usePanes.getState(), "a")).toBe(false);
     leave();
   });
+
+  it("reuses the preview tab until pinned by pinFile or showFile, and clears it when closed", async () => {
+    const { panes, usePanes } = await load();
+    const key = "local/w";
+    const files = () => usePanes.getState().files[key]!;
+
+    panes.showFile(key, "pinned.ts");
+    panes.previewFile(key, "a.ts");
+    expect(files()).toMatchObject({ tabs: ["pinned.ts", "a.ts"], active: "a.ts", preview: "a.ts" });
+
+    // Next preview replaces the unpinned preview tab in place.
+    panes.previewFile(key, "b.ts");
+    expect(files()).toMatchObject({ tabs: ["pinned.ts", "b.ts"], active: "b.ts", preview: "b.ts" });
+
+    // Previewing an already-pinned tab selects it without turning it into a preview or dropping the preview slot.
+    panes.previewFile(key, "pinned.ts");
+    expect(files()).toMatchObject({ tabs: ["pinned.ts", "b.ts"], active: "pinned.ts", preview: "b.ts" });
+
+    // Pinning via pinFile keeps the tab and frees the preview slot for the next preview.
+    panes.pinFile(key, "b.ts");
+    expect(files()).toMatchObject({ tabs: ["pinned.ts", "b.ts"], preview: undefined });
+    panes.previewFile(key, "c.ts");
+    expect(files()).toMatchObject({ tabs: ["pinned.ts", "b.ts", "c.ts"], active: "c.ts", preview: "c.ts" });
+
+    // Opening the preview tab explicitly via showFile pins it.
+    panes.showFile(key, "c.ts");
+    expect(files()).toMatchObject({ tabs: ["pinned.ts", "b.ts", "c.ts"], active: "c.ts", preview: undefined });
+
+    // Closing the preview tab clears preview.
+    panes.previewFile(key, "d.ts");
+    panes.closeFile(key, "d.ts");
+    expect(files()).toMatchObject({ tabs: ["pinned.ts", "b.ts", "c.ts"], active: "c.ts", preview: undefined });
+  });
 });
