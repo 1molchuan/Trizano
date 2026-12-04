@@ -1,5 +1,7 @@
 # 网络拓扑与数据路径
 
+> 🌐 English version not available yet · **简体中文**
+
 本页展示 Trizano 从客户端到各节点的端到端网络架构、各类连接的传输与认证方式、hub 反向代理与 WebSocket 桥接机制、桌面端本地代理和跨节点委派链路，适合需要规划网络防火墙、排查连接问题或理解内部通信的读者。
 
 ## 端到端拓扑
@@ -45,7 +47,7 @@ Trizano 按网络位置将连接分为客户端接入和五类节点接入，每
 
 由客户端主动发起。外网经 Tailscale Serve、Cloudflare Tunnel 或 Caddy 终结 TLS 后转发至 `127.0.0.1:47900`；本机访问也可直连 `http://localhost:47900`。常规 RPC 与服务端流使用 Connect 协议（HTTP/1.1 或 h2c 均可），双向流（终端、预览、浏览器）走 WebSocket。
 
-- **认证**：浏览器通过 WebAuthn passkey 登录，后续携带 `molchuan_session` cookie（`HttpOnly; SameSite=Strict`）或 `Authorization: Bearer`；安卓与桌面端通过 P-256 设备密钥签名登录，配对时钉住 hub 公钥，每次进程首次向入口发 `mt1.` 票据前先验 `AuthService.Hello`。详细流程见 [安全模型](Security.md)。
+- **认证**：浏览器通过 WebAuthn passkey 登录，后续携带 `molchuan_session` cookie（`HttpOnly; SameSite=Strict`）或 `Authorization: Bearer`；安卓与桌面端通过 P-256 设备密钥签名登录，配对时钉住 hub 公钥，每次进程首次向入口发 `mt1.` 票据前先验 `AuthService.Hello`。详细流程见 [安全模型](Security-zh.md)。
 
 ### hub → 本机节点
 
@@ -87,7 +89,7 @@ hub 不为节点 API 编写逐个方法转发代码，而是在 `server/hub/node
 
 客户端为每个节点构造 base URL 为 `/nodes/{node}` 的 Connect transport。hub 收到请求后按 `{node}` 找到对应的在线 `Node`，剥掉 `/nodes/{node}` 前缀，直接经该节点的 h2c 连接原样转发，不解码消息体。节点上的普通 HTTP 端点（`/attachments` 上传附件、`/raw` 原始文件、`/media` 图片预览）也走同一前缀。
 
-在代理边界，hub 会拒绝客户端访问内部和敏感系统过程（返回 `403`），并在请求转发前剥离 `Authorization` / `Cookie`、在响应侧添加安全隔离头，详见 [安全模型](Security.md)。
+在代理边界，hub 会拒绝客户端访问内部和敏感系统过程（返回 `403`），并在请求转发前剥离 `Authorization` / `Cookie`、在响应侧添加安全隔离头，详见 [安全模型](Security-zh.md)。
 
 ### 三条 WebSocket 双向流桥接
 
@@ -105,7 +107,7 @@ hub 不为节点 API 编写逐个方法转发代码，而是在 `server/hub/node
 
 ## 事件流
 
-客户端全局只向 hub 打开一条服务端流 `molchuan.hub.v1.EventService/Watch`，随请求带上入口游标和各节点的 `{boot, seq}` 游标。hub 自身只缓存入口级事件（节点上下线、配对、注册请求、名册变动），同时为每个在线节点向节点侧另开一条 `node.v1.EventService/Watch`，把节点事件包装成 `node_event` 转发给客户端，空闲时每 10 秒发送一次 `heartbeat`。游标续传、回放窗口与分级重拉详见 [事件与同步](Event-Sync.md)。
+客户端全局只向 hub 打开一条服务端流 `molchuan.hub.v1.EventService/Watch`，随请求带上入口游标和各节点的 `{boot, seq}` 游标。hub 自身只缓存入口级事件（节点上下线、配对、注册请求、名册变动），同时为每个在线节点向节点侧另开一条 `node.v1.EventService/Watch`，把节点事件包装成 `node_event` 转发给客户端，空闲时每 10 秒发送一次 `heartbeat`。游标续传、回放窗口与分级重拉详见 [事件与同步](Event-Sync-zh.md)。
 
 ## 桌面端 47801 本地代理
 
@@ -144,7 +146,7 @@ sequenceDiagram
     SrcNode-->>Agent: 返回 JSON 响应
 ```
 
-如果目标节点暂时不在当前入口的注册表中（如正在重连），hub 的 `bridgeNodeClient` 会把 `NotFound` 转为可重试的 `Unavailable`，使上层节点可以切换另一条入口控制桥，或让 watch 投递留在重试窗口内而不误判目标永久消失。委派协议、watch 回调与权限映射详见 [多智能体编排](Orchestration.md)。
+如果目标节点暂时不在当前入口的注册表中（如正在重连），hub 的 `bridgeNodeClient` 会把 `NotFound` 转为可重试的 `Unavailable`，使上层节点可以切换另一条入口控制桥，或让 watch 投递留在重试窗口内而不误判目标永久消失。委派协议、watch 回调与权限映射详见 [多智能体编排](Orchestration-zh.md)。
 
 ## 端口与 Socket 速查表
 

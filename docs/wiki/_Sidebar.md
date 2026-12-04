@@ -1,33 +1,46 @@
-**[首页](Home.md)**
+**English**
+
+- [Home](Home.md)
+- [Getting Started](Getting-Started.md)
+- [Concepts](Concepts.md)
+- [Daily Use](Daily-Use.md)
+- [Deployment](Deployment.md)
+- [FAQ](FAQ.md)
+
+---
+
+**中文文档**
+
+**[首页](Home-zh.md)**
 
 **新手指引**
 
-- [快速开始](Getting-Started.md)
-- [核心概念](Concepts.md)
-- [日常使用](Daily-Use.md)
-- [常见问题与排错](FAQ.md)
+- [快速开始](Getting-Started-zh.md)
+- [核心概念](Concepts-zh.md)
+- [日常使用](Daily-Use-zh.md)
+- [常见问题与排错](FAQ-zh.md)
 
 **部署与网络**
 
-- [部署与运维](Deployment.md)
-- [网络拓扑与数据路径](Network-Topology.md)
-- [多入口与容灾](Multi-Entry.md)
-- [安全模型](Security.md)
+- [部署与运维](Deployment-zh.md)
+- [网络拓扑与数据路径](Network-Topology-zh.md)
+- [多入口与容灾](Multi-Entry-zh.md)
+- [安全模型](Security-zh.md)
 
 **架构与节点**
 
-- [架构总览](Architecture.md)
-- [事件同步](Event-Sync.md)
-- [节点内部机制](Node-Internals.md)
-- [节点工作台服务](Node-Services.md)
+- [架构总览](Architecture-zh.md)
+- [事件同步](Event-Sync-zh.md)
+- [节点内部机制](Node-Internals-zh.md)
+- [节点工作台服务](Node-Services-zh.md)
 
 **智能体**
 
-- [智能体驱动](Agent-Drivers.md)
-- [多智能体编排](Orchestration.md)
-- [讨论室](Discussion-Rooms.md)
+- [智能体驱动](Agent-Drivers-zh.md)
+- [多智能体编排](Orchestration-zh.md)
+- [讨论室](Discussion-Rooms-zh.md)
 
 **客户端与开发**
 
-- [客户端实现](Client-Internals.md)
-- [开发指南](Development.md)
+- [客户端实现](Client-Internals-zh.md)
+- [开发指南](Development-zh.md)

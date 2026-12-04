@@ -1,5 +1,7 @@
 # 节点内部机制
 
+> 🌐 English version not available yet · **简体中文**
+
 本页深入剖析节点守护进程 `trizano-h3` 的内部结构：双 socket 隔离、全部子命令、会话 actor 模型、终端与 SQLite 状态库、构建替换流程，以及 SSH / WSL / Windows 原生节点的引导与进程管理机制。适合需要调试或修改节点端代码的开发者。
 
 ## 守护进程与目录布局
@@ -81,7 +83,7 @@ flowchart LR
 | `attach` | `[--root DIR]` 将 stdin/stdout 双向桥接到 `run/node.sock`；若守护进程未运行，先调用 `StartDaemon` 在后台脱离拉起并在 15 秒内轮询连接。hub 连本机节点与 SSH/WSL/Windows 节点都通过此子命令 |
 | `stop` | `[--root DIR]` 若守护进程正持有锁，通过 `run/node.sock` 调用 `SystemService.Shutdown`，并阻塞等待锁释放（守护进程停止全部智能体后退出） |
 | `admin` | `[--root DIR] <sessions\|show\|prompts\|answer\|send\|cancel>` 不经 hub、直连 `run/node.sock` 的属主应急 CLI（从不自动拉起守护进程），纯文本输出：列会话、看最近 N 条（默认 20）记录、列待批准/提问项、回答提示、发消息、取消当前轮次（`server/node/admin_cli.go`） |
-| `nodes` / `delegate` / `thread` / `discuss` | 面向会话内智能体的编排 CLI，通过 `TRIZANO_SOCKET` 与 HMAC 会话令牌访问 `orch/s.sock`（`discuss modes` 可离线校验与 `--dry-run`）。详见 [多智能体编排](Orchestration.md) 与 [讨论室](Discussion-Rooms.md) |
+| `nodes` / `delegate` / `thread` / `discuss` | 面向会话内智能体的编排 CLI，通过 `TRIZANO_SOCKET` 与 HMAC 会话令牌访问 `orch/s.sock`（`discuss modes` 可离线校验与 `--dry-run`）。详见 [多智能体编排](Orchestration-zh.md) 与 [讨论室](Discussion-Rooms-zh.md) |
 | `mcp` | 在 stdio 上运行内置 MCP server，将编排能力以工具形式暴露给支持 MCP 的智能体 |
 
 ## 会话 Actor 与资源回收

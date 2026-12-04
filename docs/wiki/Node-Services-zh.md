@@ -1,5 +1,7 @@
 # 节点工作台服务
 
+> 🌐 English version not available yet · **简体中文**
+
 本页列出 `proto/molchuan/node/v1/*.proto` 定义的全部节点服务，并逐一拆解节点为客户端提供的工作台能力——文件、审阅基线、Git 与 worktree、端口发现、预览隧道、托管浏览器、主机遥测、用量与订阅额度、项目脚本，以及节点上的非 RPC HTTP 端点。适合查阅节点 API 契约或修改对应服务的开发者。
 
 ## 节点服务总览
@@ -14,13 +16,13 @@
 | `PortService` | `port.proto` | 按需发现节点本机开发服务器监听端口与终止进程 | 本页下文 |
 | `PreviewService` | `preview.proto` | 经 WebSocket 的本机回环端口 TCP 隧道与可选批注脚本注入 | 本页下文 |
 | `BrowserService` | `browser.proto` | 节点托管无头 Chromium 标签、CDP 帧串流与 DOM 批注截图 | 本页下文 |
-| `SystemService` | `system.proto` | 节点信息、配置、主机健康遥测、控制桥、名册同步、关停与热更 | 本页遥测节 / [节点内部机制](Node-Internals.md) |
+| `SystemService` | `system.proto` | 节点信息、配置、主机健康遥测、控制桥、名册同步、关停与热更 | 本页遥测节 / [节点内部机制](Node-Internals-zh.md) |
 | `UsageService` | `usage.proto` | 每轮 token/费用记录查询与智能体订阅额度窗口 | 本页下文 |
 | `WorkspaceService` | `workspace.proto` | 工作区增删改查、目录浏览建目录与三层项目脚本合并 | 本页脚本节 |
-| `TerminalService` | `terminal.proto` | PTY/tmux/ConPTY 终端管理、shell 探测与双向附着 | [节点内部机制](Node-Internals.md) |
-| `SessionService` | `session.proto` | 会话生命周期、排队插话、任务、分叉回退、导入、编排与讨论室 | [节点内部机制](Node-Internals.md) / [多智能体编排](Orchestration.md) / [讨论室](Discussion-Rooms.md) |
-| `AgentService` | `agent.proto` | 列举节点上可用的编码智能体及探测到的模型、模式与选项 | [智能体驱动层](Agent-Drivers.md) |
-| `EventService` | `event.proto` | 节点级 `Watch` 实时事件流（带 `boot` 与 `node_seq` 游标） | [事件与状态同步](Event-Sync.md) |
+| `TerminalService` | `terminal.proto` | PTY/tmux/ConPTY 终端管理、shell 探测与双向附着 | [节点内部机制](Node-Internals-zh.md) |
+| `SessionService` | `session.proto` | 会话生命周期、排队插话、任务、分叉回退、导入、编排与讨论室 | [节点内部机制](Node-Internals-zh.md) / [多智能体编排](Orchestration-zh.md) / [讨论室](Discussion-Rooms-zh.md) |
+| `AgentService` | `agent.proto` | 列举节点上可用的编码智能体及探测到的模型、模式与选项 | [智能体驱动层](Agent-Drivers-zh.md) |
+| `EventService` | `event.proto` | 节点级 `Watch` 实时事件流（带 `boot` 与 `node_seq` 游标） | [事件与状态同步](Event-Sync-zh.md) |
 
 > **路径统一约定**：节点返回的所有绝对路径与相对路径均使用正斜杠（Windows 写作 `C:/Users/...`），入参同时兼容正反斜杠。
 

@@ -1,10 +1,14 @@
 # 架构总览
 
+> 🌐 English version not available yet · **简体中文**
+
 本页介绍 Trizano 的进程划分、契约与路由机制、显示模型归一化、仓库目录布局、关键设计决策以及保留的扩展接口，适合准备阅读或修改 Trizano 源码的开发者。
 
 ## 进程划分
 
 Trizano 由三类角色组成：常驻对外的 **hub（`trizano-carbon`）**、每台机器上的守护进程 **节点（`trizano-h3`）**，以及只与 hub 通信的 **三种客户端**。
+
+![Trizano 系统架构](../assets/arch-zh.svg)
 
 ```mermaid
 flowchart TB
@@ -35,12 +39,12 @@ flowchart TB
     RevNode -->|"出站 WS /nodes-connect + 内层双向 TLS 1.3 + h2c"| Hub
 ```
 
-- **hub（`trizano-carbon`）**：对外唯一入口，默认监听 `127.0.0.1:47900`（外网靠反向代理或隧道提供 HTTPS）。负责身份密钥、设备授权与票据、多入口名册、内嵌静态 Web、节点监督与代理、事件流转发、跨节点委派桥和用量汇总；hub 本身不直接运行编码智能体，纯入口部署可通过 `--no-local-node` 关闭本机节点。详见 [部署与运维](Deployment.md) 与 [多入口与容灾](Multi-Entry.md)。
-- **节点（`trizano-h3`）**：每台运行智能体的机器一个守护进程，不对外监听 TCP 端口，只暴露本机属主通道 `run/node.sock` 与智能体编排通道 `orch/s.sock`。负责智能体进程、PTY/tmux/ConPTY 终端、文件、审阅基线、Git/worktree、端口与预览、托管浏览器和主机遥测。详见 [节点内部机制](Node-Internals.md) 与 [节点工作台服务](Node-Services.md)。
+- **hub（`trizano-carbon`）**：对外唯一入口，默认监听 `127.0.0.1:47900`（外网靠反向代理或隧道提供 HTTPS）。负责身份密钥、设备授权与票据、多入口名册、内嵌静态 Web、节点监督与代理、事件流转发、跨节点委派桥和用量汇总；hub 本身不直接运行编码智能体，纯入口部署可通过 `--no-local-node` 关闭本机节点。详见 [部署与运维](Deployment-zh.md) 与 [多入口与容灾](Multi-Entry-zh.md)。
+- **节点（`trizano-h3`）**：每台运行智能体的机器一个守护进程，不对外监听 TCP 端口，只暴露本机属主通道 `run/node.sock` 与智能体编排通道 `orch/s.sock`。负责智能体进程、PTY/tmux/ConPTY 终端、文件、审阅基线、Git/worktree、端口与预览、托管浏览器和主机遥测。详见 [节点内部机制](Node-Internals-zh.md) 与 [节点工作台服务](Node-Services-zh.md)。
 - **三种客户端**：
   - **Web（`web/`）**：React 19 + Vite + Tailwind v4 + zustand，构建产物 `server/hub/webui/dist` 通过 `-tags embedweb` 内嵌进 hub，也被桌面端复用。
   - **桌面端（`desktop-go/`，MyGo）**：在本地 `127.0.0.1:47801`（被占用时回退随机端口）起代理并加载同一份 Web 资源，standalone 模式在进程内直接运行 hub（仅附带 `trizano-h3` 二进制）。
-  - **Android（`android/`）**：Kotlin + Jetpack Compose 原生客户端，无 GMS 依赖，后台由前台服务维持事件流并推送通知。详见 [客户端内部实现](Client-Internals.md)。
+  - **Android（`android/`）**：Kotlin + Jetpack Compose 原生客户端，无 GMS 依赖，后台由前台服务维持事件流并推送通知。详见 [客户端内部实现](Client-Internals-zh.md)。
 
 ## 契约与代码生成
 
@@ -83,7 +87,7 @@ hub 对节点 API 采用无解码反向代理，因此向 `molchuan.node.v1` 新
   - `SystemService/OpenControlBridge`
   - `SystemService/SyncRoster`
   - `SystemService/InstallBuild`
-- **凭据剥离与响应隔离**：转发到任意节点前，hub 强制删除请求头 `Authorization` 与 `Cookie`；节点响应返回前，hub 删除 `Set-Cookie` 与 `X-Molchuan-Token`，并强制覆写 `X-Content-Type-Options: nosniff`、`Content-Security-Policy: sandbox; ...` 与 `Cross-Origin-Resource-Policy: same-origin`。详见 [安全模型](Security.md)。
+- **凭据剥离与响应隔离**：转发到任意节点前，hub 强制删除请求头 `Authorization` 与 `Cookie`；节点响应返回前，hub 删除 `Set-Cookie` 与 `X-Molchuan-Token`，并强制覆写 `X-Content-Type-Options: nosniff`、`Content-Security-Policy: sandbox; ...` 与 `Cross-Origin-Resource-Policy: same-origin`。详见 [安全模型](Security-zh.md)。
 
 ## 显示模型在节点端归一化
 
@@ -96,7 +100,7 @@ hub 对节点 API 采用无解码反向代理，因此向 `molchuan.node.v1` 新
   - 讨论室专用：`DiscussionEntry`、`DiscussionProgress`、`DiscussionGraph`。
 - **增量合批与游标一致性**：
   - 节点对流式文本和工具输出先缓存 50 ms，按 item 合并为一条 `ItemDelta` 推送，遇到非 delta 事件或外部请求时立即刷出以保持与快照顺序一致。
-  - 每个会话维护单调递增的 `rev`；节点维护节点级 `node_seq` 与每次启动随机生成的 `boot`。客户端发现会话 `rev` 断档时只重拉该会话，节点流续不上时只重拉该节点。详见 [事件与状态同步](Event-Sync.md)。
+  - 每个会话维护单调递增的 `rev`；节点维护节点级 `node_seq` 与每次启动随机生成的 `boot`。客户端发现会话 `rev` 断档时只重拉该会话，节点流续不上时只重拉该节点。详见 [事件与状态同步](Event-Sync-zh.md)。
 
 ## 仓库目录布局
 
@@ -148,10 +152,10 @@ hub 对节点 API 采用无解码反向代理，因此向 `molchuan.node.v1` 新
 2. **D2 Protobuf 单一契约 + Connect 协议**：三端同源生成；常规接口走 Connect（HTTP/1.1 友好），浏览器侧的终端、预览端口隧道、托管浏览器三条双向流通过 hub WebSocket 承载原始 Protobuf 帧，不另造私有帧协议。
 3. **D3 按路径前缀路由**：hub 剥离 `/nodes/{node}` 后直接透传，不解包业务消息体，避免路由层随节点 RPC 膨胀；事件流由 hub 包装为 `NodeEvent` 分发。
 4. **D4 节点端归一化显示模型**：智能体协议版本细节留在节点驱动层，输出统一为 `item.proto`；客户端专注渲染与交互。
-5. **D5 统一 h2c 承载的节点连接**：本机（`LocalDialer`）与远端 SSH/WSL/原生 Windows（`RemoteDialer`）统一经 `trizano-h3 attach` 的 stdio 跑 h2c（不要求远端开端口或端口转发）；NAT 后机器则通过 `ReverseDialer` 经出站 WebSocket `/nodes-connect` 内嵌钉住公钥的双向 TLS 1.3 承载同一套 h2c。详见 [网络拓扑](Network-Topology.md)。
+5. **D5 统一 h2c 承载的节点连接**：本机（`LocalDialer`）与远端 SSH/WSL/原生 Windows（`RemoteDialer`）统一经 `trizano-h3 attach` 的 stdio 跑 h2c（不要求远端开端口或端口转发）；NAT 后机器则通过 `ReverseDialer` 经出站 WebSocket `/nodes-connect` 内嵌钉住公钥的双向 TLS 1.3 承载同一套 h2c。详见 [网络拓扑](Network-Topology-zh.md)。
 6. **D6 不可变版本化构建与无感替换**：节点二进制按内容哈希安装到 `bin/<build>/`；发布版之间只升不降，开发构建按哈希替换；有进行中轮次时推迟到最后一条轮次结束再替换；本机/SSH 节点 `Shutdown` 后重新 `attach`，反向节点经 `InstallBuild` 推送并原地切换；旧构建由守护进程启动时自行清理。
 7. **D7 会话存活与恢复**：结构化驱动持久化 `native_handle`，节点重启后用各 CLI 原生恢复机制续接；Unix 节点安装 tmux 时，终端运行在专用 tmux socket 下，可跨守护进程升级存活。
-8. **D8 身份钉扎与跨入口票据授权**：hub 持有 P-256 身份密钥，浏览器用 passkey（依赖 HTTPS secure context），桌面与安卓用设备密钥并钉扎入口公钥；登录后颁发 `mt1.` 签名票据，同一名册内各入口通用。详见 [安全模型](Security.md)。
+8. **D8 身份钉扎与跨入口票据授权**：hub 持有 P-256 身份密钥，浏览器用 passkey（依赖 HTTPS secure context），桌面与安卓用设备密钥并钉扎入口公钥；登录后颁发 `mt1.` 签名票据，同一名册内各入口通用。详见 [安全模型](Security-zh.md)。
 9. **D9 Web 前端复用 t3code 设计系统、重写业务层**：基于 t3code `v0.0.22` 保留 `components/ui` 原语与 CSS token 结构，彻底重写业务组件以直接消费 `packages/proto-ts` 契约，并替换全部品牌资源。
 10. **D10 桌面端用 MyGo（`desktop-go/`）**：不捆绑 Chromium 以控制安装包体积；本地 `47801` 代理复用同一份 Web 前端与 `/_desktop/*` 控制接口。直接引用 `server` 模块在进程内运行 standalone hub（只需附带 `trizano-h3`），数据目录沿用早先 Tauri 版桌面端的 `top.onemolchuan.code.desktop`，支持全平台 `CGO_ENABLED=0` 交叉编译。
 
@@ -162,6 +166,6 @@ hub 对节点 API 采用无解码反向代理，因此向 `molchuan.node.v1` 新
 - **智能体驱动与可选能力接口（`server/node/driver/driver.go`）**：
   - 核心接口 `Driver`（`Agent`、`Probe`、`Start`、`Interactive`）与 `Conn`（`Events`、`Err`、`Send`、`Interrupt`、`Answer`、`Apply`、`Close`），目前由 `claude`、`codex`、`acp` 三种驱动实现，新增智能体只需实现接口或注册 ACP 项。
   - `Driver` 可选扩展接口：`Importer`（原生会话列举与导入）、`RateLimitReader`（账号订阅额度读取）。
-  - `Conn` 可选能力接口（会话层按类型断言启用）：`Tasks`（后台任务控制与输出）、`Steerer`（轮次中插话）、`WatchReceiver`（运行中直收监控回调，供讨论室驱动参与者）、`Forker`（原生分叉）、`Rollbacker`（原生回退）。详见 [智能体驱动层](Agent-Drivers.md)。
+  - `Conn` 可选能力接口（会话层按类型断言启用）：`Tasks`（后台任务控制与输出）、`Steerer`（轮次中插话）、`WatchReceiver`（运行中直收监控回调，供讨论室驱动参与者）、`Forker`（原生分叉）、`Rollbacker`（原生回退）。详见 [智能体驱动层](Agent-Drivers-zh.md)。
 - **节点传输抽象（`server/hub/nodes/dial.go`）**：`Dialer` 接口（`Dial`、`Transport`、`Reset`）将连接方式与监督/代理/事件解耦，现有 `LocalDialer`、`RemoteDialer`、`ReverseDialer` 三种实现，预留未来接入其他传输通道的扩展位。
 - **尚未抽接口但保持清晰边界的模块**：登录认证方式（passkey / 设备密钥 / `admin.sock`）、客户端通知（完全从事件流状态派生）、终端持久化后端（当前为 tmux，保留扩展其他复用器的落点）以及 Web 侧命令面板、设置分区与多智能体选择器结构。

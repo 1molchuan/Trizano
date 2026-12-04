@@ -1,6 +1,8 @@
 # 开发指南
 
-本页整理 Trizano 的本地工具链要求、Makefile 目标、测试体系、契约代码生成、工程约定与发版流程，面向参与仓库开发与发布的开发者。整体架构与目录布局见 [架构概览](Architecture.md)。
+> 🌐 English version not available yet · **简体中文**
+
+本页整理 Trizano 的本地工具链要求、Makefile 目标、测试体系、契约代码生成、工程约定与发版流程，面向参与仓库开发与发布的开发者。整体架构与目录布局见 [架构概览](Architecture-zh.md)。
 
 ## 工具链与 PATH
 
@@ -83,7 +85,7 @@ Protobuf 是 hub、节点和三端客户端的唯一契约源，改接口只改 
 - **契约目录**：`proto/molchuan/hub/v1/`、`proto/molchuan/node/v1/`、`proto/molchuan/roster/v1/`。
 - **生成产物**：`buf.gen.yaml` 生成两份提交进仓库的代码——`server/gen/`（`protoc-gen-go` + `protoc-gen-connect-go`）和 `packages/proto-ts/src/gen/`（`protoc-gen-es`）。安卓端不提交生成代码，Gradle 在编译时直接读取 `proto/` 生成。
 - **兼容性检查**：`buf.yaml` 启用了 `STANDARD` lint 规则与 `FILE` 级 breaking 检查，删除字段或破坏已有 wire 兼容会导致检查失败。
-- **路由免改原则**：由于 hub 按 `/nodes/{node}/<procedure>` 原样透传节点请求，给 `molchuan.node.v1` 新增 RPC 通常只需改 `proto/`、`make gen` 并在 `server/node/` 实现 handler，无需改动 hub 路由（见 [架构概览](Architecture.md)）。
+- **路由免改原则**：由于 hub 按 `/nodes/{node}/<procedure>` 原样透传节点请求，给 `molchuan.node.v1` 新增 RPC 通常只需改 `proto/`、`make gen` 并在 `server/node/` 实现 handler，无需改动 hub 路由（见 [架构概览](Architecture-zh.md)）。
 
 ## 工程约定
 
@@ -94,7 +96,7 @@ Protobuf 是 hub、节点和三端客户端的唯一契约源，改接口只改 
 - **单一所有者**：每块可变状态只归一个 owner 持有（例如会话 actor goroutine、节点连接监督协程、审阅目录 owner），其他 goroutine 只通过消息交互，不靠外层到处加锁兜并发。
 - **重试只留在连接层**：SSH 重连、反向节点退避重连、事件流续传在连接层统一处理并暴露可见状态，业务 RPC 层不隐藏隐式重试。
 - **外部字节进入 proto 前保证合法 UTF-8**：外部进程（SSH、智能体 CLI、git、终端 OSC）的输出在写入 proto3 `string` 前统一用 `strings.ToValidUTF8(s, "\uFFFD")` 清理，按字节截断须落在 UTF-8 字符边界上，避免单条非法字节打断整条事件流。
-- **能力从 CLI 探测，不写死**：模型列表、思考力度、模式、选项与订阅额度一律由驱动从 CLI 实时探测并按 CLI 版本缓存，不在前后端硬编码模型或模式清单（见 [智能体驱动](Agent-Drivers.md)）。
+- **能力从 CLI 探测，不写死**：模型列表、思考力度、模式、选项与订阅额度一律由驱动从 CLI 实时探测并按 CLI 版本缓存，不在前后端硬编码模型或模式清单（见 [智能体驱动](Agent-Drivers-zh.md)）。
 - **保留扩展接口**：删减或替换功能时保留既有的扩展边界（`driver.Driver`、`nodes.Dialer` 等）。
 - **语言与提交格式**：代码注释和 git commit message 使用英文，commit 严格采用 Conventional Commits 格式（如 `feat(approval): ...`、`fix(sync): ...`、`docs(wiki): ...`）；文档、界面文案与面向用户的错误提示使用中文。
 

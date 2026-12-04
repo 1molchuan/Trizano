@@ -1,5 +1,7 @@
 # 部署与运维
 
+> 🌐 [English](Deployment.md) · **简体中文**
+
 本页说明如何部署、配置、接入节点、备份、管理和升级 Trizano 的 hub 与节点守护进程，面向自己托管和日常运维 Trizano 的用户。
 
 ## 启动参数
@@ -18,7 +20,7 @@ hub 程序 `trizano-carbon` 默认只监听本机回环地址 `127.0.0.1:47900`�
 | `--remote-dir` | `.trizano` | SSH 和 WSL 节点存放程序与状态的目录（相对远端家目录，也支持绝对路径） |
 | `--ssh-config` | 空（默认 `~/.ssh/config`） | 指定解析主机列表与 SSH 连接所用的配置文件 |
 
-配置多个 `--origin` 时，所有源地址都允许浏览器使用 passkey 登录和打开 WebSocket；其中**第一个** `--origin` 会写入入口在名册里的对外地址，供节点和客户端发现，见 [多入口与容灾](Multi-Entry.md)。
+配置多个 `--origin` 时，所有源地址都允许浏览器使用 passkey 登录和打开 WebSocket；其中**第一个** `--origin` 会写入入口在名册里的对外地址，供节点和客户端发现，见 [多入口与容灾](Multi-Entry-zh.md)。
 
 ## 数据目录布局
 
@@ -200,7 +202,7 @@ TRIZANO_BACKUP_PASSPHRASE='你的强口令' trizano-carbon backup --out ~/trizan
 trizano-carbon restore [--data ~/.trizano/hub] --in ~/trizano-hub.age [--force]
 ```
 
-恢复流程会先校验文件头（`molchuan-backup-v1`）并用口令完整解密，口令错误或文件损坏时不会触碰现有数据目录。备份**不包含** `~/.ssh` 私钥、各节点上的会话状态（`~/.trizano/node/state.db`）以及客户端本地配置。多入口部署时尤其要异地备份**根入口**，原因见 [多入口与容灾](Multi-Entry.md)。
+恢复流程会先校验文件头（`molchuan-backup-v1`）并用口令完整解密，口令错误或文件损坏时不会触碰现有数据目录。备份**不包含** `~/.ssh` 私钥、各节点上的会话状态（`~/.trizano/node/state.db`）以及客户端本地配置。多入口部署时尤其要异地备份**根入口**，原因见 [多入口与容灾](Multi-Entry-zh.md)。
 
 ## 管理命令
 
@@ -214,11 +216,11 @@ hub 运行期间，本机属主可通过 `trizano-carbon` 的管理子命令经 
 | `trizano-carbon devices` | 列出名册中所有已授权设备及其类型、配对时间和在本入口的最近在线时间 |
 | `trizano-carbon revoke <DEVICE>` | 吊销设备（可写 `<ID>` 或 `devices/<ID>`），将其从名册移除并立即断开所有活跃连接 |
 
-另外还有两个多入口离线/初始化子命令 `trizano-carbon entry join` 与 `trizano-carbon roster reset`，详见 [多入口与容灾](Multi-Entry.md)。若所有入口都不可用，可在节点本机用 `trizano-h3 admin` 应急查看会话和批准工具调用，详见 [节点内部](Node-Internals.md)。
+另外还有两个多入口离线/初始化子命令 `trizano-carbon entry join` 与 `trizano-carbon roster reset`，详见 [多入口与容灾](Multi-Entry-zh.md)。若所有入口都不可用，可在节点本机用 `trizano-h3 admin` 应急查看会话和批准工具调用，详见 [节点内部](Node-Internals-zh.md)。
 
 ## 升级
 
-日常升级只需替换 hub 机器上的 `trizano-carbon`、本机 `trizano-h3` 以及同目录 `dist/` 中的跨平台节点程序，再重启 hub 即可；无需逐台登录远端机器手动替换节点。hub 重连后会自动对比节点上报的版本号与构建哈希：双方都是发布版本（`MAJOR.MINOR.PATCH`）时**只升不降**，任一方是开发构建则按哈希替换（反向节点的开发构建仅由名册根入口推送）。节点空闲时会立刻完成升级（本机/SSH 节点由新构建接管重启，反向节点由入口推送后原地切换）；若有正在运行的轮次则先标记为待更新，等最后一轮结束后自动替换，旧构建目录由节点启动时自行清理。构建号、进程替换与回收细节见 [节点内部](Node-Internals.md)。
+日常升级只需替换 hub 机器上的 `trizano-carbon`、本机 `trizano-h3` 以及同目录 `dist/` 中的跨平台节点程序，再重启 hub 即可；无需逐台登录远端机器手动替换节点。hub 重连后会自动对比节点上报的版本号与构建哈希：双方都是发布版本（`MAJOR.MINOR.PATCH`）时**只升不降**，任一方是开发构建则按哈希替换（反向节点的开发构建仅由名册根入口推送）。节点空闲时会立刻完成升级（本机/SSH 节点由新构建接管重启，反向节点由入口推送后原地切换）；若有正在运行的轮次则先标记为待更新，等最后一轮结束后自动替换，旧构建目录由节点启动时自行清理。构建号、进程替换与回收细节见 [节点内部](Node-Internals-zh.md)。
 
 ### 从旧名字（`molchuan`）升级
 
