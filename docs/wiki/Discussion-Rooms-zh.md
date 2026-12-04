@@ -1,12 +1,14 @@
 # 讨论室
 
+> 🌐 English version not available yet · **简体中文**
+
 本文介绍 Trizano 的多智能体讨论室：它与普通委派的区别、底层架构与批准代理机制、五种内置模式、三层配置覆盖与 Starlark 脚本原语、CLI/MCP 入口以及 Web 端新建与编辑模式的完整工作流，适合想深度使用或定制多智能体协作的开发者与用户阅读。
 
 ## 什么是讨论室，与普通委派有何区别
 
 讨论室是一种特殊的虚拟会话（`agent = "discussion"`），由节点内置的确定性主持引擎按 Starlark 脚本编排同一工作区内的多个智能体，围绕同一议题进行多轮结构化讨论并汇总结论。
 
-与 [多智能体编排](Orchestration.md) 中的普通委派相比，两者的核心差异在于**控制权归属与可见性治理**：
+与 [多智能体编排](Orchestration-zh.md) 中的普通委派相比，两者的核心差异在于**控制权归属与可见性治理**：
 
 - **普通委派**：由父智能体（LLM）自己决定派谁、什么时候读取、怎么把 A 的结果转述给 B，流程灵活但受父模型上下文与提示词稳定性影响，且容易出现观点趋同或信息泄漏。
 - **讨论室**：流程由确定性的 Starlark 脚本代码控制，引擎原生管理每个参与者的可见范围（`seen_entry_ids`，天然支持先独立盲答再增量交叉质询或暗信息揭晓）、预算上限（轮数、墙钟、费用）、代理审批与实时讨论树可视化，所有参与者默认处于只读保护之下。
@@ -40,7 +42,7 @@ flowchart TB
 
 ### 参与者子会话与批准代理
 
-- **默认只读与可写角色**：每个参与者对应一条同节点的真实子会话。未声明 `canEdit: true` 的角色会创建 `read_only = true` 子会话，`ResolveDiscussionMode()`（`server/node/session/policy.go`）优先选取真只读模式（Codex `read-only`、OpenCode `plan`），否则选逐项询问模式（Claude `default` 并附加 `--disallowedTools Edit,Write,NotebookEdit`），只读审批由节点按 `readonly_policy.go` 自动代答（见 [多智能体编排](Orchestration.md)）。声明 `canEdit: true` 的角色不设只读，走正常审批。
+- **默认只读与可写角色**：每个参与者对应一条同节点的真实子会话。未声明 `canEdit: true` 的角色会创建 `read_only = true` 子会话，`ResolveDiscussionMode()`（`server/node/session/policy.go`）优先选取真只读模式（Codex `read-only`、OpenCode `plan`），否则选逐项询问模式（Claude `default` 并附加 `--disallowedTools Edit,Write,NotebookEdit`），只读审批由节点按 `readonly_policy.go` 自动代答（见 [多智能体编排](Orchestration-zh.md)）。声明 `canEdit: true` 的角色不设只读，走正常审批。
 - **批准冒泡与同步作废**：当参与者子会话触发需要人工介入的提问或（可写角色的）工具批准时，`watchManager` 推送带 `pending_prompts` 的 `needs_input` 回调；讨论室在自身时间线生成一条代理 `Prompt`（ID 为 `proxy-<pid>-<itemId>`）。用户在讨论室直接作答时，引擎通过 `Conn.Answer()` 转发回对应子会话；若用户在子会话里直接作答，讨论室收到清理回调后自动作废该代理卡片。
 - **边界约束**：讨论室自身不写入 `usage_records`（避免与参与者子会话重复计费，仅实时聚合费用与 token 用于展示和预算）；支持通过 `ExtractTurns` 向普通编码会话做 handoff；明确拒绝 `ForkSession`、`RewindSession`、原生终端以及经 `UpdateSession` 修改 `model`/`mode`/`plan`/`options`；删除讨论室时默认归档而非硬删参与者子会话。
 

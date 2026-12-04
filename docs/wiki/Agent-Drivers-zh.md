@@ -1,5 +1,7 @@
 # 智能体驱动
 
+> 🌐 English version not available yet · **简体中文**
+
 本文介绍 Trizano 节点侧的智能体驱动层设计，涵盖 `driver.Driver` 核心与扩展接口、三种内置驱动实现、能力与额度探测、原生会话导入、空闲回收、事件归一化以及接入新 ACP 智能体的步骤，适合开发者与需要深度定制智能体的用户阅读。
 
 ## 总体架构
@@ -19,7 +21,7 @@ flowchart LR
     D -->|"Interactive()"| T["TerminalService (PTY / tmux / ConPTY)"]
 ```
 
-关于节点守护进程与会话 actor 的生命周期，见 [节点内部机制](Node-Internals.md)；关于统一显示模型与跨端同步，见 [系统架构](Architecture.md) 与 [事件同步](Event-Sync.md)。
+关于节点守护进程与会话 actor 的生命周期，见 [节点内部机制](Node-Internals-zh.md)；关于统一显示模型与跨端同步，见 [系统架构](Architecture-zh.md) 与 [事件同步](Event-Sync-zh.md)。
 
 ## 核心接口与可选扩展
 
@@ -122,7 +124,7 @@ ACP 驱动实现 Agent Client Protocol v1 客户端，与 `codex` 共用 `server
 
 ## 原生 TUI（`Interactive()`）
 
-打开智能体原生终端界面并非独立驱动，而是复用节点终端服务（`TerminalService.CreateTerminal`）实现的「智能体终端」。会话管理器调用 `driver.Interactive()` 获取命令（如 `["claude"]`、`["codex"]`、`["agy"]`、`["opencode"]`、`["copilot"]`），在工作区 PTY 中直接启动原生 TUI，与普通 shell 终端共用最近 256 KiB 输出快照、WebSocket 桥接以及 Unix 下的 tmux 持久化能力。详见 [节点内部机制](Node-Internals.md) 与 [日常使用](Daily-Use.md)。
+打开智能体原生终端界面并非独立驱动，而是复用节点终端服务（`TerminalService.CreateTerminal`）实现的「智能体终端」。会话管理器调用 `driver.Interactive()` 获取命令（如 `["claude"]`、`["codex"]`、`["agy"]`、`["opencode"]`、`["copilot"]`），在工作区 PTY 中直接启动原生 TUI，与普通 shell 终端共用最近 256 KiB 输出快照、WebSocket 桥接以及 Unix 下的 tmux 持久化能力。详见 [节点内部机制](Node-Internals-zh.md) 与 [日常使用](Daily-Use-zh.md)。
 
 ## 原生会话发现与导入
 
@@ -160,4 +162,4 @@ Trizano 允许将节点本机在面板外启动过的历史对话导入为普通
    - 若该智能体在 `session/prompt` 返回的 `usage.inputTokens` 不含缓存 token 且未提供 `totalTokens`，在 `acp.go` 的 `normalizeACPUsage()` 中补充其 `agentID` 处理。
 3. **注册 `#agent` 委派别名（按需）**：在 `server/node/session/policy.go` 的 `builtinAgentIDs`（及可选 `aliases`）中加入该智能体 ID，使跨节点 `#node/agent` 提及改写能够识别。
 4. **补充客户端品牌图标（可选）**：Web 端在 `web/src/components/AgentIcon.tsx`、安卓端在 `android/app/src/main/kotlin/top/onemolchuan/code/ui/AgentBrand.kt` 为该 ID 添加图标；未添加时会回退到通用图标。
-5. **重新构建与测试**：按 [开发指南](Development.md) 重新构建 `trizano-h3`（含 `bin/dist/*`）并验证 `Probe`、对话、审批与导入流程。
+5. **重新构建与测试**：按 [开发指南](Development-zh.md) 重新构建 `trizano-h3`（含 `bin/dist/*`）并验证 `Probe`、对话、审批与导入流程。

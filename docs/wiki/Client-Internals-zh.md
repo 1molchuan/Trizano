@@ -1,6 +1,8 @@
 # 客户端实现
 
-本页介绍 Trizano 三个客户端（Web、Kotlin 安卓、桌面端）的技术栈、模块结构与关键实现细节，面向需要修改前端、移动端或桌面端外壳的开发者。事件同步的状态机见 [事件同步](Event-Sync.md)，登录与票据机制见 [安全与授权](Security.md)。
+> 🌐 English version not available yet · **简体中文**
+
+本页介绍 Trizano 三个客户端（Web、Kotlin 安卓、桌面端）的技术栈、模块结构与关键实现细节，面向需要修改前端、移动端或桌面端外壳的开发者。事件同步的状态机见 [事件同步](Event-Sync-zh.md)，登录与票据机制见 [安全与授权](Security-zh.md)。
 
 ## Web 客户端（`web/`）
 

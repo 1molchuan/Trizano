@@ -1,10 +1,14 @@
 # 多入口与容灾
 
+> 🌐 English version not available yet · **简体中文**
+
 本页解释 Trizano 的多入口架构：如何用名册把多台 hub 机器组成高可用入口组、节点和客户端如何自动发现并切换入口、票据为何跨入口通用，以及入口故障或私钥泄露时如何处理，适合需要多入口容灾部署的运维人员。
 
 ## 为什么需要多入口
 
 单入口模式下，hub 宕机或家里的宽带断线时，各节点上的智能体会话仍在正常运行，但所有客户端都会失去控制通道。多入口把 hub 降级为可随时增减、可丢弃的入口角色：你可以在家里放一台常开机器做入口 A，再在云端 VPS 放一个纯入口 B，所有节点同时连向所有带地址的入口；任一入口下线时，手机和桌面端自动切到另一个入口继续控制全部节点，会话状态与事件游标无损衔接。
+
+![多入口共享名册与自动故障切换](../assets/multi-entry-zh.svg)
 
 ```mermaid
 flowchart TB
@@ -69,7 +73,7 @@ trizano-carbon roster reset [--data ~/.trizano/hub] --drop entries/<被攻破入
 # 3. 重新启动根入口 hub，它会自动把新纪元同步给所有在线节点与其余入口
 ```
 
-> 根入口机器损坏后，其他入口仍可正常提供日常服务，但你将永远失去开启新纪元的能力。因此务必使用 `trizano-carbon backup` 定期把根入口的 `identity.pem` 与 `hub.db` 加密备份到其他地方，见 [部署与运维](Deployment.md)。
+> 根入口机器损坏后，其他入口仍可正常提供日常服务，但你将永远失去开启新纪元的能力。因此务必使用 `trizano-carbon backup` 定期把根入口的 `identity.pem` 与 `hub.db` 加密备份到其他地方，见 [部署与运维](Deployment-zh.md)。
 
 ## 新增入口（`trizano-carbon entry join`）
 
@@ -129,7 +133,7 @@ trizano-carbon --origin https://code2.example.com --no-local-node [--data DIR]
 3. `device` 是当前名册里的有效 `ROLE_DEVICE` 成员；
 4. 票据未过期，且其随机 `id` 不在本入口的注销表 `ticket_logouts` 中。
 
-只要签发入口和设备都在名册里，在入口 A 登录拿到的票据可以直接发给入口 B，无需跨入口共享会话表，也无需重新认证。票据超过 24 小时后的自动换发与吊销细节见 [安全模型](Security.md)。
+只要签发入口和设备都在名册里，在入口 A 登录拿到的票据可以直接发给入口 B，无需跨入口共享会话表，也无需重新认证。票据超过 24 小时后的自动换发与吊销细节见 [安全模型](Security-zh.md)。
 
 ## 客户端如何在入口间切换
 

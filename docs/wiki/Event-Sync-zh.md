@@ -1,5 +1,7 @@
 # 事件同步
 
+> 🌐 English version not available yet · **简体中文**
+
 本页说明 Trizano 从节点会话 actor 产出事件、经 hub 单流聚合转发，到 Web 与安卓客户端增量合并和分级重拉的完整同步机制，面向阅读或修改同步逻辑的开发者。
 
 ## 三层序列号与回放窗口
@@ -28,7 +30,7 @@
 4. 节点流若在节点仍在线时意外结束，`follower` 自动重连：如果上一条流已经收到节点 `Hello` 就立即重连，否则按 1 秒到 30 秒指数退避；节点离线则退出 `follower` 并把最后游标交回 `followers.cursors`，等节点重新上线时从该游标续传；收到 `NodeRemoved` 时取消 `follower` 并删除该节点游标。
 5. 空闲时 hub 每 10 秒发送一条 `Heartbeat`（`seq = 0`，不进回放、不推进游标）。客户端（Web 的 `STALL_TIMEOUT_MS = 25_000` 与安卓 OkHttp streaming 的 25 秒读超时）超过 25 秒未收到任何事件即判定死流并重连。
 
-> 节点注册表（`server/hub/nodes/node.go`）也会对每个在线节点另开一条从当前开始的内部 `Watch`，用于探测在线状态和在最后一轮结束时触发构建替换，它不向客户端转发事件（见 [节点内部机制](Node-Internals.md)）。
+> 节点注册表（`server/hub/nodes/node.go`）也会对每个在线节点另开一条从当前开始的内部 `Watch`，用于探测在线状态和在最后一轮结束时触发构建替换，它不向客户端转发事件（见 [节点内部机制](Node-Internals-zh.md)）。
 
 ```mermaid
 sequenceDiagram
@@ -103,6 +105,6 @@ Web 与安卓各自实现了一套同构的状态同步器，核心状态机和 
 两份实现按端侧形态存在少量合理差异：
 
 - **Web 端**：有 `oncePerTask` 渲染合并、`fetching.missed` 拉取期间事件暂存、`showTimeline` 引用计数清理隐藏时间线，并消费终端、串流浏览器标签和审阅（`ReviewChanged`）事件。
-- **安卓端**：直接忽略 `BROWSER_TAB`、`BROWSER_TAB_REMOVED`、`REVIEW` 事件（安卓用本地转发预览，无串流浏览器与 IDE 审阅）；事件流由应用级前台服务 `ConnectionService` 持续驱动（见 [客户端实现](Client-Internals.md)），断连时结合 `Failover` 和 `raceEntries` 在多个入口间无缝切换且保留全部游标（见 [多入口与容灾](Multi-Entry.md)）。
+- **安卓端**：直接忽略 `BROWSER_TAB`、`BROWSER_TAB_REMOVED`、`REVIEW` 事件（安卓用本地转发预览，无串流浏览器与 IDE 审阅）；事件流由应用级前台服务 `ConnectionService` 持续驱动（见 [客户端实现](Client-Internals-zh.md)），断连时结合 `Failover` 和 `raceEntries` 在多个入口间无缝切换且保留全部游标（见 [多入口与容灾](Multi-Entry-zh.md)）。
 
 改动 `proto/molchuan/hub/v1/event.proto`、`proto/molchuan/node/v1/event.proto`、`GetSessionView` 语义或任一端的重拉规则时，务必同时检查上述两套文件并补齐双端测试。

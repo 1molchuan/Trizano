@@ -1,5 +1,7 @@
 # 多智能体编排
 
+> 🌐 English version not available yet · **简体中文**
+
 本文介绍 Trizano 的多智能体委派与跨节点编排机制，包括注入环境与托管技能、`trizano-h3` 编排 CLI 与内置 MCP 服务、智能体编排通道鉴权与跳数控制、跨节点转发桥、watch 回调、worktree 隔离、跨节点交接与只读拦截策略，适合开发者与进阶用户阅读。
 
 ## 总体链路
@@ -16,7 +18,7 @@ flowchart LR
     RN -.->|"watch 回调 / 跨节点送达"| H
 ```
 
-关于节点双 socket 隔离与 hub 代理限制，见 [安全模型](Security.md) 与 [网络拓扑](Network-Topology.md)；若需要多智能体按固定流程结构化协作，见 [讨论室](Discussion-Rooms.md)。
+关于节点双 socket 隔离与 hub 代理限制，见 [安全模型](Security-zh.md) 与 [网络拓扑](Network-Topology-zh.md)；若需要多智能体按固定流程结构化协作，见 [讨论室](Discussion-Rooms-zh.md)。
 
 ## 环境变量注入与托管技能
 
@@ -118,7 +120,7 @@ flowchart LR
 | `trizano_discuss_read` | `discuss.read` | `ref` |
 | `trizano_discuss_stop` | `discuss.stop` | `ref` |
 
-四个 `trizano_discuss_*` 工具的参数与用法详见 [讨论室](Discussion-Rooms.md)。
+四个 `trizano_discuss_*` 工具的参数与用法详见 [讨论室](Discussion-Rooms-zh.md)。
 
 ## 通道隔离、HMAC 令牌与跨节点桥
 
@@ -135,7 +137,7 @@ flowchart LR
 
 节点接入入口后，入口会向节点打开一条 `SystemService.OpenControlBridge` 双向流。
 
-- **多入口容错**：节点侧 `controlBridge` 按首帧 `BridgeHello.entry_id` 为每个入口保留最新一条控制桥；发起跨节点调用时按连接新旧顺序依次尝试，若某入口返回 `Unavailable` 自动切换下一个入口尝试（详见 [多入口与高可用](Multi-Entry.md)）。
+- **多入口容错**：节点侧 `controlBridge` 按首帧 `BridgeHello.entry_id` 为每个入口保留最新一条控制桥；发起跨节点调用时按连接新旧顺序依次尝试，若某入口返回 `Unavailable` 自动切换下一个入口尝试（详见 [多入口与高可用](Multi-Entry-zh.md)）。
 - **可重试的 `Unavailable`**：hub 在 `bridgeNodeClient()`（`server/hub/orch.go`）中查询目标节点，若目标节点暂时不在注册表（原本为 `NotFound`），会刻意改写为 `connect.CodeUnavailable`（`"节点 <id> 暂时不可用"`），让 watch 投递等调用方按瞬态离线持续重试，而非误判为永久消失。
 - **跨节点归档校验**：`thread.archive` 跨节点转发时由 hub 根据控制桥的来源节点 `fromNodeID` 与 `callerSession` 核对目标子会话的 `parent`，防止越权归档他人会话。
 
