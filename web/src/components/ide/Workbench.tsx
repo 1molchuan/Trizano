@@ -32,7 +32,8 @@ import { IdeAgentPanel } from "~/components/ide/IdeAgentPanel";
 import { StatusBar, TitleBar } from "~/components/ide/WindowBars";
 import { ideLayout, useIdeLayout, type IdeLayout, type IdeView } from "~/components/ide/layout";
 import { ideLink, type IdePlace } from "~/components/ide/route";
-import { ExplorerView, GitView, ReviewView, SearchView } from "~/components/ide/views";
+import { ScmView } from "~/components/ide/ScmView";
+import { ExplorerView, ReviewView, SearchView } from "~/components/ide/views";
 import { latestFileChange, useEditingPath, useRefreshes } from "~/components/panes/files/FileEditor";
 import { ResizeHandle } from "~/components/panes/ResizeHandle";
 import { TerminalsPane } from "~/components/panes/terminal/TerminalsPane";
@@ -169,7 +170,7 @@ export function Workbench({ place, workspace, picker }: { place: IdePlace; works
               {layout.view === "files" && <ExplorerView nodeId={nodeId} workspace={workspace} active={active} />}
               {layout.view === "search" && <SearchView nodeId={nodeId} workspace={workspace} />}
               {layout.view === "review" && <ReviewView nodeId={nodeId} workspace={workspace} review={review} />}
-              {layout.view === "git" && <GitView scope={paneScope} nodeId={nodeId} workspace={workspace} />}
+              {layout.view === "git" && <ScmView nodeId={nodeId} workspace={workspace} />}
               {layout.view === "extensions" && <ExtensionsView scope={paneScope} nodeId={nodeId} workspace={workspace} active={active} />}
             </div>
             <ResizeHandle
