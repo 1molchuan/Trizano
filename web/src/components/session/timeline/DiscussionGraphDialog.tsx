@@ -10,14 +10,13 @@ import { Button } from "~/components/ui/button";
 import { Dialog, DialogBackdrop, DialogPortal, DialogTitle } from "~/components/ui/dialog";
 import { sessionIdOf } from "~/state/store";
 
-import { useTimelineCtx } from "./context";
-
 const CANVAS_PAD = 24;
 const MIN_SCALE = 0.25;
 const MAX_SCALE = 3;
 const INITIAL_MAX_SCALE = 1.15;
 const NARROW_WIDTH_PX = 640;
 const NARROW_MIN_INITIAL_SCALE = 0.7;
+const DESKTOP_FIT_ALL_MIN_SCALE = 0.6;
 const DRAG_THRESHOLD_PX = 5;
 
 interface ViewportTransform {
@@ -33,18 +32,25 @@ function clamp(v: number, min: number, max: number): number {
 function fitTransform(graph: DiscussionGraph, vw: number, vh: number): ViewportTransform {
   const contentW = Math.max(graph.width, 1) + CANVAS_PAD * 2;
   const contentH = Math.max(graph.height, 1) + CANVAS_PAD * 2;
+  const fitW = vw / contentW;
   if (vw < NARROW_WIDTH_PX) {
     const scale = clamp(
-      Math.min(Math.max(vw / contentW, NARROW_MIN_INITIAL_SCALE), INITIAL_MAX_SCALE),
+      Math.min(Math.max(fitW, NARROW_MIN_INITIAL_SCALE), INITIAL_MAX_SCALE),
       MIN_SCALE,
       MAX_SCALE,
     );
     return { tx: CANVAS_PAD * scale, ty: CANVAS_PAD * scale, scale };
   }
-  const scale = clamp(Math.min(vw / contentW, INITIAL_MAX_SCALE), MIN_SCALE, MAX_SCALE);
+  const fitAll = Math.min(fitW, vh / contentH);
+  if (fitAll >= DESKTOP_FIT_ALL_MIN_SCALE) {
+    const scale = clamp(Math.min(fitAll, INITIAL_MAX_SCALE), MIN_SCALE, MAX_SCALE);
+    const tx = contentW * scale < vw ? (vw - contentW * scale) / 2 + CANVAS_PAD * scale : CANVAS_PAD * scale;
+    const ty = contentH * scale < vh ? (vh - contentH * scale) / 2 + CANVAS_PAD * scale : CANVAS_PAD * scale;
+    return { tx, ty, scale };
+  }
+  const scale = clamp(Math.min(fitW, INITIAL_MAX_SCALE), MIN_SCALE, MAX_SCALE);
   const tx = contentW * scale < vw ? (vw - contentW * scale) / 2 + CANVAS_PAD * scale : CANVAS_PAD * scale;
-  const ty = contentH * scale < vh ? (vh - contentH * scale) / 2 + CANVAS_PAD * scale : CANVAS_PAD * scale;
-  return { tx, ty, scale };
+  return { tx, ty: CANVAS_PAD * scale, scale };
 }
 
 function useCoarsePointer(): boolean {
@@ -268,12 +274,17 @@ export function DiscussionGraphDialog({
   open,
   onOpenChange,
   graph,
+  title = "讨论树",
+  nodeId,
+  onJumpToItem,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   graph: DiscussionGraph;
+  title?: string;
+  nodeId?: string;
+  onJumpToItem?: (itemId: string) => void;
 }) {
-  const { nodeId, onJumpToItem } = useTimelineCtx();
   const navigate = useNavigate();
   const coarse = useCoarsePointer();
 
@@ -460,15 +471,21 @@ export function DiscussionGraphDialog({
   }, [graph.nodes, graph.edges]);
 
   const selectedNode = coarse && selectedNodeId ? nodeById.get(selectedNodeId) : undefined;
+  const hasNavigableNode = useMemo(
+    () => graph.nodes.some((n) => Boolean((n.itemId && onJumpToItem) || (n.session && nodeId))),
+    [graph.nodes, onJumpToItem, nodeId],
+  );
 
   const openChildSession = (sessionName: string) => {
+    if (!nodeId) return;
     onOpenChange(false);
     void navigate({ to: "/s/$node/$session", params: { node: nodeId, session: sessionIdOf(sessionName) } });
   };
 
   const jumpToNodeItem = (itemId: string) => {
+    if (!onJumpToItem) return;
     onOpenChange(false);
-    onJumpToItem?.(itemId);
+    onJumpToItem(itemId);
   };
 
   const handleNodeClick = (node: GraphNode) => {
@@ -477,9 +494,9 @@ export function DiscussionGraphDialog({
       setSelectedNodeId(node.id);
       return;
     }
-    if (node.itemId) {
+    if (node.itemId && onJumpToItem) {
       jumpToNodeItem(node.itemId);
-    } else if (node.session) {
+    } else if (node.session && nodeId) {
       openChildSession(node.session);
     }
   };
@@ -493,7 +510,7 @@ export function DiscussionGraphDialog({
           <div className="flex shrink-0 items-center justify-between gap-2 border-divider border-b px-4 py-2.5">
             <div className="flex min-w-0 items-center gap-2">
               <GitForkIcon className="size-4 shrink-0 text-clay" />
-              <DialogTitle className="truncate font-medium text-sm">讨论树</DialogTitle>
+              <DialogTitle className="truncate font-medium text-sm">{title}</DialogTitle>
               <span className="hidden text-muted-foreground text-xs tabular-nums sm:inline">
                 {graph.stages.length} 个阶段 · {graph.entryCount} 条发言
               </span>
@@ -586,11 +603,13 @@ export function DiscussionGraphDialog({
                 {/* Nodes */}
                 {graph.nodes.map((node) => {
                   const st = nodeVisualStyle(node);
-                  const clickable = Boolean(node.itemId || node.session);
+                  const canJump = Boolean(node.itemId && onJumpToItem);
+                  const canOpenSession = Boolean(node.session && nodeId);
+                  const clickable = coarse || canJump || canOpenSession;
                   const selected = coarse && node.id === selectedNodeId;
                   const hasIcon = (node.kind === "entry" && node.agent !== "") || node.kind === "ask_user";
                   const textLeft = node.x + (hasIcon ? 32 : 11);
-                  const showSessionPill = !coarse && node.session !== "";
+                  const showSessionPill = !coarse && canOpenSession;
                   const rightReserve = st.badge ? 46 : st.pulsing ? 18 : 10;
                   const bottomRightReserve = showSessionPill ? 58 : 10;
                   const titleMaxW = Math.max(24, node.x + node.w - textLeft - rightReserve);
@@ -817,53 +836,59 @@ export function DiscussionGraphDialog({
           </div>
 
           {/* Coarse-pointer bottom action bar for the tapped node */}
-          {selectedNode && (
-            <div className="flex shrink-0 flex-col gap-2 border-divider border-t bg-card px-4 py-3">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0 flex-1">
-                  <p className="break-words font-medium text-foreground text-sm">{selectedNode.title}</p>
-                  {selectedNode.subtitle && (
-                    <p className="mt-0.5 break-words text-muted-foreground text-xs">{selectedNode.subtitle}</p>
-                  )}
+          {selectedNode && (() => {
+            const canJump = Boolean(selectedNode.itemId && onJumpToItem);
+            const canOpenSession = Boolean(selectedNode.session && nodeId);
+            return (
+              <div className="flex shrink-0 flex-col gap-2 border-divider border-t bg-card px-4 py-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="break-words font-medium text-foreground text-sm">{selectedNode.title}</p>
+                    {selectedNode.subtitle && (
+                      <p className="mt-0.5 break-words text-muted-foreground text-xs">{selectedNode.subtitle}</p>
+                    )}
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label="取消选中"
+                    onClick={() => setSelectedNodeId(null)}
+                    className="shrink-0"
+                  >
+                    <XIcon className="size-3.5" />
+                  </Button>
                 </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label="取消选中"
-                  onClick={() => setSelectedNodeId(null)}
-                  className="shrink-0"
-                >
-                  <XIcon className="size-3.5" />
-                </Button>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {selectedNode.itemId && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => jumpToNodeItem(selectedNode.itemId)}
-                    className="flex-1 gap-1.5"
-                  >
-                    <LocateFixedIcon className="size-3.5" />
-                    <span>跳到发言</span>
-                  </Button>
-                )}
-                {selectedNode.session && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => openChildSession(selectedNode.session)}
-                    className="flex-1 gap-1.5"
-                  >
-                    <span>打开子会话</span>
-                    <ArrowUpRightIcon className="size-3.5" />
-                  </Button>
+                {(canJump || canOpenSession) && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {canJump && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => jumpToNodeItem(selectedNode.itemId)}
+                        className="flex-1 gap-1.5"
+                      >
+                        <LocateFixedIcon className="size-3.5" />
+                        <span>跳到发言</span>
+                      </Button>
+                    )}
+                    {canOpenSession && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => openChildSession(selectedNode.session)}
+                        className="flex-1 gap-1.5"
+                      >
+                        <span>打开子会话</span>
+                        <ArrowUpRightIcon className="size-3.5" />
+                      </Button>
+                    )}
+                  </div>
                 )}
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* Footer legend / hint */}
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-divider border-t bg-card/70 px-4 py-2 text-[11px] text-muted-foreground">
@@ -882,7 +907,13 @@ export function DiscussionGraphDialog({
               </span>
             </div>
             <span className="hidden sm:inline">
-              {coarse ? "点击节点查看操作 · 拖动平移 · 双指缩放" : "点击节点跳转发言 · 滚轮/拖动平移 · Ctrl/⌘+滚轮缩放"}
+              {coarse
+                ? hasNavigableNode
+                  ? "点击节点查看操作 · 拖动平移 · 双指缩放"
+                  : "点击节点查看完整标题 · 拖动平移 · 双指缩放"
+                : hasNavigableNode
+                  ? "点击节点跳转发言 · 滚轮/拖动平移 · Ctrl/⌘+滚轮缩放"
+                  : "滚轮/拖动平移 · Ctrl/⌘+滚轮缩放"}
             </span>
           </div>
         </DialogPrimitive.Popup>

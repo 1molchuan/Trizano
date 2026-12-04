@@ -158,8 +158,14 @@ func DryRun(mode *nodev1.DiscussionMode, opts DryRunOptions) (*DryRunResult, err
 	if err != nil {
 		return nil, err
 	}
+	return DryRunConfig(cfg, opts.Seed, opts.Topic)
+}
 
-	backend := newDryRunBackend(opts.Seed)
+// DryRunConfig executes an already-normalized DiscussionConfig (with a
+// populated ModeSnapshot) through the real Conn engine with fake participants.
+func DryRunConfig(cfg *nodev1.DiscussionConfig, seed int64, topic string) (*DryRunResult, error) {
+	mode := cfg.ModeSnapshot
+	backend := newDryRunBackend(seed)
 	var (
 		traceMu    sync.Mutex
 		seenQueues = make(map[string][][]string)
@@ -194,7 +200,7 @@ func DryRun(mode *nodev1.DiscussionMode, opts DryRunOptions) (*DryRunResult, err
 	defer conn.Close()
 	backend.setConn(conn)
 
-	topic := strings.TrimSpace(opts.Topic)
+	topic = strings.TrimSpace(topic)
 	if topic == "" {
 		topic = "dry-run 试跑议题"
 	}
@@ -290,7 +296,7 @@ func DryRun(mode *nodev1.DiscussionMode, opts DryRunOptions) (*DryRunResult, err
 			return &DryRunResult{
 				ModeID:       mode.Id,
 				ModeTitle:    mode.Title,
-				Seed:         opts.Seed,
+				Seed:         seed,
 				Participants: cfg.Participants,
 				ChairID:      cfg.ChairParticipantId,
 				Budget: &nodev1.DiscussionBudget{

@@ -20,6 +20,8 @@ export interface NewSessionHints {
   nodeHint?: string;
   workspaceHint?: string;
   worktreeHint?: string;
+  kindHint?: "discussion";
+  modeHint?: string;
 }
 
 export type LeafContent =

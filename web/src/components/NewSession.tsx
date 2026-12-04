@@ -13,7 +13,7 @@ import {
   UsersIcon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { NodeState } from "@molchuan/proto/hub/v1/node";
 import { SessionState, type DiscussionMode, type DiscussionModeInfo, type Session } from "@molchuan/proto/node/v1/session";
@@ -35,10 +35,10 @@ import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
 import { useSidebarSwipe } from "~/hooks/useSwipeDrawers";
 import { hasCustomTitleBar, onDesktopDragMouseDown } from "~/lib/desktop";
 import {
-  AUTHOR_MODE_PROMPT,
   DISCUSSION_AGENT_ID,
   defaultDiscussionForMode,
   modeHasEditableRole,
+  toDiscussionConfig,
   validateDiscussionParticipants,
   type DraftDiscussion,
 } from "~/lib/discussion";
@@ -79,6 +79,8 @@ export function NewSession({
   nodeHint,
   workspaceHint,
   worktreeHint,
+  kindHint,
+  modeHint,
   paneId,
   embedded = false,
   onCreated,
@@ -86,6 +88,8 @@ export function NewSession({
   nodeHint?: string;
   workspaceHint?: string;
   worktreeHint?: string;
+  kindHint?: "discussion";
+  modeHint?: string;
   paneId?: string;
   embedded?: boolean;
   onCreated?: (nodeId: string, sessionName: string) => void;
@@ -117,11 +121,16 @@ export function NewSession({
   const [text, setText] = useState("");
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
-  const [sessionKind, setSessionKind] = useState<"single" | "discussion">("single");
+  const [sessionKind, setSessionKind] = useState<"single" | "discussion">(
+    kindHint === "discussion" ? "discussion" : "single",
+  );
   const [discussionModes, setDiscussionModes] = useState<DiscussionModeInfo[]>([]);
+  const [modesVersion, setModesVersion] = useState(0);
+  const [modesReloadSeq, setModesReloadSeq] = useState(0);
   const [modesLoading, setModesLoading] = useState(false);
-  const [selectedModeId, setSelectedModeId] = useState("");
+  const [selectedModeId, setSelectedModeId] = useState(modeHint ?? "");
   const [discussionDraft, setDiscussionDraft] = useState<DraftDiscussion | null>(null);
+  const modesTargetRef = useRef("");
   const enabledAgentKey = agents
     .filter((a) => a.unavailableReason === "")
     .map((a) => a.id)
@@ -139,12 +148,19 @@ export function NewSession({
   useEffect(() => {
     if (sessionKind !== "discussion") return;
     if (!nodeId || !workspace) {
+      modesTargetRef.current = "";
       setDiscussionModes([]);
       setDiscussionDraft(null);
       return;
     }
     let cancelled = false;
-    setDiscussionModes([]);
+    const target = `${nodeId}/${workspace.name}`;
+    const switchedTarget = modesTargetRef.current !== target;
+    modesTargetRef.current = target;
+    if (switchedTarget) {
+      setDiscussionModes([]);
+      setDiscussionDraft(null);
+    }
     setModesLoading(true);
     void attempt("无法加载讨论模式", () =>
       nodeApi(nodeId).sessions.listDiscussionModes({ workspace: workspace.name }),
@@ -152,15 +168,25 @@ export function NewSession({
       if (cancelled) return;
       setModesLoading(false);
       if (!res) {
-        setDiscussionModes([]);
-        setDiscussionDraft(null);
+        if (switchedTarget) {
+          setDiscussionModes([]);
+          setDiscussionDraft(null);
+        }
         return;
       }
       setDiscussionModes(res.modes);
+      setModesVersion((v) => v + 1);
     });
     return () => {
       cancelled = true;
     };
+  }, [sessionKind, nodeId, workspace?.name, modesReloadSeq]);
+
+  useEffect(() => {
+    if (sessionKind !== "discussion" || !nodeId || !workspace) return;
+    const onFocus = () => setModesReloadSeq((n) => n + 1);
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
   }, [sessionKind, nodeId, workspace?.name]);
 
   useEffect(() => {
@@ -223,18 +249,7 @@ export function NewSession({
           text,
           attachments: attachments.map((a) => a.id),
           worktreePath,
-          discussion: {
-            preset: discussionDraft.preset,
-            maxRounds: discussionDraft.maxRounds,
-            chairParticipantId: discussionDraft.chairId,
-            participants: discussionDraft.participants.map((p) => ({
-              id: p.id,
-              name: p.name.trim(),
-              agent: p.agent,
-              model: p.model,
-              role: p.role,
-            })),
-          },
+          discussion: toDiscussionConfig(discussionDraft),
         }),
       );
       if (!res) return false;
@@ -448,17 +463,17 @@ export function NewSession({
 
           {sessionKind === "discussion" && (
             <DiscussionSetup
+              nodeId={nodeId}
+              workspace={workspace?.name}
               agents={agents}
               modes={discussionModes}
+              modesVersion={modesVersion}
               loading={modesLoading}
               selectedMode={selectedMode}
               value={discussionDraft}
               onSelectMode={(m) => setSelectedModeId(m.id)}
               onChange={setDiscussionDraft}
-              onAuthorMode={() => {
-                setSessionKind("single");
-                setText(AUTHOR_MODE_PROMPT);
-              }}
+              onModesChanged={() => setModesReloadSeq((n) => n + 1)}
             />
           )}
 

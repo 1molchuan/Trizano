@@ -38,6 +38,7 @@ import { ideLink, type IdePlace } from "~/components/ide/route";
 import { ScmView } from "~/components/ide/ScmView";
 import { ExplorerView, ReviewView, SearchView } from "~/components/ide/views";
 import { latestFileChange, useEditingPath, useRefreshes } from "~/components/panes/files/FileEditor";
+import { filesView } from "~/components/panes/files/files";
 import { ResizeHandle } from "~/components/panes/ResizeHandle";
 import { TerminalsPane } from "~/components/panes/terminal/TerminalsPane";
 import { PanePlacementContext } from "~/components/panes/PaneFrame";
@@ -159,6 +160,11 @@ export function Workbench({ place, workspace, picker }: { place: IdePlace; works
   };
 
   useEffect(() => panes.showIde(key, scope), [key, scope]);
+  useEffect(() => {
+    if (!place.file) return;
+    filesView.refresh(key);
+    panes.showFile(key, place.file, place.line);
+  }, [key, place.file, place.line]);
   // The chat's "在终端运行" and its notes on diff lines come here, to the terminal panel and source control.
   const pendingCommand = usePendingTerminalCommand(key);
   useEffect(() => {
@@ -331,6 +337,7 @@ export function Workbench({ place, workspace, picker }: { place: IdePlace; works
             worktreePath={session?.worktreePath ?? ""}
             review={review}
             editingPath={editingPath}
+            initialMode={place.mode}
             onCursor={handleCursor}
           />
           {panelMounted && (

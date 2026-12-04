@@ -719,6 +719,7 @@ export default function EditorView(props: EditorTabProps) {
       lineNumbersMinChars: 4,
       renderLineHighlight: "line",
       padding: { top: 8, bottom: isReviewMode ? 56 : 16 },
+      ...(path.toLowerCase().endsWith(".star") ? { unicodeHighlight: { ambiguousCharacters: false } } : {}),
     };
 
     const disposables: { dispose(): void }[] = [];

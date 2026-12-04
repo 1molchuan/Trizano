@@ -682,7 +682,15 @@ function RowView({
     case "discussion-progress":
       return row.item.body.case === "discussionProgress" && <DiscussionProgressRow progress={row.item.body.value} />;
     case "discussion-graph":
-      return row.item.body.case === "discussionGraph" && <DiscussionGraphCard graph={row.item.body.value} />;
+      return (
+        row.item.body.case === "discussionGraph" && (
+          <DiscussionGraphCard
+            graph={row.item.body.value}
+            nodeId={ctx.nodeId}
+            onJumpToItem={ctx.onJumpToItem}
+          />
+        )
+      );
     case "turn-fold":
       return (
         <TurnFold

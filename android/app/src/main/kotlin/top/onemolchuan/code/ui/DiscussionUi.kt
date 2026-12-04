@@ -17,28 +17,40 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import molchuan.node.v1.Agent
+import molchuan.node.v1.DiscussionConfig
 import molchuan.node.v1.DiscussionEntry
 import molchuan.node.v1.DiscussionEntryKind
+import molchuan.node.v1.DiscussionGraph
 import molchuan.node.v1.DiscussionMode
 import molchuan.node.v1.DiscussionModeInfo
 import molchuan.node.v1.DiscussionProgress
@@ -47,6 +59,8 @@ import molchuan.node.v1.DiscussionVoteStatus
 import molchuan.node.v1.Item
 import molchuan.node.v1.Session
 import molchuan.node.v1.SessionState
+import molchuan.node.v1.discussionConfig
+import molchuan.node.v1.discussionParticipant
 import top.onemolchuan.code.net.Hub
 import top.onemolchuan.code.state.NodeData
 
@@ -55,14 +69,21 @@ const val DISCUSSION_AGENT_ID = "discussion"
 const val AUTHOR_MODE_PROMPT =
     "先运行 `\"\$MOLCHUAN_CLI\" discuss modes --guide` 了解写法，再在 `.molchuan/` 下新增一个讨论模式：（在这里描述你想要的玩法）。写完运行 `\"\$MOLCHUAN_CLI\" discuss modes --check` 和 `\"\$MOLCHUAN_CLI\" discuss modes --dry-run <id>`，直到都通过。"
 
+fun editDiscussionModePrompt(modeId: String, isBuiltin: Boolean): String = if (isBuiltin) {
+    "先运行 `\"\$MOLCHUAN_CLI\" discuss modes --guide` 了解写法，先在 `.molchuan/` 下为内置模式 $modeId 创建同 id 的覆盖版，再修改 `.molchuan/` 下 id 为 $modeId 的讨论模式：（在这里描述要改什么）。改完运行 `\"\$MOLCHUAN_CLI\" discuss modes --check` 和 `\"\$MOLCHUAN_CLI\" discuss modes --dry-run $modeId`，直到都通过。"
+} else {
+    "先运行 `\"\$MOLCHUAN_CLI\" discuss modes --guide` 了解写法，再修改 `.molchuan/` 下 id 为 $modeId 的讨论模式：（在这里描述要改什么）。改完运行 `\"\$MOLCHUAN_CLI\" discuss modes --check` 和 `\"\$MOLCHUAN_CLI\" discuss modes --dry-run $modeId`，直到都通过。"
+}
+
 private val BUILTIN_FIELD_KEYS = setOf("STANCE", "CONFIDENCE", "STATUS")
 
 fun isDiscussionSession(session: Session?): Boolean = session?.agent == DISCUSSION_AGENT_ID
 
-fun discussionModeSourceLabel(source: String): String = when (source) {
-    "builtin" -> "内置"
-    "user" -> "用户"
-    "workspace" -> "仓库"
+fun discussionModeSourceLabel(source: String, overridesBuiltin: Boolean = false): String = when {
+    source == "workspace" && overridesBuiltin -> "已自定义"
+    source == "builtin" -> "内置"
+    source == "user" -> "用户"
+    source == "workspace" -> "仓库"
     else -> source
 }
 
@@ -119,6 +140,27 @@ data class DraftDiscussionParticipant(
     val model: String,
     val role: String,
 )
+
+/** Builds the DiscussionConfig payload shared by CreateSession and PreviewDiscussion. */
+fun buildDiscussionConfig(
+    presetId: String,
+    maxRounds: Int,
+    chairId: String,
+    participants: List<DraftDiscussionParticipant>,
+): DiscussionConfig = discussionConfig {
+    this.preset = presetId
+    this.maxRounds = maxRounds
+    this.chairParticipantId = chairId
+    this.participants += participants.map { p ->
+        discussionParticipant {
+            this.id = p.id
+            this.name = p.name.trim()
+            this.agent = p.agent
+            this.model = p.model
+            this.role = p.role
+        }
+    }
+}
 
 fun minParticipantsForMode(mode: DiscussionMode): Int =
     maxOf(2, mode.rolesList.sumOf { it.minCount })
@@ -224,6 +266,7 @@ fun applyMentionCompletion(text: String, name: String): String {
 @Composable
 fun DiscussionSetupSection(
     agents: List<Agent>,
+    hasWorkspace: Boolean,
     modes: List<DiscussionModeInfo>,
     modesLoading: Boolean,
     selectedMode: DiscussionMode?,
@@ -231,8 +274,12 @@ fun DiscussionSetupSection(
     maxRounds: Int,
     chairId: String,
     participants: List<DraftDiscussionParticipant>,
+    previewGraph: DiscussionGraph?,
+    previewError: String?,
+    previewLoading: Boolean,
     onSelectMode: (DiscussionMode) -> Unit,
     onAuthorMode: () -> Unit,
+    onEditMode: (DiscussionModeInfo) -> Unit,
     onTitleChange: (String) -> Unit,
     onMaxRoundsChange: (Int) -> Unit,
     onChairChange: (String) -> Unit,
@@ -242,27 +289,10 @@ fun DiscussionSetupSection(
     val enabled = agents.filter { it.unavailableReason.isEmpty() }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // Modes header + "Author a mode" button
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            SectionHeading("讨论模式", Modifier.weight(1f).padding(start = 0.dp))
-            PillChip(
-                label = "让智能体帮我写模式",
-                onClick = onAuthorMode,
-                leading = { Icon(Icons.Filled.AutoAwesome, null, Modifier.size(14.dp), tint = ClaudeClay) },
-                textColor = ClaudeClay,
-                containerColor = ClaudeClay.copy(alpha = 0.12f),
-                borderColor = ClaudeClay.copy(alpha = 0.35f),
-            )
-        }
+        SectionHeading("讨论模式", Modifier.fillMaxWidth().padding(start = 0.dp))
 
         if (modesLoading && modes.isEmpty()) {
             Muted("正在加载讨论模式…")
-        } else if (modes.isEmpty()) {
-            Muted("未找到讨论模式")
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (info in modes) {
@@ -270,7 +300,9 @@ fun DiscussionSetupSection(
                     val mode = info.mode
                     val selected = !broken && selectedMode != null && mode.id == selectedMode.id
                     val canEdit = !broken && discussionModeCanEdit(mode)
+                    val customized = info.source == "workspace" && info.overridesBuiltin
                     val modeTitle = mode.title.ifBlank { mode.id.ifBlank { info.path.ifBlank { "清单解析失败" } } }
+                    var menuOpen by remember(info.source, mode.id, info.path) { mutableStateOf(false) }
                     Column(
                         Modifier
                             .fillMaxWidth()
@@ -292,41 +324,79 @@ fun DiscussionSetupSection(
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Text(
-                                text = modeTitle,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = when {
-                                    broken -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    selected -> ClaudeClay
-                                    else -> MaterialTheme.colorScheme.onSurface
-                                },
-                            )
-                            Text(
-                                text = discussionModeSourceLabel(info.source),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.surface)
-                                    .border(1.dp, extra.ring, CircleShape)
-                                    .padding(horizontal = 6.dp, vertical = 1.dp),
-                            )
-                            if (canEdit) {
+                            FlowRow(
+                                Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
                                 Text(
-                                    text = "可写",
+                                    text = modeTitle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = when {
+                                        broken -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        selected -> ClaudeClay
+                                        else -> MaterialTheme.colorScheme.onSurface
+                                    },
+                                )
+                                Text(
+                                    text = discussionModeSourceLabel(info.source, info.overridesBuiltin),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = extra.warning,
+                                    color = if (customized) ClaudeClay else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier
                                         .clip(CircleShape)
-                                        .background(extra.warning.copy(alpha = 0.14f))
-                                        .border(1.dp, extra.warning.copy(alpha = 0.35f), CircleShape)
+                                        .background(if (customized) ClaudeClay.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface)
+                                        .border(
+                                            1.dp,
+                                            if (customized) ClaudeClay.copy(alpha = 0.35f) else extra.ring,
+                                            CircleShape,
+                                        )
                                         .padding(horizontal = 6.dp, vertical = 1.dp),
                                 )
+                                if (canEdit) {
+                                    Text(
+                                        text = "可写",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = extra.warning,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(extra.warning.copy(alpha = 0.14f))
+                                            .border(1.dp, extra.warning.copy(alpha = 0.35f), CircleShape)
+                                            .padding(horizontal = 6.dp, vertical = 1.dp),
+                                    )
+                                }
+                            }
+                            if (hasWorkspace && mode.id.isNotBlank()) {
+                                Box {
+                                    IconButton(
+                                        onClick = { menuOpen = true },
+                                        modifier = Modifier.size(26.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.MoreVert,
+                                            contentDescription = "更多操作",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = menuOpen,
+                                        onDismissRequest = { menuOpen = false },
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text("让智能体修改此模式") },
+                                            onClick = {
+                                                menuOpen = false
+                                                onEditMode(info)
+                                            },
+                                        )
+                                    }
+                                }
                             }
                         }
                         if (broken) {
@@ -343,6 +413,51 @@ fun DiscussionSetupSection(
                             )
                         }
                     }
+                }
+
+                // Dashed card for authoring a new custom mode via an agent
+                val dashColor = extra.ring
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .alpha(if (hasWorkspace) 1f else 0.55f)
+                        .clip(CardShape)
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.5f))
+                        .drawBehind {
+                            val strokePx = 1.dp.toPx()
+                            val dashPx = 6.dp.toPx()
+                            val gapPx = 4.dp.toPx()
+                            val radiusPx = 16.dp.toPx()
+                            drawRoundRect(
+                                color = dashColor,
+                                cornerRadius = CornerRadius(radiusPx, radiusPx),
+                                style = Stroke(
+                                    width = strokePx,
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(dashPx, gapPx), 0f),
+                                ),
+                            )
+                        }
+                        .clickable(enabled = hasWorkspace) { onAuthorMode() }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(15.dp), tint = ClaudeClay)
+                        Text(
+                            text = "新建自定义模式",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    Text(
+                        text = if (hasWorkspace) "让智能体编写自定义讨论模式" else "请先选择工作区",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
@@ -572,6 +687,16 @@ fun DiscussionSetupSection(
                     }
                 }
             }
+
+            DiscussionGraphCard(
+                graph = previewGraph,
+                title = "流程预览",
+                note = "示意，实际以讨论为准",
+                buttonLabel = "查看流程图",
+                dialogTitle = "流程预览（示意）",
+                error = previewError,
+                loading = previewLoading,
+            )
         }
     }
 }

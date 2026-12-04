@@ -32,17 +32,43 @@ function drop(keep: (key: string) => boolean) {
   useReviewStore.setState((s) => ({ byWs: Object.fromEntries(Object.entries(s.byWs).filter(([k]) => keep(k))) }));
 }
 
-/** Fetches a workspace's files; an answer older than what the store holds, or for a device signed out since, is dropped. */
-async function loadReview(nodeId: string, workspace: string) {
-  const epoch = storeEpoch();
-  const review = (await nodeApi(nodeId).review.getReview({ workspace })).review!;
+function putReview(nodeId: string, workspace: string, review: Review) {
   const key = wsKey(nodeId, workspace);
   const held = useReviewStore.getState().byWs[key]?.review;
-  if (epoch !== storeEpoch() || (held && held.rev > review.rev)) return;
+  if (held && held.rev > review.rev) return;
   const sum = (f: (x: Review["files"][number]) => number) => review.files.reduce((n, x) => n + f(x), 0);
   useReviewStore.setState((s) => ({
     byWs: { ...s.byWs, [key]: { rev: review.rev, files: review.files.length, added: sum((x) => x.added), removed: sum((x) => x.removed), review } },
   }));
+}
+
+/** Fetches a workspace's files; an answer older than what the store holds, or for a device signed out since, is dropped. */
+async function loadReview(nodeId: string, workspace: string) {
+  const epoch = storeEpoch();
+  const review = (await nodeApi(nodeId).review.getReview({ workspace })).review!;
+  if (epoch !== storeEpoch()) return;
+  putReview(nodeId, workspace, review);
+}
+
+/** Paths currently awaiting review in workspace; reuses the store when up to date, otherwise fetches once. */
+// Asks the node every time: it recomputes the review on request, so a file changed on disk outside a turn counts too.
+export async function pendingReviewPaths(nodeId: string, workspace: string): Promise<Set<string>> {
+  const { review } = await nodeApi(nodeId).review.getReview({ workspace });
+  putReview(nodeId, workspace, review!);
+  return new Set(review!.files.map((f) => f.path));
+}
+
+/** Accepts touched workspace paths that were not already awaiting review before the operation. */
+export async function acceptUnreviewedPaths(
+  nodeId: string,
+  workspace: string,
+  pendingBefore: ReadonlySet<string>,
+  touchedPaths: readonly string[],
+): Promise<void> {
+  const paths = [...new Set(touchedPaths.filter((p) => p !== "" && !pendingBefore.has(p)))];
+  if (paths.length === 0) return;
+  const { review } = await nodeApi(nodeId).review.acceptFiles({ workspace, paths });
+  if (review) putReview(nodeId, workspace, review);
 }
 
 const load = (nodeId: string, workspace: string) => void attempt("无法加载待审阅的改动", () => loadReview(nodeId, workspace));

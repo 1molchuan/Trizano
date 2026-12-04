@@ -95,6 +95,15 @@ const (
 	// SessionServiceListDiscussionModesProcedure is the procedure name of the SessionService's
 	// ListDiscussionModes RPC.
 	SessionServiceListDiscussionModesProcedure = "/molchuan.node.v1.SessionService/ListDiscussionModes"
+	// SessionServicePreviewDiscussionProcedure is the procedure name of the SessionService's
+	// PreviewDiscussion RPC.
+	SessionServicePreviewDiscussionProcedure = "/molchuan.node.v1.SessionService/PreviewDiscussion"
+	// SessionServiceCreateDiscussionModeProcedure is the procedure name of the SessionService's
+	// CreateDiscussionMode RPC.
+	SessionServiceCreateDiscussionModeProcedure = "/molchuan.node.v1.SessionService/CreateDiscussionMode"
+	// SessionServiceDeleteDiscussionModeProcedure is the procedure name of the SessionService's
+	// DeleteDiscussionMode RPC.
+	SessionServiceDeleteDiscussionModeProcedure = "/molchuan.node.v1.SessionService/DeleteDiscussionMode"
 	// SessionServiceRegenerateSessionTitleProcedure is the procedure name of the SessionService's
 	// RegenerateSessionTitle RPC.
 	SessionServiceRegenerateSessionTitleProcedure = "/molchuan.node.v1.SessionService/RegenerateSessionTitle"
@@ -283,6 +292,27 @@ var (
 			Procedure:  SessionServiceListDiscussionModesProcedure,
 		}
 	})
+	sessionServicePreviewDiscussionSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_session_proto.Services().ByName("SessionService").Methods().ByName("PreviewDiscussion"),
+			Procedure:  SessionServicePreviewDiscussionProcedure,
+		}
+	})
+	sessionServiceCreateDiscussionModeSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_session_proto.Services().ByName("SessionService").Methods().ByName("CreateDiscussionMode"),
+			Procedure:  SessionServiceCreateDiscussionModeProcedure,
+		}
+	})
+	sessionServiceDeleteDiscussionModeSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_molchuan_node_v1_session_proto.Services().ByName("SessionService").Methods().ByName("DeleteDiscussionMode"),
+			Procedure:  SessionServiceDeleteDiscussionModeProcedure,
+		}
+	})
 	sessionServiceRegenerateSessionTitleSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -339,6 +369,12 @@ type SessionServiceClient interface {
 	ListSkills(context.Context, *v1.ListSkillsRequest) (*v1.ListSkillsResponse, error)
 	// Lists built-in, user, and workspace discussion modes, including broken ones with their error.
 	ListDiscussionModes(context.Context, *v1.ListDiscussionModesRequest) (*v1.ListDiscussionModesResponse, error)
+	// Runs the mode with fake participants (like `discuss modes --dry-run`) and returns the resulting tree as an illustration.
+	PreviewDiscussion(context.Context, *v1.PreviewDiscussionRequest) (*v1.PreviewDiscussionResponse, error)
+	// Writes a workspace override (same id) or a new mode into <workspace>/.molchuan/.
+	CreateDiscussionMode(context.Context, *v1.CreateDiscussionModeRequest) (*v1.CreateDiscussionModeResponse, error)
+	// Removes a workspace mode: deletes the override (restore default) or the custom mode.
+	DeleteDiscussionMode(context.Context, *v1.DeleteDiscussionModeRequest) (*v1.DeleteDiscussionModeResponse, error)
 	// Regenerates a concise session title from its conversation history.
 	RegenerateSessionTitle(context.Context, *v1.RegenerateSessionTitleRequest) (*v1.RegenerateSessionTitleResponse, error)
 }
@@ -396,6 +432,12 @@ type SessionServiceHandler interface {
 	ListSkills(context.Context, *v1.ListSkillsRequest) (*v1.ListSkillsResponse, error)
 	// Lists built-in, user, and workspace discussion modes, including broken ones with their error.
 	ListDiscussionModes(context.Context, *v1.ListDiscussionModesRequest) (*v1.ListDiscussionModesResponse, error)
+	// Runs the mode with fake participants (like `discuss modes --dry-run`) and returns the resulting tree as an illustration.
+	PreviewDiscussion(context.Context, *v1.PreviewDiscussionRequest) (*v1.PreviewDiscussionResponse, error)
+	// Writes a workspace override (same id) or a new mode into <workspace>/.molchuan/.
+	CreateDiscussionMode(context.Context, *v1.CreateDiscussionModeRequest) (*v1.CreateDiscussionModeResponse, error)
+	// Removes a workspace mode: deletes the override (restore default) or the custom mode.
+	DeleteDiscussionMode(context.Context, *v1.DeleteDiscussionModeRequest) (*v1.DeleteDiscussionModeResponse, error)
 	// Regenerates a concise session title from its conversation history.
 	RegenerateSessionTitle(context.Context, *v1.RegenerateSessionTitleRequest) (*v1.RegenerateSessionTitleResponse, error)
 }
@@ -431,6 +473,9 @@ func RegisterSessionServiceHandler(server *connect.Server, svc SessionServiceHan
 		connect.Method{Spec: sessionServiceRewindSessionSpec(), Handler: adapter.rewindSession},
 		connect.Method{Spec: sessionServiceListSkillsSpec(), Handler: adapter.listSkills},
 		connect.Method{Spec: sessionServiceListDiscussionModesSpec(), Handler: adapter.listDiscussionModes},
+		connect.Method{Spec: sessionServicePreviewDiscussionSpec(), Handler: adapter.previewDiscussion},
+		connect.Method{Spec: sessionServiceCreateDiscussionModeSpec(), Handler: adapter.createDiscussionMode},
+		connect.Method{Spec: sessionServiceDeleteDiscussionModeSpec(), Handler: adapter.deleteDiscussionMode},
 		connect.Method{Spec: sessionServiceRegenerateSessionTitleSpec(), Handler: adapter.regenerateSessionTitle},
 	)
 }
@@ -540,6 +585,18 @@ func (UnimplementedSessionServiceHandler) ListSkills(context.Context, *v1.ListSk
 
 func (UnimplementedSessionServiceHandler) ListDiscussionModes(context.Context, *v1.ListDiscussionModesRequest) (*v1.ListDiscussionModesResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SessionService.ListDiscussionModes is not implemented")
+}
+
+func (UnimplementedSessionServiceHandler) PreviewDiscussion(context.Context, *v1.PreviewDiscussionRequest) (*v1.PreviewDiscussionResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SessionService.PreviewDiscussion is not implemented")
+}
+
+func (UnimplementedSessionServiceHandler) CreateDiscussionMode(context.Context, *v1.CreateDiscussionModeRequest) (*v1.CreateDiscussionModeResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SessionService.CreateDiscussionMode is not implemented")
+}
+
+func (UnimplementedSessionServiceHandler) DeleteDiscussionMode(context.Context, *v1.DeleteDiscussionModeRequest) (*v1.DeleteDiscussionModeResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "molchuan.node.v1.SessionService.DeleteDiscussionMode is not implemented")
 }
 
 func (UnimplementedSessionServiceHandler) RegenerateSessionTitle(context.Context, *v1.RegenerateSessionTitleRequest) (*v1.RegenerateSessionTitleResponse, error) {
@@ -753,6 +810,30 @@ func (c *sessionServiceClient) ListSkills(ctx context.Context, req *v1.ListSkill
 func (c *sessionServiceClient) ListDiscussionModes(ctx context.Context, req *v1.ListDiscussionModesRequest) (*v1.ListDiscussionModesResponse, error) {
 	var res v1.ListDiscussionModesResponse
 	if err := c.client.CallUnary(ctx, sessionServiceListDiscussionModesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sessionServiceClient) PreviewDiscussion(ctx context.Context, req *v1.PreviewDiscussionRequest) (*v1.PreviewDiscussionResponse, error) {
+	var res v1.PreviewDiscussionResponse
+	if err := c.client.CallUnary(ctx, sessionServicePreviewDiscussionSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sessionServiceClient) CreateDiscussionMode(ctx context.Context, req *v1.CreateDiscussionModeRequest) (*v1.CreateDiscussionModeResponse, error) {
+	var res v1.CreateDiscussionModeResponse
+	if err := c.client.CallUnary(ctx, sessionServiceCreateDiscussionModeSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sessionServiceClient) DeleteDiscussionMode(ctx context.Context, req *v1.DeleteDiscussionModeRequest) (*v1.DeleteDiscussionModeResponse, error) {
+	var res v1.DeleteDiscussionModeResponse
+	if err := c.client.CallUnary(ctx, sessionServiceDeleteDiscussionModeSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -1074,6 +1155,42 @@ func (h sessionServiceHandler) listDiscussionModes(ctx context.Context, _ connec
 		return err
 	}
 	res, err := h.svc.ListDiscussionModes(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sessionServiceHandler) previewDiscussion(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.PreviewDiscussionRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.PreviewDiscussion(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sessionServiceHandler) createDiscussionMode(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CreateDiscussionModeRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CreateDiscussionMode(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sessionServiceHandler) deleteDiscussionMode(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DeleteDiscussionModeRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DeleteDiscussionMode(ctx, &req)
 	if err != nil {
 		return err
 	}

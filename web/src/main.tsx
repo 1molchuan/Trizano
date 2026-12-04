@@ -110,6 +110,8 @@ interface NewSessionSearch {
   node?: string;
   workspace?: string;
   worktree?: string;
+  kind?: "discussion";
+  mode?: string;
 }
 
 // Pathless layout route shared by `/` and `/s/$node/$session` so switching
@@ -127,6 +129,8 @@ const indexRoute = createRoute({
     ...(typeof search.node === "string" ? { node: search.node } : {}),
     ...(typeof search.workspace === "string" ? { workspace: search.workspace } : {}),
     ...(typeof search.worktree === "string" && search.worktree !== "" ? { worktree: search.worktree } : {}),
+    ...(search.kind === "discussion" ? { kind: "discussion" as const } : {}),
+    ...(typeof search.mode === "string" && search.mode !== "" ? { mode: search.mode } : {}),
   }),
   component: () => null,
 });

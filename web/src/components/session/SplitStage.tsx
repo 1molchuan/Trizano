@@ -117,13 +117,13 @@ export function SplitPaneMenu() {
 
 function contentKey(c: LeafContent): string {
   if (c.kind === "session") return `s:${c.nodeId}/${c.sessionName}`;
-  return `n:${c.nodeHint ?? ""}/${c.workspaceHint ?? ""}/${c.worktreeHint ?? ""}`;
+  return `n:${c.nodeHint ?? ""}/${c.workspaceHint ?? ""}/${c.worktreeHint ?? ""}/${c.kindHint ?? ""}/${c.modeHint ?? ""}`;
 }
 
 export function SplitStage() {
   const navigate = useNavigate();
   const params = useParams({ strict: false });
-  const search = useSearch({ strict: false }) as { node?: string; workspace?: string; worktree?: string; settings?: string };
+  const search = useSearch({ strict: false }) as { node?: string; workspace?: string; worktree?: string; kind?: "discussion"; mode?: string; settings?: string };
   const root = useSplitSession((s) => s.root);
   const focusedId = useSplitSession((s) => s.focusedId);
   const mobile = useIsMobile();
@@ -150,6 +150,8 @@ export function SplitStage() {
           ...(search.node ? { nodeHint: search.node } : {}),
           ...(search.workspace ? { workspaceHint: search.workspace } : {}),
           ...(search.worktree ? { worktreeHint: search.worktree } : {}),
+          ...(search.kind ? { kindHint: search.kind } : {}),
+          ...(search.mode ? { modeHint: search.mode } : {}),
         };
   const routeKey = contentKey(routeTarget);
 
@@ -185,7 +187,7 @@ export function SplitStage() {
         replace: true,
       }).finally(done);
     } else {
-      const { nodeHint, workspaceHint, worktreeHint } = focused.content;
+      const { nodeHint, workspaceHint, worktreeHint, kindHint, modeHint } = focused.content;
       void navigate({
         to: "/",
         search: (prev) => ({
@@ -193,6 +195,8 @@ export function SplitStage() {
           ...(nodeHint ? { node: nodeHint } : {}),
           ...(workspaceHint ? { workspace: workspaceHint } : {}),
           ...(worktreeHint ? { worktree: worktreeHint } : {}),
+          ...(kindHint ? { kind: kindHint } : {}),
+          ...(modeHint ? { mode: modeHint } : {}),
         }),
         replace: true,
       }).finally(done);
@@ -527,10 +531,12 @@ function SplitLeafView({
           />
         ) : (
           <NewSession
-            key={`${leaf.content.nodeHint ?? ""}/${leaf.content.workspaceHint ?? ""}/${leaf.content.worktreeHint ?? ""}`}
+            key={contentKey(leaf.content)}
             nodeHint={leaf.content.nodeHint}
             workspaceHint={leaf.content.workspaceHint}
             worktreeHint={leaf.content.worktreeHint}
+            kindHint={leaf.content.kindHint}
+            modeHint={leaf.content.modeHint}
             paneId={leaf.id}
             embedded={isMulti}
             onCreated={(nodeId, sessionName) => splitSession.replace(leaf.id, { kind: "session", nodeId, sessionName })}

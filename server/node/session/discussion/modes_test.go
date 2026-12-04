@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"connectrpc.com/connect/v2"
+
 	nodev1 "github.com/1molchuan/1molchuan-code/server/gen/molchuan/node/v1"
 )
 
@@ -224,9 +226,9 @@ func TestLoadModesCheckErrors(t *testing.T) {
 			manifest: `{ "modes": [
 				{ "id": "bad-syntax", "title": "语法错", "script": "bad.star", "roles": [{"id": "m", "minCount": 2}], "defaults": {"maxRounds": 3} }
 			] }`,
-			scripts:    map[string]string{"bad.star": "def run(room:\n    pass\n"},
+			scripts:    map[string]string{"bad.star": "def run(room)\n    pass\n"},
 			wantID:     "bad-syntax",
-			wantSubstr: "脚本语法错误",
+			wantSubstr: "bad.star:1:14: got newline",
 		},
 		{
 			name: "starlark resolve undefined name",
@@ -324,5 +326,129 @@ func TestLoadModesCheckErrors(t *testing.T) {
 				t.Fatalf("expected sibling ok-sib to succeed, got %+v", sibling)
 			}
 		})
+	}
+}
+
+func TestCreateAndDeleteModeOverrideBuiltin(t *testing.T) {
+	wsDir := t.TempDir()
+
+	res, err := CreateMode("", wsDir, &nodev1.CreateDiscussionModeRequest{
+		From:     "committee",
+		Override: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateMode override: %v", err)
+	}
+	if res.Id != "committee" || res.ManifestPath != ".molchuan/discussion-modes.json" || res.ScriptPath != ".molchuan/modes/committee.star" {
+		t.Fatalf("unexpected CreateMode response: %+v", res)
+	}
+
+	scriptDisk := filepath.Join(wsDir, filepath.FromSlash(res.ScriptPath))
+	if _, err := os.Stat(scriptDisk); err != nil {
+		t.Fatalf("expected script file %s to exist: %v", scriptDisk, err)
+	}
+
+	infos := LoadModes("", wsDir)
+	var comm *nodev1.DiscussionModeInfo
+	for _, info := range infos {
+		if info.GetMode().GetId() == "committee" {
+			comm = info
+			break
+		}
+	}
+	if comm == nil || comm.Error != "" || comm.Source != "workspace" || !comm.OverridesBuiltin {
+		t.Fatalf("expected workspace committee with overrides_builtin=true, got %+v", comm)
+	}
+
+	paths, err := DeleteMode(wsDir, "committee")
+	if err != nil {
+		t.Fatalf("DeleteMode: %v", err)
+	}
+	if _, err := os.Stat(scriptDisk); !os.IsNotExist(err) {
+		t.Fatalf("expected unreferenced script %s to be deleted, stat err=%v", scriptDisk, err)
+	}
+	manifestDisk := filepath.Join(wsDir, filepath.FromSlash(res.ManifestPath))
+	if _, err := os.Stat(manifestDisk); !os.IsNotExist(err) {
+		t.Fatalf("expected empty manifest %s to be deleted, stat err=%v", manifestDisk, err)
+	}
+	cfgDir := filepath.Join(wsDir, ".molchuan")
+	if _, err := os.Stat(cfgDir); !os.IsNotExist(err) {
+		t.Fatalf("expected empty .molchuan dir %s to be deleted, stat err=%v", cfgDir, err)
+	}
+	wantPaths := []string{res.ManifestPath, res.ScriptPath}
+	if len(paths) != len(wantPaths) || paths[0] != wantPaths[0] || paths[1] != wantPaths[1] {
+		t.Fatalf("DeleteMode paths = %v, want %v", paths, wantPaths)
+	}
+
+	infos = LoadModes("", wsDir)
+	comm = nil
+	for _, info := range infos {
+		if info.GetMode().GetId() == "committee" {
+			comm = info
+			break
+		}
+	}
+	if comm == nil || comm.Error != "" || comm.Source != "builtin" || comm.OverridesBuiltin {
+		t.Fatalf("expected restored builtin committee, got %+v", comm)
+	}
+}
+
+func TestCreateModePreservesManifestComments(t *testing.T) {
+	wsDir := t.TempDir()
+	manifestPath := filepath.Join(wsDir, ".molchuan", ManifestFilename)
+	writeTestFile(t, filepath.Join(wsDir, ".molchuan", "modes", "keep.star"), "def run(room):\n    pass\n")
+	writeTestFile(t, manifestPath, `{
+  // 仓库级自定义讨论模式清单
+  "modes": [
+    // 保留这条注释
+    {
+      "id": "keep-mode",
+      "title": "保留模式",
+      "script": "modes/keep.star",
+      "roles": [{ "id": "member", "label": "成员", "minCount": 2 }],
+      "defaults": { "maxRounds": 3 }
+    }
+  ]
+}
+`)
+
+	res, err := CreateMode("", wsDir, &nodev1.CreateDiscussionModeRequest{
+		Id:    "my-mode",
+		Title: "我的模式",
+	})
+	if err != nil {
+		t.Fatalf("CreateMode skeleton: %v", err)
+	}
+	if res.ScriptPath != ".molchuan/modes/my_mode.star" {
+		t.Fatalf("script_path = %q, want .molchuan/modes/my_mode.star", res.ScriptPath)
+	}
+
+	raw, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "// 仓库级自定义讨论模式清单") || !strings.Contains(string(raw), "// 保留这条注释") {
+		t.Fatalf("comments were not preserved:\n%s", raw)
+	}
+
+	infos := LoadModes("", wsDir)
+	mode, err := ResolveMode(infos, "my-mode")
+	if err != nil {
+		t.Fatalf("ResolveMode(my-mode): %v", err)
+	}
+	dr, err := DryRun(mode, DryRunOptions{Seed: 1})
+	if err != nil || dr.Err != nil {
+		t.Fatalf("skeleton dry-run failed: err=%v runErr=%v", err, dr.Err)
+	}
+}
+
+func TestCreateModeDuplicateIDAlreadyExists(t *testing.T) {
+	wsDir := t.TempDir()
+	_, err := CreateMode("", wsDir, &nodev1.CreateDiscussionModeRequest{
+		Id:    "committee",
+		Title: "重名圆桌",
+	})
+	if connect.CodeOf(err) != connect.CodeAlreadyExists {
+		t.Fatalf("err = %v (code=%v), want AlreadyExists", err, connect.CodeOf(err))
 	}
 }

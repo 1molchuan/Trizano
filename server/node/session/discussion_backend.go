@@ -190,28 +190,23 @@ func (b *localDiscussionBackend) WaitIdle(ctx context.Context, _, sessionName st
 	}
 }
 
-func (m *Manager) createDiscussion(ctx context.Context, req *nodev1.CreateSessionRequest) (*nodev1.Session, error) {
-	wsDir, err := m.workspaces.Path(req.Workspace)
+func (m *Manager) normalizeDiscussionConfig(workspace string, raw *nodev1.DiscussionConfig) (*nodev1.DiscussionConfig, *nodev1.DiscussionMode, error) {
+	wsDir, err := m.workspaces.Path(workspace)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if req.Model != "" || req.Mode != "" || req.Plan || len(req.Options) > 0 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, "讨论室不支持设置单个模型或模式")
+	if raw == nil {
+		return nil, nil, connect.NewError(connect.CodeInvalidArgument, "创建讨论室必须提供 discussion 配置")
 	}
-	if req.Discussion == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, "创建讨论室必须提供 discussion 配置")
-	}
-
-	modeID := strings.TrimSpace(req.Discussion.Preset)
+	modeID := strings.TrimSpace(raw.Preset)
 	if modeID == "" {
 		modeID = "committee"
 	}
 	mode, err := discussion.ResolveMode(discussion.LoadModes(m.NodeRoot(), wsDir), modeID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-
-	cfg, err := discussion.NormalizeAndValidateConfig(req.Discussion, mode, m.LocalNodeID(), func(agentID string) (string, error) {
+	cfg, err := discussion.NormalizeAndValidateConfig(raw, mode, m.LocalNodeID(), func(agentID string) (string, error) {
 		a, err := m.agent(agentID)
 		if err != nil {
 			return "", err
@@ -221,6 +216,56 @@ func (m *Manager) createDiscussion(ctx context.Context, req *nodev1.CreateSessio
 		}
 		return a.Title, nil
 	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return cfg, mode, nil
+}
+
+// PreviewDiscussion dry-runs a discussion configuration with fake participants
+// and returns the resulting discussion tree as a setup-page illustration.
+func (m *Manager) PreviewDiscussion(req *nodev1.PreviewDiscussionRequest) (*nodev1.DiscussionGraph, error) {
+	cfg, _, err := m.normalizeDiscussionConfig(req.Workspace, req.Discussion)
+	if err != nil {
+		return nil, err
+	}
+	res, err := discussion.DryRunConfig(cfg, 1, "（讨论议题）")
+	if err != nil {
+		return nil, err
+	}
+	if res.Err != nil {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "模式脚本执行失败：%v", res.Err)
+	}
+	for _, n := range res.Graph.Nodes {
+		n.ItemId = ""
+		n.Session = ""
+	}
+	return res.Graph, nil
+}
+
+// CreateDiscussionMode writes a workspace override or new custom mode into `<workspace>/.molchuan/`.
+func (m *Manager) CreateDiscussionMode(req *nodev1.CreateDiscussionModeRequest) (*nodev1.CreateDiscussionModeResponse, error) {
+	wsDir, err := m.workspaces.Path(req.Workspace)
+	if err != nil {
+		return nil, err
+	}
+	return discussion.CreateMode(m.NodeRoot(), wsDir, req)
+}
+
+// DeleteDiscussionMode removes a workspace mode override or custom mode from `<workspace>/.molchuan/`.
+func (m *Manager) DeleteDiscussionMode(req *nodev1.DeleteDiscussionModeRequest) ([]string, error) {
+	wsDir, err := m.workspaces.Path(req.Workspace)
+	if err != nil {
+		return nil, err
+	}
+	return discussion.DeleteMode(wsDir, req.Id)
+}
+
+func (m *Manager) createDiscussion(ctx context.Context, req *nodev1.CreateSessionRequest) (*nodev1.Session, error) {
+	if req.Model != "" || req.Mode != "" || req.Plan || len(req.Options) > 0 {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "讨论室不支持设置单个模型或模式")
+	}
+	cfg, mode, err := m.normalizeDiscussionConfig(req.Workspace, req.Discussion)
 	if err != nil {
 		return nil, err
 	}

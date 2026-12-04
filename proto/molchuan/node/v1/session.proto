@@ -56,6 +56,12 @@ service SessionService {
   rpc ListSkills(ListSkillsRequest) returns (ListSkillsResponse);
   // Lists built-in, user, and workspace discussion modes, including broken ones with their error.
   rpc ListDiscussionModes(ListDiscussionModesRequest) returns (ListDiscussionModesResponse);
+  // Runs the mode with fake participants (like `discuss modes --dry-run`) and returns the resulting tree as an illustration.
+  rpc PreviewDiscussion(PreviewDiscussionRequest) returns (PreviewDiscussionResponse);
+  // Writes a workspace override (same id) or a new mode into <workspace>/.molchuan/.
+  rpc CreateDiscussionMode(CreateDiscussionModeRequest) returns (CreateDiscussionModeResponse);
+  // Removes a workspace mode: deletes the override (restore default) or the custom mode.
+  rpc DeleteDiscussionMode(DeleteDiscussionModeRequest) returns (DeleteDiscussionModeResponse);
   // Regenerates a concise session title from its conversation history.
   rpc RegenerateSessionTitle(RegenerateSessionTitleRequest) returns (RegenerateSessionTitleResponse);
 }
@@ -171,6 +177,8 @@ message DiscussionModeInfo {
   string path = 3;
   // Non-empty when invalid; shown disabled with this text.
   string error = 4;
+  // True when a user or workspace mode has the same id as a built-in mode.
+  bool overrides_builtin = 5;
 }
 
 message ListDiscussionModesRequest {
@@ -179,6 +187,46 @@ message ListDiscussionModesRequest {
 
 message ListDiscussionModesResponse {
   repeated DiscussionModeInfo modes = 1;
+}
+
+message PreviewDiscussionRequest {
+  string workspace = 1;
+  // Same shape CreateSession takes.
+  DiscussionConfig discussion = 2;
+}
+
+message PreviewDiscussionResponse {
+  DiscussionGraph graph = 1;
+}
+
+message CreateDiscussionModeRequest {
+  string workspace = 1;
+  // Template mode id; empty uses the built-in blank skeleton.
+  string from = 2;
+  // True: same id as `from` (from must be builtin or user); false: new mode.
+  bool override = 3;
+  // New mode id (override = false).
+  string id = 4;
+  // New mode title (override = false).
+  string title = 5;
+}
+
+message CreateDiscussionModeResponse {
+  // Workspace-relative, e.g. ".molchuan/discussion-modes.json".
+  string manifest_path = 1;
+  // Workspace-relative, e.g. ".molchuan/modes/committee.star".
+  string script_path = 2;
+  string id = 3;
+}
+
+message DeleteDiscussionModeRequest {
+  string workspace = 1;
+  string id = 2;
+}
+
+message DeleteDiscussionModeResponse {
+  // Workspace-relative paths modified or deleted (manifest and script).
+  repeated string paths = 1;
 }
 
 message DiscussionParticipant {

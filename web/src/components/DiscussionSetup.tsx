@@ -1,52 +1,142 @@
-import { AlertCircleIcon, CrownIcon, PlusIcon, SparklesIcon, Trash2Icon, UsersIcon } from "lucide-react";
+import { ConnectError } from "@connectrpc/connect";
+import { useNavigate } from "@tanstack/react-router";
+import { AlertCircleIcon, CrownIcon, EllipsisIcon, PlusIcon, Trash2Icon, UsersIcon } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 
 import type { Agent } from "@molchuan/proto/node/v1/agent";
+import type { DiscussionGraph } from "@molchuan/proto/node/v1/item";
 import type { DiscussionMode, DiscussionModeInfo } from "@molchuan/proto/node/v1/session";
 
 import { AgentIcon } from "~/components/AgentIcon";
+import { DiscussionModeCreateDialog, type CreateModeTab } from "~/components/DiscussionModeCreateDialog";
+import { ideLink } from "~/components/ide/route";
+import { closeFileTab } from "~/components/panes/files/FileEditor";
+import { DiscussionGraphCard } from "~/components/session/timeline/DiscussionGraphCard";
 import { Button } from "~/components/ui/button";
+import { confirm } from "~/components/ui/confirm";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import {
+  brokenModeEditTarget,
   defaultDiscussionForMode,
   maxParticipantsForMode,
   minParticipantsForMode,
   modeHasEditableRole,
   modeSourceLabel,
   pickDefaultRole,
+  toDiscussionConfig,
   validateDiscussionParticipants,
+  workspaceModeScriptPath,
   type DraftDiscussion,
   type DraftParticipant,
 } from "~/lib/discussion";
 import { cn } from "~/lib/utils";
+import { nodeApi } from "~/rpc/client";
+import { wsKey } from "~/state/panes";
+import { acceptUnreviewedPaths, pendingReviewPaths, watchReview } from "~/state/review";
+import { attempt } from "~/state/toast";
+
+const PREVIEW_DEBOUNCE_MS = 400;
 
 /**
  * Compact Claude-warm configuration surface for launching a multi-agent
  * discussion room from the New Session page.
  */
 export function DiscussionSetup({
+  nodeId,
+  workspace,
   agents,
   modes,
+  modesVersion,
   loading,
   selectedMode,
   value,
   onSelectMode,
   onChange,
-  onAuthorMode,
+  onModesChanged,
 }: {
+  nodeId: string | undefined;
+  workspace: string | undefined;
   agents: Agent[];
   modes: DiscussionModeInfo[];
+  modesVersion: number;
   loading: boolean;
   selectedMode: DiscussionMode | undefined;
   value: DraftDiscussion | null;
   onSelectMode: (mode: DiscussionMode) => void;
   onChange: (next: DraftDiscussion) => void;
-  onAuthorMode: () => void;
+  onModesChanged: () => void;
 }) {
+  const navigate = useNavigate();
   const enabledAgents = agents.filter((a) => a.unavailableReason === "");
   const editable = selectedMode ? modeHasEditableRole(selectedMode) : false;
   const minParticipants = selectedMode ? minParticipantsForMode(selectedMode) : 2;
   const maxParticipants = selectedMode ? maxParticipantsForMode(selectedMode) : null;
   const validationError =
     selectedMode && value ? validateDiscussionParticipants(selectedMode, value.participants) : null;
+
+  const validModes = useMemo(
+    () =>
+      modes
+        .filter((info): info is DiscussionModeInfo & { mode: DiscussionMode } => info.error === "" && info.mode !== undefined)
+        .map((info) => info.mode),
+    [modes],
+  );
+  const hasWorkspaceManifest = modes.some((m) => m.source === "workspace");
+
+  const [createDialog, setCreateDialog] = useState<{ open: boolean; tab: CreateModeTab; template: string }>({
+    open: false,
+    tab: "agent",
+    template: "",
+  });
+
+  const [preview, setPreview] = useState<{
+    graph: DiscussionGraph | undefined;
+    error: string | null;
+    loading: boolean;
+  }>({ graph: undefined, error: null, loading: false });
+
+  const previewPayload = useMemo(
+    () => (nodeId && workspace && value ? toDiscussionConfig(value) : null),
+    [nodeId, workspace, value?.preset, value?.maxRounds, value?.chairId, value?.participants],
+  );
+  const previewKey = useMemo(
+    () => (previewPayload ? JSON.stringify({ nodeId, workspace, modesVersion, discussion: previewPayload }) : ""),
+    [nodeId, workspace, modesVersion, previewPayload],
+  );
+
+  // Keep the workspace's pending review list loaded so mode create/delete only auto-accepts newly touched files.
+  useEffect(() => (nodeId && workspace ? watchReview(nodeId, workspace) : undefined), [nodeId, workspace]);
+
+  // Clear stale preview when switching machine or workspace.
+  useEffect(() => {
+    setPreview({ graph: undefined, error: null, loading: false });
+  }, [nodeId, workspace]);
+
+  // Debounce PreviewDiscussion requests by 400ms while preserving the previous graph during loads.
+  useEffect(() => {
+    if (!previewKey || !nodeId || !workspace || !previewPayload) {
+      setPreview({ graph: undefined, error: null, loading: false });
+      return;
+    }
+    let cancelled = false;
+    setPreview((prev) => ({ ...prev, loading: true }));
+    const timer = setTimeout(() => {
+      void nodeApi(nodeId)
+        .sessions.previewDiscussion({ workspace, discussion: previewPayload })
+        .then((res) => {
+          if (cancelled) return;
+          setPreview({ graph: res.graph!, error: null, loading: false });
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          setPreview((prev) => ({ ...prev, error: ConnectError.from(err).rawMessage, loading: false }));
+        });
+    }, PREVIEW_DEBOUNCE_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [previewKey]);
 
   const switchMode = (mode: DiscussionMode) => {
     onSelectMode(mode);
@@ -93,6 +183,82 @@ export function DiscussionSetup({
     onChange({ ...value, participants: next, chairId });
   };
 
+  const overrideMode = async (mode: DiscussionMode, fromUser: boolean) => {
+    if (!nodeId || !workspace) return;
+    const name = mode.title || mode.id;
+    const yes = await confirm(
+      fromUser
+        ? {
+            title: "复制到当前仓库以编辑",
+            description: `将在当前仓库 .molchuan/ 创建用户级模式「${name}」的副本，在这个仓库里替代用户级版本。之后对用户级版本的修改不会同步到这个副本，删除副本即可恢复使用用户级版本；已有讨论室不受影响。`,
+            action: "创建并编辑",
+          }
+        : {
+            title: "自定义此模式",
+            description: `将在当前仓库 .molchuan/ 创建「${name}」的覆盖副本。后续内置模式更新不会自动合并，随时可「恢复默认」；已有讨论室不受影响。`,
+            action: "创建并编辑",
+          },
+    );
+    if (!yes) return;
+    const res = await attempt("无法创建覆盖副本", async () => {
+      const pendingBefore = await pendingReviewPaths(nodeId, workspace);
+      const created = await nodeApi(nodeId).sessions.createDiscussionMode({ workspace, from: mode.id, override: true });
+      await acceptUnreviewedPaths(nodeId, workspace, pendingBefore, [created.manifestPath, created.scriptPath]);
+      return created;
+    });
+    if (!res) return;
+    onModesChanged();
+    void navigate(ideLink(nodeId, workspace, undefined, { file: res.scriptPath, mode: res.id }));
+  };
+
+  const restoreDefaultMode = async (mode: DiscussionMode) => {
+    if (!nodeId || !workspace) return;
+    const yes = await confirm({
+      title: "恢复默认",
+      description: `将从 .molchuan/discussion-modes.json 移除「${mode.title || mode.id}」的覆盖并恢复内置版本；已有讨论室不受影响。`,
+      action: "恢复默认",
+      destructive: true,
+    });
+    if (!yes) return;
+    const res = await attempt("无法恢复默认", async () => {
+      const pendingBefore = await pendingReviewPaths(nodeId, workspace);
+      const deleted = await nodeApi(nodeId).sessions.deleteDiscussionMode({ workspace, id: mode.id });
+      await acceptUnreviewedPaths(nodeId, workspace, pendingBefore, deleted.paths);
+      return deleted;
+    });
+    if (!res) return;
+    await closeRemovedTabs(res.paths);
+    onModesChanged();
+  };
+
+  // The node removes the script, and the manifest too once the workspace has no mode left: close their editor tabs.
+  const closeRemovedTabs = async (paths: readonly string[]) => {
+    const lastWorkspaceMode = modes.filter((m) => m.source === "workspace").length === 1;
+    for (const p of paths) {
+      if (p.endsWith(".star") || lastWorkspaceMode) await closeFileTab(wsKey(nodeId!, workspace!), p);
+    }
+  };
+
+  const deleteCustomMode = async (mode: DiscussionMode) => {
+    if (!nodeId || !workspace) return;
+    const yes = await confirm({
+      title: "删除模式",
+      description: `将从 .molchuan/discussion-modes.json 删除「${mode.title || mode.id}」及其未被引用的脚本文件；已有讨论室不受影响。`,
+      action: "删除",
+      destructive: true,
+    });
+    if (!yes) return;
+    const res = await attempt("无法删除模式", async () => {
+      const pendingBefore = await pendingReviewPaths(nodeId, workspace);
+      const deleted = await nodeApi(nodeId).sessions.deleteDiscussionMode({ workspace, id: mode.id });
+      await acceptUnreviewedPaths(nodeId, workspace, pendingBefore, deleted.paths);
+      return deleted;
+    });
+    if (!res) return;
+    await closeRemovedTabs(res.paths);
+    onModesChanged();
+  };
+
   return (
     <div className="surface-card mb-3 rounded-card border border-clay/25 bg-card/85 p-3.5 shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5">
@@ -114,22 +280,10 @@ export function DiscussionSetup({
             </span>
           )}
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="chip"
-          onClick={onAuthorMode}
-          className="gap-1 border-clay/30 text-clay hover:bg-clay/10"
-        >
-          <SparklesIcon className="size-3" />
-          <span>让智能体帮我写模式</span>
-        </Button>
       </div>
 
       {loading && modes.length === 0 ? (
         <p className="py-3 text-center text-muted-foreground text-xs">正在加载讨论模式…</p>
-      ) : modes.length === 0 ? (
-        <p className="py-3 text-center text-muted-foreground text-xs">未找到讨论模式</p>
       ) : (
         <div className="mb-3 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
           {modes.map((info, idx) => {
@@ -138,54 +292,186 @@ export function DiscussionSetup({
             const active = !broken && mode !== undefined && mode.id === selectedMode?.id;
             const canEdit = !broken && mode !== undefined && modeHasEditableRole(mode);
             const title = mode?.title || mode?.id || info.path || "清单解析失败";
+            const customized = info.source === "workspace" && info.overridesBuiltin;
             return (
-              <button
+              <div
                 key={`${info.source}:${mode?.id ?? ""}:${idx}`}
-                type="button"
-                disabled={broken}
-                onClick={() => {
-                  if (!broken && mode) switchMode(mode);
-                }}
                 className={cn(
-                  "flex flex-col items-start gap-1 rounded-lg border px-2.5 py-2 text-left transition-colors",
+                  "group relative flex flex-col rounded-lg border transition-colors",
                   broken
-                    ? "cursor-not-allowed border-border/60 bg-muted/40 opacity-60"
+                    ? "border-border/60 bg-muted/40 opacity-75"
                     : active
-                      ? "cursor-pointer border-clay/50 bg-clay/10"
-                      : "cursor-pointer border-border/80 bg-background/60 hover:bg-accent",
+                      ? "border-clay/50 bg-clay/10"
+                      : "border-border/80 bg-background/60 hover:bg-accent",
                 )}
               >
-                <div className="flex w-full flex-wrap items-center gap-1.5">
-                  <span
-                    className={cn(
-                      "font-medium text-xs",
-                      broken ? "text-muted-foreground" : active ? "text-clay" : "text-foreground",
-                    )}
-                  >
-                    {title}
-                  </span>
-                  <span className="rounded-full border border-border/80 bg-background/70 px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                    {modeSourceLabel(info.source)}
-                  </span>
-                  {canEdit && (
-                    <span className="rounded-full border border-amber-500/35 bg-amber-500/12 px-1.5 py-0.5 text-[10px] text-amber-700 dark:text-amber-300">
-                      可写
-                    </span>
+                <button
+                  type="button"
+                  disabled={broken}
+                  onClick={() => {
+                    if (!broken && mode) switchMode(mode);
+                  }}
+                  className={cn(
+                    "flex w-full flex-1 flex-col items-start gap-1 px-2.5 py-2 text-left outline-none",
+                    !broken && nodeId && workspace && "pe-8",
+                    broken ? "cursor-not-allowed" : "cursor-pointer",
                   )}
-                </div>
-                {broken ? (
-                  <p className="flex items-start gap-1 break-all text-[11px] text-destructive">
-                    <AlertCircleIcon className="mt-0.5 size-3 shrink-0" />
-                    <span>{info.error}</span>
-                  </p>
-                ) : (
-                  mode?.description && (
-                    <p className="line-clamp-2 text-[11px] text-muted-foreground">{mode.description}</p>
-                  )
+                >
+                  <div className="flex w-full flex-wrap items-center gap-1.5">
+                    <span
+                      className={cn(
+                        "font-medium text-xs",
+                        broken ? "text-muted-foreground" : active ? "text-clay" : "text-foreground",
+                      )}
+                    >
+                      {title}
+                    </span>
+                    <span
+                      className={cn(
+                        "rounded-full border px-1.5 py-0.5 text-[10px]",
+                        customized
+                          ? "border-clay/35 bg-clay/10 text-clay"
+                          : "border-border/80 bg-background/70 text-muted-foreground",
+                      )}
+                    >
+                      {modeSourceLabel(info.source, info.overridesBuiltin)}
+                    </span>
+                    {canEdit && (
+                      <span className="rounded-full border border-amber-500/35 bg-amber-500/12 px-1.5 py-0.5 text-[10px] text-amber-700 dark:text-amber-300">
+                        可写
+                      </span>
+                    )}
+                  </div>
+                  {broken ? (
+                    <p className="flex items-start gap-1 break-all text-[11px] text-destructive">
+                      <AlertCircleIcon className="mt-0.5 size-3 shrink-0" />
+                      <span>{info.error}</span>
+                    </p>
+                  ) : (
+                    mode?.description && (
+                      <p className="line-clamp-2 text-[11px] text-muted-foreground">{mode.description}</p>
+                    )
+                  )}
+                </button>
+
+                {broken && info.source === "workspace" && nodeId && workspace && (
+                  <div className="px-2.5 pb-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="chip"
+                      onClick={() => {
+                        const target = brokenModeEditTarget(info.error);
+                        void navigate(
+                          ideLink(nodeId, workspace, undefined, {
+                            file: target.file,
+                            line: target.line,
+                            mode: mode?.id || undefined,
+                          }),
+                        );
+                      }}
+                      className="h-6 border-destructive/35 px-2 text-destructive text-[11px] hover:bg-destructive/10"
+                    >
+                      在 IDE 中修复
+                    </Button>
+                  </div>
                 )}
-              </button>
+
+                {!broken && mode && nodeId && workspace && (
+                  <div className="absolute end-1.5 top-1.5">
+                    <Menu>
+                      <MenuTrigger
+                        aria-label={`${title} 更多操作`}
+                        className={cn(
+                          "flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent data-popup-open:text-foreground data-popup-open:opacity-100",
+                          active ? "opacity-90" : "opacity-40 group-hover:opacity-100",
+                        )}
+                      >
+                        <EllipsisIcon className="size-3.5" />
+                      </MenuTrigger>
+                      <MenuPopup align="end" className="w-48">
+                        {info.source === "builtin" && (
+                          <>
+                            <MenuItem onClick={() => void overrideMode(mode, false)}>自定义此模式</MenuItem>
+                            <MenuItem
+                              onClick={() =>
+                                setCreateDialog({ open: true, tab: "manual", template: mode.id })
+                              }
+                            >
+                              基于此新建模式
+                            </MenuItem>
+                          </>
+                        )}
+                        {info.source === "workspace" && (
+                          <>
+                            <MenuItem
+                              onClick={() =>
+                                void navigate(
+                                  ideLink(nodeId, workspace, undefined, {
+                                    file: workspaceModeScriptPath(mode.script),
+                                    mode: mode.id,
+                                  }),
+                                )
+                              }
+                            >
+                              在 IDE 中编辑
+                            </MenuItem>
+                            <MenuItem
+                              onClick={() =>
+                                setCreateDialog({ open: true, tab: "manual", template: mode.id })
+                              }
+                            >
+                              基于此新建模式
+                            </MenuItem>
+                            <MenuSeparator />
+                            {info.overridesBuiltin ? (
+                              <MenuItem variant="destructive" onClick={() => void restoreDefaultMode(mode)}>
+                                恢复默认
+                              </MenuItem>
+                            ) : (
+                              <MenuItem variant="destructive" onClick={() => void deleteCustomMode(mode)}>
+                                删除模式
+                              </MenuItem>
+                            )}
+                          </>
+                        )}
+                        {info.source === "user" && (
+                          <>
+                            <MenuItem onClick={() => void overrideMode(mode, true)}>复制到当前仓库以编辑</MenuItem>
+                            <MenuSeparator />
+                            <p className="px-2 py-1 text-[11px] text-muted-foreground">
+                              用户级配置位于工作区外
+                            </p>
+                          </>
+                        )}
+                      </MenuPopup>
+                    </Menu>
+                  </div>
+                )}
+              </div>
             );
           })}
+
+          <button
+            type="button"
+            disabled={!nodeId || !workspace}
+            title={!workspace ? "请先选择工作区" : undefined}
+            onClick={() => setCreateDialog({ open: true, tab: "agent", template: "" })}
+            className={cn(
+              "flex flex-col items-start justify-center gap-1 rounded-lg border border-dashed px-2.5 py-2 text-left transition-colors",
+              nodeId && workspace
+                ? "cursor-pointer border-border/80 bg-background/40 hover:border-clay/50 hover:bg-clay/5"
+                : "cursor-not-allowed border-border/60 bg-muted/30 opacity-60",
+            )}
+          >
+            <span className="inline-flex items-center gap-1.5 font-medium text-foreground text-xs">
+              <PlusIcon className="size-3.5 text-clay" />
+              <span>新建自定义模式</span>
+            </span>
+            <span className="text-[11px] text-muted-foreground">
+              {workspace ? "让智能体编写，或在 IDE 手动创建" : "请先选择工作区"}
+            </span>
+          </button>
         </div>
       )}
 
@@ -336,7 +622,32 @@ export function DiscussionSetup({
               </Button>
             )}
           </div>
+
+          <DiscussionGraphCard
+            graph={preview.graph}
+            title="流程预览"
+            note="示意，实际以讨论为准"
+            buttonLabel="查看流程图"
+            dialogTitle="流程预览（示意）"
+            error={preview.error}
+            loading={preview.loading}
+            className="mt-3 bg-background/60"
+          />
         </>
+      )}
+
+      {nodeId && workspace && (
+        <DiscussionModeCreateDialog
+          open={createDialog.open}
+          onOpenChange={(open) => setCreateDialog((prev) => ({ ...prev, open }))}
+          initialTab={createDialog.tab}
+          initialTemplate={createDialog.template}
+          nodeId={nodeId}
+          workspace={workspace}
+          validModes={validModes}
+          hasWorkspaceManifest={hasWorkspaceManifest}
+          onCreated={onModesChanged}
+        />
       )}
     </div>
   );
