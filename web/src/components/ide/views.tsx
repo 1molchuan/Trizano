@@ -105,7 +105,13 @@ export function ExplorerView({ nodeId, workspace, active }: { nodeId: string; wo
         />
       )}
       <div className="min-h-0 flex-1">
-        <FileTree nodeId={nodeId} wsKey={key} workspace={workspace} active={active} onOpen={(path) => panes.showFile(key, path)} />
+        <FileTree
+          nodeId={nodeId}
+          wsKey={key}
+          workspace={workspace}
+          active={active}
+          onOpen={(path, preview) => (preview ? panes.previewFile(key, path) : panes.showFile(key, path))}
+        />
       </div>
     </div>
   );

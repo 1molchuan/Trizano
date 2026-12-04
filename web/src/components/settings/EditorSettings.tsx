@@ -5,7 +5,7 @@ import { defaultEditorHost, EDITORS } from "~/lib/openIn";
 import { setSetting, useSetting } from "~/lib/settings";
 import { useAppStore } from "~/state/store";
 
-import { SettingSelect, TextField } from "./controls";
+import { SettingSelect, SettingSwitch, TextField } from "./controls";
 import { useOnlineNodes } from "./nodes";
 import { SettingsEmpty, SettingsRow, SettingsSection } from "./SettingsSection";
 
@@ -13,7 +13,42 @@ export function EditorSettings() {
   const online = useOnlineNodes();
   return (
     <>
-      <SettingsSection title="编辑器">
+      <SettingsSection title="内置编辑器">
+        <SettingsRow
+          id="editor-tab-size"
+          title="缩进宽度"
+          description="每个制表位对应的空格数。文件已有缩进时按文件自己的来，这里只在看不出来时生效。"
+          setting="editorTabSize"
+          control={
+            <SettingSelect
+              setting="editorTabSize"
+              options={([2, 4, 8] as const).map((n) => ({ value: n, label: `${n} 格` }))}
+            />
+          }
+        />
+        <SettingsRow
+          id="editor-insert-spaces"
+          title="使用空格缩进"
+          description="按 Tab 键时插入空格，关闭则插入制表符。同样只在看不出文件用哪种缩进时生效。"
+          setting="editorInsertSpaces"
+          control={<SettingSwitch setting="editorInsertSpaces" aria-label="使用空格缩进" />}
+        />
+        <SettingsRow
+          id="editor-minimap"
+          title="小地图"
+          description="在编辑器右侧显示代码缩略图。"
+          setting="editorMinimap"
+          control={<SettingSwitch setting="editorMinimap" aria-label="小地图" />}
+        />
+        <SettingsRow
+          id="editor-sticky-scroll"
+          title="粘性滚动"
+          description="滚动时在顶部固定当前所在的作用域标题。"
+          setting="editorStickyScroll"
+          control={<SettingSwitch setting="editorStickyScroll" aria-label="粘性滚动" />}
+        />
+      </SettingsSection>
+      <SettingsSection title="外部编辑器">
         <SettingsRow
           id="editor"
           title="首选编辑器"
