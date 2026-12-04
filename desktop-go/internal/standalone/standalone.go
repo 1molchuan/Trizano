@@ -340,8 +340,9 @@ func pickListener(preferred uint16, listenAll bool) (net.Listener, uint16, error
 	return nil, 0, fmt.Errorf("端口 %d 附近均被占用，请换一个端口号", preferred)
 }
 
-// stopStaleHub stops a hub left holding hubDir by an earlier run (e.g. a
-// crashed Tauri sidecar) and removes stale hub.lock / hub.pid files.
+// stopStaleHub stops a hub left holding hubDir by an earlier run (including a
+// leftover sidecar from the retired Tauri desktop) and removes stale hub.lock /
+// hub.pid files.
 func stopStaleHub(ctx context.Context, hubDir string) error {
 	if err := waitStaleLock(ctx, filepath.Join(hubDir, "hub.lock"), filepath.Join(hubDir, "hub.pid")); err != nil {
 		return err

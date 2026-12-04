@@ -106,7 +106,7 @@ function ColumnHeader(
   const flushEnd = (p.flushRight ?? true) && showToggle;
   return (
     <header
-      data-tauri-drag-region={drag ? "" : undefined}
+      data-drag-region={drag ? "" : undefined}
       onMouseDown={drag ? onDesktopDragMouseDown : undefined}
       onDoubleClick={
         drag

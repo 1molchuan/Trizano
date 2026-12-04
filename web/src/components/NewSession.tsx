@@ -315,7 +315,7 @@ export function NewSession({
     <div ref={setPage} className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
       {/* Unified Codex Desktop topbar */}
       <header
-        data-tauri-drag-region={drag ? "" : undefined}
+        data-drag-region={drag ? "" : undefined}
         onMouseDown={drag ? onDesktopDragMouseDown : undefined}
         className={cn(
           "glass-header hairline-b @container/header flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-divider border-b px-3 sm:px-4",

@@ -10,7 +10,7 @@
 
 | 需求 | 落点 |
 |---|---|
-| 1. 前端暴露在本地 web 端口，便于端口映射远程访问 | hub 直接在 `127.0.0.1:47900` 提供 Web UI 和 API，不需要像 ccd 那样给 Electron 打补丁。Tauri 桌面端用的也是同一份 Web 前端（§4.6） |
+| 1. 前端暴露在本地 web 端口，便于端口映射远程访问 | hub 直接在 `127.0.0.1:47900` 提供 Web UI 和 API，不需要像 ccd 那样给 Electron 打补丁。MyGo 桌面端用的也是同一份 Web 前端（§4.6） |
 | 2. 会话中可自由启动多种智能体，协议参考 Moshi / paseo | node 上的驱动层：`claude`、`codex`、`acp`（覆盖 agy、opencode、copilot 等），每个驱动还能在终端里打开智能体的原生界面；会话里的智能体可以互相委派任务（§5） |
 | 3. 必须有 GUI，设备管理学 t3code | Web UI fork 自 t3code `v0.0.22` 的 `apps/web`，层级为 设备 → 工作区 → 会话（§4.4） |
 | 4. UI 风格接近 t3code | 保留 t3code 的布局、组件与交互；按其 `TRADEMARK.md` 换品牌名、logo 与主色（§4.4） |
@@ -53,7 +53,7 @@
 
 - **hub（`trizano-carbon`）**：只在 Mac mini 上运行。负责授权、对外 API、Web UI 静态资源、节点注册与连接、事件聚合，以及跨节点的委派转发和用量汇总。它不直接跑智能体。
 - **node（`trizano-h3`）**：每台机器一个，Mac mini 自己也有一个。负责智能体进程、PTY、文件、git，以及会话的显示模型。它不对外开端口，只监听两个本机 unix socket：属主通道 `~/.trizano/node/run/node.sock`（0600，供 `attach` 和 `admin` 应急 CLI 使用，`SystemService.Shutdown` 仅认此通道）和智能体编排通道 `~/.trizano/node/orch/s.sock`（0600，同目录下放 `trizano-h3` CLI 副本，仅开放 `/internal/orch/*`，沙箱只挂载 `orch/`）。
-- **客户端**：浏览器里的 Web、Tauri 桌面端（内嵌同一份 Web 前端）和 Android。它们只连 hub。
+- **客户端**：浏览器里的 Web、MyGo 桌面端（内嵌同一份 Web 前端）和 Android。它们只连 hub。
 
 ## 3. 关键决策
 
@@ -140,13 +140,13 @@ hub 和 node 都是 Go 写的静态二进制（`CGO_ENABLED=0`）。
   - 换品牌：名称（Trizano）、图标（正四面体 CT₄ 分子）、配色和字体都换掉，不用 T3 的资源。配色是内置的多套预设，默认 `codex`，另有 `claude`、`claude-code`、`oled` 等，也可以自定义（见 `web/src/hooks/useTheme.ts`）；默认字体是 Maple Mono。
 - `web/LICENSE-t3code` 按 MIT 要求保留 t3code 的版权与许可声明。
 
-### D10 桌面端用 Tauri v2
+### D10 桌面端用 MyGo
 
-原计划从 t3code 的 `apps/desktop` 精简出一个 Electron 壳，实际改用 Tauri v2（`desktop/`，品牌 Trizano），不用随包带 Chromium，安装包小。桌面端和浏览器用同一份 Web 前端，有两种模式：
+原计划从 t3code 的 `apps/desktop` 精简出一个 Electron 壳，实际用 MyGo（`desktop-go/`，品牌 Trizano），复用系统原生 WebView（macOS WKWebView、Windows WebView2、Linux WebKitGTK），不用随包带 Chromium，安装包小，且与后端同为 Go，`CGO_ENABLED=0` 交叉编译。桌面端和浏览器用同一份 Web 前端，有两种模式：
 
-- **standalone**：拉起安装包里附带的 `trizano-carbon` 和 `trizano-h3`，在本机起一个独立的 hub，同时给本机浏览器提供完整的 Web 界面。
+- **standalone**：直接引用 `server` 模块在进程内运行 hub，并拉起随包附带的本机 `trizano-h3` 节点，同时给本机浏览器提供完整的 Web 界面。
 - **remote**：连接已有的 hub（比如 Mac mini 上的那个），可以保存多个 hub 并切换。
-- standalone 模式下，设置的「设备与登录」页有「切换到网址」：选已保存的 hub 或填新网址，切过去后停止本机的 hub 和节点（节点经 `trizano-h3 stop` 停掉所有智能体后退出）。这个入口只在桌面端出现。
+- standalone 模式下，设置的「设备与登录」页有「切换到网址」：选已保存的 hub 或填新网址，切过去后停止本机的 hub 和节点（节点经 `node.Stop` 停掉所有智能体后退出）。这个入口只在桌面端出现。
 
 Mac mini 上的 hub 仍由 launchd 托管，不依赖桌面端。细节见 §4.6。
 
@@ -216,7 +216,7 @@ hub 自己的服务（`molchuan.hub.v1`）：
   - 显示模型（`item.proto`）：思考带 `duration`（节点在思考由流式转为结束时按创建时间补上，导入或回放的没有）；`ToolKind` 有 `SKILL`；`SubagentDetail` 的 `node_id` / `session` 指向委派出的子会话，此类工具项只是指针，状态以子会话自身为准；`Task.stoppable` 由驱动声明能否单独停止（Claude 全部可以，Codex 只有后台 shell，ACP 不支持）。除消息、思考、工具、提示卡片、用量外，新增 `DiscussionEntry`（群聊发言、阶段名、立场、置信度、投票状态与模式自定义的输出字段）和 `DiscussionProgress`（本批就地刷新的参与者进度卡）
 - **AgentService**：`ListAgents`（节点上可用的智能体及其探测到的模型、模式和选项）。守护进程启动时把登录环境的 PATH 并入自己的 PATH（Unix 读交互式登录 shell 的 `$PATH`，Windows 读注册表里系统和用户的 `Path`）；`refresh` 重新探测时再并一次，守护进程启动后才装的 CLI 也能找到
 - **TerminalService**：`ListShells`（实时探测节点上可用的交互式 shell）、`CreateTerminal`（可选 shell、智能体原生界面或脚本）、`ListTerminals`、`UpdateTerminal`、`KillTerminal`、`AttachTerminal`（双向流；浏览器经 hub 走 WS）。终端是 node 守护进程里的 PTY，保留最近 256KB 输出；进程环境补齐 `TERM=xterm-256color`、`COLORTERM=truecolor` 及（Unix 未配置显式 locale 时的）UTF-8 `LANG`。新接入的客户端先收到这段输出作为快照（Web 端回放快照期间过滤 xterm.js 产生的查询应答，避免重复 DA/DSR 字节落入 shell；已知边界：多客户端同时在线时，实时输出中的终端查询仍可能被多个客户端各自应答一次）；跟不上输出的客户端会被断开，重连后从快照重新开始。多个客户端可以同时接入，尺寸以最后一次 resize 为准（注：OpenCode 等自适应 TUI 的侧边栏需要约 ≥120 列才会显示，实测 resize 后 tmux 内层 pane 与 xterm 尺寸一致，侧栏窗格较窄时可最大化窗格或打开全屏终端页）。有 tmux 时以 `-u` 启动并幂等配置 `escape-time 10`、24-bit Truecolor 与探测得到的 `default-terminal`，终端在守护进程升级替换后仍在，没有时随之结束
-- **PreviewService**：`Dial`（双向流；Tauri 和安卓经 hub 走 WS）。用途：把远端节点 `127.0.0.1:<port>` 上的开发服务器通过字节隧道映射到客户端本机同号端口 `127.0.0.1:<port>`，让 Tauri（本地 WebView / iframe 或系统浏览器）与安卓（本地 WebView）原生渲染与调试，节点不开端口、客户端只连 hub。Tauri 与安卓接入约定：
+- **PreviewService**：`Dial`（双向流；桌面端和安卓经 hub 走 WS）。用途：把远端节点 `127.0.0.1:<port>` 上的开发服务器通过字节隧道映射到客户端本机同号端口 `127.0.0.1:<port>`，让桌面端（本地 WebView / iframe 或系统浏览器）与安卓（本地 WebView）原生渲染与调试，节点不开端口、客户端只连 hub。桌面端与安卓接入约定：
   - **连接映射**：客户端在本地监听 `127.0.0.1:<port>`，每个 accepted 本地 TCP 连接独立打开一条到 `/nodes/{node}/molchuan.node.v1.PreviewService/Dial` 的 WebSocket（沿用已登录设备鉴权与 Origin 校验），每条二进制帧是一条 protobuf 编码的 `DialRequest` 或 `DialResponse`。
   - **首帧与半关闭**：客户端建连后的第一帧必须是 `DialRequest{open: {port, annotate}}`（`port` 范围 `1–65535`，节点只拨自身 `127.0.0.1:<port>`，调用方不能指定主机）；之后双方收发 `data` 字节块。任意一方写完（TCP FIN）发送 `close_write` 做半关闭，另一方仍可继续读取，直到双方均关闭才正常结束（HTTP keep-alive 复用与 WebSocket 升级均原样工作）。
   - **批注注入与转发桥（`annotate=true`）**：当 `DialOpen.annotate` 为 true 时，节点通过 `net.Pipe` 接单连接 `http.Server` 跑 HTTP/1.1 反向代理（WebSocket 升级透传，文档/iframe 请求去掉 `Accept-Encoding`）；对未压缩的 `text/html` 响应在 `<head>` 后（无 `<head>` 则在最前）注入 `<script src="/__molchuan/annotate.js"></script>`，并移除 `Content-Length` 与 `Content-Security-Policy`。`GET /__molchuan/annotate.js` 由节点直接返回 `annotate.js` 加转发桥 `preview_bridge.js`（仅在 `window.parent !== window` 时生效）：父窗口发 `{molchuan: 1, id, op: "hit" | "region", ...}` 时返回 `{molchuan: 1, id, result}`；支持 `op: "back" | "forward" | "reload" | "location"`；页面加载及 `pushState`/`replaceState`/`popstate`/`hashchange`/标题变化时主动向父窗口推送 `{molchuan: 1, type: "location", url, title, canGoBack, canGoForward}`。
@@ -286,19 +286,20 @@ hub 自己的服务（`molchuan.hub.v1`）：
 - 尚未做：终端、添加工作区。
 - 用户的华为机没有 GMS，所以不依赖 FCM 和 passkey，后台通知完全靠前台服务保持的事件流。
 
-### 4.6 桌面端（`desktop/`，Tauri v2）
+### 4.6 桌面端（`desktop-go/`，MyGo）
 
-ccd 补丁要解决的是：Claude Desktop 的前端被锁在 Electron 里。本项目从一开始就把前端做成 hub 托管的 Web 应用，桌面端只是同一份前端的又一个载体。
+ccd 补丁要解决的是：Claude Desktop 的前端被锁在 Electron 里。本项目从一开始就把前端做成 hub 托管的 Web 应用，桌面端只是同一份前端的又一个载体。`desktop-go/` 是独立 Go 模块（`replace` 引用 `../server`），用 MyGo 创建原生窗口和系统 WebView（macOS WKWebView、Windows WebView2、Linux WebKitGTK），支持 `CGO_ENABLED=0` 交叉编译。
 
-- **本地代理**：Rust 端在固定的 loopback 端口 47801 上起一个 axum 服务（`src-tauri/src/proxy.rs`），窗口加载它。端口固定是因为 WebView 按 origin 保存 Web 端的本机设置和布局；被占用时退回随机端口。代理会给转发的请求加上 token，所以只接受窗口自己的页面发来的请求：`Host` 不是它自己的（DNS rebinding）或 `Origin` 是别的站点的一律 403。它做三件事：
-  - 提供用 `RustEmbed` 内嵌的 Web 构建产物（`server/hub/webui/dist`）。
-  - 提供 `/_desktop/*` 控制 API：模式与 hub 列表、standalone 启停、设备密钥签名、系统通知及其权限、角标、打开外部链接、窗口拖动，以及本机端口转发（`GET /_desktop/forwards`、`POST /_desktop/forwards/start`、`POST /_desktop/forwards/stop`）。请求要带每次启动随机生成的 secret（请求头 `x-molchuan-desktop-secret`），Web 侧的封装在 `web/src/lib/desktop.ts`。
-  - **本机端口转发（`src-tauri/src/forward.rs`）**：桌面端打开开发服务器或 loopback URL（`http://127.0.0.1:<port>` / `localhost:<port>`）时走转发而非串流。Rust 端固定监听同号 `127.0.0.1:<port>`（端口被占用直接报错，不换随机端口，保证 Host/CORS/OAuth 回调一致），每个本地 TCP 连接经当前入口打开一条带票据的 `PreviewService.Dial` WebSocket（首帧 `annotate=true`，手写最小 protobuf 编解码，支持 `close_write` 半关闭），持续到关闭标签或退出应用。浏览器窗格以客户端本地内存标签用 iframe 渲染，复用批注覆盖层（经转发桥 `postMessage` 命中/框选，仅发文本不附截图），并提供一键在系统浏览器打开；非 loopback 的外部 URL 在桌面端仍走节点串流。
-  - 把 `/molchuan.*` 和 `/nodes/*`（含终端 WebSocket）反向代理到当前的 hub，注入保存的票据，并把 `Origin` 换成上游入口的。远端 hub 是一组入口：用户填的地址排第一，名册里的其他入口排在后面，当前入口连不上就按顺序换下一个；本进程第一次把票据发给某个入口之前先验它的 Hello，公钥要等于配对时钉住的或名册列出的；入口续期的 `X-Molchuan-Token` 由代理保存，不转给页面。入口列表在登录后、每次验过新入口后，以及 Watch 流里出现 `RosterChanged` 时，经 `ListEntries` 刷新（[decentralization-spec.md](decentralization-spec.md) S11.2）。
-- **登录**：用设备密钥。P-256 密钥存在应用数据目录的 `device_key.pem`，签名格式与安卓相同（§8）。standalone 模式下，配对码由桌面端直接调用本机的 `trizano-carbon approve --data <dir>` 批准。
-- **standalone**：`StandaloneManager`（`standalone.rs`）选端口，拉起随包的 `trizano-carbon` 和 `trizano-h3`，数据放在应用数据目录下各自的子目录。默认只监听 127.0.0.1，可选监听 0.0.0.0 供局域网访问。停止 standalone 时结束 hub 进程，再用 `trizano-h3 stop` 停掉它拉起的节点守护进程（守护进程本来会比 hub 活得久）；应用退出和改设置重启时只结束 hub。hub 运行时持有数据目录里的 `hub.lock`，并把进程号写进 `hub.pid`；启动 standalone 前发现锁被占着（上次崩溃或被强杀留下的 hub），就按 `hub.pid` 结束那个进程，等锁释放后再启动。应用是单实例的（`tauri-plugin-single-instance`），窗口关到托盘后再次打开只会唤出已有的窗口。Windows 上节点守护进程用 `CREATE_NO_WINDOW` 启动，拥有一个没有窗口的控制台，它拉起的智能体及其子进程共用这个控制台，不会弹出黑框。
-- **托盘与通知**：托盘显示待确认和运行中的会话数，有待确认时设应用角标；系统通知默认开启，由桌面端管理通知权限。
-- **构建**：推 `v*` 标签时，CI（`.github/workflows/desktop.yml` 调用 `.github/workflows/desktop-go.yml`）为 macOS arm64、Windows x64、Linux x64 构建安装包：默认安装包为 MyGo 桌面端（`desktop-go/`），通过 `desktop-go/scripts/stage-resources.sh` 随包附带全部 6 平台节点程序（`dist/trizano-h3_{linux,darwin,windows}_{amd64,arm64}`，Windows 带 `.exe`，`-s -w` 控制体积）；同时保留 Tauri v2 安装包（`desktop/`，产物名 `trizano-tauri*`）作备选，经 `bundle.resources` 附带 3 平台子集（`linux_{amd64,arm64}` 与 `windows_amd64.exe`），供 standalone 的 hub 安装远端节点。
+- **数据目录（`internal/store/paths.go`）**：应用标识固定为 `top.onemolchuan.code.desktop`（沿用早先 Tauri 版桌面端，已有 `device_key.pem`、`hubs.json`、`standalone-hub/` 和 `standalone-node/` 可以直接读）。
+- **本地代理（`internal/proxy/proxy.go`、`upstream.go`）**：在固定的 loopback 端口 47801 上起一个本地 HTTP 服务，窗口加载它。端口固定是因为 WebView 按 origin 保存 Web 端的本机设置和布局；被占用时退回随机端口。代理会给转发的请求加上票据，所以只接受窗口自己的页面发来的请求：`Host` 不是它自己的（DNS rebinding）或 `Origin` 是别的站点的一律 403。它做三件事：
+  - 提供复用 `server/hub/webui`（`-tags embedweb`）内嵌的 Web 构建产物（`server/hub/webui/dist`）。
+  - 提供 `/_desktop/*` 控制 API：模式与 hub 列表、standalone 启停与自动审批、设备密钥签名、系统通知及其权限、角标、打开外部链接、窗口聚焦、标题栏按钮主题、窗口拖动，以及本机端口转发（`GET /_desktop/forwards`、`POST /_desktop/forwards/start`、`POST /_desktop/forwards/stop`）。请求要带每次启动随机生成的 secret（经 `PreloadScript` 注入 `window.__MOLCHUAN_DESKTOP_INFO__`，请求头 `X-Molchuan-Desktop-Secret`），Web 侧的封装在 `web/src/lib/desktop.ts`。
+  - **本机端口转发（`internal/forward/forward.go`）**：桌面端打开开发服务器或 loopback URL（`http://127.0.0.1:<port>` / `localhost:<port>`）时走转发而非串流。转发器固定监听同号 `127.0.0.1:<port>`（端口被占用直接返回 409 报错，不换随机端口，保证 Host/CORS/OAuth 回调一致），每个本地 TCP 连接经当前入口打开一条带票据的 `PreviewService.Dial` WebSocket（首帧 `annotate=true`，直接使用 `server/gen` 的 `nodev1.DialRequest`/`DialResponse` 编解码，支持 `close_write` 半关闭与中文 502 错误页），持续到关闭标签或退出应用。浏览器窗格以客户端本地内存标签用 iframe 渲染，复用批注覆盖层（经转发桥 `postMessage` 命中/框选，仅发文本不附截图），并提供一键在系统浏览器打开；非 loopback 的外部 URL 在桌面端仍走节点串流。
+  - 把 `/molchuan.*` 和 `/nodes/*`（含三条 WebSocket）反向代理到当前的 hub，注入保存的票据，并把 `Origin` 换成上游入口的。远端 hub 是一组入口：用户填的地址排第一，名册里的其他入口排在后面，当前入口连不上就按顺序换下一个（建连或故障恢复时错开 250 ms 竞速 `Hello`）；本进程第一次把票据发给某个入口之前先验它的 Hello，公钥要等于配对时钉住的或名册列出的；入口续期的 `X-Molchuan-Token` 由代理保存，不转给页面。入口列表在登录后、每次验过新入口后，以及 Watch 流里出现 `RosterChanged` 时，经 `ListEntries` 刷新（[decentralization-spec.md](decentralization-spec.md) S11.2）。
+- **登录**：用设备密钥。P-256 密钥存在应用数据目录的 `device_key.pem`（`internal/store/crypto.go`），签名格式与安卓相同（§8）。standalone 模式下，配对码由桌面端直接经进程内 `h.AdminHandler()` 调用 `DecidePairing` 批准，不需要外部子进程。
+- **standalone（`internal/standalone/standalone.go`）**：`Manager` 选端口（默认 47910，被占用时向上顺延探测最多 25 个），直接在应用进程内调用 `hub.New` 起 hub 并拉起随包的本机 `trizano-h3`，数据放在应用数据目录下各自的子目录（`standalone-hub/`、`standalone-node/`）。默认只监听 127.0.0.1，可选监听 0.0.0.0 供局域网访问。停止 standalone 时先停进程内 hub，再经 `node.Stop` 停掉它拉起的节点守护进程（守护进程本来会比 hub 活得久）；应用退出和改设置重启时只停 hub。hub 运行时持有数据目录里的 `hub.lock`，并把进程号写进 `hub.pid`；启动 standalone 前发现锁被占着（上次崩溃或被强杀留下的进程），就按 `hub.pid` 结束那个进程，等锁释放后再启动。Windows 上节点守护进程用 `CREATE_NO_WINDOW` 启动，拥有一个没有窗口的控制台，它拉起的智能体及其子进程共用这个控制台，不会弹出黑框。
+- **外壳、托盘与通知（`cmd/trizano/`）**：应用通过 `mygo.App.RequestSingleInstanceLock()` 保证单实例，窗口关到托盘后再次打开只会唤出已有的窗口。托盘显示待确认和运行中的会话数，有待确认时设应用角标；系统通知通过 `mygo.NewNotification` 发送（macOS 通过 `purego/objc` 调用 `UNUserNotificationCenter` 管理通知权限），点击通知聚焦窗口。预载脚本注入 CSS 把 `[data-drag-region]` 映射为 `--app-region: drag` 实现自定义标题栏拖动。
+- **构建**：推 `v*` 标签时，CI（`.github/workflows/desktop.yml` 调用 `.github/workflows/desktop-go.yml`）为 macOS arm64、Windows x64、Linux x64 构建安装包，通过 `desktop-go/scripts/stage-resources.sh` 随包附带本机 `trizano-h3` 和全部 6 平台节点程序（`dist/trizano-h3_{linux,darwin,windows}_{amd64,arm64}`，Windows 带 `.exe`，`-s -w` 控制体积），供 standalone 的 hub 安装远端节点。
 
 托管在 Mac mini 上的 hub 只绑 127.0.0.1，对外暴露由用户自选的隧道或反代完成，推荐 Cloudflare Tunnel 或 Tailscale Serve，因为它们自带 HTTPS。ccd 的经验照用：静态资源设 `private`，避免被 CDN 边缘缓存后绕过登录；事件流设心跳和断线回放；单 host 连接数要控制，所以事件只走一条流。
 
@@ -462,7 +463,7 @@ ACP 智能体（OpenCode、Antigravity 等）不读它们的私有存储（OpenC
 
 **WSL 的 PATH**：WSL 给程序继承的 PATH 里带着 Windows 的目录（`/mnt/c/...`），排在登录 shell 加的目录（nvm、`~/.local/bin`）前面，Windows 上装的同名 npm shim 会抢先。节点在 WSL 里（有 `WSL_DISTRO_NAME`，或内核版本带 microsoft/WSL）时，合并完 PATH 后把 `/mnt/<盘符>` 下的目录挪到最后；其他系统仍是继承的 PATH 优先。
 
-hub 发布包和默认 MyGo 桌面安装包内附带 `trizano-h3` 的 linux-amd64、linux-arm64、darwin-amd64、darwin-arm64、windows-amd64、windows-arm64 六个产物（Windows 的带 `.exe`）；备选 Tauri 桌面安装包带两个 linux 产物和 windows-amd64（§4.6）。
+hub 发布包和桌面安装包内附带 `trizano-h3` 的 linux-amd64、linux-arm64、darwin-amd64、darwin-arm64、windows-amd64、windows-arm64 六个产物（Windows 的带 `.exe`）（§4.6）。
 
 ### 6.1 主动注册与反向连接
 
@@ -512,7 +513,7 @@ hub 发布包和默认 MyGo 桌面安装包内附带 `trizano-h3` 的 linux-amd6
 | 首台设备 | 和其他设备一样配对，由主人在 Mac mini 上运行 `trizano-carbon approve <code>` 批准。hub 日志会打印待批准的码和这条命令。不设免审批的引导码 |
 | 浏览器 | WebAuthn passkey，要求 user verification 和 resident key，由平台认证器完成指纹、Touch ID、Windows Hello 验证。每个 passkey 单独算一台设备，user handle 就是设备 id，登录用可发现凭据，不需要先输入用户名。名册里保存批准时的凭据，登录后不再写回签名计数。rpId 取 origin 的主机名；允许的 origin 由 `--origin` 配置，默认只有 `http://localhost:<port>`。IP 地址不能做 rpId，所以本机要用 localhost 打开 |
 | 安卓 | Keystore secp256r1 密钥，`setUserAuthenticationParameters(0, BIOMETRIC_STRONG or DEVICE_CREDENTIAL)`，每次登录签名都走 BiometricPrompt 的 CryptoObject。配对签 `molchuan-pair-v1\n{pairing}\n{base64url challenge}`，登录签 `molchuan-login-v1\n{login}\n{base64url challenge}` |
-| 桌面端 | 同样用设备密钥：P-256 密钥存在应用数据目录的 `device_key.pem`，签名格式与安卓相同，没有生物识别。standalone 模式下由桌面端在本机执行 `trizano-carbon approve` 批准自己的配对（§4.6） |
+| 桌面端 | 同样用设备密钥：P-256 密钥存在应用数据目录的 `device_key.pem`，签名格式与安卓相同，没有生物识别。standalone 模式下由桌面端直接经进程内管理 handler 批准自己的配对（§4.6） |
 | 会话票据 | 入口用 `identity.pem` 签发的 `molchuan.roster.v1.Ticket`（设备 ID、签发入口的公钥、签发与过期时间、16 字节随机 ID），字符串形式 `mt1.<body>.<sig>`，放在 `SignIn.token` 里，30 天有效。每个请求都验签，并要求签发入口和设备都在当前名册里、没过期、没在本入口注销过，所以同一名册下任何入口签发的票据都通用。签发超过 24 小时的票据由本入口换发一张，放在响应头 `X-Molchuan-Token` 里，请求带 cookie 时同时 `Set-Cookie`；事件流和终端 WS 在建立时续期。`Logout` 把票据 ID 记进本入口的 `ticket_logouts`（启动时清掉过期的），只在本入口生效。用 `Authorization: Bearer` 或 `HttpOnly; SameSite=Strict` cookie 携带；登录和配对的响应会设置 cookie，安卓忽略它（[decentralization-spec.md](decentralization-spec.md) S10） |
 | 旧 token | P1c 之前签发的 32 字节随机数，库里只存其 sha256，30 天滑动续期，最多每小时续一次。兼容分支仍在（`hub/auth/auth.go`），每次请求都在 `X-Molchuan-Token` 里换发一张票据，待后续清理 |
 | 吊销 | 吊销设备时签一条名册移除条；设备一从名册消失（本入口移除的，或从节点同步来的），它的票据在所有入口都校验不过，本入口删除它的旧 token，并取消它所有进行中的请求，事件流和终端 WS 立即断开 |
@@ -536,8 +537,7 @@ hub 发布包和默认 MyGo 桌面安装包内附带 `trizano-h3` 的 linux-amd6
 ├─ web/                         fork 自 t3code v0.0.22 的 apps/web（保留历史），构建到 server/hub/webui/dist
 ├─ packages/proto-ts/           buf 生成的 TS 代码
 ├─ android/                     Kotlin + Compose
-├─ desktop-go/                  MyGo 桌面端（默认发行安装包）
-├─ desktop/                     Tauri v2 桌面端（src-tauri 是 Rust 代码，保留作备选）
+├─ desktop-go/                  MyGo 桌面端
 ├─ deploy/                      launchd 与 systemd 用户级常驻服务模板及反代指南
 ├─ docs/
 └─ references/                  参考仓库（已 gitignore）
@@ -577,7 +577,7 @@ hub 发布包和默认 MyGo 桌面安装包内附带 `trizano-h3` 的 linux-amd6
 | M5 Android ✅ | Kotlin Compose 客户端：设备密钥加指纹配对与登录，Hello 钉住 hub 公钥，事件流同步，会话浏览与对话，批准工具调用与回答提问，新建会话，批准其他设备的配对，设备管理；前台服务保持连接，待批准与完成通知，通知内允许/拒绝，点通知打开会话 | 已通过：JVM 契约测试用 Kotlin 客户端驱动真实 hub（软件密钥配对后由 CLI 批准、同步、会话与批准、退出再登录、吊销后停止同步）；模拟器实测 debug 和 R8 缩减后的 release 包，覆盖指纹/锁屏配对、长轮询超过 25 秒后批准、浏览与回应、发消息、新建会话、批准另一台设备、深色模式；后台时新会话等待批准会弹出带按钮的通知，通知里"拒绝"直接生效并换成"已完成"通知，点通知打开对应会话 |
 | M6 打磨 ✅（实时旁观未做） | v0.3.0：节点的文件、git、后台任务、设置与脚本，Web 的设置、侧边面板、终端、文件、Diff 与任务面板。v0.4.0：排队与插话、原生会话导入（observe 的只读部分）、tmux 持久化终端、git 写操作（暂存、提交、推送、切分支）、fork 与 rewind、技能、节点健康、文件与图片上传、旧构建回收；安卓同步跟进排队与插话、斜杠技能和原生会话导入。v0.4.x：自动标题、配色预设与自定义、Maple Mono 字体 | 各功能随 Go 单元测试与端到端测试、web vitest 一起提交 |
 | M7 多智能体编排与用量 ✅ | v0.4.0：委派 CLI 与内置 MCP server、跨节点控制桥、watch 回调、零 LLM 交接、worktree 隔离与清理；按轮次的用量与费用、hub 汇总、自定义价格、历史回填；Web 用量面板与安卓用量页 | `hub/orch_e2e_test.go`：经 hub 让假 claude 用注入的 CLI 委派一个带 watch 的子会话，并确认从外部经 hub 访问 `/nodes/{node}/internal/*` 被拒（403）；用量汇总和价格估算有单元测试 |
-| M8 桌面端 ✅ | v0.4.x–v0.5.3：Tauri v2 桌面端，standalone 与 remote 双模式，设备密钥登录，托盘、角标与系统通知；品牌改为 Trizano；推 `v*` 标签由 CI 构建 macOS、Windows、Linux 安装包 | CI 上跑 `cargo test`（本地代理、hub 存储、设备密钥）并出三平台安装包；Mac mini 上装 dmg 实测 |
+| M8 桌面端 ✅ | v0.4.x–v0.5.3 起推出桌面端（早期为 Tauri v2，v0.7.0 起迁至 MyGo `desktop-go/` 并后续移除 Tauri 版），standalone 与 remote 双模式，设备密钥登录，托盘、角标与系统通知；品牌改为 Trizano；推 `v*` 标签由 CI 构建 macOS、Windows、Linux 安装包 | CI 上跑三平台 `go vet` / `go test -race` 并出安装包；Mac mini 上装 dmg 实测 |
 | M9 多智能体讨论室（P1） ✅ | 契约新增 `DiscussionConfig` / `DiscussionEntry` / `DiscussionProgress`（零新增 RPC）；确定性讨论引擎（`committee`/`oxford`/`review` 声明式预设、增量游标、`ResolveDiscussionMode` 只读安全边界、批准冒泡与自动作废、`/summarize` 立即总结）；`discuss.start\|post\|read\|stop` CLI/MCP 与技能说明；Web 与 Android 双端新建配置、群聊时间线、`@` 补全与安卓侧栏参与者集成 | 讨论引擎单元测试与节点集成测试、hub 端到端测试（`fakeclaude` + `fakecodex` + `fakeacp` 完整跑完圆桌会诊、批准冒泡与 CLI `--watch`）、Web `tsc` + `vitest`、Android 编译与单元测试、以及浏览器与安卓模拟器实机截图验证 |
 | M10 多入口与容灾（P0–P2 ✅） | hub 降为可丢弃的入口角色，节点同时连所有入口；入口签名的名册（只增的加入、移除声明，按集合合并）让各入口对设备、节点、入口的看法一致；会话票据跨入口通用；事件按节点游标续传。分 P0、P1a、P1b、P1c、P2 五期，计划见 [decentralization.md](decentralization.md)，规范见 [decentralization-spec.md](decentralization-spec.md) | P0 已落地：通道隔离、代理拦截、只升不降替换、反向连接错误分类、`--no-local-node`、`trizano-h3 admin`、`trizano-carbon backup/restore` 与 `deploy/` 单元，以及“hub 停掉后节点会话照常运行、待批准条目不被自动拒绝”的回归测试；P1a 已落地：事件按节点 `{boot, seq}` 游标续传，hub 或节点重启后都有端到端测试；P1b 已落地：所有节点有节点密钥，入口从旧表自动生成名册、配对和移除改写名册，入口与节点互相补齐名册（端到端测试 `TestRosterReachesTheNode`），本机节点改用主机名第一段作 ID；P1c 已落地：第二个入口经 `trizano-carbon entry join` 加入，节点连所有入口、控制桥按入口分槽，会话票据各入口通用，安卓和桌面端保存入口列表、连不上自动切换，总验收是双入口端到端测试 `TestTwoEntries`（关掉入口 A 后续传、批准、跨节点委派都经 B 完成）；P2 已落地：安卓和桌面端（重新）连接时让当前入口和下一个入口错开 250 毫秒赛跑 Hello，入口之间经 `EntryService.SyncRoster` 直接补齐名册，入口在反向节点空闲时推送新构建、节点原地切换，`deploy/README.md` 写了 VPS 入口的部署步骤；桌面端完整构建待在 CI 上跑 |
 | M11 自定义讨论模式（P1a–P1c） ✅ | issue #5：讨论模式改为「`discussion-modes.json` 清单 + Starlark 脚本」，内置三个模式改写成脚本；原语 `ask`/`ask_user`/`say`/`stage` 与 `see`、`outputs`；用户级与仓库级清单、建房快照、旧房间迁移；`ListDiscussionModes`；`discuss modes --check/--dump/--dry-run/--guide`；`canEdit` 角色；Web 与安卓改从节点读模式列表、渲染自定义字段、「让智能体帮我写模式」（P1a）。讨论树：`group`/`link`/`mark`、节点端轨迹与布局、`DiscussionGraph`、Web SVG 与安卓 Canvas 卡片和弹窗、dry-run 的 ASCII 树（P1b）。新内置模式 `knockout` 与 `moderated`，`GUIDE.md` 附红蓝审计示例（P1c）。后续：建房页流程预览（`PreviewDiscussion`）与编辑入口（`CreateDiscussionMode`/`DeleteDiscussionMode`、卡片菜单、IDE 模式预览条）。设计见 [discussion-modes.md](discussion-modes.md)，实施计划见 [discussion-modes-p1a.md](discussion-modes-p1a.md) 和 [discussion-modes-p1bc.md](discussion-modes-p1bc.md) | 原有讨论测试不改断言全部通过；脚本引擎单测与停止路径的三个回归测试；清单校验表驱动测试；dry-run 轨迹测试；布局单测（不重叠、列递增、结果确定）、讨论树节点与交叉边测试；4 人、5 人淘汰赛与主持人点名的 dry-run 测试、裁判无效胜者转问用户；hub 端到端跑仓库级自定义模式；Web `tsc` + `vitest`、Android 编译与单测；浏览器实机截图 |

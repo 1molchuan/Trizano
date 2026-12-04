@@ -11,7 +11,7 @@ Web 端是所有桌面浏览体验与桌面端 WebView 共用的同一套单页�
 - **上游基线**：fork 自 t3code `v0.0.22`，保留了 `web/src/components/ui/`（基于 `@base-ui/react` 的无样式原语与 shadcn 风格封装）和 `web/src/index.css` 的主题 CSS token 与布局变量；业务组件与状态管理已全部重写，直接消费 `@molchuan/proto` 生成的类型。
 - **许可与品牌边界**：仓库必须保留 `web/LICENSE-t3code`（MIT 版权声明），不使用 T3 的品牌名称、图标与视觉资产。
 - **核心依赖（`web/package.json`）**：React 19、Vite 8、TanStack Router、Tailwind CSS v4（`@tailwindcss/vite`）、zustand 5、`@connectrpc/connect-web` + `@bufbuild/protobuf`、`@xterm/xterm` 6、`monaco-editor` + `shiki` / `@shikijs/monaco`。
-- **路径别名与构建输出**：`web/tsconfig.json` 将 `~/*` 映射到 `web/src/*`；`web/vite.config.ts` 开发时在 `127.0.0.1:5733` 启动并把 `/molchuan.hub.v1.` 和 `/nodes/`（含 WebSocket）代理到 `TRIZANO_HUB`（默认 `http://127.0.0.1:47900`）。`vite build` 将产物输出到 `server/hub/webui/dist`，由 hub（`-tags embedweb`）、MyGo 桌面端（复用 `server/hub/webui`）和 Tauri 桌面端（`RustEmbed`）共同打包；`server/hub/webui/webui.go` 为 `/assets/*` 设置 `Cache-Control: private, max-age=31536000, immutable`，未带 `embedweb` 构建时只返回开发提示。
+- **路径别名与构建输出**：`web/tsconfig.json` 将 `~/*` 映射到 `web/src/*`；`web/vite.config.ts` 开发时在 `127.0.0.1:5733` 启动并把 `/molchuan.hub.v1.` 和 `/nodes/`（含 WebSocket）代理到 `TRIZANO_HUB`（默认 `http://127.0.0.1:47900`）。`vite build` 将产物输出到 `server/hub/webui/dist`，由 hub（`-tags embedweb`）和桌面端（复用 `server/hub/webui`）共同打包；`server/hub/webui/webui.go` 为 `/assets/*` 设置 `Cache-Control: private, max-age=31536000, immutable`，未带 `embedweb` 构建时只返回开发提示。
 
 ### RPC Transport 与目录结构
 
@@ -69,9 +69,9 @@ Web 端是所有桌面浏览体验与桌面端 WebView 共用的同一套单页�
 - 通过 `Lease` 引用计数管理生命周期：同一 `(nodeId, remotePort)` 可复用监听，全部预览页关闭释放最后一个 `Lease` 时停止监听并关闭连接，不依赖额外前台服务。
 - 每条接入的本地 TCP 连接独立通过 `Hub.dialPreviewSocket` 打开一条到 `/nodes/{node}/molchuan.node.v1.PreviewService/Dial` 的 WebSocket，首帧发送 `DialRequest{open: {port, annotate: true}}`，随后双向转发 `data` 字节帧并传递 `close_write` 半关闭；隧道在尚未向本地 socket 写出数据前失败或异常关闭时，直接向 WebView 返回带中文错误原因的 `HTTP/1.1 502 Bad Gateway` 页面。
 
-## 桌面端（MyGo 版，`desktop-go/`）
+## 桌面端（`desktop-go/`，MyGo）
 
-v0.7.0 起 MyGo 版是 Trizano 的默认桌面端：独立 Go 模块（`replace` 引用 `../server`），`CGO_ENABLED=0` 交叉编译，通过系统原生 WebView（macOS WKWebView、Windows WebView2、Linux WebKitGTK）运行同一份内嵌网页。
+桌面端基于 MyGo 构建：独立 Go 模块（`replace` 引用 `../server`），`CGO_ENABLED=0` 交叉编译，通过系统原生 WebView（macOS WKWebView、Windows WebView2、Linux WebKitGTK）运行同一份内嵌网页。
 
 ```mermaid
 flowchart LR
@@ -97,7 +97,7 @@ flowchart LR
 
 ### 数据目录与 47801 本地回环代理
 
-- **数据目录（`internal/store/paths.go`）**：应用标识固定为 `top.onemolchuan.code.desktop`（与 Tauri 版共用，平滑继承 `device_key.pem`、`hubs.json`、`standalone-hub/` 和 `standalone-node/`）：
+- **数据目录（`internal/store/paths.go`）**：应用标识固定为 `top.onemolchuan.code.desktop`（沿用早先 Tauri 版桌面端，已有 `device_key.pem`、`hubs.json`、`standalone-hub/` 和 `standalone-node/` 可以直接读取）：
   - macOS：`~/Library/Application Support/top.onemolchuan.code.desktop`
   - Windows：`%APPDATA%\top.onemolchuan.code.desktop`
   - Linux：`$XDG_DATA_HOME/top.onemolchuan.code.desktop`（默认 `~/.local/share/top.onemolchuan.code.desktop`）
@@ -121,11 +121,4 @@ flowchart LR
 - **单实例与托盘（`cmd/trizano/main.go`、`tray.go`）**：通过 `mygo.App.RequestSingleInstanceLock()` 保证单实例，二次启动触发 `OnSecondInstance` 聚焦已有窗口。点击窗口关闭按钮时拦截关闭并隐藏到托盘（`OnClose`），真正退出时依次停止所有预览转发、standalone hub 与本地代理。托盘菜单提供「打开 Trizano」、实时待确认/运行中状态（由 `/_desktop/badge` 同步更新系统角标与托盘提示）、standalone 下的「打开本地 Web 端」、「重新加载界面」与「退出 Trizano」。
 - **系统通知（`cmd/trizano/hooks.go`、`notify_darwin.go`、`notify_other.go`）**：前端传入的 `tag` 映射到通知 ID 以去重替换，点击通知通过 `OnNotificationClick` 聚焦窗口；macOS 通过 `purego/objc` 直接调用 `UNUserNotificationCenter` 查询和申请通知权限，Windows 与 Linux 直接返回 `granted`。
 - **预览端口转发（`internal/forward/forward.go`、`/_desktop/forwards/*`）**：`GET /_desktop/forwards`、`POST /_desktop/forwards/start`、`POST /_desktop/forwards/stop` 管理本地 `127.0.0.1:<port>` TCP 监听（同号端口、冲突返回 409 不换随机端口），每条连接经代理拨通当前 hub 的 `PreviewService.Dial` WebSocket，直接使用 `server/gen` 的 `nodev1.DialRequest`/`DialResponse` 编解码（首帧 `annotate = true`，完整支持 `close_write` 半关闭与中文 502 错误页）。
-- **自定义标题栏**：macOS 使用 `mygo.TitleBarHiddenInset`，Windows/Linux 使用 `mygo.TitleBarHidden`（`TitleBarHeight: 36`）。预载脚本向页面注入 CSS 把 `[data-tauri-drag-region]` 设为 `--app-region: drag`、交互元素设为 `no-drag`（因此 `/_desktop/drag` 在 MyGo 下仅返回 200）；网页用 `--mygo-titlebar-inset-left/right` 给贴边顶栏留白，并调用 `/_desktop/window-theme` 经 `win.SetWindowButtonsTheme` 让系统窗口按钮跟随应用深浅色。
-
-## 备用桌面端：Tauri v2 版（`desktop/`）
-
-`desktop/` 保留作为备用桌面端（发布产物带 `trizano-tauri` 前缀），与 MyGo 版共享完全相同的 `/_desktop/*` 契约、网页产物和数据目录 `top.onemolchuan.code.desktop`。
-
-- **实现差异**：Rust 端在 `desktop/src-tauri/src/` 中用 `axum` 跑同样的 47801 本地代理（`proxy.rs`），用 `RustEmbed` 内嵌 `server/hub/webui/dist`，`forward.rs` 实现同号端口预览转发；`standalone.rs` 通过拉起随包附带的 `trizano-carbon` 和 `trizano-h3` 两个独立 sidecar 运行单机模式（自动审批调 `trizano-carbon approve` 子进程）。
-- **并存注意**：两版桌面端读写同一个数据目录并默认争用 `47801` 端口与 `standalone-hub/hub.lock`，不要同时运行。
+- **自定义标题栏**：macOS 使用 `mygo.TitleBarHiddenInset`，Windows/Linux 使用 `mygo.TitleBarHidden`（`TitleBarHeight: 36`）。预载脚本向页面注入 CSS 把 `[data-drag-region]` 设为 `--app-region: drag`、交互元素设为 `no-drag`（因此 `/_desktop/drag` 在 MyGo 下仅返回 200）；网页用 `--mygo-titlebar-inset-left/right` 给贴边顶栏留白，并调用 `/_desktop/window-theme` 经 `win.SetWindowButtonsTheme` 让系统窗口按钮跟随应用深浅色。

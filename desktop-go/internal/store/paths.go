@@ -6,11 +6,12 @@ import (
 	"runtime"
 )
 
-// AppIdentifier matches the Tauri bundle identifier so the Go desktop inherits
-// existing device_key.pem, hubs.json, standalone-hub/, and standalone-node/.
+// AppIdentifier is inherited from the earlier Tauri desktop so existing data
+// (device_key.pem, hubs.json, standalone-hub/, standalone-node/) is read directly.
 const AppIdentifier = "top.onemolchuan.code.desktop"
 
-// DataDir returns the Tauri-compatible application data directory:
+// DataDir returns the application data directory (layout inherited from the
+// earlier Tauri desktop so existing data is read directly):
 //   - macOS:   ~/Library/Application Support/top.onemolchuan.code.desktop
 //   - Windows: %APPDATA%\top.onemolchuan.code.desktop
 //   - Linux:   $XDG_DATA_HOME/top.onemolchuan.code.desktop (default ~/.local/share/...)

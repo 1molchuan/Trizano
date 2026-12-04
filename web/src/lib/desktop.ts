@@ -1,4 +1,4 @@
-// Native Tauri v2 desktop bridge over the local per-launch secret-protected
+// Desktop bridge over the local per-launch secret-protected
 // `/_desktop/*` control API hosted on the same loopback server as the bundled
 // Web UI. Zero extra npm dependencies and zero remote-URL ACL fragility.
 

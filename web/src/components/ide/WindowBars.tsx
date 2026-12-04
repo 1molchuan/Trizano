@@ -58,7 +58,7 @@ export function TitleBar({
   return (
     <header
       ref={headerRef}
-      data-tauri-drag-region={titleBar ? "" : undefined}
+      data-drag-region={titleBar ? "" : undefined}
       onMouseDown={titleBar ? onDesktopDragMouseDown : undefined}
       className={cn(
         "flex h-9 shrink-0 items-center gap-1 border-divider border-b bg-sidebar px-2",
@@ -75,7 +75,7 @@ export function TitleBar({
           <button
             type="button"
             aria-label="设置"
-            data-tauri-drag-region="false"
+            data-drag-region="false"
             onClick={() => openSettings("general")}
             className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4"
           >
@@ -84,7 +84,7 @@ export function TitleBar({
         </Hint>
         <button
           type="button"
-          data-tauri-drag-region="false"
+          data-drag-region="false"
           onClick={() => void navigate({ href: agentsTarget(place, lastAgentsPage()) })}
           className="ms-1 inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-primary px-2.5 font-medium text-primary-foreground text-xs outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring"
         >

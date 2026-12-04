@@ -10,7 +10,7 @@ on:
         description: "Override app version (defaults to desktop-go/mygo.json)"
         required: false
         type: string
-  # The release workflow builds the default desktop packages through this one.
+  # The release workflow builds the desktop packages through this one.
   workflow_call:
     inputs:
       version:

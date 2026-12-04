@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目
 
-Trizano（GitHub 仓库 `1molchuan/Trizano`，Go 模块路径仍是 `github.com/1molchuan/1molchuan-code`）：一台常开的 hub 统一管理多台机器上的编码智能体（Claude Code、Codex，以及走 ACP 的 agy、opencode、copilot 等），客户端有 Web、Kotlin 原生安卓和桌面端（默认 MyGo 版 `desktop-go/`，Tauri 版 `desktop/` 备用），各端实时同步。
+Trizano（GitHub 仓库 `1molchuan/Trizano`，Go 模块路径仍是 `github.com/1molchuan/1molchuan-code`）：一台常开的 hub 统一管理多台机器上的编码智能体（Claude Code、Codex，以及走 ACP 的 agy、opencode、copilot 等），客户端有 Web、Kotlin 原生安卓和 MyGo 桌面端（`desktop-go/`），各端实时同步。
 
 命名：hub 程序叫 `trizano-carbon`，节点程序叫 `trizano-h3`，数据目录 `~/.trizano/{hub,node}`，环境变量 `TRIZANO_*`。协议和持久化层故意保留旧名 `molchuan`，改了会断开已装的客户端或让配对失效，不要改：proto 包 `molchuan.*.v1`、签名域串（如 `molchuan-pair-v1`）、HTTP 头 `X-Molchuan-*`、Cookie `molchuan_session`、`window.__MOLCHUAN_DESKTOP_INFO__`、预览批注桥、安卓包名 `top.onemolchuan.code`。Go 模块路径、npm 作用域 `@molchuan/*` 和部分代码标识符也还是旧名。旧名迁移的来龙去脉见 `docs/plans/rename-molchuan.md`。
 
@@ -37,7 +37,6 @@ cd server && go test -run TestName ./node/driver/claude/
 pnpm --filter @molchuan/web test                                       # vitest，不在 make test 里
 pnpm --filter @molchuan/web exec vitest run src/lib/diff.test.ts
 cd android && ./gradlew :app:testDebugUnitTest --tests '*AgentBrandTest'
-cd desktop/src-tauri && cargo test                                     # 需要 GTK/WebKit 开发库，开发 VPS 上没有，靠 CI 跑
 ```
 
 - 测试不调用真实的智能体。`server/hub/testdata/{fakeclaude,fakecodex,fakeacp}` 是假 CLI，测试会把它们 `go build` 成 `claude`、`codex`、`opencode` 等，放到 PATH 最前面。`fakewsl` 和 `fakepowershell` 冒充 Windows 上的 `wsl.exe` 和 PowerShell，WSL 节点的端到端测试（`hub/wsl_e2e_test.go`）靠它们在 Linux 上跑。`TestSSHNode` 和 `TestSSHWSLNode` 只在 `TRIZANO_TEST_SSHD=1` 时运行。
@@ -79,15 +78,14 @@ cd desktop/src-tauri && cargo test                                     # 需要 
 
 ### 客户端
 
-- **Web**（`web/`）：fork 自 t3code `v0.0.22`。保留了它的 `components/ui` 原语和 `index.css` 主题 token，业务组件已经重写，直接使用本仓库的 proto 类型。技术栈是 React 19、Vite、Tailwind v4 和 zustand，路径别名 `~/` 指向 `web/src`。`vite build` 输出到 `server/hub/webui/dist`，hub 的 `embedweb` 和桌面端的 `RustEmbed` 都从这里读取。必须保留许可声明 `web/LICENSE-t3code`，不使用 T3 的品牌资源。
+- **Web**（`web/`）：fork 自 t3code `v0.0.22`。保留了它的 `components/ui` 原语和 `index.css` 主题 token，业务组件已经重写，直接使用本仓库的 proto 类型。技术栈是 React 19、Vite、Tailwind v4 和 zustand，路径别名 `~/` 指向 `web/src`。`vite build` 输出到 `server/hub/webui/dist`，hub 和 MyGo 桌面端都通过 `-tags embedweb` 从这里读取。必须保留许可声明 `web/LICENSE-t3code`，不使用 T3 的品牌资源。
 - **Android**（`android/`）：Kotlin + Compose，只有一个 `app` 模块，包名 `top.onemolchuan.code`，minSdk 31。Gradle 的 protobuf 插件直接从仓库的 `proto/` 生成 java-lite、kotlin-lite 和 connect-kotlin 代码。开启 R8 时，`proguard-rules.pro` 必须保留消息类的 `getDefaultInstance`，否则事件流解析不出任何消息。目标手机没有 GMS，所以不用 FCM：App 在后台时由前台服务保持事件流并发通知。
-- **桌面端**（`desktop/`）：Tauri v2。Rust 端在固定的 loopback 端口 47801（被占用时退回随机端口）上起 axum 服务（`src-tauri/src/proxy.rs`），只接受窗口自己的页面发来的请求（校验 `Host` 和 `Origin`）。它做三件事：
-  - 提供内嵌的 Web 资源。
+- **桌面端**（`desktop-go/`，MyGo，计划见 `docs/desktop-go.md`）：独立 Go 模块，`replace` 引用 `server`；MyGo 窗口里一个 WebView 跑同一份网页，`internal/proxy` 在固定的 loopback 端口 47801（被占用时退回随机端口）上起本地 HTTP 服务，只接受窗口自己的页面发来的请求（校验 `Host` 和 `Origin`）。它做三件事：
+  - 提供内嵌的 Web 资源（复用 `server/hub/webui`）。
   - 提供 `/_desktop/*` 控制 API，请求要带每次启动随机生成的 secret（请求头 `x-molchuan-desktop-secret`）；Web 侧的调用在 `web/src/lib/desktop.ts`。
   - 把 `/molchuan.*` 和 `/nodes/*` 反向代理到当前的 hub，并注入保存的 token。
 
-  桌面端有两种模式：standalone 由 `standalone.rs` 拉起安装包里附带的 `trizano-carbon` 和 `trizano-h3` 两个 sidecar；remote 连接已有的 hub。
-- **MyGo 桌面端**（`desktop-go/`，计划见 `docs/desktop-go.md`）：v0.7.0 起是默认桌面端，Tauri 版只作备用。独立 Go 模块，`replace` 引用 `server`；MyGo 窗口里一个 WebView 跑同一份网页，`internal/proxy` 对齐上面那套 47801 服务和 `/_desktop/*` 契约，`internal/standalone` 在进程内跑 hub（只附带 `trizano-h3`），数据目录沿用 Tauri 的 `top.onemolchuan.code.desktop`。`CGO_ENABLED=0` 交叉编译，`make desktop-go` 或 `desktop-go/scripts/build.sh` 出包，CI 是 `.github/workflows/desktop-go.yml`（main 上改到 `desktop-go/` 时自动跑，也可手动触发，发版流水线也调用它）。两版不要同时运行（抢 47801 端口和 `hub.lock`）。
+  桌面端有两种模式：standalone 由 `internal/standalone` 在进程内跑 hub（只附带 `trizano-h3`）；remote 连接已有的 hub。数据目录沿用早先 Tauri 版桌面端的 `top.onemolchuan.code.desktop`，已有数据可以直接读。`CGO_ENABLED=0` 交叉编译，`make desktop-go` 或 `desktop-go/scripts/build.sh` 出包，CI 是 `.github/workflows/desktop-go.yml`（main 上改到 `desktop-go/` 时自动跑，也可手动触发，发版流水线也调用它）。
 
 ## 工程约定
 
@@ -101,12 +99,9 @@ cd desktop/src-tauri && cargo test                                     # 需要 
 
 ## 发版
 
-Tauri 桌面端的版本号在 5 个地方（MyGo 桌面端的在 `desktop-go/mygo.json`，一起改）：
+版本号在两个地方：
 
-- `desktop/package.json`
-- `desktop/src-tauri/tauri.conf.json`
-- `desktop/src-tauri/Cargo.toml`
-- `desktop/src-tauri/Cargo.lock` 里 `molchuan-desktop` 条目
-- `desktop/scripts/bundle-macos.sh` 里的 `VERSION:-x`
+- `desktop-go/mygo.json` 的 `version`
+- `android/app/build.gradle.kts` 的 `versionName` 和 `versionCode`
 
-推送 `v*` 标签会触发 `.github/workflows/desktop.yml`，构建 macOS、Windows、Linux 安装包以及 Android Release APK（`trizano_<version>_android.apk`），并上传到同名 Release。桌面安装包默认是 MyGo 版（调用 `desktop-go.yml`）；Tauri 版的文件名带 `trizano-tauri` 前缀，作为备用。发版时同步更新 `android/app/build.gradle.kts` 里的 `versionName` 和 `versionCode`；若在仓库 Secrets 中配置了 `ANDROID_KEYSTORE_BASE64`（可选配合 `ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`），CI 会用固定 keystore 签名以支持手机端无痛覆盖升级，否则回退到 debug keystore。
+推送 `v*` 标签会触发 `.github/workflows/desktop.yml`，构建 macOS、Windows、Linux 的 MyGo 安装包（调用 `desktop-go.yml`）以及 Android Release APK（`trizano_<version>_android.apk`），并上传到同名 Release。若在仓库 Secrets 中配置了 `ANDROID_KEYSTORE_BASE64`（可选配合 `ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`），CI 会用固定 keystore 签名以支持手机端无痛覆盖升级，否则回退到 debug keystore。

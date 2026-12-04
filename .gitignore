@@ -8,6 +8,3 @@ build/
 .env.*
 server/hub/webui/dist/
 bin/
-desktop/src-tauri/target/
-desktop/src-tauri/gen/
-desktop/src-tauri/binaries/

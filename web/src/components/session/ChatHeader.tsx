@@ -86,7 +86,7 @@ export function ChatHeader(props: {
 
   return (
     <header
-      data-tauri-drag-region={drag ? "" : undefined}
+      data-drag-region={drag ? "" : undefined}
       onMouseDown={drag ? onDesktopDragMouseDown : undefined}
       className={cn(
         "glass-header hairline-b @container/header flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-divider border-b px-3",

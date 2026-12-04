@@ -9,7 +9,7 @@ export function SidebarHeader() {
   const titleBar = hasCustomTitleBar();
   return (
     <SidebarHeaderSlot
-      data-tauri-drag-region={titleBar ? "" : undefined}
+      data-drag-region={titleBar ? "" : undefined}
       onMouseDown={titleBar ? onDesktopDragMouseDown : undefined}
       className={cn(
         "h-(--workspace-topbar-height) shrink-0 flex-row items-center justify-between gap-2 px-3 py-0",
