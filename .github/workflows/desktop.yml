@@ -2,6 +2,21 @@ name: Release (Desktop & Android)
 
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to publish as a GitHub Release (leave empty for build-only)"
+        required: false
+        type: string
+      include_hub:
+        description: "Build and attach hub archives"
+        required: false
+        default: true
+        type: boolean
+      include_android:
+        description: "Build and attach Android APK"
+        required: false
+        default: true
+        type: boolean
   push:
     tags:
       - "v*"
@@ -12,10 +27,13 @@ permissions:
 jobs:
   build-desktop-go:
     uses: ./.github/workflows/desktop-go.yml
+    with:
+      version: ${{ inputs.tag }}
 
   # Hub archives (trizano-carbon, trizano-h3 and the node programs in dist/)
   # for macOS and Linux machines that run the hub.
   build-hub:
+    if: github.event_name != 'workflow_dispatch' || inputs.include_hub
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -46,6 +64,7 @@ jobs:
           if-no-files-found: error
 
   build-android:
+    if: github.event_name != 'workflow_dispatch' || inputs.include_android
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -103,7 +122,13 @@ jobs:
 
   publish-release:
     needs: [build-desktop-go, build-hub, build-android]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      always()
+      && !cancelled()
+      && needs.build-desktop-go.result == 'success'
+      && (needs.build-hub.result == 'success' || needs.build-hub.result == 'skipped')
+      && (needs.build-android.result == 'success' || needs.build-android.result == 'skipped')
+      && (startsWith(github.ref, 'refs/tags/v') || inputs.tag != '')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -114,11 +139,14 @@ jobs:
       - name: Attach release installers to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+          TARGET: ${{ github.sha }}
         run: |
           ls -lh artifacts
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             gh release upload "$TAG" artifacts/* --clobber --repo "${{ github.repository }}"
+          elif [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            gh release create "$TAG" artifacts/* --target "$TARGET" --title "$TAG" --generate-notes --repo "${{ github.repository }}"
           else
             gh release create "$TAG" artifacts/* --title "$TAG" --generate-notes --repo "${{ github.repository }}"
           fi
