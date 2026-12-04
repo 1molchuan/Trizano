@@ -2,7 +2,7 @@
   "name": "Trizano",
   "slug": "trizano",
   "identifier": "top.onemolchuan.code.desktop",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "icon": "../desktop/src-tauri/icons/icon.png",
   "main": "./cmd/trizano",
   "out": "build",
