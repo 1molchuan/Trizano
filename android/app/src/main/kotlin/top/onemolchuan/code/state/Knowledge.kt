@@ -1,8 +1,10 @@
 package top.onemolchuan.code.state
 
-import trizano.node.v1.Note
-import trizano.node.v1.Plan
-import trizano.node.v1.ProjectTodo
+import com.connectrpc.Code
+import com.connectrpc.ConnectException
+import com.connectrpc.getOrThrow
+import trizano.node.v1.*
+import top.onemolchuan.code.net.Hub
 
 /** Cached knowledge snapshot for one workspace; previous lists stay visible when a reload fails. */
 data class WorkspaceKnowledge(
@@ -14,6 +16,194 @@ data class WorkspaceKnowledge(
 )
 
 fun workspaceKey(nodeId: String, workspace: String): String = "$nodeId/$workspace"
+
+data class MemoryFileContent(
+    val text: String,
+    val sha256: String,
+    val exists: Boolean,
+)
+
+/** Encapsulates all KnowledgeService / FileService / SessionService mutations for one workspace. */
+class KnowledgeActions(
+    private val store: Store,
+    private val hub: Hub,
+    val nodeId: String,
+    val workspace: String,
+) {
+    private val knowledge get() = hub.node(nodeId).knowledge
+    private val sessions get() = hub.node(nodeId).sessions
+    private val files get() = hub.node(nodeId).files
+
+    suspend fun refresh() = store.refreshKnowledge(nodeId, workspace)
+
+    suspend fun createNote(body: String): Note = knowledge.createNote(createNoteRequest {
+        workspace = this@KnowledgeActions.workspace
+        this.body = body
+        source = NoteSource.NOTE_SOURCE_MANUAL
+    }).getOrThrow().note
+
+    suspend fun updateNote(name: String, body: String): Note = knowledge.updateNote(updateNoteRequest {
+        this.name = name
+        this.body = body
+    }).getOrThrow().note
+
+    suspend fun deleteNote(name: String) {
+        knowledge.deleteNote(deleteNoteRequest { this.name = name }).getOrThrow()
+    }
+
+    suspend fun createTodo(text: String, plan: String = ""): ProjectTodo = knowledge.createTodo(createTodoRequest {
+        workspace = this@KnowledgeActions.workspace
+        this.text = text
+        if (plan.isNotEmpty()) this.plan = plan
+    }).getOrThrow().todo
+
+    suspend fun toggleTodo(todo: ProjectTodo): ProjectTodo = knowledge.updateTodo(updateTodoRequest {
+        name = todo.name
+        done = !todo.done
+    }).getOrThrow().todo
+
+    suspend fun updateTodoText(name: String, text: String): ProjectTodo = knowledge.updateTodo(updateTodoRequest {
+        this.name = name
+        this.text = text
+    }).getOrThrow().todo
+
+    suspend fun setTodoPlan(name: String, plan: String): ProjectTodo = knowledge.updateTodo(updateTodoRequest {
+        this.name = name
+        this.plan = plan
+        if (plan.isEmpty()) dependsOn = projectTodoDependencies {}
+    }).getOrThrow().todo
+
+    suspend fun reorderTodos(names: List<String>) {
+        knowledge.reorderTodos(reorderTodosRequest {
+            workspace = this@KnowledgeActions.workspace
+            this.names += names
+        }).getOrThrow()
+    }
+
+    suspend fun clearDoneTodos() {
+        knowledge.clearDoneTodos(clearDoneTodosRequest { workspace = this@KnowledgeActions.workspace }).getOrThrow()
+    }
+
+    suspend fun deleteTodo(name: String) {
+        knowledge.deleteTodo(deleteTodoRequest { this.name = name }).getOrThrow()
+    }
+
+    suspend fun createPlan(title: String): Plan = knowledge.createPlan(createPlanRequest {
+        workspace = this@KnowledgeActions.workspace
+        this.title = title
+    }).getOrThrow().plan
+
+    suspend fun readPlan(name: String): ReadPlanResponse =
+        knowledge.readPlan(readPlanRequest { this.name = name }).getOrThrow()
+
+    suspend fun writePlan(name: String, text: String, expectedSha256: String, force: Boolean = false): WritePlanResponse {
+        val expected = if (force) readPlan(name).sha256 else expectedSha256
+        return knowledge.writePlan(writePlanRequest {
+            this.name = name
+            this.text = text
+            this.expectedSha256 = expected
+        }).getOrThrow()
+    }
+
+    suspend fun deletePlan(name: String) {
+        knowledge.deletePlan(deletePlanRequest { this.name = name }).getOrThrow()
+    }
+
+    suspend fun listMemory(): List<AgentMemoryFile> =
+        knowledge.listAgentMemory(listAgentMemoryRequest { workspace = this@KnowledgeActions.workspace }).getOrThrow().filesList
+
+    suspend fun readMemoryFile(file: AgentMemoryFile, workspacePath: String): MemoryFileContent {
+        val relPath = workspaceRelativePath(file.path, workspacePath)
+        return try {
+            if (relPath != null) {
+                val res = files.readFile(readFileRequest {
+                    workspace = this@KnowledgeActions.workspace
+                    path = relPath
+                }).getOrThrow()
+                MemoryFileContent(res.text, res.sha256, exists = true)
+            } else {
+                val res = files.readExternalFile(readExternalFileRequest { path = file.path }).getOrThrow()
+                MemoryFileContent(res.text, res.sha256, exists = true)
+            }
+        } catch (e: ConnectException) {
+            if (e.code == Code.NOT_FOUND) MemoryFileContent("", "", exists = false) else throw e
+        }
+    }
+
+    suspend fun writeMemoryFile(
+        file: AgentMemoryFile,
+        workspacePath: String,
+        text: String,
+        expectedSha256: String,
+        force: Boolean,
+    ): String {
+        val relPath = workspaceRelativePath(file.path, workspacePath)
+        if (relPath != null) {
+            return files.writeFile(writeFileRequest {
+                workspace = this@KnowledgeActions.workspace
+                path = relPath
+                this.text = text
+                if (!force) this.expectedSha256 = expectedSha256
+                this.force = force
+            }).getOrThrow().sha256
+        }
+        val expected = if (force) readMemoryFile(file, workspacePath).sha256 else expectedSha256
+        return files.writeExternalFile(writeExternalFileRequest {
+            path = file.path
+            this.text = text
+            this.expectedSha256 = expected
+        }).getOrThrow().sha256
+    }
+
+    suspend fun togglePin(session: Session, resourceName: String) {
+        val current = session.knowledgePinsList
+        val next = if (resourceName in current) current.filterNot { it == resourceName } else current + resourceName
+        sessions.updateSession(updateSessionRequest {
+            name = session.name
+            knowledgePins = knowledgePins { names += next }
+        }).getOrThrow()
+    }
+
+    suspend fun sendToSession(session: Session, text: String) {
+        val mode = if (session.state == SessionState.SESSION_STATE_RUNNING) {
+            SendMode.SEND_MODE_QUEUE
+        } else {
+            SendMode.SEND_MODE_UNSPECIFIED
+        }
+        sessions.sendMessage(sendMessageRequest {
+            this.session = session.name
+            this.text = text
+            this.mode = mode
+        }).getOrThrow()
+    }
+
+    suspend fun startSession(
+        agentId: String,
+        text: String,
+        worktreeBranch: String = "",
+        linkPlanName: String? = null,
+    ): Session {
+        val created = sessions.createSession(createSessionRequest {
+            workspace = this@KnowledgeActions.workspace
+            agent = agentId
+            this.text = text
+            if (worktreeBranch.isNotBlank()) this.worktreeBranch = worktreeBranch
+        }).getOrThrow().session
+        if (linkPlanName != null) {
+            knowledge.setPlanSession(setPlanSessionRequest {
+                name = linkPlanName
+                session = created.name
+            }).getOrThrow()
+        }
+        store.putSession(nodeId, created)
+        return created
+    }
+}
+
+/** Picks [preferredId] when available on the node, otherwise the first available agent. */
+fun pickAvailableAgent(agents: List<Agent>, preferredId: String?): Agent? =
+    preferredId?.let { id -> agents.firstOrNull { it.id == id && it.unavailableReason.isEmpty() } }
+        ?: agents.firstOrNull { it.unavailableReason.isEmpty() }
 
 /** First non-empty line of a note body with leading Markdown heading hashes stripped. */
 fun noteTitle(body: String): String {
@@ -86,7 +276,7 @@ fun resolveLivePins(pinNames: List<String>, knowledge: WorkspaceKnowledge?): Lis
             continue
         }
         plansByName[name]?.let { plan ->
-            out += ResolvedPin(name = plan.name, title = plan.title.ifBlank { "未命名计划" }, isPlan = true)
+            out += ResolvedPin(name = plan.name, title = plan.title, isPlan = true)
         }
     }
     return out
