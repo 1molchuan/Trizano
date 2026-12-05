@@ -1,8 +1,10 @@
 package top.onemolchuan.code.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -89,6 +91,21 @@ fun discussionModeSourceLabel(source: String, overridesBuiltin: Boolean = false)
 
 fun discussionModeCanEdit(mode: DiscussionMode): Boolean = mode.rolesList.any { it.canEdit }
 
+fun discussionRoleScopedWrite(role: DiscussionRole): Boolean = !role.canEdit && role.writeCount > 0
+
+fun discussionModeScopedWrite(mode: DiscussionMode): Boolean =
+    !discussionModeCanEdit(mode) && mode.rolesList.any(::discussionRoleScopedWrite)
+
+fun maxRoundsCapForMode(mode: DiscussionMode): Int = maxOf(16, mode.defaults.maxRounds)
+
+/** Picks [base], or `base #2`, `base #3`, ... skipping any name already present in [usedNames]. */
+fun uniqueDiscussionName(base: String, usedNames: Set<String>): String {
+    if (base !in usedNames) return base
+    var n = 2
+    while ("$base #$n" in usedNames) n++
+    return "$base #$n"
+}
+
 fun discussionRoleLabel(mode: DiscussionMode, roleId: String): String =
     mode.rolesList.firstOrNull { it.id == roleId }?.label?.ifBlank { roleId } ?: roleId
 
@@ -147,10 +164,12 @@ fun buildDiscussionConfig(
     maxRounds: Int,
     chairId: String,
     participants: List<DraftDiscussionParticipant>,
+    humanCheckpoints: Boolean,
 ): DiscussionConfig = discussionConfig {
     this.preset = presetId
     this.maxRounds = maxRounds
     this.chairParticipantId = chairId
+    this.humanCheckpoints = humanCheckpoints
     this.participants += participants.map { p ->
         discussionParticipant {
             this.id = p.id
@@ -215,15 +234,15 @@ fun defaultDiscussionParticipants(mode: DiscussionMode, agents: List<Agent>): Li
         roleCounts[role] = (roleCounts[role] ?: 0) + 1
     }
 
-    val seen = HashMap<String, Int>()
+    val used = HashSet<String>(count)
     return roles.mapIndexed { idx, role ->
         val a = enabled.getOrNull(idx % enabled.size.coerceAtLeast(1))
         val base = a?.let { agentShortName(it.id, it.title) } ?: "参与者 ${idx + 1}"
-        val n = (seen[base] ?: 0) + 1
-        seen[base] = n
+        val name = uniqueDiscussionName(base, used)
+        used += name
         DraftDiscussionParticipant(
             id = "p${idx + 1}",
-            name = if (n > 1) "$base #$n" else base,
+            name = name,
             agent = a?.id.orEmpty(),
             model = a?.defaultModel.orEmpty(),
             role = role,
@@ -262,7 +281,7 @@ fun applyMentionCompletion(text: String, name: String): String {
     return text.substring(0, at) + "@$name "
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun DiscussionSetupSection(
     agents: List<Agent>,
@@ -272,6 +291,7 @@ fun DiscussionSetupSection(
     selectedMode: DiscussionMode?,
     title: String,
     maxRounds: Int,
+    humanCheckpoints: Boolean,
     chairId: String,
     participants: List<DraftDiscussionParticipant>,
     previewGraph: DiscussionGraph?,
@@ -282,6 +302,7 @@ fun DiscussionSetupSection(
     onEditMode: (DiscussionModeInfo) -> Unit,
     onTitleChange: (String) -> Unit,
     onMaxRoundsChange: (Int) -> Unit,
+    onHumanCheckpointsChange: (Boolean) -> Unit,
     onChairChange: (String) -> Unit,
     onParticipantsChange: (List<DraftDiscussionParticipant>) -> Unit,
 ) {
@@ -300,6 +321,7 @@ fun DiscussionSetupSection(
                     val mode = info.mode
                     val selected = !broken && selectedMode != null && mode.id == selectedMode.id
                     val canEdit = !broken && discussionModeCanEdit(mode)
+                    val scopedWrite = !broken && discussionModeScopedWrite(mode)
                     val customized = info.source == "workspace" && info.overridesBuiltin
                     val modeTitle = mode.title.ifBlank { mode.id.ifBlank { info.path.ifBlank { "清单解析失败" } } }
                     var menuOpen by remember(info.source, mode.id, info.path) { mutableStateOf(false) }
@@ -358,9 +380,9 @@ fun DiscussionSetupSection(
                                         )
                                         .padding(horizontal = 6.dp, vertical = 1.dp),
                                 )
-                                if (canEdit) {
+                                if (canEdit || scopedWrite) {
                                     Text(
-                                        text = "可写",
+                                        text = if (canEdit) "可写" else "限定可写",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = extra.warning,
                                         modifier = Modifier
@@ -464,9 +486,10 @@ fun DiscussionSetupSection(
 
         if (selectedMode != null) {
             val editable = discussionModeCanEdit(selectedMode)
+            val scopedWrite = discussionModeScopedWrite(selectedMode)
             val minParticipants = minParticipantsForMode(selectedMode)
             val maxParticipants = maxParticipantsForMode(selectedMode)
-            val roundsCap = maxOf(16, selectedMode.defaults.maxRounds)
+            val roundsCap = maxRoundsCapForMode(selectedMode)
             val validationError = validateDiscussionParticipants(selectedMode, participants)
 
             // Title + round cap row
@@ -505,13 +528,33 @@ fun DiscussionSetupSection(
                 }
             }
 
+            SurfaceGroup {
+                GroupRow(
+                    title = "每轮结束后由我决定",
+                    note = "每轮结束后暂停，可以继续、追问指定成员或直接总结",
+                    trailing = {
+                        GroupSwitch(
+                            checked = humanCheckpoints,
+                            onCheckedChange = onHumanCheckpointsChange,
+                            accent = ClaudeClay,
+                        )
+                    },
+                    onClick = { onHumanCheckpointsChange(!humanCheckpoints) },
+                )
+            }
+
             // Participants list
+            val writeModeLabel = when {
+                editable -> "可写"
+                scopedWrite -> "限定可写"
+                else -> "全员只读"
+            }
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SectionHeading(
-                    "参与者（${if (editable) "可写" else "全员只读"} · ${participants.size} 人）",
+                    "参与者（$writeModeLabel · ${participants.size} 人）",
                     Modifier.weight(1f).padding(start = 0.dp),
                 )
                 if ((maxParticipants == null || participants.size < maxParticipants) && enabled.isNotEmpty()) {
@@ -524,11 +567,11 @@ fun DiscussionSetupSection(
                             for (p in participants) counts[p.role] = (counts[p.role] ?: 0) + 1
                             val defaultRole = pickDefaultDiscussionRole(selectedMode.rolesList, counts)
                             val base = agentShortName(a.id, a.title)
-                            val count = participants.count { it.agent == a.id } + 1
+                            val used = participants.mapTo(HashSet()) { it.name.trim() }
                             onParticipantsChange(
                                 participants + DraftDiscussionParticipant(
                                     id = "p${idx + 1}",
-                                    name = if (count > 1) "$base #$count" else base,
+                                    name = uniqueDiscussionName(base, used),
                                     agent = a.id,
                                     model = a.defaultModel,
                                     role = defaultRole,
@@ -614,9 +657,14 @@ fun DiscussionSetupSection(
                             PillChip(
                                 label = agentShortName(a.id, a.title),
                                 onClick = {
+                                    if (sel) return@PillChip
+                                    val used = participants.mapIndexedNotNullTo(HashSet()) { i, it ->
+                                        if (i == idx) null else it.name.trim()
+                                    }
+                                    val nextName = uniqueDiscussionName(agentShortName(a.id, a.title), used)
                                     onParticipantsChange(
                                         participants.mapIndexed { i, it ->
-                                            if (i == idx) it.copy(agent = a.id, model = a.defaultModel, name = agentShortName(a.id, a.title))
+                                            if (i == idx) it.copy(agent = a.id, model = a.defaultModel, name = nextName)
                                             else it
                                         },
                                     )
@@ -644,26 +692,110 @@ fun DiscussionSetupSection(
                                 for (r in selectedMode.rolesList) {
                                     val sel = r.id == p.role
                                     val roleText = r.label.ifBlank { r.id }
-                                    PillChip(
-                                        label = if (r.canEdit) "$roleText（可写）" else roleText,
-                                        onClick = {
-                                            onParticipantsChange(
-                                                participants.mapIndexed { i, it -> if (i == idx) it.copy(role = r.id) else it },
+                                    val roleScoped = discussionRoleScopedWrite(r)
+                                    var scopeMenuOpen by remember(p.id, r.id) { mutableStateOf(false) }
+                                    Box {
+                                        Row(
+                                            Modifier
+                                                .clip(CircleShape)
+                                                .background(if (sel) ClaudeClay.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface)
+                                                .border(
+                                                    1.dp,
+                                                    if (sel) ClaudeClay.copy(alpha = 0.45f) else extra.ring,
+                                                    CircleShape,
+                                                )
+                                                .combinedClickable(
+                                                    onClick = {
+                                                        onParticipantsChange(
+                                                            participants.mapIndexed { i, it -> if (i == idx) it.copy(role = r.id) else it },
+                                                        )
+                                                    },
+                                                    onLongClick = if (roleScoped) {
+                                                        { scopeMenuOpen = true }
+                                                    } else {
+                                                        null
+                                                    },
+                                                )
+                                                .padding(horizontal = 11.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
+                                            Text(
+                                                text = if (r.canEdit) "$roleText（可写）" else roleText,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = if (sel) ClaudeClay else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
-                                        },
-                                        textColor = if (sel) ClaudeClay else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        containerColor = if (sel) ClaudeClay.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
-                                        borderColor = if (sel) ClaudeClay.copy(alpha = 0.45f) else extra.ring,
-                                    )
+                                            if (roleScoped) {
+                                                Text(
+                                                    text = "限定可写",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = extra.warning,
+                                                    modifier = Modifier
+                                                        .clip(CircleShape)
+                                                        .background(extra.warning.copy(alpha = 0.14f))
+                                                        .border(1.dp, extra.warning.copy(alpha = 0.35f), CircleShape)
+                                                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                                                )
+                                            }
+                                        }
+                                        if (roleScoped) {
+                                            WriteScopeDropdown(
+                                                expanded = scopeMenuOpen,
+                                                paths = r.writeList,
+                                                onDismiss = { scopeMenuOpen = false },
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         } else {
-                            Text(
-                                "角色：${discussionRoleLabel(selectedMode, p.role)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f),
-                            )
+                            val singleRole = selectedMode.rolesList.firstOrNull { it.id == p.role }
+                            val singleScoped = singleRole != null && discussionRoleScopedWrite(singleRole)
+                            var scopeMenuOpen by remember(p.id, p.role) { mutableStateOf(false) }
+                            Row(
+                                Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    "角色：${discussionRoleLabel(selectedMode, p.role)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (singleRole != null && (singleRole.canEdit || singleScoped)) {
+                                    Box {
+                                        Text(
+                                            text = if (singleRole.canEdit) "可写" else "限定可写",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = extra.warning,
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(extra.warning.copy(alpha = 0.14f))
+                                                .border(1.dp, extra.warning.copy(alpha = 0.35f), CircleShape)
+                                                .then(
+                                                    if (singleScoped) {
+                                                        Modifier.combinedClickable(
+                                                            onClick = { scopeMenuOpen = true },
+                                                            onLongClick = { scopeMenuOpen = true },
+                                                        )
+                                                    } else {
+                                                        Modifier
+                                                    },
+                                                )
+                                                .padding(horizontal = 6.dp, vertical = 1.dp),
+                                        )
+                                        if (singleScoped) {
+                                            WriteScopeDropdown(
+                                                expanded = scopeMenuOpen,
+                                                paths = singleRole.writeList,
+                                                onDismiss = { scopeMenuOpen = false },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
 
                         val visibleModels = ag?.modelsList.orEmpty().filter { !it.hidden }
@@ -696,6 +828,30 @@ fun DiscussionSetupSection(
                 dialogTitle = "流程预览（示意）",
                 error = previewError,
                 loading = previewLoading,
+            )
+        }
+    }
+}
+
+@Composable
+private fun WriteScopeDropdown(
+    expanded: Boolean,
+    paths: List<String>,
+    onDismiss: () -> Unit,
+) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        Text(
+            text = "限定可写路径",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+        )
+        for (path in paths) {
+            Text(
+                text = path,
+                style = Mono,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
             )
         }
     }
