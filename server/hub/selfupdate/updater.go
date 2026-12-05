@@ -118,24 +118,13 @@ func computeUnsupportedReason(current, appDir, nodeBin, nodeDist string) string 
 	return ""
 }
 
+// samePath reports whether got, empty for the default, names want.
 func samePath(got, want string) bool {
 	if got == "" {
 		return true
 	}
-	absGot, err := filepath.Abs(got)
-	if err != nil {
-		return false
-	}
-	absWant, err := filepath.Abs(want)
-	if err != nil {
-		return false
-	}
-	if absGot == absWant {
-		return true
-	}
-	evalGot, err1 := filepath.EvalSymlinks(absGot)
-	evalWant, err2 := filepath.EvalSymlinks(absWant)
-	return err1 == nil && err2 == nil && evalGot == evalWant
+	abs, err := filepath.Abs(got)
+	return err == nil && abs == want
 }
 
 // Start binds ctx to background checks and upgrades and begins periodic checks.
@@ -184,70 +173,67 @@ func (u *Updater) notify(snap *hubv1.HubUpdate) {
 	}
 }
 
-func (u *Updater) newRequest(ctx context.Context, url string) (*http.Request, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", "trizano-carbon/"+u.current)
-	return req, nil
-}
-
 // Check queries GitHub Releases for the latest release and updates state.
 func (u *Updater) Check(ctx context.Context) (*hubv1.HubUpdate, error) {
 	if !version.IsRelease(u.current) {
 		return u.State(), nil
 	}
-	reqCtx, cancel := context.WithTimeout(ctx, checkTimeout)
-	defer cancel()
-
-	req, err := u.newRequest(reqCtx, u.api+"/repos/"+u.repo+"/releases/latest")
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-
-	resp, err := u.client.Do(req)
+	rel, err := u.latestRelease(ctx)
 	if err != nil {
 		u.update(func(s *hubv1.HubUpdate) { s.CheckError = err.Error() })
 		return nil, err
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		err = fmt.Errorf("GitHub API 返回 %s", resp.Status)
-		u.update(func(s *hubv1.HubUpdate) { s.CheckError = err.Error() })
-		return nil, err
-	}
-
-	var rel struct {
-		TagName string `json:"tag_name"`
-		Body    string `json:"body"`
-		HTMLURL string `json:"html_url"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
-		u.update(func(s *hubv1.HubUpdate) { s.CheckError = err.Error() })
-		return nil, err
-	}
-
 	var available, notes, releaseURL string
-	ver := strings.TrimPrefix(rel.TagName, "v")
-	if version.IsRelease(ver) && version.Compare(ver, u.current) > 0 {
-		available = ver
-		notes = rel.Body
-		releaseURL = rel.HTMLURL
+	if ver := strings.TrimPrefix(rel.TagName, "v"); version.IsRelease(ver) && version.Compare(ver, u.current) > 0 {
+		available, notes, releaseURL = ver, rel.Body, rel.HTMLURL
+		slog.Info("hub update available", "current", u.current, "available", available)
 	}
-
-	snap := u.update(func(s *hubv1.HubUpdate) {
+	return u.update(func(s *hubv1.HubUpdate) {
 		s.AvailableVersion = available
 		s.Notes = notes
 		s.ReleaseUrl = releaseURL
 		s.CheckedAt = time.Now().UnixMilli()
 		s.CheckError = ""
-	})
-	if available != "" {
-		slog.Info("hub update available", "current", u.current, "available", available)
+	}), nil
+}
+
+type release struct {
+	TagName string `json:"tag_name"`
+	Body    string `json:"body"`
+	HTMLURL string `json:"html_url"`
+}
+
+func (u *Updater) latestRelease(ctx context.Context) (*release, error) {
+	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
+	defer cancel()
+	resp, err := u.get(ctx, u.api+"/repos/"+u.repo+"/releases/latest", "最新版本信息")
+	if err != nil {
+		return nil, err
 	}
-	return snap, nil
+	defer resp.Body.Close()
+	var rel release
+	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
+		return nil, err
+	}
+	return &rel, nil
+}
+
+// get fetches url and fails unless the response is 200; name says what it is in the error.
+func (u *Updater) get(ctx context.Context, url, name string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "trizano-carbon/"+u.current)
+	resp, err := u.client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		return nil, fmt.Errorf("下载 %s 失败：HTTP %s", name, resp.Status)
+	}
+	return resp, nil
 }
 
 // Upgrade starts upgrading the hub to target in the background.
@@ -345,90 +331,56 @@ func (u *Updater) stageAndSwap(ctx context.Context, target, nextDir string) erro
 }
 
 func (u *Updater) fetchBytes(ctx context.Context, url, name string) ([]byte, error) {
-	req, err := u.newRequest(ctx, url)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := u.client.Do(req)
+	resp, err := u.get(ctx, url, name)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("下载 %s 失败：HTTP %s", name, resp.Status)
-	}
 	return io.ReadAll(resp.Body)
 }
 
+// downloadArchive saves url next to the install directory and returns the
+// file's path and SHA-256, reporting progress about once a second.
 func (u *Updater) downloadArchive(ctx context.Context, url, name string) (string, string, error) {
-	req, err := u.newRequest(ctx, url)
-	if err != nil {
-		return "", "", err
-	}
-	resp, err := u.client.Do(req)
+	resp, err := u.get(ctx, url, name)
 	if err != nil {
 		return "", "", err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", "", fmt.Errorf("下载 %s 失败：HTTP %s", name, resp.Status)
-	}
-
 	tmp, err := os.CreateTemp(filepath.Dir(u.appDir), ".trizano-upgrade-*")
 	if err != nil {
 		return "", "", err
 	}
-	tmpPath := tmp.Name()
-	ok := false
-	defer func() {
-		tmp.Close()
-		if !ok {
-			os.Remove(tmpPath)
-		}
-	}()
-
+	defer tmp.Close()
 	total := max(resp.ContentLength, 0)
-	u.update(func(s *hubv1.HubUpdate) {
-		s.DownloadedBytes = 0
-		s.TotalBytes = total
-	})
-
+	progress := &progressWriter{u: u, total: total}
+	u.update(func(s *hubv1.HubUpdate) { s.DownloadedBytes, s.TotalBytes = 0, total })
 	hasher := sha256.New()
-	lastReport := time.Now()
-	var downloaded int64
-	buf := make([]byte, 32<<10)
-	for {
-		n, rerr := resp.Body.Read(buf)
-		if n > 0 {
-			if _, werr := tmp.Write(buf[:n]); werr != nil {
-				return "", "", werr
-			}
-			hasher.Write(buf[:n])
-			downloaded += int64(n)
-			if time.Since(lastReport) >= progressInterval {
-				lastReport = time.Now()
-				u.update(func(s *hubv1.HubUpdate) {
-					s.DownloadedBytes = downloaded
-					s.TotalBytes = total
-				})
-			}
-		}
-		if errors.Is(rerr, io.EOF) {
-			break
-		}
-		if rerr != nil {
-			return "", "", rerr
-		}
-	}
-	if err := tmp.Close(); err != nil {
+	if _, err := io.Copy(io.MultiWriter(tmp, hasher, progress), resp.Body); err != nil {
+		os.Remove(tmp.Name())
 		return "", "", err
 	}
-	u.update(func(s *hubv1.HubUpdate) {
-		s.DownloadedBytes = downloaded
-		s.TotalBytes = cmp.Or(total, downloaded)
-	})
-	ok = true
-	return tmpPath, hex.EncodeToString(hasher.Sum(nil)), nil
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmp.Name())
+		return "", "", err
+	}
+	u.update(func(s *hubv1.HubUpdate) { s.DownloadedBytes, s.TotalBytes = progress.n, cmp.Or(total, progress.n) })
+	return tmp.Name(), hex.EncodeToString(hasher.Sum(nil)), nil
+}
+
+type progressWriter struct {
+	u        *Updater
+	total, n int64
+	last     time.Time
+}
+
+func (w *progressWriter) Write(p []byte) (int, error) {
+	w.n += int64(len(p))
+	if time.Since(w.last) >= progressInterval {
+		w.last = time.Now()
+		w.u.update(func(s *hubv1.HubUpdate) { s.DownloadedBytes, s.TotalBytes = w.n, w.total })
+	}
+	return len(p), nil
 }
 
 func lookupSHA256(sums []byte, filename string) (string, error) {
