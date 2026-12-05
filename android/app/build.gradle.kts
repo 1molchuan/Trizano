@@ -16,8 +16,8 @@ android {
         applicationId = "top.onemolchuan.code"
         minSdk = 31 // the owner's phone: HarmonyOS 4.3 = Android 12
         targetSdk = 34
-        versionCode = 19
-        versionName = "0.10.0"
+        versionCode = 20
+        versionName = "0.11.0"
     }
     val releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
     signingConfigs {

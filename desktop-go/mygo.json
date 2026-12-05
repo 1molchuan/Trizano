@@ -2,12 +2,12 @@
   "name": "Trizano",
   "slug": "trizano",
   "identifier": "top.onemolchuan.code.desktop",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "icon": "./icon.png",
   "main": "./cmd/trizano",
   "out": "build",
   "updates": {
-    "publicKey": "d8rQxG01RiyEHNZGJOqJZJUGpzXOCsvgu3mUdvMtpPw=",
+    "publicKey": "RNr1z1cV64hpPVSxlI6H+WXZepEHO0oY7FZxgxNuYxQ=",
     "github": "1molchuan/Trizano",
     "changelog": "../CHANGELOG.md"
   },
