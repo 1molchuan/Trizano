@@ -80,9 +80,13 @@ func (s fileService) ReadExternalFile(ctx context.Context, req *nodev1.ReadExter
 	return nil, err
 }
 
-// WriteExternalFile writes a file in the agents' own directories (plan v0.11 package F).
-func (s fileService) WriteExternalFile(context.Context, *nodev1.WriteExternalFileRequest) (*nodev1.WriteExternalFileResponse, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.FileService.WriteExternalFile is not implemented")
+// WriteExternalFile writes a text file in the agents' own directories.
+func (s fileService) WriteExternalFile(ctx context.Context, req *nodev1.WriteExternalFileRequest) (*nodev1.WriteExternalFileResponse, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+	}
+	return files.WriteExternal(home, req.Path, req.Text, req.ExpectedSha256, files.WritableAgentDirs(home))
 }
 
 func linkedWorktreeRoot(ctx context.Context, home, path string, wss []*nodev1.Workspace) string {

@@ -81,6 +81,13 @@ func TestReadExternal(t *testing.T) {
 			if !filepath.IsAbs(res.File.Path) || strings.Contains(res.File.Path, "~") {
 				t.Errorf("path = %q, want it absolute", res.File.Path)
 			}
+			wantSHA := SHA256([]byte(tc.text))
+			if tc.binary {
+				wantSHA = ""
+			}
+			if res.Sha256 != wantSHA {
+				t.Errorf("sha256 = %q, want %q", res.Sha256, wantSHA)
+			}
 		})
 	}
 }
@@ -108,5 +115,80 @@ func TestSecret(t *testing.T) {
 		if got := secret(path); got != want {
 			t.Errorf("secret(%q) = %v, want %v", path, got, want)
 		}
+	}
+}
+
+func TestWriteExternal(t *testing.T) {
+	home := workspace(t, map[string]string{
+		".claude/CLAUDE.md": "v1\n",
+		"private/diary.txt": "nope",
+	})
+	roots := WritableAgentDirs(home)
+	if err := os.Symlink(filepath.Join(home, "private"), filepath.Join(home, ".claude", "escape")); err != nil {
+		t.Fatal(err)
+	}
+
+	// Create new file when root directory does not exist yet (creates parent dirs).
+	created, err := WriteExternal(home, "~/.config/opencode/AGENTS.md", "# OpenCode\n", "", roots)
+	if err != nil {
+		t.Fatalf("create in missing root: %v", err)
+	}
+	if created.Sha256 != SHA256([]byte("# OpenCode\n")) {
+		t.Fatalf("sha256 = %q", created.Sha256)
+	}
+
+	// Empty expected_sha256 rejects existing file.
+	if _, err := WriteExternal(home, "~/.claude/CLAUDE.md", "overwrite", "", roots); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("empty sha on existing: err = %v, want FailedPrecondition", err)
+	}
+
+	// Wrong expected_sha256 rejects update.
+	if _, err := WriteExternal(home, "~/.claude/CLAUDE.md", "v2\n", "deadbeef", roots); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("wrong sha: err = %v, want FailedPrecondition", err)
+	}
+
+	// Non-empty expected_sha256 rejects missing file (without creating missing root).
+	if _, err := WriteExternal(home, "~/.codex/AGENTS.md", "v1\n", "deadbeef", roots); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("non-empty sha on missing: err = %v, want FailedPrecondition", err)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".codex")); !os.IsNotExist(err) {
+		t.Fatalf("missing root ~/.codex was created on failed precondition")
+	}
+
+	// Valid update with expected_sha256 from ReadExternal.
+	readRes, err := ReadExternal(home, "~/.claude/CLAUDE.md", AgentDirs(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := WriteExternal(home, "~/.claude/CLAUDE.md", "v2\n", readRes.Sha256, roots)
+	if err != nil {
+		t.Fatalf("update with valid sha: %v", err)
+	}
+	if updated.Sha256 != SHA256([]byte("v2\n")) {
+		t.Fatalf("updated sha = %q", updated.Sha256)
+	}
+
+	// Directory restrictions, credentials, relative paths and symlink escapes.
+	for _, tc := range []struct {
+		name string
+		path string
+		code connect.Code
+	}{
+		{name: "relative", path: ".claude/CLAUDE.md", code: connect.CodeInvalidArgument},
+		{name: "outside agent dirs", path: "~/private/new.md", code: connect.CodePermissionDenied},
+		{name: "tmp not writable", path: "/tmp/trizano-test-note.md", code: connect.CodePermissionDenied},
+		{name: "escape by dots", path: "~/.claude/../private/new.md", code: connect.CodePermissionDenied},
+		{name: "symlink escape", path: "~/.claude/escape/new.md", code: connect.CodePermissionDenied},
+		{name: "ssh dir", path: "~/.ssh/config", code: connect.CodePermissionDenied},
+		{name: "claude credentials", path: "~/.claude/.credentials.json", code: connect.CodePermissionDenied},
+		{name: "codex auth", path: "~/.codex/auth.json", code: connect.CodePermissionDenied},
+		{name: "env file", path: "~/.agents/.env.local", code: connect.CodePermissionDenied},
+		{name: "key file", path: "~/.agents/server.key", code: connect.CodePermissionDenied},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := WriteExternal(home, tc.path, "x", "", roots); connect.CodeOf(err) != tc.code {
+				t.Fatalf("WriteExternal(%q): err = %v, want %v", tc.path, err, tc.code)
+			}
+		})
 	}
 }
