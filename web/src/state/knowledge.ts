@@ -3,7 +3,7 @@
 // Failed refreshes keep the last successful snapshot alongside an error banner.
 // Deletes hide immediately and fire DELETE after an independent undo window.
 
-import { ConnectError } from "@connectrpc/connect";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { useEffect } from "react";
 import { create } from "zustand";
 
@@ -27,6 +27,7 @@ export interface KnowledgeEntry {
   loaded: boolean;
   loading: boolean;
   error?: string;
+  unimplemented?: boolean;
 }
 
 export interface MemoryEntry {
@@ -34,6 +35,7 @@ export interface MemoryEntry {
   loaded: boolean;
   loading: boolean;
   error?: string;
+  unimplemented?: boolean;
 }
 
 export type DeleteKind = "note" | "todo" | "plan";
@@ -113,11 +115,16 @@ export async function refreshKnowledge(nodeId: string, workspace: string): Promi
     }));
   } catch (err) {
     if (epoch !== storeEpoch() || knowledgeSeq.get(key) !== seq) return;
-    const message = ConnectError.from(err).rawMessage;
+    const ce = ConnectError.from(err);
     useKnowledgeStore.setState((s) => ({
       byWs: {
         ...s.byWs,
-        [key]: { ...(s.byWs[key] ?? EMPTY_KNOWLEDGE), loading: false, error: message },
+        [key]: {
+          ...(s.byWs[key] ?? EMPTY_KNOWLEDGE),
+          loading: false,
+          error: ce.rawMessage,
+          unimplemented: ce.code === Code.Unimplemented,
+        },
       },
     }));
   }
@@ -144,11 +151,16 @@ export async function refreshAgentMemory(nodeId: string, workspace: string): Pro
     }));
   } catch (err) {
     if (epoch !== storeEpoch() || memorySeq.get(key) !== seq) return;
-    const message = ConnectError.from(err).rawMessage;
+    const ce = ConnectError.from(err);
     useKnowledgeStore.setState((s) => ({
       memoryByWs: {
         ...s.memoryByWs,
-        [key]: { ...(s.memoryByWs[key] ?? EMPTY_MEMORY), loading: false, error: message },
+        [key]: {
+          ...(s.memoryByWs[key] ?? EMPTY_MEMORY),
+          loading: false,
+          error: ce.rawMessage,
+          unimplemented: ce.code === Code.Unimplemented,
+        },
       },
     }));
   }

@@ -46,6 +46,7 @@ export function MemoryTab({
   wide,
   selectedPath,
   onSelect,
+  onOpenHubUpdate,
   readOnly,
 }: {
   nodeId: string;
@@ -57,6 +58,7 @@ export function MemoryTab({
   wide: boolean;
   selectedPath: string | null;
   onSelect: (path: string | null) => void;
+  onOpenHubUpdate: () => void;
   readOnly: boolean;
 }) {
   const node = useNode(nodeId);
@@ -118,6 +120,11 @@ export function MemoryTab({
           <Button type="button" variant="outline" size="xs" onClick={() => void refreshAgentMemory(nodeId, workspaceName)}>
             重试
           </Button>
+          {memory.unimplemented && (
+            <Button type="button" size="xs" onClick={onOpenHubUpdate}>
+              查看 Hub 更新
+            </Button>
+          )}
         </div>
       )}
 
