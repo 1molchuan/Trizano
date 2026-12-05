@@ -80,9 +80,13 @@ type Driver struct {
 }
 
 // New runs command instead of a.Command when it is not empty.
-func New(a Agent, probeDir, command string) *Driver {
+func New(a Agent, probeDir, command string) driver.Driver {
 	a.Command = cmp.Or(command, a.Command)
-	return &Driver{agent: a, probeDir: probeDir}
+	d := &Driver{agent: a, probeDir: probeDir}
+	if a.ID == "antigravity" {
+		return &antigravityDriver{d}
+	}
+	return d
 }
 
 // Agent reports the CLI's version. Probe learns what it offers, and a
