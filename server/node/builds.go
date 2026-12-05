@@ -79,10 +79,14 @@ func NewestBuild(layout Layout) string {
 	if err != nil {
 		return ""
 	}
-	return selectNewestBuild(filepath.Join(layout.Root, "bin"), selfBuild, version.Version)
+	info, err := os.Stat(exe)
+	if err != nil {
+		return ""
+	}
+	return selectNewestBuild(filepath.Join(layout.Root, "bin"), selfBuild, version.Version, info.ModTime())
 }
 
-func selectNewestBuild(binDir, selfBuild, selfVersion string) string {
+func selectNewestBuild(binDir, selfBuild, selfVersion string, selfModTime time.Time) string {
 	entries, err := os.ReadDir(binDir)
 	if err != nil {
 		return ""
@@ -145,5 +149,10 @@ func selectNewestBuild(binDir, selfBuild, selfVersion string) string {
 		}
 		return ""
 	}
-	return best.exe
+	// A development build on either side: the one installed last wins, so a
+	// program installed by hand after the entry's last push keeps running.
+	if best.modTime.After(selfModTime) {
+		return best.exe
+	}
+	return ""
 }
