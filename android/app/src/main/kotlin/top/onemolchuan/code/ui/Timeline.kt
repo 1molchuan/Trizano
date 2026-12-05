@@ -164,6 +164,7 @@ fun TimelineItem(
     tasksByToolItem: Map<String, Task> = emptyMap(),
     childrenByParent: Map<String, List<Item>> = emptyMap(),
     onOpenSession: ((targetNodeId: String, targetSession: String) -> Unit)? = null,
+    onOpenFile: ((String) -> Unit)? = null,
     onJumpToItem: ((String) -> Unit)? = null,
     onInspectTool: ((ToolCall) -> Unit)? = null,
     onOpenSubagent: ((Item) -> Unit)? = null,
@@ -253,6 +254,7 @@ fun TimelineItem(
             graph = item.discussionGraph,
             onJumpToItem = onJumpToItem ?: {},
             onOpenSession = onOpenSession,
+            onOpenFile = onOpenFile,
         )
         else -> {}
     }
