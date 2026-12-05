@@ -198,7 +198,7 @@ describe("deriveRows", () => {
     expect(rows[2]).toMatchObject({ kind: "assistant", final: true });
   });
 
-  it("folds a completed turn but keeps the prompt, final answer, errors and last todos in view", () => {
+  it("folds a completed turn, todos included, but keeps the prompt, final answer and errors in view", () => {
     const rows = deriveRows(
       [
         user("t1"),
@@ -212,10 +212,10 @@ describe("deriveRows", () => {
       ],
       idle,
     );
-    expect(kinds(rows)).toEqual(["user", "turn-fold", "todos", "notice", "assistant"]);
+    expect(kinds(rows)).toEqual(["user", "turn-fold", "notice", "assistant"]);
     const fold = rows[1] as Extract<Row, { kind: "turn-fold" }>;
     expect(fold.turn).toBe("t1");
-    expect(kinds(fold.rows)).toEqual(["work", "assistant", "work"]);
+    expect(kinds(fold.rows)).toEqual(["work", "assistant", "todos", "work"]);
   });
 
   it("keeps warnings and the compaction divider in view after the turn folds", () => {

@@ -414,7 +414,7 @@ function makeWorkRow(entries: Item[], bucket: WorkBucket): WorkRow {
   };
 }
 
-/** A fold keeps the turn's final answer, active subagents, plans, errors and todos in view; the rest goes behind it. */
+/** A fold keeps the turn's final answer, active subagents, plans and errors in view; the rest goes behind it. */
 function fold(
   rows: Row[],
   runningTaskTools: Set<string>,
@@ -439,7 +439,6 @@ function stays(
     case "subagents-finished":
     case "approval":
     case "plan":
-    case "todos":
     case "discussion-entry":
     case "discussion-progress":
     case "discussion-graph":
