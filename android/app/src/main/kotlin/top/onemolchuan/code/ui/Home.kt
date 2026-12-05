@@ -122,6 +122,7 @@ import top.onemolchuan.code.state.formatLiveDuration
 import top.onemolchuan.code.state.hubNeedsUpgrade
 import top.onemolchuan.code.state.hubUpgradeUrgent
 import top.onemolchuan.code.state.isHubRestarting
+import top.onemolchuan.code.state.isHubUpgrading
 import top.onemolchuan.code.state.isUnseenCompletion
 import top.onemolchuan.code.state.timelineKey
 
@@ -1434,12 +1435,9 @@ private fun SessionCardRow(
 }
 
 private fun shouldShowHubBanner(state: AppState, dismissedVersion: String?): Boolean {
-    if (state.isHubRestarting()) return true
-    val update = state.hubUpdate
-    if (update?.upgrading == true || (state.upgradingTo != null && update?.upgradeError.isNullOrEmpty())) return true
-    if (state.hubUpgradeUrgent()) return true
-    val avail = update?.availableVersion?.takeIf { it.isNotBlank() }
-    return avail != null && avail != dismissedVersion
+    if (state.isHubRestarting() || state.isHubUpgrading() || state.hubUpgradeUrgent()) return true
+    val avail = state.hubUpdate?.availableVersion.orEmpty()
+    return avail.isNotEmpty() && avail != dismissedVersion
 }
 
 /** Top-of-list Hub upgrade prompt: blue (dismissible per version), orange (non-dismissible), or live progress. */
@@ -1453,7 +1451,7 @@ private fun HubUpgradeBanner(
     val extra = LocalExtra.current
     val update = state.hubUpdate
     val restarting = state.isHubRestarting()
-    val upgrading = !restarting && (update?.upgrading == true || (state.upgradingTo != null && update?.upgradeError.isNullOrEmpty()))
+    val upgrading = state.isHubUpgrading()
     val urgent = !restarting && !upgrading && state.hubUpgradeUrgent()
     val available = if (!restarting && !upgrading && !urgent) {
         update?.availableVersion?.takeIf { it.isNotBlank() && it != dismissedVersion }

@@ -79,6 +79,7 @@ import top.onemolchuan.code.state.hubNeedsUpgrade
 import top.onemolchuan.code.state.hubUpgradeUrgent
 import top.onemolchuan.code.state.isHubOlderThanApp
 import top.onemolchuan.code.state.isHubRestarting
+import top.onemolchuan.code.state.isHubUpgrading
 import top.onemolchuan.code.update.AppUpdater
 import top.onemolchuan.code.update.GITHUB_RELEASES_URL
 import top.onemolchuan.code.update.ReleaseInfo
@@ -290,7 +291,6 @@ fun AboutUpdateScreen(
     var confirmHubVersion by remember { mutableStateOf<String?>(null) }
 
     fun checkHub() {
-        if (checkingHub) return
         checkingHub = true
         attempt("无法检查 Hub 更新") {
             try {
@@ -1057,7 +1057,7 @@ private fun HubUpdateSection(
     val update = state.hubUpdate
     val entryLabel = entry?.let { it.title.ifBlank { it.origin } }
     val restarting = state.isHubRestarting()
-    val upgrading = !restarting && (update?.upgrading == true || (state.upgradingTo != null && update?.upgradeError.isNullOrEmpty()))
+    val upgrading = state.isHubUpgrading()
     val hubOlder = isHubOlderThanApp(update)
 
     when {
@@ -1205,7 +1205,7 @@ private fun HubUpdateSection(
                         itemVerticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            if (update.currentVersion.isNotBlank()) "Hub ${update.currentVersion}" else "Hub 更新",
+                            "Hub ${update.currentVersion}",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -1350,7 +1350,7 @@ private fun HubUpdateSection(
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(
-                            if (update.currentVersion.isNotBlank()) "Hub ${update.currentVersion}" else "Hub 更新",
+                            "Hub ${update.currentVersion}",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                         )

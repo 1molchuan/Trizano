@@ -15,8 +15,7 @@ fun isHubOlderThanApp(
     hubUpdate: HubUpdate?,
     appVersion: String = BuildConfig.VERSION_NAME,
 ): Boolean {
-    val current = hubUpdate?.currentVersion?.takeIf { it.isNotBlank() } ?: return false
-    return isNewerVersion(current, appVersion)
+    return hubUpdate != null && isNewerVersion(hubUpdate.currentVersion, appVersion)
 }
 
 /**
@@ -49,6 +48,10 @@ fun AppState.hubUpgradeUrgent(appVersion: String = BuildConfig.VERSION_NAME): Bo
 
 fun AppState.isHubRestarting(): Boolean =
     stream != Stream.LIVE && (hubUpdate?.upgrading == true || upgradingTo != null)
+
+/** True while the hub downloads and installs an upgrade, before it restarts. */
+fun AppState.isHubUpgrading(): Boolean =
+    !isHubRestarting() && (hubUpdate?.upgrading == true || (upgradingTo != null && hubUpdate?.upgradeError.isNullOrEmpty()))
 
 /** Formats an exception for display, turning Connect `Unimplemented` into an upgrade hint. */
 fun formatConnectError(e: Exception, node: Node? = null): String = when (e) {
