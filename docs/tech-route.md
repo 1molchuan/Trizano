@@ -118,6 +118,7 @@ hub 和 node 都是 Go 写的静态二进制（`CGO_ENABLED=0`）。
 - 连上后比较守护进程上报的版本/构建指纹（`NodeInfo.version`、`NodeInfo.build`）和 hub 带的程序：两边都是发布版本（`MAJOR.MINOR.PATCH`）时**只升不降**（更高版本才替换，版本相同或更低不降级也不设 `pending_build`），任一边为开发构建时按哈希替换。判定需要替换且没有正在进行的对话时，调 `SystemService.Shutdown` 让旧守护进程退出，再用新构建 `attach` 拉起。有对话在进行就先沿用旧的，`Node.pending_build` 记下要换成的构建，客户端显示「待更新」；hub 在事件流里每看到一个会话不再运行（或被删除）就用 `ListSessions` 复查，最后一个对话结束时当场替换，不等下次连接。替换期间节点处于连接中，阶段为「更新节点程序 …」。
 - 旧构建目录由守护进程启动时自己回收，只保留当前构建和最近的一个旧构建，以便回退（hub 不再为此跑远端脚本，WSL 和 Windows 上也一样）。
 - 这是 orca orcad 安装模型的精简版，去掉了它的 activation journal 和 fence 层。
+- **hub 在线升级**（`hub/selfupdate`、`HubService`）：发布版 hub 启动 1 分钟后、之后每 6 小时检查 GitHub 最新 Release，状态变化经 `HubUpdateChanged` 进入入口事件日志；不在后台静默升级，由已登录设备调 `HubService.UpgradeHub` 确认后下载归档与 `SHA256SUMS`、校验 SHA-256、解压到同级 `<AppDir>.next` 并执行 `trizano-carbon version` 核对版本号，随后原子互换目录（Linux 用 `renameat2(RENAME_EXCHANGE)`，macOS 用 `renamex_np(RENAME_SWAP)`），旧目录改名为 `<AppDir>.prev` 以便手动回滚；`run` 正常关闭 HTTP 服务、SQLite 与数据目录锁后，由 `syscall.Exec` 原地重启（PID 不变，systemd/launchd 不受影响），重启后按上述规则自动升级各节点。开发构建、桌面端独立模式、非 Linux/macOS 平台、安装目录含 `trizano-carbon`/`trizano-h3`/`dist` 以外的条目，或 `--node-bin`/`--node-dist` 指向安装目录以外时，拒绝自动升级并在 `unsupported_reason` 中说明原因。
 
 ### D7 会话存活与恢复
 
@@ -162,6 +163,7 @@ Mac mini 上的 hub 仍由 launchd 托管，不依赖桌面端。细节见 §4.6
 | `hub/sshx` | 用系统 OpenSSH 执行命令，ControlMaster 复用连接，ControlPath 是 `<data>/ssh/<主机名哈希>`，路径太长时改放 `~/.trizano/run/<目录哈希>/`（`internal/sockpath`）。hub 在 Windows 上时不复用：Win32-OpenSSH 不支持 ControlMaster |
 | `hub/store` | SQLite `hub.db`（`modernc.org/sqlite`，无 CGO）：名册的条和根、设备在本入口的最近在线时间、节点的传输配置（kind、ssh 目标、WSL 分发、反向节点公钥与指纹、last_seen）、旧 token 哈希、本入口注销的票据、自定义模型价格。旧的 `devices` 表只在升级生成名册时读取。配对与节点注册请求只在内存里 |
 | `hub/webui` | 用 `go:embed`（`-tags embedweb`）提供 Web 的构建产物，`/assets/*` 设 `private, immutable`。Web 收到入口换了 `boot` 的 `hello`（hub 重启过）时重新取 `index.html`，入口脚本和页面正在跑的不同就常驻提示“Trizano 已更新”并给刷新按钮（`web/src/lib/webBuild.ts`）；桌面端自带 Web 资源，不会触发 |
+| `hub/selfupdate` | 检查 GitHub 最新 Release 并在用户确认后下载校验归档、原子互换安装目录、触发原地重启（`HubService`） |
 | `orch.go`、`usage.go` | 跨节点交接（`OrchestrationService`）和委派转发；汇总各节点的用量与费用（`UsageService`） |
 | 管理 socket | `<data>/admin.sock`，数据目录是 0700，所以只有 hub 所在的用户能连。挂载 `DeviceService` 与 `NodeService`，`trizano-carbon pairings / approve / deny / devices / revoke` 走它，同时支持审批设备配对和节点注册，不需要另外的管理令牌 |
 
@@ -185,7 +187,7 @@ Mac mini 上的 hub 仍由 launchd 托管，不依赖桌面端。细节见 §4.6
 ### 4.3 契约（`proto/`）
 
 ```
-proto/trizano/hub/v1    AuthService · NodeEnrollmentService · EntryService · DeviceService · NodeService · EventService · OrchestrationService · UsageService
+proto/trizano/hub/v1    AuthService · NodeEnrollmentService · EntryService · DeviceService · NodeService · EventService · OrchestrationService · UsageService · HubService
 proto/trizano/node/v1   WorkspaceService · SessionService · AgentService · TerminalService · PreviewService · PortService · BrowserService
                          FileService · GitService · ReviewService · KnowledgeService · SystemService · UsageService · EventService；item.proto 是时间线的显示模型
 proto/trizano/roster/v1 名册声明与会话票据（Signed · Statement · Member · Ticket，无 RPC 服务）
@@ -200,7 +202,8 @@ hub 自己的服务（`trizano.hub.v1`）：
 - **NodeService**：`ListNodes`、`ListSshHosts`、`AddNode`、`RemoveNode`、`ListNodeEnrollments`、`DecideNodeEnrollment`。`AddNode` 收 ssh 目标和可选的 WSL 分发（§6）；主动注册节点通过 `NodeEnrollmentService` 发起并经 `DecideNodeEnrollment` 批准（§6.1）。`Node` 带 `kind`（`LOCAL`/`SSH`/`REVERSE`）、`key_fingerprint` 和 `last_seen_time`。探测、安装和升级在连接时自动完成，没有单独的接口
 - **OrchestrationService**：`HandoffSession`（跨节点交接，§5.5）
 - **UsageService**：`GetUsageSummary`（汇总各节点）、`GetPricing`、`SetPricing`（自定义模型价格）
-- **EventService**：`Watch{entry, nodes}` server-stream，带入口事件的游标和每个节点的游标（§7）。事件有 `hello{resumed, boot}`、`node`、`node_removed`、`node_event`（包着节点事件）、`pairings`、`node_enrollments`、`heartbeat`
+- **HubService**：`GetHubUpdate`、`CheckHubUpdate`（立即查 GitHub 最新 Release）、`UpgradeHub`（校验前提后后台下载、校验、原子替换并原地重启，进度与结果经 `HubUpdateChanged` 推送）
+- **EventService**：`Watch{entry, nodes}` server-stream，带入口事件的游标和每个节点的游标（§7）。事件有 `hello{resumed, boot}`、`node`、`node_removed`、`node_event`（包着节点事件）、`pairings`、`node_enrollments`、`roster`、`hub_update`、`heartbeat`
 
 **路径约定**：节点给出的绝对路径一律用正斜杠，Windows 上写作 `C:/Users/me/app`（工作区、家目录、浏览目录、worktree、原生会话、技能、智能体程序路径，以及智能体报来的文件改动和命令目录，都在节点出口转换）；节点收的路径两种分隔符都认。旧版本存下的 `C:\…` 工作区和 worktree 路径在加载时转换。客户端把 `/`、`~/` 和 `C:/` 开头的路径当作绝对路径，智能体正文里写的 `C:\…` 先转成正斜杠再打开（Web 的 `lib/paths.ts`）。
 
