@@ -2,15 +2,16 @@
 
 > 🌐 **English** · [简体中文](Node-Services-zh.md)
 
-This page lists all Node RPC services defined under `proto/trizano/node/v1/*.proto` and walks through the workbench capabilities a Node exposes to clients—files, review baselines, Git and worktrees, port discovery, preview tunnels, managed headless browser, host telemetry, usage and subscription rate limits, project scripts, and non-RPC HTTP endpoints. It is aimed at developers inspecting Node API contracts or modifying these services.
+This page lists all Node RPC services defined under `proto/trizano/node/v1/*.proto` and walks through the workbench capabilities a Node exposes to clients—files, project knowledge, review baselines, Git and worktrees, port discovery, preview tunnels, managed headless browser, host telemetry, usage and subscription rate limits, project scripts, and non-RPC HTTP endpoints. It is aimed at developers inspecting Node API contracts or modifying these services.
 
 ## Service Overview
 
-`n.Handler()` (`server/node/node.go`) mounts all 13 `trizano.node.v1` services on both the owner socket and reverse connections. Clients reach them via `/nodes/{node}/<procedure>`:
+`n.Handler()` (`server/node/node.go`) mounts all 14 `trizano.node.v1` services on both the owner socket and reverse connections. Clients reach them via `/nodes/{node}/<procedure>`:
 
 | Service | Proto file | Core responsibility | Detailed in |
 |---|---|---|---|
-| `FileService` | `file.proto` | Workspace directory listing, file read/write, file/content search, and read-only external file preview | Below |
+| `FileService` | `file.proto` | Workspace directory listing, file read/write, file/content search, and external agent file read/write | Below |
+| `KnowledgeService` | `knowledge.proto` | Per-workspace notes, project todos, Markdown plans under `.trizano/plans/`, and native agent memory discovery | Below |
 | `ReviewService` | `review.proto` | Per-directory review baselines independent of Git staging, plus accept/reject | Below |
 | `GitService` | `git.proto` | Git status, diff, commit history, branches, stage/commit/push, and worktrees | Below |
 | `PortService` | `port.proto` | On-demand discovery of local dev-server listening ports and process termination | Below |
@@ -37,13 +38,45 @@ This page lists all Node RPC services defined under `proto/trizano/node/v1/*.pro
 | `WriteFile` | Overwrites or creates a UTF-8 text file through `review.WriteFile` to stay in sync with the review baseline; supports `expected_sha256` optimistic locking (mismatch returns `FAILED_PRECONDITION`, bypassed with `force=true`), atomic temp-file rename, and file-search index invalidation |
 | `SearchFiles` | Fuzzy-matches Workspace file and directory paths (skipping Git-ignored entries), returning byte offsets for match highlighting; default limit 50 results |
 | `SearchContent` | Full-text search supporting regex, case sensitivity, whole-word matching, and `include_glob`/`exclude_glob` filters; skips binary, > 1 MiB, and Git-ignored files; default limit 500 matches |
-| `ReadExternalFile` | Read-only preview of files outside a Workspace (such as plans or reports written by agents to `~/.claude/plans` or `/tmp`), capped at 1 MiB |
+| `ReadExternalFile` | Read-only preview of files outside a Workspace (such as plans or reports written by agents to `~/.claude/plans` or `/tmp`), capped at 1 MiB, returning lowercase hex `sha256` for text files |
+| `WriteExternalFile` | Writes or creates a UTF-8 text file in an agent's own directory (`~/.claude`, `~/.codex`, `~/.gemini`, `~/.agents`, `~/.config/opencode`), enforcing credential blocklist, `expected_sha256` optimistic locking (empty means the file must not exist yet and creates missing parent directories), and atomic temp-file rename |
 
-`ReadExternalFile` enforces a strict allowlist and credential blocklist in `server/node/files/external.go` and `svc_files.go`. After resolving all symlinks, it rejects any path inside `.ssh`, `.gnupg`, `.aws`, `.kube`, or `.docker`, any credential filename (such as `.env*`, `id_rsa*`, `.netrc`, `auth.json`, `oauth_creds.json`), and any private-key/keystore extension (`.pem`, `.key`, `.p12`, `.pfx`, `.jks`, `.keystore`). The resolved real path must fall within one of the following roots, and is then opened via `os.Root` to prevent TOCTOU symlink swaps:
+`ReadExternalFile` and `WriteExternalFile` enforce strict allowlists and a credential blocklist in `server/node/files/external.go` and `svc_files.go`. After resolving symlinks, both reject any path inside `.ssh`, `.gnupg`, `.aws`, `.kube`, or `.docker`, any credential filename (such as `.env*`, `id_rsa*`, `.netrc`, `auth.json`, `oauth_creds.json`), and any private-key/keystore extension (`.pem`, `.key`, `.p12`, `.pfx`, `.jks`, `.keystore`). Operations open the resolved root via `os.Root` to prevent TOCTOU symlink swaps:
 
-1. Any registered Workspace on the Node or the `WorktreePath` of a running/recorded Session;
-2. Agent scratch directories: `~/.claude`, `~/.codex`, `~/.gemini`, `~/.agents`, `/tmp`, and `os.TempDir()`;
-3. If none of the above matches, a linked worktree sharing a repository (`git rev-parse --git-common-dir`) with a registered Workspace.
+- `ReadExternalFile` allows:
+  1. Any registered Workspace on the Node or the `WorktreePath` of a running/recorded Session;
+  2. Agent directories: `~/.claude`, `~/.codex`, `~/.gemini`, `~/.agents`, `~/.config/opencode`, `/tmp`, and `os.TempDir()`;
+  3. If none of the above matches, a linked worktree sharing a repository (`git rev-parse --git-common-dir`) with a registered Workspace.
+- `WriteExternalFile` allows only `~/.claude`, `~/.codex`, `~/.gemini`, `~/.agents`, and `~/.config/opencode`.
+
+## Project Knowledge (`KnowledgeService`)
+
+`KnowledgeService` (`server/node/svc_knowledge.go`, `server/node/knowledge/`) manages workspace-scoped notes, project todos, Markdown plans, and native agent instruction/memory file discovery. Sessions running in a git worktree belong to their parent Workspace and share its knowledge. Every mutation broadcasts `KnowledgeChanged{workspace}` over `EventService.Watch`.
+
+- **Storage and plan parsing**:
+  - Notes (`knowledge_notes`) and project todos (`knowledge_todos`) are stored in the Node's SQLite `state.db` keyed by Workspace resource name. `GetKnowledge` returns notes and plans newest first, and todos in user order with completed ones last.
+  - Plans live as Markdown files under `<workspace>/.trizano/plans/<slug>-<id>.md` so agents can edit them directly with native file tools; SQLite (`knowledge_plans`) stores only ID, filename, linked session, and creation time. Plan titles come from the first `# ` heading, and `progress` counts `- [ ]` / `- [x]` items strictly under the `## Steps` section (ignoring other checklists and fenced code blocks), cached in memory by file modification time and size.
+- **Todo dependencies and plan unlinking**:
+  - `depends_on` may reference only todos belonging to the same plan, with self-references and cycles rejected (`INVALID_ARGUMENT`). Deleting a todo drops it from all other todos' `depends_on`; deleting a plan removes its file, unlinks associated notes and todos, and clears those todos' dependencies.
+- **Native agent memory discovery (`ListAgentMemory`)**:
+  - Lists instruction, rule, and memory files only for agents detected on the Node (grouped by agent, global before project), never copying or injecting them:
+    - **Claude**: global `~/.claude/CLAUDE.md`; project `CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules/*.md`; project memory `~/.claude/projects/<encoded-workspace-path>/memory/*.md`.
+    - **Codex**: global `~/.codex/AGENTS.md`, `~/.codex/AGENTS.override.md`; project `AGENTS.md`, `AGENTS.override.md`.
+    - **Antigravity**: global `~/.gemini/GEMINI.md`; project `GEMINI.md`.
+    - **OpenCode**: global `~/.config/opencode/AGENTS.md`.
+    - **Copilot**: project `.github/copilot-instructions.md`, `.github/instructions/*.instructions.md`.
+  - Primary instruction files (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.github/copilot-instructions.md`) are listed even when missing (`exists=false`) so clients can create them; override and glob entries are listed only when present. Clients read and write workspace files via `ReadFile`/`WriteFile` and external files via `ReadExternalFile`/`WriteExternalFile`.
+- **Session pinning (`Session.knowledge_pins`)**:
+  - `SessionService.UpdateSession` sets `knowledge_pins` (validated to be notes or plans of the session's workspace) and persists them on the session.
+  - When a user message is actually sent to the agent (including when a queued message is dequeued or sent via native steer), the Node resolves the pinned items and hashes their content. If the hash differs from the session's last attached digest (persisted in `sessions.pinned_state`), the Node prepends a `<trizano-pinned>` block containing `<note>`, `<plan title="..." path="...">`, and `No longer attached: ... (stop relying on them)` lines to the agent prompt. The timeline's `UserMessage.text` keeps only the user's original text while `UserMessage.pinned` records attached (`attached=true`) and detached (`attached=false`) entries. Unchanged pins are not re-attached.
+
+| RPC | Purpose |
+|---|---|
+| `GetKnowledge` | Returns the Workspace's notes (newest first), todos (done last), and plans (newest first, metadata + `## Steps` progress) |
+| `CreateNote` / `UpdateNote` / `DeleteNote` | CRUD for Markdown notes (supports source metadata and optional plan link) |
+| `CreateTodo` / `UpdateTodo` / `DeleteTodo` / `ReorderTodos` / `ClearDoneTodos` | CRUD, ordering, dependency validation, and done-item cleanup for project todos |
+| `CreatePlan` / `ReadPlan` / `WritePlan` / `DeletePlan` / `SetPlanSession` | Manage Markdown plans under `.trizano/plans/`; `WritePlan` enforces `expected_sha256` optimistic locking (`FAILED_PRECONDITION` on mismatch) with atomic temp-file rename |
+| `ListAgentMemory` | Lists global and project instruction, rule, and memory files for detected agents on the Node |
 
 ## Review Baselines (`ReviewService`)
 
