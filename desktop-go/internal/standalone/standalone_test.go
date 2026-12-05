@@ -19,6 +19,7 @@ import (
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
 	"github.com/1molchuan/trizano/server/gen/trizano/hub/v1/hubv1connect"
 	"github.com/1molchuan/trizano/server/hub"
+	"github.com/1molchuan/trizano/server/node"
 
 	"github.com/1molchuan/trizano/desktop-go/internal/store"
 )
@@ -225,5 +226,81 @@ func TestStopReleasesPortAndLock(t *testing.T) {
 	// StopNode is a clean no-op when no local node daemon is running.
 	if err := m.StopNode(ctx); err != nil {
 		t.Fatalf("StopNode when idle: %v", err)
+	}
+}
+
+func TestStageNodeBin(t *testing.T) {
+	srcDir := t.TempDir()
+	nodeDir := t.TempDir()
+	binName := "trizano-h3"
+	if runtime.GOOS == "windows" {
+		binName += ".exe"
+	}
+	src := filepath.Join(srcDir, binName)
+	v1 := []byte("node-binary-v1")
+	if err := os.WriteFile(src, v1, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wantBuild1, err := fileBuildID(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dst1, err := stageNodeBin(src, nodeDir)
+	if err != nil {
+		t.Fatalf("first stageNodeBin: %v", err)
+	}
+	wantPath1 := node.Layout{Root: nodeDir}.BuildBin(wantBuild1)
+	if dst1 != wantPath1 {
+		t.Fatalf("dst = %q, want %q", dst1, wantPath1)
+	}
+	gotBytes, err := os.ReadFile(dst1)
+	if err != nil || string(gotBytes) != string(v1) {
+		t.Fatalf("staged content = %q (%v), want %q", gotBytes, err, v1)
+	}
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(dst1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm()&0o100 == 0 {
+			t.Fatalf("staged binary mode = %o, want owner executable", info.Mode().Perm())
+		}
+	}
+
+	// Second call for the same build reuses the existing file without rewriting it.
+	past := time.Now().Add(-10 * time.Minute).Truncate(time.Second)
+	if err := os.Chtimes(dst1, past, past); err != nil {
+		t.Fatal(err)
+	}
+	dst1Again, err := stageNodeBin(src, nodeDir)
+	if err != nil {
+		t.Fatalf("second stageNodeBin: %v", err)
+	}
+	if dst1Again != dst1 {
+		t.Fatalf("reused dst = %q, want %q", dst1Again, dst1)
+	}
+	info, err := os.Stat(dst1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.ModTime().Equal(past) {
+		t.Fatalf("reused binary was rewritten: mtime = %v, want %v", info.ModTime(), past)
+	}
+
+	// A different binary content stages under a new build directory without removing the first.
+	v2 := []byte("node-binary-v2")
+	if err := os.WriteFile(src, v2, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dst2, err := stageNodeBin(src, nodeDir)
+	if err != nil {
+		t.Fatalf("v2 stageNodeBin: %v", err)
+	}
+	if dst2 == dst1 {
+		t.Fatalf("v2 reused v1 path %q", dst2)
+	}
+	if !isFile(dst1) || !isFile(dst2) {
+		t.Fatalf("expected both %q and %q to exist", dst1, dst2)
 	}
 }
