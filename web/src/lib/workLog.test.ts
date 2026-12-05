@@ -17,7 +17,7 @@ import {
 } from "@trizano/proto/node/v1/item";
 import { SessionSchema, SessionState, TaskKind, TaskSchema, TaskState } from "@trizano/proto/node/v1/session";
 
-import { COMPACTED, deriveRows, diffStat, entryLabel, formatDuration, liveSubagentActivity, summarize, type Row } from "./workLog";
+import { activeTodos, COMPACTED, deriveRows, diffStat, entryLabel, formatDuration, liveSubagentActivity, summarize, type Row } from "./workLog";
 
 type Body = MessageInitShape<typeof ItemSchema>["body"];
 
@@ -198,7 +198,7 @@ describe("deriveRows", () => {
     expect(rows[2]).toMatchObject({ kind: "assistant", final: true });
   });
 
-  it("folds a completed turn but keeps the prompt, final answer, errors and last todos in view", () => {
+  it("folds a completed turn, todos included, but keeps the prompt, final answer and errors in view", () => {
     const rows = deriveRows(
       [
         user("t1"),
@@ -212,10 +212,10 @@ describe("deriveRows", () => {
       ],
       idle,
     );
-    expect(kinds(rows)).toEqual(["user", "turn-fold", "todos", "notice", "assistant"]);
+    expect(kinds(rows)).toEqual(["user", "turn-fold", "notice", "assistant"]);
     const fold = rows[1] as Extract<Row, { kind: "turn-fold" }>;
     expect(fold.turn).toBe("t1");
-    expect(kinds(fold.rows)).toEqual(["work", "assistant", "work"]);
+    expect(kinds(fold.rows)).toEqual(["work", "assistant", "todos", "work"]);
   });
 
   it("keeps warnings and the compaction divider in view after the turn folds", () => {
@@ -294,7 +294,7 @@ describe("deriveRows", () => {
     expect(rows.at(-1)).toEqual({ kind: "working", phase: "planning" });
   });
 
-  it("keeps a just-finished turn unfolded while folding historical turns", () => {
+  it("folds a just-finished turn immediately", () => {
     const rows = deriveRows(
       [
         user("t0"),
@@ -308,9 +308,9 @@ describe("deriveRows", () => {
       ],
       idle,
       [],
-      { nodeId: "n1", runningDelegated: new Set(), keepUnfoldedTurn: "t1", showReasoning: true },
+      { nodeId: "n1", runningDelegated: new Set(), showReasoning: true },
     );
-    expect(kinds(rows)).toEqual(["user", "turn-fold", "assistant", "user", "work", "assistant"]);
+    expect(kinds(rows)).toEqual(["user", "turn-fold", "assistant", "user", "turn-fold", "assistant"]);
   });
 
   it("emits cumulative subagents-finished headers for watch-callback turns and folds without a duplicate turn-fold", () => {
@@ -343,7 +343,7 @@ describe("deriveRows", () => {
       ],
       idle,
       [],
-      { nodeId: "n1", runningDelegated: new Set(), keepUnfoldedTurn: undefined, showReasoning: true },
+      { nodeId: "n1", runningDelegated: new Set(), showReasoning: true },
     );
     expect(kinds(rows)).toEqual(["user", "turn-fold", "assistant", "subagents-finished", "assistant", "subagents-finished", "assistant"]);
     const first = rows[3] as Extract<Row, { kind: "subagents-finished" }>;
@@ -523,5 +523,43 @@ describe("diffStat", () => {
 
   it("counts bare added and removed lines with no headers", () => {
     expect(diffStat("+a\n-b\n+c")).toEqual({ adds: 2, dels: 1 });
+  });
+});
+
+describe("activeTodos", () => {
+  it("returns undefined when there are no todos or the latest list is empty", () => {
+    expect(activeTodos(undefined)).toBeUndefined();
+    expect(activeTodos([user("t1"), text("t1")])).toBeUndefined();
+    expect(activeTodos([user("t1"), todos("t1", 1, 3), todos("t1", 0, 0)])).toBeUndefined();
+  });
+
+  it("ignores todos before the last real user message while keeping them across watch callbacks", () => {
+    expect(activeTodos([user("t1"), todos("t1", 1, 3), user("t2")])).toBeUndefined();
+
+    const watch = item("t2", {
+      case: "user",
+      value: {
+        text: "[trizano watch]",
+        watchCallbacks: [{ nodeId: "n1", session: "sessions/c1", title: "c1", agent: "claude", outcome: WatchOutcome.COMPLETED }],
+      },
+    });
+    expect(activeTodos([user("t1"), todos("t1", 3, 7), watch])?.label).toBe("本轮步骤 3/7");
+  });
+
+  it("ignores subagent todos with a parentToolId", () => {
+    const subTodos = create(ItemSchema, {
+      id: "sub-todos",
+      turn: "t1",
+      parentToolId: "sub1",
+      body: { case: "todos", value: { todos: [{ text: "子任务", state: TodoState.PENDING }] } },
+    });
+    expect(activeTodos([user("t1"), subTodos])).toBeUndefined();
+    expect(activeTodos([user("t1"), todos("t1", 2, 5), subTodos])?.label).toBe("本轮步骤 2/5");
+  });
+
+  it("labels completed lists as 已完成", () => {
+    const res = activeTodos([user("t1"), todos("t1", 1, 7), todos("t1", 7, 7)]);
+    expect(res?.label).toBe("已完成 7/7");
+    expect(res?.todos).toHaveLength(7);
   });
 });

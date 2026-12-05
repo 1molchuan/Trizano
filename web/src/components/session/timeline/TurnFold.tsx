@@ -36,12 +36,14 @@ const hoverMeta =
 
 /** "已工作 1 分 23 秒": a finished turn's work, folded. Hover reveals › and turn actions. */
 export function TurnFold({
+  turn,
   end,
   empty,
   turnIndex,
   forceOpen = false,
   children,
 }: {
+  turn: string;
   end: TurnEnd;
   empty: boolean;
   turnIndex?: number;
@@ -51,7 +53,7 @@ export function TurnFold({
   const [open, toggle] = useFold(forceOpen);
   const hold = useDisclosureHold(toggle);
   return (
-    <div>
+    <div data-turn-fold={turn}>
       <div tabIndex={-1} className="group/timeline-row flex items-center gap-1 py-0.5 outline-none">
         <button
           type="button"

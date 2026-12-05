@@ -206,6 +206,21 @@ describe("sidebar model", () => {
     expect(nodeFolderLists("off", offline, "activity", "wait", none).shown).toEqual([]);
   });
 
+  it("excludes docked terminals from sidebar folder lists", () => {
+    const withTerminals: NodeData = {
+      ...nodes.a,
+      terminals: {
+        "terminals/standalone": create(TerminalSchema, { name: "terminals/standalone", title: "zsh", workspace: "workspaces/w1" }),
+        "terminals/docked": create(TerminalSchema, { name: "terminals/docked", title: "pane-zsh", workspace: "workspaces/w2", docked: true }),
+      },
+    };
+    const none = new Set<string>();
+    const all = nodeFolderLists("a", withTerminals, "activity", "", none);
+    expect(all.terminals.get("workspaces/w1")?.map((t) => t.name)).toEqual(["terminals/standalone"]);
+    expect(all.terminals.get("workspaces/w2")).toBeUndefined();
+    expect(nodeFolderLists("a", withTerminals, "activity", "pane-zsh", none).shown).toEqual([]);
+  });
+
   it("offers every listed session not already open in the split tree, most recently active first", () => {
     const many = {
       c: node("c", ["workspaces/w"], Array.from({ length: 20 }, (_, i) => session(`s${i}`, "workspaces/w", i))),

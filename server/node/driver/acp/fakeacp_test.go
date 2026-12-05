@@ -28,7 +28,7 @@ func fakeOpenCode(t *testing.T) (*Driver, string) {
 	}
 	log := filepath.Join(dir, "log.jsonl")
 	t.Setenv("FAKEACP_LOG", log)
-	return New(Agent{ID: "opencode", Title: "OpenCode", Command: bin, Args: []string{"acp"}}, filepath.Join(dir, "probe"), ""), log
+	return New(Agent{ID: "opencode", Title: "OpenCode", Command: bin, Args: []string{"acp"}}, filepath.Join(dir, "probe"), "").(*Driver), log
 }
 
 // methods lists the methods of the messages the fake received.

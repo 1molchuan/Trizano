@@ -43,7 +43,7 @@ A **Workspace** is a project directory on a Node (for example `/srv/backend` or 
 ### 4. Session and Turn
 
 - **Session**: A persistent thread between you and an agent (or a Discussion Room) inside a specific Node and Workspace. Each Session tracks its title, agent, model, full event timeline, and optional dedicated Git Worktree branch so two Sessions can edit the same repository concurrently without colliding.
-- **Turn**: One complete round trip—your prompt, the agent's reasoning and tool calls, and its final reply. Completed historical Turns collapse into a single summary line (「已工作 …」) plus the final answer to keep long threads readable. **Fork** and **Rewind** both anchor to specific Turn numbers.
+- **Turn**: One complete round trip—your prompt, the agent's reasoning and tool calls, and its final reply. Finished Turns collapse into a single summary line (「已工作 …」) plus the final answer to keep long threads readable. **Fork** and **Rewind** both anchor to specific Turn numbers.
 
 ### 5. Approval
 

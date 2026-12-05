@@ -55,7 +55,7 @@ export function NewTabLauncher({
   const runningTasks = useTasks(nodeId, session.name).filter((t) => t.state === TaskState.RUNNING).length;
   const activeTerminals = useAppStore((s) =>
     Object.values(s.nodes[nodeId]?.terminals ?? {}).filter(
-      (t) => t.workspace === session.workspace && t.state === TerminalState.RUNNING,
+      (t) => t.docked && t.workspace === session.workspace && t.state === TerminalState.RUNNING,
     ).length,
   );
   const streamTabCount = useAppStore((s) => Object.keys(s.nodes[nodeId]?.browserTabs ?? {}).length);

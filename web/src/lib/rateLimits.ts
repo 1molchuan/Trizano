@@ -9,8 +9,8 @@ const WARN_PERCENT = 80;
 const PACE_TOLERANCE = 5;
 const EARLY_WINDOW_PERCENT = 5;
 
-const AGENT_ORDER: Record<string, number> = { claude: 0, codex: 1 };
-const AGENT_LABELS: Record<string, string> = { claude: "Claude", codex: "Codex" };
+const AGENT_ORDER: Record<string, number> = { claude: 0, codex: 1, antigravity: 2 };
+const AGENT_LABELS: Record<string, string> = { claude: "Claude", codex: "Codex", antigravity: "Antigravity" };
 
 export interface RateLimitAccount {
   /** Stable deduplication key across nodes. */
@@ -149,14 +149,18 @@ export function formatResetsIn(resetTime: Timestamp | undefined, nowMs = Date.no
   return `${mins}m`;
 }
 
-/** Human label for a rate-limit window: its own name if set, else derived from window_minutes. */
-export function formatWindowLabel(window: RateLimitWindow): string {
-  if (window.name) return window.name;
-  const mins = window.windowMinutes;
+function formatWindowDuration(mins: number): string {
+  if (mins <= 0) return "";
   if (Math.abs(mins - 300) <= 1) return "5 小时";
   if (Math.abs(mins - 10080) <= 1) return "每周";
   if (mins >= 1440 && mins % 1440 === 0) return mins === 1440 ? "每日" : `${mins / 1440} 天`;
   if (mins >= 60 && mins % 60 === 0) return `${mins / 60} 小时`;
-  if (mins > 0) return `${mins} 分钟`;
-  return window.id;
+  return `${mins} 分钟`;
+}
+
+/** Human label for a rate-limit window: combines name and duration when both are set. */
+export function formatWindowLabel(window: RateLimitWindow): string {
+  const duration = formatWindowDuration(window.windowMinutes);
+  if (window.name && duration) return `${window.name} · ${duration}`;
+  return window.name || duration || window.id;
 }

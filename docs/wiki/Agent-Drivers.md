@@ -49,7 +49,7 @@ All optional interfaces are defined in `server/node/driver/driver.go` and implem
 | Interface | Implemented On | Methods | Purpose | Implementations |
 |---|---|---|---|---|
 | `Importer` | `Driver` | `Conversations(ctx, cwd)`, `Read(ctx, cwd, handle)` | List and replay historical conversations managed by the agent itself | `acp` |
-| `RateLimitReader` | `Driver` | `ReadRateLimits(ctx)` | Actively query subscription rate-limit windows for the current account | `claude`, `codex` |
+| `RateLimitReader` | `Driver` | `ReadRateLimits(ctx)` | Actively query subscription rate-limit windows for the current account | `claude`, `codex`, `acp` (Antigravity only) |
 | `Tasks` | `Conn` | `StopTask(id)`, `TaskOutput(id)` | Stop a background task and read its trailing output | `claude`, `codex` |
 | `Steerer` | `Conn` | `Steer(in Input)` | Inject a mid-turn instruction without interrupting the active Turn (may return `ErrSteerQueue` to fall back to queuing) | `claude`, `codex`, Discussion Room `Conn` |
 | `WatchReceiver` | `Conn` | `DeliverWatch(callbacks)` | Consume watch callbacks while the Session is `RUNNING` without waiting for idle | Discussion Room `Conn` |
@@ -120,6 +120,7 @@ Drivers can optionally implement `driver.RateLimitReader`. A single-owner Node g
 
 - **Claude** (`server/node/driver/claude/rate_limits.go`): Reuses `probeControl` to send `initialize` + `get_usage`, fetching 5-hour, 7-day, per-model quotas, and monthly extra usage; live Sessions passively merge `rate_limit_event` frames.
 - **Codex** (`server/node/driver/codex/rate_limits.go`): Spawns a short-lived `codex app-server` to call `account/read` + `account/rateLimits/read`; API-key accounts are marked `USAGE_BILLED`; live Sessions passively update from `account/rateLimits/updated`.
+- **Antigravity** (`server/node/driver/acp/rate_limits.go`): Runs `agy usage --json` (available since agy 1.5.24). Each model group (such as Gemini, or Claude and GPT) has a 5-hour and a weekly window, labelled "group · duration". agy does not report the account email, so clients keep it apart per Node. Only antigravity gets a wrapping driver type that implements the interface; other ACP agents do not read rate limits.
 - **Refresh policy**: Updated only on Node startup, Turn end, passive events, or explicit `UsageService.GetRateLimits(refresh=true)` calls—never via background polling. Each read times out after 20s; failures preserve the previous window and mark status as `ERROR`.
 
 ## Native TUI (`Interactive()`)

@@ -54,6 +54,7 @@ import type { QueuedMessage } from "./queue";
 import { SendButton } from "./SendButton";
 import { SubagentsDock } from "./SubagentsDock";
 import { TelemetryBar } from "./TelemetryBar";
+import { TodosDock } from "./TodosDock";
 
 export type { DraftAttachment };
 
@@ -887,6 +888,7 @@ export function SessionComposer({
         <>
           <div className="mb-1.5 flex flex-wrap items-center gap-1.5 empty:hidden">
             {onOpenSubagent && <SubagentsDock nodeId={nodeId} session={session} onOpenSubagent={onOpenSubagent} />}
+            <TodosDock items={items} />
             <ChangesDock
               nodeId={nodeId}
               workspace={session.workspace}

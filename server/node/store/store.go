@@ -122,6 +122,8 @@ CREATE TABLE review_overrides (
 `, `
 ALTER TABLE terminals ADD COLUMN shell TEXT NOT NULL DEFAULT '';
 `, `
+ALTER TABLE terminals ADD COLUMN docked INTEGER NOT NULL DEFAULT 0;
+`, `
 CREATE TABLE knowledge_notes (
 	workspace TEXT NOT NULL,
 	id        TEXT NOT NULL,
@@ -462,10 +464,11 @@ type StoredTerminal struct {
 	Shell       string
 	TmuxSession string
 	CreateTime  int64 // unix nanos
+	Docked      bool
 }
 
 func (s *Store) Terminals() ([]StoredTerminal, error) {
-	rows, err := s.db.Query(`SELECT id, workspace, dir, title, agent, script, shell, tmux_session, create_time FROM terminals ORDER BY create_time`)
+	rows, err := s.db.Query(`SELECT id, workspace, dir, title, agent, script, shell, tmux_session, create_time, docked FROM terminals ORDER BY create_time`)
 	if err != nil {
 		return nil, err
 	}
@@ -473,19 +476,25 @@ func (s *Store) Terminals() ([]StoredTerminal, error) {
 	var out []StoredTerminal
 	for rows.Next() {
 		var t StoredTerminal
-		if err := rows.Scan(&t.ID, &t.Workspace, &t.Dir, &t.Title, &t.Agent, &t.Script, &t.Shell, &t.TmuxSession, &t.CreateTime); err != nil {
+		var docked int
+		if err := rows.Scan(&t.ID, &t.Workspace, &t.Dir, &t.Title, &t.Agent, &t.Script, &t.Shell, &t.TmuxSession, &t.CreateTime, &docked); err != nil {
 			return nil, err
 		}
+		t.Docked = docked != 0
 		out = append(out, t)
 	}
 	return out, rows.Err()
 }
 
 func (s *Store) PutTerminal(t StoredTerminal) error {
-	_, err := s.db.Exec(`INSERT INTO terminals (id, workspace, dir, title, agent, script, shell, tmux_session, create_time)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (id) DO UPDATE SET title = excluded.title, shell = excluded.shell, tmux_session = excluded.tmux_session`,
-		t.ID, t.Workspace, t.Dir, t.Title, t.Agent, t.Script, t.Shell, t.TmuxSession, t.CreateTime)
+	docked := 0
+	if t.Docked {
+		docked = 1
+	}
+	_, err := s.db.Exec(`INSERT INTO terminals (id, workspace, dir, title, agent, script, shell, tmux_session, create_time, docked)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET title = excluded.title, shell = excluded.shell, tmux_session = excluded.tmux_session, docked = excluded.docked`,
+		t.ID, t.Workspace, t.Dir, t.Title, t.Agent, t.Script, t.Shell, t.TmuxSession, t.CreateTime, docked)
 	return err
 }
 

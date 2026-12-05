@@ -17,7 +17,8 @@ This guide covers the features you will use every day—from timelines, message 
 
 Every Session renders its history Turn by Turn:
 
-- **Active Turns expand inline**: You see elapsed thinking time (「已思考 N 秒」), while consecutive similar tool calls (such as multiple file reads or searches) group into a single live counter. The most recently finished Turn stays expanded until the next Turn starts or you leave the Session, after which historical Turns collapse into a single summary line (「已工作 …」) above the final reply.
+- **Active Turns expand inline**: You see elapsed thinking time (「已思考 N 秒」), while consecutive similar tool calls (such as multiple file reads or searches) group into a single live counter. As soon as a Turn finishes it collapses into a single summary line (「已工作 …」), its to-do list included, above the final reply; click it to see the steps. Collapsing never shifts the page while you are scrolled up reading.
+- **To-dos**: When the agent keeps a to-do list (such as Claude's TodoWrite or a Codex plan), a chip above the composer shows **「待办 3/7」** (**「已完成 7/7」** once all are done); click it for the full list. It goes away when you send your next message and returns when the agent updates its list.
 - **Sticky user prompts**: While scrolling through a long reply, the prompt for the current Turn pins to the top of the viewport for context.
 - **On-demand loading and search**: Opening a Session loads the latest 2 Turns; scroll to the top to load older Turns. Click the Session title or press `⌘/Ctrl+F` for **in-session search** (earlier Turns load automatically if needed).
 - **Subagent overlay**: When an agent delegates work to a Subagent session, a status card appears inline showing its progress. Click it to inspect the full Subagent stream or continue chatting in an overlay; the sidebar also displays parent/child Sessions as a tree alongside each Session's Git Worktree branch.
@@ -47,7 +48,7 @@ Whenever an agent requests an **Approval** (to run a command or edit files), ask
 
 You can open a real interactive shell on any remote Node at any time:
 
-- **Three ways to open**: From a Workspace menu in the sidebar, the **Terminal** (「终端」) button in the **New Session** (「新会话」) header, or the **Terminal** (「终端」) pane in the right workbench (`` Ctrl+` `` to toggle, `` Ctrl+Shift+` `` for a new terminal).
+- **Three ways to open**: From a Workspace menu in the sidebar, the **Terminal** (「终端」) button in the **New Session** (「新会话」) header, or the **Terminal** (「终端」) pane in the right workbench (`` Ctrl+` `` to toggle, `` Ctrl+Shift+` `` for a new terminal). The first two open standalone terminals, listed under their Workspace in the sidebar; terminals opened in the right pane or the IDE's bottom panel stay in that pane and are left out of the sidebar.
 - **tmux persistence**: If `tmux` is installed on the Node host, Trizano places terminals inside a dedicated Node tmux session. Long builds, log tails, and interactive programs survive browser disconnects and automatic Node upgrades and reattach automatically. (Without `tmux`, terminals exit when the Node daemon restarts.)
 - **Native agent CLI**: To drop into an agent's own TUI, select **Open native CLI in terminal** (「在终端打开原版 CLI」) from the Session header menu or sidebar context menu. The Node opens a new terminal running that agent's interactive command.
 

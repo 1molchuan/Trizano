@@ -416,6 +416,7 @@ private data class RateLimitAccount(
 private fun rateLimitAgentRank(agent: String): Int = when (agent) {
     "claude" -> 0
     "codex" -> 1
+    "antigravity" -> 2
     else -> 99
 }
 
@@ -638,15 +639,21 @@ private fun formatResetsIn(resetTime: Timestamp, nowMs: Long): String {
     }
 }
 
+private fun formatWindowDuration(mins: Int): String = when {
+    mins <= 0 -> ""
+    abs(mins - 300) <= 1 -> "5 小时"
+    abs(mins - 10080) <= 1 -> "每周"
+    mins >= 1440 && mins % 1440 == 0 -> if (mins == 1440) "每日" else "${mins / 1440} 天"
+    mins >= 60 && mins % 60 == 0 -> "${mins / 60} 小时"
+    else -> "${mins} 分钟"
+}
+
 private fun formatWindowLabel(window: RateLimitWindow): String {
-    if (window.name.isNotEmpty()) return window.name
-    val mins = window.windowMinutes
+    val duration = formatWindowDuration(window.windowMinutes)
     return when {
-        abs(mins - 300) <= 1 -> "5 小时"
-        abs(mins - 10080) <= 1 -> "每周"
-        mins >= 1440 && mins % 1440 == 0 -> if (mins == 1440) "每日" else "${mins / 1440} 天"
-        mins >= 60 && mins % 60 == 0 -> "${mins / 60} 小时"
-        mins > 0 -> "${mins} 分钟"
+        window.name.isNotEmpty() && duration.isNotEmpty() -> "${window.name} · $duration"
+        window.name.isNotEmpty() -> window.name
+        duration.isNotEmpty() -> duration
         else -> window.id
     }
 }
