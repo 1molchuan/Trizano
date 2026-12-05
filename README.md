@@ -174,6 +174,10 @@ Tests run against fake CLIs in `server/hub/testdata/` and do not invoke real age
   - Bundled fonts in [`web/public/fonts/`](web/public/fonts/): [Maple Mono](https://github.com/subframe7536/maple-font) (SIL OFL 1.1, [`LICENSE-MapleMono.txt`](web/public/fonts/LICENSE-MapleMono.txt)) and Nerd Fonts Symbols (MIT, [`LICENSE-NerdFontsSymbols.txt`](web/public/fonts/LICENSE-NerdFontsSymbols.txt)).
 - **Design inspiration**: Inspired by [t3code](https://github.com/pingdotgg/t3code), [Paseo](https://github.com/getpaseo/paseo), [Orca](https://github.com/stablyai/orca), [CodexHost](https://github.com/BytePioneer-AI/codex-host), and Moshi.
 
+## Friendly Links
+
+- [LINUX DO](https://linux.do): a Chinese-language community for developers and tech enthusiasts.
+
 ---
 
 <p align="center">

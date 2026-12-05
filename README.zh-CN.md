@@ -174,6 +174,10 @@ make build      # 内嵌网页的 Hub、本机节点和 6 个平台的节点分�
   - 内置字体位于 [`web/public/fonts/`](web/public/fonts/)：[Maple Mono](https://github.com/subframe7536/maple-font)（SIL OFL 1.1，[`LICENSE-MapleMono.txt`](web/public/fonts/LICENSE-MapleMono.txt)）与 Nerd Fonts Symbols（MIT，[`LICENSE-NerdFontsSymbols.txt`](web/public/fonts/LICENSE-NerdFontsSymbols.txt)）。
 - **设计启发**：在架构与交互设计上受到 [t3code](https://github.com/pingdotgg/t3code)、[Paseo](https://github.com/getpaseo/paseo)、[Orca](https://github.com/stablyai/orca)、[CodexHost](https://github.com/BytePioneer-AI/codex-host) 和 Moshi 的启发。
 
+## 友情链接
+
+- [LINUX DO](https://linux.do)：新的理想型社区
+
 ---
 
 <p align="center">
