@@ -1,5 +1,7 @@
 # 部署 Trizano（trizano-carbon）入口服务
 
+> 推荐使用一行安装脚本（`curl -fsSL https://github.com/1molchuan/Trizano/releases/latest/download/setup.sh | sh`，Windows 反向节点用 `setup.ps1`）或内置的 `trizano-carbon service install` / `trizano-h3 service install` 自动注册常驻服务。如果你希望手动编排或自定义单元配置，本目录下的 `launchd` 和 `systemd` 模板依然可以直接使用。
+
 本目录提供 macOS（`launchd`）和 Linux（`systemd` 用户级单元）的常驻服务模板。`trizano-carbon` 默认只监听 `127.0.0.1:47900`，外网 HTTPS 访问交给 Tailscale Serve、Cloudflare Tunnel 或 Caddy。
 
 一套 Trizano 可以有好几个入口（比如家里的 Mac mini 加一台 VPS）。它们共用一份名册（谁是设备、谁是节点、谁是入口），任何一个入口都能登录、都能看到所有节点；家里那台关机了，手机和桌面端自动换到 VPS 上继续用。第一次部署照下面的 macOS 或 Linux 一节做；加第二个入口见“[再加一个入口（VPS）](#再加一个入口vps)”。
@@ -132,7 +134,7 @@ code2.example.com {
 
 - 本机节点和 SSH 节点：入口发现节点跑的不是自己 `dist/` 里的那个版本，就在节点空闲时替换，和以前一样。
 - 反向节点（`trizano-h3 join` 加入的机器）：入口在节点空闲时经反向连接把新程序推过去，节点校验后原地换成新程序，进程号不变。多个入口的版本不同时，只会往高版本升；开发构建只由根入口推送。
-- 反向节点用服务管理器常驻时，开机拉起的仍是最初安装的那个程序，入口会再推一次。可以用 `deploy/systemd/trizano-h3.service` 这个模板：
+- 反向节点用服务管理器常驻时，`trizano-h3 serve` 启动时会检查 `<root>/bin/<build>/` 下是否有更新的已安装构建，有就自动切过去（Unix 用 `syscall.Exec`，Windows 拉起新构建），不会回退到最初安装的旧程序。可以用 `trizano-h3 service install` 自动注册，或手动使用 `deploy/systemd/trizano-h3.service` 模板：
 
   ```bash
   cp deploy/systemd/trizano-h3.service ~/.config/systemd/user/
