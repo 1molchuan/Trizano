@@ -113,12 +113,13 @@ class Account(private val store: Settings, private val key: Signer) : Entries {
      * the hub's challenge once the person unlocks the device key, and waits
      * for the owner to approve.
      */
-    suspend fun pair(url: String, title: String, onCode: (String) -> Unit, onProven: () -> Unit) {
+    suspend fun pair(url: String, title: String, bootstrap: String = "", onCode: (String) -> Unit, onProven: () -> Unit) {
         val auth = authAt(url)
         val hello = hello(auth, key = null)
         val start = auth.startPairing(startPairingRequest {
             this.title = title
             deviceKey = ByteString.copyFrom(key.publicKey())
+            if (bootstrap.isNotEmpty()) this.bootstrap = bootstrap
         }).getOrThrow()
         onCode(start.code)
         val signature = key.sign(message("trizano-pair-v1", start.pairing, start.challenge), "确认与 hub 配对")
