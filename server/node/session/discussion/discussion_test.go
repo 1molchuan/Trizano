@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -197,6 +198,27 @@ func TestPresetValidation(t *testing.T) {
 		},
 	}, mustBuiltinMode(t, "committee"), "local", resolve); connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("expected InvalidArgument for nested discussion, got %v", err)
+	}
+
+	// Explicit duplicate names are deduplicated without colliding with existing #n names.
+	dupCfg, err := NormalizeAndValidateConfig(&nodev1.DiscussionConfig{
+		Preset: "committee",
+		Participants: []*nodev1.DiscussionParticipant{
+			{Agent: "claude", Name: "X"},
+			{Agent: "codex", Name: "X"},
+			{Agent: "opencode", Name: "X #2"},
+			{Agent: "claude", Name: "X"},
+		},
+	}, mustBuiltinMode(t, "committee"), "local", resolve)
+	if err != nil {
+		t.Fatalf("duplicate names valid: %v", err)
+	}
+	gotNames := make([]string, len(dupCfg.Participants))
+	for i, p := range dupCfg.Participants {
+		gotNames[i] = p.Name
+	}
+	if want := []string{"X", "X #3", "X #2", "X #4"}; !slices.Equal(gotNames, want) {
+		t.Fatalf("deduped names = %v, want %v", gotNames, want)
 	}
 }
 
