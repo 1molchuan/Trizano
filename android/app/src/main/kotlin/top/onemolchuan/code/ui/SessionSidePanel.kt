@@ -385,7 +385,7 @@ private fun SidePanelOverview(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val attempt = rememberAttempt()
+    val attempt = rememberAttempt(node.node)
     val clearKey = "$nodeId/${session.name}"
     var clearedAt by remember(clearKey) { mutableLongStateOf(readClearedAt(context, clearKey)) }
 
@@ -401,7 +401,7 @@ private fun SidePanelOverview(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            gitError = reason(e)
+            gitError = reason(e, node.node)
         }
     }
 
@@ -433,7 +433,7 @@ private fun SidePanelOverview(
                 throw e
             } catch (e: Exception) {
                 portsLoading = false
-                portsError = reason(e)
+                portsError = reason(e, node.node)
             }
         }
     }
@@ -1378,7 +1378,7 @@ private fun SidePanelDetail(
 ) {
     val context = LocalContext.current
     val extra = LocalExtra.current
-    val attempt = rememberAttempt()
+    val attempt = rememberAttempt(node.node)
     val api = hub.node(nodeId).sessions
 
     val task = taskName?.let { node.tasks[it] } ?: toolItemId?.let { tasksByToolItem[it] }
@@ -1477,7 +1477,7 @@ private fun SidePanelDetail(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                shellError = reason(e)
+                shellError = reason(e, node.node)
                 return@LaunchedEffect
             }
             if (!running) return@LaunchedEffect

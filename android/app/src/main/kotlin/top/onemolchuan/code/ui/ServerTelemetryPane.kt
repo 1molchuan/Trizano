@@ -244,7 +244,7 @@ private fun ServerNodePage(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                streamError = reason(e)
+                streamError = reason(e, node)
             }
         }
     }

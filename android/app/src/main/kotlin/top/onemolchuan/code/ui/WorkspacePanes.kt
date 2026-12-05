@@ -66,6 +66,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import trizano.hub.v1.Node
 import trizano.node.v1.Commit
 import trizano.node.v1.FileInfo
 import trizano.node.v1.FileMatch
@@ -154,6 +155,7 @@ internal fun parseUnifiedDiff(diff: String, maxLines: Int = 1200): List<ParsedDi
 @Composable
 fun WorkspaceToolsScreen(
     hub: Hub,
+    node: Node?,
     route: Route.WorkspaceTools,
     nav: Nav,
 ) {
@@ -211,6 +213,7 @@ fun WorkspaceToolsScreen(
             WorkspaceToolTab.DIFF -> DiffBrowserPane(
                 hub = hub,
                 nodeId = route.nodeId,
+                node = node,
                 workspace = route.workspace,
                 reloadNonce = reloadNonce,
                 onOpenFilePreview = { relPath ->
@@ -221,6 +224,7 @@ fun WorkspaceToolsScreen(
             WorkspaceToolTab.FILES -> FilesBrowserPane(
                 hub = hub,
                 nodeId = route.nodeId,
+                node = node,
                 workspace = route.workspace,
                 reloadNonce = reloadNonce,
                 openPath = previewFilePath,
@@ -234,6 +238,7 @@ fun WorkspaceToolsScreen(
 private fun DiffBrowserPane(
     hub: Hub,
     nodeId: String,
+    node: Node?,
     workspace: String,
     reloadNonce: Int,
     onOpenFilePreview: (String) -> Unit,
@@ -273,7 +278,7 @@ private fun DiffBrowserPane(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = reason(e)
+            error = reason(e, node)
         } finally {
             loading = false
         }
@@ -307,7 +312,7 @@ private fun DiffBrowserPane(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            diffText = "无法读取 Diff：${reason(e)}"
+            diffText = "无法读取 Diff：${reason(e, node)}"
             diffTruncated = false
         } finally {
             diffLoading = false
@@ -700,6 +705,7 @@ fun UnifiedDiffView(
 private fun FilesBrowserPane(
     hub: Hub,
     nodeId: String,
+    node: Node?,
     workspace: String,
     reloadNonce: Int,
     openPath: String?,
@@ -732,7 +738,7 @@ private fun FilesBrowserPane(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = reason(e)
+            error = reason(e, node)
         } finally {
             loading = false
         }
@@ -759,6 +765,7 @@ private fun FilesBrowserPane(
         FilePreviewPane(
             hub = hub,
             nodeId = nodeId,
+            node = node,
             workspace = workspace,
             path = openPath,
             reloadNonce = reloadNonce,
@@ -950,6 +957,7 @@ private fun FileEntryRow(
 private fun FilePreviewPane(
     hub: Hub,
     nodeId: String,
+    node: Node?,
     workspace: String,
     path: String,
     reloadNonce: Int,
@@ -992,7 +1000,7 @@ private fun FilePreviewPane(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = reason(e)
+            error = reason(e, node)
         } finally {
             loading = false
         }

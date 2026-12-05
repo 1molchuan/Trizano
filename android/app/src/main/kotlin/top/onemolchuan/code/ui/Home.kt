@@ -223,7 +223,7 @@ fun SignedInApp(app: TrizanoApp, standing: Standing.SignedIn, store: Store) {
                     NewSessionScreen(store, standing.hub, state, route, nav)
                 }
                 is Route.WorkspaceTools -> key(route.nodeId, route.workspace, route.initialTab, route.initialFilePath) {
-                    WorkspaceToolsScreen(standing.hub, route, nav)
+                    WorkspaceToolsScreen(standing.hub, state.nodes[route.nodeId]?.node, route, nav)
                 }
                 is Route.Knowledge -> key(route.nodeId, route.workspace, route.sessionName, route.initialTab, route.initialItemName) {
                     KnowledgeScreen(store, standing.hub, state, route, app.scope, nav)

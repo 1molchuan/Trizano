@@ -83,6 +83,7 @@ fun PreviewScreen(store: Store, hub: Hub, state: AppState, route: Route.Preview,
     val snackbar = LocalSnackbar.current
     val extra = LocalExtra.current
 
+    val node = state.nodes[route.nodeId]?.node
     val initialUrl = "http://127.0.0.1:${route.port}/"
     val pendingCount = state.webAnnotations[timelineKey(route.nodeId, route.sessionName)]?.size ?: 0
 
@@ -100,7 +101,7 @@ fun PreviewScreen(store: Store, hub: Hub, state: AppState, route: Route.Preview,
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            forwardError = reason(e)
+            forwardError = reason(e, node)
         } finally {
             lease = null
             acquired?.close()
@@ -141,7 +142,7 @@ fun PreviewScreen(store: Store, hub: Hub, state: AppState, route: Route.Preview,
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                snackbar.showSnackbar("采集批注失败：${reason(e)}")
+                snackbar.showSnackbar("采集批注失败：${reason(e, node)}")
             } finally {
                 capturing = false
             }
@@ -317,7 +318,7 @@ fun PreviewScreen(store: Store, hub: Hub, state: AppState, route: Route.Preview,
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    snackbar.showSnackbar("上传批注截图失败：${reason(e)}")
+                    snackbar.showSnackbar("上传批注截图失败：${reason(e, node)}")
                 }
             },
         )

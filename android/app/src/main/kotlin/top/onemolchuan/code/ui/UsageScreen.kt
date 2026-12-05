@@ -180,7 +180,7 @@ fun UsageScreen(hub: Hub, state: AppState, route: Route.Usage, nav: Nav) {
                                         } catch (e: CancellationException) {
                                             throw e
                                         } catch (e: Exception) {
-                                            snackbar.showSnackbar("无法刷新额度：${reason(e)}")
+                                            snackbar.showSnackbar("无法刷新额度：${reason(e, nodeData.node)}")
                                         }
                                     }
                                 } finally {
