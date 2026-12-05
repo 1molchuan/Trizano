@@ -197,8 +197,8 @@ async function reloadEntry() {
   }));
   if (hubUpdateResult.tooOld) {
     useAppStore.setState({ hubUpdate: null, hubTooOld: true, upgradingTo: null });
-  } else if (hubUpdateResult.update) {
-    applyHubUpdate(hubUpdateResult.update, true);
+  } else {
+    applyHubUpdate(hubUpdateResult.update!, true);
   }
 }
 
@@ -228,7 +228,7 @@ export function applyHubUpdate(update: HubUpdate, fromReload = false) {
 /** Asks the hub to check GitHub for a newer release now. */
 export async function checkHubUpdate() {
   const { update } = await hub.hub.checkHubUpdate({});
-  if (update) applyHubUpdate(update);
+  applyHubUpdate(update!);
 }
 
 /** Starts upgrading the hub to version and remembers it so reconnect confirms completion. */

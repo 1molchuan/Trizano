@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { HubUpdateSchema } from "@trizano/proto/hub/v1/hub";
 
-import { EMBEDDED_HUB_REASON, deriveHubUpdate, type HubUpdateSnapshot } from "./hubUpdate";
+import { deriveHubUpdate, type HubUpdateSnapshot } from "./hubUpdate";
 
 const snap = (patch: Partial<HubUpdateSnapshot> = {}): HubUpdateSnapshot => ({
   hubUpdate: create(HubUpdateSchema, { currentVersion: "0.12.0" }),
@@ -65,7 +65,7 @@ describe("deriveHubUpdate", () => {
 
     const standalone = deriveHubUpdate(
       snap({
-        hubUpdate: create(HubUpdateSchema, { currentVersion: "0.12.0", unsupportedReason: EMBEDDED_HUB_REASON }),
+        hubUpdate: create(HubUpdateSchema, { currentVersion: "0.12.0", unsupportedReason: "Hub 运行在桌面端里，随桌面端一起更新" }),
         desktopVersion: "0.12.1",
         desktopMode: "standalone",
       }),

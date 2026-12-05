@@ -6,9 +6,6 @@ import type { StreamState } from "~/state/store";
 export const MANUAL_UPGRADE_COMMAND =
   "curl -fsSL https://github.com/1molchuan/Trizano/releases/latest/download/setup.sh | sh";
 
-/** Matches the reason reported by hub when running inside the desktop app. */
-export const EMBEDDED_HUB_REASON = "Hub 运行在桌面端里，随桌面端一起更新";
-
 const RELEASE_RE = /^(\d+)\.(\d+)\.(\d+)$/;
 
 /** Whether v is MAJOR.MINOR.PATCH; anything else is a development build. */
@@ -25,11 +22,6 @@ export function compareRelease(a: string, b: string): number {
     if (diff !== 0) return diff < 0 ? -1 : 1;
   }
   return 0;
-}
-
-/** Whether the hub runs embedded inside desktop standalone mode and updates with the app. */
-export function isEmbeddedHub(hubUpdate: HubUpdate | null, desktopMode?: DesktopMode): boolean {
-  return desktopMode === "standalone" || hubUpdate?.unsupportedReason === EMBEDDED_HUB_REASON;
 }
 
 /** Whether a desktop client runs a newer release than the connected hub. */
@@ -79,7 +71,8 @@ export interface HubUpdateDerived {
 
 /** Computes the UI state, upgrade requirement, sidebar pill and settings dot from hub update state. */
 export function deriveHubUpdate(s: HubUpdateSnapshot): HubUpdateDerived {
-  if (isEmbeddedHub(s.hubUpdate, s.desktopMode)) {
+  // The desktop app runs its own hub in standalone mode, and that hub updates with the app.
+  if (s.desktopMode === "standalone") {
     return {
       state: "hidden",
       needsUpgrade: false,
