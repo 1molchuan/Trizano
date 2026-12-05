@@ -27,6 +27,7 @@ type runTree struct {
 	nodesByID   map[string]*treeLeaf
 	byEntryID   map[string]*treeLeaf
 	nextNodeSeq int
+	artifacts   []string
 }
 
 type treeStage struct {
@@ -219,6 +220,12 @@ func (t *runTree) addCrossEdge(fromEntryID, toEntryID, label, kind string) {
 func (t *runTree) markEntry(entryID, state string) {
 	if leaf, ok := t.byEntryID[entryID]; ok {
 		leaf.state = state
+	}
+}
+
+func (t *runTree) addArtifact(p string) {
+	if !slices.Contains(t.artifacts, p) {
+		t.artifacts = append(t.artifacts, p)
 	}
 }
 
@@ -467,6 +474,7 @@ func layoutTree(t *runTree) *nodev1.DiscussionGraph {
 		Height:      maxBottom + graphPad,
 		Nodes:       nodes,
 		Edges:       edges,
+		Artifacts:   slices.Clone(t.artifacts),
 	}
 }
 
