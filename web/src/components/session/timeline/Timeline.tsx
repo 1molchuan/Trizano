@@ -155,15 +155,6 @@ export function Timeline(props: {
 
   const scrollKey = `${nodeId}/${session.name}`;
 
-  // A turn seen running here stays unfolded once it ends, until another turn starts or the view
-  // shows another conversation, so the reader's page does not collapse under them.
-  const lastTurn = items?.findLast((it) => !it.parentToolId && it.turn)?.turn;
-  const [seenLive, setSeenLive] = useState<{ key: string; turn: string }>();
-  if (session.state === SessionState.RUNNING && lastTurn && (seenLive?.key !== scrollKey || seenLive.turn !== lastTurn)) {
-    setSeenLive({ key: scrollKey, turn: lastTurn });
-  }
-  const keepUnfoldedTurn = seenLive?.key === scrollKey && seenLive.turn === lastTurn ? lastTurn : undefined;
-
   const { childrenByParent, tasksByToolItem } = useMemo(() => {
     const byParent = new Map<string, Item[]>();
     for (const it of items ?? []) {
@@ -184,10 +175,9 @@ export function Timeline(props: {
       deriveRows(items, session, tasks, {
         nodeId,
         runningDelegated,
-        keepUnfoldedTurn,
         showReasoning,
       }),
-    [items, session, tasks, nodeId, runningDelegated, keepUnfoldedTurn, showReasoning],
+    [items, session, tasks, nodeId, runningDelegated, showReasoning],
   );
   const minimapTurns = useMemo(() => (items ? extractMinimapTurns(items, earlier) : []), [items, earlier]);
   // Numbered as the node numbers turns for rewind and fork.
@@ -297,6 +287,7 @@ export function Timeline(props: {
   // The height and earlier turns the layout last saw, to keep the view in
   // place when earlier turns load above it.
   const laidOut = useRef({ height: 0, earlier });
+  const foldedTurns = useRef<Set<string>>(new Set());
   const scrollRaf = useRef<number | null>(null);
 
   useEffect(
@@ -363,7 +354,18 @@ export function Timeline(props: {
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    if (!restored.current) {
+    const wasRestored = restored.current;
+    const nextFolded = new Set<string>();
+    let newlyFolded: Extract<Row, { kind: "turn-fold" | "subagents-finished" }> | undefined;
+    for (const r of rows ?? []) {
+      if (r.kind === "turn-fold" || (r.kind === "subagents-finished" && r.end)) {
+        nextFolded.add(r.turn);
+        if (wasRestored && !foldedTurns.current.has(r.turn)) newlyFolded = r;
+      }
+    }
+    foldedTurns.current = nextFolded;
+
+    if (!wasRestored) {
       restored.current = true;
       // Back where the reader left it; with the row it started at gone, at the end.
       const anchor = anchors.get(scrollKey);
@@ -373,12 +375,27 @@ export function Timeline(props: {
       // again is left to the scroll itself: a jump that let go may not have moved far yet.
       pinned.current = false;
     }
-    if (pinned.current) el.scrollTop = el.scrollHeight;
-    else if (earlier < laidOut.current.earlier) el.scrollTop += el.scrollHeight - laidOut.current.height;
+    if (pinned.current) {
+      el.scrollTop = el.scrollHeight;
+    } else if (earlier < laidOut.current.earlier) {
+      el.scrollTop += el.scrollHeight - laidOut.current.height;
+    } else if (wasRestored && earlier === laidOut.current.earlier && newlyFolded) {
+      const anchor = anchors.get(scrollKey);
+      if (!(anchor && restoreAnchor(el, anchor))) {
+        const selector =
+          newlyFolded.kind === "turn-fold"
+            ? `[data-turn-fold="${CSS.escape(newlyFolded.turn)}"]`
+            : `[data-item-id="${CSS.escape(newlyFolded.item.id)}"]`;
+        const target = el.querySelector<HTMLElement>(selector);
+        if (target) {
+          el.scrollTop += target.getBoundingClientRect().top - el.getBoundingClientRect().top - (stickyUser ? 64 : 16);
+        }
+      }
+    }
     laidOut.current = { height: el.scrollHeight, earlier };
     lastTop.current = el.scrollTop;
     scheduleMeasure(el);
-  }, [rows, bottomInset, scrollKey, earlier]);
+  }, [rows, bottomInset, scrollKey, earlier, stickyUser]);
 
   // Content that changes height between renders (an image loading, a fold opened, async highlighting)
   // shifts earlier-turn anchoring and, while pinned, keeps the view at the end.
@@ -694,6 +711,7 @@ function RowView({
     case "turn-fold":
       return (
         <TurnFold
+          turn={row.turn}
           end={row.end}
           empty={row.rows.length === 0}
           turnIndex={turnIndices.get(row.turn)}

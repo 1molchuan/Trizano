@@ -1,7 +1,6 @@
 // Turns a session's items into timeline rows: consecutive same-bucket tools
-// grouped with live tense & counts, running turns and just-finished turns kept
-// unfolded, and historical completed turns folded behind "已工作 …" or
-// "已完成 N 个子代理".
+// grouped with live tense & counts, running turns kept unfolded, and
+// completed turns folded behind "已工作 …" or "已完成 N 个子代理".
 
 import type { Duration } from "@bufbuild/protobuf/wkt";
 
@@ -82,13 +81,11 @@ export interface DeriveOptions {
   nodeId: string;
   /** Running delegated child sessions, as `${nodeId}/${session}`. */
   runningDelegated: ReadonlySet<string>;
-  /** A turn that ended while shown, which stays unfolded until another turn starts. */
-  keepUnfoldedTurn: string | undefined;
   /** Whether finished thoughts are rows. */
   showReasoning: boolean;
 }
 
-const SHOWN_ALONE: DeriveOptions = { nodeId: "", runningDelegated: new Set(), keepUnfoldedTurn: undefined, showReasoning: true };
+const SHOWN_ALONE: DeriveOptions = { nodeId: "", runningDelegated: new Set(), showReasoning: true };
 
 /** The notice Claude's compact_boundary becomes; drawn as a divider, never grouped. */
 export const COMPACTED = "上下文已压缩";
@@ -103,7 +100,7 @@ export function isTerminalWatchOutcome(outcome: WatchOutcome): boolean {
 }
 
 export function deriveRows(items: Item[], session: Session, tasks: Task[] = [], options = SHOWN_ALONE): Row[] {
-  const { nodeId, runningDelegated, keepUnfoldedTurn, showReasoning } = options;
+  const { nodeId, runningDelegated, showReasoning } = options;
 
   const rootItems = items.filter((it) => !it.parentToolId);
   const runningTaskTools = new Set<string>();
@@ -143,7 +140,6 @@ export function deriveRows(items: Item[], session: Session, tasks: Task[] = [], 
 
     switch (end?.outcome) {
       case TurnOutcome.COMPLETED: {
-        if (keepUnfoldedTurn && turnId === keepUnfoldedTurn) return rows;
         const watchHeader = rows.find((r): r is SubagentsFinishedRow => r.kind === "subagents-finished");
         if (watchHeader) {
           const rest = rows.filter((r) => r !== watchHeader);

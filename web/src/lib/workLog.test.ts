@@ -294,7 +294,7 @@ describe("deriveRows", () => {
     expect(rows.at(-1)).toEqual({ kind: "working", phase: "planning" });
   });
 
-  it("keeps a just-finished turn unfolded while folding historical turns", () => {
+  it("folds a just-finished turn immediately", () => {
     const rows = deriveRows(
       [
         user("t0"),
@@ -308,9 +308,9 @@ describe("deriveRows", () => {
       ],
       idle,
       [],
-      { nodeId: "n1", runningDelegated: new Set(), keepUnfoldedTurn: "t1", showReasoning: true },
+      { nodeId: "n1", runningDelegated: new Set(), showReasoning: true },
     );
-    expect(kinds(rows)).toEqual(["user", "turn-fold", "assistant", "user", "work", "assistant"]);
+    expect(kinds(rows)).toEqual(["user", "turn-fold", "assistant", "user", "turn-fold", "assistant"]);
   });
 
   it("emits cumulative subagents-finished headers for watch-callback turns and folds without a duplicate turn-fold", () => {
@@ -343,7 +343,7 @@ describe("deriveRows", () => {
       ],
       idle,
       [],
-      { nodeId: "n1", runningDelegated: new Set(), keepUnfoldedTurn: undefined, showReasoning: true },
+      { nodeId: "n1", runningDelegated: new Set(), showReasoning: true },
     );
     expect(kinds(rows)).toEqual(["user", "turn-fold", "assistant", "subagents-finished", "assistant", "subagents-finished", "assistant"]);
     const first = rows[3] as Extract<Row, { kind: "subagents-finished" }>;
