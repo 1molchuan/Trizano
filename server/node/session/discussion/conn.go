@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -34,6 +35,7 @@ type CreateParticipantSpec struct {
 	Model             string
 	Mode              string
 	CanEdit           bool
+	WriteScope        []string // role `write` globs with {room} expanded; nil when CanEdit
 	PresetTitle       string
 	RoleLabel         string
 	CustomInstruction string
@@ -53,6 +55,15 @@ type TurnResult struct {
 	SessionError string
 	Context      *nodev1.ContextUsage
 	AutoDenied   int
+	// Denied lists what the read-only policy refused during the turn, in order.
+	Denied []DeniedOp
+}
+
+// DeniedOp is one tool call the read-only policy auto-denied.
+type DeniedOp struct {
+	Tool   string // tool kind or name, e.g. "shell", "edit"
+	Target string // the command line or file path(s)
+	Reason string // the policy's reason text
 }
 
 // Backend abstracts participant session operations so the discussion engine
@@ -84,6 +95,7 @@ type Options struct {
 	RoomSession     string
 	RoomTitle       string
 	Workspace       string
+	WorkspaceDir    string // absolute; room.read and room.write resolve against it
 	ParentHopCount  int32
 	Config          *nodev1.DiscussionConfig
 	ExistingEntries []*nodev1.DiscussionEntry
@@ -214,6 +226,7 @@ type Conn struct {
 	roomSession    string
 	roomTitle      string
 	workspace      string
+	workspaceDir   string
 	parentHopCount int32
 	backend        Backend
 	mode           *nodev1.DiscussionMode
@@ -269,6 +282,9 @@ var (
 func NewConn(opts Options) (*Conn, error) {
 	cfg := proto.Clone(opts.Config).(*nodev1.DiscussionConfig)
 	mode := cfg.ModeSnapshot
+	if cfg.RoomDir == "" { // rooms created before room_dir existed
+		cfg.RoomDir = path.Join(".trizano", "discussions", path.Base(opts.RoomSession))
+	}
 	clk := opts.Clock
 	if clk == nil {
 		clk = time.Now
@@ -288,6 +304,7 @@ func NewConn(opts Options) (*Conn, error) {
 		roomSession:    opts.RoomSession,
 		roomTitle:      opts.RoomTitle,
 		workspace:      opts.Workspace,
+		workspaceDir:   opts.WorkspaceDir,
 		parentHopCount: opts.ParentHopCount,
 		backend:        opts.Backend,
 		mode:           mode,
@@ -937,6 +954,7 @@ func (c *Conn) prepareParticipants(list []*nodev1.DiscussionParticipant) bool {
 			Model:             p.Model,
 			Mode:              p.Mode,
 			CanEdit:           roleSpec.GetCanEdit(),
+			WriteScope:        RoleWriteScope(roleSpec, c.cfg.RoomDir),
 			PresetTitle:       c.mode.Title,
 			RoleLabel:         roleSpec.GetLabel(),
 			CustomInstruction: p.CustomInstruction,

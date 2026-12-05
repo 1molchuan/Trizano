@@ -954,10 +954,15 @@ func (s *Session) startConn(ctx context.Context) error {
 				existing = append(existing, e)
 			}
 		}
+		wsDir, err := s.mgr.workspaces.Path(s.data.Workspace)
+		if err != nil {
+			return err
+		}
 		conn, err := discussion.NewConn(discussion.Options{
 			RoomSession:     s.data.Name,
 			RoomTitle:       s.data.Title,
 			Workspace:       s.data.Workspace,
+			WorkspaceDir:    wsDir,
 			ParentHopCount:  s.data.GetParent().GetHopCount(),
 			Config:          s.data.Discussion,
 			ExistingEntries: existing,

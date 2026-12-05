@@ -307,8 +307,10 @@ func (m *Manager) createDiscussion(ctx context.Context, req *nodev1.CreateSessio
 	}
 
 	now := timestamppb.Now()
+	id := ids.New()
+	cfg.RoomDir = discussion.RoomDir(id, now.AsTime().Local())
 	data := &nodev1.Session{
-		Name:       ids.Name("sessions", ids.New()),
+		Name:       ids.Name("sessions", id),
 		Workspace:  req.Workspace,
 		Agent:      DiscussionAgentID,
 		Title:      title,

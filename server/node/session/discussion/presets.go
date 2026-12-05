@@ -4,7 +4,9 @@ package discussion
 
 import (
 	"fmt"
+	"path"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/proto"
@@ -158,4 +160,22 @@ func pickDefaultRole(roles []*nodev1.DiscussionRole, counts map[string]int) stri
 		}
 	}
 	return roles[0].Id
+}
+
+// RoomDir returns the workspace-relative directory of a room created at t.
+func RoomDir(id string, t time.Time) string {
+	return path.Join(".trizano", "discussions", t.Format("2006-01-02")+"-"+id)
+}
+
+// RoleWriteScope expands {room} in a read-only role's write globs. Roles with
+// can_edit already write anywhere and get nil.
+func RoleWriteScope(role *nodev1.DiscussionRole, roomDir string) []string {
+	if role.GetCanEdit() || len(role.GetWrite()) == 0 {
+		return nil
+	}
+	out := make([]string, len(role.GetWrite()))
+	for i, g := range role.GetWrite() {
+		out[i] = strings.ReplaceAll(g, "{room}", roomDir)
+	}
+	return out
 }
