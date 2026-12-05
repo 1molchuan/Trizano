@@ -1809,6 +1809,11 @@ func (s *Session) pendingPrompt() bool {
 
 func (s *Session) setState(state nodev1.SessionState, errMsg string) {
 	s.data.State, s.data.Error = state, errMsg
+	if state == nodev1.SessionState_SESSION_STATE_RUNNING {
+		s.data.TurnStartTime = timestamppb.New(s.turnStart)
+	} else {
+		s.data.TurnStartTime = nil
+	}
 	s.changed()
 }
 
