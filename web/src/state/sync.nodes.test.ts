@@ -37,6 +37,7 @@ vi.mock("~/rpc/client", async () => {
         listNodeEnrollments: async () => ({ enrollments: [] }),
       },
       devices: { listPairings: async () => ({ pairings: [] }), listEntries: async () => ({ entries: [] }) },
+      hub: { getHubUpdate: async () => ({ update: undefined }) },
     },
     nodeApi: (nodeId: string) => {
       const answer = <T>(value: T) => async () => {

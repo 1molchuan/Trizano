@@ -12,6 +12,7 @@ import type { Workspace } from "@trizano/proto/node/v1/workspace";
 
 import { PaneButton, PaneFrame, PanePlacementContext } from "~/components/panes/PaneFrame";
 import type { PaneProps } from "~/components/panes/registry";
+import { useOpenSettings } from "~/components/settings/navigation";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "~/components/ui/dialog";
@@ -106,6 +107,7 @@ export function KnowledgeDialog({
             visible={open}
             searchOpen={searchOpen}
             onSearchOpenChange={setSearchOpen}
+            onBeforeOpenSettings={() => onOpenChange(false)}
             renderFrame={({ tabs, body }) => (
               <div className="flex min-h-0 flex-1 flex-col bg-background">
                 <div className="hairline-b flex h-11 shrink-0 items-center gap-2 border-divider border-b px-3">
@@ -148,6 +150,7 @@ function KnowledgeShell({
   visible,
   searchOpen,
   onSearchOpenChange,
+  onBeforeOpenSettings,
   renderFrame,
 }: {
   nodeId: string;
@@ -156,8 +159,14 @@ function KnowledgeShell({
   visible: boolean;
   searchOpen: boolean;
   onSearchOpenChange: (open: boolean) => void;
+  onBeforeOpenSettings?: () => void;
   renderFrame: (parts: { tabs: React.ReactNode; body: React.ReactNode }) => React.ReactNode;
 }) {
+  const openSettings = useOpenSettings();
+  const openHubUpdate = () => {
+    onBeforeOpenSettings?.();
+    openSettings("about");
+  };
   const node = useNode(nodeId);
   const offline = node !== undefined && node.node.state !== NodeState.ONLINE;
   const key = wsKey(nodeId, workspace.name);
@@ -361,6 +370,11 @@ function KnowledgeShell({
           <Button type="button" variant="outline" size="xs" onClick={() => void refreshKnowledge(nodeId, workspace.name)}>
             重试
           </Button>
+          {entry.unimplemented && (
+            <Button type="button" size="xs" onClick={openHubUpdate}>
+              查看 Hub 更新
+            </Button>
+          )}
         </div>
       )}
 
@@ -370,10 +384,20 @@ function KnowledgeShell({
         </div>
       ) : initialError ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 p-4 text-center text-xs">
-          <p className="text-destructive-foreground">加载项目知识失败：{entry.error}</p>
-          <Button type="button" variant="outline" size="xs" onClick={() => void refreshKnowledge(nodeId, workspace.name)}>
-            重试
-          </Button>
+          <p className="font-medium text-destructive-foreground">加载项目知识失败：{entry.error}</p>
+          {entry.unimplemented && (
+            <p className="text-muted-foreground">升级 Hub 后，各机器的节点会在任务结束时自动换成新版。</p>
+          )}
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="outline" size="xs" onClick={() => void refreshKnowledge(nodeId, workspace.name)}>
+              重试
+            </Button>
+            {entry.unimplemented && (
+              <Button type="button" size="xs" onClick={openHubUpdate}>
+                查看 Hub 更新
+              </Button>
+            )}
+          </div>
         </div>
       ) : tab === "notes" ? (
         <NotesTab
@@ -426,6 +450,7 @@ function KnowledgeShell({
           wide={wide}
           selectedPath={selectedMemory}
           onSelect={setSelectedMemory}
+          onOpenHubUpdate={openHubUpdate}
           readOnly={offline}
         />
       )}
