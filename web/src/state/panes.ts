@@ -9,8 +9,8 @@ import { create } from "zustand";
 
 import { isRecord, readJSON, writeJSON } from "~/lib/safeStorage";
 
-export type PaneKind = "tasks" | "terminal" | "diff" | "files" | "sidechat" | "services" | "browser";
-const PANE_KINDS: readonly PaneKind[] = ["tasks", "terminal", "diff", "files", "sidechat", "services", "browser"];
+export type PaneKind = "tasks" | "terminal" | "diff" | "files" | "knowledge" | "sidechat" | "services" | "browser";
+const PANE_KINDS: readonly PaneKind[] = ["tasks", "terminal", "diff", "files", "knowledge", "sidechat", "services", "browser"];
 /**
  * A column's panes are its tabs, in order, active the one it shows; width
  * is px, 0 until the column is resized (the default is derived from the

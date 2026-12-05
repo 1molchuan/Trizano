@@ -189,7 +189,14 @@ function SessionPalette({ nodeId, session, extra, run, onRename }: { nodeId: str
     ...extra,
     ...PANE_KINDS.map((kind) => {
       const { title, icon: Icon, command } = PANES[kind];
-      return { id: `pane:${kind}`, title: `显示${title}窗格`, icon: <Icon />, keys: keysOf(command), run: () => panes.open(scope, kind) };
+      return {
+        id: `pane:${kind}`,
+        title: kind === "knowledge" ? "打开项目知识" : `显示${title}窗格`,
+        ...(kind === "knowledge" ? { keywords: ["知识", "笔记", "项目待办", "计划", "记忆", "规则", "knowledge"] } : {}),
+        icon: <Icon />,
+        keys: keysOf(command),
+        run: () => panes.open(scope, kind),
+      };
     }),
     { id: "pane:area", title: "显示/收起工作区", keywords: ["工作栏", "窗格", "面板"], icon: <PanelRightIcon />, keys: keysOf("pane.toggleArea"), run: () => panes.toggleArea(scope) },
     { id: "pane:close-all", title: "关闭所有窗格", icon: <PanelRightCloseIcon />, keys: keysOf("pane.closeAll"), run: () => panes.closeAll(scope) },

@@ -11,7 +11,7 @@ import type { KnowledgeChanged } from "@trizano/proto/node/v1/event";
 import type { AgentMemoryFile, Note, Plan, ProjectTodo } from "@trizano/proto/node/v1/knowledge";
 import type { Session } from "@trizano/proto/node/v1/session";
 
-import { resolveVisiblePins } from "~/components/panes/knowledge/logic";
+import { resolveVisiblePins, type KnowledgeTab } from "~/components/panes/knowledge/logic";
 import { nodeApi } from "~/rpc/client";
 import { wsKey } from "~/state/panes";
 import { onAppStoreReset, storeEpoch } from "~/state/store";
@@ -51,17 +51,35 @@ export interface PendingDelete {
 const EMPTY_KNOWLEDGE: KnowledgeEntry = { notes: [], todos: [], plans: [], loaded: false, loading: false };
 const EMPTY_MEMORY: MemoryEntry = { files: [], loaded: false, loading: false };
 
+export interface KnowledgeFocus {
+  tab: KnowledgeTab;
+  item?: string;
+  nonce: number;
+}
+
 interface KnowledgeStoreState {
   byWs: Record<string, KnowledgeEntry>;
   memoryByWs: Record<string, MemoryEntry>;
   pendingDeletes: PendingDelete[];
+  focusByWs: Record<string, KnowledgeFocus>;
 }
 
 export const useKnowledgeStore = create<KnowledgeStoreState>(() => ({
   byWs: {},
   memoryByWs: {},
   pendingDeletes: [],
+  focusByWs: {},
 }));
+
+let focusSeq = 0;
+
+/** Requests the knowledge pane for a workspace to switch to `tab` and optionally open `item`. */
+export function focusKnowledge(nodeId: string, workspace: string, tab: KnowledgeTab, item?: string): void {
+  const key = wsKey(nodeId, workspace);
+  useKnowledgeStore.setState((s) => ({
+    focusByWs: { ...s.focusByWs, [key]: { tab, item, nonce: ++focusSeq } },
+  }));
+}
 
 /** By wsKey: workspaces currently watched by a pane or pinned-bar, with refcounts. */
 const watched = new Map<string, { nodeId: string; workspace: string; count: number }>();
@@ -281,7 +299,7 @@ export function resetKnowledge(): void {
   watched.clear();
   knowledgeSeq.clear();
   memorySeq.clear();
-  useKnowledgeStore.setState({ byWs: {}, memoryByWs: {}, pendingDeletes: [] });
+  useKnowledgeStore.setState({ byWs: {}, memoryByWs: {}, pendingDeletes: [], focusByWs: {} });
 }
 
 onAppStoreReset(resetKnowledge);

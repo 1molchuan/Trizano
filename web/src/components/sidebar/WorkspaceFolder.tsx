@@ -2,7 +2,7 @@
 // apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx.
 
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ChevronDownIcon, CodeXmlIcon, CopyIcon, DownloadIcon, FolderIcon, ListChecksIcon, PlusIcon, SquarePenIcon, SquareTerminalIcon, Trash2Icon } from "lucide-react";
+import { BookOpenIcon, ChevronDownIcon, CodeXmlIcon, CopyIcon, DownloadIcon, FolderIcon, ListChecksIcon, PlusIcon, SquarePenIcon, SquareTerminalIcon, Trash2Icon } from "lucide-react";
 import { useMemo, useState, type ReactElement } from "react";
 
 import { NodeState } from "@trizano/proto/hub/v1/node";
@@ -11,6 +11,7 @@ import type { Terminal } from "@trizano/proto/node/v1/terminal";
 import type { Workspace } from "@trizano/proto/node/v1/workspace";
 
 import { AggregateDot } from "~/components/SessionBits";
+import { KnowledgeDialog } from "~/components/panes/knowledge/KnowledgePane";
 import { ImportNativeDialog } from "~/components/session/ImportNativeDialog";
 import { copyText } from "~/components/session/SessionActions";
 import { ScriptDialog } from "~/components/session/ScriptDialog";
@@ -23,7 +24,8 @@ import { isUnseenCompletion, useSeenRevision } from "~/lib/seen";
 import { getSetting, useSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
-import { useAppStore, useNode } from "~/state/store";
+import { panes } from "~/state/panes";
+import { sessionIdOf, timelineKey, useAppStore, useNode } from "~/state/store";
 import { attempt } from "~/state/toast";
 
 import { SHOWN, aggregateStatus, collectSubtreePlaced, sessionKey, subtreeStats, type DelegationIndex, type Placed } from "./model";
@@ -66,7 +68,7 @@ export function WorkspaceFolder(props: {
 
   return (
     <li className="group/workspace-folder relative list-none">
-      <WorkspaceMenu nodeId={nodeId} workspace={workspace} onOpenTerminal={() => void openTerminal()}>
+      <WorkspaceMenu nodeId={nodeId} workspace={workspace} sessions={sessions} onOpenTerminal={() => void openTerminal()}>
         <button
           type="button"
           aria-expanded={open}
@@ -215,11 +217,13 @@ export function SessionTreeBranch({
 function WorkspaceMenu({
   nodeId,
   workspace,
+  sessions,
   onOpenTerminal,
   children,
 }: {
   nodeId: string;
   workspace: Workspace;
+  sessions: Session[];
   onOpenTerminal: () => void;
   children: ReactElement;
 }) {
@@ -229,6 +233,17 @@ function WorkspaceMenu({
   const navigate = useNavigate();
   const [scripts, setScripts] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [knowledgeOpen, setKnowledgeOpen] = useState(false);
+
+  const openKnowledge = () => {
+    const target = sessions[0];
+    if (target) {
+      panes.open(timelineKey(nodeId, target.name), "knowledge");
+      void navigate({ to: "/s/$node/$session", params: { node: nodeId, session: sessionIdOf(target.name) } });
+      return;
+    }
+    setKnowledgeOpen(true);
+  };
 
   const remove = async () => {
     const yes =
@@ -255,6 +270,10 @@ function WorkspaceMenu({
             <SquareTerminalIcon />
             打开终端
           </ContextMenuItem>
+          <ContextMenuItem onClick={openKnowledge}>
+            <BookOpenIcon />
+            项目知识
+          </ContextMenuItem>
           {canOpenIn && (
             <ContextMenuItem onClick={() => openIn(editor, node.node, workspace.path, { directory: true })}>
               <CodeXmlIcon />在 {editorOf(editor).title} 中打开
@@ -280,6 +299,7 @@ function WorkspaceMenu({
         </ContextMenuPopup>
       </ContextMenu>
       <ScriptDialog nodeId={nodeId} workspace={workspace} open={scripts} onOpenChange={setScripts} />
+      <KnowledgeDialog nodeId={nodeId} workspace={workspace} open={knowledgeOpen} onOpenChange={setKnowledgeOpen} />
       <ImportNativeDialog
         open={importing}
         onOpenChange={setImporting}

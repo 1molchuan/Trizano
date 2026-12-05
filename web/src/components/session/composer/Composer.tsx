@@ -31,6 +31,7 @@ import { attachmentUrl, isImageMime, transferFiles, uploadAttachment, type Uploa
 import { cn, isComposing } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { panes, wsKey } from "~/state/panes";
+import { focusKnowledge } from "~/state/knowledge";
 import { unsentText, updateDraft, useDraft, type DraftAttachment, type PromptDraft } from "~/state/drafts";
 import { paneFocused, usePaneFocused } from "~/state/split";
 import { timelineKey, useAppStore, useCommands, useNode } from "~/state/store";
@@ -916,7 +917,14 @@ export function SessionComposer({
             onRemove={(id) => onRemoveAnnotation?.(id)}
             onClear={() => onClearAnnotations?.()}
           />
-          <PinnedKnowledgeBar nodeId={nodeId} session={session} />
+          <PinnedKnowledgeBar
+            nodeId={nodeId}
+            session={session}
+            onOpen={(kind, name) => {
+              focusKnowledge(nodeId, session.workspace, kind === "note" ? "notes" : "plans", name);
+              panes.open(scope, "knowledge");
+            }}
+          />
         </>
       }
       below={<TelemetryBar context={session.context} />}
