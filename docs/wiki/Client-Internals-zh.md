@@ -108,7 +108,7 @@ flowchart LR
 - **本地服务与来源校验（`internal/proxy/proxy.go`）**：启动时优先绑定 `127.0.0.1:47801`（`desktop.PreferredProxyPort`，固定端口以便 WebView 按 origin 持久保存 `localStorage` 设置与布局），端口被占用时自动退回到 `127.0.0.1:0` 随机端口。最外层中间件 `requireWindow` 检查 `r.Host` 必须精确等于本服务监听地址，且若携带 `Origin` 头则必须唯一并等于本服务 origin，否则直接返回 403，阻断 DNS rebinding 与跨站访问。
 - **三项职责**：
   1. **静态网页**：其余路径交由 `server/hub/webui.Handler()` 提供（打包时传 `-tags=embedweb`）。
-  2. **`/_desktop/*` 控制 API**：进程启动时生成 32 字节随机 hex 作为 secret（`cmd/trizano/main.go`），通过 `PreloadScript` 注入 `window.__TRIZANO_DESKTOP_INFO__`；每个 `/_desktop/*` 接口经 `requireSecret` 用 `subtle.ConstantTimeCompare` 校验请求头 `X-Trizano-Desktop-Secret`。Web 侧的封装位于 `web/src/lib/desktop.ts`，涵盖模式与 hub 管理、standalone 启停与自动审批、设备密钥公钥与签名、外部链接、角标、通知及权限、窗口聚焦、标题栏按钮主题和端口转发。
+  2. **`/_desktop/*` 控制 API**：进程启动时生成 32 字节随机 hex 作为 secret（`cmd/trizano/main.go`），通过 `PreloadScript` 注入 `window.__TRIZANO_DESKTOP_INFO__`；每个 `/_desktop/*` 接口经 `requireSecret` 用 `subtle.ConstantTimeCompare` 校验请求头 `X-Trizano-Desktop-Secret`。Web 侧的封装位于 `web/src/lib/desktop.ts`，涵盖模式与 hub 管理、standalone 启停与自动审批、设备密钥公钥与签名、外部链接、角标、通知及权限、窗口聚焦、标题栏按钮主题、端口转发以及自动更新状态/开关/重启（`/_desktop/update*`）。
   3. **上游反向代理（`internal/proxy/upstream.go`）**：将 `/trizano.*` 和 `/nodes/*`（包括 HTTP 与 WebSocket）转发给当前活跃 hub，剥离页面侧 `Cookie`/`Authorization` 并注入保存的 `Authorization: Bearer <token>`，将 `Origin` 重写为目标入口的 origin；响应头里的 `Set-Cookie` 与 `X-Trizano-Token` 会被剥离（后者用于静默续期落盘，不暴露给页面）。
 
 ### Standalone 与 Remote 双模式
@@ -117,12 +117,13 @@ flowchart LR
   - 默认监听 `127.0.0.1:47910`（`store.DefaultStandalonePort`），端口冲突时向上顺延探测最多 25 个端口；开启局域网访问（`listenAll = true`）后改为监听 `0.0.0.0:<port>`。
   - 启动前检查 `standalone-hub/hub.lock` 与 `hub.pid`，发现遗留锁时按 PID 终止旧进程并等待锁释放。
   - `AutoApprove` 直接经内存中的 `handlerTransport` 调用 `h.AdminHandler()` 的 `DecidePairing`，无需拉起子进程。
-  - 安装包通过 `desktop-go/scripts/stage-resources.sh` 只附带本机 `trizano-h3`（`resources/<os>-<arch>/`）和 6 个目标平台的 `resources/dist/trizano-h3_<os>_<arch>[.exe]`（供本机 hub 安装远端 SSH/WSL/Windows 节点）。切到 remote 模式调 `/_desktop/standalone/stop` 时会先停 hub 再通过 `node.Stop` 停掉本机节点；仅退出桌面应用时只停 hub。
+  - 安装包通过 `desktop-go/scripts/stage-resources.sh` 只附带本机 `trizano-h3`（`resources/<os>-<arch>/`）和 6 个目标平台的 `resources/dist/trizano-h3_<os>_<arch>[.exe]`（供本机 hub 安装远端 SSH/WSL/Windows 节点）。拉起本机节点前，`internal/standalone` 先按构建号把内嵌 `trizano-h3` 复制到 `<dataDir>/standalone-node/bin/<build>/trizano-h3[.exe]`（同构建直接复用，旧构建由节点守护进程的 `pruneBuilds` 自动回收），避免 Windows 下节点后台常驻占用安装目录导致桌面端自更新失败。切到 remote 模式调 `/_desktop/standalone/stop` 时会先停 hub 再通过 `node.Stop` 停掉本机节点；仅退出桌面应用时只停 hub。
 - **Remote 模式**：连接外部已有 hub（支持在 `hubs.json` 保存多个 hub 组，每组包含用户填写的地址和 `ListEntries` 同步到的名册入口）。首次向远端入口发送票据前通过 `Hello` 校验并钉扎公钥（时钟偏差 ≤ 5 分钟）；多入口首次建连或故障恢复时以 250 ms 错峰竞速 `raceHello`；代理还会在 `EventService/Watch` 响应流上挂载 `rosterTap`，收到 `RosterChanged` 时后台刷新入口列表。
 
 ### 原生外壳与预览转发
 
-- **单实例与托盘（`cmd/trizano/main.go`、`tray.go`）**：通过 `mygo.App.RequestSingleInstanceLock()` 保证单实例，二次启动触发 `OnSecondInstance` 聚焦已有窗口。点击窗口关闭按钮时拦截关闭并隐藏到托盘（`OnClose`），真正退出时依次停止所有预览转发、standalone hub 与本地代理。托盘菜单提供「打开 Trizano」、实时待确认/运行中状态（由 `/_desktop/badge` 同步更新系统角标与托盘提示）、standalone 下的「打开本地 Web 端」、「重新加载界面」与「退出 Trizano」。
+- **单实例与托盘（`cmd/trizano/main.go`、`tray.go`）**：通过 `mygo.App.RequestSingleInstanceLock()` 保证单实例，二次启动触发 `OnSecondInstance` 聚焦已有窗口。点击窗口关闭按钮时拦截关闭并隐藏到托盘（`OnClose`），真正退出时依次停止所有预览转发、standalone hub 与本地代理。托盘菜单提供「打开 Trizano」、实时待确认/运行中状态（由 `/_desktop/badge` 同步更新系统角标与托盘提示）、standalone 下的「打开本地 Web 端」、「检查更新…」（发现新版或待重启时动态提示）、「重新加载界面」与「退出 Trizano」。
+- **自动更新（`cmd/trizano/updater.go`、`desktop-go/mygo.json`）**：接入 MyGo `plugins/updater`（沿用内置 `zh-Hans` 窗口文案、默认开启后台自动检查、以 `updates.publicKey` 做 Ed25519 签名校验、更新说明取自根目录 `CHANGELOG.md`），并在 macOS 应用菜单与托盘菜单提供检查与重启入口；同时通过 `GET /_desktop/update`、`POST /_desktop/update/check`、`POST /_desktop/update/settings` 与 `POST /_desktop/update/relaunch` 驱动 Web 设置 → 关于里的「桌面应用」区块。本机独立模式下若本机节点仍有运行中轮次，触发重启前会弹出确认（「仍要重启」「等任务结束后重启」「取消」），本机任务在后台继续执行，界面短暂重连；连远程 hub 时不提示直接重启。
 - **系统通知（`cmd/trizano/hooks.go`、`notify_darwin.go`、`notify_other.go`）**：前端传入的 `tag` 映射到通知 ID 以去重替换，点击通知通过 `OnNotificationClick` 聚焦窗口；macOS 通过 `purego/objc` 直接调用 `UNUserNotificationCenter` 查询和申请通知权限，Windows 与 Linux 直接返回 `granted`。
 - **预览端口转发（`internal/forward/forward.go`、`/_desktop/forwards/*`）**：`GET /_desktop/forwards`、`POST /_desktop/forwards/start`、`POST /_desktop/forwards/stop` 管理本地 `127.0.0.1:<port>` TCP 监听（同号端口、冲突返回 409 不换随机端口），每条连接经代理拨通当前 hub 的 `PreviewService.Dial` WebSocket，直接使用 `server/gen` 的 `nodev1.DialRequest`/`DialResponse` 编解码（首帧 `annotate = true`，完整支持 `close_write` 半关闭与中文 502 错误页）。
 - **自定义标题栏**：macOS 使用 `mygo.TitleBarHiddenInset`，Windows/Linux 使用 `mygo.TitleBarHidden`（`TitleBarHeight: 36`）。预载脚本向页面注入 CSS 把 `[data-drag-region]` 设为 `--app-region: drag`、交互元素设为 `no-drag`（因此 `/_desktop/drag` 在 MyGo 下仅返回 200）；网页用 `--mygo-titlebar-inset-left/right` 给贴边顶栏留白，并调用 `/_desktop/window-theme` 经 `win.SetWindowButtonsTheme` 让系统窗口按钮跟随应用深浅色。

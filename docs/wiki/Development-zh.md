@@ -107,12 +107,13 @@ Protobuf 是 hub、节点和三端客户端的唯一契约源，改接口只改 
 
 ### 1. 同步更新版本号
 
-发版提交需统一更新以下 2 处版本号：
+发版提交需统一更新版本号与更新日志：
 
 | 端 | 文件 | 字段 / 位置 |
 |---|---|---|
 | 桌面端（MyGo） | `desktop-go/mygo.json` | `"version"` |
 | 安卓 | `android/app/build.gradle.kts` | `versionName` 与递增后的 `versionCode` |
+| 更新日志 | `CHANGELOG.md` | 添加对应 `## [<version>]` 小节（签名桌面更新时 MyGo 会读取它） |
 
 ### 2. 打标签触发 CI 与产物命名
 
@@ -121,14 +122,19 @@ Protobuf 是 hub、节点和三端客户端的唯一契约源，改接口只改 
 - **桌面端（MyGo，调用 `.github/workflows/desktop-go.yml`）**：
   - Ubuntu runner 先在 `desktop-go/` 运行三平台 `go vet` 与 `go test -race ./...`，再交叉产出 Linux（`.deb`、`.rpm`、`.tar.gz`、`install.sh`）和 Windows 安装程序（`*-setup-*.exe`）。
   - macOS runner 产出 `darwin/arm64` 的 `.dmg`。
+  - 若仓库配置了 `MYGO_UPDATER_PRIVATE_KEY`，各平台构建还会签名并随 Release 上传自动更新归档（`*.tar.gz`）、增量补丁（`*.delta`）与清单（`update-*.json`）；未配置该 secret 时仍照常产出安装包，仅不生成更新清单。
   - 日常推送到 `main` 且修改 `desktop-go/**` 或 `.github/workflows/desktop-go.yml` 时也会自动触发该 workflow（但不创建 Release）。
 - **Hub 发行包（`build-hub`）**：在 `ubuntu-latest` 上运行 `make hub-release`，产出 `linux/amd64`、`linux/arm64`、`darwin/arm64`、`darwin/amd64` 的 `trizano_<version>_<os>_<arch>.tar.gz`（内含 `trizano-carbon`、`trizano-h3` 及 6 平台 `dist/`）。
 - **安卓 Release APK（`build-android`）**：在 `ubuntu-latest` 上使用 JDK 17 运行 `./gradlew :app:assembleRelease`，产物命名为 `trizano_<version>_android.apk`。
 
-### 3. 安卓签名 Secrets
+### 3. 签名 Secrets
 
-为支持手机端无痛覆盖升级，可在 GitHub 仓库 Secrets 中配置固定签名证书：
-
-- `ANDROID_KEYSTORE_BASE64`：keystore 文件的 Base64 编码；配置后 CI 解码到临时路径并传入 `ANDROID_KEYSTORE_PATH`。
-- `ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`：可选，未设置时 `android/app/build.gradle.kts` 分别回退到 `"android"`、`"androiddebugkey"`、`"android"`。
-- 若未配置 `ANDROID_KEYSTORE_BASE64`，release 构建会自动回退使用 debug keystore 签名。
+- **桌面端自动更新密钥（MyGo）**：
+  - 用 `go run github.com/egoist/mygo/cmd/mygo@v0.11.1 keygen` 生成 Ed25519 密钥对。
+  - 将公钥（`mygo-update.pub`）写入 `desktop-go/mygo.json` 的 `updates.publicKey`。
+  - 将私钥（`mygo-update.key`）存入 GitHub 仓库 Secret `MYGO_UPDATER_PRIVATE_KEY`（并妥善离线备份，严禁提交到仓库）；`.github/workflows/desktop.yml` 通过 `secrets: inherit` 传入。
+- **安卓签名证书**：
+  - 为支持手机端无痛覆盖升级，可在 GitHub 仓库 Secrets 中配置固定签名证书：
+  - `ANDROID_KEYSTORE_BASE64`：keystore 文件的 Base64 编码；配置后 CI 解码到临时路径并传入 `ANDROID_KEYSTORE_PATH`。
+  - `ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`：可选，未设置时 `android/app/build.gradle.kts` 分别回退到 `"android"`、`"androiddebugkey"`、`"android"`。
+  - 若未配置 `ANDROID_KEYSTORE_BASE64`，release 构建会自动回退使用 debug keystore 签名。
