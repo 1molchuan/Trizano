@@ -207,6 +207,8 @@ function nodeVisualStyle(node: GraphNode): NodeStyle {
   let opacity = 1;
   let pulsing = false;
   let badge: NodeStyle["badge"];
+  let titleColor = "var(--foreground)";
+  let subtitleColor = "var(--muted-foreground)";
 
   switch (node.state) {
     case "active":
@@ -214,6 +216,14 @@ function nodeVisualStyle(node: GraphNode): NodeStyle {
       strokeWidth = 2.2;
       strokeDash = undefined;
       pulsing = true;
+      break;
+    case "pending":
+      fill = "color-mix(in srgb, var(--muted) 35%, transparent)";
+      stroke = "var(--border-strong)";
+      strokeDash = "5 4";
+      opacity = 0.78;
+      titleColor = "var(--muted-foreground)";
+      subtitleColor = "var(--muted-foreground)";
       break;
     case "failed":
       fill = "var(--error-surface)";
@@ -258,8 +268,8 @@ function nodeVisualStyle(node: GraphNode): NodeStyle {
     strokeWidth,
     ...(strokeDash ? { strokeDash } : {}),
     opacity,
-    titleColor: "var(--foreground)",
-    subtitleColor: "var(--muted-foreground)",
+    titleColor,
+    subtitleColor,
     ...(badge ? { badge } : {}),
     pulsing,
   };
@@ -588,6 +598,7 @@ export function DiscussionGraphDialog({
                 {/* Parent-child tree edges */}
                 {treeEdges.map(({ key, edge, d }) => {
                   const st = edgeStroke(edge.kind);
+                  const pendingTarget = nodeById.get(edge.to)?.state === "pending";
                   return (
                     <path
                       key={key}
@@ -595,6 +606,8 @@ export function DiscussionGraphDialog({
                       fill="none"
                       stroke={st.color}
                       strokeWidth={st.width}
+                      strokeDasharray={pendingTarget ? "4 4" : undefined}
+                      opacity={pendingTarget ? 0.65 : undefined}
                       strokeLinecap="round"
                     />
                   );
@@ -895,6 +908,9 @@ export function DiscussionGraphDialog({
             <div className="flex flex-wrap items-center gap-3">
               <span className="inline-flex items-center gap-1">
                 <span className="size-2 rounded-full bg-clay" /> 进行中 / 高亮
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="size-2.5 rounded-xs border border-dashed border-muted-foreground/70" /> 未到达
               </span>
               <span className="inline-flex items-center gap-1">
                 <span className="size-2 rounded-full bg-success" /> 胜出

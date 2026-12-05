@@ -706,6 +706,7 @@ function RowView({
             graph={row.item.body.value}
             nodeId={ctx.nodeId}
             onJumpToItem={ctx.onJumpToItem}
+            onOpenFile={ctx.onOpenFile}
           />
         )
       );
