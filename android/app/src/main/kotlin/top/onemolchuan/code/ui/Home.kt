@@ -255,7 +255,7 @@ fun SignedInApp(app: TrizanoApp, standing: Standing.SignedIn, store: Store) {
                     PreviewScreen(store, standing.hub, state, route, nav)
                 }
                 Route.Settings -> SettingsScreen(account, state, app.updater, nav)
-                Route.About -> AboutUpdateScreen(account, state, app.updater, nav)
+                Route.About -> AboutUpdateScreen(account, store, state, app.updater, nav)
                 Route.Devices -> DevicesScreen(account, standing, nav)
                 is Route.Usage -> UsageScreen(standing.hub, state, route, nav)
             }
