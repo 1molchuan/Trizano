@@ -361,7 +361,12 @@ func prompt(id json.RawMessage, sessionID, text string, turn int) {
 	if suffix.Len() > 0 {
 		reply = "收到：" + strings.TrimSpace(suffix.String()) + "\n" + text
 	}
-	for _, r := range reply {
+	runes := []rune(reply)
+	step := 1
+	if len(runes) > 120 {
+		step = 32
+	}
+	for i := 0; i < len(runes); i += step {
 		mu.Lock()
 		stop := cancelled[sessionID]
 		mu.Unlock()
@@ -369,7 +374,8 @@ func prompt(id json.RawMessage, sessionID, text string, turn int) {
 			respond(id, map[string]any{"stopReason": "cancelled"})
 			return
 		}
-		update(sessionID, map[string]any{"sessionUpdate": "agent_message_chunk", "messageId": fmt.Sprintf("msg-%d", turn), "content": map[string]any{"type": "text", "text": string(r)}})
+		chunk := string(runes[i:min(i+step, len(runes))])
+		update(sessionID, map[string]any{"sessionUpdate": "agent_message_chunk", "messageId": fmt.Sprintf("msg-%d", turn), "content": map[string]any{"type": "text", "text": chunk}})
 		if suffix.Len() == 0 {
 			time.Sleep(10 * time.Millisecond)
 		}
