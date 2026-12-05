@@ -2,6 +2,8 @@ package discussion
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -846,5 +848,389 @@ func TestKnockoutInvalidWinnerAsksUser(t *testing.T) {
 	}
 	if !bobWinner || !aliceEliminated {
 		t.Fatalf("bobWinner=%v aliceEliminated=%v, nodes=%+v", bobWinner, aliceEliminated, graph.Nodes)
+	}
+}
+
+// P3 #1: room.write escape backtrace, room.read escape error, lazy dir creation & artifacts.
+func TestScriptRoomReadWriteAndArtifacts(t *testing.T) {
+	newTwoParticipants := func() []*nodev1.DiscussionParticipant {
+		return []*nodev1.DiscussionParticipant{
+			{Id: "p1", Name: "A", Agent: "claude", Role: "member"},
+			{Id: "p2", Name: "B", Agent: "codex", Role: "member"},
+		}
+	}
+	roles := []*nodev1.DiscussionRole{{Id: "member", Label: "成员", MinCount: 2}}
+
+	t.Run("write escape returns error with backtrace", func(t *testing.T) {
+		wsDir := t.TempDir()
+		mode := customScriptMode("write-escape", `
+def helper(room):
+    room.write("../outside.md", "nope")
+
+def run(room):
+    helper(room)
+`, roles, 2)
+		fb := newFakeBackend()
+		cfg := &nodev1.DiscussionConfig{
+			Preset:             "write-escape",
+			Participants:       newTwoParticipants(),
+			ChairParticipantId: "p1",
+			MaxRounds:          2,
+			RoomDir:            ".trizano/discussions/2026-12-05-esc",
+			ModeSnapshot:       mode,
+		}
+		conn, err := NewConn(Options{
+			RoomSession:  "sessions/we",
+			Workspace:    "workspaces/1",
+			WorkspaceDir: wsDir,
+			Config:       cfg,
+			Backend:      fb,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		fb.conn = conn
+
+		_ = conn.Send(driver.Input{Text: "越界写测试"})
+		_, end := collectUntilTurnEnd(t, conn)
+		if end.Err == nil {
+			t.Fatal("expected error when room.write escapes room.dir")
+		}
+		msg := end.Err.Error()
+		if !strings.Contains(msg, "write-escape.star:") || !strings.Contains(msg, "helper") {
+			t.Fatalf("expected backtrace with file:line and helper, got:\n%s", msg)
+		}
+	})
+
+	t.Run("read escape returns error", func(t *testing.T) {
+		wsDir := t.TempDir()
+		mode := customScriptMode("read-escape", `
+def run(room):
+    room.read("../secret.txt")
+`, roles, 2)
+		fb := newFakeBackend()
+		cfg := &nodev1.DiscussionConfig{
+			Preset:             "read-escape",
+			Participants:       newTwoParticipants(),
+			ChairParticipantId: "p1",
+			MaxRounds:          2,
+			ModeSnapshot:       mode,
+		}
+		conn, err := NewConn(Options{
+			RoomSession:  "sessions/re",
+			Workspace:    "workspaces/1",
+			WorkspaceDir: wsDir,
+			Config:       cfg,
+			Backend:      fb,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		fb.conn = conn
+
+		_ = conn.Send(driver.Input{Text: "越界读测试"})
+		_, end := collectUntilTurnEnd(t, conn)
+		if end.Err == nil || !strings.Contains(end.Err.Error(), "越出工作区") {
+			t.Fatalf("expected workspace escape error, got: %v", end.Err)
+		}
+	})
+
+	t.Run("first write creates dir and registers deduplicated artifacts", func(t *testing.T) {
+		wsDir := t.TempDir()
+		roomDir := ".trizano/discussions/2026-12-05-rw"
+		if _, err := os.Stat(filepath.Join(wsDir, filepath.FromSlash(roomDir))); !os.IsNotExist(err) {
+			t.Fatalf("room dir should not exist before write: %v", err)
+		}
+
+		mode := customScriptMode("rw-ok", `
+def run(room):
+    missing = room.read("no-such-file.md")
+    if missing != None:
+        fail("expected None for missing file")
+    p1 = room.write("summary.md", "v1")
+    p2 = room.write(room.dir + "/summary.md", "v2")
+    p3 = room.write("notes/extra.md", "extra")
+    got = room.read(p1)
+    if got != "v2" or p1 != p2 or p3 != room.dir + "/notes/extra.md":
+        fail("unexpected read/write result: %s %s %s %s" % (got, p1, p2, p3))
+    room.stage("完成")
+    room.ask(room.chair, "读取结果：" + got, see = "none")
+`, roles, 2)
+		fb := newFakeBackend()
+		fb.onSend = func(p *fakeParticipant, _ string, _ int64) {
+			fb.complete(p, "ok", 10, 0.01)
+		}
+		cfg := &nodev1.DiscussionConfig{
+			Preset:             "rw-ok",
+			Participants:       newTwoParticipants(),
+			ChairParticipantId: "p1",
+			MaxRounds:          2,
+			RoomDir:            roomDir,
+			ModeSnapshot:       mode,
+		}
+		conn, err := NewConn(Options{
+			RoomSession:  "sessions/rw",
+			Workspace:    "workspaces/1",
+			WorkspaceDir: wsDir,
+			Config:       cfg,
+			Backend:      fb,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		fb.conn = conn
+
+		_ = conn.Send(driver.Input{Text: "读写测试"})
+		evs, end := collectUntilTurnEnd(t, conn)
+		if end.Err != nil {
+			t.Fatalf("unexpected error: %v", end.Err)
+		}
+
+		b, err := os.ReadFile(filepath.Join(wsDir, filepath.FromSlash(roomDir), "summary.md"))
+		if err != nil || string(b) != "v2" {
+			t.Fatalf("summary.md = %q (err=%v), want v2", string(b), err)
+		}
+		b2, err := os.ReadFile(filepath.Join(wsDir, filepath.FromSlash(roomDir), "notes", "extra.md"))
+		if err != nil || string(b2) != "extra" {
+			t.Fatalf("notes/extra.md = %q (err=%v), want extra", string(b2), err)
+		}
+
+		var graph *nodev1.DiscussionGraph
+		for _, ev := range evs {
+			if u, ok := ev.(driver.Upsert); ok && u.Item.GetDiscussionGraph() != nil {
+				graph = u.Item.GetDiscussionGraph()
+			}
+		}
+		wantArtifacts := []string{roomDir + "/summary.md", roomDir + "/notes/extra.md"}
+		if graph == nil || !slices.Equal(graph.Artifacts, wantArtifacts) {
+			t.Fatalf("artifacts = %v, want %v", graph.GetArtifacts(), wantArtifacts)
+		}
+	})
+}
+
+// P3 #3: ask_user(multi_select=True) splits option hits into choices and free text into text.
+func TestScriptAskUserMultiSelectSplitsChoicesAndText(t *testing.T) {
+	mode := customScriptMode("ask-multi", `
+def run(room):
+    ans = room.ask_user("选择成员并追问", options = ["Alice", "Bob", "Carol"], multi_select = True)
+    room.stage("结果")
+    room.ask(
+        room.chair,
+        "choice=%s|choices=%s|text=%s" % (ans.choice, ",".join(ans.choices), ans.text),
+        see = "none",
+    )
+`, []*nodev1.DiscussionRole{{Id: "member", Label: "成员", MinCount: 2}}, 2)
+
+	fb := newFakeBackend()
+	var mu sync.Mutex
+	var gotPrompt string
+	fb.onSend = func(p *fakeParticipant, text string, _ int64) {
+		mu.Lock()
+		gotPrompt = text
+		mu.Unlock()
+		fb.complete(p, "收到", 10, 0.01)
+	}
+	cfg := &nodev1.DiscussionConfig{
+		Preset: "ask-multi",
+		Participants: []*nodev1.DiscussionParticipant{
+			{Id: "p1", Name: "Alice", Agent: "claude", Role: "member"},
+			{Id: "p2", Name: "Bob", Agent: "codex", Role: "member"},
+		},
+		ChairParticipantId: "p1",
+		MaxRounds:          2,
+		ModeSnapshot:       mode,
+	}
+	conn, err := NewConn(Options{RoomSession: "sessions/multi", Workspace: "workspaces/1", Config: cfg, Backend: fb})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	fb.conn = conn
+
+	_ = conn.Send(driver.Input{Text: "多选提问测试"})
+
+	var promptItem *nodev1.Item
+	deadline := time.After(3 * time.Second)
+	for promptItem == nil {
+		select {
+		case ev := <-conn.Events():
+			if u, ok := ev.(driver.Upsert); ok && u.Item.GetPrompt() != nil && u.Item.GetPrompt().State == nodev1.PromptState_PROMPT_STATE_PENDING {
+				promptItem = u.Item
+			}
+		case <-deadline:
+			t.Fatal("timed out waiting for multi_select ask_user prompt")
+		}
+	}
+	q := promptItem.GetPrompt().Questions[0]
+	if !q.MultiSelect {
+		t.Fatal("expected PromptQuestion.MultiSelect = true")
+	}
+	q.Answer = []string{"Alice", "Carol", "解释重启恢复"}
+	if err := conn.Answer(promptItem, "allow", ""); err != nil {
+		t.Fatalf("conn.Answer: %v", err)
+	}
+
+	_, end := collectUntilTurnEnd(t, conn)
+	if end.Err != nil {
+		t.Fatalf("unexpected error: %v", end.Err)
+	}
+	mu.Lock()
+	got := gotPrompt
+	mu.Unlock()
+	if !strings.Contains(got, "choice=Alice|choices=Alice,Carol|text=解释重启恢复") {
+		t.Fatalf("unexpected multi_select answer propagated to script:\n%s", got)
+	}
+}
+
+// P3 #4: checkpoint 4 branches: @mention follow-up, multi-select follow-up (both loop back), continue, summarize.
+func TestScriptCheckpointBranches(t *testing.T) {
+	mode := customScriptMode("cp-mode", `
+load("@trizano//discussion.star", "checkpoint")
+
+def run(room):
+    room.stage("讨论")
+    for i in range(1, 5):
+        room.ask(room.participants, "第%d轮发言" % i, see = "new")
+        if not checkpoint(room):
+            return
+
+def finale(room):
+    room.stage("总结")
+    room.ask(room.chair, "输出总结", see = "all")
+`, []*nodev1.DiscussionRole{{Id: "member", Label: "成员", MinCount: 2}}, 10)
+
+	type askRecord struct {
+		pid  string
+		text string
+	}
+	fb := newFakeBackend()
+	var mu sync.Mutex
+	var asks []askRecord
+	fb.onSend = func(p *fakeParticipant, text string, _ int64) {
+		mu.Lock()
+		asks = append(asks, askRecord{pid: p.spec.ParticipantID, text: text})
+		mu.Unlock()
+		fb.complete(p, "reply-"+p.spec.ParticipantID, 10, 0.01)
+	}
+	cfg := &nodev1.DiscussionConfig{
+		Preset: "cp-mode",
+		Participants: []*nodev1.DiscussionParticipant{
+			{Id: "p1", Name: "Alice", Agent: "claude", Role: "member"},
+			{Id: "p2", Name: "Bob", Agent: "codex", Role: "member"},
+			{Id: "p3", Name: "Carol", Agent: "opencode", Role: "member"},
+		},
+		ChairParticipantId: "p1",
+		MaxRounds:          10,
+		HumanCheckpoints:   true,
+		ModeSnapshot:       mode,
+	}
+	conn, err := NewConn(Options{RoomSession: "sessions/cp", Workspace: "workspaces/1", Config: cfg, Backend: fb})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	fb.conn = conn
+
+	_ = conn.Send(driver.Input{Text: "人工关口四分支测试"})
+
+	waitPrompt := func() *nodev1.Item {
+		deadline := time.After(3 * time.Second)
+		for {
+			select {
+			case ev := <-conn.Events():
+				if u, ok := ev.(driver.Upsert); ok && u.Item.GetPrompt() != nil &&
+					u.Item.GetPrompt().State == nodev1.PromptState_PROMPT_STATE_PENDING &&
+					strings.HasPrefix(u.Item.Id, "askuser-") {
+					return u.Item
+				}
+			case <-deadline:
+				t.Fatal("timed out waiting for checkpoint prompt")
+			}
+		}
+	}
+
+	// Branch 1: direct input with @Bob -> only Bob asked, then returns to checkpoint.
+	p1 := waitPrompt()
+	p1.GetPrompt().Questions[0].Answer = []string{"@Bob 请解释缓存策略"}
+	if err := conn.Answer(p1, "allow", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	// Returned to checkpoint -> Branch 2: pick "追问指定成员" -> multi-select Alice & Carol -> returns to checkpoint.
+	p2 := waitPrompt()
+	p2.GetPrompt().Questions[0].Answer = []string{"追问指定成员"}
+	if err := conn.Answer(p2, "allow", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	pPick := waitPrompt()
+	if !pPick.GetPrompt().Questions[0].MultiSelect {
+		t.Fatal("expected multi_select prompt for 追问指定成员")
+	}
+	pPick.GetPrompt().Questions[0].Answer = []string{"Alice", "Carol", "补充性能数据"}
+	if err := conn.Answer(pPick, "allow", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	// Returned to checkpoint -> Branch 3: "继续下一轮" -> round 2 runs.
+	p3 := waitPrompt()
+	p3.GetPrompt().Questions[0].Answer = []string{"继续下一轮"}
+	if err := conn.Answer(p3, "allow", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	// After round 2 -> Branch 4: "现在总结" -> exits run and executes finale.
+	p4 := waitPrompt()
+	p4.GetPrompt().Questions[0].Answer = []string{"现在总结"}
+	if err := conn.Answer(p4, "allow", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	evs, end := collectUntilTurnEnd(t, conn)
+	if end.Err != nil {
+		t.Fatalf("unexpected error: %v", end.Err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	var mentionTargets, pickedTargets []string
+	var sawRound2, sawRound3 bool
+	for _, a := range asks {
+		if strings.Contains(a.text, "用户追问：@Bob 请解释缓存策略") {
+			mentionTargets = append(mentionTargets, a.pid)
+		}
+		if strings.Contains(a.text, "用户追问：补充性能数据") {
+			pickedTargets = append(pickedTargets, a.pid)
+		}
+		if strings.Contains(a.text, "第2轮发言") {
+			sawRound2 = true
+		}
+		if strings.Contains(a.text, "第3轮发言") {
+			sawRound3 = true
+		}
+	}
+	if !slices.Equal(mentionTargets, []string{"p2"}) {
+		t.Fatalf("@Bob follow-up targets = %v, want [p2]", mentionTargets)
+	}
+	slices.Sort(pickedTargets)
+	if !slices.Equal(pickedTargets, []string{"p1", "p3"}) {
+		t.Fatalf("multi-select follow-up targets = %v, want [p1 p3]", pickedTargets)
+	}
+	if !sawRound2 || sawRound3 {
+		t.Fatalf("sawRound2=%v sawRound3=%v, want true and false", sawRound2, sawRound3)
+	}
+	var sawFinale bool
+	for _, ev := range evs {
+		if u, ok := ev.(driver.Upsert); ok {
+			if e := u.Item.GetDiscussion(); e != nil && e.Kind == nodev1.DiscussionEntryKind_DISCUSSION_ENTRY_KIND_SYNTHESIS {
+				sawFinale = true
+			}
+		}
+	}
+	if !sawFinale {
+		t.Fatal("expected finale synthesis entry after 现在总结")
 	}
 }

@@ -30,6 +30,7 @@
           "label": "成员",
           "prompt": "你的角色定位和行为准则。",
           "canEdit": false,             // 可选：true 时参与者子会话非只读，走正常审批冒泡
+          "write": ["{room}/**"],       // 可选：只读角色允许编辑的工作区相对 glob（{room} 展开为讨论室目录；canEdit 为 true 时忽略）
           "isChair": false,             // 可选：默认主席角色
           "minCount": 2,
           "maxCount": 6                 // 0 表示不限
@@ -46,6 +47,7 @@
 ```
 
 - 顶层允许 `"$schema"`，不允许其他未知字段；模式条目中不能填写 `"scriptSource"`。
+- 角色的 `write` 规则每项须是非空相对 glob（不能以 `/` 开头、不能含 `..` 段，支持 `**` 匹配任意多层目录，其余段遵守 `path.Match` 语法）。
 - 坏掉的模式不会影响同文件的其他模式，会在模式列表中附带错误原文。
 
 ## 3. Starlark 原语参考
@@ -69,6 +71,8 @@
 | `room.cost` / `room.elapsed` | `float` / `int` | 本次 run 的费用（USD）和耗时（秒） |
 | `room.budget` | `struct` | `max_rounds`、`max_wall_seconds`、`max_cost_usd` |
 | `room.steers` | `list[str]` | 尚未送达的用户插话 |
+| `room.dir` | `str` | 讨论室目录（工作区相对，首次写入时惰性创建） |
+| `room.human` | `bool` | 是否开启人工关口（对应建房页「每轮结束后由我决定」） |
 
 - `Participant` 字段：`id`、`name`、`role`、`agent`、`model`
 - `Entry` 字段：`id`、`participant`、`stage`、`text`、`fields`（`dict`，包含 `outputs` 声明的每个键，解析缺失时值为 `None`）
@@ -88,7 +92,9 @@
   - `parallel=False`：按顺序逐个发言，后一位可见前一位（受 `see` 约束）。
   - `group`：讨论树分组名（如一场对决）；同一次阶段访问内同名的分组会自动合并到一个分组节点下；不填且该阶段只有一次 `ask` 时直接挂在阶段下。
   - 返回本批成功发言的 `Entry` 列表；整批全部失败时中止本次 run。
-- **`room.ask_user(question, options=[]) -> struct(choice, text)`**：在时间线发提问卡片等待用户回答（支持点选或自由输入），等待期间暂停墙钟预算。
+- **`room.ask_user(question, options=[], multi_select=False) -> struct(choice, choices, text)`**：在时间线发提问卡片等待用户回答（支持点选或自由输入），等待期间暂停墙钟预算。`multi_select=True` 时支持勾选多项并同时输入自由文本：命中 `options` 的项放进 `choices`（`choice` 取第一项），其余自由文本拼进 `text`。dry-run 时单选取第一项，多选取 `[第一项]` 且 `text` 为「（试跑追问）」。
+- **`room.read(path) -> str | None`**：读取房间工作区内的文件（`path` 为工作区相对路径）；不存在返回 `None`，超过 256KB 或越出工作区报错。dry-run 时一律返回 `None`。
+- **`room.write(path, text) -> str`**：写入讨论室目录 `room.dir` 内的文件（`path` 相对 `room.dir`，也接受以 `room.dir` 开头的工作区相对路径），越出 `room.dir` 报错；按需创建目录并覆盖写，返回工作区相对路径并去重登记到讨论树 `artifacts`。dry-run 时写进内存，不碰磁盘，照样登记 `artifacts`。
 - **`room.say(text)`**：主持人在时间线发一条提示消息。
 
 ### 3.3 显示原语
@@ -98,12 +104,16 @@
 - `room.mark(entry, state)`：标记节点状态，取 `"winner"`、`"eliminated"` 或 `"highlight"`。
 - 发言中 `@参与者` 会自动推断 `reply` 边。
 
-### 3.4 辅助库
+### 3.4 内置函数与辅助库
+
+全局内置函数（无需 `load`）：
+
+- `parse_mentions(text, participants) -> list[Participant]`：按 `@名称` / `@id` 从 `text` 解析被提及的参与者列表。
 
 `load` 仅允许加载内置辅助库 `@trizano//discussion.star`：
 
 ```python
-load("@trizano//discussion.star", "all_pass", "converged", "majority", "count", "can_stop")
+load("@trizano//discussion.star", "all_pass", "converged", "majority", "count", "can_stop", "checkpoint")
 ```
 
 - `all_pass(entries)`：非空且全员 `STATUS == "PASS"`
@@ -111,11 +121,12 @@ load("@trizano//discussion.star", "all_pass", "converged", "majority", "count", 
 - `majority(entries, key)`：严格过半的取值，否则 `None`
 - `count(entries, key, value)`：统计 `fields[key] == value` 的条数
 - `can_stop(room)`：等价于 `len(room.steers) == 0`
+- `checkpoint(room, question="本轮结束，接下来？") -> bool`：`room.human` 为假时直接返回 `True`；为真时暂停询问用户，支持继续下一轮（返回 `True`）、现在总结（返回 `False`）、直接输入问题或 `@成员` 追问，以及多选指定成员追问（追问完成后回到关口）
 
 ## 4. 完整示例（内置 `committee`）
 
 ```python
-load("@trizano//discussion.star", "all_pass", "converged", "can_stop")
+load("@trizano//discussion.star", "all_pass", "converged", "can_stop", "checkpoint")
 
 META = {
     "STANCE": "text",
@@ -131,6 +142,8 @@ def run(room):
         see = "none",
         outputs = META,
     )
+    if not checkpoint(room):
+        return
     room.stage("交叉质询")
     while True:
         res = room.ask(
@@ -140,14 +153,18 @@ def run(room):
         )
         if can_stop(room) and (all_pass(res) or converged(res, "STANCE")):
             return
+        if not checkpoint(room):
+            return
 
 def finale(room):
     room.stage("主席总结")
-    room.ask(
+    res = room.ask(
         room.chair,
         "作为主席，请综合全过程分三节输出定稿：1) 已达成共识；2) 仍有分歧的点与各方最强证据；3) 综合建议与下一步。",
         see = "all",
     )
+    if res:
+        room.write("summary.md", res[0].text)
 ```
 
 ### 进阶示例：红蓝审计（暗信息与人工介入）

@@ -1,4 +1,4 @@
-load("@trizano//discussion.star", "all_pass", "can_stop")
+load("@trizano//discussion.star", "all_pass", "can_stop", "checkpoint")
 
 META = {
     "STANCE": "text",
@@ -15,6 +15,8 @@ def run(room):
         see = "none",
         outputs = META,
     )
+    if not checkpoint(room):
+        return
     room.stage("交锋质询")
     while True:
         res = room.ask(
@@ -24,11 +26,15 @@ def run(room):
         )
         if can_stop(room) and all_pass(res):
             return
+        if not checkpoint(room):
+            return
 
 def finale(room):
     room.stage("裁判裁决")
-    room.ask(
+    res = room.ask(
         room.chair,
         "作为中立裁判，请审阅正反双方的完整交锋轨迹，分节输出：1) 双方共识；2) 核心争议与双方最强证据；3) 最终裁决与采纳建议。",
         see = "all",
     )
+    if res:
+        room.write("summary.md", res[0].text)

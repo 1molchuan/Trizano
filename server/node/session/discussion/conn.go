@@ -5,8 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -21,7 +24,10 @@ import (
 	"github.com/1molchuan/trizano/server/node/driver"
 )
 
-const defaultSynthesisGrace = 5 * time.Minute
+const (
+	defaultSynthesisGrace = 5 * time.Minute
+	maxRoomReadBytes      = 256 * 1024
+)
 
 // CreateParticipantSpec describes how the host node should create a bound
 // participant child session.
@@ -127,9 +133,10 @@ type proxyPromptRef struct {
 }
 
 type userPromptRef struct {
-	itemID  string
-	options []string
-	item    *nodev1.Item
+	itemID      string
+	options     []string
+	multiSelect bool
+	item        *nodev1.Item
 }
 
 type userAnswerEvent struct {
@@ -270,6 +277,7 @@ type Conn struct {
 	run        *activeRun
 	transcript []transcriptRecord
 	entrySeq   int64
+	memFiles   map[string]string // dry-run room.write sink when workspaceDir is empty
 }
 
 var (
@@ -445,7 +453,7 @@ func (c *Conn) Answer(prompt *nodev1.Item, option string, text string) error {
 		up := c.userPrompt
 		c.userPrompt = nil
 		c.proxyMu.Unlock()
-		ans := extractUserPromptAnswer(up.options, prompt.GetPrompt(), option, text)
+		ans := extractUserPromptAnswer(up.options, up.multiSelect, prompt.GetPrompt(), option, text)
 		select {
 		case c.userAnswerCh <- userAnswerEvent{itemID: prompt.Id, answer: ans}:
 		case <-c.ctx.Done():
@@ -489,10 +497,46 @@ func (c *Conn) Answer(prompt *nodev1.Item, option string, text string) error {
 	return nil
 }
 
-func extractUserPromptAnswer(options []string, p *nodev1.Prompt, option, text string) askUserAnswer {
+func extractUserPromptAnswer(options []string, multiSelect bool, p *nodev1.Prompt, option, text string) askUserAnswer {
 	for _, o := range p.GetOptions() {
 		if o.Id == option && o.Kind == nodev1.PromptOptionKind_PROMPT_OPTION_KIND_DENY {
 			return askUserAnswer{text: strings.TrimSpace(text)}
+		}
+	}
+	if multiSelect {
+		optSet := make(map[string]bool, len(options))
+		for _, opt := range options {
+			optSet[opt] = true
+		}
+		var choices, free []string
+		seen := make(map[string]bool)
+		if len(p.GetQuestions()) > 0 {
+			for _, raw := range p.Questions[0].Answer {
+				s := strings.TrimSpace(raw)
+				if s == "" {
+					continue
+				}
+				if optSet[s] {
+					if !seen[s] {
+						seen[s] = true
+						choices = append(choices, s)
+					}
+				} else {
+					free = append(free, s)
+				}
+			}
+		}
+		if t := strings.TrimSpace(text); t != "" && len(free) == 0 && !optSet[t] {
+			free = append(free, t)
+		}
+		var first string
+		if len(choices) > 0 {
+			first = choices[0]
+		}
+		return askUserAnswer{
+			choice:  first,
+			choices: choices,
+			text:    strings.Join(free, "\n"),
 		}
 	}
 	var raw string
@@ -504,7 +548,7 @@ func extractUserPromptAnswer(options []string, p *nodev1.Prompt, option, text st
 	}
 	for _, opt := range options {
 		if raw == opt {
-			return askUserAnswer{choice: opt, text: opt}
+			return askUserAnswer{choice: opt, choices: []string{opt}, text: opt}
 		}
 	}
 	return askUserAnswer{text: raw}
@@ -814,7 +858,102 @@ func (c *Conn) handleScriptReq(req scriptReq) {
 	case reqAskUser:
 		run.pendingReply = req.reply
 		c.dispatchAskUser(req.askUser)
+
+	case reqReadFile:
+		content, found, err := c.readRoomFile(req.path)
+		req.reply <- scriptResp{text: content, found: found, err: err}
+
+	case reqWriteFile:
+		wsRel, err := c.writeRoomFile(req.path, req.text)
+		if err == nil {
+			run.tree.addArtifact(wsRel)
+			c.emitGraph()
+		}
+		req.reply <- scriptResp{text: wsRel, err: err}
 	}
+}
+
+func (c *Conn) readRoomFile(raw string) (string, bool, error) {
+	norm := strings.ReplaceAll(raw, "\\", "/")
+	if norm == "" || strings.HasPrefix(norm, "/") || filepath.IsAbs(raw) {
+		return "", false, fmt.Errorf("room.read: 路径 %q 越出工作区", raw)
+	}
+	rel := filepath.Clean(filepath.FromSlash(norm))
+	if !filepath.IsLocal(rel) || rel == "." {
+		return "", false, fmt.Errorf("room.read: 路径 %q 越出工作区", raw)
+	}
+	if c.workspaceDir == "" {
+		return "", false, nil
+	}
+	root, err := os.OpenRoot(c.workspaceDir)
+	if err != nil {
+		return "", false, err
+	}
+	defer root.Close()
+	f, err := root.Open(rel)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxRoomReadBytes+1))
+	if err != nil {
+		return "", false, err
+	}
+	if len(data) > maxRoomReadBytes {
+		return "", false, fmt.Errorf("room.read: %s 超过 256KB 上限", raw)
+	}
+	return string(data), true, nil
+}
+
+func (c *Conn) writeRoomFile(raw, text string) (string, error) {
+	norm := strings.ReplaceAll(raw, "\\", "/")
+	cleanRoom := path.Clean(c.cfg.RoomDir)
+	if norm == "" || strings.HasPrefix(norm, "/") || filepath.IsAbs(raw) {
+		return "", fmt.Errorf("room.write: 路径 %q 越出讨论室目录 %s", raw, cleanRoom)
+	}
+	norm = strings.TrimPrefix(norm, "./")
+	if norm == cleanRoom {
+		return "", fmt.Errorf("room.write: 路径 %q 缺少文件名", raw)
+	}
+	norm = strings.TrimPrefix(norm, cleanRoom+"/")
+	sub := filepath.Clean(filepath.FromSlash(norm))
+	if !filepath.IsLocal(sub) || sub == "." {
+		return "", fmt.Errorf("room.write: 路径 %q 越出讨论室目录 %s", raw, cleanRoom)
+	}
+	wsRel := path.Join(cleanRoom, filepath.ToSlash(sub))
+	if c.workspaceDir == "" {
+		if c.memFiles == nil {
+			c.memFiles = make(map[string]string)
+		}
+		c.memFiles[wsRel] = text
+		return wsRel, nil
+	}
+	wsRoot, err := os.OpenRoot(c.workspaceDir)
+	if err != nil {
+		return "", err
+	}
+	defer wsRoot.Close()
+	roomRel := filepath.FromSlash(cleanRoom)
+	if err := wsRoot.MkdirAll(roomRel, 0o755); err != nil {
+		return "", err
+	}
+	roomRoot, err := wsRoot.OpenRoot(roomRel)
+	if err != nil {
+		return "", err
+	}
+	defer roomRoot.Close()
+	if dir := filepath.Dir(sub); dir != "." {
+		if err := roomRoot.MkdirAll(dir, 0o755); err != nil {
+			return "", err
+		}
+	}
+	if err := roomRoot.WriteFile(sub, []byte(text), 0o644); err != nil {
+		return "", err
+	}
+	return wsRel, nil
 }
 
 func (c *Conn) handleScriptDone(done scriptDone) {
@@ -889,6 +1028,8 @@ func (c *Conn) snapshotScriptState() scriptStateSnap {
 		maxWallSec:   int(run.maxWall.Seconds()),
 		maxCostUSD:   run.maxCostUSD,
 		steers:       slices.Clone(run.pendingSteers),
+		roomDir:      c.cfg.RoomDir,
+		human:        c.cfg.HumanCheckpoints,
 	}
 }
 
@@ -1317,8 +1458,9 @@ func (c *Conn) dispatchAskUser(req askUserRequest) {
 			Title: "主持人提问",
 			Body:  req.question,
 			Questions: []*nodev1.PromptQuestion{{
-				Question: req.question,
-				Choices:  choices,
+				Question:    req.question,
+				Choices:     choices,
+				MultiSelect: req.multiSelect,
 			}},
 			Options: []*nodev1.PromptOption{
 				{Id: "allow", Label: "提交回答", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE},
@@ -1329,9 +1471,10 @@ func (c *Conn) dispatchAskUser(req askUserRequest) {
 
 	c.proxyMu.Lock()
 	c.userPrompt = &userPromptRef{
-		itemID:  itemID,
-		options: slices.Clone(req.options),
-		item:    proto.Clone(it).(*nodev1.Item),
+		itemID:      itemID,
+		options:     slices.Clone(req.options),
+		multiSelect: req.multiSelect,
+		item:        proto.Clone(it).(*nodev1.Item),
 	}
 	c.proxyMu.Unlock()
 
@@ -1352,7 +1495,7 @@ func (c *Conn) handleUserAnswer(ev userAnswerEvent) {
 	if c.run.inFinale {
 		c.run.synthStartedAt = c.run.synthStartedAt.Add(d)
 	}
-	c.run.tree.settleAskUser(c.run.waitUserGraphNodeID, cmp.Or(ev.answer.choice, ev.answer.text))
+	c.run.tree.settleAskUser(c.run.waitUserGraphNodeID, cmp.Or(strings.Join(ev.answer.choices, ", "), ev.answer.text))
 	c.run.waitUserGraphNodeID = ""
 	c.emitGraph()
 	reply := c.run.pendingReply

@@ -1,3 +1,5 @@
+load("@trizano//discussion.star", "checkpoint")
+
 def _find_entry(entries, pid):
     for e in entries:
         if e.participant.id == pid:
@@ -74,11 +76,15 @@ def run(room):
 
             winners.append(a if a.id == win else b)
         alive = byes + winners
+        if not checkpoint(room):
+            return
 
 def finale(room):
     room.stage("冠军点评")
-    room.ask(
+    res = room.ask(
         room.chair,
         "作为裁判，请对最终冠军方案作总结点评：1) 胜出关键优势；2) 淘汰方案中值得吸收的亮点；3) 落地实施建议。",
         see = "all",
     )
+    if res:
+        room.write("summary.md", res[0].text)
