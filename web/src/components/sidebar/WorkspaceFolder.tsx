@@ -3,12 +3,14 @@
 
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ChevronDownIcon, CodeXmlIcon, CopyIcon, DownloadIcon, FolderIcon, ListChecksIcon, PlusIcon, SquarePenIcon, SquareTerminalIcon, Trash2Icon } from "lucide-react";
-import { useState, type ReactElement } from "react";
+import { useMemo, useState, type ReactElement } from "react";
 
+import { NodeState } from "@trizano/proto/hub/v1/node";
 import type { Session } from "@trizano/proto/node/v1/session";
 import type { Terminal } from "@trizano/proto/node/v1/terminal";
 import type { Workspace } from "@trizano/proto/node/v1/workspace";
 
+import { AggregateDot } from "~/components/SessionBits";
 import { ImportNativeDialog } from "~/components/session/ImportNativeDialog";
 import { copyText } from "~/components/session/SessionActions";
 import { ScriptDialog } from "~/components/session/ScriptDialog";
@@ -17,13 +19,14 @@ import { confirm } from "~/components/ui/confirm";
 import { ContextMenu, ContextMenuItem, ContextMenuPopup, ContextMenuSeparator, ContextMenuTrigger } from "~/components/ui/context-menu";
 import { Hint } from "~/components/ui/hint";
 import { editorOf, openIn, useCanOpenIn } from "~/lib/openIn";
+import { isUnseenCompletion, useSeenRevision } from "~/lib/seen";
 import { getSetting, useSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { useAppStore, useNode } from "~/state/store";
 import { attempt } from "~/state/toast";
 
-import { SHOWN, sessionKey, subtreeStats, type DelegationIndex, type Placed } from "./model";
+import { SHOWN, aggregateStatus, collectSubtreePlaced, sessionKey, subtreeStats, type DelegationIndex, type Placed } from "./model";
 import { SessionRow } from "./SessionRow";
 import { TerminalRow } from "./TerminalRow";
 import { folderKey, sidebarView, useSidebarView } from "./view";
@@ -40,11 +43,21 @@ export function WorkspaceFolder(props: {
 }) {
   const { nodeId, workspace, sessions, terminals, delegation, searching } = props;
   const navigate = useNavigate();
+  const online = useNode(nodeId)!.node.state === NodeState.ONLINE;
+  const seenRev = useSeenRevision();
   const key = folderKey(nodeId, workspace.name);
   const collapsed = useSidebarView((s) => s.folded[key] ?? false);
   const all = useSidebarView((s) => s.more[key] ?? false);
   const shown = searching || all ? sessions : sessions.slice(0, SHOWN);
   const open = searching || !collapsed;
+  const agg = useMemo(() => {
+    void seenRev;
+    if (open || !online) return undefined;
+    return aggregateStatus(
+      collectSubtreePlaced(sessions.map((session) => ({ nodeId, session })), delegation),
+      isUnseenCompletion,
+    );
+  }, [open, online, nodeId, sessions, delegation, seenRev]);
 
   const openTerminal = async () => {
     const res = await attempt("无法打开终端", () => nodeApi(nodeId).terminals.createTerminal({ workspace: workspace.name }));
@@ -62,7 +75,20 @@ export function WorkspaceFolder(props: {
           className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-(--sidebar-row-content-inset) text-left outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         >
           <FolderIcon className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
-          <span className="min-w-0 flex-1 truncate font-medium text-[13px] text-sidebar-foreground/90">{workspace.title}</span>
+          <span
+            className={cn(
+              "min-w-0 flex-1 truncate font-medium text-[13px]",
+              online ? "text-sidebar-foreground/90" : "text-sidebar-muted-foreground",
+            )}
+          >
+            {workspace.title}
+          </span>
+          {agg && (
+            <AggregateDot
+              kind={agg}
+              className="group-focus-within/workspace-folder:invisible group-hover/workspace-folder:invisible pointer-coarse:invisible"
+            />
+          )}
           <span className="text-sidebar-muted-foreground text-xs tabular-nums group-focus-within/workspace-folder:invisible group-hover/workspace-folder:invisible pointer-coarse:invisible">
             {sessions.length || ""}
           </span>

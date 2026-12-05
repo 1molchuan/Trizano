@@ -184,10 +184,15 @@ export function Composer({
   useLayoutEffect(() => {
     const el = rootRef.current!;
     if (!onHeightChange) return;
+    onHeightChange(el.offsetHeight);
     const observer = new ResizeObserver(() => onHeightChange(el.offsetHeight));
     observer.observe(el);
     return () => observer.disconnect();
   }, [onHeightChange]);
+
+  useLayoutEffect(() => {
+    if (onHeightChange) onHeightChange(rootRef.current!.offsetHeight);
+  }, [attached, onHeightChange]);
 
   // Esc stops a running turn once nothing over the page takes it: at once from the input, else only
   // on a second press within ESC_ARM_MS, with a hint between, so an Esc meant for something gone never ends a long turn.
@@ -841,7 +846,7 @@ export function SessionComposer({
     return ok;
   };
 
-  const pending = usePendingPrompts(items);
+  const pending = usePendingPrompts(items, onBackToBottom);
   const slots = usePromptSlots({
     item: pending.item,
     nav: pending.nav,
@@ -853,6 +858,7 @@ export function SessionComposer({
     onAnswer,
     markdown,
     paneId,
+    onBackToBottom,
   });
 
   return (
@@ -893,7 +899,7 @@ export function SessionComposer({
               }}
               onReview={onReview}
             />
-            {onBackToBottom && <BackToBottom attention={session.attention} onClick={onBackToBottom} className="only:mx-auto" />}
+            {onBackToBottom && !pending.item && <BackToBottom attention={session.attention} onClick={onBackToBottom} className="only:mx-auto" />}
           </div>
           <WebAnnotationDock
             nodeId={nodeId}

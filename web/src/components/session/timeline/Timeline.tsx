@@ -312,7 +312,7 @@ export function Timeline(props: {
     const anchor = pinned.current ? undefined : anchorOf(el);
     if (anchor) anchors.set(scrollKey, anchor);
     else anchors.delete(scrollKey);
-    setFar(el.scrollHeight - el.scrollTop - el.clientHeight > FAR_PX);
+    setFar(!pinned.current && el.scrollHeight - el.scrollTop - el.clientHeight > FAR_PX);
     if (!minimapRoom || minimapTurns.length < 2) return;
     const top = el.getBoundingClientRect().top + 120;
     for (let i = minimapTurns.length - 1; i >= 0; i--) {
@@ -413,6 +413,7 @@ export function Timeline(props: {
     const el = scroller.current!;
     pinned.current = true;
     anchors.delete(scrollKey);
+    setFar(false);
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   };
 

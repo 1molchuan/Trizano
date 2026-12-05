@@ -23,9 +23,8 @@ export type DelegationToken = DelegateToken | SessionToken;
 
 export type TextSegment = { kind: "text"; text: string } | DelegationToken;
 
-// Remove after v0.10.0: drop legacy molchuan-{delegate,session}:// link compatibility.
 const TOKEN_RE =
-  /\[#([^\]]+)\]\((?:trizano|molchuan)-delegate:\/\/([^/\s)]+)\/([^?\s)]+)(?:\?ws=([^\s)]+))?\)|\[@([^\]]+)\]\((?:trizano|molchuan)-session:\/\/([^/\s)]+)\/(sessions\/[^\s)]+)\)/g;
+  /\[#([^\]]+)\]\(trizano-delegate:\/\/([^/\s)]+)\/([^?\s)]+)(?:\?ws=([^\s)]+))?\)|\[@([^\]]+)\]\(trizano-session:\/\/([^/\s)]+)\/(sessions\/[^\s)]+)\)/g;
 
 /** Splits text into plain text spans and structured delegation / session-reference tokens. */
 export function parseDelegationSegments(text: string): TextSegment[] {

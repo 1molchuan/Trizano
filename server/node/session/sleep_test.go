@@ -224,12 +224,16 @@ func TestIdleAgentCloses(t *testing.T) {
 	if err := s.Send(t.Context(), "long", nil); err != nil {
 		t.Fatal(err)
 	}
-	waitState(t, s, nodev1.SessionState_SESSION_STATE_RUNNING)
+	if snap := waitState(t, s, nodev1.SessionState_SESSION_STATE_RUNNING); snap.TurnStartTime == nil {
+		t.Fatal("expected turn_start_time while running")
+	}
 	time.Sleep(3 * agentIdle)
 	if closed(1) {
 		t.Fatal("an agent in a turn was closed")
 	}
 	d.conn(1).emit(driver.TurnEnded{})
-	waitState(t, s, nodev1.SessionState_SESSION_STATE_IDLE)
+	if snap := waitState(t, s, nodev1.SessionState_SESSION_STATE_IDLE); snap.TurnStartTime != nil {
+		t.Fatalf("expected turn_start_time cleared after turn, got %v", snap.TurnStartTime)
+	}
 	eventually(t, "the agent to close after its turn", func() bool { return closed(1) })
 }

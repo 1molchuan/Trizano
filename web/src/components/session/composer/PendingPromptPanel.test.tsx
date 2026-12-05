@@ -173,4 +173,33 @@ describe("a tool approval", () => {
     expect(html).toContain('aria-label="下一项待处理"');
     expect(html).not.toContain("还有");
   });
+
+  it("collapses to a single back-to-bottom bar without direct approval actions when scrolled away", () => {
+    let html = "";
+    let slots: PromptSlots & { allow?: () => void; deny?: () => void } = {};
+    function Probe() {
+      slots = usePromptSlots({
+        item: approval("a"),
+        nav: { index: 0, count: 2, go: () => {}, flash: 0 },
+        agentTitle: "Claude",
+        text: "",
+        setText: () => {},
+        held: undefined,
+        setHeld: () => {},
+        onAnswer: async () => true,
+        onBackToBottom: () => {},
+      });
+      html = renderToStaticMarkup(<>{slots.attached}</>);
+      return null;
+    }
+    renderToStaticMarkup(<Probe />);
+    expect(html).toContain("待批准");
+    expect(html).toContain("Bash a");
+    expect(html).toContain("1 / 2");
+    expect(html).toContain("回到底部并展开");
+    expect(html).not.toContain("允许一次");
+    expect(html).not.toContain("拒绝");
+    expect(slots.allow).toBeUndefined();
+    expect(slots.deny).toBeUndefined();
+  });
 });

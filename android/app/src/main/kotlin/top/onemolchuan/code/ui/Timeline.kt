@@ -1176,9 +1176,8 @@ private fun QuestionForm(prompt: Prompt, answer: (PromptOption, List<List<String
     }
 }
 
-// Remove after v0.10.0: legacy molchuan-{delegate,session}:// links in historical conversations.
-private val DELEGATE_LINK_RE = Regex("""\[([^\]]+)]\((?:trizano|molchuan)-delegate://[^)]+\)""")
-private val SESSION_LINK_RE = Regex("""\[([^\]]+)]\((?:trizano|molchuan)-session://[^)]+\)""")
+private val DELEGATE_LINK_RE = Regex("""\[([^\]]+)]\(trizano-delegate://[^)]+\)""")
+private val SESSION_LINK_RE = Regex("""\[([^\]]+)]\(trizano-session://[^)]+\)""")
 
 private fun formatDelegationText(raw: String): String = raw
     .replace(DELEGATE_LINK_RE) { m ->

@@ -4,9 +4,13 @@
 // task working, waiting or done takes them from STATUS. Which agent it is
 // shows only in AgentIcon.
 
+import { timestampMs, type Timestamp } from "@bufbuild/protobuf/wkt";
+import { useSyncExternalStore } from "react";
+
 import { PromptKind, PromptState, type Item } from "@trizano/proto/node/v1/item";
 import { SessionState, type Session } from "@trizano/proto/node/v1/session";
 
+import { formatLiveDuration } from "~/lib/format";
 import { useUnseenCompletion } from "~/lib/seen";
 import { cn } from "~/lib/utils";
 import { timelineKey, useAppStore } from "~/state/store";
@@ -48,12 +52,12 @@ function waitingOn(items: Item[] | undefined): SessionStatus {
   return kind === PromptKind.PLAN ? "plan" : kind === PromptKind.QUESTION ? "question" : "approval";
 }
 
-export function StatusPill({ status, className }: { status: SessionStatus; className?: string }) {
-  const { label, text } = STATUS[status];
+export function StatusPill({ status, label, className }: { status: SessionStatus; label?: string; className?: string }) {
+  const info = STATUS[status];
   return (
-    <span className={cn("inline-flex shrink-0 items-center gap-1 text-xs", text, className)}>
+    <span className={cn("inline-flex shrink-0 items-center gap-1 text-xs", info.text, className)}>
       <StatusDot status={status} />
-      {label}
+      {label ?? info.label}
     </span>
   );
 }
@@ -62,4 +66,52 @@ export function StatusPill({ status, className }: { status: SessionStatus; class
 export function StatusDot({ status, className }: { status: SessionStatus; className?: string }) {
   const { dot, pulse } = STATUS[status];
   return <span className={cn("size-1.5 shrink-0 rounded-full", dot, pulse && "status-pulse", className)} />;
+}
+
+const AGGREGATE_META = {
+  attention: { status: "waiting", title: "有待处理会话" },
+  working: { status: "working", title: "有运行中会话" },
+  unseen: { status: "completed", title: "有未看已完成会话" },
+} as const;
+
+/** Single highest-priority status dot shown on a collapsed node or workspace header. */
+export function AggregateDot({ kind, className }: { kind: keyof typeof AGGREGATE_META; className?: string }) {
+  const { status, title } = AGGREGATE_META[kind];
+  return (
+    <span title={title} aria-label={title} className={cn("inline-flex shrink-0 items-center justify-center p-0.5", className)}>
+      <StatusDot status={status} />
+    </span>
+  );
+}
+
+// One 1-second clock shared by every running session row and header.
+const secondClock = new Set<() => void>();
+let secondNow = Date.now();
+let secondTimer: ReturnType<typeof setInterval> | undefined;
+
+function subscribeSecond(listener: () => void) {
+  secondClock.add(listener);
+  if (!secondTimer) {
+    secondNow = Date.now();
+    secondTimer = setInterval(() => {
+      secondNow = Date.now();
+      for (const l of secondClock) l();
+    }, 1_000);
+  }
+  return () => {
+    secondClock.delete(listener);
+    if (secondClock.size > 0) return;
+    clearInterval(secondTimer);
+    secondTimer = undefined;
+  };
+}
+
+const noopSubscribe = () => () => {};
+
+/** Compact live elapsed duration ("2m 14s") for a running turn, sharing one 1s timer. */
+export function useTurnElapsed(turnStartTime: Timestamp | undefined, active: boolean): string | undefined {
+  const live = active && turnStartTime !== undefined;
+  const now = useSyncExternalStore(live ? subscribeSecond : noopSubscribe, () => (live ? secondNow : 0));
+  if (!live) return undefined;
+  return formatLiveDuration((now - timestampMs(turnStartTime)) / 1000);
 }

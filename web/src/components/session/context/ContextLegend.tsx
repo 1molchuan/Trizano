@@ -3,52 +3,43 @@ import { useState } from "react";
 
 import { Hint } from "~/components/ui/hint";
 import type { Breakdown, CategoryRow } from "~/lib/contextCategories";
-import { formatPercent, formatTokens } from "~/lib/format";
+import { formatTokens } from "~/lib/format";
 import { cn } from "~/lib/utils";
 
 import { baseName, type ContextScope } from "./ContextPopover";
 
-/** A row per category in two groups, what is used and what is held back or free, then the countable ones to unfold. */
-export function ContextLegend({ at, parts }: { at: ContextScope; parts: Breakdown }) {
+/** Compact 2-column legend of used and buffer/free context categories. */
+export function ContextLegend({ parts }: { parts: Breakdown }) {
+  const rows = [...parts.used, ...parts.buffer];
+  if (rows.length === 0) return null;
   return (
-    <>
-      <div className="mt-2">
-        {parts.used.map((r) => (
-          <LegendRow key={r.id} row={r} />
-        ))}
-      </div>
-      <div className="mt-3">
-        {[...parts.buffer, ...parts.free].map((r) => (
-          <LegendRow key={r.id} row={r} />
-        ))}
-      </div>
-      {parts.counted.length > 0 && (
-        <div className="mt-3">
-          {parts.counted.map((r) => (
-            <CountedRow key={r.id} at={at} row={r} />
-          ))}
-        </div>
-      )}
-    </>
-  );
-}
-
-function LegendRow({ row }: { row: CategoryRow }) {
-  const name = <span className={cn("truncate text-foreground/80", row.hint && "underline decoration-dotted underline-offset-4")}>{row.title}</span>;
-  return (
-    <div className="grid h-[30px] grid-cols-[10px_1fr_auto_56px] items-center gap-3 px-2.5 text-[15px]">
-      <span className="size-2.5 rounded-[2px]" style={{ background: row.color }} />
-      <span className="flex min-w-0">
-        <Hint label={row.hint}>{name}</Hint>
-      </span>
-      <span className="text-end text-subtle tabular-nums">{formatTokens(row.tokens)}</span>
-      <span className="text-end text-subtle tabular-nums">{formatPercent(row.share)}</span>
+    <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 px-2 text-xs tabular-nums">
+      {rows.map((r) => (
+        <LegendCell key={r.id} row={r} />
+      ))}
     </div>
   );
 }
 
-/** "MCP工具 117"; memory files unfold into their files, those in the workspace open in the files pane. */
-function CountedRow({ at, row }: { at: ContextScope; row: CategoryRow }) {
+function LegendCell({ row }: { row: CategoryRow }) {
+  const name = (
+    <span className={cn("truncate text-foreground/80", row.hint && "underline decoration-dotted underline-offset-4")}>
+      {row.title}
+    </span>
+  );
+  return (
+    <div className="flex min-w-0 items-center gap-1.5">
+      <span className="size-2 shrink-0 rounded-[2px]" style={{ background: row.color }} />
+      <span className="flex min-w-0 flex-1">
+        <Hint label={row.hint}>{name}</Hint>
+      </span>
+      <span className="shrink-0 text-muted-foreground">{formatTokens(row.tokens)}</span>
+    </div>
+  );
+}
+
+/** Counted context source row (skills, MCP, memory files); rows with files expand to open them. */
+export function CountedRow({ at, row }: { at: ContextScope; row: CategoryRow }) {
   const [open, setOpen] = useState(false);
   const unfolds = row.files.length > 0;
   return (
@@ -58,11 +49,13 @@ function CountedRow({ at, row }: { at: ContextScope; row: CategoryRow }) {
         disabled={!unfolds}
         aria-expanded={unfolds ? open : undefined}
         onClick={() => setOpen(!open)}
-        className="flex h-[30px] w-full items-center gap-1.5 rounded-lg px-2.5 text-[15px] text-foreground/80 outline-none enabled:hover:bg-accent focus-visible:bg-accent"
+        className="flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-foreground/85 text-xs outline-none enabled:cursor-pointer enabled:hover:bg-accent focus-visible:bg-accent"
       >
-        <ChevronRightIcon className={cn("size-3.5 shrink-0 text-subtle transition-transform", open && "rotate-90", !unfolds && "invisible")} />
         <span className="truncate">{row.title}</span>
-        <span className="ms-auto text-subtle tabular-nums">{row.count}</span>
+        <span className="ms-auto text-muted-foreground tabular-nums">{row.count}</span>
+        {unfolds && (
+          <ChevronRightIcon className={cn("size-3.5 shrink-0 text-subtle transition-transform", open && "rotate-90")} />
+        )}
       </button>
       {open &&
         row.files.map((f) => (
@@ -74,7 +67,7 @@ function CountedRow({ at, row }: { at: ContextScope; row: CategoryRow }) {
               at.openFile(f.path);
               at.close();
             }}
-            className="flex h-7 w-full items-center gap-2 rounded-lg ps-[26px] pe-2.5 text-[13px] text-foreground/80 outline-none enabled:hover:bg-accent focus-visible:bg-accent"
+            className="flex h-6 w-full cursor-pointer items-center gap-2 rounded-md ps-5 pe-2 text-foreground/80 text-xs outline-none hover:bg-accent focus-visible:bg-accent"
           >
             <span className="truncate">{baseName(f.path)}</span>
             <span className="ms-auto text-subtle tabular-nums">{formatTokens(f.tokens)}</span>

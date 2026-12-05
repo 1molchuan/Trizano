@@ -16,10 +16,11 @@ import {
   type ReactNode,
 } from "react";
 
+import { NodeState } from "@trizano/proto/hub/v1/node";
 import type { Session } from "@trizano/proto/node/v1/session";
 
 import { AgentIcon } from "~/components/AgentIcon";
-import { StatusPill, useSessionStatus } from "~/components/SessionBits";
+import { StatusPill, useSessionStatus, useTurnElapsed } from "~/components/SessionBits";
 import { SessionActionItems, renameSession, setArchived, useSessionActions } from "~/components/session/SessionActions";
 import { Button } from "~/components/ui/button";
 import { ContextMenu, ContextMenuPopup, ContextMenuTrigger } from "~/components/ui/context-menu";
@@ -71,7 +72,9 @@ export function SessionRow({
   const focused = useFocusedContent();
   const id = sessionIdOf(session.name);
   const active = inStage && focused.kind === "session" && focused.nodeId === nodeId && focused.sessionName === session.name;
+  const nodeOnline = useAppStore((s) => s.nodes[nodeId]?.node.state === NodeState.ONLINE);
   const status = useSessionStatus(nodeId, session);
+  const elapsed = useTurnElapsed(session.turnStartTime, nodeOnline && status === "working");
   const [renaming, setRenaming] = useState(false);
   const actions = useSessionActions(nodeId, session, { onRename: () => setRenaming(true) });
   const hasChildren = (childStats?.total ?? 0) > 0;
@@ -107,7 +110,38 @@ export function SessionRow({
     );
   }
 
-  const icon = <AgentIcon agent={session.agent} className={cn(!status && "opacity-60")} />;
+  const isBold =
+    nodeOnline &&
+    (status === "waiting" ||
+      status === "approval" ||
+      status === "question" ||
+      status === "plan" ||
+      status === "completed");
+  const isSeenIdle = nodeOnline && status === undefined;
+  const icon = <AgentIcon agent={session.agent} className={cn((!nodeOnline || isSeenIdle) && "opacity-50")} />;
+  const titleTone = !nodeOnline
+    ? "font-normal text-muted-foreground opacity-75"
+    : isBold
+      ? "font-semibold text-sidebar-foreground"
+      : isSeenIdle
+        ? active
+          ? "font-medium text-sidebar-foreground"
+          : "font-normal text-muted-foreground"
+        : active
+          ? "font-semibold text-sidebar-foreground"
+          : "font-normal text-sidebar-foreground/90";
+  const meta = !nodeOnline ? (
+    <span className="inline-flex shrink-0 items-center gap-1 text-muted-foreground text-xs">
+      <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground/40" />
+      已离线
+    </span>
+  ) : status === "working" ? (
+    <StatusPill status="working" label={elapsed} className="tabular-nums" />
+  ) : status ? (
+    <StatusPill status={status} />
+  ) : (
+    <Ago time={session.updateTime} />
+  );
 
   const metaBadges =
     showRole || remoteNodeTitle || session.worktreeBranch ? (
@@ -165,10 +199,11 @@ export function SessionRow({
               }
               icon={icon}
               title={session.title}
-              titleGenerating={session.titleGenerating}
+              titleClass={titleTone}
+              titleGenerating={nodeOnline && session.titleGenerating}
               subtitle={place ? <Place nodeId={nodeId} session={session} showRole={showRole} roleChildCount={roleChildCount} /> : metaBadges}
               onTitleDoubleClick={renameShown}
-              meta={status ? <StatusPill status={status} /> : <Ago time={session.updateTime} />}
+              meta={meta}
               action={<ArchiveButton onArchive={() => void setArchived(nodeId, session, true)} />}
             />
           }
@@ -321,6 +356,7 @@ function Row({
   prefix,
   icon,
   title,
+  titleClass,
   titleGenerating = false,
   subtitle,
   onTitleDoubleClick,
@@ -339,6 +375,7 @@ function Row({
   prefix?: ReactNode;
   icon: ReactNode;
   title: string;
+  titleClass?: string;
   titleGenerating?: boolean;
   subtitle?: ReactNode;
   onTitleDoubleClick?: () => void;
@@ -352,7 +389,7 @@ function Row({
     "flex items-center gap-2 rounded-lg pe-2 text-[13px] outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
     subtitle ? "min-h-10 py-1" : "h-8",
     active
-      ? "bg-sidebar-selected text-sidebar-foreground font-medium not-dark:ring-1 not-dark:ring-sidebar-border/70 not-dark:ring-inset hover:bg-sidebar-selected"
+      ? "bg-sidebar-selected text-sidebar-foreground not-dark:ring-1 not-dark:ring-sidebar-border/70 not-dark:ring-inset hover:bg-sidebar-selected"
       : "text-sidebar-foreground/85",
   );
   return (
@@ -372,7 +409,7 @@ function Row({
         icon,
         <span className="min-w-0 flex-1" onDoubleClick={onTitleDoubleClick}>
           <span
-            className={cn("flex items-center gap-1 truncate", titleGenerating && "animate-pulse opacity-80")}
+            className={cn("flex items-center gap-1 truncate", titleClass, titleGenerating && "animate-pulse opacity-80")}
             title={titleGenerating ? `${title}（正在自动生成标题…）` : title}
           >
             {titleGenerating && <SparklesIcon className="size-3 shrink-0 text-primary" aria-hidden />}

@@ -16,36 +16,54 @@ import { currentPane, panes, useLayout, usePaneViewOf } from "~/state/panes";
 import { useTasks } from "~/state/store";
 
 /**
- * Compact "+N −M" diff pill shown in ChatHeader once the workspace has uncommitted changes.
- * Clicking opens the diff pane directly.
+ * Compact "+N −M" and "↑ahead ↓behind" git pill shown in ChatHeader once the workspace
+ * has uncommitted changes or upstream divergence. Clicking opens the diff pane directly.
  */
 export function GitChangesChip({ scope, nodeId, workspace, worktree }: { scope: string; nodeId: string; workspace: string; worktree: string }) {
   const status = useCachedGitStatus(nodeId, workspace, worktree);
-  if (!status || !status.repository || status.files.length === 0) return null;
+  if (!status || !status.repository) return null;
+
+  const hasChanges = status.files.length > 0;
+  const hasDivergence = status.ahead > 0 || status.behind > 0;
+  if (!hasChanges && !hasDivergence) return null;
 
   const hasLines = status.insertions > 0 || status.deletions > 0;
+  const summaryParts: string[] = [];
+  if (hasChanges) summaryParts.push(`${status.files.length} 个变更文件`);
+  if (status.ahead > 0) summaryParts.push(`领先上游 ${status.ahead} 个提交`);
+  if (status.behind > 0) summaryParts.push(`落后上游 ${status.behind} 个提交`);
+  const summary = summaryParts.join(" · ");
+
   return (
     <Hint
       label={
         <span className="flex items-center gap-2">
-          查看 {status.files.length} 个变更文件 <Kbd keys={keysOf("pane.diff")} />
+          查看 {summary} <Kbd keys={keysOf("pane.diff")} />
         </span>
       }
       side="bottom"
     >
       <button
         type="button"
-        aria-label={`查看变更（${status.files.length} 个文件）`}
+        aria-label={`查看变更（${summary}）`}
         onClick={() => panes.open(scope, "diff")}
         className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border/80 bg-card/80 px-2.5 font-mono text-[11px] tabular-nums outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:hidden"
       >
-        {hasLines ? (
-          <>
-            {status.insertions > 0 && <span className="text-diff-addition-foreground">+{status.insertions}</span>}
-            {status.deletions > 0 && <span className="text-diff-deletion-foreground">−{status.deletions}</span>}
-          </>
-        ) : (
-          <span className="text-warning-foreground">{status.files.length} 处变更</span>
+        {hasChanges &&
+          (hasLines ? (
+            <>
+              {status.insertions > 0 && <span className="text-diff-addition-foreground">+{status.insertions}</span>}
+              {status.deletions > 0 && <span className="text-diff-deletion-foreground">−{status.deletions}</span>}
+            </>
+          ) : (
+            <span className="text-warning-foreground">{status.files.length} 处变更</span>
+          ))}
+        {hasChanges && hasDivergence && <span className="h-3 w-px bg-border" aria-hidden />}
+        {hasDivergence && (
+          <span className="inline-flex items-center gap-1">
+            {status.ahead > 0 && <span className="text-info-foreground">↑{status.ahead}</span>}
+            {status.behind > 0 && <span className="text-warning-foreground">↓{status.behind}</span>}
+          </span>
         )}
       </button>
     </Hint>

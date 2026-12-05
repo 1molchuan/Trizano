@@ -585,8 +585,6 @@ func popRef(args []string) (string, []string, error) {
 func splitSessionRef(ref string) (nodeID, session string) {
 	ref = strings.TrimSpace(ref)
 	ref = strings.TrimPrefix(ref, "trizano-session://")
-	// Remove after v0.10.0: drop legacy molchuan-session:// prefix support.
-	ref = strings.TrimPrefix(ref, "molchuan-session://")
 	if strings.HasPrefix(ref, "sessions/") {
 		return "", ref
 	}

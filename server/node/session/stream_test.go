@@ -20,6 +20,12 @@ func TestStreamedTextGathers(t *testing.T) {
 		return len(a.Models) > 0
 	})
 	s, _ := create(t, m, &nodev1.CreateSessionRequest{Text: "long"})
+	eventually(t, "running SessionChanged with turn_start_time", func() bool {
+		return len(p.matching(func(ev *nodev1.Event) bool {
+			sc := ev.GetSession().GetSession()
+			return sc != nil && sc.State == nodev1.SessionState_SESSION_STATE_RUNNING && sc.TurnStartTime != nil
+		})) > 0
+	})
 	c := d.conn(0)
 	text := func(id string) *nodev1.Item {
 		return &nodev1.Item{Id: id, Body: &nodev1.Item_Text{Text: &nodev1.AssistantText{Streaming: true}}}

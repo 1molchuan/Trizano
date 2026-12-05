@@ -23,6 +23,16 @@ export function formatElapsed(totalSeconds: number): string {
   return `${s} 秒`;
 }
 
+/** Compact live timer: "42s", "1m 05s", "2m 14s", "1h 02m". */
+export function formatLiveDuration(totalSeconds: number): string {
+  const s = Math.max(0, Math.floor(totalSeconds));
+  const m = Math.floor(s / 60);
+  const h = Math.floor(m / 60);
+  if (h > 0) return `${h}h ${pad(m % 60)}m`;
+  if (m > 0) return `${m}m ${pad(s % 60)}s`;
+  return `${s}s`;
+}
+
 const pad = (n: number) => String(n).padStart(2, "0");
 
 /** The time of day as the device settings say, "11月28日 …" before it when not today. */

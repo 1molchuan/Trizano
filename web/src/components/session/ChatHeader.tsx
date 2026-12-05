@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 
+import { NodeState } from "@trizano/proto/hub/v1/node";
 import type { Session } from "@trizano/proto/node/v1/session";
 import type { Workspace } from "@trizano/proto/node/v1/workspace";
 
@@ -26,7 +27,7 @@ import { useStartSession } from "~/components/AppSidebar";
 import { AgentIcon } from "~/components/AgentIcon";
 import { IdeButton } from "~/components/ide/IdeButton";
 import { GitChangesChip, PaneAreaToggle, PaneMenu } from "~/components/panes/PaneToggle";
-import { StatusPill, useSessionStatus } from "~/components/SessionBits";
+import { StatusPill, useSessionStatus, useTurnElapsed } from "~/components/SessionBits";
 import { splitCandidates } from "~/components/sidebar/model";
 import { OpenInButton } from "~/components/session/OpenInButton";
 import { renameSession, SessionActionItems, useSessionActions } from "~/components/session/SessionActions";
@@ -69,6 +70,7 @@ export function ChatHeader(props: {
   const { nodeId, node, session, workspace, scope, onHandoff, onSearch } = props;
   const pane = useSplitPane();
   const status = useSessionStatus(nodeId, session);
+  const elapsed = useTurnElapsed(session.turnStartTime, node.node.state === NodeState.ONLINE && status === "working");
   const { open: sidebarOpen, isMobile } = useSidebar();
   const layout = useLayout(scope);
   const { away, launcher, mode } = usePaneViewOf(scope);
@@ -177,7 +179,13 @@ export function ChatHeader(props: {
         </li>
       </ol>
       <div className="flex shrink-0 items-center gap-1.5">
-        {status && <StatusPill status={status} />}
+        {status && (
+          <StatusPill
+            status={status}
+            label={status === "working" && elapsed ? `工作中 ${elapsed}` : undefined}
+            className={status === "working" && elapsed ? "tabular-nums" : undefined}
+          />
+        )}
         <div className={cn("contents", pane.isMulti && "hidden @md/header:contents")}>
           <GitChangesChip scope={scope} nodeId={nodeId} workspace={session.workspace} worktree={session.worktreePath} />
           <PaneMenu scope={scope} />
