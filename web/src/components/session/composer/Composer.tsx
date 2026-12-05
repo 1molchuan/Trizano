@@ -897,10 +897,11 @@ export function SessionComposer({
               running={running}
               onOpenDiff={(path) => {
                 const key = wsKey(nodeId, session.workspace);
-                panes.setDiffScope(key, "session");
+                panes.setDiffScope(key, "all");
                 if (path) panes.showDiffFile(scope, key, path);
                 else panes.open(scope, "diff");
               }}
+              onShowChange={(itemId) => panes.showInTimeline(scope, itemId)}
               onReview={onReview}
             />
             {onBackToBottom && !pending.item && <BackToBottom attention={session.attention} onClick={onBackToBottom} className="only:mx-auto" />}

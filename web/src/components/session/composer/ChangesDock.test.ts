@@ -24,15 +24,15 @@ describe("sessionChangedFiles", () => {
   it("lists each file once, the one changed last first, with the counts of all its loaded changes", () => {
     const items = [edit("a.go", "+x\n+y\n"), edit("src/b.ts", "-z\n"), edit("a.go", "-w\n")];
     expect(sessionChangedFiles(items)).toEqual([
-      { path: "a.go", adds: 2, dels: 1 },
-      { path: "src/b.ts", adds: 0, dels: 1 },
+      { path: "a.go", adds: 2, dels: 1, itemId: "a.go" },
+      { path: "src/b.ts", adds: 0, dels: 1, itemId: "src/b.ts" },
     ]);
   });
 
   it("puts the files changed only in the earlier turns last, latest first, without counts", () => {
     const earlier = create(FileChangeTotalsSchema, { paths: ["old.go", "a.go", "older.md"], additions: 9, deletions: 9 });
     expect(sessionChangedFiles([edit("a.go", "+x\n")], earlier)).toEqual([
-      { path: "a.go", adds: 1, dels: 0 },
+      { path: "a.go", adds: 1, dels: 0, itemId: "a.go" },
       { path: "older.md", adds: 0, dels: 0 },
       { path: "old.go", adds: 0, dels: 0 },
     ]);
@@ -58,6 +58,7 @@ describe("ChangesDock", () => {
         earlier: undefined,
         running: false,
         onOpenDiff: () => undefined,
+        onShowChange: () => undefined,
         onReview: () => undefined,
       }),
     );
