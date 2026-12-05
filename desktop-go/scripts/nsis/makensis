@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# mygo build compiles the Windows installer with the first makensis on PATH;
+# build.sh puts this directory first. Before compiling, it patches mygo's
+# script so that the CloseApp step, a hidden PowerShell that looks for a
+# running copy of the app through WMI, says what it does on the details page
+# and gives up after a while: nsExec waits forever by default, and a stuck
+# PowerShell left the install page at a few percent with an empty log.
+# Each pattern must match as often as mygo v0.11.1 writes it (once for the
+# installer, once for the uninstaller), so a mygo upgrade that changes the
+# script fails the build here instead of shipping an unpatched installer.
+# exec.LookPath on Windows ignores this extensionless script, so it only
+# applies to builds on Linux and macOS, which is where CI builds.
+
+here="$(cd "$(dirname "$0")" && pwd)"
+real="$(PATH="${PATH//"$here:"/}" command -v makensis)"
+
+script="${*: -1}"
+if [[ "$script" == *.nsi ]]; then
+  perl -0777 -i -pe '
+    sub patch {
+      my ($n, $want, $what) = @_;
+      die "makensis wrapper: $what matched $n times, want $want\n" if $n != $want;
+    }
+    patch(s/^(RequestExecutionLevel user\n)/$1ShowInstDetails show\nShowUninstDetails show\n/mg, 1, "RequestExecutionLevel");
+    patch(s/^(  System::Call \x27Kernel32::SetEnvironmentVariable\(t "MYGO_APP_CHECK", t "1"\)\x27\n)  nsExec::Exec /$1  DetailPrint "Looking for a running \$(^Name) in \$0 with \$1 (gives up after 60 s)"\n  nsExec::Exec \/TIMEOUT=60000 /mg, 2, "the check");
+    patch(s/^(  System::Call \x27Kernel32::SetEnvironmentVariable\(t "MYGO_APP_CHECK", t ""\)\x27\n)/$1  DetailPrint "Check finished: \$2 (0 not running, 2 running, timeout or error: skipped)"\n/mg, 2, "the check result");
+    patch(s/^(  close:\n)  nsExec::Exec /$1  DetailPrint "Closing \$(^Name) in \$0 (gives up after 120 s)"\n  nsExec::Exec \/TIMEOUT=120000 /mg, 2, "the close");
+    patch(s/^(  Pop \$2\n)(  StrCmp \$2 "1" 0 done\n)/$1  DetailPrint "Close finished: \$2 (0 closed, 1 still running)"\n$2/mg, 2, "the close result");
+  ' "$script"
+fi
+
+exec "$real" "$@"
