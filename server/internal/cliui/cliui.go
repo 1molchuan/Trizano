@@ -150,42 +150,48 @@ func Select(prompt string, opts []Option, def int) (int, error) {
 	}
 
 	render(true)
-	buf := make([]byte, 8)
+	buf := make([]byte, 32)
 	for {
 		n, err := os.Stdin.Read(buf)
 		if err != nil {
 			restore()
 			return 0, err
 		}
-		key := buf[:n]
-		switch {
-		case key[0] == 3: // Ctrl+C
-			fmt.Printf("\x1b[%dA\r\x1b[J", lines)
-			restore()
-			return 0, ErrCanceled
-		case key[0] == '\r' || key[0] == '\n':
-			fmt.Printf("\x1b[%dA\r\x1b[J", lines)
-			restore()
-			fmt.Printf("%s  %s\n%s  %s\n%s\n", Blue("◇"), Bold(prompt), bar(), opts[idx].Label, bar())
-			return idx, nil
-		case key[0] == 'k' || key[0] == 'K':
-			idx = (idx - 1 + len(opts)) % len(opts)
-			render(false)
-		case key[0] == 'j' || key[0] == 'J':
-			idx = (idx + 1) % len(opts)
-			render(false)
-		case key[0] == 27 && n == 1: // standalone Esc
-			fmt.Printf("\x1b[%dA\r\x1b[J", lines)
-			restore()
-			return 0, ErrCanceled
-		case key[0] == 27 && n >= 3 && (key[1] == '[' || key[1] == 'O'):
-			switch key[2] {
-			case 'A':
+		for i := 0; i < n; {
+			switch {
+			case buf[i] == 3: // Ctrl+C
+				fmt.Printf("\x1b[%dA\r\x1b[J", lines)
+				restore()
+				return 0, ErrCanceled
+			case buf[i] == '\r' || buf[i] == '\n':
+				fmt.Printf("\x1b[%dA\r\x1b[J", lines)
+				restore()
+				fmt.Printf("%s  %s\n%s  %s\n%s\n", Blue("◇"), Bold(prompt), bar(), opts[idx].Label, bar())
+				return idx, nil
+			case buf[i] == 'k' || buf[i] == 'K':
 				idx = (idx - 1 + len(opts)) % len(opts)
 				render(false)
-			case 'B':
+				i++
+			case buf[i] == 'j' || buf[i] == 'J':
 				idx = (idx + 1) % len(opts)
 				render(false)
+				i++
+			case buf[i] == 27 && i+2 < n && (buf[i+1] == '[' || buf[i+1] == 'O'):
+				switch buf[i+2] {
+				case 'A':
+					idx = (idx - 1 + len(opts)) % len(opts)
+					render(false)
+				case 'B':
+					idx = (idx + 1) % len(opts)
+					render(false)
+				}
+				i += 3
+			case buf[i] == 27 && n == 1: // standalone Esc
+				fmt.Printf("\x1b[%dA\r\x1b[J", lines)
+				restore()
+				return 0, ErrCanceled
+			default:
+				i++
 			}
 		}
 	}
