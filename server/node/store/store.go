@@ -719,20 +719,6 @@ func (s *Store) AddRosterStatement(id []byte, st *rosterv1.Signed) error {
 	return err
 }
 
-// ClearRosterStatements deletes every row in roster_statements in a transaction.
-// Remove after v0.10.0: one-time migration from legacy roster signing domain.
-func (s *Store) ClearRosterStatements() error {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.Exec(`DELETE FROM roster_statements`); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
 // ReviewBaseline is the stored review baseline metadata for one directory.
 type ReviewBaseline struct {
 	Dir        string

@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Trizano（GitHub 仓库 `1molchuan/Trizano`，Go 模块路径仍是 `github.com/1molchuan/trizano`）：一台常开的 hub 统一管理多台机器上的编码智能体（Claude Code、Codex，以及走 ACP 的 agy、opencode、copilot 等），客户端有 Web、Kotlin 原生安卓和 MyGo 桌面端（`desktop-go/`），各端实时同步。
 
-命名：hub 程序叫 `trizano-carbon`，节点程序叫 `trizano-h3`，数据目录 `~/.trizano/{hub,node}`，环境变量 `TRIZANO_*`，proto 包 `trizano.*.v1`，Go 模块 `github.com/1molchuan/trizano`，npm 作用域 `@trizano/*`，HTTP 头 `X-Trizano-*`，签名域串 `trizano-*-v1`。v0.10.0 起协议层也不再用旧名 molchuan（来龙去脉见 `docs/plans/rename-molchuan.md`）；只保留 `top.onemolchuan.*` 命名空间（安卓 applicationId、桌面端数据目录、launchd 标签，改了要重装安卓 App、迁移桌面端数据）和 GitHub 账号名 `1molchuan`。v0.10.0 还临时保留了两处兼容，注释里标着 `Remove after v0.10.0`：名册签名域迁移（`roster.VerifyLegacy` 及调用处）和历史会话里旧 `molchuan-session://`、`molchuan-delegate://` 链接的解析，下个版本删除。
+命名：hub 程序叫 `trizano-carbon`，节点程序叫 `trizano-h3`，数据目录 `~/.trizano/{hub,node}`，环境变量 `TRIZANO_*`，proto 包 `trizano.*.v1`，Go 模块 `github.com/1molchuan/trizano`，npm 作用域 `@trizano/*`，HTTP 头 `X-Trizano-*`，签名域串 `trizano-*-v1`。v0.10.0 起协议层也不再用旧名 molchuan（来龙去脉见 `docs/plans/rename-molchuan.md`）；只保留 `top.onemolchuan.*` 命名空间（安卓 applicationId、桌面端数据目录、launchd 标签，改了要重装安卓 App、迁移桌面端数据）和 GitHub 账号名 `1molchuan`。
 
 设计文档在 `docs/tech-route.md`（按 v0.8.0 修订），包括关键决策、各服务的 RPC 列表、驱动层、多智能体编排、授权和里程碑。面向使用者和开发者的说明在 wiki，源文件是 `docs/wiki/*.md`（英文页用默认文件名，中文页加 `-zh` 后缀；图片在 `docs/assets/`，页面里写 `../assets/…`），用 `scripts/publish-wiki.sh` 连图片一起推送到 GitHub wiki。改了架构、加了大功能或改了用户能看到的行为时，同步更新这两处。`README.md`（英文）和 `README.zh-CN.md`（中文）章节一一对应，改一份就同步另一份。项目以 AGPL-3.0 开源（`LICENSE`），`web/` 里 t3code 的代码保留其 MIT 声明（`web/LICENSE-t3code`）。
 
