@@ -96,9 +96,11 @@ func (f *fakeNative) SyncTrayWebURL(webURL string) {
 	f.mu.Unlock()
 }
 
-type fakeStandalone struct{}
+type fakeStandalone struct {
+	runningTurns atomic.Int32
+}
 
-func (fakeStandalone) Status(cfg store.StandaloneConfig) store.StandaloneStatus {
+func (*fakeStandalone) Status(cfg store.StandaloneConfig) store.StandaloneStatus {
 	return store.StandaloneStatus{
 		Port:             cfg.Port,
 		ListenAll:        cfg.ListenAll,
@@ -109,18 +111,77 @@ func (fakeStandalone) Status(cfg store.StandaloneConfig) store.StandaloneStatus 
 		HasToken:         cfg.Token != "",
 	}
 }
-func (fakeStandalone) Start(_ context.Context, port uint16, _ bool) (uint16, error) { return port, nil }
-func (fakeStandalone) Stop()                                                        {}
-func (fakeStandalone) StopNode(context.Context) error                               { return nil }
-func (fakeStandalone) AutoApprove(context.Context, string) error                    { return nil }
+func (*fakeStandalone) Start(_ context.Context, port uint16, _ bool) (uint16, error) { return port, nil }
+func (*fakeStandalone) Stop()                                                        {}
+func (*fakeStandalone) StopNode(context.Context) error                               { return nil }
+func (*fakeStandalone) AutoApprove(context.Context, string) error                    { return nil }
+func (f *fakeStandalone) RunningTurns(context.Context) int                           { return int(f.runningTurns.Load()) }
+
+type fakeUpdater struct {
+	mu             sync.Mutex
+	state          desktop.UpdateState
+	checkCalls     int
+	relaunchAction desktop.RelaunchAction
+	relaunchErr    error
+}
+
+func newFakeUpdater() *fakeUpdater {
+	return &fakeUpdater{
+		state: desktop.UpdateState{
+			CurrentVersion:  "0.10.0",
+			Status:          desktop.UpdateStatusIdle,
+			AutomaticChecks: true,
+		},
+	}
+}
+
+func (f *fakeUpdater) State() desktop.UpdateState {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.state
+}
+
+func (f *fakeUpdater) Check() {
+	f.mu.Lock()
+	f.checkCalls++
+	f.mu.Unlock()
+}
+
+func (f *fakeUpdater) SetSettings(s desktop.UpdateSettings) {
+	f.mu.Lock()
+	if s.AutomaticChecks != nil {
+		f.state.AutomaticChecks = *s.AutomaticChecks
+	}
+	if s.AutomaticDownloads != nil {
+		f.state.AutomaticDownloads = *s.AutomaticDownloads
+	}
+	f.mu.Unlock()
+}
+
+func (f *fakeUpdater) Relaunch(action desktop.RelaunchAction) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.relaunchAction = action
+	if f.relaunchErr != nil {
+		return f.relaunchErr
+	}
+	if action == desktop.RelaunchWait {
+		f.state.PendingRestart = true
+	} else if action == desktop.RelaunchCancel {
+		f.state.PendingRestart = false
+	}
+	return nil
+}
 
 type testEnv struct {
-	dir    string
-	hubs   *store.HubStore
-	key    *store.DeviceKey
-	native *fakeNative
-	srv    *proxy.Server
-	client *http.Client
+	dir        string
+	hubs       *store.HubStore
+	key        *store.DeviceKey
+	native     *fakeNative
+	standalone *fakeStandalone
+	updater    *fakeUpdater
+	srv        *proxy.Server
+	client     *http.Client
 }
 
 func newTestEnv(t *testing.T) *testEnv {
@@ -135,31 +196,50 @@ func newTestEnv(t *testing.T) *testEnv {
 		t.Fatal(err)
 	}
 	native := newFakeNative()
+	st := &fakeStandalone{}
+	upd := newFakeUpdater()
 	fwds := forward.New()
 	t.Cleanup(fwds.StopAll)
 
 	srv, err := proxy.Start(desktop.Runtime{
 		Hubs:        hubs,
 		DeviceKey:   devKey,
-		Standalone:  fakeStandalone{},
+		Standalone:  st,
 		Forwards:    fwds,
 		Hostname:    "TestHost",
 		DeviceTitle: "TestHost · 桌面端",
 		Secret:      testSecret,
 		Native:      native,
+		Updater:     upd,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = srv.Close() })
 	return &testEnv{
-		dir:    dir,
-		hubs:   hubs,
-		key:    devKey,
-		native: native,
-		srv:    srv,
-		client: &http.Client{Timeout: 5 * time.Second},
+		dir:        dir,
+		hubs:       hubs,
+		key:        devKey,
+		native:     native,
+		standalone: st,
+		updater:    upd,
+		srv:        srv,
+		client:     &http.Client{Timeout: 5 * time.Second},
 	}
+}
+
+func (e *testEnv) desktopGet(t *testing.T, path string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, e.srv.Origin()+path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set(desktop.SecretHeader, testSecret)
+	resp, err := e.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
 }
 
 func (e *testEnv) desktopPost(t *testing.T, path string, body any) *http.Response {
@@ -712,5 +792,124 @@ func TestProxyTicketRenewalPersisted(t *testing.T) {
 	resp.Body.Close()
 	if string(body) != "Bearer tt1.renewed" {
 		t.Fatalf("Me auth after renewal = %q, want Bearer tt1.renewed", string(body))
+	}
+}
+
+func TestUpdateControlAPI(t *testing.T) {
+	env := newTestEnv(t)
+
+	// Missing secret is rejected.
+	resp, err := env.client.Get(env.srv.Origin() + "/_desktop/update")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("GET /_desktop/update without secret = %d, want 403", resp.StatusCode)
+	}
+
+	// Verify all six update states serialize cleanly through GET /_desktop/update.
+	cases := []desktop.UpdateState{
+		{CurrentVersion: "0.10.0", Status: desktop.UpdateStatusIdle, AutomaticChecks: true, LastCheck: "2026-12-05T10:00:00Z"},
+		{CurrentVersion: "0.10.0", AvailableVersion: "0.11.0", Status: desktop.UpdateStatusAvailable, AutomaticChecks: true},
+		{CurrentVersion: "0.10.0", AvailableVersion: "0.11.0", Status: desktop.UpdateStatusDownloading, Progress: 0.64, Downloaded: 18400000, Total: 28600000},
+		{CurrentVersion: "0.10.0", AvailableVersion: "0.11.0", Status: desktop.UpdateStatusReady, AutomaticChecks: true, AutomaticDownloads: true},
+		{CurrentVersion: "0.10.0", Status: desktop.UpdateStatusError, Error: "dial tcp: i/o timeout"},
+		{CurrentVersion: "0.10.0", Status: desktop.UpdateStatusUnsupported},
+	}
+	for _, want := range cases {
+		env.updater.mu.Lock()
+		env.updater.state = want
+		env.updater.mu.Unlock()
+
+		r := env.desktopGet(t, "/_desktop/update")
+		var got desktop.UpdateState
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Fatal(err)
+		}
+		r.Body.Close()
+		if r.StatusCode != http.StatusOK || got != want {
+			t.Fatalf("status=%d got=%+v want=%+v", r.StatusCode, got, want)
+		}
+	}
+
+	// RunningTasks is populated only in standalone mode, not remote mode.
+	env.standalone.runningTurns.Store(2)
+	if err := env.hubs.SetMode(store.ModeStandalone); err != nil {
+		t.Fatal(err)
+	}
+	r := env.desktopGet(t, "/_desktop/update")
+	var got desktop.UpdateState
+	if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	r.Body.Close()
+	if got.RunningTasks != 2 {
+		t.Fatalf("standalone RunningTasks = %d, want 2", got.RunningTasks)
+	}
+
+	if err := env.hubs.SetMode(store.ModeRemote); err != nil {
+		t.Fatal(err)
+	}
+	r = env.desktopGet(t, "/_desktop/update")
+	got = desktop.UpdateState{}
+	if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	r.Body.Close()
+	if got.RunningTasks != 0 {
+		t.Fatalf("remote RunningTasks = %d, want 0", got.RunningTasks)
+	}
+
+	// POST /_desktop/update/check triggers Check().
+	r = env.desktopPost(t, "/_desktop/update/check", map[string]any{})
+	r.Body.Close()
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("check status = %d, want 200", r.StatusCode)
+	}
+	env.updater.mu.Lock()
+	checks := env.updater.checkCalls
+	env.updater.mu.Unlock()
+	if checks != 1 {
+		t.Fatalf("checkCalls = %d, want 1", checks)
+	}
+
+	// POST /_desktop/update/settings updates both toggles.
+	r = env.desktopPost(t, "/_desktop/update/settings", map[string]any{
+		"automaticChecks":    false,
+		"automaticDownloads": true,
+	})
+	got = desktop.UpdateState{}
+	if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	r.Body.Close()
+	if r.StatusCode != http.StatusOK || got.AutomaticChecks || !got.AutomaticDownloads {
+		t.Fatalf("settings response: status=%d got=%+v", r.StatusCode, got)
+	}
+
+	// POST /_desktop/update/relaunch validates action and updates pendingRestart.
+	r = env.desktopPost(t, "/_desktop/update/relaunch", map[string]any{"action": "bogus"})
+	r.Body.Close()
+	if r.StatusCode != http.StatusBadRequest {
+		t.Fatalf("invalid relaunch action = %d, want 400", r.StatusCode)
+	}
+	r = env.desktopPost(t, "/_desktop/update/relaunch", map[string]any{"action": "wait"})
+	got = desktop.UpdateState{}
+	if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	r.Body.Close()
+	if r.StatusCode != http.StatusOK || !got.PendingRestart {
+		t.Fatalf("relaunch wait: status=%d got=%+v", r.StatusCode, got)
+	}
+	r = env.desktopPost(t, "/_desktop/update/relaunch", map[string]any{"action": "cancel"})
+	got = desktop.UpdateState{}
+	if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	r.Body.Close()
+	if r.StatusCode != http.StatusOK || got.PendingRestart {
+		t.Fatalf("relaunch cancel: status=%d got=%+v", r.StatusCode, got)
 	}
 }

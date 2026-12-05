@@ -25,6 +25,8 @@ import (
 
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
 	"github.com/1molchuan/trizano/server/gen/trizano/hub/v1/hubv1connect"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/gen/trizano/node/v1/nodev1connect"
 	"github.com/1molchuan/trizano/server/hub"
 	"github.com/1molchuan/trizano/server/hub/nodes"
 	"github.com/1molchuan/trizano/server/node"
@@ -283,6 +285,39 @@ func (m *Manager) AutoApprove(ctx context.Context, code string) error {
 		return fmt.Errorf("自动批准本机配对失败：%w", err)
 	}
 	return nil
+}
+
+// RunningTurns returns the count of sessions currently in SESSION_STATE_RUNNING
+// on the standalone local node daemon.
+func (m *Manager) RunningTurns(ctx context.Context) int {
+	m.mu.Lock()
+	running := m.running != nil
+	m.mu.Unlock()
+	if !running {
+		return 0
+	}
+	sock := node.Layout{Root: m.nodeDataDir()}.Socket()
+	var protocols http.Protocols
+	protocols.SetUnencryptedHTTP2(true)
+	tr := &http.Transport{
+		Protocols: &protocols,
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", sock)
+		},
+	}
+	defer tr.CloseIdleConnections()
+	client := connect.NewClient(connecthttp.NewTransport(&http.Client{Transport: tr}, "http://node"))
+	res, err := nodev1connect.NewSessionServiceClient(client).ListSessions(ctx, &nodev1.ListSessionsRequest{})
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, s := range res.Sessions {
+		if s.State == nodev1.SessionState_SESSION_STATE_RUNNING {
+			n++
+		}
+	}
+	return n
 }
 
 func (m *Manager) findBins() (bundledBins, bool) {
