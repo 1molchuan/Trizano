@@ -26,6 +26,7 @@ import (
 	"github.com/1molchuan/trizano/server/internal/version"
 	"github.com/1molchuan/trizano/server/node/browser"
 	"github.com/1molchuan/trizano/server/node/files"
+	"github.com/1molchuan/trizano/server/node/knowledge"
 	"github.com/1molchuan/trizano/server/node/review"
 	"github.com/1molchuan/trizano/server/node/session"
 	"github.com/1molchuan/trizano/server/node/store"
@@ -55,6 +56,7 @@ type Node struct {
 	events      *eventlog.Log[*nodev1.Event]
 	workspaces  *workspaces
 	attachments *files.Attachments
+	knowledge   *knowledge.Manager
 	review      *review.Manager
 	sessions    *session.Manager
 	terminals   *terminal.Manager
@@ -121,6 +123,7 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 		return nil, err
 	}
 	n.sessions.SetReviewer(n.review)
+	n.knowledge = knowledge.NewManager(st, n.workspaces, n.publish, n.sessions.KnownAgents)
 	// What was uploaded for a message that was never sent is nobody's.
 	kept, err := st.Attachments()
 	if err == nil {
