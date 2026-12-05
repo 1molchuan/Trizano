@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"path"
@@ -277,7 +276,6 @@ type Conn struct {
 	run        *activeRun
 	transcript []transcriptRecord
 	entrySeq   int64
-	memFiles   map[string]string // dry-run room.write sink when workspaceDir is empty
 }
 
 var (
@@ -504,40 +502,20 @@ func extractUserPromptAnswer(options []string, multiSelect bool, p *nodev1.Promp
 		}
 	}
 	if multiSelect {
-		optSet := make(map[string]bool, len(options))
-		for _, opt := range options {
-			optSet[opt] = true
-		}
-		var choices, free []string
-		seen := make(map[string]bool)
-		if len(p.GetQuestions()) > 0 {
-			for _, raw := range p.Questions[0].Answer {
-				s := strings.TrimSpace(raw)
-				if s == "" {
-					continue
-				}
-				if optSet[s] {
-					if !seen[s] {
-						seen[s] = true
-						choices = append(choices, s)
-					}
-				} else {
-					free = append(free, s)
-				}
+		var ans askUserAnswer
+		var free []string
+		for _, a := range p.Questions[0].Answer {
+			if slices.Contains(options, a) {
+				ans.choices = append(ans.choices, a)
+			} else {
+				free = append(free, a)
 			}
 		}
-		if t := strings.TrimSpace(text); t != "" && len(free) == 0 && !optSet[t] {
-			free = append(free, t)
+		if len(ans.choices) > 0 {
+			ans.choice = ans.choices[0]
 		}
-		var first string
-		if len(choices) > 0 {
-			first = choices[0]
-		}
-		return askUserAnswer{
-			choice:  first,
-			choices: choices,
-			text:    strings.Join(free, "\n"),
-		}
+		ans.text = strings.TrimSpace(strings.Join(free, "\n"))
+		return ans
 	}
 	var raw string
 	if len(p.GetQuestions()) > 0 && len(p.Questions[0].Answer) > 0 {
@@ -874,12 +852,8 @@ func (c *Conn) handleScriptReq(req scriptReq) {
 }
 
 func (c *Conn) readRoomFile(raw string) (string, bool, error) {
-	norm := strings.ReplaceAll(raw, "\\", "/")
-	if norm == "" || strings.HasPrefix(norm, "/") || filepath.IsAbs(raw) {
-		return "", false, fmt.Errorf("room.read: 路径 %q 越出工作区", raw)
-	}
-	rel := filepath.Clean(filepath.FromSlash(norm))
-	if !filepath.IsLocal(rel) || rel == "." {
+	rel := filepath.FromSlash(path.Clean(raw))
+	if !filepath.IsLocal(rel) {
 		return "", false, fmt.Errorf("room.read: 路径 %q 越出工作区", raw)
 	}
 	if c.workspaceDir == "" {
@@ -890,70 +864,40 @@ func (c *Conn) readRoomFile(raw string) (string, bool, error) {
 		return "", false, err
 	}
 	defer root.Close()
-	f, err := root.Open(rel)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return "", false, nil
-		}
-		return "", false, err
+	fi, err := root.Stat(rel)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", false, nil
 	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, maxRoomReadBytes+1))
 	if err != nil {
 		return "", false, err
 	}
-	if len(data) > maxRoomReadBytes {
+	if fi.Size() > maxRoomReadBytes {
 		return "", false, fmt.Errorf("room.read: %s 超过 256KB 上限", raw)
 	}
-	return string(data), true, nil
+	data, err := root.ReadFile(rel)
+	return string(data), err == nil, err
 }
 
+// writeRoomFile writes raw (relative to the room dir, or prefixed with it)
+// and returns the workspace-relative path. Dry runs only record the path.
 func (c *Conn) writeRoomFile(raw, text string) (string, error) {
-	norm := strings.ReplaceAll(raw, "\\", "/")
-	cleanRoom := path.Clean(c.cfg.RoomDir)
-	if norm == "" || strings.HasPrefix(norm, "/") || filepath.IsAbs(raw) {
-		return "", fmt.Errorf("room.write: 路径 %q 越出讨论室目录 %s", raw, cleanRoom)
+	sub := strings.TrimPrefix(path.Clean(raw), c.cfg.RoomDir+"/")
+	if !filepath.IsLocal(filepath.FromSlash(sub)) {
+		return "", fmt.Errorf("room.write: 路径 %q 越出讨论室目录 %s", raw, c.cfg.RoomDir)
 	}
-	norm = strings.TrimPrefix(norm, "./")
-	if norm == cleanRoom {
-		return "", fmt.Errorf("room.write: 路径 %q 缺少文件名", raw)
-	}
-	norm = strings.TrimPrefix(norm, cleanRoom+"/")
-	sub := filepath.Clean(filepath.FromSlash(norm))
-	if !filepath.IsLocal(sub) || sub == "." {
-		return "", fmt.Errorf("room.write: 路径 %q 越出讨论室目录 %s", raw, cleanRoom)
-	}
-	wsRel := path.Join(cleanRoom, filepath.ToSlash(sub))
+	wsRel := path.Join(c.cfg.RoomDir, sub)
 	if c.workspaceDir == "" {
-		if c.memFiles == nil {
-			c.memFiles = make(map[string]string)
-		}
-		c.memFiles[wsRel] = text
 		return wsRel, nil
 	}
-	wsRoot, err := os.OpenRoot(c.workspaceDir)
+	root, err := os.OpenRoot(c.workspaceDir)
 	if err != nil {
 		return "", err
 	}
-	defer wsRoot.Close()
-	roomRel := filepath.FromSlash(cleanRoom)
-	if err := wsRoot.MkdirAll(roomRel, 0o755); err != nil {
+	defer root.Close()
+	if err := root.MkdirAll(filepath.FromSlash(path.Dir(wsRel)), 0o755); err != nil {
 		return "", err
 	}
-	roomRoot, err := wsRoot.OpenRoot(roomRel)
-	if err != nil {
-		return "", err
-	}
-	defer roomRoot.Close()
-	if dir := filepath.Dir(sub); dir != "." {
-		if err := roomRoot.MkdirAll(dir, 0o755); err != nil {
-			return "", err
-		}
-	}
-	if err := roomRoot.WriteFile(sub, []byte(text), 0o644); err != nil {
-		return "", err
-	}
-	return wsRel, nil
+	return wsRel, root.WriteFile(filepath.FromSlash(wsRel), []byte(text), 0o644)
 }
 
 func (c *Conn) handleScriptDone(done scriptDone) {

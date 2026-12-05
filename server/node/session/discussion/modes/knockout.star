@@ -76,7 +76,7 @@ def run(room):
 
             winners.append(a if a.id == win else b)
         alive = byes + winners
-        if not checkpoint(room):
+        if len(alive) > 1 and not checkpoint(room):
             return
 
 def finale(room):
@@ -86,5 +86,4 @@ def finale(room):
         "作为裁判，请对最终冠军方案作总结点评：1) 胜出关键优势；2) 淘汰方案中值得吸收的亮点；3) 落地实施建议。",
         see = "all",
     )
-    if res:
-        room.write("summary.md", res[0].text)
+    room.write("summary.md", res[0].text)

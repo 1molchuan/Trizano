@@ -462,7 +462,7 @@ func TestDefect4_ManagerCloseDuringCreateParticipantDoesNotDeadlock(t *testing.T
 	ws := &blockingWS{
 		paths: map[string]string{"workspaces/1": dir},
 		onPath: func(call int) {
-			if call == 2 { // 1st is createDiscussion, 2nd is CreateParticipant -> m.Create
+			if call == 3 { // 1st is createDiscussion, 2nd is startConn, 3rd is CreateParticipant -> m.Create
 				select {
 				case inCreate <- struct{}{}:
 				default:

@@ -228,7 +228,11 @@ func TestDryRunAllBuiltinModesCheckpoints(t *testing.T) {
 				name = id + "/human=true"
 			}
 			t.Run(name, func(t *testing.T) {
-				res, err := DryRun(mode, DryRunOptions{Seed: 1, HumanCheckpoints: human})
+				opts := DryRunOptions{Seed: 1, HumanCheckpoints: human}
+				if id == "knockout" { // two contenders finish in one round, which has no checkpoint
+					opts.Participants = []string{"claude", "codex", "opencode", "claude", "codex"}
+				}
+				res, err := DryRun(mode, opts)
 				if err != nil {
 					t.Fatalf("DryRun: %v", err)
 				}

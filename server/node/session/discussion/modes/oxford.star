@@ -36,5 +36,4 @@ def finale(room):
         "作为中立裁判，请审阅正反双方的完整交锋轨迹，分节输出：1) 双方共识；2) 核心争议与双方最强证据；3) 最终裁决与采纳建议。",
         see = "all",
     )
-    if res:
-        room.write("summary.md", res[0].text)
+    room.write("summary.md", res[0].text)

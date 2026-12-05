@@ -46,5 +46,4 @@ def finale(room):
         "请整理本次评审结论清单：1) 已确认采纳的修改项；2) 仍有分歧或待决策事项与各方证据；3) 评审结论与下一步。",
         see = "all",
     )
-    if res:
-        room.write("summary.md", res[0].text)
+    room.write("summary.md", res[0].text)
