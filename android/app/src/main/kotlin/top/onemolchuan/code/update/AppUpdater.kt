@@ -193,6 +193,7 @@ data class UpdateUiState(
     val checkOnStartup: Boolean,
     val lastCheckMs: Long,
     val phase: UpdatePhase = UpdatePhase.Idle,
+    val dismissedHubVersion: String? = null,
 ) {
     /** Non-null when an unskipped newer version warrants a badge on Home and Settings. */
     val badgeVersion: String? get() = when (val p = phase) {
@@ -228,6 +229,7 @@ class AppUpdater(context: Context) {
             currentVersionCode = pkgVersion.second,
             checkOnStartup = prefs.getBoolean(KEY_CHECK_ON_STARTUP, true),
             lastCheckMs = prefs.getLong(KEY_LAST_CHECK_MS, 0L),
+            dismissedHubVersion = prefs.getString(KEY_DISMISSED_HUB_VERSION, null),
         ),
     )
     val state: StateFlow<UpdateUiState> = _state.asStateFlow()
@@ -280,6 +282,12 @@ class AppUpdater(context: Context) {
     fun skipVersion(release: ReleaseInfo) {
         prefs.edit().putString(KEY_SKIPPED_VERSION, release.version).apply()
         _state.update { it.copy(phase = UpdatePhase.Available(release, skipped = true)) }
+    }
+
+    /** Hides the blue home-screen Hub upgrade banner for [version] only. */
+    fun dismissHubBanner(version: String) {
+        prefs.edit().putString(KEY_DISMISSED_HUB_VERSION, version).apply()
+        _state.update { it.copy(dismissedHubVersion = version) }
     }
 
     fun startDownload(release: ReleaseInfo) {
@@ -583,6 +591,7 @@ class AppUpdater(context: Context) {
         const val KEY_CHECK_ON_STARTUP = "check_on_startup"
         const val KEY_LAST_CHECK_MS = "last_check_ms"
         const val KEY_SKIPPED_VERSION = "skipped_version"
+        const val KEY_DISMISSED_HUB_VERSION = "dismissed_hub_version"
         const val DAILY_INTERVAL_MS = 24L * 60 * 60 * 1000
         const val PROGRESS_INTERVAL_NS = 150_000_000L
     }
