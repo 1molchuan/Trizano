@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.DropdownMenu
@@ -36,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +50,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import trizano.node.v1.Agent
 import trizano.node.v1.DiscussionConfig
 import trizano.node.v1.DiscussionEntry
@@ -867,8 +870,10 @@ fun DiscussionEntryCard(
     entry: DiscussionEntry,
     mode: DiscussionMode,
     onOpenSession: ((targetNodeId: String, targetSession: String) -> Unit)? = null,
+    onSaveAsPlan: (suspend (DiscussionEntry) -> Unit)? = null,
 ) {
     val extra = LocalExtra.current
+    val scope = rememberCoroutineScope()
     val isSynthesis = entry.kind == DiscussionEntryKind.DISCUSSION_ENTRY_KIND_SYNTHESIS
     val roleText = discussionRoleLabel(mode, entry.role)
     val stageText = discussionEntryStageLabel(entry)
@@ -876,20 +881,25 @@ fun DiscussionEntryCard(
     val statusText = discussionVoteStatusLabel(entry.status)
     val extraFields = discussionExtraFields(entry)
     val targetNode = entry.nodeId.ifBlank { nodeId }
+    var savingPlan by remember(entry.entryId) { mutableStateOf(false) }
 
     Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(CardShape)
-            .background(if (isSynthesis) ClaudeClay.copy(alpha = 0.08f) else extra.raised)
-            .border(
-                width = if (isSynthesis) 1.5.dp else 1.dp,
-                color = if (isSynthesis) ClaudeClay.copy(alpha = 0.45f) else extra.ring,
-                shape = CardShape,
-            )
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(CardShape)
+                .background(if (isSynthesis) ClaudeClay.copy(alpha = 0.08f) else extra.raised)
+                .border(
+                    width = if (isSynthesis) 1.5.dp else 1.dp,
+                    color = if (isSynthesis) ClaudeClay.copy(alpha = 0.45f) else extra.ring,
+                    shape = CardShape,
+                )
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
         // Header row: brand icon, participant name, role/round badges, jump to child session
         Row(
             Modifier.fillMaxWidth(),
@@ -1061,6 +1071,43 @@ fun DiscussionEntryCard(
             nodeId = nodeId,
             workspace = workspace,
         )
+
+            if (isSynthesis && onSaveAsPlan != null) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    PillChip(
+                        label = if (savingPlan) "保存中…" else "存为计划",
+                        onClick = {
+                            if (savingPlan) return@PillChip
+                            scope.launch {
+                                savingPlan = true
+                                try {
+                                    onSaveAsPlan(entry)
+                                } finally {
+                                    savingPlan = false
+                                }
+                            }
+                        },
+                        leading = { Icon(Icons.Outlined.BookmarkAdd, null, Modifier.size(14.dp), tint = ClaudeClay) },
+                        textColor = ClaudeClay,
+                        containerColor = ClaudeClay.copy(alpha = 0.12f),
+                        borderColor = ClaudeClay.copy(alpha = 0.35f),
+                    )
+                }
+            }
+        }
+
+        if (isSynthesis) {
+            Text(
+                text = "可继续发消息开始新一轮，或用 @成员 单独追问",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
     }
 }
 
