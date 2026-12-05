@@ -29,6 +29,7 @@ jobs:
     uses: ./.github/workflows/desktop-go.yml
     with:
       version: ${{ inputs.tag }}
+    secrets: inherit
 
   # Hub archives (trizano-carbon, trizano-h3 and the node programs in dist/)
   # for macOS and Linux machines that run the hub.

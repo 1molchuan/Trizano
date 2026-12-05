@@ -107,12 +107,13 @@ Pushing a `v*` tag triggers `.github/workflows/desktop.yml` to build and publish
 
 ### 1. Bump Client Versions
 
-Update both files in the release commit:
+Update the version files and release notes in the release commit:
 
 | Client | File | Field |
 |---|---|---|
 | Desktop (MyGo) | `desktop-go/mygo.json` | `"version"` |
 | Android | `android/app/build.gradle.kts` | `versionName` and incremented `versionCode` |
+| Release notes | `CHANGELOG.md` | Add a `## [<version>]` section (required by MyGo when signing desktop updates) |
 
 ### 2. Tagging, CI Jobs, and Artifact Names
 
@@ -121,14 +122,19 @@ After committing the version bump, push a `v<version>` tag (for example `v0.9.1`
 - **Desktop (MyGo, via `.github/workflows/desktop-go.yml`)**:
   - The Ubuntu runner runs three-platform `go vet` and `go test -race ./...` in `desktop-go/`, then cross-builds Linux packages (`.deb`, `.rpm`, `.tar.gz`, `install.sh`) and the Windows installer (`*-setup-*.exe`).
   - The macOS runner builds the `darwin/arm64` `.dmg`.
+  - When `MYGO_UPDATER_PRIVATE_KEY` is configured in repository Secrets, each platform job also signs and uploads its auto-update archive (`*.tar.gz`), delta patches (`*.delta`), and manifest (`update-*.json`) to the GitHub Release; without the secret, installers are still produced without update feeds.
   - Pushes to `main` touching `desktop-go/**` or `.github/workflows/desktop-go.yml` also trigger this workflow automatically (without creating a Release).
 - **Hub tarballs (`build-hub`)**: Runs `make hub-release` on `ubuntu-latest`, producing `trizano_<version>_<os>_<arch>.tar.gz` for `linux/amd64`, `linux/arm64`, `darwin/arm64`, and `darwin/amd64` (each containing `trizano-carbon`, `trizano-h3`, and the 6-platform `dist/` directory).
 - **Android Release APK (`build-android`)**: Runs `./gradlew :app:assembleRelease` with JDK 17 on `ubuntu-latest`, outputting `trizano_<version>_android.apk`.
 
-### 3. Android Signing Secrets
+### 3. Signing Secrets
 
-To support in-place APK upgrades without reinstalling on phones, configure a persistent signing keystore in GitHub repository Secrets:
-
-- `ANDROID_KEYSTORE_BASE64`: Base64-encoded keystore file; CI decodes it to a temporary path and exports `ANDROID_KEYSTORE_PATH`.
-- `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`: Optional; when unset, `android/app/build.gradle.kts` defaults to `"android"`, `"androiddebugkey"`, and `"android"` respectively.
-- If `ANDROID_KEYSTORE_BASE64` is not set, release builds automatically fall back to signing with the debug keystore.
+- **Desktop Auto-Update Key (MyGo)**:
+  - Generate an Ed25519 key pair with `go run github.com/egoist/mygo/cmd/mygo@v0.11.1 keygen`.
+  - Commit the public key (`mygo-update.pub`) into `desktop-go/mygo.json` under `updates.publicKey`.
+  - Store the private key (`mygo-update.key`) in GitHub repository Secret `MYGO_UPDATER_PRIVATE_KEY` (and keep an offline backup; never commit it). `.github/workflows/desktop.yml` forwards it via `secrets: inherit`.
+- **Android Signing Keystore**:
+  - To support in-place APK upgrades without reinstalling on phones, configure a persistent signing keystore in GitHub repository Secrets:
+  - `ANDROID_KEYSTORE_BASE64`: Base64-encoded keystore file; CI decodes it to a temporary path and exports `ANDROID_KEYSTORE_PATH`.
+  - `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`: Optional; when unset, `android/app/build.gradle.kts` defaults to `"android"`, `"androiddebugkey"`, and `"android"` respectively.
+  - If `ANDROID_KEYSTORE_BASE64` is not set, release builds automatically fall back to signing with the debug keystore.

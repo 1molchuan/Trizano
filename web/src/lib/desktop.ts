@@ -289,6 +289,40 @@ export async function desktopSetWindowTheme(theme: "light" | "dark" | "system"):
   await desktopRequest("/_desktop/window-theme", { body: { theme } });
 }
 
+export type DesktopUpdateStatus = "idle" | "available" | "ready" | "unsupported";
+
+export interface DesktopUpdateState {
+  currentVersion: string;
+  availableVersion?: string;
+  status: DesktopUpdateStatus;
+  automaticChecks: boolean;
+  automaticDownloads: boolean;
+  lastCheck?: string;
+  pendingRestart?: boolean;
+  runningTasks?: number;
+}
+
+export type DesktopRelaunchAction = "now" | "wait" | "cancel";
+
+export function getDesktopUpdate(): Promise<DesktopUpdateState> {
+  return desktopRequest<DesktopUpdateState>("/_desktop/update");
+}
+
+export function checkDesktopUpdate(): Promise<DesktopUpdateState> {
+  return desktopRequest<DesktopUpdateState>("/_desktop/update/check", { method: "POST" });
+}
+
+export function setDesktopUpdateSettings(opts: {
+  automaticChecks?: boolean;
+  automaticDownloads?: boolean;
+}): Promise<DesktopUpdateState> {
+  return desktopRequest<DesktopUpdateState>("/_desktop/update/settings", { body: opts });
+}
+
+export function relaunchDesktopUpdate(action: DesktopRelaunchAction = "now"): Promise<DesktopUpdateState> {
+  return desktopRequest<DesktopUpdateState>("/_desktop/update/relaunch", { body: { action } });
+}
+
 export function onDesktopDragMouseDown(e: MouseEvent<HTMLElement>) {
   if (!isDesktop() || e.button !== 0 || e.detail >= 2) return;
   const target = e.target as HTMLElement | null;

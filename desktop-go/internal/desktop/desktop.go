@@ -81,6 +81,54 @@ type Standalone interface {
 	// AutoApprove approves a pending 6-digit pairing code against the running
 	// in-process Hub.
 	AutoApprove(ctx context.Context, code string) error
+	// RunningTurns returns the count of sessions currently running on the
+	// standalone local node (0 when standalone is stopped or unreachable).
+	RunningTurns(ctx context.Context) int
+}
+
+// UpdateStatus reports the desktop auto-updater state for /_desktop/update.
+type UpdateStatus string
+
+const (
+	UpdateStatusIdle        UpdateStatus = "idle"
+	UpdateStatusAvailable   UpdateStatus = "available"
+	UpdateStatusReady       UpdateStatus = "ready"
+	UpdateStatusUnsupported UpdateStatus = "unsupported"
+)
+
+// UpdateState is the JSON payload returned by /_desktop/update endpoints.
+type UpdateState struct {
+	CurrentVersion     string       `json:"currentVersion"`
+	AvailableVersion   string       `json:"availableVersion,omitempty"`
+	Status             UpdateStatus `json:"status"`
+	AutomaticChecks    bool         `json:"automaticChecks"`
+	AutomaticDownloads bool         `json:"automaticDownloads"`
+	LastCheck          string       `json:"lastCheck,omitempty"`
+	PendingRestart     bool         `json:"pendingRestart,omitempty"`
+	RunningTasks       int          `json:"runningTasks,omitempty"`
+}
+
+// UpdateSettings is the JSON payload accepted by POST /_desktop/update/settings.
+type UpdateSettings struct {
+	AutomaticChecks    *bool `json:"automaticChecks,omitempty"`
+	AutomaticDownloads *bool `json:"automaticDownloads,omitempty"`
+}
+
+// RelaunchAction selects how POST /_desktop/update/relaunch proceeds.
+type RelaunchAction string
+
+const (
+	RelaunchNow    RelaunchAction = "now"
+	RelaunchWait   RelaunchAction = "wait"
+	RelaunchCancel RelaunchAction = "cancel"
+)
+
+// Updater bridges /_desktop/update* control calls to MyGo's updater plugin.
+type Updater interface {
+	State() UpdateState
+	Check()
+	SetSettings(UpdateSettings)
+	Relaunch(RelaunchAction) error
 }
 
 // ForwardEntry is the JSON shape for an active preview port forward
@@ -123,6 +171,7 @@ type Runtime struct {
 	DeviceTitle string
 	Secret      string
 	Native      NativeHooks
+	Updater     Updater
 }
 
 // Snapshot builds the /_desktop/state payload and syncs the tray's local web URL.

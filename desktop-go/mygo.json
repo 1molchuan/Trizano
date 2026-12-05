@@ -6,6 +6,11 @@
   "icon": "./icon.png",
   "main": "./cmd/trizano",
   "out": "build",
+  "updates": {
+    "publicKey": "d8rQxG01RiyEHNZGJOqJZJUGpzXOCsvgu3mUdvMtpPw=",
+    "github": "1molchuan/Trizano",
+    "changelog": "../CHANGELOG.md"
+  },
   "macos": {
     "minimumSystemVersion": "12.0",
     "infoPlist": {
