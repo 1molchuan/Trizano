@@ -75,11 +75,7 @@ export function modeHasWriteScope(mode: DiscussionMode): boolean {
 
 /** Picks `base` or `base #2`, `base #3`, ... skipping any name already in `existing`. */
 export function uniqueParticipantName(base: string, existing: Iterable<string>): string {
-  const used = new Set<string>();
-  for (const name of existing) {
-    const trimmed = name.trim();
-    if (trimmed !== "") used.add(trimmed);
-  }
+  const used = new Set(Array.from(existing, (n) => n.trim()));
   if (!used.has(base)) return base;
   for (let n = 2; ; n++) {
     const candidate = `${base} #${n}`;
