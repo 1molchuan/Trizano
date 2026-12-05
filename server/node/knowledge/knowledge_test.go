@@ -275,16 +275,16 @@ func TestListAgentMemory(t *testing.T) {
 	}
 
 	want := map[key]bool{
-		{"claude", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_GLOBAL, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.ToSlash(filepath.Join(home, ".claude", "CLAUDE.md"))}:                                             true,
-		{"claude", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_PROJECT, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.ToSlash(filepath.Join(wsDir, "CLAUDE.md"))}:                                                       false,
-		{"claude", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_PROJECT, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.ToSlash(filepath.Join(wsDir, "CLAUDE.local.md"))}:                                                 true,
-		{"claude", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_PROJECT, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_RULE, filepath.ToSlash(filepath.Join(wsDir, ".claude", "rules", "style.md"))}:                                          true,
+		{"claude", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_GLOBAL, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.ToSlash(filepath.Join(home, ".claude", "CLAUDE.md"))}:                                                 true,
+		{"claude", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_PROJECT, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.ToSlash(filepath.Join(wsDir, "CLAUDE.md"))}:                                                          false,
+		{"claude", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_PROJECT, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.ToSlash(filepath.Join(wsDir, "CLAUDE.local.md"))}:                                                    true,
+		{"claude", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_PROJECT, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_RULE, filepath.ToSlash(filepath.Join(wsDir, ".claude", "rules", "style.md"))}:                                               true,
 		{"claude", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_PROJECT, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_MEMORY, filepath.ToSlash(filepath.Join(home, ".claude", "projects", encodeClaudeProjectPath(wsDir), "memory", "prefs.md"))}: true,
-		{"codex", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_GLOBAL, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.ToSlash(filepath.Join(home, ".codex", "AGENTS.md"))}:                                                false,
-		{"codex", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_PROJECT, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.ToSlash(filepath.Join(wsDir, "AGENTS.md"))}:                                                        true,
-		{"antigravity", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_GLOBAL, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.ToSlash(filepath.Join(home, ".gemini", "GEMINI.md"))}:                                       false,
-		{"antigravity", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_PROJECT, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.ToSlash(filepath.Join(wsDir, "GEMINI.md"))}:                                                false,
-		{"opencode", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_GLOBAL, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.ToSlash(filepath.Join(home, ".config", "opencode", "AGENTS.md"))}:                              false,
+		{"codex", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_GLOBAL, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.ToSlash(filepath.Join(home, ".codex", "AGENTS.md"))}:                                                   false,
+		{"codex", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_PROJECT, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.ToSlash(filepath.Join(wsDir, "AGENTS.md"))}:                                                           true,
+		{"antigravity", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_GLOBAL, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.ToSlash(filepath.Join(home, ".gemini", "GEMINI.md"))}:                                            false,
+		{"antigravity", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_PROJECT, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.ToSlash(filepath.Join(wsDir, "GEMINI.md"))}:                                                     false,
+		{"opencode", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_GLOBAL, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.ToSlash(filepath.Join(home, ".config", "opencode", "AGENTS.md"))}:                                   false,
 	}
 	if len(found) != len(want) {
 		t.Fatalf("got %d files (%+v), want %d", len(found), got, len(want))

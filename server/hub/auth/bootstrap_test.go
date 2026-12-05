@@ -19,9 +19,9 @@ import (
 
 type emptyRoster struct{}
 
-func (emptyRoster) Current() *roster.Roster                { return &roster.Roster{} }
-func (emptyRoster) Admit(*rosterv1.Member) error           { return nil }
-func (emptyRoster) Remove(rosterv1.Role, string) error     { return nil }
+func (emptyRoster) Current() *roster.Roster            { return &roster.Roster{} }
+func (emptyRoster) Admit(*rosterv1.Member) error       { return nil }
+func (emptyRoster) Remove(rosterv1.Role, string) error { return nil }
 
 func TestBootstrapExpiredFallsBackToNormalPairing(t *testing.T) {
 	dir := t.TempDir()
