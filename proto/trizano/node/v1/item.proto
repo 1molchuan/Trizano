@@ -400,6 +400,8 @@ message DiscussionGraph {
   float height = 6;
   repeated GraphNode nodes = 7;
   repeated GraphEdge edges = 8;
+  // Workspace-relative paths written by room.write during this run.
+  repeated string artifacts = 9;
 }
 
 message GraphNode {
@@ -408,7 +410,8 @@ message GraphNode {
   string kind = 2;
   string title = 3;
   string subtitle = 4;
-  // "active" | "done" | "failed" | "winner" | "eliminated" | "highlight"
+  // "active" | "done" | "failed" | "winner" | "eliminated" | "highlight" |
+  // "pending" (a stage the run has not reached yet, from the dry-run plan)
   string state = 5;
   // Brand icon for entry nodes.
   string agent = 6;

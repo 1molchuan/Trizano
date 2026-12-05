@@ -2827,12 +2827,14 @@ type DiscussionGraph struct {
 	// Stage visit titles in order, for the collapsed card.
 	Stages []string `protobuf:"bytes,2,rep,name=stages,proto3" json:"stages,omitempty"`
 	// Index into stages; -1 before the first stage and once the run ended.
-	ActiveStage   int32        `protobuf:"varint,3,opt,name=active_stage,json=activeStage,proto3" json:"active_stage,omitempty"`
-	EntryCount    int32        `protobuf:"varint,4,opt,name=entry_count,json=entryCount,proto3" json:"entry_count,omitempty"`
-	Width         float32      `protobuf:"fixed32,5,opt,name=width,proto3" json:"width,omitempty"`
-	Height        float32      `protobuf:"fixed32,6,opt,name=height,proto3" json:"height,omitempty"`
-	Nodes         []*GraphNode `protobuf:"bytes,7,rep,name=nodes,proto3" json:"nodes,omitempty"`
-	Edges         []*GraphEdge `protobuf:"bytes,8,rep,name=edges,proto3" json:"edges,omitempty"`
+	ActiveStage int32        `protobuf:"varint,3,opt,name=active_stage,json=activeStage,proto3" json:"active_stage,omitempty"`
+	EntryCount  int32        `protobuf:"varint,4,opt,name=entry_count,json=entryCount,proto3" json:"entry_count,omitempty"`
+	Width       float32      `protobuf:"fixed32,5,opt,name=width,proto3" json:"width,omitempty"`
+	Height      float32      `protobuf:"fixed32,6,opt,name=height,proto3" json:"height,omitempty"`
+	Nodes       []*GraphNode `protobuf:"bytes,7,rep,name=nodes,proto3" json:"nodes,omitempty"`
+	Edges       []*GraphEdge `protobuf:"bytes,8,rep,name=edges,proto3" json:"edges,omitempty"`
+	// Workspace-relative paths written by room.write during this run.
+	Artifacts     []string `protobuf:"bytes,9,rep,name=artifacts,proto3" json:"artifacts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2923,6 +2925,13 @@ func (x *DiscussionGraph) GetEdges() []*GraphEdge {
 	return nil
 }
 
+func (x *DiscussionGraph) GetArtifacts() []string {
+	if x != nil {
+		return x.Artifacts
+	}
+	return nil
+}
+
 type GraphNode struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -2930,7 +2939,8 @@ type GraphNode struct {
 	Kind     string `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
 	Title    string `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
 	Subtitle string `protobuf:"bytes,4,opt,name=subtitle,proto3" json:"subtitle,omitempty"`
-	// "active" | "done" | "failed" | "winner" | "eliminated" | "highlight"
+	// "active" | "done" | "failed" | "winner" | "eliminated" | "highlight" |
+	// "pending" (a stage the run has not reached yet, from the dry-run plan)
 	State string `protobuf:"bytes,5,opt,name=state,proto3" json:"state,omitempty"`
 	// Brand icon for entry nodes.
 	Agent string `protobuf:"bytes,6,opt,name=agent,proto3" json:"agent,omitempty"`
@@ -3314,7 +3324,7 @@ const file_trizano_node_v1_item_proto_rawDesc = "" +
 	"\x05agent\x18\x03 \x01(\tR\x05agent\x12\x17\n" +
 	"\anode_id\x18\x04 \x01(\tR\x06nodeId\x12\x18\n" +
 	"\asession\x18\x05 \x01(\tR\asession\x12\x14\n" +
-	"\x05state\x18\x06 \x01(\tR\x05state\"\x96\x02\n" +
+	"\x05state\x18\x06 \x01(\tR\x05state\"\xb4\x02\n" +
 	"\x0fDiscussionGraph\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x16\n" +
 	"\x06stages\x18\x02 \x03(\tR\x06stages\x12!\n" +
@@ -3324,7 +3334,8 @@ const file_trizano_node_v1_item_proto_rawDesc = "" +
 	"\x05width\x18\x05 \x01(\x02R\x05width\x12\x16\n" +
 	"\x06height\x18\x06 \x01(\x02R\x06height\x120\n" +
 	"\x05nodes\x18\a \x03(\v2\x1a.trizano.node.v1.GraphNodeR\x05nodes\x120\n" +
-	"\x05edges\x18\b \x03(\v2\x1a.trizano.node.v1.GraphEdgeR\x05edges\"\xf8\x01\n" +
+	"\x05edges\x18\b \x03(\v2\x1a.trizano.node.v1.GraphEdgeR\x05edges\x12\x1c\n" +
+	"\tartifacts\x18\t \x03(\tR\tartifacts\"\xf8\x01\n" +
 	"\tGraphNode\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x14\n" +

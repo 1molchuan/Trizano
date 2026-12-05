@@ -127,6 +127,9 @@ message Session {
   // of KnowledgeService). The agent gets their text with the next message
   // after the set changed; other sessions of the workspace do not.
   repeated string knowledge_pins = 33;
+  // Workspace-relative globs a read_only discussion participant may still
+  // edit (its role's `write` with {room} expanded). Empty: fully read-only.
+  repeated string write_scope = 34;
 }
 
 message DiscussionConfig {
@@ -143,6 +146,13 @@ message DiscussionConfig {
   string chair_participant_id = 6;
   // Resolved mode frozen at creation (including script_source).
   DiscussionMode mode_snapshot = 7;
+  // Pause after every round and let the user continue, ask participants or
+  // stop; scripts read it as room.human.
+  bool human_checkpoints = 8;
+  // Workspace-relative directory of this room, e.g.
+  // ".trizano/discussions/2026-12-05-keor4ugj5lxfheeq"; set by the node at
+  // creation, created lazily on the first write.
+  string room_dir = 9;
 }
 
 message DiscussionMode {
@@ -166,6 +176,9 @@ message DiscussionRole {
   int32 min_count = 6;
   // 0 means unlimited.
   int32 max_count = 7;
+  // Workspace-relative globs a read-only role may edit; "{room}" expands to
+  // DiscussionConfig.room_dir. Ignored when can_edit is set.
+  repeated string write = 8;
 }
 
 message DiscussionBudget {
