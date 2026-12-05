@@ -3,6 +3,7 @@ import { useEffect, useMemo } from "react";
 import { createStore, useStore, type StoreApi } from "zustand";
 
 import type { Entry, Pairing } from "@trizano/proto/hub/v1/auth";
+import type { HubUpdate } from "@trizano/proto/hub/v1/hub";
 import type { Node, NodeEnrollment } from "@trizano/proto/hub/v1/node";
 import type { Agent, SlashCommand } from "@trizano/proto/node/v1/agent";
 import type { BrowserTab } from "@trizano/proto/node/v1/browser";
@@ -64,6 +65,12 @@ export interface AppState {
   rosterRev: number;
   /** Latest desktop bridge state snapshot, refreshed on entry hello. */
   desktopState: DesktopState | null;
+  /** Entry self-update status from HubService; null before loaded or when hubTooOld is true. */
+  hubUpdate: HubUpdate | null;
+  /** True when the entry lacks HubService (GetHubUpdate returned Unimplemented). */
+  hubTooOld: boolean;
+  /** Target version the user asked this client to upgrade the hub to, until reconnect confirms it. */
+  upgradingTo: string | null;
 }
 
 const initialState: AppState = {
@@ -77,6 +84,9 @@ const initialState: AppState = {
   entries: [],
   rosterRev: 0,
   desktopState: null,
+  hubUpdate: null,
+  hubTooOld: false,
+  upgradingTo: null,
 };
 
 const store = createStore<AppState>(() => initialState);

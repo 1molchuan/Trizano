@@ -1,6 +1,7 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 
 import type { Event as HubEvent } from "@trizano/proto/hub/v1/event";
+import type { HubUpdate } from "@trizano/proto/hub/v1/hub";
 import { NodeState, type Node } from "@trizano/proto/hub/v1/node";
 import type { Event as NodeEvent } from "@trizano/proto/node/v1/event";
 import type { GetSessionViewResponse, Session } from "@trizano/proto/node/v1/session";
@@ -142,6 +143,9 @@ async function applyHubEvent(ev: HubEvent, cursors: Cursors, desktop: { lastOrig
     case "roster":
       await refreshEntries(true);
       break;
+    case "hubUpdate":
+      applyHubUpdate(ev.kind.value.update!);
+      break;
   }
   cursors.entry!.seq = ev.seq;
 }
@@ -170,12 +174,13 @@ async function refreshDesktopState(desktop: { lastOrigin?: string }) {
   desktop.lastOrigin = active.currentOrigin;
 }
 
-/** Reloads the entry's own state: its nodes, pairings and enrollments. Each node's state goes by that node's hello. */
+/** Reloads the entry's own state: its nodes, pairings, enrollments and hub update status. Each node's state goes by that node's hello. */
 async function reloadEntry() {
-  const [{ nodes }, { pairings }, { enrollments }] = await Promise.all([
+  const [{ nodes }, { pairings }, { enrollments }, hubUpdateResult] = await Promise.all([
     hub.nodes.listNodes({}),
     hub.devices.listPairings({}),
     hub.nodes.listNodeEnrollments({}),
+    fetchHubUpdate(),
   ]);
   const entryHost = nodes.find((n) => n.entryHost);
   if (entryHost) moveLocalPrefs(nodeIdOf(entryHost.name));
@@ -190,6 +195,46 @@ async function reloadEntry() {
       }),
     ),
   }));
+  if (hubUpdateResult.tooOld) {
+    useAppStore.setState({ hubUpdate: null, hubTooOld: true, upgradingTo: null });
+  } else if (hubUpdateResult.update) {
+    applyHubUpdate(hubUpdateResult.update, true);
+  }
+}
+
+async function fetchHubUpdate(): Promise<{ tooOld: true } | { tooOld: false; update?: HubUpdate }> {
+  try {
+    const { update } = await hub.hub.getHubUpdate({});
+    return { tooOld: false, update };
+  } catch (err) {
+    if (ConnectError.from(err).code === Code.Unimplemented) return { tooOld: true };
+    throw err;
+  }
+}
+
+/** Stores a HubUpdate snapshot and toasts once when an upgrade started on this client reaches its target version. */
+export function applyHubUpdate(update: HubUpdate, fromReload = false) {
+  const target = useAppStore.getState().upgradingTo;
+  let nextUpgradingTo = target;
+  if (target && update.currentVersion === target) {
+    toast(`Hub 已升级到 ${target}`, undefined, { tone: "success" });
+    nextUpgradingTo = null;
+  } else if (target && !update.upgrading && (update.upgradeError || fromReload)) {
+    nextUpgradingTo = null;
+  }
+  useAppStore.setState({ hubUpdate: update, hubTooOld: false, upgradingTo: nextUpgradingTo });
+}
+
+/** Asks the hub to check GitHub for a newer release now. */
+export async function checkHubUpdate() {
+  const { update } = await hub.hub.checkHubUpdate({});
+  if (update) applyHubUpdate(update);
+}
+
+/** Starts upgrading the hub to version and remembers it so reconnect confirms completion. */
+export async function upgradeHub(version: string) {
+  await hub.hub.upgradeHub({ version });
+  useAppStore.setState({ upgradingTo: version });
 }
 
 /** Reloads nodes, each on its own: one that cannot be reached stays behind, and the stream goes on for the others. */
