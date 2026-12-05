@@ -4,8 +4,6 @@
 // again replaces it.
 package service
 
-import "errors"
-
 // Unit is one background program.
 type Unit struct {
 	// "trizano-carbon" or "trizano-h3": the unit, agent or task name.
@@ -26,17 +24,15 @@ type Status struct {
 	Linger bool
 }
 
-var errTODO = errors.New("service: not implemented (plan v0.11 package C)")
-
 // Install writes the unit, enables it and (re)starts it.
-func Install(u Unit) error { return errTODO }
+func Install(u Unit) error { return installPlatform(u) }
 
 // Uninstall stops the unit and removes it. Removing a missing unit is not an error.
-func Uninstall(name string) error { return errTODO }
+func Uninstall(name string) error { return uninstallPlatform(name) }
 
 // Query reports the unit's state.
-func Query(name string) (Status, error) { return Status{}, errTODO }
+func Query(name string) (Status, error) { return queryPlatform(name) }
 
 // Logs shows the unit's log on stdout: the last lines, then new ones while
 // follow is set, until the caller is interrupted.
-func Logs(name string, lines int, follow bool) error { return errTODO }
+func Logs(name string, lines int, follow bool) error { return logsPlatform(name, lines, follow) }
