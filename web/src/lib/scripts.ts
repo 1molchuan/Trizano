@@ -107,7 +107,7 @@ export async function runScript(
     return;
   }
   const running = Object.values(useAppStore.getState().nodes[nodeId]!.terminals).find(
-    (t) => t.workspace === workspace.name && t.script === script.id && t.state === TerminalState.RUNNING,
+    (t) => t.docked && t.workspace === workspace.name && t.script === script.id && t.state === TerminalState.RUNNING,
   );
   if (running) return showTerminal(scope, key, running.name);
   const res = await attempt(`无法运行「${script.name}」`, () =>
