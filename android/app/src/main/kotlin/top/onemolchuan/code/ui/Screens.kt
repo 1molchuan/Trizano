@@ -102,6 +102,7 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
     var discModeId by rememberSaveable { mutableStateOf("") }
     var discTitle by rememberSaveable { mutableStateOf("") }
     var discMaxRounds by rememberSaveable { mutableStateOf(3) }
+    var discHumanCheckpoints by rememberSaveable { mutableStateOf(false) }
     var discParticipants by remember(nodeId) { mutableStateOf<List<DraftDiscussionParticipant>>(emptyList()) }
     var discChairId by remember(nodeId) { mutableStateOf("") }
     var appliedModeId by remember(nodeId) { mutableStateOf("") }
@@ -163,7 +164,7 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
             val fresh = defaultDiscussionParticipants(m, agents)
             discParticipants = fresh
             discChairId = defaultDiscussionChairId(m, fresh)
-            discMaxRounds = m.defaults.maxRounds
+            discMaxRounds = if (discHumanCheckpoints) maxRoundsCapForMode(m) else m.defaults.maxRounds
             appliedModeId = m.id
         }
     }
@@ -175,6 +176,7 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
         chosenWorkspace,
         selectedDiscMode?.id,
         discMaxRounds,
+        discHumanCheckpoints,
         discChairId,
         discParticipants,
     ) {
@@ -194,7 +196,13 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
             val res = hub.node(nid).sessions.previewDiscussion(
                 previewDiscussionRequest {
                     this.workspace = ws
-                    this.discussion = buildDiscussionConfig(modeObj.id, discMaxRounds, discChairId, discParticipants)
+                    this.discussion = buildDiscussionConfig(
+                        modeObj.id,
+                        discMaxRounds,
+                        discChairId,
+                        discParticipants,
+                        discHumanCheckpoints,
+                    )
                 },
             ).getOrThrow()
             previewGraph = res.graph
@@ -316,6 +324,7 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
                         selectedMode = selectedDiscMode,
                         title = discTitle,
                         maxRounds = discMaxRounds,
+                        humanCheckpoints = discHumanCheckpoints,
                         chairId = discChairId,
                         participants = discParticipants,
                         previewGraph = previewGraph,
@@ -324,7 +333,7 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
                         onSelectMode = { nextMode ->
                             discModeId = nextMode.id
                             appliedModeId = nextMode.id
-                            discMaxRounds = nextMode.defaults.maxRounds
+                            discMaxRounds = if (discHumanCheckpoints) maxRoundsCapForMode(nextMode) else nextMode.defaults.maxRounds
                             val fresh = defaultDiscussionParticipants(nextMode, agents)
                             discParticipants = fresh
                             discChairId = defaultDiscussionChairId(nextMode, fresh)
@@ -342,6 +351,12 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
                         },
                         onTitleChange = { discTitle = it },
                         onMaxRoundsChange = { discMaxRounds = it },
+                        onHumanCheckpointsChange = { enabled ->
+                            discHumanCheckpoints = enabled
+                            selectedDiscMode?.let { m ->
+                                discMaxRounds = if (enabled) maxRoundsCapForMode(m) else m.defaults.maxRounds
+                            }
+                        },
                         onChairChange = { discChairId = it },
                         onParticipantsChange = { discParticipants = it },
                     )
@@ -486,7 +501,13 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
                             this.title = discTitle.trim()
                             this.text = text
                             this.attachments += attachments
-                            this.discussion = buildDiscussionConfig(modeObj.id, discMaxRounds, discChairId, discParticipants)
+                            this.discussion = buildDiscussionConfig(
+                                modeObj.id,
+                                discMaxRounds,
+                                discChairId,
+                                discParticipants,
+                                discHumanCheckpoints,
+                            )
                         }).getOrThrow().session
                     } else {
                         hub.node(targetNode).sessions.createSession(createSessionRequest {
@@ -513,7 +534,11 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
         ) {
             if (discussionMode) {
                 selectedDiscMode?.let { modeObj ->
-                    val writableSuffix = if (discussionModeCanEdit(modeObj)) " · 可写" else ""
+                    val writableSuffix = when {
+                        discussionModeCanEdit(modeObj) -> " · 可写"
+                        discussionModeScopedWrite(modeObj) -> " · 限定可写"
+                        else -> ""
+                    }
                     PillChip(
                         label = "${modeObj.title} · ${discParticipants.size}人$writableSuffix · 最多 ${discMaxRounds} 轮",
                         onClick = {},

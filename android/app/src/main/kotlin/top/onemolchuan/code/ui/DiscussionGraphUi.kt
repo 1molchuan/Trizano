@@ -9,12 +9,15 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +34,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -95,12 +99,14 @@ private const val GRAPH_NARROW_MIN_INITIAL_SCALE = 0.7f
  * Collapsed discussion tree card reused in both the timeline (per-run tree)
  * and the room setup page (debounced flow preview).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DiscussionGraphCard(
     graph: DiscussionGraph?,
     nodeId: String? = null,
     onJumpToItem: ((String) -> Unit)? = null,
     onOpenSession: ((targetNodeId: String, targetSession: String) -> Unit)? = null,
+    onOpenFile: ((String) -> Unit)? = null,
     title: String = "讨论树",
     note: String? = null,
     buttonLabel: String = "查看讨论树",
@@ -207,7 +213,11 @@ fun DiscussionGraphCard(
                             )
                             .border(
                                 1.dp,
-                                if (active) ClaudeClay.copy(alpha = 0.55f) else extra.ring,
+                                when {
+                                    active -> ClaudeClay.copy(alpha = 0.55f)
+                                    completed -> extra.ring
+                                    else -> extra.ring.copy(alpha = 0.55f)
+                                },
                                 CircleShape,
                             )
                             .padding(horizontal = 9.dp, vertical = 3.dp),
@@ -231,6 +241,56 @@ fun DiscussionGraphCard(
             }
         } else if (loading) {
             Muted("正在生成流程预览…")
+        }
+
+        if (hasGraph && graph!!.artifactsCount > 0) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    "产出：",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    for (path in graph.artifactsList) {
+                        val label = path.substringAfterLast('/').ifBlank { path }
+                        Row(
+                            Modifier
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surface)
+                                .border(1.dp, extra.ring, CircleShape)
+                                .then(
+                                    if (onOpenFile != null) Modifier.clickable { onOpenFile(path) }
+                                    else Modifier,
+                                )
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                Icons.Outlined.Description,
+                                contentDescription = null,
+                                modifier = Modifier.size(12.dp),
+                                tint = if (onOpenFile != null) ClaudeClay else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (onOpenFile != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -463,10 +523,15 @@ fun DiscussionGraphDialog(
                                 moveTo(x1, y1)
                                 cubicTo(midX, y1, midX, y2, x2, y2)
                             }
+                            val pendingEdge = to.state == "pending"
                             drawPath(
                                 path = p,
-                                color = treeEdgeColor,
-                                style = Stroke(width = 1.5f * u, cap = StrokeCap.Round),
+                                color = if (pendingEdge) treeEdgeColor.copy(alpha = treeEdgeColor.alpha * 0.65f) else treeEdgeColor,
+                                style = Stroke(
+                                    width = 1.5f * u,
+                                    cap = StrokeCap.Round,
+                                    pathEffect = if (pendingEdge) groupDash else null,
+                                ),
                             )
                         }
 
@@ -888,6 +953,12 @@ private fun resolveNodeColors(
         }
         "eliminated" -> {
             alpha = 0.48f
+        }
+        "pending" -> {
+            fill = cs.surface.copy(alpha = 0.5f)
+            stroke = cs.onSurfaceVariant.copy(alpha = 0.55f)
+            dashed = true
+            alpha = 0.6f
         }
         "highlight" -> {
             fill = ClaudeClay.copy(alpha = 0.12f)
