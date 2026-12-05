@@ -127,6 +127,7 @@ func (m *Manager) reattachTmux(rec store.StoredTerminal) error {
 		agent:        rec.Agent,
 		script:       rec.Script,
 		shell:        rec.Shell,
+		docked:       rec.Docked,
 		tmuxSession:  rec.TmuxSession,
 		tmuxExitFile: m.tmuxExitFile(rec.ID),
 		resizeTmux:   m.resizeTmuxWindow,
@@ -166,6 +167,7 @@ type Terminal struct {
 	agent        string
 	script       string
 	shell        string
+	docked       bool
 	tmuxSession  string // non-empty when backed by a persistent tmux session
 	tmuxExitFile string
 	resizeTmux   func(session string, ws size)
@@ -209,6 +211,8 @@ type Spec struct {
 	Command string
 	// Shell, when set, names a shell id from ListShells. Empty uses the default.
 	Shell string
+	// Docked marks terminals opened in a session's terminal pane or IDE panel.
+	Docked bool
 }
 
 // Create starts the requested (or default) shell in spec.Dir, or the agent's CLI,
@@ -324,6 +328,7 @@ func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
 		agent:        spec.Agent.GetId(),
 		script:       spec.Script.GetId(),
 		shell:        shellID,
+		docked:       spec.Docked,
 		tmuxSession:  tmuxSession,
 		tmuxExitFile: tmuxExitFile,
 		resizeTmux:   m.resizeTmuxWindow,
@@ -350,6 +355,7 @@ func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
 			Shell:       t.shell,
 			TmuxSession: tmuxSession,
 			CreateTime:  now.UnixNano(),
+			Docked:      t.docked,
 		}); perr != nil {
 			slog.Warn("persist tmux terminal metadata", "id", id, "err", perr)
 		}
@@ -413,6 +419,7 @@ func (m *Manager) Rename(name, title string) (*nodev1.Terminal, error) {
 			Shell:       t.shell,
 			TmuxSession: tmux,
 			CreateTime:  t.created.UnixNano(),
+			Docked:      t.docked,
 		})
 	}
 	snapshot := t.proto()
@@ -583,6 +590,7 @@ func (t *Terminal) proto() *nodev1.Terminal {
 		CreateTime:      timestamppb.New(t.created),
 		Script:          t.script,
 		Shell:           t.shell,
+		Docked:          t.docked,
 		Persistent:      t.tmuxSession != "",
 		Attention:       t.attention,
 		AttentionReason: t.attentionReason,

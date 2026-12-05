@@ -77,12 +77,15 @@ func TestTmuxPersistenceAcrossRestart(t *testing.T) {
 	m1 := NewManager(func(*nodev1.Event) {})
 	m1.EnablePersistence(st, sock)
 
-	created, err := m1.Create(Spec{Workspace: "workspaces/w", Dir: dir})
+	created, err := m1.Create(Spec{Workspace: "workspaces/w", Dir: dir, Docked: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !created.Persistent {
 		t.Fatalf("expected persistent tmux terminal")
+	}
+	if _, err := m1.Rename(created.Name, "构建"); err != nil {
+		t.Fatal(err)
 	}
 	// Simulate daemon hot-upgrade: Close detaches without killing tmux session.
 	m1.Close()
@@ -93,8 +96,9 @@ func TestTmuxPersistenceAcrossRestart(t *testing.T) {
 	defer m2.Close()
 
 	list := m2.List()
-	if len(list) != 1 || list[0].Name != created.Name || !list[0].Persistent || list[0].State != nodev1.TerminalState_TERMINAL_STATE_RUNNING {
-		t.Fatalf("restored terminals = %+v, want %s running persistent", list, created.Name)
+	if len(list) != 1 || list[0].Name != created.Name || !list[0].Persistent || list[0].State != nodev1.TerminalState_TERMINAL_STATE_RUNNING ||
+		!list[0].Docked || list[0].Title != "构建" {
+		t.Fatalf("restored terminals = %+v, want %s running persistent docked titled 构建", list, created.Name)
 	}
 
 	// Explicit Kill removes the tmux session and SQLite record.
