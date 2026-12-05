@@ -875,10 +875,10 @@ func (m *Manager) Create(ctx context.Context, req *nodev1.CreateSessionRequest) 
 	if req.Agent == DiscussionAgentID {
 		return m.createDiscussion(ctx, req)
 	}
-	return m.createSession(ctx, req, true)
+	return m.createSession(ctx, req, true, nil)
 }
 
-func (m *Manager) createSession(ctx context.Context, req *nodev1.CreateSessionRequest, resolveParent bool) (*nodev1.Session, error) {
+func (m *Manager) createSession(ctx context.Context, req *nodev1.CreateSessionRequest, resolveParent bool, writeScope []string) (*nodev1.Session, error) {
 	wsPath, err := m.workspaces.Path(req.Workspace)
 	if err != nil {
 		return nil, err
@@ -970,6 +970,7 @@ func (m *Manager) createSession(ctx context.Context, req *nodev1.CreateSessionRe
 		WorktreeBranch: wtBranch,
 		Handoff:        proto.Clone(req.Handoff).(*nodev1.SessionHandoff),
 		ReadOnly:       req.ReadOnly,
+		WriteScope:     slices.Clone(writeScope),
 	}
 	s := newSession(m, data, "", req.PendingContext, nil)
 	s.titleLocked = strings.TrimSpace(req.Title) != ""
