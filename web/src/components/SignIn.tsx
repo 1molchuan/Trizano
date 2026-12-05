@@ -40,6 +40,7 @@ import {
   type DesktopHub,
   type DesktopState,
 } from "~/lib/desktop";
+import { consumeBootstrapToken } from "~/lib/bootstrap";
 import { bootAndConnectStandalone, connectDesktopHub, desktopLoginWithDeviceKey } from "~/lib/desktopAuth";
 import { assertPasskey, createPasskey, guessDeviceTitle, passkeyBlocker } from "~/lib/passkey";
 import { isComposing } from "~/lib/utils";
@@ -557,10 +558,11 @@ function DesktopSignIn({ connectionError }: { connectionError?: string }) {
   );
 }
 
-/** Browser-only Passkey login & pairing flow (unchanged). */
+/** Browser-only Passkey login & pairing flow. */
 function BrowserSignIn() {
   const blocker = passkeyBlocker();
-  const [step, setStep] = useState<Step>({ kind: "choose" });
+  const [bootstrapToken] = useState<string | null>(() => consumeBootstrapToken());
+  const [step, setStep] = useState<Step>(() => (bootstrapToken ? { kind: "naming" } : { kind: "choose" }));
   const [title, setTitle] = useState(guessDeviceTitle);
   const [busy, setBusy] = useState(false);
   const pairing = useRef<AbortController | null>(null);
@@ -585,7 +587,10 @@ function BrowserSignIn() {
     const { signal } = abort;
     setBusy(true);
     try {
-      const start = await hub.auth.startPairing({ title: title.trim(), credential: { case: "passkey", value: {} } }, { signal });
+      const start = await hub.auth.startPairing(
+        { title: title.trim(), credential: { case: "passkey", value: {} }, bootstrap: bootstrapToken ?? "" },
+        { signal },
+      );
       setStep({ kind: "pairing", code: start.code, proven: false });
       const credential = await createPasskey(start.proofRequest.value as string);
       await hub.auth.finishPairing({ pairing: start.pairing, proof: { case: "passkeyCredential", value: credential } }, { signal });
@@ -643,13 +648,18 @@ function BrowserSignIn() {
               <AlertDescription>{blocker}</AlertDescription>
             </Alert>
           )}
+          {bootstrapToken && step.kind !== "ended" && (
+            <Alert variant="info">
+              <AlertDescription>首台设备：验证通过后自动批准</AlertDescription>
+            </Alert>
+          )}
           {step.kind === "naming" && (
             <label className="flex flex-col gap-1.5 text-sm">
               <span className="text-muted-foreground text-xs">设备名称，主人审批时会看到</span>
               <Input value={title} onChange={(e) => setTitle(e.target.value)} />
             </label>
           )}
-          {step.kind === "pairing" && <PairingCode code={step.code} proven={step.proven} desktop={false} />}
+          {step.kind === "pairing" && <PairingCode code={step.code} proven={step.proven} desktop={false} bootstrap={!!bootstrapToken} />}
           {step.kind === "ended" && <p className="text-sm">{step.message}</p>}
         </CardPanel>
         <CardFooter className="flex-col items-stretch gap-2">
@@ -688,7 +698,15 @@ function BrowserSignIn() {
   );
 }
 
-function PairingCode({ code, proven, desktop }: { code: string; proven: boolean; desktop: boolean }) {
+function PairingCode({ code, proven, desktop, bootstrap = false }: { code: string; proven: boolean; desktop: boolean; bootstrap?: boolean }) {
+  if (bootstrap && !proven) {
+    return (
+      <p className="flex items-center justify-center gap-2 py-2 text-muted-foreground text-xs">
+        <Spinner className="size-3" />
+        请在浏览器弹窗里创建 passkey，验证通过后将自动完成配对…
+      </p>
+    );
+  }
   return (
     <div className="flex flex-col gap-3">
       <p className="text-center font-mono font-semibold text-3xl tracking-[0.35em]" aria-label="验证码">
