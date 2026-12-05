@@ -7,6 +7,7 @@ import { create } from "zustand";
 import { PromptKind, PromptOptionKind, PromptState, type Item, type Prompt, type PromptOption } from "@trizano/proto/node/v1/item";
 
 import { Markdown } from "~/components/Markdown";
+import { STATUS, StatusDot } from "~/components/SessionBits";
 import { Button } from "~/components/ui/button";
 import { Kbd } from "~/components/ui/kbd";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
@@ -72,11 +73,13 @@ export function showPendingPrompt(itemId: string) {
 }
 
 /** The pending prompt to show over a composer, and the way to the others. */
-export function usePendingPrompts(items: Item[] | undefined): { item: Item | undefined; nav: PendingNav } {
+export function usePendingPrompts(items: Item[] | undefined, onReveal?: () => void): { item: Item | undefined; nav: PendingNav } {
   const pending = pendingPrompts(items);
   const [picked, setPicked] = useState<{ id: string; at: number }>();
   const [flash, setFlash] = useState(0);
   const index = shownIndex(pending, picked);
+  const revealRef = useRef(onReveal);
+  revealRef.current = onReveal;
   // A row leading to a prompt this composer waits on shows it; only the ask starts this, read against what waits then.
   const ask = usePromptAsk((s) => s.ask);
   useEffect(() => {
@@ -84,6 +87,7 @@ export function usePendingPrompts(items: Item[] | undefined): { item: Item | und
     if (at < 0) return;
     setPicked({ id: ask!.itemId, at });
     setFlash((f) => f + 1);
+    revealRef.current?.();
   }, [ask]);
   const go = (delta: number) => {
     const at = (index + delta + pending.length) % pending.length;
@@ -120,6 +124,7 @@ export function usePromptSlots({
   onAnswer,
   markdown = {},
   paneId,
+  onBackToBottom,
 }: {
   item: Item | undefined;
   /** The way to the other pending prompts, when the caller shows one of several. */
@@ -133,6 +138,8 @@ export function usePromptSlots({
   markdown?: MarkdownHandlers;
   /** The split pane the composer is in: its keys act while that pane is focused. */
   paneId?: string;
+  /** Present while the timeline is scrolled away from the bottom: collapses the card to a single bar. */
+  onBackToBottom?: () => void;
 }): PromptSlots {
   const [answering, setAnswering] = useState<string>(); // the prompt an answer went to
   const prompt = item?.body.case === "prompt" ? item.body.value : undefined;
@@ -147,8 +154,13 @@ export function usePromptSlots({
   useEffect(() => {
     if (text) clearTimeout(advanceTimer.current);
   }, [text]);
-  const slots = (() => {
+  const slots: Slots | undefined = (() => {
     if (!item || !prompt) return undefined;
+    if (onBackToBottom) {
+      return {
+        attached: <CollapsedPromptBar prompt={prompt} agentTitle={agentTitle} nav={nav} onBackToBottom={onBackToBottom} />,
+      };
+    }
     const draft = held?.item === item.id ? held : freshDraft(item, prompt);
     const update = (f: (d: Draft) => Draft) => setHeld((h) => f(h?.item === item.id ? h : freshDraft(item, prompt)));
     const busy = answering === item.id;
@@ -210,6 +222,50 @@ function useEnterAllows(allow: (() => void) | undefined, paneId: string | undefi
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [on, paneId]);
+}
+
+/** Single-line summary shown while the reader scrolled up through history: no direct approval, only back-to-bottom. */
+function CollapsedPromptBar({
+  prompt,
+  agentTitle,
+  nav,
+  onBackToBottom,
+}: {
+  prompt: Prompt;
+  agentTitle: string;
+  nav: PendingNav | undefined;
+  onBackToBottom: () => void;
+}) {
+  const status = prompt.kind === PromptKind.PLAN ? "plan" : prompt.kind === PromptKind.QUESTION ? "question" : "approval";
+  const summary =
+    prompt.kind === PromptKind.PLAN
+      ? `${agentTitle} 提出了计划`
+      : prompt.kind === PromptKind.QUESTION
+        ? prompt.questions[0]?.question || prompt.title
+        : prompt.title;
+  const info = STATUS[status];
+  return (
+    <div
+      role="region"
+      aria-label={prompt.title}
+      className={cn(
+        "-mb-2 flex items-center gap-2 rounded-t-composer px-3.5 py-2 text-xs",
+        status === "approval" && "bg-warning-surface/60",
+      )}
+    >
+      <StatusDot status={status} />
+      <span className={cn("shrink-0 font-semibold", info.text)}>{info.label}</span>
+      <span className="min-w-0 flex-1 truncate text-foreground/85">{summary}</span>
+      {nav && nav.count > 1 && (
+        <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+          {nav.index + 1} / {nav.count}
+        </span>
+      )}
+      <Button variant="secondary" size="xs" className="h-6 shrink-0 px-2 text-[11px]" onClick={onBackToBottom}>
+        回到底部并展开
+      </Button>
+    </div>
+  );
 }
 
 /** ‹ 1 / N ›: the shown prompt among those waiting. */
