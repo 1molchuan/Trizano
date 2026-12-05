@@ -133,6 +133,11 @@ func (s systemService) InstallBuild(ctx context.Context, stream nodev1connect.Sy
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return nil, err
 	}
+	if start.Version != "" {
+		if err := os.WriteFile(filepath.Join(filepath.Dir(dst), "version"), []byte(start.Version+"\n"), 0o644); err != nil {
+			return nil, err
+		}
+	}
 	if err := os.Rename(tmp.Name(), dst); err != nil {
 		return nil, err
 	}

@@ -1,14 +1,18 @@
 package node
 
 import (
+	"cmp"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/1molchuan/trizano/server/internal/buildid"
+	"github.com/1molchuan/trizano/server/internal/version"
 )
 
 // buildDir is the name of a directory the hub installs a build of the node
@@ -61,4 +65,94 @@ func pruneBuilds(exe string) {
 		}
 		slog.Info("removed an old build", "build", o.name)
 	}
+}
+
+// NewestBuild inspects <root>/bin/<build>/trizano-h3 and returns the path of a
+// newer installed build to hand off to on startup, or "" if the current binary
+// should keep running.
+func NewestBuild(layout Layout) string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	selfBuild, err := buildid.Of(exe)
+	if err != nil {
+		return ""
+	}
+	info, err := os.Stat(exe)
+	if err != nil {
+		return ""
+	}
+	return selectNewestBuild(filepath.Join(layout.Root, "bin"), selfBuild, version.Version, info.ModTime())
+}
+
+func selectNewestBuild(binDir, selfBuild, selfVersion string, selfModTime time.Time) string {
+	entries, err := os.ReadDir(binDir)
+	if err != nil {
+		return ""
+	}
+	binName := "trizano-h3"
+	if runtime.GOOS == "windows" {
+		binName += ".exe"
+	}
+	type candidate struct {
+		build   string
+		exe     string
+		ver     string
+		modTime time.Time
+	}
+	var cands []candidate
+	allRelease := true
+	for _, e := range entries {
+		if !e.IsDir() || !buildDir.MatchString(e.Name()) {
+			continue
+		}
+		exe := filepath.Join(binDir, e.Name(), binName)
+		info, err := os.Stat(exe)
+		if err != nil || info.IsDir() {
+			continue
+		}
+		var ver string
+		if raw, err := os.ReadFile(filepath.Join(binDir, e.Name(), "version")); err == nil {
+			ver = strings.TrimSpace(string(raw))
+		}
+		if !version.IsRelease(ver) {
+			allRelease = false
+		}
+		cands = append(cands, candidate{
+			build:   e.Name(),
+			exe:     exe,
+			ver:     ver,
+			modTime: info.ModTime(),
+		})
+	}
+	if len(cands) == 0 {
+		return ""
+	}
+	best := slices.MaxFunc(cands, func(a, b candidate) int {
+		if allRelease {
+			if c := version.Compare(a.ver, b.ver); c != 0 {
+				return c
+			}
+		}
+		if c := a.modTime.Compare(b.modTime); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.build, b.build)
+	})
+	if best.build == selfBuild {
+		return ""
+	}
+	if version.IsRelease(selfVersion) && version.IsRelease(best.ver) {
+		if version.Compare(best.ver, selfVersion) > 0 {
+			return best.exe
+		}
+		return ""
+	}
+	// A development build on either side: the one installed last wins, so a
+	// program installed by hand after the entry's last push keeps running.
+	if best.modTime.After(selfModTime) {
+		return best.exe
+	}
+	return ""
 }
