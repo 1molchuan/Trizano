@@ -37,6 +37,7 @@ import trizano.node.v1.Event as NodeEvent
 import trizano.node.v1.Session
 import trizano.node.v1.Task
 import trizano.node.v1.Workspace
+import trizano.node.v1.getKnowledgeRequest
 import trizano.node.v1.getRateLimitsRequest
 import trizano.node.v1.getSessionViewRequest
 import trizano.node.v1.listAgentsRequest
@@ -71,6 +72,8 @@ data class AppState(
     val timelines: Map<String, Timeline> = emptyMap(),
     /** Pending web preview annotations waiting to be sent, by timelineKey. */
     val webAnnotations: Map<String, List<WebAnnotation>> = emptyMap(),
+    /** Cached workspace knowledge (notes, project todos, plans), by workspaceKey. */
+    val knowledge: Map<String, WorkspaceKnowledge> = emptyMap(),
     /** Devices waiting for the owner to let them in. */
     val pairings: List<Pairing> = emptyList(),
     /** Reverse nodes waiting for the owner to approve enrollment. */
@@ -261,6 +264,7 @@ class Store(private val hub: Hub) {
                 nodes = s.nodes - id,
                 timelines = s.timelines.filterKeys { !it.startsWith("$id/") },
                 webAnnotations = s.webAnnotations.filterKeys { !it.startsWith("$id/") },
+                knowledge = s.knowledge.filterKeys { !it.startsWith("$id/") },
             )
         }
     }
@@ -288,7 +292,61 @@ class Store(private val hub: Hub) {
             )
         }
         val prefix = "$nodeId/"
+        val wsNames = workspaces.mapTo(HashSet()) { it.name }
+        _state.update { s ->
+            s.copy(
+                knowledge = s.knowledge.filterKeys { k -> !k.startsWith(prefix) || k.removePrefix(prefix) in wsNames },
+            )
+        }
         _state.value.timelines.keys.filter { it.startsWith(prefix) }.forEach { loadTimeline(nodeId, it.removePrefix(prefix)) }
+        _state.value.knowledge.keys.filter { it.startsWith(prefix) }.forEach { k ->
+            launch { refreshKnowledge(nodeId, k.removePrefix(prefix)) }
+        }
+    }
+
+    /**
+     * Fetches a workspace's notes, project todos, and plans.
+     * Failures keep any previously loaded snapshot intact and attach the error message.
+     */
+    suspend fun loadKnowledge(nodeId: String, workspace: String) {
+        val key = workspaceKey(nodeId, workspace)
+        try {
+            val res = hub.node(nodeId).knowledge.getKnowledge(getKnowledgeRequest {
+                this.workspace = workspace
+            }).getOrThrow()
+            _state.update { s ->
+                s.copy(
+                    knowledge = s.knowledge + (
+                        key to WorkspaceKnowledge(
+                            notes = res.notesList,
+                            todos = res.todosList,
+                            plans = res.plansList,
+                            loaded = true,
+                            error = null,
+                        )
+                        ),
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val msg = (e as? ConnectException)?.let { it.message ?: it.code.codeName } ?: e.message ?: e.javaClass.simpleName
+            _state.update { s ->
+                val prev = s.knowledge[key] ?: WorkspaceKnowledge()
+                s.copy(knowledge = s.knowledge + (key to prev.copy(error = msg)))
+            }
+            throw e
+        }
+    }
+
+    private suspend fun refreshKnowledge(nodeId: String, workspace: String) {
+        try {
+            loadKnowledge(nodeId, workspace)
+        } catch (e: ConnectException) {
+            if (e.code == Code.UNAUTHENTICATED) throw e
+        } catch (_: Exception) {
+            // Error is already recorded on the workspace entry so the stream continues.
+        }
     }
 
     /**
@@ -368,7 +426,13 @@ class Store(private val hub: Hub) {
                 updateNode(nodeId) { it.copy(hellos = it.hellos + 1) }
             }
             NodeEvent.KindCase.WORKSPACE -> updateNode(nodeId) { it.copy(workspaces = it.workspaces + (ev.workspace.workspace.name to ev.workspace.workspace)) }
-            NodeEvent.KindCase.WORKSPACE_REMOVED -> updateNode(nodeId) { it.copy(workspaces = it.workspaces - ev.workspaceRemoved.name) }
+            NodeEvent.KindCase.WORKSPACE_REMOVED -> _state.update { s ->
+                val held = s.nodes[nodeId]
+                s.copy(
+                    knowledge = s.knowledge - workspaceKey(nodeId, ev.workspaceRemoved.name),
+                    nodes = if (held == null) s.nodes else s.nodes + (nodeId to held.copy(workspaces = held.workspaces - ev.workspaceRemoved.name)),
+                )
+            }
             NodeEvent.KindCase.SESSION -> _state.update { s -> s.copy(nodes = s.nodes.withSession(nodeId, ev.session.session)) }
             NodeEvent.KindCase.SESSION_REMOVED -> _state.update { s ->
                 val held = s.nodes[nodeId]
@@ -396,6 +460,12 @@ class Store(private val hub: Hub) {
             NodeEvent.KindCase.RATE_LIMITS -> updateNode(nodeId) {
                 val limits = ev.rateLimits.limits
                 it.copy(rateLimits = it.rateLimits + (limits.agent to limits))
+            }
+            NodeEvent.KindCase.KNOWLEDGE -> {
+                val ws = ev.knowledge.workspace
+                if (workspaceKey(nodeId, ws) in _state.value.knowledge) {
+                    refreshKnowledge(nodeId, ws)
+                }
             }
             // Streaming browser tabs are web-only; Android uses local port-forwarded previews.
             NodeEvent.KindCase.BROWSER_TAB, NodeEvent.KindCase.BROWSER_TAB_REMOVED, NodeEvent.KindCase.REVIEW -> {}

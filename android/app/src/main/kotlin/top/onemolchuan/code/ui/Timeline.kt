@@ -40,6 +40,7 @@ import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.DoNotDisturbOn
 import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -73,6 +74,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -83,6 +85,7 @@ import trizano.node.v1.DiscussionMode
 import trizano.node.v1.FileChangeKind
 import trizano.node.v1.Item
 import trizano.node.v1.NoticeLevel
+import trizano.node.v1.PinnedKnowledge
 import trizano.node.v1.Prompt
 import trizano.node.v1.PromptKind
 import trizano.node.v1.PromptOption
@@ -712,6 +715,17 @@ private fun UserBubble(
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        if (user.pinnedCount > 0) {
+            FlowRow(
+                Modifier.widthIn(max = 320.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                for (pin in user.pinnedList) {
+                    PinnedKnowledgePill(pin)
+                }
+            }
+        }
         if (user.attachmentsCount > 0) {
             FlowRow(
                 Modifier.widthIn(max = 320.dp),
@@ -804,6 +818,34 @@ private fun WatchCallbackCard(
         if (cb.session.isNotBlank() && onOpenSession != null) {
             Text("打开", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         }
+    }
+}
+
+@Composable
+private fun PinnedKnowledgePill(pin: PinnedKnowledge) {
+    val extra = LocalExtra.current
+    val fg = if (pin.attached) extra.clayEmphasized else MaterialTheme.colorScheme.onSurfaceVariant
+    val bg = if (pin.attached) extra.clay.copy(alpha = 0.14f) else extra.chip
+    val border = if (pin.attached) extra.clay.copy(alpha = 0.30f) else extra.rule
+    Row(
+        Modifier
+            .widthIn(max = 260.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(bg)
+            .border(1.dp, border, RoundedCornerShape(999.dp))
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(Icons.Outlined.PushPin, contentDescription = null, modifier = Modifier.size(12.dp), tint = fg)
+        Text(
+            text = pin.title.ifBlank { pin.name },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.labelSmall,
+            color = fg,
+            textDecoration = if (pin.attached) TextDecoration.None else TextDecoration.LineThrough,
+        )
     }
 }
 
