@@ -23,6 +23,8 @@ fi
 VER_LDFLAG="-X github.com/1molchuan/trizano/server/internal/version.Version=${VERSION}"
 
 cd "$DESKTOP_DIR"
+# nsis/makensis patches the Windows installer's script before compiling it.
+PATH="$SCRIPT_DIR/nsis:$PATH" \
 GOFLAGS="${GOFLAGS:+${GOFLAGS} }-tags=embedweb" \
 MYGO_LDFLAGS="${MYGO_LDFLAGS:+${MYGO_LDFLAGS} }${VER_LDFLAG}" \
   "${MYGO[@]}" build -version "$VERSION" "$@"
