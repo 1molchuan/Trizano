@@ -67,7 +67,7 @@ export function AddNodeForm({ onDone }: { onDone: () => void }) {
   const wsl = distro.trim();
 
   const activeEnrollment =
-    mode === "reverse" && !approved ? nodeEnrollments.find((e) => e.role === EnrollmentRole.NODE) : undefined;
+    mode === "reverse" && !approved ? nodeEnrollments.findLast((e) => e.role === EnrollmentRole.NODE) : undefined;
   const isOnline = liveNode?.state === NodeState.ONLINE;
 
   // Hide the matching top-right floating card while this dialog renders it inline.
