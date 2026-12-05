@@ -17,6 +17,7 @@ import {
   type FileChange,
   type Item,
   type Prompt,
+  type Todo,
   type ToolCall,
   type TurnEnd,
   type WatchCallback,
@@ -801,6 +802,33 @@ export function liveSubagentActivity(children: Item[], call?: ToolCall, task?: T
   if (call?.output) {
     const preview = thoughtPreview(call.output);
     if (preview) return { kind: "text", text: preview, live: false };
+  }
+  return undefined;
+}
+
+export interface ActiveTodos {
+  todos: Todo[];
+  done: number;
+  label: string;
+}
+
+/**
+ * Latest non-empty root-level todo list after the last real user message
+ * (watch-callback turns remain under the same user section, matching TurnSections).
+ */
+export function activeTodos(items: Item[] | undefined): ActiveTodos | undefined {
+  if (!items) return undefined;
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i]!;
+    if (it.parentToolId) continue;
+    if (it.body.case === "user" && it.body.value.watchCallbacks.length === 0) return undefined;
+    if (it.body.case === "todos") {
+      const todos = it.body.value.todos;
+      if (todos.length === 0) return undefined;
+      const done = todos.filter((t) => t.state === TodoState.COMPLETED).length;
+      const label = done === todos.length ? `已完成 ${done}/${todos.length}` : `待办 ${done}/${todos.length}`;
+      return { todos, done, label };
+    }
   }
   return undefined;
 }

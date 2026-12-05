@@ -1,29 +1,46 @@
-import { CheckCircle2Icon, CircleIcon } from "lucide-react";
+import { CheckCircle2Icon, ChevronRightIcon, CircleIcon, ListTodoIcon } from "lucide-react";
+import { useState } from "react";
 
 import { TodoState, type Todo } from "@trizano/proto/node/v1/item";
 
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
 
+import { useDisclosureHold } from "./useDisclosureHold";
+
 export function TodosCard({ todos }: { todos: Todo[] }) {
+  const [open, setOpen] = useState(true);
+  const hold = useDisclosureHold(() => setOpen((o) => !o));
   const done = todos.filter((t) => t.state === TodoState.COMPLETED).length;
   return (
-    <div className="rounded-card border border-border bg-card p-3">
-      <p className="mb-2 flex items-center justify-between text-muted-foreground text-xs">
-        <span>待办</span>
+    <div className="rounded-card border border-border bg-card">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={hold}
+        className="flex w-full cursor-pointer items-center gap-1.5 rounded-card px-3 py-2 text-left text-muted-foreground text-xs transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+      >
+        <ListTodoIcon className="size-3.5 shrink-0" />
         <span className="tabular-nums">
-          {done}/{todos.length}
+          {done}/{todos.length} 已完成
         </span>
-      </p>
-      <ul className="flex flex-col gap-1.5">
-        {todos.map((t, i) => (
-          <li key={i} className="flex items-start gap-2 text-sm">
-            <TodoMark state={t.state} />
-            <span className={cn(t.state === TodoState.COMPLETED && "text-muted-foreground line-through")}>{t.text}</span>
-          </li>
-        ))}
-      </ul>
+        <ChevronRightIcon className={cn("ms-auto size-3.5 shrink-0 transition-transform duration-150", open && "rotate-90")} />
+      </button>
+      {open && <TodoList todos={todos} className="max-h-64 overflow-y-auto border-divider/60 border-t px-3 py-2.5" />}
     </div>
+  );
+}
+
+export function TodoList({ todos, className }: { todos: Todo[]; className?: string }) {
+  return (
+    <ul className={cn("flex flex-col gap-1.5", className)}>
+      {todos.map((t, i) => (
+        <li key={i} className="flex items-start gap-2 text-sm">
+          <TodoMark state={t.state} />
+          <span className={cn(t.state === TodoState.COMPLETED && "text-muted-foreground line-through")}>{t.text}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 

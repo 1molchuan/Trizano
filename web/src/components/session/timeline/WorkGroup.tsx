@@ -15,7 +15,7 @@ import { changesOf, entryLabel, sumStats, type EntryLabel, type WorkRow } from "
 import { AnsweredRow } from "./AnsweredRow";
 import { useTimelineCtx } from "./context";
 import { DiffStat } from "./DiffView";
-import { TodosCard } from "./TodosCard";
+import { TodoList } from "./TodosCard";
 import { ToolDetail, toolFileOf } from "./ToolDetail";
 import { useDisclosureHold } from "./useDisclosureHold";
 import { Chevron, LogRow, useFold, WorkDetails, WorkLine } from "./WorkLog";
@@ -153,7 +153,7 @@ function detailsOf(item: Item): ReactNode {
     case "todos":
       return (
         <WorkDetails>
-          <TodosCard todos={b.value.todos} />
+          <TodoList todos={b.value.todos} />
         </WorkDetails>
       );
     default:
