@@ -69,6 +69,24 @@ export function modeHasEditableRole(mode: DiscussionMode): boolean {
   return mode.roles.some((r) => r.canEdit);
 }
 
+export function modeHasWriteScope(mode: DiscussionMode): boolean {
+  return mode.roles.some((r) => !r.canEdit && r.write.length > 0);
+}
+
+/** Picks `base` or `base #2`, `base #3`, ... skipping any name already in `existing`. */
+export function uniqueParticipantName(base: string, existing: Iterable<string>): string {
+  const used = new Set<string>();
+  for (const name of existing) {
+    const trimmed = name.trim();
+    if (trimmed !== "") used.add(trimmed);
+  }
+  if (!used.has(base)) return base;
+  for (let n = 2; ; n++) {
+    const candidate = `${base} #${n}`;
+    if (!used.has(candidate)) return candidate;
+  }
+}
+
 export function roleLabel(mode: DiscussionMode, roleId: string): string {
   const found = mode.roles.find((r) => r.id === roleId);
   return found?.label || roleId;
@@ -156,6 +174,7 @@ export interface DraftDiscussion {
   title: string;
   maxRounds: number;
   chairId: string;
+  humanCheckpoints: boolean;
   participants: DraftParticipant[];
 }
 
@@ -165,6 +184,7 @@ export function toDiscussionConfig(draft: DraftDiscussion) {
     preset: draft.preset,
     maxRounds: draft.maxRounds,
     chairParticipantId: draft.chairId,
+    humanCheckpoints: draft.humanCheckpoints,
     participants: draft.participants.map((p) => ({
       id: p.id,
       name: p.name.trim(),
@@ -232,15 +252,15 @@ export function defaultDiscussionForMode(mode: DiscussionMode, agents: readonly 
     roleCounts.set(role, (roleCounts.get(role) ?? 0) + 1);
   }
 
-  const nameSeen = new Map<string, number>();
+  const usedNames: string[] = [];
   const participants: DraftParticipant[] = roles.map((role, i) => {
     const a = enabled[i % Math.max(enabled.length, 1)];
     const base = a?.title ?? a?.id ?? `参与者 ${i + 1}`;
-    const cnt = (nameSeen.get(base) ?? 0) + 1;
-    nameSeen.set(base, cnt);
+    const name = uniqueParticipantName(base, usedNames);
+    usedNames.push(name);
     return {
       id: `p${i + 1}`,
-      name: cnt > 1 ? `${base} #${cnt}` : base,
+      name,
       agent: a?.id ?? "",
       model: a?.defaultModel ?? "",
       role,
@@ -254,6 +274,7 @@ export function defaultDiscussionForMode(mode: DiscussionMode, agents: readonly 
     title: "",
     maxRounds: mode.defaults!.maxRounds,
     chairId: chair?.id ?? "p1",
+    humanCheckpoints: false,
     participants,
   };
 }
