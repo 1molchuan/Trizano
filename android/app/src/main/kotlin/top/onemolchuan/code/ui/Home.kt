@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -97,7 +98,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import trizano.hub.v1.EnrollmentRole
 import trizano.hub.v1.NodeEnrollment
-import trizano.hub.v1.NodeKind
 import trizano.hub.v1.NodeState
 import trizano.hub.v1.Pairing
 import trizano.hub.v1.decideNodeEnrollmentRequest
@@ -132,6 +132,14 @@ sealed interface Route {
         val workspaceTitle: String,
         val initialTab: WorkspaceToolTab = WorkspaceToolTab.DIFF,
         val initialFilePath: String? = null,
+    ) : Route
+    data class Knowledge(
+        val nodeId: String,
+        val workspace: String,
+        val workspaceTitle: String,
+        val sessionName: String? = null,
+        val initialTab: KnowledgeTab = KnowledgeTab.NOTES,
+        val initialItemName: String? = null,
     ) : Route
     data class Preview(
         val nodeId: String,
@@ -216,6 +224,9 @@ fun SignedInApp(app: TrizanoApp, standing: Standing.SignedIn, store: Store) {
                 }
                 is Route.WorkspaceTools -> key(route.nodeId, route.workspace, route.initialTab, route.initialFilePath) {
                     WorkspaceToolsScreen(standing.hub, route, nav)
+                }
+                is Route.Knowledge -> key(route.nodeId, route.workspace, route.sessionName, route.initialTab, route.initialItemName) {
+                    KnowledgeScreen(store, standing.hub, state, route, app.scope, nav)
                 }
                 is Route.Preview -> key(route.nodeId, route.sessionName, route.port) {
                     PreviewScreen(store, standing.hub, state, route, nav)
@@ -374,8 +385,8 @@ private fun HomeScreen(
                     currentSessionName = null,
                     onOpenSession = { nid, name -> nav.push(Route.Session(nid, name)) },
                     onNewSession = { nid, ws -> nav.push(Route.NewSession(nid, ws)) },
-                    onOpenWorkspace = { nid, ws, title ->
-                        nav.push(Route.WorkspaceTools(nid, ws, title, WorkspaceToolTab.FILES))
+                    onOpenKnowledge = { nid, ws, title ->
+                        nav.push(Route.Knowledge(nid, ws, title))
                     },
                     onOpenServer = { nid ->
                         nav.push(Route.Usage(UsageTab.SERVERS, initialNodeId = nid))
@@ -557,7 +568,7 @@ private fun SessionsPane(
     currentSessionName: String?,
     onOpenSession: (nodeId: String, sessionName: String) -> Unit,
     onNewSession: (nodeId: String?, workspace: String?) -> Unit,
-    onOpenWorkspace: ((nodeId: String, workspace: String, title: String) -> Unit)? = null,
+    onOpenKnowledge: ((nodeId: String, workspace: String, title: String) -> Unit)? = null,
     onOpenServer: ((nodeId: String) -> Unit)? = null,
 ) {
     val extra = LocalExtra.current
@@ -827,6 +838,7 @@ private fun SessionsPane(
                                     aggregate = aggregate,
                                     workingElapsed = workingStart?.let { elapsedTurnSeconds(it, nowMs)?.let(::formatLiveDuration) },
                                     onToggleCollapse = { collapsedWorkspaces[wsKey] = !wsCollapsed },
+                                    onOpenKnowledge = onOpenKnowledge?.let { fn -> { fn(id, ws.name, ws.title) } },
                                     onNew = { onNewSession(id, ws.name) },
                                 )
                                 if (!wsCollapsed && rows.isNotEmpty()) {
@@ -1051,17 +1063,6 @@ private fun StreamDot(stream: Stream) {
     Box(Modifier.semantics { contentDescription = label }) { Dot(color, 7.dp) }
 }
 
-private fun nodeKindLabel(kind: NodeKind, entryHost: Boolean, transport: String): String = when (kind) {
-    NodeKind.NODE_KIND_LOCAL -> "本机"
-    NodeKind.NODE_KIND_REVERSE -> "主动接入"
-    NodeKind.NODE_KIND_SSH -> "SSH"
-    else -> when {
-        entryHost -> "本机"
-        transport == "reverse" -> "主动接入"
-        else -> "SSH"
-    }
-}
-
 @Composable
 private fun NodeHeaderCard(data: NodeData, sessionCount: Int, onClick: (() -> Unit)? = null) {
     val node = data.node
@@ -1136,8 +1137,10 @@ private fun WorkspaceHeaderRow(
     aggregate: AggregateStatus?,
     workingElapsed: String?,
     onToggleCollapse: () -> Unit,
+    onOpenKnowledge: (() -> Unit)? = null,
     onNew: () -> Unit,
 ) {
+    val extra = LocalExtra.current
     Row(
         Modifier
             .fillMaxWidth()
@@ -1164,12 +1167,28 @@ private fun WorkspaceHeaderRow(
         }
         if (collapsed) {
             when (aggregate) {
-                AggregateStatus.ATTENTION -> StatusBadge("待处理", LocalExtra.current.warning)
+                AggregateStatus.ATTENTION -> StatusBadge("待处理", extra.warning)
                 AggregateStatus.WORKING -> LiveDurationBadge(workingElapsed ?: "运行中")
-                AggregateStatus.UNSEEN -> StatusBadge("已完成", LocalExtra.current.success)
+                AggregateStatus.UNSEEN -> StatusBadge("已完成", extra.success)
                 null -> {}
             }
         } else {
+            if (onOpenKnowledge != null) {
+                PillChip(
+                    label = "知识",
+                    onClick = onOpenKnowledge,
+                    leading = {
+                        Icon(
+                            Icons.Outlined.Description,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    containerColor = extra.raised,
+                    borderColor = extra.ring,
+                )
+            }
             RoundIconBtn(
                 icon = Icons.Filled.Add,
                 contentDescription = "在 $title 新建会话",

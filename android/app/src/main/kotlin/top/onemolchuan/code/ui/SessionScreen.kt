@@ -69,6 +69,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.HideImage
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.MyLocation
@@ -289,7 +290,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
     val wsKnowledge = state.knowledge[workspaceKey(nodeId, session.workspace)]
     LaunchedEffect(live, nodeId, session.workspace, node.hellos) {
         if (live && wsKnowledge?.loaded != true) {
-            runCatching { store.loadKnowledge(nodeId, session.workspace) }
+            store.refreshKnowledge(nodeId, session.workspace)
         }
     }
     val livePins = remember(session.knowledgePinsList, wsKnowledge) {
@@ -410,6 +411,19 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                 workspaceTitle = workspace?.title?.ifBlank { session.workspace } ?: session.workspace,
                 initialTab = tab,
                 initialFilePath = initialPath,
+            ),
+        )
+    }
+
+    val openKnowledge: (KnowledgeTab, String?) -> Unit = { tab, itemName ->
+        nav.push(
+            Route.Knowledge(
+                nodeId = nodeId,
+                workspace = session.workspace,
+                workspaceTitle = workspace?.title?.ifBlank { session.workspace } ?: session.workspace,
+                sessionName = session.name,
+                initialTab = tab,
+                initialItemName = itemName,
             ),
         )
     }
@@ -824,7 +838,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
             if (livePins.isNotEmpty()) {
                 PinnedKnowledgeDock(
                     pins = livePins,
-                    onOpen = { },
+                    onOpen = { pin -> openKnowledge(if (pin.isPlan) KnowledgeTab.PLANS else KnowledgeTab.NOTES, pin.name) },
                     onUnpin = { target ->
                         val next = livePins.map { it.name }.filterNot { it == target.name }
                         attempt("无法取消钉选") {
@@ -1118,6 +1132,17 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                 sheetPage = null
                 confirmDelete = true
             },
+            knowledgeSummary = wsKnowledge?.takeIf { it.loaded }?.let { k ->
+                val activeTodos = k.todos.count { !it.done }
+                buildList {
+                    if (k.notes.isNotEmpty()) add("${k.notes.size} 笔记")
+                    if (activeTodos > 0) add("$activeTodos 项目待办")
+                }.joinToString(" · ").takeIf { it.isNotEmpty() }
+            },
+            onOpenKnowledge = {
+                sheetPage = null
+                openKnowledge(KnowledgeTab.NOTES, null)
+            },
             onOpenDiff = {
                 sheetPage = null
                 openWorkspaceTools(WorkspaceToolTab.DIFF, null)
@@ -1386,6 +1411,8 @@ private fun SessionMenuSheet(
     onFork: () -> Unit,
     onArchive: () -> Unit,
     onDelete: () -> Unit,
+    knowledgeSummary: String?,
+    onOpenKnowledge: () -> Unit,
     onOpenDiff: () -> Unit,
     onOpenFiles: () -> Unit,
     onOpenPreview: () -> Unit,
@@ -1639,6 +1666,15 @@ private fun SessionMenuSheet(
                 val openAppearance = LocalOpenAppearance.current
                 SectionHeading("工作区与显示")
                 SurfaceGroup {
+                    GroupRow(
+                        title = "项目知识",
+                        note = "笔记、项目待办、计划与原生记忆规则",
+                        value = knowledgeSummary,
+                        leading = { Icon(Icons.Outlined.Description, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary) },
+                        chevron = true,
+                        onClick = onOpenKnowledge,
+                    )
+                    GroupDivider(50.dp)
                     GroupRow(
                         title = "查看 Git Diff",
                         note = "查看未提交改动、文件差异与最近提交记录",

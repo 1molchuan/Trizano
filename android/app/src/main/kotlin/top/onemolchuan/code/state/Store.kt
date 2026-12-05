@@ -339,11 +339,14 @@ class Store(private val hub: Hub) {
         }
     }
 
-    private suspend fun refreshKnowledge(nodeId: String, workspace: String) {
+    /** Reloads workspace knowledge, recording any non-auth failure on the entry without aborting callers. */
+    suspend fun refreshKnowledge(nodeId: String, workspace: String) {
         try {
             loadKnowledge(nodeId, workspace)
         } catch (e: ConnectException) {
             if (e.code == Code.UNAUTHENTICATED) throw e
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             // Error is already recorded on the workspace entry so the stream continues.
         }
