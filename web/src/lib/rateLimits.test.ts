@@ -11,7 +11,7 @@ import {
   type RateLimitWindow,
 } from "@trizano/proto/node/v1/usage";
 
-import { computePace, formatResetsIn, mergeRateLimits, selectBarAccounts } from "./rateLimits";
+import { agentLabel, computePace, formatResetsIn, formatWindowLabel, mergeRateLimits, selectBarAccounts } from "./rateLimits";
 
 const NOW = Date.UTC(2026, 11, 4, 12, 0, 0);
 const MIN = 60_000;
@@ -152,5 +152,35 @@ describe("formatResetsIn", () => {
 
     const past = new Date(2026, 11, 4, 9, 5, 0);
     expect(formatResetsIn(timestampFromMs(past.getTime()), past.getTime() + 60_000)).toBe("09:05");
+  });
+});
+
+describe("formatWindowLabel", () => {
+  it("combines name with duration, preserves zero-minute named windows, and falls back to id", () => {
+    expect(formatWindowLabel(win(10, { id: "gemini-5h", name: "Gemini Models", windowMinutes: 300 }))).toBe("Gemini Models · 5 小时");
+    expect(formatWindowLabel(win(50, { id: "gemini-weekly", name: "Gemini Models", windowMinutes: 10080 }))).toBe("Gemini Models · 每周");
+    expect(formatWindowLabel(win(20, { id: "monthly_spend", name: "每月额外用量", windowMinutes: 0 }))).toBe("每月额外用量");
+    expect(formatWindowLabel(win(20, { id: "codex/individual", name: "Monthly credit limit", windowMinutes: 0 }))).toBe("Monthly credit limit");
+    expect(formatWindowLabel(win(10, { id: "five_hour", windowMinutes: 300 }))).toBe("5 小时");
+    expect(formatWindowLabel(win(10, { id: "custom", windowMinutes: 0 }))).toBe("custom");
+  });
+});
+
+describe("antigravity ordering and label", () => {
+  it("labels antigravity and orders it after claude and codex", () => {
+    expect(agentLabel("antigravity")).toBe("Antigravity");
+    const merged = mergeRateLimits(
+      {
+        n1: node("n1", "N1", [
+          limits("other", { windows: [win(10)] }),
+          limits("antigravity", { windows: [win(20, { id: "gemini-5h", name: "Gemini Models" })] }),
+          limits("codex", { windows: [win(30)] }),
+          limits("claude", { windows: [win(40)] }),
+        ]),
+      },
+      ["n1"],
+      NOW,
+    );
+    expect(merged.map((a) => a.limits.agent)).toEqual(["claude", "codex", "antigravity", "other"]);
   });
 });
