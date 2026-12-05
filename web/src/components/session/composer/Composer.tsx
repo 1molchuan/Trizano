@@ -47,6 +47,7 @@ import { ContextRing } from "./ContextRing";
 import { ModelPicker, type ModelChoice } from "./ModelPicker";
 import { ModeMenu } from "./ModeMenu";
 import { usePendingPrompts, usePromptSlots, type AnswerFn, type MarkdownHandlers } from "./PendingPromptPanel";
+import { PinnedKnowledgeBar } from "./PinnedKnowledgeBar";
 import { PlanToggle } from "./PlanToggle";
 import type { QueuedMessage } from "./queue";
 import { SendButton } from "./SendButton";
@@ -915,6 +916,7 @@ export function SessionComposer({
             onRemove={(id) => onRemoveAnnotation?.(id)}
             onClear={() => onClearAnnotations?.()}
           />
+          <PinnedKnowledgeBar nodeId={nodeId} session={session} />
         </>
       }
       below={<TelemetryBar context={session.context} />}
