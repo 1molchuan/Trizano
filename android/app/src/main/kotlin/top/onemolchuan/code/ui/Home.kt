@@ -40,8 +40,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -127,6 +127,8 @@ sealed interface Route {
         val port: Int,
         val title: String = "",
     ) : Route
+    data object Settings : Route
+    data object About : Route
     data object Devices : Route
     data class Usage(val tab: UsageTab = UsageTab.USAGE, val initialNodeId: String? = null) : Route
 }
@@ -154,6 +156,8 @@ private enum class HomeViewMode { STATUS, MACHINE }
 fun SignedInApp(app: TrizanoApp, standing: Standing.SignedIn, store: Store) {
     val account = app.account
     val state by store.state.collectAsStateWithLifecycle()
+    val updateState by app.updater.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { app.updater.checkOnStartup() }
     val stack = remember { mutableStateListOf<Route>(Route.Home) }
     val nav = remember(stack) { Nav(stack) }
     val opening by app.opening.collectAsStateWithLifecycle()
@@ -188,7 +192,7 @@ fun SignedInApp(app: TrizanoApp, standing: Standing.SignedIn, store: Store) {
     ) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             when (val route = nav.current) {
-                Route.Home -> HomeScreen(store, state, standing, nav)
+                Route.Home -> HomeScreen(store, state, standing, updateState.badgeVersion != null, nav)
                 is Route.Session -> key(route.nodeId, route.name) {
                     SessionScreen(store, standing.hub, state, route.nodeId, route.name, nav)
                 }
@@ -201,6 +205,8 @@ fun SignedInApp(app: TrizanoApp, standing: Standing.SignedIn, store: Store) {
                 is Route.Preview -> key(route.nodeId, route.sessionName, route.port) {
                     PreviewScreen(store, standing.hub, state, route, nav)
                 }
+                Route.Settings -> SettingsScreen(account, state, app.updater, nav)
+                Route.About -> AboutUpdateScreen(account, state, app.updater, nav)
                 Route.Devices -> DevicesScreen(account, standing, nav)
                 is Route.Usage -> UsageScreen(standing.hub, state, route, nav)
             }
@@ -212,7 +218,13 @@ fun SignedInApp(app: TrizanoApp, standing: Standing.SignedIn, store: Store) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HomeScreen(store: Store, state: AppState, standing: Standing.SignedIn, nav: Nav) {
+private fun HomeScreen(
+    store: Store,
+    state: AppState,
+    standing: Standing.SignedIn,
+    hasUpdateBadge: Boolean,
+    nav: Nav,
+) {
     val extra = LocalExtra.current
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
@@ -280,13 +292,26 @@ private fun HomeScreen(store: Store, state: AppState, standing: Standing.SignedI
                     containerColor = extra.raised,
                     borderColor = extra.ring,
                 )
-                RoundIconBtn(
-                    icon = Icons.Filled.Lock,
-                    contentDescription = "设备与登录",
-                    onClick = { nav.push(Route.Devices) },
-                    size = 38.dp,
-                    iconSize = 18.dp,
-                )
+                Box {
+                    RoundIconBtn(
+                        icon = Icons.Filled.Settings,
+                        contentDescription = "设置",
+                        onClick = { nav.push(Route.Settings) },
+                        size = 38.dp,
+                        iconSize = 18.dp,
+                    )
+                    if (hasUpdateBadge) {
+                        Box(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 3.dp, end = 3.dp)
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(extra.clay)
+                                .border(1.5.dp, extra.raised, CircleShape),
+                        )
+                    }
+                }
             }
 
             // Sessions pane with pull-to-refresh animated Clawd crab
