@@ -258,9 +258,7 @@ fun AboutUpdateScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    fun openUrl(url: String) {
-        runCatching { uriHandler.openUri(url) }
-    }
+    fun openUrl(url: String) = uriHandler.openUri(url)
 
     fun requestInstall() {
         if (updater.canRequestPackageInstalls()) {

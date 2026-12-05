@@ -373,24 +373,10 @@ class AppUpdater(context: Context) {
         when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 val confirmIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+                    intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)!!
                 } else {
                     @Suppress("DEPRECATION")
-                    intent.getParcelableExtra(Intent.EXTRA_INTENT)
-                }
-                if (confirmIntent == null) {
-                    _state.update {
-                        it.copy(
-                            phase = UpdatePhase.InstallFailed(
-                                release = p.release,
-                                apkFile = p.apkFile,
-                                sha256 = p.sha256,
-                                title = "无法打开系统安装确认界面",
-                                detail = rawMessage.ifEmpty { "系统未返回安装确认 Intent" },
-                            ),
-                        )
-                    }
-                    return
+                    intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!
                 }
                 if (activity != null) {
                     activity.startActivity(confirmIntent)
@@ -452,7 +438,7 @@ class AppUpdater(context: Context) {
                 try {
                     call.execute().use { res ->
                         if (!res.isSuccessful) throw IOException("HTTP ${res.code}")
-                        val body = res.body ?: throw IOException("响应体为空")
+                        val body = res.body!!
                         val contentLength = body.contentLength()
                         if (contentLength > 0L) total = contentLength
 
@@ -492,75 +478,23 @@ class AppUpdater(context: Context) {
             }
 
             _state.update { it.copy(phase = UpdatePhase.Verifying(release)) }
-            val sha256Asset = release.sha256Asset
-            if (sha256Asset == null) {
+            fun verifyFailed(expected: String?, message: String) {
                 partFile.delete()
-                _state.update {
-                    it.copy(
-                        phase = UpdatePhase.VerifyFailed(
-                            release = release,
-                            expectedSha256 = null,
-                            actualSha256 = actualSha256,
-                            message = "该 Release 未提供 SHA256SUMS 文件，已自动删除安装包，拒绝拉起安装器。",
-                        ),
-                    )
-                }
-                return
+                _state.update { it.copy(phase = UpdatePhase.VerifyFailed(release, expected, actualSha256, message)) }
             }
-
+            val sha256Asset = release.sha256Asset
+                ?: return verifyFailed(null, "该 Release 未提供 SHA256SUMS 文件，已删除安装包，不会调起安装器。")
             val sumsText = try {
                 withContext(Dispatchers.IO) { fetchText(sha256Asset.downloadUrl) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                partFile.delete()
-                _state.update {
-                    it.copy(
-                        phase = UpdatePhase.VerifyFailed(
-                            release = release,
-                            expectedSha256 = null,
-                            actualSha256 = actualSha256,
-                            message = "无法获取 SHA256SUMS（${formatError(e)}），已自动删除安装包。",
-                        ),
-                    )
-                }
-                return
+            } catch (e: IOException) {
+                return verifyFailed(null, "无法获取 SHA256SUMS（${formatError(e)}），已删除安装包。")
             }
-
             val expectedSha256 = parseSha256Sums(sumsText)[apkAsset.name]
-            if (expectedSha256 == null) {
-                partFile.delete()
-                _state.update {
-                    it.copy(
-                        phase = UpdatePhase.VerifyFailed(
-                            release = release,
-                            expectedSha256 = null,
-                            actualSha256 = actualSha256,
-                            message = "SHA256SUMS 中未找到 ${apkAsset.name} 的校验记录，已自动删除安装包，拒绝拉起安装器。",
-                        ),
-                    )
-                }
-                return
-            }
+                ?: return verifyFailed(null, "SHA256SUMS 中没有 ${apkAsset.name} 的记录，已删除安装包，不会调起安装器。")
             if (expectedSha256 != actualSha256) {
-                partFile.delete()
-                _state.update {
-                    it.copy(
-                        phase = UpdatePhase.VerifyFailed(
-                            release = release,
-                            expectedSha256 = expectedSha256,
-                            actualSha256 = actualSha256,
-                            message = "下载文件的 SHA-256 与 SHA256SUMS 不一致，已自动删除损坏文件，拒绝拉起安装器。",
-                        ),
-                    )
-                }
-                return
+                return verifyFailed(expectedSha256, "下载文件的 SHA-256 与 SHA256SUMS 不一致，已删除损坏文件，不会调起安装器。")
             }
-
-            if (!partFile.renameTo(finalFile)) {
-                partFile.copyTo(finalFile, overwrite = true)
-                partFile.delete()
-            }
+            check(partFile.renameTo(finalFile))
             _state.update { it.copy(phase = UpdatePhase.ReadyToInstall(release, finalFile, actualSha256)) }
         } catch (e: CancellationException) {
             partFile.delete()
@@ -673,7 +607,7 @@ private fun readPackageVersion(context: Context): Pair<String, Long> {
         @Suppress("DEPRECATION")
         context.packageManager.getPackageInfo(context.packageName, 0)
     }
-    return (info.versionName ?: "0.0.0") to info.longVersionCode
+    return info.versionName!! to info.longVersionCode
 }
 
 private fun formatError(e: Exception): String {
