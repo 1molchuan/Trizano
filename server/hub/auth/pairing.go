@@ -5,6 +5,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"crypto/x509"
 	"encoding/json"
 	"fmt"
@@ -35,6 +36,14 @@ const (
 	maxStarts    = 10
 )
 
+// bootstrapTTL is how long a first-device bootstrap link stays valid.
+var bootstrapTTL = 10 * time.Minute
+
+type bootstrapToken struct {
+	hash    [32]byte
+	expires time.Time
+}
+
 // pairing is a device waiting to be let in. It is proven once the device
 // showed it holds its credential, and decided by the owner.
 type pairing struct {
@@ -55,6 +64,10 @@ type pairing struct {
 	session    *webauthn.SessionData
 	credential *webauthn.Credential
 
+	// bootstrap holds the sha256 hash of a bootstrap token accepted at
+	// StartPairing so FinishPairing can auto-approve once the proof checks.
+	bootstrap *[32]byte
+
 	proven bool
 	state  hubv1.PairingState
 	// member is the device's roster member once approved.
@@ -72,6 +85,34 @@ func (p *pairing) proto() *hubv1.Pairing {
 		Proven:     p.proven,
 		ExpireTime: timestamppb.New(p.expires),
 	}
+}
+
+// CreateBootstrap makes a one-time first-device token, replacing any earlier
+// one, while the roster holds no devices.
+func (a *Auth) CreateBootstrap(origin string) (*hubv1.CreateBootstrapResponse, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(a.roster.Current().Members(rosterv1.Role_ROLE_DEVICE)) > 0 {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "已有配对设备，不能生成首台设备配对链接")
+	}
+	token := b64(randomBytes(32))
+	expires := time.Now().Add(bootstrapTTL)
+	a.bootstrap = &bootstrapToken{hash: sha256.Sum256([]byte(token)), expires: expires}
+	res := &hubv1.CreateBootstrapResponse{
+		Token:      token,
+		ExpireTime: timestamppb.New(expires),
+	}
+	if origin != "" {
+		res.Url = strings.TrimRight(origin, "/") + "/#bootstrap=" + token
+	}
+	return res, nil
+}
+
+func (a *Auth) matchesBootstrapLocked(hash [32]byte, now time.Time) bool {
+	return a.bootstrap != nil &&
+		!now.After(a.bootstrap.expires) &&
+		len(a.roster.Current().Members(rosterv1.Role_ROLE_DEVICE)) == 0 &&
+		subtle.ConstantTimeCompare(hash[:], a.bootstrap.hash[:]) == 1
 }
 
 // StartPairing opens a pairing and asks the device to prove its credential.
@@ -94,6 +135,12 @@ func (a *Auth) StartPairing(req *hubv1.StartPairingRequest, info requestInfo) (*
 		expires:    now.Add(pairingTTL),
 		state:      hubv1.PairingState_PAIRING_STATE_PENDING,
 		decided:    make(chan struct{}),
+	}
+	if req.Bootstrap != "" {
+		sum := sha256.Sum256([]byte(req.Bootstrap))
+		if a.matchesBootstrapLocked(sum, now) {
+			p.bootstrap = &sum
+		}
 	}
 	res := &hubv1.StartPairingResponse{Pairing: p.id, Code: p.code, ExpireTime: timestamppb.New(p.expires)}
 	switch cred := req.Credential.(type) {
@@ -177,6 +224,16 @@ func (a *Auth) FinishPairing(req *hubv1.FinishPairingRequest, info requestInfo) 
 		return connect.NewError(connect.CodeInvalidArgument, "a pairing needs a proof")
 	}
 	p.proven = true
+	now := time.Now()
+	if p.bootstrap != nil && a.matchesBootstrapLocked(*p.bootstrap, now) {
+		a.bootstrap = nil
+		if err := a.approveLocked(p, now); err != nil {
+			return err
+		}
+		slog.Info("first device approved via bootstrap", "title", p.title, "from", p.remoteAddr)
+		a.publishPairingsLocked()
+		return nil
+	}
 	slog.Info("a device waits for approval", "title", p.title, "from", p.remoteAddr, "code", p.code,
 		"approve", "trizano-carbon approve "+p.code)
 	a.publishPairingsLocked()
@@ -188,7 +245,8 @@ func (a *Auth) FinishPairing(req *hubv1.FinishPairingRequest, info requestInfo) 
 func (a *Auth) DecidePairing(ref string, approve bool) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.pruneLocked(time.Now())
+	now := time.Now()
+	a.pruneLocked(now)
 	var p *pairing
 	for _, candidate := range a.pendingLocked() {
 		if candidate.id == ref || candidate.code == ref {
@@ -207,7 +265,14 @@ func (a *Auth) DecidePairing(ref string, approve bool) error {
 	if !p.proven {
 		return connect.NewError(connect.CodeFailedPrecondition, "这台设备还没有完成验证，不能批准")
 	}
-	now := time.Now()
+	if err := a.approveLocked(p, now); err != nil {
+		return err
+	}
+	a.publishPairingsLocked()
+	return nil
+}
+
+func (a *Auth) approveLocked(p *pairing, now time.Time) error {
 	p.member = &rosterv1.Member{Role: rosterv1.Role_ROLE_DEVICE, Title: p.title, CreateTime: timestamppb.New(now)}
 	switch p.kind {
 	case hubv1.DeviceKind_DEVICE_KIND_DEVICE_KEY:
@@ -222,7 +287,6 @@ func (a *Auth) DecidePairing(ref string, approve bool) error {
 	p.state = hubv1.PairingState_PAIRING_STATE_APPROVED
 	p.expires = now.Add(pairingTTL)
 	close(p.decided)
-	a.publishPairingsLocked()
 	return nil
 }
 
@@ -319,6 +383,9 @@ func (a *Auth) pendingPairingLocked(id string) (*pairing, error) {
 // pruneLocked drops expired pairings and logins; a pending pairing that
 // expires wakes its waiter.
 func (a *Auth) pruneLocked(now time.Time) {
+	if a.bootstrap != nil && now.After(a.bootstrap.expires) {
+		a.bootstrap = nil
+	}
 	changed := false
 	for id, p := range a.pairings {
 		if now.After(p.expires) {

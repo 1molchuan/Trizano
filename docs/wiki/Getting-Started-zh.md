@@ -47,35 +47,20 @@ Trizano 就像一间「编码智能体控制室」：你在一块统一的界面
 4. 点击 **「启动本机端点并进入」**，几秒后就会自动进入主界面。
 5. 启动后，你也可以随时在本机浏览器打开 `http://localhost:47910`（以实际端口为准），或在系统托盘菜单里打开本地网页端。
 
-### 路径二：常开 Hub + 手机随时用（Tailscale 最小可用步骤）
+### 路径二：常开 Hub + 手机随时用（一行命令配置向导）
 
-如果你有一台常开的 Mac mini 或 Linux VPS，最省事的 HTTPS 方案是 **Tailscale Serve**（无需买域名、无需开公网端口，流量只在你的私网内流转）：
-
-1. **下载程序**：从 GitHub Releases 下载这台机器对应的 Hub 包，例如 Linux x64 是 `trizano_<版本>_linux_amd64.tar.gz`，Apple Silicon 的 Mac 是 `trizano_<版本>_darwin_arm64.tar.gz`。解压后的目录里有 `trizano-carbon`（Hub）、`trizano-h3`（本机节点）和 `dist/`（给其他机器装节点用），三者放在一起别拆开，下面的命令都在这个目录里运行。
-2. **开私网 HTTPS**：在常开机器上把本机 `47900` 端口挂到 Tailscale Serve：
+如果你有一台常开的 Mac mini 或 Linux VPS，直接运行统一安装脚本——它会自动下载校验程序、配置 **Tailscale Serve**（或填写你自己的 HTTPS 域名）、注册开机自启服务、完成健康检查，并为首台设备打印一次性二维码与链接：
 
 ```bash
-tailscale serve --bg http://127.0.0.1:47900
+curl -fsSL https://github.com/1molchuan/Trizano/releases/latest/download/setup.sh | sh
 ```
 
-命令会打印这台机器专属的 HTTPS 地址，例如 `https://mac-mini.tailnet.ts.net`。
+1. **选择角色**：按提示选 **Hub + 本机节点（推荐）**（也可按需选纯入口、备用入口或反向节点）。
+2. **配置 HTTPS**：检测到已登录 Tailscale 时，向导默认自动执行 `tailscale serve --bg http://127.0.0.1:47900` 并以 `https://<机器名>.<tailnet>.ts.net` 作为入口地址；否则可手填已有的 `https://` 域名，或先仅在本机 `http://localhost:47900` 运行。
+3. **首台设备免输码配对**：当 Hub 还没有任何已配对设备时，`trizano-carbon setup` 会生成一次性链接（`https://<入口地址>/#bootstrap=<令牌>`，10 分钟有效）并同时输出终端二维码和纯文本链接。用浏览器打开该链接（或将完整链接粘贴进安卓端 **「Hub 地址」**），完成 passkey 或指纹/锁屏设备密钥注册后即自动批准并作废令牌。
+4. **后续巡检与重配**：运行 `trizano-carbon status` 一屏查看服务、入口、设备与节点状态（加 `--json` 供脚本读取），`trizano-carbon logs` 查看日志；如果跳过了首台配对，之后随时可运行 `trizano-carbon bootstrap` 重新生成一次性链接。
 
-3. **启动 Hub**：把上面的地址填进 `--origin`：
-
-```bash
-./trizano-carbon --origin https://mac-mini.tailnet.ts.net
-```
-
-4. **发起首次配对**：在同一 Tailscale 网络下的浏览器打开 `https://mac-mini.tailnet.ts.net`（或在安卓手机安装 APK 填入该地址），点击配对，记下屏幕上的 **6 位验证码**。
-5. **在终端里批准**：在运行 Hub 的机器另开一个终端窗口执行：
-
-```bash
-./trizano-carbon approve 123456
-```
-
-几秒内浏览器或手机就会自动进入主界面。
-
-> 想配置开机自启（macOS `launchd` / Linux `systemd`）、换用 Cloudflare Tunnel 或 Caddy、以及接入更多 SSH / WSL / Windows / NAT 后反向节点，详见 [部署与运维](Deployment-zh.md)。
+> 想手动管理服务模板（macOS `launchd` / Linux `systemd`）、换用 Cloudflare Tunnel 或 Caddy，以及接入更多 SSH / WSL / Windows / NAT 后反向节点（`trizano-h3 setup`），详见 [部署与运维](Deployment-zh.md)。
 
 ### 路径三：把更多客户端连到已有 Hub
 
@@ -87,7 +72,7 @@ tailscale serve --bg http://127.0.0.1:47900
 
 #### 首次配对与批准
 
-除了桌面端单机模式会自动批准本机外，每台新设备第一次连入 Hub 都要走一次 6 位码配对：
+除了桌面端单机模式会自动批准本机、以及全新 Hub 上首台设备可通过一次性 `#bootstrap=` 链接（`trizano-carbon setup` / `trizano-carbon bootstrap` 生成，10 分钟有效、用后即废，仍须完成 passkey 或设备密钥注册）免输码完成配对外，每台新设备第一次连入 Hub 都要走一次 6 位码配对：
 
 ![6 位验证码配对三步流程](../assets/pairing-flow-zh.svg)
 

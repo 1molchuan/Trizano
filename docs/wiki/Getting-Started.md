@@ -50,35 +50,20 @@ In standalone mode, the desktop app starts a local Hub and local Node in the bac
 4. Click **Start local endpoint and enter** (「启动本机端点并进入」). The main workspace opens in a few seconds.
 5. Once running, you can also open `http://localhost:47910` (or the active port) in your local browser, or launch the local web UI from the system tray menu.
 
-### Path 2: Always-On Hub + Mobile Access (Minimal Tailscale Setup)
+### Path 2: Always-On Hub + Mobile Access (One-Command Setup Wizard)
 
-If you have an always-on Mac mini or Linux VPS, **Tailscale Serve** is the fastest way to get HTTPS: no domain purchase, no public ports opened, and all traffic stays inside your tailnet.
-
-1. **Download the Hub bundle**: Grab the archive for your host from GitHub Releases (e.g. `trizano_<version>_linux_amd64.tar.gz` for Linux x64 or `trizano_<version>_darwin_arm64.tar.gz` for Apple Silicon macOS). The extracted directory contains `trizano-carbon` (Hub), `trizano-h3` (local Node), and `dist/` (cross-platform Node binaries for remote hosts). Keep all three together in the same directory and run the commands below from there.
-2. **Expose local port `47900` over HTTPS with Tailscale Serve**:
+If you have an always-on Mac mini or Linux VPS, run the unified setup script—it downloads the verified binaries, configures **Tailscale Serve** (or your own HTTPS domain), registers the background service, runs a health check, and prints a one-time QR code and link for your first device:
 
 ```bash
-tailscale serve --bg http://127.0.0.1:47900
+curl -fsSL https://github.com/1molchuan/Trizano/releases/latest/download/setup.sh | sh
 ```
 
-Tailscale prints your machine's private HTTPS URL, such as `https://mac-mini.tailnet.ts.net`.
+1. **Choose a role**: Select **Hub + Local Node (Recommended)** (「Hub + 本机节点（推荐）」), or pick entry-only / backup entry / reverse node.
+2. **Configure HTTPS**: When Tailscale is signed in, the wizard defaults to configuring `tailscale serve --bg http://127.0.0.1:47900` automatically and uses `https://<machine>.<tailnet>.ts.net` as the Hub origin; otherwise enter your own `https://` origin or keep local `http://localhost:47900` for now.
+3. **Pair your first device without typing a code**: When the Hub has 0 paired devices, `trizano-carbon setup` generates a one-time link (`https://<origin>/#bootstrap=<token>`, valid for 10 minutes) and renders a terminal QR code alongside the plain-text URL. Open it in a browser (or paste the full link into the Android app's **Hub URL** field) and complete passkey or biometric device-key registration—the Hub approves it automatically and invalidates the token.
+4. **Inspect or re-pair later**: Run `trizano-carbon status` for a one-screen health summary (`--json` for scripts), `trizano-carbon logs` for service logs, or `trizano-carbon bootstrap` to generate a fresh first-device link if you exited before pairing.
 
-3. **Start the Hub** with that URL passed to `--origin`:
-
-```bash
-./trizano-carbon --origin https://mac-mini.tailnet.ts.net
-```
-
-4. **Start pairing**: On any device in the same tailnet, open `https://mac-mini.tailnet.ts.net` in a browser (or enter that URL in the Android app), start pairing, and note the **6-digit verification code**.
-5. **Approve from the Hub terminal**: Open a second terminal on the Hub host and run:
-
-```bash
-./trizano-carbon approve 123456
-```
-
-Your browser or phone enters the main interface within a few seconds.
-
-> For autostart templates (`launchd` / `systemd`), Cloudflare Tunnel or Caddy HTTPS setups, and adding SSH, WSL, Windows, or Reverse Nodes, see [Deployment](Deployment.md).
+> For manual service templates (`launchd` / `systemd`), Cloudflare Tunnel or Caddy HTTPS setups, and adding SSH, WSL, Windows, or Reverse Nodes (`trizano-h3 setup`), see [Deployment](Deployment.md).
 
 ### Path 3: Connect More Clients to an Existing Hub
 
@@ -90,7 +75,7 @@ Once you have a running Hub URL (such as `https://mac-mini.tailnet.ts.net` or lo
 
 #### First-Time Pairing and Approval
 
-Aside from standalone desktop mode (which auto-approves itself), every new client completes a one-time 6-digit pairing handshake:
+Aside from standalone desktop mode (which auto-approves itself) and the first device paired via a fresh Hub's one-time `#bootstrap=` link (`trizano-carbon setup` / `trizano-carbon bootstrap`, valid 10 minutes, spent on first use, still requiring passkey or device-key registration), every new client completes a one-time 6-digit pairing handshake:
 
 ![Three-step 6-digit pairing flow](../assets/pairing-flow-en.svg)
 

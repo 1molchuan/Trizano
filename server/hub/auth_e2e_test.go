@@ -237,6 +237,106 @@ func TestDeviceAuth(t *testing.T) {
 	})
 }
 
+func TestBootstrapPairing(t *testing.T) {
+	th := runHub(t, hub.Config{DataDir: t.TempDir(), NoLocalNode: true})
+	ctx := th.ctx
+	anon := hubv1connect.NewAuthServiceClient(client(th.url, ""))
+
+	startWithBootstrap := func(key *ecdsa.PrivateKey, title, token string) *hubv1.StartPairingResponse {
+		t.Helper()
+		spki, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := anon.StartPairing(ctx, &hubv1.StartPairingRequest{
+			Title:      title,
+			Credential: &hubv1.StartPairingRequest_DeviceKey{DeviceKey: spki},
+			Bootstrap:  token,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+
+	// CreateBootstrap over admin socket succeeds with 0 devices; calling again replaces the first token.
+	first, err := th.admin.CreateBootstrap(ctx, &hubv1.CreateBootstrapRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Token == "" || first.Url != "" {
+		t.Fatalf("unexpected bootstrap without origin: %+v", first)
+	}
+	boot, err := th.admin.CreateBootstrap(ctx, &hubv1.CreateBootstrapRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if boot.Token == "" || boot.Token == first.Token {
+		t.Fatalf("expected replaced token, got %q", boot.Token)
+	}
+
+	// Wrong or replaced token falls back to normal pairing (stays pending after proof).
+	for _, tc := range []struct {
+		name  string
+		token string
+	}{
+		{"wrong", "not-a-valid-token"},
+		{"replaced", first.Token},
+	} {
+		t.Run(tc.name+" token falls back to normal pairing", func(t *testing.T) {
+			key := newKey(t)
+			start := startWithBootstrap(key, tc.name, tc.token)
+			finishPairing(t, ctx, anon, key, start)
+			list, err := th.admin.ListPairings(ctx, &hubv1.ListPairingsRequest{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.ContainsFunc(list.Pairings, func(p *hubv1.Pairing) bool { return p.Pairing == start.Pairing && p.Proven }) {
+				t.Fatalf("expected %s pairing to remain pending for approval", tc.name)
+			}
+			// Deny to keep pending queue clean.
+			if _, err := th.admin.DecidePairing(ctx, &hubv1.DecidePairingRequest{Pairing: start.Pairing}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+
+	// Valid token auto-approves once proof checks and spends the token.
+	key := newKey(t)
+	start := startWithBootstrap(key, "First Phone", boot.Token)
+	finishPairing(t, ctx, anon, key, start)
+	res, err := anon.AwaitPairing(ctx, &hubv1.AwaitPairingRequest{Pairing: start.Pairing})
+	if err != nil || res.State != hubv1.PairingState_PAIRING_STATE_APPROVED || res.SignIn == nil {
+		t.Fatalf("bootstrap pairing: state=%v signIn=%v err=%v", res.GetState(), res.GetSignIn(), err)
+	}
+	if !hasDevice(t, th, res.SignIn.Device.Name) {
+		t.Fatalf("roster missing bootstrapped device %s", res.SignIn.Device.Name)
+	}
+
+	// Reusing the spent token falls back to normal pairing (no error).
+	key2 := newKey(t)
+	start2 := startWithBootstrap(key2, "Second Phone", boot.Token)
+	finishPairing(t, ctx, anon, key2, start2)
+	list, err := th.admin.ListPairings(ctx, &hubv1.ListPairingsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(list.Pairings, func(p *hubv1.Pairing) bool { return p.Pairing == start2.Pairing }) {
+		t.Fatalf("spent bootstrap token should fall back to pending pairing")
+	}
+
+	// With a paired device present, CreateBootstrap returns FAILED_PRECONDITION.
+	if _, err := th.admin.CreateBootstrap(ctx, &hubv1.CreateBootstrapRequest{}); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Errorf("CreateBootstrap with paired device: got %v, want FAILED_PRECONDITION", err)
+	}
+
+	// Public HTTP DeviceService refuses CreateBootstrap even for a signed-in device.
+	pubDevices := hubv1connect.NewDeviceServiceClient(client(th.url, res.SignIn.Token))
+	if _, err := pubDevices.CreateBootstrap(ctx, &hubv1.CreateBootstrapRequest{}); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Errorf("public CreateBootstrap: got %v, want PERMISSION_DENIED", err)
+	}
+}
+
 // hasDevice reports whether the hub's devices, which its roster lists, include
 // the device name.
 func hasDevice(t *testing.T, th *testHub, name string) bool {

@@ -39,6 +39,28 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import top.onemolchuan.code.auth.Account
+import java.net.URLDecoder
+
+/** Splits a pasted Hub URL (optionally carrying `#bootstrap=<token>`) into base URL and bootstrap token. */
+internal fun parseHubBootstrapInput(raw: String): Pair<String, String> {
+    val trimmed = raw.trim()
+    val hashIdx = trimmed.indexOf('#')
+    if (hashIdx < 0) return trimmed.trimEnd('/') to ""
+    val base = trimmed.substring(0, hashIdx).trimEnd('/')
+    val fragment = trimmed.substring(hashIdx + 1)
+    val token = fragment
+        .split('&')
+        .firstNotNullOfOrNull { part ->
+            val eq = part.indexOf('=')
+            if (eq > 0 && part.substring(0, eq) == "bootstrap") {
+                URLDecoder.decode(part.substring(eq + 1), Charsets.UTF_8.name()).trim()
+            } else {
+                null
+            }
+        }
+        .orEmpty()
+    return base to token
+}
 
 /** Where a pairing stands, as the person sees it. */
 private sealed interface Pairing {
@@ -60,14 +82,17 @@ fun SetupScreen(account: Account) {
     var job by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
 
+    val (cleanUrl, bootstrapToken) = parseHubBootstrapInput(url)
+
     fun pair() {
         error = null
         pairing = Pairing.Starting
         job = scope.launch {
             try {
                 account.pair(
-                    url.trim().trimEnd('/'),
+                    cleanUrl,
                     title.trim(),
+                    bootstrap = bootstrapToken,
                     onCode = { pairing = Pairing.Code(it, proven = false) },
                     onProven = { pairing = (pairing as Pairing.Code).copy(proven = true) },
                 )
@@ -120,6 +145,13 @@ fun SetupScreen(account: Account) {
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (bootstrapToken.isNotEmpty()) {
+                    Text(
+                        "首台设备：验证通过后自动批准",
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -131,7 +163,7 @@ fun SetupScreen(account: Account) {
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 Button(
                     onClick = ::pair,
-                    enabled = pairing == Pairing.Idle && url.trim().length > "https://".length && title.isNotBlank(),
+                    enabled = pairing == Pairing.Idle && cleanUrl.length > "https://".length && title.isNotBlank(),
                     shape = CircleShape,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(if (pairing == Pairing.Starting) "正在连接…" else "配对设备") }

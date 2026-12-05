@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -307,7 +308,32 @@ type connectors struct {
 
 type entryConnector struct {
 	target
-	cancel context.CancelFunc
+	cancel  context.CancelFunc
+	state   ConnectState
+	lastErr string
+}
+
+// ConnectorStatus describes one reverse connector's current state.
+type ConnectorStatus struct {
+	Origin string       `json:"origin"`
+	NodeID string       `json:"node_id"`
+	State  ConnectState `json:"state"`
+	Error  string       `json:"error,omitempty"`
+}
+
+func (c *connectors) snapshot() []ConnectorStatus {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make([]ConnectorStatus, 0, len(c.running))
+	for _, run := range c.running {
+		out = append(out, ConnectorStatus{
+			Origin: run.origin,
+			NodeID: run.nodeID,
+			State:  run.state,
+			Error:  run.lastErr,
+		})
+	}
+	return out
 }
 
 // target is where the node reaches an entry and the id it connects under.
@@ -388,8 +414,25 @@ func (c *connectors) reconcile() {
 			continue
 		}
 		ctx, cancel := context.WithCancel(c.ctx)
-		c.running[k] = &entryConnector{target: t, cancel: cancel}
-		rc := &ReverseConnector{Origin: t.origin, EntryKey: []byte(k), NodeID: t.nodeID, Key: c.key, Statements: c.currentStatements}
+		ec := &entryConnector{target: t, cancel: cancel, state: ConnectStateDisconnected}
+		c.running[k] = ec
+		rc := &ReverseConnector{
+			Origin:     t.origin,
+			EntryKey:   []byte(k),
+			NodeID:     t.nodeID,
+			Key:        c.key,
+			Statements: c.currentStatements,
+			OnState: func(st ConnectState, err error) {
+				c.mu.Lock()
+				ec.state = st
+				if err != nil {
+					ec.lastErr = err.Error()
+				} else {
+					ec.lastErr = ""
+				}
+				c.mu.Unlock()
+			},
+		}
 		c.wg.Add(1)
 		go func() {
 			defer c.wg.Done()
@@ -451,4 +494,67 @@ func wsConnectURL(origin string) string {
 func jitter(d time.Duration) time.Duration {
 	factor := 0.75 + rand.Float64()*0.5
 	return time.Duration(float64(d) * factor)
+}
+
+// WaitConnected polls the local node daemon over its owner socket until at
+// least one reverse connector reaches ConnectStateConnected.
+func WaitConnected(ctx context.Context, layout Layout, timeout time.Duration) (ConnectorStatus, error) {
+	deadline := time.Now().Add(timeout)
+	var lastErr string
+	for {
+		st, err := queryConnectStatus(ctx, layout)
+		if err == nil {
+			for _, s := range st {
+				if s.State == ConnectStateConnected {
+					return s, nil
+				}
+				if s.State == ConnectStateRevoked {
+					return s, errors.New(s.Error)
+				}
+				if s.Error != "" {
+					lastErr = s.Error
+				}
+			}
+		} else {
+			lastErr = err.Error()
+		}
+		if time.Now().After(deadline) {
+			if lastErr != "" {
+				return ConnectorStatus{}, fmt.Errorf("等待节点连回超时（%s）: %s", timeout, lastErr)
+			}
+			return ConnectorStatus{}, fmt.Errorf("等待节点连回超时（%s）", timeout)
+		}
+		select {
+		case <-ctx.Done():
+			return ConnectorStatus{}, ctx.Err()
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+}
+
+func queryConnectStatus(ctx context.Context, layout Layout) ([]ConnectorStatus, error) {
+	conn, err := dial(layout)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	cc, err := (&http2.Transport{AllowHTTP: true}).NewClientConn(conn)
+	if err != nil {
+		return nil, err
+	}
+	defer cc.Close()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://node/internal/connect-status", nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := (&http.Client{Transport: cc, Timeout: 3 * time.Second}).Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	var out []ConnectorStatus
+	return out, json.NewDecoder(resp.Body).Decode(&out)
 }
