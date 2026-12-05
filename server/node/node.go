@@ -4,6 +4,7 @@ package node
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -200,6 +201,14 @@ func (n *Node) Handler() http.Handler {
 	mux.Handle("GET /media", mediaHandler{})
 	mux.Handle("POST /attachments", n.attachments.UploadHandler())
 	mux.Handle("GET /attachments/{id}", n.attachments.ServeHandler())
+	mux.HandleFunc("GET /internal/connect-status", func(w http.ResponseWriter, r *http.Request) {
+		if !isOwner(r.Context()) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(n.connectors.snapshot())
+	})
 	return mux
 }
 

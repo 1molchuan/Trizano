@@ -55,6 +55,13 @@ type JoinOptions struct {
 	OnCode func(code, hubFingerprint string)
 }
 
+var (
+	// ErrEnrollmentDenied is returned by Join when the hub owner denies the request.
+	ErrEnrollmentDenied = errors.New("节点注册请求已被拒绝")
+	// ErrEnrollmentExpired is returned by Join when the 6-digit code expires before approval.
+	ErrEnrollmentExpired = errors.New("节点注册请求已过期，请重新运行 trizano-h3 join")
+)
+
 // ValidateHubURL normalizes a hub URL to its canonical origin and enforces
 // https everywhere except loopback, unless allowInsecureHTTP is set.
 func ValidateHubURL(raw string, allowInsecureHTTP bool) (string, error) {
@@ -65,6 +72,11 @@ func ValidateHubURL(raw string, allowInsecureHTTP bool) (string, error) {
 // a new one (0600) if it does not exist yet.
 func LoadOrCreateNodeKey(path string) (*ecdsa.PrivateKey, []byte, error) {
 	return nodeauth.LoadOrCreateKey(path)
+}
+
+// ReadEntries loads existing entries.json (migrating legacy hub.json if present).
+func ReadEntries(layout Layout) (Entries, error) {
+	return loadEntries(layout)
 }
 
 // loadEntries reads entries.json, first moving over a hub.json written before
@@ -250,9 +262,9 @@ func Join(ctx context.Context, layout Layout, opts JoinOptions) (Entries, error)
 			case hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_APPROVED:
 				nodeID, root = res.NodeId, res.Root
 			case hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_DENIED:
-				return Entries{}, errors.New("节点注册请求已被拒绝")
+				return Entries{}, ErrEnrollmentDenied
 			case hubv1.NodeEnrollmentState_NODE_ENROLLMENT_STATE_EXPIRED:
-				return Entries{}, errors.New("节点注册请求已过期，请重新运行 trizano-h3 join")
+				return Entries{}, ErrEnrollmentExpired
 			default:
 				continue
 			}
