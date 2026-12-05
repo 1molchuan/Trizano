@@ -10,7 +10,7 @@ export function TodosCard({ todos }: { todos: Todo[] }) {
   return (
     <div className="rounded-card border border-border bg-card p-3">
       <p className="mb-2 flex items-center justify-between text-muted-foreground text-xs">
-        <span>待办</span>
+        <span>本轮步骤</span>
         <span className="tabular-nums">
           {done}/{todos.length}
         </span>

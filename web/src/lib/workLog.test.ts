@@ -274,7 +274,7 @@ describe("deriveRows", () => {
     const rows = deriveRows([user("t1"), todos("t1", 0, 5), tool("t1", ToolKind.READ, "a.ts"), todos("t1", 3, 5)], idle);
     expect(kinds(rows)).toEqual(["user", "work", "work", "todos"]);
     const work = rows[1] as Extract<Row, { kind: "work" }>;
-    expect(entryLabel(work.entries[0]!).verb).toBe("更新了待办（0/5）");
+    expect(entryLabel(work.entries[0]!).verb).toBe("更新了本轮步骤（0/5）");
   });
 
   it("keeps a running turn unfolded with flat steps, intermediate text, and a bottom status phase", () => {

@@ -666,7 +666,7 @@ export function entryLabel(it: Item, tool?: ToolCall): EntryLabel {
       return { verb: b.value.text };
     case "todos": {
       const done = b.value.todos.filter((t) => t.state === TodoState.COMPLETED).length;
-      return { verb: `更新了待办（${done}/${b.value.todos.length}）` };
+      return { verb: `更新了本轮步骤（${done}/${b.value.todos.length}）` };
     }
     case "prompt":
       return b.value.kind === PromptKind.TOOL_APPROVAL
