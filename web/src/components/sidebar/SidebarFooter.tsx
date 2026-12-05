@@ -1,4 +1,4 @@
-import { ArchiveIcon, ExternalLinkIcon, LaptopIcon, Link2Icon, Settings2Icon } from "lucide-react";
+import { AlertCircleIcon, ArchiveIcon, ArrowUpIcon, ChevronRightIcon, ExternalLinkIcon, LaptopIcon, Link2Icon, Settings2Icon } from "lucide-react";
 import { useEffect } from "react";
 
 import { undoArchive } from "~/components/session/SessionActions";
@@ -7,7 +7,8 @@ import { SidebarRateLimits } from "~/components/usage/RateLimits";
 import { Hint } from "~/components/ui/hint";
 import { Kbd } from "~/components/ui/kbd";
 import { SidebarFooter as SidebarFooterSlot, useSidebar } from "~/components/ui/sidebar";
-import { desktopOpenExternal, getDesktopState, isDesktop } from "~/lib/desktop";
+import { desktopOpenExternal, desktopVersion, getDesktopState, isDesktop } from "~/lib/desktop";
+import { deriveHubUpdate } from "~/lib/hubUpdate";
 import { isMac } from "~/lib/platform";
 import { cn, isComposing } from "~/lib/utils";
 import { useAppStore } from "~/state/store";
@@ -96,6 +97,7 @@ export function SidebarFooter() {
         </div>
       )}
       <SidebarRateLimits />
+      <HubUpgradePill />
       <div className="relative flex items-center gap-1">
         <UndoBar />
         <Hint
@@ -126,6 +128,47 @@ export function SidebarFooter() {
         </Hint>
       </div>
     </SidebarFooterSlot>
+  );
+}
+
+function HubUpgradePill() {
+  const hubUpdate = useAppStore((s) => s.hubUpdate);
+  const hubTooOld = useAppStore((s) => s.hubTooOld);
+  const stream = useAppStore((s) => s.stream);
+  const upgradingTo = useAppStore((s) => s.upgradingTo);
+  const desktopMode = useAppStore((s) => s.desktopState?.mode);
+  const openSettings = useOpenSettings();
+
+  const { sidebarNotice } = deriveHubUpdate({
+    hubUpdate,
+    hubTooOld,
+    stream,
+    upgradingTo,
+    desktopVersion: desktopVersion(),
+    desktopMode,
+  });
+  if (!sidebarNotice) return null;
+
+  const warn = sidebarNotice.tone === "warning";
+  return (
+    <button
+      type="button"
+      onClick={() => openSettings("about")}
+      className={cn(
+        "flex w-full cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-left text-xs text-foreground outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+        warn
+          ? "border-warning-foreground/35 bg-warning-surface hover:bg-warning/16"
+          : "border-info/35 bg-info-surface hover:bg-info/16",
+      )}
+    >
+      {warn ? (
+        <AlertCircleIcon className="size-3.5 shrink-0 text-warning-foreground" />
+      ) : (
+        <ArrowUpIcon className="size-3.5 shrink-0 text-info-foreground" />
+      )}
+      <span className="min-w-0 flex-1 truncate">{sidebarNotice.label}</span>
+      <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
+    </button>
   );
 }
 

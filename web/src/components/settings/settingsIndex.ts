@@ -152,7 +152,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { id: "entries", title: "入口", section: "devices", keywords: ["入口", "多入口", "容灾", "备用", "entry"] },
   { id: "devices", title: "设备与登录", section: "devices", keywords: ["设备", "登录", "passkey", "配对", "退出登录"] },
   { id: "archived", title: "归档的会话", section: "archived", keywords: ["归档", "取回"] },
-  { id: "about", title: "关于", section: "about", keywords: ["版本", "构建", "关于", "t3code"] },
+  { id: "about", title: "关于", section: "about", keywords: ["版本", "构建", "关于", "t3code", "Hub", "升级", "更新"] },
 ];
 
 /** The entries whose title, page or keywords hold query, ignoring case. */

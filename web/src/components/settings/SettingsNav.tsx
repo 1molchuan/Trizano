@@ -5,8 +5,11 @@ import { SearchIcon } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { Kbd } from "~/components/ui/kbd";
+import { desktopVersion } from "~/lib/desktop";
+import { deriveHubUpdate } from "~/lib/hubUpdate";
 import { modalOpen } from "~/lib/keybindings";
 import { cn, isComposing } from "~/lib/utils";
+import { useAppStore } from "~/state/store";
 
 import { useOpenSettings } from "./navigation";
 import { SECTION_GROUPS, SECTIONS, searchSettings, type SettingsEntry, type SettingsSectionId } from "./settingsIndex";
@@ -18,6 +21,19 @@ const groupTitle = "px-2.5 pt-4 pb-1 font-medium text-muted-foreground text-xs";
 /** The pages by group, or, while searching, the matching rows by page. */
 export function SettingsNav({ section }: { section: SettingsSectionId }) {
   const open = useOpenSettings();
+  const hubUpdate = useAppStore((s) => s.hubUpdate);
+  const hubTooOld = useAppStore((s) => s.hubTooOld);
+  const stream = useAppStore((s) => s.stream);
+  const upgradingTo = useAppStore((s) => s.upgradingTo);
+  const desktopMode = useAppStore((s) => s.desktopState?.mode);
+  const { showAboutDot } = deriveHubUpdate({
+    hubUpdate,
+    hubTooOld,
+    stream,
+    upgradingTo,
+    desktopVersion: desktopVersion(),
+    desktopMode,
+  });
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const search = useRef<HTMLInputElement>(null);
@@ -94,7 +110,8 @@ export function SettingsNav({ section }: { section: SettingsSectionId }) {
                   onClick={() => open(s.id)}
                 >
                   <s.icon />
-                  {s.title}
+                  <span className="flex-1 truncate">{s.title}</span>
+                  {s.id === "about" && showAboutDot && <span className="size-1.5 shrink-0 rounded-full bg-clay" aria-hidden />}
                 </button>
               ))}
             </div>
