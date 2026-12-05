@@ -175,6 +175,8 @@ import top.onemolchuan.code.state.AppState
 import top.onemolchuan.code.state.Store
 import top.onemolchuan.code.state.Stream
 import top.onemolchuan.code.state.WebAnnotation
+import top.onemolchuan.code.state.elapsedTurnSeconds
+import top.onemolchuan.code.state.formatLiveDuration
 import top.onemolchuan.code.state.formatWebAnnotationsForPrompt
 import top.onemolchuan.code.state.sessionTasks
 import top.onemolchuan.code.state.timelineKey
@@ -275,6 +277,10 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
         return
     }
     val api = hub.node(nodeId).sessions
+    val seenStore = LocalSeenStore.current
+    LaunchedEffect(nodeId, session.name, session.rev) {
+        seenStore?.markSeen(nodeId, session.name, session.rev)
+    }
     val agent = node.agents.firstOrNull { it.id == session.agent }
     val workspace = node.workspaces[session.workspace]
     val running = session.state == SessionState.SESSION_STATE_RUNNING
@@ -772,7 +778,12 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
             // Clawd animated crab strip (for Claude) or Brand working strip (for Antigravity / Codex / Gemini / etc.)
             val warming = composing && warmUpAtMs > 0L && (nowMs - warmUpAtMs) < CLAWD_WARM_UP_MS
             val idleMs = (nowMs - lastTouchedMs).coerceAtLeast(0L)
-            val elapsedSec = if (running && runStartMs > 0L) ((nowMs - runStartMs) / 1000L).coerceAtLeast(0L) else 0L
+            val elapsedSec = if (running) {
+                (if (session.hasTurnStartTime()) elapsedTurnSeconds(session.turnStartTime, nowMs) else null)
+                    ?: if (runStartMs > 0L) ((nowMs - runStartMs) / 1000L).coerceAtLeast(0L) else 0L
+            } else {
+                0L
+            }
             AgentActivityStrip(
                 session = session,
                 agent = agent,
@@ -1287,7 +1298,7 @@ private fun AgentActivityStrip(
             )
             if (running && elapsedSec > 0L) {
                 Text(
-                    text = "${elapsedSec}s",
+                    text = formatLiveDuration(elapsedSec),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

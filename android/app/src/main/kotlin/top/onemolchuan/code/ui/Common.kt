@@ -29,8 +29,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import trizano.node.v1.Session
 import trizano.node.v1.SessionState
+import top.onemolchuan.code.state.SeenStore
 
 val LocalSnackbar = compositionLocalOf<SnackbarHostState> { error("no snackbar host") }
+val LocalSeenStore = compositionLocalOf<SeenStore?> { null }
+val LocalSeenRevs = compositionLocalOf<Map<String, Long>> { emptyMap() }
 
 /**
  * Runs a user action and reports its failure in the snackbar, so every
