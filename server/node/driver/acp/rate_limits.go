@@ -21,14 +21,11 @@ func (d *antigravityDriver) ReadRateLimits(ctx context.Context) (*nodev1.AgentRa
 	cmd := exec.CommandContext(ctx, d.agent.Command, "usage", "--json")
 	cmd.Env = append(os.Environ(), d.agent.Env...)
 	out, err := cmd.Output()
+	if ee := (*exec.ExitError)(nil); errors.As(err, &ee) {
+		return nil, fmt.Errorf("%s usage 失败（%v）：%s", d.agent.Command, err, strings.TrimSpace(string(ee.Stderr)))
+	}
 	if err != nil {
-		var ee *exec.ExitError
-		if errors.As(err, &ee) {
-			if msg := strings.TrimSpace(string(ee.Stderr)); msg != "" {
-				return nil, fmt.Errorf("%s usage: %w: %s", d.agent.Command, err, msg)
-			}
-		}
-		return nil, fmt.Errorf("%s usage: %w", d.agent.Command, err)
+		return nil, fmt.Errorf("%s usage 失败：%w", d.agent.Command, err)
 	}
 	return parseAntigravityUsage(out, time.Now())
 }
@@ -53,10 +50,10 @@ type agyUsageOutput struct {
 func parseAntigravityUsage(raw []byte, now time.Time) (*nodev1.AgentRateLimits, error) {
 	var u agyUsageOutput
 	if err := json.Unmarshal(raw, &u); err != nil {
-		return nil, fmt.Errorf("parse agy usage: %w", err)
+		return nil, fmt.Errorf("解析 agy usage 输出失败：%w", err)
 	}
 	if u.Status != "SUCCESS" {
-		return nil, fmt.Errorf("agy usage status %q", u.Status)
+		return nil, fmt.Errorf("agy usage 返回状态 %q", u.Status)
 	}
 	var windows []*nodev1.RateLimitWindow
 	for _, g := range u.Command.Data.Groups {
@@ -68,17 +65,16 @@ func parseAntigravityUsage(raw []byte, now time.Time) (*nodev1.AgentRateLimits, 
 			case "weekly":
 				mins = 10080
 			default:
-				return nil, fmt.Errorf("agy usage: unknown window %q", b.Window)
+				return nil, fmt.Errorf("agy usage 返回了未知的额度窗口 %q", b.Window)
 			}
+			t, err := time.Parse(time.RFC3339Nano, b.ResetTime)
+			if err != nil {
+				return nil, fmt.Errorf("agy usage 的 reset_time %q 无法解析：%w", b.ResetTime, err)
+			}
+			// agy reports the Unix epoch for a window that has not started.
 			var reset *timestamppb.Timestamp
-			if b.ResetTime != "" {
-				t, err := time.Parse(time.RFC3339Nano, b.ResetTime)
-				if err != nil {
-					return nil, fmt.Errorf("agy usage: parse reset_time %q: %w", b.ResetTime, err)
-				}
-				if t.Unix() > 0 {
-					reset = timestamppb.New(t)
-				}
+			if t.Unix() > 0 {
+				reset = timestamppb.New(t)
 			}
 			windows = append(windows, &nodev1.RateLimitWindow{
 				Id:            b.ID,
