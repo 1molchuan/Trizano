@@ -388,6 +388,9 @@ private fun HomeScreen(
                     onOpenKnowledge = { nid, ws, title ->
                         nav.push(Route.Knowledge(nid, ws, title))
                     },
+                    onOpenWorkspace = { nid, ws, title ->
+                        nav.push(Route.WorkspaceTools(nid, ws, title, WorkspaceToolTab.FILES))
+                    },
                     onOpenServer = { nid ->
                         nav.push(Route.Usage(UsageTab.SERVERS, initialNodeId = nid))
                     },
@@ -569,6 +572,7 @@ private fun SessionsPane(
     onOpenSession: (nodeId: String, sessionName: String) -> Unit,
     onNewSession: (nodeId: String?, workspace: String?) -> Unit,
     onOpenKnowledge: ((nodeId: String, workspace: String, title: String) -> Unit)? = null,
+    onOpenWorkspace: ((nodeId: String, workspace: String, title: String) -> Unit)? = null,
     onOpenServer: ((nodeId: String) -> Unit)? = null,
 ) {
     val extra = LocalExtra.current
@@ -839,6 +843,7 @@ private fun SessionsPane(
                                     workingElapsed = workingStart?.let { elapsedTurnSeconds(it, nowMs)?.let(::formatLiveDuration) },
                                     onToggleCollapse = { collapsedWorkspaces[wsKey] = !wsCollapsed },
                                     onOpenKnowledge = onOpenKnowledge?.let { fn -> { fn(id, ws.name, ws.title) } },
+                                    onOpenFiles = onOpenWorkspace?.let { fn -> { fn(id, ws.name, ws.title) } },
                                     onNew = { onNewSession(id, ws.name) },
                                 )
                                 if (!wsCollapsed && rows.isNotEmpty()) {
@@ -1138,24 +1143,39 @@ private fun WorkspaceHeaderRow(
     workingElapsed: String?,
     onToggleCollapse: () -> Unit,
     onOpenKnowledge: (() -> Unit)? = null,
+    onOpenFiles: (() -> Unit)? = null,
     onNew: () -> Unit,
 ) {
     val extra = LocalExtra.current
+    // The arrow folds the workspace; its name and path open its files, as before folding existed.
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onToggleCollapse)
-            .padding(start = 12.dp, end = 8.dp, top = 11.dp, bottom = 11.dp),
+            .padding(start = 4.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Icon(
-            if (collapsed) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown,
-            contentDescription = if (collapsed) "展开工作区" else "折叠工作区",
-            modifier = Modifier.size(16.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Box(
+            Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onToggleCollapse),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (collapsed) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown,
+                contentDescription = if (collapsed) "展开工作区" else "折叠工作区",
+                modifier = Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Column(
+            Modifier
+                .weight(1f)
+                .clickable(onClick = onOpenFiles ?: onToggleCollapse)
+                .padding(vertical = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 if (collapsed) "$sessionCount 个会话" else path,
