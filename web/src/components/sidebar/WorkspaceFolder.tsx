@@ -1,7 +1,7 @@
 // Folder header follows t3code (MIT License, see web/LICENSE-t3code):
 // apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx.
 
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { BookOpenIcon, ChevronDownIcon, CodeXmlIcon, CopyIcon, DownloadIcon, FolderIcon, ListChecksIcon, PlusIcon, SquarePenIcon, SquareTerminalIcon, Trash2Icon } from "lucide-react";
 import { useMemo, useState, type ReactElement } from "react";
 
@@ -231,15 +231,22 @@ function WorkspaceMenu({
   const editor = useSetting("editor");
   const canOpenIn = useCanOpenIn();
   const navigate = useNavigate();
+  const params = useParams({ strict: false });
   const [scripts, setScripts] = useState(false);
   const [importing, setImporting] = useState(false);
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
 
   const openKnowledge = () => {
-    const target = sessions[0];
+    const current =
+      params.node === nodeId && params.session
+        ? sessions.find((s) => sessionIdOf(s.name) === params.session)
+        : undefined;
+    const target = current ?? sessions[0];
     if (target) {
       panes.open(timelineKey(nodeId, target.name), "knowledge");
-      void navigate({ to: "/s/$node/$session", params: { node: nodeId, session: sessionIdOf(target.name) } });
+      if (!current) {
+        void navigate({ to: "/s/$node/$session", params: { node: nodeId, session: sessionIdOf(target.name) } });
+      }
       return;
     }
     setKnowledgeOpen(true);

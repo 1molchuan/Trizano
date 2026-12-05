@@ -400,7 +400,7 @@ func waitProbeHub(ctx context.Context, baseURL string, timeout time.Duration) (t
 func probeHub(ctx context.Context, baseURL string) (time.Duration, time.Time, error) {
 	callCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	endpoint := strings.TrimRight(baseURL, "/") + "/" + hubv1connect.AuthServiceHelloProcedure
+	endpoint := strings.TrimRight(baseURL, "/") + hubv1connect.AuthServiceHelloProcedure
 	req, err := http.NewRequestWithContext(callCtx, http.MethodPost, endpoint, strings.NewReader("{}"))
 	if err != nil {
 		return 0, time.Time{}, err
