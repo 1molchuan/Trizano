@@ -808,13 +808,11 @@ func TestUpdateControlAPI(t *testing.T) {
 		t.Fatalf("GET /_desktop/update without secret = %d, want 403", resp.StatusCode)
 	}
 
-	// Verify all six update states serialize cleanly through GET /_desktop/update.
+	// Verify every update state serializes through GET /_desktop/update.
 	cases := []desktop.UpdateState{
 		{CurrentVersion: "0.10.0", Status: desktop.UpdateStatusIdle, AutomaticChecks: true, LastCheck: "2026-12-05T10:00:00Z"},
 		{CurrentVersion: "0.10.0", AvailableVersion: "0.11.0", Status: desktop.UpdateStatusAvailable, AutomaticChecks: true},
-		{CurrentVersion: "0.10.0", AvailableVersion: "0.11.0", Status: desktop.UpdateStatusDownloading, Progress: 0.64, Downloaded: 18400000, Total: 28600000},
 		{CurrentVersion: "0.10.0", AvailableVersion: "0.11.0", Status: desktop.UpdateStatusReady, AutomaticChecks: true, AutomaticDownloads: true},
-		{CurrentVersion: "0.10.0", Status: desktop.UpdateStatusError, Error: "dial tcp: i/o timeout"},
 		{CurrentVersion: "0.10.0", Status: desktop.UpdateStatusUnsupported},
 	}
 	for _, want := range cases {

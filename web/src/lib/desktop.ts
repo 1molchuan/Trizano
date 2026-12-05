@@ -289,16 +289,12 @@ export async function desktopSetWindowTheme(theme: "light" | "dark" | "system"):
   await desktopRequest("/_desktop/window-theme", { body: { theme } });
 }
 
-export type DesktopUpdateStatus = "idle" | "available" | "downloading" | "ready" | "error" | "unsupported";
+export type DesktopUpdateStatus = "idle" | "available" | "ready" | "unsupported";
 
 export interface DesktopUpdateState {
   currentVersion: string;
   availableVersion?: string;
   status: DesktopUpdateStatus;
-  progress?: number;
-  downloaded?: number;
-  total?: number;
-  error?: string;
   automaticChecks: boolean;
   automaticDownloads: boolean;
   lastCheck?: string;

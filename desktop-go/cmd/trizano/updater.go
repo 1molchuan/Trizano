@@ -40,12 +40,8 @@ func newShellUpdater(s *shell, hubs *store.HubStore) *shellUpdater {
 
 func (u *shellUpdater) close() {
 	u.cancelPendingRestart()
-	if u.offChange != nil {
-		u.offChange()
-	}
-	if u.offInstalled != nil {
-		u.offInstalled()
-	}
+	u.offChange()
+	u.offInstalled()
 }
 
 func (u *shellUpdater) onInstalled() {
@@ -79,9 +75,6 @@ func (u *shellUpdater) State() desktop.UpdateState {
 	if installed {
 		st.Status = desktop.UpdateStatusReady
 		st.AvailableVersion = installedVer
-		if st.AvailableVersion == "" {
-			st.AvailableVersion = updater.AvailableVersion()
-		}
 		return st
 	}
 	if avail := updater.AvailableVersion(); avail != "" {
@@ -304,9 +297,6 @@ func (u *shellUpdater) syncMenus() {
 	enabled := mygo.Updater.Enabled()
 	pkgManaged := !enabled && !mygo.IsDev()
 	avail := updater.AvailableVersion()
-	if installedVer == "" {
-		installedVer = avail
-	}
 
 	trayLabel := "检查更新…"
 	appLabel := "检查更新…"
@@ -314,11 +304,8 @@ func (u *shellUpdater) syncMenus() {
 	case pending:
 		trayLabel = fmt.Sprintf("等待 %d 个任务完成后重启（点击取消）", waitTasks)
 		appLabel = trayLabel
-	case installed && installedVer != "":
-		trayLabel = fmt.Sprintf("重启并更新到 %s", installedVer)
-		appLabel = trayLabel
 	case installed:
-		trayLabel = "重启并完成更新"
+		trayLabel = fmt.Sprintf("重启并更新到 %s", installedVer)
 		appLabel = trayLabel
 	case avail != "":
 		trayLabel = fmt.Sprintf("有新版本 %s 可用…", avail)

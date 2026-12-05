@@ -27,7 +27,7 @@ import {
   type DesktopRelaunchAction,
   type DesktopUpdateState,
 } from "~/lib/desktop";
-import { formatBytes, formatRelativeTime } from "~/lib/format";
+import { formatRelativeTime } from "~/lib/format";
 import { useAppStore } from "~/state/store";
 import { attempt } from "~/state/toast";
 
@@ -349,38 +349,6 @@ function renderUpdateStatus(
         ),
       };
 
-    case "downloading": {
-      const pct = Math.max(0, Math.min(100, Math.round((update.progress ?? 0) * 100)));
-      const sizeText =
-        update.total && update.total > 0
-          ? `（${formatBytes(update.downloaded ?? 0)} / ${formatBytes(update.total)}）`
-          : "";
-      return {
-        title: (
-          <>
-            <span>软件更新</span>
-            <Badge variant="info">下载中 {pct}%</Badge>
-          </>
-        ),
-        description: (
-          <div className="space-y-1.5">
-            <div>
-              正在下载 {avail}
-              {sizeText}
-            </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-              <div className="h-full rounded-full bg-info transition-[width]" style={{ width: `${pct}%` }} />
-            </div>
-          </div>
-        ),
-        control: (
-          <Button size="sm" variant="outline" onClick={actions.onCheck} disabled={busy}>
-            查看进度
-          </Button>
-        ),
-      };
-    }
-
     case "ready":
       if (update.pendingRestart) {
         return {
@@ -414,26 +382,6 @@ function renderUpdateStatus(
         control: (
           <Button size="sm" onClick={actions.onRelaunchClick} disabled={busy}>
             立即重新启动
-          </Button>
-        ),
-      };
-
-    case "error":
-      return {
-        title: (
-          <>
-            <span>软件更新</span>
-            <Badge variant="error">检查失败</Badge>
-          </>
-        ),
-        description: (
-          <div className="mt-1 rounded-md bg-destructive/8 px-2 py-1 font-mono text-[11px] text-destructive-foreground break-all dark:bg-destructive/16">
-            {update.error}
-          </div>
-        ),
-        control: (
-          <Button size="sm" variant="outline" onClick={actions.onCheck} disabled={busy}>
-            重试
           </Button>
         ),
       };

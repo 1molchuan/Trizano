@@ -92,9 +92,7 @@ type UpdateStatus string
 const (
 	UpdateStatusIdle        UpdateStatus = "idle"
 	UpdateStatusAvailable   UpdateStatus = "available"
-	UpdateStatusDownloading UpdateStatus = "downloading"
 	UpdateStatusReady       UpdateStatus = "ready"
-	UpdateStatusError       UpdateStatus = "error"
 	UpdateStatusUnsupported UpdateStatus = "unsupported"
 )
 
@@ -103,10 +101,6 @@ type UpdateState struct {
 	CurrentVersion     string       `json:"currentVersion"`
 	AvailableVersion   string       `json:"availableVersion,omitempty"`
 	Status             UpdateStatus `json:"status"`
-	Progress           float64      `json:"progress,omitempty"`
-	Downloaded         int64        `json:"downloaded,omitempty"`
-	Total              int64        `json:"total,omitempty"`
-	Error              string       `json:"error,omitempty"`
 	AutomaticChecks    bool         `json:"automaticChecks"`
 	AutomaticDownloads bool         `json:"automaticDownloads"`
 	LastCheck          string       `json:"lastCheck,omitempty"`
