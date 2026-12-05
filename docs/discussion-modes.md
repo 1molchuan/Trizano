@@ -62,6 +62,7 @@ JSONC（允许注释和尾逗号），用 [`tailscale/hujson`](https://github.co
 ```
 
 - `canEdit: true` 的角色，参与者子会话不设 `read_only`，模式取参与者指定的或智能体的默认模式，批准照常冒泡到讨论室。具体要改 `session/policy.go` 里 `ResolveDelegationMode` 的分支。
+- `write: ["{room}/**", "docs/**"]`：只读角色可选声明受限写范围（`canEdit: true` 时忽略）。每项须是非空工作区相对 glob，不能以 `/` 开头、不能含 `..` 段，支持 `**` 匹配任意多层目录，其余段符合 `path.Match` 语法；`{room}` 展开为讨论室目录 `room.dir`。
 - 参与者没指定角色时，按角色声明顺序先填满各自的 `minCount`，剩下的人分给第一个还没到 `maxCount` 的角色。这替代 `defaultRoleForIndex` 里写死的 oxford、review 分支。
 - 内置模式放在 `server/node/session/discussion/modes/`（一份清单加若干 `.star`），用 `go:embed` 打包。
 
@@ -82,6 +83,8 @@ JSONC（允许注释和尾逗号），用 [`tailscale/hujson`](https://github.co
 | `room.cost` / `room.elapsed` | float / int | 本次 run 的费用（美元）和耗时（秒） |
 | `room.budget` | struct | `max_rounds`、`max_wall_seconds`、`max_cost_usd` |
 | `room.steers` | list[str] | 还没送达的用户插话 |
+| `room.dir` | str | 讨论室目录（工作区相对，首次写入时惰性创建） |
+| `room.human` | bool | 是否开启人工关口（等于 `DiscussionConfig.human_checkpoints`） |
 
 `Participant` 有 `id`、`name`、`role`、`agent`、`model`。`Entry` 有 `id`、`participant`、`stage`、`text`、`fields`（dict，包含 `outputs` 声明的每个键，缺失为 `None`）。
 
@@ -104,7 +107,11 @@ JSONC（允许注释和尾逗号），用 [`tailscale/hujson`](https://github.co
 - `group`：讨论树里的分组名，比如一场对决。不填时每次 `ask` 自成一组。
 - 返回成功发言者的 Entry，按参与者顺序排列。整批都失败时中止脚本，run 以错误结束（与现在一致）。
 
-**`room.ask_user(question, options=[])` → struct(choice, text)**：在讨论室时间线发一条提问，等用户回答。等待期间暂停墙钟预算。
+**`room.ask_user(question, options=[], multi_select=False)` → struct(choice, choices, text)**：在讨论室时间线发一条提问，等用户回答。等待期间暂停墙钟预算。`multi_select=True` 时 Prompt 的该题开启多选，回答里命中 `options` 的项放入 `choices`（`choice` 取第一项），其余自由文本拼入 `text`。dry-run 时单选取第一项，多选取 `[第一项]` 且 `text` 为「（试跑追问）」。
+
+**`room.read(path)` → str | None**：由宿主 `loop()` 读取房间工作区内的文件（`path` 为工作区相对路径）；不存在返回 `None`，超过 256KB 或越出工作区报错。dry-run 时一律返回 `None`。
+
+**`room.write(path, text)` → str**：由宿主 `loop()` 写入 `room.dir` 内的文件（`path` 相对 `room.dir`，也接受以 `room.dir` 开头的工作区相对路径），越出 `room.dir` 报错；按需创建目录并覆盖写，返回工作区相对路径并去重追加到本次 run 的 `DiscussionGraph.artifacts`。dry-run 时写进内存，不碰磁盘，照样登记 `artifacts`。内置模式的 `finale` 在总结后默认写入 `summary.md`。
 
 **`room.say(text)`**：主持人在时间线里发一条提示。
 
@@ -115,9 +122,11 @@ JSONC（允许注释和尾逗号），用 [`tailscale/hujson`](https://github.co
 - `room.mark(entry, state)`：标记节点状态，取 `"winner"`、`"eliminated"`、`"highlight"` 之一。
 - 被 `@` 的参与者会自动连 `reply` 边：连到被提及者在本条发言可见范围内最近的一条。
 
-### 5.4 辅助库
+### 5.4 内置函数与辅助库
 
-`load("@molchuan//discussion.star", "all_pass", "converged", "majority", "count", "can_stop")`。库本身用 Starlark 写，也是示例。`converged` 复用 `NormalizeStance` 的规范化逻辑（以内置函数的形式暴露）。`can_stop(room)` 等价于 `not room.steers`。`load` 在 P1 只允许这个内置库。
+全局内置函数：`parse_mentions(text, participants)` → `list[Participant]`，复用 `mention.go` 的 `ParseMentions`，返回文本中按 `@名称` / `@id` 命中的参与者列表。
+
+`load("@trizano//discussion.star", "all_pass", "converged", "majority", "count", "can_stop", "checkpoint")`。库本身用 Starlark 写，也是示例。`converged` 复用 `NormalizeStance` 的规范化逻辑（以内置函数的形式暴露）。`can_stop(room)` 等价于 `not room.steers`。`checkpoint(room, question="本轮结束，接下来？")` 在 `not room.human` 时直接返回 `True`，否则在关口询问用户继续下一轮、追问指定或 `@` 成员、还是立即总结（返回 `False`）。`load` 只允许这个内置库。
 
 ### 5.5 示例
 
