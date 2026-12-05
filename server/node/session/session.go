@@ -84,7 +84,7 @@ type Session struct {
 	conn             driver.Conn
 	turn             string
 	turnIDBySeq      map[int64]string
-	autoDeniedByTurn map[string]int
+	autoDeniedByTurn map[string][]discussion.DeniedOp
 	turnStart        time.Time
 	lastProgress     time.Time
 	genStart         time.Time
@@ -922,7 +922,8 @@ func (s *Session) readTurnResult(ctx context.Context, turnSeq int64) (discussion
 		}
 		turns := ExtractTurns(s.items)
 		if turnID := s.turnIDBySeq[turnSeq]; turnID != "" {
-			out.AutoDenied = s.autoDeniedByTurn[turnID]
+			out.Denied = slices.Clone(s.autoDeniedByTurn[turnID])
+			out.AutoDenied = len(out.Denied)
 			for i := len(turns) - 1; i >= 0; i-- {
 				if turns[i].TurnID == turnID {
 					out.Text = turns[i].AssistantText
@@ -936,7 +937,8 @@ func (s *Session) readTurnResult(ctx context.Context, turnSeq int64) (discussion
 		if turnSeq > 0 && turnSeq == s.data.TurnSeq && len(turns) > 0 {
 			last := turns[len(turns)-1]
 			out.Text = last.AssistantText
-			out.AutoDenied = s.autoDeniedByTurn[last.TurnID]
+			out.Denied = slices.Clone(s.autoDeniedByTurn[last.TurnID])
+			out.AutoDenied = len(out.Denied)
 		}
 		return nil
 	})
@@ -990,12 +992,13 @@ func (s *Session) startConn(ctx context.Context) error {
 		return err
 	}
 	conn, err := s.mgr.driver(s.data.Agent).Start(ctx, driver.Spec{
-		Cwd:      cwd,
-		Resume:   cmp.Or(s.handle, s.forkFrom),
-		Fork:     s.handle == "" && s.forkFrom != "",
-		ReadOnly: s.data.ReadOnly,
-		Settings: effective(agent, settings(s.data)),
-		Env:      s.mgr.sessionEnv(s.data.Name, int(s.data.GetParent().GetHopCount())),
+		Cwd:        cwd,
+		Resume:     cmp.Or(s.handle, s.forkFrom),
+		Fork:       s.handle == "" && s.forkFrom != "",
+		ReadOnly:   s.data.ReadOnly,
+		WriteScope: slices.Clone(s.data.WriteScope),
+		Settings:   effective(agent, settings(s.data)),
+		Env:        s.mgr.sessionEnv(s.data.Name, int(s.data.GetParent().GetHopCount())),
 	})
 	if err != nil {
 		return err
@@ -1705,7 +1708,16 @@ func (s *Session) handleReadOnlyPromptLocked(it *nodev1.Item, driverID string) *
 			linkedTool = s.items[idx].GetTool()
 		}
 	}
-	decision := evaluateReadOnlyPrompt(p, linkedTool)
+	var scope readOnlyScope
+	if len(s.data.WriteScope) > 0 {
+		wsDir, _ := s.mgr.workspaces.Path(s.data.Workspace)
+		scope = readOnlyScope{
+			wsDir: wsDir,
+			cwd:   s.sessionCwdLocked(),
+			globs: s.data.WriteScope,
+		}
+	}
+	decision := evaluateReadOnlyPrompt(p, linkedTool, scope)
 	if decision.action == readOnlyPassThrough {
 		return it
 	}
@@ -1727,9 +1739,9 @@ func (s *Session) handleReadOnlyPromptLocked(it *nodev1.Item, driverID string) *
 	ap.AnswerText = decision.reason
 	if decision.action == readOnlyDeny && s.turn != "" {
 		if s.autoDeniedByTurn == nil {
-			s.autoDeniedByTurn = make(map[string]int)
+			s.autoDeniedByTurn = make(map[string][]discussion.DeniedOp)
 		}
-		s.autoDeniedByTurn[s.turn]++
+		s.autoDeniedByTurn[s.turn] = append(s.autoDeniedByTurn[s.turn], deniedOp(p, linkedTool, decision.reason))
 	}
 	return answered
 }

@@ -1,10 +1,13 @@
 package session
 
 import (
+	"path"
+	"path/filepath"
 	"strings"
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 	"github.com/1molchuan/trizano/server/internal/shellro"
+	"github.com/1molchuan/trizano/server/node/session/discussion"
 )
 
 const (
@@ -27,22 +30,28 @@ type readOnlyDecision struct {
 	reason   string
 }
 
+type readOnlyScope struct {
+	wsDir string
+	cwd   string
+	globs []string
+}
+
 // evaluateReadOnlyPrompt decides how a read-only session handles an incoming
 // pending prompt synchronously.
-func evaluateReadOnlyPrompt(p *nodev1.Prompt, linkedTool *nodev1.ToolCall) readOnlyDecision {
+func evaluateReadOnlyPrompt(p *nodev1.Prompt, linkedTool *nodev1.ToolCall, scope readOnlyScope) readOnlyDecision {
 	switch p.Kind {
 	case nodev1.PromptKind_PROMPT_KIND_QUESTION:
 		return readOnlyDecision{action: readOnlyPassThrough}
 	case nodev1.PromptKind_PROMPT_KIND_PLAN:
 		return denyDecision(p.Options, denyReasonPlan)
 	case nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL:
-		return evaluateReadOnlyToolPrompt(p.Options, linkedTool)
+		return evaluateReadOnlyToolPrompt(p.Options, linkedTool, scope)
 	default:
 		return denyDecision(p.Options, denyReasonShell)
 	}
 }
 
-func evaluateReadOnlyToolPrompt(options []*nodev1.PromptOption, tool *nodev1.ToolCall) readOnlyDecision {
+func evaluateReadOnlyToolPrompt(options []*nodev1.PromptOption, tool *nodev1.ToolCall, scope readOnlyScope) readOnlyDecision {
 	if tool == nil {
 		return denyDecision(options, denyReasonShell)
 	}
@@ -53,16 +62,18 @@ func evaluateReadOnlyToolPrompt(options []*nodev1.PromptOption, tool *nodev1.Too
 		nodev1.ToolKind_TOOL_KIND_TASK:
 		return allowDecision(options)
 	case nodev1.ToolKind_TOOL_KIND_SHELL:
-		if isBypassSandboxTool(tool) {
-			return denyDecision(options, denyReasonShell)
-		}
-		cmd := extractShellCommand(tool)
-		if shellro.IsReadOnly(cmd) {
+		if shellro.IsReadOnly(extractShellCommand(tool)) {
 			return allowDecision(options)
 		}
 		return denyDecision(options, denyReasonShell)
 	case nodev1.ToolKind_TOOL_KIND_EDIT:
-		return denyDecision(options, denyReasonEdit)
+		if len(scope.globs) == 0 {
+			return denyDecision(options, denyReasonEdit)
+		}
+		if editAllowedByScope(tool, scope) {
+			return allowDecision(options)
+		}
+		return denyDecision(options, denyReasonWriteScope(scope.globs))
 	case nodev1.ToolKind_TOOL_KIND_OTHER:
 		if tool.Name == "ToolSearch" {
 			return allowDecision(options)
@@ -123,17 +134,134 @@ func selectDenyOption(options []*nodev1.PromptOption) string {
 	return firstDeny
 }
 
-func isBypassSandboxTool(tool *nodev1.ToolCall) bool {
-	if tool == nil || tool.Input == nil {
+func denyReasonWriteScope(globs []string) string {
+	return "当前角色受限写，只允许编辑：" + strings.Join(globs, ", ")
+}
+
+func editAllowedByScope(tool *nodev1.ToolCall, scope readOnlyScope) bool {
+	paths := editTargetPaths(tool)
+	if len(paths) == 0 {
 		return false
 	}
-	m := tool.Input.AsMap()
-	for _, key := range []string{"BypassSandbox", "bypassSandbox", "bypass_sandbox", "dangerouslyDisableSandbox"} {
-		if v, ok := m[key].(bool); ok && v {
+	for _, p := range paths {
+		rel, ok := resolveWorkspaceRel(p, scope.wsDir, scope.cwd)
+		if !ok || !matchesAnyGlob(scope.globs, rel) {
+			return false
+		}
+	}
+	return true
+}
+
+func editTargetPaths(tool *nodev1.ToolCall) []string {
+	changes := tool.GetFileChanges().GetChanges()
+	if len(changes) == 0 {
+		return nil
+	}
+	paths := make([]string, 0, len(changes))
+	for _, ch := range changes {
+		// Codex renders renames as "old → new"; both endpoints must be checked.
+		if oldP, newP, ok := strings.Cut(ch.Path, " → "); ok {
+			paths = append(paths, oldP, newP)
+		} else {
+			paths = append(paths, ch.Path)
+		}
+	}
+	return paths
+}
+
+func resolveWorkspaceRel(rawPath, wsDir, cwd string) (string, bool) {
+	if rawPath == "" || wsDir == "" {
+		return "", false
+	}
+	if cwd == "" {
+		cwd = wsDir
+	}
+	p := filepath.FromSlash(rawPath)
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(cwd, p)
+	}
+	rel, err := filepath.Rel(filepath.Clean(wsDir), filepath.Clean(p))
+	if err != nil {
+		return "", false
+	}
+	rel = filepath.ToSlash(rel)
+	if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") || strings.HasPrefix(rel, "/") {
+		return "", false
+	}
+	return rel, true
+}
+
+func matchesAnyGlob(globs []string, rel string) bool {
+	for _, g := range globs {
+		if matchWriteGlob(g, rel) {
 			return true
 		}
 	}
 	return false
+}
+
+func matchWriteGlob(pattern, rel string) bool {
+	pattern = path.Clean(pattern)
+	if pattern == "" || pattern == "." || pattern == ".." || strings.HasPrefix(pattern, "../") || strings.HasPrefix(pattern, "/") {
+		return false
+	}
+	return matchSegments(strings.Split(pattern, "/"), strings.Split(rel, "/"))
+}
+
+func matchSegments(pat, segs []string) bool {
+	for len(pat) > 0 {
+		if pat[0] == "**" {
+			if len(pat) == 1 {
+				return len(segs) > 0
+			}
+			rest := pat[1:]
+			for i := 0; i <= len(segs); i++ {
+				if matchSegments(rest, segs[i:]) {
+					return true
+				}
+			}
+			return false
+		}
+		if len(segs) == 0 {
+			return false
+		}
+		ok, err := path.Match(pat[0], segs[0])
+		if err != nil || !ok {
+			return false
+		}
+		pat, segs = pat[1:], segs[1:]
+	}
+	return len(segs) == 0
+}
+
+func deniedOp(p *nodev1.Prompt, tool *nodev1.ToolCall, reason string) discussion.DeniedOp {
+	op := discussion.DeniedOp{Reason: reason}
+	if p.Kind == nodev1.PromptKind_PROMPT_KIND_PLAN {
+		op.Tool = "plan"
+		op.Target = strings.TrimSpace(p.Title)
+		return op
+	}
+	if tool == nil {
+		op.Tool = "tool"
+		op.Target = strings.TrimSpace(p.Title)
+		return op
+	}
+	switch tool.Kind {
+	case nodev1.ToolKind_TOOL_KIND_SHELL:
+		op.Tool = "shell"
+		op.Target = extractShellCommand(tool)
+	case nodev1.ToolKind_TOOL_KIND_EDIT:
+		op.Tool = "edit"
+		if paths := editTargetPaths(tool); len(paths) > 0 {
+			op.Target = strings.Join(paths, " ")
+		} else {
+			op.Target = strings.TrimSpace(tool.Title)
+		}
+	default:
+		op.Tool = firstNonEmpty(tool.Name, "tool")
+		op.Target = strings.TrimSpace(tool.Title)
+	}
+	return op
 }
 
 func extractShellCommand(tool *nodev1.ToolCall) string {
