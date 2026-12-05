@@ -808,7 +808,6 @@ export function liveSubagentActivity(children: Item[], call?: ToolCall, task?: T
 
 export interface ActiveTodos {
   todos: Todo[];
-  done: number;
   label: string;
 }
 
@@ -827,7 +826,7 @@ export function activeTodos(items: Item[] | undefined): ActiveTodos | undefined 
       if (todos.length === 0) return undefined;
       const done = todos.filter((t) => t.state === TodoState.COMPLETED).length;
       const label = done === todos.length ? `已完成 ${done}/${todos.length}` : `待办 ${done}/${todos.length}`;
-      return { todos, done, label };
+      return { todos, label };
     }
   }
   return undefined;

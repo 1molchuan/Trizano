@@ -10,8 +10,7 @@ import { TodoList } from "~/components/session/timeline/TodosCard";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { activeTodos } from "~/lib/workLog";
 
-const pillClass =
-  "glass-surface inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border/80 px-2.5 py-1 text-xs shadow-panel-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent";
+import { pillClass } from "./SubagentsDock";
 
 export function TodosDock({ items }: { items: Item[] | undefined }) {
   const state = useMemo(() => activeTodos(items), [items]);

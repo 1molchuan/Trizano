@@ -386,10 +386,8 @@ export function Timeline(props: {
           newlyFolded.kind === "turn-fold"
             ? `[data-turn-fold="${CSS.escape(newlyFolded.turn)}"]`
             : `[data-item-id="${CSS.escape(newlyFolded.item.id)}"]`;
-        const target = el.querySelector<HTMLElement>(selector);
-        if (target) {
-          el.scrollTop += target.getBoundingClientRect().top - el.getBoundingClientRect().top - (stickyUser ? 64 : 16);
-        }
+        const target = el.querySelector<HTMLElement>(selector)!;
+        el.scrollTop += target.getBoundingClientRect().top - el.getBoundingClientRect().top - (stickyUser ? 64 : 16);
       }
     }
     laidOut.current = { height: el.scrollHeight, earlier };

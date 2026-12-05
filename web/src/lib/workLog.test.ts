@@ -559,7 +559,7 @@ describe("activeTodos", () => {
 
   it("labels completed lists as 已完成", () => {
     const res = activeTodos([user("t1"), todos("t1", 1, 7), todos("t1", 7, 7)]);
-    expect(res).toMatchObject({ done: 7, label: "已完成 7/7" });
+    expect(res?.label).toBe("已完成 7/7");
     expect(res?.todos).toHaveLength(7);
   });
 });
