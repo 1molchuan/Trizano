@@ -15,6 +15,7 @@ import {
   MAX_TREE_DEPTH,
   activityGroups,
   activitySessions,
+  aggregateStatus,
   allSessions,
   buildDelegationIndex,
   byWorkspace,
@@ -214,5 +215,20 @@ describe("sidebar model", () => {
     expect(offered).toHaveLength(19);
     expect(ids(offered).slice(0, 3)).toEqual(["s18", "s17", "s16"]);
     expect(offered.at(-1)!.session.title).toBe("s0");
+  });
+
+  it("picks collapsed folder aggregate dot priority: attention > working > unseen > none", () => {
+    const idle = { nodeId: "a", session: session("idle", "workspaces/w1", 1) };
+    const unseen = { nodeId: "a", session: session("unseen", "workspaces/w1", 2) };
+    const working = { nodeId: "a", session: session("working", "workspaces/w1", 3, { state: SessionState.RUNNING }) };
+    const attention = { nodeId: "a", session: session("ask", "workspaces/w1", 4, { attention: true }) };
+    const isUnread = (_nodeId: string, s: Session) => s.name === "sessions/unseen";
+
+    expect(aggregateStatus([], isUnread)).toBeUndefined();
+    expect(aggregateStatus([idle], isUnread)).toBeUndefined();
+    expect(aggregateStatus([idle, unseen], isUnread)).toBe("unseen");
+    expect(aggregateStatus([unseen, working, idle], isUnread)).toBe("working");
+    expect(aggregateStatus([unseen, working, attention], isUnread)).toBe("attention");
+    expect(aggregateStatus([idle, attention], isUnread)).toBe("attention");
   });
 });
