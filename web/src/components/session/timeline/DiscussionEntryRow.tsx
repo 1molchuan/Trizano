@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import { ArrowUpRightIcon, CrownIcon } from "lucide-react";
+import { ArrowUpRightIcon, BookmarkPlusIcon, CrownIcon } from "lucide-react";
+import { useState } from "react";
 
 import {
   DiscussionEntryKind,
@@ -10,6 +11,7 @@ import {
 
 import { AgentIcon } from "~/components/AgentIcon";
 import { Markdown } from "~/components/Markdown";
+import { Button } from "~/components/ui/button";
 import {
   confidenceLabel,
   entryStageLabel,
@@ -19,7 +21,11 @@ import {
 } from "~/lib/discussion";
 import { formatElapsed } from "~/lib/format";
 import { cn } from "~/lib/utils";
-import { sessionIdOf } from "~/state/store";
+import { nodeApi } from "~/rpc/client";
+import { focusKnowledge } from "~/state/knowledge";
+import { panes } from "~/state/panes";
+import { sessionIdOf, timelineKey } from "~/state/store";
+import { attempt, toast } from "~/state/toast";
 
 import { CopyButton } from "./CopyButton";
 import { useTimelineCtx } from "./context";
@@ -47,8 +53,40 @@ export function DiscussionEntryRow({
   const targetNode = entry.nodeId || nodeId;
   const targetSessionId = entry.session ? sessionIdOf(entry.session) : "";
   const durSeconds = Number(entry.durationMs) / 1000;
+  const [savingPlan, setSavingPlan] = useState(false);
+
+  const saveAsPlan = async () => {
+    if (savingPlan) return;
+    setSavingPlan(true);
+    try {
+      const res = await attempt("存为计划失败", () =>
+        nodeApi(nodeId).knowledge.createPlan({
+          workspace: session.workspace,
+          title: session.title.replace(/[\r\n]+/g, " ").trim() || "讨论总结",
+          body: entry.text,
+        }),
+      );
+      if (!res?.plan) return;
+      const planName = res.plan.name;
+      toast("已存为计划", res.plan.title, {
+        tone: "success",
+        actions: [
+          {
+            label: "查看计划",
+            run: () => {
+              focusKnowledge(nodeId, session.workspace, "plans", planName);
+              panes.open(timelineKey(nodeId, session.name), "knowledge");
+            },
+          },
+        ],
+      });
+    } finally {
+      setSavingPlan(false);
+    }
+  };
 
   return (
+    <>
     <article
       tabIndex={-1}
       data-assistant-item-id={itemId}
@@ -169,16 +207,37 @@ export function DiscussionEntryRow({
         resolveMediaUrl={resolveMediaUrl}
       />
 
-      {/* Footer hover chrome */}
-      <div className={cn(hoverReveal, "-ms-1 mt-2 flex items-center gap-2")}>
-        <CopyButton text={entry.text} />
-        <RowTime time={time} className="opacity-100" />
-        {durSeconds >= 0.1 && (
-          <span className="text-[11px] text-muted-foreground tabular-nums">
-            {formatElapsed(durSeconds)}
-          </span>
+      {/* Footer actions & hover chrome */}
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+        <div className={cn(hoverReveal, "-ms-1 flex items-center gap-2")}>
+          <CopyButton text={entry.text} />
+          <RowTime time={time} className="opacity-100" />
+          {durSeconds >= 0.1 && (
+            <span className="text-[11px] text-muted-foreground tabular-nums">
+              {formatElapsed(durSeconds)}
+            </span>
+          )}
+        </div>
+        {isSynthesis && (
+          <Button
+            type="button"
+            variant="outline"
+            size="chip"
+            disabled={savingPlan}
+            onClick={() => void saveAsPlan()}
+            className="gap-1 border-clay/35 text-clay hover:bg-clay/10"
+          >
+            <BookmarkPlusIcon className="size-3" />
+            <span>{savingPlan ? "保存中…" : "存为计划"}</span>
+          </Button>
         )}
       </div>
     </article>
+    {isSynthesis && (
+      <p className="mt-1.5 px-1 text-[11px] text-muted-foreground">
+        可继续发消息开始新一轮，或用 @成员 单独追问
+      </p>
+    )}
+    </>
   );
 }
