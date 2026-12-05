@@ -437,7 +437,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
             hub.node(nodeId).knowledge.createPlan(
                 createPlanRequest {
                     this.workspace = session.workspace
-                    this.title = session.title.replace('\r', ' ').replace('\n', ' ').trim().ifBlank { "讨论总结" }
+                    this.title = session.title
                     this.body = entry.text
                 },
             ).getOrThrow().plan
