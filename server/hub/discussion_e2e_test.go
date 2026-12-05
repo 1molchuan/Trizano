@@ -549,7 +549,7 @@ func TestDiscussionACPReadOnlyPolicyThroughHub(t *testing.T) {
 			}
 		}
 		if n := it.GetNotice(); n != nil && n.Level == nodev1.NoticeLevel_NOTICE_LEVEL_INFO &&
-			strings.Contains(n.Text, "已拦截 OpenCode 的 2 项写/受限操作，详情见子会话") {
+			strings.HasPrefix(n.Text, "已拦截 OpenCode 的操作：") && strings.Contains(n.Text, "等 2 项") {
 			sawBlockNotice = true
 		}
 		if it.GetPrompt() != nil {

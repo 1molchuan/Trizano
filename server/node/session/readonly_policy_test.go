@@ -557,7 +557,7 @@ func TestDiscussionReadOnlyNotices(t *testing.T) {
 		if strings.Contains(n.Text, "已拦截 Agy") {
 			agyBlocked++
 		}
-		if strings.Contains(n.Text, "已拦截 Claude 的 1 项写/受限操作，详情见子会话") {
+		if strings.HasPrefix(n.Text, "已拦截 Claude 的操作：") {
 			claudeBlocked++
 		}
 	}
