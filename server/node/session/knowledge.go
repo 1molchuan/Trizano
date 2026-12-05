@@ -41,7 +41,9 @@ func decodePinnedState(raw string) sessionPinState {
 		return sessionPinState{}
 	}
 	var st sessionPinState
-	_ = json.Unmarshal([]byte(raw), &st)
+	if err := json.Unmarshal([]byte(raw), &st); err != nil {
+		slog.Error("decode pinned state; pinned notes and plans will be attached again", "err", err)
+	}
 	return st
 }
 
