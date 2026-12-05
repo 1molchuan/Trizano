@@ -185,10 +185,12 @@ export function Workbench({ place, workspace, picker }: { place: IdePlace; works
   if (layout.panel && !panelMounted) setPanelMounted(true);
 
   const newTerminal = () => {
-    const had = Object.values(useAppStore.getState().nodes[nodeId]?.terminals ?? {}).some((t) => t.workspace === workspace.name && t.agent === "");
+    const had = Object.values(useAppStore.getState().nodes[nodeId]?.terminals ?? {}).some(
+      (t) => t.docked && t.workspace === workspace.name && t.agent === "",
+    );
     ideLayout.set({ panel: true });
     if (!panelMounted && !had) return;
-    void attempt("无法新建终端", () => nodeApi(nodeId).terminals.createTerminal({ workspace: workspace.name })).then((res) => {
+    void attempt("无法新建终端", () => nodeApi(nodeId).terminals.createTerminal({ workspace: workspace.name, docked: true })).then((res) => {
       if (res?.terminal) panes.setTerminal(key, res.terminal.name);
     });
   };

@@ -119,9 +119,9 @@ export function nodeFolderLists(nodeId: string, data: NodeData, sort: SessionSor
     : new Map([...grouped].map(([ws, list]) => [ws, list.filter((s) => !nested.has(sessionKey(nodeId, s.name)))] as const));
   const terminals = matching(
     groupByWorkspace(
-      Object.values(data.terminals).sort(
-        (a, b) => (a.createTime ? timestampMs(a.createTime) : 0) - (b.createTime ? timestampMs(b.createTime) : 0),
-      ),
+      Object.values(data.terminals)
+        .filter((t) => !t.docked)
+        .sort((a, b) => (a.createTime ? timestampMs(a.createTime) : 0) - (b.createTime ? timestampMs(b.createTime) : 0)),
     ),
     query,
   );

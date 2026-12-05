@@ -100,6 +100,7 @@ export async function runScript(
         script: script.id,
         file: opts.file,
         line: opts.line ?? 0,
+        docked: true,
       }),
     );
     if (res) showTerminal(scope, key, res.terminal!.name);
@@ -110,7 +111,7 @@ export async function runScript(
   );
   if (running) return showTerminal(scope, key, running.name);
   const res = await attempt(`无法运行「${script.name}」`, () =>
-    nodeApi(nodeId).terminals.createTerminal({ workspace: workspace.name, script: script.id }),
+    nodeApi(nodeId).terminals.createTerminal({ workspace: workspace.name, script: script.id, docked: true }),
   );
   if (res) showTerminal(scope, key, res.terminal!.name);
 }

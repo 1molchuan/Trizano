@@ -94,7 +94,7 @@ export function TerminalsPane({
   const terminals = useMemo(() => {
     const place = (t: Terminal) => placeOf[t.name] ?? timestampMs(t.createTime!);
     return Object.values(all)
-      .filter((t) => t.workspace === workspace.name && t.agent === "")
+      .filter((t) => t.docked && t.workspace === workspace.name && t.agent === "")
       .sort((a, b) => place(a) - place(b));
   }, [all, workspace.name, placeOf]);
   const chosen = useTerminal(key);
@@ -160,6 +160,7 @@ export function TerminalsPane({
         script: from?.script ?? "",
         command: command ?? "",
         shell,
+        docked: true,
       }),
     );
     if (!res) return;
