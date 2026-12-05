@@ -72,6 +72,7 @@ type Manager struct {
 	attachments Attachments
 	reviewer    Reviewer
 	rateLimits  RateLimits
+	knowledge   Knowledge
 	order       []string
 	tokens      *TokenIssuer
 	watches     *watchManager
@@ -234,6 +235,7 @@ func (m *Manager) load() error {
 		sess := newSession(m, s.Session, s.Handle, s.PendingContext, tasks[id])
 		sess.titleLocked = true
 		sess.forkFrom = s.ForkFrom
+		sess.pinnedState = decodePinnedState(s.PinnedState)
 		if err := sess.recover(); err != nil {
 			return err
 		}
@@ -532,6 +534,19 @@ func (m *Manager) getRateLimits() RateLimits {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.rateLimits
+}
+
+// SetKnowledge wires the node's workspace knowledge manager for session pinning.
+func (m *Manager) SetKnowledge(k Knowledge) {
+	m.mu.Lock()
+	m.knowledge = k
+	m.mu.Unlock()
+}
+
+func (m *Manager) getKnowledge() Knowledge {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.knowledge
 }
 
 // RateLimitDrivers returns the enabled, installed agents whose driver

@@ -1,7 +1,9 @@
 package files
 
 import (
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,17 +15,22 @@ import (
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
-// AgentDirs are the directories agents write plans, reports and scratch files
-// to, which ReadExternal may read besides the workspaces and worktrees.
-func AgentDirs(home string) []string {
+// WritableAgentDirs are the directories outside workspaces where
+// WriteExternalFile may write agent instruction, rule and memory files.
+func WritableAgentDirs(home string) []string {
 	return []string{
 		filepath.Join(home, ".claude"),
 		filepath.Join(home, ".codex"),
 		filepath.Join(home, ".gemini"),
 		filepath.Join(home, ".agents"),
-		"/tmp",
-		os.TempDir(),
+		filepath.Join(home, ".config", "opencode"),
 	}
+}
+
+// AgentDirs are the directories agents write plans, reports and scratch files
+// to, which ReadExternal may read besides the workspaces and worktrees.
+func AgentDirs(home string) []string {
+	return append(WritableAgentDirs(home), "/tmp", os.TempDir())
 }
 
 // secretDirs are directories that hold nothing but credentials, wherever
@@ -117,8 +124,148 @@ func ReadExternal(home, path string, roots []string) (*nodev1.ReadExternalFileRe
 	}
 	if res.Binary = isBinary(text, false); !res.Binary {
 		res.Text = string(text)
+		res.Sha256 = SHA256(text)
 	}
 	return res, nil
+}
+
+// WriteExternal writes text to path, absolute or "~/..." under home, when
+// where its symlinks lead lies in one of roots and neither the path nor its
+// target is a credential. Missing parent directories (including the matched
+// root itself) are created when expectedSHA is empty; when expectedSHA is
+// non-empty the file must already exist with that SHA-256.
+func WriteExternal(home, path, text, expectedSHA string, roots []string) (*nodev1.WriteExternalFileResponse, error) {
+	if path == "~" || strings.HasPrefix(path, "~/") {
+		path = filepath.Join(home, path[1:])
+	}
+	path = filepath.Clean(filepath.FromSlash(path))
+	if !filepath.IsAbs(path) {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "%s 不是绝对路径", path)
+	}
+	if secret(path) {
+		return nil, connect.Errorf(connect.CodePermissionDenied, "%s 可能含有凭据，不能写入", path)
+	}
+	real, err := evalPrefix(path)
+	if err != nil {
+		return nil, fileError(err)
+	}
+	if secret(real) {
+		return nil, connect.Errorf(connect.CodePermissionDenied, "%s 可能含有凭据，不能写入", path)
+	}
+	dir, rel, ok := withinPrefix(real, roots)
+	if !ok || rel == "." {
+		return nil, connect.Errorf(connect.CodePermissionDenied, "%s 不在允许写入的智能体目录内", path)
+	}
+	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+		if expectedSHA != "" {
+			return nil, connect.Errorf(connect.CodeFailedPrecondition, "%s 已不存在", filepath.ToSlash(path))
+		}
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return nil, fileError(err)
+		}
+	} else if err != nil {
+		return nil, fileError(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, fileError(err)
+	}
+	defer root.Close()
+	perm := fs.FileMode(0o644)
+	existed := false
+	info, err := root.Stat(rel)
+	if err == nil {
+		if info.IsDir() {
+			return nil, connect.Errorf(connect.CodeFailedPrecondition, "%s 是目录", filepath.ToSlash(path))
+		}
+		if !info.Mode().IsRegular() {
+			return nil, connect.Errorf(connect.CodeFailedPrecondition, "%s 不是普通文件", filepath.ToSlash(path))
+		}
+		existed = true
+		perm = info.Mode().Perm()
+		if expectedSHA == "" {
+			return nil, connect.Errorf(connect.CodeFailedPrecondition, "%s 已存在", filepath.ToSlash(path))
+		}
+		cur, err := root.ReadFile(rel)
+		if err != nil {
+			return nil, fileError(err)
+		}
+		if SHA256(cur) != expectedSHA {
+			return nil, connect.Errorf(connect.CodeFailedPrecondition, "%s 已被修改，请重新加载", filepath.ToSlash(path))
+		}
+	} else if errors.Is(err, fs.ErrNotExist) {
+		if l, lerr := root.Lstat(rel); lerr == nil && l.Mode()&os.ModeSymlink != 0 {
+			return nil, connect.Errorf(connect.CodePermissionDenied, "%s 指向无效的目标", filepath.ToSlash(path))
+		}
+		if expectedSHA != "" {
+			return nil, connect.Errorf(connect.CodeFailedPrecondition, "%s 已不存在", filepath.ToSlash(path))
+		}
+	} else {
+		return nil, connect.Errorf(connect.CodePermissionDenied, "%s 不在允许写入的智能体目录内", filepath.ToSlash(path))
+	}
+	data := []byte(text)
+	if err := WriteBytes(root, rel, data, perm, existed); err != nil {
+		return nil, err
+	}
+	info, err = root.Stat(rel)
+	if err != nil {
+		return nil, fileError(err)
+	}
+	l, err := os.Lstat(path)
+	if err != nil {
+		return nil, fileError(err)
+	}
+	return &nodev1.WriteExternalFileResponse{
+		File: &nodev1.FileInfo{
+			Path:       filepath.ToSlash(path),
+			Size:       info.Size(),
+			ModifyTime: timestamppb.New(info.ModTime()),
+			Symlink:    l.Mode()&os.ModeSymlink != 0,
+		},
+		Sha256: SHA256(data),
+	}, nil
+}
+
+// evalPrefix resolves symlinks in the longest existing prefix of p and rejoins
+// the remaining components that do not exist yet.
+func evalPrefix(p string) (string, error) {
+	var tail []string
+	cur := p
+	for {
+		real, err := filepath.EvalSymlinks(cur)
+		if err == nil {
+			for i := len(tail) - 1; i >= 0; i-- {
+				real = filepath.Join(real, tail[i])
+			}
+			return real, nil
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return "", err
+		}
+		tail = append(tail, filepath.Base(cur))
+		cur = parent
+	}
+}
+
+// withinPrefix finds the root real lies in, resolving symlinks in each root's
+// existing prefix so missing roots (such as ~/.config/opencode before first
+// write) still match.
+func withinPrefix(real string, roots []string) (dir, rel string, ok bool) {
+	for _, r := range roots {
+		dir, err := evalPrefix(r)
+		if err != nil {
+			continue
+		}
+		rel, err := filepath.Rel(dir, real)
+		if err == nil && filepath.IsLocal(rel) {
+			return dir, rel, true
+		}
+	}
+	return "", "", false
 }
 
 // within finds the root real lies in, by the root's own real path, and real

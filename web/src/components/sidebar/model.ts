@@ -119,9 +119,9 @@ export function nodeFolderLists(nodeId: string, data: NodeData, sort: SessionSor
     : new Map([...grouped].map(([ws, list]) => [ws, list.filter((s) => !nested.has(sessionKey(nodeId, s.name)))] as const));
   const terminals = matching(
     groupByWorkspace(
-      Object.values(data.terminals).sort(
-        (a, b) => (a.createTime ? timestampMs(a.createTime) : 0) - (b.createTime ? timestampMs(b.createTime) : 0),
-      ),
+      Object.values(data.terminals)
+        .filter((t) => !t.docked)
+        .sort((a, b) => (a.createTime ? timestampMs(a.createTime) : 0) - (b.createTime ? timestampMs(b.createTime) : 0)),
     ),
     query,
   );
@@ -215,6 +215,33 @@ export function subtreeStats(parentKey: string, index: DelegationIndex): ChildSt
     waiting += sub.waiting;
   }
   return { total, running, waiting };
+}
+
+export type AggregateStatus = "attention" | "working" | "unseen";
+
+/** Highest-priority status for a collapsed folder header: attention > working > unseen. */
+export function aggregateStatus(
+  sessions: readonly Placed[],
+  isUnread: (nodeId: string, session: Session) => boolean,
+): AggregateStatus | undefined {
+  let best: AggregateStatus | undefined;
+  for (const { nodeId, session } of sessions) {
+    if (session.attention) return "attention";
+    if (session.state === SessionState.RUNNING) best = "working";
+    else if (best === undefined && isUnread(nodeId, session)) best = "unseen";
+  }
+  return best;
+}
+
+/** Top-level sessions together with all delegated descendants beneath them. */
+export function collectSubtreePlaced(roots: readonly Placed[], delegation: DelegationIndex): Placed[] {
+  const out: Placed[] = [];
+  const walk = (p: Placed) => {
+    out.push(p);
+    for (const child of delegation.childrenByParent.get(sessionKey(p.nodeId, p.session.name)) ?? []) walk(child);
+  };
+  for (const r of roots) walk(r);
+  return out;
 }
 
 export interface ActivityGroups {

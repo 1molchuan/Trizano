@@ -57,7 +57,7 @@ Trizano 按网络位置将连接分为客户端接入和五类节点接入，每
 
 ### hub → SSH 节点（Linux / macOS）
 
-由 hub 主动发起（`RemoteDialer`，`server/hub/nodes/remote.go`）。hub 调用系统 `ssh -T`（Unix 上启用 `ControlMaster=auto`、`ControlPersist=10m`，socket 位于 `<data>/ssh/%C`，见 `server/hub/sshx/sshx.go`）在远端执行 `<remote-dir>/bin/<build>/trizano-h3 attach --root <remote-dir>/node`。hub 将 ssh 子进程的 stdin/stdout 封装为 `net.Conn` 并在上面跑 h2c。
+由 hub 主动发起（`RemoteDialer`，`server/hub/nodes/remote.go`）。hub 调用系统 `ssh -T`（Unix 上启用 `ControlMaster=auto`、`ControlPersist=10m`，socket 位于 `<data>/ssh/<主机名哈希>`，见 `server/hub/sshx/sshx.go`）在远端执行 `<remote-dir>/bin/<build>/trizano-h3 attach --root <remote-dir>/node`。hub 将 ssh 子进程的 stdin/stdout 封装为 `net.Conn` 并在上面跑 h2c。
 
 - **认证**：完全复用 OpenSSH 的密钥、`ssh-agent`、`~/.ssh/config` 与远端文件权限。
 - **保活与断线恢复**：h2c 空闲 10 秒发送 ping，5 秒无应答或写入超时即断开连接，hub 关闭该主机的 `ControlMaster` 后按 1 秒到 30 秒指数退避重连（连接稳定 1 分钟后重置退避，见 `server/hub/nodes/node.go`）。
@@ -160,7 +160,7 @@ sequenceDiagram
 | `127.0.0.1:5733` | Vite 开发服务器 | TCP loopback | 仅开发期 `make dev-web` 使用，代理 `/trizano.hub.v1.` 和 `/nodes/` 到 `47900`（`web/vite.config.ts`） |
 | `127.0.0.1:<port>` | 桌面端 / 安卓预览转发器 | TCP loopback | 预览远端开发服务器时按需监听的同号端口，经 `PreviewService/Dial` 隧道转发 |
 | `~/.trizano/hub/admin.sock` | `trizano-carbon`（hub） | Unix socket | 属主管理通道，位于 `0700` 数据目录内，挂载 `DeviceService` 与 `NodeService`（`server/hub/hub.go`） |
-| `~/.trizano/hub/ssh/%C` | OpenSSH 客户端 | Unix socket | SSH `ControlMaster` 复用 socket，Windows 上不创建（`server/hub/sshx/sshx.go`） |
+| `~/.trizano/hub/ssh/<主机名哈希>` | OpenSSH 客户端 | Unix socket | SSH `ControlMaster` 复用 socket，Windows 上不创建（`server/hub/sshx/sshx.go`） |
 | `~/.trizano/node/run/node.sock` | `trizano-h3` | Unix socket（`0600`） | 节点属主通道（h2c），供 `attach`、`stop`、`admin` 使用，`Shutdown` 仅认此通道（`server/node/daemon.go`） |
 | `~/.trizano/node/orch/s.sock` | `trizano-h3` | Unix socket（`0600`） | 智能体编排通道（h2c），仅挂载 `POST /internal/orch/{method}`，供沙箱内智能体使用（`server/node/daemon.go`） |
 | `~/.trizano/node/run/tmux.sock` | `tmux`（由节点管理） | Unix socket | 主机有 `tmux` 时用于持久化终端会话的专用 socket（`server/node/node.go`） |

@@ -21,6 +21,7 @@ import { runScript, SCRIPT_ICONS, SCRIPT_SOURCE_LABELS, useScripts, workspaceScr
 import { cn, isComposing } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { useForwardTabs } from "~/state/forwardTabs";
+import { useKnowledge } from "~/state/knowledge";
 import { isOpen, panes, useFiles, useLayout, wsKey, type PaneKind } from "~/state/panes";
 import { useAppStore, useTasks } from "~/state/store";
 import { attempt } from "~/state/toast";
@@ -28,7 +29,7 @@ import { attempt } from "~/state/toast";
 const DEBOUNCE_MS = 80;
 const LIMIT = 20;
 
-const QUICK_OPEN_ORDER: PaneKind[] = ["terminal", "files", "diff", "browser", "services", "tasks", "sidechat"];
+const QUICK_OPEN_ORDER: PaneKind[] = ["terminal", "files", "diff", "knowledge", "browser", "services", "tasks", "sidechat"];
 
 interface Hit {
   path: string;
@@ -49,11 +50,12 @@ export function NewTabLauncher({
   const key = wsKey(nodeId, session.workspace);
   const layout = useLayout(scope);
   const files = useFiles(key);
+  const knowledge = useKnowledge(nodeId, session.workspace);
   const git = useCachedGitStatus(nodeId, session.workspace, session.worktreePath);
   const runningTasks = useTasks(nodeId, session.name).filter((t) => t.state === TaskState.RUNNING).length;
   const activeTerminals = useAppStore((s) =>
     Object.values(s.nodes[nodeId]?.terminals ?? {}).filter(
-      (t) => t.workspace === session.workspace && t.state === TerminalState.RUNNING,
+      (t) => t.docked && t.workspace === session.workspace && t.state === TerminalState.RUNNING,
     ).length,
   );
   const streamTabCount = useAppStore((s) => Object.keys(s.nodes[nodeId]?.browserTabs ?? {}).length);
@@ -126,6 +128,14 @@ export function NewTabLauncher({
     }
     if (kind === "files" && files.tabs.length > 0) {
       return { text: `${files.tabs.length} 个标签` };
+    }
+    if (kind === "knowledge" && knowledge.loaded) {
+      const parts: string[] = [];
+      if (knowledge.notes.length > 0) parts.push(`${knowledge.notes.length} 笔记`);
+      const undone = knowledge.todos.filter((t) => !t.done).length;
+      if (undone > 0) parts.push(`${undone} 项目待办`);
+      else if (knowledge.plans.length > 0) parts.push(`${knowledge.plans.length} 计划`);
+      if (parts.length > 0) return { dot: "bg-info", text: parts.join(" · ") };
     }
     return {};
   };

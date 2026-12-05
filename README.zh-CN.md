@@ -116,7 +116,7 @@ Trizano 直接调用各台机器上已经装好、登好账号的命令行工具
 | 路径 | 适合谁 | 怎么开始 |
 |---|---|---|
 | **1. 单机体验** | 先在当前这台电脑上 1 分钟跑起来 | 去 [Releases](https://github.com/1molchuan/Trizano/releases) 下 MyGo 桌面端安装包，打开后选**「本机独立端点」**，自动在进程内启动 Hub 和本机节点并完成配对。 |
-| **2. 常开 Hub** | 一台机器 24 小时在线，手机和浏览器随时管多台电脑 | 在常开的 Linux / macOS 机器上解压 [Releases](https://github.com/1molchuan/Trizano/releases) 里的 Hub 包（`trizano_<版本>_<系统>_<架构>.tar.gz`）并运行 `trizano-carbon`（常驻服务模板在 [`deploy/`](deploy/README.md)），用 Tailscale Serve、Cloudflare Tunnel 或 Caddy 套 HTTPS 并设 `--origin`，然后在网页上添加其他机器为节点。详见 [部署与运维](https://github.com/1molchuan/Trizano/wiki/Deployment-zh)。 |
+| **2. 常开 Hub / 反向节点** | 一台机器 24 小时在线，手机和浏览器随时管多台电脑 | 在 Linux 或 macOS 上执行：<br />`curl -fsSL https://github.com/1molchuan/Trizano/releases/latest/download/setup.sh \| sh`<br />按提示选择 Hub + 本机节点、纯入口、备用入口或反向节点，脚本会自动下载校验所需程序并进入配置向导（Windows 反向节点：`irm https://github.com/1molchuan/Trizano/releases/latest/download/setup.ps1 \| iex`）。详见 [部署与运维](https://github.com/1molchuan/Trizano/wiki/Deployment-zh)。 |
 | **3. 连已有 Hub** | 已经有 Hub 了，再加浏览器、手机或桌面端 | 浏览器打开 Hub 地址（本机请用 `localhost`，不要用 `127.0.0.1`），或装 `trizano_<ver>_android.apk`，或在桌面端选**「连接已有 Hub」**。 |
 
 第一台设备配对时，在 Hub 机器终端执行 `trizano-carbon approve <6 位码>` 放行；之后再加新设备，在任意已登录客户端上点一下批准就行。

@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file trizano/hub/v1/auth.proto.
  */
 export const file_trizano_hub_v1_auth: GenFile = /*@__PURE__*/
-  fileDesc("Chl0cml6YW5vL2h1Yi92MS9hdXRoLnByb3RvEg50cml6YW5vLmh1Yi52MSIdCgxIZWxsb1JlcXVlc3QSDQoFbm9uY2UYASABKAwiXgoNSGVsbG9SZXNwb25zZRITCgtpbnN0YW5jZV9pZBgBIAEoCRISCgpwdWJsaWNfa2V5GAIgASgMEhEKCXRpbWVzdGFtcBgDIAEoAxIRCglzaWduYXR1cmUYBCABKAwiCwoJTWVSZXF1ZXN0IjQKCk1lUmVzcG9uc2USJgoGZGV2aWNlGAEgASgLMhYudHJpemFuby5odWIudjEuRGV2aWNlIn4KE1N0YXJ0UGFpcmluZ1JlcXVlc3QSDQoFdGl0bGUYASABKAkSNAoHcGFzc2tleRgCIAEoCzIhLnRyaXphbm8uaHViLnYxLlBhc3NrZXlDcmVkZW50aWFsSAASFAoKZGV2aWNlX2tleRgDIAEoDEgAQgwKCmNyZWRlbnRpYWwiEwoRUGFzc2tleUNyZWRlbnRpYWwisAEKFFN0YXJ0UGFpcmluZ1Jlc3BvbnNlEg8KB3BhaXJpbmcYASABKAkSDAoEY29kZRgCIAEoCRIvCgtleHBpcmVfdGltZRgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASIgoYcGFzc2tleV9jcmVhdGlvbl9vcHRpb25zGAQgASgJSAASEwoJY2hhbGxlbmdlGAUgASgMSABCDwoNcHJvb2ZfcmVxdWVzdCJjChRGaW5pc2hQYWlyaW5nUmVxdWVzdBIPCgdwYWlyaW5nGAEgASgJEhwKEnBhc3NrZXlfY3JlZGVudGlhbBgCIAEoCUgAEhMKCXNpZ25hdHVyZRgDIAEoDEgAQgcKBXByb29mIhcKFUZpbmlzaFBhaXJpbmdSZXNwb25zZSImChNBd2FpdFBhaXJpbmdSZXF1ZXN0Eg8KB3BhaXJpbmcYASABKAkibAoUQXdhaXRQYWlyaW5nUmVzcG9uc2USKwoFc3RhdGUYASABKA4yHC50cml6YW5vLmh1Yi52MS5QYWlyaW5nU3RhdGUSJwoHc2lnbl9pbhgCIAEoCzIWLnRyaXphbm8uaHViLnYxLlNpZ25JbiJpChFTdGFydExvZ2luUmVxdWVzdBI0CgdwYXNza2V5GAEgASgLMiEudHJpemFuby5odWIudjEuUGFzc2tleUNyZWRlbnRpYWxIABIQCgZkZXZpY2UYAiABKAlIAEIMCgpjcmVkZW50aWFsImwKElN0YXJ0TG9naW5SZXNwb25zZRINCgVsb2dpbhgBIAEoCRIhChdwYXNza2V5X3JlcXVlc3Rfb3B0aW9ucxgCIAEoCUgAEhMKCWNoYWxsZW5nZRgDIAEoDEgAQg8KDXByb29mX3JlcXVlc3QiXgoSRmluaXNoTG9naW5SZXF1ZXN0Eg0KBWxvZ2luGAEgASgJEhsKEXBhc3NrZXlfYXNzZXJ0aW9uGAIgASgJSAASEwoJc2lnbmF0dXJlGAMgASgMSABCBwoFcHJvb2YiPgoTRmluaXNoTG9naW5SZXNwb25zZRInCgdzaWduX2luGAEgASgLMhYudHJpemFuby5odWIudjEuU2lnbkluInAKBlNpZ25JbhINCgV0b2tlbhgBIAEoCRImCgZkZXZpY2UYAiABKAsyFi50cml6YW5vLmh1Yi52MS5EZXZpY2USLwoLZXhwaXJlX3RpbWUYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIg8KDUxvZ291dFJlcXVlc3QiEAoOTG9nb3V0UmVzcG9uc2UitAEKBkRldmljZRIMCgRuYW1lGAEgASgJEg0KBXRpdGxlGAIgASgJEigKBGtpbmQYAyABKA4yGi50cml6YW5vLmh1Yi52MS5EZXZpY2VLaW5kEi8KC2NyZWF0ZV90aW1lGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIyCg5sYXN0X3NlZW5fdGltZRgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiFAoSTGlzdERldmljZXNSZXF1ZXN0Ij4KE0xpc3REZXZpY2VzUmVzcG9uc2USJwoHZGV2aWNlcxgBIAMoCzIWLnRyaXphbm8uaHViLnYxLkRldmljZSIjChNSZXZva2VEZXZpY2VSZXF1ZXN0EgwKBG5hbWUYASABKAkiFgoUUmV2b2tlRGV2aWNlUmVzcG9uc2UitwEKB1BhaXJpbmcSDwoHcGFpcmluZxgBIAEoCRINCgV0aXRsZRgCIAEoCRIoCgRraW5kGAMgASgOMhoudHJpemFuby5odWIudjEuRGV2aWNlS2luZBIMCgRjb2RlGAQgASgJEhMKC3JlbW90ZV9hZGRyGAUgASgJEg4KBnByb3ZlbhgGIAEoCBIvCgtleHBpcmVfdGltZRgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiFQoTTGlzdFBhaXJpbmdzUmVxdWVzdCJBChRMaXN0UGFpcmluZ3NSZXNwb25zZRIpCghwYWlyaW5ncxgBIAMoCzIXLnRyaXphbm8uaHViLnYxLlBhaXJpbmciOAoURGVjaWRlUGFpcmluZ1JlcXVlc3QSDwoHcGFpcmluZxgBIAEoCRIPCgdhcHByb3ZlGAIgASgIIhcKFURlY2lkZVBhaXJpbmdSZXNwb25zZSIUChJMaXN0RW50cmllc1JlcXVlc3QiPQoTTGlzdEVudHJpZXNSZXNwb25zZRImCgdlbnRyaWVzGAEgAygLMhUudHJpemFuby5odWIudjEuRW50cnkiSAoFRW50cnkSDAoEbmFtZRgBIAEoCRINCgV0aXRsZRgCIAEoCRIOCgZvcmlnaW4YAyABKAkSEgoKcHVibGljX2tleRgEIAEoDCqZAQoMUGFpcmluZ1N0YXRlEh0KGVBBSVJJTkdfU1RBVEVfVU5TUEVDSUZJRUQQABIZChVQQUlSSU5HX1NUQVRFX1BFTkRJTkcQARIaChZQQUlSSU5HX1NUQVRFX0FQUFJPVkVEEAISGAoUUEFJUklOR19TVEFURV9ERU5JRUQQAxIZChVQQUlSSU5HX1NUQVRFX0VYUElSRUQQBCpeCgpEZXZpY2VLaW5kEhsKF0RFVklDRV9LSU5EX1VOU1BFQ0lGSUVEEAASFwoTREVWSUNFX0tJTkRfUEFTU0tFWRABEhoKFkRFVklDRV9LSU5EX0RFVklDRV9LRVkQAjKaBQoLQXV0aFNlcnZpY2USRAoFSGVsbG8SHC50cml6YW5vLmh1Yi52MS5IZWxsb1JlcXVlc3QaHS50cml6YW5vLmh1Yi52MS5IZWxsb1Jlc3BvbnNlEjsKAk1lEhkudHJpemFuby5odWIudjEuTWVSZXF1ZXN0GhoudHJpemFuby5odWIudjEuTWVSZXNwb25zZRJZCgxTdGFydFBhaXJpbmcSIy50cml6YW5vLmh1Yi52MS5TdGFydFBhaXJpbmdSZXF1ZXN0GiQudHJpemFuby5odWIudjEuU3RhcnRQYWlyaW5nUmVzcG9uc2USXAoNRmluaXNoUGFpcmluZxIkLnRyaXphbm8uaHViLnYxLkZpbmlzaFBhaXJpbmdSZXF1ZXN0GiUudHJpemFuby5odWIudjEuRmluaXNoUGFpcmluZ1Jlc3BvbnNlElkKDEF3YWl0UGFpcmluZxIjLnRyaXphbm8uaHViLnYxLkF3YWl0UGFpcmluZ1JlcXVlc3QaJC50cml6YW5vLmh1Yi52MS5Bd2FpdFBhaXJpbmdSZXNwb25zZRJTCgpTdGFydExvZ2luEiEudHJpemFuby5odWIudjEuU3RhcnRMb2dpblJlcXVlc3QaIi50cml6YW5vLmh1Yi52MS5TdGFydExvZ2luUmVzcG9uc2USVgoLRmluaXNoTG9naW4SIi50cml6YW5vLmh1Yi52MS5GaW5pc2hMb2dpblJlcXVlc3QaIy50cml6YW5vLmh1Yi52MS5GaW5pc2hMb2dpblJlc3BvbnNlEkcKBkxvZ291dBIdLnRyaXphbm8uaHViLnYxLkxvZ291dFJlcXVlc3QaHi50cml6YW5vLmh1Yi52MS5Mb2dvdXRSZXNwb25zZTLTAwoNRGV2aWNlU2VydmljZRJWCgtMaXN0RGV2aWNlcxIiLnRyaXphbm8uaHViLnYxLkxpc3REZXZpY2VzUmVxdWVzdBojLnRyaXphbm8uaHViLnYxLkxpc3REZXZpY2VzUmVzcG9uc2USWQoMUmV2b2tlRGV2aWNlEiMudHJpemFuby5odWIudjEuUmV2b2tlRGV2aWNlUmVxdWVzdBokLnRyaXphbm8uaHViLnYxLlJldm9rZURldmljZVJlc3BvbnNlElkKDExpc3RQYWlyaW5ncxIjLnRyaXphbm8uaHViLnYxLkxpc3RQYWlyaW5nc1JlcXVlc3QaJC50cml6YW5vLmh1Yi52MS5MaXN0UGFpcmluZ3NSZXNwb25zZRJcCg1EZWNpZGVQYWlyaW5nEiQudHJpemFuby5odWIudjEuRGVjaWRlUGFpcmluZ1JlcXVlc3QaJS50cml6YW5vLmh1Yi52MS5EZWNpZGVQYWlyaW5nUmVzcG9uc2USVgoLTGlzdEVudHJpZXMSIi50cml6YW5vLmh1Yi52MS5MaXN0RW50cmllc1JlcXVlc3QaIy50cml6YW5vLmh1Yi52MS5MaXN0RW50cmllc1Jlc3BvbnNlQrcBChJjb20udHJpemFuby5odWIudjFCCUF1dGhQcm90b1ABWjxnaXRodWIuY29tLzFtb2xjaHVhbi90cml6YW5vL3NlcnZlci9nZW4vdHJpemFuby9odWIvdjE7aHVidjGiAgNUSFiqAg5Ucml6YW5vLkh1Yi5WMcoCDlRyaXphbm9cSHViXFYx4gIaVHJpemFub1xIdWJcVjFcR1BCTWV0YWRhdGHqAhBUcml6YW5vOjpIdWI6OlYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
+  fileDesc("Chl0cml6YW5vL2h1Yi92MS9hdXRoLnByb3RvEg50cml6YW5vLmh1Yi52MSIdCgxIZWxsb1JlcXVlc3QSDQoFbm9uY2UYASABKAwiXgoNSGVsbG9SZXNwb25zZRITCgtpbnN0YW5jZV9pZBgBIAEoCRISCgpwdWJsaWNfa2V5GAIgASgMEhEKCXRpbWVzdGFtcBgDIAEoAxIRCglzaWduYXR1cmUYBCABKAwiCwoJTWVSZXF1ZXN0IjQKCk1lUmVzcG9uc2USJgoGZGV2aWNlGAEgASgLMhYudHJpemFuby5odWIudjEuRGV2aWNlIpEBChNTdGFydFBhaXJpbmdSZXF1ZXN0Eg0KBXRpdGxlGAEgASgJEjQKB3Bhc3NrZXkYAiABKAsyIS50cml6YW5vLmh1Yi52MS5QYXNza2V5Q3JlZGVudGlhbEgAEhQKCmRldmljZV9rZXkYAyABKAxIABIRCglib290c3RyYXAYBCABKAlCDAoKY3JlZGVudGlhbCITChFQYXNza2V5Q3JlZGVudGlhbCKwAQoUU3RhcnRQYWlyaW5nUmVzcG9uc2USDwoHcGFpcmluZxgBIAEoCRIMCgRjb2RlGAIgASgJEi8KC2V4cGlyZV90aW1lGAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIiChhwYXNza2V5X2NyZWF0aW9uX29wdGlvbnMYBCABKAlIABITCgljaGFsbGVuZ2UYBSABKAxIAEIPCg1wcm9vZl9yZXF1ZXN0ImMKFEZpbmlzaFBhaXJpbmdSZXF1ZXN0Eg8KB3BhaXJpbmcYASABKAkSHAoScGFzc2tleV9jcmVkZW50aWFsGAIgASgJSAASEwoJc2lnbmF0dXJlGAMgASgMSABCBwoFcHJvb2YiFwoVRmluaXNoUGFpcmluZ1Jlc3BvbnNlIiYKE0F3YWl0UGFpcmluZ1JlcXVlc3QSDwoHcGFpcmluZxgBIAEoCSJsChRBd2FpdFBhaXJpbmdSZXNwb25zZRIrCgVzdGF0ZRgBIAEoDjIcLnRyaXphbm8uaHViLnYxLlBhaXJpbmdTdGF0ZRInCgdzaWduX2luGAIgASgLMhYudHJpemFuby5odWIudjEuU2lnbkluImkKEVN0YXJ0TG9naW5SZXF1ZXN0EjQKB3Bhc3NrZXkYASABKAsyIS50cml6YW5vLmh1Yi52MS5QYXNza2V5Q3JlZGVudGlhbEgAEhAKBmRldmljZRgCIAEoCUgAQgwKCmNyZWRlbnRpYWwibAoSU3RhcnRMb2dpblJlc3BvbnNlEg0KBWxvZ2luGAEgASgJEiEKF3Bhc3NrZXlfcmVxdWVzdF9vcHRpb25zGAIgASgJSAASEwoJY2hhbGxlbmdlGAMgASgMSABCDwoNcHJvb2ZfcmVxdWVzdCJeChJGaW5pc2hMb2dpblJlcXVlc3QSDQoFbG9naW4YASABKAkSGwoRcGFzc2tleV9hc3NlcnRpb24YAiABKAlIABITCglzaWduYXR1cmUYAyABKAxIAEIHCgVwcm9vZiI+ChNGaW5pc2hMb2dpblJlc3BvbnNlEicKB3NpZ25faW4YASABKAsyFi50cml6YW5vLmh1Yi52MS5TaWduSW4icAoGU2lnbkluEg0KBXRva2VuGAEgASgJEiYKBmRldmljZRgCIAEoCzIWLnRyaXphbm8uaHViLnYxLkRldmljZRIvCgtleHBpcmVfdGltZRgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiDwoNTG9nb3V0UmVxdWVzdCIQCg5Mb2dvdXRSZXNwb25zZSK0AQoGRGV2aWNlEgwKBG5hbWUYASABKAkSDQoFdGl0bGUYAiABKAkSKAoEa2luZBgDIAEoDjIaLnRyaXphbm8uaHViLnYxLkRldmljZUtpbmQSLwoLY3JlYXRlX3RpbWUYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjIKDmxhc3Rfc2Vlbl90aW1lGAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCIYChZDcmVhdGVCb290c3RyYXBSZXF1ZXN0ImYKF0NyZWF0ZUJvb3RzdHJhcFJlc3BvbnNlEg0KBXRva2VuGAEgASgJEi8KC2V4cGlyZV90aW1lGAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBILCgN1cmwYAyABKAkiFAoSTGlzdERldmljZXNSZXF1ZXN0Ij4KE0xpc3REZXZpY2VzUmVzcG9uc2USJwoHZGV2aWNlcxgBIAMoCzIWLnRyaXphbm8uaHViLnYxLkRldmljZSIjChNSZXZva2VEZXZpY2VSZXF1ZXN0EgwKBG5hbWUYASABKAkiFgoUUmV2b2tlRGV2aWNlUmVzcG9uc2UitwEKB1BhaXJpbmcSDwoHcGFpcmluZxgBIAEoCRINCgV0aXRsZRgCIAEoCRIoCgRraW5kGAMgASgOMhoudHJpemFuby5odWIudjEuRGV2aWNlS2luZBIMCgRjb2RlGAQgASgJEhMKC3JlbW90ZV9hZGRyGAUgASgJEg4KBnByb3ZlbhgGIAEoCBIvCgtleHBpcmVfdGltZRgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiFQoTTGlzdFBhaXJpbmdzUmVxdWVzdCJBChRMaXN0UGFpcmluZ3NSZXNwb25zZRIpCghwYWlyaW5ncxgBIAMoCzIXLnRyaXphbm8uaHViLnYxLlBhaXJpbmciOAoURGVjaWRlUGFpcmluZ1JlcXVlc3QSDwoHcGFpcmluZxgBIAEoCRIPCgdhcHByb3ZlGAIgASgIIhcKFURlY2lkZVBhaXJpbmdSZXNwb25zZSIUChJMaXN0RW50cmllc1JlcXVlc3QiPQoTTGlzdEVudHJpZXNSZXNwb25zZRImCgdlbnRyaWVzGAEgAygLMhUudHJpemFuby5odWIudjEuRW50cnkiSAoFRW50cnkSDAoEbmFtZRgBIAEoCRINCgV0aXRsZRgCIAEoCRIOCgZvcmlnaW4YAyABKAkSEgoKcHVibGljX2tleRgEIAEoDCqZAQoMUGFpcmluZ1N0YXRlEh0KGVBBSVJJTkdfU1RBVEVfVU5TUEVDSUZJRUQQABIZChVQQUlSSU5HX1NUQVRFX1BFTkRJTkcQARIaChZQQUlSSU5HX1NUQVRFX0FQUFJPVkVEEAISGAoUUEFJUklOR19TVEFURV9ERU5JRUQQAxIZChVQQUlSSU5HX1NUQVRFX0VYUElSRUQQBCpeCgpEZXZpY2VLaW5kEhsKF0RFVklDRV9LSU5EX1VOU1BFQ0lGSUVEEAASFwoTREVWSUNFX0tJTkRfUEFTU0tFWRABEhoKFkRFVklDRV9LSU5EX0RFVklDRV9LRVkQAjKaBQoLQXV0aFNlcnZpY2USRAoFSGVsbG8SHC50cml6YW5vLmh1Yi52MS5IZWxsb1JlcXVlc3QaHS50cml6YW5vLmh1Yi52MS5IZWxsb1Jlc3BvbnNlEjsKAk1lEhkudHJpemFuby5odWIudjEuTWVSZXF1ZXN0GhoudHJpemFuby5odWIudjEuTWVSZXNwb25zZRJZCgxTdGFydFBhaXJpbmcSIy50cml6YW5vLmh1Yi52MS5TdGFydFBhaXJpbmdSZXF1ZXN0GiQudHJpemFuby5odWIudjEuU3RhcnRQYWlyaW5nUmVzcG9uc2USXAoNRmluaXNoUGFpcmluZxIkLnRyaXphbm8uaHViLnYxLkZpbmlzaFBhaXJpbmdSZXF1ZXN0GiUudHJpemFuby5odWIudjEuRmluaXNoUGFpcmluZ1Jlc3BvbnNlElkKDEF3YWl0UGFpcmluZxIjLnRyaXphbm8uaHViLnYxLkF3YWl0UGFpcmluZ1JlcXVlc3QaJC50cml6YW5vLmh1Yi52MS5Bd2FpdFBhaXJpbmdSZXNwb25zZRJTCgpTdGFydExvZ2luEiEudHJpemFuby5odWIudjEuU3RhcnRMb2dpblJlcXVlc3QaIi50cml6YW5vLmh1Yi52MS5TdGFydExvZ2luUmVzcG9uc2USVgoLRmluaXNoTG9naW4SIi50cml6YW5vLmh1Yi52MS5GaW5pc2hMb2dpblJlcXVlc3QaIy50cml6YW5vLmh1Yi52MS5GaW5pc2hMb2dpblJlc3BvbnNlEkcKBkxvZ291dBIdLnRyaXphbm8uaHViLnYxLkxvZ291dFJlcXVlc3QaHi50cml6YW5vLmh1Yi52MS5Mb2dvdXRSZXNwb25zZTK3BAoNRGV2aWNlU2VydmljZRJWCgtMaXN0RGV2aWNlcxIiLnRyaXphbm8uaHViLnYxLkxpc3REZXZpY2VzUmVxdWVzdBojLnRyaXphbm8uaHViLnYxLkxpc3REZXZpY2VzUmVzcG9uc2USWQoMUmV2b2tlRGV2aWNlEiMudHJpemFuby5odWIudjEuUmV2b2tlRGV2aWNlUmVxdWVzdBokLnRyaXphbm8uaHViLnYxLlJldm9rZURldmljZVJlc3BvbnNlElkKDExpc3RQYWlyaW5ncxIjLnRyaXphbm8uaHViLnYxLkxpc3RQYWlyaW5nc1JlcXVlc3QaJC50cml6YW5vLmh1Yi52MS5MaXN0UGFpcmluZ3NSZXNwb25zZRJcCg1EZWNpZGVQYWlyaW5nEiQudHJpemFuby5odWIudjEuRGVjaWRlUGFpcmluZ1JlcXVlc3QaJS50cml6YW5vLmh1Yi52MS5EZWNpZGVQYWlyaW5nUmVzcG9uc2USVgoLTGlzdEVudHJpZXMSIi50cml6YW5vLmh1Yi52MS5MaXN0RW50cmllc1JlcXVlc3QaIy50cml6YW5vLmh1Yi52MS5MaXN0RW50cmllc1Jlc3BvbnNlEmIKD0NyZWF0ZUJvb3RzdHJhcBImLnRyaXphbm8uaHViLnYxLkNyZWF0ZUJvb3RzdHJhcFJlcXVlc3QaJy50cml6YW5vLmh1Yi52MS5DcmVhdGVCb290c3RyYXBSZXNwb25zZUK3AQoSY29tLnRyaXphbm8uaHViLnYxQglBdXRoUHJvdG9QAVo8Z2l0aHViLmNvbS8xbW9sY2h1YW4vdHJpemFuby9zZXJ2ZXIvZ2VuL3RyaXphbm8vaHViL3YxO2h1YnYxogIDVEhYqgIOVHJpemFuby5IdWIuVjHKAg5Ucml6YW5vXEh1YlxWMeICGlRyaXphbm9cSHViXFYxXEdQQk1ldGFkYXRh6gIQVHJpemFubzo6SHViOjpWMWIGcHJvdG8z", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message trizano.hub.v1.HelloRequest
@@ -130,6 +130,16 @@ export type StartPairingRequest = Message<"trizano.hub.v1.StartPairingRequest"> 
     value: Uint8Array;
     case: "deviceKey";
   } | { case: undefined; value?: undefined };
+
+  /**
+   * The token of a first-device link (DeviceService.CreateBootstrap). While no
+   * device is paired, a pairing that carries a valid one is approved as soon
+   * as its credential proof checks, without the six-digit code; the token is
+   * then spent.
+   *
+   * @generated from field: string bootstrap = 4;
+   */
+  bootstrap: string;
 };
 
 /**
@@ -511,6 +521,50 @@ export const DeviceSchema: GenMessage<Device> = /*@__PURE__*/
   messageDesc(file_trizano_hub_v1_auth, 18);
 
 /**
+ * @generated from message trizano.hub.v1.CreateBootstrapRequest
+ */
+export type CreateBootstrapRequest = Message<"trizano.hub.v1.CreateBootstrapRequest"> & {
+};
+
+/**
+ * Describes the message trizano.hub.v1.CreateBootstrapRequest.
+ * Use `create(CreateBootstrapRequestSchema)` to create a new message.
+ */
+export const CreateBootstrapRequestSchema: GenMessage<CreateBootstrapRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_hub_v1_auth, 19);
+
+/**
+ * @generated from message trizano.hub.v1.CreateBootstrapResponse
+ */
+export type CreateBootstrapResponse = Message<"trizano.hub.v1.CreateBootstrapResponse"> & {
+  /**
+   * 32 random bytes, base64url; the hub keeps only its hash.
+   *
+   * @generated from field: string token = 1;
+   */
+  token: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp expire_time = 2;
+   */
+  expireTime?: Timestamp | undefined;
+
+  /**
+   * "{origin}/#bootstrap={token}" for the hub's first --origin; empty without one.
+   *
+   * @generated from field: string url = 3;
+   */
+  url: string;
+};
+
+/**
+ * Describes the message trizano.hub.v1.CreateBootstrapResponse.
+ * Use `create(CreateBootstrapResponseSchema)` to create a new message.
+ */
+export const CreateBootstrapResponseSchema: GenMessage<CreateBootstrapResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_hub_v1_auth, 20);
+
+/**
  * @generated from message trizano.hub.v1.ListDevicesRequest
  */
 export type ListDevicesRequest = Message<"trizano.hub.v1.ListDevicesRequest"> & {
@@ -521,7 +575,7 @@ export type ListDevicesRequest = Message<"trizano.hub.v1.ListDevicesRequest"> & 
  * Use `create(ListDevicesRequestSchema)` to create a new message.
  */
 export const ListDevicesRequestSchema: GenMessage<ListDevicesRequest> = /*@__PURE__*/
-  messageDesc(file_trizano_hub_v1_auth, 19);
+  messageDesc(file_trizano_hub_v1_auth, 21);
 
 /**
  * @generated from message trizano.hub.v1.ListDevicesResponse
@@ -538,7 +592,7 @@ export type ListDevicesResponse = Message<"trizano.hub.v1.ListDevicesResponse"> 
  * Use `create(ListDevicesResponseSchema)` to create a new message.
  */
 export const ListDevicesResponseSchema: GenMessage<ListDevicesResponse> = /*@__PURE__*/
-  messageDesc(file_trizano_hub_v1_auth, 20);
+  messageDesc(file_trizano_hub_v1_auth, 22);
 
 /**
  * @generated from message trizano.hub.v1.RevokeDeviceRequest
@@ -555,7 +609,7 @@ export type RevokeDeviceRequest = Message<"trizano.hub.v1.RevokeDeviceRequest"> 
  * Use `create(RevokeDeviceRequestSchema)` to create a new message.
  */
 export const RevokeDeviceRequestSchema: GenMessage<RevokeDeviceRequest> = /*@__PURE__*/
-  messageDesc(file_trizano_hub_v1_auth, 21);
+  messageDesc(file_trizano_hub_v1_auth, 23);
 
 /**
  * @generated from message trizano.hub.v1.RevokeDeviceResponse
@@ -568,7 +622,7 @@ export type RevokeDeviceResponse = Message<"trizano.hub.v1.RevokeDeviceResponse"
  * Use `create(RevokeDeviceResponseSchema)` to create a new message.
  */
 export const RevokeDeviceResponseSchema: GenMessage<RevokeDeviceResponse> = /*@__PURE__*/
-  messageDesc(file_trizano_hub_v1_auth, 22);
+  messageDesc(file_trizano_hub_v1_auth, 24);
 
 /**
  * @generated from message trizano.hub.v1.Pairing
@@ -620,7 +674,7 @@ export type Pairing = Message<"trizano.hub.v1.Pairing"> & {
  * Use `create(PairingSchema)` to create a new message.
  */
 export const PairingSchema: GenMessage<Pairing> = /*@__PURE__*/
-  messageDesc(file_trizano_hub_v1_auth, 23);
+  messageDesc(file_trizano_hub_v1_auth, 25);
 
 /**
  * @generated from message trizano.hub.v1.ListPairingsRequest
@@ -633,7 +687,7 @@ export type ListPairingsRequest = Message<"trizano.hub.v1.ListPairingsRequest"> 
  * Use `create(ListPairingsRequestSchema)` to create a new message.
  */
 export const ListPairingsRequestSchema: GenMessage<ListPairingsRequest> = /*@__PURE__*/
-  messageDesc(file_trizano_hub_v1_auth, 24);
+  messageDesc(file_trizano_hub_v1_auth, 26);
 
 /**
  * @generated from message trizano.hub.v1.ListPairingsResponse
@@ -650,7 +704,7 @@ export type ListPairingsResponse = Message<"trizano.hub.v1.ListPairingsResponse"
  * Use `create(ListPairingsResponseSchema)` to create a new message.
  */
 export const ListPairingsResponseSchema: GenMessage<ListPairingsResponse> = /*@__PURE__*/
-  messageDesc(file_trizano_hub_v1_auth, 25);
+  messageDesc(file_trizano_hub_v1_auth, 27);
 
 /**
  * @generated from message trizano.hub.v1.DecidePairingRequest
@@ -674,7 +728,7 @@ export type DecidePairingRequest = Message<"trizano.hub.v1.DecidePairingRequest"
  * Use `create(DecidePairingRequestSchema)` to create a new message.
  */
 export const DecidePairingRequestSchema: GenMessage<DecidePairingRequest> = /*@__PURE__*/
-  messageDesc(file_trizano_hub_v1_auth, 26);
+  messageDesc(file_trizano_hub_v1_auth, 28);
 
 /**
  * @generated from message trizano.hub.v1.DecidePairingResponse
@@ -687,7 +741,7 @@ export type DecidePairingResponse = Message<"trizano.hub.v1.DecidePairingRespons
  * Use `create(DecidePairingResponseSchema)` to create a new message.
  */
 export const DecidePairingResponseSchema: GenMessage<DecidePairingResponse> = /*@__PURE__*/
-  messageDesc(file_trizano_hub_v1_auth, 27);
+  messageDesc(file_trizano_hub_v1_auth, 29);
 
 /**
  * @generated from message trizano.hub.v1.ListEntriesRequest
@@ -700,7 +754,7 @@ export type ListEntriesRequest = Message<"trizano.hub.v1.ListEntriesRequest"> & 
  * Use `create(ListEntriesRequestSchema)` to create a new message.
  */
 export const ListEntriesRequestSchema: GenMessage<ListEntriesRequest> = /*@__PURE__*/
-  messageDesc(file_trizano_hub_v1_auth, 28);
+  messageDesc(file_trizano_hub_v1_auth, 30);
 
 /**
  * @generated from message trizano.hub.v1.ListEntriesResponse
@@ -717,7 +771,7 @@ export type ListEntriesResponse = Message<"trizano.hub.v1.ListEntriesResponse"> 
  * Use `create(ListEntriesResponseSchema)` to create a new message.
  */
 export const ListEntriesResponseSchema: GenMessage<ListEntriesResponse> = /*@__PURE__*/
-  messageDesc(file_trizano_hub_v1_auth, 29);
+  messageDesc(file_trizano_hub_v1_auth, 31);
 
 /**
  * Entry is an entry of the roster that clients can reach.
@@ -757,7 +811,7 @@ export type Entry = Message<"trizano.hub.v1.Entry"> & {
  * Use `create(EntrySchema)` to create a new message.
  */
 export const EntrySchema: GenMessage<Entry> = /*@__PURE__*/
-  messageDesc(file_trizano_hub_v1_auth, 30);
+  messageDesc(file_trizano_hub_v1_auth, 32);
 
 /**
  * @generated from enum trizano.hub.v1.PairingState
@@ -965,6 +1019,18 @@ export const DeviceService: GenService<{
     methodKind: "unary";
     input: typeof ListEntriesRequestSchema;
     output: typeof ListEntriesResponseSchema;
+  },
+  /**
+   * Makes a one-time first-device link, replacing any earlier one. Only over
+   * the hub's admin socket, and only while no device is paired
+   * (FAILED_PRECONDITION otherwise).
+   *
+   * @generated from rpc trizano.hub.v1.DeviceService.CreateBootstrap
+   */
+  createBootstrap: {
+    methodKind: "unary";
+    input: typeof CreateBootstrapRequestSchema;
+    output: typeof CreateBootstrapResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_trizano_hub_v1_auth, 1);

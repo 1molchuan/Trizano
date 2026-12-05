@@ -36,7 +36,7 @@ Only `identity.pem` and `hub.db` require persistent backups; all other files are
 | `hub.db` | SQLite | Stores Roster statements, the Roster root, device last-seen timestamps, Node transport configs, logged-out tickets, and custom model pricing |
 | `admin.sock` | Unix socket | Local management channel used by `trizano-carbon approve\|deny\|pairings\|devices\|revoke` |
 | `hub.lock` / `hub.pid` | `0600` | Exclusive single-instance lock and current PID, preventing two Hubs from sharing one data directory |
-| `ssh/` | `0700` | OpenSSH `ControlMaster` multiplexing socket directory (`ControlPath=<data>/ssh/%C`, not enabled on Windows) |
+| `ssh/` | `0700` | OpenSSH `ControlMaster` multiplexing socket directory (`ControlPath=<data>/ssh/<host hash>`, not enabled on Windows) |
 
 ### Node Directory (`~/.trizano/node`)
 
@@ -61,15 +61,79 @@ All Node daemon state, agent Sessions, and local sockets live under `--root` (se
 | `scripts.json` | — | Node-level shared project scripts manifest |
 | `discussion-modes.json` | — | Optional user-level custom discussion mode manifest |
 
+macOS caps a socket path at 103 bytes (Linux and Windows at 107). When `--root` is too deep for that, such as the desktop's standalone data directory `~/Library/Application Support/top.onemolchuan.code.desktop/standalone-node`, `run/node.sock` and `run/tmux.sock` move to `~/.trizano/run/<directory hash>/` and `orch/s.sock` to another such directory; the Hub's `ssh/` does the same. Every other file stays put.
+
 On SSH and WSL Nodes, `<remote-dir>` (default `~/.trizano`) is split into two subtrees: `bin/<build>/trizano-h3` holds immutable versioned binaries, and `node/` is the Node state directory described above.
+
+## One-Line Installation
+
+The fastest way to install Trizano on Linux, macOS, or Windows is the unified setup script from GitHub Releases.
+
+### Linux & macOS (`setup.sh`)
+
+```bash
+curl -fsSL https://github.com/1molchuan/Trizano/releases/latest/download/setup.sh | sh
+```
+
+When run interactively, `setup.sh` asks which role this host will play and downloads only the minimal artifact required:
+- **Hub + local Node** (`--role hub`), **entry-only** (`--role entry`), or **backup Entry** (`--role join`): downloads `trizano_<version>_<os>_<arch>.tar.gz`, verifies it against `SHA256SUMS`, atomically replaces `~/.trizano/app/`, creates symlinks in `~/.local/bin/`, and execs `trizano-carbon setup`.
+- **Reverse Node** (`--role node`): downloads only the standalone `trizano-h3_<os>_<arch>` binary into `~/.trizano/app/trizano-h3`, verifies `SHA256SUMS`, symlinks `~/.local/bin/trizano-h3`, and execs `trizano-h3 setup`.
+
+Non-interactive / scripted flags:
+
+```bash
+# Reverse node with pre-filled Hub URL and no prompts
+curl -fsSL https://github.com/1molchuan/Trizano/releases/latest/download/setup.sh \
+  | sh -s -- --role node --hub https://code.example.com --yes
+
+# Pin a version and forward extra arguments after -- to the setup wizard
+curl -fsSL https://github.com/1molchuan/Trizano/releases/latest/download/setup.sh \
+  | sh -s -- --role entry --version v0.11.0 --yes -- --origin https://code.example.com
+```
+
+### Windows Reverse Node (`setup.ps1`)
+
+```powershell
+$env:TRIZANO_HUB="https://code.example.com"; irm https://github.com/1molchuan/Trizano/releases/latest/download/setup.ps1 | iex
+```
+
+`setup.ps1` downloads `trizano-h3_windows_<arch>.exe`, verifies `SHA256SUMS`, installs into `%LOCALAPPDATA%\Trizano\bin\`, adds that directory to the user `PATH`, and launches `trizano-h3 setup` (no Administrator privileges required).
 
 ## Getting the Binaries
 
-Starting with **v0.10.0**, every GitHub Release includes prebuilt Hub archives: `trizano_<version>_linux_amd64.tar.gz`, `linux_arm64`, `darwin_arm64`, and `darwin_amd64`. Each archive contains `trizano-carbon`, the local Node `trizano-h3`, and `dist/` (`trizano-h3_<os>_<arch>`, which the Hub uses to install and upgrade SSH, WSL, Windows, and Reverse Nodes). Keep all three in the **same directory**, because `trizano-carbon` looks beside itself for `trizano-h3` and `dist/` by default (`--node-bin` and `--node-dist`). You can also build the same `bin/` layout from source with `make build`.
+Each GitHub Release ships Hub archives (`trizano_<version>_linux_amd64.tar.gz`, `linux_arm64`, `darwin_arm64`, `darwin_amd64`), six standalone Node binaries (`trizano-h3_<os>_<arch>[.exe]`), `setup.sh`, `setup.ps1`, and a unified `SHA256SUMS` covering every release file. Each Hub archive contains `trizano-carbon`, the local Node `trizano-h3`, and `dist/` (`trizano-h3_<os>_<arch>`, which the Hub uses to install and upgrade SSH, WSL, Windows, and Reverse Nodes). Keep all three in the **same directory**, because `trizano-carbon` looks beside itself for `trizano-h3` and `dist/` by default (`--node-bin` and `--node-dist`). You can also build the same `bin/` layout from source with `make build`.
 
-## Persistent Service Templates
+## Background Service & Logs
 
-Ready-to-use service templates for macOS (`launchd`) and Linux (`systemd` user units) live under `deploy/` in the repository. Copy the relevant template and replace the placeholder domain and username.
+Both `trizano-carbon` and `trizano-h3` include built-in `service` and `logs` subcommands for managing a per-user background service without root/Administrator privileges:
+
+```bash
+# Hub: pass hub startup flags after --
+trizano-carbon service install -- --origin https://code.example.com
+trizano-carbon service status
+trizano-carbon logs [-n 50] [-f]
+trizano-carbon service uninstall
+
+# Reverse Node: always registers `trizano-h3 serve` (optionally with --root DIR)
+trizano-h3 service install [--root ~/.trizano/node]
+trizano-h3 service status
+trizano-h3 logs [-n 50] [-f]
+trizano-h3 service uninstall
+```
+
+Re-running `service install` replaces the unit definition and restarts the service.
+
+| Platform | Service Backend | Unit / Task Path | Logs Source (`logs`) |
+|---|---|---|---|
+| **Linux** | `systemd --user` | `~/.config/systemd/user/<name>.service` | `journalctl --user -u <name>.service` |
+| **macOS** | `launchd` (`gui/<uid>`) | `~/Library/LaunchAgents/top.onemolchuan.<name>.plist` | `~/Library/Logs/Trizano/<name>.log` |
+| **Windows** | Task Scheduler (`ONLOGON`, `LIMITED`) | `\Trizano\<name>` | `~/.trizano/node/node.log` (`hub.log` for Hub) |
+
+On Linux, enable user lingering (`sudo loginctl enable-linger "$USER"`) so user units keep running after you disconnect from SSH; `service status` warns if linger is disabled. If `systemd --user` is unavailable on a minimal container/host, `service install` reports the error along with the equivalent foreground command.
+
+## Manual Service Templates
+
+Ready-to-use service templates for macOS (`launchd`) and Linux (`systemd` user units) remain available under `deploy/` in the repository if you prefer managing unit files manually. Copy the relevant template and replace the placeholder domain and username.
 
 ### macOS (`launchd`)
 
@@ -178,16 +242,15 @@ trizano-h3 join https://code.example.com [--title gpu-box] [--root ~/.trizano/no
 
 Only `https://` URLs are accepted by default (except loopback `localhost` / `127.0.0.1` / `::1`); pass `--allow-insecure-http` explicitly for plain-HTTP LAN setups. The command generates `<root>/node_key.pem`, verifies and pins the Hub's identity public key, and prints a 6-digit verification code.
 2. **Approve**: Enter the 6-digit code manually in the approval card on any signed-in web or Android client, or run `trizano-carbon approve <6-digit-code>` on the Hub host. Once approved, the Node writes the Roster root and bootstrap Entry to `<root>/entries.json` (`0600`). If the machine is already pinned to a different Hub, delete `entries.json` manually before joining a new Hub.
-3. **Run persistently**: Start `trizano-h3 serve` (passing `--root` if you used a custom directory). On Linux, use the `deploy/systemd/trizano-h3.service` template:
+3. **Run persistently**: Run `trizano-h3 service install` (passing `--root` if you used a custom directory), or start `trizano-h3 serve` with your own unit (on Linux, the `deploy/systemd/trizano-h3.service` template is still available):
 
 ```bash
-cp deploy/systemd/trizano-h3.service ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now trizano-h3.service
+trizano-h3 service install
+# On Linux, keep user services running after SSH logout:
 sudo loginctl enable-linger "$USER"
 ```
 
-The legacy `--connect` flag from older service units is deprecated (kept as a no-op for backward compatibility); `serve` automatically connects to every Entry with a configured origin in `entries.json` and the Roster.
+When `trizano-h3 serve` starts, it checks `<root>/bin/<build>/` for a newer installed build pushed by an Entry (higher release version when both are release builds, otherwise the most recently installed build) and switches to it immediately so service restarts do not fall back to the initially installed binary. The legacy `--connect` flag from older service units is deprecated (kept as a no-op for backward compatibility); `serve` automatically connects to every Entry with a configured origin in `entries.json` and the Roster.
 
 ## Backup and Restore
 

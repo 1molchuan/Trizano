@@ -98,7 +98,14 @@ func TestRateLimitsThroughHub(t *testing.T) {
 
 	// Drain is not needed; verify a non-refresh read still returns both agents.
 	cached, err := usage.GetRateLimits(th.ctx, &nodev1.GetRateLimitsRequest{})
-	if err != nil || len(cached.Agents) != 2 {
-		t.Fatalf("cached GetRateLimits = %v, %v", cached, err)
+	if err != nil {
+		t.Fatalf("cached GetRateLimits: %v", err)
+	}
+	cachedByAgent := map[string]*nodev1.AgentRateLimits{}
+	for _, a := range cached.Agents {
+		cachedByAgent[a.Agent] = a
+	}
+	if cachedByAgent["claude"] == nil || cachedByAgent["codex"] == nil {
+		t.Fatalf("cached GetRateLimits = %v", cached)
 	}
 }

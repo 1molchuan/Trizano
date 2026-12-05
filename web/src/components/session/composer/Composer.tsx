@@ -31,6 +31,7 @@ import { attachmentUrl, isImageMime, transferFiles, uploadAttachment, type Uploa
 import { cn, isComposing } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { panes, wsKey } from "~/state/panes";
+import { focusKnowledge } from "~/state/knowledge";
 import { unsentText, updateDraft, useDraft, type DraftAttachment, type PromptDraft } from "~/state/drafts";
 import { paneFocused, usePaneFocused } from "~/state/split";
 import { timelineKey, useAppStore, useCommands, useNode } from "~/state/store";
@@ -47,11 +48,13 @@ import { ContextRing } from "./ContextRing";
 import { ModelPicker, type ModelChoice } from "./ModelPicker";
 import { ModeMenu } from "./ModeMenu";
 import { usePendingPrompts, usePromptSlots, type AnswerFn, type MarkdownHandlers } from "./PendingPromptPanel";
+import { PinnedKnowledgeBar } from "./PinnedKnowledgeBar";
 import { PlanToggle } from "./PlanToggle";
 import type { QueuedMessage } from "./queue";
 import { SendButton } from "./SendButton";
 import { SubagentsDock } from "./SubagentsDock";
 import { TelemetryBar } from "./TelemetryBar";
+import { TodosDock } from "./TodosDock";
 
 export type { DraftAttachment };
 
@@ -184,10 +187,15 @@ export function Composer({
   useLayoutEffect(() => {
     const el = rootRef.current!;
     if (!onHeightChange) return;
+    onHeightChange(el.offsetHeight);
     const observer = new ResizeObserver(() => onHeightChange(el.offsetHeight));
     observer.observe(el);
     return () => observer.disconnect();
   }, [onHeightChange]);
+
+  useLayoutEffect(() => {
+    if (onHeightChange) onHeightChange(rootRef.current!.offsetHeight);
+  }, [attached, onHeightChange]);
 
   // Esc stops a running turn once nothing over the page takes it: at once from the input, else only
   // on a second press within ESC_ARM_MS, with a hint between, so an Esc meant for something gone never ends a long turn.
@@ -841,7 +849,7 @@ export function SessionComposer({
     return ok;
   };
 
-  const pending = usePendingPrompts(items);
+  const pending = usePendingPrompts(items, onBackToBottom);
   const slots = usePromptSlots({
     item: pending.item,
     nav: pending.nav,
@@ -853,6 +861,7 @@ export function SessionComposer({
     onAnswer,
     markdown,
     paneId,
+    onBackToBottom,
   });
 
   return (
@@ -879,6 +888,7 @@ export function SessionComposer({
         <>
           <div className="mb-1.5 flex flex-wrap items-center gap-1.5 empty:hidden">
             {onOpenSubagent && <SubagentsDock nodeId={nodeId} session={session} onOpenSubagent={onOpenSubagent} />}
+            <TodosDock items={items} />
             <ChangesDock
               nodeId={nodeId}
               workspace={session.workspace}
@@ -893,7 +903,7 @@ export function SessionComposer({
               }}
               onReview={onReview}
             />
-            {onBackToBottom && <BackToBottom attention={session.attention} onClick={onBackToBottom} className="only:mx-auto" />}
+            {onBackToBottom && !pending.item && <BackToBottom attention={session.attention} onClick={onBackToBottom} className="only:mx-auto" />}
           </div>
           <WebAnnotationDock
             nodeId={nodeId}
@@ -908,6 +918,14 @@ export function SessionComposer({
             onHover={(id) => onHoverAnnotation?.(id)}
             onRemove={(id) => onRemoveAnnotation?.(id)}
             onClear={() => onClearAnnotations?.()}
+          />
+          <PinnedKnowledgeBar
+            nodeId={nodeId}
+            session={session}
+            onOpen={(kind, name) => {
+              focusKnowledge(nodeId, session.workspace, kind === "note" ? "notes" : "plans", name);
+              panes.open(scope, "knowledge");
+            }}
           />
         </>
       }

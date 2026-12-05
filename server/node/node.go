@@ -4,6 +4,7 @@ package node
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -26,6 +27,7 @@ import (
 	"github.com/1molchuan/trizano/server/internal/version"
 	"github.com/1molchuan/trizano/server/node/browser"
 	"github.com/1molchuan/trizano/server/node/files"
+	"github.com/1molchuan/trizano/server/node/knowledge"
 	"github.com/1molchuan/trizano/server/node/review"
 	"github.com/1molchuan/trizano/server/node/session"
 	"github.com/1molchuan/trizano/server/node/store"
@@ -55,6 +57,7 @@ type Node struct {
 	events      *eventlog.Log[*nodev1.Event]
 	workspaces  *workspaces
 	attachments *files.Attachments
+	knowledge   *knowledge.Manager
 	review      *review.Manager
 	sessions    *session.Manager
 	terminals   *terminal.Manager
@@ -121,6 +124,8 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 		return nil, err
 	}
 	n.sessions.SetReviewer(n.review)
+	n.knowledge = knowledge.NewManager(st, n.workspaces, n.publish, n.sessions.KnownAgents)
+	n.sessions.SetKnowledge(sessionKnowledge{n.knowledge})
 	// What was uploaded for a message that was never sent is nobody's.
 	kept, err := st.Attachments()
 	if err == nil {
@@ -190,6 +195,7 @@ func (n *Node) Handler() http.Handler {
 	nodev1connect.RegisterReviewServiceHandler(server, reviewService{n: n})
 	nodev1connect.RegisterGitServiceHandler(server, gitService{n: n})
 	nodev1connect.RegisterUsageServiceHandler(server, usageService{n: n})
+	nodev1connect.RegisterKnowledgeServiceHandler(server, knowledgeService{n: n})
 	mux := http.NewServeMux()
 	// Most messages, like events and terminal output, are a few bytes, which
 	// gzip would only delay.
@@ -199,6 +205,14 @@ func (n *Node) Handler() http.Handler {
 	mux.Handle("GET /media", mediaHandler{})
 	mux.Handle("POST /attachments", n.attachments.UploadHandler())
 	mux.Handle("GET /attachments/{id}", n.attachments.ServeHandler())
+	mux.HandleFunc("GET /internal/connect-status", func(w http.ResponseWriter, r *http.Request) {
+		if !isOwner(r.Context()) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(n.connectors.snapshot())
+	})
 	return mux
 }
 

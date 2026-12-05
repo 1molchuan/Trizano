@@ -26,7 +26,7 @@ const workspace = create(WorkspaceSchema, { name: "workspaces/w" });
 const script = create(ProjectScriptSchema, { id: "dev", name: "开发" });
 const pyScript = create(ProjectScriptSchema, { id: "repo:py", name: "运行 Python", extensions: [".py"] });
 const terminal = (name: string, state: TerminalState, script = "dev") =>
-  create(TerminalSchema, { name, workspace: "workspaces/w", script, state });
+  create(TerminalSchema, { name, workspace: "workspaces/w", script, state, docked: true });
 
 function withTerminals(...terminals: ReturnType<typeof terminal>[]) {
   useAppStore.setState({
@@ -91,7 +91,7 @@ describe("runScript", () => {
     withTerminals(terminal("terminals/a", TerminalState.EXITED));
     createTerminal.mockResolvedValue({ terminal: terminal("terminals/d", TerminalState.RUNNING) });
     await runScript("n1", "n1/sessions/s", workspace, script);
-    expect(createTerminal).toHaveBeenCalledWith({ workspace: "workspaces/w", script: "dev" });
+    expect(createTerminal).toHaveBeenCalledWith({ workspace: "workspaces/w", script: "dev", docked: true });
     expect(usePanes.getState().terminals["n1/workspaces/w"]).toBe("terminals/d");
   });
 
@@ -120,6 +120,7 @@ describe("runScript", () => {
       script: "repo:py",
       file: "src/main.py",
       line: 12,
+      docked: true,
     });
     expect(usePanes.getState().terminals["n1/workspaces/w"]).toBe("terminals/run");
   });

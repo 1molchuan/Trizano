@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { formatBytes, formatClock, formatElapsed, formatPercent, formatTokens } from "./format";
+import { formatBytes, formatClock, formatElapsed, formatLiveDuration, formatPercent, formatTokens } from "./format";
 import { resetSettings, setSetting } from "./settings";
 
 describe("formatTokens", () => {
@@ -25,6 +25,17 @@ describe("formatElapsed", () => {
     expect(formatElapsed(12.7)).toBe("12 秒");
     expect(formatElapsed(65)).toBe("1 分 05 秒");
     expect(formatElapsed(3720)).toBe("1 小时 02 分");
+  });
+});
+
+describe("formatLiveDuration", () => {
+  it("formats compact live durations across seconds, minutes and hours", () => {
+    expect(formatLiveDuration(-3)).toBe("0s");
+    expect(formatLiveDuration(0)).toBe("0s");
+    expect(formatLiveDuration(42.9)).toBe("42s");
+    expect(formatLiveDuration(65)).toBe("1m 05s");
+    expect(formatLiveDuration(134)).toBe("2m 14s");
+    expect(formatLiveDuration(3720)).toBe("1h 02m");
   });
 });
 

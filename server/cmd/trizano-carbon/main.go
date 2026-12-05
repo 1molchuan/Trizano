@@ -35,6 +35,11 @@ const usage = `usage:
   trizano-carbon roster reset [--drop NAME ...]    start a new roster epoch without the named members
                                              (devices/ID, nodes/ID, entries/ID); the hub must be
                                              stopped and this entry must hold the roster's root
+  trizano-carbon service install|uninstall|status  manage the background user service
+  trizano-carbon logs [-n N] [-f]                  show logs of the background user service
+  trizano-carbon setup [flags]                     interactive setup wizard for the hub
+  trizano-carbon bootstrap                         create a one-time first-device pairing link and QR code
+  trizano-carbon status [--json]                   show hub, service, devices, and nodes status
 
 Every command takes --data to name the hub's state directory.
 `
@@ -61,6 +66,26 @@ func main() {
 			}
 		case "roster":
 			if err := runRoster(defaultData, os.Args[2:]); err != nil {
+				fail(err)
+			}
+		case "service":
+			if err := runService(os.Args[2:]); err != nil {
+				fail(err)
+			}
+		case "logs":
+			if err := runLogs(os.Args[2:]); err != nil {
+				fail(err)
+			}
+		case "setup":
+			if err := runSetup(defaultData, os.Args[2:]); err != nil {
+				fail(err)
+			}
+		case "bootstrap":
+			if err := runBootstrap(defaultData, os.Args[2:]); err != nil {
+				fail(err)
+			}
+		case "status":
+			if err := runStatus(defaultData, os.Args[2:]); err != nil {
 				fail(err)
 			}
 		default:

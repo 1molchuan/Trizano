@@ -1,5 +1,6 @@
 import { KeyRoundIcon, LaptopIcon, ServerIcon, SmartphoneIcon } from "lucide-react";
 import { useState } from "react";
+import { create } from "zustand";
 
 import { DeviceKind, type Pairing } from "@trizano/proto/hub/v1/auth";
 import { EnrollmentRole } from "@trizano/proto/hub/v1/enrollment";
@@ -12,17 +13,39 @@ import { useAction } from "~/hooks/useAction";
 import { hub } from "~/rpc/client";
 import { useAppStore } from "~/state/store";
 
+/** Enrollment IDs currently rendered inline (e.g. inside AddNodeForm). */
+const useSuppressedEnrollments = create<{ ids: Set<string> }>(() => ({ ids: new Set() }));
+
+export function suppressNodeEnrollment(id: string) {
+  useSuppressedEnrollments.setState((s) => {
+    const ids = new Set(s.ids);
+    ids.add(id);
+    return { ids };
+  });
+}
+
+export function unsuppressNodeEnrollment(id: string) {
+  useSuppressedEnrollments.setState((s) => {
+    if (!s.ids.has(id)) return s;
+    const ids = new Set(s.ids);
+    ids.delete(id);
+    return { ids };
+  });
+}
+
 /** Devices and nodes asking to be let in, for the owner to approve after comparing codes. */
 export function PairingRequests() {
   const pairings = useAppStore((s) => s.pairings);
   const nodeEnrollments = useAppStore((s) => s.nodeEnrollments);
-  if (pairings.length === 0 && nodeEnrollments.length === 0) return null;
+  const suppressed = useSuppressedEnrollments((s) => s.ids);
+  const visibleEnrollments = nodeEnrollments.filter((e) => !suppressed.has(e.enrollment));
+  if (pairings.length === 0 && visibleEnrollments.length === 0) return null;
   return (
     <div className="pointer-events-none fixed top-[calc(env(safe-area-inset-top)+--spacing(4))] right-[calc(env(safe-area-inset-right)+--spacing(4))] z-50 flex w-84 max-w-[calc(100vw-2rem)] flex-col gap-2">
       {pairings.map((p) => (
         <PairingCard key={p.pairing} pairing={p} />
       ))}
-      {nodeEnrollments.map((e) => (
+      {visibleEnrollments.map((e) => (
         <NodeEnrollmentCard key={e.enrollment} enrollment={e} />
       ))}
     </div>

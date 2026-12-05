@@ -16,6 +16,9 @@ on:
       version:
         required: false
         type: string
+    secrets:
+      MYGO_UPDATER_PRIVATE_KEY:
+        required: false
 
 permissions:
   contents: read
@@ -61,6 +64,8 @@ jobs:
       - name: Build Linux and Windows packages
         env:
           VERSION: ${{ inputs.version }}
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./desktop-go/scripts/build.sh -platform linux/amd64,windows/amd64
 
       - name: Upload Linux packages
@@ -71,6 +76,8 @@ jobs:
             desktop-go/build/linux-amd64/*.deb
             desktop-go/build/linux-amd64/*.rpm
             desktop-go/build/linux-amd64/*.tar.gz
+            desktop-go/build/linux-amd64/*.delta
+            desktop-go/build/linux-amd64/update-*.json
             desktop-go/build/linux-amd64/install.sh
           if-no-files-found: error
 
@@ -78,7 +85,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: trizano-desktop-go-windows-x64
-          path: desktop-go/build/windows-amd64/*-setup-*.exe
+          path: |
+            desktop-go/build/windows-amd64/*-setup-*.exe
+            desktop-go/build/windows-amd64/*.tar.gz
+            desktop-go/build/windows-amd64/*.delta
+            desktop-go/build/windows-amd64/update-*.json
           if-no-files-found: error
 
   build-macos:
@@ -108,11 +119,17 @@ jobs:
       - name: Build macOS app and DMG
         env:
           VERSION: ${{ inputs.version }}
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./desktop-go/scripts/build.sh -platform darwin/arm64
 
       - name: Upload macOS DMG
         uses: actions/upload-artifact@v4
         with:
           name: trizano-desktop-go-macos-arm64
-          path: desktop-go/build/darwin-arm64/*.dmg
+          path: |
+            desktop-go/build/darwin-arm64/*.dmg
+            desktop-go/build/darwin-arm64/*.tar.gz
+            desktop-go/build/darwin-arm64/*.delta
+            desktop-go/build/darwin-arm64/update-*.json
           if-no-files-found: error

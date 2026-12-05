@@ -48,6 +48,24 @@ func main() {
 		}
 		return
 	}
+	if cmd == "service" {
+		if err := runService(args); err != nil {
+			fail(err)
+		}
+		return
+	}
+	if cmd == "logs" {
+		if err := runLogs(args); err != nil {
+			fail(err)
+		}
+		return
+	}
+	if cmd == "setup" {
+		if err := runSetup(ctx, args); err != nil {
+			fail(err)
+		}
+		return
+	}
 
 	flags := flag.NewFlagSet(cmd, flag.ExitOnError)
 	root := flags.String("root", "", "state directory (default ~/.trizano/node)")
@@ -78,6 +96,10 @@ func main() {
 
 	switch cmd {
 	case "serve":
+		if newer := node.NewestBuild(layout); newer != "" {
+			err = restartServe(newer, layout)
+			break
+		}
 		err = node.Serve(ctx, layout)
 		var restart node.Restart
 		if errors.As(err, &restart) {
@@ -131,7 +153,7 @@ func reorderFlagsFirst(args []string, takesValue map[string]bool) []string {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: trizano-h3 serve|join|attach|stop|admin|nodes|delegate|thread|discuss|mcp ...")
+	fmt.Fprintln(os.Stderr, "usage: trizano-h3 serve|join|setup|attach|stop|service|logs|admin|nodes|delegate|thread|discuss|mcp ...")
 	os.Exit(2)
 }
 

@@ -57,7 +57,7 @@ Initiated by the Hub (`LocalDialer`, `server/hub/nodes/dial.go`). The Hub spawns
 
 ### Hub → SSH Node (Linux / macOS)
 
-Initiated by the Hub (`RemoteDialer`, `server/hub/nodes/remote.go`). The Hub invokes the system `ssh -T` client (on Unix with `ControlMaster=auto` and `ControlPersist=10m`, sockets under `<data>/ssh/%C`; see `server/hub/sshx/sshx.go`) to run `<remote-dir>/bin/<build>/trizano-h3 attach --root <remote-dir>/node` on the remote host. The Hub wraps the `ssh` child process stdin/stdout as a `net.Conn` and runs h2c over it.
+Initiated by the Hub (`RemoteDialer`, `server/hub/nodes/remote.go`). The Hub invokes the system `ssh -T` client (on Unix with `ControlMaster=auto` and `ControlPersist=10m`, sockets under `<data>/ssh/<host hash>`; see `server/hub/sshx/sshx.go`) to run `<remote-dir>/bin/<build>/trizano-h3 attach --root <remote-dir>/node` on the remote host. The Hub wraps the `ssh` child process stdin/stdout as a `net.Conn` and runs h2c over it.
 
 - **Authentication**: Reuses OpenSSH keys, `ssh-agent`, `~/.ssh/config`, and remote filesystem permissions.
 - **Keepalive and reconnection**: The h2c connection sends a ping after 10 s idle and drops if no reply arrives within 5 s (or on write timeout). On disconnect, the Hub closes that host's `ControlMaster` and reconnects with exponential backoff from 1 s to 30 s (backoff resets once the connection stays healthy for 1 minute; see `server/hub/nodes/node.go`).
@@ -160,7 +160,7 @@ All default TCP ports and Unix sockets used by Trizano at runtime:
 | `127.0.0.1:5733` | Vite dev server | TCP loopback | Development only (`make dev-web`); proxies `/trizano.hub.v1.` and `/nodes/` to `47900` (`web/vite.config.ts`) |
 | `127.0.0.1:<port>` | Desktop / Android preview forwarder | TCP loopback | Bound on demand to match the remote dev server port, tunneled via `PreviewService/Dial` |
 | `~/.trizano/hub/admin.sock` | `trizano-carbon` (Hub) | Unix socket | Owner admin channel inside the `0700` data directory; serves `DeviceService` and `NodeService` (`server/hub/hub.go`) |
-| `~/.trizano/hub/ssh/%C` | OpenSSH client | Unix socket | SSH `ControlMaster` multiplexing sockets; not created on Windows (`server/hub/sshx/sshx.go`) |
+| `~/.trizano/hub/ssh/<host hash>` | OpenSSH client | Unix socket | SSH `ControlMaster` multiplexing sockets; not created on Windows (`server/hub/sshx/sshx.go`) |
 | `~/.trizano/node/run/node.sock` | `trizano-h3` | Unix socket (`0600`) | Node owner channel (h2c) for `attach`, `stop`, and `admin`; `Shutdown` is accepted only here (`server/node/daemon.go`) |
 | `~/.trizano/node/orch/s.sock` | `trizano-h3` | Unix socket (`0600`) | Agent orchestration channel (h2c); serves only `POST /internal/orch/{method}` for sandboxed agents (`server/node/daemon.go`) |
 | `~/.trizano/node/run/tmux.sock` | `tmux` (managed by Node) | Unix socket | Dedicated socket for persistent terminal sessions when `tmux` is available (`server/node/node.go`) |

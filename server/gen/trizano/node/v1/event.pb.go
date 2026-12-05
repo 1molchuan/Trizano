@@ -143,6 +143,7 @@ type Event struct {
 	//	*Event_BrowserTabRemoved
 	//	*Event_Review
 	//	*Event_RateLimits
+	//	*Event_Knowledge
 	Kind          isEvent_Kind `protobuf_oneof:"kind"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -354,6 +355,15 @@ func (x *Event) GetRateLimits() *RateLimitsChanged {
 	return nil
 }
 
+func (x *Event) GetKnowledge() *KnowledgeChanged {
+	if x != nil {
+		if x, ok := x.Kind.(*Event_Knowledge); ok {
+			return x.Knowledge
+		}
+	}
+	return nil
+}
+
 type isEvent_Kind interface {
 	isEvent_Kind()
 }
@@ -430,6 +440,10 @@ type Event_RateLimits struct {
 	RateLimits *RateLimitsChanged `protobuf:"bytes,27,opt,name=rate_limits,json=rateLimits,proto3,oneof"`
 }
 
+type Event_Knowledge struct {
+	Knowledge *KnowledgeChanged `protobuf:"bytes,28,opt,name=knowledge,proto3,oneof"`
+}
+
 func (*Event_Hello) isEvent_Kind() {}
 
 func (*Event_Workspace) isEvent_Kind() {}
@@ -465,6 +479,8 @@ func (*Event_BrowserTabRemoved) isEvent_Kind() {}
 func (*Event_Review) isEvent_Kind() {}
 
 func (*Event_RateLimits) isEvent_Kind() {}
+
+func (*Event_Knowledge) isEvent_Kind() {}
 
 // RateLimitsChanged carries an agent's account limits after they changed.
 type RateLimitsChanged struct {
@@ -1369,6 +1385,52 @@ func (x *BrowserTabRemoved) GetName() string {
 	return ""
 }
 
+// KnowledgeChanged says a workspace's notes, todos or plans changed; clients
+// read them again with KnowledgeService.GetKnowledge.
+type KnowledgeChanged struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Workspace     string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *KnowledgeChanged) Reset() {
+	*x = KnowledgeChanged{}
+	mi := &file_trizano_node_v1_event_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *KnowledgeChanged) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*KnowledgeChanged) ProtoMessage() {}
+
+func (x *KnowledgeChanged) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_event_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use KnowledgeChanged.ProtoReflect.Descriptor instead.
+func (*KnowledgeChanged) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_event_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *KnowledgeChanged) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
 var File_trizano_node_v1_event_proto protoreflect.FileDescriptor
 
 const file_trizano_node_v1_event_proto_rawDesc = "" +
@@ -1378,7 +1440,7 @@ const file_trizano_node_v1_event_proto_rawDesc = "" +
 	"\x05since\x18\x01 \x01(\x04R\x05since\x12\x12\n" +
 	"\x04boot\x18\x02 \x01(\tR\x04boot\"=\n" +
 	"\rWatchResponse\x12,\n" +
-	"\x05event\x18\x01 \x01(\v2\x16.trizano.node.v1.EventR\x05event\"\xb6\t\n" +
+	"\x05event\x18\x01 \x01(\v2\x16.trizano.node.v1.EventR\x05event\"\xf9\t\n" +
 	"\x05Event\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x04R\x03seq\x12.\n" +
 	"\x05hello\x18\n" +
@@ -1401,7 +1463,8 @@ const file_trizano_node_v1_event_proto_rawDesc = "" +
 	"\x13browser_tab_removed\x18\x19 \x01(\v2\".trizano.node.v1.BrowserTabRemovedH\x00R\x11browserTabRemoved\x128\n" +
 	"\x06review\x18\x1a \x01(\v2\x1e.trizano.node.v1.ReviewChangedH\x00R\x06review\x12E\n" +
 	"\vrate_limits\x18\x1b \x01(\v2\".trizano.node.v1.RateLimitsChangedH\x00R\n" +
-	"rateLimitsB\x06\n" +
+	"rateLimits\x12A\n" +
+	"\tknowledge\x18\x1c \x01(\v2!.trizano.node.v1.KnowledgeChangedH\x00R\tknowledgeB\x06\n" +
 	"\x04kind\"M\n" +
 	"\x11RateLimitsChanged\x128\n" +
 	"\x06limits\x18\x01 \x01(\v2 .trizano.node.v1.AgentRateLimitsR\x06limits\"\x85\x01\n" +
@@ -1449,7 +1512,9 @@ const file_trizano_node_v1_event_proto_rawDesc = "" +
 	"\x11BrowserTabChanged\x12-\n" +
 	"\x03tab\x18\x01 \x01(\v2\x1b.trizano.node.v1.BrowserTabR\x03tab\"'\n" +
 	"\x11BrowserTabRemoved\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name2X\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\"0\n" +
+	"\x10KnowledgeChanged\x12\x1c\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace2X\n" +
 	"\fEventService\x12H\n" +
 	"\x05Watch\x12\x1d.trizano.node.v1.WatchRequest\x1a\x1e.trizano.node.v1.WatchResponse0\x01B\xbf\x01\n" +
 	"\x13com.trizano.node.v1B\n" +
@@ -1467,7 +1532,7 @@ func file_trizano_node_v1_event_proto_rawDescGZIP() []byte {
 	return file_trizano_node_v1_event_proto_rawDescData
 }
 
-var file_trizano_node_v1_event_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_trizano_node_v1_event_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
 var file_trizano_node_v1_event_proto_goTypes = []any{
 	(*WatchRequest)(nil),           // 0: trizano.node.v1.WatchRequest
 	(*WatchResponse)(nil),          // 1: trizano.node.v1.WatchResponse
@@ -1490,16 +1555,17 @@ var file_trizano_node_v1_event_proto_goTypes = []any{
 	(*SettingsChanged)(nil),        // 18: trizano.node.v1.SettingsChanged
 	(*BrowserTabChanged)(nil),      // 19: trizano.node.v1.BrowserTabChanged
 	(*BrowserTabRemoved)(nil),      // 20: trizano.node.v1.BrowserTabRemoved
-	(*AgentRateLimits)(nil),        // 21: trizano.node.v1.AgentRateLimits
-	(*Agent)(nil),                  // 22: trizano.node.v1.Agent
-	(*Workspace)(nil),              // 23: trizano.node.v1.Workspace
-	(*Terminal)(nil),               // 24: trizano.node.v1.Terminal
-	(*Session)(nil),                // 25: trizano.node.v1.Session
-	(*Item)(nil),                   // 26: trizano.node.v1.Item
-	(*Task)(nil),                   // 27: trizano.node.v1.Task
-	(*SlashCommand)(nil),           // 28: trizano.node.v1.SlashCommand
-	(*NodeSettings)(nil),           // 29: trizano.node.v1.NodeSettings
-	(*BrowserTab)(nil),             // 30: trizano.node.v1.BrowserTab
+	(*KnowledgeChanged)(nil),       // 21: trizano.node.v1.KnowledgeChanged
+	(*AgentRateLimits)(nil),        // 22: trizano.node.v1.AgentRateLimits
+	(*Agent)(nil),                  // 23: trizano.node.v1.Agent
+	(*Workspace)(nil),              // 24: trizano.node.v1.Workspace
+	(*Terminal)(nil),               // 25: trizano.node.v1.Terminal
+	(*Session)(nil),                // 26: trizano.node.v1.Session
+	(*Item)(nil),                   // 27: trizano.node.v1.Item
+	(*Task)(nil),                   // 28: trizano.node.v1.Task
+	(*SlashCommand)(nil),           // 29: trizano.node.v1.SlashCommand
+	(*NodeSettings)(nil),           // 30: trizano.node.v1.NodeSettings
+	(*BrowserTab)(nil),             // 31: trizano.node.v1.BrowserTab
 }
 var file_trizano_node_v1_event_proto_depIdxs = []int32{
 	2,  // 0: trizano.node.v1.WatchResponse.event:type_name -> trizano.node.v1.Event
@@ -1521,23 +1587,24 @@ var file_trizano_node_v1_event_proto_depIdxs = []int32{
 	20, // 16: trizano.node.v1.Event.browser_tab_removed:type_name -> trizano.node.v1.BrowserTabRemoved
 	4,  // 17: trizano.node.v1.Event.review:type_name -> trizano.node.v1.ReviewChanged
 	3,  // 18: trizano.node.v1.Event.rate_limits:type_name -> trizano.node.v1.RateLimitsChanged
-	21, // 19: trizano.node.v1.RateLimitsChanged.limits:type_name -> trizano.node.v1.AgentRateLimits
-	22, // 20: trizano.node.v1.AgentsChanged.agents:type_name -> trizano.node.v1.Agent
-	23, // 21: trizano.node.v1.WorkspaceChanged.workspace:type_name -> trizano.node.v1.Workspace
-	24, // 22: trizano.node.v1.TerminalChanged.terminal:type_name -> trizano.node.v1.Terminal
-	25, // 23: trizano.node.v1.SessionChanged.session:type_name -> trizano.node.v1.Session
-	26, // 24: trizano.node.v1.ItemsChanged.upsert:type_name -> trizano.node.v1.Item
-	27, // 25: trizano.node.v1.TaskChanged.task:type_name -> trizano.node.v1.Task
-	28, // 26: trizano.node.v1.SessionCommandsChanged.commands:type_name -> trizano.node.v1.SlashCommand
-	29, // 27: trizano.node.v1.SettingsChanged.settings:type_name -> trizano.node.v1.NodeSettings
-	30, // 28: trizano.node.v1.BrowserTabChanged.tab:type_name -> trizano.node.v1.BrowserTab
-	0,  // 29: trizano.node.v1.EventService.Watch:input_type -> trizano.node.v1.WatchRequest
-	1,  // 30: trizano.node.v1.EventService.Watch:output_type -> trizano.node.v1.WatchResponse
-	30, // [30:31] is the sub-list for method output_type
-	29, // [29:30] is the sub-list for method input_type
-	29, // [29:29] is the sub-list for extension type_name
-	29, // [29:29] is the sub-list for extension extendee
-	0,  // [0:29] is the sub-list for field type_name
+	21, // 19: trizano.node.v1.Event.knowledge:type_name -> trizano.node.v1.KnowledgeChanged
+	22, // 20: trizano.node.v1.RateLimitsChanged.limits:type_name -> trizano.node.v1.AgentRateLimits
+	23, // 21: trizano.node.v1.AgentsChanged.agents:type_name -> trizano.node.v1.Agent
+	24, // 22: trizano.node.v1.WorkspaceChanged.workspace:type_name -> trizano.node.v1.Workspace
+	25, // 23: trizano.node.v1.TerminalChanged.terminal:type_name -> trizano.node.v1.Terminal
+	26, // 24: trizano.node.v1.SessionChanged.session:type_name -> trizano.node.v1.Session
+	27, // 25: trizano.node.v1.ItemsChanged.upsert:type_name -> trizano.node.v1.Item
+	28, // 26: trizano.node.v1.TaskChanged.task:type_name -> trizano.node.v1.Task
+	29, // 27: trizano.node.v1.SessionCommandsChanged.commands:type_name -> trizano.node.v1.SlashCommand
+	30, // 28: trizano.node.v1.SettingsChanged.settings:type_name -> trizano.node.v1.NodeSettings
+	31, // 29: trizano.node.v1.BrowserTabChanged.tab:type_name -> trizano.node.v1.BrowserTab
+	0,  // 30: trizano.node.v1.EventService.Watch:input_type -> trizano.node.v1.WatchRequest
+	1,  // 31: trizano.node.v1.EventService.Watch:output_type -> trizano.node.v1.WatchResponse
+	31, // [31:32] is the sub-list for method output_type
+	30, // [30:31] is the sub-list for method input_type
+	30, // [30:30] is the sub-list for extension type_name
+	30, // [30:30] is the sub-list for extension extendee
+	0,  // [0:30] is the sub-list for field type_name
 }
 
 func init() { file_trizano_node_v1_event_proto_init() }
@@ -1572,6 +1639,7 @@ func file_trizano_node_v1_event_proto_init() {
 		(*Event_BrowserTabRemoved)(nil),
 		(*Event_Review)(nil),
 		(*Event_RateLimits)(nil),
+		(*Event_Knowledge)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -1579,7 +1647,7 @@ func file_trizano_node_v1_event_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_trizano_node_v1_event_proto_rawDesc), len(file_trizano_node_v1_event_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   21,
+			NumMessages:   22,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

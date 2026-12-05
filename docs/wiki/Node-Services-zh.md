@@ -2,15 +2,16 @@
 
 > 🌐 [English](Node-Services.md) · **简体中文**
 
-本页列出 `proto/trizano/node/v1/*.proto` 定义的全部节点服务，并逐一拆解节点为客户端提供的工作台能力——文件、审阅基线、Git 与 worktree、端口发现、预览隧道、托管浏览器、主机遥测、用量与订阅额度、项目脚本，以及节点上的非 RPC HTTP 端点。适合查阅节点 API 契约或修改对应服务的开发者。
+本页列出 `proto/trizano/node/v1/*.proto` 定义的全部节点服务，并逐一拆解节点为客户端提供的工作台能力——文件、项目知识、审阅基线、Git 与 worktree、端口发现、预览隧道、托管浏览器、主机遥测、用量与订阅额度、项目脚本，以及节点上的非 RPC HTTP 端点。适合查阅节点 API 契约或修改对应服务的开发者。
 
 ## 节点服务总览
 
-节点 `n.Handler()`（`server/node/node.go`）在属主通道和反向连接上挂载以下全部 13 个 `trizano.node.v1` 服务，客户端通过 `/nodes/{node}/<procedure>` 访问：
+节点 `n.Handler()`（`server/node/node.go`）在属主通道和反向连接上挂载以下全部 14 个 `trizano.node.v1` 服务，客户端通过 `/nodes/{node}/<procedure>` 访问：
 
 | 服务 | Proto 文件 | 核心职责 | 详述位置 |
 |---|---|---|---|
-| `FileService` | `file.proto` | 工作区目录浏览、读写、文件/内容搜索与工作区外只读预览 | 本页下文 |
+| `FileService` | `file.proto` | 工作区目录浏览、读写、文件/内容搜索与工作区外智能体文件读写 | 本页下文 |
+| `KnowledgeService` | `knowledge.proto` | 工作区笔记、项目待办、`.trizano/plans/` 计划文件与原生智能体记忆发现 | 本页下文 |
 | `ReviewService` | `review.proto` | 独立于 git 暂存区的按目录审阅基线与接受/拒绝 | 本页下文 |
 | `GitService` | `git.proto` | Git 状态、diff、提交历史、分支、暂存提交推送与 worktree | 本页下文 |
 | `PortService` | `port.proto` | 按需发现节点本机开发服务器监听端口与终止进程 | 本页下文 |
@@ -37,13 +38,45 @@
 | `WriteFile` | 覆盖或新建 UTF-8 文本文件，经 `review.WriteFile` 与审阅基线联动；支持 `expected_sha256` 乐观锁（不匹配返回 `FAILED_PRECONDITION`，`force=true` 跳过），临时文件写完后原子改名并失效文件搜索索引 |
 | `SearchFiles` | 模糊匹配工作区内文件与目录路径（跳过 git 忽略项），返回字符字节偏移供高亮，默认上限 50 条 |
 | `SearchContent` | 全文内容搜索，支持正则、区分大小写、整词匹配与 `include_glob`/`exclude_glob` 过滤，跳过二进制、超过 1 MiB 及 git 忽略文件，默认上限 500 处匹配 |
-| `ReadExternalFile` | 只读预览工作区外的文件（如智能体写进 `~/.claude/plans` 或 `/tmp` 的计划和报告），限 1 MiB |
+| `ReadExternalFile` | 只读预览工作区外的文件（如智能体写进 `~/.claude/plans` 或 `/tmp` 的计划和报告），限 1 MiB，文本文件附带小写十六进制 `sha256` |
+| `WriteExternalFile` | 覆盖或新建智能体目录（`~/.claude`、`~/.codex`、`~/.gemini`、`~/.agents`、`~/.config/opencode`）下的 UTF-8 文本文件，复用凭据黑名单与 `expected_sha256` 乐观锁（为空时要求文件尚不存在并自动建目录），临时文件原子改名 |
 
-`ReadExternalFile` 的安全边界在 `server/node/files/external.go` 与 `svc_files.go` 中严格把关：先解析全部符号链接，拒绝任何位于 `.ssh`/`.gnupg`/`.aws`/`.kube`/`.docker` 目录、命中凭据文件名（如 `.env*`、`id_rsa*`、`.netrc`、`auth.json`、`oauth_creds.json` 等）或私钥扩展名（`.pem`/`.key`/`.p12`/`.pfx`/`.jks`/`.keystore`）的路径；最终真实路径必须落在以下目录之一，且打开时再包一层 `os.Root` 防 TOCTOU 替换：
+`ReadExternalFile` 与 `WriteExternalFile` 的安全边界在 `server/node/files/external.go` 与 `svc_files.go` 中严格把关：解析符号链接后，均拒绝位于 `.ssh`/`.gnupg`/`.aws`/`.kube`/`.docker` 目录、命中凭据文件名（如 `.env*`、`id_rsa*`、`.netrc`、`auth.json`、`oauth_creds.json` 等）或私钥扩展名（`.pem`/`.key`/`.p12`/`.pfx`/`.jks`/`.keystore`）的路径，并通过 `os.Root` 执行读写以防 TOCTOU 替换：
 
-1. 节点已注册的任一工作区或运行中/已记录会话的 `WorktreePath`；
-2. 智能体工作目录：`~/.claude`、`~/.codex`、`~/.gemini`、`~/.agents`、`/tmp` 与 `os.TempDir()`；
-3. 若上述未命中，再通过 `git rev-parse --git-common-dir` 检查是否与某个已注册工作区共享仓库的关联 worktree。
+- `ReadExternalFile` 放行：
+  1. 节点已注册的任一工作区或运行中/已记录会话的 `WorktreePath`；
+  2. 智能体工作目录：`~/.claude`、`~/.codex`、`~/.gemini`、`~/.agents`、`~/.config/opencode`、`/tmp` 与 `os.TempDir()`；
+  3. 若上述未命中，再通过 `git rev-parse --git-common-dir` 检查是否与某个已注册工作区共享仓库的关联 worktree。
+- `WriteExternalFile` 仅放行 `~/.claude`、`~/.codex`、`~/.gemini`、`~/.agents` 与 `~/.config/opencode`。
+
+## 项目知识（`KnowledgeService`）
+
+`KnowledgeService`（`server/node/svc_knowledge.go`、`server/node/knowledge/`）管理按工作区归属的笔记、项目待办、Markdown 计划以及各智能体的原生指令与记忆文件列表。worktree 里的会话归属其所属工作区并共享同一份项目知识。每次变更均通过 `EventService.Watch` 广播 `KnowledgeChanged{workspace}`。
+
+- **存储与计划解析**：
+  - 笔记（`knowledge_notes`）和项目待办（`knowledge_todos`）存在节点 SQLite `state.db` 中，按工作区资源名隔离。`GetKnowledge` 按最新在前返回笔记和计划，待办按自定义顺序排列并将已完成项置底。
+  - 计划正文以 Markdown 存在工作区 `.trizano/plans/<slug>-<id>.md` 下，智能体可直接用自身文件工具编辑；SQLite（`knowledge_plans`）只存 ID、文件名、关联会话与创建时间。标题取文件首个 `# ` 标题，进度仅统计 `## Steps` 小节下的 `- [ ]` / `- [x]` 勾选框（忽略其他清单与代码块），读列表时按文件修改时间与大小做内存缓存。
+- **待办依赖与计划解除**：
+  - `depends_on` 仅允许指向同一计划下的待办，禁止自依赖与成环（违者返回 `INVALID_ARGUMENT`）。删除待办时自动从其余待办的 `depends_on` 中移除；删除计划时删除磁盘文件、解除关联笔记与待办并清空这些待办的依赖。
+- **原生记忆发现（`ListAgentMemory`）**：
+  - 仅列出节点上已探测到的智能体（按智能体分组，全局文件在前、项目文件在后），Trizano 不存副本也不额外注入：
+    - **Claude**：全局 `~/.claude/CLAUDE.md`；项目 `CLAUDE.md`、`CLAUDE.local.md`、`.claude/rules/*.md`；自动记忆 `~/.claude/projects/<编码后的工作区路径>/memory/*.md`。
+    - **Codex**：全局 `~/.codex/AGENTS.md`、`~/.codex/AGENTS.override.md`；项目 `AGENTS.md`、`AGENTS.override.md`。
+    - **Antigravity**：全局 `~/.gemini/GEMINI.md`；项目 `GEMINI.md`。
+    - **OpenCode**：全局 `~/.config/opencode/AGENTS.md`。
+    - **Copilot**：项目 `.github/copilot-instructions.md`、`.github/instructions/*.instructions.md`。
+  - 各家主指令文件（`CLAUDE.md`、`AGENTS.md`、`GEMINI.md`、`.github/copilot-instructions.md`）不存在时也以 `exists=false` 列出便于新建；覆盖文件与通配文件仅列已存在的。客户端对工作区内文件走 `ReadFile`/`WriteFile`，工作区外走 `ReadExternalFile`/`WriteExternalFile`。
+- **会话挂接（`Session.knowledge_pins`）**：
+  - `SessionService.UpdateSession` 设置并持久化会话的 `knowledge_pins`（须为本工作区的笔记或计划）。
+  - 发送用户消息（含排队消息真正发出及原生 steer）时，节点解析当前挂接项及正文并计算哈希；若与该会话上次附上的哈希（持久化在 `sessions.pinned_state`）不同，则在发给智能体的文本前插入 `<trizano-pinned>` 块（含 `<note>`、`<plan title="..." path="...">` 以及取消挂接时的 `No longer attached: ... (stop relying on them)`）。时间线的 `UserMessage.text` 只保留用户原文，`UserMessage.pinned` 记录附上的条目（`attached=true`）和取消挂接条目（`attached=false`）；内容未变则不再重复附带。
+
+| RPC | 作用 |
+|---|---|
+| `GetKnowledge` | 获取工作区的笔记（最新在前）、项目待办（已完成沉底）和计划列表（最新在前，含 `## Steps` 进度） |
+| `CreateNote` / `UpdateNote` / `DeleteNote` | Markdown 笔记增删改（支持来源信息与可选计划关联） |
+| `CreateTodo` / `UpdateTodo` / `DeleteTodo` / `ReorderTodos` / `ClearDoneTodos` | 项目待办增删改、排序、依赖校验与清除已完成 |
+| `CreatePlan` / `ReadPlan` / `WritePlan` / `DeletePlan` / `SetPlanSession` | 管理 `.trizano/plans/` 下的 Markdown 计划；`WritePlan` 用 `expected_sha256` 乐观锁（不符返回 `FAILED_PRECONDITION`）与临时文件原子改名 |
+| `ListAgentMemory` | 列出节点上已探测智能体的全局与项目指令、规则和记忆文件 |
 
 ## 审阅基线（`ReviewService`）
 

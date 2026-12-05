@@ -1,4 +1,5 @@
 import {
+  BookOpenIcon,
   GitBranchIcon,
   FolderIcon,
   GlobeIcon,
@@ -17,6 +18,7 @@ import type { Workspace } from "@trizano/proto/node/v1/workspace";
 import { BrowserPane } from "~/components/panes/browser/BrowserPane";
 import { GitPane } from "~/components/panes/diff/GitPane";
 import { FilesPane } from "~/components/panes/files/FilesPane";
+import { KnowledgePane } from "~/components/panes/knowledge/KnowledgePane";
 import { ServicesPane } from "~/components/panes/services/ServicesPane";
 import { SideChatPane } from "~/components/panes/sidechat/SideChatPane";
 import { TasksPane } from "~/components/panes/tasks/TasksPane";
@@ -46,6 +48,7 @@ export const PANES: Record<
   terminal: { title: "终端", icon: SquareTerminalIcon, command: "pane.terminal", retain: true, component: TerminalsPane },
   diff: { title: "Git", icon: GitBranchIcon, command: "pane.diff", retain: false, component: GitPane },
   files: { title: "文件", icon: FolderIcon, command: "pane.files", retain: true, component: FilesPane },
+  knowledge: { title: "项目知识", icon: BookOpenIcon, command: "pane.knowledge", retain: true, component: KnowledgePane },
   sidechat: { title: "侧栏对话", icon: MessageCircleIcon, command: "pane.sidechat", retain: true, component: SideChatPane },
   services: { title: "服务", icon: ServerIcon, command: "pane.services", retain: false, component: ServicesPane },
   browser: { title: "浏览器", icon: GlobeIcon, command: "pane.browser", retain: true, component: BrowserPane },

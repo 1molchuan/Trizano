@@ -331,7 +331,12 @@ type StartPairingRequest struct {
 	//
 	//	*StartPairingRequest_Passkey
 	//	*StartPairingRequest_DeviceKey
-	Credential    isStartPairingRequest_Credential `protobuf_oneof:"credential"`
+	Credential isStartPairingRequest_Credential `protobuf_oneof:"credential"`
+	// The token of a first-device link (DeviceService.CreateBootstrap). While no
+	// device is paired, a pairing that carries a valid one is approved as soon
+	// as its credential proof checks, without the six-digit code; the token is
+	// then spent.
+	Bootstrap     string `protobuf:"bytes,4,opt,name=bootstrap,proto3" json:"bootstrap,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -396,6 +401,13 @@ func (x *StartPairingRequest) GetDeviceKey() []byte {
 		}
 	}
 	return nil
+}
+
+func (x *StartPairingRequest) GetBootstrap() string {
+	if x != nil {
+		return x.Bootstrap
+	}
+	return ""
 }
 
 type isStartPairingRequest_Credential interface {
@@ -1305,6 +1317,104 @@ func (x *Device) GetLastSeenTime() *timestamppb.Timestamp {
 	return nil
 }
 
+type CreateBootstrapRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateBootstrapRequest) Reset() {
+	*x = CreateBootstrapRequest{}
+	mi := &file_trizano_hub_v1_auth_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateBootstrapRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateBootstrapRequest) ProtoMessage() {}
+
+func (x *CreateBootstrapRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_hub_v1_auth_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateBootstrapRequest.ProtoReflect.Descriptor instead.
+func (*CreateBootstrapRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_hub_v1_auth_proto_rawDescGZIP(), []int{19}
+}
+
+type CreateBootstrapResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 32 random bytes, base64url; the hub keeps only its hash.
+	Token      string                 `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
+	ExpireTime *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=expire_time,json=expireTime,proto3" json:"expire_time,omitempty"`
+	// "{origin}/#bootstrap={token}" for the hub's first --origin; empty without one.
+	Url           string `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateBootstrapResponse) Reset() {
+	*x = CreateBootstrapResponse{}
+	mi := &file_trizano_hub_v1_auth_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateBootstrapResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateBootstrapResponse) ProtoMessage() {}
+
+func (x *CreateBootstrapResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_hub_v1_auth_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateBootstrapResponse.ProtoReflect.Descriptor instead.
+func (*CreateBootstrapResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_hub_v1_auth_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *CreateBootstrapResponse) GetToken() string {
+	if x != nil {
+		return x.Token
+	}
+	return ""
+}
+
+func (x *CreateBootstrapResponse) GetExpireTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpireTime
+	}
+	return nil
+}
+
+func (x *CreateBootstrapResponse) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
 type ListDevicesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -1313,7 +1423,7 @@ type ListDevicesRequest struct {
 
 func (x *ListDevicesRequest) Reset() {
 	*x = ListDevicesRequest{}
-	mi := &file_trizano_hub_v1_auth_proto_msgTypes[19]
+	mi := &file_trizano_hub_v1_auth_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1325,7 +1435,7 @@ func (x *ListDevicesRequest) String() string {
 func (*ListDevicesRequest) ProtoMessage() {}
 
 func (x *ListDevicesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_auth_proto_msgTypes[19]
+	mi := &file_trizano_hub_v1_auth_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1338,7 +1448,7 @@ func (x *ListDevicesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDevicesRequest.ProtoReflect.Descriptor instead.
 func (*ListDevicesRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_auth_proto_rawDescGZIP(), []int{19}
+	return file_trizano_hub_v1_auth_proto_rawDescGZIP(), []int{21}
 }
 
 type ListDevicesResponse struct {
@@ -1350,7 +1460,7 @@ type ListDevicesResponse struct {
 
 func (x *ListDevicesResponse) Reset() {
 	*x = ListDevicesResponse{}
-	mi := &file_trizano_hub_v1_auth_proto_msgTypes[20]
+	mi := &file_trizano_hub_v1_auth_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1362,7 +1472,7 @@ func (x *ListDevicesResponse) String() string {
 func (*ListDevicesResponse) ProtoMessage() {}
 
 func (x *ListDevicesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_auth_proto_msgTypes[20]
+	mi := &file_trizano_hub_v1_auth_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1375,7 +1485,7 @@ func (x *ListDevicesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDevicesResponse.ProtoReflect.Descriptor instead.
 func (*ListDevicesResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_auth_proto_rawDescGZIP(), []int{20}
+	return file_trizano_hub_v1_auth_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ListDevicesResponse) GetDevices() []*Device {
@@ -1394,7 +1504,7 @@ type RevokeDeviceRequest struct {
 
 func (x *RevokeDeviceRequest) Reset() {
 	*x = RevokeDeviceRequest{}
-	mi := &file_trizano_hub_v1_auth_proto_msgTypes[21]
+	mi := &file_trizano_hub_v1_auth_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1406,7 +1516,7 @@ func (x *RevokeDeviceRequest) String() string {
 func (*RevokeDeviceRequest) ProtoMessage() {}
 
 func (x *RevokeDeviceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_auth_proto_msgTypes[21]
+	mi := &file_trizano_hub_v1_auth_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1419,7 +1529,7 @@ func (x *RevokeDeviceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeDeviceRequest.ProtoReflect.Descriptor instead.
 func (*RevokeDeviceRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_auth_proto_rawDescGZIP(), []int{21}
+	return file_trizano_hub_v1_auth_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *RevokeDeviceRequest) GetName() string {
@@ -1437,7 +1547,7 @@ type RevokeDeviceResponse struct {
 
 func (x *RevokeDeviceResponse) Reset() {
 	*x = RevokeDeviceResponse{}
-	mi := &file_trizano_hub_v1_auth_proto_msgTypes[22]
+	mi := &file_trizano_hub_v1_auth_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1449,7 +1559,7 @@ func (x *RevokeDeviceResponse) String() string {
 func (*RevokeDeviceResponse) ProtoMessage() {}
 
 func (x *RevokeDeviceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_auth_proto_msgTypes[22]
+	mi := &file_trizano_hub_v1_auth_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1462,7 +1572,7 @@ func (x *RevokeDeviceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeDeviceResponse.ProtoReflect.Descriptor instead.
 func (*RevokeDeviceResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_auth_proto_rawDescGZIP(), []int{22}
+	return file_trizano_hub_v1_auth_proto_rawDescGZIP(), []int{24}
 }
 
 type Pairing struct {
@@ -1483,7 +1593,7 @@ type Pairing struct {
 
 func (x *Pairing) Reset() {
 	*x = Pairing{}
-	mi := &file_trizano_hub_v1_auth_proto_msgTypes[23]
+	mi := &file_trizano_hub_v1_auth_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1495,7 +1605,7 @@ func (x *Pairing) String() string {
 func (*Pairing) ProtoMessage() {}
 
 func (x *Pairing) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_auth_proto_msgTypes[23]
+	mi := &file_trizano_hub_v1_auth_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1508,7 +1618,7 @@ func (x *Pairing) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Pairing.ProtoReflect.Descriptor instead.
 func (*Pairing) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_auth_proto_rawDescGZIP(), []int{23}
+	return file_trizano_hub_v1_auth_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *Pairing) GetPairing() string {
@@ -1568,7 +1678,7 @@ type ListPairingsRequest struct {
 
 func (x *ListPairingsRequest) Reset() {
 	*x = ListPairingsRequest{}
-	mi := &file_trizano_hub_v1_auth_proto_msgTypes[24]
+	mi := &file_trizano_hub_v1_auth_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1580,7 +1690,7 @@ func (x *ListPairingsRequest) String() string {
 func (*ListPairingsRequest) ProtoMessage() {}
 
 func (x *ListPairingsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_auth_proto_msgTypes[24]
+	mi := &file_trizano_hub_v1_auth_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1593,7 +1703,7 @@ func (x *ListPairingsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPairingsRequest.ProtoReflect.Descriptor instead.
 func (*ListPairingsRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_auth_proto_rawDescGZIP(), []int{24}
+	return file_trizano_hub_v1_auth_proto_rawDescGZIP(), []int{26}
 }
 
 type ListPairingsResponse struct {
@@ -1605,7 +1715,7 @@ type ListPairingsResponse struct {
 
 func (x *ListPairingsResponse) Reset() {
 	*x = ListPairingsResponse{}
-	mi := &file_trizano_hub_v1_auth_proto_msgTypes[25]
+	mi := &file_trizano_hub_v1_auth_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1617,7 +1727,7 @@ func (x *ListPairingsResponse) String() string {
 func (*ListPairingsResponse) ProtoMessage() {}
 
 func (x *ListPairingsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_auth_proto_msgTypes[25]
+	mi := &file_trizano_hub_v1_auth_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1630,7 +1740,7 @@ func (x *ListPairingsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPairingsResponse.ProtoReflect.Descriptor instead.
 func (*ListPairingsResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_auth_proto_rawDescGZIP(), []int{25}
+	return file_trizano_hub_v1_auth_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ListPairingsResponse) GetPairings() []*Pairing {
@@ -1651,7 +1761,7 @@ type DecidePairingRequest struct {
 
 func (x *DecidePairingRequest) Reset() {
 	*x = DecidePairingRequest{}
-	mi := &file_trizano_hub_v1_auth_proto_msgTypes[26]
+	mi := &file_trizano_hub_v1_auth_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1663,7 +1773,7 @@ func (x *DecidePairingRequest) String() string {
 func (*DecidePairingRequest) ProtoMessage() {}
 
 func (x *DecidePairingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_auth_proto_msgTypes[26]
+	mi := &file_trizano_hub_v1_auth_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1676,7 +1786,7 @@ func (x *DecidePairingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DecidePairingRequest.ProtoReflect.Descriptor instead.
 func (*DecidePairingRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_auth_proto_rawDescGZIP(), []int{26}
+	return file_trizano_hub_v1_auth_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *DecidePairingRequest) GetPairing() string {
@@ -1701,7 +1811,7 @@ type DecidePairingResponse struct {
 
 func (x *DecidePairingResponse) Reset() {
 	*x = DecidePairingResponse{}
-	mi := &file_trizano_hub_v1_auth_proto_msgTypes[27]
+	mi := &file_trizano_hub_v1_auth_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1713,7 +1823,7 @@ func (x *DecidePairingResponse) String() string {
 func (*DecidePairingResponse) ProtoMessage() {}
 
 func (x *DecidePairingResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_auth_proto_msgTypes[27]
+	mi := &file_trizano_hub_v1_auth_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1726,7 +1836,7 @@ func (x *DecidePairingResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DecidePairingResponse.ProtoReflect.Descriptor instead.
 func (*DecidePairingResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_auth_proto_rawDescGZIP(), []int{27}
+	return file_trizano_hub_v1_auth_proto_rawDescGZIP(), []int{29}
 }
 
 type ListEntriesRequest struct {
@@ -1737,7 +1847,7 @@ type ListEntriesRequest struct {
 
 func (x *ListEntriesRequest) Reset() {
 	*x = ListEntriesRequest{}
-	mi := &file_trizano_hub_v1_auth_proto_msgTypes[28]
+	mi := &file_trizano_hub_v1_auth_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1749,7 +1859,7 @@ func (x *ListEntriesRequest) String() string {
 func (*ListEntriesRequest) ProtoMessage() {}
 
 func (x *ListEntriesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_auth_proto_msgTypes[28]
+	mi := &file_trizano_hub_v1_auth_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1762,7 +1872,7 @@ func (x *ListEntriesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEntriesRequest.ProtoReflect.Descriptor instead.
 func (*ListEntriesRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_auth_proto_rawDescGZIP(), []int{28}
+	return file_trizano_hub_v1_auth_proto_rawDescGZIP(), []int{30}
 }
 
 type ListEntriesResponse struct {
@@ -1774,7 +1884,7 @@ type ListEntriesResponse struct {
 
 func (x *ListEntriesResponse) Reset() {
 	*x = ListEntriesResponse{}
-	mi := &file_trizano_hub_v1_auth_proto_msgTypes[29]
+	mi := &file_trizano_hub_v1_auth_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1786,7 +1896,7 @@ func (x *ListEntriesResponse) String() string {
 func (*ListEntriesResponse) ProtoMessage() {}
 
 func (x *ListEntriesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_auth_proto_msgTypes[29]
+	mi := &file_trizano_hub_v1_auth_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1799,7 +1909,7 @@ func (x *ListEntriesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEntriesResponse.ProtoReflect.Descriptor instead.
 func (*ListEntriesResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_auth_proto_rawDescGZIP(), []int{29}
+	return file_trizano_hub_v1_auth_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *ListEntriesResponse) GetEntries() []*Entry {
@@ -1825,7 +1935,7 @@ type Entry struct {
 
 func (x *Entry) Reset() {
 	*x = Entry{}
-	mi := &file_trizano_hub_v1_auth_proto_msgTypes[30]
+	mi := &file_trizano_hub_v1_auth_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1837,7 +1947,7 @@ func (x *Entry) String() string {
 func (*Entry) ProtoMessage() {}
 
 func (x *Entry) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_auth_proto_msgTypes[30]
+	mi := &file_trizano_hub_v1_auth_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1850,7 +1960,7 @@ func (x *Entry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Entry.ProtoReflect.Descriptor instead.
 func (*Entry) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_auth_proto_rawDescGZIP(), []int{30}
+	return file_trizano_hub_v1_auth_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *Entry) GetName() string {
@@ -1898,12 +2008,13 @@ const file_trizano_hub_v1_auth_proto_rawDesc = "" +
 	"\tMeRequest\"<\n" +
 	"\n" +
 	"MeResponse\x12.\n" +
-	"\x06device\x18\x01 \x01(\v2\x16.trizano.hub.v1.DeviceR\x06device\"\x99\x01\n" +
+	"\x06device\x18\x01 \x01(\v2\x16.trizano.hub.v1.DeviceR\x06device\"\xb7\x01\n" +
 	"\x13StartPairingRequest\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12=\n" +
 	"\apasskey\x18\x02 \x01(\v2!.trizano.hub.v1.PasskeyCredentialH\x00R\apasskey\x12\x1f\n" +
 	"\n" +
-	"device_key\x18\x03 \x01(\fH\x00R\tdeviceKeyB\f\n" +
+	"device_key\x18\x03 \x01(\fH\x00R\tdeviceKey\x12\x1c\n" +
+	"\tbootstrap\x18\x04 \x01(\tR\tbootstrapB\f\n" +
 	"\n" +
 	"credential\"\x13\n" +
 	"\x11PasskeyCredential\"\xee\x01\n" +
@@ -1956,7 +2067,13 @@ const file_trizano_hub_v1_auth_proto_rawDesc = "" +
 	"\x04kind\x18\x03 \x01(\x0e2\x1a.trizano.hub.v1.DeviceKindR\x04kind\x12;\n" +
 	"\vcreate_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"createTime\x12@\n" +
-	"\x0elast_seen_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\flastSeenTime\"\x14\n" +
+	"\x0elast_seen_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\flastSeenTime\"\x18\n" +
+	"\x16CreateBootstrapRequest\"~\n" +
+	"\x17CreateBootstrapResponse\x12\x14\n" +
+	"\x05token\x18\x01 \x01(\tR\x05token\x12;\n" +
+	"\vexpire_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"expireTime\x12\x10\n" +
+	"\x03url\x18\x03 \x01(\tR\x03url\"\x14\n" +
 	"\x12ListDevicesRequest\"G\n" +
 	"\x13ListDevicesResponse\x120\n" +
 	"\adevices\x18\x01 \x03(\v2\x16.trizano.hub.v1.DeviceR\adevices\")\n" +
@@ -2009,13 +2126,14 @@ const file_trizano_hub_v1_auth_proto_rawDesc = "" +
 	"\n" +
 	"StartLogin\x12!.trizano.hub.v1.StartLoginRequest\x1a\".trizano.hub.v1.StartLoginResponse\x12V\n" +
 	"\vFinishLogin\x12\".trizano.hub.v1.FinishLoginRequest\x1a#.trizano.hub.v1.FinishLoginResponse\x12G\n" +
-	"\x06Logout\x12\x1d.trizano.hub.v1.LogoutRequest\x1a\x1e.trizano.hub.v1.LogoutResponse2\xd3\x03\n" +
+	"\x06Logout\x12\x1d.trizano.hub.v1.LogoutRequest\x1a\x1e.trizano.hub.v1.LogoutResponse2\xb7\x04\n" +
 	"\rDeviceService\x12V\n" +
 	"\vListDevices\x12\".trizano.hub.v1.ListDevicesRequest\x1a#.trizano.hub.v1.ListDevicesResponse\x12Y\n" +
 	"\fRevokeDevice\x12#.trizano.hub.v1.RevokeDeviceRequest\x1a$.trizano.hub.v1.RevokeDeviceResponse\x12Y\n" +
 	"\fListPairings\x12#.trizano.hub.v1.ListPairingsRequest\x1a$.trizano.hub.v1.ListPairingsResponse\x12\\\n" +
 	"\rDecidePairing\x12$.trizano.hub.v1.DecidePairingRequest\x1a%.trizano.hub.v1.DecidePairingResponse\x12V\n" +
-	"\vListEntries\x12\".trizano.hub.v1.ListEntriesRequest\x1a#.trizano.hub.v1.ListEntriesResponseB\xb7\x01\n" +
+	"\vListEntries\x12\".trizano.hub.v1.ListEntriesRequest\x1a#.trizano.hub.v1.ListEntriesResponse\x12b\n" +
+	"\x0fCreateBootstrap\x12&.trizano.hub.v1.CreateBootstrapRequest\x1a'.trizano.hub.v1.CreateBootstrapResponseB\xb7\x01\n" +
 	"\x12com.trizano.hub.v1B\tAuthProtoP\x01Z<github.com/1molchuan/trizano/server/gen/trizano/hub/v1;hubv1\xa2\x02\x03THX\xaa\x02\x0eTrizano.Hub.V1\xca\x02\x0eTrizano\\Hub\\V1\xe2\x02\x1aTrizano\\Hub\\V1\\GPBMetadata\xea\x02\x10Trizano::Hub::V1b\x06proto3"
 
 var (
@@ -2031,92 +2149,97 @@ func file_trizano_hub_v1_auth_proto_rawDescGZIP() []byte {
 }
 
 var file_trizano_hub_v1_auth_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_trizano_hub_v1_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
+var file_trizano_hub_v1_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
 var file_trizano_hub_v1_auth_proto_goTypes = []any{
-	(PairingState)(0),             // 0: trizano.hub.v1.PairingState
-	(DeviceKind)(0),               // 1: trizano.hub.v1.DeviceKind
-	(*HelloRequest)(nil),          // 2: trizano.hub.v1.HelloRequest
-	(*HelloResponse)(nil),         // 3: trizano.hub.v1.HelloResponse
-	(*MeRequest)(nil),             // 4: trizano.hub.v1.MeRequest
-	(*MeResponse)(nil),            // 5: trizano.hub.v1.MeResponse
-	(*StartPairingRequest)(nil),   // 6: trizano.hub.v1.StartPairingRequest
-	(*PasskeyCredential)(nil),     // 7: trizano.hub.v1.PasskeyCredential
-	(*StartPairingResponse)(nil),  // 8: trizano.hub.v1.StartPairingResponse
-	(*FinishPairingRequest)(nil),  // 9: trizano.hub.v1.FinishPairingRequest
-	(*FinishPairingResponse)(nil), // 10: trizano.hub.v1.FinishPairingResponse
-	(*AwaitPairingRequest)(nil),   // 11: trizano.hub.v1.AwaitPairingRequest
-	(*AwaitPairingResponse)(nil),  // 12: trizano.hub.v1.AwaitPairingResponse
-	(*StartLoginRequest)(nil),     // 13: trizano.hub.v1.StartLoginRequest
-	(*StartLoginResponse)(nil),    // 14: trizano.hub.v1.StartLoginResponse
-	(*FinishLoginRequest)(nil),    // 15: trizano.hub.v1.FinishLoginRequest
-	(*FinishLoginResponse)(nil),   // 16: trizano.hub.v1.FinishLoginResponse
-	(*SignIn)(nil),                // 17: trizano.hub.v1.SignIn
-	(*LogoutRequest)(nil),         // 18: trizano.hub.v1.LogoutRequest
-	(*LogoutResponse)(nil),        // 19: trizano.hub.v1.LogoutResponse
-	(*Device)(nil),                // 20: trizano.hub.v1.Device
-	(*ListDevicesRequest)(nil),    // 21: trizano.hub.v1.ListDevicesRequest
-	(*ListDevicesResponse)(nil),   // 22: trizano.hub.v1.ListDevicesResponse
-	(*RevokeDeviceRequest)(nil),   // 23: trizano.hub.v1.RevokeDeviceRequest
-	(*RevokeDeviceResponse)(nil),  // 24: trizano.hub.v1.RevokeDeviceResponse
-	(*Pairing)(nil),               // 25: trizano.hub.v1.Pairing
-	(*ListPairingsRequest)(nil),   // 26: trizano.hub.v1.ListPairingsRequest
-	(*ListPairingsResponse)(nil),  // 27: trizano.hub.v1.ListPairingsResponse
-	(*DecidePairingRequest)(nil),  // 28: trizano.hub.v1.DecidePairingRequest
-	(*DecidePairingResponse)(nil), // 29: trizano.hub.v1.DecidePairingResponse
-	(*ListEntriesRequest)(nil),    // 30: trizano.hub.v1.ListEntriesRequest
-	(*ListEntriesResponse)(nil),   // 31: trizano.hub.v1.ListEntriesResponse
-	(*Entry)(nil),                 // 32: trizano.hub.v1.Entry
-	(*timestamppb.Timestamp)(nil), // 33: google.protobuf.Timestamp
+	(PairingState)(0),               // 0: trizano.hub.v1.PairingState
+	(DeviceKind)(0),                 // 1: trizano.hub.v1.DeviceKind
+	(*HelloRequest)(nil),            // 2: trizano.hub.v1.HelloRequest
+	(*HelloResponse)(nil),           // 3: trizano.hub.v1.HelloResponse
+	(*MeRequest)(nil),               // 4: trizano.hub.v1.MeRequest
+	(*MeResponse)(nil),              // 5: trizano.hub.v1.MeResponse
+	(*StartPairingRequest)(nil),     // 6: trizano.hub.v1.StartPairingRequest
+	(*PasskeyCredential)(nil),       // 7: trizano.hub.v1.PasskeyCredential
+	(*StartPairingResponse)(nil),    // 8: trizano.hub.v1.StartPairingResponse
+	(*FinishPairingRequest)(nil),    // 9: trizano.hub.v1.FinishPairingRequest
+	(*FinishPairingResponse)(nil),   // 10: trizano.hub.v1.FinishPairingResponse
+	(*AwaitPairingRequest)(nil),     // 11: trizano.hub.v1.AwaitPairingRequest
+	(*AwaitPairingResponse)(nil),    // 12: trizano.hub.v1.AwaitPairingResponse
+	(*StartLoginRequest)(nil),       // 13: trizano.hub.v1.StartLoginRequest
+	(*StartLoginResponse)(nil),      // 14: trizano.hub.v1.StartLoginResponse
+	(*FinishLoginRequest)(nil),      // 15: trizano.hub.v1.FinishLoginRequest
+	(*FinishLoginResponse)(nil),     // 16: trizano.hub.v1.FinishLoginResponse
+	(*SignIn)(nil),                  // 17: trizano.hub.v1.SignIn
+	(*LogoutRequest)(nil),           // 18: trizano.hub.v1.LogoutRequest
+	(*LogoutResponse)(nil),          // 19: trizano.hub.v1.LogoutResponse
+	(*Device)(nil),                  // 20: trizano.hub.v1.Device
+	(*CreateBootstrapRequest)(nil),  // 21: trizano.hub.v1.CreateBootstrapRequest
+	(*CreateBootstrapResponse)(nil), // 22: trizano.hub.v1.CreateBootstrapResponse
+	(*ListDevicesRequest)(nil),      // 23: trizano.hub.v1.ListDevicesRequest
+	(*ListDevicesResponse)(nil),     // 24: trizano.hub.v1.ListDevicesResponse
+	(*RevokeDeviceRequest)(nil),     // 25: trizano.hub.v1.RevokeDeviceRequest
+	(*RevokeDeviceResponse)(nil),    // 26: trizano.hub.v1.RevokeDeviceResponse
+	(*Pairing)(nil),                 // 27: trizano.hub.v1.Pairing
+	(*ListPairingsRequest)(nil),     // 28: trizano.hub.v1.ListPairingsRequest
+	(*ListPairingsResponse)(nil),    // 29: trizano.hub.v1.ListPairingsResponse
+	(*DecidePairingRequest)(nil),    // 30: trizano.hub.v1.DecidePairingRequest
+	(*DecidePairingResponse)(nil),   // 31: trizano.hub.v1.DecidePairingResponse
+	(*ListEntriesRequest)(nil),      // 32: trizano.hub.v1.ListEntriesRequest
+	(*ListEntriesResponse)(nil),     // 33: trizano.hub.v1.ListEntriesResponse
+	(*Entry)(nil),                   // 34: trizano.hub.v1.Entry
+	(*timestamppb.Timestamp)(nil),   // 35: google.protobuf.Timestamp
 }
 var file_trizano_hub_v1_auth_proto_depIdxs = []int32{
 	20, // 0: trizano.hub.v1.MeResponse.device:type_name -> trizano.hub.v1.Device
 	7,  // 1: trizano.hub.v1.StartPairingRequest.passkey:type_name -> trizano.hub.v1.PasskeyCredential
-	33, // 2: trizano.hub.v1.StartPairingResponse.expire_time:type_name -> google.protobuf.Timestamp
+	35, // 2: trizano.hub.v1.StartPairingResponse.expire_time:type_name -> google.protobuf.Timestamp
 	0,  // 3: trizano.hub.v1.AwaitPairingResponse.state:type_name -> trizano.hub.v1.PairingState
 	17, // 4: trizano.hub.v1.AwaitPairingResponse.sign_in:type_name -> trizano.hub.v1.SignIn
 	7,  // 5: trizano.hub.v1.StartLoginRequest.passkey:type_name -> trizano.hub.v1.PasskeyCredential
 	17, // 6: trizano.hub.v1.FinishLoginResponse.sign_in:type_name -> trizano.hub.v1.SignIn
 	20, // 7: trizano.hub.v1.SignIn.device:type_name -> trizano.hub.v1.Device
-	33, // 8: trizano.hub.v1.SignIn.expire_time:type_name -> google.protobuf.Timestamp
+	35, // 8: trizano.hub.v1.SignIn.expire_time:type_name -> google.protobuf.Timestamp
 	1,  // 9: trizano.hub.v1.Device.kind:type_name -> trizano.hub.v1.DeviceKind
-	33, // 10: trizano.hub.v1.Device.create_time:type_name -> google.protobuf.Timestamp
-	33, // 11: trizano.hub.v1.Device.last_seen_time:type_name -> google.protobuf.Timestamp
-	20, // 12: trizano.hub.v1.ListDevicesResponse.devices:type_name -> trizano.hub.v1.Device
-	1,  // 13: trizano.hub.v1.Pairing.kind:type_name -> trizano.hub.v1.DeviceKind
-	33, // 14: trizano.hub.v1.Pairing.expire_time:type_name -> google.protobuf.Timestamp
-	25, // 15: trizano.hub.v1.ListPairingsResponse.pairings:type_name -> trizano.hub.v1.Pairing
-	32, // 16: trizano.hub.v1.ListEntriesResponse.entries:type_name -> trizano.hub.v1.Entry
-	2,  // 17: trizano.hub.v1.AuthService.Hello:input_type -> trizano.hub.v1.HelloRequest
-	4,  // 18: trizano.hub.v1.AuthService.Me:input_type -> trizano.hub.v1.MeRequest
-	6,  // 19: trizano.hub.v1.AuthService.StartPairing:input_type -> trizano.hub.v1.StartPairingRequest
-	9,  // 20: trizano.hub.v1.AuthService.FinishPairing:input_type -> trizano.hub.v1.FinishPairingRequest
-	11, // 21: trizano.hub.v1.AuthService.AwaitPairing:input_type -> trizano.hub.v1.AwaitPairingRequest
-	13, // 22: trizano.hub.v1.AuthService.StartLogin:input_type -> trizano.hub.v1.StartLoginRequest
-	15, // 23: trizano.hub.v1.AuthService.FinishLogin:input_type -> trizano.hub.v1.FinishLoginRequest
-	18, // 24: trizano.hub.v1.AuthService.Logout:input_type -> trizano.hub.v1.LogoutRequest
-	21, // 25: trizano.hub.v1.DeviceService.ListDevices:input_type -> trizano.hub.v1.ListDevicesRequest
-	23, // 26: trizano.hub.v1.DeviceService.RevokeDevice:input_type -> trizano.hub.v1.RevokeDeviceRequest
-	26, // 27: trizano.hub.v1.DeviceService.ListPairings:input_type -> trizano.hub.v1.ListPairingsRequest
-	28, // 28: trizano.hub.v1.DeviceService.DecidePairing:input_type -> trizano.hub.v1.DecidePairingRequest
-	30, // 29: trizano.hub.v1.DeviceService.ListEntries:input_type -> trizano.hub.v1.ListEntriesRequest
-	3,  // 30: trizano.hub.v1.AuthService.Hello:output_type -> trizano.hub.v1.HelloResponse
-	5,  // 31: trizano.hub.v1.AuthService.Me:output_type -> trizano.hub.v1.MeResponse
-	8,  // 32: trizano.hub.v1.AuthService.StartPairing:output_type -> trizano.hub.v1.StartPairingResponse
-	10, // 33: trizano.hub.v1.AuthService.FinishPairing:output_type -> trizano.hub.v1.FinishPairingResponse
-	12, // 34: trizano.hub.v1.AuthService.AwaitPairing:output_type -> trizano.hub.v1.AwaitPairingResponse
-	14, // 35: trizano.hub.v1.AuthService.StartLogin:output_type -> trizano.hub.v1.StartLoginResponse
-	16, // 36: trizano.hub.v1.AuthService.FinishLogin:output_type -> trizano.hub.v1.FinishLoginResponse
-	19, // 37: trizano.hub.v1.AuthService.Logout:output_type -> trizano.hub.v1.LogoutResponse
-	22, // 38: trizano.hub.v1.DeviceService.ListDevices:output_type -> trizano.hub.v1.ListDevicesResponse
-	24, // 39: trizano.hub.v1.DeviceService.RevokeDevice:output_type -> trizano.hub.v1.RevokeDeviceResponse
-	27, // 40: trizano.hub.v1.DeviceService.ListPairings:output_type -> trizano.hub.v1.ListPairingsResponse
-	29, // 41: trizano.hub.v1.DeviceService.DecidePairing:output_type -> trizano.hub.v1.DecidePairingResponse
-	31, // 42: trizano.hub.v1.DeviceService.ListEntries:output_type -> trizano.hub.v1.ListEntriesResponse
-	30, // [30:43] is the sub-list for method output_type
-	17, // [17:30] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	35, // 10: trizano.hub.v1.Device.create_time:type_name -> google.protobuf.Timestamp
+	35, // 11: trizano.hub.v1.Device.last_seen_time:type_name -> google.protobuf.Timestamp
+	35, // 12: trizano.hub.v1.CreateBootstrapResponse.expire_time:type_name -> google.protobuf.Timestamp
+	20, // 13: trizano.hub.v1.ListDevicesResponse.devices:type_name -> trizano.hub.v1.Device
+	1,  // 14: trizano.hub.v1.Pairing.kind:type_name -> trizano.hub.v1.DeviceKind
+	35, // 15: trizano.hub.v1.Pairing.expire_time:type_name -> google.protobuf.Timestamp
+	27, // 16: trizano.hub.v1.ListPairingsResponse.pairings:type_name -> trizano.hub.v1.Pairing
+	34, // 17: trizano.hub.v1.ListEntriesResponse.entries:type_name -> trizano.hub.v1.Entry
+	2,  // 18: trizano.hub.v1.AuthService.Hello:input_type -> trizano.hub.v1.HelloRequest
+	4,  // 19: trizano.hub.v1.AuthService.Me:input_type -> trizano.hub.v1.MeRequest
+	6,  // 20: trizano.hub.v1.AuthService.StartPairing:input_type -> trizano.hub.v1.StartPairingRequest
+	9,  // 21: trizano.hub.v1.AuthService.FinishPairing:input_type -> trizano.hub.v1.FinishPairingRequest
+	11, // 22: trizano.hub.v1.AuthService.AwaitPairing:input_type -> trizano.hub.v1.AwaitPairingRequest
+	13, // 23: trizano.hub.v1.AuthService.StartLogin:input_type -> trizano.hub.v1.StartLoginRequest
+	15, // 24: trizano.hub.v1.AuthService.FinishLogin:input_type -> trizano.hub.v1.FinishLoginRequest
+	18, // 25: trizano.hub.v1.AuthService.Logout:input_type -> trizano.hub.v1.LogoutRequest
+	23, // 26: trizano.hub.v1.DeviceService.ListDevices:input_type -> trizano.hub.v1.ListDevicesRequest
+	25, // 27: trizano.hub.v1.DeviceService.RevokeDevice:input_type -> trizano.hub.v1.RevokeDeviceRequest
+	28, // 28: trizano.hub.v1.DeviceService.ListPairings:input_type -> trizano.hub.v1.ListPairingsRequest
+	30, // 29: trizano.hub.v1.DeviceService.DecidePairing:input_type -> trizano.hub.v1.DecidePairingRequest
+	32, // 30: trizano.hub.v1.DeviceService.ListEntries:input_type -> trizano.hub.v1.ListEntriesRequest
+	21, // 31: trizano.hub.v1.DeviceService.CreateBootstrap:input_type -> trizano.hub.v1.CreateBootstrapRequest
+	3,  // 32: trizano.hub.v1.AuthService.Hello:output_type -> trizano.hub.v1.HelloResponse
+	5,  // 33: trizano.hub.v1.AuthService.Me:output_type -> trizano.hub.v1.MeResponse
+	8,  // 34: trizano.hub.v1.AuthService.StartPairing:output_type -> trizano.hub.v1.StartPairingResponse
+	10, // 35: trizano.hub.v1.AuthService.FinishPairing:output_type -> trizano.hub.v1.FinishPairingResponse
+	12, // 36: trizano.hub.v1.AuthService.AwaitPairing:output_type -> trizano.hub.v1.AwaitPairingResponse
+	14, // 37: trizano.hub.v1.AuthService.StartLogin:output_type -> trizano.hub.v1.StartLoginResponse
+	16, // 38: trizano.hub.v1.AuthService.FinishLogin:output_type -> trizano.hub.v1.FinishLoginResponse
+	19, // 39: trizano.hub.v1.AuthService.Logout:output_type -> trizano.hub.v1.LogoutResponse
+	24, // 40: trizano.hub.v1.DeviceService.ListDevices:output_type -> trizano.hub.v1.ListDevicesResponse
+	26, // 41: trizano.hub.v1.DeviceService.RevokeDevice:output_type -> trizano.hub.v1.RevokeDeviceResponse
+	29, // 42: trizano.hub.v1.DeviceService.ListPairings:output_type -> trizano.hub.v1.ListPairingsResponse
+	31, // 43: trizano.hub.v1.DeviceService.DecidePairing:output_type -> trizano.hub.v1.DecidePairingResponse
+	33, // 44: trizano.hub.v1.DeviceService.ListEntries:output_type -> trizano.hub.v1.ListEntriesResponse
+	22, // 45: trizano.hub.v1.DeviceService.CreateBootstrap:output_type -> trizano.hub.v1.CreateBootstrapResponse
+	32, // [32:46] is the sub-list for method output_type
+	18, // [18:32] is the sub-list for method input_type
+	18, // [18:18] is the sub-list for extension type_name
+	18, // [18:18] is the sub-list for extension extendee
+	0,  // [0:18] is the sub-list for field type_name
 }
 
 func init() { file_trizano_hub_v1_auth_proto_init() }
@@ -2154,7 +2277,7 @@ func file_trizano_hub_v1_auth_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_trizano_hub_v1_auth_proto_rawDesc), len(file_trizano_hub_v1_auth_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   31,
+			NumMessages:   33,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

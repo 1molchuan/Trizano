@@ -11,7 +11,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import type { SubagentRef } from "~/lib/subagents";
 import { useDelegatedChildren, useTasks } from "~/state/store";
 
-const pillClass =
+export const pillClass =
   "glass-surface inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border/80 px-2.5 py-1 text-xs shadow-panel-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent";
 
 export function SubagentsDock({

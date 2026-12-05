@@ -20,6 +20,7 @@ export type CommandId =
   | "pane.terminal"
   | "pane.files"
   | "pane.diff"
+  | "pane.knowledge"
   | "pane.tasks"
   | "pane.sidechat"
   | "pane.services"
@@ -64,6 +65,7 @@ export const BINDINGS: Binding[] = [
   { command: "pane.terminal", keys: "ctrl+`", title: "终端窗格", group: "窗格", when: "always" },
   { command: "pane.files", keys: "mod+shift+e", title: "文件窗格", group: "窗格", when: "notTerminal" },
   { command: "pane.diff", keys: "mod+shift+g", title: "Git 窗格", group: "窗格", when: "notTerminal" },
+  { command: "pane.knowledge", keys: "mod+alt+k", title: "项目知识窗格", group: "窗格", when: "notTerminal" },
   { command: "pane.tasks", keys: "mod+shift+b", title: "后台任务窗格", group: "窗格", when: "notTerminal" },
   { command: "pane.sidechat", keys: "mod+shift+k", title: "侧栏对话窗格", group: "窗格", when: "notTerminal" },
   { command: "pane.services", keys: "mod+shift+v", title: "服务窗格", group: "窗格", when: "notTerminal" },

@@ -36,7 +36,7 @@ hub 与节点的状态彼此独立，分别默认保存在 `~/.trizano/hub` 和 
 | `hub.db` | SQLite | 存储名册声明、名册根、设备最近在线时间、节点传输配置、已注销票据和自定义模型价格 |
 | `admin.sock` | Unix socket | 供本机 `trizano-carbon approve\|deny\|pairings\|devices\|revoke` 连接的管理通道 |
 | `hub.lock` / `hub.pid` | `0600` | 单实例排他锁与当前进程号，防止同一数据目录启动两个 hub |
-| `ssh/` | `0700` | OpenSSH `ControlMaster` 复用 socket 目录（`ControlPath=<data>/ssh/%C`，Windows 上不启用） |
+| `ssh/` | `0700` | OpenSSH `ControlMaster` 复用 socket 目录（`ControlPath=<data>/ssh/<主机名哈希>`，Windows 上不启用） |
 
 ### 节点目录（`~/.trizano/node`）
 
@@ -61,15 +61,79 @@ hub 与节点的状态彼此独立，分别默认保存在 `~/.trizano/hub` 和 
 | `scripts.json` | — | 节点级共享项目脚本清单 |
 | `discussion-modes.json` | — | 可选的用户级自定义讨论模式清单 |
 
+macOS 的 socket 路径最长 103 字节（Linux、Windows 是 107）。`--root` 太深放不下时，比如桌面端本机模式的数据目录 `~/Library/Application Support/top.onemolchuan.code.desktop/standalone-node`，`run/node.sock`、`run/tmux.sock` 改放到 `~/.trizano/run/<目录哈希>/`，`orch/s.sock` 另放一个这样的目录；hub 的 `ssh/` 同理。其余文件位置不变。
+
 SSH 与 WSL 节点在远端机器的 `<remote-dir>`（默认 `~/.trizano`）下分为两块：`bin/<build>/trizano-h3` 放不可变版本程序，`node/` 即上述节点状态目录。
+
+## 一键安装
+
+在 Linux、macOS 或 Windows 上部署 Trizano，最简单的方式是直接运行 GitHub Release 里的统一安装脚本。
+
+### Linux 与 macOS（`setup.sh`）
+
+```bash
+curl -fsSL https://github.com/1molchuan/Trizano/releases/latest/download/setup.sh | sh
+```
+
+在交互式终端运行时，`setup.sh` 会询问这台机器承担的角色，并只下载该角色必需的最小产物：
+- **Hub + 本机节点**（`--role hub`）、**纯入口**（`--role entry`）或**备用入口**（`--role join`）：下载 `trizano_<版本>_<os>_<arch>.tar.gz`，按 `SHA256SUMS` 校验后原子替换到 `~/.trizano/app/`，在 `~/.local/bin/` 建立软链，然后进入 `trizano-carbon setup`。
+- **反向节点**（`--role node`）：只下载单独的 `trizano-h3_<os>_<arch>` 到 `~/.trizano/app/trizano-h3`，校验 `SHA256SUMS`，在 `~/.local/bin/trizano-h3` 建立软链，然后进入 `trizano-h3 setup`。
+
+无人值守 / 脚本参数示例：
+
+```bash
+# 反向节点：预填 Hub 地址并跳过交互提问
+curl -fsSL https://github.com/1molchuan/Trizano/releases/latest/download/setup.sh \
+  | sh -s -- --role node --hub https://code.example.com --yes
+
+# 指定版本，并将 -- 之后的参数原样传给配置向导
+curl -fsSL https://github.com/1molchuan/Trizano/releases/latest/download/setup.sh \
+  | sh -s -- --role entry --version v0.11.0 --yes -- --origin https://code.example.com
+```
+
+### Windows 反向节点（`setup.ps1`）
+
+```powershell
+$env:TRIZANO_HUB="https://code.example.com"; irm https://github.com/1molchuan/Trizano/releases/latest/download/setup.ps1 | iex
+```
+
+`setup.ps1` 下载 `trizano-h3_windows_<arch>.exe`，按 `SHA256SUMS` 校验后安装到 `%LOCALAPPDATA%\Trizano\bin\`、加入当前用户 `PATH`，再启动 `trizano-h3 setup`（全程无需管理员权限）。
 
 ## 获取程序
 
-从 v0.10.0 起，每个版本的 GitHub Release 里都有 Hub 包：`trizano_<版本>_linux_amd64.tar.gz`、`linux_arm64`、`darwin_arm64`、`darwin_amd64`。包里有 `trizano-carbon`、本机节点 `trizano-h3` 和 `dist/`（`trizano-h3_<os>_<arch>`，Hub 用它们给 SSH、WSL、Windows 和反向节点安装或升级节点程序）。三者要放在同一个目录：`trizano-carbon` 默认在自己旁边找 `trizano-h3` 和 `dist/`（对应 `--node-bin`、`--node-dist` 的默认值）。也可以从源码 `make build` 得到同样的 `bin/` 布局。
+每个版本的 GitHub Release 同时提供 Hub 归档包（`trizano_<版本>_linux_amd64.tar.gz`、`linux_arm64`、`darwin_arm64`、`darwin_amd64`）、6 个平台的独立节点程序（`trizano-h3_<os>_<arch>[.exe]`）、`setup.sh`、`setup.ps1` 以及覆盖全部产物的 `SHA256SUMS`。Hub 归档包含 `trizano-carbon`、本机节点 `trizano-h3` 和 `dist/`（`trizano-h3_<os>_<arch>`，Hub 用它们给 SSH、WSL、Windows 和反向节点安装或升级节点程序）。三者要放在同一个目录：`trizano-carbon` 默认在自己旁边找 `trizano-h3` 和 `dist/`（对应 `--node-bin`、`--node-dist` 的默认值）。也可以从源码 `make build` 得到同样的 `bin/` 布局。
 
-## 常驻服务模板
+## 常驻服务与日志
 
-仓库 `deploy/` 提供了 macOS（`launchd`）和 Linux（`systemd` 用户级单元）的常驻服务模板，按需复制并替换其中的域名与用户名即可。
+`trizano-carbon` 和 `trizano-h3` 都内置了 `service` 和 `logs` 子命令，用于管理当前用户态的常驻服务，无需 root 或管理员权限：
+
+```bash
+# Hub：启动参数放在 -- 之后写入服务单元
+trizano-carbon service install -- --origin https://code.example.com
+trizano-carbon service status
+trizano-carbon logs [-n 50] [-f]
+trizano-carbon service uninstall
+
+# 反向节点：固定注册为 `trizano-h3 serve`（可选 --root DIR）
+trizano-h3 service install [--root ~/.trizano/node]
+trizano-h3 service status
+trizano-h3 logs [-n 50] [-f]
+trizano-h3 service uninstall
+```
+
+重复执行 `service install` 会替换原有配置并重启服务。
+
+| 平台 | 服务后端 | 单元 / 任务路径 | 日志来源（`logs`） |
+|---|---|---|---|
+| **Linux** | `systemd --user` | `~/.config/systemd/user/<name>.service` | `journalctl --user -u <name>.service` |
+| **macOS** | `launchd`（`gui/<uid>`） | `~/Library/LaunchAgents/top.onemolchuan.<name>.plist` | `~/Library/Logs/Trizano/<name>.log` |
+| **Windows** | 计划任务（`ONLOGON`、`LIMITED`） | `\Trizano\<name>` | `~/.trizano/node/node.log`（Hub 为 `hub.log`） |
+
+Linux 上建议开启用户 linger（`sudo loginctl enable-linger "$USER"`）以确保退出 SSH 后服务继续运行；未开启时 `service status` 会给出提示。如果宿主环境没有 `systemd --user`，`service install` 会报错并打印可直接运行的前台命令。
+
+## 手动常驻服务模板
+
+如果需要自行维护或定制服务文件，仓库 `deploy/` 仍提供 macOS（`launchd`）和 Linux（`systemd` 用户级单元）的常驻服务模板，按需复制并替换其中的域名与用户名即可。
 
 ### macOS（`launchd`）
 
@@ -178,16 +242,15 @@ trizano-h3 join https://code.example.com [--title 机器名] [--root ~/.trizano/
 
 默认仅允许 `https://`（本机 loopback `localhost` / `127.0.0.1` / `::1` 例外）；局域网明文 HTTP 须显式传入 `--allow-insecure-http`。命令会生成 `<root>/node_key.pem`，校验并钉住 hub 身份公钥，打印 6 位验证码。
 2. **批准接入**：在已登录的 Web / 安卓端审批卡片中手动输入该 6 位码，或在 hub 本机运行 `trizano-carbon approve <6 位码>`。批准后节点将名册根与引导入口写入 `<root>/entries.json`（`0600`）。如果本机已钉住另一个 hub，重新 `join` 新 hub 前须先手动删除 `entries.json`。
-3. **启动并常驻**：运行 `trizano-h3 serve`（如指定过自定义目录加 `--root`）。Linux 上可直接复用 `deploy/systemd/trizano-h3.service` 模板：
+3. **启动并常驻**：运行 `trizano-h3 service install`（如指定过自定义目录加 `--root`），或按需使用 `deploy/systemd/trizano-h3.service` 模板手动配置：
 
 ```bash
-cp deploy/systemd/trizano-h3.service ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now trizano-h3.service
+trizano-h3 service install
+# Linux 上允许退出 SSH 后服务继续运行
 sudo loginctl enable-linger "$USER"
 ```
 
-旧版服务单元中的 `--connect` 参数已废弃（保留为空操作以兼容旧配置）；`serve` 会自动按 `entries.json` 与名册连接所有带地址的入口。
+`trizano-h3 serve` 启动时会检查 `<root>/bin/<build>/` 下是否有入口推送过的更新构建（双方都是发布版本时取版本号更高的，否则取最近安装且不是自身的构建）并自动切过去，服务重启不会回退到最初安装的旧程序。旧版服务单元中的 `--connect` 参数已废弃（保留为空操作以兼容旧配置）；`serve` 会自动按 `entries.json` 与名册连接所有带地址的入口。
 
 ## 备份与恢复
 

@@ -80,6 +80,15 @@ func (s fileService) ReadExternalFile(ctx context.Context, req *nodev1.ReadExter
 	return nil, err
 }
 
+// WriteExternalFile writes a text file in the agents' own directories.
+func (s fileService) WriteExternalFile(ctx context.Context, req *nodev1.WriteExternalFileRequest) (*nodev1.WriteExternalFileResponse, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+	}
+	return files.WriteExternal(home, req.Path, req.Text, req.ExpectedSha256, files.WritableAgentDirs(home))
+}
+
 func linkedWorktreeRoot(ctx context.Context, home, path string, wss []*nodev1.Workspace) string {
 	if path == "~" || strings.HasPrefix(path, "~/") {
 		path = filepath.Join(home, path[1:])

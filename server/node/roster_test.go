@@ -1,7 +1,6 @@
 package node
 
 import (
-	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -11,16 +10,12 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
-	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/timestamppb"
 
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 	"github.com/1molchuan/trizano/server/gen/trizano/node/v1/nodev1connect"
 	rosterv1 "github.com/1molchuan/trizano/server/gen/trizano/roster/v1"
-	"github.com/1molchuan/trizano/server/internal/nodeauth"
 	"github.com/1molchuan/trizano/server/internal/roster"
-	"github.com/1molchuan/trizano/server/node/store"
 )
 
 // The owner socket sets the root; the node takes in what it lacks, answers
@@ -229,62 +224,4 @@ func activeLink(n *Node) *bridgeLink {
 	n.bridge.mu.Lock()
 	defer n.bridge.mu.Unlock()
 	return n.bridge.links[""]
-}
-
-// TestRosterLegacyDomainClearedOnOpen verifies that opening a node clears
-// pre-v0.10.0 roster_statements while keeping roster_root in meta.
-// Remove after v0.10.0: tests one-time legacy roster domain migration.
-func TestRosterLegacyDomainClearedOnOpen(t *testing.T) {
-	layout := Layout{Root: t.TempDir()}
-	rootKey, root := newNodeKey(t)
-	now := timestamppb.New(time.Now())
-	body, err := proto.Marshal(&rosterv1.Statement{
-		Version:    roster.Version,
-		Epoch:      1,
-		CreateTime: now,
-		Kind: &rosterv1.Statement_EpochStart{EpochStart: &rosterv1.Epoch{
-			Members: []*rosterv1.Member{{Role: rosterv1.Role_ROLE_ENTRY, Id: "home", PublicKey: root, CreateTime: now}},
-		}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	sig, err := nodeauth.Sign(rootKey, roster.LegacyStatementContext+string(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	v, err := roster.VerifyLegacy(&rosterv1.Signed{Body: body, Signer: root, Signature: sig})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	st, err := store.Open(layout.DB())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := st.SetMeta(rosterRootKey, root); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.AddRosterStatement(v.ID[:], v.Signed); err != nil {
-		t.Fatal(err)
-	}
-	st.Close()
-
-	n := openNode(t, layout.Root, newAgentLog())
-	t.Cleanup(func() { n.Close() })
-
-	stmts, err := n.store.RosterStatements()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(stmts) != 0 {
-		t.Fatalf("roster_statements = %d, want 0 after clearing legacy statements", len(stmts))
-	}
-	gotRoot, err := n.store.Meta(rosterRootKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(gotRoot, root) {
-		t.Fatalf("roster_root changed or missing after clearing legacy statements")
-	}
 }

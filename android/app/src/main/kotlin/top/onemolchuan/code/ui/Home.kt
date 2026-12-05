@@ -40,8 +40,9 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -62,6 +63,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +73,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -91,22 +94,31 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.connectrpc.getOrThrow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import trizano.hub.v1.EnrollmentRole
 import trizano.hub.v1.NodeEnrollment
-import trizano.hub.v1.NodeKind
 import trizano.hub.v1.NodeState
 import trizano.hub.v1.Pairing
 import trizano.hub.v1.decideNodeEnrollmentRequest
 import trizano.hub.v1.decidePairingRequest
+import trizano.node.v1.Item
+import trizano.node.v1.PromptKind
+import trizano.node.v1.PromptState
 import trizano.node.v1.Session
 import trizano.node.v1.SessionState
 import top.onemolchuan.code.TrizanoApp
 import top.onemolchuan.code.auth.Standing
+import top.onemolchuan.code.state.AggregateStatus
 import top.onemolchuan.code.state.AppState
 import top.onemolchuan.code.state.NodeData
 import top.onemolchuan.code.state.Store
 import top.onemolchuan.code.state.Stream
+import top.onemolchuan.code.state.aggregateSessionStatus
+import top.onemolchuan.code.state.elapsedTurnSeconds
+import top.onemolchuan.code.state.formatLiveDuration
+import top.onemolchuan.code.state.isUnseenCompletion
+import top.onemolchuan.code.state.timelineKey
 
 enum class UsageTab { USAGE, SERVERS }
 
@@ -121,12 +133,22 @@ sealed interface Route {
         val initialTab: WorkspaceToolTab = WorkspaceToolTab.DIFF,
         val initialFilePath: String? = null,
     ) : Route
+    data class Knowledge(
+        val nodeId: String,
+        val workspace: String,
+        val workspaceTitle: String,
+        val sessionName: String? = null,
+        val initialTab: KnowledgeTab = KnowledgeTab.NOTES,
+        val initialItemName: String? = null,
+    ) : Route
     data class Preview(
         val nodeId: String,
         val sessionName: String,
         val port: Int,
         val title: String = "",
     ) : Route
+    data object Settings : Route
+    data object About : Route
     data object Devices : Route
     data class Usage(val tab: UsageTab = UsageTab.USAGE, val initialNodeId: String? = null) : Route
 }
@@ -154,6 +176,9 @@ private enum class HomeViewMode { STATUS, MACHINE }
 fun SignedInApp(app: TrizanoApp, standing: Standing.SignedIn, store: Store) {
     val account = app.account
     val state by store.state.collectAsStateWithLifecycle()
+    val seenRevs by app.seen.revs.collectAsStateWithLifecycle()
+    val updateState by app.updater.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { app.updater.checkOnStartup() }
     val stack = remember { mutableStateListOf<Route>(Route.Home) }
     val nav = remember(stack) { Nav(stack) }
     val opening by app.opening.collectAsStateWithLifecycle()
@@ -184,11 +209,13 @@ fun SignedInApp(app: TrizanoApp, standing: Standing.SignedIn, store: Store) {
 
     CompositionLocalProvider(
         LocalSnackbar provides snackbar,
+        LocalSeenStore provides app.seen,
+        LocalSeenRevs provides seenRevs,
         LocalOpenAppearance provides { showAppearance = true },
     ) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             when (val route = nav.current) {
-                Route.Home -> HomeScreen(store, state, standing, nav)
+                Route.Home -> HomeScreen(store, state, standing, updateState.badgeVersion != null, nav)
                 is Route.Session -> key(route.nodeId, route.name) {
                     SessionScreen(store, standing.hub, state, route.nodeId, route.name, nav)
                 }
@@ -198,9 +225,14 @@ fun SignedInApp(app: TrizanoApp, standing: Standing.SignedIn, store: Store) {
                 is Route.WorkspaceTools -> key(route.nodeId, route.workspace, route.initialTab, route.initialFilePath) {
                     WorkspaceToolsScreen(standing.hub, route, nav)
                 }
+                is Route.Knowledge -> key(route.nodeId, route.workspace, route.sessionName, route.initialTab, route.initialItemName) {
+                    KnowledgeScreen(store, standing.hub, state, route, app.scope, nav)
+                }
                 is Route.Preview -> key(route.nodeId, route.sessionName, route.port) {
                     PreviewScreen(store, standing.hub, state, route, nav)
                 }
+                Route.Settings -> SettingsScreen(account, state, app.updater, nav)
+                Route.About -> AboutUpdateScreen(account, state, app.updater, nav)
                 Route.Devices -> DevicesScreen(account, standing, nav)
                 is Route.Usage -> UsageScreen(standing.hub, state, route, nav)
             }
@@ -212,7 +244,13 @@ fun SignedInApp(app: TrizanoApp, standing: Standing.SignedIn, store: Store) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HomeScreen(store: Store, state: AppState, standing: Standing.SignedIn, nav: Nav) {
+private fun HomeScreen(
+    store: Store,
+    state: AppState,
+    standing: Standing.SignedIn,
+    hasUpdateBadge: Boolean,
+    nav: Nav,
+) {
     val extra = LocalExtra.current
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
@@ -280,13 +318,26 @@ private fun HomeScreen(store: Store, state: AppState, standing: Standing.SignedI
                     containerColor = extra.raised,
                     borderColor = extra.ring,
                 )
-                RoundIconBtn(
-                    icon = Icons.Filled.Lock,
-                    contentDescription = "设备与登录",
-                    onClick = { nav.push(Route.Devices) },
-                    size = 38.dp,
-                    iconSize = 18.dp,
-                )
+                Box {
+                    RoundIconBtn(
+                        icon = Icons.Filled.Settings,
+                        contentDescription = "设置",
+                        onClick = { nav.push(Route.Settings) },
+                        size = 38.dp,
+                        iconSize = 18.dp,
+                    )
+                    if (hasUpdateBadge) {
+                        Box(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 3.dp, end = 3.dp)
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(extra.clay)
+                                .border(1.5.dp, extra.raised, CircleShape),
+                        )
+                    }
+                }
             }
 
             // Sessions pane with pull-to-refresh animated Clawd crab
@@ -334,6 +385,9 @@ private fun HomeScreen(store: Store, state: AppState, standing: Standing.SignedI
                     currentSessionName = null,
                     onOpenSession = { nid, name -> nav.push(Route.Session(nid, name)) },
                     onNewSession = { nid, ws -> nav.push(Route.NewSession(nid, ws)) },
+                    onOpenKnowledge = { nid, ws, title ->
+                        nav.push(Route.Knowledge(nid, ws, title))
+                    },
                     onOpenWorkspace = { nid, ws, title ->
                         nav.push(Route.WorkspaceTools(nid, ws, title, WorkspaceToolTab.FILES))
                     },
@@ -517,18 +571,37 @@ private fun SessionsPane(
     currentSessionName: String?,
     onOpenSession: (nodeId: String, sessionName: String) -> Unit,
     onNewSession: (nodeId: String?, workspace: String?) -> Unit,
+    onOpenKnowledge: ((nodeId: String, workspace: String, title: String) -> Unit)? = null,
     onOpenWorkspace: ((nodeId: String, workspace: String, title: String) -> Unit)? = null,
     onOpenServer: ((nodeId: String) -> Unit)? = null,
 ) {
     val extra = LocalExtra.current
+    val seenRevs = LocalSeenRevs.current
     var query by rememberSaveable { mutableStateOf("") }
     var viewMode by rememberSaveable { mutableStateOf(HomeViewMode.STATUS) }
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
+    val collapsedWorkspaces = remember { mutableStateMapOf<String, Boolean>() }
     val tree = remember(state.nodes) { buildSessionTree(state.nodes) }
 
-    val allFlat = remember(state.nodes) {
+    val hasLiveRunning = remember(state.nodes) {
+        state.nodes.values.any { data ->
+            data.node.state == NodeState.NODE_STATE_ONLINE &&
+                data.sessions.values.any { !it.hasArchiveTime() && !it.attention && it.state == SessionState.SESSION_STATE_RUNNING && it.hasTurnStartTime() }
+        }
+    }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(hasLiveRunning) {
+        if (!hasLiveRunning) return@LaunchedEffect
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            delay(1_000L)
+        }
+    }
+
+    val allFlat = remember(state.nodes, seenRevs) {
         buildList {
             for ((nid, data) in state.nodes) {
+                val online = data.node.state == NodeState.NODE_STATE_ONLINE
                 for (s in data.sessions.values) {
                     if (!s.hasArchiveTime()) {
                         add(
@@ -536,6 +609,7 @@ private fun SessionsPane(
                                 nodeId = nid,
                                 nodeTitle = data.node.title,
                                 workspaceTitle = data.workspaces[s.workspace]?.title.orEmpty(),
+                                online = online,
                                 session = s,
                             ),
                         )
@@ -543,8 +617,9 @@ private fun SessionsPane(
                 }
             }
         }.sortedWith(
-            compareByDescending<FlatSession> { it.session.attention }
-                .thenByDescending { it.session.state == SessionState.SESSION_STATE_RUNNING }
+            compareByDescending<FlatSession> { it.online && it.session.attention }
+                .thenByDescending { it.online && it.session.state == SessionState.SESSION_STATE_RUNNING }
+                .thenByDescending { it.online && isUnseenCompletion(it.session, seenRevs[timelineKey(it.nodeId, it.session.name)]) }
                 .thenByDescending { it.session.pinned }
                 .thenByDescending { it.session.updateTime.seconds },
         )
@@ -626,7 +701,7 @@ private fun SessionsPane(
                 top = 4.dp,
                 bottom = if (drawer) 16.dp else 96.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (!drawer && standing != null) {
                 items(state.pairings, key = { "pair:${it.pairing}" }) { PairingCard(standing, it) }
@@ -646,9 +721,9 @@ private fun SessionsPane(
             }
 
             if (trimmedQuery.isNotEmpty() || viewMode == HomeViewMode.STATUS) {
-                val waiting = filteredFlat.filter { it.session.attention }
-                val running = filteredFlat.filter { !it.session.attention && it.session.state == SessionState.SESSION_STATE_RUNNING }
-                val recent = filteredFlat.filter { !it.session.attention && it.session.state != SessionState.SESSION_STATE_RUNNING }
+                val waiting = filteredFlat.filter { it.online && it.session.attention }
+                val running = filteredFlat.filter { it.online && !it.session.attention && it.session.state == SessionState.SESSION_STATE_RUNNING }
+                val recent = filteredFlat.filter { !it.online || (!it.session.attention && it.session.state != SessionState.SESSION_STATE_RUNNING) }
 
                 if (filteredFlat.isEmpty()) {
                     item(key = "empty-inbox") {
@@ -663,10 +738,14 @@ private fun SessionsPane(
                         item(key = "grp-waiting") {
                             SurfaceGroup {
                                 waiting.forEachIndexed { idx, item ->
-                                    if (idx > 0) GroupDivider(58.dp)
+                                    if (idx > 0) GroupDivider(60.dp)
                                     SessionCardRow(
                                         session = item.session,
-                                        subtitle = buildSessionMetaLine(item.session, item.nodeTitle, item.workspaceTitle),
+                                        subtitle = formatSessionPlace(item.nodeTitle, item.workspaceTitle),
+                                        online = item.online,
+                                        unseen = false,
+                                        promptKind = pendingPromptKind(state.timelines[timelineKey(item.nodeId, item.session.name)]?.items),
+                                        nowMs = nowMs,
                                         selected = item.nodeId == currentNodeId && item.session.name == currentSessionName,
                                         onClick = { onOpenSession(item.nodeId, item.session.name) },
                                     )
@@ -679,10 +758,14 @@ private fun SessionsPane(
                         item(key = "grp-running") {
                             SurfaceGroup {
                                 running.forEachIndexed { idx, item ->
-                                    if (idx > 0) GroupDivider(58.dp)
+                                    if (idx > 0) GroupDivider(60.dp)
                                     SessionCardRow(
                                         session = item.session,
-                                        subtitle = buildSessionMetaLine(item.session, item.nodeTitle, item.workspaceTitle),
+                                        subtitle = formatSessionPlace(item.nodeTitle, item.workspaceTitle),
+                                        online = item.online,
+                                        unseen = false,
+                                        promptKind = null,
+                                        nowMs = nowMs,
                                         selected = item.nodeId == currentNodeId && item.session.name == currentSessionName,
                                         onClick = { onOpenSession(item.nodeId, item.session.name) },
                                     )
@@ -695,10 +778,15 @@ private fun SessionsPane(
                         item(key = "grp-recent") {
                             SurfaceGroup {
                                 recent.forEachIndexed { idx, item ->
-                                    if (idx > 0) GroupDivider(58.dp)
+                                    if (idx > 0) GroupDivider(60.dp)
+                                    val unseen = item.online && isUnseenCompletion(item.session, seenRevs[timelineKey(item.nodeId, item.session.name)])
                                     SessionCardRow(
                                         session = item.session,
-                                        subtitle = buildSessionMetaLine(item.session, item.nodeTitle, item.workspaceTitle),
+                                        subtitle = formatSessionPlace(item.nodeTitle, item.workspaceTitle),
+                                        online = item.online,
+                                        unseen = unseen,
+                                        promptKind = null,
+                                        nowMs = nowMs,
                                         selected = item.nodeId == currentNodeId && item.session.name == currentSessionName,
                                         onClick = { onOpenSession(item.nodeId, item.session.name) },
                                     )
@@ -710,36 +798,75 @@ private fun SessionsPane(
             } else {
                 // Machine & workspace hierarchy view
                 for ((id, data) in state.nodes) {
-                    item(key = "node:$id") { NodeHeaderCard(data, onClick = onOpenServer?.let { fn -> { fn(id) } }) }
+                    val nodeOnline = data.node.state == NodeState.NODE_STATE_ONLINE
+                    val activeSessions = data.sessions.values.filter { !it.hasArchiveTime() }
+                    item(key = "node:$id") {
+                        NodeHeaderCard(
+                            data = data,
+                            sessionCount = activeSessions.size,
+                            onClick = onOpenServer?.let { fn -> { fn(id) } },
+                        )
+                    }
                     val workspaces = data.workspaces.values.sortedBy { it.createTime.seconds }
-                    val roots = data.sessions.values
-                        .filter { !it.hasArchiveTime() && "$id/${it.name}" !in tree.nested }
+                    val roots = activeSessions
+                        .filter { "$id/${it.name}" !in tree.nested }
                         .sortedWith(compareByDescending<Session> { it.pinned }.thenByDescending { it.updateTime.seconds })
                         .groupBy { it.workspace }
                     for (ws in workspaces) {
+                        val wsKey = "$id:${ws.name}"
+                        val wsCollapsed = collapsedWorkspaces[wsKey] == true
+                        val wsSessions = activeSessions.filter { it.workspace == ws.name }
                         val rows = flattenWorkspaceTree(id, roots[ws.name].orEmpty(), tree, expanded)
-                        item(key = "ws-card:$id:${ws.name}") {
-                            SurfaceGroup {
+                        val aggregate = if (wsCollapsed && nodeOnline) {
+                            aggregateSessionStatus(wsSessions) { s ->
+                                isUnseenCompletion(s, seenRevs[timelineKey(id, s.name)])
+                            }
+                        } else {
+                            null
+                        }
+                        val workingStart = if (aggregate == AggregateStatus.WORKING) {
+                            wsSessions
+                                .filter { !it.attention && it.state == SessionState.SESSION_STATE_RUNNING && it.hasTurnStartTime() }
+                                .minByOrNull { it.turnStartTime.seconds }
+                                ?.turnStartTime
+                        } else {
+                            null
+                        }
+                        item(key = "ws-card:$wsKey") {
+                            SurfaceGroup(modifier = if (!nodeOnline) Modifier.alpha(0.52f) else Modifier) {
                                 WorkspaceHeaderRow(
                                     title = ws.title,
                                     path = ws.path,
-                                    onInspect = onOpenWorkspace?.let { fn -> { fn(id, ws.name, ws.title) } },
+                                    sessionCount = wsSessions.size,
+                                    collapsed = wsCollapsed,
+                                    aggregate = aggregate,
+                                    workingElapsed = workingStart?.let { elapsedTurnSeconds(it, nowMs)?.let(::formatLiveDuration) },
+                                    onToggleCollapse = { collapsedWorkspaces[wsKey] = !wsCollapsed },
+                                    onOpenKnowledge = onOpenKnowledge?.let { fn -> { fn(id, ws.name, ws.title) } },
+                                    onOpenFiles = onOpenWorkspace?.let { fn -> { fn(id, ws.name, ws.title) } },
                                     onNew = { onNewSession(id, ws.name) },
                                 )
-                                if (rows.isNotEmpty()) {
+                                if (!wsCollapsed && rows.isNotEmpty()) {
                                     GroupDivider(0.dp)
                                     rows.forEachIndexed { idx, row ->
-                                        if (idx > 0) GroupDivider(58.dp)
-                                        val nodeTitle = if (row.nodeId != id) state.nodes[row.nodeId]?.node?.title ?: row.nodeId else null
+                                        if (idx > 0) GroupDivider(60.dp)
+                                        val rowNodeData = state.nodes[row.nodeId]
+                                        val rowOnline = rowNodeData?.node?.state == NodeState.NODE_STATE_ONLINE
+                                        val rowNodeTitle = rowNodeData?.node?.title ?: row.nodeId
+                                        val rowWsTitle = rowNodeData?.workspaces?.get(row.session.workspace)?.title ?: ws.title
                                         val isOpen = isParentExpanded(row.key, row.childStats, expanded)
+                                        val unseen = rowOnline && isUnseenCompletion(row.session, seenRevs[timelineKey(row.nodeId, row.session.name)])
                                         SessionCardRow(
                                             session = row.session,
-                                            subtitle = buildTreeMetaLine(row.session, nodeTitle, row.childStats, isOpen),
+                                            subtitle = formatSessionPlace(rowNodeTitle, rowWsTitle),
+                                            online = rowOnline,
+                                            unseen = unseen,
+                                            promptKind = if (row.session.attention) pendingPromptKind(state.timelines[timelineKey(row.nodeId, row.session.name)]?.items) else null,
+                                            nowMs = nowMs,
                                             selected = row.nodeId == currentNodeId && row.session.name == currentSessionName,
                                             depth = row.depth,
                                             hasChildren = row.childStats != null,
                                             expanded = isOpen,
-                                            warningMeta = row.childStats != null && row.childStats.waiting > 0 && !isOpen,
                                             onToggleExpand = if (row.childStats != null) {
                                                 { expanded[row.key] = !isOpen }
                                             } else {
@@ -752,7 +879,7 @@ private fun SessionsPane(
                             }
                         }
                     }
-                    if (data.node.state == NodeState.NODE_STATE_ONLINE && workspaces.isEmpty()) {
+                    if (nodeOnline && workspaces.isEmpty()) {
                         item(key = "empty:$id") {
                             Muted("还没有工作区，可在 Web 面板添加目录。", Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
                         }
@@ -772,6 +899,7 @@ private data class FlatSession(
     val nodeId: String,
     val nodeTitle: String,
     val workspaceTitle: String,
+    val online: Boolean,
     val session: Session,
 )
 
@@ -874,39 +1002,11 @@ internal fun compactModelLabel(raw: String): String {
         .replace(Regex("-20\\d{6}$"), "")
 }
 
-private fun buildSessionMetaLine(session: Session, nodeTitle: String, workspaceTitle: String): String = buildList {
-    add(agentShortName(session.agent))
-    val loc = listOf(nodeTitle, workspaceTitle).filter { it.isNotBlank() }.joinToString(" / ")
-    if (loc.isNotBlank()) add(loc)
-    val model = compactModelLabel(session.resolvedModel.ifBlank { session.model })
-    if (model.isNotBlank()) add(model)
-    if (session.hasContext() && session.context.windowTokens > 0 && session.context.usedTokens > 0) {
-        val pct = ((session.context.usedTokens * 100) / session.context.windowTokens).coerceIn(0, 100)
-        add("${pct}%")
-    }
-    if (session.worktreeBranch.isNotBlank()) add("⎇ ${session.worktreeBranch}")
-}.joinToString(" · ")
+private fun formatSessionPlace(nodeTitle: String, workspaceTitle: String): String =
+    listOf(nodeTitle, workspaceTitle).filter { it.isNotBlank() }.joinToString(" / ")
 
-private fun buildTreeMetaLine(
-    session: Session,
-    remoteNodeTitle: String?,
-    childStats: ChildStats?,
-    expanded: Boolean,
-): String = buildList {
-    add(agentShortName(session.agent))
-    val model = compactModelLabel(session.resolvedModel.ifBlank { session.model })
-    if (model.isNotBlank()) add(model)
-    if (remoteNodeTitle != null) add(remoteNodeTitle)
-    if (session.worktreeBranch.isNotBlank()) add("⎇ ${session.worktreeBranch}")
-    if (childStats != null && !expanded) {
-        val detail = buildString {
-            append("${childStats.total} 子会话")
-            if (childStats.waiting > 0) append(" · ${childStats.waiting} 待处理")
-            if (childStats.running > 0) append(" · ${childStats.running} 运行中")
-        }
-        add(detail)
-    }
-}.joinToString(" · ")
+private fun pendingPromptKind(items: List<Item>?): PromptKind? =
+    items?.lastOrNull { it.bodyCase == Item.BodyCase.PROMPT && it.prompt.state == PromptState.PROMPT_STATE_PENDING }?.prompt?.kind
 
 @Composable
 private fun InboxSectionHeader(title: String, count: Int, dotColor: Color?) {
@@ -968,24 +1068,15 @@ private fun StreamDot(stream: Stream) {
     Box(Modifier.semantics { contentDescription = label }) { Dot(color, 7.dp) }
 }
 
-private fun nodeKindLabel(kind: NodeKind, entryHost: Boolean, transport: String): String = when (kind) {
-    NodeKind.NODE_KIND_LOCAL -> "本机"
-    NodeKind.NODE_KIND_REVERSE -> "主动接入"
-    NodeKind.NODE_KIND_SSH -> "SSH"
-    else -> when {
-        entryHost -> "本机"
-        transport == "reverse" -> "主动接入"
-        else -> "SSH"
-    }
-}
-
 @Composable
-private fun NodeHeaderCard(data: NodeData, onClick: (() -> Unit)? = null) {
+private fun NodeHeaderCard(data: NodeData, sessionCount: Int, onClick: (() -> Unit)? = null) {
     val node = data.node
     val extra = LocalExtra.current
+    val offline = node.state == NodeState.NODE_STATE_OFFLINE
     Column(
         Modifier
             .fillMaxWidth()
+            .then(if (offline) Modifier.alpha(0.55f) else Modifier)
             .then(
                 if (onClick != null) {
                     Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick)
@@ -993,7 +1084,7 @@ private fun NodeHeaderCard(data: NodeData, onClick: (() -> Unit)? = null) {
                     Modifier
                 },
             )
-            .padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 2.dp),
+            .padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 0.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         Row(
@@ -1007,50 +1098,35 @@ private fun NodeHeaderCard(data: NodeData, onClick: (() -> Unit)? = null) {
                 else -> Dot(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), 7.dp)
             }
             Text(
-                node.title,
+                when (node.state) {
+                    NodeState.NODE_STATE_OFFLINE -> "${node.title} · 离线"
+                    NodeState.NODE_STATE_ONLINE -> "${node.title} · $sessionCount"
+                    else -> node.title
+                },
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = if (offline) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
-            )
-            Text(
-                nodeKindLabel(node.kind, node.entryHost, node.transport),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(extra.chip)
-                    .padding(horizontal = 7.dp, vertical = 1.dp),
             )
             when (node.state) {
                 NodeState.NODE_STATE_CONNECTING -> Muted("${node.phase}…")
                 NodeState.NODE_STATE_OFFLINE -> {
                     if (node.error.isNotBlank()) {
                         Text(node.error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    } else {
-                        Muted("离线")
                     }
                 }
                 else -> {}
             }
         }
         val update = pendingUpdate(node)
-        val detailParts = buildList {
-            if (update != null) add(update)
-            if (node.state == NodeState.NODE_STATE_OFFLINE && node.hasLastSeenTime()) {
-                add("上次在线于 ${ago(node.lastSeenTime)}")
-            }
-            if (node.keyFingerprint.isNotBlank()) add(node.keyFingerprint)
-        }
-        if (detailParts.isNotEmpty()) {
+        if (update != null) {
             Text(
-                detailParts.joinToString(" · "),
+                update,
                 style = MaterialTheme.typography.labelSmall,
-                fontFamily = if (node.keyFingerprint.isNotBlank()) FontFamily.Monospace else FontFamily.Default,
-                color = if (update != null) extra.warning else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
+                color = extra.warning,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -1058,27 +1134,131 @@ private fun NodeHeaderCard(data: NodeData, onClick: (() -> Unit)? = null) {
 }
 
 @Composable
-private fun WorkspaceHeaderRow(title: String, path: String, onInspect: (() -> Unit)? = null, onNew: () -> Unit) {
+private fun WorkspaceHeaderRow(
+    title: String,
+    path: String,
+    sessionCount: Int,
+    collapsed: Boolean,
+    aggregate: AggregateStatus?,
+    workingElapsed: String?,
+    onToggleCollapse: () -> Unit,
+    onOpenKnowledge: (() -> Unit)? = null,
+    onOpenFiles: (() -> Unit)? = null,
+    onNew: () -> Unit,
+) {
+    val extra = LocalExtra.current
+    // The arrow folds the workspace; its name and path open its files, as before folding existed.
     Row(
         Modifier
             .fillMaxWidth()
-            .then(if (onInspect != null) Modifier.clickable(onClick = onInspect) else Modifier)
-            .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = 4.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(path, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box(
+            Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onToggleCollapse),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (collapsed) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown,
+                contentDescription = if (collapsed) "展开工作区" else "折叠工作区",
+                modifier = Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
-        RoundIconBtn(
-            icon = Icons.Filled.Add,
-            contentDescription = "在 $title 新建会话",
-            onClick = onNew,
-            size = 34.dp,
-            iconSize = 18.dp,
-            flat = true,
-            tint = MaterialTheme.colorScheme.primary,
+        Column(
+            Modifier
+                .weight(1f)
+                .clickable(onClick = onOpenFiles ?: onToggleCollapse)
+                .padding(vertical = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                if (collapsed) "$sessionCount 个会话" else path,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (collapsed) {
+            when (aggregate) {
+                AggregateStatus.ATTENTION -> StatusBadge("待处理", extra.warning)
+                AggregateStatus.WORKING -> LiveDurationBadge(workingElapsed ?: "运行中")
+                AggregateStatus.UNSEEN -> StatusBadge("已完成", extra.success)
+                null -> {}
+            }
+        } else {
+            if (onOpenKnowledge != null) {
+                PillChip(
+                    label = "知识",
+                    onClick = onOpenKnowledge,
+                    leading = {
+                        Icon(
+                            Icons.Outlined.Description,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    containerColor = extra.raised,
+                    borderColor = extra.ring,
+                )
+            }
+            RoundIconBtn(
+                icon = Icons.Filled.Add,
+                contentDescription = "在 $title 新建会话",
+                onClick = onNew,
+                size = 34.dp,
+                iconSize = 18.dp,
+                flat = true,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatusBadge(
+    label: String,
+    tint: Color,
+    container: Color = tint.copy(alpha = 0.14f),
+) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = tint,
+        maxLines = 1,
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(container)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+    )
+}
+
+@Composable
+private fun LiveDurationBadge(label: String) {
+    val primary = MaterialTheme.colorScheme.primary
+    Row(
+        Modifier
+            .clip(CircleShape)
+            .background(primary.copy(alpha = 0.14f))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Dot(primary, 6.dp)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = primary,
+            maxLines = 1,
         )
     }
 }
@@ -1087,28 +1267,34 @@ private fun WorkspaceHeaderRow(title: String, path: String, onInspect: (() -> Un
 private fun SessionCardRow(
     session: Session,
     subtitle: String,
+    online: Boolean,
+    unseen: Boolean,
+    promptKind: PromptKind?,
+    nowMs: Long,
     selected: Boolean,
     depth: Int = 0,
     hasChildren: Boolean = false,
     expanded: Boolean = false,
-    warningMeta: Boolean = false,
     onToggleExpand: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val extra = LocalExtra.current
-    val running = session.state == SessionState.SESSION_STATE_RUNNING
-    val failed = session.state == SessionState.SESSION_STATE_FAILED
+    val running = online && session.state == SessionState.SESSION_STATE_RUNNING
+    val attention = online && session.attention
+    val failed = online && session.state == SessionState.SESSION_STATE_FAILED
+    val bold = attention || running || unseen
     val startPad = (14 + depth * 16).dp
     val rowBg = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else Color.Transparent
 
     Row(
         Modifier
             .fillMaxWidth()
+            .then(if (!online) Modifier.alpha(0.50f) else Modifier)
             .background(rowBg)
             .clickable(onClick = onClick)
-            .padding(start = startPad, end = 14.dp, top = 11.dp, bottom = 11.dp),
+            .padding(start = startPad, end = 14.dp, top = 13.dp, bottom = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(11.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (hasChildren && onToggleExpand != null) {
             Box(Modifier.size(22.dp).clickable(onClick = onToggleExpand), contentAlignment = Alignment.Center) {
@@ -1123,33 +1309,33 @@ private fun SessionCardRow(
             Text("└", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.outline)
         }
 
-        // Brand emblem container: running Claude shows walking animated Clawd crab!
+        // Brand emblem container: animated Clawd only when online and active.
         Box(
             Modifier
                 .size(36.dp)
                 .clip(RoundedCornerShape(11.dp))
                 .background(
                     when {
-                        session.attention -> extra.warning.copy(alpha = 0.14f)
+                        attention -> extra.warning.copy(alpha = 0.14f)
                         isClaudeAgent(session.agent) && running -> extra.clay.copy(alpha = 0.14f)
                         else -> extra.chip
                     },
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            if (isClaudeAgent(session.agent) && (running || session.attention)) {
+            if (isClaudeAgent(session.agent) && (running || attention)) {
                 Clawd(
                     pose = "walk",
                     unit = ClawdSize.Mark,
                 )
             } else {
-                AgentBrandIcon(agent = session.agent, size = 21.dp)
+                AgentBrandIcon(agent = session.agent, size = 20.dp)
             }
         }
 
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (session.titleGenerating) {
+                if (online && session.titleGenerating) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(11.dp),
                         strokeWidth = 1.5.dp,
@@ -1162,43 +1348,43 @@ private fun SessionCardRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (session.attention || running) FontWeight.SemiBold else FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface.copy(
-                        alpha = if (session.titleGenerating) 0.72f else 1f,
-                    ),
+                    fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+                    color = when {
+                        bold -> MaterialTheme.colorScheme.onSurface
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }.copy(alpha = if (online && session.titleGenerating) 0.72f else 1f),
                 )
-                if (session.pinned) {
-                    Text(
-                        "置顶",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer)
-                            .padding(horizontal = 6.dp, vertical = 1.dp),
-                    )
-                }
             }
-            Text(
-                text = subtitle,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.labelSmall,
-                color = when {
-                    warningMeta -> extra.warning
-                    failed -> MaterialTheme.colorScheme.error
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                },
-            )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    text = subtitle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
 
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
+        when {
+            !online -> StatusBadge("离线", MaterialTheme.colorScheme.onSurfaceVariant, extra.chip)
+            attention -> when (promptKind) {
+                PromptKind.PROMPT_KIND_QUESTION -> StatusBadge("待回答", MaterialTheme.colorScheme.primary)
+                PromptKind.PROMPT_KIND_PLAN -> StatusBadge("计划待确认", MaterialTheme.colorScheme.primary)
+                PromptKind.PROMPT_KIND_TOOL_APPROVAL -> StatusBadge("待批准", extra.warning)
+                else -> StatusBadge("待处理", extra.warning)
+            }
+            running -> {
+                val elapsed = if (session.hasTurnStartTime()) elapsedTurnSeconds(session.turnStartTime, nowMs) else null
+                LiveDurationBadge(elapsed?.let(::formatLiveDuration) ?: "工作中")
+            }
+            failed -> StatusBadge("失败", MaterialTheme.colorScheme.error)
+            unseen -> StatusBadge("已完成", extra.success)
+            else -> Text(
                 text = ago(session.updateTime),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            SessionIndicator(session)
         }
     }
 }

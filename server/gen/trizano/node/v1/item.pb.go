@@ -957,8 +957,12 @@ type UserMessage struct {
 	Attachments []*Attachment          `protobuf:"bytes,2,rep,name=attachments,proto3" json:"attachments,omitempty"`
 	// Populated when this turn was auto-resumed by delegation watch callbacks.
 	WatchCallbacks []*WatchCallback `protobuf:"bytes,3,rep,name=watch_callbacks,json=watchCallbacks,proto3" json:"watch_callbacks,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Notes and plans whose text the node put before this message for the agent,
+	// because Session.knowledge_pins changed since the last message. Clients
+	// show them as compact pills, not their text.
+	Pinned        []*PinnedKnowledge `protobuf:"bytes,4,rep,name=pinned,proto3" json:"pinned,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UserMessage) Reset() {
@@ -1012,6 +1016,75 @@ func (x *UserMessage) GetWatchCallbacks() []*WatchCallback {
 	return nil
 }
 
+func (x *UserMessage) GetPinned() []*PinnedKnowledge {
+	if x != nil {
+		return x.Pinned
+	}
+	return nil
+}
+
+type PinnedKnowledge struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Resource name of the note or plan.
+	Name  string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	// False when it was detached: the agent was told to stop using it.
+	Attached      bool `protobuf:"varint,3,opt,name=attached,proto3" json:"attached,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PinnedKnowledge) Reset() {
+	*x = PinnedKnowledge{}
+	mi := &file_trizano_node_v1_item_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PinnedKnowledge) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PinnedKnowledge) ProtoMessage() {}
+
+func (x *PinnedKnowledge) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_item_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PinnedKnowledge.ProtoReflect.Descriptor instead.
+func (*PinnedKnowledge) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *PinnedKnowledge) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *PinnedKnowledge) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *PinnedKnowledge) GetAttached() bool {
+	if x != nil {
+		return x.Attached
+	}
+	return false
+}
+
 type WatchCallback struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	NodeId  string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
@@ -1033,7 +1106,7 @@ type WatchCallback struct {
 
 func (x *WatchCallback) Reset() {
 	*x = WatchCallback{}
-	mi := &file_trizano_node_v1_item_proto_msgTypes[2]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1045,7 +1118,7 @@ func (x *WatchCallback) String() string {
 func (*WatchCallback) ProtoMessage() {}
 
 func (x *WatchCallback) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_item_proto_msgTypes[2]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1058,7 +1131,7 @@ func (x *WatchCallback) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchCallback.ProtoReflect.Descriptor instead.
 func (*WatchCallback) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{2}
+	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *WatchCallback) GetNodeId() string {
@@ -1141,7 +1214,7 @@ type WatchPrompt struct {
 
 func (x *WatchPrompt) Reset() {
 	*x = WatchPrompt{}
-	mi := &file_trizano_node_v1_item_proto_msgTypes[3]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1153,7 +1226,7 @@ func (x *WatchPrompt) String() string {
 func (*WatchPrompt) ProtoMessage() {}
 
 func (x *WatchPrompt) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_item_proto_msgTypes[3]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1166,7 +1239,7 @@ func (x *WatchPrompt) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchPrompt.ProtoReflect.Descriptor instead.
 func (*WatchPrompt) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{3}
+	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *WatchPrompt) GetItemId() string {
@@ -1225,7 +1298,7 @@ type Attachment struct {
 
 func (x *Attachment) Reset() {
 	*x = Attachment{}
-	mi := &file_trizano_node_v1_item_proto_msgTypes[4]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1237,7 +1310,7 @@ func (x *Attachment) String() string {
 func (*Attachment) ProtoMessage() {}
 
 func (x *Attachment) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_item_proto_msgTypes[4]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1250,7 +1323,7 @@ func (x *Attachment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Attachment.ProtoReflect.Descriptor instead.
 func (*Attachment) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{4}
+	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *Attachment) GetId() string {
@@ -1294,7 +1367,7 @@ type AssistantText struct {
 
 func (x *AssistantText) Reset() {
 	*x = AssistantText{}
-	mi := &file_trizano_node_v1_item_proto_msgTypes[5]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1306,7 +1379,7 @@ func (x *AssistantText) String() string {
 func (*AssistantText) ProtoMessage() {}
 
 func (x *AssistantText) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_item_proto_msgTypes[5]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1319,7 +1392,7 @@ func (x *AssistantText) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AssistantText.ProtoReflect.Descriptor instead.
 func (*AssistantText) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{5}
+	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *AssistantText) GetText() string {
@@ -1357,7 +1430,7 @@ type Reasoning struct {
 
 func (x *Reasoning) Reset() {
 	*x = Reasoning{}
-	mi := &file_trizano_node_v1_item_proto_msgTypes[6]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1369,7 +1442,7 @@ func (x *Reasoning) String() string {
 func (*Reasoning) ProtoMessage() {}
 
 func (x *Reasoning) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_item_proto_msgTypes[6]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1382,7 +1455,7 @@ func (x *Reasoning) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Reasoning.ProtoReflect.Descriptor instead.
 func (*Reasoning) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{6}
+	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Reasoning) GetText() string {
@@ -1429,7 +1502,7 @@ type ToolCall struct {
 
 func (x *ToolCall) Reset() {
 	*x = ToolCall{}
-	mi := &file_trizano_node_v1_item_proto_msgTypes[7]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1441,7 +1514,7 @@ func (x *ToolCall) String() string {
 func (*ToolCall) ProtoMessage() {}
 
 func (x *ToolCall) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_item_proto_msgTypes[7]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1454,7 +1527,7 @@ func (x *ToolCall) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolCall.ProtoReflect.Descriptor instead.
 func (*ToolCall) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{7}
+	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ToolCall) GetName() string {
@@ -1566,7 +1639,7 @@ type ShellDetail struct {
 
 func (x *ShellDetail) Reset() {
 	*x = ShellDetail{}
-	mi := &file_trizano_node_v1_item_proto_msgTypes[8]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1578,7 +1651,7 @@ func (x *ShellDetail) String() string {
 func (*ShellDetail) ProtoMessage() {}
 
 func (x *ShellDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_item_proto_msgTypes[8]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1591,7 +1664,7 @@ func (x *ShellDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShellDetail.ProtoReflect.Descriptor instead.
 func (*ShellDetail) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{8}
+	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ShellDetail) GetCommand() string {
@@ -1624,7 +1697,7 @@ type FileChangesDetail struct {
 
 func (x *FileChangesDetail) Reset() {
 	*x = FileChangesDetail{}
-	mi := &file_trizano_node_v1_item_proto_msgTypes[9]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1636,7 +1709,7 @@ func (x *FileChangesDetail) String() string {
 func (*FileChangesDetail) ProtoMessage() {}
 
 func (x *FileChangesDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_item_proto_msgTypes[9]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1649,7 +1722,7 @@ func (x *FileChangesDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileChangesDetail.ProtoReflect.Descriptor instead.
 func (*FileChangesDetail) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{9}
+	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *FileChangesDetail) GetChanges() []*FileChange {
@@ -1670,7 +1743,7 @@ type FileChange struct {
 
 func (x *FileChange) Reset() {
 	*x = FileChange{}
-	mi := &file_trizano_node_v1_item_proto_msgTypes[10]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1682,7 +1755,7 @@ func (x *FileChange) String() string {
 func (*FileChange) ProtoMessage() {}
 
 func (x *FileChange) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_item_proto_msgTypes[10]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1695,7 +1768,7 @@ func (x *FileChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileChange.ProtoReflect.Descriptor instead.
 func (*FileChange) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{10}
+	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *FileChange) GetPath() string {
@@ -1752,7 +1825,7 @@ type SubagentDetail struct {
 
 func (x *SubagentDetail) Reset() {
 	*x = SubagentDetail{}
-	mi := &file_trizano_node_v1_item_proto_msgTypes[11]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1764,7 +1837,7 @@ func (x *SubagentDetail) String() string {
 func (*SubagentDetail) ProtoMessage() {}
 
 func (x *SubagentDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_item_proto_msgTypes[11]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1777,7 +1850,7 @@ func (x *SubagentDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubagentDetail.ProtoReflect.Descriptor instead.
 func (*SubagentDetail) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{11}
+	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *SubagentDetail) GetSubagentId() string {
@@ -1874,7 +1947,7 @@ type Prompt struct {
 
 func (x *Prompt) Reset() {
 	*x = Prompt{}
-	mi := &file_trizano_node_v1_item_proto_msgTypes[12]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1886,7 +1959,7 @@ func (x *Prompt) String() string {
 func (*Prompt) ProtoMessage() {}
 
 func (x *Prompt) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_item_proto_msgTypes[12]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1899,7 +1972,7 @@ func (x *Prompt) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Prompt.ProtoReflect.Descriptor instead.
 func (*Prompt) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{12}
+	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Prompt) GetKind() PromptKind {
@@ -1982,7 +2055,7 @@ type PromptQuestion struct {
 
 func (x *PromptQuestion) Reset() {
 	*x = PromptQuestion{}
-	mi := &file_trizano_node_v1_item_proto_msgTypes[13]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1994,7 +2067,7 @@ func (x *PromptQuestion) String() string {
 func (*PromptQuestion) ProtoMessage() {}
 
 func (x *PromptQuestion) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_item_proto_msgTypes[13]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2007,7 +2080,7 @@ func (x *PromptQuestion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PromptQuestion.ProtoReflect.Descriptor instead.
 func (*PromptQuestion) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{13}
+	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *PromptQuestion) GetHeader() string {
@@ -2062,7 +2135,7 @@ type PromptChoice struct {
 
 func (x *PromptChoice) Reset() {
 	*x = PromptChoice{}
-	mi := &file_trizano_node_v1_item_proto_msgTypes[14]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2074,7 +2147,7 @@ func (x *PromptChoice) String() string {
 func (*PromptChoice) ProtoMessage() {}
 
 func (x *PromptChoice) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_item_proto_msgTypes[14]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2087,7 +2160,7 @@ func (x *PromptChoice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PromptChoice.ProtoReflect.Descriptor instead.
 func (*PromptChoice) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{14}
+	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *PromptChoice) GetLabel() string {
@@ -2115,7 +2188,7 @@ type PromptOption struct {
 
 func (x *PromptOption) Reset() {
 	*x = PromptOption{}
-	mi := &file_trizano_node_v1_item_proto_msgTypes[15]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2127,7 +2200,7 @@ func (x *PromptOption) String() string {
 func (*PromptOption) ProtoMessage() {}
 
 func (x *PromptOption) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_item_proto_msgTypes[15]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2140,7 +2213,7 @@ func (x *PromptOption) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PromptOption.ProtoReflect.Descriptor instead.
 func (*PromptOption) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{15}
+	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *PromptOption) GetId() string {
@@ -2173,7 +2246,7 @@ type TodoList struct {
 
 func (x *TodoList) Reset() {
 	*x = TodoList{}
-	mi := &file_trizano_node_v1_item_proto_msgTypes[16]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2185,7 +2258,7 @@ func (x *TodoList) String() string {
 func (*TodoList) ProtoMessage() {}
 
 func (x *TodoList) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_item_proto_msgTypes[16]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2198,7 +2271,7 @@ func (x *TodoList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TodoList.ProtoReflect.Descriptor instead.
 func (*TodoList) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{16}
+	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *TodoList) GetTodos() []*Todo {
@@ -2218,7 +2291,7 @@ type Todo struct {
 
 func (x *Todo) Reset() {
 	*x = Todo{}
-	mi := &file_trizano_node_v1_item_proto_msgTypes[17]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2230,7 +2303,7 @@ func (x *Todo) String() string {
 func (*Todo) ProtoMessage() {}
 
 func (x *Todo) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_item_proto_msgTypes[17]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2243,7 +2316,7 @@ func (x *Todo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Todo.ProtoReflect.Descriptor instead.
 func (*Todo) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{17}
+	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *Todo) GetText() string {
@@ -2270,7 +2343,7 @@ type Notice struct {
 
 func (x *Notice) Reset() {
 	*x = Notice{}
-	mi := &file_trizano_node_v1_item_proto_msgTypes[18]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2282,7 +2355,7 @@ func (x *Notice) String() string {
 func (*Notice) ProtoMessage() {}
 
 func (x *Notice) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_item_proto_msgTypes[18]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2295,7 +2368,7 @@ func (x *Notice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Notice.ProtoReflect.Descriptor instead.
 func (*Notice) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{18}
+	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *Notice) GetLevel() NoticeLevel {
@@ -2331,7 +2404,7 @@ type TurnEnd struct {
 
 func (x *TurnEnd) Reset() {
 	*x = TurnEnd{}
-	mi := &file_trizano_node_v1_item_proto_msgTypes[19]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2343,7 +2416,7 @@ func (x *TurnEnd) String() string {
 func (*TurnEnd) ProtoMessage() {}
 
 func (x *TurnEnd) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_item_proto_msgTypes[19]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2356,7 +2429,7 @@ func (x *TurnEnd) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TurnEnd.ProtoReflect.Descriptor instead.
 func (*TurnEnd) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{19}
+	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *TurnEnd) GetOutcome() TurnOutcome {
@@ -2454,7 +2527,7 @@ type DiscussionEntry struct {
 
 func (x *DiscussionEntry) Reset() {
 	*x = DiscussionEntry{}
-	mi := &file_trizano_node_v1_item_proto_msgTypes[20]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2466,7 +2539,7 @@ func (x *DiscussionEntry) String() string {
 func (*DiscussionEntry) ProtoMessage() {}
 
 func (x *DiscussionEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_item_proto_msgTypes[20]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2479,7 +2552,7 @@ func (x *DiscussionEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscussionEntry.ProtoReflect.Descriptor instead.
 func (*DiscussionEntry) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{20}
+	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *DiscussionEntry) GetParticipantId() string {
@@ -2613,7 +2686,7 @@ type DiscussionProgress struct {
 
 func (x *DiscussionProgress) Reset() {
 	*x = DiscussionProgress{}
-	mi := &file_trizano_node_v1_item_proto_msgTypes[21]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2625,7 +2698,7 @@ func (x *DiscussionProgress) String() string {
 func (*DiscussionProgress) ProtoMessage() {}
 
 func (x *DiscussionProgress) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_item_proto_msgTypes[21]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2638,7 +2711,7 @@ func (x *DiscussionProgress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscussionProgress.ProtoReflect.Descriptor instead.
 func (*DiscussionProgress) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{21}
+	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *DiscussionProgress) GetRound() int32 {
@@ -2677,7 +2750,7 @@ type ParticipantProgress struct {
 
 func (x *ParticipantProgress) Reset() {
 	*x = ParticipantProgress{}
-	mi := &file_trizano_node_v1_item_proto_msgTypes[22]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2689,7 +2762,7 @@ func (x *ParticipantProgress) String() string {
 func (*ParticipantProgress) ProtoMessage() {}
 
 func (x *ParticipantProgress) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_item_proto_msgTypes[22]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2702,7 +2775,7 @@ func (x *ParticipantProgress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ParticipantProgress.ProtoReflect.Descriptor instead.
 func (*ParticipantProgress) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{22}
+	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ParticipantProgress) GetParticipantId() string {
@@ -2766,7 +2839,7 @@ type DiscussionGraph struct {
 
 func (x *DiscussionGraph) Reset() {
 	*x = DiscussionGraph{}
-	mi := &file_trizano_node_v1_item_proto_msgTypes[23]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2778,7 +2851,7 @@ func (x *DiscussionGraph) String() string {
 func (*DiscussionGraph) ProtoMessage() {}
 
 func (x *DiscussionGraph) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_item_proto_msgTypes[23]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2791,7 +2864,7 @@ func (x *DiscussionGraph) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscussionGraph.ProtoReflect.Descriptor instead.
 func (*DiscussionGraph) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{23}
+	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *DiscussionGraph) GetRunId() string {
@@ -2875,7 +2948,7 @@ type GraphNode struct {
 
 func (x *GraphNode) Reset() {
 	*x = GraphNode{}
-	mi := &file_trizano_node_v1_item_proto_msgTypes[24]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2887,7 +2960,7 @@ func (x *GraphNode) String() string {
 func (*GraphNode) ProtoMessage() {}
 
 func (x *GraphNode) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_item_proto_msgTypes[24]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2900,7 +2973,7 @@ func (x *GraphNode) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GraphNode.ProtoReflect.Descriptor instead.
 func (*GraphNode) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{24}
+	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *GraphNode) GetId() string {
@@ -3000,7 +3073,7 @@ type GraphEdge struct {
 
 func (x *GraphEdge) Reset() {
 	*x = GraphEdge{}
-	mi := &file_trizano_node_v1_item_proto_msgTypes[25]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3012,7 +3085,7 @@ func (x *GraphEdge) String() string {
 func (*GraphEdge) ProtoMessage() {}
 
 func (x *GraphEdge) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_item_proto_msgTypes[25]
+	mi := &file_trizano_node_v1_item_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3025,7 +3098,7 @@ func (x *GraphEdge) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GraphEdge.ProtoReflect.Descriptor instead.
 func (*GraphEdge) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{25}
+	return file_trizano_node_v1_item_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *GraphEdge) GetFrom() string {
@@ -3081,11 +3154,16 @@ const file_trizano_node_v1_item_proto_rawDesc = "" +
 	"discussion\x12V\n" +
 	"\x13discussion_progress\x18\x13 \x01(\v2#.trizano.node.v1.DiscussionProgressH\x00R\x12discussionProgress\x12M\n" +
 	"\x10discussion_graph\x18\x14 \x01(\v2 .trizano.node.v1.DiscussionGraphH\x00R\x0fdiscussionGraphB\x06\n" +
-	"\x04body\"\xa9\x01\n" +
+	"\x04body\"\xe3\x01\n" +
 	"\vUserMessage\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12=\n" +
 	"\vattachments\x18\x02 \x03(\v2\x1b.trizano.node.v1.AttachmentR\vattachments\x12G\n" +
-	"\x0fwatch_callbacks\x18\x03 \x03(\v2\x1e.trizano.node.v1.WatchCallbackR\x0ewatchCallbacks\"\xb5\x02\n" +
+	"\x0fwatch_callbacks\x18\x03 \x03(\v2\x1e.trizano.node.v1.WatchCallbackR\x0ewatchCallbacks\x128\n" +
+	"\x06pinned\x18\x04 \x03(\v2 .trizano.node.v1.PinnedKnowledgeR\x06pinned\"W\n" +
+	"\x0fPinnedKnowledge\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1a\n" +
+	"\battached\x18\x03 \x01(\bR\battached\"\xb5\x02\n" +
 	"\rWatchCallback\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x18\n" +
 	"\asession\x18\x02 \x01(\tR\asession\x12\x14\n" +
@@ -3355,7 +3433,7 @@ func file_trizano_node_v1_item_proto_rawDescGZIP() []byte {
 }
 
 var file_trizano_node_v1_item_proto_enumTypes = make([]protoimpl.EnumInfo, 12)
-var file_trizano_node_v1_item_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
+var file_trizano_node_v1_item_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
 var file_trizano_node_v1_item_proto_goTypes = []any{
 	(WatchOutcome)(0),             // 0: trizano.node.v1.WatchOutcome
 	(ToolKind)(0),                 // 1: trizano.node.v1.ToolKind
@@ -3371,86 +3449,88 @@ var file_trizano_node_v1_item_proto_goTypes = []any{
 	(DiscussionVoteStatus)(0),     // 11: trizano.node.v1.DiscussionVoteStatus
 	(*Item)(nil),                  // 12: trizano.node.v1.Item
 	(*UserMessage)(nil),           // 13: trizano.node.v1.UserMessage
-	(*WatchCallback)(nil),         // 14: trizano.node.v1.WatchCallback
-	(*WatchPrompt)(nil),           // 15: trizano.node.v1.WatchPrompt
-	(*Attachment)(nil),            // 16: trizano.node.v1.Attachment
-	(*AssistantText)(nil),         // 17: trizano.node.v1.AssistantText
-	(*Reasoning)(nil),             // 18: trizano.node.v1.Reasoning
-	(*ToolCall)(nil),              // 19: trizano.node.v1.ToolCall
-	(*ShellDetail)(nil),           // 20: trizano.node.v1.ShellDetail
-	(*FileChangesDetail)(nil),     // 21: trizano.node.v1.FileChangesDetail
-	(*FileChange)(nil),            // 22: trizano.node.v1.FileChange
-	(*SubagentDetail)(nil),        // 23: trizano.node.v1.SubagentDetail
-	(*Prompt)(nil),                // 24: trizano.node.v1.Prompt
-	(*PromptQuestion)(nil),        // 25: trizano.node.v1.PromptQuestion
-	(*PromptChoice)(nil),          // 26: trizano.node.v1.PromptChoice
-	(*PromptOption)(nil),          // 27: trizano.node.v1.PromptOption
-	(*TodoList)(nil),              // 28: trizano.node.v1.TodoList
-	(*Todo)(nil),                  // 29: trizano.node.v1.Todo
-	(*Notice)(nil),                // 30: trizano.node.v1.Notice
-	(*TurnEnd)(nil),               // 31: trizano.node.v1.TurnEnd
-	(*DiscussionEntry)(nil),       // 32: trizano.node.v1.DiscussionEntry
-	(*DiscussionProgress)(nil),    // 33: trizano.node.v1.DiscussionProgress
-	(*ParticipantProgress)(nil),   // 34: trizano.node.v1.ParticipantProgress
-	(*DiscussionGraph)(nil),       // 35: trizano.node.v1.DiscussionGraph
-	(*GraphNode)(nil),             // 36: trizano.node.v1.GraphNode
-	(*GraphEdge)(nil),             // 37: trizano.node.v1.GraphEdge
-	nil,                           // 38: trizano.node.v1.DiscussionEntry.FieldsEntry
-	(*timestamppb.Timestamp)(nil), // 39: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),   // 40: google.protobuf.Duration
-	(*structpb.Struct)(nil),       // 41: google.protobuf.Struct
+	(*PinnedKnowledge)(nil),       // 14: trizano.node.v1.PinnedKnowledge
+	(*WatchCallback)(nil),         // 15: trizano.node.v1.WatchCallback
+	(*WatchPrompt)(nil),           // 16: trizano.node.v1.WatchPrompt
+	(*Attachment)(nil),            // 17: trizano.node.v1.Attachment
+	(*AssistantText)(nil),         // 18: trizano.node.v1.AssistantText
+	(*Reasoning)(nil),             // 19: trizano.node.v1.Reasoning
+	(*ToolCall)(nil),              // 20: trizano.node.v1.ToolCall
+	(*ShellDetail)(nil),           // 21: trizano.node.v1.ShellDetail
+	(*FileChangesDetail)(nil),     // 22: trizano.node.v1.FileChangesDetail
+	(*FileChange)(nil),            // 23: trizano.node.v1.FileChange
+	(*SubagentDetail)(nil),        // 24: trizano.node.v1.SubagentDetail
+	(*Prompt)(nil),                // 25: trizano.node.v1.Prompt
+	(*PromptQuestion)(nil),        // 26: trizano.node.v1.PromptQuestion
+	(*PromptChoice)(nil),          // 27: trizano.node.v1.PromptChoice
+	(*PromptOption)(nil),          // 28: trizano.node.v1.PromptOption
+	(*TodoList)(nil),              // 29: trizano.node.v1.TodoList
+	(*Todo)(nil),                  // 30: trizano.node.v1.Todo
+	(*Notice)(nil),                // 31: trizano.node.v1.Notice
+	(*TurnEnd)(nil),               // 32: trizano.node.v1.TurnEnd
+	(*DiscussionEntry)(nil),       // 33: trizano.node.v1.DiscussionEntry
+	(*DiscussionProgress)(nil),    // 34: trizano.node.v1.DiscussionProgress
+	(*ParticipantProgress)(nil),   // 35: trizano.node.v1.ParticipantProgress
+	(*DiscussionGraph)(nil),       // 36: trizano.node.v1.DiscussionGraph
+	(*GraphNode)(nil),             // 37: trizano.node.v1.GraphNode
+	(*GraphEdge)(nil),             // 38: trizano.node.v1.GraphEdge
+	nil,                           // 39: trizano.node.v1.DiscussionEntry.FieldsEntry
+	(*timestamppb.Timestamp)(nil), // 40: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),   // 41: google.protobuf.Duration
+	(*structpb.Struct)(nil),       // 42: google.protobuf.Struct
 }
 var file_trizano_node_v1_item_proto_depIdxs = []int32{
-	39, // 0: trizano.node.v1.Item.create_time:type_name -> google.protobuf.Timestamp
+	40, // 0: trizano.node.v1.Item.create_time:type_name -> google.protobuf.Timestamp
 	13, // 1: trizano.node.v1.Item.user:type_name -> trizano.node.v1.UserMessage
-	17, // 2: trizano.node.v1.Item.text:type_name -> trizano.node.v1.AssistantText
-	18, // 3: trizano.node.v1.Item.reasoning:type_name -> trizano.node.v1.Reasoning
-	19, // 4: trizano.node.v1.Item.tool:type_name -> trizano.node.v1.ToolCall
-	24, // 5: trizano.node.v1.Item.prompt:type_name -> trizano.node.v1.Prompt
-	28, // 6: trizano.node.v1.Item.todos:type_name -> trizano.node.v1.TodoList
-	30, // 7: trizano.node.v1.Item.notice:type_name -> trizano.node.v1.Notice
-	31, // 8: trizano.node.v1.Item.turn_end:type_name -> trizano.node.v1.TurnEnd
-	32, // 9: trizano.node.v1.Item.discussion:type_name -> trizano.node.v1.DiscussionEntry
-	33, // 10: trizano.node.v1.Item.discussion_progress:type_name -> trizano.node.v1.DiscussionProgress
-	35, // 11: trizano.node.v1.Item.discussion_graph:type_name -> trizano.node.v1.DiscussionGraph
-	16, // 12: trizano.node.v1.UserMessage.attachments:type_name -> trizano.node.v1.Attachment
-	14, // 13: trizano.node.v1.UserMessage.watch_callbacks:type_name -> trizano.node.v1.WatchCallback
-	0,  // 14: trizano.node.v1.WatchCallback.outcome:type_name -> trizano.node.v1.WatchOutcome
-	15, // 15: trizano.node.v1.WatchCallback.pending_prompts:type_name -> trizano.node.v1.WatchPrompt
-	4,  // 16: trizano.node.v1.WatchPrompt.kind:type_name -> trizano.node.v1.PromptKind
-	25, // 17: trizano.node.v1.WatchPrompt.questions:type_name -> trizano.node.v1.PromptQuestion
-	27, // 18: trizano.node.v1.WatchPrompt.options:type_name -> trizano.node.v1.PromptOption
-	40, // 19: trizano.node.v1.Reasoning.duration:type_name -> google.protobuf.Duration
-	1,  // 20: trizano.node.v1.ToolCall.kind:type_name -> trizano.node.v1.ToolKind
-	2,  // 21: trizano.node.v1.ToolCall.status:type_name -> trizano.node.v1.ToolStatus
-	41, // 22: trizano.node.v1.ToolCall.input:type_name -> google.protobuf.Struct
-	20, // 23: trizano.node.v1.ToolCall.shell:type_name -> trizano.node.v1.ShellDetail
-	21, // 24: trizano.node.v1.ToolCall.file_changes:type_name -> trizano.node.v1.FileChangesDetail
-	23, // 25: trizano.node.v1.ToolCall.subagent:type_name -> trizano.node.v1.SubagentDetail
-	22, // 26: trizano.node.v1.FileChangesDetail.changes:type_name -> trizano.node.v1.FileChange
-	3,  // 27: trizano.node.v1.FileChange.kind:type_name -> trizano.node.v1.FileChangeKind
-	4,  // 28: trizano.node.v1.Prompt.kind:type_name -> trizano.node.v1.PromptKind
-	5,  // 29: trizano.node.v1.Prompt.state:type_name -> trizano.node.v1.PromptState
-	27, // 30: trizano.node.v1.Prompt.options:type_name -> trizano.node.v1.PromptOption
-	25, // 31: trizano.node.v1.Prompt.questions:type_name -> trizano.node.v1.PromptQuestion
-	26, // 32: trizano.node.v1.PromptQuestion.choices:type_name -> trizano.node.v1.PromptChoice
-	6,  // 33: trizano.node.v1.PromptOption.kind:type_name -> trizano.node.v1.PromptOptionKind
-	29, // 34: trizano.node.v1.TodoList.todos:type_name -> trizano.node.v1.Todo
-	7,  // 35: trizano.node.v1.Todo.state:type_name -> trizano.node.v1.TodoState
-	8,  // 36: trizano.node.v1.Notice.level:type_name -> trizano.node.v1.NoticeLevel
-	9,  // 37: trizano.node.v1.TurnEnd.outcome:type_name -> trizano.node.v1.TurnOutcome
-	40, // 38: trizano.node.v1.TurnEnd.duration:type_name -> google.protobuf.Duration
-	10, // 39: trizano.node.v1.DiscussionEntry.kind:type_name -> trizano.node.v1.DiscussionEntryKind
-	11, // 40: trizano.node.v1.DiscussionEntry.status:type_name -> trizano.node.v1.DiscussionVoteStatus
-	38, // 41: trizano.node.v1.DiscussionEntry.fields:type_name -> trizano.node.v1.DiscussionEntry.FieldsEntry
-	34, // 42: trizano.node.v1.DiscussionProgress.participants:type_name -> trizano.node.v1.ParticipantProgress
-	36, // 43: trizano.node.v1.DiscussionGraph.nodes:type_name -> trizano.node.v1.GraphNode
-	37, // 44: trizano.node.v1.DiscussionGraph.edges:type_name -> trizano.node.v1.GraphEdge
-	45, // [45:45] is the sub-list for method output_type
-	45, // [45:45] is the sub-list for method input_type
-	45, // [45:45] is the sub-list for extension type_name
-	45, // [45:45] is the sub-list for extension extendee
-	0,  // [0:45] is the sub-list for field type_name
+	18, // 2: trizano.node.v1.Item.text:type_name -> trizano.node.v1.AssistantText
+	19, // 3: trizano.node.v1.Item.reasoning:type_name -> trizano.node.v1.Reasoning
+	20, // 4: trizano.node.v1.Item.tool:type_name -> trizano.node.v1.ToolCall
+	25, // 5: trizano.node.v1.Item.prompt:type_name -> trizano.node.v1.Prompt
+	29, // 6: trizano.node.v1.Item.todos:type_name -> trizano.node.v1.TodoList
+	31, // 7: trizano.node.v1.Item.notice:type_name -> trizano.node.v1.Notice
+	32, // 8: trizano.node.v1.Item.turn_end:type_name -> trizano.node.v1.TurnEnd
+	33, // 9: trizano.node.v1.Item.discussion:type_name -> trizano.node.v1.DiscussionEntry
+	34, // 10: trizano.node.v1.Item.discussion_progress:type_name -> trizano.node.v1.DiscussionProgress
+	36, // 11: trizano.node.v1.Item.discussion_graph:type_name -> trizano.node.v1.DiscussionGraph
+	17, // 12: trizano.node.v1.UserMessage.attachments:type_name -> trizano.node.v1.Attachment
+	15, // 13: trizano.node.v1.UserMessage.watch_callbacks:type_name -> trizano.node.v1.WatchCallback
+	14, // 14: trizano.node.v1.UserMessage.pinned:type_name -> trizano.node.v1.PinnedKnowledge
+	0,  // 15: trizano.node.v1.WatchCallback.outcome:type_name -> trizano.node.v1.WatchOutcome
+	16, // 16: trizano.node.v1.WatchCallback.pending_prompts:type_name -> trizano.node.v1.WatchPrompt
+	4,  // 17: trizano.node.v1.WatchPrompt.kind:type_name -> trizano.node.v1.PromptKind
+	26, // 18: trizano.node.v1.WatchPrompt.questions:type_name -> trizano.node.v1.PromptQuestion
+	28, // 19: trizano.node.v1.WatchPrompt.options:type_name -> trizano.node.v1.PromptOption
+	41, // 20: trizano.node.v1.Reasoning.duration:type_name -> google.protobuf.Duration
+	1,  // 21: trizano.node.v1.ToolCall.kind:type_name -> trizano.node.v1.ToolKind
+	2,  // 22: trizano.node.v1.ToolCall.status:type_name -> trizano.node.v1.ToolStatus
+	42, // 23: trizano.node.v1.ToolCall.input:type_name -> google.protobuf.Struct
+	21, // 24: trizano.node.v1.ToolCall.shell:type_name -> trizano.node.v1.ShellDetail
+	22, // 25: trizano.node.v1.ToolCall.file_changes:type_name -> trizano.node.v1.FileChangesDetail
+	24, // 26: trizano.node.v1.ToolCall.subagent:type_name -> trizano.node.v1.SubagentDetail
+	23, // 27: trizano.node.v1.FileChangesDetail.changes:type_name -> trizano.node.v1.FileChange
+	3,  // 28: trizano.node.v1.FileChange.kind:type_name -> trizano.node.v1.FileChangeKind
+	4,  // 29: trizano.node.v1.Prompt.kind:type_name -> trizano.node.v1.PromptKind
+	5,  // 30: trizano.node.v1.Prompt.state:type_name -> trizano.node.v1.PromptState
+	28, // 31: trizano.node.v1.Prompt.options:type_name -> trizano.node.v1.PromptOption
+	26, // 32: trizano.node.v1.Prompt.questions:type_name -> trizano.node.v1.PromptQuestion
+	27, // 33: trizano.node.v1.PromptQuestion.choices:type_name -> trizano.node.v1.PromptChoice
+	6,  // 34: trizano.node.v1.PromptOption.kind:type_name -> trizano.node.v1.PromptOptionKind
+	30, // 35: trizano.node.v1.TodoList.todos:type_name -> trizano.node.v1.Todo
+	7,  // 36: trizano.node.v1.Todo.state:type_name -> trizano.node.v1.TodoState
+	8,  // 37: trizano.node.v1.Notice.level:type_name -> trizano.node.v1.NoticeLevel
+	9,  // 38: trizano.node.v1.TurnEnd.outcome:type_name -> trizano.node.v1.TurnOutcome
+	41, // 39: trizano.node.v1.TurnEnd.duration:type_name -> google.protobuf.Duration
+	10, // 40: trizano.node.v1.DiscussionEntry.kind:type_name -> trizano.node.v1.DiscussionEntryKind
+	11, // 41: trizano.node.v1.DiscussionEntry.status:type_name -> trizano.node.v1.DiscussionVoteStatus
+	39, // 42: trizano.node.v1.DiscussionEntry.fields:type_name -> trizano.node.v1.DiscussionEntry.FieldsEntry
+	35, // 43: trizano.node.v1.DiscussionProgress.participants:type_name -> trizano.node.v1.ParticipantProgress
+	37, // 44: trizano.node.v1.DiscussionGraph.nodes:type_name -> trizano.node.v1.GraphNode
+	38, // 45: trizano.node.v1.DiscussionGraph.edges:type_name -> trizano.node.v1.GraphEdge
+	46, // [46:46] is the sub-list for method output_type
+	46, // [46:46] is the sub-list for method input_type
+	46, // [46:46] is the sub-list for extension type_name
+	46, // [46:46] is the sub-list for extension extendee
+	0,  // [0:46] is the sub-list for field type_name
 }
 
 func init() { file_trizano_node_v1_item_proto_init() }
@@ -3471,19 +3551,19 @@ func file_trizano_node_v1_item_proto_init() {
 		(*Item_DiscussionProgress)(nil),
 		(*Item_DiscussionGraph)(nil),
 	}
-	file_trizano_node_v1_item_proto_msgTypes[7].OneofWrappers = []any{
+	file_trizano_node_v1_item_proto_msgTypes[8].OneofWrappers = []any{
 		(*ToolCall_Shell)(nil),
 		(*ToolCall_FileChanges)(nil),
 		(*ToolCall_Subagent)(nil),
 	}
-	file_trizano_node_v1_item_proto_msgTypes[8].OneofWrappers = []any{}
+	file_trizano_node_v1_item_proto_msgTypes[9].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_trizano_node_v1_item_proto_rawDesc), len(file_trizano_node_v1_item_proto_rawDesc)),
 			NumEnums:      12,
-			NumMessages:   27,
+			NumMessages:   28,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

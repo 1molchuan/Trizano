@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/updater"
 
 	"github.com/1molchuan/trizano/desktop-go/internal/desktop"
 	"github.com/1molchuan/trizano/desktop-go/internal/forward"
@@ -34,15 +35,19 @@ type shell struct {
 	standalone desktop.Standalone
 	forwards   desktop.Forwards
 	proxy      desktop.ProxyServer
+	updater    *shellUpdater
 	win        atomic.Pointer[mygo.Window]
 
-	tray       *mygo.Tray
-	statusItem *mygo.MenuItem
-	webItem    *mygo.MenuItem
+	tray          *mygo.Tray
+	statusItem    *mygo.MenuItem
+	webItem       *mygo.MenuItem
+	updateItem    *mygo.MenuItem
+	appUpdateItem *mygo.MenuItem
 
 	mu     sync.Mutex
 	webURL string
 
+	explicitQuit atomic.Bool
 	// quitting is read/written on the main thread only (OnBeforeQuit -> OnClose).
 	quitting     bool
 	shutdownOnce sync.Once
@@ -62,6 +67,10 @@ func main() {
 		return
 	}
 
+	mygo.Use(updater.New(updater.Options{
+		Language: "zh-Hans",
+	}))
+
 	s := &shell{}
 	exitCode := 0
 
@@ -72,7 +81,12 @@ func main() {
 		}
 	})
 	mygo.App.OnNotificationClick(func(string) { s.focusWindow() })
-	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { s.quitting = true })
+	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
+		if s.updater != nil && s.updater.interceptQuit(e) {
+			return
+		}
+		s.quitting = true
+	})
 	mygo.App.OnQuit(s.shutdown)
 
 	mygo.App.WhenReady(func() {
@@ -100,14 +114,6 @@ func (s *shell) start(dataDir string) error {
 		return errors.New(missingWebViewMessage())
 	}
 
-	if runtime.GOOS == "darwin" {
-		mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
-			{Role: mygo.RoleAppMenu},
-			{Role: mygo.RoleEditMenu},
-			{Role: mygo.RoleWindowMenu},
-		}))
-	}
-
 	deviceKey, err := store.LoadOrCreateDeviceKey(filepath.Join(dataDir, "device_key.pem"))
 	if err != nil {
 		return fmt.Errorf("初始化设备密钥失败：%w", err)
@@ -120,11 +126,34 @@ func (s *shell) start(dataDir string) error {
 	resourceDir, _ := mygo.App.Path(mygo.PathResources)
 	s.standalone = standalone.New(dataDir, resourceDir)
 	s.forwards = forward.New()
+	s.updater = newShellUpdater(s, hubs)
+
+	if runtime.GOOS == "darwin" {
+		s.appUpdateItem = updater.MenuItem()
+		s.appUpdateItem.Click = func(*mygo.MenuItem, *mygo.Window) { s.updater.handleMenuClick() }
+		mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
+			{Label: appName, Submenu: []*mygo.MenuItem{
+				{Role: mygo.RoleAbout},
+				s.appUpdateItem,
+				mygo.Separator(),
+				{Role: mygo.RoleServices},
+				mygo.Separator(),
+				{Role: mygo.RoleHide},
+				{Role: mygo.RoleHideOthers},
+				{Role: mygo.RoleUnhide},
+				mygo.Separator(),
+				{Role: mygo.RoleQuit},
+			}},
+			{Role: mygo.RoleEditMenu},
+			{Role: mygo.RoleWindowMenu},
+		}))
+	}
 
 	host, deviceTitle := detectDeviceNames()
 	secret := generateSecret()
 
 	s.initTray()
+	s.updater.syncMenus()
 	hooks := &nativeHooks{shell: s}
 
 	srv, err := proxy.Start(desktop.Runtime{
@@ -136,6 +165,7 @@ func (s *shell) start(dataDir string) error {
 		DeviceTitle: deviceTitle,
 		Secret:      secret,
 		Native:      hooks,
+		Updater:     s.updater,
 	})
 	if err != nil {
 		return fmt.Errorf("启动本地代理服务失败：%w", err)
@@ -216,6 +246,9 @@ func (s *shell) focusWindow() {
 
 func (s *shell) shutdown() {
 	s.shutdownOnce.Do(func() {
+		if s.updater != nil {
+			s.updater.close()
+		}
 		if s.forwards != nil {
 			s.forwards.StopAll()
 		}

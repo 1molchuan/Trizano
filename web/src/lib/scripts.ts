@@ -100,17 +100,18 @@ export async function runScript(
         script: script.id,
         file: opts.file,
         line: opts.line ?? 0,
+        docked: true,
       }),
     );
     if (res) showTerminal(scope, key, res.terminal!.name);
     return;
   }
   const running = Object.values(useAppStore.getState().nodes[nodeId]!.terminals).find(
-    (t) => t.workspace === workspace.name && t.script === script.id && t.state === TerminalState.RUNNING,
+    (t) => t.docked && t.workspace === workspace.name && t.script === script.id && t.state === TerminalState.RUNNING,
   );
   if (running) return showTerminal(scope, key, running.name);
   const res = await attempt(`无法运行「${script.name}」`, () =>
-    nodeApi(nodeId).terminals.createTerminal({ workspace: workspace.name, script: script.id }),
+    nodeApi(nodeId).terminals.createTerminal({ workspace: workspace.name, script: script.id, docked: true }),
   );
   if (res) showTerminal(scope, key, res.terminal!.name);
 }

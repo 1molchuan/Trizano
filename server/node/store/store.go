@@ -121,6 +121,32 @@ CREATE TABLE review_overrides (
 );
 `, `
 ALTER TABLE terminals ADD COLUMN shell TEXT NOT NULL DEFAULT '';
+`, `
+ALTER TABLE terminals ADD COLUMN docked INTEGER NOT NULL DEFAULT 0;
+`, `
+CREATE TABLE knowledge_notes (
+	workspace TEXT NOT NULL,
+	id        TEXT NOT NULL,
+	data      BLOB NOT NULL,
+	PRIMARY KEY (workspace, id)
+);
+CREATE TABLE knowledge_todos (
+	workspace TEXT NOT NULL,
+	id        TEXT NOT NULL,
+	ord       INTEGER NOT NULL,
+	data      BLOB NOT NULL,
+	PRIMARY KEY (workspace, id)
+);
+CREATE INDEX knowledge_todos_by_order ON knowledge_todos (workspace, ord);
+CREATE TABLE knowledge_plans (
+	workspace   TEXT NOT NULL,
+	id          TEXT NOT NULL,
+	filename    TEXT NOT NULL,
+	session     TEXT NOT NULL,
+	create_time INTEGER NOT NULL,
+	PRIMARY KEY (workspace, id)
+);
+ALTER TABLE sessions ADD COLUMN pinned_state TEXT NOT NULL DEFAULT '';
 `}
 
 type Store struct {
@@ -194,8 +220,25 @@ func (s *Store) PutWorkspace(id string, w *nodev1.Workspace) error {
 }
 
 func (s *Store) DeleteWorkspace(id string) error {
-	_, err := s.db.Exec(`DELETE FROM workspaces WHERE id = ?`, id)
-	return err
+	ws := "workspaces/" + id
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, stmt := range []string{
+		`DELETE FROM knowledge_notes WHERE workspace = ?`,
+		`DELETE FROM knowledge_todos WHERE workspace = ?`,
+		`DELETE FROM knowledge_plans WHERE workspace = ?`,
+	} {
+		if _, err := tx.Exec(stmt, ws); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`DELETE FROM workspaces WHERE id = ?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // StoredSession is a session with the agent's own handle for resuming it.
@@ -206,10 +249,12 @@ type StoredSession struct {
 	// ForkFrom is the handle of the conversation the agent forks when it
 	// starts without a Handle of its own.
 	ForkFrom string
+	// PinnedState is the JSON-encoded last attached knowledge pin hash and items.
+	PinnedState string
 }
 
 func (s *Store) Sessions() ([]StoredSession, error) {
-	rows, err := s.db.Query(`SELECT data, handle, pending_context, fork_from FROM sessions`)
+	rows, err := s.db.Query(`SELECT data, handle, pending_context, fork_from, pinned_state FROM sessions`)
 	if err != nil {
 		return nil, err
 	}
@@ -217,15 +262,15 @@ func (s *Store) Sessions() ([]StoredSession, error) {
 	var out []StoredSession
 	for rows.Next() {
 		var data []byte
-		var handle, pending, forkFrom string
-		if err := rows.Scan(&data, &handle, &pending, &forkFrom); err != nil {
+		var handle, pending, forkFrom, pinnedState string
+		if err := rows.Scan(&data, &handle, &pending, &forkFrom, &pinnedState); err != nil {
 			return nil, err
 		}
 		sess := new(nodev1.Session)
 		if err := proto.Unmarshal(data, sess); err != nil {
 			return nil, err
 		}
-		out = append(out, StoredSession{Session: sess, Handle: handle, PendingContext: pending, ForkFrom: forkFrom})
+		out = append(out, StoredSession{Session: sess, Handle: handle, PendingContext: pending, ForkFrom: forkFrom, PinnedState: pinnedState})
 	}
 	return out, rows.Err()
 }
@@ -251,6 +296,12 @@ func (s *Store) PutPendingContext(id, text string) error {
 // when its agent first starts.
 func (s *Store) PutForkFrom(id, handle string) error {
 	_, err := s.db.Exec(`UPDATE sessions SET fork_from = ? WHERE id = ?`, handle, id)
+	return err
+}
+
+// PutPinnedState saves the last attached knowledge pin digest and entries for a session.
+func (s *Store) PutPinnedState(id, state string) error {
+	_, err := s.db.Exec(`UPDATE sessions SET pinned_state = ? WHERE id = ?`, state, id)
 	return err
 }
 
@@ -413,10 +464,11 @@ type StoredTerminal struct {
 	Shell       string
 	TmuxSession string
 	CreateTime  int64 // unix nanos
+	Docked      bool
 }
 
 func (s *Store) Terminals() ([]StoredTerminal, error) {
-	rows, err := s.db.Query(`SELECT id, workspace, dir, title, agent, script, shell, tmux_session, create_time FROM terminals ORDER BY create_time`)
+	rows, err := s.db.Query(`SELECT id, workspace, dir, title, agent, script, shell, tmux_session, create_time, docked FROM terminals ORDER BY create_time`)
 	if err != nil {
 		return nil, err
 	}
@@ -424,19 +476,25 @@ func (s *Store) Terminals() ([]StoredTerminal, error) {
 	var out []StoredTerminal
 	for rows.Next() {
 		var t StoredTerminal
-		if err := rows.Scan(&t.ID, &t.Workspace, &t.Dir, &t.Title, &t.Agent, &t.Script, &t.Shell, &t.TmuxSession, &t.CreateTime); err != nil {
+		var docked int
+		if err := rows.Scan(&t.ID, &t.Workspace, &t.Dir, &t.Title, &t.Agent, &t.Script, &t.Shell, &t.TmuxSession, &t.CreateTime, &docked); err != nil {
 			return nil, err
 		}
+		t.Docked = docked != 0
 		out = append(out, t)
 	}
 	return out, rows.Err()
 }
 
 func (s *Store) PutTerminal(t StoredTerminal) error {
-	_, err := s.db.Exec(`INSERT INTO terminals (id, workspace, dir, title, agent, script, shell, tmux_session, create_time)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (id) DO UPDATE SET title = excluded.title, shell = excluded.shell, tmux_session = excluded.tmux_session`,
-		t.ID, t.Workspace, t.Dir, t.Title, t.Agent, t.Script, t.Shell, t.TmuxSession, t.CreateTime)
+	docked := 0
+	if t.Docked {
+		docked = 1
+	}
+	_, err := s.db.Exec(`INSERT INTO terminals (id, workspace, dir, title, agent, script, shell, tmux_session, create_time, docked)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET title = excluded.title, shell = excluded.shell, tmux_session = excluded.tmux_session, docked = excluded.docked`,
+		t.ID, t.Workspace, t.Dir, t.Title, t.Agent, t.Script, t.Shell, t.TmuxSession, t.CreateTime, docked)
 	return err
 }
 
@@ -717,20 +775,6 @@ func (s *Store) RosterStatements() ([]*rosterv1.Signed, error) {
 func (s *Store) AddRosterStatement(id []byte, st *rosterv1.Signed) error {
 	_, err := s.db.Exec(`INSERT OR IGNORE INTO roster_statements (id, body, signer, signature) VALUES (?, ?, ?, ?)`, id, st.Body, st.Signer, st.Signature)
 	return err
-}
-
-// ClearRosterStatements deletes every row in roster_statements in a transaction.
-// Remove after v0.10.0: one-time migration from legacy roster signing domain.
-func (s *Store) ClearRosterStatements() error {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.Exec(`DELETE FROM roster_statements`); err != nil {
-		return err
-	}
-	return tx.Commit()
 }
 
 // ReviewBaseline is the stored review baseline metadata for one directory.

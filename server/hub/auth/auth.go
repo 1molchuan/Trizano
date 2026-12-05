@@ -76,6 +76,7 @@ type Auth struct {
 
 	mu           sync.Mutex
 	codeReserved func(string) bool
+	bootstrap    *bootstrapToken
 	pairings     map[string]*pairing
 	logins       map[string]*login
 	starts       []time.Time

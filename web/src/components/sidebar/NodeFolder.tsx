@@ -6,17 +6,19 @@ import { useMemo, useState } from "react";
 import { NodeState } from "@trizano/proto/hub/v1/node";
 
 import { PendingUpdateBadge } from "~/components/NodeUpdate";
+import { AggregateDot } from "~/components/SessionBits";
 import { WorkspaceDialog } from "~/components/WorkspaceDialog";
 import { Hint } from "~/components/ui/hint";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { formatBytes, formatClock } from "~/lib/format";
 import { formatUptime, loadNote, percentOf, useNodeHealth } from "~/lib/health";
+import { isUnseenCompletion, useSeenRevision } from "~/lib/seen";
 import { useSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
 import { useAppStore } from "~/state/store";
 
-import { nodeFolderLists, type DelegationIndex } from "./model";
+import { aggregateStatus, collectSubtreePlaced, nodeFolderLists, type DelegationIndex } from "./model";
 import { WorkspaceFolder } from "./WorkspaceFolder";
 
 /** A machine with its workspaces; with a query, only the workspaces holding matches, and nothing when none do. */
@@ -33,12 +35,19 @@ export function NodeFolder({ nodeId, query, delegation }: { nodeId: string; quer
     ? `CPU ${Math.round(health.cpuPercent)}% · 内存 ${memPct}% (${formatBytes(Number(health.memUsedBytes))}/${formatBytes(Number(health.memTotalBytes))}) · 磁盘 ${percentOf(health.diskUsedBytes, health.diskTotalBytes)}%${loadNote(data.node, health)} · 运行 ${formatUptime(health.uptimeSeconds)}`
     : undefined;
   const sort = useSetting("sessionSort");
+  const seenRev = useSeenRevision();
   const { workspaces, sessions, terminals, shown } = useMemo(
     () => nodeFolderLists(nodeId, data, sort, query, delegation.nested),
     [nodeId, data, sort, query, delegation.nested],
   );
 
   const open = query !== "" || !folded;
+  const agg = useMemo(() => {
+    void seenRev;
+    if (open || !online) return undefined;
+    const roots = [...sessions.values()].flatMap((list) => list.map((session) => ({ nodeId, session })));
+    return aggregateStatus(collectSubtreePlaced(roots, delegation), isUnseenCompletion);
+  }, [open, online, nodeId, sessions, delegation, seenRev]);
   if (query && shown.length === 0) return null;
 
   return (
@@ -64,6 +73,7 @@ export function NodeFolder({ nodeId, query, delegation }: { nodeId: string; quer
           <span className="min-w-0 truncate font-medium text-[12px] text-sidebar-muted-foreground">{data.node.title}</span>
           <PendingUpdateBadge node={data.node} />
           <span className="flex-1" />
+          {agg && <AggregateDot kind={agg} />}
           <ChevronDownIcon className={cn("size-3 shrink-0 opacity-50 transition-transform", !open && "-rotate-90")} />
         </button>
         {online && health && health.memTotalBytes > 0n && (

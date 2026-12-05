@@ -1,7 +1,6 @@
 // Turns a session's items into timeline rows: consecutive same-bucket tools
-// grouped with live tense & counts, running turns and just-finished turns kept
-// unfolded, and historical completed turns folded behind "已工作 …" or
-// "已完成 N 个子代理".
+// grouped with live tense & counts, running turns kept unfolded, and
+// completed turns folded behind "已工作 …" or "已完成 N 个子代理".
 
 import type { Duration } from "@bufbuild/protobuf/wkt";
 
@@ -18,6 +17,7 @@ import {
   type FileChange,
   type Item,
   type Prompt,
+  type Todo,
   type ToolCall,
   type TurnEnd,
   type WatchCallback,
@@ -82,13 +82,11 @@ export interface DeriveOptions {
   nodeId: string;
   /** Running delegated child sessions, as `${nodeId}/${session}`. */
   runningDelegated: ReadonlySet<string>;
-  /** A turn that ended while shown, which stays unfolded until another turn starts. */
-  keepUnfoldedTurn: string | undefined;
   /** Whether finished thoughts are rows. */
   showReasoning: boolean;
 }
 
-const SHOWN_ALONE: DeriveOptions = { nodeId: "", runningDelegated: new Set(), keepUnfoldedTurn: undefined, showReasoning: true };
+const SHOWN_ALONE: DeriveOptions = { nodeId: "", runningDelegated: new Set(), showReasoning: true };
 
 /** The notice Claude's compact_boundary becomes; drawn as a divider, never grouped. */
 export const COMPACTED = "上下文已压缩";
@@ -103,7 +101,7 @@ export function isTerminalWatchOutcome(outcome: WatchOutcome): boolean {
 }
 
 export function deriveRows(items: Item[], session: Session, tasks: Task[] = [], options = SHOWN_ALONE): Row[] {
-  const { nodeId, runningDelegated, keepUnfoldedTurn, showReasoning } = options;
+  const { nodeId, runningDelegated, showReasoning } = options;
 
   const rootItems = items.filter((it) => !it.parentToolId);
   const runningTaskTools = new Set<string>();
@@ -143,7 +141,6 @@ export function deriveRows(items: Item[], session: Session, tasks: Task[] = [], 
 
     switch (end?.outcome) {
       case TurnOutcome.COMPLETED: {
-        if (keepUnfoldedTurn && turnId === keepUnfoldedTurn) return rows;
         const watchHeader = rows.find((r): r is SubagentsFinishedRow => r.kind === "subagents-finished");
         if (watchHeader) {
           const rest = rows.filter((r) => r !== watchHeader);
@@ -417,7 +414,7 @@ function makeWorkRow(entries: Item[], bucket: WorkBucket): WorkRow {
   };
 }
 
-/** A fold keeps the turn's final answer, active subagents, plans, errors and todos in view; the rest goes behind it. */
+/** A fold keeps the turn's final answer, active subagents, plans and errors in view; the rest goes behind it. */
 function fold(
   rows: Row[],
   runningTaskTools: Set<string>,
@@ -442,7 +439,6 @@ function stays(
     case "subagents-finished":
     case "approval":
     case "plan":
-    case "todos":
     case "discussion-entry":
     case "discussion-progress":
     case "discussion-graph":
@@ -666,7 +662,7 @@ export function entryLabel(it: Item, tool?: ToolCall): EntryLabel {
       return { verb: b.value.text };
     case "todos": {
       const done = b.value.todos.filter((t) => t.state === TodoState.COMPLETED).length;
-      return { verb: `更新了待办（${done}/${b.value.todos.length}）` };
+      return { verb: `更新了本轮步骤（${done}/${b.value.todos.length}）` };
     }
     case "prompt":
       return b.value.kind === PromptKind.TOOL_APPROVAL
@@ -805,6 +801,32 @@ export function liveSubagentActivity(children: Item[], call?: ToolCall, task?: T
   if (call?.output) {
     const preview = thoughtPreview(call.output);
     if (preview) return { kind: "text", text: preview, live: false };
+  }
+  return undefined;
+}
+
+export interface ActiveTodos {
+  todos: Todo[];
+  label: string;
+}
+
+/**
+ * Latest non-empty root-level todo list after the last real user message
+ * (watch-callback turns remain under the same user section, matching TurnSections).
+ */
+export function activeTodos(items: Item[] | undefined): ActiveTodos | undefined {
+  if (!items) return undefined;
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i]!;
+    if (it.parentToolId) continue;
+    if (it.body.case === "user" && it.body.value.watchCallbacks.length === 0) return undefined;
+    if (it.body.case === "todos") {
+      const todos = it.body.value.todos;
+      if (todos.length === 0) return undefined;
+      const done = todos.filter((t) => t.state === TodoState.COMPLETED).length;
+      const label = done === todos.length ? `已完成 ${done}/${todos.length}` : `本轮步骤 ${done}/${todos.length}`;
+      return { todos, label };
+    }
   }
   return undefined;
 }

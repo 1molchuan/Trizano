@@ -5,6 +5,8 @@ package standalone
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -23,6 +25,8 @@ import (
 
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
 	"github.com/1molchuan/trizano/server/gen/trizano/hub/v1/hubv1connect"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/gen/trizano/node/v1/nodev1connect"
 	"github.com/1molchuan/trizano/server/hub"
 	"github.com/1molchuan/trizano/server/hub/nodes"
 	"github.com/1molchuan/trizano/server/node"
@@ -154,12 +158,17 @@ func (m *Manager) Start(ctx context.Context, port uint16, listenAll bool) (uint1
 		ln.Close()
 		return fail(fmt.Errorf("无法创建本机 Node 目录：%w", err))
 	}
+	nodeBin, err := stageNodeBin(bins.node, nodeDir)
+	if err != nil {
+		ln.Close()
+		return fail(err)
+	}
 
 	hubCtx, cancel := context.WithCancel(context.Background())
 	h, err := hub.New(hubCtx, hub.Config{
 		DataDir:   hubDir,
 		Origins:   []string{fmt.Sprintf("http://localhost:%d", actualPort)},
-		Local:     nodes.LocalDialer{Bin: bins.node, Root: nodeDir},
+		Local:     nodes.LocalDialer{Bin: nodeBin, Root: nodeDir},
 		Dist:      nodes.Dist{Dir: bins.dist},
 		RemoteDir: ".trizano",
 	})
@@ -278,6 +287,39 @@ func (m *Manager) AutoApprove(ctx context.Context, code string) error {
 	return nil
 }
 
+// RunningTurns returns the count of sessions currently in SESSION_STATE_RUNNING
+// on the standalone local node daemon.
+func (m *Manager) RunningTurns(ctx context.Context) int {
+	m.mu.Lock()
+	running := m.running != nil
+	m.mu.Unlock()
+	if !running {
+		return 0
+	}
+	sock := node.Layout{Root: m.nodeDataDir()}.Socket()
+	var protocols http.Protocols
+	protocols.SetUnencryptedHTTP2(true)
+	tr := &http.Transport{
+		Protocols: &protocols,
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", sock)
+		},
+	}
+	defer tr.CloseIdleConnections()
+	client := connect.NewClient(connecthttp.NewTransport(&http.Client{Transport: tr}, "http://node"))
+	res, err := nodev1connect.NewSessionServiceClient(client).ListSessions(ctx, &nodev1.ListSessionsRequest{})
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, s := range res.Sessions {
+		if s.State == nodev1.SessionState_SESSION_STATE_RUNNING {
+			n++
+		}
+	}
+	return n
+}
+
 func (m *Manager) findBins() (bundledBins, bool) {
 	nodeName := "trizano-h3"
 	if runtime.GOOS == "windows" {
@@ -304,6 +346,73 @@ func (m *Manager) findBins() (bundledBins, bool) {
 		}
 	}
 	return bundledBins{}, false
+}
+
+// fileBuildID returns the first 12 hex digits of the SHA-256 of path,
+// matching server/internal/buildid.Of and server/node/builds.go.
+func fileBuildID(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil))[:12], nil
+}
+
+// stageNodeBin copies the bundled trizano-h3 executable into
+// <nodeDir>/bin/<build>/trizano-h3[.exe] so a running local daemon never holds
+// open files inside the desktop install directory during self-updates. Older
+// build directories are reclaimed by the node daemon's pruneBuilds.
+func stageNodeBin(src, nodeDir string) (string, error) {
+	build, err := fileBuildID(src)
+	if err != nil {
+		return "", fmt.Errorf("计算本机节点构建号失败：%w", err)
+	}
+	dst := node.Layout{Root: nodeDir}.BuildBin(build)
+	if isFile(dst) {
+		return dst, nil
+	}
+	dir := filepath.Dir(dst)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("创建本机节点构建目录失败：%w", err)
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return "", fmt.Errorf("读取内嵌本机节点失败：%w", err)
+	}
+	defer in.Close()
+
+	tmp, err := os.CreateTemp(dir, ".trizano-h3-*")
+	if err != nil {
+		return "", fmt.Errorf("创建本机节点临时文件失败：%w", err)
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if _, err := io.Copy(tmp, in); err != nil {
+		_ = tmp.Close()
+		return "", fmt.Errorf("复制本机节点程序失败：%w", err)
+	}
+	if err := tmp.Chmod(0o700); err != nil {
+		_ = tmp.Close()
+		return "", fmt.Errorf("设置本机节点可执行权限失败：%w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return "", fmt.Errorf("写入本机节点程序失败：%w", err)
+	}
+	if err := os.Rename(tmpPath, dst); err != nil {
+		return "", fmt.Errorf("落盘本机节点程序失败：%w", err)
+	}
+	cleanup = false
+	return dst, nil
 }
 
 // findDist prefers resourceDir/dist, falling back to binsDir/dist.

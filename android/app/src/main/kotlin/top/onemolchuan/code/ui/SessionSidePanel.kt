@@ -1195,7 +1195,7 @@ private fun ContextCountedRow(
 private fun TodosPanelSection(todos: List<Todo>) {
     val done = todos.count { it.state == TodoState.TODO_STATE_COMPLETED }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("待办（$done/${todos.size}）", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 2.dp))
+        Text("本轮步骤（$done/${todos.size}）", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 2.dp))
         SurfaceGroup {
             Column(
                 Modifier.fillMaxWidth().padding(12.dp),

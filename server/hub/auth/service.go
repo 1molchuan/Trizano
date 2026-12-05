@@ -16,9 +16,13 @@ import (
 // AuthService answers the hub's public AuthService.
 func (a *Auth) AuthService() hubv1connect.AuthServiceHandler { return authService{a} }
 
-// DeviceService answers DeviceService for whoever reached it: a signed-in
-// device, or the owner on the admin socket.
-func (a *Auth) DeviceService() hubv1connect.DeviceServiceHandler { return deviceService{a} }
+// DeviceService answers DeviceService for a signed-in device.
+func (a *Auth) DeviceService() hubv1connect.DeviceServiceHandler { return deviceService{a: a} }
+
+// AdminDeviceService answers DeviceService for the owner on the admin socket.
+func (a *Auth) AdminDeviceService(origin string) hubv1connect.DeviceServiceHandler {
+	return deviceService{a: a, admin: true, origin: origin}
+}
 
 type authService struct{ a *Auth }
 
@@ -84,7 +88,19 @@ func setCookie(ctx context.Context, token string) {
 	call.ResponseHeader().Add("Set-Cookie", SessionCookie(token, infoOf(ctx).secure))
 }
 
-type deviceService struct{ a *Auth }
+type deviceService struct {
+	a      *Auth
+	admin  bool
+	origin string
+}
+
+// CreateBootstrap makes a one-time first-device link over the admin socket.
+func (s deviceService) CreateBootstrap(context.Context, *hubv1.CreateBootstrapRequest) (*hubv1.CreateBootstrapResponse, error) {
+	if !s.admin {
+		return nil, connect.NewError(connect.CodePermissionDenied, "首台设备配对链接只能从 hub 本机生成")
+	}
+	return s.a.CreateBootstrap(s.origin)
+}
 
 // ListDevices lists the roster's devices in the order they were paired.
 func (s deviceService) ListDevices(ctx context.Context, _ *hubv1.ListDevicesRequest) (*hubv1.ListDevicesResponse, error) {

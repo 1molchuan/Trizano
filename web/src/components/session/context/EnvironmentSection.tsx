@@ -1,18 +1,20 @@
-import { FolderIcon, GitBranchIcon, SquareTerminalIcon } from "lucide-react";
+import { FolderIcon, GitBranchIcon } from "lucide-react";
+import { useMemo } from "react";
 
 import { NodeState } from "@trizano/proto/hub/v1/node";
 
 import { Popover, PopoverTrigger } from "~/components/ui/popover";
 import { useGitStatus } from "~/lib/git";
 import { editorOf, openIn, useCanOpenIn } from "~/lib/openIn";
+import { parentDir } from "~/lib/paths";
+import { runScript, SCRIPT_ICONS, useScripts, workspaceScripts } from "~/lib/scripts";
 import { useSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
-import { parentDir } from "~/lib/paths";
 import { panes } from "~/state/panes";
 import { useNode } from "~/state/store";
 
 import { BranchMenu } from "./BranchMenu";
-import { ROW, type ContextScope } from "./ContextPopover";
+import { ROW, Section, type ContextScope } from "./ContextPopover";
 
 /** "/home/me/src" → "~/src" on a node whose home is /home/me; the home is unknown while the node is offline. */
 function tildify(path: string, home: string | undefined): string {
@@ -20,7 +22,7 @@ function tildify(path: string, home: string | undefined): string {
   return `~${path.slice(home.length)}`;
 }
 
-/** The machine, the folder and the branch the session works in; each opens what shows more of it. */
+/** Node, workspace, git branch with divergence/diff stats, and quick workspace scripts. */
 export function EnvironmentSection({ at }: { at: ContextScope }) {
   const node = useNode(at.nodeId)!;
   const workspace = node.workspaces[at.session.workspace]!;
@@ -28,9 +30,11 @@ export function EnvironmentSection({ at }: { at: ContextScope }) {
   const canOpen = useCanOpenIn();
   const parent = parentDir(workspace.path);
   const online = node.node.state === NodeState.ONLINE;
+  const { scripts: allScripts } = useScripts(at.nodeId, workspace.name);
+  const scripts = useMemo(() => workspaceScripts(allScripts), [allScripts]);
 
   return (
-    <>
+    <Section title="环境">
       <button
         type="button"
         title={canOpen ? `在 ${editor.title} 中打开` : undefined}
@@ -41,9 +45,9 @@ export function EnvironmentSection({ at }: { at: ContextScope }) {
           at.close();
         }}
       >
-        <SquareTerminalIcon className="size-4 shrink-0 text-subtle" />
-        <span className="truncate">{node.node.title}</span>
         <span className={cn("size-1.5 shrink-0 rounded-full", online ? "bg-success" : "bg-muted-foreground/40")} />
+        <span className="truncate text-foreground">{node.node.title}</span>
+        <span className="ms-auto truncate text-[11px] text-muted-foreground">{tildify(workspace.path, node.node.info?.homeDir)}</span>
       </button>
       <button
         type="button"
@@ -54,36 +58,67 @@ export function EnvironmentSection({ at }: { at: ContextScope }) {
           at.close();
         }}
       >
-        <FolderIcon className="size-4 shrink-0 text-subtle" />
+        <FolderIcon className="size-3.5 shrink-0 text-subtle" />
         <span className="truncate">
           {workspace.title} · {tildify(parent, node.node.info?.homeDir)}
         </span>
       </button>
       <BranchRow at={at} />
-    </>
+      {scripts.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 px-2 pt-1.5">
+          {scripts.map((script) => {
+            const Icon = SCRIPT_ICONS[script.icon];
+            return (
+              <button
+                key={script.id}
+                type="button"
+                title={script.command}
+                onClick={() => {
+                  void runScript(at.nodeId, at.scope, workspace, script);
+                  at.close();
+                }}
+                className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border border-border bg-card px-2 text-foreground/85 text-[11px] transition-colors hover:bg-accent hover:text-foreground"
+              >
+                <Icon className="size-3 shrink-0 text-subtle" />
+                <span>{script.name}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </Section>
   );
 }
 
 function BranchRow({ at }: { at: ContextScope }) {
-  const { status, error } = useGitStatus(at.nodeId, at.session.workspace, at.session.worktreePath);
-  if (!status?.repository) {
-    return (
-      <div title={error} className={cn(ROW, "text-muted-foreground hover:bg-transparent")}>
-        <GitBranchIcon className="size-4 shrink-0 text-subtle" />
-        <span className="truncate">{status ? "不在 git 仓库" : error ? "无法读取分支" : "正在读取分支…"}</span>
-      </div>
-    );
-  }
+  const { status } = useGitStatus(at.nodeId, at.session.workspace, at.session.worktreePath);
+  if (!status?.repository) return null;
+  const hasDivergence = status.ahead > 0 || status.behind > 0;
+  const hasChanges = status.files.length > 0;
+  const hasLines = status.insertions > 0 || status.deletions > 0;
+
   return (
     <Popover>
       <PopoverTrigger className={ROW}>
-        <GitBranchIcon className="size-4 shrink-0 text-subtle" />
+        <GitBranchIcon className="size-3.5 shrink-0 text-subtle" />
         <span className="truncate">{status.branch || `分离于 ${status.head}`}</span>
-        {status.files.length > 0 && (
-          <span className="ms-auto shrink-0 text-muted-foreground text-xs tabular-nums">
-            +{status.insertions} −{status.deletions}
-          </span>
-        )}
+        <span className="ms-auto flex shrink-0 items-center gap-2 text-[11px] tabular-nums">
+          {hasDivergence && (
+            <span className="inline-flex items-center gap-1">
+              {status.ahead > 0 && <span className="text-info-foreground">↑{status.ahead}</span>}
+              {status.behind > 0 && <span className="text-warning-foreground">↓{status.behind}</span>}
+            </span>
+          )}
+          {hasChanges &&
+            (hasLines ? (
+              <span className="inline-flex items-center gap-1">
+                {status.insertions > 0 && <span className="text-diff-addition-foreground">+{status.insertions}</span>}
+                {status.deletions > 0 && <span className="text-diff-deletion-foreground">−{status.deletions}</span>}
+              </span>
+            ) : (
+              <span className="text-warning-foreground">{status.files.length} 处变更</span>
+            ))}
+        </span>
       </PopoverTrigger>
       <BranchMenu at={at} />
     </Popover>

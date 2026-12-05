@@ -3,6 +3,7 @@ package node
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -64,4 +65,91 @@ func TestPruneBuilds(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(filepath.Dir(other), "dddddddddddd")); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestSelectNewestBuild(t *testing.T) {
+	binName := "trizano-h3"
+	if runtime.GOOS == "windows" {
+		binName += ".exe"
+	}
+	addBuild := func(t *testing.T, binDir, id, ver string, mod time.Time) string {
+		t.Helper()
+		dir := filepath.Join(binDir, id)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		exe := filepath.Join(dir, binName)
+		if err := os.WriteFile(exe, []byte(id), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if ver != "" {
+			if err := os.WriteFile(filepath.Join(dir, "version"), []byte(ver+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.Chtimes(exe, mod, mod); err != nil {
+			t.Fatal(err)
+		}
+		return exe
+	}
+	now := time.Now()
+	selfInstalled := now.Add(-2 * time.Hour)
+
+	t.Run("missing dir returns empty", func(t *testing.T) {
+		if got := selectNewestBuild(filepath.Join(t.TempDir(), "bin"), "000000000000", "0.10.0", selfInstalled); got != "" {
+			t.Fatalf("got %q, want empty", got)
+		}
+	})
+
+	t.Run("release picks highest version even with older mtime", func(t *testing.T) {
+		binDir := filepath.Join(t.TempDir(), "bin")
+		addBuild(t, binDir, "111111111111", "0.10.5", now)
+		want := addBuild(t, binDir, "222222222222", "0.11.0", now.Add(-time.Hour))
+		if got := selectNewestBuild(binDir, "aaaaaaaaaaaa", "0.10.0", selfInstalled); got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	})
+
+	t.Run("release does not downgrade or restart on equal version", func(t *testing.T) {
+		binDir := filepath.Join(t.TempDir(), "bin")
+		addBuild(t, binDir, "111111111111", "0.10.0", now)
+		if got := selectNewestBuild(binDir, "aaaaaaaaaaaa", "0.11.0", selfInstalled); got != "" {
+			t.Fatalf("downgrade: got %q, want empty", got)
+		}
+		if got := selectNewestBuild(binDir, "aaaaaaaaaaaa", "0.10.0", selfInstalled); got != "" {
+			t.Fatalf("equal version: got %q, want empty", got)
+		}
+	})
+
+	t.Run("self already newest release does not loop", func(t *testing.T) {
+		binDir := filepath.Join(t.TempDir(), "bin")
+		addBuild(t, binDir, "111111111111", "0.10.0", now.Add(-time.Hour))
+		addBuild(t, binDir, "222222222222", "0.11.0", now)
+		if got := selectNewestBuild(binDir, "222222222222", "0.11.0", selfInstalled); got != "" {
+			t.Fatalf("got %q, want empty", got)
+		}
+	})
+
+	t.Run("dev picks most recently installed and does not loop on self", func(t *testing.T) {
+		binDir := filepath.Join(t.TempDir(), "bin")
+		addBuild(t, binDir, "111111111111", "0.11.0-dev", now.Add(-time.Hour))
+		want := addBuild(t, binDir, "222222222222", "", now)
+		if got := selectNewestBuild(binDir, "aaaaaaaaaaaa", "0.10.0-dev", selfInstalled); got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+		if got := selectNewestBuild(binDir, "222222222222", "0.11.0-dev", selfInstalled); got != "" {
+			t.Fatalf("self newest dev: got %q, want empty", got)
+		}
+		if got := selectNewestBuild(binDir, "aaaaaaaaaaaa", "0.12.0-dev", now.Add(time.Hour)); got != "" {
+			t.Fatalf("hand-installed dev newer than the pushed ones: got %q, want empty", got)
+		}
+	})
+
+	t.Run("mixed release and dev falls back to most recent install", func(t *testing.T) {
+		binDir := filepath.Join(t.TempDir(), "bin")
+		want := addBuild(t, binDir, "222222222222", "0.11.0-dev", now)
+		if got := selectNewestBuild(binDir, "aaaaaaaaaaaa", "0.10.0", selfInstalled); got != want {
+			t.Fatalf("release self -> dev build: got %q, want %q", got, want)
+		}
+	})
 }

@@ -24,18 +24,27 @@ func (s *shell) initTray() {
 		Disabled: true,
 		Click:    func(*mygo.MenuItem, *mygo.Window) { s.openTrayWebURL() },
 	}
+	s.updateItem = &mygo.MenuItem{
+		ID:    "check_updates",
+		Label: "检查更新…",
+		Click: func(*mygo.MenuItem, *mygo.Window) { s.updater.handleMenuClick() },
+	}
 	menu := mygo.NewMenu([]*mygo.MenuItem{
 		{ID: "show", Label: "打开 Trizano", Click: func(*mygo.MenuItem, *mygo.Window) { s.focusWindow() }},
 		s.statusItem,
 		s.webItem,
 		mygo.Separator(),
+		s.updateItem,
 		{ID: "reload", Label: "重新加载界面", Click: func(*mygo.MenuItem, *mygo.Window) {
 			if w := s.win.Load(); w != nil {
 				w.Page().Reload()
 			}
 		}},
 		mygo.Separator(),
-		{ID: "quit", Label: "退出 Trizano", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
+		{ID: "quit", Label: "退出 Trizano", Click: func(*mygo.MenuItem, *mygo.Window) {
+			s.explicitQuit.Store(true)
+			mygo.App.Quit()
+		}},
 	})
 
 	opts := mygo.TrayOptions{

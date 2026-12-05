@@ -6,6 +6,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:name=".TrizanoApp"
@@ -33,5 +34,7 @@
             android:foregroundServiceType="dataSync" />
         <!-- Allow / Deny tapped on a notification -->
         <receiver android:name=".notify.PromptActionReceiver" android:exported="false" />
+        <!-- PackageInstaller commit status for in-app APK updates -->
+        <receiver android:name=".update.InstallResultReceiver" android:exported="false" />
     </application>
 </manifest>

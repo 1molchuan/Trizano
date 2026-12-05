@@ -40,6 +40,7 @@ import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.DoNotDisturbOn
 import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -73,6 +74,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -83,6 +85,7 @@ import trizano.node.v1.DiscussionMode
 import trizano.node.v1.FileChangeKind
 import trizano.node.v1.Item
 import trizano.node.v1.NoticeLevel
+import trizano.node.v1.PinnedKnowledge
 import trizano.node.v1.Prompt
 import trizano.node.v1.PromptKind
 import trizano.node.v1.PromptOption
@@ -193,15 +196,33 @@ fun TimelineItem(
             ToolGroupCard(listOf(item.tool), onInspect = onInspectTool ?: {})
         }
         Item.BodyCase.PROMPT -> PromptCard(item.prompt) { option, answers, feedback -> answer(item, option, answers, feedback) }
-        Item.BodyCase.TODOS -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (todo in item.todos.todosList) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    when (todo.state) {
-                        TodoState.TODO_STATE_COMPLETED -> Icon(Icons.Filled.CheckCircle, null, Modifier.size(14.dp), tint = LocalExtra.current.success)
-                        TodoState.TODO_STATE_IN_PROGRESS -> CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
-                        else -> Box(Modifier.size(12.dp).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(50)))
+        Item.BodyCase.TODOS -> {
+            val todos = item.todos.todosList
+            val done = todos.count { it.state == TodoState.TODO_STATE_COMPLETED }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Text(
+                    "本轮步骤（$done/${todos.size}）",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                for (todo in todos) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        when (todo.state) {
+                            TodoState.TODO_STATE_COMPLETED -> Icon(Icons.Filled.CheckCircle, null, Modifier.size(14.dp), tint = LocalExtra.current.success)
+                            TodoState.TODO_STATE_IN_PROGRESS -> CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
+                            else -> Box(Modifier.size(12.dp).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(50)))
+                        }
+                        Text(todo.text, style = MaterialTheme.typography.bodySmall)
                     }
-                    Text(todo.text, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -694,6 +715,17 @@ private fun UserBubble(
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        if (user.pinnedCount > 0) {
+            FlowRow(
+                Modifier.widthIn(max = 320.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                for (pin in user.pinnedList) {
+                    PinnedKnowledgePill(pin)
+                }
+            }
+        }
         if (user.attachmentsCount > 0) {
             FlowRow(
                 Modifier.widthIn(max = 320.dp),
@@ -786,6 +818,34 @@ private fun WatchCallbackCard(
         if (cb.session.isNotBlank() && onOpenSession != null) {
             Text("打开", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         }
+    }
+}
+
+@Composable
+private fun PinnedKnowledgePill(pin: PinnedKnowledge) {
+    val extra = LocalExtra.current
+    val fg = if (pin.attached) extra.clayEmphasized else MaterialTheme.colorScheme.onSurfaceVariant
+    val bg = if (pin.attached) extra.clay.copy(alpha = 0.14f) else extra.chip
+    val border = if (pin.attached) extra.clay.copy(alpha = 0.30f) else extra.rule
+    Row(
+        Modifier
+            .widthIn(max = 260.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(bg)
+            .border(1.dp, border, RoundedCornerShape(999.dp))
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(Icons.Outlined.PushPin, contentDescription = null, modifier = Modifier.size(12.dp), tint = fg)
+        Text(
+            text = pin.title.ifBlank { pin.name },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.labelSmall,
+            color = fg,
+            textDecoration = if (pin.attached) TextDecoration.None else TextDecoration.LineThrough,
+        )
     }
 }
 
@@ -1176,9 +1236,8 @@ private fun QuestionForm(prompt: Prompt, answer: (PromptOption, List<List<String
     }
 }
 
-// Remove after v0.10.0: legacy molchuan-{delegate,session}:// links in historical conversations.
-private val DELEGATE_LINK_RE = Regex("""\[([^\]]+)]\((?:trizano|molchuan)-delegate://[^)]+\)""")
-private val SESSION_LINK_RE = Regex("""\[([^\]]+)]\((?:trizano|molchuan)-session://[^)]+\)""")
+private val DELEGATE_LINK_RE = Regex("""\[([^\]]+)]\(trizano-delegate://[^)]+\)""")
+private val SESSION_LINK_RE = Regex("""\[([^\]]+)]\(trizano-session://[^)]+\)""")
 
 private fun formatDelegationText(raw: String): String = raw
     .replace(DELEGATE_LINK_RE) { m ->

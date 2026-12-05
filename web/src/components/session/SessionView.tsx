@@ -60,6 +60,7 @@ export function SessionView({
   const { open: sidebarOpen, isMobile, setOpenMobile } = useSidebar();
   const pane = useSplitPane();
   const [composerHeight, setComposerHeight] = useState(0);
+  const [reservedHeight, setReservedHeight] = useState(0);
   const [activeSubagent, setActiveSubagent] = useState<SubagentRef | null>(null);
   const [backToBottom, setBackToBottom] = useState<() => void>();
   const takeBackToBottom = useCallback((back: (() => void) | undefined) => setBackToBottom(() => back), []);
@@ -112,6 +113,7 @@ export function SessionView({
 
   useEffect(() => {
     setActiveSubagent(null);
+    setReservedHeight(0);
   }, [nodeId, sessionName]);
 
   useEffect(() => {
@@ -127,6 +129,7 @@ export function SessionView({
   useCommand("pane.terminal", () => panes.toggle(scope, "terminal"), focused);
   useCommand("pane.files", () => panes.toggle(scope, "files"), focused);
   useCommand("pane.diff", () => panes.toggle(scope, "diff"), focused);
+  useCommand("pane.knowledge", () => panes.toggle(scope, "knowledge"), focused);
   useCommand("pane.tasks", () => panes.toggle(scope, "tasks"), focused);
   useCommand("pane.sidechat", () => panes.toggle(scope, "sidechat"), focused);
   useCommand("pane.services", () => panes.toggle(scope, "services"), focused);
@@ -228,6 +231,17 @@ export function SessionView({
     panes.consumeTimelineJump(scope);
   }, [paneJump, scope]);
 
+  const gitFullscreen = layout.maximized === "diff" && !paneView.away && !paneView.launcher && paneView.mode !== "sheet";
+  const ownWorktree = gitView.worktree === undefined || gitView.worktree === session?.worktreePath;
+  const floatComposer = gitFullscreen && ownWorktree;
+  const scrolledAway = !floatComposer && backToBottom !== undefined;
+  // Preserve the expanded prompt height while scrolled up so collapsing the prompt card
+  // does not shrink the timeline's scrollHeight and cause a collapse/expand oscillation.
+  useEffect(() => {
+    if (!scrolledAway) setReservedHeight(composerHeight);
+  }, [scrolledAway, composerHeight]);
+  const timelineBottomInset = scrolledAway ? Math.max(composerHeight, reservedHeight) : composerHeight;
+
   if (!node || !session || !workspace) {
     if (!pane.isMulti) return <MissingView loading={!live} message="找不到这个会话" />;
     const titleBar = hasCustomTitleBar();
@@ -256,9 +270,6 @@ export function SessionView({
 
   const agent = node.agents.find((a) => a.id === session.agent);
   const isDiscussion = isDiscussionSession(session);
-  const gitFullscreen = layout.maximized === "diff" && !paneView.away && !paneView.launcher && paneView.mode !== "sheet";
-  const ownWorktree = gitView.worktree === undefined || gitView.worktree === session.worktreePath;
-  const floatComposer = gitFullscreen && ownWorktree;
 
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 bg-background">
@@ -312,7 +323,7 @@ export function SessionView({
                 onQuote={quote}
                 // A discussion room has no agent of its own for a side chat to start with.
                 onAskSide={isDiscussion ? undefined : (itemId, text) => askInSideChat(scope, itemId, text)}
-                bottomInset={composerHeight}
+                bottomInset={timelineBottomInset}
               />
               {activeSubagent && (
                 <SubagentOverlay

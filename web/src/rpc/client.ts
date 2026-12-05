@@ -11,6 +11,7 @@ import { AgentService } from "@trizano/proto/node/v1/agent";
 import { BrowserService } from "@trizano/proto/node/v1/browser";
 import { FileService } from "@trizano/proto/node/v1/file";
 import { GitService } from "@trizano/proto/node/v1/git";
+import { KnowledgeService } from "@trizano/proto/node/v1/knowledge";
 import { PortService } from "@trizano/proto/node/v1/port";
 import { ReviewService } from "@trizano/proto/node/v1/review";
 import { SessionService } from "@trizano/proto/node/v1/session";
@@ -76,6 +77,7 @@ export interface NodeClients {
   system: Client<typeof SystemService>;
   files: Client<typeof FileService>;
   git: Client<typeof GitService>;
+  knowledge: Client<typeof KnowledgeService>;
   review: Client<typeof ReviewService>;
   usage: Client<typeof UsageService>;
 }
@@ -98,6 +100,7 @@ export function nodeApi(nodeId: string): NodeClients {
       system: make(SystemService),
       files: make(FileService),
       git: make(GitService),
+      knowledge: make(KnowledgeService),
       review: make(ReviewService),
       usage: make(UsageService),
     };

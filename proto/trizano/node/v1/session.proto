@@ -121,6 +121,12 @@ message Session {
   DiscussionConfig discussion = 30;
   // When true, the session enforces a read-only tool policy and blocks mutations.
   bool read_only = 31;
+  // When the running turn started. Set while state is SESSION_STATE_RUNNING.
+  google.protobuf.Timestamp turn_start_time = 32;
+  // Notes and plans of the workspace attached to this session (resource names
+  // of KnowledgeService). The agent gets their text with the next message
+  // after the set changed; other sessions of the workspace do not.
+  repeated string knowledge_pins = 33;
 }
 
 message DiscussionConfig {
@@ -482,6 +488,12 @@ message UpdateSessionRequest {
   optional bool pinned = 7;
   // True archives the session, false brings it back.
   optional bool archived = 8;
+  // Replaces Session.knowledge_pins when set.
+  KnowledgePins knowledge_pins = 9;
+}
+
+message KnowledgePins {
+  repeated string names = 1;
 }
 
 message UpdateSessionResponse {

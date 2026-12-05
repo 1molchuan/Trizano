@@ -1,6 +1,5 @@
-// The environment and context popover over the composer, after Claude
-// Desktop's: where the session runs, how its context window is spent, and
-// the files it produced.
+// The environment and context popover over the composer: five sections on demand
+// (context, cost, environment, quota, context sources) plus produced outputs.
 
 import { CodeXmlIcon, HistoryIcon } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
@@ -9,19 +8,25 @@ import { create } from "zustand";
 import type { SlashCommand } from "@trizano/proto/node/v1/agent";
 import type { Item } from "@trizano/proto/node/v1/item";
 import type { Session } from "@trizano/proto/node/v1/session";
+import { RateLimitStatus } from "@trizano/proto/node/v1/usage";
 
+import { formatUsd } from "~/components/session/composer/TelemetryBar";
+import { useSessionHandlers } from "~/components/session/useSessionHandlers";
 import { PopoverPopup } from "~/components/ui/popover";
 import { Spinner } from "~/components/ui/spinner";
-import { sessionOutputs } from "~/lib/sessionOutputs";
-import { cn } from "~/lib/utils";
+import { PaceBar } from "~/components/usage/RateLimits";
+import { breakdown, type CategoryRow } from "~/lib/contextCategories";
 import { isExternalPath } from "~/lib/paths";
+import { computePace, formatResetsIn, formatWindowLabel } from "~/lib/rateLimits";
+import { sessionOutputs } from "~/lib/sessionOutputs";
+import { useWorkspaceSkills } from "~/lib/skills";
+import { cn } from "~/lib/utils";
 import { wsKey } from "~/state/panes";
-import { timelineKey, useAppStore, useNode } from "~/state/store";
+import { timelineKey, useAppStore, useNode, type NodeData } from "~/state/store";
 import { loadTimeline } from "~/state/sync";
 import { attempt } from "~/state/toast";
 
-import { useSessionHandlers } from "~/components/session/useSessionHandlers";
-
+import { CountedRow } from "./ContextLegend";
 import { ContextSection } from "./ContextSection";
 import { EnvironmentSection } from "./EnvironmentSection";
 
@@ -54,7 +59,8 @@ export interface ContextScope {
   close: () => void;
 }
 
-export const ROW = "flex h-8 w-full min-w-0 items-center gap-3 rounded-lg px-2.5 text-start text-[15px] outline-none hover:bg-accent focus-visible:bg-accent";
+export const ROW =
+  "flex h-7 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 text-start text-xs outline-none hover:bg-accent focus-visible:bg-accent";
 
 /** path relative to the workspace root, which agents report either way; null when it lies outside. */
 export function inWorkspace(path: string, root: string): string | null {
@@ -74,7 +80,7 @@ interface Props {
   onSend: (text: string) => void;
 }
 
-/** The popup, for a Popover whose trigger is the composer's context ring: it stands over the composer, as Claude Desktop's does. */
+/** The popup, for a Popover whose trigger is the composer's context ring: it stands over the composer. */
 export function ContextPopover({ composer, ...props }: Props & { composer: () => Element | null }) {
   return (
     <PopoverPopup
@@ -85,7 +91,7 @@ export function ContextPopover({ composer, ...props }: Props & { composer: () =>
       // Over the composer whatever its height: below the page header, whose buttons it would cover, it scrolls instead.
       collisionPadding={{ top: 60, right: 8, bottom: 8, left: 8 }}
       collisionAvoidance={{ side: "none" }}
-      className="w-[280px] rounded-menu bg-background shadow-panel before:hidden *:data-[slot=popover-viewport]:p-0"
+      className="w-[320px] rounded-menu bg-background shadow-panel before:hidden *:data-[slot=popover-viewport]:p-0"
     >
       <ContextBody {...props} />
     </PopoverPopup>
@@ -107,25 +113,136 @@ function ContextBody({ nodeId, session, items, commands, onSend }: Props) {
     close: () => setContextOpen(null),
   };
   return (
-    <div className="pane-scroll max-h-[min(80vh,760px,var(--available-height))] overflow-y-auto p-2">
-      <Section title="环境">
-        <EnvironmentSection at={at} />
-      </Section>
-      <hr className="mx-2 my-3 border-border" />
-      <Section title="上下文">
-        <ContextSection at={at} commands={commands} onSend={onSend} />
-      </Section>
+    <div className="pane-scroll max-h-[min(80vh,760px,var(--available-height))] divide-y divide-border overflow-y-auto p-2.5 [&>*]:py-2.5 [&>*:first-child]:pt-0.5 [&>*:last-child]:pb-0.5">
+      <ContextSection at={at} commands={commands} onSend={onSend} />
+      <CostSection at={at} />
+      <EnvironmentSection at={at} />
+      <QuotaSection at={at} />
+      <SourcesSection at={at} />
       <Outputs at={at} items={items} earlier={earlier} />
     </div>
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+export function Section({ title, trailing, children }: { title: string; trailing?: ReactNode; children?: ReactNode }) {
   return (
     <section>
-      <h3 className="flex h-7 items-center px-2.5 font-medium text-[13px]">{title}</h3>
+      <div className="flex h-6 items-center justify-between gap-2 px-2 text-xs">
+        <h3 className="font-semibold text-muted-foreground">{title}</h3>
+        {trailing}
+      </div>
       {children}
     </section>
+  );
+}
+
+/** Accumulates cost across all delegated descendants of a session (same-node or cross-node). */
+function subagentCosts(nodes: Record<string, NodeData>, rootNodeId: string, rootSessionName: string): { count: number; costUsd: number } {
+  const queue: { nodeId: string; name: string }[] = [{ nodeId: rootNodeId, name: rootSessionName }];
+  const seen = new Set<string>([`${rootNodeId}/${rootSessionName}`]);
+  let count = 0;
+  let costUsd = 0;
+  while (queue.length > 0) {
+    const parent = queue.shift()!;
+    for (const [childNode, data] of Object.entries(nodes)) {
+      for (const s of Object.values(data.sessions)) {
+        if (s.parent?.session !== parent.name || (s.parent.nodeId || childNode) !== parent.nodeId) continue;
+        const key = `${childNode}/${s.name}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        queue.push({ nodeId: childNode, name: s.name });
+        const c = s.context?.costUsd ?? 0;
+        if (c > 0) {
+          count += 1;
+          costUsd += c;
+        }
+      }
+    }
+  }
+  return { count, costUsd };
+}
+
+function CostSection({ at }: { at: ContextScope }) {
+  const nodes = useAppStore((s) => s.nodes);
+  const selfCost = at.session.context?.costUsd ?? 0;
+  const sub = useMemo(() => subagentCosts(nodes, at.nodeId, at.session.name), [nodes, at.nodeId, at.session.name]);
+  const total = selfCost + sub.costUsd;
+  if (total <= 0) return null;
+
+  return (
+    <Section title="费用" trailing={<span className="font-medium text-foreground tabular-nums">{sub.costUsd > 0 ? `合计 ${formatUsd(total)}` : formatUsd(total)}</span>}>
+      {sub.costUsd > 0 && (
+        <div className="mt-0.5 flex flex-col gap-0.5 px-2 text-xs tabular-nums">
+          <div className="flex items-center justify-between text-foreground/85">
+            <span className="text-muted-foreground">本会话</span>
+            <span>{formatUsd(selfCost)}</span>
+          </div>
+          <div className="flex items-center justify-between text-foreground/85">
+            <span className="text-muted-foreground">子代理（{sub.count} 个）</span>
+            <span>{formatUsd(sub.costUsd)}</span>
+          </div>
+        </div>
+      )}
+    </Section>
+  );
+}
+
+function QuotaSection({ at }: { at: ContextScope }) {
+  const limits = useNode(at.nodeId)!.rateLimits[at.session.agent];
+  const [nowMs] = useState(() => Date.now());
+  if (!limits || limits.status === RateLimitStatus.USAGE_BILLED || limits.windows.length === 0) return null;
+
+  return (
+    <Section
+      title="额度"
+      trailing={limits.accountLabel ? <span className="truncate text-[11px] text-muted-foreground">{limits.accountLabel}</span> : undefined}
+    >
+      <div className="mt-1 flex flex-col gap-2 px-2">
+        {limits.windows.map((win) => {
+          const label = formatWindowLabel(win);
+          const reset = formatResetsIn(win.resetTime, nowMs);
+          const warn = win.usedPercent >= 80 || computePace(win, nowMs).warn;
+          return (
+            <div key={win.id} className="flex flex-col gap-1">
+              <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
+                <span className="truncate text-foreground/85">{label}</span>
+                <span className="shrink-0">
+                  <span className={cn("font-medium", warn ? "text-warning-foreground" : "text-foreground")}>
+                    {Math.round(win.usedPercent)}%
+                  </span>
+                  {reset && <span className="text-muted-foreground"> · {reset}</span>}
+                </span>
+              </div>
+              <PaceBar window={win} nowMs={nowMs} height={5} />
+            </div>
+          );
+        })}
+      </div>
+    </Section>
+  );
+}
+
+function SourcesSection({ at }: { at: ContextScope }) {
+  const usage = at.session.context;
+  const workspaceSkills = useWorkspaceSkills(at.nodeId, at.session.workspace);
+  const rows = useMemo<CategoryRow[]>(() => {
+    const counted = usage?.windowTokens && usage.categories.length > 0 ? breakdown(usage).counted : [];
+    if (workspaceSkills.length > 0 && !counted.some((r) => r.id === "skills")) {
+      return [
+        { id: "skills", title: "技能", color: "var(--ctx-other)", tokens: 0, share: 0, count: workspaceSkills.length, files: [] },
+        ...counted,
+      ];
+    }
+    return counted;
+  }, [usage, workspaceSkills]);
+  if (rows.length === 0) return null;
+
+  return (
+    <Section title="上下文来源">
+      {rows.map((r) => (
+        <CountedRow key={r.id} at={at} row={r} />
+      ))}
+    </Section>
   );
 }
 
@@ -139,31 +256,28 @@ function Outputs({ at, items, earlier }: { at: ContextScope; items: Item[] | und
     void attempt("无法加载更早的对话", () => loadTimeline(at.nodeId, at.session.name, true)).finally(() => setLoading(false));
   };
   return (
-    <>
-      <hr className="mx-2 my-3 border-border" />
-      <Section title="输出">
-        {outputs.map(({ path }) => (
-          <button
-            key={path}
-            type="button"
-            title={path}
-            className={ROW}
-            onClick={() => {
-              at.openFile(path);
-              at.close();
-            }}
-          >
-            <CodeXmlIcon className="size-4 shrink-0 text-subtle" />
-            <span className="truncate">{baseName(path)}</span>
-          </button>
-        ))}
-        {earlier > 0 && (
-          <button type="button" disabled={loading} className={cn(ROW, "text-muted-foreground disabled:cursor-default")} onClick={loadEarlier}>
-            {loading ? <Spinner className="size-4 shrink-0" /> : <HistoryIcon className="size-4 shrink-0 text-subtle" />}
-            <span className="truncate">{loading ? "正在加载更早轮次…" : "加载更早轮次的产出"}</span>
-          </button>
-        )}
-      </Section>
-    </>
+    <Section title="输出">
+      {outputs.map(({ path }) => (
+        <button
+          key={path}
+          type="button"
+          title={path}
+          className={ROW}
+          onClick={() => {
+            at.openFile(path);
+            at.close();
+          }}
+        >
+          <CodeXmlIcon className="size-3.5 shrink-0 text-subtle" />
+          <span className="truncate">{baseName(path)}</span>
+        </button>
+      ))}
+      {earlier > 0 && (
+        <button type="button" disabled={loading} className={cn(ROW, "text-muted-foreground disabled:cursor-default")} onClick={loadEarlier}>
+          {loading ? <Spinner className="size-3.5 shrink-0" /> : <HistoryIcon className="size-3.5 shrink-0 text-subtle" />}
+          <span className="truncate">{loading ? "正在加载更早轮次…" : "加载更早轮次的产出"}</span>
+        </button>
+      )}
+    </Section>
   );
 }

@@ -23,6 +23,7 @@ import (
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 	"github.com/1molchuan/trizano/server/gen/trizano/node/v1/nodev1connect"
+	"github.com/1molchuan/trizano/server/internal/sockpath"
 	"github.com/1molchuan/trizano/server/internal/sysproc"
 )
 
@@ -38,9 +39,19 @@ func DefaultLayout() (Layout, error) {
 	return Layout{Root: filepath.Join(home, ".trizano", "node")}, nil
 }
 
-func (l Layout) Socket() string     { return filepath.Join(l.Root, "run", "node.sock") }
-func (l Layout) OrchDir() string    { return filepath.Join(l.Root, "orch") }
-func (l Layout) OrchSocket() string { return filepath.Join(l.Root, "orch", "s.sock") }
+// Socket is the owner's socket, beside tmux.sock in <root>/run unless the
+// path is too long for a socket (sockpath.Dir).
+func (l Layout) Socket() string {
+	return filepath.Join(sockpath.Dir(filepath.Join(l.Root, "run"), len("node.sock")), "node.sock")
+}
+func (l Layout) OrchDir() string { return filepath.Join(l.Root, "orch") }
+
+// OrchSocket is the agents' socket in <root>/orch, or apart from the owner's
+// socket where its path is too long, so a sandbox mounting its directory
+// still cannot reach the owner's.
+func (l Layout) OrchSocket() string {
+	return filepath.Join(sockpath.Dir(l.OrchDir(), len("s.sock")), "s.sock")
+}
 func (l Layout) OrchCLI() string {
 	name := "trizano-h3"
 	if runtime.GOOS == "windows" {
@@ -95,11 +106,12 @@ func (r Restart) Error() string { return "restart with " + r.Exe }
 // and the roster name until the roster removes the node. Every
 // connection carries HTTP/2 without TLS (prior knowledge).
 func Serve(ctx context.Context, layout Layout) error {
-	if err := os.MkdirAll(filepath.Dir(layout.Socket()), 0o700); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(layout.OrchDir(), 0o700); err != nil {
-		return err
+	// The sockets may live apart from <root> (sockpath.Dir).
+	dirs := []string{filepath.Dir(layout.lock()), layout.OrchDir(), filepath.Dir(layout.Socket()), filepath.Dir(layout.OrchSocket())}
+	for _, dir := range dirs {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
 	}
 	lock, err := os.OpenFile(layout.lock(), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {

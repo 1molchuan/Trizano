@@ -61,6 +61,11 @@ message StartPairingRequest {
     // P-256 public key, SubjectPublicKeyInfo DER.
     bytes device_key = 3;
   }
+  // The token of a first-device link (DeviceService.CreateBootstrap). While no
+  // device is paired, a pairing that carries a valid one is approved as soon
+  // as its credential proof checks, without the six-digit code; the token is
+  // then spent.
+  string bootstrap = 4;
 }
 
 message PasskeyCredential {}
@@ -177,6 +182,20 @@ service DeviceService {
   // Lists the entries a client may sign in at with the same ticket: those of
   // the roster with an origin (decentralization-spec S9.4).
   rpc ListEntries(ListEntriesRequest) returns (ListEntriesResponse);
+  // Makes a one-time first-device link, replacing any earlier one. Only over
+  // the hub's admin socket, and only while no device is paired
+  // (FAILED_PRECONDITION otherwise).
+  rpc CreateBootstrap(CreateBootstrapRequest) returns (CreateBootstrapResponse);
+}
+
+message CreateBootstrapRequest {}
+
+message CreateBootstrapResponse {
+  // 32 random bytes, base64url; the hub keeps only its hash.
+  string token = 1;
+  google.protobuf.Timestamp expire_time = 2;
+  // "{origin}/#bootstrap={token}" for the hub's first --origin; empty without one.
+  string url = 3;
 }
 
 message ListDevicesRequest {}

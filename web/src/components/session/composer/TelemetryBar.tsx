@@ -7,6 +7,21 @@ export interface TelemetryParts {
   cost?: string;
 }
 
+export function cacheHitPercent(ctx: ContextUsage): number | undefined {
+  if (ctx.totalInputTokens <= 0n || ctx.cacheReadTokens <= 0n) return undefined;
+  const cached = ctx.cacheReadTokens + ctx.cacheWriteTokens;
+  const totalInput = cached > ctx.totalInputTokens ? ctx.totalInputTokens + cached : ctx.totalInputTokens;
+  return Math.min(100, Math.round((Number(ctx.cacheReadTokens) / Number(totalInput)) * 100));
+}
+
+export function formatTps(tps: number): string {
+  return `${tps >= 100 ? Math.round(tps) : tps.toFixed(1)} tok/s`;
+}
+
+export function formatUsd(usd: number): string {
+  return usd < 0.01 ? `$${usd.toFixed(4)}` : `$${usd.toFixed(2)}`;
+}
+
 /** Derives concise telemetry parts from a session's ContextUsage. */
 export function formatTelemetry(ctx: ContextUsage | undefined): TelemetryParts {
   if (!ctx) return {};
@@ -15,18 +30,10 @@ export function formatTelemetry(ctx: ContextUsage | undefined): TelemetryParts {
     const pct = Math.min(100, Math.round((Number(ctx.usedTokens) / Number(ctx.windowTokens)) * 100));
     parts.contextPct = `上下文 ${pct}%`;
   }
-  if (ctx.totalInputTokens > 0n && ctx.cacheReadTokens > 0n) {
-    const cached = ctx.cacheReadTokens + ctx.cacheWriteTokens;
-    const totalInput = cached > ctx.totalInputTokens ? ctx.totalInputTokens + cached : ctx.totalInputTokens;
-    const hit = Math.min(100, Math.round((Number(ctx.cacheReadTokens) / Number(totalInput)) * 100));
-    parts.cacheHitPct = `CH ${hit}%`;
-  }
-  if (ctx.lastTokensPerSec > 0) {
-    parts.tps = `${ctx.lastTokensPerSec >= 100 ? Math.round(ctx.lastTokensPerSec) : ctx.lastTokensPerSec.toFixed(1)} tok/s`;
-  }
-  if (ctx.costUsd > 0) {
-    parts.cost = ctx.costUsd < 0.01 ? `$${ctx.costUsd.toFixed(4)}` : `$${ctx.costUsd.toFixed(2)}`;
-  }
+  const hit = cacheHitPercent(ctx);
+  if (hit !== undefined) parts.cacheHitPct = `CH ${hit}%`;
+  if (ctx.lastTokensPerSec > 0) parts.tps = formatTps(ctx.lastTokensPerSec);
+  if (ctx.costUsd > 0) parts.cost = formatUsd(ctx.costUsd);
   return parts;
 }
 

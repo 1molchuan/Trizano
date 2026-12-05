@@ -109,6 +109,10 @@ func Start(rt desktop.Runtime) (*Server, error) {
 	mux.HandleFunc("GET /_desktop/forwards", s.requireSecret(s.apiListForwards))
 	mux.HandleFunc("POST /_desktop/forwards/start", s.requireSecret(s.apiStartForward))
 	mux.HandleFunc("POST /_desktop/forwards/stop", s.requireSecret(s.apiStopForward))
+	mux.HandleFunc("GET /_desktop/update", s.requireSecret(s.apiGetUpdate))
+	mux.HandleFunc("POST /_desktop/update/check", s.requireSecret(s.apiCheckUpdate))
+	mux.HandleFunc("POST /_desktop/update/settings", s.requireSecret(s.apiSetUpdateSettings))
+	mux.HandleFunc("POST /_desktop/update/relaunch", s.requireSecret(s.apiRelaunchUpdate))
 	mux.HandleFunc("/", s.dispatch)
 
 	s.srv = &http.Server{Handler: s.requireWindow(mux)}
@@ -525,4 +529,53 @@ func (s *Server) apiStopForward(w http.ResponseWriter, r *http.Request) {
 	}
 	s.rt.Forwards.Stop(body.Port)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) updateSnapshot(ctx context.Context) desktop.UpdateState {
+	st := s.rt.Updater.State()
+	if s.rt.Hubs.Mode() == store.ModeStandalone {
+		st.RunningTasks = s.rt.Standalone.RunningTurns(ctx)
+	}
+	return st
+}
+
+func (s *Server) apiGetUpdate(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.updateSnapshot(r.Context()))
+}
+
+func (s *Server) apiCheckUpdate(w http.ResponseWriter, r *http.Request) {
+	s.rt.Updater.Check()
+	writeJSON(w, http.StatusOK, s.updateSnapshot(r.Context()))
+}
+
+func (s *Server) apiSetUpdateSettings(w http.ResponseWriter, r *http.Request) {
+	var body desktop.UpdateSettings
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	s.rt.Updater.SetSettings(body)
+	writeJSON(w, http.StatusOK, s.updateSnapshot(r.Context()))
+}
+
+func (s *Server) apiRelaunchUpdate(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Action desktop.RelaunchAction `json:"action"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	if body.Action == "" {
+		body.Action = desktop.RelaunchNow
+	}
+	switch body.Action {
+	case desktop.RelaunchNow, desktop.RelaunchWait, desktop.RelaunchCancel:
+	default:
+		writeJSONError(w, http.StatusBadRequest, "无效的重启操作")
+		return
+	}
+	if err := s.rt.Updater.Relaunch(body.Action); err != nil {
+		writeJSONError(w, http.StatusConflict, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, s.updateSnapshot(r.Context()))
 }
