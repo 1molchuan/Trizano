@@ -66,6 +66,7 @@ type Session struct {
 	// forkFrom is the handle of the conversation this one branches off: until
 	// the agent told a handle of its own, every start forks that one.
 	forkFrom     string
+	pinnedState  sessionPinState
 	pendingSteer *pendingSteerMsg
 	// items is the timeline and index where each of its items is in it. The
 	// store holds the timeline too, so a session holds it only while it is
@@ -682,16 +683,37 @@ func (s *Session) DeleteQueued(ctx context.Context, id string) (*nodev1.Session,
 // 1. Native driver steering (Codex turn/steer, Claude priority="now") when supported.
 // 2. Strict turnID-validated interrupt-and-resend fallback for drivers without native steering.
 func (s *Session) steerLocked(text string, resolved []driver.Attachment) error {
+	var (
+		pinBlock    string
+		pinnedItems []*nodev1.PinnedKnowledge
+		nextPins    *sessionPinState
+	)
+	if s.data.Agent != DiscussionAgentID && !strings.HasPrefix(strings.TrimSpace(text), "/") {
+		var err error
+		pinBlock, pinnedItems, nextPins, err = s.preparePinsLocked()
+		if err != nil {
+			return err
+		}
+	}
 	promptText := text
 	if s.data.Agent != DiscussionAgentID {
 		promptText = RewriteDelegationMentions(text, s.mgr.KnownAgents())
 	}
+	if pinBlock != "" {
+		if promptText != "" {
+			promptText = pinBlock + "\n\n" + promptText
+		} else {
+			promptText = pinBlock
+		}
+	}
 	if steerer, ok := s.conn.(driver.Steerer); ok {
 		if err := steerer.Steer(driver.Input{Text: promptText, Attachments: resolved}); err == nil {
+			s.commitPinsLocked(nextPins)
 			s.lastProgress = s.mgr.now()
 			s.upsert(&nodev1.Item{Id: "user-" + ids.New(), Body: &nodev1.Item_User{User: &nodev1.UserMessage{
 				Text:        text,
 				Attachments: protoAttachments(resolved),
+				Pinned:      pinnedItems,
 			}}})
 			s.data.ArchiveTime = nil
 			s.changed()
@@ -732,6 +754,18 @@ func protoAttachments(resolved []driver.Attachment) []*nodev1.Attachment {
 }
 
 func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []driver.Attachment, callbacks []*nodev1.WatchCallback, skipMentionRewrite bool) error {
+	var (
+		pinBlock    string
+		pinnedItems []*nodev1.PinnedKnowledge
+		nextPins    *sessionPinState
+	)
+	if len(callbacks) == 0 && s.data.Agent != DiscussionAgentID && !strings.HasPrefix(strings.TrimSpace(text), "/") {
+		var err error
+		pinBlock, pinnedItems, nextPins, err = s.preparePinsLocked()
+		if err != nil {
+			return err
+		}
+	}
 	if s.restart && s.conn != nil {
 		s.closeConn()
 	}
@@ -763,6 +797,7 @@ func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []d
 		Text:           text,
 		Attachments:    pbAttachments,
 		WatchCallbacks: callbacks,
+		Pinned:         pinnedItems,
 	}}})
 	// Talking on brings an archived session back.
 	s.data.ArchiveTime = nil
@@ -782,6 +817,13 @@ func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []d
 			promptText = s.pendingContext
 		}
 	}
+	if pinBlock != "" {
+		if promptText != "" {
+			promptText = pinBlock + "\n\n" + promptText
+		} else {
+			promptText = pinBlock
+		}
+	}
 
 	if r, dir := s.reviewTarget(); r != nil {
 		r.OnTurnStart(ctx, s.data.Workspace, dir)
@@ -797,6 +839,7 @@ func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []d
 			slog.Error("clear pending handoff context", "session", s.id, "err", err)
 		}
 	}
+	s.commitPinsLocked(nextPins)
 	if !s.titleLocked && !s.titleAutoRan && len(callbacks) == 0 && !isSlashOnlyMessage(text) {
 		s.titleAutoRan = true
 		if strings.TrimSpace(s.data.Title) == "" || s.data.Title == "新会话" {
@@ -1078,6 +1121,15 @@ const replyTimeout = 15 * time.Second
 // flowing meanwhile. Pinning and archiving are the node's alone and leave
 // the conversation's update time.
 func (s *Session) Update(ctx context.Context, req *nodev1.UpdateSessionRequest) (*nodev1.Session, error) {
+	var nextPins []string
+	if req.KnowledgePins != nil {
+		nextPins = dedupPinNames(req.KnowledgePins.Names)
+		if k := s.mgr.getKnowledge(); k != nil {
+			if err := k.ValidatePins(s.data.Workspace, nextPins); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if s.data.Agent == DiscussionAgentID {
 		if req.Model != nil || req.Mode != nil || req.Plan != nil || len(req.Options) > 0 {
 			return nil, connect.NewError(connect.CodeInvalidArgument, "讨论室不支持修改模型或模式")
@@ -1093,6 +1145,9 @@ func (s *Session) Update(ctx context.Context, req *nodev1.UpdateSessionRequest) 
 			}
 			if req.Pinned != nil {
 				s.data.Pinned = *req.Pinned
+			}
+			if req.KnowledgePins != nil {
+				s.data.KnowledgePins = nextPins
 			}
 			if req.Archived != nil {
 				s.data.ArchiveTime = nil
@@ -1166,7 +1221,7 @@ func (s *Session) Update(ctx context.Context, req *nodev1.UpdateSessionRequest) 
 		next = withChanges(s.data, agent, from, req)
 		s.data.Title, s.data.Model, s.data.Mode = next.Title, next.Model, next.Mode
 		s.data.Plan, s.data.Options = next.Plan, next.Options
-		s.data.Pinned, s.data.ArchiveTime = next.Pinned, next.ArchiveTime
+		s.data.Pinned, s.data.ArchiveTime, s.data.KnowledgePins = next.Pinned, next.ArchiveTime, next.KnowledgePins
 		if req.Title != nil {
 			// Manual rename always takes precedence over in-flight or future auto-naming.
 			s.titleLocked = true
@@ -1216,6 +1271,9 @@ func withChanges(data *nodev1.Session, agent *nodev1.Agent, from string, req *no
 	}
 	if req.Pinned != nil {
 		next.Pinned = *req.Pinned
+	}
+	if req.KnowledgePins != nil {
+		next.KnowledgePins = dedupPinNames(req.KnowledgePins.Names)
 	}
 	if req.Archived != nil {
 		next.ArchiveTime = nil

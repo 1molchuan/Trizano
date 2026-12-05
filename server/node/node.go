@@ -124,6 +124,7 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 	}
 	n.sessions.SetReviewer(n.review)
 	n.knowledge = knowledge.NewManager(st, n.workspaces, n.publish, n.sessions.KnownAgents)
+	n.sessions.SetKnowledge(sessionKnowledge{n.knowledge})
 	// What was uploaded for a message that was never sent is nobody's.
 	kept, err := st.Attachments()
 	if err == nil {

@@ -4,6 +4,8 @@ import (
 	"context"
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/node/knowledge"
+	"github.com/1molchuan/trizano/server/node/session"
 )
 
 // The Connect handlers of KnowledgeService. They only translate requests; the
@@ -100,4 +102,29 @@ func (s knowledgeService) ListAgentMemory(ctx context.Context, req *nodev1.ListA
 		return nil, err
 	}
 	return &nodev1.ListAgentMemoryResponse{Files: files}, nil
+}
+
+// sessionKnowledge adapts knowledge.Manager to session.Knowledge.
+type sessionKnowledge struct{ m *knowledge.Manager }
+
+func (k sessionKnowledge) ValidatePins(workspace string, names []string) error {
+	return k.m.ValidatePins(workspace, names)
+}
+
+func (k sessionKnowledge) ResolvePins(workspace string, names []string) ([]session.PinnedItem, error) {
+	pins, err := k.m.ResolvePins(workspace, names)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]session.PinnedItem, len(pins))
+	for i, p := range pins {
+		out[i] = session.PinnedItem{
+			Name:  p.Name,
+			Kind:  p.Kind,
+			Title: p.Title,
+			Path:  p.Path,
+			Body:  p.Body,
+		}
+	}
+	return out, nil
 }
