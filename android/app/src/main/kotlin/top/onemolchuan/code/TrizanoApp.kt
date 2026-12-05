@@ -20,6 +20,7 @@ import top.onemolchuan.code.state.Store
 import top.onemolchuan.code.ui.AppearanceStore
 import top.onemolchuan.code.ui.Sprite
 import top.onemolchuan.code.ui.loadClawdAssets
+import top.onemolchuan.code.update.AppUpdater
 
 class TrizanoApp : Application() {
     /** The activity on screen, which the fingerprint prompt needs. */
@@ -38,6 +39,8 @@ class TrizanoApp : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + uncaughtHandler)
 
     val appearance by lazy { AppearanceStore(this) }
+
+    val updater by lazy { AppUpdater(this) }
 
     /** Official Clawd sprite sheets bundled in assets/clawd/, decoded once per process. */
     val clawd: Map<String, Sprite> by lazy { loadClawdAssets(assets) }
