@@ -1,4 +1,4 @@
-load("@trizano//discussion.star", "all_pass", "converged", "can_stop")
+load("@trizano//discussion.star", "all_pass", "converged", "can_stop", "checkpoint")
 
 META = {
     "STANCE": "text",
@@ -14,6 +14,8 @@ def run(room):
         see = "none",
         outputs = META,
     )
+    if not checkpoint(room):
+        return
     room.stage("交叉质询")
     while True:
         res = room.ask(
@@ -23,11 +25,15 @@ def run(room):
         )
         if can_stop(room) and (all_pass(res) or converged(res, "STANCE")):
             return
+        if not checkpoint(room):
+            return
 
 def finale(room):
     room.stage("主席总结")
-    room.ask(
+    res = room.ask(
         room.chair,
         "作为主席，请综合全过程分三节输出定稿：1) 已达成共识；2) 仍有分歧的点与各方最强证据；3) 综合建议与下一步。",
         see = "all",
     )
+    if res:
+        room.write("summary.md", res[0].text)

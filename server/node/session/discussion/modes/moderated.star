@@ -1,4 +1,4 @@
-load("@trizano//discussion.star", "can_stop")
+load("@trizano//discussion.star", "can_stop", "checkpoint")
 
 def _pick_least_spoken(members, counts):
     best = members[0]
@@ -56,11 +56,15 @@ def run(room):
             see = "new",
         )
         counts[target.id] = counts[target.id] + 1
+        if not checkpoint(room):
+            return
 
 def finale(room):
     room.stage("主持总结")
-    room.ask(
+    res = room.ask(
         room.chair,
         "作为主持人，请回顾整场讨论并分三节输出定稿：1) 核心共识；2) 关键权衡与未决风险；3) 建议行动项。",
         see = "all",
     )
+    if res:
+        room.write("summary.md", res[0].text)

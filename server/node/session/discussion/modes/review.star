@@ -1,4 +1,4 @@
-load("@trizano//discussion.star", "all_pass", "converged", "can_stop")
+load("@trizano//discussion.star", "all_pass", "converged", "can_stop", "checkpoint")
 
 META = {
     "STANCE": "text",
@@ -25,6 +25,8 @@ def run(room):
         outputs = META,
         parallel = True,
     )
+    if not checkpoint(room):
+        return
     room.stage("答辩复审")
     while True:
         res = room.ask(
@@ -34,11 +36,15 @@ def run(room):
         )
         if can_stop(room) and (all_pass(res) or converged(res, "STANCE")):
             return
+        if not checkpoint(room):
+            return
 
 def finale(room):
     room.stage("评审结论")
-    room.ask(
+    res = room.ask(
         room.chair,
         "请整理本次评审结论清单：1) 已确认采纳的修改项；2) 仍有分歧或待决策事项与各方证据；3) 评审结论与下一步。",
         see = "all",
     )
+    if res:
+        room.write("summary.md", res[0].text)
