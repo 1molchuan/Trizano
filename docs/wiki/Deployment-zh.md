@@ -291,6 +291,23 @@ hub 运行期间，本机属主可通过 `trizano-carbon` 的管理子命令经 
 
 日常升级只需替换 hub 机器上的 `trizano-carbon`、本机 `trizano-h3` 以及同目录 `dist/` 中的跨平台节点程序，再重启 hub 即可；无需逐台登录远端机器手动替换节点。hub 重连后会自动对比节点上报的版本号与构建哈希：双方都是发布版本（`MAJOR.MINOR.PATCH`）时**只升不降**，任一方是开发构建则按哈希替换（反向节点的开发构建仅由名册根入口推送）。节点空闲时会立刻完成升级（本机/SSH 节点由新构建接管重启，反向节点由入口推送后原地切换）；若有正在运行的轮次则先标记为待更新，等最后一轮结束后自动替换，旧构建目录由节点启动时自行清理。构建号、进程替换与回收细节见 [节点内部](Node-Internals-zh.md)。
 
+### 升级 Hub
+
+发布版 Hub 会在启动 1 分钟后、之后每 6 小时检查一次 GitHub 最新 Release，但不会在后台悄悄升级。查到新版本时，任意已登录客户端都会提示，并在 **设置 → 关于 → Hub** 中提供一键升级（确认一次即可，不会打断节点上运行中的智能体任务）：
+
+1. Hub 下载对应版本的 `SHA256SUMS` 与 `trizano_<版本>_<os>_<arch>.tar.gz`，核对 SHA-256 通过后再解压。
+2. 解压到安装目录同级的 `<AppDir>.next`，并运行 `trizano-carbon version` 确认新程序输出与目标版本一致。
+3. 原子互换 `<AppDir>.next` 与 `<AppDir>`（Linux 用 `renameat2`，macOS 用 `renamex_np`），把换下来的旧目录改名为 `<AppDir>.prev` 保留，随后正常关闭监听端口、SQLite 与数据目录锁，通过 `syscall.Exec` 原地重启（进程号不变，不影响 `systemd` / `launchd`）。
+4. 客户端断开几秒后自动重连，新版 Hub 会按上述规则在各节点空闲时自动升级节点程序。
+
+以下情况不支持自动升级（客户端会显示具体原因）：开发构建、桌面端本机独立模式（随桌面端一起更新）、Linux / macOS 以外的平台、安装目录里存在 `trizano-carbon` / `trizano-h3` / `dist/` 以外的文件，或 `--node-bin` / `--node-dist` 指向安装目录以外。遇到这些情况（或从 v0.11.0 及更早版本升级）时，在 Hub 所在机器上重新运行安装脚本即可：
+
+```bash
+curl -fsSL https://github.com/1molchuan/Trizano/releases/latest/download/setup.sh | sh
+```
+
+如果在线升级后需要手动回滚，停止 Hub，将 `<AppDir>.prev` 换回 `<AppDir>` 再重新启动即可。
+
 ### 升级到 v0.10.0（不兼容旧版）
 
 v0.10.0 把协议层里的旧名 molchuan 也换掉了（接口路径、HTTP 头、签名格式），旧版的客户端和节点连不上新 hub，所以这一次要整体升级：

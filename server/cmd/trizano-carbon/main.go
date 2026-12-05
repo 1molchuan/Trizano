@@ -15,11 +15,14 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/1molchuan/trizano/server/hub"
 	"github.com/1molchuan/trizano/server/hub/nodes"
+	"github.com/1molchuan/trizano/server/hub/selfupdate"
+	"github.com/1molchuan/trizano/server/internal/version"
 )
 
 const usage = `usage:
@@ -40,11 +43,16 @@ const usage = `usage:
   trizano-carbon setup [flags]                     interactive setup wizard for the hub
   trizano-carbon bootstrap                         create a one-time first-device pairing link and QR code
   trizano-carbon status [--json]                   show hub, service, devices, and nodes status
+  trizano-carbon version                           print the hub version
 
 Every command takes --data to name the hub's state directory.
 `
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "version" {
+		fmt.Println(version.Version)
+		return
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		fail(err)
@@ -100,6 +108,9 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
 	exeDir := filepath.Dir(exe)
 	flag.Usage = func() {
 		fmt.Fprint(flag.CommandLine.Output(), usage, "\nflags:\n")
@@ -122,7 +133,7 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	err = run(*listen, hub.Config{
+	restart, err := run(*listen, hub.Config{
 		DataDir:     *dataDir,
 		Origins:     append([]string{"http://localhost:" + port}, origins...),
 		Origin:      cmp.Or(origins...),
@@ -131,34 +142,59 @@ func main() {
 		Dist:        nodes.Dist{Dir: *dist},
 		RemoteDir:   *remoteDir,
 		SSHConfig:   *sshConfig,
+		SelfUpdate: &selfupdate.Config{
+			AppDir:   exeDir,
+			NodeBin:  *nodeBin,
+			NodeDist: *dist,
+		},
 	})
 	if err != nil {
 		fail(err)
 	}
+	if restart {
+		if err := restartHub(filepath.Join(exeDir, "trizano-carbon")); err != nil {
+			fail(err)
+		}
+	}
 }
 
-func run(listen string, cfg hub.Config) error {
+func run(listen string, cfg hub.Config) (bool, error) {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	var wantRestart atomic.Bool
+	if cfg.SelfUpdate != nil {
+		su := *cfg.SelfUpdate
+		su.Restart = func() {
+			wantRestart.Store(true)
+			cancel()
+		}
+		cfg.SelfUpdate = &su
+	}
 
 	h, err := hub.New(ctx, cfg)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer h.Close()
 	ln, err := net.Listen("tcp", listen)
 	if err != nil {
-		return err
+		return false, err
 	}
 	adminLn, err := h.ListenAdmin()
 	if err != nil {
-		return err
+		ln.Close()
+		return false, err
 	}
 	protocols := new(http.Protocols)
 	protocols.SetHTTP1(true)
 	protocols.SetUnencryptedHTTP2(true)
 	srv := &http.Server{Handler: h.Handler(), Protocols: protocols, ReadHeaderTimeout: 10 * time.Second}
 	adminSrv := &http.Server{Handler: h.AdminHandler(), ReadHeaderTimeout: 10 * time.Second}
+	defer srv.Close()
+	defer adminSrv.Close()
 	go adminSrv.Serve(adminLn)
 	go func() {
 		<-ctx.Done()
@@ -169,9 +205,9 @@ func run(listen string, cfg hub.Config) error {
 	}()
 	slog.Info("hub listening", "addr", "http://"+ln.Addr().String(), "origins", cfg.Origins)
 	if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
-		return err
+		return false, err
 	}
-	return nil
+	return wantRestart.Load(), nil
 }
 
 func fail(err error) {
