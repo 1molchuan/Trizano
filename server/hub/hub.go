@@ -332,7 +332,7 @@ func public(path string) bool {
 // AdminHandler serves DeviceService and NodeService to the owner on the admin socket.
 func (h *Hub) AdminHandler() http.Handler {
 	server := connect.NewServer()
-	hubv1connect.RegisterDeviceServiceHandler(server, h.auth.DeviceService())
+	hubv1connect.RegisterDeviceServiceHandler(server, h.auth.AdminDeviceService(h.cfg.Origin))
 	hubv1connect.RegisterNodeServiceHandler(server, nodeService{h: h, admin: true})
 	mux := http.NewServeMux()
 	connecthttp.Mount(mux, server)
