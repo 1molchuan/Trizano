@@ -365,7 +365,7 @@ export function TodoRow({
               >
                 <SendIcon className="size-3" />
               </MenuTrigger>
-              <MenuPopup align="end" className="w-48">
+              <MenuPopup align="end" className="w-52">
                 {session && (
                   <MenuItem onClick={sendCurrent}>
                     <CornerDownRightIcon />
@@ -392,7 +392,7 @@ export function TodoRow({
               >
                 <EllipsisIcon className="size-3.5" />
               </MenuTrigger>
-              <MenuPopup align="end" className="w-48">
+              <MenuPopup align="end" className="w-52">
                 <MenuItem onClick={startEdit}>
                   <PencilIcon />
                   编辑
@@ -402,7 +402,7 @@ export function TodoRow({
                     <SendIcon />
                     发到会话
                   </MenuSubTrigger>
-                  <MenuSubPopup className="w-48">
+                  <MenuSubPopup className="w-52">
                     {session && (
                       <MenuItem onClick={sendCurrent}>
                         <CornerDownRightIcon />
@@ -425,7 +425,7 @@ export function TodoRow({
                       <FileTextIcon />
                       关联计划
                     </MenuSubTrigger>
-                    <MenuSubPopup className="w-48">
+                    <MenuSubPopup className="w-52">
                       <MenuRadioGroup value={todo.plan} onValueChange={linkPlan}>
                         <MenuRadioItem value="">不关联计划</MenuRadioItem>
                         {plans.map((p) => (
@@ -499,7 +499,7 @@ export function TodoRow({
   return (
     <ContextMenu>
       <ContextMenuTrigger render={rowInner} />
-      <ContextMenuPopup className="w-48">
+      <ContextMenuPopup className="w-52">
         <ContextMenuItem onClick={startEdit}>
           <PencilIcon />
           编辑

@@ -90,7 +90,7 @@ export function KnowledgeComposer({
           }}
           placeholder={placeholder}
           aria-label={placeholder}
-          className="max-h-24 min-h-[26px] min-w-0 flex-1 resize-none bg-transparent py-1 text-[12.5px] text-foreground leading-snug outline-none placeholder:text-muted-foreground"
+          className="field-sizing-content max-h-28 min-h-[26px] min-w-0 flex-1 resize-none bg-transparent py-1 text-[12.5px] text-foreground leading-snug outline-none placeholder:text-muted-foreground"
         />
       ) : (
         <input

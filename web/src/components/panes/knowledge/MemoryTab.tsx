@@ -99,7 +99,7 @@ export function MemoryTab({
     }));
   }, [activeFiles, node?.agents]);
 
-  const selected = selectedPath ? (memory.files.find((f) => f.path === selectedPath) ?? null) : null;
+  const selected = selectedPath ? (activeFiles.find((f) => f.path === selectedPath) ?? null) : null;
 
   const listPane = (
     <div
