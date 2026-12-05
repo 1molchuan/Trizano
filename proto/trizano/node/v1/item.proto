@@ -39,6 +39,18 @@ message UserMessage {
   repeated Attachment attachments = 2;
   // Populated when this turn was auto-resumed by delegation watch callbacks.
   repeated WatchCallback watch_callbacks = 3;
+  // Notes and plans whose text the node put before this message for the agent,
+  // because Session.knowledge_pins changed since the last message. Clients
+  // show them as compact pills, not their text.
+  repeated PinnedKnowledge pinned = 4;
+}
+
+message PinnedKnowledge {
+  // Resource name of the note or plan.
+  string name = 1;
+  string title = 2;
+  // False when it was detached: the agent was told to stop using it.
+  bool attached = 3;
 }
 
 message WatchCallback {

@@ -33,6 +33,13 @@ service FileService {
   // credential such as anything under ~/.ssh, *.pem, *.key or .env*. Files
   // over 1 MiB are refused.
   rpc ReadExternalFile(ReadExternalFileRequest) returns (ReadExternalFileResponse);
+  // Writes a text file outside the workspaces, in the agents' own directories
+  // (~/.claude, ~/.codex, ~/.gemini, ~/.agents, ~/.config/opencode) only, as
+  // for an agent's global instructions or memory; credentials are refused as
+  // for ReadExternalFile. Makes the file and its directories when missing.
+  // Fails with FAILED_PRECONDITION when the file on disk is not the one the
+  // caller read.
+  rpc WriteExternalFile(WriteExternalFileRequest) returns (WriteExternalFileResponse);
 }
 
 message FileInfo {
@@ -111,6 +118,22 @@ message ReadExternalFileResponse {
   // The file's text; empty for a binary file.
   string text = 3;
   bool binary = 4;
+  // For WriteExternalFileRequest.expected_sha256.
+  string sha256 = 5;
+}
+
+message WriteExternalFileRequest {
+  // Absolute, or "~/..." under the home directory of the node's user.
+  string path = 1;
+  string text = 2;
+  // The sha256 ReadExternalFile or WriteExternalFile last gave; empty for a
+  // file that did not exist.
+  string expected_sha256 = 3;
+}
+
+message WriteExternalFileResponse {
+  FileInfo file = 1;
+  string sha256 = 2;
 }
 
 message SearchFilesRequest {

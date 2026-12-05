@@ -51,6 +51,7 @@ message Event {
     BrowserTabRemoved browser_tab_removed = 25;
     ReviewChanged review = 26;
     RateLimitsChanged rate_limits = 27;
+    KnowledgeChanged knowledge = 28;
   }
 }
 
@@ -157,4 +158,10 @@ message BrowserTabChanged {
 
 message BrowserTabRemoved {
   string name = 1;
+}
+
+// KnowledgeChanged says a workspace's notes, todos or plans changed; clients
+// read them again with KnowledgeService.GetKnowledge.
+message KnowledgeChanged {
+  string workspace = 1;
 }

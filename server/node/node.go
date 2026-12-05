@@ -190,6 +190,7 @@ func (n *Node) Handler() http.Handler {
 	nodev1connect.RegisterReviewServiceHandler(server, reviewService{n: n})
 	nodev1connect.RegisterGitServiceHandler(server, gitService{n: n})
 	nodev1connect.RegisterUsageServiceHandler(server, usageService{n: n})
+	nodev1connect.RegisterKnowledgeServiceHandler(server, knowledgeService{n: n})
 	mux := http.NewServeMux()
 	// Most messages, like events and terminal output, are a few bytes, which
 	// gzip would only delay.

@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file trizano/node/v1/file.proto.
  */
 export const file_trizano_node_v1_file: GenFile = /*@__PURE__*/
-  fileDesc("Chp0cml6YW5vL25vZGUvdjEvZmlsZS5wcm90bxIPdHJpemFuby5ub2RlLnYxIowBCghGaWxlSW5mbxIMCgRwYXRoGAEgASgJEhEKCWRpcmVjdG9yeRgCIAEoCBIMCgRzaXplGAMgASgDEi8KC21vZGlmeV90aW1lGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIPCgdzeW1saW5rGAUgASgIEg8KB2lnbm9yZWQYBiABKAgiNwoUTGlzdERpcmVjdG9yeVJlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEgwKBHBhdGgYAiABKAkihAEKFUxpc3REaXJlY3RvcnlSZXNwb25zZRIsCglkaXJlY3RvcnkYASABKAsyGS50cml6YW5vLm5vZGUudjEuRmlsZUluZm8SKgoHZW50cmllcxgCIAMoCzIZLnRyaXphbm8ubm9kZS52MS5GaWxlSW5mbxIRCgl0cnVuY2F0ZWQYAyABKAgiMgoPUmVhZEZpbGVSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIMCgRwYXRoGAIgASgJIo8BChBSZWFkRmlsZVJlc3BvbnNlEicKBGZpbGUYASABKAsyGS50cml6YW5vLm5vZGUudjEuRmlsZUluZm8SEQoJbWltZV90eXBlGAIgASgJEgwKBHRleHQYAyABKAkSDgoGYmluYXJ5GAQgASgIEhEKCXRydW5jYXRlZBgFIAEoCBIOCgZzaGEyNTYYBiABKAkiaQoQV3JpdGVGaWxlUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDAoEcGF0aBgCIAEoCRIMCgR0ZXh0GAMgASgJEhcKD2V4cGVjdGVkX3NoYTI1NhgEIAEoCRINCgVmb3JjZRgFIAEoCCJMChFXcml0ZUZpbGVSZXNwb25zZRInCgRmaWxlGAEgASgLMhkudHJpemFuby5ub2RlLnYxLkZpbGVJbmZvEg4KBnNoYTI1NhgCIAEoCSInChdSZWFkRXh0ZXJuYWxGaWxlUmVxdWVzdBIMCgRwYXRoGAEgASgJInQKGFJlYWRFeHRlcm5hbEZpbGVSZXNwb25zZRInCgRmaWxlGAEgASgLMhkudHJpemFuby5ub2RlLnYxLkZpbGVJbmZvEhEKCW1pbWVfdHlwZRgCIAEoCRIMCgR0ZXh0GAMgASgJEg4KBmJpbmFyeRgEIAEoCCJFChJTZWFyY2hGaWxlc1JlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEg0KBXF1ZXJ5GAIgASgJEg0KBWxpbWl0GAMgASgFIkIKE1NlYXJjaEZpbGVzUmVzcG9uc2USKwoHbWF0Y2hlcxgBIAMoCzIaLnRyaXphbm8ubm9kZS52MS5GaWxlTWF0Y2giPwoJRmlsZU1hdGNoEgwKBHBhdGgYASABKAkSEQoJZGlyZWN0b3J5GAIgASgIEhEKCXBvc2l0aW9ucxgDIAMoBSK0AQoUU2VhcmNoQ29udGVudFJlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEg0KBXF1ZXJ5GAIgASgJEg0KBXJlZ2V4GAMgASgIEhYKDmNhc2Vfc2Vuc2l0aXZlGAQgASgIEhIKCndob2xlX3dvcmQYBSABKAgSFAoMaW5jbHVkZV9nbG9iGAYgASgJEhQKDGV4Y2x1ZGVfZ2xvYhgHIAEoCRITCgttYXhfbWF0Y2hlcxgIIAEoBSJdChVTZWFyY2hDb250ZW50UmVzcG9uc2USMQoFZmlsZXMYASADKAsyIi50cml6YW5vLm5vZGUudjEuQ29udGVudE1hdGNoR3JvdXASEQoJdHJ1bmNhdGVkGAIgASgIIk4KEUNvbnRlbnRNYXRjaEdyb3VwEgwKBHBhdGgYASABKAkSKwoHbWF0Y2hlcxgCIAMoCzIaLnRyaXphbm8ubm9kZS52MS5MaW5lTWF0Y2giUgoJTGluZU1hdGNoEgwKBGxpbmUYASABKAUSDAoEdGV4dBgCIAEoCRIpCgZyYW5nZXMYAyADKAsyGS50cml6YW5vLm5vZGUudjEuSW50UmFuZ2UiJgoISW50UmFuZ2USDQoFc3RhcnQYASABKAUSCwoDZW5kGAIgASgFMrUECgtGaWxlU2VydmljZRJeCg1MaXN0RGlyZWN0b3J5EiUudHJpemFuby5ub2RlLnYxLkxpc3REaXJlY3RvcnlSZXF1ZXN0GiYudHJpemFuby5ub2RlLnYxLkxpc3REaXJlY3RvcnlSZXNwb25zZRJPCghSZWFkRmlsZRIgLnRyaXphbm8ubm9kZS52MS5SZWFkRmlsZVJlcXVlc3QaIS50cml6YW5vLm5vZGUudjEuUmVhZEZpbGVSZXNwb25zZRJSCglXcml0ZUZpbGUSIS50cml6YW5vLm5vZGUudjEuV3JpdGVGaWxlUmVxdWVzdBoiLnRyaXphbm8ubm9kZS52MS5Xcml0ZUZpbGVSZXNwb25zZRJYCgtTZWFyY2hGaWxlcxIjLnRyaXphbm8ubm9kZS52MS5TZWFyY2hGaWxlc1JlcXVlc3QaJC50cml6YW5vLm5vZGUudjEuU2VhcmNoRmlsZXNSZXNwb25zZRJeCg1TZWFyY2hDb250ZW50EiUudHJpemFuby5ub2RlLnYxLlNlYXJjaENvbnRlbnRSZXF1ZXN0GiYudHJpemFuby5ub2RlLnYxLlNlYXJjaENvbnRlbnRSZXNwb25zZRJnChBSZWFkRXh0ZXJuYWxGaWxlEigudHJpemFuby5ub2RlLnYxLlJlYWRFeHRlcm5hbEZpbGVSZXF1ZXN0GikudHJpemFuby5ub2RlLnYxLlJlYWRFeHRlcm5hbEZpbGVSZXNwb25zZUK+AQoTY29tLnRyaXphbm8ubm9kZS52MUIJRmlsZVByb3RvUAFaPmdpdGh1Yi5jb20vMW1vbGNodWFuL3RyaXphbm8vc2VydmVyL2dlbi90cml6YW5vL25vZGUvdjE7bm9kZXYxogIDVE5YqgIPVHJpemFuby5Ob2RlLlYxygIPVHJpemFub1xOb2RlXFYx4gIbVHJpemFub1xOb2RlXFYxXEdQQk1ldGFkYXRh6gIRVHJpemFubzo6Tm9kZTo6VjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
+  fileDesc("Chp0cml6YW5vL25vZGUvdjEvZmlsZS5wcm90bxIPdHJpemFuby5ub2RlLnYxIowBCghGaWxlSW5mbxIMCgRwYXRoGAEgASgJEhEKCWRpcmVjdG9yeRgCIAEoCBIMCgRzaXplGAMgASgDEi8KC21vZGlmeV90aW1lGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIPCgdzeW1saW5rGAUgASgIEg8KB2lnbm9yZWQYBiABKAgiNwoUTGlzdERpcmVjdG9yeVJlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEgwKBHBhdGgYAiABKAkihAEKFUxpc3REaXJlY3RvcnlSZXNwb25zZRIsCglkaXJlY3RvcnkYASABKAsyGS50cml6YW5vLm5vZGUudjEuRmlsZUluZm8SKgoHZW50cmllcxgCIAMoCzIZLnRyaXphbm8ubm9kZS52MS5GaWxlSW5mbxIRCgl0cnVuY2F0ZWQYAyABKAgiMgoPUmVhZEZpbGVSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIMCgRwYXRoGAIgASgJIo8BChBSZWFkRmlsZVJlc3BvbnNlEicKBGZpbGUYASABKAsyGS50cml6YW5vLm5vZGUudjEuRmlsZUluZm8SEQoJbWltZV90eXBlGAIgASgJEgwKBHRleHQYAyABKAkSDgoGYmluYXJ5GAQgASgIEhEKCXRydW5jYXRlZBgFIAEoCBIOCgZzaGEyNTYYBiABKAkiaQoQV3JpdGVGaWxlUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDAoEcGF0aBgCIAEoCRIMCgR0ZXh0GAMgASgJEhcKD2V4cGVjdGVkX3NoYTI1NhgEIAEoCRINCgVmb3JjZRgFIAEoCCJMChFXcml0ZUZpbGVSZXNwb25zZRInCgRmaWxlGAEgASgLMhkudHJpemFuby5ub2RlLnYxLkZpbGVJbmZvEg4KBnNoYTI1NhgCIAEoCSInChdSZWFkRXh0ZXJuYWxGaWxlUmVxdWVzdBIMCgRwYXRoGAEgASgJIoQBChhSZWFkRXh0ZXJuYWxGaWxlUmVzcG9uc2USJwoEZmlsZRgBIAEoCzIZLnRyaXphbm8ubm9kZS52MS5GaWxlSW5mbxIRCgltaW1lX3R5cGUYAiABKAkSDAoEdGV4dBgDIAEoCRIOCgZiaW5hcnkYBCABKAgSDgoGc2hhMjU2GAUgASgJIk8KGFdyaXRlRXh0ZXJuYWxGaWxlUmVxdWVzdBIMCgRwYXRoGAEgASgJEgwKBHRleHQYAiABKAkSFwoPZXhwZWN0ZWRfc2hhMjU2GAMgASgJIlQKGVdyaXRlRXh0ZXJuYWxGaWxlUmVzcG9uc2USJwoEZmlsZRgBIAEoCzIZLnRyaXphbm8ubm9kZS52MS5GaWxlSW5mbxIOCgZzaGEyNTYYAiABKAkiRQoSU2VhcmNoRmlsZXNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRINCgVxdWVyeRgCIAEoCRINCgVsaW1pdBgDIAEoBSJCChNTZWFyY2hGaWxlc1Jlc3BvbnNlEisKB21hdGNoZXMYASADKAsyGi50cml6YW5vLm5vZGUudjEuRmlsZU1hdGNoIj8KCUZpbGVNYXRjaBIMCgRwYXRoGAEgASgJEhEKCWRpcmVjdG9yeRgCIAEoCBIRCglwb3NpdGlvbnMYAyADKAUitAEKFFNlYXJjaENvbnRlbnRSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRINCgVxdWVyeRgCIAEoCRINCgVyZWdleBgDIAEoCBIWCg5jYXNlX3NlbnNpdGl2ZRgEIAEoCBISCgp3aG9sZV93b3JkGAUgASgIEhQKDGluY2x1ZGVfZ2xvYhgGIAEoCRIUCgxleGNsdWRlX2dsb2IYByABKAkSEwoLbWF4X21hdGNoZXMYCCABKAUiXQoVU2VhcmNoQ29udGVudFJlc3BvbnNlEjEKBWZpbGVzGAEgAygLMiIudHJpemFuby5ub2RlLnYxLkNvbnRlbnRNYXRjaEdyb3VwEhEKCXRydW5jYXRlZBgCIAEoCCJOChFDb250ZW50TWF0Y2hHcm91cBIMCgRwYXRoGAEgASgJEisKB21hdGNoZXMYAiADKAsyGi50cml6YW5vLm5vZGUudjEuTGluZU1hdGNoIlIKCUxpbmVNYXRjaBIMCgRsaW5lGAEgASgFEgwKBHRleHQYAiABKAkSKQoGcmFuZ2VzGAMgAygLMhkudHJpemFuby5ub2RlLnYxLkludFJhbmdlIiYKCEludFJhbmdlEg0KBXN0YXJ0GAEgASgFEgsKA2VuZBgCIAEoBTKhBQoLRmlsZVNlcnZpY2USXgoNTGlzdERpcmVjdG9yeRIlLnRyaXphbm8ubm9kZS52MS5MaXN0RGlyZWN0b3J5UmVxdWVzdBomLnRyaXphbm8ubm9kZS52MS5MaXN0RGlyZWN0b3J5UmVzcG9uc2USTwoIUmVhZEZpbGUSIC50cml6YW5vLm5vZGUudjEuUmVhZEZpbGVSZXF1ZXN0GiEudHJpemFuby5ub2RlLnYxLlJlYWRGaWxlUmVzcG9uc2USUgoJV3JpdGVGaWxlEiEudHJpemFuby5ub2RlLnYxLldyaXRlRmlsZVJlcXVlc3QaIi50cml6YW5vLm5vZGUudjEuV3JpdGVGaWxlUmVzcG9uc2USWAoLU2VhcmNoRmlsZXMSIy50cml6YW5vLm5vZGUudjEuU2VhcmNoRmlsZXNSZXF1ZXN0GiQudHJpemFuby5ub2RlLnYxLlNlYXJjaEZpbGVzUmVzcG9uc2USXgoNU2VhcmNoQ29udGVudBIlLnRyaXphbm8ubm9kZS52MS5TZWFyY2hDb250ZW50UmVxdWVzdBomLnRyaXphbm8ubm9kZS52MS5TZWFyY2hDb250ZW50UmVzcG9uc2USZwoQUmVhZEV4dGVybmFsRmlsZRIoLnRyaXphbm8ubm9kZS52MS5SZWFkRXh0ZXJuYWxGaWxlUmVxdWVzdBopLnRyaXphbm8ubm9kZS52MS5SZWFkRXh0ZXJuYWxGaWxlUmVzcG9uc2USagoRV3JpdGVFeHRlcm5hbEZpbGUSKS50cml6YW5vLm5vZGUudjEuV3JpdGVFeHRlcm5hbEZpbGVSZXF1ZXN0GioudHJpemFuby5ub2RlLnYxLldyaXRlRXh0ZXJuYWxGaWxlUmVzcG9uc2VCvgEKE2NvbS50cml6YW5vLm5vZGUudjFCCUZpbGVQcm90b1ABWj5naXRodWIuY29tLzFtb2xjaHVhbi90cml6YW5vL3NlcnZlci9nZW4vdHJpemFuby9ub2RlL3YxO25vZGV2MaICA1ROWKoCD1RyaXphbm8uTm9kZS5WMcoCD1RyaXphbm9cTm9kZVxWMeICG1RyaXphbm9cTm9kZVxWMVxHUEJNZXRhZGF0YeoCEVRyaXphbm86Ok5vZGU6OlYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message trizano.node.v1.FileInfo
@@ -305,6 +305,13 @@ export type ReadExternalFileResponse = Message<"trizano.node.v1.ReadExternalFile
    * @generated from field: bool binary = 4;
    */
   binary: boolean;
+
+  /**
+   * For WriteExternalFileRequest.expected_sha256.
+   *
+   * @generated from field: string sha256 = 5;
+   */
+  sha256: string;
 };
 
 /**
@@ -313,6 +320,60 @@ export type ReadExternalFileResponse = Message<"trizano.node.v1.ReadExternalFile
  */
 export const ReadExternalFileResponseSchema: GenMessage<ReadExternalFileResponse> = /*@__PURE__*/
   messageDesc(file_trizano_node_v1_file, 8);
+
+/**
+ * @generated from message trizano.node.v1.WriteExternalFileRequest
+ */
+export type WriteExternalFileRequest = Message<"trizano.node.v1.WriteExternalFileRequest"> & {
+  /**
+   * Absolute, or "~/..." under the home directory of the node's user.
+   *
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * @generated from field: string text = 2;
+   */
+  text: string;
+
+  /**
+   * The sha256 ReadExternalFile or WriteExternalFile last gave; empty for a
+   * file that did not exist.
+   *
+   * @generated from field: string expected_sha256 = 3;
+   */
+  expectedSha256: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.WriteExternalFileRequest.
+ * Use `create(WriteExternalFileRequestSchema)` to create a new message.
+ */
+export const WriteExternalFileRequestSchema: GenMessage<WriteExternalFileRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_file, 9);
+
+/**
+ * @generated from message trizano.node.v1.WriteExternalFileResponse
+ */
+export type WriteExternalFileResponse = Message<"trizano.node.v1.WriteExternalFileResponse"> & {
+  /**
+   * @generated from field: trizano.node.v1.FileInfo file = 1;
+   */
+  file?: FileInfo | undefined;
+
+  /**
+   * @generated from field: string sha256 = 2;
+   */
+  sha256: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.WriteExternalFileResponse.
+ * Use `create(WriteExternalFileResponseSchema)` to create a new message.
+ */
+export const WriteExternalFileResponseSchema: GenMessage<WriteExternalFileResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_file, 10);
 
 /**
  * @generated from message trizano.node.v1.SearchFilesRequest
@@ -341,7 +402,7 @@ export type SearchFilesRequest = Message<"trizano.node.v1.SearchFilesRequest"> &
  * Use `create(SearchFilesRequestSchema)` to create a new message.
  */
 export const SearchFilesRequestSchema: GenMessage<SearchFilesRequest> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_file, 9);
+  messageDesc(file_trizano_node_v1_file, 11);
 
 /**
  * @generated from message trizano.node.v1.SearchFilesResponse
@@ -360,7 +421,7 @@ export type SearchFilesResponse = Message<"trizano.node.v1.SearchFilesResponse">
  * Use `create(SearchFilesResponseSchema)` to create a new message.
  */
 export const SearchFilesResponseSchema: GenMessage<SearchFilesResponse> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_file, 10);
+  messageDesc(file_trizano_node_v1_file, 12);
 
 /**
  * @generated from message trizano.node.v1.FileMatch
@@ -389,7 +450,7 @@ export type FileMatch = Message<"trizano.node.v1.FileMatch"> & {
  * Use `create(FileMatchSchema)` to create a new message.
  */
 export const FileMatchSchema: GenMessage<FileMatch> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_file, 11);
+  messageDesc(file_trizano_node_v1_file, 13);
 
 /**
  * @generated from message trizano.node.v1.SearchContentRequest
@@ -447,7 +508,7 @@ export type SearchContentRequest = Message<"trizano.node.v1.SearchContentRequest
  * Use `create(SearchContentRequestSchema)` to create a new message.
  */
 export const SearchContentRequestSchema: GenMessage<SearchContentRequest> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_file, 12);
+  messageDesc(file_trizano_node_v1_file, 14);
 
 /**
  * @generated from message trizano.node.v1.SearchContentResponse
@@ -473,7 +534,7 @@ export type SearchContentResponse = Message<"trizano.node.v1.SearchContentRespon
  * Use `create(SearchContentResponseSchema)` to create a new message.
  */
 export const SearchContentResponseSchema: GenMessage<SearchContentResponse> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_file, 13);
+  messageDesc(file_trizano_node_v1_file, 15);
 
 /**
  * @generated from message trizano.node.v1.ContentMatchGroup
@@ -495,7 +556,7 @@ export type ContentMatchGroup = Message<"trizano.node.v1.ContentMatchGroup"> & {
  * Use `create(ContentMatchGroupSchema)` to create a new message.
  */
 export const ContentMatchGroupSchema: GenMessage<ContentMatchGroup> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_file, 14);
+  messageDesc(file_trizano_node_v1_file, 16);
 
 /**
  * @generated from message trizano.node.v1.LineMatch
@@ -528,7 +589,7 @@ export type LineMatch = Message<"trizano.node.v1.LineMatch"> & {
  * Use `create(LineMatchSchema)` to create a new message.
  */
 export const LineMatchSchema: GenMessage<LineMatch> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_file, 15);
+  messageDesc(file_trizano_node_v1_file, 17);
 
 /**
  * @generated from message trizano.node.v1.IntRange
@@ -550,7 +611,7 @@ export type IntRange = Message<"trizano.node.v1.IntRange"> & {
  * Use `create(IntRangeSchema)` to create a new message.
  */
 export const IntRangeSchema: GenMessage<IntRange> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_file, 16);
+  messageDesc(file_trizano_node_v1_file, 18);
 
 /**
  * FileService reads the files of workspaces. A path is relative to the
@@ -628,6 +689,21 @@ export const FileService: GenService<{
     methodKind: "unary";
     input: typeof ReadExternalFileRequestSchema;
     output: typeof ReadExternalFileResponseSchema;
+  },
+  /**
+   * Writes a text file outside the workspaces, in the agents' own directories
+   * (~/.claude, ~/.codex, ~/.gemini, ~/.agents, ~/.config/opencode) only, as
+   * for an agent's global instructions or memory; credentials are refused as
+   * for ReadExternalFile. Makes the file and its directories when missing.
+   * Fails with FAILED_PRECONDITION when the file on disk is not the one the
+   * caller read.
+   *
+   * @generated from rpc trizano.node.v1.FileService.WriteExternalFile
+   */
+  writeExternalFile: {
+    methodKind: "unary";
+    input: typeof WriteExternalFileRequestSchema;
+    output: typeof WriteExternalFileResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_trizano_node_v1_file, 0);

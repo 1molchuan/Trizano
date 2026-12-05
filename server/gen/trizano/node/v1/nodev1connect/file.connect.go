@@ -37,6 +37,9 @@ const (
 	// FileServiceReadExternalFileProcedure is the procedure name of the FileService's ReadExternalFile
 	// RPC.
 	FileServiceReadExternalFileProcedure = "/trizano.node.v1.FileService/ReadExternalFile"
+	// FileServiceWriteExternalFileProcedure is the procedure name of the FileService's
+	// WriteExternalFile RPC.
+	FileServiceWriteExternalFileProcedure = "/trizano.node.v1.FileService/WriteExternalFile"
 )
 
 var (
@@ -82,6 +85,13 @@ var (
 			Procedure:  FileServiceReadExternalFileProcedure,
 		}
 	})
+	fileServiceWriteExternalFileSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_file_proto.Services().ByName("FileService").Methods().ByName("WriteExternalFile"),
+			Procedure:  FileServiceWriteExternalFileProcedure,
+		}
+	})
 )
 
 // FileServiceClient is a client for the trizano.node.v1.FileService service.
@@ -105,6 +115,13 @@ type FileServiceClient interface {
 	// credential such as anything under ~/.ssh, *.pem, *.key or .env*. Files
 	// over 1 MiB are refused.
 	ReadExternalFile(context.Context, *v1.ReadExternalFileRequest) (*v1.ReadExternalFileResponse, error)
+	// Writes a text file outside the workspaces, in the agents' own directories
+	// (~/.claude, ~/.codex, ~/.gemini, ~/.agents, ~/.config/opencode) only, as
+	// for an agent's global instructions or memory; credentials are refused as
+	// for ReadExternalFile. Makes the file and its directories when missing.
+	// Fails with FAILED_PRECONDITION when the file on disk is not the one the
+	// caller read.
+	WriteExternalFile(context.Context, *v1.WriteExternalFileRequest) (*v1.WriteExternalFileResponse, error)
 }
 
 // NewFileServiceClient constructs a client for the trizano.node.v1.FileService service. Multiple
@@ -134,6 +151,13 @@ type FileServiceHandler interface {
 	// credential such as anything under ~/.ssh, *.pem, *.key or .env*. Files
 	// over 1 MiB are refused.
 	ReadExternalFile(context.Context, *v1.ReadExternalFileRequest) (*v1.ReadExternalFileResponse, error)
+	// Writes a text file outside the workspaces, in the agents' own directories
+	// (~/.claude, ~/.codex, ~/.gemini, ~/.agents, ~/.config/opencode) only, as
+	// for an agent's global instructions or memory; credentials are refused as
+	// for ReadExternalFile. Makes the file and its directories when missing.
+	// Fails with FAILED_PRECONDITION when the file on disk is not the one the
+	// caller read.
+	WriteExternalFile(context.Context, *v1.WriteExternalFileRequest) (*v1.WriteExternalFileResponse, error)
 }
 
 // RegisterFileServiceHandler registers svc as the trizano.node.v1.FileService implementation on
@@ -147,6 +171,7 @@ func RegisterFileServiceHandler(server *connect.Server, svc FileServiceHandler) 
 		connect.Method{Spec: fileServiceSearchFilesSpec(), Handler: adapter.searchFiles},
 		connect.Method{Spec: fileServiceSearchContentSpec(), Handler: adapter.searchContent},
 		connect.Method{Spec: fileServiceReadExternalFileSpec(), Handler: adapter.readExternalFile},
+		connect.Method{Spec: fileServiceWriteExternalFileSpec(), Handler: adapter.writeExternalFile},
 	)
 }
 
@@ -175,6 +200,10 @@ func (UnimplementedFileServiceHandler) SearchContent(context.Context, *v1.Search
 
 func (UnimplementedFileServiceHandler) ReadExternalFile(context.Context, *v1.ReadExternalFileRequest) (*v1.ReadExternalFileResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.FileService.ReadExternalFile is not implemented")
+}
+
+func (UnimplementedFileServiceHandler) WriteExternalFile(context.Context, *v1.WriteExternalFileRequest) (*v1.WriteExternalFileResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.FileService.WriteExternalFile is not implemented")
 }
 
 type fileServiceClient struct {
@@ -224,6 +253,14 @@ func (c *fileServiceClient) SearchContent(ctx context.Context, req *v1.SearchCon
 func (c *fileServiceClient) ReadExternalFile(ctx context.Context, req *v1.ReadExternalFileRequest) (*v1.ReadExternalFileResponse, error) {
 	var res v1.ReadExternalFileResponse
 	if err := c.client.CallUnary(ctx, fileServiceReadExternalFileSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *fileServiceClient) WriteExternalFile(ctx context.Context, req *v1.WriteExternalFileRequest) (*v1.WriteExternalFileResponse, error) {
+	var res v1.WriteExternalFileResponse
+	if err := c.client.CallUnary(ctx, fileServiceWriteExternalFileSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -297,6 +334,18 @@ func (h fileServiceHandler) readExternalFile(ctx context.Context, _ connect.Spec
 		return err
 	}
 	res, err := h.svc.ReadExternalFile(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h fileServiceHandler) writeExternalFile(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.WriteExternalFileRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.WriteExternalFile(ctx, &req)
 	if err != nil {
 		return err
 	}

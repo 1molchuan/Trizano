@@ -53,6 +53,9 @@ const (
 	DeviceServiceDecidePairingProcedure = "/trizano.hub.v1.DeviceService/DecidePairing"
 	// DeviceServiceListEntriesProcedure is the procedure name of the DeviceService's ListEntries RPC.
 	DeviceServiceListEntriesProcedure = "/trizano.hub.v1.DeviceService/ListEntries"
+	// DeviceServiceCreateBootstrapProcedure is the procedure name of the DeviceService's
+	// CreateBootstrap RPC.
+	DeviceServiceCreateBootstrapProcedure = "/trizano.hub.v1.DeviceService/CreateBootstrap"
 )
 
 var (
@@ -409,6 +412,13 @@ var (
 			Procedure:  DeviceServiceListEntriesProcedure,
 		}
 	})
+	deviceServiceCreateBootstrapSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_hub_v1_auth_proto.Services().ByName("DeviceService").Methods().ByName("CreateBootstrap"),
+			Procedure:  DeviceServiceCreateBootstrapProcedure,
+		}
+	})
 )
 
 // DeviceServiceClient is a client for the trizano.hub.v1.DeviceService service.
@@ -421,6 +431,10 @@ type DeviceServiceClient interface {
 	// Lists the entries a client may sign in at with the same ticket: those of
 	// the roster with an origin (decentralization-spec S9.4).
 	ListEntries(context.Context, *v1.ListEntriesRequest) (*v1.ListEntriesResponse, error)
+	// Makes a one-time first-device link, replacing any earlier one. Only over
+	// the hub's admin socket, and only while no device is paired
+	// (FAILED_PRECONDITION otherwise).
+	CreateBootstrap(context.Context, *v1.CreateBootstrapRequest) (*v1.CreateBootstrapResponse, error)
 }
 
 // NewDeviceServiceClient constructs a client for the trizano.hub.v1.DeviceService service. Multiple
@@ -439,6 +453,10 @@ type DeviceServiceHandler interface {
 	// Lists the entries a client may sign in at with the same ticket: those of
 	// the roster with an origin (decentralization-spec S9.4).
 	ListEntries(context.Context, *v1.ListEntriesRequest) (*v1.ListEntriesResponse, error)
+	// Makes a one-time first-device link, replacing any earlier one. Only over
+	// the hub's admin socket, and only while no device is paired
+	// (FAILED_PRECONDITION otherwise).
+	CreateBootstrap(context.Context, *v1.CreateBootstrapRequest) (*v1.CreateBootstrapResponse, error)
 }
 
 // RegisterDeviceServiceHandler registers svc as the trizano.hub.v1.DeviceService implementation on
@@ -451,6 +469,7 @@ func RegisterDeviceServiceHandler(server *connect.Server, svc DeviceServiceHandl
 		connect.Method{Spec: deviceServiceListPairingsSpec(), Handler: adapter.listPairings},
 		connect.Method{Spec: deviceServiceDecidePairingSpec(), Handler: adapter.decidePairing},
 		connect.Method{Spec: deviceServiceListEntriesSpec(), Handler: adapter.listEntries},
+		connect.Method{Spec: deviceServiceCreateBootstrapSpec(), Handler: adapter.createBootstrap},
 	)
 }
 
@@ -475,6 +494,10 @@ func (UnimplementedDeviceServiceHandler) DecidePairing(context.Context, *v1.Deci
 
 func (UnimplementedDeviceServiceHandler) ListEntries(context.Context, *v1.ListEntriesRequest) (*v1.ListEntriesResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.hub.v1.DeviceService.ListEntries is not implemented")
+}
+
+func (UnimplementedDeviceServiceHandler) CreateBootstrap(context.Context, *v1.CreateBootstrapRequest) (*v1.CreateBootstrapResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.hub.v1.DeviceService.CreateBootstrap is not implemented")
 }
 
 type deviceServiceClient struct {
@@ -516,6 +539,14 @@ func (c *deviceServiceClient) DecidePairing(ctx context.Context, req *v1.DecideP
 func (c *deviceServiceClient) ListEntries(ctx context.Context, req *v1.ListEntriesRequest) (*v1.ListEntriesResponse, error) {
 	var res v1.ListEntriesResponse
 	if err := c.client.CallUnary(ctx, deviceServiceListEntriesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *deviceServiceClient) CreateBootstrap(ctx context.Context, req *v1.CreateBootstrapRequest) (*v1.CreateBootstrapResponse, error) {
+	var res v1.CreateBootstrapResponse
+	if err := c.client.CallUnary(ctx, deviceServiceCreateBootstrapSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -577,6 +608,18 @@ func (h deviceServiceHandler) listEntries(ctx context.Context, _ connect.Spec, s
 		return err
 	}
 	res, err := h.svc.ListEntries(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h deviceServiceHandler) createBootstrap(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CreateBootstrapRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CreateBootstrap(ctx, &req)
 	if err != nil {
 		return err
 	}

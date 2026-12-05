@@ -86,6 +86,11 @@ func setCookie(ctx context.Context, token string) {
 
 type deviceService struct{ a *Auth }
 
+// CreateBootstrap makes a one-time first-device link (plan v0.11 package D).
+func (s deviceService) CreateBootstrap(context.Context, *hubv1.CreateBootstrapRequest) (*hubv1.CreateBootstrapResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.hub.v1.DeviceService.CreateBootstrap is not implemented")
+}
+
 // ListDevices lists the roster's devices in the order they were paired.
 func (s deviceService) ListDevices(ctx context.Context, _ *hubv1.ListDevicesRequest) (*hubv1.ListDevicesResponse, error) {
 	seen, err := s.a.store.DevicesSeen()
