@@ -36,7 +36,7 @@ Only `identity.pem` and `hub.db` require persistent backups; all other files are
 | `hub.db` | SQLite | Stores Roster statements, the Roster root, device last-seen timestamps, Node transport configs, logged-out tickets, and custom model pricing |
 | `admin.sock` | Unix socket | Local management channel used by `trizano-carbon approve\|deny\|pairings\|devices\|revoke` |
 | `hub.lock` / `hub.pid` | `0600` | Exclusive single-instance lock and current PID, preventing two Hubs from sharing one data directory |
-| `ssh/` | `0700` | OpenSSH `ControlMaster` multiplexing socket directory (`ControlPath=<data>/ssh/%C`, not enabled on Windows) |
+| `ssh/` | `0700` | OpenSSH `ControlMaster` multiplexing socket directory (`ControlPath=<data>/ssh/<host hash>`, not enabled on Windows) |
 
 ### Node Directory (`~/.trizano/node`)
 
@@ -60,6 +60,8 @@ All Node daemon state, agent Sessions, and local sockets live under `--root` (se
 | `probe/` | — | Working directory for probing agent CLI capabilities |
 | `scripts.json` | — | Node-level shared project scripts manifest |
 | `discussion-modes.json` | — | Optional user-level custom discussion mode manifest |
+
+macOS caps a socket path at 103 bytes (Linux and Windows at 107). When `--root` is too deep for that, such as the desktop's standalone data directory `~/Library/Application Support/top.onemolchuan.code.desktop/standalone-node`, `run/node.sock` and `run/tmux.sock` move to `~/.trizano/run/<directory hash>/` and `orch/s.sock` to another such directory; the Hub's `ssh/` does the same. Every other file stays put.
 
 On SSH and WSL Nodes, `<remote-dir>` (default `~/.trizano`) is split into two subtrees: `bin/<build>/trizano-h3` holds immutable versioned binaries, and `node/` is the Node state directory described above.
 

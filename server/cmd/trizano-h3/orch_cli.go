@@ -470,7 +470,7 @@ func runDiscussCLI(ctx context.Context, sub string, args []string) error {
 
 func runDiscussModesCLI(args []string) error {
 	fs := flag.NewFlagSet("discuss modes", flag.ContinueOnError)
-	root := fs.String("root", "", "node state directory (default: parent of $TRIZANO_SOCKET or ~/.trizano/node)")
+	root := fs.String("root", "", "node state directory (default: parent of $TRIZANO_CLI's directory or ~/.trizano/node)")
 	check := fs.Bool("check", false, "check user and workspace manifests/scripts and exit non-zero on error")
 	dump := fs.String("dump", "", "print manifest entry and script source for a mode id")
 	dryRun := fs.String("dry-run", "", "dry-run a mode locally with fake participants and print the trajectory")
@@ -487,8 +487,9 @@ func runDiscussModesCLI(args []string) error {
 
 	nodeRoot := *root
 	if nodeRoot == "" {
-		if sock := os.Getenv("TRIZANO_SOCKET"); sock != "" {
-			nodeRoot = filepath.Dir(filepath.Dir(sock))
+		// The CLI copy sits in <root>/orch; the socket may not (sockpath.Dir).
+		if cli := os.Getenv("TRIZANO_CLI"); cli != "" {
+			nodeRoot = filepath.Dir(filepath.Dir(cli))
 		} else if layout, err := node.DefaultLayout(); err == nil {
 			nodeRoot = layout.Root
 		}

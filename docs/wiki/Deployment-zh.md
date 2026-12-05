@@ -36,7 +36,7 @@ hub 与节点的状态彼此独立，分别默认保存在 `~/.trizano/hub` 和 
 | `hub.db` | SQLite | 存储名册声明、名册根、设备最近在线时间、节点传输配置、已注销票据和自定义模型价格 |
 | `admin.sock` | Unix socket | 供本机 `trizano-carbon approve\|deny\|pairings\|devices\|revoke` 连接的管理通道 |
 | `hub.lock` / `hub.pid` | `0600` | 单实例排他锁与当前进程号，防止同一数据目录启动两个 hub |
-| `ssh/` | `0700` | OpenSSH `ControlMaster` 复用 socket 目录（`ControlPath=<data>/ssh/%C`，Windows 上不启用） |
+| `ssh/` | `0700` | OpenSSH `ControlMaster` 复用 socket 目录（`ControlPath=<data>/ssh/<主机名哈希>`，Windows 上不启用） |
 
 ### 节点目录（`~/.trizano/node`）
 
@@ -60,6 +60,8 @@ hub 与节点的状态彼此独立，分别默认保存在 `~/.trizano/hub` 和 
 | `probe/` | — | 探测智能体 CLI 能力的工作目录 |
 | `scripts.json` | — | 节点级共享项目脚本清单 |
 | `discussion-modes.json` | — | 可选的用户级自定义讨论模式清单 |
+
+macOS 的 socket 路径最长 103 字节（Linux、Windows 是 107）。`--root` 太深放不下时，比如桌面端本机模式的数据目录 `~/Library/Application Support/top.onemolchuan.code.desktop/standalone-node`，`run/node.sock`、`run/tmux.sock` 改放到 `~/.trizano/run/<目录哈希>/`，`orch/s.sock` 另放一个这样的目录；hub 的 `ssh/` 同理。其余文件位置不变。
 
 SSH 与 WSL 节点在远端机器的 `<remote-dir>`（默认 `~/.trizano`）下分为两块：`bin/<build>/trizano-h3` 放不可变版本程序，`node/` 即上述节点状态目录。
 

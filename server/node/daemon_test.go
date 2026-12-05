@@ -22,6 +22,7 @@ import (
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 	"github.com/1molchuan/trizano/server/gen/trizano/node/v1/nodev1connect"
 	"github.com/1molchuan/trizano/server/internal/nodeauth"
+	"github.com/1molchuan/trizano/server/internal/sockpath"
 )
 
 // Stop has a running daemon exit and returns at once when none runs.
@@ -62,6 +63,38 @@ func TestStop(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Error("the daemon still serves")
+	}
+}
+
+// A root too deep for a unix socket path, like the desktop's data directory
+// on macOS, keeps its sockets under ~/.trizano/run, the agents' apart from
+// the owner's.
+func TestServeDeepRoot(t *testing.T) {
+	t.Setenv("SHELL", "/bin/false")
+	t.Setenv("PATH", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	layout := Layout{Root: filepath.Join(t.TempDir(), strings.Repeat("d", sockpath.Max))}
+	go Serve(t.Context(), layout)
+	eventually(t, "the daemon to listen", func() bool {
+		conn, err := dial(layout)
+		if err == nil {
+			conn.Close()
+		}
+		return err == nil
+	})
+	conn, err := net.Dial("unix", layout.OrchSocket())
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.Close()
+	run := filepath.Join(home, ".trizano", "run")
+	owner, agents := filepath.Dir(layout.Socket()), filepath.Dir(layout.OrchSocket())
+	if filepath.Dir(owner) != run || filepath.Dir(agents) != run || owner == agents {
+		t.Errorf("sockets %s and %s, want apart in %s", layout.Socket(), layout.OrchSocket(), run)
+	}
+	if err := Stop(t.Context(), layout); err != nil {
+		t.Fatal(err)
 	}
 }
 

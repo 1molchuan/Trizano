@@ -6,6 +6,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -14,6 +16,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+
+	"github.com/1molchuan/trizano/server/internal/sockpath"
 )
 
 // multiplex tells whether ssh shares one master connection per host.
@@ -26,18 +30,27 @@ var multiplex = runtime.GOOS != "windows"
 type Client struct {
 	// ConfigFile replaces ~/.ssh/config when set (ssh -F).
 	ConfigFile string
-	// ControlDir holds the master connections' sockets.
+	// ControlDir holds the master connections' sockets unless its path is
+	// too long for them (sockpath.Dir).
 	ControlDir string
+}
+
+// controlPath is the socket of host's master connection. Its name is 16 hex
+// digits of host rather than ssh's 40-digit %C, and ssh first binds it with
+// "." and 16 random characters appended.
+func (c *Client) controlPath(host string) string {
+	sum := sha256.Sum256([]byte(host))
+	return filepath.Join(sockpath.Dir(c.ControlDir, 16+17), hex.EncodeToString(sum[:8]))
 }
 
 // Args returns the ssh arguments that run remoteCommand on host. ssh hands
 // remoteCommand to the remote user's shell.
 func (c *Client) Args(host, remoteCommand string) []string {
-	return append(append([]string{"-T"}, c.options()...), "--", host, remoteCommand)
+	return append(append([]string{"-T"}, c.options(host)...), "--", host, remoteCommand)
 }
 
 // options are the options ssh and sftp share.
-func (c *Client) options() []string {
+func (c *Client) options(host string) []string {
 	var args []string
 	if c.ConfigFile != "" {
 		args = append(args, "-F", c.ConfigFile)
@@ -51,7 +64,7 @@ func (c *Client) options() []string {
 	if multiplex {
 		args = append(args,
 			"-o", "ControlMaster=auto",
-			"-o", "ControlPath="+filepath.Join(c.ControlDir, "%C"),
+			"-o", "ControlPath="+c.controlPath(host),
 			"-o", "ControlPersist=10m",
 		)
 	}
@@ -64,7 +77,7 @@ func (c *Client) Command(ctx context.Context, host, remoteCommand string) (*exec
 		return nil, fmt.Errorf("invalid ssh host %q", host)
 	}
 	if multiplex {
-		if err := os.MkdirAll(c.ControlDir, 0o700); err != nil {
+		if err := os.MkdirAll(filepath.Dir(c.controlPath(host)), 0o700); err != nil {
 			return nil, err
 		}
 	}
@@ -88,11 +101,11 @@ func (c *Client) SFTP(ctx context.Context, host, batch string) error {
 		return fmt.Errorf("invalid ssh host %q", host)
 	}
 	if multiplex {
-		if err := os.MkdirAll(c.ControlDir, 0o700); err != nil {
+		if err := os.MkdirAll(filepath.Dir(c.controlPath(host)), 0o700); err != nil {
 			return err
 		}
 	}
-	args := append(append([]string{"-b", "-"}, c.options()...), "--", host)
+	args := append(append([]string{"-b", "-"}, c.options(host)...), "--", host)
 	_, err := Output(exec.CommandContext(ctx, "sftp", args...), strings.NewReader(batch), "sftp "+host)
 	return err
 }
@@ -147,7 +160,7 @@ func (c *Client) CloseMaster(host string) {
 	if c.ConfigFile != "" {
 		args = append(args, "-F", c.ConfigFile)
 	}
-	args = append(args, "-o", "ControlPath="+filepath.Join(c.ControlDir, "%C"), "-O", "exit", "--", host)
+	args = append(args, "-o", "ControlPath="+c.controlPath(host), "-O", "exit", "--", host)
 	// Fails when no master is running, which leaves nothing to close.
 	exec.Command("ssh", args...).Run()
 }
