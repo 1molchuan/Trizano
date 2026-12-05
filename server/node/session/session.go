@@ -1708,16 +1708,7 @@ func (s *Session) handleReadOnlyPromptLocked(it *nodev1.Item, driverID string) *
 			linkedTool = s.items[idx].GetTool()
 		}
 	}
-	var scope readOnlyScope
-	if len(s.data.WriteScope) > 0 {
-		wsDir, _ := s.mgr.workspaces.Path(s.data.Workspace)
-		scope = readOnlyScope{
-			wsDir: wsDir,
-			cwd:   s.sessionCwdLocked(),
-			globs: s.data.WriteScope,
-		}
-	}
-	decision := evaluateReadOnlyPrompt(p, linkedTool, scope)
+	decision := evaluateReadOnlyPrompt(p, linkedTool, readOnlyScope{root: s.sessionCwdLocked(), globs: s.data.WriteScope})
 	if decision.action == readOnlyPassThrough {
 		return it
 	}

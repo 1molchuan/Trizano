@@ -132,7 +132,7 @@ func TestEvaluateReadOnlyPrompt(t *testing.T) {
 
 	t.Run("edit with write_scope", func(t *testing.T) {
 		ws := t.TempDir()
-		scope := readOnlyScope{wsDir: ws, cwd: ws, globs: []string{"docs/**"}}
+		scope := readOnlyScope{root: ws, globs: []string{"docs/**"}}
 		prompt := &nodev1.Prompt{
 			Kind:    nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL,
 			State:   nodev1.PromptState_PROMPT_STATE_PENDING,

@@ -3,6 +3,7 @@ package session
 import (
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
@@ -30,9 +31,10 @@ type readOnlyDecision struct {
 	reason   string
 }
 
+// readOnlyScope is what a read-only session may still edit: globs relative
+// to root, the session's working directory.
 type readOnlyScope struct {
-	wsDir string
-	cwd   string
+	root  string
 	globs []string
 }
 
@@ -140,25 +142,23 @@ func denyReasonWriteScope(globs []string) string {
 
 func editAllowedByScope(tool *nodev1.ToolCall, scope readOnlyScope) bool {
 	paths := editTargetPaths(tool)
-	if len(paths) == 0 {
-		return false
-	}
 	for _, p := range paths {
-		rel, ok := resolveWorkspaceRel(p, scope.wsDir, scope.cwd)
-		if !ok || !matchesAnyGlob(scope.globs, rel) {
+		if !filepath.IsAbs(p) {
+			p = filepath.Join(scope.root, p)
+		}
+		rel, err := filepath.Rel(scope.root, p)
+		if err != nil || !filepath.IsLocal(rel) || !slices.ContainsFunc(scope.globs, func(g string) bool {
+			return matchSegments(strings.Split(g, "/"), strings.Split(filepath.ToSlash(rel), "/"))
+		}) {
 			return false
 		}
 	}
-	return true
+	return len(paths) > 0
 }
 
 func editTargetPaths(tool *nodev1.ToolCall) []string {
-	changes := tool.GetFileChanges().GetChanges()
-	if len(changes) == 0 {
-		return nil
-	}
-	paths := make([]string, 0, len(changes))
-	for _, ch := range changes {
+	var paths []string
+	for _, ch := range tool.GetFileChanges().GetChanges() {
 		// Codex renders renames as "old → new"; both endpoints must be checked.
 		if oldP, newP, ok := strings.Cut(ch.Path, " → "); ok {
 			paths = append(paths, oldP, newP)
@@ -169,54 +169,16 @@ func editTargetPaths(tool *nodev1.ToolCall) []string {
 	return paths
 }
 
-func resolveWorkspaceRel(rawPath, wsDir, cwd string) (string, bool) {
-	if rawPath == "" || wsDir == "" {
-		return "", false
-	}
-	if cwd == "" {
-		cwd = wsDir
-	}
-	p := filepath.FromSlash(rawPath)
-	if !filepath.IsAbs(p) {
-		p = filepath.Join(cwd, p)
-	}
-	rel, err := filepath.Rel(filepath.Clean(wsDir), filepath.Clean(p))
-	if err != nil {
-		return "", false
-	}
-	rel = filepath.ToSlash(rel)
-	if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") || strings.HasPrefix(rel, "/") {
-		return "", false
-	}
-	return rel, true
-}
-
-func matchesAnyGlob(globs []string, rel string) bool {
-	for _, g := range globs {
-		if matchWriteGlob(g, rel) {
-			return true
-		}
-	}
-	return false
-}
-
-func matchWriteGlob(pattern, rel string) bool {
-	pattern = path.Clean(pattern)
-	if pattern == "" || pattern == "." || pattern == ".." || strings.HasPrefix(pattern, "../") || strings.HasPrefix(pattern, "/") {
-		return false
-	}
-	return matchSegments(strings.Split(pattern, "/"), strings.Split(rel, "/"))
-}
-
+// matchSegments matches path segments against glob segments, where "**"
+// spans any number of directories (validated when the mode was loaded).
 func matchSegments(pat, segs []string) bool {
 	for len(pat) > 0 {
 		if pat[0] == "**" {
 			if len(pat) == 1 {
 				return len(segs) > 0
 			}
-			rest := pat[1:]
-			for i := 0; i <= len(segs); i++ {
-				if matchSegments(rest, segs[i:]) {
+			for i := range len(segs) + 1 {
+				if matchSegments(pat[1:], segs[i:]) {
 					return true
 				}
 			}
@@ -225,8 +187,7 @@ func matchSegments(pat, segs []string) bool {
 		if len(segs) == 0 {
 			return false
 		}
-		ok, err := path.Match(pat[0], segs[0])
-		if err != nil || !ok {
+		if ok, _ := path.Match(pat[0], segs[0]); !ok {
 			return false
 		}
 		pat, segs = pat[1:], segs[1:]
@@ -235,33 +196,16 @@ func matchSegments(pat, segs []string) bool {
 }
 
 func deniedOp(p *nodev1.Prompt, tool *nodev1.ToolCall, reason string) discussion.DeniedOp {
-	op := discussion.DeniedOp{Reason: reason}
-	if p.Kind == nodev1.PromptKind_PROMPT_KIND_PLAN {
-		op.Tool = "plan"
-		op.Target = strings.TrimSpace(p.Title)
-		return op
-	}
-	if tool == nil {
-		op.Tool = "tool"
-		op.Target = strings.TrimSpace(p.Title)
-		return op
-	}
-	switch tool.Kind {
-	case nodev1.ToolKind_TOOL_KIND_SHELL:
-		op.Tool = "shell"
-		op.Target = extractShellCommand(tool)
-	case nodev1.ToolKind_TOOL_KIND_EDIT:
-		op.Tool = "edit"
-		if paths := editTargetPaths(tool); len(paths) > 0 {
-			op.Target = strings.Join(paths, " ")
-		} else {
-			op.Target = strings.TrimSpace(tool.Title)
-		}
+	switch {
+	case tool.GetKind() == nodev1.ToolKind_TOOL_KIND_SHELL:
+		return discussion.DeniedOp{Tool: "shell", Target: extractShellCommand(tool), Reason: reason}
+	case tool.GetKind() == nodev1.ToolKind_TOOL_KIND_EDIT && len(editTargetPaths(tool)) > 0:
+		return discussion.DeniedOp{Tool: "edit", Target: strings.Join(editTargetPaths(tool), " "), Reason: reason}
+	case tool != nil:
+		return discussion.DeniedOp{Tool: tool.Name, Target: tool.Title, Reason: reason}
 	default:
-		op.Tool = firstNonEmpty(tool.Name, "tool")
-		op.Target = strings.TrimSpace(tool.Title)
+		return discussion.DeniedOp{Tool: "prompt", Target: p.Title, Reason: reason}
 	}
-	return op
 }
 
 func extractShellCommand(tool *nodev1.ToolCall) string {
