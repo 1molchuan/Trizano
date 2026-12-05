@@ -29,6 +29,7 @@ import trizano.hub.v1.helloRequest
 import trizano.node.v1.AgentServiceClient
 import trizano.node.v1.FileServiceClient
 import trizano.node.v1.GitServiceClient
+import trizano.node.v1.KnowledgeServiceClient
 import trizano.node.v1.PortServiceClient
 import trizano.node.v1.SessionServiceClient
 import trizano.node.v1.SystemServiceClient
@@ -146,6 +147,7 @@ class Hub(val entries: Entries) {
             sessions = SessionServiceClient(node),
             files = FileServiceClient(node),
             git = GitServiceClient(node),
+            knowledge = KnowledgeServiceClient(node),
             ports = PortServiceClient(quietNode),
             system = SystemServiceClient(node),
             usage = NodeUsageServiceClient(node),
@@ -389,6 +391,7 @@ class NodeApi(
     val sessions: SessionServiceClient,
     val files: FileServiceClient,
     val git: GitServiceClient,
+    val knowledge: KnowledgeServiceClient,
     val ports: PortServiceClient,
     val system: SystemServiceClient,
     val usage: NodeUsageServiceClient,

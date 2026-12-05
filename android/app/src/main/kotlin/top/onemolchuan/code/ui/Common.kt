@@ -26,11 +26,28 @@ import androidx.compose.ui.unit.dp
 import com.connectrpc.ConnectException
 import com.google.protobuf.Timestamp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import trizano.node.v1.Session
 import trizano.node.v1.SessionState
+import top.onemolchuan.code.state.SeenStore
 
 val LocalSnackbar = compositionLocalOf<SnackbarHostState> { error("no snackbar host") }
+val LocalSeenStore = compositionLocalOf<SeenStore?> { null }
+val LocalSeenRevs = compositionLocalOf<Map<String, Long>> { emptyMap() }
+
+/** Runs [action] in this scope and reports any non-cancellation failure in [snackbar]. */
+fun CoroutineScope.attempt(snackbar: SnackbarHostState, title: String, action: suspend () -> Unit) {
+    launch {
+        try {
+            action()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            snackbar.showSnackbar("$title：${reason(e)}")
+        }
+    }
+}
 
 /**
  * Runs a user action and reports its failure in the snackbar, so every
@@ -40,17 +57,7 @@ val LocalSnackbar = compositionLocalOf<SnackbarHostState> { error("no snackbar h
 fun rememberAttempt(): (title: String, action: suspend () -> Unit) -> Unit {
     val scope = rememberCoroutineScope()
     val snackbar = LocalSnackbar.current
-    return { title, action ->
-        scope.launch {
-            try {
-                action()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                snackbar.showSnackbar("$title：${reason(e)}")
-            }
-        }
-    }
+    return { title, action -> scope.attempt(snackbar, title, action) }
 }
 
 /** What went wrong, in the words the hub or the phone gave. */

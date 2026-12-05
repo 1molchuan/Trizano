@@ -16,6 +16,7 @@ import top.onemolchuan.code.auth.Account
 import top.onemolchuan.code.auth.DeviceKey
 import top.onemolchuan.code.auth.SecureStore
 import top.onemolchuan.code.auth.Standing
+import top.onemolchuan.code.state.SeenStore
 import top.onemolchuan.code.state.Store
 import top.onemolchuan.code.ui.AppearanceStore
 import top.onemolchuan.code.ui.Sprite
@@ -41,6 +42,8 @@ class TrizanoApp : Application() {
     val appearance by lazy { AppearanceStore(this) }
 
     val updater by lazy { AppUpdater(this) }
+
+    val seen by lazy { SeenStore(this) }
 
     /** Official Clawd sprite sheets bundled in assets/clawd/, decoded once per process. */
     val clawd: Map<String, Sprite> by lazy { loadClawdAssets(assets) }

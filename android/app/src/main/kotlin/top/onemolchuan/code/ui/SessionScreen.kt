@@ -69,9 +69,11 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.HideImage
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.MyLocation
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -162,6 +164,7 @@ import trizano.node.v1.deleteQueuedMessageRequest
 import trizano.node.v1.deleteSessionRequest
 import trizano.node.v1.forkSessionRequest
 import trizano.node.v1.interruptRequest
+import trizano.node.v1.knowledgePins
 import trizano.node.v1.listSkillsRequest
 import trizano.node.v1.questionAnswer
 import trizano.node.v1.regenerateSessionTitleRequest
@@ -172,12 +175,17 @@ import trizano.node.v1.watchPortsRequest
 import top.onemolchuan.code.net.Hub
 import top.onemolchuan.code.net.UploadedAttachment
 import top.onemolchuan.code.state.AppState
+import top.onemolchuan.code.state.ResolvedPin
 import top.onemolchuan.code.state.Store
 import top.onemolchuan.code.state.Stream
 import top.onemolchuan.code.state.WebAnnotation
+import top.onemolchuan.code.state.elapsedTurnSeconds
+import top.onemolchuan.code.state.formatLiveDuration
 import top.onemolchuan.code.state.formatWebAnnotationsForPrompt
+import top.onemolchuan.code.state.resolveLivePins
 import top.onemolchuan.code.state.sessionTasks
 import top.onemolchuan.code.state.timelineKey
+import top.onemolchuan.code.state.workspaceKey
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import kotlin.math.roundToInt
@@ -275,6 +283,19 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
         return
     }
     val api = hub.node(nodeId).sessions
+    val seenStore = LocalSeenStore.current
+    LaunchedEffect(nodeId, session.name, session.rev) {
+        seenStore?.markSeen(nodeId, session.name, session.rev)
+    }
+    val wsKnowledge = state.knowledge[workspaceKey(nodeId, session.workspace)]
+    LaunchedEffect(live, nodeId, session.workspace, node.hellos) {
+        if (live && wsKnowledge?.loaded != true) {
+            store.refreshKnowledge(nodeId, session.workspace)
+        }
+    }
+    val livePins = remember(session.knowledgePinsList, wsKnowledge) {
+        resolveLivePins(session.knowledgePinsList, wsKnowledge)
+    }
     val agent = node.agents.firstOrNull { it.id == session.agent }
     val workspace = node.workspaces[session.workspace]
     val running = session.state == SessionState.SESSION_STATE_RUNNING
@@ -390,6 +411,19 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                 workspaceTitle = workspace?.title?.ifBlank { session.workspace } ?: session.workspace,
                 initialTab = tab,
                 initialFilePath = initialPath,
+            ),
+        )
+    }
+
+    val openKnowledge: (KnowledgeTab, String?) -> Unit = { tab, itemName ->
+        nav.push(
+            Route.Knowledge(
+                nodeId = nodeId,
+                workspace = session.workspace,
+                workspaceTitle = workspace?.title?.ifBlank { session.workspace } ?: session.workspace,
+                sessionName = session.name,
+                initialTab = tab,
+                initialItemName = itemName,
             ),
         )
     }
@@ -772,7 +806,12 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
             // Clawd animated crab strip (for Claude) or Brand working strip (for Antigravity / Codex / Gemini / etc.)
             val warming = composing && warmUpAtMs > 0L && (nowMs - warmUpAtMs) < CLAWD_WARM_UP_MS
             val idleMs = (nowMs - lastTouchedMs).coerceAtLeast(0L)
-            val elapsedSec = if (running && runStartMs > 0L) ((nowMs - runStartMs) / 1000L).coerceAtLeast(0L) else 0L
+            val elapsedSec = if (running) {
+                (if (session.hasTurnStartTime()) elapsedTurnSeconds(session.turnStartTime, nowMs) else null)
+                    ?: if (runStartMs > 0L) ((nowMs - runStartMs) / 1000L).coerceAtLeast(0L) else 0L
+            } else {
+                0L
+            }
             AgentActivityStrip(
                 session = session,
                 agent = agent,
@@ -794,6 +833,21 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                     onRemove = { id -> store.removeWebAnnotation(nodeId, session.name, id) },
                     onRemoveScreenshot = { id -> store.dropWebAnnotationScreenshot(nodeId, session.name, id) },
                     onClear = { store.clearWebAnnotations(nodeId, session.name) },
+                )
+            }
+            if (livePins.isNotEmpty()) {
+                PinnedKnowledgeDock(
+                    pins = livePins,
+                    onOpen = { pin -> openKnowledge(if (pin.isPlan) KnowledgeTab.PLANS else KnowledgeTab.NOTES, pin.name) },
+                    onUnpin = { target ->
+                        val next = livePins.map { it.name }.filterNot { it == target.name }
+                        attempt("无法取消钉选") {
+                            api.updateSession(updateSessionRequest {
+                                name = session.name
+                                knowledgePins = knowledgePins { names += next }
+                            }).getOrThrow()
+                        }
+                    },
                 )
             }
 
@@ -1078,6 +1132,17 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                 sheetPage = null
                 confirmDelete = true
             },
+            knowledgeSummary = wsKnowledge?.takeIf { it.loaded }?.let { k ->
+                val activeTodos = k.todos.count { !it.done }
+                buildList {
+                    if (k.notes.isNotEmpty()) add("${k.notes.size} 笔记")
+                    if (activeTodos > 0) add("$activeTodos 项目待办")
+                }.joinToString(" · ").takeIf { it.isNotEmpty() }
+            },
+            onOpenKnowledge = {
+                sheetPage = null
+                openKnowledge(KnowledgeTab.NOTES, null)
+            },
             onOpenDiff = {
                 sheetPage = null
                 openWorkspaceTools(WorkspaceToolTab.DIFF, null)
@@ -1287,7 +1352,7 @@ private fun AgentActivityStrip(
             )
             if (running && elapsedSec > 0L) {
                 Text(
-                    text = "${elapsedSec}s",
+                    text = formatLiveDuration(elapsedSec),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1346,6 +1411,8 @@ private fun SessionMenuSheet(
     onFork: () -> Unit,
     onArchive: () -> Unit,
     onDelete: () -> Unit,
+    knowledgeSummary: String?,
+    onOpenKnowledge: () -> Unit,
     onOpenDiff: () -> Unit,
     onOpenFiles: () -> Unit,
     onOpenPreview: () -> Unit,
@@ -1600,6 +1667,15 @@ private fun SessionMenuSheet(
                 SectionHeading("工作区与显示")
                 SurfaceGroup {
                     GroupRow(
+                        title = "项目知识",
+                        note = "笔记、项目待办、计划与原生记忆规则",
+                        value = knowledgeSummary,
+                        leading = { Icon(Icons.Outlined.Description, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary) },
+                        chevron = true,
+                        onClick = onOpenKnowledge,
+                    )
+                    GroupDivider(50.dp)
+                    GroupRow(
                         title = "查看 Git Diff",
                         note = "查看未提交改动、文件差异与最近提交记录",
                         chevron = true,
@@ -1701,6 +1777,55 @@ private fun SessionMenuSheet(
                         onClick = onDelete,
                     )
                 }
+            }
+        }
+    }
+}
+
+/** Live pinned notes/plans strip above the Composer, omitting deleted resources. */
+@Composable
+private fun PinnedKnowledgeDock(
+    pins: List<ResolvedPin>,
+    onOpen: (ResolvedPin) -> Unit,
+    onUnpin: (ResolvedPin) -> Unit,
+) {
+    val extra = LocalExtra.current
+    LazyRow(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        items(pins, key = { it.name }) { pin ->
+            Row(
+                Modifier
+                    .widthIn(max = 220.dp)
+                    .clip(CircleShape)
+                    .background(extra.clay.copy(alpha = 0.14f))
+                    .border(1.dp, extra.clay.copy(alpha = 0.30f), CircleShape)
+                    .clickable { onOpen(pin) }
+                    .padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Icon(Icons.Outlined.PushPin, contentDescription = null, modifier = Modifier.size(13.dp), tint = extra.clayEmphasized)
+                Text(
+                    text = pin.title,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = extra.clayEmphasized,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Icon(
+                    Icons.Filled.Close,
+                    contentDescription = "取消钉选",
+                    modifier = Modifier
+                        .size(14.dp)
+                        .clip(CircleShape)
+                        .clickable { onUnpin(pin) },
+                    tint = extra.clayEmphasized,
+                )
             }
         }
     }
