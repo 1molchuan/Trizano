@@ -702,7 +702,7 @@ func (c *Conn) startRun(in driver.Input) {
 			c.finishRun(errors.New("主席参与者初始化失败"))
 			return
 		}
-		run.tree = newRunTree(run.id, "立即总结")
+		run.tree = newRunTree(run.id, "立即总结", nil)
 		c.emitGraph()
 		c.startScriptPhase(phaseFinale)
 		return
@@ -736,9 +736,32 @@ func (c *Conn) startRun(in driver.Input) {
 		c.finishRun(errors.New("所有参与者子会话均初始化失败"))
 		return
 	}
-	run.tree = newRunTree(run.id, run.userText)
+	run.tree = newRunTree(run.id, run.userText, c.planRunStages(run.userText))
 	c.emitGraph()
 	c.startScriptPhase(phaseRun)
+}
+
+func (c *Conn) planRunStages(topic string) []string {
+	if _, isDryRun := c.backend.(*dryRunBackend); isDryRun {
+		return nil
+	}
+	res, err := DryRunConfig(c.cfg, 1, topic)
+	if err != nil || res.Err != nil {
+		return nil
+	}
+	seen := make(map[string]bool)
+	var stages []string
+	for _, step := range res.Steps {
+		if step.Batch == nil {
+			continue
+		}
+		name := strings.TrimSpace(step.Batch.Stage)
+		if name != "" && !seen[name] {
+			seen[name] = true
+			stages = append(stages, name)
+		}
+	}
+	return stages
 }
 
 func (c *Conn) startScriptPhase(phase scriptPhase) {

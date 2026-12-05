@@ -18,15 +18,16 @@ const (
 )
 
 type runTree struct {
-	runID       string
-	topic       string
-	stages      []*treeStage
-	stageVisits map[string]int
-	activeStage int
-	crossEdges  []treeCrossEdge
-	nodesByID   map[string]*treeLeaf
-	byEntryID   map[string]*treeLeaf
-	nextNodeSeq int
+	runID         string
+	topic         string
+	plannedStages []string
+	stages        []*treeStage
+	stageVisits   map[string]int
+	activeStage   int
+	crossEdges    []treeCrossEdge
+	nodesByID     map[string]*treeLeaf
+	byEntryID     map[string]*treeLeaf
+	nextNodeSeq   int
 }
 
 type treeStage struct {
@@ -70,14 +71,15 @@ type treeCrossEdge struct {
 	kind       string // "reply" | "link" | "advance"
 }
 
-func newRunTree(runID, topic string) *runTree {
+func newRunTree(runID, topic string, plannedStages []string) *runTree {
 	return &runTree{
-		runID:       runID,
-		topic:       strings.TrimSpace(topic),
-		stageVisits: make(map[string]int),
-		activeStage: -1,
-		nodesByID:   make(map[string]*treeLeaf),
-		byEntryID:   make(map[string]*treeLeaf),
+		runID:         runID,
+		topic:         strings.TrimSpace(topic),
+		plannedStages: plannedStages,
+		stageVisits:   make(map[string]int),
+		activeStage:   -1,
+		nodesByID:     make(map[string]*treeLeaf),
+		byEntryID:     make(map[string]*treeLeaf),
 	}
 }
 
@@ -314,13 +316,18 @@ func layoutTree(t *runTree) *nodev1.DiscussionGraph {
 		H:     graphNodeH,
 	})
 
-	stageYs := make([]float32, 0, len(t.stages))
+	stageYs := make([]float32, 0, len(t.stages)+len(t.plannedStages))
 	for si, st := range t.stages {
 		stageNames[si] = st.title
+		stState := "done"
+		if si == t.activeStage {
+			stState = "active"
+		}
 		stNode := addNode(&nodev1.GraphNode{
 			Id:    st.id,
 			Kind:  "stage",
 			Title: st.title,
+			State: stState,
 			X:     colX(1),
 			W:     graphNodeW,
 			H:     graphNodeH,
@@ -409,6 +416,31 @@ func layoutTree(t *runTree) *nodev1.DiscussionGraph {
 			stNode.Y = (childYs[0] + childYs[len(childYs)-1]) / 2
 		}
 		stageYs = append(stageYs, stNode.Y)
+	}
+
+	if t.activeStage >= 0 {
+		for pi, name := range t.plannedStages {
+			if t.stageVisits[name] > 0 {
+				continue
+			}
+			stageNames = append(stageNames, name)
+			stNode := addNode(&nodev1.GraphNode{
+				Id:    fmt.Sprintf("pending-stage-%d", pi+1),
+				Kind:  "stage",
+				Title: name,
+				State: "pending",
+				X:     colX(1),
+				Y:     allocLeafY(),
+				W:     graphNodeW,
+				H:     graphNodeH,
+			})
+			edges = append(edges, &nodev1.GraphEdge{
+				From: topicNode.Id,
+				To:   stNode.Id,
+				Kind: "tree",
+			})
+			stageYs = append(stageYs, stNode.Y)
+		}
 	}
 
 	if len(stageYs) == 0 {
