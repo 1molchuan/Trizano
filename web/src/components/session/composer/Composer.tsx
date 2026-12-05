@@ -31,6 +31,7 @@ import { attachmentUrl, isImageMime, transferFiles, uploadAttachment, type Uploa
 import { cn, isComposing } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { panes, wsKey } from "~/state/panes";
+import { focusKnowledge } from "~/state/knowledge";
 import { unsentText, updateDraft, useDraft, type DraftAttachment, type PromptDraft } from "~/state/drafts";
 import { paneFocused, usePaneFocused } from "~/state/split";
 import { timelineKey, useAppStore, useCommands, useNode } from "~/state/store";
@@ -47,6 +48,7 @@ import { ContextRing } from "./ContextRing";
 import { ModelPicker, type ModelChoice } from "./ModelPicker";
 import { ModeMenu } from "./ModeMenu";
 import { usePendingPrompts, usePromptSlots, type AnswerFn, type MarkdownHandlers } from "./PendingPromptPanel";
+import { PinnedKnowledgeBar } from "./PinnedKnowledgeBar";
 import { PlanToggle } from "./PlanToggle";
 import type { QueuedMessage } from "./queue";
 import { SendButton } from "./SendButton";
@@ -914,6 +916,14 @@ export function SessionComposer({
             onHover={(id) => onHoverAnnotation?.(id)}
             onRemove={(id) => onRemoveAnnotation?.(id)}
             onClear={() => onClearAnnotations?.()}
+          />
+          <PinnedKnowledgeBar
+            nodeId={nodeId}
+            session={session}
+            onOpen={(kind, name) => {
+              focusKnowledge(nodeId, session.workspace, kind === "note" ? "notes" : "plans", name);
+              panes.open(scope, "knowledge");
+            }}
           />
         </>
       }

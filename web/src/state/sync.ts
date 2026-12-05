@@ -11,6 +11,13 @@ import { checkWebBuild } from "~/lib/webBuild";
 import { hub, nodeApi } from "~/rpc/client";
 
 import {
+  applyKnowledgeChanged,
+  forgetNodeKnowledge,
+  forgetWorkspaceKnowledge,
+  loadMissingKnowledge,
+  reloadNodeKnowledge,
+} from "./knowledge";
+import {
   applyReviewChanged,
   forgetNodeReviews,
   forgetWorkspaceReview,
@@ -213,6 +220,7 @@ function nodeRemoved(id: string) {
   splitSession.forget(id);
   forgetNodeReviews(id);
   forgetNodeScripts(id);
+  forgetNodeKnowledge(id);
   useAppStore.setState((s) => {
     const { [id]: _, ...nodes } = s.nodes;
     const kept = ([k]: [string, unknown]) => !k.startsWith(`${id}/`);
@@ -277,7 +285,7 @@ export async function reloadNode(nodeId: string) {
   for (const r of loads) if (r.status === "rejected") toast("无法打开会话", ConnectError.from(r.reason).rawMessage, { tone: "error" });
   const wsNames = new Set(workspaces.workspaces.map((w) => w.name));
   reloadNodeScripts(nodeId, wsNames);
-  await reloadNodeReviews(nodeId, wsNames);
+  await Promise.all([reloadNodeReviews(nodeId, wsNames), reloadNodeKnowledge(nodeId, wsNames)]);
 }
 
 /**
@@ -290,7 +298,9 @@ function loadMissing(nodeId: string) {
   for (const name of shownSessions(nodeId)) {
     if (sessions[name]) void attempt("无法打开会话", () => openTimeline(nodeId, name));
   }
-  loadMissingReviews(nodeId, new Set(Object.keys(node?.workspaces ?? {})));
+  const wsNames = new Set(Object.keys(node?.workspaces ?? {}));
+  loadMissingReviews(nodeId, wsNames);
+  loadMissingKnowledge(nodeId, wsNames);
 }
 
 /** Asks the node to probe its agents' catalogs again; the answer and later changes land in the store. */
@@ -435,6 +445,7 @@ async function applyNodeEvent(nodeId: string, ev: NodeEvent) {
     case "workspaceRemoved":
       forgetWorkspaceReview(nodeId, kind.value.name);
       forgetWorkspaceScripts(nodeId, kind.value.name);
+      forgetWorkspaceKnowledge(nodeId, kind.value.name);
       updateNode(nodeId, (n) => {
         const { [kind.value.name]: _, ...workspaces } = n.workspaces;
         return { ...n, workspaces };
@@ -492,6 +503,9 @@ async function applyNodeEvent(nodeId: string, ev: NodeEvent) {
       return;
     case "review":
       applyReviewChanged(nodeId, kind.value);
+      return;
+    case "knowledge":
+      applyKnowledgeChanged(nodeId, kind.value);
       return;
     case "rateLimits": {
       const limits = kind.value.limits!;

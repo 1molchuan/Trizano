@@ -2,7 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-import { AttachmentSchema } from "@trizano/proto/node/v1/item";
+import { AttachmentSchema, PinnedKnowledgeSchema } from "@trizano/proto/node/v1/item";
 
 import { UserRow } from "./UserRow";
 
@@ -63,5 +63,24 @@ describe("UserRow", () => {
     expect(html).not.toContain('aria-label="展开图片"');
     expect(html).toContain("line-clamp-4");
     expect(html).toContain(">展开<");
+  });
+
+  it("renders attached and detached UserMessage.pinned pills without body text", () => {
+    const html = renderToStaticMarkup(
+      <UserRow
+        nodeId="n1"
+        text="继续实现"
+        pinned={[
+          create(PinnedKnowledgeSchema, { name: "workspaces/w1/notes/n1", title: "锁文件方案", attached: true }),
+          create(PinnedKnowledgeSchema, { name: "workspaces/w1/plans/p1", title: "M4 面板", attached: true }),
+          create(PinnedKnowledgeSchema, { name: "workspaces/w1/notes/n2", title: "旧方案", attached: false }),
+        ]}
+        time={undefined}
+      />,
+    );
+    expect(html).toContain("附上了 笔记 锁文件方案、计划 M4 面板");
+    expect(html).toContain("已取消挂接");
+    expect(html).toContain("line-through");
+    expect(html).toContain("笔记 旧方案");
   });
 });

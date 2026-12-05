@@ -564,6 +564,7 @@ function RowList({
             nodeId={ctx.nodeId}
             text={row.item.body.value.text}
             attachments={row.item.body.value.attachments}
+            pinned={row.item.body.value.pinned}
             time={row.item.createTime}
             sticky
             className={cn("pt-2 pb-2", id && id === flashItemId && "animate-quote-flash")}
@@ -611,6 +612,7 @@ function RowView({
             nodeId={ctx.nodeId}
             text={row.item.body.value.text}
             attachments={row.item.body.value.attachments}
+            pinned={row.item.body.value.pinned}
             time={row.item.createTime}
           />
         )

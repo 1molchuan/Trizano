@@ -129,6 +129,7 @@ export function SessionView({
   useCommand("pane.terminal", () => panes.toggle(scope, "terminal"), focused);
   useCommand("pane.files", () => panes.toggle(scope, "files"), focused);
   useCommand("pane.diff", () => panes.toggle(scope, "diff"), focused);
+  useCommand("pane.knowledge", () => panes.toggle(scope, "knowledge"), focused);
   useCommand("pane.tasks", () => panes.toggle(scope, "tasks"), focused);
   useCommand("pane.sidechat", () => panes.toggle(scope, "sidechat"), focused);
   useCommand("pane.services", () => panes.toggle(scope, "services"), focused);

@@ -2,10 +2,10 @@
 
 import { timestampMs, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { Link } from "@tanstack/react-router";
-import { ChevronDownIcon, DownloadIcon, MessageSquareIcon } from "lucide-react";
+import { ChevronDownIcon, DownloadIcon, MessageSquareIcon, PinIcon, PinOffIcon } from "lucide-react";
 import { Fragment, useState } from "react";
 
-import type { Attachment } from "@trizano/proto/node/v1/item";
+import type { Attachment, PinnedKnowledge } from "@trizano/proto/node/v1/item";
 
 import { AgentIcon } from "~/components/AgentIcon";
 import { Button } from "~/components/ui/button";
@@ -38,6 +38,7 @@ export function UserRow({
   nodeId,
   text,
   attachments = [],
+  pinned = [],
   time,
   sticky = false,
   className,
@@ -45,6 +46,7 @@ export function UserRow({
   nodeId: string;
   text: string;
   attachments?: Attachment[];
+  pinned?: PinnedKnowledge[];
   time: Timestamp | undefined;
   sticky?: boolean;
   className?: string;
@@ -55,6 +57,9 @@ export function UserRow({
 
   const images = attachments.filter((a) => isImageMime(a.mimeType));
   const files = attachments.filter((a) => !isImageMime(a.mimeType));
+  const attachedPins = pinned.filter((p) => p.attached);
+  const detachedPins = pinned.filter((p) => !p.attached);
+  const pinLabel = (p: PinnedKnowledge) => `${p.name.includes("/plans/") ? "计划" : "笔记"} ${p.title}`;
   const segments = text ? parseDelegationSegments(text) : [];
   const plainCopyText = segments
     .map((seg) => (seg.kind === "text" ? seg.text : seg.kind === "delegate" ? `#${seg.label}` : `@${seg.label}`))
@@ -73,6 +78,24 @@ export function UserRow({
         className,
       )}
     >
+      {pinned.length > 0 && (
+        <div className={cn("flex w-full flex-wrap items-center gap-1.5", fresh && "animate-user-bubble-enter")}>
+          {attachedPins.length > 0 && (
+            <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-border bg-card px-2 py-0.5 text-[11px] text-muted-foreground">
+              <PinIcon className="size-3 shrink-0" />
+              <span className="truncate">附上了 {attachedPins.map(pinLabel).join("、")}</span>
+            </span>
+          )}
+          {detachedPins.length > 0 && (
+            <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-border/70 bg-muted/50 px-2 py-0.5 text-[11px] text-muted-foreground">
+              <PinOffIcon className="size-3 shrink-0" />
+              <span className="truncate">
+                已取消挂接 <span className="line-through">{detachedPins.map(pinLabel).join("、")}</span>
+              </span>
+            </span>
+          )}
+        </div>
+      )}
       {images.length > 0 && (
         <div
           className={cn(
