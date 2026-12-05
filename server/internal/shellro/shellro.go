@@ -41,11 +41,14 @@ func lexSegments(s string) ([][]token, bool) {
 	eqIdx := -1
 	quoteBeforeEq := false
 
-	flushTok := func() {
+	flushTok := func() bool {
 		if !inTok {
-			return
+			return true
 		}
 		text := cur.String()
+		if !hasQuoteOrEscape && (text == "{" || text == "}") {
+			return false
+		}
 		tok := token{text: text}
 		if eqIdx > 0 && !quoteBeforeEq && isValidEnvName(text[:eqIdx]) {
 			tok.envAssign = true
@@ -57,11 +60,11 @@ func lexSegments(s string) ([][]token, bool) {
 		hasQuoteOrEscape = false
 		eqIdx = -1
 		quoteBeforeEq = false
+		return true
 	}
 
 	flushSeg := func() bool {
-		flushTok()
-		if len(seg) == 0 {
+		if !flushTok() || len(seg) == 0 {
 			return false
 		}
 		segments = append(segments, seg)
@@ -87,7 +90,9 @@ func lexSegments(s string) ([][]token, bool) {
 
 		switch c {
 		case ' ', '\t':
-			flushTok()
+			if !flushTok() {
+				return nil, false
+			}
 			i++
 		case '\n', '\r':
 			return nil, false
@@ -114,7 +119,7 @@ func lexSegments(s string) ([][]token, bool) {
 			} else {
 				return nil, false
 			}
-		case '<', '>', '`', '(', ')', '{', '}':
+		case '<', '>', '`', '(', ')':
 			return nil, false
 		case '$':
 			if i+1 < n && s[i+1] == '(' {
