@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/1molchuan/trizano/server/internal/sockpath"
 )
 
 func TestConfigHosts(t *testing.T) {
@@ -59,10 +61,10 @@ Host vps-hk
 
 func TestQuote(t *testing.T) {
 	cases := map[string]string{
-		"plain":            "'plain'",
-		"it's":             `'it'\''s'`,
+		"plain":          "'plain'",
+		"it's":           `'it'\''s'`,
 		"~/.trizano/bin": "~/'.trizano/bin'",
-		"/abs path":        "'/abs path'",
+		"/abs path":      "'/abs path'",
 	}
 	for in, want := range cases {
 		if got := Quote(in); got != want {
@@ -90,6 +92,18 @@ func TestArgsWithoutMultiplexing(t *testing.T) {
 	t.Cleanup(func() { multiplex = true })
 	if args := strings.Join(c.Args("vps-1", "uname -sm"), " "); strings.Contains(args, "Control") {
 		t.Fatalf("args %s share a connection", args)
+	}
+}
+
+// A ControlDir too deep for a unix socket path, like the desktop's data
+// directory, leaves the masters' sockets where ssh can bind them.
+func TestControlPathOfDeepDir(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	c := &Client{ControlDir: filepath.Join(home, strings.Repeat("d", sockpath.Max))}
+	path := c.controlPath("vps-1")
+	if !strings.HasPrefix(path, filepath.Join(home, ".trizano", "run")) || len(path)+17 > sockpath.Max {
+		t.Fatalf("control path %s", path)
 	}
 }
 
