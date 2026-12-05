@@ -139,7 +139,7 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
             throw e
         } catch (e: Exception) {
             discModes = emptyList()
-            snackbar.showSnackbar("无法加载讨论模式：${reason(e)}")
+            snackbar.showSnackbar("无法加载讨论模式：${reason(e, state.nodes[nid]?.node)}")
         } finally {
             discModesLoading = false
         }
@@ -202,7 +202,7 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            previewError = reason(e)
+            previewError = reason(e, state.nodes[nid]?.node)
         } finally {
             previewLoading = false
         }
@@ -505,7 +505,7 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    snackbar.showSnackbar("无法开始会话：${reason(e)}")
+                    snackbar.showSnackbar("无法开始会话：${reason(e, nodeId?.let { state.nodes[it]?.node })}")
                     false
                 }
             },
@@ -547,6 +547,7 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
             store = store,
             hub = hub,
             nodeId = nodeId!!,
+            node = state.nodes[nodeId!!]?.node,
             workspaceName = chosenWorkspace,
             workspaceTitle = chosenWorkspaceObj?.title ?: chosenWorkspace,
             onDismiss = { showImport = false },
@@ -564,13 +565,14 @@ private fun ImportNativeBottomSheet(
     store: Store,
     hub: Hub,
     nodeId: String,
+    node: trizano.hub.v1.Node?,
     workspaceName: String,
     workspaceTitle: String,
     onDismiss: () -> Unit,
     onImported: (sessionName: String) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val attempt = rememberAttempt()
+    val attempt = rememberAttempt(node)
     var list by remember { mutableStateOf<List<NativeSession>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var busyKey by remember { mutableStateOf<String?>(null) }

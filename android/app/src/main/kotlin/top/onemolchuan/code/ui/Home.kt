@@ -37,11 +37,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -117,6 +119,10 @@ import top.onemolchuan.code.state.Stream
 import top.onemolchuan.code.state.aggregateSessionStatus
 import top.onemolchuan.code.state.elapsedTurnSeconds
 import top.onemolchuan.code.state.formatLiveDuration
+import top.onemolchuan.code.state.hubNeedsUpgrade
+import top.onemolchuan.code.state.hubUpgradeUrgent
+import top.onemolchuan.code.state.isHubRestarting
+import top.onemolchuan.code.state.isHubUpgrading
 import top.onemolchuan.code.state.isUnseenCompletion
 import top.onemolchuan.code.state.timelineKey
 
@@ -195,11 +201,21 @@ fun SignedInApp(app: TrizanoApp, standing: Standing.SignedIn, store: Store) {
     val lifecycle = LocalLifecycleOwner.current
     LaunchedEffect(store, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            store.entrySwitched.collect { entry ->
-                snackbar.showSnackbar(
-                    "已切换到入口「${entry.title.ifBlank { entry.origin }}」",
-                    duration = SnackbarDuration.Short,
-                )
+            launch {
+                store.entrySwitched.collect { entry ->
+                    snackbar.showSnackbar(
+                        "已切换到入口「${entry.title.ifBlank { entry.origin }}」",
+                        duration = SnackbarDuration.Short,
+                    )
+                }
+            }
+            launch {
+                store.hubUpgraded.collect { version ->
+                    snackbar.showSnackbar(
+                        "Hub 已升级到 $version",
+                        duration = SnackbarDuration.Short,
+                    )
+                }
             }
         }
     }
@@ -215,7 +231,15 @@ fun SignedInApp(app: TrizanoApp, standing: Standing.SignedIn, store: Store) {
     ) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             when (val route = nav.current) {
-                Route.Home -> HomeScreen(store, state, standing, updateState.badgeVersion != null, nav)
+                Route.Home -> HomeScreen(
+                    store = store,
+                    state = state,
+                    standing = standing,
+                    hasUpdateBadge = updateState.badgeVersion != null || state.hubNeedsUpgrade(),
+                    dismissedHubVersion = updateState.dismissedHubVersion,
+                    onDismissHubBanner = app.updater::dismissHubBanner,
+                    nav = nav,
+                )
                 is Route.Session -> key(route.nodeId, route.name) {
                     SessionScreen(store, standing.hub, state, route.nodeId, route.name, nav)
                 }
@@ -223,7 +247,7 @@ fun SignedInApp(app: TrizanoApp, standing: Standing.SignedIn, store: Store) {
                     NewSessionScreen(store, standing.hub, state, route, nav)
                 }
                 is Route.WorkspaceTools -> key(route.nodeId, route.workspace, route.initialTab, route.initialFilePath) {
-                    WorkspaceToolsScreen(standing.hub, route, nav)
+                    WorkspaceToolsScreen(standing.hub, state.nodes[route.nodeId]?.node, route, nav)
                 }
                 is Route.Knowledge -> key(route.nodeId, route.workspace, route.sessionName, route.initialTab, route.initialItemName) {
                     KnowledgeScreen(store, standing.hub, state, route, app.scope, nav)
@@ -232,7 +256,7 @@ fun SignedInApp(app: TrizanoApp, standing: Standing.SignedIn, store: Store) {
                     PreviewScreen(store, standing.hub, state, route, nav)
                 }
                 Route.Settings -> SettingsScreen(account, state, app.updater, nav)
-                Route.About -> AboutUpdateScreen(account, state, app.updater, nav)
+                Route.About -> AboutUpdateScreen(account, store, state, app.updater, nav)
                 Route.Devices -> DevicesScreen(account, standing, nav)
                 is Route.Usage -> UsageScreen(standing.hub, state, route, nav)
             }
@@ -249,6 +273,8 @@ private fun HomeScreen(
     state: AppState,
     standing: Standing.SignedIn,
     hasUpdateBadge: Boolean,
+    dismissedHubVersion: String?,
+    onDismissHubBanner: (String) -> Unit,
     nav: Nav,
 ) {
     val extra = LocalExtra.current
@@ -393,6 +419,18 @@ private fun HomeScreen(
                     },
                     onOpenServer = { nid ->
                         nav.push(Route.Usage(UsageTab.SERVERS, initialNodeId = nid))
+                    },
+                    hubBanner = if (shouldShowHubBanner(state, dismissedHubVersion)) {
+                        {
+                            HubUpgradeBanner(
+                                state = state,
+                                dismissedVersion = dismissedHubVersion,
+                                onOpenAbout = { nav.push(Route.About) },
+                                onDismiss = onDismissHubBanner,
+                            )
+                        }
+                    } else {
+                        null
                     },
                 )
             }
@@ -574,6 +612,7 @@ private fun SessionsPane(
     onOpenKnowledge: ((nodeId: String, workspace: String, title: String) -> Unit)? = null,
     onOpenWorkspace: ((nodeId: String, workspace: String, title: String) -> Unit)? = null,
     onOpenServer: ((nodeId: String) -> Unit)? = null,
+    hubBanner: (@Composable () -> Unit)? = null,
 ) {
     val extra = LocalExtra.current
     val seenRevs = LocalSeenRevs.current
@@ -703,6 +742,9 @@ private fun SessionsPane(
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            if (!drawer && hubBanner != null) {
+                item(key = "hub-upgrade-banner") { hubBanner() }
+            }
             if (!drawer && standing != null) {
                 items(state.pairings, key = { "pair:${it.pairing}" }) { PairingCard(standing, it) }
                 items(state.nodeEnrollments, key = { "enroll:${it.enrollment}" }) { NodeEnrollmentCard(standing, it) }
@@ -885,7 +927,10 @@ private fun SessionsPane(
                         }
                     }
                 }
-                if (!drawer && standing != null) {
+                if (!drawer && hubBanner != null) {
+                item(key = "hub-upgrade-banner") { hubBanner() }
+            }
+            if (!drawer && standing != null) {
                     item(key = "add-node-guide") {
                         AddNodeGuideCard(standing.hub.baseUrl)
                     }
@@ -1384,6 +1429,100 @@ private fun SessionCardRow(
                 text = ago(session.updateTime),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+private fun shouldShowHubBanner(state: AppState, dismissedVersion: String?): Boolean {
+    if (state.isHubRestarting() || state.isHubUpgrading() || state.hubUpgradeUrgent()) return true
+    val avail = state.hubUpdate?.availableVersion.orEmpty()
+    return avail.isNotEmpty() && avail != dismissedVersion
+}
+
+/** Top-of-list Hub upgrade prompt: blue (dismissible per version), orange (non-dismissible), or live progress. */
+@Composable
+private fun HubUpgradeBanner(
+    state: AppState,
+    dismissedVersion: String?,
+    onOpenAbout: () -> Unit,
+    onDismiss: (String) -> Unit,
+) {
+    val extra = LocalExtra.current
+    val update = state.hubUpdate
+    val restarting = state.isHubRestarting()
+    val upgrading = state.isHubUpgrading()
+    val urgent = !restarting && !upgrading && state.hubUpgradeUrgent()
+    val available = if (!restarting && !upgrading && !urgent) {
+        update?.availableVersion?.takeIf { it.isNotBlank() && it != dismissedVersion }
+    } else {
+        null
+    }
+    if (!restarting && !upgrading && !urgent && available == null) return
+
+    val warn = restarting || urgent
+    val bg = if (warn) extra.warning.copy(alpha = 0.16f) else MaterialTheme.colorScheme.primaryContainer
+    val border = if (warn) extra.warning.copy(alpha = 0.36f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+    val accent = if (warn) extra.warning else MaterialTheme.colorScheme.primary
+    val fg = if (warn) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimaryContainer
+    val text = when {
+        restarting -> "Hub 正在重启…"
+        upgrading -> {
+            val pct = if (update != null && update.totalBytes > 0L) {
+                ((update.downloadedBytes * 100L) / update.totalBytes).coerceIn(0L, 100L)
+            } else {
+                null
+            }
+            if (pct != null) "Hub 升级中 $pct%" else "Hub 升级中…"
+        }
+        urgent -> "Hub 版本过旧，需要升级"
+        else -> "Hub 可升级到 $available"
+    }
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(bg)
+            .border(1.dp, border, RoundedCornerShape(12.dp))
+            .clickable(onClick = onOpenAbout)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (restarting || upgrading) {
+            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = accent)
+        } else {
+            Icon(
+                if (urgent) Icons.Filled.Warning else Icons.Filled.ArrowUpward,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = accent,
+            )
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            color = fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = "查看 ›",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (available != null) {
+            Icon(
+                Icons.Filled.Close,
+                contentDescription = "隐藏提示",
+                modifier = Modifier
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .clickable { onDismiss(available) }
+                    .padding(1.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }

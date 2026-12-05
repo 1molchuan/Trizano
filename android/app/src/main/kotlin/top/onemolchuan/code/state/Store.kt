@@ -20,16 +20,20 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import trizano.hub.v1.Cursor
 import trizano.hub.v1.Event as HubEvent
+import trizano.hub.v1.HubUpdate
 import trizano.hub.v1.Node
 import trizano.hub.v1.NodeEnrollment
 import trizano.hub.v1.NodeState
 import trizano.hub.v1.Pairing
+import trizano.hub.v1.checkHubUpdateRequest
 import trizano.hub.v1.copy
 import trizano.hub.v1.cursor
+import trizano.hub.v1.getHubUpdateRequest
 import trizano.hub.v1.listEntriesRequest
 import trizano.hub.v1.listNodeEnrollmentsRequest
 import trizano.hub.v1.listNodesRequest
 import trizano.hub.v1.listPairingsRequest
+import trizano.hub.v1.upgradeHubRequest
 import trizano.hub.v1.watchRequest
 import trizano.node.v1.Agent
 import trizano.node.v1.AgentRateLimits
@@ -78,6 +82,12 @@ data class AppState(
     val pairings: List<Pairing> = emptyList(),
     /** Reverse nodes waiting for the owner to approve enrollment. */
     val nodeEnrollments: List<NodeEnrollment> = emptyList(),
+    /** Entry's own version and in-place upgrade state; null before load or when [hubTooOld]. */
+    val hubUpdate: HubUpdate? = null,
+    /** True when the entry returned Unimplemented for GetHubUpdate (0.11.0 or older). */
+    val hubTooOld: Boolean = false,
+    /** Target version requested by UpgradeHub on this device; cleared once reached or failed. */
+    val upgradingTo: String? = null,
 )
 
 fun nodeIdOf(nodeName: String) = nodeName.removePrefix("nodes/")
@@ -97,6 +107,10 @@ class Store(private val hub: Hub) {
     private val _entrySwitched = MutableSharedFlow<EntryRef>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     /** Emits the new entry when Watch connects to a different entry than the last one it connected to. */
     val entrySwitched: SharedFlow<EntryRef> = _entrySwitched.asSharedFlow()
+
+    private val _hubUpgraded = MutableSharedFlow<String>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    /** Emits the new version once after this device triggered an upgrade and the entry reconnected on it. */
+    val hubUpgraded: SharedFlow<String> = _hubUpgraded.asSharedFlow()
 
     /** Key of the entry Watch last connected to; null before the first hello. */
     private var connectedEntry: ByteString? = null
@@ -206,6 +220,7 @@ class Store(private val hub: Hub) {
             HubEvent.KindCase.PAIRINGS -> _state.update { it.copy(pairings = ev.pairings.pairingsList) }
             HubEvent.KindCase.NODE_ENROLLMENTS -> _state.update { it.copy(nodeEnrollments = ev.nodeEnrollments.enrollmentsList) }
             HubEvent.KindCase.ROSTER -> refreshEntries()
+            HubEvent.KindCase.HUB_UPDATE -> applyHubUpdate(ev.hubUpdate.update)
             else -> {}
         }
         entryCursor = entryCursor!!.copy { seq = ev.seq }
@@ -217,11 +232,49 @@ class Store(private val hub: Hub) {
         _state.value.nodes.values.filter { it.node.state == NodeState.NODE_STATE_ONLINE }.forEach { launch { catchUp(nodeIdOf(it.node.name)) } }
     }
 
-    /** Reloads the entry's own state: its nodes, pairings and enrollments. Each node's state goes by that node's hello. */
+    /** Asks the hub to check GitHub for a newer release now and applies the returned state. */
+    suspend fun checkHubUpdate(): HubUpdate {
+        val update = hub.hubService.checkHubUpdate(checkHubUpdateRequest {}).getOrThrow().update
+        applyHubUpdate(update)
+        return update
+    }
+
+    /** Starts upgrading the hub to [version] and remembers the target until reconnect confirms it. */
+    suspend fun upgradeHub(version: String) {
+        hub.hubService.upgradeHub(upgradeHubRequest { this.version = version }).getOrThrow()
+        _state.update { it.copy(upgradingTo = version) }
+    }
+
+    private fun applyHubUpdate(update: HubUpdate, fromReload: Boolean = false) {
+        var upgradedVersion: String? = null
+        _state.update { s ->
+            val target = s.upgradingTo
+            val nextTarget = when {
+                target == null -> null
+                update.currentVersion == target -> {
+                    upgradedVersion = target
+                    null
+                }
+                !update.upgrading && (fromReload || update.upgradeError.isNotEmpty()) -> null
+                else -> target
+            }
+            s.copy(hubUpdate = update, hubTooOld = false, upgradingTo = nextTarget)
+        }
+        upgradedVersion?.let { _hubUpgraded.tryEmit(it) }
+    }
+
+    /** Reloads the entry's own state: its nodes, pairings, enrollments and hub update status. Each node's state goes by that node's hello. */
     private suspend fun reloadEntry() {
         val nodes = hub.nodes.listNodes(listNodesRequest {}).getOrThrow().nodesList
         val pairings = hub.devices.listPairings(listPairingsRequest {}).getOrThrow().pairingsList
         val enrollments = hub.nodes.listNodeEnrollments(listNodeEnrollmentsRequest {}).getOrThrow().enrollmentsList
+        var hubUpdate: HubUpdate? = null
+        var hubTooOld = false
+        try {
+            hubUpdate = hub.hubService.getHubUpdate(getHubUpdateRequest {}).getOrThrow().update
+        } catch (e: ConnectException) {
+            if (e.code == Code.UNIMPLEMENTED) hubTooOld = true else throw e
+        }
         _state.update { s ->
             s.copy(
                 pairings = pairings,
@@ -230,8 +283,12 @@ class Store(private val hub: Hub) {
                     val id = nodeIdOf(n.name)
                     id to (s.nodes[id]?.copy(node = n) ?: NodeData(n))
                 },
+                hubUpdate = if (hubTooOld) null else s.hubUpdate,
+                hubTooOld = hubTooOld,
+                upgradingTo = if (hubTooOld) null else s.upgradingTo,
             )
         }
+        if (hubUpdate != null) applyHubUpdate(hubUpdate, fromReload = true)
     }
 
     /**
@@ -323,6 +380,7 @@ class Store(private val hub: Hub) {
                             plans = res.plansList,
                             loaded = true,
                             error = null,
+                            unimplemented = false,
                         )
                         ),
                 )
@@ -330,10 +388,12 @@ class Store(private val hub: Hub) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            val msg = (e as? ConnectException)?.let { it.message ?: it.code.codeName } ?: e.message ?: e.javaClass.simpleName
+            val node = _state.value.nodes[nodeId]?.node
+            val msg = formatConnectError(e, node)
+            val unimplemented = e is ConnectException && e.code == Code.UNIMPLEMENTED
             _state.update { s ->
                 val prev = s.knowledge[key] ?: WorkspaceKnowledge()
-                s.copy(knowledge = s.knowledge + (key to prev.copy(error = msg)))
+                s.copy(knowledge = s.knowledge + (key to prev.copy(error = msg, unimplemented = unimplemented)))
             }
             throw e
         }

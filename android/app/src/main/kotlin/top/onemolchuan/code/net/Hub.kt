@@ -22,6 +22,7 @@ import trizano.hub.v1.DeviceServiceClient
 import trizano.hub.v1.Entry
 import trizano.hub.v1.EventServiceClient
 import trizano.hub.v1.HelloResponse
+import trizano.hub.v1.HubServiceClient
 import trizano.hub.v1.NodeServiceClient
 import trizano.hub.v1.OrchestrationServiceClient
 import trizano.hub.v1.UsageServiceClient
@@ -134,6 +135,7 @@ class Hub(val entries: Entries) {
     val events = EventServiceClient(hub)
     val orchestration = OrchestrationServiceClient(hub)
     val usage = UsageServiceClient(hub)
+    val hubService = HubServiceClient(hub)
 
     private val nodeClients = ConcurrentHashMap<String, NodeApi>()
 

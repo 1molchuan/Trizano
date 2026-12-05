@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import com.connectrpc.Code
 import com.connectrpc.ConnectException
 import kotlinx.coroutines.*
+import trizano.hub.v1.Node
 import trizano.node.v1.*
 import top.onemolchuan.code.net.Hub
 import top.onemolchuan.code.state.*
@@ -72,6 +73,7 @@ private data class MenuEntry(val label: String, val danger: Boolean = false, val
 /** Bundles workspace actions and navigation callbacks shared across the four tabs and detail views. */
 private class KnowledgeHost(
     val hub: Hub,
+    val node: Node?,
     val actions: KnowledgeActions,
     val boundSession: Session?,
     val sessionPins: Set<String>,
@@ -100,11 +102,12 @@ fun KnowledgeScreen(
 ) {
     val snackbar = LocalSnackbar.current
     val scope = rememberCoroutineScope()
-    val attempt = rememberAttempt()
+    val nodeData = state.nodes[route.nodeId]
+    val node = nodeData?.node
+    val attempt = rememberAttempt(node)
     val actions = remember(store, hub, route.nodeId, route.workspace) { KnowledgeActions(store, hub, route.nodeId, route.workspace) }
 
-    val nodeData = state.nodes[route.nodeId]
-    val nodeTitle = nodeData?.node?.title ?: route.nodeId
+    val nodeTitle = node?.title ?: route.nodeId
     val workspacePath = nodeData?.workspaces?.get(route.workspace)?.path.orEmpty()
     val knowledge = state.knowledge[workspaceKey(route.nodeId, route.workspace)] ?: WorkspaceKnowledge()
     val boundSession = route.sessionName?.let { nodeData?.sessions?.get(it) }
@@ -127,6 +130,7 @@ fun KnowledgeScreen(
     var memoryLoaded by remember { mutableStateOf(false) }
     var memoryLoading by remember { mutableStateOf(false) }
     var memoryError by remember { mutableStateOf<String?>(null) }
+    var memoryUnimplemented by remember { mutableStateOf(false) }
     var memoryNonce by remember { mutableIntStateOf(0) }
     var worktreeDialog by remember { mutableStateOf<WorktreePrompt?>(null) }
 
@@ -139,7 +143,7 @@ fun KnowledgeScreen(
             pendingCommits.clear()
             pendingDeletes.values.forEach { it.cancel() }
             pendingDeletes.clear()
-            remaining.forEach { commit -> appScope.attempt(snackbar, "删除失败") { commit() } }
+            remaining.forEach { commit -> appScope.attempt(snackbar, "删除失败", node) { commit() } }
         }
     }
 
@@ -161,10 +165,12 @@ fun KnowledgeScreen(
             memoryFiles = actions.listMemory()
             memoryLoaded = true
             memoryError = null
+            memoryUnimplemented = false
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            memoryError = reason(e)
+            memoryError = reason(e, node)
+            memoryUnimplemented = e is ConnectException && e.code == Code.UNIMPLEMENTED
         } finally {
             memoryLoading = false
         }
@@ -181,6 +187,7 @@ fun KnowledgeScreen(
 
     val host = KnowledgeHost(
         hub = hub,
+        node = node,
         actions = actions,
         boundSession = boundSession,
         sessionPins = sessionPins,
@@ -291,7 +298,14 @@ fun KnowledgeScreen(
                 if (searchOpen) SearchField(searchQuery) { searchQuery = it }
 
                 val activeError = if (activeTab == KnowledgeTab.MEMORY) memoryError else knowledge.error
-                if (activeError != null) KnowledgeErrorBanner(activeError) { if (activeTab == KnowledgeTab.MEMORY) memoryNonce++ else reloadKnowledge() }
+                val activeUnimplemented = if (activeTab == KnowledgeTab.MEMORY) memoryUnimplemented else knowledge.unimplemented
+                if (activeError != null) {
+                    KnowledgeErrorBanner(
+                        message = activeError,
+                        onRetry = { if (activeTab == KnowledgeTab.MEMORY) memoryNonce++ else reloadKnowledge() },
+                        onOpenUpdate = if (activeUnimplemented) ({ nav.push(Route.About) }) else null,
+                    )
+                }
 
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (activeTab) {
@@ -374,7 +388,7 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
 @Composable
 private fun NotesTabContent(host: KnowledgeHost, notes: List<Note>, loading: Boolean, searching: Boolean) {
     val extra = LocalExtra.current
-    val attempt = rememberAttempt()
+    val attempt = rememberAttempt(host.node)
     var draft by rememberSaveable { mutableStateOf("") }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(14.dp, 4.dp, 14.dp, 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -439,7 +453,7 @@ private fun TodosTabContent(
     loading: Boolean,
     searching: Boolean,
 ) {
-    val attempt = rememberAttempt()
+    val attempt = rememberAttempt(host.node)
     var draft by rememberSaveable { mutableStateOf("") }
     var editingTodo by remember { mutableStateOf<ProjectTodo?>(null) }
     var linkingTodo by remember { mutableStateOf<ProjectTodo?>(null) }
@@ -587,7 +601,7 @@ private fun TodoRow(todo: ProjectTodo, blocked: Boolean, planTitle: String?, has
 @Composable
 private fun PlansTabContent(host: KnowledgeHost, plans: List<Plan>, loading: Boolean, searching: Boolean) {
     val extra = LocalExtra.current
-    val attempt = rememberAttempt()
+    val attempt = rememberAttempt(host.node)
     var titleDraft by rememberSaveable { mutableStateOf("") }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(14.dp, 4.dp, 14.dp, 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -742,7 +756,7 @@ private fun NoteDetail(host: KnowledgeHost, note: Note, startInEdit: Boolean, on
 @Composable
 private fun PlanDetail(host: KnowledgeHost, planName: String, summary: Plan?, planTodos: List<ProjectTodo>, startInEdit: Boolean, onBack: () -> Unit) {
     val extra = LocalExtra.current
-    val attempt = rememberAttempt()
+    val attempt = rememberAttempt(host.node)
     var loadedPlan by remember(planName) { mutableStateOf(summary) }
     var implMenuOpen by remember { mutableStateOf(false) }
     var todoDraft by rememberSaveable(planName) { mutableStateOf("") }
@@ -892,7 +906,7 @@ private fun KnowledgeEditorScreen(
     val extra = LocalExtra.current
     val snackbar = LocalSnackbar.current
     val scope = rememberCoroutineScope()
-    val attempt = rememberAttempt()
+    val attempt = rememberAttempt(host.node)
 
     var mode by rememberSaveable(docKey) { mutableStateOf(initialMode) }
     var serverDoc by remember(docKey) { mutableStateOf(initialDoc ?: EditableDoc("")) }
@@ -923,7 +937,7 @@ private fun KnowledgeEditorScreen(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                loadError = reason(e)
+                loadError = reason(e, host.node)
             } finally {
                 loading = false
             }
@@ -1015,10 +1029,27 @@ private fun KnowledgeEditorScreen(
 // ==================== Shared Primitives ====================
 
 @Composable
-private fun KnowledgeErrorBanner(message: String, onRetry: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.error.copy(alpha = 0.12f)).border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(message, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        TextButton(onClick = onRetry, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("重试", style = MaterialTheme.typography.labelMedium) }
+private fun KnowledgeErrorBanner(message: String, onRetry: () -> Unit, onOpenUpdate: (() -> Unit)? = null) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.error.copy(alpha = 0.12f))
+            .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(message, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+            TextButton(onClick = onRetry, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("重试", style = MaterialTheme.typography.labelMedium) }
+        }
+        if (onOpenUpdate != null) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("升级 Hub 后，各机器的节点会在任务结束时自动换成新版。", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = onOpenUpdate, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("查看 Hub 更新", style = MaterialTheme.typography.labelMedium) }
+            }
+        }
     }
 }
 
