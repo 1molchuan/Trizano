@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -13,6 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/internal/shellro"
 	"github.com/1molchuan/trizano/server/node/driver"
 )
 
@@ -198,6 +201,27 @@ func TestPresetValidation(t *testing.T) {
 	}, mustBuiltinMode(t, "committee"), "local", resolve); connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("expected InvalidArgument for nested discussion, got %v", err)
 	}
+
+	// Explicit duplicate names are deduplicated without colliding with existing #n names.
+	dupCfg, err := NormalizeAndValidateConfig(&nodev1.DiscussionConfig{
+		Preset: "committee",
+		Participants: []*nodev1.DiscussionParticipant{
+			{Agent: "claude", Name: "X"},
+			{Agent: "codex", Name: "X"},
+			{Agent: "opencode", Name: "X #2"},
+			{Agent: "claude", Name: "X"},
+		},
+	}, mustBuiltinMode(t, "committee"), "local", resolve)
+	if err != nil {
+		t.Fatalf("duplicate names valid: %v", err)
+	}
+	gotNames := make([]string, len(dupCfg.Participants))
+	for i, p := range dupCfg.Participants {
+		gotNames[i] = p.Name
+	}
+	if want := []string{"X", "X #3", "X #2", "X #4"}; !slices.Equal(gotNames, want) {
+		t.Fatalf("deduped names = %v, want %v", gotNames, want)
+	}
 }
 
 func mustBuiltinMode(t *testing.T, id string) *nodev1.DiscussionMode {
@@ -241,6 +265,7 @@ type fakeParticipant struct {
 	turnSeq      int64
 	promptsSent  []string
 	turnResults  map[int64]string
+	deniedByTurn map[int64][]DeniedOp
 	latestResult string
 	pending      []*nodev1.WatchPrompt
 	usage        *nodev1.ContextUsage
@@ -273,10 +298,11 @@ func (b *fakeBackend) CreateParticipant(_ context.Context, spec CreateParticipan
 	b.nextSess++
 	name := fmt.Sprintf("sessions/child-%d", b.nextSess)
 	b.sessions[name] = &fakeParticipant{
-		spec:        spec,
-		session:     name,
-		turnResults: make(map[int64]string),
-		usage:       &nodev1.ContextUsage{},
+		spec:         spec,
+		session:      name,
+		turnResults:  make(map[int64]string),
+		deniedByTurn: make(map[int64][]DeniedOp),
+		usage:        &nodev1.ContextUsage{},
 	}
 	return ParticipantSession{NodeID: "local", Session: name, Model: spec.Model, Mode: "plan"}, nil
 }
@@ -318,10 +344,13 @@ func (b *fakeBackend) ReadTurnResult(_ context.Context, _, session string, turnS
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	p := b.sessions[session]
+	denied := slices.Clone(p.deniedByTurn[turnSeq])
 	return TurnResult{
 		Text:         p.turnResults[turnSeq],
 		SessionError: p.errMsg,
 		Context:      proto.Clone(p.usage).(*nodev1.ContextUsage),
+		AutoDenied:   len(denied),
+		Denied:       denied,
 	}, nil
 }
 
@@ -385,9 +414,14 @@ func (b *fakeBackend) WaitIdle(_ context.Context, _, session string, _ time.Dura
 }
 
 func (b *fakeBackend) complete(p *fakeParticipant, reply string, tokens int64, cost float64) {
+	b.completeWithDenied(p, reply, tokens, cost, nil)
+}
+
+func (b *fakeBackend) completeWithDenied(p *fakeParticipant, reply string, tokens int64, cost float64, denied []DeniedOp) {
 	b.mu.Lock()
 	p.latestResult = reply
 	p.turnResults[p.turnSeq] = reply
+	p.deniedByTurn[p.turnSeq] = slices.Clone(denied)
 	p.running = false
 	p.usage.TotalInputTokens += tokens
 	p.usage.TotalOutputTokens += tokens / 2
@@ -534,6 +568,12 @@ func TestStateMachineCommitteeAndDeltaCursor(t *testing.T) {
 	if alice == nil || len(alice.promptsSent) != 4 {
 		t.Fatalf("expected 4 prompts to Alice, got %+v", alice)
 	}
+	if !strings.Contains(alice.promptsSent[0], shellro.Summary()) {
+		t.Errorf("read-only prompt missing shellro.Summary(): %s", alice.promptsSent[0])
+	}
+	if strings.Contains(alice.promptsSent[0], "沙箱") {
+		t.Errorf("read-only prompt should not mention sandbox: %s", alice.promptsSent[0])
+	}
 	if strings.Contains(alice.promptsSent[0], "Blind-p2") {
 		t.Errorf("blind round leaked other participant: %s", alice.promptsSent[0])
 	}
@@ -545,6 +585,48 @@ func TestStateMachineCommitteeAndDeltaCursor(t *testing.T) {
 	}
 	if !strings.Contains(alice.promptsSent[3], "Blind-p1") || !strings.Contains(alice.promptsSent[3], "Cross3-p2") {
 		t.Errorf("synthesis missing full transcript: %s", alice.promptsSent[3])
+	}
+
+	// Read-only role with WriteScope includes expanded paths in prompt.
+	wfb := newFakeBackend()
+	wMode := proto.Clone(mustBuiltinMode(t, "committee")).(*nodev1.DiscussionMode)
+	wMode.Roles[0].Write = []string{"{room}/**", "docs/**"}
+	wCfg := &nodev1.DiscussionConfig{
+		Preset:  "committee",
+		RoomDir: ".trizano/discussions/r-scope",
+		Participants: []*nodev1.DiscussionParticipant{
+			{Id: "p1", Name: "Alice", Agent: "claude", Role: "member"},
+			{Id: "p2", Name: "Bob", Agent: "codex", Role: "member"},
+		},
+		ChairParticipantId: "p1",
+		ModeSnapshot:       wMode,
+	}
+	wfb.onSend = func(p *fakeParticipant, _ string, _ int64) {
+		wfb.complete(p, "ok", 10, 0.01)
+	}
+	wConn, err := NewConn(Options{RoomSession: "sessions/scope", Workspace: "workspaces/1", Config: wCfg, Backend: wfb})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer wConn.Close()
+	wfb.conn = wConn
+	if err := wConn.Send(driver.Input{Text: "@Alice 写文档"}); err != nil {
+		t.Fatal(err)
+	}
+	_, wEnd := collectUntilTurnEnd(t, wConn)
+	if wEnd.Err != nil {
+		t.Fatal(wEnd.Err)
+	}
+	wfb.mu.Lock()
+	var wPrompt string
+	for _, p := range wfb.sessions {
+		if p.spec.ParticipantID == "p1" && len(p.promptsSent) > 0 {
+			wPrompt = p.promptsSent[0]
+		}
+	}
+	wfb.mu.Unlock()
+	if !strings.Contains(wPrompt, shellro.Summary()) || !strings.Contains(wPrompt, ".trizano/discussions/r-scope/**") || !strings.Contains(wPrompt, "docs/**") {
+		t.Fatalf("write-scope prompt missing summary or expanded paths:\n%s", wPrompt)
 	}
 }
 
@@ -1105,4 +1187,188 @@ func TestSingleMentionDirect(t *testing.T) {
 		t.Fatalf("expected 1 direct reply from p2, got %+v", entries)
 	}
 	_ = errors.New("")
+}
+
+func TestDeniedRetry(t *testing.T) {
+	t.Run("retries once on empty reply with Denied and does not double-count usage", func(t *testing.T) {
+		fb := newFakeBackend()
+		cfg := &nodev1.DiscussionConfig{
+			Preset: "committee",
+			Participants: []*nodev1.DiscussionParticipant{
+				{Id: "p1", Name: "Alice", Agent: "claude", Role: "member"},
+				{Id: "p2", Name: "Bob", Agent: "codex", Role: "member"},
+			},
+			ChairParticipantId: "p1",
+			MaxRounds:          1,
+		}
+		fb.onSend = func(p *fakeParticipant, text string, turnSeq int64) {
+			if strings.Contains(text, `phase="主席总结"`) {
+				fb.complete(p, "最终总结", 40, 0.01)
+				return
+			}
+			if p.spec.ParticipantID == "p2" {
+				if turnSeq == 1 {
+					fb.completeWithDenied(p, "", 100, 0.01, []DeniedOp{
+						{Tool: "shell", Target: "ls -la /tmp/{a,b}", Reason: "禁止的命令"},
+					})
+					return
+				}
+				fb.complete(p, "改用只读工具后的分析", 80, 0.02)
+				return
+			}
+			fb.complete(p, "Alice 盲答", 50, 0.01)
+		}
+
+		conn, err := newTestConn(t, Options{RoomSession: "sessions/retry-ok", Workspace: "workspaces/1", Config: cfg, Backend: fb})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		fb.conn = conn
+
+		if err := conn.Send(driver.Input{Text: "分析架构"}); err != nil {
+			t.Fatal(err)
+		}
+		events, end := collectUntilTurnEnd(t, conn)
+		if end.Err != nil {
+			t.Fatalf("unexpected error: %v", end.Err)
+		}
+
+		var bobEntry *nodev1.DiscussionEntry
+		var infoNotices, warnNotices []string
+		for _, ev := range events {
+			u, ok := ev.(driver.Upsert)
+			if !ok {
+				continue
+			}
+			if e := u.Item.GetDiscussion(); e != nil && e.ParticipantId == "p2" {
+				bobEntry = e
+			}
+			if n := u.Item.GetNotice(); n != nil {
+				if n.Level == nodev1.NoticeLevel_NOTICE_LEVEL_INFO {
+					infoNotices = append(infoNotices, n.Text)
+				} else if n.Level == nodev1.NoticeLevel_NOTICE_LEVEL_WARNING {
+					warnNotices = append(warnNotices, n.Text)
+				}
+			}
+		}
+		if bobEntry == nil || bobEntry.Text != "改用只读工具后的分析" {
+			t.Fatalf("bob entry = %+v, want normal reply after retry", bobEntry)
+		}
+		if len(warnNotices) != 0 {
+			t.Fatalf("unexpected warnings: %v", warnNotices)
+		}
+		wantInfo := "已拦截 Bob 的操作：`ls -la /tmp/{a,b}`（禁止的命令），已提示它换用允许的方式继续"
+		if !slices.Contains(infoNotices, wantInfo) {
+			t.Fatalf("info notices = %v, want %q", infoNotices, wantInfo)
+		}
+
+		fb.mu.Lock()
+		var bobPrompts []string
+		for _, p := range fb.sessions {
+			if p.spec.ParticipantID == "p2" {
+				bobPrompts = slices.Clone(p.promptsSent)
+			}
+		}
+		fb.mu.Unlock()
+		if len(bobPrompts) != 2 {
+			t.Fatalf("bob received %d prompts, want 2", len(bobPrompts))
+		}
+		if !strings.Contains(bobPrompts[1], "ls -la /tmp/{a,b}") || !strings.Contains(bobPrompts[1], shellro.Summary()) {
+			t.Fatalf("retry prompt missing denied command or rules:\n%s", bobPrompts[1])
+		}
+
+		// p1: 50+40=90 in, 25+20=45 out, $0.02; p2: 100+80=180 in, 50+40=90 out, $0.03.
+		if end.Usage.InputTokens != 270 || end.Usage.OutputTokens != 135 || math.Abs(end.Usage.CostUSD-0.05) > 1e-9 {
+			t.Fatalf("usage = %+v, want input=270 output=135 cost=0.05", end.Usage)
+		}
+	})
+
+	t.Run("marks failed when retry still returns empty", func(t *testing.T) {
+		fb := newFakeBackend()
+		cfg := &nodev1.DiscussionConfig{
+			Preset: "committee",
+			Participants: []*nodev1.DiscussionParticipant{
+				{Id: "p1", Name: "Alice", Agent: "claude", Role: "member"},
+				{Id: "p2", Name: "Bob", Agent: "codex", Role: "member"},
+			},
+			ChairParticipantId: "p1",
+			MaxRounds:          1,
+		}
+		fb.onSend = func(p *fakeParticipant, text string, turnSeq int64) {
+			if strings.Contains(text, `phase="主席总结"`) {
+				fb.complete(p, "单人总结", 40, 0.01)
+				return
+			}
+			if p.spec.ParticipantID == "p2" {
+				if turnSeq == 1 {
+					fb.completeWithDenied(p, "", 100, 0.01, []DeniedOp{
+						{Tool: "shell", Target: "rm -rf /tmp/x", Reason: "写操作"},
+						{Tool: "edit", Target: "a.go", Reason: "只读"},
+					})
+					return
+				}
+				fb.completeWithDenied(p, "", 20, 0.005, []DeniedOp{
+					{Tool: "edit", Target: "b.go", Reason: "只读"},
+				})
+				return
+			}
+			fb.complete(p, "Alice 盲答", 50, 0.01)
+		}
+
+		conn, err := newTestConn(t, Options{RoomSession: "sessions/retry-fail", Workspace: "workspaces/1", Config: cfg, Backend: fb})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		fb.conn = conn
+
+		if err := conn.Send(driver.Input{Text: "分析架构"}); err != nil {
+			t.Fatal(err)
+		}
+		events, end := collectUntilTurnEnd(t, conn)
+		if end.Err != nil {
+			t.Fatalf("unexpected error: %v", end.Err)
+		}
+
+		var infoNotices, warnNotices []string
+		for _, ev := range events {
+			u, ok := ev.(driver.Upsert)
+			if !ok {
+				continue
+			}
+			if e := u.Item.GetDiscussion(); e != nil && e.ParticipantId == "p2" {
+				t.Fatalf("unexpected entry recorded for failed p2: %+v", e)
+			}
+			if n := u.Item.GetNotice(); n != nil {
+				if n.Level == nodev1.NoticeLevel_NOTICE_LEVEL_INFO {
+					infoNotices = append(infoNotices, n.Text)
+				} else if n.Level == nodev1.NoticeLevel_NOTICE_LEVEL_WARNING {
+					warnNotices = append(warnNotices, n.Text)
+				}
+			}
+		}
+
+		fb.mu.Lock()
+		var bobPromptCount int
+		for _, p := range fb.sessions {
+			if p.spec.ParticipantID == "p2" {
+				bobPromptCount = len(p.promptsSent)
+			}
+		}
+		fb.mu.Unlock()
+		if bobPromptCount != 2 {
+			t.Fatalf("bob received %d prompts, want 2 (at most 1 retry)", bobPromptCount)
+		}
+
+		wantInfo1 := "已拦截 Bob 的操作：`rm -rf /tmp/x`（写操作）等 2 项，已提示它换用允许的方式继续"
+		wantInfo2 := "已拦截 Bob 的操作：`b.go`（只读）"
+		wantWarn := "参与者 Bob 本轮未完成（返回内容为空）"
+		if !slices.Contains(infoNotices, wantInfo1) || !slices.Contains(infoNotices, wantInfo2) {
+			t.Fatalf("info notices = %v, want %q and %q", infoNotices, wantInfo1, wantInfo2)
+		}
+		if !slices.Contains(warnNotices, wantWarn) {
+			t.Fatalf("warn notices = %v, want %q", warnNotices, wantWarn)
+		}
+	})
 }

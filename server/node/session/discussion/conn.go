@@ -20,6 +20,7 @@ import (
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 	"github.com/1molchuan/trizano/server/internal/ids"
+	"github.com/1molchuan/trizano/server/internal/shellro"
 	"github.com/1molchuan/trizano/server/node/driver"
 )
 
@@ -156,6 +157,18 @@ type activeSpeaker struct {
 	state                    string
 	graphNodeID              string
 	lastVisibleByParticipant map[string]string
+	retried                  bool
+}
+
+func (sp *activeSpeaker) setUsageBase(u *nodev1.ContextUsage) {
+	if u == nil {
+		return
+	}
+	sp.baseInput = u.TotalInputTokens
+	sp.baseOutput = u.TotalOutputTokens
+	sp.baseCacheR = u.CacheReadTokens
+	sp.baseCacheW = u.CacheWriteTokens
+	sp.baseCost = u.CostUsd
 }
 
 type connCmdKind int
@@ -711,7 +724,7 @@ func (c *Conn) startRun(in driver.Input) {
 			c.finishRun(errors.New("主席参与者初始化失败"))
 			return
 		}
-		run.tree = newRunTree(run.id, "立即总结")
+		run.tree = newRunTree(run.id, "立即总结", nil)
 		c.emitGraph()
 		c.startScriptPhase(phaseFinale)
 		return
@@ -745,9 +758,32 @@ func (c *Conn) startRun(in driver.Input) {
 		c.finishRun(errors.New("所有参与者子会话均初始化失败"))
 		return
 	}
-	run.tree = newRunTree(run.id, run.userText)
+	run.tree = newRunTree(run.id, run.userText, c.planRunStages(run.userText))
 	c.emitGraph()
 	c.startScriptPhase(phaseRun)
+}
+
+func (c *Conn) planRunStages(topic string) []string {
+	if _, isDryRun := c.backend.(*dryRunBackend); isDryRun {
+		return nil
+	}
+	res, err := DryRunConfig(c.cfg, 1, topic)
+	if err != nil || res.Err != nil {
+		return nil
+	}
+	seen := make(map[string]bool)
+	var stages []string
+	for _, step := range res.Steps {
+		if step.Batch == nil {
+			continue
+		}
+		name := strings.TrimSpace(step.Batch.Stage)
+		if name != "" && !seen[name] {
+			seen[name] = true
+			stages = append(stages, name)
+		}
+	}
+	return stages
 }
 
 func (c *Conn) startScriptPhase(phase scriptPhase) {
@@ -1508,18 +1544,31 @@ func (c *Conn) handleWatchCallback(cb *nodev1.WatchCallback) {
 		nodev1.WatchOutcome_WATCH_OUTCOME_FAILED,
 		nodev1.WatchOutcome_WATCH_OUTCOME_INTERRUPTED:
 		c.cancelProxiesForSession(p.Session)
-		delete(c.run.active, cb.Session)
 
 		res, err := c.backend.ReadTurnResult(c.ctx, p.NodeId, p.Session, sp.armedTurn)
 		if err == nil {
 			c.accumulateUsage(sp, res.Context)
-			if res.AutoDenied > 0 {
-				c.emitNotice(nodev1.NoticeLevel_NOTICE_LEVEL_INFO, fmt.Sprintf("已拦截 %s 的 %d 项写/受限操作，详情见子会话", p.Name, res.AutoDenied))
+		}
+
+		completed := cb.Outcome == nodev1.WatchOutcome_WATCH_OUTCOME_COMPLETED && err == nil && strings.TrimSpace(res.Text) != ""
+		if err == nil && len(res.Denied) > 0 && !completed && !sp.retried {
+			sp.setUsageBase(res.Context)
+			if rerr := c.retryAfterDenied(sp, res.Denied); rerr == nil {
+				c.emitNotice(nodev1.NoticeLevel_NOTICE_LEVEL_INFO, formatDeniedNotice(p.Name, res.Denied, true))
+				c.emitProgress()
+				return
+			} else {
+				err = rerr
 			}
 		}
 
+		delete(c.run.active, cb.Session)
+		if len(res.Denied) > 0 {
+			c.emitNotice(nodev1.NoticeLevel_NOTICE_LEVEL_INFO, formatDeniedNotice(p.Name, res.Denied, false))
+		}
+
 		durMs := max(0, c.clock().Sub(sp.startedAt).Milliseconds())
-		if cb.Outcome == nodev1.WatchOutcome_WATCH_OUTCOME_COMPLETED && err == nil && strings.TrimSpace(res.Text) != "" {
+		if completed {
 			snap := c.recordEntry(sp, res.Text, durMs)
 			c.setProgressState(p.Id, "done")
 			c.run.roundEntries = append(c.run.roundEntries, snap)
@@ -1545,6 +1594,68 @@ func (c *Conn) handleWatchCallback(cb *nodev1.WatchCallback) {
 			c.advanceAfterBatch()
 		}
 	}
+}
+
+func (c *Conn) retryAfterDenied(sp *activeSpeaker, denied []DeniedOp) error {
+	p := sp.participant
+	turnSeq, err := c.backend.Send(c.ctx, p.NodeId, p.Session, c.buildDeniedRetryPrompt(p, denied), nil)
+	if err != nil {
+		return fmt.Errorf("补发失败：%w", err)
+	}
+	watchID, err := c.backend.Watch(c.ctx, p.NodeId, p.Session, c.roomSession, turnSeq, fmt.Sprintf("discussion:%s:%s", p.Id, c.run.stageName))
+	if err != nil {
+		if ierr := c.backend.Interrupt(c.ctx, p.NodeId, p.Session); ierr != nil {
+			slog.Warn("interrupt after retry watch failure", "session", p.Session, "err", ierr)
+		}
+		return fmt.Errorf("补发订阅失败：%w", err)
+	}
+	sp.retried = true
+	sp.armedTurn = turnSeq
+	sp.watchID = watchID
+	sp.state = "running"
+	c.setProgressState(p.Id, "running")
+	return nil
+}
+
+func (c *Conn) buildDeniedRetryPrompt(p *nodev1.DiscussionParticipant, denied []DeniedOp) string {
+	roleSpec, _ := ModeRole(c.mode, p.Role)
+	var b strings.Builder
+	b.WriteString("你刚才的操作被讨论室的只读策略拦截了，这不是用户手动拒绝，可以换一种允许的方式继续：\n")
+	for _, op := range denied {
+		if op.Target != "" {
+			fmt.Fprintf(&b, "- `%s`：`%s`（%s）\n", op.Tool, op.Target, op.Reason)
+		} else {
+			fmt.Fprintf(&b, "- `%s`（%s）\n", op.Tool, op.Reason)
+		}
+	}
+	b.WriteString(c.readOnlyRules(roleSpec))
+	b.WriteString("\n请改用允许的方式继续分析，或直接基于已掌握的信息完成本轮发言，并按要求附上元信息。")
+	return b.String()
+}
+
+func formatDeniedNotice(name string, denied []DeniedOp, retried bool) string {
+	first := denied[0]
+	target := first.Target
+	if target == "" {
+		target = first.Tool
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "已拦截 %s 的操作：`%s`（%s）", name, truncateRunes(target, 80), first.Reason)
+	if len(denied) > 1 {
+		fmt.Fprintf(&b, "等 %d 项", len(denied))
+	}
+	if retried {
+		b.WriteString("，已提示它换用允许的方式继续")
+	}
+	return b.String()
+}
+
+func truncateRunes(s string, max int) string {
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max]) + "…"
 }
 
 func (c *Conn) recordEntry(sp *activeSpeaker, rawText string, durMs int64) entrySnap {
@@ -2034,6 +2145,14 @@ func (c *Conn) emitNotice(level nodev1.NoticeLevel, text string) {
 	}})
 }
 
+func (c *Conn) readOnlyRules(roleSpec *nodev1.DiscussionRole) string {
+	s := "本讨论为只读分析，不要修改、创建或删除工作区文件。可以使用读文件和搜索工具。" + shellro.Summary()
+	if scope := RoleWriteScope(roleSpec, c.cfg.RoomDir); len(scope) > 0 {
+		s += "只允许编辑这些路径：" + strings.Join(scope, "、") + "。"
+	}
+	return s
+}
+
 // buildPrompt constructs the bounded XML <discussion_context> prompt for one
 // participant in the current ask. Attribute names (preset, round, phase, role,
 // participant) remain stable for compatibility with tests and transcripts.
@@ -2052,7 +2171,7 @@ func (c *Conn) buildPrompt(req askRequest, p *nodev1.DiscussionParticipant, visi
 	b.WriteString("规则：\n")
 	ruleIdx := 1
 	if !roleSpec.GetCanEdit() {
-		fmt.Fprintf(&b, "%d. 本讨论为只读分析，请勿修改、创建或删除工作区文件。\n", ruleIdx)
+		fmt.Fprintf(&b, "%d. %s\n", ruleIdx, c.readOnlyRules(roleSpec))
 		ruleIdx++
 	}
 	if roleSpec.GetPrompt() != "" {

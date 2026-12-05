@@ -3,6 +3,7 @@
 package discussion
 
 import (
+	"cmp"
 	"fmt"
 	"path"
 	"strings"
@@ -47,7 +48,6 @@ func NormalizeAndValidateConfig(raw *nodev1.DiscussionConfig, mode *nodev1.Discu
 
 	seenIDs := make(map[string]bool, len(cfg.Participants))
 	roleCounts := make(map[string]int, len(mode.Roles))
-	nameCounts := make(map[string]int, len(cfg.Participants))
 
 	for i, p := range cfg.Participants {
 		if p == nil {
@@ -92,15 +92,28 @@ func NormalizeAndValidateConfig(raw *nodev1.DiscussionConfig, mode *nodev1.Discu
 
 		p.Name = strings.TrimSpace(p.Name)
 		if p.Name == "" {
-			base := agentTitle
-			if base == "" {
-				base = p.Agent
-			}
-			nameCounts[base]++
-			if nameCounts[base] > 1 {
-				p.Name = fmt.Sprintf("%s #%d", base, nameCounts[base])
-			} else {
-				p.Name = base
+			p.Name = cmp.Or(agentTitle, p.Agent)
+		}
+	}
+
+	usedNames := make(map[string]bool, len(cfg.Participants))
+	for _, p := range cfg.Participants {
+		usedNames[p.Name] = true
+	}
+	seenNames := make(map[string]bool, len(cfg.Participants))
+	for _, p := range cfg.Participants {
+		if !seenNames[p.Name] {
+			seenNames[p.Name] = true
+			continue
+		}
+		base := p.Name
+		for n := 2; ; n++ {
+			cand := fmt.Sprintf("%s #%d", base, n)
+			if !usedNames[cand] {
+				p.Name = cand
+				usedNames[cand] = true
+				seenNames[cand] = true
+				break
 			}
 		}
 	}
