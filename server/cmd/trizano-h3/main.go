@@ -90,6 +90,10 @@ func main() {
 
 	switch cmd {
 	case "serve":
+		if newer := node.NewestBuild(layout); newer != "" {
+			err = restartServe(newer, layout)
+			break
+		}
 		err = node.Serve(ctx, layout)
 		var restart node.Restart
 		if errors.As(err, &restart) {
