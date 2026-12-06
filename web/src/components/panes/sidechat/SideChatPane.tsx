@@ -20,12 +20,12 @@ import { Markdown } from "~/components/Markdown";
 import { PaneButton, PaneFrame } from "~/components/panes/PaneFrame";
 import type { PaneProps } from "~/components/panes/registry";
 import { isSendKey } from "~/components/session/composer/Composer";
+import { interruptWithWithdraw } from "~/components/session/composer/EditConfirmDialog";
 import { usePendingPrompts, usePromptSlots } from "~/components/session/composer/PendingPromptPanel";
 import { useSessionHandlers } from "~/components/session/useSessionHandlers";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { annotationExcerpt, formatAnnotationsForPrompt, type TextAnnotation } from "~/lib/annotations";
-import { markInterrupted } from "~/lib/notifications";
 import { readText, removeItem, writeText } from "~/lib/safeStorage";
 import { markSeen } from "~/lib/seen";
 import { useSetting } from "~/lib/settings";
@@ -34,7 +34,7 @@ import { nodeApi } from "~/rpc/client";
 import { annotationsStore, useScopeAnnotations } from "~/state/annotations";
 import { unsentText, updateDraft, useDraft, type PromptDraft } from "~/state/drafts";
 import { panes, usePaneViewOf } from "~/state/panes";
-import { sessionIdOf, timelineKey, useNode, useSession, useTimeline } from "~/state/store";
+import { sessionIdOf, useNode, useSession, useTimeline } from "~/state/store";
 import { openTimeline, putSession } from "~/state/sync";
 import { attempt } from "~/state/toast";
 
@@ -67,6 +67,8 @@ export function SideChatPane({ scope, nodeId, session, workspace }: PaneProps) {
   const { text: draft, prompt: promptDraft } = useDraft(draftScope);
   const setDraft = (text: string) => updateDraft(draftScope, (d) => ({ ...d, text }));
   const [busy, setBusy] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const stoppingCount = useRef(0);
   const inFlight = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -89,6 +91,12 @@ export function SideChatPane({ scope, nodeId, session, workspace }: PaneProps) {
   const sideTimeline = useTimeline(nodeId, sideName ?? "");
   const agent = useNode(nodeId)?.agents.find((a) => a.id === sideSession?.agent);
   const running = sideSession?.state === SessionState.RUNNING;
+  useEffect(() => {
+    if (!running) {
+      stoppingCount.current = 0;
+      setStopping(false);
+    }
+  }, [running, sideName]);
   const handlers = useSessionHandlers(nodeId, sideName ?? "", scope);
   const items = sideTimeline?.items;
 
@@ -184,8 +192,14 @@ export function SideChatPane({ scope, nodeId, session, workspace }: PaneProps) {
 
   const stop = () => {
     if (!sideName) return;
-    markInterrupted(timelineKey(nodeId, sideName));
-    void attempt("无法停止", () => nodeApi(nodeId).sessions.interrupt({ session: sideName }));
+    stoppingCount.current++;
+    setStopping(true);
+    const target = sideName;
+    const targetDraft = draftScope;
+    void interruptWithWithdraw(nodeId, target, targetDraft, "无法停止").finally(() => {
+      stoppingCount.current = Math.max(0, stoppingCount.current - 1);
+      if (stoppingCount.current === 0) setStopping(false);
+    });
   };
 
   return (
@@ -328,7 +342,15 @@ export function SideChatPane({ scope, nodeId, session, workspace }: PaneProps) {
             />
             {slots.primary ??
               (running && sideName ? (
-                <Button type="button" size="icon-xs" variant="outline" aria-label="停止侧栏对话" onClick={stop}>
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="outline"
+                  aria-label={stopping ? "正在停止… 再按一次强制结束" : "停止侧栏对话"}
+                  title={stopping ? "正在停止… 再按一次强制结束" : "停止侧栏对话"}
+                  className={cn(stopping && "animate-pulse")}
+                  onClick={stop}
+                >
                   <SquareIcon className="size-3 fill-current" />
                 </Button>
               ) : (

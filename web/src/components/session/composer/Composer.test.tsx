@@ -161,6 +161,22 @@ describe("SessionComposer", () => {
     expect(html).not.toContain("第二个命令");
     expect(html).toContain("1 / 2");
   });
+
+  it("hides pending prompt cards while editing a message", () => {
+    updateDraft("n1/sessions/s1", (d) => ({
+      ...d,
+      text: "修改后的问题",
+      edit: { item: "u1", turnIndex: 1, savedText: "", savedAttachments: [] },
+    }));
+    const html = renderComposer([
+      prompt(PromptKind.QUESTION, {
+        questions: [{ header: "认证", question: "用哪种认证？", choices: [{ label: "OAuth" }] }],
+      }),
+    ]);
+    updateDraft("n1/sessions/s1", () => ({ text: "", attachments: [] }));
+    expect(html).toContain("正在编辑第 1 轮的消息");
+    expect(html).not.toContain("用哪种认证？");
+  });
 });
 
 describe("Composer", () => {
@@ -268,6 +284,50 @@ describe("Composer", () => {
     );
     expect(html).toContain("#Codex · Mac");
     expect(html).toContain('aria-label="移除 Codex · Mac"');
+  });
+
+  it("shows the edit banner, keeps attachments enabled, disables queued edit, hides steer, and turns empty input into an enabled withdraw button even while running with extra content", () => {
+    const html = renderToStaticMarkup(
+      <Composer
+        placeholder=""
+        running
+        uploadNodeId="n1"
+        hasExtraContent
+        onSend={async () => true}
+        onSteer={async () => true}
+        onStop={() => undefined}
+        edit={{ item: "u1", turnIndex: 2, onCancel: () => undefined, onSend: async () => true }}
+        queued={{ items: [{ text: "排队消息" }], onEdit: async () => undefined, onRemove: () => undefined }}
+        footer={null}
+        text=""
+        onTextChange={() => undefined}
+      />,
+    );
+    expect(html).toContain("正在编辑第 2 轮的消息");
+    expect(html).toContain(">取消<");
+    expect(html).toContain(">撤回<");
+    expect(html).not.toContain('aria-label="停止"');
+    expect(html).not.toContain('aria-label="立即插话"');
+    expect(html).toContain('aria-label="添加图片或文件"');
+    expect(html).toMatch(/disabled=""[^>]*>编辑</);
+  });
+
+  it("keeps the stop button clickable while stopping and shows the force-stop hint", () => {
+    const html = renderToStaticMarkup(
+      <Composer
+        placeholder=""
+        running
+        stopping
+        onSend={async () => true}
+        onStop={() => undefined}
+        footer={null}
+        text=""
+        onTextChange={() => undefined}
+      />,
+    );
+    expect(html).toContain("正在停止… 再按一次强制结束");
+    expect(html).toContain('aria-label="正在停止，再按一次强制结束"');
+    expect(html).not.toMatch(/aria-label="正在停止，再按一次强制结束"[^>]*disabled/);
   });
 });
 
